@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QSaveFile>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 namespace {
@@ -29,14 +30,14 @@ QString RecipeDoc::paramKey(const QString& strStation, const QString& strNode) {
 
 bool RecipeDoc::fromJson(const QJsonObject& o, QString* pErr) {
     // 20260927 ZJH ②-V1：更新版本的程序存的配方不打开（见 FileFormat.h）
-    if (formatTooNew(o, QStringLiteral("配方文件"), pErr)) return false;
+    if (formatTooNew(o, QCoreApplication::translate("RecipeDoc", "配方文件"), pErr)) return false;
     nVersion = o.value(QStringLiteral("version")).toInt(1);
     strName = o.value(QStringLiteral("name")).toString();
     strFlow = o.value(QStringLiteral("flow")).toString();
     // 20260922 ZJH 引用的流程名是**必填**：没有它这份配方不知道该挂到哪条流程上，
     // 与其装载出一个空壳让人在现场纳闷，不如在这里就说清楚
     if (strFlow.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("配方没有写 flow（它引用的流程名）");
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "配方没有写 flow（它引用的流程名）");
         return false;
     }
     nRecipeNo = o.value(QStringLiteral("recipeNo")).toInt(0);   // 0 = 没固化，交给目录扫描自动补
@@ -81,17 +82,17 @@ QJsonObject RecipeDoc::toJson() const {
 bool RecipeDoc::load(const QString& strPath, QString* pErr) {
     QFile f(strPath);
     if (!f.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("打不开配方文件：%1（%2）").arg(strPath, f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "打不开配方文件：%1（%2）").arg(strPath, f.errorString());
         return false;
     }
     QJsonParseError parseErr{};
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &parseErr);
     if (parseErr.error != QJsonParseError::NoError) {
-        if (pErr) *pErr = QStringLiteral("配方文件格式错：%1（偏移 %2）").arg(parseErr.errorString()).arg(parseErr.offset);
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "配方文件格式错：%1（偏移 %2）").arg(parseErr.errorString()).arg(parseErr.offset);
         return false;
     }
     if (!doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("配方文件的顶层不是对象：%1").arg(strPath);
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "配方文件的顶层不是对象：%1").arg(strPath);
         return false;
     }
     // 20260922 ZJH 名字没写就用文件名兜底（去掉 .recipe.json 后缀）——现场手工拷一份文件
@@ -113,12 +114,12 @@ bool RecipeDoc::save(const QString& strPath, QString* pErr) const {
     if (refuseOverwriteNewer(strPath, pErr)) return false;   // 20260927 ZJH ② 复查 C15：同 Solution::save
     QSaveFile f(strPath);
     if (!f.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("写不了配方文件：%1（%2）").arg(strPath, f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "写不了配方文件：%1（%2）").arg(strPath, f.errorString());
         return false;
     }
     f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
     if (!f.commit()) {
-        if (pErr) *pErr = QStringLiteral("配方保存失败：%1（%2）").arg(strPath, f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "配方保存失败：%1（%2）").arg(strPath, f.errorString());
         return false;
     }
     return true;
@@ -131,7 +132,7 @@ QString flowNameOf(const Solution& sol) {
 
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
                      Solution* pOut, QString* pErr, QStringList* pWarn) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("composeSolution: 输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "composeSolution: 输出指针为空"); return false; }
 
     // 20260922 ZJH ① 先确认这份配方引用的确实是这份流程。名字对不上就是调用方拿错了文件，
     // 这时候绝不能"凑合装上"——参数会落到同名但语义完全不同的节点上，比装载失败危险得多。
@@ -139,7 +140,7 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
     const QString strFlowName = flowNameOf(flowDoc);   // 合成产物也能当底稿，见 flowNameOf
     if (!recipe.strFlow.isEmpty() && !strFlowName.isEmpty() && recipe.strFlow != strFlowName) {
         if (pErr) {
-            *pErr = QStringLiteral("配方「%1」引用的流程是「%2」，但给进来的流程是「%3」")
+            *pErr = QCoreApplication::translate("RecipeDoc", "配方「%1」引用的流程是「%2」，但给进来的流程是「%3」")
                         .arg(recipe.strName, recipe.strFlow, strFlowName);
         }
         return false;
@@ -219,7 +220,7 @@ QString flowDirOf(const QString& strRecipeDir) {
 
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
                       Solution* pOut, QString* pErr, QStringList* pWarn) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("loadSolutionFile: 输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "loadSolutionFile: 输出指针为空"); return false; }
 
     // 20260922 ZJH 先看它是不是配方。判据用**文件内容里有没有 flow 键**而不是文件名后缀：
     // 现场重命名文件是常事，而"里面写着它挂在哪条流程上"是这份文件的本质属性，改名改不掉。
@@ -242,7 +243,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
         // 20260922 ZJH 这条错要说得非常具体：现场最容易撞上的就是"配方拷过来了、流程没拷"。
         // 只说"装载失败"的话，人会去翻配方文件，而问题根本不在那儿
         if (pErr) {
-            *pErr = QStringLiteral("配方「%1」要的流程「%2」读不了：%3（找的是 %4）")
+            *pErr = QCoreApplication::translate("RecipeDoc", "配方「%1」要的流程「%2」读不了：%3（找的是 %4）")
                         .arg(recipe.strName, recipe.strFlow, strFlowErr, strFlowPath);
         }
         return false;
@@ -268,7 +269,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
 
     const QString strFlowName = flowNameOf(sol);
     if (strFlowName.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("这份方案说不出自己属于哪条流程，不能按配方存盘（%1）").arg(strPath);
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "这份方案说不出自己属于哪条流程，不能按配方存盘（%1）").arg(strPath);
         return false;
     }
     if (fnRefuseNewer(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName)) || fnRefuseNewer(strPath)) return false;
@@ -278,7 +279,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     // 写出去之前把配方独有的两个键摘掉：流程自己不属于任何流程，也没有型号
     QString strDirErr;
     if (!foundation::Paths::ensureDir(strFlowDir, &strDirErr)) {
-        if (pErr) *pErr = QStringLiteral("建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
         return false;
     }
     Solution flow = sol;
@@ -288,7 +289,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     flow.extra.remove(QStringLiteral("recipeNo"));
     QString strFlowErr;
     if (!flow.save(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName), &strFlowErr)) {
-        if (pErr) *pErr = QStringLiteral("流程存不下来：%1").arg(strFlowErr);
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "流程存不下来：%1").arg(strFlowErr);
         return false;
     }
 

@@ -1,6 +1,7 @@
 #include "ImageQualityParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec()/field() 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& ImageQualityParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -74,7 +75,7 @@ bool ImageQualityParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const int nHigh = c.value(QStringLiteral("highLevel")).toInt();
     const int nLow = c.value(QStringLiteral("lowLevel")).toInt();
     if (nLow >= nHigh) {
-        if (pErr) *pErr = QStringLiteral("压黑电平 %1 不小于削顶电平 %2：这样每个像素都会同时算进两边")
+        if (pErr) *pErr = QCoreApplication::translate("ImageQualityParams", "压黑电平 %1 不小于削顶电平 %2：这样每个像素都会同时算进两边")
                               .arg(nLow).arg(nHigh);
         return false;
     }

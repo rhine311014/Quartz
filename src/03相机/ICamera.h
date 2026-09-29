@@ -6,6 +6,7 @@
 #include <QVector>
 #include <functional>
 #include <memory>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -84,7 +85,7 @@ public:
     // 20260929 ZJH M9 C3：参数描述（范围、步长、枚举项、读写）。不提供的相机（模拟相机、1.0 插件）返回 false 并说明
     virtual bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const {
         (void)strName; (void)pOut;
-        if (pErr) *pErr = QStringLiteral("这台相机不提供参数描述");
+        if (pErr) *pErr = QCoreApplication::translate("ICamera", "这台相机不提供参数描述");
         return false;
     }
     // 20260929 ZJH M9 C5：运行计数（统计面板、掉线判据用）。只读原子量、任意线程可调——原来只有插件相机有

@@ -1,4 +1,5 @@
 #include "I18n.h"
+#include "ToolText.h"   // 20260930 ZJH P6h：abi::toolText（插件显示串查表的唯一实现）
 #include <QCoreApplication>
 #include <QTranslator>
 
@@ -73,8 +74,7 @@ QString current() {
 namespace quartz::ui {
 
 QString trTool(const QString& strSource) {
-    if (strSource.isEmpty()) return strSource;
-    return QCoreApplication::translate("Tools", strSource.toUtf8().constData());   // 没有译文原样返回
+    return abi::toolText(strSource);   // 20260930 ZJH P6h：查表挪进 abi（内核、插件拼报错引用参数名也要用），这里只转一手
 }
 
 QString trToolField(const QString& strDisplay) {

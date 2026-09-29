@@ -93,15 +93,15 @@ void* loadDevicePluginDll(const QString& strPath, const char* szLogTag, QString*
     if (hModule) return hModule;
     if (pReason) {
         if (dwSehCode) {
-            *pReason = QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'));
+            *pReason = QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         } else {
-            *pReason = QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);
+            *pReason = QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             // 20260905 ZJH 终审修复波（I5）：126（ERROR_MOD_NOT_FOUND）与 193（ERROR_BAD_EXE_FORMAT）现场
             // 最常见的成因就是清单缺失、或清单里没列全厂商运行时目录——依赖的厂商 DLL 不在系统默认搜索
             // 路径上，或者 32/64 位版本选错了（CLAUDE.md 海康陷阱 #5 同一类问题）。加一句提示，省得现场
             // 对着一个裸错误码去翻 MSDN；宿主本身仍然按系统默认搜索顺序加载，不为品牌内置任何回退目录
             if (dwLastError == 126 || dwLastError == 193) {
-                *pReason += QStringLiteral("（同名 .json 清单缺失或未列出厂商运行时目录时，依赖的厂商 DLL 可能找不到或位数不符）");
+                *pReason += QStringLiteral("（同名 .json 清单缺失或未列出厂商运行时目录时，依赖的厂商 DLL 可能找不到或位数不符）");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             }
         }
     }

@@ -9,6 +9,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -98,7 +99,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"maxOutward", "maxInward", "maxLength", "totalLength", "row", "col", "fitResidual"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("ContourDefectTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -114,7 +115,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov;
         ov.push_back(rectOverlay(ptBase.dRow, ptBase.dCol, dPhi, dLen1, dLen2));
         if (centerOutsideImage(ptBase.dRow, ptBase.dCol, dImgW, dImgH)) {
-            ctx.strError = QStringLiteral("检测区域中心 (%1, %2) 被基准推出图外")
+            ctx.strError = QCoreApplication::translate("ContourDefectTool", "检测区域中心 (%1, %2) 被基准推出图外")
                                .arg(ptBase.dRow, 0, 'f', 1).arg(ptBase.dCol, 0, 'f', 1);
             table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
             return abi::ToolStatus::Ok;   // 业务 NG，不是设备故障
@@ -136,7 +137,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         const HalconCpp::HXLDCont hoSel = hoEdges.SelectContoursXld(
             "contour_length", m_params.minContourLength(), 1e9, -0.5, 0.5);
         if (hoSel.CountObj() == 0) {
-            ctx.strError = QStringLiteral("区域内提不到够长的轮廓（最短轮廓 %1 px）：检查提边阈值与区域位置")
+            ctx.strError = QCoreApplication::translate("ContourDefectTool", "区域内提不到够长的轮廓（最短轮廓 %1 px）：检查提边阈值与区域位置")
                                .arg(m_params.minContourLength(), 0, 'f', 1);
             table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
             return abi::ToolStatus::Ok;
@@ -159,7 +160,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         hoOne.GetContourXld(&htRows, &htCols);
         const Hlong nPts = htRows.Length();
         if (nPts < 5) {
-            ctx.strError = QStringLiteral("轮廓点太少（%1 个），拟合不了").arg(static_cast<int>(nPts));
+            ctx.strError = QCoreApplication::translate("ContourDefectTool", "轮廓点太少（%1 个），拟合不了").arg(static_cast<int>(nPts));
             table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
             return abi::ToolStatus::Ok;
         }
@@ -209,7 +210,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             hoOne.FitEllipseContourXld(strAlgo.c_str(), -1, 0.0, 0, 200, 3, 2.0,
                                        &dEr, &dEc, &dEPhi, &dR1, &dR2, &dStart, &dEnd, &hsOrder);
             if (!(dR1 > 0.0) || !(dR2 > 0.0)) {
-                ctx.strError = QStringLiteral("椭圆拟合失败（半轴 %1 / %2）：轮廓点不足或不成椭圆")
+                ctx.strError = QCoreApplication::translate("ContourDefectTool", "椭圆拟合失败（半轴 %1 / %2）：轮廓点不足或不成椭圆")
                                    .arg(dR1, 0, 'f', 2).arg(dR2, 0, 'f', 2);
                 table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
                 return abi::ToolStatus::Ok;
@@ -351,7 +352,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         if (!bOk) {
-            ctx.strError = QStringLiteral("轮廓有缺陷：%1 处，毛刺 %2、缺口 %3、最长 %4")
+            ctx.strError = QCoreApplication::translate("ContourDefectTool", "轮廓有缺陷：%1 处，毛刺 %2、缺口 %3、最长 %4")
                                .arg(nCount).arg(dMaxOut, 0, 'f', 2).arg(dMaxIn, 0, 'f', 2).arg(dMaxLen, 0, 'f', 1);
         }
         return abi::ToolStatus::Ok;

@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 05:23 - 报错原因在产生处译（P6h）
+- **修改文件**: `src/01视觉内核/`（InstanceRegions.h/.cpp、NodeRefCheck、FlowEngine、Flow、Solution、Station、StationRunner、RecipeManager、RecipeDoc、RecipeCatalog、StorageConfig、FramePoolPlan、
+  Calib*（标定四个）、ImageWriter、InstanceRun、FileFormat、FrameClock、PluginHost、ToolRegistry、abi/CheckItem.h、abi/ParamSet.cpp、**新增 abi/ToolText.h**），
+  `src/03相机/`、`src/04通信/`（含协议）、`src/05主从/`、`src/06检测工具/`（约 70 个文件）各处报错句，`src/07适配层/I18n.cpp`、`src/07适配层/TrialComm.cpp`、`src/10应用/存储/RecordExport.cpp`，
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`、`TestInstanceRegions.cpp`、`TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 第八段（设计 §1 P6h、§3、裁定 P6-e / P6-k … P6-n）。内核、相机、通信、主从、检测工具给界面看的报错 / 提示 / 说明 / 体检问题在产生处译，新增译文 984 条，`.ts` 共 3397 条、未译 0；
+  脚本加 `error_class` / `wrap-errors`（按字面量所在语句判去向，插件显示串、检查项名、缺省值不动），`check` 与 lupdate 的范围加上这五个目录；约 930 条认不出的由四路子代理逐条核过。
+  数据面：逐个检测运行期原因不再按中文截字（主语占位、两份在产生处各拼一次）；「未找到」三处手抄改调共用函数（检查项表收行靠它，一句一份译文）；穴位写法界面随语言、导出留中文；
+  报错里引用的参数名走新加的 `abi::toolText`；IO 动作名 / 角度名 / 掩模负区域在调用处登记；两处协议报错不再整句转大写。不迁：宿主接口、相机 / IO 插件（C 边界）、只进日志的原因、标定文件里的说明。
+  闸门：TestI18n 加一例（英文下内核 / 体检 / 流程 / 主从 / 插件的报错与两份说法、穴位写法三种、参数名查表、「未找到」同源且照旧收行）、TestInstanceRegions 与 TestRecordExport 各加断言；
+  变异 9 条全红（两份说法各一、导出标志两处、参数名查表两处、报错不译三处）；脚本自检 PASS（error_class 十六例）、check 0 处漏包；全目标构建 0 错误 0 警告；全量 1661 例 0 失败（37642 断言，4 例跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 报错原因 / 体检 / 逐个检测 / 通信 / 主从 / 检测工具
+
 ### 03:57 - 插件显示串迁英文（P6g）
 - **修改文件**: `resources/i18n/tools_en.ts`（新增）, `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/07适配层/I18n.h/.cpp`, `src/07适配层/AlarmCenter.cpp`,
   `src/09界面/运行画面/{PropertyModel,PropertyPanel(.h),CheckItemRows,LimitSheetPanel,BoundLookup,RecipeDiff,RunWindow,HalconView}.cpp`,

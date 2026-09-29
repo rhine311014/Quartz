@@ -52,7 +52,7 @@ QString itemsText(const QString& strJson) {
         // 20260928 ZJH ⑤b R1 / R13：逐个检测的项带序号前缀——变长写「#3 」、穴位写「3 号穴 」（与界面、图上标签同一记法）；不是逐个的项照旧
         if (o.contains(QStringLiteral("k"))) {
             const int nK = o.value(QStringLiteral("k")).toInt();
-            s = abi::instanceTagText(nK - 1, o.value(QStringLiteral("cv")).toInt() != 0) + QLatin1Char(' ');   // 20260928 ZJH ⑤b P5a：写法只在一处定义（k 是 1 起）
+            s = abi::instanceTagText(nK - 1, o.value(QStringLiteral("cv")).toInt() != 0, true) + QLatin1Char(' ');   // 20260928 ZJH ⑤b P5a：写法只在一处定义（k 是 1 起）；20260930 ZJH P6h：导出留中文（P6-g）
         }
         s += o.value(QStringLiteral("i")).toString() + QLatin1Char('=');
         s += o.value(QStringLiteral("v")).isDouble() ? QString::number(o.value(QStringLiteral("v")).toDouble(), 'g', 10) : QStringLiteral("—");

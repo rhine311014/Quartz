@@ -1,5 +1,6 @@
 #include "TowerLight.h"
 #include "Logger.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -12,12 +13,12 @@ bool TowerLightConfig::fromJson(const QJsonObject& o, TowerLightConfig* pOut, QS
     cfg.nYellow = o.value(QStringLiteral("yellow")).toInt(-1);
     cfg.nRed = o.value(QStringLiteral("red")).toInt(-1);
     cfg.nBuzzer = o.value(QStringLiteral("buzzer")).toInt(-1);
-    if (cfg.strDevice.isEmpty()) { if (pErr) *pErr = QStringLiteral("塔灯要指明 IO 设备（io.tower.device）"); return false; }
+    if (cfg.strDevice.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("TowerLight", "塔灯要指明 IO 设备（io.tower.device）"); return false; }
     for (int n : {cfg.nGreen, cfg.nYellow, cfg.nRed, cfg.nBuzzer}) {
-        if (n < -1) { if (pErr) *pErr = QStringLiteral("塔灯线号只认 -1（不接）或 ≥ 0（当前 %1）").arg(n); return false; }
+        if (n < -1) { if (pErr) *pErr = QCoreApplication::translate("TowerLight", "塔灯线号只认 -1（不接）或 ≥ 0（当前 %1）").arg(n); return false; }
     }
     if (cfg.nGreen < 0 && cfg.nYellow < 0 && cfg.nRed < 0 && cfg.nBuzzer < 0) {
-        if (pErr) *pErr = QStringLiteral("塔灯一路都没接（green / yellow / red / buzzer 全是 -1）");
+        if (pErr) *pErr = QCoreApplication::translate("TowerLight", "塔灯一路都没接（green / yellow / red / buzzer 全是 -1）");
         return false;
     }
     *pOut = cfg;

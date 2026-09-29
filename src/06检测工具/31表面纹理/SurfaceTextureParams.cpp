@@ -1,6 +1,7 @@
 #include "SurfaceTextureParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260916 ZJH spec()/validateParams 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& SurfaceTextureParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -115,7 +116,7 @@ bool SurfaceTextureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dSigma = c.value(QStringLiteral("fftSigma")).toDouble();
     const double dSigmaHigh = c.value(QStringLiteral("fftSigmaHigh")).toDouble();
     if (c.value(QStringLiteral("mode")).toString() == QLatin1String("fftDoG") && dSigmaHigh <= dSigma) {
-        if (pErr) *pErr = QStringLiteral("高斯差分带通要求「带通 σ 大」(%1) 大于「低通 σ」(%2)，否则通带是空的，输出全零")
+        if (pErr) *pErr = QCoreApplication::translate("SurfaceTextureParams", "高斯差分带通要求「带通 σ 大」(%1) 大于「低通 σ」(%2)，否则通带是空的，输出全零")
                               .arg(dSigmaHigh, 0, 'f', 1).arg(dSigma, 0, 'f', 1);
         return false;
     }

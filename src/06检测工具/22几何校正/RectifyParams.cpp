@@ -1,5 +1,6 @@
 #include "RectifyParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& RectifyParams::specs() {
@@ -86,13 +87,13 @@ bool RectifyParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         const double dR1 = c.value(QStringLiteral("radiusEnd")).toDouble();
         // 内外半径相等 ⇒ 展开带没有厚度，HALCON 会出一张全黑图而不报错——那是最难查的一种「没报错但结果不对」
         if (std::abs(dR1 - dR0) < 1e-6) {
-            if (pErr) *pErr = QStringLiteral("内外半径相等（都是 %1）：展开带没有厚度，得到的会是一张空图").arg(dR0, 0, 'f', 2);
+            if (pErr) *pErr = QCoreApplication::translate("RectifyParams", "内外半径相等（都是 %1）：展开带没有厚度，得到的会是一张空图").arg(dR0, 0, 'f', 2);
             return false;
         }
         const double dA0 = c.value(QStringLiteral("angleStart")).toDouble();
         const double dA1 = c.value(QStringLiteral("angleEnd")).toDouble();
         if (std::abs(dA1 - dA0) < 1e-6) {
-            if (pErr) *pErr = QStringLiteral("起始角与终止角相等（都是 %1°）：展开不出任何角度范围；整圈请填 0 与 360").arg(dA0, 0, 'f', 2);
+            if (pErr) *pErr = QCoreApplication::translate("RectifyParams", "起始角与终止角相等（都是 %1°）：展开不出任何角度范围；整圈请填 0 与 360").arg(dA0, 0, 'f', 2);
             return false;
         }
     }
@@ -101,7 +102,7 @@ bool RectifyParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         const double dR1 = r.value(QStringLiteral("r1")).toDouble(), dC1 = r.value(QStringLiteral("c1")).toDouble();
         const double dR2 = r.value(QStringLiteral("r2")).toDouble(), dC2 = r.value(QStringLiteral("c2")).toDouble();
         if (std::abs(dR2 - dR1) < 1.0 || std::abs(dC2 - dC1) < 1.0) {
-            if (pErr) *pErr = QStringLiteral("裁剪区域太小（%1×%2 px）：至少要 1×1")
+            if (pErr) *pErr = QCoreApplication::translate("RectifyParams", "裁剪区域太小（%1×%2 px）：至少要 1×1")
                                   .arg(std::abs(dC2 - dC1), 0, 'f', 1).arg(std::abs(dR2 - dR1), 0, 'f', 1);
             return false;
         }
@@ -110,7 +111,7 @@ bool RectifyParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         const int nW = c.value(QStringLiteral("cropOutWidth")).toInt();
         const int nH = c.value(QStringLiteral("cropOutHeight")).toInt();
         if ((nW > 0) != (nH > 0)) {
-            if (pErr) *pErr = QStringLiteral("缩放输出的宽（%1）与高（%2）必须一起填或一起留 0").arg(nW).arg(nH);
+            if (pErr) *pErr = QCoreApplication::translate("RectifyParams", "缩放输出的宽（%1）与高（%2）必须一起填或一起留 0").arg(nW).arg(nH);
             return false;
         }
     }

@@ -1,6 +1,7 @@
 #include "CaliperParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& CaliperParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -80,13 +81,13 @@ bool CaliperParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 20260910 ZJH 校验 1：HALCON gen_measure_rectangle2 要求 Sigma ≤ 0.5×Length1。越界时 HALCON 不报错，
     // 只是**一条边都量不到**——现场看到的是「零件明明没问题却一直 NG」，最难查。宁可在 applyParams 就拦下来说清楚
     if (dSigma > 0.5 * dLen1) {
-        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("CaliperParams", "sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
         return false;
     }
     // 20260910 ZJH 校验 2：measure_pos 的 Transition 只有 all/negative/positive 三档，*_strongest 是 measure_pairs 专有的。
     // 单边模式下选了它 HALCON 直接抛异常、整个节点记成 Failed（故障色）；在参数层拒绝，现场当场就能改回来
     if (strMode == QStringLiteral("pos") && strTransition.endsWith(QStringLiteral("_strongest"))) {
-        if (pErr) *pErr = QStringLiteral("单边模式不支持 *_strongest（当前边极性 %1）：measure_pos 只认 all/positive/negative").arg(strTransition);
+        if (pErr) *pErr = QCoreApplication::translate("CaliperParams", "单边模式不支持 *_strongest（当前边极性 %1）：measure_pos 只认 all/positive/negative").arg(strTransition);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();

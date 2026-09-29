@@ -60,8 +60,8 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         const std::wstring wstrPath = strPath.toStdWString();
         HMODULE hModule = loadLibrarySeh(wstrPath.c_str(), &dwLastError, &dwSehCode);
         if (!hModule) {
-            rec.strReason = dwSehCode ? QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'))
-                                      : QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);
+            rec.strReason = dwSehCode ? QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'))   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
+                                      : QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("PluginHost", QStringLiteral("%1 skipped: %2").arg(strFile, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -70,14 +70,14 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         const auto pAbiFn = reinterpret_cast<abi::QuartzToolAbiFn>(GetProcAddress(hModule, abi::kToolAbiFnName));
         const auto pRegFn = reinterpret_cast<abi::QuartzRegisterToolsFn>(GetProcAddress(hModule, abi::kRegisterToolsFnName));
         if (!pAbiFn || !pRegFn) {
-            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(QLatin1String(!pAbiFn ? abi::kToolAbiFnName : abi::kRegisterToolsFnName));
+            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(QLatin1String(!pAbiFn ? abi::kToolAbiFnName : abi::kRegisterToolsFnName));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("PluginHost", QStringLiteral("%1 skipped: %2").arg(strFile, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
         }
         const abi::ToolPluginAbi* pTheirs = pAbiFn();
         if (!pTheirs) {
-            rec.strReason = QStringLiteral("quartzToolAbi 返回空");
+            rec.strReason = QStringLiteral("quartzToolAbi 返回空");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             m_vecRecords.push_back(rec);
             continue;
         }
@@ -90,7 +90,7 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         rec.strVersion = QString::fromLatin1(pTheirs->szPluginVersion, qstrnlen(pTheirs->szPluginVersion, static_cast<qsizetype>(sizeof(pTheirs->szPluginVersion))));
         const QString strDiff = checkFingerprint(*pTheirs);
         if (!strDiff.isEmpty()) {
-            rec.strReason = QStringLiteral("指纹不符：%1").arg(strDiff);
+            rec.strReason = QStringLiteral("指纹不符：%1").arg(strDiff);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("PluginHost", QStringLiteral("%1 skipped: %2").arg(strFile, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -102,9 +102,9 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         try {
             pRegFn(registry);
         } catch (const std::exception& e) {
-            rec.strReason = QStringLiteral("quartzRegisterTools 抛异常：%1").arg(QString::fromUtf8(e.what()));
+            rec.strReason = QStringLiteral("quartzRegisterTools 抛异常：%1").arg(QString::fromUtf8(e.what()));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         } catch (...) {
-            rec.strReason = QStringLiteral("quartzRegisterTools 抛非标准异常");
+            rec.strReason = QStringLiteral("quartzRegisterTools 抛非标准异常");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         }
         // 20260903 ZJH 差值 = 本次真正进表的类型；正常返回与抛异常两条路都要算它
         QStringList lstDelta;
@@ -121,7 +121,7 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         }
         if (lstDelta.isEmpty()) {
             // 20260903 ZJH 一个都没登上也算失败（终审 I1）：插件把 registerTool 的失败吞了时，宿主只能从「表没变大」看出来
-            rec.strReason = QStringLiteral("登记 0 个算子（类型名可能已被占用或注册函数未调用 registerTool）");
+            rec.strReason = QStringLiteral("登记 0 个算子（类型名可能已被占用或注册函数未调用 registerTool）");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             rec.bLoaded = false;
             QZ_LOGW("PluginHost", QStringLiteral("%1 skipped: %2").arg(strFile, rec.strReason));
             m_vecRecords.push_back(rec);

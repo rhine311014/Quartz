@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>   // 20260928 ZJH ⑤a P4：多值取法按「运算」逐个合成
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, bool bMulti = false) {
@@ -32,7 +33,7 @@ double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringLis
     if (!table.hasScalar(strKey)) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
     const QVariantList lst = table.scalar(strKey);
     if (lst.size() > 1) {
-        lstMulti << QStringLiteral("%1（本件 %2 个）").arg(strKey).arg(lst.size());
+        lstMulti << QCoreApplication::translate("JudgeTool", "%1（本件 %2 个）").arg(strKey).arg(lst.size());
         return std::numeric_limits<double>::quiet_NaN();
     }
     bool bOk = false;
@@ -64,14 +65,14 @@ double aggregateRule(const QVariantList& lst, const QVector<bool>& vecSkip, cons
         const double dV = (bOk && !std::isnan(d)) ? fnApply(d) : dNaN;
         if (std::isnan(dV)) {
             // 多参数 arg 一次替换（节点名是用户起的，含「%2」时单参数连调会替进名字里去）
-            *pWhy = QStringLiteral("「%1」%2 个里第 %3 个没量到（或不是数）").arg(strRef, QString::number(lst.size()), QString::number(i + 1));
+            *pWhy = QCoreApplication::translate("JudgeTool", "「%1」%2 个里第 %3 个没量到（或不是数）").arg(strRef, QString::number(lst.size()), QString::number(i + 1));
             return dNaN;
         }
         vecVal.push_back(dV);
         vecIdx.push_back(i);
     }
     if (vecVal.isEmpty()) {   // 一个值都没有（空列表，或全是这一轮没跑的个）
-        *pWhy = QStringLiteral("「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项").arg(strRef);
+        *pWhy = QCoreApplication::translate("JudgeTool", "「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项").arg(strRef);
         return dNaN;
     }
     // 挑出代表这一件的那个元素（下标），三种取法共用下面一段「超限就点名第几个」
@@ -95,8 +96,8 @@ double aggregateRule(const QVariantList& lst, const QVector<bool>& vecSkip, cons
     const double dWorst = vecVal[nWorst];
     if (!abi::CheckItem::inRange(dWorst, dMin, dMax)) {
         const QString strN = QString::number(lst.size()), strI = QString::number(vecIdx[nWorst] + 1), strV = QString::number(dWorst, 'g', 6);   // 20260928 ZJH ⑤b P5a：原列表的长度与序号
-        *pWhy = dWorst > dMax ? QStringLiteral("「%1」%2 个里第 %3 个 %4，超上限 %5").arg(strRef, strN, strI, strV, QString::number(dMax, 'g', 6))
-                              : QStringLiteral("「%1」%2 个里第 %3 个 %4，低于下限 %5").arg(strRef, strN, strI, strV, QString::number(dMin, 'g', 6));
+        *pWhy = dWorst > dMax ? QCoreApplication::translate("JudgeTool", "「%1」%2 个里第 %3 个 %4，超上限 %5").arg(strRef, strN, strI, strV, QString::number(dMax, 'g', 6))
+                              : QCoreApplication::translate("JudgeTool", "「%1」%2 个里第 %3 个 %4，低于下限 %5").arg(strRef, strN, strI, strV, QString::number(dMin, 'g', 6));
     }
     return dWorst;
 }
@@ -204,7 +205,7 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
             const QVariantList lstLeft = table.scalar(r.strLeft);
             // 20260928 ZJH ⑤b P5a：逐个检测写回的列表跳过这一轮没跑的个（空穴的 NG 只由源那一行报）
             dValue = aggregateRule(lstLeft, unrunMaskOf(table, r.strLeft, lstLeft.size()), r.strAgg, fnApply, r.dMin, r.dMax, r.strLeft, &strWhy);
-            if (!strWhy.isEmpty()) lstAggWhy << QStringLiteral("规则%1「%2」：%3").arg(i + 1).arg(strItemName, strWhy);
+            if (!strWhy.isEmpty()) lstAggWhy << QCoreApplication::translate("JudgeTool", "规则%1「%2」：%3").arg(i + 1).arg(strItemName, strWhy);
         }
         abi::CheckItem item;
         item.strName = strItemName;
@@ -220,16 +221,16 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
     if (bNothingToJudge) bAll = false;
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bAll});
-    if (!lstMissing.isEmpty()) ctx.strError = QStringLiteral("缺字段：%1").arg(lstMissing.join(QLatin1String(", ")));
+    if (!lstMissing.isEmpty()) ctx.strError = QCoreApplication::translate("JudgeTool", "缺字段：%1").arg(lstMissing.join(QLatin1String(", ")));
     // 20260928 ZJH ⑤a：多值另起一句（不混进「缺字段：」——那会说错原因），说清该怎么改
     if (!lstMulti.isEmpty()) {
-        const QString strMulti = QStringLiteral("多值字段：%1——规则只比一个数，改读单值字段（只是排第 1 的）").arg(lstMulti.join(QLatin1String(", ")));
-        ctx.strError = ctx.strError.isEmpty() ? strMulti : ctx.strError + QStringLiteral("；") + strMulti;
+        const QString strMulti = QCoreApplication::translate("JudgeTool", "多值字段：%1——规则只比一个数，改读单值字段（只是排第 1 的）").arg(lstMulti.join(QLatin1String(", ")));
+        ctx.strError = ctx.strError.isEmpty() ? strMulti : ctx.strError + QCoreApplication::translate("JudgeTool", "；") + strMulti;
     }
     // 20260928 ZJH ⑤a P4：多值取法判不合格时说清第几个、超哪一侧（检查项只有一个值，看不出是料盘上哪一个）
     if (!lstAggWhy.isEmpty()) {
-        const QString strAgg = lstAggWhy.join(QStringLiteral("；"));
-        ctx.strError = ctx.strError.isEmpty() ? strAgg : ctx.strError + QStringLiteral("；") + strAgg;
+        const QString strAgg = lstAggWhy.join(QCoreApplication::translate("JudgeTool", "；"));
+        ctx.strError = ctx.strError.isEmpty() ? strAgg : ctx.strError + QCoreApplication::translate("JudgeTool", "；") + strAgg;
     }
     if (bNothingToJudge) {
         if (!lstNoInstSrc.isEmpty() && !bBranchSkip) {
@@ -241,9 +242,9 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
                 if (lstOk.isEmpty() || !lstOk.first().toBool()) bSourceNg = true;
             }
             ctx.strError = bSourceNg ? QString()
-                                     : QStringLiteral("逐个检测的「%1」一个都没找到，没有可判的项").arg(lstNoInstSrc.join(QStringLiteral("」「")));
+                                     : QCoreApplication::translate("JudgeTool", "逐个检测的「%1」一个都没找到，没有可判的项").arg(lstNoInstSrc.join(QCoreApplication::translate("JudgeTool", "」「")));
         } else {
-            ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
+            ctx.strError = QCoreApplication::translate("JudgeTool", "点名的节点这一件都不适用（条件没放行），没有可判的项");
         }
     }
     // 20260928 ZJH ⑤a：读到多值是**配置错**（多值字段接到了只收一个值的规则上）——报 ConfigError，现场一眼看出是配置而不是件的问题。

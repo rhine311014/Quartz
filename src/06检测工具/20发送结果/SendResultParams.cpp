@@ -4,6 +4,7 @@
 #include "RunContext.h"
 #include "ToolContext.h"
 #include <QRegularExpression>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -82,7 +83,7 @@ bool expandSendTemplate(const QString& strTemplate, const abi::ToolContext& ctx,
         if (!ctx.table().hasScalar(strName)) {
             if (onMissing == SendOnMissing::Fail) {
                 if (pErr) {
-                    *pErr = QStringLiteral("模板占位符 {%1}：结果表里没有这个字段（上游节点是否失败？）")
+                    *pErr = QCoreApplication::translate("SendResultParams", "模板占位符 {%1}：结果表里没有这个字段（上游节点是否失败？）")
                                 .arg(strName);
                 }
                 return false;
@@ -94,14 +95,14 @@ bool expandSendTemplate(const QString& strTemplate, const abi::ToolContext& ctx,
         // 不看 onMissing：这是配置错（多值接到了模板里），不是上游没跑。把列表拼成一串发出是另一个需求（暂不支持）
         if (vals.size() > 1) {
             if (pErr) {
-                *pErr = QStringLiteral("模板占位符 {%1}：这一件有 %2 个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持")
+                *pErr = QCoreApplication::translate("SendResultParams", "模板占位符 {%1}：这一件有 %2 个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持")
                             .arg(strName).arg(vals.size());
             }
             return false;
         }
         if (vals.isEmpty()) {
             if (onMissing == SendOnMissing::Fail) {
-                if (pErr) *pErr = QStringLiteral("模板占位符 {%1}：字段为空").arg(strName);
+                if (pErr) *pErr = QCoreApplication::translate("SendResultParams", "模板占位符 {%1}：字段为空").arg(strName);
                 return false;
             }
             continue;

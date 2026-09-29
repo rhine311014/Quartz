@@ -3,6 +3,7 @@
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QtGlobal>
 #include <initializer_list>   // 20260918 ZJH whenMethod 的可变枚举值列表
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -76,7 +77,7 @@ bool BinarizeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dGrayMin = c.value(QStringLiteral("grayMin")).toDouble();
     m_dGrayMax = c.value(QStringLiteral("grayMax")).toDouble();
     if (c.value(QStringLiteral("method")).toString() == QLatin1String("range") && m_dGrayMin >= m_dGrayMax) {
-        if (pErr) *pErr = QStringLiteral("灰度区间：下限（%1）必须小于上限（%2），否则一个前景像素都取不到")
+        if (pErr) *pErr = QCoreApplication::translate("BinarizeParams", "灰度区间：下限（%1）必须小于上限（%2），否则一个前景像素都取不到")
                               .arg(m_dGrayMin).arg(m_dGrayMax);
         return false;
     }

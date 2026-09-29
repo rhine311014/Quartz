@@ -5,6 +5,7 @@
 #include "ToolHelpers.h"
 #include <QMetaType>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -28,7 +29,7 @@ abi::ToolStatus ColorExtractTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("selectedRatio"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("meanValue"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("ColorExtractTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -37,7 +38,7 @@ abi::ToolStatus ColorExtractTool::run(abi::ToolContext& ctx) {
         // 20260918 ZJH 灰度图进来当场报，别静默算。灰度图走 decompose3 会抛一句英文异常，
         // 而真正要告诉用户的是「这个节点要彩色图，你上游给的是灰度」——现场少查半小时
         if (nChan < 3) {
-            ctx.strError = QStringLiteral("输入不是彩色图（只有 %1 个通道）：颜色提取要三通道 RGB 图。"
+            ctx.strError = QCoreApplication::translate("ColorExtractTool", "输入不是彩色图（只有 %1 个通道）：颜色提取要三通道 RGB 图。"
                                           "请把上游换成彩色相机/彩色图，或者去掉中间那些转灰度的节点")
                                .arg(static_cast<qint64>(nChan));
             return abi::ToolStatus::BadInput;

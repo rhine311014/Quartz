@@ -11,6 +11,7 @@
 #include <QDateTime>   // 20260927 ZJH ① 结果落库：RunRecord::nWallMs
 #include <QThread>
 #include <QTimer>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -69,7 +70,7 @@ bool StationRunner::start(QString* pErr) {
     QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：start/stop 全程互斥（含 join），工作线程从不取它，不会死锁
     // 20260903 ZJH 终审建议 4：上一次 stop() 是强杀收场的，被杀线程可能正持着 m_mutex，下面任何取锁的动作都会永久
     // 挂住（连这把生命周期锁一起赔进去）。宁可在这里明确拒绝，让上层看见「需重启进程」，也不要挂死在锁上
-    if (m_bPoisoned.load()) { if (pErr) *pErr = QStringLiteral("工位已被强制终止，需重启进程"); return false; }
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程"); return false; }
     if (m_bRunning.load()) { if (pErr) *pErr = QStringLiteral("already running"); return false; }
     auto pFlow = std::make_unique<FlowInstance>();
     if (!FlowEngine::instantiate(m_def.flow, m_registry, *pFlow, pErr)) return false;
@@ -166,13 +167,13 @@ bool StationRunner::softTrigger(quint64 nPartNo) {
 
 bool StationRunner::setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections) {
     // 20260903 ZJH 终审建议 4：中毒的工位下面取不到 m_mutex，直接说清楚，别挂死在锁上
-    if (m_bPoisoned.load()) { if (pErr) *pErr = QStringLiteral("工位已被强制终止，需重启进程"); return false; }
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程"); return false; }
     const FlowNode* pNode = m_def.flow.node(strNode);   // 20260903 ZJH m_def 是构造后只读的副本，不需要锁
-    if (!pNode) { if (pErr) *pErr = QStringLiteral("节点不存在：%1").arg(strNode); return false; }
+    if (!pNode) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点不存在：%1").arg(strNode); return false; }
     const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);   // 20260903 ZJH 注册表自带锁与缓存，锁外查
     bool bKnownKey = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnownKey = true; break; }
-    if (!bKnownKey) { if (pErr) *pErr = QStringLiteral("节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
+    if (!bKnownKey) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
     // 20260903 ZJH 终审 I3：读镜像—改一个键—校验—写回镜像并入队，整段必须在同一把锁里。分成两段（锁外改与校验）时，
     // 两个线程各改同一节点的一个键，都读到同一份旧镜像、各自写回**整套**值集，后写者会把先写者的键覆盖回旧值——
     // 丢的是配置，现场表现为「我明明改了，跑起来还是老值」，比崩溃难查。ParamSet::validate 是纯计算：不回调、不阻塞、

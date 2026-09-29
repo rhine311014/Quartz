@@ -2,6 +2,7 @@
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QVariantMap>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260913 ZJH 两个 ROI 的规格逐字相同，只差键名与缺省——写成一个小工厂，
@@ -91,12 +92,12 @@ bool FindCornerParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     for (int i = 0; i < 2; ++i) {
         const CornerRoi& r = (i == 0) ? a : b;
         if (dSigma > 0.5 * r.dLen2) {
-            if (pErr) *pErr = QStringLiteral("sigma=%1 对边%2 过大：须 ≤ 0.5×该框短轴（当前短轴 %3）")
+            if (pErr) *pErr = QCoreApplication::translate("FindCornerParams", "sigma=%1 对边%2 过大：须 ≤ 0.5×该框短轴（当前短轴 %3）")
                                   .arg(dSigma, 0, 'f', 2).arg(i + 1).arg(r.dLen2, 0, 'f', 2);
             return false;
         }
         if (!(r.dLen1 > 0.0) || !(r.dLen2 > 0.0)) {
-            if (pErr) *pErr = QStringLiteral("边%1 区域的半长必须为正（当前 len1=%2、len2=%3）")
+            if (pErr) *pErr = QCoreApplication::translate("FindCornerParams", "边%1 区域的半长必须为正（当前 len1=%2、len2=%3）")
                                   .arg(i + 1).arg(r.dLen1, 0, 'f', 2).arg(r.dLen2, 0, 'f', 2);
             return false;
         }
@@ -108,7 +109,7 @@ bool FindCornerParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dDiffDeg = angularDiffDeg(a.dPhi * 180.0 / 3.14159265358979323846,
                                            b.dPhi * 180.0 / 3.14159265358979323846);
     if (dDiffDeg < 1.0) {
-        if (pErr) *pErr = QStringLiteral("两个搜索框几乎平行（夹角 %1°）：平行的边没有交点，"
+        if (pErr) *pErr = QCoreApplication::translate("FindCornerParams", "两个搜索框几乎平行（夹角 %1°）：平行的边没有交点，"
                                          "检查是不是把两个框摆在了同一条边上").arg(dDiffDeg, 0, 'f', 2);
         return false;
     }

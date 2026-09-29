@@ -6,6 +6,7 @@
 #include <QMetaType>
 #include <QPointF>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -32,7 +33,7 @@ abi::ToolStatus ImageTransformTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("outWidth"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("outHeight"), {0});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("ImageTransformTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {

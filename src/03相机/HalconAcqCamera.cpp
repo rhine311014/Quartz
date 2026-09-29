@@ -25,7 +25,7 @@ constexpr int kErrFgAborted = 5336;   // 取图被 do_abort_grab 打断（控制
 
 // 20260929 ZJH HALCON 异常 → 一行说明（带错误号，现场照号查手册）
 QString hText(const HalconCpp::HException& e) {
-    return QStringLiteral("HALCON #%1：%2").arg(static_cast<int>(e.ErrorCode())).arg(QString::fromUtf8(e.ErrorMessage().Text()));
+    return QCoreApplication::translate("HalconAcqCamera", "HALCON #%1：%2").arg(static_cast<int>(e.ErrorCode())).arg(QString::fromUtf8(e.ErrorMessage().Text()));
 }
 
 // 20260929 ZJH 参数值 → HALCON 元组。方案里的值都存成字符串（CameraSpec::mapFeatures），像整数就给整数、像浮点就给浮点，
@@ -138,7 +138,7 @@ bool HalconAcqCamera::interfaceInstalled(const QString& strInterface, QString* p
     if (pWhere) {
         QStringList lstShow;
         for (int i = 0; i < std::min<int>(2, static_cast<int>(lstDirs.size())); ++i) lstShow << QDir::toNativeSeparators(lstDirs[i]);
-        *pWhere = QStringLiteral("%1（找过 %2 与 PATH 上各目录）").arg(lstNames.join(QStringLiteral(" / ")), lstShow.join(QStringLiteral("、")));
+        *pWhere = QCoreApplication::translate("HalconAcqCamera", "%1（找过 %2 与 PATH 上各目录）").arg(lstNames.join(QStringLiteral(" / ")), lstShow.join(QCoreApplication::translate("HalconAcqCamera", "、")));
     }
     return false;
 }
@@ -188,7 +188,7 @@ bool HalconAcqCamera::openHandle(QString* pErr) {
         QMutexLocker lock(&m_fgMutex);
         m_pFg = std::move(pFg);
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("采集接口 %1 打不开（相机类型 %2，设备 %3）：%4").arg(m_spec.strInterface, m_spec.strCameraType, strDevice, hText(e));
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "采集接口 %1 打不开（相机类型 %2，设备 %3）：%4").arg(m_spec.strInterface, m_spec.strCameraType, strDevice, hText(e));
         return false;
     }
     return true;
@@ -223,7 +223,7 @@ bool HalconAcqCamera::probeGeometry(qint64* pBytes, QString* pErr) {
             QMutexLocker lock(&m_fgMutex);
             hoProbe = m_pFg->GrabImage();
         } catch (HalconCpp::HException& e) {
-            if (pErr) *pErr = QStringLiteral("文件接口读不出第一张图（%1）：%2").arg(m_spec.strCameraType, hText(e));
+            if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "文件接口读不出第一张图（%1）：%2").arg(m_spec.strCameraType, hText(e));
             return false;
         }
         qint64 nBytes = 0;
@@ -235,7 +235,7 @@ bool HalconAcqCamera::probeGeometry(qint64* pBytes, QString* pErr) {
             const qint64 nBpp = strType == QStringLiteral("uint2") ? 2 : 1;   // 其余类型取图时会被拒，这里按 1 字节建池不要紧
             nBytes = static_cast<qint64>(nW) * nH * nCh * nBpp;
         } catch (HalconCpp::HException& e) {
-            if (pErr) *pErr = QStringLiteral("第一张图读不出尺寸：%1").arg(hText(e));
+            if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "第一张图读不出尺寸：%1").arg(hText(e));
             return false;
         }
         closeHandle();
@@ -261,13 +261,13 @@ bool HalconAcqCamera::probeGeometry(qint64* pBytes, QString* pErr) {
         }
         if (nBits > 8 && nBits <= 16) m_nValidBits16 = nBits;
         if (nW <= 0 || nH <= 0) {
-            if (pErr) *pErr = QStringLiteral("接口 %1 报不出图幅（image_width=%2，image_height=%3）").arg(m_spec.strInterface).arg(nW).arg(nH);
+            if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "接口 %1 报不出图幅（image_width=%2，image_height=%3）").arg(m_spec.strInterface).arg(nW).arg(nH);
             return false;
         }
         *pBytes = static_cast<qint64>(nW) * nH * nCh * (nBits > 8 ? 2 : 1);
         return true;
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("接口 %1 报不出图幅：%2").arg(m_spec.strInterface, hText(e));
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "接口 %1 报不出图幅：%2").arg(m_spec.strInterface, hText(e));
         return false;
     }
 }
@@ -276,7 +276,7 @@ bool HalconAcqCamera::open(const QString& strSerial, QString* pErr) {
     if (m_bOpen.load()) return true;   // 已经开着
     QString strWhere;
     if (!interfaceInstalled(m_spec.strInterface, &strWhere)) {
-        if (pErr) *pErr = QStringLiteral("采集接口 %1 没装：%2。通用 GenICam 相机要先装 HALCON 的 GenICamTL 采集接口").arg(m_spec.strInterface, strWhere);
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "采集接口 %1 没装：%2。通用 GenICam 相机要先装 HALCON 的 GenICamTL 采集接口").arg(m_spec.strInterface, strWhere);
         return false;
     }
     m_strOpenArg = strSerial;
@@ -299,7 +299,7 @@ bool HalconAcqCamera::open(const QString& strSerial, QString* pErr) {
         BlockPoolRegistry::add(m_pPool);   // 登记：HALCON 的释放回调要靠它反查回收
     } else if (static_cast<size_t>(nBytes) > m_pPool->stats().nBlockBytes) {
         // 新图幅比已有块大：旧块装不下（越界写）。换图幅要重建相机对象（同插件相机的口径）
-        if (pErr) *pErr = QStringLiteral("图幅变大了（每帧 %1 字节，池块 %2 字节）：要重建相机").arg(nBytes).arg(static_cast<qulonglong>(m_pPool->stats().nBlockBytes));
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "图幅变大了（每帧 %1 字节，池块 %2 字节）：要重建相机").arg(nBytes).arg(static_cast<qulonglong>(m_pPool->stats().nBlockBytes));
         closeHandle();
         return false;
     }
@@ -318,7 +318,7 @@ int HalconAcqCamera::setEmulated(const QString& strName, const QVariant& v, QStr
     if (!isFileInterface()) return 0;   // 只有文件接口要模拟
     if (strName == QStringLiteral("TriggerMode")) {
         const QString s = onOff(v);
-        if (s.isEmpty()) { if (pErr) *pErr = QStringLiteral("TriggerMode 只认 On / Off：%1").arg(v.toString()); return -1; }
+        if (s.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "TriggerMode 只认 On / Off：%1").arg(v.toString()); return -1; }
         m_bTriggerMode.store(s == QStringLiteral("On"));
         { std::lock_guard<std::mutex> lk(m_waitMutex); m_nPendingTriggers = 0; }   // 换模式清掉没用完的触发
         m_cvWake.notify_all();
@@ -330,7 +330,7 @@ int HalconAcqCamera::setEmulated(const QString& strName, const QVariant& v, QStr
     if (strName == QStringLiteral("AcquisitionFrameRate")) {
         bool bOk = false;
         const double d = v.toString().toDouble(&bOk);
-        if (!bOk || d <= 0.0) { if (pErr) *pErr = QStringLiteral("AcquisitionFrameRate 要正数：%1").arg(v.toString()); return -1; }
+        if (!bOk || d <= 0.0) { if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "AcquisitionFrameRate 要正数：%1").arg(v.toString()); return -1; }
         m_dFps.store(d);
         m_cvWake.notify_all();   // 取图线程按新节拍重算
         return 1;
@@ -364,7 +364,7 @@ bool HalconAcqCamera::getEmulated(const QString& strName, QVariant* pOut) const 
 bool HalconAcqCamera::setFeature(const QString& strName, const QVariant& v, QString* pErr) {
     const int nEm = setEmulated(strName, v, pErr);
     if (nEm != 0) return nEm > 0;   // 文件接口模拟的键：记下了 / 值不对
-    if (!m_pFg) { if (pErr) *pErr = QStringLiteral("相机没打开"); return false; }
+    if (!m_pFg) { if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "相机没打开"); return false; }
     CtlLock lock(this);
     const HalconCpp::HTuple htValue = toTuple(v);
     try {
@@ -377,11 +377,11 @@ bool HalconAcqCamera::setFeature(const QString& strName, const QVariant& v, QStr
                 m_pFg->SetFramegrabberParam(HalconCpp::HTuple(strName.toUtf8().constData()), HalconCpp::HTuple(static_cast<double>(htValue.L())));
                 return true;
             } catch (HalconCpp::HException& e2) {
-                if (pErr) *pErr = QStringLiteral("参数 %1 写不进：%2").arg(strName, hText(e2));
+                if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "参数 %1 写不进：%2").arg(strName, hText(e2));
                 return false;
             }
         }
-        if (pErr) *pErr = QStringLiteral("参数 %1 写不进：%2").arg(strName, hText(e));
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "参数 %1 写不进：%2").arg(strName, hText(e));
         return false;
     }
 }
@@ -389,7 +389,7 @@ bool HalconAcqCamera::setFeature(const QString& strName, const QVariant& v, QStr
 bool HalconAcqCamera::getFeature(const QString& strName, QVariant* pOut, QString* pErr) {
     QVariant v;
     if (getEmulated(strName, &v)) { if (pOut) *pOut = v; return true; }
-    if (!m_pFg) { if (pErr) *pErr = QStringLiteral("相机没打开"); return false; }
+    if (!m_pFg) { if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "相机没打开"); return false; }
     // 型号：GenICam 标准名是 DeviceModelName；读不出就报接口名（型号只是展示用，不该让装配失败）
     const QString strKey = strName == QStringLiteral("Model") ? QStringLiteral("DeviceModelName") : strName;
     CtlLock lock(this);
@@ -399,7 +399,7 @@ bool HalconAcqCamera::getFeature(const QString& strName, QVariant* pOut, QString
         return true;
     } catch (HalconCpp::HException& e) {
         if (strName == QStringLiteral("Model")) { if (pOut) *pOut = m_spec.strInterface; return true; }
-        if (pErr) *pErr = QStringLiteral("参数 %1 读不出：%2").arg(strName, hText(e));
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "参数 %1 读不出：%2").arg(strName, hText(e));
         return false;
     }
 }
@@ -428,10 +428,10 @@ bool HalconAcqCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QSt
             *pOut = fi;
             return true;
         }
-        if (pErr) *pErr = QStringLiteral("文件接口没有参数 %1").arg(strName);
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "文件接口没有参数 %1").arg(strName);
         return false;
     }
-    if (!m_pFg) { if (pErr) *pErr = QStringLiteral("相机没打开"); return false; }
+    if (!m_pFg) { if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "相机没打开"); return false; }
     CtlLock lock(this);
     FeatureInfo fi;
     try {
@@ -441,7 +441,7 @@ bool HalconAcqCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QSt
         fi.strType = v.typeId() == QMetaType::LongLong ? QStringLiteral("int")
                    : v.typeId() == QMetaType::Double ? QStringLiteral("float") : QStringLiteral("string");
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("参数 %1 读不出：%2").arg(strName, hText(e));
+        if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "参数 %1 读不出：%2").arg(strName, hText(e));
         return false;
     }
     // 20260929 ZJH 附加描述（HALCON 采集接口约定的后缀参数）：_range = [最小, 最大, 步长, 缺省]、_values = 可选值、_access = 读写
@@ -500,7 +500,7 @@ void HalconAcqCamera::abortPendingGrab() const {
 }
 
 bool HalconAcqCamera::startGrab(FrameHandler handler, QString* pErr) {
-    if (!m_bOpen.load() || !m_pFg) { if (pErr) *pErr = QStringLiteral("相机没打开"); return false; }
+    if (!m_bOpen.load() || !m_pFg) { if (pErr) *pErr = QCoreApplication::translate("HalconAcqCamera", "相机没打开"); return false; }
     if (m_thread.joinable()) stopGrab();   // 已在取：换处理器重起
     m_handler = std::move(handler);
     m_bStop.store(false);
@@ -589,11 +589,11 @@ bool HalconAcqCamera::deliver(const HalconCpp::HImage& hoImage) {
         } else if (nCh == 3) {
             hoImage.GetImagePointer3(&pPlanes[0], &pPlanes[1], &pPlanes[2], &hsType, &nW, &nH);
         } else {
-            reject(QStringLiteral("ch%1").arg(nCh), QStringLiteral("%1 通道的图不支持（只收单通道与三通道）").arg(nCh));
+            reject(QStringLiteral("ch%1").arg(nCh), QStringLiteral("%1 通道的图不支持（只收单通道与三通道）").arg(nCh));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             return false;
         }
     } catch (HalconCpp::HException& e) {
-        reject(QStringLiteral("ptr"), QStringLiteral("取不到像素指针：%1").arg(hText(e)));
+        reject(QStringLiteral("ptr"), QStringLiteral("取不到像素指针：%1").arg(hText(e)));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     const QString strType = QString::fromUtf8(hsType.Text());
@@ -607,7 +607,7 @@ bool HalconAcqCamera::deliver(const HalconCpp::HImage& hoImage) {
         nBpp = 2;
         nBits = m_nValidBits16;
     } else {
-        reject(QStringLiteral("type:%1:%2").arg(strType).arg(nCh), QStringLiteral("图像类型 %1（%2 通道）不支持").arg(strType).arg(nCh));
+        reject(QStringLiteral("type:%1:%2").arg(strType).arg(nCh), QStringLiteral("图像类型 %1（%2 通道）不支持").arg(strType).arg(nCh));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     const size_t nPlane = static_cast<size_t>(nW) * static_cast<size_t>(nH) * static_cast<size_t>(nBpp);   // 一个平面的字节数
@@ -619,7 +619,7 @@ bool HalconAcqCamera::deliver(const HalconCpp::HImage& hoImage) {
     if (nPlane * static_cast<size_t>(nCh) > pBlock->nBytes) {
         m_pPool->release(pBlock);
         reject(QStringLiteral("size:%1x%2x%3").arg(nW).arg(nH).arg(nCh),
-               QStringLiteral("%1×%2（%3 通道）比池块大（池按打开时第一帧建）；换图幅要重建相机").arg(nW).arg(nH).arg(nCh));
+               QStringLiteral("%1×%2（%3 通道）比池块大（池按打开时第一帧建）；换图幅要重建相机").arg(nW).arg(nH).arg(nCh));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     for (Hlong c = 0; c < nCh; ++c) std::memcpy(pBlock->pData + static_cast<size_t>(c) * nPlane, pPlanes[c], nPlane);   // R、G、B 平面依次紧排
@@ -666,12 +666,12 @@ void HalconAcqCamera::grabLoop() {
         if (nErr == kErrFgTimeout || nErr == kErrFgAborted) continue;   // 没来图 / 被控制线程打断：正常
         if (nErr == kErrFgDevLost) {
             m_bDeviceLost.store(true);   // 交给监视器重连（isConnected 转假）
-            reject(QStringLiteral("devlost"), QStringLiteral("设备丢失：%1").arg(strErr));
+            reject(QStringLiteral("devlost"), QStringLiteral("设备丢失：%1").arg(strErr));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             continue;
         }
         // 其它错误（文件接口：这张读不出，下一次读下一张）：计数、同一错误号只警告一次，稍等再取免得空转
-        reject(QStringLiteral("err%1").arg(nErr), QStringLiteral("取图出错：%1").arg(strErr));
+        reject(QStringLiteral("err%1").arg(nErr), QStringLiteral("取图出错：%1").arg(strErr));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }

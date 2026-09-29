@@ -9,6 +9,7 @@
 #include <limits>
 #include <vector>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260913 ZJH A4-T1：几何与口径搬进 00公共/ToolHelpers.h（三形状 rect1/rect2/circle 归一）。
@@ -226,7 +227,7 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dNaN});
     // 20260913 ZJH M6c：占比同样每轮开头预写 NaN（出图分支与异常路径都停在这里）
     table.setScalar(ctx.strNode, QStringLiteral("areaRatio"), {dNaN});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("BlobTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());

@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <cstring>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -47,9 +48,9 @@ QVector<CameraInfo> SimCamera::enumerate() {
 QStringList SimCamera::scanFolder(const QString& strFolder, QString* pErr) {
     const QString strDir = abi::expandEnv(strFolder);
     QDir dir(strDir);
-    if (!dir.exists()) { if (pErr) *pErr = QStringLiteral("回放目录不存在：%1").arg(strDir); return {}; }
+    if (!dir.exists()) { if (pErr) *pErr = QCoreApplication::translate("SimCamera", "回放目录不存在：%1").arg(strDir); return {}; }
     QStringList lst = dir.entryList({QStringLiteral("*.png"), QStringLiteral("*.bmp"), QStringLiteral("*.tif"), QStringLiteral("*.tiff"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg")}, QDir::Files);
-    if (lst.isEmpty()) { if (pErr) *pErr = QStringLiteral("回放目录里没有图片：%1").arg(strDir); return {}; }
+    if (lst.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("SimCamera", "回放目录里没有图片：%1").arg(strDir); return {}; }
     // 20260903 ZJH 自然序：img_2 排在 img_10 前面，与人看文件夹的顺序一致（QCollator numeric）
     QCollator collator;
     collator.setNumericMode(true);
@@ -71,7 +72,7 @@ bool SimCamera::open(const QString& strSerial, QString* pErr) {
             m_cfg.nWidth = static_cast<int>(first.Width());
             m_cfg.nHeight = static_cast<int>(first.Height());
         } catch (HalconCpp::HException& e) {
-            if (pErr) *pErr = QStringLiteral("读第一张图失败 %1：%2").arg(m_lstFiles.first(), QString::fromUtf8(e.ErrorMessage().Text()));
+            if (pErr) *pErr = QCoreApplication::translate("SimCamera", "读第一张图失败 %1：%2").arg(m_lstFiles.first(), QString::fromUtf8(e.ErrorMessage().Text()));
             return false;
         }
         m_nNextIndex.store(m_cfg.nStartIndex < 0 || m_cfg.nStartIndex >= m_lstFiles.size() ? 0 : m_cfg.nStartIndex);
@@ -91,7 +92,7 @@ bool SimCamera::open(const QString& strSerial, QString* pErr) {
     } else if (stPool.nBlockBytes < nNeedBytes) {
         // 20260904 ZJH 报文把两个尺寸都点名：现场看到的要是「块 3072 字节装不下 128×96（12288 字节）」，
         // 不是笼统的「打开失败」——一眼看得出是换了图幅，也一眼看得出该怎么办
-        if (pErr) *pErr = QStringLiteral("池块 %1 字节装不下新图幅 %2×%3（需 %4 字节）：池只能 init 一次，换图幅请新建相机对象")
+        if (pErr) *pErr = QCoreApplication::translate("SimCamera", "池块 %1 字节装不下新图幅 %2×%3（需 %4 字节）：池只能 init 一次，换图幅请新建相机对象")
                               .arg(static_cast<qulonglong>(stPool.nBlockBytes)).arg(m_cfg.nWidth).arg(m_cfg.nHeight).arg(static_cast<qulonglong>(nNeedBytes));
         return false;
     }

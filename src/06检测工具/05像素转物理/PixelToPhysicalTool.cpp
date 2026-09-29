@@ -10,6 +10,7 @@
 #include <algorithm>     // 20260929 ZJH ③ 修复（P4-1）：std::sort（键排序后取第一个，结果稳定）
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -112,7 +113,7 @@ bool anchorOf(const abi::ResultTable& table, const QString& strNode, const abi::
     } catch (HalconCpp::HException&) {
         // 落到下面：说清要一个位置
     }
-    if (pErr) *pErr = QStringLiteral("近似换算要一个位置：上游 %1 没有 row/col（也没有两端点、两条边），结果表里也没有图像源的图幅").arg(strNode);
+    if (pErr) *pErr = QCoreApplication::translate("PixelToPhysicalTool", "近似换算要一个位置：上游 %1 没有 row/col（也没有两端点、两条边），结果表里也没有图像源的图幅").arg(strNode);
     return false;
 }
 
@@ -153,7 +154,7 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
     // 数值完全错的读数，而现场的判定上下限是按真实物理量填的，于是每一件都判 NG 或每一件都判 OK，
     // 却没有任何一条错误信息指向「这个工位没标定」
     if (!pCalib || !pCalib->hasScale()) {
-        ctx.strError = QStringLiteral("本工位没有标定：请在工位定义的 calibration 字段指一份 .calib.json，"
+        ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "本工位没有标定：请在工位定义的 calibration 字段指一份 .calib.json，"
                                       "或先在标定页做一次标定");
         return abi::ToolStatus::ConfigError;
     }
@@ -197,7 +198,7 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
             pt.dRow = dRow; pt.dCol = dCol; pt.dRadius = 4.0;
             vecOverlay.push_back(pt);
         } else {
-            ctx.strError = QStringLiteral("标定换算失败：像素点 (%1, %2) 映不到世界平面").arg(dRow).arg(dCol);
+            ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "标定换算失败：像素点 (%1, %2) 映不到世界平面").arg(dRow).arg(dCol);
             return abi::ToolStatus::Failed;
         }
     } else if (strKind == QStringLiteral("twoPoints")) {
@@ -218,7 +219,7 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
         strItemName = QStringLiteral("两点距离");
         if (!std::isnan(dR1) && !std::isnan(dC1) && !std::isnan(dR2) && !std::isnan(dC2)) {
             if (!exactDistanceMm(*pCalib, dR1, dC1, dR2, dC2, &dValueMm)) {
-                ctx.strError = QStringLiteral("标定换算失败：这两个点映不到世界平面");
+                ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "标定换算失败：这两个点映不到世界平面");
                 return abi::ToolStatus::Failed;
             }
             // 起点的世界坐标一并给出去，下游要引用位置时用得上
@@ -245,7 +246,7 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
             const bool bH = exactDistanceMm(*pCalib, dRow, dCol - dRadius, dRow, dCol + dRadius, &dHoriz);
             const bool bV = exactDistanceMm(*pCalib, dRow - dRadius, dCol, dRow + dRadius, dCol, &dVert);
             if (!bH || !bV) {
-                ctx.strError = QStringLiteral("标定换算失败：圆周上的点映不到世界平面");
+                ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "标定换算失败：圆周上的点映不到世界平面");
                 return abi::ToolStatus::Failed;
             }
             dValueMm = 0.5 * (dHoriz + dVert);
@@ -276,7 +277,7 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
             dValueMm = bArea ? pCalib->areaMm2At(dAnchorRow, dAnchorCol, dRaw)
                              : pCalib->lengthMmAt(dAnchorRow, dAnchorCol, dRaw, m_params.dirDeg() * kDegToRad);
             if (std::isnan(dValueMm)) {
-                ctx.strError = QStringLiteral("标定换算失败：锚点 (%1, %2) 处算不出局部比例")
+                ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "标定换算失败：锚点 (%1, %2) 处算不出局部比例")
                                    .arg(dAnchorRow).arg(dAnchorCol);
                 return abi::ToolStatus::Failed;
             }
@@ -284,7 +285,7 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
         }
     } else {
         // 20260913 ZJH 参数校验已经把枚举挡在外面了，这里是防御：真走到说明 specs() 与本函数的分支不同步
-        ctx.strError = QStringLiteral("未知的换算对象：%1").arg(strKind);
+        ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "未知的换算对象：%1").arg(strKind);
         return abi::ToolStatus::ConfigError;
     }
 

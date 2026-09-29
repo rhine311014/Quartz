@@ -2,6 +2,7 @@
 #include "EdgeImageParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <initializer_list>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -100,7 +101,7 @@ bool EdgeImageParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 20260918 ZJH 跨键校验：HALCON 对 edges_image 明写 **High ≥ Low**，写反了它直接抛异常。
     // 与其把那句英文异常甩给现场，不如在参数这一关用中文说清是哪两个数写反了
     if (m_strMethod == QLatin1String("canny") && m_dLowThreshold > m_dHighThreshold) {
-        if (pErr) *pErr = QStringLiteral("Canny 低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，"
+        if (pErr) *pErr = QCoreApplication::translate("EdgeImageParams", "Canny 低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，"
                                          "否则接不上断头的边")
                               .arg(m_dLowThreshold).arg(m_dHighThreshold);
         return false;

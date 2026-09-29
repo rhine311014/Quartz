@@ -1,6 +1,7 @@
 #include "FindCircleParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& FindCircleParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -85,7 +86,7 @@ bool FindCircleParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 本算子调用时 MeasureLength1 传的正是 measureLength1（见 FindCircleTool.cpp）；超了高斯核比搜索窗还宽，
     // 圆一条边都量不到——现场看到的是「明明没问题却一直 NG」，宁可在 applyParams 就拦下来说清楚
     if (dSigma > 0.5 * dLen1) {
-        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("FindCircleParams", "sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();

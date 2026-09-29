@@ -2,6 +2,7 @@
 #include <QRegularExpression>
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& OcrParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -129,7 +130,7 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     if (!strPattern.isEmpty()) {
         const QRegularExpression re(QRegularExpression::anchoredPattern(strPattern));
         if (!re.isValid()) {
-            if (pErr) *pErr = QStringLiteral("字符正则不合法：%1（位置 %2）")
+            if (pErr) *pErr = QCoreApplication::translate("OcrParams", "字符正则不合法：%1（位置 %2）")
                                   .arg(re.errorString()).arg(re.patternErrorOffset());
             return false;
         }
@@ -145,14 +146,14 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dCharWidthMin = c.value(QStringLiteral("charWidthMin")).toDouble();
     const double dCharWidthMax = c.value(QStringLiteral("charWidthMax")).toDouble();
     if (dCharWidthMin > dCharWidthMax) {
-        if (pErr) *pErr = QStringLiteral("字符最小宽 %1 大于最大宽 %2：筛选区间为空，HALCON select_shape 会直接报错")
+        if (pErr) *pErr = QCoreApplication::translate("OcrParams", "字符最小宽 %1 大于最大宽 %2：筛选区间为空，HALCON select_shape 会直接报错")
                               .arg(dCharWidthMin, 0, 'f', 0).arg(dCharWidthMax, 0, 'f', 0);
         return false;
     }
     const double dCharHeightMin = c.value(QStringLiteral("charHeightMin")).toDouble();
     const double dCharHeightMax = c.value(QStringLiteral("charHeightMax")).toDouble();
     if (dCharHeightMin > dCharHeightMax) {
-        if (pErr) *pErr = QStringLiteral("字符最小高 %1 大于最大高 %2：筛选区间为空，HALCON select_shape 会直接报错")
+        if (pErr) *pErr = QCoreApplication::translate("OcrParams", "字符最小高 %1 大于最大高 %2：筛选区间为空，HALCON select_shape 会直接报错")
                               .arg(dCharHeightMin, 0, 'f', 0).arg(dCharHeightMax, 0, 'f', 0);
         return false;
     }

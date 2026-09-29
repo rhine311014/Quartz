@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 using namespace HalconCpp;
 
@@ -61,25 +62,25 @@ bool tiltAngleDeg(const HPose& hoPose, double* pDeg) {
 
 QString calibSlotName(CamParSlot slot) {
     switch (slot) {
-        case CamParSlot::Focus:          return QStringLiteral("焦距");
-        case CamParSlot::Magnification:  return QStringLiteral("放大倍率");
-        case CamParSlot::Kappa:          return QStringLiteral("畸变系数 κ");
-        case CamParSlot::K1:             return QStringLiteral("径向畸变 K1");
-        case CamParSlot::K2:             return QStringLiteral("径向畸变 K2");
-        case CamParSlot::K3:             return QStringLiteral("径向畸变 K3");
-        case CamParSlot::P1:             return QStringLiteral("切向畸变 P1");
-        case CamParSlot::P2:             return QStringLiteral("切向畸变 P2");
-        case CamParSlot::ImagePlaneDist: return QStringLiteral("像面距");
-        case CamParSlot::Tilt:           return QStringLiteral("像面倾角");
-        case CamParSlot::Rot:            return QStringLiteral("像面旋转角");
-        case CamParSlot::Sx:             return QStringLiteral("像元宽 Sx");
-        case CamParSlot::Sy:             return QStringLiteral("像元高 Sy");
-        case CamParSlot::Cx:             return QStringLiteral("主点列 Cx");
-        case CamParSlot::Cy:             return QStringLiteral("主点行 Cy");
-        case CamParSlot::ImageWidth:     return QStringLiteral("图宽");
-        case CamParSlot::ImageHeight:    return QStringLiteral("图高");
+        case CamParSlot::Focus:          return QCoreApplication::translate("CalibQuality", "焦距");
+        case CamParSlot::Magnification:  return QCoreApplication::translate("CalibQuality", "放大倍率");
+        case CamParSlot::Kappa:          return QCoreApplication::translate("CalibQuality", "畸变系数 κ");
+        case CamParSlot::K1:             return QCoreApplication::translate("CalibQuality", "径向畸变 K1");
+        case CamParSlot::K2:             return QCoreApplication::translate("CalibQuality", "径向畸变 K2");
+        case CamParSlot::K3:             return QCoreApplication::translate("CalibQuality", "径向畸变 K3");
+        case CamParSlot::P1:             return QCoreApplication::translate("CalibQuality", "切向畸变 P1");
+        case CamParSlot::P2:             return QCoreApplication::translate("CalibQuality", "切向畸变 P2");
+        case CamParSlot::ImagePlaneDist: return QCoreApplication::translate("CalibQuality", "像面距");
+        case CamParSlot::Tilt:           return QCoreApplication::translate("CalibQuality", "像面倾角");
+        case CamParSlot::Rot:            return QCoreApplication::translate("CalibQuality", "像面旋转角");
+        case CamParSlot::Sx:             return QCoreApplication::translate("CalibQuality", "像元宽 Sx");
+        case CamParSlot::Sy:             return QCoreApplication::translate("CalibQuality", "像元高 Sy");
+        case CamParSlot::Cx:             return QCoreApplication::translate("CalibQuality", "主点列 Cx");
+        case CamParSlot::Cy:             return QCoreApplication::translate("CalibQuality", "主点行 Cy");
+        case CamParSlot::ImageWidth:     return QCoreApplication::translate("CalibQuality", "图宽");
+        case CamParSlot::ImageHeight:    return QCoreApplication::translate("CalibQuality", "图高");
     }
-    return QStringLiteral("未知参数");
+    return QCoreApplication::translate("CalibQuality", "未知参数");
 }
 
 CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString& strCameraType,
@@ -89,15 +90,15 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
     rep.dReprojectionPx = dReprojectionPx;
     const QVector<CamParSlot>& vecSlots = calibCamParSlots(strCameraType);
     if (vecSlots.isEmpty()) {
-        rep.strError = QStringLiteral("未知镜头型号：%1").arg(strCameraType);
+        rep.strError = QCoreApplication::translate("CalibQuality", "未知镜头型号：%1").arg(strCameraType);
         return rep;
     }
     if (nImageWidth <= 0 || nImageHeight <= 0) {
-        rep.strError = QStringLiteral("图像尺寸非法 %1×%2").arg(nImageWidth).arg(nImageHeight);
+        rep.strError = QCoreApplication::translate("CalibQuality", "图像尺寸非法 %1×%2").arg(nImageWidth).arg(nImageHeight);
         return rep;
     }
     if (vecPoseIndices.isEmpty()) {
-        rep.strError = QStringLiteral("没有可评估的姿态");
+        rep.strError = QCoreApplication::translate("CalibQuality", "没有可评估的姿态");
         return rep;
     }
 
@@ -108,7 +109,7 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
         QString strTypeBack;
         QVector<double> vecValues;
         if (!calibSplitCamParTuple(htParams, &strTypeBack, &vecValues)) {
-            rep.strError = QStringLiteral("内参格式不认识（长度 %1）").arg(htParams.Length());
+            rep.strError = QCoreApplication::translate("CalibQuality", "内参格式不认识（长度 %1）").arg(htParams.Length());
             return rep;
         }
         const QVector<double> vecSigma = calibTupleToVec(htDev);
@@ -122,7 +123,7 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
         const bool bTrimmed = (vecSigma.size() == nSlots - 2);
         const bool bFull = (vecSigma.size() == nSlots);
         if (vecValues.size() != nSlots || (!bTrimmed && !bFull)) {
-            rep.strError = QStringLiteral("型号 %1 应有 %2 个内参，实得数值 %3 个、标准差 %4 个"
+            rep.strError = QCoreApplication::translate("CalibQuality", "型号 %1 应有 %2 个内参，实得数值 %3 个、标准差 %4 个"
                                           "（标准差应为 %2 或 %5 个）")
                                .arg(strCameraType).arg(nSlots)
                                .arg(vecValues.size()).arg(vecSigma.size()).arg(nSlots - 2);
@@ -202,28 +203,28 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
             if (u.slot == CamParSlot::Focus || u.slot == CamParSlot::Magnification) { dFocusRel = u.dRelative; break; }
         }
         if (rep.dReprojectionPx > kReprojBadPx) {
-            rep.lstAdvice << QStringLiteral("重投影误差 %1 px 远超经验值 0.1 px：先确认板描述文件与手上这块板"
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "重投影误差 %1 px 远超经验值 0.1 px：先确认板描述文件与手上这块板"
                                             "确实是同一规格，再看图是否清晰、有无反光")
                                  .arg(rep.dReprojectionPx, 0, 'g', 3);
         }
         if (rep.coverage.dTiltSpreadDeg < kTiltSpreadUsableDeg) {
-            rep.lstAdvice << QStringLiteral("所有姿态的倾角都挤在 %1° 以内：把板明显斜过来（前后左右各倾 20–30°）"
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "所有姿态的倾角都挤在 %1° 以内：把板明显斜过来（前后左右各倾 20–30°）"
                                             "再补拍几张，否则焦距与工作距离在数学上分不开")
                                  .arg(rep.coverage.dTiltSpreadDeg, 0, 'g', 3);
         }
         if (rep.coverage.dHullRatio < kHullUsable || rep.coverage.nCornerQuadrantsHit < 3) {
-            rep.lstAdvice << QStringLiteral("观测只盖住画面的 %1%%、四个角覆盖到 %2 个：把板挪到画面四角与边缘"
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "观测只盖住画面的 %1%%、四个角覆盖到 %2 个：把板挪到画面四角与边缘"
                                             "各拍一张，边缘的畸变现在是外插出来的，没有观测支撑")
                                  .arg(rep.coverage.dHullRatio * 100.0, 0, 'f', 1)
                                  .arg(rep.coverage.nCornerQuadrantsHit);
         }
         if (std::isfinite(dFocusRel) && dFocusRel > kFocusRelUsable) {
-            rep.lstAdvice << QStringLiteral("焦距/放大倍率的相对不确定度 %1%%：它直接乘进每一个读数，"
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "焦距/放大倍率的相对不确定度 %1%%：它直接乘进每一个读数，"
                                             "增加姿态数与倾角差异是唯一有效的办法")
                                  .arg(dFocusRel * 100.0, 0, 'f', 2);
         }
         if (rep.coverage.nPoseCount < kPoseCountUsable) {
-            rep.lstAdvice << QStringLiteral("只有 %1 个姿态：建议拍到 10–15 张")
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "只有 %1 个姿态：建议拍到 10–15 张")
                                  .arg(rep.coverage.nPoseCount);
         }
 
@@ -236,11 +237,11 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
         // 20260913 ZJH 结论里**必须带上重投影误差这个数**：现场会把它抄进验收单，
         // 只给「可用/不可用」没法留档
         rep.strVerdict = rep.bUsable
-            ? QStringLiteral("标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°")
+            ? QCoreApplication::translate("CalibQuality", "标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°")
                   .arg(rep.dReprojectionPx, 0, 'g', 3).arg(rep.coverage.nPoseCount)
                   .arg(rep.coverage.dHullRatio * 100.0, 0, 'f', 1)
                   .arg(rep.coverage.dTiltSpreadDeg, 0, 'g', 3)
-            : QStringLiteral("标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°；见下方 %5 条建议")
+            : QCoreApplication::translate("CalibQuality", "标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°；见下方 %5 条建议")
                   .arg(rep.dReprojectionPx, 0, 'g', 3).arg(rep.coverage.nPoseCount)
                   .arg(rep.coverage.dHullRatio * 100.0, 0, 'f', 1)
                   .arg(rep.coverage.dTiltSpreadDeg, 0, 'g', 3)
@@ -248,7 +249,7 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
         rep.bValid = true;
         return rep;
     } catch (HException& e) {
-        rep.strError = QStringLiteral("质量评估失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        rep.strError = QCoreApplication::translate("CalibQuality", "质量评估失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return rep;
     }
 }

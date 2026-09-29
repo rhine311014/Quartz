@@ -148,6 +148,18 @@ TEST_CASE("⑤b 逐个检测区: 判定夹在两个区内节点之间——报�
     CHECK(countIssues(r, InstanceIssueCode::Between, QStringLiteral("判定")) == 1);
     CHECK_FALSE(r.vecRegions.first().bValid);
     CHECK(r.vecRegions.first().strFirstError.contains(QStringLiteral("排不出先后")));
+    // 20260930 ZJH P6h：运行期那份不带「逐个检测：」前缀、主语是持有者名（两处「本节点」都换）；面板那份带前缀、自称「本节点」。
+    // 两份在产生处各拼一次（原来运行期那份由面板那份按中文截字得来）——中文下与原来逐字相同
+    CHECK(r.vecRegions.first().strFirstError.startsWith(QStringLiteral("『判定』不在逐个检测里，却接在逐个的『卡尺』后面")));
+    CHECK(r.vecRegions.first().strFirstError.contains(QStringLiteral("——把『判定』挪到逐个检测后面")));
+    CHECK_FALSE(r.vecRegions.first().strFirstError.contains(QStringLiteral("本节点")));
+    bool bPanelOk = false;   // 挂在判定上的「夹在中间」：面板那份
+    for (const InstanceIssue& is : r.vecIssues) {
+        if (is.code == InstanceIssueCode::Between && is.strNode == QStringLiteral("判定")) {
+            bPanelOk = is.strText.startsWith(QStringLiteral("逐个检测：本节点不在逐个检测里")) && is.strText.contains(QStringLiteral("——把本节点挪到"));
+        }
+    }
+    CHECK(bPanelOk);
     CHECK(r.mapRegionOf.isEmpty());   // 不合法的区不进成员表（字段照原声明看）
     CHECK(r.lstOrder == lstTopo);
 }

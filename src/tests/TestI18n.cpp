@@ -23,6 +23,12 @@
 #include "PropertyModel.h"    // 20260930 ZJH P6g：属性表上屏的标签 / 枚举文字按界面语言，键与枚举值不动
 #include "Solution.h"
 #include "CheckItemRows.h"    // 20260930 ZJH P6g：检查项表的项名 / 单位上屏译，分组键不动
+#include "InstanceRegions.h"  // 20260930 ZJH P6h：逐个检测的问题句子（面板 / 运行期两份）
+#include "NodeRefCheck.h"     // 20260930 ZJH P6h：体检问题句子与参数名
+#include "LinkConfig.h"       // 20260930 ZJH P6h：主从配置的报错
+#include "ToolText.h"         // 20260930 ZJH P6h：abi::toolText
+#include "CavityAssign.h"     // 20260930 ZJH P6h：「未找到」一句一个出处（节点原因与分数说明同源同译）
+#include <cmath>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -322,6 +328,106 @@ TEST_CASE("P6g 检查项表：项名单位说明上屏译，分组键照旧原�
     REQUIRE(rowsZh.size() == 2);
     CHECK(rowsZh[0].strName == QStringLiteral("直径"));
     CHECK(rowsZh[0].strValue == QStringLiteral("402.1 个"));
+}
+
+// 20260930 ZJH P6h（裁定 P6-e / P6-k）：内核 / 通信 / 主从的报错与体检问题在产生处译——英文界面下是英文（节点名是方案数据，照旧）；
+// 逐个检测运行期那份不带前缀、主语换持有者名（与面板那份在产生处各拼一次，不再按中文截字）；穴位写法界面随语言、导出留中文；
+// 报错里引用的参数名走 abi::toolText（插件显示串那份译文表）；卸掉译文回中文
+namespace {
+// 20260930 ZJH 去掉方案数据（节点名等）之后还有没有汉字
+bool hanBesides(QString str, const QStringList& lstData) {
+    for (const QString& s : lstData) str.remove(s);
+    return hasHan(str);
+}
+quartz::vision::FlowNode flowNode(const QString& strName, const QString& strType, const QVariantMap& mapParams = {}) {
+    quartz::vision::FlowNode n;
+    n.strName = strName;
+    n.strType = strType;
+    for (auto it = mapParams.cbegin(); it != mapParams.cend(); ++it) n.params.set(it.key(), it.value());
+    return n;
+}
+}   // namespace
+
+TEST_CASE("P6h 内核通信主从的报错：英文界面下是英文；逐个检测运行期那份主语换持有者名；穴位写法导出留中文") {
+    using namespace quartz::vision;
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    // 穴位写法：界面英文、导出中文、#k 不分语言；参数名查插件显示串那份表
+    CHECK(quartz::abi::instanceTagText(2, true) == QStringLiteral("cavity 3"));
+    CHECK(quartz::abi::instanceTagText(2, true, true) == QStringLiteral("3 号穴"));
+    CHECK(quartz::abi::instanceTagText(2, false) == QStringLiteral("#3"));
+    CHECK(quartz::abi::toolText(QStringLiteral("直径")) == QStringLiteral("Diameter"));
+    CHECK(quartz::abi::toolText(QStringLiteral("我的检查项")) == QStringLiteral("我的检查项"));
+
+    ToolRegistry registry;   // 插件从 exe 目录的 plugins/tools 装（同 TestInstanceRegions）
+    PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    // 逐个检测：判定夹在两个区内节点之间（同 TestInstanceRegions「夹在中间」那例）
+    Flow f;
+    const QVariantMap mapSrc{{QStringLiteral("perInstance"), true}, {QStringLiteral("numMatches"), 6}, {QStringLiteral("sortBy"), QStringLiteral("row")}};
+    f.nodes << flowNode(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << flowNode(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), mapSrc)
+            << flowNode(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << flowNode(QStringLiteral("判定"), QStringLiteral("Judge"))
+            << flowNode(QStringLiteral("找圆"), QStringLiteral("FindCircle"));
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配")} << FlowEdge{QStringLiteral("形状匹配"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("判定")} << FlowEdge{QStringLiteral("判定"), QStringLiteral("找圆")};
+    const QStringList lstNames{QStringLiteral("图像源"), QStringLiteral("形状匹配"), QStringLiteral("卡尺"), QStringLiteral("判定"), QStringLiteral("找圆")};
+    const InstanceRegions r = computeInstanceRegions(f, Flow::topoOrder(f, &strErr), instanceTypeInfoFor(registry));
+    REQUIRE(r.vecRegions.size() == 1);
+    const QString strRun = r.vecRegions.first().strFirstError;   // 运行期由源节点报的那份
+    CAPTURE(strRun.toStdString());
+    CHECK(strRun.startsWith(QStringLiteral("\"判定\" ")));        // 主语是持有者名（英文引号）
+    CHECK_FALSE(hanBesides(strRun, lstNames));                    // 句子是英文
+    QString strPanel;   // 面板那份：挂在判定上的「夹在中间」
+    for (const InstanceIssue& is : r.vecIssues) if (is.code == InstanceIssueCode::Between && is.strNode == QStringLiteral("判定")) strPanel = is.strText;
+    CAPTURE(strPanel.toStdString());
+    CHECK(strPanel.startsWith(QStringLiteral("Per-instance: this node ")));
+    CHECK_FALSE(hanBesides(strPanel, lstNames));
+    // 体检：采集节点改名后卡尺的缺省输入图键悬空——句子英文，问题描述里的参数名是插件显示串的英文
+    Flow g;
+    g.nodes << flowNode(QStringLiteral("相机A"), QStringLiteral("ImageSource")) << flowNode(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    g.edges << FlowEdge{QStringLiteral("相机A"), QStringLiteral("卡尺")};
+    const QVector<RefIssue> vecIssues = checkNodeRefs(g, registry);
+    const RefIssue* pIssue = nullptr;
+    for (const RefIssue& is : vecIssues) if (is.strNode == QStringLiteral("卡尺") && is.code == RefIssueCode::DefaultPlaceholder) pIssue = &is;
+    REQUIRE(pIssue);
+    CAPTURE(pIssue->strText.toStdString());
+    CHECK_FALSE(hanBesides(pIssue->strText, {QStringLiteral("相机A"), QStringLiteral("卡尺"), QStringLiteral("图像源")}));
+    CHECK(describeRefIssue(*pIssue, g, registry).contains(QStringLiteral("Input image keys")));
+    // 流程校验与主从配置的报错
+    Flow dup;
+    dup.nodes << flowNode(QStringLiteral("甲"), QStringLiteral("ImageSource")) << flowNode(QStringLiteral("甲"), QStringLiteral("ImageSource"));
+    CHECK_FALSE(Flow::validate(dup, nullptr, &strErr));
+    CAPTURE(strErr.toStdString());
+    CHECK_FALSE(hanBesides(strErr, {QStringLiteral("甲")}));
+    quartz::link::LinkConfig cfg;
+    CHECK_FALSE(quartz::link::LinkConfig::fromJson(QJsonObject{{QStringLiteral("role"), QStringLiteral("boss")}}, &cfg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("link.role")));
+    CHECK_FALSE(hasHan(strErr));
+    // 插件：「未找到」一句一个出处（cavity::notFoundText）——节点原因与分数缺值说明逐字相同，英文下照样；
+    // 检查项表按「说明出现在原因里」把分数收进「个数」那一行、不另起一行（CheckItemRows.cpp 的 checkTableRows）
+    const QString strNf = quartz::tools::cavity::notFoundText(0.5);
+    CHECK(strNf == QStringLiteral("Not found (minScore=0.5)"));
+    CHECK(quartz::tools::cavity::scoreNote(std::nan(""), true, 0.5) == strNf);
+    quartz::abi::CheckItem sc;   // 分数：缺值，说明就是那一句
+    sc.strNode = QStringLiteral("找件"); sc.strName = QStringLiteral("分数");
+    sc.dValue = std::nan(""); sc.dMin = 0.5; sc.dMax = 1e9; sc.bOk = false; sc.strNote = strNf;
+    quartz::abi::CheckItem cnt;  // 个数：0 个，不合格
+    cnt.strNode = QStringLiteral("找件"); cnt.strName = QStringLiteral("个数");
+    cnt.dValue = 0; cnt.dMin = 1; cnt.dMax = 1e9; cnt.bOk = false;
+    NodeError errNf;             // 节点原因：跑成了、判不合格，原因同一句
+    errNf.strNode = QStringLiteral("找件"); errNf.strError = strNf; errNf.status = quartz::abi::ToolStatus::Ok; errNf.bNodeOk = false;
+    const QVector<CheckItemRow> rowsNf = checkTableRows({sc, cnt}, {errNf}, QString());
+    REQUIRE(rowsNf.size() == 1);
+    CHECK(rowsNf[0].strName.startsWith(QStringLiteral("Count")));
+    CHECK(rowsNf[0].strName.contains(strNf));
+
+    i18n::reset();     // 卸掉译文：回到中文，与原来逐字相同
+    CHECK(quartz::abi::instanceTagText(2, true) == QStringLiteral("3 号穴"));
+    const InstanceRegions rZh = computeInstanceRegions(f, Flow::topoOrder(f, &strErr), instanceTypeInfoFor(registry));
+    REQUIRE(rZh.vecRegions.size() == 1);
+    CHECK(rZh.vecRegions.first().strFirstError.startsWith(QStringLiteral("『判定』不在逐个检测里")));
+    CHECK_FALSE(quartz::link::LinkConfig::fromJson(QJsonObject{{QStringLiteral("role"), QStringLiteral("boss")}}, &cfg, &strErr));
+    CHECK(strErr.startsWith(QStringLiteral("link.role 只认")));
 }
 
 // 20260930 ZJH P6g（裁定 P6-d）：导出插件给界面的显示串——平时跳过；更新 tools_en.ts 前用 --no-skip 显式跑它

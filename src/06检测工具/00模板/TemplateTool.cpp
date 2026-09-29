@@ -5,6 +5,7 @@
 #include <QMetaType>
 #include <QThread>
 #include <HalconCpp.h>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -59,7 +60,7 @@ abi::ToolStatus TemplateTool::run(abi::ToolContext& ctx) {
     // 20260914 ZJH M0-T2（U-07）：文案从裸的 "simulateFail" 改成中文。原来它只进日志，谁看日志谁就是开发者，
     // 参数名本身就是最好的说明；U-07 之后同一句话会直接出现在**操作员**眼前（节点卡 tooltip、检查项表的失败行、
     // 试跑提示行三处），一个英文驼峰词在现场是看不懂的。括号里保留参数名，开发者照样一眼知道是哪个开关
-    if (m_params.simulateFail()) { ctx.strError = QStringLiteral("模拟失败（simulateFail=true）"); return abi::ToolStatus::Failed; }
+    if (m_params.simulateFail()) { ctx.strError = QCoreApplication::translate("TemplateTool", "模拟失败（simulateFail=true）"); return abi::ToolStatus::Failed; }
     // 20260903 ZJH 所有 HALCON 调用包在 try/catch 里转状态码（spec §2 原则 7）：有帧就报图宽，没帧不算错
     if (const abi::Frame* pFrame = ctx.frame()) {
         try {

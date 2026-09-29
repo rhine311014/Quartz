@@ -1,6 +1,7 @@
 #include "RemoteExecutor.h"
 #include "LinkConfig.h"   // 20260914 ZJH HC10：flowAllowedOnSlave（只许主机用的算子）
 #include "Logger.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
 
@@ -36,7 +37,7 @@ bool RemoteExecutor::setParam(const QString& strNode, const QString& strKey, con
     if (m.strValueJson.isEmpty()) {
         // 20260913 ZJH 编不出来就别发。能走到这里的是 QJsonValue 装不下的类型
         // （自定义 QVariant、QImage 之类），发一条空值过去等于让从机把参数设成零值
-        if (pErr) *pErr = QStringLiteral("参数 %1.%2 的值无法编成 JSON（类型 %3）")
+        if (pErr) *pErr = QCoreApplication::translate("RemoteExecutor", "参数 %1.%2 的值无法编成 JSON（类型 %3）")
                               .arg(strNode, strKey, QString::fromLatin1(value.typeName()));
         return false;
     }

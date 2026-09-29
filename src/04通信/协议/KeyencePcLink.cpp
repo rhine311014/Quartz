@@ -1,6 +1,7 @@
 // 20260913 ZJH M4-P2 Task7：基恩士 PC-Link ASCII 协议实现
 #include "KeyencePcLink.h"
 #include <QRegularExpression>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -18,7 +19,7 @@ bool isErrorLine(const QByteArray& line, QString* pErr) {
     }
     if (!bAllDigit) return false;
     // 20260913 ZJH 文案带**原始 E 码**：现场查手册靠的是这个码，不是我们的中文转述
-    if (pErr) *pErr = QStringLiteral("PC-Link 错误应答 %1").arg(QString::fromLatin1(t));
+    if (pErr) *pErr = QCoreApplication::translate("KeyencePcLink", "PC-Link 错误应答 %1").arg(QString::fromLatin1(t));
     return true;
 }
 
@@ -52,7 +53,7 @@ bool KeyencePcLink::decodeReadWords(const QByteArray& frame, int nCount, QVector
     const QByteArray body = frame.trimmed();
     if (isErrorLine(body, pErr)) return false;
     if (body.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("PC-Link 读应答为空");
+        if (pErr) *pErr = QCoreApplication::translate("KeyencePcLink", "PC-Link 读应答为空");
         return false;
     }
 
@@ -60,7 +61,7 @@ bool KeyencePcLink::decodeReadWords(const QByteArray& frame, int nCount, QVector
     const QList<QByteArray> parts = body.simplified().split(' ');
     if (parts.size() != nCount) {
         if (pErr) {
-            *pErr = QStringLiteral("PC-Link 读应答点数 %1，请求的是 %2").arg(parts.size()).arg(nCount);
+            *pErr = QCoreApplication::translate("KeyencePcLink", "PC-Link 读应答点数 %1，请求的是 %2").arg(parts.size()).arg(nCount);
         }
         return false;
     }
@@ -74,7 +75,7 @@ bool KeyencePcLink::decodeReadWords(const QByteArray& frame, int nCount, QVector
         const uint v = p.toUInt(&bOk, 10);
         if (!bOk || v > 0xFFFF) {
             if (pErr) {
-                *pErr = QStringLiteral("PC-Link 读应答含非法数值：%1").arg(QString::fromLatin1(p));
+                *pErr = QCoreApplication::translate("KeyencePcLink", "PC-Link 读应答含非法数值：%1").arg(QString::fromLatin1(p));
             }
             return false;
         }
@@ -103,7 +104,7 @@ bool KeyencePcLink::decodeWriteAck(const QByteArray& frame, QString* pErr) const
     if (isErrorLine(body, pErr)) return false;
     if (body == QByteArrayLiteral("OK") || body == QByteArrayLiteral("ok")) return true;
     if (pErr) {
-        *pErr = QStringLiteral("PC-Link 写应答不是 OK：%1").arg(QString::fromLatin1(body));
+        *pErr = QCoreApplication::translate("KeyencePcLink", "PC-Link 写应答不是 OK：%1").arg(QString::fromLatin1(body));
     }
     return false;
 }

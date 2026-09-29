@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260913 ZJH A4-T1：几何与口径搬进 00公共/ToolHelpers.h（仅轴对齐矩形一种来源）。
@@ -59,7 +60,7 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
     // 0 在 ISO 15416 里是「最差等级」这个**有意义的读数**，拿它表示「没评级」会被误读成「评了级，很烂」
     table.setScalar(ctx.strNode, QStringLiteral("grade"), {dNaN});
     for (const char* szKey : {"grades", "gradeLabels", "gradeDetail"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("BarCodeTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());

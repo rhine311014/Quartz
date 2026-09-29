@@ -29,6 +29,7 @@
 #include <QVariant>
 #include <cmath>
 #include <HalconCpp.h>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -90,21 +91,21 @@ inline UpstreamRead readUpstreamNumber(const abi::ResultTable& table, const QStr
                                        double* pOut, QString* pErr) {
     const QString strKey = abi::ResultTable::keyOf(strNode, strField);
     if (!table.hasScalar(strKey)) {
-        if (pErr) *pErr = QStringLiteral("上游缺字段：%1").arg(strKey);
+        if (pErr) *pErr = QCoreApplication::translate("ToolHelpers", "上游缺字段：%1").arg(strKey);
         return UpstreamRead::Missing;
     }
     const QVariantList lst = table.scalar(strKey);
     if (lst.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("上游字段为空：%1").arg(strKey);
+        if (pErr) *pErr = QCoreApplication::translate("ToolHelpers", "上游字段为空：%1").arg(strKey);
         return UpstreamRead::Missing;
     }
     if (lst.size() > 1) {
-        if (pErr) *pErr = QStringLiteral("上游字段「%1」这一件有 %2 个值，这里只接一个值——改读单值字段（只是排第 1 的）").arg(strKey).arg(lst.size());
+        if (pErr) *pErr = QCoreApplication::translate("ToolHelpers", "上游字段「%1」这一件有 %2 个值，这里只接一个值——改读单值字段（只是排第 1 的）").arg(strKey).arg(lst.size());
         return UpstreamRead::Multi;
     }
     const QVariant& v = lst[0];
     if (!v.canConvert<double>() || v.typeId() == QMetaType::QString) {
-        if (pErr) *pErr = QStringLiteral("上游字段不是数值：%1").arg(strKey);
+        if (pErr) *pErr = QCoreApplication::translate("ToolHelpers", "上游字段不是数值：%1").arg(strKey);
         return UpstreamRead::NotNumber;
     }
     *pOut = v.toDouble();

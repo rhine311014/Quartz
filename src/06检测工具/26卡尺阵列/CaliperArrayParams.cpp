@@ -1,6 +1,7 @@
 #include "CaliperArrayParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& CaliperArrayParams::specs() {
@@ -131,7 +132,7 @@ bool CaliperArrayParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 校验 1：与单卡尺同一条 HALCON 硬约束——gen_measure_rectangle2 要求 Sigma ≤ 0.5×Length1。
     // 越界时 HALCON 不报错，只是**一条边都量不到**：现场看到的是「零件没问题却整排都 NG」，最难查
     if (dSigma > 0.5 * dLen1) {
-        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×搜索半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("CaliperArrayParams", "sigma=%1 过大：须 ≤ 0.5×搜索半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
         return false;
     }
     // 校验 2：measure_pos 的 Transition 只有 all/negative/positive；*_strongest 是 measure_pairs 专有的。
@@ -139,7 +140,7 @@ bool CaliperArrayParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QString strMode = c.value(QStringLiteral("mode")).toString();
     const QString strTransition = c.value(QStringLiteral("transition")).toString();
     if (strMode == QStringLiteral("pos") && strTransition.endsWith(QStringLiteral("_strongest"))) {
-        if (pErr) *pErr = QStringLiteral("单边模式不支持 *_strongest（当前边极性 %1）：measure_pos 只认 all/positive/negative").arg(strTransition);
+        if (pErr) *pErr = QCoreApplication::translate("CaliperArrayParams", "单边模式不支持 *_strongest（当前边极性 %1）：measure_pos 只认 all/positive/negative").arg(strTransition);
         return false;
     }
     const QString strPathKind = c.value(QStringLiteral("pathKind")).toString();
@@ -148,7 +149,7 @@ bool CaliperArrayParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         const double dR1 = c.value(QStringLiteral("lineRow1")).toDouble(), dC1 = c.value(QStringLiteral("lineCol1")).toDouble();
         const double dR2 = c.value(QStringLiteral("lineRow2")).toDouble(), dC2 = c.value(QStringLiteral("lineCol2")).toDouble();
         if (std::hypot(dR2 - dR1, dC2 - dC1) < 1e-6) {
-            if (pErr) *pErr = QStringLiteral("路径两端点重合（(%1, %2)）：方向没有定义，N 个卡尺会全挤在一点")
+            if (pErr) *pErr = QCoreApplication::translate("CaliperArrayParams", "路径两端点重合（(%1, %2)）：方向没有定义，N 个卡尺会全挤在一点")
                                   .arg(dR1, 0, 'f', 2).arg(dC1, 0, 'f', 2);
             return false;
         }
@@ -157,7 +158,7 @@ bool CaliperArrayParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         const double dA0 = c.value(QStringLiteral("arcAngleStart")).toDouble();
         const double dA1 = c.value(QStringLiteral("arcAngleEnd")).toDouble();
         if (std::abs(dA1 - dA0) < 1e-6) {
-            if (pErr) *pErr = QStringLiteral("圆弧起止角相等（都是 %1°）：所有卡尺会重合在一处；整圈请填 0 与 360").arg(dA0, 0, 'f', 2);
+            if (pErr) *pErr = QCoreApplication::translate("CaliperArrayParams", "圆弧起止角相等（都是 %1°）：所有卡尺会重合在一处；整圈请填 0 与 360").arg(dA0, 0, 'f', 2);
             return false;
         }
     }

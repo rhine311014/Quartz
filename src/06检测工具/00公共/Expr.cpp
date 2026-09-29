@@ -3,6 +3,7 @@
 #include <QRegularExpression>
 #include <algorithm>   // std::min / std::max
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::expr {
 
@@ -15,7 +16,7 @@ Value Value::list(std::vector<Value> vec) { Value v; v.kind = ValueKind::List; v
 QString Error::toString() const {
     // 20260929 ZJH 有位置就带上「第 L 行第 C 列：」，给现场一眼对到表达式哪一处
     if (nLine <= 0) return strMessage;
-    return QStringLiteral("第 %1 行第 %2 列：%3").arg(nLine).arg(nCol).arg(strMessage);
+    return QCoreApplication::translate("Expr", "第 %1 行第 %2 列：%3").arg(nLine).arg(nCol).arg(strMessage);
 }
 
 bool valueFromVariant(const QVariant& v, Value* pOut, QString* pErr) {
@@ -35,8 +36,8 @@ bool valueFromVariant(const QVariant& v, Value* pOut, QString* pErr) {
         default:
             break;
     }
-    if (pErr) *pErr = v.isValid() ? QStringLiteral("不是数、真假或文字（%1）").arg(QString::fromLatin1(v.typeName()))
-                                  : QStringLiteral("不是数、真假或文字（空值）");
+    if (pErr) *pErr = v.isValid() ? QCoreApplication::translate("Expr", "不是数、真假或文字（%1）").arg(QString::fromLatin1(v.typeName()))
+                                  : QCoreApplication::translate("Expr", "不是数、真假或文字（空值）");
     return false;
 }
 
@@ -94,13 +95,13 @@ bool isAsciiDigit(QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9
 // 20260929 ZJH 花括号里的原文 → 节点 / 字段（去首尾空白后切在最后一个点）；不合规返回假并说明
 bool splitRef(const QString& strInner, QString* pNode, QString* pField, QString* pErr) {
     const QString s = strInner.trimmed();
-    if (s.isEmpty()) { if (pErr) *pErr = QStringLiteral("引用是空的：要写成 {节点.字段}"); return false; }
+    if (s.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Expr", "引用是空的：要写成 {节点.字段}"); return false; }
     const int nDot = s.lastIndexOf(QLatin1Char('.'));
-    if (nDot < 0) { if (pErr) *pErr = QStringLiteral("引用要写成 {节点.字段}：「%1」里没有点").arg(s); return false; }
+    if (nDot < 0) { if (pErr) *pErr = QCoreApplication::translate("Expr", "引用要写成 {节点.字段}：「%1」里没有点").arg(s); return false; }
     const QString strNode = s.left(nDot).trimmed();
     const QString strField = s.mid(nDot + 1).trimmed();
-    if (strNode.isEmpty()) { if (pErr) *pErr = QStringLiteral("引用缺节点名：「%1」").arg(s); return false; }
-    if (strField.isEmpty()) { if (pErr) *pErr = QStringLiteral("引用缺字段名：「%1」").arg(s); return false; }
+    if (strNode.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Expr", "引用缺节点名：「%1」").arg(s); return false; }
+    if (strField.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Expr", "引用缺字段名：「%1」").arg(s); return false; }
     *pNode = strNode;
     *pField = strField;
     return true;
@@ -170,12 +171,12 @@ private:
             if (k < m_s.size() && (m_s.at(k) == QLatin1Char('+') || m_s.at(k) == QLatin1Char('-'))) ++k;
             const int nDigits = k;
             while (k < m_s.size() && isAsciiDigit(m_s.at(k))) ++k;
-            if (k == nDigits) { fail(pErr, *pT, QStringLiteral("数写错了：「%1」（指数后面要有数字）").arg(m_s.mid(m_nPos, k - m_nPos))); return false; }
+            if (k == nDigits) { fail(pErr, *pT, QCoreApplication::translate("Expr", "数写错了：「%1」（指数后面要有数字）").arg(m_s.mid(m_nPos, k - m_nPos))); return false; }
             n = k;
         }
         bool bOk = false;
         const double d = QStringView(m_s).mid(m_nPos, n - m_nPos).toDouble(&bOk);   // C 口径（不看区域设置）
-        if (!bOk) { fail(pErr, *pT, QStringLiteral("数写错了：「%1」").arg(m_s.mid(m_nPos, n - m_nPos))); return false; }
+        if (!bOk) { fail(pErr, *pT, QCoreApplication::translate("Expr", "数写错了：「%1」").arg(m_s.mid(m_nPos, n - m_nPos))); return false; }
         pT->tok = Tok::Num;
         pT->dNum = d;
         pT->nLen = n - m_nPos;
@@ -189,7 +190,7 @@ private:
         int n = m_nPos + 1;
         while (true) {
             if (n >= m_s.size() || m_s.at(n) == QLatin1Char('\n')) {
-                fail(pErr, *pT, QStringLiteral("文字没收尾：从这里开始的 %1 没有配对的另一半（文字不能跨行）").arg(q));
+                fail(pErr, *pT, QCoreApplication::translate("Expr", "文字没收尾：从这里开始的 %1 没有配对的另一半（文字不能跨行）").arg(q));
                 return false;
             }
             const QChar c = m_s.at(n);
@@ -217,10 +218,10 @@ private:
         int n = m_nPos + 1;
         while (n < m_s.size() && m_s.at(n) != QLatin1Char('}')) {
             if (m_s.at(n) == QLatin1Char('\n')) break;
-            if (m_s.at(n) == QLatin1Char('{')) { fail(pErr, *pT, QStringLiteral("引用里不能再有花括号")); return false; }
+            if (m_s.at(n) == QLatin1Char('{')) { fail(pErr, *pT, QCoreApplication::translate("Expr", "引用里不能再有花括号")); return false; }
             ++n;
         }
-        if (n >= m_s.size() || m_s.at(n) != QLatin1Char('}')) { fail(pErr, *pT, QStringLiteral("引用缺右花括号：要写成 {节点.字段}")); return false; }
+        if (n >= m_s.size() || m_s.at(n) != QLatin1Char('}')) { fail(pErr, *pT, QCoreApplication::translate("Expr", "引用缺右花括号：要写成 {节点.字段}")); return false; }
         QString strErr;
         if (!splitRef(m_s.mid(m_nPos + 1, n - m_nPos - 1), &pT->strNode, &pT->strField, &strErr)) { fail(pErr, *pT, strErr); return false; }
         pT->tok = Tok::Ref;
@@ -250,20 +251,20 @@ private:
             case '!': return c2 == QLatin1Char('=') ? two(Tok::Ne) : one(Tok::Bang);
             case '=':
                 if (c2 == QLatin1Char('=')) return two(Tok::EqEq);
-                fail(pErr, *pT, QStringLiteral("比较相等要写 ==（一个 = 不是比较）"));
+                fail(pErr, *pT, QCoreApplication::translate("Expr", "比较相等要写 ==（一个 = 不是比较）"));
                 return false;
             case '&':
                 if (c2 == QLatin1Char('&')) return two(Tok::AndAnd);
-                fail(pErr, *pT, QStringLiteral("「并且」要写 &&"));
+                fail(pErr, *pT, QCoreApplication::translate("Expr", "「并且」要写 &&"));
                 return false;
             case '|':
                 if (c2 == QLatin1Char('|')) return two(Tok::OrOr);
-                fail(pErr, *pT, QStringLiteral("「或者」要写 ||"));
+                fail(pErr, *pT, QCoreApplication::translate("Expr", "「或者」要写 ||"));
                 return false;
             default:
                 break;
         }
-        fail(pErr, *pT, QStringLiteral("认不得的字符「%1」（引用要写成 {节点.字段}，文字要加引号）").arg(c));
+        fail(pErr, *pT, QCoreApplication::translate("Expr", "认不得的字符「%1」（引用要写成 {节点.字段}，文字要加引号）").arg(c));
         return false;
     }
 
@@ -295,14 +296,14 @@ public:
     bool parse(Error* pErr) {
         if (cur().tok == Tok::End) {   // 空的 / 只有空白：指到开头（结束符的位置在空白之后，指那里反而让人找不着）
             Token t0;
-            fail(t0, QStringLiteral("表达式是空的"));
+            fail(t0, QCoreApplication::translate("Expr", "表达式是空的"));
             *pErr = m_err;
             return false;
         }
         const int nRoot = parseOr();
         if (nRoot < 0) { *pErr = m_err; return false; }
         if (cur().tok != Tok::End) {
-            fail(cur(), QStringLiteral("多出来的「%1」（前面已经是一个完整的表达式；两段之间少了运算符？）").arg(m_strText.mid(cur().nPos, cur().nLen)));
+            fail(cur(), QCoreApplication::translate("Expr", "多出来的「%1」（前面已经是一个完整的表达式；两段之间少了运算符？）").arg(m_strText.mid(cur().nPos, cur().nLen)));
             *pErr = m_err;
             return false;
         }
@@ -402,7 +403,7 @@ private:
             advance();
             const int b = parseOr();
             if (b < 0) return -1;
-            if (cur().tok != Tok::RBracket) return fail(cur(), QStringLiteral("下标缺右方括号 ]"));
+            if (cur().tok != Tok::RBracket) return fail(cur(), QCoreApplication::translate("Expr", "下标缺右方括号 ]"));
             advance();
             a = binary(Op::Index, t, a, b);
         }
@@ -441,7 +442,7 @@ private:
                 advance();
                 const int a = parseOr();
                 if (a < 0) return -1;
-                if (cur().tok != Tok::RParen) return fail(cur(), QStringLiteral("缺右括号 )"));
+                if (cur().tok != Tok::RParen) return fail(cur(), QCoreApplication::translate("Expr", "缺右括号 )"));
                 advance();
                 return a;
             }
@@ -454,9 +455,9 @@ private:
                 }
                 advance();
                 if (cur().tok != Tok::LParen)
-                    return fail(t, QStringLiteral("认不得「%1」：引用要写成 {节点.字段}，函数要带括号，文字要加引号").arg(t.strText));
+                    return fail(t, QCoreApplication::translate("Expr", "认不得「%1」：引用要写成 {节点.字段}，函数要带括号，文字要加引号").arg(t.strText));
                 const FuncSpec* pSpec = findFunc(t.strText);
-                if (!pSpec) return fail(t, QStringLiteral("没有函数 %1（能用的：abs sqrt round min max sum avg count contains regex）").arg(t.strText));
+                if (!pSpec) return fail(t, QCoreApplication::translate("Expr", "没有函数 %1（能用的：abs sqrt round min max sum avg count contains regex）").arg(t.strText));
                 advance();   // 左括号
                 std::vector<int> vecArgs;
                 if (cur().tok != Tok::RParen) {
@@ -468,14 +469,14 @@ private:
                         break;
                     }
                 }
-                if (cur().tok != Tok::RParen) return fail(cur(), QStringLiteral("%1( 缺右括号 )").arg(t.strText));
+                if (cur().tok != Tok::RParen) return fail(cur(), QCoreApplication::translate("Expr", "%1( 缺右括号 )").arg(t.strText));
                 advance();
                 const int nArgs = static_cast<int>(vecArgs.size());
                 if (nArgs < pSpec->nMin || (pSpec->nMax >= 0 && nArgs > pSpec->nMax)) {
                     QString strNeed;
-                    if (pSpec->nMax < 0) return fail(t, QStringLiteral("%1 至少要 %2 个参数").arg(t.strText).arg(pSpec->nMin));
-                    strNeed = pSpec->nMin == pSpec->nMax ? QString::number(pSpec->nMin) : QStringLiteral("%1 或 %2").arg(pSpec->nMin).arg(pSpec->nMax);
-                    return fail(t, QStringLiteral("%1 要 %2 个参数，给了 %3 个").arg(t.strText, strNeed).arg(nArgs));
+                    if (pSpec->nMax < 0) return fail(t, QCoreApplication::translate("Expr", "%1 至少要 %2 个参数").arg(t.strText).arg(pSpec->nMin));
+                    strNeed = pSpec->nMin == pSpec->nMax ? QString::number(pSpec->nMin) : QCoreApplication::translate("Expr", "%1 或 %2").arg(pSpec->nMin).arg(pSpec->nMax);
+                    return fail(t, QCoreApplication::translate("Expr", "%1 要 %2 个参数，给了 %3 个").arg(t.strText, strNeed).arg(nArgs));
                 }
                 n.op = Op::Call;
                 n.func = pSpec->func;
@@ -486,7 +487,7 @@ private:
             default:
                 break;
         }
-        return fail(t, QStringLiteral("这里缺一个值（数、文字、引用、函数或括号）"));
+        return fail(t, QCoreApplication::translate("Expr", "这里缺一个值（数、文字、引用、函数或括号）"));
     }
 
     const QString&            m_strText;
@@ -527,7 +528,7 @@ public:
                 Value v;
                 const EvalStatus st = eval(n.a, Want::Scalar, &v);
                 if (st != EvalStatus::Ok) return st;
-                if (v.kind != ValueKind::Number) return failConfig(n, QStringLiteral("负号要数"));
+                if (v.kind != ValueKind::Number) return failConfig(n, QCoreApplication::translate("Expr", "负号要数"));
                 *pOut = Value::number(-v.dNum);
                 return EvalStatus::Ok;
             }
@@ -535,7 +536,7 @@ public:
                 Value v;
                 const EvalStatus st = eval(n.a, Want::Scalar, &v);
                 if (st != EvalStatus::Ok) return st;
-                if (v.kind != ValueKind::Bool) return failConfig(n, QStringLiteral("「!」要真假"));
+                if (v.kind != ValueKind::Bool) return failConfig(n, QCoreApplication::translate("Expr", "「!」要真假"));
                 *pOut = Value::boolean(!v.bVal);
                 return EvalStatus::Ok;
             }
@@ -580,7 +581,7 @@ private:
         const Lookup lk = m_fn ? m_fn(ref, pVals, &strWhy) : Lookup::Missing;
         if (lk == Lookup::Skipped) return EvalStatus::Skipped;
         if (lk == Lookup::Missing) {
-            return fail(n, strWhy.isEmpty() ? QStringLiteral("结果表里没有 %1（节点还没跑、分支外，或没有这个字段）").arg(ref.strKey) : strWhy);
+            return fail(n, strWhy.isEmpty() ? QCoreApplication::translate("Expr", "结果表里没有 %1（节点还没跑、分支外，或没有这个字段）").arg(ref.strKey) : strWhy);
         }
         return EvalStatus::Ok;
     }
@@ -591,12 +592,12 @@ private:
         const EvalStatus stLookup = lookup(n, &vals);
         if (stLookup != EvalStatus::Ok) return stLookup;
         if (want == Want::Scalar) {
-            if (vals.isEmpty()) return fail(n, QStringLiteral("{%1} 缺值（结果表里这一项是空的）").arg(ref.strKey));
+            if (vals.isEmpty()) return fail(n, QCoreApplication::translate("Expr", "{%1} 缺值（结果表里这一项是空的）").arg(ref.strKey));
             if (vals.size() > 1) {
-                return failConfig(n, QStringLiteral("{%1} 有 %2 个值：用 [k] 取第几个，或 min / max / sum / avg / count 汇总").arg(ref.strKey).arg(vals.size()));
+                return failConfig(n, QCoreApplication::translate("Expr", "{%1} 有 %2 个值：用 [k] 取第几个，或 min / max / sum / avg / count 汇总").arg(ref.strKey).arg(vals.size()));
             }
             QString strErr;
-            if (!valueFromVariant(vals.first(), pOut, &strErr)) return failConfig(n, QStringLiteral("{%1} 的值%2").arg(ref.strKey, strErr));
+            if (!valueFromVariant(vals.first(), pOut, &strErr)) return failConfig(n, QCoreApplication::translate("Expr", "{%1} 的值%2").arg(ref.strKey, strErr));
             return EvalStatus::Ok;
         }
         std::vector<Value> vec;
@@ -604,7 +605,7 @@ private:
         for (const QVariant& v : vals) {
             Value e;
             QString strErr;
-            if (!valueFromVariant(v, &e, &strErr)) return failConfig(n, QStringLiteral("{%1} 的值%2").arg(ref.strKey, strErr));
+            if (!valueFromVariant(v, &e, &strErr)) return failConfig(n, QCoreApplication::translate("Expr", "{%1} 的值%2").arg(ref.strKey, strErr));
             vec.push_back(std::move(e));
         }
         *pOut = Value::list(std::move(vec));
@@ -615,13 +616,13 @@ private:
         Value a;
         EvalStatus st = eval(n.a, Want::Scalar, &a);
         if (st != EvalStatus::Ok) return st;
-        if (a.kind != ValueKind::Bool) return failConfig(n, QStringLiteral("「%1」两边要是真假").arg(opText(n.op)));
+        if (a.kind != ValueKind::Bool) return failConfig(n, QCoreApplication::translate("Expr", "「%1」两边要是真假").arg(opText(n.op)));
         if (n.op == Op::And && !a.bVal) { *pOut = Value::boolean(false); return EvalStatus::Ok; }
         if (n.op == Op::Or && a.bVal) { *pOut = Value::boolean(true); return EvalStatus::Ok; }
         Value b;
         st = eval(n.b, Want::Scalar, &b);
         if (st != EvalStatus::Ok) return st;
-        if (b.kind != ValueKind::Bool) return failConfig(n, QStringLiteral("「%1」两边要是真假").arg(opText(n.op)));
+        if (b.kind != ValueKind::Bool) return failConfig(n, QCoreApplication::translate("Expr", "「%1」两边要是真假").arg(opText(n.op)));
         *pOut = Value::boolean(b.bVal);
         return EvalStatus::Ok;
     }
@@ -630,14 +631,14 @@ private:
         Value a;
         EvalStatus st = eval(n.a, Want::List, &a);
         if (st != EvalStatus::Ok) return st;
-        if (a.kind != ValueKind::List) return failConfig(n, QStringLiteral("只有引用的值能用下标 [k]"));
+        if (a.kind != ValueKind::List) return failConfig(n, QCoreApplication::translate("Expr", "只有引用的值能用下标 [k]"));
         Value k;
         st = eval(n.b, Want::Scalar, &k);
         if (st != EvalStatus::Ok) return st;
         if (k.kind != ValueKind::Number || !std::isfinite(k.dNum) || k.dNum < 1.0 || std::floor(k.dNum) != k.dNum)
-            return failConfig(n, QStringLiteral("下标要是 1 起的整数"));
+            return failConfig(n, QCoreApplication::translate("Expr", "下标要是 1 起的整数"));
         const double dCount = static_cast<double>(a.vecList.size());
-        if (k.dNum > dCount) return fail(n, QStringLiteral("下标 %1 超出（只有 %2 个值）").arg(k.dNum).arg(a.vecList.size()));
+        if (k.dNum > dCount) return fail(n, QCoreApplication::translate("Expr", "下标 %1 超出（只有 %2 个值）").arg(k.dNum).arg(a.vecList.size()));
         *pOut = std::move(a.vecList[static_cast<size_t>(k.dNum) - 1]);
         return EvalStatus::Ok;
     }
@@ -649,7 +650,7 @@ private:
         st = eval(n.b, Want::Scalar, &b);
         if (st != EvalStatus::Ok) return st;
         if (n.op == Op::Eq || n.op == Op::Ne) {
-            if (a.kind != b.kind) return failConfig(n, QStringLiteral("「%1」两边要是同一种（数 / 真假 / 文字）").arg(opText(n.op)));
+            if (a.kind != b.kind) return failConfig(n, QCoreApplication::translate("Expr", "「%1」两边要是同一种（数 / 真假 / 文字）").arg(opText(n.op)));
             bool bEq = false;
             if (a.kind == ValueKind::Number) bEq = a.dNum == b.dNum;
             else if (a.kind == ValueKind::Bool) bEq = a.bVal == b.bVal;
@@ -657,7 +658,7 @@ private:
             *pOut = Value::boolean(n.op == Op::Eq ? bEq : !bEq);
             return EvalStatus::Ok;
         }
-        if (a.kind != ValueKind::Number || b.kind != ValueKind::Number) return failConfig(n, QStringLiteral("「%1」两边要是数").arg(opText(n.op)));
+        if (a.kind != ValueKind::Number || b.kind != ValueKind::Number) return failConfig(n, QCoreApplication::translate("Expr", "「%1」两边要是数").arg(opText(n.op)));
         double d = 0.0;
         switch (n.op) {
             case Op::Lt: *pOut = Value::boolean(a.dNum < b.dNum); return EvalStatus::Ok;
@@ -668,17 +669,17 @@ private:
             case Op::Sub: d = a.dNum - b.dNum; break;
             case Op::Mul: d = a.dNum * b.dNum; break;
             case Op::Div:
-                if (b.dNum == 0.0) return fail(n, QStringLiteral("除数为 0"));
+                if (b.dNum == 0.0) return fail(n, QCoreApplication::translate("Expr", "除数为 0"));
                 d = a.dNum / b.dNum;
                 break;
             case Op::Mod:
-                if (b.dNum == 0.0) return fail(n, QStringLiteral("除数为 0（取余）"));
+                if (b.dNum == 0.0) return fail(n, QCoreApplication::translate("Expr", "除数为 0（取余）"));
                 d = std::fmod(a.dNum, b.dNum);
                 break;
             case Op::Pow: d = std::pow(a.dNum, b.dNum); break;
-            default: return failConfig(n, QStringLiteral("内部错误：未知运算"));
+            default: return failConfig(n, QCoreApplication::translate("Expr", "内部错误：未知运算"));
         }
-        if (!std::isfinite(d)) return fail(n, QStringLiteral("「%1」的结果不是有限数").arg(opText(n.op)));
+        if (!std::isfinite(d)) return fail(n, QCoreApplication::translate("Expr", "「%1」的结果不是有限数").arg(opText(n.op)));
         *pOut = Value::number(d);
         return EvalStatus::Ok;
     }
@@ -691,8 +692,8 @@ private:
         for (const QVariant& v : vals) {
             Value e;
             QString strErr;
-            if (!valueFromVariant(v, &e, &strErr)) return failConfig(nRef, QStringLiteral("{%1} 的值%2").arg(m_refs[nRef.nRef].strKey, strErr));
-            if (e.kind != ValueKind::Number) return failConfig(nFunc, QStringLiteral("%1 只收数").arg(nFunc.strText));
+            if (!valueFromVariant(v, &e, &strErr)) return failConfig(nRef, QCoreApplication::translate("Expr", "{%1} 的值%2").arg(m_refs[nRef.nRef].strKey, strErr));
+            if (e.kind != ValueKind::Number) return failConfig(nFunc, QCoreApplication::translate("Expr", "%1 只收数").arg(nFunc.strText));
             pOut->push_back(e.dNum);
         }
         return EvalStatus::Ok;
@@ -711,16 +712,16 @@ private:
             if (st != EvalStatus::Ok) return st;
             if (v.kind == ValueKind::List) {
                 for (const Value& e : v.vecList) {
-                    if (e.kind != ValueKind::Number) return failConfig(n, QStringLiteral("%1 只收数").arg(n.strText));
+                    if (e.kind != ValueKind::Number) return failConfig(n, QCoreApplication::translate("Expr", "%1 只收数").arg(n.strText));
                     pOut->push_back(e.dNum);
                 }
             } else if (v.kind == ValueKind::Number) {
                 pOut->push_back(v.dNum);
             } else {
-                return failConfig(n, QStringLiteral("%1 只收数").arg(n.strText));
+                return failConfig(n, QCoreApplication::translate("Expr", "%1 只收数").arg(n.strText));
             }
         }
-        if (pOut->empty()) return fail(n, QStringLiteral("%1 没有值可算（列表是空的）").arg(n.strText));
+        if (pOut->empty()) return fail(n, QCoreApplication::translate("Expr", "%1 没有值可算（列表是空的）").arg(n.strText));
         return EvalStatus::Ok;
     }
     EvalStatus scalarArg(const Node& n, size_t i, Value* pOut) { return eval(n.vecArgs[i], Want::Scalar, pOut); }
@@ -731,9 +732,9 @@ private:
                 Value x;
                 const EvalStatus st = scalarArg(n, 0, &x);
                 if (st != EvalStatus::Ok) return st;
-                if (x.kind != ValueKind::Number) return failConfig(n, QStringLiteral("%1 要数").arg(n.strText));
+                if (x.kind != ValueKind::Number) return failConfig(n, QCoreApplication::translate("Expr", "%1 要数").arg(n.strText));
                 if (n.func == Func::Abs) { *pOut = Value::number(std::fabs(x.dNum)); return EvalStatus::Ok; }
-                if (x.dNum < 0.0) return fail(n, QStringLiteral("sqrt 不收负数（%1）").arg(x.dNum));
+                if (x.dNum < 0.0) return fail(n, QCoreApplication::translate("Expr", "sqrt 不收负数（%1）").arg(x.dNum));
                 *pOut = Value::number(std::sqrt(x.dNum));
                 return EvalStatus::Ok;
             }
@@ -741,19 +742,19 @@ private:
                 Value x;
                 EvalStatus st = scalarArg(n, 0, &x);
                 if (st != EvalStatus::Ok) return st;
-                if (x.kind != ValueKind::Number) return failConfig(n, QStringLiteral("round 要数"));
+                if (x.kind != ValueKind::Number) return failConfig(n, QCoreApplication::translate("Expr", "round 要数"));
                 int nDigits = 0;
                 if (n.vecArgs.size() > 1) {
                     Value k;
                     st = scalarArg(n, 1, &k);
                     if (st != EvalStatus::Ok) return st;
                     if (k.kind != ValueKind::Number || k.dNum < 0.0 || k.dNum > 10.0 || std::floor(k.dNum) != k.dNum)
-                        return failConfig(n, QStringLiteral("round 的小数位数要是 0–10 的整数"));
+                        return failConfig(n, QCoreApplication::translate("Expr", "round 的小数位数要是 0–10 的整数"));
                     nDigits = static_cast<int>(k.dNum);
                 }
                 const double dScale = std::pow(10.0, nDigits);
                 const double d = std::round(x.dNum * dScale) / dScale;   // std::round：一半远离零
-                if (!std::isfinite(d)) return fail(n, QStringLiteral("round 的结果不是有限数"));
+                if (!std::isfinite(d)) return fail(n, QCoreApplication::translate("Expr", "round 的结果不是有限数"));
                 *pOut = Value::number(d);
                 return EvalStatus::Ok;
             }
@@ -772,7 +773,7 @@ private:
                     for (double e : vec) d += e;
                     if (n.func == Func::Avg) d /= static_cast<double>(vec.size());
                 }
-                if (!std::isfinite(d)) return fail(n, QStringLiteral("%1 的结果不是有限数").arg(n.strText));
+                if (!std::isfinite(d)) return fail(n, QCoreApplication::translate("Expr", "%1 的结果不是有限数").arg(n.strText));
                 *pOut = Value::number(d);
                 return EvalStatus::Ok;
             }
@@ -791,15 +792,15 @@ private:
                 Value p;
                 st = scalarArg(n, 1, &p);
                 if (st != EvalStatus::Ok) return st;
-                if (s.kind != ValueKind::Text || p.kind != ValueKind::Text) return failConfig(n, QStringLiteral("%1 的两个参数都要是文字").arg(n.strText));
+                if (s.kind != ValueKind::Text || p.kind != ValueKind::Text) return failConfig(n, QCoreApplication::translate("Expr", "%1 的两个参数都要是文字").arg(n.strText));
                 if (n.func == Func::Contains) { *pOut = Value::boolean(s.strText.contains(p.strText)); return EvalStatus::Ok; }
                 const QRegularExpression re(p.strText);
-                if (!re.isValid()) return failConfig(n, QStringLiteral("正则写错了：%1").arg(re.errorString()));
+                if (!re.isValid()) return failConfig(n, QCoreApplication::translate("Expr", "正则写错了：%1").arg(re.errorString()));
                 *pOut = Value::boolean(re.match(s.strText).hasMatch());   // 部分匹配：要整段匹配自己加 ^ $
                 return EvalStatus::Ok;
             }
         }
-        return failConfig(n, QStringLiteral("内部错误：未知函数"));
+        return failConfig(n, QCoreApplication::translate("Expr", "内部错误：未知函数"));
     }
 
     const std::vector<Node>&  m_nodes;
@@ -811,7 +812,7 @@ private:
 
 EvalStatus Program::evaluate(const Resolver& fnResolve, Value* pOut, Error* pErr) const {
     if (m_nRoot < 0) {
-        if (pErr) { pErr->nLine = 0; pErr->nCol = 0; pErr->strMessage = QStringLiteral("表达式没编译"); pErr->bConfig = true; }
+        if (pErr) { pErr->nLine = 0; pErr->nCol = 0; pErr->strMessage = QCoreApplication::translate("Expr", "表达式没编译"); pErr->bConfig = true; }
         return EvalStatus::Error;
     }
     Value v;

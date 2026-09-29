@@ -5,6 +5,7 @@
 #include "ToolHelpers.h"
 #include <QMetaType>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -30,15 +31,15 @@ abi::ToolStatus ImageMathTool::run(abi::ToolContext& ctx) {
 
     // 20260918 ZJH 两张图各报各的：只说"缺输入图"会让用户不知道该去查哪一头
     if (m_params.imageFromB().isEmpty()) {
-        ctx.strError = QStringLiteral("没有指定图像 B：本节点要两张图才算得动");
+        ctx.strError = QCoreApplication::translate("ImageMathTool", "没有指定图像 B：本节点要两张图才算得动");
         return abi::ToolStatus::ConfigError;
     }
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有图像 A：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("ImageMathTool", "没有图像 A：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     if (!table.hasImage(m_params.imageFromB())) {
-        ctx.strError = QStringLiteral("没有图像 B：%1").arg(m_params.imageFromB());
+        ctx.strError = QCoreApplication::translate("ImageMathTool", "没有图像 B：%1").arg(m_params.imageFromB());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -51,7 +52,7 @@ abi::ToolStatus ImageMathTool::run(abi::ToolContext& ctx) {
         if (nWA != nWB || nHA != nHB) {
             // 20260918 ZJH **不自动缩放**：缩放会静默改变量测口径（差值的绝对大小、掩模的对齐位置全都变）。
             // 把两边图幅摆出来，让用户自己决定是插一个几何校正还是换个来源
-            ctx.strError = QStringLiteral("两张图尺寸不同：A 是 %1×%2，B 是 %3×%4。"
+            ctx.strError = QCoreApplication::translate("ImageMathTool", "两张图尺寸不同：A 是 %1×%2，B 是 %3×%4。"
                                           "本节点不自动缩放（那会静默改变量测口径）——请先用几何校正把它们对齐")
                                .arg(static_cast<qint64>(nWA)).arg(static_cast<qint64>(nHA))
                                .arg(static_cast<qint64>(nWB)).arg(static_cast<qint64>(nHB));

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -48,7 +49,7 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("deviation"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("frameCount"), {0});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("PreprocessTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -64,7 +65,7 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
             const QString strType = QString::fromUtf8(hsType.Text());
             if (strType != QLatin1String(kByteType)) {
                 // 悄悄跳过会让用户以为开了帧平均其实没开——宁可明确拒绝
-                ctx.strError = QStringLiteral("帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉").arg(strType);
+                ctx.strError = QCoreApplication::translate("PreprocessTool", "帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉").arg(strType);
                 return abi::ToolStatus::ConfigError;
             }
             const std::size_t nPixels = static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH);

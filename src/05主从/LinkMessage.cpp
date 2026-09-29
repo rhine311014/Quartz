@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QSet>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
 
@@ -13,12 +14,12 @@ namespace {
 // 静默的话，一条被截断的报文会变成「所有字段都取缺省」的合法命令
 bool parseObject(const QByteArray& payload, QJsonObject* pOut, QString* pErr) {
     const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
-    if (payload.isEmpty()) return fail(QStringLiteral("载荷为空"));
+    if (payload.isEmpty()) return fail(QCoreApplication::translate("LinkMessage", "载荷为空"));
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
     if (err.error != QJsonParseError::NoError)
-        return fail(QStringLiteral("JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
-    if (!doc.isObject()) return fail(QStringLiteral("JSON 顶层不是对象"));
+        return fail(QCoreApplication::translate("LinkMessage", "JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+    if (!doc.isObject()) return fail(QCoreApplication::translate("LinkMessage", "JSON 顶层不是对象"));
     *pOut = doc.object();
     return true;
 }
@@ -33,11 +34,11 @@ bool takeString(const QJsonObject& o, const char* szKey, QString* pOut, QString*
     const QJsonValue v = o.value(QLatin1String(szKey));
     if (v.isUndefined() || v.isNull()) {
         if (!bRequired) return true;
-        if (pErr) *pErr = QStringLiteral("缺少字段 %1").arg(QLatin1String(szKey));
+        if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "缺少字段 %1").arg(QLatin1String(szKey));
         return false;
     }
     if (!v.isString()) {
-        if (pErr) *pErr = QStringLiteral("字段 %1 应为字符串").arg(QLatin1String(szKey));
+        if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "字段 %1 应为字符串").arg(QLatin1String(szKey));
         return false;
     }
     *pOut = v.toString();
@@ -48,11 +49,11 @@ bool takeNumber(const QJsonObject& o, const char* szKey, double* pOut, QString* 
     const QJsonValue v = o.value(QLatin1String(szKey));
     if (v.isUndefined() || v.isNull()) {
         if (!bRequired) return true;
-        if (pErr) *pErr = QStringLiteral("缺少字段 %1").arg(QLatin1String(szKey));
+        if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "缺少字段 %1").arg(QLatin1String(szKey));
         return false;
     }
     if (!v.isDouble()) {
-        if (pErr) *pErr = QStringLiteral("字段 %1 应为数字").arg(QLatin1String(szKey));
+        if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "字段 %1 应为数字").arg(QLatin1String(szKey));
         return false;
     }
     *pOut = v.toDouble();
@@ -63,7 +64,7 @@ bool takeBool(const QJsonObject& o, const char* szKey, bool* pOut, QString* pErr
     const QJsonValue v = o.value(QLatin1String(szKey));
     if (v.isUndefined() || v.isNull()) return true;   // 布尔缺省即 false，不算错
     if (!v.isBool()) {
-        if (pErr) *pErr = QStringLiteral("字段 %1 应为布尔").arg(QLatin1String(szKey));
+        if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "字段 %1 应为布尔").arg(QLatin1String(szKey));
         return false;
     }
     *pOut = v.toBool();
@@ -115,7 +116,7 @@ QByteArray HelloMsg::toPayload() const {
 }
 
 bool HelloMsg::fromPayload(const QByteArray& payload, HelloMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     HelloMsg m;
@@ -150,7 +151,7 @@ QByteArray HelloAckMsg::toPayload() const {
 }
 
 bool HelloAckMsg::fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     HelloAckMsg m;
@@ -161,21 +162,21 @@ bool HelloAckMsg::fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QStr
     if (!takeString(o, "halcon", &m.strHalconVersion, pErr, true)) return false;
     const QJsonValue vTools = o.value(QStringLiteral("tools"));
     if (!vTools.isUndefined() && !vTools.isNull()) {
-        if (!vTools.isArray()) { if (pErr) *pErr = QStringLiteral("字段 tools 应为数组"); return false; }
+        if (!vTools.isArray()) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "字段 tools 应为数组"); return false; }
         for (const QJsonValue& v : vTools.toArray()) if (v.isString()) m.lstTools << v.toString();
     }
     // 20260914 ZJH HC11：可选。缺键 ⇒ 空表 ⇒ 主机不比（老版本从机）。
     // 一个算子零个参数也要占一格空对象——「有这个算子但没参数」与「没这个算子」是两回事
     const QJsonValue vSpecs = o.value(QStringLiteral("toolSpecs"));
     if (!vSpecs.isUndefined() && !vSpecs.isNull()) {
-        if (!vSpecs.isObject()) { if (pErr) *pErr = QStringLiteral("字段 toolSpecs 应为对象"); return false; }
+        if (!vSpecs.isObject()) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "字段 toolSpecs 应为对象"); return false; }
         const QJsonObject specs = vSpecs.toObject();
         for (auto it = specs.constBegin(); it != specs.constEnd(); ++it) {
-            if (!it.value().isObject()) { if (pErr) *pErr = QStringLiteral("toolSpecs.%1 应为对象").arg(it.key()); return false; }
+            if (!it.value().isObject()) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "toolSpecs.%1 应为对象").arg(it.key()); return false; }
             QMap<QString, QString> one;
             const QJsonObject oo = it.value().toObject();
             for (auto jt = oo.constBegin(); jt != oo.constEnd(); ++jt) {
-                if (!jt.value().isString()) { if (pErr) *pErr = QStringLiteral("toolSpecs.%1.%2 应为字符串").arg(it.key(), jt.key()); return false; }
+                if (!jt.value().isString()) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "toolSpecs.%1.%2 应为字符串").arg(it.key(), jt.key()); return false; }
                 one.insert(jt.key(), jt.value().toString());
             }
             m.mapToolSpecs.insert(it.key(), one);
@@ -189,13 +190,13 @@ bool handshakeCompatible(const HelloMsg& local, const HelloAckMsg& remote, QStri
     const auto no = [pWhy](const QString& s) { if (pWhy) *pWhy = s; return false; };
     if (pWhy) pWhy->clear();
     if (local.nProtocolVersion != remote.nProtocolVersion)
-        return no(QStringLiteral("协议版本不一致：本机 %1，对端 %2")
+        return no(QCoreApplication::translate("LinkMessage", "协议版本不一致：本机 %1，对端 %2")
                       .arg(local.nProtocolVersion).arg(remote.nProtocolVersion));
     if (local.strSoftwareVersion != remote.strSoftwareVersion)
-        return no(QStringLiteral("软件版本不一致：本机 %1，对端 %2")
+        return no(QCoreApplication::translate("LinkMessage", "软件版本不一致：本机 %1，对端 %2")
                       .arg(local.strSoftwareVersion, remote.strSoftwareVersion));
     if (local.strHalconVersion != remote.strHalconVersion)
-        return no(QStringLiteral("HALCON 版本不一致：本机 %1，对端 %2（同一张图可能算出不同的数）")
+        return no(QCoreApplication::translate("LinkMessage", "HALCON 版本不一致：本机 %1，对端 %2（同一张图可能算出不同的数）")
                       .arg(local.strHalconVersion, remote.strHalconVersion));
     return true;
 }
@@ -207,9 +208,9 @@ bool passwordAccepted(const QString& strLocal, const QString& strRemote, QString
     // 20260913 ZJH **绝不把口令写进报文**——日志会被拷来拷去、截图发到群里。
     // 只说「对不上」以及两端各自「配没配」，那已经足够定位漏配这种最常见的原因
     if (pWhy) {
-        *pWhy = QStringLiteral("握手口令不匹配（本机%1，对端%2）")
-                    .arg(strLocal.isEmpty() ? QStringLiteral("未配置") : QStringLiteral("已配置"),
-                         strRemote.isEmpty() ? QStringLiteral("未配置") : QStringLiteral("已配置"));
+        *pWhy = QCoreApplication::translate("LinkMessage", "握手口令不匹配（本机%1，对端%2）")
+                    .arg(strLocal.isEmpty() ? QCoreApplication::translate("LinkMessage", "未配置") : QCoreApplication::translate("LinkMessage", "已配置"),
+                         strRemote.isEmpty() ? QCoreApplication::translate("LinkMessage", "未配置") : QCoreApplication::translate("LinkMessage", "已配置"));
     }
     return false;
 }
@@ -238,19 +239,19 @@ QString encodeParamValue(const QVariant& value) {
 
 bool decodeParamValue(const QString& strValueJson, QVariant* pOut, QString* pErr) {
     const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
-    if (!pOut) return fail(QStringLiteral("输出指针为空"));
-    if (strValueJson.isEmpty()) return fail(QStringLiteral("参数值为空"));
+    if (!pOut) return fail(QCoreApplication::translate("LinkMessage", "输出指针为空"));
+    if (strValueJson.isEmpty()) return fail(QCoreApplication::translate("LinkMessage", "参数值为空"));
     // 20260913 ZJH 反向也借 Qt：包回数组再解。顺带把「顶层裸标量各家解析器支持不一」这件事绕开了
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson("[" + strValueJson.toUtf8() + "]", &err);
     if (err.error != QJsonParseError::NoError)
-        return fail(QStringLiteral("参数值不是合法 JSON（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+        return fail(QCoreApplication::translate("LinkMessage", "参数值不是合法 JSON（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
     const QJsonArray arr = doc.array();
-    if (arr.size() != 1) return fail(QStringLiteral("参数值应当只有一个"));
+    if (arr.size() != 1) return fail(QCoreApplication::translate("LinkMessage", "参数值应当只有一个"));
     const QJsonValue v = arr.at(0);
     // 20260913 ZJH null 不是「没配」而是**配错了**：参数没有「空」这种取值，
     // 放过去的话算子会拿到一个默认构造的 QVariant，行为等同于那个类型的零值
-    if (v.isNull() || v.isUndefined()) return fail(QStringLiteral("参数值为 null"));
+    if (v.isNull() || v.isUndefined()) return fail(QCoreApplication::translate("LinkMessage", "参数值为 null"));
     *pOut = v.toVariant();
     return true;
 }
@@ -266,7 +267,7 @@ QByteArray PushFlowMsg::toPayload() const {
 }
 
 bool PushFlowMsg::fromPayload(const QByteArray& payload, PushFlowMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     PushFlowMsg m;
@@ -291,7 +292,7 @@ QByteArray SetParamMsg::toPayload() const {
 }
 
 bool SetParamMsg::fromPayload(const QByteArray& payload, SetParamMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     SetParamMsg m;
@@ -312,7 +313,7 @@ QByteArray TriggerMsg::toPayload() const {
 }
 
 bool TriggerMsg::fromPayload(const QByteArray& payload, TriggerMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     TriggerMsg m;
@@ -335,7 +336,7 @@ QByteArray ControlMsg::toPayload() const {
 }
 
 bool ControlMsg::fromPayload(const QByteArray& payload, ControlMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     ControlMsg m;
@@ -353,7 +354,7 @@ QByteArray PartBaseMsg::toPayload() const {
 }
 
 bool PartBaseMsg::fromPayload(const QByteArray& payload, PartBaseMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     PartBaseMsg m;
@@ -376,7 +377,7 @@ QByteArray RequestImageMsg::toPayload() const {
 }
 
 bool RequestImageMsg::fromPayload(const QByteArray& payload, RequestImageMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     RequestImageMsg m;
@@ -407,7 +408,7 @@ QByteArray RunRecordMsg::toPayload() const {
 }
 
 bool RunRecordMsg::fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     RunRecordMsg m;
@@ -461,7 +462,7 @@ QByteArray HeartbeatMsg::toPayload() const {
 }
 
 bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     HeartbeatMsg m;
@@ -480,19 +481,19 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
     if (!takeNumber(o, "uplinkDropped", &d, pErr, false)) return false;  m.nUplinkDropped = toU64(d);
     const QJsonValue vLp = o.value(QStringLiteral("lastPartNo"));
     if (!vLp.isUndefined() && !vLp.isNull()) {
-        if (!vLp.isObject()) { if (pErr) *pErr = QStringLiteral("字段 lastPartNo 应为对象"); return false; }
+        if (!vLp.isObject()) { if (pErr) *pErr = QStringLiteral("字段 lastPartNo 应为对象"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         const QJsonObject lp = vLp.toObject();
         for (auto it = lp.constBegin(); it != lp.constEnd(); ++it) {
-            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("lastPartNo.%1 应为数字").arg(it.key()); return false; }
+            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("lastPartNo.%1 应为数字").arg(it.key()); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             m.mapLastPartNo.insert(it.key(), toU64(it.value().toDouble()));
         }
     }
     const QJsonValue vFv = o.value(QStringLiteral("flowVersions"));
     if (!vFv.isUndefined() && !vFv.isNull()) {
-        if (!vFv.isObject()) { if (pErr) *pErr = QStringLiteral("字段 flowVersions 应为对象"); return false; }
+        if (!vFv.isObject()) { if (pErr) *pErr = QStringLiteral("字段 flowVersions 应为对象"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         const QJsonObject fv = vFv.toObject();
         for (auto it = fv.constBegin(); it != fv.constEnd(); ++it) {
-            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("flowVersions.%1 应为数字").arg(it.key()); return false; }
+            if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("flowVersions.%1 应为数字").arg(it.key()); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             m.mapFlowVersion.insert(it.key(), static_cast<quint32>(it.value().toDouble()));
         }
     }
@@ -509,7 +510,7 @@ QByteArray AlarmMsg::toPayload() const {
 }
 
 bool AlarmMsg::fromPayload(const QByteArray& payload, AlarmMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     AlarmMsg m;
@@ -536,8 +537,8 @@ QByteArray ImageChunkMsg::toPayload() const {
 
 bool ImageChunkMsg::fromPayload(const QByteArray& payload, ImageChunkMsg* pOut, QString* pErr) {
     const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
-    if (!pOut) return fail(QStringLiteral("输出指针为空"));
-    if (payload.size() < kChunkFixedHeader) return fail(QStringLiteral("载荷不足以容纳定长头"));
+    if (!pOut) return fail(QCoreApplication::translate("LinkMessage", "输出指针为空"));
+    if (payload.size() < kChunkFixedHeader) return fail(QCoreApplication::translate("LinkMessage", "载荷不足以容纳定长头"));
     const char* p = payload.constData();
     const quint16 nNameLen = getU16(p);
     const quint32 nBytes = getU32(p + 18);
@@ -546,7 +547,7 @@ bool ImageChunkMsg::fromPayload(const QByteArray& payload, ImageChunkMsg* pOut, 
     // 静默忽略它等于把一个明确的错误变成一次可能的误判
     const qsizetype nWant = kChunkFixedHeader + static_cast<qsizetype>(nNameLen) + static_cast<qsizetype>(nBytes);
     if (payload.size() != nWant)
-        return fail(QStringLiteral("分片长度对不上：头里写的是 %1 字节（站名 %2 + 像素 %3），实收 %4")
+        return fail(QCoreApplication::translate("LinkMessage", "分片长度对不上：头里写的是 %1 字节（站名 %2 + 像素 %3），实收 %4")
                         .arg(nWant).arg(nNameLen).arg(nBytes).arg(payload.size()));
     ImageChunkMsg m;
     m.nFrameId = getU64(p + 2);
@@ -567,7 +568,7 @@ QByteArray TimeSyncMsg::toPayload() const {
 }
 
 bool TimeSyncMsg::fromPayload(const QByteArray& payload, TimeSyncMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     double d = 0;
@@ -585,7 +586,7 @@ QByteArray TimeSyncAckMsg::toPayload() const {
 }
 
 bool TimeSyncAckMsg::fromPayload(const QByteArray& payload, TimeSyncAckMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     TimeSyncAckMsg m;
@@ -608,7 +609,7 @@ QByteArray AckMsg::toPayload() const {
 }
 
 bool AckMsg::fromPayload(const QByteArray& payload, AckMsg* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("输出指针为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     AckMsg m;

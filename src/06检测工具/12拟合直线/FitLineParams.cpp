@@ -1,6 +1,7 @@
 #include "FitLineParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& FitLineParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -114,7 +115,7 @@ bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // measureWidth（那是 MeasureLength2，沿线切向半宽，官方文档未把 Sigma 的约束跟它挂钩）——校验必须对齐
     // 真正喂给 HALCON 的那个键，不能套字面上更像「半长」的 measureWidth。超了高斯核比搜索窗还宽，量不到边
     if (dSigma > 0.5 * dLen2) {
-        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen2, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("FitLineParams", "sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen2, 0, 'f', 2);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();

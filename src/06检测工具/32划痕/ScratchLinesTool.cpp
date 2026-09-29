@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 using PlacedRoi = PlacedShape;
@@ -33,7 +34,7 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"count", "maxLength", "totalLength", "maxWidth"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     for (const char* szKey : {"lengths", "widths", "rows", "cols"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("ScratchLinesTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {

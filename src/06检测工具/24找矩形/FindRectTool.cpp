@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -35,7 +36,7 @@ abi::ToolStatus FindRectTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"row", "col", "angle", "length1", "length2"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("FindRectTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -57,7 +58,7 @@ abi::ToolStatus FindRectTool::run(abi::ToolContext& ctx) {
         const double dHalf1 = roi.dLen1 * sc.dAlongLen1;
         const double dHalf2 = roi.dLen2 * sc.dAlongLen2;
         if (centerOutsideImage(ptBase.dRow, ptBase.dCol, static_cast<double>(nW), static_cast<double>(nH))) {
-            ctx.strError = QStringLiteral("期望矩形中心 (%1, %2) 被基准推出图外")
+            ctx.strError = QCoreApplication::translate("FindRectTool", "期望矩形中心 (%1, %2) 被基准推出图外")
                                .arg(ptBase.dRow, 0, 'f', 1).arg(ptBase.dCol, 0, 'f', 1);
             return abi::ToolStatus::Ok;   // 业务 NG，不是设备故障
         }
@@ -90,7 +91,7 @@ abi::ToolStatus FindRectTool::run(abi::ToolContext& ctx) {
             dFitRow = htResult[0].D(); dFitCol = htResult[1].D(); dFitPhi = htResult[2].D();
             dLen1 = htResult[3].D();   dLen2 = htResult[4].D();
         } else {
-            ctx.strError = QStringLiteral("矩形拟合失败（minScore=%1）：点数不足或期望矩形离真实边太远").arg(m_params.minScore());
+            ctx.strError = QCoreApplication::translate("FindRectTool", "矩形拟合失败（minScore=%1）：点数不足或期望矩形离真实边太远").arg(m_params.minScore());
         }
         // 角度口径与拟合直线同源：HALCON 的 Phi 所指方向是 (−sinφ, cosφ)，而本项目的角度定义
         // 是 atan2(−Δrow, Δcol)，代进去正好还原成 φ，所以只换单位、不取负。

@@ -1,5 +1,6 @@
 // 20260927 ZJH ②：见 NodeRefCheck.h 头注
 #include "NodeRefCheck.h"
+#include "ToolText.h"   // 20260930 ZJH P6h：abi::toolText（报错里引用的参数名按界面语言）
 #include "Expr.h"   // 20260929 ZJH P5c：计算规则的写法检查（编译表达式、引用在不在列表处）
 #include "CalcRules.h"   // 20260929 ZJH P5e-1：计算规则的解析与计算节点同一份（裁定 P5-r）
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（执行顺序、读者视图、区的问题）
@@ -16,6 +17,7 @@
 #include <QQueue>
 #include <QRegularExpression>
 #include <QSet>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -37,16 +39,16 @@ const FieldParam kFieldParams[] = {
 // 20260928 ZJH ⑤a：多值接单值时给人看的话——按持有者说实话（运行期怎么失败、该怎么改），PLC 读额外指路到它的单值字段
 QString multiValueText(const QString& strHolderType, const QString& strRef, const QString& strTargetNode, const QString& strTargetType) {
     const QString strPlcHint = strTargetType == QLatin1String("PlcRead")
-                                   ? QStringLiteral("（只读 1 个值时改读「%1.value」）").arg(strTargetNode)
+                                   ? QCoreApplication::translate("NodeRefCheck", "（只读 1 个值时改读「%1.value」）").arg(strTargetNode)
                                    : QString();
     if (strHolderType == QLatin1String("Judge")) {
-        return QStringLiteral("「%1」一轮有多个值（找到几个就几个），规则只比一个数——把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，"
+        return QCoreApplication::translate("NodeRefCheck", "「%1」一轮有多个值（找到几个就几个），规则只比一个数——把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，"
                               "或读对应的单值字段（只是排第 1 的）%2").arg(strRef, strPlcHint);
     }
     if (strHolderType == QLatin1String("PlcWrite")) {
-        return QStringLiteral("「%1」一轮有多个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）%2；逐个写出暂不支持").arg(strRef, strPlcHint);
+        return QCoreApplication::translate("NodeRefCheck", "「%1」一轮有多个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）%2；逐个写出暂不支持").arg(strRef, strPlcHint);
     }
-    return QStringLiteral("「%1」一轮有多个值，这里只接一个值——改填单值字段%2").arg(strRef, strPlcHint);
+    return QCoreApplication::translate("NodeRefCheck", "「%1」一轮有多个值，这里只接一个值——改填单值字段%2").arg(strRef, strPlcHint);
 }
 
 // 20260927 ZJH 空着就一定出错的引用槽（运行期必读）。按依赖键被藏起来时不算（先过 slotActive）
@@ -233,13 +235,13 @@ struct Checker {
         const bool bOrderKnown = mapOrder.contains(strHolder) && mapOrder.contains(t.strNode);
         if (bDescendant || (bOrderKnown && mapOrder.value(t.strNode) > mapOrder.value(strHolder))) {
             add(strHolder, strKey, RefIssueCode::RunsLater,
-                bDescendant ? QStringLiteral("「%1」在本节点之后才跑（它在本节点下游），这一轮读不到它的值").arg(t.strNode)
-                            : QStringLiteral("「%1」与本节点没有连线，按名字排序它排在本节点之后，这一轮读不到它的值——请连一根线").arg(t.strNode),
+                bDescendant ? QCoreApplication::translate("NodeRefCheck", "「%1」在本节点之后才跑（它在本节点下游），这一轮读不到它的值").arg(t.strNode)
+                            : QCoreApplication::translate("NodeRefCheck", "「%1」与本节点没有连线，按名字排序它排在本节点之后，这一轮读不到它的值——请连一根线").arg(t.strNode),
                 t.strNode, t.strField);
             return;
         }
         add(strHolder, strKey, RefIssueCode::Unordered,
-            QStringLiteral("「%1」与本节点没有连线，只是按名字排序碰巧先跑，改名可能翻转——请连一根线").arg(t.strNode), t.strNode, t.strField,
+            QCoreApplication::translate("NodeRefCheck", "「%1」与本节点没有连线，只是按名字排序碰巧先跑，改名可能翻转——请连一根线").arg(t.strNode), t.strNode, t.strField,
             RefIssueLevel::Warning);
     }
 
@@ -257,35 +259,35 @@ struct Checker {
         const bool bStructList = bList && (fd.nElemType == QMetaType::QVariantMap || fd.nElemType == QMetaType::QVariantList || fd.nElemType == 0);
         switch (need) {
         case RefNeed::Image:
-            if (kind != FieldKind::Image) add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」不是图像，这里读不到输入图").arg(strRef), t.strNode, t.strField);
+            if (kind != FieldKind::Image) add(strHolder, strKey, RefIssueCode::KindMismatch, QCoreApplication::translate("NodeRefCheck", "「%1」不是图像，这里读不到输入图").arg(strRef), t.strNode, t.strField);
             return;
         case RefNeed::Numeric:
             if (bImageLike) {
-                add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), t.strNode, t.strField);
+                add(strHolder, strKey, RefIssueCode::KindMismatch, QCoreApplication::translate("NodeRefCheck", "「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), t.strNode, t.strField);
             } else if (bList) {
                 add(strHolder, strKey, RefIssueCode::KindList, multiValueText(holder.strType, strRef, t.strNode, strTargetType), t.strNode, t.strField);
             } else if (kind == FieldKind::Text) {
-                add(strHolder, strKey, RefIssueCode::KindText, QStringLiteral("「%1」是文本，内容不是数字时这一项每件都不合格").arg(strRef), t.strNode,
+                add(strHolder, strKey, RefIssueCode::KindText, QCoreApplication::translate("NodeRefCheck", "「%1」是文本，内容不是数字时这一项每件都不合格").arg(strRef), t.strNode,
                     t.strField, RefIssueLevel::Warning);
             }
             return;
         case RefNeed::NumericOrList:
             if (bImageLike) {
-                add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), t.strNode, t.strField);
+                add(strHolder, strKey, RefIssueCode::KindMismatch, QCoreApplication::translate("NodeRefCheck", "「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), t.strNode, t.strField);
             } else if (bList && !isNumericList(fd)) {
                 add(strHolder, strKey, RefIssueCode::KindMismatch,
-                    QStringLiteral("「%1」的每个值不是数（检查项 / 叠加 / 文字 / 位姿），多值取法只比数").arg(strRef), t.strNode, t.strField);
+                    QCoreApplication::translate("NodeRefCheck", "「%1」的每个值不是数（检查项 / 叠加 / 文字 / 位姿），多值取法只比数").arg(strRef), t.strNode, t.strField);
             } else if (kind == FieldKind::Text) {
-                add(strHolder, strKey, RefIssueCode::KindText, QStringLiteral("「%1」是文本，内容不是数字时这一项每件都不合格").arg(strRef), t.strNode,
+                add(strHolder, strKey, RefIssueCode::KindText, QCoreApplication::translate("NodeRefCheck", "「%1」是文本，内容不是数字时这一项每件都不合格").arg(strRef), t.strNode,
                     t.strField, RefIssueLevel::Warning);
             }
             return;
         case RefNeed::Scalar:
             if (bImageLike) {
-                add(strHolder, strKey, RefIssueCode::KindMismatch, QStringLiteral("模板里的「{%1}」是图像 / 坐标系，发不出去").arg(strRef), t.strNode, t.strField);
+                add(strHolder, strKey, RefIssueCode::KindMismatch, QCoreApplication::translate("NodeRefCheck", "模板里的「{%1}」是图像 / 坐标系，发不出去").arg(strRef), t.strNode, t.strField);
             } else if (bList) {
                 add(strHolder, strKey, RefIssueCode::KindList,
-                    QStringLiteral("模板里的「{%1}」一轮有多个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持").arg(strRef),
+                    QCoreApplication::translate("NodeRefCheck", "模板里的「{%1}」一轮有多个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持").arg(strRef),
                     t.strNode, t.strField);
             }
             return;
@@ -295,13 +297,13 @@ struct Checker {
             if (bImageLike) {
                 // 20260929 ZJH P5c：计算规则也走这一档——报文按持有者说
                 add(strHolder, strKey, RefIssueCode::KindMismatch,
-                    QStringLiteral("「%1」是图像 / 坐标系，%2判不了").arg(strRef, holder.strType == QLatin1String("Calc") ? QStringLiteral("计算规则") : QStringLiteral("条件")),
+                    QCoreApplication::translate("NodeRefCheck", "「%1」是图像 / 坐标系，%2判不了").arg(strRef, holder.strType == QLatin1String("Calc") ? QCoreApplication::translate("NodeRefCheck", "计算规则") : QCoreApplication::translate("NodeRefCheck", "条件")),
                     t.strNode, t.strField);
             } else if (bStructList) {
                 add(strHolder, strKey, RefIssueCode::KindMismatch,
                     holder.strType == QLatin1String("Calc")
-                        ? QStringLiteral("「%1」的每个值是检查项 / 叠加 / 位姿这类结构，计算规则用不了（要数、文字或真假）").arg(strRef)
-                        : QStringLiteral("「%1」的每个值是检查项 / 叠加 / 位姿这类结构，条件比不了（取出来是空的，这一支永远不走）").arg(strRef),
+                        ? QCoreApplication::translate("NodeRefCheck", "「%1」的每个值是检查项 / 叠加 / 位姿这类结构，计算规则用不了（要数、文字或真假）").arg(strRef)
+                        : QCoreApplication::translate("NodeRefCheck", "「%1」的每个值是检查项 / 叠加 / 位姿这类结构，条件比不了（取出来是空的，这一支永远不走）").arg(strRef),
                     t.strNode, t.strField);
             }
             return;
@@ -323,27 +325,27 @@ struct Checker {
             const FlowNode* pTarget = strNodeName.isEmpty() ? nullptr : flow.node(strNodeName);
             if (!pTarget || !pTarget->bEnabled || !registry.has(pTarget->strType)) continue;
             const QString strField = effectiveRefValue(node.strType, node.params, strKey, &registry);
-            const QString strLabel = pSpec->strLabel.isEmpty() ? strKey : pSpec->strLabel;
+            const QString strLabel = pSpec->strLabel.isEmpty() ? strKey : abi::toolText(pSpec->strLabel);   // 20260930 ZJH P6h：参数名按界面语言
             if (strField.trimmed().isEmpty()) {
-                add(node.strName, strKey, RefIssueCode::RequiredEmpty, QStringLiteral("「%1」必须填").arg(strLabel), strNodeName);
+                add(node.strName, strKey, RefIssueCode::RequiredEmpty, QCoreApplication::translate("NodeRefCheck", "「%1」必须填").arg(strLabel), strNodeName);
                 continue;
             }
             QVector<abi::FieldDesc> vecHold;
             const abi::FieldDesc* pFd = readerFieldOf(node.strName, *pTarget, strField, &vecHold);   // 20260928 ZJH ⑤b：按读者看（R8）
             if (!pFd) {
                 add(node.strName, strKey, RefIssueCode::FieldMissing,
-                    QStringLiteral("「%1」（%2）没有输出字段「%3」").arg(strNodeName, pTarget->strType, strField), strNodeName, strField);
+                    QCoreApplication::translate("NodeRefCheck", "「%1」（%2）没有输出字段「%3」").arg(strNodeName, pTarget->strType, strField), strNodeName, strField);
                 continue;
             }
             const FieldKind kind = fieldKindOf(*pFd);
             const QString strRef = strNodeName + QLatin1Char('.') + strField;
             if (kind == FieldKind::Image || kind == FieldKind::Frame) {
-                add(node.strName, strKey, RefIssueCode::KindMismatch, QStringLiteral("「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), strNodeName, strField);
+                add(node.strName, strKey, RefIssueCode::KindMismatch, QCoreApplication::translate("NodeRefCheck", "「%1」是图像 / 坐标系，这里要的是数值").arg(strRef), strNodeName, strField);
             } else if (kind == FieldKind::List || pFd->bMultiRow) {
                 add(node.strName, strKey, RefIssueCode::KindList, multiValueText(node.strType, strRef, strNodeName, pTarget->strType), strNodeName, strField);
             } else if (kind != FieldKind::Numeric) {
                 add(node.strName, strKey, RefIssueCode::KindMismatch,
-                    QStringLiteral("「%1」是文字，这里要一个数（运行时文字一律当接线错误）").arg(strRef), strNodeName, strField);
+                    QCoreApplication::translate("NodeRefCheck", "「%1」是文字，这里要一个数（运行时文字一律当接线错误）").arg(strRef), strNodeName, strField);
             }
         }
     }
@@ -362,7 +364,7 @@ struct Checker {
             // 20260927 ZJH 持有者停用：它这一轮不跑，引用读不读得到都不影响结果——全降为提示，不进任何闸
             for (int i = nFirst; i < vecOut.size(); ++i) {
                 vecOut[i].level = RefIssueLevel::Warning;
-                vecOut[i].strText += QStringLiteral("（本节点已停用，不影响这一轮）");
+                vecOut[i].strText += QCoreApplication::translate("NodeRefCheck", "（本节点已停用，不影响这一轮）");
             }
         }
     }
@@ -381,13 +383,13 @@ struct Checker {
             // 每帧「没有输入图」。去模糊的空串 effectiveRefValue 已按算子回退成「图像源.image」，走不到这里
             if (strKey == QLatin1String("imageFrom") && bSingleImage) {
                 add(node.strName, strKey, RefIssueCode::RequiredEmpty,
-                    strValue.isEmpty() ? QStringLiteral("「%1」空着，运行时每帧都没有输入图——请连线，或在下拉里选").arg(spec.strLabel.isEmpty() ? strKey : spec.strLabel)
-                                       : QStringLiteral("「%1」只有空白，运行时对不上任何图——请连线，或在下拉里选").arg(spec.strLabel.isEmpty() ? strKey : spec.strLabel));
+                    strValue.isEmpty() ? QCoreApplication::translate("NodeRefCheck", "「%1」空着，运行时每帧都没有输入图——请连线，或在下拉里选").arg(spec.strLabel.isEmpty() ? strKey : abi::toolText(spec.strLabel))
+                                       : QCoreApplication::translate("NodeRefCheck", "「%1」只有空白，运行时对不上任何图——请连线，或在下拉里选").arg(spec.strLabel.isEmpty() ? strKey : abi::toolText(spec.strLabel)));
                 return;
             }
             // 20260927 ZJH ② 复查 R2（K14）：参与节点只有空白（「 」）——运行期按分号拆、跳过空串后再 trim，留下一个空节点名，每件 NG
             if (slot.format == NodeRefFormat::NameList && nameListHasBlankItem(strValue)) {
-                add(node.strName, strKey, RefIssueCode::Whitespace, QStringLiteral("只填了空白，运行时会当成一个空节点名、每件都不合格——清空它（= 全部上游），或填节点名"));
+                add(node.strName, strKey, RefIssueCode::Whitespace, QCoreApplication::translate("NodeRefCheck", "只填了空白，运行时会当成一个空节点名、每件都不合格——清空它（= 全部上游），或填节点名"));
                 return;
             }
             // 判定规则只填一侧：挂在**空着的这一侧**（先填左、再填右的正常录入不会在填第一半时被拦）
@@ -396,10 +398,10 @@ struct Checker {
                 const QString strOther = QStringLiteral("rule%1Right").arg(nRule);
                 if (bLeft && !effectiveRefValue(node.strType, node.params, strOther, &registry).trimmed().isEmpty()) {
                     add(node.strName, strKey, RefIssueCode::OneSided,
-                        QStringLiteral("规则 %1 只填了右侧，左侧空着每件都判不合格——左侧填「节点.字段」（右侧可空：空 = 拿左字段直接比上下限）").arg(nRule));
+                        QCoreApplication::translate("NodeRefCheck", "规则 %1 只填了右侧，左侧空着每件都判不合格——左侧填「节点.字段」（右侧可空：空 = 拿左字段直接比上下限）").arg(nRule));
                 }
             } else if (isRequired(node.strType, strKey)) {
-                add(node.strName, strKey, RefIssueCode::RequiredEmpty, QStringLiteral("「%1」必须填").arg(spec.strLabel.isEmpty() ? strKey : spec.strLabel));
+                add(node.strName, strKey, RefIssueCode::RequiredEmpty, QCoreApplication::translate("NodeRefCheck", "「%1」必须填").arg(spec.strLabel.isEmpty() ? strKey : abi::toolText(spec.strLabel)));
             }
             return;
         }
@@ -407,7 +409,7 @@ struct Checker {
         const bool bRawAtRuntime = (strKey == QLatin1String("imageFrom") && !spec.bMultiKey) || strKey == QLatin1String("imageFromB") ||
                                    slot.format == NodeRefFormat::BareName;
         if (bRawAtRuntime && strValue != strValue.trimmed()) {
-            add(node.strName, strKey, RefIssueCode::Whitespace, QStringLiteral("「%1」首尾有空白，运行时对不上——删掉空白").arg(strValue));
+            add(node.strName, strKey, RefIssueCode::Whitespace, QCoreApplication::translate("NodeRefCheck", "「%1」首尾有空白，运行时对不上——删掉空白").arg(strValue));
             return;
         }
         // 写法检查（按格式）
@@ -416,11 +418,11 @@ struct Checker {
             const QString strItem = strValue.trimmed();
             if (looksLikeNumber(strItem)) {
                 add(node.strName, strKey, RefIssueCode::NumberLiteral,
-                    QStringLiteral("填的是数字「%1」：规则两侧都要填「节点.字段」，常数请填在上下限里").arg(strItem));
+                    QCoreApplication::translate("NodeRefCheck", "填的是数字「%1」：规则两侧都要填「节点.字段」，常数请填在上下限里").arg(strItem));
                 return;
             }
             if (!shapedFieldRef(strItem)) {
-                add(node.strName, strKey, RefIssueCode::BadShape, QStringLiteral("「%1」不是「节点.字段」的写法").arg(strItem));
+                add(node.strName, strKey, RefIssueCode::BadShape, QCoreApplication::translate("NodeRefCheck", "「%1」不是「节点.字段」的写法").arg(strItem));
                 return;
             }
             break;
@@ -430,14 +432,14 @@ struct Checker {
             // 「图像源.image,预处理.image」两项都合法而放行，运行期每帧「没有输入图」
             if (bSingleImage && strValue.contains(QLatin1Char(','))) {
                 add(node.strName, strKey, RefIssueCode::BadShape,
-                    QStringLiteral("「%1」里有逗号：这里只能填一张图「节点.image」（多张图只有景深融合 / 光度立体收）").arg(strValue.trimmed()), QString(),
+                    QCoreApplication::translate("NodeRefCheck", "「%1」里有逗号：这里只能填一张图「节点.image」（多张图只有景深融合 / 光度立体收）").arg(strValue.trimmed()), QString(),
                     QString(), RefIssueLevel::Error, strValue.trimmed());
                 return;
             }
             for (const QString& strItem : refItemsIn(slot.format, strValue)) {
                 // 20260927 ZJH ② 复查 R2（K3）：带上出问题的那一项，同键第二个坏项才算新引入
                 if (!shapedFieldRef(strItem))
-                    add(node.strName, strKey, RefIssueCode::BadShape, QStringLiteral("「%1」不是「节点.字段」的写法").arg(strItem), QString(), QString(),
+                    add(node.strName, strKey, RefIssueCode::BadShape, QCoreApplication::translate("NodeRefCheck", "「%1」不是「节点.字段」的写法").arg(strItem), QString(), QString(),
                         RefIssueLevel::Error, strItem);
             }
             break;
@@ -454,8 +456,8 @@ struct Checker {
                 // 20260927 ZJH ② 复查 C7：空占位符「{}」「{ }」运行期也匹配（SendResultParams 的正则是 [^{}]*），查不到字段，
                 // 缺字段策略为 fail 时整条发不出去
                 add(node.strName, strKey, RefIssueCode::TemplatePlaceholder,
-                    strItem.isEmpty() ? QStringLiteral("模板里有空的占位符「{}」，运行时查不到任何字段——删掉它，或填「节点.字段」")
-                                      : QStringLiteral("模板里的「{%1}」既不是内建占位符（station / seq / partNo / result），也不是「节点.字段」").arg(strItem),
+                    strItem.isEmpty() ? QCoreApplication::translate("NodeRefCheck", "模板里有空的占位符「{}」，运行时查不到任何字段——删掉它，或填「节点.字段」")
+                                      : QCoreApplication::translate("NodeRefCheck", "模板里的「{%1}」既不是内建占位符（station / seq / partNo / result），也不是「节点.字段」").arg(strItem),
                     QString(), QString(), bFail ? RefIssueLevel::Error : RefIssueLevel::Warning, strItem);   // 20260927 ZJH ② 复查 R2（K3）
             }
             break;
@@ -466,7 +468,7 @@ struct Checker {
             // 20260927 ZJH ② 复查 R2（K14）：「卡尺; 」这种末尾带空白项的，运行期多出一个空节点名（见 nameListHasBlankItem）
             if (nameListHasBlankItem(strValue)) {
                 add(node.strName, strKey, RefIssueCode::Whitespace,
-                    QStringLiteral("「%1」里有只含空白的项（分号之间只有空格），运行时会当成一个空节点名、每件都不合格——删掉多余的分号和空格").arg(strValue));
+                    QCoreApplication::translate("NodeRefCheck", "「%1」里有只含空白的项（分号之间只有空格），运行时会当成一个空节点名、每件都不合格——删掉多余的分号和空格").arg(strValue));
             }
             break;
         }
@@ -489,11 +491,11 @@ struct Checker {
                     if (bEarlierRule) {
                         if (judgeRuleEmpty(node, nRef)) {
                             add(node.strName, strKey, RefIssueCode::EmptyRuleRef,
-                                QStringLiteral("规则 %1 两侧都空着，它的值每件都是空的，这条规则每件都判不合格").arg(nRef), t.strNode, t.strField);
+                                QCoreApplication::translate("NodeRefCheck", "规则 %1 两侧都空着，它的值每件都是空的，这条规则每件都判不合格").arg(nRef), t.strNode, t.strField);
                         }
                     }
                 }
-                if (!bEarlierRule) add(node.strName, strKey, RefIssueCode::SelfRef, QStringLiteral("读的是本节点自己，这一轮还没算出这个值"), t.strNode, t.strField);
+                if (!bEarlierRule) add(node.strName, strKey, RefIssueCode::SelfRef, QCoreApplication::translate("NodeRefCheck", "读的是本节点自己，这一轮还没算出这个值"), t.strNode, t.strField);
                 continue;
             }
             const FlowNode* pTarget = flow.node(t.strNode);
@@ -502,18 +504,18 @@ struct Checker {
                     // 还是规格缺省的占位值：同一槽合并成一条，说清楚该怎么改（光度立体的缺省是四个「光N」，别让人以为要去建四个节点）
                     if (!bPlaceholderReported) {
                         add(node.strName, strKey, RefIssueCode::DefaultPlaceholder,
-                            QStringLiteral("还是缺省的占位值「%1」，流程里没有这个节点——请连线，或在下拉 / 选择器里选").arg(strValue.trimmed()), t.strNode);
+                            QCoreApplication::translate("NodeRefCheck", "还是缺省的占位值「%1」，流程里没有这个节点——请连线，或在下拉 / 选择器里选").arg(strValue.trimmed()), t.strNode);
                         bPlaceholderReported = true;
                     }
                 } else {
-                    add(node.strName, strKey, RefIssueCode::NodeMissing, QStringLiteral("「%1」不在流程里").arg(t.strNode), t.strNode, t.strField);
+                    add(node.strName, strKey, RefIssueCode::NodeMissing, QCoreApplication::translate("NodeRefCheck", "「%1」不在流程里").arg(t.strNode), t.strNode, t.strField);
                 }
                 continue;
             }
             checkOrder(node.strName, strKey, t);
             if (!registry.has(pTarget->strType)) {
                 add(node.strName, strKey, RefIssueCode::TypeUnregistered,
-                    QStringLiteral("「%1」的类型 %2 未登记（插件未加载？），没法核对它的输出").arg(t.strNode, pTarget->strType), t.strNode);
+                    QCoreApplication::translate("NodeRefCheck", "「%1」的类型 %2 未登记（插件未加载？），没法核对它的输出").arg(t.strNode, pTarget->strType), t.strNode);
                 continue;
             }
             if (!pTarget->bEnabled) {
@@ -521,16 +523,16 @@ struct Checker {
                     // 停用的出图节点会把首前驱的图转发成自己的 image——转得下来就不算错
                     QSet<QString> setSeen;
                     if (t.strField == QLatin1String("image") && imageAvailable(t.strNode, setSeen)) continue;
-                    add(node.strName, strKey, RefIssueCode::TargetDisabled, QStringLiteral("「%1」已停用，它的图转发不下来").arg(t.strNode), t.strNode, t.strField);
+                    add(node.strName, strKey, RefIssueCode::TargetDisabled, QCoreApplication::translate("NodeRefCheck", "「%1」已停用，它的图转发不下来").arg(t.strNode), t.strNode, t.strField);
                 } else {
-                    add(node.strName, strKey, RefIssueCode::TargetDisabled, QStringLiteral("「%1」已停用，这一轮没有它的值").arg(t.strNode), t.strNode, t.strField);
+                    add(node.strName, strKey, RefIssueCode::TargetDisabled, QCoreApplication::translate("NodeRefCheck", "「%1」已停用，这一轮没有它的值").arg(t.strNode), t.strNode, t.strField);
                 }
                 continue;
             }
             if (need == RefNeed::Ok) {
                 QVector<abi::FieldDesc> vecHold;
                 if (!fieldOf(pTarget->strType, QStringLiteral("ok"), &vecHold))
-                    add(node.strName, strKey, RefIssueCode::NoOk, QStringLiteral("「%1」不出「通过」，判定点不了它").arg(t.strNode), t.strNode);
+                    add(node.strName, strKey, RefIssueCode::NoOk, QCoreApplication::translate("NodeRefCheck", "「%1」不出「通过」，判定点不了它").arg(t.strNode), t.strNode);
                 continue;
             }
             if (t.strField.isEmpty()) continue;   // 整节点引用（nodeA/nodeB）：读哪些字段写死在算子里
@@ -538,7 +540,7 @@ struct Checker {
             const abi::FieldDesc* pFd = readerFieldOf(node.strName, *pTarget, t.strField, &vecHold);   // 20260928 ZJH ⑤b：按读者看（R8）
             if (!pFd) {
                 add(node.strName, strKey, RefIssueCode::FieldMissing,
-                    QStringLiteral("「%1」（%2）没有输出字段「%3」").arg(t.strNode, pTarget->strType, t.strField), t.strNode, t.strField);
+                    QCoreApplication::translate("NodeRefCheck", "「%1」（%2）没有输出字段「%3」").arg(t.strNode, pTarget->strType, t.strField), t.strNode, t.strField);
                 continue;
             }
             // 20260927 ZJH ② 复查 R2（K2）：读**别的**判定的 ruleNValue，而那条规则两侧都空——字段是静态声明的、种类也对，
@@ -547,7 +549,7 @@ struct Checker {
                 const int nRef = judgeValueRuleOf(t.strField);
                 if (nRef > 0 && judgeRuleEmpty(*pTarget, nRef)) {
                     add(node.strName, strKey, RefIssueCode::EmptyRuleRef,
-                        QStringLiteral("「%1」的规则 %2 两侧都空着，它的值每件都是空的，读它的这一项每件都判不合格").arg(t.strNode).arg(nRef), t.strNode,
+                        QCoreApplication::translate("NodeRefCheck", "「%1」的规则 %2 两侧都空着，它的值每件都是空的，读它的这一项每件都判不合格").arg(t.strNode).arg(nRef), t.strNode,
                         t.strField);
                     continue;
                 }
@@ -564,12 +566,12 @@ struct Checker {
         QVector<calc::CalcRule> vecRules;
         QString strErr;
         if (!calc::parseRules(strValue, &vecRules, &strErr)) {   // 整段不是 JSON 数组：拆不成条
-            add(node.strName, strKey, RefIssueCode::BadRule, QStringLiteral("计算%1").arg(strErr));   // 「计算规则不是合法的 JSON：…」
+            add(node.strName, strKey, RefIssueCode::BadRule, QCoreApplication::translate("NodeRefCheck", "计算%1").arg(strErr));   // 「计算规则不是合法的 JSON：…」
             return false;
         }
         for (int i = 0; i < vecRules.size(); ++i) {
             const calc::CalcRule& rule = vecRules[i];
-            const QString strWhere = rule.strName.isEmpty() ? QStringLiteral("第 %1 条规则").arg(i + 1) : QStringLiteral("第 %1 条规则「%2」").arg(i + 1).arg(rule.strName);
+            const QString strWhere = rule.strName.isEmpty() ? QCoreApplication::translate("NodeRefCheck", "第 %1 条规则").arg(i + 1) : QCoreApplication::translate("NodeRefCheck", "第 %1 条规则「%2」").arg(i + 1).arg(rule.strName);
             // 身份带那一条的表达式原文，没有表达式时带名字（不用行号：上面插一条不该让原有的坏项变成「新引入」，同分配表的做法）
             const QString strIdent = rule.strExpr.trimmed().isEmpty() ? rule.strName : rule.strExpr;
             for (const calc::RuleIssue& is : rule.vecIssues) {
@@ -588,7 +590,7 @@ struct Checker {
                 if (!pFd) continue;                                                  // 没这个字段：逐个目标那里另报
                 if (!(fieldKindOf(*pFd) == FieldKind::List || pFd->bMultiRow)) continue;   // 单值字段：正好
                 add(node.strName, strKey, RefIssueCode::KindList,
-                    QStringLiteral("%1里的 {%2} 是多值字段（这一件可能不止一个值），用在只收一个值的地方：用 [k] 取第几个，或 min / max / sum / avg / count 汇总")
+                    QCoreApplication::translate("NodeRefCheck", "%1里的 {%2} 是多值字段（这一件可能不止一个值），用在只收一个值的地方：用 [k] 取第几个，或 min / max / sum / avg / count 汇总")
                         .arg(strWhere, r.strKey),
                     r.strNode, r.strField);
             }
@@ -601,28 +603,28 @@ struct Checker {
         QJsonParseError err;
         const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
         if (err.error != QJsonParseError::NoError) {
-            add(strHolder, strKey, RefIssueCode::BadRows, QStringLiteral("PLC 分配表不是合法的 JSON：%1").arg(err.errorString()));
+            add(strHolder, strKey, RefIssueCode::BadRows, QCoreApplication::translate("NodeRefCheck", "PLC 分配表不是合法的 JSON：%1").arg(err.errorString()));
             return false;
         }
         if (!doc.isArray()) {
-            add(strHolder, strKey, RefIssueCode::BadRows, QStringLiteral("PLC 分配表要是一个数组（[ … ]）"));
+            add(strHolder, strKey, RefIssueCode::BadRows, QCoreApplication::translate("NodeRefCheck", "PLC 分配表要是一个数组（[ … ]）"));
             return false;
         }
         const QJsonArray arr = doc.array();
         bool bOk = true;
         for (int i = 0; i < arr.size(); ++i) {
             if (!arr.at(i).isObject()) {
-                add(strHolder, strKey, RefIssueCode::BadRows, QStringLiteral("PLC 分配表第 %1 行不是 { … } 对象").arg(i + 1));
+                add(strHolder, strKey, RefIssueCode::BadRows, QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行不是 { … } 对象").arg(i + 1));
                 bOk = false;
                 continue;
             }
             const QString strRowKey = arr.at(i).toObject().value(QStringLiteral("key")).toString().trimmed();
             if (strRowKey.isEmpty()) {
-                add(strHolder, strKey, RefIssueCode::BadRows, QStringLiteral("PLC 分配表第 %1 行没有填 key").arg(i + 1));
+                add(strHolder, strKey, RefIssueCode::BadRows, QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行没有填 key").arg(i + 1));
                 bOk = false;
             } else if (!shapedFieldRef(strRowKey)) {
                 // 20260927 ZJH ② 复查 R2（K3）：身份带那一项的 key 原文（不用行号：上面插一行不该让原有的坏项变成「新引入」）
-                add(strHolder, strKey, RefIssueCode::BadShape, QStringLiteral("PLC 分配表第 %1 行的 key「%2」不是「节点.字段」的写法").arg(i + 1).arg(strRowKey),
+                add(strHolder, strKey, RefIssueCode::BadShape, QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行的 key「%2」不是「节点.字段」的写法").arg(i + 1).arg(strRowKey),
                     QString(), QString(), RefIssueLevel::Error, strRowKey);
             }
         }
@@ -725,19 +727,19 @@ struct Checker {
         const FlowNode* pSrc = flow.node(strSrc);
         int nMax = 0;
         if (pSrc) isMultiInstanceSource(pSrc->strType, pSrc->params, &registry, &nMax);
-        const QString strHow = nMax == 0 ? QStringLiteral("找全部") : QStringLiteral("最多找 %1 个").arg(nMax);
-        QString strWhich = QStringLiteral("按分数排第 1 的那个（每次可能换一个）");
+        const QString strHow = nMax == 0 ? QCoreApplication::translate("NodeRefCheck", "找全部") : QCoreApplication::translate("NodeRefCheck", "最多找 %1 个").arg(nMax);
+        QString strWhich = QCoreApplication::translate("NodeRefCheck", "按分数排第 1 的那个（每次可能换一个）");
         const QString strSort = pSrc && pSrc->strType == QLatin1String("ShapeMatch") ? effectiveRefValue(pSrc->strType, pSrc->params, QStringLiteral("sortBy"), &registry)
                                                                                     : QString();
-        if (strSort == QLatin1String("row")) strWhich = QStringLiteral("最上面的那个");
-        else if (strSort == QLatin1String("col")) strWhich = QStringLiteral("最左边的那个");
-        const QString strFrom = strVia.isEmpty() ? QStringLiteral("跟着「%1」（%2）的位置量").arg(strSrc, strHow)
-                                                 : QStringLiteral("基准经「%1」来自「%2」（%3）").arg(strVia, strSrc, strHow);
+        if (strSort == QLatin1String("row")) strWhich = QCoreApplication::translate("NodeRefCheck", "最上面的那个");
+        else if (strSort == QLatin1String("col")) strWhich = QCoreApplication::translate("NodeRefCheck", "最左边的那个");
+        const QString strFrom = strVia.isEmpty() ? QCoreApplication::translate("NodeRefCheck", "跟着「%1」（%2）的位置量").arg(strSrc, strHow)
+                                                 : QCoreApplication::translate("NodeRefCheck", "基准经「%1」来自「%2」（%3）").arg(strVia, strSrc, strHow);
         // 20260928 ZJH ⑤b：「怎么办」改指「逐个检测」开关；源已经开了却还报到这里 = 本节点没进逐个检测（不能逐个跑 / 区不合法），说实话
         const bool bSourceOn = pSrc && effectiveRefValue(pSrc->strType, pSrc->params, QStringLiteral("perInstance"), &registry).trimmed() == QLatin1String("true");
-        const QString strFix = bSourceOn ? QStringLiteral("「%1」开了逐个检测，但本节点没跟着逐个跑（见「%1」与本节点的体检）").arg(strSrc)
-                                         : QStringLiteral("要每个都量，打开「%1」的「逐个检测」（专家参数）").arg(strSrc);
-        return QStringLiteral("%1：只量了%2，其余没量——只量这一个就够的话可忽略；%3").arg(strFrom, strWhich, strFix);
+        const QString strFix = bSourceOn ? QCoreApplication::translate("NodeRefCheck", "「%1」开了逐个检测，但本节点没跟着逐个跑（见「%1」与本节点的体检）").arg(strSrc)
+                                         : QCoreApplication::translate("NodeRefCheck", "要每个都量，打开「%1」的「逐个检测」（专家参数）").arg(strSrc);
+        return QCoreApplication::translate("NodeRefCheck", "%1：只量了%2，其余没量——只量这一个就够的话可忽略；%3").arg(strFrom, strWhich, strFix);
     }
     // 20260928 ZJH ⑤b：逐个检测区的问题（区的纯函数算好的，这里只转成体检条目）。同一持有者同一参数同一句话只出一条——
     // 嵌套 / 重叠两个源各记了一份（两个区都要不合法），体检里合成一条
@@ -765,7 +767,7 @@ struct Checker {
             const QString strFp = effectiveRefValue(f.strType, f.params, QStringLiteral("cavityFp"), &registry).trimmed();
             if (nCav > 0 && !strFp.isEmpty() && strFp != cavityModelFingerprint(f.strType, f.params, &registry)) {
                 add(f.strName, QStringLiteral("cavities"), RefIssueCode::Cavity,
-                    QStringLiteral("模型改过，穴位是按旧模型示教的——到「穴位」页核对，或按新模型重新归位"),
+                    QCoreApplication::translate("NodeRefCheck", "模型改过，穴位是按旧模型示教的——到「穴位」页核对，或按新模型重新归位"),
                     QString(), QString(), RefIssueLevel::Warning);
             }
             bool bOk = false;
@@ -773,14 +775,14 @@ struct Checker {
             if (!bOk) continue;   // 读不出查找个数（插件没加载）：不下结论
             if (nCav > 0 && nMax != 0 && nMax <= nCav) {
                 add(f.strName, QStringLiteral("numMatches"), RefIssueCode::Cavity,
-                    QStringLiteral("示教了 %1 个穴，查找个数只有 %2：多放的件查不出来，「穴位外」永远是 0——查找个数至少填 %3（穴位数 + 1）")
+                    QCoreApplication::translate("NodeRefCheck", "示教了 %1 个穴，查找个数只有 %2：多放的件查不出来，「穴位外」永远是 0——查找个数至少填 %3（穴位数 + 1）")
                         .arg(nCav).arg(nMax).arg(nCav + 1),
                     QString(), QString(), RefIssueLevel::Warning);
             }
             const bool bPerInstance = effectiveRefValue(f.strType, f.params, QStringLiteral("perInstance"), &registry).trimmed() == QLatin1String("true");
             if (nCav == 0 && nMax == 0 && bPerInstance) {
                 add(f.strName, QStringLiteral("numMatches"), RefIssueCode::Cavity,
-                    QStringLiteral("查找个数 0 = 找全部：逐个检测的节拍与记录量随找到的个数线性增加（每个都跑一遍、检查项乘个数）——料盘个数固定时填上个数，或示教穴位"),
+                    QCoreApplication::translate("NodeRefCheck", "查找个数 0 = 找全部：逐个检测的节拍与记录量随找到的个数线性增加（每个都跑一遍、检查项乘个数）——料盘个数固定时填上个数，或示教穴位"),
                     QString(), QString(), RefIssueLevel::Warning);
             }
         }
@@ -802,10 +804,10 @@ struct Checker {
         for (auto it = mapFollowers.cbegin(); it != mapFollowers.cend(); ++it) {
             if (!strOnly.isEmpty() && it.key() != strOnly) continue;
             QStringList lstNames;
-            for (int i = 0; i < it.value().size() && i < 5; ++i) lstNames << QStringLiteral("「%1」").arg(it.value().at(i));
-            if (it.value().size() > 5) lstNames << QStringLiteral("等 %1 个").arg(it.value().size());
+            for (int i = 0; i < it.value().size() && i < 5; ++i) lstNames << QCoreApplication::translate("NodeRefCheck", "「%1」").arg(it.value().at(i));
+            if (it.value().size() > 5) lstNames << QCoreApplication::translate("NodeRefCheck", "等 %1 个").arg(it.value().size());
             add(it.key(), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly,
-                QStringLiteral("下游%1跟着本节点的位置量，只量排第 1 的那个——要每个都量，打开本节点的「逐个检测」（专家参数）").arg(lstNames.join(QString())),
+                QCoreApplication::translate("NodeRefCheck", "下游%1跟着本节点的位置量，只量排第 1 的那个——要每个都量，打开本节点的「逐个检测」（专家参数）").arg(lstNames.join(QString())),
                 QString(), QString(), RefIssueLevel::Warning);
         }
     }
@@ -815,19 +817,19 @@ struct Checker {
         for (const FlowNode& n : flow.nodes) {
             if (!strOnly.isEmpty() && n.strName != strOnly) continue;
             if (n.strType == QLatin1String("Judge") && !n.bEnabled) {
-                add(n.strName, QString(), RefIssueCode::JudgeDisabled, QStringLiteral("判定已停用：工位每件判不合格"), QString(), QString(),
+                add(n.strName, QString(), RefIssueCode::JudgeDisabled, QCoreApplication::translate("NodeRefCheck", "判定已停用：工位每件判不合格"), QString(), QString(),
                     RefIssueLevel::Warning);
             }
             if (n.strType != QLatin1String("Condition") || !n.bEnabled) continue;
             const QString strOp = gateParam(n, QStringLiteral("op"));
             if (!isComparingOp(strOp)) {
-                add(n.strName, QStringLiteral("op"), RefIssueCode::GateUnset, QStringLiteral("还没设条件：现在每件都放行"), QString(), QString(),
+                add(n.strName, QStringLiteral("op"), RefIssueCode::GateUnset, QCoreApplication::translate("NodeRefCheck", "还没设条件：现在每件都放行"), QString(), QString(),
                     RefIssueLevel::Warning);
                 continue;
             }
             if ((strOp == QLatin1String("equals") || strOp == QLatin1String("notEquals")) && gateParam(n, QStringLiteral("value")).trimmed().isEmpty()) {
                 add(n.strName, QStringLiteral("value"), RefIssueCode::GateValueEmpty,
-                    QStringLiteral("比较值没填：运行时报配置错（「不等于（空）」会每件都放行）"));
+                    QCoreApplication::translate("NodeRefCheck", "比较值没填：运行时报配置错（「不等于（空）」会每件都放行）"));
             }
             if (strOp == QLatin1String("isTrue") || strOp == QLatin1String("isFalse")) {
                 NodeRefTarget t;
@@ -839,7 +841,7 @@ struct Checker {
                 // 20260928 ZJH ⑤a：文字列表（码文全部……）按「第几个值」取出来也是文字，同样判不了真假
                 if (pFd && (fieldKindOf(*pFd) == FieldKind::Text || (fieldKindOf(*pFd) == FieldKind::List && pFd->nElemType == QMetaType::QString))) {
                     add(n.strName, QStringLiteral("op"), RefIssueCode::GateTextTruth,
-                        QStringLiteral("「%1.%2」是文字，判不了真假——用「等于」比较").arg(t.strNode, t.strField), t.strNode, t.strField);
+                        QCoreApplication::translate("NodeRefCheck", "「%1.%2」是文字，判不了真假——用「等于」比较").arg(t.strNode, t.strField), t.strNode, t.strField);
                 }
             }
         }
@@ -866,7 +868,7 @@ struct Checker {
                         // 20260928 ZJH ④ 终审复查 R1：启用的「总是执行」从不关门（引擎永远不会让它那一支不适用），不报；停用的每件都关，照报
                         if (pGate->bEnabled && !isComparingOp(gateParam(*pGate, QStringLiteral("op")))) continue;
                         add(n.strName, slot.strKey, RefIssueCode::JoinReadsBranch,
-                            QStringLiteral("「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
+                            QCoreApplication::translate("NodeRefCheck", "「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
                                            "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate),
                             t.strNode, t.strField);
                         break;   // 一个目标报一次
@@ -881,7 +883,7 @@ struct Checker {
             const QString strGate = lonelyGateOver(n.strName);
             if (strGate.isEmpty()) continue;
             add(n.strName, QString(), RefIssueCode::GateStarvesOutput,
-                QStringLiteral("条件「%1」不放行的件本节点不跑，PLC / 上位机这一件收不到数据——把它连到条件之外").arg(strGate), strGate, QString(),
+                QCoreApplication::translate("NodeRefCheck", "条件「%1」不放行的件本节点不跑，PLC / 上位机这一件收不到数据——把它连到条件之外").arg(strGate), strGate, QString(),
                 RefIssueLevel::Warning);
         }
         // ④ 全部判定都被孤门管着：那些门不放行的件没有一个判定参与，判不合格（J3）
@@ -898,7 +900,7 @@ struct Checker {
                 if (!strOnly.isEmpty() && strJ != strOnly) continue;
                 const QString strGate = lonelyGateOver(strJ);
                 add(strJ, QString(), RefIssueCode::GateStarvesOutput,
-                    QStringLiteral("条件「%1」不放行的件没有一个判定参与，判不合格——在条件之外留一个判定").arg(strGate), strGate, QString(),
+                    QCoreApplication::translate("NodeRefCheck", "条件「%1」不放行的件没有一个判定参与，判不合格——在条件之外留一个判定").arg(strGate), strGate, QString(),
                     RefIssueLevel::Warning);
             }
         }
@@ -1016,10 +1018,10 @@ QString describeRefIssue(const RefIssue& issue, const Flow& flow, const ToolRegi
     QString strLabel = issue.strKey;   // 参数中文名：规格里有就用它
     if (const FlowNode* pNode = flow.node(issue.strNode)) {
         if (const abi::ParamSpec* pSpec = specOf(registry.paramSpecs(pNode->strType), issue.strKey)) {
-            if (!pSpec->strLabel.isEmpty()) strLabel = pSpec->strLabel;
+            if (!pSpec->strLabel.isEmpty()) strLabel = abi::toolText(pSpec->strLabel);   // 20260930 ZJH P6h：参数名按界面语言
         }
     }
-    return QStringLiteral("「%1」%2：%3").arg(issue.strNode, strLabel, issue.strText);
+    return QCoreApplication::translate("NodeRefCheck", "「%1」%2：%3").arg(issue.strNode, strLabel, issue.strText);
 }
 
 QStringList refIssueLogLines(const QString& strStation, const Flow& flow, const ToolRegistry& registry) {

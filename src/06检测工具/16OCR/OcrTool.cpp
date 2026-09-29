@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260905 ZJH 每个字符的外接框叠加（轴对齐，来自 SmallestRectangle1，不需要旋转分量）：左上、右上、右下、左下
@@ -52,7 +53,7 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("lineCount"), {dNaN});   // 20260913 ZJH M6d / A-29
     table.setScalar(ctx.strNode, QStringLiteral("lines"), {});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("OcrTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());

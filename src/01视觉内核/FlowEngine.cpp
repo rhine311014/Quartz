@@ -13,6 +13,7 @@
 #include <algorithm>   // 20260928 ZJH ⑤b P5a：数有料的穴
 #include <exception>
 #include <limits>  // 20260928 ZJH ⑤b P3a：件位置缺时的 NaN
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -134,12 +135,12 @@ InstanceTypeInfo engineTypeInfo(const FlowInstance& inst) {
 // 20260928 ZJH ⑤b：源没跑成时区内「没有可测」的原因里用的状态词
 QString sourceStatusWord(abi::ToolStatus s) {
     switch (s) {
-    case abi::ToolStatus::NotFound:    return QStringLiteral("没找到");
-    case abi::ToolStatus::BadInput:    return QStringLiteral("输入错");
-    case abi::ToolStatus::ConfigError: return QStringLiteral("配置错");
-    case abi::ToolStatus::Failed:      return QStringLiteral("失败");
-    case abi::ToolStatus::Timeout:     return QStringLiteral("超时");
-    case abi::ToolStatus::Aborted:     return QStringLiteral("停止");
+    case abi::ToolStatus::NotFound:    return QCoreApplication::translate("FlowEngine", "没找到");
+    case abi::ToolStatus::BadInput:    return QCoreApplication::translate("FlowEngine", "输入错");
+    case abi::ToolStatus::ConfigError: return QCoreApplication::translate("FlowEngine", "配置错");
+    case abi::ToolStatus::Failed:      return QCoreApplication::translate("FlowEngine", "失败");
+    case abi::ToolStatus::Timeout:     return QCoreApplication::translate("FlowEngine", "超时");
+    case abi::ToolStatus::Aborted:     return QCoreApplication::translate("FlowEngine", "停止");
     case abi::ToolStatus::Ok:
     case abi::ToolStatus::Skipped:     break;
     }
@@ -168,16 +169,16 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
     for (const QString& strName : inst.order) {
         FlowNode* pNode = inst.flow.node(strName);
         std::unique_ptr<abi::ITool> pTool = registry.create(pNode->strType);
-        if (!pTool) { if (pErr) *pErr = QStringLiteral("节点 %1：无法创建类型 %2").arg(strName, pNode->strType); return false; }
+        if (!pTool) { if (pErr) *pErr = QCoreApplication::translate("FlowEngine", "节点 %1：无法创建类型 %2").arg(strName, pNode->strType); return false; }
         // 20260903 ZJH 参数在宿主侧校验修正（§2 原则 4）；修正后的值写回快照，算子拿到的就是它
         abi::ParamSet params = pNode->params;
         QString strParamErr;
         if (!abi::ParamSet::validate(pTool->paramSpecs(), params, &strParamErr)) {
-            if (pErr) *pErr = QStringLiteral("节点 %1 参数无效：%2").arg(strName, strParamErr);
+            if (pErr) *pErr = QCoreApplication::translate("FlowEngine", "节点 %1 参数无效：%2").arg(strName, strParamErr);
             return false;
         }
         if (!pTool->applyParams(params, &strParamErr)) {
-            if (pErr) *pErr = QStringLiteral("节点 %1 applyParams 失败：%2").arg(strName, strParamErr);
+            if (pErr) *pErr = QCoreApplication::translate("FlowEngine", "节点 %1 applyParams 失败：%2").arg(strName, strParamErr);
             return false;
         }
         pNode->params = params;
@@ -240,7 +241,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
     const QStringList& lstRun = bRegions ? regions.lstOrder : inst.order;
     QHash<QString, QString> mapBroken;   // 区不合法的源 → 它跑成了也要记的配置错（R2：每件一行红）
     for (const InstanceRegion& reg : regions.vecRegions) {
-        if (!reg.bValid) mapBroken.insert(reg.strSource, QStringLiteral("逐个检测没生效：%1（见节点体检）").arg(reg.strFirstError));
+        if (!reg.bValid) mapBroken.insert(reg.strSource, QCoreApplication::translate("FlowEngine", "逐个检测没生效：%1（见节点体检）").arg(reg.strFirstError));
     }
     // ---- 20260927 ZJH ④ 条件跳过：本轮状态（设计 docs/superpowers/specs/2026-09-27-quartz-conditional-skip-design.md 修订 v2）----
     // 单跑模式（strOnly 命中）**不算分支**：只从上一轮表里的 branch 标记播种不适用集合，规则与整条跑同一套（R4）
@@ -255,7 +256,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             // 20260928 ZJH ⑤b R6：只认 branch 标记——noinstance（逐个检测的源上一轮一个都没有）不是分支没走，播种进来会让单跑记成「不适用」
             if (abi::skipMarkerOf(*rc.pTable, strNodeName) != QLatin1String(abi::kSkipBranch)) continue;
             setDead.insert(strNodeName);
-            mapDeadCause.insert(strNodeName, QStringLiteral("不适用：上一轮整条跑时这一支没走——这张图走的是别的支，换一张走这一支的图再调"));
+            mapDeadCause.insert(strNodeName, QCoreApplication::translate("FlowEngine", "不适用：上一轮整条跑时这一支没走——这张图走的是别的支，换一张走这一支的图再调"));
         }
     }
     // 20260927 ZJH ④ J3 与落空要知道「最后一个」：最后一个判定处理完才能说「本件一个判定都没参与」；同源条件（一组）的
@@ -308,13 +309,13 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 && !g.bAllAllowNone && !g.strLastEvaluated.isEmpty() && !anyNgSoFar(bAllOk, *rc.pTable)) {
                 rc.pTable->setScalar(g.strLastEvaluated, QLatin1String(abi::kFieldOk), {false});
                 setReportErr(rep, g.strLastEvaluated,
-                             QStringLiteral("落空：「%1」读到「%2」，没有对应的分支——这一件一项都没检，判不合格")
-                                 .arg(itGroupKey.value(), g.strValueText.isEmpty() ? QStringLiteral("（空）") : g.strValueText));
+                             QCoreApplication::translate("FlowEngine", "落空：「%1」读到「%2」，没有对应的分支——这一件一项都没检，判不合格")
+                                 .arg(itGroupKey.value(), g.strValueText.isEmpty() ? QCoreApplication::translate("FlowEngine", "（空）") : g.strValueText));
             }
         }
         if (nIndex == nLastJudge && nJudgeCounted >= 1 && nJudgeLive == 0 && !strLastDeadJudge.isEmpty() && !anyNgSoFar(bAllOk, *rc.pTable)) {
             rc.pTable->setScalar(strLastDeadJudge, QLatin1String(abi::kFieldOk), {false});
-            setReportErr(rep, strLastDeadJudge, QStringLiteral("不适用——本件一个判定都没参与，判不合格"));
+            setReportErr(rep, strLastDeadJudge, QCoreApplication::translate("FlowEngine", "不适用——本件一个判定都没参与，判不合格"));
         }
     };
     // 20260928 ZJH ⑤b：非 Ok 节点的节流日志（原在循环体里；区内节点按合并后的状态每节点每轮记一次，R3——逐个记会让 noteOk 删条目、每帧刷屏）
@@ -425,14 +426,14 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         if (bOnlyOther || (pDefNode && !pDefNode->bEnabled)) {
             nr.status = abi::ToolStatus::Skipped;
             nr.skipReason = bOnlyOther ? SkipReason::OnlyOther : SkipReason::Disabled;   // 20260927 ZJH ④：界面按它措辞，不再猜错误串
-            nr.strErr = bOnlyOther ? QStringLiteral("本轮只跑「%1」，未运行").arg(strOnly)
-                                   : QStringLiteral("已停用（未运行）");
+            nr.strErr = bOnlyOther ? QCoreApplication::translate("FlowEngine", "本轮只跑「%1」，未运行").arg(strOnly)
+                                   : QCoreApplication::translate("FlowEngine", "已停用（未运行）");
             // 20260927 ZJH ④ J1（用户 09-27 裁定「手动停用的判定判 NG」）：停用的判定节点**由引擎写 ok=false** 进结果表，
             // 不只在显示包里判——发送结果的 {result}、别的判定扫 .ok 键，都在流程运行中读表（SendResultParams.cpp 的 {result}），
             // 只在显示包判会让屏幕记 NG、上位机收 OK。单跑时跳过的不算（那一轮本就只跑别的节点，表是上一轮的）
             if (!bOnlyOther && rc.pTable && bJudge) {
                 rc.pTable->setScalar(strName, QLatin1String(abi::kFieldOk), {false});
-                nr.strErr = QStringLiteral("判定已停用——停用判定时工位每件判不合格");
+                nr.strErr = QCoreApplication::translate("FlowEngine", "判定已停用——停用判定时工位每件判不合格");
             }
             if (!opt.bInstance) {
                 rep.nodes.push_back(nr);
@@ -442,7 +443,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 // 20260927 ZJH ④ R3（产品评审）：停用的条件节点 = 关门——勾掉「反面」本意是不测反面，当透明会让正面件也跑反面测量
                 if (bGate) {   // 20260928 ZJH ④-o：停用的条件只关门，不进落空分组（分组时已排除），这里不计数
                     setClosedGate.insert(strName);
-                    mapGateCause.insert(strName, QStringLiteral("不适用：条件「%1」已停用").arg(strName));
+                    mapGateCause.insert(strName, QCoreApplication::translate("FlowEngine", "不适用：条件「%1」已停用").arg(strName));
                 }
                 // 20260927 ZJH ④：停用的节点若同时处在没走的支里，照样进不适用集合——传播不能断在它这里
                 if (bDead) {
@@ -512,14 +513,14 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         }
         if (rc.pStop && rc.pStop->load()) {
             nr.status = abi::ToolStatus::Aborted;
-            nr.strErr = QStringLiteral("已中止（停机）");   // 20260928 ZJH ⑤b P8：原因是给人看的，不露英文（原来是 "stop requested"）
+            nr.strErr = QCoreApplication::translate("FlowEngine", "已中止（停机）");   // 20260928 ZJH ⑤b P8：原因是给人看的，不露英文（原来是 "stop requested"）
             if (!opt.bInstance) rep.nodes.push_back(nr);
             oc.bAbort = true;   // 调用方置 rep.bAborted 并收尾（逐个模式由区块记到中止处）
             return oc;
         }
         if (rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
             nr.status = abi::ToolStatus::Timeout;   // 20260903 ZJH 截止已过：不跑但记下来，后面每个节点都记，判定算子看得见缺了什么
-            nr.strErr = QStringLiteral("超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：与逐个的合并原因同一句，不露英文（评审 m8）
+            nr.strErr = QCoreApplication::translate("FlowEngine", "超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：与逐个的合并原因同一句，不露英文（评审 m8）
             if (!opt.bInstance) {
                 rep.nodes.push_back(nr);
                 mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④
@@ -558,8 +559,8 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     nr.status = abi::ToolStatus::Skipped;
                     nr.skipReason = SkipReason::Branch;
                     nr.strErr = itSrc.value() == abi::ToolStatus::Skipped
-                                    ? QStringLiteral("不适用：条件源「%1」这一件没运行，不判断").arg(strSrcNode)
-                                    : QStringLiteral("不适用：条件源「%1」这一件没跑成（%2），不判断").arg(strSrcNode, QLatin1String(abi::toolStatusName(itSrc.value())));
+                                    ? QCoreApplication::translate("FlowEngine", "不适用：条件源「%1」这一件没运行，不判断").arg(strSrcNode)
+                                    : QCoreApplication::translate("FlowEngine", "不适用：条件源「%1」这一件没跑成（%2），不判断").arg(strSrcNode, QLatin1String(abi::toolStatusName(itSrc.value())));
                     if (rc.pTable) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {QString::fromLatin1(abi::kSkipBranch)});
                     if (!opt.bInstance) {
                         rep.nodes.push_back(nr);
@@ -599,7 +600,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         if (bGate && rc.pTable && rc.pTable->hasScalar(strOkKey)) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldOk), {true});
         if (!strDeadRef.isEmpty()) {
             nr.status = abi::ToolStatus::ConfigError;
-            ctx.strError = QStringLiteral("读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个")
+            ctx.strError = QCoreApplication::translate("FlowEngine", "读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个")
                                .arg(strDeadRef, mapDeadCause.value(strDeadRef));
         } else if (!opt.strForceFail.isEmpty()) {
             nr.status = abi::ToolStatus::Failed;   // 20260928 ZJH ⑤b R5：这一个的位姿无效——不跑，免得在模板原位（或 NaN 坐标）量出东西
@@ -665,8 +666,8 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 const QString strText = lstText.isEmpty() ? QString() : lstText.first().toString();
                 if (!bOpen) {
                     setClosedGate.insert(strName);
-                    mapGateCause.insert(strName, strText.isEmpty() ? QStringLiteral("不适用：条件「%1」没放行").arg(strName)
-                                                                   : QStringLiteral("不适用：条件「%1」没放行（读到「%2」）").arg(strName, strText));
+                    mapGateCause.insert(strName, strText.isEmpty() ? QCoreApplication::translate("FlowEngine", "不适用：条件「%1」没放行").arg(strName)
+                                                                   : QCoreApplication::translate("FlowEngine", "不适用：条件「%1」没放行（读到「%2」）").arg(strName, strText));
                 }
                 if (pGroup) {
                     ++pGroup->nEvaluated;
@@ -676,7 +677,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 }
             } else {
                 setClosedGate.insert(strName);
-                mapGateCause.insert(strName, QStringLiteral("不适用：条件「%1」出错（%2），这一支没跑").arg(strName, QLatin1String(abi::toolStatusName(nr.status))));
+                mapGateCause.insert(strName, QCoreApplication::translate("FlowEngine", "不适用：条件「%1」出错（%2），这一支没跑").arg(strName, QLatin1String(abi::toolStatusName(nr.status))));
                 if (pGroup) {
                     ++pGroup->nEvaluated;
                     ++pGroup->nError;
@@ -750,18 +751,18 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         int nN = 0;              // 找到的个数
         if (bOnlyMode) {
             nN = rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1;
-            if (nN < 0) strNoInstance = QStringLiteral("没有可测：「%1」还没有结果——先整条跑一次").arg(strS);
-            else if (nN == 0) strNoInstance = QStringLiteral("没有可测：「%1」一个都没找到").arg(strS);
+            if (nN < 0) strNoInstance = QCoreApplication::translate("FlowEngine", "没有可测：「%1」还没有结果——先整条跑一次").arg(strS);
+            else if (nN == 0) strNoInstance = QCoreApplication::translate("FlowEngine", "没有可测：「%1」一个都没找到").arg(strS);
         } else {
             const abi::ToolStatus stS = mapStatus.value(strS, abi::ToolStatus::Skipped);
             if (stS == abi::ToolStatus::Skipped) {
-                strNoInstance = setDead.contains(strS) ? QStringLiteral("没有可测：「%1」这一件不适用").arg(strS)
-                                                       : QStringLiteral("没有可测：「%1」这一件没运行").arg(strS);
+                strNoInstance = setDead.contains(strS) ? QCoreApplication::translate("FlowEngine", "没有可测：「%1」这一件不适用").arg(strS)
+                                                       : QCoreApplication::translate("FlowEngine", "没有可测：「%1」这一件没运行").arg(strS);
             } else if (stS != abi::ToolStatus::Ok) {
-                strNoInstance = QStringLiteral("没有可测：「%1」没跑成（%2）").arg(strS, sourceStatusWord(stS));
+                strNoInstance = QCoreApplication::translate("FlowEngine", "没有可测：「%1」没跑成（%2）").arg(strS, sourceStatusWord(stS));
             } else {
                 nN = rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1;
-                if (nN <= 0) strNoInstance = QStringLiteral("没有可测：「%1」一个都没找到").arg(strS);
+                if (nN <= 0) strNoInstance = QCoreApplication::translate("FlowEngine", "没有可测：「%1」一个都没找到").arg(strS);
             }
         }
         // 20260928 ZJH ⑤b P5a（R9）：固定穴位模式——源出了 cavityFilled：N = 穴位数（rows 按穴对齐），空穴那一个区内不跑；
@@ -770,7 +771,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         const bool bCav = strNoInstance.isEmpty() && rc.pTable && cavityModeOf(*rc.pTable, strS, &vecFilled);
         const int nFilled = static_cast<int>(std::count(vecFilled.cbegin(), vecFilled.cend(), true));
         const auto filledAt = [&vecFilled](int k) { return k >= 0 && k < vecFilled.size() && vecFilled[k]; };   // 长度对不上的按空
-        if (bCav && nFilled == 0) strNoInstance = QStringLiteral("没有可测：「%1」穴位全空").arg(strS);
+        if (bCav && nFilled == 0) strNoInstance = QCoreApplication::translate("FlowEngine", "没有可测：「%1」穴位全空").arg(strS);
         // 20260928 ZJH ⑤b P3a：源的报告带上这一件找到几个（源徽标「逐个 ×N」）；不知道（没跑成、单跑时表里还没有）不写
         // 20260928 ZJH ⑤b P5a：穴位模式报有料的个数（rows 长度是穴位数），并标穴位模式（「k 号穴」）
         const int nFound = bCav ? nFilled : (rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1);
@@ -787,7 +788,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         if (nOnlyK >= 0) rep.nOnlyInstance = nOnlyK;   // 界面照这个说话，不照请求
         // 20260928 ZJH ⑤b P5a：只看的那一个是空穴——整区没有可测（说清是哪一穴空），不逐个跑一轮全是跳过
         if (strNoInstance.isEmpty() && bCav && nOnlyK >= 0 && !filledAt(nOnlyK))
-            strNoInstance = QStringLiteral("没有可测：%1空").arg(abi::instanceTagText(nOnlyK, true));
+            strNoInstance = QCoreApplication::translate("FlowEngine", "没有可测：%1空").arg(abi::instanceTagText(nOnlyK, true));
         // ③ 没有可测：区内节点各记一次（节点体按停用 > 不适用 > 没有可测的顺序判；单跑时不逐个跑的照今天记沿用上次）
         if (!strNoInstance.isEmpty()) {
             for (int j = 0; j < lstMem.size(); ++j) {
@@ -829,12 +830,12 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         for (int k = 0; k < nN && strAbortAt.isEmpty(); ++k) {
             // 20260928 ZJH ⑤b P4：只跑第 nOnlyK 个——其余个记沿用上次
             if (nOnlyK >= 0 && k != nOnlyK) {
-                skipInstance(SkipReason::OnlyOther, QStringLiteral("本轮只跑 %1").arg(abi::instanceTagText(nOnlyK, bCav)));
+                skipInstance(SkipReason::OnlyOther, QCoreApplication::translate("FlowEngine", "本轮只跑 %1").arg(abi::instanceTagText(nOnlyK, bCav)));
                 continue;
             }
             // 20260928 ZJH ⑤b P5a（R9）：空穴——区内记没有可测；空穴的 NG 由源那一行报（裁定 1）
             if (bCav && !filledAt(k)) {
-                skipInstance(SkipReason::NoInstance, QStringLiteral("没有可测：%1空").arg(abi::instanceTagText(k, true)));
+                skipInstance(SkipReason::NoInstance, QCoreApplication::translate("FlowEngine", "没有可测：%1空").arg(abi::instanceTagText(k, true)));
                 continue;
             }
             // 20260928 ZJH 截止快路（Ruling ⑤b-x）：第 2 个起截止已过——上一个里是跳过的照抄跳过，其余记超时，不拷表、不调节点体。
@@ -854,7 +855,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     } else {
                         nrK.strName = m;
                         nrK.status = abi::ToolStatus::Timeout;
-                        nrK.strErr = QStringLiteral("超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：同上（区内快路的那一个）
+                        nrK.strErr = QCoreApplication::translate("FlowEngine", "超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：同上（区内快路的那一个）
                         bAllOk = false;
                     }
                     mapPer[m] << nrK;
@@ -882,7 +883,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     opt.bInstance = true;
                     opt.bForceRun = bOnlyMode;
                     opt.strSource = strS;
-                    if (!bPose) opt.strForceFail = QStringLiteral("位姿无效：「%1」第 %2 个的位姿算不出来，这一个不量").arg(strS).arg(k + 1);
+                    if (!bPose) opt.strForceFail = QCoreApplication::translate("FlowEngine", "位姿无效：「%1」第 %2 个的位姿算不出来，这一个不量").arg(strS).arg(k + 1);
                     const NodeOutcome oc = processNode(nFirst + static_cast<int>(lstMem.indexOf(m)), m, mapBaseK, opt);
                     mapPer[m] << oc.nr;
                     if (oc.bAbort) {
@@ -1006,7 +1007,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
 
 bool FlowEngine::applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections) {
     const auto it = inst.tools.find(strNode);
-    if (it == inst.tools.end()) { if (pErr) *pErr = QStringLiteral("节点不存在：%1").arg(strNode); return false; }
+    if (it == inst.tools.end()) { if (pErr) *pErr = QCoreApplication::translate("FlowEngine", "节点不存在：%1").arg(strNode); return false; }
     abi::ParamSet checked = params;
     if (!abi::ParamSet::validate(it->second->paramSpecs(), checked, pErr, pCorrections)) return false;
     if (!it->second->applyParams(checked, pErr)) return false;

@@ -2,6 +2,7 @@
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QVariantMap>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& FindRectParams::specs() {
@@ -80,14 +81,14 @@ bool FindRectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dLen1 = c.value(QStringLiteral("measureLength1")).toDouble();
     const double dSigma = c.value(QStringLiteral("sigma")).toDouble();
     if (dSigma > 0.5 * dLen1) {
-        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("FindRectParams", "sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
         return false;
     }
     const QVariantMap mapRoi = c.value(QStringLiteral("rectRoi")).toMap();
     const double dHalf1 = mapRoi.value(QStringLiteral("len1")).toDouble();
     const double dHalf2 = mapRoi.value(QStringLiteral("len2")).toDouble();
     if (!(dHalf1 > 0.0) || !(dHalf2 > 0.0)) {
-        if (pErr) *pErr = QStringLiteral("矩形半边长必须为正（当前 len1=%1、len2=%2）").arg(dHalf1, 0, 'f', 2).arg(dHalf2, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("FindRectParams", "矩形半边长必须为正（当前 len1=%1、len2=%2）").arg(dHalf1, 0, 'f', 2).arg(dHalf2, 0, 'f', 2);
         return false;
     }
     // 20260913 ZJH 搜索半长不得超过较短那条边的一半：超了每个扇区就会扫到**对面**那条边，
@@ -95,7 +96,7 @@ bool FindRectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 这是本节点最容易踩、又最难从结果上看出来的一个坑，在参数层直接拦住
     const double dHalfMin = std::min(dHalf1, dHalf2);
     if (dLen1 > dHalfMin) {
-        if (pErr) *pErr = QStringLiteral("量测半长 %1 超过较短边的一半（%2）：扇区会扫到对面那条边，拟合结果会莫名歪掉")
+        if (pErr) *pErr = QCoreApplication::translate("FindRectParams", "量测半长 %1 超过较短边的一半（%2）：扇区会扫到对面那条边，拟合结果会莫名歪掉")
                               .arg(dLen1, 0, 'f', 2).arg(dHalfMin, 0, 'f', 2);
         return false;
     }

@@ -64,7 +64,7 @@ int CameraPluginHost::loadAll(const QString& strDir) {
             QStringList lstMissing;
             if (!pFnVersion) lstMissing << QString::fromLatin1(kAbiVersionFnName);
             if (!pFnVTable)  lstMissing << QString::fromLatin1(kVTableFnName);
-            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(lstMissing.join(QStringLiteral("、")));
+            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(lstMissing.join(QStringLiteral("、")));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -76,7 +76,7 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         rec.strVersion = QStringLiteral("%1.%2").arg(nTheirMajor).arg(QUARTZ_CAM_ABI_MINOR(nTheirVersion));
         if (nTheirMajor != nHostMajor) {
             // 20260904 ZJH 只比主版本：次版本插件可以低于宿主（S2 设计 §3），现场换驱动不必要求整套软件同版本重编
-            rec.strReason = QStringLiteral("插件主版本 %1，宿主主版本 %2").arg(nTheirMajor).arg(nHostMajor);
+            rec.strReason = QStringLiteral("插件主版本 %1，宿主主版本 %2").arg(nTheirMajor).arg(nHostMajor);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -89,7 +89,7 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         const unsigned int nTheirMinor = QUARTZ_CAM_ABI_MINOR(nTheirVersion);
         const unsigned int nHostMinor  = QUARTZ_CAM_ABI_MINOR(QUARTZ_CAMERA_ABI_VERSION);
         if (nTheirMinor > nHostMinor) {
-            rec.strReason = QStringLiteral("插件次版本 %1 高于宿主 %2").arg(nTheirMinor).arg(nHostMinor);
+            rec.strReason = QStringLiteral("插件次版本 %1 高于宿主 %2").arg(nTheirMinor).arg(nHostMinor);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -99,7 +99,7 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         if (!pVt || !vtableSizeOk(pVt->nStructSize)) {   // 20260929 ZJH M9 C3：≥ 1.0 大小就认（见 vtableSizeOk）
             // 20260904 ZJH nStructSize 是唯一的结构体版本判据：函数表「只准尾部增长」，宿主编译期 sizeof 与插件
             // 运行期上报的 nStructSize 不等，说明两侧用的头不是同一份，不敢按本地布局去读后面的函数指针
-            rec.strReason = QStringLiteral("函数表为空或大小不符");
+            rec.strReason = QStringLiteral("函数表为空或大小不符");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -113,7 +113,7 @@ int CameraPluginHost::loadAll(const QString& strDir) {
                 return r.bLoaded && r.strBrand == rec.strBrand;
             });
             const QString strOwner = (itOwner != m_vecRecords.cend()) ? itOwner->strFile : QStringLiteral("?");
-            rec.strReason = QStringLiteral("品牌 %1 已由 %2 提供").arg(rec.strBrand, strOwner);
+            rec.strReason = QStringLiteral("品牌 %1 已由 %2 提供").arg(rec.strBrand, strOwner);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;

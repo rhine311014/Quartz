@@ -23,6 +23,7 @@
 #include <atomic>
 #include <functional>   // 20260927 ZJH ③-P0：重启工厂
 #include <memory>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -64,13 +65,13 @@ public:
     static QString deviceAddress(const QString& strPrefix, int nAddr) { return strPrefix + QString::number(nAddr); }
     // 协议编不出写 / 读请求（字数超协议上限、地址解析不了）
     static QString writeEncodeError(const QString& strProtocol, const QString& strAddr, int nCount) {
-        return QStringLiteral("协议 %1 无法编码写请求（地址 %2 数量 %3）").arg(strProtocol, strAddr).arg(nCount);
+        return QCoreApplication::translate("MasterChannel", "协议 %1 无法编码写请求（地址 %2 数量 %3）").arg(strProtocol, strAddr).arg(nCount);
     }
     static QString readEncodeError(const QString& strProtocol, const QString& strAddr, int nCount) {
-        return QStringLiteral("协议 %1 无法编码读请求（地址 %2 数量 %3）").arg(strProtocol, strAddr).arg(nCount);
+        return QCoreApplication::translate("MasterChannel", "协议 %1 无法编码读请求（地址 %2 数量 %3）").arg(strProtocol, strAddr).arg(nCount);
     }
     // 读取数量不为正
-    static QString readCountError(int nCount) { return QStringLiteral("读取数量必须为正，收到 %1").arg(nCount); }
+    static QString readCountError(int nCount) { return QCoreApplication::translate("MasterChannel", "读取数量必须为正，收到 %1").arg(nCount); }
 
     // 20260927 ZJH ③-P0：重启用的工厂。传输与协议在 start 时交给工作线程、stop 时随线程一起销毁，
     // 没有工厂的通道停过就再也起不来（「已停止过，不能重复启动」）——运行画面「停止」再「启动」必然失败。

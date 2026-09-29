@@ -1,4 +1,5 @@
 #include "ParamSet.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::abi {
 
@@ -65,7 +66,7 @@ bool ParamSet::validate(const QVector<ParamSpec>& specs, ParamSet& io, QString* 
         case ParamType::Enum: {
             // 20260902 ZJH 枚举没有「最近的合法值」，改不了就拒绝，让界面回显原因
             if (!spec.lstEnumValue.contains(varOld)) {
-                if (pErr) *pErr = QStringLiteral("键 %1 的值 %2 不在枚举表内").arg(spec.strKey, varOld.toString());
+                if (pErr) *pErr = QCoreApplication::translate("ParamSet", "键 %1 的值 %2 不在枚举表内").arg(spec.strKey, varOld.toString());
                 return false;   // 20260903 ZJH io 与 pCorrections 一个字都没动过
             }
             break;

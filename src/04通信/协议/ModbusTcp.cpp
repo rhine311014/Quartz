@@ -1,5 +1,6 @@
 // 20260913 ZJH M4-P2 Task5：Modbus TCP 协议实现。所有多字节字段一律大端
 #include "ModbusTcp.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -51,19 +52,19 @@ QByteArray ModbusTcp::buildMbap(quint16 nTransId, quint8 nUnitId, const QByteArr
 bool ModbusTcp::parseMbap(const QByteArray& frame, quint16* pTransId, quint8* pUnitId,
                           QByteArray* pPdu, QString* pErr) {
     if (frame.size() < kMbapSize) {
-        if (pErr) *pErr = QStringLiteral("Modbus 帧过短：%1 字节，至少要 %2").arg(frame.size()).arg(kMbapSize);
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 帧过短：%1 字节，至少要 %2").arg(frame.size()).arg(kMbapSize);
         return false;
     }
     const quint16 nLen = readBe16(frame, kLenOffset);
     if (nLen < 1) {
-        if (pErr) *pErr = QStringLiteral("Modbus MBAP 长度字段为 %1，至少要 1（单元号）").arg(nLen);
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus MBAP 长度字段为 %1，至少要 1（单元号）").arg(nLen);
         return false;
     }
     // 20260913 ZJH 头里声明的总长与实收要对得上。对不上说明分帧出了问题，宁可报错也不将就解析
     const int nExpect = 6 + nLen;
     if (frame.size() < nExpect) {
         if (pErr) {
-            *pErr = QStringLiteral("Modbus 帧不完整：声明 %1 字节，实收 %2").arg(nExpect).arg(frame.size());
+            *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 帧不完整：声明 %1 字节，实收 %2").arg(nExpect).arg(frame.size());
         }
         return false;
     }
@@ -75,13 +76,13 @@ bool ModbusTcp::parseMbap(const QByteArray& frame, quint16* pTransId, quint8* pU
 
 QString ModbusTcp::exceptionText(quint8 nCode) {
     switch (nCode) {
-        case 1:  return QStringLiteral("非法功能码");
-        case 2:  return QStringLiteral("非法数据地址");
-        case 3:  return QStringLiteral("非法数据值");
-        case 4:  return QStringLiteral("从站设备故障");
+        case 1:  return QCoreApplication::translate("ModbusTcp", "非法功能码");
+        case 2:  return QCoreApplication::translate("ModbusTcp", "非法数据地址");
+        case 3:  return QCoreApplication::translate("ModbusTcp", "非法数据值");
+        case 4:  return QCoreApplication::translate("ModbusTcp", "从站设备故障");
         default: break;
     }
-    return QStringLiteral("未知异常码");
+    return QCoreApplication::translate("ModbusTcp", "未知异常码");
 }
 
 int ModbusTcp::frameLength(const QByteArray& buf, const Pending&) const {
@@ -107,7 +108,7 @@ bool ModbusTcp::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
     QByteArray pdu;
     if (!parseMbap(frame, nullptr, nullptr, &pdu, pErr)) return false;
     if (pdu.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("Modbus 应答没有 PDU");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 应答没有 PDU");
         return false;
     }
 
@@ -117,17 +118,17 @@ bool ModbusTcp::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
         // 文案必须带**原始异常码**，只写中文说明的话现场拿着日志查不了手册
         const quint8 nEx = pdu.size() >= 2 ? static_cast<quint8>(pdu[1]) : 0;
         if (pErr) {
-            *pErr = QStringLiteral("Modbus 异常应答：功能码 0x%1，异常码 %2（%3）")
+            *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 异常应答：功能码 0x%1，异常码 %2（%3）")
                         .arg(nFc, 2, 16, QLatin1Char('0')).arg(nEx).arg(exceptionText(nEx));
         }
         return false;
     }
     if (nFc != kFcReadHolding) {
-        if (pErr) *pErr = QStringLiteral("Modbus 应答功能码 0x%1，期望 0x03").arg(nFc, 2, 16, QLatin1Char('0'));
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 应答功能码 0x%1，期望 0x03").arg(nFc, 2, 16, QLatin1Char('0'));
         return false;
     }
     if (pdu.size() < 2) {
-        if (pErr) *pErr = QStringLiteral("Modbus 读应答缺字节数字段");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 读应答缺字节数字段");
         return false;
     }
 
@@ -136,13 +137,13 @@ bool ModbusTcp::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
     // 「就读到这些」，上层拿着短一截的数组继续算，错得毫无痕迹
     if (nByteCount != nCount * 2) {
         if (pErr) {
-            *pErr = QStringLiteral("Modbus 读应答字节数 %1，按 %2 个字应为 %3")
+            *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 读应答字节数 %1，按 %2 个字应为 %3")
                         .arg(nByteCount).arg(nCount).arg(nCount * 2);
         }
         return false;
     }
     if (pdu.size() < 2 + nByteCount) {
-        if (pErr) *pErr = QStringLiteral("Modbus 读应答数据段不完整");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 读应答数据段不完整");
         return false;
     }
 
@@ -178,7 +179,7 @@ bool ModbusTcp::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     QByteArray pdu;
     if (!parseMbap(frame, nullptr, nullptr, &pdu, pErr)) return false;
     if (pdu.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("Modbus 应答没有 PDU");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 应答没有 PDU");
         return false;
     }
 
@@ -186,7 +187,7 @@ bool ModbusTcp::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     if (nFc & kExceptionBit) {
         const quint8 nEx = pdu.size() >= 2 ? static_cast<quint8>(pdu[1]) : 0;
         if (pErr) {
-            *pErr = QStringLiteral("Modbus 异常应答：功能码 0x%1，异常码 %2（%3）")
+            *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 异常应答：功能码 0x%1，异常码 %2（%3）")
                         .arg(nFc, 2, 16, QLatin1Char('0')).arg(nEx).arg(exceptionText(nEx));
         }
         return false;
@@ -194,7 +195,7 @@ bool ModbusTcp::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     // 20260913 ZJH 写应答可能是 FC06 的原样回显，也可能是 FC16 的「起址 + 数量」，两个都认
     if (nFc != kFcWriteSingle && nFc != kFcWriteMultiple) {
         if (pErr) {
-            *pErr = QStringLiteral("Modbus 写应答功能码 0x%1，期望 0x06 或 0x10").arg(nFc, 2, 16, QLatin1Char('0'));
+            *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 写应答功能码 0x%1，期望 0x06 或 0x10").arg(nFc, 2, 16, QLatin1Char('0'));
         }
         return false;
     }

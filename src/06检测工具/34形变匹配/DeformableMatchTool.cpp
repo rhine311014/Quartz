@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -51,7 +52,7 @@ QString DeformableMatchTool::assetStem() const {
 
 bool DeformableMatchTool::train(QString* pErr) {
     const QString strRef = abi::resolveRecipePath(m_params.refImage());
-    if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
+    if (strRef.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "refImage 为空，无法训练"); return false; }
     try {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toUtf8().constData());
@@ -94,7 +95,7 @@ bool DeformableMatchTool::train(QString* pErr) {
         m_bHasModel = true;
         m_strNoModelReason.clear();
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("训练失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "训练失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     return saveAssets(pErr);
@@ -114,7 +115,7 @@ bool DeformableMatchTool::saveAssets(QString* pErr) const {
         else                m_defModel.WriteDeformableModel(strTmpModel.toUtf8().constData());
     } catch (HalconCpp::HException& e) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("写模型文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "写模型文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     QJsonObject o;
@@ -125,14 +126,14 @@ bool DeformableMatchTool::saveAssets(QString* pErr) const {
     QFile f(strTmpJson);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(QJsonDocument(o).toJson()) < 0) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("写模型元数据失败：%1").arg(strTmpJson);
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "写模型元数据失败：%1").arg(strTmpJson);
         return false;
     }
     f.close();
     QFile::remove(strModel); QFile::remove(strJson);
     if (!QFile::rename(strTmpModel, strModel) || !QFile::rename(strTmpJson, strJson)) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("提交模型文件失败：%1").arg(strModel);
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "提交模型文件失败：%1").arg(strModel);
         return false;
     }
     return true;
@@ -145,23 +146,23 @@ bool DeformableMatchTool::loadAssets(QString* pErr) {
     std::lock_guard<std::mutex> guard(*pLock);
     const QString strModel = strStem + modelExt(), strJson = strStem + QStringLiteral(".model.json");
     if (!QFile::exists(strModel) || !QFile::exists(strJson)) {
-        if (pErr) *pErr = QStringLiteral("模型文件不存在：%1").arg(strModel);
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "模型文件不存在：%1").arg(strModel);
         return false;
     }
     QFile f(strJson);
-    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("读不了元数据：%1").arg(strJson); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "读不了元数据：%1").arg(strJson); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     const QString strMode = o.value(QStringLiteral("mode")).toString();
     if (strMode != m_params.mode()) {
         // 局部与透视共用 .dfm 后缀，靠元数据区分：拿透视模型去跑局部查找 HALCON 会直接抛错，这里先拦成一句人话
-        if (pErr) *pErr = QStringLiteral("模型文件是按「%1」模式训的，当前模式是「%2」，请重训").arg(strMode, m_params.mode());
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "模型文件是按「%1」模式训的，当前模式是「%2」，请重训").arg(strMode, m_params.mode());
         return false;
     }
     try {
         if (isDescriptor()) { HalconCpp::HDescriptorModel m; m.ReadDescriptorModel(strModel.toUtf8().constData()); m_descModel = m; }
         else                { HalconCpp::HDeformableModel m; m.ReadDeformableModel(strModel.toUtf8().constData()); m_defModel = m; }
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     m_dRefRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("refCol")).toDouble();
@@ -184,7 +185,7 @@ bool DeformableMatchTool::applyParams(const abi::ParamSet& params, QString* pErr
     m_bParamsEverSet = true;
     QString strErr;
     if (bTrainRequested) {
-        if (m_params.refImage().isEmpty()) { if (pErr) *pErr = QStringLiteral("trainRequest 递增了但 refImage 为空，无法训练"); return false; }
+        if (m_params.refImage().isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "trainRequest 递增了但 refImage 为空，无法训练"); return false; }
         if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
         return true;
     }
@@ -194,7 +195,7 @@ bool DeformableMatchTool::applyParams(const abi::ParamSet& params, QString* pErr
             return true;
         }
         m_bHasModel = false;
-        m_strNoModelReason = QStringLiteral("未训练：模式/模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训");
+        m_strNoModelReason = QCoreApplication::translate("DeformableMatchTool", "未训练：模式/模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训");
         return true;
     }
     if (!m_bHasModel || bSourceChanged) {
@@ -244,10 +245,10 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
     // 20260928 ZJH ⑤b P5b：穴位三项一并清（变长模式不写；单跑沿用上一轮的表时不留上一轮穴位模式的值）
     for (const char* szKey : {"rows", "cols", "scores", "hom", "bases", "angles", "cavityFilled", "filled", "outside"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!m_bHasModel) {
-        ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
+        ctx.strError = m_strNoModelReason.isEmpty() ? QCoreApplication::translate("DeformableMatchTool", "未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
     }
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("DeformableMatchTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         // 20260922 ZJH 搜索区域（与形状匹配 ShapeMatchTool.cpp 那一版同一套折算，逐条对齐）：
@@ -311,7 +312,7 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
             // 20260922 ZJH 没找到时也照画搜索框（与形状匹配同一条约定）：
             // "框画偏了导致找不到"是最常见的现场情形，看不见框就只能猜
             if (!ovPre.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovPre));
-            ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+            ctx.strError = cavity::notFoundText(m_params.minScore());
             table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {m_params.countMin() <= 0});
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
@@ -517,8 +518,8 @@ abi::ToolStatus DeformableMatchTool::runCavities(abi::ToolContext& ctx, abi::Res
     // ⑦ 提示（Ok 状态下的一句话）：一个都没找到；容差被钳住
     QStringList lstHint;
     if (rows.isEmpty()) lstHint << cavity::notFoundText(m_params.minScore());   // 20260929 ZJH 与分数缺值说明同一处取
-    if (bClamped) lstHint << QStringLiteral("穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
-    ctx.strError = lstHint.join(QStringLiteral("；"));
+    if (bClamped) lstHint << QCoreApplication::translate("DeformableMatchTool", "穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
+    ctx.strError = lstHint.join(QCoreApplication::translate("DeformableMatchTool", "；"));
     return abi::ToolStatus::Ok;   // 缺料 / 穴位外是业务结果，不是运行失败
 }
 

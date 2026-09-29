@@ -1,4 +1,5 @@
 #pragma once
+#include <QCoreApplication>   // 20260930 ZJH P6h：instanceTagText 的穴位写法按界面语言
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -41,8 +42,12 @@ inline constexpr const char* kFieldCavityFilled = "cavityFilled";
 
 // 20260928 ZJH ⑤b R1：「第几个」的写法——变长模式「#k」、固定穴位模式「k 号穴」（k = nInst + 1，nInst 0 起）。
 // 原因、判定、导出、图上标签、界面都用这一个，写法只在这里定义。header-only 内联，不进导出表、不动布局，kAbiVersion 不变
-inline QString instanceTagText(int nInst, bool bCavity) {
-    return bCavity ? QStringLiteral("%1 号穴").arg(nInst + 1) : QStringLiteral("#%1").arg(nInst + 1);
+// 20260930 ZJH P6h：穴位写法分两份——界面 / 原因 / 图上标签随界面语言；导出（CSV，裁定 P6-g）传 bForExport = true 留中文原文。
+// 「#k」不分语言。translate 对 bCavity 的整句查表（上下文 CheckItem），没装译文时与原来逐字相同
+inline QString instanceTagText(int nInst, bool bCavity, bool bForExport = false) {
+    if (!bCavity) return QStringLiteral("#%1").arg(nInst + 1);                           // 变长模式：#k，各语言通用
+    if (bForExport) return QStringLiteral("%1 号穴").arg(nInst + 1);                      // 导出：中文原文（i18n: skip）
+    return QCoreApplication::translate("CheckItem", "%1 号穴").arg(nInst + 1);            // 界面：按当前界面语言
 }
 
 // 20260903 ZJH 检查项：一条「实测值对限值」的判定，算子产出、判定算子汇总、界面列表显示。header-only，

@@ -149,23 +149,23 @@ abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::
 
 namespace quartz::vision {
 abi::FramePtr buildFrameGroup(const std::vector<abi::FramePtr>& vecFrames, QString* pErr) {
-    if (vecFrames.empty()) { if (pErr) *pErr = QStringLiteral("帧组一帧都没有"); return nullptr; }
+    if (vecFrames.empty()) { if (pErr) *pErr = QStringLiteral("帧组一帧都没有"); return nullptr; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
     try {
         Hlong nW0 = 0, nH0 = 0;       // 第一帧的尺寸
         QString strType0;             // 第一帧的像素类型
         HalconCpp::HImage hoArray;    // N 帧的图像数组（ConcatObj 攒起来，再合成多通道）
         for (size_t i = 0; i < vecFrames.size(); ++i) {
             const abi::FramePtr& p = vecFrames[i];
-            if (!p) { if (pErr) *pErr = QStringLiteral("帧组第 %1 帧为空").arg(i + 1); return nullptr; }
+            if (!p) { if (pErr) *pErr = QStringLiteral("帧组第 %1 帧为空").arg(i + 1); return nullptr; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             const Hlong nCh = p->hoImage.CountChannels().L();
-            if (nCh != 1) { if (pErr) *pErr = QStringLiteral("帧组第 %1 帧是 %2 通道：帧组只收单通道帧").arg(i + 1).arg(nCh); return nullptr; }
+            if (nCh != 1) { if (pErr) *pErr = QStringLiteral("帧组第 %1 帧是 %2 通道：帧组只收单通道帧").arg(i + 1).arg(nCh); return nullptr; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             Hlong nW = 0, nH = 0;
             p->hoImage.GetImageSize(&nW, &nH);
             const QString strType = QString::fromUtf8(p->hoImage.GetImageType().S().Text());
             if (i == 0) {
                 nW0 = nW; nH0 = nH; strType0 = strType;
             } else if (nW != nW0 || nH != nH0 || strType != strType0) {
-                if (pErr) *pErr = QStringLiteral("帧组第 %1 帧 %2×%3 %4 与第 1 帧 %5×%6 %7 不一样（多帧采集的每一步必须同图幅、同像素格式）")
+                if (pErr) *pErr = QStringLiteral("帧组第 %1 帧 %2×%3 %4 与第 1 帧 %5×%6 %7 不一样（多帧采集的每一步必须同图幅、同像素格式）")   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
                                       .arg(i + 1).arg(nW).arg(nH).arg(strType).arg(nW0).arg(nH0).arg(strType0);
                 return nullptr;
             }
@@ -185,7 +185,7 @@ abi::FramePtr buildFrameGroup(const std::vector<abi::FramePtr>& vecFrames, QStri
         pGroup->nGroupFrames = static_cast<int>(vecFrames.size());
         return pGroup;
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("拼帧组失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QStringLiteral("拼帧组失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return nullptr;
     }
 }

@@ -2,6 +2,7 @@
 #include "ImageTransformParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <initializer_list>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -112,7 +113,7 @@ bool ImageTransformParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         for (int i = 0; i < 4; ++i) {
             for (int j = i + 1; j < 4; ++j) {
                 if (qFuzzyCompare(m_arrSrcRow[i], m_arrSrcRow[j]) && qFuzzyCompare(m_arrSrcCol[i], m_arrSrcCol[j])) {
-                    if (pErr) *pErr = QStringLiteral("四点透视的第 %1 点与第 %2 点重合了（都在 %3, %4）："
+                    if (pErr) *pErr = QCoreApplication::translate("ImageTransformParams", "四点透视的第 %1 点与第 %2 点重合了（都在 %3, %4）："
                                                      "四个角必须各不相同，否则拉出来是一片糊")
                                           .arg(i + 1).arg(j + 1).arg(m_arrSrcRow[i]).arg(m_arrSrcCol[i]);
                     return false;

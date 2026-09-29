@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 QVector<abi::FieldDesc> FindCircleTool::outputFields() const {
     return {field("row", "圆心行", QMetaType::Double, "px"), field("col", "圆心列", QMetaType::Double, "px"), field("radius", "半径", QMetaType::Double, "px"), field("diameter", "直径", QMetaType::Double, "px"),
@@ -21,7 +22,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("diameter"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("roundness"), {dNaN});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("FindCircleTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const Hlong nW = img.Width(), nH = img.Height();
@@ -96,7 +97,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
                 const double dDelta = (dL * dL) / (6.0 * dRadius);
                 if (dDelta < dRadius) dRadius += dDelta;
             }
-        } else ctx.strError = QStringLiteral("圆拟合失败（minScore=%1）").arg(m_params.minScore());
+        } else ctx.strError = QCoreApplication::translate("FindCircleTool", "圆拟合失败（minScore=%1）").arg(m_params.minScore());
         // 20260913 ZJH M6b / A-18：实测边点在这里**一次取出**，后面判定与叠加共用。
         // 顺序是有讲究的——圆度要进判定，而叠加的颜色又要用判定结果，所以取点必须排在两者之前；
         // 原先这段在叠加块里，圆度会永远拿到 NaN（本任务自查出来的，没有落到用例上就先改对了）

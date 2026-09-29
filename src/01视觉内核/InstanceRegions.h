@@ -52,6 +52,9 @@ struct InstanceIssue {
     InstanceIssueCode code = InstanceIssueCode::Nested;
     QString           strText;       // 给人看的话（含「怎么改」；不含持有者名，调用方自己拼——与 RefIssue 同约定，持有者自称「本节点」）
     QString           strSource;     // 相关的源节点
+    // 20260930 ZJH P6h：运行期由源节点报的那一份——不带「逐个检测：」前缀、主语是持有者名。原来由 strText 按中文原文去前缀、
+    // 替换「本节点」得来，界面换成英文就截不到；现在与 strText 在产生处各拼一次（见 InstanceRegions.cpp 的 addIssue）
+    QString           strRuntimeText;
 };
 
 struct InstanceRegion {

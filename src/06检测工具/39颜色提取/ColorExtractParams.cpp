@@ -2,6 +2,7 @@
 #include "ColorExtractParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <initializer_list>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -93,7 +94,7 @@ bool ColorExtractParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 20260918 ZJH 跨键校验：二值输出但容差为 0 = 只有与参考色**逐字节相同**的像素才被选中，
     // 实拍图上基本恒为空。这是个"跑得通但永远判 NG"的配置，当场说清楚
     if (m_strMode == QLatin1String("distance") && m_bBinaryOut && m_dTolerance <= 0.0) {
-        if (pErr) *pErr = QStringLiteral("颜色容差为 0 且要二值输出：只有与参考色逐字节相同的像素才算选中，"
+        if (pErr) *pErr = QCoreApplication::translate("ColorExtractParams", "颜色容差为 0 且要二值输出：只有与参考色逐字节相同的像素才算选中，"
                                          "实拍图上几乎恒为空。先填 60 试");
         return false;
     }

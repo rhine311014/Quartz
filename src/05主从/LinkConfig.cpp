@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QSet>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
 
@@ -18,9 +19,9 @@ namespace {
 bool takeIntPositive(const QJsonObject& o, const char* szKey, int* pOut, QString* pErr) {
     const QJsonValue v = o.value(QLatin1String(szKey));
     if (v.isUndefined() || v.isNull()) return true;
-    if (!v.isDouble()) { if (pErr) *pErr = QStringLiteral("link.%1 应为数字").arg(QLatin1String(szKey)); return false; }
+    if (!v.isDouble()) { if (pErr) *pErr = QCoreApplication::translate("LinkConfig", "link.%1 应为数字").arg(QLatin1String(szKey)); return false; }
     const int n = v.toInt();
-    if (n <= 0) { if (pErr) *pErr = QStringLiteral("link.%1 必须为正数，当前 %2").arg(QLatin1String(szKey)).arg(n); return false; }
+    if (n <= 0) { if (pErr) *pErr = QCoreApplication::translate("LinkConfig", "link.%1 必须为正数，当前 %2").arg(QLatin1String(szKey)).arg(n); return false; }
     *pOut = n;
     return true;
 }
@@ -30,9 +31,9 @@ bool takeIntPositive(const QJsonObject& o, const char* szKey, int* pOut, QString
 // 报出来的是一串乱码——现场照着那句话根本找不到是哪一台。用例里钉住了这一条
 bool takePort(const QJsonValue& v, const QString& strWhere, quint16* pOut, QString* pErr) {
     if (v.isUndefined() || v.isNull()) return true;          // 用缺省 7300
-    if (!v.isDouble()) { if (pErr) *pErr = QStringLiteral("%1 的端口应为数字").arg(strWhere); return false; }
+    if (!v.isDouble()) { if (pErr) *pErr = QCoreApplication::translate("LinkConfig", "%1 的端口应为数字").arg(strWhere); return false; }
     const int n = v.toInt();
-    if (n < 1 || n > 65535) { if (pErr) *pErr = QStringLiteral("%1 的端口越界：%2（应在 1..65535）").arg(strWhere).arg(n); return false; }
+    if (n < 1 || n > 65535) { if (pErr) *pErr = QCoreApplication::translate("LinkConfig", "%1 的端口越界：%2（应在 1..65535）").arg(strWhere).arg(n); return false; }
     *pOut = static_cast<quint16>(n);
     return true;
 }
@@ -50,25 +51,25 @@ const char* linkRoleName(LinkRole role) {
 
 bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr) {
     const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
-    if (!pOut) return fail(QStringLiteral("输出指针为空"));
+    if (!pOut) return fail(QCoreApplication::translate("LinkConfig", "输出指针为空"));
     LinkConfig c;
     // 20260914 ZJH 空段 = 单机。既有方案一个字不改就走这条路
     if (o.isEmpty()) { *pOut = c; return true; }
 
     const QJsonValue vRole = o.value(QStringLiteral("role"));
     if (!vRole.isUndefined() && !vRole.isNull()) {
-        if (!vRole.isString()) return fail(QStringLiteral("link.role 应为字符串"));
+        if (!vRole.isString()) return fail(QCoreApplication::translate("LinkConfig", "link.role 应为字符串"));
         const QString strRole = vRole.toString();
         if (strRole == QStringLiteral("standalone")) c.role = LinkRole::Standalone;
         else if (strRole == QStringLiteral("master")) c.role = LinkRole::Master;
         else if (strRole == QStringLiteral("slave")) c.role = LinkRole::Slave;
         // 20260914 ZJH 不认识的 role **报错而不是回落**，理由见头文件那段注释
-        else return fail(QStringLiteral("link.role 只认 standalone / master / slave，当前是「%1」").arg(strRole));
+        else return fail(QCoreApplication::translate("LinkConfig", "link.role 只认 standalone / master / slave，当前是「%1」").arg(strRole));
     }
 
     const QJsonValue vPw = o.value(QStringLiteral("password"));
     if (!vPw.isUndefined() && !vPw.isNull()) {
-        if (!vPw.isString()) return fail(QStringLiteral("link.password 应为字符串"));
+        if (!vPw.isString()) return fail(QCoreApplication::translate("LinkConfig", "link.password 应为字符串"));
         c.strPassword = vPw.toString();
     }
 
@@ -76,29 +77,29 @@ bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr)
 
     const QJsonValue vSlaves = o.value(QStringLiteral("slaves"));
     if (!vSlaves.isUndefined() && !vSlaves.isNull()) {
-        if (!vSlaves.isArray()) return fail(QStringLiteral("link.slaves 应为数组"));
+        if (!vSlaves.isArray()) return fail(QCoreApplication::translate("LinkConfig", "link.slaves 应为数组"));
         const QJsonArray arr = vSlaves.toArray();
         QSet<QString> setNames;
         for (int i = 0; i < arr.size(); ++i) {
-            if (!arr.at(i).isObject()) return fail(QStringLiteral("link.slaves[%1] 应为对象").arg(i));
+            if (!arr.at(i).isObject()) return fail(QCoreApplication::translate("LinkConfig", "link.slaves[%1] 应为对象").arg(i));
             const QJsonObject so = arr.at(i).toObject();
             SlaveEndpoint ep;
             ep.strName = so.value(QStringLiteral("name")).toString();
             ep.strHost = so.value(QStringLiteral("host")).toString();
-            if (ep.strName.isEmpty()) return fail(QStringLiteral("link.slaves[%1] 缺 name").arg(i));
+            if (ep.strName.isEmpty()) return fail(QCoreApplication::translate("LinkConfig", "link.slaves[%1] 缺 name").arg(i));
             // 20260914 ZJH 名字重复要拦：`executor: "slave:X"` 会指到哪一台完全取决于遍历顺序，
             // 而那正是「同样的方案在两台机上表现不同」这类幽灵故障的来源
-            if (setNames.contains(ep.strName)) return fail(QStringLiteral("link.slaves 里从机名重复：%1").arg(ep.strName));
+            if (setNames.contains(ep.strName)) return fail(QCoreApplication::translate("LinkConfig", "link.slaves 里从机名重复：%1").arg(ep.strName));
             setNames.insert(ep.strName);
-            if (ep.strHost.isEmpty()) return fail(QStringLiteral("从机 %1 缺 host").arg(ep.strName));
-            if (!takePort(so.value(QStringLiteral("port")), QStringLiteral("从机 %1").arg(ep.strName), &ep.nPort, pErr)) return false;
+            if (ep.strHost.isEmpty()) return fail(QCoreApplication::translate("LinkConfig", "从机 %1 缺 host").arg(ep.strName));
+            if (!takePort(so.value(QStringLiteral("port")), QCoreApplication::translate("LinkConfig", "从机 %1").arg(ep.strName), &ep.nPort, pErr)) return false;
             c.vecSlaves.push_back(ep);
         }
     }
 
     const QJsonValue vPs = o.value(QStringLiteral("partSource"));
     if (!vPs.isUndefined() && !vPs.isNull()) {
-        if (!vPs.isObject()) return fail(QStringLiteral("link.partSource 应为对象"));
+        if (!vPs.isObject()) return fail(QCoreApplication::translate("LinkConfig", "link.partSource 应为对象"));
         const QJsonObject po = vPs.toObject();
         const QString strKind = po.value(QStringLiteral("type")).toString(QStringLiteral("none"));
         if (strKind == QStringLiteral("none")) {
@@ -109,36 +110,36 @@ bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr)
             // 20260914 ZJH 认得出名字但明确拒绝。主机自己数的件号断电重启后与 PLC 对不上，
             // 硬触发时还会与从机的触发计数漂移；用户 2026-09-14 选的是寄存器那条路。
             // 报出来好过悄悄回落成另一种行为——那会让方案写的与实际跑的不是一回事
-            return fail(QStringLiteral("link.partSource.type=counter 尚未实现（用户 2026-09-14 选定 PLC 件号寄存器）"));
+            return fail(QCoreApplication::translate("LinkConfig", "link.partSource.type=counter 尚未实现（用户 2026-09-14 选定 PLC 件号寄存器）"));
         } else {
-            return fail(QStringLiteral("link.partSource.type 只认 none / plc，当前是「%1」").arg(strKind));
+            return fail(QCoreApplication::translate("LinkConfig", "link.partSource.type 只认 none / plc，当前是「%1」").arg(strKind));
         }
         if (c.partSource.kind == PartSourceKind::Plc) {
             c.partSource.strChannel = po.value(QStringLiteral("channel")).toString();
-            if (c.partSource.strChannel.isEmpty()) return fail(QStringLiteral("link.partSource 缺 channel"));
+            if (c.partSource.strChannel.isEmpty()) return fail(QCoreApplication::translate("LinkConfig", "link.partSource 缺 channel"));
             const QJsonValue vAddr = po.value(QStringLiteral("address"));
-            if (!vAddr.isDouble()) return fail(QStringLiteral("link.partSource 缺 address（或不是数字）"));
+            if (!vAddr.isDouble()) return fail(QCoreApplication::translate("LinkConfig", "link.partSource 缺 address（或不是数字）"));
             c.partSource.nAddress = vAddr.toInt();
-            if (c.partSource.nAddress < 0) return fail(QStringLiteral("link.partSource.address 不能为负"));
+            if (c.partSource.nAddress < 0) return fail(QCoreApplication::translate("LinkConfig", "link.partSource.address 不能为负"));
             const QJsonValue vWords = po.value(QStringLiteral("words"));
             if (!vWords.isUndefined() && !vWords.isNull()) {
-                if (!vWords.isDouble()) return fail(QStringLiteral("link.partSource.words 应为数字"));
+                if (!vWords.isDouble()) return fail(QCoreApplication::translate("LinkConfig", "link.partSource.words 应为数字"));
                 const int n = vWords.toInt();
                 // 20260914 ZJH 只认 1 与 2。别的值夹一夹会让配错的方案读出一个看着合理的数
-                if (n != 1 && n != 2) return fail(QStringLiteral("link.partSource.words 只认 1（16 位）或 2（32 位），当前 %1").arg(n));
+                if (n != 1 && n != 2) return fail(QCoreApplication::translate("LinkConfig", "link.partSource.words 只认 1（16 位）或 2（32 位），当前 %1").arg(n));
                 c.partSource.nWords = n;
             }
             const QJsonValue vOrder = po.value(QStringLiteral("highWordFirst"));
             if (!vOrder.isUndefined() && !vOrder.isNull()) {
-                if (!vOrder.isBool()) return fail(QStringLiteral("link.partSource.highWordFirst 应为布尔"));
+                if (!vOrder.isBool()) return fail(QCoreApplication::translate("LinkConfig", "link.partSource.highWordFirst 应为布尔"));
                 c.partSource.bHighWordFirst = vOrder.toBool();
             }
             if (!takeIntPositive(po, "pollMs", &c.partSource.nPollMs, pErr)) return false;
             const QJsonValue vIdle = po.value(QStringLiteral("idleValue"));
             if (!vIdle.isUndefined() && !vIdle.isNull()) {
-                if (!vIdle.isDouble()) return fail(QStringLiteral("link.partSource.idleValue 应为数字"));
+                if (!vIdle.isDouble()) return fail(QCoreApplication::translate("LinkConfig", "link.partSource.idleValue 应为数字"));
                 const double d = vIdle.toDouble();
-                if (d < 0) return fail(QStringLiteral("link.partSource.idleValue 不能为负"));
+                if (d < 0) return fail(QCoreApplication::translate("LinkConfig", "link.partSource.idleValue 不能为负"));
                 c.partSource.nIdleValue = static_cast<quint64>(d);
             }
         }
@@ -153,47 +154,47 @@ bool LinkConfig::fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr)
     if (!takeIntPositive(o, "aggregateWindowMs", &c.nAggregateWindowMs, pErr)) return false;
     if (!takeIntPositive(o, "aggregateMaxPending", &c.nAggregateMaxPending, pErr)) return false;
     if (c.nBackoffMaxMs < c.nBackoffStartMs)
-        return fail(QStringLiteral("link.backoffMaxMs（%1）小于 backoffStartMs（%2）")
+        return fail(QCoreApplication::translate("LinkConfig", "link.backoffMaxMs（%1）小于 backoffStartMs（%2）")
                         .arg(c.nBackoffMaxMs).arg(c.nBackoffStartMs));
 
     const QJsonValue vMissing = o.value(QStringLiteral("missingIsNg"));
     if (!vMissing.isUndefined() && !vMissing.isNull()) {
-        if (!vMissing.isBool()) return fail(QStringLiteral("link.missingIsNg 应为布尔"));
+        if (!vMissing.isBool()) return fail(QCoreApplication::translate("LinkConfig", "link.missingIsNg 应为布尔"));
         c.missing = vMissing.toBool() ? MissingPolicy::MissingIsNg : MissingPolicy::MissingIsIgnored;
     }
 
     // 20260914 ZJH HC12：停线闸开关与 PLC 停线输出
     const QJsonValue vStop = o.value(QStringLiteral("stopLineOnError"));
     if (!vStop.isUndefined() && !vStop.isNull()) {
-        if (!vStop.isBool()) return fail(QStringLiteral("link.stopLineOnError 应为布尔"));
+        if (!vStop.isBool()) return fail(QCoreApplication::translate("LinkConfig", "link.stopLineOnError 应为布尔"));
         c.bStopLineOnError = vStop.toBool();
     }
     const QJsonValue vHold = o.value(QStringLiteral("holdOutput"));
     if (!vHold.isUndefined() && !vHold.isNull()) {
-        if (!vHold.isObject()) return fail(QStringLiteral("link.holdOutput 应为对象"));
+        if (!vHold.isObject()) return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput 应为对象"));
         const QJsonObject ho = vHold.toObject();
         c.holdOutput.strChannel = ho.value(QStringLiteral("channel")).toString();
-        if (c.holdOutput.strChannel.isEmpty()) return fail(QStringLiteral("link.holdOutput 缺 channel"));
+        if (c.holdOutput.strChannel.isEmpty()) return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput 缺 channel"));
         const QJsonValue vAddr = ho.value(QStringLiteral("address"));
-        if (!vAddr.isDouble()) return fail(QStringLiteral("link.holdOutput 缺 address（或不是数字）"));
+        if (!vAddr.isDouble()) return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput 缺 address（或不是数字）"));
         c.holdOutput.nAddress = vAddr.toInt();
-        if (c.holdOutput.nAddress < 0) return fail(QStringLiteral("link.holdOutput.address 不能为负"));
+        if (c.holdOutput.nAddress < 0) return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput.address 不能为负"));
         // 20260914 ZJH 两个值都是一个 16 位字，越界当场拒——写 65536 进 PLC 会静默截成 0，
         // 那正好是「放行」，与本意相反
         const auto takeWord = [&](const char* szKey, int* pOut) -> bool {
             const QJsonValue v = ho.value(QLatin1String(szKey));
             if (v.isUndefined() || v.isNull()) return true;
-            if (!v.isDouble()) return fail(QStringLiteral("link.holdOutput.%1 应为数字").arg(QLatin1String(szKey)));
+            if (!v.isDouble()) return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput.%1 应为数字").arg(QLatin1String(szKey)));
             const int n = v.toInt();
             if (n < 0 || n > 65535)
-                return fail(QStringLiteral("link.holdOutput.%1 要在 0..65535 之间，当前 %2").arg(QLatin1String(szKey)).arg(n));
+                return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput.%1 要在 0..65535 之间，当前 %2").arg(QLatin1String(szKey)).arg(n));
             *pOut = n;
             return true;
         };
         if (!takeWord("holdValue", &c.holdOutput.nHoldValue)) return false;
         if (!takeWord("runValue", &c.holdOutput.nRunValue)) return false;
         if (c.holdOutput.nHoldValue == c.holdOutput.nRunValue)
-            return fail(QStringLiteral("link.holdOutput 的 holdValue 与 runValue 相同（%1），PLC 分不出停与行").arg(c.holdOutput.nHoldValue));
+            return fail(QCoreApplication::translate("LinkConfig", "link.holdOutput 的 holdValue 与 runValue 相同（%1），PLC 分不出停与行").arg(c.holdOutput.nHoldValue));
     }
 
     // 20260914 ZJH 多出来的键一律忽略（滚动升级的前提，与 LinkMessage 同一条规矩）
@@ -342,23 +343,23 @@ bool toolSpecsCompatible(const ToolSpecMap& local, const ToolSpecMap& remote, co
         const auto itL = local.constFind(strTool);
         if (itL == local.constEnd()) { if (pUnverifiable) *pUnverifiable << strTool; continue; }
         const auto itR = remote.constFind(strTool);
-        if (itR == remote.constEnd()) { lstProblems << QStringLiteral("算子 %1：从机没有装").arg(strTool); continue; }
+        if (itR == remote.constEnd()) { lstProblems << QCoreApplication::translate("LinkConfig", "算子 %1：从机没有装").arg(strTool); continue; }
         const QMap<QString, QString>& l = itL.value();
         const QMap<QString, QString>& r = itR.value();
         QStringList lstKeys;
         for (auto it = l.constBegin(); it != l.constEnd(); ++it) {
             const auto jt = r.constFind(it.key());
             if (jt == r.constEnd())
-                lstKeys << QStringLiteral("键 %1 只有主机有").arg(it.key());
+                lstKeys << QCoreApplication::translate("LinkConfig", "键 %1 只有主机有").arg(it.key());
             else if (jt.value() != it.value())
-                lstKeys << QStringLiteral("键 %1 主机 %2、从机 %3").arg(it.key(), it.value(), jt.value());
+                lstKeys << QCoreApplication::translate("LinkConfig", "键 %1 主机 %2、从机 %3").arg(it.key(), it.value(), jt.value());
         }
         for (auto it = r.constBegin(); it != r.constEnd(); ++it)
-            if (!l.contains(it.key())) lstKeys << QStringLiteral("键 %1 只有从机有").arg(it.key());
-        if (!lstKeys.isEmpty()) lstProblems << QStringLiteral("算子 %1：%2").arg(strTool, lstKeys.join(QStringLiteral("；")));
+            if (!l.contains(it.key())) lstKeys << QCoreApplication::translate("LinkConfig", "键 %1 只有从机有").arg(it.key());
+        if (!lstKeys.isEmpty()) lstProblems << QCoreApplication::translate("LinkConfig", "算子 %1：%2").arg(strTool, lstKeys.join(QCoreApplication::translate("LinkConfig", "；")));
     }
     if (lstProblems.isEmpty()) return true;
-    if (pWhy) *pWhy = lstProblems.join(QStringLiteral("。"));
+    if (pWhy) *pWhy = lstProblems.join(QCoreApplication::translate("LinkConfig", "。"));
     return false;
 }
 
@@ -367,14 +368,14 @@ bool flowAllowedOnSlave(const QString& strStation, const QByteArray& flowJson, Q
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject())
-        return fail(QStringLiteral("工位 %1 的流程 JSON 解不开：%2").arg(strStation, err.errorString()));
+        return fail(QCoreApplication::translate("LinkConfig", "工位 %1 的流程 JSON 解不开：%2").arg(strStation, err.errorString()));
     const QJsonArray arr = doc.object().value(QStringLiteral("nodes")).toArray();
     for (const QJsonValue& v : arr) {
         const QJsonObject node = v.toObject();
         const QString strType = node.value(QStringLiteral("type")).toString();
         if (!isMasterOnlyTool(strType)) continue;
         // 20260914 ZJH 报文里工位、节点、算子类型三样都要有：现场拿着这句话能直接去方案里找到那一行
-        return fail(QStringLiteral("工位 %1 的节点「%2」用了算子 %3，而它只许主机用"
+        return fail(QCoreApplication::translate("LinkConfig", "工位 %1 的节点「%2」用了算子 %3，而它只许主机用"
                                    "（架构文档 §8.2：PLC 是主机全线唯一出口，从机不碰 PLC）")
                         .arg(strStation, node.value(QStringLiteral("name")).toString(), strType));
     }

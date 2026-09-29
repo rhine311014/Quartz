@@ -3,6 +3,7 @@
 #include "Logger.h"
 
 #include <QByteArray>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -38,7 +39,7 @@ QStringList IoDevice::enumerate() const {
 
 bool IoDevice::open(const QString& strDevice, QString* pErr) {
     if (!m_pVt || !m_h || !m_pVt->open) {
-        if (pErr) *pErr = QStringLiteral("IO 设备 %1 没有可用的插件（函数表或句柄为空）").arg(m_strName);
+        if (pErr) *pErr = QCoreApplication::translate("IoDevice", "IO 设备 %1 没有可用的插件（函数表或句柄为空）").arg(m_strName);
         return false;
     }
     if (m_bOpen.load()) return true;   // 已经开着
@@ -48,7 +49,7 @@ bool IoDevice::open(const QString& strDevice, QString* pErr) {
     char szErr[kErrBytes] = {};
     const QByteArray baDevice = strDevice.toUtf8();
     if (m_pVt->open(m_h, baDevice.constData(), &m_api, szErr, kErrBytes) != 0) {
-        if (pErr) *pErr = QStringLiteral("IO 设备 %1（%2）打不开：%3").arg(m_strName, strDevice, QString::fromUtf8(szErr));
+        if (pErr) *pErr = QCoreApplication::translate("IoDevice", "IO 设备 %1（%2）打不开：%3").arg(m_strName, strDevice, QString::fromUtf8(szErr));
         return false;
     }
     m_bOpen.store(true);
@@ -77,68 +78,69 @@ int IoDevice::lightCount() const {
 }
 
 // 20260929 ZJH 以下各函数同一个形状：没打开 / 插件没这个函数就说清；插件返回非 0 就把它的原因带上设备名翻成一句话
+// 20260930 ZJH P6h：动作名（读输入 / 写输出…）在调用处用 QT_TRANSLATE_NOOP 登记，拼句时按界面语言译（szErr 是插件给的原文，照带）
 namespace {
 bool notReady(bool bOpen, bool bHasFn, const QString& strName, const char* szWhat, QString* pErr) {
-    if (!bOpen) { if (pErr) *pErr = QStringLiteral("IO 设备 %1 没打开，不能%2").arg(strName, QString::fromUtf8(szWhat)); return true; }
-    if (!bHasFn) { if (pErr) *pErr = QStringLiteral("IO 设备 %1 的插件不支持%2").arg(strName, QString::fromUtf8(szWhat)); return true; }
+    if (!bOpen) { if (pErr) *pErr = QCoreApplication::translate("IoDevice", "IO 设备 %1 没打开，不能%2").arg(strName, QCoreApplication::translate("IoDevice", szWhat)); return true; }
+    if (!bHasFn) { if (pErr) *pErr = QCoreApplication::translate("IoDevice", "IO 设备 %1 的插件不支持%2").arg(strName, QCoreApplication::translate("IoDevice", szWhat)); return true; }
     return false;
 }
 bool failed(int nRc, const char* szErr, const QString& strName, const char* szWhat, QString* pErr) {
     if (nRc == 0) return false;
-    if (pErr) *pErr = QStringLiteral("IO 设备 %1 %2失败：%3").arg(strName, QString::fromUtf8(szWhat), QString::fromUtf8(szErr));
+    if (pErr) *pErr = QCoreApplication::translate("IoDevice", "IO 设备 %1 %2失败：%3").arg(strName, QCoreApplication::translate("IoDevice", szWhat), QString::fromUtf8(szErr));
     return true;
 }
 }  // namespace
 
 bool IoDevice::readInput(int nLine, bool* pOn, QString* pErr) const {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->readInput, m_strName, "读输入", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->readInput, m_strName, QT_TRANSLATE_NOOP("IoDevice", "读输入"), pErr)) return false;
     int nValue = 0;
     char szErr[kErrBytes] = {};
-    if (failed(m_pVt->readInput(m_h, nLine, &nValue, szErr, kErrBytes), szErr, m_strName, "读输入", pErr)) return false;
+    if (failed(m_pVt->readInput(m_h, nLine, &nValue, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "读输入"), pErr)) return false;
     if (pOn) *pOn = nValue != 0;
     return true;
 }
 
 bool IoDevice::writeOutput(int nLine, bool bOn, QString* pErr) {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->writeOutput, m_strName, "写输出", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->writeOutput, m_strName, QT_TRANSLATE_NOOP("IoDevice", "写输出"), pErr)) return false;
     char szErr[kErrBytes] = {};
-    return !failed(m_pVt->writeOutput(m_h, nLine, bOn ? 1 : 0, szErr, kErrBytes), szErr, m_strName, "写输出", pErr);
+    return !failed(m_pVt->writeOutput(m_h, nLine, bOn ? 1 : 0, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "写输出"), pErr);
 }
 
 bool IoDevice::readOutput(int nLine, bool* pOn, QString* pErr) const {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->readOutput, m_strName, "读输出", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->readOutput, m_strName, QT_TRANSLATE_NOOP("IoDevice", "读输出"), pErr)) return false;
     int nValue = 0;
     char szErr[kErrBytes] = {};
-    if (failed(m_pVt->readOutput(m_h, nLine, &nValue, szErr, kErrBytes), szErr, m_strName, "读输出", pErr)) return false;
+    if (failed(m_pVt->readOutput(m_h, nLine, &nValue, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "读输出"), pErr)) return false;
     if (pOn) *pOn = nValue != 0;
     return true;
 }
 
 bool IoDevice::pulseOutput(int nLine, int nWidthMs, QString* pErr) {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->pulseOutput, m_strName, "打脉冲", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->pulseOutput, m_strName, QT_TRANSLATE_NOOP("IoDevice", "打脉冲"), pErr)) return false;
     char szErr[kErrBytes] = {};
-    return !failed(m_pVt->pulseOutput(m_h, nLine, nWidthMs, szErr, kErrBytes), szErr, m_strName, "打脉冲", pErr);
+    return !failed(m_pVt->pulseOutput(m_h, nLine, nWidthMs, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "打脉冲"), pErr);
 }
 
 bool IoDevice::setLight(int nChannel, int nLevel, QString* pErr) {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->setLight, m_strName, "设光源亮度", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->setLight, m_strName, QT_TRANSLATE_NOOP("IoDevice", "设光源亮度"), pErr)) return false;
     char szErr[kErrBytes] = {};
-    return !failed(m_pVt->setLight(m_h, nChannel, nLevel, szErr, kErrBytes), szErr, m_strName, "设光源亮度", pErr);
+    return !failed(m_pVt->setLight(m_h, nChannel, nLevel, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "设光源亮度"), pErr);
 }
 
 bool IoDevice::getLight(int nChannel, int* pLevel, QString* pErr) const {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->getLight, m_strName, "读光源亮度", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->getLight, m_strName, QT_TRANSLATE_NOOP("IoDevice", "读光源亮度"), pErr)) return false;
     int nLevel = 0;
     char szErr[kErrBytes] = {};
-    if (failed(m_pVt->getLight(m_h, nChannel, &nLevel, szErr, kErrBytes), szErr, m_strName, "读光源亮度", pErr)) return false;
+    if (failed(m_pVt->getLight(m_h, nChannel, &nLevel, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "读光源亮度"), pErr)) return false;
     if (pLevel) *pLevel = nLevel;
     return true;
 }
 
 bool IoDevice::strobe(int nChannel, int nWidthUs, QString* pErr) {
-    if (notReady(m_bOpen.load(), m_pVt && m_pVt->strobe, m_strName, "频闪", pErr)) return false;
+    if (notReady(m_bOpen.load(), m_pVt && m_pVt->strobe, m_strName, QT_TRANSLATE_NOOP("IoDevice", "频闪"), pErr)) return false;
     char szErr[kErrBytes] = {};
-    return !failed(m_pVt->strobe(m_h, nChannel, nWidthUs, szErr, kErrBytes), szErr, m_strName, "频闪", pErr);
+    return !failed(m_pVt->strobe(m_h, nChannel, nWidthUs, szErr, kErrBytes), szErr, m_strName, QT_TRANSLATE_NOOP("IoDevice", "频闪"), pErr);
 }
 
 void IoDevice::setEdgeHandler(EdgeHandler fn) {

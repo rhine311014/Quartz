@@ -1,5 +1,6 @@
 // 20260913 ZJH M4-P2 Task8：自定义 ASCII 模板协议实现
 #include "AsciiTemplate.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -65,7 +66,7 @@ QByteArray AsciiTemplate::encodeReadWords(const QString&, int) const {
 }
 
 bool AsciiTemplate::decodeReadWords(const QByteArray&, int, QVector<quint16>*, QString* pErr) const {
-    if (pErr) *pErr = QStringLiteral("ASCII 模板协议不支持字读写，请用发送结果节点");
+    if (pErr) *pErr = QCoreApplication::translate("AsciiTemplate", "ASCII 模板协议不支持字读写，请用发送结果节点");
     return false;
 }
 
@@ -74,7 +75,7 @@ QByteArray AsciiTemplate::encodeWriteWords(const QString&, const QVector<quint16
 }
 
 bool AsciiTemplate::decodeWriteAck(const QByteArray&, QString* pErr) const {
-    if (pErr) *pErr = QStringLiteral("ASCII 模板协议不支持字读写，请用发送结果节点");
+    if (pErr) *pErr = QCoreApplication::translate("AsciiTemplate", "ASCII 模板协议不支持字读写，请用发送结果节点");
     return false;
 }
 

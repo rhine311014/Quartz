@@ -6,6 +6,7 @@
 #include <QMetaType>
 #include <limits>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -29,7 +30,7 @@ abi::ToolStatus EdgeImageTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("edgeRatio"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("maxAmp"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("EdgeImageTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {

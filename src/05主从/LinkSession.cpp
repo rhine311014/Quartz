@@ -73,7 +73,7 @@ void LinkSession::tryConnect(qint64 nNowUs) {
 }
 
 bool LinkSession::sendFrame(LinkMsgType type, const QByteArray& payload, QString* pErr) {
-    if (!m_pTransport) { if (pErr) *pErr = QStringLiteral("无传输"); return false; }
+    if (!m_pTransport) { if (pErr) *pErr = QStringLiteral("无传输"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
     LinkFrame f;
     f.type = type;
     f.nSeq = m_nNextSeq++;
@@ -87,7 +87,7 @@ bool LinkSession::send(LinkMsgType type, const QByteArray& payload, QString* pEr
     // 20260913 ZJH 握手完成前一律拒。「还没确认对端是谁就把方案推过去」必须挡住——
     // 万一接错了机器，推过去的是别条线的方案，而那台机会照着跑
     if (m_state != SessionState::Online) {
-        if (pErr) *pErr = QStringLiteral("会话尚未握手完成（当前状态 %1），不发业务消息")
+        if (pErr) *pErr = QStringLiteral("会话尚未握手完成（当前状态 %1），不发业务消息")   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
                               .arg(static_cast<int>(m_state));
         return false;
     }

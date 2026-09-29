@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260905 ZJH 只有 rect2 一种形状，不需要 C4 的三形状归一：中心过基准系、方向角加基准系旋转
@@ -66,7 +67,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("col2"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("phi"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("length"), {dNaN});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("FitLineTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const Hlong nW = img.Width(), nH = img.Height();
@@ -265,7 +266,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 if (nFitPts >= 2 && !bFirst) dStraightness = dMaxD - dMinD;
                 if (pts.pts.size() >= 2) ov.push_back(pts);
             } else {
-                ctx.strError = QStringLiteral("直线拟合失败（minScore=%1）").arg(m_params.minScore());
+                ctx.strError = QCoreApplication::translate("FitLineTool", "直线拟合失败（minScore=%1）").arg(m_params.minScore());
             }
         }
         // 20260905 ZJH 评审修复轮 1（Important）：不能用 abi::CheckItem::inRange(dPhiDeg, angleMin, angleMax) 判角度——

@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QSet>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -35,7 +36,7 @@ bool parseAscii(const QJsonObject& proto, AsciiTemplateOptions* pOut, QString* p
         pOut->checksum = AsciiTemplateOptions::Checksum::Crc16;
     } else {
         if (pErr) {
-            *pErr = QStringLiteral("通道 %1：protocol.checksum 不认识「%2」，只接受 none / bcc / crc16")
+            *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.checksum 不认识「%2」，只接受 none / bcc / crc16")
                         .arg(strName, strSum);
         }
         return false;
@@ -56,7 +57,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
     const QJsonValue vChannels = o.value(QStringLiteral("channels"));
     if (vChannels.isUndefined() || vChannels.isNull()) return true;
     if (!vChannels.isArray()) {
-        if (pErr) *pErr = QStringLiteral("comm.channels 必须是数组");
+        if (pErr) *pErr = QCoreApplication::translate("CommConfig", "comm.channels 必须是数组");
         return false;
     }
 
@@ -64,7 +65,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
     const QJsonArray arr = vChannels.toArray();
     for (int i = 0; i < arr.size(); ++i) {
         if (!arr[i].isObject()) {
-            if (pErr) *pErr = QStringLiteral("comm.channels[%1] 必须是对象").arg(i);
+            if (pErr) *pErr = QCoreApplication::translate("CommConfig", "comm.channels[%1] 必须是对象").arg(i);
             return false;
         }
         const QJsonObject c = arr[i].toObject();
@@ -72,12 +73,12 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
 
         cc.strName = c.value(QStringLiteral("name")).toString().trimmed();
         if (cc.strName.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("comm.channels[%1] 缺少 name").arg(i);
+            if (pErr) *pErr = QCoreApplication::translate("CommConfig", "comm.channels[%1] 缺少 name").arg(i);
             return false;
         }
         if (seen.contains(cc.strName)) {
             // 20260913 ZJH 重名必须拦：算子按名字寻址，两条同名通道会让「写到哪一台」变成运气
-            if (pErr) *pErr = QStringLiteral("通道 %1：名字重复").arg(cc.strName);
+            if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：名字重复").arg(cc.strName);
             return false;
         }
         seen.insert(cc.strName);
@@ -89,7 +90,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
             cc.bSlave = true;
         } else {
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1：kind 不认识「%2」，只接受 master / slave").arg(cc.strName, strKind);
+                *pErr = QCoreApplication::translate("CommConfig", "通道 %1：kind 不认识「%2」，只接受 master / slave").arg(cc.strName, strKind);
             }
             return false;
         }
@@ -101,7 +102,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         if (cc.strTransport != QLatin1String("tcpClient") && cc.strTransport != QLatin1String("tcpServer")
             && cc.strTransport != QLatin1String("serial")) {
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1：transport.type 不认识「%2」，只接受 "
+                *pErr = QCoreApplication::translate("CommConfig", "通道 %1：transport.type 不认识「%2」，只接受 "
                                        "tcpClient / tcpServer / serial").arg(cc.strName, cc.strTransport);
             }
             return false;
@@ -109,7 +110,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         if (cc.bSlave && cc.strTransport != QLatin1String("tcpServer")) {
             // 20260913 ZJH 从站是被动应答，必须监听。配成 tcpClient 或 serial 是概念错，不是可容忍的偏好
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1：从站必须用 tcpServer 传输，收到「%2」")
+                *pErr = QCoreApplication::translate("CommConfig", "通道 %1：从站必须用 tcpServer 传输，收到「%2」")
                             .arg(cc.strName, cc.strTransport);
             }
             return false;
@@ -121,20 +122,20 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
             cc.serial.strPort = tr.value(QStringLiteral("port")).toString().trimmed();
             if (cc.serial.strPort.isEmpty()) {
                 if (pErr) {
-                    *pErr = QStringLiteral("通道 %1：serial 传输的 transport.port 要填串口名（如 COM3），不是数字端口")
+                    *pErr = QCoreApplication::translate("CommConfig", "通道 %1：serial 传输的 transport.port 要填串口名（如 COM3），不是数字端口")
                                 .arg(cc.strName);
                 }
                 return false;
             }
             cc.serial.nBaudRate = tr.value(QStringLiteral("baudRate")).toInt(9600);
             if (cc.serial.nBaudRate <= 0) {
-                if (pErr) *pErr = QStringLiteral("通道 %1：波特率 %2 非法").arg(cc.strName).arg(cc.serial.nBaudRate);
+                if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：波特率 %2 非法").arg(cc.strName).arg(cc.serial.nBaudRate);
                 return false;
             }
             cc.serial.nDataBits = tr.value(QStringLiteral("dataBits")).toInt(8);
             if (cc.serial.nDataBits < 5 || cc.serial.nDataBits > 8) {
                 if (pErr) {
-                    *pErr = QStringLiteral("通道 %1：数据位 %2 越界，只接受 5–8").arg(cc.strName).arg(cc.serial.nDataBits);
+                    *pErr = QCoreApplication::translate("CommConfig", "通道 %1：数据位 %2 越界，只接受 5–8").arg(cc.strName).arg(cc.serial.nDataBits);
                 }
                 return false;
             }
@@ -148,21 +149,21 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
             QSerialPort::FlowControl flow{};
             if (!SerialTransport::parityFromText(cc.serial.strParity, &parity)) {
                 if (pErr) {
-                    *pErr = QStringLiteral("通道 %1：校验位「%2」不认识，只接受 none / even / odd")
+                    *pErr = QCoreApplication::translate("CommConfig", "通道 %1：校验位「%2」不认识，只接受 none / even / odd")
                                 .arg(cc.strName, cc.serial.strParity);
                 }
                 return false;
             }
             if (!SerialTransport::stopBitsFromText(cc.serial.strStopBits, &stopBits)) {
                 if (pErr) {
-                    *pErr = QStringLiteral("通道 %1：停止位「%2」不认识，只接受 1 / 1.5 / 2")
+                    *pErr = QCoreApplication::translate("CommConfig", "通道 %1：停止位「%2」不认识，只接受 1 / 1.5 / 2")
                                 .arg(cc.strName, cc.serial.strStopBits);
                 }
                 return false;
             }
             if (!SerialTransport::flowControlFromText(cc.serial.strFlowControl, &flow)) {
                 if (pErr) {
-                    *pErr = QStringLiteral("通道 %1：流控「%2」不认识，只接受 none / hardware / software")
+                    *pErr = QCoreApplication::translate("CommConfig", "通道 %1：流控「%2」不认识，只接受 none / hardware / software")
                                 .arg(cc.strName, cc.serial.strFlowControl);
                 }
                 return false;
@@ -170,7 +171,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         } else {
             cc.strHost = tr.value(QStringLiteral("host")).toString().trimmed();
             if (cc.strTransport == QLatin1String("tcpClient") && cc.strHost.isEmpty()) {
-                if (pErr) *pErr = QStringLiteral("通道 %1：tcpClient 传输缺少 transport.host").arg(cc.strName);
+                if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：tcpClient 传输缺少 transport.host").arg(cc.strName);
                 return false;
             }
             const int nPort = tr.value(QStringLiteral("port")).toInt(-1);
@@ -178,7 +179,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
             const int nPortMin = cc.bSlave ? 0 : 1;
             if (nPort < nPortMin || nPort > 65535) {
                 if (pErr) {
-                    *pErr = QStringLiteral("通道 %1：transport.port 为 %2，应在 %3–65535")
+                    *pErr = QCoreApplication::translate("CommConfig", "通道 %1：transport.port 为 %2，应在 %3–65535")
                                 .arg(cc.strName).arg(nPort).arg(nPortMin);
                 }
                 return false;
@@ -196,7 +197,7 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
             && cc.strProtocol != QLatin1String("mc3e")
             && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("ascii")) {
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1：protocol.type 不认识「%2」，只接受 "
+                *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.type 不认识「%2」，只接受 "
                                        "modbusTcp / modbusRtu / mc3e / pcLink / ascii").arg(cc.strName, cc.strProtocol);
             }
             return false;
@@ -204,14 +205,14 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         if (cc.bSlave && cc.strProtocol != QLatin1String("modbusTcp")) {
             // 20260913 ZJH 从站形态本切片只实现了 Modbus。明说比让它跑起来后不应答强
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」")
+                *pErr = QCoreApplication::translate("CommConfig", "通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」")
                             .arg(cc.strName, cc.strProtocol);
             }
             return false;
         }
         const int nUnit = pr.value(QStringLiteral("unitId")).toInt(1);
         if (nUnit < 0 || nUnit > 255) {
-            if (pErr) *pErr = QStringLiteral("通道 %1：protocol.unitId 为 %2，应在 0–255").arg(cc.strName).arg(nUnit);
+            if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.unitId 为 %2，应在 0–255").arg(cc.strName).arg(nUnit);
             return false;
         }
         cc.nUnitId = static_cast<quint8>(nUnit);

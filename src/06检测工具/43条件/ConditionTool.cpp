@@ -4,6 +4,7 @@
 #include <QVariantList>
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 abi::FieldDesc field(const char* szName, const char* szDisplay, int nType) {
@@ -59,25 +60,25 @@ abi::ToolStatus ConditionTool::run(abi::ToolContext& ctx) {
     const QString& strSource = m_params.source();
     const int nDot = strSource.lastIndexOf(QLatin1Char('.'));   // 字段名不含点：最后一个点左边是节点名
     if (strSource.isEmpty() || nDot <= 0 || nDot == strSource.size() - 1) {
-        ctx.strError = QStringLiteral("没选条件源（要写成「节点.字段」，例如「形状匹配.templateName」）");
+        ctx.strError = QCoreApplication::translate("ConditionTool", "没选条件源（要写成「节点.字段」，例如「形状匹配.templateName」）");
         return abi::ToolStatus::ConfigError;   // 不放行（上面已写）
     }
     if ((op == ConditionOp::Equals || op == ConditionOp::NotEquals) && m_params.value().isEmpty()) {
         // 20260927 ZJH 比较值没填：「不等于（空）」对任何非空值都成立，会悄悄每件放行——报出来，不替用户猜
-        ctx.strError = QStringLiteral("比较值没填");
+        ctx.strError = QCoreApplication::translate("ConditionTool", "比较值没填");
         return abi::ToolStatus::ConfigError;
     }
     // 20260927 ZJH 条件源节点这一件没跑成 / 被跳过时，引擎根本不会跑到这里（它替条件关门，FlowEngine）；
     // 走到这里还缺键，就是字段名写错了、或那个节点不输出这个字段——配置错
     if (!table.hasScalar(strSource)) {
-        ctx.strError = QStringLiteral("条件源「%1」这一件没有值——字段名写错了，或者「%2」不输出这个字段").arg(strSource, strSource.left(nDot));
+        ctx.strError = QCoreApplication::translate("ConditionTool", "条件源「%1」这一件没有值——字段名写错了，或者「%2」不输出这个字段").arg(strSource, strSource.left(nDot));
         return abi::ToolStatus::ConfigError;
     }
     const QVariantList lst = table.scalar(strSource);
     if (lst.isEmpty()) return abi::ToolStatus::Ok;   // 多值字段这一件一个值都没有（例如一个斑点都没找到）：没得比，静默不放行
     const int nIndex = m_params.index();             // 第几个值（1 起，规格已钳位 ≥1）
     if (nIndex > lst.size()) {
-        ctx.strError = QStringLiteral("条件源「%1」这一件只有 %2 个值，取不到第 %3 个").arg(strSource).arg(lst.size()).arg(nIndex);
+        ctx.strError = QCoreApplication::translate("ConditionTool", "条件源「%1」这一件只有 %2 个值，取不到第 %3 个").arg(strSource).arg(lst.size()).arg(nIndex);
         return abi::ToolStatus::ConfigError;
     }
     const QVariant v = lst.at(nIndex - 1);
@@ -91,7 +92,7 @@ abi::ToolStatus ConditionTool::run(abi::ToolContext& ctx) {
     case ConditionOp::IsFalse: {
         bool bValue = false;
         if (!truthOf(v, &bValue)) {
-            ctx.strError = QStringLiteral("条件源的值「%1」不是真 / 假——文字请用「等于」比较").arg(strText);
+            ctx.strError = QCoreApplication::translate("ConditionTool", "条件源的值「%1」不是真 / 假——文字请用「等于」比较").arg(strText);
             return abi::ToolStatus::ConfigError;
         }
         bPass = op == ConditionOp::IsTrue ? bValue : !bValue;

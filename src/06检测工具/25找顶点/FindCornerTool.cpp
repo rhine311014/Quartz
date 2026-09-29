@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -65,7 +66,7 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"row", "col", "angle1", "angle2", "angle"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("FindCornerTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -135,10 +136,10 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
 
         double dCornerRow = dNaN, dCornerCol = dNaN, dIncludedDeg = dNaN;
         if (!edge[0].bOk || !edge[1].bOk) {
-            ctx.strError = QStringLiteral("%1（minScore=%2）：检查搜索框是否罩住了边、阈值是否过高")
-                               .arg(!edge[0].bOk && !edge[1].bOk ? QStringLiteral("两条边都没拟合出来")
-                                                                 : (!edge[0].bOk ? QStringLiteral("边1 没拟合出来")
-                                                                                 : QStringLiteral("边2 没拟合出来")))
+            ctx.strError = QCoreApplication::translate("FindCornerTool", "%1（minScore=%2）：检查搜索框是否罩住了边、阈值是否过高")
+                               .arg(!edge[0].bOk && !edge[1].bOk ? QCoreApplication::translate("FindCornerTool", "两条边都没拟合出来")
+                                                                 : (!edge[0].bOk ? QCoreApplication::translate("FindCornerTool", "边1 没拟合出来")
+                                                                                 : QCoreApplication::translate("FindCornerTool", "边2 没拟合出来")))
                                .arg(m_params.minScore());
         } else {
             // 20260913 ZJH 交点**自己算**，不用 HALCON 的 intersection_lines。已核实 26.05 官方文档
@@ -154,7 +155,7 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
             const double dDen = dUr * dVc - dUc * dVr;            // 叉积
             const double dNorm = std::hypot(dUr, dUc) * std::hypot(dVr, dVc);
             if (!(dNorm > 0.0) || std::abs(dDen) < 1e-6 * dNorm) {
-                ctx.strError = QStringLiteral("量到的两条边平行，没有交点：顶点可能被磨平，或两个框摆到了同一条边上");
+                ctx.strError = QCoreApplication::translate("FindCornerTool", "量到的两条边平行，没有交点：顶点可能被磨平，或两个框摆到了同一条边上");
             } else {
                 // 解 (P0 + t·U) = (Q0 + s·V) 的 t：t = ((Q0−P0) × V) / (U × V)
                 const double dWr = edge[1].dR1 - edge[0].dR1, dWc = edge[1].dC1 - edge[0].dC1;

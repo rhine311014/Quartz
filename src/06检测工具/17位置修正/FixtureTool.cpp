@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -159,8 +160,8 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
 
     // ---- 4. 上游没量到（NaN 顺传到这里）：业务 NG，状态仍 Ok ----
     if (!finitePose(cur)) {
-        ctx.strError = QStringLiteral("上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布，下游 ROI 停在参考位置")
-                           .arg(m_params.nodeA(), bWithAngle ? QStringLiteral("、%1 的角度/第二点").arg(m_params.nodeB()) : QString());
+        ctx.strError = QCoreApplication::translate("FixtureTool", "上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布，下游 ROI 停在参考位置")
+                           .arg(m_params.nodeA(), bWithAngle ? QCoreApplication::translate("FixtureTool", "、%1 的角度/第二点").arg(m_params.nodeB()) : QString());
         // 参考位姿是已知的，照样画出来——现场一眼看得出「基准该在哪，而这一帧什么都没量到」
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay),
                         abi::overlaysToList(poseOverlay(ref, bWithAngle, abi::OverlayColor::Info)));
@@ -239,11 +240,11 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         if (!bOk) {
-            ctx.strError = QStringLiteral("来料偏位：偏移 %1 px（上限 %2）、旋转 %3°（上限 %4）")
+            ctx.strError = QCoreApplication::translate("FixtureTool", "来料偏位：偏移 %1 px（上限 %2）、旋转 %3°（上限 %4）")
                                .arg(dShift, 0, 'f', 2)
-                               .arg(abi::CheckItem::unlimited(m_params.shiftMax()) ? QStringLiteral("不限") : QString::number(m_params.shiftMax(), 'f', 2))
+                               .arg(abi::CheckItem::unlimited(m_params.shiftMax()) ? QCoreApplication::translate("FixtureTool", "不限") : QString::number(m_params.shiftMax(), 'f', 2))
                                .arg(dRotation, 0, 'f', 2)
-                               .arg(abi::CheckItem::unlimited(m_params.rotTolDeg()) ? QStringLiteral("不限") : QString::number(m_params.rotTolDeg(), 'f', 2));
+                               .arg(abi::CheckItem::unlimited(m_params.rotTolDeg()) ? QCoreApplication::translate("FixtureTool", "不限") : QString::number(m_params.rotTolDeg(), 'f', 2));
         }
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {

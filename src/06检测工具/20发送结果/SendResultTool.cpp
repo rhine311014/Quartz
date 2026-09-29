@@ -3,6 +3,7 @@
 #include "ICommAccess.h"
 #include "RunContext.h"
 #include <QMetaType>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -20,15 +21,15 @@ QVector<abi::FieldDesc> SendResultTool::outputFields() const {
 
 abi::ToolStatus SendResultTool::run(abi::ToolContext& ctx) {
     if (!ctx.pRun->pComm) {
-        ctx.strError = QStringLiteral("本方案未配置通信（comm 段为空），无法使用发送结果节点");
+        ctx.strError = QCoreApplication::translate("SendResultTool", "本方案未配置通信（comm 段为空），无法使用发送结果节点");
         return abi::ToolStatus::Failed;
     }
     if (m_params.channel().isEmpty()) {
-        ctx.strError = QStringLiteral("未指定通道名");
+        ctx.strError = QCoreApplication::translate("SendResultTool", "未指定通道名");
         return abi::ToolStatus::ConfigError;
     }
     if (m_params.templateText().isEmpty()) {
-        ctx.strError = QStringLiteral("报文模板为空，没有内容可发");
+        ctx.strError = QCoreApplication::translate("SendResultTool", "报文模板为空，没有内容可发");
         return abi::ToolStatus::ConfigError;
     }
 

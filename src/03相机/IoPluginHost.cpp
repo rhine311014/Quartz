@@ -43,7 +43,7 @@ int IoPluginHost::loadAll(const QString& strDir) {
             QStringList lstMissing;   // 缺的符号都列出来，一次说清
             if (!pFnVersion) lstMissing << QString::fromLatin1(kAbiVersionFnName);
             if (!pFnVTable)  lstMissing << QString::fromLatin1(kVTableFnName);
-            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(lstMissing.join(QStringLiteral("、")));
+            rec.strReason = QStringLiteral("缺少导出函数 %1").arg(lstMissing.join(QStringLiteral("、")));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW(kLogTag, QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -55,27 +55,27 @@ int IoPluginHost::loadAll(const QString& strDir) {
         const unsigned int nHostMinor  = QUARTZ_IO_ABI_MINOR(QUARTZ_IO_ABI_VERSION);
         rec.strVersion = QStringLiteral("%1.%2").arg(nTheirMajor).arg(nTheirMinor);
         if (nTheirMajor != nHostMajor) {
-            rec.strReason = QStringLiteral("插件主版本 %1，宿主主版本 %2").arg(nTheirMajor).arg(nHostMajor);
+            rec.strReason = QStringLiteral("插件主版本 %1，宿主主版本 %2").arg(nTheirMajor).arg(nHostMajor);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW(kLogTag, QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
         }
         if (nTheirMinor > nHostMinor) {   // 插件可以旧、不可以比宿主新（它可能依赖宿主不认识的尾部字段）
-            rec.strReason = QStringLiteral("插件次版本 %1 高于宿主 %2").arg(nTheirMinor).arg(nHostMinor);
+            rec.strReason = QStringLiteral("插件次版本 %1 高于宿主 %2").arg(nTheirMinor).arg(nHostMinor);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW(kLogTag, QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
         }
         const QuartzIoVTable* pVt = pFnVTable();
         if (!pVt || !vtableSizeOk(pVt->nStructSize)) {
-            rec.strReason = QStringLiteral("函数表为空或大小不符");
+            rec.strReason = QStringLiteral("函数表为空或大小不符");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW(kLogTag, QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
         }
         rec.strBrand = QString::fromUtf8(pVt->brand ? pVt->brand() : "");
         if (rec.strBrand.isEmpty()) {
-            rec.strReason = QStringLiteral("插件没报品牌名");
+            rec.strReason = QStringLiteral("插件没报品牌名");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW(kLogTag, QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -83,7 +83,7 @@ int IoPluginHost::loadAll(const QString& strDir) {
         if (m_mapByBrand.contains(rec.strBrand)) {   // 品牌已被文件名排序更靠前的插件登记：点名是谁
             const auto itOwner = std::find_if(m_vecRecords.cbegin(), m_vecRecords.cend(),
                                               [&rec](const IoPluginRecord& r) { return r.bLoaded && r.strBrand == rec.strBrand; });
-            rec.strReason = QStringLiteral("品牌 %1 已由 %2 提供").arg(rec.strBrand, itOwner != m_vecRecords.cend() ? itOwner->strFile : QStringLiteral("?"));
+            rec.strReason = QStringLiteral("品牌 %1 已由 %2 提供").arg(rec.strBrand, itOwner != m_vecRecords.cend() ? itOwner->strFile : QStringLiteral("?"));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             QZ_LOGW(kLogTag, QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;

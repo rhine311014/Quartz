@@ -77,7 +77,7 @@ QString describeTrialOutput(const TrialOutput& out) {
     }
     else if (out.bLive) strFate = out.kind == TrialOutput::Kind::ReadWords ? QCoreApplication::translate("quartz::ui::TrialComm", "已读") : QCoreApplication::translate("quartz::ui::TrialComm", "已发出");
     else strFate = QCoreApplication::translate("quartz::ui::TrialComm", "拦下，未发送");
-    if (!out.strNote.isEmpty() && out.bOk) strFate += QStringLiteral("——%1").arg(out.strNote);   // 为什么只拦截（失败时原因已在错误里）
+    if (!out.strNote.isEmpty() && out.bOk) strFate += QCoreApplication::translate("quartz::ui::TrialComm", "——%1").arg(out.strNote);   // 为什么只拦截（失败时原因已在错误里）；20260930 ZJH P6h：破折号随界面语言（英文 " — "）
     return QCoreApplication::translate("quartz::ui::TrialComm", "%1（%2）").arg(strWhat, strFate);
 }
 

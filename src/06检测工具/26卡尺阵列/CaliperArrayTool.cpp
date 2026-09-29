@@ -10,6 +10,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -64,7 +65,7 @@ abi::ToolStatus CaliperArrayTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"min", "max", "mean", "range", "stdDev"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("CaliperArrayTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -88,7 +89,7 @@ abi::ToolStatus CaliperArrayTool::run(abi::ToolContext& ctx) {
             const double dLen = std::hypot(dDR, dDC);
             if (!(dLen > 1e-9)) {
                 // 参数层已拦住「参考系里两端点重合」，走到这里只可能是基准把路径压成了一点（退化矩阵）
-                ctx.strError = QStringLiteral("路径经基准变换后退化成一点：基准矩阵可能是奇异的");
+                ctx.strError = QCoreApplication::translate("CaliperArrayTool", "路径经基准变换后退化成一点：基准矩阵可能是奇异的");
                 return abi::ToolStatus::Ok;
             }
             const double dUR = dDR / dLen, dUC = dDC / dLen;   // 沿路径的单位向量
@@ -339,10 +340,10 @@ abi::ToolStatus CaliperArrayTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         if (nHit == 0) {
-            ctx.strError = QStringLiteral("%1 个卡尺一处也没量到（threshold=%2）：检查阈值、搜索半长与路径位置")
+            ctx.strError = QCoreApplication::translate("CaliperArrayTool", "%1 个卡尺一处也没量到（threshold=%2）：检查阈值、搜索半长与路径位置")
                                .arg(nCount).arg(m_params.threshold());
         } else if (!bOk) {
-            ctx.strError = QStringLiteral("阵列不合格：量到 %1/%2，最小 %3、最大 %4、极差 %5")
+            ctx.strError = QCoreApplication::translate("CaliperArrayTool", "阵列不合格：量到 %1/%2，最小 %3、最大 %4、极差 %5")
                                .arg(nHit).arg(nCount)
                                .arg(dMin, 0, 'f', 3).arg(dMax, 0, 'f', 3).arg(dRange, 0, 'f', 3);
         }

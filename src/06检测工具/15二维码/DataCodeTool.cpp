@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260905 ZJH FindDataCode2d 的 stop_after_result_num 搜索上限（评审 Minor：裸字面量改具名常量）：
@@ -28,7 +29,7 @@ bool sendParam(const HalconCpp::HDataCode2D& model, const char* szParam, const H
         model.SetDataCode2dParam(HalconCpp::HTuple(szParam), htValue);
         return true;
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("参数 %1 对码制 %2 不可用：%3").arg(QLatin1String(szParam), strCodeType, QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("DataCodeTool", "参数 %1 对码制 %2 不可用：%3").arg(QLatin1String(szParam), strCodeType, QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
 }
@@ -115,7 +116,7 @@ bool DataCodeTool::applyParams(const abi::ParamSet& params, QString* pErr) {
             // 20260905 ZJH create_data_code_2d_model 建模时就定死符号类型，运行时 SetDataCode2dParam 换不了
             modelNew.CreateDataCode2dModel(strType.toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
         } catch (HalconCpp::HException& e) {
-            if (pErr) *pErr = QStringLiteral("建立 %1 模型失败：%2").arg(strType, QString::fromUtf8(e.ErrorMessage().Text()));
+            if (pErr) *pErr = QCoreApplication::translate("DataCodeTool", "建立 %1 模型失败：%2").arg(strType, QString::fromUtf8(e.ErrorMessage().Text()));
             return false;
         }
         if (!configureModel(modelNew, paramsNew, strType, pErr)) return false;   // pErr 已点名参数与码制
@@ -148,7 +149,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
     // 「最差等级」这个有意义的读数，拿它表示「没评级」会被读成「评了级，很烂」
     table.setScalar(ctx.strNode, QStringLiteral("grade"), {dNaN});
     for (const char* szKey : {"grades", "gradeLabels", "gradeDetail"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("DataCodeTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());

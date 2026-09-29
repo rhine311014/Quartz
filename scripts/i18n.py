@@ -16,6 +16,9 @@
 #   python scripts/i18n.py wrap <文件> [上下文]  把这个文件里漏包的中文 QStringLiteral 包进翻译调用：带 Q_OBJECT 的类的成员函数（含其中的 lambda）
 #                                            用 tr()，别处用 QCoreApplication::translate("<上下文>", …)（上下文缺省 = 文件名）；审计 / 日志 / skip 行不动。
 #                                            包完**逐处过一眼**：与数据比对、当键用的中文要改回并在行尾标「// i18n: skip」
+#   python scripts/i18n.py wrap-errors <文件> [上下文] [--also 行,行,…]   20260930 ZJH P6h（裁定 P6-e）：报错目录（ERROR_DIRS）用——只包流向报错 / 提示 /
+#                                            说明 / 体检问题的（error_class = ERROR），--also 点名人工核过的行；插件显示串、检查项名、缺省值不动。
+#                                            报错目录里 check 也只查这一类
 # lupdate 位置：环境变量 QT_BIN，缺省 E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin
 import io
 import json
@@ -31,17 +34,22 @@ TS_FILE = os.path.join(ROOT, "resources", "i18n", "quartz_en.ts")
 TOOLS_TS = os.path.join(ROOT, "resources", "i18n", "tools_en.ts")
 TOOLS_CTX = "Tools"
 QT_BIN = os.environ.get("QT_BIN", "E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin")
-# lupdate 扫的目录（界面、应用、适配层、权限；报错原因那一段再加内核 / 通信 / 主从 / 相机 / 检测工具）
-SCAN_DIRS = ["src/09界面", "src/10应用", "src/07适配层", "src/08权限"]
+# 20260930 ZJH P6h（裁定 P6-e）：报错原因在产生处译的目录。这些目录里 check / wrap-errors 只认「流向报错 / 提示 / 说明 / 体检问题」的中文字面量
+#（error_class 判为 ERROR 的）；插件的显示串归 P6-d 在显示处译，检查项名、缺省值、结果键是数据，一律不动。P6h-1 内核；P6h-2 加相机 / 通信 / 主从；P6h-3 加检测工具
+ERROR_DIRS = ["src/01视觉内核", "src/03相机", "src/04通信", "src/05主从", "src/06检测工具"]
+# lupdate 扫的目录（界面、应用、适配层、权限 + 报错原因在产生处译的目录）
+SCAN_DIRS = ["src/09界面", "src/10应用", "src/07适配层", "src/08权限"] + ERROR_DIRS
 # check 的缺省范围：已经迁过的块（P6b 起逐块加进来；P6f 起就是 lupdate 扫的全部目录）
 CHECK_DEFAULT = SCAN_DIRS   # 20260930 ZJH P6f：界面 / 应用 / 适配层 / 权限整块迁完（无头 / 评测那几个文件按 SKIP_PATHS 不查）
 
-WRAP_CALLS = {"tr", "translate", "QT_TR_NOOP", "QT_TRANSLATE_NOOP", "QT_TR_N_NOOP", "QT_TRANSLATE_N_NOOP", "qtTrId", "trTool"}
+# 20260930 ZJH P6h：toolText（abi::toolText，插件显示串那份表）与 trTool 同一回事——里面的字面量按已译算
+WRAP_CALLS = {"tr", "translate", "QT_TR_NOOP", "QT_TRANSLATE_NOOP", "QT_TR_N_NOOP", "QT_TRANSLATE_N_NOOP", "qtTrId", "trTool", "toolText"}
 SKIP_CALLS = {"QZ_LOGI", "QZ_LOGW", "QZ_LOGE", "QZ_LOGD", "QZ_LOGF", "QZ_LOGT", "QZ_LOG", "qDebug", "qInfo", "qWarning", "qCritical", "qFatal",
               "Q_ASSERT_X", "static_assert"}
 SKIP_SUFFIXES = ("Audit::record", "Audit::setUser")   # 审计照旧中文（裁定 P6-g）：审计记录与审计的执行人
 # 20260930 ZJH P6f：整个文件不迁的——只在无头 / 评测 / 长跑 / 命令行里跑，那几条路不装译文（写的是给脚本与闸门读的标准输出）
-SKIP_PATHS = ("src/10应用/CommandLine.cpp", "src/10应用/HeadlessRunner.cpp", "src/10应用/SoakVerdict.cpp", "src/10应用/评测/")
+# 20260930 ZJH P6h（裁定 P6-l）：相机 / IO 插件是 C 边界、不链 Qt（cmake/QuartzCameraPlugin.cmake），调不了翻译，报错留中文
+SKIP_PATHS = ("src/10应用/CommandLine.cpp", "src/10应用/HeadlessRunner.cpp", "src/10应用/SoakVerdict.cpp", "src/10应用/评测/", "src/03相机/插件/")
 
 
 def skipped_path(path):
@@ -66,12 +74,14 @@ def out(s):
 
 def has_han(s):
     # \u6c49\u5b57\uff0c\u5916\u52a0\u4e2d\u6587\u6807\u70b9\uff08\u3001\u3002\u300c\u300d\u3010\u3011\u2026\uff09\u4e0e\u5168\u89d2\u7b26\u53f7\uff08\uff1a\uff0c\uff08\uff09\uff1f\uff01\u2026\uff09\u2014\u2014\u300cA\u3001B\u300d\u8fd9\u79cd\u53ea\u6709\u5206\u9694\u7b26\u7684\u4e32\u5728\u82f1\u6587\u754c\u9762\u91cc\u4e5f\u5f97\u6362
-    return any("\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff01" <= ch <= "\uff5e" for ch in s)
+    # 20260930 ZJH P6h\uff1a\u4e2d\u6587\u6392\u7248\u7684\u53cc\u7834\u6298\u53f7\u300c\u2014\u2014\u300d\u4e0e\u7701\u7565\u53f7\u300c\u2026\u2026\u300d\u4e5f\u7b97\uff08TrialComm \u66fe\u6f0f\u4e00\u5904\u300c\u2014\u2014%1\u300d\uff1a\u5355\u770b\u5b57\u7b26\u4e0d\u662f\u6c49\u5b57\uff09
+    return any("\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff01" <= ch <= "\uff5e" for ch in s) or "\u2014\u2014" in s or "\u2026\u2026" in s
 
 
 # ---------------------------------------------------------------- check：C++ 词法（注释 / 字符串 / 原始字符串 / 字符 / 括号栈）
-def scan_literals(text):
-    """逐个字符走一遍，给出每个字符串字面量：(行号, 内容, 所在调用链的名字列表, 这一行有没有 skip 标记)。"""
+def scan_literals(text, with_pos=False):
+    """逐个字符走一遍，给出每个字符串字面量：(行号, 内容, 所在调用链的名字列表, 这一行有没有 skip 标记)；
+    with_pos 时再带第五项：字面量在 text 里的起点（20260930 ZJH P6h：error_class 要按位置找所在语句）。"""
     lines = text.split("\n")
     res = []
     stack = []          # 每层括号前面的名字（没有名字的括号记 ""）
@@ -102,7 +112,7 @@ def scan_literals(text):
             start = i + m.end()
             j = text.find(delim, start)
             body = text[start:(n if j < 0 else j)]
-            res.append((line, body, list(stack), skip_line_of(lines[line - 1])))
+            res.append((line, body, list(stack), skip_line_of(lines[line - 1])) + ((i,) if with_pos else ()))
             line += body.count("\n")
             i = n if j < 0 else j + len(delim)
             continue
@@ -118,7 +128,7 @@ def scan_literals(text):
                     break
                 buf.append(text[j])
                 j += 1
-            res.append((line, "".join(buf), list(stack), skip_line_of(lines[line - 1])))
+            res.append((line, "".join(buf), list(stack), skip_line_of(lines[line - 1])) + ((i,) if with_pos else ()))
             i = j + 1
             continue
         if c == "'":   # 字符字面量（含 '\''）；数字分隔符 1'000 不当字符
@@ -169,14 +179,152 @@ def literal_state(names, skip_line):
     return "bare"
 
 
+# ---------------------------------------------------------------- 20260930 ZJH P6h：报错目录里一个中文字面量流向哪里
+# ERROR = 报错 / 提示 / 说明 / 体检问题（在产生处译）；DISPLAY = 插件显示串（P6-d，显示处 trTool）；KEY = 检查项名 / 单位 / 缺省值这类数据；
+# REVIEW = 规则认不出（人工核：是给人看的句子就 wrap-errors --also 包，是数据就不动）。只看字面量所在语句：赋给谁、在哪个调用里、往哪个清单里 <<
+# 赋给这些名字的是报错类：str…Error / …Err / …Reason / …Why / …Hint / …Note / …Problem / …Advice / …Cause / …Msg（含 m_ 成员，如 m_strLoadError、m_strNoModelReason）
+ERR_TARGETS = re.compile(r"^((m_)?str\w*(Error|Err|Reason|Why|Hint|Note|Problem|Advice|Cause|Msg|Message)\w*|strDetail|strSummary|strFix|strTipText|"
+                         r"p\w*(Err|Error|Why|Reason|Where|Detail|Msg|Hint|Note))$")
+DISPLAY_TARGETS = re.compile(r"^(strTip|lstEnumText|strSuffix|strLabel|strGroup|strFileFilter|strDisplay|strCategory)$")
+KEY_TARGETS = re.compile(r"^(strName|strUnit|strItemName|strKey|strField|strNode|strSource|strType|lstEnumValue|varDefault|strShape|strText)$")
+ERR_CALLS = {"fail", "failConfig", "addIssue", "reject", "no", "finishNotFound", "settle", "setError", "notReady", "failed", "issue", "bad", "err",
+             "makeError", "emitError", "addProblem", "problem", "whyNot", "refuse", "nak", "sendNak", "errorReply"}
+DISPLAY_CALLS = {"spec", "field", "listField", "judge", "judgeSpec", "enumSpec"}
+KEY_CALLS = {"item", "addItem", "makeItem", "checkItem", "pushItem"}
+ERR_LISTS = re.compile(r"\b(lst\w*(?:Why|Hint|Problem|Advice|Multi|Issue|Error|Err|Reason|Note|Warn|Fail|Fix|Tip|Msg|Detail)\w*)\s*<<")
+
+
+def in_error_dir(path):
+    try:
+        rel = os.path.relpath(path, ROOT).replace("\\", "/")
+    except ValueError:   # 不在同一个盘（自检的临时文件）
+        return False
+    return any(rel.startswith(d + "/") for d in ERROR_DIRS)
+
+
+def blank_comments(text):
+    """注释换成等长空白（行号与位置不变），字符串原样——给 error_class 找语句边界用。"""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"' and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+            continue
+        if c == "'" and not (i > 0 and text[i - 1].isdigit()):
+            j = i + 1
+            while j < n and text[j] != "'" and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+            continue
+        if text.startswith("//", i) or text.startswith("/*", i):
+            j = text.find("\n", i) if text.startswith("//", i) else text.find("*/", i + 2)
+            j = n if j < 0 else (j if text.startswith("//", i) else j + 2)
+            for k in range(i, j):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = j
+            continue
+        i += 1
+    return "".join(out)
+
+
+def statement_head(code, pos):
+    """字面量之前、同一条语句里的文字：往回找到深度 0 的 ; { } 为止（所在调用的括号不算边界）。
+    花括号初始化（`= {` / `({` / `, {` 后面的 {）不算语句边界，照括号往外走（20260930 ZJH P6h：lstEnumText = {…}）；
+    字符串内容换成空白，免得句子里的「threshold=%1」「1e9 =」被当成赋值号。"""
+    depth = 0
+    i = pos - 1
+    while i >= 0:
+        c = code[i]
+        if c in ")]":
+            depth += 1
+        elif c in "([" and depth > 0:
+            depth -= 1
+        elif c == "}":
+            # 往回遇到 }：后面紧跟 , ) }（它是个实参 / 元素，如 f({1, 2}, "…")）或已在括号里 → 当括号；否则是前一个块的结尾 → 语句边界
+            k = i + 1
+            while k < pos and code[k] in " \t\n":
+                k += 1
+            if depth > 0 or (k < pos and code[k] in ",)}"):
+                depth += 1
+            else:
+                break
+        elif c == "{":
+            if depth > 0:
+                depth -= 1
+            else:
+                k = i - 1
+                while k >= 0 and code[k] in " \t\n":
+                    k -= 1
+                if k >= 0 and code[k] in "=(,{":   # 初始化列表：继续往外找
+                    i -= 1
+                    continue
+                break
+        elif c == ";" and depth == 0:
+            break
+        elif c == '"':   # 跳过前面的字符串字面量
+            j = i - 1
+            while j >= 0 and not (code[j] == '"' and (j == 0 or code[j - 1] != "\\")):
+                j -= 1
+            i = j
+        i -= 1
+    head = code[i + 1:pos]
+    return re.sub(r'"(?:[^"\\\n]|\\.)*"', lambda m: '"' + " " * (len(m.group(0)) - 2) + '"', head)
+
+
+def error_class(code, pos, names):
+    """code = blank_comments 过的全文，pos = 字面量起点，names = scan_literals 给的调用链。"""
+    base = [nm.split("::")[-1] for nm in names]
+    if any(nm in DISPLAY_CALLS for nm in base):
+        return "DISPLAY"
+    if any(nm in KEY_CALLS for nm in base):
+        return "KEY"
+    if any(nm in ERR_CALLS for nm in base):
+        return "ERROR"
+    head = statement_head(code, pos)
+    if ERR_LISTS.search(head):
+        return "ERROR"
+    depth = 0   # 深度 0 的最后一个赋值号（== != <= >= 不算）左边的名字 = 赋给谁
+    for i in range(len(head) - 1, -1, -1):
+        c = head[i]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            depth -= 1
+        elif c == "=" and depth <= 0:
+            if (i > 0 and head[i - 1] in "=!<>") or (i + 1 < len(head) and head[i + 1] == "="):
+                continue
+            m = re.search(r"([A-Za-z_]\w*)\s*(\[[^\]]*\])?$", head[:i].rstrip().rstrip("+").rstrip())
+            if not m:
+                break
+            target = m.group(1)
+            if ERR_TARGETS.match(target):
+                return "ERROR"
+            if DISPLAY_TARGETS.match(target):
+                return "DISPLAY"
+            if KEY_TARGETS.match(target):
+                return "KEY"
+            break
+    return "REVIEW"
+
+
 def check_file(path):
     text = io.open(path, encoding="utf-8-sig").read().replace("\r\n", "\n")
     bad = []
-    for line, body, names, skip_line in scan_literals(text):
+    errors_only = in_error_dir(path)   # 20260930 ZJH P6h：报错目录只查流向报错的
+    code = blank_comments(text) if errors_only else ""
+    for line, body, names, skip_line, pos in scan_literals(text, with_pos=True):
         if not has_han(body):
             continue
-        if literal_state(names, skip_line) == "bare":
-            bad.append((line, body))
+        if literal_state(names, skip_line) != "bare":
+            continue
+        if errors_only and error_class(code, pos, names) != "ERROR":
+            continue
+        bad.append((line, body))
     return bad
 
 
@@ -294,7 +442,8 @@ def block_owners(text):
     return spans
 
 
-def cmd_wrap(path, ctx):
+def cmd_wrap(path, ctx, errors_only=False, also_lines=()):
+    """errors_only（20260930 ZJH P6h，wrap-errors）：只包 error_class 判为 ERROR 的，另加 also_lines 点名的行（人工核过的 REVIEW）。"""
     ap = os.path.join(ROOT, path) if not os.path.isabs(path) else path
     if skipped_path(ap):
         out("%s：整个文件不迁（SKIP_PATHS），包 0 处" % os.path.relpath(ap, ROOT))
@@ -307,6 +456,7 @@ def cmd_wrap(path, ctx):
     qclasses = qobject_classes(ap)
     spans = block_owners(text)
     lines = text.split("\n")
+    code = blank_comments(text) if errors_only else ""
     # 逐个找 QStringLiteral("…中文…")，用 check 的词法判它是不是漏包的
     edits = []   # (位置, 旧, 新)
     for m in re.finditer(r"QStringLiteral\(", text):
@@ -323,6 +473,9 @@ def cmd_wrap(path, ctx):
         if skip_line_of(lines[line_no - 1]):
             continue
         if literal_state(names, skip_line) != "bare":
+            continue
+        # 20260930 ZJH P6h：报错模式只包流向报错的（引号位置 = QStringLiteral( 之后第一个 "）
+        if errors_only and line_no not in also_lines and error_class(code, lit_start + lm.start(1) - 1, names) != "ERROR":
             continue
         owner = ""
         for s, e, o in spans:
@@ -401,6 +554,42 @@ def cmd_selftest():
         if part not in got:
             ok = False
             out("FAIL wrap 结果里没有 %s" % part)
+    # 20260930 ZJH P6h：报错目录里字面量的去向（error_class）与 wrap-errors 只包报错
+    err_cases = [
+        ('ctx.strError = QStringLiteral("没有输入图：%1").arg(x);', "ERROR"),
+        ('if (pErr) *pErr = QStringLiteral("越界");', "ERROR"),
+        ('ctx.strError = b ? QStringLiteral("甲")\n    : QStringLiteral("乙");', "ERROR"),
+        ('lstWhy << QStringLiteral("穴位外 %1 个").arg(n);', "ERROR"),
+        ('return fail(QStringLiteral("目标路径为空"));', "ERROR"),
+        ('s.strTip = QStringLiteral("提示");', "DISPLAY"),
+        ('v.push_back(spec("k", "标签", T::Field, "组", P::Double, 1.0));', "DISPLAY"),
+        ('ci.strName = QStringLiteral("直径");', "KEY"),
+        ('x = QStringLiteral("别的");', "REVIEW"),
+        ('if (a == QStringLiteral("比较")) f();', "REVIEW"),
+        ('t.lstEnumText = {QStringLiteral("全部"), QStringLiteral("暗→亮")};', "DISPLAY"),   # 花括号初始化不是语句边界
+        ('s.strTip = QStringLiteral("阈值 threshold=%1 时 "\n                          "续行");', "DISPLAY"),   # 句子里的 = 不是赋值号
+        ('return failConfig(QStringLiteral("缺右括号"));', "ERROR"),
+        ('m_strLoadError = QStringLiteral("文件夹不存在：%1").arg(p);', "ERROR"),
+        ('if (a) { lstWhy << x; }\nci.strName = QStringLiteral("直径");', "KEY"),   # 前一个块的 } 是语句边界
+        ('f({1, 2}, QStringLiteral("实参后面"));', "REVIEW"),
+    ]
+    for src, want in err_cases:
+        code = blank_comments(src)
+        lits = [t for t in scan_literals(src, with_pos=True) if has_han(t[1])]
+        got = error_class(code, lits[-1][4], lits[-1][2]) if lits else None
+        if got != want:
+            ok = False
+            out("FAIL error_class %r → %s（要 %s）" % (src, got, want))
+    src2 = ("namespace q {\nvoid run(Ctx& ctx) {\n    ctx.strError = QStringLiteral(\"报错\");\n    ci.strName = QStringLiteral(\"直径\");\n"
+            "    s.strTip = QStringLiteral(\"提示\");\n    x = QStringLiteral(\"人工核过\");\n    y = QStringLiteral(\"没点名\");\n}\n}\n")
+    io.open(os.path.join(tmp, "Run.cpp"), "w", encoding="utf-8").write(src2)
+    cmd_wrap(os.path.join(tmp, "Run.cpp"), "Run", errors_only=True, also_lines=(6,))
+    got2 = io.open(os.path.join(tmp, "Run.cpp"), encoding="utf-8").read()
+    for part in ['QCoreApplication::translate("Run", "报错")', 'QStringLiteral("直径")', 'QStringLiteral("提示")',
+                 'QCoreApplication::translate("Run", "人工核过")', 'QStringLiteral("没点名")']:
+        if part not in got2:
+            ok = False
+            out("FAIL wrap-errors 结果里没有 %s" % part)
     out("selftest " + ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
 
@@ -611,7 +800,16 @@ def main(argv):
     if cmd == "selftest":
         return cmd_selftest()
     if cmd == "wrap":
-        return cmd_wrap(argv[2], argv[3] if len(argv) > 3 else os.path.splitext(os.path.basename(argv[2]))[0])
+        return cmd_wrap(argv[2], argv[3] if len(argv) > 3 and not argv[3].startswith("--") else os.path.splitext(os.path.basename(argv[2]))[0])
+    if cmd == "wrap-errors":   # 20260930 ZJH P6h：wrap-errors <文件> [上下文] [--also 行,行,…]
+        rest = argv[3:]
+        also = ()
+        if "--also" in rest:
+            k = rest.index("--also")
+            also = tuple(int(x) for x in rest[k + 1].split(",") if x.strip())
+            rest = rest[:k] + rest[k + 2:]
+        ctx = rest[0] if rest else os.path.splitext(os.path.basename(argv[2]))[0]
+        return cmd_wrap(argv[2], ctx, errors_only=True, also_lines=also)
     out("认不出的子命令：" + cmd)
     return 2
 

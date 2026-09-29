@@ -8,6 +8,7 @@
 #include <limits>
 #include <string>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260904 ZJH 终审 I2：量测框被基准系推出图外时，判「业务 NG」而不是交给 HALCON 抛异常。
@@ -63,7 +64,7 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {dNaN});
     const bool bPos = m_params.mode() == QStringLiteral("pos");   // 20260910 ZJH 单边找位（measure_pos）还是边对量宽（measure_pairs）
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("CaliperTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const Rect2 roi = m_params.roi();
@@ -207,12 +208,12 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
             }
         } else if (bOutside) {
             // 20260904 ZJH 报文点名中心坐标与图幅：现场据此判断是「零件没来」还是「定位跑飞了」，不用再去翻日志里的错误码
-            ctx.strError = QStringLiteral("量测框超出图像（定位是否失败？）中心 (%1, %2)，图 %3×%4")
+            ctx.strError = QCoreApplication::translate("CaliperTool", "量测框超出图像（定位是否失败？）中心 (%1, %2)，图 %3×%4")
                                .arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(static_cast<qlonglong>(img.Width())).arg(static_cast<qlonglong>(img.Height()));
         } else {
             // 20260910 ZJH 报文分模式：单边模式下说「边对」会让现场以为参数配错了模式，白排查一轮
-            ctx.strError = bPos ? QStringLiteral("量不到边（threshold=%1）").arg(m_params.threshold())
-                                : QStringLiteral("量不到边对（threshold=%1）").arg(m_params.threshold());
+            ctx.strError = bPos ? QCoreApplication::translate("CaliperTool", "量不到边（threshold=%1）").arg(m_params.threshold())
+                                : QCoreApplication::translate("CaliperTool", "量不到边对（threshold=%1）").arg(m_params.threshold());
         }
         table.setScalar(ctx.strNode, QStringLiteral("value"), {dValue});
         abi::CheckItem item;

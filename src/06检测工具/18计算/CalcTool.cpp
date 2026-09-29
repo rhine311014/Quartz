@@ -3,6 +3,7 @@
 #include "ToolHelpers.h"   // field / listField
 #include <QMetaType>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 QVector<abi::FieldDesc> CalcTool::outputFields() const {
@@ -68,7 +69,7 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
                 continue;
             }
             if (st == expr::EvalStatus::Error) {
-                strWhy = QStringLiteral("「%1」：%2").arg(strItemName, e.toString());
+                strWhy = QCoreApplication::translate("CalcTool", "「%1」：%2").arg(strItemName, e.toString());
                 if (e.bConfig) bRuleConfig = true;   // 类型不对、多值进标量……要改规则；除以 0、缺值是这一件的数据
             } else if (v.kind == expr::ValueKind::Number) {
                 dValue = v.dNum;
@@ -77,7 +78,7 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
                 dValue = v.bVal ? 1.0 : 0.0;   // 真 = 合格（上下限不看）
                 bOk = v.bVal;
             } else {
-                strWhy = QStringLiteral("「%1」的结果要是数或真假（算出来的是文字）").arg(strItemName);
+                strWhy = QCoreApplication::translate("CalcTool", "「%1」的结果要是数或真假（算出来的是文字）").arg(strItemName);
                 bRuleConfig = true;
             }
         }
@@ -111,12 +112,12 @@ abi::ToolStatus CalcTool::run(abi::ToolContext& ctx) {
     // 20260929 ZJH 配了规则却一条都没参与（引用的节点这一件都不适用）→ 判不合格：没得判就说没得判（同判定节点的 J2）
     if (nParticipated == 0) {
         bAllOk = false;
-        lstWhy << QStringLiteral("规则引用的节点这一件都不适用（条件没放行），没有可判的项");
+        lstWhy << QCoreApplication::translate("CalcTool", "规则引用的节点这一件都不适用（条件没放行），没有可判的项");
     }
     table.setScalar(strNode, QStringLiteral("values"), lstValues);
     table.setScalar(strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));
     table.setScalar(strNode, QLatin1String(abi::kFieldOk), {bAllOk});
-    if (!lstWhy.isEmpty()) ctx.strError = lstWhy.join(QStringLiteral("；"));
+    if (!lstWhy.isEmpty()) ctx.strError = lstWhy.join(QCoreApplication::translate("CalcTool", "；"));
     return bConfig ? abi::ToolStatus::ConfigError : abi::ToolStatus::Ok;   // 不通过是业务结果，不是故障；写错的规则才是配置错
 }
 

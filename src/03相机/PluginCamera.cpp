@@ -10,6 +10,7 @@
 #include <QMetaType>
 #include <QVariant>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 namespace {
@@ -99,8 +100,8 @@ QVector<CameraInfo> PluginCamera::enumerate() {
 }
 
 bool PluginCamera::open(const QString& strSerial, QString* pErr) {
-    if (!m_pVt) { if (pErr) *pErr = QStringLiteral("vtable 为空"); return false; }
-    if (!m_h)   { if (pErr) *pErr = QStringLiteral("插件实例创建失败"); return false; }   // 20260904 ZJH 构造时 create() 就失败了，见构造函数注释
+    if (!m_pVt) { if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "vtable 为空"); return false; }
+    if (!m_h)   { if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "插件实例创建失败"); return false; }   // 20260904 ZJH 构造时 create() 就失败了，见构造函数注释
     if (m_bOpen.load()) return true;   // 20260904 ZJH 幂等：已经打开直接成功，与 SimCamera::open() 同款约定
 
     // ① 填 m_hostApi：pUser 指向 this，四个函数指针指向本类的静态转发函数。插件会在 open() 内部把这份结构体
@@ -156,7 +157,7 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     const qint64 nFromPlugin  = m_pVt->payloadSize ? m_pVt->payloadSize(m_h) : -1;
     const qint64 nNeedBytes   = std::max<qint64>(nFromPlugin, nHintBytes);   // 20260904 ZJH 取大者：防的是插件 payloadSize() 比它自己上报的 Width/Height 算出来的还小（对下游是同一类风险：块不够大）
     if (nNeedBytes <= 0) {
-        if (pErr) *pErr = QStringLiteral("无法确定帧大小：payloadSize=%1，Width×Height=%2").arg(nFromPlugin).arg(nHintBytes);
+        if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "无法确定帧大小：payloadSize=%1，Width×Height=%2").arg(nFromPlugin).arg(nHintBytes);
         if (m_pVt->close) m_pVt->close(m_h);   // 20260904 ZJH 插件那侧②已经成功 open，本函数接下来要返回 false——不回滚的话插件真身处于「已打开」而 m_bOpen 是假，isConnected() 直接问插件会照实答「已连接」，两边真相对不上；重试 open() 时还会对着已开的句柄再 open 一次（真 SDK 上未定义行为）
         return false;
     }
@@ -177,7 +178,7 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     } else {
         const foundation::BlockPoolStats st = m_pPool->stats();
         if (st.nBlockBytes < nNeedSz) {
-            if (pErr) *pErr = QStringLiteral("池块 %1 字节装不下新的 %2 字节：池只能 init 一次，换分辨率请重建相机对象")
+            if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "池块 %1 字节装不下新的 %2 字节：池只能 init 一次，换分辨率请重建相机对象")
                                   .arg(static_cast<qulonglong>(st.nBlockBytes)).arg(static_cast<qulonglong>(nNeedSz));
             if (m_pVt->close) m_pVt->close(m_h);   // 20260904 ZJH 回滚插件的打开状态，理由同④的失败分支
             return false;
@@ -600,11 +601,11 @@ namespace quartz::vision {
 // 只在控制线程调（与 setFeature / getFeature 同一条线程契约）；缓冲不够时按插件报的字节数重试一次
 bool PluginCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const {
     if (!m_bV11 || !m_pVt || !m_pVt->getFeatureInfo) {   // 1.0 插件：函数表里根本没有这个函数
-        if (pErr) *pErr = QStringLiteral("相机插件接口是 1.0，不提供参数描述");
+        if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "相机插件接口是 1.0，不提供参数描述");
         return false;
     }
     if (!m_bOpen.load() || !m_h) {
-        if (pErr) *pErr = QStringLiteral("相机未打开");
+        if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "相机未打开");
         return false;
     }
     const QByteArray baName = strName.toUtf8();
@@ -615,8 +616,8 @@ bool PluginCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QStrin
         nRc = m_pVt->getFeatureInfo(m_h, baName.constData(), vecBuf.data(), static_cast<int>(vecBuf.size()));
     }
     if (nRc != 0) {
-        if (pErr) *pErr = nRc == 3 ? QStringLiteral("相机没有参数 %1").arg(strName)
-                                   : QStringLiteral("读参数 %1 的描述失败（返回码 %2）").arg(strName).arg(nRc);
+        if (pErr) *pErr = nRc == 3 ? QCoreApplication::translate("PluginCamera", "相机没有参数 %1").arg(strName)
+                                   : QCoreApplication::translate("PluginCamera", "读参数 %1 的描述失败（返回码 %2）").arg(strName).arg(nRc);
         return false;
     }
     FeatureInfo fi;

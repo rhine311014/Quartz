@@ -2,6 +2,4414 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="zh_CN">
     <context>
+        <name>AsciiTemplate</name>
+        <message>
+            <source>ASCII 模板协议不支持字读写，请用发送结果节点</source>
+            <translation>The ASCII template protocol does not support word read/write; use the Send Result node</translation>
+        </message>
+    </context>
+    <context>
+        <name>BarCodeParams</name>
+        <message>
+            <source>element_size_max=%1 小于 element_size_min=%2；请同时调高 elementSizeMax（缺省 8.0）</source>
+            <translation>element_size_max=%1 is less than element_size_min=%2; raise elementSizeMax as well (default 8.0)</translation>
+        </message>
+        <message>
+            <source>未知码制：%1</source>
+            <translation>Unknown code type: %1</translation>
+        </message>
+        <message>
+            <source>码文正则不合法：%1（位置 %2）</source>
+            <translation>Invalid "Text regex": %1 (at position %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>BarCodeTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>BinarizeParams</name>
+        <message>
+            <source>灰度区间：下限（%1）必须小于上限（%2），否则一个前景像素都取不到</source>
+            <translation>"Gray range": "Min gray level" (%1) must be less than "Max gray level" (%2), otherwise no pixel is taken as foreground</translation>
+        </message>
+    </context>
+    <context>
+        <name>BinarizeTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>BlobParams</name>
+        <message>
+            <source>掩码尺寸 maskSize=%1 须为奇数：mean_image / var_threshold 的掩码要有唯一的中心像素，偶数会让结果整体偏移半个像素</source>
+            <translation>"Mask size" maskSize=%1 must be odd: the mean_image / var_threshold mask needs a unique center pixel; an even size shifts the whole result by half a pixel</translation>
+        </message>
+        <message>
+            <source>各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1</source>
+            <translation>"Max anisometry" anisometryMax=%1 is invalid: this feature is always ≥ 1, so the limit can only be 0 (turns this filter off) or ≥ 1</translation>
+        </message>
+    </context>
+    <context>
+        <name>BlobTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalcRules</name>
+        <message>
+            <source>规则不是合法的 JSON：%1（第 %2 个字符附近）</source>
+            <translation>The rules are not valid JSON: %1 (near character %2)</translation>
+        </message>
+        <message>
+            <source>规则要写成 JSON 数组：[ {"name": …, "expr": …}, … ]</source>
+            <translation>The rules must be a JSON array: [ {"name": …, "expr": …}, … ]</translation>
+        </message>
+        <message>
+            <source>第 %1 条规则</source>
+            <translation>Rule %1</translation>
+        </message>
+        <message>
+            <source>要写成 {"name": …, "expr": …}</source>
+            <translation>Must be written as {"name": …, "expr": …}</translation>
+        </message>
+        <message>
+            <source>%1要写成 {"name": …, "expr": …}</source>
+            <translation>%1: must be written as {"name": …, "expr": …}</translation>
+        </message>
+        <message>
+            <source>缺名字（name）</source>
+            <translation>Missing name (name)</translation>
+        </message>
+        <message>
+            <source>名字「%1」与前面的重复</source>
+            <translation>The name "%1" is already used by an earlier rule</translation>
+        </message>
+        <message>
+            <source>级别只认 NG / Warn（写的是「%1」）</source>
+            <translation>Level must be NG or Warn (got "%1")</translation>
+        </message>
+        <message>
+            <source>下限（min）要是数</source>
+            <translation>Lower limit (min) must be a number</translation>
+        </message>
+        <message>
+            <source>上限（max）要是数</source>
+            <translation>Upper limit (max) must be a number</translation>
+        </message>
+        <message>
+            <source>下限 %1 大于上限 %2</source>
+            <translation>Lower limit %1 is greater than upper limit %2</translation>
+        </message>
+        <message>
+            <source>缺表达式（expr）</source>
+            <translation>Missing expression (expr)</translation>
+        </message>
+        <message>
+            <source>表达式%1</source>
+            <translation>Expression at %1</translation>
+        </message>
+        <message>
+            <source>%1%2：%3</source>
+            <translation>%1 %2: %3</translation>
+        </message>
+        <message>
+            <source>「%1」</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>CalcTool</name>
+        <message>
+            <source>「%1」：%2</source>
+            <translation>"%1": %2</translation>
+        </message>
+        <message>
+            <source>「%1」的结果要是数或真假（算出来的是文字）</source>
+            <translation>The result of "%1" must be a number or true/false (it evaluated to text)</translation>
+        </message>
+        <message>
+            <source>规则引用的节点这一件都不适用（条件没放行），没有可判的项</source>
+            <translation>None of the nodes the rules reference apply to this part (the condition did not let it through), so there is nothing to judge</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibCodedBoard</name>
+        <message>
+            <source>格距必须是正数，收到 %1 mm</source>
+            <translation>The cell pitch must be positive; got %1 mm</translation>
+        </message>
+        <message>
+            <source>只解出 %1 个码（至少要 2 个才定得出板的姿态）：检查码是否在视野内、是否过曝或离焦</source>
+            <translation>Only %1 codes decoded (at least 2 are needed to fix the board pose): check that the codes are in the field of view and not overexposed or out of focus</translation>
+        </message>
+        <message>
+            <source>%1 个码拟不出板的姿态（多半是码全挤在一条线上）</source>
+            <translation>Cannot fit the board pose from %1 codes (most likely all the codes lie on one line)</translation>
+        </message>
+        <message>
+            <source>只找到 %1 个角点：图可能离焦、过曝，或者根本不是棋盘格</source>
+            <translation>Only %1 corners found: the image may be out of focus or overexposed, or it is not a chessboard at all</translation>
+        </message>
+        <message>
+            <source>%1 个角点没有一个落在格点上：码与棋盘格对不上，多半是格距填错了（现填 %2 mm）</source>
+            <translation>None of the %1 corners falls on a grid point: the codes do not match the chessboard; most likely the cell pitch is wrong (currently %2 mm)</translation>
+        </message>
+        <message>
+            <source>把网格加密一倍能多收出 %1 个格点（%2 → %3）：说明填写的格距 %4 mm 比真实格距至少大了一倍。码内容里带了单位，这个错会让每个读数都偏半格而毫无提示——把格距改成 %5 mm 再试</source>
+            <translation>Halving the grid spacing picks up %1 more grid points (%2 → %3): the entered cell pitch of %4 mm is at least twice the real pitch. The code content carries units, so this error would shift every reading by half a cell without any warning — change the cell pitch to %5 mm and try again</translation>
+        </message>
+        <message>
+            <source>把网格放粗一倍仍能收到 %1 个格点（整格 %2 个）：说明填写的格距 %3 mm 比真实格距至少小了一倍。这个错不会让读数偏，但会把噪声当成格点收进来——把格距改成 %4 mm 再试</source>
+            <translation>Doubling the grid spacing still picks up %1 grid points (%2 at full spacing): the entered cell pitch of %3 mm is at most half the real pitch. This error does not bias the readings, but it takes noise in as grid points — change the cell pitch to %4 mm and try again</translation>
+        </message>
+        <message>
+            <source>解出 %1 个码、%2 个角点（原始 %3 个），实测格距 %4 px，模块窗口第 %5 档，吸附残差 RMS %6 µm</source>
+            <translation>Decoded %1 codes and %2 corners (%3 raw), measured cell pitch %4 px, module-size window %5, snap residual RMS %6 µm</translation>
+        </message>
+        <message>
+            <source>；格距自检 整格 %1 / 半格 %2 / 双格 %3</source>
+            <translation>; pitch self-check: full %1 / half %2 / double %3</translation>
+        </message>
+        <message>
+            <source>编码板检测失败：%1</source>
+            <translation>Coded board detection failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibPointSession</name>
+        <message>
+            <source>手输</source>
+            <translation>manual entry</translation>
+        </message>
+        <message>
+            <source>上游节点</source>
+            <translation>the upstream node</translation>
+        </message>
+        <message>
+            <source>通信读回</source>
+            <translation>communication readback</translation>
+        </message>
+        <message>
+            <source>未知</source>
+            <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>点号 %1 超出范围（共 %2 个点）</source>
+            <translation>Point index %1 is out of range (%2 points in total)</translation>
+        </message>
+        <message>
+            <source>第 %1 个点含非有限数</source>
+            <translation>Point %1 contains a non-finite number</translation>
+        </message>
+        <message>
+            <source>内部错误：输出为空</source>
+            <translation>Internal error: the output is null</translation>
+        </message>
+        <message>
+            <source>%1点标定还差 %2 个点（已采 %3 个，至少要 %4 个）</source>
+            <translation>The %1 N-point calibration still needs %2 more points (%3 collected, at least %4 required)</translation>
+        </message>
+        <message>
+            <source>投影</source>
+            <translation>projective</translation>
+        </message>
+        <message>
+            <source>仿射</source>
+            <translation>affine</translation>
+        </message>
+        <message>
+            <source>这些点解不出标定：%1</source>
+            <translation>These points cannot produce a calibration: %1</translation>
+        </message>
+        <message>
+            <source>点不能排在一条直线上，也不能挤在同一小块——把平台走成一个铺开的「井」字，覆盖画面四角</source>
+            <translation>The points must not lie on one straight line or bunch up in one small area — move the stage through a spread-out 3×3 grid that covers the four corners of the image</translation>
+        </message>
+        <message>
+            <source>第 %1 个点很可能采错了（残差 %2 mm，把它排除后总残差能好 %3 倍）：像素来自%4、机械坐标来自%5——先核对机械坐标有没有输错位，再重采这一个点</source>
+            <translation>Point %1 was probably captured wrongly (residual %2 mm; excluding it improves the total residual by a factor of %3): pixels from %4, machine coordinates from %5 — first check whether the machine coordinates were mistyped, then recapture this one point</translation>
+        </message>
+        <message>
+            <source>这些点只盖住画面的 %1%%：标定在这一小块内准，一外插到画面别处就废——把平台走开，覆盖到四角</source>
+            <translation>These points cover only %1%% of the image: the calibration is accurate inside this small area but useless once extrapolated to the rest of the image — move the stage further out so the points cover the four corners</translation>
+        </message>
+        <message>
+            <source>%1 个点，残差 RMS %2 mm、最大 %3 mm，可以保存</source>
+            <translation>%1 points, residual RMS %2 mm, max %3 mm; ready to save</translation>
+        </message>
+        <message>
+            <source>%1 个点，残差 RMS %2 mm、最大 %3 mm；有 %4 条建议待处理</source>
+            <translation>%1 points, residual RMS %2 mm, max %3 mm; %4 suggestions to deal with</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibQuality</name>
+        <message>
+            <source>焦距</source>
+            <translation>Focal length</translation>
+        </message>
+        <message>
+            <source>放大倍率</source>
+            <translation>Magnification</translation>
+        </message>
+        <message>
+            <source>畸变系数 κ</source>
+            <translation>Distortion coefficient κ</translation>
+        </message>
+        <message>
+            <source>径向畸变 K1</source>
+            <translation>Radial distortion K1</translation>
+        </message>
+        <message>
+            <source>径向畸变 K2</source>
+            <translation>Radial distortion K2</translation>
+        </message>
+        <message>
+            <source>径向畸变 K3</source>
+            <translation>Radial distortion K3</translation>
+        </message>
+        <message>
+            <source>切向畸变 P1</source>
+            <translation>Tangential distortion P1</translation>
+        </message>
+        <message>
+            <source>切向畸变 P2</source>
+            <translation>Tangential distortion P2</translation>
+        </message>
+        <message>
+            <source>像面距</source>
+            <translation>Image plane distance</translation>
+        </message>
+        <message>
+            <source>像面倾角</source>
+            <translation>Image plane tilt</translation>
+        </message>
+        <message>
+            <source>像面旋转角</source>
+            <translation>Image plane rotation</translation>
+        </message>
+        <message>
+            <source>像元宽 Sx</source>
+            <translation>Pixel width Sx</translation>
+        </message>
+        <message>
+            <source>像元高 Sy</source>
+            <translation>Pixel height Sy</translation>
+        </message>
+        <message>
+            <source>主点列 Cx</source>
+            <translation>Principal point column Cx</translation>
+        </message>
+        <message>
+            <source>主点行 Cy</source>
+            <translation>Principal point row Cy</translation>
+        </message>
+        <message>
+            <source>图宽</source>
+            <translation>Image width</translation>
+        </message>
+        <message>
+            <source>图高</source>
+            <translation>Image height</translation>
+        </message>
+        <message>
+            <source>未知参数</source>
+            <translation>Unknown parameter</translation>
+        </message>
+        <message>
+            <source>未知镜头型号：%1</source>
+            <translation>Unknown lens model: %1</translation>
+        </message>
+        <message>
+            <source>图像尺寸非法 %1×%2</source>
+            <translation>Invalid image size %1×%2</translation>
+        </message>
+        <message>
+            <source>没有可评估的姿态</source>
+            <translation>No poses to evaluate</translation>
+        </message>
+        <message>
+            <source>内参格式不认识（长度 %1）</source>
+            <translation>Unrecognized intrinsics format (length %1)</translation>
+        </message>
+        <message>
+            <source>型号 %1 应有 %2 个内参，实得数值 %3 个、标准差 %4 个（标准差应为 %2 或 %5 个）</source>
+            <translation>Lens model %1 should have %2 intrinsic parameters, but got %3 values and %4 standard deviations (there should be %2 or %5 standard deviations)</translation>
+        </message>
+        <message>
+            <source>重投影误差 %1 px 远超经验值 0.1 px：先确认板描述文件与手上这块板确实是同一规格，再看图是否清晰、有无反光</source>
+            <translation>Reprojection error %1 px is far above the rule-of-thumb 0.1 px: first make sure the plate description file really matches the plate in hand, then check that the images are sharp and free of reflections</translation>
+        </message>
+        <message>
+            <source>所有姿态的倾角都挤在 %1° 以内：把板明显斜过来（前后左右各倾 20–30°）再补拍几张，否则焦距与工作距离在数学上分不开</source>
+            <translation>All pose tilts fall within a %1° span: tilt the plate clearly (20–30° forward, back, left and right) and take a few more images; otherwise focal length and working distance cannot be separated mathematically</translation>
+        </message>
+        <message>
+            <source>观测只盖住画面的 %1%%、四个角覆盖到 %2 个：把板挪到画面四角与边缘各拍一张，边缘的畸变现在是外插出来的，没有观测支撑</source>
+            <translation>Observations cover only %1%% of the image and reach %2 of the four corners: move the plate to each corner and edge of the image and take one image at each; the distortion at the edges is currently extrapolated, with no observations to support it</translation>
+        </message>
+        <message>
+            <source>焦距/放大倍率的相对不确定度 %1%%：它直接乘进每一个读数，增加姿态数与倾角差异是唯一有效的办法</source>
+            <translation>Relative uncertainty of focal length / magnification is %1%%: it multiplies directly into every reading, and adding poses with more varied tilts is the only effective remedy</translation>
+        </message>
+        <message>
+            <source>只有 %1 个姿态：建议拍到 10–15 张</source>
+            <translation>Only %1 poses: 10–15 images are recommended</translation>
+        </message>
+        <message>
+            <source>标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°</source>
+            <translation>Calibration usable: reprojection %1 px, %2 poses, coverage %3%%, tilt span %4°</translation>
+        </message>
+        <message>
+            <source>标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°；见下方 %5 条建议</source>
+            <translation>Calibration below standard: reprojection %1 px, %2 poses, coverage %3%%, tilt span %4°; see the %5 suggestions below</translation>
+        </message>
+        <message>
+            <source>质量评估失败：%1</source>
+            <translation>Quality assessment failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibSolver</name>
+        <message>
+            <source>内部错误：输出为空</source>
+            <translation>Internal error: the output is null</translation>
+        </message>
+        <message>
+            <source>比例标定：已知长度必须是有限正数</source>
+            <translation>Scale calibration: the known length must be a finite positive number</translation>
+        </message>
+        <message>
+            <source>比例标定：像素长度必须是有限正数（量到 %1，多半是这一段没量着）</source>
+            <translation>Scale calibration: the pixel length must be a finite positive number (measured %1; most likely this segment was not actually measured)</translation>
+        </message>
+        <message>
+            <source>未知镜头型号：%1</source>
+            <translation>Unknown lens model: %1</translation>
+        </message>
+        <message>
+            <source>标定板标定至少要 %1 张不同姿态的图，收到 %2 张</source>
+            <translation>Plate calibration needs at least %1 images in different poses; got %2</translation>
+        </message>
+        <message>
+            <source>标定板描述文件不存在：%1</source>
+            <translation>Plate description file not found: %1</translation>
+        </message>
+        <message>
+            <source>参考姿态序号 %1 超出范围（共 %2 张）</source>
+            <translation>Reference pose index %1 is out of range (%2 images in total)</translation>
+        </message>
+        <message>
+            <source>第一张标定图尺寸非法</source>
+            <translation>The first calibration image has an invalid size</translation>
+        </message>
+        <message>
+            <source>只在 %1 张图里找到标定板（至少要 %2 张）：检查板是否拍全、有无反光、板描述文件是否与实物一致</source>
+            <translation>The calibration plate was found in only %1 images (at least %2 needed): check that the whole plate is captured, that there are no reflections, and that the plate description file matches the actual plate</translation>
+        </message>
+        <message>
+            <source>参考姿态那张图（第 %1 张）没找到标定板，换一张作参考或重拍这一张</source>
+            <translation>The calibration plate was not found in the reference pose image (image %1): use another image as the reference, or retake this one</translation>
+        </message>
+        <message>
+            <source>标定结果的内参格式不认识（长度 %1）</source>
+            <translation>Unrecognized intrinsics format in the calibration result (length %1)</translation>
+        </message>
+        <message>
+            <source>标定失败：%1</source>
+            <translation>Calibration failed: %1</translation>
+        </message>
+        <message>
+            <source>没有标定</source>
+            <translation>Not calibrated</translation>
+        </message>
+        <message>
+            <source>标称长度必须是有限正数，收到 %1</source>
+            <translation>The nominal length must be a finite positive number; got %1</translation>
+        </message>
+        <message>
+            <source>这两个像素点映不到世界平面</source>
+            <translation>These two pixel points cannot be mapped onto the world plane</translation>
+        </message>
+        <message>
+            <source>留出法：训练张数要在 %1 到 %2 之间，收到 %3</source>
+            <translation>Hold-out: the number of training images must be between %1 and %2; got %3</translation>
+        </message>
+        <message>
+            <source>训练集标定失败：%1</source>
+            <translation>Calibration on the training set failed: %1</translation>
+        </message>
+        <message>
+            <source>留出集里一张也没找到标定板</source>
+            <translation>The calibration plate was not found in any hold-out image</translation>
+        </message>
+        <message>
+            <source>取不到标定板的标记点真值</source>
+            <translation>Cannot get the ground-truth mark positions of the calibration plate</translation>
+        </message>
+        <message>
+            <source>留出集上一个点也没能换算，给不出精度</source>
+            <translation>Not a single point in the hold-out set could be converted, so no accuracy can be given</translation>
+        </message>
+        <message>
+            <source>留出法校验失败：%1</source>
+            <translation>Hold-out verification failed: %1</translation>
+        </message>
+        <message>
+            <source>编码棋盘格标定至少要 %1 张**不同姿态**的图，收到 %2 张。一张图解不出内参——焦距与工作距离在数学上分不开</source>
+            <translation>Coded chessboard calibration needs at least %1 images in **different poses**; got %2. A single image cannot solve the intrinsics — focal length and working distance cannot be separated mathematically</translation>
+        </message>
+        <message>
+            <source>第一张图尺寸非法</source>
+            <translation>The first image has an invalid size</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>第 %1 张：%2</source>
+            <translation>Image %1: %2</translation>
+        </message>
+        <message>
+            <source>角点太少</source>
+            <translation>too few corners</translation>
+        </message>
+        <message>
+            <source>只有 %1 张图检出可用（至少要 %2 张）。%3</source>
+            <translation>Only %1 images gave usable detections (at least %2 needed). %3</translation>
+        </message>
+        <message>
+            <source>参考姿态那张图（第 %1 张）没检出板，换一张作参考</source>
+            <translation>The board was not detected in the reference pose image (image %1): use another image as the reference</translation>
+        </message>
+        <message>
+            <source>全部图加起来只看到 %1 个格点，太少</source>
+            <translation>All images together show only %1 grid points, which is too few</translation>
+        </message>
+        <message>
+            <source>编码棋盘格标定失败：%1</source>
+            <translation>Coded chessboard calibration failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibTable</name>
+        <message>
+            <source>比例标定：mm/px 必须是有限正数，收到 %1</source>
+            <translation>Scale calibration: mm/px must be a finite positive number; got %1</translation>
+        </message>
+        <message>
+            <source>%1点标定至少要 %2 个点，收到 %3 个</source>
+            <translation>The %1 N-point calibration needs at least %2 points; got %3</translation>
+        </message>
+        <message>
+            <source>投影</source>
+            <translation>projective</translation>
+        </message>
+        <message>
+            <source>仿射</source>
+            <translation>affine</translation>
+        </message>
+        <message>
+            <source>N 点标定：第 %1 个点含非有限数</source>
+            <translation>N-point calibration: point %1 contains a non-finite number</translation>
+        </message>
+        <message>
+            <source>标定板标定：未知镜头型号 %1</source>
+            <translation>Plate calibration: unknown lens model %1</translation>
+        </message>
+        <message>
+            <source>标定板标定：型号 %1 的内参应为 %2 个数，收到 %3 个</source>
+            <translation>Plate calibration: lens model %1 should have %2 intrinsic values; got %3</translation>
+        </message>
+        <message>
+            <source>标定板标定：内参含非有限数</source>
+            <translation>Plate calibration: the intrinsics contain a non-finite number</translation>
+        </message>
+        <message>
+            <source>标定板标定：位姿必须是 7 元有限数，收到 %1 元</source>
+            <translation>Plate calibration: the pose must be 7 finite numbers; got %1</translation>
+        </message>
+        <message>
+            <source>标定板标定：图像尺寸非法 %1×%2</source>
+            <translation>Plate calibration: invalid image size %1×%2</translation>
+        </message>
+        <message>
+            <source>标定模型退化：锚点 (%1, %2) 处的雅可比行列式为 0，多半是标定点共线或全部重合</source>
+            <translation>Degenerate calibration model: the Jacobian determinant at anchor (%1, %2) is 0; most likely the calibration points are collinear or all coincide</translation>
+        </message>
+        <message>
+            <source>标定模型构造失败：%1</source>
+            <translation>Failed to build the calibration model: %1</translation>
+        </message>
+        <message>
+            <source>标定板标定：整幅图上只有 %1 个点映射成功，无法拟一阶近似</source>
+            <translation>Plate calibration: only %1 points across the whole image mapped successfully, so no first-order approximation can be fitted</translation>
+        </message>
+        <message>
+            <source>标定板标定：一阶近似拟合失败：%1</source>
+            <translation>Plate calibration: fitting the first-order approximation failed: %1</translation>
+        </message>
+        <message>
+            <source>标定文件写不了：%1（%2）</source>
+            <translation>Cannot open the calibration file for writing: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>标定文件写入失败：%1</source>
+            <translation>Writing the calibration file failed: %1</translation>
+        </message>
+        <message>
+            <source>标定文件提交失败：%1（%2）</source>
+            <translation>Committing the calibration file failed: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>CaliperArrayParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×搜索半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × "Search half-length" (currently %2)</translation>
+        </message>
+        <message>
+            <source>单边模式不支持 *_strongest（当前边极性 %1）：measure_pos 只认 all/positive/negative</source>
+            <translation>"Single edge position" mode does not support *_strongest ("Edge polarity" is %1): measure_pos accepts only all/positive/negative</translation>
+        </message>
+        <message>
+            <source>路径两端点重合（(%1, %2)）：方向没有定义，N 个卡尺会全挤在一点</source>
+            <translation>The two path endpoints coincide ((%1, %2)): the direction is undefined, and all N calipers would pile up at one point</translation>
+        </message>
+        <message>
+            <source>圆弧起止角相等（都是 %1°）：所有卡尺会重合在一处；整圈请填 0 与 360</source>
+            <translation>"Start angle" and "End angle" of the arc are equal (both %1°): all calipers would land on the same spot; for a full circle enter 0 and 360</translation>
+        </message>
+    </context>
+    <context>
+        <name>CaliperArrayTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>路径经基准变换后退化成一点：基准矩阵可能是奇异的</source>
+            <translation>The path collapsed to a point after the base transform: the base matrix may be singular</translation>
+        </message>
+        <message>
+            <source>%1 个卡尺一处也没量到（threshold=%2）：检查阈值、搜索半长与路径位置</source>
+            <translation>None of the %1 calipers measured anything (threshold=%2): check "Min edge amplitude", "Search half-length" and the path position</translation>
+        </message>
+        <message>
+            <source>阵列不合格：量到 %1/%2，最小 %3、最大 %4、极差 %5</source>
+            <translation>Array NG: %1/%2 measured, min %3, max %4, range %5</translation>
+        </message>
+    </context>
+    <context>
+        <name>CaliperParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × the measure half-length (currently %2)</translation>
+        </message>
+        <message>
+            <source>单边模式不支持 *_strongest（当前边极性 %1）：measure_pos 只认 all/positive/negative</source>
+            <translation>"Single edge position" mode does not support *_strongest ("Edge polarity" is %1): measure_pos accepts only all/positive/negative</translation>
+        </message>
+    </context>
+    <context>
+        <name>CaliperTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>量测框超出图像（定位是否失败？）中心 (%1, %2)，图 %3×%4</source>
+            <translation>The measure rectangle extends outside the image (did locating fail?): center (%1, %2), image %3×%4</translation>
+        </message>
+        <message>
+            <source>量不到边（threshold=%1）</source>
+            <translation>No edge found (threshold=%1)</translation>
+        </message>
+        <message>
+            <source>量不到边对（threshold=%1）</source>
+            <translation>No edge pair found (threshold=%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>CameraSpec</name>
+        <message>
+            <source>features.%1 必须是字符串/数字/布尔</source>
+            <translation>features.%1 must be a string, number or boolean</translation>
+        </message>
+        <message>
+            <source>pOut 为空</source>
+            <translation>pOut is null</translation>
+        </message>
+        <message>
+            <source>brand 必须是字符串</source>
+            <translation>brand must be a string</translation>
+        </message>
+        <message>
+            <source>serial 必须是字符串</source>
+            <translation>serial must be a string</translation>
+        </message>
+        <message>
+            <source>triggerLine 必须是字符串</source>
+            <translation>triggerLine must be a string</translation>
+        </message>
+        <message>
+            <source>%1 必须是字符串</source>
+            <translation>%1 must be a string</translation>
+        </message>
+        <message>
+            <source>poolBlocks 必须在 [1,64]，当前 %1</source>
+            <translation>poolBlocks must be within [1,64] (currently %1)</translation>
+        </message>
+        <message>
+            <source>expectedFps 不能为负或非数值</source>
+            <translation>expectedFps cannot be negative or non-numeric</translation>
+        </message>
+        <message>
+            <source>features 必须是对象</source>
+            <translation>features must be an object</translation>
+        </message>
+    </context>
+    <context>
+        <name>CameraSupervisor</name>
+        <message>
+            <source>判定掉线</source>
+            <translation>detected as disconnected</translation>
+        </message>
+    </context>
+    <context>
+        <name>CavityAssign</name>
+        <message>
+            <source>未找到（minScore=%1）</source>
+            <translation>Not found (minScore=%1)</translation>
+        </message>
+        <message>
+            <source>穴位里一个件都没有，没有分数可评</source>
+            <translation>No part is in any cavity, so there is no score to judge</translation>
+        </message>
+        <message>
+            <source>空：%1 号</source>
+            <translation>Empty cavities: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>%1 号穴有 %2 个</source>
+            <translation>Cavity %1 has %2 parts</translation>
+        </message>
+        <message>
+            <source>穴位外 %1 个</source>
+            <translation>%1 not in any cavity</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>%1 空</source>
+            <translation>%1 empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>CheckItem</name>
+        <message>
+            <source>%1 号穴</source>
+            <translation>cavity %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>ColorExtractParams</name>
+        <message>
+            <source>颜色容差为 0 且要二值输出：只有与参考色逐字节相同的像素才算选中，实拍图上几乎恒为空。先填 60 试</source>
+            <translation>"Color tolerance" is 0 while "Output binary selection image" is on: only pixels byte-for-byte identical to the reference color are selected, which on real images is almost always none. Try 60 first</translation>
+        </message>
+    </context>
+    <context>
+        <name>ColorExtractTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>输入不是彩色图（只有 %1 个通道）：颜色提取要三通道 RGB 图。请把上游换成彩色相机/彩色图，或者去掉中间那些转灰度的节点</source>
+            <translation>The input is not a color image (channels: %1): Color Extract needs a 3-channel RGB image. Switch the upstream to a color camera / color image, or remove the grayscale-conversion nodes in between</translation>
+        </message>
+    </context>
+    <context>
+        <name>CommConfig</name>
+        <message>
+            <source>通道 %1：protocol.checksum 不认识「%2」，只接受 none / bcc / crc16</source>
+            <translation>Channel %1: unknown protocol.checksum "%2"; only none / bcc / crc16 are accepted</translation>
+        </message>
+        <message>
+            <source>comm.channels 必须是数组</source>
+            <translation>comm.channels must be an array</translation>
+        </message>
+        <message>
+            <source>comm.channels[%1] 必须是对象</source>
+            <translation>comm.channels[%1] must be an object</translation>
+        </message>
+        <message>
+            <source>comm.channels[%1] 缺少 name</source>
+            <translation>comm.channels[%1] is missing name</translation>
+        </message>
+        <message>
+            <source>通道 %1：名字重复</source>
+            <translation>Channel %1: duplicate name</translation>
+        </message>
+        <message>
+            <source>通道 %1：kind 不认识「%2」，只接受 master / slave</source>
+            <translation>Channel %1: unknown kind "%2"; only master / slave are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial</source>
+            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：从站必须用 tcpServer 传输，收到「%2」</source>
+            <translation>Channel %1: slaves must use the tcpServer transport, got "%2"</translation>
+        </message>
+        <message>
+            <source>通道 %1：serial 传输的 transport.port 要填串口名（如 COM3），不是数字端口</source>
+            <translation>Channel %1: for the serial transport, transport.port must be a serial port name (such as COM3), not a numeric port</translation>
+        </message>
+        <message>
+            <source>通道 %1：波特率 %2 非法</source>
+            <translation>Channel %1: invalid baud rate %2</translation>
+        </message>
+        <message>
+            <source>通道 %1：数据位 %2 越界，只接受 5–8</source>
+            <translation>Channel %1: data bits %2 out of range; only 5–8 are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：校验位「%2」不认识，只接受 none / even / odd</source>
+            <translation>Channel %1: unknown parity "%2"; only none / even / odd are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：停止位「%2」不认识，只接受 1 / 1.5 / 2</source>
+            <translation>Channel %1: unknown stop bits "%2"; only 1 / 1.5 / 2 are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：流控「%2」不认识，只接受 none / hardware / software</source>
+            <translation>Channel %1: unknown flow control "%2"; only none / hardware / software are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：tcpClient 传输缺少 transport.host</source>
+            <translation>Channel %1: the tcpClient transport is missing transport.host</translation>
+        </message>
+        <message>
+            <source>通道 %1：transport.port 为 %2，应在 %3–65535</source>
+            <translation>Channel %1: transport.port is %2; it must be within %3–65535</translation>
+        </message>
+        <message>
+            <source>通道 %1：protocol.type 不认识「%2」，只接受 modbusTcp / modbusRtu / mc3e / pcLink / ascii</source>
+            <translation>Channel %1: unknown protocol.type "%2"; only modbusTcp / modbusRtu / mc3e / pcLink / ascii are accepted</translation>
+        </message>
+        <message>
+            <source>通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」</source>
+            <translation>Channel %1: slave channels currently support only the modbusTcp protocol, got "%2"</translation>
+        </message>
+        <message>
+            <source>通道 %1：protocol.unitId 为 %2，应在 0–255</source>
+            <translation>Channel %1: protocol.unitId is %2; it must be within 0–255</translation>
+        </message>
+    </context>
+    <context>
+        <name>CommDryRun</name>
+        <message>
+            <source>通道 %1：协议「%2」无法实例化</source>
+            <translation>Channel %1: protocol "%2" cannot be instantiated</translation>
+        </message>
+        <message>
+            <source>方案 comm 段有误：%1</source>
+            <translation>The recipe's comm section is wrong: %1</translation>
+        </message>
+        <message>
+            <source>从站通道：试跑不开监听（PLC 读写的是产线进程里的映像）</source>
+            <translation>slave channel: trial runs do not start listening (the PLC reads and writes the register image held by the production process)</translation>
+        </message>
+        <message>
+            <source>监听型主站通道：试跑不开监听（会与产线抢端口）</source>
+            <translation>listening master channel: trial runs do not start listening (it would compete with the production line for the port)</translation>
+        </message>
+    </context>
+    <context>
+        <name>CommPool</name>
+        <message>
+            <source>通道 %1 不存在：本方案的 comm 段没有定义任何通道</source>
+            <translation>Channel %1 does not exist: the comm section of this recipe defines no channels</translation>
+        </message>
+        <message>
+            <source>通道 %1 不存在，本方案有：%2</source>
+            <translation>Channel %1 does not exist; this recipe has: %2</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>通道 %1：协议「%2」无法实例化</source>
+            <translation>Channel %1: protocol "%2" cannot be instantiated</translation>
+        </message>
+        <message>
+            <source>未知通道类型</source>
+            <translation>Unknown channel type</translation>
+        </message>
+    </context>
+    <context>
+        <name>ConditionTool</name>
+        <message>
+            <source>没选条件源（要写成「节点.字段」，例如「形状匹配.templateName」）</source>
+            <translation>"Condition source" is not set (write it as "node.field", e.g. "Shape Match.templateName")</translation>
+        </message>
+        <message>
+            <source>比较值没填</source>
+            <translation>"Compare value" is empty</translation>
+        </message>
+        <message>
+            <source>条件源「%1」这一件没有值——字段名写错了，或者「%2」不输出这个字段</source>
+            <translation>Condition source "%1" has no value for this part — the field name is wrong, or "%2" does not output this field</translation>
+        </message>
+        <message>
+            <source>条件源「%1」这一件只有 %2 个值，取不到第 %3 个</source>
+            <translation>Condition source "%1" has only %2 value(s) for this part, so there is no value %3</translation>
+        </message>
+        <message>
+            <source>条件源的值「%1」不是真 / 假——文字请用「等于」比较</source>
+            <translation>The condition source value "%1" is not true/false — compare text with "equals"</translation>
+        </message>
+    </context>
+    <context>
+        <name>ContourDefectParams</name>
+        <message>
+            <source>形状「%1」不支持拟合算法「%2」，可选：%3。HALCON 的稳健算法名三种形状各不相同：直线 tukey/huber、圆 atukey/geotukey、椭圆 ftukey/geotukey</source>
+            <translation>Shape "%1" does not support the fit algorithm "%2"; available: %3. The HALCON robust algorithm names differ by shape: line tukey/huber, circle atukey/geotukey, ellipse ftukey/geotukey</translation>
+        </message>
+        <message>
+            <source>提边高阈值 %1 必须大于低阈值 %2：canny 的滞后阈值，高的决定起点、低的决定跟多远</source>
+            <translation>"Edge high threshold" (%1) must be greater than "Edge low threshold" (%2): they are canny hysteresis thresholds; the high one decides where an edge starts, the low one how far it is followed</translation>
+        </message>
+    </context>
+    <context>
+        <name>ContourDefectTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>检测区域中心 (%1, %2) 被基准推出图外</source>
+            <translation>The inspection region center (%1, %2) was pushed outside the image by the base</translation>
+        </message>
+        <message>
+            <source>区域内提不到够长的轮廓（最短轮廓 %1 px）：检查提边阈值与区域位置</source>
+            <translation>No sufficiently long contour in the region ("Min contour length" %1 px): check the edge thresholds and the region position</translation>
+        </message>
+        <message>
+            <source>轮廓点太少（%1 个），拟合不了</source>
+            <translation>Too few contour points (%1) to fit</translation>
+        </message>
+        <message>
+            <source>椭圆拟合失败（半轴 %1 / %2）：轮廓点不足或不成椭圆</source>
+            <translation>Ellipse fit failed (semi-axes %1 / %2): not enough contour points, or the contour is not elliptical</translation>
+        </message>
+        <message>
+            <source>轮廓有缺陷：%1 处，毛刺 %2、缺口 %3、最长 %4</source>
+            <translation>Contour defects: %1; max burr %2, max notch %3, longest %4</translation>
+        </message>
+    </context>
+    <context>
+        <name>DataCodeParams</name>
+        <message>
+            <source>未知二维码类型：%1</source>
+            <translation>Unknown 2D code type: %1</translation>
+        </message>
+        <message>
+            <source>码文正则不合法：%1（位置 %2）</source>
+            <translation>Invalid "Text regex": %1 (at position %2)</translation>
+        </message>
+        <message>
+            <source>module_size_max=%1 小于 module_size_min=%2</source>
+            <translation>module_size_max=%1 is less than module_size_min=%2</translation>
+        </message>
+        <message>
+            <source>symbol_size_max=%1 小于 symbol_size_min=%2</source>
+            <translation>symbol_size_max=%1 is less than symbol_size_min=%2</translation>
+        </message>
+    </context>
+    <context>
+        <name>DataCodeTool</name>
+        <message>
+            <source>参数 %1 对码制 %2 不可用：%3</source>
+            <translation>Parameter %1 is not available for code type %2: %3</translation>
+        </message>
+        <message>
+            <source>建立 %1 模型失败：%2</source>
+            <translation>Failed to create the %1 model: %2</translation>
+        </message>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>DeblurTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>去模糊没有产出图像</source>
+            <translation>Deblur produced no image</translation>
+        </message>
+        <message>
+            <source>去模糊失败：%1</source>
+            <translation>Deblur failed: %1</translation>
+        </message>
+        <message>
+            <source>去模糊失败：未知异常</source>
+            <translation>Deblur failed: unknown exception</translation>
+        </message>
+    </context>
+    <context>
+        <name>DeformableMatchParams</name>
+        <message>
+            <source>模型区域太小（%1×%2）：至少 16×16</source>
+            <translation>"Model region" is too small (%1×%2): it must be at least 16×16</translation>
+        </message>
+        <message>
+            <source>scaleMax（%1）不能小于 scaleMin（%2）</source>
+            <translation>scaleMax (%1) cannot be less than scaleMin (%2)</translation>
+        </message>
+        <message>
+            <source>scaleColMax（%1）不能小于 scaleColMin（%2）</source>
+            <translation>scaleColMax (%1) cannot be less than scaleColMin (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>DeformableMatchTool</name>
+        <message>
+            <source>refImage 为空，无法训练</source>
+            <translation>refImage is empty; cannot train</translation>
+        </message>
+        <message>
+            <source>训练失败：%1</source>
+            <translation>Training failed: %1</translation>
+        </message>
+        <message>
+            <source>写模型文件失败：%1</source>
+            <translation>Failed to write the model file: %1</translation>
+        </message>
+        <message>
+            <source>写模型元数据失败：%1</source>
+            <translation>Failed to write the model metadata: %1</translation>
+        </message>
+        <message>
+            <source>提交模型文件失败：%1</source>
+            <translation>Failed to commit the model file: %1</translation>
+        </message>
+        <message>
+            <source>模型文件不存在：%1</source>
+            <translation>Model file not found: %1</translation>
+        </message>
+        <message>
+            <source>读不了元数据：%1</source>
+            <translation>Cannot read the metadata: %1</translation>
+        </message>
+        <message>
+            <source>模型文件是按「%1」模式训的，当前模式是「%2」，请重训</source>
+            <translation>The model file was trained in "%1" mode, but the current mode is "%2"; retrain</translation>
+        </message>
+        <message>
+            <source>读模型失败：%1</source>
+            <translation>Failed to read the model: %1</translation>
+        </message>
+        <message>
+            <source>trainRequest 递增了但 refImage 为空，无法训练</source>
+            <translation>trainRequest was incremented but refImage is empty; cannot train</translation>
+        </message>
+        <message>
+            <source>未训练：模式/模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训</source>
+            <translation>Not trained: the mode / model region / model parameters changed and there is no reference image to retrain from — set refImage, or increment trainRequest to retrain</translation>
+        </message>
+        <message>
+            <source>未训练：没有模型文件也没有参考图</source>
+            <translation>Not trained: no model file and no reference image</translation>
+        </message>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>穴位容差 %1 大于相邻穴间距的一半，按 %2 算</source>
+            <translation>Cavity tolerance %1 is more than half the spacing between neighbouring cavities; using %2</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>EdgeImageParams</name>
+        <message>
+            <source>Canny 低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的边</source>
+            <translation>"Canny low threshold" (%1) cannot be higher than "Canny high threshold" (%2): hysteresis needs the high threshold on top, otherwise broken edges cannot be joined</translation>
+        </message>
+    </context>
+    <context>
+        <name>EdgeImageTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>EdofParams</name>
+        <message>
+            <source>景深融合至少要 2 个对焦层，现在只列了 %1 个图键</source>
+            <translation>Focus Stacking needs at least 2 focus layers, but "Input image keys" lists only %1</translation>
+        </message>
+        <message>
+            <source>对焦层最多 255 个（深度图是 byte，像素值就是层号，再多会被截断），现在列了 %1 个</source>
+            <translation>At most 255 focus layers are allowed (the depth map is byte and each pixel value is the layer number, so more would be truncated); %1 are listed</translation>
+        </message>
+    </context>
+    <context>
+        <name>EdofTool</name>
+        <message>
+            <source>没有输入图：%1（景深融合要 %2 层，按「输入图键」里列的顺序）</source>
+            <translation>No input image: %1 (Focus Stacking needs %2 layers, in the order listed in "Input image keys")</translation>
+        </message>
+        <message>
+            <source>第 %1 层「%2」是 %3×%4，与第一层的 %5×%6 不一致；景深融合要求 N 层是同一视野、只改对焦距离</source>
+            <translation>Layer %1 "%2" is %3×%4, but the first layer is %5×%6; Focus Stacking requires all N layers to share the same field of view, with only the focus distance changed</translation>
+        </message>
+        <message>
+            <source>景深融合需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1</source>
+            <translation>Focus Stacking requires a HALCON **3D Metrology** module license (not included in Foundation). HALCON message: %1</translation>
+        </message>
+        <message>
+            <source>景深融合失败：%1</source>
+            <translation>Focus Stacking failed: %1</translation>
+        </message>
+        <message>
+            <source>景深融合失败：未知异常</source>
+            <translation>Focus Stacking failed: unknown exception</translation>
+        </message>
+    </context>
+    <context>
+        <name>Expr</name>
+        <message>
+            <source>第 %1 行第 %2 列：%3</source>
+            <translation>line %1, column %2: %3</translation>
+        </message>
+        <message>
+            <source>不是数、真假或文字（%1）</source>
+            <translation>is not a number, true/false or text (%1)</translation>
+        </message>
+        <message>
+            <source>不是数、真假或文字（空值）</source>
+            <translation>is not a number, true/false or text (null)</translation>
+        </message>
+        <message>
+            <source>引用是空的：要写成 {节点.字段}</source>
+            <translation>Empty reference: write it as {node.field}</translation>
+        </message>
+        <message>
+            <source>引用要写成 {节点.字段}：「%1」里没有点</source>
+            <translation>A reference must be written as {node.field}: "%1" has no dot</translation>
+        </message>
+        <message>
+            <source>引用缺节点名：「%1」</source>
+            <translation>Reference is missing the node name: "%1"</translation>
+        </message>
+        <message>
+            <source>引用缺字段名：「%1」</source>
+            <translation>Reference is missing the field name: "%1"</translation>
+        </message>
+        <message>
+            <source>数写错了：「%1」（指数后面要有数字）</source>
+            <translation>Invalid number: "%1" (the exponent needs digits)</translation>
+        </message>
+        <message>
+            <source>数写错了：「%1」</source>
+            <translation>Invalid number: "%1"</translation>
+        </message>
+        <message>
+            <source>文字没收尾：从这里开始的 %1 没有配对的另一半（文字不能跨行）</source>
+            <translation>Unterminated text: the %1 that opens here is never closed (text cannot span lines)</translation>
+        </message>
+        <message>
+            <source>引用里不能再有花括号</source>
+            <translation>A reference cannot contain braces</translation>
+        </message>
+        <message>
+            <source>引用缺右花括号：要写成 {节点.字段}</source>
+            <translation>Expected "}" to close the reference: write it as {node.field}</translation>
+        </message>
+        <message>
+            <source>比较相等要写 ==（一个 = 不是比较）</source>
+            <translation>Equality comparison is written as == (a single = is not a comparison)</translation>
+        </message>
+        <message>
+            <source>「并且」要写 &amp;&amp;</source>
+            <translation>Logical AND is written as &amp;&amp;</translation>
+        </message>
+        <message>
+            <source>「或者」要写 ||</source>
+            <translation>Logical OR is written as ||</translation>
+        </message>
+        <message>
+            <source>认不得的字符「%1」（引用要写成 {节点.字段}，文字要加引号）</source>
+            <translation>Unrecognized character "%1" (write references as {node.field} and put text in quotes)</translation>
+        </message>
+        <message>
+            <source>表达式是空的</source>
+            <translation>The expression is empty</translation>
+        </message>
+        <message>
+            <source>多出来的「%1」（前面已经是一个完整的表达式；两段之间少了运算符？）</source>
+            <translation>Unexpected "%1" (what precedes it is already a complete expression; is an operator missing between them?)</translation>
+        </message>
+        <message>
+            <source>下标缺右方括号 ]</source>
+            <translation>Expected "]" to close the index</translation>
+        </message>
+        <message>
+            <source>缺右括号 )</source>
+            <translation>Expected ")"</translation>
+        </message>
+        <message>
+            <source>认不得「%1」：引用要写成 {节点.字段}，函数要带括号，文字要加引号</source>
+            <translation>Unrecognized "%1": write references as {node.field}, call functions with parentheses, and put text in quotes</translation>
+        </message>
+        <message>
+            <source>没有函数 %1（能用的：abs sqrt round min max sum avg count contains regex）</source>
+            <translation>Unknown function %1 (available: abs sqrt round min max sum avg count contains regex)</translation>
+        </message>
+        <message>
+            <source>%1( 缺右括号 )</source>
+            <translation>Expected ")" to close %1(</translation>
+        </message>
+        <message>
+            <source>%1 至少要 %2 个参数</source>
+            <translation>%1 needs at least %2 argument(s)</translation>
+        </message>
+        <message>
+            <source>%1 或 %2</source>
+            <translation>%1 or %2</translation>
+        </message>
+        <message>
+            <source>%1 要 %2 个参数，给了 %3 个</source>
+            <translation>%1 takes %2 argument(s), got %3</translation>
+        </message>
+        <message>
+            <source>这里缺一个值（数、文字、引用、函数或括号）</source>
+            <translation>Expected a value here (a number, text, reference, function or parentheses)</translation>
+        </message>
+        <message>
+            <source>负号要数</source>
+            <translation>Unary minus needs a number</translation>
+        </message>
+        <message>
+            <source>「!」要真假</source>
+            <translation>"!" needs a true/false value</translation>
+        </message>
+        <message>
+            <source>结果表里没有 %1（节点还没跑、分支外，或没有这个字段）</source>
+            <translation>%1 is not in the result table (the node has not run yet, is outside the branch, or has no such field)</translation>
+        </message>
+        <message>
+            <source>{%1} 缺值（结果表里这一项是空的）</source>
+            <translation>{%1} has no value (this entry in the result table is empty)</translation>
+        </message>
+        <message>
+            <source>{%1} 有 %2 个值：用 [k] 取第几个，或 min / max / sum / avg / count 汇总</source>
+            <translation>{%1} has %2 values: use [k] to take the k-th one, or aggregate with min / max / sum / avg / count</translation>
+        </message>
+        <message>
+            <source>{%1} 的值%2</source>
+            <translation>The value of {%1} %2</translation>
+        </message>
+        <message>
+            <source>「%1」两边要是真假</source>
+            <translation>Both sides of "%1" must be true/false</translation>
+        </message>
+        <message>
+            <source>只有引用的值能用下标 [k]</source>
+            <translation>Only reference values can be indexed with [k]</translation>
+        </message>
+        <message>
+            <source>下标要是 1 起的整数</source>
+            <translation>The index must be an integer starting at 1</translation>
+        </message>
+        <message>
+            <source>下标 %1 超出（只有 %2 个值）</source>
+            <translation>Index %1 is out of range (only %2 available)</translation>
+        </message>
+        <message>
+            <source>「%1」两边要是同一种（数 / 真假 / 文字）</source>
+            <translation>Both sides of "%1" must be of the same type (number, true/false or text)</translation>
+        </message>
+        <message>
+            <source>「%1」两边要是数</source>
+            <translation>Both sides of "%1" must be numbers</translation>
+        </message>
+        <message>
+            <source>除数为 0</source>
+            <translation>Division by 0</translation>
+        </message>
+        <message>
+            <source>除数为 0（取余）</source>
+            <translation>Division by 0 (modulo)</translation>
+        </message>
+        <message>
+            <source>内部错误：未知运算</source>
+            <translation>Internal error: unknown operation</translation>
+        </message>
+        <message>
+            <source>「%1」的结果不是有限数</source>
+            <translation>The result of "%1" is not a finite number</translation>
+        </message>
+        <message>
+            <source>%1 只收数</source>
+            <translation>%1 accepts only numbers</translation>
+        </message>
+        <message>
+            <source>%1 没有值可算（列表是空的）</source>
+            <translation>%1 has no values to work on (the list is empty)</translation>
+        </message>
+        <message>
+            <source>%1 要数</source>
+            <translation>%1 needs a number</translation>
+        </message>
+        <message>
+            <source>sqrt 不收负数（%1）</source>
+            <translation>sqrt does not accept negative numbers (%1)</translation>
+        </message>
+        <message>
+            <source>round 要数</source>
+            <translation>round needs a number</translation>
+        </message>
+        <message>
+            <source>round 的小数位数要是 0–10 的整数</source>
+            <translation>The decimal places for round must be an integer from 0 to 10</translation>
+        </message>
+        <message>
+            <source>round 的结果不是有限数</source>
+            <translation>The result of round is not a finite number</translation>
+        </message>
+        <message>
+            <source>%1 的结果不是有限数</source>
+            <translation>The result of %1 is not a finite number</translation>
+        </message>
+        <message>
+            <source>%1 的两个参数都要是文字</source>
+            <translation>Both arguments of %1 must be text</translation>
+        </message>
+        <message>
+            <source>正则写错了：%1</source>
+            <translation>Invalid regular expression: %1</translation>
+        </message>
+        <message>
+            <source>内部错误：未知函数</source>
+            <translation>Internal error: unknown function</translation>
+        </message>
+        <message>
+            <source>表达式没编译</source>
+            <translation>The expression has not been compiled</translation>
+        </message>
+    </context>
+    <context>
+        <name>FileFormat</name>
+        <message>
+            <source>%1的格式版本是 %2，本程序只认到 %3——它是更新版本的 Quartz 存的。请升级程序后再打开（用本程序打开再存盘会丢掉新版本的内容，所以直接拒绝）</source>
+            <translation>The %1 has format version %2, but this program only understands up to %3 — it was saved by a newer version of Quartz. Upgrade the program before opening it (opening it with this program and saving it again would lose the newer content, so it is refused outright)</translation>
+        </message>
+        <message>
+            <source>%1 是更新版本的 Quartz 存的（格式版本 %2，本程序只认到 %3），本程序存会丢掉它认不得的内容——请升级程序后再保存</source>
+            <translation>%1 was saved by a newer version of Quartz (format version %2; this program only understands up to %3), and saving it with this program would lose the content it does not understand — upgrade the program before saving</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindCircleParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × "Measure half-length" (currently %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindCircleTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>圆拟合失败（minScore=%1）</source>
+            <translation>Circle fit failed (minScore=%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindCornerParams</name>
+        <message>
+            <source>sigma=%1 对边%2 过大：须 ≤ 0.5×该框短轴（当前短轴 %3）</source>
+            <translation>sigma=%1 is too large for edge %2: it must be ≤ 0.5 × the short axis of that box (currently %3)</translation>
+        </message>
+        <message>
+            <source>边%1 区域的半长必须为正（当前 len1=%2、len2=%3）</source>
+            <translation>The half-lengths of "Edge %1 region" must be positive (currently len1=%2, len2=%3)</translation>
+        </message>
+        <message>
+            <source>两个搜索框几乎平行（夹角 %1°）：平行的边没有交点，检查是不是把两个框摆在了同一条边上</source>
+            <translation>The two search boxes are almost parallel (angle %1°): parallel edges have no intersection; check whether both boxes were placed on the same edge</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindCornerTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>%1（minScore=%2）：检查搜索框是否罩住了边、阈值是否过高</source>
+            <translation>%1 (minScore=%2): check that the search boxes cover the edges and that "Min edge amplitude" is not too high</translation>
+        </message>
+        <message>
+            <source>两条边都没拟合出来</source>
+            <translation>Neither edge could be fitted</translation>
+        </message>
+        <message>
+            <source>边1 没拟合出来</source>
+            <translation>Edge 1 could not be fitted</translation>
+        </message>
+        <message>
+            <source>边2 没拟合出来</source>
+            <translation>Edge 2 could not be fitted</translation>
+        </message>
+        <message>
+            <source>量到的两条边平行，没有交点：顶点可能被磨平，或两个框摆到了同一条边上</source>
+            <translation>The two measured edges are parallel and have no intersection: the corner may be worn flat, or both boxes are on the same edge</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindEllipseParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × "Measure half-length" (currently %2)</translation>
+        </message>
+        <message>
+            <source>椭圆半轴必须为正（当前 len1=%1、len2=%2）</source>
+            <translation>The ellipse semi-axes must be positive (currently len1=%1, len2=%2)</translation>
+        </message>
+        <message>
+            <source>长半轴须不小于短半轴（当前 len1=%1 &lt; len2=%2）：填反了拟合角度会差 90°</source>
+            <translation>The semi-major axis must not be smaller than the semi-minor axis (currently len1=%1 &lt; len2=%2): if they are swapped, the fitted angle is off by 90°</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindEllipseTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>期望椭圆中心 (%1, %2) 被基准推出图外</source>
+            <translation>The expected ellipse center (%1, %2) was pushed outside the image by the base</translation>
+        </message>
+        <message>
+            <source>椭圆拟合失败（minScore=%1）：点数不足或期望椭圆离真实轮廓太远</source>
+            <translation>Ellipse fit failed (minScore=%1): too few points, or the expected ellipse is too far from the actual contour</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindRectParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × "Measure half-length" (currently %2)</translation>
+        </message>
+        <message>
+            <source>矩形半边长必须为正（当前 len1=%1、len2=%2）</source>
+            <translation>The half side lengths of the rectangle must be positive (currently len1=%1, len2=%2)</translation>
+        </message>
+        <message>
+            <source>量测半长 %1 超过较短边的一半（%2）：扇区会扫到对面那条边，拟合结果会莫名歪掉</source>
+            <translation>"Measure half-length" %1 exceeds half the shorter side (%2): the measure regions would reach the opposite edge and skew the fit for no apparent reason</translation>
+        </message>
+    </context>
+    <context>
+        <name>FindRectTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>期望矩形中心 (%1, %2) 被基准推出图外</source>
+            <translation>The expected rectangle center (%1, %2) was pushed outside the image by the base</translation>
+        </message>
+        <message>
+            <source>矩形拟合失败（minScore=%1）：点数不足或期望矩形离真实边太远</source>
+            <translation>Rectangle fit failed (minScore=%1): too few points, or the expected rectangle is too far from the actual edges</translation>
+        </message>
+    </context>
+    <context>
+        <name>FitLineParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × the measure half-length (currently %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>FitLineTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>直线拟合失败（minScore=%1）</source>
+            <translation>Line fit failed (minScore=%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>FixtureParams</name>
+        <message>
+            <source>位置来源节点不能为空：填一个输出 row/col 的节点名（找圆、几何运算、形状匹配）</source>
+            <translation>"Position source node" cannot be empty: enter the name of a node that outputs row/col (Find Circle, Geometry Calc, Shape Match)</translation>
+        </message>
+        <message>
+            <source>基准来源为「%1」时必须填角度/第二点来源节点</source>
+            <translation>When "Base source" is "%1", "Angle / second-point source node" must be filled in</translation>
+        </message>
+        <message>
+            <source>两点来源的两个参考点重合（(%1, %2) 与 (%3, %4)）：方向与距离都没有定义</source>
+            <translation>The two reference points of the two-point source coincide ((%1, %2) and (%3, %4)): direction and distance are undefined</translation>
+        </message>
+        <message>
+            <source>角度字段不能为空：拟合直线填 phi，形状匹配填 angle</source>
+            <translation>The angle field cannot be empty: enter phi for Fit Line, angle for Shape Match</translation>
+        </message>
+    </context>
+    <context>
+        <name>FixtureTool</name>
+        <message>
+            <source>上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布，下游 ROI 停在参考位置</source>
+            <translation>Upstream did not measure a pose in this frame (row/col of %1%2): no base is published, and downstream ROIs stay at the reference position</translation>
+        </message>
+        <message>
+            <source>、%1 的角度/第二点</source>
+            <translation>, angle / second point of %1</translation>
+        </message>
+        <message>
+            <source>来料偏位：偏移 %1 px（上限 %2）、旋转 %3°（上限 %4）</source>
+            <translation>Part offset: shift %1 px (limit: %2), rotation %3° (limit: %4)</translation>
+        </message>
+        <message>
+            <source>不限</source>
+            <translation>Unlimited</translation>
+        </message>
+    </context>
+    <context>
+        <name>Flow</name>
+        <message>
+            <source>nodes[%1]: name 与 type 必填</source>
+            <translation>nodes[%1]: name and type are required</translation>
+        </message>
+        <message>
+            <source>edges[%1]: from 与 to 必填</source>
+            <translation>edges[%1]: from and to are required</translation>
+        </message>
+        <message>
+            <source>节点名不能为空</source>
+            <translation>The node name cannot be empty</translation>
+        </message>
+        <message>
+            <source>节点名重复：%1</source>
+            <translation>Duplicate node name: %1</translation>
+        </message>
+        <message>
+            <source>节点 %1 的类型 %2 未登记（插件未加载？）</source>
+            <translation>Node %1: type %2 is not registered (plugin not loaded?)</translation>
+        </message>
+        <message>
+            <source>连线 %1 -&gt; %2 引用了不存在的节点</source>
+            <translation>Wire %1 -&gt; %2 refers to a node that does not exist</translation>
+        </message>
+        <message>
+            <source>节点 %1 自环</source>
+            <translation>Node %1 connects to itself</translation>
+        </message>
+        <message>
+            <source>流程成环，环上节点：%1</source>
+            <translation>The flow contains a cycle; nodes on the cycle: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>FlowEngine</name>
+        <message>
+            <source>没找到</source>
+            <translation>Not found</translation>
+        </message>
+        <message>
+            <source>输入错</source>
+            <translation>Bad input</translation>
+        </message>
+        <message>
+            <source>配置错</source>
+            <translation>Config error</translation>
+        </message>
+        <message>
+            <source>失败</source>
+            <translation>Failed</translation>
+        </message>
+        <message>
+            <source>超时</source>
+            <translation>Timeout</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>节点 %1：无法创建类型 %2</source>
+            <translation>Node %1: cannot create type %2</translation>
+        </message>
+        <message>
+            <source>节点 %1 参数无效：%2</source>
+            <translation>Node %1: invalid parameters: %2</translation>
+        </message>
+        <message>
+            <source>节点 %1 applyParams 失败：%2</source>
+            <translation>Node %1: applyParams failed: %2</translation>
+        </message>
+        <message>
+            <source>逐个检测没生效：%1（见节点体检）</source>
+            <translation>Per-instance inspection not in effect: %1 (see the node health check)</translation>
+        </message>
+        <message>
+            <source>不适用：上一轮整条跑时这一支没走——这张图走的是别的支，换一张走这一支的图再调</source>
+            <translation>Not applicable: this branch was not taken in the last full run — this image goes down another branch; switch to an image that takes this branch, then tune again</translation>
+        </message>
+        <message>
+            <source>落空：「%1」读到「%2」，没有对应的分支——这一件一项都没检，判不合格</source>
+            <translation>None passed: read "%2" from "%1", and no branch matches it — nothing was inspected on this part, so it is judged NG</translation>
+        </message>
+        <message>
+            <source>（空）</source>
+            <translation>(empty)</translation>
+        </message>
+        <message>
+            <source>不适用——本件一个判定都没参与，判不合格</source>
+            <translation>Not applicable — no judge took part on this part, so it is judged NG</translation>
+        </message>
+        <message>
+            <source>本轮只跑「%1」，未运行</source>
+            <translation>Not run: this round runs only "%1"</translation>
+        </message>
+        <message>
+            <source>已停用（未运行）</source>
+            <translation>Disabled (not run)</translation>
+        </message>
+        <message>
+            <source>判定已停用——停用判定时工位每件判不合格</source>
+            <translation>Judge disabled — while a judge is disabled, the station judges every part NG</translation>
+        </message>
+        <message>
+            <source>不适用：条件「%1」已停用</source>
+            <translation>Not applicable: condition "%1" is disabled</translation>
+        </message>
+        <message>
+            <source>已中止（停机）</source>
+            <translation>Aborted (stop requested)</translation>
+        </message>
+        <message>
+            <source>超时（工位截止时间已过）</source>
+            <translation>Timeout (station deadline passed)</translation>
+        </message>
+        <message>
+            <source>不适用：条件源「%1」这一件没运行，不判断</source>
+            <translation>Not applicable: condition source "%1" did not run on this part, so the condition is not evaluated</translation>
+        </message>
+        <message>
+            <source>不适用：条件源「%1」这一件没跑成（%2），不判断</source>
+            <translation>Not applicable: condition source "%1" did not run successfully on this part (%2), so the condition is not evaluated</translation>
+        </message>
+        <message>
+            <source>读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个</source>
+            <translation>The node read here, "%1", is not applicable on this part (%2) — a node after a join cannot read results from inside a branch: delete the wire coming from the branch, or put a copy of this node in each branch</translation>
+        </message>
+        <message>
+            <source>不适用：条件「%1」没放行</source>
+            <translation>Not applicable: condition "%1" blocked this part</translation>
+        </message>
+        <message>
+            <source>不适用：条件「%1」没放行（读到「%2」）</source>
+            <translation>Not applicable: condition "%1" blocked this part (read "%2")</translation>
+        </message>
+        <message>
+            <source>不适用：条件「%1」出错（%2），这一支没跑</source>
+            <translation>Not applicable: condition "%1" failed (%2), so this branch did not run</translation>
+        </message>
+        <message>
+            <source>没有可测：「%1」还没有结果——先整条跑一次</source>
+            <translation>Nothing to measure: "%1" has no results yet — run the whole flow once first</translation>
+        </message>
+        <message>
+            <source>没有可测：「%1」一个都没找到</source>
+            <translation>Nothing to measure: "%1" found nothing</translation>
+        </message>
+        <message>
+            <source>没有可测：「%1」这一件不适用</source>
+            <translation>Nothing to measure: "%1" is not applicable on this part</translation>
+        </message>
+        <message>
+            <source>没有可测：「%1」这一件没运行</source>
+            <translation>Nothing to measure: "%1" did not run on this part</translation>
+        </message>
+        <message>
+            <source>没有可测：「%1」没跑成（%2）</source>
+            <translation>Nothing to measure: "%1" did not run successfully (%2)</translation>
+        </message>
+        <message>
+            <source>没有可测：「%1」穴位全空</source>
+            <translation>Nothing to measure: all cavities of "%1" are empty</translation>
+        </message>
+        <message>
+            <source>没有可测：%1空</source>
+            <translation>Nothing to measure: %1 is empty</translation>
+        </message>
+        <message>
+            <source>本轮只跑 %1</source>
+            <translation>This round runs only %1</translation>
+        </message>
+        <message>
+            <source>位姿无效：「%1」第 %2 个的位姿算不出来，这一个不量</source>
+            <translation>Invalid pose: cannot compute the pose of instance #%2 from "%1", so it is not measured</translation>
+        </message>
+        <message>
+            <source>节点不存在：%1</source>
+            <translation>Node does not exist: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>FrameClock</name>
+        <message>
+            <source>工位 %1 的节拍器已在运行</source>
+            <translation>The frame clock of station %1 is already running</translation>
+        </message>
+        <message>
+            <source>工位 %1 的节拍器缺推帧函数</source>
+            <translation>The frame clock of station %1 has no frame push function</translation>
+        </message>
+    </context>
+    <context>
+        <name>FramePoolPlan</name>
+        <message>
+            <source>工位帧队列</source>
+            <translation>Station frame queues</translation>
+        </message>
+        <message>
+            <source>工位正在跑的那一轮</source>
+            <translation>Runs in progress (one per station)</translation>
+        </message>
+        <message>
+            <source>显示节流器每工位最新一条</source>
+            <translation>Display throttler (latest per station)</translation>
+        </message>
+        <message>
+            <source>运行画面每工位缓存一条</source>
+            <translation>Run view cache (one per station)</translation>
+        </message>
+        <message>
+            <source>网格每工位一格</source>
+            <translation>Grid (one cell per station)</translation>
+        </message>
+        <message>
+            <source>桥已投递未消费</source>
+            <translation>Bridge (posted, not yet consumed)</translation>
+        </message>
+        <message>
+            <source>编辑器预览条</source>
+            <translation>Editor preview strip</translation>
+        </message>
+        <message>
+            <source>节点设置窗口最近一帧</source>
+            <translation>Node setup window (latest frame)</translation>
+        </message>
+        <message>
+            <source>显示出口每工位待办槽</source>
+            <translation>Display outlet (pending slot per station)</translation>
+        </message>
+        <message>
+            <source>显示出口正在降采样的那一条</source>
+            <translation>Display outlet (frame being downsampled)</translation>
+        </message>
+        <message>
+            <source>落盘出口在途（本相机上限）</source>
+            <translation>Persistence outlet in flight (limit for this camera)</translation>
+        </message>
+        <message>
+            <source>多帧采集收齐前在手</source>
+            <translation>Multi-frame capture (held until the set is complete)</translation>
+        </message>
+        <message>
+            <source>，**硬需求就差 %1 块**</source>
+            <translation>, **%1 blocks short of the hard requirement**</translation>
+        </message>
+        <message>
+            <source>，界面预留差 %1 块（能跑，但开界面可能丢帧）</source>
+            <translation>, %1 blocks short of the UI reserve (it runs, but frames may be dropped once the UI is open)</translation>
+        </message>
+        <message>
+            <source>%1 = 需求 %2 块（其中硬需求 %3）/ 实配 %4 块%5</source>
+            <translation>%1 = %2 blocks required (%3 of them hard) / %4 blocks provisioned%5</translation>
+        </message>
+    </context>
+    <context>
+        <name>GeoCalcTool</name>
+        <message>
+            <source>度量 %1 要求 A 为 %2、B 为 %3，实得 %4/%5</source>
+            <translation>Measurement %1 requires A to be %2 and B to be %3, but got %4/%5</translation>
+        </message>
+        <message>
+            <source>元素 B 退化成一点，没有方向</source>
+            <translation>Element B has degenerated into a point and has no direction</translation>
+        </message>
+        <message>
+            <source>两个点重合，构不出直线</source>
+            <translation>The two points coincide, so no line can be constructed</translation>
+        </message>
+        <message>
+            <source>有一条线退化成一点，没有方向</source>
+            <translation>One of the lines has degenerated into a point and has no direction</translation>
+        </message>
+        <message>
+            <source>两条线平行或上游无效，没有交点可平分</source>
+            <translation>The two lines are parallel or an upstream input is invalid, so there is no intersection to bisect</translation>
+        </message>
+        <message>
+            <source>两条线反向重合，平分线没有定义</source>
+            <translation>The two lines point in exactly opposite directions, so the bisector is undefined</translation>
+        </message>
+    </context>
+    <context>
+        <name>GrayTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>HalconAcqCamera</name>
+        <message>
+            <source>HALCON #%1：%2</source>
+            <translation>HALCON #%1: %2</translation>
+        </message>
+        <message>
+            <source>%1（找过 %2 与 PATH 上各目录）</source>
+            <translation>%1 (searched %2 and every directory on PATH)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>采集接口 %1 打不开（相机类型 %2，设备 %3）：%4</source>
+            <translation>Cannot open acquisition interface %1 (camera type %2, device %3): %4</translation>
+        </message>
+        <message>
+            <source>文件接口读不出第一张图（%1）：%2</source>
+            <translation>The File interface cannot read the first image (%1): %2</translation>
+        </message>
+        <message>
+            <source>第一张图读不出尺寸：%1</source>
+            <translation>Cannot read the size of the first image: %1</translation>
+        </message>
+        <message>
+            <source>接口 %1 报不出图幅（image_width=%2，image_height=%3）</source>
+            <translation>Interface %1 does not report the image size (image_width=%2, image_height=%3)</translation>
+        </message>
+        <message>
+            <source>接口 %1 报不出图幅：%2</source>
+            <translation>Interface %1 cannot report the image size: %2</translation>
+        </message>
+        <message>
+            <source>采集接口 %1 没装：%2。通用 GenICam 相机要先装 HALCON 的 GenICamTL 采集接口</source>
+            <translation>Acquisition interface %1 is not installed: %2. Generic GenICam cameras need the HALCON GenICamTL acquisition interface installed first</translation>
+        </message>
+        <message>
+            <source>图幅变大了（每帧 %1 字节，池块 %2 字节）：要重建相机</source>
+            <translation>The image size has grown (%1 bytes per frame, pool block %2 bytes): the camera must be rebuilt</translation>
+        </message>
+        <message>
+            <source>TriggerMode 只认 On / Off：%1</source>
+            <translation>TriggerMode accepts only On / Off: %1</translation>
+        </message>
+        <message>
+            <source>AcquisitionFrameRate 要正数：%1</source>
+            <translation>AcquisitionFrameRate must be a positive number: %1</translation>
+        </message>
+        <message>
+            <source>相机没打开</source>
+            <translation>The camera is not open</translation>
+        </message>
+        <message>
+            <source>参数 %1 写不进：%2</source>
+            <translation>Cannot write parameter %1: %2</translation>
+        </message>
+        <message>
+            <source>参数 %1 读不出：%2</source>
+            <translation>Cannot read parameter %1: %2</translation>
+        </message>
+        <message>
+            <source>文件接口没有参数 %1</source>
+            <translation>The File interface has no parameter %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>ICamera</name>
+        <message>
+            <source>这台相机不提供参数描述</source>
+            <translation>This camera does not provide parameter descriptions</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageMathParams</name>
+        <message>
+            <source>图像 A 与 图像 B 指向同一个键（%1）：结果恒定，没有意义</source>
+            <translation>Image A and Image B point to the same key (%1): the result is constant and meaningless</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageMathTool</name>
+        <message>
+            <source>没有指定图像 B：本节点要两张图才算得动</source>
+            <translation>Image B is not specified: this node needs two images to compute</translation>
+        </message>
+        <message>
+            <source>没有图像 A：%1</source>
+            <translation>Image A is missing: %1</translation>
+        </message>
+        <message>
+            <source>没有图像 B：%1</source>
+            <translation>Image B is missing: %1</translation>
+        </message>
+        <message>
+            <source>两张图尺寸不同：A 是 %1×%2，B 是 %3×%4。本节点不自动缩放（那会静默改变量测口径）——请先用几何校正把它们对齐</source>
+            <translation>The two images differ in size: A is %1×%2, B is %3×%4. This node does not scale automatically (that would silently change the measurement basis) — use a Rectify node to align them first</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageQualityParams</name>
+        <message>
+            <source>压黑电平 %1 不小于削顶电平 %2：这样每个像素都会同时算进两边</source>
+            <translation>Shadow clip level %1 is not below highlight clip level %2: every pixel would then be counted on both sides</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageQualityTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageSourceTool</name>
+        <message>
+            <source>图片路径未设置：在属性面板「图片路径」里填，或点「浏览…」选</source>
+            <translation>The image path is not set: enter it in "Image path" in the property panel, or click "Browse…" to pick one</translation>
+        </message>
+        <message>
+            <source>文件夹不存在：%1</source>
+            <translation>Folder does not exist: %1</translation>
+        </message>
+        <message>
+            <source>文件夹没有图片（png/bmp/jpg/tif）：%1</source>
+            <translation>The folder has no images (png/bmp/jpg/tif): %1</translation>
+        </message>
+        <message>
+            <source>文件夹列表未就绪（缓存未重扫）：%1</source>
+            <translation>Folder list not ready (cache not rescanned): %1</translation>
+        </message>
+        <message>
+            <source>读图失败 %1：%2</source>
+            <translation>Failed to read image %1: %2</translation>
+        </message>
+        <message>
+            <source>图片未加载（缓存未重读）：%1</source>
+            <translation>Image not loaded (cache not reread): %1</translation>
+        </message>
+        <message>
+            <source>帧序号 %1 超出这一组的 %2 帧（0 起）</source>
+            <translation>Frame index %1 is beyond the %2 frames of this group (0-based)</translation>
+        </message>
+        <message>
+            <source>帧序号 %1 只对多帧采集工位有意义：这一帧是单帧（工位没配多帧采集？）</source>
+            <translation>Frame index %1 only makes sense on multi-frame capture stations: this frame is a single frame (is the station not set up for multi-frame capture?)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageTransformParams</name>
+        <message>
+            <source>四点透视的第 %1 点与第 %2 点重合了（都在 %3, %4）：四个角必须各不相同，否则拉出来是一片糊</source>
+            <translation>Points %1 and %2 of the four-point perspective coincide (both at %3, %4): the four corners must all be different, otherwise the straightened image is just a blur</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageTransformTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>ImageWriter</name>
+        <message>
+            <source>停机排空超时，放弃未写</source>
+            <translation>Timed out draining on shutdown; not written</translation>
+        </message>
+        <message>
+            <source>目标路径为空</source>
+            <translation>The target path is empty</translation>
+        </message>
+        <message>
+            <source>不支持的图像格式：%1</source>
+            <translation>Unsupported image format: %1</translation>
+        </message>
+        <message>
+            <source>格式 %1 存不了像素类型 %2 的图（bmp / jpeg 只收 8 位，png 只收 8 / 16 位）——改用 tiff</source>
+            <translation>Format %1 cannot store images of pixel type %2 (bmp / jpeg take 8-bit only, png takes 8 / 16-bit only) — use tiff instead</translation>
+        </message>
+        <message>
+            <source>目标目录建不出来：%1</source>
+            <translation>Cannot create the target folder: %1</translation>
+        </message>
+        <message>
+            <source>写盘失败：%1</source>
+            <translation>Writing to disk failed: %1</translation>
+        </message>
+        <message>
+            <source>写盘后改名失败：%1</source>
+            <translation>Renaming after writing to disk failed: %1</translation>
+        </message>
+        <message>
+            <source>写盘后文件不存在：%1</source>
+            <translation>The file does not exist after writing to disk: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>InstanceRegions</name>
+        <message>
+            <source>帧平均要攒多帧，逐个会把 N 个当成 N 帧</source>
+            <translation>frame averaging accumulates several frames, so per-instance runs would treat N instances as N frames</translation>
+        </message>
+        <message>
+            <source>判定、条件、通信、图像源不逐个跑，它们在逐个检测外面用结果</source>
+            <translation>judges, conditions, communication and image sources do not run per instance; they use the results outside the per-instance inspection</translation>
+        </message>
+        <message>
+            <source>它整幅图比单一参考，逐个时其余的都会判 NG</source>
+            <translation>it compares the whole image with a single reference, so per instance all the others would be judged NG</translation>
+        </message>
+        <message>
+            <source>它要多张图</source>
+            <translation>it needs several images</translation>
+        </message>
+        <message>
+            <source>这种节点没登记能不能逐个跑</source>
+            <translation>this node type has not declared whether it can run per instance</translation>
+        </message>
+        <message>
+            <source>『%1』</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>本节点</source>
+            <translation>this node</translation>
+        </message>
+        <message>
+            <source>逐个检测：%1</source>
+            <translation>Per-instance: %1</translation>
+        </message>
+        <message>
+            <source>%3跟着%1逐个的结果，但不能逐个跑（%2）——放到逐个检测外面，或去掉它与%1的联系</source>
+            <translation>%3 follows the per-instance results of %1 but cannot run per instance (%2) — move it outside the per-instance inspection, or remove its link to %1</translation>
+        </message>
+        <message>
+            <source>%4不在逐个检测里，却接在逐个的%1后面、又连到逐个的%2前面，排不出先后（%3）——把%4挪到逐个检测后面（去掉它连往%2的那一路）</source>
+            <translation>%4 is not in the per-instance inspection (%3), yet it comes after the per-instance %1 and also leads into the per-instance %2, so there is no valid run order — move %4 after the per-instance inspection (remove its path to %2)</translation>
+        </message>
+        <message>
+            <source>%2也开了逐个检测，却在%1的逐个检测里——暂不支持逐个里再逐个，关掉其中一个的「逐个检测」</source>
+            <translation>%2 also has per-instance inspection turned on but sits inside the per-instance inspection of %1 — per-instance inside per-instance is not supported yet; turn off "Per-instance inspection" on one of them</translation>
+        </message>
+        <message>
+            <source>%3同时跟着%1和%2逐个跑——一个节点只能跟一个逐个检测，只读其中一个的结果，或关掉另一个的「逐个检测」</source>
+            <translation>%3 follows both %1 and %2 per instance — a node can follow only one per-instance inspection: read the results of only one of them, or turn off "Per-instance inspection" on the other</translation>
+        </message>
+        <message>
+            <source>读「%1.%2」，但%4（条件）在%3与逐个检测之间、不逐个判，会按第 1 个定整支——把分流放到逐个检测外面，或改读与个无关的值</source>
+            <translation>%4 (a condition) reads "%1.%2", but it sits between %3 and the per-instance inspection and does not judge per instance, so instance #1 decides the whole branch — move the branching outside the per-instance inspection, or read a value that does not depend on the instance</translation>
+        </message>
+        <message>
+            <source>读「%1.image」，而%2在逐个检测里、每个出一张图，外面拿不到——从%2连一根线到%3，它就会跟着逐个跑</source>
+            <translation>%3 reads "%1.image", but %2 is inside the per-instance inspection and outputs one image per instance, which cannot be read from outside — connect a wire from %2 to %3, and it will then run per instance too</translation>
+        </message>
+        <message>
+            <source>读「%1」，它在逐个检测里、每个一个值；对外只发工位总结论——改读「判定.ok」或判定的规则值</source>
+            <translation>"%1" is read here, but it is inside the per-instance inspection with one value per instance, and only the overall station verdict is sent out — read "Judge.ok" or the rule value of a judge instead</translation>
+        </message>
+        <message>
+            <source>读%1，但%2不在%1后面（没有线从%1连过来），跑的时候%1还没逐个跑完——从%1连一根线到%2</source>
+            <translation>%2 reads %1 but is not downstream of %1 (no wire comes from %1), so %1 has not finished its per-instance runs when %2 runs — connect a wire from %1 to %2</translation>
+        </message>
+        <message>
+            <source>开了「逐个检测」，但后面没有节点跟着它的位置量——卡尺、找圆接在它后面就会逐个跑；二级匹配要把「搜索范围」改成「指定区域」</source>
+            <translation>"Per-instance inspection" is on, but no node after it measures at its positions — a Caliper or Find Circle connected after it will run per instance; for a second-stage match, change "Search range" to "Specified region"</translation>
+        </message>
+        <message>
+            <source>查找个数是 1，最多只跑一个——料盘上几个就填几个</source>
+            <translation>Find count is 1, so at most one instance runs — set it to the number of parts on the tray</translation>
+        </message>
+        <message>
+            <source>查找个数 0 = 找全部，节拍与记录量随个数增加——知道上限就填上</source>
+            <translation>Find count 0 = find all; cycle time and record volume grow with the count — if you know the maximum, enter it</translation>
+        </message>
+        <message>
+            <source>编号按「结果顺序」排；现在按分数排，同一个位置每件的编号会变——要编号对得上位置，改成按行或按列</source>
+            <translation>numbering follows "Result order", which is currently by score, so the same position gets a different number on each part — to tie numbers to positions, order by row or by column</translation>
+        </message>
+        <message>
+            <source>%1的偏移 / 旋转上限相对一个示教位姿，逐个时从 #2 起会超限——在逐个检测里去掉上限，或把位置修正放到外面</source>
+            <translation>%1 has shift / rotation limits relative to one taught pose, so per instance everything from #2 on exceeds them — remove the limits inside the per-instance inspection, or move Position Correction outside it</translation>
+        </message>
+        <message>
+            <source>%2与%1的逐个检测互相接在对方中间，排不出先后——理顺连线，让一个整体排在另一个前面</source>
+            <translation>%2 and %1 have per-instance inspections that are each wired into the middle of the other, so there is no valid run order — untangle the wires so that one runs entirely before the other</translation>
+        </message>
+        <message>
+            <source>别的</source>
+            <translation>another</translation>
+        </message>
+    </context>
+    <context>
+        <name>InstanceRun</name>
+        <message>
+            <source>失败</source>
+            <translation>Failed</translation>
+        </message>
+        <message>
+            <source>配置错</source>
+            <translation>Config error</translation>
+        </message>
+        <message>
+            <source>输入错</source>
+            <translation>Bad input</translation>
+        </message>
+        <message>
+            <source>没找到</source>
+            <translation>Not found</translation>
+        </message>
+        <message>
+            <source>超时</source>
+            <translation>Timeout</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>超时（工位截止时间已过）</source>
+            <translation>Timeout (station deadline passed)</translation>
+        </message>
+        <message>
+            <source>没跑成（%1）</source>
+            <translation>Did not run successfully (%1)</translation>
+        </message>
+        <message>
+            <source>；另有 %1 个出错</source>
+            <translation>; %1 more with errors</translation>
+        </message>
+    </context>
+    <context>
+        <name>IoDevice</name>
+        <message>
+            <source>IO 设备 %1 没有可用的插件（函数表或句柄为空）</source>
+            <translation>IO device %1 has no usable plugin (the function table or handle is null)</translation>
+        </message>
+        <message>
+            <source>IO 设备 %1（%2）打不开：%3</source>
+            <translation>Cannot open IO device %1 (%2): %3</translation>
+        </message>
+        <message>
+            <source>IO 设备 %1 没打开，不能%2</source>
+            <translation>IO device %1 is not open, so it cannot %2</translation>
+        </message>
+        <message>
+            <source>IO 设备 %1 的插件不支持%2</source>
+            <translation>The plugin for IO device %1 cannot %2</translation>
+        </message>
+        <message>
+            <source>IO 设备 %1 %2失败：%3</source>
+            <translation>IO device %1 failed to %2: %3</translation>
+        </message>
+        <message>
+            <source>读输入</source>
+            <translation>read input</translation>
+        </message>
+        <message>
+            <source>写输出</source>
+            <translation>write output</translation>
+        </message>
+        <message>
+            <source>读输出</source>
+            <translation>read output</translation>
+        </message>
+        <message>
+            <source>打脉冲</source>
+            <translation>pulse output</translation>
+        </message>
+        <message>
+            <source>设光源亮度</source>
+            <translation>set light level</translation>
+        </message>
+        <message>
+            <source>读光源亮度</source>
+            <translation>read light level</translation>
+        </message>
+        <message>
+            <source>频闪</source>
+            <translation>strobe</translation>
+        </message>
+    </context>
+    <context>
+        <name>JudgeTool</name>
+        <message>
+            <source>%1（本件 %2 个）</source>
+            <translation>%1 (%2 values for this part)</translation>
+        </message>
+        <message>
+            <source>「%1」%2 个里第 %3 个没量到（或不是数）</source>
+            <translation>Value %3 of %2 in "%1" was not measured (or is not a number)</translation>
+        </message>
+        <message>
+            <source>「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项</source>
+            <translation>"%1" has no value at all for this part (nothing found / measured) — for defects that are OK only when there are none, use the check items built into that node</translation>
+        </message>
+        <message>
+            <source>「%1」%2 个里第 %3 个 %4，超上限 %5</source>
+            <translation>Value %3 of %2 in "%1" is %4, above the upper limit %5</translation>
+        </message>
+        <message>
+            <source>「%1」%2 个里第 %3 个 %4，低于下限 %5</source>
+            <translation>Value %3 of %2 in "%1" is %4, below the lower limit %5</translation>
+        </message>
+        <message>
+            <source>规则%1「%2」：%3</source>
+            <translation>Rule %1 "%2": %3</translation>
+        </message>
+        <message>
+            <source>缺字段：%1</source>
+            <translation>Missing fields: %1</translation>
+        </message>
+        <message>
+            <source>多值字段：%1——规则只比一个数，改读单值字段（只是排第 1 的）</source>
+            <translation>Multi-value fields: %1 — a rule compares only one number; read the single-value field instead (only the first one)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>逐个检测的「%1」一个都没找到，没有可判的项</source>
+            <translation>Per-instance inspection found nothing in "%1", so there is nothing to judge</translation>
+        </message>
+        <message>
+            <source>」「</source>
+            <translation>", "</translation>
+        </message>
+        <message>
+            <source>点名的节点这一件都不适用（条件没放行），没有可判的项</source>
+            <translation>None of the named nodes apply to this part (their condition did not let it through), so there is nothing to judge</translation>
+        </message>
+    </context>
+    <context>
+        <name>KeyencePcLink</name>
+        <message>
+            <source>PC-Link 错误应答 %1</source>
+            <translation>PC-Link error response %1</translation>
+        </message>
+        <message>
+            <source>PC-Link 读应答为空</source>
+            <translation>PC-Link read response is empty</translation>
+        </message>
+        <message>
+            <source>PC-Link 读应答点数 %1，请求的是 %2</source>
+            <translation>PC-Link read response has %1 values, but %2 were requested</translation>
+        </message>
+        <message>
+            <source>PC-Link 读应答含非法数值：%1</source>
+            <translation>PC-Link read response contains an invalid value: %1</translation>
+        </message>
+        <message>
+            <source>PC-Link 写应答不是 OK：%1</source>
+            <translation>PC-Link write response is not OK: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>LinkConfig</name>
+        <message>
+            <source>link.%1 应为数字</source>
+            <translation>link.%1 must be a number</translation>
+        </message>
+        <message>
+            <source>link.%1 必须为正数，当前 %2</source>
+            <translation>link.%1 must be positive (currently %2)</translation>
+        </message>
+        <message>
+            <source>%1 的端口应为数字</source>
+            <translation>%1: the port must be a number</translation>
+        </message>
+        <message>
+            <source>%1 的端口越界：%2（应在 1..65535）</source>
+            <translation>%1: port %2 is out of range (must be within 1..65535)</translation>
+        </message>
+        <message>
+            <source>输出指针为空</source>
+            <translation>Output pointer is null</translation>
+        </message>
+        <message>
+            <source>link.role 应为字符串</source>
+            <translation>link.role must be a string</translation>
+        </message>
+        <message>
+            <source>link.role 只认 standalone / master / slave，当前是「%1」</source>
+            <translation>link.role accepts only standalone / master / slave (currently "%1")</translation>
+        </message>
+        <message>
+            <source>link.password 应为字符串</source>
+            <translation>link.password must be a string</translation>
+        </message>
+        <message>
+            <source>link.slaves 应为数组</source>
+            <translation>link.slaves must be an array</translation>
+        </message>
+        <message>
+            <source>link.slaves[%1] 应为对象</source>
+            <translation>link.slaves[%1] must be an object</translation>
+        </message>
+        <message>
+            <source>link.slaves[%1] 缺 name</source>
+            <translation>link.slaves[%1] is missing name</translation>
+        </message>
+        <message>
+            <source>link.slaves 里从机名重复：%1</source>
+            <translation>Duplicate slave name in link.slaves: %1</translation>
+        </message>
+        <message>
+            <source>从机 %1 缺 host</source>
+            <translation>Slave %1 is missing host</translation>
+        </message>
+        <message>
+            <source>从机 %1</source>
+            <translation>Slave %1</translation>
+        </message>
+        <message>
+            <source>link.partSource 应为对象</source>
+            <translation>link.partSource must be an object</translation>
+        </message>
+        <message>
+            <source>link.partSource.type=counter 尚未实现（用户 2026-09-14 选定 PLC 件号寄存器）</source>
+            <translation>link.partSource.type=counter is not implemented yet (the user chose the PLC part-number register on 2026-09-14)</translation>
+        </message>
+        <message>
+            <source>link.partSource.type 只认 none / plc，当前是「%1」</source>
+            <translation>link.partSource.type accepts only none / plc (currently "%1")</translation>
+        </message>
+        <message>
+            <source>link.partSource 缺 channel</source>
+            <translation>link.partSource is missing channel</translation>
+        </message>
+        <message>
+            <source>link.partSource 缺 address（或不是数字）</source>
+            <translation>link.partSource is missing address (or it is not a number)</translation>
+        </message>
+        <message>
+            <source>link.partSource.address 不能为负</source>
+            <translation>link.partSource.address cannot be negative</translation>
+        </message>
+        <message>
+            <source>link.partSource.words 应为数字</source>
+            <translation>link.partSource.words must be a number</translation>
+        </message>
+        <message>
+            <source>link.partSource.words 只认 1（16 位）或 2（32 位），当前 %1</source>
+            <translation>link.partSource.words accepts only 1 (16-bit) or 2 (32-bit); it is currently %1</translation>
+        </message>
+        <message>
+            <source>link.partSource.highWordFirst 应为布尔</source>
+            <translation>link.partSource.highWordFirst must be a boolean</translation>
+        </message>
+        <message>
+            <source>link.partSource.idleValue 应为数字</source>
+            <translation>link.partSource.idleValue must be a number</translation>
+        </message>
+        <message>
+            <source>link.partSource.idleValue 不能为负</source>
+            <translation>link.partSource.idleValue cannot be negative</translation>
+        </message>
+        <message>
+            <source>link.backoffMaxMs（%1）小于 backoffStartMs（%2）</source>
+            <translation>link.backoffMaxMs (%1) is less than backoffStartMs (%2)</translation>
+        </message>
+        <message>
+            <source>link.missingIsNg 应为布尔</source>
+            <translation>link.missingIsNg must be a boolean</translation>
+        </message>
+        <message>
+            <source>link.stopLineOnError 应为布尔</source>
+            <translation>link.stopLineOnError must be a boolean</translation>
+        </message>
+        <message>
+            <source>link.holdOutput 应为对象</source>
+            <translation>link.holdOutput must be an object</translation>
+        </message>
+        <message>
+            <source>link.holdOutput 缺 channel</source>
+            <translation>link.holdOutput is missing channel</translation>
+        </message>
+        <message>
+            <source>link.holdOutput 缺 address（或不是数字）</source>
+            <translation>link.holdOutput is missing address (or it is not a number)</translation>
+        </message>
+        <message>
+            <source>link.holdOutput.address 不能为负</source>
+            <translation>link.holdOutput.address cannot be negative</translation>
+        </message>
+        <message>
+            <source>link.holdOutput.%1 应为数字</source>
+            <translation>link.holdOutput.%1 must be a number</translation>
+        </message>
+        <message>
+            <source>link.holdOutput.%1 要在 0..65535 之间，当前 %2</source>
+            <translation>link.holdOutput.%1 must be within 0..65535 (currently %2)</translation>
+        </message>
+        <message>
+            <source>link.holdOutput 的 holdValue 与 runValue 相同（%1），PLC 分不出停与行</source>
+            <translation>link.holdOutput has the same holdValue and runValue (%1), so the PLC cannot tell stop from run</translation>
+        </message>
+        <message>
+            <source>算子 %1：从机没有装</source>
+            <translation>Tool %1: not installed on the slave</translation>
+        </message>
+        <message>
+            <source>键 %1 只有主机有</source>
+            <translation>key %1 exists only on the master</translation>
+        </message>
+        <message>
+            <source>键 %1 主机 %2、从机 %3</source>
+            <translation>key %1 differs: master %2, slave %3</translation>
+        </message>
+        <message>
+            <source>键 %1 只有从机有</source>
+            <translation>key %1 exists only on the slave</translation>
+        </message>
+        <message>
+            <source>算子 %1：%2</source>
+            <translation>Tool %1: %2</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>。</source>
+            <translation>. </translation>
+        </message>
+        <message>
+            <source>工位 %1 的流程 JSON 解不开：%2</source>
+            <translation>Cannot parse the flow JSON of station %1: %2</translation>
+        </message>
+        <message>
+            <source>工位 %1 的节点「%2」用了算子 %3，而它只许主机用（架构文档 §8.2：PLC 是主机全线唯一出口，从机不碰 PLC）</source>
+            <translation>Node "%2" of station %1 uses tool %3, which only the master may use (architecture doc §8.2: the master is the only link to the PLC for the whole line; slaves never touch the PLC)</translation>
+        </message>
+    </context>
+    <context>
+        <name>LinkMessage</name>
+        <message>
+            <source>载荷为空</source>
+            <translation>The payload is empty</translation>
+        </message>
+        <message>
+            <source>JSON 解析失败（偏移 %1）：%2</source>
+            <translation>JSON parse error (offset %1): %2</translation>
+        </message>
+        <message>
+            <source>JSON 顶层不是对象</source>
+            <translation>The JSON top level is not an object</translation>
+        </message>
+        <message>
+            <source>缺少字段 %1</source>
+            <translation>Missing field %1</translation>
+        </message>
+        <message>
+            <source>字段 %1 应为字符串</source>
+            <translation>Field %1 must be a string</translation>
+        </message>
+        <message>
+            <source>字段 %1 应为数字</source>
+            <translation>Field %1 must be a number</translation>
+        </message>
+        <message>
+            <source>字段 %1 应为布尔</source>
+            <translation>Field %1 must be a boolean</translation>
+        </message>
+        <message>
+            <source>输出指针为空</source>
+            <translation>Output pointer is null</translation>
+        </message>
+        <message>
+            <source>字段 tools 应为数组</source>
+            <translation>Field tools must be an array</translation>
+        </message>
+        <message>
+            <source>字段 toolSpecs 应为对象</source>
+            <translation>Field toolSpecs must be an object</translation>
+        </message>
+        <message>
+            <source>toolSpecs.%1 应为对象</source>
+            <translation>toolSpecs.%1 must be an object</translation>
+        </message>
+        <message>
+            <source>toolSpecs.%1.%2 应为字符串</source>
+            <translation>toolSpecs.%1.%2 must be a string</translation>
+        </message>
+        <message>
+            <source>协议版本不一致：本机 %1，对端 %2</source>
+            <translation>Protocol version mismatch: local %1, peer %2</translation>
+        </message>
+        <message>
+            <source>软件版本不一致：本机 %1，对端 %2</source>
+            <translation>Software version mismatch: local %1, peer %2</translation>
+        </message>
+        <message>
+            <source>HALCON 版本不一致：本机 %1，对端 %2（同一张图可能算出不同的数）</source>
+            <translation>HALCON version mismatch: local %1, peer %2 (the same image may give different numbers)</translation>
+        </message>
+        <message>
+            <source>握手口令不匹配（本机%1，对端%2）</source>
+            <translation>Handshake password mismatch (local: %1, peer: %2)</translation>
+        </message>
+        <message>
+            <source>未配置</source>
+            <translation>not configured</translation>
+        </message>
+        <message>
+            <source>已配置</source>
+            <translation>configured</translation>
+        </message>
+        <message>
+            <source>参数值为空</source>
+            <translation>The parameter value is empty</translation>
+        </message>
+        <message>
+            <source>参数值不是合法 JSON（偏移 %1）：%2</source>
+            <translation>The parameter value is not valid JSON (offset %1): %2</translation>
+        </message>
+        <message>
+            <source>参数值应当只有一个</source>
+            <translation>The parameter value must be a single value</translation>
+        </message>
+        <message>
+            <source>参数值为 null</source>
+            <translation>The parameter value is null</translation>
+        </message>
+        <message>
+            <source>载荷不足以容纳定长头</source>
+            <translation>The payload is too short for the fixed-length header</translation>
+        </message>
+        <message>
+            <source>分片长度对不上：头里写的是 %1 字节（站名 %2 + 像素 %3），实收 %4</source>
+            <translation>Image chunk length mismatch: the header says %1 bytes (station name %2 + pixels %3), but %4 were received</translation>
+        </message>
+    </context>
+    <context>
+        <name>LinkWorker</name>
+        <message>
+            <source>链路 %1 未启动</source>
+            <translation>Link %1 has not been started</translation>
+        </message>
+        <message>
+            <source>链路 %1 待发队列已满（%2 条）</source>
+            <translation>Link %1 send queue is full (%2 messages)</translation>
+        </message>
+    </context>
+    <context>
+        <name>LocalExecutor</name>
+        <message>
+            <source>工位 %1 没有接流程应用回调，本机换流程要经组合根重装配</source>
+            <translation>Station %1 has no flow-apply callback registered; switching flows on this machine requires reassembly through the composition root</translation>
+        </message>
+        <message>
+            <source>工位 %1 没有运行</source>
+            <translation>Station %1 is not running</translation>
+        </message>
+        <message>
+            <source>工位 %1 拒绝软触发（非软触发模式、上一次触发仍在等帧、或相机未发出）</source>
+            <translation>Station %1 rejected the software trigger (not in software-trigger mode, the previous trigger is still waiting for its frame, or the camera did not fire)</translation>
+        </message>
+    </context>
+    <context>
+        <name>MasterChannel</name>
+        <message>
+            <source>通道 %1 链路未连接（重连中，已重试 %2 次）</source>
+            <translation>Channel %1 link is not connected (reconnecting, retries so far: %2)</translation>
+        </message>
+        <message>
+            <source>读应答超时（%1 ms，已收 %2 字节）</source>
+            <translation>Timed out reading the response (%1 ms, %2 bytes received)</translation>
+        </message>
+        <message>
+            <source>协议 %1 报出的帧长 %2 超过已收 %3 字节</source>
+            <translation>Protocol %1 reported a frame length of %2, more than the %3 bytes received</translation>
+        </message>
+        <message>
+            <source>通道 %1 上次停止时工作线程被强制终止（传输句柄可能还占着），需重启进程</source>
+            <translation>Channel %1: its worker thread was forcibly terminated when it last stopped (the transport handle may still be held); restart the process</translation>
+        </message>
+        <message>
+            <source>通道 %1 已停止过，不能重复启动</source>
+            <translation>Channel %1 has already been stopped and cannot be started again</translation>
+        </message>
+        <message>
+            <source>通道 %1 工作线程启动失败</source>
+            <translation>Channel %1 worker thread failed to start</translation>
+        </message>
+        <message>
+            <source>通道 %1 未运行</source>
+            <translation>Channel %1 is not running</translation>
+        </message>
+        <message>
+            <source>通道 %1 未运行或正在停止</source>
+            <translation>Channel %1 is not running or is stopping</translation>
+        </message>
+        <message>
+            <source>通道 %1 请求超时（等待 %2 ms 无应答，通道线程未在时限内回话）</source>
+            <translation>Channel %1 request timed out (no reply within %2 ms; the channel thread did not answer in time)</translation>
+        </message>
+        <message>
+            <source>协议 %1 无法编码写请求（地址 %2 数量 %3）</source>
+            <translation>Protocol %1 cannot encode the write request (address %2, count %3)</translation>
+        </message>
+        <message>
+            <source>协议 %1 无法编码读请求（地址 %2 数量 %3）</source>
+            <translation>Protocol %1 cannot encode the read request (address %2, count %3)</translation>
+        </message>
+        <message>
+            <source>读取数量必须为正，收到 %1</source>
+            <translation>The read count must be positive, got %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>MitsubishiMc3e</name>
+        <message>
+            <source>MC 3E 应答过短：%1 字节</source>
+            <translation>MC 3E response too short: %1 bytes</translation>
+        </message>
+        <message>
+            <source>MC 3E 应答数据长 %1，至少要 2（结束代码）</source>
+            <translation>MC 3E response data length is %1; it must be at least 2 (end code)</translation>
+        </message>
+        <message>
+            <source>MC 3E 应答不完整：声明 %1 字节，实收 %2</source>
+            <translation>MC 3E response incomplete: %1 bytes declared, %2 received</translation>
+        </message>
+        <message>
+            <source>MC 3E 结束代码 0x%1</source>
+            <translation>MC 3E end code 0x%1</translation>
+        </message>
+        <message>
+            <source>MC 3E 读应答数据 %1 字节，按 %2 个字应为 %3</source>
+            <translation>MC 3E read response has %1 data bytes; for %2 words it should be %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>ModbusRtu</name>
+        <message>
+            <source>Modbus RTU 帧过短：%1 字节</source>
+            <translation>Modbus RTU frame too short: %1 bytes</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 校验错：收到 0x%1，算出 0x%2</source>
+            <translation>Modbus RTU CRC error: received 0x%1, computed 0x%2</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 应答过短</source>
+            <translation>Modbus RTU response too short</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 应答来自从站 %1，本通道问的是 %2</source>
+            <translation>Modbus RTU response came from slave %1, but this channel queried slave %2</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 异常应答：功能码 0x%1，异常码 %2（%3）</source>
+            <translation>Modbus RTU exception response: function code 0x%1, exception code %2 (%3)</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 应答功能码 0x%1，期望 0x03</source>
+            <translation>Modbus RTU response function code 0x%1, expected 0x03</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 读应答缺字节数字段</source>
+            <translation>Modbus RTU read response is missing the byte count field</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 读应答字节数 %1，按 %2 个字应为 %3</source>
+            <translation>Modbus RTU read response byte count is %1; for %2 words it should be %3</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 读应答数据段不完整</source>
+            <translation>Modbus RTU read response data is incomplete</translation>
+        </message>
+        <message>
+            <source>Modbus RTU 写应答功能码 0x%1，期望 0x06 或 0x10</source>
+            <translation>Modbus RTU write response function code 0x%1, expected 0x06 or 0x10</translation>
+        </message>
+    </context>
+    <context>
+        <name>ModbusTcp</name>
+        <message>
+            <source>Modbus 帧过短：%1 字节，至少要 %2</source>
+            <translation>Modbus frame too short: %1 bytes; at least %2 needed</translation>
+        </message>
+        <message>
+            <source>Modbus MBAP 长度字段为 %1，至少要 1（单元号）</source>
+            <translation>Modbus MBAP length field is %1; it must be at least 1 (unit ID)</translation>
+        </message>
+        <message>
+            <source>Modbus 帧不完整：声明 %1 字节，实收 %2</source>
+            <translation>Modbus frame incomplete: %1 bytes declared, %2 received</translation>
+        </message>
+        <message>
+            <source>非法功能码</source>
+            <translation>illegal function</translation>
+        </message>
+        <message>
+            <source>非法数据地址</source>
+            <translation>illegal data address</translation>
+        </message>
+        <message>
+            <source>非法数据值</source>
+            <translation>illegal data value</translation>
+        </message>
+        <message>
+            <source>从站设备故障</source>
+            <translation>slave device failure</translation>
+        </message>
+        <message>
+            <source>未知异常码</source>
+            <translation>unknown exception code</translation>
+        </message>
+        <message>
+            <source>Modbus 应答没有 PDU</source>
+            <translation>Modbus response has no PDU</translation>
+        </message>
+        <message>
+            <source>Modbus 异常应答：功能码 0x%1，异常码 %2（%3）</source>
+            <translation>Modbus exception response: function code 0x%1, exception code %2 (%3)</translation>
+        </message>
+        <message>
+            <source>Modbus 应答功能码 0x%1，期望 0x03</source>
+            <translation>Modbus response function code 0x%1, expected 0x03</translation>
+        </message>
+        <message>
+            <source>Modbus 读应答缺字节数字段</source>
+            <translation>Modbus read response is missing the byte count field</translation>
+        </message>
+        <message>
+            <source>Modbus 读应答字节数 %1，按 %2 个字应为 %3</source>
+            <translation>Modbus read response byte count is %1; for %2 words it should be %3</translation>
+        </message>
+        <message>
+            <source>Modbus 读应答数据段不完整</source>
+            <translation>Modbus read response data is incomplete</translation>
+        </message>
+        <message>
+            <source>Modbus 写应答功能码 0x%1，期望 0x06 或 0x10</source>
+            <translation>Modbus write response function code 0x%1, expected 0x06 or 0x10</translation>
+        </message>
+    </context>
+    <context>
+        <name>NccMatchParams</name>
+        <message>
+            <source>模型区域太小（%1×%2）：至少 8×8 才建得起金字塔</source>
+            <translation>Model region too small (%1×%2): at least 8×8 is needed to build the pyramid</translation>
+        </message>
+    </context>
+    <context>
+        <name>NccMatchTool</name>
+        <message>
+            <source>refImage 为空，无法训练</source>
+            <translation>refImage is empty; cannot train</translation>
+        </message>
+        <message>
+            <source>训练失败：%1</source>
+            <translation>Training failed: %1</translation>
+        </message>
+        <message>
+            <source>写模型文件失败：%1</source>
+            <translation>Failed to write model file: %1</translation>
+        </message>
+        <message>
+            <source>写模型元数据失败：%1</source>
+            <translation>Failed to write model metadata: %1</translation>
+        </message>
+        <message>
+            <source>提交模型文件失败：%1</source>
+            <translation>Failed to commit model file: %1</translation>
+        </message>
+        <message>
+            <source>模型文件不存在：%1</source>
+            <translation>Model file does not exist: %1</translation>
+        </message>
+        <message>
+            <source>读不了元数据：%1</source>
+            <translation>Cannot read metadata: %1</translation>
+        </message>
+        <message>
+            <source>读模型失败：%1</source>
+            <translation>Failed to read model: %1</translation>
+        </message>
+        <message>
+            <source>trainRequest 递增了但 refImage 为空，无法训练</source>
+            <translation>trainRequest was incremented but refImage is empty; cannot train</translation>
+        </message>
+        <message>
+            <source>未训练：模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训</source>
+            <translation>Not trained: the model region / model parameters were changed and there is no reference image to retrain from — set refImage or increment trainRequest to retrain</translation>
+        </message>
+        <message>
+            <source>未训练：没有模型文件也没有参考图</source>
+            <translation>Not trained: no model file and no reference image</translation>
+        </message>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>搜索区域在图外或为空：请检查「搜索区域」是否画在图上、上游基准是否把它推出了图</source>
+            <translation>The search region is outside the image or empty: check that "Search region" is drawn on the image and that the upstream base has not pushed it off the image</translation>
+        </message>
+        <message>
+            <source>超时（%1 ms）——按代价排：角度范围过大（现 %2°），其次金字塔层数过少，再次搜索区过大</source>
+            <translation>Timeout (%1 ms) — causes ranked by cost: angle extent too large (now %2°), then too few pyramid levels, then search region too large</translation>
+        </message>
+        <message>
+            <source>穴位容差 %1 大于相邻穴间距的一半，按 %2 算</source>
+            <translation>Cavity tolerance %1 is more than half the spacing between neighboring cavities; %2 is used instead</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>NodeRefCheck</name>
+        <message>
+            <source>（只读 1 个值时改读「%1.value」）</source>
+            <translation> (if it reads only 1 value, read "%1.value" instead)</translation>
+        </message>
+        <message>
+            <source>「%1」一轮有多个值（找到几个就几个），规则只比一个数——把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，或读对应的单值字段（只是排第 1 的）%2</source>
+            <translation>"%1" has several values per round (as many as are found), but a rule compares only one number — set this rule's "Multi-value mode" to All within limits / Take min / Take max, or read the matching single-value field (only the first one)%2</translation>
+        </message>
+        <message>
+            <source>「%1」一轮有多个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）%2；逐个写出暂不支持</source>
+            <translation>"%1" has several values per round, but one PLC row writes only one value — use the single-value field instead (only the first one)%2; writing them out one by one is not supported yet</translation>
+        </message>
+        <message>
+            <source>「%1」一轮有多个值，这里只接一个值——改填单值字段%2</source>
+            <translation>"%1" has several values per round, but only one value is accepted here — use the single-value field instead%2</translation>
+        </message>
+        <message>
+            <source>「%1」在本节点之后才跑（它在本节点下游），这一轮读不到它的值</source>
+            <translation>"%1" runs after this node (it is downstream of this node), so its value cannot be read in this round</translation>
+        </message>
+        <message>
+            <source>「%1」与本节点没有连线，按名字排序它排在本节点之后，这一轮读不到它的值——请连一根线</source>
+            <translation>"%1" has no wire to this node and comes after it in name order, so its value cannot be read in this round — connect a wire</translation>
+        </message>
+        <message>
+            <source>「%1」与本节点没有连线，只是按名字排序碰巧先跑，改名可能翻转——请连一根线</source>
+            <translation>"%1" has no wire to this node and only runs first because of name order; renaming may reverse that — connect a wire</translation>
+        </message>
+        <message>
+            <source>「%1」不是图像，这里读不到输入图</source>
+            <translation>"%1" is not an image, so no input image can be read here</translation>
+        </message>
+        <message>
+            <source>「%1」是图像 / 坐标系，这里要的是数值</source>
+            <translation>"%1" is an image / coordinate frame, but a number is needed here</translation>
+        </message>
+        <message>
+            <source>「%1」是文本，内容不是数字时这一项每件都不合格</source>
+            <translation>"%1" is text; whenever its content is not a number, this item is NG on every part</translation>
+        </message>
+        <message>
+            <source>「%1」的每个值不是数（检查项 / 叠加 / 文字 / 位姿），多值取法只比数</source>
+            <translation>The values of "%1" are not numbers (check items / overlays / text / poses); "Multi-value mode" only compares numbers</translation>
+        </message>
+        <message>
+            <source>模板里的「{%1}」是图像 / 坐标系，发不出去</source>
+            <translation>"{%1}" in the template is an image / coordinate frame and cannot be sent</translation>
+        </message>
+        <message>
+            <source>模板里的「{%1}」一轮有多个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持</source>
+            <translation>"{%1}" in the template has several values per round, but a template can only hold single-value fields — use the single-value field instead (only the first one); sending them out one by one is not supported yet</translation>
+        </message>
+        <message>
+            <source>「%1」是图像 / 坐标系，%2判不了</source>
+            <translation>"%1" is an image / coordinate frame, which %2 cannot evaluate</translation>
+        </message>
+        <message>
+            <source>计算规则</source>
+            <translation>a calculation rule</translation>
+        </message>
+        <message>
+            <source>条件</source>
+            <translation>Condition</translation>
+        </message>
+        <message>
+            <source>「%1」的每个值是检查项 / 叠加 / 位姿这类结构，计算规则用不了（要数、文字或真假）</source>
+            <translation>Each value of "%1" is a structure such as a check item / overlay / pose, which calculation rules cannot use (they need numbers, text or true/false)</translation>
+        </message>
+        <message>
+            <source>「%1」的每个值是检查项 / 叠加 / 位姿这类结构，条件比不了（取出来是空的，这一支永远不走）</source>
+            <translation>Each value of "%1" is a structure such as a check item / overlay / pose, which the condition cannot compare (it reads as empty, so this branch never runs)</translation>
+        </message>
+        <message>
+            <source>「%1」必须填</source>
+            <translation>"%1" is required</translation>
+        </message>
+        <message>
+            <source>「%1」（%2）没有输出字段「%3」</source>
+            <translation>"%1" (%2) has no output field "%3"</translation>
+        </message>
+        <message>
+            <source>「%1」是文字，这里要一个数（运行时文字一律当接线错误）</source>
+            <translation>"%1" is text, but a number is needed here (at run time, text is always treated as a wiring error)</translation>
+        </message>
+        <message>
+            <source>（本节点已停用，不影响这一轮）</source>
+            <translation> (this node is disabled, so this does not affect this round)</translation>
+        </message>
+        <message>
+            <source>「%1」空着，运行时每帧都没有输入图——请连线，或在下拉里选</source>
+            <translation>"%1" is empty, so there is no input image on any frame at run time — connect a wire, or choose one from the drop-down</translation>
+        </message>
+        <message>
+            <source>「%1」只有空白，运行时对不上任何图——请连线，或在下拉里选</source>
+            <translation>"%1" contains only whitespace and matches no image at run time — connect a wire, or choose one from the drop-down</translation>
+        </message>
+        <message>
+            <source>只填了空白，运行时会当成一个空节点名、每件都不合格——清空它（= 全部上游），或填节点名</source>
+            <translation>Only whitespace was entered; at run time it counts as an empty node name and every part is NG — clear it (= all upstream nodes), or enter node names</translation>
+        </message>
+        <message>
+            <source>规则 %1 只填了右侧，左侧空着每件都判不合格——左侧填「节点.字段」（右侧可空：空 = 拿左字段直接比上下限）</source>
+            <translation>Rule %1 has only the right side filled; with the left side empty every part is judged NG — fill the left side with "node.field" (the right side may be empty: empty = compare the left field directly against the limits)</translation>
+        </message>
+        <message>
+            <source>「%1」首尾有空白，运行时对不上——删掉空白</source>
+            <translation>"%1" has leading or trailing whitespace and will not match at run time — remove the whitespace</translation>
+        </message>
+        <message>
+            <source>填的是数字「%1」：规则两侧都要填「节点.字段」，常数请填在上下限里</source>
+            <translation>A number "%1" was entered: both sides of a rule take "node.field"; put constants in the limits</translation>
+        </message>
+        <message>
+            <source>「%1」不是「节点.字段」的写法</source>
+            <translation>"%1" is not in the form "node.field"</translation>
+        </message>
+        <message>
+            <source>「%1」里有逗号：这里只能填一张图「节点.image」（多张图只有景深融合 / 光度立体收）</source>
+            <translation>"%1" contains a comma: only one image ("node.image") can go here (only Focus Stacking / Photometric Stereo take several images)</translation>
+        </message>
+        <message>
+            <source>模板里有空的占位符「{}」，运行时查不到任何字段——删掉它，或填「节点.字段」</source>
+            <translation>The template has an empty placeholder "{}", which finds no field at run time — delete it, or fill in "node.field"</translation>
+        </message>
+        <message>
+            <source>模板里的「{%1}」既不是内建占位符（station / seq / partNo / result），也不是「节点.字段」</source>
+            <translation>"{%1}" in the template is neither a built-in placeholder (station / seq / partNo / result) nor "node.field"</translation>
+        </message>
+        <message>
+            <source>「%1」里有只含空白的项（分号之间只有空格），运行时会当成一个空节点名、每件都不合格——删掉多余的分号和空格</source>
+            <translation>"%1" has an item that is only whitespace (nothing but spaces between semicolons); at run time it counts as an empty node name and every part is NG — delete the extra semicolons and spaces</translation>
+        </message>
+        <message>
+            <source>规则 %1 两侧都空着，它的值每件都是空的，这条规则每件都判不合格</source>
+            <translation>Rule %1 has both sides empty, so its value is empty for every part and this rule judges every part NG</translation>
+        </message>
+        <message>
+            <source>读的是本节点自己，这一轮还没算出这个值</source>
+            <translation>This reads this node itself, and the value has not been computed yet in this round</translation>
+        </message>
+        <message>
+            <source>还是缺省的占位值「%1」，流程里没有这个节点——请连线，或在下拉 / 选择器里选</source>
+            <translation>It is still the default placeholder "%1", and there is no such node in the flow — connect a wire, or choose one from the drop-down / picker</translation>
+        </message>
+        <message>
+            <source>「%1」不在流程里</source>
+            <translation>"%1" is not in the flow</translation>
+        </message>
+        <message>
+            <source>「%1」的类型 %2 未登记（插件未加载？），没法核对它的输出</source>
+            <translation>Type %2 of "%1" is not registered (plugin not loaded?), so its outputs cannot be checked</translation>
+        </message>
+        <message>
+            <source>「%1」已停用，它的图转发不下来</source>
+            <translation>"%1" is disabled and its image cannot be forwarded</translation>
+        </message>
+        <message>
+            <source>「%1」已停用，这一轮没有它的值</source>
+            <translation>"%1" is disabled, so it has no value in this round</translation>
+        </message>
+        <message>
+            <source>「%1」不出「通过」，判定点不了它</source>
+            <translation>"%1" has no "Passed" output, so the judge cannot use it</translation>
+        </message>
+        <message>
+            <source>「%1」的规则 %2 两侧都空着，它的值每件都是空的，读它的这一项每件都判不合格</source>
+            <translation>Rule %2 of "%1" has both sides empty: its value is empty for every part, so this item, which reads it, is judged NG on every part</translation>
+        </message>
+        <message>
+            <source>计算%1</source>
+            <translation>Calculation: %1</translation>
+        </message>
+        <message>
+            <source>第 %1 条规则</source>
+            <translation>Rule %1: </translation>
+        </message>
+        <message>
+            <source>第 %1 条规则「%2」</source>
+            <translation>Rule %1 "%2": </translation>
+        </message>
+        <message>
+            <source>%1里的 {%2} 是多值字段（这一件可能不止一个值），用在只收一个值的地方：用 [k] 取第几个，或 min / max / sum / avg / count 汇总</source>
+            <translation>%1{%2} is a multi-value field (this part may have more than one value) but is used where only one value is accepted: use [k] to take one, or combine them with min / max / sum / avg / count</translation>
+        </message>
+        <message>
+            <source>PLC 分配表不是合法的 JSON：%1</source>
+            <translation>The PLC assignment table is not valid JSON: %1</translation>
+        </message>
+        <message>
+            <source>PLC 分配表要是一个数组（[ … ]）</source>
+            <translation>The PLC assignment table must be an array ([ … ])</translation>
+        </message>
+        <message>
+            <source>PLC 分配表第 %1 行不是 { … } 对象</source>
+            <translation>Row %1 of the PLC assignment table is not a { … } object</translation>
+        </message>
+        <message>
+            <source>PLC 分配表第 %1 行没有填 key</source>
+            <translation>Row %1 of the PLC assignment table has no key</translation>
+        </message>
+        <message>
+            <source>PLC 分配表第 %1 行的 key「%2」不是「节点.字段」的写法</source>
+            <translation>The key "%2" in row %1 of the PLC assignment table is not in the form "node.field"</translation>
+        </message>
+        <message>
+            <source>找全部</source>
+            <translation>find all</translation>
+        </message>
+        <message>
+            <source>最多找 %1 个</source>
+            <translation>find at most %1</translation>
+        </message>
+        <message>
+            <source>按分数排第 1 的那个（每次可能换一个）</source>
+            <translation>the top-scoring one (it may be a different one each time)</translation>
+        </message>
+        <message>
+            <source>最上面的那个</source>
+            <translation>the topmost one</translation>
+        </message>
+        <message>
+            <source>最左边的那个</source>
+            <translation>the leftmost one</translation>
+        </message>
+        <message>
+            <source>跟着「%1」（%2）的位置量</source>
+            <translation>Measures at the position of "%1" (%2)</translation>
+        </message>
+        <message>
+            <source>基准经「%1」来自「%2」（%3）</source>
+            <translation>The base comes from "%2" (%3) via "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」开了逐个检测，但本节点没跟着逐个跑（见「%1」与本节点的体检）</source>
+            <translation>"%1" has per-instance inspection turned on, but this node does not run per instance with it (see the health check of "%1" and of this node)</translation>
+        </message>
+        <message>
+            <source>要每个都量，打开「%1」的「逐个检测」（专家参数）</source>
+            <translation>to measure every one, turn on "Per-instance inspection" of "%1" (expert parameter)</translation>
+        </message>
+        <message>
+            <source>%1：只量了%2，其余没量——只量这一个就够的话可忽略；%3</source>
+            <translation>%1: only %2 is measured, the others are not — if measuring just that one is enough, ignore this; %3</translation>
+        </message>
+        <message>
+            <source>模型改过，穴位是按旧模型示教的——到「穴位」页核对，或按新模型重新归位</source>
+            <translation>The model has changed and the cavities were taught with the old model — check them on the "Cavities" page, or realign them with the new model</translation>
+        </message>
+        <message>
+            <source>示教了 %1 个穴，查找个数只有 %2：多放的件查不出来，「穴位外」永远是 0——查找个数至少填 %3（穴位数 + 1）</source>
+            <translation>%1 cavities are taught, but the find count is only %2: extra parts cannot be found and "Outside cavities" is always 0 — set the find count to at least %3 (cavities + 1)</translation>
+        </message>
+        <message>
+            <source>查找个数 0 = 找全部：逐个检测的节拍与记录量随找到的个数线性增加（每个都跑一遍、检查项乘个数）——料盘个数固定时填上个数，或示教穴位</source>
+            <translation>Find count 0 = find all: with per-instance inspection, cycle time and record volume grow linearly with the number found (each one is run once and check items multiply by the count) — if the tray holds a fixed number, enter that number, or teach cavities</translation>
+        </message>
+        <message>
+            <source>「%1」</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>等 %1 个</source>
+            <translation> and others (%1 in total)</translation>
+        </message>
+        <message>
+            <source>下游%1跟着本节点的位置量，只量排第 1 的那个——要每个都量，打开本节点的「逐个检测」（专家参数）</source>
+            <translation>Downstream nodes measuring at this node's position (%1) only measure the first one — to measure every one, turn on "Per-instance inspection" of this node (expert parameter)</translation>
+        </message>
+        <message>
+            <source>判定已停用：工位每件判不合格</source>
+            <translation>Judge is disabled: the station judges every part NG</translation>
+        </message>
+        <message>
+            <source>还没设条件：现在每件都放行</source>
+            <translation>No condition set yet: every part is let through for now</translation>
+        </message>
+        <message>
+            <source>比较值没填：运行时报配置错（「不等于（空）」会每件都放行）</source>
+            <translation>The compare value is not filled in: a configuration error is reported at run time ("does not equal (empty)" would let every part through)</translation>
+        </message>
+        <message>
+            <source>「%1.%2」是文字，判不了真假——用「等于」比较</source>
+            <translation>"%1.%2" is text and cannot be judged true or false — use an "equals" comparison</translation>
+        </message>
+        <message>
+            <source>「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——删掉从分支连来的线，或在每支里各放一个</source>
+            <translation>"%1" is governed by condition "%2", but this node is not (it has an input path that bypasses "%2"): when "%2" blocks, "%1" cannot be read — delete the wire coming from the branch, or put one in each branch</translation>
+        </message>
+        <message>
+            <source>条件「%1」不放行的件本节点不跑，PLC / 上位机这一件收不到数据——把它连到条件之外</source>
+            <translation>For parts that condition "%1" blocks, this node does not run and the PLC / host receives no data for that part — connect it outside the condition</translation>
+        </message>
+        <message>
+            <source>条件「%1」不放行的件没有一个判定参与，判不合格——在条件之外留一个判定</source>
+            <translation>Parts that condition "%1" blocks have no judge taking part and are judged NG — keep a judge outside the condition</translation>
+        </message>
+        <message>
+            <source>「%1」%2：%3</source>
+            <translation>"%1" %2: %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>OcrParams</name>
+        <message>
+            <source>字符正则不合法：%1（位置 %2）</source>
+            <translation>Invalid text regex: %1 (position %2)</translation>
+        </message>
+        <message>
+            <source>字符最小宽 %1 大于最大宽 %2：筛选区间为空，HALCON select_shape 会直接报错</source>
+            <translation>Min char width %1 is greater than max char width %2: the filter range is empty, and HALCON select_shape would report an error</translation>
+        </message>
+        <message>
+            <source>字符最小高 %1 大于最大高 %2：筛选区间为空，HALCON select_shape 会直接报错</source>
+            <translation>Min char height %1 is greater than max char height %2: the filter range is empty, and HALCON select_shape would report an error</translation>
+        </message>
+    </context>
+    <context>
+        <name>OcrTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>ParamSet</name>
+        <message>
+            <source>键 %1 的值 %2 不在枚举表内</source>
+            <translation>The value %2 of key %1 is not in the enum list</translation>
+        </message>
+    </context>
+    <context>
+        <name>PhotometricParams</name>
+        <message>
+            <source>%1 里的「%2」不是一个角度数值</source>
+            <translation>"%2" in the %1 is not a valid angle value</translation>
+        </message>
+        <message>
+            <source>光度立体至少要 3 张不同光向的图，现在只列了 %1 个图键</source>
+            <translation>Photometric Stereo needs at least 3 images with different light directions, but only %1 image keys are listed</translation>
+        </message>
+        <message>
+            <source>天顶角</source>
+            <translation>zenith angles</translation>
+        </message>
+        <message>
+            <source>方位角</source>
+            <translation>azimuth angles</translation>
+        </message>
+        <message>
+            <source>图键 %1 个、天顶角 %2 个、方位角 %3 个——三者必须一样多，而且顺序一一对应</source>
+            <translation>%1 image keys, %2 zenith angles and %3 azimuth angles — all three counts must be equal, with the entries in matching order</translation>
+        </message>
+    </context>
+    <context>
+        <name>PhotometricTool</name>
+        <message>
+            <source>没有输入图：%1（光度立体要 %2 张，按「输入图键」里列的顺序）</source>
+            <translation>No input image: %1 (Photometric Stereo needs %2 images, in the order listed in "Input image keys")</translation>
+        </message>
+        <message>
+            <source>第 %1 张图「%2」是 %3×%4，与第一张的 %5×%6 不一致；光度立体要求 N 张同一视野、同一相机位置</source>
+            <translation>Image %1 "%2" is %3×%4, which differs from the first image (%5×%6); Photometric Stereo requires all N images to share the same field of view and camera position</translation>
+        </message>
+        <message>
+            <source>光向共面，解不出法线：四个光不能摆成一条线，方位角要绕着工件分开（例如 0/90/180/270）。HALCON 原话：%1</source>
+            <translation>The light directions are coplanar, so the normals cannot be solved: the four lights must not lie in a line — spread their azimuth angles around the part (e.g. 0/90/180/270). HALCON message: %1</translation>
+        </message>
+        <message>
+            <source>光度立体需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1</source>
+            <translation>Photometric Stereo requires a license for the HALCON **3D Metrology** module (not included in Foundation). HALCON message: %1</translation>
+        </message>
+        <message>
+            <source>光度立体失败：%1</source>
+            <translation>Photometric Stereo failed: %1</translation>
+        </message>
+        <message>
+            <source>光度立体失败：未知异常</source>
+            <translation>Photometric Stereo failed: unknown exception</translation>
+        </message>
+    </context>
+    <context>
+        <name>PixelToPhysicalParams</name>
+        <message>
+            <source>像素转物理：必须填上游节点名</source>
+            <translation>Pixel to Physical: the upstream node name is required</translation>
+        </message>
+        <message>
+            <source>像素转物理：换算长度/面积时必须填取值字段名</source>
+            <translation>Pixel to Physical: the value field name is required when converting a length / area</translation>
+        </message>
+    </context>
+    <context>
+        <name>PixelToPhysicalTool</name>
+        <message>
+            <source>近似换算要一个位置：上游 %1 没有 row/col（也没有两端点、两条边），结果表里也没有图像源的图幅</source>
+            <translation>Approximate conversion needs a position: upstream %1 has no row/col (nor two endpoints or two edges), and the result table has no Image Source image size either</translation>
+        </message>
+        <message>
+            <source>本工位没有标定：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定</source>
+            <translation>This station has no calibration: point the calibration field of the station definition to a .calib.json file, or run a calibration on the Calibration page first</translation>
+        </message>
+        <message>
+            <source>标定换算失败：像素点 (%1, %2) 映不到世界平面</source>
+            <translation>Calibration conversion failed: pixel (%1, %2) cannot be mapped to the world plane</translation>
+        </message>
+        <message>
+            <source>标定换算失败：这两个点映不到世界平面</source>
+            <translation>Calibration conversion failed: these two points cannot be mapped to the world plane</translation>
+        </message>
+        <message>
+            <source>标定换算失败：圆周上的点映不到世界平面</source>
+            <translation>Calibration conversion failed: points on the circle cannot be mapped to the world plane</translation>
+        </message>
+        <message>
+            <source>标定换算失败：锚点 (%1, %2) 处算不出局部比例</source>
+            <translation>Calibration conversion failed: no local scale can be computed at anchor point (%1, %2)</translation>
+        </message>
+        <message>
+            <source>未知的换算对象：%1</source>
+            <translation>Unknown quantity to convert: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>PlcReadTool</name>
+        <message>
+            <source>本方案未配置通信（comm 段为空），无法使用 PLC 读节点</source>
+            <translation>This recipe has no communication configured (the comm section is empty), so the PLC Read node cannot be used</translation>
+        </message>
+        <message>
+            <source>未指定通道名</source>
+            <translation>No channel name specified</translation>
+        </message>
+        <message>
+            <source>通道 %1 返回 %2 个字，期望 %3</source>
+            <translation>Channel %1 returned %2 words, expected %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>PlcWriteParams</name>
+        <message>
+            <source>映射表不是合法 JSON（第 %1 个字符附近）：%2</source>
+            <translation>The assignment table is not valid JSON (near character %1): %2</translation>
+        </message>
+        <message>
+            <source>映射表必须是数组，形如 [{"key":"节点.字段",...}]</source>
+            <translation>The assignment table must be an array, like [{"key":"node.field",...}]</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行不是对象</source>
+            <translation>Row %1 of the assignment table is not an object</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行缺少 key</source>
+            <translation>Row %1 of the assignment table has no key</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行的 scale 为 %2，必须是非零有限值</source>
+            <translation>Row %1 of the assignment table has scale %2; it must be a finite non-zero value</translation>
+        </message>
+    </context>
+    <context>
+        <name>PlcWriteTool</name>
+        <message>
+            <source>本方案未配置通信（comm 段为空），无法使用 PLC 写节点</source>
+            <translation>This recipe has no communication configured (the comm section is empty), so the PLC Write node cannot be used</translation>
+        </message>
+        <message>
+            <source>未指定通道名</source>
+            <translation>No channel name specified</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行：字段 %2 这一件有 %3 个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）；逐个写出暂不支持</source>
+            <translation>Assignment table row %1: field %2 has %3 values for this part, but a PLC row writes only one — use the single-value field instead (only the first one); writing them out one by one is not supported yet</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行：字段 %2 的值不是数值</source>
+            <translation>Assignment table row %1: the value of field %2 is not a number</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行：字段 %2 为空</source>
+            <translation>Assignment table row %1: field %2 is empty</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行：结果表里没有字段 %2（上游节点是否失败？）</source>
+            <translation>Assignment table row %1: field %2 is not in the result table (did the upstream node fail?)</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行：字段 %2 的值 %3 乘 %4 后超出目标格式量程</source>
+            <translation>Assignment table row %1: value %3 of field %2 times %4 is out of the range of the target format</translation>
+        </message>
+    </context>
+    <context>
+        <name>PluginCamera</name>
+        <message>
+            <source>vtable 为空</source>
+            <translation>The vtable is null</translation>
+        </message>
+        <message>
+            <source>插件实例创建失败</source>
+            <translation>Failed to create the plugin instance</translation>
+        </message>
+        <message>
+            <source>无法确定帧大小：payloadSize=%1，Width×Height=%2</source>
+            <translation>Cannot determine the frame size: payloadSize=%1, Width×Height=%2</translation>
+        </message>
+        <message>
+            <source>池块 %1 字节装不下新的 %2 字节：池只能 init 一次，换分辨率请重建相机对象</source>
+            <translation>A %1-byte pool block cannot hold the new %2 bytes: init can run only once per pool; recreate the camera object to change the resolution</translation>
+        </message>
+        <message>
+            <source>相机插件接口是 1.0，不提供参数描述</source>
+            <translation>The camera plugin interface is 1.0, which provides no parameter descriptions</translation>
+        </message>
+        <message>
+            <source>相机未打开</source>
+            <translation>The camera is not open</translation>
+        </message>
+        <message>
+            <source>相机没有参数 %1</source>
+            <translation>The camera has no parameter %1</translation>
+        </message>
+        <message>
+            <source>读参数 %1 的描述失败（返回码 %2）</source>
+            <translation>Failed to read the description of parameter %1 (return code %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>PreprocessParams</name>
+        <message>
+            <source>%1 = %2 须为奇数：偶数掩码没有唯一的中心像素，滤波结果会相对原图整体偏半个像素</source>
+            <translation>%1 = %2 must be odd: an even mask has no single center pixel, so the filtered result would shift by half a pixel relative to the original image</translation>
+        </message>
+    </context>
+    <context>
+        <name>PreprocessTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉</source>
+            <translation>Frame averaging only supports byte images, but this one is %1: convert it to 8-bit grayscale upstream, or turn frame averaging off</translation>
+        </message>
+    </context>
+    <context>
+        <name>RecipeCatalog</name>
+        <message>
+            <source>打不开 %1：%2</source>
+            <translation>Cannot open %1: %2</translation>
+        </message>
+        <message>
+            <source>%1 不是合法 JSON：%2（位置 %3）</source>
+            <translation>%1 is not valid JSON: %2 (position %3)</translation>
+        </message>
+        <message>
+            <source>%1 的顶层不是对象</source>
+            <translation>The top level of %1 is not an object</translation>
+        </message>
+        <message>
+            <source>方案目录不存在：%1</source>
+            <translation>Recipe folder does not exist: %1</translation>
+        </message>
+        <message>
+            <source>%1（读不开）</source>
+            <translation>%1 (cannot be read)</translation>
+        </message>
+        <message>
+            <source>%1（不是合法 JSON）</source>
+            <translation>%1 (not valid JSON)</translation>
+        </message>
+        <message>
+            <source>%1（写不了）</source>
+            <translation>%1 (cannot be written)</translation>
+        </message>
+        <message>
+            <source>%1（保存失败）</source>
+            <translation>%1 (save failed)</translation>
+        </message>
+        <message>
+            <source>这几份的编号没能固化：%1</source>
+            <translation>Could not write the numbers into these recipes: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
+        <name>RecipeDoc</name>
+        <message>
+            <source>配方文件</source>
+            <translation>the recipe file</translation>
+        </message>
+        <message>
+            <source>配方没有写 flow（它引用的流程名）</source>
+            <translation>The recipe does not set "flow" (the name of the flow it refers to)</translation>
+        </message>
+        <message>
+            <source>打不开配方文件：%1（%2）</source>
+            <translation>Cannot open recipe file: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>配方文件格式错：%1（偏移 %2）</source>
+            <translation>Recipe file format error: %1 (offset %2)</translation>
+        </message>
+        <message>
+            <source>配方文件的顶层不是对象：%1</source>
+            <translation>The top level of the recipe file is not an object: %1</translation>
+        </message>
+        <message>
+            <source>写不了配方文件：%1（%2）</source>
+            <translation>Cannot write recipe file: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>配方保存失败：%1（%2）</source>
+            <translation>Failed to save recipe: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>composeSolution: 输出指针为空</source>
+            <translation>composeSolution: the output pointer is null</translation>
+        </message>
+        <message>
+            <source>配方「%1」引用的流程是「%2」，但给进来的流程是「%3」</source>
+            <translation>Recipe "%1" refers to flow "%2", but the flow passed in is "%3"</translation>
+        </message>
+        <message>
+            <source>loadSolutionFile: 输出指针为空</source>
+            <translation>loadSolutionFile: the output pointer is null</translation>
+        </message>
+        <message>
+            <source>配方「%1」要的流程「%2」读不了：%3（找的是 %4）</source>
+            <translation>Flow "%2" needed by recipe "%1" cannot be read: %3 (looked for %4)</translation>
+        </message>
+        <message>
+            <source>这份方案说不出自己属于哪条流程，不能按配方存盘（%1）</source>
+            <translation>It is not known which flow this recipe belongs to, so it cannot be saved in recipe form (%1)</translation>
+        </message>
+        <message>
+            <source>建不了流程目录 %1：%2</source>
+            <translation>Cannot create flow folder %1: %2</translation>
+        </message>
+        <message>
+            <source>流程存不下来：%1</source>
+            <translation>Cannot save the flow: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>RecipeManager</name>
+        <message>
+            <source>从「%1」切换到「%2」</source>
+            <translation>Switch from "%1" to "%2"</translation>
+        </message>
+        <message>
+            <source>（流程「%1」）</source>
+            <translation> (flow "%1")</translation>
+        </message>
+        <message>
+            <source>。
+
+切换期间会停线，切完自动重新启动。</source>
+            <translation>.
+
+The line stops during the switch and restarts automatically when it is done.</translation>
+        </message>
+        <message>
+            <source>
+
+当前配方有未存的改动，会先保存到「%1」再切换。</source>
+            <translation>
+
+The current recipe has unsaved changes; they will be saved to "%1" before switching.</translation>
+        </message>
+    </context>
+    <context>
+        <name>RectifyParams</name>
+        <message>
+            <source>内外半径相等（都是 %1）：展开带没有厚度，得到的会是一张空图</source>
+            <translation>Inner and outer radius are equal (both %1): the unwrap band has no thickness, and the result would be an empty image</translation>
+        </message>
+        <message>
+            <source>起始角与终止角相等（都是 %1°）：展开不出任何角度范围；整圈请填 0 与 360</source>
+            <translation>Start angle and end angle are equal (both %1°): there is no angle range to unwrap; for a full circle enter 0 and 360</translation>
+        </message>
+        <message>
+            <source>裁剪区域太小（%1×%2 px）：至少要 1×1</source>
+            <translation>Crop region too small (%1×%2 px): it must be at least 1×1</translation>
+        </message>
+        <message>
+            <source>缩放输出的宽（%1）与高（%2）必须一起填或一起留 0</source>
+            <translation>The output width (%1) and height (%2) for scaling must be set together or both left at 0</translation>
+        </message>
+    </context>
+    <context>
+        <name>RectifyTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>裁剪区域被基准推出图像（图 %1×%2）：本帧不出图</source>
+            <translation>The base pushed the crop region off the image (image %1×%2): no image is output for this frame</translation>
+        </message>
+    </context>
+    <context>
+        <name>RegisterImage</name>
+        <message>
+            <source>读地址 %1 数量 %2 超出映像大小 %3</source>
+            <translation>Read of %2 words at address %1 exceeds the register image size %3</translation>
+        </message>
+        <message>
+            <source>写地址 %1 数量 %2 超出映像大小 %3</source>
+            <translation>Write of %2 words at address %1 exceeds the register image size %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>RemoteExecutor</name>
+        <message>
+            <source>参数 %1.%2 的值无法编成 JSON（类型 %3）</source>
+            <translation>The value of parameter %1.%2 cannot be encoded as JSON (type %3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ScratchLinesParams</name>
+        <message>
+            <source>高阈值 %1 小于低阈值 %2：滞后阈值的高档不能比低档还低</source>
+            <translation>High threshold %1 is less than low threshold %2: the upper hysteresis threshold cannot be lower than the lower one</translation>
+        </message>
+        <message>
+            <source>最短长度 %1 大于最长长度 %2：这样筛不出任何线</source>
+            <translation>Min length %1 is greater than max length %2: no line can pass the filter</translation>
+        </message>
+    </context>
+    <context>
+        <name>ScratchLinesTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>SendResultParams</name>
+        <message>
+            <source>模板占位符 {%1}：结果表里没有这个字段（上游节点是否失败？）</source>
+            <translation>Template placeholder {%1}: this field is not in the result table (did the upstream node fail?)</translation>
+        </message>
+        <message>
+            <source>模板占位符 {%1}：这一件有 %2 个值，模板里只能放一个值的字段——改填单值字段（只是排第 1 的）；逐个发出暂不支持</source>
+            <translation>Template placeholder {%1}: it has %2 values for this part, but a template can only hold single-value fields — use the single-value field instead (only the first one); sending them out one by one is not supported yet</translation>
+        </message>
+        <message>
+            <source>模板占位符 {%1}：字段为空</source>
+            <translation>Template placeholder {%1}: the field is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>SendResultTool</name>
+        <message>
+            <source>本方案未配置通信（comm 段为空），无法使用发送结果节点</source>
+            <translation>This recipe has no communication configured (the comm section is empty), so the Send Result node cannot be used</translation>
+        </message>
+        <message>
+            <source>未指定通道名</source>
+            <translation>No channel name specified</translation>
+        </message>
+        <message>
+            <source>报文模板为空，没有内容可发</source>
+            <translation>The message template is empty; there is nothing to send</translation>
+        </message>
+    </context>
+    <context>
+        <name>SerialTransport</name>
+        <message>
+            <source>串口 %1 未打开</source>
+            <translation>Serial port %1 is not open</translation>
+        </message>
+        <message>
+            <source>串口 %1 写出失败：%2</source>
+            <translation>Serial port %1 write failed: %2</translation>
+        </message>
+        <message>
+            <source>串口 %1 写出超时（已写 %2/%3 字节）：%4</source>
+            <translation>Serial port %1 write timed out (%2/%3 bytes written): %4</translation>
+        </message>
+        <message>
+            <source>串口 %1 已断开（设备被拔出？）</source>
+            <translation>Serial port %1 disconnected (device unplugged?)</translation>
+        </message>
+        <message>
+            <source>串口 %1 读超时（%2 ms）</source>
+            <translation>Serial port %1 read timed out (%2 ms)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ShapeMatchParams</name>
+        <message>
+            <source>模板列表不是合法的 JSON 数组：%1</source>
+            <translation>The template list is not a valid JSON array: %1</translation>
+        </message>
+        <message>
+            <source>模板列表第 %1 项没有名字：名字是 HALCON 区分「这个实例是哪个模板匹到的」的唯一凭据</source>
+            <translation>Item %1 of the template list has no name: the name is the only way HALCON can tell "which template matched this instance"</translation>
+        </message>
+        <message>
+            <source>模板名「%1」重复了：HALCON 要求各模板的标识互不相同，否则查找时直接抛异常</source>
+            <translation>Template name "%1" is duplicated: HALCON requires every template to have a distinct identifier, otherwise the search throws an exception</translation>
+        </message>
+        <message>
+            <source>模板「%1」与前面某个模板的参考图主干名相同（%2）：两者的模型/轮廓/摘要三份资产会互相覆盖——请各自用一张单独的参考图</source>
+            <translation>Template "%1" has the same reference image base name (%2) as an earlier template: their three assets (model / contours / summary) would overwrite each other — give each template its own reference image</translation>
+        </message>
+        <message>
+            <source>模板列表是空数组：要么填至少一个模板，要么把这一项留空（留空 = 用上面那套单模板）</source>
+            <translation>The template list is an empty array: either add at least one template, or leave this field empty (empty = use the single template above)</translation>
+        </message>
+        <message>
+            <source>轮廓低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的轮廓</source>
+            <translation>Contour low threshold (%1) cannot be higher than the high threshold (%2): hysteresis needs the high threshold on top, otherwise broken contours cannot be joined</translation>
+        </message>
+        <message>
+            <source>isoScaleMin 必须 ≤ isoScaleMax</source>
+            <translation>isoScaleMin must be ≤ isoScaleMax</translation>
+        </message>
+        <message>
+            <source>scaleRowMin 必须 ≤ scaleRowMax</source>
+            <translation>scaleRowMin must be ≤ scaleRowMax</translation>
+        </message>
+        <message>
+            <source>scaleColMin 必须 ≤ scaleColMax</source>
+            <translation>scaleColMin must be ≤ scaleColMax</translation>
+        </message>
+        <message>
+            <source>contrastLow 必须 ≤ contrast（高阈）</source>
+            <translation>contrastLow must be ≤ contrast (high threshold)</translation>
+        </message>
+        <message>
+            <source>clutterContrast 必须 ≥ minContrast</source>
+            <translation>clutterContrast must be ≥ minContrast</translation>
+        </message>
+        <message>
+            <source>templateSmooth 必须是 0 或 ≥3 的奇数（3/5/7/9/11）</source>
+            <translation>templateSmooth must be 0 or an odd number ≥ 3 (3/5/7/9/11)</translation>
+        </message>
+        <message>
+            <source>minContrast（%1）必须 ≤ 对比度低阈（%2）：查找时要求的最小对比度不能比建模时提边的阈值还高（HALCON #8675）——把最小对比度调低，或把阈值设为 0 让 HALCON 自动估</source>
+            <translation>minContrast (%1) must be ≤ the contrast low threshold (%2): the minimum contrast required when searching cannot be higher than the edge threshold used when building the model (HALCON #8675) — lower the minimum contrast, or set the thresholds to 0 to let HALCON estimate them</translation>
+        </message>
+    </context>
+    <context>
+        <name>ShapeMatchTool</name>
+        <message>
+            <source>%1文件不存在：%2</source>
+            <translation>The %1 file does not exist: %2</translation>
+        </message>
+        <message>
+            <source>%1为空：%2</source>
+            <translation>The %1 is empty: %2</translation>
+        </message>
+        <message>
+            <source>%1超出参考图：%2</source>
+            <translation>The %1 extends beyond the reference image: %2</translation>
+        </message>
+        <message>
+            <source>写训练摘要失败：%1</source>
+            <translation>Failed to write training summary: %1</translation>
+        </message>
+        <message>
+            <source>写训练摘要失败（磁盘空间或权限）：%1</source>
+            <translation>Failed to write training summary (disk space or permissions): %1</translation>
+        </message>
+        <message>
+            <source>训练摘要不存在：%1</source>
+            <translation>Training summary does not exist: %1</translation>
+        </message>
+        <message>
+            <source>训练摘要缺重心：%1</source>
+            <translation>Training summary has no centroid: %1</translation>
+        </message>
+        <message>
+            <source>refImage 为空，无法训练</source>
+            <translation>refImage is empty; cannot train</translation>
+        </message>
+        <message>
+            <source>模型区域（行 %1–%2，列 %3–%4）完全落在参考图（%5×%6）之外：参考图多半不是当前工作图——先点「训练」用当前帧作参考图，再画区域。参考图：%7</source>
+            <translation>The model region (rows %1–%2, columns %3–%4) lies entirely outside the reference image (%5×%6): the reference image is probably not the current working image — first click "Train" to use the current frame as the reference image, then draw the region. Reference image: %7</translation>
+        </message>
+        <message>
+            <source>掩模</source>
+            <translation>mask</translation>
+        </message>
+        <message>
+            <source>训练区为空（被掩模全部遮住或区域尺寸为 0）</source>
+            <translation>The training region is empty (fully covered by the mask, or the region size is 0)</translation>
+        </message>
+        <message>
+            <source>负区域</source>
+            <translation>clutter region</translation>
+        </message>
+        <message>
+            <source>负区域与模型轮廓相交，请把负区域画在轮廓之外</source>
+            <translation>The clutter region intersects the model contour; draw the clutter region outside the contour</translation>
+        </message>
+        <message>
+            <source>提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练</source>
+            <translation>Failed to commit model assets (old files could not be replaced): %1; %2 has been deleted — please retrain</translation>
+        </message>
+        <message>
+            <source>提交模型资产失败（无法替换旧文件）：%1；无法删除 %2，请手动删除后重新训练</source>
+            <translation>Failed to commit model assets (old files could not be replaced): %1; %2 could not be deleted — delete it manually, then retrain</translation>
+        </message>
+        <message>
+            <source>负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外</source>
+            <translation>The clutter region intersects or is too close to the model contour (HALCON #8515); draw the clutter region outside the contour</translation>
+        </message>
+        <message>
+            <source>训练区里提不出足够的边缘点（HALCON #8510）：模型区域可能落在空白、全黑或全饱和处，或对比度阈值设得太高——把模型区域画到有清晰轮廓的地方，或把对比度/低阈设为 0（自动）再训。参考图：%1</source>
+            <translation>Not enough edge points can be extracted in the training region (HALCON #8510): the model region may lie on a blank, all-black or fully saturated area, or the contrast threshold is set too high — draw the model region where there are clear contours, or set contrast / low threshold to 0 (auto) and train again. Reference image: %1</translation>
+        </message>
+        <message>
+            <source>参考图上的模型区域为空（HALCON #3111）：区域可能画在参考图之外，参考图多半不是当前工作图——先点「训练」用当前帧作参考图。参考图：%1</source>
+            <translation>The model region on the reference image is empty (HALCON #3111): the region may be drawn outside the reference image, which is probably not the current working image — first click "Train" to use the current frame as the reference image. Reference image: %1</translation>
+        </message>
+        <message>
+            <source>最小对比度高于对比度阈值（HALCON #8675）：把 minContrast 调低，或把对比度阈值设为 0（自动）。参考图：%1</source>
+            <translation>The min contrast is higher than the contrast threshold (HALCON #8675): lower minContrast, or set the contrast threshold to 0 (auto). Reference image: %1</translation>
+        </message>
+        <message>
+            <source>训练失败（%1）：%2</source>
+            <translation>Training failed (%1): %2</translation>
+        </message>
+        <message>
+            <source>模板「%1」训练失败：%2</source>
+            <translation>Training of template "%1" failed: %2</translation>
+        </message>
+        <message>
+            <source>模板列表里一个启用的模板都没有：至少勾选一个</source>
+            <translation>No template in the template list is enabled: check at least one</translation>
+        </message>
+        <message>
+            <source>模板「%1」训练时用的平滑尺寸是 %2，而模板「%3」是 %4——查找时整幅图只能按一个尺寸平滑，两者必有一个匹不准。请把「纹理模板」关掉、或把「模板平滑」手工填成同一个数</source>
+            <translation>Template "%1" was trained with smoothing size %2, but template "%3" with %4 — the search can smooth the whole image with only one size, so one of them will not match accurately. Turn "Texture template" off, or set "Template smoothing" manually to the same number</translation>
+        </message>
+        <message>
+            <source>磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训</source>
+            <translation>The model on disk was trained with different model parameters (summary mismatch); set refImage or increment trainRequest to retrain</translation>
+        </message>
+        <message>
+            <source>参考图与训练时不同（%1 ≠ %2），请重训</source>
+            <translation>The reference image differs from the one used in training (%1 ≠ %2); please retrain</translation>
+        </message>
+        <message>
+            <source>模型文件未保存负区域，请重新训练</source>
+            <translation>The model file does not include the clutter region; please retrain</translation>
+        </message>
+        <message>
+            <source>读模型失败（%1）：%2</source>
+            <translation>Failed to read model (%1): %2</translation>
+        </message>
+        <message>
+            <source>未训练：模型区域/建模参数已改，而磁盘上的模型是按旧输入训的（不能复用），又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训</source>
+            <translation>Not trained: the model region / model parameters were changed, the model on disk was trained on the old inputs (cannot be reused), and there is no reference image to retrain from — set refImage or increment trainRequest to retrain</translation>
+        </message>
+        <message>
+            <source>未训练：模型文件 %1 是旧版经典模型（.shm），本版本不再读取，请填 refImage 并点「训练」重建</source>
+            <translation>Not trained: model file %1 is an old classic model (.shm), which this version no longer reads; set refImage and click "Train" to rebuild it</translation>
+        </message>
+        <message>
+            <source>未训练：%1</source>
+            <translation>Not trained: %1</translation>
+        </message>
+        <message>
+            <source>未训练：没有模型文件也没有参考图</source>
+            <translation>Not trained: no model file and no reference image</translation>
+        </message>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>超时（%1 ms）——按代价排：缩放模式=各向异性最贵，其次相似度过低（现 %2），再次搜索区过大</source>
+            <translation>Timeout (%1 ms) — causes ranked by cost: scale mode = anisotropic is the most expensive, then min score too low (now %2), then search region too large</translation>
+        </message>
+        <message>
+            <source>穴位容差 %1 大于相邻穴间距的一半，按 %2 算</source>
+            <translation>Cavity tolerance %1 is more than half the spacing between neighboring cavities; %2 is used instead</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>SimCamera</name>
+        <message>
+            <source>回放目录不存在：%1</source>
+            <translation>Replay folder does not exist: %1</translation>
+        </message>
+        <message>
+            <source>回放目录里没有图片：%1</source>
+            <translation>The replay folder has no images: %1</translation>
+        </message>
+        <message>
+            <source>读第一张图失败 %1：%2</source>
+            <translation>Failed to read the first image %1: %2</translation>
+        </message>
+        <message>
+            <source>池块 %1 字节装不下新图幅 %2×%3（需 %4 字节）：池只能 init 一次，换图幅请新建相机对象</source>
+            <translation>A %1-byte pool block cannot hold the new %2×%3 image (%4 bytes needed): init can run only once per pool; create a new camera object to change the image size</translation>
+        </message>
+    </context>
+    <context>
+        <name>SlaveAgent</name>
+        <message>
+            <source>本机没有工位 %1</source>
+            <translation>This slave has no station %1</translation>
+        </message>
+        <message>
+            <source>不认识的控制动作 %1</source>
+            <translation>Unknown control action %1</translation>
+        </message>
+        <message>
+            <source>本机没有接控制回调，无法执行 %1</source>
+            <translation>No control callback is registered on this slave; cannot perform %1</translation>
+        </message>
+        <message>
+            <source>本机没有接取图回调</source>
+            <translation>No image-fetch callback is registered on this slave</translation>
+        </message>
+        <message>
+            <source>取到的图像为空</source>
+            <translation>The fetched image is empty</translation>
+        </message>
+        <message>
+            <source>第 %1/%2 片发送失败：%3</source>
+            <translation>Failed to send chunk %1/%2: %3</translation>
+        </message>
+        <message>
+            <source>本机没有接件号发号器</source>
+            <translation>No part-number issuer is registered on this slave</translation>
+        </message>
+    </context>
+    <context>
+        <name>SlaveChannel</name>
+        <message>
+            <source>从站通道 %1 工作线程启动失败</source>
+            <translation>Slave channel %1 worker thread failed to start</translation>
+        </message>
+        <message>
+            <source>从站通道 %1 监听未在 3 秒内就绪</source>
+            <translation>Slave channel %1 did not start listening within 3 s</translation>
+        </message>
+        <message>
+            <source>从站通道 %1 监听端口 %2 失败：%3</source>
+            <translation>Slave channel %1 failed to listen on port %2: %3</translation>
+        </message>
+        <message>
+            <source>从站通道 %1 不发字节：从站只应答主站的请求</source>
+            <translation>Slave channel %1 does not send bytes: a slave only answers requests from the master</translation>
+        </message>
+    </context>
+    <context>
+        <name>Solution</name>
+        <message>
+            <source>方案 / 流程文件</source>
+            <translation>the recipe / flow file</translation>
+        </message>
+        <message>
+            <source>工位名重复：%1</source>
+            <translation>Duplicate station name: %1</translation>
+        </message>
+        <message>
+            <source>打不开方案文件：%1（%2）</source>
+            <translation>Cannot open recipe file: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>方案 JSON 无效：%1 @%2</source>
+            <translation>Invalid recipe JSON: %1 @%2</translation>
+        </message>
+        <message>
+            <source>写不了方案文件：%1（%2）</source>
+            <translation>Cannot write recipe file: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>方案文件写入不完整：%1</source>
+            <translation>The recipe file was only partly written: %1</translation>
+        </message>
+        <message>
+            <source>方案文件落盘失败：%1（%2）</source>
+            <translation>Failed to write the recipe file to disk: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>工位不存在：%1</source>
+            <translation>Station not found: %1</translation>
+        </message>
+        <message>
+            <source>工位 %1 没有节点 %2</source>
+            <translation>Station %1 has no node %2</translation>
+        </message>
+        <message>
+            <source>类型 %1 没有任何参数</source>
+            <translation>Type %1 has no parameters</translation>
+        </message>
+        <message>
+            <source>类型 %1 未登记：算子插件没加载（看插件面板的跳过原因）</source>
+            <translation>Type %1 is not registered: its tool plugin is not loaded (see the skip reason in the plugin panel)</translation>
+        </message>
+        <message>
+            <source>节点 %1 没有参数 %2</source>
+            <translation>Node %1 has no parameter %2</translation>
+        </message>
+        <message>
+            <source>节点不存在：%1</source>
+            <translation>Node not found: %1</translation>
+        </message>
+        <message>
+            <source>方案里没有相机 %1</source>
+            <translation>There is no camera %1 in the recipe</translation>
+        </message>
+        <message>
+            <source>参数名为空</source>
+            <translation>The parameter name is empty</translation>
+        </message>
+        <message>
+            <source>触发线为空</source>
+            <translation>The trigger line is empty</translation>
+        </message>
+        <message>
+            <source>触发边沿只认 RisingEdge / FallingEdge（当前 %1）</source>
+            <translation>The trigger edge must be RisingEdge / FallingEdge (currently %1)</translation>
+        </message>
+        <message>
+            <source>触发延时不得为负（当前 %1 µs）</source>
+            <translation>The trigger delay cannot be negative (currently %1 µs)</translation>
+        </message>
+        <message>
+            <source>触发超时至少 1 ms（当前 %1）</source>
+            <translation>The trigger timeout must be at least 1 ms (currently %1)</translation>
+        </message>
+        <message>
+            <source>相机名为空</source>
+            <translation>The camera name is empty</translation>
+        </message>
+        <message>
+            <source>相机 %1 重复</source>
+            <translation>Camera %1 is listed more than once</translation>
+        </message>
+        <message>
+            <source>塔灯指的 IO 设备 %1 不在方案的 IO 设备里</source>
+            <translation>The IO device %1 for the tower light is not among the recipe's IO devices</translation>
+        </message>
+        <message>
+            <source>工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里</source>
+            <translation>Station %1: the IO device %2 for the IO trigger is not among the recipe's IO devices</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果信号指的 IO 设备 %2 不在方案的 IO 设备里</source>
+            <translation>Station %1: the IO device %2 for result signals is not among the recipe's IO devices</translation>
+        </message>
+        <message>
+            <source>工位 %1：通信触发还没接上（M4-T4），先用软触发或硬触发</source>
+            <translation>Station %1: communication trigger is not hooked up yet (M4-T4); use software or hardware trigger for now</translation>
+        </message>
+        <message>
+            <source>工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发</source>
+            <translation>Station %1: the image source is a file / folder with no camera, so hardware trigger is not supported</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）</source>
+            <translation>Station %1: multi-frame capture only works on software-trigger / IO-trigger stations (one trigger takes a group)</translation>
+        </message>
+        <message>
+            <source>工位 %1：图像来源是文件 / 文件夹，不能多帧采集</source>
+            <translation>Station %1: the image source is a file / folder, so multi-frame capture is not possible</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集的相机 %2 还被工位 %3 用着（逐帧改参会搅乱它）</source>
+            <translation>Station %1: camera %2 for multi-frame capture is also used by station %3 (per-frame parameter changes would disturb that station)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集的光源设备 %2 不在方案的 IO 设备里</source>
+            <translation>Station %1: the light device %2 for multi-frame capture is not among the recipe's IO devices</translation>
+        </message>
+        <message>
+            <source>相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5）</source>
+            <translation>Camera %1 is shared by stations with different trigger modes (station %2 is %3, station %4 is %5)</translation>
+        </message>
+        <message>
+            <source>相机 %1 被触发边沿 / 延时不同的工位共用（工位 %2 与工位 %3）：相机只有一份触发设置</source>
+            <translation>Camera %1 is shared by stations with different trigger edges / delays (station %2 and station %3): a camera has only one set of trigger settings</translation>
+        </message>
+        <message>
+            <source>相机 %1 缺品牌</source>
+            <translation>Camera %1 has no brand</translation>
+        </message>
+        <message>
+            <source>相机名 %1 已被占用</source>
+            <translation>The camera name %1 is already in use</translation>
+        </message>
+        <message>
+            <source>IO 输入线不得为负（当前 %1）</source>
+            <translation>The IO input line cannot be negative (currently %1)</translation>
+        </message>
+        <message>
+            <source>IO 触发沿只认 RisingEdge / FallingEdge（当前 %1）</source>
+            <translation>The IO trigger edge must be RisingEdge / FallingEdge (currently %1)</translation>
+        </message>
+        <message>
+            <source>结果输出线只认 -1（不接）或非负（当前 OK %1 / NG %2）</source>
+            <translation>Result output lines must be -1 (not connected) or non-negative (currently OK %1 / NG %2)</translation>
+        </message>
+        <message>
+            <source>结果脉冲宽度要大于 0 ms（当前 %1）</source>
+            <translation>The result pulse width must be greater than 0 ms (currently %1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>Station</name>
+        <message>
+            <source>工位缺 name</source>
+            <translation>A station has no name</translation>
+        </message>
+        <message>
+            <source>工位 %1：未知触发模式 %2</source>
+            <translation>Station %1: unknown trigger mode %2</translation>
+        </message>
+        <message>
+            <source>工位 %1：触发边沿只认 RisingEdge / FallingEdge（当前 %2）</source>
+            <translation>Station %1: the trigger edge must be RisingEdge / FallingEdge (currently %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：触发延时不得为负（当前 %2 µs）</source>
+            <translation>Station %1: the trigger delay cannot be negative (currently %2 µs)</translation>
+        </message>
+        <message>
+            <source>工位 %1：IO 触发要指明 IO 设备（trigger.ioDevice）</source>
+            <translation>Station %1: IO trigger needs an IO device (trigger.ioDevice)</translation>
+        </message>
+        <message>
+            <source>工位 %1：IO 输入线号不得为负（当前 %2）</source>
+            <translation>Station %1: the IO input line number cannot be negative (currently %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：IO 触发沿只认 RisingEdge / FallingEdge（当前 %2）</source>
+            <translation>Station %1: the IO trigger edge must be RisingEdge / FallingEdge (currently %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果信号要指明 IO 设备（outputs.device）</source>
+            <translation>Station %1: result signals need an IO device (outputs.device)</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果信号线号只认 -1（不接）或 ≥ 0</source>
+            <translation>Station %1: result signal line numbers must be -1 (not connected) or ≥ 0</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果信号至少要接 OK 或 NG 一路</source>
+            <translation>Station %1: result signals need at least an OK or an NG line</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果脉冲宽度要大于 0 ms（当前 %2）</source>
+            <translation>Station %1: the result pulse width must be greater than 0 ms (currently %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集至少要一步（capture.steps）</source>
+            <translation>Station %1: multi-frame capture needs at least one step (capture.steps)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集第 %2 步的相机参数 %3 不能逐帧切换（结构 / 触发参数）</source>
+            <translation>Station %1: camera parameter %3 in step %2 of multi-frame capture cannot change per frame (structural / trigger parameter)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集第 %2 步的光源键 %3 要写成「设备:通道」</source>
+            <translation>Station %1: light key %3 in step %2 of multi-frame capture must be written as "device:channel"</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集第 %2 步的光源 %3 亮度 %4 超出 0–1000</source>
+            <translation>Station %1: brightness %4 of light %3 in step %2 of multi-frame capture is outside 0–1000</translation>
+        </message>
+        <message>
+            <source>工位 %1：heartbeatMs 不得小于 100（当前 %2），喂狗间隔等于一轮流程耗时，周期比节拍短会持续误报</source>
+            <translation>Station %1: heartbeatMs cannot be less than 100 (currently %2); the watchdog is fed once per flow round, so a period shorter than the cycle time keeps raising false alarms</translation>
+        </message>
+        <message>
+            <source>工位 %1：budgetMs 不得为负（当前 %2）</source>
+            <translation>Station %1: budgetMs cannot be negative (currently %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：v1 队列策略只支持 DropOldest</source>
+            <translation>Station %1: in v1 the queue policy only supports DropOldest</translation>
+        </message>
+        <message>
+            <source>工位 %1：队列容量或帧龄非法</source>
+            <translation>Station %1: invalid queue capacity or frame age</translation>
+        </message>
+        <message>
+            <source>工位 %1 流程：%2</source>
+            <translation>Station %1 flow: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>StationRunner</name>
+        <message>
+            <source>工位已被强制终止，需重启进程</source>
+            <translation>The station was force-terminated; restart the process</translation>
+        </message>
+        <message>
+            <source>节点不存在：%1</source>
+            <translation>Node not found: %1</translation>
+        </message>
+        <message>
+            <source>节点 %1 没有参数 %2</source>
+            <translation>Node %1 has no parameter %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>StorageConfig</name>
+        <message>
+            <source>数据根目录为空</source>
+            <translation>No data root folder is set</translation>
+        </message>
+        <message>
+            <source>数据根目录不能是盘根（%1），请建一个子目录，例如 %2QuartzData</source>
+            <translation>The data root folder cannot be a drive root (%1); create a subfolder, e.g. %2QuartzData</translation>
+        </message>
+        <message>
+            <source>数据根目录不能是网络路径（%1）：库用的 WAL 不支持网络盘，请配本机磁盘上的目录</source>
+            <translation>The data root folder cannot be a network path (%1): the database uses WAL, which does not support network drives; use a folder on a local disk</translation>
+        </message>
+        <message>
+            <source>数据根目录在映射的网络盘上（%1）：库用的 WAL 不支持网络盘，请配本机磁盘上的目录</source>
+            <translation>The data root folder is on a mapped network drive (%1): the database uses WAL, which does not support network drives; use a folder on a local disk</translation>
+        </message>
+        <message>
+            <source>建不出目录 %1</source>
+            <translation>Cannot create folder %1</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>写 %1 失败：%2</source>
+            <translation>Failed to write %1: %2</translation>
+        </message>
+        <message>
+            <source>不按天删</source>
+            <translation>No deletion by age</translation>
+        </message>
+        <message>
+            <source>%1 天</source>
+            <translation>%1 days</translation>
+        </message>
+        <message>
+            <source>OK 图保留：%1 → %2</source>
+            <translation>Keep OK images: %1 → %2</translation>
+        </message>
+        <message>
+            <source>NG 图保留：%1 → %2</source>
+            <translation>Keep NG images: %1 → %2</translation>
+        </message>
+        <message>
+            <source>NG 至少留：%1 → %2 天</source>
+            <translation>Keep NG at least: %1 → %2 days</translation>
+        </message>
+        <message>
+            <source>图占用上限：%1 → %2 GB</source>
+            <translation>Image space limit: %1 → %2 GB</translation>
+        </message>
+        <message>
+            <source>不限</source>
+            <translation>Unlimited</translation>
+        </message>
+        <message>
+            <source>数据盘至少留：%1 → %2 GB</source>
+            <translation>Keep free on the data disk at least: %1 → %2 GB</translation>
+        </message>
+        <message>
+            <source>到上限时：停止存图 → 滚动删最旧的</source>
+            <translation>At the limit: stop saving images → delete the oldest on a rolling basis</translation>
+        </message>
+        <message>
+            <source>记录保留：%1 → %2</source>
+            <translation>Keep records: %1 → %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>SurfaceTextureParams</name>
+        <message>
+            <source>高斯差分带通要求「带通 σ 大」(%1) 大于「低通 σ」(%2)，否则通带是空的，输出全零</source>
+            <translation>The DoG band-pass requires "Band-pass large σ" (%1) to be greater than "Low-pass σ" (%2); otherwise the pass band is empty and the output is all zeros</translation>
+        </message>
+    </context>
+    <context>
+        <name>SurfaceTextureTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>TcpClientTransport</name>
+        <message>
+            <source>链路未连接（%1:%2）</source>
+            <translation>Link not connected (%1:%2)</translation>
+        </message>
+        <message>
+            <source>写出失败：%1</source>
+            <translation>Write failed: %1</translation>
+        </message>
+        <message>
+            <source>写出超时（已写 %1/%2 字节）：%3</source>
+            <translation>Write timed out (%1/%2 bytes written): %3</translation>
+        </message>
+        <message>
+            <source>对端已断开（%1:%2）</source>
+            <translation>Peer disconnected (%1:%2)</translation>
+        </message>
+        <message>
+            <source>读超时（%1 ms）</source>
+            <translation>Read timed out (%1 ms)</translation>
+        </message>
+    </context>
+    <context>
+        <name>TcpServerTransport</name>
+        <message>
+            <source>无客户端连接（监听端口 %1）</source>
+            <translation>No client connected (listening on port %1)</translation>
+        </message>
+        <message>
+            <source>写出失败：%1</source>
+            <translation>Write failed: %1</translation>
+        </message>
+        <message>
+            <source>写出超时（已写 %1/%2 字节）：%3</source>
+            <translation>Write timed out (%1/%2 bytes written): %3</translation>
+        </message>
+        <message>
+            <source>未在监听</source>
+            <translation>Not listening</translation>
+        </message>
+        <message>
+            <source>客户端已断开</source>
+            <translation>Client disconnected</translation>
+        </message>
+        <message>
+            <source>读超时（%1 ms）</source>
+            <translation>Read timed out (%1 ms)</translation>
+        </message>
+    </context>
+    <context>
+        <name>TemplateTool</name>
+        <message>
+            <source>模拟失败（simulateFail=true）</source>
+            <translation>Simulated failure (simulateFail=true)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ToolHelpers</name>
+        <message>
+            <source>上游缺字段：%1</source>
+            <translation>Upstream field missing: %1</translation>
+        </message>
+        <message>
+            <source>上游字段为空：%1</source>
+            <translation>Upstream field is empty: %1</translation>
+        </message>
+        <message>
+            <source>上游字段「%1」这一件有 %2 个值，这里只接一个值——改读单值字段（只是排第 1 的）</source>
+            <translation>Upstream field "%1" has %2 values for this part, but only one value is accepted here — read the single-value field instead (only the first one)</translation>
+        </message>
+        <message>
+            <source>上游字段不是数值：%1</source>
+            <translation>Upstream field is not a number: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>TowerLight</name>
+        <message>
+            <source>塔灯要指明 IO 设备（io.tower.device）</source>
+            <translation>The tower light must specify an IO device (io.tower.device)</translation>
+        </message>
+        <message>
+            <source>塔灯线号只认 -1（不接）或 ≥ 0（当前 %1）</source>
+            <translation>Tower light output numbers must be -1 (not wired) or ≥ 0 (current: %1)</translation>
+        </message>
+        <message>
+            <source>塔灯一路都没接（green / yellow / red / buzzer 全是 -1）</source>
+            <translation>No tower light output is wired (green / yellow / red / buzzer are all -1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>VariationCompareParams</name>
+        <message>
+            <source>差异面积下限 %1 大于上限 %2：这样筛不出任何东西</source>
+            <translation>Min difference area %1 is greater than the max %2: nothing can pass the filter</translation>
+        </message>
+        <message>
+            <source>要从文件夹训练，但「训练文件夹」是空的</source>
+            <translation>Training from a folder was requested, but "Training folder" is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>VariationCompareTool</name>
+        <message>
+            <source>写模型失败：%1</source>
+            <translation>Failed to write model: %1</translation>
+        </message>
+        <message>
+            <source>写元数据失败：%1</source>
+            <translation>Failed to write metadata: %1</translation>
+        </message>
+        <message>
+            <source>提交模型文件失败：%1</source>
+            <translation>Failed to commit model file: %1</translation>
+        </message>
+        <message>
+            <source>模型文件不存在：%1（请先示教）</source>
+            <translation>Model file does not exist: %1 (teach first)</translation>
+        </message>
+        <message>
+            <source>元数据不存在：%1（模型与它是一对，缺一不可）</source>
+            <translation>Metadata does not exist: %1 (it forms a pair with the model; both are required)</translation>
+        </message>
+        <message>
+            <source>模型是在「按基准摆正 = %1」下训练的，当前设置是 %2：训练与比对必须在同一个坐标系里，请改回来或重新示教</source>
+            <translation>The model was trained with "Align by base = %1", but the current setting is %2: training and comparison must be in the same coordinate frame; change it back or teach again</translation>
+        </message>
+        <message>
+            <source>开</source>
+            <translation>on</translation>
+        </message>
+        <message>
+            <source>关</source>
+            <translation>off</translation>
+        </message>
+        <message>
+            <source>读模型失败：%1</source>
+            <translation>Failed to read model: %1</translation>
+        </message>
+        <message>
+            <source>训练文件夹里没有图片：%1</source>
+            <translation>No images in the training folder: %1</translation>
+        </message>
+        <message>
+            <source>文件夹里的图尺寸不一致：%1 是 %2×%3，前面的是 %4×%5</source>
+            <translation>Images in the folder differ in size: %1 is %2×%3, the earlier ones are %4×%5</translation>
+        </message>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>训练中途图幅变了（模型 %1×%2，本帧 %3×%4）：请先清空再重训</source>
+            <translation>The image size changed in the middle of training (model %1×%2, this frame %3×%4): clear first, then retrain</translation>
+        </message>
+        <message>
+            <source>还没有训练过任何一帧，无法完成训练：请先送 OK 件点「训练」</source>
+            <translation>No frame has been trained yet, so training cannot be finished: feed in an OK part and click "Train" first</translation>
+        </message>
+        <message>
+            <source>正在示教（已训 %1 帧）：请点「完成训练」</source>
+            <translation>Teaching in progress (%1 frames trained): click "Finish training"</translation>
+        </message>
+        <message>
+            <source>尚未示教：请先送 OK 件点「训练」，或填训练文件夹</source>
+            <translation>Not taught yet: feed in an OK part and click "Train" first, or set the training folder</translation>
+        </message>
+        <message>
+            <source>图幅与模型不符（模型 %1×%2，本帧 %3×%4）：差分模型与图幅死绑，换相机或加裁剪后必须重训——**不做自动缩放**，缩放后的比对结果量纲对、数值全错，比直接报错危险得多</source>
+            <translation>The image size does not match the model (model %1×%2, this frame %3×%4): a variation model is tied to the image size, so you must retrain after changing the camera or adding a crop — **no automatic scaling**: after scaling, the comparison results would have the right units but completely wrong values, which is far more dangerous than an outright error</translation>
+        </message>
+        <message>
+            <source>检测区域在图外或为空：请检查「检测区域」是否画在图上（按标准件坐标画）</source>
+            <translation>The inspection region is outside the image or empty: check that "Inspection region" is drawn on the image (in golden-sample coordinates)</translation>
+        </message>
+        <message>
+            <source>与标准件有差异：%1 处，总面积 %2、最大 %3</source>
+            <translation>Differs from the golden sample: %1 regions, total area %2, largest %3</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::DeviceIoHooks</name>
         <message>
             <source>装配层里没有这台设备（方案改了还没重建，或设备打不开）</source>
@@ -9686,6 +14094,10 @@ Click → back to Live</translation>
             <translation>intercepted, not sent</translation>
         </message>
         <message>
+            <source>——%1</source>
+            <translation> — %1</translation>
+        </message>
+        <message>
             <source>%1（%2）</source>
             <translation>%1 (%2)</translation>
         </message>
@@ -9978,6 +14390,121 @@ Click → back to Live</translation>
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::vision::RecipeManager</name>
+        <message>
+            <source>%1（文件是更新版本存的，未能检查）</source>
+            <translation>%1 (saved by a newer version, could not be checked)</translation>
+        </message>
+        <message>
+            <source>没有 %1 号方案</source>
+            <translation>No recipe with number %1</translation>
+        </message>
+        <message>
+            <source>配方名不能是空的</source>
+            <translation>The recipe name cannot be empty</translation>
+        </message>
+        <message>
+            <source>还不知道方案目录在哪（没扫过）</source>
+            <translation>The recipe folder is not known yet (it has not been scanned)</translation>
+        </message>
+        <message>
+            <source>已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉</source>
+            <translation>A recipe named "%1" already exists (%2). Choose another name, or delete that one first</translation>
+        </message>
+        <message>
+            <source>建不了流程目录 %1：%2</source>
+            <translation>Cannot create flow folder %1: %2</translation>
+        </message>
+        <message>
+            <source>流程存不下来（%1）：%2</source>
+            <translation>Cannot save the flow (%1): %2</translation>
+        </message>
+        <message>
+            <source>配方存不下来：%1</source>
+            <translation>Cannot save the recipe: %1</translation>
+        </message>
+        <message>
+            <source>配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，它们与旧配方共用同一批文件</source>
+            <translation>The recipe is saved, but these assets were not copied: %1. Until these nodes are retrained on the new recipe, they share the same files with the old recipe</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>正在跑的配方不能删。先切到别的配方，再回来删这一份</source>
+            <translation>The running recipe cannot be deleted. Switch to another recipe first, then come back and delete this one</translation>
+        </message>
+        <message>
+            <source>配方文件已经不在了：%1</source>
+            <translation>The recipe file no longer exists: %1</translation>
+        </message>
+        <message>
+            <source>删除中止：编号没能固化（%1）。不固化就删会让其后所有型号号前移，PLC 型号表会对不上</source>
+            <translation>Deletion aborted: the numbers could not be written into the recipe files (%1). Deleting without that would shift every later model number down by one, and the PLC model table would no longer match</translation>
+        </message>
+        <message>
+            <source>删不掉 %1：%2</source>
+            <translation>Cannot delete %1: %2</translation>
+        </message>
+        <message>
+            <source>打不开 %1：%2</source>
+            <translation>Cannot open %1: %2</translation>
+        </message>
+        <message>
+            <source>%1 不是合法 JSON，改不了名</source>
+            <translation>%1 is not valid JSON and cannot be renamed</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>保存失败：%1</source>
+            <translation>Save failed: %1</translation>
+        </message>
+        <message>
+            <source>换型能力尚未就绪（装配器未注入）</source>
+            <translation>Changeover is not available yet (no assembler injected)</translation>
+        </message>
+        <message>
+            <source>换型中止：当前配方有未存的改动，保存失败（%1）。产线未停</source>
+            <translation>Changeover aborted: the current recipe has unsaved changes and saving them failed (%1). The line was not stopped</translation>
+        </message>
+        <message>
+            <source>换型中止：停机失败（%1）</source>
+            <translation>Changeover aborted: stopping the line failed (%1)</translation>
+        </message>
+        <message>
+            <source>换型失败：读不了 %1（%2）</source>
+            <translation>Changeover failed: cannot read %1 (%2)</translation>
+        </message>
+        <message>
+            <source>；且回滚失败：%1</source>
+            <translation>; rollback also failed: %1</translation>
+        </message>
+        <message>
+            <source>换型失败：%1 装配不了（%2）</source>
+            <translation>Changeover failed: %1 cannot be assembled (%2)</translation>
+        </message>
+        <message>
+            <source>换型失败：%1 启动不了（%2）</source>
+            <translation>Changeover failed: %1 cannot be started (%2)</translation>
+        </message>
+        <message>
+            <source>恢复原方案内容失败：%1</source>
+            <translation>Failed to restore the original recipe content: %1</translation>
+        </message>
+        <message>
+            <source>按原方案重新装配失败：%1</source>
+            <translation>Failed to reassemble the original recipe: %1</translation>
+        </message>
+        <message>
+            <source>按原方案重新启动失败：%1</source>
+            <translation>Failed to restart the original recipe: %1</translation>
         </message>
     </context>
 </TS>

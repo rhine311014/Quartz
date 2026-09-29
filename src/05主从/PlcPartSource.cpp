@@ -17,7 +17,7 @@ bool PlcPartSource::readPartNo(quint64* pOut, QString* pErr) {
     if (words.size() < m_cfg.nWords) {
         // 20260914 ZJH 读回来的字数不够就是错，不是「按有多少算多少」——
         // 少一个字会让 32 位件号少掉高 16 位，读数看着正常而实际差 65536 的整数倍
-        if (pErr) *pErr = QStringLiteral("件号寄存器读回 %1 个字，要 %2 个").arg(words.size()).arg(m_cfg.nWords);
+        if (pErr) *pErr = QStringLiteral("件号寄存器读回 %1 个字，要 %2 个").arg(words.size()).arg(m_cfg.nWords);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     if (m_cfg.nWords == 1) { *pOut = words[0]; return true; }

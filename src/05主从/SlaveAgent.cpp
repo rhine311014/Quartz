@@ -2,6 +2,7 @@
 #include "LinkConfig.h"   // 20260914 ZJH HC10：flowFingerprint——推方案成功后从推来的那份重算指纹
 #include "Logger.h"
 #include "Clock.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
 
@@ -94,7 +95,7 @@ void SlaveAgent::handlePushFlow(const LinkFrame& f) {
     QString strErr;
     if (!PushFlowMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
     IStationExecutor* pEx = executorOf(m.strStation);
-    if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    if (!pEx) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有工位 %1").arg(m.strStation)); return; }
     const bool bOk = pEx->pushFlow(m.flowJson, m.nFlowVersion, &strErr);
     // 20260914 ZJH HC10：推成功了，这一站从此跑的是推来的那份——指纹从**那份**重算，
     // 不拿主机在消息里写的 nFlowVersion 当真。报的永远是实际在跑的，不是被告知的
@@ -107,7 +108,7 @@ void SlaveAgent::handleSetParam(const LinkFrame& f) {
     QString strErr;
     if (!SetParamMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
     IStationExecutor* pEx = executorOf(m.strStation);
-    if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    if (!pEx) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有工位 %1").arg(m.strStation)); return; }
     QVariant value;
     // 20260913 ZJH 解不出来就拒。放过去的话算子会拿到一个默认构造的 QVariant，
     // 行为等同于那个类型的零值——「阈值被悄悄设成 0」是查不出来的那种故障
@@ -121,7 +122,7 @@ void SlaveAgent::handleTrigger(const LinkFrame& f) {
     QString strErr;
     if (!TriggerMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
     IStationExecutor* pEx = executorOf(m.strStation);
-    if (!pEx) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
+    if (!pEx) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有工位 %1").arg(m.strStation)); return; }
     const bool bOk = pEx->trigger(m.nPartNo, m.nMasterTsUs, &strErr);
     ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
@@ -134,10 +135,10 @@ void SlaveAgent::handleControl(const LinkFrame& f) {
     // **原样说出它的名字**被拒，而不是把一个陌生的整数当成某个已知动作执行
     if (m.strAction != QStringLiteral("Start") && m.strAction != QStringLiteral("Stop")
         && m.strAction != QStringLiteral("SwitchProduct")) {
-        ack(f.nSeq, false, QStringLiteral("不认识的控制动作 %1").arg(m.strAction));
+        ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "不认识的控制动作 %1").arg(m.strAction));
         return;
     }
-    if (!m_control) { ack(f.nSeq, false, QStringLiteral("本机没有接控制回调，无法执行 %1").arg(m.strAction)); return; }
+    if (!m_control) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有接控制回调，无法执行 %1").arg(m.strAction)); return; }
     const bool bOk = m_control(m.strAction, m.strArg, &strErr);
     ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
@@ -146,10 +147,10 @@ void SlaveAgent::handleRequestImage(const LinkFrame& f) {
     RequestImageMsg m;
     QString strErr;
     if (!RequestImageMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
-    if (!m_image) { ack(f.nSeq, false, QStringLiteral("本机没有接取图回调")); return; }
+    if (!m_image) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有接取图回调")); return; }
     QByteArray bytes;
     if (!m_image(m.strStation, m.nFrameId, m.nQuality, &bytes, &strErr)) { ack(f.nSeq, false, strErr); return; }
-    if (bytes.isEmpty()) { ack(f.nSeq, false, QStringLiteral("取到的图像为空")); return; }
+    if (bytes.isEmpty()) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "取到的图像为空")); return; }
 
     const int nChunk = m_cfg.nImageChunkBytes;
     const int nCount = (bytes.size() + nChunk - 1) / nChunk;
@@ -164,7 +165,7 @@ void SlaveAgent::handleRequestImage(const LinkFrame& f) {
         if (!m_pSender->send(LinkMsgType::ImageChunk, c.toPayload(), &strSendErr)) {
             // 20260913 ZJH 中途断了就别接着发剩下的：主机拿到半张图也拼不出来，
             // 而 Ack 里说清楚发到第几片，好让它决定重取还是算了
-            ack(f.nSeq, false, QStringLiteral("第 %1/%2 片发送失败：%3").arg(i + 1).arg(nCount).arg(strSendErr));
+            ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "第 %1/%2 片发送失败：%3").arg(i + 1).arg(nCount).arg(strSendErr));
             return;
         }
         QMutexLocker locker(&m_mutex);
@@ -177,8 +178,8 @@ void SlaveAgent::handlePartBase(const LinkFrame& f) {
     PartBaseMsg m;
     QString strErr;
     if (!PartBaseMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
-    if (!executorOf(m.strStation)) { ack(f.nSeq, false, QStringLiteral("本机没有工位 %1").arg(m.strStation)); return; }
-    if (!m_partBase) { ack(f.nSeq, false, QStringLiteral("本机没有接件号发号器")); return; }
+    if (!executorOf(m.strStation)) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有工位 %1").arg(m.strStation)); return; }
+    if (!m_partBase) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有接件号发号器")); return; }
     const bool bOk = m_partBase(m.strStation, m.nNextPartNo, &strErr);
     if (bOk) QZ_LOGI("SlaveAgent", QStringLiteral("工位 %1 件号对齐：下一次触发是第 %2 件")
                                        .arg(m.strStation).arg(m.nNextPartNo));

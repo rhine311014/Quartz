@@ -1,6 +1,7 @@
 #include "DataCodeParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& DataCodeParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -147,7 +148,7 @@ bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             const QString strTrim = strItem.trimmed();
             if (strTrim.isEmpty()) continue;
             if (!lstEnumValues.contains(strTrim)) {
-                if (pErr) *pErr = QStringLiteral("未知二维码类型：%1").arg(strTrim);
+                if (pErr) *pErr = QCoreApplication::translate("DataCodeParams", "未知二维码类型：%1").arg(strTrim);
                 return false;
             }
             lstCodeTypeList.push_back(strTrim);
@@ -160,7 +161,7 @@ bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     if (!strPattern.isEmpty()) {
         const QRegularExpression re(QRegularExpression::anchoredPattern(strPattern));
         if (!re.isValid()) {
-            if (pErr) *pErr = QStringLiteral("码文正则不合法：%1（位置 %2）")
+            if (pErr) *pErr = QCoreApplication::translate("DataCodeParams", "码文正则不合法：%1（位置 %2）")
                                   .arg(re.errorString()).arg(re.patternErrorOffset());
             return false;
         }
@@ -174,13 +175,13 @@ bool DataCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const int nModuleSizeMin = c.value(QStringLiteral("moduleSizeMin")).toInt();
     const int nModuleSizeMax = c.value(QStringLiteral("moduleSizeMax")).toInt();
     if (nModuleSizeMax > 0 && nModuleSizeMin > 0 && nModuleSizeMax < nModuleSizeMin) {
-        if (pErr) *pErr = QStringLiteral("module_size_max=%1 小于 module_size_min=%2").arg(nModuleSizeMax).arg(nModuleSizeMin);
+        if (pErr) *pErr = QCoreApplication::translate("DataCodeParams", "module_size_max=%1 小于 module_size_min=%2").arg(nModuleSizeMax).arg(nModuleSizeMin);
         return false;
     }
     const int nSymbolSizeMin = c.value(QStringLiteral("symbolSizeMin")).toInt();
     const int nSymbolSizeMax = c.value(QStringLiteral("symbolSizeMax")).toInt();
     if (nSymbolSizeMax > 0 && nSymbolSizeMin > 0 && nSymbolSizeMax < nSymbolSizeMin) {
-        if (pErr) *pErr = QStringLiteral("symbol_size_max=%1 小于 symbol_size_min=%2").arg(nSymbolSizeMax).arg(nSymbolSizeMin);
+        if (pErr) *pErr = QCoreApplication::translate("DataCodeParams", "symbol_size_max=%1 小于 symbol_size_min=%2").arg(nSymbolSizeMax).arg(nSymbolSizeMin);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();

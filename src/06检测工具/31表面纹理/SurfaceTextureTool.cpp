@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260916 ZJH field/rectOverlay/centerOutsideImage/roiRegion/placeShapeRoi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 using PlacedRoi = PlacedShape;
@@ -110,7 +111,7 @@ abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"energy", "correlation", "homogeneity", "contrast"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("SurfaceTextureTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {

@@ -1,6 +1,7 @@
 #include "CalibPointSession.h"
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 namespace {
@@ -65,11 +66,11 @@ bool solveRms(const QVector<CalibPointPair>& vec, bool bProjective, double* pRms
 
 QString calibCoordSourceName(CalibCoordSource src) {
     switch (src) {
-        case CalibCoordSource::Manual:   return QStringLiteral("手输");
-        case CalibCoordSource::Upstream: return QStringLiteral("上游节点");
-        case CalibCoordSource::Comm:     return QStringLiteral("通信读回");
+        case CalibCoordSource::Manual:   return QCoreApplication::translate("CalibPointSession", "手输");
+        case CalibCoordSource::Upstream: return QCoreApplication::translate("CalibPointSession", "上游节点");
+        case CalibCoordSource::Comm:     return QCoreApplication::translate("CalibPointSession", "通信读回");
     }
-    return QStringLiteral("未知");
+    return QCoreApplication::translate("CalibPointSession", "未知");
 }
 
 void CalibPointSession::setImageSize(int nWidth, int nHeight) {
@@ -95,11 +96,11 @@ int CalibPointSession::addPoint(const CalibSessionPoint& pt) {
 
 bool CalibPointSession::updatePoint(int nIndex, const CalibSessionPoint& pt, QString* pErr) {
     if (nIndex < 0 || nIndex >= m_vecPoints.size()) {
-        if (pErr) *pErr = QStringLiteral("点号 %1 超出范围（共 %2 个点）").arg(nIndex).arg(m_vecPoints.size());
+        if (pErr) *pErr = QCoreApplication::translate("CalibPointSession", "点号 %1 超出范围（共 %2 个点）").arg(nIndex).arg(m_vecPoints.size());
         return false;
     }
     if (!pointFinite(pt)) {
-        if (pErr) *pErr = QStringLiteral("第 %1 个点含非有限数").arg(nIndex + 1);
+        if (pErr) *pErr = QCoreApplication::translate("CalibPointSession", "第 %1 个点含非有限数").arg(nIndex + 1);
         return false;
     }
     // 20260913 ZJH 只改用户能改的那几项，残差与离群标记由 refresh() 说了算，
@@ -117,7 +118,7 @@ bool CalibPointSession::updatePoint(int nIndex, const CalibSessionPoint& pt, QSt
 
 bool CalibPointSession::removePoint(int nIndex, QString* pErr) {
     if (nIndex < 0 || nIndex >= m_vecPoints.size()) {
-        if (pErr) *pErr = QStringLiteral("点号 %1 超出范围（共 %2 个点）").arg(nIndex).arg(m_vecPoints.size());
+        if (pErr) *pErr = QCoreApplication::translate("CalibPointSession", "点号 %1 超出范围（共 %2 个点）").arg(nIndex).arg(m_vecPoints.size());
         return false;
     }
     m_vecPoints.remove(nIndex);
@@ -127,7 +128,7 @@ bool CalibPointSession::removePoint(int nIndex, QString* pErr) {
 
 bool CalibPointSession::setEnabled(int nIndex, bool bEnabled, QString* pErr) {
     if (nIndex < 0 || nIndex >= m_vecPoints.size()) {
-        if (pErr) *pErr = QStringLiteral("点号 %1 超出范围（共 %2 个点）").arg(nIndex).arg(m_vecPoints.size());
+        if (pErr) *pErr = QCoreApplication::translate("CalibPointSession", "点号 %1 超出范围（共 %2 个点）").arg(nIndex).arg(m_vecPoints.size());
         return false;
     }
     m_vecPoints[nIndex].bEnabled = bEnabled;
@@ -165,7 +166,7 @@ QVector<CalibPointPair> CalibPointSession::enabledPairs(int nSkipIndex) const {
 }
 
 bool CalibPointSession::buildCalibration(CalibTable* pOut, QString* pErr) const {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("内部错误：输出为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("CalibPointSession", "内部错误：输出为空"); return false; }
     return pOut->setNPoint(enabledPairs(), m_bProjective, pErr);
 }
 
@@ -187,8 +188,8 @@ void CalibPointSession::refresh() const {
     m_status.nNeeded = std::max(0, nMin - m_status.nEnabled);
 
     if (m_status.nEnabled < nMin) {
-        m_status.strHint = QStringLiteral("%1点标定还差 %2 个点（已采 %3 个，至少要 %4 个）")
-                               .arg(m_bProjective ? QStringLiteral("投影") : QStringLiteral("仿射"))
+        m_status.strHint = QCoreApplication::translate("CalibPointSession", "%1点标定还差 %2 个点（已采 %3 个，至少要 %4 个）")
+                               .arg(m_bProjective ? QCoreApplication::translate("CalibPointSession", "投影") : QCoreApplication::translate("CalibPointSession", "仿射"))
                                .arg(m_status.nNeeded).arg(m_status.nEnabled).arg(nMin);
         return;
     }
@@ -201,8 +202,8 @@ void CalibPointSession::refresh() const {
         // **这一条必须在采点过程中就说**——等人走完九个点再告诉他「这些点排成了一条线」，
         // 他已经白走了一圈
         m_status.bDegenerate = true;
-        m_status.strHint = QStringLiteral("这些点解不出标定：%1").arg(strErr);
-        m_status.lstAdvice << QStringLiteral("点不能排在一条直线上，也不能挤在同一小块——"
+        m_status.strHint = QCoreApplication::translate("CalibPointSession", "这些点解不出标定：%1").arg(strErr);
+        m_status.lstAdvice << QCoreApplication::translate("CalibPointSession", "点不能排在一条直线上，也不能挤在同一小块——"
                                              "把平台走成一个铺开的「井」字，覆盖画面四角");
         return;
     }
@@ -243,7 +244,7 @@ void CalibPointSession::refresh() const {
             m_status.dOutlierGain = dBestGain;
             const_cast<CalibSessionPoint&>(m_vecPoints[nBest]).bOutlier = true;
             const CalibSessionPoint& bad = m_vecPoints[nBest];
-            m_status.lstAdvice << QStringLiteral("第 %1 个点很可能采错了（残差 %2 mm，把它排除后总残差能好 %3 倍）："
+            m_status.lstAdvice << QCoreApplication::translate("CalibPointSession", "第 %1 个点很可能采错了（残差 %2 mm，把它排除后总残差能好 %3 倍）："
                                                  "像素来自%4、机械坐标来自%5——先核对机械坐标有没有输错位，再重采这一个点")
                                       .arg(nBest + 1)
                                       .arg(bad.dResidualMm, 0, 'g', 4)
@@ -260,7 +261,7 @@ void CalibPointSession::refresh() const {
         for (int i : vecEnabledIdx) vecPx.push_back(QPointF(m_vecPoints[i].dCol, m_vecPoints[i].dRow));
         m_status.dHullRatio = convexHullArea(vecPx) / (static_cast<double>(m_nImageWidth) * m_nImageHeight);
         if (m_status.dHullRatio < kHullRatioLow) {
-            m_status.lstAdvice << QStringLiteral("这些点只盖住画面的 %1%%：标定在这一小块内准，"
+            m_status.lstAdvice << QCoreApplication::translate("CalibPointSession", "这些点只盖住画面的 %1%%：标定在这一小块内准，"
                                                  "一外插到画面别处就废——把平台走开，覆盖到四角")
                                       .arg(m_status.dHullRatio * 100.0, 0, 'f', 1);
         }
@@ -268,9 +269,9 @@ void CalibPointSession::refresh() const {
 
     // 20260913 ZJH 结论里带上残差这个数，现场要抄进记录
     m_status.strHint = m_status.lstAdvice.isEmpty()
-        ? QStringLiteral("%1 个点，残差 RMS %2 mm、最大 %3 mm，可以保存")
+        ? QCoreApplication::translate("CalibPointSession", "%1 个点，残差 RMS %2 mm、最大 %3 mm，可以保存")
               .arg(m_status.nEnabled).arg(m_status.dRmsMm, 0, 'g', 4).arg(m_status.dMaxMm, 0, 'g', 4)
-        : QStringLiteral("%1 个点，残差 RMS %2 mm、最大 %3 mm；有 %4 条建议待处理")
+        : QCoreApplication::translate("CalibPointSession", "%1 个点，残差 RMS %2 mm、最大 %3 mm；有 %4 条建议待处理")
               .arg(m_status.nEnabled).arg(m_status.dRmsMm, 0, 'g', 4).arg(m_status.dMaxMm, 0, 'g', 4)
               .arg(m_status.lstAdvice.size());
 }

@@ -1,6 +1,7 @@
 #include "BlobParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& BlobParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -179,7 +180,7 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 算出来的结果、面板上还显示着 30，对不上账；不如当场说清楚让人自己改
     const int nMaskSize = c.value(QStringLiteral("maskSize")).toInt();
     if (nMaskSize % 2 == 0) {
-        if (pErr) *pErr = QStringLiteral("掩码尺寸 maskSize=%1 须为奇数：mean_image / var_threshold 的掩码要有唯一的中心像素，偶数会让结果整体偏移半个像素").arg(nMaskSize);
+        if (pErr) *pErr = QCoreApplication::translate("BlobParams", "掩码尺寸 maskSize=%1 须为奇数：mean_image / var_threshold 的掩码要有唯一的中心像素，偶数会让结果整体偏移半个像素").arg(nMaskSize);
         return false;
     }
     // 20260910 ZJH 校验 2：各向异性上限落在 (0,1) 是无意义配置——HALCON 的 anisometry 是「等效椭圆长轴/短轴」，
@@ -189,7 +190,7 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 所以在参数层当场拒绝并说清楚，与 CaliperParams::fromSet 拦「单边模式 + *_strongest」是同一条纪律
     const double dAnisometryMax = c.value(QStringLiteral("anisometryMax")).toDouble();
     if (dAnisometryMax > 0.0 && dAnisometryMax < 1.0) {
-        if (pErr) *pErr = QStringLiteral("各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1").arg(dAnisometryMax, 0, 'f', 1);   // 20260910 ZJH 修复轮 1（评审 Minor 2）：小数位与 ParamSpec 的 nDecimals=1 对齐，报文与面板显示一致
+        if (pErr) *pErr = QCoreApplication::translate("BlobParams", "各向异性上限 anisometryMax=%1 无效：该特征恒 ≥1，上限只能填 0（关闭本条筛选）或 ≥1").arg(dAnisometryMax, 0, 'f', 1);   // 20260910 ZJH 修复轮 1（评审 Minor 2）：小数位与 ParamSpec 的 nDecimals=1 对齐，报文与面板显示一致
         return false;
     }
     // 20260913 ZJH M6c / A-21：格子数至少 2×2（1×1 没有邻域可比，这一档会退化成「与自己比」、

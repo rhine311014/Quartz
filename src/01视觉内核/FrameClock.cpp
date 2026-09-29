@@ -3,6 +3,7 @@
 #include "Logger.h"
 #include <algorithm>
 #include <chrono>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -40,10 +41,10 @@ FrameClock::FrameClock(const QString& strStation, double dFps, abi::TriggerSourc
 FrameClock::~FrameClock() { stop(); }
 
 bool FrameClock::start(PushFn fnPush, bool bContinuous, QString* pErr) {
-    if (m_bRunning.load()) { if (pErr) *pErr = QStringLiteral("工位 %1 的节拍器已在运行").arg(m_strStation); return false; }
+    if (m_bRunning.load()) { if (pErr) *pErr = QCoreApplication::translate("FrameClock", "工位 %1 的节拍器已在运行").arg(m_strStation); return false; }
     // 20260909 ZJH 空推帧函数 = 造出来的帧没有去处。这不是"什么都不发生"而是配置错误：调用方多半是漏接了
     // pRunner->queue()，工位会一帧都收不到，与 fps=0 同款的"安静地不工作"
-    if (!fnPush) { if (pErr) *pErr = QStringLiteral("工位 %1 的节拍器缺推帧函数").arg(m_strStation); return false; }
+    if (!fnPush) { if (pErr) *pErr = QCoreApplication::translate("FrameClock", "工位 %1 的节拍器缺推帧函数").arg(m_strStation); return false; }
     { QMutexLocker locker(&m_pushMutex); m_fnPush = std::move(fnPush); }
     m_bStop.store(false);
     m_bRunning.store(true);   // 20260909 ZJH 必须在起线程之前置真：线程体第一件事就是查这个标志，也让 tick() 立刻可用
