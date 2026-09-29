@@ -13,7 +13,9 @@
 #include "ToolRegistry.h"
 #include "ToolHelpers.h"   // 20260929 ZJH ScopedOperatorTimeout 的单测（守卫本身是 header-only，算子 DLL 各自内联一份）
 #include <QCoreApplication>
+#include <QFile>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
@@ -236,6 +238,43 @@ TEST_CASE("ToolHelpers 讲义精读 P3: halconErrorText 在原文后补出错的
     CHECK(quartz::tools::isHalconLicenseError(HException("depth_from_focus", 2042)));
     CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 2000)));
     CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 9400)));
+    CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 2100)));   // 2100–2299 是对象下标之类的错
+    CHECK(quartz::tools::isHalconLicenseError(HException("x", 2379)));          // 没装 CodeMeter Runtime
+    // 20260929 ZJH P5：逐条对本机 SDK 的 HErrorDef.h——凡是 H_ERR_LIC_* 都必须判成授权错（P3 当初漏了 23xx 那一段）
+    QFile fileHdr(QString::fromLocal8Bit(qgetenv("HALCONROOT")) + QStringLiteral("/include/HErrorDef.h"));
+    REQUIRE_MESSAGE(fileHdr.open(QIODevice::ReadOnly), "读不到 HErrorDef.h");
+    const QString strHdr = QString::fromLatin1(fileHdr.readAll());
+    const QRegularExpression reLic(QStringLiteral("#define\\s+H_ERR_LIC_\\w+\\s+(\\d+)"));
+    int nLic = 0;  // 核过几个授权码
+    // 20260929 ZJH 逐个授权码核
+    for (auto it = reLic.globalMatch(strHdr); it.hasNext();) {
+        const int nLicCode = it.next().captured(1).toInt();
+        ++nLic;
+        INFO("H_ERR_LIC_* 码 ", nLicCode);
+        CHECK(quartz::tools::isHalconLicenseError(HException("x", static_cast<Herror>(nLicCode))));
+    }
+    CHECK(nLic >= 40);   // 26.05 有 50 个
+    // 20260929 ZJH P5：反方向也逐条核——授权族以外的 H_ERR_* 一个都不许判成授权错。上面那一轮只保证「不漏」，
+    // 这一轮保证「不吞」：哪天有人把两段「简化」成一大段、或新版 SDK 往段里空着的号（2092–2099 / 2385–2399）放了别的错，
+    // 这里就红。2003 / 2005 / 2006 在头文件里用的是不带 LIC_ 的老名字（NO_LICENSE / NO_MODULES / NO_LIC_OPER），
+    // 含义就是授权错，按名字认出来跳过（26.05 实查：两段里除这三个外全是 LIC_*，段外紧邻的是 2002、2100、2222、2400）
+    const QRegularExpression reAll(QStringLiteral("#define\\s+H_ERR_(\\w+)\\s+(\\d+)"));
+    int nOther = 0;  // 核过几个非授权码
+    // 20260929 ZJH 逐个非授权码核
+    for (auto it = reAll.globalMatch(strHdr); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        const QString strName = m.captured(1);  // 去掉 H_ERR_ 前缀的名字
+        // 20260929 ZJH 授权族（新名 LIC_* 与三个老名）跳过：上面那一轮已经核过
+        if (strName.startsWith(QStringLiteral("LIC_")) || strName == QStringLiteral("NO_LICENSE") ||
+            strName == QStringLiteral("NO_MODULES") || strName == QStringLiteral("NO_LIC_OPER")) {
+            continue;
+        }
+        ++nOther;
+        const int nOtherCode = m.captured(2).toInt();  // 这个非授权码的数值
+        INFO("非授权码 H_ERR_", strName.toStdString(), " = ", nOtherCode);
+        CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", static_cast<Herror>(nOtherCode))));
+    }
+    CHECK(nOther >= 1000);   // 26.05 有 1737 个
     // 20260929 ZJH 没有算子名时原样返回（不补一个空括号）
     const HException eNoProc("", "plain message", 1234);
     CHECK_FALSE(quartz::tools::halconErrorText(eNoProc).contains(QStringLiteral("算子")));

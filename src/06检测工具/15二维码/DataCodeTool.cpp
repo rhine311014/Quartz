@@ -180,6 +180,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
         bool bTextOk = true;                  // expectText 为空时不参与判定，视为通过
         double dAborted = dNaN;               // 20260929 ZJH 试过的模型里中止码的最大值（0 完成 / 1 超时 / 2 被中止）；没搜 = NaN
         int nUngradable = 0;                  // 20260929 ZJH 读出来但评不了级（HALCON 返回 -1）的码个数
+        int nOutsideDropped = 0;              // 20260929 ZJH 读出来但码中心在读码区域外、被剔除的码个数（B5 更正）
         if (!bOutside) {
             // 20260905 ZJH 类型变了必须重建：create_data_code_2d_model 建模时定死类型，运行时 SetDataCode2dParam
             // 换不了（与一维码 HBarCode 的关键差异——HBarCode 的码制在 FindBarCode 调用时临时传，运行时可切）。
@@ -227,7 +228,8 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 }
                 m_bParamsSent = true;   // 20260912 ZJH A3-T2：整套发完才置位；上面失败时留假，下一轮连同句柄一起重来
             }
-            HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
+            const HalconCpp::HRegion roiReg = roiRegion(p);   // 20260929 ZJH 读码区域：裁域与「码中心在不在框内」共用这一份
+            HalconCpp::HImage roiImg = img.ReduceDomain(roiReg);
             // 20260929 ZJH 16 位图：find_data_code_2d 只收 byte（文档），16 位图原来在这里抛 HALCON #9001、整节点 Failed（16 位守护扫描扫出来的）。
             // 非 byte 图按 ROI 内「最小..最大拉到 0..255」转成 8 位再读（码只看相对明暗）；ISO 15415 分级也就在这份 8 位副本上算——
             // 对比度一档因此是相对值（uint2 里装的是 10 / 12 / 16 位不可知，没有「真实位深」可按）
@@ -274,7 +276,31 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                     // 20260929 ZJH 这只是一项辅助说明，问不到不能让整个节点 Failed（读码本身已经完成）
                 }
                 dAborted = std::isnan(dAborted) ? dAb : std::max(dAborted, dAb);
-                if (htD.Length() > 0) { symbols = sym; htHandles = htH; htDecoded = htD; nHitModel = i; break; }
+                // 20260929 ZJH 讲义精读 P5 更正（B5）：文档「In rare cases, 2D codes may be found outside the domain」，
+                // hrun 实测框只罩码左边 30–50% 时整个码照样读出、码中心在框外——挨着放的两个框会读到隔壁的码。
+                // 按**码中心落在读码区域内**过滤；过滤完一个都不剩的类型不算「读到」，接着试清单里的下一个类型
+                if (htD.Length() > 0) {
+                    HalconCpp::HTuple htRc, htCc;  // 每个码轮廓的重心
+                    sym.AreaCenterPointsXld(&htRc, &htCc);
+                    HalconCpp::HTuple htKeepH, htKeepD;  // 留下来的结果句柄与码文
+                    HalconCpp::HXLDCont keepSym;         // 留下来的码轮廓
+                    keepSym.GenEmptyObj();               // 零个对象起步（默认构造是未初始化句柄）
+                    bool bFirstKeep = true;
+                    int nOutsideHere = 0;                // 这个类型剔掉几个
+                    // 20260929 ZJH 逐个码判中心（轮廓数与码文数一一对应，文档：每个解出的码一条轮廓）
+                    for (Hlong k = 0; k < htD.Length(); ++k) {
+                        const bool bInside = k < htRc.Length()
+                            && roiReg.TestRegionPoint(HalconCpp::HTuple(htRc[k].D()), HalconCpp::HTuple(htCc[k].D())) == 1;
+                        if (!bInside) { ++nOutsideHere; continue; }
+                        htKeepH.Append(htH[k]);
+                        htKeepD.Append(htD[k]);
+                        const HalconCpp::HXLDCont one = sym.SelectObj(k + 1);   // SelectObj 从 1 起
+                        keepSym = bFirstKeep ? one : HalconCpp::HXLDCont(keepSym.ConcatObj(one));
+                        bFirstKeep = false;
+                    }
+                    nOutsideDropped += nOutsideHere;
+                    if (htKeepD.Length() > 0) { symbols = keepSym; htHandles = htKeepH; htDecoded = htKeepD; nHitModel = i; break; }
+                }
             }
             // 一个都没读到时，符号轮廓与句柄留空，类型回填**清单里的第一个**（现场至少知道它试的是什么）
             if (nHitModel < 0) nHitModel = 0;
@@ -369,6 +395,12 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
                 ? QStringLiteral("搜索被外部中止，读到的只是中止前的部分结果")
                 : QStringLiteral("搜索超时中止（解码超时 %1 ms 用完），读到的只是中止前的部分结果："
                                  "调大「解码超时」、缩小读码区域，或降一档识别档位").arg(m_params.timeoutMs());
+        }
+        // 20260929 ZJH B5 更正：剔掉过框外的码就说一声——现场看到「个数 0」，得知道是框没罩住码心，不是图里没码
+        if (nOutsideDropped > 0) {
+            const QString strOutside = QStringLiteral("框外还读到 %1 个码（码中心不在读码区域内，已剔除）：要读它就把区域挪过去罩住码心")
+                                           .arg(nOutsideDropped);
+            itCount.strNote = itCount.strNote.isEmpty() ? strOutside : itCount.strNote + QStringLiteral("；") + strOutside;
         }
         items.push_back(itCount);
         // 20260905 ZJH 比对文本只在 expectText 非空时加这一项：留空表示不比对，不该产出一条恒真的判定项占地方

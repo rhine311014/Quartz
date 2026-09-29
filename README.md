@@ -94,6 +94,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 
 无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式弹框报同一条并退出 4）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。缺省方案 `recipes/default.json` 用 `${HALCONEXAMPLES}` 指向 HALCON 示例图，目录不存在退回合成图。
 
+生成本机 FFT 优化数据：`build\Debug\quartz.exe --optimize-fft=宽x高[,宽x高] [--root <目录>]`，逐个图幅跑 `optimize_rft_speed`（每个图幅几秒），写进 `<root>/config/halcon_fft_optimization.dat` 后退出（0 = 成功；1 = 参数错或生成失败）。之后每次启动自动读，表面纹理节点的 FFT 模式在大图上快 16–20%。每台机器生成一次，换机器或升级 HALCON 后重新生成。部署前必读 [`docs/部署红线-HALCON.md`](docs/部署红线-HALCON.md)（加密狗机器必须装 CodeMeter Runtime、任何 HALCON 线程不许实时优先级、授权到期提示等）；29 门讲义精读的结论与落地情况见 [`docs/HALCON讲义精读汇总-2026-09-29.md`](docs/HALCON讲义精读汇总-2026-09-29.md)。
+
 统计行示例（`recipes/default.json` 的刹车盘五算子链，`--frames 20 --fps 20`）：
 
 ```

@@ -707,6 +707,40 @@ TEST_CASE("二维码 讲义精读 P2: 静区不全时等级 -1 按「不可分�
     CHECK(pGradeFull->strNote.isEmpty());
 }
 
+// 20260929 ZJH 讲义精读 P5 更正（B5，TDD）：P2 把「剔除框外的码」判成不成立，是看错了——find_data_code_2d 文档原文：
+// 「However, if the 2D code is not fully inside the domain, the 2D code might not be found correctly.
+//   In rare cases, 2D codes may be found outside the domain.」
+// hrun 实测一点也不罕见：ecc200_cpu_001 的码外接框 (283,169)–(387,272)，读码区域只罩住码左边 30–40%，
+// 整个码照样读出来、码中心 (335,220) 落在区域外。两个码各一个框挨着放，这就是「读到了隔壁的码」
+TEST_CASE("二维码 讲义精读 P5: 码中心不在读码区域内的码要剔除（HALCON 会读出框外的码）") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/datacode/ecc200/ecc200_cpu_001.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadDataCode(registry);
+    REQUIRE(pTool);
+    HImage img; img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("codeType", QStringLiteral("Data Matrix ECC 200"));
+    ps.set("countMin", 0.0);
+    // 20260929 ZJH 区域只罩码左边约 35%（外加上下左 20 px 静区）：c2 = 169 + 103 × 0.35 ≈ 205
+    ps.set("roi", QVariantMap{{"r1", 263.0}, {"c1", 149.0}, {"r2", 407.0}, {"c2", 205.0}});
+    DcRun r;
+    runDataCode(pTool.get(), img, ps, &r);
+    INFO("框只罩左边 35% 时：个数 ", r.dCount);
+    CHECK(r.dCount == doctest::Approx(0.0));                       // 修复前：1（读到了框外的码）
+    const CheckItem* pCount = findItem(r.vecItems, QStringLiteral("个数"));
+    REQUIRE(pCount);
+    CHECK(pCount->strNote.contains(QStringLiteral("框外")));      // 说清剔掉了什么，免得现场以为没读到
+    // 20260929 ZJH 对照：区域罩住码中心（左边 60%）照常计入、不带说明
+    ps.set("roi", QVariantMap{{"r1", 263.0}, {"c1", 149.0}, {"r2", 407.0}, {"c2", 231.0}});
+    DcRun rIn;
+    runDataCode(pTool.get(), img, ps, &rIn);
+    CHECK(rIn.dCount == doctest::Approx(1.0));
+    const CheckItem* pCountIn = findItem(rIn.vecItems, QStringLiteral("个数"));
+    REQUIRE(pCountIn);
+    CHECK(pCountIn->strNote.isEmpty());
+}
+
 // 20260929 ZJH find_data_code_2d 文档：「If find_data_code_2d reaches this timeout, it returns all codes decoded so far」——
 // 超时**不报错**，只是结果不全。修复前读到 0 个码与「图里本来没码」一模一样。
 // 09-29 hrun 实测：示例图放大 4 倍、最高档位、timeout=1 ms → 读到 0 个、aborted=1；不限时 130 ms 读到 1 个

@@ -332,12 +332,16 @@ inline QString halconErrorText(const HalconCpp::HException& e) {
     return strProc.isEmpty() ? strMsg : QStringLiteral("%1（算子 %2）").arg(strMsg, strProc);  // 交回带算子名的一句
 }
 
-// 20260929 ZJH 授权族错误码（HErrorDef.h 的 H_ERR_LIC_*：2003–2091；2000–2002 是参数 / 初始化错，不算）。
+// 20260929 ZJH 授权族错误码（HErrorDef.h 的 H_ERR_LIC_*）分**两段**：2003–2091 与 2300–2384（CodeMeter / 激活那一批，
+// 如 2379「No CodeMeter Runtime installed」）。中间 2100–2299 是对象下标之类的别的错，2000–2002 是参数 / 初始化错，都不算。
+// 代码里上界取整到 2099 / 2399：26.05 在 2092–2099、2385–2399 没有别的码（段外紧邻的是 2002、2100、2222、2400）。
+// P5 查部署文档时发现 P3 只收了第一段，漏了 CodeMeter 那一段——用例现在**双向**逐条对 HErrorDef.h 校验
+// （H_ERR_LIC_* 全要判真、其余 H_ERR_* 全要判假），换 SDK 版本码段一挪就红。
 // 按码判而不是在原文里找 "license" 这个词：原文措辞随版本、随 'language' 设置会变，码不会
 constexpr Herror kErrNoLicenseForOperator = 2006;   // H_ERR_LIC_NO_LIC_OPER「No license for this operator」
 inline bool isHalconLicenseError(const HalconCpp::HException& e) {
     const Herror nCode = e.ErrorCode();  // 错误码
-    return nCode >= 2003 && nCode <= 2099;  // 授权族
+    return (nCode >= 2003 && nCode <= 2099) || (nCode >= 2300 && nCode <= 2399);  // 授权族两段
 }
 
 }   // namespace quartz::tools
