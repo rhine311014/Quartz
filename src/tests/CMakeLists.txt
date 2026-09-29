@@ -311,6 +311,7 @@ add_executable(quartz_tests
     TestIoDevice.cpp          # 20260929 ZJH M9 C6a：IO / 光源设备插件（宿主、包装类、假插件回环）
     TestIoAssembly.cpp        # 20260929 ZJH M9 C6b：塔灯；装配层接 IO（沿触发工位、结果脉冲、塔灯随起停与报警）
     TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
+    TestExpr.cpp              # 20260929 ZJH P5a：表达式引擎（运算、引用、短路、错误行列、引用抽取与改名、性能）
     TestPropertyModel.cpp
     TestRecipeDoc.cpp
     TestAlarmBridge.cpp
@@ -474,6 +475,8 @@ add_executable(quartz_tests
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
+    # 20260929 ZJH P5a（裁定 P5-i）：表达式引擎在插件的公共目录里（公共目录不是目标），源文件直接编进测试
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/Expr.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
