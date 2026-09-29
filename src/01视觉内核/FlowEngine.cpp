@@ -26,7 +26,8 @@ constexpr const char* kConditionType = "Condition";   // 条件：跑完读 bran
 // 引擎在跑它之前就替它关门）、PLC 写 / 发送结果（不适用的字段发中性值：写 0 / 留空）。其余节点读分支里的数据一律报配置错
 bool readsBranchSafely(const QString& strType) {
     return strType == QLatin1String(kJudgeType) || strType == QLatin1String(kConditionType)
-        || strType == QLatin1String("PlcWrite") || strType == QLatin1String("SendResult");
+        || strType == QLatin1String("PlcWrite") || strType == QLatin1String("SendResult")
+        || strType == QLatin1String("Calc");   // 20260929 ZJH P5c：计算把读不适用节点的那条规则当不参与（同判定）
 }
 
 // 20260928 ZJH ④-p：输出节点——把本件结论送出去的（PLC 写 / 发送结果）。汇合在所有分支之后时，各支全关也照跑（见 outputDominators）

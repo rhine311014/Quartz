@@ -2,6 +2,20 @@
 
 ## [2026-09-29]
 
+### 21:09 - 体检查计算规则（P5c-2）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestCondSkip.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第三段的后一半（设计 §1 P5c）。
+  ① 体检查计算规则的写法（与 CalcParams::parseRules 同口径）：整段不是 JSON 数组、某条不是对象、没有名字、没有表达式、表达式语法错（带第几行第几列）——新问题码 `BadRule`，
+  身份带那一条的表达式原文（上面插一条不会让原有的坏项变成「新引入」，同分配表的做法）；
+  ② 标量处接多值字段报 `KindList`（「用 [k] 取第几个，或 min / max / sum / avg / count 汇总」）——汇总函数的参数与下标的被取者不算（引擎标的列表处）；
+  ③ 计算规则的字段需求 = 数 / 文字 / 真假或它们的列表（`ScalarOrIndexed`）：接检查项 / 叠加 / 位姿这类结构、图像 / 坐标系报种类不对，报文按持有者说「计算规则」而不是「条件」；
+  ④ 汇合之后读分支里的节点：计算同判定——体检不报汇合，引擎把读不适用节点的那条规则按不适用处理（不报汇合配置错）。
+  闸门：先红 2 例；变异 11 条全红（体检 9 条、引擎豁免 1 条、报文 1 条）；全目标构建 0 错误 0 警告；全量 1630 例 0 失败（36065 断言，3 例按环境跳过）；节点健康 PASS。
+  另：第一遍全量红了 1 例「无头 brake_disk 20 条全部通过」（目标 20 条、停机时多一轮在途：runs=22 pass=21 aborted=1），单独重跑 6 遍全绿，
+  是负载下的计时偶发、与本段无关（方案里没有计算节点）——已另立任务
+- **关联功能**: P5 表达式判定 / 编辑期体检
+
 ### 20:32 - 计算规则的引用登记（P5c-1）
 - **修改文件**: `src/06检测工具/00公共/Expr.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/运行画面/RecipeDiff.cpp`,
   `src/tests/TestExpr.cpp`, `src/tests/TestNodeRefs.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/CMakeLists.txt`
