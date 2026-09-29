@@ -2,6 +2,24 @@
 
 ## [2026-09-29]
 
+### 20:14 - 计算节点（P5b，M2-T2）
+- **修改文件**: `src/06检测工具/18计算/`（新增：CalcParams.h/.cpp、CalcTool.h/.cpp、Plugin.cpp、CMakeLists.txt）, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`,
+  `src/09界面/主题/ToolCatalog.cpp`, `src/01视觉内核/InstanceRegions.cpp`, `src/tests/TestCalc.cpp`（新增）, `src/tests/TestFieldDecl.cpp`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`,
+  `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
+- **修改类型**: 新增（先红后绿）
+- **修改内容**: P5 第二段（设计 §3）。新算子「计算」（类型 Calc，归「判定」类）：
+  ① 参数 rules（JSON 数组）：每条 {name, expr, min?, max?, level?, unit?}；写错不拒绝应用参数（裁定 P5-j，同条件节点：拒绝会让整个工位起不来）——
+     整段写坏运行报配置错；某条写错（缺名字 / 重名 / 级别拼错 / 上下限不是数或倒挂 / 表达式语法错带行列）那条报配置错、其余照跑；
+  ② 运行：结果是数按上下限判、是真假真 = 合格；Warn 级越限只提示（检查项注「提示」）不进 ok；引用落在分支没走到的节点上那条不适用（不出检查项、值记 NaN、槽留空），
+     配了规则却一条都没参与判 NG 并说清；求值错误按引擎分类：配置错（类型、多值进标量、结果是文字……）报配置错，数据问题（除以 0、缺字段……）判 NG、状态照常；
+     先写保守值（不通过、清空槽），不留上一轮的通过；
+  ③ 输出 ok / items / values（按规则序）/ value1 … value8（固定槽，裁定 P5-f），第 9 条起检查项来源指 values；
+  ④ 登记：检测工具 CMake、测试插件依赖、工具目录（判定类，说明里写明引用写法）、README 工具表（对账脚本一致）、TestFieldDecl 总数 41、实例区域归类 Consumer（同判定）。
+  判定节点不用改：空 useNodes 时本来就收全部节点的 ok；设计文档补了这一句。
+  变异：只改插件时测试程序也跟着重链（三分钟一条），中途停掉、按改出来的样子精确倒回，改成只编插件 DLL、用现成测试程序跑。
+  闸门：先红 8 例（没有这个工具）；变异 muts_p5b 27 条全红；全目标构建 0 错误 0 警告；全量 1626 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点
+
 ### 19:49 - 表达式引擎（P5a，M2-T2）
 - **修改文件**: `src/06检测工具/00公共/Expr.h/.cpp`（新增）, `src/tests/TestExpr.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`（新增）
 - **修改类型**: 新增（先红后绿）

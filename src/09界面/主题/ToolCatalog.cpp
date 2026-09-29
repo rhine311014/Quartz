@@ -115,6 +115,10 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("Condition"),   QStringLiteral("条件"),     ToolCategory::Logic,    false,
           {ToolPurpose::Logic}, QStringLiteral("按上游结果决定后面那一支跑不跑：连在它后面的都归它管，不放行时整支记「不适用」，不算 NG"),
           {QStringLiteral("条件"), QStringLiteral("分支"), QStringLiteral("跳过"), QStringLiteral("如果"), QStringLiteral("正反面"), QStringLiteral("型号")} },
+        // 20260929 ZJH P5b：计算节点——按表达式算上游的值、判上下限。归「判定」类（同判定节点）；说明里写明引用的写法，新人第一次写就能写对
+        { QStringLiteral("Calc"),        QStringLiteral("计算"),     ToolCategory::Judge,    false,
+          {ToolPurpose::Logic, ToolPurpose::Dimension}, QStringLiteral("按表达式算上游的值并判上下限：两点间距、比值、多项合判……引用写成 {节点.字段}"),
+          {QStringLiteral("计算"), QStringLiteral("表达式"), QStringLiteral("公式"), QStringLiteral("规则"), QStringLiteral("间距"), QStringLiteral("比值")} },
         // 20260913 ZJH M4-P5：三个通信节点（O-02 / A-42）。排在判定之后——它们是「把判定结果送出去」的一环
         { QStringLiteral("PlcRead"),     QStringLiteral("PLC读"),    ToolCategory::Comm,     false,
           {ToolPurpose::Output, ToolPurpose::Logic}, QStringLiteral("从 PLC 寄存器读一个值进来"), {QStringLiteral("PLC"), QStringLiteral("寄存器"), QStringLiteral("读取")} },

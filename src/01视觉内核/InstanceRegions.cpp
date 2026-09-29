@@ -32,7 +32,7 @@ const QHash<QString, PerInstanceClass>& classTable() {
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Eligible);
         }
         // 在外面用区的结果（汇总、分流、对外发送、取图）：不逐个跑、也不报错
-        for (const char* sz : {"Judge", "Condition", "PlcRead", "PlcWrite", "SendResult", "ImageSource"}) {
+        for (const char* sz : {"Judge", "Calc", "Condition", "PlcRead", "PlcWrite", "SendResult", "ImageSource"}) {   // 20260929 ZJH P5b：计算同判定
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Consumer);
         }
         // 不能逐个跑：差分比对按基准摆正后整幅比单一参考（区内 N−1 个必假 NG，数据评审 M7）；景深融合 / 光度立体要多张图

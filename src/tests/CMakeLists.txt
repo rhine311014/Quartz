@@ -145,6 +145,7 @@ add_executable(quartz_tests
     TestFlowDiff.cpp
     # 20260927 ZJH ④ 条件跳过：条件算子本体与引擎语义（不适用集合 / 汇合 / 基准 / J3 / 落空 / 单跑）
     TestCondition.cpp
+    TestCalc.cpp              # 20260929 ZJH P5b：「计算」节点（规则求值判上下限、真假规则、Warn、不适用、配置错 / 数据问题、固定槽）
     TestCondSkip.cpp
     TestStationRunner.cpp
     TestSolution.cpp
