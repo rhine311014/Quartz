@@ -2,6 +2,15 @@
 
 ## [2026-09-29]
 
+### 16:00 - 工位格读数提交、同步 main、推送到 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节更新状态）
+- **修改类型**: 修改（发布）
+- **修改内容**: 用户 09-29「提交并推送」。工位格读数（含补测修复）15 个文件提交 `e2c8f2f`；fetch 发现 main 已合 PR #10（HALCON 讲义精读，75 个文件），
+  合并提交 `260853b`——源码无交叠，冲突只在 DEVLOG 顶部（按时间倒序穿插，09-29 共 38 条）与 HANDOFF 末尾（两条线的署名节各留，讲义精读线在前、本线在后）。
+  **从零验证**（`260853b`，`git archive` 1241 个文件）：`cmake --preset vs2026` → 全目标构建 0 error / 0 warning → 全量 **1575 例 0 失败**（2 跳过，断言 36620）→ 节点健康 PASS（aa_corner 20 帧 8 节点）。
+  推送 `claude/hopeful-dhawan-ed0e6f` 到 **PR #8**，PR 标题与说明补上「工位格像素读数」；未合并。
+- **关联功能**: 09 界面 / 图像视图 / 发布
+
 ### 15:10 - 工位格读数补测试：窄格改从左省略
 - **修改文件**: `src/09界面/运行画面/ElidedChip.h`、`ElidedChip.cpp`、`StationTile.cpp`、`docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13.1）、`HANDOFF.md`
 - **修改类型**: 修改（缺陷修复）/ 测试
