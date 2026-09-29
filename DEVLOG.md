@@ -2,6 +2,22 @@
 
 ## [2026-09-29]
 
+### 12:56 - 讲义精读 P4：三项实测与 FFT 优化数据持久化
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`,
+  `src/10应用/main.cpp`, `src/tests/TestHalconMemCache.cpp`
+- **修改类型**: 新增（性能）+ 实测记录
+- **修改内容**: 讲义精读 P4，三项全部实测后再定（scratchpad 基准程序，本机空闲时跑，中位数）：
+  ① 模型级超时的开销：文档说「开了超时查找最多慢 10%」，实测形状匹配 960×540 +4.4%（亚毫秒、噪声级）/ 3840×2160 +0.1%，
+  NCC −2.6% / +1.7%——远低于 10%，**维持 0 = 自动 10 秒兜底**（用户 09-21 的裁定），不改代码；
+  ② int_zooming（缺省 true）：zoom_image_factor 0.25，constant 插值 true / false 结果**逐位相同**、true 快约 3 倍；weighted 最大差 1 个灰度
+  （均值 0.12），8 位与 16 位一样——讲义说的「16 位缩小有风险」本机不成立，**维持缺省**，不改代码；
+  ③ 实数 FFT：optimize_rft_speed 后 rft 往返 2048² 快 19.6%、20 MP 快 16.1%（81.3 → 68.2 ms），1024² 无收益；一次优化要 1–5.4 s。
+  **文档没写**：write/read_fft_optimization_data 的文档只说 optimize_fft_speed，但三个独立进程实测 rft 的优化照样随文件带走
+  （新进程读文件 2 ms 后 68.8 ms，对照进程 80.7 ms）。于是做持久化：HalconEngine 新增 fftOptimizationPath / loadFftOptimization /
+  optimizeRftAndSave（先写 .tmp 再换名）/ parseFftSizes；init 时 `<root>/config/halcon_fft_optimization.dat` 存在就读（失败只落 WARN）；
+  命令行新增 `--optimize-fft=宽x高[,宽x高]` 一次性生成后退出（与 --eval 同走无界面分支）。临时根目录冒烟：生成 / 二次读入再生成 / 格式错拒绝三条都对
+- **关联功能**: HALCON 引擎 / 31 表面纹理（FFT 模式）/ 讲义精读优化 P4
+
 ### 12:45 - 讲义精读 P3：HALCON 运行时与授权可见
 - **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/09界面/运行画面/AboutInfo.h`, `src/09界面/运行画面/AboutInfo.cpp`,
   `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/40光度立体/PhotometricTool.cpp`, `src/06检测工具/41景深融合/EdofTool.cpp`,

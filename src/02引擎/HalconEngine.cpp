@@ -1,7 +1,12 @@
 #include "HalconEngine.h"
 #include "Logger.h"
+#include "Paths.h"       // 20260929 ZJH FFT 优化数据落在 <root>/config
 #include <HVersNum.h>
 #include <QByteArray>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
 #include <QStringList>   // 20260929 ZJH licenseText / 模块表拼接
 #include <atomic>
 
@@ -54,7 +59,79 @@ bool HalconEngine::init(QString* pErr) {
         QZ_LOGW("HalconEngine", QStringLiteral("HALCON 授权 %1 天后到期（%2）：到期后所有算子报 #2042「Feature has expired」，产线会整条停——提前续期")
                                     .arg(info.nDaysToExpiry).arg(info.strExpiry));
     }
+    // 20260929 ZJH 讲义精读 P4：本机生成过 FFT 优化数据就读进来（实测 2 ms）；读不进不致命，只是按未优化跑
+    const QString strFft = fftOptimizationPath();
+    if (QFileInfo::exists(strFft)) {
+        QElapsedTimer timer;
+        timer.start();
+        QString strFftErr;  // 读失败的原因
+        if (loadFftOptimization(strFft, &strFftErr)) {
+            QZ_LOGI("HalconEngine", QStringLiteral("已载入 FFT 优化数据 %1（%2 ms）").arg(strFft).arg(timer.elapsed()));
+        } else {
+            QZ_LOGW("HalconEngine", QStringLiteral("FFT 优化数据读不进，按未优化跑（换过机器或 HALCON 版本就删掉它重新生成）：%1").arg(strFftErr));
+        }
+    }
     return true;
+}
+
+QString HalconEngine::fftOptimizationPath() {
+    return foundation::Paths::config() + QStringLiteral("/halcon_fft_optimization.dat");  // 按运行根目录走，不写死
+}
+
+bool HalconEngine::loadFftOptimization(const QString& strPath, QString* pErr) {
+    try {
+        HalconCpp::ReadFftOptimizationData(HalconCpp::HTuple(QDir::toNativeSeparators(strPath).toUtf8().constData()));
+        return true;  // 读进来了
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
+        return false;
+    }
+}
+
+bool HalconEngine::optimizeRftAndSave(const QVector<QSize>& vecSizes, const QString& strPath, QString* pErr) {
+    if (vecSizes.isEmpty()) { if (pErr) *pErr = QStringLiteral("没给图幅"); return false; }
+    const QString strTmp = strPath + QStringLiteral(".tmp");  // 先写临时文件，成功再换名
+    try {
+        // 20260929 ZJH 逐个图幅优化：文档——一个图幅的优化不影响别的图幅，要几个就调几次，数据在进程里累加
+        for (const QSize& sz : vecSizes) {
+            HalconCpp::OptimizeRftSpeed(HalconCpp::HTuple(static_cast<Hlong>(sz.width())), HalconCpp::HTuple(static_cast<Hlong>(sz.height())),
+                                        HalconCpp::HTuple("standard"));
+        }
+        QDir().mkpath(QFileInfo(strPath).absolutePath());  // config 目录可能还没建
+        QFile::remove(strTmp);
+        HalconCpp::WriteFftOptimizationData(HalconCpp::HTuple(QDir::toNativeSeparators(strTmp).toUtf8().constData()));
+    } catch (HalconCpp::HException& e) {
+        QFile::remove(strTmp);
+        if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
+        return false;
+    }
+    // 20260929 ZJH 换名：旧文件先删（Windows 上 rename 不覆盖）；换不成就把临时文件也清掉
+    QFile::remove(strPath);
+    if (!QFile::rename(strTmp, strPath)) {
+        QFile::remove(strTmp);
+        if (pErr) *pErr = QStringLiteral("写好的优化数据换名失败：%1").arg(strPath);
+        return false;
+    }
+    return true;  // 生成并落盘
+}
+
+bool HalconEngine::parseFftSizes(const QString& strSpec, QVector<QSize>* pOut, QString* pErr) {
+    QVector<QSize> vec;  // 解析结果
+    // 20260929 ZJH 逗号分隔、每项「宽x高」（x 不分大小写）
+    for (const QString& strItem : strSpec.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList lst = strItem.trimmed().split(QLatin1Char('x'), Qt::KeepEmptyParts, Qt::CaseInsensitive);
+        bool bW = false, bH = false;  // 宽高各自转成整数成没成
+        const int nW = lst.size() == 2 ? lst[0].trimmed().toInt(&bW) : 0;
+        const int nH = lst.size() == 2 ? lst[1].trimmed().toInt(&bH) : 0;
+        if (!bW || !bH || nW < 8 || nH < 8) {
+            if (pErr) *pErr = QStringLiteral("图幅「%1」不对：要写成 宽x高（如 5472x3648），宽高都 ≥ 8").arg(strItem.trimmed());
+            return false;
+        }
+        vec.push_back(QSize(nW, nH));
+    }
+    if (vec.isEmpty()) { if (pErr) *pErr = QStringLiteral("没给图幅（如 --optimize-fft=5472x3648,2048x2048）"); return false; }
+    if (pOut) *pOut = vec;
+    return true;  // 解析成功
 }
 
 namespace {

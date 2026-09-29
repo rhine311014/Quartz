@@ -1,6 +1,8 @@
 #pragma once
 #include <QDate>
+#include <QSize>
 #include <QString>
+#include <QVector>
 #include <HalconCpp.h>
 
 // 20260903 ZJH HC_LARGE_IMAGES 的 ODR 哨兵（spec §6.1、§17）：哪个 target 少了这个宏，Hlong 就是 4 字节，这里编不过
@@ -51,6 +53,22 @@ public:
     static int               daysToExpiry(const QString& strExpiry, const QDate& today);
     // 20260929 ZJH 离到期少于这么多天就在启动日志里落 WARN
     static constexpr int     kLicenseWarnDays = 30;
+
+    // ---- 20260929 ZJH 讲义精读 P4：实数 FFT 的优化数据持久化（本机专用）----
+    // optimize_rft_speed 能让 rft_generic 快 16–20%（本机 20 MP 往返 81 → 68 ms，2048² 11.6 → 9.3 ms；1024² 无收益），
+    // 但一次要 5 秒上下——放在首帧就是一次停顿（HALCON 优化线 09-28 因此没采用）。
+    // 做法：一次性生成、落成文件，每次启动 init 里读（实测 2 ms）。
+    // **文档没写的一条**：write/read_fft_optimization_data 的文档只说 optimize_fft_speed（复数 FFT），
+    // 读的影响范围里也没列 rft_generic；09-29 三个独立进程实测 rft 的优化照样随文件带走（新进程读文件后 80.1 → 68.8 ms，
+    // 不读的对照进程 80.7 ms）。将来某个 HALCON 版本不再带走，后果只是慢回原样、读数不变——所以值得做、不会做错。
+    // 文件只能本机用（文档：换机器不是最优），Standard 与 Parallel HALCON 之间也不通用
+    static QString fftOptimizationPath();   // <root>/config/halcon_fft_optimization.dat
+    // 20260929 ZJH 读优化数据；init 在文件存在时自动调它。失败返回 false（不致命：只是按未优化跑）
+    static bool    loadFftOptimization(const QString& strPath, QString* pErr);
+    // 20260929 ZJH 按给定图幅逐个 optimize_rft_speed（standard 档）再整体写文件（先写 .tmp 再换名，写一半不留坏文件）
+    static bool    optimizeRftAndSave(const QVector<QSize>& vecSizes, const QString& strPath, QString* pErr);
+    // 20260929 ZJH 解析「5472x3648,2048x2048」这种图幅清单（命令行 --optimize-fft 用）；宽高都要 ≥ 8
+    static bool    parseFftSizes(const QString& strSpec, QVector<QSize>* pOut, QString* pErr);
 
     // 20260913 ZJH HC4-T2：HALCON 临时内存缓存策略（HALCON 的 `temporary_mem_cache`）。
     // 本机实测（4 线程 × 12 MP × 180 轮，五轮交错取中位，见 docs/架构基线-HC4.md）：

@@ -10,7 +10,9 @@
 #include "HalconEngine.h"
 #include <doctest/doctest.h>
 #include <QDate>
+#include <QFileInfo>
 #include <QString>
+#include <QTemporaryDir>
 
 using namespace quartz::vision;
 using Policy = HalconEngine::MemCachePolicy;
@@ -99,4 +101,39 @@ TEST_CASE("HalconEngine 讲义精读 P3: 本机运行时信息读得到——版
     // 20260929 ZJH 无效授权的措辞（手造一份，不依赖本机状态）
     HalconRuntimeInfo bad;
     CHECK(HalconEngine::licenseText(bad) == QStringLiteral("授权无效"));
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P4：实数 FFT 优化数据的生成与读取（写临时目录，绝不碰真实 config）
+// ============================================================================
+TEST_CASE("HalconEngine 讲义精读 P4: 图幅清单解析——格式、下限、空清单都说清") {
+    QVector<QSize> vec;
+    QString strErr;
+    REQUIRE(HalconEngine::parseFftSizes(QStringLiteral("5472x3648, 2048X2048"), &vec, &strErr));
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0] == QSize(5472, 3648));
+    CHECK(vec[1] == QSize(2048, 2048));              // x 不分大小写、逗号后空格也认
+    CHECK_FALSE(HalconEngine::parseFftSizes(QStringLiteral("5472"), &vec, &strErr));
+    CHECK(strErr.contains(QStringLiteral("宽x高")));
+    CHECK_FALSE(HalconEngine::parseFftSizes(QStringLiteral("4x4"), &vec, &strErr));   // 宽高都要 ≥ 8
+    CHECK_FALSE(HalconEngine::parseFftSizes(QStringLiteral("axb"), &vec, &strErr));
+    CHECK_FALSE(HalconEngine::parseFftSizes(QString(), &vec, &strErr));
+    CHECK(strErr.contains(QStringLiteral("没给图幅")));
+    CHECK(HalconEngine::fftOptimizationPath().endsWith(QStringLiteral("/config/halcon_fft_optimization.dat")));
+}
+
+TEST_CASE("HalconEngine 讲义精读 P4: 生成优化数据写到给定路径、不留 .tmp；读得回来；坏路径说清") {
+    REQUIRE(HalconEngine::init(nullptr));
+    QTemporaryDir tmp;   // 用例一律写临时目录：exe 目录就是用户现场
+    REQUIRE(tmp.isValid());
+    const QString strPath = tmp.filePath(QStringLiteral("sub/halcon_fft_optimization.dat"));   // 子目录不存在也要能建
+    QString strErr;
+    REQUIRE_MESSAGE(HalconEngine::optimizeRftAndSave({QSize(256, 256)}, strPath, &strErr), strErr.toStdString());
+    CHECK(QFileInfo(strPath).size() > 0);
+    CHECK_FALSE(QFileInfo::exists(strPath + QStringLiteral(".tmp")));   // 先写临时文件再换名，换完不留
+    CHECK(HalconEngine::loadFftOptimization(strPath, &strErr));
+    // 20260929 ZJH 坏路径：读失败给原因；空图幅清单直接拒
+    CHECK_FALSE(HalconEngine::loadFftOptimization(tmp.filePath(QStringLiteral("no_such.dat")), &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(HalconEngine::optimizeRftAndSave({}, strPath, &strErr));
 }
