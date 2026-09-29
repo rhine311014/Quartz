@@ -12,6 +12,8 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QGridLayout>   // 20260929 ZJH M9 C6d：IO 页的输入灯 / 输出开关 / 光源行
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonObject>
@@ -36,7 +38,9 @@ namespace {
 // 20260929 ZJH 参数表的列
 enum FeatCol { kFeatName = 0, kFeatPlan, kFeatCam, kFeatNew, kFeatNote, kFeatCols };
 // 20260929 ZJH 绑定表的列
-enum BindCol { kBindStation = 0, kBindCamera, kBindMode, kBindLine, kBindEdge, kBindDelay, kBindTimeout, kBindNote, kBindCols };
+// 20260929 ZJH M9 C6d：加 IO 触发（设备 / 输入线 / 沿）与结果输出（设备 / OK 线 / NG 线 / 脉冲）七列
+enum BindCol { kBindStation = 0, kBindCamera, kBindMode, kBindLine, kBindEdge, kBindDelay, kBindTimeout,
+               kBindIoDev, kBindIoLine, kBindIoEdge, kBindOutDev, kBindOkLine, kBindNgLine, kBindPulse, kBindNote, kBindCols };
 
 // 20260929 ZJH 相机状态的中文（装配层给的是 Connected / Reconnecting / Offline；空 = 没装配）
 QString stateText(const QString& strState) {
@@ -108,16 +112,43 @@ QString featureNote(const DeviceFeatureRow& row) {
 }
 
 // 20260929 ZJH 绑定表里的触发模式下拉（通信触发还没接上：只在方案里本来就是它时列出，便于看清现状）
-QComboBox* makeModeCombo(vision::TriggerMode mode, QWidget* pParent) {
+QComboBox* makeModeCombo(vision::TriggerMode mode, bool bOfferIo, QWidget* pParent) {
     auto* pCombo = new QComboBox(pParent);
     pCombo->addItem(QStringLiteral("连续"), static_cast<int>(vision::TriggerMode::Continuous));
     pCombo->addItem(QStringLiteral("软触发"), static_cast<int>(vision::TriggerMode::Software));
     pCombo->addItem(QStringLiteral("硬触发"), static_cast<int>(vision::TriggerMode::Hardware));
     if (mode == vision::TriggerMode::Comm) pCombo->addItem(QStringLiteral("通信（未接上）"), static_cast<int>(vision::TriggerMode::Comm));
     // 20260929 ZJH M9 C6b：IO 触发的设备 / 线号 / 沿在方案里配（设备窗口的 IO 页随后补）；本来就是它时列出，便于看清现状、不被改丢
-    if (mode == vision::TriggerMode::Io) pCombo->addItem(QStringLiteral("IO 触发"), static_cast<int>(vision::TriggerMode::Io));
+    // 20260929 ZJH M9 C6d：IO 列补上了——方案里有 IO 设备就列出 IO 触发（没有 IO 设备但本来就是它时照上一条列出）
+    if (bOfferIo || mode == vision::TriggerMode::Io) pCombo->addItem(QStringLiteral("IO 触发"), static_cast<int>(vision::TriggerMode::Io));
     pCombo->setCurrentIndex(pCombo->findData(static_cast<int>(mode)));
     return pCombo;
+}
+
+// 20260929 ZJH M9 C6d：IO 设备下拉——首项是「没有」（data 空），再列方案里的设备；方案里没有、行里却指着的名字照原样列出（便于看清现状、不被改丢）
+QComboBox* makeIoDeviceCombo(const QStringList& lstDevices, const QString& strCurrent, const QString& strNone, QWidget* pParent) {
+    auto* pCombo = new QComboBox(pParent);
+    pCombo->setMinimumContentsLength(8);   // 列宽按内容量，「（不出）」这种全角字常被量窄、显示截半：给个下限（按拉丁字符平均宽计，全角字要多给）
+    pCombo->addItem(strNone, QString());
+    for (const QString& strDev : lstDevices) pCombo->addItem(strDev, strDev);
+    if (!strCurrent.isEmpty() && pCombo->findData(strCurrent) < 0) pCombo->addItem(strCurrent + QStringLiteral("（方案里没有）"), strCurrent);
+    pCombo->setCurrentIndex(std::max(0, pCombo->findData(strCurrent)));
+    return pCombo;
+}
+
+// 20260929 ZJH M9 C6d：线号框——nMin = -1 时最小值显示成「不接」
+QSpinBox* makeLineSpin(int nMin, int nValue, QWidget* pParent) {
+    auto* pSpin = new QSpinBox(pParent);
+    pSpin->setRange(nMin, 255);
+    if (nMin < 0) pSpin->setSpecialValueText(QStringLiteral("不接"));
+    pSpin->setValue(nValue);
+    return pSpin;
+}
+
+// 20260929 ZJH M9 C6d：输入指示灯的样子（亮 = 绿底；灭 = 灰底）。颜色是信号本身的含义，不跟主题
+void paintLamp(QLabel* pLamp, bool bOn) {
+    pLamp->setStyleSheet(bOn ? QStringLiteral("background: #3fb950; color: #0d1117; border-radius: 4px;")
+                             : QStringLiteral("background: #6e7681; color: #f0f6fc; border-radius: 4px;"));
 }
 }  // namespace
 
@@ -132,12 +163,22 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     m_pTabs = new QTabWidget(this);
     m_pTabs->addTab(buildCameraPage(), QStringLiteral("相机"));
     m_pTabs->addTab(buildStationPage(), QStringLiteral("工位"));
+    m_pIoPage = buildIoPage();                                // 20260929 ZJH M9 C6d
+    m_pTabs->addTab(m_pIoPage, QStringLiteral("IO"));
     pLayout->addWidget(m_pTabs);
     // 20260929 ZJH 预览帧：桥在相机线程上投递，这里排队到界面线程取（桥是单消费者：本窗口独占一个，不与运行画面共用）
     if (m_pBridge) connect(m_pBridge, &PreviewBridge::framePosted, this, &DeviceWindow::onPreviewFrame, Qt::QueuedConnection);
     m_pPollTimer = new QTimer(this);
     m_pPollTimer->setInterval(1000);
     connect(m_pPollTimer, &QTimer::timeout, this, &DeviceWindow::pollPreview);
+    // 20260929 ZJH M9 C6d：IO 页只在看得见时回读（切到别的页、关窗就停）
+    m_pIoTimer = new QTimer(this);
+    m_pIoTimer->setInterval(300);
+    connect(m_pIoTimer, &QTimer::timeout, this, &DeviceWindow::pollIo);
+    connect(m_pTabs, &QTabWidget::currentChanged, this, [this] {
+        if (m_pTabs->currentWidget() == m_pIoPage) { onIoSelected(); m_pIoTimer->start(); }
+        else m_pIoTimer->stop();
+    });
 }
 
 DeviceWindow::~DeviceWindow() = default;
@@ -147,6 +188,7 @@ void DeviceWindow::open() {
     show();   // 先显示再用视图：HALCON 视图的原生窗口句柄只在第一次显示后才有（同节点设置窗口）
     raise();
     activateWindow();
+    if (m_pTabs->currentWidget() == m_pIoPage) m_pIoTimer->start();   // 20260929 ZJH M9 C6d：上次关窗时停在 IO 页
 }
 
 void DeviceWindow::refresh() {
@@ -158,10 +200,12 @@ void DeviceWindow::refresh() {
     refreshFoundList();
     rebuildFeatureTable();
     refreshStationTable();
+    refreshIoList();   // 20260929 ZJH M9 C6d
 }
 
 void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
     stopPreviewIfAny();   // 20260929 ZJH 别把相机丢在预览里：那台相机的检测会一直停着
+    m_pIoTimer->stop();   // 20260929 ZJH M9 C6d：关窗不再回读 IO
     QWidget::closeEvent(pEvent);
 }
 
@@ -511,12 +555,15 @@ QWidget* DeviceWindow::buildStationPage() {
     auto* pPage = new QWidget(this);
     auto* pLay = new QVBoxLayout(pPage);
     auto* pHint = new QLabel(QStringLiteral("每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。"
-                                            "应用前先检查能不能装配，过了才写进方案；要重建工位才生效。"), pPage);
+                                            "应用前先检查能不能装配，过了才写进方案；要重建工位才生效。"
+                                            "IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。"), pPage);
     pHint->setWordWrap(true);
     pLay->addWidget(pHint);
     m_pStationTable = new QTableWidget(0, kBindCols, pPage);
     m_pStationTable->setHorizontalHeaderLabels({QStringLiteral("工位"), QStringLiteral("相机"), QStringLiteral("触发"), QStringLiteral("触发线"),
-                                                QStringLiteral("边沿"), QStringLiteral("延时 µs"), QStringLiteral("超时 ms"), QStringLiteral("说明")});
+                                                QStringLiteral("边沿"), QStringLiteral("延时 µs"), QStringLiteral("超时 ms"),
+                                                QStringLiteral("IO 设备"), QStringLiteral("输入线"), QStringLiteral("输入沿"),
+                                                QStringLiteral("结果输出"), QStringLiteral("OK 线"), QStringLiteral("NG 线"), QStringLiteral("脉冲 ms"), QStringLiteral("说明")});
     m_pStationTable->verticalHeader()->setVisible(false);
     m_pStationTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_pStationTable->horizontalHeader()->setStretchLastSection(true);
@@ -539,6 +586,7 @@ void DeviceWindow::refreshStationTable() {
     m_vecBindRows = bindingRowsOf(m_solution);
     QStringList lstCams = deviceCameraNames(m_solution);   // 相机下拉：与相机页同一份名单，再补上各行当前绑着的（从机 / 文件来源行的也要显示得出来）
     for (const StationBindingRow& row : m_vecBindRows) if (!row.strCamera.isEmpty() && !lstCams.contains(row.strCamera)) lstCams << row.strCamera;
+    const QStringList lstIo = m_solution.ioDeviceNames();   // 20260929 ZJH M9 C6d：IO 设备下拉（IO 触发、结果输出共用一份）
     const bool bCanEdit = canEdit();
     m_pStationTable->setRowCount(static_cast<int>(m_vecBindRows.size()));
     for (int i = 0; i < m_vecBindRows.size(); ++i) {
@@ -549,7 +597,7 @@ void DeviceWindow::refreshStationTable() {
         pCam->addItem(QStringLiteral("（无）"), QString());
         for (const QString& strCam : lstCams) pCam->addItem(strCam, strCam);
         pCam->setCurrentIndex(std::max(0, pCam->findData(row.strCamera)));
-        auto* pMode = makeModeCombo(row.mode, m_pStationTable);
+        auto* pMode = makeModeCombo(row.mode, !lstIo.isEmpty(), m_pStationTable);
         auto* pLine = new QComboBox(m_pStationTable);
         pLine->addItems({QStringLiteral("Line0"), QStringLiteral("Line1"), QStringLiteral("Line2"), QStringLiteral("Line3")});
         if (pLine->findText(row.strTriggerLine) < 0) pLine->addItem(row.strTriggerLine);   // 方案里写了别的线名：照原样列出
@@ -564,16 +612,44 @@ void DeviceWindow::refreshStationTable() {
         auto* pTimeout = new QSpinBox(m_pStationTable);
         pTimeout->setRange(1, 600000);
         pTimeout->setValue(row.nTimeoutMs);
-        for (QWidget* pW : std::initializer_list<QWidget*>{pCam, pMode, pLine, pEdge, pDelay, pTimeout}) pW->setEnabled(bEditable);
+        // 20260929 ZJH M9 C6d：IO 触发三列 + 结果输出四列
+        auto* pIoDev = makeIoDeviceCombo(lstIo, row.strIoDevice, QStringLiteral("（无）"), m_pStationTable);
+        auto* pIoLine = makeLineSpin(0, row.nIoLine, m_pStationTable);
+        auto* pIoEdge = new QComboBox(m_pStationTable);
+        pIoEdge->addItem(QStringLiteral("上升沿"), QStringLiteral("RisingEdge"));
+        pIoEdge->addItem(QStringLiteral("下降沿"), QStringLiteral("FallingEdge"));
+        pIoEdge->setCurrentIndex(std::max(0, pIoEdge->findData(row.strIoEdge)));
+        auto* pOutDev = makeIoDeviceCombo(lstIo, row.strOutputDevice, QStringLiteral("（不出）"), m_pStationTable);
+        auto* pOk = makeLineSpin(-1, row.nOkLine, m_pStationTable);
+        auto* pNg = makeLineSpin(-1, row.nNgLine, m_pStationTable);
+        auto* pPulse = new QSpinBox(m_pStationTable);
+        pPulse->setRange(1, 10000);
+        pPulse->setValue(row.nPulseMs);
+        for (QWidget* pW : std::initializer_list<QWidget*>{pCam, pMode, pLine, pEdge, pDelay, pTimeout, pOutDev, pOk, pNg, pPulse}) pW->setEnabled(bEditable);
+        // 20260929 ZJH M9 C6d：IO 触发三列只在触发模式是 IO 触发时可改（别的模式下值原样留着，存盘也不写）
+        auto syncIo = [pMode, pIoDev, pIoLine, pIoEdge, bEditable] {
+            const bool bIo = static_cast<vision::TriggerMode>(pMode->currentData().toInt()) == vision::TriggerMode::Io;
+            for (QWidget* pW : std::initializer_list<QWidget*>{pIoDev, pIoLine, pIoEdge}) pW->setEnabled(bEditable && bIo);
+        };
+        connect(pMode, &QComboBox::currentIndexChanged, pIoDev, syncIo);   // 上下文取同一行的格子：行重建时连接随之作废
+        syncIo();
         m_pStationTable->setCellWidget(i, kBindCamera, pCam);
         m_pStationTable->setCellWidget(i, kBindMode, pMode);
         m_pStationTable->setCellWidget(i, kBindLine, pLine);
         m_pStationTable->setCellWidget(i, kBindEdge, pEdge);
         m_pStationTable->setCellWidget(i, kBindDelay, pDelay);
         m_pStationTable->setCellWidget(i, kBindTimeout, pTimeout);
+        m_pStationTable->setCellWidget(i, kBindIoDev, pIoDev);
+        m_pStationTable->setCellWidget(i, kBindIoLine, pIoLine);
+        m_pStationTable->setCellWidget(i, kBindIoEdge, pIoEdge);
+        m_pStationTable->setCellWidget(i, kBindOutDev, pOutDev);
+        m_pStationTable->setCellWidget(i, kBindOkLine, pOk);
+        m_pStationTable->setCellWidget(i, kBindNgLine, pNg);
+        m_pStationTable->setCellWidget(i, kBindPulse, pPulse);
         QStringList lstNote;
         if (row.bRemote) lstNote << QStringLiteral("从机工位：本机不装配，只读");
         if (row.bFileSource) lstNote << QStringLiteral("图像来源是文件 / 文件夹：不开相机，不能硬触发");
+        if (row.nCaptureSteps > 0) lstNote << QStringLiteral("多帧采集 %1 步（步骤在方案 capture 段里配）").arg(row.nCaptureSteps);   // 20260929 ZJH M9 C6d
         m_pStationTable->setItem(i, kBindNote, new QTableWidgetItem(lstNote.join(QStringLiteral("；"))));
     }
     m_pStationTable->resizeColumnsToContents();
@@ -595,6 +671,13 @@ void DeviceWindow::onApplyStations() {
         row.strActivation = qobject_cast<QComboBox*>(m_pStationTable->cellWidget(i, kBindEdge))->currentData().toString();
         row.nDelayUs = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindDelay))->value();
         row.nTimeoutMs = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindTimeout))->value();
+        row.strIoDevice = qobject_cast<QComboBox*>(m_pStationTable->cellWidget(i, kBindIoDev))->currentData().toString();   // 20260929 ZJH M9 C6d
+        row.nIoLine = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindIoLine))->value();
+        row.strIoEdge = qobject_cast<QComboBox*>(m_pStationTable->cellWidget(i, kBindIoEdge))->currentData().toString();
+        row.strOutputDevice = qobject_cast<QComboBox*>(m_pStationTable->cellWidget(i, kBindOutDev))->currentData().toString();
+        row.nOkLine = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindOkLine))->value();
+        row.nNgLine = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindNgLine))->value();
+        row.nPulseMs = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindPulse))->value();
     }
     int nChanged = 0;
     const QString strProblem = applyBindingRows(&m_solution, rows, &nChanged);
@@ -612,6 +695,178 @@ void DeviceWindow::onApplyStations() {
     refreshCameraList();
     setStatus(m_pLblStation, bRebuilt ? QStringLiteral("已应用 %1 项并重建").arg(nChanged)
                                       : QStringLiteral("已应用 %1 项（写进方案）；下次重建（重启、换型或在这里再点应用）时生效").arg(nChanged), false);
+}
+
+// ======================= IO 页（M9 C6d） =======================
+QWidget* DeviceWindow::buildIoPage() {
+    auto* pPage = new QWidget(this);
+    auto* pLay = new QHBoxLayout(pPage);
+    auto* pLeft = new QVBoxLayout();
+    pLeft->addWidget(new QLabel(QStringLiteral("方案里的 IO 设备"), pPage));
+    m_pListIo = new QListWidget(pPage);
+    pLeft->addWidget(m_pListIo, 1);
+    auto* pHint = new QLabel(QStringLiteral("IO 设备在方案的 io 段里配。这里看各路输入、点按钮开关输出、调光源亮度。"
+                                            "手动输出和产线的结果信号 / 塔灯用的是同一路，产线在跑时慎用；手动写入都记审计。"), pPage);
+    pHint->setWordWrap(true);
+    pLeft->addWidget(pHint);
+    pLay->addLayout(pLeft, 1);
+    auto* pRight = new QVBoxLayout();
+    m_pIoPanel = new QWidget(pPage);
+    auto* pPanelLay = new QVBoxLayout(m_pIoPanel);
+    pPanelLay->setContentsMargins(0, 0, 0, 0);
+    pRight->addWidget(m_pIoPanel, 1);
+    m_pLblIo = new QLabel(pPage);
+    m_pLblIo->setWordWrap(true);
+    pRight->addWidget(m_pLblIo);
+    pLay->addLayout(pRight, 3);
+    connect(m_pListIo, &QListWidget::currentRowChanged, this, [this] { onIoSelected(); });
+    return pPage;
+}
+
+void DeviceWindow::refreshIoList() {
+    const QString strKeep = currentIoDevice();
+    {
+        QSignalBlocker block(m_pListIo);   // 重填期间不触发「换了设备」
+        m_pListIo->clear();
+        const QJsonObject devices = m_solution.io.value(QStringLiteral("devices")).toObject();
+        int nRow = 0;
+        for (const QString& strName : m_solution.ioDeviceNames()) {
+            const QString strBrand = devices.value(strName).toObject().value(QStringLiteral("brand")).toString();
+            auto* pItem = new QListWidgetItem(QStringLiteral("%1 · %2").arg(strName, strBrand.isEmpty() ? QStringLiteral("？") : strBrand), m_pListIo);
+            pItem->setData(Qt::UserRole, strName);
+            if (strName == strKeep) nRow = m_pListIo->count() - 1;   // 选回原来那台；没有就第一台
+        }
+        if (m_pListIo->count() > 0) m_pListIo->setCurrentRow(nRow);
+    }
+    onIoSelected();
+}
+
+QString DeviceWindow::currentIoDevice() const {
+    const QListWidgetItem* pItem = m_pListIo ? m_pListIo->currentItem() : nullptr;
+    return pItem ? pItem->data(Qt::UserRole).toString() : QString();
+}
+
+void DeviceWindow::onIoSelected() {
+    // 右栏整块重建：路数随设备变。直接删旧内容——这里不在它自己的事件处理里（按钮的槽只写设备、不重建）
+    delete m_pIoInner;
+    m_pIoInner = nullptr;
+    m_pLblIoState = nullptr;   // 跟着右栏内容一起没了
+    m_vecInLamps.clear();
+    m_vecOutBtns.clear();
+    m_vecLightSpins.clear();
+    m_strIoShown.clear();
+    const QString strDev = currentIoDevice();
+    if (strDev.isEmpty()) {
+        setStatus(m_pLblIo, m_pListIo->count() == 0 ? QStringLiteral("方案里没有 IO 设备（在方案的 io.devices 里配）") : QString(), false);
+        return;
+    }
+    IoSnapshot snap;
+    QString strErr;
+    if (!m_hooks.fnIoSnapshot || !m_hooks.fnIoSnapshot(strDev, &snap, &strErr)) {
+        setStatus(m_pLblIo, QStringLiteral("%1 读不到：%2").arg(strDev, strErr.isEmpty() ? QStringLiteral("没接 IO 钩子") : strErr), true);
+        return;
+    }
+    const bool bCanEdit = canEdit();
+    m_pIoInner = new QWidget(m_pIoPanel);
+    auto* pLay = new QVBoxLayout(m_pIoInner);
+    m_pLblIoState = new QLabel(m_pIoInner);
+    pLay->addWidget(m_pLblIoState);
+    auto* pInBox = new QGroupBox(QStringLiteral("输入（%1 路）").arg(snap.vecInputs.size()), m_pIoInner);
+    auto* pInGrid = new QGridLayout(pInBox);
+    for (int i = 0; i < snap.vecInputs.size(); ++i) {
+        auto* pLamp = new QLabel(QString::number(i), pInBox);
+        pLamp->setAlignment(Qt::AlignCenter);
+        pLamp->setMinimumSize(40, 28);
+        pInGrid->addWidget(pLamp, i / 8, i % 8);   // 一行 8 路
+        m_vecInLamps << pLamp;
+    }
+    pLay->addWidget(pInBox);
+    auto* pOutBox = new QGroupBox(QStringLiteral("输出（%1 路；点一下开 / 关）").arg(snap.vecOutputs.size()), m_pIoInner);
+    auto* pOutGrid = new QGridLayout(pOutBox);
+    for (int i = 0; i < snap.vecOutputs.size(); ++i) {
+        auto* pBtn = new QPushButton(QString::number(i), pOutBox);
+        pBtn->setCheckable(true);
+        // 开着的输出与亮着的输入灯同一种绿（信号本身的含义，不跟主题）；默认的「按下」样子在现场一眼分不出开关
+        pBtn->setStyleSheet(QStringLiteral("QPushButton:checked { background: #3fb950; color: #0d1117; }"));
+        pBtn->setEnabled(bCanEdit);
+        pOutGrid->addWidget(pBtn, i / 8, i % 8);
+        connect(pBtn, &QPushButton::clicked, this, [this, strDev, i](bool bOn) { onIoOutputClicked(strDev, i, bOn); });
+        m_vecOutBtns << pBtn;
+    }
+    pLay->addWidget(pOutBox);
+    if (!snap.vecLights.isEmpty()) {
+        auto* pLightBox = new QGroupBox(QStringLiteral("光源（%1 路；亮度 0–1000）").arg(snap.vecLights.size()), m_pIoInner);
+        auto* pLightGrid = new QGridLayout(pLightBox);
+        for (int c = 0; c < snap.vecLights.size(); ++c) {
+            pLightGrid->addWidget(new QLabel(QStringLiteral("通道 %1").arg(c), pLightBox), c, 0);
+            auto* pSpin = new QSpinBox(pLightBox);
+            pSpin->setRange(0, 1000);
+            pSpin->setValue(snap.vecLights[c]);
+            pSpin->setEnabled(bCanEdit);
+            pLightGrid->addWidget(pSpin, c, 1);
+            auto* pBtnSet = new QPushButton(QStringLiteral("设"), pLightBox);
+            pBtnSet->setEnabled(bCanEdit);
+            pLightGrid->addWidget(pBtnSet, c, 2);
+            connect(pBtnSet, &QPushButton::clicked, this, [this, strDev, c, pSpin] { onIoLightSet(strDev, c, pSpin->value()); });
+            m_vecLightSpins << pSpin;
+        }
+        pLightGrid->setColumnStretch(3, 1);
+        pLay->addWidget(pLightBox);
+    }
+    pLay->addStretch(1);
+    m_pIoPanel->layout()->addWidget(m_pIoInner);
+    m_strIoShown = strDev;
+    applyIoSnapshot(snap);
+    setStatus(m_pLblIo, bCanEdit ? QString() : QStringLiteral("只读：开关输出、调光源要「设备设置」权限"), false);   // 换了设备：上一台的操作反馈不留
+}
+
+void DeviceWindow::applyIoSnapshot(const IoSnapshot& snap) {
+    for (int i = 0; i < m_vecInLamps.size() && i < snap.vecInputs.size(); ++i) paintLamp(m_vecInLamps[i], snap.vecInputs[i]);
+    for (int i = 0; i < m_vecOutBtns.size() && i < snap.vecOutputs.size(); ++i) m_vecOutBtns[i]->setChecked(snap.vecOutputs[i]);   // setChecked 不发 clicked
+    if (m_pLblIoState) {
+        setStatus(m_pLblIoState, snap.bConnected ? QStringLiteral("%1 · %2 · 已连接").arg(m_strIoShown, snap.strBrand)
+                                                 : QStringLiteral("%1 · %2 · 断开了").arg(m_strIoShown, snap.strBrand), !snap.bConnected);
+    }
+}
+
+void DeviceWindow::pollIo() {
+    if (!isVisible() || m_pTabs->currentWidget() != m_pIoPage) return;
+    const QString strDev = currentIoDevice();
+    if (strDev.isEmpty()) return;
+    if (strDev != m_strIoShown) { onIoSelected(); return; }   // 先前没装配、现在可能有了
+    IoSnapshot snap;
+    QString strErr;
+    if (!m_hooks.fnIoSnapshot || !m_hooks.fnIoSnapshot(strDev, &snap, &strErr)) { onIoSelected(); return; }   // 设备没了（重建 / 换型）：收起右栏并说明
+    if (snap.vecInputs.size() != m_vecInLamps.size() || snap.vecOutputs.size() != m_vecOutBtns.size() || snap.vecLights.size() != m_vecLightSpins.size()) {
+        onIoSelected();   // 路数变了（重建后换了设备）：按新的路数重建
+        return;
+    }
+    applyIoSnapshot(snap);
+}
+
+void DeviceWindow::onIoOutputClicked(const QString& strDevice, int nLine, bool bOn) {
+    if (!canEdit()) {
+        setStatus(m_pLblIo, QStringLiteral("需要「设备设置」权限"), true);
+    } else {
+        QString strErr;
+        if (!m_hooks.fnIoWrite || !m_hooks.fnIoWrite(strDevice, nLine, bOn, &strErr)) {
+            setStatus(m_pLblIo, QStringLiteral("输出 %1 没写进：%2").arg(nLine).arg(strErr.isEmpty() ? QStringLiteral("没接 IO 钩子") : strErr), true);
+            pollIo();   // 以设备回读为准：写不进时按钮弹回去
+            return;
+        }
+        setStatus(m_pLblIo, QStringLiteral("输出 %1 已%2").arg(nLine).arg(bOn ? QStringLiteral("开") : QStringLiteral("关")), false);
+    }
+    pollIo();
+}
+
+void DeviceWindow::onIoLightSet(const QString& strDevice, int nChannel, int nLevel) {
+    if (!canEdit()) { setStatus(m_pLblIo, QStringLiteral("需要「设备设置」权限"), true); return; }
+    QString strErr;
+    if (!m_hooks.fnIoLight || !m_hooks.fnIoLight(strDevice, nChannel, nLevel, &strErr)) {
+        setStatus(m_pLblIo, QStringLiteral("光源通道 %1 没设上：%2").arg(nChannel).arg(strErr.isEmpty() ? QStringLiteral("没接 IO 钩子") : strErr), true);
+        return;
+    }
+    setStatus(m_pLblIo, QStringLiteral("光源通道 %1 设为 %2").arg(nChannel).arg(nLevel), false);
 }
 
 // ======================= 公用 =======================

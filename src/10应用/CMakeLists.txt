@@ -15,6 +15,7 @@ add_executable(quartz
     SoakVerdict.cpp
     SolutionAssembler.h
     SolutionAssembler.cpp
+    DeviceIoHooks.cpp         # 20260929 ZJH M9 C6d：设备窗口 IO 页的三个钩子（从组合根抽出来好测）
     # 20260913 ZJH HC6-T8：主从链路的生产传输绑定。放组合根而不是 05主从——那个目录的
     # 第 ① 条约束是「不依赖 04通信」，方向只能是 10应用 → 05主从
     CommLinkTransport.h

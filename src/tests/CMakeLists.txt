@@ -473,6 +473,7 @@ add_executable(quartz_tests
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标

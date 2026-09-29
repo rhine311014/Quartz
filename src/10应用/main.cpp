@@ -8,6 +8,7 @@
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
+#include "DeviceIoHooks.h"   // 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子
 #include "DeviceWindow.h"  // 20260929 ZJH M9 C4b：设备窗口
 #include "PluginCamera.h"  // 20260929 ZJH M9 C4b：设备窗口「发现的相机」借它调插件枚举
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：设备窗口「发现的相机」并入通用 GenICam 枚举
@@ -1153,6 +1154,8 @@ int main(int argc, char* argv[]) {
         for (const quartz::vision::CameraStats& cs : assembler.collectStats().cameras) if (cs.strName == strCam) return cs.strState;
         return QStringLiteral("Connected");
     };
+    // 20260929 ZJH M9 C6d：IO 页的三个钩子（读状态、手动写输出、手动设光源；后两个记审计），实现在 DeviceIoHooks.cpp（抽出来好测）
+    quartz::app::installIoHooks(&devHooks, &assembler);
     quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
     // 主窗口关了设备窗口一起关（与编辑器、节点设置窗口同一个理由：互不为父子，quitOnLastWindowClosed 会等它）

@@ -1,6 +1,7 @@
 // 20260929 ZJH M9 C6b（设计 §1「C6 细化」，先红后绿）：塔灯（三色 + 蜂鸣，报警压过运行 / 停机）；装配层接 IO——
 // IO 输入沿触发工位、每条记录按 OK / NG 打结果脉冲、塔灯跟着运行 / 停机 / 报警走、配错的 IO 在装配期就拒
 #include "CameraPluginHost.h"
+#include "DeviceIoHooks.h"   // 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子
 #include "HalconEngine.h"
 #include "IoDevice.h"
 #include "IoPluginHost.h"
@@ -243,4 +244,50 @@ TEST_CASE("M9 C6b 装配期拒绝配错的 IO：没 IO 插件宿主、设备不�
         tower.insert(QStringLiteral("red"), 77);
         s.io.insert(QStringLiteral("tower"), tower);
     }, "77");
+}
+
+TEST_CASE("M9 C6d 设备窗口 IO 钩子：读设备此刻的样子（路数、输入、输出、光源、连接）、手动写输出与设光源落到真设备；没装配的设备说清") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(ioSolution(), camTemplate, &strErr), strErr.toStdString());
+    quartz::ui::DeviceHooks hooks;
+    quartz::app::installIoHooks(&hooks, &assembler);
+    REQUIRE(hooks.fnIoSnapshot);
+    REQUIRE(hooks.fnIoWrite);
+    REQUIRE(hooks.fnIoLight);
+    quartz::ui::IoSnapshot snap;
+    REQUIRE_MESSAGE(hooks.fnIoSnapshot(QStringLiteral("IO1"), &snap, &strErr), strErr.toStdString());
+    CHECK(snap.strBrand == QStringLiteral("Fake"));
+    CHECK(snap.bConnected);
+    REQUIRE(snap.vecInputs.size() == 8);
+    REQUIRE(snap.vecOutputs.size() == 8);
+    REQUIRE(snap.vecLights.size() == 4);
+    CHECK(snap.vecOutputs[6]);                                              // 塔灯：装配完停机亮黄（输出 6）
+    CHECK_FALSE(snap.vecOutputs[2]);
+    REQUIRE_MESSAGE(hooks.fnIoWrite(QStringLiteral("IO1"), 2, true, &strErr), strErr.toStdString());
+    CHECK(outOn(assembler.ioDevice(QStringLiteral("IO1")), 2));            // 落到真设备
+    CHECK(waitUntil([&] {                                                    // 假设备把输出回环到同号输入：快照里输入 2 也亮
+        quartz::ui::IoSnapshot s;
+        return hooks.fnIoSnapshot(QStringLiteral("IO1"), &s, nullptr) && s.vecOutputs.value(2) && s.vecInputs.value(2);
+    }, 2000));
+    REQUIRE_MESSAGE(hooks.fnIoLight(QStringLiteral("IO1"), 1, 640, &strErr), strErr.toStdString());
+    REQUIRE(hooks.fnIoSnapshot(QStringLiteral("IO1"), &snap, &strErr));
+    REQUIRE(snap.vecLights.size() == 4);
+    CHECK(snap.vecLights[1] == 640);
+    strErr.clear();
+    CHECK_FALSE(hooks.fnIoWrite(QStringLiteral("IO1"), 99, true, &strErr));   // 线号越界：设备拒、说清
+    CHECK_FALSE(strErr.isEmpty());
+    strErr.clear();
+    CHECK_FALSE(hooks.fnIoSnapshot(QStringLiteral("IO9"), &snap, &strErr));   // 装配层里没有这台
+    CHECK(strErr.contains(QStringLiteral("没有")));
+    strErr.clear();
+    CHECK_FALSE(hooks.fnIoWrite(QStringLiteral("IO9"), 0, true, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    strErr.clear();
+    CHECK_FALSE(hooks.fnIoLight(QStringLiteral("IO9"), 0, 1, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    assembler.stopAll();
 }
