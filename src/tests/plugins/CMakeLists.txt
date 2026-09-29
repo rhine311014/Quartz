@@ -56,7 +56,7 @@ add_dependencies(quartz_tests quartz_tool_condition)
 # 20260929 ZJH M9 C0：相机插件同样只编 quartz_tests 也要带上——TestPluginCamera / TestCameraSupervisor 等整链用例靠假相机插件，
 # 干净目录只建测试目标时缺它就是 REQUIRE(pVt) 假红（与上面算子表同一类缺口）；海康插件只在找到 MVS SDK 时才有目标，
 # 真机用例（-ts=hik_real --no-skip）要它
-add_dependencies(quartz_tests quartz_cam_fake)
+add_dependencies(quartz_tests quartz_cam_fake quartz_cam_fake10)   # 20260929 ZJH M9 C3：Fake10 = 按 1.0 口径编的变体
 if(TARGET quartz_cam_hik)
     add_dependencies(quartz_tests quartz_cam_hik)
 endif()

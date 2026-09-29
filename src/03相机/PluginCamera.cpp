@@ -1,4 +1,5 @@
 #include "PluginCamera.h"
+#include <vector>   // 20260929 ZJH M9 C3：featureInfo 的缓冲
 #include "AcquisitionWorker.h"
 #include "Clock.h"          // 20260905 ZJH S2-b Task 2 评审修复轮 1（I2）：onFrame() 改记 foundation::nowUs()，需要这个头
 #include "CrashGuard.h"
@@ -29,6 +30,16 @@ size_t spscCapacityFor(int nPoolBlocks) {
     return std::max<size_t>(16, nWant);   // 20260904 ZJH 显式指定模板参数 size_t：字面量 16 是 int，直接三目会撞 MSVC 有符号/无符号比较警告（CLAUDE.md 已记的坑）
 }
 
+// 20260929 ZJH M9 C3：插件报的格式码 → 宿主格式；不认识的一律 Unknown（建帧时拒绝，不猜）
+PixelFormat pixelFormatFromAbi(unsigned int nCode) {
+    switch (nCode) {
+    case QUARTZ_PIX_MONO8:       return PixelFormat::Mono8;
+    case QUARTZ_PIX_MONO16:      return PixelFormat::Mono16;
+    case QUARTZ_PIX_RGB8_PLANAR: return PixelFormat::Rgb8Planar;
+    default:                     return PixelFormat::Unknown;
+    }
+}
+
 }  // namespace
 
 PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec)
@@ -37,6 +48,8 @@ PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec
     , m_spsc(spscCapacityFor(spec.nPoolBlocks))
     , m_strWatchdogName(QStringLiteral("cam:") + spec.strName)   // 20260904 ZJH 缓存看门狗名（Task 4 评审 M4）：构造时算一次，onFrame() 每帧直接用这个成员，不再每帧现拼 QString
 {
+    // 20260929 ZJH M9 C3：插件按哪一版头编译，看它上报的函数表大小（CameraAbi.h 的 QUARTZ_CAMERA_VTABLE_SIZE_V11）
+    m_bV11 = m_pVt && m_pVt->nStructSize >= static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V11);
     // 20260904 ZJH 池不在这里建：块大小要等 open() 问过插件的 payloadSize() 才知道，构造这一刻问不出来
     if (!m_pVt || !m_pVt->create) {
         // 20260904 ZJH vtable 为空/不完整理论上不该发生（CameraPluginHost::vtableOf 找不到品牌会返回 nullptr，
@@ -505,6 +518,10 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     raw.nFrameId    = pFrame->nFrameId;
     raw.nTsUs       = nHostUs;          // 主机单调时钟（回调到达那一刻）
     raw.nDeviceTsUs = pFrame->nTsUs;    // 相机自己的时间戳，原值
+    if (m_bV11) {                       // 20260929 ZJH M9 C3：1.1 插件的帧带像素格式；1.0 插件保持缺省 Mono8 / 8（它帧尾那两个位置是填充字节）
+        raw.ePixel     = pixelFormatFromAbi(pFrame->nPixelFormat);
+        raw.nValidBits = static_cast<int>(pFrame->nValidBits);
+    }
     raw.nPartNo     = 0;   // 20260904 ZJH 真相机/插件相机没有「文件夹回放件号」的概念，恒为 0（RawFrame 定义处注释）
     if (!m_spsc.push(std::move(raw))) {
         // 20260904 ZJH push 失败（SPSC 满）必须把块归还，否则这个块永远漏在外面，池会被逐渐耗干直到 acquireBlock
@@ -560,4 +577,50 @@ void PluginCamera::log(int nLevel, const char* szMsg) {
     }
 }
 
+}
+
+namespace quartz::vision {
+// 20260929 ZJH M9 C3：参数描述。插件写「键=值\n」多行文本（CameraAbi.h），这里解析成 FeatureInfo。
+// 只在控制线程调（与 setFeature / getFeature 同一条线程契约）；缓冲不够时按插件报的字节数重试一次
+bool PluginCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const {
+    if (!m_bV11 || !m_pVt || !m_pVt->getFeatureInfo) {   // 1.0 插件：函数表里根本没有这个函数
+        if (pErr) *pErr = QStringLiteral("相机插件接口是 1.0，不提供参数描述");
+        return false;
+    }
+    if (!m_bOpen.load() || !m_h) {
+        if (pErr) *pErr = QStringLiteral("相机未打开");
+        return false;
+    }
+    const QByteArray baName = strName.toUtf8();
+    std::vector<char> vecBuf(1024, '\0');                   // 描述文本：几行键值，1 KB 通常够
+    int nRc = m_pVt->getFeatureInfo(m_h, baName.constData(), vecBuf.data(), static_cast<int>(vecBuf.size()));
+    if (nRc < 0) {                                          // 缓冲不足：插件报了要多少（取负），按它重试一次
+        vecBuf.assign(static_cast<size_t>(-nRc) + 1, '\0');
+        nRc = m_pVt->getFeatureInfo(m_h, baName.constData(), vecBuf.data(), static_cast<int>(vecBuf.size()));
+    }
+    if (nRc != 0) {
+        if (pErr) *pErr = nRc == 3 ? QStringLiteral("相机没有参数 %1").arg(strName)
+                                   : QStringLiteral("读参数 %1 的描述失败（返回码 %2）").arg(strName).arg(nRc);
+        return false;
+    }
+    FeatureInfo fi;
+    bool bMin = false, bMax = false;                        // min / max 都给了才算有范围
+    const QStringList lstLines = QString::fromUtf8(vecBuf.data()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString& strLine : lstLines) {
+        const int nEq = strLine.indexOf(QLatin1Char('='));
+        if (nEq <= 0) continue;                             // 不是「键=值」：跳过，不当错
+        const QString strKey = strLine.left(nEq);
+        const QString strVal = strLine.mid(nEq + 1);
+        if (strKey == QStringLiteral("type"))         fi.strType = strVal;
+        else if (strKey == QStringLiteral("value"))   fi.strValue = strVal;
+        else if (strKey == QStringLiteral("min"))     { fi.dMin = strVal.toDouble(&bMin); }
+        else if (strKey == QStringLiteral("max"))     { fi.dMax = strVal.toDouble(&bMax); }
+        else if (strKey == QStringLiteral("inc"))     fi.dInc = strVal.toDouble();
+        else if (strKey == QStringLiteral("access"))  fi.strAccess = strVal;
+        else if (strKey == QStringLiteral("entries")) fi.lstEntries = strVal.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    }
+    fi.bHasRange = bMin && bMax;
+    if (pOut) *pOut = fi;
+    return true;
+}
 }

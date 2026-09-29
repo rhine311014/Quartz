@@ -2,6 +2,24 @@
 
 ## [2026-09-29]
 
+### 13:33 - 相机接口 1.1 与像素格式（M9 C3）
+- **修改文件**: `src/03相机/CameraAbi.h`, `src/03相机/ICamera.h`, `src/03相机/CameraPluginHost.h/.cpp`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/FrameBuilder.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/假相机/CMakeLists.txt`, `src/03相机/插件/假相机/quartz_cam_fake10.json`（新增）, `src/03相机/插件/海康/HikCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraAbi.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C3（裁定 M9-b / M9-c / M9-d / M9-k）。
+  ① 相机插件接口升 1.1：帧结构尾部加 `nPixelFormat` / `nValidBits`，函数表尾部加 `getFeatureInfo`（「键=值」多行：类型、当前值、范围、步长、枚举项、读写）；
+     宿主加载判据从「函数表大小严格相等」放宽为「≥ 1.0 大小且不超过宿主这一版」（原来一加尾部字段就拒掉所有旧插件）；插件相机按函数表大小判断插件按哪一版头编译，
+     1.0 插件的帧只按 Mono8 读、绝不碰它帧结构尾部。用同一份源码按 1.0 口径再编一个假相机（品牌 Fake10，帧尾故意填垃圾）验证兼容；
+  ② 建帧按格式：Mono16 → `uint2` 图；RGB 平面 → 三通道图（`GenImage3Extern`，三个平面在同一块里）；格式与通道数对不上拒绝并当场还块。
+     原来不看格式——16 位数据会被静默建成 byte 图（先红时读出 33，应为 66）。块登记表加引用计数：RGB 块登记 3，HALCON 每个通道各调一次释放回调，
+     数到 0 才归还；**实测 HALCON 确是每个通道各调一次**（单独留住绿色通道，帧放掉后块仍在用，绿色通道放掉才归还）；
+  ③ 假相机支持 Mono8 / Mono16 / RGB8（负载按格式）、参数描述，另存曝光、增益、偏移、触发延时几个参数（C4 设备页用例要读写）；
+  ④ 海康：放开非 Packed 的 Mono10 / Mono12 / Mono16（按每帧像素类型定字节数与格式码，先判格式再借块），Packed 明确拒绝并提示改非 Packed，彩色这一轮不放开（M9-k）；
+     参数描述按节点类型取当前值、范围、步长、枚举全部项与读写权限，走同一张别名表（真机验证留到网口好了之后）；
+  ⑤ 更正 C2 的一处注释错位：C2 插入 `nDeviceTsUs` 时锚点只匹配到 `nPartNo` 那一行的前半截，把它的行尾注释挪到了新字段后面，这里挪回去（此后补丁锚点一律带整行）。
+  ⑥ 全量先跑出一条钉版本号的旧用例（`TestCameraAbi` 断言次版本必须是 0、注释还写着「宿主要求大小严格相等」）——按 1.1 更新，并补 1.0 / 1.1 表大小关系两条断言。
+  闸门：先红 6 例 16 处；变异 muts_c3 12 条全红；全目标构建 0 错误 0 警告；全量 1544 例 / 34085 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C3
+
 ### 13:10 - 插件相机帧龄改用主机钟（M9 C2）
 - **修改文件**: `src/03相机/PluginCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/CameraAbi.h`, `src/01视觉内核/abi/Frame.h`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/海康/HikCamera.cpp`, `src/07适配层/SignalBridge.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/验收记录-S2a.md`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 修改（先红后绿）

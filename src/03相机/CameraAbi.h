@@ -9,7 +9,9 @@ extern "C" {
 #endif
 
 // 20260904 ZJH 版本号 = (主 << 16) | 次。主版本必须相等才加载；次版本插件可小于等于宿主
-#define QUARTZ_CAMERA_ABI_VERSION ((1u << 16) | 0u)
+// 20260929 ZJH M9 C3（裁定 M9-b）：1.1 = 帧结构尾部加像素格式两字段 + 函数表尾部加 getFeatureInfo。
+// 1.0 插件照常加载：宿主按函数表 nStructSize 判断插件按哪一版头编译，1.0 插件的帧只按 Mono8 读、不碰帧尾
+#define QUARTZ_CAMERA_ABI_VERSION ((1u << 16) | 1u)
 #define QUARTZ_CAM_ABI_MAJOR(v)   ((v) >> 16)
 #define QUARTZ_CAM_ABI_MINOR(v)   ((v) & 0xFFFFu)
 
@@ -20,6 +22,11 @@ extern "C" {
 #endif
 
 // 20260904 ZJH 插件交回来的一帧。像素已经拷进宿主给的块，插件永不分配像素内存
+// 20260929 ZJH M9 C3（裁定 M9-c / M9-d）：1.1 起帧可带像素格式（QuartzRawFrameC::nPixelFormat）
+#define QUARTZ_PIX_MONO8        0u   // 8 位单通道（1.0 唯一的格式）
+#define QUARTZ_PIX_MONO16       1u   // 16 位单通道，低位对齐，有效位数见 nValidBits（10 / 12 / 16）
+#define QUARTZ_PIX_RGB8_PLANAR  2u   // 8 位三通道：R、G、B 三个平面依次紧排（各 宽×高 字节），解交织由插件做；nChannels = 3
+
 typedef struct QuartzRawFrameC {
     const unsigned char* pData;
     int                  nWidth;
@@ -28,6 +35,9 @@ typedef struct QuartzRawFrameC {
     unsigned long long   nFrameId;      // 相机内递增
     long long            nTsUs;         // 相机侧时间戳，微秒，纪元任意（海康 = nHostTimeStamp×1000）；20260929 ZJH M9 C2：宿主原样存进 Frame::nDeviceTsUs，帧龄 / 时延用宿主自己在回调里取的主机单调时钟
     unsigned int         nLostPacket;   // 本帧丢包数，0 表示完整
+    // ---- 1.1 起（插件按 1.1 头编译时必须填；宿主只在插件函数表 ≥ 1.1 大小时才读）----
+    unsigned int         nPixelFormat;  // QUARTZ_PIX_*
+    unsigned int         nValidBits;    // 有效位数：Mono8 / RGB = 8；Mono16 = 10 / 12 / 16
 } QuartzRawFrameC;
 
 // 20260904 ZJH 宿主给插件的四个回调。acquireBlock 返回 NULL 表示池空，插件应当直接丢弃这一帧并返回，
@@ -67,7 +77,17 @@ typedef struct QuartzCameraVTable {
     void        (*stopGrab)(void* h);
     int         (*softTrigger)(void* h);   // 1 成功 0 失败
     int         (*isConnected)(void* h);
+    // ---- 1.1 起（宿主按 nStructSize 判断有没有，用前判空）----
+    // 20260929 ZJH M9 C3：读一个参数的描述，写成「键=值\n」多行 UTF-8 文本：type=int|float|enum|bool|string|command、value=当前值、
+    // min= / max= / inc=（数值型）、entries=A,B,C（枚举项）、access=rw|ro|wo|na。
+    // 返回 0 成功；1 未打开；3 没有这个参数；负数 = 缓冲不足（取负是需要的字节数）
+    int         (*getFeatureInfo)(void* h, const char* szName, char* pOut, int nOutBytes);
 } QuartzCameraVTable;
+
+// 20260929 ZJH M9 C3（裁定 M9-b）：各版函数表的大小（该版最后一个函数指针的末尾）。宿主据此放宽加载判据：≥ 1.0 大小就认，
+// 新版函数指针用前判空；插件按哪一版头编译也由它判断（≥ 1.1 大小 ⇔ 帧结构带尾部两字段）
+#define QUARTZ_CAMERA_VTABLE_SIZE_V10 (offsetof(QuartzCameraVTable, isConnected) + sizeof(void*))
+#define QUARTZ_CAMERA_VTABLE_SIZE_V11 (offsetof(QuartzCameraVTable, getFeatureInfo) + sizeof(void*))
 
 // 20260904 ZJH 插件只导出这两个符号
 QUARTZ_CAM_EXPORT unsigned int             quartzCameraAbiVersion(void);

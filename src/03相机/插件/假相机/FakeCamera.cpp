@@ -29,6 +29,13 @@ struct FakeCam {
     double              dFps    = 50.0;
     // 20260929 ZJH M9 C2：时间戳用哪只钟——false = 单调时钟（缺省，原行为）；true = 1970 纪元（system_clock），模拟海康 nHostTimeStamp 那种厂商纪元
     std::atomic<bool>   bEpochClock{false};
+    // 20260929 ZJH M9 C3：像素格式（0 = Mono8、1 = Mono16、2 = RGB8 平面；与宽高同一把锁、取流期间不改）与几个只存不用的参数（设备页 / 在线改参用例读写）
+    int                 nPixFmt       = 0;
+    double              dExposure     = 5000.0;
+    double              dGain         = 0.0;
+    int                 nOffsetX      = 0;
+    int                 nOffsetY      = 0;
+    double              dTriggerDelay = 0.0;
     std::mutex          mutex;                  // 20260904 ZJH 护 api 与三个尺寸字段：产帧线程读，控制线程写
 };
 
@@ -46,32 +53,67 @@ long long epochUs() {
                std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
+// 20260929 ZJH M9 C3：一帧要多少字节（按当前像素格式；RGB 是三个平面）
+unsigned long long frameBytes(const FakeCam* p) {
+    const unsigned long long nPix = static_cast<unsigned long long>(p->nWidth) * static_cast<unsigned long long>(p->nHeight);
+    return p->nPixFmt == 1 ? nPix * 2 : (p->nPixFmt == 2 ? nPix * 3 : nPix);
+}
+
 // 20260904 ZJH 产一帧：取块、填渐变、交出去。池空（acquireBlock 返回 NULL）时直接返回，
 // 由宿主自己计丢帧——插件绝不自己分配顶上
 void produceOne(FakeCam* p) {
     unsigned long long nBytes = 0;
     unsigned char* pBlock = p->api.acquireBlock ? p->api.acquireBlock(p->api.pUser, &nBytes) : nullptr;
     if (!pBlock) return;
-    const unsigned long long nNeed = static_cast<unsigned long long>(p->nWidth) * p->nHeight;
+    const unsigned long long nNeed = frameBytes(p);           // 20260929 ZJH M9 C3：按像素格式
     if (nBytes < nNeed) {                                    // 块不够大：还回去并告警，绝不越界写
         if (p->api.releaseBlock) p->api.releaseBlock(p->api.pUser, pBlock);
         if (p->api.log) p->api.log(p->api.pUser, 2, "block too small");
         return;
     }
     const unsigned long long nId = p->nFrameId.fetch_add(1) + 1;
-    for (int r = 0; r < p->nHeight; ++r)                     // 行渐变随帧号平移，肉眼可辨帧序
-        std::memset(pBlock + static_cast<size_t>(r) * p->nWidth,
-                    static_cast<int>((r + nId) & 0xFF), static_cast<size_t>(p->nWidth));
+    const size_t nPix = static_cast<size_t>(p->nWidth) * static_cast<size_t>(p->nHeight);
+    if (p->nPixFmt == 1) {                                   // 20260929 ZJH M9 C3：Mono16（12 位数据）：行渐变 ×16
+        unsigned short* p16 = reinterpret_cast<unsigned short*>(pBlock);
+        for (int r = 0; r < p->nHeight; ++r) {
+            const unsigned short v = static_cast<unsigned short>(((r + nId) & 0xFF) * 16);
+            for (int c = 0; c < p->nWidth; ++c) p16[static_cast<size_t>(r) * p->nWidth + c] = v;
+        }
+    } else {
+        for (int r = 0; r < p->nHeight; ++r)                 // 行渐变随帧号平移，肉眼可辨帧序
+            std::memset(pBlock + static_cast<size_t>(r) * p->nWidth,
+                        static_cast<int>((r + nId) & 0xFF), static_cast<size_t>(p->nWidth));
+        if (p->nPixFmt == 2) {                               // 20260929 ZJH M9 C3：RGB 平面：R 就是上面的渐变，G、B 各填常数
+            std::memset(pBlock + nPix, 128, nPix);
+            std::memset(pBlock + 2 * nPix, 200, nPix);
+        }
+    }
     QuartzRawFrameC f{};
-    f.pData = pBlock; f.nWidth = p->nWidth; f.nHeight = p->nHeight; f.nChannels = 1;
+    f.pData = pBlock; f.nWidth = p->nWidth; f.nHeight = p->nHeight; f.nChannels = p->nPixFmt == 2 ? 3 : 1;
+#ifdef QUARTZ_FAKE_ABI_V10
+    // 20260929 ZJH M9 C3：模拟按 1.0 头编译的插件——它根本不知道帧尾这两个字段；这里故意填垃圾，宿主读了就会把帧当成未知格式
+    f.nPixelFormat = 0xDEADBEEFu;
+    f.nValidBits   = 0xDEADBEEFu;
+#else
+    f.nPixelFormat = p->nPixFmt == 1 ? QUARTZ_PIX_MONO16 : (p->nPixFmt == 2 ? QUARTZ_PIX_RGB8_PLANAR : QUARTZ_PIX_MONO8);
+    f.nValidBits   = p->nPixFmt == 1 ? 12u : 8u;
+#endif
     f.nFrameId = nId; f.nTsUs = p->bEpochClock.load() ? epochUs() : nowUs(); f.nLostPacket = 0;   // 20260929 ZJH M9 C2：可选纪元时间戳
     if (p->api.onFrame) p->api.onFrame(p->api.pUser, &f);
 }
 
+#ifdef QUARTZ_FAKE_ABI_V10
+const char* fakeBrand(void) { return "Fake10"; }   // 20260929 ZJH M9 C3：1.0 变体另起品牌，与 Fake 同进程共存
+#else
 const char* fakeBrand(void) { return "Fake"; }
+#endif
 
 int fakeEnumerate(char* pBuf, int nBufBytes) {
+#ifdef QUARTZ_FAKE_ABI_V10
+    const char* szLine = "FAKE10-0001\tFakeCam10\tFake10\n";   // 20260929 ZJH M9 C3：1.0 变体
+#else
     const char* szLine = "FAKE-0001\tFakeCam\tFake\n";
+#endif
     const int nNeed = static_cast<int>(std::strlen(szLine)) + 1;
     if (!pBuf || nBufBytes < nNeed) return -nNeed;
     quartzCamCopyStr(pBuf, nBufBytes, szLine);
@@ -126,7 +168,23 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
     if (strName == "Disconnect")      { p->bConnected.store(strValue != "1"); return 0; }
     if (strName == "Reconnect")       { p->bConnected.store(true); return 0; }
     if (strName == "TriggerMode")     { p->bTriggerMode.store(strValue == "On"); return 0; }
-    if (strName == "TriggerSource" || strName == "TriggerActivation" || strName == "PixelFormat") return 0;
+    if (strName == "TriggerSource" || strName == "TriggerActivation") return 0;
+    if (strName == "PixelFormat") {   // 20260929 ZJH M9 C3：Mono8 / Mono16 / RGB8；1.0 变体只认 Mono8（它的帧表达不了别的格式）
+#ifdef QUARTZ_FAKE_ABI_V10
+        return 0;
+#else
+        if (strValue == "Mono8")  { p->nPixFmt = 0; return 0; }
+        if (strValue == "Mono16") { p->nPixFmt = 1; return 0; }
+        if (strValue == "RGB8")   { p->nPixFmt = 2; return 0; }
+        quartzCamCopyStr(pErr, nErrBytes, "unsupported PixelFormat");
+        return 3;
+#endif
+    }
+    if (strName == "ExposureTime")    { p->dExposure = std::atof(szValue); return 0; }       // 20260929 ZJH M9 C3：只存不用
+    if (strName == "Gain")            { p->dGain = std::atof(szValue); return 0; }
+    if (strName == "OffsetX")         { p->nOffsetX = std::atoi(szValue); return 0; }
+    if (strName == "OffsetY")         { p->nOffsetY = std::atoi(szValue); return 0; }
+    if (strName == "TriggerDelay")    { p->dTriggerDelay = std::atof(szValue); return 0; }
     if (strName == "Width")           { p->nWidth  = std::atoi(szValue); return 0; }
     if (strName == "Height")          { p->nHeight = std::atoi(szValue); return 0; }
     if (strName == "AcquisitionFrameRate") { p->dFps = std::atof(szValue); return 0; }
@@ -147,7 +205,12 @@ int fakeGetFeature(void* h, const char* szName, char* pOut, int nOutBytes) {
     // dFps 存的是 fakeSetFeature 用 atof() 解析出的 double，"%f" 默认 6 位小数会印成 "30.000000"，测试要按
     // 方案原文精确比对 "30"；"%g" 对整数值的 double 只印必要位数
     if (strName == "AcquisitionFrameRate") { std::snprintf(szBuf, sizeof(szBuf), "%g", p->dFps); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
-    if (strName == "PixelFormat") { quartzCamCopyStr(pOut, nOutBytes, "Mono8"); return 0; }
+    if (strName == "PixelFormat") { quartzCamCopyStr(pOut, nOutBytes, p->nPixFmt == 1 ? "Mono16" : (p->nPixFmt == 2 ? "RGB8" : "Mono8")); return 0; }   // 20260929 ZJH M9 C3
+    if (strName == "ExposureTime") { std::snprintf(szBuf, sizeof(szBuf), "%g", p->dExposure); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "Gain")         { std::snprintf(szBuf, sizeof(szBuf), "%g", p->dGain); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "OffsetX")      { std::snprintf(szBuf, sizeof(szBuf), "%d", p->nOffsetX); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "OffsetY")      { std::snprintf(szBuf, sizeof(szBuf), "%d", p->nOffsetY); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "TriggerDelay") { std::snprintf(szBuf, sizeof(szBuf), "%g", p->dTriggerDelay); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
     if (strName == "Model")       { quartzCamCopyStr(pOut, nOutBytes, "FakeCam"); return 0; }
     if (strName == "Serial")      { quartzCamCopyStr(pOut, nOutBytes, "FAKE-0001"); return 0; }
     if (strName == "TriggerMode") { quartzCamCopyStr(pOut, nOutBytes, p->bTriggerMode.load() ? "On" : "Off"); return 0; }
@@ -157,7 +220,7 @@ int fakeGetFeature(void* h, const char* szName, char* pOut, int nOutBytes) {
 long long fakePayloadSize(void* h) {
     FakeCam* p = static_cast<FakeCam*>(h);
     if (!p || !p->bOpen.load()) return -1;
-    return static_cast<long long>(p->nWidth) * p->nHeight;
+    return static_cast<long long>(frameBytes(p));   // 20260929 ZJH M9 C3：按像素格式（1.1 起 payloadSize = 宿主块要装下的字节数）
 }
 
 int fakeStartGrab(void* h, char* pErr, int nErrBytes) {
@@ -205,14 +268,55 @@ int fakeIsConnected(void* h) {
     return (p && p->bConnected.load()) ? 1 : 0;
 }
 
+#ifndef QUARTZ_FAKE_ABI_V10
+// 20260929 ZJH M9 C3：参数描述（「键=值\n」多行，格式见 CameraAbi.h）；1.0 变体没有这个函数
+int fakeGetFeatureInfo(void* h, const char* szName, char* pOut, int nOutBytes) {
+    FakeCam* p = static_cast<FakeCam*>(h);
+    if (!p || !szName || !p->bOpen.load()) return 1;
+    const std::string strName(szName);
+    char szBuf[256];
+    std::lock_guard<std::mutex> lock(p->mutex);
+    if (strName == "Width" || strName == "Height") {
+        std::snprintf(szBuf, sizeof(szBuf), "type=int\nvalue=%d\nmin=16\nmax=4096\ninc=16\naccess=rw\n",
+                      strName == "Width" ? p->nWidth : p->nHeight);
+    } else if (strName == "PixelFormat") {
+        std::snprintf(szBuf, sizeof(szBuf), "type=enum\nvalue=%s\nentries=Mono8,Mono16,RGB8\naccess=rw\n",
+                      p->nPixFmt == 1 ? "Mono16" : (p->nPixFmt == 2 ? "RGB8" : "Mono8"));
+    } else if (strName == "ExposureTime") {
+        std::snprintf(szBuf, sizeof(szBuf), "type=float\nvalue=%g\nmin=20\nmax=1000000\naccess=rw\n", p->dExposure);
+    } else if (strName == "Gain") {
+        std::snprintf(szBuf, sizeof(szBuf), "type=float\nvalue=%g\nmin=0\nmax=20\naccess=rw\n", p->dGain);
+    } else if (strName == "TriggerMode") {
+        std::snprintf(szBuf, sizeof(szBuf), "type=enum\nvalue=%s\nentries=Off,On\naccess=rw\n", p->bTriggerMode.load() ? "On" : "Off");
+    } else {
+        return 3;   // 没有这个参数
+    }
+    const int nNeed = static_cast<int>(std::strlen(szBuf)) + 1;
+    if (!pOut || nOutBytes < nNeed) return -nNeed;   // 缓冲不足：报需要的字节数
+    quartzCamCopyStr(pOut, nOutBytes, szBuf);
+    return 0;
+}
+#endif
+
 const QuartzCameraVTable g_vtable = {
+#ifdef QUARTZ_FAKE_ABI_V10
+    static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V10),   // 20260929 ZJH M9 C3：1.0 变体按 1.0 大小上报（尾部 getFeatureInfo 留空）
+#else
     static_cast<unsigned int>(sizeof(QuartzCameraVTable)),
+#endif
     fakeBrand, fakeEnumerate, fakeCreate, fakeDestroy, fakeOpen, fakeClose,
     fakeSetFeature, fakeGetFeature, fakePayloadSize, fakeStartGrab, fakeStopGrab,
     fakeSoftTrigger, fakeIsConnected
+#ifndef QUARTZ_FAKE_ABI_V10
+    , fakeGetFeatureInfo   // 20260929 ZJH M9 C3：1.1
+#endif
 };
 
 }  // namespace
 
+#ifdef QUARTZ_FAKE_ABI_V10
+extern "C" QUARTZ_CAM_EXPORT unsigned int quartzCameraAbiVersion(void) { return (1u << 16) | 0u; }   // 20260929 ZJH M9 C3：冒充 1.0 插件
+#else
 extern "C" QUARTZ_CAM_EXPORT unsigned int quartzCameraAbiVersion(void) { return QUARTZ_CAMERA_ABI_VERSION; }
+#endif
 extern "C" QUARTZ_CAM_EXPORT const QuartzCameraVTable* quartzCameraVTable(void) { return &g_vtable; }

@@ -177,7 +177,7 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         }
 
         const QuartzCameraVTable* pVt = pFnVTable();
-        if (!pVt || pVt->nStructSize != sizeof(QuartzCameraVTable)) {
+        if (!pVt || !vtableSizeOk(pVt->nStructSize)) {   // 20260929 ZJH M9 C3：≥ 1.0 大小就认（见 vtableSizeOk）
             // 20260904 ZJH nStructSize 是唯一的结构体版本判据：函数表「只准尾部增长」，宿主编译期 sizeof 与插件
             // 运行期上报的 nStructSize 不等，说明两侧用的头不是同一份，不敢按本地布局去读后面的函数指针
             rec.strReason = QStringLiteral("函数表为空或大小不符");
@@ -207,6 +207,14 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         m_vecRecords.push_back(rec);
     }
     return nLoaded;
+}
+
+// 20260929 ZJH M9 C3（裁定 M9-b，S2 设计 §3 :88-89 早就写好的方向）：原来要求 nStructSize 与宿主 sizeof 严格相等，
+// 函数表一在尾部加字段（1.1 的 getFeatureInfo）所有旧插件就全被拒——违背「现场换驱动不必整套重编」的初衷。
+// 改为：≥ 1.0 大小就认（新版函数指针用前判空）；比宿主这一版还大说明插件用了宿主不认识的更新头，照旧拒
+bool CameraPluginHost::vtableSizeOk(unsigned int nStructSize) {
+    return nStructSize >= static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V10) &&
+           nStructSize <= static_cast<unsigned int>(sizeof(QuartzCameraVTable));
 }
 
 const QuartzCameraVTable* CameraPluginHost::vtableOf(const QString& strBrand) const {

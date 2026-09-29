@@ -13,6 +13,9 @@ class BlockPoolRegistry {
 public:
     static void add(const std::shared_ptr<foundation::ByteBlockPool>& pPool);
     static bool release(void* pData);   // 找到拥有它的活池并归还；找不到返回 false
+    // 20260929 ZJH M9 C3（裁定 M9-c）：一块像素被几个通道共用（RGB 平面 = 3）时先登记引用数——HALCON 每个通道各调一次释放回调，
+    // release 数到 0 才真归还；单独留住某个通道（AccessChannel）也就保住了整块。没登记的块一次 release 就归还（原行为）
+    static void retain(void* pData, int nRefs);
     static int  liveCount();            // 20260903 ZJH 测试用：剔除已死后还剩几个
 };
 
