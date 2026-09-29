@@ -6,7 +6,9 @@
 // 推导（那仍在装配层，见 SolutionAssembler.cpp 里 nPoolBlocks 的公式注释）
 #include <QJsonObject>
 #include <QMap>
+#include <QPair>     // 20260929 ZJH M9 C4：orderedFeatures
 #include <QString>
+#include <QVector>   // 20260929 ZJH M9 C4：orderedFeatures
 
 namespace quartz::vision {
 
@@ -30,6 +32,10 @@ struct CameraSpec {
     double  dFps = 30.0;                                        // 产帧帧率
 
     bool isSim() const;   // 20260904 ZJH strBrand 空或等于 "Sim"（忽略大小写）即模拟相机
+    // 20260929 ZJH M9 C4（裁定 M9-g）：打开相机时参数的下发顺序——PixelFormat →（方案里有 ROI 键时）OffsetX / OffsetY 先归 0 →
+    // Width → Height → OffsetX → OffsetY → 其余按字母序。GenICam 的 ROI 约束（Width + OffsetX ≤ WidthMax）要求先缩后移：
+    // 按 QMap 的字母序会先写 OffsetX 再写 Width，「小宽度 + 大偏移」这种合法配置在先写偏移那一步就被拒
+    QVector<QPair<QString, QString>> orderedFeatures() const;
     // 20260904 ZJH 解析方案 cameras 段里 strName 对应的一个相机对象；成功返回 true 并把结果整体写进 *pOut，
     // 失败返回 false，*pErr 里点名是哪个键出的问题；失败时 *pOut 的内容不作保证，调用方不该用、不必回滚
     static bool fromJson(const QString& strName, const QJsonObject& o, CameraSpec* pOut, QString* pErr);

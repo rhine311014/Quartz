@@ -377,3 +377,35 @@ TEST_CASE("M9 C3 参数描述（1.1 插件）：整数范围与步长、枚举�
     CHECK_FALSE(strErr.isEmpty());
     cam.close();
 }
+
+// ======================= 20260929 ZJH M9 C4：下发顺序与配置副本（先红后绿） =======================
+TEST_CASE("M9 C4 打开时按 ROI 约束的顺序下发：小宽度配大偏移照样生效（字母序会先写偏移、那时宽还是缺省值，被拒）") {
+    CameraSpec spec = fakeSpec();                                            // Width 64、Height 48
+    spec.mapFeatures.insert(QStringLiteral("Width"), QStringLiteral("48"));
+    spec.mapFeatures.insert(QStringLiteral("OffsetX"), QStringLiteral("4040"));   // 4040 + 48 ≤ 4096 合法；先写偏移时 4040 + 64 > 4096
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("OffsetX"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("4040"));
+    REQUIRE(cam.getFeature(QStringLiteral("Width"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("48"));
+    cam.close();
+}
+
+TEST_CASE("M9 C4 在线改参记进相机自己的配置副本：关了再开（断线重连的路径）按新值重放，不回退成方案原值") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("Gain"), QStringLiteral("1"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.setFeature(QStringLiteral("Gain"), 5.0, &strErr));
+    cam.rememberFeature(QStringLiteral("Gain"), QStringLiteral("5"));
+    cam.close();
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("Gain"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(5.0));
+    cam.close();
+}

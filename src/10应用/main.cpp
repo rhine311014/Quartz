@@ -1224,45 +1224,24 @@ int main(int argc, char* argv[]) {
                 return false;
             }
             const QString strCam = pDef->lstCameras.first();
-            quartz::vision::ICamera* pCam = assembler.camera(strCam);
-            if (!pCam) {
+            if (!assembler.camera(strCam)) {
                 if (pErrPv) *pErrPv = QStringLiteral("相机「%1」尚未装配").arg(strCam);
                 return false;
             }
+            // 20260929 ZJH M9 C4：改走装配层的 beginPreview / endPreview（设备窗口的预览也用它）。原来在这里直接摆弄相机：
+            // 关触发与起停取流都不经相机控制锁（会与断线重连并发）；预览中重连会被换回检测回调、预览无声中断；
+            // 退预览不管产线停没停都把相机拉起来。三处都由装配层统一处理
             if (bEnter) {
-                assembler.stopCamera(strCam);   // 先摘下来：不摘就会两个 handler 抢同一路流
-                QString strFeat;
-                // 20260914 ZJH 关触发 = 自由出图。这一句正是 CLAUDE.md 海康陷阱 #2 记过的那条：
-                // 上电默认 TriggerMode=On + Line0，不显式关掉就一帧都不出（在等一个永不来的硬触发）
-                if (!pCam->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("Off"), &strFeat)) {
-                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」关不掉触发：%2").arg(strCam, strFeat);
-                    assembler.startCamera(strCam, nullptr);   // 摘都摘了，原样还回去，别把产线丢在停着的状态
-                    return false;
-                }
-                QString strGrab;
-                // 20260914 ZJH 相机交出来的是 RawFrame（裸池块 + 尺寸），要先经 buildFrame 变成带 HImage 的
-                // abi::Frame——那一步会让帧持住池，块的归还由 FramePtr 的析构负责。**在相机线程上做**：
-                // 这正是检测链上 startAll 的扇出 lambda 也在做的事，代价一样，换到界面线程反而要多传一次裸块
-                if (!pCam->startGrab(
-                        [&previewBridge, pCam, strCam](const quartz::vision::RawFrame& raw) {
-                            QString strBuild;
-                            quartz::abi::FramePtr pFrame = quartz::vision::buildFrame(
-                                raw, pCam->pool(), strCam, quartz::abi::TriggerSource::Continuous, &strBuild);
-                            // 20260914 ZJH buildFrame 失败时它自己已经把块还了（见该函数注释），这里只需不往下传。
-                            // 不记日志：预览掉一帧无伤大雅，而这是在相机线程上、按帧率跑，记日志会把日志刷爆
-                            if (pFrame) previewBridge.postFrame(pFrame);
-                        },
-                        &strGrab)) {
-                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」取流失败：%2").arg(strCam, strGrab);
-                    assembler.startCamera(strCam, nullptr);
+                QString strPv;
+                if (!assembler.beginPreview(strCam, [&previewBridge](const quartz::abi::FramePtr& pFrame) { previewBridge.postFrame(pFrame); }, &strPv)) {
+                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」进预览失败：%2").arg(strCam, strPv);
                     return false;
                 }
                 return true;
             }
-            // ---- 退出预览：原路还回去 ----
-            pCam->stopGrab();
+            // ---- 退出预览：产线在跑才接回检测 ----
             QString strBack;
-            if (!assembler.startCamera(strCam, &strBack)) {
+            if (!assembler.endPreview(strCam, &strBack)) {
                 // 20260914 ZJH 还不回去是要紧的事：那台相机此刻既不预览也不检测，工位等于哑了。
                 // 如实报上去，运行画面会把模式**留在预览**而不是假装已经回到实时（见 applyViewMode）
                 if (pErrPv) *pErrPv = QStringLiteral("相机「%1」恢复检测失败：%2").arg(strCam, strBack);

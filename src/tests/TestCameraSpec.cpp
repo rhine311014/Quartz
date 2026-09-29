@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>   // 20260929 ZJH M9 C4
 
 using namespace quartz::vision;
 
@@ -60,4 +61,30 @@ TEST_CASE("缺省值就是设计文档 D-S2-4 那一档") {
     CHECK(spec.nPoolBlocks == 8);
     CHECK(spec.strTriggerLine == QStringLiteral("Line0"));
     CHECK(spec.dExpectedFps == doctest::Approx(0.0));
+}
+
+// 20260929 ZJH M9 C4（裁定 M9-g，先红后绿）：参数下发顺序
+namespace {
+QStringList orderText(const CameraSpec& spec) {
+    QStringList lst;
+    for (const QPair<QString, QString>& kv : spec.orderedFeatures()) lst << kv.first + QLatin1Char('=') + kv.second;
+    return lst;
+}
+}
+
+TEST_CASE("M9 C4 参数下发顺序：像素格式 → 偏移归零 → 宽高 → 偏移 → 其余按字母序；没有 ROI 键不插偏移归零") {
+    CameraSpec spec;
+    spec.mapFeatures.insert(QStringLiteral("Gain"), QStringLiteral("2"));
+    spec.mapFeatures.insert(QStringLiteral("OffsetX"), QStringLiteral("16"));
+    spec.mapFeatures.insert(QStringLiteral("Width"), QStringLiteral("1024"));
+    spec.mapFeatures.insert(QStringLiteral("Height"), QStringLiteral("768"));
+    spec.mapFeatures.insert(QStringLiteral("PixelFormat"), QStringLiteral("Mono12"));
+    spec.mapFeatures.insert(QStringLiteral("ExposureTime"), QStringLiteral("8000"));
+    CHECK(orderText(spec) == QStringList{QStringLiteral("PixelFormat=Mono12"), QStringLiteral("OffsetX=0"), QStringLiteral("OffsetY=0"),
+                                         QStringLiteral("Width=1024"), QStringLiteral("Height=768"), QStringLiteral("OffsetX=16"),
+                                         QStringLiteral("ExposureTime=8000"), QStringLiteral("Gain=2")});
+    CameraSpec plain;
+    plain.mapFeatures.insert(QStringLiteral("Gain"), QStringLiteral("2"));
+    plain.mapFeatures.insert(QStringLiteral("ExposureTime"), QStringLiteral("8000"));
+    CHECK(orderText(plain) == QStringList{QStringLiteral("ExposureTime=8000"), QStringLiteral("Gain=2")});
 }

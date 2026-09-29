@@ -63,6 +63,7 @@ public:
     bool softTrigger() override;
     std::shared_ptr<foundation::ByteBlockPool> pool() const override;
     bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const override;   // 20260929 ZJH M9 C3
+    void rememberFeature(const QString& strName, const QString& strValue) override;              // 20260929 ZJH M9 C4
     PluginCameraStats stats() const;
     bool isConnected() const;
     // 20260904 ZJH 单消费者约束（Task 4 评审 M1）：AcquisitionWorker 运行期间只有它可以调 popRaw；
@@ -127,6 +128,7 @@ private:
     std::atomic<quint64>                        m_nPoolStarved{0};
     std::atomic<quint64>                        m_nSpscDropped{0};
     std::atomic<qint64>                         m_nLastFrameUs{0};
+    std::atomic<int>                            m_nWatchdogPeriodMs{3000};   // 20260929 ZJH M9 C4：startGrab 时按 m_spec 算好，采集回调只读它（不碰 m_spec）
     QString                                      m_strWatchdogName;     // 20260904 ZJH 构造函数里算一次并缓存（Task 4 评审 M4），onFrame() 每帧直接用这个成员，见 watchdogName() 注释
     std::unique_ptr<foundation::WorkerHost>      m_pHost;               // 20260904 ZJH 采集线程宿主：startGrab 里 handler 非空才建，stopGrab 里停并清空；宿主一次性，每次 startGrab 都新建（与 SimCamera 同款约定）
     // 20260904 ZJH 只护 m_pHost（Task 5 评审 M6 删了原来同护的 m_handler：那份拷贝只存不读，是无谓的复制——

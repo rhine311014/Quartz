@@ -2,6 +2,22 @@
 
 ## [2026-09-29]
 
+### 13:57 - 相机在线改参与预览走装配层（M9 C4a-1）
+- **修改文件**: `src/03相机/CameraSpec.h/.cpp`, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C4 第一段（纯逻辑，设备窗口在 C4b）。
+  ① 参数下发顺序固定（裁定 M9-g）：`CameraSpec::orderedFeatures` = 像素格式 →（有 ROI 键时）偏移归零 → 宽 → 高 → 偏移 → 其余字母序，打开相机按它重放。
+     原来是 QMap 字母序：先写偏移再写宽，「小宽度 + 大偏移」这种合法配置在先写偏移那步被相机拒掉、只记一条 Warn（假相机加了与 GenICam 一样的 ROI 约束来复现）；
+  ② 在线改参（裁定 M9-f）：`SolutionAssembler::setCameraFeature / cameraFeature / cameraFeatureInfo`，相机控制锁内执行（与断线重连互斥）；即时参数写成功后
+     `rememberFeature` 记进相机自己的配置副本与装配器的运行副本，断线重连照副本重放、不回退成方案原值；结构参数（像素格式、ROI、合并 / 抽样）与触发三键拒绝并说清归谁管。
+     相机的配置副本从此只在控制线程读写：采集回调原来每次注册看门狗都读它（与控制线程改它是数据竞争），改为 startGrab 时算好周期存原子量；
+  ③ 预览统一走装配层（裁定 M9-l）：`beginPreview / endPreview / isPreviewing`，main 里运行画面的预览改用它。顺带消掉原来三处隐患：
+     关触发与起停取流不经相机控制锁；预览中断线重连被换回检测回调、预览无声中断；退预览不管产线停没停都把相机拉起来（帧推进没人消费的队列）。
+     现在：重连照样接预览，开产线跳过在预览的相机，退预览产线在跑才接回检测，停机与重装配清掉预览；
+  ④ 预览用例补强：产线停着时退预览，光看工位记录照不出相机又被拉起来取流，改看相机自己的出帧计数；另验预览中开产线、预览中停机两种时序。
+  闸门：先红 5 例；变异 muts_c4a1 11 条全红；全目标构建 0 错误 0 警告；全量 1549 例 / 34149 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 运行画面预览
+
 ### 13:33 - 相机接口 1.1 与像素格式（M9 C3）
 - **修改文件**: `src/03相机/CameraAbi.h`, `src/03相机/ICamera.h`, `src/03相机/CameraPluginHost.h/.cpp`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/FrameBuilder.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/假相机/CMakeLists.txt`, `src/03相机/插件/假相机/quartz_cam_fake10.json`（新增）, `src/03相机/插件/海康/HikCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraAbi.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 新增 / 修改（先红后绿）

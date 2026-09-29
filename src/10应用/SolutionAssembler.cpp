@@ -121,6 +121,7 @@ void SolutionAssembler::resetContainers() {
     // 用 clear() 不是 stopAll()：本函数的语义是「回到从未 build 过」，只停不清会让 channelNames()
     // 仍报出几条无人管理的通道
     m_commPool.clear();
+    m_mapPreview.clear();   // 20260929 ZJH M9 C4：相机对象要重建了，预览随之结束
     m_mapCameras.clear();
     m_vecRunners.clear();
     m_mapFanout.clear();
@@ -576,6 +577,7 @@ bool SolutionAssembler::startAll(QString* pErr) {
         // 避免引入一个只在这里用一次的别名；startCameraLocked 自己会按名字再查一次 m_mapCameras，相机数很小，
         // 这次多余的查找可以忽略不计
         for (const auto& kv : m_mapCameras) {
+            if (m_mapPreview.count(kv.first) > 0) continue;   // 20260929 ZJH M9 C4：正在预览的相机留在预览，退预览时（产线在跑）再接检测
             if (!startCameraLocked(kv.first, pErr)) {
                 lock.unlock();   // 20260905 ZJH 下面 stopAll() 自己要加 m_cameraCtrlMutex——非递归锁，不先解锁就是自死锁
                 stopAll();
@@ -596,6 +598,7 @@ void SolutionAssembler::stopCameraLocked(const QString& strCamera) {
 
 void SolutionAssembler::stopAllLocked() {
     for (auto& kv : m_mapCameras) kv.second->stopGrab();   // 20260903 ZJH 先停源：工位停了以后没人再往队列推
+    m_mapPreview.clear();   // 20260929 ZJH M9 C4：停机连预览一起停（预览取流上面已停）；之后 endPreview 是空操作
     // 20260909 ZJH U1-e A：内部节拍器（另一类帧源）**不在这里**停，而是在 stopAll() 顶部、这把锁之外先停掉——
     // 它们与 m_cameraCtrlMutex 毫无关系（不碰任何相机对象），放进这段临界区只会让"相机控制锁卡死"这条既有的
     // 降级路径（stopAll 里的 tryLock 超时分支）连带把节拍器也停不下来。本函数的唯一调用方就是 stopAll()，
@@ -768,6 +771,8 @@ bool SolutionAssembler::restartCamera(const QString& strCamera, QString* pErr) {
         if (pErr) *pErr = strOpenErr;   // 20260905 ZJH open 失败原样带出错误，不额外加前缀
         return false;
     }
+    // 20260929 ZJH M9 C4：这台在预览就照样接预览——原来一律接回检测回调，预览会无声中断（界面还停在预览、却再也收不到帧）
+    if (m_mapPreview.count(strCamera) > 0) return startPreviewLocked(strCamera, pErr);
     return startCameraLocked(strCamera, pErr);
 }
 
@@ -936,4 +941,127 @@ ICamera* SolutionAssembler::camera(const QString& strCamera) {
     return it == m_mapCameras.end() ? nullptr : it->second.get();
 }
 
+}
+
+namespace quartz::app {
+// 20260929 ZJH M9 C4（裁定 M9-f）：结构参数 = 改负载大小或成像区域的（像素格式、ROI、合并 / 抽样）。池只建一次，这些要存方案后重建相机对象
+bool SolutionAssembler::isStructuralFeature(const QString& strKey) {
+    static const QStringList s_lst = {QStringLiteral("PixelFormat"), QStringLiteral("Width"), QStringLiteral("Height"),
+                                      QStringLiteral("OffsetX"), QStringLiteral("OffsetY"),
+                                      QStringLiteral("BinningHorizontal"), QStringLiteral("BinningVertical"),
+                                      QStringLiteral("DecimationHorizontal"), QStringLiteral("DecimationVertical")};
+    return s_lst.contains(strKey);
+}
+
+// 20260929 ZJH M9 C4：触发三键归工位触发配置（startCameraLocked 按工位统一下发），不许在线直写——写了也会在下次起流时被工位配置覆盖
+bool SolutionAssembler::isTriggerFeature(const QString& strKey) {
+    return strKey == QStringLiteral("TriggerMode") || strKey == QStringLiteral("TriggerSource") || strKey == QStringLiteral("TriggerActivation");
+}
+
+bool SolutionAssembler::setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr) {
+    if (isTriggerFeature(strKey)) {
+        if (pErr) *pErr = QStringLiteral("「%1」是触发参数，归工位的触发配置管（设备窗口「工位」页），这里不直写").arg(strKey);
+        return false;
+    }
+    if (isStructuralFeature(strKey)) {
+        if (pErr) *pErr = QStringLiteral("「%1」是结构参数（改负载大小或成像区域），要保存到方案后重建相机才能生效").arg(strKey);
+        return false;
+    }
+    QMutexLocker lock(&m_cameraCtrlMutex);   // 与断线重连（restartCamera）、起停互斥：ICamera 的控制调用必须串行
+    const auto it = m_mapCameras.find(strCamera);
+    if (it == m_mapCameras.end()) {
+        if (pErr) *pErr = cameraNotFound(strCamera);
+        return false;
+    }
+    QString strCamErr;
+    if (!it->second->setFeature(strKey, strValue, &strCamErr)) {
+        if (pErr) *pErr = QStringLiteral("相机 %1 写 %2=%3 失败：%4").arg(strCamera, strKey, strValue, strCamErr);
+        return false;
+    }
+    it->second->rememberFeature(strKey, strValue);   // 相机自己的副本：断线重连 open 时照它重放
+    const auto itRt = m_mapRuntime.find(strCamera);
+    if (itRt != m_mapRuntime.end()) itRt->second.spec.mapFeatures.insert(strKey, strValue);   // 装配器的副本（监视器挂接时读帧率等）
+    return true;
+}
+
+bool SolutionAssembler::cameraFeature(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr) {
+    QMutexLocker lock(&m_cameraCtrlMutex);
+    const auto it = m_mapCameras.find(strCamera);
+    if (it == m_mapCameras.end()) {
+        if (pErr) *pErr = cameraNotFound(strCamera);
+        return false;
+    }
+    return it->second->getFeature(strKey, pOut, pErr);
+}
+
+bool SolutionAssembler::cameraFeatureInfo(const QString& strCamera, const QString& strKey, vision::FeatureInfo* pOut, QString* pErr) {
+    QMutexLocker lock(&m_cameraCtrlMutex);
+    const auto it = m_mapCameras.find(strCamera);
+    if (it == m_mapCameras.end()) {
+        if (pErr) *pErr = cameraNotFound(strCamera);
+        return false;
+    }
+    return it->second->featureInfo(strKey, pOut, pErr);
+}
+
+// 20260929 ZJH M9 C4：调用方已持控制锁、m_mapPreview 里有这台的回调。关触发（海康陷阱 #2：上电缺省硬触发，不关一帧都不出）→ 按预览回调取流；
+// 帧在相机采集线程上建好（带池保活，与检测的扇出同一做法）再交给回调
+bool SolutionAssembler::startPreviewLocked(const QString& strCamera, QString* pErr) {
+    const auto it = m_mapCameras.find(strCamera);
+    const auto itFn = m_mapPreview.find(strCamera);
+    if (it == m_mapCameras.end() || itFn == m_mapPreview.end()) {
+        if (pErr) *pErr = cameraNotFound(strCamera);
+        return false;
+    }
+    ICamera* pCam = it->second.get();
+    const PreviewFrameFn fnFrame = itFn->second;
+    QString strFeat;
+    if (!pCam->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("Off"), &strFeat)) {
+        if (pErr) *pErr = QStringLiteral("相机 %1 关不掉触发：%2").arg(strCamera, strFeat);
+        return false;
+    }
+    return pCam->startGrab([pCam, strCamera, fnFrame](const RawFrame& raw) {
+            QString strBuildErr;
+            const abi::FramePtr p = buildFrame(raw, pCam->pool(), strCamera, abi::TriggerSource::Continuous, &strBuildErr, raw.nPartNo);
+            if (p) fnFrame(p);   // 建帧失败时块已由 buildFrame 归还；预览掉一帧无伤大雅，不记日志（按帧率跑会刷爆）
+        }, pErr);
+}
+
+bool SolutionAssembler::beginPreview(const QString& strCamera, PreviewFrameFn fnFrame, QString* pErr) {
+    if (!fnFrame) {
+        if (pErr) *pErr = QStringLiteral("预览回调为空");
+        return false;
+    }
+    QMutexLocker lock(&m_cameraCtrlMutex);
+    if (m_mapCameras.find(strCamera) == m_mapCameras.end()) {
+        if (pErr) *pErr = cameraNotFound(strCamera);
+        return false;
+    }
+    stopCameraLocked(strCamera);                    // 先摘下检测取流：不摘就是两个回调抢同一路流
+    m_mapPreview[strCamera] = std::move(fnFrame);
+    if (!startPreviewLocked(strCamera, pErr)) {
+        m_mapPreview.erase(strCamera);
+        if (m_bStarted) {                           // 摘都摘了：产线在跑就原样还回检测，别把工位丢在哑着的状态
+            QString strBack;
+            if (!startCameraLocked(strCamera, &strBack)) QZ_LOGW("Assembler", QStringLiteral("相机 %1 进预览失败后恢复检测也失败：%2").arg(strCamera, strBack));
+        }
+        return false;
+    }
+    return true;
+}
+
+bool SolutionAssembler::endPreview(const QString& strCamera, QString* pErr) {
+    QMutexLocker lock(&m_cameraCtrlMutex);
+    const bool bWas = m_mapPreview.erase(strCamera) > 0;
+    if (m_mapCameras.find(strCamera) == m_mapCameras.end()) return true;   // 相机已不在（重装配过）：预览早已随之结束
+    if (!bWas) return true;                                                // 本来就没在预览（停机已清）：什么都不动
+    stopCameraLocked(strCamera);
+    if (!m_bStarted) return true;                                          // 产线停着：留停着（原来退预览总会把相机拉起来）
+    return startCameraLocked(strCamera, pErr);                             // 产线在跑：按工位触发接回检测
+}
+
+bool SolutionAssembler::isPreviewing(const QString& strCamera) {
+    QMutexLocker lock(&m_cameraCtrlMutex);
+    return m_mapPreview.count(strCamera) > 0;
+}
 }

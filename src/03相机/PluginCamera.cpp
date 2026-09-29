@@ -132,15 +132,17 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     // 被下发，撞真机实测的 0x80000106（TriggerMode=Off 时 TriggerActivation 不可访问，S2 设计 §6）。用户若
     // 在 features 里预置了触发相关值，这里的跳过让它们静默失效——由 startAll() 那条统一序列覆盖，避免两处
     // 各发一遍、顺序还可能对不上
-    for (auto it = m_spec.mapFeatures.constBegin(); it != m_spec.mapFeatures.constEnd(); ++it) {
-        if (it.key() == QStringLiteral("TriggerMode") || it.key() == QStringLiteral("TriggerSource") ||
-            it.key() == QStringLiteral("TriggerActivation")) {
-            QZ_LOGI(logTag(), QStringLiteral("跳过 open() 时下发 %1（由装配层按工位触发模式在 startGrab 前统一下发）").arg(it.key()));
+    // 20260929 ZJH M9 C4（裁定 M9-g）：按固定顺序下发（像素格式 → 偏移归零 → 宽高 → 偏移 → 其余字母序，见 CameraSpec::orderedFeatures）。
+    // 原来是 QMap 字母序：先写 OffsetX 再写 Width，「小宽度 + 大偏移」这种合法配置在先写偏移那一步就被相机拒掉——只记一条 Warn，画面位置静默不对
+    for (const QPair<QString, QString>& kv : m_spec.orderedFeatures()) {
+        if (kv.first == QStringLiteral("TriggerMode") || kv.first == QStringLiteral("TriggerSource") ||
+            kv.first == QStringLiteral("TriggerActivation")) {
+            QZ_LOGI(logTag(), QStringLiteral("跳过 open() 时下发 %1（由装配层按工位触发模式在 startGrab 前统一下发）").arg(kv.first));
             continue;
         }
         QString strFeatErr;
-        if (!applyFeatureString(it.key(), it.value(), &strFeatErr))
-            QZ_LOGW(logTag(), QStringLiteral("打开时下发特征 %1=%2 失败：%3").arg(it.key(), it.value(), strFeatErr));
+        if (!applyFeatureString(kv.first, kv.second, &strFeatErr))
+            QZ_LOGW(logTag(), QStringLiteral("打开时下发特征 %1=%2 失败：%3").arg(kv.first, kv.second, strFeatErr));
     }
 
     // ④ 再问 payloadSize，并与「插件当前实际 Width×Height」取大者：直接问插件（而不是读 CameraSpec.nWidth/
@@ -318,6 +320,8 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
 
     // 20260904 ZJH ③最后才调 vtable->startGrab：顺序反了的话，厂商线程可能在 AcquisitionWorker 还没起来之前
     // 就已经开始往 SPSC 推第一批帧，没人排空、SPSC 很快满，白丢（brief 硬约束）
+    // 20260929 ZJH M9 C4：看门狗周期在控制线程上算好存进原子量——采集回调不再读 m_spec（在线改参会在控制线程上写它，两边读写同一个 QMap 是数据竞争）
+    m_nWatchdogPeriodMs.store(watchdogPeriodMs(), std::memory_order_relaxed);
     char szErr[kStrBufBytes] = {};
     const int nRc = m_pVt->startGrab(m_h, szErr, kStrBufBytes);
     if (nRc != 0) {
@@ -489,7 +493,7 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     if (!m_bTriggerMode.load()) {
         bool bWatchdogExpected = false;
         if (m_bCbWatchdogRegistered.compare_exchange_strong(bWatchdogExpected, true)) {
-            foundation::Watchdog::instance().registerWorker(m_strWatchdogName, watchdogPeriodMs());
+            foundation::Watchdog::instance().registerWorker(m_strWatchdogName, m_nWatchdogPeriodMs.load(std::memory_order_relaxed));   // 20260929 ZJH M9 C4：startGrab 时算好的
         } else {
             // 20260904 ZJH 直接用缓存成员，不经 watchdogName()（Task 4 评审 M4）：这是每帧都会走到的分支，
             // SDK 回调线程要求微秒级返回，省下每帧一次 QString 拼接的堆分配
@@ -622,5 +626,13 @@ bool PluginCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QStrin
     fi.bHasRange = bMin && bMax;
     if (pOut) *pOut = fi;
     return true;
+}
+}
+
+namespace quartz::vision {
+// 20260929 ZJH M9 C4（裁定 M9-f）：记进本相机的配置副本，close → open（断线重连）按它重放。只在控制线程调（装配层在相机控制锁内调）；
+// m_spec 从此只在控制线程读写——采集回调要的看门狗周期已改成 startGrab 时算好存原子量
+void PluginCamera::rememberFeature(const QString& strName, const QString& strValue) {
+    m_spec.mapFeatures.insert(strName, strValue);
 }
 }

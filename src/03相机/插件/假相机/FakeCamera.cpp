@@ -182,11 +182,13 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
     }
     if (strName == "ExposureTime")    { p->dExposure = std::atof(szValue); return 0; }       // 20260929 ZJH M9 C3：只存不用
     if (strName == "Gain")            { p->dGain = std::atof(szValue); return 0; }
-    if (strName == "OffsetX")         { p->nOffsetX = std::atoi(szValue); return 0; }
-    if (strName == "OffsetY")         { p->nOffsetY = std::atoi(szValue); return 0; }
+    if (strName == "OffsetX") { const int v = std::atoi(szValue); if (v + p->nWidth > 4096) { quartzCamCopyStr(pErr, nErrBytes, "OffsetX + Width > 4096"); return 3; } p->nOffsetX = v; return 0; }   // 20260929 ZJH M9 C4：ROI 约束
+    if (strName == "OffsetY") { const int v = std::atoi(szValue); if (v + p->nHeight > 4096) { quartzCamCopyStr(pErr, nErrBytes, "OffsetY + Height > 4096"); return 3; } p->nOffsetY = v; return 0; }
     if (strName == "TriggerDelay")    { p->dTriggerDelay = std::atof(szValue); return 0; }
-    if (strName == "Width")           { p->nWidth  = std::atoi(szValue); return 0; }
-    if (strName == "Height")          { p->nHeight = std::atoi(szValue); return 0; }
+    // 20260929 ZJH M9 C4：ROI 约束与真相机（GenICam）一致——宽 + 偏移 ≤ 4096、高 + 偏移 ≤ 4096，越界的写拒绝（rc 3），
+    // 用例据此验「先缩后移」的下发顺序：先写大偏移、宽还是缺省值时就会撞上
+    if (strName == "Width")  { const int v = std::atoi(szValue); if (v + p->nOffsetX > 4096) { quartzCamCopyStr(pErr, nErrBytes, "Width + OffsetX > 4096"); return 3; } p->nWidth  = v; return 0; }
+    if (strName == "Height") { const int v = std::atoi(szValue); if (v + p->nOffsetY > 4096) { quartzCamCopyStr(pErr, nErrBytes, "Height + OffsetY > 4096"); return 3; } p->nHeight = v; return 0; }
     if (strName == "AcquisitionFrameRate") { p->dFps = std::atof(szValue); return 0; }
     if (strName == "DeviceClock")     { p->bEpochClock.store(strValue == "epoch"); return 0; }   // 20260929 ZJH M9 C2：steady / epoch
     quartzCamCopyStr(pErr, nErrBytes, "unknown feature");

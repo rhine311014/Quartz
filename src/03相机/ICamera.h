@@ -69,6 +69,9 @@ public:
     // 不要把 pool()!=nullptr 当 is-open 判据（Task 4 评审 M2）：一台已经 close() 过的相机 pool() 仍然非空
     // 是正常状态，不是 bug；是否 open 只能由 open()/close() 的返回值和调用方自己维护的状态决定
     virtual std::shared_ptr<foundation::ByteBlockPool> pool() const = 0;
+    // 20260929 ZJH M9 C4（裁定 M9-f）：在线改参成功后，把新值记进相机自己持有的配置副本——断线重连（close → open）照副本重放，
+    // 不回退成方案原值。只在控制线程调（与 setFeature 同一条线程契约）；模拟相机没有重放，缺省什么都不做
+    virtual void rememberFeature(const QString& strName, const QString& strValue) { (void)strName; (void)strValue; }
     // 20260929 ZJH M9 C3：参数描述（范围、步长、枚举项、读写）。不提供的相机（模拟相机、1.0 插件）返回 false 并说明
     virtual bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const {
         (void)strName; (void)pOut;

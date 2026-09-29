@@ -134,6 +134,23 @@ public:
     // 内部与 attachSupervisor() 里的转发点共用 m_statsMutex 加锁，见 .cpp 两处实现
     void setCameraLinkCallback(vision::CameraSupervisor::StateFn fn);
 
+    // 20260929 ZJH M9 C4（裁定 M9-f）：在线改一台相机的**即时参数**（曝光、增益、触发延时等不改负载大小的）。相机控制锁内直写，
+    // 成功后同步进运行期配置副本（本类的 CameraRuntime::spec 与相机自己的 spec）——断线重连照副本重放，不会回退成方案原值。
+    // **结构参数**（像素格式、ROI、合并 / 抽样）拒绝：要存方案后重建相机对象（池只建一次）；**触发三键**拒绝：归工位触发配置管
+    bool setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr);
+    bool cameraFeature(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr);                // 控制锁内读
+    bool cameraFeatureInfo(const QString& strCamera, const QString& strKey, vision::FeatureInfo* pOut, QString* pErr);  // 控制锁内读描述
+    static bool isStructuralFeature(const QString& strKey);   // 改负载大小的参数
+    static bool isTriggerFeature(const QString& strKey);      // TriggerMode / TriggerSource / TriggerActivation
+    // 20260929 ZJH M9 C4：预览一台相机（设备页与运行画面的预览共用）。控制锁内：停检测取流 → TriggerMode=Off → 按预览回调取流，
+    // 并记下「这台在预览」——断线重连（restartCamera）时照样接预览，不再被换回检测回调（原来预览会无声中断）；
+    // endPreview：停预览取流，**产线在跑才**按工位触发接回检测，停着就留停着（原来退预览总会把相机拉起来、帧推进没人消费的队列）。
+    // 帧由本类建好（带池保活）再交给回调，回调在相机采集线程上跑
+    using PreviewFrameFn = std::function<void(const abi::FramePtr&)>;
+    bool beginPreview(const QString& strCamera, PreviewFrameFn fnFrame, QString* pErr);
+    bool endPreview(const QString& strCamera, QString* pErr);
+    bool isPreviewing(const QString& strCamera);
+
 private:
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
     // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
@@ -145,6 +162,7 @@ private:
     // m_cameraCtrlMutex；拆出来是为了让 restartCamera 内部调 startCameraLocked、startAll 循环内部逐台调
     // startCameraLocked 时不必（也不能）再对同一把非递归锁加第二次，见五个公开函数各自的实现注释
     bool startCameraLocked(const QString& strCamera, QString* pErr);
+    bool startPreviewLocked(const QString& strCamera, QString* pErr);   // 20260929 ZJH M9 C4：按 m_mapPreview 里的回调起预览取流（TriggerMode=Off）
     void stopCameraLocked(const QString& strCamera);
     void stopAllLocked();   // 只停相机（相机控制段）；工位停止不在这把锁的保护范围内，见 stopAll() 实现注释
     // 20260905 ZJH S2-b Task 2：startAll() 成功之后调用一次，建 CameraSupervisor 并把每台相机 add() 进去、
@@ -162,6 +180,8 @@ private:
         abi::TriggerSource     source;
         QString                strTriggerLine;
     };
+    // 20260929 ZJH M9 C4：例外——spec.mapFeatures 会被在线改参（setCameraFeature，相机控制锁内）写；collectStats 只读 spec 的品牌 / 序列号，
+    // 与 mapFeatures 是不同成员，不冲突。下面原注释对 spec 的其余字段仍成立
     // 20260905 ZJH S2-b：每台相机的运行期状态（装配器私有）。spec/bIsSim 只在 build() 写一次、此后终身只读——
     // 本类既有的只读函数（stationNames()/camera() 等）从不为 m_mapCameras/m_mapFanout 的结构加锁，沿用的是
     // 「build() 与其它调用不并发（控制线程串行）」这条既定假设；spec/bIsSim 同样不需要额外加锁就能读。
@@ -202,6 +222,8 @@ private:
     std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
     std::map<QString, CameraRuntime>                              m_mapRuntime;   // 相机名 → 运行期状态；build() 时与 m_mapCameras 同步填入
     QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
+    // 20260929 ZJH M9 C4：正在预览的相机 → 预览回调（受 m_cameraCtrlMutex 保护）。重连时照它接预览；停机 / 重装配清空（预览随之结束）
+    std::map<QString, PreviewFrameFn>                             m_mapPreview;
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住
     bool                                                         m_bStarted = false;
     // 20260913 ZJH HC1-T4：装配期内存闸门的当前上限，见 setMemoryBudgetBytes/defaultMemoryBudgetBytes

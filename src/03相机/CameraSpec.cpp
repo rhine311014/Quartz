@@ -1,4 +1,5 @@
 #include "CameraSpec.h"
+#include <QStringList>   // 20260929 ZJH M9 C4：orderedFeatures
 
 namespace quartz::vision {
 
@@ -94,4 +95,27 @@ bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSp
     return true;
 }
 
+}
+
+namespace quartz::vision {
+// 20260929 ZJH M9 C4（裁定 M9-g）：下发顺序见头文件。偏移归零只在方案里有 ROI 键时插——没配 ROI 的方案一个多余的写都不发
+QVector<QPair<QString, QString>> CameraSpec::orderedFeatures() const {
+    static const QStringList s_lstRoi = {QStringLiteral("Width"), QStringLiteral("Height"), QStringLiteral("OffsetX"), QStringLiteral("OffsetY")};   // 宽、高、再偏移
+    const QString strPix = QStringLiteral("PixelFormat");
+    QVector<QPair<QString, QString>> vec;   // 下发序列
+    if (mapFeatures.contains(strPix)) vec << qMakePair(strPix, mapFeatures.value(strPix));   // 像素格式最先：它决定负载与宽高的步长
+    bool bRoi = false;   // 方案里有没有 ROI 键
+    for (const QString& strKey : s_lstRoi) bRoi = bRoi || mapFeatures.contains(strKey);
+    if (bRoi) {          // 先把偏移归零：相机上一回的大偏移会让「放大宽高」那一步撞上宽 + 偏移 ≤ 最大宽
+        vec << qMakePair(QStringLiteral("OffsetX"), QStringLiteral("0")) << qMakePair(QStringLiteral("OffsetY"), QStringLiteral("0"));
+    }
+    for (const QString& strKey : s_lstRoi) {
+        if (mapFeatures.contains(strKey)) vec << qMakePair(strKey, mapFeatures.value(strKey));
+    }
+    for (auto it = mapFeatures.constBegin(); it != mapFeatures.constEnd(); ++it) {   // 其余按字母序（QMap 本身有序，可复现）
+        if (it.key() == strPix || s_lstRoi.contains(it.key())) continue;
+        vec << qMakePair(it.key(), it.value());
+    }
+    return vec;
+}
 }
