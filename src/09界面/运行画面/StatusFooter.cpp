@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QTimer>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 namespace {
@@ -15,8 +16,8 @@ namespace {
 // 等函数注释里反复出现的那条纪律：两条本该看起来完全一样的路径，不能因为各写各的而悄悄长出差异）
 // 20260925 ZJH A8：「本班」改「本工位累计」——系统里并没有班次概念，这两个数是当前工位开机以来的累计，
 // 写「本班」会让交接班的人以为换班时清过零
-QString formatOkNg(quint64 nOk, quint64 nNg) { return QStringLiteral("本工位累计 OK %1 / NG %2").arg(nOk).arg(nNg); }
-QString formatDropped(quint64 nDropped) { return QStringLiteral("丢帧 %1").arg(nDropped); }
+QString formatOkNg(quint64 nOk, quint64 nNg) { return QCoreApplication::translate("quartz::ui::StatusFooter", "本工位累计 OK %1 / NG %2").arg(nOk).arg(nNg); }
+QString formatDropped(quint64 nDropped) { return QCoreApplication::translate("quartz::ui::StatusFooter", "丢帧 %1").arg(nDropped); }
 
 }   // namespace
 
@@ -90,11 +91,11 @@ void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64
     // 不是真的第 0 件，是"这条没有件号"（超时记录没有帧，或这个工位从没产出过一条记录时 RunWindow 按 0
     // 传进来，onStationSelected 缓存未命中分支）。两处展示件号的地方必须说同一套话，不能判定块显示
     // 「件号 —」，底栏却显示「件号 0」，让操作员纳闷这是不是两个不同的状态
-    m_pPartChip->setText(nPartNo == 0 ? QStringLiteral("件号 —") : QStringLiteral("件号 %1").arg(nPartNo));
+    m_pPartChip->setText(nPartNo == 0 ? tr("件号 —") : tr("件号 %1").arg(nPartNo));
     m_pOkNgChip->setText(formatOkNg(nOk, nNg));
     // 20260907 ZJH us→ms 整数截断，与旧版状态栏 updateStatusBar 的"上轮 %3 ms"（c.nLastUs / 1000）同一口径，
     // 操作员看惯的读数不因为搬进新控件换算法
-    m_pCycleChip->setText(QStringLiteral("节拍 %1 ms").arg(nCycleUs / 1000));
+    m_pCycleChip->setText(tr("节拍 %1 ms").arg(nCycleUs / 1000));
     m_pDroppedChip->setText(formatDropped(nDropped));
 }
 
@@ -121,7 +122,7 @@ void StatusFooter::setDisabledNodes(const QStringList& lstNames) {
     m_pDisabledChip->setText(strText);
     // 20260925 ZJH 琥珀字：不是故障，但生产中这些节点**不检查**，要让人注意到。每秒刷一次，换主题一秒内跟上
     m_pDisabledChip->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
-    m_pDisabledChip->setToolTip(QStringLiteral("这些节点已停用，生产中不检查：\n%1").arg(lstNames.join(QLatin1Char('\n'))));
+    m_pDisabledChip->setToolTip(tr("这些节点已停用，生产中不检查：\n%1").arg(lstNames.join(QLatin1Char('\n'))));
     m_pDisabledChip->show();
 }
 
@@ -151,7 +152,7 @@ void StatusFooter::setPersistChip(const PersistChip& chip) {
     m_pPersistChip->setChipText(chip.strText);
     // 20260927 ZJH 与通信格同一条理由：给一个按全文算、封顶的最小宽，长提示出现时压缩先落到提示上，「存图已停」不被压成「…」
     m_pPersistChip->setMinimumWidth(qMin(m_pPersistChip->fontMetrics().horizontalAdvance(chip.strText) + 12, 320));
-    m_pPersistChip->setToolTip(chip.strTip + QStringLiteral("\n（点这里打开存储与存图设置）"));
+    m_pPersistChip->setToolTip(chip.strTip + tr("\n（点这里打开存储与存图设置）"));
     // 20260927 ZJH 三档色：正常走 #chip 缺省次要色；要注意用琥珀（与「停用 N」同一个令牌）；出事了用红（与判 NG 同一个令牌）
     const ThemeTokens& tk = Theme::instance().tokens();
     m_pPersistChip->setStyleSheet(chip.nTone == 3 ? QStringLiteral("color: %1;").arg(tk.colorNgText.name())

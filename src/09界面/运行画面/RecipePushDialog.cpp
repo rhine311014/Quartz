@@ -9,17 +9,18 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 RecipePushDialog::RecipePushDialog(const QVector<PushItem>& vecItems, const QVector<PushTarget>& vecTargets,
                                    const vision::ToolRegistry& registry, QWidget* pParent)
     : QDialog(pParent), m_vecItems(vecItems), m_vecTargets(vecTargets), m_registry(registry) {
-    setWindowTitle(QStringLiteral("写入其它配方"));
+    setWindowTitle(QCoreApplication::translate("quartz::ui::RecipePushDialog", "写入其它配方"));
     setModal(true);
     setSizeGripEnabled(true);
     auto* pRoot = new QVBoxLayout(this);
-    auto* pHead = new QLabel(QStringLiteral("把勾选的 %1 项参数（正在跑那份的现值）写进下面勾选的配方文件。"
+    auto* pHead = new QLabel(QCoreApplication::translate("quartz::ui::RecipePushDialog", "把勾选的 %1 项参数（正在跑那份的现值）写进下面勾选的配方文件。"
                                             "只改文件，不动正在跑的这份（要改它去属性面板）；目标配方下次换型时生效。"
                                             "写之前会先备份原文件（.bak-时间）。").arg(vecItems.size()), this);
     pHead->setWordWrap(true);
@@ -36,7 +37,7 @@ RecipePushDialog::RecipePushDialog(const QVector<PushItem>& vecItems, const QVec
     pRoot->addWidget(m_pTargets);
     connect(m_pTargets, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { refreshPreview(); });
 
-    auto* pLbl = new QLabel(QStringLiteral("会写什么（按目标文件此刻的内容算）："), this);
+    auto* pLbl = new QLabel(QCoreApplication::translate("quartz::ui::RecipePushDialog", "会写什么（按目标文件此刻的内容算）："), this);
     pRoot->addWidget(pLbl);
     m_pPreview = new QPlainTextEdit(this);
     m_pPreview->setReadOnly(true);
@@ -45,8 +46,8 @@ RecipePushDialog::RecipePushDialog(const QVector<PushItem>& vecItems, const QVec
 
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_pBtnWrite = pButtons->button(QDialogButtonBox::Ok);
-    m_pBtnWrite->setText(QStringLiteral("写入"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    m_pBtnWrite->setText(QCoreApplication::translate("quartz::ui::RecipePushDialog", "写入"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("quartz::ui::RecipePushDialog", "取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &RecipePushDialog::onWrite);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     pRoot->addWidget(pButtons);
@@ -67,7 +68,7 @@ void RecipePushDialog::refreshPreview() {
             PushPlan bad;
             bad.strRecipeName = strLabel;
             bad.strPath = t.strPath;
-            bad.lstSkipped << QStringLiteral("读不了这份配方：%1").arg(strErr);
+            bad.lstSkipped << QCoreApplication::translate("quartz::ui::RecipePushDialog", "读不了这份配方：%1").arg(strErr);
             vecPlans.push_back(bad);
             continue;
         }
@@ -75,7 +76,7 @@ void RecipePushDialog::refreshPreview() {
         nChanges += plan.vecChanges.size();
         vecPlans.push_back(plan);
     }
-    m_pPreview->setPlainText(vecPlans.isEmpty() ? QStringLiteral("（没有勾选目标配方）") : pushPlanText(vecPlans));
+    m_pPreview->setPlainText(vecPlans.isEmpty() ? QCoreApplication::translate("quartz::ui::RecipePushDialog", "（没有勾选目标配方）") : pushPlanText(vecPlans));
     m_pBtnWrite->setEnabled(nChanges > 0);   // 一处都不会改：没什么可写
 }
 
@@ -91,22 +92,22 @@ void RecipePushDialog::onWrite() {
         const QString strLabel = pushTargetLabel(t.strName, t.strPath);   // 20260926 ZJH R14：结果框与审计带文件名
         vision::RecipeDoc doc;
         QString strErr;
-        if (!doc.load(t.strPath, &strErr)) { lstResult << QStringLiteral("「%1」：读不了，没写（%2）").arg(strLabel, strErr); ++nFailed; continue; }
+        if (!doc.load(t.strPath, &strErr)) { lstResult << QCoreApplication::translate("quartz::ui::RecipePushDialog", "「%1」：读不了，没写（%2）").arg(strLabel, strErr); ++nFailed; continue; }
         const PushPlan plan = planPush(doc, strLabel, t.strPath, m_vecItems, m_registry);
-        if (plan.vecChanges.isEmpty()) { lstResult << QStringLiteral("「%1」：值都一样，没写").arg(strLabel); continue; }
+        if (plan.vecChanges.isEmpty()) { lstResult << QCoreApplication::translate("quartz::ui::RecipePushDialog", "「%1」：值都一样，没写").arg(strLabel); continue; }
         if (!writePush(plan, doc, &strErr)) {
-            lstResult << QStringLiteral("「%1」：没写成（%2）").arg(strLabel, strErr);
+            lstResult << QCoreApplication::translate("quartz::ui::RecipePushDialog", "「%1」：没写成（%2）").arg(strLabel, strErr);
             QZ_LOGW("RecipePush", QStringLiteral("写配方 %1 失败：%2").arg(t.strPath, strErr));
             ++nFailed;
             continue;
         }
         ++m_nWritten;
         m_nChanged += static_cast<int>(plan.vecChanges.size());   // 这一份真写进去的处数（= 这一份的审计条数）
-        lstResult << QStringLiteral("「%1」：已写 %2 项，原文件已备份").arg(strLabel).arg(plan.vecChanges.size());
+        lstResult << QCoreApplication::translate("quartz::ui::RecipePushDialog", "「%1」：已写 %2 项，原文件已备份").arg(strLabel).arg(plan.vecChanges.size());
         QZ_LOGI("RecipePush", QStringLiteral("配方 %1 写入 %2 项参数").arg(t.strPath).arg(plan.vecChanges.size()));
     }
-    QMessageBox::information(this, QStringLiteral("写入其它配方"),
-                             lstResult.join(QLatin1Char('\n')) + (nFailed > 0 ? QStringLiteral("\n\n有配方没写成，详见日志") : QString()));
+    QMessageBox::information(this, QCoreApplication::translate("quartz::ui::RecipePushDialog", "写入其它配方"),
+                             lstResult.join(QLatin1Char('\n')) + (nFailed > 0 ? QCoreApplication::translate("quartz::ui::RecipePushDialog", "\n\n有配方没写成，详见日志") : QString()));
     accept();
 }
 

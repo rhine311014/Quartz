@@ -16,6 +16,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -81,7 +82,7 @@ QString displayText(const QVariant& var, const abi::ParamSpec& spec, const Asset
         const qsizetype nIdx = spec.lstEnumValue.indexOf(var);
         if (nIdx >= 0 && nIdx < spec.lstEnumText.size()) return spec.lstEnumText.at(nIdx);
     }
-    if (spec.type == abi::ParamType::Bool) return var.toBool() ? QStringLiteral("开") : QStringLiteral("关");
+    if (spec.type == abi::ParamType::Bool) return var.toBool() ? QCoreApplication::translate("quartz::ui::RecipeDiff", "开") : QCoreApplication::translate("quartz::ui::RecipeDiff", "关");
     if (var.typeId() == QMetaType::QVariantMap) {
         QStringList lst;
         const QVariantMap map = var.toMap();
@@ -96,12 +97,12 @@ QString displayText(const QVariant& var, const abi::ParamSpec& spec, const Asset
     const QString s = var.toString();
     if (s.startsWith(kAssetPrefix)) {
         const bool bThere = fnId && !fnId(s).isEmpty();
-        return QFileInfo(s).fileName() + (bThere ? QString() : QStringLiteral("（文件不在）"));
+        return QFileInfo(s).fileName() + (bThere ? QString() : QCoreApplication::translate("quartz::ui::RecipeDiff", "（文件不在）"));
     }
     if (looksLikeJson(s)) {
         const QJsonDocument jd = QJsonDocument::fromJson(s.toUtf8());
-        if (jd.isArray()) return QStringLiteral("清单 %1 项").arg(jd.array().size());
-        if (jd.isObject()) return QStringLiteral("{…} %1 个键").arg(jd.object().size());
+        if (jd.isArray()) return QCoreApplication::translate("quartz::ui::RecipeDiff", "清单 %1 项").arg(jd.array().size());
+        if (jd.isObject()) return QCoreApplication::translate("quartz::ui::RecipeDiff", "{…} %1 个键").arg(jd.object().size());
     }
     return s;
 }
@@ -166,14 +167,14 @@ void explainHiddenDiff(const QVariant& va, const QVariant& vb, QString* pA, QStr
     }
     const QString s = va.toString();
     if (s.startsWith(kAssetPrefix)) {
-        *pA += QStringLiteral("（文件内容不同）");
-        *pB += QStringLiteral("（文件内容不同）");
+        *pA += QCoreApplication::translate("quartz::ui::RecipeDiff", "（文件内容不同）");
+        *pB += QCoreApplication::translate("quartz::ui::RecipeDiff", "（文件内容不同）");
         return;
     }
     if (looksLikeJson(s)) {
         const AssetIdFn fnSame = [](const QString&) { return QStringLiteral("x"); };   // 所有资产看成同一个
         const bool bOnlyFiles = canonText(va, fnSame) == canonText(vb, fnSame);
-        const QString strNote = bOnlyFiles ? QStringLiteral("（文件内容不同）") : QStringLiteral("（清单内容不同）");
+        const QString strNote = bOnlyFiles ? QCoreApplication::translate("quartz::ui::RecipeDiff", "（文件内容不同）") : QCoreApplication::translate("quartz::ui::RecipeDiff", "（清单内容不同）");
         *pA += strNote;
         *pB += strNote;
         return;
@@ -306,13 +307,13 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
             if (!pNa || !pNb) {
                 // 只有一边有这个节点：整节点一行，不逐键展开（另一边没有可比的东西）
                 nodeRow(strStation, strNode, pNa ? RecipeDiffKind::NodeOnlyA : RecipeDiffKind::NodeOnlyB,
-                        QStringLiteral("节点只在一边的流程里"),
+                        QCoreApplication::translate("quartz::ui::RecipeDiff", "节点只在一边的流程里"),
                         pNa ? pNa->strType : QStringLiteral("—"), pNb ? pNb->strType : QStringLiteral("—"));
                 continue;
             }
             if (pNa->strType != pNb->strType) {
                 // 同名换了算子：两套参数规格不同，逐键比没有意义
-                nodeRow(strStation, strNode, RecipeDiffKind::NodeTypeDiffers, QStringLiteral("算子类型不同"), pNa->strType, pNb->strType);
+                nodeRow(strStation, strNode, RecipeDiffKind::NodeTypeDiffers, QCoreApplication::translate("quartz::ui::RecipeDiff", "算子类型不同"), pNa->strType, pNb->strType);
                 continue;
             }
             if (pNa->bEnabled != pNb->bEnabled) {
@@ -321,10 +322,10 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
                 row.strStation = strStation;
                 row.strNode = strNode;
                 row.strKey = QStringLiteral("(enabled)");
-                row.strLabel = QStringLiteral("节点启用");
+                row.strLabel = QCoreApplication::translate("quartz::ui::RecipeDiff", "节点启用");
                 row.nTierRank = -1;
-                row.strA = pNa->bEnabled ? QStringLiteral("启用") : QStringLiteral("停用");
-                row.strB = pNb->bEnabled ? QStringLiteral("启用") : QStringLiteral("停用");
+                row.strA = pNa->bEnabled ? QCoreApplication::translate("quartz::ui::RecipeDiff", "启用") : QCoreApplication::translate("quartz::ui::RecipeDiff", "停用");
+                row.strB = pNb->bEnabled ? QCoreApplication::translate("quartz::ui::RecipeDiff", "启用") : QCoreApplication::translate("quartz::ui::RecipeDiff", "停用");
                 row.kind = RecipeDiffKind::Changed;
                 push(row);
             }
@@ -333,9 +334,9 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
             if (bUnsetA || bUnsetB) {
                 // 一边没设过：那边的值是规格缺省，不是谁设的——整节点一行，不逐键报「改值」
                 nodeRow(strStation, strNode, bUnsetA ? RecipeDiffKind::NodeUnsetA : RecipeDiffKind::NodeUnsetB,
-                        QStringLiteral("这份配方没设定过这个节点（按缺省跑）"),
-                        bUnsetA ? QStringLiteral("未设定") : QStringLiteral("已设定"),
-                        bUnsetB ? QStringLiteral("未设定") : QStringLiteral("已设定"));
+                        QCoreApplication::translate("quartz::ui::RecipeDiff", "这份配方没设定过这个节点（按缺省跑）"),
+                        bUnsetA ? QCoreApplication::translate("quartz::ui::RecipeDiff", "未设定") : QCoreApplication::translate("quartz::ui::RecipeDiff", "已设定"),
+                        bUnsetB ? QCoreApplication::translate("quartz::ui::RecipeDiff", "未设定") : QCoreApplication::translate("quartz::ui::RecipeDiff", "已设定"));
                 continue;
             }
             const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNa->strType);

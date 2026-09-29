@@ -167,7 +167,7 @@ void ButtonPanel::configure(const QVariantMap& cfg) {
     QString strLabel = cfg.value(QStringLiteral("label")).toString();
     BoundAction a;
     if (strLabel.isEmpty() && actionFromKey(m_strAction, &a)) strLabel = actionTitle(a);
-    if (strLabel.isEmpty()) strLabel = QStringLiteral("（未绑定动作）");
+    if (strLabel.isEmpty()) strLabel = tr("（未绑定动作）");
     m_pButton->setText(strLabel);
     m_pButton->setEnabled(actionFromKey(m_strAction, &a));
 }

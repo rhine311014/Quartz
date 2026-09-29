@@ -27,12 +27,17 @@ QT_BIN = os.environ.get("QT_BIN", "E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin
 # lupdate 扫的目录（界面、应用、适配层、权限；报错原因那一段再加内核 / 通信 / 主从 / 相机 / 检测工具）
 SCAN_DIRS = ["src/09界面", "src/10应用", "src/07适配层", "src/08权限"]
 # check 的缺省范围：已经迁过的块（P6b 起逐块加进来）
-CHECK_DEFAULT = ["src/09界面/系统页/SettingsDialog.cpp"]
+CHECK_DEFAULT = ["src/09界面/系统页/SettingsDialog.cpp", "src/09界面/运行画面"]
 
 WRAP_CALLS = {"tr", "translate", "QT_TR_NOOP", "QT_TRANSLATE_NOOP", "QT_TR_N_NOOP", "QT_TRANSLATE_N_NOOP", "qtTrId", "trTool"}
 SKIP_CALLS = {"QZ_LOGI", "QZ_LOGW", "QZ_LOGE", "QZ_LOGD", "qDebug", "qInfo", "qWarning", "qCritical", "qFatal", "Q_ASSERT_X", "static_assert"}
 SKIP_SUFFIXES = ("Audit::record",)   # 审计照旧中文（裁定 P6-g）
 SKIP_MARK = "i18n: skip"             # 行尾标记：这一行的中文是数据（键、与数据比对的字），不是界面文字
+SKIP_LINE_WORDS = ("ScopedAuditActor",)   # 这些词所在的行整行跳过：审计的执行人（声明式，调用链上看不到它的名字）
+
+
+def skip_line_of(s):
+    return SKIP_MARK in s or any(w in s for w in SKIP_LINE_WORDS)
 
 
 def out(s):
@@ -40,7 +45,8 @@ def out(s):
 
 
 def has_han(s):
-    return any("\u4e00" <= ch <= "\u9fff" for ch in s)
+    # \u6c49\u5b57\uff0c\u5916\u52a0\u4e2d\u6587\u6807\u70b9\uff08\u3001\u3002\u300c\u300d\u3010\u3011\u2026\uff09\u4e0e\u5168\u89d2\u7b26\u53f7\uff08\uff1a\uff0c\uff08\uff09\uff1f\uff01\u2026\uff09\u2014\u2014\u300cA\u3001B\u300d\u8fd9\u79cd\u53ea\u6709\u5206\u9694\u7b26\u7684\u4e32\u5728\u82f1\u6587\u754c\u9762\u91cc\u4e5f\u5f97\u6362
+    return any("\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff01" <= ch <= "\uff5e" for ch in s)
 
 
 # ---------------------------------------------------------------- check：C++ 词法（注释 / 字符串 / 原始字符串 / 字符 / 括号栈）
@@ -76,7 +82,7 @@ def scan_literals(text):
             start = i + m.end()
             j = text.find(delim, start)
             body = text[start:(n if j < 0 else j)]
-            res.append((line, body, list(stack), SKIP_MARK in lines[line - 1]))
+            res.append((line, body, list(stack), skip_line_of(lines[line - 1])))
             line += body.count("\n")
             i = n if j < 0 else j + len(delim)
             continue
@@ -92,7 +98,7 @@ def scan_literals(text):
                     break
                 buf.append(text[j])
                 j += 1
-            res.append((line, "".join(buf), list(stack), SKIP_MARK in lines[line - 1]))
+            res.append((line, "".join(buf), list(stack), skip_line_of(lines[line - 1])))
             i = j + 1
             continue
         if c == "'":   # 字符字面量（含 '\''）；数字分隔符 1'000 不当字符
@@ -234,15 +240,18 @@ def block_owners(text):
             i = j + 1
             continue
         if c == "{":
-            header = text[header_start:i]
+            # 块头 = 上一个 ; { } 之后到这个 { 之前；预处理行（#include / #define …）不算
+            header = "\n".join(l for l in text[header_start:i].split("\n") if not l.lstrip().startswith("#")).strip()
             in_func = any(k == "func" for k, _o, _s in depth_stack)
-            if re.search(r"\bnamespace\b", header) and "(" not in header:
+            if re.search(r"\bnamespace\b[\w:\s]*$", header):                 # 以「namespace x」结尾：命名空间
                 kind, owner = "ns", ""
-            elif re.search(r"\b(class|struct|union|enum)\b", header) and "(" not in header:
+            elif re.search(r"\b(class|struct|union|enum)\b[^()]*$", header):  # 以「class X : public Y」结尾：类体
                 kind, owner = "class", ""
-            elif not in_func and "(" in header and not re.search(r"=\s*$", header.strip()):
+            elif not in_func and re.search(r"\)[\s\w&*]*$", header) and not re.search(r"=\s*$", header):
+                # 以「)」结尾（后面可带 const / override / noexcept）：顶层函数体；构造函数带初始化列表时也以「)」结尾。
+                # 归属取第一个「类名::函数名(」——最后一个可能是初始化列表里的 Theme::instance(
                 mm = re.findall(r"(\w+)::~?\w+\s*\(", header)
-                kind, owner = "func", (mm[-1] if mm else "")
+                kind, owner = "func", (mm[0] if mm else "")
             else:
                 kind, owner = "block", ""
             depth_stack.append((kind, owner, i))
@@ -286,7 +295,7 @@ def cmd_wrap(path, ctx):
         # 这一处的调用链：只扫到这个 QStringLiteral 的左括号为止
         lits = scan_literals(text[:lit_start] + tail[:lm.end()])
         names, skip_line = (lits[-1][2], lits[-1][3]) if lits else ([], False)
-        if SKIP_MARK in lines[line_no - 1]:
+        if skip_line_of(lines[line_no - 1]):
             continue
         if literal_state(names, skip_line) != "bare":
             continue
@@ -300,6 +309,11 @@ def cmd_wrap(path, ctx):
             edits.append((pos, "QStringLiteral(", 'QCoreApplication::translate("%s", ' % ctx))
     for pos, old, new in sorted(edits, reverse=True):
         text = text[:pos] + new + text[pos + len(old):]
+    # 用了 translate 却没带 <QCoreApplication>：补在最后一个 #include 之后（头文件里的内联函数也要）
+    if "QCoreApplication::translate" in text and not re.search(r"#include\s*<QCoreApplication>", text):
+        incs = list(re.finditer(r"^#include[^\n]*\n", text, re.M))
+        at = incs[-1].end() if incs else 0
+        text = text[:at] + "#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）\n" + text[at:]
     if crlf:
         text = text.replace("\n", "\r\n")
     io.open(ap, "wb").write((b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"))
@@ -327,6 +341,7 @@ def cmd_selftest():
         ('auto t = tr(R"(原始字符串)");', "wrapped"),
         ("int n = 1'000; auto s = tr(\"数字分隔符之后\");", "wrapped"),
         ('setText(tr("第 %1 条").arg(QStringLiteral("里面没包")));', "bare"),
+        ('const ScopedAuditActor actor(QStringLiteral("系统"));', "skipped"),
     ]
     ok = True
     for src, want in cases:
@@ -338,19 +353,21 @@ def cmd_selftest():
     # wrap：成员函数（含其中的 lambda）用 tr()，自由函数用 translate，审计（跨行也算）/ 日志 / skip 行不动，英文的不动
     import tempfile
     tmp = tempfile.mkdtemp()
-    hdr = "#pragma once\nnamespace q {\nclass Page : public QWidget {\n    Q_OBJECT\npublic:\n    void f();\n};\n}\n"
-    src = ("#include \"Page.h\"\nnamespace q {\nnamespace {\nQString helper() { return QStringLiteral(\"自由函数\"); }\n}\n"
+    hdr = "#pragma once\nnamespace q {\nclass Page : public QWidget {\n    Q_OBJECT\npublic:\n    Page(QWidget* p);\n    void f();\n};\n}\n"
+    src = ("#include \"Page.h\"\n#define X(a) (a)\nQ_DECLARE_METATYPE(q::Thing)\nnamespace q {\nnamespace {\nQString helper() { return QStringLiteral(\"自由函数\"); }\n}\n"
+           "Page::Page(QWidget* p) : QWidget(p), m_n(Theme::instance().n()) {\n    setWindowTitle(QStringLiteral(\"构造函数\"));\n}\n"
            "void Page::f() {\n    setText(QStringLiteral(\"成员函数\"));\n    connect(a, b, [this] { x(QStringLiteral(\"成员里的 lambda\")); });\n"
            "    foundation::Audit::record(QStringLiteral(\"设置/x\"), a,\n        b ? QStringLiteral(\"开\") : QStringLiteral(\"关\"));\n"
            "    QZ_LOGW(\"x\", QStringLiteral(\"日志\"));\n    const QString k = QStringLiteral(\"数据键\");   // i18n: skip\n"
+           "    const ScopedAuditActor actor(QStringLiteral(\"系统\"));\n"
            "    y(QStringLiteral(\"ascii\"));\n}\n}\n")
     io.open(os.path.join(tmp, "Page.h"), "w", encoding="utf-8").write(hdr)
     io.open(os.path.join(tmp, "Page.cpp"), "w", encoding="utf-8").write(src)
     cmd_wrap(os.path.join(tmp, "Page.cpp"), "q::Page")
     got = io.open(os.path.join(tmp, "Page.cpp"), encoding="utf-8").read()
-    want_parts = ['QCoreApplication::translate("q::Page", "自由函数")', 'tr("成员函数")', 'tr("成员里的 lambda")',
+    want_parts = ['QCoreApplication::translate("q::Page", "自由函数")', 'tr("构造函数")', 'tr("成员函数")', 'tr("成员里的 lambda")',
                   'QStringLiteral("开") : QStringLiteral("关")', 'QStringLiteral("日志")', 'QStringLiteral("数据键")', 'QStringLiteral("ascii")',
-                  'Audit::record(QStringLiteral("设置/x")']
+                  'Audit::record(QStringLiteral("设置/x")', 'ScopedAuditActor actor(QStringLiteral("系统"))']
     for part in want_parts:
         if part not in got:
             ok = False

@@ -5,6 +5,7 @@
 // vision::TriggerMode 转成中文显示，不能两处各写一份措辞，以后要调文案或加第五种触发模式时也只用改这一处
 #include "Station.h"
 #include <QString>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -16,11 +17,11 @@ namespace quartz::ui {
 // （trigger.mode 字段，StationDef::fromJson/toJson 直接拿它转到/来自枚举，Station.cpp:75/28），改了英文名
 // 等于改了文件格式，旧方案文件会读不回来
 inline QString triggerModeText(vision::TriggerMode mode) {
-    if (mode == vision::TriggerMode::Continuous) return QStringLiteral("连续");
-    if (mode == vision::TriggerMode::Hardware)   return QStringLiteral("硬触发");
-    if (mode == vision::TriggerMode::Software)   return QStringLiteral("软触发");
-    if (mode == vision::TriggerMode::Comm)       return QStringLiteral("通信");
-    if (mode == vision::TriggerMode::Io)         return QStringLiteral("IO 触发");   // 20260929 ZJH M9 C6b
+    if (mode == vision::TriggerMode::Continuous) return QCoreApplication::translate("quartz::ui::TriggerModeText", "连续");
+    if (mode == vision::TriggerMode::Hardware)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "硬触发");
+    if (mode == vision::TriggerMode::Software)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "软触发");
+    if (mode == vision::TriggerMode::Comm)       return QCoreApplication::translate("quartz::ui::TriggerModeText", "通信");
+    if (mode == vision::TriggerMode::Io)         return QCoreApplication::translate("quartz::ui::TriggerModeText", "IO 触发");   // 20260929 ZJH M9 C6b
     return QString::fromLatin1(vision::triggerModeName(mode));   // 未知：原样回退英文，不猜一个可能更误导人的中文词
 }
 

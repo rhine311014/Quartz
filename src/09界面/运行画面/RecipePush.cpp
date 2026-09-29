@@ -6,6 +6,7 @@
 #include <QFileInfo>   // 20260926 ZJH R14：pushTargetLabel 取文件名
 #include <QJsonValue>
 #include <QSet>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -16,7 +17,7 @@ bool sameValue(const QVariant& a, const QVariant& b) {
 }
 
 QString valueText(const QVariant& v) {
-    if (!v.isValid() || v.isNull()) return QStringLiteral("（未写，按缺省）");
+    if (!v.isValid() || v.isNull()) return QCoreApplication::translate("quartz::ui::RecipePush", "（未写，按缺省）");
     if (v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Float) return QString::number(v.toDouble(), 'g', 6);
     return v.toString();
 }
@@ -36,13 +37,13 @@ PushPlan planPush(vision::RecipeDoc& doc, const QString& strRecipeName, const QS
             // 那个「尚未设定」的提示就没了，用户以为这份配方设过——不写，点名跳过
             if (!setUnsetNoted.contains(strKey)) {
                 setUnsetNoted.insert(strKey);
-                plan.lstSkipped << QStringLiteral("%1/%2：这份配方没设定过这个节点（按缺省跑），整节点跳过").arg(item.strStation, item.strNode);
+                plan.lstSkipped << QCoreApplication::translate("quartz::ui::RecipePush", "%1/%2：这份配方没设定过这个节点（按缺省跑），整节点跳过").arg(item.strStation, item.strNode);
             }
             continue;
         }
         const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(item.strType);
         if (vecSpecs.isEmpty()) {
-            plan.lstSkipped << QStringLiteral("%1/%2.%3：算子「%4」未注册，无法按规格校验").arg(item.strStation, item.strNode, item.strLabel, item.strType);
+            plan.lstSkipped << QCoreApplication::translate("quartz::ui::RecipePush", "%1/%2.%3：算子「%4」未注册，无法按规格校验").arg(item.strStation, item.strNode, item.strLabel, item.strType);
             continue;
         }
         // 原值：配方里写了用写的；没写按规格缺省算（老的稀疏配方）——比出来才是「真的会变吗」
@@ -58,7 +59,7 @@ PushPlan planPush(vision::RecipeDoc& doc, const QString& strRecipeName, const QS
         QString strErr;
         QStringList lstFixes;
         if (!abi::ParamSet::validate(vecSpecs, psNewFull, &strErr, &lstFixes)) {
-            plan.lstSkipped << QStringLiteral("%1/%2.%3：%4").arg(item.strStation, item.strNode, item.strLabel, strErr);
+            plan.lstSkipped << QCoreApplication::translate("quartz::ui::RecipePush", "%1/%2.%3：%4").arg(item.strStation, item.strNode, item.strLabel, strErr);
             continue;
         }
         const QVariant varNew = psNewFull.value(item.strKey);
@@ -70,7 +71,7 @@ PushPlan planPush(vision::RecipeDoc& doc, const QString& strRecipeName, const QS
         ch.strLabel = item.strLabel;
         ch.varOld = it.value().value(item.strKey);   // 记文件里原来写的（可能无效 = 没写）
         ch.varNew = varNew;
-        if (!sameValue(varNew, item.varValue)) ch.strNote = QStringLiteral("超出这个参数的范围，按规格写成 %1").arg(valueText(varNew));
+        if (!sameValue(varNew, item.varValue)) ch.strNote = QCoreApplication::translate("quartz::ui::RecipePush", "超出这个参数的范围，按规格写成 %1").arg(valueText(varNew));
         plan.vecChanges.push_back(ch);
         // 只写这一个键：文件保持原来的稀疏 / 全量，不因为推了一个阈值就把整份参数补齐
         it.value().set(item.strKey, varNew);
@@ -81,15 +82,15 @@ PushPlan planPush(vision::RecipeDoc& doc, const QString& strRecipeName, const QS
 QString pushPlanText(const QVector<PushPlan>& vecPlans) {
     QStringList lst;
     for (const PushPlan& plan : vecPlans) {
-        lst << QStringLiteral("「%1」：写 %2 项%3").arg(plan.strRecipeName).arg(plan.vecChanges.size())
-                   .arg(plan.lstSkipped.isEmpty() ? QString() : QStringLiteral("，跳过 %1 项").arg(plan.lstSkipped.size()));
+        lst << QCoreApplication::translate("quartz::ui::RecipePush", "「%1」：写 %2 项%3").arg(plan.strRecipeName).arg(plan.vecChanges.size())
+                   .arg(plan.lstSkipped.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::RecipePush", "，跳过 %1 项").arg(plan.lstSkipped.size()));
         for (const PushChange& ch : plan.vecChanges) {
-            QString strLine = QStringLiteral("    %1/%2.%3：%4 → %5").arg(ch.strStation, ch.strNode, ch.strLabel, valueText(ch.varOld), valueText(ch.varNew));
-            if (!ch.strNote.isEmpty()) strLine += QStringLiteral("（%1）").arg(ch.strNote);
+            QString strLine = QCoreApplication::translate("quartz::ui::RecipePush", "    %1/%2.%3：%4 → %5").arg(ch.strStation, ch.strNode, ch.strLabel, valueText(ch.varOld), valueText(ch.varNew));
+            if (!ch.strNote.isEmpty()) strLine += QCoreApplication::translate("quartz::ui::RecipePush", "（%1）").arg(ch.strNote);
             lst << strLine;
         }
-        for (const QString& s : plan.lstSkipped) lst << QStringLiteral("    跳过：%1").arg(s);
-        if (plan.vecChanges.isEmpty() && plan.lstSkipped.isEmpty()) lst << QStringLiteral("    （值都一样，不用写）");
+        for (const QString& s : plan.lstSkipped) lst << QCoreApplication::translate("quartz::ui::RecipePush", "    跳过：%1").arg(s);
+        if (plan.vecChanges.isEmpty() && plan.lstSkipped.isEmpty()) lst << QCoreApplication::translate("quartz::ui::RecipePush", "    （值都一样，不用写）");
     }
     return lst.join(QLatin1Char('\n'));
 }
@@ -97,7 +98,7 @@ QString pushPlanText(const QVector<PushPlan>& vecPlans) {
 QString pushTargetLabel(const QString& strName, const QString& strPath) {
     const QString strFile = QFileInfo(strPath).fileName();   // 只要文件名：目录都是同一个配方目录，写全路径太长
     if (strFile.isEmpty()) return strName;                    // 没有路径（不该发生）：退回只写名
-    return strName.isEmpty() ? strFile : QStringLiteral("%1（%2）").arg(strName, strFile);
+    return strName.isEmpty() ? strFile : QCoreApplication::translate("quartz::ui::RecipePush", "%1（%2）").arg(strName, strFile);
 }
 
 QString backupPathFor(const QString& strPath, const QDateTime& now) {
@@ -111,7 +112,7 @@ bool writePush(const PushPlan& plan, const vision::RecipeDoc& doc, QString* pErr
     // 第一份备份与第二份内容之间只差刚写的那几个键，留最早那份更有用——所以先看在不在，在就不覆盖）
     const QString strBackup = backupPathFor(plan.strPath, QDateTime::currentDateTime());
     if (!QFile::exists(strBackup) && !QFile::copy(plan.strPath, strBackup)) {
-        if (pErr) *pErr = QStringLiteral("备份 %1 失败，未写入").arg(plan.strPath);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::RecipePush", "备份 %1 失败，未写入").arg(plan.strPath);
         return false;
     }
     if (!doc.save(plan.strPath, pErr)) return false;   // QSaveFile 原子写：要么旧的完整、要么新的完整

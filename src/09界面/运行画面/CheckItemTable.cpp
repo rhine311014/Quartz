@@ -16,8 +16,8 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH 5 列起手行数为 0：真正的行数由 rebuild() 按 checkItemRows() 的过滤结果动态调整
     m_pTable = new QTableWidget(0, 5, this);
     m_pTable->setHorizontalHeaderLabels({
-        QStringLiteral("序号"), QStringLiteral("检查项"), QStringLiteral("实测"),
-        QStringLiteral("合格范围"), QStringLiteral("判定")});
+        tr("序号"), tr("检查项"), tr("实测"),
+        tr("合格范围"), tr("判定")});
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20260907 ZJH 只读展示：检查项来自算子运行结果，界面不允许改
     // 20260907 ZJH T5 终审 Ruling 9 同根因修复（B）：点任一行会让选中底（主色）与 HighlightedText 盖掉 NG/缺值行
     // 的红/黄底白字——本表只读展示，从不需要"选中"这个交互语义。NoSelection 连点击高亮都不产生，NoFocus 连
@@ -141,7 +141,7 @@ void CheckItemTable::rebuild() {
         // 20260929 ZJH 一个根因一行红：每次都写（空也写）——单元格是复用的，原先只在有提示时写，上一轮那行的提示会留在换了内容的行上；
         // 节点行（下标 -1）的全文就在名字里，省略号截掉的部分悬停看全
         QString strCellTip;
-        if (!row.strTip.isEmpty()) strCellTip = row.strName + QStringLiteral("：") + row.strTip;
+        if (!row.strTip.isEmpty()) strCellTip = row.strName + tr("：") + row.strTip;
         else if (row.nItemIndex < 0) strCellTip = row.strName;
         m_pTable->item(i, 1)->setToolTip(strCellTip);
         setCell(i, 2, row.strValue, brushBg);
@@ -149,7 +149,7 @@ void CheckItemTable::rebuild() {
         setCell(i, 4, row.strVerdict, brushBg);
         m_pTable->item(i, 4)->setTextAlignment(Qt::AlignCenter);   // 20260907 ZJH 判定列居中：简报硬指标
         // 20260915 ZJH M8-T2：可改时在「合格范围」格挂一句提示——这是运行画面里唯一一个双击有反应的格子，不提示没人知道
-        m_pTable->item(i, 3)->setToolTip((m_bLimitEditable && row.nItemIndex >= 0) ? QStringLiteral("双击改这一项的上下限（需工程师权限）") : QString());
+        m_pTable->item(i, 3)->setToolTip((m_bLimitEditable && row.nItemIndex >= 0) ? tr("双击改这一项的上下限（需工程师权限）") : QString());
     }
 }
 

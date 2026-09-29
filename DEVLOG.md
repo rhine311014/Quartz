@@ -2,6 +2,21 @@
 
 ## [2026-09-30]
 
+### 00:42 - 运行画面迁英文（P6b）
+- **修改文件**: `src/09界面/运行画面/` 下 36 个文件（AboutInfo / AlarmPanel / BoundLookup / BoundWidgets / CheckItemRows / CheckItemTable / DisabledNodes.h / FooterText / HalconView / HistoryPanel /
+  LimitEditDialog / LimitSheet / LimitSheetPanel / LogFilter / LogPanel / PersistFooter / PixelReadout.h/.cpp / PropertyModel / PropertyPanel / RailBar / RecipeDiff / RecipeDiffDialog /
+  RecipePush / RecipePushDialog / RunWindow / StationGrid / StationPager / StationPopOut / StationTile / StatsPanel / StatusFooter / TopBar / TriggerModeText.h / VerdictBlock / ViewGeometry）,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第二段（设计 §1 P6b、§3）。运行画面的界面文字全部包进翻译调用（Q_OBJECT 类的成员与其中的 lambda 用 `tr()`，其余用 `QCoreApplication::translate("quartz::ui::<文件>", …)`），
+  552 条英文译文（术语按 `resources/i18n/README.md`）；`check` 的缺省范围加上这一块（0 处漏包）。迁移中查出的数据面：
+  ① 改限格子的「不限」既显示又输入 → 解析两种写法都认（中文原文 + 当前语言译文，英文不分大小写），补用例；
+  ② 审计执行人 `ScopedAuditActor(tr("系统"))` 与闲置降权审计的旧值误包进 tr → 改回中文（P6-g），脚本 `SKIP_LINE_WORDS` 以后整行跳过 `ScopedAuditActor`，自检加一例；
+  ③ 启停失败日志原复用界面动词 → 改用中文原词；④ `roleName()` 既上屏又进审计，记给 P6f。
+  闸门：新用例的变异 4 条全红（解析只认中文原文 / 译文比较分大小写 / 不认中文原文 / 显示不走翻译）；脚本自检 PASS、去掉跳过词 → 自检红；英文冒烟（离屏 1706×1066）：可见中文只剩方案 / 工位 / 节点名（用户数据），
+  英文最小宽 730（中文 771），截图核过；全目标构建 0 错误 0 警告；全量 1653 例 0 失败（36422 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 运行画面
+
 ### 00:11 - 界面语言基础设施（P6a）
 - **修改文件**: `src/07适配层/I18n.h/.cpp`（新增）, `src/07适配层/AppSettings.h/.cpp`, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/10应用/main.cpp`,
   `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestI18n.cpp`（新增）,

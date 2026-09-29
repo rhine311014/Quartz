@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 #include "AppSettings.h"
 #include "I18n.h"
+#include "LimitSheet.h"   // 20260930 ZJH P6b：改限格子的「不限」既是显示也是输入
 #include <QCoreApplication>
 #include <QFile>
 #include <QSettings>
@@ -77,4 +78,24 @@ TEST_CASE("P6a 译文完整：quartz_en.ts 里每一条都有译文（没有「�
     REQUIRE_FALSE(xml.hasError());
     CHECK(nMessages > 0);
     CHECK_MESSAGE(lstUnfinished.isEmpty(), lstUnfinished.join(QStringLiteral("；")).toStdString());
+}
+
+// 20260930 ZJH P6b（设计 §3 第 1 条）：改限格子里的「不限」是显示也是输入——英文界面显示 Unlimited，
+// 用户照着敲回来（大小写随意）要认；中文原文「不限」在英文界面下也照认；卸掉译文回中文
+TEST_CASE("P6b 改限格子的不限：英文界面显示 Unlimited，Unlimited / unlimited / 中文原文都认成放开这一边") {
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    CHECK(limitCellText(1e9, true, 2) == QStringLiteral("Unlimited"));   // 有键、值是哨兵
+    double d = 0.0;   // 解析出的值
+    CHECK(parseLimitCell(QStringLiteral("Unlimited"), false, &d));
+    CHECK(d == 1e9);   // 上限放开
+    d = 0.0;
+    CHECK(parseLimitCell(QStringLiteral(" unlimited "), true, &d));
+    CHECK(d == -1e9);  // 下限放开（前后空白、大小写不论）
+    d = 0.0;
+    CHECK(parseLimitCell(QStringLiteral("不限"), true, &d));
+    CHECK(d == -1e9);  // 中文原文在英文界面下照认
+    CHECK_FALSE(parseLimitCell(QStringLiteral("Unlimitedx"), true, &d));   // 多一个字就不是
+    i18n::reset();     // 翻译器是进程级的：卸掉，后面的用例看到的还是中文
+    CHECK(limitCellText(1e9, true, 2) == QStringLiteral("不限"));
 }

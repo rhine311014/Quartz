@@ -4,6 +4,7 @@
                          // （Append/Length/operator[]/.D() 这些成员）只有本 .cpp 真正用到，包含范围收在这里
 #include <algorithm>
 #include <cmath>   // 20260907 ZJH SM Task 6：regularPolygonRoi 用 std::cos/std::sin 算正多边形顶点
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 namespace {
@@ -264,7 +265,7 @@ bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector
         QStringList lstMissing;
         for (const QString& strKey : lstKeys) { if (!roi.contains(strKey)) lstMissing.push_back(strKey); }
         if (!lstMissing.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("ROI 缺键 %1（形状 %2）").arg(lstMissing.join(QStringLiteral(", ")), strShape);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ViewGeometry", "ROI 缺键 %1（形状 %2）").arg(lstMissing.join(QStringLiteral(", ")), strShape);
             return false;
         }
         QVector<double> vec;
@@ -272,7 +273,7 @@ bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector
         if (pOut) *pOut = vec;
         return true;
     }
-    if (pErr) *pErr = QStringLiteral("未知 ROI 形状：%1").arg(strShape);
+    if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ViewGeometry", "未知 ROI 形状：%1").arg(strShape);
     return false;
 }
 
@@ -325,7 +326,7 @@ QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
     }
     if (strShape == QStringLiteral("polygon")) {
         // 20260914 ZJH 多边形顶点可能几十个，摘要只报个数；具体坐标在图上看
-        return QStringLiteral("%1 个顶点").arg(roi.value(QStringLiteral("rows")).toList().size());
+        return QCoreApplication::translate("quartz::ui::ViewGeometry", "%1 个顶点").arg(roi.value(QStringLiteral("rows")).toList().size());
     }
     return QString();   // 未知形状：空串（调用方原样显示空，不猜）
 }
@@ -334,10 +335,10 @@ bool polygonRoiToTuples(const QVariantMap& roi, HalconCpp::HTuple* pRows, Halcon
     const QVariantList rows = roi.value(QStringLiteral("rows")).toList(), cols = roi.value(QStringLiteral("cols")).toList();
     // 20260907 ZJH 至少 3 个顶点才围得成一个多边形——2 点是线段，1 点/0 点没有意义；数量写进错误消息，
     // 用例靠 strErr.contains("3") 断言这条分支真的触发了（不是碰巧因为别的原因返回 false）
-    if (rows.size() < 3) { if (pErr) *pErr = QStringLiteral("多边形至少 3 个顶点，收到 %1 个").arg(rows.size()); return false; }
+    if (rows.size() < 3) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ViewGeometry", "多边形至少 3 个顶点，收到 %1 个").arg(rows.size()); return false; }
     // 20260907 ZJH rows/cols 必须一一对应：数量不一致说明手写/回填的 roi 本身就是坏的，不能硬凑（比如截断到
     // 较短的那个），会悄悄丢用户画的顶点
-    if (rows.size() != cols.size()) { if (pErr) *pErr = QStringLiteral("多边形 rows/cols 数量不一致（%1/%2）").arg(rows.size()).arg(cols.size()); return false; }
+    if (rows.size() != cols.size()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ViewGeometry", "多边形 rows/cols 数量不一致（%1/%2）").arg(rows.size()).arg(cols.size()); return false; }
     HalconCpp::HTuple htR, htC;
     // 20260907 ZJH HTuple::Append(const HTuple&) 返回 HTuple&（HTuple.h:144 确认），这里只用它的副作用
     // （逐个追加），不链式使用返回值——链式写法在多个追加之间不会有可观察差异，保持逐条 Append 更直白

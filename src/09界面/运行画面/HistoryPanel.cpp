@@ -20,14 +20,15 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 namespace {
 constexpr int kColPart = 0, kColTime = 1, kColResult = 2, kColLatency = 3;
-QString resultText(const HistoryEntry& e) { return e.bAborted ? QStringLiteral("已停止") : (e.bOk ? QStringLiteral("OK") : QStringLiteral("NG")); }
+QString resultText(const HistoryEntry& e) { return e.bAborted ? QCoreApplication::translate("quartz::ui::HistoryPanel", "已停止") : (e.bOk ? QStringLiteral("OK") : QStringLiteral("NG")); }
 // 没件号就用运行序号，前面加「序」区分（20260928 ZJH ⑤b R1：原先加「#」，与逐个检测的「#3」撞了记法）
-QString partText(const HistoryEntry& e) { return e.nPartNo > 0 ? QString::number(e.nPartNo) : QStringLiteral("序 %1").arg(e.nRunSeq); }
+QString partText(const HistoryEntry& e) { return e.nPartNo > 0 ? QString::number(e.nPartNo) : QCoreApplication::translate("quartz::ui::HistoryPanel", "序 %1").arg(e.nRunSeq); }
 }
 
 HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
@@ -40,10 +41,10 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pListPage = new QWidget(this);
     auto* pListLayout = new QVBoxLayout(pListPage);
     pListLayout->setContentsMargins(0, 0, 0, 0);
-    m_pOnlyNg = new QCheckBox(QStringLiteral("只看 NG"), pListPage);
+    m_pOnlyNg = new QCheckBox(tr("只看 NG"), pListPage);
     pListLayout->addWidget(m_pOnlyNg);
     m_pTable = new QTableWidget(0, 4, pListPage);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("件号"), QStringLiteral("时间"), QStringLiteral("结果"), QStringLiteral("时延")});
+    m_pTable->setHorizontalHeaderLabels({tr("件号"), tr("时间"), tr("结果"), tr("时延")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -56,7 +57,7 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->horizontalHeader()->setStretchLastSection(false);
     m_pTable->horizontalHeader()->setHighlightSections(false);
     pListLayout->addWidget(m_pTable, 1);
-    m_pTabs->addTab(pListPage, QStringLiteral("最近"));
+    m_pTabs->addTab(pListPage, tr("最近"));
 
     m_pWall = new QListWidget(this);
     m_pWall->setViewMode(QListView::IconMode);
@@ -65,14 +66,14 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     m_pWall->setMovement(QListView::Static);
     m_pWall->setSpacing(6);
     m_pWall->setWordWrap(true);
-    m_pTabs->addTab(m_pWall, QStringLiteral("NG 墙"));
+    m_pTabs->addTab(m_pWall, tr("NG 墙"));
     pSplit->addWidget(m_pTabs);
 
     // ---- 右：回看 ----
     auto* pRight = new QWidget(this);
     auto* pRightLayout = new QVBoxLayout(pRight);
     pRightLayout->setContentsMargins(0, 0, 0, 0);
-    m_pCaption = new QLabel(QStringLiteral("点一件回看"), pRight);
+    m_pCaption = new QLabel(tr("点一件回看"), pRight);
     m_pImage = new QLabel(pRight);
     m_pImage->setMinimumSize(96, 72);   // 20260915 ZJH 小格子里也摆得下（图按可用大小缩放，最小只是别缩成一条缝）
     m_pImage->setAlignment(Qt::AlignCenter);
@@ -165,30 +166,30 @@ void HistoryPanel::rebuild() {
             pItem->setText(QStringLiteral("%1\n%2").arg(partText(e), QDateTime::fromMSecsSinceEpoch(e.nTsMs).toString(QStringLiteral("HH:mm:ss"))));
             pItem->setData(Qt::UserRole, e.strStation);
             pItem->setData(Qt::UserRole + 1, QVariant::fromValue(e.nRunSeq));
-            pItem->setToolTip(QStringLiteral("工位 %1 · 运行序号 %2").arg(e.strStation).arg(e.nRunSeq));
+            pItem->setToolTip(tr("工位 %1 · 运行序号 %2").arg(e.strStation).arg(e.nRunSeq));
         }
         m_pWall->setUpdatesEnabled(true);
     }
-    m_pTabs->setTabText(0, QStringLiteral("最近 %1 件").arg(m_pStore ? m_pStore->size() : 0));
+    m_pTabs->setTabText(0, tr("最近 %1 件").arg(m_pStore ? m_pStore->size() : 0));
     if (timer.elapsed() > 100) QZ_LOGW("HistoryPanel", QStringLiteral("重摆耗时 %1 ms（%2 行）").arg(timer.elapsed()).arg(vec.size()));
-    m_pTabs->setTabText(1, QStringLiteral("NG 墙 %1").arg(m_pStore ? m_pStore->ngEntries().size() : 0));
+    m_pTabs->setTabText(1, tr("NG 墙 %1").arg(m_pStore ? m_pStore->ngEntries().size() : 0));
 }
 
 void HistoryPanel::showEntry(const QString& strStation, quint64 nRunSeq) {
     if (!m_pStore) return;
     const HistoryEntry* pEntry = m_pStore->find(strStation, nRunSeq);
-    if (!pEntry) { m_pCaption->setText(QStringLiteral("这一件已经不在最近的台账里")); return; }
+    if (!pEntry) { m_pCaption->setText(tr("这一件已经不在最近的台账里")); return; }
     m_strShownStation = strStation;
     m_nShownSeq = nRunSeq;
     const QImage& img = pEntry->imgPreview.isNull() ? pEntry->imgThumb : pEntry->imgPreview;
     if (img.isNull()) {
         m_pImage->setPixmap(QPixmap());
-        m_pImage->setText(QStringLiteral("这一件没留图（OK 件按节流留图，NG 件都留）"));
+        m_pImage->setText(tr("这一件没留图（OK 件按节流留图，NG 件都留）"));
     } else {
         m_pImage->setText(QString());
         m_pImage->setPixmap(QPixmap::fromImage(img).scaled(m_pImage->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
     }
-    m_pCaption->setText(QStringLiteral("件号 %1 · %2 · %3 · 时延 %4 ms")
+    m_pCaption->setText(tr("件号 %1 · %2 · %3 · 时延 %4 ms")
                             .arg(partText(*pEntry), QDateTime::fromMSecsSinceEpoch(pEntry->nTsMs).toString(QStringLiteral("HH:mm:ss.zzz")),
                                  resultText(*pEntry))
                             .arg(pEntry->nLatencyUs / 1000.0, 0, 'f', 1));

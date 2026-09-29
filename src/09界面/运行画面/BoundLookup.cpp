@@ -5,6 +5,7 @@
 #include <algorithm>   // 20260928 ZJH ⑤b P3c：std::min / std::max
 #include <cmath>
 #include <limits>      // 20260928 ZJH ⑤b P3c：离限值的距离从无穷大比起
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -68,12 +69,12 @@ BoundLight itemLight(const abi::CheckItem& ci) {
 QString boundCountText(const BoundGroup& g, int nNodeInstances) {
     if (!g.bPerInstance || g.vecItems.isEmpty()) return QString();
     const qsizetype nTotal = std::max<qsizetype>(g.vecItems.size(), nNodeInstances);   // 少出了项也算进分母
-    return QStringLiteral("%1/%2 个").arg(g.nOk).arg(nTotal);
+    return QCoreApplication::translate("quartz::ui::BoundLookup", "%1/%2 个").arg(g.nOk).arg(nTotal);
 }
 
 QString boundWorstSuffix(const BoundGroup& g) {
     if (!g.bPerInstance || g.vecItems.size() < 2 || g.nShow < 0) return QString();
-    return QStringLiteral(" · 最差 %1").arg(instanceTag(g.vecItems.at(g.nShow)));
+    return QCoreApplication::translate("quartz::ui::BoundLookup", " · 最差 %1").arg(instanceTag(g.vecItems.at(g.nShow)));
 }
 
 QString formatBoundValue(const abi::CheckItem& ci) {
@@ -101,9 +102,9 @@ bool actionFromKey(const QString& strKey, BoundAction* pOut) {
 
 QString actionTitle(BoundAction a) {
     switch (a) {
-    case BoundAction::ToggleRun: return QStringLiteral("启动 / 停止");
-    case BoundAction::NextFrame: return QStringLiteral("下一帧");
-    case BoundAction::AckAlarms: return QStringLiteral("确认全部报警");
+    case BoundAction::ToggleRun: return QCoreApplication::translate("quartz::ui::BoundLookup", "启动 / 停止");
+    case BoundAction::NextFrame: return QCoreApplication::translate("quartz::ui::BoundLookup", "下一帧");
+    case BoundAction::AckAlarms: return QCoreApplication::translate("quartz::ui::BoundLookup", "确认全部报警");
     }
     return QString();
 }

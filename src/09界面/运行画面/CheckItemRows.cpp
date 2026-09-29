@@ -4,6 +4,7 @@
 #include <algorithm>    // 20260928 ZJH ⑤b P3b：std::min / std::max
 #include <cmath>
 #include <limits>       // 20260928 ZJH ⑤b P3b：缺值的「最差」是无穷大
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -58,7 +59,7 @@ CheckItemRow plainRow(const abi::CheckItem& ci, int i, int nIndex) {
     // 20260929 ZJH P5d：提示项琥珀一态、判定写「提示」——算不出的（NaN）也是提示：它不改结论，写 NG 是说假话
     if (itemWarns(ci)) {
         row.state = CheckRowState::Warn;
-        row.strVerdict = QStringLiteral("提示");
+        row.strVerdict = QCoreApplication::translate("quartz::ui::CheckItemRows", "提示");
     }
     return row;
 }
@@ -176,8 +177,8 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
             CheckItemRow row;
             row.nItemIndex = nFirstOk;
             row.strIndex = QString::number(nIndex++);
-            row.strName = nClean == g.vecIndex.size() ? QStringLiteral("%1（%2 个全部合格）").arg(g.strName).arg(nClean)
-                                                      : QStringLiteral("%1（其余 %2 个合格）").arg(g.strName).arg(nClean);
+            row.strName = nClean == g.vecIndex.size() ? QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（%2 个全部合格）").arg(g.strName).arg(nClean)
+                                                      : QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（其余 %2 个合格）").arg(g.strName).arg(nClean);
             row.strValue = rangeText(g.dLo, g.dHi, ci.strUnit);
             row.strRange = formatRange(ci.dMin, ci.dMax, ci.strUnit);
             row.strVerdict = QStringLiteral("OK");
@@ -225,16 +226,16 @@ QString checkItemSummary(const QVector<abi::CheckItem>& vecItems, const QString&
             lstParts << QStringLiteral("%1 %2 %3").arg(row.strName, row.strValue, row.strVerdict);
             continue;
         }
-        const QString strHead = QStringLiteral("%1（%2 个）").arg(g.strName).arg(g.vecIndex.size());
+        const QString strHead = QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（%2 个）").arg(g.strName).arg(g.vecIndex.size());
         if (g.nWorst < 0) {   // 都合格：实测范围
             // 20260929 ZJH P5d：有提示时带「N 个提示」；全是提示就没有合格范围可写
             if (g.nWarn == 0) lstParts << QStringLiteral("%1%2 OK").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit));
-            else if (g.nOk > g.nWarn) lstParts << QStringLiteral("%1%2 OK，%3 个提示").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit)).arg(g.nWarn);
-            else lstParts << QStringLiteral("%1%2 个提示").arg(strHead).arg(g.nWarn);
+            else if (g.nOk > g.nWarn) lstParts << QCoreApplication::translate("quartz::ui::CheckItemRows", "%1%2 OK，%3 个提示").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit)).arg(g.nWarn);
+            else lstParts << QCoreApplication::translate("quartz::ui::CheckItemRows", "%1%2 个提示").arg(strHead).arg(g.nWarn);
             continue;
         }
         const abi::CheckItem& worst = vecItems[g.nWorst];   // 有不合格：点名最差的那一个
-        lstParts << QStringLiteral("%1最差 %2 %3 NG").arg(strHead, instanceTag(worst), valueText(worst.dValue, worst.strUnit));
+        lstParts << QCoreApplication::translate("quartz::ui::CheckItemRows", "%1最差 %2 %3 NG").arg(strHead, instanceTag(worst), valueText(worst.dValue, worst.strUnit));
     }
     return lstParts.join(QStringLiteral(" · "));
 }
@@ -267,7 +268,7 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
     // 往一行的悬停提示后面续一句
     const auto appendTip = [](CheckItemRow& row, const QString& str) {
         if (str.isEmpty()) return;
-        row.strTip = row.strTip.isEmpty() ? str : row.strTip + QStringLiteral("；") + str;
+        row.strTip = row.strTip.isEmpty() ? str : row.strTip + QCoreApplication::translate("quartz::ui::CheckItemRows", "；") + str;
     };
     // 不是逐个的项自带说明（「空：5 号」「拟合点不足」）也挂到提示上——逐个的行在 checkItemRows 里已经挂过
     for (int r = 0; r < rows.size(); ++r) {
@@ -301,7 +302,7 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
                 lstIn << rows[r].strName;
                 vecDrop[r] = true;
             }
-            if (!lstIn.isEmpty()) row.strTip = QStringLiteral("没量出来：%1").arg(lstIn.join(QStringLiteral("、")));
+            if (!lstIn.isEmpty()) row.strTip = QCoreApplication::translate("quartz::ui::CheckItemRows", "没量出来：%1").arg(lstIn.join(QCoreApplication::translate("quartz::ui::CheckItemRows", "、")));
             vecTail << row;
             continue;
         }
@@ -321,7 +322,7 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
                 const QString& strNote = itemOf(r)->strNote;
                 if (!lstNotes.contains(strNote)) lstNotes << strNote;
             }
-            strInline = lstNotes.join(QStringLiteral("；"));
+            strInline = lstNotes.join(QCoreApplication::translate("quartz::ui::CheckItemRows", "；"));
         } else if (!vecF.isEmpty()) {
             nRep = vecF.first();
             strInline = itemOf(nRep)->strNote;
@@ -336,7 +337,7 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
                 lstIn << rows[r].strName;
                 vecDrop[r] = true;
             }
-            if (!lstIn.isEmpty()) appendTip(rep, QStringLiteral("同一原因收进本行：%1").arg(lstIn.join(QStringLiteral("、"))));
+            if (!lstIn.isEmpty()) appendTip(rep, QCoreApplication::translate("quartz::ui::CheckItemRows", "同一原因收进本行：%1").arg(lstIn.join(QCoreApplication::translate("quartz::ui::CheckItemRows", "、"))));
             continue;
         }
         if (!vecOther.isEmpty()) {   // 只有逐个的 / B：原因挂到第一条不合格行的提示上，不另起行
@@ -345,7 +346,7 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
         }
         // 这个节点一条不合格行都没有：按节点结论分「NG」与中性「说明」
         CheckItemRow row = nodeErrorRows({err}, QString(), 1).first();
-        row.strVerdict = err.bNodeOk ? QStringLiteral("说明") : QStringLiteral("NG");
+        row.strVerdict = err.bNodeOk ? QCoreApplication::translate("quartz::ui::CheckItemRows", "说明") : QStringLiteral("NG");
         row.state = err.bNodeOk ? CheckRowState::Ok : CheckRowState::Ng;
         vecTail << row;
     }
@@ -370,11 +371,11 @@ QVector<CheckItemRow> nodeErrorRows(const QVector<NodeError>& vecErrors, const Q
         row.strIndex = QString::number(nIndex++);
         // 20260914 ZJH 节点名与原因合并进第 1 列：那是表里唯一 Stretch 的一列，放不下会自己省略号收尾。
         // 摆进 ResizeToContents 的列会把列宽撑到上千像素，把「判定」挤出可视区（横向滚动条是永久关的）
-        row.strName = err.strNode + QStringLiteral("：") + err.strError;
+        row.strName = err.strNode + QCoreApplication::translate("quartz::ui::CheckItemRows", "：") + err.strError;
         row.strValue = QStringLiteral("—");             // 没量出来，实测列无值可填
         row.strRange = QStringLiteral("—");             // 失败没有"合格范围"可言，与缺值行同样的破折号
-        row.strVerdict = QStringLiteral("失败");         // 与 NG 分开：NG 是量出来超差，失败是根本没量出来
-        if (err.bNotJudged) row.strVerdict = QStringLiteral("未判");   // 20260927 ZJH ④：判定停用 / 没有判定参与——没判，不是失败
+        row.strVerdict = QCoreApplication::translate("quartz::ui::CheckItemRows", "失败");         // 与 NG 分开：NG 是量出来超差，失败是根本没量出来
+        if (err.bNotJudged) row.strVerdict = QCoreApplication::translate("quartz::ui::CheckItemRows", "未判");   // 20260927 ZJH ④：判定停用 / 没有判定参与——没判，不是失败
         row.state = CheckRowState::Ng;                  // 底色走 NG 那一档，现场一眼看到是红的
         rows.push_back(row);
     }

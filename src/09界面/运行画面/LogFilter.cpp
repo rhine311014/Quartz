@@ -1,13 +1,14 @@
 // 20260915 ZJH M3-T5：日志行筛选（见 LogFilter.h 头注）
 #include "LogFilter.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 QString logLevelFilterName(LogLevelFilter f) {
     switch (f) {
-    case LogLevelFilter::All:       return QStringLiteral("全部");
-    case LogLevelFilter::WarnAndUp: return QStringLiteral("警告及以上");
-    case LogLevelFilter::ErrorOnly: return QStringLiteral("只看错误");
+    case LogLevelFilter::All:       return QCoreApplication::translate("quartz::ui::LogFilter", "全部");
+    case LogLevelFilter::WarnAndUp: return QCoreApplication::translate("quartz::ui::LogFilter", "警告及以上");
+    case LogLevelFilter::ErrorOnly: return QCoreApplication::translate("quartz::ui::LogFilter", "只看错误");
     }
     return QString();
 }

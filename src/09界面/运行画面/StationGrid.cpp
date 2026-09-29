@@ -23,8 +23,8 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     m_pPagerBar = new QWidget(this);
     auto* pPagerLay = new QHBoxLayout(m_pPagerBar);
     pPagerLay->setContentsMargins(4, 0, 4, 0);
-    m_pBtnPrev = new QPushButton(QStringLiteral("◀ 上一页"), m_pPagerBar);
-    m_pBtnNext = new QPushButton(QStringLiteral("下一页 ▶"), m_pPagerBar);
+    m_pBtnPrev = new QPushButton(tr("◀ 上一页"), m_pPagerBar);
+    m_pBtnNext = new QPushButton(tr("下一页 ▶"), m_pPagerBar);
     m_pLblPage = new QLabel(m_pPagerBar);
     m_pLblPage->setTextFormat(Qt::PlainText);
     pPagerLay->addWidget(m_pBtnPrev);

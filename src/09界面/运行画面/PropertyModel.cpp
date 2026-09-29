@@ -6,6 +6,7 @@
 #include "ToolCatalog.h"    // 20260918 ZJH P1：下拉里带上算子的中文名（「预处理（预处理）」读着比裸键名清楚）
 #include "ViewGeometry.h"
 #include "PermGuard.h"      // 20260925 ZJH A2：提交那一刻再核一次身份（第二道闸）
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -19,7 +20,7 @@ namespace quartz::ui {
 // 真提示照旧优先，这里只兜底空的那一批。写成一个纯函数，两处表（编辑器右栏 / 节点设置）共用
 QString fallbackTip(const PropertyRow& row) {
     QStringList lstPart;                                        // 各段先收集，最后用 " · " 串起来
-    lstPart << QStringLiteral("键名 %1").arg(row.strKey);       // 键名永远给：查方案 JSON、对文档都靠它
+    lstPart << QCoreApplication::translate("quartz::ui::PropertyModel", "键名 %1").arg(row.strKey);       // 键名永远给：查方案 JSON、对文档都靠它
     switch (row.type) {
     case abi::ParamType::Int:
     case abi::ParamType::Double: {
@@ -30,19 +31,19 @@ QString fallbackTip(const PropertyRow& row) {
                         : QString::number(v.toDouble(), 'f', std::max(0, row.nDecimals));
         };
         if (row.varMin.isValid() && row.varMax.isValid())        // 两端都声明了才说"范围"，只有一端时说不清楚
-            lstPart << QStringLiteral("范围 %1 ~ %2%3").arg(fmt(row.varMin), fmt(row.varMax), row.strSuffix);
+            lstPart << QCoreApplication::translate("quartz::ui::PropertyModel", "范围 %1 ~ %2%3").arg(fmt(row.varMin), fmt(row.varMax), row.strSuffix);
         if (row.varDefault.isValid())
-            lstPart << QStringLiteral("缺省 %1%2").arg(fmt(row.varDefault), row.strSuffix);
-        if (row.bOddOnly) lstPart << QStringLiteral("只能取奇数");   // 核宽这类参数偶数会被悄悄改掉，必须说
+            lstPart << QCoreApplication::translate("quartz::ui::PropertyModel", "缺省 %1%2").arg(fmt(row.varDefault), row.strSuffix);
+        if (row.bOddOnly) lstPart << QCoreApplication::translate("quartz::ui::PropertyModel", "只能取奇数");   // 核宽这类参数偶数会被悄悄改掉，必须说
         break;
     }
     case abi::ParamType::Enum:
         // 枚举：把可选项列出来。下拉本身已经能看见，但悬停时不用展开就知道有哪几档
-        if (!row.lstEnumText.isEmpty()) lstPart << QStringLiteral("可选 %1").arg(row.lstEnumText.join(QStringLiteral(" / ")));
+        if (!row.lstEnumText.isEmpty()) lstPart << QCoreApplication::translate("quartz::ui::PropertyModel", "可选 %1").arg(row.lstEnumText.join(QStringLiteral(" / ")));
         break;
     case abi::ParamType::Bool:
         if (row.varDefault.isValid())
-            lstPart << QStringLiteral("缺省 %1").arg(row.varDefault.toBool() ? QStringLiteral("是") : QStringLiteral("否"));
+            lstPart << QCoreApplication::translate("quartz::ui::PropertyModel", "缺省 %1").arg(row.varDefault.toBool() ? QCoreApplication::translate("quartz::ui::PropertyModel", "是") : QCoreApplication::translate("quartz::ui::PropertyModel", "否"));
         break;
     default:
         break;   // Text/File/Folder/Button/Roi：范围与缺省都没有意义，只给键名
@@ -157,14 +158,14 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
                 if (other.strName == m_strNode) continue;                       // 不能读自己的输出（那还没算出来）
                 if (!nodeEmitsImage(registry, other.strType)) continue;
                 const QString strKey = other.strName + QStringLiteral(".image");
-                row.lstEnumText << QStringLiteral("%1（%2）").arg(other.strName, ToolCatalog::info(other.strType).strDisplay);
+                row.lstEnumText << QCoreApplication::translate("quartz::ui::PropertyModel", "%1（%2）").arg(other.strName, ToolCatalog::info(other.strType).strDisplay);
                 row.lstEnumValue << strKey;
             }
             // 20260918 ZJH 图像 B 的缺省是**空串**（必须由用户指定，猜一个只会静默算错），所以这一档
             // 要在候选最前面留一个"未指定"：没有它，下拉一打开就默认选中第一个节点，
             // 用户还没做选择就被替他决定了
             if (spec.strKey == QLatin1String("imageFromB")) {
-                row.lstEnumText.prepend(QStringLiteral("（未指定）"));
+                row.lstEnumText.prepend(QCoreApplication::translate("quartz::ui::PropertyModel", "（未指定）"));
                 row.lstEnumValue.prepend(QString());
             }
             // 20260918 ZJH 当前值不在候选里（指向已删的节点、或手工填过一个别的键）也要列出来并选中——
@@ -174,7 +175,7 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
             // 多键的同款处理在 splitMultiKeys 里按键逐个做
             const QString strCur = spec.bMultiKey ? QString() : row.varValue.toString();
             if (!strCur.isEmpty() && !row.lstEnumValue.contains(strCur)) {
-                row.lstEnumText << QStringLiteral("%1（当前值，已不在流程里）").arg(strCur);
+                row.lstEnumText << QCoreApplication::translate("quartz::ui::PropertyModel", "%1（当前值，已不在流程里）").arg(strCur);
                 row.lstEnumValue << strCur;
             }
         }
@@ -206,7 +207,7 @@ bool PropertyModel::commit(vision::Solution& solution, const vision::ToolRegistr
     // 为什么放模型不放面板：模型不是 QWidget，这条能在测试进程里真跑（「操作员提交被拒、值不变」）。
     // 不弹登录框：这里可能在嵌套事件循环里（编辑器失焦触发的提交），弹框容易出事；说一句让用户自己去登
     if (!PermGuard::instance().can(Capability::EditParams)) {
-        if (pErr) *pErr = QStringLiteral("当前身份不能改参数，请重新登录工程师账号");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::PropertyModel", "当前身份不能改参数，请重新登录工程师账号");
         return false;
     }
     // 20260904 ZJH 唯一通路（设计 §6.2）：校验、修正、置脏、通知工位全在 Solution::setParam 里，界面不自己算

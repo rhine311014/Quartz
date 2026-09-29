@@ -9,7 +9,7 @@ namespace quartz::ui {
 
 StationPopOut::StationPopOut(const QString& strStation, const QString& strTriggerText, QWidget* pParent)
     : QWidget(pParent, Qt::Window), m_strStation(strStation) {
-    setWindowTitle(QStringLiteral("%1 · 独立窗口").arg(strStation));
+    setWindowTitle(tr("%1 · 独立窗口").arg(strStation));
     setAttribute(Qt::WA_DeleteOnClose);
     resize(800, 600);
     auto* pLayout = new QVBoxLayout(this);

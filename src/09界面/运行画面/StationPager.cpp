@@ -2,6 +2,7 @@
 #include "StationPager.h"
 
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -26,7 +27,7 @@ QStringList stationsOnPage(const QStringList& lst, int nPage) {
 }
 
 QString pageLabel(int nPage, int nPageCount) {
-    return QStringLiteral("第 %1 / %2 页").arg(nPage + 1).arg(std::max(nPageCount, 1));
+    return QCoreApplication::translate("quartz::ui::StationPager", "第 %1 / %2 页").arg(nPage + 1).arg(std::max(nPageCount, 1));
 }
 
 }
