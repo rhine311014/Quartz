@@ -6,6 +6,7 @@
 #include "PerInstanceFakes.h"   // 20260928 ZJH ⑤b P4：逐个检测的假源 / 假量测（与 TestPerInstanceEngine 共用）
 #include "LocalFlowRunner.h"
 #include "CavityTeach.h"      // 20260928 ZJH ⑤b P6b：穴位示教两条路（临时流程 / 真流程反投影）端到端
+#include "NodeErrors.h"       // 20260929 ZJH 一个根因一行红：显示包 → 带原因的节点表（与运行画面、历史回看同一出处）
 #include <HalconCpp.h>
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -546,7 +547,8 @@ TEST_CASE("⑤b P4 LocalFlowRunner: 按个收区内节点的图；单跑时只�
 //   ③ 写回之后在另一张挪过的图上核对：三个穴都有料、没有穴位外
 namespace {
 // 20260928 ZJH 料盘图：左边一个 L 形定位标（只此一个，定位不会认错），右边一行三个件（与 TestNccMatch 的合成件同款），件距 240；整体平移 (dRow, dCol)
-HalconCpp::HImage trayImage(double dRow, double dCol) {
+// 20260929 ZJH nParts：从左往右只放前几个件（缺料 / 空盘用；缺省满盘 3 个）
+HalconCpp::HImage trayImage(double dRow, double dCol, int nParts = 3) {
     HalconCpp::HImage img;
     img.GenImageConst("byte", 1100, 300);
     img = img.ScaleImage(0.0, 90.0);
@@ -554,7 +556,7 @@ HalconCpp::HImage trayImage(double dRow, double dCol) {
     HalconCpp::HRegion lh; lh.GenRectangle1(180.0 + dRow, 20.0 + dCol, 200.0 + dRow, 120.0 + dCol);   // L 的横
     img = img.PaintRegion(lv, 220.0, "fill");
     img = img.PaintRegion(lh, 220.0, "fill");
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < nParts; ++k) {
         const double r = dRow, c = dCol + 200.0 + 240.0 * k;   // 第 k 个件的偏移
         HalconCpp::HRegion rect; rect.GenRectangle1(90.0 + r, 80.0 + c, 150.0 + r, 160.0 + c);
         HalconCpp::HRegion bar;  bar.GenRectangle1(112.0 + r, 95.0 + c, 118.0 + r, 145.0 + c);
@@ -657,6 +659,71 @@ TEST_CASE("⑤b P6b LocalFlowRunner: 穴位示教——参考图临时流程找�
     res = r.runSync(qVerify);
     REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
     CHECK(cavityVerifyOf(res.scalars, QStringLiteral("找件")) == QStringLiteral("3 个穴 3 个有料，0 个穴位外"));
+}
+
+// 20260929 ZJH 一个根因一行红（⑤b 验收改进项；验收记录 §6「空图：检查项表恰 1 行红」当时字面没达到）：走与运行画面同一条链——
+// 执行器跑流程 → 显示包 → nodeErrorsOf → checkTableRows（检查项表与历史回看的唯一出行入口）。现场同验收：定位找到 L 形标、找件是灰度匹配·穴位模式。
+// 满盘 0 行红；缺 3 号 1 行红（有料穴数，不提「未找到」）；空盘原先三行红（分数缺值、有料穴数 0、「找件：未找到——失败」），
+// 现在恰好一行：有料穴数带着「未找到」，分数收进这一行。判定照旧：满盘合格，缺料 / 空盘不合格（只改显示）
+TEST_CASE("一个根因一行红 LocalFlowRunner: 满盘 0 行红、缺一穴 1 行红、空盘恰好 1 行红（有料穴数带着「未找到」）；判定照旧") {
+    ToolRegistry& registry = reg();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRef = dir.path() + QStringLiteral("/ref.png");
+    trayImage(0.0, 0.0).WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20260929 ZJH 源 → 定位（只找 L 形标，出 base）→ 找件（穴位模式：三个穴 = 参考图上三个件的位置）→ 判定（缺省：各节点 ok 相与，不出检查项）
+    Flow flow;
+    FlowNode src; src.strName = QStringLiteral("源"); src.strType = QStringLiteral("ImageSource");
+    src.params.set("source", QStringLiteral("camera"));
+    FlowNode loc; loc.strName = QStringLiteral("定位"); loc.strType = QStringLiteral("NccMatch");
+    loc.params.set("refImage", strRef);
+    loc.params.set("modelRoi", roiBox(50.0, 10.0, 210.0, 130.0));   // 只框 L 形标
+    loc.params.set("numMatches", 1);
+    loc.params.set("imageFrom", QStringLiteral("源.image"));
+    FlowNode me; me.strName = QStringLiteral("找件"); me.strType = QStringLiteral("NccMatch");
+    me.params.set("refImage", strRef);
+    me.params.set("modelRoi", roiBox(60.0, 260.0, 170.0, 380.0));   // 框第 0 个件：模型中心 (115, 320)
+    me.params.set("numMatches", 4);                                  // 穴位数 + 1（同示教写回）
+    me.params.set("cavities", QStringLiteral(R"js([{"r":115,"c":320},{"r":115,"c":560},{"r":115,"c":800}])js"));   // 参考系：件距 240
+    me.params.set("imageFrom", QStringLiteral("源.image"));
+    FlowNode jd; jd.strName = QStringLiteral("判定"); jd.strType = QStringLiteral("Judge");
+    flow.nodes = {src, loc, me, jd};
+    FlowEdge e1; e1.strFrom = QStringLiteral("源"); e1.strTo = QStringLiteral("定位");
+    FlowEdge e2; e2.strFrom = QStringLiteral("定位"); e2.strTo = QStringLiteral("找件");
+    FlowEdge e3; e3.strFrom = QStringLiteral("找件"); e3.strTo = QStringLiteral("判定");
+    flow.edges = {e1, e2, e3};
+    LocalFlowRunner r(registry);
+    // 20260929 ZJH 跑一张挪过 (-8, 20)、放了 nParts 个件的料盘；按运行画面的出行规则出表，返回不合格的行与工位结论
+    const auto runTray = [&](int nParts, QVector<CheckItemRow>* pRed) {
+        LocalRunRequest q;
+        q.flow = flow;
+        q.strStation = QStringLiteral("工位1");
+        q.pFrame = frameWith(trayImage(-8.0, 20.0, nParts));
+        const LocalRunResult res = r.runSync(q);
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        REQUIRE(res.view.pDisplay);
+        pRed->clear();
+        for (const CheckItemRow& row : checkTableRows(res.view.pDisplay->items, nodeErrorsOf(res.view.pDisplay.get()), QString())) {
+            if (row.state != CheckRowState::Ok) pRed->push_back(row);   // 红底 = NG / 缺值 / 失败
+        }
+        return res.view.bOk;
+    };
+    QVector<CheckItemRow> vecRed;
+    // 满盘：三穴都有料——一行红都没有，判定合格
+    CHECK(runTray(3, &vecRed));
+    CHECK(vecRed.isEmpty());
+    // 缺 3 号：一行红（有料穴数），与「未找到」无关
+    CHECK_FALSE(runTray(2, &vecRed));
+    REQUIRE(vecRed.size() == 1);
+    CHECK(vecRed[0].strName.startsWith(QStringLiteral("有料穴数")));
+    CHECK_FALSE(vecRed[0].strName.contains(QStringLiteral("未找到")));
+    // 空盘：恰好一行红——有料穴数带着「未找到」；分数（缺值）收进这一行，节点原因不另起「失败」行
+    CHECK_FALSE(runTray(0, &vecRed));
+    REQUIRE(vecRed.size() == 1);
+    CHECK(vecRed[0].strName.startsWith(QStringLiteral("有料穴数")));
+    CHECK(vecRed[0].strName.contains(QStringLiteral("未找到")));
+    CHECK(vecRed[0].strVerdict != QStringLiteral("失败"));
+    CHECK(vecRed[0].strTip.contains(QStringLiteral("同一原因收进本行：分数")));
 }
 
 // 20260929 ZJH ③ 修复（SEND-PARTNO，先红后绿）：试跑用的是预览帧，件号是别人的（文件回放工位带着最后一个回放计数）——

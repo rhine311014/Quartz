@@ -82,10 +82,10 @@ void CheckItemTable::setNodeFilter(const QString& strNode) {
 void CheckItemTable::rebuild() {
     // 20260907 ZJH 唯一的格式化入口：序号/范围/缺值破折号这些格式规则全在 checkItemRows()（Task 2），本类
     // 只管拿到手的五列文本往表格里摆、按 state 上色，不再自己拼数值字符串（这是与旧版检查项表的关键差异）
-    QVector<CheckItemRow> vecRows = checkItemRows(m_vecItems, m_strNodeFilter);
     // 20260914 ZJH M0-T2（U-07）：失败节点行接在检查项之后，序号从检查项行数 +1 continue，两段不重号。
     // 摆在后面而不是前面：检查项是操作员每一轮都要读的正常内容，失败是异常追加项，不该把正常内容顶下去
-    vecRows += nodeErrorRows(m_vecNodeErrors, m_strNodeFilter, static_cast<int>(vecRows.size()) + 1);
+    // 20260929 ZJH 一个根因一行红：两段合成改由 checkTableRows 一处出（跑成了的节点原因挂到它解释的那一行、连带的缺值项收进同一行）
+    QVector<CheckItemRow> vecRows = checkTableRows(m_vecItems, m_vecNodeErrors, m_strNodeFilter);
     m_vecRows = vecRows;   // 20260915 ZJH M8-T2：留一份，双击时按行号找回检查项
     const ThemeTokens& t = Theme::instance().tokens();
 
@@ -134,7 +134,12 @@ void CheckItemTable::rebuild() {
         setCell(i, 0, row.strIndex, brushBg);
         setCell(i, 1, row.strName, brushBg);
         // 20260928 ZJH ⑤b P3b：引擎给没跑成的个补的 NaN 项，提示里补一句这一个为什么没量（「#3 宽度：量不到边对」）
-        if (!row.strTip.isEmpty()) m_pTable->item(i, 1)->setToolTip(row.strName + QStringLiteral("：") + row.strTip);
+        // 20260929 ZJH 一个根因一行红：每次都写（空也写）——单元格是复用的，原先只在有提示时写，上一轮那行的提示会留在换了内容的行上；
+        // 节点行（下标 -1）的全文就在名字里，省略号截掉的部分悬停看全
+        QString strCellTip;
+        if (!row.strTip.isEmpty()) strCellTip = row.strName + QStringLiteral("：") + row.strTip;
+        else if (row.nItemIndex < 0) strCellTip = row.strName;
+        m_pTable->item(i, 1)->setToolTip(strCellTip);
         setCell(i, 2, row.strValue, brushBg);
         setCell(i, 3, row.strRange, brushBg);
         setCell(i, 4, row.strVerdict, brushBg);

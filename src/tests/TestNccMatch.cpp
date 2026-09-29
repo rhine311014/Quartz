@@ -4,6 +4,7 @@
 // (3) 第一次 applyParams 不算一次点击：盘上有模型就直接装，不重训——参考图文件被删了也照样能开机
 #include <doctest/doctest.h>
 #include "BaseTransform.h"   // 20260928 ZJH ⑤a P5：homFromTuple
+#include "CheckItemRows.h"   // 20260929 ZJH 一个根因一行红：真算子空盘的输出接检查项表出行规则
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PluginHost.h"
@@ -432,7 +433,7 @@ TEST_CASE("⑤b P5b 灰度匹配·穴位: 按穴对齐、空穴留位、两项�
         CHECK(rig.n("outside") == 1);
         CHECK_FALSE(rig.b("ok"));
     }
-    SUBCASE("整盘往右挪 150：穴位跟着输入基准走就还是三穴都有料（不跟的话三件都离穴 150、超出容差）") {
+    SUBCASE("整盘往右挪 150：穴位跟着输入基准走就还是三穴都有料（不跟的话左两件离右邻穴只有 90、被收进 2、3 号穴，1 号穴空、最右一件在穴位外）") {
         Rig rig(scene({0.0, 240.0, 480.0}, 150.0), "灰度匹配");
         HHomMat2D hoShift;
         hoShift.HomMat2dIdentity();
@@ -452,6 +453,37 @@ TEST_CASE("⑤b P5b 灰度匹配·穴位: 按穴对齐、空穴留位、两项�
         CHECK_FALSE(rig.b("found"));
         CHECK_FALSE(rig.b("ok"));
         CHECK_FALSE(rig.table.hasFrameMat(QStringLiteral("灰度匹配.base")));
+        // 20260929 ZJH 一个根因一行红（先红后绿）：分数缺值带上与节点提示同一句「未找到」——检查项表据此把它收进「有料穴数」那一行；
+        // 接上检查项表：空盘恰好 1 行红（原先：分数缺值、有料穴数 0、「灰度匹配：未找到——失败」三行）
+        QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+        REQUIRE(items.size() == 3);
+        CHECK(items[0].strName == QStringLiteral("分数"));
+        CHECK(items[0].strNote.startsWith(QStringLiteral("未找到（minScore=")));
+        CHECK(rig.ctx.strError.contains(items[0].strNote));
+        for (CheckItem& it : items) it.strNode = QStringLiteral("灰度匹配");   // 工位线程打包时填节点名
+        quartz::ui::NodeError err;
+        err.strNode = QStringLiteral("灰度匹配");
+        err.strError = rig.ctx.strError;
+        err.status = ToolStatus::Ok;
+        err.bNodeOk = rig.b("ok");
+        const auto rows = quartz::ui::checkTableRows(items, {err}, QString());
+        int nRed = 0;
+        for (const auto& r : rows) nRed += r.state != quartz::ui::CheckRowState::Ok ? 1 : 0;
+        CHECK(nRed == 1);
+        REQUIRE_FALSE(rows.isEmpty());
+        CHECK(rows[0].strName.startsWith(QStringLiteral("有料穴数")));
+        CHECK(rows[0].strName.contains(QStringLiteral("未找到")));
+    }
+    SUBCASE("找到了、但全在穴位外（两件都在 3 号穴右边 140 以上）：分数缺值的说明是它自己那一句，不是「未找到」") {
+        Rig rig(scene({620.0, 860.0}, 0.0), "灰度匹配");   // 模型区中心 740、980：离 3 号穴（600）140、380，都超出容差 120
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.n("filled") == 0);
+        CHECK(rig.n("outside") == 2);
+        const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+        REQUIRE(items.size() == 3);
+        CHECK(std::isnan(items[0].dValue));
+        CHECK(items[0].strNote == QStringLiteral("穴位里一个件都没有，没有分数可评"));
+        CHECK_FALSE(rig.ctx.strError.contains(QStringLiteral("未找到")));
     }
 }
 

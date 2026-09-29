@@ -428,6 +428,36 @@ TEST_CASE("⑤b P5b 形状匹配·穴位: 九个逐个列表都按穴对齐、�
     for (const CheckItem& it : items) lstNames << it.strName;
     REQUIRE(lstNames == QStringList{QStringLiteral("分数"), QStringLiteral("有料穴数"), QStringLiteral("穴位外")});   // 不出「个数」
     CHECK(items[1].strNote == QStringLiteral("空：4 号"));
+    CHECK(items[0].strNote.isEmpty());   // 分数不是缺值：不带说明
+    // 20260929 ZJH 一个根因一行红（先红后绿）：空盘时分数缺值带上与节点提示同一句「未找到」（检查项表据此收进「有料穴数」那一行）
+    {
+        const HImage img = threeParts();
+        HImage blank;
+        blank.GenImageConst("byte", img.Width(), img.Height());
+        Rig rigBlank(blank.ScaleImage(0.0, 90.0));
+        REQUIRE(pTool->run(rigBlank.ctx) == ToolStatus::Ok);
+        const QVector<CheckItem> itBlank = checkItemsFromList(rigBlank.lst("items"));
+        REQUIRE(itBlank.size() == 3);
+        CHECK(std::isnan(itBlank[0].dValue));
+        CHECK(itBlank[0].strNote.startsWith(QStringLiteral("未找到（minScore=")));
+        CHECK(rigBlank.ctx.strError.contains(itBlank[0].strNote));
+    }
+    // 20260929 ZJH 一个根因一行红：找到了、但全在穴位外（只示教那个空穴：单穴容差 = 模型区短边一半 40，三件都离它 150 以上）——
+    // 分数缺值的说明是它自己那一句，不是「未找到」
+    {
+        ps.set("cavities", QString::fromUtf8(QJsonDocument(QJsonArray{QJsonObject{{"r", rows[2].toDouble()}, {"c", cols[1].toDouble()}}})
+                                                 .toJson(QJsonDocument::Compact)));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rigOut(threeParts());
+        REQUIRE(pTool->run(rigOut.ctx) == ToolStatus::Ok);
+        CHECK(rigOut.n("filled") == 0);
+        CHECK(rigOut.n("outside") == 3);
+        const QVector<CheckItem> itOut = checkItemsFromList(rigOut.lst("items"));
+        REQUIRE(itOut.size() == 3);
+        CHECK(std::isnan(itOut[0].dValue));
+        CHECK(itOut[0].strNote == QStringLiteral("穴位里一个件都没有，没有分数可评"));
+        CHECK_FALSE(rigOut.ctx.strError.contains(QStringLiteral("未找到")));
+    }
     // 去掉空穴：三穴都有料，通过
     ps.set("cavities", cavJson(false));
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
