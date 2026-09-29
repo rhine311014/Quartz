@@ -32,6 +32,7 @@
 
 ### 3. 另立 / 进行中（不在本任务）
 - GL 显示引擎（`src/09界面/图像视图/ImagePyramid.cpp`）只认 8 位像素，16 位帧在 GL 视图下清成底色——用户 09-29 已把芯片 task_8a99eb95 开成**另一个本地会话**在做，不在本工作树
+  （20260929 ZJH 那个会话补注：已做完并开 **PR #8**，未合并；见文末「GL 引擎显示 16 位图」一节）
 
 ### 4. 下次会话第一步
 1. `git fetch`，`git status`：本分支应与 origin/main 一致（或只差 main 后来的提交）；工作区干净。
@@ -353,16 +354,22 @@ A8（底栏运行时长内存、P95、搜索、程序图标等小项）；B 档 
 
 ## GL 引擎显示 16 位图（2026-09-29，分支 `claude/hopeful-dhawan-ed0e6f`）——署名追加，不改上面各线的交接
 
-> 保存时间: 2026-09-29 09:36
-> 触发原因: 里程碑——任务卡「GL 显示引擎只认 8 位」做完、闸门通过；用户 09-29 09:47 同意提交，本节随该提交入库（**未推送、未合并**）
+> 保存时间: 2026-09-29 10:12
+> 触发原因: 用户 09-29 09:48「两个都做」——实机冒烟做完、同步 main 后从零验证通过，已推送并开 **PR #8**（本节随 PR 一起入库；**未合并**，合并等用户点头）
 
-1. **任务主题**：GL 视图（`src/09界面/图像视图/`）显示 16 位及其它非 byte 图。16 位图主任务（存图 PNG、浓淡 / 读码 / 表面纹理、TestUint2Guard）在
-   `worktree-ui-template-wizard`（未合入 main）；本分支基于 main `338de79`，图像视图文件两边逐字相同，改动独立，合并时只有 DEVLOG 顶部 / HANDOFF 末尾冲突。
+1. **任务主题**：GL 视图（`src/09界面/图像视图/`）显示 16 位及其它非 byte 图。16 位图主任务（存图 PNG、浓淡 / 读码 / 表面纹理、TestUint2Guard）
+   已随 PR #7 合进 main；本分支起于 main `338de79`，提交 `5c32ab4` 后同步 main（合并 `8bde2b5`，源码无交叠，只 DEVLOG 顶部冲突）。
 2. **已完成**（用户 09-29 确认方案 A 后连续执行）：`ImagePyramid` 按像素类型备 8 位显示层（byte 零拷贝 / 数值类型 scale_image_max / int1 先转 int2 / 语义类型拒绝并点名），
    原图另存供读数（`GetGrayval`，出参 double）；`GlImageView` 读数信号第三参 `nGray` → `bOnImage`、值写法共用 `pixelValueText`；`ViewToolBar` 接线。
    口径实测：HalconView（disp_obj）画面与 scale_image_max 逐像素相同、常数图都 128；20 MP uint2 转换中位 7.0 ms。
    闸门：全目标构建 0 / 0；全量 **1397 例 0 失败**（断言 30745）；变异 6 条全红。细节见设计稿 `2026-09-13-quartz-h1-gl-image-view-design.md` §13 与 DEVLOG 09-29。
-3. **未完成**：推送 / 合并（每次都问用户）；没做实机冒烟——`view/engine` 存在注册表 UserScope、与现场程序共用，切 gl 前先问用户。
-4. **不在本次范围**：150 MP 级 16 位实况（约 50 ms/帧，要接 HC2 DisplayWorker）；real 含 NaN 未特判；宿主接口 `src/11宿主/HostImage.cpp` 仍只认 8 位（给上位机的原像素出口，转 8 位会丢数据）。
-5. **下次会话**：`git log --oneline -3`，最上面应是本切片的提交 `fix(GL 视图): 16 位等非 byte 图能显示…`；推送 / 开 PR 等用户定。
-   要实机看效果，征得用户同意后把 `view/engine` 设为 `gl`、用 16 位图集（如 `smd_capacitors_*`）回放。
+   **实机冒烟**（用户同意）：本工作树构建 + 探针方案（图像源读 smd_capacitors_01..04 → 判定），`view/engine` 分别 gl / halcon 各跑约 20 s 截图、都干净退出；
+   两个引擎画面一致（灰度分位数相差 1～2 级；HalconView 1:1 吸附、GL 铺满格子是既有差异）；日志「底图无法显示」0 条、[ERROR] 0 条；注册表只动 run/autoStart 与 view/engine、跑完还原，前后导出逐字一致。
+   **从零验证**（`8bde2b5`，`git archive` 1239 个文件）：全目标构建 0 / 0 → 全量 **1531 例 0 失败**（断言 33951）→ 节点健康 PASS。
+   **PR #8** https://github.com/rhine311014/Quartz/pull/8 （MERGEABLE / CLEAN，仓库无 CI）。
+3. **未完成**：合并 PR #8（等用户点头）。
+4. **不在本次范围**：150 MP 级 16 位实况（约 50 ms/帧，要接 HC2 DisplayWorker）；real 含 NaN 未特判；宿主接口 `src/11宿主/HostImage.cpp` 仍只认 8 位（给上位机的原像素出口，转 8 位会丢数据）；
+   GL 读数条 `ViewToolBar` 未接入任何界面（读数改动当前不可见，HalconView 工位格同样没有读数）。
+5. **过程发现（已开任务卡，未修）**：`scripts/shot_setup.ps1` 用 `New-Item -Force` 建已存在的注册表键——实测会清空键下全部值与子键，夹具每跑一次都可能抹掉用户同键下的其它设置；
+   另：工具默认沙箱里起的 GUI 无窗口、不落日志，实机验证要关沙箱（先征得用户同意）。
+6. **下次会话**：`gh pr view 8 --json state`；已合并则本分支快进到 origin/main。
