@@ -60,7 +60,7 @@ const QVector<abi::ParamSpec>& ScratchLinesParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, const char* szUnit, const char* szTip) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, 1e9);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 2; s.strSuffix = QLatin1String(szUnit); s.strTip = QString::fromUtf8(szTip);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 2; s.strSuffix = QString::fromUtf8(szUnit); s.strTip = QString::fromUtf8(szTip);
             return s;
         };
         v.push_back(judge("countMax", "条数上限", "条", "0 = 一条划痕都不许有"));

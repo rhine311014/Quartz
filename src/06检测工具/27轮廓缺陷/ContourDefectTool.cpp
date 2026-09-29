@@ -340,7 +340,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             it.strName = strName;
             it.strSource = abi::ResultTable::keyOf(ctx.strNode, QLatin1String(szField));
             it.dValue = dValue; it.dMin = -1e9; it.dMax = dMax;
-            it.strUnit = QLatin1String(szUnit); it.bOk = bItemOk;
+            it.strUnit = QString::fromUtf8(szUnit);   /* 20260930 ZJH P6g 前置修复：「个」按 UTF-8 转 */ it.bOk = bItemOk;
             items.push_back(it);
         };
         addItem(QStringLiteral("毛刺高度"), "maxOutward", dMaxOut, m_params.outwardMax(), "px", bOutOk);

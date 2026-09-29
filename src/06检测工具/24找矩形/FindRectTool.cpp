@@ -142,7 +142,7 @@ abi::ToolStatus FindRectTool::run(abi::ToolContext& ctx) {
             it.strName = strName;
             it.strSource = abi::ResultTable::keyOf(ctx.strNode, QLatin1String(szField));
             it.dValue = dValue; it.dMin = dLo; it.dMax = dHi;
-            it.strUnit = QLatin1String(szUnit); it.bOk = bItemOk;
+            it.strUnit = QString::fromUtf8(szUnit);   /* 20260930 ZJH P6g 前置修复：按 UTF-8 转 */ it.bOk = bItemOk;
             items.push_back(it);
         };
         addItem(QStringLiteral("边长1"), "length1", dEdge1, m_params.widthMin(), m_params.widthMax(), "px", bW);

@@ -46,7 +46,7 @@ const QVector<abi::ParamSpec>& ImageQualityParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, const char* szUnit, double dDef, const char* szTip) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, dDef);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QLatin1String(szUnit);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QString::fromUtf8(szUnit);   // 20260930 ZJH P6g 前置修复：按 UTF-8 转
             s.strTip = QString::fromUtf8(szTip);
             return s;
         };

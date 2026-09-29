@@ -2,6 +2,17 @@
 
 ## [2026-09-30]
 
+### 03:15 - 修单位乱码（°/个/条）
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/23找椭圆/FindEllipseParams.cpp`, `src/06检测工具/23找椭圆/FindEllipseTool.cpp`, `src/06检测工具/24找矩形/FindRectTool.cpp`,
+  `src/06检测工具/27轮廓缺陷/ContourDefectParams.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`, `src/06检测工具/29差分比对/VariationCompareParams.cpp`, `src/06检测工具/29差分比对/VariationCompareTool.cpp`,
+  `src/06检测工具/30成像质量/ImageQualityParams.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.cpp`, `src/tests/TestFieldDecl.cpp`, `src/tests/TestContourDefect.cpp`
+- **修改类型**: 修改（Bug 修复，先红后绿）
+- **修改内容**: P6g 摸底时查出的现存缺陷（与翻译无关，中文界面同样中招）：插件把单位 / 后缀的 `const char*` 用 `QLatin1String` 转，UTF-8 的「°」「个」「条」成了「Â°」「ä¸ª」「æ¡」——
+  三个匹配 / 位置修正 / 找椭圆的角度单位、轮廓缺陷 / 划痕 / 差分比对的个数后缀与检查项单位都在界面上显示乱码。十处改成 `QString::fromUtf8`。
+  闸门：先红（TestFieldDecl 新例遍历 41 个算子的字段单位与参数后缀，12 处乱码 + 没见到「°」；轮廓缺陷「缺陷个数」单位 ≠「个」）→ 绿；
+  变异 3 条全红（字段单位构造糖 / 轮廓缺陷检查项单位 / 划痕后缀回 Latin-1，插件 DLL 单独编）；全目标构建 0 错误 0 警告；全量 1658 例 0 失败（37485 断言，4 例跳过：3 例按环境、1 例是只在导出时显式跑的 P6g 导出用例）；节点健康 PASS
+- **关联功能**: 检测工具 / 结果字段 / 检查项
+
 ### 02:36 - 应用与其余界面迁英文（P6f）
 - **修改文件**: `src/09界面/{设备页,系统页,标定页,主从,登录}/` 下各文件，`src/10应用/`（main / LinkAssembler / SolutionAssembler / TrialCommAdapter / DeviceIoHooks / CommLinkTransport / 存储四个），
   `src/07适配层/`（TrialComm / AlarmCenter / BatchRunner / DiagBundle / I18n / ImageReducer / ImageSet / LocalFlowRunner / LocalRunHint），`src/08权限/`（Role.h / PermGuard / Capability / PasswordPolicy / UserStore），

@@ -56,7 +56,7 @@ const QVector<abi::ParamSpec>& FindEllipseParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, double dDef, const char* szSuffix) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, dDef);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QLatin1String(szSuffix);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QString::fromUtf8(szSuffix);   // 20260930 ZJH P6g 前置修复：按 UTF-8 转
             return s;
         };
         v.push_back(judge("radius1Min", "长半轴下限", -1e9, "px"));

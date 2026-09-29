@@ -62,7 +62,7 @@ inline abi::FieldDesc field(const char* szName, const char* szDisplay, int nType
     f.strName = QLatin1String(szName);
     f.strDisplay = QString::fromUtf8(szDisplay);
     f.nType = nType;
-    f.strUnit = QLatin1String(szUnit);
+    f.strUnit = QString::fromUtf8(szUnit);   // 20260930 ZJH P6g 前置修复：单位里有「°」「个」，按 UTF-8 转（原来 Latin-1 转成乱码）
     f.bMultiRow = bMulti;
     return f;
 }
