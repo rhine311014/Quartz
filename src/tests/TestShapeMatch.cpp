@@ -284,7 +284,9 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 20260921 ZJH 同上那一轮：edgeLow / edgeHigh / keepLongest / templateSmooth / minSize 五项
     // 从 Hidden 放回专家档（它们和颗粒度是同一条流水线上的），minContourLen 则升去现场档，
     // 专家 12 → 16
-    CHECK(nExpert == 16);  // 原 12 + 放回的 5（edgeLow edgeHigh keepLongest templateSmooth minSize）− 升去现场档的 1（minContourLen）
+    // 20260928 ZJH ⑤b：专家档 16 → 17，加「逐个检测」perInstance（引擎读的键，不进建模摘要 buildInputsJson，老资产不重训；
+    // 放专家档不放现场档：现场档是用户 09-17 精选的，Ruling ⑤b-u）
+    CHECK(nExpert == 17);  // 原 12 + 放回的 5（edgeLow edgeHigh keepLongest templateSmooth minSize）− 升去现场档的 1（minContourLen）+ perInstance
     CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;

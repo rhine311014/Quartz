@@ -49,6 +49,14 @@ QString itemsJson(const QVector<abi::CheckItem>& items) {
         if (!abi::CheckItem::unlimited(it.dMax)) o.insert(QStringLiteral("hi"), numOrNull(it.dMax));
         if (!it.strUnit.isEmpty()) o.insert(QStringLiteral("u"), it.strUnit);
         o.insert(QStringLiteral("ok"), it.bOk ? 1 : 0);
+        // 20260928 ZJH ⑤b R13 逐个检测：只在有值时写（不是逐个的项与今天逐字相同，加法式改动不升 schema，同 ④ 加 skips 列的立场）。
+        // k = 第几个（1 起，与界面、导出同一记法）；cv = 序号是穴位号；nt = 这一个为什么没量（引擎补的占位项）；
+        // r / c = 这一个的位置（事后对得回是料盘上哪一件）。位置只为认件、不是测量值，保留一位小数省地方（N 个 × 每项两个数）
+        if (it.nInstance >= 0) o.insert(QStringLiteral("k"), it.nInstance + 1);
+        if (it.bCavity) o.insert(QStringLiteral("cv"), 1);
+        if (!it.strNote.isEmpty()) o.insert(QStringLiteral("nt"), it.strNote);
+        if (std::isfinite(it.dInstRow)) o.insert(QStringLiteral("r"), std::round(it.dInstRow * 10.0) / 10.0);
+        if (std::isfinite(it.dInstCol)) o.insert(QStringLiteral("c"), std::round(it.dInstCol * 10.0) / 10.0);
         arr.append(o);
     }
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
@@ -73,10 +81,12 @@ QString failsJson(const QVector<vision::NodeBrief>& nodes) {
 // 20260928 ZJH ④ 条件跳过（用户 09-27「跳过状态必须纳入审计」）：这一件**不适用**（条件没放行）的节点 → 行内 JSON
 // [{"n":节点,"e":原因（哪个条件、读到什么）}]，逐件留痕「第 N 件的某项检查没做、为什么」。没有写 NULL。
 // 只记不适用（Ruling ④-h）：停用是配置状态，审计里有「停用 / 启用」那一条，逐行重复只占地方
+// 20260928 ZJH ⑤b R6：「没有可测」（逐个检测的源这一件一个都没有）也随件变，一并记；判据与无头统计共用 skipIsPerPart。
+// 原因串自带开头词（「不适用：…」/「没有可测：…」），两种不另加键区分
 QString skipsJson(const QVector<vision::NodeBrief>& nodes) {
     QJsonArray arr;
     for (const vision::NodeBrief& n : nodes) {
-        if (n.status != abi::ToolStatus::Skipped || n.skipReason != vision::SkipReason::Branch) continue;
+        if (n.status != abi::ToolStatus::Skipped || !vision::skipIsPerPart(n.skipReason)) continue;
         QJsonObject o;
         o.insert(QStringLiteral("n"), n.strNode);
         if (!n.strError.isEmpty()) o.insert(QStringLiteral("e"), n.strError);
@@ -357,7 +367,7 @@ public:
         q.bindValue(14, static_cast<int>(r.imageState));
         q.bindValue(15, nullableText(itemsJson(r.items)));
         q.bindValue(16, nullableText(failsJson(r.nodes)));
-        q.bindValue(17, nullableText(skipsJson(r.nodes)));   // 20260928 ZJH ④：不适用的节点（逐件留痕）
+        q.bindValue(17, nullableText(skipsJson(r.nodes)));   // 20260928 ZJH ④：不适用的节点（逐件留痕）；⑤b 起连「没有可测」一并记
         if (!q.exec()) {
             *pErr = QStringLiteral("插行失败（%1 / 序号 %2）：%3").arg(r.strStation).arg(r.nRunSeq).arg(q.lastError().text());
             return false;

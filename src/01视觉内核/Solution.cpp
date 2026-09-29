@@ -2,6 +2,7 @@
 #include "Audit.h"   // 20260915 ZJH M8-T1：setParam / replaceFlow 记审计（谁把什么从 A 改成 B）
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝
 #include "FlowDiff.h"     // 20260927 ZJH ④：replaceFlow 审计写逐项差异
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：穴位改动的审计摘要
 #include "Paths.h"
 #include <QDir>
 #include <QFile>
@@ -130,7 +131,13 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     // 存盘时 extractRecipe 会跳过仍带标记的节点，缺省值不会被当成"这份配方的设定"写回去
     pNode->extra.remove(QStringLiteral("recipeUnset"));
     // 20260915 ZJH M8-T1：审计——谁在何时把哪个参数从 A 改成 B（用户名由 Audit 上下文补）。记的是修正后的值
-    foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), varOld.toString(), params.value(strKey).toString());
+    // 20260928 ZJH ⑤b P6（R11）：穴位是一整段 JSON，照原样记看不懂——记摘要「6 个穴」→「5 个穴（删 3 号）」
+    if (strKey == QLatin1String("cavities")) {
+        const CavityChange chg = cavityChangeSummary(varOld.toString(), params.value(strKey).toString());
+        foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), chg.strFrom, chg.strTo);
+    } else {
+        foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), varOld.toString(), params.value(strKey).toString());
+    }
     if (m_paramChanged) m_paramChanged(strStation, strNode, strKey, params.value(strKey));   // 回调拿到的是修正后的值
     return true;
 }

@@ -519,7 +519,9 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     const PartStampFn partStamp = m_partStamp;
     if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp](const RawFrame& raw) {
             QString strBuildErr;
-            const quint64 nPartNo = partStamp ? partStamp(strCamera) : 0;
+            // 20260929 ZJH ③ 复查顺带核实：非从机（没装盖章）传 RawFrame 自带的件号——原来传 0，buildFrame 拿参数无条件覆盖，
+            // 模拟相机按文件夹回放的件号（1 起、一张图一件）自 HC9 起全被清成 0。从机照旧只认发号器（没对齐时 0 = 未知）
+            const quint64 nPartNo = partStamp ? partStamp(strCamera) : raw.nPartNo;
             abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strCamera, source, &strBuildErr, nPartNo);
             if (!p) return;
             for (const FanoutTarget& target : vecTargets) target.pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧

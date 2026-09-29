@@ -211,3 +211,136 @@ TEST_CASE("SpcStore: 判异信号只在未命中→命中的跳变时发一次")
     }
     CHECK(spy.count() == 2);
 }
+
+// ============================================================================
+// 20260928 ZJH ⑤b P7（R13 + Ruling ⑤b-aa）：穴位模式按穴分序列；变长逐个（#k 会换号）合并；点带记录号（同一件同号）；判异键带穴位
+// ============================================================================
+namespace {
+// 20260928 ZJH 一件 N 个样本：vecVals[k] 是第 k 个（NaN = 空穴不出项，模拟引擎对空穴不补项）；bCavity 真 = 穴位模式
+RecordView makeInstRecord(const QVector<double>& vecVals, bool bCavity) {
+    auto pPack = std::make_shared<quartz::vision::DisplayPack>();
+    for (int k = 0; k < vecVals.size(); ++k) {
+        if (std::isnan(vecVals[k])) continue;
+        quartz::abi::CheckItem item;
+        item.strNode = kKey.strNode;
+        item.strName = kKey.strItem;
+        item.dValue = vecVals[k];
+        item.dMin = 9.0;
+        item.dMax = 11.0;
+        item.bOk = quartz::abi::CheckItem::inRange(item.dValue, 9.0, 11.0);
+        item.nInstance = k;
+        item.bCavity = bCavity;
+        pPack->items.push_back(item);
+    }
+    RecordView v;
+    v.strStation = kKey.strStation;
+    v.pDisplay = pPack;
+    return v;
+}
+SpcKey cavKey(int nCavity) { return SpcKey{kKey.strStation, kKey.strNode, kKey.strItem, nCavity}; }
+}   // namespace
+
+TEST_CASE("⑤b P7 SpcStore: 穴位模式每穴一条序列、按穴位号列出；变长逐个与普通项合并；点带记录号") {
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    SUBCASE("穴位模式：每穴一条，空穴那件那穴没有点") {
+        SpcStore store(50, 2000);
+        store.onRecord(makeInstRecord({dNan, 10.2, 10.3}, true));   // 第一件 1 号穴空：2 号穴先进来
+        store.onRecord(makeInstRecord({10.1, 10.2, 10.3}, true));
+        store.onRecord(makeInstRecord({10.1, 10.2, 10.3}, true));
+        CHECK(store.keys().size() == 3);
+        CHECK(store.series(kKey) == nullptr);   // 三段键（不分穴）没有这条
+        const QVector<SpcKey> vecKeys = store.keysOf(kKey.strStation, kKey.strNode, kKey.strItem);
+        REQUIRE(vecKeys.size() == 3);
+        CHECK(vecKeys[0].nCavity == 0);         // 按穴位号，不按加入顺序
+        CHECK(vecKeys[1].nCavity == 1);
+        CHECK(vecKeys[2].nCavity == 2);
+        REQUIRE(store.series(cavKey(0)) != nullptr);
+        CHECK(store.series(cavKey(0))->vecPoints.size() == 2);   // 空穴那件没有点
+        REQUIRE(store.series(cavKey(2)) != nullptr);
+        const QVector<SpcPoint>& pts = store.series(cavKey(2))->vecPoints;
+        REQUIRE(pts.size() == 3);
+        CHECK(pts[0].nRecord == 1);             // 记录号 = 第几条记录，同一件的点同号
+        CHECK(pts[1].nRecord == 2);
+        CHECK(pts[2].nRecord == 3);
+        CHECK(store.series(cavKey(0))->vecPoints[0].nRecord == 2);
+        CHECK(store.keysOf(kKey.strStation, kKey.strNode, QStringLiteral("别的")).isEmpty());
+    }
+    SUBCASE("变长逐个：#k 会换号，照旧并成一条；同一件的点同号") {
+        SpcStore store(50, 2000);
+        store.onRecord(makeInstRecord({10.1, 10.2, 10.3}, false));
+        store.onRecord(makeInstRecord({10.1, 10.2}, false));
+        REQUIRE(store.keys().size() == 1);
+        CHECK(store.keys()[0].nCavity == -1);
+        const SpcSeries* pS = store.series(kKey);
+        REQUIRE(pS != nullptr);
+        REQUIRE(pS->vecPoints.size() == 5);
+        CHECK(pS->vecPoints[0].nRecord == 1);
+        CHECK(pS->vecPoints[2].nRecord == 1);
+        CHECK(pS->vecPoints[3].nRecord == 2);
+        CHECK(store.keysOf(kKey.strStation, kKey.strNode, kKey.strItem).size() == 1);
+    }
+    SUBCASE("普通项（不是逐个的）：不分穴") {
+        SpcStore store(50, 2000);
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.0, 9.0, 11.0, 1));
+        REQUIRE(store.keys().size() == 1);
+        CHECK(store.keys()[0] == kKey);
+    }
+}
+
+TEST_CASE("⑤b P7 SpcStore: 判异键带穴位——只报漂了的那个穴；眼下成立的规则可查；叫法带「k 号穴」") {
+    qRegisterMetaType<quartz::ui::SpcKey>("quartz::ui::SpcKey");
+    SpcStore store(50, 2000);
+    QSignalSpy spy(&store, &SpcStore::violation);
+    // 20260928 ZJH 两个穴：前 50 件都在中心线两侧交替（基线）
+    for (int i = 0; i < 50; ++i) {
+        const double dV = 10.0 + ((i % 2 == 0) ? 0.1 : -0.1);
+        store.onRecord(makeInstRecord({dV, dV}, true));
+    }
+    REQUIRE(spy.count() == 0);
+    // 20260928 ZJH 之后 2 号穴连续 12 点偏上（只触发规则 ②），1 号穴照旧交替
+    for (int i = 0; i < 12; ++i) {
+        const double dV = 10.0 + ((i % 2 == 0) ? 0.1 : -0.1);
+        store.onRecord(makeInstRecord({dV, 10.1}, true));
+    }
+    REQUIRE(spy.count() == 1);
+    const SpcKey keyHit = spy.at(0).at(0).value<SpcKey>();
+    CHECK(keyHit == cavKey(1));
+    CHECK(store.activeRules(cavKey(1)) == spcRuleBit(SpcRule::R2NineSameSide));
+    CHECK(store.activeRules(cavKey(0)) == 0);
+    CHECK(spcKeyText(keyHit) == QStringLiteral("找圆 · 直径 · 2 号穴"));
+    CHECK(spcKeyText(kKey) == QStringLiteral("找圆 · 直径"));
+    CHECK_FALSE(cavKey(0) == cavKey(1));   // 相等要看穴位（只看三段的话，撞桶时两个穴的序列会并成一条）
+    CHECK_FALSE(cavKey(0) == kKey);
+    CHECK(cavKey(1) == cavKey(1));
+}
+
+// 20260928 ZJH ⑤b P7c（R13）：一项全部序列的点并起来——改限小窗与判定总表按全部穴位合并取
+TEST_CASE("⑤b P7c SpcStore: 一项全部穴位的点并起来，记录号平行、没量到相加、数得出几个穴位") {
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    SpcStore store(50, 2000);
+    store.onRecord(makeInstRecord({10.1, 10.2}, true));
+    store.onRecord(makeInstRecord({10.3, 10.4}, true));
+    // 20260928 ZJH 2 号穴这一件没量到（NaN 项进 nInvalid，不进缓冲）：造一条 NaN 值的项
+    RecordView v = makeInstRecord({10.5, 0.0}, true);
+    auto pPack = std::make_shared<quartz::vision::DisplayPack>(*v.pDisplay);
+    pPack->items[1].dValue = dNan;
+    v.pDisplay = pPack;
+    store.onRecord(v);
+    const SpcMerged m = store.mergedOf(kKey.strStation, kKey.strNode, kKey.strItem);
+    CHECK(m.nCavities == 2);
+    CHECK(m.vecValues == QVector<double>{10.1, 10.3, 10.5, 10.2, 10.4});   // 按穴位号一条条接：1 号穴三点、2 号穴两点
+    CHECK(m.vecRecords == QVector<quint64>{1, 2, 3, 1, 2});
+    CHECK(m.nInvalid == 1);
+    CHECK(m.nFirstTsUs > 0);
+    // 变长逐个 / 普通项：就一条，不算穴位
+    SpcStore plain(50, 2000);
+    plain.onRecord(makeInstRecord({10.1, 10.2}, false));
+    const SpcMerged mp = plain.mergedOf(kKey.strStation, kKey.strNode, kKey.strItem);
+    CHECK(mp.nCavities == 0);
+    CHECK(mp.vecValues.size() == 2);
+    CHECK(mp.vecRecords == QVector<quint64>{1, 1});
+    // 没有这一项：空
+    const SpcMerged none = store.mergedOf(kKey.strStation, kKey.strNode, QStringLiteral("别的"));
+    CHECK(none.vecValues.isEmpty());
+    CHECK(none.nFirstTsUs == 0);
+}

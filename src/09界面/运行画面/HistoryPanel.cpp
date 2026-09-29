@@ -26,7 +26,8 @@ namespace quartz::ui {
 namespace {
 constexpr int kColPart = 0, kColTime = 1, kColResult = 2, kColLatency = 3;
 QString resultText(const HistoryEntry& e) { return e.bAborted ? QStringLiteral("已停止") : (e.bOk ? QStringLiteral("OK") : QStringLiteral("NG")); }
-QString partText(const HistoryEntry& e) { return e.nPartNo > 0 ? QString::number(e.nPartNo) : QStringLiteral("#%1").arg(e.nRunSeq); }   // 没件号就用运行序号，前面加 # 区分
+// 没件号就用运行序号，前面加「序」区分（20260928 ZJH ⑤b R1：原先加「#」，与逐个检测的「#3」撞了记法）
+QString partText(const HistoryEntry& e) { return e.nPartNo > 0 ? QString::number(e.nPartNo) : QStringLiteral("序 %1").arg(e.nRunSeq); }
 }
 
 HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {

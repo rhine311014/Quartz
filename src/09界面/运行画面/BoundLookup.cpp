@@ -1,7 +1,10 @@
 // 20260915 ZJH M8-T3 第三刀：见 BoundLookup.h 头注
 #include "BoundLookup.h"
+#include "CheckItemRows.h"   // 20260928 ZJH ⑤b P3c：groupCheckItems / instanceTag——「最差」与检查项表同一种挑法
 
+#include <algorithm>   // 20260928 ZJH ⑤b P3c：std::min / std::max
 #include <cmath>
+#include <limits>      // 20260928 ZJH ⑤b P3c：离限值的距离从无穷大比起
 
 namespace quartz::ui {
 
@@ -10,6 +13,59 @@ const abi::CheckItem* findCheckItem(const QVector<abi::CheckItem>& vec, const QS
     for (const abi::CheckItem& ci : vec) if (ci.strSource == strSource) return &ci;
     for (const abi::CheckItem& ci : vec) if (ci.strName == strSource) return &ci;   // 显示名兜底
     return nullptr;
+}
+
+BoundGroup findBoundGroup(const QVector<abi::CheckItem>& vec, const QString& strSource) {
+    BoundGroup g;
+    const abi::CheckItem* pFirst = findCheckItem(vec, strSource);   // 定位口径与原来一样
+    if (!pFirst) return g;
+    g.bPerInstance = pFirst->nInstance >= 0;
+    if (!g.bPerInstance) {
+        g.vecItems << *pFirst;   // 不是逐个的：只有它自己
+    } else {
+        for (const abi::CheckItem& ci : vec) {   // 同节点、同来源、同名的逐个项（按显示名兜底时也不会把别的节点的同名项并进来）
+            if (ci.nInstance >= 0 && ci.strNode == pFirst->strNode && ci.strSource == pFirst->strSource && ci.strName == pFirst->strName) g.vecItems << ci;
+        }
+    }
+    // 显示哪一个：有不合格取最差的（与检查项表同一种挑法）；都合格取离限值最近的（离越近越要人看）
+    const QVector<CheckItemGroup> vecGroups = groupCheckItems(g.vecItems, QString());
+    g.nOk = vecGroups.isEmpty() ? 0 : vecGroups.first().nOk;
+    if (!vecGroups.isEmpty() && vecGroups.first().nWorst >= 0) {
+        g.nShow = vecGroups.first().nWorst;
+        return g;
+    }
+    g.nShow = 0;
+    double dBestMargin = std::numeric_limits<double>::infinity();   // 目前离限值最近的距离
+    for (int i = 0; i < g.vecItems.size(); ++i) {
+        const abi::CheckItem& ci = g.vecItems.at(i);
+        double dMargin = std::numeric_limits<double>::infinity();   // 两侧都不限 = 无穷远
+        if (!abi::CheckItem::unlimited(ci.dMin)) dMargin = std::min(dMargin, ci.dValue - ci.dMin);
+        if (!abi::CheckItem::unlimited(ci.dMax)) dMargin = std::min(dMargin, ci.dMax - ci.dValue);
+        if (dMargin < dBestMargin) {   // 严格小于：一样近取先出现的
+            dBestMargin = dMargin;
+            g.nShow = i;
+        }
+    }
+    return g;
+}
+
+BoundLight boundLight(const BoundGroup& g, bool bNodeOk, int nNodeInstances) {
+    if (g.vecItems.isEmpty()) return BoundLight::None;   // 这一轮没有这一项
+    if (!g.bPerInstance) return g.vecItems.first().bOk ? BoundLight::Ok : BoundLight::Ng;   // 不是逐个的：与原来一样
+    const bool bAllOk = g.nOk == g.vecItems.size();                                    // 全组合格
+    const bool bComplete = nNodeInstances < 0 || g.vecItems.size() >= nNodeInstances;   // 项数齐全
+    return (bAllOk && bNodeOk && bComplete) ? BoundLight::Ok : BoundLight::Ng;
+}
+
+QString boundCountText(const BoundGroup& g, int nNodeInstances) {
+    if (!g.bPerInstance || g.vecItems.isEmpty()) return QString();
+    const qsizetype nTotal = std::max<qsizetype>(g.vecItems.size(), nNodeInstances);   // 少出了项也算进分母
+    return QStringLiteral("%1/%2 个").arg(g.nOk).arg(nTotal);
+}
+
+QString boundWorstSuffix(const BoundGroup& g) {
+    if (!g.bPerInstance || g.vecItems.size() < 2 || g.nShow < 0) return QString();
+    return QStringLiteral(" · 最差 %1").arg(instanceTag(g.vecItems.at(g.nShow)));
 }
 
 QString formatBoundValue(const abi::CheckItem& ci) {

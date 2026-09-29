@@ -43,10 +43,11 @@ const QVector<abi::ParamSpec>& PixelToPhysicalParams::specs() {
                                    "留空则改从上游节点的 row2/col2 取（拟合直线、几何运算给的就是这一对）");
         v.push_back(nb);
 
-        abi::ParamSpec vf = spec("valueField", "取值字段", T::Field, "换算", P::Text, QStringLiteral("width"));
+        // 20260929 ZJH ③ 修复（顺带）：缺省改「value」——原来是「width」、提示写「卡尺的 width」，可卡尺出的叫 value（全仓只有图像源出 width）
+        abi::ParamSpec vf = spec("valueField", "取值字段", T::Field, "换算", P::Text, QStringLiteral("value"));
         vf.strDependKey = QStringLiteral("kind");
         vf.lstShowWhen = {QStringLiteral("length"), QStringLiteral("area")};
-        vf.strTip = QStringLiteral("要换算的标量字段名，例如卡尺的 width、斑点的 area");
+        vf.strTip = QStringLiteral("要换算的标量字段名，例如卡尺的 value（量测值）、斑点的 area");
         v.push_back(vf);
 
         // 20260913 ZJH 方向对近似档的长度是**必需**的：非线性标定下「1 px 等于多少 mm」
@@ -115,7 +116,7 @@ void PixelToPhysicalParams::fromJson(const QJsonObject& o) {
     m_strKind       = o.value(QStringLiteral("kind")).toString(QStringLiteral("twoPoints"));
     m_strNodeA      = o.value(QStringLiteral("nodeA")).toString();
     m_strNodeB      = o.value(QStringLiteral("nodeB")).toString();
-    m_strValueField = o.value(QStringLiteral("valueField")).toString(QStringLiteral("width"));
+    m_strValueField = o.value(QStringLiteral("valueField")).toString(QStringLiteral("value"));   // 20260929 ZJH ③ 修复：与规格缺省同
     m_dDirDeg       = o.value(QStringLiteral("dirDeg")).toDouble(0.0);
     m_dValueMin     = o.value(QStringLiteral("valueMin")).toDouble(-1e9);
     m_dValueMax     = o.value(QStringLiteral("valueMax")).toDouble(1e9);

@@ -27,6 +27,7 @@ private:
     void refreshColors();
 
     QString m_strStation, m_strSource;
+    QString m_strTitleBase;   // 20260928 ZJH ⑤b P3c：配置出来的标题；逐个检测时每帧后面补「 · 最差 #3」
     QLabel* m_pTitle = nullptr;
     QLabel* m_pValue = nullptr;
     bool    m_bOk = true;
@@ -48,6 +49,7 @@ protected:
 
 private:
     QString m_strStation, m_strSource, m_strLabel;
+    QString m_strCount;   // 20260928 ZJH ⑤b P3c：灯下小字「5/6 个」（逐个检测时才有）
     State   m_state = State::None;
 };
 

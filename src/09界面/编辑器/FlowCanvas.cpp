@@ -9,6 +9,8 @@
 #include "FlowReorder.h"    // 20260914 ZJH M1-T7c：向导视图上移/下移的边计划
 #include "NodeRefs.h"       // 20260926 ZJH D1-A2：剪贴参数随改名改写引用
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：引用体检角标
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b P3e：逐个检测区（卡片角色与外框，与引擎、体检同一个纯函数）
+#include "FlowListRows.h"      // 20260928 ZJH ⑤b P3e：外框标题的文字（instanceFrameTitle）
 #include "NodeItem.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
@@ -22,7 +24,11 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QFocusEvent>   // 20260907 ZJH 终审 m：focusOutEvent 的形参类型，原来靠 QWheelEvent 等头文件间接带进来
+#include <QFontMetricsF>  // 20260928 ZJH ⑤b P3e：外框标题量宽
+#include <QGraphicsItem>  // 20260928 ZJH ⑤b P3e：外框图元的基类
 #include <QGraphicsScene>
+#include <QPainter>       // 20260928 ZJH ⑤b P3e：外框自绘
+#include <QPen>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -104,6 +110,91 @@ void FlowCanvas::setModel(FlowCanvasModel* pModel) {
     rebuildScene();
 }
 
+// 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：逐个检测区的外框图元——虚线圆角框 + 框上沿一行标题「逐个检测：形状匹配（最多 6 个）」。
+// 只作辅助：颜色在 paint 时现取主题令牌（换肤时 repaintTheme 的 update() 就够）；压在卡片与连线之下；不接鼠标——
+// 点在框上等于点在画布空白处，框选、平移照常；区有体检错误时红虚线、标题补「没生效」
+class InstanceFrameItem : public QGraphicsItem {
+public:
+    static constexpr double kTitleH = 18.0;   // 标题那一行的高（画在框上沿之外）
+    InstanceFrameItem(const QString& strTitle, bool bValid) : m_strTitle(strTitle), m_bValid(bValid) {
+        setZValue(-1.0);                           // 卡片与连线都在 0 层：外框垫在下面
+        setAcceptedMouseButtons(Qt::NoButton);     // 鼠标穿过去
+        const ThemeTokens& t = Theme::instance().tokens();
+        m_dTitleW = QFontMetricsF(QFont(t.strFontFamily, qMax(7, t.nFontPt - 1))).horizontalAdvance(m_strTitle) + 8.0;   // 包围盒要装得下标题
+    }
+    void setFrameRect(const QRectF& rc) {
+        if (rc == m_rc) return;   // 拖动时每像素都来：没变不重算
+        prepareGeometryChange();   // 包围盒变了必须先通知场景，否则残影
+        m_rc = rc;
+    }
+    QRectF boundingRect() const override {
+        const QRectF rcTitle(m_rc.left(), m_rc.top() - kTitleH, m_dTitleW, kTitleH);
+        return m_rc.united(rcTitle).adjusted(-2.0, -2.0, 2.0, 2.0);   // 描边半宽 + 余量
+    }
+    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidget*) override {
+        const ThemeTokens& t = Theme::instance().tokens();
+        pPainter->setRenderHint(QPainter::Antialiasing, true);
+        pPainter->setBrush(Qt::NoBrush);
+        pPainter->setPen(QPen(m_bValid ? t.colorAccent : t.colorNgText, m_bValid ? 1.2 : 1.6, Qt::DashLine));
+        pPainter->drawRoundedRect(m_rc, 8.0, 8.0);
+        pPainter->setFont(QFont(t.strFontFamily, qMax(7, t.nFontPt - 1)));
+        pPainter->setPen(m_bValid ? t.colorTextDim : t.colorNgText);
+        pPainter->drawText(QRectF(m_rc.left() + 4.0, m_rc.top() - kTitleH, m_dTitleW, kTitleH), Qt::AlignLeft | Qt::AlignVCenter, m_strTitle);
+    }
+private:
+    QString m_strTitle;       // 标题
+    bool    m_bValid = true;  // 区没有体检错误
+    double  m_dTitleW = 0.0;  // 标题宽（构造时按当前主题字体量）
+    QRectF  m_rc;             // 框（场景坐标）
+};
+
+void FlowCanvas::refreshRegionFrames(const vision::Flow& flowEff) {
+    // 20260928 ZJH ⑤b P3e：旧外框整个换掉（区随改参 / 连线变，重算比增量改简单；几个图元，代价可忽略）
+    for (const RegionFrame& rf : m_vecRegionFrames) delete rf.pItem;   // 析构时自己从场景里摘掉
+    m_vecRegionFrames.clear();
+    // 先算好每个节点的角色再一次性设：先全设 None 再设回来会让每张卡片白重排两次
+    QHash<QString, QPair<NodeItem::InstanceRole, bool>> mapRole;   // 节点 → (角色, 区合法)
+    vision::InstanceRegions regions;
+    if (m_pRegistry && scene()) {
+        QString strErr;
+        const QStringList lstTopo = vision::Flow::topoOrder(flowEff, &strErr);
+        if (lstTopo.size() == flowEff.nodes.size()) {   // 成环：算不出区（体检另报成环），全部当没有区
+            regions = vision::computeInstanceRegions(flowEff, lstTopo, vision::instanceTypeInfoFor(*m_pRegistry));
+        }
+    }
+    for (const vision::InstanceRegion& reg : regions.vecRegions) {
+        mapRole.insert(reg.strSource, {NodeItem::InstanceRole::Source, reg.bValid});
+        for (const QString& strMember : reg.lstMembers) mapRole.insert(strMember, {NodeItem::InstanceRole::Member, reg.bValid});
+    }
+    for (auto it = m_mapNodes.begin(); it != m_mapNodes.end(); ++it) {
+        const auto pr = mapRole.value(it.key(), {NodeItem::InstanceRole::None, true});
+        it.value()->setInstanceRole(pr.first, pr.second);
+    }
+    // 外框：区里有节点才画（区是空的只剩源的徽标，体检另有提醒）
+    for (const vision::InstanceRegion& reg : regions.vecRegions) {
+        if (reg.lstMembers.isEmpty()) continue;
+        const vision::FlowNode* pSrcNode = flowEff.node(reg.strSource);
+        const int nMax = pSrcNode ? vision::effectiveRefValue(pSrcNode->strType, pSrcNode->params, QStringLiteral("numMatches"), m_pRegistry).toInt() : 0;
+        auto* pFrame = new InstanceFrameItem(instanceFrameTitle(reg.strSource, nMax, reg.bValid), reg.bValid);
+        scene()->addItem(pFrame);
+        m_vecRegionFrames.push_back({pFrame, reg.lstMembers});
+    }
+    layoutRegionFrames();
+}
+
+void FlowCanvas::layoutRegionFrames() {
+    // 20260928 ZJH ⑤b P3e：框 = 区内卡片的包围盒外扩 10px（标题画在框上沿之外）
+    for (const RegionFrame& rf : m_vecRegionFrames) {
+        QRectF rcUnion;
+        for (const QString& strMember : rf.lstMembers) {
+            const NodeItem* pNode = m_mapNodes.value(strMember, nullptr);
+            if (!pNode) continue;
+            rcUnion = rcUnion.isNull() ? pNode->sceneBoundingRect() : rcUnion.united(pNode->sceneBoundingRect());
+        }
+        if (!rcUnion.isNull()) rf.pItem->setFrameRect(rcUnion.adjusted(-10.0, -10.0, 10.0, 10.0));
+    }
+}
+
 void FlowCanvas::refreshNodeBadges() {
     if (!m_pModel) return;
     // 20260926 ZJH D1-A1：「本配方尚未设定」角标按**有效** extra 挂。草稿里的 extra 是装载时的：面板改参时 setParam 撤掉了
@@ -126,6 +217,8 @@ void FlowCanvas::refreshNodeBadges() {
         if (itIssue == mapIssues.cend()) it.value()->setRefIssues({}, {});
         else it.value()->setRefIssues(itIssue.value().first, itIssue.value().second);
     }
+    // 20260928 ZJH ⑤b P3e：逐个检测区——同一份有效流程算，卡片角色（色带 / 源徽标）与外框改参即刷（R12「按草稿流程算、改参即刷」）
+    refreshRegionFrames(flowEff);
 }
 
 void FlowCanvas::rebuildScene() {
@@ -137,6 +230,7 @@ void FlowCanvas::rebuildScene() {
     const QString strKeep = m_strSelectedEmitted;   // 记住重建前的单选节点，重建后尽量原样恢复
     m_mapNodes.clear();
     m_vecWires.clear();
+    m_vecRegionFrames.clear();   // 20260928 ZJH ⑤b P3e：外框图元下面随 clear() 一起删，表里不能留野指针（refreshRegionFrames 会 delete 它们）
     m_strSelectedEmitted.clear();
     {
         // 20260907 ZJH clear() 过程中被删的图元若正好是选中项，场景会发 selectionChanged；此刻 m_mapNodes 已被
@@ -768,6 +862,7 @@ void FlowCanvas::onNodeMoved(const QString& strNode, const QPointF& ptPos) {
     for (WireItem* pWire : m_vecWires) {
         if (pWire->fromNode() == strNode || pWire->toNode() == strNode) pWire->updatePath();
     }
+    if (!m_vecRegionFrames.isEmpty()) layoutRegionFrames();   // 20260928 ZJH ⑤b P3e：逐个检测区的外框跟着卡片走（只算包围盒）
     // 20260907 ZJH 不在这里发 modelChanged：本函数拖动期间每像素都会进一次，而宿主收到 modelChanged 会去查
     // FlowCanvasModel::dirty()（整份 Flow 序列化成 JSON 再比对），一次拖动能把它触发几百次。改为置一个标志，
     // 等 mouseReleaseEvent 里补发一条——"一次拖动 = 一次编辑"，语义也更准

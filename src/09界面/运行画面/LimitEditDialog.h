@@ -29,6 +29,15 @@ public:
         QVector<double> vecRecent;
         int     nInvalid = 0;                     // 最近这段里没量到（NaN）的件数
         QString strSince;                         // 第一件的时刻「HH:mm」（墙钟），空 = 不写
+        // 20260928 ZJH ⑤b P3c（R12）：逐个检测时这对限值本件有 N 个共用。nShared > 1 时标题写「宽度（6 个共用）」、
+        // 当前实测后面补「#3；本件 6 个 11.9 ~ 12.8」——改的是全部 N 个的限，不只是被点的那一个
+        int     nShared = 1;                      // 共用这对限值的个数（本件）；1 = 不是逐个的
+        QString strInstTag;                       // 被点的那一个的序号（「#3」）
+        int     nSetValid = 0;                    // 本件其中有值的个数
+        double  dSetLo = 0.0, dSetHi = 0.0;       // 本件有值的最小 / 最大
+        // 20260928 ZJH ⑤b P7c（R13 / Ruling ⑤b-aa）：与 vecRecent 平行的记录号（数「涉及几件」）；固定穴位时几个穴位合计。**尾部追加**
+        QVector<quint64> vecRecentRecords;
+        int     nCavities = 0;
     };
     explicit LimitEditDialog(const Setup& setup, QWidget* pParent = nullptr);
     // 20260925 ZJH A7：返回**实际要写回的值**——原本不限、用户没动过的那一边返回原来的哨兵，

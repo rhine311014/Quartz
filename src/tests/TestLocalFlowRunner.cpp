@@ -3,7 +3,10 @@
 #include <doctest/doctest.h>
 #include "CalibTable.h"      // 20260927 ZJH ③ P4：写一份比例标定当本工位标定
 #include "FakeTrialComm.h"   // 20260927 ZJH ③：假校验件（与 TestTrialComm 共用）
+#include "PerInstanceFakes.h"   // 20260928 ZJH ⑤b P4：逐个检测的假源 / 假量测（与 TestPerInstanceEngine 共用）
 #include "LocalFlowRunner.h"
+#include "CavityTeach.h"      // 20260928 ZJH ⑤b P6b：穴位示教两条路（临时流程 / 真流程反投影）端到端
+#include <HalconCpp.h>
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "PathExpand.h"
@@ -409,6 +412,344 @@ TEST_CASE("③ P4 LocalFlowRunner: 注入本工位标定——像素转物理拿
     REQUIRE(fnReportOf(res));
     CHECK(fnReportOf(res)->status == abi::ToolStatus::ConfigError);
     CHECK(fnReportOf(res)->strErr.contains("没有标定"));
+}
+
+// 20260929 ZJH ③ 修复（P4-3，先红后绿）：单跑复用上一轮那张表原来只认拓扑——编辑器 / 节点设置窗口的执行器建一次用到底，
+// 换到同拓扑的另一个工位（跨工位复制粘贴）、重新标定、换了工作图之后点单跑，读的还是上一轮那张表：
+// 别的工位 / 旧标定 / 旧图的上游结果，结果看着「跑通了」
+TEST_CASE("③ P4-3 LocalFlowRunner: 单跑复用上一轮的表还要同一工位、同一份标定、同一张输入帧") {
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = chain3(); q.strStation = QStringLiteral("工位1");
+    REQUIRE(r.runSync(q).bOk);   // 工位1 整条跑一遍，表里有上游结果
+    q.strOnly = QStringLiteral("下游");
+    // ① 换到同拓扑的另一个工位：不能拿工位1 的表单跑
+    q.strStation = QStringLiteral("工位2");
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 缺陷时这里是「下游」
+    CHECK(statusOf(res, "图像源") == abi::ToolStatus::Ok);
+    res = r.runSync(q);                                           // 工位2 自己跑过一轮：又能单跑
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+    // ② 标定：带上一份 → 退回；没变 → 单跑；同一路径改写（修改时间变了）→ 退回
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strCalib = QDir(tmp.path()).filePath("s2.calib.json");
+    vision::CalibTable calib;
+    QString strErr;
+    REQUIRE(calib.setScale(0.05, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    q.strCalibration = strCalib;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 上一轮没带标定
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));               // 标定没变
+    REQUIRE(calib.setScale(0.1, &strErr));
+    REQUIRE_MESSAGE(calib.save(strCalib, &strErr), strErr.toStdString());
+    {
+        QFile file(strCalib);
+        REQUIRE(file.open(QIODevice::ReadWrite));
+        REQUIRE(file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+    }
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 重新标定过
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+    // ③ 输入帧：换一帧（相机名 / 帧号 / 时间戳 / 件号任一不同）→ 退回；结果里带回的那份拷贝（编辑器预览冻在它上面，下一轮拿它当输入）→ 照样单跑
+    auto pFrameA = std::make_shared<abi::Frame>();
+    pFrameA->nFrameId = 1;
+    q.pFrame = pFrameA;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly.isEmpty());                              // 上一轮没有帧
+    REQUIRE(res.view.pFrame);
+    q.pFrame = res.view.pFrame;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+    // 四个字段逐个换：每换一个都退回（上一轮的表属于换之前那一帧）
+    auto pFrameB = std::make_shared<abi::Frame>(*pFrameA);
+    pFrameB->nFrameId = 2;                                        // 只差帧号
+    q.pFrame = pFrameB;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    auto pFrameC = std::make_shared<abi::Frame>(*pFrameB);
+    pFrameC->nPartNo = 9;                                         // 只差件号
+    q.pFrame = pFrameC;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    auto pFrameD = std::make_shared<abi::Frame>(*pFrameC);
+    pFrameD->strCamera = QStringLiteral("相机2");                  // 只差相机名
+    q.pFrame = pFrameD;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    auto pFrameE = std::make_shared<abi::Frame>(*pFrameD);
+    pFrameE->nTsUs = 5;                                           // 只差时间戳
+    q.pFrame = pFrameE;
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());
+    // 没有帧与全零元数据同身份（文件来源不给帧、结果里给的是空白帧）
+    q.pFrame.reset();
+    res = r.runSync(q);
+    CHECK(res.strRanOnly.isEmpty());                              // 上一轮是 E
+    q.pFrame = std::make_shared<abi::Frame>();
+    res = r.runSync(q);
+    CHECK(res.strRanOnly == QStringLiteral("下游"));
+}
+
+// 20260928 ZJH ⑤b P4（R14）：执行器把「只跑第几个」交给引擎（单跑才生效、结果按引擎真做的说），并按个收区内节点的图（逐个的图不写回主表）
+TEST_CASE("⑤b P4 LocalFlowRunner: 按个收区内节点的图；单跑时只跑第 k 个、只收它的图；整条跑不看只跑第几个") {
+    ToolRegistry registry;   // 只登记两个假算子：假源顶替 NccMatch、假量测顶替 Caliper（区按类型名认）
+    QString strErr;
+    REQUIRE_MESSAGE(registry.registerTool(QStringLiteral("NccMatch"), [] { return std::unique_ptr<abi::ITool>(new quartz::tests::PiFakeSource); }, &strErr),
+                    strErr.toStdString());
+    REQUIRE_MESSAGE(registry.registerTool(QStringLiteral("Caliper"), [] { return std::unique_ptr<abi::ITool>(new quartz::tests::PiFakeMeasure); }, &strErr),
+                    strErr.toStdString());
+    Flow f;
+    FlowNode src; src.strName = QStringLiteral("源"); src.strType = QStringLiteral("NccMatch"); src.params.set(QStringLiteral("perInstance"), true);
+    FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
+    f.nodes = {src, cal};
+    FlowEdge e; e.strFrom = QStringLiteral("源"); e.strTo = QStringLiteral("卡尺"); f.edges = {e};
+    const auto grayOf = [](const HalconCpp::HImage& img) { return img.GetGrayval(0, 0).I(); };   // 假量测的小图：灰度 = 第几个（1 起）
+    LocalFlowRunner r(registry);
+    LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1");
+    q.nOnlyInstance = 1;   // 整条跑：不看它
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.report.nOnlyInstance == -1);
+    REQUIRE(res.instImages.size() == 3);
+    for (int k = 0; k < 3; ++k) {
+        REQUIRE(res.instImages[k].contains(QStringLiteral("卡尺.img")));
+        CHECK(grayOf(res.instImages[k].value(QStringLiteral("卡尺.img"))) == k + 1);
+    }
+    CHECK_FALSE(res.images.contains(QStringLiteral("卡尺.img")));   // 主表里没有逐个的图
+    // 20260928 ZJH ⑤b P6：试跑记下各节点看到的输入基准（穴位示教的反投影要它）；区内逐个跑的个不记
+    CHECK(res.report.inputBases.contains(QStringLiteral("源")));
+    CHECK_FALSE(res.report.inputBases.contains(QStringLiteral("卡尺")));
+    // 单跑卡尺、只跑第 3 个：引擎真这么跑了，只收到第 3 个的图
+    q.strOnly = QStringLiteral("卡尺");
+    q.nOnlyInstance = 2;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly == QStringLiteral("卡尺"));
+    CHECK(res.report.nOnlyInstance == 2);
+    REQUIRE(res.instImages.size() == 3);
+    CHECK(res.instImages[0].isEmpty());
+    CHECK(res.instImages[1].isEmpty());
+    REQUIRE(res.instImages[2].contains(QStringLiteral("卡尺.img")));
+    CHECK(grayOf(res.instImages[2].value(QStringLiteral("卡尺.img"))) == 3);
+}
+
+// 20260928 ZJH ⑤b P6b（R11）：穴位示教两条路真跑一遍（执行器 + 真灰度匹配）——
+//   ① 「在参考图上示教」的临时流程：来源帧 = 参考图、没有上游，找到的就是参考系坐标（记下的输入基准是单位阵）；
+//   ② 「在当前工作图上示教」的真流程：上游定位把料盘挪了 (12, 30)，本节点看到的输入基准就是这个平移，找到的位置按 inv(它) 换回参考系；
+//   ③ 写回之后在另一张挪过的图上核对：三个穴都有料、没有穴位外
+namespace {
+// 20260928 ZJH 料盘图：左边一个 L 形定位标（只此一个，定位不会认错），右边一行三个件（与 TestNccMatch 的合成件同款），件距 240；整体平移 (dRow, dCol)
+HalconCpp::HImage trayImage(double dRow, double dCol) {
+    HalconCpp::HImage img;
+    img.GenImageConst("byte", 1100, 300);
+    img = img.ScaleImage(0.0, 90.0);
+    HalconCpp::HRegion lv; lv.GenRectangle1(60.0 + dRow, 20.0 + dCol, 200.0 + dRow, 40.0 + dCol);    // L 的竖
+    HalconCpp::HRegion lh; lh.GenRectangle1(180.0 + dRow, 20.0 + dCol, 200.0 + dRow, 120.0 + dCol);   // L 的横
+    img = img.PaintRegion(lv, 220.0, "fill");
+    img = img.PaintRegion(lh, 220.0, "fill");
+    for (int k = 0; k < 3; ++k) {
+        const double r = dRow, c = dCol + 200.0 + 240.0 * k;   // 第 k 个件的偏移
+        HalconCpp::HRegion rect; rect.GenRectangle1(90.0 + r, 80.0 + c, 150.0 + r, 160.0 + c);
+        HalconCpp::HRegion bar;  bar.GenRectangle1(112.0 + r, 95.0 + c, 118.0 + r, 145.0 + c);
+        HalconCpp::HRegion dot;  dot.GenCircle(75.0 + r, 150.0 + c, 8.0);
+        img = img.PaintRegion(rect, 200.0, "fill");
+        img = img.PaintRegion(bar, 50.0, "fill");
+        img = img.PaintRegion(dot, 30.0, "fill");
+    }
+    return img.GaussFilter(3);
+}
+QVariantMap roiBox(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+abi::FramePtr frameWith(const HalconCpp::HImage& img) { auto p = std::make_shared<abi::Frame>(); p->hoImage = img; return p; }
+}   // namespace
+
+TEST_CASE("⑤b P6b LocalFlowRunner: 穴位示教——参考图临时流程找到的就是参考系；真流程按输入基准反投影回参考系；写回后核对") {
+    ToolRegistry& registry = reg();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRef = dir.path() + QStringLiteral("/ref.png");
+    trayImage(0.0, 0.0).WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20260928 ZJH 真流程：源（相机）→ 定位（灰度匹配 L 形标，只找 1 个：出 base）→ 找件（灰度匹配件，modelFile 空 = 只在内存里训）
+    Flow flow;
+    FlowNode src; src.strName = QStringLiteral("源"); src.strType = QStringLiteral("ImageSource");
+    src.params.set("source", QStringLiteral("camera"));
+    FlowNode loc; loc.strName = QStringLiteral("定位"); loc.strType = QStringLiteral("NccMatch");
+    loc.params.set("refImage", strRef);
+    loc.params.set("modelRoi", roiBox(50.0, 10.0, 210.0, 130.0));   // 只框 L 形标
+    loc.params.set("numMatches", 1);
+    loc.params.set("imageFrom", QStringLiteral("源.image"));
+    FlowNode me; me.strName = QStringLiteral("找件"); me.strType = QStringLiteral("NccMatch");
+    me.params.set("refImage", strRef);
+    me.params.set("modelRoi", roiBox(60.0, 260.0, 170.0, 380.0));   // 框第 0 个件：模型中心 (115, 320)
+    me.params.set("numMatches", 1);
+    me.params.set("imageFrom", QStringLiteral("源.image"));
+    flow.nodes = {src, loc, me};
+    FlowEdge e1; e1.strFrom = QStringLiteral("源"); e1.strTo = QStringLiteral("定位");
+    FlowEdge e2; e2.strFrom = QStringLiteral("定位"); e2.strTo = QStringLiteral("找件");
+    flow.edges = {e1, e2};
+    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(QStringLiteral("NccMatch"));
+    const auto foundOf = [](const LocalRunResult& res) {
+        return foundPositions(res.scalars.value(QStringLiteral("找件.rows")), res.scalars.value(QStringLiteral("找件.cols")));
+    };
+    LocalFlowRunner r(registry);
+
+    // ① 参考图上：临时流程（来源 → 找件副本），没有上游
+    LocalRunRequest qRef;
+    qRef.flow = cavityTeachFlow(flow, QStringLiteral("找件"), vecSpecs);
+    qRef.strStation = QStringLiteral("工位1");
+    qRef.pFrame = frameWith(trayImage(0.0, 0.0));
+    LocalRunResult res = r.runSync(qRef);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.report.inputBases.contains(QStringLiteral("找件")));
+    const QVariantList lstIdentity{1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    const QVariantList lstBaseRef = res.report.inputBases.value(QStringLiteral("找件"));
+    REQUIRE(lstBaseRef.size() == 6);
+    for (int i = 0; i < 6; ++i) CHECK(lstBaseRef[i].toDouble() == doctest::Approx(lstIdentity[i].toDouble()));   // 没有上游：单位阵
+    QVector<CavityPt> vecRef = numberCavities(toReference(foundOf(res), lstBaseRef), CavityOrder::RowMajor, CavityCorner::TopLeft, 50.0);
+    REQUIRE(vecRef.size() == 3);   // 整盘三个都找出来（查找个数放开了；L 形标不像件）
+    for (int k = 0; k < 3; ++k) {
+        CHECK(vecRef[k].dRow == doctest::Approx(115.0).epsilon(0.005));
+        CHECK(vecRef[k].dCol == doctest::Approx(320.0 + 240.0 * k).epsilon(0.005));
+    }
+
+    // ② 当前工作图上：料盘整体挪了 (12, 30)；真流程跑到找件（上游定位照跑），按找件看到的输入基准反投影
+    LocalRunRequest qWork;
+    qWork.flow = flow;
+    FlowNode* pMine = qWork.flow.node(QStringLiteral("找件"));
+    REQUIRE(pMine != nullptr);
+    prepareTeachParams(&pMine->params, vecSpecs);
+    qWork.strStation = QStringLiteral("工位1");
+    qWork.strStopAfter = QStringLiteral("找件");
+    qWork.pFrame = frameWith(trayImage(12.0, 30.0));
+    res = r.runSync(qWork);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    const QVector<CavityPt> vecImg = foundOf(res);
+    REQUIRE(vecImg.size() == 3);
+    const QVariantList lstBase = res.report.inputBases.value(QStringLiteral("找件"));
+    REQUIRE(lstBase.size() == 6);
+    CHECK(lstBase[2].toDouble() == doctest::Approx(12.0).epsilon(0.02));   // 行平移
+    CHECK(lstBase[5].toDouble() == doctest::Approx(30.0).epsilon(0.02));   // 列平移
+    const QVector<CavityPt> vecWork = numberCavities(toReference(vecImg, lstBase), CavityOrder::RowMajor, CavityCorner::TopLeft, 50.0);
+    REQUIRE(vecWork.size() == 3);
+    for (int k = 0; k < 3; ++k) {
+        CHECK(vecWork[k].dRow == doctest::Approx(115.0).epsilon(0.005));              // 换回参考系：与参考图上示教的一致
+        CHECK(vecWork[k].dCol == doctest::Approx(320.0 + 240.0 * k).epsilon(0.005));
+    }
+    CHECK(std::abs(vecImg[0].dCol - vecWork[0].dCol) > 20.0);   // 不反投影就差着这 30 px
+
+    // ③ 写回（穴位 + 指纹 + 查找个数）后，在另一张挪过的图上核对：三个穴都有料、没有穴位外
+    Flow flowTaught = flow;
+    FlowNode* pTaught = flowTaught.node(QStringLiteral("找件"));
+    REQUIRE(pTaught != nullptr);
+    for (const QPair<QString, QVariant>& kv : cavityWritePlan(vecWork, QStringLiteral("fp"), vecSpecs)) pTaught->params.set(kv.first, kv.second);
+    CHECK(pTaught->params.value(QStringLiteral("numMatches")).toInt() == 4);   // 穴位数 + 1
+    LocalRunRequest qVerify;
+    qVerify.flow = flowTaught;
+    qVerify.strStation = QStringLiteral("工位1");
+    qVerify.strStopAfter = QStringLiteral("找件");
+    qVerify.pFrame = frameWith(trayImage(-8.0, 20.0));
+    res = r.runSync(qVerify);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(cavityVerifyOf(res.scalars, QStringLiteral("找件")) == QStringLiteral("3 个穴 3 个有料，0 个穴位外"));
+}
+
+// 20260929 ZJH ③ 修复（SEND-PARTNO，先红后绿）：试跑用的是预览帧，件号是别人的（文件回放工位带着最后一个回放计数）——
+// 真发时发送结果的 {partNo} 展开出去就是冒名的产线件号。真发这一轮引擎看到的帧件号清零；只拦截时照旧（给人看这一帧产线会发什么）
+TEST_CASE("③ 修复 LocalFlowRunner: 真发时 {partNo} 不带预览帧的件号；只拦截时照旧；显示帧不动") {
+    Flow f = makeFlow("file", kImg);
+    FlowNode s; s.strName = QStringLiteral("发"); s.strType = "SendResult";
+    s.params.set("channel", "plc1"); s.params.set("template", "N{partNo}");
+    f.nodes << s;
+    FlowEdge e; e.strFrom = QStringLiteral("图像源"); e.strTo = QStringLiteral("发");
+    f.edges << e;
+    auto pFrame = std::make_shared<abi::Frame>();
+    pFrame->nPartNo = 7;   // 预览帧带着的件号
+    LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1"); q.pFrame = pFrame;
+    q.comm.pDryRun = std::make_shared<test::FakeDryRun>();
+    q.comm.pGate = std::make_shared<TrialLiveGate>();
+    q.comm.fnAudit = [](const QString&, const QString&, const QString&, const QString&) {};
+    LocalFlowRunner r(reg());
+    // 只拦截：给人看的是这一帧产线会发的内容
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(res.outputs.size() == 1);
+    CHECK(res.outputs.first().bytes.startsWith(QByteArray("<N7")));
+    // 真发：件号清零
+    auto pLive = std::make_shared<test::FakeLive>();
+    q.comm.pLive = pLive;
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    REQUIRE(pLive->lstCalls.size() == 1);
+    CHECK(pLive->lstCalls.first().startsWith(QStringLiteral("send plc1 N0")));   // 缺陷时是 N7
+    REQUIRE(res.view.pFrame);
+    CHECK(res.view.pFrame->nPartNo == 7);   // 显示帧照旧（单跑表身份也按请求帧）
+}
+
+// 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：可真发范围由执行器按**请求**定（退化之前）——
+//   只运行 X（不管退化成运行到此还是整条）只真发 X；运行到 X 时拓扑序顺带跑到的并行支路只拦截
+TEST_CASE("③ 修复 LocalFlowRunner: 真发范围按请求定——只运行本节点退化了也只真发它；运行到此时并行支路的发送只拦截") {
+    // 图像源 → 前发（发送）→ 甲（发送）；图像源 → 乙（发送）。同层按名字排，「乙」排在「前发」前面：运行到「甲」时乙也会跑
+    Flow f = makeFlow("file", kImg);
+    FlowNode p; p.strName = QStringLiteral("前发"); p.strType = "SendResult";
+    p.params.set("channel", "plc1"); p.params.set("template", "P");
+    FlowNode a; a.strName = QStringLiteral("甲"); a.strType = "SendResult";
+    a.params.set("channel", "plc1"); a.params.set("template", "A");
+    FlowNode b; b.strName = QStringLiteral("乙"); b.strType = "SendResult";
+    b.params.set("channel", "plc1"); b.params.set("template", "B");
+    f.nodes << p << a << b;
+    FlowEdge e0; e0.strFrom = QStringLiteral("图像源"); e0.strTo = QStringLiteral("前发");
+    FlowEdge e1; e1.strFrom = QStringLiteral("前发"); e1.strTo = QStringLiteral("甲");
+    FlowEdge e2; e2.strFrom = QStringLiteral("图像源"); e2.strTo = QStringLiteral("乙");
+    f.edges << e0 << e1 << e2;
+    const auto fnOutOf = [](const LocalRunResult& res, const QString& strNode) -> const TrialOutput* {
+        for (const TrialOutput& out : res.outputs) {
+            if (out.strNode == strNode) return &out;
+        }
+        return nullptr;
+    };
+    const auto fnReq = [&f](const QString& strStopAfter, const QString& strOnly, const std::shared_ptr<test::FakeLive>& pLive) {
+        LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1");
+        q.strStopAfter = strStopAfter; q.strOnly = strOnly;
+        q.comm.pDryRun = std::make_shared<test::FakeDryRun>();
+        q.comm.pLive = pLive;
+        q.comm.pGate = std::make_shared<TrialLiveGate>();
+        q.comm.fnAudit = [](const QString&, const QString&, const QString&, const QString&) {};
+        return q;
+    };
+    SUBCASE("运行到「甲」：上游前发真发；乙也跑了，但它的发送只拦截") {
+        LocalFlowRunner r(reg());
+        auto pLive = std::make_shared<test::FakeLive>();
+        const LocalRunResult res = r.runSync(fnReq(QStringLiteral("甲"), QString(), pLive));
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        REQUIRE(fnOutOf(res, QStringLiteral("甲")));
+        REQUIRE(fnOutOf(res, QStringLiteral("乙")));
+        CHECK(fnOutOf(res, QStringLiteral("甲"))->bLive);
+        CHECK_FALSE(fnOutOf(res, QStringLiteral("乙"))->bLive);
+        CHECK(fnOutOf(res, QStringLiteral("乙"))->strNote.contains(QStringLiteral("不在这次点的范围里")));
+        REQUIRE(fnOutOf(res, QStringLiteral("前发")));
+        CHECK(fnOutOf(res, QStringLiteral("前发"))->bLive);   // 上游：真发
+        REQUIRE(pLive->lstCalls.size() == 2);   // 前发、甲两条上了真通道（载荷后面带结束符）
+        CHECK(pLive->lstCalls.at(0).startsWith(QStringLiteral("send plc1 P")));
+        CHECK(pLive->lstCalls.at(1).startsWith(QStringLiteral("send plc1 A")));
+    }
+    SUBCASE("只运行「甲」、上一轮没跑过（退化成整条）：也只真发甲，上游前发与支路乙都只拦截") {
+        LocalFlowRunner r(reg());
+        auto pLive = std::make_shared<test::FakeLive>();
+        const LocalRunResult res = r.runSync(fnReq(QString(), QStringLiteral("甲"), pLive));   // 老编辑器的叫法：不带截止节点
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        CHECK(res.strRanOnly.isEmpty());   // 真退化了
+        REQUIRE(fnOutOf(res, QStringLiteral("乙")));
+        CHECK_FALSE(fnOutOf(res, QStringLiteral("乙"))->bLive);
+        REQUIRE(fnOutOf(res, QStringLiteral("前发")));
+        CHECK_FALSE(fnOutOf(res, QStringLiteral("前发"))->bLive);   // 只运行本节点：上游也只拦截
+        REQUIRE(pLive->lstCalls.size() == 1); CHECK(pLive->lstCalls.first().startsWith(QStringLiteral("send plc1 A")));   // 只有甲的那一条上了真通道（载荷后面带结束符）
+    }
 }
 
 // 20260928 ZJH HALCON 优化段 3（docs/跨线协调-HALCON线程预算.md 方案 B）：试跑 / 批量跑图的工作线程此前没设 HALCON 线程预算、

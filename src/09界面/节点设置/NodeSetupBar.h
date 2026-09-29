@@ -15,6 +15,7 @@
 #include <QString>
 #include <QWidget>
 
+class QComboBox;   // 20260928 ZJH ⑤b P4：「看第几个」
 class QLabel;
 class QPushButton;
 
@@ -40,6 +41,9 @@ public:
     // 20260909 ZJH 「换图…」「抓当前帧」的可用性：图上编辑会话（掩模/负区域/检视/ROI）期间禁用——
     // 那几种态下底图是会话自己的静态图，此刻换工作图会把用户正在画的区域落到另一张图上
     void setGrabEnabled(bool bEnabled);
+    // 20260928 ZJH ⑤b P4（R14）：「看第几个」的选项（「看 #1」「看 #3 · NG」…）与选中哪一个（0 起）。
+    // 空表 = 本节点不是逐个的 / 还没跑出个数：收起。程序设值不发信号
+    void setInstanceChoices(const QStringList& lstLabels, int nCurrent);
 
 signals:
     void pickImageClicked();    // 「换图…」：窗口弹系统文件框选图
@@ -56,6 +60,7 @@ signals:
     void okClicked();
     void cancelClicked();
     void closeClicked();        // 「关闭」：窗口 close()（= 隐藏，见 NodeSetupWindow::closeEvent）
+    void instanceChosen(int nInst);   // 20260928 ZJH ⑤b P4：用户在「看第几个」里选了一个（0 起）；只在用户操作时发
 
 private:
     void refreshTitleColor();   // 产品名用 colorAccent，主题切换要跟着换（同 EditorToolBar::refreshTitleColor）
@@ -65,6 +70,7 @@ private:
     QLabel*      m_pSource   = nullptr;   // 工作图来源
     QPushButton* m_pBtnPick  = nullptr;
     QPushButton* m_pBtnGrab  = nullptr;
+    QComboBox*   m_pInstPick = nullptr;   // 20260928 ZJH ⑤b P4：「看第几个」（不是逐个的节点收起）
     QPushButton* m_pBtnRun   = nullptr;
     QPushButton* m_pBtnRunTo = nullptr;
     QPushButton* m_pBtnOk     = nullptr;   // 20260922 ZJH 确定：保留改动

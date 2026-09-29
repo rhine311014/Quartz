@@ -92,7 +92,18 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
         v.push_back(ms);
         abi::ParamSpec nm = spec("numMatches", "查找个数", T::Field, "查找", P::Int, 1);
         nm.varMin = 0; nm.varMax = 100; nm.strTip = QStringLiteral("0 = 找全部。找多个时：行 / 列 / 分数这些单值字段只是分数最高的那个，全部的在「全部…」字段里；"
-                                                                  "下游跟着本节点位置量的节点也只量这一个。料盘应有 N 个时，「个数下限」也填 N"); v.push_back(nm);
+                                                                  "下游跟着本节点位置量的节点也只量这一个——要每个都量，打开专家参数里的「逐个检测」。料盘应有 N 个时，「个数下限」也填 N"); v.push_back(nm);
+        // 20260928 ZJH ⑤b 逐个检测：引擎读这个键决定下游逐个跑，算子自己不用它；专家档（Ruling ⑤b-u）
+        abi::ParamSpec pi = spec("perInstance", "逐个检测", T::Expert, "查找", P::Bool, false);
+        pi.strTip = QStringLiteral("对找到的每一个，把跟着本节点位置量的下游（卡尺、找圆……）各跑一遍，每个用自己的位置，结果按个排（#1、#2…）。打开后：判定读逐个结果的规则要选「多值取法」；PLC 写 / 发送结果不能直接读逐个的字段（改读判定）；节拍约乘以个数；编号按分数排，同一位置每件可能换号"); v.push_back(pi);
+        // 20260928 ZJH ⑤b P5b 固定穴位（R9 / R11）：三个都藏着，由节点设置窗口的「穴位」页写（示教、增删、容差、核对）
+        abi::ParamSpec cav = spec("cavities", "穴位", T::Hidden, "穴位", P::Text, QString());
+        cav.strTip = QStringLiteral("示教的穴位（参考系坐标）。有穴位 = 固定穴位模式：找到的个按穴归位，结果按穴排、空穴留位，另判有料穴数与穴位外；"
+                                    "穴位跟着输入基准走（有上游基准就跟）"); v.push_back(cav);
+        abi::ParamSpec ctol = spec("cavityTol", "穴位容差", T::Hidden, "穴位", P::Double, 0.0);   // 名字避开上面「对比度」的 ct
+        ctol.varMin = 0.0; ctol.varMax = 100000.0; ctol.nDecimals = 1; ctol.strSuffix = QStringLiteral("px");
+        ctol.strTip = QStringLiteral("件中心离穴位多远以内算归这一穴（参考系像素）。0 = 自动：相邻穴最小间距的一半；大于半间距时按半间距算"); v.push_back(ctol);
+        v.push_back(spec("cavityFp", "穴位示教指纹", T::Hidden, "穴位", P::Text, QString()));
         // 20260922 ZJH 搜索区域（与形状匹配 09-12 那一版同一套语义与实现）。
         // 此前本算子把**整帧**直接喂给 find_\*：20 MP 图上找一个 600×600 的模板，
         // 每个角度 × 每个缩放档都要把整幅扫一遍，而零件只占视野一小块。
@@ -175,6 +186,10 @@ bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) 
     m_strDetector = c.value(QStringLiteral("detector")).toString();
     m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();
     m_nNumMatches = c.value(QStringLiteral("numMatches")).toInt();
+    m_bPerInstance = c.value(QStringLiteral("perInstance")).toBool();   // 20260928 ZJH ⑤b：引擎读，算子只保存
+    m_strCavities = c.value(QStringLiteral("cavities")).toString();     // 20260928 ZJH ⑤b P5b：固定穴位
+    m_dCavityTol = c.value(QStringLiteral("cavityTol")).toDouble();
+    m_strCavityFp = c.value(QStringLiteral("cavityFp")).toString();
     m_dMaxOverlap = c.value(QStringLiteral("maxOverlap")).toDouble();
     m_dGreediness = c.value(QStringLiteral("greediness")).toDouble();
     m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
@@ -205,6 +220,10 @@ void DeformableMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("detector"), m_strDetector);
     o.insert(QStringLiteral("minScore"), m_dMinScore);
     o.insert(QStringLiteral("numMatches"), m_nNumMatches);
+    o.insert(QStringLiteral("perInstance"), m_bPerInstance);   // 20260928 ZJH ⑤b
+    o.insert(QStringLiteral("cavities"), m_strCavities);       // 20260928 ZJH ⑤b P5b
+    o.insert(QStringLiteral("cavityTol"), m_dCavityTol);
+    o.insert(QStringLiteral("cavityFp"), m_strCavityFp);
     o.insert(QStringLiteral("maxOverlap"), m_dMaxOverlap);
     o.insert(QStringLiteral("greediness"), m_dGreediness);
     o.insert(QStringLiteral("scoreMin"), m_dScoreMin);

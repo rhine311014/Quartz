@@ -18,6 +18,18 @@
 
 namespace quartz::ui {
 
+namespace {
+// 20260929 ZJH ③ 修复（P4-3）：输入帧的身份——单跑复用上一轮的表要同一帧。结果里带回的帧是请求帧的拷贝（元数据原样），
+// 编辑器下一轮拿它当输入（预览冻在它上面）照样认得；没有帧与全零元数据同身份（文件来源不给帧、结果里给的是空白帧）。
+// 节点设置窗口的工作图帧用帧号记「第几张工作图」（NodeSetupWindow::m_nWorkGen），换了工作图帧号就变。
+// 多参数 arg 一次替换：相机名里就算带「%2」也不会被下一个 arg 吃掉
+QString frameIdentity(const abi::Frame* pFrame) {
+    if (!pFrame) return QStringLiteral("|0|0|0");   // 与全零元数据那一串相同
+    return QStringLiteral("%1|%2|%3|%4").arg(pFrame->strCamera, QString::number(pFrame->nFrameId), QString::number(pFrame->nTsUs),
+                                             QString::number(pFrame->nPartNo));
+}
+}   // namespace
+
 // 20260908 ZJH 工作对象：moveToThread 到 LocalFlowRunner::m_pThread，FlowInstance 缓存（拓扑键/运行序号一起）
 // 只在工作线程碰。必须是命名空间作用域的顶层类，不能嵌套进 LocalFlowRunner——moc 不支持 Q_OBJECT 用在嵌套类上
 // （报错 "Meta object features not supported for nested classes"，见 LocalFlowRunner.h 里前置声明处的注释）。
@@ -48,6 +60,7 @@ private:
     // HImage 是引用计数句柄，留着它等于让那块像素多活一轮——本地试跑是给人调参用的，一张图的驻留代价可接受
     // （产线那条路是 StationRunner，每轮新建一张表，不受这里影响）。
     // m_strTableKey 记的是这张表属于哪个拓扑：拓扑一变，表里那些键描述的就是另一份流程，必须整份丢掉
+    // 20260929 ZJH ③ 修复（P4-3）：还记哪个工位、哪份标定、哪张输入帧（见 runImpl 的 strTableKey）
     abi::ResultTable                      m_tablePrev;
     QString                               m_strTableKey;
     QSet<QString>                         m_setRanPrev;   // 上一轮真正跑过（非 Skipped）的节点名：单跑要靠它判断上游有没有结果
@@ -110,6 +123,14 @@ QString LocalFlowRunner::cameraSourceNodeWithoutFrame(const vision::Flow& flow, 
         if ((strSource.isEmpty() || strSource == QStringLiteral("camera")) && !bHasFrame) return n.strName;
     }
     return QString();   // 20260908 ZJH 没有这样的节点：不需要帧也能跑（纯文件/文件夹来源，或相机来源已经给了帧）
+}
+
+QSet<QString> LocalFlowRunner::liveScope(const vision::Flow& flow, const QString& strStopAfter, const QString& strOnly) {
+    if (!strOnly.isEmpty()) return QSet<QString>{strOnly};   // 只运行本节点：只它自己
+    if (strStopAfter.isEmpty()) return QSet<QString>();       // 整条：不限
+    QSet<QString> set = flow.ancestorsOf(strStopAfter);        // 运行到此：上游（按连线）……
+    set.insert(strStopAfter);                                  // ……加它自己；拓扑序顺带跑到的并行支路不在里面
+    return set;
 }
 
 LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* pParent)
@@ -253,11 +274,18 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // ③ 尤其要紧：只跑「找圆」而上游「预处理」从没跑过，表里就没有它的 image，找圆会报"没有输入图"——
     // 那不是用户的错，是我们不该在这种时候答应单跑。退化时不报错、不提示，只是老老实实跑一遍"运行到此"，
     // 结果里的 strRanOnly 为空，调用方据此措辞
+    // 20260929 ZJH ③ 修复（P4-3）：标定提前取——单跑能不能复用上一轮的表也看它
+    const abi::ICalibView* pCalib = calibFor(req.strCalibration);
+    // 20260929 ZJH ③ 修复（P4-3）：上一轮那张表属于谁。原来只认拓扑——执行器建一次用到底，换到同拓扑的另一个工位（跨工位复制粘贴）、
+    // 重新标定、换了工作图之后单跑，读的还是上一轮那张表（别的工位 / 旧标定 / 旧图的上游结果）。现在还要同一工位、
+    // 同一份标定（解析后的路径 + 修改时间 + 大小；没标定为空）、同一张输入帧（frameIdentity），任一不同就退回运行到此
+    const QString strTableKey = QStringList{strKey, req.strStation, req.strCalibration.isEmpty() ? QString() : m_strCalibKey,
+                                            frameIdentity(req.pFrame.get())}.join(QChar(0x1F));
     QString strOnly;
     // 20260927 ZJH ④：目标上一轮是「不适用」（条件没放行，表里有 branch 标记）也允许单跑——引擎照上一轮的结论直接记「不适用、换一张图再调」，
     // 不必为了告诉用户「这张图不走这一支」每次改参都整条重跑
     const bool bOnlyTargetKnown = m_setRanPrev.contains(req.strOnly) || abi::isBranchSkipped(m_tablePrev, req.strOnly);
-    if (!req.strOnly.isEmpty() && m_strTableKey == strKey && bOnlyTargetKnown) {
+    if (!req.strOnly.isEmpty() && m_strTableKey == strTableKey && bOnlyTargetKnown) {   // 20260929 ZJH ③ 修复（P4-3）：不只比拓扑
         bool bPredsReady = true;
         for (const QString& strPred : req.flow.predecessors(req.strOnly)) {
             if (m_setRanPrev.contains(strPred)) continue;
@@ -280,6 +308,14 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 20260908 ZJH 文件/文件夹来源不看帧——rc.frame 只当这一轮的节拍（ImageSourceTool::run 里 source!=camera 时
     // 根本不读 pFrame->hoImage）；没有外部帧时给个空白 Frame 占位，避免下游任何访问 rc.frame 的代码碰空指针
     rc.frame = req.pFrame ? req.pFrame : std::make_shared<abi::Frame>();
+    // 20260929 ZJH ③ 修复（SEND-PARTNO）：这一轮可能真发时，引擎看到的帧件号清零——试跑用的是预览帧，件号是别人的（文件回放工位
+    // 带着最后一个回放计数），发送结果的 {partNo} 展开后真发出去就是一个冒名的产线件号。只换引擎用的那份（拷贝带着 pKeepAlive），
+    // 结果里的显示帧与单跑表身份仍按请求帧；只拦截时照旧（给人看这一帧产线会发什么）
+    if (req.comm.pLive && rc.frame->nPartNo != 0) {
+        auto pNoPart = std::make_shared<abi::Frame>(*rc.frame);
+        pNoPart->nPartNo = 0;
+        rc.frame = pNoPart;
+    }
     rc.pTable = &table;
     // 20260909 ZJH 修复轮1 I3：喂给 FlowEngine::run 的停止标志指向本 Worker 的 m_bStop——正常同步/异步跑到底
     // 它一直是 false（只有 LocalFlowRunner 析构时的 requestStop() 会把它置位），不影响这里的常规执行路径；
@@ -290,11 +326,33 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
     // 20260927 ZJH ③：试跑通信替身。请求带了校验件才注入（没带 = 单测 / 旧路径，rc.pComm 照旧留空）；
     // 每轮在栈上新建一个，记录只属于这一轮。引擎的节点开始回调给它标节点名（算子调通信时不报自己是谁）
-    TrialCommAccess commAccess(req.comm, req.strStation);
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：真发范围按**请求**定（上面的退化规则可能把只运行改成运行到此 / 整条）——
+    // 请求方自己给了就用它的；只在真发时才有意义（拦截模式下范围不起作用）
+    TrialCommPlan plan = req.comm;
+    if (plan.pLive && plan.setLiveNodes.isEmpty()) plan.setLiveNodes = LocalFlowRunner::liveScope(req.flow, req.strStopAfter, req.strOnly);
+    TrialCommAccess commAccess(plan, req.strStation);
     if (req.comm.pDryRun) rc.pComm = &commAccess;
-    rc.pCalib = calibFor(req.strCalibration);   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空
+    rc.pCalib = pCalib;   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空。20260929 ZJH ③ 修复（P4-3）：上面提前取好
+    // 20260928 ZJH ⑤b P4（R14）：只跑第几个原样交给引擎——引擎只在单跑且目标在区里时认它（退化成运行到此时 strOnly 为空，自然不看）；
+    // 每一个跑完从隔离表收区内节点的图（逐个的图不写回主表）
+    vision::InstanceRunOpts instOpts;
+    instOpts.nOnly = req.nOnlyInstance;
+    instOpts.bRecordInputBases = true;   // 20260928 ZJH ⑤b P6：穴位示教要各节点看到的输入基准（report.inputBases）
+    instOpts.fnInstanceDone = [this, &res](int nInst, const abi::ResultTable& ti, const QStringList& lstRan) {
+        if (nInst < 0) return;
+        if (res.instImages.size() <= nInst) res.instImages.resize(nInst + 1);
+        QHash<QString, HalconCpp::HImage>& mapMine = res.instImages[nInst];
+        for (const QString& strNode : lstRan) {
+            const auto itTool = m_pInst->tools.find(strNode);
+            if (itTool == m_pInst->tools.end() || !itTool->second) continue;
+            for (const abi::FieldDesc& fd : itTool->second->outputFields()) {
+                const QString strKey = abi::ResultTable::keyOf(strNode, fd.strName);
+                if (ti.hasImage(strKey)) mapMine.insert(strKey, ti.image(strKey));   // 只拷句柄
+            }
+        }
+    };
     res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly,
-                                         [&commAccess](const QString& strNode) { commAccess.setNode(strNode); });
+                                         [&commAccess](const QString& strNode) { commAccess.setNode(strNode); }, instOpts);
     res.outputs = commAccess.outputs();   // 20260927 ZJH ③：通信记录带回界面（拦下 / 真发 / 没读）
     res.strRanOnly = strOnly;   // 20260918 ZJH 真正发生的事（可能被上面的退化规则驳回），不是请求里写的那个
     // 20260908 ZJH 判定节点名字表：只有本地才知道哪些节点是 Judge（typeName() 要碰工具实例），buildDisplayPack
@@ -363,7 +421,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 跑过的名字只收非 Skipped 的：被跳过的节点没有新结果，但上一轮的记录要留着（单跑 A 之后再单跑 B，
     // B 的前驱 A 上一轮是跑过的——所以这里对 Skipped 的节点保留它在 m_setRanPrev 里的既有资格，只增不减）
     m_tablePrev = table;
-    m_strTableKey = strKey;
+    m_strTableKey = strTableKey;   // 20260929 ZJH ③ 修复（P4-3）：拓扑 + 工位 + 标定 + 输入帧
     if (strOnly.isEmpty()) m_setRanPrev.clear();   // 整条/运行到此：这一轮的报告就是全部事实，旧记录作废
     for (const vision::NodeReport& nrPrev : res.report.nodes) {
         if (nrPrev.status != abi::ToolStatus::Skipped) m_setRanPrev.insert(nrPrev.strName);

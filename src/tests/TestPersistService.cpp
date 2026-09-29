@@ -131,6 +131,36 @@ TEST_CASE("落盘出口 ①: NG 存图、OK 不存；行里带图路径与状态
     CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 2")).toString() == QStringLiteral("camera"));
 }
 
+// 20260929 ZJH 16 位图（先红后绿）：出口在写之前按格式算好相对路径记进库——格式换成 png 必须在算路径之前定，
+// 否则库里记 .bmp、盘上是 .png，追溯时点开是空的（修之前更糟：bmp 写 16 位图直接失败）
+TEST_CASE("落盘出口 ⑨: 16 位图按 bmp 配置存 NG——库里的路径与盘上的文件都是 .png，读回来仍是 16 位") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());   // NG 配的是 bmp
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    ps.noteStation(QStringLiteral("工位1"), false, {QStringLiteral("Cam1")});
+    ps.noteCamera(QStringLiteral("Cam1"), false);
+    RunRecord rec = makeRec(QStringLiteral("工位1"), QStringLiteral("Cam1"), 1, false);
+    auto pF = std::make_shared<quartz::abi::Frame>(*rec.pFrame);   // 换成一张 16 位图
+    HalconCpp::HImage ho16;
+    ho16.GenImageConst("uint2", 64, 48);
+    pF->hoImage = ho16.ScaleImage(1.0, 1000.0);
+    rec.pFrame = pF;
+    ps.onRecord(rec);
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 1; }, 10000), statusText(ps.status()));
+    ps.stop();
+    Reader rd(dbOf(tmp.path()));
+    const QString strImg = rd.scalar(QStringLiteral("SELECT image FROM runs WHERE run_seq = 1")).toString();
+    INFO(strImg.toStdString());
+    CHECK(strImg.endsWith(QStringLiteral("_P501_S1.png")));
+    const QString strAbs = tmp.path() + QStringLiteral("/data/") + strImg;
+    REQUIRE(QFileInfo::exists(strAbs));
+    HalconCpp::HImage back;
+    back.ReadImage(strAbs.toStdString().c_str());
+    CHECK(QString::fromUtf8(back.GetImageType()[0].S().Text()) == QStringLiteral("uint2"));
+}
+
 TEST_CASE("落盘出口 ②③: 来源分流（模拟 / 文件）；关掉模拟一行不写；中止只写行") {
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());

@@ -1,5 +1,6 @@
 // 20260914 ZJH M1-T7c：向导视图的行表（见 FlowListRows.h 头注）
 #include "FlowListRows.h"
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText（「#k / k 号穴」只在一处定义）
 
 #include <QHash>
 
@@ -33,6 +34,9 @@ QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision
             row.skipReason = pBrief->skipReason;     // 20260927 ZJH ④
             row.nGate = pBrief->nGate;
             row.strGateValue = pBrief->strGateValue;
+            row.nInstances = pBrief->nInstances;   // 20260928 ZJH ⑤b P3e
+            row.nFirstNg = pBrief->nFirstNg;
+            row.bCavity = pBrief->bCavity;         // 20260928 ZJH ⑤b P5a
         }
         out.push_back(row);
     }
@@ -43,7 +47,32 @@ QString flowRowResultText(const FlowListRow& row) {
     if (!row.bHasResult) return QStringLiteral("—");
     // 20260927 ZJH ④：条件节点跑成了就写它的结论（放行 / 不放行 / 落空），不写 OK
     if (row.nGate != 0 && row.status == abi::ToolStatus::Ok) return gateStatusText(row.nGate, row.bOk, row.strGateValue);
-    return nodeStatusText(row.status, row.bOk, row.bEnabled, row.skipReason);   // 20260925 ZJH A5c：与画布卡片共用同一份映射
+    const QString strWord = nodeStatusText(row.status, row.bOk, row.bEnabled, row.skipReason);   // 20260925 ZJH A5c：与画布卡片共用同一份映射
+    // 20260928 ZJH ⑤b P3e：「量出来超差」的 NG 补上第一个不合格的是第几个（「NG（#3）」）；失败 / 跳过等照旧
+    if (row.bEnabled && row.status == abi::ToolStatus::Ok && !row.bOk) return ngWithInstance(strWord, row.nFirstNg, row.bCavity);
+    return strWord;
+}
+
+QString nodeTimeText(qint64 nUs, int nInstances) {
+    const QString strMs = QStringLiteral("%1 ms").arg(nUs / 1000.0, 0, 'f', 1);   // 与 RailBar 的「12.3 ms」同一格式
+    if (nInstances < 0) return strMs;                                              // 不是逐个的：与原来一样
+    return QStringLiteral("%1 个 · %2").arg(nInstances).arg(strMs);              // 逐个的：耗时是 N 个的总和
+}
+
+QString ngWithInstance(const QString& strWord, int nFirstNg, bool bCavity) {
+    if (nFirstNg < 0) return strWord;
+    return QStringLiteral("%1（%2）").arg(strWord, abi::instanceTagText(nFirstNg, bCavity));   // 序号 1 起（R1）；穴位写「k 号穴」（P5a）
+}
+
+QString instanceSourceBadge(int nFound) {
+    return nFound >= 0 ? QStringLiteral("逐个 ×%1").arg(nFound) : QStringLiteral("逐个");
+}
+
+QString instanceFrameTitle(const QString& strSource, int nMax, bool bValid) {
+    const QString strCount = nMax == 0 ? QStringLiteral("找全部") : QStringLiteral("最多 %1 个").arg(nMax);   // 查找个数 0 = 找全部
+    QString strTitle = QStringLiteral("逐个检测：%1（%2）").arg(strSource, strCount);
+    if (!bValid) strTitle += QStringLiteral("——没生效，见节点体检");   // 区有错：本轮不展开（R2）
+    return strTitle;
 }
 
 QString gateStatusText(int nGate, bool bOk, const QString& strValue) {
@@ -59,6 +88,7 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled, vision::
         case vision::SkipReason::Disabled:  return QStringLiteral("已停用");
         case vision::SkipReason::OnlyOther: return QStringLiteral("沿用上次");
         case vision::SkipReason::Branch:    return QStringLiteral("不适用");
+        case vision::SkipReason::NoInstance: return QStringLiteral("没有可测");   // 20260928 ZJH ⑤b R6：逐个检测的源这一件一个都没有
         case vision::SkipReason::None:      break;   // 没带原因：按 bEnabled 分（下面的老口径）
         }
     }
@@ -108,7 +138,7 @@ QString flowRowTimeText(const FlowListRow& row) {
     // 20260925 ZJH A6：Skipped（已停用 / 未重跑）这一轮根本没跑，写「0.0 ms」等于说"跑了，快得很"。
     // 卡片第二行与节点设置窗口的胶囊早就不写耗时，清单同一口径
     if (row.status == abi::ToolStatus::Skipped) return QStringLiteral("—");
-    return QStringLiteral("%1 ms").arg(row.nUs / 1000.0, 0, 'f', 1);
+    return nodeTimeText(row.nUs, row.nInstances);   // 20260928 ZJH ⑤b P3e：逐个的带个数「6 个 · 72.0 ms」
 }
 
 }

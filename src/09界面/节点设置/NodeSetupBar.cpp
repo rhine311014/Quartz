@@ -4,9 +4,11 @@
 #include "Theme.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：按键与提示从同一张表取
 
+#include <QComboBox>        // 20260928 ZJH ⑤b P4：「看第几个」
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>   // 20260928 ZJH ⑤b P4：程序设值不发信号
 
 namespace quartz::ui {
 
@@ -60,6 +62,15 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     // （"试跑"会不会是连续跑？），而它们背后都是 runAllClicked → 本地把整条流程按一帧跑一遍。
     // 统一取更长的那个：「一帧」这三个字正是要和"连续运行"划清界限的那部分信息，删掉才是真的丢东西。
     // 宽度也不吃亏——与紧挨着的「运行到此」同为四字
+    // 20260928 ZJH ⑤b P4（R14）：「看第几个」——本节点在逐个检测区里、上一轮跑出 N 个时才出现。选一个 = 只跑那一个看它；
+    // 改参后的自动单跑也只跑它（调一个阈值不必等 N 个都跑完），「试跑一帧」「运行到此」照旧全跑
+    m_pInstPick = new QComboBox(this);
+    m_pInstPick->setToolTip(QStringLiteral("逐个检测：看第几个。改参后只重跑这一个；「试跑一帧」「运行到此」照旧全跑"));
+    m_pInstPick->setSizeAdjustPolicy(QComboBox::AdjustToContents);   // 「看 #12 · NG」这么宽就够，不占弹簧的地方
+    m_pInstPick->hide();
+    connect(m_pInstPick, &QComboBox::activated, this, &NodeSetupBar::instanceChosen);   // activated 只在用户选的时候发
+    pLayout->addWidget(m_pInstPick, 0, Qt::AlignVCenter);
+
     m_pBtnRun = new QPushButton(QStringLiteral("试跑一帧"), this);
     m_pBtnRun->setToolTip(keys::tipText(QStringLiteral("用工作图在本地把这个工位的流程整条跑一遍"), keys::setupRunAll()));
     // 20260925 ZJH A4：与编辑器顶栏「试跑一帧」同一个键（F5），两个窗口手感一致。挂在按钮上：
@@ -120,6 +131,15 @@ void NodeSetupBar::setSourceText(const QString& strText) {
 void NodeSetupBar::setRunEnabled(bool bEnabled) {
     m_pBtnRun->setEnabled(bEnabled);
     m_pBtnRunTo->setEnabled(bEnabled);
+    m_pInstPick->setEnabled(bEnabled);   // 20260928 ZJH ⑤b P4：选一个就是跑一次，跑着时同样不给点
+}
+
+void NodeSetupBar::setInstanceChoices(const QStringList& lstLabels, int nCurrent) {
+    const QSignalBlocker blocker(m_pInstPick);   // 程序设值：清表、灌表、设选中都不发信号
+    m_pInstPick->clear();
+    m_pInstPick->addItems(lstLabels);
+    if (nCurrent >= 0 && nCurrent < lstLabels.size()) m_pInstPick->setCurrentIndex(nCurrent);
+    m_pInstPick->setVisible(!lstLabels.isEmpty());   // 空 = 本节点不是逐个的：收起
 }
 
 void NodeSetupBar::setGrabEnabled(bool bEnabled) {

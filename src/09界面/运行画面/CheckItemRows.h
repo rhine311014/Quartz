@@ -14,11 +14,41 @@ struct CheckItemRow {
     // 20260915 ZJH M8-T2（U-17）：这一行对应 checkItemRows 输入表里的第几项（按过滤前的原始下标）。表格双击某行
     // 要找回那条检查项去改上下限——按行号回查不行，节点过滤会让行号与原始下标错开。失败节点行是 -1：没有检查项可改
     int nItemIndex = -1;
+    // 20260928 ZJH ⑤b P3b：给「检查项」列的悬停提示多补一句（引擎给没跑成的个补的 NaN 项写这一个为什么没量）；空 = 没有要补的
+    QString strTip;
 };
 
 // nodeFilter 空 = 全部；序号从 1 起；值 NaN → strValue "—" 且 Missing；±1e9 视为不限：范围显示「≥min」「≤max」「—」
+// 20260928 ZJH ⑤b P3b（设计修订 v2 R12）：逐个检测的同一项（同节点、同来源、同名，N 个）折叠——全部合格折成一行「宽度（6 个全部合格）11.9 ~ 12.4」；
+// 不合格 / 缺值的逐个展开「#3 宽度 12.9 NG」，其余合格的折成「宽度（其余 5 个合格）」。序号只作显示前缀，不改 strName（SPC 键与改限键不受影响）
 QVector<CheckItemRow> checkItemRows(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);
 QString formatRange(double dMin, double dMax, const QString& strUnit);   // 20260906 ZJH 单独暴露便于测试与复用
+
+// 20260928 ZJH ⑤b P3b：同一条检查项在各个上的 N 次实测成一组（按（节点, 来源, 名称）；读码 / OCR 的「码文比对」「码文正则」来源同为 .text，只按来源会并错）。
+// 检查项表、预览条、绑定控件、判定页 / 总表共用这一个分组，「最差的是哪个」只有一种挑法。不是逐个的项（nInstance < 0）各自一组、不并
+struct CheckItemGroup {
+    QString      strNode, strSource, strName;   // 组键
+    QVector<int> vecIndex;                      // 组内各项在输入表里的原始下标（按出现顺序）
+    bool         bPerInstance = false;          // 逐个的（组内的项带序号）
+    int          nOk = 0;                       // 合格的个数（值不是 NaN 且判合格）
+    int          nWorst = -1;                   // 最差那一项的原始下标：缺值优先、其次超出限值最多；都合格 = -1
+    double       dLo = 0.0, dHi = 0.0;          // 合格项实测的最小 / 最大（nOk > 0 时才有意义）
+};
+QVector<CheckItemGroup> groupCheckItems(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);
+// 20260928 ZJH ⑤b P3b：一项的序号写法——逐个的「#k」、穴位「k 号穴」（R1）；不是逐个的空串
+QString instanceTag(const quartz::abi::CheckItem& ci);
+// 20260928 ZJH ⑤b P3c：一项在本件里的同组实测范围（同节点、同来源、同名的逐个项）——改限小窗「本件 6 个 11.9 ~ 12.8」。
+// 不是逐个的只有它自己（n = 1）。缺值不进范围
+struct ItemSpread {
+    int    n = 1;               // 组里几个（共用这对限值的个数）
+    int    nValid = 0;          // 其中有值的（不是 NaN）
+    double dLo = 0.0, dHi = 0.0;   // 有值的最小 / 最大（nValid > 0 时才有意义）
+    double dMedian = 0.0;       // 20260928 ZJH ⑤b P3d：有值的中位数（偶数个取中间两个的平均）——判定页「±」的基准
+};
+ItemSpread itemSpread(const QVector<quartz::abi::CheckItem>& vecItems, const quartz::abi::CheckItem& ci);
+// 20260928 ZJH ⑤b P3b：预览条摘要（R12），每组一段、用 · 连：不是逐个的「名 值 判定」；逐个都合格「宽度（6 个）11.9 ~ 12.4 mm OK」；
+// 有不合格「宽度（6 个）最差 #3 12.9 mm NG」。没有检查项返回空串
+QString checkItemSummary(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);
 
 // 20260914 ZJH M0-T2（缺口存档 U-07）：一个节点这一轮的失败原因。
 // 刻意**不**直接吃 vision::NodeBrief——本文件是纯格式化层，只认 abi 的检查项，

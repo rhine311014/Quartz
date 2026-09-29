@@ -7,6 +7,7 @@
 #include "ToolRegistry.h"
 
 #include <QCoreApplication>
+#include <limits>   // 20260928 ZJH ⑤b：占位 NaN
 
 using namespace quartz::ui;
 using namespace quartz::vision;
@@ -252,3 +253,115 @@ TEST_CASE("P3 复查 R7: 参与节点名单——空值打开全勾，原样确�
     CHECK(nameListResult({QStringLiteral("上边")}, QStringLiteral("上边;旧节点"), lstNodes) == QStringLiteral("上边;旧节点"));
 }
 
+// 20260928 ZJH ⑤b 逐个检测：拾取器候选按读者看（与体检同一个 readerFieldsOf）
+TEST_CASE("⑤b 选…: 区外的判定——区内字段只在选了多值取法时列（多值·逐个）、另有「通过（逐个）」；区内读源的标量标「（这一个的）」") {
+    Flow f;
+    FlowNode src = mk("形状匹配", "ShapeMatch");
+    src.params.set(QStringLiteral("perInstance"), true);
+    src.params.set(QStringLiteral("numMatches"), 6);
+    src.params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    FlowNode px = mk("换算", "PixelToPhysical");
+    px.params.set(QStringLiteral("kind"), QStringLiteral("length"));
+    px.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
+    f.nodes << mk("图像源", "ImageSource") << src << mk("卡尺", "Caliper") << px << mk("判定", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配")} << FlowEdge{QStringLiteral("形状匹配"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("换算")} << FlowEdge{QStringLiteral("换算"), QStringLiteral("判定")};
+    const auto has = [](const QVector<FieldCand>& vec, const char* szNode, const char* szField) -> const FieldCand* {
+        for (const FieldCand& c : vec) {
+            if (c.strNode == QString::fromUtf8(szNode) && c.strField == QString::fromUtf8(szField)) return &c;
+        }
+        return nullptr;
+    };
+    // 区外的判定、只收单值：区内卡尺的 value 是多值·逐个，不列
+    const QVector<FieldCand> vecNum = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), RefNeed::Numeric);
+    CHECK(has(vecNum, "卡尺", "value") == nullptr);
+    CHECK(has(vecNum, "卡尺", "oks") == nullptr);
+    CHECK(has(vecNum, "形状匹配", "count") != nullptr);   // 源的节点级字段照列
+    // 选了多值取法：列出来，类型是逐个的列表，显示名带「（逐个）」；另有 oks
+    const QVector<FieldCand> vecAgg = fieldCandidates(f, pickerRegistry(), QStringLiteral("判定"), RefNeed::NumericOrList);
+    const FieldCand* pVal = has(vecAgg, "卡尺", "value");
+    REQUIRE(pVal != nullptr);
+    CHECK(pVal->nType == QMetaType::QVariantList);
+    CHECK(pVal->strDisplay.endsWith(QStringLiteral("（逐个）")));
+    const FieldCand* pOks = has(vecAgg, "卡尺", "oks");
+    REQUIRE(pOks != nullptr);
+    CHECK(pOks->strDisplay == QStringLiteral("通过（逐个）"));
+    // 区内的换算看源：源的标量是「这一个的」，区外的判定看源仍是「只是排第 1 的」
+    const QVector<FieldCand> vecIn = fieldCandidates(f, pickerRegistry(), QStringLiteral("换算"), RefNeed::Numeric);
+    const FieldCand* pRowIn = has(vecIn, "形状匹配", "row");
+    REQUIRE(pRowIn != nullptr);
+    CHECK(pRowIn->strDisplay.endsWith(QStringLiteral("（这一个的）")));
+    const FieldCand* pRowOut = has(vecNum, "形状匹配", "row");
+    REQUIRE(pRowOut != nullptr);
+    CHECK(pRowOut->strDisplay.endsWith(QStringLiteral("（只是排第 1 的）")));
+    // 区内的换算看区内的卡尺：同一个区，按原声明（单值），照列
+    CHECK(has(vecIn, "卡尺", "value") != nullptr);
+}
+
+
+// 20260928 ZJH ⑤b：逐个写回的占位（数值 NaN、其余无效值，R7）——预览写「—」、悬停列表写「没量到 / —」，不写「nan」、不留空
+TEST_CASE("⑤b 试跑值预览: 逐个写回的占位不写 nan") {
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    CHECK(scalarPreview({dNan}) == QStringLiteral("—"));
+    CHECK(scalarPreview({1.5, dNan, 2.0}) == QStringLiteral("1.5, —, 2（共 3 个）"));
+    CHECK(scalarPreview({QVariant()}) == QStringLiteral("—"));
+    CHECK(scalarListing({0.9, dNan, QVariant(), QStringLiteral("A")}) == QStringLiteral("1：0.9\n2：没量到\n3：—\n4：A"));
+}
+
+// 20260928 ZJH ⑤b R8：结果页 / 输出页按区外读者看——区内节点的标量是多值·逐个、另有「通过（逐个）」、带回源名；
+// 源自己与区外节点照原声明；不在流程里的节点给空表、源名清空（输出页是 QWidget 建不了，靠这里守它喂的东西）
+TEST_CASE("⑤b 结果页 / 输出页: 区内节点按区外读者看，源与区外照原声明") {
+    Flow f;
+    FlowNode src = mk("形状匹配", "ShapeMatch");
+    src.params.set(QStringLiteral("perInstance"), true);
+    src.params.set(QStringLiteral("numMatches"), 6);
+    src.params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    f.nodes << mk("图像源", "ImageSource") << src << mk("卡尺", "Caliper") << mk("判定", "Judge");
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配")} << FlowEdge{QStringLiteral("形状匹配"), QStringLiteral("卡尺")}
+            << FlowEdge{QStringLiteral("卡尺"), QStringLiteral("判定")};
+    const auto find = [](const QVector<quartz::abi::FieldDesc>& vec, const char* szName) -> const quartz::abi::FieldDesc* {
+        for (const quartz::abi::FieldDesc& fd : vec) {
+            if (fd.strName == QString::fromUtf8(szName)) return &fd;
+        }
+        return nullptr;
+    };
+    QString strRegion = QStringLiteral("脏值");   // 进来时的旧值必须被覆盖
+    const QVector<quartz::abi::FieldDesc> vecCal = outsideViewFields(f, pickerRegistry(), QStringLiteral("卡尺"), &strRegion);
+    CHECK(strRegion == QStringLiteral("形状匹配"));
+    const quartz::abi::FieldDesc* pVal = find(vecCal, "value");
+    REQUIRE(pVal != nullptr);
+    CHECK(pVal->nType == QMetaType::QVariantList);
+    CHECK(pVal->strDisplay.endsWith(QStringLiteral("（逐个）")));
+    const quartz::abi::FieldDesc* pOks = find(vecCal, "oks");
+    REQUIRE(pOks != nullptr);
+    CHECK(pOks->strDisplay == QStringLiteral("通过（逐个）"));
+    // 结果页一行：值是逐个的列表，悬停逐个列、占位写「没量到」
+    QHash<QString, QVariantList> mapVals;
+    mapVals.insert(QStringLiteral("卡尺.value"), {1.0, std::numeric_limits<double>::quiet_NaN()});
+    const QVector<NodeResultRow> vecRows = nodeResultRows(QStringLiteral("卡尺"), vecCal, mapVals);
+    const NodeResultRow* pRow = nullptr;
+    for (const NodeResultRow& row : vecRows) {
+        if (row.strField == QStringLiteral("value")) pRow = &row;
+    }
+    REQUIRE(pRow != nullptr);
+    CHECK(pRow->strValue == QStringLiteral("1, —（共 2 个）"));
+    CHECK(pRow->strValueTip == QStringLiteral("1：1\n2：没量到"));
+    // 源自己：原声明、不带源名
+    strRegion = QStringLiteral("脏值");
+    const QVector<quartz::abi::FieldDesc> vecSrc = outsideViewFields(f, pickerRegistry(), QStringLiteral("形状匹配"), &strRegion);
+    CHECK(strRegion.isEmpty());
+    CHECK_FALSE(vecSrc.isEmpty());
+    CHECK(find(vecSrc, "oks") == nullptr);
+    // 区外的判定：原声明
+    strRegion = QStringLiteral("脏值");
+    CHECK(find(outsideViewFields(f, pickerRegistry(), QStringLiteral("判定"), &strRegion), "oks") == nullptr);
+    CHECK(strRegion.isEmpty());
+    // 不在流程里：空表、源名清空；不传源名指针也行
+    strRegion = QStringLiteral("脏值");
+    CHECK(outsideViewFields(f, pickerRegistry(), QStringLiteral("没有这个"), &strRegion).isEmpty());
+    CHECK(strRegion.isEmpty());
+    CHECK(find(outsideViewFields(f, pickerRegistry(), QStringLiteral("卡尺")), "oks") != nullptr);
+    // 输出页置灰时那句话：说清为什么不发、在哪个区
+    CHECK(instanceOutputNote(QStringLiteral("形状匹配")).startsWith(QStringLiteral("逐个结果不对外发")));
+    CHECK(instanceOutputNote(QStringLiteral("形状匹配")).contains(QStringLiteral("「形状匹配」")));
+}

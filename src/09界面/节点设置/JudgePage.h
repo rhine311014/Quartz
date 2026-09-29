@@ -59,6 +59,8 @@ private:
     QLabel*                    m_pHint = nullptr;
     QVector<abi::ParamSpec>    m_vecSpecs;
     QVector<abi::CheckItem>    m_vecItems;
+    // 20260928 ZJH ⑤b P3d（R12）：表格一行一组——逐个检测的同一项 N 条合成一行（groupCheckItems），第 i 行 = 第 i 组
+    QVector<CheckItemGroup>    m_vecGroups;
     QVector<ItemStats>         m_vecStats;   // 20260915 ZJH 本节点的图集统计（可空）
     SetParamFn                 m_fnSetParam;
 };

@@ -30,6 +30,9 @@ public:
     // 20260915 ZJH M8-T2（U-17）：允许双击「合格范围」列改这一项的上下限。本表仍不认识 Solution——只把"用户想改
     // 这一项"喊出去，权限、键名解析、写回都在窗口。缺省关着：图集面板等别的宿主复用本表时不该平白多出一个入口
     void setLimitEditable(bool bOn);
+    // 20260928 ZJH ⑤b P3c：这一轮的全部检查项（改限小窗要知道被点的那一项在本件里有几个共用限值、实测范围多少）。
+    // 调用方当场拷走再用：下一帧 setContent 会重赋这个向量
+    const QVector<abi::CheckItem>& items() const { return m_vecItems; }
 
 signals:
     // 20260915 ZJH M8-T2：用户双击了某条检查项（失败节点行不发）。带整条检查项：窗口要用 strNode/strSource 找键、

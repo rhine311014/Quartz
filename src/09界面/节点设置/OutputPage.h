@@ -33,7 +33,9 @@ public:
     void setSaveFn(SaveFn fn) { m_fnSave = std::move(fn); }
     // 20260914 ZJH 换节点时窗口喂：这个节点能产出哪些字段 + 方案里已经勾了哪些。
     // bMultiRow 的字段（一次产出多行，比如斑点的每一块）也列出来但标注——上位机那边收多行要另有约定
-    void setFields(const QVector<abi::FieldDesc>& vecFields, const QStringList& lstSelected);
+    // 20260928 ZJH ⑤b：strRegion 非空 = 这个节点在该源的逐个检测区里——逐个结果不对外发（裁定 2），整页置灰、提示行说为什么；
+    // 已勾的照旧显示（方案里存的那份不动，出了区自然恢复）
+    void setFields(const QVector<abi::FieldDesc>& vecFields, const QStringList& lstSelected, const QString& strRegion = QString());
     QStringList selectedFields() const;
 
 private:

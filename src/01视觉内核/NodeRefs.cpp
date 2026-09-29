@@ -155,13 +155,13 @@ bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& ve
     return false;   // 面板藏起来的槽运行期也不读
 }
 
-QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+QVector<NodeRefHit> referencedTargets(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
     // 20260927 ZJH 先按规格把没写的键补成缺省（有效值口径），再交给 effectiveRefValue——去模糊空 imageFrom 的回退也在那里，一处定
     abi::ParamSet filled = params;
     for (const abi::ParamSpec& s : vecSpecs) {
         if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);
     }
-    QStringList lst;   // 被引用的节点名，去重，按槽位顺序
+    QVector<NodeRefHit> vecHits;   // 20260928 ZJH ⑤b：逐项保留槽位键、格式与字段（不去重：同一节点经两个槽引用要分别看）
     for (const NodeRefSlot& slot : refSlotsFor(strType)) {
         const abi::ParamSpec* pSpec = nullptr;
         for (const abi::ParamSpec& s : vecSpecs) {
@@ -170,9 +170,16 @@ QStringList referencedNodes(const QString& strType, const abi::ParamSet& params,
         if (!pSpec) continue;                                    // 这个算子没有这个键（不吃图的算子没有 imageFrom）
         if (!refSlotActive(*pSpec, vecSpecs, filled)) continue;  // 面板藏起来的槽（位置修正「单点」下的 nodeB）运行期不读
         const QString strValue = effectiveRefValue(strType, filled, slot.strKey, nullptr);
-        for (const NodeRefTarget& t : refsIn(slot.format, strValue)) {
-            if (!lst.contains(t.strNode)) lst << t.strNode;
-        }
+        for (const NodeRefTarget& t : refsIn(slot.format, strValue)) vecHits.push_back({slot.strKey, slot.format, t});
+    }
+    return vecHits;   // 按槽位顺序
+}
+
+QStringList referencedNodes(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
+    // 20260928 ZJH ⑤b：改成 referencedTargets 去重后的节点名——两处口径不许分叉（汇合检查与逐个检测区用的是同一份引用）
+    QStringList lst;   // 被引用的节点名，去重，按槽位顺序
+    for (const NodeRefHit& hit : referencedTargets(strType, params, vecSpecs)) {
+        if (!lst.contains(hit.target.strNode)) lst << hit.target.strNode;
     }
     return lst;
 }
@@ -318,6 +325,9 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
         {QStringLiteral("ShapeMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},          // 只在「指定区域」搜索时框跟随基准（二级精定位）
         {QStringLiteral("DeformableMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},     // 同上
         {QStringLiteral("NccMatch"), QStringLiteral("searchMode"), {QStringLiteral("roi")}},            // 20260928 ZJH HALCON 优化段 2：NCC 新增搜索区，同上
+        {QStringLiteral("NccMatch"), QStringLiteral("cavities"), {}},                                   // 20260928 ZJH ⑤b P5b：示教了穴位时穴位跟随基准（R9）；与「搜索区」那条任一满足就读
+        {QStringLiteral("ShapeMatch"), QStringLiteral("cavities"), {}},                                 // 20260928 ZJH ⑤b P5b：同上（与「指定区域」那条任一满足就读）
+        {QStringLiteral("DeformableMatch"), QStringLiteral("cavities"), {}},                            // 同上
         {QStringLiteral("VariationCompare"), QStringLiteral("alignByBase"), {QStringLiteral("true")}},  // 只在「按基准摆正」时
         {QStringLiteral("Caliper"), QString(), {}},
         {QStringLiteral("FindCircle"), QString(), {}},
@@ -341,12 +351,16 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
 }
 
 bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    // 20260928 ZJH ⑤b P5b：同一类型可以登记多条，任一条满足就读（原先第一条就定了）
     for (const BaseFollowSpec& spec : baseFollowerSpecs()) {
         if (spec.strType != strType) continue;
         if (spec.strDependKey.isEmpty()) return true;   // 无条件跟随
-        return spec.lstWhen.contains(effectiveRefValue(strType, params, spec.strDependKey, pRegistry));   // 有效值在取值集里才读
+        const QString strValue = effectiveRefValue(strType, params, spec.strDependKey, pRegistry).trimmed();   // 依赖键的有效值
+        const bool bHit = spec.lstWhen.isEmpty() ? (!strValue.isEmpty() && strValue != QLatin1String("[]"))   // 有内容就读（cavities）
+                                                 : spec.lstWhen.contains(strValue);                            // 有效值在取值集里才读
+        if (bHit) return true;
     }
-    return false;   // 没登记：不读基准
+    return false;   // 没登记 / 条件都不满足：不读基准
 }
 
 bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax) {

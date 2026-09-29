@@ -1,6 +1,18 @@
 #include "SetupSteps.h"
+#include "CheckItemRows.h"   // 20260928 ZJH ⑤b P3d：groupCheckItems——逐个检测的同一项 N 条按一条数
 
 namespace quartz::ui {
+
+void countCheckItems(const QVector<abi::CheckItem>& vecItems, int* pnTotal, int* pnJudged) {
+    int nTotal = 0, nJudged = 0;
+    for (const CheckItemGroup& g : groupCheckItems(vecItems, QString())) {
+        ++nTotal;   // 一组一条
+        const abi::CheckItem& ci = vecItems.at(g.vecIndex.first());   // 限值各个共用：看组里第一项
+        if (!abi::CheckItem::unlimited(ci.dMin) || !abi::CheckItem::unlimited(ci.dMax)) ++nJudged;
+    }
+    if (pnTotal) *pnTotal = nTotal;
+    if (pnJudged) *pnJudged = nJudged;
+}
 
 QVector<SetupStep> allSetupSteps() {
     // 20260914 ZJH 按枚举的数字顺序铺开。用循环而不是手写五条字面量：改步数时只要动枚举，

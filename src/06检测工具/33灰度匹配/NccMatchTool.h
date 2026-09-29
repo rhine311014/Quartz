@@ -1,6 +1,8 @@
 #pragma once
 #include "NccMatchParams.h"
 #include "ITool.h"
+#include <QPointF>   // 20260928 ZJH ⑤b P5b：穴位位置
+#include <QVector>
 #include <HalconCpp.h>
 namespace quartz::tools {
 // 20260916 ZJH M6e P4 灰度相关匹配（书 11.1.2 / 11.4.2，缺口存档 A-07）。设计理由见 Params.h 头注。
@@ -20,6 +22,11 @@ public:
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
 private:
+    // 20260928 ZJH ⑤b P5b（R9）：示教了穴位时的输出——穴位跟输入基准走、找到的个归位、列表按穴对齐、有料穴数 / 穴位外两项、穴位叠加。
+    // run 找完之后转进来；vecCavRef = 示教的穴位（参考系，x = 列、y = 行）
+    abi::ToolStatus runCavities(abi::ToolContext& ctx, abi::ResultTable& table, const QVector<QPointF>& vecCavRef,
+                                const HalconCpp::HTuple& htRow, const HalconCpp::HTuple& htCol, const HalconCpp::HTuple& htAngle,
+                                const HalconCpp::HTuple& htScore);
     bool train(QString* pErr);
     bool saveAssets(QString* pErr) const;
     bool loadAssets(QString* pErr);

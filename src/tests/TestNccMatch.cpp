@@ -318,6 +318,22 @@ TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列
     // 20260928 ZJH ⑤a P3：两个框 + 两个序号；「分数」项取两件里的最低分（原先只判第 1 个 = 分数最高的）
     const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
     CHECK(ov.size() == 4);
+    {   // 20260928 ZJH ⑤b P3a：序号写 #k（R1）；开了逐个检测只找到一个也标「#1」
+        QStringList lstTags;
+        for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) lstTags << it.strText;
+        CHECK(lstTags == QStringList{QStringLiteral("#1"), QStringLiteral("#2")});
+        ParamSet psOne = ps;
+        psOne.set("numMatches", 1);
+        psOne.set("countMin", 1);
+        psOne.set("perInstance", true);
+        REQUIRE_MESSAGE(pTool->applyParams(psOne, &strErr), strErr.toStdString());
+        Rig rigOne(two, "灰度匹配");
+        REQUIRE(pTool->run(rigOne.ctx) == ToolStatus::Ok);
+        QStringList lstOne;
+        for (const OverlayItem& it : overlaysFromList(rigOne.lst("overlay"))) if (it.kind == OverlayKind::Text) lstOne << it.strText;
+        CHECK(lstOne == QStringList{QStringLiteral("#1")});
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 还原，后面的断言照旧
+    }
     int nTags = 0;
     for (const OverlayItem& it : ov) if (it.kind == OverlayKind::Text) ++nTags;
     CHECK(nTags == 2);
@@ -352,6 +368,91 @@ TEST_CASE("灰度匹配: numMatches=2 在两份件的图上给两条结果，列
     CHECK(rig.b("found"));
     CHECK(rig.n("count") == 1);
     CHECK_FALSE(rig.b("ok"));
+}
+
+// 20260928 ZJH ⑤b P5b（R9）：灰度匹配的固定穴位——按穴对齐、空穴留位、有料穴数 / 穴位外两项（不出个数）；穴位跟随输入基准；一个都没找到时照样按穴对齐
+TEST_CASE("⑤b P5b 灰度匹配·穴位: 按穴对齐、空穴留位、两项检查不出个数；穴位跟随输入基准；一个都没找到照样对齐") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("cavity");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    ParamSet ps;
+    QString strErr;
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi(60, 60, 170, 180));
+    ps.set("numMatches", 5);
+    // 三个穴：件的模型区中心在 (115, 120 + 240k)；自动容差 = 半间距 120
+    ps.set("cavities", QStringLiteral(R"js([{"r":115,"c":120},{"r":115,"c":360},{"r":115,"c":600}])js"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    const auto scene = [](const QVector<double>& vecColOffs, double dShift) {
+        HImage img;
+        img.GenImageConst("byte", 1200, 240);
+        img = img.ScaleImage(0.0, 90.0);
+        for (double d : vecColOffs) img = paintPart(img, 0.0, d + dShift);
+        return img.GaussFilter(3);
+    };
+    SUBCASE("1、3 号穴有料，2 号穴空，另一件在穴位外") {
+        Rig rig(scene({0.0, 480.0, 720.0}, 0.0), "灰度匹配");
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{true, false, true});
+        CHECK(rig.n("filled") == 2);
+        CHECK(rig.n("outside") == 1);
+        CHECK(rig.n("count") == 3);   // 找到的全部 = 有料 + 穴位外
+        const QVariantList cols = rig.lst("cols");
+        REQUIRE(cols.size() == 3);    // 按穴对齐：长度 = 穴位数
+        CHECK(cols[0].toDouble() == doctest::Approx(120.0).epsilon(0.01));
+        CHECK_FALSE(cols[1].isValid());
+        CHECK(cols[2].toDouble() == doctest::Approx(600.0).epsilon(0.01));
+        CHECK(rig.lst("bases").size() == 3);
+        CHECK(rig.d("col") == doctest::Approx(120.0).epsilon(0.01));   // 标量取第一个有料的穴
+        CHECK(rig.b("found"));
+        CHECK_FALSE(rig.b("ok"));   // 2 号穴空、一件在穴位外
+        const QVector<CheckItem> items = checkItemsFromList(rig.lst("items"));
+        QStringList lstNames;
+        for (const CheckItem& it : items) lstNames << it.strName;
+        REQUIRE(lstNames == QStringList{QStringLiteral("分数"), QStringLiteral("有料穴数"), QStringLiteral("穴位外")});   // 不出「个数」
+        CHECK(items[0].bOk);   // 两件都像：分数合格
+        CHECK(items[1].strNote == QStringLiteral("空：2 号"));
+        CHECK(items[2].strNote == QStringLiteral("穴位外 1 个"));
+    }
+    SUBCASE("三穴都有料：通过") {
+        Rig rig(scene({0.0, 240.0, 480.0}, 0.0), "灰度匹配");
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{true, true, true});
+        CHECK(rig.b("ok"));
+    }
+    SUBCASE("三穴都有料、另有一件在穴位外：仍判不合格（穴位外单独成项）") {
+        Rig rig(scene({0.0, 240.0, 480.0, 720.0}, 0.0), "灰度匹配");
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.n("filled") == 3);
+        CHECK(rig.n("outside") == 1);
+        CHECK_FALSE(rig.b("ok"));
+    }
+    SUBCASE("整盘往右挪 150：穴位跟着输入基准走就还是三穴都有料（不跟的话三件都离穴 150、超出容差）") {
+        Rig rig(scene({0.0, 240.0, 480.0}, 150.0), "灰度匹配");
+        HHomMat2D hoShift;
+        hoShift.HomMat2dIdentity();
+        rig.ctx.hoBase = hoShift.HomMat2dTranslate(0.0, 150.0);
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{true, true, true});
+        CHECK(rig.n("outside") == 0);
+    }
+    SUBCASE("一件都没找到：各穴都空、列表照样按穴对齐、不发 base") {
+        HImage blank;
+        blank.GenImageConst("byte", 1200, 240);
+        blank = blank.ScaleImage(0.0, 90.0);
+        Rig rig(blank, "灰度匹配");
+        REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.lst("cavityFilled") == QVariantList{false, false, false});
+        CHECK(rig.lst("rows").size() == 3);
+        CHECK_FALSE(rig.b("found"));
+        CHECK_FALSE(rig.b("ok"));
+        CHECK_FALSE(rig.table.hasFrameMat(QStringLiteral("灰度匹配.base")));
+    }
 }
 
 // 20260928 ZJH HALCON 优化段 1（TDD）：create_ncc_model / find_ncc_model 只收**单通道**图（26.05 文档：singlechannelimage），

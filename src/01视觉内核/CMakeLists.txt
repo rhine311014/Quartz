@@ -18,6 +18,12 @@ add_library(quartz_vision STATIC
     # 20260925 ZJH A3b：节点参数里对别的节点的引用——集中登记，粘贴/改名时按格式改写
     NodeRefs.h
     NodeRefs.cpp
+    # 20260928 ZJH ⑤b 逐个检测：区的纯逻辑（引擎、体检、拾取器、画布共用）
+    InstanceRegions.h
+    InstanceRegions.cpp
+    # 20260928 ZJH ⑤b P2：引擎逐个执行的纯函数（源的第 i 个视图、合并报告、写回）
+    InstanceRun.h
+    InstanceRun.cpp
     LogThrottle.h
     Station.h
     Station.cpp

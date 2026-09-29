@@ -74,6 +74,10 @@ public:
     static bool formatSpec(const QString& strFormat, int nJpegQuality, QString* pHalconFormat, QString* pExt);
     // 20260927 ZJH ① P0：按格式定实际落盘路径（见 ImageWriteJob::strPath 的规则）
     static QString finalPathFor(const QString& strPath, const QString& strExt);
+    // 20260929 ZJH 16 位图：这张图实际能存成的格式。bmp / jpeg 只收 8 位，16 位（uint2）存它们改 png（保留 16 位；用户 09-28 裁定）；
+    // 其余原样返回（别的像素类型装不下时由写盘那一步当场说清，不在这里替它悄悄换）。落盘出口要**先**拿它再算路径——
+    // 库里记的路径与盘上的文件必须同一个扩展名
+    static QString storableFormat(const QString& strFormat, const HalconCpp::HImage& hoImage);
 
 private:
     class Impl;

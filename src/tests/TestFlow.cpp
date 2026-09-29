@@ -148,3 +148,27 @@ TEST_CASE("Flow 09-18: 节点启用标志——缺键即启用、启用不写键
     CHECK_FALSE(f3.nodes[0].extra.contains("enabled"));
     CHECK(f3.nodes[0].extra.value("note").toString() == "keep");   // 真正的未知键照旧保留
 }
+
+// 20260929 ZJH ③ 修复（TRIAL-LIVE-02）：「运行到此」真发范围 = 目标的上游 ∪ 目标——上游按连线算（有路径到它的都算），不按拓扑序前缀
+TEST_CASE("Flow ③ 修复: ancestorsOf——有路径到它的节点都算，不含自己；并行支路不算；认不出的名字给空") {
+    Flow f;
+    for (const char* sz : {"源", "定位", "卡尺", "判定", "别支", "孤"}) {
+        FlowNode n;
+        n.strName = QString::fromUtf8(sz);
+        n.strType = "ImageSource";
+        f.nodes << n;
+    }
+    const auto edge = [&f](const char* a, const char* b) {
+        FlowEdge e;
+        e.strFrom = QString::fromUtf8(a);
+        e.strTo = QString::fromUtf8(b);
+        f.edges << e;
+    };
+    edge("源", "定位"); edge("定位", "卡尺"); edge("卡尺", "判定"); edge("源", "别支"); edge("别支", "判定");
+    CHECK(f.ancestorsOf("卡尺") == QSet<QString>{"源", "定位"});
+    CHECK(f.ancestorsOf("判定") == QSet<QString>{"源", "定位", "卡尺", "别支"});   // 汇合：两支都是上游
+    CHECK(f.ancestorsOf("别支") == QSet<QString>{"源"});                          // 并行支路互不为上游
+    CHECK(f.ancestorsOf("源").isEmpty());
+    CHECK(f.ancestorsOf("孤").isEmpty());
+    CHECK(f.ancestorsOf("没有").isEmpty());
+}

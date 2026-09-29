@@ -114,13 +114,16 @@ TEST_CASE("comm 段：超时与映像大小被钳制") {
     CommConfig cfg;
     QString strErr;
     REQUIRE(CommConfig::fromJson(obj(R"({"channels":[
-        {"name":"a","kind":"master","transport":{"type":"tcpClient","host":"h","port":1},
+        {"name":"a","kind":"master","transport":{"type":"tcpClient","host":"h","port":1,"connectTimeoutMs":999999},
          "protocol":{"type":"modbusTcp"},"requestTimeoutMs":999999,"registerSize":999999}
     ]})"), &cfg, &strErr));
     // 20260913 ZJH 上限 2000：必须小于 WorkerHost::stop 的 3000 缺省，
     // 否则一次卡住的请求能把停机拖成强制终止
     CHECK(cfg.channels[0].nRequestTimeoutMs == 2000);
     CHECK(cfg.channels[0].nRegisterSize == 65536);
+    // 20260929 ZJH ③ 修复（P0-1）：连接超时同一个上限（原来 10000）——首连卡在 open 里的通道线程处理不了停机投递，
+    // 超过 WorkerHost::stop 的 3000 就被强杀；试跑自有池早就钳到 2000，两池同口径
+    CHECK(cfg.channels[0].nConnectTimeoutMs == 2000);
 }
 
 TEST_CASE("comm 段：ASCII 模板的起止符与校验") {

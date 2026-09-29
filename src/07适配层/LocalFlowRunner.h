@@ -39,6 +39,7 @@ struct LocalRunRequest {
     // 20260918 ZJH 用户 09-18「单个节点运行」（参考 XXVision 卡片上的 ▶）：非空即"只跑这一个节点"，
     // 上游用**上一轮留下的结果表**（本执行器自己缓存着），其余节点记 Skipped。
     // 退化规则见 runImpl：拓扑变了、或上一轮压根没跑过、或这个节点上一轮没跑到，都自动退回"运行到此"——
+    // 20260929 ZJH ③ 修复（P4-3）：工位、标定（文件或它的修改时间）、输入帧（相机名 / 帧号 / 时间戳 / 件号）任一换了也退回——
     // 宁可多跑一遍，也不能拿一张对不上的旧表喂给算子（那会让用户看着一个"跑通了"的结果，其实读的是别的拓扑的数据）
     QString       strOnly;
     // 20260927 ZJH ③（对照猫头鹰「试跑时输出默认只预览」）：这一轮的通信安排。pDryRun 为空（没注入提供者：单测 / 旧路径）时
@@ -47,6 +48,9 @@ struct LocalRunRequest {
     // 20260927 ZJH ③ P4：本工位的标定文件（StationDef::strCalibration，与产线 StationRunner 装的是同一个字符串）。
     // 原先试跑从不注入 rc.pCalib，工位明明标定过，像素转物理在试跑里也必报「本工位没有标定」。空 = 这个工位没标定
     QString       strCalibration;
+    // 20260928 ZJH ⑤b P4（R14）：单跑的目标在逐个检测区里时只跑第几个（0 起，节点设置窗口「看 #3」时的改参自动单跑）；-1 = 全部。
+    // 引擎是否真这么跑了看结果里的 report.nOnlyInstance（单跑被退化成运行到此、个数越界时都不生效）
+    int           nOnlyInstance = -1;
 };
 
 // 20260908 ZJH 一次本地试跑的输出：report/view 与工位线程 RunRecord 同一套口径（RecordView 见 07适配层/RecordView.h）。
@@ -78,6 +82,9 @@ struct LocalRunResult {
     // 20260927 ZJH ③：这一轮经通信出口的全部调用（拦下的、真发的、没读的），按发生先后；没注入通信安排时为空。
     // 真发的审计已在工作线程上当场写过（TrialCommAccess::auditLive），这里只给界面展示
     QVector<TrialOutput> outputs;
+    // 20260928 ZJH ⑤b P4（R14）：逐个检测区里每一个的图（下标 = 第几个，0 起；键 = 节点.字段）。逐个的图不写回主表（images 里没有），
+    // 引擎每一个跑完回调时从隔离表收下来；只收这一个里跑成了的区内节点（同 images 的口径），只拷句柄。没跑的个是空表
+    QVector<QHash<QString, HalconCpp::HImage>> instImages;
 };
 
 // 20260908 ZJH 本地执行器：持一份按拓扑键缓存的 FlowInstance——同一条流程连续试跑（比如文件夹来源一张接一张、
@@ -113,6 +120,9 @@ public:
     // → 返回该节点名（需要一帧却没有）；没有这样的节点返回空串。只看 flow 节点的原始参数快照，不实例化、不碰工具，
     // 因而能在 instantiate 之前抢先给出人话错误，不必等引擎跑到一半才发现读不到帧
     static QString cameraSourceNodeWithoutFrame(const vision::Flow& flow, bool bHasFrame);
+    // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：这次请求可以真发的节点——只运行 X = {X}；运行到 X = X 的上游 ∪ {X}；整条 = 空（不限）。
+    // 按**请求**算（执行器退化之前）：只运行退化成运行到此 / 整条，多跑的节点照样只拦截
+    static QSet<QString> liveScope(const vision::Flow& flow, const QString& strStopAfter, const QString& strOnly);
 
 signals:
     void finished(const quartz::ui::LocalRunResult& result);

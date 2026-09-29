@@ -1,6 +1,377 @@
 # 开发记录
 
+## [2026-09-29]
+
+### 09:36 - 用户确认合并 PR #7
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-29「合并吧，交接提交也一起推进去」。合并前 `git fetch`：main 自开 PR 后没动（本分支只领先、不落后）。
+  交接第 000 节改成「已合进 main（PR #7）」，连同上一条交接提交一起推到 PR 分支，再以合并提交合进 main（照 PR #5 的做法）；
+  从零构建验证于 `0e659d2`，之后只追加 HANDOFF / DEVLOG。GL 视图 16 位显示那条另立待办已由用户开成另一个本地会话，不在本工作树
+- **关联功能**: 交接 / 发布
+
+### 09:21 - 从零构建验证后推送并开 PR #7
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-29「先从零构建验证，再推送开 PR」。① 同步：main 比本分支多了 PR #6（HALCON 优化线 6 个提交），已合进来 `0e659d2`（冲突与复核见上一条）；
+  ② 从零构建：`git archive HEAD` 导出到全新目录（1239 个文件与 git 清单一致）→ `cmake --preset vs2026` → 全目标构建 0 error / 0 warning（40 个算子插件）
+  → 全量 1524 例 0 失败（断言 33858）→ 节点健康 PASS（全新目录自己的 aa_corner 20 帧，8 个节点无坏）；验证完删掉全新目录；
+  ③ 推送 `666b8aa..0e659d2`，开 **PR #7** https://github.com/rhine311014/Quartz/pull/7（31 个提交、177 个文件，MERGEABLE / CLEAN，仓库无 CI），**未合并**；
+  ④ 交接第 000 节改成「已推送、PR #7 等合并」，本交接提交只在本地、没推。
+- **关联功能**: 交接 / 发布
+
+### 09:07 - 同步 main（PR #6）进界面线
+- **修改文件**: `DEVLOG.md`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestNccMatch.cpp`（冲突解决）；其余随 main 合入
+- **修改类型**: 合并
+- **修改内容**: 用户 09-29「先从零构建验证，再推送开 PR」——开 PR 前先把 main 同步进来（main 多了 PR #6 HALCON 优化线的 6 个提交，与本分支同改了表面纹理、灰度匹配、LocalFlowRunner 及其用例）。
+  app 的同步工具不接本工作树（不是 app 建的），按它的提示本地 `git merge origin/main`。四处冲突：
+  ① NodeRefs 的「跟随基准」登记表：两边都加了行（本分支三个匹配的「穴位」、main 的灰度匹配「搜索区」）——全留，同一类型多条登记任一满足就读基准；
+  ② TestNccMatch / TestLocalFlowRunner：两边在同一处各追加了用例，git 交错成几段——按行号拼回各自完整的用例（本分支 ⑤b 穴位、P4-3 等；main 的彩色图、搜索区、线程预算）；
+  ③ DEVLOG 09-28 段：两边条目按时间倒序穿插。
+  自动合并的表面纹理、灰度匹配、LocalFlowRunner 逐一复核：main 的改动完整落位，本分支对它们的改动合并前后逐行数一致。
+  闸门：合并后增量全目标构建 0 错误 0 警告、全量 1524 例 / 33858 断言全过（含 16 位守护扫描覆盖 main 新加的搜索区等选项）
+- **关联功能**: 发布 / 与 HALCON 优化线合流
+
+### 02:29 - 交接与验收记录更新
+- **修改文件**: `HANDOFF.md`, `docs/验收记录-5b.md`
+- **修改类型**: 修改（文档）
+- **修改内容**: 「按顺序全部做」三件事（⑤b 一图多件、③ 试跑复查修复、16 位图）全部完成——HANDOFF 第 000 节换成完成态（各提交、待用户决策、下一步）；
+  验收记录 §1 表 P8 那行「本次」填成实际提交 `2df7595`。一次性脚本目录 `.tmp_test/` 随任务结束删除
+- **关联功能**: 交接 / 验收记录
+
+### 02:28 - 全算子 16 位守护与读码/纹理修复（16 位图三）
+- **修改文件**: `src/tests/TestUint2Guard.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/31表面纹理/SurfaceTextureTool.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestSurfaceTexture.cpp`
+- **修改类型**: 新增 + 修改（缺陷修复，先红后绿）
+- **修改内容**: 16 位图任务卡第三段「各算子 uint2 守护用例」：
+  ① 新增守护扫描 TestUint2Guard：注册表里每个吃图的算子（30 个）跑 8 位 / 16 位各一遍，缺省参数之外再把每个枚举参数的每个非缺省选项、
+     每个开关的反值各跑一遍（一次只改一个，共 281 组；多图输入的按它声明的多键给同一张图）——判据：16 位不能比 8 位更糟（不许漏出 HALCON 原话 Failed）；
+     只跑缺省参数时只扫出读码一个，逐个选项才扫出表面纹理的三种模式；
+  ② 读码：find_data_code_2d 只收 byte，16 位图所有码制 / 选项都 #9001——非 byte 在 ROI 内按「最小..最大拉到 0..255」转 8 位再读
+     （ISO 15415 分级在这份 8 位副本上算，对比度一档是相对值）；
+  ③ 表面纹理：cooc_feature_image 只收 byte（关增强、或顶帽 / Laws 关了「输出拉满量程」时 16 位图直接交给它）——非 byte 拉到 8 位副本算纹理特征，
+     输出图保留原位深；gray_tophat / gray_bothat 要求结构元与图同一像素类型（结构元原来写死 byte）——按图的类型造结构元，int2 等先转 real。
+  闸门：变异 muts_3f6c 5 条全红（含「拿掉读码转换，守护扫描必须红」）；全目标构建 0 错误 0 警告；全量 1517 例 / 33627 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 16 位相机 / 读码 / 表面纹理 / 全算子守护
+
+### 02:13 - 浓淡检测支持 16 位图（16 位图二）
+- **修改文件**: `src/06检测工具/11浓淡检测/GrayTool.cpp`, `src/tests/TestGray.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: 16 位图任务卡第二段（浓淡「支持或明确拒」→ 选支持）：
+  ① entropy_gray 只收 byte（HALCON 文档），16 位图原来在这里抛 #9001、整节点 Failed——例图 smd_capacitors 就是 16 位；
+  ② 均值 / 标准差 / 极值照原图的灰度单位算（16 位图就是 16 位的数，判定上下限按它填）；
+     熵与直方图按「最小..最大拉到 0..255」的 8 位副本算——与 gray_histo 对非 byte 图的做法同一个映射，两者口径一致。
+  闸门：变异 muts_3f6b 2 条全红；全目标构建 0 错误 0 警告；全量 1514 例 / 33594 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 浓淡检测 / 16 位相机
+
+### 02:08 - 16 位图存 BMP/JPG 改存 PNG（16 位图一）
+- **修改文件**: `src/01视觉内核/ImageWriter.h/.cpp`, `src/10应用/存储/PersistService.cpp`, `src/tests/TestImageWriter.cpp`, `src/tests/TestPersistService.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: 16 位图任务卡第一段（用户 09-28 裁定：BMP / JPG 不支持时改存 PNG）：
+  ① bmp / jpeg 只收 8 位（HALCON write_image 文档：bmp 只收 byte，jpeg 只收 byte / int1），16 位图照写照失败——例图 16 位时 NG 图写 BMP 全失败；
+  ② 新增纯函数 ImageWriter::storableFormat：16 位（uint2）配 bmp / jpeg 时改 png（png 收 byte / uint2，保留 16 位），其余原样；每种原格式第一次换时记一行日志；
+  ③ 落盘出口在写之前按格式算好相对路径记进库——改为**先**按这一帧的图定格式再算路径，库里记的路径与盘上的文件同一个扩展名；
+  ④ 写盘那一步再兜一次：换了格式时把调用方路径上原格式的扩展名换掉（不叠成 x.bmp.png）；其余装不下的组合（如 real 存 bmp / png）当场说清「改用 tiff」，
+     不再漏出 HALCON 的原话「wrong gray value type」。
+  闸门：变异 muts_3f6a 8 条全红；全目标构建 0 错误 0 警告；全量 1513 例 / 33581 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 存图 / 结果落库 / 16 位相机
+
+### 01:57 - 审计落盘健康与回放件号（③ 修复五 b）
+- **修改文件**: `src/00工程底座/Logger.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/03相机/FrameBuilder.cpp`（注释）, `src/tests/TestLogger.cpp`, `src/tests/TestSolutionAssembler.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 TRIAL-PA-2（低）与顺带核实的一条：
+  ① TRIAL-PA-2：审计文件打不开原来 (void) 掉——之后每条审计静默丢弃，没有任何地方看得出来，试跑真发照样真写 PLC；组合根也丢掉 Logger::start 的返回值。
+     修法：审计文件每条都冲到系统，打不开 / 冲不下去计丢失并标不健康，下一条审计或下一次冲刷自己重开；Logger 新增 auditHealthy / auditLostCount；
+     组合根日志起不来或审计不健康时弹非模态提示（不拦启动，也不卡无人值守自启）；试跑真发打开前先冲刷一次现核，审计落不了盘就不开；
+  ② 顺带核实（确认是真回归）：HC9 给 buildFrame 加件号参数时非从机传 0，buildFrame 拿参数无条件覆盖——模拟相机按文件夹回放的件号自 HC9 起全被清成 0。
+     修在装配器：非从机传 RawFrame 自带的件号，从机照旧只认发号器（没对齐时 0 = 未知，不改主从口径）；FrameBuilder 补一句注释。
+  闸门：变异 muts_3f5c 5 条全红；全目标构建 0 错误 0 警告；全量 1511 例 / 33541 断言全过；节点健康 PASS；组合根提示与真发闸门无单测，编译级验证
+- **关联功能**: 日志 / 审计 / 试跑真发 / 模拟相机回放
+
+### 01:44 - 通道强杀置毒与宿主小锁（③ 修复五 a）
+- **修改文件**: `src/04通信/CommConfig.cpp`, `src/04通信/MasterChannel.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestCommPool.cpp`, `src/tests/TestMasterChannel.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 P0-1 / P0-2（低）：
+  ① P0-1：产线池连接超时上限原来 10000（试跑池早钳到 2000）——首连卡在 open 里的通道线程处理不了停机投递，超过 WorkerHost::stop 的 3000
+     就被强杀；stop 丢弃了结果，下一次 start 照样用工厂现造一份：旧句柄泄漏、同一台 PLC 双开。修法：连接超时上限改 2000（两池同口径）；
+     MasterChannel::stop 强杀收场就置毒，start 一律拒绝并说「需重启进程」（照 StationRunner 的先例）；选项加 nStopTimeoutMs（缺省 3000，用例调短造强杀）；
+  ② P0-2：stop 的 reset 与 submit 的 invoke 没有互斥——启动失败回滚时件号源线程还在往池里投，窄竞争下释放后使用。修法：m_hostMutex 护住宿主 / 工作对象
+     指针的发布与读取（start 起好了再挂出去、stop 在锁里摘下再在锁外停、submit 在锁里读与投递）；组合根三处 startAll 失败时把链路也停掉
+     （原来留着：件号源照旧轮询，下次「启动」还报一句误导的「链路 X 启动失败」）。
+  闸门：变异 muts_3f5a 4 条全红；全目标构建 0 错误 0 警告；全量 1509 例 / 33511 断言全过；节点健康 PASS；② 的竞争与组合根三处无单测，编译级验证
+- **关联功能**: 通信 / 产线启停 / 主从链路
+
+### 01:36 - 试跑真发提示与措辞（③ 修复四）
+- **修改文件**: `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/FakeTrialComm.h`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查低 / 提示级五条：
+  ① TRIAL-PA-4：真写 / 真发失败原来记「失败」，可通道是先写出再等应答，超时的那种报文可能已到 PLC——结果页与审计改记「未确认：原因」
+     （原因照原话，分得清「链路未连接」没发出与「读应答超时」发了没应答）；拦下时校验不过、读失败仍叫失败；
+  ② TRIAL-PA-3：作废提示「期间已真发 K 条」把失败的也算成已发——新增 trialLiveSentText：全成功「已真发 N 条」，
+     有失败的「真发尝试 N 条（成功 S 条，其余未确认）」；
+  ③ SEND-PARTNO：试跑用的是预览帧，件号是别人的——真发这一轮引擎看到的帧件号清零（只换引擎用的拷贝，显示帧与单跑表身份仍按请求帧），
+     只拦截时照旧；确认框写明 {seq} / {partNo} 不是产线值；
+  ④ TRIAL-LC-1：在途时复位把 sticky 的运行提示换成 5 秒自清的，长跑期间提示区空、按钮灰像卡死——在途时改 sticky，
+     且只有在途那一轮是真发的才说「剩下的通信改为拦截」（派工时记 m_bInFlightLive）；
+  ⑤ TRIAL-LC-2：复位时就地拆试跑池（同步释放是有意的）给等待光标，只在没有在途请求时。
+  闸门：变异 muts_3f4 9 条全红；全目标构建 0 错误 0 警告；全量 1508 例 / 33504 断言全过；节点健康 PASS；④ ⑤ 两处在编辑器控制器里，无单测，编译级验证
+- **关联功能**: 试跑 / 试跑真发 / 审计
+
+### 01:25 - 重新标定作废批跑与单跑缓存（③ 修复三）
+- **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 P4-2 / P4-3（低）：
+  ① P4-2：向导「保存」写盘后才 Accepted，此后这个工位的标定就换了；图集批跑在向导的嵌套事件循环里照样往前走，还在跑的一批前半旧标定、
+     后半新标定，已跑完的一批全是旧标定，却照样喂「按图集」定限。修法同换型（R11）：组合根在 Accepted 之后，本工位批次在跑就置作废并取消；
+     清掉这个工位的图集统计（总表；设置窗口判定页新增 dropImageSetStats，只清持的是这个工位的）；
+  ② P4-3：单跑复用上一轮那张表原来只认拓扑——执行器建一次用到底，换到同拓扑的另一个工位、重新标定、换了工作图之后单跑，
+     读的还是上一轮的上游结果。现在表身份 = 拓扑 + 工位 + 标定（路径 + 修改时间 + 大小）+ 输入帧（相机名 / 帧号 / 时间戳 / 件号，没有帧同全零），
+     任一不同退回运行到此；标定提前取。节点设置窗口的工作图帧用帧号记「第几张工作图」（用户换图加一，试跑回填不加）。
+  闸门：变异 muts_3f3 10 条全红；全目标构建 0 错误 0 警告；全量 1506 例 / 33481 断言全过；节点健康 PASS；组合根与设置窗口两处无单测，编译级验证
+- **关联功能**: 标定 / 图集批跑 / 本地试跑单跑
+
+### 01:06 - 像素转物理锚点不再依赖本轮帧（③ 修复二）
+- **修改文件**: `src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`, `src/06检测工具/05像素转物理/PixelToPhysicalParams.h/.cpp`, `src/01视觉内核/NodeRefCheck.cpp`（注释行号）, `src/tests/TestPixelToPhysical.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 P4-1（中）：
+  ① 近似档（长度 / 面积）的锚点原来取不到上游 row/col 就退到「本轮图的中心」——产线文件 / 文件夹来源的节拍帧有壳没图，
+     Height() 抛异常 → 每件 Failed；卡尺本来就没有 row/col（只有两条边），「卡尺 → 像素转物理」在产线上必中，试跑却能出数；
+  ② 修法：读数是 NaN（这一件没量到）直接业务 NG，不去找锚点；锚点依次取 row/col → 两端点中点 → 两条边中点 → 结果表里图像源的图幅中心
+     → 本轮的图（先判有没有图）；任一位置字段是多值照报 BadInput（⑤a 口径）；都取不到报「近似换算要一个位置」；
+  ③ 顺带：取值字段缺省由「width」改「value」（卡尺出的叫 value，全仓只有图像源出 width），提示同改。
+  闸门：变异 muts_3f2 7 条全红；全目标构建 0 错误 0 警告；全量 1505 例 / 33453 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 像素转物理 / 标定 / 产线文件来源
+
+### 00:56 - 试跑真发只发所点范围（③ 修复一）
+- **修改文件**: `src/01视觉内核/Flow.h/.cpp`, `src/07适配层/TrialComm.h/.cpp`, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestFlow.cpp`, `src/tests/TestTrialComm.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 修改（缺陷修复，先红后绿）
+- **修改内容**: ③ 复查 TRIAL-LIVE-01（高）/ TRIAL-LIVE-02（中）：
+  ① 编辑器「只运行本节点」原来不带截止节点，执行器判不能单跑时退成**整条**，「试跑真发」开着时下游全部 PLC 写 / 发送结果真发；
+     「运行到此」按拓扑序前缀跑，同层按名字排在前面的并行支路也会跑、也会真发；
+  ② 修法：试跑通信安排加「可真发的节点」——只运行 X = {X}，运行到 X = X 的上游（按连线，Flow::ancestorsOf）∪ {X}，整条不限；
+     由执行器按**请求**（退化之前）算好，所以退化后多跑的节点照样只拦截；范围外的写 / 发拦下并注明「不在这次点的范围里」，读不改 PLC 状态、不受限；
+  ③ 编辑器「只运行本节点」补上截止节点（退化落到运行到此，与节点设置窗口一致）；打开真发的确认框写明范围。
+  闸门：变异 muts_3f1 6 条全红；全目标构建 0 错误 0 警告；全量 1503 例 / 33419 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 试跑 / 试跑真发 / 通信
+
+### 00:37 - ⑤b 验收与四处修正（P8）
+- **修改文件**: `docs/验收记录-5b.md`（新增）, `docs/images/5b-*.png`（新增 9 张）, `src/01视觉内核/FlowEngine.cpp`, `src/01视觉内核/InstanceRun.cpp`, `src/06检测工具/00公共/CavityAssign.h`, `src/09界面/节点设置/CavityTeach.h/.cpp`, `src/09界面/节点设置/CavityPage.cpp`, `src/10应用/main.cpp`, `src/tests/TestFlowEngine.cpp`, `src/tests/TestCavityTeach.cpp`, `src/tests/TestCavityAssign.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 验证 / 修改
+- **修改内容**: ⑤b 第三段收尾（设计修订 v2 R15 的 P8）：
+  ① 无头验收：合成料盘（满盘 / 整盘挪 / 抹掉 5 号 / 多放一颗 / 3 号件量不到边 / 空盘）12 帧合格 4 次，逐条对上；电容例图变长逐个 6/6/5/6 + 逐个量本体长度；
+     截止 3 ms 时一个根因一行红、合并原因「1 号穴 超时…；另有 4 个出错」；故意踩多类的方案载入即报 8 类体检；记录库逐个的项带 k / cv / r / c；
+  ② 界面截图 9 张（穴位页示教前 / 示教 + 核对 / 模型改过、生产态三种、指示灯与数值、SPC 两级选择与各穴对比、区内节点看 3 号穴）——截图夹具加 QUARTZ_DEV_PICK（Debug 专用：按文字选下拉项）；
+  ③ 验收中发现并修：没示教却显示「0 个穴 0 个有料」（变长模式的空 cavityFilled）；零个穴时容差提示说「只有一个穴」；穴位号画在圈右上角看不见 → 画在穴位中心；
+     普通节点超时 / 停机原因露英文 → 中文（与逐个的合并原因同一句）；
+  ④ 裁定 ⑤b-ao：「空图恰 1 行红」按区内不补行、判定不另写原因验，源节点自己的三行列为改进项。
+  闸门：变异 muts_5b_p8 5 条全红；全目标构建 0 错误 0 警告；全量 1500 例 / 33380 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 验收
+
 ## [2026-09-28]
+
+### 23:48 - 改限与总表按穴位合并（⑤b P7c）
+- **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`, `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/运行画面/LimitEditDialog.h/.cpp`, `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestSpcStore.cpp`, `src/tests/TestJudgeMath.cpp`, `src/tests/TestLimitSheet.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第三块（设计修订 v2 R12 / R13 + Ruling ⑤b-aa）：
+  ① SpcStore 加「一项全部序列的点并起来」（按穴位号接起来、记录号平行、没量到相加、数出几个穴位、取最早时刻）；
+  ② 改限小窗与判定总表按全部穴位合并取实测（限值是全部穴共用的），注明「6 个穴位合计」；
+  ③ 依据行补件数：「最近 300 次（50 件，6 个穴位合计，自 09:12 起）…（多 12 次，涉及 3 件）」——按记录号去重数件，只给逐个检测的项；
+     总表实测格「产线近 300 次（50 件 · 6 个穴位合计），12 次超限（涉及 3 件）」；不给记录号 / 不分穴时与原来逐字相同；
+  ④ 总表取值函数改回一个小结构（值 + 记录号 + 穴位数），能从只有值的写法隐式构造，老写法照用；
+  ⑤ 裁定 ⑤b-al（记录号用 store 自己编的）/ am（各穴对比的最差）/ an（件数只给逐个检测的项）。
+  闸门：变异 muts_5b_p7c 14 条全红；全目标构建 0 错误 0 警告；全量 1500 例 / 33370 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / SPC / 改限 / 判定总表
+
+### 23:33 - SPC 面板两级选择与各穴对比（⑤b P7b）
+- **修改文件**: `src/09界面/统计/SpcGroups.h/.cpp`（新增）, `src/09界面/统计/SpcPanel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSpcGroups.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第三段第二块（设计修订 v2 R13）：
+  ① 纯逻辑 SpcGroups：按「工位 · 节点 · 项」分组（组序 = 第一次出现，组内穴位升序、不分穴那条在最前），组名「卡尺 · 宽度（6 穴）」，
+     穴位写「3 号穴」/「不分穴」，判异规则位写「②、⑤」；各穴对比行（n / 均值 / σ / Cpk / 判异），Cpk 最低的那一穴标最差（有 Cpk 的不到两穴不标）；
+  ② SPC 面板两级选择：第一级检查项（按组身份复选——组名带穴数，来了新穴字会变）、第二级穴位（不分穴的项藏起来，换检查项时按穴位号复选）；
+     「重算基线」重算的是正看的那一穴；
+  ③ 各穴对比小表（只穴位项露出）：最差的那一穴整行标红、判异列有规则成立时标红，点一行切到那一穴；列宽按比例铺满、不给选中；
+  ④ 面板状态行「基线 50 点」（逐个检测一件 N 个样本，不再写「件」，R12）；
+  ⑤ 顺带：基线冻结前 computeCapability 整个不算，能力条原来写「均值 0.000　中心 0.000　σ 0.000」——均值改按缓冲里的点自己算，中心与 σ 写「—」。
+  闸门：变异 muts_5b_p7b 11 条全红；全目标构建 0 错误 0 警告；全量 1497 例 / 33330 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / SPC
+
+### 23:19 - SPC 按穴分序列（⑤b P7a）
+- **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/07适配层/AlarmCenter.h/.cpp`, `src/tests/TestSpcStore.cpp`, `src/tests/TestAlarmCenter.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第一块（设计修订 v2 R13 + Ruling ⑤b-aa）：
+  ① SPC 序列的键加穴位号：固定穴位模式的项（bCavity 且有序号）每穴一条序列，变长逐个（#k 按分数排、每件可能换号）与普通项照旧合并；
+     三段花括号的老写法取的就是不分穴那条；
+  ② 每个点记来自第几条记录（store 自己按收到的记录编号——不用运行序号：工位重装后从头数，缓冲里新旧会撞号），为 P7c 数「涉及几件」；
+  ③ 一项的全部序列（按穴位号升序）、一条序列眼下成立的规则可查（P7b 各穴对比用）；叫法「卡尺 · 宽度 · 3 号穴」一处定义；
+  ④ 判异：顶栏「SPC：卡尺 · 宽度 · 3 号穴 <规则名>（件号 N）」；报警来源「SPC 工位/节点/项/3 号穴」，各穴各记一条（报警按来源 + 文字去重）。
+  闸门：变异 muts_5b_p7a 10 条全红；全目标构建 0 错误 0 警告；全量 1493 例 / 33266 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / SPC / 报警
+
+### 23:06 - 穴位页与示教接线（⑤b P6b）
+- **修改文件**: `src/09界面/节点设置/CavityPage.h/.cpp`（新增）, `src/09界面/节点设置/CavityTeach.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestCavityTeach.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第六段后半（设计修订 v2 R11）：节点设置窗口右栏加「穴位」页（紧挨「区域」，只三个匹配显示——按规格里有没有 cavities 键判）。
+  ① 示教两条路：「在参考图上示教」跑一份临时流程（相机来源帧 = 参考图 → 本节点副本：清穴位、查找个数放开、读来源的图、停用的也跑），
+     没有上游，找到的就是参考系坐标；「在当前工作图上示教」跑真流程到本节点，按执行器记下的本节点输入基准反投影回参考系。
+     参考图上不到 2 个不写并提示改用当前工作图（Ruling ⑤b-o）；按页上选的编号方式（先行后列 / 先列后行 × 四角）排号；
+  ② 写回一次写三个键：穴位 JSON、模型指纹、查找个数 = 穴位数 + 1（钳到规格上限）；清空只清穴位与指纹、查找个数不动；写后自动运行到此 = 核对；
+  ③ 表格（号 / 行 / 列，行列可改）、删除选中、清空（确认框）、手填加一个穴（离已有穴比容差近拒绝）、重新编号、「补上这次找到的新件」（号接在最后）；
+  ④ 容差（0 = 自动，显示自动值、超半间距提醒）；模型改过时露出提醒与「按新模型重新归位」（每个穴就近换成新模型找到的件、编号不动；一个都没对上不写）；
+  ⑤ 核对：本节点这一轮是穴位模式就在页上写「6 个穴 5 个有料，1 个穴位外（空：3 号）」；
+  ⑥ 穴位页派的那一轮不当普通试跑显示（画面、胶囊、判定页不动），换节点 / 关窗作废；忙时与图上编辑时按钮置灰；重喂时列表没变不重摆表格、容差没变不碰输入框（不冲掉正在改的格与正在敲的数）；
+  ⑦ 裁定：⑤b-ai（本期不做图上点选加删）、⑤b-aj（节点在别的源的逐个检测区里不示教）、⑤b-ak（参考图示教走临时流程）；设计稿 R11 记改口。
+  闸门：变异 muts_5b_p6b 22 条全红；端到端用例（执行器 + 真灰度匹配 + 上游定位挪 (12, 30)：两条示教路得到同一组参考系坐标，写回后在另一张挪过的图上核对 3/3 有料）；
+  全目标构建 0 错误 0 警告；全量 1491 例 / 33228 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 节点设置窗口
+
+### 22:34 - 穴位示教纯逻辑（⑤b P6a）
+- **修改文件**: `src/09界面/节点设置/CavityTeach.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/01视觉内核/InstanceRegions.h/.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/Solution.cpp`, `src/tests/TestCavityTeach.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestCavityAssign.cpp`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestLocalFlowRunner.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第六段前半（设计修订 v2 R11，「穴位」页的底座，页面与接线在 P6b）：
+  ① 纯逻辑 CavityTeach：编号（先行后列 / 先列后行 × 四个起点角，行按行带聚类——件摆得不齐时同一行不出锯齿）、穴位 JSON（两位小数）、
+     位姿正投影与求逆（与 HALCON 的 hom_mat2d 对得上）、按 inv(输入基准) 反投影回参考系、加穴拒重合、补新穴接在末尾不动已有编号、半间距；
+  ② 引擎：本地试跑要求时记下每个节点看到的输入基准（RunReport.inputBases，逐个跑的个不记），执行器一律要——示教按它反投影；
+  ③ 视觉内核：穴位数（与算子同口径，缺坐标的不数）、模型指纹（参考图 / 模型文件 / 模型区 / 训练请求，形状匹配加模板清单与原点，形变加模式）、
+     穴位变更摘要（「6 个穴」→「5 个穴（删 3 号）」/「重新编号」/「示教」）；
+  ④ 体检：示教了穴位且存了指纹、模型又改过 → 提醒「模型改过，穴位是按旧模型示教的」；审计里穴位不再整段 JSON，记摘要。
+  闸门：变异 muts_5b_p6a 26 条全红（先列后行补右上 / 左下两个起点角后）；全目标构建 0 错误 0 警告；全量 1482 例 / 33103 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 节点设置窗口 / 体检 / 审计
+
+### 22:08 - 穴位体检提醒与文档同步（⑤b P5c）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `docs/superpowers/specs/2026-09-02-quartz-architecture-design.md`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第二段第四块（设计修订 v2 R2 / R9 / R13）：固定穴位的编辑期提醒、⑤a 不变式与架构 spec 改口径。
+  ① 体检新码 Cavity（追加在末尾），两条提醒都挂在匹配的「查找个数」上：示教了穴位、查找个数不是 0 且 ≤ 穴位数——多放的件查不出、「穴位外」永远 0
+     （提示至少填穴位数 + 1）；开了逐个检测、找全部且没示教穴位——节拍与记录量随个数线性涨；穴位数按有 r / c 的元素数（与算子解析同口径）；
+  ② ⑤a 不变式用例：instance 轴列表等长 = 个数，固定穴位的 cavityFilled 在变长模式为空（§5.3「同轴等长或为空」）；
+  ③ 架构 spec §5.3 第 3 / 6 / 8 条改口径：穴位模式标量与 base 取第一个有料穴、count = filled + outside、列表按穴对齐（空穴无效值）、
+     bases 的消费方是逐个检测的引擎；取舍记录补 ⑤b-ab…ah。
+  闸门：变异 muts_5b_p5c 7 条全红；全目标构建 0 错误 0 警告；全量 1474 例 / 33018 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 引用体检 / 架构文档
+
+### 22:07 - 形状形变匹配接穴位（⑤b P5b-2）
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.h/.cpp`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestCavityAssign.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第二段第三块（设计修订 v2 R9）：形状匹配、形变匹配也认固定穴位，三个匹配同一套口径（共用 CavityAssign.h）。
+  ① 两个匹配加参数 cavities / cavityTol / cavityFp（藏着，「穴位」页写）；示教了穴位时穴位跟输入基准走，找到的个按穴归位、列表按穴对齐（空穴无效值），
+     另出 cavityFilled / filled / outside；标量与 base 取第一个有料穴；穴位模式不出「个数」项、「分数」按归上穴的算；一个都没找到也按穴对齐；
+  ② 形状匹配：九个逐个列表（含模板名、杂波分数、位姿）都对齐；轮廓按各自分数着色、原点十字画在第一个有料穴；原来 run 里的局部结构 Inst 挪成类的私有结构，
+     穴位分支共用；单穴自动容差取模型轮廓外接框短边的一半；
+  ③ 形变匹配：局部档 base 取第一个有料穴的纯平移、单应载荷照旧空；透视 / 描述符档单应载荷与 base 取有料那一穴（base 用它的四角仿射逼近，逼近失败不发）；
+     轮廓与实例不一一对应，整体按节点结论着色（搜索框保持信息色）；
+  ④ 跟随基准登记：形状 / 形变匹配各加一条 cavities（与「指定区域」那条任一满足就读）。
+  闸门：变异 muts_5b_p5b2 15 条全红（透视两件子用例补上后）；全目标构建 0 错误 0 警告；全量 1474 例 / 33018 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 形状匹配 / 形变匹配 / 跟随基准
+
+### 21:38 - 穴位归位共用与灰度匹配（⑤b P5b-1）
+- **修改文件**: `src/06检测工具/00公共/CavityAssign.h`（新增）, `src/06检测工具/33灰度匹配/NccMatchParams.h/.cpp`, `src/06检测工具/33灰度匹配/NccMatchTool.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/InstanceRegions.cpp`, `src/tests/TestCavityAssign.cpp`（新增）, `src/tests/TestNccMatch.cpp`, `src/tests/TestInstanceRegions.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增/修改
+- **修改内容**: ⑤b 第二段第二块（设计修订 v2 R9）：固定穴位的共用几何，先接灰度匹配。
+  ① 共用头 CavityAssign.h（header-only，各插件各编一份，纯几何不碰 HALCON）：解析示教的穴位 [{r,c}]（参考系）；容差（自动 = 相邻穴最小间距一半、
+     单穴 = 模型区短边一半、用户值大于半间距钳住并提示）；归位（按分数高低各认最近的穴：容差内且空才归，被占记重复、超差记穴位外——错位件不会被推进邻穴造成假满）；
+     按穴对齐列表（空穴无效值）、cavityFilled / filled / outside / count 一次写齐（count = 有料 + 穴位外）；
+     两项检查「有料穴数」[N,N]（说明「空：2、5 号」）与「穴位外」≤0（说明「3 号穴有 2 个」「穴位外 1 个」）；穴位叠加（每穴一圈一号，空穴「k 空」，穴位外「外」，Ruling ⑤b-ah）；
+  ② 灰度匹配：参数 cavities / cavityTol / cavityFp（都藏着，P6 的「穴位」页写）；有穴位时穴位跟输入基准走（从此读 hoBase），找到的个按穴归位、
+     列表按穴对齐、标量与 base 取第一个有料穴；穴位模式不出「个数」项，「分数」按归上穴的算；一个都没找到也按穴对齐（各穴空、不发 base）；
+  ③ 跟随基准登记：同类型可登记多条、任一条满足就读；取值集空 = 依赖键「有内容」就读（非空、不是 []）；灰度匹配登记 cavities；
+  ④ 视图表把各穴有料 / 有料穴数 / 穴位外记成节点级（视图不改；对账用例允许节点级的 instance 列表）。
+  闸门：变异 muts_5b_p5b1 26 条全红；全目标构建 0 错误 0 警告；全量 1470 例 / 32827 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 固定穴位 / 灰度匹配 / 跟随基准
+
+### 21:15 - 引擎固定穴位与写法统一（⑤b P5a）
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/09界面/节点设置/ProfileMath.h/.cpp`, `src/09界面/节点设置/ProfileChart.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/运行画面/CheckItemRows.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/tests/PerInstanceFakes.h`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestProfileMath.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第二段第一块（设计修订 v2 R1 / R9）：引擎认得固定穴位模式，「第几个」的写法收到一处。
+  ① 写法一处定义：CheckItem.h 加 instanceTagText（变长「#k」、穴位「k 号穴」）与键名 cavityFilled；合并原因、序号标签、检查项表、清单、卡片、胶囊、底栏、
+     「看第几个」、幅值曲线、导出都改用它；NodeReport / NodeBrief / FlowListRow 尾部加 bCavity（穴位模式写「NG（3 号穴）」）；
+  ② 引擎：源出了 cavityFilled = 穴位模式——N = 穴位数，空穴那一个区内记「没有可测：k 号穴空」、不拷表不调节点体（不补项、不标号、oks 占位）；
+     有料 0 个 = 没有可测「穴位全空」；单跑只看的那一穴空 → 整区说清哪一穴空；源报告个数 = 有料的个数；合并报告个数按真轮到的个数；
+     截止快路只抄节点级跳过（空穴 / 只跑别的个不抄——原先空穴后面那个有料穴遇到截止会被记成跳过而不是超时）；
+  ③ 判定：多值取法跳过同节点 oks 无效位的个（空穴 / 只跑第 k 个的其余个），空穴的 NG 只由源那一行报；原因里的「N 个里第 k 个」按原列表（Ruling ⑤b-ag）；
+  ④ 用例的假源加穴位模式（cavities / emptyMask）。
+  闸门：变异 muts_5b_p5a 25 条全红；全目标构建 0 错误 0 警告；全量 1463 例 / 32686 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 固定穴位 / 判定 / 界面写法
+
+### 20:45 - 节点设置窗口看第几个（⑤b P4b）
+- **修改文件**: `src/01视觉内核/InstanceRun.cpp`, `src/09界面/节点设置/NodeSetupBar.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/节点设置/ProfileChart.h/.cpp`, `src/09界面/节点设置/ProfileMath.h/.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/tests/TestRunSummary.cpp`, `src/tests/TestProfileMath.cpp`, `src/tests/TestPerInstanceEngine.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第四段后半（设计修订 v2 R14）：节点设置窗口里调逐个检测区内的节点，一次看一个。
+  ① 顶栏「看 #k」下拉（本节点在逐个检测区里、上一轮跑出 N 个时才出现；不合格的标「 · NG」，占位不算）；选一个 = 只跑那一个看它；
+     缺省看第一个不合格的，用户亲手选过且还在范围里就照旧（整条跑回来不把人拽走）；跑着时与运行按钮一起禁用；
+  ② 改参后的自动单跑只跑正在看的那一个（请求带 nOnlyInstance），「试跑一帧」「运行到此」照旧全跑；只跑一个回来只改那一位的 NG 标记；
+  ③ 区内节点的「输入 / 输出」图取这一个的（执行器的 instImages，逐个的图不写回主表）；
+  ④ 幅值曲线顶部标「幅值曲线 · #3」（写回留下的 payloadInst：第一个不合格的，只跑一个时就是它）。
+  纯函数 instanceChoiceLabels / instanceChoiceDefault（RunSummary）、profileHeaderText（ProfileMath）有用例；窗口与控件部分测试进程建不了，P8 验收截图看。
+  顺带修 P4a 漏洞（`src/01视觉内核/InstanceRun.cpp`、`src/tests/TestPerInstanceEngine.cpp`）：合并报告把跳过的个的原因当提示，只跑第 k 个时节点上挂出「#1 本轮只跑第 3 个」——跳过的个不参与提示合并（先写用例见红再修）。
+  闸门：变异 muts_5b_p4b 11 条全红（顺带修复先红后绿）；全目标构建 0 错误 0 警告；全量 1455 例 / 32587 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 节点设置窗口 / 幅值曲线
+
+### 20:33 - 区内单跑只跑第几个（⑤b P4a）
+- **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/07适配层/LocalFlowRunner.h/.cpp`, `src/09界面/编辑器/RunSummary.h/.cpp`, `src/tests/PerInstanceFakes.h`（新增）, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestRunSummary.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: ⑤b 第四段前半（设计修订 v2 R14）：试跑与单跑懂逐个检测——调一个参数不必等 N 个都跑完，逐个的图看得到，胶囊与底栏照真做了什么说。
+  ① 引擎 run() 尾部加 InstanceRunOpts（产线不传）：nOnly = 单跑区内目标时只跑第几个——区内祖先与目标都只跑这一个，其余个记「沿用上次」、不拷表不调节点体；
+     越界退回全跑（Ruling ⑤b-af）；整条跑 / 运行到此不看它；截止已过时只跑的那一个照样记超时（截止快路只在全跑时走）；
+     RunReport.nOnlyInstance 记真跑了第几个，合并报告的个数按真跑了的算；fnInstanceDone(k, 隔离表, 这一个跑了的区内节点) 每一个跑完回调；
+  ② 写回：跳过的个与跑了的混着时不进 ok 的与、oks 该位写无效占位（简报算第一个不合格时跳过它）、不补序号标签（Ruling ⑤b-ae）；
+  ③ 执行器：请求加 nOnlyInstance（原样交给引擎，由引擎定生效与否），结果加 instImages——每一个的区内节点图（逐个的图不写回主表，原先看不到）；
+  ④ 胶囊与底栏：胶囊抄个数与第一个不合格（「本节点 NG（#3） · 6 个 · 72.0 ms」）；单跑区内目标写「（区内上游按个重跑）」；
+     只跑了第 k 个写「（只跑了 #3）」、底栏「本地只跑了「卡尺」的 #3 · 12.5 ms」，照 report.nOnlyInstance 说、不照请求；
+  ⑤ 用例的假源 / 假量测挪进共用头 PerInstanceFakes.h（执行器用例也用），假量测多出一张灰度 = 第几个的小图。
+  闸门：变异 muts_5b_p4a 25 条全红；全目标构建 0 错误 0 警告；全量 1453 例 / 32575 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 本地试跑 / 单节点运行
+
+### 20:13 - 记录库导出与结果页逐个口径（⑤b P3f）
+- **修改文件**: `src/01视觉内核/SkipReason.h`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`, `src/10应用/HeadlessRunner.cpp`, `scripts/check_node_health.ps1`, `src/09界面/编辑器/FieldPicker.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/节点设置/OutputPage.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestFieldPicker.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段最后一块（设计修订 v2 R6 / R8 / R13）：逐个的结果留得下痕、导得出来，结果页 / 输出页按「区外的人」看。
+  ① 跳过判据 skipIsPerPart（SkipReason.h，switch 列全）：因件而异的只有「不适用」与「没有可测」——记录库 skips 列与无头统计 skipped= 共用；健康闸门「每件都跳过」的提示两种原因都点到；
+  ② 记录库检查项 JSON 加 k（1 起）/ cv（穴位）/ nt（原因）/ r / c（这一个的位置，一位小数），只在有值时写——不是逐个的项逐字不变，不升 schema；
+  ③ 导出：检查项前缀「#3 」/「1 号穴 」，引擎补的占位项在判定后面带原因（「— NG · 超时（…）」）；末列「不适用的节点」改名「跳过的节点」（从此还装「没有可测」）；
+  ④ 结果页 / 输出页按区外读者看（新 outsideViewFields，与体检 / 拾取器同一个 readerFieldsOf）：区内节点显示「宽度（逐个）」「通过（逐个）」；
+     输出页区内整页置灰、提示行与悬停写「逐个结果不对外发……」（裁定 2），换节点时提示行回到缺省说明；
+  ⑤ 试跑值预览与悬停列表：逐个写回的占位不再写「nan」/ 空串——预览写「—」、列表写「没量到」（数值）/「—」（其余）。
+  闸门：变异 muts_5b_p3f 22 条全红；全目标构建 0 错误 0 警告；全量 1449 例 / 32457 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 记录库 / 导出 / 结果页 / 输出页 / 无头统计
+
+### 19:40 - 画布卡片与区外框（⑤b P3e）
+- **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`, `src/09界面/编辑器/NodeItem.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/tests/TestFlowListRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第五块（设计修订 v2 R12）：画布上一眼看得出谁跟着谁逐个跑、跑了几个、第几个不合格。
+  ① 新纯函数（卡片与流程清单共用，同 nodeStatusText 的理由）：nodeTimeText「6 个 · 72.0 ms」、ngWithInstance「NG（#3）」、instanceSourceBadge「逐个 ×6」、
+     instanceFrameTitle「逐个检测：形状匹配（最多 6 个）」（查找个数 0 写「找全部」，区有错补「——没生效，见节点体检」）；流程清单的耗时列与结果列跟着用；
+  ② 卡片（NodeItem::setInstanceRole）：区内节点左缘 4px 强调色色带（区有错改琥珀）、第二行带个数；源卡片第一行右侧「逐个 ×6」徽标（状态词让出徽标那一截）；
+     量出来超差的 NG 写「NG（#3）」；画布后算出角色时按新角色重排第二行；
+  ③ 区外框（FlowCanvas）：按有效流程现算区（与引擎、体检同一个 computeInstanceRegions），一个区一个虚线圆角框 + 标题，压在卡片下面、不接鼠标；
+     改参即刷（refreshNodeBadges）、拖卡片跟着走（onNodeMoved 只算包围盒）；场景重建前先清外框表（clear() 会删图元）。
+  控件绘制部分测试进程建不了窗口，靠纯函数守住文字；实际样子在 P8 验收截图时看。
+  闸门：变异 muts_5b_p3e 11 条全红；全目标构建 0 错误 0 警告；全量 1444 例 / 32396 断言全过；节点健康 8 节点 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 画布 / 流程清单
+
+### 19:21 - 判定页与判定总表按组、计数写「次」（⑤b P3d）
+- **修改文件**: `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.h/.cpp`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/07适配层/ImageSetStats.h/.cpp`, `src/09界面/运行画面/LimitSheet.h/.cpp`, `src/09界面/设置导航/SetupSteps.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/LimitEditDialog.cpp`, `src/tests/TestJudgeMath.cpp`, `src/tests/TestCheckItemRows.cpp`, `src/tests/TestImageSetStats.cpp`, `src/tests/TestLimitSheet.cpp`, `src/tests/TestSetupSteps.cpp`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第四块（设计修订 v2 R12）：判定页、判定总表、调机导航不再按条数把逐个检测的同一项算 N 遍。
+  ① 判定页一行一组（新纯函数 judgeRowView）：名字「宽度（6 个）」、当前值写本件范围「6 个：11.9 ~ 12.8 mm」、任一个不合格判 NG、行底色按任一个 NG；
+     「±」的基准取本件中位数并在对话框写明「（本件 6 个的中位数）」（ItemSpread 加 dMedian）；不是逐个的逐字不变；
+  ② 图集统计键加名称（读码「码文比对 / 码文正则」同源不再并错），另记张数 nImages 与逐个标记：判定页写「20 张 120 次」、按图集对话框写「图集 20 张 · 测量 120 次」；
+  ③ 判定总表去重键加名称；逐个的项实测格写「产线近 300 次」「图集 20 张 · 测量 120 次」；
+  ④ 导航的检查项条数与「已设公差」条数按组数（countCheckItems），不再乘 N；
+  ⑤ 改限小窗的依据行量词可换：逐个的写「最近 300 次…多 12 次」（「涉及几件」挪到 P7，Ruling ⑤b-aa）。
+  另：判定总表第 ② 步一行冗余赋值删掉（第 ③ 步配图集时一并定逐个标记，变异照出）。
+  闸门：变异 muts_5b_p3d 22 条中 21 红、1 条对应的冗余代码已删；全目标构建 0 错误 0 警告；全量 1442 例 0 失败（断言 32378）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 判定页 / 判定总表 / 调机导航
+
+### 18:51 - 绑定控件取全组与改限小窗（⑤b P3c）
+- **修改文件**: `src/09界面/运行画面/BoundLookup.h/.cpp`, `src/09界面/运行画面/BoundWidgets.h/.cpp`, `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h`, `src/09界面/运行画面/LimitEditDialog.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/TestBoundLookup.cpp`, `src/tests/TestCheckItemRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第三块（设计修订 v2 R12）：绑定控件原先只取同来源的第一条——第 2 个 NG 时指示灯仍是绿的（摸底 A5）。
+  ① BoundLookup 新纯函数：findBoundGroup 先照旧定位第一条，再收齐同节点同来源同名的逐个项；显示哪一个——有不合格取最差的（与检查项表同一种挑法），都合格取离限值最近的；
+     boundLight：不是逐个的与原来逐字一样，逐个的 = 全组合格 且 节点这一件没有出错的个 且 项数齐全；boundCountText「5/6 个」；boundWorstSuffix「 · 最差 #3」；
+  ② 控件接线：指示灯灯下补「5/6 个」；数值面板显示最差的那个，标题补「 · 最差 #3」（28pt 大字里不塞序号）；
+  ③ 改限小窗：标题「改上下限：宽度（6 个共用）」，当前实测补「#3；本件 6 个 11.9 ~ 12.8」（CheckItemRows::itemSpread，在登录框的嵌套事件循环之前就算好，表被下一帧换掉也不悬空）。
+  闸门：变异 muts_5b_p3c 16 条全红；全目标构建 0 错误 0 警告；全量 1438 例 0 失败（断言 32322）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 绑定控件 / 改限
 
 ### 17:26 - HALCON 优化推送并开 PR #6
 - **修改文件**: `HANDOFF.md`（末尾署名追加「HALCON 优化线」一节，不改上面界面线的交接）、`DEVLOG.md`
@@ -9,6 +380,19 @@
   推送 `claude/halcon-optimization-worktree-a27b8a`（`aa30462`），开 **PR #6** https://github.com/rhine311014/Quartz/pull/6 。
   HANDOFF 按多会话纪律署名追加（覆盖会毁掉界面线的交接），写成「已合进 main（PR #6）」随 PR 一起合入；合并后删分支、移除本工作树。
 - **关联功能**: 交接 / 发布
+
+### 17:23 - 检查项表折叠与预览条（⑤b P3b）
+- **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.cpp`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/运行画面/HistoryPanel.cpp`, `src/09界面/编辑器/FlowListView.cpp`, `src/tests/TestCheckItemRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第二块（设计修订 v2 R1 / R12）：逐个检测的同一项 N 条不再原样摊成 N 行。
+  ① 新纯函数 groupCheckItems：按（节点, 来源, 名称）成组（读码的「码文比对 / 码文正则」同源不同名不会并错），不是逐个的项各自一组；
+     每组记合格数、合格项的最小最大、最差那一项（缺值优先、其次超出限值最多、一样差取先出现的）——检查项表、预览条、后面的绑定控件与判定页共用这一种挑法；
+  ② 检查项表：全部合格折成一行「宽度（6 个全部合格）11.9 ~ 12.4」；不合格 / 缺值的逐个展开「#3 宽度 12.9 NG」、其余折成「宽度（其余 5 个合格）」；
+     序号只作显示前缀（不改 strName，SPC 键与改限键不受影响）；引擎补的 NaN 项把原因挂到提示；双击折叠行指向第一个合格的；历史回看同一套；
+  ③ 预览条摘要按组出一段：「宽度（6 个）最差 #3 12.9 mm NG」/「宽度（6 个）11.9 ~ 12.4 mm OK」；
+  ④ 记法让路：历史面板没有件号时「#运行序号」改「序 57」，流程清单首列表头「#」改「序」（R1：「#3」专指第几个）。
+  闸门：变异 muts_5b_p3b 17 条全红；全目标构建 0 错误 0 警告；全量 1435 例 0 失败（断言 32287）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 检查项表 / 预览条
 
 ### 17:19 - NCC 登记「跟随基准」（全量补出的回归）
 - **修改文件**: `src/01视觉内核/NodeRefs.cpp`
@@ -39,6 +423,18 @@
   新用例 ⑧（框外不报、框内照报、占比分母、图外报错、存取恒等）；用例 ⑤ 追加「零件挪 (40,40) 后框仍框住坑」——
   变异「在未摆正的原图上限域」时该断言变红（首版框跨过亮方边沿、错误实现靠边沿假差异也能过，已改成框在亮方内部）。
 - **关联功能**: 29 差分比对 / HALCON 优化 P3
+
+### 17:05 - 逐个检测的数据层（⑤b P3a）
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/DisplayPack.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`ShapeMatchParams.h`, `src/06检测工具/33灰度匹配/NccMatchTool.cpp`、`NccMatchParams.h`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`、`DeformableMatchParams.h`, `src/tests/TestPerInstanceEngine.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestNccMatch.cpp`, `src/tests/TestDeformableMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: ⑤b 第三段第一块（设计修订 v2 R1 / R7 / R12 / R13）：界面要分得清「第几个」，先把数据铺到位。
+  ① CheckItem 尾部加 nInstance / bCavity / strNote / dInstRow / dInstCol（键 inst / cav / note / r / c，**只在有值时写**——不是逐个的项与今天逐字相同）；
+  ② NodeReport.nInstances（区内节点 = 逐个跑了几个；源 = 这一件找到几个；-1 = 不是逐个的），NodeBrief 抄过去并从 oks 算 nFirstNg（空穴占位不算）；
+  ③ 写回时给每一个补序号标签「#k」：放在这一个图形外框左上角，没画东西的退回源给的件位置；颜色按这一个的结论（不出结论的中性色）；只给画东西的节点补；
+     检查项盖上这一个的件位置 r / c（事后对得回是料盘上哪一件）；
+  ④ 三个匹配的实例序号改写「#k」（R1：原因、判定、导出、图上标签同一记法），开了逐个检测只找到一个也标。
+  闸门：变异 muts_5b_p3a 28 条全红（第一轮 1 条存活——简报「第一个不合格」的用例里只有一个不合格，补成两个后变红）；全目标构建 0 错误 0 警告；全量 1430 例 0 失败（断言 32232）；节点健康 PASS
+- **关联功能**: 一图多件 / 逐个检测 / 显示包 / 叠加
 
 ### 17:00 - 差分比对改阈值即时生效、亮暗分开设阈值
 - **修改文件**: `src/06检测工具/29差分比对/VariationCompareParams.h`、`VariationCompareParams.cpp`、`VariationCompareTool.h`、`VariationCompareTool.cpp`、`src/tests/TestVariationCompare.cpp`
@@ -121,6 +517,54 @@
   表面纹理每帧生成滤波器 10～45 ms（段 5 要缓存）；`optimize_rft_speed` 一次性 5.7 s 只换 14%，首帧卡死不可接受，**不加**；
   成像质量整幅阈值 0.97 ms → 限域 0.13 ms；差分比对整幅 1.0 ms、多余的第二次 connection ≈ 0 ms（**不改**）。
 - **关联功能**: HALCON 优化 P0
+
+### 16:01 - 引擎逐个执行（⑤b P2）
+- **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/01视觉内核/InstanceRun.h/.cpp`（新增）, `src/01视觉内核/abi/ResultTable.h`, `src/01视觉内核/abi/CheckItem.h`, `src/01视觉内核/SkipReason.h`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/06判定/JudgeTool.cpp`, `src/09界面/编辑器/FlowListRows.cpp`, `src/tests/TestPerInstanceEngine.cpp`（新增）, `src/tests/TestToolCatalog.cpp`, `src/tests/TestFlowListRows.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`
+- **修改类型**: 新增 / 修改 / 重构
+- **修改内容**: ⑤b 第二段（设计修订 v2 R3–R7 / R14）：区内节点对源找到的每一个真的各跑一遍。
+  ① 引擎：每轮开头快扫有没有开「逐个检测」的匹配，有才算区（没有的方案执行路径逐字不变）；执行顺序走区收缩后的拓扑序；
+     主循环体原样抽成 processNode（区内外同一份代码；逐个模式下不写报告 / 状态表 / 日志、不调 afterNode，合并后统一记一次，R3）；
+     有效基准带**发出者**（R4）：第 i 个的基准表副本里发出者是源的条目换成第 i 个的位姿——源与区之间隔着恒放行的条件、不跟随的预处理、停用节点也拿得到第 i 个。
+  ② 每一个一张隔离表（主表浅拷贝 → removeNode 清区内节点的键 → 写源的第 i 个视图），RAII 守卫换 rc.pTable；位姿无效的个记 Failed「位姿无效」不跑；
+     停止：个与个、节点与节点之间都查，撞到即整轮中止、区不写回、报告到中止处；截止：第 2 个起快路记超时（Ruling ⑤b-x）。
+  ③ 写回（InstanceRun::writeBackInstances，R7）：标量 → each 轴逐个列表（缺的数值占 NaN、其余无效值）；有轴列表首尾相接、同个同轴补齐、段长写 `<节点>.seg_<轴>`（Ruling ⑤b-v）；
+     无轴载荷只留一个（第一个不合格且有载荷的个）+ payloadInst；检查项盖 inst、没跑成且没出项的个补 NaN 项（Ruling ⑤b-w）；ok 单值 + oks；坐标系与图不写回。
+     合并报告：状态全序、「#k 原因；另有 m 个出错」、与个无关的不加序号、超时写中文、耗时求和。
+  ④ 源没跑成 / 一个都没找到 → 区内「没有可测」（SkipReason::NoInstance，标记 {"noinstance", 源}，不进不适用集合）；单跑播种只认 branch；
+     区不合法 → 不展开、源跑成了也记配置错「逐个检测没生效：…（见节点体检）」，状态表仍记真实状态（Ruling ⑤b-z）；装载日志带出一次。
+  ⑤ 单跑的目标在区内：只重跑区内它的祖先 + 它，别的区内节点沿用上次；运行到此落在区内：每一个跑到它为止。
+  ⑥ 判定：没有可判的项按标记分文案——只因没有可测时点名源，源已 NG 不另写原因（Ruling ⑤b-f）；清单 / 卡片 / 窄栏的状态词加「没有可测」；保留名 oks / payloadInst / seg_ 进算子守护。
+  闸门：变异 muts_5b_p2 43 条全红（一次过）；全目标构建 0 错误 0 警告；全量 1426 例 0 失败（断言 32147）；节点健康 PASS（aa_corner 20 帧）
+- **关联功能**: 一图多件 / 逐个检测 / 引擎 / 判定
+
+### 14:11 - 逐个检测区与体检（⑤b P1）
+- **修改文件**: `src/01视觉内核/InstanceRegions.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/33灰度匹配/NccMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchParams.h/.cpp`, `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, `src/09界面/编辑器/FieldPicker.cpp`, `src/tests/TestInstanceRegions.cpp`（新增）, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestFieldPicker.cpp`, `src/tests/TestDeformableMatch.cpp`, `src/tests/TestShapeMatchMulti.cpp`, `src/tests/TestShapeMatch.cpp`, `src/tests/TestPropertyModel.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`, `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ⑤b 第一段（设计修订 v2 R2 / R5 / R8）。本段只算「谁逐个跑」并在编辑期说清，运行期还没展开（P2）。
+  ① 纯函数 `computeInstanceRegions`（引擎、体检、拾取器、画布共用，Ruling ⑤b-b）：源 = 开了「逐个检测」的三个匹配；区 = 源的后代 ∩ 可逐个跑的类型（**正向登记表**，Ruling ⑤b-a，守护用例要求全部 40 个算子都有归类），
+     且跟随基准（发出者是源或区内节点）或引用区内节点 / 源的逐个字段；可逐个跑的夹心节点吸进区（Ruling ⑤b-d），按可达性判；每个合法区收缩成一点排执行顺序（出队键 = 成员最小下标，扰动最小）。
+     十四类问题：错误（嵌套、重叠、夹在中间、多区成环、区外读区里的图、PLC 写 / 发送结果读区里的字段、非后代经 nodeA 读区内、源与区之间的条件读逐个字段、不能逐个跑的节点跟着源）让区本轮不展开（Ruling ⑤b-c，运行期原因把「本节点」换回持有者名）；
+     提醒（区是空的、查找个数 1 / 0、按分数排、区内位置修正开了上限）。
+  ② NodeRefs 加 `referencedTargets`（带槽位与字段），`referencedNodes` 改成它去重后的节点名——两处口径不许分叉。
+  ③ 三个匹配加「逐个检测」开关 `perInstance`（**专家档**，Ruling ⑤b-u：现场档九项是用户 09-17 精选的；不进建模摘要，老模型不重训）；形状匹配补 `clutterScores`、形变补 `angles`（逐个检测的「第 i 个视图」要它们，守护用例两个方向对账）。
+  ④ 体检：「谁先跑」按区收缩后的执行顺序；目标字段按**读者**看（区外读区内 = 多值·逐个 + oks，同区按原声明）；区的问题以 PerInstance 进体检（同句去重）；BaseFirstOnly 撤掉区内跟随者，文案改指「逐个检测」开关。
+  ⑤ 拾取器：候选按读者看（与体检同一个 readerFieldsOf），区内读源的标量标「（这一个的）」。
+  另：Ruling ⑤b-f 改口——空盘时判定只判区内的项 → 「没有可判的项」判 NG（④ 的判定规矩，更保守），源已 NG 时不另写原因。
+  闸门：变异 muts_5b_p1 32 条全红（一次过）；全目标构建 0 警告；全量 1402 例 0 失败（断言 30788）；节点健康 PASS。第一遍全量 TestRuntimeStats 偶发段错误一次（单跑与再跑两遍全量都过，不在本段代码路径上），另立任务卡
+- **关联功能**: 一图多件 / 逐个检测 / 引用体检 / 字段选择器
+
+### 13:20 - 逐个检测设计稿与评审（⑤b P0）
+- **修改文件**: `docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md`（新增）, `docs/superpowers/specs/2026-09-28-quartz-ui-track-rulings.md`
+- **修改类型**: 新增（设计）
+- **修改内容**: 用户 09-28「按顺序全部做」（⑤b → ③ 云端复查 → 16 位图）。⑤b 四条裁定：空穴判 NG、对外只要工位总结论、穴位参考图上示教、16 位存图改存 PNG。
+  ① 消费方摸底（只读代理）：ok 必须保持单值（显示包 / anyNgSoFar / 判定 / {result} 只取第一个）、CheckItem 加字段不升 ABI、「件号」已被一次触发占用 → 找到的每一个叫「个」、序号 #k。
+  ② 设计稿 v1（引擎按个展开下游：源节点「逐个检测」开关、逐个检测区、隔离结果表、源的第 i 个视图、写回、固定穴位、显示 / 记录 / SPC）。
+  ③ 三路只读评审（内核与引擎 1 BLOCKER / 10 MAJOR、算子与数据 3 / 8、产品与界面 2 / 17）→ 修订 v2 R1–R16：基准按发出者替换（BLOCKER：只换源那一格时区内 N 个都在第 1 个位置量）、
+     区每轮现算 + 运行期降级 + 夹心吸收 + 可达性判据、字段视图按读者分、NoInstance 数据契约（写 noinstance 标记、不进 setDead、灰度 / 形变下限 0 空盘放行）、
+     ok 单值口径、写回（each 轴 / 有轴拼接 + 段长 / 无轴载荷只留一个）、占位（空穴无效 QVariant、没量到 NaN）、穴位（cavities 命名、k0 标量、两项检查、只认最近穴、跟随输入基准、示教页）、
+     显示（检查项表折叠、绑定控件、计数措辞、画布）、阶段重排三段可交付。Ruling ⑤b-a…t 记入取舍记录。
+  ④ 同时派出 ③ 的复查（4 路找问题 + 3 路反驳核实，实际落在本机独立工作树、不是云端）：确认 1 高 2 中 8 低 2 信息，修复排在 ⑤b 之后。
+- **关联功能**: 一图多件 / 逐个检测 / 固定穴位
 
 ### 10:51 - 用户确认合并 PR #5
 - **修改文件**: `HANDOFF.md`

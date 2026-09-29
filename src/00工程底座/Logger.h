@@ -87,8 +87,15 @@ public:
     ~AuditFileSink() override;
     void write(const LogEntry& e, const QString& strLine) override;
     void flush() override;
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：审计文件最近一次打开 / 冲刷成功没有；丢了几条（打不开 / 冲不下去）。
+    // 原子只为让别的线程读它不算数据竞争，写它的永远只有写线程（构造时除外）
+    bool    healthy() const { return m_bHealthy.load(std::memory_order_relaxed); }
+    quint64 lostCount() const { return m_nLost.load(std::memory_order_relaxed); }
 private:
-    QFile m_file;
+    bool reopen();   // 20260929 ZJH 打开（追加）；结果记进 m_bHealthy
+    QFile                m_file;
+    std::atomic<bool>    m_bHealthy{false};
+    std::atomic<quint64> m_nLost{0};
 };
 
 struct LoggerConfig {
@@ -118,6 +125,10 @@ public:
     QUARTZ_FOUNDATION_API quint64 droppedCount() const;              // 队列满丢弃 + 关闭态丢弃
     // 20260902 ZJH sink 抛异常的次数：写线程顶层兜底只能计数（在写线程里记日志会自激），要排查落盘问题就看这个数
     QUARTZ_FOUNDATION_API quint64 sinkErrorCount() const;
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：审计落得了盘吗——在跑、且审计文件最近一次打开 / 冲刷成功；丢了几条审计（打不开 / 冲不下去）。
+    // 健康只在写线程碰文件时更新：要现核一次先调 flush()（审计文件没开着时冲刷会重开）。试跑真发据此拒开
+    QUARTZ_FOUNDATION_API bool auditHealthy() const;
+    QUARTZ_FOUNDATION_API quint64 auditLostCount() const;
     QUARTZ_FOUNDATION_API void addSink(std::shared_ptr<ILogSink> pSink);   // 只能在未运行时调用；跨 start/stop 保留
     QUARTZ_FOUNDATION_API void setQueueCapacity(int nCapacity);            // 只能在未运行时调用；重建队列，旧队列里没写出去的条目计入丢弃
     QUARTZ_FOUNDATION_API void resetForTests();                            // stop + 清空用户 sink、环形缓冲、计数、阈值、队列
@@ -133,7 +144,7 @@ private:
     std::vector<std::shared_ptr<ILogSink>>   m_vecSinks;     // 用户加的 sink
     std::shared_ptr<RingSink>                m_pRing;
     std::shared_ptr<ILogSink>                m_pFileSink;
-    std::shared_ptr<ILogSink>                m_pAuditSink;
+    std::shared_ptr<AuditFileSink>           m_pAuditSink;   // 20260929 ZJH ③ 修复（TRIAL-PA-2）：具体类型，要问它健不健康
     std::thread                              m_thread;
     std::atomic<bool>                        m_bRunning{false};
     std::atomic<bool>                        m_bStopRequested{false};

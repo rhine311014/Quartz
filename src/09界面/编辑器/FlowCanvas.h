@@ -21,10 +21,15 @@
 
 class QTimer;
 
+namespace quartz::vision {
+class Flow;   // 20260928 ZJH ⑤b P3e：refreshRegionFrames 的形参（只要引用，前置声明即可，不把 Flow.h 拖进本头）
+}
+
 namespace quartz::ui {
 
 class FlowCanvasModel;
 class NodeItem;
+class InstanceFrameItem;   // 20260928 ZJH ⑤b P3e：逐个检测区外框图元（定义在 FlowCanvas.cpp，只有画布用）
 class PortItem;
 class WireItem;
 
@@ -197,6 +202,15 @@ private:
     // 记一位，好在松手时只还原**我们自己切过**的那次 dragMode，不去动空格平移/锁定态设的那一份
     bool                                 m_bLeftPan = false;
     bool                                 m_bNodeMovePending = false;  // 本次按下期间发生过卡片位移 → 松手时补一次 modelChanged
+    // 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：逐个检测区的外框——一个区一个，框住区内节点的卡片（只作辅助，体检错误时红虚线）。
+    // 图元归场景所有：rebuildScene 清场景之前先清这张表（同 m_mapNodes 的约定，否则 clear() 删过的图元会被再删一次）
+    struct RegionFrame {
+        InstanceFrameItem* pItem = nullptr;   // 外框图元
+        QStringList        lstMembers;         // 框住哪些节点
+    };
+    QVector<RegionFrame>                 m_vecRegionFrames;
+    void refreshRegionFrames(const vision::Flow& flowEff);   // 按有效流程重算区：卡片角色 + 外框（refreshNodeBadges 调）
+    void layoutRegionFrames();                                // 外框跟着区内卡片的位置重摆（拖动时每像素一次，只算包围盒）
     QHash<QString, QPointF>              m_mapMoveStart;            // 20260914 ZJH M1-T7：本次按下期间每个动过的节点的起点坐标；松手时按它记 MoveNodeCommand
     QStringList                          m_lstCycleShown;           // 当前正在闪红框的节点名，供定时器到点后精确复原
     QTimer*                              m_pCycleTimer = nullptr;   // 成环高亮的单次定时器，父对象是 this

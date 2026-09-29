@@ -12,6 +12,25 @@ namespace quartz::ui {
 // 但现场也可能手填一个显示名；两个都没有返回 nullptr（控件显示「—」）
 const abi::CheckItem* findCheckItem(const QVector<abi::CheckItem>& vec, const QString& strSource);
 
+// 20260928 ZJH ⑤b P3c（设计修订 v2 R12）：绑定控件取同一项的**全组**——逐个检测时同节点、同来源、同名的 N 条。
+// 先照旧定位第一条（findCheckItem：来源优先、显示名兜底），再收齐与它同组的逐个项；不是逐个的只有它自己。
+// 原先只取第一条：第 2 个 NG 时指示灯仍是绿的（摸底 A5）
+struct BoundGroup {
+    QVector<abi::CheckItem> vecItems;   // 这一组（拷贝：记录随时会被下一帧换掉）
+    int  nShow = -1;                    // 数值面板显示哪一个（vecItems 下标）：有不合格取最差的，都合格取离限值最近的
+    int  nOk = 0;                       // 合格的个数（值不是 NaN 且判合格）
+    bool bPerInstance = false;          // 逐个的
+};
+BoundGroup findBoundGroup(const QVector<abi::CheckItem>& vec, const QString& strSource);
+// 20260928 ZJH ⑤b P3c：指示灯。不是逐个的照旧看那一条的判定；逐个的 = 全组合格 且 节点这一件没有出错的个（bNodeOk）
+// 且 项数齐全（不少于节点逐个跑的个数 nNodeInstances；-1 = 不知道，不查）。一条都没有 = None
+enum class BoundLight { None, Ok, Ng };
+BoundLight boundLight(const BoundGroup& g, bool bNodeOk, int nNodeInstances);
+// 20260928 ZJH ⑤b P3c：灯下小字「5/6 个」——逐个时才有（分母取项数与节点个数里大的）；不是逐个的空串
+QString boundCountText(const BoundGroup& g, int nNodeInstances);
+// 20260928 ZJH ⑤b P3c：数值面板标题的后缀「 · 最差 #3」（28pt 大字里不塞序号）——逐个且不止一个时才有
+QString boundWorstSuffix(const BoundGroup& g);
+
 // 20260915 ZJH 「402.1 mm」；NaN → 「—」（量不到）；无单位不带空格
 QString formatBoundValue(const abi::CheckItem& ci);
 

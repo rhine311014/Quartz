@@ -7,6 +7,7 @@
 // 的**值**（不是指针），需要完整类型，故这里从只前置声明 SpcStore 改成直接包含其头文件
 // （SpcStore.h 本身已包含 SpcMath.h，SpcKey/SpcLimits 都在这条链路上拿到）
 #include "SpcStore.h"
+#include "SpcGroups.h"   // 20260928 ZJH ⑤b P7b：两级选择的分组与各穴对比行
 #include <QPointer>    // 20260913 ZJH 修复项 2：m_pStore 改用 QPointer，见成员声明处注释
 #include <QSet>
 #include <QString>
@@ -16,6 +17,7 @@
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QTableWidget;
 
 namespace quartz::ui {
 
@@ -32,6 +34,12 @@ signals:
 
 private:
     void rebuildItemList();          // 检查项下拉：序列集合变了才重建，否则下拉会在用户选择时被重置
+    // 20260928 ZJH ⑤b P7b（R13）：第二级「穴位」下拉按当前这一项重摆（不分穴的项整个藏起来）；按穴位号复选
+    void rebuildCavityList();
+    // 20260928 ZJH ⑤b P7b：当前选中的是哪条序列（第一级的组 + 第二级的穴位）；没得选返回假
+    bool currentKey(SpcKey* pKey) const;
+    // 20260928 ZJH ⑤b P7b：「各穴对比」小表（只穴位项露出）：穴位 | n | 均值 | σ | Cpk | 判异，最差的那一穴标红
+    void refreshCompare();
 
     // 20260913 ZJH 修复项 2：原来是裸指针 SpcStore*，之前有论证"Qt 按子对象逆序销毁所以安全"，
     // 但 QObjectPrivate::deleteChildren() 实际按**创建顺序正序**删——m_pSpcStore 在 RunWindow 里
@@ -42,6 +50,9 @@ private:
     // 行为"的正确做法，不必去猜 Qt 版本/实现细节
     QPointer<SpcStore> m_pStore;
     QComboBox*   m_pCombo = nullptr;
+    QComboBox*   m_pCavityCombo = nullptr;   // 20260928 ZJH ⑤b P7b：第二级「穴位」（item data = 穴位号，-1 = 不分穴）
+    QTableWidget* m_pCompare = nullptr;      // 20260928 ZJH ⑤b P7b：各穴对比
+    QVector<SpcItemGroup> m_vecGroups;       // 20260928 ZJH ⑤b P7b：第一级下拉各项对应的组（与下拉同序）
     SpcChart*    m_pChartI = nullptr;
     SpcChart*    m_pChartMr = nullptr;
     QLabel*      m_pLblCap = nullptr;      // 能力数字条

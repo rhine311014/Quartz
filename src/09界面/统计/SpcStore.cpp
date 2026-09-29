@@ -2,6 +2,7 @@
 #include "SpcStore.h"
 #include "Clock.h"
 #include "DisplayPack.h"
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P7：instanceTagText（「3 号穴」的写法全仓一处）
 #include <algorithm>   // 20260913 ZJH std::max（取最近 N 点的起点）
 #include <cmath>
 
@@ -16,9 +17,41 @@ SpcStore::SpcStore(int nBaseline, int nCapacity, QObject* pParent)
 
 QVector<SpcKey> SpcStore::keys() const { return m_vecOrder; }
 
+QString spcKeyText(const SpcKey& key) {
+    QString strText = QStringLiteral("%1 · %2").arg(key.strNode, key.strItem);
+    if (key.nCavity >= 0) strText += QStringLiteral(" · ") + abi::instanceTagText(key.nCavity, true);
+    return strText;
+}
+
+QVector<SpcKey> SpcStore::keysOf(const QString& strStation, const QString& strNode, const QString& strItem) const {
+    QVector<SpcKey> vec;
+    for (const SpcKey& k : m_vecOrder) {
+        if (k.strStation == strStation && k.strNode == strNode && k.strItem == strItem) vec.push_back(k);
+    }
+    // 20260928 ZJH 按穴位号排（加入顺序取决于哪个穴先有料：第一件 1 号穴空时 2 号穴先进来）
+    std::stable_sort(vec.begin(), vec.end(), [](const SpcKey& a, const SpcKey& b) { return a.nCavity < b.nCavity; });
+    return vec;
+}
+
 const SpcSeries* SpcStore::series(const SpcKey& key) const {
     auto it = m_mapSeries.constFind(key);
     return it == m_mapSeries.constEnd() ? nullptr : &it.value();
+}
+
+SpcMerged SpcStore::mergedOf(const QString& strStation, const QString& strNode, const QString& strItem) const {
+    SpcMerged m;
+    for (const SpcKey& key : keysOf(strStation, strNode, strItem)) {   // 穴位号升序
+        const SpcSeries* pS = series(key);
+        if (!pS) continue;
+        if (key.nCavity >= 0) ++m.nCavities;
+        m.nInvalid += pS->nInvalid;
+        for (const SpcPoint& p : pS->vecPoints) {
+            m.vecValues.push_back(p.dValue);
+            m.vecRecords.push_back(p.nRecord);
+            if (m.nFirstTsUs == 0 || p.nTsUs < m.nFirstTsUs) m.nFirstTsUs = p.nTsUs;   // 各穴缓冲的起点不一样，取最早的
+        }
+    }
+    return m;
 }
 
 void SpcStore::clear() {
@@ -44,8 +77,10 @@ void SpcStore::onRecord(const RecordView& view) {
     // 20260913 ZJH pDisplay 为空（异常路径）：整条跳过。不计无效点——那是"没量到"，这是"没有记录"
     if (!view.pDisplay) return;
     const quint64 nPartNo = view.pFrame ? view.pFrame->nPartNo : view.nRunSeq;
+    const quint64 nRecord = ++m_nRecords;   // 20260928 ZJH ⑤b P7：这一条记录的号，这一件的所有点同号
     for (const abi::CheckItem& item : view.pDisplay->items) {
-        const SpcKey key{view.strStation, item.strNode, item.strName};
+        // 20260928 ZJH ⑤b P7（R13）：穴位模式的项按穴分序列；变长逐个（#k 会换号）与普通项不分
+        const SpcKey key{view.strStation, item.strNode, item.strName, (item.bCavity && item.nInstance >= 0) ? item.nInstance : -1};
         auto it = m_mapSeries.find(key);
         if (it == m_mapSeries.end()) {
             SpcSeries s;
@@ -55,11 +90,11 @@ void SpcStore::onRecord(const RecordView& view) {
             it = m_mapSeries.insert(key, s);
             m_vecOrder.push_back(key);
         }
-        appendPoint(key, it.value(), item, nPartNo);
+        appendPoint(key, it.value(), item, nPartNo, nRecord);
     }
 }
 
-void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem& item, quint64 nPartNo) {
+void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem& item, quint64 nPartNo, quint64 nRecord) {
     // 20260913 ZJH 规格限变了 = 换了一把尺（设计 D-6）：旧数据算出来的限线与能力指标对新规格没有意义。
     // 这条判据自成闭环，不需要外部接线告诉 SPC「配方换了」
     if (!qFuzzyCompare(1.0 + s.dLsl, 1.0 + item.dMin) || !qFuzzyCompare(1.0 + s.dUsl, 1.0 + item.dMax)) {
@@ -89,6 +124,7 @@ void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem
     pt.nTsUs = foundation::nowUs();
     pt.nPartNo = nPartNo;
     pt.bOk = item.bOk;
+    pt.nRecord = nRecord;   // 20260928 ZJH ⑤b P7：数「涉及几件」用
     s.vecPoints.push_back(pt);
     // 20260913 ZJH 历来追加过的点总数：在环形裁剪之前计数，保证被裁掉的点也算在内——
     // 这统计的是"历来追加过多少"，不是"现在缓冲里还剩多少"（后者是 vecPoints.size()）

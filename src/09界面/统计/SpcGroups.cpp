@@ -1,0 +1,87 @@
+// 20260928 ZJH ⑤b P7b：SPC 面板两级选择与各穴对比的纯逻辑（见 SpcGroups.h 头注）
+#include "SpcGroups.h"
+#include "CheckItem.h"   // instanceTagText：「3 号穴」全仓一处写法
+
+#include <QStringList>
+
+#include <algorithm>
+
+namespace quartz::ui {
+
+QVector<SpcItemGroup> spcItemGroups(const QVector<SpcKey>& vecKeys) {
+    QVector<SpcItemGroup> vecGroups;
+    for (const SpcKey& k : vecKeys) {
+        auto it = std::find_if(vecGroups.begin(), vecGroups.end(), [&k](const SpcItemGroup& g) {
+            return g.strStation == k.strStation && g.strNode == k.strNode && g.strItem == k.strItem;
+        });
+        if (it == vecGroups.end()) {   // 第一次见到这一项：另起一组
+            vecGroups.push_back(SpcItemGroup{k.strStation, k.strNode, k.strItem, {}});
+            it = vecGroups.end() - 1;
+        }
+        if (!it->vecCavities.contains(k.nCavity)) it->vecCavities.push_back(k.nCavity);
+    }
+    for (SpcItemGroup& g : vecGroups) std::sort(g.vecCavities.begin(), g.vecCavities.end());   // 穴位升序（-1 在最前）
+    return vecGroups;
+}
+
+QString spcItemText(const SpcItemGroup& g) {
+    QString strText = QStringLiteral("%1 · %2").arg(g.strNode, g.strItem);
+    if (g.isCavity()) {
+        const int nCav = static_cast<int>(std::count_if(g.vecCavities.cbegin(), g.vecCavities.cend(), [](int n) { return n >= 0; }));
+        strText += QStringLiteral("（%1 穴）").arg(nCav);
+    }
+    return strText;
+}
+
+QString spcCavityText(int nCavity) {
+    return nCavity >= 0 ? abi::instanceTagText(nCavity, true) : QStringLiteral("不分穴");
+}
+
+QString spcRulesText(quint32 nRules) {
+    // 20260928 ZJH 规则号写带圈数字（与 SpcMath 的规则注释、设置页同一种写法）；八条规则 = 位 0..7
+    static const QStringList s_lstCircled{QStringLiteral("①"), QStringLiteral("②"), QStringLiteral("③"), QStringLiteral("④"),
+                                          QStringLiteral("⑤"), QStringLiteral("⑥"), QStringLiteral("⑦"), QStringLiteral("⑧")};
+    QStringList lst;
+    for (int i = 0; i < s_lstCircled.size(); ++i) {
+        if (nRules & (1u << i)) lst << s_lstCircled[i];
+    }
+    return lst.isEmpty() ? QStringLiteral("—") : lst.join(QStringLiteral("、"));
+}
+
+QVector<SpcCavityRow> spcCavityRows(const SpcStore& store, const SpcItemGroup& g) {
+    QVector<SpcCavityRow> vecRows;
+    for (int nCavity : g.vecCavities) {
+        const SpcKey key{g.strStation, g.strNode, g.strItem, nCavity};
+        const SpcSeries* pS = store.series(key);   // 拿到即用，不跨调用留指针
+        if (!pS) continue;
+        SpcCavityRow row;
+        row.nCavity = nCavity;
+        row.n = static_cast<int>(pS->vecPoints.size());
+        QVector<double> vecVals;
+        vecVals.reserve(pS->vecPoints.size());
+        for (const SpcPoint& p : pS->vecPoints) vecVals.push_back(p.dValue);
+        const SpcCapability cap = computeCapability(vecVals, pS->limits, pS->dLsl, pS->dUsl);
+        // 20260928 ZJH 均值按缓冲里的点自己算：computeCapability 在基线冻结前整个不算（均值给 0），对比表不能写「0.000」
+        double dSum = 0.0;
+        for (double d : vecVals) dSum += d;
+        row.dMean = vecVals.isEmpty() ? 0.0 : dSum / vecVals.size();
+        row.bHasSigma = pS->bFrozen && pS->limits.bValid;
+        row.dSigma = pS->limits.dSigmaWithin;
+        row.bHasCpk = cap.bHasCpk;
+        row.dCpk = cap.dCpk;
+        row.nActiveRules = store.activeRules(key);
+        vecRows.push_back(row);
+    }
+    // 20260928 ZJH 最差 = Cpk 最低的那一穴；有 Cpk 的不到两穴时不标（一个谈不上「最差」）
+    int nWithCpk = 0;
+    int nWorst = -1;
+    for (int i = 0; i < vecRows.size(); ++i) {
+        if (!vecRows[i].bHasCpk) continue;
+        ++nWithCpk;
+        if (nWorst < 0 || vecRows[i].dCpk < vecRows[nWorst].dCpk) nWorst = i;
+    }
+    if (nWithCpk >= 2 && nWorst >= 0) vecRows[nWorst].bWorst = true;
+    return vecRows;
+}
+
+}   // namespace quartz::ui

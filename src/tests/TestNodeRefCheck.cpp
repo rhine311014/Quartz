@@ -4,6 +4,7 @@
 // 正常在跑的方案标红，用户会立刻学会无视它，那比不做还糟。用真实插件的规格与输出字段（PluginHost 装 build 下的 DLL）
 #include <doctest/doctest.h>
 
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：cavityModelFingerprint
 #include "NodeRefCheck.h"
 #include "NodeRefs.h"
 #include "PluginHost.h"
@@ -913,4 +914,195 @@ TEST_CASE("④ 复查 R1: 「总是执行」的条件从不关门——汇合读
     f.node(QStringLiteral("门"))->bEnabled = false;
     vec = checkNodeRefs(f, reg());
     CHECK_MESSAGE(find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) != nullptr, dump(vec).toStdString());
+}
+
+// ---------------- 20260928 ZJH ⑤b 逐个检测：体检接入（设计修订 v2 R2 / R8） ----------------
+namespace {
+// 图像源 → 形状匹配（逐个检测，按行排）→ 卡尺 → 换算（像素转物理，nodeA=卡尺，取 value）
+Flow perInstanceFlow(bool bOn) {
+    Flow f;
+    FlowNode src = mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"));
+    src.params.set(QStringLiteral("perInstance"), bOn);
+    src.params.set(QStringLiteral("numMatches"), 6);
+    src.params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    FlowNode px = mk(QStringLiteral("换算"), QStringLiteral("PixelToPhysical"));
+    px.params.set(QStringLiteral("kind"), QStringLiteral("length"));
+    px.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
+    px.params.set(QStringLiteral("valueField"), QStringLiteral("value"));
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << src << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << px;
+    link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("换算"));
+    return f;
+}
+}   // namespace
+
+TEST_CASE("⑤b 体检: 开了逐个检测时区内跟随者不再报「只量第 1 个」；关着时提醒指向「逐个检测」开关") {
+    QVector<RefIssue> vec = checkNodeRefs(perInstanceFlow(false), reg());
+    const RefIssue* pOff = find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly);
+    REQUIRE_MESSAGE(pOff != nullptr, dump(vec).toStdString());
+    CHECK(pOff->strText.contains(QStringLiteral("打开「形状匹配」的「逐个检测」")));
+    const RefIssue* pSrcOff = find(vec, QStringLiteral("形状匹配"), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly);
+    REQUIRE(pSrcOff != nullptr);
+    CHECK(pSrcOff->strText.contains(QStringLiteral("逐个检测")));
+    vec = checkNodeRefs(perInstanceFlow(true), reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly) == 0, dump(vec).toStdString());
+    CHECK(countOf(vec, QStringLiteral("形状匹配"), QStringLiteral("numMatches"), RefIssueCode::BaseFirstOnly) == 0);
+    CHECK(errorsOf(vec) == 0);
+    // 区内的换算读区内卡尺的 value（同一个区，每个里是单值）：合法，不报多值
+    CHECK(countOf(vec, QStringLiteral("换算"), QStringLiteral("valueField"), RefIssueCode::KindList) == 0);
+}
+
+TEST_CASE("⑤b 体检: 区的问题以 PerInstance 进体检——判定夹在区里是错误；「只查一个节点」时只出它的") {
+    Flow f = perInstanceFlow(true);
+    f.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge")) << mk(QStringLiteral("找圆"), QStringLiteral("FindCircle"));
+    link(f, QStringLiteral("换算"), QStringLiteral("判定"));
+    link(f, QStringLiteral("判定"), QStringLiteral("找圆"));   // 找圆的基准经判定接力自形状匹配 → 进区；判定夹在中间
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* p = find(vec, QStringLiteral("判定"), QString(), RefIssueCode::PerInstance);
+    REQUIRE_MESSAGE(p != nullptr, dump(vec).toStdString());
+    CHECK(p->level == RefIssueLevel::Error);
+    CHECK(p->strText.startsWith(QStringLiteral("逐个检测：")));
+    CHECK(p->strTargetNode == QStringLiteral("形状匹配"));
+    int nSame = 0;   // 同一持有者同一句话只一条
+    for (const RefIssue& i : vec) nSame += (i.strNode == p->strNode && i.strText == p->strText) ? 1 : 0;
+    CHECK(nSame == 1);
+    const QVector<RefIssue> vecOnly = checkNodeRefs(f, reg(), QStringLiteral("找圆"));
+    CHECK(countOf(vecOnly, QStringLiteral("判定"), QString(), RefIssueCode::PerInstance) == 0);
+}
+
+TEST_CASE("⑤b 体检: 重叠（一个节点跟两个源）两个源各记了一份，体检里合成一条") {
+    Flow f;
+    FlowNode s1 = mk(QStringLiteral("匹配1"), QStringLiteral("ShapeMatch"));
+    FlowNode s2 = mk(QStringLiteral("匹配2"), QStringLiteral("NccMatch"));
+    for (FlowNode* p : {&s1, &s2}) { p->params.set(QStringLiteral("perInstance"), true); p->params.set(QStringLiteral("numMatches"), 6); }
+    s1.params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    FlowNode g = mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc"));
+    g.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺1"));
+    g.params.set(QStringLiteral("nodeB"), QStringLiteral("卡尺2"));
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << s1 << s2 << mk(QStringLiteral("卡尺1"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("卡尺2"), QStringLiteral("Caliper")) << g;
+    link(f, QStringLiteral("图像源"), QStringLiteral("匹配1"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("匹配2"));
+    link(f, QStringLiteral("匹配1"), QStringLiteral("卡尺1"));
+    link(f, QStringLiteral("匹配2"), QStringLiteral("卡尺2"));
+    link(f, QStringLiteral("卡尺1"), QStringLiteral("几何运算"));
+    link(f, QStringLiteral("卡尺2"), QStringLiteral("几何运算"));
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("几何运算"), QString(), RefIssueCode::PerInstance) == 1, dump(vec).toStdString());
+}
+
+TEST_CASE("⑤b 体检: 字段按读者看——区外判定只收单值时读区内标量报多值，选了多值取法合法，读 oks 合法") {
+    Flow f = perInstanceFlow(true);
+    FlowNode j = mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    j.params.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺.value"));   // 只收单值：区外看是多值·逐个
+    j.params.set(QStringLiteral("rule2Agg"), QStringLiteral("all"));
+    j.params.set(QStringLiteral("rule2Left"), QStringLiteral("换算.value"));   // 多值取法：收数值列表
+    j.params.set(QStringLiteral("rule3Agg"), QStringLiteral("all"));
+    j.params.set(QStringLiteral("rule3Left"), QStringLiteral("卡尺.oks"));     // 逐个结论（引擎写回的，声明里没有，视图补上）
+    f.nodes << j;
+    link(f, QStringLiteral("换算"), QStringLiteral("判定"));
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* p1 = find(vec, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::KindList);
+    REQUIRE_MESSAGE(p1 != nullptr, dump(vec).toStdString());
+    CHECK(p1->level == RefIssueLevel::Error);
+    for (const QString& strKey : {QStringLiteral("rule2Left"), QStringLiteral("rule3Left")}) {
+        INFO(strKey.toStdString());
+        bool bErr = false;
+        for (const RefIssue& i : vec) bErr = bErr || (i.strNode == QStringLiteral("判定") && i.strKey == strKey && i.level == RefIssueLevel::Error);
+        CHECK_FALSE_MESSAGE(bErr, dump(vec).toStdString());
+    }
+    // 开关关着：同一份规则 1 合法（卡尺是单值），规则 3 读 oks 是「没有这个字段」
+    Flow fOff = f;
+    fOff.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("perInstance"), false);
+    const QVector<RefIssue> vecOff = checkNodeRefs(fOff, reg());
+    CHECK(countOf(vecOff, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::KindList) == 0);
+    CHECK(countOf(vecOff, QStringLiteral("判定"), QStringLiteral("rule3Left"), RefIssueCode::FieldMissing) == 1);
+}
+
+TEST_CASE("⑤b 体检: 「谁先跑」按引擎的执行顺序——拓扑序里排在区内节点之前、收缩后排在区后面的判定只是「碰巧先跑」提醒") {
+    // 形状匹配之后同层就绪「卡尺」「尺寸判定」：卡尺(U+5361) 先；卡尺之后就绪「找圆」「尺寸判定」：尺(U+5C3A) < 找(U+627E)
+    // → 拓扑序里判定排在找圆前面（按拓扑序会报「在本节点之后才跑」错误）；逐个检测区收缩后找圆紧跟卡尺、判定在后
+    Flow f;
+    FlowNode src = mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"));
+    src.params.set(QStringLiteral("perInstance"), true);
+    src.params.set(QStringLiteral("numMatches"), 6);
+    src.params.set(QStringLiteral("sortBy"), QStringLiteral("row"));
+    FlowNode j = mk(QStringLiteral("尺寸判定"), QStringLiteral("Judge"));
+    j.params.set(QStringLiteral("rule1Agg"), QStringLiteral("all"));
+    j.params.set(QStringLiteral("rule1Left"), QStringLiteral("找圆.radius"));
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << src << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("找圆"), QStringLiteral("FindCircle")) << j;
+    link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("找圆"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("尺寸判定"));   // 判定没从找圆连线
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("尺寸判定"), QStringLiteral("rule1Left"), RefIssueCode::RunsLater) == 0, dump(vec).toStdString());
+    CHECK(countOf(vec, QStringLiteral("尺寸判定"), QStringLiteral("rule1Left"), RefIssueCode::Unordered) == 1);
+}
+
+// 20260928 ZJH ⑤b P5c（设计修订 v2 R2 / R13）：固定穴位与体量的两条提醒，都挂在匹配的「查找个数」上
+TEST_CASE("⑤b P5c 体检: 示教了穴位但查找个数 ≤ 穴位数提醒查不出多放的；逐个检测找全部且没穴位提醒体量") {
+    const auto cavityIssues = [](const QVector<RefIssue>& vec) {
+        QStringList lst;
+        for (const RefIssue& is : vec) {
+            if (is.code == RefIssueCode::Cavity) lst << is.strKey + QStringLiteral("|") + is.strText;
+        }
+        return lst;
+    };
+    Flow f;
+    FlowNode src;
+    src.strName = QStringLiteral("匹配");
+    src.strType = QStringLiteral("NccMatch");
+    src.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2},{"r":3,"c":4},{"r":5}])js"));   // 缺坐标的第 3 个不算：2 个穴
+    src.params.set(QStringLiteral("numMatches"), 2);
+    f.nodes << src;
+    QStringList lst = cavityIssues(checkNodeRefs(f, reg()));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst[0].startsWith(QStringLiteral("numMatches|示教了 2 个穴，查找个数只有 2")));
+    CHECK(lst[0].contains(QStringLiteral("至少填 3")));
+    f.nodes[0].params.set(QStringLiteral("numMatches"), 3);   // 穴位数 + 1：不提醒
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    f.nodes[0].params.set(QStringLiteral("numMatches"), 0);   // 找全部：不提醒（示教了穴位，不算体量那条）
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    f.nodes[0].params.set(QStringLiteral("perInstance"), true);   // 开了逐个检测也不算体量那条：穴位数就是上限
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    f.nodes[0].params.set(QStringLiteral("perInstance"), false);
+    // 没示教穴位、开了逐个检测、找全部：体量提醒
+    f.nodes[0].params.set(QStringLiteral("cavities"), QString());
+    f.nodes[0].params.set(QStringLiteral("perInstance"), true);
+    lst = cavityIssues(checkNodeRefs(f, reg()));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst[0].startsWith(QStringLiteral("numMatches|查找个数 0 = 找全部")));
+    f.nodes[0].params.set(QStringLiteral("perInstance"), false);   // 没开逐个检测：不提醒
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+    // 停用的不查
+    f.nodes[0].params.set(QStringLiteral("perInstance"), true);
+    f.nodes[0].bEnabled = false;
+    CHECK(cavityIssues(checkNodeRefs(f, reg())).isEmpty());
+}
+
+// 20260928 ZJH ⑤b P6（R11）：穴位是按旧模型示教的——示教时存的模型指纹与现值对不上就提醒（挂在 cavities 上）；没存指纹不下结论
+TEST_CASE("⑤b P6 体检: 模型指纹对不上提醒「模型改过」，对得上或没存不提醒") {
+    Flow f;
+    FlowNode src;
+    src.strName = QStringLiteral("匹配");
+    src.strType = QStringLiteral("NccMatch");
+    src.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2},{"r":3,"c":4}])js"));
+    src.params.set(QStringLiteral("numMatches"), 3);
+    src.params.set(QStringLiteral("cavityFp"), QStringLiteral("0123456789abcdef"));
+    f.nodes << src;
+    const auto stale = [](const QVector<RefIssue>& vec) {
+        int n = 0;
+        for (const RefIssue& is : vec) {
+            if (is.code == RefIssueCode::Cavity && is.strKey == QStringLiteral("cavities") && is.strText.startsWith(QStringLiteral("模型改过"))) ++n;
+        }
+        return n;
+    };
+    CHECK(stale(checkNodeRefs(f, reg())) == 1);
+    f.nodes[0].params.set(QStringLiteral("cavityFp"), cavityModelFingerprint(QStringLiteral("NccMatch"), f.nodes[0].params, &reg()));
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);
+    f.nodes[0].params.set(QStringLiteral("cavityFp"), QString());   // 没存指纹（手填的穴位）：不下结论
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);
 }
