@@ -232,3 +232,178 @@ TEST_CASE("⑤b P3b 预览条摘要：不是逐个的「名 值 判定」；逐�
           == QStringLiteral("外径 402.1 mm OK · 宽度（1 个）最差 #1 13.5 mm NG"));
     CHECK(checkItemSummary({}, QString()).isEmpty());
 }
+
+// ============================================================================
+// 20260929 ZJH 一个根因一行红（⑤b 验收改进项，用户 09-29 确认，先红后绿）：跑成了的节点（状态 Ok / NotFound）带的原因是在解释检查项，
+// 不另起红底「失败」行——挂到它解释的那一行上；与原因同一句说明的缺值项（匹配未找到时的「分数」）收进同一行；
+// 没有不合格项时按节点结论分「NG」与中性「说明」；真失败照旧一行「失败」，并把它没量出来的缺值项收进来
+// ============================================================================
+namespace {
+// 20260929 ZJH 节点原因：缺省 = 跑成了（Ok）、本节点判不合格
+NodeError reasonOf(const char* szNode, const QString& strWhy, abi::ToolStatus status = abi::ToolStatus::Ok, bool bNodeOk = false) {
+    NodeError e;
+    e.strNode = QString::fromUtf8(szNode);
+    e.strError = strWhy;
+    e.status = status;
+    e.bNodeOk = bNodeOk;
+    return e;
+}
+// 20260929 ZJH 红的行（不合格或缺值）有几行
+int redRows(const QVector<CheckItemRow>& rows) {
+    int n = 0;
+    for (const CheckItemRow& r : rows) {
+        if (r.state != CheckRowState::Ok) ++n;
+    }
+    return n;
+}
+// 20260929 ZJH 判定列写「失败」的行有几行
+int failRows(const QVector<CheckItemRow>& rows) {
+    int n = 0;
+    for (const CheckItemRow& r : rows) {
+        if (r.strVerdict == QStringLiteral("失败")) ++n;
+    }
+    return n;
+}
+}   // namespace
+
+TEST_CASE("一个根因一行红：空盘（穴位模式）——分数缺值收进「有料穴数」那一行，不另起「失败」行，序号照旧连续") {
+    const QString strWhy = QStringLiteral("未找到（minScore=0.5）");
+    abi::CheckItem sc = item("找件", "分数", std::nan(""), 0.5, 1e9, false);
+    sc.strNote = strWhy;   // 匹配算子未找到时给分数写同一句（P2）
+    abi::CheckItem filled = item("找件", "有料穴数", 0, 6, 6, false);
+    filled.strNote = QStringLiteral("空：1、2、3、4、5、6 号");
+    const abi::CheckItem outside = item("找件", "穴位外", 0, -1e9, 0, true);
+    const auto rows = checkTableRows({sc, filled, outside}, {reasonOf("找件", strWhy)}, QString());
+    CHECK(redRows(rows) == 1);
+    CHECK(failRows(rows) == 0);
+    REQUIRE(rows.size() == 2);   // 有料穴数（红）+ 穴位外（合格）
+    CHECK(rows[0].strName.startsWith(QStringLiteral("有料穴数")));
+    CHECK(rows[0].strName.contains(strWhy));                 // 根因在行上看得见
+    CHECK(rows[0].strTip.contains(QStringLiteral("分数")));  // 收进来的项在悬停提示里
+    CHECK(rows[0].nItemIndex == 1);                          // 双击改限仍指向「有料穴数」
+    CHECK(rows[0].strIndex == QStringLiteral("1"));
+    CHECK(rows[1].strIndex == QStringLiteral("2"));
+}
+
+TEST_CASE("一个根因一行红：空盘（变长）——分数缺值收进「个数」那一行") {
+    const QString strWhy = QStringLiteral("未找到（minScore=0.5）");
+    abi::CheckItem sc = item("找件", "分数", std::nan(""), 0.5, 1e9, false);
+    sc.strNote = strWhy;
+    const auto rows = checkTableRows({sc, item("找件", "个数", 0, 1, 1e9, false)}, {reasonOf("找件", strWhy)}, QString());
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strName.startsWith(QStringLiteral("个数")));
+    CHECK(rows[0].strName.contains(strWhy));
+    CHECK(rows[0].strVerdict == QStringLiteral("NG"));
+}
+
+TEST_CASE("一个根因一行红：逐个检测里 3 号穴量不到边——只剩「3 号穴 宽度」一行红，原因挂它的提示，不另起「失败」行") {
+    QVector<abi::CheckItem> vec;
+    for (int k = 0; k < 6; ++k) {
+        abi::CheckItem ci = inst("宽度", k == 2 ? std::nan("") : 80.0, 70, 90, k != 2, k);
+        ci.bCavity = true;
+        vec << ci;
+    }
+    const auto rows = checkTableRows(vec, {reasonOf("卡尺", QStringLiteral("3 号穴 量不到边对（threshold=20）"))}, QString());
+    CHECK(redRows(rows) == 1);
+    CHECK(failRows(rows) == 0);
+    REQUIRE(rows.size() == 2);   // 「3 号穴 宽度」+「宽度（其余 5 个合格）」
+    CHECK(rows[0].strName == QStringLiteral("3 号穴 宽度"));   // 逐个的行照 ⑤b 原样，不拼原因
+    CHECK(rows[0].strTip.contains(QStringLiteral("量不到边对")));
+}
+
+TEST_CASE("一个根因一行红：普通卡尺量不到边——缺值行带上原因，一行") {
+    const auto rows = checkTableRows({item("卡尺", "宽度", std::nan(""), 70, 90, false)},
+                                     {reasonOf("卡尺", QStringLiteral("量不到边对（threshold=20）"))}, QString());
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strName.startsWith(QStringLiteral("宽度")));
+    CHECK(rows[0].strName.contains(QStringLiteral("量不到边对（threshold=20）")));
+    CHECK(rows[0].state == CheckRowState::Missing);
+    CHECK(rows[0].strVerdict == QStringLiteral("NG"));
+    // 状态 NotFound（逐个检测合并出来的「跑成了、业务上没找到」）同样算跑成了
+    const auto nf = checkTableRows({item("卡尺", "宽度", std::nan(""), 70, 90, false)},
+                                   {reasonOf("卡尺", QStringLiteral("量不到边对（threshold=20）"), abi::ToolStatus::NotFound)}, QString());
+    REQUIRE(nf.size() == 1);
+    CHECK(nf[0].strVerdict == QStringLiteral("NG"));
+    CHECK(nf[0].strName.contains(QStringLiteral("量不到边对")));
+}
+
+TEST_CASE("一个根因一行红：部分缺料 + 与之无关的提示——提示只挂悬停、不拼进「有料穴数」那一行的名字") {
+    abi::CheckItem filled = item("找件", "有料穴数", 5, 6, 6, false);
+    filled.strNote = QStringLiteral("空：5 号");
+    const auto rows = checkTableRows({item("找件", "分数", 0.92, 0.5, 1e9, true), filled},
+                                     {reasonOf("找件", QStringLiteral("穴位容差 150 大于相邻穴间距的一半，按 120 算"))}, QString());
+    CHECK(redRows(rows) == 1);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].strName == QStringLiteral("有料穴数"));                  // 名字不拼提示
+    CHECK(rows[1].strTip.contains(QStringLiteral("空：5 号")));            // 自带说明挂提示
+    CHECK(rows[1].strTip.contains(QStringLiteral("穴位容差 150")));        // 提示挂提示
+}
+
+TEST_CASE("一个根因一行红：判定缺字段 + 另一条超差——两个根因两行，原因挂在缺值那行、不挂到超差那行") {
+    const auto rows = checkTableRows({item("判定", "规则1 高度", std::nan(""), 10, 20, false), item("判定", "规则2 宽度", 95, 70, 90, false)},
+                                     {reasonOf("判定", QStringLiteral("缺字段：高度.value"))}, QString());
+    CHECK(redRows(rows) == 2);
+    CHECK(failRows(rows) == 0);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strName.contains(QStringLiteral("缺字段：高度.value")));
+    CHECK(rows[1].strName == QStringLiteral("规则2 宽度"));
+}
+
+TEST_CASE("一个根因一行红：判定「没有可判的项」——跑成了、判不合格：一行 NG（不是「失败」）") {
+    const auto rows = checkTableRows({}, {reasonOf("判定", QStringLiteral("逐个检测的「找件」一个都没找到，没有可判的项"))}, QString());
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strName == QStringLiteral("判定：逐个检测的「找件」一个都没找到，没有可判的项"));
+    CHECK(rows[0].strVerdict == QStringLiteral("NG"));
+    CHECK(rows[0].state == CheckRowState::Ng);
+    CHECK(rows[0].nItemIndex == -1);
+}
+
+TEST_CASE("一个根因一行红：节点合格只带提示（容差被钳住）——中性「说明」行，不标红") {
+    const auto rows = checkTableRows({item("找件", "有料穴数", 6, 6, 6, true)},
+                                     {reasonOf("找件", QStringLiteral("穴位容差 150 大于相邻穴间距的一半，按 120 算"), abi::ToolStatus::Ok, true)},
+                                     QString());
+    CHECK(redRows(rows) == 0);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].strName.startsWith(QStringLiteral("找件：穴位容差")));
+    CHECK(rows[1].strVerdict == QStringLiteral("说明"));
+    CHECK(rows[1].state == CheckRowState::Ok);
+}
+
+TEST_CASE("一个根因一行红：算子真失败——一行「失败」，它没量出来的缺值项收进这一行") {
+    const auto rows = checkTableRows({item("卡尺", "宽度", std::nan(""), 70, 90, false), item("找圆", "外径", 402.1, 385, 420, true)},
+                                     {reasonOf("卡尺", QStringLiteral("没有输入图：预处理.image"), abi::ToolStatus::BadInput)}, QString());
+    CHECK(redRows(rows) == 1);
+    REQUIRE(rows.size() == 2);   // 外径（合格）+ 卡尺失败
+    CHECK(rows[0].strName == QStringLiteral("外径"));
+    CHECK(rows[1].strName == QStringLiteral("卡尺：没有输入图：预处理.image"));
+    CHECK(rows[1].strVerdict == QStringLiteral("失败"));
+    CHECK(rows[1].strTip.contains(QStringLiteral("宽度")));
+    CHECK(rows[1].strIndex == QStringLiteral("2"));
+}
+
+TEST_CASE("一个根因一行红：缺值项自带另一句说明（不在节点原因里）——各算各的，那一行留着、说明挂提示") {
+    abi::CheckItem hole = item("找圆", "孔径", std::nan(""), 10, 12, false);
+    hole.strNote = QStringLiteral("拟合点不足（3 < 5）");
+    const auto rows = checkTableRows({hole, item("找圆", "圆度", std::nan(""), 0.9, 1e9, false)},
+                                     {reasonOf("找圆", QStringLiteral("边缘点太少"))}, QString());
+    CHECK(redRows(rows) == 2);
+    CHECK(failRows(rows) == 0);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strName == QStringLiteral("孔径"));
+    CHECK(rows[0].strTip.contains(QStringLiteral("拟合点不足")));
+    CHECK(rows[1].strName.startsWith(QStringLiteral("圆度")));
+    CHECK(rows[1].strName.contains(QStringLiteral("边缘点太少")));
+}
+
+TEST_CASE("一个根因一行红：「未判」行照旧；按节点过滤只动这个节点") {
+    NodeError nj = reasonOf("判定", QStringLiteral("判定已停用（未运行）"), abi::ToolStatus::Skipped);
+    nj.bNotJudged = true;
+    const auto rows = checkTableRows({item("卡尺", "宽度", std::nan(""), 70, 90, false)},
+                                     {reasonOf("卡尺", QStringLiteral("量不到边对（threshold=20）")), nj}, QString());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].strVerdict == QStringLiteral("未判"));
+    const auto only = checkTableRows({item("卡尺", "宽度", std::nan(""), 70, 90, false), item("找圆", "外径", 402.1, 385, 420, true)},
+                                     {reasonOf("卡尺", QStringLiteral("量不到边对（threshold=20）"))}, QStringLiteral("找圆"));
+    REQUIRE(only.size() == 1);
+    CHECK(only[0].strName == QStringLiteral("外径"));
+}

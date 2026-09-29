@@ -1,5 +1,6 @@
 #pragma once
 #include "CheckItem.h"
+#include "ToolStatus.h"   // 20260929 ZJH 一个根因一行红：NodeError 带节点状态（跑成了 / 真失败）
 #include <QString>
 #include <QVector>
 
@@ -59,6 +60,11 @@ struct NodeError {
     // 20260927 ZJH ④ J1 / J3：这一行不是「节点跑失败了」，而是「本件没有判」（判定停用、一个判定都没参与）。
     // 判定列写「未判」不写「失败」——判定节点根本没跑，说它失败会让人去查一个没毛病的算子
     bool    bNotJudged = false;
+    // 20260929 ZJH 一个根因一行红：节点这一轮的状态与结论（**尾部追加**，老写法 {节点, 原因} 照旧可用）。
+    // 状态 Ok / NotFound = 跑成了——原因是在解释检查项（未找到、量不到边对、缺字段、提示），不是失败；
+    // 其余（缺省 Failed）= 真失败。bNodeOk = 节点自己的结论（ok 标量）：跑成了又没有不合格项时，按它分「NG」与中性「说明」
+    abi::ToolStatus status = abi::ToolStatus::Failed;
+    bool            bNodeOk = false;
 };
 
 // 20260914 ZJH 把失败节点变成接在检查项之后的几行。nFirstIndex 是起始序号（调用方传"检查项行数 + 1"，
@@ -72,5 +78,10 @@ struct NodeError {
 //
 // 判定列写「失败」而不是「NG」——NG 是"量出来了但超差"，失败是"根本没量出来"，现场处理方式完全不同
 QVector<CheckItemRow> nodeErrorRows(const QVector<NodeError>& vecErrors, const QString& strNodeFilter, int nFirstIndex);
+
+// 20260929 ZJH 一个根因一行红（⑤b 验收改进项，用户 09-29 确认）：检查项行 + 节点原因合成一张表——检查项表与历史回看的唯一出行入口。
+// 规则见 .cpp 的函数头；序号在合并之后统一重排
+QVector<CheckItemRow> checkTableRows(const QVector<quartz::abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors,
+                                     const QString& strNodeFilter);
 
 }
