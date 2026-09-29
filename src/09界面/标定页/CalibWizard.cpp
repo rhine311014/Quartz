@@ -48,6 +48,14 @@ QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
     } else if (mode == CalibWizardMode::NPoint) {
         for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) p.drawEllipse(QPointF(40 + c * 40, 20 + r * 22), 4, 4);
         p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QStringLiteral("像素点 ↔ 机械坐标"));
+    } else if (mode == CalibWizardMode::CodedBoard) {
+        // 20260929 ZJH 编码棋盘格：黑白相间的格子，中间一格画成小方码示意「码自带格坐标」
+        p.setPen(Qt::NoPen);
+        for (int r = 0; r < 4; ++r) for (int c = 0; c < 7; ++c) {
+            if ((r + c) % 2 == 0) { p.setBrush(t.colorAccent); p.drawRect(QRectF(24 + c * 16, 6 + r * 14, 16, 14)); }
+        }
+        p.setBrush(t.colorPanel); p.setPen(QPen(t.colorText, 1.0)); p.drawRect(QRectF(72, 20, 16, 14));
+        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QStringLiteral("码自带坐标 → 可拍不全"));
     } else {
         p.setPen(QPen(t.colorAccent, 1.5));
         for (int r = 0; r < 4; ++r) for (int c = 0; c < 6; ++c) p.drawEllipse(QPointF(25 + c * 22, 15 + r * 16), 3, 3);
@@ -113,6 +121,7 @@ void CalibWizard::showEvent(QShowEvent* pEvent) {
 CalibWizardMode CalibWizard::mode() const {
     if (m_pRadNPoint->isChecked()) return CalibWizardMode::NPoint;
     if (m_pRadPlate->isChecked()) return CalibWizardMode::Plate;
+    if (m_pRadCoded->isChecked()) return CalibWizardMode::CodedBoard;  // 20260929 ZJH 新增
     return CalibWizardMode::Scale;
 }
 
@@ -139,6 +148,10 @@ QWidget* CalibWizard::buildModePage() {
             QStringLiteral("像素点与机械坐标一一对应（至少 3 对，投影模式 4 对）。适合机械手抓取、有视角倾斜的场合。"));
     addCard(m_pRadPlate, CalibWizardMode::Plate, QStringLiteral("标定板标定"),
             QStringLiteral("多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。"));
+    // 20260929 ZJH 编码棋盘格：求解器 09-13 就有，向导一直没入口；生产板 BH-CF240 就是这种
+    addCard(m_pRadCoded, CalibWizardMode::CodedBoard, QStringLiteral("编码棋盘格标定"),
+            QStringLiteral("DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。"
+                           "其余与标定板标定相同，同样纠正畸变。"));
     m_pRadScale->setChecked(true);
     if (!m_strExisting.isEmpty()) {
         auto* pOld = new QLabel(QStringLiteral("这个工位已有标定：%1（做完本向导会覆盖）").arg(m_strExisting), pPage);
@@ -205,6 +218,7 @@ QWidget* CalibWizard::buildInputPage() {
     {
         auto* pW = new QWidget(pPage);
         auto* pForm = new QFormLayout(pW);
+        m_pBoardForm = pForm;  // 20260929 ZJH 编码棋盘格共用这张表单，goTo 里按模式藏行
         auto* pDirRow = new QHBoxLayout;
         m_pImageDir = new QLineEdit(pW); m_pImageDir->setReadOnly(true);
         auto* pPickDir = new QPushButton(QStringLiteral("选目录…"), pW);
@@ -231,6 +245,11 @@ QWidget* CalibWizard::buildInputPage() {
         });
         pDescrRow->addWidget(m_pDescr, 1); pDescrRow->addWidget(pPickDescr);
         pForm->addRow(QStringLiteral("板描述文件"), pDescrRow);
+        m_pDescrRow = pDescrRow;  // 20260929 ZJH 编码棋盘格不要板描述文件，这一行要能藏
+        // 20260929 ZJH 编码棋盘格的格距：码里的数字是「格」，乘格距才是毫米
+        m_pCellPitch = new QDoubleSpinBox(pW); m_pCellPitch->setRange(0.001, 1000.0); m_pCellPitch->setDecimals(4); m_pCellPitch->setValue(1.0); m_pCellPitch->setSuffix(QStringLiteral(" mm"));
+        m_pCellPitch->setToolTip(QStringLiteral("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）"));
+        pForm->addRow(QStringLiteral("格距（编码棋盘格）"), m_pCellPitch);
         m_pCamType = new QComboBox(pW);
         m_pCamType->addItems(vision::calibCameraTypes());
         pForm->addRow(QStringLiteral("镜头型号"), m_pCamType);
@@ -246,6 +265,14 @@ QWidget* CalibWizard::buildInputPage() {
         m_pOriginDy = new QDoubleSpinBox(pW); m_pOriginDy->setRange(-1e4, 1e4); m_pOriginDy->setDecimals(3); m_pOriginDy->setSuffix(QStringLiteral(" mm"));
         pForm->addRow(QStringLiteral("世界原点相对板原点 X"), m_pOriginDx);
         pForm->addRow(QStringLiteral("世界原点相对板原点 Y"), m_pOriginDy);
+        // 20260929 ZJH 测量面高度补偿：标定解出的是板面，生产量的是工件被测面；板与工件平放在同一个面上时差「工件高 − 板厚」。
+        // 不补这一段，透视镜头下量出的尺寸整体偏大（被测面更近、像更大）
+        m_pPlateThick = new QDoubleSpinBox(pW); m_pPlateThick->setRange(0.0, 1000.0); m_pPlateThick->setDecimals(3); m_pPlateThick->setSuffix(QStringLiteral(" mm"));
+        m_pPlateThick->setToolTip(QStringLiteral("从放置面量到标志点所在板面（含基材）。两项都填 0 = 就在板面上量"));
+        m_pPartHeight = new QDoubleSpinBox(pW); m_pPartHeight->setRange(-1000.0, 1000.0); m_pPartHeight->setDecimals(3); m_pPartHeight->setSuffix(QStringLiteral(" mm"));
+        m_pPartHeight->setToolTip(QStringLiteral("从同一放置面量到工件被测面；被测面低于放置面（如凹槽底）填负数"));
+        pForm->addRow(QStringLiteral("标定板厚度"), m_pPlateThick);
+        pForm->addRow(QStringLiteral("工件被测面高度"), m_pPartHeight);
         m_pInputStack->addWidget(pW);
     }
     pLayout->addWidget(m_pInputStack, 1);
@@ -299,7 +326,15 @@ QWidget* CalibWizard::buildSavePage() {
 void CalibWizard::goTo(int nStep) {
     if (nStep < 0 || nStep >= kSteps) return;
     m_nPickTarget = 0;
-    if (nStep == 1) m_pInputStack->setCurrentIndex(static_cast<int>(mode()));
+    if (nStep == 1) {
+        const CalibWizardMode m = mode();  // 当前选的模式
+        // 20260929 ZJH 编码棋盘格与标定板共用第 3 张输入页（下标 2）；其余模式按枚举值对页
+        const bool bCoded = (m == CalibWizardMode::CodedBoard);
+        m_pInputStack->setCurrentIndex(bCoded ? static_cast<int>(CalibWizardMode::Plate) : static_cast<int>(m));
+        // 20260929 ZJH 标定板要板描述文件、编码棋盘格要格距，各藏对方那一行（Qt 6.4 起 QFormLayout 能整行藏）
+        m_pBoardForm->setRowVisible(m_pDescrRow, !bCoded);
+        m_pBoardForm->setRowVisible(m_pCellPitch, bCoded);
+    }
     if (nStep == 4) {
         m_pSaveText->setText(QStringLiteral("将写入 recipes/%1，并写进方案里工位「%2」的标定字段。\n保存后重装工位使之生效（标定不是热更新对象）。\n\n%3")
                                  .arg(calibFileFor(m_strStation), m_strStation, m_outcome.lstSummary.join(QLatin1Char('\n'))));
@@ -337,7 +372,11 @@ bool CalibWizard::collectInput(QString* pErr) {
         break;
     }
     case CalibWizardMode::Plate:
+    case CalibWizardMode::CodedBoard:  // 20260929 ZJH 两种板共用这一组输入；各自专用的那一项两个都收，求解时各取所需
         m_input.strPlateDescr = m_pDescr->text().trimmed();
+        m_input.dCellPitchMm = m_pCellPitch->value();
+        m_input.dPlateThicknessMm = m_pPlateThick->value();
+        m_input.dPartHeightMm = m_pPartHeight->value();
         m_input.setup.strCameraType = m_pCamType->currentText();
         m_input.setup.dFocusMm = m_pFocus->value();
         m_input.setup.dMagnification = m_pMagnification->value();
@@ -392,11 +431,15 @@ void CalibWizard::runSolve() {
 }
 
 void CalibWizard::runHoldout() {
+    // 20260929 ZJH 留出法目前只接圆点标定板（holdoutValidate 走 find_calib_object）；编码棋盘格说清楚，别让人以为按钮坏了
+    if (m_input.mode == CalibWizardMode::CodedBoard) { m_pVerifyText->appendPlainText(QStringLiteral("编码棋盘格暂不支持留出法：请用下面的实物校验")); return; }
     if (m_input.mode != CalibWizardMode::Plate) { m_pVerifyText->appendPlainText(QStringLiteral("留出法只对标定板模式有意义")); return; }
     if (m_input.lstImagePaths.size() < 4) { m_pVerifyText->appendPlainText(QStringLiteral("留出法至少要 4 张图（3 张解、1 张量）")); return; }
     vision::CalibPlateInput in;
     in.strPlateDescr = m_input.strPlateDescr; in.setup = m_input.setup; in.nRefPoseIndex = m_input.nRefPose;
     in.dOriginDxMm = m_input.dOriginDxMm; in.dOriginDyMm = m_input.dOriginDyMm;
+    // 20260929 ZJH 与第 ③ 步同一套测量面参数（留出法只量内参，这两项不影响它的读数，但输入保持一致）
+    in.dPlateThicknessMm = m_input.dPlateThicknessMm; in.dPartHeightMm = m_input.dPartHeightMm;
     try {
         for (const QString& s : m_input.lstImagePaths) { HalconCpp::HImage ho; ho.ReadImage(abi::expandEnv(s).toUtf8().constData()); in.vecImages.push_back(ho); }
     } catch (HalconCpp::HException& e) { m_pVerifyText->appendPlainText(QStringLiteral("读图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()))); return; }

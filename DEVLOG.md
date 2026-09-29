@@ -2,6 +2,25 @@
 
 ## [2026-09-29]
 
+### 11:50 - 讲义精读 P1：标定可靠性五段
+- **修改文件**: `src/01视觉内核/CalibSolver.h`, `src/01视觉内核/CalibSolver.cpp`, `src/01视觉内核/CalibQuality.h`, `src/01视觉内核/CalibQuality.cpp`,
+  `src/09界面/标定页/CalibWizardLogic.h`, `src/09界面/标定页/CalibWizardLogic.cpp`, `src/09界面/标定页/CalibWizard.h`, `src/09界面/标定页/CalibWizard.cpp`,
+  `src/tests/TestCalibSolver.cpp`, `src/tests/TestCalibCodedSolve.cpp`, `src/tests/TestCalibQuality.cpp`, `src/tests/TestCalibWizardLogic.cpp`
+- **修改类型**: 修改（缺陷修复 + 新功能）
+- **修改内容**: 用户 09-29 批准「A：P1～P5 全做」，工作树 `halcon-course-hardening`（基于 `f13ab33`）。依据是 29 门讲义精读的交叉印证项，逐条对 26.05 文档 / hrun 实测核过：
+  ① 【TDD】物方远心 6 种型号 `vector_to_pose` 传了 `planar_analytic` 报 #1307（编码板初值、留出法两处）——新增 `planarPoseMethodFor` 按槽位表首元判物方远心改传
+  `telecentric_planar`；14 种型号逐个真调 HALCON 验「选的接受、另一档拒绝」；普通远心编码板整条链解通；
+  ② 测量面高度补偿：输入加板厚 / 工件高（抬高 = 工件高 − 板厚），新增 `liftPlanePose` 沿法线朝镜头挪，朝向按位姿 R22 判——**实测编码板 z 轴朝相机（R22 = −0.86）**，
+  照抄讲义的 `set_origin_pose(0,0,板厚−工件高)` 对编码板方向正好反；残差留在板面上回算（变异实测：拿抬高后的平面去比 RMS 从 0.0069 涨到 2.22 mm）；
+  透视 / 超远心不许越过投影中心（超远心位姿 z 为负，hrun 实测）；pOut 在全部校验通过后才一次写入；
+  ③ 官方采图门槛（toc_calibration 原文 + MVTec 例程 check_calib_image_quality 的量法）：逐图标志点直径 ≥ 20 px、对比度 ≥ 100、亮侧 ≤ 240、亮侧稳健极差 ≤ 45，
+  倾斜按 Slant / Pan 各 4 张落在 29–46°，张数按板型（矩形 15 / 六边形 6）；**只出建议不进 bUsable**（MVTec 经典例图标志点只有 14 px 照样标到 0.04 px）；
+  C++ 量值与 hrun 独立实测逐项对上；
+  ④ 失败原因说人话：26 个 84xx 码中文对照（码全部对 HErrorDef.h 校验）、逐张记原因；按板型放宽平滑重试一次（矩形 alpha=0.5、六边形 sigma=1.5，hrun 退化实测有救回；
+  gap_tolerance 30 级透视一次没救回、不用）；发散时报「多半是发散」并带重投影（原来是「0 个点映射成功」）；更正 `calib_obj_pose` 索引注释为 [标定物号, 姿态号]；
+  ⑤ 向导加「编码棋盘格」模式（求解器 09-13 就有、向导无入口）+ 板厚 / 工件高两栏、摘要列逐张原因与勉强检出、JPG 等有损格式提示
+- **关联功能**: M5 标定 / 讲义精读优化 P1
+
 ### 09:36 - 用户确认合并 PR #7
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改
