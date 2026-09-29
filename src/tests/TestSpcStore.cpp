@@ -133,7 +133,7 @@ TEST_CASE("SpcStore: NaN 不进缓冲但计无效点；规格一变即重置；�
 
 TEST_CASE("SpcStore: nTotalAppended 单调递增不受环形裁剪影响，规格一变即归零") {
     // 20260913 ZJH H2 Critical 修复的回归用例：SpcPanel 的标红增量扫描改用这个全局序号做稳定键，
-    // 根因是 nPartNo 真相机恒为 0（见 src/03相机/ICamera.h:19、PluginCamera.cpp:503），
+    // 根因是 nPartNo 真相机恒为 0（见 src/03相机/ICamera.h 的 RawFrame::nPartNo、PluginCamera::onFrame 里的 raw.nPartNo = 0），
     // 下标又会随环形淘汰漂移——这条用例钉住 nTotalAppended 的两条关键性质
     SpcStore store(50, 100);   // 20260913 ZJH 容量 100，便于验证环形淘汰不影响这个计数
     for (int i = 0; i < 150; ++i) {

@@ -72,7 +72,7 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
         QString strText;
         // 20260906 ZJH Minor 1：codeType 默认回填参数值（auto 时就是字面的 "auto"）——修复前只在
         // 「扫了但没读到码」这半条路径回填（见下面 dCount<1.0 分支），出图（bOutside，根本没扫）分支原来
-        // 落空串，与 DataCodeTool.cpp:95 的口径（该行本就是"不管扫没扫、读没读到都回填参数值"）不一致，
+        // 落空串，与 DataCodeTool::run 里 strCodeType 初值的口径（那一处本就是"不管扫没扫、读没读到都回填参数值"）不一致，
         // BarCodeTool 自己的注释也写着"没读到码时回填参数值"却漏了出图这一半。声明时就填好默认值，
         // 出图分支不进 if(!bOutside) 那段逻辑，自然保留这个默认值，两个算子口径统一
         QString strCodeType = m_params.codeType();

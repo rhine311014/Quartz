@@ -44,7 +44,7 @@ TEST_CASE("Abi 规范审查 P0-8: guardRegistration 接住注册体抛出的一�
 }
 
 // 20260929 ZJH 规范审查 P0-7：跨 DLL 结构的尺寸快照。插件与宿主各按自己编译时的头文件布局读写这些结构，
-// 尺寸一变而没升 kAbiVersion，旧插件就在未定义行为里跑（ToolPluginAbi.h:18 记过一次漏升）。
+// 尺寸一变而没升 kAbiVersion，旧插件就在未定义行为里跑（ToolPluginAbi.h 里 kAbiVersion 的 v3 注释记过一次漏升）。
 // 这条红了：确认是有意改动 → 同一个提交里 kAbiVersion + 1、把新尺寸抄进来；不是有意的 → 去查谁动了布局
 TEST_CASE("Abi 规范审查 P0-7: 跨 DLL 结构的尺寸快照（变了必须同时升 kAbiVersion）") {
     CHECK(kAbiVersion == 3u);

@@ -47,7 +47,7 @@ abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
         // 20260927 ZJH ④ 条件跳过（Ruling ④-f）：字段所在节点这一件**不适用**（条件没放行，引擎写了 branch 标记）→ 这一行写 0，
         // 不走 onMissing——汇合之后写两支的结果时每件必有一支没走，按「缺字段整条失败」就是每件都不写，PLC 握手丢。
         // 只认 branch 标记：上游失败 / 停用照旧走 onMissing（缺省整条失败），真故障不会被一个 0 盖过去
-        const int nDot = row.strKey.lastIndexOf(QLatin1Char('.'));
+        const qsizetype nDot = row.strKey.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 「节点.字段」里最后一个点的位置
         const bool bBranchSkipped = nDot > 0 && abi::isBranchSkipped(ctx.table(), row.strKey.left(nDot));
         if (bBranchSkipped) {
             dValue = 0.0;   // 中性值；PLC 端按判定位分辨 0 是真 0 还是这一支没测

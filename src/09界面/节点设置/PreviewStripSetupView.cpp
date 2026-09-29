@@ -37,7 +37,7 @@ HalconCpp::HImage PreviewStripSetupView::workingImage() const {
     // 20260909 ZJH 帧指针为空（桥的在途上限只带计数不带像素，RecordView.h 注释原文）就返回未初始化的空图，
     // 调用方按 IsInitialized() 判"没有可用的图"。
     // 20260909 ZJH 修复轮 1（I3）：**必须 CopyImage() 深拷贝**，不能把 pFrame->hoImage 原样交出去。
-    // Frame.h:30-32 的契约写明：相机来源的 hoImage 像素坐落在相机池块上，只在 pKeepAlive 还活着期间有效；
+    // Frame::pKeepAlive 注释里的契约写明：相机来源的 hoImage 像素坐落在相机池块上，只在 pKeepAlive 还活着期间有效；
     // 而本方法的返回值是脱离 FramePtr 的裸 HImage（HALCON 的引用计数只管 HImage 自己那份句柄，管不到池块），
     // 调用方一旦跨帧持有——训练链把它一路带到 WriteImage、区域会话/检视更是要当整场会话的底图——池块早已
     // 被相机侧回收，读到的就是别人的内存。深拷贝一张（训练是一次性动作，会话底图也只有一张）代价可接受，

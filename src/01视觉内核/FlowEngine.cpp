@@ -551,7 +551,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             const QString strOp = pGateNode ? pGateNode->params.value(QStringLiteral("op")).toString() : QString();
             if (gateUsesSource(strOp)) {
                 const QString strSource = pGateNode->params.value(QStringLiteral("source")).toString().trimmed();
-                const int nDot = strSource.lastIndexOf(QLatin1Char('.'));
+                const qsizetype nDot = strSource.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 「节点.字段」里最后一个点的位置
                 const QString strSrcNode = nDot > 0 ? strSource.left(nDot) : QString();
                 const auto itSrc = mapStatus.constFind(strSrcNode);   // 没处理过（排在后面 / 不存在）：让条件自己去报配置错
                 if (itSrc != mapStatus.cend() && itSrc.value() != abi::ToolStatus::Ok) {

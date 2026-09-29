@@ -196,7 +196,7 @@ TEST_CASE("StationRunner: 非 Software 模式拒绝软触发；无效流程 star
     REQUIRE(waitCount(col, nCountAtRestart + 2, 3000));                     // 20260903 ZJH 重启后至少收到 2 条，避免只等到马上要被 stop() 打断的那条
     feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
-    // 20260903 ZJH 取重启后第一条而非最后一条（同 126 行注释的教训）：stop() 可能把在途帧协作中止成 Aborted、耗时不足 30 ms
+    // 20260903 ZJH 取重启后第一条而非最后一条（同「热更新下一轮生效」用例里读第 5 条那段注释的教训）：stop() 可能把在途帧协作中止成 Aborted、耗时不足 30 ms
     const RunRecord firstAfterRestart = col.at(nCountAtRestart);
     CHECK(firstAfterRestart.bHasFrame);
     REQUIRE(firstAfterRestart.report.nodes.size() == 1);

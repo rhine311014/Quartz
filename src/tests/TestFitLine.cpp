@@ -188,7 +188,7 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     CHECK(table.scalar("拟合线.phi")[0].toDouble() == doctest::Approx(-85.0).epsilon(0.02));
     CHECK(table.scalar("拟合线.ok")[0].toBool());   // 关键断言：跨环绕点仍应判合格，旧版线性判据在这里会失败
     // 20260905 ZJH 评审修复轮 2：angleTol 哨兵值回归——FlowEngine::instantiate() 先对刚组装的 ParamSet
-    // 跑一次 validate()（angleTol 键缺省，原样填入哨兵 1e9，不裁剪，走 ParamSet.cpp:21 的缺省分支），
+    // 跑一次 validate()（angleTol 键缺省，原样填入哨兵 1e9，不裁剪，走 ParamSet::validate 的缺省分支），
     // 随后 applyParams()→fromSet() 内部又跑第二次 validate()（此时键已存在，若 varMax<1e9 会被钳到
     // varMax）——两级 validate 级联，任何「varDefault 与 varMax 不相等」的哨兵参数都会在这条路径上被
     // 静默改写成 varMax 而不是哨兵，界面就会把「不限」显示成一个看似真实的具体限值，持久化快照（1e9）

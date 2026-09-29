@@ -28,8 +28,8 @@ struct FieldParam {
     const char* szNodeKey;   // 它读的是哪个节点槽里的节点
 };
 const FieldParam kFieldParams[] = {
-    {"PixelToPhysical", "valueField", "nodeA"},   // 长度 / 面积两种模式读 nodeA 的这个字段（PixelToPhysicalTool.cpp:260）
-    {"Fixture", "angleField", "nodeB"},           // 点 + 角度模式读 nodeB 的这个字段（FixtureTool.cpp:158）
+    {"PixelToPhysical", "valueField", "nodeA"},   // 长度 / 面积两种模式读 nodeA 的这个字段（PixelToPhysicalTool::run 的长度 / 面积分支）
+    {"Fixture", "angleField", "nodeB"},           // 点 + 角度模式读 nodeB 的这个字段（FixtureTool::run 的点 + 角度分支）
 };
 
 // 20260928 ZJH ⑤a：多值接单值时给人看的话——按持有者说实话（运行期怎么失败、该怎么改），PLC 读额外指路到它的单值字段
@@ -53,7 +53,7 @@ bool isRequired(const QString& strType, const QString& strKey) {
         QStringLiteral("GeoCalc/nodeA"), QStringLiteral("GeoCalc/nodeB"),                 // 几何运算两个元素都读
         QStringLiteral("Fixture/nodeA"), QStringLiteral("Fixture/nodeB"),                 // nodeB 只在点+角度 / 两点模式可见
         // 20260927 ZJH ② 复查 C1：像素转物理只有 nodeA 必填。nodeB 两点模式下可见但**可选**——留空时算子读 nodeA 自己的
-        // row1/col1/row2/col2（PixelToPhysicalTool.cpp:164，规格提示原话「留空则改从上游节点的 row2/col2 取」），
+        // row1/col1/row2/col2（PixelToPhysicalTool::run 的两点分支，规格提示原话「留空则改从上游节点的 row2/col2 取」），
         // 那是拟合直线接像素转物理量线段长的推荐用法。原先把「可见」当成「必填」，推荐用法挂红标、清空 nodeB 被提交闸拦
         QStringLiteral("PixelToPhysical/nodeA"),
         QStringLiteral("ImageMath/imageFromB"),                                           // 图像运算第二张图
@@ -93,7 +93,7 @@ bool looksLikeNumber(const QString& strItem) {
 // 运行期 hasScalar("卡尺.") / hasImage("图像源.") 必然查不到——这里就判它写法不对
 bool shapedFieldRef(const QString& strItem) {
     const QString strTrim = strItem.trimmed();
-    const int nDot = strTrim.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nDot = strTrim.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点的位置
     return nDot > 0 && nDot < strTrim.size() - 1;
 }
 
@@ -341,7 +341,7 @@ struct Checker {
     }
 
     void checkNode(const FlowNode& node) {
-        const int nFirst = vecOut.size();   // 本节点的问题从这里开始（持有者停用时统一降级）
+        const qsizetype nFirst = vecOut.size();   // 本节点的问题从这里开始（持有者停用时统一降级）
         const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(node.strType);
         for (const NodeRefSlot& slot : refSlotsFor(node.strType)) {
             const abi::ParamSpec* pSpec = specOf(vecSpecs, slot.strKey);
@@ -352,7 +352,7 @@ struct Checker {
         checkFieldParams(node, vecSpecs);   // 20260928 ZJH ⑤a：取值字段 / 角度字段
         if (!node.bEnabled) {
             // 20260927 ZJH 持有者停用：它这一轮不跑，引用读不读得到都不影响结果——全降为提示，不进任何闸
-            for (int i = nFirst; i < vecOut.size(); ++i) {
+            for (qsizetype i = nFirst; i < vecOut.size(); ++i) {   // 20260929 ZJH 只降级本节点新增的那几条
                 vecOut[i].level = RefIssueLevel::Warning;
                 vecOut[i].strText += QStringLiteral("（本节点已停用，不影响这一轮）");
             }

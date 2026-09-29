@@ -248,8 +248,8 @@ TEST_CASE("落盘出口 ⑥: 三个钩子都在工作线程上；排空即叫空
     CHECK(log.vecOrder.first() == QStringLiteral("start"));     // 先起
     CHECK(log.vecOrder.last() == QStringLiteral("exit"));       // 最后退
     // 20260927 ZJH 退出之前最后一件事若是写，那一批就没提交——退出钩子前一个事件必须是空闲（或空闲之后再没写过）
-    const int nLastWrite = log.vecOrder.lastIndexOf(QStringLiteral("write"));
-    const int nLastIdle = log.vecOrder.lastIndexOf(QStringLiteral("idle"));
+    const qsizetype nLastWrite = log.vecOrder.lastIndexOf(QStringLiteral("write"));   // 20260929 ZJH 最后一次写的位置
+    const qsizetype nLastIdle = log.vecOrder.lastIndexOf(QStringLiteral("idle"));     // 20260929 ZJH 最后一次空闲的位置
     CHECK(nLastIdle > nLastWrite);
     // 20260927 ZJH 全部在同一条线程上，且不是提交方（本测试线程）
     const std::thread::id idWorker = log.vecIds.first();

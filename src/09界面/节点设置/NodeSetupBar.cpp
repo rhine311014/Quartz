@@ -118,7 +118,7 @@ void NodeSetupBar::setTitle(const QString& strStation, const QString& strNode, c
     m_pChip->setText((strType.isEmpty() || bSame) ? QStringLiteral("%1 · %2").arg(strStation, strNode)
                                                   : QStringLiteral("%1 · %2 · %3").arg(strStation, strNode, strType));
     // 20260922 ZJH 停用的节点把这件事写在标题最后。**不是装饰**：停用的节点试跑时被
-    // FlowEngine 整个跳过（FlowEngine.cpp:107），在这里改的参数一个都不会生效，
+    // FlowEngine 整个跳过（FlowEngine::run 的停用分支），在这里改的参数一个都不会生效，
     // 而窗口其余部分看起来与正常节点毫无分别
     if (!bEnabled) m_pChip->setText(m_pChip->text() + QStringLiteral("\u3000·\u3000已停用（试跑会跳过它）"));
 }

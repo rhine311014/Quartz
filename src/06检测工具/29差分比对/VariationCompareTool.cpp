@@ -118,8 +118,8 @@ QString VariationCompareTool::assetStem() const {
     if (strBase.isEmpty()) return QString();
     // 20260913 ZJH 分隔符 '/' 与反斜杠都要认：只找 '/' 会在反斜杠路径下把 nSlash 算小，
     // 反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点（形状匹配在这里修过一次）
-    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return nDot > nSlash ? strBase.left(nDot) : strBase;
 }
 

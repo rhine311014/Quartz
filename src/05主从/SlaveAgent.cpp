@@ -152,8 +152,8 @@ void SlaveAgent::handleRequestImage(const LinkFrame& f) {
     if (bytes.isEmpty()) { ack(f.nSeq, false, QStringLiteral("取到的图像为空")); return; }
 
     const int nChunk = m_cfg.nImageChunkBytes;
-    const int nCount = (bytes.size() + nChunk - 1) / nChunk;
-    for (int i = 0; i < nCount; ++i) {
+    const qsizetype nCount = (bytes.size() + nChunk - 1) / nChunk;   // 20260929 ZJH 分片数（向上取整）；与字节数同型不收窄
+    for (qsizetype i = 0; i < nCount; ++i) {   // 20260929 ZJH i 用 qsizetype：下面 i * nChunk 是字节偏移，int 相乘会先溢出
         ImageChunkMsg c;
         c.strStation = m.strStation;
         c.nFrameId = m.nFrameId;

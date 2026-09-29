@@ -299,7 +299,7 @@ private:
     // 20260922 ZJH 换型窗口的截止时刻，按工位。QDeadlineTimer 用的是**单调时钟**，
     // 改系统时间不会让窗口提前到期或永不到期。
     // **受 m_alignMutex 保护**——复审时发现的真缺陷：写它的 pushFlowToSlaves 在主线程
-    // （recipeChanged 那条连接），读改它的 noteFlowVersion 在链路线程（记录丢弃 :238、心跳 :731），
+    // （recipeChanged 那条连接），读改它的 noteFlowVersion 在链路线程（记录丢弃：buildMaster 里的 setStaleRecordSink 回调；心跳：onSlaveHeartbeat），
     // 而旁边同类的 m_mapFlowMatched 一直是加锁的（noteTrust 里）。QHash 上的读写竞争会损坏容器
     QHash<QString, QDeadlineTimer>                      m_mapFlowSwitchGrace;
     int                                                 m_nFlowSwitchGraceMs = 20000;   // 20260922 ZJH 见 setFlowSwitchGraceMs

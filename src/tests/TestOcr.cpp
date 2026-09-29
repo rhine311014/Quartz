@@ -338,7 +338,7 @@ TEST_CASE("OCR P1: 字体表含 SEMI 与 HandWritten，且字体文件存在、�
     for (const QString& v : lstNew) {
         // 20260910 ZJH 与 OcrTool.cpp 同一套字体解析口径：OcrTool::run() 把 lstEnumValue 里的裸文件名原样交给
         // HOCRMlp/HOCRCnn 构造函数，不自己拼路径，靠 HALCON 内部按 HALCONROOT 环境变量在 ocr/ 目录下查找
-        // （OcrTool.cpp:107-109 注释：修复轮 1 删掉的显式 HALCONROOT/ocr/<name> 拼接说明的正是这一套查找逻辑，
+        // （OcrTool::run 里 Ruling 34 Minor 那段注释：修复轮 1 删掉的显式 HALCONROOT/ocr/<name> 拼接说明的正是这一套查找逻辑，
         // 不是一条死代码退路）。测试要用 QFileInfo::exists 验真实文件存在，就得在测试这边显式拼出同一路径
         const QString strPath = expandEnv(QStringLiteral("${HALCONROOT}/ocr/") + v);
         REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());

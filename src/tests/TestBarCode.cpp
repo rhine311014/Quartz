@@ -153,7 +153,7 @@ TEST_CASE("一维码: 示例图解码、比对文本、读不到码判 NG、无�
     CHECK(table.scalar("读码.text")[0].toString().isEmpty());
     CHECK_FALSE(table.scalar("读码.ok")[0].toBool());
     CHECK(overlaysFromList(table.scalar("读码.overlay")).size() >= 1);   // ROI 框仍照画，只是没有符号轮廓
-    // 20260906 ZJH Minor 1：出图分支也要回填参数值——修复前 codeType 在这个分支落空串，与 DataCodeTool.cpp:95
+    // 20260906 ZJH Minor 1：出图分支也要回填参数值——修复前 codeType 在这个分支落空串，与 DataCodeTool::run 里 strCodeType 初值
     // 「不管扫没扫都回填参数值」的口径不一致。codeType 参数此时是 "Code 128"（上面多码用例复位后最后一次
     // set 的值，本用例期间没再改过）
     CHECK(table.scalar("读码.codeType")[0].toString() == "Code 128");

@@ -379,7 +379,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 结果表（img = pFrame->hoImage;），像素仍然引用着相机那次分配的池块；下面 bImg 分支只是把这同一个 HImage
     // 句柄从结果表里取出来塞回 pFrameLocal->hoImage，句柄本身没变，但如果 pFrameLocal 是默认构造的、不持有
     // pKeepAlive，这块像素内存的存活期就只剩 req.pFrame（调用方持的那份）——一旦调用方后续释放它、池块被回收，
-    // res.view.pFrame->hoImage 引用的内存就已经悬空（Frame.h:30-33 的契约：拷出 hoImage 且寿命可能超过原
+    // res.view.pFrame->hoImage 引用的内存就已经悬空（Frame::pKeepAlive 注释里的契约：拷出 hoImage 且寿命可能超过原
     // FramePtr，必须同时持住 pKeepAlive，或者深拷贝）。拷贝构造把 pKeepAlive 一起带过来（shared_ptr 拷贝，
     // 引用计数 +1，池块因此多活一份引用），连带 nFrameId/nTsUs/nPartNo/strCamera/source 这些元数据也原样继承
     // （文件/文件夹来源下这些字段本就该是"空白"或"这一路都没意义"，不影响正确性；下面循环只会覆盖 hoImage 一个字段）

@@ -387,7 +387,7 @@ int main(int argc, char* argv[]) {
             break;
         }
     }
-    // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（第 84 行），巡检线程
+    // 20260905 ZJH S2-b Task 3：看门狗回调这里就接上——Watchdog::start() 已经在前面调过（紧跟 Logger 启动那句），巡检线程
     // 随时可能触发。Alarm 状态额外记一条 QZ_LOGE：巡检线程自己只把 Warn/Alarm 两级写进日志（见
     // Watchdog::checkNow()），这里加的是"界面/运维更容易一眼看到"的第二条日志，与相机断线的日志各自独立
     Watchdog::instance().setCallback(
@@ -630,7 +630,7 @@ int main(int argc, char* argv[]) {
         // 第一句就是 linkAsm.stop()，它要等链路线程退出，而链路线程正卡在这里等主线程返回。
         //
         // **遗留的一处不精确，点名交给架构线**（我不改 src/05主从/，那是他们的地盘）：
-        // SlaveAgent.cpp:100 在 pushFlow 返回 true 的**当下**就把本站指纹改成新的，
+        // SlaveAgent::handlePushFlow 在 pushFlow 返回 true 的**当下**就把本站指纹改成新的，
         // 注释写着「报的永远是实际在跑的，不是被告知的」。而现在 true 的语义变成了
         // 「收下了，稍后应用」，于是从收下到真正装完的那几毫秒里，从机报的是新指纹、
         // 跑的还是旧流程——这期间产出的记录会被主机当成新配方的结果收下。
@@ -746,7 +746,7 @@ int main(int argc, char* argv[]) {
     // 这个工位一条按旧拓扑产生、还没到刷新周期的记录；不丢掉的话它会在 onFlowChanged 刚把左栏按新拓扑重播种
     // 之后被刷出去，RailBar::setNodes 的合并模型会为其中已删除的节点名新建灰行（鬼影）。dropStation 只清
     // latest 与脏标记、不动 counters，累计产量跨拓扑继续（见 DisplayThrottle.cpp 该函数注释）。
-    // throttle 声明在 :169，早于 solution，逆序析构时 solution 先死、回调随之作废，捕获引用安全
+    // throttle 的声明早于 solution，逆序析构时 solution 先死、回调随之作废，捕获引用安全
     // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：第三个落点——节点设置窗口。它盯着的是**一个节点**，而这次
     // 替换完全可能把那个节点删掉/改名；不通知它的话，窗口会继续开着一张空表、「运行到此」还会拿一个不存在
     // 的截断名去跑（详见 NodeSetupWindow::onFlowChanged 的推演）。排在 window.onFlowChanged 之后：两者
@@ -1249,9 +1249,9 @@ int main(int argc, char* argv[]) {
         return pDef ? pDef->strCalibration : QString();
     });
     // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
-    // 新配方写进旧文件）。编辑器在 :365 就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
+    // 新配方写进旧文件）。编辑器（editor）在前面早就构造了、那时 recipeMgr 还不存在，所以这里事后注入。
     // 注入的是**怎么问**不是答案——存一份答案就会陈旧，这个 bug 正是那么来的。
-    // QPointer 而不是裸引用捕获：recipeMgr 声明在 window 之后（见 :652 的注释），逆序析构时它先死，
+    // QPointer 而不是裸引用捕获：recipeMgr 声明在 window 之后（见 recipeMgr 声明处的注释），逆序析构时它先死，
     // 而 editor 比它活得久；捕引用就是悬垂，捕 QPointer 则退化成"问不到"，安全地回到启动路径
     {
         QPointer<quartz::vision::RecipeManager> pMgrForEditor(&recipeMgr);

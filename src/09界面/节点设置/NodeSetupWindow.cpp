@@ -523,7 +523,7 @@ void NodeSetupWindow::refreshForTarget() {
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
     if (!pNode) return;
     m_pPreview->showRecord(RecordView{}, m_strNode);
-    // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是上面第 273 行
+    // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是本函数开头
     // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
     m_pJudge->setSpecs(m_registry.paramSpecs(pNode->strType));
     m_pJudge->setItems({});
@@ -666,7 +666,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // ---- 初始工作图 ----
     if (pFrame) {
         try {
-            // 20260909 ZJH **必须深拷贝**（Frame.h:30-32 的契约）：相机来源的 hoImage 像素坐落在相机池块上，
+            // 20260909 ZJH **必须深拷贝**（Frame::pKeepAlive 注释里的契约）：相机来源的 hoImage 像素坐落在相机池块上，
             // 只在这一帧的 pKeepAlive 还活着期间有效；而本窗口要把它当整场设置的工作图（训练写文件、会话底图、
             // 一次次本地试跑），寿命远超调用方手里那份 FramePtr。拷一份，从此这张图的生命期由本窗口说了算
             setWorkingImage(pFrame->hoImage.CopyImage(), QStringLiteral("当前帧"));
@@ -941,7 +941,7 @@ void NodeSetupWindow::onGrabFrame() {
         return;
     }
     try {
-        // 20260909 ZJH 同 open() 那份深拷贝的理由（Frame.h:30-32）：这一帧的像素坐落在相机池块上，只在
+        // 20260909 ZJH 同 open() 那份深拷贝的理由（见 Frame::pKeepAlive 的注释）：这一帧的像素坐落在相机池块上，只在
         // m_pLastLive 还活着期间有效，而工作图要活到本窗口下一次换图为止
         setWorkingImage(m_pLastLive->hoImage.CopyImage(), QStringLiteral("抓帧"));
         hint(QStringLiteral("已抓取当前帧当工作图"), false);
@@ -1035,7 +1035,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     try {
         if (m_hoWork.IsInitialized()) {
             // 20260909 ZJH 现造一个 Frame 包住工作图。pKeepAlive 留空是对的：工作图是本窗口 CopyImage/ReadImage
-            // 出来的独立 HALCON 对象，像素不坐落在任何相机池块上，没有"池必须比图活得久"这条约束（Frame.h:30-33
+            // 出来的独立 HALCON 对象，像素不坐落在任何相机池块上，没有"池必须比图活得久"这条约束（Frame::pKeepAlive 注释里
             // 的顺序契约说的是引用池块的那种帧）。件号/时间戳/相机名全留缺省——本地试跑不进产线统计，这些字段
             // 在这条路上没有消费者
             auto pWorkFrame = std::make_shared<abi::Frame>();
@@ -1212,7 +1212,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
                 // 20260922 ZJH **空的时候要说清楚为什么**（用户 09-22：勾了「输出幅值曲线」、
                 // 试跑也成功，界面却「还是没有」）。实测他那份方案：节点 `上边` 的 outputProfile
                 // 确实是 true，但那个节点是**已停用**（enabled=false），
-                // 试跑时被 FlowEngine 整个跳过（FlowEngine.cpp:107），当然不会写曲线数据。
+                // 试跑时被 FlowEngine 整个跳过（FlowEngine::run 的停用分支），当然不会写曲线数据。
                 //
                 // 原来这里只是 hide()——用户看到的是一片空白，没有任何线索，
                 // 最自然的结论是"这功能坏了"。**静默地什么都不显示，是这一类问题里最贵的一种**：
@@ -1330,8 +1330,8 @@ void NodeSetupWindow::onFlowChanged(const QString& strStation) {
 void NodeSetupWindow::onSessionStateChanged(bool bActive) {
     // 20260909 ZJH 修复轮 1（C1，Critical）：**记下参数，绝不回问 sessionActive()**。
     // 修复前推演：用户点「在图上编辑」→ 控制器 enterRoiUi 发 true → 四键禁用（正确）；用户点「确定」→
-    // PreviewStrip::roiAccept → HalconView::endRoiEdit(true)，它**先** emit roiEdited（:318）、**最后**才
-    // m_bRoiEditing = false（:341）；控制器 onRoiEdited → finishRoiUi → emit sessionStateChanged(false)——
+    // PreviewStrip::roiAccept → HalconView::endRoiEdit(true)，它**先** emit roiEdited、**最后**才
+    // m_bRoiEditing = false；控制器 onRoiEdited → finishRoiUi → emit sessionStateChanged(false)——
     // 这一整串是同步直连、跑在 endRoiEdit 的调用栈里，此刻 roiEditing() 仍为真。旧实现丢掉 bActive、
     // 回头去问 m_pSetup->sessionActive()（内部含 m_view.roiEditing()）拿到的是 true，于是四键**保持禁用**；
     // 而 refreshBarEnabled 的其余触发点（onLocalRunFinished / open）此时都到不了——试跑键已经禁了，
@@ -1748,7 +1748,7 @@ void NodeSetupWindow::onTplAdd() {
 
     QString strErr;
     if (!tplWriteList(vec, &strErr)) { hint(strErr, true); return; }
-    m_nCurTpl = vec.size() - 1;
+    m_nCurTpl = static_cast<int>(vec.size()) - 1;   // 20260929 ZJH 选中新加的那份；模板数个位到十位，int 足够
     tplLoadCurrentIntoFlatKeys();
     m_pProps->refresh();
     refreshRegionPage();
@@ -1770,7 +1770,7 @@ void NodeSetupWindow::onTplRemove(int nIndex) {
     if (!tplWriteList(vec, &strErr)) { hint(strErr, true); return; }
     // 20260920 ZJH 删完把选中项钳回去。删的是最后一条时 m_nCurTpl 会越界，
     // 越界下标在 Debug 版 Qt 容器上是一个模态断言框、进程当场静默挂住（本项目已有同款教训）
-    if (m_nCurTpl >= vec.size()) m_nCurTpl = vec.isEmpty() ? 0 : vec.size() - 1;
+    if (m_nCurTpl >= vec.size()) m_nCurTpl = vec.isEmpty() ? 0 : static_cast<int>(vec.size()) - 1;
     if (!vec.isEmpty()) tplLoadCurrentIntoFlatKeys();
     m_pProps->refresh();
     refreshRegionPage();
@@ -1828,7 +1828,7 @@ void NodeSetupWindow::refreshModelPage() {
         lstNames.reserve(vecTpl.size());
         vecOn.reserve(vecTpl.size());
         for (const TemplateItem& it : vecTpl) { lstNames << it.strName; vecOn.push_back(it.bOn); }
-        if (m_nCurTpl >= vecTpl.size()) m_nCurTpl = vecTpl.isEmpty() ? 0 : vecTpl.size() - 1;
+        if (m_nCurTpl >= vecTpl.size()) m_nCurTpl = vecTpl.isEmpty() ? 0 : static_cast<int>(vecTpl.size()) - 1;
         m_pModel->setTemplates(lstNames, vecOn, vecTpl.isEmpty() ? -1 : m_nCurTpl, bTplCapable);
         // 20260920 ZJH 参考图文件名要带上模板名，否则 N 份模板会全存成同一个文件（见控制器 setCurrentTemplate）
         if (m_pSetup) {
@@ -2187,7 +2187,8 @@ void NodeSetupWindow::refreshTemplatePane() {
     }
     m_pTemplate->setVisible(true);
     // 20260909 ZJH 与「检视」按钮读的是**同一份**实现（loadTemplateArtifacts），所以两处看到的模板、
-    // 两处对"为什么没有模板"的说法，永远是一致的——这正是把那段逻辑抽出来的目的
+    // 两处对"为什么没有模板"的说法，永远是一致的——这正是把那段逻辑抽出来的目的。
+    // 20260929 ZJH 规范审查 P1-4：「检视」按钮 09-20 已删，现在只剩这一处读；抽出来的实现照旧留在 TemplateArtifacts.cpp
     const TemplateArtifacts art = loadTemplateArtifacts(m_solution, m_strStation, m_strNode);
     if (art.bValid) {
         m_pTemplate->show(art);

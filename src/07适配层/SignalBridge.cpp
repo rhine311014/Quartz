@@ -22,8 +22,8 @@ vision::RecordPublisher SignalBridge::publisher() {
         // 的既有占位约定看齐，同样落到 0——这是本次改动对简报字面公式的唯一一处防御性收紧，理由见报告
         // 20260907 ZJH 终审修复波轮 2（D10 阻塞项，唯一必修）：上面那版只堵了"超时无帧"这一个洞，插件相机
         // 正常出帧时同样会踩坑——nDoneTsUs 是 foundation::nowUs()（steady_clock 单调时钟），但 nFrameTsUs 在
-        // 插件相机链路上是厂商时间戳（HikCamera.cpp → PluginCamera.cpp:502 → FrameBuilder.cpp:77 →
-        // StationRunner.cpp:198 一路原样传下来的 pFrame->nTsUs），PluginCamera.cpp:513-520 已经就这同一个字段
+        // 插件相机链路上是厂商时间戳（HikCamera.cpp → PluginCamera::onFrame → buildFrame（FrameBuilder.cpp）→
+        // StationRunner::runOne 一路原样传下来的 pFrame->nTsUs），PluginCamera::onFrame 末尾那段注释已经就这同一个字段
         // 裁定过"两者不是同一个时钟纪元，差值可正可负"——那次是为了 S2-b 掉线判据改存 nowUs 到另一个字段，
         // 但帧本身携带的 nFrameTsUs 依旧是厂商纪元，不受那次修复影响，判定块这里读的正是这个未被修正的字段。
         // 差值算出来一旦纪元不一致，可能是负数（厂商纪元领先/落后 nowUs）也可能是正到离谱的巨大数（两个纪元

@@ -17,7 +17,7 @@ namespace {
 // 不是这个形状（没有点、点在最前）返回 false。改写（renameFieldRef）与列出（refsIn）共用这一处，两边判得永远一样
 bool splitFieldRef(const QString& strRef, QString* pName, QString* pField) {
     const QString strTrim = strRef.trimmed();
-    const int nDot = strTrim.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nDot = strTrim.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点的位置（字段名不含点）
     if (nDot <= 0) return false;                     // 不是「名.字段」这个形状（例如规则右边填的是数字「12」）
     if (pName) *pName = strTrim.left(nDot);
     if (pField) *pField = strTrim.mid(nDot + 1);
@@ -312,7 +312,7 @@ QVector<NodeRefSlot> refSlotsFor(const QString& strType) {
 }
 
 QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew) {
-    const int nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 字段不含点：最后一个点左边整段是节点名
+    const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 字段不含点：最后一个点左边整段是节点名
     // 20260926 ZJH 没有点、点在最前（没有节点名）、或节点名不是整词等于旧名：不是这个节点的键
     if (nDot <= 0 || QStringView(strKey).left(nDot) != strOld) return QString();
     return strNew + strKey.mid(nDot);   // 新名 + 「.字段」

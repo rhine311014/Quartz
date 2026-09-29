@@ -44,8 +44,8 @@ QString DeformableMatchTool::modelExt() const { return isDescriptor() ? QStringL
 QString DeformableMatchTool::assetStem() const {
     const QString strBase = abi::resolveRecipePath(m_params.modelFile());
     if (strBase.isEmpty()) return QString();
-    const int nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return (nDot > nSlash) ? strBase.left(nDot) : strBase;
 }
 

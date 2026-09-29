@@ -161,7 +161,7 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
     }
     // 20260927 ZJH ④：规则的一侧读的节点不适用、或读的是某条没参与的规则的值（ruleNValue 为空列表）→ 这条规则不参与
     const auto fnSideSkipped = [&table, &noteSkip](const QString& strRef) {
-        const int nDot = strRef.lastIndexOf(QLatin1Char('.'));
+        const qsizetype nDot = strRef.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 「节点.字段」里最后一个点的位置
         if (nDot <= 0) return false;   // 不是「节点.字段」：交给 scalarOf 照旧报缺字段
         if (abi::isBranchSkipped(table, strRef.left(nDot))) {
             noteSkip(strRef.left(nDot));   // 20260928 ZJH ⑤b：记下是哪种不参与

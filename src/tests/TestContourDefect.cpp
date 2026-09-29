@@ -402,7 +402,9 @@ TEST_CASE("轮廓缺陷 讲义精读 P2: 提边超时判业务 NG 并写明原�
 
     // 20260929 ZJH 不漏：节点跑完，同一线程直接调 edges_sub_pix（同样的大图）不再撞上限
     bool bThrew = false;   // 直接调那次有没有抛
-    try { (void)img.EdgesSubPix("canny", 1.0, 20.0, 40.0); } catch (HException&) { bThrew = true; }
+    // 20260929 ZJH 规范审查 P1-1：阈值包成 HTuple、滤波器名包成 HString，走 (HString, double, HTuple, HTuple) 重载——
+    // 裸 double 会落到 (const char*, double, Hlong, Hlong) 被截断成整数（本文件「提边阈值小数」那条用例的缺陷同款）
+    try { (void)img.EdgesSubPix(HString("canny"), 1.0, HTuple(20.0), HTuple(40.0)); } catch (HException&) { bThrew = true; }
     CHECK_FALSE(bThrew);
 
     // 20260929 ZJH 对照：0 = 自动（10 秒兜底）时不会因超时早退（噪声图上别的原因判 NG 不要紧）

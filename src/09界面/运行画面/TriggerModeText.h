@@ -11,9 +11,9 @@ namespace quartz::ui {
 // 20260907 ZJH 原 triggerModeCn() 的入参从"已经转换过的 const char*"改成直接收 vision::TriggerMode 本身——
 // 调用方不用再自己先调一次 triggerModeName() 拼一道，两步合成一步。四种已知模式对应中文；未知值（理论上只有
 // 强转出来的非法枚举值，如 static_cast<TriggerMode>(99)，triggerModeName() 本身只产出下面四种字符串之一）
-// 回退成英文名——triggerModeName() 对未知值返回 "?"（Station.cpp:13 的兜底分支），不是空字符串，兜底显示
+// 回退成英文名——triggerModeName() 对未知值返回 "?"（Station.cpp 里它末尾的兜底分支），不是空字符串，兜底显示
 // 不会开天窗。**不改** src/01视觉内核/Station.h/.cpp 里的英文名——那是方案 JSON 的持久化字面量
-// （trigger.mode 字段，StationDef::fromJson/toJson 直接拿它转到/来自枚举，Station.cpp:75/28），改了英文名
+// （trigger.mode 字段，StationDef::fromJson/toJson 直接拿它转到/来自枚举，即 Station.cpp 的 triggerModeName / triggerModeFromName），改了英文名
 // 等于改了文件格式，旧方案文件会读不回来
 inline QString triggerModeText(vision::TriggerMode mode) {
     if (mode == vision::TriggerMode::Continuous) return QStringLiteral("连续");

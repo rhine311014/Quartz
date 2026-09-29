@@ -34,8 +34,9 @@ QString KeyencePcLink::normalizeAddr(const QString& strAddr) {
 }
 
 int KeyencePcLink::frameLength(const QByteArray& buf, const Pending&) const {
-    const int nIdx = buf.indexOf(kTerm);
-    return nIdx < 0 ? -1 : nIdx + 1;   // 含行尾符本身
+    const qsizetype nIdx = buf.indexOf(kTerm);   // 20260929 ZJH 行尾符的位置，-1 = 还没收到
+    // 20260929 ZJH 规范审查 P1-1：接口按 int 报帧长；接收缓冲只在一个请求的超时窗口内累积，显式转换不会越界
+    return nIdx < 0 ? -1 : static_cast<int>(nIdx + 1);   // 含行尾符本身
 }
 
 QByteArray KeyencePcLink::encodeReadWords(const QString& strAddr, int nCount) const {

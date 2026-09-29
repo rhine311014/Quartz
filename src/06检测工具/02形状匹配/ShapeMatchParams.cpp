@@ -379,8 +379,9 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             // 下次 loadModel 对 A 比摘要必然不等 → 重训 A → 又把 B 盖回去，每次 applyParams 都全量重训，
             // 盘上永远只有最后一份。这条不拦住，就是一条必然被现场踩到的数据覆盖路
             const QString strRef = o.value(QStringLiteral("refImage")).toString();
-            const int nDot = strRef.lastIndexOf(QLatin1Char('.'));
-            const int nSlash = qMax(strRef.lastIndexOf(QLatin1Char('/')), strRef.lastIndexOf(QLatin1Char('\\')));
+            const qsizetype nDot = strRef.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
+            // 20260929 ZJH 最后一个路径分隔符，两种分隔符都认
+            const qsizetype nSlash = qMax(strRef.lastIndexOf(QLatin1Char('/')), strRef.lastIndexOf(QLatin1Char('\\')));
             const QString strStem = nDot > nSlash ? strRef.left(nDot) : strRef;
             if (!strStem.isEmpty() && setStems.contains(strStem)) {
                 if (pErr) *pErr = QStringLiteral("模板「%1」与前面某个模板的参考图主干名相同（%2）："

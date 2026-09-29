@@ -56,7 +56,7 @@ RecipePushDialog::RecipePushDialog(const QVector<PushItem>& vecItems, const QVec
 
 void RecipePushDialog::refreshPreview() {
     QVector<PushPlan> vecPlans;
-    int nChanges = 0;
+    qsizetype nChanges = 0;   // 20260929 ZJH 全部目标配方合计要改几处；与容器 size() 同型
     for (int i = 0; i < m_pTargets->count() && i < m_vecTargets.size(); ++i) {
         if (m_pTargets->item(i)->checkState() != Qt::Checked) continue;
         const PushTarget& t = m_vecTargets.at(i);

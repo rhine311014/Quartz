@@ -126,7 +126,7 @@ abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {
         }
         return abi::ToolStatus::Failed;
     } catch (...) {
-        // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool.h:23 原话）。
+        // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool::run 声明处原话）。
         // 任何没被上面接住的东西一旦穿出去就会一路穿过工位线程，那是未定义行为
         ctx.strError = QStringLiteral("光度立体失败：未知异常");
         return abi::ToolStatus::Failed;

@@ -39,8 +39,8 @@ std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
 QString NccMatchTool::assetStem() const {
     const QString strBase = abi::resolveRecipePath(m_params.modelFile());
     if (strBase.isEmpty()) return QString();
-    const int nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return (nDot > nSlash) ? strBase.left(nDot) : strBase;
 }
 
@@ -51,7 +51,7 @@ bool NccMatchTool::train(QString* pErr) {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toUtf8().constData());
         // 20260928 ZJH HALCON 优化段 1：create_ncc_model 只收单通道图（文档 singlechannelimage），彩色参考图此前直接报
-        // #3359「Wrong number of image channels」。与形状匹配训练（ShapeMatchTool.cpp:623）同一口径：多通道先转灰度
+        // #3359「Wrong number of image channels」。与形状匹配训练（ShapeMatchTool::train）同一口径：多通道先转灰度
         if (ref.CountChannels() > 1) ref = ref.Rgb1ToGray();
         const NccRect1 r = m_params.modelRoi();
         // 模板 = 参考图上模型区域这一块。NCC 用的是整块灰度（不是边缘），所以裁的是图不是轮廓

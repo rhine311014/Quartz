@@ -114,7 +114,7 @@ QVector<QPointF> arcPoints(double dRow, double dCol, double dRA, double dCA, dou
 }
 // 20260906 ZJH 叠加只收有限坐标：上游拟合失败时元素是 NaN，HALCON 的 DispCircle(NaN) 会抛 #3510，
 // 运行画面的 redraw 虽有顶层 catch，但 FlushBuffer 在其后，该帧就不上屏了——NG 帧冻在上一帧是现场最难查的表现。
-// 六个 ROI 算子都守住了「NaN 不推叠加」（找圆 FindCircleTool.cpp:60 是成例），几何运算不能破例
+// 六个 ROI 算子都守住了「NaN 不推叠加」（找圆 FindCircleTool::run 里 isnan(dRadius) 守着叠加那段是成例），几何运算不能破例
 bool finite(const GeoElem& e) {
     if (e.strKind == QStringLiteral("line"))
         return std::isfinite(e.dR1) && std::isfinite(e.dC1) && std::isfinite(e.dR2) && std::isfinite(e.dC2);

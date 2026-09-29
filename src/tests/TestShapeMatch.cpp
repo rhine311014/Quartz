@@ -375,7 +375,7 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     }
     // 20260907 ZJH 修复轮 1：拒绝之后紧跟一次合法调用必须照常成功——证明局部对象没有把工具卡在半成品状态。
     // 用一个全新工具实例单独验证（不复用 pTool），避免与本用例前面 refImage/trainRequest 的历史状态互相干扰
-    // （pTool 此刻 trainRequest 还停在第 224 行那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
+    // （pTool 此刻 trainRequest 还停在上面「读不到参考图」那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
     // ParamSet，validate() 会把 trainRequest 填回缺省 0，被 applyParams 误判成"trainRequest 变了"而触发重训，
     // 这是与本次修复无关的既有调用惯例，不是 fromSet 半成品的证据，所以换一个从未成功过的干净实例来测）
     std::unique_ptr<ITool> pClean = registry.create("ShapeMatch");
@@ -822,7 +822,7 @@ TEST_CASE("形状匹配: 参考图路径的等价写法不触发重训——./�
     // 手敲出来的路径
     QString strWinVariant = strRef1;
     strWinVariant.replace(QLatin1Char('/'), QLatin1Char('\\'));
-    const int nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));
+    const qsizetype nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));   // 20260929 ZJH 最后一个反斜杠
     REQUIRE(nLastSep > 0);
     strWinVariant = strWinVariant.left(nLastSep).toUpper() + strWinVariant.mid(nLastSep);
     std::unique_ptr<ITool> pWin = registry.create("ShapeMatch");

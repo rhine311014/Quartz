@@ -394,6 +394,8 @@ add_executable(quartz_tests
     TestNodeRefCheck.cpp
     # 20260928 ZJH ⑤a：输出字段声明守护（插件全加载、列表必声明元素类型、实例轴名单、保留字段单值）
     TestFieldDecl.cpp
+    # 20260929 ZJH 规范审查 P1-3 / P1-4：源码规则扫描（依赖方向、插件互不编译、界面层不直接画 HALCON、注释不写本项目行号）
+    TestSourceRules.cpp
     # 20260928 ZJH ⑤b：逐个检测区（谁在区里、区里的问题、执行顺序、可逐个跑的类型正向登记）
     TestInstanceRegions.cpp
     # 20260928 ZJH ⑤b P2：引擎逐个执行（隔离、按发出者换基准、写回、合并报告、没有可测、停止 / 截止 / 单跑；真形状匹配 + 真卡尺端到端）

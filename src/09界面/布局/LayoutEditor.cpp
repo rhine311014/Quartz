@@ -43,7 +43,7 @@ QRectF LayoutCanvas::rectOf(const PanelPlacement& p) const {
 const PanelPlacement* LayoutCanvas::panelAt(const QPoint& pt) const {
     // 20260914 ZJH 从后往前：后画的在上层，点击也该先命中它（与 paintEvent 的绘制顺序成对）
     const auto& vec = m_layout.panels();
-    for (int i = vec.size() - 1; i >= 0; --i) {
+    for (qsizetype i = vec.size() - 1; i >= 0; --i) {   // 20260929 ZJH 从最后一个往前；下标与容器同型
         if (!vec[i].bVisible) continue;   // 隐藏的不在画布上，点不中
         if (rectOf(vec[i]).contains(pt)) return &vec[i];
     }

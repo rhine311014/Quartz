@@ -70,7 +70,7 @@ public:
     //     按钮、运行画面的「模板设置」）点的是哪个动作，窗口开好后立刻替用户走一遍那条链；空串 = 只打开。
     //   strKey 仅 "roi" 用（要编辑哪个 Roi 型参数键）。
     //   pFrame 可空 = 初始工作图（编辑器给预览条那一帧、运行画面给所选工位格那一帧）；窗口**深拷贝**它的
-    //     hoImage（不钉相机池块，Frame.h:30-32 的契约），之后调用方那一份随时可以释放。
+    //     hoImage（不钉相机池块，Frame::pKeepAlive 注释里的契约），之后调用方那一份随时可以释放。
     // 节点不在**方案**里（编辑器草稿里刚拖进来还没应用）时弹一句人话并**不显示窗口**——那种节点连参数表
     // 都读不出来（PropertyPanel 读的是 Solution），开出来只会是一张空表
     void open(const QString& strStation, const QString& strNode, const QString& strAction,
@@ -316,7 +316,7 @@ private:
     // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png）：预览切「底图 / 输入 / 输出」。只换画面（HalconView 的显示替身），
     // 工作图 m_hoWork、训练、ROI、下一轮试跑的帧一概不动
     QHash<QString, HalconCpp::HImage> m_mapLastImages;   // 上一次成功试跑的全部图（LocalRunResult::images），键 = 节点.字段
-    abi::FramePtr m_pLastImagesKeep;   // 同一次结果的 view.pFrame：与上面的图**一起**持（Frame.h:30-33，图可能坐落在相机池块上）
+    abi::FramePtr m_pLastImagesKeep;   // 同一次结果的 view.pFrame：与上面的图**一起**持（Frame::pKeepAlive 的契约，图可能坐落在相机池块上）
     int  m_nViewWanted = 0;            // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）；
                                        // 本头文件只前置声明 PreviewStrip，存整数免得为一个枚举引整个部件头
     // 20260925 ZJH P3 复查 R10：想看哪张输出记**键**（节点.字段），不记序号——光度立体改了输出类型，
@@ -361,10 +361,10 @@ private:
 
     // 20260909 ZJH 修复轮 1（C1，Critical）：控制器 sessionStateChanged 的**参数缓存**，refreshBarEnabled 只认它。
     // 为什么不能回问 m_pSetup->sessionActive()：普通 ROI 编辑收尾时，控制器的 finishRoiUi 是在
-    // HalconView::endRoiEdit 的调用栈里发这个信号的（HalconView.cpp:318 先 emit roiEdited/roiEditCancelled、
-    // :341 才 m_bRoiEditing = false），此刻 roiEditing() **仍为真** → sessionActive() 恒真 → 工具条四个键
+    // HalconView::endRoiEdit 的调用栈里发这个信号的（它先 emit roiEdited/roiEditCancelled、
+    // 函数末尾才 m_bRoiEditing = false），此刻 roiEditing() **仍为真** → sessionActive() 恒真 → 工具条四个键
     // 被永久禁死（此后再没有别的事件会来重算），「在图上编辑 → 确定 → 试跑」这条主用例第一步之后就点不动了。
-    // 控制器发的是**事实通知**（进入发 true、收尾发 false，见 NodeSetupController.cpp:327-335 那段写死 false
+    // 控制器发的是**事实通知**（进入发 true、收尾发 false，见 NodeSetupController::finishRoiUi 末尾那段写死 false
     // 的理由），事实通知就该被原样记下来，不该再去问一个此刻还没更新完的状态查询
     bool m_bSessionActive = false;
 

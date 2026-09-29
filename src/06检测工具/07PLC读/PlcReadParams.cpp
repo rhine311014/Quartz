@@ -62,15 +62,19 @@ bool plcEncodeValue(double dValue, PlcWordFormat fmt, PlcWordOrder order, QVecto
     // 看着正常的整数，比报错危险得多
     if (!std::isfinite(dValue)) return false;
 
+    // 20260929 ZJH 规范审查 P1-1：四档整数格式一律「先 std::round 取整、再按 double 判范围、最后才转整数」。
+    // 原来用 std::llround 取整——它超出 long long 范围时结果未定义，MSVC 实测一律返回 0（1e19 / -1e19 / 3e38 都是 0），
+    // 0 落在每一档量程之内，于是一个有限的超大值被当成 0 写进 PLC，正是上面那条注释说要防的「看着正常的整数」。
+    // std::round 的舍入规则与 llround 相同（半数远离零），结果仍是 double、超大值原样保留，范围检查因此对任何有限输入都成立
     switch (fmt) {
         case PlcWordFormat::U16: {
-            const double d = std::llround(dValue);
-            if (d < 0.0 || d > 65535.0) return false;
+            const double d = std::round(dValue);   // 取整后仍是 double，量程外的值原样保留给下一行判
+            if (d < 0.0 || d > 65535.0) return false;   // 超出无符号 16 位量程：拒绝，调用方报「超出目标格式量程」
             pOut->append(static_cast<quint16>(d));
             return true;
         }
         case PlcWordFormat::S16: {
-            const double d = std::llround(dValue);
+            const double d = std::round(dValue);   // 同上：先取整再判范围
             if (d < -32768.0 || d > 32767.0) return false;
             pOut->append(static_cast<quint16>(static_cast<qint16>(d)));
             return true;
@@ -80,14 +84,17 @@ bool plcEncodeValue(double dValue, PlcWordFormat fmt, PlcWordOrder order, QVecto
         case PlcWordFormat::F32: {
             quint32 nRaw = 0;
             if (fmt == PlcWordFormat::F32) {
+                // 20260929 ZJH 规范审查 P1-1：超出 float 范围的 double 转 float 是未定义行为（MSVC 给 ±inf），
+                // 写进 PLC 就是一个无穷大；与整数档同一口径，按超量程拒绝
+                if (std::fabs(dValue) > static_cast<double>(std::numeric_limits<float>::max())) return false;
                 const float f = static_cast<float>(dValue);
                 std::memcpy(&nRaw, &f, sizeof(nRaw));
             } else if (fmt == PlcWordFormat::U32) {
-                const double d = std::llround(dValue);
+                const double d = std::round(dValue);   // 先取整再判范围（理由见 switch 前那段）
                 if (d < 0.0 || d > 4294967295.0) return false;
                 nRaw = static_cast<quint32>(d);
             } else {
-                const double d = std::llround(dValue);
+                const double d = std::round(dValue);   // 先取整再判范围（理由见 switch 前那段）
                 if (d < -2147483648.0 || d > 2147483647.0) return false;
                 nRaw = static_cast<quint32>(static_cast<qint32>(d));
             }

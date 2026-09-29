@@ -340,7 +340,7 @@ void PropertyPanel::rebuild() {
     if (m_model.node().isEmpty()) return;   // 20260904 ZJH 没有节点：树留空，标题已经写好，不用往下建树
 
     // 20260904 ZJH 层的显示顺序固定为 现场/判定/专家/显示（设计 §6.1）。核实：本工程唯一的 ParamTier 定义
-    // （src/01视觉内核/abi/ParamSpec.h:9，架构设计文档 §5.7 附录同款定义）声明顺序 Field/Judge/Expert/Display 恰好
+    // （src/01视觉内核/abi/ParamSpec.h 的 enum class ParamTier，架构设计文档 §5.7 附录同款定义）声明顺序 Field/Judge/Expert/Display 恰好
     // 对应现场/判定/专家/显示这个顺序（枚举声明行自带的中文注释就是这么配的），但这里仍然显式列出、不直接拿
     // static_cast<ParamTier>(i) 挨个转下标遍历——UI 要求的显示顺序和 abi 头文件的枚举声明顺序是两件事，只是眼下
     // 数值恰好相等；写成显式表以后 abi 一侧插入新档位或调整声明顺序，这里不用跟着联动改，也不会因为巧合被打破而静默排错

@@ -73,7 +73,7 @@ struct Tally {
                 continue;
             }
             accUs.add(nr.nUs);   // 20260929 ZJH 规范审查 P0-3：原来这里手写整数增量均值
-            // 20260923 ZJH **Skipped 不算 notOk**，口径与 DisplayPack.cpp:23 对齐
+            // 20260923 ZJH **Skipped 不算 notOk**，口径与 buildDisplayPack（DisplayPack.cpp）对齐
             //（那里原话就是 `Ok || Skipped` 算通过）。停用一个节点是**用户的处置，不是故障**。
             // 原来写的是 `!= Ok` 一刀切，后果是：用户方案里那 6 个已停用的节点每帧都被记一次 notOk，
             // 于是这个数字对"有没有节点在真失败"完全失去指示作用——

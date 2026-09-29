@@ -33,7 +33,7 @@ protected:
         const QString strType = items.first()->data(0, Qt::UserRole).toString();
         if (strType.isEmpty()) return nullptr;   // 类别项（一级）：没有类型名，不允许拖出去
         auto* pMimeData = new QMimeData();
-        // 20260907 ZJH MIME 类型与负载编码跟 FlowCanvas::dropEvent 严格对称（FlowCanvas.cpp:434 用
+        // 20260907 ZJH MIME 类型与负载编码跟 FlowCanvas::dropEvent 严格对称（那边用
         // QString::fromUtf8 解码），两边共享同一个常量字面量，不会因为拼错一个字符而"拖不进去且毫无提示"
         pMimeData->setData(QLatin1String(FlowCanvas::kMimeToolType), strType.toUtf8());
         return pMimeData;

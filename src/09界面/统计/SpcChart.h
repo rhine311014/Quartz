@@ -20,7 +20,7 @@ public:
     void setData(const QVector<SpcPoint>& vecPoints, const SpcLimits& limits, bool bMovingRange);
     void setSpec(double dLsl, double dUsl);                    // 规格限，画成虚线；哨兵 ±1e9 不画
     // 20260913 ZJH 要标红的点，按**在 setData 所给序列里的下标**指定，不用件号——
-    // 件号只有文件夹回放才有递增值，真相机恒为 0（ICamera.h:19），拿它当键会让所有点撞成同一个
+    // 件号只有文件夹回放才有递增值，真相机恒为 0（见 ICamera.h 里 RawFrame::nPartNo 的注释），拿它当键会让所有点撞成同一个
     void setViolationPoints(const QSet<int>& setIndices);
     QSize sizeHint() const override { return QSize(320, 140); }
 

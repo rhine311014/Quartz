@@ -2,6 +2,38 @@
 
 ## [2026-09-29]
 
+### 22:37 - 规范审查整改 P1：告警盲区与源码规则
+- **修改文件**: 顶层 `CMakeLists.txt`（`QT_CC_WARNINGS`、`/w44062`）；`src/tests/TestSourceRules.cpp`（新增）、`src/tests/CMakeLists.txt`；
+  `src/06检测工具/07PLC读/PlcReadParams.cpp` 与用例 `TestCommTools`（真缺陷）；收窄修复 59 个文件（00～10 各层与测试，含 `abi/PathExpand.h`、
+  `06检测工具/00公共/CavityAssign.h`）；注释行号改符号名 64 个文件（含 `03相机` 三个文件与 `abi/Frame.h`）；过期注释
+  `09界面/运行画面/RunWindow.h/.cpp`、`TopBar.h`、`RailBar.cpp`、`节点设置/NodeSetupWindow.cpp`、`TemplatePane.cpp`、`02形状匹配/ShapeMatchTool.cpp`；
+  `src/07适配层/README.md`
+- **修改类型**: 修改（缺陷修复 + 规范落地）+ 新增用例
+- **修改内容**: 用户 09-29 确认的整改方案第二阶段（「开工」：P0→P1→P2-a→P3 连续执行、逐阶段本地提交）。
+  ① **收窄告警（P1-1）**：Qt 的 qcompilerdetection.h 在没定义 `QT_CC_WARNINGS` 时对 MSVC 全局关掉 C4244 / C4800 / C4706，凡含 Qt 头的
+  编译单元都看不见有损收窄——「/W4 零警告」对收窄完全失明。打开后全目标去重 104 条 C4244（C4800 / C4706 零条），全部修掉：局部变量改
+  `qsizetype`（不收窄）；接口本就是 int 的（`count()`、状态字段、Qt 控件参数）在边界处显式转换并写明为何不会越界；HALCON 整数参数传整数类型
+  （`HMeasure` 的图宽高、测试里 `GenImageGrayRamp` 的参考点、`EdgesSubPix` 阈值包 HTuple）。修的过程中又冒出 3 条连锁告警，一并修掉。
+  **其中查出一个真缺陷**：PLC 写值 `plcEncodeValue` 先 `std::llround` 再判量程——MSVC 的 llround 超出 long long 范围时**返回 0**
+  （探针实测 1e19 / -1e19 / 3e38 都是 0），有限的超大值被当成 0 写进 PLC（旁边注释警告的正是「看着正常的 0 让产线判良品」）；
+  f32 档超出 float 范围的 double 转 float 是未定义行为（MSVC 给 inf）。改 `std::round` 后在 double 上判范围、f32 先比 FLT_MAX。
+  RED：新用例 12 组全红（整数档写成 0、f32 写出 inf 的位模式，43 条断言失败）；GREEN 后 TestCommTools 23 条全过；
+  ② **漏枚举告警（P1-2）**：`/w44062` 打开 C4062（switch 漏处理枚举值且没有 default），MSVC 缺省关、/W4 也不开，项目「不写 default、
+  漏了编译器会报」的约定其实没生效。开后零条——探针证明开关确实能报，零是真零；按 4 级告警开，别的线合进来先见告警而不是整个构建失败；
+  ③ **源码规则用例（P1-3，新增 TestSourceRules 4 条）**：按设计文档 §3（用户裁定以它为准：界面可用视觉内核公开头）钉住 include 方向、
+  插件之间不互编源文件、界面层只有 HalconView 直接调 HALCON 绘图算子、注释里不写本项目文件的行号。存量违例进例外清单（8 条 include、
+  1 条插件 CMake），新增违例与「已修好却还留在清单里」的例外都让用例变红。07适配层 README「内核到界面的唯一通道」与设计文档不一致，按裁定改写；
+  ④ **注释行号改符号名（P1-4，子代理执行、我逐文件核过「去掉注释后代码逐字不变」）**：64 个文件 110 处「文件:行号」改成引用函数 / 成员名
+  （79 处原行号早已漂移）；外部头（HALCON / Qt / 海康）行号版本固定、保留 39 处。顺带修正描述已不成立的过期注释：已删除的槽
+  `onViewModeToggled`（现为 `applyViewMode`）、已删除的「检视」按钮、`RailBar` 说引擎判 `stopRequested()`（实为 `rc.pStop`）、
+  形状匹配「周长/200」（代码是 /80）等。
+  **变异**：规则用例 7 个变异（注释行号两种写法、两类反向 include、例外已修好、插件互编、界面直调绘图）各自变红，逐字节还原后全绿。
+  **闸门**：全目标构建 0 错误 0 警告（已含 `QT_CC_WARNINGS` 与 `/w44062`）；全量 1599 例 / 36879 断言，1598 过、1 例失败——
+  TestHeadless「缺省方案 20 条全部通过」在另一会话并行跑 4 个测试进程时工位停机前多跑完一轮（`pass=21`），单独重跑 3 次全过，
+  与本阶段改动无关（未触及无头模式与工位线程），断言对停机延迟敏感，另记待办；节点健康 8 节点 PASS。
+  **跨线提醒**：本阶段改了 `03相机` 三个文件与 `abi/Frame.h` 的注释（行号引用），设备线也在改这几个文件，合并时可能有纯注释冲突
+- **关联功能**: 规范审查整改 P1（编译告警 / 分层规则 / 注释规范 / PLC 通信）
+
 ### 21:11 - 规范审查整改 P0：八个真实缺陷
 - **修改文件**: `src/08权限/UserStore.h/.cpp`、`README.md`（08权限），`src/09界面/登录/LoginDialog.cpp`；
   `src/11宿主/HostCore.h/.cpp`、`HostApi.cpp`、`probe/main.cpp`；`src/00工程底座/MeanAccumulator.h`（新增）、`CrashGuard.h/.cpp`、

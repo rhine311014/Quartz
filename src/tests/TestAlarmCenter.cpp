@@ -75,7 +75,7 @@ TEST_CASE("AlarmCenter: 连续 NG 达到 N 报一次，OK 归零；良率跌破�
     CHECK(c.records().first().strSource == "工位 B");
     // 被停止的那一轮不算
     RecordView aborted = rec("B", false); aborted.bAborted = true;
-    const int nBefore = c.records().size();
+    const qsizetype nBefore = c.records().size();   // 20260929 ZJH 送入被停止那一轮之前的条数
     c.onRecord(aborted);
     CHECK(c.records().size() == nBefore);
 }

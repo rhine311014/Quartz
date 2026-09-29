@@ -76,10 +76,10 @@ QByteArray encodeFrame(const LinkFrame& frame) {
 
 void rewriteCrcForTest(QByteArray* pWire) {
     if (!pWire || pWire->size() < LinkFrame::kHeaderBytes + LinkFrame::kCrcBytes) return;
-    const int nCovered = pWire->size() - 4 - LinkFrame::kCrcBytes;   // 去掉 magic 与末尾 CRC
+    const qsizetype nCovered = pWire->size() - 4 - LinkFrame::kCrcBytes;   // 去掉 magic 与末尾 CRC
     const QByteArray covered = pWire->mid(4, nCovered);
     const quint32 nCrc = crc32Of(covered);
-    const int nAt = pWire->size() - LinkFrame::kCrcBytes;
+    const qsizetype nAt = pWire->size() - LinkFrame::kCrcBytes;   // 20260929 ZJH CRC 四个字节的起点
     (*pWire)[nAt]     = static_cast<char>((nCrc >> 24) & 0xFF);
     (*pWire)[nAt + 1] = static_cast<char>((nCrc >> 16) & 0xFF);
     (*pWire)[nAt + 2] = static_cast<char>((nCrc >> 8) & 0xFF);
@@ -92,10 +92,10 @@ bool FrameParser::resync() {
     // 20260913 ZJH 从第 1 个字节起向前找下一个 magic（第 0 个已经确认不是）。
     // 找不到就把「不可能再含 magic 起点」的部分扔掉，只留最后 3 个字节——
     // magic 有 4 字节，可能正好被切在缓冲边界上，留 3 个才不会把它切掉
-    const int nAt = m_buf.indexOf(QByteArray(kMagic, 4), 1);
+    const qsizetype nAt = m_buf.indexOf(QByteArray(kMagic, 4), 1);   // 20260929 ZJH 下一个 magic 的位置，-1 = 没有
     if (nAt < 0) {
-        const int nKeep = qMin(m_buf.size(), static_cast<qsizetype>(3));
-        const int nDrop = static_cast<int>(m_buf.size()) - nKeep;
+        const qsizetype nKeep = qMin(m_buf.size(), static_cast<qsizetype>(3));   // 20260929 ZJH 留下的尾巴字节数
+        const qsizetype nDrop = m_buf.size() - nKeep;   // 20260929 ZJH 扔掉的字节数
         if (nDrop > 0) {
             m_stats.nDiscardedBytes += static_cast<quint64>(nDrop);
             m_buf = m_buf.right(nKeep);

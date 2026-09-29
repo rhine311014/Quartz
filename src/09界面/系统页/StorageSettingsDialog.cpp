@@ -143,7 +143,7 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         for (auto it = cfg.stationOverrides.constBegin(); it != cfg.stationOverrides.constEnd(); ++it) {
             if (!lstRows.contains(it.key())) lstRows << it.key();
         }
-        m_pTblOverrides->setRowCount(lstRows.size());
+        m_pTblOverrides->setRowCount(static_cast<int>(lstRows.size()));   // 20260929 ZJH 表格行数是 int；工位数个位到十位
         for (int r = 0; r < lstRows.size(); ++r) {
             const QString& strSt = lstRows[r];
             auto* pItem = new QTableWidgetItem(strSt);

@@ -421,7 +421,7 @@ TEST_CASE("FlowEngine: strStopAfter 跑到指定节点即收尾，其后节点�
 // 之后的每个节点都记成 Timeout（本该只记到截断点这一个）。本用例复现并钉住修复：deadline 已过 + strStopAfter
 // 命中第一个节点时，只有这一个节点进报告；对照组（不设 stopAfter）两个节点都因截止已过记 Timeout，不受影响
 TEST_CASE("FlowEngine: strStopAfter 与截止已过协同——命中节点记 Timeout 后立即收尾，不继续处理后续节点") {
-    ToolRegistry registry;   // 20260909 ZJH 同 :225 的既有用例：要跑真实算子（ImageSource/Judge），不用 SpyTool
+    ToolRegistry registry;   // 20260909 ZJH 同上面「strStopAfter 跑到指定节点即收尾」那条既有用例：要跑真实算子（ImageSource/Judge），不用 SpyTool
     PluginHost host;
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
     Flow flow;

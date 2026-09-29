@@ -42,7 +42,7 @@ namespace quartz::tools {
 // 这里只做一件事：把修正记录接住，非空就落一条 WARN（模块名 = 算子类型名），再原样交还调用方。
 //   · 只在 **通过** 时记：validate 拒绝时按契约「io 与 pCorrections 一个字都没动过」，没东西可记；
 //   · 频率无忧：fromSet 只在 applyParams / load 时跑，不在帧循环里；
-//   · 缺键填缺省 **不算修正**（ParamSet.cpp:21 明写），所以老配方缺新键不会刷屏——真会刷屏的只有
+//   · 缺键填缺省 **不算修正**（ParamSet::validate 的缺省分支明写），所以老配方缺新键不会刷屏——真会刷屏的只有
 //     「varDefault 落在 [varMin,varMax] 之外」这种规格自身的错，TestParamCorrectionLog.cpp 用一条
 //     遍历全部算子 specs 的用例把它钉死，让这条 WARN 永远只在**用户填的值**越界时出现。
 inline bool validateParams(const QVector<abi::ParamSpec>& specs, abi::ParamSet& io, QString* pErr,
