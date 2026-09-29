@@ -13,6 +13,9 @@
 #include "EditorKeys.h"       // 20260930 ZJH P6d：按钮悬停提示后面挂的快捷键（头文件里的自由函数）
 #include "NodeAlign.h"        // 20260930 ZJH P6d：对齐方式的名字（菜单项 / 撤销名 / 提示共用）
 #include "ToolCatalog.h"      // 20260930 ZJH P6e：工具目录的显示名 / 别名按当时界面语言译，搜索中英都认
+#include "Capability.h"       // 20260930 ZJH P6f：能力名（登录框「需要「X」权限」）
+#include "Role.h"             // 20260930 ZJH P6f：角色名分审计（中文原名）与上屏两份
+#include "TrialComm.h"        // 20260930 ZJH P6f：试跑报文超长后缀分审计与上屏两份
 #include <QKeySequence>
 #include <QCoreApplication>
 #include <QFile>
@@ -173,4 +176,23 @@ TEST_CASE("P6e 工具目录：显示名随界面语言、不钉住第一次的�
     i18n::reset();     // 卸掉译文：同一个进程里再取就是中文（表里没有钉住英文）
     CHECK(ToolCatalog::info(QStringLiteral("FindCircle")).strDisplay == QStringLiteral("找圆"));
     CHECK(hasType(ToolCatalog::search(QStringLiteral("直径")), QStringLiteral("FindCircle")));
+}
+
+// 20260930 ZJH P6f（设计 §3）：既上屏又进审计的几样拆成两份——英文界面下上屏那份是英文，审计那份照旧中文（裁定 P6-g）；
+// 语言下拉里「中文」是语言的自称，英文界面下也写「中文」
+TEST_CASE("P6f 角色名、能力名、试跑报文后缀：上屏随界面语言，审计那份照旧中文") {
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    CHECK(roleName(Role::Engineer) == QStringLiteral("工程师"));          // 审计用的中文原名
+    CHECK(roleDisplayName(Role::Engineer) == QStringLiteral("Engineer"));  // 上屏
+    CHECK(roleDisplayName(Role::Admin) == QStringLiteral("Administrator"));
+    CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("Device Settings"));
+    const QVector<quint16> words(20, 1);   // 20 个字，只列前 16 个
+    CHECK(trialWordsText(words, 16).endsWith(QStringLiteral("… (20 in total)")));
+    CHECK(trialWordsText(words, 16, true).endsWith(QStringLiteral("…（共 20 个）")));
+    CHECK(trialBytesText(QByteArray(80, 'a'), 64, true).endsWith(QStringLiteral("…（共 80 字节）")));
+    CHECK(i18n::languageName(QStringLiteral("zh")) == QStringLiteral("中文"));
+    i18n::reset();     // 卸掉译文：回到中文
+    CHECK(roleDisplayName(Role::Engineer) == QStringLiteral("工程师"));
+    CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("设备设置"));
 }

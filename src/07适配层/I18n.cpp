@@ -15,7 +15,7 @@ QStringList languageCodes() {
 }
 
 QString languageName(const QString& strCode) {
-    if (strCode == QLatin1String("zh")) return QStringLiteral("中文");     // 各用各自的语言写：切到哪种都认得出来
+    if (strCode == QLatin1String("zh")) return QStringLiteral("中文");     // 各用各自的语言写：切到哪种都认得出来   // 20260930 ZJH P6f：语言的自称，两种界面下都写「中文」（i18n: skip）
     if (strCode == QLatin1String("en")) return QStringLiteral("English");
     return strCode;
 }
@@ -41,7 +41,7 @@ bool install(const QString& strCode, QString* pErr) {
     const QString strQm = QStringLiteral(":/i18n/quartz_%1.qm").arg(strLang);
     if (!pTranslator->load(strQm)) {   // 构建没把译文嵌进来（资源缺失）：照常用中文跑
         delete pTranslator;
-        if (pErr) *pErr = QStringLiteral("没找到界面译文 %1，照常用中文").arg(strQm);
+        if (pErr) *pErr = QStringLiteral("没找到界面译文 %1，照常用中文").arg(strQm);   // 20260930 ZJH P6f：只进日志（i18n: skip）
         return false;
     }
     QCoreApplication::installTranslator(pTranslator);

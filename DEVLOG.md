@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 02:36 - 应用与其余界面迁英文（P6f）
+- **修改文件**: `src/09界面/{设备页,系统页,标定页,主从,登录}/` 下各文件，`src/10应用/`（main / LinkAssembler / SolutionAssembler / TrialCommAdapter / DeviceIoHooks / CommLinkTransport / 存储四个），
+  `src/07适配层/`（TrialComm / AlarmCenter / BatchRunner / DiagBundle / I18n / ImageReducer / ImageSet / LocalFlowRunner / LocalRunHint），`src/08权限/`（Role.h / PermGuard / Capability / PasswordPolicy / UserStore），
+  `src/09界面/编辑器/FlowEditController.h/.cpp`, `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第六段（设计 §1 P6f、§3）。剩下的界面、应用、适配层、权限全部包进翻译调用，新增 512 条英文、另 75 条按原文复用（4 条按语境改写），`.ts` 共 2363 条、未译 0；
+  `check` 缺省范围 = 全部扫描目录，0 处漏包。既上屏又进审计的拆成两份：角色名（roleName 中文进审计 / roleDisplayName 上屏）、试跑真发关闭原因（main 五处换两参、删单参版本）、
+  真发池状态与报文超长后缀（bForAudit）、存图方式（界面另译）；换型失败日志与弹框分开；记录库出错日志句子留中文；标定步骤名表改 QT_TRANSLATE_NOOP；
+  崩溃上下文、回主机应答、线程 / 链路名、停线原因键、CSV 表头与判定词、诊断包环境行、只进日志的原因、语言自称「中文」、没人登录时的「操作员」标 skip 留中文；
+  脚本补 QZ_LOGF / QZ_LOGT / QZ_LOG 与 Audit::setUser、新增整文件不迁的 SKIP_PATHS（命令行 / 无头 / 长跑 / 评测）。
+  闸门：TestI18n 加一例；变异 3 条全红（审计角色名走翻译 / 上屏角色名不走翻译 / 审计后缀走翻译）；脚本自检 PASS；英文冒烟（离屏）：设备三页、存储四页、标定、关于、向导、日志、主从、登录、用户管理、改口令，
+  可见中文只剩工位名；全目标构建 0 错误 0 警告；全量 1657 例 0 失败（36458 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 应用 / 设备 / 系统 / 标定 / 主从 / 登录 / 权限
+
 ### 01:57 - 工具目录等七块迁英文（P6e）
 - **修改文件**: `src/09界面/主题/ToolCatalog.cpp`, `src/09界面/工具目录/ToolPicker.cpp`, `src/09界面/图集/ImageSetPanel.cpp`, `src/09界面/布局/{LayoutEditor,LayoutSet,PanelConfigDialog,ScreenLayout}.cpp`,
   `src/09界面/设置导航/SetupSteps.cpp`, `src/09界面/统计/{SpcChart,SpcGroups,SpcMath,SpcPanel}.cpp`, `src/09界面/图像视图/{ViewToolBar,ImagePyramid,GlImageView}.cpp`,

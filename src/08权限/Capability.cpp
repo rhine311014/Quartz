@@ -1,21 +1,22 @@
 // 20260915 ZJH M8-T1：角色 → 能力映射表（见 Capability.h 头注）
 #include "Capability.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 QString capabilityName(Capability cap) {
     switch (cap) {
-    case Capability::SwitchRecipe:   return QStringLiteral("切换方案");
-    case Capability::ManageRecipe:   return QStringLiteral("增删配方");
-    case Capability::AckAlarm:       return QStringLiteral("确认报警");
-    case Capability::EnterSetup:     return QStringLiteral("进入调机");
-    case Capability::EditFlow:       return QStringLiteral("编辑流程");
-    case Capability::EditParams:     return QStringLiteral("修改参数");
-    case Capability::EditLayout:     return QStringLiteral("修改界面布局");
-    case Capability::Calibrate:      return QStringLiteral("标定");
-    case Capability::SystemSettings: return QStringLiteral("系统设置");
-    case Capability::ManageUsers:    return QStringLiteral("用户管理");
-    case Capability::EditDevice:     return QStringLiteral("设备设置");   // 20260929 ZJH M9 C4
+    case Capability::SwitchRecipe:   return QCoreApplication::translate("quartz::ui::Capability", "切换方案");
+    case Capability::ManageRecipe:   return QCoreApplication::translate("quartz::ui::Capability", "增删配方");
+    case Capability::AckAlarm:       return QCoreApplication::translate("quartz::ui::Capability", "确认报警");
+    case Capability::EnterSetup:     return QCoreApplication::translate("quartz::ui::Capability", "进入调机");
+    case Capability::EditFlow:       return QCoreApplication::translate("quartz::ui::Capability", "编辑流程");
+    case Capability::EditParams:     return QCoreApplication::translate("quartz::ui::Capability", "修改参数");
+    case Capability::EditLayout:     return QCoreApplication::translate("quartz::ui::Capability", "修改界面布局");
+    case Capability::Calibrate:      return QCoreApplication::translate("quartz::ui::Capability", "标定");
+    case Capability::SystemSettings: return QCoreApplication::translate("quartz::ui::Capability", "系统设置");
+    case Capability::ManageUsers:    return QCoreApplication::translate("quartz::ui::Capability", "用户管理");
+    case Capability::EditDevice:     return QCoreApplication::translate("quartz::ui::Capability", "设备设置");   // 20260929 ZJH M9 C4
     }
     return QString();
 }

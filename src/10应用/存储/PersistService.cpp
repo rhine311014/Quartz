@@ -1,4 +1,5 @@
 #include "PersistService.h"
+#include <QCoreApplication>   // 20260930 ZJH P6f：界面文字的翻译
 #include "Logger.h"
 #include "PersistPolicy.h"
 #include <QDateTime>
@@ -8,6 +9,13 @@
 #include <algorithm>
 
 namespace quartz::app {
+
+// 20260930 ZJH P6f：底栏「存图」格那一句按界面语言——vision::imageSaveModeLabel 给的是中文原文（它还进存储设置的审计摘要与日志，留中文）。
+// 这里只给 lupdate 登记这五句，状态快照里按原文取译文
+[[maybe_unused]] static const char* const kImageModeLabels[] = {
+    QT_TRANSLATE_NOOP("quartz::app::PersistService", "不存图"), QT_TRANSLATE_NOOP("quartz::app::PersistService", "全部存"),
+    QT_TRANSLATE_NOOP("quartz::app::PersistService", "只存 NG"), QT_TRANSLATE_NOOP("quartz::app::PersistService", "只存 OK"),
+    QT_TRANSLATE_NOOP("quartz::app::PersistService", "抽样")};
 
 namespace {
 
@@ -61,7 +69,7 @@ bool PersistService::start() {
         return false;
     }
     if (!QDir().mkpath(m_strDataRoot)) {
-        m_strInactiveWhy = QStringLiteral("数据根目录建不出来：%1").arg(m_strDataRoot);
+        m_strInactiveWhy = QCoreApplication::translate("quartz::app::PersistService", "数据根目录建不出来：%1").arg(m_strDataRoot);
         QZ_LOGE("Persist", QStringLiteral("不落盘：%1").arg(m_strInactiveWhy));
         return false;
     }
@@ -73,7 +81,7 @@ bool PersistService::start() {
         qint64 nPid = 0;
         QString strHost, strApp;
         m_pLock->getLockInfo(&nPid, &strHost, &strApp);
-        m_strInactiveWhy = QStringLiteral("数据根目录 %1 已被另一个进程占用（%2，PID %3）——同一台机上开了两个程序时要各配各的数据根")
+        m_strInactiveWhy = QCoreApplication::translate("quartz::app::PersistService", "数据根目录 %1 已被另一个进程占用（%2，PID %3）——同一台机上开了两个程序时要各配各的数据根")
                                .arg(m_strDataRoot, strApp).arg(nPid);
         QZ_LOGE("Persist", QStringLiteral("不落盘：%1").arg(m_strInactiveWhy));
         m_pLock.reset();
@@ -145,17 +153,17 @@ void PersistService::resumeRetention() {
 }
 
 QString PersistService::previewCleanup(const vision::StorageConfig& cfg) const {
-    if (!m_pJanitor) return QStringLiteral("出口没有起来，估不了");
+    if (!m_pJanitor) return QCoreApplication::translate("quartz::app::PersistService", "出口没有起来，估不了");
     bool bTrusted = true;
     {
         QMutexLocker locker(&m_cfgMutex);
         bTrusted = m_bConfigTrusted;
     }
     const CleanupPreview pv = m_pJanitor->previewCleanup(janitorPolicyOf(cfg, bTrusted));
-    if (pv.nFiles == 0) return QStringLiteral("按现在的占用，不会多删");
-    const QString strDays = pv.lstDays.size() <= 3 ? pv.lstDays.join(QStringLiteral("、"))
-                                                    : QStringLiteral("%1 至 %2 共 %3 天").arg(pv.lstDays.first(), pv.lstDays.last()).arg(pv.lstDays.size());
-    return QStringLiteral("删 %1 张图（约 %2 MB），其中 NG %3 张；涉及 %4")
+    if (pv.nFiles == 0) return QCoreApplication::translate("quartz::app::PersistService", "按现在的占用，不会多删");
+    const QString strDays = pv.lstDays.size() <= 3 ? pv.lstDays.join(QCoreApplication::translate("quartz::app::PersistService", "、"))
+                                                    : QCoreApplication::translate("quartz::app::PersistService", "%1 至 %2 共 %3 天").arg(pv.lstDays.first(), pv.lstDays.last()).arg(pv.lstDays.size());
+    return QCoreApplication::translate("quartz::app::PersistService", "删 %1 张图（约 %2 MB），其中 NG %3 张；涉及 %4")
         .arg(pv.nFiles).arg(pv.nBytes / 1048576).arg(pv.nNgFiles).arg(strDays);
 }
 
@@ -395,7 +403,8 @@ vision::PersistStatus PersistService::status() const {
     st.bEnabled = cfg.bEnabled;
     st.strDataRoot = m_strDataRoot;
     st.bRootChangePending = !m_strDataRoot.isEmpty() && cfg.resolvedDataRoot(m_strAppRoot) != m_strDataRoot;
-    st.strImageMode = vision::imageSaveModeLabel(cfg.images.mode);
+    st.strImageMode = QCoreApplication::translate("quartz::app::PersistService",
+                                                  vision::imageSaveModeLabel(cfg.images.mode).toUtf8().constData());   // 20260930 ZJH P6f：上屏用译文
     st.bRecords = cfg.bRecords;
     st.nImagesQueued = m_nImagesQueued.load();
     st.nImagesWritten = m_nImagesWritten.load();

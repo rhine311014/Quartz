@@ -222,7 +222,7 @@ LocalRunResult LocalFlowRunner::runSync(const LocalRunRequest& req) {
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
         LocalRunResult res;
-        res.strError = QStringLiteral("本地执行器忙：上一次请求还没跑完，不能在此期间调用 runSync");
+        res.strError = tr("本地执行器忙：上一次请求还没跑完，不能在此期间调用 runSync");
         return res;
     }
     struct BusyGuard {
@@ -239,7 +239,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 20260908 ZJH 帧规则最先查：相机来源没帧是「参数/环境没配对」，不该走到 instantiate/run 才暴露
     const QString strNeedFrame = LocalFlowRunner::cameraSourceNodeWithoutFrame(req.flow, req.pFrame != nullptr);
     if (!strNeedFrame.isEmpty()) {
-        res.strError = QStringLiteral("节点「%1」是相机来源，需要一帧：先让产线跑起来，或把图像来源改成单张图片/图片文件夹").arg(strNeedFrame);
+        res.strError = tr("节点「%1」是相机来源，需要一帧：先让产线跑起来，或把图像来源改成单张图片/图片文件夹").arg(strNeedFrame);
         return res;   // 20260908 ZJH bOk 保持默认 false：这不是一次跑失败的结果，是压根没跑
     }
     // 20260908 ZJH 实例缓存：拓扑键没变就复用旧实例只 applyParams（便宜）；变了整份重建（instantiate 可能很贵，
@@ -261,7 +261,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
         // 改过参数；即使没改，applyParams 重放一遍也是幂等的，代价可忽略）
         for (const vision::FlowNode& n : req.flow.nodes) {
             if (!vision::FlowEngine::applyParams(*m_pInst, n.strName, n.params, &strErr)) {
-                res.strError = QStringLiteral("节点 %1 参数应用失败：%2").arg(n.strName, strErr);
+                res.strError = tr("节点 %1 参数应用失败：%2").arg(n.strName, strErr);
                 return res;
             }
             // 20260927 ZJH ④ P0（先红后绿）：停用状态也要跟上。拓扑键不含它（勾一下就重建实例太贵，形状匹配要重训），
@@ -455,9 +455,9 @@ void LocalFlowRunnerWorker::runAndReport(const LocalRunRequest& req) {
     try {
         res = runImpl(req);
     } catch (const std::exception& e) {
-        res.strError = QStringLiteral("本地试跑异常：%1").arg(QString::fromUtf8(e.what()));
+        res.strError = tr("本地试跑异常：%1").arg(QString::fromUtf8(e.what()));
     } catch (...) {
-        res.strError = QStringLiteral("本地试跑异常：未知异常类型");
+        res.strError = tr("本地试跑异常：未知异常类型");
     }
     emit done(res);
 }

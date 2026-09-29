@@ -35,11 +35,11 @@ abi::FramePtr BatchRunner::frameFromFile(const ImageSetEntry& entry, QString* pE
         pFrame->hoImage.ReadImage(entry.strPath.toStdString().c_str());   // 认本地窄字符串路径；读不了抛 HException
         pFrame->nTsUs = foundation::nowUs();
         pFrame->nPartNo = entry.nPartNo;
-        pFrame->strCamera = QStringLiteral("图集");
+        pFrame->strCamera = QStringLiteral("图集");   // 20260930 ZJH P6f：帧来源名（取帧缓存的键）（i18n: skip）
         pFrame->source = abi::TriggerSource::Software;
         return pFrame;
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("读图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = tr("读图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return {};
     }
 }

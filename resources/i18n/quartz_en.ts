@@ -2,6 +2,608 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="zh_CN">
     <context>
+        <name>quartz::app::DeviceIoHooks</name>
+        <message>
+            <source>装配层里没有这台设备（方案改了还没重建，或设备打不开）</source>
+            <translation>This device is not in the assembly (the recipe changed but was not rebuilt, or the device cannot be opened)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::DiskJanitor</name>
+        <message>
+            <source>保留天数</source>
+            <translation>retention days</translation>
+        </message>
+        <message>
+            <source>配额</source>
+            <translation>quota</translation>
+        </message>
+        <message>
+            <source>剩余空间</source>
+            <translation>free space</translation>
+        </message>
+        <message>
+            <source>剩余不足</source>
+            <translation>low free space</translation>
+        </message>
+        <message>
+            <source>配额满</source>
+            <translation>quota full</translation>
+        </message>
+        <message>
+            <source>系统日期 %1 比上次见到的 %2 晚 %3 天（停机超过 %4 天，或者时钟被改过）</source>
+            <translation>The system date %1 is %3 days later than the last seen %2 (stopped for more than %4 days, or the clock was changed)</translation>
+        </message>
+        <message>
+            <source>运行中系统时间往前跳了约 %1 天</source>
+            <translation>The system time jumped forward by about %1 days while running</translation>
+        </message>
+        <message>
+            <source>%1：删 %2 的 %3 张（%4 MB）</source>
+            <translation>%1: deleted %3 images from %2 (%4 MB)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::LinkAssembler</name>
+        <message>
+            <source>工位 %1 标为本机执行，但装配器没有它的运行实例</source>
+            <translation>Station %1 is marked to run on this machine, but the assembler has no running instance of it</translation>
+        </message>
+        <message>
+            <source>link.holdOutput 需要 link.partSource：停线信号在件号源那条线程上写给 PLC（一次往返最长 2 s，不能挂链路线程或界面线程）</source>
+            <translation>link.holdOutput needs link.partSource: the line-stop signal is written to the PLC on the part-number source thread (a round trip takes up to 2 s and must not block the link thread or the UI thread)</translation>
+        </message>
+        <message>
+            <source>工位 %1 的执行器「%2」不认识（只认 local 或 slave:&lt;名字&gt;）</source>
+            <translation>The executor "%2" of station %1 is not recognized (only local or slave:&lt;name&gt;)</translation>
+        </message>
+        <message>
+            <source>工位 %1 派给从机「%2」，但 link.slaves 里没有这一台</source>
+            <translation>Station %1 is assigned to slave "%2", but link.slaves has no such slave</translation>
+        </message>
+        <message>
+            <source>%1（这一站没有可用的链路）</source>
+            <translation>%1 (no usable link for this station)</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>不能放行，原因还没清：%1</source>
+            <translation>Cannot release: the reasons are not cleared yet: %1</translation>
+        </message>
+        <message>
+            <source>从机报第 %1 件，主机在第 %2 件%3</source>
+            <translation>The slave reports part %1, the master is at part %2%3</translation>
+        </message>
+        <message>
+            <source>（从机跑在前面，相机多打了一下）</source>
+            <translation> (the slave is ahead: the camera fired an extra time)</translation>
+        </message>
+        <message>
+            <source>（从机落后太多，相机漏打或卡住）</source>
+            <translation> (the slave is too far behind: the camera missed a trigger or is stuck)</translation>
+        </message>
+        <message>
+            <source>链路 %1 启动失败</source>
+            <translation>Link %1 failed to start</translation>
+        </message>
+        <message>
+            <source>件号源线程启动失败</source>
+            <translation>The part-number source thread failed to start</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::PersistService</name>
+        <message>
+            <source>不存图</source>
+            <translation>No images</translation>
+        </message>
+        <message>
+            <source>全部存</source>
+            <translation>Save all</translation>
+        </message>
+        <message>
+            <source>只存 NG</source>
+            <translation>NG only</translation>
+        </message>
+        <message>
+            <source>只存 OK</source>
+            <translation>OK only</translation>
+        </message>
+        <message>
+            <source>抽样</source>
+            <translation>Sample</translation>
+        </message>
+        <message>
+            <source>数据根目录建不出来：%1</source>
+            <translation>Cannot create the data root folder: %1</translation>
+        </message>
+        <message>
+            <source>数据根目录 %1 已被另一个进程占用（%2，PID %3）——同一台机上开了两个程序时要各配各的数据根</source>
+            <translation>The data root folder %1 is in use by another process (%2, PID %3) — when two programs run on one machine, each needs its own data root</translation>
+        </message>
+        <message>
+            <source>出口没有起来，估不了</source>
+            <translation>the persistence service is not running; cannot estimate</translation>
+        </message>
+        <message>
+            <source>按现在的占用，不会多删</source>
+            <translation>delete nothing more at current usage</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>%1 至 %2 共 %3 天</source>
+            <translation>%1 to %2, %3 days</translation>
+        </message>
+        <message>
+            <source>删 %1 张图（约 %2 MB），其中 NG %3 张；涉及 %4</source>
+            <translation>delete %1 images (about %2 MB), %3 of them NG; covering %4</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::RecordExport</name>
+        <message>
+            <source>还没有记录库：%1</source>
+            <translation>No record database yet: %1</translation>
+        </message>
+        <message>
+            <source>日期范围不对</source>
+            <translation>The date range is not valid</translation>
+        </message>
+        <message>
+            <source>打不开记录库：%1</source>
+            <translation>Cannot open the record database: %1</translation>
+        </message>
+        <message>
+            <source>查询失败：%1</source>
+            <translation>Query failed: %1</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>写 %1 失败：%2</source>
+            <translation>Failed to write %1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::RecordStore</name>
+        <message>
+            <source>库没打开（%1 ms 内不重试）：%2</source>
+            <translation>Database not open (no retry within %1 ms): %2</translation>
+        </message>
+        <message>
+            <source>建不出库目录：%1</source>
+            <translation>Cannot create the database folder: %1</translation>
+        </message>
+        <message>
+            <source>QSQLITE 驱动没加载（程序目录下缺 sqldrivers/qsqlite.dll？已加载的驱动：%1）</source>
+            <translation>The QSQLITE driver is not loaded (is sqldrivers/qsqlite.dll missing under the program folder? loaded drivers: %1)</translation>
+        </message>
+        <message>
+            <source>打不开库 %1：%2</source>
+            <translation>Cannot open database %1: %2</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>初始化库失败：%1</source>
+            <translation>Failed to initialize the database: %1</translation>
+        </message>
+        <message>
+            <source>库 %1 进不了 WAL 模式（网络盘？只读？）</source>
+            <translation>Database %1 cannot enter WAL mode (network drive? read-only?)</translation>
+        </message>
+        <message>
+            <source>建表失败：%1</source>
+            <translation>Failed to create tables: %1</translation>
+        </message>
+        <message>
+            <source>库 %1 是新版本写的（schema %2 &gt; %3），本版本不写</source>
+            <translation>Database %1 was written by a newer version (schema %2 &gt; %3); this version does not write to it</translation>
+        </message>
+        <message>
+            <source>读表结构失败：%1</source>
+            <translation>Failed to read the table structure: %1</translation>
+        </message>
+        <message>
+            <source>补列失败：%1</source>
+            <translation>Failed to add columns: %1</translation>
+        </message>
+        <message>
+            <source>预编译语句失败：%1</source>
+            <translation>Failed to prepare statements: %1</translation>
+        </message>
+        <message>
+            <source>开事务失败：%1</source>
+            <translation>Failed to begin a transaction: %1</translation>
+        </message>
+        <message>
+            <source>插行失败（%1 / 序号 %2）：%3</source>
+            <translation>Failed to insert a row (%1 / seq %2): %3</translation>
+        </message>
+        <message>
+            <source>更新图状态失败（%1）：%2</source>
+            <translation>Failed to update the image state (%1): %2</translation>
+        </message>
+        <message>
+            <source>提交失败：%1</source>
+            <translation>Commit failed: %1</translation>
+        </message>
+        <message>
+            <source>修剪过期行失败：%1</source>
+            <translation>Failed to prune expired rows: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::SolutionAssembler</name>
+        <message>
+            <source>相机 %1 不存在</source>
+            <translation>Camera %1 does not exist</translation>
+        </message>
+        <message>
+            <source>方案 comm 段有误：%1</source>
+            <translation>The recipe's comm section is wrong: %1</translation>
+        </message>
+        <message>
+            <source>通信通道建立失败：%1</source>
+            <translation>Failed to set up communication channels: %1</translation>
+        </message>
+        <message>
+            <source>工位 %1：Comm 触发要通信触发器（M4-T4），本切片只做到通道与读写算子</source>
+            <translation>Station %1: Comm trigger needs the communication trigger (M4-T4); this slice only covers channels and read/write tools</translation>
+        </message>
+        <message>
+            <source>工位 %1：IO 触发指的 IO 设备 %2 没装配（方案 io.devices 里没有）</source>
+            <translation>Station %1: the IO device %2 for the IO trigger is not assembled (not in the recipe's io.devices)</translation>
+        </message>
+        <message>
+            <source>工位 %1：IO 输入线 %2 超出 IO 设备 %3 的输入路数 %4</source>
+            <translation>Station %1: IO input line %2 exceeds the %4 inputs of IO device %3</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果信号指的 IO 设备 %2 没装配（方案 io.devices 里没有）</source>
+            <translation>Station %1: the IO device %2 for result signals is not assembled (not in the recipe's io.devices)</translation>
+        </message>
+        <message>
+            <source>工位 %1：结果信号输出 %2 超出 IO 设备 %3 的输出路数 %4</source>
+            <translation>Station %1: result signal output %2 exceeds the %4 outputs of IO device %3</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）</source>
+            <translation>Station %1: multi-frame capture only works on software-trigger / IO-trigger stations (one trigger takes a group)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集要相机来源（文件 / 文件夹来源没有相机可逐帧改参）</source>
+            <translation>Station %1: multi-frame capture needs a camera source (a file / folder source has no camera to adjust per frame)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集的光源设备 %2 没装配（方案 io.devices 里没有）</source>
+            <translation>Station %1: the light device %2 for multi-frame capture is not assembled (not in the recipe's io.devices)</translation>
+        </message>
+        <message>
+            <source>工位 %1：多帧采集的光源通道 %2 超出设备 %3 的通道数 %4</source>
+            <translation>Station %1: light channel %2 for multi-frame capture exceeds the %4 channels of device %3</translation>
+        </message>
+        <message>
+            <source>工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发</source>
+            <translation>Station %1: a file / folder image source does not support hardware trigger; use continuous or software trigger</translation>
+        </message>
+        <message>
+            <source>相机 %1 解析失败：%2</source>
+            <translation>Failed to parse camera %1: %2</translation>
+        </message>
+        <message>
+            <source>相机 %1 打不开：%2</source>
+            <translation>Cannot open camera %1: %2</translation>
+        </message>
+        <message>
+            <source>相机 %1（品牌 %2）需要相机插件，但未加载相机插件宿主</source>
+            <translation>Camera %1 (brand %2) needs a camera plugin, but the camera plugin host is not loaded</translation>
+        </message>
+        <message>
+            <source>找不到品牌 %1 的相机插件，已加载的品牌：%2</source>
+            <translation>No camera plugin for brand %1; loaded brands: %2</translation>
+        </message>
+        <message>
+            <source>相机 %1 的像素池越过内存闸门：本台 %2 MB（%3 块 × %4 字节），累计 %5 MB，闸门 %6 MB。调小该相机的 poolBlocks 或工位的队列容量，或提高闸门（环境变量 QUARTZ_MEM_BUDGET_MB）</source>
+            <translation>The pixel pool of camera %1 exceeds the memory gate: this camera %2 MB (%3 blocks × %4 bytes), total %5 MB, gate %6 MB. Reduce the camera's poolBlocks or the stations' queue capacity, or raise the gate (environment variable QUARTZ_MEM_BUDGET_MB)</translation>
+        </message>
+        <message>
+            <source>相机 %1 的池块不够分给所有持帧方：%2。调大该相机的 poolBlocks，或调小工位队列容量 / 出口队列容量</source>
+            <translation>The pool blocks of camera %1 are not enough for all frame holders: %2. Increase the camera's poolBlocks, or reduce the station queue / persistence queue capacity</translation>
+        </message>
+        <message>
+            <source>相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5），v1 不支持</source>
+            <translation>Camera %1 is shared by stations with different trigger modes (station %2 is %3, station %4 is %5); not supported in v1</translation>
+        </message>
+        <message>
+            <source>相机 %1 被多帧采集的工位 %2 用着，不能再给别的工位（逐帧改参会搅乱它们）</source>
+            <translation>Camera %1 is used by multi-frame capture station %2 and cannot be given to other stations (per-frame parameter changes would disturb them)</translation>
+        </message>
+        <message>
+            <source>相机 %1 下发触发特征 %2 失败：%3</source>
+            <translation>Camera %1 failed to apply trigger feature %2: %3</translation>
+        </message>
+        <message>
+            <source>工位 %1 有节拍器却没有运行实例</source>
+            <translation>Station %1 has a pacer but no running instance</translation>
+        </message>
+        <message>
+            <source>IO 设备 %1（品牌 %2）需要 IO 插件，但未加载 IO 插件宿主</source>
+            <translation>IO device %1 (brand %2) needs an IO plugin, but the IO plugin host is not loaded</translation>
+        </message>
+        <message>
+            <source>找不到品牌 %1 的 IO 插件（IO 设备 %2），已加载的品牌：%3</source>
+            <translation>No IO plugin for brand %1 (IO device %2); loaded brands: %3</translation>
+        </message>
+        <message>
+            <source>方案 io.tower 有误：%1</source>
+            <translation>The recipe's io.tower is wrong: %1</translation>
+        </message>
+        <message>
+            <source>塔灯指的 IO 设备 %1 没装配（方案 io.devices 里没有）</source>
+            <translation>The IO device %1 for the tower light is not assembled (not in the recipe's io.devices)</translation>
+        </message>
+        <message>
+            <source>塔灯输出 %1 超出 IO 设备 %2 的输出路数 %3</source>
+            <translation>Tower light output %1 exceeds the %3 outputs of IO device %2</translation>
+        </message>
+        <message>
+            <source>「%1」是触发参数，归工位的触发配置管（设备窗口「工位」页），这里不直写</source>
+            <translation>"%1" is a trigger parameter, managed by the station's trigger settings (the "Station" page of the device window); not written directly here</translation>
+        </message>
+        <message>
+            <source>「%1」是结构参数（改负载大小或成像区域），要保存到方案后重建相机才能生效</source>
+            <translation>"%1" is a structural parameter (changes payload size or image area); it takes effect after saving to the recipe and rebuilding the camera</translation>
+        </message>
+        <message>
+            <source>相机 %1 写 %2=%3 失败：%4</source>
+            <translation>Camera %1 failed to write %2=%3: %4</translation>
+        </message>
+        <message>
+            <source>相机 %1 关不掉触发：%2</source>
+            <translation>Camera %1 cannot turn off the trigger: %2</translation>
+        </message>
+        <message>
+            <source>预览回调为空</source>
+            <translation>The preview callback is empty</translation>
+        </message>
+        <message>
+            <source>相机 %1 已在预览中（运行画面或设备窗口里开着），先在那边停掉</source>
+            <translation>Camera %1 is already previewing (open in the run view or the device window); stop it there first</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::TrialCommAdapter</name>
+        <message>
+            <source>方案 comm 段有误：%1</source>
+            <translation>The recipe's comm section is wrong: %1</translation>
+        </message>
+        <message>
+            <source>本方案没有能主动去连的主站通道（从站与监听型主站在试跑里只拦截，不真发）</source>
+            <translation>This recipe has no master channel that connects out (slaves and listening masters only intercept in trial runs, never really send)</translation>
+        </message>
+        <message>
+            <source>主站 %1 条 / 已连 %2 条</source>
+            <translation>%1 master channels / %2 connected</translation>
+        </message>
+        <message>
+            <source>（未连：%1）</source>
+            <translation> (not connected: %1)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::main</name>
+        <message>
+            <source>方案装配失败：%1</source>
+            <translation>Recipe assembly failed: %1</translation>
+        </message>
+        <message>
+            <source>主从装配失败：%1</source>
+            <translation>Master/slave assembly failed: %1</translation>
+        </message>
+        <message>
+            <source>主从链路启动失败：%1</source>
+            <translation>Master/slave link failed to start: %1</translation>
+        </message>
+        <message>
+            <source>工位或相机启动失败：%1</source>
+            <translation>Stations or cameras failed to start: %1</translation>
+        </message>
+        <message>
+            <source>参数错误：%1</source>
+            <translation>Invalid arguments: %1</translation>
+        </message>
+        <message>
+            <source>HALCON 自检失败：%1</source>
+            <translation>HALCON self-check failed: %1</translation>
+        </message>
+        <message>
+            <source>方案加载失败：%1</source>
+            <translation>Failed to load the recipe: %1</translation>
+        </message>
+        <message>
+            <source>产线启动</source>
+            <translation>line start</translation>
+        </message>
+        <message>
+            <source>方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用</source>
+            <translation>Recipe not assembled: the rebuild of the last "Apply to Run" failed; fix the cause in the editor and apply again</translation>
+        </message>
+        <message>
+            <source>落盘出口没有起来：%1</source>
+            <translation>The persistence service did not start: %1</translation>
+        </message>
+        <message>
+            <source>存储与存图</source>
+            <translation>Storage and Image Saving</translation>
+        </message>
+        <message>
+            <source>保存失败：%1</source>
+            <translation>Save failed: %1</translation>
+        </message>
+        <message>
+            <source>数据根目录重启后生效</source>
+            <translation>The data root takes effect after restart</translation>
+        </message>
+        <message>
+            <source>每相机在写张数要「应用到运行」或重启后生效</source>
+            <translation>The per-camera images-being-written setting takes effect after "Apply to Run" or a restart</translation>
+        </message>
+        <message>
+            <source>存储设置已生效</source>
+            <translation>Storage settings applied</translation>
+        </message>
+        <message>
+            <source>存储设置已保存；%1</source>
+            <translation>Storage settings saved; %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户管理里改</source>
+            <translation>The password of account "%1" is still the same as the user name, which anyone can guess — change it under System Settings › Manage Users</translation>
+        </message>
+        <message>
+            <source>口令太弱</source>
+            <translation>Weak password</translation>
+        </message>
+        <message>
+            <source>账户「%1」的口令与用户名相同。这是出厂缺省口令，谁都猜得到——走开时别人可以用它改产线参数。</source>
+            <translation>The password of account "%1" is the same as the user name. This is the factory default password that anyone can guess — while you are away, someone could use it to change line parameters.</translation>
+        </message>
+        <message>
+            <source>现在改一个？选「稍后」则以后每次登录只在底栏提醒。</source>
+            <translation>Change it now? Choosing "Later" only reminds you on the bottom bar at each login.</translation>
+        </message>
+        <message>
+            <source>现在修改</source>
+            <translation>Change Now</translation>
+        </message>
+        <message>
+            <source>稍后</source>
+            <translation>Later</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>修改口令</source>
+            <translation>Change Password</translation>
+        </message>
+        <message>
+            <source>口令没有存下来：%1</source>
+            <translation>The password was not saved: %1</translation>
+        </message>
+        <message>
+            <source>口令已修改</source>
+            <translation>Password changed</translation>
+        </message>
+        <message>
+            <source>需要「%1」权限，请用工程师或管理员账号登录</source>
+            <translation>Needs the "%1" permission; log in with an engineer or administrator account</translation>
+        </message>
+        <message>
+            <source>换人：%1 登录</source>
+            <translation>user change: %1 logged in</translation>
+        </message>
+        <message>
+            <source>退出调机</source>
+            <translation>left setup</translation>
+        </message>
+        <message>
+            <source>程序退出</source>
+            <translation>program exit</translation>
+        </message>
+        <message>
+            <source>产线正在运行：先停线</source>
+            <translation>The line is running: stop it first</translation>
+        </message>
+        <message>
+            <source>工位「%1」没有配相机</source>
+            <translation>Station "%1" has no camera configured</translation>
+        </message>
+        <message>
+            <source>相机「%1」尚未装配</source>
+            <translation>Camera "%1" is not assembled yet</translation>
+        </message>
+        <message>
+            <source>相机「%1」进预览失败：%2</source>
+            <translation>Camera "%1" could not enter preview: %2</translation>
+        </message>
+        <message>
+            <source>相机「%1」恢复检测失败：%2</source>
+            <translation>Camera "%1" failed to resume inspection: %2</translation>
+        </message>
+        <message>
+            <source>换型</source>
+            <translation>changeover</translation>
+        </message>
+        <message>
+            <source>这些工位没能换配方，仍在按旧配方跑：%1</source>
+            <translation>These stations could not switch recipes and still run the old recipe: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>换型未完全生效</source>
+            <translation>Changeover Not Fully Applied</translation>
+        </message>
+        <message>
+            <source>日志没有启动（%1）：本次运行不留日志与审计。</source>
+            <translation>Logging did not start (%1): this run keeps no log and no audit.</translation>
+        </message>
+        <message>
+            <source>审计文件 %1 写不进去（目录不可写、磁盘满或被别的程序占用）：本次操作可能不留审计。</source>
+            <translation>The audit file %1 cannot be written (folder not writable, disk full, or held by another program): this operation may not be audited.</translation>
+        </message>
+        <message>
+            <source>
+
+审计恢复之前「试跑真发」打不开。</source>
+            <translation>
+
+"Trial Live Send" cannot be turned on until the audit recovers.</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AboutDialog</name>
+        <message>
+            <source>关于 Quartz</source>
+            <translation>About Quartz</translation>
+        </message>
+        <message>
+            <source>复制</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>已复制</source>
+            <translation>Copied</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AboutInfo</name>
         <message>
             <source>（未取到）</source>
@@ -34,6 +636,45 @@
         <message>
             <source>根目录：%1</source>
             <translation>Root folder: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlarmCenter</name>
+        <message>
+            <source>工位 %1</source>
+            <translation>Station %1</translation>
+        </message>
+        <message>
+            <source>连续 NG %1 件</source>
+            <translation>%1 NG parts in a row</translation>
+        </message>
+        <message>
+            <source>最近 %1 件良率 %2%（低于 %3%）</source>
+            <translation>Yield of the last %1 parts %2% (below %3%)</translation>
+        </message>
+        <message>
+            <source>相机 %1</source>
+            <translation>Camera %1</translation>
+        </message>
+        <message>
+            <source>链路断开（第 %1 次重连）</source>
+            <translation>Link down (reconnect attempt %1)</translation>
+        </message>
+        <message>
+            <source>链路断开：%1（第 %2 次重连）</source>
+            <translation>Link down: %1 (reconnect attempt %2)</translation>
+        </message>
+        <message>
+            <source>看门狗 %1</source>
+            <translation>Watchdog %1</translation>
+        </message>
+        <message>
+            <source>线程 %1 ms 无心跳</source>
+            <translation>No heartbeat from the thread for %1 ms</translation>
+        </message>
+        <message>
+            <source>触发规则 %1</source>
+            <translation>Rule %1 triggered</translation>
         </message>
     </context>
     <context>
@@ -101,6 +742,13 @@
         <message>
             <source>点一下确认这条报警</source>
             <translation>Click to acknowledge this alarm</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::BatchRunner</name>
+        <message>
+            <source>读图失败：%1</source>
+            <translation>Failed to read the image: %1</translation>
         </message>
     </context>
     <context>
@@ -174,6 +822,461 @@
         <message>
             <source>规则里没有「%1」这一条</source>
             <translation>No rule named "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CalibWizard</name>
+        <message>
+            <source>选模式</source>
+            <translation>Choose Mode</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>计算</source>
+            <translation>Calculate</translation>
+        </message>
+        <message>
+            <source>校验</source>
+            <translation>Verify</translation>
+        </message>
+        <message>
+            <source>保存</source>
+            <translation>Save</translation>
+        </message>
+        <message>
+            <source>已知长度 → mm/px</source>
+            <translation>Known length → mm/px</translation>
+        </message>
+        <message>
+            <source>像素点 ↔ 机械坐标</source>
+            <translation>Pixel points ↔ machine coordinates</translation>
+        </message>
+        <message>
+            <source>多姿态板图 → 内参+畸变</source>
+            <translation>Plate images in several poses → intrinsics + distortion</translation>
+        </message>
+        <message>
+            <source>标定向导 · %1</source>
+            <translation>Calibration Wizard · %1</translation>
+        </message>
+        <message>
+            <source>上一步</source>
+            <translation>Back</translation>
+        </message>
+        <message>
+            <source>下一步</source>
+            <translation>Next</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>先点「开始计算」，算成了才能往下走</source>
+            <translation>Click "Start Calculation" first; you can go on once it succeeds</translation>
+        </message>
+        <message>
+            <source>比例标定</source>
+            <translation>Scale Calibration</translation>
+        </message>
+        <message>
+            <source>最快：量一段已知长度占多少像素。适合镜头正对、畸变可忽略的场合。</source>
+            <translation>Fastest: measure how many pixels a known length spans. Suits a lens facing straight on with negligible distortion.</translation>
+        </message>
+        <message>
+            <source>九点标定</source>
+            <translation>Nine-Point Calibration</translation>
+        </message>
+        <message>
+            <source>像素点与机械坐标一一对应（至少 3 对，投影模式 4 对）。适合机械手抓取、有视角倾斜的场合。</source>
+            <translation>Pixel points matched one to one with machine coordinates (at least 3 pairs, 4 in projective mode). Suits robot picking and tilted views.</translation>
+        </message>
+        <message>
+            <source>标定板标定</source>
+            <translation>Calibration Plate</translation>
+        </message>
+        <message>
+            <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。</source>
+            <translation>Several calibration plate images in different poses → intrinsics and distortion. The only way to correct lens distortion and image-plane tilt; choose it for precision measurement.</translation>
+        </message>
+        <message>
+            <source>这个工位已有标定：%1（做完本向导会覆盖）</source>
+            <translation>This station already has a calibration: %1 (finishing this wizard overwrites it)</translation>
+        </message>
+        <message>
+            <source>在图上点两点</source>
+            <translation>Click two points on the image</translation>
+        </message>
+        <message>
+            <source>还没点</source>
+            <translation>Not clicked yet</translation>
+        </message>
+        <message>
+            <source>在右图上点已知长度的起点</source>
+            <translation>Click the start of the known length on the right image</translation>
+        </message>
+        <message>
+            <source>已知长度</source>
+            <translation>Known length</translation>
+        </message>
+        <message>
+            <source>像素长度</source>
+            <translation>Pixel length</translation>
+        </message>
+        <message>
+            <source>像素行</source>
+            <translation>Pixel row</translation>
+        </message>
+        <message>
+            <source>像素列</source>
+            <translation>Pixel col</translation>
+        </message>
+        <message>
+            <source>加一行</source>
+            <translation>Add Row</translation>
+        </message>
+        <message>
+            <source>删所选</source>
+            <translation>Delete Selected</translation>
+        </message>
+        <message>
+            <source>在图上点：填所选行的像素</source>
+            <translation>Click on the image: fill the selected row's pixel</translation>
+        </message>
+        <message>
+            <source>投影模式（视角倾斜时选，≥4 对）</source>
+            <translation>Projective mode (for tilted views, ≥4 pairs)</translation>
+        </message>
+        <message>
+            <source>先在表里选一行</source>
+            <translation>Select a row in the table first</translation>
+        </message>
+        <message>
+            <source>在右图上点第 %1 行对应的那个点</source>
+            <translation>Click the point for row %1 on the right image</translation>
+        </message>
+        <message>
+            <source>选目录…</source>
+            <translation>Choose Folder…</translation>
+        </message>
+        <message>
+            <source>0 张</source>
+            <translation>0 images</translation>
+        </message>
+        <message>
+            <source>选标定板图集目录</source>
+            <translation>Choose Plate Image Folder</translation>
+        </message>
+        <message>
+            <source>%1 张</source>
+            <translation>%1 images</translation>
+        </message>
+        <message>
+            <source>多姿态板图</source>
+            <translation>Plate images (several poses)</translation>
+        </message>
+        <message>
+            <source>浏览…</source>
+            <translation>Browse…</translation>
+        </message>
+        <message>
+            <source>选板描述文件</source>
+            <translation>Choose Plate Description File</translation>
+        </message>
+        <message>
+            <source>标定板 (*.descr *.cpd);;所有文件 (*)</source>
+            <translation>Calibration plate (*.descr *.cpd);;All files (*)</translation>
+        </message>
+        <message>
+            <source>板描述文件</source>
+            <translation>Plate description file</translation>
+        </message>
+        <message>
+            <source>镜头型号</source>
+            <translation>Lens model</translation>
+        </message>
+        <message>
+            <source>焦距（投影型号）</source>
+            <translation>Focal length (projective models)</translation>
+        </message>
+        <message>
+            <source>放大倍率（远心型号）</source>
+            <translation>Magnification (telecentric models)</translation>
+        </message>
+        <message>
+            <source>像元尺寸</source>
+            <translation>Pixel size</translation>
+        </message>
+        <message>
+            <source>哪一张当工件平面（第几张）</source>
+            <translation>Which image is the work plane (index)</translation>
+        </message>
+        <message>
+            <source>世界原点相对板原点 X</source>
+            <translation>World origin relative to plate origin X</translation>
+        </message>
+        <message>
+            <source>世界原点相对板原点 Y</source>
+            <translation>World origin relative to plate origin Y</translation>
+        </message>
+        <message>
+            <source>开始计算</source>
+            <translation>Start Calculation</translation>
+        </message>
+        <message>
+            <source>留出法校验（标定板：拿没参与解算的图去量）</source>
+            <translation>Hold-out verification (plate: measure with images not used in the solve)</translation>
+        </message>
+        <message>
+            <source>实物校验：在图上点一段已知长度的两端</source>
+            <translation>Physical verification: click both ends of a known length on the image</translation>
+        </message>
+        <message>
+            <source>标称长度</source>
+            <translation>Nominal length</translation>
+        </message>
+        <message>
+            <source>将写入 recipes/%1，并写进方案里工位「%2」的标定字段。
+保存后重装工位使之生效（标定不是热更新对象）。
+
+%3</source>
+            <translation>Will write recipes/%1 and the calibration field of station "%2" in the recipe.
+Reload the station after saving for it to take effect (calibration is not hot-updated).
+
+%3</translation>
+        </message>
+        <message>
+            <source>第 %1 步 / %2：%3</source>
+            <translation>Step %1 / %2: %3</translation>
+        </message>
+        <message>
+            <source>保存并应用</source>
+            <translation>Save and Apply</translation>
+        </message>
+        <message>
+            <source>这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）</source>
+            <translation>This station has no image right now, so pixel points can only be typed in (let the station produce a frame before opening the wizard to click on the image)</translation>
+        </message>
+        <message>
+            <source>像素长度还是 0：在图上点两点，或直接填</source>
+            <translation>The pixel length is still 0: click two points on the image, or type it in</translation>
+        </message>
+        <message>
+            <source>第 %1 行有不是数字的格子</source>
+            <translation>Row %1 has a cell that is not a number</translation>
+        </message>
+        <message>
+            <source>标定板至少要 3 张图（现在 %1 张）</source>
+            <translation>A calibration plate needs at least 3 images (now %1)</translation>
+        </message>
+        <message>
+            <source>「哪一张当工件平面」超出了图的张数</source>
+            <translation>"Which image is the work plane" is beyond the number of images</translation>
+        </message>
+        <message>
+            <source>第 %1 行像素已填 (%2, %3)；选下一行再点</source>
+            <translation>Pixel of row %1 filled (%2, %3); select the next row and click again</translation>
+        </message>
+        <message>
+            <source>再点终点</source>
+            <translation>Now click the end point</translation>
+        </message>
+        <message>
+            <source>正在计算…</source>
+            <translation>Calculating…</translation>
+        </message>
+        <message>
+            <source>失败：%1</source>
+            <translation>Failed: %1</translation>
+        </message>
+        <message>
+            <source>算成了，下一步可以校验，或直接去保存</source>
+            <translation>Done; next you can verify, or go straight to saving</translation>
+        </message>
+        <message>
+            <source>留出法只对标定板模式有意义</source>
+            <translation>Hold-out verification only makes sense in plate mode</translation>
+        </message>
+        <message>
+            <source>留出法至少要 4 张图（3 张解、1 张量）</source>
+            <translation>Hold-out verification needs at least 4 images (3 to solve, 1 to measure)</translation>
+        </message>
+        <message>
+            <source>读图失败：%1</source>
+            <translation>Failed to read the image: %1</translation>
+        </message>
+        <message>
+            <source>留出法失败：%1</source>
+            <translation>Hold-out verification failed: %1</translation>
+        </message>
+        <message>
+            <source>留出法：%1 张解、%2 张量（%3 点）——拟合残差 RMS %4 px；留出集 RMS %5 px / 最大 %6 px，RMS %7 mm / 最大 %8 mm。留出集那个数才是精度；两者差得越远过拟合越重</source>
+            <translation>Hold-out: %1 images to solve, %2 to measure (%3 points) — fit residual RMS %4 px; hold-out RMS %5 px / max %6 px, RMS %7 mm / max %8 mm. The hold-out number is the real accuracy; the further apart the two are, the stronger the overfitting</translation>
+        </message>
+        <message>
+            <source>先在第 ③ 步算出标定</source>
+            <translation>Calculate the calibration in step ③ first</translation>
+        </message>
+        <message>
+            <source>实物校验失败：%1</source>
+            <translation>Physical verification failed: %1</translation>
+        </message>
+        <message>
+            <source>实物校验：标称 %1 mm，实测 %2 mm，偏差 %3 mm（%4%）</source>
+            <translation>Physical verification: nominal %1 mm, measured %2 mm, deviation %3 mm (%4%)</translation>
+        </message>
+        <message>
+            <source>还没算出标定，回第 ③ 步</source>
+            <translation>No calibration calculated yet; go back to step ③</translation>
+        </message>
+        <message>
+            <source>写文件失败：%1</source>
+            <translation>Failed to write file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CalibWizardLogic</name>
+        <message>
+            <source>模式：%1</source>
+            <translation>Mode: %1</translation>
+        </message>
+        <message>
+            <source>比例：%1 mm/px（%2 µm/px）%3</source>
+            <translation>Scale: %1 mm/px (%2 µm/px)%3</translation>
+        </message>
+        <message>
+            <source>，含畸变校正</source>
+            <translation>, with distortion correction</translation>
+        </message>
+        <message>
+            <source>残差（%1 点）：RMS %2 px / 最大 %3 px；RMS %4 mm / 最大 %5 mm</source>
+            <translation>Residual (%1 points): RMS %2 px / max %3 px; RMS %4 mm / max %5 mm</translation>
+        </message>
+        <message>
+            <source>残差：无（比例标定只有一个数，没有可比对的点）</source>
+            <translation>Residual: none (scale calibration has a single number, no points to compare)</translation>
+        </message>
+        <message>
+            <source>检出标定板：%1 张；HALCON 重投影误差 %2 px（经验值：离 0.1 px 越远越不可信）</source>
+            <translation>Plates detected: %1 images; HALCON reprojection error %2 px (rule of thumb: the further from 0.1 px, the less trustworthy)</translation>
+        </message>
+        <message>
+            <source>没检出标定板的图（第几张）：%1</source>
+            <translation>Images without a detected plate (index): %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>质量：%1%2</source>
+            <translation>Quality: %1%2</translation>
+        </message>
+        <message>
+            <source>可用。</source>
+            <translation>usable. </translation>
+        </message>
+        <message>
+            <source>不建议使用。</source>
+            <translation>not recommended. </translation>
+        </message>
+        <message>
+            <source>  建议：%1</source>
+            <translation>  Advice: %1</translation>
+        </message>
+        <message>
+            <source>没有输出表</source>
+            <translation>No output table</translation>
+        </message>
+        <message>
+            <source>已知长度要大于 0 mm</source>
+            <translation>The known length must be greater than 0 mm</translation>
+        </message>
+        <message>
+            <source>像素长度要大于 0（在图上点两点，或直接填）</source>
+            <translation>The pixel length must be greater than 0 (click two points on the image, or type it in)</translation>
+        </message>
+        <message>
+            <source>%1至少要 %2 对点（现在 %3 对）</source>
+            <translation>%1 needs at least %2 point pairs (now %3)</translation>
+        </message>
+        <message>
+            <source>投影模式</source>
+            <translation>Projective mode</translation>
+        </message>
+        <message>
+            <source>仿射模式</source>
+            <translation>Affine mode</translation>
+        </message>
+        <message>
+            <source>标定板至少要 3 张不同姿态的图（现在 %1 张）</source>
+            <translation>A calibration plate needs at least 3 images in different poses (now %1)</translation>
+        </message>
+        <message>
+            <source>没选板描述文件（.descr / .cpd）</source>
+            <translation>No plate description file chosen (.descr / .cpd)</translation>
+        </message>
+        <message>
+            <source>板描述文件不存在：%1</source>
+            <translation>Plate description file not found: %1</translation>
+        </message>
+        <message>
+            <source>读图失败：%1（%2）</source>
+            <translation>Failed to read the image: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>标定板求解失败</source>
+            <translation>Calibration plate solve failed</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::Capability</name>
+        <message>
+            <source>切换方案</source>
+            <translation>Switch Recipe</translation>
+        </message>
+        <message>
+            <source>增删配方</source>
+            <translation>Manage Recipes</translation>
+        </message>
+        <message>
+            <source>确认报警</source>
+            <translation>Acknowledge Alarms</translation>
+        </message>
+        <message>
+            <source>进入调机</source>
+            <translation>Enter Setup</translation>
+        </message>
+        <message>
+            <source>编辑流程</source>
+            <translation>Edit Flow</translation>
+        </message>
+        <message>
+            <source>修改参数</source>
+            <translation>Change Parameters</translation>
+        </message>
+        <message>
+            <source>修改界面布局</source>
+            <translation>Edit Layout</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>Calibrate</translation>
+        </message>
+        <message>
+            <source>系统设置</source>
+            <translation>System Settings</translation>
+        </message>
+        <message>
+            <source>用户管理</source>
+            <translation>Manage Users</translation>
+        </message>
+        <message>
+            <source>设备设置</source>
+            <translation>Device Settings</translation>
         </message>
     </context>
     <context>
@@ -419,6 +1522,37 @@
         </message>
     </context>
     <context>
+        <name>quartz::ui::ChangePasswordDialog</name>
+        <message>
+            <source>修改口令</source>
+            <translation>Change Password</translation>
+        </message>
+        <message>
+            <source>账户：%1</source>
+            <translation>Account: %1</translation>
+        </message>
+        <message>
+            <source>新口令</source>
+            <translation>New password</translation>
+        </message>
+        <message>
+            <source>再输一次</source>
+            <translation>Enter again</translation>
+        </message>
+        <message>
+            <source>至少 %1 位，不能与用户名相同</source>
+            <translation>At least %1 characters, not the same as the user name</translation>
+        </message>
+        <message>
+            <source>修改</source>
+            <translation>Change</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CheckItemRows</name>
         <message>
             <source>提示</source>
@@ -510,6 +1644,505 @@
         <message>
             <source>双击改这一项的上下限（需工程师权限）</source>
             <translation>Double-click to edit this item's limits (engineer permission required)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::DeviceFeatureModel</name>
+        <message>
+            <source>曝光时间（µs）</source>
+            <translation>Exposure time (µs)</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>采集帧率</source>
+            <translation>Frame rate</translation>
+        </message>
+        <message>
+            <source>像素格式</source>
+            <translation>Pixel format</translation>
+        </message>
+        <message>
+            <source>宽</source>
+            <translation>Width</translation>
+        </message>
+        <message>
+            <source>高</source>
+            <translation>Height</translation>
+        </message>
+        <message>
+            <source>水平偏移</source>
+            <translation>Offset X</translation>
+        </message>
+        <message>
+            <source>垂直偏移</source>
+            <translation>Offset Y</translation>
+        </message>
+        <message>
+            <source>网络包大小</source>
+            <translation>Packet size</translation>
+        </message>
+        <message>
+            <source>「%1」不是数</source>
+            <translation>"%1" is not a number</translation>
+        </message>
+        <message>
+            <source>按相机允许的范围 / 步长改成 %1</source>
+            <translation>Adjusted to %1 to fit the camera's allowed range / step</translation>
+        </message>
+        <message>
+            <source>只能选：%1</source>
+            <translation>Must be one of: %1</translation>
+        </message>
+        <message>
+            <source>只能是 true / false</source>
+            <translation>Must be true / false</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::DeviceWindow</name>
+        <message>
+            <source>已连接</source>
+            <translation>Connected</translation>
+        </message>
+        <message>
+            <source>重连中</source>
+            <translation>Reconnecting</translation>
+        </message>
+        <message>
+            <source>离线</source>
+            <translation>Offline</translation>
+        </message>
+        <message>
+            <source>未装配</source>
+            <translation>Not assembled</translation>
+        </message>
+        <message>
+            <source>写进方案的值</source>
+            <translation>Value written to the recipe</translation>
+        </message>
+        <message>
+            <source>，步长 %1</source>
+            <translation>, step %1</translation>
+        </message>
+        <message>
+            <source>相机说只读</source>
+            <translation>Read-only on the camera</translation>
+        </message>
+        <message>
+            <source>相机没打开或不提供描述：只改方案，下次打开相机生效</source>
+            <translation>Camera not open or gives no description: only the recipe is changed; takes effect next time the camera opens</translation>
+        </message>
+        <message>
+            <source>结构参数：改了要重建相机</source>
+            <translation>Structural parameter: the camera must be rebuilt after a change</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>连续</source>
+            <translation>Continuous</translation>
+        </message>
+        <message>
+            <source>软触发</source>
+            <translation>Software trigger</translation>
+        </message>
+        <message>
+            <source>硬触发</source>
+            <translation>Hardware trigger</translation>
+        </message>
+        <message>
+            <source>通信（未接上）</source>
+            <translation>Comm (not connected yet)</translation>
+        </message>
+        <message>
+            <source>IO 触发</source>
+            <translation>IO trigger</translation>
+        </message>
+        <message>
+            <source>（方案里没有）</source>
+            <translation> (not in the recipe)</translation>
+        </message>
+        <message>
+            <source>不接</source>
+            <translation>Not wired</translation>
+        </message>
+        <message>
+            <source>设备</source>
+            <translation>Devices</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>方案里的相机</source>
+            <translation>Cameras in the Recipe</translation>
+        </message>
+        <message>
+            <source>发现的相机（插件枚举）</source>
+            <translation>Found Cameras (plugin enumeration)</translation>
+        </message>
+        <message>
+            <source>刷新</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>加入方案</source>
+            <translation>Add to Recipe</translation>
+        </message>
+        <message>
+            <source>开始预览</source>
+            <translation>Start Preview</translation>
+        </message>
+        <message>
+            <source>相机脱离触发自由出图，看对焦、看曝光；预览期间这台相机的检测暂停</source>
+            <translation>The camera runs free of triggers so you can check focus and exposure; inspection on this camera pauses during the preview</translation>
+        </message>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>方案值</source>
+            <translation>Recipe value</translation>
+        </message>
+        <message>
+            <source>相机当前</source>
+            <translation>Camera now</translation>
+        </message>
+        <message>
+            <source>新值</source>
+            <translation>New value</translation>
+        </message>
+        <message>
+            <source>说明</source>
+            <translation>Note</translation>
+        </message>
+        <message>
+            <source>读取相机</source>
+            <translation>Read Camera</translation>
+        </message>
+        <message>
+            <source>应用</source>
+            <translation>Apply</translation>
+        </message>
+        <message>
+            <source>模拟（缺省）</source>
+            <translation>Simulated (default)</translation>
+        </message>
+        <message>
+            <source>模拟</source>
+            <translation>Simulated</translation>
+        </message>
+        <message>
+            <source>（这里不能枚举相机）</source>
+            <translation>(cameras cannot be enumerated here)</translation>
+        </message>
+        <message>
+            <source>（已在方案：%1）</source>
+            <translation> (already in the recipe: %1)</translation>
+        </message>
+        <message>
+            <source>（没发现相机：看网线、网口地址与相机是否被别的程序占着）</source>
+            <translation>(no camera found: check the cable, the network port address, and whether another program is holding the camera)</translation>
+        </message>
+        <message>
+            <source>先在左栏选一台相机</source>
+            <translation>Select a camera in the left column first</translation>
+        </message>
+        <message>
+            <source>只读：改参要「设备设置」权限</source>
+            <translation>Read-only: changing parameters needs the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source>需要「设备设置」权限</source>
+            <translation>Needs the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source>相机 %1 没写进方案（是缺省模拟相机）：先从「发现的相机」加入方案，再改参数</source>
+            <translation>Camera %1 is not written into the recipe (it is the default simulated camera): first add one from "Found Cameras" to the recipe, then change parameters</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>没有改动</source>
+            <translation>No changes</translation>
+        </message>
+        <message>
+            <source>已应用 %1 项（写进方案，关窗 / 换型时存盘）</source>
+            <translation>Applied %1 items (written to the recipe; saved on window close / changeover)</translation>
+        </message>
+        <message>
+            <source>没写进去：%1</source>
+            <translation>Not written: %1</translation>
+        </message>
+        <message>
+            <source>改了结构参数（%1）：要重建相机才能生效。</source>
+            <translation>Structural parameters changed (%1): the camera must be rebuilt for them to take effect.</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>已重建</source>
+            <translation>Rebuilt</translation>
+        </message>
+        <message>
+            <source>结构参数下次重建（重启、换型或在这里再点应用）时生效</source>
+            <translation>Structural parameters take effect at the next rebuild (restart, changeover, or clicking Apply here again)</translation>
+        </message>
+        <message>
+            <source>先在「发现的相机」里选一台还没在方案里的</source>
+            <translation>First select a camera in "Found Cameras" that is not in the recipe yet</translation>
+        </message>
+        <message>
+            <source>已加入方案，名为 %1：到「工位」页把它绑到工位、应用并重建后生效</source>
+            <translation>Added to the recipe as %1: bind it to a station on the "Station" page, apply and rebuild for it to take effect</translation>
+        </message>
+        <message>
+            <source>进预览失败：%1</source>
+            <translation>Could not enter preview: %1</translation>
+        </message>
+        <message>
+            <source>这里不能预览</source>
+            <translation>Preview is not available here</translation>
+        </message>
+        <message>
+            <source>停止预览</source>
+            <translation>Stop Preview</translation>
+        </message>
+        <message>
+            <source>预览中：相机脱离触发自由出图，这台相机的检测暂停</source>
+            <translation>Previewing: the camera runs free of triggers and inspection on this camera is paused</translation>
+        </message>
+        <message>
+            <source>预览中 · %1 × %2</source>
+            <translation>Previewing · %1 × %2</translation>
+        </message>
+        <message>
+            <source>退预览时恢复检测失败：%1</source>
+            <translation>Failed to resume inspection when leaving preview: %1</translation>
+        </message>
+        <message>
+            <source>预览已停</source>
+            <translation>Preview stopped</translation>
+        </message>
+        <message>
+            <source>预览已结束（方案重装配或停机了）</source>
+            <translation>Preview ended (the recipe was reassembled or the line stopped)</translation>
+        </message>
+        <message>
+            <source>每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。应用前先检查能不能装配，过了才写进方案；要重建工位才生效。IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。</source>
+            <translation>Which camera each station uses and how it is triggered. When several stations share one camera their triggers must match (the camera has only one trigger setting). Before applying, the assembly is checked first and only then written to the recipe; stations must be rebuilt for it to take effect. IO trigger: choose the IO device, input line and edge; result output: each record pulses the OK / NG line (not wired = no pulse).</translation>
+        </message>
+        <message>
+            <source>触发</source>
+            <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>触发线</source>
+            <translation>Trigger line</translation>
+        </message>
+        <message>
+            <source>边沿</source>
+            <translation>Edge</translation>
+        </message>
+        <message>
+            <source>延时 µs</source>
+            <translation>Delay µs</translation>
+        </message>
+        <message>
+            <source>超时 ms</source>
+            <translation>Timeout ms</translation>
+        </message>
+        <message>
+            <source>IO 设备</source>
+            <translation>IO device</translation>
+        </message>
+        <message>
+            <source>输入线</source>
+            <translation>Input line</translation>
+        </message>
+        <message>
+            <source>输入沿</source>
+            <translation>Input edge</translation>
+        </message>
+        <message>
+            <source>结果输出</source>
+            <translation>Result output</translation>
+        </message>
+        <message>
+            <source>OK 线</source>
+            <translation>OK line</translation>
+        </message>
+        <message>
+            <source>NG 线</source>
+            <translation>NG line</translation>
+        </message>
+        <message>
+            <source>脉冲 ms</source>
+            <translation>Pulse ms</translation>
+        </message>
+        <message>
+            <source>（无）</source>
+            <translation>(none)</translation>
+        </message>
+        <message>
+            <source>上升沿</source>
+            <translation>Rising edge</translation>
+        </message>
+        <message>
+            <source>下降沿</source>
+            <translation>Falling edge</translation>
+        </message>
+        <message>
+            <source>（不出）</source>
+            <translation>(no output)</translation>
+        </message>
+        <message>
+            <source>从机工位：本机不装配，只读</source>
+            <translation>Slave station: not assembled on this machine; read-only</translation>
+        </message>
+        <message>
+            <source>图像来源是文件 / 文件夹：不开相机，不能硬触发</source>
+            <translation>The image source is a file / folder: no camera is opened, so no hardware trigger</translation>
+        </message>
+        <message>
+            <source>多帧采集 %1 步（步骤在方案 capture 段里配）</source>
+            <translation>Multi-frame capture, %1 steps (steps are set in the recipe's capture section)</translation>
+        </message>
+        <message>
+            <source>只读：改工位的相机与触发要「设备设置」权限</source>
+            <translation>Read-only: changing a station's camera and trigger needs the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source>没应用（方案没动）：%1</source>
+            <translation>Not applied (recipe unchanged): %1</translation>
+        </message>
+        <message>
+            <source>改了 %1 项工位设置：要重建工位才能生效。</source>
+            <translation>Changed %1 station settings: stations must be rebuilt for them to take effect.</translation>
+        </message>
+        <message>
+            <source>已应用 %1 项并重建</source>
+            <translation>Applied %1 items and rebuilt</translation>
+        </message>
+        <message>
+            <source>已应用 %1 项（写进方案）；下次重建（重启、换型或在这里再点应用）时生效</source>
+            <translation>Applied %1 items (written to the recipe); they take effect at the next rebuild (restart, changeover, or clicking Apply here again)</translation>
+        </message>
+        <message>
+            <source>方案里的 IO 设备</source>
+            <translation>IO Devices in the Recipe</translation>
+        </message>
+        <message>
+            <source>IO 设备在方案的 io 段里配。这里看各路输入、点按钮开关输出、调光源亮度。手动输出和产线的结果信号 / 塔灯用的是同一路，产线在跑时慎用；手动写入都记审计。</source>
+            <translation>IO devices are set in the recipe's io section. Here you can watch the inputs, toggle outputs with the buttons and adjust light brightness. Manual outputs use the same lines as the line's result signals / tower light, so take care while the line runs; every manual write is audited.</translation>
+        </message>
+        <message>
+            <source>？</source>
+            <translation>?</translation>
+        </message>
+        <message>
+            <source>方案里没有 IO 设备（在方案的 io.devices 里配）</source>
+            <translation>No IO devices in the recipe (set them in the recipe's io.devices)</translation>
+        </message>
+        <message>
+            <source>%1 读不到：%2</source>
+            <translation>%1 cannot be read: %2</translation>
+        </message>
+        <message>
+            <source>没接 IO 钩子</source>
+            <translation>IO hook not connected</translation>
+        </message>
+        <message>
+            <source>输入（%1 路）</source>
+            <translation>Inputs (%1)</translation>
+        </message>
+        <message>
+            <source>输出（%1 路；点一下开 / 关）</source>
+            <translation>Outputs (%1; click to turn on / off)</translation>
+        </message>
+        <message>
+            <source>光源（%1 路；亮度 0–1000）</source>
+            <translation>Lights (%1; brightness 0–1000)</translation>
+        </message>
+        <message>
+            <source>通道 %1</source>
+            <translation>Channel %1</translation>
+        </message>
+        <message>
+            <source>设</source>
+            <translation>Set</translation>
+        </message>
+        <message>
+            <source>只读：开关输出、调光源要「设备设置」权限</source>
+            <translation>Read-only: toggling outputs and adjusting lights needs the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · 已连接</source>
+            <translation>%1 · %2 · connected</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · 断开了</source>
+            <translation>%1 · %2 · disconnected</translation>
+        </message>
+        <message>
+            <source>输出 %1 没写进：%2</source>
+            <translation>Output %1 not written: %2</translation>
+        </message>
+        <message>
+            <source>输出 %1 已开</source>
+            <translation>Output %1 turned on</translation>
+        </message>
+        <message>
+            <source>输出 %1 已关</source>
+            <translation>Output %1 turned off</translation>
+        </message>
+        <message>
+            <source>光源通道 %1 没设上：%2</source>
+            <translation>Light channel %1 not set: %2</translation>
+        </message>
+        <message>
+            <source>光源通道 %1 设为 %2</source>
+            <translation>Light channel %1 set to %2</translation>
+        </message>
+        <message>
+            <source>重建</source>
+            <translation>Rebuild</translation>
+        </message>
+        <message>
+            <source>
+现在重建？（产线会停一下）</source>
+            <translation>
+Rebuild now? (the line will pause briefly)</translation>
+        </message>
+        <message>
+            <source>重建失败</source>
+            <translation>Rebuild failed</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::DiagBundle</name>
+        <message>
+            <source>建不了目录 %1</source>
+            <translation>Cannot create folder %1</translation>
+        </message>
+        <message>
+            <source>写不了 %1</source>
+            <translation>Cannot write %1</translation>
         </message>
     </context>
     <context>
@@ -799,6 +2432,67 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FirstRunGuide</name>
+        <message>
+            <source>① 选图像来源</source>
+            <translation>① Choose the image source</translation>
+        </message>
+        <message>
+            <source>顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
+想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
+            <translation>Click "Setup" on the top bar; step ② "Image" in the left column tells you where images come from: a real camera is set by the recipe's camera section; without a camera you can replay a folder of images.
+To look through a batch of images: set the image set folder in "System Settings"; the image set panel in setup mode pages through them one by one or runs the whole batch.</translation>
+        </message>
+        <message>
+            <source>② 选目的，加工具</source>
+            <translation>② Choose a purpose, add tools</translation>
+        </message>
+        <message>
+            <source>顶栏「编辑流程」打开流程编辑器，「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
+不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
+            <translation>"Edit Flow" on the top bar opens the flow editor; "Add Tool…" picks by purpose: presence / position / size / defects / read codes / read text…
+Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
+        </message>
+        <message>
+            <source>③ 试跑，看结果</source>
+            <translation>③ Run a trial, see the result</translation>
+        </message>
+        <message>
+            <source>顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。
+调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果；生产态里工程师还能双击检查项直接改上下限。</source>
+            <translation>"Start" on the top bar gets the line running; the verdict block and check item table on the right refresh with each part; the SPC chart shows the trend.
+When tuning, open "Template Setup": pause for half a second after changing a parameter and it automatically runs "Run to Here", so you see the effect on the image right away; in run mode engineers can also double-click a check item to change its limits directly.</translation>
+        </message>
+        <message>
+            <source>欢迎使用 Quartz</source>
+            <translation>Welcome to Quartz</translation>
+        </message>
+        <message>
+            <source>下次启动不再显示</source>
+            <translation>Don't show at next start</translation>
+        </message>
+        <message>
+            <source>上一步</source>
+            <translation>Back</translation>
+        </message>
+        <message>
+            <source>下一步</source>
+            <translation>Next</translation>
+        </message>
+        <message>
+            <source>跳过</source>
+            <translation>Skip</translation>
+        </message>
+        <message>
+            <source>第 %1 / %2 步</source>
+            <translation>Step %1 / %2</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
         </message>
     </context>
     <context>
@@ -1897,6 +3591,21 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ImageSet</name>
+        <message>
+            <source>目录不存在：%1</source>
+            <translation>Folder not found: %1</translation>
+        </message>
+        <message>
+            <source>index.json 打不开</source>
+            <translation>Cannot open index.json</translation>
+        </message>
+        <message>
+            <source>index.json 不是合法 JSON：%1</source>
+            <translation>index.json is not valid JSON: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ImageSetPanel</name>
         <message>
             <source>图集目录（png/bmp/jpg/tif；子目录 OK/NG 或文件名前缀 OK_/NG_ 当原判定）</source>
@@ -2617,6 +4326,173 @@ Min %3  Max %4  Mean %5%6</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::LinkStatusStrip</name>
+        <message>
+            <source>主从</source>
+            <translation>Master/Slave</translation>
+        </message>
+        <message>
+            <source>复位对齐</source>
+            <translation>Reset Alignment</translation>
+        </message>
+        <message>
+            <source>让错位工位的件号从「当前件 + 1」重新开始。
+之前那一段的数据仍然可疑，请按件号回溯</source>
+            <translation>Restart the part numbers of the misaligned stations from "current part + 1".
+Data from the earlier stretch is still suspect; trace back by part number</translation>
+        </message>
+        <message>
+            <source>【%1 个工位件号错位】</source>
+            <translation>[%1 stations with misaligned part numbers]</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LinkStatusText</name>
+        <message>
+            <source>已上线</source>
+            <translation>Online</translation>
+        </message>
+        <message>
+            <source>握手通过，正常收发</source>
+            <translation>Handshake passed; sending and receiving normally</translation>
+        </message>
+        <message>
+            <source>握手中</source>
+            <translation>Handshaking</translation>
+        </message>
+        <message>
+            <source>已连上，正在握手；此阶段还不收发业务消息</source>
+            <translation>Connected and handshaking; no business messages are exchanged at this stage</translation>
+        </message>
+        <message>
+            <source>重试中</source>
+            <translation>Retrying</translation>
+        </message>
+        <message>
+            <source>暂时连不上，正在自动重连（间隔逐次翻倍，最长 5 秒）。
+这不是故障，通常不需要人工处理</source>
+            <translation>Cannot connect for now; reconnecting automatically (the interval doubles each time, up to 5 seconds).
+This is not a fault and usually needs no action</translation>
+        </message>
+        <message>
+            <source>离线</source>
+            <translation>Offline</translation>
+        </message>
+        <message>
+            <source>未连接，且没有在重连（尚未启动或已停止）</source>
+            <translation>Not connected and not reconnecting (not started yet or stopped)</translation>
+        </message>
+        <message>
+            <source>未知</source>
+            <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>工位「%1」件号错位</source>
+            <translation>Station "%1" part numbers misaligned</translation>
+        </message>
+        <message>
+            <source>：%1</source>
+            <translation>: %1</translation>
+        </message>
+        <message>
+            <source>。该工位的结果从此不可信，请点「复位对齐」</source>
+            <translation>. Results from this station can no longer be trusted; click "Reset Alignment"</translation>
+        </message>
+        <message>
+            <source>漏件 %1（这些件本线一次都没检）</source>
+            <translation>Missed parts %1 (the line never inspected these parts)</translation>
+        </message>
+        <message>
+            <source>全线 %1 · 件 %2%3</source>
+            <translation>Line %1 · part %2%3</translation>
+        </message>
+        <message>
+            <source>（超时）</source>
+            <translation> (timeout)</translation>
+        </message>
+        <message>
+            <source>到了 %1 / 该到 %2 个工位</source>
+            <translation>%1 of %2 stations arrived</translation>
+        </message>
+        <message>
+            <source>未到：%1</source>
+            <translation>Missing: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>不合格：%1</source>
+            <translation>Failed: %1</translation>
+        </message>
+        <message>
+            <source>这一件是等不到才按缺席判的，不是全部到齐后判 NG</source>
+            <translation>This part was judged absent after waiting timed out, not judged NG after all results arrived</translation>
+        </message>
+        <message>
+            <source>从第一条到出判定 %1 ms</source>
+            <translation>%1 ms from the first result to the verdict</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LocalFlowRunner</name>
+        <message>
+            <source>本地执行器忙：上一次请求还没跑完，不能在此期间调用 runSync</source>
+            <translation>The local executor is busy: the previous request has not finished, so runSync cannot be called now</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LocalFlowRunnerWorker</name>
+        <message>
+            <source>节点「%1」是相机来源，需要一帧：先让产线跑起来，或把图像来源改成单张图片/图片文件夹</source>
+            <translation>Node "%1" is a camera source and needs a frame: let the line run first, or change the image source to a single image / image folder</translation>
+        </message>
+        <message>
+            <source>节点 %1 参数应用失败：%2</source>
+            <translation>Failed to apply the parameters of node %1: %2</translation>
+        </message>
+        <message>
+            <source>本地试跑异常：%1</source>
+            <translation>Local trial run exception: %1</translation>
+        </message>
+        <message>
+            <source>本地试跑异常：未知异常类型</source>
+            <translation>Local trial run exception: unknown exception type</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LocalRunHint</name>
+        <message>
+            <source>判定不通过</source>
+            <translation>judged NG</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>；%1</source>
+            <translation>; %1</translation>
+        </message>
+        <message>
+            <source>已跑到「%1」：%2 个节点，全部正常，%3</source>
+            <translation>Ran to "%1": %2 nodes, all normal, %3</translation>
+        </message>
+        <message>
+            <source>已跑到「%1」：%2 个节点，有 %3 个节点异常，%4</source>
+            <translation>Ran to "%1": %2 nodes, %3 abnormal, %4</translation>
+        </message>
+        <message>
+            <source>（%1）</source>
+            <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>试跑完成：%1，%2 个节点，%3</source>
+            <translation>Trial run done: %1, %2 nodes, %3</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::LogFilter</name>
         <message>
             <source>全部</source>
@@ -2644,6 +4520,44 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>%1 / %2 行</source>
             <translation>%1 / %2 lines</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LogViewerDialog</name>
+        <message>
+            <source>日志</source>
+            <translation>Log</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LoginDialog</name>
+        <message>
+            <source>登录</source>
+            <translation>Log In</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>用户</source>
+            <translation>User</translation>
+        </message>
+        <message>
+            <source>口令</source>
+            <translation>Password</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>用户名或口令不对</source>
+            <translation>Wrong user name or password</translation>
         </message>
     </context>
     <context>
@@ -3742,6 +5656,21 @@ Reference warning: %1</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::PasswordPolicy</name>
+        <message>
+            <source>两次输入的口令不一致</source>
+            <translation>The two passwords do not match</translation>
+        </message>
+        <message>
+            <source>口令至少 %1 位</source>
+            <translation>The password needs at least %1 characters</translation>
+        </message>
+        <message>
+            <source>口令不能与用户名相同</source>
+            <translation>The password cannot be the same as the user name</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::PersistFooter</name>
         <message>
             <source>存图 关</source>
@@ -4611,6 +6540,21 @@ Some recipes were not written; see the log</translation>
         <message>
             <source>改形状失败：%1</source>
             <translation>Failed to change the shape: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::Role</name>
+        <message>
+            <source>操作员</source>
+            <translation>Operator</translation>
+        </message>
+        <message>
+            <source>工程师</source>
+            <translation>Engineer</translation>
+        </message>
+        <message>
+            <source>管理员</source>
+            <translation>Administrator</translation>
         </message>
     </context>
     <context>
@@ -5699,6 +7643,17 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::StationBindingModel</name>
+        <message>
+            <source>方案为空</source>
+            <translation>The recipe is empty</translation>
+        </message>
+        <message>
+            <source>工位不存在：%1</source>
+            <translation>Station not found: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::StationGrid</name>
         <message>
             <source>◀ 上一页</source>
@@ -5890,6 +7845,317 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
 （点这里打开存储与存图设置）</source>
             <translation>
 (click here to open the storage and image saving settings)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::StorageSettingsDialog</name>
+        <message>
+            <source>BMP（无损、最快：20 MP 约 41 ms / 19 MB）</source>
+            <translation>BMP (lossless, fastest: 20 MP about 41 ms / 19 MB)</translation>
+        </message>
+        <message>
+            <source>TIFF LZW（无损压缩：约 132 ms / 4.5 MB）</source>
+            <translation>TIFF LZW (lossless compression: about 132 ms / 4.5 MB)</translation>
+        </message>
+        <message>
+            <source>TIFF（不压缩：约 44 ms / 19 MB）</source>
+            <translation>TIFF (uncompressed: about 44 ms / 19 MB)</translation>
+        </message>
+        <message>
+            <source>PNG（无损、慢：约 425 ms / 5 MB）</source>
+            <translation>PNG (lossless, slow: about 425 ms / 5 MB)</translation>
+        </message>
+        <message>
+            <source>JPEG（有损、小：约 40 ms / 3.8 MB）</source>
+            <translation>JPEG (lossy, small: about 40 ms / 3.8 MB)</translation>
+        </message>
+        <message>
+            <source>不存图</source>
+            <translation>No images</translation>
+        </message>
+        <message>
+            <source>全部存</source>
+            <translation>Save all</translation>
+        </message>
+        <message>
+            <source>只存 NG</source>
+            <translation>NG only</translation>
+        </message>
+        <message>
+            <source>只存 OK</source>
+            <translation>OK only</translation>
+        </message>
+        <message>
+            <source>抽样</source>
+            <translation>Sample</translation>
+        </message>
+        <message>
+            <source>存储与存图</source>
+            <translation>Storage and Image Saving</translation>
+        </message>
+        <message>
+            <source>落盘：检测记录写进记录库，按下面的条件存图</source>
+            <translation>Persist: inspection records go into the record database; images are saved by the conditions below</translation>
+        </message>
+        <message>
+            <source>数据根目录</source>
+            <translation>Data root folder</translation>
+        </message>
+        <message>
+            <source>空 = 程序目录下的 data</source>
+            <translation>Empty = the data folder under the program folder</translation>
+        </message>
+        <message>
+            <source>浏览…</source>
+            <translation>Browse…</translation>
+        </message>
+        <message>
+            <source>选数据根目录（建议独立的数据盘）</source>
+            <translation>Choose the data root folder (a separate data disk is recommended)</translation>
+        </message>
+        <message>
+            <source>图放在 &lt;数据根&gt;/images/日期/工位/OK|NG，记录库是 &lt;数据根&gt;/db/records.sqlite。建议放独立的数据盘：与系统盘、文件夹回放读盘同盘会抢带宽。不能是盘根、不能是网络路径。改数据根重启后生效。</source>
+            <translation>Images go to &lt;data root&gt;/images/date/station/OK|NG and the record database is &lt;data root&gt;/db/records.sqlite. A separate data disk is recommended: sharing the system disk or the disk read by folder replay competes for bandwidth. It cannot be a drive root or a network path. A new data root takes effect after restart.</translation>
+        </message>
+        <message>
+            <source>存图条件</source>
+            <translation>Image saving conditions</translation>
+        </message>
+        <message>
+            <source>每 </source>
+            <translation>Save 1 of every </translation>
+        </message>
+        <message>
+            <source> 件存 1 件</source>
+            <translation> parts</translation>
+        </message>
+        <message>
+            <source>NG 仍然全存</source>
+            <translation>NG still all saved</translation>
+        </message>
+        <message>
+            <source>NG 图格式</source>
+            <translation>NG image format</translation>
+        </message>
+        <message>
+            <source>OK 图格式</source>
+            <translation>OK image format</translation>
+        </message>
+        <message>
+            <source>JPEG 质量</source>
+            <translation>JPEG quality</translation>
+        </message>
+        <message>
+            <source>NG = 工位判不合格（停线 / 换型打断的那一轮只写记录不存图）。一条写图线程每秒约写 25 张 20 MP 的 BMP 或 JPEG——高节拍下「全部存」写不过来的会被拒，底栏「存图」格里有张数。立即生效。</source>
+            <translation>NG = the station judged the part NG (a round interrupted by stopping or changeover only writes the record, no image). One image writer thread writes about 25 BMP or JPEG images of 20 MP per second — at high rates, what "Save all" cannot keep up with is rejected, and the count shows in the "Images" cell of the bottom bar. Takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>按工位覆盖（按工位名，对所有方案里同名的工位都生效）</source>
+            <translation>Per-station overrides (by station name; applies to stations with that name in every recipe)</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>NG 格式</source>
+            <translation>NG format</translation>
+        </message>
+        <message>
+            <source>OK 格式</source>
+            <translation>OK format</translation>
+        </message>
+        <message>
+            <source>不在当前方案里（别的方案有这个工位名）</source>
+            <translation>Not in the current recipe (another recipe has this station name)</translation>
+        </message>
+        <message>
+            <source>跟随缺省</source>
+            <translation>Follow default</translation>
+        </message>
+        <message>
+            <source>存图</source>
+            <translation>Image Saving</translation>
+        </message>
+        <message>
+            <source>不限</source>
+            <translation>Unlimited</translation>
+        </message>
+        <message>
+            <source>图占用上限</source>
+            <translation>Image space limit</translation>
+        </message>
+        <message>
+            <source>不查</source>
+            <translation>No check</translation>
+        </message>
+        <message>
+            <source>数据盘至少留</source>
+            <translation>Keep free on the data disk at least</translation>
+        </message>
+        <message>
+            <source> 天</source>
+            <translation> days</translation>
+        </message>
+        <message>
+            <source>不按天删</source>
+            <translation>No deletion by age</translation>
+        </message>
+        <message>
+            <source>OK 图留</source>
+            <translation>Keep OK images</translation>
+        </message>
+        <message>
+            <source>NG 图留</source>
+            <translation>Keep NG images</translation>
+        </message>
+        <message>
+            <source>不保底</source>
+            <translation>No minimum</translation>
+        </message>
+        <message>
+            <source>NG 至少留（按容量删也不越过）</source>
+            <translation>Keep NG at least (deletion by size never goes below this)</translation>
+        </message>
+        <message>
+            <source>滚动删最旧的（先删回放与 OK，再删够老的 NG）</source>
+            <translation>Delete the oldest on a rolling basis (replay and OK first, then old enough NG)</translation>
+        </message>
+        <message>
+            <source>停止存图并报警</source>
+            <translation>Stop saving images and raise an alarm</translation>
+        </message>
+        <message>
+            <source>到上限或剩余不足时</source>
+            <translation>At the limit or when free space runs low</translation>
+        </message>
+        <message>
+            <source>模拟相机 / 文件夹回放 / 文件来源的工位也落盘（图进 images_replay，容量不够时最先删）</source>
+            <translation>Stations fed by the simulated camera / folder replay / files also persist (images go to images_replay and are deleted first when space runs low)</translation>
+        </message>
+        <message>
+            <source>每台相机最多同时在写</source>
+            <translation>Max images being written per camera at once</translation>
+        </message>
+        <message>
+            <source> 张</source>
+            <translation> images</translation>
+        </message>
+        <message>
+            <source>按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。每台相机在写的张数会从相机的像素池里扣块，改了要「应用到运行」或重启才生效；其余立即生效。</source>
+            <translation>Deletion by age: "keep N days" = today and the N-1 days before. NG is never deleted when free space runs low — the space may be taken by other programs, and evidence is not traded for it; if still not enough after deleting, image saving stops and an alarm is raised. When the system date looks wrong (many days later than last seen), cleanup by age pauses automatically and resumes after you confirm on the "Status" page. The number of images being written per camera is taken out of the camera's pixel pool; changing it takes effect after "Apply to Run" or a restart; everything else takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>磁盘与清理</source>
+            <translation>Disk and Cleanup</translation>
+        </message>
+        <message>
+            <source>写记录库，保留</source>
+            <translation>Write the record database, keep</translation>
+        </message>
+        <message>
+            <source>一直留</source>
+            <translation>Keep forever</translation>
+        </message>
+        <message>
+            <source>每次检测一行：时刻、工位、方案、件号、判定、耗时、图路径与图的去向（已存 / 被拒 / 写失败 / 已清理 / 停存）、全部检查项与没通过的节点及原因。每行约 1 KB，10 件/秒一天约 0.9 GB（不算进图的上限）。立即生效。</source>
+            <translation>One row per inspection: time, station, recipe, part number, verdict, duration, image path and what happened to the image (saved / rejected / write failed / cleaned up / saving stopped), all check items, and the nodes that did not pass with reasons. About 1 KB per row; at 10 parts/second about 0.9 GB a day (not counted in the image limit). Takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>全部工位</source>
+            <translation>All stations</translation>
+        </message>
+        <message>
+            <source>导出 CSV…</source>
+            <translation>Export CSV…</translation>
+        </message>
+        <message>
+            <source>从</source>
+            <translation>From</translation>
+        </message>
+        <message>
+            <source>到</source>
+            <translation>To</translation>
+        </message>
+        <message>
+            <source>起始日期晚于结束日期</source>
+            <translation>The start date is later than the end date</translation>
+        </message>
+        <message>
+            <source>导出检测记录</source>
+            <translation>Export Inspection Records</translation>
+        </message>
+        <message>
+            <source>已导出 %1 行：%2</source>
+            <translation>Exported %1 rows: %2</translation>
+        </message>
+        <message>
+            <source>导出失败：%1</source>
+            <translation>Export failed: %1</translation>
+        </message>
+        <message>
+            <source>记录与导出</source>
+            <translation>Records and Export</translation>
+        </message>
+        <message>
+            <source>（出口没有接上）</source>
+            <translation>(the persistence service is not connected)</translation>
+        </message>
+        <message>
+            <source>打开存图目录</source>
+            <translation>Open Image Folder</translation>
+        </message>
+        <message>
+            <source>确认日期无误，恢复按天清理</source>
+            <translation>Confirm the date is correct and resume cleanup by age</translation>
+        </message>
+        <message>
+            <source>恢复按天清理</source>
+            <translation>Resume Cleanup by Age</translation>
+        </message>
+        <message>
+            <source>按天清理是因为系统日期可疑才暂停的。确认电脑的日期时间正确吗？
+恢复后，早于保留天数的图与记录会在下一轮被删掉。</source>
+            <translation>Cleanup by age paused because the system date looked wrong. Is the computer's date and time correct?
+After resuming, images and records older than the retention days are deleted in the next round.</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>这些改动会让清理删得更多：
+· %1</source>
+            <translation>These changes make cleanup delete more:
+· %1</translation>
+        </message>
+        <message>
+            <source>
+
+按新设置，下一轮清理预计：%1</source>
+            <translation>
+
+With the new settings, the next cleanup is expected to: %1</translation>
+        </message>
+        <message>
+            <source>
+
+删掉的图找不回来。确定要改吗？</source>
+            <translation>
+
+Deleted images cannot be recovered. Change anyway?</translation>
+        </message>
+        <message>
+            <source>确认清理设置</source>
+            <translation>Confirm Cleanup Settings</translation>
         </message>
     </context>
     <context>
@@ -7367,6 +9633,97 @@ Click → back to Live</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TrialComm</name>
+        <message>
+            <source>…（共 %1 个）</source>
+            <translation>… (%1 in total)</translation>
+        </message>
+        <message>
+            <source>…（共 %1 字节）</source>
+            <translation>… (%1 bytes in total)</translation>
+        </message>
+        <message>
+            <source>通道 %1 写地址 %2 共 %3 字：%4</source>
+            <translation>Channel %1 write address %2, %3 words: %4</translation>
+        </message>
+        <message>
+            <source>通道 %1 发 %2 字节：%3</source>
+            <translation>Channel %1 send %2 bytes: %3</translation>
+        </message>
+        <message>
+            <source>通道 %1 读地址 %2 共 %3 字</source>
+            <translation>Channel %1 read address %2, %3 words</translation>
+        </message>
+        <message>
+            <source>：%1</source>
+            <translation>: %1</translation>
+        </message>
+        <message>
+            <source>未确认：%1</source>
+            <translation>unconfirmed: %1</translation>
+        </message>
+        <message>
+            <source>失败：%1</source>
+            <translation>Failed: %1</translation>
+        </message>
+        <message>
+            <source>已读</source>
+            <translation>read</translation>
+        </message>
+        <message>
+            <source>已发出</source>
+            <translation>sent</translation>
+        </message>
+        <message>
+            <source>拦下，未发送</source>
+            <translation>intercepted, not sent</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>拦下 %1 条输出（未发送）</source>
+            <translation>Intercepted %1 outputs (not sent)</translation>
+        </message>
+        <message>
+            <source>已发出 %1 条（真发）</source>
+            <translation>Sent %1 (live)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>已真发 %1 条</source>
+            <translation>Live-sent %1</translation>
+        </message>
+        <message>
+            <source>真发尝试 %1 条（成功 %2 条，其余未确认）</source>
+            <translation>Live send attempted %1 (%2 succeeded, the rest unconfirmed)</translation>
+        </message>
+        <message>
+            <source>真发已关闭（开关已弹起），本条未发送</source>
+            <translation>Live send is off (the switch popped up); this one was not sent</translation>
+        </message>
+        <message>
+            <source>「%1」不在这次点的范围里（只真发所点节点及其上游），本条只拦截</source>
+            <translation>"%1" is outside the range clicked this time (only the clicked node and its upstream really send); this one is only intercepted</translation>
+        </message>
+        <message>
+            <source>试跑没有通信校验件（内部错误）</source>
+            <translation>The trial run has no communication validator (internal error)</translation>
+        </message>
+        <message>
+            <source>试跑不读 PLC：通道 %1 地址 %2 共 %3 个字没有读——要读真值请打开「试跑真发」</source>
+            <translation>Trial runs do not read the PLC: channel %1 address %2, %3 words not read — to read real values turn on "Trial Live Send"</translation>
+        </message>
+        <message>
+            <source>试跑没有读通道 %1：%2</source>
+            <translation>The trial run did not read channel %1: %2</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TriggerModeText</name>
         <message>
             <source>连续</source>
@@ -7387,6 +9744,136 @@ Click → back to Live</translation>
         <message>
             <source>IO 触发</source>
             <translation>IO trigger</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UserManagerDialog</name>
+        <message>
+            <source>添加用户</source>
+            <translation>Add User</translation>
+        </message>
+        <message>
+            <source>用户名</source>
+            <translation>User name</translation>
+        </message>
+        <message>
+            <source>角色</source>
+            <translation>Role</translation>
+        </message>
+        <message>
+            <source>口令</source>
+            <translation>Password</translation>
+        </message>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>用户管理</source>
+            <translation>Manage Users</translation>
+        </message>
+        <message>
+            <source>用户</source>
+            <translation>User</translation>
+        </message>
+        <message>
+            <source>添加…</source>
+            <translation>Add…</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>改角色…</source>
+            <translation>Change Role…</translation>
+        </message>
+        <message>
+            <source>重置口令…</source>
+            <translation>Reset Password…</translation>
+        </message>
+        <message>
+            <source>缺省账户 admin / engineer / operator 的口令与用户名相同，首次上线请重置</source>
+            <translation>The default accounts admin / engineer / operator have passwords equal to their user names; reset them before going live</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>写用户表失败：%1</source>
+            <translation>Failed to write the user table: %1</translation>
+        </message>
+        <message>
+            <source>已添加 %1</source>
+            <translation>Added %1</translation>
+        </message>
+        <message>
+            <source>先选一个用户</source>
+            <translation>Select a user first</translation>
+        </message>
+        <message>
+            <source>已删除 %1</source>
+            <translation>Deleted %1</translation>
+        </message>
+        <message>
+            <source>改角色</source>
+            <translation>Change Role</translation>
+        </message>
+        <message>
+            <source>%1 的新角色：</source>
+            <translation>New role for %1:</translation>
+        </message>
+        <message>
+            <source>%1 现在是%2</source>
+            <translation>%1 is now %2</translation>
+        </message>
+        <message>
+            <source>重置口令</source>
+            <translation>Reset Password</translation>
+        </message>
+        <message>
+            <source>%1 的新口令：</source>
+            <translation>New password for %1:</translation>
+        </message>
+        <message>
+            <source>%1 的口令已重置</source>
+            <translation>Password of %1 reset</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UserStore</name>
+        <message>
+            <source>用户名不能为空</source>
+            <translation>The user name cannot be empty</translation>
+        </message>
+        <message>
+            <source>已有这个用户：%1</source>
+            <translation>User already exists: %1</translation>
+        </message>
+        <message>
+            <source>口令不能为空</source>
+            <translation>The password cannot be empty</translation>
+        </message>
+        <message>
+            <source>不能删最后一个管理员</source>
+            <translation>Cannot delete the last administrator</translation>
+        </message>
+        <message>
+            <source>没有这个用户：%1</source>
+            <translation>No such user: %1</translation>
+        </message>
+        <message>
+            <source>不能把最后一个管理员降级</source>
+            <translation>Cannot demote the last administrator</translation>
+        </message>
+        <message>
+            <source>用户表写不了：%1</source>
+            <translation>Cannot write the user table: %1</translation>
         </message>
     </context>
     <context>

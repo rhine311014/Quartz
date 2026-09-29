@@ -1784,6 +1784,7 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
     }
     m_pLive = handle.pAccess;
     m_fnLiveStatus = handle.fnStatus;
+    m_fnLiveStatusAudit = handle.fnStatusAudit;   // 20260930 ZJH P6f
     m_pLiveGate = std::make_shared<TrialLiveGate>();   // 这一次打开的撤销令牌
     m_pLastLiveGate = m_pLiveGate;                     // 退出时等它
     m_strLiveOwner = PermGuard::instance().user();     // 打开它的人（系统复位时写进审计原因）
@@ -1791,7 +1792,9 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
     m_pLiveStatusTimer->start();
     const QString strStatus = m_fnLiveStatus ? m_fnLiveStatus(nullptr) : QString();
     m_pToolBar->setLiveState(true, strStatus);
-    foundation::Audit::record(QStringLiteral("试跑真发"), QStringLiteral("关"), QStringLiteral("开（%1）").arg(strStatus));
+    // 20260930 ZJH P6f：审计写中文原文那一份（没注入就退回上屏那一份）
+    const QString strStatusAudit = m_fnLiveStatusAudit ? m_fnLiveStatusAudit() : strStatus;
+    foundation::Audit::record(QStringLiteral("试跑真发"), QStringLiteral("关"), QStringLiteral("开（%1）").arg(strStatusAudit));
     m_pToolBar->setHint(tr("试跑真发已打开：%1").arg(strStatus), false);
 }
 
@@ -1813,6 +1816,7 @@ void FlowEditController::closeTrialSend(const QString& strWhyAudit, const QStrin
     m_pLive.reset();          // 再丢池：没有在途请求握着它时就在这里析构（停通道线程）；有则等那一轮跑完随请求析构
     if (!bInFlight) QApplication::restoreOverrideCursor();
     m_fnLiveStatus = {};
+    m_fnLiveStatusAudit = {};
     m_pLiveGate.reset();      // m_pLastLiveGate 仍留着，退出时要等它的在途调用
     m_pLiveDisarm->stop();
     m_pLiveStatusTimer->stop();
@@ -1836,12 +1840,8 @@ void FlowEditController::closeTrialSend(const QString& strWhyAudit, const QStrin
     }
 }
 
-void FlowEditController::resetTrialSend(const QString& strWhy) {
-    closeTrialSend(strWhy, strWhy, true);   // 系统事件复位（产线启动、换型、换人、退出调机、切工位、超时、程序退出）
-}
-
 void FlowEditController::resetTrialSend(const QString& strWhyAudit, const QString& strWhyShown) {
-    closeTrialSend(strWhyAudit, strWhyShown, true);   // 20260930 ZJH P6d：审计记中文、提示给界面语言
+    closeTrialSend(strWhyAudit, strWhyShown, true);   // 系统事件复位（产线启动、换型、换人、退出调机、切工位、超时、程序退出）；20260930 ZJH P6d：审计记中文、提示给界面语言
 }
 
 void FlowEditController::shutdownTrialSend(int nWaitMs) {

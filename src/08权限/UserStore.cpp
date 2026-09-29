@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -77,9 +78,9 @@ bool UserStore::verify(const QString& strName, const QString& strPassword, Role*
 
 bool UserStore::addUser(const QString& strName, Role role, const QString& strPassword, QString* pErr) {
     const QString strTrim = strName.trimmed();
-    if (strTrim.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户名不能为空"); return false; }
-    if (contains(strTrim)) { if (pErr) *pErr = QStringLiteral("已有这个用户：%1").arg(strTrim); return false; }
-    if (strPassword.isEmpty()) { if (pErr) *pErr = QStringLiteral("口令不能为空"); return false; }
+    if (strTrim.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "用户名不能为空"); return false; }
+    if (contains(strTrim)) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "已有这个用户：%1").arg(strTrim); return false; }
+    if (strPassword.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "口令不能为空"); return false; }
     UserRecord rec;
     rec.strName = strTrim;
     rec.role = role;
@@ -91,26 +92,26 @@ bool UserStore::addUser(const QString& strName, Role role, const QString& strPas
 bool UserStore::removeUser(const QString& strName, QString* pErr) {
     for (int i = 0; i < m_vecUsers.size(); ++i) {
         if (m_vecUsers[i].strName != strName) continue;
-        if (m_vecUsers[i].role == Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QStringLiteral("不能删最后一个管理员"); return false; }
+        if (m_vecUsers[i].role == Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "不能删最后一个管理员"); return false; }
         m_vecUsers.remove(i);
         return true;
     }
-    if (pErr) *pErr = QStringLiteral("没有这个用户：%1").arg(strName);
+    if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "没有这个用户：%1").arg(strName);
     return false;
 }
 
 bool UserStore::setRole(const QString& strName, Role role, QString* pErr) {
     UserRecord* pRec = find(strName);
-    if (!pRec) { if (pErr) *pErr = QStringLiteral("没有这个用户：%1").arg(strName); return false; }
-    if (pRec->role == Role::Admin && role != Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QStringLiteral("不能把最后一个管理员降级"); return false; }
+    if (!pRec) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "没有这个用户：%1").arg(strName); return false; }
+    if (pRec->role == Role::Admin && role != Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "不能把最后一个管理员降级"); return false; }
     pRec->role = role;
     return true;
 }
 
 bool UserStore::setPassword(const QString& strName, const QString& strPassword, QString* pErr) {
     UserRecord* pRec = find(strName);
-    if (!pRec) { if (pErr) *pErr = QStringLiteral("没有这个用户：%1").arg(strName); return false; }
-    if (strPassword.isEmpty()) { if (pErr) *pErr = QStringLiteral("口令不能为空"); return false; }
+    if (!pRec) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "没有这个用户：%1").arg(strName); return false; }
+    if (strPassword.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "口令不能为空"); return false; }
     setPasswordOn(*pRec, strPassword);
     return true;
 }
@@ -131,12 +132,12 @@ bool UserStore::fromJson(const QJsonObject& o, QString* pErr) {
         const QJsonObject u = v.toObject();
         UserRecord r;
         r.strName = u.value(QStringLiteral("name")).toString();
-        if (r.strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户表里有一条没有名字"); return false; }
-        if (!roleFromKey(u.value(QStringLiteral("role")).toString(), &r.role)) { if (pErr) *pErr = QStringLiteral("用户 %1 的角色不认识").arg(r.strName); return false; }
+        if (r.strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户表里有一条没有名字"); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
+        if (!roleFromKey(u.value(QStringLiteral("role")).toString(), &r.role)) { if (pErr) *pErr = QStringLiteral("用户 %1 的角色不认识").arg(r.strName); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
         r.strSaltHex = u.value(QStringLiteral("salt")).toString();
         r.strHashHex = u.value(QStringLiteral("hash")).toString();
         r.nIterations = u.value(QStringLiteral("iterations")).toInt(10000);
-        if (r.strSaltHex.isEmpty() || r.strHashHex.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户 %1 没有口令哈希").arg(r.strName); return false; }
+        if (r.strSaltHex.isEmpty() || r.strHashHex.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户 %1 没有口令哈希").arg(r.strName); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
         vec.push_back(r);
     }
     m_vecUsers = vec;
@@ -146,17 +147,17 @@ bool UserStore::fromJson(const QJsonObject& o, QString* pErr) {
 bool UserStore::load(const QString& strPath, QString* pErr) {
     QFile f(strPath);
     if (!f.exists()) { m_vecUsers.clear(); return true; }
-    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("用户表打不开：%1").arg(strPath); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("用户表打不开：%1").arg(strPath); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
-    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QStringLiteral("用户表不是合法 JSON：%1").arg(err.errorString()); return false; }
+    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QStringLiteral("用户表不是合法 JSON：%1").arg(err.errorString()); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     return fromJson(doc.object(), pErr);
 }
 
 bool UserStore::save(const QString& strPath, QString* pErr) const {
     QDir().mkpath(QFileInfo(strPath).absolutePath());
     QFile f(strPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("用户表写不了：%1").arg(strPath); return false; }
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "用户表写不了：%1").arg(strPath); return false; }
     f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
     return true;
 }

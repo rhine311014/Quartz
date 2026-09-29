@@ -11,6 +11,7 @@
 #include <QStorageInfo>
 #include <algorithm>
 #include <chrono>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::app {
 
@@ -76,7 +77,7 @@ JanitorAction planNext(const QVector<JanitorBucket>& vecBuckets, const QDate& dT
             if (!d.isValid()) continue;
             const qint64 nAge = d.daysTo(dToday);   // 20260927 ZJH 未来日期（时钟回拨时写出来的）是负数，永不按天删
             const int nKeep = b.bOk ? policy.nOkDays : policy.nNgDays;
-            if (nKeep > 0 && nAge >= nKeep) return make(JanitorAction::Kind::DeleteBucket, b, 0, QStringLiteral("保留天数"), false);
+            if (nKeep > 0 && nAge >= nKeep) return make(JanitorAction::Kind::DeleteBucket, b, 0, QCoreApplication::translate("quartz::app::DiskJanitor", "保留天数"), false);
         }
     }
     // 20260927 ZJH 配置有误：一张都不删（评审 v2 R19）；停存模式：容量与剩余都不删，只关闸
@@ -85,7 +86,7 @@ JanitorAction planNext(const QVector<JanitorBucket>& vecBuckets, const QDate& dT
     const bool bOverCap = policy.nMaxBytes > 0 && nUsedBytes > policy.nMaxBytes;
     const bool bLowFree = policy.nMinFreeBytes > 0 && nFreeBytes >= 0 && nFreeBytes < policy.nMinFreeBytes;
     if (!bOverCap && !bLowFree) return none;
-    const QString strWhy = bOverCap ? QStringLiteral("配额") : QStringLiteral("剩余空间");
+    const QString strWhy = bOverCap ? QCoreApplication::translate("quartz::app::DiskJanitor", "配额") : QCoreApplication::translate("quartz::app::DiskJanitor", "剩余空间");
     // 20260927 ZJH 要腾多少：容量删到 90%（留余量，不然每写一张都删一次）；剩余补到阈值 +5%
     const qint64 nNeedCap = bOverCap ? nUsedBytes - policy.nMaxBytes / 10 * 9 : 0;
     const qint64 nNeedFree = bLowFree ? policy.nMinFreeBytes + policy.nMinFreeBytes / 20 - nFreeBytes : 0;
@@ -137,7 +138,7 @@ JanitorGates evaluateGates(const JanitorGates& prev, qint64 nUsedBytes, qint64 n
         g.bNgOpen = true;
     }
     if (g.bOkOpen && g.bNgOpen) g.strWhy.clear();
-    else g.strWhy = bFreeLow || !bFreeBackOk ? QStringLiteral("剩余不足") : QStringLiteral("配额满");
+    else g.strWhy = bFreeLow || !bFreeBackOk ? QCoreApplication::translate("quartz::app::DiskJanitor", "剩余不足") : QCoreApplication::translate("quartz::app::DiskJanitor", "配额满");
     return g;
 }
 
@@ -355,7 +356,7 @@ void DiskJanitor::checkClock() {
             const QDate dToday = QDate::fromString(strToday, QStringLiteral("yyyy-MM-dd"));
             if (dLast.isValid() && dToday.isValid() && dLast.daysTo(dToday) > kStartupGapDays && !m_policy.bRetentionPaused) {
                 m_policy.bRetentionPaused = true;
-                m_status.strPauseWhy = QStringLiteral("系统日期 %1 比上次见到的 %2 晚 %3 天（停机超过 %4 天，或者时钟被改过）")
+                m_status.strPauseWhy = QCoreApplication::translate("quartz::app::DiskJanitor", "系统日期 %1 比上次见到的 %2 晚 %3 天（停机超过 %4 天，或者时钟被改过）")
                                            .arg(strToday, m_strLastSeenDay).arg(dLast.daysTo(dToday)).arg(kStartupGapDays);
             }
         } else if (!m_policy.bRetentionPaused) {
@@ -363,7 +364,7 @@ void DiskJanitor::checkClock() {
             const qint64 nDrift = (nNow - m_nAnchorWallMs) - (nSteady - m_nAnchorSteadyMs);
             if (nDrift > kRuntimeDriftMs) {
                 m_policy.bRetentionPaused = true;
-                m_status.strPauseWhy = QStringLiteral("运行中系统时间往前跳了约 %1 天").arg(nDrift / kDayMs);
+                m_status.strPauseWhy = QCoreApplication::translate("quartz::app::DiskJanitor", "运行中系统时间往前跳了约 %1 天").arg(nDrift / kDayMs);
             }
         }
         if (m_policy.bRetentionPaused) {
@@ -520,7 +521,7 @@ void DiskJanitor::executeAction(const JanitorAction& a) {
             }
         }
         if (!lstDeleted.isEmpty()) {
-            m_status.strLastAction = QStringLiteral("%1：删 %2 的 %3 张（%4 MB）")
+            m_status.strLastAction = QCoreApplication::translate("quartz::app::DiskJanitor", "%1：删 %2 的 %3 张（%4 MB）")
                                          .arg(a.strWhy, strRel).arg(lstDeleted.size()).arg(nFreed / 1048576);
         }
     }

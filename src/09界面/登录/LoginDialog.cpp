@@ -15,7 +15,7 @@ namespace quartz::ui {
 
 LoginDialog::LoginDialog(const UserStore& store, const QString& strReason, QWidget* pParent)
     : QDialog(pParent), m_store(store) {
-    setWindowTitle(QStringLiteral("登录"));
+    setWindowTitle(tr("登录"));
     setModal(true);
     auto* pRoot = new QVBoxLayout(this);
     if (!strReason.isEmpty()) {
@@ -26,18 +26,18 @@ LoginDialog::LoginDialog(const UserStore& store, const QString& strReason, QWidg
     auto* pForm = new QFormLayout;
     m_pUser = new QComboBox(this);
     m_pUser->setEditable(true);   // 列出已有账户省得敲，也允许敲一个（万一名单很长）
-    for (const UserRecord& r : store.users()) m_pUser->addItem(QStringLiteral("%1（%2）").arg(r.strName, roleName(r.role)), r.strName);
+    for (const UserRecord& r : store.users()) m_pUser->addItem(tr("%1（%2）").arg(r.strName, roleDisplayName(r.role)), r.strName);   // 20260930 ZJH P6f：上屏名，数据是用户名
     m_pPassword = new QLineEdit(this);
     m_pPassword->setEchoMode(QLineEdit::Password);
-    pForm->addRow(QStringLiteral("用户"), m_pUser);
-    pForm->addRow(QStringLiteral("口令"), m_pPassword);
+    pForm->addRow(tr("用户"), m_pUser);
+    pForm->addRow(tr("口令"), m_pPassword);
     pRoot->addLayout(pForm);
     m_pHint = new QLabel(this);
     m_pHint->setWordWrap(true);
     pRoot->addWidget(m_pHint);
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("登录"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("登录"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &LoginDialog::onTry);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(m_pPassword, &QLineEdit::returnPressed, this, &LoginDialog::onTry);
@@ -55,7 +55,7 @@ QString LoginDialog::userName() const {
 void LoginDialog::onTry() {
     Role role = Role::Operator;
     if (!m_store.verify(userName(), m_pPassword->text(), &role)) {
-        m_pHint->setText(QStringLiteral("用户名或口令不对"));
+        m_pHint->setText(tr("用户名或口令不对"));
         m_pPassword->selectAll();
         m_pPassword->setFocus();
         return;

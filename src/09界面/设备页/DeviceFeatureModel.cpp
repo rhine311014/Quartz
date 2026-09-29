@@ -2,21 +2,22 @@
 
 #include <QStringList>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 QVector<DeviceFeatureItem> deviceFeatureCatalog() {
     // 20260929 ZJH M9 C4b：先成像（现场最常调）、再结构（改了要重建相机）、最后传输；触发参数归「工位」页，不列
     return {
-        {QStringLiteral("ExposureTime"), QStringLiteral("曝光时间（µs）")},
-        {QStringLiteral("Gain"), QStringLiteral("增益")},
-        {QStringLiteral("AcquisitionFrameRate"), QStringLiteral("采集帧率")},
-        {QStringLiteral("PixelFormat"), QStringLiteral("像素格式")},
-        {QStringLiteral("Width"), QStringLiteral("宽")},
-        {QStringLiteral("Height"), QStringLiteral("高")},
-        {QStringLiteral("OffsetX"), QStringLiteral("水平偏移")},
-        {QStringLiteral("OffsetY"), QStringLiteral("垂直偏移")},
-        {QStringLiteral("PacketSize"), QStringLiteral("网络包大小")},
+        {QStringLiteral("ExposureTime"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "曝光时间（µs）")},
+        {QStringLiteral("Gain"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "增益")},
+        {QStringLiteral("AcquisitionFrameRate"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "采集帧率")},
+        {QStringLiteral("PixelFormat"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "像素格式")},
+        {QStringLiteral("Width"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "宽")},
+        {QStringLiteral("Height"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "高")},
+        {QStringLiteral("OffsetX"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "水平偏移")},
+        {QStringLiteral("OffsetY"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "垂直偏移")},
+        {QStringLiteral("PacketSize"), QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "网络包大小")},
     };
 }
 
@@ -50,7 +51,7 @@ bool snapToInfo(const vision::FeatureInfo& info, QString* pValue, QString* pNote
     if (info.strType == QStringLiteral("int") || info.strType == QStringLiteral("float")) {
         bool bOk = false;
         double d = strIn.toDouble(&bOk);
-        if (!bOk) { if (pNote) *pNote = QStringLiteral("「%1」不是数").arg(strIn); return false; }
+        if (!bOk) { if (pNote) *pNote = QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "「%1」不是数").arg(strIn); return false; }
         const double dIn = d;
         if (info.bHasRange) d = std::min(std::max(d, info.dMin), info.dMax);   // 钳进范围
         QString strOut;
@@ -67,13 +68,13 @@ bool snapToInfo(const vision::FeatureInfo& info, QString* pValue, QString* pNote
             strOut = QString::number(d, 'g', 12);
         }
         const bool bMoved = std::fabs(d - dIn) > 1e-12 * std::max(1.0, std::fabs(dIn));   // 数值真被挪动了（只是写法不同不算）
-        if (bMoved && pNote) *pNote = QStringLiteral("按相机允许的范围 / 步长改成 %1").arg(strOut);
+        if (bMoved && pNote) *pNote = QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "按相机允许的范围 / 步长改成 %1").arg(strOut);
         *pValue = strOut;
         return true;
     }
     if (info.strType == QStringLiteral("enum")) {
         if (!info.lstEntries.isEmpty() && !info.lstEntries.contains(strIn)) {
-            if (pNote) *pNote = QStringLiteral("只能选：%1").arg(info.lstEntries.join(QStringLiteral(" / ")));
+            if (pNote) *pNote = QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "只能选：%1").arg(info.lstEntries.join(QStringLiteral(" / ")));
             return false;
         }
         *pValue = strIn;
@@ -83,7 +84,7 @@ bool snapToInfo(const vision::FeatureInfo& info, QString* pValue, QString* pNote
         const QString s = strIn.toLower();
         if (s == QStringLiteral("true") || s == QStringLiteral("1") || s == QStringLiteral("on")) { *pValue = QStringLiteral("true"); return true; }
         if (s == QStringLiteral("false") || s == QStringLiteral("0") || s == QStringLiteral("off")) { *pValue = QStringLiteral("false"); return true; }
-        if (pNote) *pNote = QStringLiteral("只能是 true / false");
+        if (pNote) *pNote = QCoreApplication::translate("quartz::ui::DeviceFeatureModel", "只能是 true / false");
         return false;
     }
     *pValue = strIn;   // 文本等其余类型原样

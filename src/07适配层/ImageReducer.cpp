@@ -42,15 +42,15 @@ bool ImageReducer::reduceTo(const HImage& hoSrc, int nDstW, int nDstH, DisplayIm
         if (pErr) *pErr = str;
         return false;
     };
-    if (!pOut) return fail(QStringLiteral("输出指针为空"));
-    if (nDstW <= 0 || nDstH <= 0) return fail(QStringLiteral("目标尺寸必须为正，当前 %1×%2").arg(nDstW).arg(nDstH));
+    if (!pOut) return fail(QStringLiteral("输出指针为空"));   // 20260930 ZJH P6f：只进日志（i18n: skip）
+    if (nDstW <= 0 || nDstH <= 0) return fail(QStringLiteral("目标尺寸必须为正，当前 %1×%2").arg(nDstW).arg(nDstH));   // 20260930 ZJH P6f：只进日志（i18n: skip）
 
     const qint64 nStartUs = foundation::nowUs();
     try {
         // 20260913 ZJH 先问图幅：未初始化的 HImage 在这里就会抛，比后面缩到一半再抛干净
         const Hlong nSrcW = hoSrc.Width();
         const Hlong nSrcH = hoSrc.Height();
-        if (nSrcW <= 0 || nSrcH <= 0) return fail(QStringLiteral("源图为空"));
+        if (nSrcW <= 0 || nSrcH <= 0) return fail(QStringLiteral("源图为空"));   // 20260930 ZJH P6f：只进日志（i18n: skip）
 
         const int nLevel = levelFor(static_cast<int>(nSrcW), static_cast<int>(nSrcH), nDstW, nDstH);
 
@@ -85,7 +85,7 @@ bool ImageReducer::reduceTo(const HImage& hoSrc, int nDstW, int nDstH, DisplayIm
         *pOut = out;
         return true;
     } catch (HException& e) {
-        return fail(QStringLiteral("降采样失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        return fail(QStringLiteral("降采样失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20260930 ZJH P6f：只进日志（i18n: skip）
     }
 }
 

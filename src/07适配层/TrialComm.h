@@ -48,8 +48,9 @@ struct TrialOutput {
 
 // 20260927 ZJH 给人看的文字（结果页、提示、审计共用一套说法）：
 // 字表列前 nMax 个（十进制、逗号分隔，超出报总数）；字节里可打印 ASCII 原样、控制符转义成 \r \n \xNN（起止符与校验要看得见）
-QString trialWordsText(const QVector<quint16>& words, int nMax);
-QString trialBytesText(const QByteArray& bytes, int nMax);
+// 20260930 ZJH P6f：bForAudit 真 = 超长后缀用中文原文（进审计）；假 = 当前界面语言（上屏）
+QString trialWordsText(const QVector<quint16>& words, int nMax, bool bForAudit = false);
+QString trialBytesText(const QByteArray& bytes, int nMax, bool bForAudit = false);
 // 一条记录一行，如「通道 plc1 写地址 100 共 2 字：1,2（拦下，未发送）」
 QString describeTrialOutput(const TrialOutput& out);
 // 一轮试跑的通信小结（提示区尾句、清单底部、节点设置窗口共用）：「拦下 2 条输出（未发送）」「已发出 1 条（真发）」，
@@ -113,7 +114,8 @@ using TrialDryRunFn = std::function<std::shared_ptr<ICommDryRun>()>;
 // 20260927 ZJH ③ P3：打开「试跑真发」时组合根交回来的：试跑自有的真通道池，以及它的状态一句话
 struct TrialLiveHandle {
     std::shared_ptr<abi::ICommAccess>            pAccess;    // 空 = 没打开（原因写在 pErr）
-    std::function<QString(bool* pbAllConnected)> fnStatus;   // 「主站 N 条 / 已连 M 条（未连：…）」
+    std::function<QString(bool* pbAllConnected)> fnStatus;   // 「主站 N 条 / 已连 M 条（未连：…）」（当前界面语言，上屏）
+    std::function<QString()>                     fnStatusAudit;   // 20260930 ZJH P6f：同一句的中文原文，进审计（裁定 P6-g）；空 = 用 fnStatus
 };
 using TrialLiveOpenFn = std::function<TrialLiveHandle(QString* pErr)>;
 

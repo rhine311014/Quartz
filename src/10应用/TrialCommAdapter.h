@@ -26,6 +26,7 @@ std::shared_ptr<ui::ICommDryRun> makeCommDryRun(const QJsonObject& commSection);
 std::shared_ptr<comm::CommPool> openTrialLivePool(const QJsonObject& commSection, QString* pErr);
 
 // 试跑池的状态一句话：「主站 N 条 / 已连 M 条」，没连上的点名；pbAllConnected 回填是否全连上
-QString trialLivePoolStatus(const comm::CommPool& pool, bool* pbAllConnected = nullptr);
+// 20260930 ZJH P6f：bForAudit 真 = 审计用的中文原文（裁定 P6-g）；假 = 当前界面语言（芯片 / 提示条）
+QString trialLivePoolStatus(const comm::CommPool& pool, bool* pbAllConnected = nullptr, bool bForAudit = false);
 
 }   // namespace quartz::app

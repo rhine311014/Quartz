@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <atomic>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::app {
 
@@ -24,19 +25,19 @@ std::atomic<quint64> s_nExportSeq{0};
 QString imageStateText(int n) {
     switch (static_cast<ImageState>(n)) {
     case ImageState::None:     return QString();
-    case ImageState::Queued:   return QStringLiteral("已存");
-    case ImageState::Rejected: return QStringLiteral("被拒");
-    case ImageState::Failed:   return QStringLiteral("写失败");
-    case ImageState::Purged:   return QStringLiteral("已清理");
-    case ImageState::Gated:    return QStringLiteral("停存");
+    case ImageState::Queued:   return QStringLiteral("已存");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+    case ImageState::Rejected: return QStringLiteral("被拒");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+    case ImageState::Failed:   return QStringLiteral("写失败");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+    case ImageState::Purged:   return QStringLiteral("已清理");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+    case ImageState::Gated:    return QStringLiteral("停存");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
     }
     return QString::number(n);
 }
 
 // 20260927 ZJH 判定：超时（没帧）/ 中止 / OK / NG
 QString verdictText(bool bOk, bool bAborted, bool bHasFrame) {
-    if (!bHasFrame) return QStringLiteral("超时");
-    if (bAborted) return QStringLiteral("中止");
+    if (!bHasFrame) return QStringLiteral("超时");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+    if (bAborted) return QStringLiteral("中止");   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
     return bOk ? QStringLiteral("OK") : QStringLiteral("NG");
 }
 
@@ -63,7 +64,7 @@ QString itemsText(const QString& strJson) {
         }
         // 20260929 ZJH P5d（裁定 P5-n）：提示项（合格且 w）写「提示」；NG 压过提示（ok 为 0 时不看 w）
         const bool bItemOk = o.value(QStringLiteral("ok")).toInt() != 0;
-        s += !bItemOk ? QStringLiteral(" NG") : (o.value(QStringLiteral("w")).toInt() != 0 ? QStringLiteral(" 提示") : QStringLiteral(" OK"));
+        s += !bItemOk ? QStringLiteral(" NG") : (o.value(QStringLiteral("w")).toInt() != 0 ? QStringLiteral(" 提示") : QStringLiteral(" OK"));   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
         // 20260928 ZJH ⑤b：引擎给没跑成的那一个补的占位项带原因（「#3 宽度=— NG · 超时（工位截止时间已过）」）——光一个「—」看不出是没量还是量不到
         if (o.contains(QStringLiteral("nt"))) s += QStringLiteral(" · ") + o.value(QStringLiteral("nt")).toString();
         lst << s;
@@ -114,8 +115,8 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
                       const QString& strFile, QString* pErr, int* pRows) {
     if (pRows) *pRows = 0;
     const auto fail = [pErr](const QString& s) { if (pErr) *pErr = s; return false; };
-    if (!QFileInfo::exists(strDbPath)) return fail(QStringLiteral("还没有记录库：%1").arg(strDbPath));
-    if (!dFrom.isValid() || !dTo.isValid() || dFrom > dTo) return fail(QStringLiteral("日期范围不对"));
+    if (!QFileInfo::exists(strDbPath)) return fail(QCoreApplication::translate("quartz::app::RecordExport", "还没有记录库：%1").arg(strDbPath));
+    if (!dFrom.isValid() || !dTo.isValid() || dFrom > dTo) return fail(QCoreApplication::translate("quartz::app::RecordExport", "日期范围不对"));
     const QString strConn = QStringLiteral("quartz_export_%1").arg(++s_nExportSeq);
     bool bOk = false;
     {
@@ -127,7 +128,7 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
             const QString strErr = db.lastError().text();
             db = QSqlDatabase();
             QSqlDatabase::removeDatabase(strConn);
-            return fail(QStringLiteral("打不开记录库：%1").arg(strErr));
+            return fail(QCoreApplication::translate("quartz::app::RecordExport", "打不开记录库：%1").arg(strErr));
         }
         {
             // 20260928 ZJH ④：「不适用的节点」列是后补的可空列（RecordStore 开库时幂等补，不升 schema）。只读连接不补，
@@ -153,17 +154,17 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
             q.addBindValue(dTo.toString(QStringLiteral("yyyy-MM-dd")));
             if (!strStation.isEmpty()) q.addBindValue(strStation);
             if (!q.exec()) {
-                if (pErr) *pErr = QStringLiteral("查询失败：%1").arg(q.lastError().text());
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::RecordExport", "查询失败：%1").arg(q.lastError().text());
             } else {
                 QSaveFile f(strFile);
                 if (!f.open(QIODevice::WriteOnly)) {
-                    if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(strFile, f.errorString());
+                    if (pErr) *pErr = QCoreApplication::translate("quartz::app::RecordExport", "写不了 %1：%2").arg(strFile, f.errorString());
                 } else {
                     f.write("\xEF\xBB\xBF");   // 20260927 ZJH UTF-8 BOM：Excel 认了才不把中文当 GBK 读乱
-                    const QStringList lstHead = {QStringLiteral("时间"), QStringLiteral("工位"), QStringLiteral("方案"), QStringLiteral("件号"),
-                                                 QStringLiteral("序号"), QStringLiteral("判定"), QStringLiteral("耗时ms"), QStringLiteral("来源"),
-                                                 QStringLiteral("图"), QStringLiteral("图的去向"), QStringLiteral("检查项"), QStringLiteral("没通过的节点"),
-                                                 QStringLiteral("跳过的节点")};   // 20260928 ZJH ④：追加在末尾（老报表的列位置不动）
+                    const QStringList lstHead = {QStringLiteral("时间"), QStringLiteral("工位"), QStringLiteral("方案"), QStringLiteral("件号"),   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+                                                 QStringLiteral("序号"), QStringLiteral("判定"), QStringLiteral("耗时ms"), QStringLiteral("来源"),   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+                                                 QStringLiteral("图"), QStringLiteral("图的去向"), QStringLiteral("检查项"), QStringLiteral("没通过的节点"),   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
+                                                 QStringLiteral("跳过的节点")};   // 20260928 ZJH ④：追加在末尾（老报表的列位置不动）   // 20260930 ZJH P6f：导出 CSV（裁定 P6-g）（i18n: skip）
                     // 20260928 ZJH ⑤b R6：列名「不适用的节点」改「跳过的节点」——这一列从此还装「没有可测」，老名字会把没找到说成条件没放行
                     f.write((lstHead.join(QLatin1Char(',')) + QStringLiteral("\r\n")).toUtf8());
                     int nRows = 0;
@@ -183,7 +184,7 @@ bool exportRecordsCsv(const QString& strDbPath, const QDate& dFrom, const QDate&
                         ++nRows;
                     }
                     if (!f.commit()) {
-                        if (pErr) *pErr = QStringLiteral("写 %1 失败：%2").arg(strFile, f.errorString());
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::RecordExport", "写 %1 失败：%2").arg(strFile, f.errorString());
                     } else {
                         if (pRows) *pRows = nRows;
                         bOk = true;

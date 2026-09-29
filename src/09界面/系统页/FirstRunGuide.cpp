@@ -8,25 +8,26 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 QVector<GuidePage> firstRunPages() {
     return {
-        {QStringLiteral("① 选图像来源"),
-         QStringLiteral("顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。\n"
+        {QCoreApplication::translate("quartz::ui::FirstRunGuide", "① 选图像来源"),
+         QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。\n"
                         "想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。")},
-        {QStringLiteral("② 选目的，加工具"),
-         QStringLiteral("顶栏「编辑流程」打开流程编辑器，「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…\n"
+        {QCoreApplication::translate("quartz::ui::FirstRunGuide", "② 选目的，加工具"),
+         QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏「编辑流程」打开流程编辑器，「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…\n"
                         "不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。")},
-        {QStringLiteral("③ 试跑，看结果"),
-         QStringLiteral("顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。\n"
+        {QCoreApplication::translate("quartz::ui::FirstRunGuide", "③ 试跑，看结果"),
+         QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。\n"
                         "调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果；生产态里工程师还能双击检查项直接改上下限。")},
     };
 }
 
 FirstRunGuide::FirstRunGuide(QWidget* pParent) : QDialog(pParent), m_vecPages(firstRunPages()) {
-    setWindowTitle(QStringLiteral("欢迎使用 Quartz"));
+    setWindowTitle(tr("欢迎使用 Quartz"));
     setModal(true);
     resize(560, 300);
     auto* pLayout = new QVBoxLayout(this);
@@ -44,13 +45,13 @@ FirstRunGuide::FirstRunGuide(QWidget* pParent) : QDialog(pParent), m_vecPages(fi
     m_pBody->setTextFormat(Qt::PlainText);
     m_pBody->setWordWrap(true);
     pLayout->addWidget(m_pBody, 1);
-    m_pDontShow = new QCheckBox(QStringLiteral("下次启动不再显示"), this);
+    m_pDontShow = new QCheckBox(tr("下次启动不再显示"), this);
     m_pDontShow->setChecked(true);
     pLayout->addWidget(m_pDontShow);
     auto* pButtons = new QHBoxLayout;
-    m_pPrev = new QPushButton(QStringLiteral("上一步"), this);
-    m_pNext = new QPushButton(QStringLiteral("下一步"), this);
-    auto* pSkip = new QPushButton(QStringLiteral("跳过"), this);
+    m_pPrev = new QPushButton(tr("上一步"), this);
+    m_pNext = new QPushButton(tr("下一步"), this);
+    auto* pSkip = new QPushButton(tr("跳过"), this);
     pButtons->addWidget(pSkip);
     pButtons->addStretch(1);
     pButtons->addWidget(m_pPrev);
@@ -67,11 +68,11 @@ FirstRunGuide::FirstRunGuide(QWidget* pParent) : QDialog(pParent), m_vecPages(fi
 void FirstRunGuide::showPage(int nIndex) {
     m_nPage = qBound(0, nIndex, static_cast<int>(m_vecPages.size()) - 1);
     const GuidePage& page = m_vecPages[m_nPage];
-    m_pStep->setText(QStringLiteral("第 %1 / %2 步").arg(m_nPage + 1).arg(m_vecPages.size()));
+    m_pStep->setText(tr("第 %1 / %2 步").arg(m_nPage + 1).arg(m_vecPages.size()));
     m_pTitle->setText(page.strTitle);
     m_pBody->setText(page.strBody);
     m_pPrev->setEnabled(m_nPage > 0);
-    m_pNext->setText(m_nPage + 1 >= m_vecPages.size() ? QStringLiteral("完成") : QStringLiteral("下一步"));
+    m_pNext->setText(m_nPage + 1 >= m_vecPages.size() ? tr("完成") : tr("下一步"));
 }
 
 bool FirstRunGuide::shouldShow() {

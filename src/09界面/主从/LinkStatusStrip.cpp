@@ -16,7 +16,7 @@ LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
     pLayout->setContentsMargins(12, 0, 12, 0);   // 与 TopBar/StatusFooter 同一套边距，视觉上才像一家
     pLayout->setSpacing(8);
 
-    auto* pTitle = new QLabel(QStringLiteral("主从"), this);
+    auto* pTitle = new QLabel(tr("主从"), this);
     pTitle->setObjectName(QStringLiteral("chip"));
     pLayout->addWidget(pTitle, 0, Qt::AlignVCenter);
 
@@ -52,9 +52,9 @@ LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
 
     // 20260914 ZJH 「复位对齐」：只在有错位时可点。架构线故意不自动对齐（自动修会把故障悄悄抹平），
     // 不点它失准状态永远清不掉——所以它必须在，且必须在横幅旁边，让"看到问题"和"处理问题"在同一处
-    m_pBtnRealign = new QPushButton(QStringLiteral("复位对齐"), this);
+    m_pBtnRealign = new QPushButton(tr("复位对齐"), this);
     m_pBtnRealign->setEnabled(false);
-    m_pBtnRealign->setToolTip(QStringLiteral("让错位工位的件号从「当前件 + 1」重新开始。\n之前那一段的数据仍然可疑，请按件号回溯"));
+    m_pBtnRealign->setToolTip(tr("让错位工位的件号从「当前件 + 1」重新开始。\n之前那一段的数据仍然可疑，请按件号回溯"));
     connect(m_pBtnRealign, &QPushButton::clicked, this, &LinkStatusStrip::realignClicked);
     pLayout->addWidget(m_pBtnRealign, 0, Qt::AlignVCenter);
 
@@ -145,7 +145,7 @@ void LinkStatusStrip::refreshBanner() {
     const QString strFirst = *m_setMisaligned.cbegin();
     QString strText = partMisalignedText(strFirst, m_mapWhy.value(strFirst));
     if (m_setMisaligned.size() > 1) {
-        strText = QStringLiteral("【%1 个工位件号错位】").arg(m_setMisaligned.size()) + strText;
+        strText = tr("【%1 个工位件号错位】").arg(m_setMisaligned.size()) + strText;
     }
     m_pBanner->setText(strText);
     m_pBanner->setVisible(true);

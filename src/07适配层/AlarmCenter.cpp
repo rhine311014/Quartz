@@ -92,12 +92,12 @@ const AlarmRecord* AlarmCenter::find(quint64 nId) const {
 
 void AlarmCenter::onRecord(const quartz::ui::RecordView& view) {
     if (view.bAborted) return;   // 被停止的那一轮不算 OK 也不算 NG
-    const QString strSource = QStringLiteral("工位 %1").arg(view.strStation);
+    const QString strSource = tr("工位 %1").arg(view.strStation);
     // ---- 连续 NG ----
     int& nStreak = m_mapNgStreak[view.strStation];
     if (view.bOk) nStreak = 0;
     else if (++nStreak == m_rules.nNgStreak && m_rules.nNgStreak > 0) {
-        raise(AlarmLevel::Error, strSource, QStringLiteral("连续 NG %1 件").arg(nStreak));
+        raise(AlarmLevel::Error, strSource, tr("连续 NG %1 件").arg(nStreak));
     }
     // ---- 最近 M 件良率 ----
     if (m_rules.nYieldWindow > 0) {
@@ -112,7 +112,7 @@ void AlarmCenter::onRecord(const quartz::ui::RecordView& view) {
             if (dYield < m_rules.dYieldMin && !bLow) {
                 bLow = true;   // 跌破报一次；回升到阈值之上后再跌破才会再报
                 raise(AlarmLevel::Warn, strSource,
-                      QStringLiteral("最近 %1 件良率 %2%（低于 %3%）").arg(vecRecent.size()).arg(dYield * 100.0, 0, 'f', 1).arg(m_rules.dYieldMin * 100.0, 0, 'f', 0));
+                      tr("最近 %1 件良率 %2%（低于 %3%）").arg(vecRecent.size()).arg(dYield * 100.0, 0, 'f', 1).arg(m_rules.dYieldMin * 100.0, 0, 'f', 0));
             } else if (dYield >= m_rules.dYieldMin) {
                 bLow = false;
             }
@@ -123,21 +123,21 @@ void AlarmCenter::onRecord(const quartz::ui::RecordView& view) {
 void AlarmCenter::onCameraLink(const QString& strCam, bool bConnected, int nAttempt, int nReconnects, const QString& strDetail) {
     Q_UNUSED(nReconnects);
     if (bConnected) return;   // 重连成功不算报警；那条"断开"留着等人确认（现场要知道它断过）
-    raise(AlarmLevel::Error, QStringLiteral("相机 %1").arg(strCam),
-          strDetail.isEmpty() ? QStringLiteral("链路断开（第 %1 次重连）").arg(nAttempt)
-                              : QStringLiteral("链路断开：%1（第 %2 次重连）").arg(strDetail).arg(nAttempt));
+    raise(AlarmLevel::Error, tr("相机 %1").arg(strCam),
+          strDetail.isEmpty() ? tr("链路断开（第 %1 次重连）").arg(nAttempt)
+                              : tr("链路断开：%1（第 %2 次重连）").arg(strDetail).arg(nAttempt));
 }
 
 void AlarmCenter::onWatchdog(const QString& strWorker, int nState, qint64 nSilentMs) {
     if (nState == 0) return;   // 0 = 正常（Watchdog::State 的第一个枚举值），恢复不报
-    raise(AlarmLevel::Error, QStringLiteral("看门狗 %1").arg(strWorker), QStringLiteral("线程 %1 ms 无心跳").arg(nSilentMs));
+    raise(AlarmLevel::Error, tr("看门狗 %1").arg(strWorker), tr("线程 %1 ms 无心跳").arg(nSilentMs));
 }
 
 void AlarmCenter::onSpcViolation(const QString& strStation, const QString& strNode, const QString& strItem, int nRule, quint64 nPartNo, int nCavity) {
     // 20260915 ZJH 件号不进文案（进 nPartNo）：进了文案每件都是新条目，12 工位 × 10 fps 就是每秒上百条——真机上主线程被面板重摆吃死
     QString strSource = QStringLiteral("SPC %1/%2/%3").arg(strStation, strNode, strItem);
     if (nCavity >= 0) strSource += QLatin1Char('/') + abi::instanceTagText(nCavity, true);   // 20260928 ZJH ⑤b P7：分穴的序列各记一条
-    raise(AlarmLevel::Warn, strSource, QStringLiteral("触发规则 %1").arg(nRule), nPartNo);
+    raise(AlarmLevel::Warn, strSource, tr("触发规则 %1").arg(nRule), nPartNo);
 }
 
 }

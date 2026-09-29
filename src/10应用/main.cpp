@@ -106,7 +106,7 @@ QString abiFingerprintDiff() {
 // 可能已经损坏、堆锁可能正被别的线程持着——所以处理器里只准读一个早就写好的静态串（QString 的拷贝只是原子加
 // 引用计数，不分配内存），绝不能在那里拼字符串或去访问方案对象。这个串由主线程在方案定下来之后、任何工位线程
 // 存在之前写一次，之后只读；原来写死的 "gui, empty solution" 是 S0-b2 的遗言文案，正好抹掉最有用的那条信息
-QString s_strCrashContext = QStringLiteral("gui, 方案未加载");
+QString s_strCrashContext = QStringLiteral("gui, 方案未加载");   // 20260930 ZJH P6f：崩溃遗言的上下文，进崩溃转储，照旧中文（i18n: skip）
 
 }
 
@@ -132,7 +132,7 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
         // 「（空方案）」——用户加载的明明是有工位的方案，看到的却是「没配工位」的字样，唯一线索埋在日志文件里。
         // 与无头模式同一处理：弹框说明原因，退同一个码 4（README 退出码表已写明界面模式弹框报同一条）
         QZ_LOGE("main", QStringLiteral("assemble: %1").arg(strStepErr));
-        if (pErr) *pErr = QStringLiteral("方案装配失败：%1").arg(strStepErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案装配失败：%1").arg(strStepErr);
         return false;
     }
     assembler.bindSolution(solution);   // 20260903 ZJH 终审 I4：接上 §5.6 热更新链的中间一跳，S1 的属性表直接可用
@@ -141,7 +141,7 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
     // 装配期炸出来，留到运行期的表现是那一站永远没有结果
     if (!linkAsm.build(solution, assembler, &strStepErr)) {
         QZ_LOGE("main", QStringLiteral("link: %1").arg(strStepErr));
-        if (pErr) *pErr = QStringLiteral("主从装配失败：%1").arg(strStepErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "主从装配失败：%1").arg(strStepErr);
         return false;
     }
     // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口**在 build 之后、start 之前**挂上桥。
@@ -199,7 +199,7 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
     if (!linkAsm.start(&strStepErr)) {
         QZ_LOGE("main", QStringLiteral("link start: %1").arg(strStepErr));
-        if (pErr) *pErr = QStringLiteral("主从链路启动失败：%1").arg(strStepErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "主从链路启动失败：%1").arg(strStepErr);
         return false;
     }
     if (!assembler.startAll(&strStepErr)) {
@@ -208,7 +208,7 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
         linkAsm.stop();
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
-        if (pErr) *pErr = QStringLiteral("工位或相机启动失败：%1").arg(strStepErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);
         return false;
     }
     return true;
@@ -267,7 +267,7 @@ int main(int argc, char* argv[]) {
     QString strI18nErr;
     const bool bI18nOk = quartz::ui::i18n::install(quartz::ui::AppSettings::language(), &strI18nErr);
     const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
-    if (!opt.bValid) { QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("参数错误：%1").arg(opt.strError)); return 1; }
+    if (!opt.bValid) { QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QCoreApplication::translate("quartz::app::main", "参数错误：%1").arg(opt.strError)); return 1; }
     using namespace quartz::foundation;
     Paths::setRoot(opt.strRoot);
     QString strErr;
@@ -293,7 +293,7 @@ int main(int argc, char* argv[]) {
     else QZ_LOGI("main", QStringLiteral("界面语言：%1").arg(quartz::ui::i18n::current()));
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
-        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("HALCON 自检失败：%1").arg(strErr));
+        QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QCoreApplication::translate("quartz::app::main", "HALCON 自检失败：%1").arg(strErr));
         shutdownFoundation();
         return 2;
     }
@@ -400,7 +400,7 @@ int main(int argc, char* argv[]) {
         QStringList lstWarn;
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
         if (!quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn)) {
-            QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("方案加载失败：%1").arg(strErr));
+            QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QCoreApplication::translate("quartz::app::main", "方案加载失败：%1").arg(strErr));
             persist.stop();   // 20260927 ZJH ① 先停出口再关日志（修订 v2 R15）
             shutdownFoundation();
             return 6;
@@ -415,8 +415,8 @@ int main(int argc, char* argv[]) {
         for (const QString& strLine : quartz::vision::refIssueLogLines(st.strName, st.flow, registry)) QZ_LOGW("引用体检", strLine);
     }
     // 20260903 ZJH 终审 M3：方案定下来了，把崩溃遗言的上下文换成真的方案名与来源；此刻还没有任何工位线程，主线程独写
-    s_strCrashContext = QStringLiteral("gui, 方案 %1（%2）")
-                            .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);
+    s_strCrashContext = QStringLiteral("gui, 方案 %1（%2）")   // 崩溃转储的上下文，照旧中文（i18n: skip）
+                            .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);   // i18n: skip
     quartz::vision::SimCameraConfig camTemplate;
     camTemplate.dFps = 10.0;   // 20260903 ZJH 界面演示用低帧率，肉眼能看见计数在走
     // 20260904 ZJH S1-b Task 6：构造签名是 (Solution&, ToolRegistry&, records)，不传 registry.typeNames() 与
@@ -447,7 +447,8 @@ int main(int argc, char* argv[]) {
     // 应用到运行、标定重装、从机收推送流程全都经 startAll，挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用与标定两条路：
     // 试跑池会与产线池对同一台 PLC 各连一条，串口主站则被试跑池占着 COM 口、产线那条一直重连）。
     // 捕获 editor 的引用是安全的：editor 比 assembler 后构造、先析构，而 main() 在 editor 析构之后不再 startAll
-    assembler.setBeforeStartHook([&editor] { editor.resetTrialSend(QStringLiteral("产线启动")); });
+    // 20260930 ZJH P6f：试跑真发的关闭原因分两份——第一个进审计（中文），第二个上提示条（界面语言）
+    assembler.setBeforeStartHook([&editor] { editor.resetTrialSend(QStringLiteral("产线启动"), QCoreApplication::translate("quartz::app::main", "产线启动")); });   // i18n: skip
     // 20260907 ZJH U1-b Task 6：下面这一整段（两条 throttle 连接、统计源、两条告警信号、编辑流程入口、编辑器
     // 的三处注入/连接）必须全部排在下面 assembleAndStart() 第一次调用之前——原 main.cpp 里 startAll() 本来就
     // 排在这一整段连线之后，这不是新引入的顺序要求：startAll() 一旦返回，相机/工位线程立刻开始产帧并经
@@ -579,13 +580,13 @@ int main(int argc, char* argv[]) {
         QJsonParseError parseErr{};
         const QJsonDocument doc = QJsonDocument::fromJson(flowJson, &parseErr);
         if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-            if (pErr) *pErr = QStringLiteral("主机推来的流程不是合法 JSON：%1").arg(parseErr.errorString());
+            if (pErr) *pErr = QStringLiteral("主机推来的流程不是合法 JSON：%1").arg(parseErr.errorString());   // 20260930 ZJH P6f：回给主机的应答（走网络），照旧中文（i18n: skip）
             return false;
         }
         quartz::vision::Flow flow;
         QString strFlowErr;
         if (!flow.fromJson(doc.object(), &strFlowErr)) {
-            if (pErr) *pErr = QStringLiteral("主机推来的流程读不进来：%1").arg(strFlowErr);
+            if (pErr) *pErr = QStringLiteral("主机推来的流程读不进来：%1").arg(strFlowErr);   // 回给主机的应答（i18n: skip）
             return false;
         }
         // ================= 20260922 ZJH 这里有过一个会打死进程的错，记下来 =================
@@ -611,7 +612,7 @@ int main(int argc, char* argv[]) {
         // 所以不会因此停线；这里记下的是**数据口径**上的不精确，不是可用性问题。
         QString strFlowErr2;
         if (!quartz::vision::Flow::validate(flow, &registry, &strFlowErr2)) {
-            if (pErr) *pErr = QStringLiteral("主机推来的流程没通过校验：%1").arg(strFlowErr2);
+            if (pErr) *pErr = QStringLiteral("主机推来的流程没通过校验：%1").arg(strFlowErr2);   // 回给主机的应答（i18n: skip）
             return false;
         }
         // 投到主线程。捕**值**不捕引用：本 lambda 的生存期跨到下一拍事件循环，
@@ -757,7 +758,7 @@ int main(int argc, char* argv[]) {
             // 都不进，按钮从此显示「运行中」却一帧不来，操作员会以为是相机坏了。先拦住，把真正的处置方式
             // 说出来（回编辑器修好重建失败的原因再应用一次），而不是让界面装作已经跑起来了
             if (assembler.stationNames().isEmpty()) {
-                if (pErrStart) *pErrStart = QStringLiteral("方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用");
+                if (pErrStart) *pErrStart = QCoreApplication::translate("quartz::app::main", "方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用");
                 return false;
             }
             // 20260914 ZJH HC7：链路先起、工位后起，与 assembleAndStart 里同一个理由
@@ -792,7 +793,7 @@ int main(int argc, char* argv[]) {
         dlg.setExportFn([&persist](const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile, QString* pErr, int* pRows) {
             const QString strDb = persist.dbPath();
             if (strDb.isEmpty()) {
-                if (pErr) *pErr = QStringLiteral("落盘出口没有起来：%1").arg(persist.status().strInactiveWhy);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "落盘出口没有起来：%1").arg(persist.status().strInactiveWhy);
                 return false;
             }
             return quartz::app::exportRecordsCsv(strDb, dFrom, dTo, strStation, strFile, pErr, pRows);
@@ -802,15 +803,15 @@ int main(int argc, char* argv[]) {
         if (cfgNew.toJson() == cfgOld.toJson()) return;
         QString strSaveErr;
         if (!cfgNew.save(quartz::vision::StorageConfig::defaultFilePath(), &strSaveErr)) {
-            QMessageBox::warning(pParent, QStringLiteral("存储与存图"), QStringLiteral("保存失败：%1").arg(strSaveErr));
+            QMessageBox::warning(pParent, QCoreApplication::translate("quartz::app::main", "存储与存图"), QCoreApplication::translate("quartz::app::main", "保存失败：%1").arg(strSaveErr));
             return;
         }
         quartz::foundation::Audit::record(QStringLiteral("存储设置"), cfgOld.summary(), cfgNew.summary());
         persist.applyConfig(cfgNew, true);   // 20260927 ZJH 对话框写出来的配置是可信的：清盘恢复可删
         QStringList lstLater;
-        if (cfgNew.resolvedDataRoot(Paths::root()) != cfgOld.resolvedDataRoot(Paths::root())) lstLater << QStringLiteral("数据根目录重启后生效");
-        if (cfgNew.nInFlightPerCamera != cfgOld.nInFlightPerCamera) lstLater << QStringLiteral("每相机在写张数要「应用到运行」或重启后生效");
-        window.footerHint(lstLater.isEmpty() ? QStringLiteral("存储设置已生效") : QStringLiteral("存储设置已保存；%1").arg(lstLater.join(QStringLiteral("；"))), 8000);
+        if (cfgNew.resolvedDataRoot(Paths::root()) != cfgOld.resolvedDataRoot(Paths::root())) lstLater << QCoreApplication::translate("quartz::app::main", "数据根目录重启后生效");
+        if (cfgNew.nInFlightPerCamera != cfgOld.nInFlightPerCamera) lstLater << QCoreApplication::translate("quartz::app::main", "每相机在写张数要「应用到运行」或重启后生效");
+        window.footerHint(lstLater.isEmpty() ? QCoreApplication::translate("quartz::app::main", "存储设置已生效") : QCoreApplication::translate("quartz::app::main", "存储设置已保存；%1").arg(lstLater.join(QCoreApplication::translate("quartz::app::main", "；"))), 8000);
     };
     window.setPersistStatusProvider([&persist] { return persist.status(); });
     window.setOpenStorageFn([&window, openStorageDialog] { openStorageDialog(&window); });
@@ -855,23 +856,23 @@ int main(int argc, char* argv[]) {
     // 以后这个人再登录只在底栏提醒、不再弹框（逼得太紧，现场会把口令抄在机台上，更糟）。
     // 放在组合根：只有这里同时认识用户表、它的文件路径与主窗口
     auto handleWeakPassword = [&](const QString& strUser) {
-        const QString strRemind = QStringLiteral("账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户管理里改").arg(strUser);
+        const QString strRemind = QCoreApplication::translate("quartz::app::main", "账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户管理里改").arg(strUser);
         QStringList lstLater = quartz::ui::AppSettings::weakPasswordLaterUsers();
         if (lstLater.contains(strUser)) {   // 点过「稍后」：只提醒，不弹框
             window.footerHint(strRemind, 15000);
             return;
         }
-        QMessageBox box(QMessageBox::Warning, QStringLiteral("口令太弱"),
-                        QStringLiteral("账户「%1」的口令与用户名相同。这是出厂缺省口令，谁都猜得到——"
+        QMessageBox box(QMessageBox::Warning, QCoreApplication::translate("quartz::app::main", "口令太弱"),
+                        QCoreApplication::translate("quartz::app::main", "账户「%1」的口令与用户名相同。这是出厂缺省口令，谁都猜得到——"
                                        "走开时别人可以用它改产线参数。").arg(strUser),
                         QMessageBox::NoButton, &window);
-        box.setInformativeText(QStringLiteral("现在改一个？选「稍后」则以后每次登录只在底栏提醒。"));
-        QPushButton* pNow = box.addButton(QStringLiteral("现在修改"), QMessageBox::AcceptRole);
-        QPushButton* pLater = box.addButton(QStringLiteral("稍后"), QMessageBox::RejectRole);
+        box.setInformativeText(QCoreApplication::translate("quartz::app::main", "现在改一个？选「稍后」则以后每次登录只在底栏提醒。"));
+        QPushButton* pNow = box.addButton(QCoreApplication::translate("quartz::app::main", "现在修改"), QMessageBox::AcceptRole);
+        QPushButton* pLater = box.addButton(QCoreApplication::translate("quartz::app::main", "稍后"), QMessageBox::RejectRole);
         // 20260926 ZJH P3 复查 R11：QMessageBox 会把**唯一的 RejectRole 按钮**自动当逃逸键——按 Esc、点标题栏 ×
         // 都等于点了「稍后」，这个账户从此不再弹框。另加一颗藏起来的 RejectRole 按钮显式当逃逸键：Esc / × 落到它上面，
         // 既不是「现在修改」也不是「稍后」，走下面「被关掉：只提醒，下次还问」那一支
-        QPushButton* pEscape = box.addButton(QStringLiteral("关闭"), QMessageBox::RejectRole);
+        QPushButton* pEscape = box.addButton(QCoreApplication::translate("quartz::app::main", "关闭"), QMessageBox::RejectRole);
         pEscape->hide();
         box.setEscapeButton(pEscape);
         box.setDefaultButton(pNow);
@@ -896,19 +897,19 @@ int main(int argc, char* argv[]) {
         QString strPwdErr;
         if (!userStore.setPassword(strUser, dlgPwd.password(), &strPwdErr) || !userStore.save(strUsersPath, &strPwdErr)) {
             // 内存里可能已改、盘上没改：照实说，下次启动仍是旧口令
-            QMessageBox::warning(&window, QStringLiteral("修改口令"), QStringLiteral("口令没有存下来：%1").arg(strPwdErr));
+            QMessageBox::warning(&window, QCoreApplication::translate("quartz::app::main", "修改口令"), QCoreApplication::translate("quartz::app::main", "口令没有存下来：%1").arg(strPwdErr));
             return;
         }
         // 审计不记口令本身，与用户管理「重置口令」同一写法
         quartz::foundation::Audit::record(QStringLiteral("用户/口令 %1").arg(strUser), QStringLiteral("*"), QStringLiteral("*"));
         lstLater.removeAll(strUser);
         quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
-        window.footerHint(QStringLiteral("口令已修改"), 5000);
+        window.footerHint(QCoreApplication::translate("quartz::app::main", "口令已修改"), 5000);
     };
     quartz::ui::PermGuard::instance().setElevateFn([&](quartz::ui::Capability cap) {
         bool bWeak = false;   // 20260925 ZJH B6
         const bool bOk = quartz::ui::LoginDialog::login(&window, userStore,
-                                              QStringLiteral("需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)),
+                                              QCoreApplication::translate("quartz::app::main", "需要「%1」权限，请用工程师或管理员账号登录").arg(quartz::ui::capabilityName(cap)),
                                               &bWeak);
         if (bOk && bWeak) handleWeakPassword(quartz::ui::PermGuard::instance().user());   // 登上了再说口令的事，提权照样放行
         return bOk;
@@ -916,7 +917,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &window,
                      [&window](const QString& strUser, quartz::ui::Role role) {
                          const bool bLoggedIn = (role != quartz::ui::Role::Operator);
-                         window.setUserText(strUser, quartz::ui::roleName(role), bLoggedIn);
+                         window.setUserText(strUser, quartz::ui::roleDisplayName(role), bLoggedIn);   // 20260930 ZJH P6f：顶栏上屏名；下面审计写中文原名
                          quartz::foundation::Audit::setUser(strUser);
                          quartz::foundation::Audit::record(bLoggedIn ? QStringLiteral("登录") : QStringLiteral("注销"), QString(),
                                                            QStringLiteral("%1（%2）").arg(strUser, quartz::ui::roleName(role)));
@@ -930,10 +931,13 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ③ P3：换人（注销 / 闲置降权 / 另一人登录）就关掉「试跑真发」——它是打开它的那个人在那一刻的决定。
     // 审计记在「系统（真发复位）」名下、原因里带新登录的人（此刻 Audit 的当前用户已是新的那位，见上面第一条连接）
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
-                     [&editor](const QString& strUser, quartz::ui::Role) { editor.resetTrialSend(QStringLiteral("换人：%1 登录").arg(strUser)); });
+                     [&editor](const QString& strUser, quartz::ui::Role) {
+                         editor.resetTrialSend(QStringLiteral("换人：%1 登录").arg(strUser),   // 进审计（i18n: skip）
+                                               QCoreApplication::translate("quartz::app::main", "换人：%1 登录").arg(strUser));
+                     });
     // 20260927 ZJH ③ P3：退出调机态就关掉「试跑真发」（生产态看不到编辑器，开关留着就是个没人看得见的待发状态）
     QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &editor, [&editor](quartz::ui::AppMode::Mode mode) {
-        if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"));
+        if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"), QCoreApplication::translate("quartz::app::main", "退出调机"));   // 第一个进审计（i18n: skip）
     });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
@@ -1078,7 +1082,7 @@ int main(int argc, char* argv[]) {
     // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
     // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
-        editor.resetTrialSend(QStringLiteral("程序退出"));   // 20260927 ZJH ③ P3：先关「试跑真发」（留痕要赶在日志停掉之前）
+        editor.resetTrialSend(QStringLiteral("程序退出"), QCoreApplication::translate("quartz::app::main", "程序退出"));   // 20260927 ZJH ③ P3：先关「试跑真发」（留痕要赶在日志停掉之前）；第一个进审计（i18n: skip）
         // 20260922 ZJH 窗口收敛第③步：编辑器已经不是窗口了（部件归运行画面摆），close() 对它没有意义。
         // 改成显式调 requestClose()——草稿脏就问三选一、欠重建说一句、脏了存盘，一件不少。
         // 返回值这里**有意丢弃**：主窗口已经在关了，此刻没有"中止关闭"这条路可走
@@ -1143,14 +1147,14 @@ int main(int argc, char* argv[]) {
             const QuartzCameraVTable* pVt = camHost.vtableOf(strBrand);
             if (!pVt) continue;
             quartz::vision::CameraSpec spec;
-            spec.strName = QStringLiteral("枚举");
+            spec.strName = QStringLiteral("枚举");   // 20260930 ZJH P6f：看门狗 / 采集线程的名字（键），照旧中文（i18n: skip）
             spec.strBrand = strBrand;
             quartz::vision::PluginCamera cam(pVt, spec);   // 只为调它的 enumerate：插件枚举不需要打开相机（插件 DLL 常驻、绝不卸载）
             vecAll += cam.enumerate();
         }
         // 20260929 ZJH M9 C5：通用 GenICam（GenICamTL 接口）——接口没装时它自己返回空、不碰 HALCON
         quartz::vision::CameraSpec gspec;
-        gspec.strName = QStringLiteral("枚举");
+        gspec.strName = QStringLiteral("枚举");   // 看门狗 / 采集线程的名字（键）（i18n: skip）
         gspec.strBrand = QStringLiteral("GenICam");
         quartz::vision::HalconAcqCamera gcam(gspec);
         vecAll += gcam.enumerate();
@@ -1259,7 +1263,7 @@ int main(int argc, char* argv[]) {
         [&solution, &assembler](QString* pErr) {
             quartz::ui::TrialLiveHandle handle;   // 空 = 没打开
             if (assembler.started()) {            // 编辑器那边查过一次，这里再核：试跑池与产线池不能同时连着同一台 PLC
-                if (pErr) *pErr = QStringLiteral("产线正在运行：先停线");
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "产线正在运行：先停线");
                 return handle;
             }
             const std::shared_ptr<quartz::comm::CommPool> pPool = quartz::app::openTrialLivePool(solution.comm, pErr);
@@ -1269,6 +1273,11 @@ int main(int argc, char* argv[]) {
             handle.fnStatus = [wpPool](bool* pbAllConnected) {
                 const std::shared_ptr<quartz::comm::CommPool> pAlive = wpPool.lock();
                 return pAlive ? quartz::app::trialLivePoolStatus(*pAlive, pbAllConnected) : QString();
+            };
+            // 20260930 ZJH P6f：同一句的中文原文，编辑器写审计时用（裁定 P6-g）
+            handle.fnStatusAudit = [wpPool] {
+                const std::shared_ptr<quartz::comm::CommPool> pAlive = wpPool.lock();
+                return pAlive ? quartz::app::trialLivePoolStatus(*pAlive, nullptr, true) : QString();
             };
             return handle;
         },
@@ -1304,12 +1313,12 @@ int main(int argc, char* argv[]) {
             // 20260914 ZJH 工位的第一台相机就是它的取图来源（build() 里 setTriggerFn 也是认 first()，口径一致）
             const quartz::vision::StationDef* pDef = solution.station(strStation);
             if (!pDef || pDef->lstCameras.isEmpty()) {
-                if (pErrPv) *pErrPv = QStringLiteral("工位「%1」没有配相机").arg(strStation);
+                if (pErrPv) *pErrPv = QCoreApplication::translate("quartz::app::main", "工位「%1」没有配相机").arg(strStation);
                 return false;
             }
             const QString strCam = pDef->lstCameras.first();
             if (!assembler.camera(strCam)) {
-                if (pErrPv) *pErrPv = QStringLiteral("相机「%1」尚未装配").arg(strCam);
+                if (pErrPv) *pErrPv = QCoreApplication::translate("quartz::app::main", "相机「%1」尚未装配").arg(strCam);
                 return false;
             }
             // 20260929 ZJH M9 C4：改走装配层的 beginPreview / endPreview（设备窗口的预览也用它）。原来在这里直接摆弄相机：
@@ -1318,7 +1327,7 @@ int main(int argc, char* argv[]) {
             if (bEnter) {
                 QString strPv;
                 if (!assembler.beginPreview(strCam, [&previewBridge](const quartz::abi::FramePtr& pFrame) { previewBridge.postFrame(pFrame); }, &strPv)) {
-                    if (pErrPv) *pErrPv = QStringLiteral("相机「%1」进预览失败：%2").arg(strCam, strPv);
+                    if (pErrPv) *pErrPv = QCoreApplication::translate("quartz::app::main", "相机「%1」进预览失败：%2").arg(strCam, strPv);
                     return false;
                 }
                 return true;
@@ -1328,7 +1337,7 @@ int main(int argc, char* argv[]) {
             if (!assembler.endPreview(strCam, &strBack)) {
                 // 20260914 ZJH 还不回去是要紧的事：那台相机此刻既不预览也不检测，工位等于哑了。
                 // 如实报上去，运行画面会把模式**留在预览**而不是假装已经回到实时（见 applyViewMode）
-                if (pErrPv) *pErrPv = QStringLiteral("相机「%1」恢复检测失败：%2").arg(strCam, strBack);
+                if (pErrPv) *pErrPv = QCoreApplication::translate("quartz::app::main", "相机「%1」恢复检测失败：%2").arg(strCam, strBack);
                 return false;
             }
             return true;
@@ -1363,7 +1372,7 @@ int main(int argc, char* argv[]) {
     // 否则会把换型之后用户起的第一批吞掉
     // 20260927 ZJH ③ P3：换型就关掉「试跑真发」（试跑池是按旧方案的 comm 段建的）。产线重新起来时启动前钩子也会关，
     // 这里多挂一次是为了产线原本停着、换型不拉起产线的情形
-    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型")); });
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型"), QCoreApplication::translate("quartz::app::main", "换型")); });   // 第一个进审计（i18n: skip）
     // 20260929 ZJH M9 C4b：换型后设备窗口开着就按新方案刷新（相机对象已重建，原来的预览也已结束）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &deviceWin, [&deviceWin] { if (deviceWin.isVisible()) deviceWin.refresh(); });
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
@@ -1393,10 +1402,11 @@ int main(int argc, char* argv[]) {
         if (!lstFailed.isEmpty()) {
             // 20260922 ZJH 推失败**必须摆到界面上**：那一站还在按旧配方跑，而操作员以为整条线都换过去了。
             // 这是最需要人知道的一种局面——比换型本身失败还危险，因为它看起来是成功的
-            const QString strMsg = QStringLiteral("这些工位没能换配方，仍在按旧配方跑：%1")
-                                       .arg(lstFailed.join(QStringLiteral("、")));
-            QZ_LOGW("换型", strMsg);
-            QMessageBox::warning(&window, QStringLiteral("换型未完全生效"), strMsg);
+            // 20260930 ZJH P6f：日志一句中文、弹框一句界面语言（裁定 P6-j）
+            QZ_LOGW("换型", QStringLiteral("这些工位没能换配方，仍在按旧配方跑：%1").arg(lstFailed.join(QStringLiteral("、"))));
+            const QString strMsg = QCoreApplication::translate("quartz::app::main", "这些工位没能换配方，仍在按旧配方跑：%1")
+                                       .arg(lstFailed.join(QCoreApplication::translate("quartz::app::main", "、")));
+            QMessageBox::warning(&window, QCoreApplication::translate("quartz::app::main", "换型未完全生效"), strMsg);
         }
     });
     QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&] {   // 20260915 ZJH 第三刀起还要读 solution 的工位表
@@ -1464,11 +1474,11 @@ int main(int argc, char* argv[]) {
     // 之后每条审计静默丢弃。不拦启动（产线照样能跑），也不用模态框（无人值守自启时会把启动卡在事件循环之前），弹非模态提示
     if (!bLoggerOk || !Logger::instance().auditHealthy()) {
         const QString strWhy = !bLoggerOk
-                                   ? QStringLiteral("日志没有启动（%1）：本次运行不留日志与审计。").arg(strLoggerErr)
-                                   : QStringLiteral("审计文件 %1 写不进去（目录不可写、磁盘满或被别的程序占用）：本次操作可能不留审计。")
+                                   ? QCoreApplication::translate("quartz::app::main", "日志没有启动（%1）：本次运行不留日志与审计。").arg(strLoggerErr)
+                                   : QCoreApplication::translate("quartz::app::main", "审计文件 %1 写不进去（目录不可写、磁盘满或被别的程序占用）：本次操作可能不留审计。")
                                          .arg(Paths::logs() + QStringLiteral("/audit.log"));
         auto* pBox = new QMessageBox(QMessageBox::Warning, QStringLiteral("Quartz"),
-                                     strWhy + QStringLiteral("\n\n审计恢复之前「试跑真发」打不开。"), QMessageBox::Ok, &window);
+                                     strWhy + QCoreApplication::translate("quartz::app::main", "\n\n审计恢复之前「试跑真发」打不开。"), QMessageBox::Ok, &window);
         pBox->setAttribute(Qt::WA_DeleteOnClose);
         pBox->setModal(false);
         pBox->show();

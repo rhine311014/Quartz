@@ -26,12 +26,25 @@ TS_FILE = os.path.join(ROOT, "resources", "i18n", "quartz_en.ts")
 QT_BIN = os.environ.get("QT_BIN", "E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin")
 # lupdate 扫的目录（界面、应用、适配层、权限；报错原因那一段再加内核 / 通信 / 主从 / 相机 / 检测工具）
 SCAN_DIRS = ["src/09界面", "src/10应用", "src/07适配层", "src/08权限"]
-# check 的缺省范围：已经迁过的块（P6b 起逐块加进来）
-CHECK_DEFAULT = ["src/09界面/系统页/SettingsDialog.cpp", "src/09界面/运行画面", "src/09界面/节点设置", "src/09界面/编辑器", "src/09界面/主题", "src/09界面/工具目录", "src/09界面/图集", "src/09界面/布局", "src/09界面/设置导航", "src/09界面/统计", "src/09界面/图像视图"]
+# check 的缺省范围：已经迁过的块（P6b 起逐块加进来；P6f 起就是 lupdate 扫的全部目录）
+CHECK_DEFAULT = SCAN_DIRS   # 20260930 ZJH P6f：界面 / 应用 / 适配层 / 权限整块迁完（无头 / 评测那几个文件按 SKIP_PATHS 不查）
 
 WRAP_CALLS = {"tr", "translate", "QT_TR_NOOP", "QT_TRANSLATE_NOOP", "QT_TR_N_NOOP", "QT_TRANSLATE_N_NOOP", "qtTrId", "trTool"}
-SKIP_CALLS = {"QZ_LOGI", "QZ_LOGW", "QZ_LOGE", "QZ_LOGD", "qDebug", "qInfo", "qWarning", "qCritical", "qFatal", "Q_ASSERT_X", "static_assert"}
-SKIP_SUFFIXES = ("Audit::record",)   # 审计照旧中文（裁定 P6-g）
+SKIP_CALLS = {"QZ_LOGI", "QZ_LOGW", "QZ_LOGE", "QZ_LOGD", "QZ_LOGF", "QZ_LOGT", "QZ_LOG", "qDebug", "qInfo", "qWarning", "qCritical", "qFatal",
+              "Q_ASSERT_X", "static_assert"}
+SKIP_SUFFIXES = ("Audit::record", "Audit::setUser")   # 审计照旧中文（裁定 P6-g）：审计记录与审计的执行人
+# 20260930 ZJH P6f：整个文件不迁的——只在无头 / 评测 / 长跑 / 命令行里跑，那几条路不装译文（写的是给脚本与闸门读的标准输出）
+SKIP_PATHS = ("src/10应用/CommandLine.cpp", "src/10应用/HeadlessRunner.cpp", "src/10应用/SoakVerdict.cpp", "src/10应用/评测/")
+
+
+def skipped_path(path):
+    try:
+        rel = os.path.relpath(path, ROOT).replace("\\", "/")
+    except ValueError:   # 不在同一个盘（自检的临时文件在系统盘）：不是仓库里的文件
+        return False
+    return any(rel == s or (s.endswith("/") and rel.startswith(s)) for s in SKIP_PATHS)
+
+
 SKIP_MARK = "i18n: skip"             # 行尾标记：这一行的中文是数据（键、与数据比对的字），不是界面文字
 SKIP_LINE_WORDS = ("ScopedAuditActor",)   # 这些词所在的行整行跳过：审计的执行人（声明式，调用链上看不到它的名字）
 
@@ -175,6 +188,8 @@ def iter_sources(paths):
 def cmd_check(paths):
     total = 0
     for path in iter_sources(paths or CHECK_DEFAULT):
+        if skipped_path(path):
+            continue
         bad = check_file(path)
         if not bad:
             continue
@@ -274,6 +289,9 @@ def block_owners(text):
 
 def cmd_wrap(path, ctx):
     ap = os.path.join(ROOT, path) if not os.path.isabs(path) else path
+    if skipped_path(ap):
+        out("%s：整个文件不迁（SKIP_PATHS），包 0 处" % os.path.relpath(ap, ROOT))
+        return 0
     raw = io.open(ap, "rb").read()
     bom = raw[:3] == b"\xef\xbb\xbf"
     text = raw.decode("utf-8-sig")
@@ -309,8 +327,10 @@ def cmd_wrap(path, ctx):
             edits.append((pos, "QStringLiteral(", 'QCoreApplication::translate("%s", ' % ctx))
     for pos, old, new in sorted(edits, reverse=True):
         text = text[:pos] + new + text[pos + len(old):]
-    # 用了 translate 却没带 <QCoreApplication>：补在最后一个 #include 之后（头文件里的内联函数也要）
-    if "QCoreApplication::translate" in text and not re.search(r"#include\s*<QCoreApplication>", text):
+    # 用了 translate 却没带 <QCoreApplication>：补在最后一个 #include 之后（头文件里的内联函数也要）。
+    # 20260930 ZJH P6f：只认代码里的调用——注释里提到 QCoreApplication::translate 的文件（I18n.h）曾被白补一行
+    code = re.sub(r"/\*.*?\*/", "", re.sub(r"//[^\n]*", "", text), flags=re.S)
+    if "QCoreApplication::translate(" in code and not re.search(r"#include\s*<QCoreApplication>", text):
         incs = list(re.finditer(r"^#include[^\n]*\n", text, re.M))
         at = incs[-1].end() if incs else 0
         text = text[:at] + "#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）\n" + text[at:]
@@ -342,6 +362,8 @@ def cmd_selftest():
         ("int n = 1'000; auto s = tr(\"数字分隔符之后\");", "wrapped"),
         ('setText(tr("第 %1 条").arg(QStringLiteral("里面没包")));', "bare"),
         ('const ScopedAuditActor actor(QStringLiteral("系统"));', "skipped"),
+        ('QZ_LOGF("x", QStringLiteral("致命日志"));', "skipped"),
+        ('foundation::Audit::setUser(QStringLiteral("系统"));', "skipped"),
     ]
     ok = True
     for src, want in cases:

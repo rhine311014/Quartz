@@ -16,6 +16,7 @@
 #include <QThread>
 #include <limits>       // 20260913 ZJH HC1-T4：问不出物理内存时用 numeric_limits::max() 表示「不设闸门」
 #include <algorithm>        // 20260905 ZJH 终审修复波（I4）：原来的 std::max（插件路径池块数取较大者）已删，
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
                             // 现存唯一用途是 startAll() 里 std::min<qsizetype>（Sim 相机只发触发序列第一条）
 
 namespace quartz::app {
@@ -116,7 +117,7 @@ QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(visio
 
 QString SolutionAssembler::cameraNotFound(const QString& strCamera) {
     // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ③：startCameraLocked()/restartCamera() 共用同一份文案
-    return QStringLiteral("相机 %1 不存在").arg(strCamera);
+    return QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 不存在").arg(strCamera);
 }
 
 void SolutionAssembler::resetContainers() {
@@ -161,11 +162,11 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         comm::CommConfig commCfg;
         QString strCommErr;
         if (!comm::CommConfig::fromJson(solution.comm, &commCfg, &strCommErr)) {
-            if (pErr) *pErr = QStringLiteral("方案 comm 段有误：%1").arg(strCommErr);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "方案 comm 段有误：%1").arg(strCommErr);
             return false;
         }
         if (!m_commPool.build(commCfg, &strCommErr)) {
-            if (pErr) *pErr = QStringLiteral("通信通道建立失败：%1").arg(strCommErr);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "通信通道建立失败：%1").arg(strCommErr);
             return false;
         }
     }
@@ -186,7 +187,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // 那一跳（CommTrigger）属于 M4-T4，尚未落地。仍然拒绝，只是把原因说准——
             // 原文案「要 S3 的通信层」现在会误导人以为通信没做
             if (pErr) {
-                *pErr = QStringLiteral("工位 %1：Comm 触发要通信触发器（M4-T4），本切片只做到通道与读写算子")
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：Comm 触发要通信触发器（M4-T4），本切片只做到通道与读写算子")
                             .arg(def.strName);
             }
             return false;
@@ -196,11 +197,11 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         if (def.trigger == TriggerMode::Io) {
             IoDevice* pIo = ioDevice(def.strIoDevice);
             if (!pIo) {
-                if (pErr) *pErr = QStringLiteral("工位 %1：IO 触发指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strIoDevice);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：IO 触发指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strIoDevice);
                 return false;
             }
             if (def.nIoLine >= pIo->inputCount()) {
-                if (pErr) *pErr = QStringLiteral("工位 %1：IO 输入线 %2 超出 IO 设备 %3 的输入路数 %4").arg(def.strName).arg(def.nIoLine).arg(def.strIoDevice).arg(pIo->inputCount());
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：IO 输入线 %2 超出 IO 设备 %3 的输入路数 %4").arg(def.strName).arg(def.nIoLine).arg(def.strIoDevice).arg(pIo->inputCount());
                 return false;
             }
             m_mapIoTriggers[qMakePair(def.strIoDevice, def.nIoLine)].push_back({pRunner.get(), def.strIoEdge == QStringLiteral("RisingEdge")});
@@ -208,12 +209,12 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         if (!def.strOutputDevice.isEmpty()) {
             IoDevice* pOut = ioDevice(def.strOutputDevice);
             if (!pOut) {
-                if (pErr) *pErr = QStringLiteral("工位 %1：结果信号指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strOutputDevice);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：结果信号指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strOutputDevice);
                 return false;
             }
             for (const int nLine : {def.nOkLine, def.nNgLine}) {
                 if (nLine >= pOut->outputCount()) {
-                    if (pErr) *pErr = QStringLiteral("工位 %1：结果信号输出 %2 超出 IO 设备 %3 的输出路数 %4").arg(def.strName).arg(nLine).arg(def.strOutputDevice).arg(pOut->outputCount());
+                    if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：结果信号输出 %2 超出 IO 设备 %3 的输出路数 %4").arg(def.strName).arg(nLine).arg(def.strOutputDevice).arg(pOut->outputCount());
                     return false;
                 }
             }
@@ -221,11 +222,11 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         // 20260929 ZJH M9 C6c：多帧采集——只许等外部触发的相机来源工位；光源设备与通道要在；步间改参走钩子（相机控制锁里、不记副本）
         if (!def.vecCaptureSteps.isEmpty()) {
             if (!waitsForTrigger(def.trigger)) {
-                if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）").arg(def.strName);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）").arg(def.strName);
                 return false;
             }
             if (frameSourceOf(def).kind != FrameSourceKind::Camera || def.lstCameras.isEmpty()) {
-                if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集要相机来源（文件 / 文件夹来源没有相机可逐帧改参）").arg(def.strName);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：多帧采集要相机来源（文件 / 文件夹来源没有相机可逐帧改参）").arg(def.strName);
                 return false;
             }
             for (const CaptureStep& step : def.vecCaptureSteps) {
@@ -235,11 +236,11 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     const int nChannel = it.key().mid(nColon + 1).toInt();
                     IoDevice* pLight = ioDevice(strDev);
                     if (!pLight) {
-                        if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集的光源设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, strDev);
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：多帧采集的光源设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, strDev);
                         return false;
                     }
                     if (nChannel >= pLight->lightCount()) {
-                        if (pErr) *pErr = QStringLiteral("工位 %1：多帧采集的光源通道 %2 超出设备 %3 的通道数 %4").arg(def.strName).arg(nChannel).arg(strDev).arg(pLight->lightCount());
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：多帧采集的光源通道 %2 超出设备 %3 的通道数 %4").arg(def.strName).arg(nChannel).arg(strDev).arg(pLight->lightCount());
                         return false;
                     }
                 }
@@ -262,7 +263,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // 排查方向还会被引到相机接线上去，正是 spec §2 原则 3 最忌讳的那种失效（同终审 I6 拒绝共用相机
             // 触发模式冲突的同一条道理：装配器是唯一看得见全局的地方，检测成本只是一个 if）
             if (def.trigger == TriggerMode::Hardware) {
-                if (pErr) *pErr = QStringLiteral("工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发").arg(def.strName);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发").arg(def.strName);
                 return false;
             }
             // 20260909 ZJH 不建相机、不进 m_mapFanout、不计 nConsumers（见下方消费工位计数处的同款判据）：
@@ -297,7 +298,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             CameraSpec spec;
             QString strSpecErr;
             if (!CameraSpec::fromJson(strCam, camJson, &spec, &strSpecErr)) {
-                if (pErr) *pErr = QStringLiteral("相机 %1 解析失败：%2").arg(strCam, strSpecErr);
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 解析失败：%2").arg(strCam, strSpecErr);
                 return false;
             }
             if (!m_mapCameras.count(strCam)) {
@@ -367,7 +368,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     cfg.nPoolBlocks += nCaptureHold;   // 20260929 ZJH M9 C6c：多帧采集收齐前在手的帧（硬需求，见帧账）
                     auto pCam = std::make_unique<SimCamera>(cfg);
                     QString strErr;
-                    if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
+                    if (!pCam->open(strCam, &strErr)) { if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 打不开：%2").arg(strCam, strErr); return false; }
                     m_mapCameras[strCam] = std::move(pCam);
                 } else {
                     // 20260904 ZJH Task 6 插件路径（S2）：按 spec.strBrand 问宿主要函数表，找不到就直接失败——
@@ -377,12 +378,12 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                         // 20260905 ZJH 终审修复波（M5/⑲）：原报文「未加载相机插件宿主」不点名是哪台相机、
                         // 哪个品牌撞上的——多相机方案里现场看到这句话得自己去反查是哪一行 cameras 配置引发的。
                         // 补齐两处点名，与下面「找不到品牌」分支的报文风格一致
-                        if (pErr) *pErr = QStringLiteral("相机 %1（品牌 %2）需要相机插件，但未加载相机插件宿主").arg(strCam, spec.strBrand);
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1（品牌 %2）需要相机插件，但未加载相机插件宿主").arg(strCam, spec.strBrand);
                         return false;
                     }
                     const QuartzCameraVTable* pVt = spec.isGenICam() ? nullptr : m_pCamHost->vtableOf(spec.strBrand);
                     if (!spec.isGenICam() && !pVt) {
-                        if (pErr) *pErr = QStringLiteral("找不到品牌 %1 的相机插件，已加载的品牌：%2")
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "找不到品牌 %1 的相机插件，已加载的品牌：%2")
                                               .arg(spec.strBrand, m_pCamHost->brands().join(QStringLiteral(", ")));
                         return false;
                     }
@@ -417,7 +418,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     if (spec.isGenICam()) pCam = std::make_unique<HalconAcqCamera>(spec);
                     else pCam = std::make_unique<PluginCamera>(pVt, spec);
                     QString strErr;
-                    if (!pCam->open(spec.strSerial, &strErr)) { if (pErr) *pErr = QStringLiteral("相机 %1 打不开：%2").arg(strCam, strErr); return false; }
+                    if (!pCam->open(spec.strSerial, &strErr)) { if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 打不开：%2").arg(strCam, strErr); return false; }
                     m_mapCameras[strCam] = std::move(pCam);
                 }
                 // 20260905 ZJH S2-b：与 m_mapCameras 同步建一条运行期状态记录——走到这里 spec 已经是最终值
@@ -434,7 +435,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     const quint64 nCamBytes = static_cast<quint64>(stPool.nBlockBytes) * static_cast<quint64>(stPool.nTotal);
                     nPoolBytesTotal += nCamBytes;
                     if (nPoolBytesTotal > m_nMemoryBudgetBytes) {
-                        if (pErr) *pErr = QStringLiteral(
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", 
                                               "相机 %1 的像素池越过内存闸门：本台 %2 MB（%3 块 × %4 字节），累计 %5 MB，闸门 %6 MB。"
                                               "调小该相机的 poolBlocks 或工位的队列容量，或提高闸门（环境变量 QUARTZ_MEM_BUDGET_MB）")
                                               .arg(strCam)
@@ -462,7 +463,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                         // 采集侧一定会借不到块，当场失败、不自动补足——自动补足会让一个配错的方案悄悄
                         // 吃掉几个 GB，而现场要到内存告急时才发现。在装配期说「差多少块」，
                         // 远好过让相机在凌晨三点开始丢帧
-                        if (pErr) *pErr = QStringLiteral("相机 %1 的池块不够分给所有持帧方：%2。"
+                        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的池块不够分给所有持帧方：%2。"
                                                          "调大该相机的 poolBlocks，或调小工位队列容量 / 出口队列容量")
                                               .arg(strCam, poolPlan.report());
                         return false;
@@ -522,7 +523,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // 不是「0 与 2」。工位名从扇出条目里的运行实例反查，两边都点名，用户一眼知道改哪两处
             const StationDef& defFirst = vecTargets.front().pRunner->def();
             const StationDef& defOther = vecTargets[i].pRunner->def();
-            if (pErr) *pErr = QStringLiteral("相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5），v1 不支持")
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5），v1 不支持")
                                   .arg(strCam, defFirst.strName, QLatin1String(triggerModeName(defFirst.trigger)),
                                        defOther.strName, QLatin1String(triggerModeName(defOther.trigger)));
             return false;
@@ -533,7 +534,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         if (vecTargets.size() < 2) continue;
         for (const FanoutTarget& target : vecTargets) {
             if (target.pRunner->def().vecCaptureSteps.isEmpty()) continue;
-            if (pErr) *pErr = QStringLiteral("相机 %1 被多帧采集的工位 %2 用着，不能再给别的工位（逐帧改参会搅乱它们）").arg(strCam, target.pRunner->def().strName);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 被多帧采集的工位 %2 用着，不能再给别的工位（逐帧改参会搅乱它们）").arg(strCam, target.pRunner->def().strName);
             return false;
         }
     }
@@ -619,7 +620,7 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
                 QZ_LOGW("Assembler", QStringLiteral("相机 %1 写触发延时 %2 µs 失败（跳过）：%3").arg(strCamera, vecTrigSeq[i].second, strTrigErr));
                 continue;
             }
-            if (pErr) *pErr = QStringLiteral("相机 %1 下发触发特征 %2 失败：%3").arg(strCamera, vecTrigSeq[i].first, strTrigErr);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 下发触发特征 %2 失败：%3").arg(strCamera, vecTrigSeq[i].first, strTrigErr);
             return false;
         }
     }
@@ -661,7 +662,7 @@ bool SolutionAssembler::startAll(QString* pErr) {
         if (!pRunner) {
             // 20260909 ZJH 理论到不了：build() 里每建一个节拍器都紧接着把同名工位 push 进 m_vecRunners。
             // 防御性分支——真发生了说明两张表已经不同步，此刻推帧无处可去，宁可启动失败也不要静默地不出帧
-            if (pErr) *pErr = QStringLiteral("工位 %1 有节拍器却没有运行实例").arg(kv.first);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1 有节拍器却没有运行实例").arg(kv.first);
             stopAll();
             return false;
         }
@@ -1033,7 +1034,7 @@ bool SolutionAssembler::applyCaptureStep(const QString& strCamera, const Capture
     for (auto l = step.mapLights.constBegin(); l != step.mapLights.constEnd(); ++l) {
         const int nColon = l.key().lastIndexOf(QLatin1Char(':'));
         IoDevice* pLight = ioDevice(l.key().left(nColon));   // 装配期已查过在不在
-        if (!pLight) { if (pErr) *pErr = QStringLiteral("光源设备 %1 没装配").arg(l.key().left(nColon)); return false; }
+        if (!pLight) { if (pErr) *pErr = QStringLiteral("光源设备 %1 没装配").arg(l.key().left(nColon)); return false; }   // 20260930 ZJH P6f：只进日志（StationRunner 的 QZ_LOGW）（i18n: skip）
         if (!pLight->setLight(l.key().mid(nColon + 1).toInt(), l.value(), pErr)) return false;
     }
     return true;
@@ -1065,12 +1066,12 @@ bool SolutionAssembler::buildIoDevices(const Solution& solution, QString* pErr) 
         const QString strBrand = d.value(QStringLiteral("brand")).toString();
         const QString strDevice = d.value(QStringLiteral("device")).toString();
         if (!m_pIoHost) {
-            if (pErr) *pErr = QStringLiteral("IO 设备 %1（品牌 %2）需要 IO 插件，但未加载 IO 插件宿主").arg(it.key(), strBrand);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "IO 设备 %1（品牌 %2）需要 IO 插件，但未加载 IO 插件宿主").arg(it.key(), strBrand);
             return false;
         }
         const QuartzIoVTable* pVt = m_pIoHost->vtableOf(strBrand);
         if (!pVt) {
-            if (pErr) *pErr = QStringLiteral("找不到品牌 %1 的 IO 插件（IO 设备 %2），已加载的品牌：%3").arg(strBrand, it.key(), m_pIoHost->brands().join(QStringLiteral(", ")));
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "找不到品牌 %1 的 IO 插件（IO 设备 %2），已加载的品牌：%3").arg(strBrand, it.key(), m_pIoHost->brands().join(QStringLiteral(", ")));
             return false;
         }
         auto pDev = std::make_unique<IoDevice>(pVt, it.key());
@@ -1081,18 +1082,18 @@ bool SolutionAssembler::buildIoDevices(const Solution& solution, QString* pErr) 
     TowerLightConfig tower;
     QString strTowerErr;
     if (!TowerLightConfig::fromJson(solution.io.value(QStringLiteral("tower")).toObject(), &tower, &strTowerErr)) {
-        if (pErr) *pErr = QStringLiteral("方案 io.tower 有误：%1").arg(strTowerErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "方案 io.tower 有误：%1").arg(strTowerErr);
         return false;
     }
     if (tower.strDevice.isEmpty()) return true;   // 没配塔灯
     IoDevice* pDev = ioDevice(tower.strDevice);
     if (!pDev) {
-        if (pErr) *pErr = QStringLiteral("塔灯指的 IO 设备 %1 没装配（方案 io.devices 里没有）").arg(tower.strDevice);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "塔灯指的 IO 设备 %1 没装配（方案 io.devices 里没有）").arg(tower.strDevice);
         return false;
     }
     for (const int nLine : {tower.nGreen, tower.nYellow, tower.nRed, tower.nBuzzer}) {
         if (nLine >= pDev->outputCount()) {
-            if (pErr) *pErr = QStringLiteral("塔灯输出 %1 超出 IO 设备 %2 的输出路数 %3").arg(nLine).arg(tower.strDevice).arg(pDev->outputCount());
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "塔灯输出 %1 超出 IO 设备 %2 的输出路数 %3").arg(nLine).arg(tower.strDevice).arg(pDev->outputCount());
             return false;
         }
     }
@@ -1173,11 +1174,11 @@ bool SolutionAssembler::isTriggerFeature(const QString& strKey) {
 
 bool SolutionAssembler::setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr) {
     if (isTriggerFeature(strKey)) {
-        if (pErr) *pErr = QStringLiteral("「%1」是触发参数，归工位的触发配置管（设备窗口「工位」页），这里不直写").arg(strKey);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "「%1」是触发参数，归工位的触发配置管（设备窗口「工位」页），这里不直写").arg(strKey);
         return false;
     }
     if (isStructuralFeature(strKey)) {
-        if (pErr) *pErr = QStringLiteral("「%1」是结构参数（改负载大小或成像区域），要保存到方案后重建相机才能生效").arg(strKey);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "「%1」是结构参数（改负载大小或成像区域），要保存到方案后重建相机才能生效").arg(strKey);
         return false;
     }
     QMutexLocker lock(&m_cameraCtrlMutex);   // 与断线重连（restartCamera）、起停互斥：ICamera 的控制调用必须串行
@@ -1188,7 +1189,7 @@ bool SolutionAssembler::setCameraFeature(const QString& strCamera, const QString
     }
     QString strCamErr;
     if (!it->second->setFeature(strKey, strValue, &strCamErr)) {
-        if (pErr) *pErr = QStringLiteral("相机 %1 写 %2=%3 失败：%4").arg(strCamera, strKey, strValue, strCamErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 写 %2=%3 失败：%4").arg(strCamera, strKey, strValue, strCamErr);
         return false;
     }
     it->second->rememberFeature(strKey, strValue);   // 相机自己的副本：断线重连 open 时照它重放
@@ -1230,7 +1231,7 @@ bool SolutionAssembler::startPreviewLocked(const QString& strCamera, QString* pE
     const PreviewFrameFn fnFrame = itFn->second;
     QString strFeat;
     if (!pCam->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("Off"), &strFeat)) {
-        if (pErr) *pErr = QStringLiteral("相机 %1 关不掉触发：%2").arg(strCamera, strFeat);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 关不掉触发：%2").arg(strCamera, strFeat);
         return false;
     }
     return pCam->startGrab([pCam, strCamera, fnFrame](const RawFrame& raw) {
@@ -1242,7 +1243,7 @@ bool SolutionAssembler::startPreviewLocked(const QString& strCamera, QString* pE
 
 bool SolutionAssembler::beginPreview(const QString& strCamera, PreviewFrameFn fnFrame, QString* pErr) {
     if (!fnFrame) {
-        if (pErr) *pErr = QStringLiteral("预览回调为空");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "预览回调为空");
         return false;
     }
     QMutexLocker lock(&m_cameraCtrlMutex);
@@ -1252,7 +1253,7 @@ bool SolutionAssembler::beginPreview(const QString& strCamera, PreviewFrameFn fn
     }
     // 20260929 ZJH M9 C4b：已在预览就拒绝——运行画面与设备窗口各有一个预览入口，后开的会把先开的回调顶掉，先开的那边就再也收不到帧
     if (m_mapPreview.count(strCamera) > 0) {
-        if (pErr) *pErr = QStringLiteral("相机 %1 已在预览中（运行画面或设备窗口里开着），先在那边停掉").arg(strCamera);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 已在预览中（运行画面或设备窗口里开着），先在那边停掉").arg(strCamera);
         return false;
     }
     stopCameraLocked(strCamera);                    // 先摘下检测取流：不摘就是两个回调抢同一路流

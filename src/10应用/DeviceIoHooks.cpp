@@ -2,6 +2,7 @@
 #include "Audit.h"               // 手动写入记审计（旧 → 新）
 #include "IoDevice.h"
 #include "SolutionAssembler.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::app {
 
@@ -9,7 +10,7 @@ namespace {
 // 20260929 ZJH 装配层里按名字现取设备；没有就说清原因（方案改了还没重建、或设备打不开）
 vision::IoDevice* deviceOf(SolutionAssembler* pAssembler, const QString& strDev, QString* pErr) {
     vision::IoDevice* pDev = pAssembler ? pAssembler->ioDevice(strDev) : nullptr;
-    if (!pDev && pErr) *pErr = QStringLiteral("装配层里没有这台设备（方案改了还没重建，或设备打不开）");
+    if (!pDev && pErr) *pErr = QCoreApplication::translate("quartz::app::DeviceIoHooks", "装配层里没有这台设备（方案改了还没重建，或设备打不开）");
     return pDev;
 }
 }

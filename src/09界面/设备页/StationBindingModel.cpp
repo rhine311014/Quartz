@@ -2,6 +2,7 @@
 #include "StationFrameSource.h"
 
 #include <QJsonObject>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -47,13 +48,13 @@ QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution) {
 
 QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindingRow>& rows, int* pnChanged) {
     if (pnChanged) *pnChanged = 0;
-    if (!pSolution) return QStringLiteral("方案为空");
+    if (!pSolution) return QCoreApplication::translate("quartz::ui::StationBindingModel", "方案为空");
     // ① 在副本上直接改字段（不走写回接口：那会在副本上也记一遍审计）、预检；有问题不动真方案
     vision::Solution copy = *pSolution;
     for (const StationBindingRow& row : rows) {
         if (row.bRemote) continue;                                   // 从机工位：本机不装配，只读
         vision::StationDef* pDef = copy.station(row.strStation);
-        if (!pDef) return QStringLiteral("工位不存在：%1").arg(row.strStation);
+        if (!pDef) return QCoreApplication::translate("quartz::ui::StationBindingModel", "工位不存在：%1").arg(row.strStation);
         pDef->lstCameras = camerasWith(pDef->lstCameras, row.strCamera);
         pDef->trigger = row.mode;
         pDef->strTriggerActivation = row.strActivation;
@@ -81,7 +82,7 @@ QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindi
     for (const StationBindingRow& row : rows) {
         if (row.bRemote) continue;
         const vision::StationDef* pDef = pSolution->station(row.strStation);
-        if (!pDef) return QStringLiteral("工位不存在：%1").arg(row.strStation);
+        if (!pDef) return QCoreApplication::translate("quartz::ui::StationBindingModel", "工位不存在：%1").arg(row.strStation);
         QString strErr;
         const QStringList lstCams = camerasWith(pDef->lstCameras, row.strCamera);
         if (lstCams != pDef->lstCameras) {

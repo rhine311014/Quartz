@@ -105,9 +105,8 @@ public:
     void setTrialComm(TrialDryRunFn fnDryRun, TrialLiveOpenFn fnOpenLive, std::function<bool()> fnProductionRunning, bool bSlaveProcess);
     // 20260927 ZJH ③ P3：系统事件复位「试跑真发」（产线启动、换型、换人、退出调机、程序退出）：**先**撤销令牌（在途那一轮剩下的
     // 通信改走拦截）、再丢池、审计写原因（记在「系统（真发复位）」名下，原因里带打开它的人）。没开着就什么都不做
-    void resetTrialSend(const QString& strWhy);
-    // 20260930 ZJH P6d：原因分两份——strWhyAudit 进审计（照旧中文，裁定 P6-g），strWhyShown 上提示条（当前界面语言）。
-    // 上面那个单参版本两处用同一句（还没迁的调用方）
+    // 20260930 ZJH P6d / P6f：原因分两份——strWhyAudit 进审计（照旧中文，裁定 P6-g），strWhyShown 上提示条（当前界面语言）。
+    // 单参版本已删（P6f 调用方全换成两参）：一句原因两处用，英文界面下审计就混进英文
     void resetTrialSend(const QString& strWhyAudit, const QString& strWhyShown);
     // 20260927 ZJH ③ P3：程序退出前（事件循环已停）：复位并等在途的真发调用做完，最多 nWaitMs——真发的审计要在日志停掉之前写出去
     void shutdownTrialSend(int nWaitMs);
@@ -388,7 +387,8 @@ private:
     std::function<bool()>             m_fnProductionRunning;    // 产线此刻在不在跑
     bool                              m_bSlaveProcess = false;  // 本进程是从机
     std::shared_ptr<abi::ICommAccess> m_pLive;                  // 「试跑真发」开着时的试跑自有池；空 = 关着
-    std::function<QString(bool*)>     m_fnLiveStatus;           // 池状态一句话
+    std::function<QString(bool*)>     m_fnLiveStatus;           // 池状态一句话（界面语言）
+    std::function<QString()>          m_fnLiveStatusAudit;      // 20260930 ZJH P6f：同一句的中文原文（审计用）
     std::shared_ptr<TrialLiveGate>    m_pLiveGate;              // 这一次打开对应的撤销令牌（随请求交给执行器）
     std::shared_ptr<TrialLiveGate>    m_pLastLiveGate;          // 最近一次的令牌：关掉之后仍留着，退出时等它的在途调用归零
     QString                           m_strLiveOwner;           // 打开它的人（系统复位时写进审计原因）

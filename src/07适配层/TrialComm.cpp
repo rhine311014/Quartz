@@ -4,6 +4,7 @@
 #include "Logger.h"   // 真发审计缺省写 Logger 的审计流（它自带队列、线程安全，试跑工作线程上直接调）
 
 #include <QStringList>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -24,15 +25,18 @@ struct InFlightGuard {
 
 }   // namespace
 
-QString trialWordsText(const QVector<quint16>& words, int nMax) {
+QString trialWordsText(const QVector<quint16>& words, int nMax, bool bForAudit) {
     QStringList lst;   // 逐个十进制
     for (int i = 0; i < words.size() && i < nMax; ++i) lst << QString::number(words.at(i));
     QString str = lst.join(QLatin1Char(','));   // 用逗号连起来
-    if (words.size() > nMax) str += QStringLiteral("…（共 %1 个）").arg(words.size());   // 超长只列前 nMax 个
+    if (words.size() > nMax) {   // 超长只列前 nMax 个
+        str += bForAudit ? QStringLiteral("…（共 %1 个）").arg(words.size())   // 进审计：中文原文（i18n: skip）
+                         : QCoreApplication::translate("quartz::ui::TrialComm", "…（共 %1 个）").arg(words.size());
+    }
     return str;
 }
 
-QString trialBytesText(const QByteArray& bytes, int nMax) {
+QString trialBytesText(const QByteArray& bytes, int nMax, bool bForAudit) {
     QString str;   // 可打印 ASCII 原样，控制符转义成 \r \n \xNN（报文外壳里的起止符、校验要看得见）
     for (int i = 0; i < bytes.size() && i < nMax; ++i) {
         const unsigned char ch = static_cast<unsigned char>(bytes.at(i));
@@ -42,7 +46,10 @@ QString trialBytesText(const QByteArray& bytes, int nMax) {
         else if (ch >= 0x20 && ch < 0x7f) str += QLatin1Char(static_cast<char>(ch));
         else str += QStringLiteral("\\x%1").arg(static_cast<int>(ch), 2, 16, QLatin1Char('0'));   // 其余（含中文的 UTF-8 字节）按十六进制
     }
-    if (bytes.size() > nMax) str += QStringLiteral("…（共 %1 字节）").arg(bytes.size());   // 超长只列前 nMax 个字节
+    if (bytes.size() > nMax) {   // 超长只列前 nMax 个字节
+        str += bForAudit ? QStringLiteral("…（共 %1 字节）").arg(bytes.size())   // 进审计：中文原文（i18n: skip）
+                         : QCoreApplication::translate("quartz::ui::TrialComm", "…（共 %1 字节）").arg(bytes.size());
+    }
     return str;
 }
 
@@ -50,14 +57,14 @@ QString describeTrialOutput(const TrialOutput& out) {
     QString strWhat;   // 做了什么
     switch (out.kind) {
     case TrialOutput::Kind::WriteWords:
-        strWhat = QStringLiteral("通道 %1 写地址 %2 共 %3 字：%4").arg(out.strChannel).arg(out.nAddress).arg(out.words.size()).arg(trialWordsText(out.words, 16));
+        strWhat = QCoreApplication::translate("quartz::ui::TrialComm", "通道 %1 写地址 %2 共 %3 字：%4").arg(out.strChannel).arg(out.nAddress).arg(out.words.size()).arg(trialWordsText(out.words, 16));
         break;
     case TrialOutput::Kind::SendBytes:
-        strWhat = QStringLiteral("通道 %1 发 %2 字节：%3").arg(out.strChannel).arg(out.bytes.size()).arg(trialBytesText(out.bytes, 64));
+        strWhat = QCoreApplication::translate("quartz::ui::TrialComm", "通道 %1 发 %2 字节：%3").arg(out.strChannel).arg(out.bytes.size()).arg(trialBytesText(out.bytes, 64));
         break;
     case TrialOutput::Kind::ReadWords:
-        strWhat = QStringLiteral("通道 %1 读地址 %2 共 %3 字").arg(out.strChannel).arg(out.nAddress).arg(out.nCount);
-        if (out.bLive && out.bOk) strWhat += QStringLiteral("：%1").arg(trialWordsText(out.words, 16));   // 真读成功才有读数
+        strWhat = QCoreApplication::translate("quartz::ui::TrialComm", "通道 %1 读地址 %2 共 %3 字").arg(out.strChannel).arg(out.nAddress).arg(out.nCount);
+        if (out.bLive && out.bOk) strWhat += QCoreApplication::translate("quartz::ui::TrialComm", "：%1").arg(trialWordsText(out.words, 16));   // 真读成功才有读数
         break;
     }
     QString strFate;   // 结局：拦下 / 已发出 / 没读 / 失败
@@ -65,13 +72,13 @@ QString describeTrialOutput(const TrialOutput& out) {
     // 叫「失败」会让人以为那边什么都没发生；原因照原话（分得清「链路未连接」没发出与「读应答超时」发了没应答）。
     // 拦下时校验不过（根本没上线）、读失败（不改 PLC 的状态）仍叫失败
     if (!out.bOk) {
-        strFate = (out.bLive && out.kind != TrialOutput::Kind::ReadWords) ? QStringLiteral("未确认：%1").arg(out.strError)
-                                                                         : QStringLiteral("失败：%1").arg(out.strError);
+        strFate = (out.bLive && out.kind != TrialOutput::Kind::ReadWords) ? QCoreApplication::translate("quartz::ui::TrialComm", "未确认：%1").arg(out.strError)
+                                                                         : QCoreApplication::translate("quartz::ui::TrialComm", "失败：%1").arg(out.strError);
     }
-    else if (out.bLive) strFate = out.kind == TrialOutput::Kind::ReadWords ? QStringLiteral("已读") : QStringLiteral("已发出");
-    else strFate = QStringLiteral("拦下，未发送");
+    else if (out.bLive) strFate = out.kind == TrialOutput::Kind::ReadWords ? QCoreApplication::translate("quartz::ui::TrialComm", "已读") : QCoreApplication::translate("quartz::ui::TrialComm", "已发出");
+    else strFate = QCoreApplication::translate("quartz::ui::TrialComm", "拦下，未发送");
     if (!out.strNote.isEmpty() && out.bOk) strFate += QStringLiteral("——%1").arg(out.strNote);   // 为什么只拦截（失败时原因已在错误里）
-    return QStringLiteral("%1（%2）").arg(strWhat, strFate);
+    return QCoreApplication::translate("quartz::ui::TrialComm", "%1（%2）").arg(strWhat, strFate);
 }
 
 QString trialOutputsSummary(const QVector<TrialOutput>& vecOutputs) {
@@ -83,9 +90,9 @@ QString trialOutputsSummary(const QVector<TrialOutput>& vecOutputs) {
         else ++nIntercepted;
     }
     QStringList lst;   // 有几样说几样
-    if (nIntercepted > 0) lst << QStringLiteral("拦下 %1 条输出（未发送）").arg(nIntercepted);
-    if (nSent > 0) lst << QStringLiteral("已发出 %1 条（真发）").arg(nSent);
-    return lst.join(QStringLiteral("、"));
+    if (nIntercepted > 0) lst << QCoreApplication::translate("quartz::ui::TrialComm", "拦下 %1 条输出（未发送）").arg(nIntercepted);
+    if (nSent > 0) lst << QCoreApplication::translate("quartz::ui::TrialComm", "已发出 %1 条（真发）").arg(nSent);
+    return lst.join(QCoreApplication::translate("quartz::ui::TrialComm", "、"));
 }
 
 QString trialLiveSentText(const QVector<TrialOutput>& vecOutputs) {
@@ -97,8 +104,8 @@ QString trialLiveSentText(const QVector<TrialOutput>& vecOutputs) {
         if (out.bOk) ++nOk;
     }
     if (nTried == 0) return QString();                                           // 一条都没上线
-    if (nOk == nTried) return QStringLiteral("已真发 %1 条").arg(nTried);       // 全成功
-    return QStringLiteral("真发尝试 %1 条（成功 %2 条，其余未确认）").arg(nTried).arg(nOk);   // 有失败的：失败的也可能已上线
+    if (nOk == nTried) return QCoreApplication::translate("quartz::ui::TrialComm", "已真发 %1 条").arg(nTried);       // 全成功
+    return QCoreApplication::translate("quartz::ui::TrialComm", "真发尝试 %1 条（成功 %2 条，其余未确认）").arg(nTried).arg(nOk);   // 有失败的：失败的也可能已上线
 }
 
 TrialCommMode decideTrialComm(TrialOrigin origin, bool bLiveSwitchOn, bool bProductionRunning, bool bSlaveProcess) {
@@ -129,12 +136,12 @@ bool TrialCommAccess::liveFor(const QString& strChannel, QString* pNote, bool bO
     if (!m_plan.pLive) return false;   // 拦截模式：普通拦截，不写原因
     if (m_plan.pGate && m_plan.pGate->bRevoked.load()) {
         // 开关已弹起（产线启动、换型、换人、关开关、超时撤防……）：这一轮剩下的调用一律改走拦截
-        if (pNote) *pNote = QStringLiteral("真发已关闭（开关已弹起），本条未发送");
+        if (pNote) *pNote = QCoreApplication::translate("quartz::ui::TrialComm", "真发已关闭（开关已弹起），本条未发送");
         return false;
     }
     // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：写 / 发只给这次点的范围里的节点（并行支路、退化后多跑的节点只拦截）
     if (bOutput && !m_plan.setLiveNodes.isEmpty() && !m_plan.setLiveNodes.contains(m_strNode)) {
-        if (pNote) *pNote = QStringLiteral("「%1」不在这次点的范围里（只真发所点节点及其上游），本条只拦截").arg(m_strNode);
+        if (pNote) *pNote = QCoreApplication::translate("quartz::ui::TrialComm", "「%1」不在这次点的范围里（只真发所点节点及其上游），本条只拦截").arg(m_strNode);
         return false;
     }
     // 从站与监听型主站：试跑不开监听（原因由校验件给，它知道通道是哪种）
@@ -150,20 +157,21 @@ bool TrialCommAccess::record(TrialOutput out, QString* pErr) {
 
 void TrialCommAccess::auditLive(const TrialOutput& out) const {
     if (out.kind == TrialOutput::Kind::ReadWords) return;   // 读不改 PLC 的状态，不进审计（读数照样随结果带回界面）
-    const QString strWhat = QStringLiteral("试跑真发");
-    const QString strFrom = QStringLiteral("%1/%2 → 通道 %3").arg(m_strStation, out.strNode, out.strChannel);
+    // 20260930 ZJH P6f：下面几句只进审计，照旧中文（裁定 P6-g）——先拼进变量再交审计，包翻译的脚本看不出来，逐行标 skip
+    const QString strWhat = QStringLiteral("试跑真发");   // i18n: skip
+    const QString strFrom = QStringLiteral("%1/%2 → 通道 %3").arg(m_strStation, out.strNode, out.strChannel);   // i18n: skip
     QString strTo = out.kind == TrialOutput::Kind::WriteWords
-                        ? QStringLiteral("写地址 %1 共 %2 字：%3").arg(out.nAddress).arg(out.words.size()).arg(trialWordsText(out.words, 16))
-                        : QStringLiteral("发 %1 字节：%2").arg(out.bytes.size()).arg(trialBytesText(out.bytes, 64));
+                        ? QStringLiteral("写地址 %1 共 %2 字：%3").arg(out.nAddress).arg(out.words.size()).arg(trialWordsText(out.words, 16, true))   // i18n: skip
+                        : QStringLiteral("发 %1 字节：%2").arg(out.bytes.size()).arg(trialBytesText(out.bytes, 64, true));   // i18n: skip
     // 20260929 ZJH ③ 修复（TRIAL-PA-4）：失败记「未确认」（见 describeTrialOutput）——审计是事后追「PLC 那边收没收到」的地方
-    strTo += out.bOk ? QStringLiteral("（成功）") : QStringLiteral("（未确认：%1）").arg(out.strError);
+    strTo += out.bOk ? QStringLiteral("（成功）") : QStringLiteral("（未确认：%1）").arg(out.strError);   // i18n: skip
     if (m_plan.fnAudit) m_plan.fnAudit(m_plan.strActor, strWhat, strFrom, strTo);   // 用例注入的收集器
     else foundation::Logger::instance().audit(m_plan.strActor, strWhat, strFrom, strTo);   // 生产：Logger 审计流（线程安全）
 }
 
 bool TrialCommAccess::writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) {
     if (!m_plan.pDryRun) {   // 防御：执行器只在有校验件时才注入本对象
-        if (pErr) *pErr = QStringLiteral("试跑没有通信校验件（内部错误）");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TrialComm", "试跑没有通信校验件（内部错误）");
         return false;
     }
     TrialOutput out;   // 这一次调用的记录
@@ -201,7 +209,7 @@ bool TrialCommAccess::writeWords(const QString& strChannel, int nAddress, const 
 
 bool TrialCommAccess::sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) {
     if (!m_plan.pDryRun) {   // 防御：同 writeWords
-        if (pErr) *pErr = QStringLiteral("试跑没有通信校验件（内部错误）");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TrialComm", "试跑没有通信校验件（内部错误）");
         return false;
     }
     TrialOutput out;   // 这一次调用的记录
@@ -240,7 +248,7 @@ bool TrialCommAccess::sendBytes(const QString& strChannel, const QByteArray& dat
 
 bool TrialCommAccess::readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) {
     if (!m_plan.pDryRun) {   // 防御：同 writeWords
-        if (pErr) *pErr = QStringLiteral("试跑没有通信校验件（内部错误）");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TrialComm", "试跑没有通信校验件（内部错误）");
         return false;
     }
     TrialOutput out;   // 这一次调用的记录
@@ -276,8 +284,8 @@ bool TrialCommAccess::readWords(const QString& strChannel, int nAddress, int nCo
     // 20260927 ZJH ③ 设计修订 v2（③-c'）：没真读就**失败**，不给占位值——占位的 0 会经单跑旧表、图集定限、真发写出变成真数
     out.bOk = false;
     out.strError = strNote.isEmpty()
-                       ? QStringLiteral("试跑不读 PLC：通道 %1 地址 %2 共 %3 个字没有读——要读真值请打开「试跑真发」").arg(strChannel).arg(nAddress).arg(nCount)
-                       : QStringLiteral("试跑没有读通道 %1：%2").arg(strChannel, strNote);
+                       ? QCoreApplication::translate("quartz::ui::TrialComm", "试跑不读 PLC：通道 %1 地址 %2 共 %3 个字没有读——要读真值请打开「试跑真发」").arg(strChannel).arg(nAddress).arg(nCount)
+                       : QCoreApplication::translate("quartz::ui::TrialComm", "试跑没有读通道 %1：%2").arg(strChannel, strNote);
     return record(out, pErr);
 }
 

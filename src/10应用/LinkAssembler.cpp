@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QThread>
 #include <QTimer>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::app {
 
@@ -67,7 +68,7 @@ public:
     // 20260914 ZJH HC12：fnExtra 每拍在本线程上调一次——停线信号写 PLC 就挂在这里，
     // 因为这是唯一一条本来就在做 PLC 往返的线程
     PartWorker(link::PlcPartSource* pSrc, int nPollMs, std::function<void()> fnExtra)
-        : WorkerBase(QStringLiteral("件号源")), m_pSrc(pSrc), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_fnExtra(std::move(fnExtra)) {}
+        : WorkerBase(QStringLiteral("件号源")), m_pSrc(pSrc), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_fnExtra(std::move(fnExtra)) {}   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
     void onStarted() override { scheduleNext(); }
     void onStopping() override { m_bStopping = true; }
 private:
@@ -157,7 +158,7 @@ bool LinkAssembler::addLocalStation(const vision::StationDef& def, SolutionAssem
     if (!pRunner) {
         // 20260914 ZJH 一个本机工位没有运行实例，只可能是装配器那边跳过了它（文件来源、
         // 相机没开起来……）。主从这一层不猜原因，只如实说「接不上」并点名
-        if (pErr) *pErr = QStringLiteral("工位 %1 标为本机执行，但装配器没有它的运行实例").arg(def.strName);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "工位 %1 标为本机执行，但装配器没有它的运行实例").arg(def.strName);
         return false;
     }
     auto pExec = std::make_unique<link::LocalExecutor>(def.strName, *pRunner);
@@ -180,7 +181,7 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
     // 20260914 ZJH HC12：停线信号在件号源那条线程上写给 PLC，没有件号源就没有那条线程。
     // 装配期就拒——留到运行期的表现是「配了停线输出，停线时 PLC 却没收到」，而那正是最不该静默的一种错
     if (m_cfg.holdOutput.configured() && m_cfg.partSource.kind != link::PartSourceKind::Plc) {
-        if (pErr) *pErr = QStringLiteral("link.holdOutput 需要 link.partSource：停线信号在件号源那条线程上写给 PLC"
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "link.holdOutput 需要 link.partSource：停线信号在件号源那条线程上写给 PLC"
                                          "（一次往返最长 2 s，不能挂链路线程或界面线程）");
         return false;
     }
@@ -212,7 +213,7 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
         }
         const QString strSlave = link::slaveNameOf(def.strExecutor);
         if (strSlave.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("工位 %1 的执行器「%2」不认识（只认 local 或 slave:<名字>）")
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "工位 %1 的执行器「%2」不认识（只认 local 或 slave:<名字>）")
                                   .arg(def.strName, def.strExecutor);
             return false;
         }
@@ -221,7 +222,7 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
         if (!pSlot) {
             // 20260914 ZJH 装配期就炸，不留到运行期。留到运行期的表现是那一站永远没有结果，
             // 而件号汇总会把它按「缺席」判 NG——整线大批判 NG，现场会先去怀疑产品
-            if (pErr) *pErr = QStringLiteral("工位 %1 派给从机「%2」，但 link.slaves 里没有这一台")
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "工位 %1 派给从机「%2」，但 link.slaves 里没有这一台")
                                   .arg(def.strName, strSlave);
             return false;
         }
@@ -343,7 +344,7 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     }
 
     auto pSlot = std::make_unique<LinkSlot>();
-    pSlot->strName = QStringLiteral("主机");
+    pSlot->strName = QStringLiteral("主机");   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
     link::LinkWorker::Config wc;
     wc.strName = pSlot->strName;
     // 20260914 ZJH 从机在 HelloAck 里回报本机算子清单，主机推方案前逐节点比对（架构文档 §8.4）。
@@ -400,7 +401,7 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     m_pAgent->setPartBase([this](const QString& strStation, quint64 nNextPartNo, QString* pErr) {
         const auto it = m_mapStationCameras.constFind(strStation);
         if (it == m_mapStationCameras.constEnd() || it.value().isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("工位 %1 没有相机，件号无处可盖").arg(strStation);
+            if (pErr) *pErr = QStringLiteral("工位 %1 没有相机，件号无处可盖").arg(strStation);   // 20260930 ZJH P6f：回给主机的应答（走网络）（i18n: skip）
             return false;
         }
         for (const QString& strCam : it.value())
@@ -425,7 +426,7 @@ void LinkAssembler::onPart(quint64 nPartNo, qint64 nAtUs) {
         { QMutexLocker locker(&m_holdMutex); ++m_holdStats.nPartsSkipped; }
         static thread_local vision::LogThrottle s_holdThrottle{5'000'000};
         int nSuppressed = 0;
-        if (s_holdThrottle.shouldLog(QStringLiteral("停线"), 1, nAtUs, &nSuppressed))
+        if (s_holdThrottle.shouldLog(QStringLiteral("停线"), 1, nAtUs, &nSuppressed))   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
             QZ_LOGW("LinkAssembler", QStringLiteral("停线中：第 %1 件到了但没检%2").arg(nPartNo)
                                          .arg(nSuppressed > 0 ? QStringLiteral("（期间压住 %1 条）").arg(nSuppressed) : QString()));
         return;
@@ -494,14 +495,14 @@ int LinkAssembler::pushFlowToSlaves(const vision::Solution& solution, QStringLis
         if (!pExec) {
             // 20260922 ZJH 方案里写着这一站派给从机，但装配时没建出执行器（那条链路没配起来）。
             // 静默跳过是不行的：那一站根本没人跑，得让调用方说出来
-            if (pFailed) *pFailed << QStringLiteral("%1（这一站没有可用的链路）").arg(def.strName);
+            if (pFailed) *pFailed << QCoreApplication::translate("quartz::app::LinkAssembler", "%1（这一站没有可用的链路）").arg(def.strName);
             continue;
         }
         const QByteArray flowJson = QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact);
         const quint32 nFp = link::flowFingerprint(flowJson);
         QString strErr;
         if (!pExec->pushFlow(flowJson, nFp, &strErr)) {
-            if (pFailed) *pFailed << QStringLiteral("%1（%2）").arg(def.strName, strErr);
+            if (pFailed) *pFailed << QCoreApplication::translate("quartz::app::LinkAssembler", "%1（%2）").arg(def.strName, strErr);
             continue;
         }
         ++nOk;
@@ -553,8 +554,8 @@ void LinkAssembler::noteFlowVersion(const QString& strStation, const QString& st
     const QString strGot = QStringLiteral("%1").arg(nGot, 8, 16, QLatin1Char('0'));
     const QString strExp = QStringLiteral("%1").arg(nExpected, 8, 16, QLatin1Char('0'));
     noteTrust(strStation, strLink, TrustKind::Flow, bMatched,
-              bMatched ? QStringLiteral("从机的方案指纹 %1 与主机一致").arg(strGot)
-                       : QStringLiteral("从机跑的方案指纹是 %1，主机方案里这一站是 %2——两台机的方案不是同一份")
+              bMatched ? QStringLiteral("从机的方案指纹 %1 与主机一致").arg(strGot)   // 20260930 ZJH P6f：只进日志（i18n: skip）
+                       : QStringLiteral("从机跑的方案指纹是 %1，主机方案里这一站是 %2——两台机的方案不是同一份")   // 20260930 ZJH P6f：只进日志（i18n: skip）
                              .arg(strGot, strExp));
 }
 
@@ -579,7 +580,7 @@ void LinkAssembler::checkToolSpecs(LinkSlot* pSlot) {
             QZ_LOGW("LinkAssembler", QStringLiteral("工位 %1 的算子 %2 主机没装，这些节点两端都没法校验")
                                          .arg(strStation, lstUnverifiable.join(QStringLiteral("、"))));
         noteTrust(strStation, pSlot->strName, TrustKind::Spec, bOk,
-                  bOk ? QStringLiteral("算子参数规格与主机一致") : strWhy);
+                  bOk ? QStringLiteral("算子参数规格与主机一致") : strWhy);   // 20260930 ZJH P6f：只进日志（i18n: skip）
     }
 }
 
@@ -607,14 +608,14 @@ void LinkAssembler::noteTrust(const QString& strStation, const QString& strLink,
         bTrusted = stationTrustedLocked(strStation);
         bOtherBad = bMatched && !bTrusted;
     }
-    const QString strKind = kind == TrustKind::Flow ? QStringLiteral("方案") : QStringLiteral("算子参数规格");
+    const QString strKind = kind == TrustKind::Flow ? QStringLiteral("方案") : QStringLiteral("算子参数规格");   // 20260930 ZJH P6f：只进日志（i18n: skip）
     QString strWhy = strDetail;
     if (bMatched) {
-        strWhy += QStringLiteral("，恢复");
+        strWhy += QStringLiteral("，恢复");   // 20260930 ZJH P6f：只进日志（i18n: skip）
         // 一边恢复了、另一边还坏着：界面不能只看到「恢复」两个字
         if (bOtherBad)
-            strWhy += kind == TrustKind::Flow ? QStringLiteral("（但算子参数规格仍不一致）")
-                                              : QStringLiteral("（但方案文件仍不一致）");
+            strWhy += kind == TrustKind::Flow ? QStringLiteral("（但算子参数规格仍不一致）")   // 20260930 ZJH P6f：只进日志（i18n: skip）
+                                              : QStringLiteral("（但方案文件仍不一致）");   // 20260930 ZJH P6f：只进日志（i18n: skip）
         QZ_LOGI("LinkAssembler", QStringLiteral("工位 %1（链路 %2）%3已一致：%4").arg(strStation, strLink, strKind, strWhy));
     } else {
         // 20260914 ZJH 用 Error：这一站的记录从此被丢弃、汇总按缺席判，整线会一路 NG——
@@ -626,9 +627,9 @@ void LinkAssembler::noteTrust(const QString& strStation, const QString& strLink,
     // 出了锁再推：回调会一路跑到界面那条桥上，持锁推的话界面回头问一次 flowStats() 就是自锁
     if (m_flowMatchFn) m_flowMatchFn(strStation, bTrusted, strWhy);
     // 20260914 ZJH HC12：不一致 ⇒ 停线；恢复一致 ⇒ 只清这一条原因，**不放行**（放行只走 resetLine）
-    const QString strKey = (kind == TrustKind::Flow ? QStringLiteral("方案:") : QStringLiteral("规格:")) + strStation;
+    const QString strKey = (kind == TrustKind::Flow ? QStringLiteral("方案:") : QStringLiteral("规格:")) + strStation;   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
     if (bMatched) dropHoldReason(strKey);
-    else addHoldReason(strKey, QStringLiteral("工位 %1 %2不一致：%3").arg(strStation, strKind, strDetail));
+    else addHoldReason(strKey, QStringLiteral("工位 %1 %2不一致：%3").arg(strStation, strKind, strDetail));   // 20260930 ZJH P6f：只进日志（i18n: skip）
 }
 
 // ======================= HC12：停线闸 =======================
@@ -662,11 +663,11 @@ void LinkAssembler::dropHoldReason(const QString& strKey) {
 QString LinkAssembler::joinHoldReasonsLocked() const {
     QStringList lst = m_mapHoldReasons.values();
     lst.sort();   // 同一组原因每次拼出来一个字不差
-    return lst.join(QStringLiteral("；"));
+    return lst.join(QStringLiteral("；"));   // 20260930 ZJH P6f：只进日志（i18n: skip）
 }
 
 void LinkAssembler::holdLine(const QString& strWhy) {
-    addHoldReason(QStringLiteral("手工"), QStringLiteral("手工停线：%1").arg(strWhy), /*bForce*/true);
+    addHoldReason(QStringLiteral("手工"), QStringLiteral("手工停线：%1").arg(strWhy), /*bForce*/true);   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
 }
 
 bool LinkAssembler::resetLine(QString* pErr) {
@@ -681,8 +682,8 @@ bool LinkAssembler::resetLine(QString* pErr) {
         for (auto it = m_mapHoldReasons.begin(); it != m_mapHoldReasons.end();) {
             const QString& strKey = it.key();
             // 件号类：对齐已经重发成功（partAligned 为真）才算清；手工类：人来复位就是清
-            const bool bPartCleared = strKey.startsWith(QStringLiteral("件号:")) && mapAligned.value(strKey.mid(3), true);
-            if (bPartCleared || strKey == QStringLiteral("手工")) it = m_mapHoldReasons.erase(it);
+            const bool bPartCleared = strKey.startsWith(QStringLiteral("件号:")) && mapAligned.value(strKey.mid(3), true);   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
+            if (bPartCleared || strKey == QStringLiteral("手工")) it = m_mapHoldReasons.erase(it);   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
             else ++it;
         }
         if (m_mapHoldReasons.isEmpty()) {
@@ -693,14 +694,14 @@ bool LinkAssembler::resetLine(QString* pErr) {
     }
     if (!strLeft.isEmpty()) {
         // 20260914 ZJH 按了按钮没反应比按了没用更糟——拒绝放行时要说清还剩什么
-        if (pErr) *pErr = QStringLiteral("不能放行，原因还没清：%1").arg(strLeft);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "不能放行，原因还没清：%1").arg(strLeft);
         QZ_LOGW("LinkAssembler", QStringLiteral("人工复位被拒：%1").arg(strLeft));
         return false;
     }
     if (bReleased) {
         QZ_LOGI("LinkAssembler", QStringLiteral("停线解除（人工复位）"));
         if (m_cfg.holdOutput.configured()) m_nHoldOutputPending.store(2);
-        if (m_lineHoldFn) m_lineHoldFn(false, QStringLiteral("人工复位"));
+        if (m_lineHoldFn) m_lineHoldFn(false, QStringLiteral("人工复位"));   // 20260930 ZJH P6f：只进日志（i18n: skip）
     }
     return true;
 }
@@ -772,10 +773,10 @@ void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::Heartbe
         const bool bBehind = nMaster > nSlave && (nMaster - nSlave) > kBehindTolerance;
         if (!bAhead && !bBehind) continue;
 
-        const QString strWhy = QStringLiteral("从机报第 %1 件，主机在第 %2 件%3")
+        const QString strWhy = QCoreApplication::translate("quartz::app::LinkAssembler", "从机报第 %1 件，主机在第 %2 件%3")
                                    .arg(nSlave).arg(nMaster)
-                                   .arg(bAhead ? QStringLiteral("（从机跑在前面，相机多打了一下）")
-                                               : QStringLiteral("（从机落后太多，相机漏打或卡住）"));
+                                   .arg(bAhead ? QCoreApplication::translate("quartz::app::LinkAssembler", "（从机跑在前面，相机多打了一下）")
+                                               : QCoreApplication::translate("quartz::app::LinkAssembler", "（从机落后太多，相机漏打或卡住）"));
         {
             QMutexLocker locker(&m_alignMutex);
             if (!m_mapPartAligned.value(strStation, false)) continue;   // 已经报过一次，不刷屏
@@ -795,7 +796,7 @@ void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::Heartbe
         for (const Pending& p : lstPush) m_partAlignFn(p.strStation, /*bAligned*/false, p.strWhy);
     // 20260914 ZJH HC12：件号错位是「错数据」⇒ 停线（用户裁定）。原因按工位记，复位对齐之后由 resetLine 清
     for (const Pending& p : lstPush)
-        addHoldReason(QStringLiteral("件号:") + p.strStation, QStringLiteral("工位 %1 件号错位：%2").arg(p.strStation, p.strWhy));
+        addHoldReason(QStringLiteral("件号:") + p.strStation, QStringLiteral("工位 %1 件号错位：%2").arg(p.strStation, p.strWhy));   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
 }
 
 LinkAssembler::PartAlignStats LinkAssembler::alignStats() const {
@@ -835,7 +836,7 @@ bool LinkAssembler::start(QString* pErr) {
     if (!isActive()) return true;
     for (auto& pSlot : m_vecLinks) {
         if (!pSlot->pWorker->start()) {
-            if (pErr) *pErr = QStringLiteral("链路 %1 启动失败").arg(pSlot->strName);
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "链路 %1 启动失败").arg(pSlot->strName);
             stop();
             return false;
         }
@@ -846,7 +847,7 @@ bool LinkAssembler::start(QString* pErr) {
         m_pPartHost = std::make_unique<foundation::WorkerHost>(
             std::make_unique<PartWorker>(m_pPartSource.get(), m_cfg.partSource.nPollMs, [this] { flushHoldOutput(); }));
         if (!m_pPartHost->start()) {
-            if (pErr) *pErr = QStringLiteral("件号源线程启动失败");
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "件号源线程启动失败");
             stop();
             return false;
         }
@@ -900,12 +901,12 @@ void LinkAssembler::logVerdict(const link::PartVerdict& v) {
     // 20260914 ZJH 「没检」与「检出不合格」分开写。§16-4 的原话：「报文要让人一眼分得清
     // 『没检』与『检出不合格』，这两件事绝不能混成同一个红灯」
     QString strWhy;
-    if (!v.lstMissing.isEmpty()) strWhy += QStringLiteral("；未到工位：%1").arg(v.lstMissing.join(QStringLiteral("、")));
-    if (!v.lstNotOk.isEmpty())   strWhy += QStringLiteral("；判不合格：%1").arg(v.lstNotOk.join(QStringLiteral("、")));
-    const QString strText = QStringLiteral("第 %1 件 %2（%3，到 %4/%5，跨度 %6 ms）%7")
+    if (!v.lstMissing.isEmpty()) strWhy += QStringLiteral("；未到工位：%1").arg(v.lstMissing.join(QStringLiteral("、")));   // 20260930 ZJH P6f：只进日志（i18n: skip）
+    if (!v.lstNotOk.isEmpty())   strWhy += QStringLiteral("；判不合格：%1").arg(v.lstNotOk.join(QStringLiteral("、")));   // 20260930 ZJH P6f：只进日志（i18n: skip）
+    const QString strText = QStringLiteral("第 %1 件 %2（%3，到 %4/%5，跨度 %6 ms）%7")   // 20260930 ZJH P6f：只进日志（i18n: skip）
                                 .arg(v.nPartKey)
-                                .arg(v.bOk ? QStringLiteral("合格") : QStringLiteral("**不合格**"))
-                                .arg(v.bTimedOut ? QStringLiteral("超时出判定") : QStringLiteral("凑齐出判定"))
+                                .arg(v.bOk ? QStringLiteral("合格") : QStringLiteral("**不合格**"))   // 20260930 ZJH P6f：只进日志（i18n: skip）
+                                .arg(v.bTimedOut ? QStringLiteral("超时出判定") : QStringLiteral("凑齐出判定"))   // 20260930 ZJH P6f：只进日志（i18n: skip）
                                 .arg(v.nReported).arg(v.nExpected)
                                 .arg(v.nSpanUs / 1000)
                                 .arg(strWhy);
