@@ -85,23 +85,30 @@ int SolutionAssembler::halconThreadsPerStation(int nStations) {
     return nPer < 1 ? 1 : nPer;
 }
 
-QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine) {
+QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine,
+                                                                          const QString& strActivation, int nDelayUs) {
     using P = QPair<QString, QString>;
+    QVector<P> vec;   // 下发序列
     switch (mode) {
     case vision::TriggerMode::Continuous:
-        return {P{QStringLiteral("TriggerMode"), QStringLiteral("Off")}};
+        return {P{QStringLiteral("TriggerMode"), QStringLiteral("Off")}};   // 连续模式只关触发：边沿、延时都无意义
     case vision::TriggerMode::Hardware:
         // 20260904 ZJH 顺序有意义，别调换：TriggerActivation 在 TriggerMode=Off 时不可访问（真机实测 0x80000106）
-        return {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
-                P{QStringLiteral("TriggerSource"), strTriggerLine},
-                P{QStringLiteral("TriggerActivation"), QStringLiteral("RisingEdge")}};
+        // 20260929 ZJH M9 C4：边沿取工位配置（原来写死上升沿）
+        vec = {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
+               P{QStringLiteral("TriggerSource"), strTriggerLine},
+               P{QStringLiteral("TriggerActivation"), strActivation.isEmpty() ? QStringLiteral("RisingEdge") : strActivation}};
+        break;
     case vision::TriggerMode::Software:
     case vision::TriggerMode::Comm:
         // 20260904 ZJH 通信触发在相机侧与软触发完全一样，差别只在谁来按那一下（S3 的通信层）
-        return {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
-                P{QStringLiteral("TriggerSource"), QStringLiteral("Software")}};
+        vec = {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
+               P{QStringLiteral("TriggerSource"), QStringLiteral("Software")}};
+        break;
     }
-    return {};
+    // 20260929 ZJH M9 C4：触发延时排在触发源之后（触发打开之后才写得进）；0 = 不下发
+    if (nDelayUs > 0) vec << P{QStringLiteral("TriggerDelay"), QString::number(nDelayUs)};
+    return vec;
 }
 
 QString SolutionAssembler::cameraNotFound(const QString& strCamera) {
@@ -498,7 +505,10 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     // （vecTargets 为空是防御性分支，理论到不了——建过的相机在 build() 里必然至少有一条扇出，见 m_mapFanout 的写入处）
     const TriggerMode mode = vecTargets.empty() ? TriggerMode::Continuous : vecTargets.front().pRunner->def().trigger;
     const QString strTriggerLine = vecTargets.empty() ? QString() : vecTargets.front().strTriggerLine;
-    const QVector<QPair<QString, QString>> vecTrigSeq = triggerFeatureSequence(mode, strTriggerLine);
+    // 20260929 ZJH M9 C4：边沿与延时同触发模式一样取第一个目标工位的（共用一台相机的工位要求一致，设备窗口应用前由 Solution::bindingProblem 预检）
+    const QString strActivation = vecTargets.empty() ? QStringLiteral("RisingEdge") : vecTargets.front().pRunner->def().strTriggerActivation;
+    const int     nDelayUs      = vecTargets.empty() ? 0 : vecTargets.front().pRunner->def().nTriggerDelayUs;
+    const QVector<QPair<QString, QString>> vecTrigSeq = triggerFeatureSequence(mode, strTriggerLine, strActivation, nDelayUs);
     // 20260904 ZJH SimCamera::setFeature 不认识 TriggerSource/TriggerActivation（该函数里未知特征名直接
     // 返回 false，只认 TriggerMode/Fps/Folder/Loop/StartIndex/ExposureTime/Gain），全量下发会在第二条就把
     // startAll() 拖垮——Continuous 模式的序列本来就只有一条不受影响，但 Software 模式的模拟相机场景会
@@ -510,6 +520,12 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     for (qsizetype i = 0; i < nSendCount; ++i) {
         QString strTrigErr;
         if (!pCamRaw->setFeature(vecTrigSeq[i].first, vecTrigSeq[i].second, &strTrigErr)) {
+            // 20260929 ZJH M9 C4：触发延时不是每台相机都有 / 都可写（09-04 真机探测时 MV-CU120 读不出它），写不进只告警、不拒启动——
+            // 延时是锦上添花，为它整台相机起不来得不偿失
+            if (vecTrigSeq[i].first == QStringLiteral("TriggerDelay")) {
+                QZ_LOGW("Assembler", QStringLiteral("相机 %1 写触发延时 %2 µs 失败（跳过）：%3").arg(strCamera, vecTrigSeq[i].second, strTrigErr));
+                continue;
+            }
             if (pErr) *pErr = QStringLiteral("相机 %1 下发触发特征 %2 失败：%3").arg(strCamera, vecTrigSeq[i].first, strTrigErr);
             return false;
         }
@@ -955,7 +971,9 @@ bool SolutionAssembler::isStructuralFeature(const QString& strKey) {
 
 // 20260929 ZJH M9 C4：触发三键归工位触发配置（startCameraLocked 按工位统一下发），不许在线直写——写了也会在下次起流时被工位配置覆盖
 bool SolutionAssembler::isTriggerFeature(const QString& strKey) {
-    return strKey == QStringLiteral("TriggerMode") || strKey == QStringLiteral("TriggerSource") || strKey == QStringLiteral("TriggerActivation");
+    // 20260929 ZJH M9 C4：触发延时也归工位（startCameraLocked 按工位配置下发），不在相机参数里另写一份
+    return strKey == QStringLiteral("TriggerMode") || strKey == QStringLiteral("TriggerSource") || strKey == QStringLiteral("TriggerActivation") ||
+           strKey == QStringLiteral("TriggerDelay");
 }
 
 bool SolutionAssembler::setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr) {

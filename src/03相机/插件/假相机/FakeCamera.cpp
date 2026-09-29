@@ -36,6 +36,10 @@ struct FakeCam {
     int                 nOffsetX      = 0;
     int                 nOffsetY      = 0;
     double              dTriggerDelay = 0.0;
+    // 20260929 ZJH M9 C4：记住触发源与边沿（用例读回核对装配层按工位配置下发了什么）；RejectTriggerDelay=1 模拟没有 / 写不进触发延时的机型
+    std::string         strTrigSource     = "Line0";
+    std::string         strTrigActivation = "RisingEdge";
+    bool                bRejectTriggerDelay = false;
     std::mutex          mutex;                  // 20260904 ZJH 护 api 与三个尺寸字段：产帧线程读，控制线程写
 };
 
@@ -168,7 +172,9 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
     if (strName == "Disconnect")      { p->bConnected.store(strValue != "1"); return 0; }
     if (strName == "Reconnect")       { p->bConnected.store(true); return 0; }
     if (strName == "TriggerMode")     { p->bTriggerMode.store(strValue == "On"); return 0; }
-    if (strName == "TriggerSource" || strName == "TriggerActivation") return 0;
+    if (strName == "TriggerSource")      { p->strTrigSource = strValue; return 0; }       // 20260929 ZJH M9 C4：记下来给用例读回
+    if (strName == "TriggerActivation")  { p->strTrigActivation = strValue; return 0; }
+    if (strName == "RejectTriggerDelay") { p->bRejectTriggerDelay = strValue == "1"; return 0; }
     if (strName == "PixelFormat") {   // 20260929 ZJH M9 C3：Mono8 / Mono16 / RGB8；1.0 变体只认 Mono8（它的帧表达不了别的格式）
 #ifdef QUARTZ_FAKE_ABI_V10
         return 0;
@@ -184,7 +190,11 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
     if (strName == "Gain")            { p->dGain = std::atof(szValue); return 0; }
     if (strName == "OffsetX") { const int v = std::atoi(szValue); if (v + p->nWidth > 4096) { quartzCamCopyStr(pErr, nErrBytes, "OffsetX + Width > 4096"); return 3; } p->nOffsetX = v; return 0; }   // 20260929 ZJH M9 C4：ROI 约束
     if (strName == "OffsetY") { const int v = std::atoi(szValue); if (v + p->nHeight > 4096) { quartzCamCopyStr(pErr, nErrBytes, "OffsetY + Height > 4096"); return 3; } p->nOffsetY = v; return 0; }
-    if (strName == "TriggerDelay")    { p->dTriggerDelay = std::atof(szValue); return 0; }
+    if (strName == "TriggerDelay")    {
+        if (p->bRejectTriggerDelay) { quartzCamCopyStr(pErr, nErrBytes, "TriggerDelay not writable"); return 3; }   // 20260929 ZJH M9 C4：模拟没有这个节点的机型
+        p->dTriggerDelay = std::atof(szValue);
+        return 0;
+    }
     // 20260929 ZJH M9 C4：ROI 约束与真相机（GenICam）一致——宽 + 偏移 ≤ 4096、高 + 偏移 ≤ 4096，越界的写拒绝（rc 3），
     // 用例据此验「先缩后移」的下发顺序：先写大偏移、宽还是缺省值时就会撞上
     if (strName == "Width")  { const int v = std::atoi(szValue); if (v + p->nOffsetX > 4096) { quartzCamCopyStr(pErr, nErrBytes, "Width + OffsetX > 4096"); return 3; } p->nWidth  = v; return 0; }
@@ -213,6 +223,8 @@ int fakeGetFeature(void* h, const char* szName, char* pOut, int nOutBytes) {
     if (strName == "OffsetX")      { std::snprintf(szBuf, sizeof(szBuf), "%d", p->nOffsetX); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
     if (strName == "OffsetY")      { std::snprintf(szBuf, sizeof(szBuf), "%d", p->nOffsetY); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
     if (strName == "TriggerDelay") { std::snprintf(szBuf, sizeof(szBuf), "%g", p->dTriggerDelay); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "TriggerSource")     { quartzCamCopyStr(pOut, nOutBytes, p->strTrigSource.c_str()); return 0; }       // 20260929 ZJH M9 C4
+    if (strName == "TriggerActivation") { quartzCamCopyStr(pOut, nOutBytes, p->strTrigActivation.c_str()); return 0; }
     if (strName == "Model")       { quartzCamCopyStr(pOut, nOutBytes, "FakeCam"); return 0; }
     if (strName == "Serial")      { quartzCamCopyStr(pOut, nOutBytes, "FAKE-0001"); return 0; }
     if (strName == "TriggerMode") { quartzCamCopyStr(pOut, nOutBytes, p->bTriggerMode.load() ? "On" : "Off"); return 0; }

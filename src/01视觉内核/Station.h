@@ -25,6 +25,10 @@ struct StationDef {
     QStringList lstCameras;
     TriggerMode trigger = TriggerMode::Continuous;
     int         nTriggerTimeoutMs = 500;
+    // 20260929 ZJH M9 C4（设备窗口「工位」页）：硬触发的边沿与触发延时（JSON trigger.activation / trigger.delayUs；缺键 = 上升沿、不延时，老方案语义不变）。
+    // 原来边沿在装配层写死上升沿、没有延时；且 toJson 只写 mode / timeoutMs，trigger 下别的键一存盘就丢
+    QString     strTriggerActivation = QStringLiteral("RisingEdge");   // RisingEdge / FallingEdge
+    int         nTriggerDelayUs = 0;                                    // ≥ 0；0 = 不下发 TriggerDelay
     // 20260903 ZJH 终审 I5：工位线程喂看门狗的期望周期（JSON 可选键 heartbeatMs，工位级）。喂狗间隔 = 一轮流程
     // 的耗时（取到帧就一路跑到发布记录才回到循环顶），周期定得比现场节拍短就会每轮 Warn、十轮升 Alarm，把真报警
     // 全淹掉（WorkerHost 幽灵 worker 那次的教训）。缺省 2000 ms 对得上 v1 模板算子 delayMs 上界 1000 ms 的两倍余量；

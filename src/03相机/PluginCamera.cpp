@@ -136,7 +136,7 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     // 原来是 QMap 字母序：先写 OffsetX 再写 Width，「小宽度 + 大偏移」这种合法配置在先写偏移那一步就被相机拒掉——只记一条 Warn，画面位置静默不对
     for (const QPair<QString, QString>& kv : m_spec.orderedFeatures()) {
         if (kv.first == QStringLiteral("TriggerMode") || kv.first == QStringLiteral("TriggerSource") ||
-            kv.first == QStringLiteral("TriggerActivation")) {
+            kv.first == QStringLiteral("TriggerActivation") || kv.first == QStringLiteral("TriggerDelay")) {   // 20260929 ZJH M9 C4：延时也归工位触发配置
             QZ_LOGI(logTag(), QStringLiteral("跳过 open() 时下发 %1（由装配层按工位触发模式在 startGrab 前统一下发）").arg(kv.first));
             continue;
         }

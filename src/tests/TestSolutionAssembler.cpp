@@ -134,6 +134,7 @@ TEST_CASE("SolutionAssembler: 热更新链端到端下一轮生效；共用相�
         CHECK(strErr.contains("软触发工位"));
         CHECK(strErr.contains("Continuous"));          // 模式名而不是枚举整数，现场看得懂
         CHECK(strErr.contains("Software"));
+        CHECK_FALSE(solution.bindingProblem().isEmpty());   // 20260929 ZJH M9 C4：设备窗口的预检与装配期拒绝同一口径
         CHECK(assembler.stationNames().isEmpty());     // Ruling 13 的守卫照常把三个容器清回空
     }
 }
@@ -420,6 +421,7 @@ TEST_CASE("SolutionAssembler: 文件来源 + 硬触发，build 装配期直接�
     CHECK_FALSE(assembler.build(solution, camTemplate, &strErr));
     CHECK(strErr.contains(QStringLiteral("工位1")));
     CHECK(strErr.contains(QStringLiteral("不支持硬触发")));
+    CHECK_FALSE(solution.bindingProblem().isEmpty());   // 20260929 ZJH M9 C4：设备窗口的预检与装配期拒绝同一口径
     CHECK(assembler.stationNames().isEmpty());   // Ruling 13 的守卫照常把容器清回空
 }
 
@@ -676,4 +678,38 @@ TEST_CASE("M9 C4 装配层预览：预览时检测停、断线重连仍接预览
     assembler.stopAll();
     CHECK_FALSE(assembler.isPreviewing(QStringLiteral("Cam1")));
     CHECK(assembler.endPreview(QStringLiteral("Cam1"), &strErr));               // 已随停机结束：空操作
+}
+
+// 20260929 ZJH M9 C4（C4a-2 补）：启动时按工位配置下发边沿与延时；相机写不进延时只告警、照样启动
+TEST_CASE("M9 C4 起流按工位配置下发硬触发边沿与触发延时；相机写不进延时时照样启动") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(templateRegistry(), &camHostC4());
+    Solution solution = fakeCamSolution();
+    StationDef& def = solution.stations[0];
+    def.trigger = TriggerMode::Hardware;
+    def.strTriggerActivation = QStringLiteral("FallingEdge");
+    def.nTriggerDelayUs = 250;
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerActivation"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("FallingEdge"));
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerDelay"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(250.0));
+    assembler.stopAll();
+    // 不支持触发延时的机型：写不进只告警，起流照样成功
+    SolutionAssembler assembler2(templateRegistry(), &camHostC4());
+    Solution solution2 = fakeCamSolution();
+    QJsonObject cam = solution2.cameras.value(QStringLiteral("Cam1")).toObject();
+    QJsonObject feats = cam.value(QStringLiteral("features")).toObject();
+    feats.insert(QStringLiteral("RejectTriggerDelay"), QStringLiteral("1"));
+    cam.insert(QStringLiteral("features"), feats);
+    solution2.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution2.stations[0].trigger = TriggerMode::Software;
+    solution2.stations[0].nTriggerDelayUs = 100;
+    REQUIRE_MESSAGE(assembler2.build(solution2, camTemplate, &strErr), strErr.toStdString());
+    CHECK_MESSAGE(assembler2.startAll(&strErr), strErr.toStdString());
+    assembler2.stopAll();
 }

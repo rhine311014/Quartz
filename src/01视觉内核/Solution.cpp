@@ -4,6 +4,9 @@
 #include "FlowDiff.h"     // 20260927 ZJH ④：replaceFlow 审计写逐项差异
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：穴位改动的审计摘要
 #include "Paths.h"
+#include "StationFrameSource.h"   // 20260929 ZJH M9 C4：绑定校验要知道工位的图像来源（文件来源不开相机）
+#include <QMap>                   // 20260929 ZJH M9 C4：绑定校验按相机分组
+#include <QSet>                   // 20260929 ZJH M9 C4：绑定相机查重
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -204,4 +207,113 @@ Solution Solution::makeDefault() {
 
 QString Solution::defaultPath() { return foundation::Paths::recipes() + QStringLiteral("/default.json"); }
 
+}
+
+namespace quartz::vision {
+namespace {
+// 20260929 ZJH M9 C4：工位触发的审计摘要（模式与边沿用 JSON 里的英文名，现场对照方案文件看得懂）
+QString triggerSummary(TriggerMode mode, const QString& strActivation, int nDelayUs, int nTimeoutMs) {
+    return QStringLiteral("%1 · %2 · 延时 %3 µs · 超时 %4 ms").arg(QLatin1String(triggerModeName(mode)), strActivation).arg(nDelayUs).arg(nTimeoutMs);
+}
+}
+
+bool Solution::setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr) {
+    if (!cameras.contains(strCamera)) { if (pErr) *pErr = QStringLiteral("方案里没有相机 %1").arg(strCamera); return false; }
+    if (strKey.trimmed().isEmpty()) { if (pErr) *pErr = QStringLiteral("参数名为空"); return false; }
+    QJsonObject cam = cameras.value(strCamera).toObject();
+    QJsonObject feats = cam.value(QStringLiteral("features")).toObject();
+    const QJsonValue vOld = feats.value(strKey);
+    const bool bHad = !vOld.isUndefined();
+    const QString strOld = bHad ? vOld.toVariant().toString() : QString();   // 方案里可能是数（8000）也可能是文本（"8000"），一律比文本
+    if (bHad && strOld == strValue) return true;                             // 没变：不置脏、不记审计
+    feats.insert(strKey, strValue);   // 值一律存文本：CameraSpec::fromJson 本来就把数转成文本下发
+    cam.insert(QStringLiteral("features"), feats);
+    cameras.insert(strCamera, cam);
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("相机参数 %1.%2").arg(strCamera, strKey), bHad ? strOld : QStringLiteral("（未设）"), strValue);
+    return true;
+}
+
+bool Solution::setCameraTriggerLine(const QString& strCamera, const QString& strLine, QString* pErr) {
+    if (!cameras.contains(strCamera)) { if (pErr) *pErr = QStringLiteral("方案里没有相机 %1").arg(strCamera); return false; }
+    if (strLine.trimmed().isEmpty()) { if (pErr) *pErr = QStringLiteral("触发线为空"); return false; }
+    QJsonObject cam = cameras.value(strCamera).toObject();
+    const QString strOld = cam.value(QStringLiteral("triggerLine")).toString(QStringLiteral("Line0"));   // 缺键 = CameraSpec 的缺省 Line0
+    if (strOld == strLine) return true;
+    cam.insert(QStringLiteral("triggerLine"), strLine);
+    cameras.insert(strCamera, cam);
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("相机触发线 %1").arg(strCamera), strOld, strLine);
+    return true;
+}
+
+bool Solution::setStationTrigger(const QString& strStation, TriggerMode mode, int nTimeoutMs, const QString& strActivation, int nDelayUs, QString* pErr) {
+    StationDef* pDef = station(strStation);
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
+    if (strActivation != QStringLiteral("RisingEdge") && strActivation != QStringLiteral("FallingEdge")) {
+        if (pErr) *pErr = QStringLiteral("触发边沿只认 RisingEdge / FallingEdge（当前 %1）").arg(strActivation);
+        return false;
+    }
+    if (nDelayUs < 0) { if (pErr) *pErr = QStringLiteral("触发延时不得为负（当前 %1 µs）").arg(nDelayUs); return false; }
+    if (nTimeoutMs < 1) { if (pErr) *pErr = QStringLiteral("触发超时至少 1 ms（当前 %1）").arg(nTimeoutMs); return false; }
+    const QString strOld = triggerSummary(pDef->trigger, pDef->strTriggerActivation, pDef->nTriggerDelayUs, pDef->nTriggerTimeoutMs);
+    const QString strNew = triggerSummary(mode, strActivation, nDelayUs, nTimeoutMs);
+    if (strOld == strNew) return true;
+    pDef->trigger = mode;
+    pDef->nTriggerTimeoutMs = nTimeoutMs;
+    pDef->strTriggerActivation = strActivation;
+    pDef->nTriggerDelayUs = nDelayUs;
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("工位触发 %1").arg(strStation), strOld, strNew);
+    return true;
+}
+
+bool Solution::setStationCameras(const QString& strStation, const QStringList& lstCameras, QString* pErr) {
+    StationDef* pDef = station(strStation);
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }
+    QSet<QString> setSeen;   // 查重
+    for (const QString& strCam : lstCameras) {
+        if (strCam.trimmed().isEmpty()) { if (pErr) *pErr = QStringLiteral("相机名为空"); return false; }
+        if (setSeen.contains(strCam)) { if (pErr) *pErr = QStringLiteral("相机 %1 重复").arg(strCam); return false; }
+        setSeen.insert(strCam);
+    }
+    // 不要求相机在 cameras 段里：没写进去的相机名装配时按缺省模拟相机建（build 的既有口径）
+    if (pDef->lstCameras == lstCameras) return true;
+    const QString strOld = pDef->lstCameras.isEmpty() ? QStringLiteral("（无）") : pDef->lstCameras.join(QStringLiteral("、"));
+    pDef->lstCameras = lstCameras;
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("工位相机 %1").arg(strStation), strOld,
+                              lstCameras.isEmpty() ? QStringLiteral("（无）") : lstCameras.join(QStringLiteral("、")));
+    return true;
+}
+
+// 20260929 ZJH M9 C4：见头文件。只看本机装配的工位（executor = local；从机工位 build 本来就跳过）
+QString Solution::bindingProblem() const {
+    for (const StationDef& d : stations) {
+        if (d.strExecutor != QStringLiteral("local")) continue;
+        if (d.trigger == TriggerMode::Comm) return QStringLiteral("工位 %1：通信触发还没接上（M4-T4），先用软触发或硬触发").arg(d.strName);
+        if (d.trigger == TriggerMode::Hardware && frameSourceOf(d).kind != FrameSourceKind::Camera)
+            return QStringLiteral("工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发").arg(d.strName);
+    }
+    QMap<QString, const StationDef*> mapFirst;   // 相机名 → 第一个用它的相机来源工位
+    for (const StationDef& d : stations) {
+        if (d.strExecutor != QStringLiteral("local") || frameSourceOf(d).kind != FrameSourceKind::Camera) continue;   // 文件来源工位不开相机
+        for (const QString& strCam : d.lstCameras) {
+            const StationDef* pFirst = mapFirst.value(strCam, nullptr);
+            if (!pFirst) { mapFirst.insert(strCam, &d); continue; }
+            if (triggerSourceOf(pFirst->trigger) != triggerSourceOf(d.trigger)) {   // 与 build 同口径：比触发源
+                return QStringLiteral("相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5）")
+                    .arg(strCam, pFirst->strName, QLatin1String(triggerModeName(pFirst->trigger)), d.strName, QLatin1String(triggerModeName(d.trigger)));
+            }
+            // build 不拦、但相机只有一份的两项：硬触发的边沿、非连续模式的延时
+            const bool bEdgeDiff = d.trigger == TriggerMode::Hardware && pFirst->strTriggerActivation != d.strTriggerActivation;
+            const bool bDelayDiff = d.trigger != TriggerMode::Continuous && pFirst->nTriggerDelayUs != d.nTriggerDelayUs;
+            if (bEdgeDiff || bDelayDiff) {
+                return QStringLiteral("相机 %1 被触发边沿 / 延时不同的工位共用（工位 %2 与工位 %3）：相机只有一份触发设置")
+                    .arg(strCam, pFirst->strName, d.strName);
+            }
+        }
+    }
+    return QString();
+}
 }

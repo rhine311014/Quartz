@@ -15,6 +15,7 @@ QString capabilityName(Capability cap) {
     case Capability::Calibrate:      return QStringLiteral("标定");
     case Capability::SystemSettings: return QStringLiteral("系统设置");
     case Capability::ManageUsers:    return QStringLiteral("用户管理");
+    case Capability::EditDevice:     return QStringLiteral("设备设置");   // 20260929 ZJH M9 C4
     }
     return QString();
 }
@@ -33,7 +34,7 @@ bool roleHas(Role role, Capability cap) {
 QVector<Capability> allCapabilities() {
     return {Capability::SwitchRecipe, Capability::AckAlarm, Capability::EnterSetup, Capability::EditFlow, Capability::EditParams,
             Capability::EditLayout, Capability::Calibrate, Capability::SystemSettings, Capability::ManageUsers,
-            Capability::ManageRecipe};
+            Capability::ManageRecipe, Capability::EditDevice};   // 20260929 ZJH M9 C4：设备设置追加在末尾
 }
 
 }

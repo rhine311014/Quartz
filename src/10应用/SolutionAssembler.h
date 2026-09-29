@@ -83,7 +83,9 @@ public:
     static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 物理核数 / 工位数，最小 1（spec §9 预算）
     // 20260904 ZJH Task 6：触发模式 → 有序（特征名,值）序列，纯函数，是 TestTriggerWiring 的被测对象——独立于
     // build()/startAll() 之外单测，不用真造一台相机就能验证四种模式各自的下发内容与先后顺序
-    static QVector<QPair<QString, QString>> triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine);
+    // 20260929 ZJH M9 C4：加边沿与延时（缺省 = 上升沿、不延时，老调用方逐字不变）。延时 > 0 时在触发源之后追加 TriggerDelay
+    static QVector<QPair<QString, QString>> triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine,
+                                                                   const QString& strActivation = QStringLiteral("RisingEdge"), int nDelayUs = 0);
 
     // 20260913 ZJH HC1-T4（HC1 设计 §3.3）：池块数公式，抽成纯函数以便脱开真相机单测。
     // nBase = 方案显式写的 poolBlocks，或派生值 nQueueCap×2+4；nConsumers = 真正消费这台相机的工位数

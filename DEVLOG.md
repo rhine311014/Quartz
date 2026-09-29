@@ -2,6 +2,23 @@
 
 ## [2026-09-29]
 
+### 14:16 - 工位触发边沿与延时、设备配置写回与绑定校验（M9 C4a-2）
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/03相机/PluginCamera.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/08权限/Capability.h/.cpp`, `src/tests/TestDeviceConfig.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestPermissions.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestPluginCamera.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C4 第二段（设备窗口的数据层）。
+  ① 工位触发加硬触发边沿与触发延时（JSON `trigger.activation` / `trigger.delayUs`，缺键 = 上升沿、不延时）：原来边沿在装配层写死上升沿、没有延时，
+     且 `toJson` 只写 mode / timeoutMs，trigger 下别的键一存盘就丢。非法边沿、负延时拒绝；**只在不是缺省值时写出**，老方案存盘后逐字不变；
+  ② 触发序列按工位配置下发边沿，延时 > 0 时在触发源之后追加 `TriggerDelay`；写不进延时（有的机型没有这个节点）只告警、不拒启动。
+     触发延时归工位配置：打开相机重放配置时跳过它，在线改参拒绝直写它（只有一个来源）；
+  ③ 方案写回接口 `setCameraFeature / setCameraTriggerLine / setStationTrigger / setStationCameras`：都置脏、都记审计（旧 → 新），值没变什么都不做
+     （数值 8000 与文本 "8000" 算同一个值），非法值拒绝且方案不动；工位绑定的相机不要求写进 cameras 段（装配时按缺省模拟相机建，与既有口径一致）；
+  ④ 绑定校验 `Solution::bindingProblem`（设备窗口「应用」前预检）：文件来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上——
+     与装配期拒绝同一口径（两条既有装配用例里加了同口径断言）；另拦装配不拦的一种：共用相机的工位硬触发边沿 / 延时不一致（相机只有一份，装配会静默取第一个工位的）；
+  ⑤ 新权限「设备设置」（`EditDevice`，工程师 / 管理员有，操作员没有），追加在枚举末尾；
+  ⑥ 补三处用例盲区：起流确实按工位配置下发了边沿与延时（假相机记住后读回核对）、相机写不进延时照样起流、打开相机时跳过延时。
+  闸门：先红 8 例 20 处；变异 muts_c4a2 16 条全红；全目标构建 0 错误 0 警告；全量 1557 例 / 34236 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 设备窗口数据层
+
 ### 13:57 - 相机在线改参与预览走装配层（M9 C4a-1）
 - **修改文件**: `src/03相机/CameraSpec.h/.cpp`, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 新增 / 修改（先红后绿）

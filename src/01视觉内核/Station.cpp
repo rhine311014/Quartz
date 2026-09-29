@@ -43,6 +43,15 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     const QString strMode = trig.value(QStringLiteral("mode")).toString(QStringLiteral("Continuous"));
     if (!triggerModeFromName(strMode, &trigger)) { if (pErr) *pErr = QStringLiteral("工位 %1：未知触发模式 %2").arg(strName, strMode); return false; }
     nTriggerTimeoutMs = trig.value(QStringLiteral("timeoutMs")).toInt(500);
+    // 20260929 ZJH M9 C4：硬触发边沿与触发延时（缺键 = 上升沿、不延时：老方案语义不变）。非法值拒绝而不是钳位——
+    // 边沿写错了，现场表现是「硬触发时有时无」，悄悄改成上升沿只会把配置错误变成一桩查不出来的悬案
+    strTriggerActivation = trig.value(QStringLiteral("activation")).toString(QStringLiteral("RisingEdge"));
+    if (strTriggerActivation != QStringLiteral("RisingEdge") && strTriggerActivation != QStringLiteral("FallingEdge")) {
+        if (pErr) *pErr = QStringLiteral("工位 %1：触发边沿只认 RisingEdge / FallingEdge（当前 %2）").arg(strName, strTriggerActivation);
+        return false;
+    }
+    nTriggerDelayUs = trig.value(QStringLiteral("delayUs")).toInt(0);
+    if (nTriggerDelayUs < 0) { if (pErr) *pErr = QStringLiteral("工位 %1：触发延时不得为负（当前 %2 µs）").arg(strName).arg(nTriggerDelayUs); return false; }
     // 20260903 ZJH 终审 I5：心跳周期是可选键，方案里没写就用结构体默认值（2000 ms），不改变已有方案文件的语义。
     // 下界 100 ms 是硬拒绝而不是钳位：喂狗间隔等于一轮流程耗时，比 100 ms 还短的期望周期在真实工位上一定是配错了，
     // 悄悄改成一个用户没写的数字，只会让「工位一直红着」变成一桩查不出来的悬案
@@ -74,6 +83,9 @@ QJsonObject StationDef::toJson() const {
     QJsonObject trig;
     trig.insert(QStringLiteral("mode"), QLatin1String(triggerModeName(trigger)));
     trig.insert(QStringLiteral("timeoutMs"), nTriggerTimeoutMs);
+    // 20260929 ZJH M9 C4：边沿与延时只在不是缺省值时写出——老方案存盘后逐字不变（方案比对、主从流程指纹都不会因此多出差异）
+    if (strTriggerActivation != QStringLiteral("RisingEdge")) trig.insert(QStringLiteral("activation"), strTriggerActivation);
+    if (nTriggerDelayUs != 0) trig.insert(QStringLiteral("delayUs"), nTriggerDelayUs);
     o.insert(QStringLiteral("trigger"), trig);
     o.insert(QStringLiteral("heartbeatMs"), nHeartbeatMs);   // 20260903 ZJH 终审 I5：始终写出，往返恒等；读回时缺键才用默认值
     o.insert(QStringLiteral("budgetMs"), nBudgetMs);         // 20260903 ZJH 始终写出，往返恒等；读回时缺键才用默认值 0（不限）

@@ -409,3 +409,15 @@ TEST_CASE("M9 C4 在线改参记进相机自己的配置副本：关了再开（
     CHECK(v.toDouble() == doctest::Approx(5.0));
     cam.close();
 }
+
+TEST_CASE("M9 C4 打开相机重放配置时跳过触发延时（归工位触发配置，由装配层在触发打开之后下发）") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("TriggerDelay"), QStringLiteral("999"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("TriggerDelay"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(0.0));   // 没被写进去
+    cam.close();
+}

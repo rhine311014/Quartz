@@ -305,6 +305,7 @@ add_executable(quartz_tests
     TestSolutionAssembler.cpp
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp
+    TestDeviceConfig.cpp   # 20260929 ZJH M9 C4：设备窗口的数据层（工位触发边沿 / 延时、方案写回、绑定校验）
     TestPropertyModel.cpp
     TestRecipeDoc.cpp
     TestAlarmBridge.cpp
