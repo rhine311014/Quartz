@@ -2,6 +2,21 @@
 
 ## [2026-09-30]
 
+### 07:03 - 深度学习交付包底座（P7a）
+- **修改文件**: `src/06检测工具/00公共/DlPackage.h`、`DlPackage.cpp`（新增）, `src/tests/TestDlPackage.cpp`（新增）, `src/tests/CMakeLists.txt`,
+  `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: P7 第一段（设计 §1 P7a，裁定 P7-a … P7-i）。接姊妹项目 QuartzDeepLearningTool 的交付包（目录：model.hdl + manifest.json）：
+  读清单并校验（格式版本 / 种类 / ONNX 留 M10 / 权重在不在 / 输入尺寸 / 通道 / 值域 / 类别名 / 预处理本机认不认，每种一句原因）；
+  预处理逐步照抄姊妹项目（通道对齐 → 直接拉伸 → 转 real → 按值域线性映射，16 位图不先压 8 位）；模型缓存（权重路径 + 修改时间 + 设备没变不重载，
+  TensorRT 包（fp16 / int8 或带 TensorRT 版本）不许上 CPU，先判设备再读模型；包里的显卡与本机不同只记日志）；检测框按基准连旋转与尺度一起摆正后裁
+  （一次 affine_trans_image_size，单位基准 + 整数框 = 逐像素拷贝，出图部分补 0）；结果区域按拉伸比 + 裁剪矩阵的逆映回原图；推理会话（清单按修改时间缓存、
+  种类核对、类别数与模型 class_ids 核对、类别号按 class_ids 的位置取名）。设计稿 P7-g 修订：原稿「按裁剪偏移平移回去」只对不转的基准成立。
+  hrunxl 实测：分割 compact 的 segmentation_image 是 real 图；GC 异常模型没训练也能推理且分数 = 异常图最大值；initial 异常模型没训练报 #7881。
+  用例 7 条用 HALCON 自带预训练分类器现场拼包、跑 CPU；变异三批 35 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1668 例 0 失败（37816 断言，4 例跳过）；节点健康 PASS（8 个节点）
+- **关联功能**: P7 深度学习推理 / 交付包底座
+
 ### 06:03 - P6 验收与判定页列宽
 - **修改文件**: `docs/验收记录-P6.md`（新增）, `docs/images/p6-run-en.png`、`p6-editor-en.png`、`p6-node-setup-en.png`（新增）, `src/09界面/节点设置/JudgePage.cpp`,
   `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`, `HANDOFF.md`

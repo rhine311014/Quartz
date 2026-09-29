@@ -1067,6 +1067,141 @@
         </message>
     </context>
     <context>
+        <name>DlPackage</name>
+        <message>
+            <source>分类</source>
+            <translation>classification</translation>
+        </message>
+        <message>
+            <source>检测</source>
+            <translation>detection</translation>
+        </message>
+        <message>
+            <source>分割</source>
+            <translation>segmentation</translation>
+        </message>
+        <message>
+            <source>异常检测</source>
+            <translation>anomaly detection</translation>
+        </message>
+        <message>
+            <source>未知</source>
+            <translation>unknown</translation>
+        </message>
+        <message>
+            <source>输出指针为空</source>
+            <translation>Output pointer is null</translation>
+        </message>
+        <message>
+            <source>还没选模型交付包目录</source>
+            <translation>No model delivery package folder selected yet</translation>
+        </message>
+        <message>
+            <source>打不开交付包清单：%1（选的是不是姊妹项目导出的包目录？）</source>
+            <translation>Cannot open the delivery package manifest: %1 (is this a package folder exported by QuartzDeepLearningTool?)</translation>
+        </message>
+        <message>
+            <source>交付包清单不是合法的 JSON 对象：%1（%2）</source>
+            <translation>The delivery package manifest is not a valid JSON object: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>交付包格式版本「%1」本机不认（只认 1）——请用匹配的姊妹项目版本重新导出</source>
+            <translation>Delivery package format version "%1" is not supported here (only 1) — export it again with a matching QuartzDeepLearningTool version</translation>
+        </message>
+        <message>
+            <source>交付包的模型种类「%1」本机不认</source>
+            <translation>The delivery package's model kind "%1" is not supported here</translation>
+        </message>
+        <message>
+            <source>这是 ONNX 包（PyTorch 训的）——这一轮只接 .hdl 包，ONNX 留到 M10；请导出 HALCON 训练的包</source>
+            <translation>This is an ONNX package (trained with PyTorch) — only .hdl packages are supported for now, ONNX comes with M10; export a package trained with HALCON</translation>
+        </message>
+        <message>
+            <source>交付包的权重格式「%1」本机不认（只认 hdl）</source>
+            <translation>The delivery package's weight format "%1" is not supported here (only hdl)</translation>
+        </message>
+        <message>
+            <source>交付包里没有权重文件「%1」</source>
+            <translation>The delivery package has no weight file "%1"</translation>
+        </message>
+        <message>
+            <source>交付包清单里没有类别名（class_names）</source>
+            <translation>The delivery package manifest has no class names (class_names)</translation>
+        </message>
+        <message>
+            <source>交付包的输入尺寸不合理：%1 × %2</source>
+            <translation>The delivery package's input size is invalid: %1 × %2</translation>
+        </message>
+        <message>
+            <source>交付包的输入通道数 %1 本机不认（只认 1 或 3）</source>
+            <translation>The delivery package's input channel count %1 is not supported here (only 1 or 3)</translation>
+        </message>
+        <message>
+            <source>交付包的归一化值域不合理：%1 ~ %2</source>
+            <translation>The delivery package's normalization range is invalid: %1 ~ %2</translation>
+        </message>
+        <message>
+            <source>这个包要的预处理「%1」本机不认（本机只做直接拉伸）</source>
+            <translation>The preprocessing "%1" this package needs is not supported here (only a direct resize is done here)</translation>
+        </message>
+        <message>
+            <source>图是 %1 通道，模型要 %2 通道——对不上</source>
+            <translation>The image has %1 channels but the model needs %2 — they do not match</translation>
+        </message>
+        <message>
+            <source>预处理失败：%1</source>
+            <translation>Preprocessing failed: %1</translation>
+        </message>
+        <message>
+            <source>选了 GPU，但本机没有可用的 GPU（深度学习运行时认不到）</source>
+            <translation>GPU was selected, but this machine has no usable GPU (the deep learning runtime does not see one)</translation>
+        </message>
+        <message>
+            <source>这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑——设备改成「自动」或「GPU」</source>
+            <translation>This package was optimized with TensorRT (precision %1) and runs only on a GPU — set the device to "Auto" or "GPU"</translation>
+        </message>
+        <message>
+            <source>这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑，本机没有 GPU——在姊妹项目里导出 float32 包</source>
+            <translation>This package was optimized with TensorRT (precision %1) and runs only on a GPU, but this machine has none — export a float32 package in QuartzDeepLearningTool</translation>
+        </message>
+        <message>
+            <source>本机的深度学习运行时认不到 CPU 设备（HALCON 深度学习库没装全？）</source>
+            <translation>The deep learning runtime on this machine does not see a CPU device (is the HALCON deep learning library fully installed?)</translation>
+        </message>
+        <message>
+            <source>载入模型失败：%1</source>
+            <translation>Failed to load the model: %1</translation>
+        </message>
+        <message>
+            <source>模型还没载入</source>
+            <translation>The model is not loaded yet</translation>
+        </message>
+        <message>
+            <source>推理没有结果</source>
+            <translation>Inference returned no result</translation>
+        </message>
+        <message>
+            <source>推理失败：%1</source>
+            <translation>Inference failed: %1</translation>
+        </message>
+        <message>
+            <source>取输入图失败：%1</source>
+            <translation>Failed to get the input image: %1</translation>
+        </message>
+        <message>
+            <source>裁检测框失败：%1</source>
+            <translation>Failed to crop the inspection box: %1</translation>
+        </message>
+        <message>
+            <source>这个包是%1模型，本节点要%2模型</source>
+            <translation>This package is a %1 model; this node needs a %2 model</translation>
+        </message>
+        <message>
+            <source>清单有 %1 个类别名，模型有 %2 类——包不配套，请重新导出</source>
+            <translation>The manifest has %1 class names but the model has %2 classes — the package is inconsistent; export it again</translation>
+        </message>
+    </context>
+    <context>
         <name>EdgeImageParams</name>
         <message>
             <source>Canny 低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的边</source>

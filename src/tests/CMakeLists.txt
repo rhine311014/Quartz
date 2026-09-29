@@ -313,6 +313,7 @@ add_executable(quartz_tests
     TestIoAssembly.cpp        # 20260929 ZJH M9 C6b：塔灯；装配层接 IO（沿触发工位、结果脉冲、塔灯随起停与报警）
     TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
     TestExpr.cpp              # 20260929 ZJH P5a：表达式引擎（运算、引用、短路、错误行列、引用抽取与改名、性能）
+    TestDlPackage.cpp         # 20260930 ZJH P7a：深度学习交付包底座（清单校验、预处理照抄姊妹项目、模型缓存、区域映回原图）
     TestPropertyModel.cpp
     TestRecipeDoc.cpp
     TestAlarmBridge.cpp
@@ -558,6 +559,8 @@ add_executable(quartz_tests
     # 文字用例不在这里——drawText 要字体数据库、要 QGuiApplication，本进程只有 QCoreApplication
     TestOverlayPainter.cpp
     ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
+    # 20260930 ZJH P7a：深度学习底座与 00公共/Expr.cpp 同一做法——公共目录不是目标，源文件编进用它的插件与这里
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/DlPackage.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
