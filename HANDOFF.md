@@ -29,6 +29,7 @@
 - ~~合并 PR #9~~——**09-29 11:39 用户「合并」，已合进 main**（合并前 `git fetch`：main 自 `f13ab33` 没动、PR #8 仍开着，无冲突；两个交接提交随 PR 一起推，合并提交见 main 的 git log）
 - **PR #8 仍开着**（另一会话的 GL 视图 16 位显示，分支 `claude/hopeful-dhawan-ed0e6f`）：与本线只在 `DEVLOG.md` / `HANDOFF.md` 重叠、源码不交叉。
   PR #9 先合了，所以 **PR #8 合并前要先同步 main**，这两份文件手工拼（DEVLOG 按时间倒序穿插；HANDOFF 两条线各留各的节）
+  （20260929 ZJH GL 16 位会话补注：已照此同步 PR #9、PR #10 进 PR #8 并从零验证，19:44 用户「合并」，PR #8 已合进 main）
 - 表格控件（CheckItemTable 的上色、悬停）测试进程建不了 QWidget，没有用例，只有行数据由用例守；要画面可补拍（夹具会往 `build/Debug/data` 写记录，拍完要清）
 - 仍会多于一行（如实写在验收记录 §8）：找到了但全在穴位外时，分数 / 有料穴数 / 穴位外是三件不同的事，各自成行
 - GL 视图 16 位显示：即上面的 PR #8（task_8a99eb95 开出的另一会话，11:39 时仍开着、未合），不在本工作树
@@ -73,6 +74,7 @@
 
 ### 3. 另立 / 进行中（不在本任务）
 - GL 显示引擎（`src/09界面/图像视图/ImagePyramid.cpp`）只认 8 位像素，16 位帧在 GL 视图下清成底色——用户 09-29 已把芯片 task_8a99eb95 开成**另一个本地会话**在做，不在本工作树
+  （20260929 ZJH 那个会话补注：已做完并开 **PR #8**，19:44 用户「合并」已合进 main；见文末「GL 引擎显示 16 位图」一节）
 
 ### 4. 下次会话第一步
 1. `git fetch`，`git status`：本分支应与 origin/main 一致（或只差 main 后来的提交）；工作区干净。
@@ -424,3 +426,35 @@ A8（底栏运行时长内存、P95、搜索、程序图标等小项）；B 档 
    - 二维码：**码中心不在读码区域内的码现在会被剔除**（原来会被计数），个数项写明「框外还读到 N 个码」；
    - 关于框正文由六行变八行（新增「HALCON 授权」「HALCON 库」）；
    - 部署：加密狗机器必须装 CodeMeter Runtime，任何 HALCON 线程不许实时优先级（见 `docs/部署红线-HALCON.md`）。
+
+---
+
+## GL 引擎显示 16 位图（2026-09-29，分支 `claude/hopeful-dhawan-ed0e6f`）——署名追加，不改上面各线的交接
+
+> 保存时间: 2026-09-29 19:45
+> 触发原因: 用户 09-29 19:44「合并」——**PR #8 合进 main**，本节随 PR 一起合入（合并前 `git fetch`：main 自 PR #10 的 `beb80ee` 没动，PR MERGEABLE / CLEAN）。
+> 上一版（16:00）：工位格读数提交 `e2c8f2f`，同步 main（PR #10，合并 `260853b`）后从零验证通过，推送到 PR #8
+
+1. **任务主题**：GL 视图（`src/09界面/图像视图/`）显示 16 位及其它非 byte 图。16 位图主任务（存图 PNG、浓淡 / 读码 / 表面纹理、TestUint2Guard）
+   已随 PR #7 合进 main；本分支起于 main `338de79`，提交 `5c32ab4` 后同步 main（合并 `8bde2b5`，源码无交叠，只 DEVLOG 顶部冲突）。
+2. **已完成**（用户 09-29 确认方案 A 后连续执行）：`ImagePyramid` 按像素类型备 8 位显示层（byte 零拷贝 / 数值类型 scale_image_max / int1 先转 int2 / 语义类型拒绝并点名），
+   原图另存供读数（`GetGrayval`，出参 double）；`GlImageView` 读数信号第三参 `nGray` → `bOnImage`、值写法共用 `pixelValueText`；`ViewToolBar` 接线。
+   口径实测：HalconView（disp_obj）画面与 scale_image_max 逐像素相同、常数图都 128；20 MP uint2 转换中位 7.0 ms。
+   闸门：全目标构建 0 / 0；全量 **1397 例 0 失败**（断言 30745）；变异 6 条全红。细节见设计稿 `2026-09-13-quartz-h1-gl-image-view-design.md` §13 与 DEVLOG 09-29。
+   **实机冒烟**（用户同意）：本工作树构建 + 探针方案（图像源读 smd_capacitors_01..04 → 判定），`view/engine` 分别 gl / halcon 各跑约 20 s 截图、都干净退出；
+   两个引擎画面一致（灰度分位数相差 1～2 级；HalconView 1:1 吸附、GL 铺满格子是既有差异）；日志「底图无法显示」0 条、[ERROR] 0 条；注册表只动 run/autoStart 与 view/engine、跑完还原，前后导出逐字一致。
+   **从零验证**（`8bde2b5`，`git archive` 1239 个文件）：全目标构建 0 / 0 → 全量 **1531 例 0 失败**（断言 33951）→ 节点健康 PASS。
+   **PR #8** https://github.com/rhine311014/Quartz/pull/8 （MERGEABLE / CLEAN，仓库无 CI）。
+   **工位格读数（09-29 午，追加到本分支）**：先同步 main（PR #9，合并 `7c95c74`，只 DEVLOG 冲突）；`ImagePyramid::readoutText` 纯函数（与 HalconView 同一写法，TDD）、
+   `GlImageView::cursorReadout`（离开只报尺寸 / 换帧重读 / 去重）、窄接口第八件 `ImageViewPort::setReadoutSink`、`StationTile` 状态条读数胶囊（ElidedChip，进图显示、离开收起，QPointer 守）。
+   闸门：全目标构建 0 / 0；全量 **1545 例 0 失败**（断言 34103）；变异 5 条全红；新构建 gl 引擎跑 5 分钟、halcon 引擎跑 20 秒都干净退出、日志无错。设计稿 §13.1（D-19）。
+   **补测试（09-29 下午，用户「OK，你补测试」）**：桌面控制申请两次都返回拒绝（对话框挂约 5 分钟、随程序关闭失效），改用离屏驱动程序验证真正的 StationTile / 弹出窗口：
+   照出窄格截尾把灰度值截掉 → `ElidedChip::setElideMode` + 工位格读数设 `Qt::ElideLeft`（缺省不变）；修后 24 项全过（243 宽仍显示「…39 · 灰度 197」）。
+   **推送前从零验证**（`260853b`，`git archive` 1241 个文件）：全目标构建 0 / 0 → 全量 **1575 例 0 失败**（断言 36620）→ 节点健康 PASS。
+3. **未完成**：~~合并 PR #8~~——**09-29 19:44 用户「合并」，已合进 main**（合并提交见 main 的 git log）；可选：离屏驱动程序做成常驻的 QApplication 界面用例（现在是一次性的，已删）。
+4. **不在本次范围**：150 MP 级 16 位实况（约 50 ms/帧，要接 HC2 DisplayWorker）；real 含 NaN 未特判；宿主接口 `src/11宿主/HostImage.cpp` 仍只认 8 位（给上位机的原像素出口，转 8 位会丢数据）；
+   两个引擎在像素边界上可能差一格（半像素口径差，09-23 记下，未动）；GL 读数条 `ViewToolBar`（按钮 + 读数）仍未接入界面——工位格读数走的是 setReadoutSink，不经它。
+5. **过程发现**：`scripts/shot_setup.ps1` 用 `New-Item -Force` 建已存在的注册表键——实测会清空键下全部值与子键，夹具每跑一次都可能抹掉用户同键下的其它设置；
+   任务卡开出的另一会话已修（分支 `claude/friendly-jang-f5e7d2` 提交 `76d66d6`，推没推、合没合以仓库为准：`git branch -a --contains 76d66d6`）。
+   另：工具默认沙箱里起的 GUI 无窗口、不落日志，实机验证要关沙箱（先征得用户同意）；桌面控制申请没人应答时会随目标程序关闭返回「拒绝」，别反复弹，改用离屏驱动程序。
+6. **下次会话**：本线无遗留（PR #8 已合）；第 3 条可选项、第 4 条各项要做先问用户。

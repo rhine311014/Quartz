@@ -1,6 +1,8 @@
 #pragma once
 #include "VerdictBlock.h"   // 20260907 ZJH 只借用 VerdictBlock::Verdict 这一个枚举类型做迷你判定块的入参，不持有 VerdictBlock 实例
 #include "ImageViewPort.h"  // 20260913 ZJH H1 P3：格内视图改由窄接口持有，两个引擎都能装
+#include "ElidedChip.h"     // 20260929 ZJH 工位格读数：状态条上会让路的读数胶囊（QPointer 成员要完整类型）
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 #include <memory>
@@ -16,6 +18,7 @@ namespace quartz::ui {
 // 两个应对：① 状态条与选中外框只占用 HalconView 之外的区域（构造函数 setContentsMargins(2,0,2,2) 内缩
 // 出这圈空间，paintEvent 画的外框永远落在这圈空间里，不会被原生窗口盖住）；② 在 HalconView 上装
 // eventFilter 补一份点击/双击转发（HalconView 自己的 mousePressEvent 不会把事件转发给父部件）
+// 20260929 ZJH 工位格读数：状态条件号左边多一块读数胶囊（鼠标停在图上才显示），内容由视图经 ImageViewPort::setReadoutSink 送来
 class StationTile : public QWidget {
     Q_OBJECT
 public:
@@ -56,6 +59,9 @@ private:
     QLabel*     m_pLblTitle   = nullptr;       // 「工位名 · 触发模式」
     QLabel*     m_pLblPartNo  = nullptr;       // 件号，0 显示「—」
     QLabel*     m_pLblVerdict = nullptr;       // 迷你判定块 40×22，圆角 3
+    // 20260929 ZJH 工位格读数：鼠标停在图上时显示「底图 W×H · x 列 y 行 · 灰度 v」，离开就收起。用 QPointer：
+    // 状态条（连同它）按创建先后比视图先销毁，视图析构途中若还发一次读数，回调与事件过滤都不能碰一个已经没了的胶囊
+    QPointer<ElidedChip> m_pChipReadout;
     VerdictBlock::Verdict m_verdict = VerdictBlock::Verdict::None;   // 20260907 ZJH 缺省 None：构造完、第一条记录到达前是"有格但没判定"的状态，同 VerdictBlock 缺省语义
     bool        m_bSelected  = false;
 };

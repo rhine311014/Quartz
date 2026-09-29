@@ -2,6 +2,34 @@
 
 ## [2026-09-29]
 
+### 19:47 - 用户确认合并 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节改成已合进 main；第 0000 节「PR #8 合并前要先同步 main」与第 000 节「GL 只认 8 位」两处补注已合）
+- **修改类型**: 修改（交接 / 发布）
+- **修改内容**: 用户 09-29 19:44「合并」。合并前 `git fetch`：main 自 PR #10 的 `beb80ee` 没动，本分支落后 0、领先 7，PR #8 MERGEABLE / CLEAN、头 = 本地 `f790be9`。
+  本交接提交随 PR 一起合入（合并用普通合并提交，保留逐条记录，与 PR #5–#10 同一做法）；合并后本机分支快进到合并提交。
+- **关联功能**: 交接 / 发布
+
+### 16:00 - 工位格读数提交、同步 main、推送到 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节更新状态）
+- **修改类型**: 修改（发布）
+- **修改内容**: 用户 09-29「提交并推送」。工位格读数（含补测修复）15 个文件提交 `e2c8f2f`；fetch 发现 main 已合 PR #10（HALCON 讲义精读，75 个文件），
+  合并提交 `260853b`——源码无交叠，冲突只在 DEVLOG 顶部（按时间倒序穿插，09-29 共 38 条）与 HANDOFF 末尾（两条线的署名节各留，讲义精读线在前、本线在后）。
+  **从零验证**（`260853b`，`git archive` 1241 个文件）：`cmake --preset vs2026` → 全目标构建 0 error / 0 warning → 全量 **1575 例 0 失败**（2 跳过，断言 36620）→ 节点健康 PASS（aa_corner 20 帧 8 节点）。
+  推送 `claude/hopeful-dhawan-ed0e6f` 到 **PR #8**，PR 标题与说明补上「工位格像素读数」；未合并。
+- **关联功能**: 09 界面 / 图像视图 / 发布
+
+### 15:10 - 工位格读数补测试：窄格改从左省略
+- **修改文件**: `src/09界面/运行画面/ElidedChip.h`、`ElidedChip.cpp`、`StationTile.cpp`、`docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13.1）、`HANDOFF.md`
+- **修改类型**: 修改（缺陷修复）/ 测试
+- **修改内容**: 用户「OK，你补测试」（真鼠标悬停两个引擎、3×3 窄格省略、弹出窗口）。桌面控制申请两次都在程序到点关闭时返回「拒绝」（对话框挂了约 5 分钟，像是用户不在），
+  不再弹，改用**离屏驱动程序**（`.tmp_test/tiledriver`，根 CMakeLists 临时 `add_subdirectory` 验完已删、与 HEAD 逐字一致）：`QT_QPA_PLATFORM=offscreen` 下创建真正的
+  `StationTile`（gl / halcon 两个引擎，设置写临时 INI 不碰注册表）与 `StationPopOut`，喂 16 位 smd 例图，合成进入 / 移动 / 离开事件，直接读状态条胶囊的可见与文字并截格子图。
+  **照出一个缺陷**：`ElidedChip` 固定从右截，灰度值在句尾——格宽 460 / 360 / 243 时显示「底图 642×480 · x 320 y …」「底图 …」，值全被截掉（胶囊一离开图就收起，悬停提示也看不到全文）。
+  修法：`ElidedChip::setElideMode`（缺省仍截尾，顶栏 / 底栏 / 预览条等既有用法不变），工位格读数胶囊设 `Qt::ElideLeft`，窄了先丢「底图 W×H」前缀。
+  修后驱动程序 24 项全过：两个引擎与弹出窗口都「进图显示 / 写法同预览条 / 值 = 原图 GetGrayval（如 x 320 y 239 显示 187 原图 187）/ 离开收起」，
+  格宽 460 / 360 / 243 值都看得见（真字体下 243 宽显示「…39 · 灰度 197」）；删除格子（析构路径）不崩。离屏平台默认没字体、字画成方框，截图要设 `QT_QPA_FONTDIR`。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
 ### 14:55 - 推送并开 PR #10
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改（交接）
@@ -88,6 +116,20 @@
   脚本逐字替换（其余措辞不动），一个节点里七八个算子时终于看得出是哪一步错的
 - **关联功能**: HALCON 引擎 / 关于框 / 06 检测工具 / 讲义精读优化 P3
 
+### 12:37 - 工位格读数：GL 补齐、窄接口与状态条（P2 / P3）
+- **修改文件**: `src/09界面/图像视图/GlImageView.h`、`GlImageView.cpp`、`ImageViewPort.h`、`ImageViewPorts.h`、`ImageViewPorts.cpp`、`src/09界面/运行画面/StationTile.h`、`StationTile.cpp`、
+  `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13 补「工位格读数」）
+- **修改类型**: 新增 / 修改（接口加一件）
+- **修改内容**: ① `GlImageView` 新信号 `cursorReadout(QString)`（与 HalconView 同名同形、同一写法，经 `ImagePyramid::readoutText`）：鼠标移动发、离开控件只报尺寸（新 `leaveEvent`）、
+  换帧 / 静态图 / 清空时鼠标还在图上就按光标位置重读（`refreshReadout`，没人接信号直接返回，对齐 HalconView）、同样的字不重发；
+  ② 窄接口加第八件 `ImageViewPort::setReadoutSink(回调)`：HalconView 适配器转发它现成的 `cursorReadout`（30 Hz 限速 + 尾沿 + 换帧重读），GL 适配器转发新信号；
+  以视图为连接上下文、再调一次是替换不叠加；③ `StationTile` 状态条件号左边加一块 `ElidedChip` 读数胶囊（会让路，窄格省略、不撑窗），鼠标进图显示、离开收起（事件过滤看进出），
+  次要文字色 + 等宽字体随主题；回调与事件过滤都经 `QPointer` 守胶囊（Qt 子部件按创建先后销毁，状态条比视图先死）。弹出窗口（`StationPopOut` 包的也是 StationTile）同样有读数。
+  **闸门**：全目标构建 0 error / 0 warning；全量 **1545 例 0 失败**（2 跳过，断言 34103）；变异 5 条全红（floor→四舍五入、不看在不在控件上、右边界差一、前缀写死、
+  读不到值照报——最后一条的本意分支单元用例够不着，是被三通道断言照出的）。实机（不动鼠标）：新构建 gl 引擎跑 5 分钟、halcon 引擎跑 20 秒，都干净退出、日志无 [ERROR] / [WARN]、注册表还原逐字一致；
+  **真鼠标悬停未做**——桌面控制申请被用户在对话框里拒绝，不绕开，另问用户。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
 ### 12:31 - 讲义精读 P2：节点加固
 - **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/10斑点/BlobParams.cpp`,
   `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrParams.h`,
@@ -113,6 +155,16 @@
   37 图像变换插值提示改正（文档门槛是任何缩小，不是「超过两倍」），并【TDD】拦住「四点透视 + 加权」——projective_trans_image 只有两档插值，原来照收、运行时每帧 Failed。
   参数签名变化：16/27/32 新增 timeoutMs 键、10/35 的 dynOffset 下限变了——主从机须同批升级
 - **关联功能**: 06 检测工具 / 讲义精读优化 P2
+
+### 12:12 - 工位格读数：金字塔出读数文字（P1）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`、`src/tests/TestTileGrid.cpp`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-29「补」→ 选「补上运行画面的读数」（运行画面工位格里两个引擎都不显示像素读数），方案确认「可以」：追加到 PR #8、完整写法、真鼠标验证。
+  动手前先同步 main（PR #9，合并 `7c95c74`，源码无交叠，只 DEVLOG 顶部冲突、按时间倒序穿插）。
+  本段新增纯函数 `ImagePyramid::readoutText(行, 列, 在控件上, 前缀)`：出字交给与 HalconView / 编辑器预览条同一个 `pixelReadoutText`，值读原图真值；
+  floor 取整（GL 视图像素占 [r, r+1)）；先比范围再取整（NaN、图外、行列恰等于高宽都只报尺寸，也避开越界浮点转整数）；不在控件上只报尺寸；无图空串。
+  先写桩跑出运行期红（12 条断言红），再实现转绿：TestTileGrid 15 例全过（断言 205），构建 0 error / 0 warning。
+- **关联功能**: 09 界面 / 运行画面工位格读数
 
 ### 11:50 - 讲义精读 P1：标定可靠性五段
 - **修改文件**: `src/01视觉内核/CalibSolver.h`, `src/01视觉内核/CalibSolver.cpp`, `src/01视觉内核/CalibQuality.h`, `src/01视觉内核/CalibQuality.cpp`,
@@ -202,6 +254,32 @@
   闸门：变异 muts_g1 15 条全红；全目标构建 0 错误 0 警告；全量 1536 例 / 33929 断言全过（2 例按环境跳过）；节点健康 PASS
 - **关联功能**: 运行画面检查项表 / 历史回看
 
+### 10:12 - 16 位显示实机冒烟、同步 main、开 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节更新；第 000 节「GL 只认 8 位」那条补注已完成）
+- **修改类型**: 修改（验证 / 发布）
+- **修改内容**: 用户 09-29 09:48「两个都做」（实机看 GL 16 位 + 推送开 PR）。**实机冒烟**：本工作树构建 + 探针方案（图像源读 smd_capacitors_01..04 四张 16 位图 → 判定），
+  `view/engine` 分别 gl / halcon 各跑约 20 s 截图，都干净退出；两个引擎画面一致——抠图像区缩回 642×480 与源图 01 拉伸期望比：HALCON（1:1）平均差 0.49，
+  GL 灰度分位数全在 1～2 级内（GL 放大 1.7 倍线性插值，逐像素差约 7 是对位误差）；日志「工位格图像引擎：gl」、「底图无法显示」0 条、[ERROR] 0 条。
+  注册表只动 run/autoStart 与 view/engine、跑完还原，前后 `reg export` 逐字一致。**过程发现**：① 工具默认沙箱里起的程序没有可见窗口、也不落日志（第一次跑无效，关沙箱重跑）；
+  ② `scripts/shot_setup.ps1` 对已存在的注册表键用 `New-Item -Force`，实测会清空键下全部值与子键——夹具每跑一次都可能抹掉同键下的其它设置（这次没用它、改用自写包装；已开任务卡，未修）；
+  ③ GL 读数条 `ViewToolBar` 未接入任何界面，读数改动当前不可见（HalconView 的工位格同样没有读数）。
+  **同步 main**：fetch 发现 main 已合 PR #7（34 个提交），合并提交 `8bde2b5`——源码无交叠，只 DEVLOG 顶部冲突，按时间倒序穿插 20 条。
+  **从零构建验证**（`8bde2b5`，`git archive` 1239 个文件）：`cmake --preset vs2026` → 全目标构建 0 error / 0 warning → 全量 **1531 例 0 失败**（断言 33951）→ 节点健康 PASS（aa_corner 20 帧 8 节点）。
+  推送 `claude/hopeful-dhawan-ed0e6f`，开 **PR #8** https://github.com/rhine311014/Quartz/pull/8（MERGEABLE / CLEAN，仓库无 CI）；未合并。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）/ 发布
+
+### 09:36 - 16 位显示闸门、变异与文档收尾
+- **修改文件**: `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§7 风险表「16 位 / 浮点图像」一行标已做；新增 §13）、`HANDOFF.md`（末尾署名追加一节，随本切片提交入库）、`DEVLOG.md`
+- **修改类型**: 修改（文档 / 验证）
+- **修改内容**: 16 位显示 P4 / P5。**变异 6 条逐条被照出**（按字节改坏 → 只建 quartz_tests → 跑 TestTileGrid → 按字节还原）：
+  M1 数值类型不转换红 6 例、M2 byte 也拉伸红 3 例（含原有三通道 byte 用例）、M3 读数改读显示层红 4 例、M4 byte 深拷贝红 1 例（寿命契约那条）、
+  M5 int1 不先转 int2 红 1 例、M6 拒绝不点名类型红 1 例。**闸门**：全目标构建 CMAKE_EXIT=0、0 error / 0 warning；
+  全量 **1397 例 0 失败**（2 跳过，断言 30745；基线 1390 / 30652，新增 7 例 93 断言）。
+  设计稿 §13 记 D-17（显示层恒 8 位按类型分派）/ D-18（读数读原图、信号 bOnImage）、buffer 窗口抓 HalconView 画面的口径实测、20 MP 耗时表、没选的两条路与已知限制
+  （150 MP 级 16 位实况约 50 ms/帧待接 DisplayWorker、real 含 NaN 未特判、没做实机冒烟、宿主接口 HostImage 仍只认 8 位未动）。
+  一次性探针与变异脚本在 `.tmp_test/`，已删。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
+
 ### 09:36 - 用户确认合并 PR #7
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改
@@ -209,6 +287,49 @@
   交接第 000 节改成「已合进 main（PR #7）」，连同上一条交接提交一起推到 PR 分支，再以合并提交合进 main（照 PR #5 的做法）；
   从零构建验证于 `0e659d2`，之后只追加 HANDOFF / DEVLOG。GL 视图 16 位显示那条另立待办已由用户开成另一个本地会话，不在本工作树
 - **关联功能**: 交接 / 发布
+
+### 09:30 - GL 读数报原值、信号改判图外
+- **修改文件**: `src/09界面/图像视图/GlImageView.h`、`GlImageView.cpp`、`ViewToolBar.cpp`
+- **修改类型**: 修改（接口变更）
+- **修改内容**: 16 位显示 P3b。`GlImageView::mousePositionChanged` 第三个参数 `int nGray` → `bool bOnImage`：nGray 当年兼作「-1 = 图外」哨兵，
+  唯一接收方 `ViewToolBar` 也只拿它判图外，显示放开 int2 / real 后真实值为负的像素会被误判成图外、读数一闪而空。
+  `emitCursorReadout` 的值改用 `pixelValueText`（与 HalconView 读数同一写法；原 `QString::number` 对 int4 的 1234567 会写成 1.23457e+06），报的是原图真值。
+  着色器与 `showRecord` 注释同步（非 byte 图画面是拉伸后的相对明暗、真值看读数；还会拒绝的是语义类型 / 2、4 通道 / 未初始化图）。
+  全目标构建 0 error / 0 warning。界面层（QOpenGLWidget）在测试进程里建不出来，靠编译期类型检查（函数指针式 connect + lambda）与走读；
+  **没做实机冒烟**：引擎设置 `view/engine` 存在注册表 UserScope，与现场程序共用，切 gl 会改到用户设置。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎读数）
+
+### 09:28 - 像素值文字公开给 GL 读数
+- **修改文件**: `src/09界面/运行画面/PixelReadout.h`、`PixelReadout.cpp`、`src/tests/TestPixelReadout.cpp`
+- **修改类型**: 重构 + 新增用例
+- **修改内容**: 16 位显示 P3a。`PixelReadout.cpp` 匿名的 `valueText` 改名公开为 `pixelValueText(double)`（整数不带小数、浮点 5 位有效数字），
+  下一段 GL 读数改用它，两个引擎报出的数字写法一致。新用例钉住 16 位数原样整写（40508 / 65535）、int2 负数、real 小数。TestPixelReadout 3 例全过。
+- **关联功能**: 09 界面 / 运行画面（像素读数 B1）
+
+### 09:27 - GL 金字塔接受 16 位等非 byte 图（GREEN）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`
+- **修改类型**: 修改（缺陷修复）
+- **修改内容**: 16 位显示 P2。`setImage` 在 `FullDomain()` 之后按像素类型备「显示层 0」（新函数 `displayLayerFor`，恒 8 位）：
+  byte 原样（零拷贝）；int2 / uint2 / int4 / int8 / real 走 `ScaleImageMax`（最小..最大线性拉到 0..255、恒出 byte，不再接多余的 `ConvertImageType("byte")`）；
+  int1 先无损转 int2 再拉（scale_image_max 不收 int1）；direction / cyclic / complex / vector_field 拒绝并点名类型。
+  原图另存 `m_hoSource`，`pixelAt` 改为对原图 `GetGrayval`（HalconView 同一取法，任何类型给原值、多通道一次给齐），`clear()` 放掉它。
+  **口径依据（实测）**：buffer 窗口 `DispObj` + `DumpWindowImage` 抓 HalconView 画面，uint2 与 `ScaleImageMax` 逐像素相同（256/256）、三通道都逐通道拉、常数图都出 128；
+  **耗时**（20 MP 5472×3648 uint2，空闲机）：`ScaleImageMax` 中位 7.0 / 最大 11.2 ms，三通道 8.1 ms；byte 帧零开销；对照现有 byte 帧每帧建两级金字塔 8.5 ms、手写 LUT 6.7 ms（不值得自写）。
+  **寿命契约不变**：非 byte 帧的显示层是独立对象，但原图仍被读数引用，调用方持 FramePtr 的要求照旧（`GlImageView` 本就持 `m_pFrame`）。
+  TestTileGrid 14 例全过（断言 187），构建 0 error / 0 warning。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
+
+### 09:25 - 16 位显示失败用例（RED）
+- **修改文件**: `src/tests/TestTileGrid.cpp`
+- **修改类型**: 新增（用例）/ 修改（旧用例按新规格改名）
+- **修改内容**: 16 位显示 P1。新增 6 条 ImagePyramid 用例：① uint2（值 = 40000 + 4 × 图案，值域恰 1020、倍率 0.25 精确）瓦片四角逐字节 = 图案、层 1 可建；
+  ② int1 / int2 / int4 / int8 / real 斜坡图每个像素映回下标，direction / cyclic / complex 拒绝且错误串点名类型；③ 读数取原图真值（uint2 16 位数、int2 负数、real 小数）；
+  ④ 三通道 uint2 逐通道拉伸 + 三个原值读数；⑤ 寿命契约——`GenImage1Extern` 当池块，建完改写缓冲：uint2 显示层不变（独立副本）、读数跟着变（仍引用源图 ⇒ 持帧义务不变），
+  byte 瓦片跟着变（零拷贝未破坏）；⑥ byte 窄量程 100..150 不拉伸、全 0 的 uint2 显示 128（HalconView 同样 128，实测）。
+  旧用例「…，非 8 位明确拒绝」改名「…，未初始化图明确拒绝」，其中「全 0 uint2 必被拒」一段按新规格挪进 ⑥。
+  **RED 实证**：14 例中 6 例失败、14 条断言红，原因逐条符合——int1 / int2 / int8 / real 报「HALCON 异常 #9001」（`GetImagePointer1Rect` 本就不收这些类型），
+  uint2 报「每像素 16 位」、int4 报「32 位」，语义类型的错误串没点名类型；原有 8 例照旧通过。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
 
 ### 09:21 - 从零构建验证后推送并开 PR #7
 - **修改文件**: `HANDOFF.md`
@@ -219,6 +340,15 @@
   ③ 推送 `666b8aa..0e659d2`，开 **PR #7** https://github.com/rhine311014/Quartz/pull/7（31 个提交、177 个文件，MERGEABLE / CLEAN，仓库无 CI），**未合并**；
   ④ 交接第 000 节改成「已推送、PR #7 等合并」，本交接提交只在本地、没推。
 - **关联功能**: 交接 / 发布
+
+### 09:20 - GL 读数出参改 double（16 位显示 P0）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`、`GlImageView.cpp`、`src/tests/TestTileGrid.cpp`
+- **修改类型**: 重构（不改行为）
+- **修改内容**: GL 视图显示 16 位图（任务卡「GL 显示引擎只认 8 位」，分支 `claude/hopeful-dhawan-ed0e6f`，基于 main `338de79`）的准备段：
+  `ImagePyramid::pixelAt` 出参 `quint8[3]` → `double[3]`（uint2 到 65535、int2 / real 可为负、real 带小数，装不进一个字节），
+  调用方 `GlImageView::emitCursorReadout` 与 `TestTileGrid` 同步改类型。先改签名再写失败用例，是为了让下一段的红是**运行期断言失败**而不是编译错误。
+  基线：本工作树从零 `cmake --preset vs2026` + 全目标构建 0 error / 0 warning，全量 1390 例 0 失败（断言 30652）；本段后构建 0 / 0，TestTileGrid 8 例全过。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
 
 ### 09:07 - 同步 main（PR #6）进界面线
 - **修改文件**: `DEVLOG.md`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestNccMatch.cpp`（冲突解决）；其余随 main 合入

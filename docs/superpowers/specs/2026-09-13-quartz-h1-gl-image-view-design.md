@@ -157,7 +157,7 @@ src/tests/TestTileGrid.cpp
 | `QOpenGLWidget` 与 `HalconView` 的 `WA_PaintOnScreen` 原生窗口在同一顶层窗口内互相干扰（本仓库有过「原生兄弟窗口导致重影」的先例，提交 `5bf1172`） | P3 接入时出现重影/黑块 | P1/P2 不接入产品界面，风险不暴露；P3 先在一次性驱动程序里做「GL 视图 + HalconView 同窗共存」的专项核对，再改接线 |
 | 本机 GL 驱动不给 3.3 Core 上下文 | 视图黑屏 | `initializeGL` 检查版本并在失败时发信号让调用方回落到 `HalconView`；P1 的 bench 直接打印实际拿到的 GL 版本与渲染器字符串 |
 | 每帧重建金字塔在 30 fps 实况下吃 CPU | 产线卡顿 | 金字塔按**每张底图**建一次（不是每次缩放/平移），且逐层懒建——只建当前视图真正用到的层；实况代价留到 P3 接入时实测，P1 先把数字量出来 |
-| 16 位 / 浮点图像 | 不支持就看不到图 | P1 明确只支持 8 位（单/三通道），其余类型在 `setImage` 里明确报错而不是画错；16 位是后续切片 |
+| 16 位 / 浮点图像 | 不支持就看不到图 | P1 明确只支持 8 位（单/三通道），其余类型在 `setImage` 里明确报错而不是画错；16 位是后续切片。**2026-09-29 已做（§13）**：数值类型拉成 8 位显示层（与 HalconView 同口径），读数读原图真值；语义类型（direction / cyclic / complex）仍拒绝并点名 |
 
 ---
 
@@ -317,6 +317,89 @@ P3 交付：GL 视图可作为**工位格**的图像引擎，由 `AppSettings` �
   但图幅越大这一项越贵，150 MP 级实况的代价**尚未实测**。真要上大图实况，或者按图幅只建到需要的层、
   或者接 HC2 的 `ImageReducer`（架构线刚落的「显示出口降采样内核」，把这件事挪出界面线程）。
 - 两个引擎不能在同一个顶层窗口里混用（未验证；当前设计下全部工位格同取一个设置，不会混）。
+
+---
+
+## 13. 16 位 / 非 byte 图显示（2026-09-29）
+
+**缘由**：16 位图任务（存图改 PNG、浓淡 / 读码 / 表面纹理吃 uint2、全算子 16 位守护扫描）做完时顺带发现：GL 引擎下
+12 / 16 位相机帧、HALCON 例图 `smd_capacitors_*` 在工位格里只剩底色——`ImagePyramid::setImage` 探位深不是 8 就拒绝，
+`showRecord` 记一条「底图无法显示」。HalconView 走 HALCON `disp_obj`，同一张图看得见。
+
+**D-17 显示层恒 8 位，按像素类型分派**（`ImagePyramid.cpp` 的 `displayLayerFor`）：
+
+| 像素类型 | 显示层 | 理由 |
+|---|---|---|
+| byte | 原图全域，零拷贝 | 灰度即真值（D-8）；每帧不多花一分钱 |
+| int2 / uint2 / int4 / int8 / real | `scale_image_max`：各通道按自己的最小..最大线性拉到 0..255，出 byte 新图 | 与 HalconView 画面**逐像素相同**（见下）；与浓淡检测的熵、读码的 8 位副本同一口径 |
+| int1 | 先无损转 int2 再 `scale_image_max` | `scale_image_max` 不收 int1（#9001） |
+| direction / cyclic / complex / vector_field | 拒绝，错误串点名类型 | 方向码、相位、频域、光流不是亮度，拉伸没意义，也不会是相机帧 |
+
+**口径是量出来的**：把 HALCON 窗口开成 `buffer`（不上屏）、`DispObj` 后 `DumpWindowImage` 抓回 HalconView 实际画出的像素——
+uint2 与 `scale_image_max` 256/256 相同；三通道 uint2 两边都**逐通道**拉（色彩平衡会变，是 HALCON 的口径）；
+常数图（最小 = 最大）两边都画 **128 中灰**——全黑或全饱和的 16 位帧两个引擎都显示中灰，不是 GL 引擎的缺陷。
+项目里没人设 `int2_bits`（缺省 -1 = 自动按最小..最大），`disp_obj` 因此是自动拉伸。
+另：`scale_image_max` 的取整既不是四舍五入也不是截断（手写四舍五入 LUT 在 20 MP 上约 45% 的像素差 1），
+想与 HalconView 逐像素一致就只能用它本身，不要自写。
+
+**D-18 读数读原图，不读显示层**：非 byte 图的层 0 是拉伸副本，读它等于报了个被重映射过的数（D-12 的同一条道理）。
+金字塔另存原图全域 `m_hoSource`，`pixelAt` 改用 `GetGrayval`（HalconView 同一取法，任何类型给原值、多通道一次给齐），
+出参 `quint8` → `double`。读数信号 `mousePositionChanged` 第三参 `int nGray` → `bool bOnImage`：nGray 兼作「-1 = 图外」哨兵，
+int2 / real 上真实为负的像素会被误判成图外；数值写法改用 `PixelReadout` 的 `pixelValueText`，与 HalconView 读数一致。
+
+**寿命契约（D-10）不变**：非 byte 帧的显示层与各降采样层都是独立对象、不引用相机池块；但原图仍被读数引用，
+所以「调用方持住 FramePtr」照旧成立（`GlImageView` 本就持 `m_pFrame`）。`TestTileGrid` 用 `GenImage1Extern` 当池块钉住：
+建完改写缓冲，uint2 显示层不变、读数跟着变；byte 瓦片跟着变（零拷贝没被破坏）。
+
+**实测耗时**（20 MP 5472×3648 uint2，10 位数据，空闲机，HALCON 26.05）：
+
+| 项 | 中位 | 最大 |
+|---|---|---|
+| `ScaleImageMax` 单通道 | 7.0 ms | 11.2 ms |
+| `ScaleImageMax` 三通道 | 8.1 ms | 12.9 ms |
+| 对照：byte 帧适配视图每帧建两级金字塔（本来就付） | 8.5 ms | 9.9 ms |
+| 对照：`MinMaxGray`（懒转换 / 16 位纹理方案也省不掉的那一步） | 2.4 ms | 2.5 ms |
+| 对照：手写最小最大 + LUT（Release） | 6.7 ms | 6.8 ms |
+
+非 byte 帧每张在界面线程多约 7 ms（按 10 Hz 节流 ≤ 7%），byte 帧零开销。没选的两条路：GL 16 位纹理 + 着色器映射
+（纹理与上传量翻倍、int2 / int4 / real 各要一套格式，只省约 4.6 ms）、取瓦片时再逐块映射（各层得按 2 字节像素建，
+weighted 缩放更贵，省下的吃回去，还得复刻 HALCON 的取整）。
+
+**用例与变异**：`TestTileGrid` 新增 6 条（uint2 四角逐字节、六种数值类型斜坡图逐像素 + 三种语义类型拒绝、读数原值、
+三通道 uint2、寿命契约、byte 不拉伸 + 常数图 128），`TestPixelReadout` 1 条；6 条变异（不转换 / byte 也拉 / 读数读显示层 /
+byte 深拷贝 / int1 不先转 / 拒绝不点名）逐条被照出。
+
+**未做 / 已知限制**：
+- **150 MP 级 16 位实况**：按 20 MP 7 ms 线性估约 50 ms/帧，要上那种规模得接 HC2 的 DisplayWorker（挪出界面线程）。
+- **real 图含 NaN**：显示走 HALCON 自己的最小 / 最大处理，与 HalconView 同样表现，未特判。
+- **没做实机冒烟**：引擎设置 `view/engine` 在注册表 UserScope，与现场程序共用；GL 层只改了读数写法与信号类型（编译期检查），
+  贴图仍走 byte 图那条 `tilePixels` → `GL_R8` 路子。
+- 宿主接口 `src/11宿主/HostImage.cpp` 有同样的「只认 8 位」检查——那是把像素交给上位机的出口，转 8 位会丢数据，属另一件事，未动。
+
+### 13.1 工位格读数（2026-09-29 补）
+
+**缘由**：D-18 改好了读数的底层，但运行画面的工位格里**两个引擎都不显示读数**——HalconView 的 `cursorReadout` 只接在编辑器预览条上，
+GL 的读数条 `ViewToolBar` 没接进任何界面。用户 09-29 选「补上运行画面的读数」。
+
+**D-19 读数进工位格状态条，两个引擎一条路。**
+- 窄接口加第八件 `ImageViewPort::setReadoutSink(回调)`：HalconView 适配器转发它现成的 `cursorReadout`（30 Hz 限速 + 尾沿补发 + 换帧重读，
+  连上信号之后它才开始换帧重读）；GL 适配器转发新信号 `GlImageView::cursorReadout`。以视图为连接上下文（视图死连接断），再调一次是替换不叠加。
+- 文字由 `ImagePyramid::readoutText` → `pixelReadoutText` 生成，与 HalconView / 编辑器预览条**同一写法**：`底图 W×H · x 列 y 行 · 灰度 v`（三通道 `RGB a,b,c`），
+  值是原图真值；floor 取整（GL 像素占 [r, r+1)）；图外 / NaN / 不在控件上只报尺寸；无图空串。纯函数，有用例与变异。
+- GL 补齐到与 HalconView 同样的时机：离开控件只报尺寸、换帧时鼠标还在图上就重读、同样的字不重发、没人接就不重读。
+- `StationTile` 状态条件号左边一块 `ElidedChip`（会让路：窄格省略、不撑窗），鼠标进图显示、离开收起；回调与事件过滤经 `QPointer` 守胶囊——
+  Qt 子部件按创建先后销毁，状态条比视图先死。弹出窗口包的也是 StationTile，同样有读数。
+- **从左省略**（`ElidedChip::setElideMode(Qt::ElideLeft)`，缺省仍截尾）：灰度值在句尾、最要紧；截尾的话格宽 460 以下值就全没了，
+  而胶囊一离开图就收起，悬停提示也看不到全文。窄了先丢「底图 W×H」前缀，243 宽（3×3 估算格宽）仍显示「…39 · 灰度 197」。
+
+**已知**：两个引擎在像素边界上可能差一格（HalconView 按像素中心四舍五入、GL 取 floor，各按各的画法）——09-23 记下的半像素口径差，未动。
+GL 的读数没做限速（去重代替）：每次鼠标移动取一次原值（`GetGrayval`，微秒级）。新构建以 gl 引擎跑 5 分钟、halcon 引擎跑 20 秒，都干净退出、日志无错，注册表还原逐字一致。
+
+**验证方式**：真鼠标悬停没做成（桌面控制申请两次都在程序到点关闭时返回拒绝）；改用**离屏驱动程序**——`QT_QPA_PLATFORM=offscreen` 下创建真正的
+`StationTile`（两个引擎）与 `StationPopOut`，喂 16 位例图，合成进入 / 移动 / 离开事件，直接读胶囊的可见与文字：进图显示、写法同预览条、值 = 原图 `GetGrayval`、
+离开收起、窄格值仍看得见、析构不崩，24 项全过。这条路**不碰用户桌面、不碰注册表**（设置写临时 INI），合成事件在这里可用是因为驱动程序不再送帧——
+运行中的程序每换一帧会按 `underMouse()` 重读，合成悬停会被冲掉，那时只能靠真鼠标。离屏平台默认没有字体，截图要设 `QT_QPA_FONTDIR=C:/Windows/Fonts`。
+驱动程序是一次性的，没进仓库；要常驻得另起一个 QApplication 测试进程（现有用例进程是 QCoreApplication，建不了部件）。
 
 ---
 
