@@ -5,6 +5,7 @@
 #include <QJsonArray>   // 20260907 ZJH 终审 I2 的 stripPos() 要遍历 "nodes" 数组，头文件只带了 QJsonObject
 #include <QMap>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -289,17 +290,17 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
 
 bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs) {
     if (strNew.trimmed().isEmpty()) {   // 20260907 ZJH trimmed()：全是空白字符的"名字"等同于空名，一并拒绝
-        if (pErr) *pErr = QStringLiteral("节点名不能为空");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "节点名不能为空");
         return false;
     }
     vision::FlowNode* pNode = m_flow.node(strOld);
     if (!pNode) {   // 20260907 ZJH 要改名的节点本身都不存在，直接拒绝，不产生任何副作用
-        if (pErr) *pErr = QStringLiteral("节点 %1 不存在").arg(strOld);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "节点 %1 不存在").arg(strOld);
         return false;
     }
     if (strNew == strOld) return true;   // 20260907 ZJH 改成和原来一样的名字：视为无操作，直接成功，不算"和自己重名"
     if (m_flow.node(strNew)) {           // 20260907 ZJH 目标名字已被另一个节点占用：拒绝，维持模型两条不变式之一（节点名唯一）
-        if (pErr) *pErr = QStringLiteral("节点名 %1 已存在").arg(strNew);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "节点名 %1 已存在").arg(strNew);
         return false;
     }
     pNode->strName = strNew;   // 改节点自身的名字字段
@@ -354,12 +355,12 @@ void FlowCanvasModel::restoreParamsSnapshot(const QHash<QString, abi::ParamSet>&
 
 bool FlowCanvasModel::connect(const QString& strFrom, const QString& strTo, QString* pErr, QStringList* pCycleNodes) {
     if (strFrom == strTo) {   // 20260907 ZJH 自环：起点终点是同一个节点，任何 DAG 都不允许，最先判、成本最低
-        if (pErr) *pErr = QStringLiteral("节点 %1 自环").arg(strFrom);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "节点 %1 自环").arg(strFrom);
         return false;
     }
     for (const vision::FlowEdge& e : m_flow.edges) {
         if (e.strFrom == strFrom && e.strTo == strTo) {   // 20260907 ZJH 完全相同方向、相同端点的边已经存在：拒绝重复连线
-            if (pErr) *pErr = QStringLiteral("已有这条连线");
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "已有这条连线");
             return false;
         }
     }
@@ -371,7 +372,7 @@ bool FlowCanvasModel::connect(const QString& strFrom, const QString& strTo, QStr
     if (lstOrder.size() != m_flow.nodes.size()) {   // 20260907 ZJH 拓扑序凑不齐全部节点：说明加了这条边之后图里出现了环
         if (pCycleNodes) *pCycleNodes = kahnRemainder(m_flow);   // 20260907 ZJH 调用方要看高亮集合才去算，省一次无谓计算
         m_flow.edges.pop_back();   // 20260907 ZJH 撤回试加的边：调用方看到返回 false 时，草稿必须与调用前完全一致，不留半点痕迹
-        if (pErr) *pErr = QStringLiteral("连线会成环");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "连线会成环");
         return false;
     }
     return true;   // 20260907 ZJH 没有成环：边已经在上面 push_back 时写入了，这里不需要再做任何事，直接保留

@@ -524,6 +524,1200 @@
         </message>
     </context>
     <context>
+        <name>quartz::ui::EditorKeys</name>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>重命名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>运行到此</source>
+            <translation>Run to Here</translation>
+        </message>
+        <message>
+            <source>只运行本节点</source>
+            <translation>Run This Node Only</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>复制节点</source>
+            <translation>Copy Nodes</translation>
+        </message>
+        <message>
+            <source>粘贴节点</source>
+            <translation>Paste Nodes</translation>
+        </message>
+        <message>
+            <source>撤销</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>重做</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>重做（另一键）</source>
+            <translation>Redo (alternate key)</translation>
+        </message>
+        <message>
+            <source>全选</source>
+            <translation>Select All</translation>
+        </message>
+        <message>
+            <source>试跑一帧</source>
+            <translation>Trial Run</translation>
+        </message>
+        <message>
+            <source>保存</source>
+            <translation>Save</translation>
+        </message>
+        <message>
+            <source>试跑</source>
+            <translation>Trial Run</translation>
+        </message>
+        <message>
+            <source>下一帧</source>
+            <translation>Next Frame</translation>
+        </message>
+        <message>
+            <source>下一帧（另一键）</source>
+            <translation>Next Frame (alternate key)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::EditorToolBar</name>
+        <message>
+            <source>缺省只拦截：试跑时写 PLC、发报文都不真发，只按产线口径校验并显示内容。
+打开后，手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的发出去；打开时要再验一次身份</source>
+            <translation>By default sends are only intercepted: during trial runs, PLC writes and messages are not really sent; they are only validated the way the line would and shown.
+When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node Only) really send; turning it on asks for your identity again</translation>
+        </message>
+        <message>
+            <source>Quartz 编辑器</source>
+            <translation>Quartz Editor</translation>
+        </message>
+        <message>
+            <source>方案 —</source>
+            <translation>Recipe —</translation>
+        </message>
+        <message>
+            <source>添加工具…</source>
+            <translation>Add Tool…</translation>
+        </message>
+        <message>
+            <source>按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名</source>
+            <translation>Choose a tool by what you want to do (presence / position / size…) without knowing the tool's name</translation>
+        </message>
+        <message>
+            <source>试跑一帧</source>
+            <translation>Trial Run</translation>
+        </message>
+        <message>
+            <source>用当前草稿在本地跑一遍（任何触发模式）</source>
+            <translation>Run the current draft locally once (any trigger mode)</translation>
+        </message>
+        <message>
+            <source>试跑真发</source>
+            <translation>Trial Live Send</translation>
+        </message>
+        <message>
+            <source>应用到运行</source>
+            <translation>Apply to Run</translation>
+        </message>
+        <message>
+            <source>保存</source>
+            <translation>Save</translation>
+        </message>
+        <message>
+            <source>把当前方案写回它自己的文件</source>
+            <translation>Write the current recipe back to its own file</translation>
+        </message>
+        <message>
+            <source>方案 %1</source>
+            <translation>Recipe %1</translation>
+        </message>
+        <message>
+            <source>未命名</source>
+            <translation>Untitled</translation>
+        </message>
+        <message>
+            <source>试跑一帧（真发）</source>
+            <translation>Trial Run (live send)</translation>
+        </message>
+        <message>
+            <source>真发已开 · %1</source>
+            <translation>Live send on · %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FieldPicker</name>
+        <message>
+            <source>（这一个的）</source>
+            <translation> (this one's)</translation>
+        </message>
+        <message>
+            <source>（只是排第 1 的）</source>
+            <translation> (only the first one)</translation>
+        </message>
+        <message>
+            <source>另有 %1 个多值字段（如「%2」）：先把本规则的「多值取法」改成每个都在限内 / 取最小 / 取最大，再来选</source>
+            <translation>There are %1 more multi-value fields (such as "%2"): first set this rule's "multi-value mode" to all within limits / take min / take max, then pick</translation>
+        </message>
+        <message>
+            <source>小数</source>
+            <translation>Decimal</translation>
+        </message>
+        <message>
+            <source>整数</source>
+            <translation>Integer</translation>
+        </message>
+        <message>
+            <source>是否</source>
+            <translation>Yes/No</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>检查项</source>
+            <translation>Check item</translation>
+        </message>
+        <message>
+            <source>叠加</source>
+            <translation>Overlay</translation>
+        </message>
+        <message>
+            <source>多值·位姿</source>
+            <translation>Multi · pose</translation>
+        </message>
+        <message>
+            <source>多值</source>
+            <translation>Multi</translation>
+        </message>
+        <message>
+            <source>多值·%1</source>
+            <translation>Multi · %1</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>没量到</source>
+            <translation>Not measured</translation>
+        </message>
+        <message>
+            <source>…等 %1 个</source>
+            <translation>…%1 in total</translation>
+        </message>
+        <message>
+            <source>「%1」</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>与%1同序：第 i 个是同一个目标（找到几个就几个，没产出时为空）</source>
+            <translation>Same order as %1: item i is the same target (as many as were found; empty when nothing is produced)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>（共 %1 个）</source>
+            <translation> (%1 in total)</translation>
+        </message>
+        <message>
+            <source>%1%2（共 %3 个）</source>
+            <translation>%1%2 (%3 in total)</translation>
+        </message>
+        <message>
+            <source>逐个结果不对外发：本节点在「%1」的逐个检测区里，对外只发工位总结论（每一个的结果在界面、记录库里看）</source>
+            <translation>Per-instance results are not sent out: this node is inside the per-instance inspection area of "%1", so only the station's overall verdict is sent (see each instance's result in the UI and the record database)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FieldPickerDialog</name>
+        <message>
+            <source>选择：%1</source>
+            <translation>Select: %1</translation>
+        </message>
+        <message>
+            <source>选一个上游节点</source>
+            <translation>Pick an upstream node</translation>
+        </message>
+        <message>
+            <source>勾选要参与的上游节点（可多选）。全勾且原来没指定 = 缺省「全部上游」，以后新连的也算</source>
+            <translation>Check the upstream nodes to include (multiple allowed). All checked with nothing specified before = the default "all upstream", which also covers nodes connected later</translation>
+        </message>
+        <message>
+            <source>选一个上游节点的数值输出</source>
+            <translation>Pick a numeric output of an upstream node</translation>
+        </message>
+        <message>
+            <source>选一个上游节点的输出，插到模板末尾</source>
+            <translation>Pick an output of an upstream node to append to the template</translation>
+        </message>
+        <message>
+            <source>搜节点名 / 字段名</source>
+            <translation>Search node / field name</translation>
+        </message>
+        <message>
+            <source>节点</source>
+            <translation>Node</translation>
+        </message>
+        <message>
+            <source>输出</source>
+            <translation>Output</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>试跑值</source>
+            <translation>Trial value</translation>
+        </message>
+        <message>
+            <source>上游没有可选的节点：先把这个节点连到要读的节点后面，再来选</source>
+            <translation>No upstream node to pick: first connect this node after the node you want to read, then pick</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowCanvas</name>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法切换选中</source>
+            <translation>Editing an ROI; locked, selection cannot change</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定当前节点</source>
+            <translation>Editing an ROI; the current node is locked</translation>
+        </message>
+        <message>
+            <source>「%1」要多张输入图，连线不代替配置——请在参数「输入图键」里点「选择…」按顺序指定</source>
+            <translation>"%1" needs several input images; a wire does not replace the setting — in the "Input image keys" parameter click "Choose…" and specify them in order</translation>
+        </message>
+        <message>
+            <source>「%1」的输入图已接到 %2</source>
+            <translation>Input image of "%1" connected to %2</translation>
+        </message>
+        <message>
+            <source>删除「%1」</source>
+            <translation>Delete "%1"</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法删除</source>
+            <translation>Editing an ROI; locked, cannot delete</translation>
+        </message>
+        <message>
+            <source>删除 %1 项</source>
+            <translation>Delete %1 items</translation>
+        </message>
+        <message>
+            <source>删掉「%1」后，「%2」里引用它的地方悬空了——看卡片右下角的红标，Ctrl+Z 可撤销</source>
+            <translation>After deleting "%1", the references to it in "%2" are dangling — see the red badge at the lower right of the card; Ctrl+Z undoes</translation>
+        </message>
+        <message>
+            <source>」「</source>
+            <translation>", "</translation>
+        </message>
+        <message>
+            <source>断开 %1 → %2</source>
+            <translation>Disconnect %1 → %2</translation>
+        </message>
+        <message>
+            <source>「%1」的输入图改接到 %2</source>
+            <translation>Input image of "%1" reconnected to %2</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法重命名</source>
+            <translation>Editing an ROI; locked, cannot rename</translation>
+        </message>
+        <message>
+            <source>重命名节点</source>
+            <translation>Rename Node</translation>
+        </message>
+        <message>
+            <source>新名字：</source>
+            <translation>New name:</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法粘贴参数</source>
+            <translation>Editing an ROI; locked, cannot paste parameters</translation>
+        </message>
+        <message>
+            <source>移动 %1 个节点</source>
+            <translation>Move %1 nodes</translation>
+        </message>
+        <message>
+            <source>连接 %1 → %2</source>
+            <translation>Connect %1 → %2</translation>
+        </message>
+        <message>
+            <source>只运行本节点</source>
+            <translation>Run This Node Only</translation>
+        </message>
+        <message>
+            <source>运行到此（含上游）</source>
+            <translation>Run to Here (with upstream)</translation>
+        </message>
+        <message>
+            <source>停用本节点</source>
+            <translation>Disable This Node</translation>
+        </message>
+        <message>
+            <source>启用本节点</source>
+            <translation>Enable This Node</translation>
+        </message>
+        <message>
+            <source>重命名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>复制参数</source>
+            <translation>Copy Parameters</translation>
+        </message>
+        <message>
+            <source>粘贴参数</source>
+            <translation>Paste Parameters</translation>
+        </message>
+        <message>
+            <source>复制 %1 个节点</source>
+            <translation>Copy %1 Nodes</translation>
+        </message>
+        <message>
+            <source>复制节点</source>
+            <translation>Copy Nodes</translation>
+        </message>
+        <message>
+            <source>粘贴节点</source>
+            <translation>Paste Nodes</translation>
+        </message>
+        <message>
+            <source>对齐 %1 个节点</source>
+            <translation>Align %1 nodes</translation>
+        </message>
+        <message>
+            <source>删除连线</source>
+            <translation>Delete Wire</translation>
+        </message>
+        <message>
+            <source>适配全图</source>
+            <translation>Fit to View</translation>
+        </message>
+        <message>
+            <source>自动布局</source>
+            <translation>Auto Layout</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法自动布局</source>
+            <translation>Editing an ROI; locked, cannot auto-layout</translation>
+        </message>
+        <message>
+            <source>先选中要复制的节点</source>
+            <translation>Select the nodes to copy first</translation>
+        </message>
+        <message>
+            <source>已复制 %1 个节点（含参数），Ctrl+V 粘贴，跨工位也行</source>
+            <translation>Copied %1 nodes (with parameters); Ctrl+V pastes, even into another station</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法粘贴</source>
+            <translation>Editing an ROI; locked, cannot paste</translation>
+        </message>
+        <message>
+            <source>剪贴板里没有节点</source>
+            <translation>No nodes on the clipboard</translation>
+        </message>
+        <message>
+            <source>剪贴板里的节点数据坏了，没有粘贴</source>
+            <translation>The node data on the clipboard is damaged; nothing pasted</translation>
+        </message>
+        <message>
+            <source>已粘贴 %1 个节点：%2</source>
+            <translation>Pasted %1 nodes: %2</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法对齐</source>
+            <translation>Editing an ROI; locked, cannot align</translation>
+        </message>
+        <message>
+            <source>已经是%1了</source>
+            <translation>Nothing to change for "%1"</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法停用/启用节点</source>
+            <translation>Editing an ROI; locked, cannot disable / enable nodes</translation>
+        </message>
+        <message>
+            <source>已停用判定「%1」：停用判定时工位每件判不合格——要临时不判某一项，改判定的参与项</source>
+            <translation>Disabled judge "%1": with a judge disabled the station judges every part NG — to skip one item temporarily, change the judge's included items</translation>
+        </message>
+        <message>
+            <source>已停用条件「%1」：它后面那一支每件都不跑（记「不适用」）</source>
+            <translation>Disabled condition "%1": the branch after it does not run for any part (recorded as "N/A")</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法调整顺序</source>
+            <translation>Editing an ROI; locked, cannot reorder</translation>
+        </message>
+        <message>
+            <source>上移「%1」</source>
+            <translation>Move "%1" Up</translation>
+        </message>
+        <message>
+            <source>下移「%1」</source>
+            <translation>Move "%1" Down</translation>
+        </message>
+        <message>
+            <source>「%1」已移到「%2」之前</source>
+            <translation>"%1" moved before "%2"</translation>
+        </message>
+        <message>
+            <source>「%1」已移到「%2」之后</source>
+            <translation>"%1" moved after "%2"</translation>
+        </message>
+        <message>
+            <source>，%1 个节点的输入图跟着换了</source>
+            <translation>; the input image of %1 nodes changed with it</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowCanvasModel</name>
+        <message>
+            <source>节点名不能为空</source>
+            <translation>The node name cannot be empty</translation>
+        </message>
+        <message>
+            <source>节点 %1 不存在</source>
+            <translation>Node %1 does not exist</translation>
+        </message>
+        <message>
+            <source>节点名 %1 已存在</source>
+            <translation>Node name %1 already exists</translation>
+        </message>
+        <message>
+            <source>节点 %1 自环</source>
+            <translation>Node %1 connects to itself</translation>
+        </message>
+        <message>
+            <source>已有这条连线</source>
+            <translation>This wire already exists</translation>
+        </message>
+        <message>
+            <source>连线会成环</source>
+            <translation>The wire would create a loop</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowClipboard</name>
+        <message>
+            <source>剪贴板内容不是节点数据：%1</source>
+            <translation>The clipboard does not contain node data: %1</translation>
+        </message>
+        <message>
+            <source>节点缺 name/type</source>
+            <translation>A node is missing name/type</translation>
+        </message>
+        <message>
+            <source>边缺 from/to</source>
+            <translation>A wire is missing from/to</translation>
+        </message>
+        <message>
+            <source>粘贴 %1 个节点</source>
+            <translation>Paste %1 nodes</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowCommands</name>
+        <message>
+            <source>添加「%1」</source>
+            <translation>Add "%1"</translation>
+        </message>
+        <message>
+            <source>删除「%1」</source>
+            <translation>Delete "%1"</translation>
+        </message>
+        <message>
+            <source>移动「%1」</source>
+            <translation>Move "%1"</translation>
+        </message>
+        <message>
+            <source>连线 %1 → %2</source>
+            <translation>Connect %1 → %2</translation>
+        </message>
+        <message>
+            <source>断开 %1 → %2</source>
+            <translation>Disconnect %1 → %2</translation>
+        </message>
+        <message>
+            <source>%1 → %2 换成 %3 → %4</source>
+            <translation>Replace %1 → %2 with %3 → %4</translation>
+        </message>
+        <message>
+            <source>重命名「%1」→「%2」</source>
+            <translation>Rename "%1" → "%2"</translation>
+        </message>
+        <message>
+            <source>粘贴参数到「%1」</source>
+            <translation>Paste parameters into "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」读图改为 %2</source>
+            <translation>"%1" reads image from %2</translation>
+        </message>
+        <message>
+            <source>启用「%1」</source>
+            <translation>Enable "%1"</translation>
+        </message>
+        <message>
+            <source>停用「%1」</source>
+            <translation>Disable "%1"</translation>
+        </message>
+        <message>
+            <source>自动布局</source>
+            <translation>Auto layout</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowEditController</name>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Results</translation>
+        </message>
+        <message>
+            <source>已添加「%1」，把它连进流程再试跑</source>
+            <translation>Added "%1"; connect it into the flow, then run a trial</translation>
+        </message>
+        <message>
+            <source>这台机器装的算子不够搭「%1」的骨架</source>
+            <translation>The tools installed on this machine are not enough to build the "%1" skeleton</translation>
+        </message>
+        <message>
+            <source>已按「%1」搭好骨架：%2——逐个点开调参，再「应用到运行」</source>
+            <translation>Built the "%1" skeleton: %2 — open each node to tune its parameters, then "Apply to Run"</translation>
+        </message>
+        <message>
+            <source>「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」再打开设置</source>
+            <translation>"%1" is not applied to the run yet, and the node with that name in the recipe is a different one — click "Apply to Run" first, then open the settings</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source> 等 %1 份</source>
+            <translation> etc. (%1 in total)</translation>
+        </message>
+        <message>
+            <source>重命名节点</source>
+            <translation>Rename Node</translation>
+        </message>
+        <message>
+            <source>还有 %1 份配方存着「%2」的参数、或其中别的节点引用了它：%3。
+
+配方里的参数与引用都按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑（界面会提示「本配方尚未设定」），引用它的判定 / 下游找不到它，会判 NG。当前这份配方不受影响。
+
+仍然改名？</source>
+            <translation>%1 other recipes store parameters of "%2", or have other nodes referring to it: %3.
+
+Parameters and references in recipes are matched by node name; after renaming to "%4" they will not match: when switching to those recipes, this node runs with default parameters (the UI shows "not set in this recipe"), and judges / downstream nodes referring to it cannot find it and judge NG. The current recipe is not affected.
+
+Rename anyway?</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI，已锁定，无法撤销/重做</source>
+            <translation>Editing an ROI; locked, cannot undo / redo</translation>
+        </message>
+        <message>
+            <source>没有可撤销的操作</source>
+            <translation>Nothing to undo</translation>
+        </message>
+        <message>
+            <source>没有可重做的操作</source>
+            <translation>Nothing to redo</translation>
+        </message>
+        <message>
+            <source>没有重做「%1」：%2，一项都没写</source>
+            <translation>Did not redo "%1": %2; nothing was written</translation>
+        </message>
+        <message>
+            <source>已撤销：%1</source>
+            <translation>Undone: %1</translation>
+        </message>
+        <message>
+            <source>已重做：%1</source>
+            <translation>Redone: %1</translation>
+        </message>
+        <message>
+            <source>先选中一个节点</source>
+            <translation>Select a node first</translation>
+        </message>
+        <message>
+            <source>超时撤防：10 分钟没有真发</source>
+            <translation>disarmed after timeout: no live send for 10 minutes</translation>
+        </message>
+        <message>
+            <source>这台机器没有接通试跑真发</source>
+            <translation>Trial live send is not connected on this machine</translation>
+        </message>
+        <message>
+            <source>当前身份不能改参数，粘贴没有写入</source>
+            <translation>The current user cannot change parameters; the paste was not written</translation>
+        </message>
+        <message>
+            <source>「%1」读的上游与复制来源不同（%2）——整份粘过去会拼出对不上的参数，没有粘贴；要换上游请连线或用「选…」</source>
+            <translation>"%1" reads a different upstream than the copy source (%2) — pasting everything would produce parameters that do not fit, so nothing was pasted; to change the upstream, connect a wire or use "Pick…"</translation>
+        </message>
+        <message>
+            <source>没有可粘的参数（文件 / 区域 / 模板类不在节点间搬，节点引用随连线定）</source>
+            <translation>No parameters to paste (file / region / template parameters are not moved between nodes; node references follow the wires)</translation>
+        </message>
+        <message>
+            <source>节点不在方案里</source>
+            <translation>The node is not in the recipe</translation>
+        </message>
+        <message>
+            <source>当前身份不能改参数</source>
+            <translation>The current user cannot change parameters</translation>
+        </message>
+        <message>
+            <source>「%1」已不在方案里</source>
+            <translation>"%1" is no longer in the recipe</translation>
+        </message>
+        <message>
+            <source>「%1」读的上游已与复制来源不同（%2）</source>
+            <translation>"%1" now reads a different upstream than the copy source (%2)</translation>
+        </message>
+        <message>
+            <source>「%1」的参数本来就是这些值，没有写入</source>
+            <translation>"%1" already has these parameter values; nothing written</translation>
+        </message>
+        <message>
+            <source>已把 %1 项参数写进「%2」（立即生效，Ctrl+Z 可撤）</source>
+            <translation>Wrote %1 parameters into "%2" (effective immediately; Ctrl+Z undoes)</translation>
+        </message>
+        <message>
+            <source>；文件 / 区域 / 模板类不粘：%1</source>
+            <translation>; file / region / template parameters not pasted: %1</translation>
+        </message>
+        <message>
+            <source>；被拒：%1</source>
+            <translation>; rejected: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>工位 %1 不在本机执行，无法编辑</source>
+            <translation>Station %1 does not run on this machine and cannot be edited</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>输出</source>
+            <translation>Output</translation>
+        </message>
+        <message>
+            <source>通信</source>
+            <translation>Comm</translation>
+        </message>
+        <message>
+            <source>发报文</source>
+            <translation>Send message</translation>
+        </message>
+        <message>
+            <source>写 PLC</source>
+            <translation>Write PLC</translation>
+        </message>
+        <message>
+            <source>读 PLC</source>
+            <translation>Read PLC</translation>
+        </message>
+        <message>
+            <source>失败</source>
+            <translation>Failed</translation>
+        </message>
+        <message>
+            <source>真发</source>
+            <translation>Live send</translation>
+        </message>
+        <message>
+            <source>拦下</source>
+            <translation>Intercepted</translation>
+        </message>
+        <message>
+            <source>切工位</source>
+            <translation>station switch</translation>
+        </message>
+        <message>
+            <source>正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位</source>
+            <translation>Editing an ROI on the image: click "OK" or "Cancel" first, then switch stations</translation>
+        </message>
+        <message>
+            <source>工位「%1」有未应用的拓扑改动。</source>
+            <translation>Station "%1" has topology changes that are not applied.</translation>
+        </message>
+        <message>
+            <source>应用 = 提交到运行；丢弃 = 退回已应用的那一份；取消 = 留在这里继续改。</source>
+            <translation>Apply = commit to the run; Discard = go back to the applied version; Cancel = stay here and keep editing.</translation>
+        </message>
+        <message>
+            <source>应用</source>
+            <translation>Apply</translation>
+        </message>
+        <message>
+            <source>丢弃</source>
+            <translation>Discard</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>该节点尚未应用到运行，先点「应用到运行」再改参数</source>
+            <translation>This node is not applied to the run yet; click "Apply to Run" first, then change parameters</translation>
+        </message>
+        <message>
+            <source>已取消应用：有引用问题没改（看卡片右下角的红标）</source>
+            <translation>Apply cancelled: reference problems are not fixed (see the red badge at the lower right of the card)</translation>
+        </message>
+        <message>
+            <source>还没应用的节点（应用后才能在属性面板里改）：</source>
+            <translation>Nodes not applied yet (they can be changed in the property panel after applying):</translation>
+        </message>
+        <message>
+            <source>…另有 %1 条</source>
+            <translation>…and %1 more</translation>
+        </message>
+        <message>
+            <source>这次改动会让运行中的方案读不到下面这些引用（应用后立即生效）：
+
+%1
+
+仍要应用吗？</source>
+            <translation>This change will leave the running recipe unable to read the references below (effective as soon as it is applied):
+
+%1
+
+Apply anyway?</translation>
+        </message>
+        <message>
+            <source>运行尚未按新方案重建，方案会照常保存；下次打开编辑器可再点「应用到运行」。</source>
+            <translation>The run has not been rebuilt with the new recipe; the recipe is saved as usual; next time you open the editor you can click "Apply to Run" again.</translation>
+        </message>
+        <message>
+            <source>正在应用…</source>
+            <translation>Applying…</translation>
+        </message>
+        <message>
+            <source>运行重建仍未成功：%1</source>
+            <translation>Rebuilding the run still failed: %1</translation>
+        </message>
+        <message>
+            <source>已应用并重建</source>
+            <translation>Applied and rebuilt</translation>
+        </message>
+        <message>
+            <source>编辑器此刻在「%1」，无法替「%2」应用草稿——请先在编辑器切到那个工位</source>
+            <translation>The editor is on "%1" now and cannot apply the draft for "%2" — switch the editor to that station first</translation>
+        </message>
+        <message>
+            <source>应用到运行没成功，具体原因看编辑区顶栏的提示行</source>
+            <translation>Apply to Run did not succeed; see the hint line on the editor top bar for the reason</translation>
+        </message>
+        <message>
+            <source>当前身份不能应用流程改动，请重新登录工程师账号（草稿保留）</source>
+            <translation>The current user cannot apply flow changes; log in again as an engineer (the draft is kept)</translation>
+        </message>
+        <message>
+            <source>应用失败：%1</source>
+            <translation>Apply failed: %1</translation>
+        </message>
+        <message>
+            <source>方案已更新，运行重建失败：%1</source>
+            <translation>Recipe updated, but rebuilding the run failed: %1</translation>
+        </message>
+        <message>
+            <source>已应用</source>
+            <translation>Applied</translation>
+        </message>
+        <message>
+            <source>已应用（仅版面）</source>
+            <translation>Applied (layout only)</translation>
+        </message>
+        <message>
+            <source>%1，但引入了 %2 处引用错误（看卡片右下角的红标 / 日志「引用体检」）</source>
+            <translation>%1, but %2 reference errors were introduced (see the red badge at the lower right of the card / log "引用体检")</translation>
+        </message>
+        <message>
+            <source>试跑进行中</source>
+            <translation>A trial run is in progress</translation>
+        </message>
+        <message>
+            <source>画布上没有节点，无可试跑</source>
+            <translation>No nodes on the canvas; nothing to run</translation>
+        </message>
+        <message>
+            <source>只运行「%1」…</source>
+            <translation>Running only "%1"…</translation>
+        </message>
+        <message>
+            <source>试跑中…</source>
+            <translation>Trial run…</translation>
+        </message>
+        <message>
+            <source>运行到「%1」…</source>
+            <translation>Running to "%1"…</translation>
+        </message>
+        <message>
+            <source>（真发）</source>
+            <translation> (live send)</translation>
+        </message>
+        <message>
+            <source>上一次试跑的结果已作废，但期间%1（见审计）</source>
+            <translation>The last trial run result was discarded, but meanwhile %1 (see the audit)</translation>
+        </message>
+        <message>
+            <source>运行期间改了节点名：这次按旧名跑的结果已作废，请再运行一次</source>
+            <translation>A node was renamed during the run: this result, run with the old name, was discarded; run again</translation>
+        </message>
+        <message>
+            <source>上一次试跑的结果已作废（期间换了工位或流程），需要的话再运行一次</source>
+            <translation>The last trial run result was discarded (the station or flow changed meanwhile); run again if needed</translation>
+        </message>
+        <message>
+            <source>试跑完成，但没有可显示的结果</source>
+            <translation>Trial run finished, but there is no result to show</translation>
+        </message>
+        <message>
+            <source>（只跑了这一个，上游用上一次的结果）</source>
+            <translation> (only this node ran; upstream nodes used their last results)</translation>
+        </message>
+        <message>
+            <source>（编辑期预览不刷新，画布已上色）</source>
+            <translation> (the preview is not refreshed while editing; the canvas is colored)</translation>
+        </message>
+        <message>
+            <source>方案保存失败：%1</source>
+            <translation>Failed to save the recipe: %1</translation>
+        </message>
+        <message>
+            <source>已保存 %1</source>
+            <translation>Saved %1</translation>
+        </message>
+        <message>
+            <source>从机不做试跑真发：它的流程由主机推送</source>
+            <translation>A slave does not do trial live sends: its flow is pushed by the master</translation>
+        </message>
+        <message>
+            <source>手动关闭</source>
+            <translation>manually closed</translation>
+        </message>
+        <message>
+            <source>试跑进行中，等它跑完再打开试跑真发</source>
+            <translation>A trial run is in progress; wait for it to finish before turning on trial live send</translation>
+        </message>
+        <message>
+            <source>产线正在运行：先停线再打开试跑真发（试跑与产线会对同一台 PLC 各连一条）</source>
+            <translation>The line is running: stop it before turning on trial live send (the trial and the line would each open a connection to the same PLC)</translation>
+        </message>
+        <message>
+            <source>审计写不进去（logs 目录不可写、磁盘满或 audit.log 被占用）：试跑真发没有打开</source>
+            <translation>The audit cannot be written (logs folder not writable, disk full, or audit.log in use): trial live send was not turned on</translation>
+        </message>
+        <message>
+            <source>没有确认身份，试跑真发没有打开</source>
+            <translation>Identity not confirmed; trial live send was not turned on</translation>
+        </message>
+        <message>
+            <source>打开「试跑真发」后，你手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的写 PLC、发报文，每一条都记审计。
+
+· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；
+· 只走能主动去连的主站通道，从站与监听型主站不开监听；
+· 「运行到此」只真发所点节点及其上游，「只运行本节点」只真发这一个；同一轮顺带跑到的并行支路照跑、只拦截；
+· 发送结果里的 {seq} 是试跑自己的序号、{partNo} 一律为 0，都不是产线值；
+· 产线启动、换型、换人、退出调机、切工位，或 10 分钟没有真发，都会自动关闭。
+
+确定打开吗？</source>
+            <translation>With "Trial Live Send" on, trial runs you start by hand (Trial Run / Run to Here / Run This Node Only) really write to the PLC and send messages, and each one is audited.
+
+· Automatic re-runs after parameter changes, the node setup window and image-set batch runs still only intercept and do not send;
+· Only master channels that connect out are used; slaves and listening masters do not start listening;
+· "Run to Here" really sends only for the clicked node and its upstream, "Run This Node Only" only for that node; parallel branches run in the same pass still run but only intercept;
+· In the sent results, {seq} is the trial run's own sequence number and {partNo} is always 0 — neither is a line value;
+· It turns off automatically on line start, changeover, user change, leaving setup mode, station switch, or after 10 minutes without a live send.
+
+Turn it on?</translation>
+        </message>
+        <message>
+            <source>试跑真发没有打开</source>
+            <translation>Trial live send was not turned on</translation>
+        </message>
+        <message>
+            <source>试跑真发没有打开：%1</source>
+            <translation>Trial live send was not turned on: %1</translation>
+        </message>
+        <message>
+            <source>试跑真发已打开：%1</source>
+            <translation>Trial live send is on: %1</translation>
+        </message>
+        <message>
+            <source>试跑真发已关闭（%1）；正在跑的那一次，剩下的通信改为拦截</source>
+            <translation>Trial live send turned off (%1); for the run in progress, the remaining communication is intercepted</translation>
+        </message>
+        <message>
+            <source>试跑真发已关闭（%1）；试跑仍在进行…</source>
+            <translation>Trial live send turned off (%1); the trial run is still in progress…</translation>
+        </message>
+        <message>
+            <source>试跑真发已关闭（%1）</source>
+            <translation>Trial live send turned off (%1)</translation>
+        </message>
+        <message>
+            <source>程序退出</source>
+            <translation>program exit</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowListRows</name>
+        <message>
+            <source>%1 个 · %2</source>
+            <translation>%1 items · %2</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>逐个 ×%1</source>
+            <translation>Per-instance ×%1</translation>
+        </message>
+        <message>
+            <source>逐个</source>
+            <translation>Per-instance</translation>
+        </message>
+        <message>
+            <source>找全部</source>
+            <translation>find all</translation>
+        </message>
+        <message>
+            <source>最多 %1 个</source>
+            <translation>at most %1</translation>
+        </message>
+        <message>
+            <source>逐个检测：%1（%2）</source>
+            <translation>Per-instance inspection: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>——没生效，见节点体检</source>
+            <translation> — not in effect; see the node check</translation>
+        </message>
+        <message>
+            <source>落空</source>
+            <translation>None passed</translation>
+        </message>
+        <message>
+            <source>放行</source>
+            <translation>Pass</translation>
+        </message>
+        <message>
+            <source>不放行</source>
+            <translation>Block</translation>
+        </message>
+        <message>
+            <source>已停用</source>
+            <translation>Disabled</translation>
+        </message>
+        <message>
+            <source>沿用上次</source>
+            <translation>Kept last</translation>
+        </message>
+        <message>
+            <source>不适用</source>
+            <translation>N/A</translation>
+        </message>
+        <message>
+            <source>没有可测</source>
+            <translation>Nothing to measure</translation>
+        </message>
+        <message>
+            <source>未找到</source>
+            <translation>Not found</translation>
+        </message>
+        <message>
+            <source>输入错</source>
+            <translation>Bad input</translation>
+        </message>
+        <message>
+            <source>配置错</source>
+            <translation>Config error</translation>
+        </message>
+        <message>
+            <source>失败</source>
+            <translation>Failed</translation>
+        </message>
+        <message>
+            <source>超时</source>
+            <translation>Timeout</translation>
+        </message>
+        <message>
+            <source>已停止</source>
+            <translation>Stopped</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowListView</name>
+        <message>
+            <source>流程</source>
+            <translation>Flow</translation>
+        </message>
+        <message>
+            <source>序</source>
+            <translation>#</translation>
+        </message>
+        <message>
+            <source>节点</source>
+            <translation>Node</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Result</translation>
+        </message>
+        <message>
+            <source>耗时</source>
+            <translation>Time</translation>
+        </message>
+        <message>
+            <source>按执行顺序列出流程里的节点；点一行 = 画布上选中它；双击 = 只运行本节点；右键：只运行本节点 / 运行到此 / 停用启用 / 上移下移 / 重命名 / 删除</source>
+            <translation>Lists the flow's nodes in execution order; click a row = select it on the canvas; double-click = run this node only; right-click: run this node only / run to here / disable-enable / move up-down / rename / delete</translation>
+        </message>
+        <message>
+            <source>（已停用）</source>
+            <translation> (disabled)</translation>
+        </message>
+        <message>
+            <source>只运行本节点</source>
+            <translation>Run This Node Only</translation>
+        </message>
+        <message>
+            <source>运行到此</source>
+            <translation>Run to Here</translation>
+        </message>
+        <message>
+            <source>停用本节点</source>
+            <translation>Disable This Node</translation>
+        </message>
+        <message>
+            <source>启用本节点</source>
+            <translation>Enable This Node</translation>
+        </message>
+        <message>
+            <source>上移</source>
+            <translation>Move Up</translation>
+        </message>
+        <message>
+            <source>下移</source>
+            <translation>Move Down</translation>
+        </message>
+        <message>
+            <source>与前一个节点换位（只在直线流程里有唯一含义）</source>
+            <translation>Swap with the previous node (only unambiguous in a straight flow)</translation>
+        </message>
+        <message>
+            <source>与后一个节点换位（只在直线流程里有唯一含义）</source>
+            <translation>Swap with the next node (only unambiguous in a straight flow)</translation>
+        </message>
+        <message>
+            <source>重命名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>还没有节点：从上面的工具箱拖一个进画布</source>
+            <translation>No nodes yet: drag one from the toolbox above onto the canvas</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::FlowReorder</name>
+        <message>
+            <source>节点「%1」不在流程里</source>
+            <translation>Node "%1" is not in the flow</translation>
+        </message>
+        <message>
+            <source>「%1」已经是第一个</source>
+            <translation>"%1" is already first</translation>
+        </message>
+        <message>
+            <source>「%1」有 %2 个前驱（汇合处），上移没有唯一含义</source>
+            <translation>"%1" has %2 predecessors (a join), so moving it up is ambiguous</translation>
+        </message>
+        <message>
+            <source>「%1」已经是最后一个</source>
+            <translation>"%1" is already last</translation>
+        </message>
+        <message>
+            <source>「%1」有 %2 个后继（分叉处），下移没有唯一含义</source>
+            <translation>"%1" has %2 successors (a fork), so moving it down is ambiguous</translation>
+        </message>
+        <message>
+            <source>「%1」是条件节点：换位会改变哪些节点归它管——请到画布上改连线</source>
+            <translation>"%1" is a condition node: swapping would change which nodes it governs — change the wires on the canvas instead</translation>
+        </message>
+        <message>
+            <source>前驱「%1」有 %2 个后继（分叉处），不能越过它</source>
+            <translation>Predecessor "%1" has %2 successors (a fork); cannot move past it</translation>
+        </message>
+        <message>
+            <source>后继「%1」有 %2 个前驱（汇合处），不能越过它</source>
+            <translation>Successor "%1" has %2 predecessors (a join); cannot move past it</translation>
+        </message>
+        <message>
+            <source>「%1」→「%2」有两根重复的连线，先删掉多余的一根再调顺序</source>
+            <translation>"%1" → "%2" has two duplicate wires; delete the extra one first, then reorder</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::FooterText</name>
         <message>
             <source>已运行 %1秒</source>
@@ -1500,6 +2694,98 @@ Min %3  Max %4  Mean %5%6</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::NodeAlign</name>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>上对齐</source>
+            <translation>Align Top</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>下对齐</source>
+            <translation>Align Bottom</translation>
+        </message>
+        <message>
+            <source>水平等距分布</source>
+            <translation>Distribute Horizontally</translation>
+        </message>
+        <message>
+            <source>垂直等距分布</source>
+            <translation>Distribute Vertically</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NodeItem</name>
+        <message>
+            <source>输出：按住拖到下一个节点连线</source>
+            <translation>Output: hold and drag to the next node to connect</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>未跑</source>
+            <translation>Not run</translation>
+        </message>
+        <message>
+            <source>已停用</source>
+            <translation>Disabled</translation>
+        </message>
+        <message>
+            <source>超时</source>
+            <translation>Timeout</translation>
+        </message>
+        <message>
+            <source>读到 %1</source>
+            <translation>Read %1</translation>
+        </message>
+        <message>
+            <source>
+已停用：本节点不参与运行（点标题左侧的勾选框恢复）</source>
+            <translation>
+Disabled: this node does not take part in runs (check the box left of the title to restore)</translation>
+        </message>
+        <message>
+            <source>
+失败原因：%1</source>
+            <translation>
+Failure reason: %1</translation>
+        </message>
+        <message>
+            <source>
+本配方从没设定过这个节点：参数是出厂缺省。改它的任一参数即确认</source>
+            <translation>
+This recipe never set this node: the parameters are factory defaults. Changing any of them confirms them</translation>
+        </message>
+        <message>
+            <source>
+引用错误：%1</source>
+            <translation>
+Reference error: %1</translation>
+        </message>
+        <message>
+            <source>
+引用提醒：%1</source>
+            <translation>
+Reference warning: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::NodeRail</name>
         <message>
             <source>本工位节点</source>
@@ -1508,6 +2794,45 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>正在图上编辑区域：请先「确定」或「取消」，再切换节点</source>
             <translation>Editing a region on the image: click "OK" or "Cancel" first, then switch nodes</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NodeResultView</name>
+        <message>
+            <source>输出</source>
+            <translation>Output</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>试跑值</source>
+            <translation>Trial value</translation>
+        </message>
+        <message>
+            <source>单位</source>
+            <translation>Unit</translation>
+        </message>
+        <message>
+            <source>选中一个节点，这里列出它的全部输出和上一次试跑的值</source>
+            <translation>Select a node; all its outputs and their values from the last trial run are listed here</translation>
+        </message>
+        <message>
+            <source>「%1」没有声明输出字段</source>
+            <translation>"%1" declares no output fields</translation>
+        </message>
+        <message>
+            <source>「%1」的输出 · 值取自上一次本地试跑；引用时写「%1.字段名」</source>
+            <translation>Outputs of "%1" · values from the last local trial run; refer to them as "%1.field"</translation>
+        </message>
+        <message>
+            <source>「%1」的输出 · 点「试跑一帧」或「运行到此」后显示值</source>
+            <translation>Outputs of "%1" · values appear after "Trial Run" or "Run to Here"</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
         </message>
     </context>
     <context>
@@ -2371,6 +3696,145 @@ Min %3  Max %4  Mean %5%6</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::PreviewStrip</name>
+        <message>
+            <source>底图</source>
+            <translation>Base image</translation>
+        </message>
+        <message>
+            <source>工作图——训练、画 ROI 用的就是这张。带本节点的叠加</source>
+            <translation>Working image — the one used for training and drawing ROIs. With this node's overlay</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>本节点真正读的那张图（参数 imageFrom 指的，比如上游预处理的输出）。带本节点的叠加——算子的叠加坐标就在这张图上</source>
+            <translation>The image this node actually reads (the one parameter imageFrom points to, e.g. the output of an upstream preprocessing step). With this node's overlay — the tool's overlay coordinates are on this image</translation>
+        </message>
+        <message>
+            <source>输出</source>
+            <translation>Output</translation>
+        </message>
+        <message>
+            <source>本节点这一轮写出的图。不画叠加：叠加的坐标在输入图上，镜像、旋转、摆正之后图幅可能不变、坐标却变了，画上去会偏</source>
+            <translation>The image this node wrote this round. No overlay: overlay coordinates are on the input image; after mirroring, rotating or deskewing the size may stay the same while coordinates change, so drawing it would be offset</translation>
+        </message>
+        <message>
+            <source>这个节点写出了不止一张图，选看哪一张</source>
+            <translation>This node wrote more than one image; choose which one to view</translation>
+        </message>
+        <message>
+            <source>底图 5472×3648 · x 5471 y 3647 · 灰度 255</source>
+            <translation>Base image 5472×3648 · x 5471 y 3647 · gray 255</translation>
+        </message>
+        <message>
+            <source>鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，不一定是这个节点实际读的那张（例如经过预处理之后的）</source>
+            <translation>The pixel under the mouse. It reads the base image shown — in the node setup window that is the source image, not necessarily the one this node actually reads (e.g. after preprocessing)</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>矩形</source>
+            <translation>Rectangle</translation>
+        </message>
+        <message>
+            <source>旋转矩形</source>
+            <translation>Rotated rectangle</translation>
+        </message>
+        <message>
+            <source>圆</source>
+            <translation>Circle</translation>
+        </message>
+        <message>
+            <source>多边形</source>
+            <translation>Polygon</translation>
+        </message>
+        <message>
+            <source>自由路径</source>
+            <translation>Freehand</translation>
+        </message>
+        <message>
+            <source>全图填充</source>
+            <translation>Fill whole image</translation>
+        </message>
+        <message>
+            <source>顶点 </source>
+            <translation>Vertices </translation>
+        </message>
+        <message>
+            <source>画笔 </source>
+            <translation>Brush </translation>
+        </message>
+        <message>
+            <source>新图形</source>
+            <translation>New Shape</translation>
+        </message>
+        <message>
+            <source>加入</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>擦除</source>
+            <translation>Erase</translation>
+        </message>
+        <message>
+            <source>先点「新图形」画一个，再点这里把它从区域里减掉</source>
+            <translation>First click "New Shape" and draw one, then click here to subtract it from the region</translation>
+        </message>
+        <message>
+            <source>撤销</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>还原</source>
+            <translation>Restore</translation>
+        </message>
+        <message>
+            <source>丢掉这一轮画的全部笔，回到刚打开时的样子（盘上原有的那份留着）</source>
+            <translation>Discard every stroke drawn this time and go back to how it was when opened (the copy on disk is kept)</translation>
+        </message>
+        <message>
+            <source>清空</source>
+            <translation>Clear</translation>
+        </message>
+        <message>
+            <source>清成空白——连盘上原有的那份一起清掉</source>
+            <translation>Clear to blank — including the copy on disk</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>预览</source>
+            <translation>Preview</translation>
+        </message>
+        <message>
+            <source>预览 · %1</source>
+            <translation>Preview · %1</translation>
+        </message>
+        <message>
+            <source> · 输入：%1</source>
+            <translation> · input: %1</translation>
+        </message>
+        <message>
+            <source> · 输出：%1（不画叠加）</source>
+            <translation> · output: %1 (no overlay)</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ProfileChart</name>
         <message>
             <source>运行到此后这里显示灰度剖面与边候选</source>
@@ -2856,6 +4320,21 @@ Some recipes were not written; see the log</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::RegionEditSession</name>
+        <message>
+            <source>负区域编辑</source>
+            <translation>Clutter region editing</translation>
+        </message>
+        <message>
+            <source>掩模编辑</source>
+            <translation>Mask editing</translation>
+        </message>
+        <message>
+            <source>未知图形：%1</source>
+            <translation>Unknown shape: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::RegionPage</name>
         <message>
             <source>形状</source>
@@ -3019,6 +4498,79 @@ Some recipes were not written; see the log</translation>
         <message>
             <source>没写回：%1</source>
             <translation>Not written back: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::RunSummary</name>
+        <message>
+            <source>（只跑了 %1）</source>
+            <translation> (only %1 ran)</translation>
+        </message>
+        <message>
+            <source>（区内上游按个重跑）</source>
+            <translation> (upstream inside the area re-run per instance)</translation>
+        </message>
+        <message>
+            <source>（上游沿用上轮）</source>
+            <translation> (upstream kept from the last round)</translation>
+        </message>
+        <message>
+            <source>本节点 出错</source>
+            <translation>This node: error</translation>
+        </message>
+        <message>
+            <source>本节点 已停用</source>
+            <translation>This node: disabled</translation>
+        </message>
+        <message>
+            <source>已停用：试跑时整个跳过——到流程里把它勾上才会跑</source>
+            <translation>Disabled: skipped entirely in trial runs — check it in the flow to run it</translation>
+        </message>
+        <message>
+            <source>本节点 未运行</source>
+            <translation>This node: not run</translation>
+        </message>
+        <message>
+            <source>本节点 </source>
+            <translation>This node: </translation>
+        </message>
+        <message>
+            <source> ｜ 到此 </source>
+            <translation> | to here </translation>
+        </message>
+        <message>
+            <source> ｜ 整条 </source>
+            <translation> | whole flow </translation>
+        </message>
+        <message>
+            <source>
+原因：</source>
+            <translation>
+Reason: </translation>
+        </message>
+        <message>
+            <source>看 </source>
+            <translation>View </translation>
+        </message>
+        <message>
+            <source> · 空</source>
+            <translation> · empty</translation>
+        </message>
+        <message>
+            <source>本地只跑了「%1」的 %2 · %3</source>
+            <translation>Ran only "%1" locally: %2 · %3</translation>
+        </message>
+        <message>
+            <source>本地只跑了「%1」· %2%3</source>
+            <translation>Ran only "%1" locally · %2%3</translation>
+        </message>
+        <message>
+            <source>本地试跑到「%1」· %2 个节点 · %3</source>
+            <translation>Local trial run to "%1" · %2 nodes · %3</translation>
+        </message>
+        <message>
+            <source>本地试跑 %1 · %2 个节点 · %3</source>
+            <translation>Local trial run %1 · %2 nodes · %3</translation>
         </message>
     </context>
     <context>
@@ -4008,6 +5560,13 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>第 %1 层：%2 点</source>
             <translation>Level %1: %2 points</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ToolBox</name>
+        <message>
+            <source>搜索工具…</source>
+            <translation>Search tools…</translation>
         </message>
     </context>
     <context>

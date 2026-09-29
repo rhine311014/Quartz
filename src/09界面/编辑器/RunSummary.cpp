@@ -1,5 +1,6 @@
 #include "RunSummary.h"
 #include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -11,9 +12,9 @@ QString msText(qint64 nUs) { return QStringLiteral("%1 ms").arg(nUs / 1000.0, 0,
 // 其余照旧「（上游沿用上轮）」。pTarget = 目标这一轮的简报（找不到按不在区里说）
 QString singleRunNote(const LocalRunResult& result, const vision::NodeBrief* pTarget) {
     // 1 起（R1）；穴位模式写「k 号穴」（P5a）
-    if (result.report.nOnlyInstance >= 0) return QStringLiteral("（只跑了 %1）").arg(abi::instanceTagText(result.report.nOnlyInstance, pTarget && pTarget->bCavity));
-    if (pTarget && pTarget->nInstances >= 0) return QStringLiteral("（区内上游按个重跑）");
-    return QStringLiteral("（上游沿用上轮）");
+    if (result.report.nOnlyInstance >= 0) return QCoreApplication::translate("quartz::ui::RunSummary", "（只跑了 %1）").arg(abi::instanceTagText(result.report.nOnlyInstance, pTarget && pTarget->bCavity));
+    if (pTarget && pTarget->nInstances >= 0) return QCoreApplication::translate("quartz::ui::RunSummary", "（区内上游按个重跑）");
+    return QCoreApplication::translate("quartz::ui::RunSummary", "（上游沿用上轮）");
 }
 }
 
@@ -22,7 +23,7 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     if (!result.bOk) {
         // 20260925 ZJH 整次没跑成（没工作图、实例化失败含训练失败、引擎异常）：没有任何节点摘要可取，
         // 原因只在 result.strError 里（它已经点了节点名）
-        pill.strText = QStringLiteral("本节点 出错");
+        pill.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 出错");
         pill.strTip  = result.strError;
         pill.tone    = ResultTone::Ng;
         return pill;
@@ -30,8 +31,8 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     if (!bNodeEnabled) {
         // 20260925 ZJH 停用：引擎整个跳过它，简报里是 Skipped 且 bOk 为真——只看 bOk 会显示成绿色 OK。
         // 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"
-        pill.strText = QStringLiteral("本节点 已停用");
-        pill.strTip  = QStringLiteral("已停用：试跑时整个跳过——到流程里把它勾上才会跑");
+        pill.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 已停用");
+        pill.strTip  = QCoreApplication::translate("quartz::ui::RunSummary", "已停用：试跑时整个跳过——到流程里把它勾上才会跑");
         return pill;   // tone 缺省 Dim
     }
     if (!result.view.pDisplay) return pill;   // 20260925 ZJH 没有显示包就没有结论可言：保持「--」
@@ -41,7 +42,7 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     }
     if (!pMine) {
         // 20260925 ZJH 这一轮没有本节点的记录（正常路径下不会：整条与「到此」都跑到它，单跑就是它）
-        pill.strText = QStringLiteral("本节点 未运行");
+        pill.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 未运行");
         return pill;
     }
     // 20260925 ZJH 状态与耗时出自这同一条记录；用词交给 FlowListRows，与清单、卡片逐字一致
@@ -59,21 +60,21 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     row.nFirstNg   = bOnlyOne ? -1 : pMine->nFirstNg;
     row.bCavity    = pMine->bCavity;   // 20260928 ZJH ⑤b P5a：「NG（3 号穴）」
     pill.tone = flowRowResultTone(row);
-    QString strText = QStringLiteral("本节点 ") + flowRowResultText(row);
+    QString strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 ") + flowRowResultText(row);
     // 20260925 ZJH Skipped（「未重跑」）不写耗时，理由同上
     if (pMine->status != abi::ToolStatus::Skipped) strText += QStringLiteral(" · ") + flowRowTimeText(row);
     if (!result.strRanOnly.isEmpty()) {
         // 20260925 ZJH 单跑：上游沿用上一轮的结果表，总耗时≈本节点耗时，不能写成「到此」
         strText += singleRunNote(result, pMine);   // 20260928 ZJH ⑤b P4：逐个检测区里另有两种说法
     } else if (!strStopAt.isEmpty()) {
-        strText += QStringLiteral(" ｜ 到此 ") + msText(result.nTotalUs);
+        strText += QCoreApplication::translate("quartz::ui::RunSummary", " ｜ 到此 ") + msText(result.nTotalUs);
     } else {
-        strText += QStringLiteral(" ｜ 整条 ") + msText(result.nTotalUs);
+        strText += QCoreApplication::translate("quartz::ui::RunSummary", " ｜ 整条 ") + msText(result.nTotalUs);
     }
     pill.strText = strText;
     // 20260925 ZJH 悬停提示：全文（胶囊限宽会省略）+ 本节点自己的原因。原因只取本节点的，
     // 不用 firstAbnormalText——那是整条第一个异常节点，可能是上游，挂在「本节点」胶囊上会指错人
-    pill.strTip = pMine->strError.isEmpty() ? strText : strText + QStringLiteral("\n原因：") + pMine->strError;
+    pill.strTip = pMine->strError.isEmpty() ? strText : strText + QCoreApplication::translate("quartz::ui::RunSummary", "\n原因：") + pMine->strError;
     return pill;
 }
 
@@ -88,8 +89,8 @@ QStringList instanceChoiceLabels(int nCount, const QVariantList& lstOks, bool bC
     QStringList lst;
     for (int k = 0; k < nCount; ++k) {
         const bool bNg = k < lstOks.size() && lstOks.at(k).isValid() && !lstOks.at(k).toBool();   // 占位（这一轮没跑的个）不算不合格
-        QString strLabel = QStringLiteral("看 ") + abi::instanceTagText(k, bCavity);               // 1 起（R1）；穴位「看 3 号穴」（P5a）
-        if (emptyCavityAt(lstFilled, k)) strLabel += QStringLiteral(" · 空");                      // 20260928 ZJH ⑤b P5a：空穴（区内不跑）
+        QString strLabel = QCoreApplication::translate("quartz::ui::RunSummary", "看 ") + abi::instanceTagText(k, bCavity);               // 1 起（R1）；穴位「看 3 号穴」（P5a）
+        if (emptyCavityAt(lstFilled, k)) strLabel += QCoreApplication::translate("quartz::ui::RunSummary", " · 空");                      // 20260928 ZJH ⑤b P5a：空穴（区内不跑）
         else if (bNg) strLabel += QStringLiteral(" · NG");
         lst << strLabel;
     }
@@ -131,19 +132,19 @@ FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt)
         }
         if (result.report.nOnlyInstance >= 0) {
             // 20260928 ZJH ⑤b P5a：穴位模式写「的 3 号穴」
-            footer.strText = QStringLiteral("本地只跑了「%1」的 %2 · %3")
+            footer.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本地只跑了「%1」的 %2 · %3")
                                  .arg(result.strRanOnly, abi::instanceTagText(result.report.nOnlyInstance, pTarget && pTarget->bCavity), strMs) + strCommTail;
             return footer;
         }
-        footer.strText = QStringLiteral("本地只跑了「%1」· %2%3").arg(result.strRanOnly, strMs, singleRunNote(result, pTarget)) + strCommTail;
+        footer.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本地只跑了「%1」· %2%3").arg(result.strRanOnly, strMs, singleRunNote(result, pTarget)) + strCommTail;
         return footer;   // 事实句，次要色
     }
     if (!strStopAt.isEmpty()) {
-        footer.strText = QStringLiteral("本地试跑到「%1」· %2 个节点 · %3").arg(strStopAt, QString::number(nRan), strMs) + strCommTail;
+        footer.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本地试跑到「%1」· %2 个节点 · %3").arg(strStopAt, QString::number(nRan), strMs) + strCommTail;
         return footer;   // 截断：判定节点可能没跑到，不写 OK/NG
     }
     const bool bPassed = result.view.pDisplay->bOk;   // 整条跑完才认工位判定口径
-    footer.strText = QStringLiteral("本地试跑 %1 · %2 个节点 · %3")
+    footer.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本地试跑 %1 · %2 个节点 · %3")
                          .arg(bPassed ? QStringLiteral("OK") : QStringLiteral("NG"), QString::number(nRan), strMs) + strCommTail;
     footer.tone = bPassed ? ResultTone::Ok : ResultTone::Ng;
     return footer;

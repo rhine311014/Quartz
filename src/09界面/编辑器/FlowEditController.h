@@ -106,6 +106,9 @@ public:
     // 20260927 ZJH ③ P3：系统事件复位「试跑真发」（产线启动、换型、换人、退出调机、程序退出）：**先**撤销令牌（在途那一轮剩下的
     // 通信改走拦截）、再丢池、审计写原因（记在「系统（真发复位）」名下，原因里带打开它的人）。没开着就什么都不做
     void resetTrialSend(const QString& strWhy);
+    // 20260930 ZJH P6d：原因分两份——strWhyAudit 进审计（照旧中文，裁定 P6-g），strWhyShown 上提示条（当前界面语言）。
+    // 上面那个单参版本两处用同一句（还没迁的调用方）
+    void resetTrialSend(const QString& strWhyAudit, const QString& strWhyShown);
     // 20260927 ZJH ③ P3：程序退出前（事件循环已停）：复位并等在途的真发调用做完，最多 nWaitMs——真发的审计要在日志停掉之前写出去
     void shutdownTrialSend(int nWaitMs);
     bool trialSendOn() const { return m_pLive != nullptr; }   // 「试跑真发」此刻开着没有
@@ -259,7 +262,8 @@ private:
     void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
                   bool bSelectTarget = false, TrialOrigin origin = TrialOrigin::Auto);   // 20260918 ZJH strOnly 非空 = 只跑这一个
     // 20260927 ZJH ③ P3：关掉「试跑真发」：先撤销令牌、再丢池、停两个计时器、开关弹起、审计。bBySystem = 系统事件（审计记在「系统」名下）
-    void closeTrialSend(const QString& strWhy, bool bBySystem);
+    // 20260930 ZJH P6d：strWhyAudit 进审计（中文），strWhyShown 上提示条（界面语言）
+    void closeTrialSend(const QString& strWhyAudit, const QString& strWhyShown, bool bBySystem);
     void refreshLiveStatus();   // 20260927 ZJH ③ P3：每秒刷一次芯片上的「主站 N 条 / 已连 M 条」
     // 20260909 ZJH 修复轮 1（I3）：退出本地结果态的唯一出口。
     // 20260909 ZJH U1-d Task 6：调用点由三个减到两个——用户按「冻结」取消（= 我要回实时）、换工位（loadStation）。

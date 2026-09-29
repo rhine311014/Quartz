@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QUndoStack>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -41,7 +42,7 @@ QByteArray encodeFlowNodes(const vision::Flow& flow, const QStringList& lstNames
 bool decodeFlowNodes(const QByteArray& data, QVector<vision::FlowNode>* pNodes, QVector<vision::FlowEdge>* pEdges, QString* pErr) {
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
-    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QStringLiteral("剪贴板内容不是节点数据：%1").arg(err.errorString()); return false; }
+    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowClipboard", "剪贴板内容不是节点数据：%1").arg(err.errorString()); return false; }
     const QJsonObject root = doc.object();
     QVector<vision::FlowNode> vecNodes;
     for (const QJsonValue& v : root.value(QStringLiteral("nodes")).toArray()) {
@@ -49,7 +50,7 @@ bool decodeFlowNodes(const QByteArray& data, QVector<vision::FlowNode>* pNodes, 
         vision::FlowNode n;
         n.strName = o.value(QStringLiteral("name")).toString();
         n.strType = o.value(QStringLiteral("type")).toString();
-        if (n.strName.isEmpty() || n.strType.isEmpty()) { if (pErr) *pErr = QStringLiteral("节点缺 name/type"); return false; }
+        if (n.strName.isEmpty() || n.strType.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowClipboard", "节点缺 name/type"); return false; }
         n.params = abi::ParamSet::fromJson(o.value(QStringLiteral("params")).toObject());
         const QJsonObject pos = o.value(QStringLiteral("pos")).toObject();
         n.dPosX = pos.value(QStringLiteral("x")).toDouble();
@@ -61,7 +62,7 @@ bool decodeFlowNodes(const QByteArray& data, QVector<vision::FlowNode>* pNodes, 
     for (const QJsonValue& v : root.value(QStringLiteral("edges")).toArray()) {
         const QJsonObject o = v.toObject();
         vision::FlowEdge e{o.value(QStringLiteral("from")).toString(), o.value(QStringLiteral("to")).toString()};
-        if (e.strFrom.isEmpty() || e.strTo.isEmpty()) { if (pErr) *pErr = QStringLiteral("边缺 from/to"); return false; }
+        if (e.strFrom.isEmpty() || e.strTo.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowClipboard", "边缺 from/to"); return false; }
         vecEdges.push_back(e);
     }
     if (pNodes) *pNodes = vecNodes;
@@ -76,7 +77,7 @@ QStringList pasteFlowNodes(FlowCanvasModel& model, const QByteArray& data, doubl
     if (!decodeFlowNodes(data, &vecNodes, &vecEdges, &strErr) || vecNodes.isEmpty()) return {};
     QStringList lstNew;
     QHash<QString, QString> mapName;   // 剪贴板里的名字 → 粘贴后的真实名字（去重可能改名）
-    model.undoStack()->beginMacro(QStringLiteral("粘贴 %1 个节点").arg(vecNodes.size()));
+    model.undoStack()->beginMacro(QCoreApplication::translate("quartz::ui::FlowClipboard", "粘贴 %1 个节点").arg(vecNodes.size()));
     for (const vision::FlowNode& n : vecNodes) {
         // 20260914 ZJH 加节点按显示名去重（"卡尺" 已占 → "卡尺 2"），参数先由 addNode 填规格缺省，再整份覆盖成剪贴板里的：
         // 两步都是命令，撤销时整份旧参数（规格缺省）→ 删节点，宏里顺序倒放

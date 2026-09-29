@@ -2,6 +2,19 @@
 
 ## [2026-09-30]
 
+### 01:32 - 流程编辑器迁英文（P6d）
+- **修改文件**: `src/09界面/编辑器/` 下 20 个文件（EditorKeys.h / EditorToolBar / FieldPicker / FieldPickerDialog / FlowCanvas / FlowCanvasModel / FlowClipboard / FlowCommands /
+  FlowEditController.h/.cpp / FlowListRows / FlowListView / FlowReorder / NodeAlign / NodeItem / NodeResultView / PreviewStrip / RegionEditSession / RunSummary / ToolBox）,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第四段（设计 §1 P6d、§3）。编辑器的界面文字全部包进翻译调用，新增 302 条英文、另 62 条按原文复用（右栏页签 Parameters / Results、问话框「丢弃」= Discard 三处按语境改写）；
+  `check` 缺省范围加上这一块（0 处漏包）。数据面（子代理追到下游核过）：「试跑真发」关闭原因既进审计又上提示条 → `resetTrialSend / closeTrialSend` 拆成审计（中文）与提示（界面语言）两份，
+  编辑器内部四处已拆，`main.cpp` 五处与 `trialLivePoolStatus` 记给 P6f；提示里点名日志分类「引用体检」照写原词；快捷键悬停后缀「（F5）」走翻译（节点设置顶栏同受益）；
+  新建节点缺省名与「图像源.image」缺省引用、工具箱搜索记给 P6e。
+  闸门：TestI18n 加一例（英文下快捷键后缀为半角括号、对齐名为英文，卸译文回中文）；变异 2 条全红；英文冒烟（离屏）：编辑器顶栏 / 流程表 / 画布 / 右栏页签全英文，
+  剩下的中文是工具目录（P6e）、插件参数名（P6g）与方案 / 工位 / 节点名；全目标构建 0 错误 0 警告；全量 1655 例 0 失败（36438 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 流程编辑器
+
 ### 01:07 - 节点设置迁英文（P6c）
 - **修改文件**: `src/09界面/节点设置/` 下 24 个文件（CalcRulesTable / CavityPage / CavityTeach / JudgeMath.h/.cpp / JudgePage / ModelHealth / ModelPage / ModelSetup / ModelSuggest / NodeRail /
   NodeSetupBar / NodeSetupController / NodeSetupWindow / OutputPage / ProfileChart / ProfileMath / RegionPage / RulesPage / StandardShape / TemplateArtifacts / TemplateBundle / TemplateList / TemplatePane）,

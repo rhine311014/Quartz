@@ -10,6 +10,9 @@
 #include "Flow.h"
 #include "TemplateBundle.h"   // 20260930 ZJH P6c：模板参数分组与插件原文比对
 #include "TemplateList.h"     // 20260930 ZJH P6c：新模板的缺省名随界面语言
+#include "EditorKeys.h"       // 20260930 ZJH P6d：按钮悬停提示后面挂的快捷键（头文件里的自由函数）
+#include "NodeAlign.h"        // 20260930 ZJH P6d：对齐方式的名字（菜单项 / 撤销名 / 提示共用）
+#include <QKeySequence>
 #include <QCoreApplication>
 #include <QFile>
 #include <QSettings>
@@ -130,4 +133,16 @@ TEST_CASE("P6c 节点设置的数据面：规则缺省名、模板参数分组�
     REQUIRE(vecZh.size() == 2);
     CHECK(vecZh[0].strName == QStringLiteral("模板"));
     CHECK(vecZh[1].strName == QStringLiteral("模板2"));
+}
+
+// 20260930 ZJH P6d（设计 §3）：编辑器头文件里的自由函数也走翻译——悬停提示的快捷键后缀在英文界面下是半角括号
+//（节点设置顶栏的两个按钮也用它），对齐方式的名字是英文；卸掉译文回中文
+TEST_CASE("P6d 编辑器的自由函数：快捷键提示后缀与对齐方式名随界面语言") {
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    CHECK(keys::tipText(QStringLiteral("Run"), QKeySequence(Qt::Key_F5)) == QStringLiteral("Run (F5)"));
+    CHECK(nodeAlignName(NodeAlignMode::Left) == QStringLiteral("Align Left"));
+    i18n::reset();     // 卸掉译文：回到中文
+    CHECK(keys::tipText(QStringLiteral("跑"), QKeySequence(Qt::Key_F5)) == QStringLiteral("跑（F5）"));
+    CHECK(nodeAlignName(NodeAlignMode::Left) == QStringLiteral("左对齐"));
 }

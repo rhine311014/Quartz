@@ -2,6 +2,7 @@
 #include "FlowCommands.h"
 #include "FlowCanvasModel.h"
 #include "NodeRefs.h"   // 20260926 ZJH D1-R1：撤销改名时把保留的输入图键反向换名
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -10,13 +11,13 @@ AddNodeCommand::AddNodeCommand(FlowCanvasModel& model, const QString& strType, c
                                const QString& strAppliedName, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strType(strType), m_strDisplay(strDisplay), m_strName(strAppliedName),
       m_dX(dX), m_dY(dY), m_bSkipFirstRedo(!strAppliedName.isEmpty()) {
-    setText(QStringLiteral("添加「%1」").arg(strAppliedName.isEmpty() ? strDisplay : strAppliedName));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "添加「%1」").arg(strAppliedName.isEmpty() ? strDisplay : strAppliedName));
 }
 void AddNodeCommand::redo() {
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }   // 先做后记：画布已经加过了
     // 第一次：按显示名去重；撤销后重做：按记下的名字加（此刻它空着，去重不会改它）
     m_strName = m_model.addNode(m_strType, m_strName.isEmpty() ? m_strDisplay : m_strName, m_dX, m_dY);
-    setText(QStringLiteral("添加「%1」").arg(m_strName));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "添加「%1」").arg(m_strName));
 }
 void AddNodeCommand::undo() {
     m_model.removeNode(m_strName);   // 刚加的节点还没有边（连线是别的命令，会先被撤销）
@@ -25,7 +26,7 @@ void AddNodeCommand::undo() {
 // ---------------------------------------------------------------- 删节点
 RemoveNodeCommand::RemoveNodeCommand(FlowCanvasModel& model, const QString& strName, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strName(strName) {
-    setText(QStringLiteral("删除「%1」").arg(strName));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "删除「%1」").arg(strName));
 }
 void RemoveNodeCommand::redo() {
     if (!m_bSnapshot) {
@@ -61,7 +62,7 @@ MoveNodeCommand::MoveNodeCommand(FlowCanvasModel& model, const QString& strName,
                                  bool bApplied, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strName(strName), m_dFromX(dFromX), m_dFromY(dFromY), m_dToX(dToX), m_dToY(dToY),
       m_bSkipFirstRedo(bApplied) {
-    setText(QStringLiteral("移动「%1」").arg(strName));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "移动「%1」").arg(strName));
 }
 void MoveNodeCommand::redo() {
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
@@ -74,7 +75,7 @@ void MoveNodeCommand::undo() {
 // ---------------------------------------------------------------- 连线
 ConnectCommand::ConnectCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, bool bApplied, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strFrom(strFrom), m_strTo(strTo), m_bSkipFirstRedo(bApplied) {
-    setText(QStringLiteral("连线 %1 → %2").arg(strFrom, strTo));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "连线 %1 → %2").arg(strFrom, strTo));
 }
 void ConnectCommand::redo() {
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
@@ -88,7 +89,7 @@ void ConnectCommand::undo() {
 // ---------------------------------------------------------------- 断线
 DisconnectCommand::DisconnectCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strFrom(strFrom), m_strTo(strTo) {
-    setText(QStringLiteral("断开 %1 → %2").arg(strFrom, strTo));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "断开 %1 → %2").arg(strFrom, strTo));
 }
 void DisconnectCommand::redo() {
     if (m_nIndex < 0) m_nIndex = m_model.edgeIndex(m_strFrom, m_strTo);   // 第一次记下标；之后交替时下标不变
@@ -103,7 +104,7 @@ void DisconnectCommand::undo() {
 ReplaceEdgeCommand::ReplaceEdgeCommand(FlowCanvasModel& model, const vision::FlowEdge& edgeOld, const vision::FlowEdge& edgeNew,
                                        QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_edgeOld(edgeOld), m_edgeNew(edgeNew) {
-    setText(QStringLiteral("%1 → %2 换成 %3 → %4").arg(edgeOld.strFrom, edgeOld.strTo, edgeNew.strFrom, edgeNew.strTo));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "%1 → %2 换成 %3 → %4").arg(edgeOld.strFrom, edgeOld.strTo, edgeNew.strFrom, edgeNew.strTo));
 }
 void ReplaceEdgeCommand::redo() {
     m_nIndex = m_model.edgeIndex(m_edgeOld.strFrom, m_edgeOld.strTo);
@@ -129,7 +130,7 @@ RenameNodeCommand::RenameNodeCommand(FlowCanvasModel& model, const QString& strO
                                      const QHash<QString, abi::ParamSet>& snapBefore, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strOld(strOld), m_strNew(strNew), m_bSkipFirstRedo(bApplied), m_snapBefore(snapBefore),
       m_nGenAtRedo(model.appliedGen()) {   // 20260926 ZJH D1-R1：先做后记时第一次 redo 跳过，世代在这里就记下
-    setText(QStringLiteral("重命名「%1」→「%2」").arg(strOld, strNew));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "重命名「%1」→「%2」").arg(strOld, strNew));
 }
 void RenameNodeCommand::redo() {
     m_nGenAtRedo = m_model.appliedGen();
@@ -169,7 +170,7 @@ void RenameNodeCommand::undo() {
 // ---------------------------------------------------------------- 改参
 SetParamsCommand::SetParamsCommand(FlowCanvasModel& model, const QString& strName, const abi::ParamSet& params, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strName(strName), m_params(params) {
-    setText(QStringLiteral("粘贴参数到「%1」").arg(strName));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "粘贴参数到「%1」").arg(strName));
 }
 void SetParamsCommand::redo() {
     if (!m_bSnapshot) {
@@ -188,7 +189,7 @@ void SetParamsCommand::undo() {
 SetImageInputCommand::SetImageInputCommand(FlowCanvasModel& model, const QString& strName, const QString& strKey,
                                            const QVariant& varEffOld, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strName(strName), m_strKey(strKey), m_varEffOld(varEffOld) {
-    setText(QStringLiteral("「%1」读图改为 %2").arg(strName, strKey));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "「%1」读图改为 %2").arg(strName, strKey));
 }
 void SetImageInputCommand::redo() {
     // 20260926 ZJH D1-A1：**每次** redo 都重拍「之前」（撤销 → 面板改 → 重做 → 再撤销，第二次撤销要回到重做前那一刻）
@@ -218,7 +219,7 @@ void SetImageInputCommand::undo() {
 // ---------------------------------------------------------------- 停用/启用（20260918 用户 09-18 勾选框）
 SetNodeEnabledCommand::SetNodeEnabledCommand(FlowCanvasModel& model, const QString& strName, bool bEnabled, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model), m_strName(strName), m_bEnabled(bEnabled) {
-    setText(bEnabled ? QStringLiteral("启用「%1」").arg(strName) : QStringLiteral("停用「%1」").arg(strName));
+    setText(bEnabled ? QCoreApplication::translate("quartz::ui::FlowCommands", "启用「%1」").arg(strName) : QCoreApplication::translate("quartz::ui::FlowCommands", "停用「%1」").arg(strName));
 }
 void SetNodeEnabledCommand::redo() {
     if (!m_bSnapshot) {
@@ -236,7 +237,7 @@ void SetNodeEnabledCommand::undo() {
 // ---------------------------------------------------------------- 自动布局
 AutoLayoutCommand::AutoLayoutCommand(FlowCanvasModel& model, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_model(model) {
-    setText(QStringLiteral("自动布局"));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "自动布局"));
 }
 void AutoLayoutCommand::redo() {
     if (!m_bSnapshot) {
@@ -252,7 +253,7 @@ void AutoLayoutCommand::undo() {
 // ---------------------------------------------------------------- 粘贴参数到已应用节点（20260926 D1-A2）
 LiveParamsCommand::LiveParamsCommand(const QString& strNode, const abi::ParamSet& params, ReadFn fnRead, WriteFn fnWrite, QUndoCommand* pParent)
     : QUndoCommand(pParent), m_params(params), m_fnRead(std::move(fnRead)), m_fnWrite(std::move(fnWrite)) {
-    setText(QStringLiteral("粘贴参数到「%1」").arg(strNode));
+    setText(QCoreApplication::translate("quartz::ui::FlowCommands", "粘贴参数到「%1」").arg(strNode));
 }
 
 QStringList LiveParamsCommand::writeRounds(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pFailed) const {
@@ -277,7 +278,7 @@ QStringList LiveParamsCommand::writeRounds(const QVector<QPair<QString, QVariant
     }
     if (pFailed) {
         pFailed->clear();
-        for (const auto& pr : vecLeft) *pFailed << QStringLiteral("%1：%2").arg(pr.first, mapErr.value(pr.first));
+        for (const auto& pr : vecLeft) *pFailed << QCoreApplication::translate("quartz::ui::FlowCommands", "%1：%2").arg(pr.first, mapErr.value(pr.first));
     }
     return lstWritten;
 }

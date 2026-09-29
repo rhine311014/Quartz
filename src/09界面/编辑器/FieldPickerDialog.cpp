@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -27,25 +28,25 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     const bool bMulti = (fmt == NodeRefFormat::NameList);
 
     QDialog dlg(pParent);
-    dlg.setWindowTitle(QStringLiteral("选择：%1").arg(strLabel));
+    dlg.setWindowTitle(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "选择：%1").arg(strLabel));
     dlg.resize(560, 460);
     auto* pLay = new QVBoxLayout(&dlg);
 
     // 20260925 ZJH 一句话说清选的是什么——同一个窗四种用法，不说用户不知道该点节点还是点字段
     QString strHint;
     switch (fmt) {
-    case NodeRefFormat::BareName: strHint = QStringLiteral("选一个上游节点"); break;
+    case NodeRefFormat::BareName: strHint = QCoreApplication::translate("quartz::ui::FieldPickerDialog", "选一个上游节点"); break;
     // 20260925 ZJH P3 复查 R7：把「空 = 全部」说出来——原先不说，空值时一个都不勾，看着像「谁都不参与」
-    case NodeRefFormat::NameList: strHint = QStringLiteral("勾选要参与的上游节点（可多选）。全勾且原来没指定 = 缺省「全部上游」，以后新连的也算"); break;
-    case NodeRefFormat::FieldRef: strHint = QStringLiteral("选一个上游节点的数值输出"); break;
-    default:                      strHint = QStringLiteral("选一个上游节点的输出，插到模板末尾"); break;
+    case NodeRefFormat::NameList: strHint = QCoreApplication::translate("quartz::ui::FieldPickerDialog", "勾选要参与的上游节点（可多选）。全勾且原来没指定 = 缺省「全部上游」，以后新连的也算"); break;
+    case NodeRefFormat::FieldRef: strHint = QCoreApplication::translate("quartz::ui::FieldPickerDialog", "选一个上游节点的数值输出"); break;
+    default:                      strHint = QCoreApplication::translate("quartz::ui::FieldPickerDialog", "选一个上游节点的输出，插到模板末尾"); break;
     }
     auto* pHint = new QLabel(strHint, &dlg);
     pHint->setTextFormat(Qt::PlainText);
     pLay->addWidget(pHint);
 
     auto* pSearch = new QLineEdit(&dlg);
-    pSearch->setPlaceholderText(QStringLiteral("搜节点名 / 字段名"));
+    pSearch->setPlaceholderText(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "搜节点名 / 字段名"));
     pSearch->setClearButtonEnabled(true);
     pLay->addWidget(pSearch);
 
@@ -53,11 +54,11 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     const bool bShowValue = static_cast<bool>(fnValue);
     if (bPickNode) {
         pTree->setColumnCount(1);
-        pTree->setHeaderLabels({QStringLiteral("节点")});
+        pTree->setHeaderLabels({QCoreApplication::translate("quartz::ui::FieldPickerDialog", "节点")});
     } else {
         pTree->setColumnCount(bShowValue ? 3 : 2);
-        QStringList lstHead{QStringLiteral("输出"), QStringLiteral("类型")};
-        if (bShowValue) lstHead << QStringLiteral("试跑值");
+        QStringList lstHead{QCoreApplication::translate("quartz::ui::FieldPickerDialog", "输出"), QCoreApplication::translate("quartz::ui::FieldPickerDialog", "类型")};
+        if (bShowValue) lstHead << QCoreApplication::translate("quartz::ui::FieldPickerDialog", "试跑值");
         pTree->setHeaderLabels(lstHead);
     }
     pTree->setRootIsDecorated(!bPickNode);
@@ -65,7 +66,7 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     pLay->addWidget(pTree, 1);
 
     // 20260925 ZJH 空的时候说清楚为什么空、该怎么办——一个空列表最容易被当成"坏了"
-    auto* pEmpty = new QLabel(QStringLiteral("上游没有可选的节点：先把这个节点连到要读的节点后面，再来选"), &dlg);
+    auto* pEmpty = new QLabel(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "上游没有可选的节点：先把这个节点连到要读的节点后面，再来选"), &dlg);
     pEmpty->setWordWrap(true);
     pEmpty->setVisible(bPickNode ? lstNodes.isEmpty() : vecFields.isEmpty());
     pLay->addWidget(pEmpty);
@@ -92,7 +93,7 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
                 pGroup->setFlags(pGroup->flags() & ~Qt::ItemIsSelectable);   // 节点行只是分组，不能选
             }
             const QString strRef = c.strNode + QLatin1Char('.') + c.strField;
-            QString strName = c.strDisplay.isEmpty() ? c.strField : QStringLiteral("%1（%2）").arg(c.strDisplay, c.strField);
+            QString strName = c.strDisplay.isEmpty() ? c.strField : QCoreApplication::translate("quartz::ui::FieldPickerDialog", "%1（%2）").arg(c.strDisplay, c.strField);
             if (!c.strUnit.isEmpty()) strName += QStringLiteral(" [%1]").arg(c.strUnit);
             abi::FieldDesc fdType;   // 20260928 ZJH ⑤a：类型按声明写（多值·小数 / 检查项 …），与结果页同一个函数
             fdType.strName = c.strField;
@@ -136,8 +137,8 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
         pLay->addWidget(pFoot);
     }
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "确定"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "取消"));
     QObject::connect(pButtons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(pButtons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     pLay->addWidget(pButtons);

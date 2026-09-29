@@ -3,6 +3,7 @@
 #include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText（「#k / k 号穴」只在一处定义）
 
 #include <QHash>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -56,28 +57,28 @@ QString flowRowResultText(const FlowListRow& row) {
 QString nodeTimeText(qint64 nUs, int nInstances) {
     const QString strMs = QStringLiteral("%1 ms").arg(nUs / 1000.0, 0, 'f', 1);   // 与 RailBar 的「12.3 ms」同一格式
     if (nInstances < 0) return strMs;                                              // 不是逐个的：与原来一样
-    return QStringLiteral("%1 个 · %2").arg(nInstances).arg(strMs);              // 逐个的：耗时是 N 个的总和
+    return QCoreApplication::translate("quartz::ui::FlowListRows", "%1 个 · %2").arg(nInstances).arg(strMs);              // 逐个的：耗时是 N 个的总和
 }
 
 QString ngWithInstance(const QString& strWord, int nFirstNg, bool bCavity) {
     if (nFirstNg < 0) return strWord;
-    return QStringLiteral("%1（%2）").arg(strWord, abi::instanceTagText(nFirstNg, bCavity));   // 序号 1 起（R1）；穴位写「k 号穴」（P5a）
+    return QCoreApplication::translate("quartz::ui::FlowListRows", "%1（%2）").arg(strWord, abi::instanceTagText(nFirstNg, bCavity));   // 序号 1 起（R1）；穴位写「k 号穴」（P5a）
 }
 
 QString instanceSourceBadge(int nFound) {
-    return nFound >= 0 ? QStringLiteral("逐个 ×%1").arg(nFound) : QStringLiteral("逐个");
+    return nFound >= 0 ? QCoreApplication::translate("quartz::ui::FlowListRows", "逐个 ×%1").arg(nFound) : QCoreApplication::translate("quartz::ui::FlowListRows", "逐个");
 }
 
 QString instanceFrameTitle(const QString& strSource, int nMax, bool bValid) {
-    const QString strCount = nMax == 0 ? QStringLiteral("找全部") : QStringLiteral("最多 %1 个").arg(nMax);   // 查找个数 0 = 找全部
-    QString strTitle = QStringLiteral("逐个检测：%1（%2）").arg(strSource, strCount);
-    if (!bValid) strTitle += QStringLiteral("——没生效，见节点体检");   // 区有错：本轮不展开（R2）
+    const QString strCount = nMax == 0 ? QCoreApplication::translate("quartz::ui::FlowListRows", "找全部") : QCoreApplication::translate("quartz::ui::FlowListRows", "最多 %1 个").arg(nMax);   // 查找个数 0 = 找全部
+    QString strTitle = QCoreApplication::translate("quartz::ui::FlowListRows", "逐个检测：%1（%2）").arg(strSource, strCount);
+    if (!bValid) strTitle += QCoreApplication::translate("quartz::ui::FlowListRows", "——没生效，见节点体检");   // 区有错：本轮不展开（R2）
     return strTitle;
 }
 
 QString gateStatusText(int nGate, bool bOk, const QString& strValue) {
-    if (!bOk) return QStringLiteral("落空");   // 引擎补了 ok=false：同源条件都没放行，这一件一项都没检
-    QString strText = nGate == 1 ? QStringLiteral("放行") : QStringLiteral("不放行");
+    if (!bOk) return QCoreApplication::translate("quartz::ui::FlowListRows", "落空");   // 引擎补了 ok=false：同源条件都没放行，这一件一项都没检
+    QString strText = nGate == 1 ? QCoreApplication::translate("quartz::ui::FlowListRows", "放行") : QCoreApplication::translate("quartz::ui::FlowListRows", "不放行");
     if (!strValue.isEmpty()) strText += QStringLiteral(" · ") + strValue;   // 读到的值：一眼看出为什么放 / 不放
     return strText;
 }
@@ -85,10 +86,10 @@ QString gateStatusText(int nGate, bool bOk, const QString& strValue) {
 QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled, vision::SkipReason reason) {
     if (status == abi::ToolStatus::Skipped) {
         switch (reason) {
-        case vision::SkipReason::Disabled:  return QStringLiteral("已停用");
-        case vision::SkipReason::OnlyOther: return QStringLiteral("沿用上次");
-        case vision::SkipReason::Branch:    return QStringLiteral("不适用");
-        case vision::SkipReason::NoInstance: return QStringLiteral("没有可测");   // 20260928 ZJH ⑤b R6：逐个检测的源这一件一个都没有
+        case vision::SkipReason::Disabled:  return QCoreApplication::translate("quartz::ui::FlowListRows", "已停用");
+        case vision::SkipReason::OnlyOther: return QCoreApplication::translate("quartz::ui::FlowListRows", "沿用上次");
+        case vision::SkipReason::Branch:    return QCoreApplication::translate("quartz::ui::FlowListRows", "不适用");
+        case vision::SkipReason::NoInstance: return QCoreApplication::translate("quartz::ui::FlowListRows", "没有可测");   // 20260928 ZJH ⑤b R6：逐个检测的源这一件一个都没有
         case vision::SkipReason::None:      break;   // 没带原因：按 bEnabled 分（下面的老口径）
         }
     }
@@ -98,17 +99,17 @@ QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled, vision::
 QString nodeStatusText(abi::ToolStatus status, bool bOk, bool bEnabled) {
     switch (status) {
     case abi::ToolStatus::Ok:          return bOk ? QStringLiteral("OK") : QStringLiteral("NG");
-    case abi::ToolStatus::NotFound:    return QStringLiteral("未找到");
-    case abi::ToolStatus::BadInput:    return QStringLiteral("输入错");
-    case abi::ToolStatus::ConfigError: return QStringLiteral("配置错");
-    case abi::ToolStatus::Failed:      return QStringLiteral("失败");
-    case abi::ToolStatus::Timeout:     return QStringLiteral("超时");
-    case abi::ToolStatus::Aborted:     return QStringLiteral("已停止");
+    case abi::ToolStatus::NotFound:    return QCoreApplication::translate("quartz::ui::FlowListRows", "未找到");
+    case abi::ToolStatus::BadInput:    return QCoreApplication::translate("quartz::ui::FlowListRows", "输入错");
+    case abi::ToolStatus::ConfigError: return QCoreApplication::translate("quartz::ui::FlowListRows", "配置错");
+    case abi::ToolStatus::Failed:      return QCoreApplication::translate("quartz::ui::FlowListRows", "失败");
+    case abi::ToolStatus::Timeout:     return QCoreApplication::translate("quartz::ui::FlowListRows", "超时");
+    case abi::ToolStatus::Aborted:     return QCoreApplication::translate("quartz::ui::FlowListRows", "已停止");
     // 20260918 ZJH 用户 09-18：两种没跑要分清。勾掉的是「已停用」（下一轮也不会跑）；
     // 「未重跑」是这一轮只跑了别的节点，它上一轮的结论仍然作数——都写成「已停用」会让用户
     // 以为自己不知什么时候把半条流程勾掉了
     // 20260927 ZJH ④：「未重跑」改叫「沿用上次」——第三种跳过（不适用）出来以后，「未跑 / 未重跑 / 未运行」几个词太像（产品评审）
-    case abi::ToolStatus::Skipped:     return bEnabled ? QStringLiteral("沿用上次") : QStringLiteral("已停用");
+    case abi::ToolStatus::Skipped:     return bEnabled ? QCoreApplication::translate("quartz::ui::FlowListRows", "沿用上次") : QCoreApplication::translate("quartz::ui::FlowListRows", "已停用");
     }
     return QStringLiteral("—");
 }

@@ -27,7 +27,7 @@ QT_BIN = os.environ.get("QT_BIN", "E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin
 # lupdate 扫的目录（界面、应用、适配层、权限；报错原因那一段再加内核 / 通信 / 主从 / 相机 / 检测工具）
 SCAN_DIRS = ["src/09界面", "src/10应用", "src/07适配层", "src/08权限"]
 # check 的缺省范围：已经迁过的块（P6b 起逐块加进来）
-CHECK_DEFAULT = ["src/09界面/系统页/SettingsDialog.cpp", "src/09界面/运行画面", "src/09界面/节点设置"]
+CHECK_DEFAULT = ["src/09界面/系统页/SettingsDialog.cpp", "src/09界面/运行画面", "src/09界面/节点设置", "src/09界面/编辑器"]
 
 WRAP_CALLS = {"tr", "translate", "QT_TR_NOOP", "QT_TRANSLATE_NOOP", "QT_TR_N_NOOP", "QT_TRANSLATE_N_NOOP", "qtTrId", "trTool"}
 SKIP_CALLS = {"QZ_LOGI", "QZ_LOGW", "QZ_LOGE", "QZ_LOGD", "qDebug", "qInfo", "qWarning", "qCritical", "qFatal", "Q_ASSERT_X", "static_assert"}

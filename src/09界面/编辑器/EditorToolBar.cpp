@@ -11,6 +11,7 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -19,7 +20,7 @@ constexpr int kHintTimeoutMs = 5000;   // 20260907 ZJH 简报：提示区 5 秒�
 
 // 20260927 ZJH ③ P3：「试跑真发」开关可用时的提示（构造与恢复可用两处共用，一处写）
 QString liveSwitchTip() {
-    return QStringLiteral("缺省只拦截：试跑时写 PLC、发报文都不真发，只按产线口径校验并显示内容。\n"
+    return QCoreApplication::translate("quartz::ui::EditorToolBar", "缺省只拦截：试跑时写 PLC、发报文都不真发，只按产线口径校验并显示内容。\n"
                           "打开后，手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的发出去；打开时要再验一次身份");
 }
 }   // namespace
@@ -32,11 +33,11 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->setSpacing(8);                       // 同 TopBar：间距 8
 
     // ---- 左侧：产品名 + 方案名 chip + 工位下拉，贴左排列 ----
-    m_pTitle = new QLabel(QStringLiteral("Quartz 编辑器"), this);
+    m_pTitle = new QLabel(tr("Quartz 编辑器"), this);
     m_pTitle->setObjectName(QStringLiteral("title"));   // 复用 Theme.cpp 的 QLabel#title 规则（字号/加粗），颜色本类再叠一层 colorAccent
     pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
 
-    m_pSolutionChip = new QLabel(QStringLiteral("方案 —"), this);   // 占位文案，理由见头文件成员注释
+    m_pSolutionChip = new QLabel(tr("方案 —"), this);   // 占位文案，理由见头文件成员注释
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));
     // 20260907 ZJH 同 TopBar 三处 chip 的既有防御（TopBar.cpp 构造函数注释原文）：万一以后接上真实方案名，
     // 字符串来自方案 JSON、不完全可控，强制 PlainText 防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML
@@ -55,16 +56,16 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // ---- 右侧：四个动作按钮 + 提示区 ----
     // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：摆在动作组的最左——它是"往流程里放东西"，
     // 排在"跑一跑"（试跑）与"交出去"（应用）之前，顺序即用户做事的顺序
-    m_pBtnAddTool = new QPushButton(QStringLiteral("添加工具…"), this);
-    m_pBtnAddTool->setToolTip(QStringLiteral("按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名"));
+    m_pBtnAddTool = new QPushButton(tr("添加工具…"), this);
+    m_pBtnAddTool->setToolTip(tr("按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名"));
     connect(m_pBtnAddTool, &QPushButton::clicked, this, &EditorToolBar::addToolClicked);
     pLayout->addWidget(m_pBtnAddTool, 0, Qt::AlignVCenter);
 
-    m_pBtnTrial = new QPushButton(QStringLiteral("试跑一帧"), this);
+    m_pBtnTrial = new QPushButton(tr("试跑一帧"), this);
     // 20260909 ZJH U1-d Task 3：按钮文字不变，但语义变了——原先是"给软触发工位发一次软触发"（连续/硬触发/
     // 通信三种模式下点了只会收到一句"不需要试跑"），现在改成"本地跑一遍当前草稿"，与工位的触发模式、甚至与
     // 产线跑没跑都无关。文字不动是为了不让熟手重新找按钮，语义差别写进 tooltip
-    m_pBtnTrial->setToolTip(keys::tipText(QStringLiteral("用当前草稿在本地跑一遍（任何触发模式）"), keys::trialRun()));
+    m_pBtnTrial->setToolTip(keys::tipText(tr("用当前草稿在本地跑一遍（任何触发模式）"), keys::trialRun()));
     // 20260925 ZJH A4：快捷键**挂在按钮上**。按钮不可见（生产态顶栏被藏）或禁用（试跑中）时 Qt 自动不触发，
     // 不必另写"现在能不能试跑"的判断——那种判断写两份（按钮一份、快捷键一份）迟早走岔
     m_pBtnTrial->setShortcut(keys::trialRun());
@@ -73,7 +74,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
 
     // 20260927 ZJH ③ P3：「试跑真发」开关，紧挨着试跑按钮（它改的就是试跑的行为）。**不给快捷键**：
     // 这是会真写 PLC 的开关，只认鼠标点（与「应用到运行」不给快捷键同一条理由）
-    m_pBtnLive = new QPushButton(QStringLiteral("试跑真发"), this);
+    m_pBtnLive = new QPushButton(tr("试跑真发"), this);
     m_pBtnLive->setCheckable(true);
     m_pBtnLive->setToolTip(liveSwitchTip());
     connect(m_pBtnLive, &QPushButton::clicked, this, [this](bool bChecked) {
@@ -90,13 +91,13 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pLiveChip = pLiveChip;
     pLayout->addWidget(m_pLiveChip, 0, Qt::AlignVCenter);
 
-    m_pBtnApply = new QPushButton(QStringLiteral("应用到运行"), this);
+    m_pBtnApply = new QPushButton(tr("应用到运行"), this);
     // 20260925 ZJH 应用到运行**刻意不给快捷键**：它会重建产线上的工位，是个改产线状态的动作（见 EditorKeys.h）
     connect(m_pBtnApply, &QPushButton::clicked, this, &EditorToolBar::applyClicked);
     pLayout->addWidget(m_pBtnApply, 0, Qt::AlignVCenter);
 
-    m_pBtnSave = new QPushButton(QStringLiteral("保存"), this);
-    m_pBtnSave->setToolTip(keys::tipText(QStringLiteral("把当前方案写回它自己的文件"), keys::save()));
+    m_pBtnSave = new QPushButton(tr("保存"), this);
+    m_pBtnSave->setToolTip(keys::tipText(tr("把当前方案写回它自己的文件"), keys::save()));
     // 20260925 ZJH A4 修复：Ctrl+S 原先挂在 FlowEditController 自己身上，而窗口收敛后那个控件从不显示，
     // 快捷键永远不触发。挂到这颗按钮上：调机态它在主窗口里、看得见，就生效
     m_pBtnSave->setShortcut(keys::save());
@@ -175,7 +176,7 @@ void EditorToolBar::setStationEnabled(bool bEnabled) {
 
 void EditorToolBar::setSolutionName(const QString& strName) {
     // 20260907 ZJH 空名字不留空 chip：方案 JSON 的 name 可以缺省，chip 上只印一个「方案」比印一个空框好读
-    m_pSolutionChip->setText(QStringLiteral("方案 %1").arg(strName.isEmpty() ? QStringLiteral("未命名") : strName));
+    m_pSolutionChip->setText(tr("方案 %1").arg(strName.isEmpty() ? tr("未命名") : strName));
 }
 
 void EditorToolBar::setApplyPending(bool bPending) {
@@ -200,9 +201,9 @@ void EditorToolBar::setLiveState(bool bOn, const QString& strStatus) {
         m_pBtnLive->setChecked(bOn);
     }
     // 试跑按钮字样跟着说清楚：开着时点下去是真发（快捷键不变，字样是唯一的提醒）
-    m_pBtnTrial->setText(bOn ? QStringLiteral("试跑一帧（真发）") : QStringLiteral("试跑一帧"));
+    m_pBtnTrial->setText(bOn ? tr("试跑一帧（真发）") : tr("试跑一帧"));
     auto* pChip = static_cast<ElidedChip*>(m_pLiveChip);   // 构造时就是 ElidedChip
-    pChip->setChipText(bOn ? QStringLiteral("真发已开 · %1").arg(strStatus) : QString());
+    pChip->setChipText(bOn ? tr("真发已开 · %1").arg(strStatus) : QString());
     pChip->setToolTip(pChip->chipText());   // 被省略时悬停看全文
     m_pLiveChip->setVisible(bOn);
     refreshLiveLook();
