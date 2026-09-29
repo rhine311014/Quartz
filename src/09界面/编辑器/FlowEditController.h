@@ -288,7 +288,7 @@ private:
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;
     // 20260922 ZJH **当前方案路径的取值回调**（用户 09-22：换型后存盘会写错文件）。
-    // 本窗口在 main.cpp:365 构造，而 RecipeManager 在 :656 才建（声明顺序是为了析构顺序，有注释钉着），
+    // 本窗口在 main.cpp 的 main() 里先构造（editor），而 RecipeManager（recipeMgr）要到后面才建（声明顺序是为了析构顺序，有注释钉着），
     // 所以拿不到构造参数，只能事后注入。注入的是"怎么问"而不是"答案"——
     // 存一份答案就会陈旧，这个 bug 正是那么来的。空回调 = 没有换型能力，退回 m_strSolutionPath
     std::function<QString()>    m_fnCurrentPath;
@@ -360,7 +360,7 @@ private:
     // 20260926 ZJH B5 后半（阿丘 txcz.png / gdlt.png）：编辑器预览条也能切「底图 | 输入 | 输出」——只在**本地结果态**
     // 有效（画面冻在这次试跑的那一帧上，替身铺在它上面）；退出本地结果态（换工位 / 应用 / 重建）一律扔掉，
     // 实况帧流回来时画面上不能还挂着一张旧输出图。做法与节点设置窗口一致：只换画面（HalconView 显示替身），
-    // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame.h:30-33 的寿命契约）
+    // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame::pKeepAlive 注释里的寿命契约）
     QHash<QString, HalconCpp::HImage> m_mapLastImages;
     abi::FramePtr m_pLastImagesKeep;
     int     m_nViewWanted = 0;         // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）

@@ -1,12 +1,47 @@
 #include "LatencyHistogram.h"
+#include "MeanAccumulator.h"   // 20260929 ZJH 规范审查 P0-3
 #include <doctest/doctest.h>
 #include <QVector>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>   // 20260929 ZJH std::llabs
 #include <functional>
 #include <random>
 
 using quartz::foundation::LatencyHistogram;
+using quartz::foundation::MeanAccumulator;
+
+// 20260929 ZJH 规范审查 P0-3：原来 StationRunner / HeadlessRunner 用 avg += (x - avg) / n 的整数增量均值，除法向零截断——
+// n 超过单帧偏差的微秒数之后增量恒为 0，均值就冻住了。10 帧/秒跑一小时（n = 36000）之后，36 ms 以内的变化全被吞掉。
+// 现场形态：7×24 跑到第十万帧节拍从 50 ms 劣化到 70 ms，统计面板「平均 ms」还停在 50
+TEST_CASE("MeanAccumulator 规范审查 P0-3: 长序列里节拍劣化，均值要跟上，不能冻住") {
+    MeanAccumulator acc;
+    long double ldSum = 0;                                  // 用长浮点独立算真值
+    for (int i = 0; i < 100000; ++i) {                      // 前十万帧：50 ms 上下小幅抖动（0..30 us）
+        const qint64 nUs = 50000 + (i % 7) * 5;
+        acc.add(nUs);
+        ldSum += nUs;
+    }
+    for (int i = 0; i < 300000; ++i) {                      // 后三十万帧：劣化到 70 ms
+        acc.add(70000);
+        ldSum += 70000;
+    }
+    const qint64 nExpected = static_cast<qint64>(std::llround(ldSum / 400000.0L));   // 真值约 65004
+    CHECK(acc.count() == 400000);
+    INFO("mean=", acc.mean(), " expected=", nExpected);
+    CHECK(std::llabs(acc.mean() - nExpected) <= 1);
+}
+
+TEST_CASE("MeanAccumulator 规范审查 P0-3: 空为 0；四舍五入而不是向零截断") {
+    MeanAccumulator acc;
+    CHECK(acc.count() == 0);
+    CHECK(acc.mean() == 0);
+    acc.add(1);
+    acc.add(2);                                             // 1.5 → 2
+    CHECK(acc.mean() == 2);
+    acc.add(8);                                             // 11 / 3 = 3.67 → 4
+    CHECK(acc.mean() == 4);
+}
 
 // 20260913 ZJH 离线精确分位数：拷贝后排序，按 ceil(p*N) 取第几个（1 基）。与直方图内部用同一个秩定义，
 // 两边秩定义不同的话，误差里会混进「差一个样本」的噪声，就没法判断误差到底是分桶引起的还是口径引起的

@@ -7,6 +7,9 @@ option(QUARTZ_FORCE_SEED_RECIPES "构建时用仓库 recipes/ 覆盖 exe 旁的�
 # 20260903 ZJH 主程序：控制台子系统，无头模式的输出直接进 stdout（S1 切 WIN32 子系统再 AttachConsole）
 add_executable(quartz
     main.cpp
+    # 20260929 ZJH 规范审查 P0-5：覆写 notify 的应用类——界面事件处理里漏出的异常在这里接住，不让整个进程 terminate
+    QuartzApplication.h
+    QuartzApplication.cpp
     CommandLine.h
     CommandLine.cpp
     HeadlessRunner.h

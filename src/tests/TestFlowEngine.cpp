@@ -1,6 +1,8 @@
 // 20260903 ZJH 引擎：实例化、串行报告、基准坐标系传递、失败不中断、停止短路、截止超时、热更新
 #include <doctest/doctest.h>
+#include "CrashGuard.h"    // 20260929 ZJH 规范审查 P0-6：异常描述钩子
 #include "DisplayPack.h"   // 20260918 ZJH 停用节点的显示包口径（Skipped 算通过）
+#include "ExceptionText.h" // 20260929 ZJH 规范审查 P0-6
 #include "FlowEngine.h"
 #include "Frame.h"        // 20260918 ZJH 图转发用例要给 RunContext 一个占位帧
 #include "HalconEngine.h"
@@ -10,6 +12,7 @@
 #include <QJsonDocument>
 #include <QThread>
 #include <atomic>
+#include <stdexcept>   // 20260929 ZJH 规范审查 P0-6：std::runtime_error
 
 using namespace quartz::vision;
 using namespace quartz::abi;
@@ -73,6 +76,28 @@ private:
     double m_dBaseTx = 5.0;
 };
 
+// 20260929 ZJH 规范审查 P0-6：违约的算子——run() 里真调一次非法参数的 HALCON 算子、不接异常，让 HException 漏到引擎。
+// 算子契约是「绝不抛」，这里专门造违约现场，看引擎兜底留下的原因里有没有错误码与算子名
+class HalconThrowTool : public ITool {
+public:
+    QString typeName() const override { return QStringLiteral("HalconThrow"); }
+    QString displayName() const override { return QStringLiteral("抛 HALCON 异常"); }
+    QString category() const override { return QStringLiteral("输出"); }
+    const QVector<ParamSpec>& paramSpecs() const override {
+        static const QVector<ParamSpec> s_vecSpecs;   // 没有参数
+        return s_vecSpecs;
+    }
+    QVector<FieldDesc> outputFields() const override { return {}; }
+    bool applyParams(const ParamSet&, QString*) override { return true; }
+    ToolStatus run(ToolContext&) override {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", -1, -1);   // 宽高为负：gen_image_const 抛 HException
+        return ToolStatus::Ok;               // 走不到
+    }
+    void save(QJsonObject&) const override {}
+    void load(const QJsonObject&) override {}
+};
+
 }
 
 static ToolRegistry& spyRegistry() {
@@ -118,6 +143,91 @@ TEST_CASE("FlowEngine: 实例化与串行运行，报告含每节点状态、耗
     CHECK(rep.nTotalUs >= rep.nodes[0].nUs);
     CHECK(table.scalar("b.index")[0].toInt() == 1);
     CHECK(table.scalar("c.index")[0].toInt() == 2);
+}
+
+// 20260929 ZJH 规范审查 P0-6：HALCON 的 HException 不派生自 std::exception。引擎兜底原来只认 std::exception，
+// 算子漏出来的 HALCON 异常在报告里只剩「non-std exception」——错误码与算子名全丢，现场无从查因
+TEST_CASE("FlowEngine 规范审查 P0-6: 算子漏出 HALCON 异常时，报告里留下错误码与算子名") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 20260929 ZJH 先在测试里亲手触发同一个错误，拿到真实的错误码作对照
+    qlonglong nCode = 0;   // gen_image_const 宽高为负时的错误码
+    try {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", -1, -1);
+    } catch (const HalconCpp::HException& e) {
+        nCode = static_cast<qlonglong>(e.ErrorCode());
+    }
+    REQUIRE(nCode != 0);
+    ToolRegistry registry;
+    QString strErr;
+    REQUIRE(registry.registerTool("HalconThrow", [] { return std::unique_ptr<ITool>(new quartz::tests::HalconThrowTool); }, &strErr));
+    FlowInstance inst;
+    REQUIRE_MESSAGE(FlowEngine::instantiate(chain(R"({"nodes":[{"name":"t","type":"HalconThrow","params":{}}],"edges":[]})"),
+                                            registry, inst, &strErr),
+                    strErr.toStdString());
+    ResultTable table;
+    RunContext rc;
+    rc.pTable = &table;
+    rc.strStation = "工位1";
+    const RunReport rep = FlowEngine::run(inst, rc);
+    REQUIRE(rep.nodes.size() == 1);
+    CHECK(rep.nodes[0].status == ToolStatus::Failed);   // 违约也只算这个节点失败，不穿透工位线程
+    INFO("报告里的原因：", rep.nodes[0].strErr.toStdString());
+    CHECK(rep.nodes[0].strErr.contains(QString::number(nCode)));             // 错误码
+    CHECK(rep.nodes[0].strErr.contains(QStringLiteral("gen_image_const")));  // 出错的算子
+}
+
+TEST_CASE("异常描述 规范审查 P0-6: 标准 / HALCON / 其他三类各说成人话；崩溃守卫的钩子缺省只认标准异常，注入后认得 HALCON") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 20260929 ZJH 造一个真实的 HALCON 异常对象
+    std::exception_ptr pHalcon;   // gen_image_const 宽高为负抛出的 HException
+    try {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", -1, -1);
+    } catch (...) {
+        pHalcon = std::current_exception();
+    }
+    REQUIRE(pHalcon);
+    const std::exception_ptr pStd = std::make_exception_ptr(std::runtime_error("boom"));   // 标准异常
+    const std::exception_ptr pInt = std::make_exception_ptr(42);                            // 既非标准也非 HALCON
+
+    const QString strHalcon = describeException(pHalcon);
+    INFO("HALCON 描述：", strHalcon.toStdString());
+    CHECK(strHalcon.contains(QStringLiteral("gen_image_const")));
+    CHECK(describeException(pStd) == QStringLiteral("boom"));
+    CHECK(describeException(pInt).contains(QStringLiteral("未知异常")));
+    CHECK(describeException(std::exception_ptr()).contains(QStringLiteral("没有异常对象")));
+
+    // 20260929 ZJH 崩溃守卫：底座不认识 HALCON，缺省只分得出标准异常
+    quartz::foundation::CrashGuard::setExceptionDescriber(nullptr);
+    CHECK(quartz::foundation::CrashGuard::describeException(pHalcon) == QStringLiteral("non-std exception"));
+    CHECK(quartz::foundation::CrashGuard::describeException(pStd) == QStringLiteral("boom"));
+    // 20260929 ZJH 组合根注入视觉层的版本之后，遗言与工作线程逃逸日志就带上错误码与算子名
+    quartz::foundation::CrashGuard::setExceptionDescriber(&describeException);
+    CHECK(quartz::foundation::CrashGuard::describeException(pHalcon) == strHalcon);
+    quartz::foundation::CrashGuard::setExceptionDescriber(nullptr);   // 复原：别的用例看到的是缺省
+}
+
+// 20260929 ZJH 规范审查 P0-5：界面进程最后一道网（QuartzApplication::notify）的通用形态。应用类本身在测试进程里建不了
+// （一个进程只能有一个应用实例），它唯一的逻辑就是经 invokeGuarded 调基类，所以钉住 invokeGuarded
+TEST_CASE("异常描述 规范审查 P0-5: invokeGuarded 正常时交回返回值；抛什么都接住并说成人话，自己绝不抛") {
+    REQUIRE(HalconEngine::init(nullptr));
+    bool bResult = false;   // fn 的返回值
+    QString strErr;         // 接住的异常说成的话
+    CHECK(invokeGuarded([] { return true; }, &bResult, &strErr));
+    CHECK(bResult);
+    CHECK_FALSE(invokeGuarded([]() -> bool { throw std::runtime_error("boom"); }, &bResult, &strErr));
+    CHECK(strErr == QStringLiteral("boom"));
+    CHECK_FALSE(invokeGuarded([]() -> bool {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", -1, -1);   // 抛 HException
+        return true;
+    }, &bResult, &strErr));
+    CHECK(strErr.contains(QStringLiteral("gen_image_const")));
+    CHECK_FALSE(invokeGuarded([]() -> bool { throw 42; }, &bResult, &strErr));
+    CHECK(strErr.contains(QStringLiteral("未知异常")));
+    CHECK(invokeGuarded(std::function<bool()>(), &bResult, &strErr));   // 空函数：不算异常
+    CHECK_FALSE(bResult);                                                // 空函数当作「没处理」
 }
 
 TEST_CASE("FlowEngine: 基准坐标系取自第一个前驱的 base，否则单位阵") {
@@ -311,7 +421,7 @@ TEST_CASE("FlowEngine: strStopAfter 跑到指定节点即收尾，其后节点�
 // 之后的每个节点都记成 Timeout（本该只记到截断点这一个）。本用例复现并钉住修复：deadline 已过 + strStopAfter
 // 命中第一个节点时，只有这一个节点进报告；对照组（不设 stopAfter）两个节点都因截止已过记 Timeout，不受影响
 TEST_CASE("FlowEngine: strStopAfter 与截止已过协同——命中节点记 Timeout 后立即收尾，不继续处理后续节点") {
-    ToolRegistry registry;   // 20260909 ZJH 同 :225 的既有用例：要跑真实算子（ImageSource/Judge），不用 SpyTool
+    ToolRegistry registry;   // 20260909 ZJH 同上面「strStopAfter 跑到指定节点即收尾」那条既有用例：要跑真实算子（ImageSource/Judge），不用 SpyTool
     PluginHost host;
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
     Flow flow;

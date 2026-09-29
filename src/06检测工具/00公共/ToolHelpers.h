@@ -42,7 +42,7 @@ namespace quartz::tools {
 // 这里只做一件事：把修正记录接住，非空就落一条 WARN（模块名 = 算子类型名），再原样交还调用方。
 //   · 只在 **通过** 时记：validate 拒绝时按契约「io 与 pCorrections 一个字都没动过」，没东西可记；
 //   · 频率无忧：fromSet 只在 applyParams / load 时跑，不在帧循环里；
-//   · 缺键填缺省 **不算修正**（ParamSet.cpp:21 明写），所以老配方缺新键不会刷屏——真会刷屏的只有
+//   · 缺键填缺省 **不算修正**（ParamSet::validate 的缺省分支明写），所以老配方缺新键不会刷屏——真会刷屏的只有
 //     「varDefault 落在 [varMin,varMax] 之外」这种规格自身的错，TestParamCorrectionLog.cpp 用一条
 //     遍历全部算子 specs 的用例把它钉死，让这条 WARN 永远只在**用户填的值**越界时出现。
 inline bool validateParams(const QVector<abi::ParamSpec>& specs, abi::ParamSet& io, QString* pErr,
@@ -129,6 +129,15 @@ inline abi::ParamSpec spec(const char* szKey, const char* szLabel, abi::ParamTie
     s.type = type;
     s.varDefault = varDefault;
     return s;
+}
+
+// 20260929 ZJH 规范审查 P2-a：双精度参数规格的构造糖——spec() 之上再填量程与提示。原来 7 个 *Params.cpp 各抄一份、
+// 剥掉注释后逐字相同（形状匹配、二值化、图像运算、图像变换、边缘图、颜色提取、去模糊），合并到这里
+inline abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup,
+                          double dDef, double dMin, double dMax, const char* szTip = "") {
+    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef);   // 前六项
+    s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip);                  // 量程与提示
+    return s;   // 返回填好的规格
 }
 
 // 20260913 ZJH 旋转矩形的四角叠加（列=x 行=y）。**几何约定的唯一出处**：长轴沿 phi、短轴垂直。
@@ -297,6 +306,7 @@ inline void fillContourPoints(const HalconCpp::HTuple& htRow, const HalconCpp::H
 // 后面调同一算子的别的节点（卡尺、找圆也用 edges_sub_pix）会莫名其妙继承这个上限——所以一律经这个守卫，出作用域就清。
 // 0 或负数 = 自动：10 秒兜底，与形状匹配 / 灰度匹配「0 = 自动（10 秒兜底）」同一口径（用户 09-21 定的）
 constexpr int    kAutoOperatorTimeoutMs = 10000;
+// 20260929 ZJH 规范审查 P2-a：形状匹配 / 灰度匹配模型自带的 timeout 参数超时抛的也是这个码，两处原来各定义一份 9400，改用这里这一个
 constexpr Herror kErrOperatorTimeout = 9400;   // H_ERR_TIMEOUT（HErrorDef.h）
 
 class ScopedOperatorTimeout {

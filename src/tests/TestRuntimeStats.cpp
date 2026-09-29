@@ -13,7 +13,7 @@ using namespace quartz::vision;
 
 // 20260905 ZJH 与 TestSolutionAssembler 同款装配：合成图 Sim 相机、一个 Continuous 工位、模板算子
 static Solution makeSimSolution() {
-    // 20260905 ZJH makeDefault = 工位「工位1」+ 相机 Sim1（合成图）+ Continuous + 一个模板节点（Solution.h:46），不依赖 HALCONEXAMPLES；
+    // 20260905 ZJH makeDefault = 工位「工位1」+ 相机 Sim1（合成图）+ Continuous + 一个模板节点（见 Solution::makeDefault 的声明注释），不依赖 HALCONEXAMPLES；
     // 模板算子来自 plugins/tools，所以用例开头要 loadAll
     return Solution::makeDefault();
 }

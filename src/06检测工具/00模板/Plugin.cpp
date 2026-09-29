@@ -13,13 +13,15 @@ const quartz::abi::ToolPluginAbi s_abi = quartz::abi::makeFingerprint(QUARTZ_PLU
 extern "C" __declspec(dllexport) const quartz::abi::ToolPluginAbi* quartzToolAbi() { return &s_abi; }
 
 extern "C" __declspec(dllexport) void quartzRegisterTools(quartz::abi::IToolRegistry& registry) {
-    QString strErr;
-    // 20260903 ZJH 返回值不能丢（终审 I1）：重名被拒时插件一声不吭，宿主只看到「表没变大」，
-    // 用户面对的就是一个没有原因的空插件。这里 qWarning 走 Qt 自己的消息处理器，宿主日志没起也打得出来
-    if (!registry.registerTool(quartz::tools::TemplateTool::staticTypeName(),
-                               [] { return std::unique_ptr<quartz::abi::ITool>(new quartz::tools::TemplateTool); }, &strErr)) {
-        qWarning("%s", qPrintable(QStringLiteral("%1: registerTool(%2) failed: %3")
-                                      .arg(QLatin1String(QUARTZ_PLUGIN_NAME),
-                                           quartz::tools::TemplateTool::staticTypeName(), strErr)));
-    }
+    quartz::abi::guardRegistration(QUARTZ_PLUGIN_NAME, [&] {   // 20260929 ZJH 规范审查 P0-8：异常不许穿出 extern "C" 入口
+        QString strErr;
+        // 20260903 ZJH 返回值不能丢（终审 I1）：重名被拒时插件一声不吭，宿主只看到「表没变大」，
+        // 用户面对的就是一个没有原因的空插件。这里 qWarning 走 Qt 自己的消息处理器，宿主日志没起也打得出来
+        if (!registry.registerTool(quartz::tools::TemplateTool::staticTypeName(),
+                                   [] { return std::unique_ptr<quartz::abi::ITool>(new quartz::tools::TemplateTool); }, &strErr)) {
+            qWarning("%s", qPrintable(QStringLiteral("%1: registerTool(%2) failed: %3")
+                                          .arg(QLatin1String(QUARTZ_PLUGIN_NAME),
+                                               quartz::tools::TemplateTool::staticTypeName(), strErr)));
+        }
+    });
 }

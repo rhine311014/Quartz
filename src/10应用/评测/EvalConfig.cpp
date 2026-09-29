@@ -137,7 +137,7 @@ QStringList EvalConfig::expandGlobs(const QString& strRoot, const QStringList& l
     QStringList out;
     for (const QString& p : lstPatterns) {
         // 20260907 ZJH 模式里最后一个 "/" 之前是子目录、之后是文件名通配；没有 "/" 时子目录为空（root 本身）
-        const int nSlash = p.lastIndexOf(QLatin1Char('/'));
+        const qsizetype nSlash = p.lastIndexOf(QLatin1Char('/'));   // 20260929 ZJH 最后一个 '/'，-1 = 只有文件名通配
         const QString strSub = nSlash >= 0 ? p.left(nSlash) : QString();
         const QString strName = nSlash >= 0 ? p.mid(nSlash + 1) : p;
         const QDir dir(strRoot + (strSub.isEmpty() ? QString() : QLatin1Char('/') + strSub));

@@ -1,12 +1,12 @@
 // 20260925 ZJH A5b：**停用的节点不是故障**（阿丘对照时挖出、已核代码坐实）。
 //
-// 事故原貌：引擎给停用节点记 Skipped，并写一句 strErr「已停用（未运行）」（FlowEngine.cpp:110）；
-// nodeErrorsOf 只看 strError 非空，于是检查项表（CheckItemRows.cpp:75）把它画成**红底「失败」行**。
+// 事故原貌：引擎给停用节点记 Skipped，并写一句 strErr「已停用（未运行）」（FlowEngine::run 的停用分支）；
+// nodeErrorsOf 只看 strError 非空，于是检查项表（CheckItemRows.cpp 的 nodeErrorRows）把它画成**红底「失败」行**。
 // 用户的方案常年停着 7 个节点 ⇒ 生产屏上**每一帧挂 7 行红色失败**，而同一时刻判定块是绿色 OK。
 // 操作员会被训练成无视红行——那比没有报警更危险：真出故障的那一行混在里面没人看。
 //
 // 这是同一个病的第三处：09-23 修过 HeadlessRunner 把 Skipped 算进 notOk，09-23 又碰到 FlowEngine 的 `!= Ok`
-// 一刀切。项目的既定口径在 DisplayPack.cpp:23——`Ok || Skipped` 算通过。这一组把界面这一侧钉在同一口径上
+// 一刀切。项目的既定口径在 buildDisplayPack（DisplayPack.cpp）——`Ok || Skipped` 算通过。这一组把界面这一侧钉在同一口径上
 #include <doctest/doctest.h>
 
 #include "DisabledNodes.h"

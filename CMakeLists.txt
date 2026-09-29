@@ -16,9 +16,16 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/$<CONFIG>)
 #   NOMINMAX         windows.h 不定义 min/max 宏，否则 std::max 被展开坏
 #   WIN32_LEAN_AND_MEAN 精简 windows.h
 add_compile_definitions(HC_LARGE_IMAGES NOMINMAX WIN32_LEAN_AND_MEAN)
+# 20260929 ZJH 规范审查 P1-1：QT_CC_WARNINGS——Qt 的 qcompilerdetection.h 在没定义它时对 MSVC 全局关掉 C4244（有损收窄）、
+# C4800（强转 bool）、C4706（条件里赋值），凡包含 Qt 头的编译单元都看不见。「/W4 零警告」因此对收窄完全失明：
+# 审查时打开它扫出 82 条收窄，其中一条是真缺陷（轮廓缺陷的提边阈值小数被截断，P0-4 已修）。打开后全部告警照零警告纪律修掉
+add_compile_definitions(QT_CC_WARNINGS)
 if(MSVC)
     # 20260902 ZJH /utf-8 让含中文注释与字符串的源码在 MSVC 下按 UTF-8 编译；/MP 多进程编译
-    add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /MP)
+    # 20260929 ZJH 规范审查 P1-2：/w44062 打开 C4062（switch 漏处理枚举值且没有 default）。MSVC 缺省关着它、/W4 也不开——
+    # 探针实测漏掉枚举值一声不吭，而项目 92 个枚举 switch 都靠「不写 default、漏了编译器会报」这条约定兜底，约定其实没生效。
+    # 按 4 级告警开（配合零警告纪律即等同必须修），不设成错误：别的线合并进来时先看到告警，而不是整个构建直接失败
+    add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /MP /w44062)
 endif()
 
 # 20260913 ZJH H1 P1：OpenGLWidgets（QOpenGLWidget）与 OpenGL（QOpenGLFunctions_3_3_Core / 着色器类）

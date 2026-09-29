@@ -56,8 +56,10 @@ QByteArray AsciiTemplate::wrap(const QByteArray& payload) const {
 }
 
 int AsciiTemplate::frameLength(const QByteArray& buf, const Pending&) const {
-    const int nIdx = buf.indexOf(m_opts.strEnd);
-    return nIdx < 0 ? -1 : nIdx + static_cast<int>(m_opts.strEnd.size());
+    const qsizetype nIdx = buf.indexOf(m_opts.strEnd);   // 20260929 ZJH 结束符在缓冲里的位置，-1 = 还没收到
+    // 20260929 ZJH 规范审查 P1-1：接口按 int 报帧长；接收缓冲每次请求前清空、只在一个请求的超时窗口内累积，
+    // 帧长远在 int 范围内，显式转换
+    return nIdx < 0 ? -1 : static_cast<int>(nIdx + m_opts.strEnd.size());
 }
 
 QByteArray AsciiTemplate::encodeReadWords(const QString&, int) const {

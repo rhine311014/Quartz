@@ -40,7 +40,7 @@ namespace {
 
 // 20260907 ZJH connect() 成环时定位高亮节点用：不解析 Flow::topoOrder 失败时 pErr 里那句给人看的中文提示
 // （那是文案，不是稳定的数据接口），也不能用"节点总数减去 topoOrder 的返回值"去反推——topoOrder 一旦成环
-// 就直接返回空列表（Flow.cpp:152），减出来恒等于全部节点，图里若还有节点既不在环上、也不是环的下游，
+// 就直接返回空列表（Flow::topoOrder 的成环分支），减出来恒等于全部节点，图里若还有节点既不在环上、也不是环的下游，
 // 这个算法会把它们也错误地标红。这里自己独立复刻一遍 Kahn 剪枝：反复摘掉入度为 0 的节点及其出边，
 // 摘不掉、最后仍然大于 0 的入度就是环上及其下游——与 topoOrder 内部算法同源但各自独立计算，互不依赖
 QStringList kahnRemainder(const vision::Flow& flow) {
@@ -280,7 +280,7 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     // 20260907 ZJH 连带删边：倒序遍历再逐个 remove(i)——正序遍历时前面删一个，后面下标会整体前移一位，
     // 若不倒序会漏检紧跟其后的下一条边；倒序则已处理过的下标不受后续删除影响
     // 20260907 ZJH 终审 m4：循环变量用 qsizetype 而不是 int——QVector::size() 在 Qt 6 返 qsizetype
-    // （signed long long），用 int 接是一次隐式窄化，与 FlowCanvas.cpp:322 的同款循环保持一致
+    // （signed long long），用 int 接是一次隐式窄化，与 FlowCanvas::removeNodeInternal 里删连线的同款循环保持一致
     for (qsizetype i = m_flow.edges.size() - 1; i >= 0; --i) {
         if (m_flow.edges[i].strFrom == strName || m_flow.edges[i].strTo == strName) m_flow.edges.remove(i);
     }

@@ -443,6 +443,53 @@ TEST_CASE("PLC 写：超量程、坏 JSON、零缩放都拒绝") {
     }
 }
 
+// 20260929 ZJH 规范审查 P1-1（打开收窄告警 C4244 后顺着 plcEncodeValue 里 llround 那几行查出）：
+// 超出目标格式量程的**有限**大数必须拒绝，寄存器一个字都不许动。
+// 旧实现先 std::llround 再判范围——llround 超出 long long 范围时结果未定义，MSVC 实测一律返回 0
+// （09-29 探针：1e19 / -1e19 / 3e38 都得 0），而 0 落在每一档整数量程之内，于是 PLC 收到一个看着正常的 0；
+// 「结果键缺失」那条用例的注释说的正是这种危险：产线据此判良品。
+// f32 同一类：超出 float 范围的 double 转 float 是未定义行为（MSVC 给 inf），也要按超量程拒绝
+TEST_CASE("PLC 写：超出整数或 float 范围的有限大数按超量程拒绝，寄存器不动") {
+    Harness h;   // 从站通道 s1，256 个寄存器
+    // 20260929 ZJH 每组：待写的值、目标格式。前三个值超出 long long 范围（旧实现取整成 0），
+    // 最后一组超出 float 范围（旧实现写出 inf 的位模式）
+    struct Case { double dValue; const char* szFmt; };
+    const Case arrCases[] = {
+        {1e19, "u16"}, {1e19, "s16"}, {1e19, "u32"}, {1e19, "s32"},
+        {-1e19, "u16"}, {-1e19, "s16"}, {-1e19, "u32"}, {-1e19, "s32"},
+        {3e38, "u16"}, {3e38, "s32"},
+        {1e39, "f32"}, {-1e39, "f32"},
+    };
+    int nAddr = 100;   // 每组用独立的两个寄存器，互不干扰
+    for (const Case& c : arrCases) {
+        // 20260929 ZJH 先拼成一个 std::string 再交给 INFO：doctest 会把裸 const char* 打成地址；
+        // 且 INFO 内部按 `构造器 * 表达式` 展开，直接写一串 + 会先和构造器结合、编不过
+        const std::string strCase = std::string("值 ") + std::to_string(c.dValue) + " 格式 " + c.szFmt;
+        INFO(strCase);
+        QString strErr;
+        // 20260929 ZJH 先把两个寄存器写成哨兵 0xBEEF：旧实现写出的是 0，与寄存器初值撞在一起分不出来
+        REQUIRE(h.pool.writeWords(QStringLiteral("s1"), nAddr, {0xBEEF, 0xBEEF}, &strErr));
+        h.table.setScalar(QStringLiteral("huge"), QStringLiteral("v"), {c.dValue});
+
+        auto pTool = makeTool(QStringLiteral("PlcWrite"));
+        setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                           {QStringLiteral("address"), nAddr},
+                           {QStringLiteral("rows"), QStringLiteral(R"([{"key":"huge.v","format":"%1","scale":1}])")
+                                                        .arg(QString::fromLatin1(c.szFmt))}});
+        abi::ToolContext ctx(h.rc);
+        ctx.strNode = QStringLiteral("写1");
+        CHECK(pTool->run(ctx) == abi::ToolStatus::Failed);   // 必须失败，不许当 0 / inf 写出去
+        CHECK(ctx.strError.contains(QString::fromUtf8("量程")));
+
+        QVector<quint16> out;   // 读回两个寄存器：必须仍是哨兵
+        REQUIRE(h.pool.readWords(QStringLiteral("s1"), nAddr, 2, &out, &strErr));
+        REQUIRE(out.size() == 2);
+        CHECK(out[0] == 0xBEEF);
+        CHECK(out[1] == 0xBEEF);
+        nAddr += 2;
+    }
+}
+
 TEST_CASE("PLC 写：空表合法，写零个字") {
     Harness h;
     auto pTool = makeTool(QStringLiteral("PlcWrite"));

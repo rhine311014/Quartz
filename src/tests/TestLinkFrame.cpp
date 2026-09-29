@@ -107,7 +107,7 @@ TEST_CASE("链路帧 ⑤: 前面有垃圾时向前找下一个 magic 重新对�
     // 正确的行为是**向前扫**找下一个 magic，而不是就此卡死或把整条链路判死
     const QByteArray body = QByteArrayLiteral("payload-after-garbage");
     QByteArray wire = QByteArrayLiteral("这里是一段垃圾数据XYZ");
-    const int nGarbage = wire.size();
+    const qsizetype nGarbage = wire.size();   // 20260929 ZJH 垃圾字节数：解析器应当恰好丢掉这么多
     wire += encodeFrame(frameOf(LinkMsgType::Alarm, 99, body));
 
     FrameParser parser;

@@ -287,7 +287,7 @@ TEST_CASE("执行器 ⑦: 会话没上线时一律拒绝，且一个字节都不
     // 判据特意包含「不发字节」——只看返回值的话，一个把消息塞进某个待发队列的实现也能骗过用例
     LinkPair link;
     REQUIRE(link.pMaster->start(0, nullptr));    // 起了，但没有从机应答，停在 Handshaking
-    const int nAfterHello = link.wire.toB.size();
+    const qsizetype nAfterHello = link.wire.toB.size();   // 20260929 ZJH 握手之后线上已有的字节数
     RemoteExecutor ex(QStringLiteral("工位R2"), *link.pMaster);
     QString strErr;
     CHECK_FALSE(ex.isReady());
@@ -426,7 +426,7 @@ TEST_CASE("执行器 ⑪: 推方案前过规格闸，闸说不行就不推、原
 
     // 没接闸 ⇒ 照推
     REQUIRE(ex.pushFlow(flow, 1, &strErr));
-    const int nAfterFirst = link.wire.toB.size();
+    const qsizetype nAfterFirst = link.wire.toB.size();   // 20260929 ZJH 第一次推送之后线上已有的字节数
 
     int nAsked = 0;
     ex.setPushGate([&](const QByteArray& j, QString* pErr) {

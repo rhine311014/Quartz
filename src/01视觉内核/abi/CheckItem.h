@@ -42,6 +42,12 @@ inline QString instanceTagText(int nInst, bool bCavity) {
     return bCavity ? QStringLiteral("%1 号穴").arg(nInst + 1) : QStringLiteral("#%1").arg(nInst + 1);
 }
 
+// 20260929 ZJH 规范审查 P2-a：「不限」哨兵的具名常量。±1e9 这个魔数在全仓 130 个文件里写了约 450 处（参数缺省、量程、判定），
+// 各写各的字面量，改一次口径要改几百处、漏一处就是一个只在极端值下现形的错判。先把常量立在这里、本文件自己改用它；
+// 其余各处的替换排在 P2-b（改动面大、与设备线高度交叠，按用户 09-29 裁定等设备线合进 main 后一次做完）。
+// header-only constexpr，不进导出表、不动任何结构布局，kAbiVersion 不变
+inline constexpr double kUnlimited = 1e9;   // 限值 >= kUnlimited 或 <= -kUnlimited 视为不限
+
 // 20260903 ZJH 检查项：一条「实测值对限值」的判定，算子产出、判定算子汇总、界面列表显示。header-only，
 // 不进 abi 的导出表与结构布局（kAbiVersion 不动）。存进 ResultTable 时用 toVariant() 变成 QVariantMap，
 // 键名固定，两边都不手写字符串
@@ -50,8 +56,8 @@ struct CheckItem {
     QString strName;        // 显示名，如「直径」
     QString strSource;      // 节点.字段，如「找圆.diameter」
     double  dValue = 0.0;
-    double  dMin = -1e9;    // 20260903 ZJH ±1e9 视为不限：Double 参数没有「空」，用哨兵而不是另加一个 bool
-    double  dMax = 1e9;
+    double  dMin = -kUnlimited;   // 20260903 ZJH ±1e9 视为不限：Double 参数没有「空」，用哨兵而不是另加一个 bool
+    double  dMax = kUnlimited;    // 20260929 ZJH 规范审查 P2-a：字面量换成 kUnlimited，数值不变
     QString strUnit;
     bool    bOk = false;
     // 20260928 ZJH ⑤b（设计修订 v2 R1 / R13）：逐个检测的检查项由引擎写回时盖戳，算子不用管。**尾部追加**；toVariant 只在有值时写键，
@@ -62,7 +68,7 @@ struct CheckItem {
     double  dInstRow = std::numeric_limits<double>::quiet_NaN();      // 这一个的位置（源给的件位置），没有 = NaN
     double  dInstCol = std::numeric_limits<double>::quiet_NaN();
 
-    static bool unlimited(double d) { return d <= -1e9 || d >= 1e9; }
+    static bool unlimited(double d) { return d <= -kUnlimited || d >= kUnlimited; }   // 20260929 ZJH 规范审查 P2-a：同上
     // 20260903 ZJH NaN 永远不在范围内：卡尺量不到边、找圆拟合失败时 value 是 NaN，必须判不合格而不是「没有限值就合格」
     static bool inRange(double dValue, double dMin, double dMax) {
         if (std::isnan(dValue)) return false;
@@ -92,8 +98,8 @@ struct CheckItem {
         it.strName = m.value(QStringLiteral("name")).toString();
         it.strSource = m.value(QStringLiteral("source")).toString();
         it.dValue = m.value(QStringLiteral("value"), 0.0).toDouble();
-        it.dMin = m.value(QStringLiteral("min"), -1e9).toDouble();
-        it.dMax = m.value(QStringLiteral("max"), 1e9).toDouble();
+        it.dMin = m.value(QStringLiteral("min"), -kUnlimited).toDouble();   // 20260929 ZJH 规范审查 P2-a：缺键 = 不限
+        it.dMax = m.value(QStringLiteral("max"), kUnlimited).toDouble();
         it.strUnit = m.value(QStringLiteral("unit")).toString();
         it.bOk = m.value(QStringLiteral("ok"), false).toBool();
         // 20260928 ZJH ⑤b：缺键取缺省（不是逐个的项、插件照旧写出的项）

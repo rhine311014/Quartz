@@ -17,7 +17,7 @@ QStringList imageSetExtensions() {
 
 int verdictHintOf(const QString& strRelativeName) {
     // 20260915 ZJH 先看子目录名（"NG/b.png" 的 "NG"），再看文件名前缀（"OK_a.png"）；都不认就 -1
-    const int nSlash = strRelativeName.lastIndexOf(QLatin1Char('/'));
+    const qsizetype nSlash = strRelativeName.lastIndexOf(QLatin1Char('/'));   // 20260929 ZJH 最后一个 '/'，左边是子目录
     if (nSlash > 0) {
         const QString strDir = strRelativeName.left(nSlash).section(QLatin1Char('/'), -1).toUpper();
         if (strDir == QLatin1String("OK")) return 1;

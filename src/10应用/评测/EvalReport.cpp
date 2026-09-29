@@ -34,8 +34,8 @@ double maxOf(const QVector<double>& v) {
 double nearestRankPercentile(QVector<double> v, double p) {
     if (v.isEmpty()) return 0.0;
     std::sort(v.begin(), v.end());
-    const int n = v.size();
-    int nIdx = static_cast<int>(std::ceil(p * static_cast<double>(n)));   // 1 起计数的秩
+    const qsizetype n = v.size();   // 20260929 ZJH 样本数；与容器同型
+    qsizetype nIdx = static_cast<qsizetype>(std::ceil(p * static_cast<double>(n)));   // 1 起计数的秩
     if (nIdx < 1) nIdx = 1;
     if (nIdx > n) nIdx = n;
     return v[nIdx - 1];

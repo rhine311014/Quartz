@@ -10,7 +10,9 @@
 //   [{"key":"找圆1.diameter","format":"s32","wordOrder":"highFirst","scale":100}, ...]
 // 按行顺序依次占用寄存器。u16/s16 占一个字，u32/s32/f32 占两个。
 // scale 是**乘数**（与读算子的除数相反）：工程值乘 scale 再取整成寄存器值。
-#include "../07PLC读/PlcReadParams.h"   // 20260913 ZJH 复用格式/字序枚举与编解码，两个算子必须同一套口径
+// 20260913 ZJH 复用格式/字序枚举与编解码，两个算子必须同一套口径
+// 20260929 ZJH 规范审查 P2-a：改包含 06检测工具/00公共 的公共头，不再伸手去拿「PLC 读」目录里的参数类（插件之间不互相依赖）
+#include "PlcWordCodec.h"
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>

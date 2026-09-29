@@ -627,7 +627,7 @@ bool canFindPlate(const HImage& hoImage, const QString& strDescr, const char* sz
         hoImage.GetImageSize(&nW, &nH);
         CalibCameraSetup setup;  // 起始值只影响位姿初值，找板本身不敏感
         cd.SetCalibDataCamParam(HTuple(0), HTuple(),
-                                HCamPar(calibMakeCamParTuple(setup.strCameraType, CalibSolver::startCamPar(setup, nW, nH))));
+                                HCamPar(calibMakeCamParTuple(setup.strCameraType, CalibSolver::startCamPar(setup, static_cast<int>(nW), static_cast<int>(nH)))));   // 20260929 ZJH 接口按 int 收图宽高
         cd.SetCalibDataCalibObject(0, HTuple(quartz::abi::expandEnv(strDescr).toUtf8().constData()));
         // 20260929 ZJH szParam 为空 = 默认参数
         if (szParam) cd.FindCalibObject(hoImage, 0, 0, 0, HTuple(szParam), HTuple(dValue));

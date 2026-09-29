@@ -10,7 +10,8 @@ namespace quartz::tools {
 // 20260907 ZJH 形状匹配 SM 升级（设计 §3/§5）：HALCON 通用形状模型。模型在 applyParams 里建（唯一允许的重活，一次点击一次），
 // 落盘 <stem>.gshm + <stem>.contours.hobj + <stem>.model.json；训练域 = ROI − 掩模；负区域训练前设置；原点 = 训练域重心 + 偏移。
 // base = hom_mat_2d(实例 1) ∘ Translate(−refRow, −refCol)，refRow/refCol 是**建这份模型时**训练域重心加原点偏移的快照（终审 C1 的契约不变）
-// 20260909 ZJH U1-d 终审 C1/C2（并发与复用的两条契约，实现见 .cpp 的 assetLockFor / buildInputsJson）：
+// 20260909 ZJH U1-d 终审 C1/C2（并发与复用的两条契约，实现见 .cpp 的 assetLockFor / buildInputsJson；
+// 20260929 ZJH 规范审查 P2-a：assetLockFor 已挪到 06检测工具/00公共/AssetLock.h，四个训练型算子共用）：
 //   · 锁保护的是**磁盘上那组资产文件**，不是某个实例的成员：train() 的**文件相**（写三份 .tmp → 提交 → 失败清理）
 //     与 loadModel() 的读取按 assetStem 加**进程内**互斥锁，于是各自持有独立实例的两条线程可以对同一组资产并发
 //     applyParams；train() 的训练计算与 run() 的查找都**不加锁**（只碰各实例私有的 HShapeModel，不碰文件）

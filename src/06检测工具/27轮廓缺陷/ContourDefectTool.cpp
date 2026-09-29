@@ -130,7 +130,11 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         HalconCpp::HXLDCont hoEdges;
         try {
             const ScopedOperatorTimeout guard("edges_sub_pix", m_params.timeoutMs());
-            hoEdges = img.ReduceDomain(hoRoi).EdgesSubPix("canny", m_params.edgeAlpha(), m_params.edgeLow(), m_params.edgeHigh());
+            // 20260929 ZJH 规范审查 P0-4：阈值必须包成 HTuple、滤波器名写成 HString。原来直接传 ("canny", double, double, double)，
+            // 重载决议落到 (const char*, double, Hlong, Hlong)——标准转换胜过用户定义转换，阈值的小数被静默截掉（界面填 20.5
+            // 实际按 20），而 Qt 头全局关了 C4244，编译零告警。写法与 38边缘图 EdgeImageTool 同款
+            hoEdges = img.ReduceDomain(hoRoi).EdgesSubPix(HalconCpp::HString("canny"), m_params.edgeAlpha(),
+                                                          HalconCpp::HTuple(m_params.edgeLow()), HalconCpp::HTuple(m_params.edgeHigh()));
         } catch (HalconCpp::HException& e) {
             if (e.ErrorCode() != kErrOperatorTimeout) throw;
             ctx.strError = QStringLiteral("提边超时（edges_sub_pix 超过 %1 ms）没提完：缩小检测区域、调高提边阈值，或调大「单帧提边上限」")
@@ -294,7 +298,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             dTotalLen += s.dLength;
             if (std::abs(s.dPeak) > dPeakAbs) { dPeakAbs = std::abs(s.dPeak); dPeakRow = s.dRow; dPeakCol = s.dCol; }
         }
-        const int nCount = vecSegs.size();
+        const qsizetype nCount = vecSegs.size();   // 20260929 ZJH 缺陷段数；与容器同型不收窄
 
         auto le = [](double dValue, double dLimit) { return dLimit >= 1e9 || dValue <= dLimit; };
         const bool bOutOk = le(dMaxOut, m_params.outwardMax());
@@ -319,8 +323,9 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             if (itContour.pts.size() >= 2) ov.push_back(itContour);
         }
         {
+            // 20260929 ZJH 规范审查 P1-1：画几段十字 = 段数与叠加上限取小；上限是 int 参数、段数受它约束，显式转换不会越界
             const int nDraw = (m_params.maxOverlay() > 0 && nCount > m_params.maxOverlay())
-                                  ? m_params.maxOverlay() : nCount;
+                                  ? m_params.maxOverlay() : static_cast<int>(nCount);
             for (int i = 0; i < nDraw; ++i) {
                 abi::OverlayItem mark;
                 mark.kind = abi::OverlayKind::Polyline;

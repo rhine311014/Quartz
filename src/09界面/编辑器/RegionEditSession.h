@@ -47,9 +47,13 @@ public:
     // 奥普特的「还原成刚进来的样子」）。与 clear() 的区别就在初始区域留不留，两者都要有：
     // 「我这几笔画砸了」用还原，「盘上那份掩模本身就不对，重来」用清空
     void restore();
-    int  shapeCount() const { return m_vecStrokes.size(); }
+    int  shapeCount() const { return static_cast<int>(m_vecStrokes.size()); }   // 20260929 ZJH 笔数（手画，远在 int 范围内）
 
     HalconCpp::HRegion accumulated() const;   // 初始区域按顺序折叠各笔；无内容返回 GenEmptyRegion
+    // 20260929 ZJH 规范审查 P0-5：accumulated 的不抛版本，给界面槽用。accumulated 里的 Union2 / Difference 会抛 HException
+    // （某一笔是未初始化区域、HALCON 授权在运行中到期时全部算子都抛）；界面槽里漏出的异常穿过 Qt 事件循环是未定义行为，
+    // 与产线同一进程的界面会直接 terminate。失败时返回 false、*pErr 给出原因，*pOut 不动
+    bool tryAccumulated(HalconCpp::HRegion* pOut, QString* pErr) const noexcept;
     bool empty() const;
 
     static QString paramKey(Kind kind);      // "maskFile" / "clutterFile"

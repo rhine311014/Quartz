@@ -4,6 +4,7 @@
 #include "Overlay.h"
 #include "PathExpand.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field() 的唯一出处
+#include "AssetLock.h"     // 20260929 ZJH 规范审查 P2-a：assetLockFor（四个训练型算子共用）
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -103,14 +104,8 @@ namespace {
 // 同一个节点——两条线程、两个实例、同一组文件。不加锁会撞出「写了一半的 .vam 被读走」。
 // **按基名而不是全局一把锁**：不同节点/不同产品的模型文件互不相干，全局锁会让 A 工位的训练
 // 平白等 B 工位训完
-std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
-    static std::mutex s_mtxRegistry;
-    static std::map<QString, std::shared_ptr<std::mutex>> s_mapLocks;
-    std::lock_guard<std::mutex> guard(s_mtxRegistry);
-    std::shared_ptr<std::mutex>& p = s_mapLocks[strStem];
-    if (!p) p = std::make_shared<std::mutex>();
-    return p;
-}
+// 20260929 ZJH 规范审查 P2-a：assetLockFor 挪到 06检测工具/00公共/AssetLock.h，四个训练型算子共用一份。原来这里照抄的那份
+// 没有把键规范化（形状匹配那份有：反斜杠 / 大小写 / a/./x 算同一个文件），同一份资产换种写法会拿到两把锁；合并后一并补上
 }   // namespace
 
 QString VariationCompareTool::assetStem() const {
@@ -118,8 +113,8 @@ QString VariationCompareTool::assetStem() const {
     if (strBase.isEmpty()) return QString();
     // 20260913 ZJH 分隔符 '/' 与反斜杠都要认：只找 '/' 会在反斜杠路径下把 nSlash 算小，
     // 反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点（形状匹配在这里修过一次）
-    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return nDot > nSlash ? strBase.left(nDot) : strBase;
 }
 

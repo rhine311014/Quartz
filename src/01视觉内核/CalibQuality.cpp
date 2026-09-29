@@ -258,7 +258,7 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
         // 而所有 14 种型号的槽位表都以 ImageWidth, ImageHeight 收尾，所以按**前缀对齐**是安全的。
         // 这里把「短 2 项」与「等长」两种都接受、其余长度一律报错：长度对不上时**绝不按短的那个截断**——
         // 截断会让后面每个 σ 都配错参数名，报告看着完整、每一行都是错的
-        const int nSlots = vecSlots.size();
+        const qsizetype nSlots = vecSlots.size();   // 20260929 ZJH 该型号内参的槽位数；与容器同型不收窄
         const bool bTrimmed = (vecSigma.size() == nSlots - 2);
         const bool bFull = (vecSigma.size() == nSlots);
         if (vecValues.size() != nSlots || (!bTrimmed && !bFull)) {
@@ -294,8 +294,8 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
             calibData.GetCalibDataObservPoints(0, 0, nIdx, &htRow, &htCol, &htIndex, &htPose);
             const QVector<double> vecRow = calibTupleToVec(htRow);
             const QVector<double> vecCol = calibTupleToVec(htCol);
-            const int nCount = std::min(vecRow.size(), vecCol.size());
-            for (int k = 0; k < nCount; ++k) {
+            const qsizetype nCount = std::min(vecRow.size(), vecCol.size());   // 20260929 ZJH 行列两组取短的那组
+            for (qsizetype k = 0; k < nCount; ++k) {
                 const double dR = vecRow[k], dC = vecCol[k];
                 htAllRow.Append(HTuple(static_cast<Hlong>(std::lround(dR))));
                 htAllCol.Append(HTuple(static_cast<Hlong>(std::lround(dC))));
@@ -306,7 +306,7 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
                 if (bBottom && bLeft) arrCorner[2] = true;
                 if (bBottom && bRight) arrCorner[3] = true;
             }
-            rep.coverage.nTotalPoints += nCount;
+            rep.coverage.nTotalPoints += static_cast<int>(nCount);   // 20260929 ZJH 报告字段是 int；每张板几十到几百个点
             // 20260913 ZJH 倾角用观测自带的位姿（find_calib_object 给的那个）而不是标定后精化的位姿：
             // 这里要的只是「姿态摆得散不散」，两者差别远小于这个判据的分辨率，而这一路只要一次调用
             double dDeg = 0.0;
@@ -322,7 +322,7 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
                 if (dPan >= kTiltRecMinDeg && dPan <= kTiltRecMaxDeg) ++rep.nPanOkPoses;        // 左右倾落在推荐段
             }
         }
-        rep.coverage.nPoseCount = vecPoseIndices.size();
+        rep.coverage.nPoseCount = static_cast<int>(vecPoseIndices.size());   // 20260929 ZJH 报告字段是 int；位姿数几十张
         for (bool b : arrCorner) {
             if (b) ++rep.coverage.nCornerQuadrantsHit;
         }

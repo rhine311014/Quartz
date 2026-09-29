@@ -96,7 +96,7 @@ void HalconView::showRecord(const RecordView& view) {
         // 20260909 ZJH U1-e A 修复轮 1（I1 纵深防御）：未初始化的 HImage 不问图幅。上游（displayFrameFor）
         // 已经把这种帧换成空指针，本守卫是第二道——本类是全项目唯一把 HImage 交给 HALCON 窗口的地方，
         // 任何一条现在或将来的路径喂进未初始化的图，代价都是每帧一条 Warn 加下面 redraw() 的整段跳过。
-        // 写法同 :193 对 HRegion 的既有守卫（IsInitialized() 见 HObjectBase.h:60）
+        // 写法同 setEditRegion 对 HRegion 的既有守卫（IsInitialized() 见 HObjectBase.h:60）
         if (m_pFrame->hoImage.IsInitialized()) try {
             // 20260904 ZJH HImage::Width()/Height() 返回 HTuple（单元素），.L() 取第一个元素的整数值；
             // 图幅正常时不会抛，但帧数据万一异常（理论上不该发生），这里兜一下，别让 showRecord 直接崩出去
@@ -1067,7 +1067,7 @@ void HalconView::redraw() {
         // 20260907 ZJH SM P2 Task 6：静态图会话画 m_hoStatic，否则照旧画当前实况帧
         // 20260909 ZJH U1-e A 修复轮 1（I1 纵深防御）：底图未初始化时**跳过 DispObj 但继续往下走**——
         // 关键在于不能让这一句抛出去，否则后面的叠加、编辑区域、以及末尾那次 FlushBuffer() 全被跳过，
-        // 屏幕保持着上一次的内容（一张过期的图），而不是本该看到的"清屏后什么都没有"。同 :193 的写法
+        // 屏幕保持着上一次的内容（一张过期的图），而不是本该看到的"清屏后什么都没有"。同 setEditRegion 的写法
         // 20260925 ZJH B5：有替身画替身（displayedImage 的次序：替身 → 静态底图 → 实况帧）
         const HalconCpp::HImage hoBase = displayedImage();
         if (hoBase.IsInitialized()) m_pWindow->DispObj(hoBase);

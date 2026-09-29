@@ -1,8 +1,7 @@
 // 20260913 ZJH M4-P5 Task15：PLC 读参数与字编解码
+// 20260929 ZJH 规范审查 P2-a：字编解码已挪到 06检测工具/00公共/PlcWordCodec.h，本文件只剩参数
 #include "PlcReadParams.h"
-#include <cmath>
-#include <cstring>
-#include <limits>
+#include <cmath>   // std::isfinite（scale 校验）
 
 namespace quartz::tools {
 
@@ -20,86 +19,8 @@ const QVariantList kOrderValue  = {QStringLiteral("highFirst"), QStringLiteral("
 
 }   // namespace
 
-PlcWordFormat plcFormatFromText(const QString& s) {
-    if (s == QLatin1String("s16")) return PlcWordFormat::S16;
-    if (s == QLatin1String("u32")) return PlcWordFormat::U32;
-    if (s == QLatin1String("s32")) return PlcWordFormat::S32;
-    if (s == QLatin1String("f32")) return PlcWordFormat::F32;
-    return PlcWordFormat::U16;   // 20260913 ZJH 认不出按最保守的档：单字无符号，不会越界读
-}
-
-PlcWordOrder plcOrderFromText(const QString& s) {
-    return s == QLatin1String("lowFirst") ? PlcWordOrder::LowFirst : PlcWordOrder::HighFirst;
-}
-
-int plcWordsPerValue(PlcWordFormat fmt) {
-    return (fmt == PlcWordFormat::U16 || fmt == PlcWordFormat::S16) ? 1 : 2;
-}
-
-double plcDecodeValue(const QVector<quint16>& words, int nAt, PlcWordFormat fmt, PlcWordOrder order) {
-    if (nAt < 0 || nAt >= words.size()) return 0.0;
-    if (fmt == PlcWordFormat::U16) return static_cast<double>(words[nAt]);
-    if (fmt == PlcWordFormat::S16) return static_cast<double>(static_cast<qint16>(words[nAt]));
-    if (nAt + 1 >= words.size()) return 0.0;
-
-    // 20260913 ZJH highFirst = 高位字在低地址。拼成 32 位之后再按目标类型解释
-    const quint16 nHi = (order == PlcWordOrder::HighFirst) ? words[nAt] : words[nAt + 1];
-    const quint16 nLo = (order == PlcWordOrder::HighFirst) ? words[nAt + 1] : words[nAt];
-    const quint32 nRaw = (static_cast<quint32>(nHi) << 16) | static_cast<quint32>(nLo);
-
-    if (fmt == PlcWordFormat::U32) return static_cast<double>(nRaw);
-    if (fmt == PlcWordFormat::S32) return static_cast<double>(static_cast<qint32>(nRaw));
-    // 20260913 ZJH f32：**位模式重解释**，不是整数转浮点。用 memcpy 而不是指针强转——
-    // 后者是严格别名违例，MSVC 现在不报但优化级别一变就可能出错
-    float f = 0.0f;
-    std::memcpy(&f, &nRaw, sizeof(f));
-    return static_cast<double>(f);
-}
-
-bool plcEncodeValue(double dValue, PlcWordFormat fmt, PlcWordOrder order, QVector<quint16>* pOut) {
-    if (!pOut) return false;
-    // 20260913 ZJH 非有限值（上游算子失败时可能给出 NaN）一律拒绝：写进 PLC 会变成一个
-    // 看着正常的整数，比报错危险得多
-    if (!std::isfinite(dValue)) return false;
-
-    switch (fmt) {
-        case PlcWordFormat::U16: {
-            const double d = std::llround(dValue);
-            if (d < 0.0 || d > 65535.0) return false;
-            pOut->append(static_cast<quint16>(d));
-            return true;
-        }
-        case PlcWordFormat::S16: {
-            const double d = std::llround(dValue);
-            if (d < -32768.0 || d > 32767.0) return false;
-            pOut->append(static_cast<quint16>(static_cast<qint16>(d)));
-            return true;
-        }
-        case PlcWordFormat::U32:
-        case PlcWordFormat::S32:
-        case PlcWordFormat::F32: {
-            quint32 nRaw = 0;
-            if (fmt == PlcWordFormat::F32) {
-                const float f = static_cast<float>(dValue);
-                std::memcpy(&nRaw, &f, sizeof(nRaw));
-            } else if (fmt == PlcWordFormat::U32) {
-                const double d = std::llround(dValue);
-                if (d < 0.0 || d > 4294967295.0) return false;
-                nRaw = static_cast<quint32>(d);
-            } else {
-                const double d = std::llround(dValue);
-                if (d < -2147483648.0 || d > 2147483647.0) return false;
-                nRaw = static_cast<quint32>(static_cast<qint32>(d));
-            }
-            const quint16 nHi = static_cast<quint16>((nRaw >> 16) & 0xFFFF);
-            const quint16 nLo = static_cast<quint16>(nRaw & 0xFFFF);
-            if (order == PlcWordOrder::HighFirst) { pOut->append(nHi); pOut->append(nLo); }
-            else                                  { pOut->append(nLo); pOut->append(nHi); }
-            return true;
-        }
-    }
-    return false;
-}
+// 20260929 ZJH 规范审查 P2-a：plcFormatFromText / plcOrderFromText / plcWordsPerValue / plcDecodeValue / plcEncodeValue
+// 挪到 06检测工具/00公共/PlcWordCodec.h（「PLC 读」「PLC 写」共用，header-only），本文件只剩参数类
 
 const QVector<abi::ParamSpec>& PlcReadParams::specs() {
     static const QVector<abi::ParamSpec> vec = [] {

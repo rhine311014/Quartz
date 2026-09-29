@@ -303,16 +303,16 @@ private:
     bool leavePreview(QString* pErr);
 
     void rebuildForNewSolution();
-    void refreshRecipeCombo();
+    void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
     // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
     // 而且模态期间用户不会同时去点顶栏换型，省掉一堆"列表正在被改而当前项变了"的竞态
-    void showRecipeManager();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
+    void showRecipeManager();   // 打开「配方管理」模态对话框：另存为新配方 / 重命名 / 删除
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
 
     // 20260907 ZJH 终审 I-4：「回到实时模式」这一整套动作抽成一个方法。原先它散在 onStationSelected（切工位）
-    // 与 onViewModeToggled 的 else 分支（用户手动点回「实时」）两处，各写各的六件事，已经出过两次不一致：
+    // 与 onViewModeToggled 的 else 分支（用户手动点回「实时」；该槽 09-14 已删，现在是 applyViewMode 回实时那一支）两处，各写各的六件事，已经出过两次不一致：
     // 前者漏了 setNextFrameEnabled(false)（顶栏「下一帧」按钮留在可点状态，点了却没反应），且解冻那句多带了
     // 一个 strPrev != strStation 的半条件（切回自己那一格时不解冻，格子永远冻着）。抽出来之后三处共用同一份
     // 实现，第三处是 onFlowChanged——当前工位的流程被整段替换时也必须回实时，否则格子已被 clearStation 清成
@@ -323,7 +323,7 @@ private:
     // 20260907 ZJH T5 终审 D4：把"用这个工位最近一条缓存记录，把图像/判定块/检查项表/底栏摊开成它现在该有的
     // 样子"这段逻辑抽出来——onStationSelected 的缓存命中分支与解冻时的追上逻辑，此前是完全相同的一段代码，
     // 只是各自嵌在不同函数里；抽出来共用，以后要改这四处的顺序/字段不会漏改一处。20260907 ZJH U1-c Task 3：
-    // 调用方增加到三处（切工位 / onViewModeToggled 回实时 / onStepTimeout 单帧超时回退）。
+    // 调用方增加到三处（切工位 / applyViewMode 回实时 / onStepTimeout 单帧超时回退）。
     // 20260907 ZJH 终审 F2：返回值改成 bool——真 = 这个工位有缓存、四处显示确实被摊开了；假 = 没有缓存，
     // 本方法一件事都没做。onStepTimeout 靠它把"工位无新帧，显示最近一帧"与"工位无可显示的帧"两句提示分开：
     // 原来无论有没有缓存都统一说"显示最近一帧"，而没有缓存时画面根本没变，这句话是在向操作员陈述一件没发生
@@ -387,11 +387,12 @@ private:
     // 所以调机态不是"把实时画面换掉"，而是让它从"占满中央 7 列"改成"底带右半"，
     // 正是下面 m_pPanelHost 那条注释预料的「只是换格子位置」。
     //
-    // m_flowModel 按值持有（与 FlowEditController 的 m_model 同款）。成员在 ~QObject **之前**析构，
-    // 也就是模型会比这两个部件先没——这里安全，因为 ~FlowCanvas 只断连 + 屏蔽信号清场景，
-    // 全程不碰 m_pModel（FlowCanvas.cpp:76-90 逐行写明了它在防什么）。
+    // （第①步时本窗口按值持有一份只读镜像模型 m_flowModel，与 FlowEditController 的 m_model 同款；第②步起该成员已删，
+    // 模型就是 FlowEditController 的 m_model，部件由它交过来，见下一段。）当时的析构分析：成员在 ~QObject **之前**析构，
+    // 也就是模型会比这两个部件先没——当时安全，是因为 ~FlowCanvas 只断连 + 屏蔽信号清场景，
+    // 全程不碰 m_pModel（~FlowCanvas 里的注释逐行写明了它在防什么）。
     // 若将来有人给 ~FlowCanvas 加上读模型的代码，这条就不成立了，那时要么改持有方式、
-    // 要么在本类析构里先 setModel(nullptr)
+    // 要么在模型析构之前先 setModel(nullptr)
     // 20260922 ZJH **窗口收敛第②步：调机态的流程编辑区，部件由 FlowEditController 交过来**。
     //
     // 第①步这里是本窗口自建的 FlowCanvas + FlowListView + FlowCanvasModel（只读镜像）。

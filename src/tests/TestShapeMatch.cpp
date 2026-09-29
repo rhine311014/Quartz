@@ -375,7 +375,7 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     }
     // 20260907 ZJH 修复轮 1：拒绝之后紧跟一次合法调用必须照常成功——证明局部对象没有把工具卡在半成品状态。
     // 用一个全新工具实例单独验证（不复用 pTool），避免与本用例前面 refImage/trainRequest 的历史状态互相干扰
-    // （pTool 此刻 trainRequest 还停在第 224 行那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
+    // （pTool 此刻 trainRequest 还停在上面「读不到参考图」那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
     // ParamSet，validate() 会把 trainRequest 填回缺省 0，被 applyParams 误判成"trainRequest 变了"而触发重训，
     // 这是与本次修复无关的既有调用惯例，不是 fromSet 半成品的证据，所以换一个从未成功过的干净实例来测）
     std::unique_ptr<ITool> pClean = registry.create("ShapeMatch");
@@ -774,7 +774,7 @@ TEST_CASE("形状匹配: 换了参考图不许复用旧模型——当场重训�
 }
 // 20260909 ZJH C1/C2 修复轮 2：参考图闸的**另一半**——同一张图换个写法**不许**被判成「换了参考图」。上一条用例钉的是
 // 「换了图必须重训」，这条钉的是它的对偶「没换图就一次都不许白重训」：两条合起来才说明这道闸卡在正确的位置上。
-// 三种等价写法都要认（实现见 ShapeMatchTool.cpp 的 normalizePathKey）：`dir/./ref1.png`（QDir::cleanPath 消掉 `/./`）、
+// 三种等价写法都要认（实现见 06检测工具/00公共/AssetLock.h 的 normalizePathKey，09-29 由形状匹配挪过去供四个训练型算子共用）：`dir/./ref1.png`（QDir::cleanPath 消掉 `/./`）、
 // 反斜杠分隔（cleanPath 统一成 '/'）、目录名大小写不同（Windows 的 NTFS 大小写不敏感，同一个文件）。
 // 判据用「有没有重训」而不是「applyParams 返不返 true」——两条路都返 true（重训成功也是 true），只有盘上那份
 // 训练摘要动没动才分得出「复用了」还是「白训了一次」
@@ -822,7 +822,7 @@ TEST_CASE("形状匹配: 参考图路径的等价写法不触发重训——./�
     // 手敲出来的路径
     QString strWinVariant = strRef1;
     strWinVariant.replace(QLatin1Char('/'), QLatin1Char('\\'));
-    const int nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));
+    const qsizetype nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));   // 20260929 ZJH 最后一个反斜杠
     REQUIRE(nLastSep > 0);
     strWinVariant = strWinVariant.left(nLastSep).toUpper() + strWinVariant.mid(nLastSep);
     std::unique_ptr<ITool> pWin = registry.create("ShapeMatch");

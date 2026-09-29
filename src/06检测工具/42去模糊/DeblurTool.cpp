@@ -101,7 +101,7 @@ abi::ToolStatus DeblurTool::run(abi::ToolContext& ctx) {
         ctx.strError = QStringLiteral("去模糊失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return abi::ToolStatus::Failed;
     } catch (...) {
-        // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool.h:23 原话）
+        // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool::run 声明处原话）
         ctx.strError = QStringLiteral("去模糊失败：未知异常");
         return abi::ToolStatus::Failed;
     }

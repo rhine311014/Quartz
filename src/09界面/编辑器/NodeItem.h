@@ -102,7 +102,10 @@ public:
     void    setCycleHighlight(bool bOn);                  // 成环被拒时红框闪一下（FlowCanvas 用 QTimer 800ms 后关掉）
     // 20260918 ZJH 用户 09-18 节点勾选：停用态。卡片整体压暗 + 标题条左侧的框里不画勾 + 体内第一行写「已停用」。
     // 只改外观，不碰任何交互（停用的节点照样能选中、能拖、能改参数——用户勾掉它多半正是为了先放一边）
-    void    setEnabled(bool bEnabled);
+    // 20260929 ZJH 规范审查 P0-7（第二部分 5.10「绝不重定义继承来的非虚函数」）：原名 setEnabled 与 QGraphicsItem::setEnabled(bool)
+    // 签名相同、却是非虚函数——经 NodeItem* 调走的是这个（只改外观），经 QGraphicsItem* 调（如遍历 scene()->items()）
+    // 会悄悄走 Qt 那个（禁止选中与拖动）。改名与 nodeEnabled() 配对，两个意思不再共用一个名字
+    void    setNodeEnabled(bool bEnabled);
     bool    nodeEnabled() const { return m_bEnabled; }
     // 20260925 ZJH A3c：「本配方尚未设定这个节点」——参数是换型合成时补的规格缺省，从没人调过。
     // 卡片右上角挂一个琥珀色角标、tooltip 说清怎么消掉（改任一参数即确认）。只改外观

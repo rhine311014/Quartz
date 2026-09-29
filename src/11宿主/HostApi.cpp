@@ -7,7 +7,9 @@
 #include "quartz_host.h"
 
 #include "HostCore.h"
+#include "ExceptionText.h"   // 20260929 ZJH 规范审查 P0-6：兜底时取异常文本（认得 HALCON）
 #include "HostImage.h"
+#include "Logger.h"          // 20260929 ZJH 规范审查 P0-6：兜底时记错误日志
 #include "OverlayPainter.h"
 #include <QImage>
 #include <vector>
@@ -48,6 +50,19 @@ void writeErr(char* err, int errcap, const QString& strMsg) {
     writeUtf8(truncateUtf8(strMsg.toUtf8(), errcap - 1), err, errcap);
 }
 
+// 20260929 ZJH 规范审查 P0-6：导出函数兜底时记一条错误日志，并交回异常文本（带错误串的出口一并写给上位机）。
+// 原来 17 处 catch (...) 只回错误码，上位机拿到 QZ_ERR_INTERNAL 时现场没有任何线索可查。
+// 只能在 catch 块里调；自己绝不抛——它就是在兜底路径上跑的
+QString noteCaught(const char* szFn) noexcept {
+    try {
+        const QString strWhat = quartz::vision::describeCurrentException();   // 异常的一句话（认得 HALCON）
+        QZ_LOGE("HostApi", QStringLiteral("%1 兜底接住异常：%2").arg(QLatin1String(szFn), strWhat));
+        return strWhat;
+    } catch (...) {
+        return QString();   // 连记日志都失败：交空串，调用方照常回错误码
+    }
+}
+
 // 20260913 ZJH 把 UTF-8 串塞进 POD 里的定长字符数组。截断同样走 UTF-8 边界，
 // 并**恒以 0 结尾**——C# 那边按 [MarshalAs(UnmanagedType.ByValTStr)] 读，没有结尾 0 会一直读到相邻字段
 void copyFixed(char* dst, int nCap, const QString& str) {
@@ -69,11 +84,18 @@ extern "C" {
 QZ_API int qz_version(char* buf, int cap) {
     try {
         return writeUtf8(QByteArrayLiteral("Quartz Host API 0.1"), buf, cap);
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API QzInstance* qz_create(const char* root_utf8, char* err, int errcap) {
     try {
+        // 20260929 ZJH 规范审查 P0-2：上一次启动超时被弃的线程还没收尾时，它可能还握着本进程唯一的 Qt 应用实例——
+        // 先查这个并说清原因（原来落到下面那条，报「本进程已存在 Qt 应用实例…请改用独立进程形态」，把现场带去改架构）
+        if (quartz::host::HostCore::abandonedStartsAlive() > 0) {
+            writeErr(err, errcap,
+                     QStringLiteral("上一次启动超时后留下的线程还没退出（多半在等 HALCON 授权或加密狗），请稍后重试"));
+            return nullptr;
+        }
         // 20260913 ZJH 一个进程只能有一个 Qt 应用实例。上位机自己是 Qt 程序时必须明确拒绝——
         // 硬闯会崩在 Qt 深处，栈完全没有指向性，现场根本查不出病因
         if (QCoreApplication::instance() != nullptr) {
@@ -91,7 +113,7 @@ QZ_API QzInstance* qz_create(const char* root_utf8, char* err, int errcap) {
         }
         return p.release();
     } catch (...) {
-        writeErr(err, errcap, QStringLiteral("内部异常"));
+        writeErr(err, errcap, QStringLiteral("内部异常：%1").arg(noteCaught(__func__)));
         return nullptr;
     }
 }
@@ -113,7 +135,7 @@ QZ_API int qz_open_recipe(QzInstance* h, const char* path_utf8, char* err, int e
         }
         return QZ_OK;
     } catch (...) {
-        writeErr(err, errcap, QStringLiteral("内部异常"));
+        writeErr(err, errcap, QStringLiteral("内部异常：%1").arg(noteCaught(__func__)));
         return QZ_ERR_INTERNAL;
     }
 }
@@ -122,7 +144,7 @@ QZ_API int qz_recipe_path(QzInstance* h, char* buf, int cap) {
     try {
         if (!h) return QZ_ERR_ARG;
         return writeUtf8(h->core.recipePath().toUtf8(), buf, cap);
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_station_names(QzInstance* h, char* buf, int cap) {
@@ -131,7 +153,7 @@ QZ_API int qz_station_names(QzInstance* h, char* buf, int cap) {
         // 20260913 ZJH 换行分隔。工位名里不可能有换行（方案 schema 不允许），所以这个分隔符不会有歧义；
         // 用逗号反而会与将来可能出现的带逗号的名字打架
         return writeUtf8(h->core.stationNames().join(QLatin1Char('\n')).toUtf8(), buf, cap);
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_start(QzInstance* h, char* err, int errcap) {
@@ -147,7 +169,7 @@ QZ_API int qz_start(QzInstance* h, char* err, int errcap) {
         }
         return QZ_OK;
     } catch (...) {
-        writeErr(err, errcap, QStringLiteral("内部异常"));
+        writeErr(err, errcap, QStringLiteral("内部异常：%1").arg(noteCaught(__func__)));
         return QZ_ERR_INTERNAL;
     }
 }
@@ -157,7 +179,7 @@ QZ_API int qz_stop(QzInstance* h) {
         if (!h) return QZ_ERR_ARG;
         h->core.stopAll();
         return QZ_OK;
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_running(QzInstance* h) {
@@ -166,7 +188,7 @@ QZ_API int qz_running(QzInstance* h) {
         // 20260913 ZJH 报的是「方案有没有在跑」，不是「Qt 线程活没活」——
         // 上位机按钮上要写「启动」还是「停止」，看的是前者
         return h->core.isStarted() ? 1 : 0;
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_trigger(QzInstance* h, const char* station_utf8, char* err, int errcap) {
@@ -182,7 +204,7 @@ QZ_API int qz_trigger(QzInstance* h, const char* station_utf8, char* err, int er
         }
         return QZ_OK;
     } catch (...) {
-        writeErr(err, errcap, QStringLiteral("内部异常"));
+        writeErr(err, errcap, QStringLiteral("内部异常：%1").arg(noteCaught(__func__)));
         return QZ_ERR_INTERNAL;
     }
 }
@@ -205,7 +227,7 @@ QZ_API int qz_poll_result(QzInstance* h, QzResult* out, int timeout_ms) {
         // 20260913 ZJH 超时记录没有显示包，检查项数就是 0
         out->item_count = rec.pDisplay ? static_cast<int>(rec.pDisplay->items.size()) : 0;
         return 1;
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_item(QzInstance* h, long long run_id, int index, QzItem* out) {
@@ -226,7 +248,7 @@ QZ_API int qz_item(QzInstance* h, long long run_id, int index, QzItem* out) {
             nRc        = QZ_OK;
         });
         return nRc;
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 namespace {
@@ -317,7 +339,7 @@ QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out
             nRc           = QZ_OK;
         });
         return nRc;
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_image_copy(QzInstance* h, long long run_id, int kind, unsigned char* buf, int cap) {
@@ -365,7 +387,7 @@ QZ_API int qz_image_copy(QzInstance* h, long long run_id, int kind, unsigned cha
             nRc = quartz::host::copyImage(view, buf, cap, &strErr) ? view.bytes() : QZ_ERR_FAILED;
         });
         return nRc;
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API void qz_release_result(QzInstance* h, long long run_id) {
@@ -374,7 +396,7 @@ QZ_API void qz_release_result(QzInstance* h, long long run_id) {
         // 20260913 ZJH 放掉这一条钉着的帧池块。上位机忘了放也不会把池吃光
         //（队列两段都限长），但会白丢结果——所以文档里把它写成必须调
         h->core.queue().release(run_id);
-    } catch (...) { /* 释放路径不抛 */ }
+    } catch (...) { noteCaught(__func__); /* 释放路径不抛 */ }
 }
 
 QZ_API int qz_param_get(QzInstance* h, const char* station, const char* node, const char* key,
@@ -387,7 +409,7 @@ QZ_API int qz_param_get(QzInstance* h, const char* station, const char* node, co
         if (rc == quartz::host::HostCore::ParamRc::NotFound) return QZ_ERR_NOT_FOUND;
         if (rc != quartz::host::HostCore::ParamRc::Ok) return QZ_ERR_FAILED;
         return writeUtf8(strVal.toUtf8(), buf, cap);
-    } catch (...) { return QZ_ERR_INTERNAL; }
+    } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
 QZ_API int qz_param_set(QzInstance* h, const char* station, const char* node, const char* key,
@@ -407,17 +429,18 @@ QZ_API int qz_param_set(QzInstance* h, const char* station, const char* node, co
         // 后者换个值就能过。混成一个码会让现场把两件事一起试一遍
         return rc == quartz::host::HostCore::ParamRc::NotFound ? QZ_ERR_NOT_FOUND : QZ_ERR_FAILED;
     } catch (...) {
-        writeErr(err, errcap, QStringLiteral("内部异常"));
+        writeErr(err, errcap, QStringLiteral("内部异常：%1").arg(noteCaught(__func__)));
         return QZ_ERR_INTERNAL;
     }
 }
 
 QZ_API void qz_destroy(QzInstance* h) {
+    // 20260929 ZJH 规范审查（附录 A 审查表 O5）：原来 stop() 一抛，下一行 delete 就被跳过，实例连同整套内核泄漏。
+    // 改由 unique_ptr 接管：stop() 正常返回也好、抛出也好，出作用域都会 delete（空指针也安全）
+    std::unique_ptr<QzInstance_> pOwned(h);   // 接管上位机交回的实例
     try {
-        if (!h) return;
-        h->core.stop();   // 同步等线程退出
-        delete h;
-    } catch (...) { /* 析构路径不抛 */ }
+        if (pOwned) pOwned->core.stop();   // 同步等线程退出
+    } catch (...) { noteCaught(__func__); /* 析构路径不抛 */ }
 }
 
 }   // extern "C"

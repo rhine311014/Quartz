@@ -536,7 +536,7 @@ CalibLengthCheck CalibSolver::verifyKnownLength(const abi::ICalibView& calib,
 
 CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, int nTrainPoses) {
     CalibHoldoutResult out;
-    const int nTotal = input.vecImages.size();
+    const qsizetype nTotal = input.vecImages.size();   // 20260929 ZJH 全部标定图张数；与容器同型不收窄
     // 20260913 ZJH 训练集本身要够解得动（kMinPoses），留出集至少要留 1 张，否则这个校验没有意义
     if (nTrainPoses < kMinPoses || nTrainPoses >= nTotal) {
         out.strError = QStringLiteral("留出法：训练张数要在 %1 到 %2 之间，收到 %3")
@@ -581,7 +581,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
             out.strError = QStringLiteral("留出集里一张也没找到标定板");
             return out;
         }
-        out.nTestPoses = vecTestPoses.size();
+        out.nTestPoses = static_cast<int>(vecTestPoses.size());   // 20260929 ZJH 结果字段是 int；留出集几张到几十张
 
         // 板上标记点的真值（板坐标系，单位米）
         const QVector<double> vecObjX =
@@ -600,7 +600,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
             const QVector<double> vecRow = calibTupleToVec(htRow);
             const QVector<double> vecCol = calibTupleToVec(htCol);
             const QVector<double> vecIdx = calibTupleToVec(htIndex);
-            const int nObs = std::min(vecRow.size(), vecCol.size());
+            const qsizetype nObs = std::min(vecRow.size(), vecCol.size());   // 20260929 ZJH 行列两组取短的那组
             if (nObs < 4) continue;   // planar_analytic 至少要 4 个点对
 
             HTuple htX, htY, htZ, htObsRow, htObsCol;
@@ -726,7 +726,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
         for (int i = 0; i < input.vecImages.size(); ++i) {
             if (!report.vecFailedImages.contains(i)) vecUsed.push_back(i);
         }
-        report.nUsedPoses = vecUsed.size();
+        report.nUsedPoses = static_cast<int>(vecUsed.size());   // 20260929 ZJH 报告字段是 int；标定图几十张
         if (report.nUsedPoses < kMinPoses) {
             QString strWhy;
             for (int i : report.vecFailedImages) {
@@ -758,7 +758,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
             for (const CalibBoardCorner& c : report.vecBoardDetections[i].vecCorners) {
                 const qint64 nKey = cellKey(c.nCellX, c.nCellY);
                 if (mapCellToIdx.contains(nKey)) continue;
-                mapCellToIdx.insert(nKey, vecObjX.size());
+                mapCellToIdx.insert(nKey, static_cast<int>(vecObjX.size()));   // 20260929 ZJH 表值是 int 下标；板上格点数百到数千
                 vecObjX.push_back((c.dXMm - input.dOriginDxMm) * kMeterPerMm);
                 vecObjY.push_back((c.dYMm - input.dOriginDyMm) * kMeterPerMm);
             }

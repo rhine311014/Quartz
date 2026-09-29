@@ -77,6 +77,30 @@ HalconCpp::HRegion RegionEditSession::accumulated() const {
     return acc;
 }
 
+bool RegionEditSession::tryAccumulated(HalconCpp::HRegion* pOut, QString* pErr) const noexcept {
+    // 20260929 ZJH 规范审查 P0-5：外层 try 兜住拼错误文本时的二次异常——本函数声明了 noexcept，漏出去就是 terminate
+    try {
+        try {
+            const HalconCpp::HRegion hoAcc = accumulated();   // 可能抛 HException 的那一步
+            if (pOut) *pOut = hoAcc;
+            return true;
+        } catch (const HalconCpp::HException& e) {
+            // 20260929 ZJH HALCON：原文自带 #错误码，再点出是哪个算子（Union2 / Difference / GenEmptyRegion）
+            if (pErr) {
+                *pErr = QStringLiteral("%1（算子 %2）").arg(QString::fromUtf8(e.ErrorMessage().Text()),
+                                                           QString::fromUtf8(e.ProcName().Text()));
+            }
+            return false;
+        } catch (const std::exception& e) {
+            if (pErr) *pErr = QString::fromUtf8(e.what());   // 标准异常（如内存不够）
+            return false;
+        }
+    } catch (...) {
+        if (pErr) pErr->clear();   // 连错误文本都拼不出来：交空原因，调用方有兜底措辞
+        return false;
+    }
+}
+
 bool RegionEditSession::empty() const {
     double a = 0, b = 0;
     return accumulated().AreaCenter(&a, &b) <= 0;

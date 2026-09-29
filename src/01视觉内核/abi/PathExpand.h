@@ -12,7 +12,7 @@ namespace quartz::abi {
 inline QString expandEnv(const QString& strIn) {
     static const QRegularExpression s_re(QStringLiteral("\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}"));
     QString strOut = strIn;
-    int nOffset = 0;
+    qsizetype nOffset = 0;   // 20260929 ZJH 下一次匹配的起点；与 QString 下标同型，不做收窄
     QRegularExpressionMatch m = s_re.match(strOut, nOffset);
     while (m.hasMatch()) {
         const QByteArray baName = m.captured(1).toUtf8();

@@ -2,6 +2,114 @@
 
 ## [2026-09-29]
 
+### 23:01 - 规范审查整改 P3：格式与编辑器约定
+- **修改文件**: `.clang-format`（新增）、`.editorconfig`（新增）、`README.md`（④ 编码约定）、`scripts/run_tests.ps1`（补 BOM）
+- **修改类型**: 新增 + 配置
+- **修改内容**: 整改方案第四阶段（最后一段）。**不格式化任何存量代码。**
+  ① `.clang-format`（clang-format 22，VS 自带）：取值按 09-29 全仓 977 个源文件统计的主流写法——4 空格、左花括号不换行、`T* p`、
+  命名空间体不缩进、case 与 switch 对齐、`public:` 与 class 同列、行尾注释前 3 空格、120 列；注释不重排、include 不排序、行尾注释对齐原样保留。
+  对 60 个存量文件抽样试格式化比过几组取值：连续声明 / 赋值对齐打开后改动率从 22% 升到 28%、`ColumnLimit: 0` 反而会把人工折好的行拼回去，
+  故取「不对齐、120 列」。存量手工对齐与一行多语句很多，任何配置都做不到零差异，所以文件头与 README 写明**只用 `git clang-format` 格式化改动行**，
+  不整文件格式化、VS 不开保存时格式化；`git clang-format` 实测可用（前提：VS 的 `Llvm\x64\bin` 在 PATH 里）；
+  ② `.editorconfig`：UTF-8、结尾换行、去行尾空白（全仓存量行尾空白 0 行，打开不会带出无关改动）、C++ / CMake 4 空格、JSON 2 空格；
+  `.ps1` 一律带 BOM 的 UTF-8 + CRLF。换行符不在这里规定（`.gitattributes` 的 text=auto 负责，两处都写会打架）；
+  ③ `scripts/run_tests.ps1` 原本没有 BOM 却有 4 行中文注释——正是 PS 5.1 把它按 ANSI 读的隐患，补上 BOM（只加 3 个字节）；
+  ④ README「④ 编码约定」补四条：格式怎么用、编辑器约定、告警开关（QT_CC_WARNINGS、/w44062）、TestSourceRules 钉住的分层与注释规则。
+  **验证**：clang-format 读配置（--dump-config）取值与文件一致；`git clang-format --diff` 能跑；补 BOM 后 `run_tests.ps1` 照常运行（7 例全过）。
+  本阶段不改代码，构建与全量用例沿用 P2-a 那一轮的结果
+- **关联功能**: 规范审查整改 P3（编码约定）
+
+### 22:58 - 规范审查整改 P2-a：拆引擎、并重复
+- **修改文件**: `src/01视觉内核/FlowEngine.cpp`、`abi/CheckItem.h`；`src/06检测工具/00公共/PlcWordCodec.h`（新增）、`AssetLock.h`（新增）、`ToolHelpers.h`；
+  `07PLC读/PlcReadParams.h/.cpp`、`08PLC写/PlcWriteParams.h`、`08PLC写/CMakeLists.txt`；`02形状匹配/ShapeMatchTool.h/.cpp`、`ShapeMatchParams.cpp`；
+  `29差分比对/VariationCompareTool.cpp`、`33灰度匹配/NccMatchTool.cpp`、`34形变匹配/DeformableMatchTool.cpp`；`35二值化`、`36图像运算`、`37图像变换`、
+  `38边缘图`、`39颜色提取`、`42去模糊` 的 `*Params.cpp`；`src/10应用/SolutionAssembler.h`；`README.md`、`src/02引擎/README.md`、`src/10应用/README.md`、
+  `src/11宿主/README.md`（新增）；用例 `TestToolCommon.cpp`（新增）、`TestSourceRules.cpp`、`TestShapeMatch.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 重构 + 新增 + 文档
+- **修改内容**: 整改方案第三阶段，只动结构与文档、判据不变。
+  ① **拆 FlowEngine::run**（近 780 行、十几个 lambda 共享二十来个局部变量）成文件内的 FlowRun 类：局部状态 → `m_` 成员，lambda → 成员函数，
+  processNode 按原有早退出口拆开（停用或只跑别的 → 不适用 → 没有可测 → 停止 → 截止 → 条件源没跑成 → 真跑），runRegion 按原注释 ①～⑥ 拆开。
+  脚本核对：原函数 243 条注释全部原样在新文件里；520 行代码里没对上原文的 109 行逐条确认是结构性改写。**变异**：调换「停用 / 不适用」两道出口、
+  删掉真跑后的基准继承，引擎相关 4 个用例文件分别红 1 / 9 条，还原后 80 条全绿（还原那一轮先因恢复了旧时间戳没重编而仍红，刷新时间戳重编后全绿）；
+  ② **重复助手收进 06/00公共**（header-only、不改 ABI）：`PlcWordCodec.h`——「PLC 写」不再编「PLC 读」的源文件，TestSourceRules 两条例外随之删除；
+  `AssetLock.h`——四个训练型算子共用的资产锁，**原来只有形状匹配那份把键规范化**，差分比对 / 灰度匹配 / 形变匹配照抄时漏了，合并后一律规范化；
+  `dbl()` 七份逐字相同的并进 ToolHelpers.h；超时码 9400 两处私有定义改用 `kErrOperatorTimeout`；
+  ③ **kUnlimited**：CheckItem.h 立「不限」哨兵常量（仍是 1e9），本文件先改用；全仓约 450 处替换归 P2-b；
+  ④ **README 对齐现状**：顶层目录表（04 实为 quartz_comm、02 / 07 描述、补 11宿主）、02引擎（原列四组不存在的文件）、10应用（原列不存在的
+  CompositionRoot、漏了主从 / 落库 / 评测）、11宿主（新写）；
+  ⑤ **LogThrottle 下沉留到 P2-b**：要改两个相机头文件的成员声明，设备线在改相机文件，按用户裁定推后（两条例外保留并注明）。
+  **闸门**：全目标构建 0 错误 0 警告；全量 1602 例 / 36927 断言全过（新增 TestToolCommon 3 例，2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 规范审查整改 P2-a（引擎 / 检测工具公共件 / 文档）
+
+### 22:37 - 规范审查整改 P1：告警盲区与源码规则
+- **修改文件**: 顶层 `CMakeLists.txt`（`QT_CC_WARNINGS`、`/w44062`）；`src/tests/TestSourceRules.cpp`（新增）、`src/tests/CMakeLists.txt`；
+  `src/06检测工具/07PLC读/PlcReadParams.cpp` 与用例 `TestCommTools`（真缺陷）；收窄修复 59 个文件（00～10 各层与测试，含 `abi/PathExpand.h`、
+  `06检测工具/00公共/CavityAssign.h`）；注释行号改符号名 64 个文件（含 `03相机` 三个文件与 `abi/Frame.h`）；过期注释
+  `09界面/运行画面/RunWindow.h/.cpp`、`TopBar.h`、`RailBar.cpp`、`节点设置/NodeSetupWindow.cpp`、`TemplatePane.cpp`、`02形状匹配/ShapeMatchTool.cpp`；
+  `src/07适配层/README.md`
+- **修改类型**: 修改（缺陷修复 + 规范落地）+ 新增用例
+- **修改内容**: 用户 09-29 确认的整改方案第二阶段（「开工」：P0→P1→P2-a→P3 连续执行、逐阶段本地提交）。
+  ① **收窄告警（P1-1）**：Qt 的 qcompilerdetection.h 在没定义 `QT_CC_WARNINGS` 时对 MSVC 全局关掉 C4244 / C4800 / C4706，凡含 Qt 头的
+  编译单元都看不见有损收窄——「/W4 零警告」对收窄完全失明。打开后全目标去重 104 条 C4244（C4800 / C4706 零条），全部修掉：局部变量改
+  `qsizetype`（不收窄）；接口本就是 int 的（`count()`、状态字段、Qt 控件参数）在边界处显式转换并写明为何不会越界；HALCON 整数参数传整数类型
+  （`HMeasure` 的图宽高、测试里 `GenImageGrayRamp` 的参考点、`EdgesSubPix` 阈值包 HTuple）。修的过程中又冒出 3 条连锁告警，一并修掉。
+  **其中查出一个真缺陷**：PLC 写值 `plcEncodeValue` 先 `std::llround` 再判量程——MSVC 的 llround 超出 long long 范围时**返回 0**
+  （探针实测 1e19 / -1e19 / 3e38 都是 0），有限的超大值被当成 0 写进 PLC（旁边注释警告的正是「看着正常的 0 让产线判良品」）；
+  f32 档超出 float 范围的 double 转 float 是未定义行为（MSVC 给 inf）。改 `std::round` 后在 double 上判范围、f32 先比 FLT_MAX。
+  RED：新用例 12 组全红（整数档写成 0、f32 写出 inf 的位模式，43 条断言失败）；GREEN 后 TestCommTools 23 条全过；
+  ② **漏枚举告警（P1-2）**：`/w44062` 打开 C4062（switch 漏处理枚举值且没有 default），MSVC 缺省关、/W4 也不开，项目「不写 default、
+  漏了编译器会报」的约定其实没生效。开后零条——探针证明开关确实能报，零是真零；按 4 级告警开，别的线合进来先见告警而不是整个构建失败；
+  ③ **源码规则用例（P1-3，新增 TestSourceRules 4 条）**：按设计文档 §3（用户裁定以它为准：界面可用视觉内核公开头）钉住 include 方向、
+  插件之间不互编源文件、界面层只有 HalconView 直接调 HALCON 绘图算子、注释里不写本项目文件的行号。存量违例进例外清单（8 条 include、
+  1 条插件 CMake），新增违例与「已修好却还留在清单里」的例外都让用例变红。07适配层 README「内核到界面的唯一通道」与设计文档不一致，按裁定改写；
+  ④ **注释行号改符号名（P1-4，子代理执行、我逐文件核过「去掉注释后代码逐字不变」）**：64 个文件 110 处「文件:行号」改成引用函数 / 成员名
+  （79 处原行号早已漂移）；外部头（HALCON / Qt / 海康）行号版本固定、保留 39 处。顺带修正描述已不成立的过期注释：已删除的槽
+  `onViewModeToggled`（现为 `applyViewMode`）、已删除的「检视」按钮、`RailBar` 说引擎判 `stopRequested()`（实为 `rc.pStop`）、
+  形状匹配「周长/200」（代码是 /80）等。
+  **变异**：规则用例 7 个变异（注释行号两种写法、两类反向 include、例外已修好、插件互编、界面直调绘图）各自变红，逐字节还原后全绿。
+  **闸门**：全目标构建 0 错误 0 警告（已含 `QT_CC_WARNINGS` 与 `/w44062`）；全量 1599 例 / 36879 断言，1598 过、1 例失败——
+  TestHeadless「缺省方案 20 条全部通过」在另一会话并行跑 4 个测试进程时工位停机前多跑完一轮（`pass=21`），单独重跑 3 次全过，
+  与本阶段改动无关（未触及无头模式与工位线程），断言对停机延迟敏感，另记待办；节点健康 8 节点 PASS。
+  **跨线提醒**：本阶段改了 `03相机` 三个文件与 `abi/Frame.h` 的注释（行号引用），设备线也在改这几个文件，合并时可能有纯注释冲突
+- **关联功能**: 规范审查整改 P1（编译告警 / 分层规则 / 注释规范 / PLC 通信）
+
+### 21:11 - 规范审查整改 P0：八个真实缺陷
+- **修改文件**: `src/08权限/UserStore.h/.cpp`、`README.md`（08权限），`src/09界面/登录/LoginDialog.cpp`；
+  `src/11宿主/HostCore.h/.cpp`、`HostApi.cpp`、`probe/main.cpp`；`src/00工程底座/MeanAccumulator.h`（新增）、`CrashGuard.h/.cpp`、
+  `WorkerHost.cpp`、`AsyncSink.h`、`CMakeLists.txt`；`src/01视觉内核/ExceptionText.h/.cpp`（新增）、`FlowEngine.cpp`、`PluginHost.cpp`、
+  `StationRunner.h/.cpp`、`FrameClock.cpp`、`CMakeLists.txt`、`abi/ITool.h`、`abi/ToolPluginAbi.h`；`src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`、
+  `src/06检测工具/*/Plugin.cpp`（40 个）；`src/07适配层/LocalFlowRunner.cpp`、`DisplayWorker.cpp`；`src/09界面/编辑器/RegionEditSession.h/.cpp`、
+  `NodeItem.h/.cpp`、`FlowCanvas.cpp`、`节点设置/NodeSetupController.h/.cpp`、`README.md`；`src/10应用/main.cpp`、`HeadlessRunner.cpp`、
+  `QuartzApplication.h/.cpp`（新增）、`CMakeLists.txt`、`存储/DiskJanitor.cpp`；
+  用例 `TestPermissions`、`TestLatencyHistogram`、`TestContourDefect`、`TestFlowEngine`、`TestRegionEdit`、`TestHostApi`、`TestAbi`、`TestAsyncSink`
+- **修改类型**: 修改（缺陷修复）+ 新增
+- **修改内容**: 用户 09-29 按《高质量C++/C编程指南及编码规范》审查后确认整改方案（用户表读坏：回退备份，两份都坏只剩操作员；
+  分层以设计文档为准；高冲突重构 P2-b 等设备线合进 main 后再做；新开工作树全做，CLAUDE.md 用户自己改）。P0 八项，每项先红后绿：
+  ① **用户表（安全）**：原来读失败就建 admin/admin 并写回、save 先截断再写且不查结果——断电截断一次全部账户重置成公开口令，与
+  main.cpp 注释「读坏了只有操作员权限」相反。save 改 QSaveFile 原子写并刷新 users.json.bak；新增 UserStore::bootstrap（首次上线才建缺省；
+  读坏退备份、坏文件改名留证；两份都坏不建缺省、不动文件、报警，登录框写明原因）；08权限/README 补恢复步骤。RED：半截文件被缺省表盖掉、admin/admin 登得上；
+  ② **宿主启动超时**：等不到就 detach 并释放实例，慢线程醒来写已释放内存、再起常驻事件循环，此后重试永远报误导人的「本进程已存在 Qt 应用实例」。
+  Impl 改线程共同持有；弃置标志在锁里置、三个检查点自行收尾；弃置计数不为 0 时 qz_create 说清原因；上限可由 QZ_HOST_START_TIMEOUT_MS 设，
+  Debug 加一次性慢启动钩子。RED：探针重试 30 秒全被「已存在 Qt 应用实例」拒绝；
+  ③ **平均耗时冻结**：整数增量均值向零截断；新增底座 MeanAccumulator（总和 / 个数、四舍五入），工位统计与无头每节点共用。
+  RED：前十万帧 50 ms、后三十万帧 70 ms，旧写法停在 50.013 ms（真值 65.004）；
+  ④ **提边阈值截断**：EdgesSubPix("canny", double, double, double) 落到 Hlong 重载，改 HString + HTuple（只包 HTuple 会撞 C2666）。
+  RED：峰值 152.672 的边，高阈值 152.7 按小数用提不到、截成 152 就提得到；
+  ⑤ **界面槽 HALCON 无兜底**：RegionEditSession::tryAccumulated，控制器还原 / 撤销 / 清空 / 完成改用；新增 QuartzApplication 覆写 notify
+  作最后一道网（经 vision::invokeGuarded，报警出口捕获 QPointer）；
+  ⑥ **HALCON 异常丢码**：新增 vision::describeException / describeCurrentException；引擎、插件注册、试跑改用；CrashGuard 加描述钩子
+  （底座不认识 HALCON，三个组合根注入），工作线程逃逸与遗言改走它；宿主接口 17 处 catch(...) 补日志并写进错误串；qz_destroy 改 unique_ptr 接管。
+  RED：报告里只剩「non-std exception」；
+  ⑦ **三处隐患**：ITool 升版规则统一为「任何改动都升版」+ TestAbi 纯虚函数探针（static_assert）与 6 个跨 DLL 结构尺寸快照（Debug）；
+  NodeItem::setEnabled 改名 setNodeEnabled（遮蔽 QGraphicsItem 非虚同名函数）；宿主不再 qputenv，平台参数改走 QGuiApplication 命令行参数。
+  RED：建完实例 QT_QPA_PLATFORM=offscreen（C 运行库层与系统层都是）；
+  ⑧ **异常屏障**：40 个插件的 quartzRegisterTools 经 abi::guardRegistration 包住（脚本改，每个文件恰好 +2 行）；AsyncSink 写函数包 try、
+  按写失败计数（旧代码 RED 会让测试进程直接 terminate，未跑）；写盘队列 / 清盘 / 节拍 / 显示 / 试跑五条线程补 installForCurrentThread。
+  **变异**：去掉 tryAccumulated 与 guardRegistration 的屏障，两条新用例各自变红；那一轮顺带暴露 TestRegionEdit 三条用例依赖别的用例先建过大图
+  （HALCON 区域按系统图幅裁剪，单跑本文件只有 128×128，「全图 200×160」只剩 16384）——加 ensureHalconCanvas 修掉。
+  闸门：全目标构建 0 错误 0 警告；全量 1594 例 / 36758 断言全过（基线 1575，2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 规范审查整改 P0（权限 / 宿主 / 统计 / 检测工具 / 异常屏障）
+
 ### 19:47 - 用户确认合并 PR #8
 - **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节改成已合进 main；第 0000 节「PR #8 合并前要先同步 main」与第 000 节「GL 只认 8 位」两处补注已合）
 - **修改类型**: 修改（交接 / 发布）

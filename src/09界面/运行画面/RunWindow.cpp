@@ -262,7 +262,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pTopBar, &TopBar::runToggleClicked, this, &RunWindow::onToggleRun);
     // 20260907 ZJH U1-c Task 3：「实时/单帧」两段开关与「下一帧」。U1-a 期间这里是 TopBar::freezeToggled →
     // 本类 onFreezeToggled（更早的 S1-b/S2-b 期间还是 TopBar → HalconView 单向直连），信号与槽都已随本任务
-    // 删除；现在只有 viewModeToggled 这一条线，它驱动的是 StepGate 的模式而不再是某一个视图的冻结标志位——
+    // 删除；现在只有 viewModeCycleClicked 这一条线（09-14 两段开关并成一个三态轮换按钮，viewModeToggled 随之删除），它驱动的是 StepGate 的模式而不再是某一个视图的冻结标志位——
     // "窗口驱动按钮、按钮驱动视图"这条 S1-b Ruling 14 的大方向不变，只是中间多了一层状态机
     connect(m_pTopBar, &TopBar::viewModeCycleClicked, this, &RunWindow::onViewModeCycle);
     // 20260914 ZJH 用户 09-14 要求的「界面」入口。与「编辑流程」同一道闸：按钮在生产态已经藏起来了，
@@ -292,7 +292,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pGrid, &StationGrid::pageChanged, this, &RunWindow::onGridPageChanged);
     connect(m_pGrid, &StationGrid::tilePopOutRequested, this, &RunWindow::popOutStation);
     // 20260907 ZJH U1-c Task 3：「下一帧」的两个快捷键。N 是"next"的首字母，→ 照顾习惯用方向键逐帧翻看的
-    // 操作员；两个都落到同一个 onNextFrame。缺省 disable，只在单帧态由 onViewModeToggled 打开——理由见
+    // 操作员；两个都落到同一个 onNextFrame。缺省 disable，只在单帧态由 applyViewMode 打开——理由见
     // 头文件 m_pScNextFrameN 旁边那段注释（实时态不能把方向键从列表/表格手里抢走）
     m_pScNextFrameN = new QShortcut(keys::nextFrame(), this);   // 20260925 ZJH A4：按键从 EditorKeys.h 取
     m_pScNextFrameN->setEnabled(false);
@@ -400,8 +400,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     });
 
     // 20260907 ZJH T5 终审 I3：顶栏运行态 chip 的常规刷新点只有两处——setRunControl 注入时刷一次、onFlushed
-    // 每条记录到达时顺手刷一次（:235 一带）。装配器自行停机（比如某工位反复异常触发看门狗后自我停机，不经过
-    // onToggleRun 这条用户点按钮的路径）时记录流同时断掉，onFlushed 从此不再执行，:235 那句也就再也不会跑，
+    // 每条记录到达时顺手刷一次（onFlushed 末尾那句）。装配器自行停机（比如某工位反复异常触发看门狗后自我停机，不经过
+    // onToggleRun 这条用户点按钮的路径）时记录流同时断掉，onFlushed 从此不再执行，它末尾那句也就再也不会跑，
     // chip 会一直停留在「运行中」的假象上。独立 1 秒心跳兜底：不管有没有新记录到达，每秒现问一次 m_fnIsRunning()
     // 并同步顶栏——onFlushed 末尾那句不删（有记录时它更及时，心跳只管"完全没有记录了"这种极端场景）。
     // 定时器父对象是 this，随窗口一起构造/销毁，不需要在析构函数里手动 stop()/delete
@@ -1882,7 +1882,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 实时模式 admit() 恒真，行为与 U1-a 完全一致；单帧模式只有用户刚按过「下一帧」（armed）才放行**恰好
     // 这一条**，随后自动回到拦截。这一句取代了 U1-a 的 `if (m_pView->frozen())` 判断——冻结从"视图上的一个
     // 布尔"升级成"窗口的一种模式"，判据的唯一真相来源随之搬到状态机里；格子的冻结标志位仍然存在，但它现在
-    // 是本类下发的**结果**（onViewModeToggled 里 setFrozen），不再是被回读的判据，两处不会各说各话。
+    // 是本类下发的**结果**（applyViewMode 里 setFrozen），不再是被回读的判据，两处不会各说各话。
     // 20260907 ZJH T5 终审 I4／Ruling 10 的语义原样保留（这也是本任务在简报之外多写的一行 setCumulative）：
     // 拦下这一条时右栏的本帧数据三件（判定块、检查项表、底栏件号与节拍）一起停住——它们必须和屏幕上这张图
     // 同源（同 HalconView 终审 I3）；但底栏的**跨帧累计**（OK/NG/丢帧）继续走，操作员盯着单帧画面研究细节时
@@ -1906,7 +1906,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     m_pChecks->setContent(latest.pDisplay ? latest.pDisplay->items : QVector<abi::CheckItem>(),
                           nodeErrorsOf(latest.pDisplay.get()));
     // 20260907 ZJH U1-c Task 3：单帧模式下被放行的这一条，格子上还没有它——上面第 ② 步的 feedTile 撞在冻结
-    // 上被跳过了（格子正是在进入单帧那一刻被 onViewModeToggled 冻住的）。这里补一次穿透冻结的
+    // 上被跳过了（格子正是在进入单帧那一刻被 applyViewMode 冻住的）。这里补一次穿透冻结的
     // feedTile（解冻 → showRecord → 再冻回去，因为 HalconView::setFrozen 只翻标志位不重画），格子就停在
     // 用户"点一次下一帧"要看的那一帧上，与右栏四件同源。实时模式什么都不用做：第 ② 步已经画过一遍，
     // 再画一遍只是白白多一次 HALCON 底图 + 叠加 + FlushBuffer
@@ -1939,8 +1939,8 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 工位，继续留在单帧态只会让新工位的格子凭空冻着不动，而右栏下面几行已经刷成新工位的数据——正是 I3 那次
     // "A 工位的图配 B 工位的判定"的同一类不同源缺陷。三件事一起做，缺一不可：① 旧工位那一格解冻（不解的话
     // 它会永远停在切走前那一帧，而它仍然摆在网格里给人看）；② 状态机回 Live（否则下一条记录会被 admit()
-    // 拦下，右栏再也不动）；③ 顶栏两段开关的外观掰回「实时」并关掉两个快捷键（TopBar::setViewMode 内部
-    // QSignalBlocker，不会回发 viewModeToggled 绕一圈）。界面不能在模式上说谎——同 S1-b Ruling 14
+    // 拦下，右栏再也不动）；③ 顶栏视图模式按钮的外观掰回「实时」并关掉两个快捷键（TopBar::setViewMode 只摆外观、
+    // 不发信号，不会绕一圈回来）。界面不能在模式上说谎——同 S1-b Ruling 14
     // 20260907 ZJH 终审 F3 + F4：这一整段换成 returnToLive()（三处共用的回实时实现，见头文件声明处注释）。
     // 原地展开的那一版有两个缺陷：① 解冻那句带了 `strPrev != strStation` 的半条件——用户在单帧态下又点了一次
     // **当前**这个工位（左栏点同一行、或点了它自己那一格），旧路径判"没换工位"于是跳过解冻，而模式已经掰回
@@ -1987,7 +1987,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // 工位时，chip 会原样留着「文件回放（不开相机）」——那句话此刻是彻头彻尾的谎（这一站有相机、也在取流），
         // 而 onCameraLinkChanged 只在**链路状态发生变化**时才写这颗 chip（相机一直正常就永远不触发），
         // 靠它自愈是等不到的。回写空串：TopBar::refreshCameraChip 对空串的既有语义正是「相机 —」占位
-        // （见 TopBar.cpp:222），意思是"这一站有相机，只是还没收到过任何链路事件"，与切工位那一刻的事实相符
+        // （见该函数里的注释），意思是"这一站有相机，只是还没收到过任何链路事件"，与切工位那一刻的事实相符
         // 20260925 ZJH A8：闲话按工位定（文件回放 / 「相机 —」占位），但**有相机离线时离线优先**——
         // 原先切到相机来源的工位会把 chip 写成「相机 —」，一台正离线的相机就这样从顶栏上消失了
         const QString strIdle = vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera
@@ -2045,7 +2045,7 @@ void RunWindow::returnToLive(const QString& strStationToUnfreeze) {
 bool RunWindow::replayStationFromCache(const QString& strStation) {
     // 20260907 ZJH T5 终审 D4：从 onStationSelected 原来的"缓存命中"分支原样抽出来，改为多处共用；四步顺序
     // 不变：图像 → 检查项表 → 节点回填 → 判定块 + 底栏。20260907 ZJH U1-c Task 3：调用方从两处（切工位/解冻）
-    // 扩到三处（切工位 / onViewModeToggled 回实时 / onStepTimeout 单帧超时回退）。
+    // 扩到三处（切工位 / applyViewMode 回实时 / onStepTimeout 单帧超时回退）。
     // 20260904 ZJH Ruling 12（onStationSelected 调用场景下的顺序依据，原样保留）：切工位时上面已经先用
     // setNodeNames 播种过一次全灰的完整节点链——播种给出完整链条，这里的 setNodes 回填给出已知状态，两次
     // 调用缺一不可，顺序也有意义（必须先播种铺满整条链，再回填，回填只会覆盖 pDisplay->nodes 里真的报过的
@@ -2059,7 +2059,7 @@ bool RunWindow::replayStationFromCache(const QString& strStation) {
     if (it == m_mapLatest.constEnd()) return false;
     // 20260907 ZJH U1-c Task 3：原 m_pView->showRecord() 换成喂这个工位那一格，且**穿透冻结**
     // （bThroughFreeze=true）。三条调用路径都要求它真的画上去：切工位（新工位那格一般本就没冻，穿透无副作用）、
-    // 退出单帧（onViewModeToggled 已经先解冻，同样无副作用）、单帧超时回退（格子此刻确实冻着，不穿透就什么
+    // 退出单帧（applyViewMode 已经先解冻，同样无副作用）、单帧超时回退（格子此刻确实冻着，不穿透就什么
     // 都不会发生，用户会以为"下一帧"这个按钮坏了）。顺带把格子的迷你判定块与件号一起摊到同一条记录上——
     // 它们与格里那张图必须同源，这正是 feedTile 把三件绑在一起的原因
     feedTile(strStation, it.value(), true);

@@ -16,15 +16,15 @@ void WorkerHost::HostThread::run() {
     CrashGuard::installForCurrentThread();
     try {
         exec();   // 20260902 ZJH 事件循环：onStopping、invoke 的仿函数、定时器回调都在这里面跑
-    } catch (const std::exception& ex) {
+    } catch (...) {
         // 20260902 ZJH 先把异常文本记成 Fatal 并同步落盘，再原样 rethrow：rethrow 会走到 Qt 那个 noexcept
         // 的线程入口触发 std::terminate，由本线程刚装好的处理器写 dump 与遗言——那时遗言里的「最后 200 行」
         // 已经带上这条 Fatal，事后不必开调试器就知道是谁抛的。不 rethrow 就等于把异常吞了，线程静悄悄结束
-        QZ_LOGF("WorkerHost", QStringLiteral("%1 工作线程逃逸异常：%2").arg(m_pHost->m_strName, QString::fromUtf8(ex.what())));
-        Logger::instance().flush(200);
-        throw;
-    } catch (...) {
-        QZ_LOGF("WorkerHost", QStringLiteral("%1 工作线程逃逸非标准异常").arg(m_pHost->m_strName));
+        // 20260929 ZJH 规范审查 P0-6：原来分 std::exception / 其余两支，工位线程最常见的 HALCON 异常只记成「非标准异常」；
+        // 改走 CrashGuard 的描述钩子（组合根注入的版本带错误码与算子名）
+        const QString strWhat = CrashGuard::describeException(std::current_exception());   // 异常的一句话
+        QZ_LOGF("WorkerHost", QStringLiteral("%1 工作线程逃逸异常：%2")
+                                  .arg(m_pHost->m_strName, strWhat.isEmpty() ? QStringLiteral("非标准异常") : strWhat));
         Logger::instance().flush(200);
         throw;
     }

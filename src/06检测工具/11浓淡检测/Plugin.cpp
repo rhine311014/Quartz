@@ -10,13 +10,15 @@ const quartz::abi::ToolPluginAbi s_abi = quartz::abi::makeFingerprint(QUARTZ_PLU
 }
 extern "C" __declspec(dllexport) const quartz::abi::ToolPluginAbi* quartzToolAbi() { return &s_abi; }
 extern "C" __declspec(dllexport) void quartzRegisterTools(quartz::abi::IToolRegistry& registry) {
-    QString strErr;
-    // 20260905 ZJH 返回值不能丢：重名被拒时插件一声不吭，宿主只看到「表没变大」，
-    // 用户面对的就是一个没有原因的空插件
-    if (!registry.registerTool(quartz::tools::GrayTool::staticTypeName(),
-                               [] { return std::unique_ptr<quartz::abi::ITool>(new quartz::tools::GrayTool); }, &strErr)) {
-        qWarning("%s", qPrintable(QStringLiteral("%1: registerTool(%2) failed: %3")
-                                      .arg(QLatin1String(QUARTZ_PLUGIN_NAME),
-                                           quartz::tools::GrayTool::staticTypeName(), strErr)));
-    }
+    quartz::abi::guardRegistration(QUARTZ_PLUGIN_NAME, [&] {   // 20260929 ZJH 规范审查 P0-8：异常不许穿出 extern "C" 入口
+        QString strErr;
+        // 20260905 ZJH 返回值不能丢：重名被拒时插件一声不吭，宿主只看到「表没变大」，
+        // 用户面对的就是一个没有原因的空插件
+        if (!registry.registerTool(quartz::tools::GrayTool::staticTypeName(),
+                                   [] { return std::unique_ptr<quartz::abi::ITool>(new quartz::tools::GrayTool); }, &strErr)) {
+            qWarning("%s", qPrintable(QStringLiteral("%1: registerTool(%2) failed: %3")
+                                          .arg(QLatin1String(QUARTZ_PLUGIN_NAME),
+                                               quartz::tools::GrayTool::staticTypeName(), strErr)));
+        }
+    });
 }

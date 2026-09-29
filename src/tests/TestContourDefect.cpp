@@ -402,7 +402,9 @@ TEST_CASE("轮廓缺陷 讲义精读 P2: 提边超时判业务 NG 并写明原�
 
     // 20260929 ZJH 不漏：节点跑完，同一线程直接调 edges_sub_pix（同样的大图）不再撞上限
     bool bThrew = false;   // 直接调那次有没有抛
-    try { (void)img.EdgesSubPix("canny", 1.0, 20.0, 40.0); } catch (HException&) { bThrew = true; }
+    // 20260929 ZJH 规范审查 P1-1：阈值包成 HTuple、滤波器名包成 HString，走 (HString, double, HTuple, HTuple) 重载——
+    // 裸 double 会落到 (const char*, double, Hlong, Hlong) 被截断成整数（本文件「提边阈值小数」那条用例的缺陷同款）
+    try { (void)img.EdgesSubPix(HString("canny"), 1.0, HTuple(20.0), HTuple(40.0)); } catch (HException&) { bThrew = true; }
     CHECK_FALSE(bThrew);
 
     // 20260929 ZJH 对照：0 = 自动（10 秒兜底）时不会因超时早退（噪声图上别的原因判 NG 不要紧）
@@ -415,4 +417,72 @@ TEST_CASE("轮廓缺陷 讲义精读 P2: 提边超时判业务 NG 并写明原�
     ctx2.hoBase = identity();
     CHECK(pTool->run(ctx2) == ToolStatus::Ok);
     CHECK_FALSE(ctx2.strError.contains(QStringLiteral("超时")));
+}
+
+// ============================================================================
+// 20260929 ZJH 规范审查 P0-4：提边阈值是实数（edges_sub_pix 的 Low/High 收 integer 或 real，界面按一位小数填），
+// 可节点里 EdgesSubPix("canny", double, double, double) 落到了 HImage 的 (const char*, double, Hlong, Hlong) 重载——
+// 标准转换胜过用户定义转换（HTuple），小数被静默截掉；Qt 头又全局关了 C4244，编译零告警，界面填 20.5 实际按 20 执行
+// ============================================================================
+TEST_CASE("轮廓缺陷 规范审查 P0-4: 提边阈值带小数时按小数用，不许被截成整数") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    HRegion roi;
+    roi.GenRectangle2(199.5, 200.0, 0.0, 190.0, 20.0);   // 与 lineParams 的 roi 相同
+    // 20260929 ZJH 找一张边缘强度峰值 A 离整数够远的图：只有这样才挑得出 A < H < ⌊A⌋+1 的一位小数高阈值 H——
+    // 按小数用一个起点都没有，截成整数 ⌊A⌋ 就有起点。峰值随对比度变，按亮区灰度一档档试
+    HImage img;            // 选中的图
+    double dPeak = 0.0;    // 边缘强度峰值（能提到边的最高高阈值）
+    double dHigh = 0.0;    // 夹在峰值与下一个整数之间的一位小数高阈值
+    bool bFound = false;   // 找到合用的图没有
+    for (double dBright = 220.0; dBright >= 100.0 && !bFound; dBright -= 7.0) {
+        HImage cand;
+        cand.GenImageConst("byte", 400, 400);
+        cand = cand.ScaleImage(0.0, 40.0);
+        HRegion bright;
+        bright.GenRectangle1(200.0, 0.0, 399.0, 399.0);
+        cand = cand.PaintRegion(bright, dBright, "fill");
+        const HImage candRoi = cand.ReduceDomain(roi);
+        // 20260929 ZJH 阈值一律包成 HTuple：这是正确语义（实数阈值），也是修复后节点应有的行为。滤波器名也要显式写 HString——
+        // 收 HTuple 阈值的那个重载第一参是 const HString&，传 "canny" 字面量会与 (const char*, …, Hlong, Hlong) 撞 C2666。
+        // 低阈值 1.5：有起点就沿整条边延伸成长轮廓，避开 ROI 端部滤波边界效应造成的「只提出一小截」
+        auto hasEdge = [&](double dH) {
+            return candRoi.EdgesSubPix(HString("canny"), 1.0, HTuple(1.5), HTuple(dH)).CountObj() > 0;
+        };
+        if (!hasEdge(1.5) || hasEdge(255.0)) continue;   // 峰值不在可调范围内：换一档
+        double dLo = 1.5, dHi = 255.0;                   // 二分：dLo 始终提得到、dHi 始终提不到
+        for (int i = 0; i < 40; ++i) {
+            const double dMid = (dLo + dHi) / 2.0;
+            (hasEdge(dMid) ? dLo : dHi) = dMid;
+        }
+        const double dFrac = dLo - std::floor(dLo);      // 峰值的小数部分
+        if (dFrac < 0.1 || dFrac > 0.8) continue;        // 太贴整数，一位小数夹不进去
+        dPeak = dLo;
+        dHigh = std::ceil((dPeak + 0.02) * 10.0) / 10.0; // 峰值之上最近的一位小数
+        img = cand;
+        bFound = std::floor(dHigh) == std::floor(dPeak); // 还在同一个整数格里才合用
+    }
+    REQUIRE_MESSAGE(bFound, "找不到峰值离整数够远的图");
+    INFO("峰值 ", dPeak, "，高阈值 ", dHigh);
+    // 20260929 ZJH 用例前提：按小数用提不到边，截成整数就提得到——两者不同，用例才有判别力
+    const HImage imgRoi = img.ReduceDomain(roi);
+    REQUIRE(imgRoi.EdgesSubPix(HString("canny"), 1.0, HTuple(1.5), HTuple(dHigh)).CountObj() == 0);
+    REQUIRE(imgRoi.EdgesSubPix("canny", 1.0, static_cast<Hlong>(1.5), static_cast<Hlong>(dHigh)).CountObj() > 0);
+
+    ParamSet ps = lineParams();
+    ps.set("edgeLow", 1.5);
+    ps.set("edgeHigh", dHigh);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table;
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc;
+    rc.pTable = &table;
+    ToolContext ctx(rc);
+    ctx.strNode = QStringLiteral("缺陷");
+    ctx.hoBase = identity();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);
+    INFO("节点原因：", ctx.strError.toStdString());
+    CHECK(ctx.strError.contains(QStringLiteral("提不到够长的轮廓")));   // 按小数用：一个起点都没有
 }

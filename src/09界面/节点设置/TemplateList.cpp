@@ -40,8 +40,8 @@ QString assetStemOfRef(const QString& strRefImage) {
     // 20260920 ZJH 与算子侧 ShapeMatchTool::assetStemOf 逐字同一套规则：
     // 两种分隔符都认（Windows 上方案里写反斜杠路径是常事），最后一个 '.' 在最后一个分隔符**之后**
     // 才算扩展名——否则 "D:/a.b/model" 会被切成 "D:/a"
-    const int nSlash = qMax(strRefImage.lastIndexOf(QLatin1Char('/')), strRefImage.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strRefImage.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strRefImage.lastIndexOf(QLatin1Char('/')), strRefImage.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strRefImage.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return nDot > nSlash ? strRefImage.left(nDot) : strRefImage;
 }
 

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Config = "Debug",
     [string]$Filter = "",
     # 20260903 ZJH 按源文件名过滤（终审 I7、裁定 8）：doctest 的 -tc 拿用例名匹配，而本项目用例名是中文，

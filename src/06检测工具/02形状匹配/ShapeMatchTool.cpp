@@ -21,10 +21,12 @@
 #include <memory>   // 20260909 ZJH U1-d 终审 C1：登记表存 shared_ptr<std::mutex>，取出后锁对象一定还活着
 #include <mutex>    // 20260909 ZJH U1-d 终审 C1：train()/loadModel() 按 assetStem 互斥读写三份模型资产
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include "AssetLock.h"     // 20260929 ZJH 规范审查 P2-a：assetLockFor / normalizePathKey 的唯一出处（四个训练型算子共用）
 namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-constexpr Herror kErrTimeout = 9400;   // 20260907 ZJH H_ERR_TIMEOUT（HErrorDef.h:2929）：查找超时按业务未找到处理
+// 20260907 ZJH H_ERR_TIMEOUT（HErrorDef.h:2929）：查找超时按业务未找到处理
+// 20260929 ZJH 规范审查 P2-a：错误码常量改用 ToolHelpers.h 的 kErrOperatorTimeout（同一个 9400，原来三处各定义一份）
 constexpr Herror kErrTooFewPoints = 8510;    // 20260917 ZJH H_ERR_NTPTS（HErrorDef.h:2419）"Number of shape model points too small"：训练区里提不出边缘
 constexpr Herror kErrMinContrast = 8675;     // 20260917 ZJH H_ERR_GSM_CONTRAST_MIN_CONTRAST（HErrorDef.h:2540）：min_contrast 高于 contrast_low/high
 // 20260917 ZJH 大图训练复盘：顶层金字塔的点数决定粗搜索的代价。同一张 20 MP 图、同一个 2600×2400 的模型区域，全自动建出来只有 2 层、
@@ -66,8 +68,9 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
     return vec;
 }
 // 20260908 ZJH 终审 I2（写侧的一半）：`.gshm` / `.contours.hobj` / `.model.json` 三份资产由**工位线程**在 train() 里写，
-// 而编辑器的「检视」在**主线程**读同一批文件（FlowEditController.cpp beginInspect）。直接往目标路径写会留下一个毫秒级窗口：
-// 用户点完「训练」（或区域会话「完成」，那条路径还会连着触发两次重训）随即点「检视」，就可能读到半份文件——
+// 而界面在**主线程**读同一批文件（当初是编辑器「检视」的 beginInspect；09-20「检视」删除后是模板窗格：
+// NodeSetupWindow::refreshTemplatePane 经 TemplateArtifacts.cpp 的 loadTemplateArtifacts 读）。直接往目标路径写会留下一个毫秒级窗口：
+// 用户点完「训练」（或区域会话「完成」，那条路径还会连着触发两次重训）界面随即去读（当初是点「检视」，现在是模板窗格自动重读），就可能读到半份文件——
 // `.contours.hobj` 读半截会抛异常、落进 catch 弹框（可接受），但 `.model.json` 读半截时 QJsonDocument::fromJson 返回
 // 空对象、重心静默变 0，轮廓被画到图像左上角而**一条错都不报**。统一改成「先写 <path>.tmp、再改名覆盖」。
 // 20260908 ZJH 收尾波 C3（措辞订正）：这**不是**真正的原子替换，早先的注释说过头了。Windows 的 QFile::rename
@@ -75,7 +78,7 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 // 不存在」的窗口，进程若恰在此刻被杀还会留下「只剩 .tmp、没有正式文件」的现场。它真正买到的是**读侧再也
 // 读不到半份文件**：原来的暴露窗口是「写一份大文件的整个耗时」，现在只剩两次目录项操作，且窗口内读到的是
 // 「文件不存在」（读侧会明明白白报错）而不是「半份内容」（读侧静默算错位置）。残余风险由读侧的缺键校验兜底
-// ——FlowEditController::beginInspect 与本文件 readModelJson 各有一份
+// ——界面侧 loadTemplateArtifacts（TemplateArtifacts.cpp，原 beginInspect 的读文件段搬到这里）与本文件 readModelJson 各有一份
 // 20260908 ZJH 已知限制（本波不做，见 docs/验收记录-SM.md §7.1）：三份资产各自提交、**不构成一个事务**。
 // 中途失败会留下「新 .gshm + 旧 .model.json」这类错配组合；真要收口得写进同一个临时目录再整体改名，
 // 或在 .model.json 里记一份三资产的版本号由读侧核对，代价都远大于本波的范围
@@ -95,8 +98,8 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 // ——写 `x.contours.hobj.tmp` 实际落盘的是 `x.contours.hobj.tmp.hobj`，随后的改名必然失败（源文件根本不存在）。
 // 保留原扩展名对另外两份资产也无害（.json 与 .gshm 都只按路径原样读写），因此三处统一用这一种命名
 QString tmpPathOf(const QString& strPath) {
-    const int nSlash = qMax(strPath.lastIndexOf(QLatin1Char('/')), strPath.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strPath.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strPath.lastIndexOf(QLatin1Char('/')), strPath.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strPath.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     if (nDot <= nSlash) return strPath + QStringLiteral(".tmp");   // 没有扩展名可插：退回「末尾追加」
     return strPath.left(nDot) + QStringLiteral(".tmp") + strPath.mid(nDot);
 }
@@ -122,8 +125,8 @@ void dropTmpFiles(const QStringList& lstFinal) {
 // 20260908 ZJH SM 后续波 W1-3（验收记录 §7.1 遗留项收口）：三份资产的**事务式**提交。原先是「写一份、提交一份」，
 // 中途失败会在盘上留下「新 .gshm + 旧 .model.json」这类错配组合；现在改成 train() 先把三份都写成 `.tmp`，
 // 一份都不提交，全部写成功后才调本函数集中改名。
-// 提交顺序固定 contours → gshm → model.json，**json 排最后**：读侧（本文件 loadModel/readModelJson 与编辑器
-// 主线程的「检视」）都拿 json 当门——json 在，才认为「训练好了」；把它排最后，前两份就一定是先就位的，
+// 提交顺序固定 contours → gshm → model.json，**json 排最后**：读侧（本文件 loadModel/readModelJson 与界面
+// 主线程的 loadTemplateArtifacts，当初是「检视」）都拿 json 当门——json 在，才认为「训练好了」；把它排最后，前两份就一定是先就位的，
 // 读侧不会遇到「json 说有模型、模型文件还没换过来」。
 // 任一提交失败时做两件事：① 把**还没提交**的那几份 `.tmp` 删掉（失败的那一份 commitTmpFile 自己已经删过，
 // 对不存在的文件再 remove 一次是无害的 no-op）；② 把**正式的 `.model.json` 删掉**——已经改名成功的那几份没法
@@ -155,50 +158,8 @@ bool commitAssets(const QStringList& lstFinal, QString* pFailedPath, bool* pJson
     }
     return true;
 }
-// 20260909 ZJH U1-d 终审 C1（并发写同一组模型资产）：新场景是**节点设置窗口点「训练」**把 refImage/trainRequest 推给
-// 工位线程（Solution::setParam → applyPendingParams → applyParams → train()），而**本地执行器**（LocalFlowRunner 的
-// 工作线程）此刻正好对同一个节点 instantiate + applyParams，也会走进 train()/loadModel()——两条线程、两个
-// ShapeMatchTool 实例、同一个 assetStem()。撞车的后果有两种，都是静默的：
-//   · 两边同时 WriteShapeModel 到同一个 <stem>.tmp.gshm、同时 commitTmpFile（remove 旧 + rename .tmp）；一方 rename
-//     失败 → commitAssets 的失败分支把正式 .model.json 删掉 → 工位下一轮 loadModel 读不到 → ConfigError「未训练」
-//   · A 训练中途抛异常，catch 里的 dropTmpFiles 把 B 刚写好、还没提交的 .tmp 一并删掉 → B 的提交必然失败
-// 危险**全部在文件系统这一层**：HShapeModel 对象是各实例私有的，HALCON 算子本身线程安全（两条线程写的是不同的
-// HShapeModel、只是落到同一批文件），所以一把管住文件读写的锁就够了，绝不能把锁扩到 FindGenericShapeModel——
-// 那是每帧都跑的查找，锁在那儿等于把两个工位串成一条流水线。
-// 按 assetStem 而不是全局一把锁：不同节点/不同产品的模型文件互不相干，全局锁会让 A 工位的训练平白等 B 工位训完，
-// 而按 stem 分锁恰好覆盖「同一批文件」这个真正的共享资源。登记表本身用 s_mtxRegistry 保护；返回 shared_ptr 而不是
-// 裸指针/引用，将来若要清理长期不用的表项，已经取到锁对象的线程仍然握着一份有效所有权，不会踩到悬垂引用
-// （当前实现只增不删：表项数量等于进程里出现过的模型路径数，有界，不值得为回收再引入一轮生命周期问题）
-// 20260909 ZJH C1/C2 修复轮 1（Minor 3）：把路径压成「同一份资产 → 同一把钥匙」的规范形式。下面三组写法指的
-// 其实是同一个文件，不规范化就会给同一批文件发出两把不同的锁，互斥当场形同虚设：
-//   · `a/./x` 与 `a/x`、`a//x` 与 `a/x` —— QDir::cleanPath 消掉 `.`/`..` 与重复分隔符
-//   · `a\x` 与 `a/x` —— Windows 的反斜杠，cleanPath 一并统一成 '/'（recipe 里手写的路径两种都有）
-//   · `A/X.gshm` 与 `a/x.gshm` —— NTFS 大小写不敏感，是同一个文件；类 Unix 文件系统则大小写敏感，绝不能压平
-// loadModel 比对参考图路径用的也是这一个函数（同一张图换个写法不该被判成「换了参考图」而白重训一次）
-// 20260909 ZJH 修复轮 2（边界，务必知道它**不做**什么）：这里只做纯字符串意义上的归一，**不**解析符号链接/junction、
-// 不还原 8.3 短名（`PROGRA~1` vs `Program Files`）、不还原 `subst` 出来的虚拟盘符、也不把 UNC（`\\srv\share\x`）
-// 与映射盘符（`Z:\x`）认成同一个。这几种写法指的确实是同一个文件，却会拿到**两把**不同的锁、参考图比较也会判成
-// 「换了参考图」。可接受的理由：并发的两条线程（工位线程与本地执行器）读的是**同一个节点的同一份参数**，
-// 路径串逐字相同，压根产生不出这种分裂；真要收口得走 QFileInfo::canonicalFilePath()，它每次都打一次盘（还会在
-// 文件不存在时返回空串），代价压在每一次 applyParams 上，不值
-QString normalizePathKey(const QString& strPath) {
-    const QString strClean = QDir::cleanPath(strPath);   // 归一 `.`/`..`/重复分隔符，并把 '\\' 统一成 '/'
-#ifdef Q_OS_WIN
-    return strClean.toLower();   // Windows：文件系统大小写不敏感，键也必须大小写不敏感
-#else
-    return strClean;             // 类 Unix：大小写敏感，原样返回
-#endif
-}
-std::mutex s_mtxRegistry;
-std::map<QString, std::shared_ptr<std::mutex>> s_mapStemLocks;
-std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
-    // 20260909 ZJH C1/C2 修复轮 1（Minor 3）：键一律走规范化，调用方不必记得自己先归一
-    const QString strKey = normalizePathKey(strStem);
-    const std::lock_guard<std::mutex> guard(s_mtxRegistry);   // 只保护登记表的查找/插入，不是资产锁本身
-    std::shared_ptr<std::mutex>& pLock = s_mapStemLocks[strKey];   // 不存在则默认构造一个空 shared_ptr
-    if (!pLock) pLock = std::make_shared<std::mutex>();             // 首次见到这个 stem：建它的锁
-    return pLock;   // 调用方拿去 lock_guard；引用计数保证表项即便被别人清掉，这把锁也还活着
-}
+// 20260929 ZJH 规范审查 P2-a：assetLockFor / normalizePathKey（连同 U1-d 终审 C1、修复轮 1 Minor 3、修复轮 2 那三段说明）
+// 挪到 06检测工具/00公共/AssetLock.h——差分比对、灰度匹配、形变匹配原来各抄一份且都漏了键的规范化，四个算子现在共用这一份
 // 20260907 ZJH 原点十字：两条 12 px 折线
 QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColor color) {
     abi::OverlayItem h; h.kind = abi::OverlayKind::Polyline; h.color = color; h.pts = {QPointF(dCol - 6, dRow), QPointF(dCol + 6, dRow)};
@@ -340,8 +301,8 @@ QString ShapeMatchTool::assetStem() const {
     if (strBase.isEmpty()) return QString();
     // 20260907 ZJH 修复轮 1（Minor）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠路径下把 nSlash 算小，
     // 反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——用 qMax 兼容两种分隔符
-    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return nDot > nSlash ? strBase.left(nDot) : strBase;
 }
 QString ShapeMatchTool::assetStemOf(const TrainSpec& spec) {
@@ -350,8 +311,8 @@ QString ShapeMatchTool::assetStemOf(const TrainSpec& spec) {
     const QString strBase = !spec.strModelFile.isEmpty() ? abi::resolveRecipePath(spec.strModelFile)
                                                          : abi::resolveRecipePath(spec.strRefImage);
     if (strBase.isEmpty()) return QString();
-    const int nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return nDot > nSlash ? strBase.left(nDot) : strBase;
 }
 
@@ -709,7 +670,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             && m_params.textureMode() == QStringLiteral("auto") && nPtsL1 > kTextureRatio * dPerimeter) {
             // 纹理特征：干净轮廓的模型点数与区域周长同一量级（brake_disk 2–3 倍），点阵纹理是几十倍（真图 65 倍）。HALCON 的自动对比度
             // 只管「把模型和噪声分开」，分不开纹理（真图纹理梯度 p90=77、轮廓平均 68，在梯度轴上重叠）。逐级加大平滑（手填 templateSmooth
-            // 时只试那一档）：高阈 = 平滑后训练域内梯度 p99.5（轮廓像素只占 ~0.6%，正落这一档），低阈 0.7×高阈，最小段长 = 周长/200
+            // 时只试那一档）：高阈 = 平滑后训练域内梯度 p99.5（轮廓像素只占 ~0.6%，正落这一档），低阈 0.7×高阈，最小段长 = 周长/80
             // （5..50）；手填的数值优先。点数落到周长 3 倍以内即收；都收不住取点数最少的那次并 WARN。真图：平滑 7 → 830 点 / 30 条轮廓
             bTextureMode = true;
             const int nMinSide = static_cast<int>(std::min(r.dR2 - r.dR1, r.dC2 - r.dC1));
@@ -842,9 +803,9 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             // dropTmpFiles 就成了裸奔，正好是「A 的 catch 删掉 B 刚写好的 .tmp」那条撞法。这里清完原样 `throw;`，
             // 文案仍由外层 catch 统一译成「训练失败（...）」，两处职责不变
             try {
-                const int nSlash = strModel.lastIndexOf(QLatin1Char('/'));
+                const qsizetype nSlash = strModel.lastIndexOf(QLatin1Char('/'));   // 20260929 ZJH 最后一个 '/'，左边是模型所在目录
                 if (nSlash > 0) QDir().mkpath(strModel.left(nSlash));
-                // 20260908 ZJH 终审 I2：模型与轮廓也走「先写 .tmp 再改名」——理由同 tmpPathOf 处的注释（主线程「检视」
+                // 20260908 ZJH 终审 I2：模型与轮廓也走「先写 .tmp 再改名」——理由同 tmpPathOf 处的注释（界面主线程读模型资产——当初是「检视」，现在是 loadTemplateArtifacts——
                 // 可能正好读到工位线程写了一半的文件）。WriteShapeModel/WriteObject 自身失败仍按老路抛 HException，
                 // 由本函数末尾的 catch 统一译成「训练失败（...）」；这里只额外接住「改名替换不成功」这一种新失败
                 // 20260908 ZJH SM 后续波 W1-3：第一阶段——三份**只写 .tmp，一份都不提交**。写到一半抛 HException 时
@@ -1164,7 +1125,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         // **具体是怎么错的**（第一版注释我把机理写反了，订正如下）：run() 分支判的是
         // `!m_params.templates().trimmed().isEmpty()`，即**当前参数**而不是 m_slots 是否为空——
         // 所以清空模板之后 run() 本来就走单模型路径，陈旧的槽它碰都不碰。真正出事的是
-        // **applySearchParams()**：它判的恰恰是 m_slots.isEmpty()（本文件 401 行），
+        // **applySearchParams()**：它判的恰恰是 m_slots.isEmpty()（就在它开头那句），
         // 而本函数末尾就调了它一次。于是——
         //   ① 配 2 个模板训一次，m_slots = 2；
         //   ② 清空模板清单，而节点级 refImage 为空（只有 modelFile 的复用型节点）
@@ -1515,7 +1476,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        if (e.ErrorCode() == kErrTimeout) {
+        if (e.ErrorCode() == kErrOperatorTimeout) {
             // 20260907 ZJH 裁定 R4：超时是业务「未找到」，不是设备故障；表里的缺省值（found=false、count=0）已经在函数头写好
             // 20260921 ZJH 光说"超时"没用，用户下一步要知道**该动哪个钮**。按代价从大到小点名：
             // 各向异性把尺度搜索变成二维网格（行、列各扫一遍）、相似度太低几乎剪不掉候选、搜索区越大位置越多。

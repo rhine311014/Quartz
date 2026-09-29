@@ -32,7 +32,7 @@ ToleranceRange toleranceRange(double dValue, double dTol, bool bPercent, int nDe
 }
 
 QString fieldOfSource(const QString& strSource) {
-    const int nDot = strSource.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nDot = strSource.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点的位置，-1 = 没有点
     // 20260914 ZJH 取**最后一个**点号之后：节点名本身可能带点（用户起的名字，"工位1.找圆"这种见过）
     return nDot < 0 ? strSource : strSource.mid(nDot + 1);
 }

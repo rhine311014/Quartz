@@ -81,7 +81,7 @@ int AlarmCenter::activeCount() const {
 QVector<AlarmRecord> AlarmCenter::records() const {
     QVector<AlarmRecord> out;
     out.reserve(m_vecRecords.size());
-    for (int i = m_vecRecords.size() - 1; i >= 0; --i) out.push_back(m_vecRecords[i]);   // 最新在前
+    for (qsizetype i = m_vecRecords.size() - 1; i >= 0; --i) out.push_back(m_vecRecords[i]);   // 最新在前
     return out;
 }
 

@@ -1,0 +1,282 @@
+// 20260929 ZJH 规范审查 P1-3 / P1-4：源码规则扫描（与 TestFieldDecl 同一路数：用例直接读源码树，跑全量就一起跑）。
+// 设计文档（docs/superpowers/specs/2026-09-02-quartz-architecture-design.md §3）写了分层，可原来没有任何构建或测试检查，
+// 而且已经被违反（审查 A1：01↔03 目录成环、插件编别的插件的源文件、界面直读主从内部件）。用户 09-29 裁定以设计文档为准，
+// 本文件只拦四类：
+//   ① 模块依赖方向不合 §3（含：界面直接包含 02 引擎 / 05 主从的头、03 反向包含 01）；
+//   ② 检测工具插件之间互相依赖（包含对方的头，或 CMake 里编对方的源文件）；
+//   ③ 界面层（07 / 08 / 09）在白名单之外直接调 HALCON 绘图算子（§3「adapter + ui 禁止直接调 HALCON 绘图算子」）；
+//   ④ 注释里写本项目文件的「文件:行号」——行号随增删漂移，审查逐条核过 64 处里 31 处已指错（P1-4 已全部改成引用符号名）。
+// 现有违例逐条列在例外清单里；**例外一旦消掉，用例要求同时从清单删掉**——清单只会越收越短，不会悄悄变成白名单
+#include <doctest/doctest.h>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStringList>
+#include <algorithm>   // std::remove_if
+#include <string>
+
+namespace {
+
+// 20260929 ZJH 仓库里的 src 目录（与 TestFieldDecl 同一取法：QUARTZ_REPO_RECIPES 指向仓库根的 recipes）
+QString srcRoot() {
+    return QDir(QString::fromUtf8(QUARTZ_REPO_RECIPES) + QStringLiteral("/../src")).absolutePath();
+}
+
+// 20260929 ZJH 一个源文件剥离后的三份文本，长度与原文相同、换行保留（行号照原文算）：
+//   codeKeepStrings  注释换成空格、字符串照留（扫 #include 用）
+//   codeNoStrings    注释与字符串都换成空格（扫算子调用用，免得日志文字里的「DispObj(」误报）
+//   commentsOnly     只留注释，代码换成空格（扫注释里的行号引用用）
+struct Lexed {
+    QString codeKeepStrings;
+    QString codeNoStrings;
+    QString commentsOnly;
+};
+
+bool isIdentChar(QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); }
+
+Lexed lex(const QString& s) {
+    enum class St { Code, LineComment, BlockComment, String, Char, RawString };
+    Lexed out;
+    out.codeKeepStrings.reserve(s.size());
+    out.codeNoStrings.reserve(s.size());
+    out.commentsOnly.reserve(s.size());
+    St st = St::Code;       // 当前状态
+    QString strRawEnd;      // 原始字符串的结束标记 )delim"
+    const qsizetype n = s.size();   // 20260929 ZJH 源码字符数；下标一律 qsizetype，与 QString 同型
+    // 20260929 ZJH 往三份输出各写一个字符：kind 0 = 代码、1 = 字符串、2 = 注释；换行在三份里都保留
+    auto put = [&out](QChar c, int nKind) {
+        const QChar blank = (c == QLatin1Char('\n')) ? c : QLatin1Char(' ');
+        out.codeKeepStrings.append(nKind == 2 ? blank : c);
+        out.codeNoStrings.append(nKind == 0 ? c : blank);
+        out.commentsOnly.append(nKind == 2 ? c : blank);
+    };
+    for (qsizetype i = 0; i < n; ++i) {
+        const QChar c = s[i];
+        const QChar next = (i + 1 < n) ? s[i + 1] : QChar();
+        switch (st) {
+        case St::Code:
+            if (c == QLatin1Char('/') && next == QLatin1Char('/')) { st = St::LineComment; put(c, 2); break; }
+            if (c == QLatin1Char('/') && next == QLatin1Char('*')) { st = St::BlockComment; put(c, 2); put(next, 2); ++i; break; }
+            // 20260929 ZJH 原始字符串 R"delim( ... )delim"
+            if (c == QLatin1Char('R') && next == QLatin1Char('"') && (i == 0 || !isIdentChar(s[i - 1]))) {
+                const qsizetype nOpen = s.indexOf(QLatin1Char('('), i + 2);   // 定界符后面那个左括号
+                if (nOpen > 0 && nOpen - (i + 2) <= 16) {
+                    strRawEnd = QLatin1Char(')') + s.mid(i + 2, nOpen - (i + 2)) + QLatin1Char('"');
+                    for (qsizetype k = i; k <= nOpen; ++k) put(s[k], 1);
+                    i = nOpen;
+                    st = St::RawString;
+                    break;
+                }
+            }
+            if (c == QLatin1Char('"')) { st = St::String; put(c, 1); break; }
+            // 20260929 ZJH 数字分隔符 1'000'000 不是字符字面量：前一个是数字、后一个也是数字 / 字母就留在代码里
+            if (c == QLatin1Char('\'') && i > 0 && s[i - 1].isDigit() && next.isLetterOrNumber()) { put(c, 0); break; }
+            if (c == QLatin1Char('\'')) { st = St::Char; put(c, 1); break; }
+            put(c, 0);
+            break;
+        case St::LineComment:
+            if (c == QLatin1Char('\n')) st = St::Code;
+            put(c, c == QLatin1Char('\n') ? 0 : 2);
+            break;
+        case St::BlockComment:
+            if (c == QLatin1Char('*') && next == QLatin1Char('/')) { put(c, 2); put(next, 2); ++i; st = St::Code; break; }
+            put(c, 2);
+            break;
+        case St::String:
+            if (c == QLatin1Char('\\') && i + 1 < n) { put(c, 1); put(next, 1); ++i; break; }
+            if (c == QLatin1Char('"') || c == QLatin1Char('\n')) st = St::Code;   // 换行兜底：不让坏行把后面全吞掉
+            put(c, 1);
+            break;
+        case St::Char:
+            if (c == QLatin1Char('\\') && i + 1 < n) { put(c, 1); put(next, 1); ++i; break; }
+            if (c == QLatin1Char('\'') || c == QLatin1Char('\n')) st = St::Code;
+            put(c, 1);
+            break;
+        case St::RawString:
+            if (s.mid(i, strRawEnd.size()) == strRawEnd) {
+                for (int k = 0; k < strRawEnd.size(); ++k) put(s[i + k], 1);
+                i += static_cast<int>(strRawEnd.size()) - 1;
+                st = St::Code;
+                break;
+            }
+            put(c, 1);
+            break;
+        }
+    }
+    return out;
+}
+
+// 20260929 ZJH 相对 src 的路径 → 模块。01视觉内核/abi 单列（插件接口）；06检测工具 按子目录细分（每个插件一个模块）
+QString moduleOf(const QString& strRel) {
+    const QStringList parts = strRel.split(QLatin1Char('/'));
+    if (parts.size() > 2 && parts[0] == QStringLiteral("01视觉内核") && parts[1] == QStringLiteral("abi")) return QStringLiteral("01abi");
+    if (parts.size() > 2 && parts[0] == QStringLiteral("06检测工具")) return QStringLiteral("06/") + parts[1];
+    return parts[0].left(2);
+}
+
+struct SrcFile {
+    QString strRel;   // 相对 src 的路径
+    Lexed   lexed;    // 剥离后的三份文本
+};
+
+// 20260929 ZJH 读 src 下全部源文件（bTests = 连 src/tests 一起）。全仓源文件名唯一（审查 A1 核过），include 按文件名解析
+QVector<SrcFile> loadSources(bool bTests) {
+    QVector<SrcFile> vec;
+    const QString strRoot = srcRoot();
+    QDirIterator it(strRoot, {QStringLiteral("*.h"), QStringLiteral("*.hpp"), QStringLiteral("*.cpp"), QStringLiteral("*.inl")},
+                    QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString strPath = it.next();
+        const QString strRel = QDir(strRoot).relativeFilePath(strPath);
+        if (!bTests && strRel.startsWith(QStringLiteral("tests/"))) continue;
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        vec.push_back({strRel, lex(QString::fromUtf8(f.readAll()))});
+    }
+    return vec;
+}
+
+int lineAt(const QString& s, qsizetype nPos) { return static_cast<int>(s.left(nPos).count(QLatin1Char('\n'))) + 1; }
+
+// 20260929 ZJH 例外清单的比对：多出来的是新违例（要改代码），少了的是已消掉的例外（要从清单删）
+void checkAgainstExceptions(const QSet<QString>& setFound, const QSet<QString>& setAllowed, const char* szWhat) {
+    QStringList lstNew = QStringList(setFound.values());
+    lstNew.erase(std::remove_if(lstNew.begin(), lstNew.end(), [&](const QString& k) { return setAllowed.contains(k); }), lstNew.end());
+    QStringList lstGone = QStringList(setAllowed.values());
+    lstGone.erase(std::remove_if(lstGone.begin(), lstGone.end(), [&](const QString& k) { return setFound.contains(k); }), lstGone.end());
+    lstNew.sort();
+    lstGone.sort();
+    INFO(szWhat, " 新违例（不在例外清单里，改代码）：\n", lstNew.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstNew.isEmpty());
+    INFO(szWhat, " 已消掉的例外（从清单里删掉这几条）：\n", lstGone.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstGone.isEmpty());
+}
+
+}   // namespace
+
+// 20260929 ZJH 规范审查 P1-3 ①：依赖方向。允许表按设计文档 §3（ui → adapter → vision → foundation）落到目录：
+//   00 底座什么都不依赖；01abi 只依赖底座；vision（01 / 02 / 03 / 05）里 01 可用 02 / 03 / 05，02 / 03 只用底座与 abi；
+//   04 通信只用底座与 abi；05 不依赖 04；界面 09 可用内核公共件（01 / 03）与 07 / 08，但**不直接包含 02 引擎、05 主从的头**
+//   （用户 09-29 裁定）；10 应用、11 宿主是组合根，不限（11 依赖 10 由 P2-b 抽组合根库解决）
+TEST_CASE("源码规则 规范审查 P1-3: 模块依赖按设计文档 §3 的方向（现有违例逐条列例外，消掉一条删一条）") {
+    const QVector<SrcFile> vecSrc = loadSources(false);
+    REQUIRE(vecSrc.size() > 500);   // 读到了整棵源码树
+    QHash<QString, QSet<QString>> mapHeaderMods;   // 头文件名 → 所在模块
+    for (const SrcFile& f : vecSrc) {
+        const QString strBase = f.strRel.section(QLatin1Char('/'), -1);
+        if (!strBase.endsWith(QStringLiteral(".cpp"))) mapHeaderMods[strBase].insert(moduleOf(f.strRel));
+    }
+    const QHash<QString, QSet<QString>> mapAllow = {
+        {QStringLiteral("00"), {}},
+        {QStringLiteral("01abi"), {QStringLiteral("00")}},
+        {QStringLiteral("01"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("02"), QStringLiteral("03"), QStringLiteral("05")}},
+        {QStringLiteral("02"), {QStringLiteral("00"), QStringLiteral("01abi")}},
+        {QStringLiteral("03"), {QStringLiteral("00"), QStringLiteral("01abi")}},
+        {QStringLiteral("04"), {QStringLiteral("00"), QStringLiteral("01abi")}},
+        {QStringLiteral("05"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01")}},
+        {QStringLiteral("07"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("02"), QStringLiteral("03"), QStringLiteral("05")}},
+        {QStringLiteral("08"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01")}},
+        {QStringLiteral("09"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("03"), QStringLiteral("07"), QStringLiteral("08")}},
+    };
+    static const QRegularExpression reInclude(QStringLiteral(R"re(^[ \t]*#[ \t]*include[ \t]*"([^"]+)")re"),
+                                              QRegularExpression::MultilineOption);
+    QSet<QString> setFound;   // 「文件|include 原文」
+    for (const SrcFile& f : vecSrc) {
+        const QString strMod = moduleOf(f.strRel);
+        if (strMod == QStringLiteral("10") || strMod == QStringLiteral("11")) continue;   // 组合根不限
+        for (auto it = reInclude.globalMatch(f.lexed.codeKeepStrings); it.hasNext();) {
+            const QString strInc = it.next().captured(1);
+            const auto itMods = mapHeaderMods.constFind(strInc.section(QLatin1Char('/'), -1));
+            if (itMods == mapHeaderMods.cend()) continue;   // 外部头（Qt / HALCON / 标准库）或生成文件
+            for (const QString& strTarget : *itMods) {
+                if (strTarget == strMod) continue;
+                bool bOk = false;
+                if (strMod.startsWith(QStringLiteral("06/"))) {
+                    // 20260929 ZJH 插件只许用底座、abi 与 06/00公共（设计文档 §3 tool 插件行）
+                    bOk = strTarget == QStringLiteral("00") || strTarget == QStringLiteral("01abi") || strTarget == QStringLiteral("06/00公共");
+                } else {
+                    bOk = mapAllow.value(strMod).contains(strTarget);
+                }
+                if (!bOk) setFound.insert(f.strRel + QLatin1Char('|') + strInc);
+            }
+        }
+    }
+    // 20260929 ZJH 现有违例（2026-09-29 审查时的全部）。消掉一条就从这里删一条
+    const QSet<QString> setAllowed = {
+        // 03 → 01：LogThrottle 在 01，被 03 包含，造成 01↔03 目录成环。下沉到 00 要改这两个相机头文件里的成员声明，
+        // 而设备线正在改相机文件——按用户 09-29 裁定（高冲突的重构等设备线合入 main 后再做）归入 P2-b
+        QStringLiteral("03相机/CameraSupervisor.h|LogThrottle.h"),
+        QStringLiteral("03相机/PluginCamera.h|LogThrottle.h"),
+        // 界面直读主从内部件（主从状态条 / 状态文字）——待经 07 适配层转一道
+        QStringLiteral("09界面/主从/LinkStatusStrip.h|LinkSession.h"),
+        QStringLiteral("09界面/主从/LinkStatusStrip.h|PartAggregator.h"),
+        QStringLiteral("09界面/主从/LinkStatusText.h|LinkSession.h"),
+        QStringLiteral("09界面/主从/LinkStatusText.h|PartAggregator.h"),
+        // 界面直读引擎：关于框读 HALCON 运行时与授权信息——待经 07 适配层转一道
+        QStringLiteral("09界面/运行画面/AboutInfo.cpp|HalconEngine.h"),
+    };
+    checkAgainstExceptions(setFound, setAllowed, "依赖方向");
+}
+
+// 20260929 ZJH 规范审查 P1-3 ②：插件的 CMakeLists 不许编别的插件的源文件（每个插件只依赖 abi 与 06/00公共）
+TEST_CASE("源码规则 规范审查 P1-3: 检测工具插件之间不互相编译源文件") {
+    const QString strTools = srcRoot() + QStringLiteral("/06检测工具");
+    REQUIRE(QDir(strTools).exists());
+    static const QRegularExpression reOther(QStringLiteral(R"re(\.\./([^/\s"]+)/)re"));
+    QSet<QString> setFound;   // 「插件 -> 被编进来的插件」
+    const QStringList lstDirs = QDir(strTools).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& strDir : lstDirs) {
+        QFile f(strTools + QLatin1Char('/') + strDir + QStringLiteral("/CMakeLists.txt"));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString strText = QString::fromUtf8(f.readAll());
+        for (auto it = reOther.globalMatch(strText); it.hasNext();) {
+            const QString strOther = it.next().captured(1);
+            if (strOther != strDir && strOther != QStringLiteral("00公共")) setFound.insert(strDir + QStringLiteral(" -> ") + strOther);
+        }
+    }
+    // 20260929 ZJH 规范审查 P2-a：唯一一条存量（PLC 写编了 PLC 读的参数类源文件）已随编解码挪进 06/00公共 消掉，清单清空
+    const QSet<QString> setAllowed;
+    checkAgainstExceptions(setFound, setAllowed, "插件互相编译");
+}
+
+// 20260929 ZJH 规范审查 P1-3 ③：界面层（07 / 08 / 09）只有 HALCON 视图本身直接调 HALCON 绘图算子（设计文档 §3）。
+// 扫的是剥掉注释与字符串之后的代码（ViewGeometry 的注释里提到 SetColor 不算）
+TEST_CASE("源码规则 规范审查 P1-3: 界面层只有 HalconView 直接调 HALCON 绘图算子") {
+    const QVector<SrcFile> vecSrc = loadSources(false);
+    static const QRegularExpression reDraw(QStringLiteral(
+        R"re(\b(DispObj|DispImage|DispColor|DispRegion|DispXld|DispCross|DispLine|DispCircle|DispEllipse|DispRectangle1|DispRectangle2|DispArrow|DispText|DispPolygon|SetColor|SetColored|SetDraw|SetLineWidth|SetLineStyle|SetPart|ClearWindow|FlushBuffer|OpenWindow|SetWindowParam|DumpWindowImage|SetDisplayFont|SetTposition|WriteString)\s*\()re"));
+    QSet<QString> setFound;   // 调了绘图算子的界面层文件
+    for (const SrcFile& f : vecSrc) {
+        const QString strMod = moduleOf(f.strRel);
+        if (strMod != QStringLiteral("07") && strMod != QStringLiteral("08") && strMod != QStringLiteral("09")) continue;
+        if (reDraw.match(f.lexed.codeNoStrings).hasMatch()) setFound.insert(f.strRel);
+    }
+    const QSet<QString> setAllowed = {
+        QStringLiteral("09界面/运行画面/HalconView.cpp"),   // HALCON 视图本身（HWindow 的唯一持有者）
+    };
+    checkAgainstExceptions(setFound, setAllowed, "界面层 HALCON 绘图");
+}
+
+// 20260929 ZJH 规范审查 P1-4：注释里不写本项目文件的行号。审查逐条核过：64 处「文件:行号」里 31 处已指错（代码一增删就漂），
+// P1-4 已全部改成引用符号名。外部头（HALCON / Qt）的行号版本固定，不在此列
+TEST_CASE("源码规则 规范审查 P1-4: 注释里不写本项目文件的「文件:行号」（改引符号名）") {
+    const QVector<SrcFile> vecSrc = loadSources(true);
+    QSet<QString> setNames;   // 本项目全部源文件名
+    for (const SrcFile& f : vecSrc) setNames.insert(f.strRel.section(QLatin1Char('/'), -1));
+    static const QRegularExpression reRef(QStringLiteral(
+        R"re(([A-Za-z0-9_\x{4e00}-\x{9fff}]+\.(?:cpp|h|hpp|inl))\s*(?:[:：]\s*\d+|第\s*\d+\s*行))re"));
+    QStringList lstHits;   // 「文件:行 引用原文」
+    for (const SrcFile& f : vecSrc) {
+        for (auto it = reRef.globalMatch(f.lexed.commentsOnly); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            if (!setNames.contains(m.captured(1))) continue;   // 外部头文件：不管
+            lstHits << QStringLiteral("%1:%2  %3").arg(f.strRel).arg(lineAt(f.lexed.commentsOnly, m.capturedStart())).arg(m.captured(0));
+        }
+    }
+    lstHits.sort();
+    INFO("注释里的本项目文件行号引用（改成引用符号名）：\n", lstHits.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstHits.isEmpty());
+}

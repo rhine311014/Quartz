@@ -113,7 +113,7 @@ abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {
         }
         return abi::ToolStatus::Failed;
     } catch (...) {
-        // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool.h:23 原话）
+        // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool::run 声明处原话）
         ctx.strError = QStringLiteral("景深融合失败：未知异常");
         return abi::ToolStatus::Failed;
     }

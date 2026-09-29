@@ -137,7 +137,7 @@ signals:
     void regionSessionFinished(const QString& strKindLabel);
 
 private:
-    void refreshRegionOverlay();   // 按 m_session.accumulated() 刷新视图的编辑区域叠加
+    void refreshRegionOverlay();   // 按 m_session.tryAccumulated() 刷新视图的编辑区域叠加（算不出来只提示，不抛）
     void enterRoiUi();             // 冻结画面、亮出确定/取消、锁宿主界面、禁冻结键
     void finishRoiUi();            // 上面每一步的逆操作；beginRoiEdit 同步失败那条路径也会走到，必须幂等
     void unfreezeAfterRoi();       // 只解本流程加的那一次冻结（m_bRoiAutoFroze），用户自己按下的不替他解

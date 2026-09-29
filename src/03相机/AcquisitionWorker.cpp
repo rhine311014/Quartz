@@ -24,7 +24,7 @@ void AcquisitionWorker::onStarted() {
         // 20260904 ZJH 一次性排空而不是每个定时器周期只处理一帧：1ms 定时器周期是“多久检查一次有没有新帧”的
         // 轮询间隔，不是帧率上限——如果只处理一帧就等下一轮 timeout，相当于把帧率钳死在 1000 fps，
         // 攒了几帧就应该一次性都交出去。
-        // 20260904 ZJH stopRequested() 守卫是 Task 5 评审 C1 的修复（WorkerHost.h:16 的既有契约：循环体里要
+        // 20260904 ZJH stopRequested() 守卫是 Task 5 评审 C1 的修复（WorkerHost.h 里 WorkerBase 类注释的既有契约：循环体里要
         // 定期查 stopRequested() 及时退出）：处理器吞吐低于相机帧率时 SPSC 可能连续非空，不加这条，这个 while
         // 会一直不返回 exec()，WorkerHost::stop() 排队的 onStopping/quit 永远派发不到，3 秒后被 TerminateThread
         // 强杀——杀在 popRaw() 中间是槽已清、m_nRead 已推进但块没归还，永久漏出；杀在 m_handler(raw) 里可能正
