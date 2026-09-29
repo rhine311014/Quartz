@@ -406,7 +406,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
         m_bModelReady = false;   // 20260905 ZJH 模型状态不明就重建
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

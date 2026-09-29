@@ -114,11 +114,15 @@ abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {
             || strMsg.contains(QStringLiteral("linear"), Qt::CaseInsensitive)) {
             ctx.strError = QStringLiteral("光向共面，解不出法线：四个光不能摆成一条线，方位角要绕着工件分开"
                                           "（例如 0/90/180/270）。HALCON 原话：%1").arg(strMsg);
-        } else if (strMsg.contains(QStringLiteral("license"), Qt::CaseInsensitive)) {
-            ctx.strError = QStringLiteral("光度立体需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。"
-                                          "HALCON 原话：%1").arg(strMsg);
+        } else if (isHalconLicenseError(e)) {
+            // 20260929 ZJH 讲义精读 P3：按错误码判，不在原文里找 "license"（措辞随版本、随语言设置会变）。
+            // #2006 才是「这个算子不在授权里」；其余授权码（过期、找不到授权、服务器连不上）另说
+            ctx.strError = (e.ErrorCode() == kErrNoLicenseForOperator)
+                ? QStringLiteral("光度立体需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1").arg(strMsg)
+                : QStringLiteral("HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2")
+                      .arg(static_cast<int>(e.ErrorCode())).arg(strMsg);
         } else {
-            ctx.strError = QStringLiteral("光度立体失败：%1").arg(strMsg);
+            ctx.strError = QStringLiteral("光度立体失败：%1").arg(halconErrorText(e));   // 20260929 ZJH 带上出错的算子名
         }
         return abi::ToolStatus::Failed;
     } catch (...) {

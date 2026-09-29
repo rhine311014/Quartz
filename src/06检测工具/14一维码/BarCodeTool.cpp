@@ -287,7 +287,7 @@ abi::ToolStatus BarCodeTool::run(abi::ToolContext& ctx) {
     } catch (HalconCpp::HException& e) {
         m_bModelReady = false;   // 20260905 ZJH 模型状态不明就重建
         m_bParamsSent = false;   // 20260912 ZJH A3-T2：句柄要重建，参数自然也要重发
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

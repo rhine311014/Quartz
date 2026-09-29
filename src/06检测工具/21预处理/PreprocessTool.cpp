@@ -172,7 +172,7 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
     } catch (HalconCpp::HException& e) {
         // 20260913 ZJH 帧平均的累加器状态不明就作废（异常可能发生在累加与取回之间），下一轮重新攒
         resetAccumulator();
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

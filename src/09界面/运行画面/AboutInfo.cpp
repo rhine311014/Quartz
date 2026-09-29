@@ -2,6 +2,7 @@
 #include "AboutInfo.h"
 #include "BuildInfo.h"     // configure 生成
 #include "Foundation.h"    // versionString()
+#include "HalconEngine.h"  // 20260929 ZJH runtimeInfo / licenseText（讲义精读 P3）
 #include "Paths.h"
 
 #include <HalconCpp.h>
@@ -17,12 +18,14 @@ AboutInfo collectAboutInfo() {
     info.strBuildDate = QStringLiteral(QUARTZ_BUILD_DATE);
     info.strQt = QString::fromLatin1(qVersion());
     // 20260915 ZJH HALCON 版本：HSystem::GetSystem("version")。HALCON 没装好时抛异常——关于框不能因为它打不开
-    try {
-        const HalconCpp::HTuple ht = HalconCpp::HSystem::GetSystem(HalconCpp::HTuple("version"));
-        info.strHalcon = ht.Length() > 0 ? QString::fromUtf8(ht[0].S().Text()) : QStringLiteral("（未取到）");
-    } catch (...) {
-        info.strHalcon = QStringLiteral("（未取到）");
-    }
+    // 20260929 ZJH 讲义精读 P3：改走 HalconEngine::runtimeInfo（每一项各自 try、不抛），顺带带出文件版本、XL、授权与库路径
+    const vision::HalconRuntimeInfo rt = vision::HalconEngine::runtimeInfo();
+    info.strHalcon = rt.strVersion.isEmpty()
+        ? QStringLiteral("（未取到）")
+        : QStringLiteral("%1（文件版本 %2，%3）").arg(rt.strVersion, rt.strFileVersion,
+                                                     rt.bXl ? QStringLiteral("XL 版") : QStringLiteral("标准版"));
+    info.strHalconLicense = vision::HalconEngine::licenseText(rt);
+    info.strHalconLibrary = rt.strLibrary.isEmpty() ? QStringLiteral("（未取到）") : rt.strLibrary;
     info.strLicense = QStringLiteral("未启用（开发版，许可模块见 M8-T5）");
     info.strRoot = foundation::Paths::root();
     return info;
@@ -38,6 +41,8 @@ QString aboutText(const AboutInfo& info) {
     lst << QStringLiteral("构建：%1 · %2").arg(info.strGitHash, info.strBuildDate);
     lst << QStringLiteral("Qt：%1").arg(info.strQt);
     lst << QStringLiteral("HALCON：%1").arg(info.strHalcon);
+    lst << QStringLiteral("HALCON 授权：%1").arg(info.strHalconLicense);   // 20260929 ZJH 讲义精读 P3
+    lst << QStringLiteral("HALCON 库：%1").arg(info.strHalconLibrary);     // 20260929 ZJH 讲义精读 P3
     lst << QStringLiteral("许可：%1").arg(info.strLicense);
     lst << QStringLiteral("根目录：%1").arg(info.strRoot);
     return lst.join(QLatin1Char('\n'));

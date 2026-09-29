@@ -214,6 +214,33 @@ TEST_CASE("划痕 讲义精读 P2: ScopedOperatorTimeout 设了就生效、出�
     CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(250) == 250);
 }
 
+// 20260929 ZJH 讲义精读 P3：ToolHelpers 的两个错误小助手（30 个算子的 catch 都改用它，这里钉住行为）
+TEST_CASE("ToolHelpers 讲义精读 P3: halconErrorText 在原文后补出错的算子名；授权错按码判") {
+    // 20260929 ZJH 真触发一次 HALCON 错：负尺寸建图，出错的算子是 gen_image_const
+    QString strText;   // 转出来的文本
+    int nCode = 0;     // 原始错误码
+    try {
+        HImage img;
+        img.GenImageConst("byte", -1, -1);
+    } catch (HException& e) {
+        strText = quartz::tools::halconErrorText(e);
+        nCode = static_cast<int>(e.ErrorCode());
+        CHECK_FALSE(quartz::tools::isHalconLicenseError(e));   // 参数错不是授权错
+    }
+    INFO("转出来：", strText.toStdString());
+    REQUIRE(nCode != 0);
+    CHECK(strText.contains(QString::number(nCode)));             // 原文里的错误码还在
+    CHECK(strText.contains(QStringLiteral("gen_image_const")));  // 补上的算子名
+    // 20260929 ZJH 授权族：#2006「这个算子不在授权里」、#2042 过期都算；#2000–2002（参数 / 初始化）不算
+    CHECK(quartz::tools::isHalconLicenseError(HException("photometric_stereo", quartz::tools::kErrNoLicenseForOperator)));
+    CHECK(quartz::tools::isHalconLicenseError(HException("depth_from_focus", 2042)));
+    CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 2000)));
+    CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 9400)));
+    // 20260929 ZJH 没有算子名时原样返回（不补一个空括号）
+    const HException eNoProc("", "plain message", 1234);
+    CHECK_FALSE(quartz::tools::halconErrorText(eNoProc).contains(QStringLiteral("算子")));
+}
+
 TEST_CASE("划痕 讲义精读 P2: 提线超时判 NG 并写明原因——不是 Failed，也不是「0 条」合格") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadSl(registry);

@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include <HVersNum.h>
 #include <QByteArray>
+#include <QStringList>   // 20260929 ZJH licenseText / 模块表拼接
 #include <atomic>
 
 namespace quartz::vision {
@@ -43,7 +44,121 @@ bool HalconEngine::init(QString* pErr) {
     g_bInitialized.store(true);
     QZ_LOGI("HalconEngine", QStringLiteral("HALCON %1 ready（临时内存缓存 %2）")
                                 .arg(versionString(), memCachePolicyName(memCachePolicy())));
+    // 20260929 ZJH 讲义精读 P3：启动时把「实际加载的库 + 授权」落一行日志，快到期再落一条 WARN。
+    // 混装 XL / 非 XL、PATH 上抓到旧库、授权临期，都是停线之前唯一能提前看见的地方
+    const HalconRuntimeInfo info = runtimeInfo();
+    QZ_LOGI("HalconEngine", runtimeSummary(info));
+    if (!info.bLicenseValid) {
+        QZ_LOGW("HalconEngine", QStringLiteral("HALCON 授权无效（current_license_info = invalid）：算子会报 20xx 授权错"));
+    } else if (info.strExpiry != QLatin1String("permanent") && info.nDaysToExpiry >= 0 && info.nDaysToExpiry <= kLicenseWarnDays) {
+        QZ_LOGW("HalconEngine", QStringLiteral("HALCON 授权 %1 天后到期（%2）：到期后所有算子报 #2042「Feature has expired」，产线会整条停——提前续期")
+                                    .arg(info.nDaysToExpiry).arg(info.strExpiry));
+    }
     return true;
+}
+
+namespace {
+// 20260929 ZJH 元组元素按类型转字符串。HALCON 出参元组的元素各自带类型（同一个键在不同版本可能给数也可能给串），
+// 所以按 Type() 分派，不假设是字符串。HTupleElement 没有 ToString，数值自己格式化
+QString elemToString(const HalconCpp::HTupleElement& e) {
+    switch (e.Type()) {
+        case HalconCpp::eElementTypeString: return QString::fromUtf8(e.S().Text());
+        case HalconCpp::eElementTypeLong:   return QString::number(static_cast<qlonglong>(e.L()));
+        case HalconCpp::eElementTypeDouble: return QString::number(e.D(), 'g', 12);
+        default:                            return QString();  // 句柄等：这里用不到
+    }
+}
+
+// 20260929 ZJH get_system 取一项转字符串；取不到（旧版本没有这个键、授权异常）返回空串，不抛
+QString systemString(const char* szKey) {
+    try {
+        const HalconCpp::HTuple ht = HalconCpp::HSystem::GetSystem(HalconCpp::HTuple(szKey));
+        return ht.Length() > 0 ? elemToString(ht[0]) : QString();  // 取第一元；没有值按空
+    } catch (HalconCpp::HException&) {
+        return QString();  // 取不到按空
+    }
+}
+}   // namespace
+
+int HalconEngine::daysToExpiry(const QString& strExpiry, const QDate& today) {
+    const QString s = strExpiry.trimmed();
+    if (s.isEmpty() || s.compare(QLatin1String("permanent"), Qt::CaseInsensitive) == 0) return -1;  // 永久或没有
+    // 20260929 ZJH ISO 8601：可能只有日期，也可能带时间——取前 10 位按日期解析，两种写法都吃
+    const QDate d = QDate::fromString(s.left(10), Qt::ISODate);
+    if (!d.isValid() || !today.isValid()) return -1;  // 解析不了
+    return static_cast<int>(today.daysTo(d));  // 到期日在今天之后为正、已过期为负
+}
+
+HalconRuntimeInfo HalconEngine::runtimeInfo() {
+    HalconRuntimeInfo info;
+    info.strVersion = systemString("version");
+    info.strFileVersion = systemString("file_version");
+    info.strLibrary = systemString("library_fullname");
+    info.bXl = (systemString("halcon_xl") == QLatin1String("true"));
+    info.strEdition = systemString("licensed_product_edition");
+    try {
+        // 20260929 ZJH current_license_info：授权无效时只有一个元素 'invalid'；否则按文档顺序
+        // [0] 授权文件 [1] 类型 [2] 最高版本 [3] 到期日 [4] 模块 [5] 并发数 [6] 会话数 [7] 主机号 [8] 标志 [9] 附注
+        const HalconCpp::HTuple ht = HalconCpp::HSystem::GetSystem(HalconCpp::HTuple("current_license_info"));
+        auto at = [&ht](Hlong i) {
+            // 20260929 ZJH 越界按空串（文档：某项取不到时本来就返回空串）
+            return i < ht.Length() ? elemToString(ht[i]) : QString();
+        };
+        info.bLicenseValid = !(ht.Length() == 1 && at(0) == QLatin1String("invalid")) && ht.Length() > 1;
+        if (info.bLicenseValid) {
+            info.strLicenseType = at(1);
+            info.strLicensedVersion = at(2);
+            info.strExpiry = at(3);
+            info.strModules = at(4);
+            info.strHostId = at(7);
+            info.nDaysToExpiry = daysToExpiry(info.strExpiry, QDate::currentDate());
+        }
+        // 20260929 ZJH 本机开发授权实测：current_license_info 的「最高版本」「模块」两格是空的（模块那格 hrun 里读出来
+        // 甚至是乱码），文档也说取不到时给空串。空了就改用专门的键再问一次；仍然没有就留空，由摘要写「未取到」
+        if (info.bLicenseValid && info.strLicensedVersion.isEmpty()) info.strLicensedVersion = systemString("licensed_version");
+        if (info.bLicenseValid && info.strModules.isEmpty()) {
+            try {
+                const HalconCpp::HTuple htMods = HalconCpp::HSystem::GetSystem(HalconCpp::HTuple("licensed_modules"));
+                QStringList lstMods;  // 逐个模块名
+                // 20260929 ZJH 这个键给的是**逐个元素**的模块表，拼成与 current_license_info 同一种写法
+                for (Hlong i = 0; i < htMods.Length(); ++i) lstMods << elemToString(htMods[i]);
+                info.strModules = lstMods.join(QStringLiteral(" | "));
+            } catch (HalconCpp::HException&) {
+                // 20260929 ZJH 取不到就留空
+            }
+        }
+    } catch (HalconCpp::HException&) {
+        info.bLicenseValid = false;  // 连查都查不了：按无效报
+    }
+    return info;
+}
+
+QString HalconEngine::licenseText(const HalconRuntimeInfo& info) {
+    if (!info.bLicenseValid) return QStringLiteral("授权无效");  // 20260929 ZJH 查不到或 invalid
+    // 20260929 ZJH 到期那一段：永久 / 剩几天 / 已过期（或解析不了）三种说法
+    QString strExpiry;
+    if (info.strExpiry.compare(QLatin1String("permanent"), Qt::CaseInsensitive) == 0) {
+        strExpiry = QStringLiteral("永久授权");
+    } else if (info.nDaysToExpiry >= 0) {
+        strExpiry = QStringLiteral("%1 到期（还剩 %2 天）").arg(info.strExpiry).arg(info.nDaysToExpiry);
+    } else {
+        strExpiry = QStringLiteral("到期日 %1").arg(info.strExpiry.isEmpty() ? QStringLiteral("未知") : info.strExpiry);
+    }
+    // 20260929 ZJH 取不到的格子不写（本机开发授权的「最高版本」就是空的，写出来成了「最高  ·」）
+    QStringList lstParts;
+    if (!info.strLicenseType.isEmpty()) lstParts << info.strLicenseType;
+    if (!info.strLicensedVersion.isEmpty()) lstParts << QStringLiteral("最高 %1").arg(info.strLicensedVersion);
+    lstParts << strExpiry;
+    return lstParts.join(QStringLiteral(" · "));  // 交回授权那一段
+}
+
+QString HalconEngine::runtimeSummary(const HalconRuntimeInfo& info) {
+    return QStringLiteral("HALCON %1（文件版本 %2，%3%4）库 %5；授权 %6；模块 %7")
+        .arg(info.strVersion, info.strFileVersion, info.bXl ? QStringLiteral("XL 版") : QStringLiteral("标准版"),
+             info.strEdition.isEmpty() ? QString() : QStringLiteral("，%1").arg(info.strEdition),
+             info.strLibrary.isEmpty() ? QStringLiteral("（未取到）") : info.strLibrary,
+             licenseText(info),
+             info.strModules.isEmpty() ? QStringLiteral("（未取到）") : info.strModules);  // 交回一行摘要
 }
 
 bool HalconEngine::isInitialized() { return g_bInitialized.load(); }

@@ -2,6 +2,23 @@
 
 ## [2026-09-29]
 
+### 12:45 - 讲义精读 P3：HALCON 运行时与授权可见
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/09界面/运行画面/AboutInfo.h`, `src/09界面/运行画面/AboutInfo.cpp`,
+  `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/40光度立体/PhotometricTool.cpp`, `src/06检测工具/41景深融合/EdofTool.cpp`,
+  `src/06检测工具/**/…Tool.cpp`（30 个算子的 catch 一行替换，含 `00模板/TemplateTool.cpp` 补 include），
+  `src/tests/TestHalconMemCache.cpp`, `src/tests/TestAboutInfo.cpp`, `src/tests/TestScratchLines.cpp`
+- **修改类型**: 修改（可观测性 + 加固）
+- **修改内容**: 讲义精读 P3，逐项对 get_system 文档核过：
+  ① HalconEngine 新增 runtimeInfo / runtimeSummary / licenseText / daysToExpiry：运行时读 version、file_version、library_fullname、halcon_xl、
+  current_license_info（授权文件 / 类型 / 最高版本 / 到期 / 模块 / 主机号，文档顺序）。init 时落一行「实际加载的库 + 授权」日志，
+  离到期 ≤ 30 天落 WARN（到期后全部算子报 #2042、产线整条停，此前无处提前看见）。本机实测：halconxl.dll、XL、development、permanent；
+  开发授权的「最高版本」「模块」两格是空的（hrun 里模块那格甚至是乱码），改用 licensed_version / licensed_modules 兜底、仍空就不写空格子；
+  ② 关于框新增「HALCON 授权」「HALCON 库」两行（与 Quartz 自己的「许可」分开），正文六行变八行；
+  ③ 光度立体 / 景深融合的授权判定由「原文里找 license」改成按错误码（#2006 算子不在授权里 → 3D Metrology 模块；2003–2099 其余授权码另说）；
+  ④ ToolHelpers 新增 halconErrorText：原文（自带 #码）后补出错的算子名（HException::ProcName）——30 个算子 catch 里转贴原文的那一行
+  脚本逐字替换（其余措辞不动），一个节点里七八个算子时终于看得出是哪一步错的
+- **关联功能**: HALCON 引擎 / 关于框 / 06 检测工具 / 讲义精读优化 P3
+
 ### 12:31 - 讲义精读 P2：节点加固
 - **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/10斑点/BlobParams.cpp`,
   `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrParams.h`,

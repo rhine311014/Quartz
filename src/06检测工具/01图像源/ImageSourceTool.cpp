@@ -163,7 +163,7 @@ abi::ToolStatus ImageSourceTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("height"), {static_cast<qlonglong>(img.Height())});
         table.setScalar(ctx.strNode, QStringLiteral("sourceFile"), {strSourceFile});   // 20260908 ZJH 相机来源为空串
     } catch (HalconCpp::HException& e) {
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {true});

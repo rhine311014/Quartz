@@ -1525,7 +1525,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
                                .arg(m_params.minScore(), 0, 'f', 2);
             return abi::ToolStatus::Ok;
         }
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

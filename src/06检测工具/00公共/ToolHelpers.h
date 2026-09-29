@@ -321,4 +321,23 @@ private:
     std::string m_strOperator;  // 算子名，析构时按它清
 };
 
+// ============================================================================
+// 20260929 ZJH 讲义精读 P3：HALCON 错误给现场看的文本
+// ============================================================================
+// ErrorMessage() 原文自带错误码（「HALCON error #1302: Wrong value of control parameter 2」），但**不带算子名**——
+// 一个节点里调了七八个算子，看不出是哪一步错的。补上 HException::ProcName()（出错的算子）
+inline QString halconErrorText(const HalconCpp::HException& e) {
+    const QString strMsg = QString::fromUtf8(e.ErrorMessage().Text());  // 原文（含 #错误码）
+    const QString strProc = QString::fromUtf8(e.ProcName().Text());     // 出错的算子，可能为空
+    return strProc.isEmpty() ? strMsg : QStringLiteral("%1（算子 %2）").arg(strMsg, strProc);  // 交回带算子名的一句
+}
+
+// 20260929 ZJH 授权族错误码（HErrorDef.h 的 H_ERR_LIC_*：2003–2091；2000–2002 是参数 / 初始化错，不算）。
+// 按码判而不是在原文里找 "license" 这个词：原文措辞随版本、随 'language' 设置会变，码不会
+constexpr Herror kErrNoLicenseForOperator = 2006;   // H_ERR_LIC_NO_LIC_OPER「No license for this operator」
+inline bool isHalconLicenseError(const HalconCpp::HException& e) {
+    const Herror nCode = e.ErrorCode();  // 错误码
+    return nCode >= 2003 && nCode <= 2099;  // 授权族
+}
+
 }   // namespace quartz::tools

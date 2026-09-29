@@ -9,6 +9,7 @@
 //      因为每线程的缓存是线程起来后才建的，事后再改收不回已经缓起来的那部分。
 #include "HalconEngine.h"
 #include <doctest/doctest.h>
+#include <QDate>
 #include <QString>
 
 using namespace quartz::vision;
@@ -58,4 +59,44 @@ TEST_CASE("HALCON 内存缓存 ③: 策略名能进日志与报文") {
     CHECK(HalconEngine::memCachePolicyName(Policy::Exclusive) == QStringLiteral("exclusive"));
     CHECK(HalconEngine::memCachePolicyName(Policy::Shared) == QStringLiteral("shared"));
     CHECK(HalconEngine::memCachePolicyName(Policy::Idle) == QStringLiteral("idle"));
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P3：运行时库与授权信息（get_system）
+// ============================================================================
+TEST_CASE("HalconEngine 讲义精读 P3: 到期天数——ISO 日期 / 带时间 / 永久 / 过期 / 乱写") {
+    const QDate today(2026, 9, 29);
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("2026-10-29"), today) == 30);
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("2026-09-29"), today) == 0);                 // 今天到期
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("2026-10-01T23:59:59"), today) == 2);        // 带时间也吃
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("2026-09-19"), today) == -10);               // 已过期为负
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("permanent"), today) == -1);                 // 永久：不适用
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("PERMANENT"), today) == -1);
+    CHECK(HalconEngine::daysToExpiry(QString(), today) == -1);
+    CHECK(HalconEngine::daysToExpiry(QStringLiteral("not-a-date"), today) == -1);
+}
+
+TEST_CASE("HalconEngine 讲义精读 P3: 本机运行时信息读得到——版本、库路径、授权有效，摘要一行说全") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const HalconRuntimeInfo info = HalconEngine::runtimeInfo();
+    INFO(HalconEngine::runtimeSummary(info).toStdString());
+    CHECK(info.strVersion.startsWith(QStringLiteral("26.")));   // 本机是 26.05
+    CHECK_FALSE(info.strFileVersion.isEmpty());
+    CHECK(info.strLibrary.contains(QStringLiteral("halcon"), Qt::CaseInsensitive));   // 实际加载的库
+    CHECK(info.bXl);                                              // 本工程定义了 HC_LARGE_IMAGES，链的是 XL 版
+    CHECK(info.bLicenseValid);                                    // 本机能跑全量用例，授权必然有效
+    CHECK_FALSE(info.strExpiry.isEmpty());                        // 到期日或 permanent，总有一个
+    // 20260929 ZJH 模块 / 最高版本**不断言非空**：本机开发授权实测这两格就是空的（文档：取不到给空串），
+    // 换成运行时授权才有。只钉「空的时候摘要写未取到、授权段落不留空格子」
+    CHECK_FALSE(HalconEngine::licenseText(info).contains(QStringLiteral("最高  ")));
+    // 20260929 ZJH 摘要与授权段落里该有的词
+    const QString strSummary = HalconEngine::runtimeSummary(info);
+    CHECK(strSummary.contains(info.strVersion));
+    CHECK(strSummary.contains(info.strLibrary));
+    CHECK(strSummary.contains(QStringLiteral("XL 版")));
+    const QString strLic = HalconEngine::licenseText(info);
+    CHECK_FALSE(strLic.contains(QStringLiteral("授权无效")));
+    // 20260929 ZJH 无效授权的措辞（手造一份，不依赖本机状态）
+    HalconRuntimeInfo bad;
+    CHECK(HalconEngine::licenseText(bad) == QStringLiteral("授权无效"));
 }
