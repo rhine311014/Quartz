@@ -134,6 +134,12 @@ TEST_CASE("编码板标定 ①②: 多姿态合成图上整条链打通") {
     CHECK(calib.nonlinear());
     CHECK(calib.plate().strCameraType == QStringLiteral("area_scan_division"));
     CHECK(calib.plate().strPlateDescr.contains(QStringLiteral("编码棋盘格")));
+    // 20260929 ZJH 采图门槛：编码板带回板型、张数按六边形板提示，逐图不量（观测是
+    // set_calib_data_observ_points 写的，没有标志点轮廓；量了也会抛，不能让它拖垮整份报告）
+    CHECK(rep.quality.bValid);
+    CHECK(rep.quality.eBoard == CalibBoardKind::CodedChecker);
+    CHECK(rep.quality.nRecommendedPoses == 6);
+    CHECK(rep.quality.vecImages.isEmpty());
     REQUIRE(rep.residual.valid());
 
     // ------------------------------------------------------------------
@@ -165,4 +171,108 @@ TEST_CASE("编码板标定 ①②: 多姿态合成图上整条链打通") {
     REQUIRE_MESSAGE(chk.bOk, chk.strError.toStdString());
     INFO("量 10 格（10.000 mm）实测 ", chk.dMeasuredMm, " mm，偏差 ", chk.dDeviationMm * 1000.0, " µm");
     CHECK(std::fabs(chk.dDeviationMm) < 1.0);   // 见上：结构判据，不是精度判据
+}
+
+// ============================================================================
+// ④ 20260929 ZJH 讲义精读优化 P1 段 1（TDD）：物方远心型号下编码板标定整条链不许挂在「初始位姿」上
+// ============================================================================
+// vector_to_pose 的方法按相机族分两套（26.05 文档的方法表）：透视用 'planar_analytic' 等，远心用 'telecentric_planar' 等。
+// 此前 solveCodedBoard 给每张图算初始位姿时写死 'planar_analytic'——物方远心的 6 个型号（telecentric_* /
+// tilt_object_side_telecentric_* / tilt_bilateral_telecentric_*）一律抛 1307「Wrong value of control parameter 7」，
+// 整个标定被 catch 判失败。「area_scan_telecentric_division」排在向导下拉框第 3 位，选它就标不出来。
+// 本用例钉「不再死在 1307 上」，普通远心还要整条链解通：合成图是透视扭出来的（见文件头），
+// 远心模型拟它未必好——精度不在这里判
+TEST_CASE("编码板标定 ④: 物方远心型号的初始位姿不再报 1307") {
+    const HImage hoSrc = loadBoard();
+    QVector<HImage> vec;
+    vec.push_back(hoSrc);
+    vec.push_back(warpPose(hoSrc, 0.06, 0.00, 0.00));
+    vec.push_back(warpPose(hoSrc, 0.00, 0.06, 0.00));
+    vec.push_back(warpPose(hoSrc, 0.04, 0.00, 0.03));
+    for (const char* szType : {"area_scan_telecentric_division", "area_scan_tilt_object_side_telecentric_division"}) {
+        CalibCodedBoardInput in = makeInput(vec);
+        in.setup.strCameraType = QString::fromLatin1(szType);
+        in.setup.dMagnification = 0.3;           // 1 mm 格子拍到约 52 px、像元 3.45 µm ⇒ 放大倍率约 0.18；给个同量级的起始值
+        CalibTable calib;
+        const CalibSolveReport rep = CalibSolver::solveCodedBoard(in, &calib);
+        INFO(std::string(szType), "：bOk=", rep.bOk, " 错误=", rep.strError.toStdString());
+        // 修复前：strError 里是「HALCON error #1307: Wrong value of control parameter 7」（VectorToPose 的 Method）
+        CHECK_FALSE(rep.strError.contains(QStringLiteral("1307")));
+        CHECK_FALSE(rep.strError.contains(QStringLiteral("control parameter 7")));
+        // 20260929 ZJH 普通物方远心要**整条链解通**、型号原样写回标定表。实测重投影 13.5 px、回算 RMS 9.2 px——
+        // 合成图是透视形变扭出来的（见文件头），远心模型本就解释不了，所以只验链路不验精度。
+        // 倾斜物方远心在这套自相矛盾的数据上发散（实测重投影 629 px），那是数据的事，不是 Method 的事，
+        // 故对它只验「不再报 1307」。Method 分档本身的精确验证在 TestCalibSolver ①b（无噪声点，重投影 < 0.01 px）
+        if (QLatin1String(szType) == QLatin1String("area_scan_telecentric_division")) {
+            CHECK(rep.bOk);
+            CHECK(calib.plate().strCameraType == QLatin1String(szType));
+        } else {
+            // 20260929 ZJH 段 4：倾斜那一型在这套数据上发散（重投影 629 px），报错要点明「发散」并带上重投影，
+            // 不能再是原来那句看不出病因的「整幅图上只有 0 个点映射成功」
+            CHECK_FALSE(rep.bOk);
+            CHECK(rep.strError.contains(QStringLiteral("多半是发散")));
+            CHECK(rep.strError.contains(QStringLiteral("重投影")));
+            CHECK_FALSE(calib.hasScale());  // 失败不留半套标定
+        }
+    }
+}
+
+// ============================================================================
+// ⑤ 20260929 ZJH 讲义精读优化 P1 段 2：编码板那条路的测量面高度补偿
+// ============================================================================
+// 与 TestCalibSolver ⑤c 同一套判据，单独再钉一遍编码板，原因有二：
+//   · 两条路各有一段「残差 + 写表」代码，接线错了互不牵连；
+//   · 编码板的 x/y 方向由板上印的码决定，**z 轴可能朝相机**（HALCON 自家板一律朝板里）。
+//     liftPlanePose 按位姿自己判朝向，这里用真标定验它在另一种约定下也朝镜头挪。
+// 合成图不自洽不影响本条：比的是**同一套内参**下两个平行平面的量值之比，与标定准不准无关
+TEST_CASE("编码板标定 ⑤: 板厚 / 工件高——残差不变、量出的长度按距离精确缩放") {
+    const HImage hoSrc = loadBoard();
+    QVector<HImage> vec;
+    vec.push_back(hoSrc);
+    vec.push_back(warpPose(hoSrc, 0.06, 0.00, 0.00));
+    vec.push_back(warpPose(hoSrc, 0.00, 0.06, 0.00));
+    vec.push_back(warpPose(hoSrc, 0.04, 0.00, 0.03));
+    vec.push_back(warpPose(hoSrc, 0.00, 0.04, -0.03));
+
+    CalibTable calib0;  // 板面那一层
+    const CalibSolveReport rep0 = CalibSolver::solveCodedBoard(makeInput(vec), &calib0);
+    REQUIRE_MESSAGE(rep0.bOk, rep0.strError.toStdString());
+
+    CalibCodedBoardInput inLift = makeInput(vec);
+    inLift.dPlateThicknessMm = 1.0;  // 板厚 1 mm
+    inLift.dPartHeightMm = 4.0;      // 工件被测面高 4 mm ⇒ 比板面高 3 mm
+    CalibTable calibLift;  // 测量面那一层
+    const CalibSolveReport repLift = CalibSolver::solveCodedBoard(inLift, &calibLift);
+    REQUIRE_MESSAGE(repLift.bOk, repLift.strError.toStdString());
+
+    // 20260929 ZJH 残差都在板面上回算，必须一样
+    CHECK(repLift.residual.nCount == rep0.residual.nCount);
+    CHECK(repLift.residual.dRmsMm == doctest::Approx(rep0.residual.dRmsMm));
+    CHECK(repLift.residual.dRmsPx == doctest::Approx(rep0.residual.dRmsPx));
+
+    // 20260929 ZJH 两层平面各自到投影中心的有向距离：板 z 轴在相机系下的方向 · 板原点
+    auto signedDistM = [](const QVector<double>& vecPose, double* pdNz) {
+        const HTuple htMat = HPose(calibVecToTuple(vecPose)).PoseToHomMat3d().ConvertToTuple();  // 3×4 行优先
+        if (pdNz) *pdNz = htMat[10].D();  // 板 z 轴的相机系 z 分量：正 = 朝板里，负 = 朝相机
+        return htMat[2].D() * htMat[3].D() + htMat[6].D() * htMat[7].D() + htMat[10].D() * htMat[11].D();
+    };
+    double dNz = 0.0;  // 编码板 z 轴朝向，留给 INFO 记一笔
+    const double dDist0 = std::fabs(signedDistM(calib0.plate().vecPose, &dNz));  // 板面到投影中心（米）
+    const double dDistLift = std::fabs(signedDistM(calibLift.plate().vecPose, nullptr));
+
+    // 20260929 ZJH 同一对像素量出的长度按距离之比缩放（视线过投影中心、两平面平行 ⇒ 位似）
+    const double dCy = calib0.plate().nImageHeight * 0.5, dCx = calib0.plate().nImageWidth * 0.5;  // 图心
+    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
+    REQUIRE(calib0.pixelToWorldMm(dCy, dCx - 150.0, &dX1, &dY1));
+    REQUIRE(calib0.pixelToWorldMm(dCy, dCx + 150.0, &dX2, &dY2));
+    const double dLen0 = std::hypot(dX2 - dX1, dY2 - dY1);  // 板面上量（mm）
+    REQUIRE(calibLift.pixelToWorldMm(dCy, dCx - 150.0, &dX1, &dY1));
+    REQUIRE(calibLift.pixelToWorldMm(dCy, dCx + 150.0, &dX2, &dY2));
+    const double dLenLift = std::hypot(dX2 - dX1, dY2 - dY1);  // 被测面上量（mm）
+    INFO("编码板 z 轴相机系分量 ", dNz, "（负 = 朝相机）；板面距投影中心 ", dDist0 * 1000.0, " mm；",
+         "板面量 ", dLen0, " mm，被测面量 ", dLenLift, " mm");
+    CHECK(dDistLift == doctest::Approx(dDist0 - 0.003));  // 朝镜头近了 3 mm
+    CHECK(dLenLift < dLen0);                                // 方向对
+    CHECK(dLenLift / dLen0 == doctest::Approx((dDist0 - 0.003) / dDist0).epsilon(1e-6));  // 幅度对
+    CHECK(calibLift.note().contains(QStringLiteral("测量面比板面高 3 mm")));
 }

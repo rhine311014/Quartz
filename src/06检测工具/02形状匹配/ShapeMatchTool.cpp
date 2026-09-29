@@ -1289,6 +1289,12 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         HalconCpp::HImage img = table.image(m_params.imageFrom());
+        // 20260929 ZJH 讲义精读 P2（TDD）：与训练端同一条规矩——多通道先 Rgb1ToGray。
+        // 本节点的三种度量（use_polarity / ignore_global / ignore_local）只认单通道，HALCON 对多通道搜索图
+        // 「只用第 1 通道且不报错」（create_shape_model 文档原文）：训练看亮度、查找看红通道，两边不是同一张图，
+        // 红通道对比度差的零件静默丢分乃至找不到（用例：红通道平、绿蓝有零件，修复前 found=false）。
+        // 放在平滑之前：训练端也是先转灰度再平滑
+        if (img.CountChannels()[0].L() > 1) img = img.Rgb1ToGray();
         // 20260917 ZJH 纹理模板：模型是在平滑过的参考图上训的，输入图要做同样的平滑，边缘剖面才对得上（20 MP 高斯 7 实测 6 ms）
         if (m_nSmoothApplied > 0) img = img.GaussFilter(static_cast<Hlong>(m_nSmoothApplied));
         // 20260912 ZJH A3-T1 搜索区域：此前对**整幅图**做 FindGenericShapeModel。在半导体这类超高分辨率
@@ -1519,7 +1525,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
                                .arg(m_params.minScore(), 0, 'f', 2);
             return abi::ToolStatus::Ok;
         }
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

@@ -2,6 +2,137 @@
 
 ## [2026-09-29]
 
+### 14:55 - 推送并开 PR #10
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改（交接）
+- **修改内容**: 用户 09-29 确认「合 main 后推送、开 PR、合并、清理」。推送 `worktree-halcon-course-hardening`，开 PR #10
+  https://github.com/rhine311014/Quartz/pull/10（MERGEABLE / CLEAN，仓库无 CI）。讲义精读线交接改成随 PR 合入：已完成补上 P5 / 同步的提交号与合并后闸门；
+  未完成改为清理工作树、`C:\qb2` 待用户手删（沙箱不让删盘符根下的路径）、OCR 对 16 位图另立任务（范围外、未实测）；
+  标定向导界面用户选「合并后自己看」。本条与交接随 PR 一起合入
+- **关联功能**: 交接 / 讲义精读优化
+
+### 14:53 - 同步 main（PR #9）进讲义精读线
+- **修改文件**: `DEVLOG.md`（冲突），以及 main 带来的 17 个文件（自动合并）
+- **修改类型**: 合并
+- **修改内容**: 合并提交 `bb9273f`。冲突只有 DEVLOG 顶部：本线 09-29 六条（13:27–11:50）全晚于 main 那六条（11:39–10:32），
+  按时间倒序本线在上、main 紧随其后，两边条目一字不改。HANDOFF（main 改界面线第 0000 节，本线在文件末尾署名追加）与
+  形状 / 灰度 / 形变匹配三个 .cpp 自动合并——逐个核过相对 main 多出的只有本线 P2 / P3 那几行、且落在原函数原位置；
+  全仓再无原样转贴 ErrorMessage 的 catch 行。本线只新增两份文档、未动 CMake、未增删源文件，增量全目标构建可代表从零构建。
+  闸门：全目标构建 0 错误 0 警告；全量 1567 例 / 36509 断言全过（= 本线 1554 / 36375 + main 新增 13 / 134，两边用例一个不少；
+  2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 讲义精读优化 / 同步 main
+
+### 13:27 - 授权码用例补反方向与变异
+- **修改文件**: `src/tests/TestScratchLines.cpp`, `src/06检测工具/00公共/ToolHelpers.h`（只改注释）, `docs/HALCON讲义精读汇总-2026-09-29.md`
+- **修改类型**: 修改（测试加固）
+- **修改内容**: 接 13:10 条的 ④。**流程上的偏差先说清**：授权码范围这项是先改了实现、后补的用例，RED 没有实跑过——
+  这次补了事后变异：① 退回 P3 的单段（2003–2099）→ 只有这一组用例红，15 条（显式的 2379 + HErrorDef.h 里 23xx 段的 14 个码）；
+  ② 原来只核「不漏」（H_ERR_LIC_* 全判真），补「不吞」：其余 H_ERR_* 逐条要判假（2003 / 2005 / 2006 在头文件里用不带 LIC_ 的老名字
+  NO_LICENSE / NO_MODULES / NO_LIC_OPER，按名字认出来跳过；26.05 实查两段里除这三个外全是 LIC_*，段外紧邻 2002、2100、2222、2400）。
+  变异「上段放宽到 2499」→ 红 16 条（误吞 2400–2461 的类型 / 句柄错），**原有的逐个断言一条都照不出**，只有新加的这一轮红；
+  恢复后这一组 5 例 / 1879 断言全过（多出的 1738 条 = 1737 个非授权码 + 计数）。头文件注释补上「上界取整到 2099 / 2399」与双向校验。
+  闸门（P5 终版）：变异 2 条全红（见上）；全目标构建 0 错误 0 警告；全量 1554 例 / 36375 断言全过（2 条原有跳过：海康真机、基准）；节点健康 8 节点 PASS
+- **关联功能**: 06 检测工具 / 讲义精读优化 P5
+
+### 13:10 - 讲义精读 P5：文档落地与两处更正
+- **修改文件**: `docs/部署红线-HALCON.md`（新增）, `docs/HALCON讲义精读汇总-2026-09-29.md`（新增）, `README.md`,
+  `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/00公共/ToolHelpers.h`,
+  `src/tests/TestDataCode.cpp`, `src/tests/TestScratchLines.cpp`
+- **修改类型**: 新增（文档）+ 修改（更正）
+- **修改内容**: 讲义精读 P5：
+  ① 部署红线文档，两条红线都在官方手册里找到原文才写：加密狗机器必须装 CodeMeter Runtime（Installation Guide 第 41 页：
+  20 分钟拔插超 50 次自锁 5 分钟、锁期间任何访问都重新计时；Windows 没装 CodeMeter Runtime 时每次启停 HALCON 进程都算一次拔插——
+  看门狗几秒一拉就会把线锁死，重启要退避到 5 分钟以上）；任何跑 HALCON 的线程不许用实时优先级（Programmer's Guide §2.5.3：
+  自旋锁在实时调度下可能死锁，AOP 线程池始终自旋）；另收授权到期、FFT 优化数据、单帧上限三条；
+  ② 讲义精读汇总入库，并加第六节「落地结果与更正」（逐项状态、证据数字、提交号，以及没做的项与原因）；README 补 --optimize-fft 用法与两份文档入口；
+  ③ **更正 P2 的误判（B5）**：P2 开发记录与提交里写的「剔除 ROI 外的码核实后不成立」是错的——当时只看了半句，
+  find_data_code_2d 文档紧跟着一句「In rare cases, 2D codes may be found outside the domain」；hrun 实测读码区域只罩码左边 30–50% 时
+  整个码照样读出、码中心在区域外。【TDD】按码中心落在读码区域内过滤（放在多类型循环里：过滤完一个不剩的类型接着试下一个），
+  剔掉时个数项写明「框外还读到 N 个码」；变异实测去掉过滤后用例读成 1 个。按惯例不改写历史，更正记在这里与提交说明里；
+  ④ **更正 P3 的授权码范围**：查部署文档时看到 2379「No CodeMeter Runtime installed」等 23xx 码也是授权族，P3 只收了 2003–2099；
+  改为 2003–2099 ∪ 2300–2399，用例逐条对 HErrorDef.h 的 50 个 H_ERR_LIC_* 校验（反方向与变异见 13:27 条）。
+  闸门（本条这一版）：B5 变异去掉过滤后用例读成 1 个、红；全目标构建 0 错误 0 警告；全量 1554 例 / 34637 断言全过（2 条原有跳过：海康真机、基准）；
+  节点健康 8 节点 PASS。13:27 条改动后闸门重跑，数字见该条
+- **关联功能**: 部署 / 15 二维码 / 06 检测工具 / 讲义精读优化 P5
+
+### 12:56 - 讲义精读 P4：三项实测与 FFT 优化数据持久化
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`,
+  `src/10应用/main.cpp`, `src/tests/TestHalconMemCache.cpp`
+- **修改类型**: 新增（性能）+ 实测记录
+- **修改内容**: 讲义精读 P4，三项全部实测后再定（scratchpad 基准程序，本机空闲时跑，中位数）：
+  ① 模型级超时的开销：文档说「开了超时查找最多慢 10%」，实测形状匹配 960×540 +4.4%（亚毫秒、噪声级）/ 3840×2160 +0.1%，
+  NCC −2.6% / +1.7%——远低于 10%，**维持 0 = 自动 10 秒兜底**（用户 09-21 的裁定），不改代码；
+  ② int_zooming（缺省 true）：zoom_image_factor 0.25，constant 插值 true / false 结果**逐位相同**、true 快约 3 倍；weighted 最大差 1 个灰度
+  （均值 0.12），8 位与 16 位一样——讲义说的「16 位缩小有风险」本机不成立，**维持缺省**，不改代码；
+  ③ 实数 FFT：optimize_rft_speed 后 rft 往返 2048² 快 19.6%、20 MP 快 16.1%（81.3 → 68.2 ms），1024² 无收益；一次优化要 1–5.4 s。
+  **文档没写**：write/read_fft_optimization_data 的文档只说 optimize_fft_speed，但三个独立进程实测 rft 的优化照样随文件带走
+  （新进程读文件 2 ms 后 68.8 ms，对照进程 80.7 ms）。于是做持久化：HalconEngine 新增 fftOptimizationPath / loadFftOptimization /
+  optimizeRftAndSave（先写 .tmp 再换名）/ parseFftSizes；init 时 `<root>/config/halcon_fft_optimization.dat` 存在就读（失败只落 WARN）；
+  命令行新增 `--optimize-fft=宽x高[,宽x高]` 一次性生成后退出（与 --eval 同走无界面分支）。临时根目录冒烟：生成 / 二次读入再生成 / 格式错拒绝三条都对
+- **关联功能**: HALCON 引擎 / 31 表面纹理（FFT 模式）/ 讲义精读优化 P4
+
+### 12:45 - 讲义精读 P3：HALCON 运行时与授权可见
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/09界面/运行画面/AboutInfo.h`, `src/09界面/运行画面/AboutInfo.cpp`,
+  `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/40光度立体/PhotometricTool.cpp`, `src/06检测工具/41景深融合/EdofTool.cpp`,
+  `src/06检测工具/**/…Tool.cpp`（30 个算子的 catch 一行替换，含 `00模板/TemplateTool.cpp` 补 include），
+  `src/tests/TestHalconMemCache.cpp`, `src/tests/TestAboutInfo.cpp`, `src/tests/TestScratchLines.cpp`
+- **修改类型**: 修改（可观测性 + 加固）
+- **修改内容**: 讲义精读 P3，逐项对 get_system 文档核过：
+  ① HalconEngine 新增 runtimeInfo / runtimeSummary / licenseText / daysToExpiry：运行时读 version、file_version、library_fullname、halcon_xl、
+  current_license_info（授权文件 / 类型 / 最高版本 / 到期 / 模块 / 主机号，文档顺序）。init 时落一行「实际加载的库 + 授权」日志，
+  离到期 ≤ 30 天落 WARN（到期后全部算子报 #2042、产线整条停，此前无处提前看见）。本机实测：halconxl.dll、XL、development、permanent；
+  开发授权的「最高版本」「模块」两格是空的（hrun 里模块那格甚至是乱码），改用 licensed_version / licensed_modules 兜底、仍空就不写空格子；
+  ② 关于框新增「HALCON 授权」「HALCON 库」两行（与 Quartz 自己的「许可」分开），正文六行变八行；
+  ③ 光度立体 / 景深融合的授权判定由「原文里找 license」改成按错误码（#2006 算子不在授权里 → 3D Metrology 模块；2003–2099 其余授权码另说）；
+  ④ ToolHelpers 新增 halconErrorText：原文（自带 #码）后补出错的算子名（HException::ProcName）——30 个算子 catch 里转贴原文的那一行
+  脚本逐字替换（其余措辞不动），一个节点里七八个算子时终于看得出是哪一步错的
+- **关联功能**: HALCON 引擎 / 关于框 / 06 检测工具 / 讲义精读优化 P3
+
+### 12:31 - 讲义精读 P2：节点加固
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/10斑点/BlobParams.cpp`,
+  `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrParams.h`,
+  `src/06检测工具/16OCR/OcrTool.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectParams.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectParams.h`,
+  `src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.h`,
+  `src/06检测工具/32划痕/ScratchLinesTool.cpp`, `src/06检测工具/35二值化/BinarizeParams.cpp`, `src/06检测工具/37图像变换/ImageTransformParams.cpp`,
+  `src/tests/TestContourDefect.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestImageTransform.cpp`, `src/tests/TestOcr.cpp`, `src/tests/TestScratchLines.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改（缺陷修复 + 加固）
+- **修改内容**: 讲义精读 P2，逐条对 26.05 文档与 hrun 实测核过：
+  ① 【TDD】OCR 亮字：预训练字体全是「暗字亮底」训的（read_ocr_class_* 文档原文），极性只管分割、分类仍喂原图——
+  实测 MLP 把「0649H0306」读成「1180117」、自动档整串全错；亮字时分类用反色图（整幅反色再裁域，旋转 ROI 边上的字外接矩形会探出域外）；
+  ② 【TDD】形状匹配彩色图：训练端 Rgb1ToGray、查找端原样交给 HALCON，而三种度量「只用第 1 通道且不报错」（create_shape_model 原文）——
+  红通道平的零件修复前 found=false；查找端与训练同规矩先转灰度再平滑；
+  ③ 【TDD】二维码：等级 -1（符号连同静区不全在图内 / 模块 < 4 px，文档原文）按「不可分级」NaN 处理并写原因，不再当成比 0 还差的等级进 SPC；
+  新输出 aborted（0 完成 / 1 超时 / 2 被中止）——超时不报错只返回部分结果，个数不达标且中止过时个数项写明「没搜完」；
+  读码区域提示补「连同静区框进去」（汇总里「剔除 ROI 外的码」一条核实后不成立：文档是码不完整在域内时读不出，改成提示）；
+  ④ 16OCR 自动档 / 27 轮廓缺陷 / 32 划痕 加单帧上限 timeoutMs（隐藏档，0 = 自动 10 秒兜底，与形状 / 灰度匹配同键同口径），
+  只套文档写明支持取消式超时的 find_text / edges_sub_pix / lines_gauss；新增 ToolHelpers 的 ScopedOperatorTimeout 守卫——
+  set_operator_timeout 是本线程持久状态，出作用域必须清（变异实测：不清则同线程随后直接调同一算子撞 #9400）；
+  超时一律按「没量到」判业务 NG 并写原因，不当成「0 条 / 0 个字符」的合格读数；
+  ⑤ 参数：斑点圆度 / 矩形度提示按 hrun 实测改正（正方形圆度 0.64 不是 0.7；矩形度是与「一阶二阶矩相同的矩形」比、圆 0.81，原写的 0.79 是 π/4、按错的定义算的）；
+  35 二值化与 10 斑点 dynOffset 下限提到 2（dyn_threshold 文档：−1～1 满屏噪声、占大量内存）；
+  37 图像变换插值提示改正（文档门槛是任何缩小，不是「超过两倍」），并【TDD】拦住「四点透视 + 加权」——projective_trans_image 只有两档插值，原来照收、运行时每帧 Failed。
+  参数签名变化：16/27/32 新增 timeoutMs 键、10/35 的 dynOffset 下限变了——主从机须同批升级
+- **关联功能**: 06 检测工具 / 讲义精读优化 P2
+
+### 11:50 - 讲义精读 P1：标定可靠性五段
+- **修改文件**: `src/01视觉内核/CalibSolver.h`, `src/01视觉内核/CalibSolver.cpp`, `src/01视觉内核/CalibQuality.h`, `src/01视觉内核/CalibQuality.cpp`,
+  `src/09界面/标定页/CalibWizardLogic.h`, `src/09界面/标定页/CalibWizardLogic.cpp`, `src/09界面/标定页/CalibWizard.h`, `src/09界面/标定页/CalibWizard.cpp`,
+  `src/tests/TestCalibSolver.cpp`, `src/tests/TestCalibCodedSolve.cpp`, `src/tests/TestCalibQuality.cpp`, `src/tests/TestCalibWizardLogic.cpp`
+- **修改类型**: 修改（缺陷修复 + 新功能）
+- **修改内容**: 用户 09-29 批准「A：P1～P5 全做」，工作树 `halcon-course-hardening`（基于 `f13ab33`）。依据是 29 门讲义精读的交叉印证项，逐条对 26.05 文档 / hrun 实测核过：
+  ① 【TDD】物方远心 6 种型号 `vector_to_pose` 传了 `planar_analytic` 报 #1307（编码板初值、留出法两处）——新增 `planarPoseMethodFor` 按槽位表首元判物方远心改传
+  `telecentric_planar`；14 种型号逐个真调 HALCON 验「选的接受、另一档拒绝」；普通远心编码板整条链解通；
+  ② 测量面高度补偿：输入加板厚 / 工件高（抬高 = 工件高 − 板厚），新增 `liftPlanePose` 沿法线朝镜头挪，朝向按位姿 R22 判——**实测编码板 z 轴朝相机（R22 = −0.86）**，
+  照抄讲义的 `set_origin_pose(0,0,板厚−工件高)` 对编码板方向正好反；残差留在板面上回算（变异实测：拿抬高后的平面去比 RMS 从 0.0069 涨到 2.22 mm）；
+  透视 / 超远心不许越过投影中心（超远心位姿 z 为负，hrun 实测）；pOut 在全部校验通过后才一次写入；
+  ③ 官方采图门槛（toc_calibration 原文 + MVTec 例程 check_calib_image_quality 的量法）：逐图标志点直径 ≥ 20 px、对比度 ≥ 100、亮侧 ≤ 240、亮侧稳健极差 ≤ 45，
+  倾斜按 Slant / Pan 各 4 张落在 29–46°，张数按板型（矩形 15 / 六边形 6）；**只出建议不进 bUsable**（MVTec 经典例图标志点只有 14 px 照样标到 0.04 px）；
+  C++ 量值与 hrun 独立实测逐项对上；
+  ④ 失败原因说人话：26 个 84xx 码中文对照（码全部对 HErrorDef.h 校验）、逐张记原因；按板型放宽平滑重试一次（矩形 alpha=0.5、六边形 sigma=1.5，hrun 退化实测有救回；
+  gap_tolerance 30 级透视一次没救回、不用）；发散时报「多半是发散」并带重投影（原来是「0 个点映射成功」）；更正 `calib_obj_pose` 索引注释为 [标定物号, 姿态号]；
+  ⑤ 向导加「编码棋盘格」模式（求解器 09-13 就有、向导无入口）+ 板厚 / 工件高两栏、摘要列逐张原因与勉强检出、JPG 等有损格式提示
+- **关联功能**: M5 标定 / 讲义精读优化 P1
+
 ### 11:39 - 用户确认合并 PR #9
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

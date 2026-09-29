@@ -57,6 +57,53 @@ struct CalibCoverage {
     double dTiltSpreadDeg = 0.0;      // max − min，就是「姿态多样性」这一项的判据
 };
 
+// ============================================================================
+// 20260929 ZJH 讲义精读 P1 段 3：官方采图门槛。
+// 门槛逐字取自 26.05 文档 toc_calibration「How to take a set of suitable images?」；
+// **量法**取自 MVTec 例程 examples/hdevelop/Calibration/Multi-View/check_calib_image_quality.hdev
+//（例程自述与 HDevelop 标定助手同源）。文档的措辞全是 should、「针对基本单目装置的指导值」，
+// 只有标志点直径一条写了 essential——而 MVTec 自己的经典例图 calib_distorted 标志点只有 14 px、
+// 照样标到 0.04 px。所以这些门槛**只出建议、不进 bUsable**：它们管的是「图拍得合不合规范」，
+// bUsable 管的是「这套数能不能用」，两件事分开
+// ============================================================================
+
+// 20260929 ZJH 板的类别，决定官方建议的张数
+enum class CalibBoardKind {
+    Unknown,        // 调用方没说：张数按通用 6 张的下限提示
+    HexDots,        // .cpd 六边形点阵：文档「至少 6 张，其中至少 4 张倾斜」
+    RectDots,       // .descr 矩形点阵：文档「至少 15 张」
+    CodedChecker,   // Quartz 编码棋盘格：码自识别、可以拍不全、点多，参照六边形板
+};
+
+// 20260929 ZJH 由板描述文件扩展名判板型（.cpd → 六边形，.descr → 矩形，其余 Unknown）
+CalibBoardKind calibBoardKindFromDescr(const QString& strPlateDescr);
+// 20260929 ZJH 按板型的官方建议张数（六边形 / 编码 / 未知 6 张，矩形 15 张）
+int calibRecommendedPoseCount(CalibBoardKind eBoard);
+
+// 20260929 ZJH 位姿的 Slant（绕相机 x 轴，前后倾）与 Pan（绕相机 y 轴，左右倾），单位度、取绝对值。
+// 与官方例程 evaluate_caltab_sequence_tilt 同一取法：先统一成 'Rp+T','gba','point' 表示，
+// 取第 4、5 元，大于 180° 的折回 360 − x。返回 false = 位姿非法
+bool calibSlantPanDeg(const HalconCpp::HPose& hoPose, double* pSlantDeg, double* pPanDeg);
+
+// 20260929 ZJH 单张图的采图质量。只对 HALCON 自家板量——编码板走 set_calib_data_observ_points，
+// 文档写明这种观测「no contour-based results can be returned」，没有标志点轮廓可量
+struct CalibImageQuality {
+    int    nPoseIndex = -1;          // 姿态号（= 输入图的下标）
+    int    nMarks = 0;               // 检出的标志点个数
+    double dMarkDiameterPx = 0.0;    // 标志点平均直径（Feret 最大径，px）；文档 ≥ 20 px
+    bool   bGrayMeasured = false;    // 灰度三项量没量：文档的数字都注明 regarding byte images，非 8 位图不量
+    double dContrast = 0.0;          // 各标志点跨边缘带内灰度跨度（两端各去 3%）的均值；文档 ≥ 100
+    double dLightMax = 0.0;          // 各标志点亮侧灰度（带内 3% 稳健最大值）里最亮的那个；文档 ≤ 240
+    double dLightRange = 0.0;        // 各标志点亮侧灰度的稳健极差（3%–97% 分位）；文档 ≤ 45
+    int    nOverexposedMarks = 0;    // 亮侧 > 240 的标志点个数
+};
+
+// 20260929 ZJH 评估的可选输入。缺省 = 旧行为（不做逐图检查、张数按通用下限提示），旧调用点不必改
+struct CalibQualityOptions {
+    CalibBoardKind                    eBoard = CalibBoardKind::Unknown;
+    const QVector<HalconCpp::HImage>* pImages = nullptr;   // 下标 = 姿态号；为空则不做逐图检查
+};
+
 // 20260913 ZJH 总评。bUsable 是给界面一个红/绿灯，lstAdvice 才是现场真正要看的东西
 struct CalibQualityReport {
     bool                          bValid = false;
@@ -67,6 +114,12 @@ struct CalibQualityReport {
     bool                          bUsable = false;
     QString                       strVerdict;              // 一句人话
     QStringList                   lstAdvice;               // 具体到动作的改进建议，可能为空
+    // 20260929 ZJH 官方采图门槛那一组（只进 lstAdvice，不进 bUsable，理由见上）
+    CalibBoardKind                eBoard = CalibBoardKind::Unknown;
+    int                           nRecommendedPoses = 6;   // 按板型的官方建议张数
+    int                           nSlantOkPoses = 0;       // Slant 落在 29–46° 的姿态数（官方例程：这一段得分 > 0.9）
+    int                           nPanOkPoses = 0;         // Pan 落在 29–46° 的姿态数
+    QVector<CalibImageQuality>    vecImages;               // 逐图采图质量；编码板或没给图时为空
 };
 
 // 20260913 ZJH 从一次已完成的标定里把质量报告读出来。要传 HCalibData 而不是 CalibTable——
@@ -74,13 +127,20 @@ struct CalibQualityReport {
 // 所以本函数只在**刚解完**的那一刻能调，由 CalibSolver 在 solvePlate 末尾顺手取。
 // 重投影误差单独当参数传进来而不在这里查：它是 calibrate_cameras 的**返回值**，调用方本来就拿在手上，
 // 再去句柄里翻一遍只是多一处会写错的地方
+// 20260929 ZJH opt 带板型与原图时，额外按官方门槛逐图查标志点直径 / 对比度 / 过曝 / 均匀度，并按板型提示张数
 CalibQualityReport calibAssessQuality(const HalconCpp::HCalibData& calibData,
                                       const QString& strCameraType,
                                       int nImageWidth, int nImageHeight,
                                       const QVector<int>& vecPoseIndices,
-                                      double dReprojectionPx);
+                                      double dReprojectionPx,
+                                      const CalibQualityOptions& opt = CalibQualityOptions());
 
 // 20260913 ZJH 槽位 → 中文名。界面与报告共用一份，不各写各的
 QString calibSlotName(CamParSlot slot);
+
+// 20260929 ZJH 标定图的存储格式检查：文档原文「Calibration images should be saved in an uncompressed format.
+// Compression artifacts … when using JPG format … need to be avoided」。求解器只见解码后的像素、不知道文件格式，
+// 所以这一条只能在有文件路径的地方（向导）查。返回空 = 没有有损格式；否则一条列出是第几张的建议
+QString calibLossyImageAdvice(const QStringList& lstPaths);
 
 }   // namespace quartz::vision

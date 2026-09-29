@@ -2038,3 +2038,54 @@ TEST_CASE("轮廓匹配 09-22: 装回单模板之后，查找期参数必须真�
     // 撤掉 ShapeMatchTool 里那三处 m_slots.clear()，这一条会红
     CHECK_FALSE(bFound);
 }
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2 段 2（TDD）：彩色图查找前与训练同样转灰度
+// ============================================================================
+// 训练端对参考图 CountChannels()>1 就 Rgb1ToGray（亮度），查找端却把三通道图原样交给 HALCON。
+// create_shape_model 文档原文：use_polarity / ignore_global_polarity / ignore_local_polarity 三种度量只认单通道，
+// 「If a multichannel image is used as the model image or as the search image, only the first channel will be used
+// (and no error message will be returned)」——于是查找看的是**红通道**，训练看的是**亮度**，两边不是同一张图。
+// 构造：R 通道恒 128（一条边都没有），G / B = 合成零件。训练端亮度 ≈ 38 + 0.70·g，边缘保留七成；
+// 修复前查找端只看平的红通道 → 一个都找不到
+TEST_CASE("形状匹配 讲义精读 P2: 彩色图查找与训练同样先转灰度——红通道没有对比度也要找得到") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("color");
+    DirGuard guard{strDir};
+    // 20260929 ZJH 合成彩色零件：红通道平、绿蓝通道是零件
+    const HImage hoGray = synthPart();
+    HImage hoFlat;
+    hoFlat.GenImageConst("byte", 200, 200);
+    hoFlat = hoFlat.ScaleImage(0.0, 128.0);   // 恒 128，一条边都没有
+    const HImage hoColor = hoFlat.Compose3(hoGray, hoGray);
+    REQUIRE(hoColor.CountChannels()[0].L() == 3);
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    hoColor.WriteImage("png", 0, strRef.toStdString().c_str());   // 彩色参考图：训练端自己会转灰度
+
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strDir + QStringLiteral("/model.gshm"));
+    ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    ps.set("minScore", 0.6);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // 20260929 ZJH 同一张彩色图上找：修复前 found=false（查找端只看红通道）
+    Rig rig(hoColor);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("score") > 0.9);
+    CHECK(rig.d("row") == doctest::Approx(100.0).epsilon(0.02));
+    // 20260929 ZJH 平移 + 旋转后的彩色图：位姿照样跟得上
+    rig.setImage(moved(hoColor, 20.0, 15.0, 10.0));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("angle") == doctest::Approx(10.0).epsilon(0.15));
+    // 20260929 ZJH 灰度图照旧（转灰度只对多通道生效，单通道一字不动）
+    rig.setImage(hoGray);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+}

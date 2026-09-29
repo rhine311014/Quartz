@@ -11,9 +11,11 @@
 
 namespace quartz::ui {
 
-enum class CalibWizardMode { Scale, NPoint, Plate };
+// 20260929 ZJH 讲义精读 P1 段 5：加编码棋盘格模式（生产板 BH-CF240 就是这种板，此前求解器有、向导没有入口）。
+// 加在**末尾**：向导按枚举值当输入页下标用，插在中间会让已有三种模式错页
+enum class CalibWizardMode { Scale, NPoint, Plate, CodedBoard };
 
-QString calibWizardModeName(CalibWizardMode mode);   // 比例 / 九点 / 标定板
+QString calibWizardModeName(CalibWizardMode mode);   // 比例 / 九点 / 标定板 / 编码棋盘格
 
 // 20260915 ZJH 三种模式的输入放一个结构里：向导各页往里填，最后一步一次性交给 solveWizard
 struct CalibWizardInput {
@@ -24,19 +26,23 @@ struct CalibWizardInput {
     // ---- 九点（N 点）----
     QVector<vision::CalibPointPair> vecPoints;
     bool bProjective = false;
-    // ---- 标定板 ----
+    // ---- 标定板 / 编码棋盘格（两者共用这一组，差别只在「板描述文件」与「格距」）----
     QStringList              lstImagePaths;   // 多姿态图（至少 3 张）
-    QString                  strPlateDescr;   // .descr / .cpd，可带 ${HALCONROOT}
+    QString                  strPlateDescr;   // .descr / .cpd，可带 ${HALCONROOT}；编码棋盘格不用
     vision::CalibCameraSetup setup;
     int    nRefPose = 0;
     double dOriginDxMm = 0.0;
     double dOriginDyMm = 0.0;
+    double dCellPitchMm = 1.0;       // 20260929 ZJH 编码棋盘格的格距（mm），标定板不用
+    // 20260929 ZJH 测量面高度补偿（含义见 CalibPlateInput）：两个都从放置面量起，都为 0 = 就在板面上量
+    double dPlateThicknessMm = 0.0;  // 标定板厚度
+    double dPartHeightMm = 0.0;      // 工件被测面高度
 };
 
 struct CalibWizardOutcome {
     bool                     bOk = false;
     QString                  strError;
-    vision::CalibSolveReport report;   // 只有标定板模式有内容
+    vision::CalibSolveReport report;   // 只有标定板 / 编码棋盘格模式有内容
     QStringList              lstSummary;   // 给人看的几行：模式、比例、残差、质量结论、建议、失败图
 };
 

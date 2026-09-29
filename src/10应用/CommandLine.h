@@ -18,6 +18,9 @@ struct CommandLineOptions {
     int     nSoakMinutes = 0;
     // 20260907 ZJH SM Task 11：非空 = 评测模式，走 QCoreApplication 跑完退出（0 通过 / 1 错误 / 2 门槛未过）
     QString strEvalConfig;
+    // 20260929 ZJH 讲义精读 P4：非空 = 一次性生成本机 FFT 优化数据（逐个图幅 optimize_rft_speed）写进
+    // <root>/config/halcon_fft_optimization.dat 后退出；之后每次启动自动读。值是「宽x高,宽x高」
+    QString strOptimizeFft;
     bool    bValid    = true;
     QString strError;
 };

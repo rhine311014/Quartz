@@ -1,4 +1,5 @@
 #include "TemplateTool.h"
+#include "ToolHelpers.h"   // 20260929 ZJH halconErrorText（讲义精读 P3）
 #include "CheckItem.h"
 #include "Clock.h"
 #include "Overlay.h"
@@ -66,7 +67,7 @@ abi::ToolStatus TemplateTool::run(abi::ToolContext& ctx) {
             const qlonglong nWidth = static_cast<qlonglong>(pFrame->hoImage.Width());
             ctx.table().setScalar(ctx.strNode, QStringLiteral("width"), {nWidth});
         } catch (HalconCpp::HException& e) {
-            ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+            ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
             return abi::ToolStatus::Failed;
         }
     }

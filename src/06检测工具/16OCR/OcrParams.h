@@ -46,6 +46,7 @@ public:
     int     autoMinCharHeight() const { return m_nAutoMinCharHeight; }
     int     autoMinContrast() const { return m_nAutoMinContrast; }
     bool    autoEliminateBorderBlobs() const { return m_bAutoEliminateBorderBlobs; }
+    int     timeoutMs() const { return m_nTimeoutMs; }   // 20260929 ZJH find_text 单帧上限（毫秒）；0 = 自动（10 s 兜底）
     QString pattern() const { return m_strPattern; }
     const QRegularExpression& patternRe() const { return m_rePattern; }
     double  charCountMin() const { return m_dCharCountMin; }
@@ -68,6 +69,7 @@ private:
     int     m_nAutoMinCharHeight = 16;
     int     m_nAutoMinContrast = 0;          // 0 = 不下发，交给 find_text 的隐式默认
     bool    m_bAutoEliminateBorderBlobs = false;
+    int     m_nTimeoutMs = 0;                // 20260929 ZJH 0 = 自动（10 秒兜底）
     QString m_strPattern;
     QRegularExpression m_rePattern;
     // 20260906 ZJH Important 2（Ruling 37）：charCountMin 成员默认同步 specs() 的新默认值 1（没识别到任何

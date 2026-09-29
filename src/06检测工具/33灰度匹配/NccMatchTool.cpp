@@ -336,7 +336,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
                                       .arg(m_params.timeoutMs() > 0 ? m_params.timeoutMs() : static_cast<int>(kAutoTimeoutMs))
                                       .arg(m_params.angleExtentDeg(), 0, 'f', 1));
         }
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

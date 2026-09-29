@@ -48,17 +48,28 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
         // count/totalLength 扫了就是 0 不是 NaN；maxLength/maxWidth 没有对象可取时留 NaN 但**判合格**
         double dCount = dNaN, dMaxLen = dNaN, dTotalLen = dNaN, dMaxWidth = dNaN;
         QVariantList lstLen, lstWidth, lstRow, lstCol;
+        bool bTimedOut = false;   // 20260929 ZJH lines_gauss 超了单帧上限：这一帧没扫完
         if (!bOutside) {
             HalconCpp::HRegion hoFull; hoFull.GenRectangle1(0.0, 0.0, dHeight - 1.0, dWidth - 1.0);
             const HalconCpp::HRegion reg = roiRegion(p).Intersection(hoFull);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
-            // lines_gauss：ExtractWidth/CompleteJunctions 是字符串 'true'/'false'，不是 bool（HImage.h:2477 确认）
-            const HalconCpp::HXLDCont hoLines = roiImg.LinesGauss(
-                m_params.sigma(), m_params.lowThresh(), m_params.highThresh(),
-                HalconCpp::HString(m_params.lightDark().toUtf8().constData()),
-                HalconCpp::HString(m_params.extractWidth() ? "true" : "false"),
-                HalconCpp::HString(m_params.lineModel().toUtf8().constData()),
-                HalconCpp::HString(m_params.completeJunctions() ? "true" : "false"));
+            // 20260929 ZJH 讲义精读 P2：给 lines_gauss 套单帧上限（守卫出作用域即清，不漏给同线程的别的节点）。
+            // 超时抛 #9400、结果全丢：只接这一个码，按「没扫完」往下走；别的错照旧冒到外层判 Failed
+            HalconCpp::HXLDCont hoLines;
+            hoLines.GenEmptyObj();   // 超时时留**零个对象**（默认构造是未初始化句柄，CountObj 会抛）
+            try {
+                const ScopedOperatorTimeout guard("lines_gauss", m_params.timeoutMs());
+                // lines_gauss：ExtractWidth/CompleteJunctions 是字符串 'true'/'false'，不是 bool（HImage.h:2477 确认）
+                hoLines = roiImg.LinesGauss(
+                    m_params.sigma(), m_params.lowThresh(), m_params.highThresh(),
+                    HalconCpp::HString(m_params.lightDark().toUtf8().constData()),
+                    HalconCpp::HString(m_params.extractWidth() ? "true" : "false"),
+                    HalconCpp::HString(m_params.lineModel().toUtf8().constData()),
+                    HalconCpp::HString(m_params.completeJunctions() ? "true" : "false"));
+            } catch (HalconCpp::HException& e) {
+                if (e.ErrorCode() != kErrOperatorTimeout) throw;
+                bTimedOut = true;
+            }
             // 按长度筛：纹理自身的短脊线全靠 minLength 滤掉。select_contours_xld 的 Min2/Max2 对 contour_length 没有意义，传 -0.5/0.5
             const HalconCpp::HXLDCont hoSel = hoLines.SelectContoursXld(HalconCpp::HString("contour_length"),
                                                                         m_params.minLength(), m_params.maxLength(), -0.5, 0.5);
@@ -99,6 +110,12 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
                 }
             }
         }
+        // 20260929 ZJH 超时：零个对象会让上面算出「0 条」——那是**合格**读数，不能拿来冒充。
+        // 一律改回「没量到」（NaN），条数判定因此不合格；条数项上写明原因
+        if (bTimedOut) {
+            dCount = dMaxLen = dTotalLen = dMaxWidth = dNaN;
+            lstLen.clear(); lstWidth.clear(); lstRow.clear(); lstCol.clear();
+        }
         const bool bCountOk = abi::CheckItem::inRange(dCount, -1e9, m_params.countMax());
         const bool bLenOk = std::isnan(dMaxLen) ? !bOutside : abi::CheckItem::inRange(dMaxLen, -1e9, m_params.lengthMax());
         const bool bTotalOk = abi::CheckItem::inRange(dTotalLen, -1e9, m_params.totalLengthMax());
@@ -121,8 +138,14 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
             abi::CheckItem it; it.strName = strName; it.strSource = abi::ResultTable::keyOf(ctx.strNode, strKey);
             it.dValue = dVal; it.dMin = -1e9; it.dMax = dMax; it.bOk = bItemOk; return it;
         };
+        abi::CheckItem itCount = item(QStringLiteral("条数"), QStringLiteral("count"), dCount, m_params.countMax(), bCountOk);
+        // 20260929 ZJH 超时写明原因与实际上限（0 = 自动时也写出生效的毫秒数）
+        if (bTimedOut) {
+            itCount.strNote = QStringLiteral("提线超时（lines_gauss 超过 %1 ms）没扫完：缩小检测区域、减小 sigma，或调大「单帧提线上限」")
+                                  .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
+        }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({
-            item(QStringLiteral("条数"), QStringLiteral("count"), dCount, m_params.countMax(), bCountOk),
+            itCount,
             item(QStringLiteral("最长划痕"), QStringLiteral("maxLength"), dMaxLen, m_params.lengthMax(), bLenOk),
             item(QStringLiteral("总长度"), QStringLiteral("totalLength"), dTotalLen, m_params.totalLengthMax(), bTotalOk),
             item(QStringLiteral("最宽划痕"), QStringLiteral("maxWidth"), dMaxWidth, m_params.widthMax(), bWidthOk)}));
@@ -130,7 +153,7 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

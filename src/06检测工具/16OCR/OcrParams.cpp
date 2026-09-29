@@ -60,6 +60,13 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         aeb.strTip = QStringLiteral("丢掉碰到 ROI 边界的区域。ROI 切在字上时它会把**半个真字符**一起丢掉，"
                                      "所以缺省关——要开就先把 ROI 放宽一点");
         v.push_back(aeb);
+        // 20260929 ZJH 讲义精读 P2：find_text 的单帧上限（set_operator_timeout，文档写明它支持取消式超时；
+        // 分类算子 do_ocr_multi_class_* 不支持，手动档因此没有这一项）。与形状匹配 / 灰度匹配同键同口径
+        abi::ParamSpec tmo = spec("timeoutMs", "单帧找文本上限", T::Hidden, "分割", P::Int, 0);
+        tmo.varMin = 0; tmo.varMax = 60000; tmo.strSuffix = QStringLiteral("ms");
+        tmo.strDependKey = QStringLiteral("segMode"); tmo.lstShowWhen = {QStringLiteral("auto")};
+        tmo.strTip = QStringLiteral("毫秒；0 = 自动（10 秒兜底）。超时按「没找完」判 NG，绝不无限期等待");
+        v.push_back(tmo);
         // 20260913 ZJH 极性两档复用：manual 走阈值方向，auto 映射成 find_text 的 dark_on_light / light_on_dark。
         // 不另加一个「文本极性」参数——同一件事两个键，迟早对不上
         abi::ParamSpec polarity = spec("polarity", "字符极性", T::Field, "分割", P::Enum, QStringLiteral("dark"));
@@ -176,6 +183,7 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nAutoMinCharHeight = c.value(QStringLiteral("autoMinCharHeight")).toInt();
     m_nAutoMinContrast = c.value(QStringLiteral("autoMinContrast")).toInt();
     m_bAutoEliminateBorderBlobs = c.value(QStringLiteral("autoEliminateBorderBlobs")).toBool();
+    m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();   // 20260929 ZJH 旧配方没有这个键时 validate 补缺省 0
     m_strPattern = strPattern;
     m_rePattern = rePattern;
     m_dCharCountMin = c.value(QStringLiteral("charCountMin")).toDouble();
@@ -202,6 +210,7 @@ void OcrParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("autoMinCharHeight"), m_nAutoMinCharHeight);
     o.insert(QStringLiteral("autoMinContrast"), m_nAutoMinContrast);
     o.insert(QStringLiteral("autoEliminateBorderBlobs"), m_bAutoEliminateBorderBlobs);
+    o.insert(QStringLiteral("timeoutMs"), m_nTimeoutMs);   // 20260929 ZJH
     o.insert(QStringLiteral("pattern"), m_strPattern);
     o.insert(QStringLiteral("charCountMin"), m_dCharCountMin);
     o.insert(QStringLiteral("charCountMax"), m_dCharCountMax);
