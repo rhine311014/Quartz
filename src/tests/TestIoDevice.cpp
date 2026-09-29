@@ -226,5 +226,10 @@ TEST_CASE("M9 C6a IO 插件宿主核验：主版本不同拒、次版本比宿�
     REQUIRE_FALSE(rDup.strFile.isEmpty());
     CHECK_FALSE(rDup.bLoaded);
     CHECK(rDup.strReason.contains(QStringLiteral("quartz_io_fake.dll")));   // 点名先登记的那个文件
-    CHECK(ioHost().brands() == QStringList{QStringLiteral("Fake")});
+    // 20260930 ZJH P6i：合格的那一个登记了（三个变体没登记由上面三组查）。不要求 plugins/io 里只有假插件：
+    // scripts/new_camera.ps1 生成的新品牌 IO 插件也落在这里，原来的「品牌表恰好是 {Fake}」会让加新插件的人全量先红一条
+    const IoPluginRecord rGood = recOf(QStringLiteral("quartz_io_fake.dll"));
+    REQUIRE_FALSE(rGood.strFile.isEmpty());
+    CHECK(rGood.bLoaded);
+    CHECK(ioHost().brands().contains(QStringLiteral("Fake")));
 }

@@ -22,6 +22,9 @@
 
 相机与检测工具都是运行时加载的动态库：改一个算子只编译它自己的 target（例如 `cmake --build --preset debug --target quartz_tool_caliper`），产物落在 `build/<配置>/plugins/tools/`，重启 `quartz.exe` 即生效，主程序和其它算子不重编。主程序与算子 DLL 必须同一工具链、同一 Qt 与 HALCON、同一 Debug/Release，指纹不符的插件会被跳过并在系统页写明原因。
 
+加新算子或新品牌相机 / IO：`scripts/new_tool.ps1`（从模板算子生成一套源码与用例并登记六处）、`scripts/new_camera.ps1`（从假相机 / 假 IO 生成 C 边界插件并登记），
+约定（`ITool` 契约、结果表、引用登记、国际化、相机 C 接口）见 [`docs/SDK-插件.md`](docs/SDK-插件.md)。界面有中文 / English 两种（系统设置里切，重启生效），译文在 `resources/i18n/`，流程见 `scripts/i18n.py` 文件头。
+
 ---
 
 ## ② 目录导览

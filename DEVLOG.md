@@ -2,6 +2,19 @@
 
 ## [2026-09-30]
 
+### 05:51 - 插件 SDK 脚手架（P6i）
+- **修改文件**: `scripts/new_tool.ps1`（新增）, `scripts/new_camera.ps1`（新增）, `docs/SDK-插件.md`（新增）, `README.md`, `src/tests/TestIoDevice.cpp`,
+  `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 第九段（设计 §1 P6i、§3）。`new_tool.ps1` 从模板算子生成一套源码与用例（目录序号自动取下一个）并登记六处：检测工具 CMake、测试插件依赖、测试源文件、
+  工具目录、逐个检测分类表、算子总数；锚点不是恰好一处就停，`-DryRun` 只报不写；生成完即绿。`new_camera.ps1` 把假相机 / 假 IO 复制成新品牌的 C 边界插件
+  （改结构体名、函数前缀、品牌串、序列号，剥掉假相机验 1.0 兼容的条件编译块），写清单并登记到根 CMake。`docs/SDK-插件.md` 讲两种插件的边界、`ITool` 契约、结果表约定、
+  引用登记、国际化（显示串原文查表 / 报错产生处译）、构建调试、测试、相机 C 接口与海康踩过的坑、交付清单；README 加指引。
+  两个脚本各真跑一次验证（样例算子 / 相机 / IO：重配置、全目标构建 0 警告、生成的用例与登记检查全绿，全量照跑）后撤掉。顺带：`TestIoDevice` 的「品牌表恰好是 {Fake}」
+  会让加新 IO 插件的人全量先红一条 → 改成断言合格的那个登记了（变异「合格的也拒」红）。PowerShell 5.1 的列表参数坑写进脚本与记忆。
+  闸门：全目标构建 0 错误 0 警告；全量 1661 例 0 失败（37644 断言，4 例跳过）；节点健康 PASS
+- **关联功能**: P6 插件 SDK / 脚手架 / 文档
+
 ### 05:23 - 报错原因在产生处译（P6h）
 - **修改文件**: `src/01视觉内核/`（InstanceRegions.h/.cpp、NodeRefCheck、FlowEngine、Flow、Solution、Station、StationRunner、RecipeManager、RecipeDoc、RecipeCatalog、StorageConfig、FramePoolPlan、
   Calib*（标定四个）、ImageWriter、InstanceRun、FileFormat、FrameClock、PluginHost、ToolRegistry、abi/CheckItem.h、abi/ParamSet.cpp、**新增 abi/ToolText.h**），
