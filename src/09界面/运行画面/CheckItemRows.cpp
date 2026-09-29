@@ -1,4 +1,5 @@
 #include "CheckItemRows.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位 / 说明按界面语言上屏）
 #include <QHash>        // 20260928 ZJH ⑤b P3b：分组键
 #include <QStringList>  // 20260928 ZJH ⑤b P3b：摘要分段
 #include <algorithm>    // 20260928 ZJH ⑤b P3b：std::min / std::max
@@ -29,7 +30,7 @@ QString formatRange(double dMin, double dMax, const QString& strUnit) {
     }
     // 20260906 ZJH 只有落到这三个「有数值」的分支才追加单位；单位为空则不追加多余空格
     if (strUnit.isEmpty()) return strCore;
-    return strCore + QStringLiteral(" ") + strUnit;
+    return strCore + QStringLiteral(" ") + trTool(strUnit);   // 20260930 ZJH P6g：单位上屏译
 }
 
 namespace {
@@ -42,7 +43,7 @@ CheckItemRow plainRow(const abi::CheckItem& ci, int i, int nIndex) {
     CheckItemRow row;
     row.nItemIndex = i;   // 20260915 ZJH M8-T2：原始下标，与显示序号无关
     row.strIndex = QString::number(nIndex);   // 20260906 ZJH 序号由调用方连续编排，保证从 "1" 开始连续
-    row.strName = ci.strName;                  // 20260906 ZJH 名称原样透传，不做加工
+    row.strName = trTool(ci.strName);          // 20260906 ZJH 名称透传；20260930 ZJH P6g：上屏按界面语言（行里不再拿它当键）
     const bool bMissing = std::isnan(ci.dValue);  // 20260906 ZJH 量不到/拟合失败等场景算子把 dValue 写成 NaN 表示缺值
     if (bMissing) {
         // 20260906 ZJH 缺值：数值列显示破折号，不接单位（没有数值可言，接了单位反而误导）
@@ -50,7 +51,7 @@ CheckItemRow plainRow(const abi::CheckItem& ci, int i, int nIndex) {
         row.state = CheckRowState::Missing;
     } else {
         row.strValue = QString::number(ci.dValue, 'g', 6);
-        if (!ci.strUnit.isEmpty()) row.strValue += QStringLiteral(" ") + ci.strUnit;   // 单位非空才接空格+单位
+        if (!ci.strUnit.isEmpty()) row.strValue += QStringLiteral(" ") + trTool(ci.strUnit);   // 单位非空才接空格+单位（20260930 ZJH P6g：上屏译）
         row.state = ci.bOk ? CheckRowState::Ok : CheckRowState::Ng;   // 非缺值时行状态照抄算子给的判定
     }
     row.strRange = formatRange(ci.dMin, ci.dMax, ci.strUnit);
@@ -81,14 +82,14 @@ double badness(const abi::CheckItem& ci) {
 QString valueText(double dValue, const QString& strUnit) {
     if (std::isnan(dValue)) return QStringLiteral("—");
     QString str = QString::number(dValue, 'g', 6);
-    if (!strUnit.isEmpty()) str += QStringLiteral(" ") + strUnit;
+    if (!strUnit.isEmpty()) str += QStringLiteral(" ") + trTool(strUnit);   // 20260930 ZJH P6g
     return str;
 }
 
 // 20260928 ZJH ⑤b P3b：合格项的实测范围「11.9 ~ 12.4 mm」；最小最大一样时只写一个数
 QString rangeText(double dLo, double dHi, const QString& strUnit) {
     QString str = dLo == dHi ? QString::number(dLo, 'g', 6) : QStringLiteral("%1 ~ %2").arg(QString::number(dLo, 'g', 6), QString::number(dHi, 'g', 6));
-    if (!strUnit.isEmpty()) str += QStringLiteral(" ") + strUnit;
+    if (!strUnit.isEmpty()) str += QStringLiteral(" ") + trTool(strUnit);   // 20260930 ZJH P6g
     return str;
 }
 
@@ -161,8 +162,8 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
             const abi::CheckItem& ci = vecItems[i];
             if (itemPasses(ci)) continue;
             CheckItemRow row = plainRow(ci, i, nIndex++);
-            row.strName = instanceTag(ci) + QStringLiteral(" ") + ci.strName;
-            row.strTip = ci.strNote;
+            row.strName = instanceTag(ci) + QStringLiteral(" ") + trTool(ci.strName);   // 20260930 ZJH P6g
+            row.strTip = trTool(ci.strNote);
             rows.push_back(row);
         }
         // 20260928 ZJH ⑤b P3b：合格的折成一行，值写实测范围；双击改限指向第一个合格的（限值各个共用）
@@ -177,8 +178,8 @@ QVector<CheckItemRow> checkItemRows(const QVector<abi::CheckItem>& vecItems, con
             CheckItemRow row;
             row.nItemIndex = nFirstOk;
             row.strIndex = QString::number(nIndex++);
-            row.strName = nClean == g.vecIndex.size() ? QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（%2 个全部合格）").arg(g.strName).arg(nClean)
-                                                      : QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（其余 %2 个合格）").arg(g.strName).arg(nClean);
+            row.strName = nClean == g.vecIndex.size() ? QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（%2 个全部合格）").arg(trTool(g.strName)).arg(nClean)
+                                                      : QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（其余 %2 个合格）").arg(trTool(g.strName)).arg(nClean);
             row.strValue = rangeText(g.dLo, g.dHi, ci.strUnit);
             row.strRange = formatRange(ci.dMin, ci.dMax, ci.strUnit);
             row.strVerdict = QStringLiteral("OK");
@@ -226,7 +227,7 @@ QString checkItemSummary(const QVector<abi::CheckItem>& vecItems, const QString&
             lstParts << QStringLiteral("%1 %2 %3").arg(row.strName, row.strValue, row.strVerdict);
             continue;
         }
-        const QString strHead = QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（%2 个）").arg(g.strName).arg(g.vecIndex.size());
+        const QString strHead = QCoreApplication::translate("quartz::ui::CheckItemRows", "%1（%2 个）").arg(trTool(g.strName)).arg(g.vecIndex.size());
         if (g.nWorst < 0) {   // 都合格：实测范围
             // 20260929 ZJH P5d：有提示时带「N 个提示」；全是提示就没有合格范围可写
             if (g.nWarn == 0) lstParts << QStringLiteral("%1%2 OK").arg(strHead, rangeText(g.dLo, g.dHi, first.strUnit));
@@ -273,7 +274,7 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
     // 不是逐个的项自带说明（「空：5 号」「拟合点不足」）也挂到提示上——逐个的行在 checkItemRows 里已经挂过
     for (int r = 0; r < rows.size(); ++r) {
         const abi::CheckItem* pItem = itemOf(r);
-        if (pItem && pItem->nInstance < 0 && rows[r].strTip.isEmpty()) rows[r].strTip = pItem->strNote;
+        if (pItem && pItem->nInstance < 0 && rows[r].strTip.isEmpty()) rows[r].strTip = trTool(pItem->strNote);
     }
     for (const NodeError& err : vecErrors) {
         if (err.strError.isEmpty()) continue;                                     // 没有原因：不占行
@@ -319,13 +320,13 @@ QVector<CheckItemRow> checkTableRows(const QVector<abi::CheckItem>& vecItems, co
             vecIn = vecF;
             QStringList lstNotes;   // 收进来的 F 的说明（去重）：它就是这一行的根因（未找到）
             for (int r : vecF) {
-                const QString& strNote = itemOf(r)->strNote;
+                const QString strNote = trTool(itemOf(r)->strNote);   // 20260930 ZJH P6g：上屏译（去重按译文，同一句译文相同）
                 if (!lstNotes.contains(strNote)) lstNotes << strNote;
             }
             strInline = lstNotes.join(QCoreApplication::translate("quartz::ui::CheckItemRows", "；"));
         } else if (!vecF.isEmpty()) {
             nRep = vecF.first();
-            strInline = itemOf(nRep)->strNote;
+            strInline = trTool(itemOf(nRep)->strNote);   // 20260930 ZJH P6g
             vecIn = vecF.mid(1);
         }
         if (nRep >= 0) {

@@ -1,5 +1,6 @@
 // 20260913 ZJH H2 P2：SPC 页签实现。见 SpcPanel.h 头注说明为什么是"拉"不是"推"。
 #include "SpcPanel.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "SpcChart.h"
 #include "SpcStore.h"
 #include "Theme.h"
@@ -279,7 +280,7 @@ void SpcPanel::refresh() {
     const double dMeanNow = vecVals.isEmpty() ? 0.0 : dSumNow / vecVals.size();
     const bool bLimits = pS->limits.bValid;
     m_pLblCap->setText(tr("均值 %1 %2　中心 %3　σ %4　Cp %5　Cpk %6　Pp %7　Ppk %8")
-                           .arg(QString::number(bLimits ? cap.dMeanOverall : dMeanNow, 'f', 3), pS->strUnit,
+                           .arg(QString::number(bLimits ? cap.dMeanOverall : dMeanNow, 'f', 3), trTool(pS->strUnit),
                                 bLimits ? QString::number(cap.dMean, 'f', 3) : QStringLiteral("—"),
                                 bLimits ? QString::number(pS->limits.dSigmaWithin, 'f', 3) : QStringLiteral("—"),
                                 num(cap.bHasCp, cap.dCp), num(cap.bHasCpk, cap.dCpk),

@@ -1,5 +1,6 @@
 // 20260915 ZJH M8-T3 第三刀：见 BoundLookup.h 头注
 #include "BoundLookup.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "CheckItemRows.h"   // 20260928 ZJH ⑤b P3c：groupCheckItems / instanceTag——「最差」与检查项表同一种挑法
 
 #include <algorithm>   // 20260928 ZJH ⑤b P3c：std::min / std::max
@@ -80,7 +81,7 @@ QString boundWorstSuffix(const BoundGroup& g) {
 QString formatBoundValue(const abi::CheckItem& ci) {
     if (std::isnan(ci.dValue)) return QStringLiteral("—");
     QString str = QString::number(ci.dValue, 'g', 6);
-    if (!ci.strUnit.isEmpty()) str += QStringLiteral(" ") + ci.strUnit;
+    if (!ci.strUnit.isEmpty()) str += QStringLiteral(" ") + trTool(ci.strUnit);   // 20260930 ZJH P6g：单位上屏译
     return str;
 }
 

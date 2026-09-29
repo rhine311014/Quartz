@@ -94,6 +94,11 @@ private:
     QStringList newRefErrorsFor(const QString& strKey, const QVariant& value) const;
     // 20260927 ZJH ②：重算本节点在运行中的方案里的引用问题，写到常驻那一行
     void refreshRefNote();
+    // 20260930 ZJH P6g：参数名列按最长标签定宽（夹在 150 与树视口一半之间）；用户手动拖过就不再动。见 .cpp
+    void fitNameColumn();
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;   // 20260930 ZJH P6g：树视口变宽变窄时重算参数名列宽
+private:
 
     vision::Solution&            m_solution;
     const vision::ToolRegistry&  m_registry;
@@ -103,6 +108,8 @@ private:
     std::function<QString(const QString&)>          m_fnFieldValue;   // 20260925 ZJH B2：见 setFieldValueProvider
     QSet<abi::ParamTier>         m_setHiddenTiers;   // 20260914 ZJH M1-T5：rebuild 时跳过这些档   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
     QTreeWidget*                 m_pTree = nullptr;
+    bool                         m_bUserSizedCol0 = false;   // 20260930 ZJH P6g：用户手动拖过参数名列（之后不再自动定宽）
+    bool                         m_bAutoSizingCol0 = false;  // 20260930 ZJH P6g：程序正在改列宽（挡掉 sectionResized 的误判）
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
     QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因
     // 20260927 ZJH ②：引用闸拦下提交时摆出来的「仍然写入」（非模态：提交可能由失焦 / 切窗触发，在那里弹模态框会嵌套事件循环）

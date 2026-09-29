@@ -14,6 +14,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
+#include <QHeaderView>   // 20260930 ZJH P6g：参数名列宽（用户拖没拖过）
 #include <QLabel>
 #include <QDialog>          // 20260923 ZJH 多键选择器：就地弹一个小窗，不经宿主分发
 #include <QDialogButtonBox>
@@ -242,6 +243,12 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     m_pTree = new QTreeWidget(this);
     m_pTree->setHeaderLabels({tr("参数"), tr("值")});
     m_pTree->setColumnWidth(0, 150);
+    // 20260930 ZJH P6g：英文标签比中文长一截（「边幅值阈值」→ Edge amplitude threshold），固定 150 会截成「Edge amplitude th…」，
+    // 改为按内容定宽（见 fitNameColumn）。用户拖过表头分隔线就尊重他的宽度——程序自己改宽时由 m_bAutoSizingCol0 挡住这条信号
+    connect(m_pTree->header(), &QHeaderView::sectionResized, this, [this](int nSection, int, int) {
+        if (nSection == 0 && !m_bAutoSizingCol0) m_bUserSizedCol0 = true;   // 只认参数名列、只认不是程序改的
+    });
+    m_pTree->viewport()->installEventFilter(this);   // 视口宽度变了（拖分隔条、窗口缩放、首次显示）重算列宽上限
     m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 隔行底色：现场层常见 5~8 行，颜色交替更容易对齐看清哪行对哪个编辑器
     // 20260907 ZJH T5 终审 B 同根因排查（先 Read 本类实现确认过）：本树不像 CheckItemTable 那样有整行红/黄底
     // （rebuild() 从未调 setBackground），但选中态背景同样会盖掉列 0 的层/分组/参数名文字颜色；而这棵树从来
@@ -345,8 +352,10 @@ void PropertyPanel::rebuild() {
     // 对应现场/判定/专家/显示这个顺序（枚举声明行自带的中文注释就是这么配的），但这里仍然显式列出、不直接拿
     // static_cast<ParamTier>(i) 挨个转下标遍历——UI 要求的显示顺序和 abi 头文件的枚举声明顺序是两件事，只是眼下
     // 数值恰好相等；写成显式表以后 abi 一侧插入新档位或调整声明顺序，这里不用跟着联动改，也不会因为巧合被打破而静默排错
+    // 20260930 ZJH P6g：去掉 static——函数内 static 只在第一次调用时求值，tr() 会钉住那一刻的界面语言
+    //（卸掉译文后层名仍是英文，冒烟实测）；四项的小表每次重建现造，代价可以忽略
     struct TierInfo { abi::ParamTier tier; QString strLabel; };
-    static const TierInfo kTierOrder[] = {
+    const TierInfo kTierOrder[] = {
         {abi::ParamTier::Field,   tr("现场")},
         {abi::ParamTier::Judge,   tr("判定")},
         {abi::ParamTier::Expert,  tr("专家")},
@@ -410,6 +419,26 @@ void PropertyPanel::rebuild() {
             }
         }
     }
+    fitNameColumn();   // 20260930 ZJH P6g：换了节点，标签长短跟着变——参数名列重新定宽
+}
+
+// 20260930 ZJH P6g：参数名列按最长标签定宽。下限 150 = 原先的固定宽（中文标签基本都在这以内，中文界面不变样）；
+// 上限取树视口的一半——值列至少留一半给数值框 / 下拉，不能为了露全标签把值挤没。面板拉宽时上限跟着放宽，
+// 英文长标签就露全了；用户手动拖过分隔线就不再动（他的宽度优先）
+void PropertyPanel::fitNameColumn() {
+    if (m_bUserSizedCol0) return;   // 用户拖过：尊重他的宽度
+    constexpr int kMinWidth = 150;  // 原先的固定宽
+    m_bAutoSizingCol0 = true;       // 下面两次改宽是程序自己改的，不算用户拖
+    m_pTree->resizeColumnToContents(0);   // 先量出最长标签（含层级缩进）要多宽
+    const int nCap = std::max(kMinWidth, m_pTree->viewport()->width() / 2);   // 至少把一半留给值列
+    m_pTree->setColumnWidth(0, std::clamp(m_pTree->columnWidth(0), kMinWidth, nCap));
+    m_bAutoSizingCol0 = false;
+}
+
+bool PropertyPanel::eventFilter(QObject* pWatched, QEvent* pEvent) {
+    // 20260930 ZJH P6g：树视口尺寸变了（拖分隔条、窗口缩放、首次显示）——参数名列的上限跟着变，重算一次
+    if (pWatched == m_pTree->viewport() && pEvent->type() == QEvent::Resize) fitNameColumn();
+    return QWidget::eventFilter(pWatched, pEvent);   // 不吞事件：视口照常处理自己的尺寸变化
 }
 
 QWidget* PropertyPanel::makeReadOnlyLabel(const PropertyRow& row) {

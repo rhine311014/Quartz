@@ -6,6 +6,7 @@
 #include "ToolCatalog.h"    // 20260918 ZJH P1：下拉里带上算子的中文名（「预处理（预处理）」读着比裸键名清楚）
 #include "ViewGeometry.h"
 #include "PermGuard.h"      // 20260925 ZJH A2：提交那一刻再核一次身份（第二道闸）
+#include "I18n.h"           // 20260930 ZJH P6g：trTool（插件给的显示串按界面语言译）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -117,16 +118,19 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
     // 20260904 ZJH 值取「节点里存的」，缺键退回规格的缺省：方案文件只写改过的键是允许的（未知键保留、缺键用缺省）
     for (const abi::ParamSpec& spec : registry.paramSpecs(pNode->strType)) {
         PropertyRow row;
-        row.strKey = spec.strKey; row.strLabel = spec.strLabel; row.strGroup = spec.strGroup; row.strTip = spec.strTip; row.strSuffix = spec.strSuffix;
+        // 20260930 ZJH P6g：插件给的显示串在这里按界面语言译（键、枚举值、ROI 形状这些数据不动；ROI 形状在 roiShapeOf 里读规格原文）
+        row.strKey = spec.strKey; row.strLabel = trTool(spec.strLabel); row.strGroup = trTool(spec.strGroup); row.strTip = trTool(spec.strTip);
+        row.strSuffix = trTool(spec.strSuffix);
         row.tier = spec.tier; row.type = spec.type;
         // 20260925 ZJH B2：文本参数里哪些是节点引用（查 NodeRefs 那张表），面板据此给「选…」
         if (spec.type == abi::ParamType::Text) row.nRefFormat = pickerFormatOf(pNode->strType, spec.strKey);
         row.varMin = spec.varMin; row.varMax = spec.varMax; row.varDefault = spec.varDefault;
-        row.nDecimals = spec.nDecimals; row.lstEnumText = spec.lstEnumText; row.lstEnumValue = spec.lstEnumValue;
+        row.nDecimals = spec.nDecimals; row.lstEnumValue = spec.lstEnumValue;
+        for (const QString& strText : spec.lstEnumText) row.lstEnumText << trTool(strText);   // 20260930 ZJH P6g：枚举文字上屏译（值不动）
         row.strDependKey = spec.strDependKey; row.lstShowWhen = spec.lstShowWhen; row.bOddOnly = spec.bOddOnly;
         row.varValue = pNode->params.contains(spec.strKey) ? pNode->params.value(spec.strKey) : spec.varDefault;
         if (spec.type == abi::ParamType::Roi) row.strRoiShape = roiShapeOf(spec);
-        row.strFileFilter = spec.strFileFilter;   // 20260918 ZJH P2：File 类型的文件框过滤器，原样搬过来
+        row.strFileFilter = trTool(spec.strFileFilter);   // 20260918 ZJH P2：File 类型的文件框过滤器；20260930 ZJH P6g：描述词按界面语言（通配与 ;; 译文里原样）
         row.bMultiKey = spec.bMultiKey;           // 20260923 ZJH 本键装一串值：这一行要渲染成「文本框 + 选择…」
         // 20260918 ZJH P1「连线即数据」（用户 09-18 对照 XXVision）：「输入图键」改成**下拉框**，候选是这个工位里
         // 所有出图的节点。它此前是专家档的一个裸文本框，用户要改就得手敲「预处理.image」这种字符串，

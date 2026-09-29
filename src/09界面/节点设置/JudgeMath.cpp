@@ -1,4 +1,5 @@
 #include "JudgeMath.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include <QSet>          // 20260928 ZJH ⑤b P7c：按记录号去重数件
 #include <QStringList>
 #include "CheckItem.h"   // 20260925 ZJH A7：inRange——与运行时判定同一个函数
@@ -189,10 +190,10 @@ JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckIt
     JudgeRowView v;
     if (g.vecIndex.isEmpty()) return v;   // 空组（不该有）：给一行空的
     const abi::CheckItem& first = vecItems[g.vecIndex.first()];   // 组里第一项：名字、单位、限值（各个共用）
-    const QString strUnit = first.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + first.strUnit;
+    const QString strUnit = first.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + trTool(first.strUnit);   // 20260930 ZJH P6g：上屏译
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     if (!g.bPerInstance) {   // 不是逐个的：与原来判定页逐字一样
-        v.strName = first.strName;
+        v.strName = trTool(first.strName);   // 20260930 ZJH P6g：上屏名（取键用 CheckItem 原文）
         v.bMissing = std::isnan(first.dValue);
         v.strValue = v.bMissing ? QStringLiteral("—") : QString::number(first.dValue, 'g', 6) + strUnit;
         v.bOk = first.bOk && !v.bMissing;   // 缺值一律 NG
@@ -206,7 +207,7 @@ JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckIt
     }
     // 逐个的：本件范围、全部合格才 OK、「±」按中位数
     const ItemSpread s = itemSpread(vecItems, first);
-    v.strName = QCoreApplication::translate("quartz::ui::JudgeMath", "%1（%2 个）").arg(first.strName).arg(s.n);
+    v.strName = QCoreApplication::translate("quartz::ui::JudgeMath", "%1（%2 个）").arg(trTool(first.strName)).arg(s.n);
     v.bMissing = s.nValid == 0;
     if (v.bMissing) {
         v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：都没量到").arg(s.n);

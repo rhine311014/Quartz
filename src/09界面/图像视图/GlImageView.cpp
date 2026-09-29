@@ -1,5 +1,6 @@
 // 20260913 ZJH H1 P1：GPU 瓦片图像视图的实现。见 GlImageView.h 头注的职责与与 HalconView 的分野。
 #include "GlImageView.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的叠加文字按界面语言上屏）
 #include "Theme.h"
 #include "Logger.h"   // 20260913 ZJH H1 P3：showRecord 里底图无法显示时记一条 Warn
 #include <QElapsedTimer>
@@ -720,7 +721,7 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
             // 算子侧两种写法都出现过，界面这边宽容一点比让文字消失强
             const QPointF ptAnchor = item.pts.isEmpty() ? toWidget(item.dRow, item.dCol)
                                                         : toWidget(item.pts.first().y(), item.pts.first().x());
-            drawLabel(painter, ptAnchor, item.strText, color);
+            drawLabel(painter, ptAnchor, trTool(item.strText), color);   // 20260930 ZJH P6g：插件给的叠加文字上屏译（没有译文原样）
             break;
         }
         }

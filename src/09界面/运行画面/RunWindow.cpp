@@ -1,4 +1,5 @@
 ﻿#include "RunWindow.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
@@ -1718,12 +1719,12 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
     const LimitKeys keys = limitKeysOf(pNode->strType, vecSpecs, item.strSource, item.strName);   // 20260929 ZJH P5e-4：计算节点的项在规则原文里
     if (!keys.found()) {
-        m_pFooter->showHint(tr("「%1」的上下限不是这个算子的判定参数，只能在流程里改").arg(item.strName), 5000);
+        m_pFooter->showHint(tr("「%1」的上下限不是这个算子的判定参数，只能在流程里改").arg(trTool(item.strName)), 5000);
         return;
     }
     LimitEditDialog::Setup setup;
-    setup.strItem = item.strName;
-    setup.strUnit = item.strUnit;
+    setup.strItem = trTool(item.strName);   // 20260930 ZJH P6g：对话框里只上屏（取键用上面的 item 原文）
+    setup.strUnit = trTool(item.strUnit);
     setup.keys = keys;
     setup.dMin = item.dMin;
     setup.dMax = item.dMax;
@@ -1763,7 +1764,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     const bool bMinChanged = !keys.strMinKey.isEmpty() && dlg.minValue() != item.dMin;
     const bool bMaxChanged = !keys.strMaxKey.isEmpty() && dlg.maxValue() != item.dMax;
     if (!bMinChanged && !bMaxChanged) {
-        m_pFooter->showHint(tr("「%1」的上下限没有改动").arg(item.strName), 3000);
+        m_pFooter->showHint(tr("「%1」的上下限没有改动").arg(trTool(item.strName)), 3000);
         return;
     }
     QString strErr;
@@ -1787,7 +1788,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
             return;
         }
     }
-    m_pFooter->showHint(tr("「%1」上下限已改为 %2，下一件起生效").arg(item.strName,
+    m_pFooter->showHint(tr("「%1」上下限已改为 %2，下一件起生效").arg(trTool(item.strName),
                         formatRange(keys.strMinKey.isEmpty() ? -1e9 : dlg.minValue(), keys.strMaxKey.isEmpty() ? 1e9 : dlg.maxValue(), item.strUnit)), 4000);
     refreshParams();   // 本窗口的只读参数页签
     emit paramCommitted(strStation, strNode, bMaxChanged ? keys.strMaxKey : keys.strMinKey);

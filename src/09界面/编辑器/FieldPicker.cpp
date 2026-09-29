@@ -1,4 +1,5 @@
 #include "FieldPicker.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool / trToolField（插件给的显示串按界面语言译）
 
 #include "CheckItem.h"      // 20260928 ZJH ⑤a：kFieldItems / kFieldOverlay（类型列写「检查项」「叠加」）
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b：候选按读者看（区外读区内 = 多值·逐个 + oks），与体检同一函数
@@ -46,9 +47,10 @@ QStringList upstreamNodes(const vision::Flow& flow, const QString& strNode) {
 // 只在拾取器里说、不进体检：sortBy=score 时「第 1 个 = 最好的那个」是正当用法（Ruling ⑤-g），提醒只会是噪声
 // 20260928 ZJH ⑤b：读者在这个源的逐个检测区里（bThisOne）——源的标量在每一个里就是「这一个的」，不再说「只是排第 1 的」（产品评审 PM10）
 QString candDisplay(const abi::FieldDesc& fd, bool bMultiSrc, bool bThisOne) {
-    if (!bMultiSrc || fd.nType == QMetaType::QVariantList) return fd.strDisplay;
-    if (fd.strName == QLatin1String("count") || fd.strName == QLatin1String("found") || fd.strName == QLatin1String(abi::kFieldOk)) return fd.strDisplay;
-    return (fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay) + (bThisOne ? QCoreApplication::translate("quartz::ui::FieldPicker", "（这一个的）") : QCoreApplication::translate("quartz::ui::FieldPicker", "（只是排第 1 的）"));
+    const QString strShown = trToolField(fd.strDisplay);   // 20260930 ZJH P6g：插件给的显示名按界面语言（含核心接的「（逐个）」）
+    if (!bMultiSrc || fd.nType == QMetaType::QVariantList) return strShown;
+    if (fd.strName == QLatin1String("count") || fd.strName == QLatin1String("found") || fd.strName == QLatin1String(abi::kFieldOk)) return strShown;
+    return (strShown.isEmpty() ? fd.strName : strShown) + (bThisOne ? QCoreApplication::translate("quartz::ui::FieldPicker", "（这一个的）") : QCoreApplication::translate("quartz::ui::FieldPicker", "（只是排第 1 的）"));
 }
 
 // 20260928 ZJH ⑤b：拾取器用的逐个检测区（每次打开选择窗算一次，O(V+E)）
@@ -74,7 +76,7 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
             c.strNode = strUp;
             c.strField = fd.strName;
             c.strDisplay = candDisplay(fd, bMultiSrc, bThisOne);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」；⑤b 区内标「（这一个的）」
-            c.strUnit = fd.strUnit;
+            c.strUnit = trTool(fd.strUnit);   // 20260930 ZJH P6g：单位上屏译（个 → pcs）
             c.nType = fd.nType;
             c.nElemType = fd.nElemType;   // 20260928 ZJH ⑤a：类型列按声明写「多值·小数」
             c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;   // 20260927 ZJH ②：与引用体检同一口径（含 Bool）
@@ -108,7 +110,7 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
             c.strNode = strUp;
             c.strField = fd.strName;
             c.strDisplay = candDisplay(fd, bMultiSrc, bThisOne);   // 20260928 ZJH ⑤a：多实例源的单值字段标「（只是排第 1 的）」；⑤b 区内标「（这一个的）」
-            c.strUnit = fd.strUnit;
+            c.strUnit = trTool(fd.strUnit);   // 20260930 ZJH P6g：单位上屏译（个 → pcs）
             c.nType = fd.nType;
             c.nElemType = fd.nElemType;
             c.bNumeric = vision::fieldKindOf(fd) == vision::FieldKind::Numeric;
@@ -207,9 +209,9 @@ QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi:
         if (!listedOnResultPages(fd)) continue;   // 20260928 ZJH ⑤a P5：位姿列表（bases）不列——本期没有消费方
         NodeResultRow r;
         r.strField = fd.strName;
-        r.strDisplay = fd.strDisplay;
+        r.strDisplay = trToolField(fd.strDisplay);   // 20260930 ZJH P6g
         r.strType = fieldTypeText(fd);   // 20260928 ZJH ⑤a：按声明写（多值·小数 / 检查项 …）
-        r.strUnit = fd.strUnit;
+        r.strUnit = trTool(fd.strUnit);   // 20260930 ZJH P6g
         const auto it = mapScalars.constFind(strNode + QLatin1Char('.') + fd.strName);
         r.bHasValue = (it != mapScalars.constEnd() && !it->isEmpty());
         r.strValue = r.bHasValue ? scalarPreview(*it) : QStringLiteral("—");
@@ -218,7 +220,7 @@ QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi:
         if (!fd.strAxis.isEmpty()) {
             QStringList lstPeers;
             for (const abi::FieldDesc& other : vecFields) {
-                if (other.strName != fd.strName && other.strAxis == fd.strAxis) lstPeers << QCoreApplication::translate("quartz::ui::FieldPicker", "「%1」").arg(other.strDisplay.isEmpty() ? other.strName : other.strDisplay);
+                if (other.strName != fd.strName && other.strAxis == fd.strAxis) lstPeers << QCoreApplication::translate("quartz::ui::FieldPicker", "「%1」").arg(other.strDisplay.isEmpty() ? other.strName : trToolField(other.strDisplay));
             }
             if (!lstPeers.isEmpty()) r.strTypeTip = QCoreApplication::translate("quartz::ui::FieldPicker", "与%1同序：第 i 个是同一个目标（找到几个就几个，没产出时为空）").arg(lstPeers.join(QCoreApplication::translate("quartz::ui::FieldPicker", "、")));
         }

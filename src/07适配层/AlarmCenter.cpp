@@ -1,5 +1,6 @@
 // 20260915 ZJH M3-T5：报警中心（见 AlarmCenter.h 头注）
 #include "AlarmCenter.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "CheckItem.h"   // 20260928 ZJH ⑤b P7：instanceTagText（SPC 报警来源里的「3 号穴」）
 #include "Logger.h"   // 20260925 ZJH B3：新增的报警落日志
 
@@ -135,7 +136,7 @@ void AlarmCenter::onWatchdog(const QString& strWorker, int nState, qint64 nSilen
 
 void AlarmCenter::onSpcViolation(const QString& strStation, const QString& strNode, const QString& strItem, int nRule, quint64 nPartNo, int nCavity) {
     // 20260915 ZJH 件号不进文案（进 nPartNo）：进了文案每件都是新条目，12 工位 × 10 fps 就是每秒上百条——真机上主线程被面板重摆吃死
-    QString strSource = QStringLiteral("SPC %1/%2/%3").arg(strStation, strNode, strItem);
+    QString strSource = QStringLiteral("SPC %1/%2/%3").arg(strStation, strNode, trTool(strItem));   // 20260930 ZJH P6g：项名上屏译（去重键同一口径，日志随界面语言，P6-j）
     if (nCavity >= 0) strSource += QLatin1Char('/') + abi::instanceTagText(nCavity, true);   // 20260928 ZJH ⑤b P7：分穴的序列各记一条
     raise(AlarmLevel::Warn, strSource, tr("触发规则 %1").arg(nRule), nPartNo);
 }

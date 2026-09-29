@@ -2,6 +2,21 @@
 
 ## [2026-09-30]
 
+### 03:57 - 插件显示串迁英文（P6g）
+- **修改文件**: `resources/i18n/tools_en.ts`（新增）, `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/07适配层/I18n.h/.cpp`, `src/07适配层/AlarmCenter.cpp`,
+  `src/09界面/运行画面/{PropertyModel,PropertyPanel(.h),CheckItemRows,LimitSheetPanel,BoundLookup,RecipeDiff,RunWindow,HalconView}.cpp`,
+  `src/09界面/节点设置/{JudgePage,JudgeMath,OutputPage}.cpp`, `src/09界面/编辑器/{FieldPicker,NodeImageViews}.cpp`, `src/09界面/统计/{SpcGroups,SpcStore,SpcPanel}.cpp`,
+  `src/09界面/图像视图/GlImageView.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 第七段（设计 §1 P6g、§3、裁定 P6-d）。插件给界面的显示串单放一份 tools_en.ts（上下文 Tools，1304 条，全部译完）：平时跳过的用例运行时导出 41 个插件的显示名 / 参数规格 / 输出字段，
+  脚本再从插件源码补检查项名 / 单位 / 叠加文字，`tools-update` 重建、`--tools todo / fill / stats`；程序装界面译文时另装一份；`trTool` 查表（查不到原样）、`trToolField` 拆「（逐个）」后缀。
+  显示点：属性表、字段选择窗、结果 / 输出页、预览图名、检查项表、判定页、改限、判定总表、SPC、报警来源、绑定单位、配方对比、图上文字；检查项名当键的地方（分组、取限值键、SPC 取数、改限写回）一律原文。
+  顺带：属性表档名表去掉函数内 static（卸掉译文后档名仍英文）；参数名列按最长标签定宽（150 ~ 视口一半，用户拖过就不动），面板拉宽时英文长标签随之露全。
+  五路子代理按同一术语表翻译，合并时查占位符 / 换行 / 残留中文 / 同一算子内撞名 / 同一下拉写法。
+  闸门：TestI18n 加两例（trTool 与找圆属性表、检查项表），完整性用例同时查两份 .ts；变异 14 条全红（查表 / 装表 / 逐个后缀 ×2 / 属性表 ×5 含枚举值被译 / 检查项表 ×4 含分组键被译）；脚本自检 PASS、check 0 处漏包；
+  英文冒烟（离屏）：找圆 / 形状匹配 / 计算设置窗口各页，可见中文只剩工位 / 节点 / 规则名与一句内核引用问题（P6h）；全目标构建 0 错误 0 警告；全量 1660 例 0 失败（37604 断言，4 例跳过：导出用例 + 3 例按环境）；节点健康 PASS
+- **关联功能**: P6 国际化 / 插件显示串 / 属性表 / 检查项表 / SPC
+
 ### 03:15 - 修单位乱码（°/个/条）
 - **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/23找椭圆/FindEllipseParams.cpp`, `src/06检测工具/23找椭圆/FindEllipseTool.cpp`, `src/06检测工具/24找矩形/FindRectTool.cpp`,
   `src/06检测工具/27轮廓缺陷/ContourDefectParams.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`, `src/06检测工具/29差分比对/VariationCompareParams.cpp`, `src/06检测工具/29差分比对/VariationCompareTool.cpp`,

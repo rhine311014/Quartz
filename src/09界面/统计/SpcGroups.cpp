@@ -1,5 +1,6 @@
 // 20260928 ZJH ⑤b P7b：SPC 面板两级选择与各穴对比的纯逻辑（见 SpcGroups.h 头注）
 #include "SpcGroups.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "CheckItem.h"   // instanceTagText：「3 号穴」全仓一处写法
 
 #include <QStringList>
@@ -26,7 +27,7 @@ QVector<SpcItemGroup> spcItemGroups(const QVector<SpcKey>& vecKeys) {
 }
 
 QString spcItemText(const SpcItemGroup& g) {
-    QString strText = QStringLiteral("%1 · %2").arg(g.strNode, g.strItem);
+    QString strText = QStringLiteral("%1 · %2").arg(g.strNode, trTool(g.strItem));   // 20260930 ZJH P6g：项名上屏译（分组键仍是原文）
     if (g.isCavity()) {
         const int nCav = static_cast<int>(std::count_if(g.vecCavities.cbegin(), g.vecCavities.cend(), [](int n) { return n >= 0; }));
         strText += QCoreApplication::translate("quartz::ui::SpcGroups", "（%1 穴）").arg(nCav);

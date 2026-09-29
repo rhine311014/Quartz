@@ -1,4 +1,5 @@
 #include "RecipeDiff.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的参数名 / 枚举文字按界面语言上屏）
 
 #include "PathExpand.h"   // 20260925 ZJH abi::resolveRecipePath：资产相对路径挂在方案目录下，与算子读文件同一口径
 #include "RecipeDoc.h"    // 20260925 ZJH flowNameOf：两边的流程身份
@@ -80,7 +81,7 @@ QString displayText(const QVariant& var, const abi::ParamSpec& spec, const Asset
     if (!var.isValid() || var.isNull()) return QStringLiteral("—");
     if (spec.type == abi::ParamType::Enum) {
         const qsizetype nIdx = spec.lstEnumValue.indexOf(var);
-        if (nIdx >= 0 && nIdx < spec.lstEnumText.size()) return spec.lstEnumText.at(nIdx);
+        if (nIdx >= 0 && nIdx < spec.lstEnumText.size()) return trTool(spec.lstEnumText.at(nIdx));   // 20260930 ZJH P6g：上屏译（两边同一函数，比较照样一致）
     }
     if (spec.type == abi::ParamType::Bool) return var.toBool() ? QCoreApplication::translate("quartz::ui::RecipeDiff", "开") : QCoreApplication::translate("quartz::ui::RecipeDiff", "关");
     if (var.typeId() == QMetaType::QVariantMap) {
@@ -234,7 +235,7 @@ ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::P
     }
     ParamTransplant plan;
     for (const abi::ParamSpec& spec : vecSpecs) {
-        const QString strName = spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel;   // 提示里说中文名
+        const QString strName = spec.strLabel.isEmpty() ? spec.strKey : trTool(spec.strLabel);   // 提示里说参数名（20260930 ZJH P6g：按界面语言）
         const auto itRef = mapRefKeys.constFind(spec.strKey);
         if (itRef != mapRefKeys.cend()) {
             // 引用不写；与目标不同就记下（调用方整次不粘）。两边都是草稿名空间。
@@ -350,7 +351,7 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
                 row.strStation = strStation;
                 row.strNode = strNode;
                 row.strKey = spec.strKey;
-                row.strLabel = spec.strLabel.isEmpty() ? spec.strKey : spec.strLabel;
+                row.strLabel = spec.strLabel.isEmpty() ? spec.strKey : trTool(spec.strLabel);   // 20260930 ZJH P6g：上屏译（写回按键）
                 row.nTierRank = tierRank(spec.tier);
                 // 20260926 ZJH B7 后半：推的口径（值 = A 的原值，按 A 那个节点的算子类型校验）
                 row.varA = va;

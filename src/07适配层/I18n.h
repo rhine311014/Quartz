@@ -23,3 +23,12 @@ QString current();
 void reset();
 
 }
+
+namespace quartz::ui {
+// 20260930 ZJH P6g（裁定 P6-d）：插件给界面的显示串（参数标签 / 分组 / 提示 / 枚举文字 / 后缀 / 文件框过滤器、输出字段显示名 / 单位、检查项名 / 单位、叠加文字）
+// 在**界面显示处**翻译：上下文 "Tools"，译文在 resources/i18n/tools_en.ts（scripts/i18n.py tools-update 从运行时导出 + 插件源码生成）。
+// 没有译文（用户自己起的名字、带参数拼出来的句子）原样返回。**只用于显示**：检查项名当 SPC / 改限 / 记录的键时用原文
+QString trTool(const QString& strSource);
+// 20260930 ZJH P6g：输出字段显示名——核心在逐个检测区里给它接了「（逐个）」后缀（readerFieldsOf），拆开分别译再接回
+QString trToolField(const QString& strDisplay);
+}

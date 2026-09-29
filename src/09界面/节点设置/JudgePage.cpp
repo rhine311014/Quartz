@@ -1,4 +1,5 @@
 #include "JudgePage.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 
 #include "CheckItemRows.h"   // 20260914 ZJH formatRange：上下限的显示与运行画面检查项表同一套写法
 #include "JudgeMath.h"
@@ -148,7 +149,7 @@ void JudgePage::onFromImageSet(int nRow) {
     const ItemStats stats = *pStats;   // 拷一份：对话框 exec 期间 m_vecStats 可能被重喂
 
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("按图集定限：%1").arg(ci.strName));
+    dlg.setWindowTitle(tr("按图集定限：%1").arg(trTool(ci.strName)));   // 20260930 ZJH P6g：上屏名
     auto* pRoot = new QVBoxLayout(&dlg);
     // 20260928 ZJH ⑤b P3d：逐个检测的项写「图集 20 张 · 测量 120 次」——张数与样本数分开（R12）
     const QString strCount = stats.bPerInstance ? tr("图集 %1 张 · 测量 %2 次").arg(stats.nImages).arg(stats.n)
@@ -198,7 +199,7 @@ bool JudgePage::writeLimits(const abi::CheckItem& ci, const LimitKeys& keys, dou
             return false;
         }
     }
-    m_pHint->setText(tr("「%1」已写入 %2").arg(ci.strName, formatRange(
+    m_pHint->setText(tr("「%1」已写入 %2").arg(trTool(ci.strName), formatRange(   // 20260930 ZJH P6g：上屏名（formatRange 里单位已译）
         keys.strMinKey.isEmpty() ? -1e9 : dMin, keys.strMaxKey.isEmpty() ? 1e9 : dMax, ci.strUnit)));
     emit limitChanged(keys.strMaxKey.isEmpty() ? keys.strMinKey : keys.strMaxKey);
     return true;
@@ -215,10 +216,10 @@ void JudgePage::onTolerance(int nRow) {
     // 20260914 ZJH 弹一个小窗：公差数值 + 绝对/百分比。用自建对话框而不是 QInputDialog：
     // 后者给不了那个二选一，而"2 是 2 px 还是 2%"正是最容易填错的地方
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("定公差：%1").arg(ci.strName));
+    dlg.setWindowTitle(tr("定公差：%1").arg(trTool(ci.strName)));   // 20260930 ZJH P6g
     auto* pRoot = new QVBoxLayout(&dlg);
     // 20260928 ZJH ⑤b P3d：逐个检测的项写明基准是本件中位数（「当前值 12.3 mm（本件 6 个的中位数）」）
-    const QString strBase = QString::number(view.dTolBase, 'g', 6) + (ci.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + ci.strUnit);
+    const QString strBase = QString::number(view.dTolBase, 'g', 6) + (ci.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + trTool(ci.strUnit));
     pRoot->addWidget(new QLabel(view.strTolNote.isEmpty() ? tr("当前值 %1").arg(strBase)
                                                           : tr("当前值 %1（%2）").arg(strBase, view.strTolNote), &dlg));
     auto* pSpin = new QDoubleSpinBox(&dlg);
@@ -227,7 +228,7 @@ void JudgePage::onTolerance(int nRow) {
     pSpin->setValue(2.0);
     pSpin->setPrefix(QStringLiteral("± "));
     pRoot->addWidget(pSpin);
-    auto* pAbs = new QRadioButton(tr("绝对值（%1）").arg(ci.strUnit.isEmpty() ? tr("同当前值单位") : ci.strUnit), &dlg);
+    auto* pAbs = new QRadioButton(tr("绝对值（%1）").arg(ci.strUnit.isEmpty() ? tr("同当前值单位") : trTool(ci.strUnit)), &dlg);
     auto* pPct = new QRadioButton(tr("百分比（%）"), &dlg);
     pPct->setChecked(true);   // 缺省百分比：现场定公差多按比例，且与当前值量级无关不容易填错量级
     pRoot->addWidget(pAbs);

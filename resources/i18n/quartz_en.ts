@@ -3591,6 +3591,13 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::I18n</name>
+        <message>
+            <source>%1（逐个）</source>
+            <translation>%1 (per instance)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ImageSet</name>
         <message>
             <source>目录不存在：%1</source>

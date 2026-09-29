@@ -579,7 +579,8 @@ target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_RECIPES="${CMAKE_SOU
 # 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts，scripts/i18n.py 维护）——lrelease 成 .qm、嵌进测试程序的 :/i18n/（TestI18n 装它）；
 # 译文目录也编进来（TestI18n 查 .ts 里没有没译完的条目）
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
-qt_add_lrelease(TS_FILES ${CMAKE_SOURCE_DIR}/resources/i18n/quartz_en.ts LRELEASE_TARGET quartz_tests_lrelease
+# 20260930 ZJH P6g：tools_en.ts = 插件给界面的显示串（上下文 Tools，scripts/i18n.py tools-update 生成），同样 lrelease 进 :/i18n/
+qt_add_lrelease(TS_FILES ${CMAKE_SOURCE_DIR}/resources/i18n/quartz_en.ts ${CMAKE_SOURCE_DIR}/resources/i18n/tools_en.ts LRELEASE_TARGET quartz_tests_lrelease
     QM_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n QM_FILES_OUTPUT_VARIABLE QZ_TEST_QM_FILES)
 qt_add_resources(quartz_tests "quartz_tests_i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${QZ_TEST_QM_FILES})
 target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_I18N="${CMAKE_SOURCE_DIR}/resources/i18n")

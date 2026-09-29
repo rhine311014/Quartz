@@ -1,4 +1,5 @@
 #include "HalconView.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的叠加文字按界面语言上屏）
 #include <QTimer>   // 20260925 ZJH P3 复查 R10：读数补发
 #include <QMetaMethod>   // 20260925 ZJH P3 复查 R10：读数补发
 #include <QCursor>   // 20260925 ZJH P3 复查 R10：读数补发
@@ -1187,7 +1188,7 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
             // 连同 dRadius 专属 Circle；四舍五入到整数像素给 SetTposition（它收 Hlong）
             m_pWindow->SetTposition(static_cast<Hlong>(std::llround(item.pts.first().y())),
                                      static_cast<Hlong>(std::llround(item.pts.first().x())));
-            m_pWindow->WriteString(item.strText.toUtf8().constData());
+            m_pWindow->WriteString(trTool(item.strText).toUtf8().constData());   // 20260930 ZJH P6g：叠加文字上屏译
             break;
         }
     }

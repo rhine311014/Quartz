@@ -1,4 +1,5 @@
 #include "NodeImageViews.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool / trToolField（插件给的显示串按界面语言译）
 
 #include "ResultTable.h"   // 20260925 ZJH keyOf：「节点.字段」的拼法全项目只有这一处说了算
 
@@ -27,7 +28,7 @@ NodeImageViews nodeImageViews(const vision::FlowNode& node, const QVector<abi::F
     for (const abi::FieldDesc& fd : vecFields) {
         const QString strKey = abi::ResultTable::keyOf(node.strName, fd.strName);
         if (strKey == strBaseKey || !setImageKeys.contains(strKey)) continue;
-        views.vecOutputs.push_back({strKey, fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay});
+        views.vecOutputs.push_back({strKey, fd.strDisplay.isEmpty() ? fd.strName : trToolField(fd.strDisplay)});   // 20260930 ZJH P6g：显示名按界面语言（键不动）
     }
     return views;   // 两项都空 = 这个节点没有可切的图，预览条整组收起
 }

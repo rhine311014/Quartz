@@ -7,6 +7,10 @@
 #   python scripts/i18n.py todo  [输出.json]  把还没译的条目列成 JSON（{"context", "source", "en": ""}），填好 en 再 fill
 #   python scripts/i18n.py fill  <输入.json>  把 JSON 里 en 非空的条目写回 .ts（按 上下文 + 原文 对）
 #   python scripts/i18n.py stats             各上下文的已译 / 未译条数
+#   python scripts/i18n.py tools-update <导出.json>   20260930 ZJH P6g（裁定 P6-d）：重建插件显示串那份 tools_en.ts（上下文 Tools）。导出先跑平时跳过的用例：
+#                                            QUARTZ_TOOLSTR_OUT=<导出.json> build/Debug/quartz_tests.exe -tc=P6g_dump_tool_strings --no-skip
+#                                            （运行时装全部插件，导出显示名 / 类别 / 参数规格 / 输出字段），脚本再补插件源码里的检查项名 / 单位 / 叠加文字
+#   python scripts/i18n.py --tools todo|fill|stats   同名子命令，作用在 tools_en.ts 上
 #   python scripts/i18n.py check [路径 …]     扫源码：不在翻译调用里的中文字面量（注释、日志、审计、行尾「// i18n: skip」的不算）；有就退出码 1
 #   python scripts/i18n.py selftest          check / wrap 的自检（几段 C++ 样例的判定），改了词法先跑它
 #   python scripts/i18n.py wrap <文件> [上下文]  把这个文件里漏包的中文 QStringLiteral 包进翻译调用：带 Q_OBJECT 的类的成员函数（含其中的 lambda）
@@ -23,6 +27,9 @@ import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TS_FILE = os.path.join(ROOT, "resources", "i18n", "quartz_en.ts")
+# 20260930 ZJH P6g（裁定 P6-d）：插件给界面的显示串单放一份，上下文 "Tools"，由 tools-update 从运行时导出的 JSON（+ 插件源码里的检查项名）生成
+TOOLS_TS = os.path.join(ROOT, "resources", "i18n", "tools_en.ts")
+TOOLS_CTX = "Tools"
 QT_BIN = os.environ.get("QT_BIN", "E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin")
 # lupdate 扫的目录（界面、应用、适配层、权限；报错原因那一段再加内核 / 通信 / 主从 / 相机 / 检测工具）
 SCAN_DIRS = ["src/09界面", "src/10应用", "src/07适配层", "src/08权限"]
@@ -399,11 +406,12 @@ def cmd_selftest():
 
 
 # ---------------------------------------------------------------- .ts 读写
-def load_ts(path=TS_FILE):
-    return ET.parse(path)
+def load_ts(path=None):
+    return ET.parse(path or TS_FILE)
 
 
-def save_ts(tree, path=TS_FILE):
+def save_ts(tree, path=None):
+    path = path or TS_FILE
     root = tree.getroot()
     ET.indent(tree, space="    ")
     data = ET.tostring(root, encoding="unicode")
@@ -444,6 +452,84 @@ def reuse(tree):
             set_translation(msg, known[src])
             n += 1
     return n
+
+
+def tools_sources(dump_path):
+    """插件显示串的全集：运行时导出（显示名 / 类别 / 参数规格 / 输出字段）+ 插件源码里赋给检查项名与说明的中文字面量。"""
+    dump = json.loads(io.open(dump_path, encoding="utf-8").read())
+    found = set()
+    def add(s):
+        if s and has_han(s):
+            found.add(s)
+    for t in dump:
+        add(t.get("display", ""))
+        add(t.get("category", ""))
+        for s in t.get("specs", []):
+            for k in ("label", "group", "tip", "suffix", "fileFilter"):
+                add(s.get(k, ""))
+            for e in s.get("enumText", []):
+                add(e)
+        for f in t.get("fields", []):
+            add(f.get("display", ""))
+            add(f.get("unit", ""))
+    for s in tools_source_scan():
+        add(s)
+    return sorted(found)
+
+
+def tools_source_scan():
+    """插件源码里运行时才定的显示串（运行时导出拿不到的）：检查项名 / 单位 / 叠加文字。
+    认三种写法：① strName / strItemName / strUnit / strText 赋值那一行里的中文字面量（含三目两支）；
+    ② 局部构造糖 addItem( / item( 的第一个实参；③ 同一行里有 CheckItem 的初始化。说明（strNote）多带参数、归 P6h 在产生处译，不收。"""
+    lit = re.compile(r'QStringLiteral\("((?:[^"\\\n]|\\.)*)"\)')
+    assign = re.compile(r'\b(?:strName|strItemName|strUnit|strText)\s*=')
+    helper = re.compile(r'\b(?:addItem|item)\s*\(\s*QStringLiteral\("((?:[^"\\\n]|\\.)*)"\)')
+    out_set = set()
+    base = os.path.join(ROOT, "src", "06检测工具")
+    for dp, dn, fn in os.walk(base):
+        for f in fn:
+            if not f.endswith((".cpp", ".h")):
+                continue
+            pending = ""   # 赋值语句跨行（三目分两行写）时攒到分号为止
+            for line in io.open(os.path.join(dp, f), encoding="utf-8-sig"):
+                if "QZ_LOG" in line or "strError" in line or "pErr" in line:
+                    pending = ""
+                    continue   # 日志与报错不在这里收（报错归 P6h）
+                if pending or assign.search(line):
+                    pending += line
+                    if ";" in line:
+                        for m in lit.finditer(pending):
+                            if "%" not in m.group(1):   # 带占位符的是拼出来的句子，按原文找不到译文
+                                out_set.add(m.group(1))
+                        pending = ""
+                for m in helper.finditer(line):
+                    out_set.add(m.group(1))
+    return out_set
+
+
+def cmd_tools_update(dump_path):
+    """重建 tools_en.ts：原文取 tools_sources()，已有译文原样保留，新的记「未完成」，源里没了的删掉。"""
+    old = {}
+    if os.path.exists(TOOLS_TS):
+        for name, msg in messages(load_ts(TOOLS_TS)):
+            if not is_unfinished(msg):
+                old[msg.findtext("source")] = msg.find("translation").text
+    root = ET.Element("TS", {"version": "2.1", "language": "en", "sourcelanguage": "zh_CN"})
+    ctx = ET.SubElement(root, "context")
+    ET.SubElement(ctx, "name").text = TOOLS_CTX
+    n_new = 0
+    for src in tools_sources(dump_path):
+        msg = ET.SubElement(ctx, "message")
+        ET.SubElement(msg, "source").text = src
+        tr = ET.SubElement(msg, "translation")
+        if src in old:
+            tr.text = old[src]
+        else:
+            tr.set("type", "unfinished")
+            n_new += 1
+    save_ts(ET.ElementTree(root), TOOLS_TS)
+    out("tools_en.ts：%d 条，其中新的 %d 条" % (len(ctx.findall("message")), n_new))
+    return 0
 
 
 def cmd_update():
@@ -506,6 +592,12 @@ def main(argv):
         out(__doc__ or "用法见文件头")
         return 2
     cmd = argv[1]
+    if cmd == "--tools":   # 20260930 ZJH P6g：后面的 todo / fill / stats 作用在插件显示串那份 tools_en.ts 上
+        global TS_FILE
+        TS_FILE = TOOLS_TS
+        return main(argv[1:])
+    if cmd == "tools-update":
+        return cmd_tools_update(argv[2])
     if cmd == "update":
         return cmd_update()
     if cmd == "todo":

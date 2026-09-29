@@ -74,7 +74,8 @@ find_package(Qt6 REQUIRED COMPONENTS Sql)
 target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Core Qt6::Widgets Qt6::Sql psapi)
 # 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts）——lrelease 成 .qm、嵌进程序的 :/i18n/（i18n::install 装它；切换重启生效）
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
-qt_add_lrelease(TS_FILES ${CMAKE_SOURCE_DIR}/resources/i18n/quartz_en.ts LRELEASE_TARGET quartz_lrelease
+# 20260930 ZJH P6g：tools_en.ts = 插件给界面的显示串（上下文 Tools，scripts/i18n.py tools-update 生成），同样 lrelease 进 :/i18n/
+qt_add_lrelease(TS_FILES ${CMAKE_SOURCE_DIR}/resources/i18n/quartz_en.ts ${CMAKE_SOURCE_DIR}/resources/i18n/tools_en.ts LRELEASE_TARGET quartz_lrelease
     QM_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n QM_FILES_OUTPUT_VARIABLE QZ_QM_FILES)
 qt_add_resources(quartz "quartz_i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${QZ_QM_FILES})
 # 20260903 ZJH Qt 的三个 DLL 与平台插件拷到 exe 旁：双击、测试、脚本都不依赖 PATH；插件目标名带配置后缀由 Qt 自己处理

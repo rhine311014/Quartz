@@ -7,6 +7,7 @@ namespace quartz::ui::i18n {
 namespace {
 // 20260929 ZJH 装着的译文（进程里至多一份；reset / 再 install 先卸掉它）与当前语言
 QTranslator* s_pTranslator = nullptr;
+QTranslator* s_pToolsTranslator = nullptr;   // 20260930 ZJH P6g：插件显示串那一份（tools_*.qm；缺了不算失败：插件的字照旧中文）
 QString      s_strCurrent = QStringLiteral("zh");
 }   // namespace
 
@@ -30,6 +31,11 @@ void reset() {
         delete s_pTranslator;
         s_pTranslator = nullptr;
     }
+    if (s_pToolsTranslator) {   // 20260930 ZJH P6g
+        QCoreApplication::removeTranslator(s_pToolsTranslator);
+        delete s_pToolsTranslator;
+        s_pToolsTranslator = nullptr;
+    }
     s_strCurrent = QStringLiteral("zh");
 }
 
@@ -46,12 +52,38 @@ bool install(const QString& strCode, QString* pErr) {
     }
     QCoreApplication::installTranslator(pTranslator);
     s_pTranslator = pTranslator;
+    // 20260930 ZJH P6g：插件显示串的译文另装一份；没嵌进来（资源缺）就只是插件的字照旧中文，界面语言照装
+    auto* pTools = new QTranslator();
+    if (pTools->load(QStringLiteral(":/i18n/tools_%1.qm").arg(strLang))) {
+        QCoreApplication::installTranslator(pTools);
+        s_pToolsTranslator = pTools;
+    } else {
+        delete pTools;
+    }
     s_strCurrent = strLang;
     return true;
 }
 
 QString current() {
     return s_strCurrent;
+}
+
+}
+
+namespace quartz::ui {
+
+QString trTool(const QString& strSource) {
+    if (strSource.isEmpty()) return strSource;
+    return QCoreApplication::translate("Tools", strSource.toUtf8().constData());   // 没有译文原样返回
+}
+
+QString trToolField(const QString& strDisplay) {
+    // 核心（InstanceRegions）给逐个检测区里的字段接的后缀；与那边逐字相同（i18n: skip）
+    static const QString s_strPerInst = QStringLiteral("（逐个）");   // i18n: skip
+    if (strDisplay.endsWith(s_strPerInst)) {
+        return QCoreApplication::translate("quartz::ui::I18n", "%1（逐个）").arg(trTool(strDisplay.chopped(s_strPerInst.size())));
+    }
+    return trTool(strDisplay);
 }
 
 }

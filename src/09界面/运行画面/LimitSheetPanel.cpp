@@ -1,5 +1,6 @@
 // 20260925 ZJH B8：判定上下限总表面板（见 LimitSheetPanel.h 头注）
 #include "LimitSheetPanel.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
 
 #include <QDoubleSpinBox>
@@ -111,8 +112,9 @@ void LimitSheetPanel::refill() {
         const LimitSheetRow& row = m_vecRows.at(i);
         m_pTable->insertRow(i);
         // 检查项：「节点 · 名字（单位）」；悬停给出来源键，查配置时对得上
-        QString strItem = QStringLiteral("%1 · %2").arg(row.strNode, row.strItem);
-        if (!row.strUnit.isEmpty()) strItem += tr("（%1）").arg(row.strUnit);
+        // 20260930 ZJH P6g：项名与单位上屏译（行里存的是原文：去重、对图集统计、取产线值都按原文）
+        QString strItem = QStringLiteral("%1 · %2").arg(row.strNode, trTool(row.strItem));
+        if (!row.strUnit.isEmpty()) strItem += tr("（%1）").arg(trTool(row.strUnit));
         auto* pItem = new QTableWidgetItem(strItem);
         pItem->setFlags(pItem->flags() & ~Qt::ItemIsEditable);
         pItem->setToolTip(tr("%1\n下限键：%2\n上限键：%3").arg(row.strSource,
@@ -182,13 +184,13 @@ void LimitSheetPanel::onCellChanged(int nRow, int nCol) {
     }
     const QString strSide = bLower ? tr("下限") : tr("上限");
     if (!strErr.isEmpty()) {
-        emit hintRequested(tr("「%1」%2没改：%3").arg(row.strItem, strSide, strErr), 6000);
+        emit hintRequested(tr("「%1」%2没改：%3").arg(trTool(row.strItem), strSide, strErr), 6000);
     } else if (dWritten != dNew) {
         // 20260925 ZJH P3 复查 R8：规格把它钳了——照实说写进去的是多少，不说用户敲的那个数
         emit hintRequested(tr("「%1」%2超出这个参数的范围，已按规格写成 %3（下一件起生效，未存盘）")
-                               .arg(row.strItem, strSide, limitCellText(dWritten, true, row.nDecimals)), 8000);
+                               .arg(trTool(row.strItem), strSide, limitCellText(dWritten, true, row.nDecimals)), 8000);
     } else {
-        emit hintRequested(tr("「%1」%2已改为 %3，下一件起生效（未存盘）").arg(row.strItem, strSide, limitCellText(dNew, true, row.nDecimals)), 4000);
+        emit hintRequested(tr("「%1」%2已改为 %3，下一件起生效（未存盘）").arg(trTool(row.strItem), strSide, limitCellText(dNew, true, row.nDecimals)), 4000);
     }
     // 成功：显示规范写法与新的越限判断；失败：格子退回原值。**延后一拍**重铺：本槽是在这个格子的 setData 里发出来的，
     // 当场 setRowCount(0) 会删掉正在提交的那个格子，从它自己的调用栈底下抽走对象
@@ -243,7 +245,7 @@ void LimitSheetPanel::onApplyImageSet() {
         if (strErr.isEmpty() && !row.keys.strMinKey.isEmpty() && dMin != row.dMin) writeLimit(i, true, dMin, nullptr, &strErr);
         if (strErr.isEmpty() && !row.keys.strMaxKey.isEmpty() && dMax != row.dMax) writeLimit(i, false, dMax, nullptr, &strErr);
         if (strErr.isEmpty()) ++nDone;
-        else lstFail << tr("%1：%2").arg(row.strItem, strErr);
+        else lstFail << tr("%1：%2").arg(trTool(row.strItem), strErr);
     }
     refill();
     emit hintRequested(lstFail.isEmpty()

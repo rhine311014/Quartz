@@ -17,6 +17,15 @@
 #include "Role.h"             // 20260930 ZJH P6f：角色名分审计（中文原名）与上屏两份
 #include "TrialComm.h"        // 20260930 ZJH P6f：试跑报文超长后缀分审计与上屏两份
 #include <QKeySequence>
+#include "ITool.h"            // 20260930 ZJH P6g：导出插件显示串（平时跳过的那一例）
+#include "PluginHost.h"
+#include "ToolRegistry.h"
+#include "PropertyModel.h"    // 20260930 ZJH P6g：属性表上屏的标签 / 枚举文字按界面语言，键与枚举值不动
+#include "Solution.h"
+#include "CheckItemRows.h"    // 20260930 ZJH P6g：检查项表的项名 / 单位上屏译，分组键不动
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QCoreApplication>
 #include <QFile>
 #include <QSettings>
@@ -65,8 +74,11 @@ TEST_CASE("P6a 装译文：中文不装（翻译调用原样返回中文）；�
     CHECK(i18n::current() == QStringLiteral("zh"));
 }
 
-TEST_CASE("P6a 译文完整：quartz_en.ts 里每一条都有译文（没有「未完成」、没有空译文）") {
-    QFile f(QStringLiteral(QUARTZ_REPO_I18N) + QStringLiteral("/quartz_en.ts"));
+// 20260930 ZJH P6g：两份译文都查——quartz_en.ts（界面，lupdate 管）与 tools_en.ts（插件显示串，tools-update 生成）
+TEST_CASE("P6a 译文完整：quartz_en.ts 与 tools_en.ts 里每一条都有译文（没有「未完成」、没有空译文）") {
+  for (const char* szTs : {"/quartz_en.ts", "/tools_en.ts"}) {
+    CAPTURE(std::string(szTs));
+    QFile f(QStringLiteral(QUARTZ_REPO_I18N) + QString::fromLatin1(szTs));
     REQUIRE(f.open(QIODevice::ReadOnly));
     QXmlStreamReader xml(&f);
     int nMessages = 0;
@@ -90,6 +102,7 @@ TEST_CASE("P6a 译文完整：quartz_en.ts 里每一条都有译文（没有「�
     REQUIRE_FALSE(xml.hasError());
     CHECK(nMessages > 0);
     CHECK_MESSAGE(lstUnfinished.isEmpty(), lstUnfinished.join(QStringLiteral("；")).toStdString());
+  }
 }
 
 // 20260930 ZJH P6b（设计 §3 第 1 条）：改限格子里的「不限」是显示也是输入——英文界面显示 Unlimited，
@@ -195,4 +208,165 @@ TEST_CASE("P6f 角色名、能力名、试跑报文后缀：上屏随界面语�
     i18n::reset();     // 卸掉译文：回到中文
     CHECK(roleDisplayName(Role::Engineer) == QStringLiteral("工程师"));
     CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("设备设置"));
+}
+
+// 20260930 ZJH P6g（裁定 P6-d）：插件给界面的显示串在显示点按界面语言译——trTool 查 tools_en.ts（上下文 Tools），
+// 查不到的（用户起的名、没登记的串）原样返回；「（逐个）」后缀单独译再拼；属性表上屏的标签 / 分组 / 提示 / 枚举文字是英文，
+// 键、枚举值、ROI 形状这些数据照旧（ROI 形状取规格原文）；卸掉译文回中文
+namespace {
+// 20260930 ZJH 串里有没有汉字（上屏该是英文的地方用它兜底：一条漏译就红，并报出是哪一行）
+bool hasHan(const QString& str) {
+    for (QChar c : str) if (c.unicode() >= 0x4E00 && c.unicode() <= 0x9FFF) return true;
+    return false;
+}
+}   // namespace
+
+TEST_CASE("P6g 插件显示串：trTool / trToolField 随界面语言；属性表上屏是英文、数据照旧") {
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    CHECK(trTool(QStringLiteral("直径")) == QStringLiteral("Diameter"));   // 字段显示名 / 检查项名
+    CHECK(trTool(QStringLiteral("个")) == QStringLiteral("pcs"));          // 单位
+    CHECK(trTool(QString()).isEmpty());                                     // 空串不查表
+    CHECK(trTool(QStringLiteral("我的检查项")) == QStringLiteral("我的检查项"));   // 用户起的名：查不到，原样
+    CHECK(trToolField(QStringLiteral("直径（逐个）")) == QStringLiteral("Diameter (per instance)"));
+    CHECK(trToolField(QStringLiteral("我的检查项（逐个）")) == QStringLiteral("我的检查项 (per instance)"));   // 名字原样、后缀照译
+    CHECK(trToolField(QStringLiteral("直径")) == QStringLiteral("Diameter"));   // 不带后缀：同 trTool
+
+    // 20260930 ZJH 属性表：找圆节点。插件从 exe 目录的 plugins/tools 装（同 TestPropertyModel）
+    quartz::vision::ToolRegistry registry;
+    quartz::vision::PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    quartz::vision::Solution solution = quartz::vision::Solution::makeDefault();
+    quartz::vision::StationDef* pDef = solution.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    quartz::vision::FlowNode node;   // 节点名是方案数据，照旧中文
+    node.strName = QStringLiteral("找圆");
+    node.strType = QStringLiteral("FindCircle");
+    pDef->flow.nodes.push_back(node);
+    PropertyModel model;
+    model.setNode(solution, registry, QStringLiteral("工位1"), QStringLiteral("找圆"));
+    const QVector<PropertyRow> rows = model.rows();
+    REQUIRE(rows.size() >= 10);   // 找圆的参数都出来了（插件没装上时是空表）
+    const QVector<quartz::abi::ParamSpec> vecSpecs = registry.paramSpecs(QStringLiteral("FindCircle"));
+    bool bSawTransition = false, bSawRoi = false, bSawDiameterMin = false;
+    for (const PropertyRow& r : rows) {
+        CAPTURE(r.strKey.toStdString());
+        CHECK_FALSE(hasHan(r.strLabel));   // 标签 / 分组 / 提示全是英文（一条漏译就红）
+        CHECK_FALSE(hasHan(r.strGroup));
+        CHECK_FALSE(hasHan(r.strTip));
+        CHECK_FALSE(hasHan(r.strSuffix));
+        // 输入图键的候选是现算的「节点名（算子名）」，节点名是方案数据：不查它的枚举文字
+        if (r.strKey != QLatin1String("imageFrom")) CHECK_FALSE(hasHan(r.lstEnumText.join(QLatin1Char('|'))));
+        if (r.strKey == QLatin1String("transition")) {
+            bSawTransition = true;
+            CHECK(r.strLabel == QStringLiteral("Edge polarity"));
+            CHECK(r.strGroup == QStringLiteral("Edge Extraction"));
+            CHECK(r.lstEnumText == QStringList{QStringLiteral("All"), QStringLiteral("Dark to light"), QStringLiteral("Light to dark")});
+            for (const quartz::abi::ParamSpec& s : vecSpecs) {
+                if (s.strKey == r.strKey) CHECK(r.lstEnumValue == s.lstEnumValue);   // 枚举值是数据：与规格逐个相同
+            }
+        }
+        if (r.strKey == QLatin1String("circleRoi")) {
+            bSawRoi = true;
+            CHECK(r.strRoiShape == QStringLiteral("circle"));   // ROI 形状取规格原文，不经翻译
+        }
+        if (r.strKey == QLatin1String("diameterMin")) {
+            bSawDiameterMin = true;
+            CHECK(r.strLabel == QStringLiteral("Min diameter"));
+            CHECK(r.strSuffix == QStringLiteral("px"));
+        }
+    }
+    CHECK(bSawTransition);
+    CHECK(bSawRoi);
+    CHECK(bSawDiameterMin);
+
+    i18n::reset();     // 卸掉译文：回到中文
+    CHECK(trTool(QStringLiteral("直径")) == QStringLiteral("直径"));
+    CHECK(trToolField(QStringLiteral("直径（逐个）")) == QStringLiteral("直径（逐个）"));
+    model.setNode(solution, registry, QStringLiteral("工位1"), QStringLiteral("找圆"));
+    bool bZh = false;   // 同一个模型重取：标签回中文
+    for (const PropertyRow& r : model.rows()) if (r.strKey == QLatin1String("transition")) bZh = (r.strLabel == QStringLiteral("边极性"));
+    CHECK(bZh);
+}
+
+// 20260930 ZJH P6g：检查项表——项名、单位、说明上屏是英文；分组键（SPC / 改限按它取数）仍是插件给的原文；
+// 用户起的名（计算节点的规则名）查不到就原样；卸掉译文回中文
+TEST_CASE("P6g 检查项表：项名单位说明上屏译，分组键照旧原文") {
+    auto item = [](const char* szName, double dValue, const char* szUnit, int nInstance = -1) {
+        quartz::abi::CheckItem ci;
+        ci.strNode = QStringLiteral("找圆");
+        ci.strName = QString::fromUtf8(szName);
+        ci.dValue = dValue; ci.dMin = 385.0; ci.dMax = 420.0; ci.bOk = true;
+        ci.strUnit = QString::fromUtf8(szUnit);
+        ci.nInstance = nInstance;
+        return ci;
+    };
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    const QVector<quartz::abi::CheckItem> vecItems{item("直径", 402.1, "个"), item("我的检查项", 3.0, "")};
+    const QVector<CheckItemRow> rows = checkItemRows(vecItems, QString());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strName == QStringLiteral("Diameter"));
+    CHECK(rows[0].strValue == QStringLiteral("402.1 pcs"));
+    CHECK(rows[0].strRange == QStringLiteral("385 ~ 420 pcs"));
+    CHECK(rows[1].strName == QStringLiteral("我的检查项"));   // 用户起的名：原样
+    const QVector<CheckItemGroup> groups = groupCheckItems(vecItems, QString());
+    REQUIRE(groups.size() == 2);
+    CHECK(groups[0].strName == QStringLiteral("直径"));   // 分组键是数据：原文
+    // 逐个的项：一组两个都合格 → 折成一行「Diameter (…)」，名字部分是英文
+    const QVector<CheckItemRow> rowsInst = checkItemRows({item("直径", 400.0, "", 0), item("直径", 401.0, "", 1)}, QString());
+    REQUIRE(rowsInst.size() == 1);
+    CHECK(rowsInst[0].strName.startsWith(QStringLiteral("Diameter")));
+    i18n::reset();     // 卸掉译文：回到中文
+    const QVector<CheckItemRow> rowsZh = checkItemRows(vecItems, QString());
+    REQUIRE(rowsZh.size() == 2);
+    CHECK(rowsZh[0].strName == QStringLiteral("直径"));
+    CHECK(rowsZh[0].strValue == QStringLiteral("402.1 个"));
+}
+
+// 20260930 ZJH P6g（裁定 P6-d）：导出插件给界面的显示串——平时跳过；更新 tools_en.ts 前用 --no-skip 显式跑它
+//（命令见 scripts/i18n.py 文件头 tools-update），输出路径由环境变量 QUARTZ_TOOLSTR_OUT 给。结构体里的串运行时枚举最准（不靠正则猜 spec(...) 的写法）：
+// 每个算子的显示名 / 类别、参数规格的标签 / 分组 / 提示 / 枚举文字 / 后缀 / 文件框过滤器、输出字段的显示名 / 单位
+TEST_CASE("P6g_dump_tool_strings" * doctest::skip()) {
+    const QString strOut = qEnvironmentVariable("QUARTZ_TOOLSTR_OUT");   // 写到哪
+    REQUIRE_FALSE(strOut.isEmpty());
+    quartz::vision::ToolRegistry registry;   // 插件装进这里
+    quartz::vision::PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    QJsonArray arrTools;   // 一个算子一项
+    for (const QString& strType : registry.typeNames()) {
+        const std::unique_ptr<quartz::abi::ITool> pTool = registry.create(strType);
+        if (!pTool) continue;
+        QJsonObject o;
+        o.insert(QStringLiteral("type"), strType);
+        o.insert(QStringLiteral("display"), pTool->displayName());
+        o.insert(QStringLiteral("category"), pTool->category());
+        QJsonArray arrSpecs;
+        for (const quartz::abi::ParamSpec& s : pTool->paramSpecs()) {
+            QJsonObject so;
+            so.insert(QStringLiteral("key"), s.strKey);
+            so.insert(QStringLiteral("label"), s.strLabel);
+            so.insert(QStringLiteral("group"), s.strGroup);
+            so.insert(QStringLiteral("tip"), s.strTip);
+            so.insert(QStringLiteral("suffix"), s.strSuffix);
+            so.insert(QStringLiteral("fileFilter"), s.strFileFilter);
+            so.insert(QStringLiteral("enumText"), QJsonArray::fromStringList(s.lstEnumText));
+            arrSpecs.append(so);
+        }
+        o.insert(QStringLiteral("specs"), arrSpecs);
+        QJsonArray arrFields;
+        for (const quartz::abi::FieldDesc& f : pTool->outputFields()) {
+            QJsonObject fo;
+            fo.insert(QStringLiteral("name"), f.strName);
+            fo.insert(QStringLiteral("display"), f.strDisplay);
+            fo.insert(QStringLiteral("unit"), f.strUnit);
+            arrFields.append(fo);
+        }
+        o.insert(QStringLiteral("fields"), arrFields);
+        arrTools.append(o);
+    }
+    CHECK(arrTools.size() > 30);   // 插件都装上了
+    QFile f(strOut);
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(QJsonDocument(arrTools).toJson(QJsonDocument::Indented));
 }
