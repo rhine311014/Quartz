@@ -162,6 +162,14 @@ add_library(quartz_vision STATIC
     # 20260929 ZJH M9 C5：通用 GenICam 相机（内置，走 HALCON 采集接口），见设计 §1「C5 细化」
     ${QZ_CAMERA_DIR}/HalconAcqCamera.h
     ${QZ_CAMERA_DIR}/HalconAcqCamera.cpp
+    # 20260929 ZJH M9 C6a：IO 卡与光源控制器（C 接口、插件宿主、设备包装类），见设计 §1「C6 细化」
+    ${QZ_CAMERA_DIR}/PluginDllLoader.h
+    ${QZ_CAMERA_DIR}/PluginDllLoader.cpp
+    ${QZ_CAMERA_DIR}/IoAbi.h
+    ${QZ_CAMERA_DIR}/IoPluginHost.h
+    ${QZ_CAMERA_DIR}/IoPluginHost.cpp
+    ${QZ_CAMERA_DIR}/IoDevice.h
+    ${QZ_CAMERA_DIR}/IoDevice.cpp
     ${QZ_CAMERA_DIR}/AcquisitionWorker.h
     ${QZ_CAMERA_DIR}/AcquisitionWorker.cpp
     ${QZ_CAMERA_DIR}/CameraSupervisor.h

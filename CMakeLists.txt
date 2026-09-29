@@ -73,6 +73,7 @@ add_subdirectory(src/01视觉内核)
 add_subdirectory(src/04通信)
 add_subdirectory(src/06检测工具)
 add_subdirectory(src/03相机/插件/假相机)
+add_subdirectory(src/03相机/插件/假IO)   # 20260929 ZJH M9 C6a：假 IO / 光源插件（产物落 plugins/io）
 add_subdirectory(src/03相机/插件/海康)
 add_subdirectory(src/09界面)
 # 20260913 ZJH 宿主接口：C ABI 的 DLL，供上位机加载。排在应用之前——它编入 SolutionAssembler.cpp

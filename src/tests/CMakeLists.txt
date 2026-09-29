@@ -308,6 +308,7 @@ add_executable(quartz_tests
     TestDeviceConfig.cpp   # 20260929 ZJH M9 C4：设备窗口的数据层（工位触发边沿 / 延时、方案写回、绑定校验）
     TestDeviceModels.cpp   # 20260929 ZJH M9 C4b：设备窗口的两块纯逻辑（参数表模型、工位绑定模型）
     TestHalconAcqCamera.cpp   # 20260929 ZJH M9 C5：通用 GenICam 相机（HALCON 文件接口全链）
+    TestIoDevice.cpp          # 20260929 ZJH M9 C6a：IO / 光源设备插件（宿主、包装类、假插件回环）
     TestPropertyModel.cpp
     TestRecipeDoc.cpp
     TestAlarmBridge.cpp

@@ -1,6 +1,7 @@
 #include "CameraPluginHost.h"
 #include "Logger.h"
 #include "PathExpand.h"
+#include "PluginDllLoader.h"   // 20260929 ZJH M9 C6a：设备插件共用的加载手法
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -9,7 +10,6 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <algorithm>
-#include <windows.h>
 
 namespace quartz::vision {
 namespace {
@@ -20,63 +20,7 @@ using QuartzCameraVTableFn     = const QuartzCameraVTable* (*)();
 constexpr const char* kAbiVersionFnName = "quartzCameraAbiVersion";
 constexpr const char* kVTableFnName     = "quartzCameraVTable";
 
-// 20260904 ZJH SEH 必须放在没有 C++ 对象（会析构的局部变量）的函数里，否则 MSVC 报 C2712；
-// 这一手法照抄 PluginHost.cpp 的 loadLibrarySeh：返回 nullptr 时 *pdwLastError 或 *pdwSehCode 有值
-HMODULE loadLibrarySeh(const wchar_t* szPath, DWORD* pdwLastError, DWORD* pdwSehCode) {
-    __try {
-        HMODULE hModule = LoadLibraryW(szPath);
-        if (!hModule) *pdwLastError = GetLastError();
-        return hModule;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        *pdwSehCode = GetExceptionCode();
-        return nullptr;
-    }
-}
-
-// 20260904 ZJH SetDllDirectoryW 的作用域守卫：strDir 为空时构造函数什么也不做（清单没给运行时目录，
-// 多数插件——包括假插件——都是这种情况，直接按默认搜索顺序 LoadLibrary）；析构时无论 LoadLibraryW
-// 成功、失败还是被 SEH 接住都会还原，调用侧不必在每条返回路径上都手写 SetDllDirectoryW(nullptr)
-class DllDirectoryGuard {
-public:
-    explicit DllDirectoryGuard(const QString& strDir) : m_bActive(!strDir.isEmpty()) {
-        // 20260904 ZJH 走 W 版（T2 评审）：A 版按进程 ANSI 代码页转码，路径含代码页外字符会被静默弄坏成另一个目录，
-        // 之后 LoadLibrary 失败会被误诊成「找不到 DLL」；QString 内部就是 UTF-16，utf16() 零转换直通
-        if (m_bActive) SetDllDirectoryW(reinterpret_cast<const wchar_t*>(strDir.utf16()));
-    }
-    ~DllDirectoryGuard() {
-        if (m_bActive) SetDllDirectoryW(nullptr);   // 20260904 ZJH 还原成进程默认搜索顺序，不影响后续其它 DLL 的加载
-    }
-    DllDirectoryGuard(const DllDirectoryGuard&) = delete;
-    DllDirectoryGuard& operator=(const DllDirectoryGuard&) = delete;
-private:
-    const bool m_bActive;
-};
-
-// 20260904 ZJH 用同名 .json 清单里的 runtimeDirs 找相机 SDK 的运行时目录：逐项 expandEnv() 展开 ${ENV} 后取
-// 第一个真实存在的目录。清单文件缺失或 JSON 损坏都不算错误——假插件就没有运行时依赖、连清单里 runtimeDirs
-// 都是空数组——统一按「没有运行时目录」处理，只在缺失/损坏这两种情况下写一条 Debug 日志，方便日后查为什么没生效
-QString firstExistingRuntimeDir(const QString& strManifestPath) {
-    QFile file(strManifestPath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        QZ_LOGD("CameraPluginHost", QStringLiteral("清单不存在，按空 runtimeDirs 处理：%1").arg(strManifestPath));
-        return QString();
-    }
-    QJsonParseError parseErr;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);
-    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        QZ_LOGD("CameraPluginHost", QStringLiteral("清单 JSON 无效，按空 runtimeDirs 处理：%1（%2）").arg(strManifestPath, parseErr.errorString()));
-        return QString();
-    }
-    const QJsonArray arr = doc.object().value(QStringLiteral("runtimeDirs")).toArray();
-    for (const QJsonValue& v : arr) {
-        const QString strExpanded = abi::expandEnv(v.toString());
-        // 20260904 ZJH 数组项不是字符串（如误填数字/对象）时 toString() 给回空串；显式跳过而不是喂给 QDir("")——
-        // 空路径在 Qt 里会被当成当前工作目录，"存在"判断可能意外为真，不能指望它自然被下游挡住
-        if (strExpanded.isEmpty()) continue;
-        if (QDir(strExpanded).exists()) return strExpanded;   // 20260904 ZJH 取第一个真实存在的目录，其余忽略
-    }
-    return QString();   // 20260904 ZJH 数组为空，或全部展开后都不存在
-}
+// 20260929 ZJH M9 C6a：SEH 加载、DLL 目录守卫、清单取运行时目录三段挪进 PluginDllLoader（IO 宿主共用），见该文件
 
 }  // namespace
 
@@ -100,34 +44,9 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         CameraPluginRecord rec;
         rec.strFile = strPath;
 
-        // 20260904 ZJH 同名 .json 清单：例如 quartz_cam_fake.dll 旁边的 quartz_cam_fake.json；
-        // completeBaseName() 去掉最后一段后缀（.dll），拼 .json 得到清单路径
-        const QFileInfo fi(strPath);
-        const QString strManifest = fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".json");
-        const QString strRuntimeDir = firstExistingRuntimeDir(strManifest);
-
-        DWORD dwLastError = 0, dwSehCode = 0;
-        const std::wstring wstrPath = strPath.toStdWString();
-        HMODULE hModule = nullptr;
-        {
-            // 20260904 ZJH guard 的生命周期只包住这一次 LoadLibraryW：出这个花括号就还原，不管上面这一次成败
-            DllDirectoryGuard guard(strRuntimeDir);
-            hModule = loadLibrarySeh(wstrPath.c_str(), &dwLastError, &dwSehCode);
-        }
+        // 20260929 ZJH M9 C6a：同名清单取运行时目录、LoadLibrary 包 SEH、126 / 193 的清单提示都挪进 PluginDllLoader（IO 宿主共用）
+        void* hModule = loadDevicePluginDll(strPath, "CameraPluginHost", &rec.strReason);
         if (!hModule) {
-            if (dwSehCode) {
-                rec.strReason = QStringLiteral("LoadLibrary 触发异常 0x%1").arg(dwSehCode, 8, 16, QLatin1Char('0'));
-            } else {
-                rec.strReason = QStringLiteral("LoadLibrary 失败，错误码 %1").arg(dwLastError);
-                // 20260905 ZJH 终审修复波（I5）：126（ERROR_MOD_NOT_FOUND）与 193（ERROR_BAD_EXE_FORMAT）现场
-                // 最常见的成因就是清单缺失、或清单里没列全厂商运行时目录——依赖的厂商 DLL 不在系统默认搜索
-                // 路径上，或者 32/64 位版本选错了（CLAUDE.md 海康陷阱 #5 同一类问题）。加一句提示，省得现场
-                // 对着一个裸错误码去翻 MSDN；宿主本身仍然按系统默认搜索顺序加载，不为品牌内置任何回退目录
-                // （S2 设计 §11：清单缺失/损坏时不置目录，只按系统默认顺序 LoadLibrary，Debug 日志说明）
-                if (dwLastError == 126 || dwLastError == 193) {
-                    rec.strReason += QStringLiteral("（同名 .json 清单缺失或未列出厂商运行时目录时，依赖的厂商 DLL 可能找不到或位数不符）");
-                }
-            }
             QZ_LOGW("CameraPluginHost", QStringLiteral("%1 skipped: %2").arg(strName, rec.strReason));
             m_vecRecords.push_back(rec);
             continue;
@@ -136,8 +55,8 @@ int CameraPluginHost::loadAll(const QString& strDir) {
         // 线程一旦被 LoadLibrary 顺带起来，FreeLibrary 会让它在卸载后访问已失效的代码页（类注释②）。所以从
         // hModule 非空这一刻起，不管接下来版本号或函数表核验通不通得过，本函数都不会调 FreeLibrary
 
-        const auto pFnVersion = reinterpret_cast<QuartzCameraAbiVersionFn>(GetProcAddress(hModule, kAbiVersionFnName));
-        const auto pFnVTable  = reinterpret_cast<QuartzCameraVTableFn>(GetProcAddress(hModule, kVTableFnName));
+        const auto pFnVersion = reinterpret_cast<QuartzCameraAbiVersionFn>(devicePluginSymbol(hModule, kAbiVersionFnName));
+        const auto pFnVTable  = reinterpret_cast<QuartzCameraVTableFn>(devicePluginSymbol(hModule, kVTableFnName));
         if (!pFnVersion || !pFnVTable) {
             // 20260905 ZJH 终审修复波（M5/⑧）：原来两个符号都缺时报文只点名 kAbiVersionFnName 那一个
             // （三目表达式短路，!pFnVersion 为真就不会看 !pFnVTable 那一支）——现场按报文只修好一个符号，

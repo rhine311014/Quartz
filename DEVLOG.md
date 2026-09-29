@@ -2,6 +2,19 @@
 
 ## [2026-09-29]
 
+### 16:22 - IO 与光源设备插件（M9 C6a）
+- **修改文件**: `src/03相机/IoAbi.h`（新增）, `src/03相机/IoPluginHost.h/.cpp`（新增）, `src/03相机/IoDevice.h/.cpp`（新增）, `src/03相机/PluginDllLoader.h/.cpp`（新增）, `src/03相机/CameraPluginHost.cpp`, `src/03相机/插件/假IO/`（新增：FakeIo.cpp、CMakeLists.txt、quartz_io_fake.json）, `CMakeLists.txt`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestIoDevice.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `HANDOFF.md`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: 相机块 C6 第一段（总体计划 M9-T4，设计 §1「C6 细化」）——IO 卡与光源控制器的第二类设备插件，写法照相机插件那一套。
+  ① 纯 C 接口 `IoAbi.h`（1.0）：品牌 / 枚举 / 开关 / 连接状态 / 输入输出路数 / 读输入 / 写读输出 / 输出脉冲 / 光源通道数 / 设读亮度（千分比）/ 频闪；宿主回调 = 输入沿 + 日志。
+     线程约定写进接口：开关由控制线程串行调，其余函数插件必须线程安全（工位线程打结果脉冲、界面线程点塔灯会同时调进来）；输入沿在插件自己的线程上回调，不许在宿主调进来的函数里同步回调；
+  ② `IoPluginHost`（plugins/io）：只比主版本、次版本插件可旧不可新、函数表 ≥ 1.0 大小就认、按品牌登记、同品牌第二个拒并点名谁先登记、加载成功的模块绝不卸载；
+  ③ 相机宿主里三段加载手法（同名清单取厂商运行时目录、LoadLibrary 包 SEH、126 / 193 的清单提示）抽成 `PluginDllLoader`，两个宿主共用一处实现，相机宿主行为不变；
+  ④ `IoDevice`（C++ 包装）：输入沿按回调到达那一刻打主机单调时钟（同相机帧口径）、关的过程中来的沿不要、换处理器锁内拷锁外调；每个失败都带设备名说清；
+  ⑤ 假插件 `quartz_io_fake`：一台 sim，8 入 8 出 4 路光源，**输出回环到同号输入**并在事件线程上出沿，脉冲到点复位；另用同一份源码编三个核验变体（主版本 2、次版本比宿主高、同品牌第二个），都进测试的构建依赖。
+  闸门：先红 7 例；变异 muts_c6a 8 条全红；全目标构建 0 错误 0 警告；全量 1586 例 / 34670 断言全过（3 例跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / IO 与光源
+
 ### 16:02 - 装配层接入通用 GenICam 相机（M9 C5b）
 - **修改文件**: `src/10应用/SolutionAssembler.cpp`, `src/10应用/main.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补 C6 细化）
 - **修改类型**: 修改（先红后绿）
