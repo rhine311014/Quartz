@@ -317,3 +317,36 @@ QString Solution::bindingProblem() const {
     return QString();
 }
 }
+
+namespace quartz::vision {
+namespace {
+// 20260929 ZJH M9 C4b：这个相机名是否已被占用——cameras 段里有，或被某工位引用着（没写进 cameras 段的名字装配时按缺省模拟相机建，同样是占用）
+bool cameraNameTaken(const Solution& sol, const QString& strCamera) {
+    if (sol.cameras.contains(strCamera)) return true;
+    for (const StationDef& d : sol.stations) if (d.lstCameras.contains(strCamera)) return true;
+    return false;
+}
+}
+
+bool Solution::addCamera(const QString& strCamera, const QString& strBrand, const QString& strSerial, QString* pErr) {
+    if (strCamera.trimmed().isEmpty()) { if (pErr) *pErr = QStringLiteral("相机名为空"); return false; }
+    if (strBrand.trimmed().isEmpty()) { if (pErr) *pErr = QStringLiteral("相机 %1 缺品牌").arg(strCamera); return false; }
+    if (cameraNameTaken(*this, strCamera)) { if (pErr) *pErr = QStringLiteral("相机名 %1 已被占用").arg(strCamera); return false; }
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), strBrand);
+    if (!strSerial.isEmpty()) cam.insert(QStringLiteral("serial"), strSerial);   // 序列号空 = 打开时取第一台（插件口径）
+    cameras.insert(strCamera, cam);
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("添加相机 %1").arg(strCamera), QStringLiteral("（无）"),
+                              strSerial.isEmpty() ? strBrand : QStringLiteral("%1 %2").arg(strBrand, strSerial));
+    return true;
+}
+
+QString Solution::freeCameraName(const QString& strPrefix) const {
+    for (int n = 1; n < 10000; ++n) {   // 一台机器上不会有上万台相机：上限只是防死循环
+        const QString strCandidate = strPrefix + QString::number(n);   // 候选名
+        if (!cameraNameTaken(*this, strCandidate)) return strCandidate;
+    }
+    return QString();
+}
+}

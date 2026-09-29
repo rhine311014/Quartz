@@ -69,6 +69,11 @@ public:
     // （文件 / 文件夹来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上），另加一条 build 不拦的：
     // 共用一台相机的工位边沿 / 延时也必须一致（相机只有一份，build 会静默取第一个工位的值）。没问题返回空串，否则返回第一条问题的说明
     QString bindingProblem() const;
+    // 20260929 ZJH M9 C4b（设备窗口「发现的相机 → 加入方案」）：往 cameras 段加一台相机（品牌 + 序列号），置脏、记审计。
+    // 名字为空 / 已被占用（cameras 段里有、或被某工位引用着）/ 品牌为空都拒绝
+    bool    addCamera(const QString& strCamera, const QString& strBrand, const QString& strSerial, QString* pErr);
+    // 20260929 ZJH M9 C4b：给新相机起个没被占用的名字：前缀 + 1、2、3…（cameras 段与各工位引用都避开）
+    QString freeCameraName(const QString& strPrefix = QStringLiteral("Cam")) const;
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
     // 20260925 ZJH P1 复查 R2：换型失败回滚时恢复"换型前是脏的"。fromJson 会把脏标记清零，

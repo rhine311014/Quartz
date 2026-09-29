@@ -962,18 +962,13 @@ ICamera* SolutionAssembler::camera(const QString& strCamera) {
 namespace quartz::app {
 // 20260929 ZJH M9 C4（裁定 M9-f）：结构参数 = 改负载大小或成像区域的（像素格式、ROI、合并 / 抽样）。池只建一次，这些要存方案后重建相机对象
 bool SolutionAssembler::isStructuralFeature(const QString& strKey) {
-    static const QStringList s_lst = {QStringLiteral("PixelFormat"), QStringLiteral("Width"), QStringLiteral("Height"),
-                                      QStringLiteral("OffsetX"), QStringLiteral("OffsetY"),
-                                      QStringLiteral("BinningHorizontal"), QStringLiteral("BinningVertical"),
-                                      QStringLiteral("DecimationHorizontal"), QStringLiteral("DecimationVertical")};
-    return s_lst.contains(strKey);
+    return vision::isStructuralFeature(strKey);   // 20260929 ZJH M9 C4b：唯一出处挪到相机模块（CameraSpec.h），设备窗口也用它
 }
 
 // 20260929 ZJH M9 C4：触发三键归工位触发配置（startCameraLocked 按工位统一下发），不许在线直写——写了也会在下次起流时被工位配置覆盖
 bool SolutionAssembler::isTriggerFeature(const QString& strKey) {
     // 20260929 ZJH M9 C4：触发延时也归工位（startCameraLocked 按工位配置下发），不在相机参数里另写一份
-    return strKey == QStringLiteral("TriggerMode") || strKey == QStringLiteral("TriggerSource") || strKey == QStringLiteral("TriggerActivation") ||
-           strKey == QStringLiteral("TriggerDelay");
+    return vision::isTriggerFeature(strKey);   // 20260929 ZJH M9 C4b：唯一出处挪到相机模块（CameraSpec.h）
 }
 
 bool SolutionAssembler::setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr) {

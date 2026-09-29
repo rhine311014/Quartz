@@ -2,6 +2,22 @@
 
 ## [2026-09-29]
 
+### 14:37 - 设备窗口两块纯逻辑与方案加相机（M9 C4b-1）
+- **修改文件**: `src/09界面/设备页/DeviceFeatureModel.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/tests/TestDeviceModels.cpp`（新增）, `src/tests/TestDeviceConfig.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: 相机块 C4b 第一段（设备窗口里能单测的部分）。
+  ① 参数表模型 `DeviceFeatureModel`：设备页列哪些参数（曝光打头，再结构参数，最后包大小；不列触发参数）；用户填的新值按生效方式分「即时」与「要重建」两组，
+     与方案值、相机当前值都相同的不进（数按数比，"2.0" 与 "2" 相同；相机当前值与方案不一致时填回方案值也算改，要把相机拉回来）；
+     输入按相机给的描述吸附成合法值（整数钳范围并按步长以下限为起点取整、浮点钳范围、枚举必须是其中一项、布尔规范化、非数拒绝），被改了说明改成了什么；
+  ② 工位绑定模型 `StationBindingModel`：从方案取行（第一台相机、触发、相机级触发线缺省 Line0、文件来源与从机标记）；应用时**先在副本上直接改字段做预检**
+     （不走写回接口，免得副本上也记一遍审计），预检不过真方案一点不动；过了才逐项调写回接口（相机、触发、触发线各自置脏记审计），返回改了几项；从机行只读跳过；
+  ③ 结构 / 触发参数的判断挪到相机模块（`CameraSpec.h` 的 `isStructuralFeature / isTriggerFeature`）：设备窗口在界面层、不能依赖装配层，装配层改为委托，只留一个出处；
+  ④ 方案加相机 `Solution::addCamera`（「发现的相机 → 加入方案」用，置脏记审计）与 `freeCameraName`（前缀 + 序号，避开 cameras 段与工位引用——没写进 cameras 段、
+     被工位引用着的名字装配时按缺省模拟相机建，同样算占用）；
+  ⑤ 构建时两条新警告（新参数、新局部变量与 Solution 的成员 strName 同名）已改名消掉；补一处用例盲区：绑定表应用的用例原来没放从机工位，「从机行跳过」照不出来。
+  闸门：先红 7 例 10 处；变异 muts_c4b1 15 条全红；全目标构建 0 错误 0 警告；全量 1564 例 / 34332 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 设备窗口
+
 ### 14:16 - 工位触发边沿与延时、设备配置写回与绑定校验（M9 C4a-2）
 - **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/03相机/PluginCamera.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/08权限/Capability.h/.cpp`, `src/tests/TestDeviceConfig.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestPermissions.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestPluginCamera.cpp`
 - **修改类型**: 新增 / 修改（先红后绿）

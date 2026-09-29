@@ -153,3 +153,23 @@ TEST_CASE("M9 C4 绑定校验：文件来源硬触发、共用相机触发模式
     comm.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Comm));
     CHECK_FALSE(comm.bindingProblem().isEmpty());
 }
+
+TEST_CASE("M9 C4b 方案加相机：写进 cameras 段、置脏；名字为空 / 被占用 / 品牌为空拒绝；空闲名避开 cameras 段与工位引用") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("加相机"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam2"), TriggerMode::Continuous));   // Cam2 被工位引用着（隐式模拟相机）
+    CHECK(solution.freeCameraName() == QStringLiteral("Cam3"));
+    solution.clearDirty();
+    QString strErr;
+    REQUIRE_MESSAGE(solution.addCamera(QStringLiteral("Cam3"), QStringLiteral("Hik"), QStringLiteral("DA4634385"), &strErr), strErr.toStdString());
+    CHECK(solution.isDirty());
+    const QJsonObject added = solution.cameras.value(QStringLiteral("Cam3")).toObject();
+    CHECK(added.value(QStringLiteral("brand")).toString() == QStringLiteral("Hik"));
+    CHECK(added.value(QStringLiteral("serial")).toString() == QStringLiteral("DA4634385"));
+    CHECK_FALSE(solution.addCamera(QStringLiteral("Cam1"), QStringLiteral("Hik"), QString(), &strErr));   // 已有
+    CHECK_FALSE(solution.addCamera(QStringLiteral("Cam2"), QStringLiteral("Hik"), QString(), &strErr));   // 被工位引用着
+    CHECK_FALSE(solution.addCamera(QString(), QStringLiteral("Hik"), QString(), &strErr));
+    CHECK_FALSE(solution.addCamera(QStringLiteral("Cam9"), QString(), QString(), &strErr));
+}

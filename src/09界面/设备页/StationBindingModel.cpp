@@ -1,0 +1,86 @@
+#include "StationBindingModel.h"
+#include "StationFrameSource.h"
+
+#include <QJsonObject>
+
+namespace quartz::ui {
+
+namespace {
+// 20260929 ZJH 相机的硬触发线：cameras 段里有就取，没写 / 不在段里 = CameraSpec 的缺省 Line0
+QString triggerLineOf(const vision::Solution& sol, const QString& strCamera) {
+    return sol.cameras.value(strCamera).toObject().value(QStringLiteral("triggerLine")).toString(QStringLiteral("Line0"));
+}
+// 20260929 ZJH 行里的第一台相机换进工位原有的相机列表（其余原样保留；空 = 去掉第一台）
+QStringList camerasWith(const QStringList& lstOld, const QString& strFirst) {
+    QStringList lst = lstOld;
+    if (lst.isEmpty()) { if (!strFirst.isEmpty()) lst << strFirst; return lst; }
+    if (strFirst.isEmpty()) lst.removeFirst(); else lst[0] = strFirst;
+    return lst;
+}
+}
+
+QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution) {
+    QVector<StationBindingRow> rows;
+    for (const vision::StationDef& d : solution.stations) {
+        StationBindingRow row;
+        row.strStation = d.strName;
+        row.strCamera = d.lstCameras.isEmpty() ? QString() : d.lstCameras.first();
+        row.mode = d.trigger;
+        row.strTriggerLine = row.strCamera.isEmpty() ? QStringLiteral("Line0") : triggerLineOf(solution, row.strCamera);
+        row.strActivation = d.strTriggerActivation;
+        row.nDelayUs = d.nTriggerDelayUs;
+        row.nTimeoutMs = d.nTriggerTimeoutMs;
+        row.bFileSource = vision::frameSourceOf(d).kind != vision::FrameSourceKind::Camera;
+        row.bRemote = d.strExecutor != QStringLiteral("local");
+        rows << row;
+    }
+    return rows;
+}
+
+QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindingRow>& rows, int* pnChanged) {
+    if (pnChanged) *pnChanged = 0;
+    if (!pSolution) return QStringLiteral("方案为空");
+    // ① 在副本上直接改字段（不走写回接口：那会在副本上也记一遍审计）、预检；有问题不动真方案
+    vision::Solution copy = *pSolution;
+    for (const StationBindingRow& row : rows) {
+        if (row.bRemote) continue;                                   // 从机工位：本机不装配，只读
+        vision::StationDef* pDef = copy.station(row.strStation);
+        if (!pDef) return QStringLiteral("工位不存在：%1").arg(row.strStation);
+        pDef->lstCameras = camerasWith(pDef->lstCameras, row.strCamera);
+        pDef->trigger = row.mode;
+        pDef->strTriggerActivation = row.strActivation;
+        pDef->nTriggerDelayUs = row.nDelayUs;
+        pDef->nTriggerTimeoutMs = row.nTimeoutMs;
+    }
+    const QString strProblem = copy.bindingProblem();
+    if (!strProblem.isEmpty()) return strProblem;
+    // ② 预检过了：逐项调真方案的写回接口（各自校验、置脏、记审计；没变的它们自己跳过）
+    int nChanged = 0;
+    for (const StationBindingRow& row : rows) {
+        if (row.bRemote) continue;
+        const vision::StationDef* pDef = pSolution->station(row.strStation);
+        if (!pDef) return QStringLiteral("工位不存在：%1").arg(row.strStation);
+        QString strErr;
+        const QStringList lstCams = camerasWith(pDef->lstCameras, row.strCamera);
+        if (lstCams != pDef->lstCameras) {
+            if (!pSolution->setStationCameras(row.strStation, lstCams, &strErr)) return strErr;
+            ++nChanged;
+        }
+        pDef = pSolution->station(row.strStation);
+        const bool bTrigSame = pDef->trigger == row.mode && pDef->strTriggerActivation == row.strActivation &&
+                               pDef->nTriggerDelayUs == row.nDelayUs && pDef->nTriggerTimeoutMs == row.nTimeoutMs;
+        if (!bTrigSame) {
+            if (!pSolution->setStationTrigger(row.strStation, row.mode, row.nTimeoutMs, row.strActivation, row.nDelayUs, &strErr)) return strErr;
+            ++nChanged;
+        }
+        // 触发线是相机级属性：只改写进了 cameras 段的相机（没写进去的是缺省模拟相机，用不到触发线）
+        if (!row.strCamera.isEmpty() && pSolution->cameras.contains(row.strCamera) && triggerLineOf(*pSolution, row.strCamera) != row.strTriggerLine) {
+            if (!pSolution->setCameraTriggerLine(row.strCamera, row.strTriggerLine, &strErr)) return strErr;
+            ++nChanged;
+        }
+    }
+    if (pnChanged) *pnChanged = nChanged;
+    return QString();
+}
+
+}

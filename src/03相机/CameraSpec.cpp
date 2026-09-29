@@ -119,3 +119,19 @@ QVector<QPair<QString, QString>> CameraSpec::orderedFeatures() const {
     return vec;
 }
 }
+
+namespace quartz::vision {
+// 20260929 ZJH M9 C4b：见头文件（原 SolutionAssembler::isStructuralFeature / isTriggerFeature，原样搬来）
+bool isStructuralFeature(const QString& strKey) {
+    static const QStringList s_lst = {QStringLiteral("PixelFormat"), QStringLiteral("Width"), QStringLiteral("Height"),
+                                      QStringLiteral("OffsetX"), QStringLiteral("OffsetY"),
+                                      QStringLiteral("BinningHorizontal"), QStringLiteral("BinningVertical"),
+                                      QStringLiteral("DecimationHorizontal"), QStringLiteral("DecimationVertical")};
+    return s_lst.contains(strKey);
+}
+
+bool isTriggerFeature(const QString& strKey) {
+    return strKey == QStringLiteral("TriggerMode") || strKey == QStringLiteral("TriggerSource") || strKey == QStringLiteral("TriggerActivation") ||
+           strKey == QStringLiteral("TriggerDelay");
+}
+}

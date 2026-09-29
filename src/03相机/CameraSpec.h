@@ -41,4 +41,10 @@ struct CameraSpec {
     static bool fromJson(const QString& strName, const QJsonObject& o, CameraSpec* pOut, QString* pErr);
 };
 
+// 20260929 ZJH M9 C4b：参数分类的唯一出处（原在 SolutionAssembler，界面层的设备窗口也要用、又不能依赖装配层，挪到这里）。
+// 结构参数 = 改负载大小或成像区域的（像素格式、ROI、合并 / 抽样）：池只建一次，改了要存方案后重建相机对象；
+// 触发参数 = TriggerMode / TriggerSource / TriggerActivation / TriggerDelay：归工位触发配置，装配层起流时统一下发
+bool isStructuralFeature(const QString& strKey);
+bool isTriggerFeature(const QString& strKey);
+
 }
