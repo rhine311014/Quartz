@@ -12,6 +12,10 @@ struct AboutInfo {
     QString strBuildDate;  // configure 时间
     QString strQt;         // 运行时 Qt 版本
     QString strHalcon;     // HALCON 版本（取不到写「（未取到）」）
+    // 20260929 ZJH 讲义精读 P3：HALCON 自己的授权与实际加载的库——与下面 Quartz 的「许可」是两回事。
+    // 报障截图最常缺的就是这两条：授权哪天到期、跑的到底是哪个 halcon(xl).dll
+    QString strHalconLicense;   // 类型 · 最高版本 · 到期（HalconEngine::licenseText）
+    QString strHalconLibrary;   // library_fullname
     QString strLicense;    // 许可状态（M8-T5 许可未做：「未启用（开发版）」）
     QString strRoot;       // 程序根目录（配置 / 方案 / 日志都在它下面）
 };

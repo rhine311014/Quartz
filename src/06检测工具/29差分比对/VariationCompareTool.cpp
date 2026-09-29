@@ -501,7 +501,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         // 20260928 ZJH HALCON 优化段 7：只有本帧**改动过模型**才算「状态不明」；比对阶段的异常（坏帧）模型完好，
         // 本帧判 Failed、下一帧照常比对——此前一律作废，文件装载的模型从此永久「尚未示教」
         if (bModelTouched) resetModel();
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

@@ -71,6 +71,7 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         double dLineCount = dNaN;
         QVariantList lstLines;
         QVector<Hlong> vecLineLens;   // 自动分割时每行的字符数，用来把分类出来的整串切回逐行
+        bool bFindTextTimedOut = false;   // 20260929 ZJH 自动档 find_text 超了单帧上限：这一帧没找完
         if (!bOutside) {
             // 20260905 ZJH .omc 是 MLP 分类器、.occ 是 CNN 分类器，两套算子不通用，按扩展名分派——不做成独立 engine
             // 参数：用户选字体已隐含分类器，再给一个开关只会让两者不一致时行为不可预测（brief Step 5 同一取舍）
@@ -104,6 +105,13 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             const HalconCpp::HImage roiImg = img.ReduceDomain(roiRegion(p));
             // 20260905 ZJH polarity==dark 取暗字（低灰度）[0,threshold]；bright 取亮字（高灰度）[threshold,255]
             const bool bDark = (m_params.polarity() == QStringLiteral("dark"));
+            // 20260929 ZJH 讲义精读 P2（TDD）：预训练字体全是「暗字亮底」训出来的（read_ocr_class_mlp / cnn 文档原文
+            // 「the pretrained OCR classifiers were trained with symbols that are printed dark on light」）。
+            // 极性只管分割，分类仍喂原图的话，亮字在分类器眼里就是一张反色的字——实测点阵图 MLP 从「0649H0306」
+            // 读成「1180117」、自动档整串全错。所以亮字时**分类用的图**反色，分割照旧用原图。
+            // 反色的是整幅图再裁域：InvertImage 只写域内像素，而分类器取的是字符外接矩形，旋转 ROI 边上的字
+            // 其矩形会探出域外——整幅反色才保证那部分像素也是对的
+            const HalconCpp::HImage imgClassify = bDark ? roiImg : img.InvertImage().ReduceDomain(roiRegion(p));
             const double dLo = bDark ? 0.0 : m_params.threshold();
             const double dHi = bDark ? m_params.threshold() : 255.0;
             HalconCpp::HRegion regionChars;
@@ -126,8 +134,20 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                                                 HalconCpp::HTuple(static_cast<Hlong>(m_params.autoMinContrast())));
                 textModel.SetTextModelParam(HalconCpp::HTuple("eliminate_border_blobs"),
                                             HalconCpp::HTuple(m_params.autoEliminateBorderBlobs() ? "true" : "false"));
-                const HalconCpp::HTextResult textResult = textModel.FindText(roiImg);
-                const HalconCpp::HTuple htNumLines = textResult.GetTextResult(HalconCpp::HTuple("num_lines"));
+                // 20260929 ZJH 讲义精读 P2：find_text 套单帧上限（守卫出作用域即清，不漏给同线程的别的节点）。
+                // 超时抛 #9400、结果全丢：只接这一个码——留零个字符区域往下走，最后把读数改回「没量到」；
+                // 别的错照旧冒到外层判 Failed
+                HalconCpp::HTextResult textResult;
+                try {
+                    const ScopedOperatorTimeout guard("find_text", m_params.timeoutMs());
+                    textResult = textModel.FindText(roiImg);
+                } catch (HalconCpp::HException& e) {
+                    if (e.ErrorCode() != kErrOperatorTimeout) throw;
+                    bFindTextTimedOut = true;
+                }
+                // 20260929 ZJH 超时没有结果句柄可问：行数按 0 走（下面的循环不进）
+                const HalconCpp::HTuple htNumLines = bFindTextTimedOut ? HalconCpp::HTuple()
+                                                                       : textResult.GetTextResult(HalconCpp::HTuple("num_lines"));
                 const Hlong nLines = htNumLines.Length() > 0 ? htNumLines[0].L() : 0;
                 dLineCount = static_cast<double>(nLines);
                 // 逐行取字符区域再**按行拼起来**，不直接用 'all_lines'：拼的顺序与 vecLineLens 一一对应，
@@ -180,8 +200,9 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                 HalconCpp::HTuple htConfidence;
                 // 20260905 ZJH DoOcrMultiClassMlp/Cnn 签名（控制方已核实块，HOCRMlp.h:185 / HOCRCnn.h:93 确认）：
                 // (Character region, Image, Confidence*) → 返回 Class（HTuple of string），逐字符置信度走 Confidence 出参
-                const HalconCpp::HTuple htClass = bCnn ? m_cnn.DoOcrMultiClassCnn(regionChars, roiImg, &htConfidence)
-                                                        : m_mlp.DoOcrMultiClassMlp(regionChars, roiImg, &htConfidence);
+                // 20260929 ZJH 分类用 imgClassify（亮字时已反色成暗字亮底，见上）
+                const HalconCpp::HTuple htClass = bCnn ? m_cnn.DoOcrMultiClassCnn(regionChars, imgClassify, &htConfidence)
+                                                        : m_mlp.DoOcrMultiClassMlp(regionChars, imgClassify, &htConfidence);
                 // 20260905 ZJH confidence 取最小值，不是平均——一个字识错就该拉低整体，平均值会把它稀释掉。
                 // 拆两套 min：dMinConfAll 含拒识段（ignoreReject=false 用）、dMinConfKept 只算保留下来的真字符
                 // （ignoreReject=true 用，默认）——拒识段的置信度本就没有意义，不该拉低"真正识别到的字符"的置信度
@@ -223,6 +244,13 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                 strText = strRaw;
                 dConfidence = (nChars > 0) ? dMinConfAll : dNaN;
             }
+            // 20260929 ZJH find_text 超时：零个区域会算出「0 个字符」——字符数下限为 0 的配方会把它判成合格，
+            // 不能拿来冒充。一律改回「没量到」（NaN），字符数判定因此不合格；字符数项上写明原因
+            if (bFindTextTimedOut) {
+                dCharCount = dRejectCount = dConfidence = dLineCount = dNaN;
+                strText.clear();
+                lstLines.clear();
+            }
             bCountOk = abi::CheckItem::inRange(dCharCount, m_params.charCountMin(), m_params.charCountMax());
             // 20260906 ZJH Ruling 35：charCount==0（真实的 0，扫了但没有字符，不是出图的 NaN）时"没有字符可谈
             // 置信度"，不适用不是失败——判定交给字符数窗口（countMin=0 是合法配置，如刹车盘这类无字图案；
@@ -259,6 +287,11 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("字符数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("charCount"));
         itCount.dValue = dCharCount; itCount.dMin = m_params.charCountMin(); itCount.dMax = m_params.charCountMax(); itCount.bOk = bCountOk;
+        // 20260929 ZJH 超时写明原因与实际上限（0 = 自动时也写出生效的毫秒数）
+        if (bFindTextTimedOut) {
+            itCount.strNote = QStringLiteral("找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」")
+                                  .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
+        }
         items.push_back(itCount);
         // 20260906 ZJH Ruling 35：charCount==0 时不发置信度这条 CheckItem，而不是发一条 dValue=NaN、bOk=true 的——
         // CheckItemRows.cpp 的防御规则 `strVerdict = (bOk && !bMissing) ? OK : NG`（U1-a Task 4 起接手，逻辑与
@@ -295,7 +328,7 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
         m_bFontReady = false;   // 20260905 ZJH 字体句柄状态不明就重建
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

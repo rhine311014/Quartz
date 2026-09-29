@@ -366,3 +366,53 @@ TEST_CASE("轮廓缺陷: 共线连接拒绝错开的两截，端点相邻连接�
     CHECK(o.value("joinMode").toString() == QStringLiteral("collinear"));
     CHECK(o.value("joinGap").toDouble() == doctest::Approx(60.0));
 }
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2：edges_sub_pix 单帧上限（set_operator_timeout）
+// ============================================================================
+// 超时是业务 NG（Ok + 不合格 + 原因写进 strError，与「区域中心出图」「提不到够长的轮廓」同一种早退），
+// 不是 Failed。另钉一条「不漏」：节点跑完之后，同一线程直接调 edges_sub_pix 不能再撞 #9400——
+// 卡尺、找圆在同一工位线程上也调它，守卫不清就会让它们莫名超时
+TEST_CASE("轮廓缺陷 讲义精读 P2: 提边超时判业务 NG 并写明原因，守卫不漏给同线程后面的 edges_sub_pix") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    // 20260929 ZJH 2000×2000 噪声大图：canny 在上面提出成片的边，远超 1 ms
+    HImage img;
+    img.GenImageConst("byte", 2000, 2000);
+    img = img.ScaleImage(0.0, 128.0);
+    HSystem::SetSystem(HTuple("seed_rand"), HTuple(static_cast<Hlong>(7)));   // 固定种子，可复现
+    img = img.AddNoiseWhite(60.0);
+    ParamSet ps = lineParams();
+    ps.set("roi", QVariantMap{{"row", 1000.0}, {"col", 1000.0}, {"phi", 0.0}, {"len1", 990.0}, {"len2", 990.0}});
+    ps.set("timeoutMs", 1);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table;
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("缺陷");
+    ctx.hoBase = identity();
+    CHECK(pTool->run(ctx) == ToolStatus::Ok);                  // 业务 NG，不是 Failed
+    INFO("超时那一轮的原因：", ctx.strError.toStdString());
+    CHECK(ctx.strError.contains(QStringLiteral("超时")));
+    const QVariantList lstOk = table.scalar(QStringLiteral("缺陷.ok"));
+    REQUIRE(lstOk.size() == 1);
+    CHECK_FALSE(lstOk[0].toBool());
+
+    // 20260929 ZJH 不漏：节点跑完，同一线程直接调 edges_sub_pix（同样的大图）不再撞上限
+    bool bThrew = false;   // 直接调那次有没有抛
+    try { (void)img.EdgesSubPix("canny", 1.0, 20.0, 40.0); } catch (HException&) { bThrew = true; }
+    CHECK_FALSE(bThrew);
+
+    // 20260929 ZJH 对照：0 = 自动（10 秒兜底）时不会因超时早退（噪声图上别的原因判 NG 不要紧）
+    ps.set("timeoutMs", 0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table2;
+    table2.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc2; rc2.pTable = &table2;
+    ToolContext ctx2(rc2); ctx2.strNode = QStringLiteral("缺陷");
+    ctx2.hoBase = identity();
+    CHECK(pTool->run(ctx2) == ToolStatus::Ok);
+    CHECK_FALSE(ctx2.strError.contains(QStringLiteral("超时")));
+}

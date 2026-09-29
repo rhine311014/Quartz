@@ -102,11 +102,14 @@ abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {
         const QString strMsg = QString::fromUtf8(e.ErrorMessage().Text());
         // 20260923 ZJH 授权那一种翻译成人话：depth_from_focus 属 3D Metrology 模块，
         // 不在 Foundation 里，用 Foundation 授权跑会报一句看不懂的许可错误
-        if (strMsg.contains(QStringLiteral("license"), Qt::CaseInsensitive)) {
-            ctx.strError = QStringLiteral("景深融合需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。"
-                                          "HALCON 原话：%1").arg(strMsg);
+        if (isHalconLicenseError(e)) {
+            // 20260929 ZJH 讲义精读 P3：按错误码判（同光度立体）：#2006 是「这个算子不在授权里」，其余授权码另说
+            ctx.strError = (e.ErrorCode() == kErrNoLicenseForOperator)
+                ? QStringLiteral("景深融合需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1").arg(strMsg)
+                : QStringLiteral("HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2")
+                      .arg(static_cast<int>(e.ErrorCode())).arg(strMsg);
         } else {
-            ctx.strError = QStringLiteral("景深融合失败：%1").arg(strMsg);
+            ctx.strError = QStringLiteral("景深融合失败：%1").arg(halconErrorText(e));   // 20260929 ZJH 带上出错的算子名
         }
         return abi::ToolStatus::Failed;
     } catch (...) {

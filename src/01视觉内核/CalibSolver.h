@@ -38,7 +38,8 @@ struct CalibPlateInput {
     // 20260913 ZJH 板描述文件（.descr 或 .cpd）。HALCON 自带的在 %HALCONROOT%\calib\，
     // 其中 caltab_650um.descr（板宽 650 µm、点距 140 µm）与 caltab_2500um.descr 是芯片级量级的板
     QString                    strPlateDescr;
-    QVector<HalconCpp::HImage> vecImages;      // 多姿态图，**至少 3 张**，推荐 10–15 张
+    // 20260929 ZJH 推荐张数改按 26.05 文档：矩形点阵板（.descr）至少 15 张，六边形点阵板（.cpd）至少 6 张、其中至少 4 张倾斜
+    QVector<HalconCpp::HImage> vecImages;      // 多姿态图，**至少 3 张**（求解下限）
     CalibCameraSetup           setup;
     // 20260913 ZJH 拿哪一张的板位姿当「世界平面」。缺省第 0 张。
     // 这一张就定义了生产时的工件平面——现场应当把板**平放在工件所在的那个平面上**再拍这一张
@@ -46,6 +47,14 @@ struct CalibPlateInput {
     // 20260913 ZJH 世界原点相对板原点的平移（mm）。板原点在板中心，而现场往往要以某个角或某个基准孔为原点
     double dOriginDxMm = 0.0;
     double dOriginDyMm = 0.0;
+    // 20260929 ZJH 测量面高度补偿（讲义精读 P1 段 2，7 门课交叉印证；HALCON 的做法是
+    // set_origin_pose(板位姿, 0, 0, 板厚 − 工件高)，板 z 轴朝板里）。
+    // 标定解出的平面是**板面**（标志点那一面），生产要量的却是**工件被测面**。板与工件平放在同一个放置面上时，
+    // 被测面比板面高出「工件高 − 板厚」。不补这一段，透视镜头下量出的尺寸按「板面距离 / 被测面距离」整体偏大，
+    // 位置也随离光轴远近系统性地偏。两个量都从放置面量起、单位 mm；都为 0 = 就在板面上量（旧行为）。
+    // 残差照旧在板面上回算——只有板面有真值；抬高那一段的精度取决于这两个数本身量得准不准
+    double dPlateThicknessMm = 0.0;   // 标定板厚度：放置面到标志点所在板面（含基材），不能为负
+    double dPartHeightMm = 0.0;       // 工件被测面高度：从放置面量起；被测面低于放置面（凹槽底）时为负
 };
 
 // 20260913 ZJH 求解报告。**失败也要能说清为什么**：标定失败在现场是家常便饭（板没拍全、反光、
@@ -55,6 +64,11 @@ struct CalibSolveReport {
     QString      strError;
     int          nUsedPoses = 0;        // 成功检出标定板的张数
     QVector<int> vecFailedImages;       // 没检出的图序号（0 基），给向导逐张标红用
+    // 20260929 ZJH 与 vecFailedImages 一一对应：每张没检出的原因——「第 N 张：中文原因与动作（HALCON #码）」。
+    // 原来只记序号，HALCON 的错误原文直接丢了，现场只知道「这张不行」不知道为什么
+    QStringList  lstFailedReasons;
+    // 20260929 ZJH 默认参数没找到板、放宽平滑重试一次才找到的图（圆点板模式）。这几张能用但偏噪 / 偏暗，提示重拍
+    QStringList  lstRetriedNotes;
     // 20260913 ZJH calibrate_cameras 自己返回的重投影误差（px）。HALCON 文档的经验值：
     // 与 0.1 px 相差很远就说明标定没做好（图质量差、姿态不够、板本身不准）
     double        dHalconErrorPx = 0.0;
@@ -89,6 +103,10 @@ struct CalibCodedBoardInput {
     int    nRefPoseIndex = 0;
     double dOriginDxMm = 0.0;
     double dOriginDyMm = 0.0;
+    // 20260929 ZJH 测量面高度补偿，含义与 CalibPlateInput 同名字段完全一致（见那边的说明）。
+    // 编码板的 x/y 方向由板上印的码决定，z 轴朝不朝相机不一定——求解器按位姿自己判朝向，这里只管填高度
+    double dPlateThicknessMm = 0.0;   // 标定板厚度（mm），不能为负
+    double dPartHeightMm = 0.0;       // 工件被测面高度（mm），从放置面量起
 };
 
 struct CalibHoldoutResult {
@@ -148,6 +166,31 @@ public:
     // 20260913 ZJH 按型号拼起始内参（数值部分，不含型号字符串）。暴露出来有两个用处：
     // 向导要能预览「我这些数会变成什么」，单元测试要能直接拿它与 HALCON 文档的排布对照
     static QVector<double> startCamPar(const CalibCameraSetup& setup, int nWidth, int nHeight);
+
+    // 20260929 ZJH 平面点（标定板 z 恒 0）解位姿时 vector_to_pose 该用哪一档 Method。
+    // 26.05 文档把 Method 按镜头分成两张表：透视面阵用 analytic / iterative / planar_analytic，
+    // 远心用 telecentric / telecentric_robust / telecentric_planar / telecentric_planar_robust。
+    // 物方远心（首个内参是放大倍率的 6 种，含双侧远心）传 planar_analytic 会报 #1307「第 7 个参数值不对」；
+    // 像侧远心与超远心在物方仍是透视投影，照旧用 planar_analytic。
+    // 返回: "telecentric_planar" 或 "planar_analytic"；不认识的型号按透视处理（型号合法性由调用方另行校验）
+    static QString planarPoseMethodFor(const QString& strCameraType);
+
+    // 20260929 ZJH 把世界平面沿板法线**朝镜头**平移 dLiftMm（mm，朝镜头为正），用于测量面高度补偿。
+    // 朝向按位姿自己判，不假设板 z 轴朝哪：HALCON 自家板 z 轴朝板里，编码板取决于码的印法。
+    // 判据是板 z 轴与相机系 +z 的夹角——透视与超远心下相机系 +z 都从镜头指向景物
+    //（超远心的投影中心在物方、位姿 z 为负，09-29 用 hrun 实测过），物方远心同理。
+    // 透视 / 像侧远心 / 超远心还要求挪完的平面**不越过投影中心**（越过了是物理上不可能的输入）；
+    // 物方远心没有有限远的投影中心、位姿的 z 平移本就解不出，不做这一条。
+    // 参数: vecPose - 7 元位姿（米、度、表示码）；strCameraType - 镜头型号；pOut - 输出挪好的 7 元位姿
+    // 返回: 成功 true；失败 false 并在 pErr 写原因（输入非法 / 板面几乎平行于光轴 / 越过投影中心）
+    static bool liftPlanePose(const QVector<double>& vecPose, double dLiftMm, const QString& strCameraType,
+                              QVector<double>* pOut, QString* pErr);
+
+    // 20260929 ZJH HALCON 标定相关错误码（83xx–84xx，含义照 HErrorDef.h 的原注释）→ 中文原因 + 该怎么办。
+    // 不认识的码返回空串，由调用方退回 HALCON 原文
+    static QString halconErrorHint(int nCode);
+    // 20260929 ZJH 给现场看的一句错误：认识的码出「中文原因（HALCON #码）」，不认识的出「HALCON #码：原文」
+    static QString describeHalconError(int nCode, const QString& strHalconMessage);
 };
 
 }   // namespace quartz::vision

@@ -28,6 +28,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <cmath>
+#include <string>      // 20260929 ZJH ScopedOperatorTimeout 存算子名
 #include <HalconCpp.h>
 
 namespace quartz::tools {
@@ -285,6 +286,62 @@ inline void fillContourPoints(const HalconCpp::HTuple& htRow, const HalconCpp::H
     for (Hlong j = 0; j < nPts; j += nStep) pOut->push_back(QPointF(htCol[j].D(), htRow[j].D()));
     // 抽稀会把最后一个点丢掉，轮廓就差一小段合不拢：补回去
     if (nStep > 1 && (nPts - 1) % nStep != 0) pOut->push_back(QPointF(htCol[nPts - 1].D(), htRow[nPts - 1].D()));
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2：单个 HALCON 算子的单帧上限（set_operator_timeout）
+// ============================================================================
+// 只给**文档写明支持取消式超时**的算子用（find_text / edges_sub_pix / lines_gauss 的 Execution Information 原文：
+// 「This operator supports canceling timeouts and interrupts」）。超时抛 #9400（H_ERR_TIMEOUT），这一次的结果全部丢弃。
+// set_operator_timeout 是**本线程的持久状态**（文档：只对当前线程、不继承给子线程）：设了不清，同一工位线程上
+// 后面调同一算子的别的节点（卡尺、找圆也用 edges_sub_pix）会莫名其妙继承这个上限——所以一律经这个守卫，出作用域就清。
+// 0 或负数 = 自动：10 秒兜底，与形状匹配 / 灰度匹配「0 = 自动（10 秒兜底）」同一口径（用户 09-21 定的）
+constexpr int    kAutoOperatorTimeoutMs = 10000;
+constexpr Herror kErrOperatorTimeout = 9400;   // H_ERR_TIMEOUT（HErrorDef.h）
+
+class ScopedOperatorTimeout {
+public:
+    // 20260929 ZJH 构造即给 szOperator 设上限（毫秒，≤0 按自动兜底）；析构即清
+    ScopedOperatorTimeout(const char* szOperator, int nTimeoutMs) : m_strOperator(szOperator) {
+        HalconCpp::SetOperatorTimeout(HalconCpp::HTuple(szOperator), HalconCpp::HTuple(effectiveMs(nTimeoutMs) / 1000.0),
+                                      HalconCpp::HTuple("cancel"));
+    }
+    ~ScopedOperatorTimeout() {
+        // 20260929 ZJH 'off' = 清掉（文档：Timeout 为 0 或 'off' 即取消）。析构绝不抛：清不掉只是少一层保护
+        try {
+            HalconCpp::SetOperatorTimeout(HalconCpp::HTuple(m_strOperator.c_str()), HalconCpp::HTuple("off"), HalconCpp::HTuple("cancel"));
+        } catch (HalconCpp::HException&) {}
+    }
+    ScopedOperatorTimeout(const ScopedOperatorTimeout&) = delete;
+    ScopedOperatorTimeout& operator=(const ScopedOperatorTimeout&) = delete;
+    // 20260929 ZJH 实际生效的毫秒数（报错文案要写清到底是多少）
+    static int effectiveMs(int nTimeoutMs) { return nTimeoutMs > 0 ? nTimeoutMs : kAutoOperatorTimeoutMs; }
+
+private:
+    std::string m_strOperator;  // 算子名，析构时按它清
+};
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P3：HALCON 错误给现场看的文本
+// ============================================================================
+// ErrorMessage() 原文自带错误码（「HALCON error #1302: Wrong value of control parameter 2」），但**不带算子名**——
+// 一个节点里调了七八个算子，看不出是哪一步错的。补上 HException::ProcName()（出错的算子）
+inline QString halconErrorText(const HalconCpp::HException& e) {
+    const QString strMsg = QString::fromUtf8(e.ErrorMessage().Text());  // 原文（含 #错误码）
+    const QString strProc = QString::fromUtf8(e.ProcName().Text());     // 出错的算子，可能为空
+    return strProc.isEmpty() ? strMsg : QStringLiteral("%1（算子 %2）").arg(strMsg, strProc);  // 交回带算子名的一句
+}
+
+// 20260929 ZJH 授权族错误码（HErrorDef.h 的 H_ERR_LIC_*）分**两段**：2003–2091 与 2300–2384（CodeMeter / 激活那一批，
+// 如 2379「No CodeMeter Runtime installed」）。中间 2100–2299 是对象下标之类的别的错，2000–2002 是参数 / 初始化错，都不算。
+// 代码里上界取整到 2099 / 2399：26.05 在 2092–2099、2385–2399 没有别的码（段外紧邻的是 2002、2100、2222、2400）。
+// P5 查部署文档时发现 P3 只收了第一段，漏了 CodeMeter 那一段——用例现在**双向**逐条对 HErrorDef.h 校验
+// （H_ERR_LIC_* 全要判真、其余 H_ERR_* 全要判假），换 SDK 版本码段一挪就红。
+// 按码判而不是在原文里找 "license" 这个词：原文措辞随版本、随 'language' 设置会变，码不会
+constexpr Herror kErrNoLicenseForOperator = 2006;   // H_ERR_LIC_NO_LIC_OPER「No license for this operator」
+inline bool isHalconLicenseError(const HalconCpp::HException& e) {
+    const Herror nCode = e.ErrorCode();  // 错误码
+    return (nCode >= 2003 && nCode <= 2099) || (nCode >= 2300 && nCode <= 2399);  // 授权族两段
 }
 
 }   // namespace quartz::tools

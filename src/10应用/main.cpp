@@ -223,15 +223,35 @@ int main(int argc, char* argv[]) {
     // 用的就是它），但这里的早判扫描原来只匹配裸 "--eval"——等号写法会被漏判成"两个开关都没给"，直接落进 GUI 分支，
     // 用户明明给了 --eval=xxx.json 却弹出界面。strncmp 补上 "--eval=" 前缀匹配（7 = strlen("--eval=")）
     bool bHeadless = false, bEval = false;
+    bool bOptimizeFft = false;   // 20260929 ZJH 讲义精读 P4：--optimize-fft 同样不起界面（14 = strlen("--optimize-fft")）
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--headless") == 0) bHeadless = true;
         if (std::strcmp(argv[i], "--eval") == 0 || std::strncmp(argv[i], "--eval=", 7) == 0) bEval = true;
+        if (std::strncmp(argv[i], "--optimize-fft", 14) == 0) bOptimizeFft = true;
     }
-    if (bHeadless || bEval) {
+    if (bHeadless || bEval || bOptimizeFft) {
         QCoreApplication app(argc, argv);
         QTextStream out(stdout);
         const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
         if (!opt.bValid) { out << "usage error: " << opt.strError << "\n"; out.flush(); return 1; }
+        if (bOptimizeFft) {
+            // 20260929 ZJH 讲义精读 P4：一次性生成本机 FFT 优化数据后退出（0 成功 / 1 失败）。
+            // 走与评测模式一样的 --root：数据写进 <root>/config，之后这个根目录下的每次启动都会自动读
+            quartz::foundation::Paths::setRoot(opt.strRoot);
+            QString strErr;
+            if (!quartz::vision::HalconEngine::init(&strErr)) { out << "halcon init failed: " << strErr << "\n"; out.flush(); return 1; }
+            QVector<QSize> vecSizes;
+            quartz::vision::HalconEngine::parseFftSizes(opt.strOptimizeFft, &vecSizes, nullptr);   // 解析在 parseCommandLine 里已验过
+            const QString strPath = quartz::vision::HalconEngine::fftOptimizationPath();
+            out << "optimizing rft for " << vecSizes.size() << " size(s), this takes a few seconds each...\n";
+            out.flush();
+            if (!quartz::vision::HalconEngine::optimizeRftAndSave(vecSizes, strPath, &strErr)) {
+                out << "optimize-fft failed: " << strErr << "\n"; out.flush(); return 1;
+            }
+            out << "fft optimization data written: " << strPath << "\n";
+            out.flush();
+            return 0;
+        }
         if (bEval) {
             // 20260907 ZJH 评测与无头一样不起界面；插件目录取自 --root（缺省 exe 目录），HALCON 自检与 GUI 路径一致
             quartz::foundation::Paths::setRoot(opt.strRoot);

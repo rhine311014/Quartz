@@ -17,6 +17,8 @@
 #include <QString>
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <string>
 
 using namespace quartz::vision;
 using namespace HalconCpp;
@@ -235,4 +237,173 @@ TEST_CASE("标定质量 ④: 非法输入给得出原因") {
     CalibQualityReport q3 = calibAssessQuality(dummy, QStringLiteral("area_scan_division"), 640, 480, {}, 0.05);
     CHECK_FALSE(q3.bValid);
     CHECK(q3.strError.contains(QStringLiteral("姿态")));
+}
+
+// ============================================================================
+// ⑤ ⑥ 20260929 ZJH 讲义精读 P1 段 3：官方采图门槛
+// ============================================================================
+// 门槛取自 26.05 文档 toc_calibration「How to take a set of suitable images?」原文，量法取自 MVTec 例程
+// check_calib_image_quality.hdev。这一组守三件事：
+//   ⑤ 纯函数：Slant / Pan 的取法、板型判定与建议张数；
+//   ⑥ 真图对照：C++ 的量值与 09-29 用 hrun 按例程独立量出来的数**逐项对得上**（同一批算子、同一套参数，
+//      对不上就是移植错了），并且 MVTec 那组「好坏示范」图里的坏图被点名到对的那几张；
+//   ⑦ 采图建议不进 bUsable（只出建议），编码板不量逐图（没有标志点轮廓）
+namespace {
+// 20260929 ZJH MVTec 的采图质量示范图：calplate_160mm.cpd（六边形点阵）、8 张 1024×768。
+// 相机起始值抄自例程 check_calib_image_quality.hdev（焦距 12 mm、像元 3.7 µm）
+CalibSolveReport solveHexShowcase(CalibTable* pOut) {
+    CalibPlateInput in;
+    in.strPlateDescr = QStringLiteral("${HALCONROOT}/calib/calplate_160mm.cpd");
+    const QString strDir = quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib/check_calib_image_quality"));
+    // 20260929 ZJH 8 张逐张读，缺图响亮地失败
+    for (int i = 1; i <= 8; ++i) {
+        const QString strPath = strDir + QStringLiteral("/check_calib_image_quality_%1.png").arg(i, 2, 10, QLatin1Char('0'));
+        REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
+        HImage hoImage;
+        hoImage.ReadImage(strPath.toUtf8().constData());
+        in.vecImages.push_back(hoImage);
+    }
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 12.0;
+    in.setup.dPixelSizeUm = 3.7;
+    return CalibSolver::solvePlate(in, pOut);
+}
+
+// 20260929 ZJH 建议里有没有含某段文字的一条
+bool adviceHas(const CalibQualityReport& q, const QString& strNeedle) {
+    // 20260929 ZJH 逐条找
+    for (const QString& s : q.lstAdvice) {
+        if (s.contains(strNeedle)) return true;
+    }
+    return false;  // 没有
+}
+}   // namespace
+
+TEST_CASE("标定质量 ⑤: Slant / Pan 取法与官方例程一致，板型决定建议张数") {
+    double dSlant = -1.0, dPan = -1.0;  // 前后倾 / 左右倾（度）
+    // 20260929 ZJH 只绕 x 转 35°：Slant 35、Pan 0
+    REQUIRE(calibSlantPanDeg(HPose(0.0, 0.0, 0.3, 35.0, 0.0, 0.0, "Rp+T", "gba", "point"), &dSlant, &dPan));
+    CHECK(dSlant == doctest::Approx(35.0));
+    CHECK(dPan == doctest::Approx(0.0));
+    // 20260929 ZJH 负角：HALCON 存成 325°，例程取法折回 360 − 325 = 35
+    REQUIRE(calibSlantPanDeg(HPose(0.0, 0.0, 0.3, -35.0, 40.0, 0.0, "Rp+T", "gba", "point"), &dSlant, &dPan));
+    CHECK(dSlant == doctest::Approx(35.0));
+    CHECK(dPan == doctest::Approx(40.0));
+    // 20260929 ZJH 别的表示码先统一成 gba 再取：abg 表示的同一个位姿，结果与转成 gba 之后直接取一致
+    const HPose hoAbg(0.0, 0.0, 0.3, 20.0, 30.0, 0.0, "Rp+T", "abg", "point");
+    const HTuple htGba = hoAbg.ConvertPoseType("Rp+T", "gba", "point").ConvertToTuple();
+    REQUIRE(calibSlantPanDeg(hoAbg, &dSlant, &dPan));
+    const double dA = htGba[3].D(), dB = htGba[4].D();  // gba 下的第 4、5 元
+    CHECK(dSlant == doctest::Approx(std::fabs(dA > 180.0 ? 360.0 - dA : dA)));
+    CHECK(dPan == doctest::Approx(std::fabs(dB > 180.0 ? 360.0 - dB : dB)));
+    // 20260929 ZJH 非法位姿不崩、返回 false
+    CHECK_FALSE(calibSlantPanDeg(HPose(HTuple(1.0)), &dSlant, &dPan));
+
+    // 20260929 ZJH 板型：扩展名判、不分大小写；建议张数矩形 15、其余 6
+    CHECK(calibBoardKindFromDescr(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr")) == CalibBoardKind::RectDots);
+    CHECK(calibBoardKindFromDescr(QStringLiteral("calplate_160mm.cpd")) == CalibBoardKind::HexDots);
+    CHECK(calibBoardKindFromDescr(QStringLiteral("PLATE.CPD")) == CalibBoardKind::HexDots);
+    CHECK(calibBoardKindFromDescr(QString()) == CalibBoardKind::Unknown);
+    CHECK(calibRecommendedPoseCount(CalibBoardKind::RectDots) == 15);
+    CHECK(calibRecommendedPoseCount(CalibBoardKind::HexDots) == 6);
+    CHECK(calibRecommendedPoseCount(CalibBoardKind::CodedChecker) == 6);
+    CHECK(calibRecommendedPoseCount(CalibBoardKind::Unknown) == 6);
+}
+
+TEST_CASE("标定质量 ⑥a: calib_distorted 逐图量值与 hrun 按官方例程实测一致") {
+    CalibTable calib;
+    const CalibSolveReport r = solve(12, QStringLiteral("area_scan_division"), &calib);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    const CalibQualityReport& q = r.quality;
+    REQUIRE(q.bValid);
+
+    // 20260929 ZJH 板型与张数：caltab_100mm.descr 是矩形点阵，12 < 15，要提示
+    CHECK(q.eBoard == CalibBoardKind::RectDots);
+    CHECK(q.nRecommendedPoses == 15);
+    CHECK(adviceHas(q, QStringLiteral("官方建议至少 15 张")));
+
+    // 20260929 ZJH 逐图：12 张全量到，每张 7×7 = 49 个标志点，都是 8 位图
+    REQUIRE(q.vecImages.size() == 12);
+    // 20260929 ZJH hrun 实测（09-29）：直径均值 14.3–14.7 px，对比度 204–226，亮侧极差 ≤ 19
+    for (const CalibImageQuality& im : q.vecImages) {
+        INFO("第 ", im.nPoseIndex + 1, " 张：直径 ", im.dMarkDiameterPx, " px，对比度 ", im.dContrast,
+             "，亮侧最大 ", im.dLightMax, "，亮侧跨度 ", im.dLightRange, "，过曝点 ", im.nOverexposedMarks);
+        CHECK(im.nMarks == 49);
+        CHECK(im.bGrayMeasured);
+        CHECK(im.dMarkDiameterPx > 14.0);
+        CHECK(im.dMarkDiameterPx < 15.0);
+        CHECK(im.dContrast > 200.0);
+        CHECK(im.dLightRange < 45.0);
+    }
+    // 20260929 ZJH 第 1 张逐项对 hrun 的数：同一批算子同一套参数，应当完全一致
+    const CalibImageQuality& im0 = q.vecImages[0];
+    CHECK(im0.nPoseIndex == 0);
+    CHECK(im0.dMarkDiameterPx == doctest::Approx(14.7).epsilon(0.005));
+    CHECK(im0.dContrast == doctest::Approx(225.9).epsilon(0.001));
+    CHECK(im0.dLightMax == doctest::Approx(249.0));
+    CHECK(im0.nOverexposedMarks == 36);
+    CHECK(q.vecImages[1].nOverexposedMarks == 0);  // 第 2 张 hrun 实测一个都没过曝
+
+    // 20260929 ZJH 建议：直径全部 < 20（MVTec 经典例图本身就不合这条）、只有第 1 张过曝、倾角全在 14° 以内
+    CHECK(adviceHas(q, QStringLiteral("标志点平均直径")));
+    CHECK(adviceHas(q, QStringLiteral("第 1 张：标志点周围过曝")));
+    CHECK_FALSE(adviceHas(q, QStringLiteral("对比度最低")));
+    CHECK_FALSE(adviceHas(q, QStringLiteral("亮度不均")));
+    CHECK(q.nSlantOkPoses == 0);
+    CHECK(q.nPanOkPoses == 0);
+    CHECK(adviceHas(q, QStringLiteral("30–45°")));
+}
+
+TEST_CASE("标定质量 ⑥b: MVTec 采图示范图里的坏图被点到对的那几张") {
+    CalibTable calib;
+    const CalibSolveReport r = solveHexShowcase(&calib);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    const CalibQualityReport& q = r.quality;
+    REQUIRE(q.bValid);
+    // 20260929 ZJH 把全部建议摊出来，失败时一眼看到判了什么
+    std::string strAll;
+    for (const QString& s : q.lstAdvice) strAll += "\n  " + s.toStdString();
+    INFO("建议：", strAll);
+
+    CHECK(q.eBoard == CalibBoardKind::HexDots);
+    CHECK(q.nRecommendedPoses == 6);
+    CHECK_FALSE(adviceHas(q, QStringLiteral("个姿态：")));  // 8 ≥ 6，不提张数
+    REQUIRE(q.vecImages.size() == 8);
+
+    // 20260929 ZJH hrun 实测：第 3 张对比度 93（< 100），其余 ≥ 178
+    CHECK(q.vecImages[2].dContrast == doctest::Approx(93.0).epsilon(0.01));
+    CHECK(adviceHas(q, QStringLiteral("第 3 张：标志点对比度最低只有 93")));
+    // 20260929 ZJH 过曝：第 1、2、5、6 张（过曝点占 100% / 41% / 20% / 37%）；第 4 张只有 1 个点压线 241，占 0.26%，不点名
+    CHECK(q.vecImages[3].nOverexposedMarks == 1);
+    CHECK(adviceHas(q, QStringLiteral("第 1、2、5、6 张：标志点周围过曝")));
+    // 20260929 ZJH 均匀度：第 2 张（亮侧标准差 31，hrun 实测）一定在不均名单里
+    CHECK(q.vecImages[1].dLightRange > 45.0);
+    CHECK(adviceHas(q, QStringLiteral("亮度不均")));
+    // 20260929 ZJH 这组图标志点都在 21–24 px，直径这条不该出现
+    CHECK_FALSE(adviceHas(q, QStringLiteral("标志点平均直径")));
+}
+
+TEST_CASE("标定质量 ⑦: 采图建议不进 bUsable；可用时结论里点明还有建议") {
+    // 20260929 ZJH 同一次标定：bUsable 只由数值门槛决定——用报告里的量值把旧公式原样算一遍对照
+    CalibTable calib;
+    const CalibSolveReport r = solve(24, QStringLiteral("area_scan_division"), &calib);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    const CalibQualityReport& q = r.quality;
+    REQUIRE(q.bValid);
+    REQUIRE_FALSE(q.lstAdvice.isEmpty());  // 这批图至少有「直径 < 20 px」那条采图建议
+    double dFocusRel = std::numeric_limits<double>::quiet_NaN();  // 焦距相对不确定度
+    // 20260929 ZJH 找焦距那一项
+    for (const CalibParamUncertainty& u : q.vecUncertainty) {
+        if (u.slot == CamParSlot::Focus) { dFocusRel = u.dRelative; break; }
+    }
+    const bool bNumericUsable = q.dReprojectionPx <= 0.15 && q.coverage.dHullRatio >= 0.30
+                                && q.coverage.nCornerQuadrantsHit >= 3 && q.coverage.dTiltSpreadDeg >= 10.0
+                                && q.coverage.nPoseCount >= 6 && (!std::isfinite(dFocusRel) || dFocusRel <= 0.01);
+    CHECK(q.bUsable == bNumericUsable);
+    // 20260929 ZJH 结论的措辞跟着红绿灯走：可用时要点一句「另有 N 条采图建议」，不可用时说「不达标」
+    if (q.bUsable) {
+        CHECK(q.strVerdict.contains(QStringLiteral("另有")));
+    } else {
+        CHECK(q.strVerdict.contains(QStringLiteral("不达标")));
+    }
 }
