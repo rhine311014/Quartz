@@ -2,6 +2,16 @@
 
 ## [2026-09-30]
 
+### 06:03 - P6 验收与判定页列宽
+- **修改文件**: `docs/验收记录-P6.md`（新增）, `docs/images/p6-run-en.png`、`p6-editor-en.png`、`p6-node-setup-en.png`（新增）, `src/09界面/节点设置/JudgePage.cpp`,
+  `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 结项（裁定 P6-i）。离屏驱动载缺省方案、装全部插件、本地跑一帧刹车盘例图，截英文界面三张：运行画面运行态（检查项表 Score / Count / Width / Diameter / Roundness）、
+  编辑器（选中找圆、灌入结果）、节点设置（找圆试跑后的判定页）；可见中文只剩方案数据。验收中查出判定页名字列在英文下被挤没（右栏 ~330 px，Stretch 列只剩几个像素）
+  → 改成按内容定宽（110 ~ 260 px），放不下出横向滚动条。验收记录写明闸门、提交、截图、接受的代价与以后加字的流程。
+  闸门：全目标构建 0 错误 0 警告；全量 1661 例 0 失败（37644 断言，4 例跳过）；节点健康 PASS
+- **关联功能**: P6 国际化验收 / 节点设置判定页
+
 ### 05:51 - 插件 SDK 脚手架（P6i）
 - **修改文件**: `scripts/new_tool.ps1`（新增）, `scripts/new_camera.ps1`（新增）, `docs/SDK-插件.md`（新增）, `README.md`, `src/tests/TestIoDevice.cpp`,
   `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`

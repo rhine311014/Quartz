@@ -5,6 +5,7 @@
 #include "JudgeMath.h"
 #include "Theme.h"
 
+#include <algorithm>   // 20260930 ZJH P6 验收：std::clamp（名字列定宽）
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -37,9 +38,10 @@ JudgePage::JudgePage(QWidget* pParent) : QWidget(pParent) {
     m_pTable->verticalHeader()->setDefaultSectionSize(28);
     QHeaderView* pHeader = m_pTable->horizontalHeader();
     pHeader->setStretchLastSection(false);
-    pHeader->setSectionResizeMode(kColName, QHeaderView::Stretch);
     // 20260915 ZJH 列宽 Interactive、rebuild 填完量一次（QTableWidget ResizeToContents 逐项 setItem 是 O(n²)，见 HistoryPanel 的教训）
-    for (int c : {kColValue, kColMin, kColMax, kColVerdict, kColTol, kColSet, kColSetBtn}) pHeader->setSectionResizeMode(c, QHeaderView::Interactive);
+    // 20260930 ZJH P6 验收（英文界面实测）：名字列原来 Stretch——节点设置右栏只有 ~330 px，英文列头与「From Image Set」按钮比中文宽，
+    // 名字列被挤到几个像素（表头剩「k」、项名剩「…」）。改成与其它列一样 Interactive，rebuild 里按内容定宽（夹在 110 ~ 260），放不下就出横向滚动条
+    for (int c : {kColName, kColValue, kColMin, kColMax, kColVerdict, kColTol, kColSet, kColSetBtn}) pHeader->setSectionResizeMode(c, QHeaderView::Interactive);
     pLayout->addWidget(m_pTable, 1);
 
     m_pHint = new QLabel(tr("按「±」按当前值定公差；上下限也可在「设定」页手填"), this);
@@ -135,7 +137,8 @@ void JudgePage::rebuild() {
         m_pTable->setCellWidget(i, kColSetBtn, pSetBtn);
     }
     m_pTable->resizeColumnsToContents();
-    m_pTable->horizontalHeader()->setSectionResizeMode(kColName, QHeaderView::Stretch);
+    // 20260930 ZJH P6 验收：名字列按内容定宽（至少 110 让表头与短名字看得全，至多 260 免得一个长名字把数值列推出视野），不再 Stretch 被挤没
+    m_pTable->setColumnWidth(kColName, std::clamp(m_pTable->columnWidth(kColName), 110, 260));
     m_pTable->setUpdatesEnabled(true);
 }
 
