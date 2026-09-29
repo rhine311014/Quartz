@@ -2,6 +2,15 @@
 
 ## [2026-09-30]
 
+### 07:04 - 节点健康闸门漏行修复
+- **修改文件**: `scripts/check_node_health.ps1`
+- **修改类型**: 修改
+- **修改内容**: P7a 闸门时发现：经 Python 子进程调本脚本只解析到 8 个节点里的 4 个，照报 PASS。根因：PowerShell 捕获 exe 输出按 [Console]::OutputEncoding 解码，
+  控制台不是 UTF-8（GBK）时中文节点名的 UTF-8 字节把「 avgUs=」前的空格吞进双字节字，逐节点行正则对不上；原有「一行都没解析到才 FAIL」抓不到部分漏行——
+  漏掉的那几行里可能正有失败的节点。加三道：捕获前把解码设成 UTF-8（设不上就算了）；正则容忍空格被吞；以 ASCII 行首「node 」计数，解析到的比它少判 FAIL（退出码 6）。
+  验证：子进程路径 8/8 PASS；撤掉前两道只留兜底 → nodes=4/8 FAIL、退出码 6；PowerShell 直跑 8/8 PASS
+- **关联功能**: 闸门 / 节点健康
+
 ### 07:03 - 深度学习交付包底座（P7a）
 - **修改文件**: `src/06检测工具/00公共/DlPackage.h`、`DlPackage.cpp`（新增）, `src/tests/TestDlPackage.cpp`（新增）, `src/tests/CMakeLists.txt`,
   `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`（新增）
