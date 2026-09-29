@@ -41,6 +41,12 @@ struct NodeBrief {
     // 0 = 不是条件节点或没跑；1 = 放行；2 = 不放行。条件不写 ok，bOk 恒真——只看 bOk 会把关着的「是反面」画成绿色 OK（产品评审）
     int             nGate = 0;
     QString         strGateValue;   // 条件读到的值（sourceText）；空 = 没读到
+    // 20260928 ZJH ⑤b P3a：逐个检测。nInstances 原样来自 NodeReport（区内节点 = 逐个跑了几个；源 = 找到几个；-1 = 不是逐个的）；
+    // nFirstNg = 第一个不合格的个（0 起，从结果表的 <节点>.oks 算；没有 = -1）——卡片写「NG（#3）」。**尾部追加**
+    int             nInstances = -1;
+    int             nFirstNg = -1;
+    // 20260928 ZJH ⑤b P5a：原样来自 NodeReport::bCavity（固定穴位模式：卡片、清单写「NG（3 号穴）」）。**尾部追加**
+    bool            bCavity = false;
 };
 
 // 20260928 ZJH ④ 终审复查 R1（Ruling ④-r）：跳过的节点**被引擎判了不合格**——J1 停用的判定、J3 本件一个判定都没参与。

@@ -37,6 +37,12 @@ public:
     QString  detector() const { return m_strDetector; }
     double   minScore() const { return m_dMinScore; }
     int      numMatches() const { return m_nNumMatches; }
+    bool     perInstance() const { return m_bPerInstance; }   // 20260928 ZJH ⑤b 逐个检测（引擎读参数展开区；算子自己据此在只找到一个时也标序号「#1」，P3a）
+    // 20260928 ZJH ⑤b P5b 固定穴位（设计修订 v2 R9 / R11）：示教的穴位（JSON [{r,c}]，参考系坐标；空 = 变长模式）、
+    // 容差（参考系像素，0 = 自动 = 相邻穴最小间距的一半）、示教时的模型指纹（模型改过时体检提醒重新示教）。三个都藏着，由「穴位」页写
+    QString  cavities() const { return m_strCavities; }
+    double   cavityTol() const { return m_dCavityTol; }
+    QString  cavityFp() const { return m_strCavityFp; }
     // 20260922 ZJH 列方向缩放单独成键（此前行列共用 scaleMin/scaleMax，用户想关也关不掉）。
     // HALCON 文档原话：「ScaleCMin and ScaleCMax should be set to 1.0. The search is then performed
     // with isotropic scaling only, **which is much faster**.」缺省 1.0/1.0 = 各向同性 = 快档
@@ -83,6 +89,10 @@ private:
     QString  m_strDetector = QStringLiteral("harris_binomial");
     double   m_dMinScore = 0.5, m_dMaxOverlap = 0.5, m_dGreediness = 0.9;
     int      m_nNumMatches = 1;
+    bool     m_bPerInstance = false;   // 20260928 ZJH ⑤b 逐个检测
+    QString  m_strCavities;            // 20260928 ZJH ⑤b P5b：示教的穴位（空 = 变长模式）
+    double   m_dCavityTol = 0.0;       // 穴位容差（0 = 自动）
+    QString  m_strCavityFp;            // 示教时的模型指纹
     double   m_dScoreMin = 0.6;
     int      m_nCountMin = 1;
 };

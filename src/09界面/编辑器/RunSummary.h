@@ -12,6 +12,8 @@
 //   ② 用词复用 FlowListRows（flowRowResultText / flowRowTimeText / flowRowResultTone），与清单、卡片逐字一致；
 //   ③ 改参后 0.3 s 的自动运行是「只跑本节点、上游沿用上轮」，这时总耗时≈本节点耗时，
 //      写「到此 xx ms」就是假话——只写「（上游沿用上轮）」。
+//      20260928 ZJH ⑤b P4（R14）：单跑的目标在逐个检测区里时区内上游是按个重跑的，写「（区内上游按个重跑）」；
+//      只跑了第 k 个（「看 #3」时的改参自动单跑）写「（只跑了 #3）」——照引擎真做了什么说（report.nOnlyInstance），不照请求
 // 纯函数，不含 QWidget：TestRunSummary.cpp 在测试进程里直接跑
 #include "FlowListRows.h"
 #include "LocalFlowRunner.h"
@@ -44,6 +46,15 @@ struct FlowFooter {
 // 20260925 ZJH 按一次**成功**的本地试跑算清单底部那一行（没跑成的那次不改它：画布也保持上一次的样子）。
 // 整条才写 OK/NG（工位判定口径）；「运行到此」与单跑只报事实——与 localRunHint 的 Ruling 6 同一条分野
 FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt);
+
+// 20260928 ZJH ⑤b P4（R14）：节点设置窗口「看第几个」的选项文字——「看 #1」…，不合格的补「 · NG」（lstOks 里有值且为假的；
+// 占位与缺位不算）。nCount = 源这一轮找到几个；≤ 0 返回空（收起选择）
+// 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式写「看 3 号穴」；lstFilled = 源的 cavityFilled（明确为假的标「 · 空」，优先于 NG）
+QStringList instanceChoiceLabels(int nCount, const QVariantList& lstOks, bool bCavity = false, const QVariantList& lstFilled = {});
+// 20260928 ZJH 选中哪一个：用户在这个窗口里亲手选过（nPicked ≥ 0）且还在范围里 → 照旧；否则第一个不合格的；都合格 / 不知道 → #1（0）。
+// nCount ≤ 0 返回 -1（没有可选的）
+// 20260928 ZJH ⑤b P5a：都合格时退到第一个**有料**的（lstFilled 明确为假的是空穴，区内不跑，看它什么都没有）
+int instanceChoiceDefault(int nCount, const QVariantList& lstOks, int nPicked, const QVariantList& lstFilled = {});
 
 // 20260925 ZJH 档位 → 字色。清单结果列、清单底部、节点设置胶囊共用，不在三处各写一个 switch
 inline QColor resultToneColor(ResultTone tone, const ThemeTokens& t) {

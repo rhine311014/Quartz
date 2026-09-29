@@ -1,10 +1,20 @@
 #include "RunSummary.h"
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText
 
 namespace quartz::ui {
 
 namespace {
 // 20260925 ZJH 总耗时的写法与卡片第二行、清单耗时列同一个格式（一位小数 ms）
 QString msText(qint64 nUs) { return QStringLiteral("%1 ms").arg(nUs / 1000.0, 0, 'f', 1); }
+
+// 20260928 ZJH ⑤b P4（R14）：单跑时括号里那句。只跑了第 k 个 →「（只跑了 #k）」；目标逐个跑了（在逐个检测区里）→「（区内上游按个重跑）」；
+// 其余照旧「（上游沿用上轮）」。pTarget = 目标这一轮的简报（找不到按不在区里说）
+QString singleRunNote(const LocalRunResult& result, const vision::NodeBrief* pTarget) {
+    // 1 起（R1）；穴位模式写「k 号穴」（P5a）
+    if (result.report.nOnlyInstance >= 0) return QStringLiteral("（只跑了 %1）").arg(abi::instanceTagText(result.report.nOnlyInstance, pTarget && pTarget->bCavity));
+    if (pTarget && pTarget->nInstances >= 0) return QStringLiteral("（区内上游按个重跑）");
+    return QStringLiteral("（上游沿用上轮）");
+}
 }
 
 NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const QString& strStopAt, bool bNodeEnabled) {
@@ -42,13 +52,19 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     row.nUs        = pMine->nUs;
     row.strError   = pMine->strError;
     row.bEnabled   = true;   // 停用那一支上面已经走掉了
+    // 20260928 ZJH ⑤b P4：逐个的带个数与第一个不合格（「NG（#3） · 6 个 · 72.0 ms」，与清单、卡片逐字一致）；
+    // 只跑了第 k 个时不带——括号里已经说「只跑了 #k」，再写「1 个」「NG（#k）」是重复
+    const bool bOnlyOne = !result.strRanOnly.isEmpty() && result.report.nOnlyInstance >= 0;
+    row.nInstances = bOnlyOne ? -1 : pMine->nInstances;
+    row.nFirstNg   = bOnlyOne ? -1 : pMine->nFirstNg;
+    row.bCavity    = pMine->bCavity;   // 20260928 ZJH ⑤b P5a：「NG（3 号穴）」
     pill.tone = flowRowResultTone(row);
     QString strText = QStringLiteral("本节点 ") + flowRowResultText(row);
     // 20260925 ZJH Skipped（「未重跑」）不写耗时，理由同上
     if (pMine->status != abi::ToolStatus::Skipped) strText += QStringLiteral(" · ") + flowRowTimeText(row);
     if (!result.strRanOnly.isEmpty()) {
         // 20260925 ZJH 单跑：上游沿用上一轮的结果表，总耗时≈本节点耗时，不能写成「到此」
-        strText += QStringLiteral("（上游沿用上轮）");
+        strText += singleRunNote(result, pMine);   // 20260928 ZJH ⑤b P4：逐个检测区里另有两种说法
     } else if (!strStopAt.isEmpty()) {
         strText += QStringLiteral(" ｜ 到此 ") + msText(result.nTotalUs);
     } else {
@@ -59,6 +75,37 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
     // 不用 firstAbnormalText——那是整条第一个异常节点，可能是上游，挂在「本节点」胶囊上会指错人
     pill.strTip = pMine->strError.isEmpty() ? strText : strText + QStringLiteral("\n原因：") + pMine->strError;
     return pill;
+}
+
+namespace {
+// 20260928 ZJH ⑤b P5a：lstFilled（源的 cavityFilled，穴位模式才有）里为假的那一穴是空穴；无效值与引擎同口径算空（InstanceRun::cavityModeOf），缺位按有料
+bool emptyCavityAt(const QVariantList& lstFilled, int k) {
+    return k < lstFilled.size() && !lstFilled.at(k).toBool();
+}
+}
+
+QStringList instanceChoiceLabels(int nCount, const QVariantList& lstOks, bool bCavity, const QVariantList& lstFilled) {
+    QStringList lst;
+    for (int k = 0; k < nCount; ++k) {
+        const bool bNg = k < lstOks.size() && lstOks.at(k).isValid() && !lstOks.at(k).toBool();   // 占位（这一轮没跑的个）不算不合格
+        QString strLabel = QStringLiteral("看 ") + abi::instanceTagText(k, bCavity);               // 1 起（R1）；穴位「看 3 号穴」（P5a）
+        if (emptyCavityAt(lstFilled, k)) strLabel += QStringLiteral(" · 空");                      // 20260928 ZJH ⑤b P5a：空穴（区内不跑）
+        else if (bNg) strLabel += QStringLiteral(" · NG");
+        lst << strLabel;
+    }
+    return lst;
+}
+
+int instanceChoiceDefault(int nCount, const QVariantList& lstOks, int nPicked, const QVariantList& lstFilled) {
+    if (nCount <= 0) return -1;                             // 没有可选的
+    if (nPicked >= 0 && nPicked < nCount) return nPicked;   // 用户亲手选的：还在就照旧（R14「看 #3」是用户的意图）
+    for (int k = 0; k < nCount && k < lstOks.size(); ++k) {
+        if (lstOks.at(k).isValid() && !lstOks.at(k).toBool()) return k;   // 缺省看第一个不合格的（R14）
+    }
+    for (int k = 0; k < nCount; ++k) {
+        if (!emptyCavityAt(lstFilled, k)) return k;   // 20260928 ZJH ⑤b P5a：都合格 → 第一个有料的（空穴区内不跑，看它什么都没有）
+    }
+    return 0;   // 全空：看 #1（区内没有可测，看哪个都一样）
 }
 
 FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt) {
@@ -76,7 +123,19 @@ FlowFooter flowRunFooter(const LocalRunResult& result, const QString& strStopAt)
     const QString strComm = trialOutputsSummary(result.outputs);
     const QString strCommTail = strComm.isEmpty() ? QString() : QStringLiteral(" · %1").arg(strComm);
     if (!result.strRanOnly.isEmpty()) {
-        footer.strText = QStringLiteral("本地只跑了「%1」· %2（上游沿用上轮）").arg(result.strRanOnly, strMs) + strCommTail;
+        // 20260928 ZJH ⑤b P4：只跑了第 k 个写成「只跑了「卡尺」的 #3」（括号里再说一遍「只跑了」就重复了）；
+        // 其余括号里那句与胶囊同一个函数（逐个检测区里写「区内上游按个重跑」）
+        const vision::NodeBrief* pTarget = nullptr;
+        for (const vision::NodeBrief& b : result.view.pDisplay->nodes) {
+            if (b.strNode == result.strRanOnly) { pTarget = &b; break; }
+        }
+        if (result.report.nOnlyInstance >= 0) {
+            // 20260928 ZJH ⑤b P5a：穴位模式写「的 3 号穴」
+            footer.strText = QStringLiteral("本地只跑了「%1」的 %2 · %3")
+                                 .arg(result.strRanOnly, abi::instanceTagText(result.report.nOnlyInstance, pTarget && pTarget->bCavity), strMs) + strCommTail;
+            return footer;
+        }
+        footer.strText = QStringLiteral("本地只跑了「%1」· %2%3").arg(result.strRanOnly, strMs, singleRunNote(result, pTarget)) + strCommTail;
         return footer;   // 事实句，次要色
     }
     if (!strStopAt.isEmpty()) {

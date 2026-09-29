@@ -86,6 +86,8 @@ TEST_CASE("④ 节点状态文字: 已停用 / 沿用上次 / 不适用；条件
     CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::OnlyOther) == QStringLiteral("沿用上次"));
     CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::Disabled) == QStringLiteral("已停用"));
     CHECK(nodeStatusText(ToolStatus::Skipped, true, false, SkipReason::None) == QStringLiteral("已停用"));   // 没带原因：按 bEnabled
+    // 20260928 ZJH ⑤b R6：逐个检测的源这一件一个都没有——区内节点「没有可测」（MSVC C4062 缺省关，漏分支 0 警告也拦不住，逐值钉住）
+    CHECK(nodeStatusText(ToolStatus::Skipped, true, true, SkipReason::NoInstance) == QStringLiteral("没有可测"));
     CHECK(gateStatusText(1, true, QStringLiteral("正面")) == QStringLiteral("放行 · 正面"));
     CHECK(gateStatusText(2, true, QStringLiteral("正面")) == QStringLiteral("不放行 · 正面"));
     CHECK(gateStatusText(2, true, QString()) == QStringLiteral("不放行"));
@@ -151,4 +153,69 @@ TEST_CASE("R5 结果列色档: 只有超差与没量出来是红，超时琥珀�
     CHECK(tone(true, ToolStatus::Aborted, false, true) == ResultTone::Dim);      // 已停止，修复前：红
     CHECK(tone(false, ToolStatus::Ok, true, true) == ResultTone::Dim);           // 没结果
     CHECK(tone(true, ToolStatus::Failed, false, false) == ResultTone::Dim);      // 停用：不管简报说什么
+}
+
+// 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：逐个检测在卡片 / 清单上的几句话——卡片与清单共用
+TEST_CASE("⑤b P3e 文字：耗时带个数「6 个 · 72.0 ms」、NG 带第一个不合格「NG（#3）」、源徽标「逐个 ×6」、区外框标题") {
+    CHECK(nodeTimeText(72000, 6) == QStringLiteral("6 个 · 72.0 ms"));
+    CHECK(nodeTimeText(72000, -1) == QStringLiteral("72.0 ms"));   // 不是逐个的：与原来一样
+    CHECK(nodeTimeText(1500, 0) == QStringLiteral("0 个 · 1.5 ms"));
+    CHECK(ngWithInstance(QStringLiteral("NG"), 2) == QStringLiteral("NG（#3）"));
+    CHECK(ngWithInstance(QStringLiteral("NG"), -1) == QStringLiteral("NG"));
+    CHECK(instanceSourceBadge(6) == QStringLiteral("逐个 ×6"));
+    CHECK(instanceSourceBadge(-1) == QStringLiteral("逐个"));   // 还没跑：个数不知道
+    CHECK(instanceFrameTitle(QStringLiteral("形状匹配"), 6, true) == QStringLiteral("逐个检测：形状匹配（最多 6 个）"));
+    CHECK(instanceFrameTitle(QStringLiteral("形状匹配"), 0, true) == QStringLiteral("逐个检测：形状匹配（找全部）"));
+    CHECK(instanceFrameTitle(QStringLiteral("形状匹配"), 6, false) == QStringLiteral("逐个检测：形状匹配（最多 6 个）——没生效，见节点体检"));
+}
+
+TEST_CASE("⑤b P3e 清单行：个数与第一个不合格原样来自简报；耗时列带个数、结果列 NG 带序号") {
+    Flow f;
+    FlowNode n;
+    n.strName = QStringLiteral("卡尺");
+    n.strType = QStringLiteral("Caliper");
+    f.nodes.push_back(n);
+    NodeBrief b;
+    b.strNode = QStringLiteral("卡尺");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.nUs = 72000;
+    b.nInstances = 6;
+    b.nFirstNg = 2;
+    const QVector<FlowListRow> rows = flowListRows(f, {b});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].nInstances == 6);
+    CHECK(rows[0].nFirstNg == 2);
+    CHECK(flowRowTimeText(rows[0]) == QStringLiteral("6 个 · 72.0 ms"));
+    CHECK(flowRowResultText(rows[0]) == QStringLiteral("NG（#3）"));
+    FlowListRow plain = rows[0];
+    plain.nInstances = -1;
+    plain.nFirstNg = -1;
+    CHECK(flowRowTimeText(plain) == QStringLiteral("72.0 ms"));
+    CHECK(flowRowResultText(plain) == QStringLiteral("NG"));
+    FlowListRow failed = rows[0];
+    failed.status = quartz::abi::ToolStatus::Failed;
+    CHECK(flowRowResultText(failed) == QStringLiteral("失败"));   // 只有「量出来超差」的 NG 才带序号
+}
+
+// 20260928 ZJH ⑤b P5a（R9）：固定穴位模式写「NG（3 号穴）」；清单行照抄简报的穴位标记
+TEST_CASE("⑤b P5a 清单: 穴位模式写「NG（3 号穴）」") {
+    CHECK(ngWithInstance(QStringLiteral("NG"), 2, true) == QStringLiteral("NG（3 号穴）"));
+    CHECK(ngWithInstance(QStringLiteral("NG"), 2) == QStringLiteral("NG（#3）"));   // 缺省变长，与 P3e 逐字相同
+    quartz::vision::Flow f;
+    quartz::vision::FlowNode n;
+    n.strName = QStringLiteral("卡尺");
+    n.strType = QStringLiteral("Caliper");
+    f.nodes << n;
+    quartz::vision::NodeBrief b;
+    b.strNode = QStringLiteral("卡尺");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.nInstances = 3;
+    b.nFirstNg = 2;
+    b.bCavity = true;
+    const QVector<FlowListRow> rows = flowListRows(f, {b});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].bCavity);
+    CHECK(flowRowResultText(rows[0]) == QStringLiteral("NG（3 号穴）"));
 }

@@ -18,9 +18,14 @@ struct ItemStats {
     QString strUnit;
     int     n = 0;        // 有效样本数（跑通且值不是 NaN）
     double  dMin = 0.0, dMax = 0.0, dMean = 0.0, dSigma = 0.0;   // σ 是总体标准差
+    // 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：逐个检测的项一张图里有 N 个样本——张数与测量次数分开记，文案写「图集 20 张 · 测量 120 次」。
+    // **尾部追加**；不是逐个的项 nImages == n
+    int     nImages = 0;           // 有这一项有效样本的图张数
+    bool    bPerInstance = false;  // 逐个检测的项（样本带序号）
 };
 
 // 20260915 ZJH 按 (节点, 来源) 聚合，按首次出现的顺序给；没跑通的图与 NaN 值跳过；一个样本都没有的项不出
+// 20260928 ZJH ⑤b P3d：键再加名称（读码的「码文比对」「码文正则」来源同为 .text，只按来源会并错，R12）
 QVector<ItemStats> imageSetStats(const QString& strStation, const QVector<BatchItemResult>& vecResults);
 
 struct LimitProposal {

@@ -351,3 +351,68 @@ TEST_CASE("④ 写库: 不适用的节点逐件留痕；老库开库时幂等补
     CHECK(arr[0].toObject().value(QStringLiteral("n")).toString() == QStringLiteral("乙"));
     CHECK(arr[0].toObject().value(QStringLiteral("e")).toString().contains(QStringLiteral("读到「正面」")));
 }
+
+// 20260928 ZJH ⑤b R13 逐个检测：检查项 JSON 每条加 k（1 起）/ cv（穴位）/ nt（原因）/ r / c（这一个的位置，一位小数）——只在有值时写，
+// 不是逐个的项逐字同今天；R6：skips 列连「没有可测」一并记（与无头统计同一判据 skipIsPerPart），沿用上次不记
+TEST_CASE("⑤b 写库: 逐个的检查项带 k / cv / nt / r / c，不是逐个的项不多键；skips 连「没有可测」一并记") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RecordStore store(cfgFor(tmp.path()));
+    REQUIRE(store.start());
+    RunRow r = makeRow(QStringLiteral("工位1"), 1, false, msOf(2026, 9, 28, 20));
+    quartz::abi::CheckItem itPlain;            // 不是逐个的：与今天逐字相同
+    itPlain.strNode = QStringLiteral("找圆");
+    itPlain.strName = QStringLiteral("直径");
+    itPlain.dValue = 12.5;
+    itPlain.bOk = true;
+    quartz::abi::CheckItem itInst = itPlain;   // 变长逐个的第 3 个（0 起为 2）
+    itInst.strNode = QStringLiteral("卡尺");
+    itInst.strName = QStringLiteral("宽度");
+    itInst.nInstance = 2;
+    itInst.dInstRow = 123.456;
+    itInst.dInstCol = 78.04;
+    quartz::abi::CheckItem itHole = itInst;    // 穴位模式的第 1 个、没跑成补的占位：没有位置
+    itHole.nInstance = 0;
+    itHole.bCavity = true;
+    itHole.dValue = std::numeric_limits<double>::quiet_NaN();
+    itHole.bOk = false;
+    itHole.strNote = QStringLiteral("超时（工位截止时间已过）");
+    itHole.dInstRow = std::numeric_limits<double>::quiet_NaN();
+    itHole.dInstCol = std::numeric_limits<double>::quiet_NaN();
+    r.items = {itPlain, itInst, itHole};
+    quartz::vision::NodeBrief nbNone;          // 没有可测：随件变，记
+    nbNone.strNode = QStringLiteral("卡尺");
+    nbNone.status = quartz::abi::ToolStatus::Skipped;
+    nbNone.skipReason = quartz::vision::SkipReason::NoInstance;
+    nbNone.bOk = true;
+    nbNone.strError = QStringLiteral("没有可测：「形状匹配」一个都没找到");
+    quartz::vision::NodeBrief nbOnly = nbNone; // 沿用上次：单跑的操作状态，不记
+    nbOnly.strNode = QStringLiteral("判定");
+    nbOnly.skipReason = quartz::vision::SkipReason::OnlyOther;
+    r.nodes = {nbNone, nbOnly};
+    REQUIRE(store.submit(RecordOp::insert(r)));
+    REQUIRE(waitUntil([&store] { return store.stats().sink.nWritten == 1; }, 10000));
+    store.stop();
+    Reader rd(tmp.path() + QStringLiteral("/db/records.sqlite"));
+    const QJsonArray arr = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT items FROM runs WHERE run_seq = 1")).toString().toUtf8()).array();
+    REQUIRE(arr.size() == 3);
+    const QJsonObject o0 = arr[0].toObject();
+    for (const char* sz : {"k", "cv", "nt", "r", "c"}) CHECK_FALSE(o0.contains(QLatin1String(sz)));   // 不是逐个的：一个新键都没有
+    const QJsonObject o1 = arr[1].toObject();
+    CHECK(o1.value(QStringLiteral("k")).toInt() == 3);                           // 1 起
+    CHECK_FALSE(o1.contains(QStringLiteral("cv")));
+    CHECK_FALSE(o1.contains(QStringLiteral("nt")));
+    CHECK(o1.value(QStringLiteral("r")).toDouble() == doctest::Approx(123.5));   // 一位小数
+    CHECK(o1.value(QStringLiteral("c")).toDouble() == doctest::Approx(78.0));
+    const QJsonObject o2 = arr[2].toObject();
+    CHECK(o2.value(QStringLiteral("k")).toInt() == 1);                           // 第 0 个也写（k = 1），不能当成「没有」
+    CHECK(o2.value(QStringLiteral("cv")).toInt() == 1);
+    CHECK(o2.value(QStringLiteral("nt")).toString() == QStringLiteral("超时（工位截止时间已过）"));
+    CHECK(o2.value(QStringLiteral("v")).isNull());
+    CHECK_FALSE(o2.contains(QStringLiteral("r")));                               // 没有位置：不写
+    CHECK_FALSE(o2.contains(QStringLiteral("c")));
+    const QJsonArray arrS = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT skips FROM runs WHERE run_seq = 1")).toString().toUtf8()).array();
+    REQUIRE(arrS.size() == 1);   // 没有可测记，沿用上次不记
+    CHECK(arrS[0].toObject().value(QStringLiteral("n")).toString() == QStringLiteral("卡尺"));
+    CHECK(arrS[0].toObject().value(QStringLiteral("e")).toString() == QStringLiteral("没有可测：「形状匹配」一个都没找到"));
+}

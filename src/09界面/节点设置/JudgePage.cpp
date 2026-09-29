@@ -67,7 +67,8 @@ void JudgePage::setImageSetStats(const QVector<ItemStats>& vecStats) {
 
 const ItemStats* JudgePage::statsFor(const abi::CheckItem& ci) const {
     for (const ItemStats& s : m_vecStats) {
-        if (s.strSource == ci.strSource && (s.strNode.isEmpty() || ci.strNode.isEmpty() || s.strNode == ci.strNode)) return &s;
+        // 20260928 ZJH ⑤b P3d：再比名称——图集统计的键加了名称（读码的「码文比对」「码文正则」来源同为 .text）
+        if (s.strSource == ci.strSource && s.strName == ci.strName && (s.strNode.isEmpty() || ci.strNode.isEmpty() || s.strNode == ci.strNode)) return &s;
     }
     return nullptr;
 }
@@ -79,14 +80,17 @@ void JudgePage::rebuild() {
     QColor colorMissBg = t.colorMissing; colorMissBg.setAlpha(nAlpha);
 
     m_pTable->setUpdatesEnabled(false);
-    m_pTable->setRowCount(static_cast<int>(m_vecItems.size()));
-    for (int i = 0; i < m_vecItems.size(); ++i) {
-        const abi::CheckItem& ci = m_vecItems[i];
-        const bool bMissing = std::isnan(ci.dValue);
+    // 20260928 ZJH ⑤b P3d（R12）：一行一组——逐个检测的同一项 N 条合成一行，当前值写本件范围、任一个 NG 行就红、「±」按中位数
+    m_vecGroups = groupCheckItems(m_vecItems, QString());
+    m_pTable->setRowCount(static_cast<int>(m_vecGroups.size()));
+    for (int i = 0; i < m_vecGroups.size(); ++i) {
+        const abi::CheckItem& ci = m_vecItems[m_vecGroups[i].vecIndex.first()];   // 组里第一项：限值、单位、来源各个共用
+        const JudgeRowView view = judgeRowView(m_vecItems, m_vecGroups[i]);
+        const bool bMissing = view.bMissing;
         const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
         QBrush brushBg;
         if (bMissing) brushBg = QBrush(colorMissBg);
-        else if (!ci.bOk) brushBg = QBrush(colorNgBg);
+        else if (!view.bOk) brushBg = QBrush(colorNgBg);
 
         auto setCell = [this, &t, &brushBg](int nRow, int nCol, const QString& strText) {
             auto* pCell = new QTableWidgetItem(strText);
@@ -94,19 +98,18 @@ void JudgePage::rebuild() {
             pCell->setForeground(QBrush(t.colorText));
             m_pTable->setItem(nRow, nCol, pCell);
         };
-        setCell(i, kColName, ci.strName);
-        setCell(i, kColValue, bMissing ? QStringLiteral("—")
-                                       : QString::number(ci.dValue, 'g', 6) + (ci.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + ci.strUnit));
+        setCell(i, kColName, view.strName);    // 20260928 ZJH ⑤b P3d：逐个的写「宽度（6 个）」
+        setCell(i, kColValue, view.strValue);  // 20260928 ZJH ⑤b P3d：逐个的写本件范围「6 个：11.9 ~ 12.8 mm」；不是逐个的与原来一样
         // 20260914 ZJH 单边限：没有那一边的键就显示「—」而不是 ±1e9 那个哨兵数
         setCell(i, kColMin, abi::CheckItem::unlimited(ci.dMin) ? QStringLiteral("—") : QString::number(ci.dMin, 'g', 6));
         setCell(i, kColMax, abi::CheckItem::unlimited(ci.dMax) ? QStringLiteral("—") : QString::number(ci.dMax, 'g', 6));
-        setCell(i, kColVerdict, (ci.bOk && !bMissing) ? QStringLiteral("OK") : QStringLiteral("NG"));
+        setCell(i, kColVerdict, view.bOk ? QStringLiteral("OK") : QStringLiteral("NG"));
         m_pTable->item(i, kColVerdict)->setTextAlignment(Qt::AlignCenter);
 
         // 20260914 ZJH 「±」按钮：这一项找得到判定限的键才给；找不到（比如「个数」这种只有 countMin/Max
         // 而 source 叫 count 的会找到，真找不到的是算子没声明 Judge 档）就不给按钮、只显示只读
         auto* pBtn = new QPushButton(QStringLiteral("±"), m_pTable);
-        pBtn->setEnabled(keys.found() && !bMissing && m_fnSetParam != nullptr);
+        pBtn->setEnabled(keys.found() && !std::isnan(view.dTolBase) && m_fnSetParam != nullptr);   // 20260928 ZJH ⑤b P3d：没有基准值不给
         pBtn->setToolTip(keys.found() ? QStringLiteral("按当前值 ± 公差生成上下限")
                                       : QStringLiteral("这一项没有可改的判定限参数"));
         connect(pBtn, &QPushButton::clicked, this, [this, i] { onTolerance(i); });
@@ -114,7 +117,11 @@ void JudgePage::rebuild() {
 
         // 20260915 ZJH M3-T3：图集列——有这一项的统计就显示 "n=20 396~404"，并给「按图集」按钮
         const ItemStats* pStats = statsFor(ci);
-        setCell(i, kColSet, pStats ? QStringLiteral("n=%1 %2~%3").arg(pStats->n).arg(QString::number(pStats->dMin, 'g', 6), QString::number(pStats->dMax, 'g', 6))
+        // 20260928 ZJH ⑤b P3d：逐个检测的项一张图 N 个样本——写「20 张 120 次」，不把测量次数当张数
+        const QString strSetCount = !pStats ? QString()
+                                  : pStats->bPerInstance ? QStringLiteral("%1 张 %2 次").arg(pStats->nImages).arg(pStats->n)
+                                                         : QStringLiteral("n=%1").arg(pStats->n);
+        setCell(i, kColSet, pStats ? QStringLiteral("%1 %2~%3").arg(strSetCount, QString::number(pStats->dMin, 'g', 6), QString::number(pStats->dMax, 'g', 6))
                                    : QStringLiteral("—"));
         if (pStats) m_pTable->item(i, kColSet)->setToolTip(QStringLiteral("均值 %1，σ %2").arg(QString::number(pStats->dMean, 'g', 6), QString::number(pStats->dSigma, 'g', 4)));
         auto* pSetBtn = new QPushButton(QStringLiteral("按图集"), m_pTable);
@@ -130,8 +137,9 @@ void JudgePage::rebuild() {
 }
 
 void JudgePage::onFromImageSet(int nRow) {
-    if (nRow < 0 || nRow >= m_vecItems.size() || !m_fnSetParam) return;
-    const abi::CheckItem ci = m_vecItems[nRow];
+    // 20260928 ZJH ⑤b P3d：第 nRow 行是第 nRow 组，取组里第一项（限值、来源各个共用）
+    if (nRow < 0 || nRow >= m_vecGroups.size() || !m_fnSetParam) return;
+    const abi::CheckItem ci = m_vecItems[m_vecGroups[nRow].vecIndex.first()];
     const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
     const ItemStats* pStats = statsFor(ci);
     if (!keys.found() || !pStats) return;
@@ -140,8 +148,11 @@ void JudgePage::onFromImageSet(int nRow) {
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("按图集定限：%1").arg(ci.strName));
     auto* pRoot = new QVBoxLayout(&dlg);
-    pRoot->addWidget(new QLabel(QStringLiteral("图集 %1 张：最小 %2，最大 %3，均值 %4，σ %5")
-                                    .arg(stats.n).arg(QString::number(stats.dMin, 'g', 6), QString::number(stats.dMax, 'g', 6),
+    // 20260928 ZJH ⑤b P3d：逐个检测的项写「图集 20 张 · 测量 120 次」——张数与样本数分开（R12）
+    const QString strCount = stats.bPerInstance ? QStringLiteral("图集 %1 张 · 测量 %2 次").arg(stats.nImages).arg(stats.n)
+                                                : QStringLiteral("图集 %1 张").arg(stats.n);
+    pRoot->addWidget(new QLabel(QStringLiteral("%1：最小 %2，最大 %3，均值 %4，σ %5")
+                                    .arg(strCount, QString::number(stats.dMin, 'g', 6), QString::number(stats.dMax, 'g', 6),
                                          QString::number(stats.dMean, 'g', 6), QString::number(stats.dSigma, 'g', 4)), &dlg));
     auto* pSpin = new QDoubleSpinBox(&dlg);
     pSpin->setRange(0.0, 1000.0);
@@ -185,17 +196,22 @@ bool JudgePage::writeLimits(const abi::CheckItem& ci, const LimitKeys& keys, dou
 }
 
 void JudgePage::onTolerance(int nRow) {
-    if (nRow < 0 || nRow >= m_vecItems.size() || !m_fnSetParam) return;
-    const abi::CheckItem ci = m_vecItems[nRow];
+    // 20260928 ZJH ⑤b P3d：第 nRow 行是第 nRow 组；基准值取 judgeRowView 给的（逐个 = 本件中位数），exec 之前拷好
+    if (nRow < 0 || nRow >= m_vecGroups.size() || !m_fnSetParam) return;
+    const abi::CheckItem ci = m_vecItems[m_vecGroups[nRow].vecIndex.first()];
+    const JudgeRowView view = judgeRowView(m_vecItems, m_vecGroups[nRow]);
     const LimitKeys keys = limitKeysFor(m_vecSpecs, fieldOfSource(ci.strSource));
-    if (!keys.found()) return;
+    if (!keys.found() || std::isnan(view.dTolBase)) return;
 
     // 20260914 ZJH 弹一个小窗：公差数值 + 绝对/百分比。用自建对话框而不是 QInputDialog：
     // 后者给不了那个二选一，而"2 是 2 px 还是 2%"正是最容易填错的地方
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("定公差：%1").arg(ci.strName));
     auto* pRoot = new QVBoxLayout(&dlg);
-    pRoot->addWidget(new QLabel(QStringLiteral("当前值 %1%2").arg(QString::number(ci.dValue, 'g', 6), ci.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + ci.strUnit), &dlg));
+    // 20260928 ZJH ⑤b P3d：逐个检测的项写明基准是本件中位数（「当前值 12.3 mm（本件 6 个的中位数）」）
+    const QString strBase = QString::number(view.dTolBase, 'g', 6) + (ci.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + ci.strUnit);
+    pRoot->addWidget(new QLabel(view.strTolNote.isEmpty() ? QStringLiteral("当前值 %1").arg(strBase)
+                                                          : QStringLiteral("当前值 %1（%2）").arg(strBase, view.strTolNote), &dlg));
     auto* pSpin = new QDoubleSpinBox(&dlg);
     pSpin->setRange(0.0, 1e9);
     pSpin->setDecimals(3);
@@ -220,7 +236,7 @@ void JudgePage::onTolerance(int nRow) {
     for (const abi::ParamSpec& s : m_vecSpecs) {
         if (s.strKey == keys.strMinKey || s.strKey == keys.strMaxKey) { nDecimals = s.nDecimals; break; }
     }
-    const ToleranceRange r = toleranceRange(ci.dValue, pSpin->value(), pPct->isChecked(), nDecimals);
+    const ToleranceRange r = toleranceRange(view.dTolBase, pSpin->value(), pPct->isChecked(), nDecimals);   // 20260928 ZJH ⑤b P3d：按基准值（逐个 = 中位数）
     writeLimits(ci, keys, r.dMin, r.dMax);   // 20260915 ZJH 与「按图集」共用同一条写回路
 }
 

@@ -9,6 +9,14 @@ namespace quartz::ui {
 
 namespace {
 constexpr int kRoleName = Qt::UserRole;   // 列表项上挂的字段名（strName，不是中文显示名）
+
+// 20260914 ZJH 明说"现在勾了还不影响发送"：这一页写的是输出分配，消费方是 M4 的输出分配表，还没接上。
+// 不说的话现场勾完去看 PLC 发现没变，会报"输出页坏了"
+// 20260928 ZJH ⑤b：挪成函数——换节点时要回到这句（区内节点的提示行写的是「逐个结果不对外发」）
+QString defaultHint() {
+    return QStringLiteral("勾选要送给上位机/PLC 的字段，随方案保存。"
+                          "（当前版本发送算子仍发全部结果，勾选在输出分配接通后生效）");
+}
 }
 
 OutputPage::OutputPage(QWidget* pParent) : QWidget(pParent) {
@@ -19,10 +27,7 @@ OutputPage::OutputPage(QWidget* pParent) : QWidget(pParent) {
     m_pList->setSelectionMode(QAbstractItemView::NoSelection);   // 勾选框才是交互，选中高亮只会让人以为点了才算
     pLayout->addWidget(m_pList, 1);
 
-    // 20260914 ZJH 明说"现在勾了还不影响发送"：这一页写的是输出分配，消费方是 M4 的输出分配表，还没接上。
-    // 不说的话现场勾完去看 PLC 发现没变，会报"输出页坏了"
-    m_pHint = new QLabel(QStringLiteral("勾选要送给上位机/PLC 的字段，随方案保存。"
-                                        "（当前版本发送算子仍发全部结果，勾选在输出分配接通后生效）"), this);
+    m_pHint = new QLabel(defaultHint(), this);   // 为什么要有这句见 defaultHint 的注释
     m_pHint->setWordWrap(true);
     m_pHint->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pHint);
@@ -30,9 +35,10 @@ OutputPage::OutputPage(QWidget* pParent) : QWidget(pParent) {
     connect(m_pList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { onToggled(); });
 }
 
-void OutputPage::setFields(const QVector<abi::FieldDesc>& vecFields, const QStringList& lstSelected) {
+void OutputPage::setFields(const QVector<abi::FieldDesc>& vecFields, const QStringList& lstSelected, const QString& strRegion) {
     m_bLoading = true;   // 灌表期间 setCheckState 会触发 itemChanged，不能拿灌了一半的表去写回
     m_pList->clear();
+    const bool bInRegion = !strRegion.isEmpty();   // 20260928 ZJH ⑤b：在逐个检测区里——逐个结果不对外发
     for (const abi::FieldDesc& f : vecFields) {
         if (!listedOnResultPages(f)) continue;   // 20260928 ZJH ⑤a P5：位姿列表（bases）不列——本期没有消费方；与结果页同一条判据
         // 20260914 ZJH 显示「中文名（字段名）」+ 单位：上位机那头对的是字段名，操作员看的是中文名，两个都要在
@@ -44,8 +50,14 @@ void OutputPage::setFields(const QVector<abi::FieldDesc>& vecFields, const QStri
         pItem->setFlags(pItem->flags() | Qt::ItemIsUserCheckable);
         pItem->setCheckState(lstSelected.contains(f.strName) ? Qt::Checked : Qt::Unchecked);
         pItem->setData(kRoleName, f.strName);
+        if (bInRegion) {
+            pItem->setFlags(pItem->flags() & ~Qt::ItemIsEnabled);   // 置灰且点不动；勾选状态照旧显示
+            pItem->setToolTip(instanceOutputNote(strRegion));
+        }
     }
     m_bLoading = false;
+    // 20260928 ZJH ⑤b：提示行按这个节点重写——区内的说为什么灰；区外的回到缺省说明（不然从区内节点换过来会一直挂着「不对外发」）
+    m_pHint->setText(bInRegion ? instanceOutputNote(strRegion) : defaultHint());
     if (vecFields.isEmpty()) {
         auto* pItem = new QListWidgetItem(QStringLiteral("这个节点没有可输出的字段"), m_pList);
         pItem->setFlags(Qt::NoItemFlags);

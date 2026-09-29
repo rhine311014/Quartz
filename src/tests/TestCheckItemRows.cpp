@@ -117,3 +117,118 @@ TEST_CASE("M8-T2：行记得自己对应输入里的第几项，过滤后仍指�
     REQUIRE(errs.size() == 1);
     CHECK(errs[0].nItemIndex == -1);
 }
+
+// 20260928 ZJH ⑤b P3b：逐个检测的项（引擎写回时盖了序号），来源缺省「卡尺.value」、单位 mm
+static abi::CheckItem inst(const char* szName, double dValue, double dMin, double dMax, bool bOk, int nInst, const char* szSource = "卡尺.value") {
+    abi::CheckItem ci = item("卡尺", szName, dValue, dMin, dMax, bOk, "mm");
+    ci.strSource = QString::fromUtf8(szSource);
+    ci.nInstance = nInst;
+    return ci;
+}
+
+TEST_CASE("⑤b P3b 检查项表：逐个的同一项全部合格折成一行「宽度（3 个全部合格）11.9 ~ 12.4」，双击指向第一个") {
+    const auto rows = checkItemRows({inst("宽度", 12.4, 11, 13, true, 0), inst("宽度", 11.9, 11, 13, true, 1), inst("宽度", 12.1, 11, 13, true, 2)}, QString());
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strIndex == QStringLiteral("1"));
+    CHECK(rows[0].strName == QStringLiteral("宽度（3 个全部合格）"));
+    CHECK(rows[0].strValue == QStringLiteral("11.9 ~ 12.4 mm"));
+    CHECK(rows[0].strRange == QStringLiteral("11 ~ 13 mm"));
+    CHECK(rows[0].strVerdict == QStringLiteral("OK"));
+    CHECK(rows[0].state == CheckRowState::Ok);
+    CHECK(rows[0].nItemIndex == 0);
+}
+
+TEST_CASE("⑤b P3b 检查项表：不合格 / 缺值的逐个展开「#2 宽度」，其余折成「宽度（其余 2 个合格）」；补项的原因挂提示；不是逐个的照旧") {
+    abi::CheckItem miss = inst("宽度", std::nan(""), 11, 13, false, 2);
+    miss.strNote = QStringLiteral("量不到边对");
+    const auto rows = checkItemRows({item("找圆", "外径", 402.1, 385, 420, true, "mm"), inst("宽度", 12.0, 11, 13, true, 0),
+                                     inst("宽度", 13.5, 11, 13, false, 1), miss, inst("宽度", 12.2, 11, 13, true, 3)}, QString());
+    REQUIRE(rows.size() == 4);
+    CHECK(rows[0].strName == QStringLiteral("外径"));
+    CHECK(rows[1].strName == QStringLiteral("#2 宽度"));
+    CHECK(rows[1].strValue == QStringLiteral("13.5 mm"));
+    CHECK(rows[1].strVerdict == QStringLiteral("NG"));
+    CHECK(rows[1].state == CheckRowState::Ng);
+    CHECK(rows[1].nItemIndex == 2);
+    CHECK(rows[2].strName == QStringLiteral("#3 宽度"));
+    CHECK(rows[2].strValue == QStringLiteral("—"));
+    CHECK(rows[2].state == CheckRowState::Missing);
+    CHECK(rows[2].strTip == QStringLiteral("量不到边对"));
+    CHECK(rows[2].nItemIndex == 3);
+    CHECK(rows[3].strName == QStringLiteral("宽度（其余 2 个合格）"));
+    CHECK(rows[3].strValue == QStringLiteral("12 ~ 12.2 mm"));
+    CHECK(rows[3].state == CheckRowState::Ok);
+    CHECK(rows[3].nItemIndex == 1);
+    CHECK(rows[3].strIndex == QStringLiteral("4"));   // 序号照旧连续
+}
+
+TEST_CASE("⑤b P3b 检查项表：穴位模式写「2 号穴」；同名不同来源不并；只合格一个时值不写成区间") {
+    abi::CheckItem cav = inst("宽度", 13.5, 11, 13, false, 1);
+    cav.bCavity = true;
+    const auto rows = checkItemRows({inst("宽度", 12.0, 11, 13, true, 0), cav, inst("码文", 1, 1, 1e9, true, 0, "读码.text"), inst("码文", 1, 1, 1e9, true, 0, "读码.grade")}, QString());
+    REQUIRE(rows.size() == 4);
+    CHECK(rows[0].strName == QStringLiteral("2 号穴 宽度"));
+    CHECK(rows[1].strName == QStringLiteral("宽度（其余 1 个合格）"));
+    CHECK(rows[1].strValue == QStringLiteral("12 mm"));
+    CHECK(rows[2].strName == QStringLiteral("码文（1 个全部合格）"));
+    CHECK(rows[3].strName == QStringLiteral("码文（1 个全部合格）"));
+}
+
+TEST_CASE("⑤b P3b 分组：按（节点, 来源, 名称）成组；最差 = 缺值优先、其次超出最多；合格项的最小最大；不是逐个的各自一组") {
+    const QVector<abi::CheckItem> vec{inst("宽度", 12.0, 11, 13, true, 0), inst("宽度", 13.2, 11, 13, false, 1), inst("宽度", 10.1, 11, 13, false, 2),
+                                      inst("宽度", 12.6, 11, 13, true, 3), item("找圆", "外径", 402.1, 385, 420, true), item("找圆", "外径", 402.2, 385, 420, true)};
+    const QVector<CheckItemGroup> groups = groupCheckItems(vec, QString());
+    REQUIRE(groups.size() == 3);
+    CHECK(groups[0].bPerInstance);
+    CHECK(groups[0].vecIndex == QVector<int>{0, 1, 2, 3});
+    CHECK(groups[0].nOk == 2);
+    CHECK(groups[0].nWorst == 2);   // 10.1 低于下限 0.9，比 13.2 超上限 0.2 多
+    CHECK(groups[0].dLo == 12.0);
+    CHECK(groups[0].dHi == 12.6);
+    CHECK_FALSE(groups[1].bPerInstance);
+    CHECK(groups[1].vecIndex == QVector<int>{4});
+    CHECK(groups[2].vecIndex == QVector<int>{5});
+    const QVector<CheckItemGroup> withMiss = groupCheckItems({inst("宽度", 13.9, 11, 13, false, 0), inst("宽度", std::nan(""), 11, 13, false, 1)}, QString());
+    REQUIRE(withMiss.size() == 1);
+    CHECK(withMiss[0].nWorst == 1);   // 缺值比超限更差
+    CHECK(groupCheckItems(vec, QStringLiteral("找圆")).size() == 2);   // 按节点过滤
+    CHECK(instanceTag(vec[0]) == QStringLiteral("#1"));
+    CHECK(instanceTag(vec[4]).isEmpty());
+    // 一样差：取先出现的
+    const QVector<CheckItemGroup> tie = groupCheckItems({inst("宽度", 13.5, 11, 13, false, 0), inst("宽度", 13.5, 11, 13, false, 1)}, QString());
+    REQUIRE(tie.size() == 1);
+    CHECK(tie[0].nWorst == 0);
+    // 组里第一个不合格时，合格折叠行的双击指向第一个合格的（不是组里第一个）
+    const auto rows = checkItemRows({inst("宽度", 13.5, 11, 13, false, 0), inst("宽度", 12.0, 11, 13, true, 1)}, QString());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].nItemIndex == 1);
+}
+
+TEST_CASE("⑤b P3c 本件同组的实测范围（改限小窗「本件 3 个 10.5 ~ 13.5」）：缺值不算；不是逐个的只有它自己") {
+    const QVector<abi::CheckItem> vec{inst("宽度", 12.0, 11, 13, true, 0), inst("宽度", 13.5, 11, 13, false, 1), inst("宽度", std::nan(""), 11, 13, false, 2),
+                                      inst("宽度", 10.5, 11, 13, false, 3), inst("高度", 5.0, 4, 6, true, 0), item("找圆", "外径", 402.1, 385, 420, true)};
+    const ItemSpread s = itemSpread(vec, vec[1]);
+    CHECK(s.n == 4);
+    CHECK(s.nValid == 3);
+    CHECK(s.dLo == 10.5);
+    CHECK(s.dHi == 13.5);
+    CHECK(s.dMedian == 12.0);   // 20260928 ZJH ⑤b P3d：判定页「±」按本件中位数（有值的 10.5 / 12 / 13.5）
+    const ItemSpread sEven = itemSpread({inst("宽度", 14.0, 11, 13, false, 0), inst("宽度", 11.0, 11, 13, true, 1), inst("宽度", 13.0, 11, 13, true, 2),
+                                         inst("宽度", 12.0, 11, 13, true, 3)}, inst("宽度", 12.0, 11, 13, true, 3));
+    CHECK(sEven.dMedian == 12.5);   // 偶数个：中间两个的平均
+    const ItemSpread sPlain = itemSpread(vec, vec[5]);
+    CHECK(sPlain.n == 1);
+    CHECK(sPlain.nValid == 1);
+    CHECK(sPlain.dLo == 402.1);
+}
+
+TEST_CASE("⑤b P3b 预览条摘要：不是逐个的「名 值 判定」；逐个都合格「宽度（3 个）11.9 ~ 12.4 mm OK」；有不合格「宽度（2 个）最差 #2 — NG」") {
+    CHECK(checkItemSummary({item("找圆", "外径", 402.1, 385, 420, true, "mm")}, QString()) == QStringLiteral("外径 402.1 mm OK"));
+    CHECK(checkItemSummary({inst("宽度", 12.4, 11, 13, true, 0), inst("宽度", 11.9, 11, 13, true, 1), inst("宽度", 12.1, 11, 13, true, 2)}, QString())
+          == QStringLiteral("宽度（3 个）11.9 ~ 12.4 mm OK"));
+    CHECK(checkItemSummary({inst("宽度", 13.5, 11, 13, false, 0), inst("宽度", std::nan(""), 11, 13, false, 1)}, QString())
+          == QStringLiteral("宽度（2 个）最差 #2 — NG"));
+    CHECK(checkItemSummary({item("找圆", "外径", 402.1, 385, 420, true, "mm"), inst("宽度", 13.5, 11, 13, false, 0)}, QString())
+          == QStringLiteral("外径 402.1 mm OK · 宽度（1 个）最差 #1 13.5 mm NG"));
+    CHECK(checkItemSummary({}, QString()).isEmpty());
+}

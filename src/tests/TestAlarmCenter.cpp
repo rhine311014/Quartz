@@ -112,4 +112,9 @@ TEST_CASE("AlarmCenter: 相机断开入账、重连不入账；看门狗静默�
     c.onSpcViolation(QStringLiteral("工位1"), QStringLiteral("找圆"), QStringLiteral("直径"), 5, 80);
     CHECK(c.records().size() == 4);
     CHECK(c.records()[0].strText == "触发规则 5");
+    // 20260928 ZJH ⑤b P7（R13）：分穴的序列来源带穴位号，同一规则各穴各记一条（不与不分穴的那条合并）
+    c.onSpcViolation(QStringLiteral("工位1"), QStringLiteral("找圆"), QStringLiteral("直径"), 5, 81, 2);
+    CHECK(c.records().size() == 5);
+    CHECK(c.records()[0].strSource == "SPC 工位1/找圆/直径/3 号穴");
+    CHECK(c.records()[0].strText == "触发规则 5");
 }

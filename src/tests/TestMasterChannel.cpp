@@ -168,6 +168,28 @@ private:
     QObject*       m_pCtx = nullptr;
 };
 
+// 20260929 ZJH ③ 修复（P0-1）：连接时卡住的传输——open 睡 1.5 s（连接超时配得很长、PLC 不应答那种），
+// 通道线程卡在首连里处理不了停机投递，停机等不到就被强杀
+class HangTransport final : public ITransport {
+public:
+    bool open(QString* pErr) override {
+        QThread::msleep(1500);
+        if (pErr) *pErr = QStringLiteral("连不上");
+        return false;
+    }
+    void close() override {}
+    bool isOpen() const override { return false; }
+    LinkState state() const override { return LinkState::Offline; }
+    bool writeAll(const QByteArray&, int, QString* pErr) override {
+        if (pErr) *pErr = QStringLiteral("未连接");
+        return false;
+    }
+    bool readAvailable(QByteArray*, int, QString* pErr) override {
+        if (pErr) *pErr = QStringLiteral("未连接");
+        return false;
+    }
+};
+
 std::unique_ptr<MasterChannel> makeChannel(quint16 nPort, int nTimeoutMs = 1000) {
     MasterChannelOptions o;
     o.nRequestTimeoutMs = nTimeoutMs;
@@ -178,6 +200,25 @@ std::unique_ptr<MasterChannel> makeChannel(quint16 nPort, int nTimeoutMs = 1000)
 }
 
 }   // namespace
+
+// 20260929 ZJH ③ 修复（P0-1，先红后绿）：停机时通道线程被强杀——被杀的线程可能正持着传输句柄（socket / COM 口）与内部锁，
+// 原来下一次 start 照样用工厂现造一份：旧句柄泄漏、同一台 PLC 双开。照工位（StationRunner）的先例置毒：拒绝再启动，说清要重启进程
+TEST_CASE("主站通道 ③ 修复：停机时被强杀之后拒绝再启动，说清要重启进程" * doctest::timeout(30)) {
+    MasterChannelOptions o;
+    o.nConnectTimeoutMs = 100;   // start 只等 600 ms 首连结果（等不到也返回真）
+    o.nStopTimeoutMs = 200;      // 停机只等 200 ms：通道线程还卡在 open 里 → 强杀
+    const auto fnHang = [] { return std::unique_ptr<ITransport>(new HangTransport); };
+    MasterChannel ch(QStringLiteral("卡住"), fnHang(), std::make_unique<LineProtocol>(), o);
+    ch.setRestartFactories(fnHang, [] { return std::unique_ptr<IProtocol>(new LineProtocol); });
+    QString strErr;
+    REQUIRE(ch.start(&strErr));
+    ch.stop();
+    CHECK_FALSE(ch.isRunning());
+    CHECK_FALSE(ch.start(&strErr));                          // 缺陷时照样现造一份、返回真
+    CHECK(strErr.contains(QStringLiteral("强制终止")));
+    CHECK(strErr.contains(QStringLiteral("重启")));
+    CHECK_FALSE(ch.isRunning());
+}
 
 TEST_CASE("主站通道：读字与写字跨线程往返") {
     LineServerThread srv;

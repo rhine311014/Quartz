@@ -1,6 +1,10 @@
 #pragma once
 #include "DeformableMatchParams.h"
 #include "ITool.h"
+#include "Overlay.h"   // 20260928 ZJH ⑤b P5b：runCavities 收已画好的叠加
+#include <QPointF>     // 20260928 ZJH ⑤b P5b：穴位位置
+#include <QVariantList>
+#include <QVector>
 #include <HalconCpp.h>
 namespace quartz::tools {
 // 20260916 ZJH M6e P5 形变匹配（书 11.4.5–11.4.7）。三种模式、两种 HALCON 句柄（形变模型 / 描述符模型），设计理由见 Params.h 头注。
@@ -19,6 +23,11 @@ public:
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
 private:
+    // 20260928 ZJH ⑤b P5b（R9）：示教了穴位时的输出——穴位跟输入基准走、归位、按穴对齐、有料穴数 / 穴位外两项、穴位叠加。
+    // rows … bases = run 按找到的顺序收好的逐个值（一个都没找到时为空）；htHom = 透视 / 描述符档每个 9 个数；ov = 已画好的搜索框与轮廓 / 四角框
+    abi::ToolStatus runCavities(abi::ToolContext& ctx, abi::ResultTable& table, const QVector<QPointF>& vecCavRef,
+                                const QVariantList& rows, const QVariantList& cols, const QVariantList& angles, const QVariantList& scores,
+                                const QVariantList& bases, const HalconCpp::HTuple& htHom, bool bLocal, QVector<abi::OverlayItem> ov) const;
     bool train(QString* pErr);
     bool saveAssets(QString* pErr) const;
     bool loadAssets(QString* pErr);

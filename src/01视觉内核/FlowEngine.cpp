@@ -1,13 +1,18 @@
 #include "FlowEngine.h"
+#include "BaseTransform.h"   // 20260928 ZJH ⑤b P6：homToTuple（试跑记下各节点看到的输入基准）
 #include "CheckItem.h"   // 20260909 ZJH T2 P1 Task 2：kFieldBase 常量（结果表 "base" 字段名，别处不再各自硬编字符串）
 #include "Clock.h"
 #include "Logger.h"
 #include "ITool.h"       // 20260918 ZJH forwardImageOfSkipped 要问算子的 outputFields()
+#include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（引擎、体检、拾取器共用一个纯函数）
+#include "InstanceRun.h"       // 20260928 ZJH ⑤b：源的第 i 个视图、合并报告、写回
 #include "NodeRefs.h"    // 20260927 ZJH ④：referencedNodes（汇合检查的引用表）
 #include "ResultTable.h"
 #include <QHash>   // 20260909 ZJH T2 P1 Task 2：mapEffBase 用；虽然 ResultTable.h 间接带得进来，显式声明不依赖它
 #include <QSet>    // 20260927 ZJH ④：不适用集合 / 关着的门
+#include <algorithm>   // 20260928 ZJH ⑤b P5a：数有料的穴
 #include <exception>
+#include <limits>  // 20260928 ZJH ⑤b P3a：件位置缺时的 NaN
 
 namespace quartz::vision {
 
@@ -80,6 +85,77 @@ void forwardImageOfSkipped(FlowInstance& inst, abi::RunContext& rc, const QStrin
     rc.pTable->setImage(strName, QStringLiteral("image"), rc.pTable->image(strSrcKey));
 }
 
+// 20260928 ZJH ⑤b R4（BLOCKER）：有效基准带**发出者**。继承时连发出者一起传；逐个检测时，第 i 个的基准表副本里所有发出者是源的条目
+// 换成第 i 个的位姿——源与区之间夹着不发基准的区外节点（恒放行的条件、不跟随的预处理、停用节点）时，区内节点照样拿到第 i 个而不是第 1 个
+struct EffBase {
+    HalconCpp::HHomMat2D hom;         // 基准坐标系
+    QString              strOrigin;   // 发出者（自己发的 = 自己；继承来的 = 上游那个发的）
+};
+
+// 20260928 ZJH ⑤b：逐个跑时把 rc.pTable 换成第 i 个的隔离表，出作用域（含提前 break）一定换回主表（R3：RAII 守卫）
+struct TableSwap {
+    abi::RunContext&   rc;     // 被换的运行上下文
+    abi::ResultTable*  pOld;   // 原来的表（主表）
+    TableSwap(abi::RunContext& run, abi::ResultTable* pNew) : rc(run), pOld(run.pTable) { rc.pTable = pNew; }
+    ~TableSwap() { rc.pTable = pOld; }
+    TableSwap(const TableSwap&) = delete;
+    TableSwap& operator=(const TableSwap&) = delete;
+};
+
+// 20260928 ZJH ⑤b 快扫：有没有启用、且打开了「逐个检测」的匹配。没有就不算区（零开销，没有逐个检测的方案执行路径与今天逐字相同）。
+// toBool 比区的判据（"true" / "1"）宽，只会多算一次、不会漏：快扫说没有，区的计算也一定没有源
+bool anyPerInstanceSource(const Flow& flow) {
+    for (const FlowNode& n : flow.nodes) {
+        if (n.bEnabled && isInstanceSourceType(n.strType) && n.params.value(QStringLiteral("perInstance")).toBool()) return true;
+    }
+    return false;
+}
+
+// 20260928 ZJH ⑤b 引擎版的类型信息（体检用 instanceTypeInfoFor(registry)，引擎手里是算子实例）：
+// 参数快照在 instantiate / applyParams 里已按规格校验补齐，有效值直接读 params（不带注册表）；引用表用实例缓存的 refTargets
+InstanceTypeInfo engineTypeInfo(const FlowInstance& inst) {
+    QSet<QString> setBaseTypes;   // 声明了 base 输出的类型（会发基准：三个匹配、位置修正）
+    for (const auto& pr : inst.tools) {
+        if (!pr.second) continue;
+        for (const abi::FieldDesc& fd : pr.second->outputFields()) {
+            if (fd.strName == QLatin1String(abi::kFieldBase)) { setBaseTypes.insert(pr.second->typeName()); break; }
+        }
+    }
+    InstanceTypeInfo info;
+    info.fnDeclaresBase = [setBaseTypes](const QString& strType) { return setBaseTypes.contains(strType); };
+    info.fnFollowsBase = [](const FlowNode& node) { return followsBase(node.strType, node.params, nullptr); };
+    info.fnParam = [](const FlowNode& node, const QString& strKey) { return effectiveRefValue(node.strType, node.params, strKey, nullptr); };
+    const FlowInstance* pInst = &inst;   // 回调只在本轮 run / instantiate 里现用现丢，实例比它们活得久
+    info.fnRefs = [pInst](const FlowNode& node) { return pInst->refTargets.value(node.strName); };
+    return info;
+}
+
+// 20260928 ZJH ⑤b：源没跑成时区内「没有可测」的原因里用的状态词
+QString sourceStatusWord(abi::ToolStatus s) {
+    switch (s) {
+    case abi::ToolStatus::NotFound:    return QStringLiteral("没找到");
+    case abi::ToolStatus::BadInput:    return QStringLiteral("输入错");
+    case abi::ToolStatus::ConfigError: return QStringLiteral("配置错");
+    case abi::ToolStatus::Failed:      return QStringLiteral("失败");
+    case abi::ToolStatus::Timeout:     return QStringLiteral("超时");
+    case abi::ToolStatus::Aborted:     return QStringLiteral("停止");
+    case abi::ToolStatus::Ok:
+    case abi::ToolStatus::Skipped:     break;
+    }
+    return QString();
+}
+
+// 20260928 ZJH ⑤b P5a：个级跳过——这一个整个没轮到（只跑第 k 个时的其余个、空穴），与节点自己无关。
+// 节点级跳过（停用 / 不适用）每一个都一样，区内逐个跑时只有这两种原因是个级的（逐个跑时节点体不会记沿用上次 / 没有可测）
+bool instanceLevelSkip(const NodeReport& nr) {
+    return nr.status == abi::ToolStatus::Skipped && (nr.skipReason == SkipReason::OnlyOther || nr.skipReason == SkipReason::NoInstance);
+}
+
+// 20260928 ZJH ⑤b P5a：区内节点真轮到的个数（个级跳过不算；截止记了超时的算——本该跑）。卡片「5 个 · ms」、源徽标按它
+int ranInstanceCount(const QVector<NodeReport>& vecPer) {
+    return static_cast<int>(std::count_if(vecPer.cbegin(), vecPer.cend(), [](const NodeReport& nr) { return !instanceLevelSkip(nr); }));
+}
+
 }   // namespace
 
 bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, FlowInstance& out, QString* pErr) {
@@ -107,6 +183,8 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
         inst.preds[strName] = flow.predecessors(strName);
         // 20260927 ZJH ④：引用表（汇合检查用），按校验补齐后的参数算——没写的键已经是规格缺省
         inst.refs.insert(strName, referencedNodes(pNode->strType, pNode->params, pTool->paramSpecs()));
+        // 20260928 ZJH ⑤b：带槽位与字段的引用（逐个检测区用），与上一行同一口径同一时机
+        inst.refTargets.insert(strName, referencedTargets(pNode->strType, pNode->params, pTool->paramSpecs()));
         inst.tools[strName] = std::move(pTool);
     }
     // 20260928 ZJH ④-p：支配点按拓扑序一遍算完（有向无环图上一遍即收敛）：Dom(n) = {n} ∪ ⋂ Dom(前驱)，没有前驱的是 {n}。
@@ -131,12 +209,19 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
         }
         inst.outputDominators.insert(strName, lstStrict);
     }
+    // 20260928 ZJH ⑤b R2：区不合法绝不让装载失败（②-g ④-g ⑤-b 同立场），只在装载日志里说一次——运行时源每件记一行配置错
+    if (anyPerInstanceSource(inst.flow)) {
+        const InstanceRegions regions = computeInstanceRegions(inst.flow, inst.order, engineTypeInfo(inst));
+        for (const InstanceRegion& reg : regions.vecRegions) {
+            if (!reg.bValid) QZ_LOGW("FlowEngine", QStringLiteral("逐个检测没生效：「%1」——%2（见节点体检）").arg(reg.strSource, reg.strFirstError));
+        }
+    }
     out = std::move(inst);
     return true;
 }
 
 RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter, const QString& strOnly,
-                          const std::function<void(const QString&)>& fnNodeStart) {
+                          const std::function<void(const QString&)>& fnNodeStart, const InstanceRunOpts& instOpts) {
     RunReport rep;
     const qint64 nStart = foundation::nowUs();
     bool bAllOk = true;
@@ -144,7 +229,18 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
     // 前驱这一跳（现场典型链「形状匹配→卡尺→浓淡」，卡尺不发 base，浓淡以前查一跳只能拿到单位矩阵）。
     // mapEffBase 是引擎内部按拓扑序累积的「有效基准」缓存，只用来传递，不写回结果表——谁的 base 谁自己发，
     // 透传节点的 <name>.base 键依旧不存在（下面 TestFlowEngine 的 hasFrameMat 断言钉住这一点）
-    QHash<QString, HalconCpp::HHomMat2D> mapEffBase;
+    // 20260928 ZJH ⑤b R4：值带发出者（EffBase），逐个检测按发出者换成第 i 个的位姿
+    QHash<QString, EffBase> mapEffBase;
+    // ---- 20260928 ZJH ⑤b 逐个检测区：每轮按 inst.flow 现算（Ruling ⑤b-b：勾选停用绕过 applyParams 也能跟上），没有开逐个检测的匹配就不算 ----
+    const bool bRegions = anyPerInstanceSource(inst.flow);
+    InstanceRegions regions;
+    if (bRegions) regions = computeInstanceRegions(inst.flow, inst.order, engineTypeInfo(inst));
+    // 执行顺序：每个合法区收缩成一点后的拓扑序（区内节点连续）；没有合法区时与 inst.order 逐字相同
+    const QStringList& lstRun = bRegions ? regions.lstOrder : inst.order;
+    QHash<QString, QString> mapBroken;   // 区不合法的源 → 它跑成了也要记的配置错（R2：每件一行红）
+    for (const InstanceRegion& reg : regions.vecRegions) {
+        if (!reg.bValid) mapBroken.insert(reg.strSource, QStringLiteral("逐个检测没生效：%1（见节点体检）").arg(reg.strFirstError));
+    }
     // ---- 20260927 ZJH ④ 条件跳过：本轮状态（设计 docs/superpowers/specs/2026-09-27-quartz-conditional-skip-design.md 修订 v2）----
     // 单跑模式（strOnly 命中）**不算分支**：只从上一轮表里的 branch 标记播种不适用集合，规则与整条跑同一套（R4）
     const bool bOnlyMode = !strOnly.isEmpty() && inst.tools.count(strOnly) > 0;
@@ -155,7 +251,8 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
     QHash<QString, abi::ToolStatus> mapStatus;   // 已处理节点本轮的状态（跑条件之前查它的条件源，R6）
     if (bOnlyMode && rc.pTable) {
         for (const QString& strNodeName : inst.order) {
-            if (!abi::isBranchSkipped(*rc.pTable, strNodeName)) continue;
+            // 20260928 ZJH ⑤b R6：只认 branch 标记——noinstance（逐个检测的源上一轮一个都没有）不是分支没走，播种进来会让单跑记成「不适用」
+            if (abi::skipMarkerOf(*rc.pTable, strNodeName) != QLatin1String(abi::kSkipBranch)) continue;
             setDead.insert(strNodeName);
             mapDeadCause.insert(strNodeName, QStringLiteral("不适用：上一轮整条跑时这一支没走——这张图走的是别的支，换一张走这一支的图再调"));
         }
@@ -175,9 +272,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
     };
     QHash<QString, GateGroup> mapGroups;   // 条件源 → 组
     QHash<QString, QString> mapGroupOf;    // 条件节点 → 它所在组的条件源
-    int nLastJudge = -1;                   // 拓扑序里最后一个判定的下标
-    for (int j = 0; j < inst.order.size(); ++j) {
-        const QString& strNodeName = inst.order[j];
+    int nLastJudge = -1;                   // 拓扑序里最后一个判定的下标（20260928 ZJH ⑤b：下标按执行顺序 lstRun）
+    for (int j = 0; j < lstRun.size(); ++j) {
+        const QString& strNodeName = lstRun[j];
         const auto itT = inst.tools.find(strNodeName);
         if (itT == inst.tools.end() || !itT->second) continue;
         const QString strT = itT->second->typeName();
@@ -219,9 +316,40 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             setReportErr(rep, strLastDeadJudge, QStringLiteral("不适用——本件一个判定都没参与，判不合格"));
         }
     };
-    for (int i = 0; i < inst.order.size(); ++i) {
-        const QString& strName = inst.order[i];
-        NodeReport nr;
+    // 20260928 ZJH ⑤b：非 Ok 节点的节流日志（原在循环体里；区内节点按合并后的状态每节点每轮记一次，R3——逐个记会让 noteOk 删条目、每帧刷屏）
+    const auto logStatus = [&inst, &rc](const QString& strName, const NodeReport& nr) {
+        if (nr.status != abi::ToolStatus::Ok) {
+            // 20260903 ZJH 节流（S0-b3 遗留 6）：判定类非 Ok 是正常业务结果，NG 批次不能每帧刷一条 Warn 把真告警淹掉。
+            // 同节点同状态 5 s 内只记一条，状态变化立即记，期间略过的条数带在文案里
+            int nSuppressed = 0;
+            if (inst.throttle.shouldLog(strName, static_cast<int>(nr.status), foundation::nowUs(), &nSuppressed)) {
+                QZ_LOGW("FlowEngine", QStringLiteral("%1/%2 node %3 %4: %5（期间略过 %6 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName, QLatin1String(abi::toolStatusName(nr.status)), nr.strErr).arg(nSuppressed));
+            }
+        } else {
+            int nSuppressed = 0;
+            if (inst.throttle.noteOk(strName, &nSuppressed)) QZ_LOGI("FlowEngine", QStringLiteral("%1/%2 node %3 恢复 Ok（期间略过 %4 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName).arg(nSuppressed));
+        }
+    };
+    // 20260928 ZJH ⑤b R3：单节点处理的选项。区外节点用缺省值（行为与原循环体逐字相同）
+    struct NodeOpts {
+        bool    bInstance = false;   // 逐个模式：不写报告 / 状态表 / 日志、不调 afterNode——全部个跑完合并后由区块统一记一次
+        bool    bForceRun = false;   // 单跑时区内目标的祖先：强制跑，不当「沿用上次」（R14）
+        QString strNoInstance;       // 非空 = 本区这一件没有可测（R6）：停用 / 不适用之后、停止 / 截止之前出口，记跳过（原因 NoInstance）
+        QString strSource;           // 本区的源（没有可测的标记里点名用）
+        QString strForceFail;        // 非空 = 这一个位姿无效（R5）：不跑，记 Failed 这句话
+        QString strRegionBroken;     // 非空 = 本节点是源、它的区不合法（R2）：跑成 Ok 也改记配置错这句话
+    };
+    // 20260928 ZJH ⑤b R3：单节点处理的结果
+    struct NodeOutcome {
+        NodeReport nr;              // 这个节点（逐个模式下是这一个）的报告
+        bool       bAbort = false;  // 撞到停止：整轮中止
+        bool       bStop = false;   // 到点收尾（运行到此 / 单跑的目标）
+    };
+    // 20260928 ZJH ⑤b R3：原主循环体原样抽成函数，区内外同一份代码、不复制判据。mapBase 是本节点用的有效基准表（区外 = 主表，逐个 = 第 i 个的副本）；
+    // rc.pTable 由调用方换（逐个 = 第 i 个的隔离表）。原来的 continue / break 改成返回（bStop / bAbort 由调用方收尾）
+    const auto processNode = [&](int i, const QString& strName, QHash<QString, EffBase>& mapBase, const NodeOpts& opt) -> NodeOutcome {
+        NodeOutcome oc;
+        NodeReport& nr = oc.nr;
         nr.strName = strName;
         // 20260909 ZJH T2 P1 Task 2：首前驱名字提到这里算一次，「停止」「截止」「正常运行」三条分支共用。
         // 这里在 try 外面没有 catch 兜底，改用 find 不用 at()——找不到就当没有前驱（静默），不在没人接得住
@@ -242,8 +370,9 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         // 就继承首前驱的有效基准」，原来是逐字重复的一行，抽成局部 lambda 避免重复；按引用捕获——
         // strName/strFirstPred 每次循环都是新的一份，mapEffBase 要跨迭代累积，都不能按值捕获
         // 20260927 ZJH ④：继承源改成 strFirstLive（R5），名字随之改
-        const auto inheritFromFirstLive = [&mapEffBase, &strFirstLive, &strName] {
-            if (!strFirstLive.isEmpty() && mapEffBase.contains(strFirstLive)) mapEffBase.insert(strName, mapEffBase.value(strFirstLive));
+        // 20260928 ZJH ⑤b：继承的是 mapBase（区外 = 主表，逐个 = 第 i 个的副本），连发出者一起传（R4）
+        const auto inheritFromFirstLive = [&mapBase, &strFirstLive, &strName] {
+            if (!strFirstLive.isEmpty() && mapBase.contains(strFirstLive)) mapBase.insert(strName, mapBase.value(strFirstLive));
         };
         // 20260927 ZJH ④：这个节点的算子类型（判定 / 条件要特殊对待）
         const auto itTool = inst.tools.find(strName);
@@ -289,7 +418,8 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         // 那一个"，而不是以为这些节点被自己勾掉了。图转发在这里同样重要：只跑「找圆」时，它的 imageFrom 指着
         // 「预处理.image」，而预处理这一轮没跑——上一轮的表里有那张图，转发那一步会原样留着它（hasImage 为真时
         // 不覆盖），所以找圆读到的是上一次预处理的输出，正是"上游用缓存"该有的样子
-        const bool bOnlyOther = !strOnly.isEmpty() && strName != strOnly && inst.tools.count(strOnly) > 0;
+        // 20260928 ZJH ⑤b R14：单跑时区内目标的祖先强制跑（bForceRun）——它们的结果是逐个的、不在主表里，不重跑目标就读不到这一个的上游
+        const bool bOnlyOther = !opt.bForceRun && !strOnly.isEmpty() && strName != strOnly && inst.tools.count(strOnly) > 0;
         const vision::FlowNode* pDefNode = inst.flow.node(strName);
         if (bOnlyOther || (pDefNode && !pDefNode->bEnabled)) {
             nr.status = abi::ToolStatus::Skipped;
@@ -303,8 +433,10 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                 rc.pTable->setScalar(strName, QLatin1String(abi::kFieldOk), {false});
                 nr.strErr = QStringLiteral("判定已停用——停用判定时工位每件判不合格");
             }
-            rep.nodes.push_back(nr);
-            mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④：条件查源节点时看得到「被跳过」
+            if (!opt.bInstance) {
+                rep.nodes.push_back(nr);
+                mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④：条件查源节点时看得到「被跳过」
+            }
             if (!bOnlyOther) {
                 // 20260927 ZJH ④ R3（产品评审）：停用的条件节点 = 关门——勾掉「反面」本意是不测反面，当透明会让正面件也跑反面测量
                 if (bGate) {   // 20260928 ZJH ④-o：停用的条件只关门，不进落空分组（分组时已排除），这里不计数
@@ -328,13 +460,13 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             //（勾掉之后件换了、位置变了），拿它当下游基准等于在一个没人检查的坐标系里量——宁可继承首前驱
             const QString strBaseKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBase));
             if (bOnlyOther && rc.pTable && rc.pTable->hasFrameMat(strBaseKey)) {
-                mapEffBase.insert(strName, rc.pTable->frameMat(strBaseKey));
+                mapBase.insert(strName, EffBase{rc.pTable->frameMat(strBaseKey), strName});   // 20260928 ZJH ⑤b：上一轮自己发的，发出者是自己
             } else {
                 inheritFromFirstLive();   // 基准链不能断在它这里：它没发 base，把首前驱的接力传下去（④ 起取第一个没被判不适用的）
             }
-            afterNode(i, strName);   // 20260927 ZJH ④：落空 / J3 的「最后一个」可能就是它
-            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
-            continue;
+            if (!opt.bInstance) afterNode(i, strName);   // 20260927 ZJH ④：落空 / J3 的「最后一个」可能就是它
+            oc.bStop = !strStopAfter.isEmpty() && strName == strStopAfter;
+            return oc;
         }
         // 20260927 ZJH ④ 不适用（条件没放行的那一支）：新出口，形同停用——记 Skipped（原因 Branch）、不算失败、不记日志、
         // 转发图、继承基准；另外往结果表写 <节点>.skipped="branch" 标记，判定据此当它不参与、PLC 写 / 发送结果据此发中性值
@@ -342,9 +474,11 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             nr.status = abi::ToolStatus::Skipped;
             nr.skipReason = SkipReason::Branch;
             nr.strErr = strDeadCause;
-            if (rc.pTable) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {QStringLiteral("branch")});
-            rep.nodes.push_back(nr);
-            mapStatus.insert(strName, nr.status);
+            if (rc.pTable) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {QString::fromLatin1(abi::kSkipBranch)});
+            if (!opt.bInstance) {
+                rep.nodes.push_back(nr);
+                mapStatus.insert(strName, nr.status);
+            }
             setDead.insert(strName);
             mapDeadCause.insert(strName, strDeadCause);
             if (bJudge) {   // J2：随分支没走的判定不参与；J3 要记住最后一个，必要时在它身上判
@@ -353,23 +487,42 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             }
             forwardImageOfSkipped(inst, rc, strName, strFirstLive);
             inheritFromFirstLive();
-            afterNode(i, strName);
-            if (!strOnly.isEmpty() && strName == strOnly) break;   // 单跑的目标本件不适用：记下「换图」提示就收尾
-            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
-            continue;
+            if (!opt.bInstance) afterNode(i, strName);
+            // 单跑的目标本件不适用：记下「换图」提示就收尾
+            oc.bStop = (!strOnly.isEmpty() && strName == strOnly) || (!strStopAfter.isEmpty() && strName == strStopAfter);
+            return oc;
+        }
+        // 20260928 ZJH ⑤b R6 没有可测（逐个检测的源这一件没跑成 / 一个都没找到）：记 Skipped（原因 NoInstance）、不算失败、不写 ok 与字段，
+        // 不在模板原位量出假 OK 行；写 skipped={"noinstance", 源}（判定据此当它不参与并点名源）。**不进不适用集合**——
+        // 汇合后的 PLC 写不会因此被判不适用，本件的 NG 照常送出。优先级：停用 > 不适用 > 没有可测（前两个出口已先判）
+        if (!opt.strNoInstance.isEmpty()) {
+            nr.status = abi::ToolStatus::Skipped;
+            nr.skipReason = SkipReason::NoInstance;
+            nr.strErr = opt.strNoInstance;
+            if (rc.pTable) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {QString::fromLatin1(abi::kSkipNoInstance), opt.strSource});
+            if (!opt.bInstance) {
+                rep.nodes.push_back(nr);
+                mapStatus.insert(strName, nr.status);   // 后面的条件读它：R6 源检查照旧（被跳过 = 不判断）
+            }
+            inheritFromFirstLive();
+            if (!opt.bInstance) afterNode(i, strName);
+            oc.bStop = (!strOnly.isEmpty() && strName == strOnly) || (!strStopAfter.isEmpty() && strName == strStopAfter);
+            return oc;
         }
         if (rc.pStop && rc.pStop->load()) {
             nr.status = abi::ToolStatus::Aborted;
-            nr.strErr = QStringLiteral("stop requested");
-            rep.nodes.push_back(nr);
-            rep.bAborted = true;
-            break;
+            nr.strErr = QStringLiteral("已中止（停机）");   // 20260928 ZJH ⑤b P8：原因是给人看的，不露英文（原来是 "stop requested"）
+            if (!opt.bInstance) rep.nodes.push_back(nr);
+            oc.bAbort = true;   // 调用方置 rep.bAborted 并收尾（逐个模式由区块记到中止处）
+            return oc;
         }
         if (rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
             nr.status = abi::ToolStatus::Timeout;   // 20260903 ZJH 截止已过：不跑但记下来，后面每个节点都记，判定算子看得见缺了什么
-            nr.strErr = QStringLiteral("deadline passed");
-            rep.nodes.push_back(nr);
-            mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④
+            nr.strErr = QStringLiteral("超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：与逐个的合并原因同一句，不露英文（评审 m8）
+            if (!opt.bInstance) {
+                rep.nodes.push_back(nr);
+                mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④
+            }
             bAllOk = false;
             // 20260927 ZJH ④：超时的判定算「活的」（本件已因超时 NG，J3 不必再补）；超时的条件**不算关门**——它下游照常记超时，
             // 写成「条件没放行」会让报告与留痕把一次超时说成分支没走（兼容评审）
@@ -377,14 +530,14 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             // 20260909 ZJH T2 P1 Task 2：这个节点没跑、自己发不了 base，但链不能断在它这里——把首前驱的有效
             // 基准接力传下去，后面的节点（哪怕也被跳过）才能继续往下传，保持链不断
             inheritFromFirstLive();
-            afterNode(i, strName);
+            if (!opt.bInstance) afterNode(i, strName);
             // 20260909 ZJH U1-d 终审修复波（I1）：strStopAfter 命中判断必须在这里也做一遍，不能只留在循环体
             // 末尾——那里靠 continue 到不了。原来的写法是预算耗尽时一路 continue 到 order 跑完，「运行到此」
             // 会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。命中就 break：这个节点
             // 已经记过 Timeout 了，语义与「正常跑完 strStopAfter 后收尾」一致——到点即停，只是这次记录的
             // 状态是 Timeout 而不是 Ok；不命中（含 strStopAfter 为空）则照旧 continue，行为不变
-            if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
-            continue;
+            oc.bStop = !strStopAfter.isEmpty() && strName == strStopAfter;
+            return oc;
         }
         // 20260928 ZJH ④ 终审复查 R1：R6 挪到停止 / 截止两道闸**之后**。原先排在前面：条件源因截止记了超时，
         // 门与整支却记成「不适用」、写 branch 标记、进记录库的「不适用的节点」——把一次超时说成分支没走（兼容评审要避免的）。
@@ -406,15 +559,17 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
                     nr.strErr = itSrc.value() == abi::ToolStatus::Skipped
                                     ? QStringLiteral("不适用：条件源「%1」这一件没运行，不判断").arg(strSrcNode)
                                     : QStringLiteral("不适用：条件源「%1」这一件没跑成（%2），不判断").arg(strSrcNode, QLatin1String(abi::toolStatusName(itSrc.value())));
-                    if (rc.pTable) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {QStringLiteral("branch")});
-                    rep.nodes.push_back(nr);
-                    mapStatus.insert(strName, nr.status);
+                    if (rc.pTable) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {QString::fromLatin1(abi::kSkipBranch)});
+                    if (!opt.bInstance) {
+                        rep.nodes.push_back(nr);
+                        mapStatus.insert(strName, nr.status);
+                    }
                     setDead.insert(strName);            // 它自己不适用，它后面那一支随之不适用（组员没求值：这一组不补落空）
                     mapDeadCause.insert(strName, nr.strErr);
                     inheritFromFirstLive();
-                    afterNode(i, strName);
-                    if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
-                    continue;
+                    if (!opt.bInstance) afterNode(i, strName);
+                    oc.bStop = !strStopAfter.isEmpty() && strName == strStopAfter;
+                    return oc;
                 }
                 // 条件源跑了但自己判了不合格（形状匹配没找到：状态 Ok、ok=false）：条件照跑（多半读到空、静默不放行）；
                 // 根因在源节点，而那时「此前已有 NG」，落空与 J3 都不会再补
@@ -434,6 +589,7 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             }
         }
         // 20260927 ZJH ④：单跑沿用上一轮的表时，节点真跑之前把自己的旧 branch 标记写成空列表（判定按「有且非空」认标记）
+        // 20260928 ZJH ⑤b：noinstance 标记同样清掉（isBranchSkipped 对两种都为真）
         if (rc.pTable && abi::isBranchSkipped(*rc.pTable, strName)) rc.pTable->setScalar(strName, QLatin1String(abi::kFieldSkipped), {});
         // 20260928 ZJH ④ 终审复查 R1：条件节点自己不写 ok，它的 ok 只可能是上一轮整条跑时引擎补的「落空」。单跑沿用上一轮的表时
         // 真跑之前改回通过——否则改对比较值、自动单跑后门已放行，卡片仍是红的「落空」、试跑判 NG，要整条重跑才消失。
@@ -444,13 +600,18 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             nr.status = abi::ToolStatus::ConfigError;
             ctx.strError = QStringLiteral("读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个")
                                .arg(strDeadRef, mapDeadCause.value(strDeadRef));
+        } else if (!opt.strForceFail.isEmpty()) {
+            nr.status = abi::ToolStatus::Failed;   // 20260928 ZJH ⑤b R5：这一个的位姿无效——不跑，免得在模板原位（或 NaN 坐标）量出东西
+            ctx.strError = opt.strForceFail;
         } else try {
             // 20260909 ZJH T2 P1 Task 2：基准坐标系改查 mapEffBase（首前驱的「有效基准」——可能是它自己发的，
             // 也可能是它接力继承来的），不再只看直接前驱这一跳发没发 base；删掉了原来的 keyOf + hasFrameMat
             // 两行「只看一跳」的取法
             // 20260927 ZJH ④ R5：取第一个没被判不适用的前驱的有效基准（汇合时首前驱可能在没走的那支里）
             ctx.hoBase.HomMat2dIdentity();
-            if (!strFirstLive.isEmpty() && mapEffBase.contains(strFirstLive)) ctx.hoBase = mapEffBase.value(strFirstLive);
+            if (!strFirstLive.isEmpty() && mapBase.contains(strFirstLive)) ctx.hoBase = mapBase.value(strFirstLive).hom;
+            // 20260928 ZJH ⑤b P6（R11）：试跑要求时记下这个节点看到的输入基准（穴位示教按 inv(它) 反投影回参考系）；逐个跑的个不记
+            if (instOpts.bRecordInputBases && !opt.bInstance) rep.inputBases.insert(strName, abi::homToTuple(ctx.hoBase));
             // 20260903 ZJH 终审 M5：tools 查表用 at() 而不是 operator[]。非 const 的 operator[] 在键不存在时会
             // **默认插入**：插进一个空 unique_ptr，紧接着 pTool->run(ctx) 就是空指针解引用——发生在工位线程，
             // WorkerHost 的 try 只接异常接不住访问违例，结果是带 dump 的进程崩溃，栈顶在引擎里，看不出根因是
@@ -471,27 +632,27 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
         }
         nr.nUs = foundation::nowUs() - nNodeStart;
         nr.strErr = ctx.strError;
-        rep.nodes.push_back(nr);
-        mapStatus.insert(strName, nr.status);   // 20260927 ZJH ④：后面的条件查源节点用
+        // 20260928 ZJH ⑤b R2：源的区不合法——本轮不展开（区内照今天逐节点跑），源跑成了也记配置错：每件一行红，操作员看得见「没生效」。
+        // 源自己没跑成时保持原状态（根因优先，Ruling ⑤b-z）。只改报告：状态表记算子真实跑出来的状态——后面的条件读源时
+        // 要按「源跑成了」照常判断，否则 ④ R6 会把整支关掉，区内就不是「照今天跑」了
+        const abi::ToolStatus stRan = nr.status;   // 算子自己跑出来的状态
+        if (!opt.strRegionBroken.isEmpty() && nr.status == abi::ToolStatus::Ok) {
+            nr.status = abi::ToolStatus::ConfigError;
+            nr.strErr = opt.strRegionBroken;
+        }
+        if (!opt.bInstance) {
+            rep.nodes.push_back(nr);
+            mapStatus.insert(strName, stRan);   // 20260927 ZJH ④：后面的条件查源节点用
+        }
         // 20260909 ZJH T2 P1 Task 2：跑完（无论状态，Failed/Aborted 也一样——S0-b3 约定 base 与 ok 无关）都要
         // 刷新「有效基准」：自己发了 base（结果表里有 <name>.base）就用自己的覆盖继承值；没发就把首前驱的
         // 有效基准接力传下去，下一个节点查 mapEffBase 时才不断链
         const QString strKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBase));
-        if (rc.pTable && rc.pTable->hasFrameMat(strKey)) mapEffBase.insert(strName, rc.pTable->frameMat(strKey));   // 自己发的优先
+        if (rc.pTable && rc.pTable->hasFrameMat(strKey)) mapBase.insert(strName, EffBase{rc.pTable->frameMat(strKey), strName});   // 自己发的优先，发出者是自己
         else inheritFromFirstLive();   // 否则继承（④ 起取第一个没被判不适用的前驱）
-        if (nr.status == abi::ToolStatus::Aborted) { rep.bAborted = true; break; }
-        if (nr.status != abi::ToolStatus::Ok) {
-            bAllOk = false;
-            // 20260903 ZJH 节流（S0-b3 遗留 6）：判定类非 Ok 是正常业务结果，NG 批次不能每帧刷一条 Warn 把真告警淹掉。
-            // 同节点同状态 5 s 内只记一条，状态变化立即记，期间略过的条数带在文案里
-            int nSuppressed = 0;
-            if (inst.throttle.shouldLog(strName, static_cast<int>(nr.status), foundation::nowUs(), &nSuppressed)) {
-                QZ_LOGW("FlowEngine", QStringLiteral("%1/%2 node %3 %4: %5（期间略过 %6 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName, QLatin1String(abi::toolStatusName(nr.status)), nr.strErr).arg(nSuppressed));
-            }
-        } else {
-            int nSuppressed = 0;
-            if (inst.throttle.noteOk(strName, &nSuppressed)) QZ_LOGI("FlowEngine", QStringLiteral("%1/%2 node %3 恢复 Ok（期间略过 %4 条）").arg(rc.strStation).arg(rc.nRunSeq).arg(strName).arg(nSuppressed));
-        }
+        if (nr.status == abi::ToolStatus::Aborted) { oc.bAbort = true; return oc; }
+        if (nr.status != abi::ToolStatus::Ok) bAllOk = false;   // 20260928 ZJH ⑤b：逐个模式也置假（只会从真变假）
+        if (!opt.bInstance) logStatus(strName, nr);
         // 20260927 ZJH ④ 条件跑完：读 branch 定开关。状态 Ok 按值（没放行即关门）；出错（配置错等）也关门，下游原因写「出错」；
         // 超时不算关门（上面截止分支同理）。单跑不记开关（那一轮只跑一个节点，下游不跑）
         if (bGate && !bOnlyMode && nr.status != abi::ToolStatus::Timeout) {
@@ -523,14 +684,319 @@ RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString
             }
         }
         if (bJudge && !bOnlyMode) { ++nJudgeCounted; ++nJudgeLive; }   // 20260927 ZJH ④ J3：真跑了的判定
-        afterNode(i, strName);
+        if (!opt.bInstance) afterNode(i, strName);
         // 20260908 ZJH U1-d「运行到此」：跑完 strStopAfter 这个节点就正常收尾——不是中止（bAborted 不置位），
         // 只是后面的节点不跑也不进报告；名字不在 order 里时本条件永远不成立，等价于跑完整条
         // 20260918 ZJH 「单个节点运行」：跑完那一个也在这里收尾。为什么不像"跳过"那样继续把后面的记成 Skipped——
         // 后面的节点本轮既没跑、也不该显示成"被这次单跑跳过"（用户看的是它们**上一轮**的结论，画布上那份配色
         // 正是靠"不在本次报告里"才留得住，见 FlowCanvas::applyBriefs 对缺席节点的处理）
-        if (!strOnly.isEmpty() && strName == strOnly) break;
-        if (!strStopAfter.isEmpty() && strName == strStopAfter) break;
+        oc.bStop = (!strOnly.isEmpty() && strName == strOnly) || (!strStopAfter.isEmpty() && strName == strStopAfter);
+        return oc;
+    };
+    // 20260928 ZJH ⑤b R14：区内 strX 的祖先（沿前驱与参数引用往回走，只在区内走）——单跑区内目标时要按个重跑的上游
+    const auto regionAncestors = [&inst](const QString& strX, const QStringList& lstMem) {
+        const QSet<QString> setMem(lstMem.cbegin(), lstMem.cend());
+        QSet<QString> setAnc;
+        QStringList lstQueue{strX};
+        while (!lstQueue.isEmpty()) {
+            const QString strCur = lstQueue.takeLast();
+            QStringList lstUp = inst.refs.value(strCur);   // 经参数读的上游（nodeA 这类不一定连了线）
+            const auto itPreds = inst.preds.find(strCur);
+            if (itPreds != inst.preds.end()) lstUp += itPreds->second;
+            for (const QString& strUp : lstUp) {
+                if (!setMem.contains(strUp) || setAnc.contains(strUp)) continue;
+                setAnc.insert(strUp);
+                lstQueue << strUp;
+            }
+        }
+        return setAnc;
+    };
+    // 20260928 ZJH ⑤b R4：区内节点在主表上的基准接力——它们发的基准是逐个的、不写回，按今天规则继承第一个没被判不适用的前驱
+    //（区外的汇合节点不会被悄悄换坐标系）
+    const auto inheritOnMain = [&inst, &mapEffBase, &setDead, &setClosedGate](const QString& strName) {
+        const auto itPreds = inst.preds.find(strName);
+        if (itPreds == inst.preds.end() || itPreds->second.isEmpty()) return;
+        QString strFirstLive = itPreds->second.first();
+        for (const QString& strPred : itPreds->second) {
+            if (!setDead.contains(strPred) && !setClosedGate.contains(strPred)) { strFirstLive = strPred; break; }
+        }
+        if (mapEffBase.contains(strFirstLive)) mapEffBase.insert(strName, mapEffBase.value(strFirstLive));
+    };
+    // 20260928 ZJH ⑤b R6 / R7 / R14：一个合法区整块处理。nFirst = 区的第一个成员在 lstRun 里的下标（区内节点在执行顺序里连续）
+    const auto runRegion = [&](int nFirst, const InstanceRegion& reg) -> NodeOutcome {
+        NodeOutcome res;   // 只用 bAbort / bStop
+        const QString& strS = reg.strSource;
+        const QStringList& lstMem = reg.lstMembers;
+        // ① 本轮逐个跑哪些：单跑 = 区内目标的祖先 + 目标（R14）；运行到此落在区里 = 区内到它为止；其余 = 全部
+        QStringList lstExpand;
+        if (bOnlyMode) {
+            const QSet<QString> setAnc = regionAncestors(strOnly, lstMem);
+            for (const QString& m : lstMem) {
+                if (setAnc.contains(m) || m == strOnly) lstExpand << m;
+                if (m == strOnly) break;
+            }
+        } else {
+            for (const QString& m : lstMem) {
+                lstExpand << m;
+                if (m == strStopAfter) break;
+            }
+        }
+        const QSet<QString> setExpand(lstExpand.cbegin(), lstExpand.cend());
+        // ② 展开判据（R6）：整条跑看源本轮跑成没有、找到几个；单跑（源沿用上次）看上一轮表里源的逐个列表
+        const FlowNode* pSrcNode = inst.flow.node(strS);
+        const QString strSType = pSrcNode ? pSrcNode->strType : QString();
+        QString strNoInstance;   // 非空 = 没有可测的原因
+        int nN = 0;              // 找到的个数
+        if (bOnlyMode) {
+            nN = rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1;
+            if (nN < 0) strNoInstance = QStringLiteral("没有可测：「%1」还没有结果——先整条跑一次").arg(strS);
+            else if (nN == 0) strNoInstance = QStringLiteral("没有可测：「%1」一个都没找到").arg(strS);
+        } else {
+            const abi::ToolStatus stS = mapStatus.value(strS, abi::ToolStatus::Skipped);
+            if (stS == abi::ToolStatus::Skipped) {
+                strNoInstance = setDead.contains(strS) ? QStringLiteral("没有可测：「%1」这一件不适用").arg(strS)
+                                                       : QStringLiteral("没有可测：「%1」这一件没运行").arg(strS);
+            } else if (stS != abi::ToolStatus::Ok) {
+                strNoInstance = QStringLiteral("没有可测：「%1」没跑成（%2）").arg(strS, sourceStatusWord(stS));
+            } else {
+                nN = rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1;
+                if (nN <= 0) strNoInstance = QStringLiteral("没有可测：「%1」一个都没找到").arg(strS);
+            }
+        }
+        // 20260928 ZJH ⑤b P5a（R9）：固定穴位模式——源出了 cavityFilled：N = 穴位数（rows 按穴对齐），空穴那一个区内不跑；
+        // 一个有料的都没有 = 没有可测（源自己的「有料穴数」项已报 NG）。单跑时看上一轮表里的（源沿用上次）
+        QVector<bool> vecFilled;   // 各穴有没有料（穴位模式才有）
+        const bool bCav = strNoInstance.isEmpty() && rc.pTable && cavityModeOf(*rc.pTable, strS, &vecFilled);
+        const int nFilled = static_cast<int>(std::count(vecFilled.cbegin(), vecFilled.cend(), true));
+        const auto filledAt = [&vecFilled](int k) { return k >= 0 && k < vecFilled.size() && vecFilled[k]; };   // 长度对不上的按空
+        if (bCav && nFilled == 0) strNoInstance = QStringLiteral("没有可测：「%1」穴位全空").arg(strS);
+        // 20260928 ZJH ⑤b P3a：源的报告带上这一件找到几个（源徽标「逐个 ×N」）；不知道（没跑成、单跑时表里还没有）不写
+        // 20260928 ZJH ⑤b P5a：穴位模式报有料的个数（rows 长度是穴位数），并标穴位模式（「k 号穴」）
+        const int nFound = bCav ? nFilled : (rc.pTable ? instanceCountOf(*rc.pTable, strS) : -1);
+        if (nFound >= 0) {
+            for (qsizetype r = rep.nodes.size() - 1; r >= 0; --r) {
+                if (rep.nodes[r].strName != strS) continue;
+                rep.nodes[r].nInstances = nFound;
+                rep.nodes[r].bCavity = bCav;
+                break;
+            }
+        }
+        // 20260928 ZJH ⑤b P4（R14）：单跑且请求只跑第几个、这个个还在（Ruling ⑤b-af：越界退回全部）——只跑它，其余个记跳过
+        const int nOnlyK = (bOnlyMode && instOpts.nOnly >= 0 && instOpts.nOnly < nN) ? instOpts.nOnly : -1;
+        if (nOnlyK >= 0) rep.nOnlyInstance = nOnlyK;   // 界面照这个说话，不照请求
+        // 20260928 ZJH ⑤b P5a：只看的那一个是空穴——整区没有可测（说清是哪一穴空），不逐个跑一轮全是跳过
+        if (strNoInstance.isEmpty() && bCav && nOnlyK >= 0 && !filledAt(nOnlyK))
+            strNoInstance = QStringLiteral("没有可测：%1空").arg(abi::instanceTagText(nOnlyK, true));
+        // ③ 没有可测：区内节点各记一次（节点体按停用 > 不适用 > 没有可测的顺序判；单跑时不逐个跑的照今天记沿用上次）
+        if (!strNoInstance.isEmpty()) {
+            for (int j = 0; j < lstMem.size(); ++j) {
+                const QString& m = lstMem[j];
+                NodeOpts opt;
+                opt.bForceRun = bOnlyMode && setExpand.contains(m);
+                if (setExpand.contains(m)) {
+                    opt.strNoInstance = strNoInstance;
+                    opt.strSource = strS;
+                }
+                const NodeOutcome oc = processNode(nFirst + j, m, mapEffBase, opt);
+                if (oc.bAbort) { res.bAbort = true; return res; }
+                if (oc.bStop) { res.bStop = true; return res; }
+            }
+            return res;
+        }
+        // ④ 逐个跑：每一个一张隔离表（主表的浅拷贝，去掉区内节点的键，写上源的第 i 个视图）、一份换过位姿的基准表
+        abi::ResultTable* pT0 = rc.pTable;   // 主表（逐个跑时 rc.pTable 被换走，守卫负责换回）
+        QHash<QString, QVector<NodeReport>> mapPer;     // 成员 → 逐个的报告
+        QHash<QString, QVector<InstanceSnap>> mapSnap;  // 成员 → 逐个的快照
+        QString strAbortAt;                             // 撞到停止的成员（空 = 没撞到）
+        NodeReport nrAbort;                             // 它那一条报告
+        // 20260928 ZJH ⑤b P5a：这一个区内整个不跑（个级跳过：只跑别的个 / 空穴）——逐成员记一条跳过与一个空快照，不拷表不调节点体。
+        // 写回时跳过的个不进 ok、oks 写占位、不补项、不标序号（Ruling ⑤b-ae）
+        const auto skipInstance = [&](SkipReason reason, const QString& strWhy) {
+            for (const QString& m : lstExpand) {
+                NodeReport nrK;
+                nrK.strName = m;
+                nrK.status = abi::ToolStatus::Skipped;
+                nrK.skipReason = reason;
+                nrK.strErr = strWhy;
+                mapPer[m] << nrK;
+                InstanceSnap snap;
+                snap.status = nrK.status;
+                snap.strErr = nrK.strErr;
+                mapSnap[m] << snap;
+            }
+        };
+        for (int k = 0; k < nN && strAbortAt.isEmpty(); ++k) {
+            // 20260928 ZJH ⑤b P4：只跑第 nOnlyK 个——其余个记沿用上次
+            if (nOnlyK >= 0 && k != nOnlyK) {
+                skipInstance(SkipReason::OnlyOther, QStringLiteral("本轮只跑 %1").arg(abi::instanceTagText(nOnlyK, bCav)));
+                continue;
+            }
+            // 20260928 ZJH ⑤b P5a（R9）：空穴——区内记没有可测；空穴的 NG 由源那一行报（裁定 1）
+            if (bCav && !filledAt(k)) {
+                skipInstance(SkipReason::NoInstance, QStringLiteral("没有可测：%1空").arg(abi::instanceTagText(k, true)));
+                continue;
+            }
+            // 20260928 ZJH 截止快路（Ruling ⑤b-x）：第 2 个起截止已过——上一个里是跳过的照抄跳过，其余记超时，不拷表、不调节点体。
+            // 只跑一个时不走（它是这一轮唯一真跑的一个，截止由节点体自己判）
+            if (nOnlyK < 0 && k > 0 && rc.nDeadlineUs > 0 && foundation::nowUs() > rc.nDeadlineUs) {
+                for (const QString& m : lstExpand) {
+                    NodeReport nrK;
+                    const QVector<NodeReport>& vecPrev = mapPer[m];
+                    // 20260928 ZJH ⑤b P5a：抄的是最近一个真轮到的个——个级跳过（空穴 / 只跑别的个）与本节点无关，抄了会把有料穴的超时记成跳过
+                    const NodeReport* pLast = nullptr;
+                    for (qsizetype j = vecPrev.size() - 1; j >= 0 && !pLast; --j) {
+                        if (!instanceLevelSkip(vecPrev[j])) pLast = &vecPrev[j];
+                    }
+                    if (pLast && pLast->status == abi::ToolStatus::Skipped) {
+                        nrK = *pLast;   // 停用 / 不适用与个无关
+                        nrK.nUs = 0;
+                    } else {
+                        nrK.strName = m;
+                        nrK.status = abi::ToolStatus::Timeout;
+                        nrK.strErr = QStringLiteral("超时（工位截止时间已过）");   // 20260928 ZJH ⑤b P8：同上（区内快路的那一个）
+                        bAllOk = false;
+                    }
+                    mapPer[m] << nrK;
+                    InstanceSnap snap;
+                    snap.status = nrK.status;
+                    snap.strErr = nrK.strErr;
+                    mapSnap[m] << snap;
+                }
+                continue;
+            }
+            abi::ResultTable tableK = pT0 ? *pT0 : abi::ResultTable();   // 隐式共享：拷贝本身不复制数据
+            for (const QString& m : lstMem) tableK.removeNode(m);         // 区内节点上一个 / 上一轮的键不许漏进这一个（R7）
+            HalconCpp::HHomMat2D homK;
+            const bool bPose = pT0 && writeInstanceView(tableK, *pT0, strS, strSType, k, &homK);
+            QHash<QString, EffBase> mapBaseK = mapEffBase;   // 这一个的基准表：发出者是源的条目都换成第 k 个的位姿（R4）
+            if (bPose) {
+                for (auto it = mapBaseK.begin(); it != mapBaseK.end(); ++it) {
+                    if (it->strOrigin == strS) it->hom = homK;
+                }
+            }
+            {
+                const TableSwap guard(rc, &tableK);   // 区内节点这一个读写隔离表；出作用域换回主表
+                for (const QString& m : lstExpand) {
+                    NodeOpts opt;
+                    opt.bInstance = true;
+                    opt.bForceRun = bOnlyMode;
+                    opt.strSource = strS;
+                    if (!bPose) opt.strForceFail = QStringLiteral("位姿无效：「%1」第 %2 个的位姿算不出来，这一个不量").arg(strS).arg(k + 1);
+                    const NodeOutcome oc = processNode(nFirst + static_cast<int>(lstMem.indexOf(m)), m, mapBaseK, opt);
+                    mapPer[m] << oc.nr;
+                    if (oc.bAbort) {
+                        strAbortAt = m;
+                        nrAbort = oc.nr;
+                        break;
+                    }
+                    if (oc.bStop) break;   // 到了运行到此 / 单跑的目标（它本就是 lstExpand 的最后一个）
+                }
+            }
+            if (!strAbortAt.isEmpty()) break;
+            // 20260928 ZJH ⑤b P4（R14）：这一个跑完，隔离表交给试跑执行器收逐个的图（不写进主表）
+            if (instOpts.fnInstanceDone) {
+                QStringList lstRanK;   // 这一个里真轮到的区内节点（运行到此 / 单跑到目标为止）
+                for (const QString& m : lstExpand) {
+                    if (mapPer[m].size() == k + 1) lstRanK << m;
+                }
+                instOpts.fnInstanceDone(k, tableK, lstRanK);
+            }
+            // 快照：隔离表里区内节点的标量键都是这一个写的（开跑前清过）
+            QHash<QString, QHash<QString, QVariantList>> mapBucket;   // 成员 → 字段 → 值
+            for (const QString& strKey : tableK.scalarKeys()) {
+                const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));
+                if (nDot <= 0) continue;
+                const QString strOwner = strKey.left(nDot);
+                if (!setExpand.contains(strOwner)) continue;
+                mapBucket[strOwner].insert(strKey.mid(nDot + 1), tableK.scalar(strKey));
+            }
+            for (const QString& m : lstExpand) {
+                const QVector<NodeReport>& vecMine = mapPer[m];
+                if (vecMine.size() != k + 1) continue;   // 这一个没轮到它（不会发生：只有停止会提前出，已在上面收尾）
+                InstanceSnap snap;
+                snap.mapScalars = mapBucket.value(m);
+                snap.status = vecMine.last().status;
+                snap.strErr = vecMine.last().strErr;
+                mapSnap[m] << snap;
+            }
+        }
+        // ⑤ 撞到停止：整轮中止，区不写回，报告到中止处为止（区内顺序：跑过的合并、中止的那个记它自己那条）
+        if (!strAbortAt.isEmpty()) {
+            for (const QString& m : lstMem) {
+                if (m == strAbortAt) {
+                    rep.nodes.push_back(nrAbort);
+                    break;
+                }
+                if (setExpand.contains(m) && !mapPer[m].isEmpty()) {
+                    NodeReport merged = mergeInstanceReports(m, mapPer[m], bCav);
+                    merged.nInstances = ranInstanceCount(mapPer[m]);   // 20260928 ZJH ⑤b P3a：中止前跑了几个（P5a：个级跳过不算）
+                    merged.bCavity = bCav;
+                    rep.nodes.push_back(merged);
+                }
+            }
+            res.bAbort = true;
+            return res;
+        }
+        // 20260928 ZJH ⑤b P3a：各个的件位置（源给的 rows / cols，x = 列、y = 行）——写回时给检查项盖位置、给序号标签兜底放哪
+        QVector<QPointF> vecAnchor;
+        if (pT0) {
+            const QVariantList lstRows = pT0->scalar(abi::ResultTable::keyOf(strS, QStringLiteral("rows")));
+            const QVariantList lstCols = pT0->scalar(abi::ResultTable::keyOf(strS, QStringLiteral("cols")));
+            const double dNaN = std::numeric_limits<double>::quiet_NaN();
+            for (int k = 0; k < nN; ++k) {
+                vecAnchor << QPointF(k < lstCols.size() ? lstCols.at(k).toDouble() : dNaN, k < lstRows.size() ? lstRows.at(k).toDouble() : dNaN);
+            }
+        }
+        // ⑥ 写回、合并报告（区内顺序）；单跑时不逐个跑的区内节点照今天记「沿用上次」，目标之后的不处理
+        for (int j = 0; j < lstMem.size(); ++j) {
+            const QString& m = lstMem[j];
+            if (!setExpand.contains(m)) {
+                if (!bOnlyMode) break;   // 运行到此：到点之后的不跑也不进报告（上一个成员已收尾，不会走到这里）
+                const NodeOutcome oc = processNode(nFirst + j, m, mapEffBase, NodeOpts{});
+                if (oc.bAbort) { res.bAbort = true; return res; }
+                continue;
+            }
+            if (pT0) {
+                pT0->removeNode(m);   // 单跑沿用上一轮的表：先清掉它上一轮写回的键
+                const auto itTool = inst.tools.find(m);
+                const QVector<abi::FieldDesc> vecDecl = (itTool != inst.tools.end() && itTool->second) ? itTool->second->outputFields() : QVector<abi::FieldDesc>();
+                writeBackInstances(*pT0, m, vecDecl, mapSnap.value(m), vecAnchor, bCav);   // 20260928 ZJH ⑤b P5a：穴位模式盖 cav、标「k 号穴」
+            }
+            NodeReport merged = mergeInstanceReports(m, mapPer.value(m), bCav);
+            // 20260928 ZJH ⑤b P3a：画布卡片「6 个 · 72.0 ms」；P4 / P5a：按真轮到的个数（只跑一个 = 1、穴位 = 有料的个数）
+            merged.nInstances = ranInstanceCount(mapPer.value(m));
+            merged.bCavity = bCav;
+            rep.nodes.push_back(merged);
+            mapStatus.insert(m, merged.status);
+            if (merged.status != abi::ToolStatus::Skipped) logStatus(m, merged);
+            inheritOnMain(m);
+            afterNode(nFirst + j, m);
+            if ((!strOnly.isEmpty() && m == strOnly) || (!strStopAfter.isEmpty() && m == strStopAfter)) {
+                res.bStop = true;
+                return res;
+            }
+        }
+        return res;
+    };
+    for (int i = 0; i < lstRun.size(); ++i) {
+        const QString& strName = lstRun[i];
+        // 20260928 ZJH ⑤b：走到合法区的第一个成员——整块处理，跳过区内其余成员。单跑的目标不在这个区里时区内照今天逐节点处理（都是「沿用上次」）
+        if (bRegions) {
+            const auto itReg = regions.mapRegionOf.constFind(strName);
+            const InstanceRegion* pReg = itReg != regions.mapRegionOf.cend() ? regions.regionOf(itReg.value()) : nullptr;
+            if (pReg && !pReg->lstMembers.isEmpty() && pReg->lstMembers.first() == strName && (!bOnlyMode || pReg->lstMembers.contains(strOnly))) {
+                const NodeOutcome oc = runRegion(i, *pReg);
+                if (oc.bAbort) { rep.bAborted = true; break; }
+                if (oc.bStop) break;
+                i += static_cast<int>(pReg->lstMembers.size()) - 1;   // 区内其余成员已处理
+                continue;
+            }
+        }
+        NodeOpts opt;
+        opt.strRegionBroken = mapBroken.value(strName);   // 区不合法的源：跑成了也记配置错（R2）
+        const NodeOutcome oc = processNode(i, strName, mapEffBase, opt);
+        if (oc.bAbort) { rep.bAborted = true; break; }
+        if (oc.bStop) break;
     }
     rep.nTotalUs = foundation::nowUs() - nStart;
     rep.bOk = bAllOk && !rep.bAborted;
@@ -547,6 +1013,8 @@ bool FlowEngine::applyParams(FlowInstance& inst, const QString& strNode, const a
         pNode->params = checked;   // 快照跟着走，save 出去的是生效值
         // 20260927 ZJH ④：引用表随改参重算——只在建实例时算的话，热改参数后汇合检查会拿旧引用误报或漏报（三路评审 BLOCKER）
         inst.refs.insert(strNode, referencedNodes(pNode->strType, checked, it->second->paramSpecs()));
+        // 20260928 ZJH ⑤b：带字段的引用同一时机重算（逐个检测区每轮按它算）
+        inst.refTargets.insert(strNode, referencedTargets(pNode->strType, checked, it->second->paramSpecs()));
     }
     return true;
 }

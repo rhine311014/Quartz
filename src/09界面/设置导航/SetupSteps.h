@@ -7,6 +7,7 @@
 // 调用方把它需要的那几个数摘成 SetupFacts 递进来，理由见该结构注释。
 //
 // 设计文档：docs/superpowers/specs/2026-09-14-quartz-m1-operation-skeleton-design.md §3
+#include "CheckItem.h"   // 20260928 ZJH ⑤b P3d：countCheckItems 按组数检查项
 #include <QString>
 #include <QVector>
 
@@ -64,5 +65,10 @@ QVector<SetupStep> allSetupSteps();
 // 注意不是"全部 Done"——输出字段一条都不勾也能跑（不往外送而已），判定不设也能跑（只出测量值）。
 // 这条用来决定顶栏那个「切到运行」按钮亮不亮
 bool setupUsable(const SetupFacts& facts);
+
+// 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：从一轮的检查项摘出导航要的两个数——检查项条数、其中设了上下限的条数。
+// 逐个检测的同一项 N 条按**一条**算（同节点、同来源、同名，与检查项表同一种分组）；原先按条数数，一件 6 个就把
+// 「还有 3 条没设公差」说成「还有 18 条」。「设了上下限」= 至少一边不是 ±1e9 那个不限哨兵
+void countCheckItems(const QVector<quartz::abi::CheckItem>& vecItems, int* pnTotal, int* pnJudged);
 
 }

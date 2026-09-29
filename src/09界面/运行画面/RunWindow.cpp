@@ -156,9 +156,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 件号用 %4 兜底方便操作员对照，不单独起一套格式化
     connect(m_pSpcStore, &SpcStore::violation, this,
             [this](const SpcKey& key, int nRule, quint64 nPartNo) {
-                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 · %2 %3（件号 %4）")
-                                           .arg(key.strNode, key.strItem,
-                                                spcRuleName(static_cast<SpcRule>(nRule)))
+                // 20260928 ZJH ⑤b P7（R13）：分穴的序列写「卡尺 · 宽度 · 3 号穴」（spcKeyText），与面板同一个叫法
+                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 %2（件号 %3）")
+                                           .arg(spcKeyText(key), spcRuleName(static_cast<SpcRule>(nRule)))
                                            .arg(nPartNo));
             });
     // 20260914 ZJH M1-T1（D1）：右栏下半部分按态换页——Run 给页签（判定/统计/参数/SPC），Setup 给五步
@@ -1336,11 +1336,9 @@ void RunWindow::refreshSetupFacts() {
     // 而"这一轮到底产出了几条检查项"只有真跑过才知道（SetupSteps 那层 nCheckItems 与 nNodes 分开的理由）
     const auto it = m_mapLatest.constFind(strStation);
     if (it != m_mapLatest.constEnd() && it->pDisplay) {
-        facts.nCheckItems = static_cast<int>(it->pDisplay->items.size());
-        for (const abi::CheckItem& item : it->pDisplay->items) {
-            // 20260914 ZJH "设了上下限" = 至少有一边不是 ±1e9 那个"不限"哨兵（abi::CheckItem::unlimited）
-            if (!abi::CheckItem::unlimited(item.dMin) || !abi::CheckItem::unlimited(item.dMax)) ++facts.nJudgedItems;
-        }
+        // 20260914 ZJH "设了上下限" = 至少有一边不是 ±1e9 那个"不限"哨兵（abi::CheckItem::unlimited）
+        // 20260928 ZJH ⑤b P3d：改走 countCheckItems——逐个检测的同一项 N 条按一条数（原先一件 6 个就把条数乘了 6）
+        countCheckItems(it->pDisplay->items, &facts.nCheckItems, &facts.nJudgedItems);
     }
     // 20260914 ZJH 输出字段勾选是 M1-T4 输出页的事，本切片还没有那份数据，留 0——
     // 于是第 ⑤ 步恒为 Todo，提示语说"可以不勾"，不会误导用户以为界面坏了
@@ -1405,15 +1403,16 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
             const auto itSnap = m_mapLineSnapshot.constFind(strSnapKey);
             if (itSnap != m_mapLineSnapshot.constEnd()) return itSnap.value();
         }
-        QVector<double> vecValues;
+        // 20260928 ZJH ⑤b P7c（R13）：固定穴位每穴一条序列——总表按全部穴位合并（限值是全部穴共用的），带记录号数件
+        LineValues lv;
         if (m_pSpcStore) {
-            if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, strNode, strItem})) {
-                vecValues.reserve(pSeries->vecPoints.size());
-                for (const SpcPoint& pt : pSeries->vecPoints) vecValues << pt.dValue;
-            }
+            const SpcMerged merged = m_pSpcStore->mergedOf(strStation, strNode, strItem);
+            lv.vecValues = merged.vecValues;
+            lv.vecRecords = merged.vecRecords;
+            lv.nCavities = merged.nCavities;
         }
-        m_mapLineSnapshot.insert(strSnapKey, vecValues);
-        return vecValues;
+        m_mapLineSnapshot.insert(strSnapKey, lv);
+        return lv;
     };
     // 只读的两种情形：从机工位（这里改的不会下发，A7 同一条理由）；没有改参数的权限
     QString strNote;
@@ -1688,6 +1687,8 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     // exec() 的嵌套事件循环——工位在跑，onFlushed 每 100 ms 就会 setContent 重赋那个向量，引用当场悬空。
     // 真机复现过：登录成功那一刻进程直接没了（读已释放的 QString）。拷贝一份，后面全用副本
     const abi::CheckItem item = itemRef;
+    // 20260928 ZJH ⑤b P3c：同一时刻（登录框的嵌套事件循环之前）算好这一项在本件里有几个共用限值、实测范围——之后表会被下一帧换掉
+    const ItemSpread spread = itemSpread(m_pChecks->items(), item);
     // 20260915 ZJH M8-T2：第一道是权限——操作员双击会弹登录框，登上工程师/管理员当场放行，取消就什么都不发生
     if (!PermGuard::instance().require(Capability::EditParams)) return;
     const QString strStation = currentStation();
@@ -1721,6 +1722,11 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     setup.dMin = item.dMin;
     setup.dMax = item.dMax;
     setup.dValue = item.dValue;
+    setup.nShared = spread.n;              // 20260928 ZJH ⑤b P3c：逐个检测时几个共用这对限值
+    setup.strInstTag = instanceTag(item);  // 被点的是第几个
+    setup.nSetValid = spread.nValid;
+    setup.dSetLo = spread.dLo;
+    setup.dSetHi = spread.dHi;
     for (const abi::ParamSpec& spec : vecSpecs) {   // 小数位跟参数规格，写回的数才与参数表显示的一致
         if (spec.strKey == keys.strMinKey || spec.strKey == keys.strMaxKey) { setup.nDecimals = spec.nDecimals; break; }
     }
@@ -1728,16 +1734,17 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     // 下面 exec 是嵌套事件循环，工位还在跑，SpcStore 插入新序列时 QHash 扩容会让它悬空。
     // 键用打包时填的 item.strNode 原值（SPC 就是按它记的），不用上面从 strSource 推出来的那个
     if (m_pSpcStore) {
-        if (const SpcSeries* pSeries = m_pSpcStore->series({strStation, item.strNode, item.strName})) {
-            setup.vecRecent.reserve(pSeries->vecPoints.size());
-            for (const SpcPoint& pt : pSeries->vecPoints) setup.vecRecent << pt.dValue;
-            setup.nInvalid = pSeries->nInvalid;
-            if (!pSeries->vecPoints.isEmpty()) {
-                // 20260925 ZJH 时间戳是 steady_clock（foundation::nowUs，开机以来的微秒），不是墙钟——
-                // 直接格式化会是乱数。换算：现在的墙钟 − (现在 − 首件)
-                const qint64 nAgoMs = (foundation::nowUs() - pSeries->vecPoints.first().nTsUs) / 1000;
-                setup.strSince = QDateTime::currentDateTime().addMSecs(-nAgoMs).toString(QStringLiteral("HH:mm"));
-            }
+        // 20260928 ZJH ⑤b P7c（R13）：固定穴位每穴一条序列——改限按全部穴位合并试算（限值是全部穴共用的），带记录号数件
+        const SpcMerged merged = m_pSpcStore->mergedOf(strStation, item.strNode, item.strName);
+        setup.vecRecent = merged.vecValues;
+        setup.vecRecentRecords = merged.vecRecords;
+        setup.nInvalid = merged.nInvalid;
+        setup.nCavities = merged.nCavities;
+        if (!merged.vecValues.isEmpty()) {
+            // 20260925 ZJH 时间戳是 steady_clock（foundation::nowUs，开机以来的微秒），不是墙钟——
+            // 直接格式化会是乱数。换算：现在的墙钟 − (现在 − 首件)
+            const qint64 nAgoMs = (foundation::nowUs() - merged.nFirstTsUs) / 1000;
+            setup.strSince = QDateTime::currentDateTime().addMSecs(-nAgoMs).toString(QStringLiteral("HH:mm"));
         }
     }
     LimitEditDialog dlg(setup, this);

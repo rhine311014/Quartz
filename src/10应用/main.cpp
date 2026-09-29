@@ -39,6 +39,7 @@
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
+#include <QComboBox>       // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK 选下拉项
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -197,6 +198,9 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
         return false;
     }
     if (!assembler.startAll(&strStepErr)) {
+        // 20260929 ZJH ③ 修复（P0-2）：链路跟着停——启动失败时它还留着：件号源照旧每 20 ms 往已经回滚的通道池里投，
+        // 下次「启动」还会报一句误导的「链路 X 启动失败」
+        linkAsm.stop();
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
         if (pErr) *pErr = QStringLiteral("工位或相机启动失败：%1").arg(strStepErr);
@@ -273,7 +277,9 @@ int main(int argc, char* argv[]) {
     }
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
-    Logger::instance().start(logCfg, &strErr);
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：返回值原来直接丢掉。起不来照旧不拦（产线照样能跑），窗口起来后当面说（见 showFullScreen 之后）
+    const bool bLoggerOk = Logger::instance().start(logCfg, &strErr);
+    const QString strLoggerErr = bLoggerOk ? QString() : strErr;   // strErr 后面还要复用，先抄下来
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QStringLiteral("HALCON 自检失败：%1").arg(strErr));
@@ -475,7 +481,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &alarmCenter, &quartz::ui::AlarmCenter::onWatchdog);
     QObject::connect(window.spcStore(), &quartz::ui::SpcStore::violation, &alarmCenter,
                      [&alarmCenter](const quartz::ui::SpcKey& key, int nRule, quint64 nPartNo) {
-                         alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo);
+                         alarmCenter.onSpcViolation(key.strStation, key.strNode, key.strItem, nRule, nPartNo, key.nCavity);   // 20260928 ZJH ⑤b P7：带穴位
                      });
     window.setAlarmCenter(&alarmCenter);
     window.setLogSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
@@ -733,7 +739,9 @@ int main(int argc, char* argv[]) {
             }
             // 20260914 ZJH HC7：链路先起、工位后起，与 assembleAndStart 里同一个理由
             if (!linkAsm.start(pErrStart)) return false;
-            return assembler.startAll(pErrStart);
+            if (assembler.startAll(pErrStart)) return true;
+            linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+            return false;
         },
         // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
@@ -1006,6 +1014,25 @@ int main(int argc, char* argv[]) {
                 }
             });
         }
+        // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK=<文字>[,<文字>…] → 开机 9 s 起按顺序（每个隔 0.8 s）在全部顶层窗口里找第一个可见、
+        // 有一项含这段文字的下拉框，选中那一项（SPC 面板的检查项 / 穴位下拉）。与用户选下拉走同一条路（setCurrentIndex 发 currentIndexChanged）；
+        // 只在 Qt 事件层，不动真鼠标——夹具绝不碰用户的桌面。截图夹具据此截到按穴位分的 SPC 序列与各穴对比
+        const QStringList lstDevPick = qEnvironmentVariable("QUARTZ_DEV_PICK").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (qsizetype i = 0; i < lstDevPick.size(); ++i) {
+            const QString strText = lstDevPick.at(i).trimmed();
+            QTimer::singleShot(9000 + static_cast<int>(i) * 800, &window, [strText] {
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_PICK：选「%1」").arg(strText));
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QComboBox* pCombo : pTop->findChildren<QComboBox*>()) {
+                        if (!pCombo->isVisible()) continue;
+                        for (int n = 0; n < pCombo->count(); ++n) {
+                            if (pCombo->itemText(n).contains(strText)) { pCombo->setCurrentIndex(n); return; }
+                        }
+                    }
+                }
+            });
+        }
         // 20260925 ZJH B8：QUARTZ_DEV_STEP=<1..5> → 开机 10 s 后把调机态左栏切到第 N 步。导航的步骤是自绘的小块、
         // 不是按钮，QUARTZ_DEV_CLICK 点不到；走的是与用户点那一步同一条路（选中 + 发 stepChanged）。
         // 10 s：排在 QUARTZ_DEV_CLICK（7 s 起）之后，夹具可以先点「启动」让工位跑出几条记录
@@ -1042,6 +1069,17 @@ int main(int argc, char* argv[]) {
         if (!pDef) return;
         quartz::ui::CalibWizard dlg(strStation, window.currentFrame(strStation), pDef->strCalibration, &window);
         if (dlg.exec() != QDialog::Accepted) return;
+        // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
+        // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定
+        // （试跑按文件修改时间重装），已跑完的那一批全是旧标定——都不能再拿来「按图集」定限。
+        // 处置同换型（P3 复查 R11）：本工位的批次还在跑就置作废标记并取消；这个工位的图集统计（总表 + 设置窗口判定页）清掉
+        if (batchRunner.busy() && batchRunner.station() == strStation) {
+            bBatchStale = true;
+            batchRunner.cancel();
+            QZ_LOGI("main", QStringLiteral("工位「%1」重新标定时图集批次还在跑：已取消，这一批的统计作废").arg(strStation));
+        }
+        window.setImageSetStats(strStation, {});
+        setup.dropImageSetStats(strStation);
         QString strErr;
         if (!solution.setStationCalibration(strStation, dlg.savedRelativePath(), &strErr)) {
             QZ_LOGW("main", QStringLiteral("标定路径写不进方案：%1").arg(strErr));
@@ -1104,7 +1142,9 @@ int main(int argc, char* argv[]) {
         // 正是将来会咬人的那类东西（架构线 09-14 指出，本处照它改）
         [&assembler, &linkAsm](QString* pErrStart) {
             if (!linkAsm.start(pErrStart)) return false;
-            return assembler.startAll(pErrStart);
+            if (assembler.startAll(pErrStart)) return true;
+            linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+            return false;
         });
     // 20260922 ZJH **从机不给换型入口**（配方层 P4；架构设计 §8.2 的既有裁定：
     // 「运行画面与换型：主机**有**、从机**无，只有诊断页**」）。
@@ -1354,6 +1394,19 @@ int main(int argc, char* argv[]) {
         // 正好破坏本窗口存在的前提（无边框 + 全屏**盖住任务栏**，产线 HMI 的标准姿态，见上一段注释）。
         // 这里要挡的是"被布局撑得比屏幕还大"，不是"占满工作区"，所以比的是整块屏幕
         window.setMaximumSize(pScreen->geometry().size());
+    }
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：日志 / 审计落不了盘要当面说——原来 Logger::start 的返回值直接丢掉，审计文件打不开也只是
+    // 之后每条审计静默丢弃。不拦启动（产线照样能跑），也不用模态框（无人值守自启时会把启动卡在事件循环之前），弹非模态提示
+    if (!bLoggerOk || !Logger::instance().auditHealthy()) {
+        const QString strWhy = !bLoggerOk
+                                   ? QStringLiteral("日志没有启动（%1）：本次运行不留日志与审计。").arg(strLoggerErr)
+                                   : QStringLiteral("审计文件 %1 写不进去（目录不可写、磁盘满或被别的程序占用）：本次操作可能不留审计。")
+                                         .arg(Paths::logs() + QStringLiteral("/audit.log"));
+        auto* pBox = new QMessageBox(QMessageBox::Warning, QStringLiteral("Quartz"),
+                                     strWhy + QStringLiteral("\n\n审计恢复之前「试跑真发」打不开。"), QMessageBox::Ok, &window);
+        pBox->setAttribute(Qt::WA_DeleteOnClose);
+        pBox->setModal(false);
+        pBox->show();
     }
     // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
     if (quartz::ui::FirstRunGuide::shouldShow()) {

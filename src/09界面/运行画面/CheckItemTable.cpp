@@ -133,6 +133,8 @@ void CheckItemTable::rebuild() {
         }
         setCell(i, 0, row.strIndex, brushBg);
         setCell(i, 1, row.strName, brushBg);
+        // 20260928 ZJH ⑤b P3b：引擎给没跑成的个补的 NaN 项，提示里补一句这一个为什么没量（「#3 宽度：量不到边对」）
+        if (!row.strTip.isEmpty()) m_pTable->item(i, 1)->setToolTip(row.strName + QStringLiteral("：") + row.strTip);
         setCell(i, 2, row.strValue, brushBg);
         setCell(i, 3, row.strRange, brushBg);
         setCell(i, 4, row.strVerdict, brushBg);

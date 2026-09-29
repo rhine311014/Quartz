@@ -12,6 +12,7 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QThread>
+#include <limits>   // 20260928 ZJH ⑤b：占位 NaN
 
 using namespace quartz::app;
 
@@ -111,7 +112,8 @@ TEST_CASE("导出 ③: 没有库、日期反了如实报错") {
 }
 
 // 20260928 ZJH ④：导出末尾加「不适用的节点」列（哪一项这一件没检、为什么）；没补过这一列的老库照样能导（缺列按空）
-TEST_CASE("④ 导出: 末尾加「不适用的节点」列；老库缺这一列照样导") {
+// 20260928 ZJH ⑤b R6：列名改「跳过的节点」（这一列从此还装「没有可测」）
+TEST_CASE("④ 导出: 末尾加「跳过的节点」列；老库缺这一列照样导") {
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());
     const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
@@ -143,7 +145,7 @@ TEST_CASE("④ 导出: 末尾加「不适用的节点」列；老库缺这一列
     f.close();
     const QStringList lstLines = strText.split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
     REQUIRE(lstLines.size() == 2);
-    CHECK(lstLines[0].endsWith(QStringLiteral("没通过的节点,不适用的节点")));   // 追加在末尾，老列的位置不动
+    CHECK(lstLines[0].endsWith(QStringLiteral("没通过的节点,跳过的节点")));   // 追加在末尾，老列的位置不动
     CHECK(lstLines[1].contains(QStringLiteral("乙:不适用：条件「反面门」没放行（读到「正面」）")));
     // 老库：没有 skips 列（① 那一版写的、本版写库线程还没开过它）——只读导出不补列，缺列按空，列数不变
     const QString strOld = tmp.path() + QStringLiteral("/old.sqlite");
@@ -172,6 +174,57 @@ TEST_CASE("④ 导出: 末尾加「不适用的节点」列；老库缺这一列
     REQUIRE(fo.open(QIODevice::ReadOnly));
     const QStringList lstOld = QString::fromUtf8(fo.readAll()).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
     REQUIRE(lstOld.size() == 2);
-    CHECK(lstOld[0].endsWith(QStringLiteral("不适用的节点")));
+    CHECK(lstOld[0].endsWith(QStringLiteral("跳过的节点")));
     CHECK(lstOld[1].count(QLatin1Char(',')) == lstOld[0].count(QLatin1Char(',')));   // 列数与表头一致（缺列按空）
+}
+
+// 20260928 ZJH ⑤b R13：逐个检测的检查项带序号前缀——变长「#3 」、穴位「1 号穴 」；引擎补的占位项带原因；「没有可测」进「跳过的节点」
+TEST_CASE("⑤b 导出: 检查项前缀 #k / k 号穴、占位项带原因；跳过的节点连「没有可测」") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    {
+        RecordStore::Config cfg;
+        cfg.strDbPath = strDb;
+        cfg.nRecordDays = 0;
+        RecordStore store(cfg);
+        REQUIRE(store.start());
+        RunRow r = rowOf(QStringLiteral("工位1"), 1, false, msOf(2026, 9, 28, 20));
+        quartz::abi::CheckItem itPlain;            // 不是逐个的：不加前缀
+        itPlain.strName = QStringLiteral("直径");
+        itPlain.dValue = 12.5;
+        itPlain.bOk = true;
+        quartz::abi::CheckItem itInst = itPlain;   // 变长逐个的第 3 个
+        itInst.strName = QStringLiteral("宽度");
+        itInst.nInstance = 2;
+        quartz::abi::CheckItem itHole = itInst;    // 穴位的第 1 个、没跑成补的占位
+        itHole.nInstance = 0;
+        itHole.bCavity = true;
+        itHole.dValue = std::numeric_limits<double>::quiet_NaN();
+        itHole.bOk = false;
+        itHole.strNote = QStringLiteral("超时（工位截止时间已过）");
+        r.items = {itPlain, itInst, itHole};
+        quartz::vision::NodeBrief nb;
+        nb.strNode = QStringLiteral("卡尺");
+        nb.status = quartz::abi::ToolStatus::Skipped;
+        nb.skipReason = quartz::vision::SkipReason::NoInstance;
+        nb.bOk = true;
+        nb.strError = QStringLiteral("没有可测：「形状匹配」一个都没找到");
+        r.nodes = {nb};
+        REQUIRE(store.submit(RecordOp::insert(r)));
+        store.stop();
+    }
+    const QString strCsv = tmp.path() + QStringLiteral("/out.csv");
+    QString strErr;
+    int nRows = 0;
+    REQUIRE_MESSAGE(exportRecordsCsv(strDb, QDate(2026, 9, 28), QDate(2026, 9, 28), QString(), strCsv, &strErr, &nRows), strErr.toStdString());
+    CHECK(nRows == 1);
+    QFile f(strCsv);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QStringList lstLines = QString::fromUtf8(f.readAll()).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+    f.close();
+    REQUIRE(lstLines.size() == 2);
+    // 检查项一格：不是逐个的照旧、逐个的带前缀、占位项在判定后面带原因（整格钉死，前缀位置与分隔都在里头）
+    CHECK(lstLines[1].contains(QStringLiteral(",直径=12.5 OK; #3 宽度=12.5 OK; 1 号穴 宽度=— NG · 超时（工位截止时间已过）,")));
+    CHECK(lstLines[1].endsWith(QStringLiteral(",卡尺:没有可测：「形状匹配」一个都没找到")));   // 跳过的节点（末列）
 }

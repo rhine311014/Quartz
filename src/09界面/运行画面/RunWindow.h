@@ -33,6 +33,7 @@
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
+#include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "TopBar.h"
@@ -516,7 +517,7 @@ private:
     // 20260925 ZJH P3 复查 R8：bKeepMeasured = 别处改了参数引起的重建——限值取方案现值，产线实测沿用开表时的快照
     // （SPC 一改限就清零，重新取就只剩一两件，开着的表不该跟着缩）
     void refreshLimitSheet(bool bKeepMeasured = false);
-    QHash<QString, QVector<double>> m_mapLineSnapshot;   // 20260925 ZJH P3 复查 R8：「工位|节点|检查项」→ 开表时的产线逐件值
+    QHash<QString, LineValues> m_mapLineSnapshot;   // 20260928 ZJH ⑤b P7c：值 + 记录号 + 穴位数   // 20260925 ZJH P3 复查 R8：「工位|节点|检查项」→ 开表时的产线逐件值
     // 20260925 ZJH B8：接管了编辑器的调机态里，右栏下半摆谁——第 ②「取图」、第 ④「判定」步摆这一步自己的面板
     // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到
     void placeSetupRightColumn();

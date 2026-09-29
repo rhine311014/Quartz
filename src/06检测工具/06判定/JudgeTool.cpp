@@ -15,6 +15,19 @@ abi::FieldDesc field(const char* szName, const char* szDisplay, int nType, bool 
 // 20260903 ZJH 取一个「节点.字段」的数值；缺键或非数值返回 NaN 并把键名记进 lstMissing
 // 20260928 ZJH ⑤a：**多值不取第一个**——一图多件时「匹配.scores」有 N 个值，原先静默拿第 1 个（缺省按分数排 = 最好的那个）去比，
 // 其余几个从来没判过。现在返回 NaN（规则判不合格）并把「键（本件 N 个）」记进 lstMulti，单独成句、状态报配置错；一个值的列表照常（单值即 N=1）
+// 20260928 ZJH ⑤b P5a（R9）：「节点.字段」是逐个检测写回的列表时，哪几位这一轮没跑——同节点 oks 与它等长、该位是无效占位
+//（空穴 / 只跑第 k 个时的其余个）。不是逐个的列表（匹配自己的 scores 等，没有 oks 或长度对不上）返回空 = 一个都不跳
+QVector<bool> unrunMaskOf(const abi::ResultTable& table, const QString& strKey, qsizetype nLen) {
+    const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 按最后一个点切节点名（节点名可以带点）
+    if (nDot <= 0) return {};
+    const QVariantList lstOks = table.scalar(abi::ResultTable::keyOf(strKey.left(nDot), QLatin1String(abi::kFieldOks)));
+    if (lstOks.size() != nLen) return {};
+    QVector<bool> vec;
+    vec.reserve(nLen);
+    for (const QVariant& v : lstOks) vec << !v.isValid();
+    return vec;
+}
+
 double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringList& lstMissing, QStringList& lstMulti) {
     if (!table.hasScalar(strKey)) { lstMissing << strKey; return std::numeric_limits<double>::quiet_NaN(); }
     const QVariantList lst = table.scalar(strKey);
@@ -34,17 +47,17 @@ double scalarOf(const abi::ResultTable& table, const QString& strKey, QStringLis
 //   · all：值 = **最差的那个元素**——不限的一侧（±1e9 缺省）不参与比较；超限的取超出最多的，都在限内取离限最近的；两侧都不限取最大。
 //     这样「检查项通过 = 值在限内」恒成立；
 //   · min / max：取最小 / 最大。
+// 20260928 ZJH ⑤b P5a（R9）：vecSkip[i] 为真的那一个这一轮没跑（逐个检测的空穴 / 只跑第 k 个时的其余个）——不参与、不算没量到；
+//   空穴的 NG 由源那一行报（裁定 1）。原因里的「N 个里第 k 个」照原列表的长度与下标（Ruling ⑤b-ag：对得上序号 / 穴位号）
 // *pWhy：判不合格时给人看的原因（空 = 没有要额外说的）
-double aggregateRule(const QVariantList& lst, const QString& strAgg, const std::function<double(double)>& fnApply, double dMin, double dMax,
-                     const QString& strRef, QString* pWhy) {
+double aggregateRule(const QVariantList& lst, const QVector<bool>& vecSkip, const QString& strAgg, const std::function<double(double)>& fnApply,
+                     double dMin, double dMax, const QString& strRef, QString* pWhy) {
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
-    if (lst.isEmpty()) {
-        *pWhy = QStringLiteral("「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项").arg(strRef);
-        return dNaN;
-    }
-    QVector<double> vecVal;
+    QVector<double> vecVal;   // 参与的值
+    QVector<int> vecIdx;      // 它们在原列表里的下标（报原因用）
     vecVal.reserve(lst.size());
     for (int i = 0; i < lst.size(); ++i) {
+        if (i < vecSkip.size() && vecSkip[i]) continue;   // 这一轮没跑的个：不参与
         const QVariant& v = lst.at(i);
         bool bOk = false;
         const double d = (v.typeId() == QMetaType::QString) ? dNaN : v.toDouble(&bOk);   // 文字不当数（toDouble 会静默得 0）
@@ -55,6 +68,11 @@ double aggregateRule(const QVariantList& lst, const QString& strAgg, const std::
             return dNaN;
         }
         vecVal.push_back(dV);
+        vecIdx.push_back(i);
+    }
+    if (vecVal.isEmpty()) {   // 一个值都没有（空列表，或全是这一轮没跑的个）
+        *pWhy = QStringLiteral("「%1」这一件一个值都没有（没找到 / 没量到）——「一个都没有才合格」的缺陷请用那个节点自带的判定项").arg(strRef);
+        return dNaN;
     }
     // 挑出代表这一件的那个元素（下标），三种取法共用下面一段「超限就点名第几个」
     const bool bLoBounded = dMin > -1e9, bHiBounded = dMax < 1e9;
@@ -76,7 +94,7 @@ double aggregateRule(const QVariantList& lst, const QString& strAgg, const std::
     }
     const double dWorst = vecVal[nWorst];
     if (!abi::CheckItem::inRange(dWorst, dMin, dMax)) {
-        const QString strN = QString::number(vecVal.size()), strI = QString::number(nWorst + 1), strV = QString::number(dWorst, 'g', 6);
+        const QString strN = QString::number(lst.size()), strI = QString::number(vecIdx[nWorst] + 1), strV = QString::number(dWorst, 'g', 6);   // 20260928 ZJH ⑤b P5a：原列表的长度与序号
         *pWhy = dWorst > dMax ? QStringLiteral("「%1」%2 个里第 %3 个 %4，超上限 %5").arg(strRef, strN, strI, strV, QString::number(dMax, 'g', 6))
                               : QStringLiteral("「%1」%2 个里第 %3 个 %4，低于下限 %5").arg(strRef, strN, strI, strV, QString::number(dMin, 'g', 6));
     }
@@ -115,11 +133,26 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
     // 显式配置了却一项都没参与（点名的节点这一件全都不适用）→ 判不合格——没得判就说没得判，不能静默放行
     int nConfigured = 0, nParticipated = 0;
     const bool bExplicitNodes = !m_params.useNodes().isEmpty();
+    // 20260928 ZJH ⑤b R6：不参与的原因有两种——条件没放行（branch 标记）、逐个检测的源这一件一个都没有（noinstance 标记，区内「没有可测」）。
+    // 「没有可判的项」的文案按它分：后者点名源（Ruling ⑤b-f）
+    QStringList lstNoInstSrc;    // 这一件「没有可测」的逐个检测源（去重、按出现顺序）
+    bool bBranchSkip = false;    // 有没有按「条件没放行」不参与的
+    const auto noteSkip = [&table, &lstNoInstSrc, &bBranchSkip](const QString& strNode) {
+        const QString strSrc = abi::noInstanceSourceOf(table, strNode);
+        if (strSrc.isEmpty()) {   // branch 标记
+            bBranchSkip = true;
+            return;
+        }
+        if (!lstNoInstSrc.contains(strSrc)) lstNoInstSrc << strSrc;
+    };
     for (const QString& strNode : lstNodes) {
         if (bExplicitNodes) ++nConfigured;
         // 20260927 ZJH ④：不适用（条件没放行，引擎写了 branch 标记）的节点不参与：不算失败、不进缺字段。
         // **停用的节点不在此列**（Ruling ④-c）：点名的停用节点照旧当不通过——放宽会让「停用被点名的节点」绕开 J1
-        if (abi::isBranchSkipped(table, strNode)) continue;
+        if (abi::isBranchSkipped(table, strNode)) {
+            noteSkip(strNode);
+            continue;
+        }
         ++nParticipated;
         const QString strKey = abi::ResultTable::keyOf(strNode, QLatin1String(abi::kFieldOk));
         if (!table.hasScalar(strKey)) { bAll = false; lstMissing << strKey; continue; }   // 点名的节点没跑/没 ok：当不通过
@@ -127,10 +160,13 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
         if (lst.isEmpty() || !lst.first().toBool()) bAll = false;
     }
     // 20260927 ZJH ④：规则的一侧读的节点不适用、或读的是某条没参与的规则的值（ruleNValue 为空列表）→ 这条规则不参与
-    const auto fnSideSkipped = [&table](const QString& strRef) {
+    const auto fnSideSkipped = [&table, &noteSkip](const QString& strRef) {
         const int nDot = strRef.lastIndexOf(QLatin1Char('.'));
         if (nDot <= 0) return false;   // 不是「节点.字段」：交给 scalarOf 照旧报缺字段
-        if (abi::isBranchSkipped(table, strRef.left(nDot))) return true;
+        if (abi::isBranchSkipped(table, strRef.left(nDot))) {
+            noteSkip(strRef.left(nDot));   // 20260928 ZJH ⑤b：记下是哪种不参与
+            return true;
+        }
         const QString strField = strRef.mid(nDot + 1);
         // 只认判定规则值：别的字段是空列表（一个斑点都没找到）照旧读成 NaN 判不合格——那是真没量到，不能当不参与放过去
         if (strField.startsWith(QLatin1String("rule")) && strField.endsWith(QLatin1String("Value")) && table.hasScalar(strRef)) {
@@ -165,7 +201,9 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
             lstMissing << r.strLeft;                                                                     // 多值取法：左字段缺键照旧是缺字段
         } else {
             QString strWhy;
-            dValue = aggregateRule(table.scalar(r.strLeft), r.strAgg, fnApply, r.dMin, r.dMax, r.strLeft, &strWhy);
+            const QVariantList lstLeft = table.scalar(r.strLeft);
+            // 20260928 ZJH ⑤b P5a：逐个检测写回的列表跳过这一轮没跑的个（空穴的 NG 只由源那一行报）
+            dValue = aggregateRule(lstLeft, unrunMaskOf(table, r.strLeft, lstLeft.size()), r.strAgg, fnApply, r.dMin, r.dMax, r.strLeft, &strWhy);
             if (!strWhy.isEmpty()) lstAggWhy << QStringLiteral("规则%1「%2」：%3").arg(i + 1).arg(strItemName, strWhy);
         }
         abi::CheckItem item;
@@ -193,7 +231,21 @@ abi::ToolStatus JudgeTool::run(abi::ToolContext& ctx) {
         const QString strAgg = lstAggWhy.join(QStringLiteral("；"));
         ctx.strError = ctx.strError.isEmpty() ? strAgg : ctx.strError + QStringLiteral("；") + strAgg;
     }
-    if (bNothingToJudge) ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
+    if (bNothingToJudge) {
+        if (!lstNoInstSrc.isEmpty() && !bBranchSkip) {
+            // 20260928 ZJH ⑤b（Ruling ⑤b-f）：只因逐个检测的源一个都没有而无项可判。源自己已 NG（没找到 = 不通过、没跑成没写 ok）时
+            // 不另写原因——一个根因一行红；源放行了空盘（个数下限 0）时点名源，判 NG（要放行得给判定加一条能判的项）
+            bool bSourceNg = false;
+            for (const QString& strSrc : lstNoInstSrc) {
+                const QVariantList lstOk = table.scalar(abi::ResultTable::keyOf(strSrc, QLatin1String(abi::kFieldOk)));
+                if (lstOk.isEmpty() || !lstOk.first().toBool()) bSourceNg = true;
+            }
+            ctx.strError = bSourceNg ? QString()
+                                     : QStringLiteral("逐个检测的「%1」一个都没找到，没有可判的项").arg(lstNoInstSrc.join(QStringLiteral("」「")));
+        } else {
+            ctx.strError = QStringLiteral("点名的节点这一件都不适用（条件没放行），没有可判的项");
+        }
+    }
     // 20260928 ZJH ⑤a：读到多值是**配置错**（多值字段接到了只收一个值的规则上）——报 ConfigError，现场一眼看出是配置而不是件的问题。
     // 按本件个数判：同一个错接，一个值的帧能过、多件的帧失败，文案点名本件几个，免得被当成偶发
     if (!lstMulti.isEmpty()) return abi::ToolStatus::ConfigError;

@@ -204,6 +204,7 @@ TEST_CASE("FlowEngine: 失败不中断后续；停止短路记 Aborted；截止�
         CHECK_FALSE(rep.bOk);
         REQUIRE(rep.nodes.size() == 1);
         CHECK(rep.nodes[0].status == ToolStatus::Aborted);
+        CHECK(rep.nodes[0].strErr == QStringLiteral("已中止（停机）"));        // 20260928 ZJH ⑤b P8：给人看的原因写中文（原来是 "stop requested"）
         CHECK_FALSE(table.hasScalar("a.index"));                              // 一个节点都没跑
     }
     {
@@ -215,7 +216,10 @@ TEST_CASE("FlowEngine: 失败不中断后续；停止短路记 Aborted；截止�
         CHECK_FALSE(rep.bOk);
         CHECK_FALSE(rep.bAborted);
         REQUIRE(rep.nodes.size() == 3);
-        for (const NodeReport& nr : rep.nodes) CHECK(nr.status == ToolStatus::Timeout);
+        for (const NodeReport& nr : rep.nodes) {
+            CHECK(nr.status == ToolStatus::Timeout);
+            CHECK(nr.strErr == QStringLiteral("超时（工位截止时间已过）"));   // 20260928 ZJH ⑤b P8：与逐个的合并原因同一句（原来是 "deadline passed"）
+        }
     }
 }
 

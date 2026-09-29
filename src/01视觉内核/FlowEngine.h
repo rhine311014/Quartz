@@ -2,6 +2,7 @@
 #include "Flow.h"
 #include "ITool.h"
 #include "LogThrottle.h"
+#include "NodeRefs.h"     // 20260928 ZJH ⑤b：FlowInstance::refTargets 的元素类型 NodeRefHit
 #include "RunContext.h"
 #include "SkipReason.h"   // 20260927 ZJH ④：NodeReport 带跳过原因
 #include "ToolRegistry.h"
@@ -24,12 +25,36 @@ struct NodeReport {
     QString         strErr;
     // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（其余状态恒为 None）。**尾部追加**，既有字段顺序不动
     SkipReason      skipReason = SkipReason::None;
+    // 20260928 ZJH ⑤b P3a：逐个检测的个数——区内节点 = 这一件逐个跑了几个；源 = 这一件找到几个；-1 = 不是逐个的。
+    // 画布卡片「6 个 · 72.0 ms」、源徽标「逐个 ×6」用。**尾部追加**（宿主内部结构，不跨 DLL）
+    int             nInstances = -1;
+    // 20260928 ZJH ⑤b P5a（R9）：逐个检测的源这一件是固定穴位模式（出了 cavityFilled）——源与区内节点置真，界面「第几个」写成「k 号穴」。**尾部追加**
+    bool            bCavity = false;
 };
 struct RunReport {
     bool                bOk = false;
     bool                bAborted = false;
     qint64              nTotalUs = 0;
     QVector<NodeReport> nodes;
+    // 20260928 ZJH ⑤b P4（R14）：这一轮真的只跑了区内第几个（0 起）；-1 = 没有（整条跑、单跑全部个、请求的个数越界退回全跑）。
+    // 界面据此写「（只跑了 #3）」——照请求说话会在退回全跑时说假话。**尾部追加**（宿主内部结构，不跨 DLL）
+    int                 nOnlyInstance = -1;
+    // 20260928 ZJH ⑤b P6（R11）：试跑要求时（InstanceRunOpts::bRecordInputBases）记下每个真跑了的节点看到的输入基准（位姿六元组，
+    // abi::homToTuple）。穴位示教按 inv(它) 把当前图上找到的位置反投影回参考系；逐个跑的个不记（源不在区里）。产线不记。**尾部追加**
+    QHash<QString, QVariantList> inputBases;
+};
+
+// 20260928 ZJH ⑤b P4（设计 docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md 修订 v2 R14）：试跑的逐个选项。
+// 产线（StationRunner / 无头）不传，行为逐字不变
+struct InstanceRunOpts {
+    // 单跑的目标在逐个检测区里时只跑第几个（0 起）：节点设置窗口「看 #3」时的改参自动单跑，调一个参数不必等 N 个都跑完。
+    // 其余个记跳过（沿用上次）、不拷表不调节点体；-1 = 全部；越界（源这一轮个数变少）退回全部（Ruling ⑤b-af）；整条跑 / 运行到此不看它
+    int nOnly = -1;
+    // 区内每一个跑完（隔离表还在）回调一次：第几个（0 起）、这一个的隔离表、这一个跑了的区内节点。
+    // 逐个的图（区内几何校正的输出等）不写回主表，试跑执行器靠它收下来给界面看（R14）；回调里不许改表
+    std::function<void(int nInst, const abi::ResultTable& ti, const QStringList& lstRan)> fnInstanceDone;
+    // 20260928 ZJH ⑤b P6（R11）：记下各节点看到的输入基准（RunReport::inputBases），穴位示教要用；产线不开
+    bool bRecordInputBases = false;
 };
 
 // 20260903 ZJH 实例化后的流程：算子有状态（模板、缓存），一个工位线程独占一份；flow 是实例化时的参数快照
@@ -46,6 +71,9 @@ struct FlowInstance {
     // 汇合检查用它：走了的节点读了不适用节点的数据就报配置错。instantiate 与 applyParams **两处都重算**——只在建实例时算，
     // 热改参数（把汇合节点的输入图改回图像源、切位置修正的来源模式）之后会拿旧引用误报或漏报（三路评审的 BLOCKER）
     QHash<QString, QStringList> refs;
+    // 20260928 ZJH ⑤b 逐个检测：每个节点的参数此刻引用了哪些「节点[.字段]」（NodeRefs::referencedTargets，带槽位与字段）。
+    // 逐个检测区要分「读的是源的逐个字段还是节点级字段」「读的是不是图」；与 refs 同一口径、同两处重算（instantiate / applyParams）
+    QHash<QString, QVector<NodeRefHit>> refTargets;
     // 20260928 ZJH ④ 终审复查 R1（Ruling ④-p）：输出节点（PLC 写 / 发送结果）的**严格支配点**（每条从起点来的路都经过的节点，不含自己）。
     // 它们前驱全不适用时（落空、J3、条件源失败：各支全关），只要没有哪个支配它的节点不适用 / 是关着的门，就照跑——
     // 那是汇合在所有分支之后的输出，本件的 NG 要经它送出去，不能让 PLC 握手丢；被某个关着的门支配 = 分支里的输出，照旧不适用。
@@ -84,8 +112,16 @@ public:
     //   · J1 停用的判定写 ok=false；J3 最后一个判定处理完仍没有一个判定真跑、且此前没别的 NG → 在最后一个不适用的判定上写 ok=false；
     //     同源条件一组都按值没放行（落空）、源节点正常、此前没别的 NG、且没全勾「落空也算合格」→ 在最后求值的那个条件上写 ok=false；
     //   · 单跑不算分支，只从上一轮表里的 branch 标记播种；目标不适用就记「不适用」并收尾（不强制执行，R4）
+    // 20260928 ZJH ⑤b 逐个检测（设计 docs/superpowers/specs/2026-09-28-quartz-per-instance-inspection-design.md 修订 v2 R2–R7 / R14）：
+    //   · 每轮开头按 inst.flow 现算逐个检测区（没有开「逐个检测」的匹配就不算）；执行顺序改走区收缩后的拓扑序（没有合法区时与 order 逐字相同）；
+    //   · 源找到 N 个：区内节点对每一个各跑一遍——结果表用隔离的副本（先删掉区内节点的键、写上源的第 i 个视图），基准表里发出者是源的条目换成第 i 个的位姿；
+    //     跑完按声明合并写回主表（标量成逐个列表、ok 单值 + oks……见 InstanceRun.h），每个区内节点只出一条合并的报告；
+    //   · 源没跑成 / 一个都没找到：区内节点记跳过（没有可测），写 skipped={"noinstance", 源}；区不合法：不展开、源跑成了也记配置错；
+    //   · 单跑的目标在区里：只重跑区内它的祖先 + 它；运行到此落在区里：每一个跑到它为止
+    //   · 20260928 ZJH P4：instOpts 见 InstanceRunOpts（只跑第 k 个、每一个跑完的回调）；产线不传
     static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
-                         const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {});
+                         const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {},
+                         const InstanceRunOpts& instOpts = InstanceRunOpts());
     // 20260903 ZJH 热更新入口：按该算子的 ParamSpec 校验修正后 applyParams，并把修正后的值写回 inst.flow 的快照；两轮之间调
     static bool applyParams(FlowInstance& inst, const QString& strNode, const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
 };

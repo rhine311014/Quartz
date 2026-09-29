@@ -36,8 +36,15 @@ void ProfileChart::setThreshold(double dThreshold) {
     update();
 }
 
+void ProfileChart::setInstance(int nInst, bool bCavity) {
+    m_nInst = nInst;   // 20260928 ZJH ⑤b P4：只影响顶部那行字
+    m_bInstCavity = bCavity;   // 20260928 ZJH ⑤b P5a
+    update();
+}
+
 void ProfileChart::clear() {
     m_vecProfile.clear(); m_vecEdgePos.clear(); m_vecEdgeAmp.clear();
+    m_nInst = -1;   // 20260928 ZJH ⑤b P4：没有曲线也就说不上第几个的
     update();
 }
 
@@ -123,8 +130,7 @@ void ProfileChart::paintEvent(QPaintEvent*) {
     // ---- 顶部一行字 ----
     p.setPen(t.colorText);
     p.drawText(QRect(r.left(), 2, r.width(), kTop - 4), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("阈值 %1 · %2 / %3 个候选过阈值 · 拖红线改阈值")
-                   .arg(QString::number(m_dThreshold, 'g', 4)).arg(passingCandidates(m_vecEdgeAmp, m_dThreshold)).arg(m_vecEdgeAmp.size()));
+               profileHeaderText(m_dThreshold, passingCandidates(m_vecEdgeAmp, m_dThreshold), static_cast<int>(m_vecEdgeAmp.size()), m_nInst, m_bInstCavity));   // 20260928 ZJH ⑤b P4：逐个的加「幅值曲线 · #k」（P5a：穴位「k 号穴」）
 }
 
 void ProfileChart::mousePressEvent(QMouseEvent* pEvent) {

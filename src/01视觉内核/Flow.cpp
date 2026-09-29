@@ -107,6 +107,20 @@ QStringList Flow::predecessors(const QString& strName) const {
     return lst;
 }
 
+QSet<QString> Flow::ancestorsOf(const QString& strName) const {
+    QSet<QString> setSeen;          // 已收进来的上游
+    QStringList lstTodo{strName};   // 待往回走的节点
+    while (!lstTodo.isEmpty()) {
+        const QString strCur = lstTodo.takeLast();
+        for (const FlowEdge& e : edges) {
+            if (e.strTo != strCur || setSeen.contains(e.strFrom) || e.strFrom == strName) continue;   // 成环时不把自己收进来
+            setSeen.insert(e.strFrom);
+            lstTodo << e.strFrom;
+        }
+    }
+    return setSeen;
+}
+
 bool Flow::validate(const Flow& flow, const ToolRegistry* pRegistry, QString* pErr) {
     QSet<QString> setNames;
     for (const FlowNode& n : flow.nodes) {

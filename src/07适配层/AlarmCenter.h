@@ -65,7 +65,8 @@ public slots:
     // 20260915 ZJH AlarmBridge::watchdogAlarm 同签名；nState 非 0 = 静默
     void onWatchdog(const QString& strWorker, int nState, qint64 nSilentMs);
     // 20260915 ZJH SPC 违规。不直接收 SpcKey（那是 09界面/统计 的类型，适配层不该反向依赖），组合根拆成三段字符串
-    void onSpcViolation(const QString& strStation, const QString& strNode, const QString& strItem, int nRule, quint64 nPartNo);
+    // 20260928 ZJH ⑤b P7（R13）：nCavity ≥ 0 = 分穴的序列（0 起），来源末尾加「/3 号穴」——报警按来源 + 文字去重，各穴各记一条
+    void onSpcViolation(const QString& strStation, const QString& strNode, const QString& strItem, int nRule, quint64 nPartNo, int nCavity = -1);
 
 signals:
     void raised(const quartz::ui::AlarmRecord& rec);   // 新增了一条（去重命中的不发）

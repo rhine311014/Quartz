@@ -88,4 +88,12 @@ QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi:
 // 两处共用这一条判据（输出页是 QWidget，测试进程只起 QCoreApplication 建不了它，判据放这里才有用例守着）
 bool listedOnResultPages(const abi::FieldDesc& fd);
 
+// 20260928 ZJH ⑤b R8：结果页与输出页看一个节点的输出——按「区外读者」看（与体检、拾取器同一个 readerFieldsOf；读者名空 = 不在任何区里）。
+// 节点在合法的逐个检测区里 → 标量字段是多值·逐个（显示名带「（逐个）」），另多一行「通过（逐个）」；不在区里 / 源自己 → 原声明。
+// pstrRegion 非空时带回它所在区的源名（空 = 不在区里），输出页据此整页置灰（裁定 2：对外只要工位总结论）
+QVector<abi::FieldDesc> outsideViewFields(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNode,
+                                          QString* pstrRegion = nullptr);
+// 20260928 ZJH ⑤b：输出页整页置灰时提示行与悬停写的那句话（输出页是 QWidget 建不了，文字放这里让用例守着）
+QString instanceOutputNote(const QString& strRegion);
+
 }

@@ -121,7 +121,14 @@ AuditFileSink::AuditFileSink(const QString& strDir) {
     QDir().mkpath(strDir);
     m_file.setFileName(strDir + QStringLiteral("/audit.log"));
     // 20260902 ZJH 审计文件打不开就无法落审计条目，但不能因日志问题导致业务崩溃，故忽略打开失败
-    (void)m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：照旧不拦业务，但记下「不健康」——原来 (void) 掉之后每条审计静默丢弃，没有任何地方看得出来
+    (void)reopen();
+}
+
+bool AuditFileSink::reopen() {
+    const bool bOk = m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    m_bHealthy.store(bOk, std::memory_order_relaxed);
+    return bOk;
 }
 
 AuditFileSink::~AuditFileSink() {
@@ -129,12 +136,36 @@ AuditFileSink::~AuditFileSink() {
 }
 
 void AuditFileSink::write(const LogEntry& e, const QString& strLine) {
-    if (!e.bAudit || !m_file.isOpen()) return;
+    if (!e.bAudit) return;
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：没开着就当场重开（照 RotatingFileSink：目录被删 / 文件被占过后恢复了就自己接上）；
+    // 还是打不开就丢这一条并计数（写线程里绝不能记日志：会自激）
+    if (!m_file.isOpen() && !reopen()) {
+        m_nLost.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     m_file.write(strLine.toUtf8());
     m_file.write("\n", 1);
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：每条都冲到系统——审计条目少而要紧（进程崩了，缓冲里的审计就没了）；
+    // 冲不下去（磁盘满、句柄失效）算这一条丢了、标不健康，关掉让下一条重开
+    if (!m_file.flush()) {
+        m_nLost.fetch_add(1, std::memory_order_relaxed);
+        m_bHealthy.store(false, std::memory_order_relaxed);
+        m_file.close();
+    }
 }
 
-void AuditFileSink::flush() { if (m_file.isOpen()) m_file.flush(); }
+void AuditFileSink::flush() {
+    // 20260929 ZJH ③ 修复（TRIAL-PA-2）：没开着就借这次冲刷重开一次（Logger::flush 在写线程上调到这里）——原因排除之后不必等下一条审计
+    // 才恢复；试跑真发打开前就靠这一下现核审计落得了盘
+    if (!m_file.isOpen()) {
+        (void)reopen();
+        return;
+    }
+    if (!m_file.flush()) {
+        m_bHealthy.store(false, std::memory_order_relaxed);
+        m_file.close();
+    }
+}
 
 // ---------- Logger ----------
 Logger& Logger::instance() {
@@ -226,6 +257,17 @@ void Logger::audit(const QString& strUser, const QString& strWhat, const QString
 }
 
 void Logger::setMinLevel(LogLevel level) { m_nMinLevel.store(static_cast<int>(level)); }
+
+bool Logger::auditHealthy() const {
+    if (!m_bRunning.load()) return false;   // 没在跑：审计进不了盘
+    QMutexLocker locker(&m_mutex);
+    return m_pAuditSink && m_pAuditSink->healthy();
+}
+
+quint64 Logger::auditLostCount() const {
+    QMutexLocker locker(&m_mutex);
+    return m_pAuditSink ? m_pAuditSink->lostCount() : 0;
+}
 LogLevel Logger::minLevel() const { return static_cast<LogLevel>(m_nMinLevel.load()); }
 
 bool Logger::flush(int nTimeoutMs) {

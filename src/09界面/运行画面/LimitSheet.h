@@ -45,14 +45,30 @@ struct LimitSheetRow {
     // 20260925 ZJH P3 复查 R8：产线近期的逐件值（开表那一刻的快照）。限值一改，超限件数要按它重算——
     // 原先只按极值估（max(1, 旧值)），收紧到 20 件超限还写「1 件超限」
     QVector<double> vecLine;
+    // 20260928 ZJH ⑤b P3d（R12）：逐个检测的项——一件有 N 个样本，实测格写「产线近 300 次」「图集 20 张 · 测量 120 次」而不是「件」。**尾部追加**
+    bool      bPerInstance = false;
+    // 20260928 ZJH ⑤b P7c（R13 / Ruling ⑤b-aa）：与 vecLine 平行的记录号、几个穴位合计；样本来自几件、超限的涉及几件（逐个的项才数）。**尾部追加**
+    QVector<quint64> vecLineRecords;
+    int       nCavities = 0;
+    int       nRecords = 0;
+    int       nNgRecords = 0;
 };
 
 // 20260925 ZJH P3 复查 R8：按行里现在的限值（dMin/dMax）重算实测那几项：图集优先（只有极值，重算越限标记），
 // 没有图集按 vecLine 用 limitImpact 重算样本数、极值与超限件数；两样都没有 = 未运行。建表、改限、撤回之后都调它
 void recomputeSeen(LimitSheetRow& row);
 
+// 20260928 ZJH ⑤b P7c：产线近期实测的一份——值、与值平行的记录号（数件）、几个穴位合计（固定穴位每穴一条序列，这里已并起来）。
+// 能从 QVector<double> 隐式构造（只有值、不数件）：老的只给值的写法照用
+struct LineValues {
+    QVector<double>  vecValues;
+    QVector<quint64> vecRecords;
+    int              nCavities = 0;
+    LineValues() = default;
+    LineValues(QVector<double> vec) : vecValues(std::move(vec)) {}   // NOLINT：有意隐式
+};
 // 20260925 ZJH 产线近期实测：给 (节点, 检查项名) 返回这一项最近的值（与 SpcStore 的键口径一致），没有返回空
-using LineValuesFn = std::function<QVector<double>(const QString& strNode, const QString& strItem)>;
+using LineValuesFn = std::function<LineValues(const QString& strNode, const QString& strItem)>;
 
 // 20260925 ZJH 建表。flow 取节点类型与参数现值；vecLatest 是这个工位最近一条记录的检查项；vecImageSet 是这个工位的图集统计
 QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::ToolRegistry& registry,

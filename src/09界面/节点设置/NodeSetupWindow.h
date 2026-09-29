@@ -51,6 +51,8 @@ class PropertyPanel;
 class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
+class CavityPage;  // 20260928 ZJH ⑤b P6b：「穴位」页
+struct CavityPt;   // 20260928 ZJH ⑤b P6b：一个穴（CavityTeach.h）
 class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
 struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h）
 class NodeRail;        // 20260921 ZJH 左侧节点栏（本目录 NodeRail.h）
@@ -76,6 +78,9 @@ public:
     // 20260915 ZJH M3-T3 第四项：图集批跑完的统计（组合根从 BatchRunner::finished 算好交进来）。记下来，open() 时按
     // 本窗口的工位/节点过滤后喂给判定页；窗口正开着同一工位时立刻喂
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
+    // 20260929 ZJH ③ 修复（P4-2）：工位 strStation 的图集统计作废（重新标定了：按旧标定跑出来的实测不能再拿来定限）。
+    // 本窗口持的正是这个工位的才清，别的工位的不动
+    void dropImageSetStats(const QString& strStation);
 
     // 20260919 ZJH 用户 09-19：节点只在编辑器草稿里、还没应用到运行时，替用户**一键应用**的出口。
     // 组合根（main.cpp）把它绑到 FlowEditController::applyDraftForStation。空 = 保持老行为（只说一句
@@ -147,6 +152,7 @@ private slots:
     void onRunToNode();          // 「运行到此」：本地跑到本窗口这个节点（含）为止
     void onPropButton(const QString& strKey);                          // 属性面板 Button 参数：train/editMask/editClutter/inspect/pickImage
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);   // LocalFlowRunner::finished（已在主线程）
+    void onInstanceChosen(int nInst);    // 20260928 ZJH ⑤b P4：用户在「看第几个」里选了一个——只跑那一个看它
     void onSessionStateChanged(bool bActive);                            // 控制器的图上交互开始/结束：禁启工具条
 
 private:
@@ -182,6 +188,15 @@ private:
     // 与 runAction("roi") 那一路同款），按它的可见性规则算出形状下拉与可见 Roi 行。调用点：open() 设完目标、
     // 设定页提交了参数（形状可能就是在那里改的）、控制器 paramsChanged、本页自己改了形状
     void refreshRegionPage();
+    // 20260928 ZJH ⑤b P6b（R11）：「穴位」页。只三个匹配显示（规格里有 cavities 键）；refreshRegionPage 开头顺带调它——
+    // 两页的调用点是同一批（换节点、各处改参、训练、回滚之后），挂在一处不在十几个调用点各加一行
+    void refreshCavityPage();
+    // 20260928 ZJH ⑤b P6b：在途那一轮本地运行是穴位页派的哪件事。示教 / 补新穴 / 重新归位都要「找全部」跑一轮，
+    // 回来不当普通试跑显示（那一轮清了穴位、个数放开，画出来的不是产线的样子），而是按它写回穴位后自动运行到此（= 核对）
+    enum class CavityJob { None, TeachRef, TeachWork, Merge, Relocate };
+    void runCavityJob(CavityJob job);                                   // 派一轮找全部的运行（参考图走临时流程，其余走真流程到本节点）
+    void finishCavityJob(CavityJob job, const LocalRunResult& result);  // 回来：取找到的位置、反投影、按事写回
+    void applyCavities(const QVector<CavityPt>& vec, const QString& strWhat);   // 写回穴位 + 指纹 + 查找个数，刷新并自动核对
     // 20260919 ZJH 建模页：收齐主线要的事实（有没有工作图、两个框画了没、参考图在不在、掩模有没有）
     // 喂给 ModelPage。调用点与 refreshRegionPage 逐一对应——两页看的是同一批参数，谁刷新谁就都刷新
     void refreshModelPage();
@@ -257,6 +272,9 @@ private:
     TemplateItem   tplFlatNow() const;
     QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
+    CavityPage*    m_pCavity    = nullptr;   // 20260928 ZJH ⑤b P6b：「穴位」页（只三个匹配显示）
+    CavityJob      m_cavityJob  = CavityJob::None;   // 20260928 ZJH ⑤b P6b：在途那一轮是穴位页派的哪件事（回来时取走清零）
+    QString        m_strCavityVerify;        // 20260928 ZJH ⑤b P6b：本节点最近一轮的核对（穴位模式才有；换节点 / 写了穴位清掉）
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）
     // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发
     // 几十次 paramCommitted，每次都跑一遍等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"
@@ -304,6 +322,15 @@ private:
     // 20260925 ZJH P3 复查 R10：想看哪张输出记**键**（节点.字段），不记序号——光度立体改了输出类型，
     // 这一轮写出的张数一变，序号 1 就从「法线·列分量」变成了「高度场」
     QString m_strOutputWanted;
+    // 20260928 ZJH ⑤b P4（R14）：「看第几个」。m_strInstSource = 本节点所在逐个检测区的源（空 = 不在区里，不出选择）；
+    // m_nInstViewed = 正看第几个（0 起，-1 = 还没跑出个数）；m_bInstPicked = 用户在这个窗口里亲手选过（换目标节点时清）；
+    // m_lstInstOks = 各个的结论（整条跑回来整份换、只跑一个回来只改那一位），选项上的「NG」照它标
+    QString      m_strInstSource;
+    int          m_nInstViewed = -1;
+    bool         m_bInstPicked = false;
+    QVariantList m_lstInstOks;
+    bool         m_bInstCavity = false;   // 20260928 ZJH ⑤b P5a：源这一轮是固定穴位模式（选项、幅值曲线写「k 号穴」）
+    void refreshInstanceChoices(const LocalRunResult& result);   // 试跑回来：按这一轮更新选项与正看哪一个
     void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面；想看的这轮没有就先落回底图
     NodeImageViews currentImageViews() const;   // 20260925 ZJH P3 复查 R10：本节点这一轮能切到哪几张（applyImageView 与切换器回调共用）
@@ -324,6 +351,9 @@ private:
     // 20260909 ZJH 当前工作图。未初始化 = 没有工作图（提示「无工作图：换图…或抓当前帧」）。
     // 它是本窗口的核心状态：训练的参考图、区域会话/检视的底图、本地试跑喂给流程的那一帧，全是它
     HalconCpp::HImage m_hoWork;
+    // 20260929 ZJH ③ 修复（P4-3）：第几张工作图——用户换了工作图（开窗取帧 / 换图 / 抓帧 / 参考图 / 标准形状）加一，试跑回填不加
+    // （回填的是这一轮算子看到的同一张图）。本地试跑包帧时写进帧号，执行器据此判断单跑能不能复用上一轮的表
+    quint64 m_nWorkGen = 0;
 
     // 20260909 ZJH 「抓当前帧」的来源：onFlushed 记下的同工位最近一帧（只在窗口可见时记，关窗 reset）。
     // 持的是 FramePtr = 钉着一块相机池块，所以关窗必须放手（见 closeEvent）

@@ -144,3 +144,24 @@ TEST_CASE("SetupSteps: 判定设了一部分——算 Todo 不算 Done，提示�
     // 20260914 ZJH 提示里要出现"还剩 3 条"这个数。只说"未完成"等于没说——用户得点进去一条条数
     CHECK(strHint.contains(QStringLiteral("3")));
 }
+
+TEST_CASE("⑤b P3d 导航计数：逐个检测的同一项 N 条按一条算；设没设限按组算") {
+    QVector<quartz::abi::CheckItem> vec;
+    for (int k = 0; k < 3; ++k) {   // 卡尺.宽度 ×3（逐个），设了限
+        quartz::abi::CheckItem ci;
+        ci.strNode = QStringLiteral("卡尺"); ci.strName = QStringLiteral("宽度"); ci.strSource = QStringLiteral("卡尺.value");
+        ci.dMin = 11.0; ci.dMax = 13.0; ci.nInstance = k;
+        vec << ci;
+    }
+    quartz::abi::CheckItem plain;   // 找圆.外径（不是逐个的），没设限
+    plain.strNode = QStringLiteral("找圆"); plain.strName = QStringLiteral("外径"); plain.strSource = QStringLiteral("找圆.diameter");
+    vec << plain;
+    quartz::abi::CheckItem oneSide;   // 找圆.圆度：只设了上限，也算设了
+    oneSide.strNode = QStringLiteral("找圆"); oneSide.strName = QStringLiteral("圆度"); oneSide.strSource = QStringLiteral("找圆.roundness");
+    oneSide.dMax = 0.5;
+    vec << oneSide;
+    int nTotal = -1, nJudged = -1;
+    countCheckItems(vec, &nTotal, &nJudged);
+    CHECK(nTotal == 3);
+    CHECK(nJudged == 2);
+}

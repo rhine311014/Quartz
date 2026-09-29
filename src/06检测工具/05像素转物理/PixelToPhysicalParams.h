@@ -51,7 +51,7 @@ private:
     QString m_strUnit = QStringLiteral("um");
     QString m_strKind = QStringLiteral("twoPoints");
     QString m_strNodeA, m_strNodeB;
-    QString m_strValueField = QStringLiteral("width");
+    QString m_strValueField = QStringLiteral("value");   // 20260929 ZJH ③ 修复：与规格缺省同（卡尺出的叫 value）
     double  m_dDirDeg = 0.0;
     // 20260913 ZJH 哨兵纪律（全仓库一致）：varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于哨兵，
     // 否则 FlowEngine 的两级 validate 级联会把它静默钳成 varMax（Ruling 18 的坑）

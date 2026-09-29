@@ -185,7 +185,9 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
             }
             cc.nPort = static_cast<quint16>(nPort);
         }
-        cc.nConnectTimeoutMs = std::clamp(tr.value(QStringLiteral("connectTimeoutMs")).toInt(1000), 50, 10000);
+        // 20260929 ZJH ③ 修复（P0-1）：上限 10000 → 2000，与请求超时、试跑自有池同口径——首连卡在 open 里的通道线程处理不了停机投递，
+        // 超过 WorkerHost::stop 的 3000 就被强杀（旧句柄泄漏、同一台 PLC 双开，见 MasterChannel::stop 的置毒）
+        cc.nConnectTimeoutMs = std::clamp(tr.value(QStringLiteral("connectTimeoutMs")).toInt(1000), 50, 2000);
 
         // ---- protocol ----
         const QJsonObject pr = c.value(QStringLiteral("protocol")).toObject();
