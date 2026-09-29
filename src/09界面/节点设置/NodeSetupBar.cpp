@@ -20,7 +20,7 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->setSpacing(8);                       // 同 EditorToolBar：间距 8
 
     // ---- 左侧：产品名 + 「工位 · 节点 · 类型」chip，贴左排列 ----
-    m_pTitle = new QLabel(QStringLiteral("节点设置"), this);
+    m_pTitle = new QLabel(tr("节点设置"), this);
     m_pTitle->setObjectName(QStringLiteral("title"));   // 复用 Theme.cpp 的 QLabel#title 规则（字号/加粗），颜色下面再叠一层 colorAccent
     pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
 
@@ -36,21 +36,21 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     // 中间才不会把右侧按钮挤出窗口，也不会在窗口拉宽时飘到正中间去
     pLayout->addStretch(1);
 
-    auto* pSourceLabel = new QLabel(QStringLiteral("工作图来源："), this);
+    auto* pSourceLabel = new QLabel(tr("工作图来源："), this);
     pLayout->addWidget(pSourceLabel, 0, Qt::AlignVCenter);
 
-    m_pSource = new QLabel(QStringLiteral("无工作图"), this);
+    m_pSource = new QLabel(tr("无工作图"), this);
     m_pSource->setObjectName(QStringLiteral("chip"));
     m_pSource->setTextFormat(Qt::PlainText);   // 20260909 ZJH 内容含用户选的文件名，同上防 HTML 误解析
     pLayout->addWidget(m_pSource, 0, Qt::AlignVCenter);
 
-    m_pBtnPick = new QPushButton(QStringLiteral("换图…"), this);
-    m_pBtnPick->setToolTip(QStringLiteral("从磁盘选一张图片当工作图（参考图/试跑都用它）"));
+    m_pBtnPick = new QPushButton(tr("换图…"), this);
+    m_pBtnPick->setToolTip(tr("从磁盘选一张图片当工作图（参考图/试跑都用它）"));
     connect(m_pBtnPick, &QPushButton::clicked, this, &NodeSetupBar::pickImageClicked);
     pLayout->addWidget(m_pBtnPick, 0, Qt::AlignVCenter);
 
-    m_pBtnGrab = new QPushButton(QStringLiteral("抓当前帧"), this);
-    m_pBtnGrab->setToolTip(QStringLiteral("把这个工位产线上最近一帧取过来当工作图"));
+    m_pBtnGrab = new QPushButton(tr("抓当前帧"), this);
+    m_pBtnGrab->setToolTip(tr("把这个工位产线上最近一帧取过来当工作图"));
     connect(m_pBtnGrab, &QPushButton::clicked, this, &NodeSetupBar::grabFrameClicked);
     pLayout->addWidget(m_pBtnGrab, 0, Qt::AlignVCenter);
 
@@ -65,39 +65,39 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     // 20260928 ZJH ⑤b P4（R14）：「看第几个」——本节点在逐个检测区里、上一轮跑出 N 个时才出现。选一个 = 只跑那一个看它；
     // 改参后的自动单跑也只跑它（调一个阈值不必等 N 个都跑完），「试跑一帧」「运行到此」照旧全跑
     m_pInstPick = new QComboBox(this);
-    m_pInstPick->setToolTip(QStringLiteral("逐个检测：看第几个。改参后只重跑这一个；「试跑一帧」「运行到此」照旧全跑"));
+    m_pInstPick->setToolTip(tr("逐个检测：看第几个。改参后只重跑这一个；「试跑一帧」「运行到此」照旧全跑"));
     m_pInstPick->setSizeAdjustPolicy(QComboBox::AdjustToContents);   // 「看 #12 · NG」这么宽就够，不占弹簧的地方
     m_pInstPick->hide();
     connect(m_pInstPick, &QComboBox::activated, this, &NodeSetupBar::instanceChosen);   // activated 只在用户选的时候发
     pLayout->addWidget(m_pInstPick, 0, Qt::AlignVCenter);
 
-    m_pBtnRun = new QPushButton(QStringLiteral("试跑一帧"), this);
-    m_pBtnRun->setToolTip(keys::tipText(QStringLiteral("用工作图在本地把这个工位的流程整条跑一遍"), keys::setupRunAll()));
+    m_pBtnRun = new QPushButton(tr("试跑一帧"), this);
+    m_pBtnRun->setToolTip(keys::tipText(tr("用工作图在本地把这个工位的流程整条跑一遍"), keys::setupRunAll()));
     // 20260925 ZJH A4：与编辑器顶栏「试跑一帧」同一个键（F5），两个窗口手感一致。挂在按钮上：
     // 会话进行中按钮被禁用时（refreshBarEnabled），这个键也跟着失效，不用另写判断
     m_pBtnRun->setShortcut(keys::setupRunAll());
     connect(m_pBtnRun, &QPushButton::clicked, this, &NodeSetupBar::runAllClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
 
-    m_pBtnRunTo = new QPushButton(QStringLiteral("运行到此"), this);
-    m_pBtnRunTo->setToolTip(keys::tipText(QStringLiteral("只跑到这个节点（含）为止，后面的节点不跑"), keys::setupRunTo()));
+    m_pBtnRunTo = new QPushButton(tr("运行到此"), this);
+    m_pBtnRunTo->setToolTip(keys::tipText(tr("只跑到这个节点（含）为止，后面的节点不跑"), keys::setupRunTo()));
     m_pBtnRunTo->setShortcut(keys::setupRunTo());   // 20260925 ZJH A4：与编辑器的「运行到此」同一个键（F6）
     connect(m_pBtnRunTo, &QPushButton::clicked, this, &NodeSetupBar::runToNodeClicked);
     pLayout->addWidget(m_pBtnRunTo, 0, Qt::AlignVCenter);
 
     // 20260922 ZJH 确定 / 取消（用户 09-22）。摆在「关闭」左边：从左到右是
     // 「试跑一帧 | 运行到此 | 确定 | 取消 | 关闭」，动作在前、去留在后
-    m_pBtnOk = new QPushButton(QStringLiteral("确定"), this);
-    m_pBtnOk->setToolTip(QStringLiteral("保留这次改的全部参数并关窗"));
+    m_pBtnOk = new QPushButton(tr("确定"), this);
+    m_pBtnOk->setToolTip(tr("保留这次改的全部参数并关窗"));
     connect(m_pBtnOk, &QPushButton::clicked, this, &NodeSetupBar::okClicked);
     // 20260925 ZJH B4：「确定」是这个窗里要做的那件事——主色。这里不是对话框，样式表的 :default 规则管不到，手动标
     setButtonTone(m_pBtnOk, ButtonTone::Primary);
     pLayout->addWidget(m_pBtnOk, 0, Qt::AlignVCenter);
-    m_pBtnCancel = new QPushButton(QStringLiteral("取消"), this);
-    m_pBtnCancel->setToolTip(QStringLiteral("把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）"));
+    m_pBtnCancel = new QPushButton(tr("取消"), this);
+    m_pBtnCancel->setToolTip(tr("把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）"));
     connect(m_pBtnCancel, &QPushButton::clicked, this, &NodeSetupBar::cancelClicked);
     pLayout->addWidget(m_pBtnCancel, 0, Qt::AlignVCenter);
-    m_pBtnClose = new QPushButton(QStringLiteral("关闭"), this);
+    m_pBtnClose = new QPushButton(tr("关闭"), this);
     // 20260909 ZJH 「关闭」永远可点，不参与 setRunEnabled/setGrabEnabled 的禁用——用户任何时候都得能退出来，
     // 会话进行中关窗由 NodeSetupWindow::closeEvent 的 cancelAll() 负责收干净
     connect(m_pBtnClose, &QPushButton::clicked, this, &NodeSetupBar::closeClicked);
@@ -120,12 +120,12 @@ void NodeSetupBar::setTitle(const QString& strStation, const QString& strNode, c
     // 20260922 ZJH 停用的节点把这件事写在标题最后。**不是装饰**：停用的节点试跑时被
     // FlowEngine 整个跳过（FlowEngine.cpp:107），在这里改的参数一个都不会生效，
     // 而窗口其余部分看起来与正常节点毫无分别
-    if (!bEnabled) m_pChip->setText(m_pChip->text() + QStringLiteral("\u3000·\u3000已停用（试跑会跳过它）"));
+    if (!bEnabled) m_pChip->setText(m_pChip->text() + tr("\u3000·\u3000已停用（试跑会跳过它）"));
 }
 
 void NodeSetupBar::setSourceText(const QString& strText) {
     // 20260909 ZJH 空串按「无工作图」显示：这一格永远有字，空着会被当成控件坏了
-    m_pSource->setText(strText.isEmpty() ? QStringLiteral("无工作图") : strText);
+    m_pSource->setText(strText.isEmpty() ? tr("无工作图") : strText);
 }
 
 void NodeSetupBar::setRunEnabled(bool bEnabled) {

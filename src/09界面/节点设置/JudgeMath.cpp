@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>   // 20260928 ZJH ⑤b P3d：没有值时「±」的基准是 NaN
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -91,12 +92,12 @@ bool limitWrites(const LimitKeys& keys, const QString& strRulesNow, double dMin,
 QString limitEditError(const LimitKeys& keys, double dMin, double dMax) {
     const bool bMin = !keys.strMinKey.isEmpty();   // 这一项有下限参数
     const bool bMax = !keys.strMaxKey.isEmpty();   // 这一项有上限参数
-    if (!bMin && !bMax) return QStringLiteral("这一项没有可改的上下限参数");
-    if (bMin && !std::isfinite(dMin)) return QStringLiteral("下限不是一个数");
-    if (bMax && !std::isfinite(dMax)) return QStringLiteral("上限不是一个数");
+    if (!bMin && !bMax) return QCoreApplication::translate("quartz::ui::JudgeMath", "这一项没有可改的上下限参数");
+    if (bMin && !std::isfinite(dMin)) return QCoreApplication::translate("quartz::ui::JudgeMath", "下限不是一个数");
+    if (bMax && !std::isfinite(dMax)) return QCoreApplication::translate("quartz::ui::JudgeMath", "上限不是一个数");
     // 20260915 ZJH 相等允许（点公差），只拦「下限大于上限」
     if (bMin && bMax && dMin > dMax) {
-        return QStringLiteral("下限 %1 大于上限 %2——写反了每一件都会判 NG").arg(QString::number(dMin, 'g', 6), QString::number(dMax, 'g', 6));
+        return QCoreApplication::translate("quartz::ui::JudgeMath", "下限 %1 大于上限 %2——写反了每一件都会判 NG").arg(QString::number(dMin, 'g', 6), QString::number(dMax, 'g', 6));
     }
     return QString();   // 合法
 }
@@ -140,16 +141,16 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
     const LimitImpact now = limitImpact(vecValues, dMinNow, dMaxNow, vecRecords);
     if (now.n == 0) {
         // 20260925 ZJH 没有数据就明说没有，不给一个"0 件 NG"——那读起来像是"改了也没影响"
-        line.strText = QStringLiteral("还没有这一项的实测记录（改限或换型后会从零开始攒），没法预估影响");
+        line.strText = QCoreApplication::translate("quartz::ui::JudgeMath", "还没有这一项的实测记录（改限或换型后会从零开始攒），没法预估影响");
         line.nLevel = 1;
         return line;
     }
     const LimitImpact next = limitImpact(vecValues, dMinNew, dMaxNew);
     const int nDelta = next.nNg - now.nNg;
     // 20260928 ZJH ⑤b P3d：量词由调用方给（逐个检测的样本写「次」），各处数字后面统一跟它
-    QString strDelta = nDelta > 0 ? QStringLiteral("多 %1 %2").arg(nDelta).arg(strWord)
-                     : nDelta < 0 ? QStringLiteral("少 %1 %2").arg(-nDelta).arg(strWord)
-                                  : QStringLiteral("不变");
+    QString strDelta = nDelta > 0 ? QCoreApplication::translate("quartz::ui::JudgeMath", "多 %1 %2").arg(nDelta).arg(strWord)
+                     : nDelta < 0 ? QCoreApplication::translate("quartz::ui::JudgeMath", "少 %1 %2").arg(-nDelta).arg(strWord)
+                                  : QCoreApplication::translate("quartz::ui::JudgeMath", "不变");
     // 20260928 ZJH ⑤b P7c（R12）：给了记录号（逐个检测的项）——变的那些样本涉及几件（现限值与新限值判法不同的样本，按记录号去重）
     const bool bRecords = !vecRecords.isEmpty() && vecRecords.size() == vecValues.size();
     if (bRecords && nDelta != 0) {
@@ -159,25 +160,25 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
             if (!std::isfinite(d)) continue;
             if (abi::CheckItem::inRange(d, dMinNow, dMaxNow) != abi::CheckItem::inRange(d, dMinNew, dMaxNew)) setFlip.insert(vecRecords[i]);
         }
-        strDelta += QStringLiteral("，涉及 %1 件").arg(setFlip.size());
+        strDelta += QCoreApplication::translate("quartz::ui::JudgeMath", "，涉及 %1 件").arg(setFlip.size());
     }
     // 20260928 ZJH ⑤b P7c：「最近 N」后面括号里的补充——件数（逐个的项）、几个穴位合计、从几点起
     QStringList lstParts;
-    if (bRecords) lstParts << QStringLiteral("%1 件").arg(now.nRecords);
-    if (nCavities > 1) lstParts << QStringLiteral("%1 个穴位合计").arg(nCavities);
-    if (!strSince.isEmpty()) lstParts << QStringLiteral("自 %1 起").arg(strSince);
+    if (bRecords) lstParts << QCoreApplication::translate("quartz::ui::JudgeMath", "%1 件").arg(now.nRecords);
+    if (nCavities > 1) lstParts << QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个穴位合计").arg(nCavities);
+    if (!strSince.isEmpty()) lstParts << QCoreApplication::translate("quartz::ui::JudgeMath", "自 %1 起").arg(strSince);
     auto num = [](double d) { return QString::number(d, 'g', 6); };
-    line.strText = QStringLiteral("最近 %1 %9%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 %9 → 新限值 NG %7 %9（%8）")
+    line.strText = QCoreApplication::translate("quartz::ui::JudgeMath", "最近 %1 %9%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 %9 → 新限值 NG %7 %9（%8）")
                        .arg(now.n)
-                       .arg(lstParts.isEmpty() ? QString() : QStringLiteral("（%1）").arg(lstParts.join(QStringLiteral("，"))))
+                       .arg(lstParts.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::JudgeMath", "（%1）").arg(lstParts.join(QCoreApplication::translate("quartz::ui::JudgeMath", "，"))))
                        .arg(num(now.dMin), num(now.dMax), num(now.dMean))
                        .arg(now.nNg).arg(next.nNg).arg(strDelta, strWord);
     // 20260925 ZJH P1 复查 R6：口径说清楚。上面「最近 n 件」是缓冲里最近那一段，而 nInvalid 是**从开始记录算起**的累计
     //（SpcStore 只在改限、换型时清零，缓冲滚动时不减）。原先接在后面写「另有 k 件没量到」，读起来像是同一段时间里的——
     // 缓冲滚过几轮之后 k 可以比 n 还大，看着像数据错了
-    if (nInvalid > 0) line.strText += QStringLiteral("；从开始记录算起另有 %1 %2没量到").arg(nInvalid).arg(strWord);
+    if (nInvalid > 0) line.strText += QCoreApplication::translate("quartz::ui::JudgeMath", "；从开始记录算起另有 %1 %2没量到").arg(nInvalid).arg(strWord);
     if (now.n < 30) {
-        line.strText += QStringLiteral("（样本太少，仅供参考）");
+        line.strText += QCoreApplication::translate("quartz::ui::JudgeMath", "（样本太少，仅供参考）");
         line.nLevel = 1;
     }
     if (nDelta > 0 && nDelta >= std::max(1, now.n / 10)) line.nLevel = 2;
@@ -205,19 +206,19 @@ JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckIt
     }
     // 逐个的：本件范围、全部合格才 OK、「±」按中位数
     const ItemSpread s = itemSpread(vecItems, first);
-    v.strName = QStringLiteral("%1（%2 个）").arg(first.strName).arg(s.n);
+    v.strName = QCoreApplication::translate("quartz::ui::JudgeMath", "%1（%2 个）").arg(first.strName).arg(s.n);
     v.bMissing = s.nValid == 0;
     if (v.bMissing) {
-        v.strValue = QStringLiteral("%1 个：都没量到").arg(s.n);
+        v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：都没量到").arg(s.n);
     } else if (s.dLo == s.dHi) {
-        v.strValue = QStringLiteral("%1 个：%2%3").arg(s.n).arg(QString::number(s.dLo, 'g', 6), strUnit);
+        v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：%2%3").arg(s.n).arg(QString::number(s.dLo, 'g', 6), strUnit);
     } else {
-        v.strValue = QStringLiteral("%1 个：%2 ~ %3%4").arg(s.n).arg(QString::number(s.dLo, 'g', 6), QString::number(s.dHi, 'g', 6), strUnit);
+        v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：%2 ~ %3%4").arg(s.n).arg(QString::number(s.dLo, 'g', 6), QString::number(s.dHi, 'g', 6), strUnit);
     }
     v.bOk = g.nOk == g.vecIndex.size();
     v.bWarn = v.bOk && g.nWarn > 0;   // 20260929 ZJH P5d：全组合格且有提示（提示也算合格，见 groupCheckItems）
     v.dTolBase = v.bMissing ? dNaN : s.dMedian;
-    v.strTolNote = QStringLiteral("本件 %1 个的中位数").arg(s.n);
+    v.strTolNote = QCoreApplication::translate("quartz::ui::JudgeMath", "本件 %1 个的中位数").arg(s.n);
     return v;
 }
 

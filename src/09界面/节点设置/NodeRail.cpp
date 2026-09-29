@@ -12,7 +12,7 @@ NodeRail::NodeRail(QWidget* pParent) : QWidget(pParent) {
     pLay->setContentsMargins(0, 6, 0, 0);
     pLay->setSpacing(4);
 
-    auto* pHd = new QLabel(QStringLiteral("本工位节点"), this);
+    auto* pHd = new QLabel(tr("本工位节点"), this);
     pHd->setContentsMargins(10, 0, 10, 0);
     // 20260921 ZJH 标题按纯文本摆：工位名来自方案 JSON、由用户自己起名（同 TopBar 三处 chip 的既有防御）
     pHd->setTextFormat(Qt::PlainText);
@@ -68,7 +68,7 @@ void NodeRail::setBusy(bool bBusy) {
     // 20260921 ZJH 禁用整条栏而不是逐项：此刻换节点会把区域会话正占用的 drawing object
     // 连同用户没画完的区域一起丢掉。整条灰掉，用户一眼看出"现在不能切"
     m_pList->setEnabled(!bBusy);
-    setToolTip(bBusy ? QStringLiteral("正在图上编辑区域：请先「确定」或「取消」，再切换节点") : QString());
+    setToolTip(bBusy ? tr("正在图上编辑区域：请先「确定」或「取消」，再切换节点") : QString());
 }
 
 }   // namespace quartz::ui

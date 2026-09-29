@@ -26,9 +26,9 @@ JudgePage::JudgePage(QWidget* pParent) : QWidget(pParent) {
     pLayout->setContentsMargins(0, 0, 0, 0);
 
     m_pTable = new QTableWidget(0, 8, this);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("检查项"), QStringLiteral("当前值"), QStringLiteral("下限"),
-                                         QStringLiteral("上限"), QStringLiteral("判定"), QStringLiteral("公差"),
-                                         QStringLiteral("图集"), QString()});   // 20260915 ZJH M3-T3：图集统计 + 「按图集」
+    m_pTable->setHorizontalHeaderLabels({tr("检查项"), tr("当前值"), tr("下限"),
+                                         tr("上限"), tr("判定"), tr("公差"),
+                                         tr("图集"), QString()});   // 20260915 ZJH M3-T3：图集统计 + 「按图集」
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 上下限不在表格里直接编：走「±」，或去设定页
     m_pTable->setSelectionMode(QAbstractItemView::NoSelection);      // 同 CheckItemTable：选中高亮会盖掉行底色
     m_pTable->setFocusPolicy(Qt::NoFocus);
@@ -41,7 +41,7 @@ JudgePage::JudgePage(QWidget* pParent) : QWidget(pParent) {
     for (int c : {kColValue, kColMin, kColMax, kColVerdict, kColTol, kColSet, kColSetBtn}) pHeader->setSectionResizeMode(c, QHeaderView::Interactive);
     pLayout->addWidget(m_pTable, 1);
 
-    m_pHint = new QLabel(QStringLiteral("按「±」按当前值定公差；上下限也可在「设定」页手填"), this);
+    m_pHint = new QLabel(tr("按「±」按当前值定公差；上下限也可在「设定」页手填"), this);
     m_pHint->setWordWrap(true);
     m_pHint->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pHint);
@@ -105,15 +105,15 @@ void JudgePage::rebuild() {
         // 20260914 ZJH 单边限：没有那一边的键就显示「—」而不是 ±1e9 那个哨兵数
         setCell(i, kColMin, abi::CheckItem::unlimited(ci.dMin) ? QStringLiteral("—") : QString::number(ci.dMin, 'g', 6));
         setCell(i, kColMax, abi::CheckItem::unlimited(ci.dMax) ? QStringLiteral("—") : QString::number(ci.dMax, 'g', 6));
-        setCell(i, kColVerdict, view.bWarn ? QStringLiteral("提示") : (view.bOk ? QStringLiteral("OK") : QStringLiteral("NG")));   // 20260929 ZJH P5d
+        setCell(i, kColVerdict, view.bWarn ? tr("提示") : (view.bOk ? QStringLiteral("OK") : QStringLiteral("NG")));   // 20260929 ZJH P5d
         m_pTable->item(i, kColVerdict)->setTextAlignment(Qt::AlignCenter);
 
         // 20260914 ZJH 「±」按钮：这一项找得到判定限的键才给；找不到（比如「个数」这种只有 countMin/Max
         // 而 source 叫 count 的会找到，真找不到的是算子没声明 Judge 档）就不给按钮、只显示只读
         auto* pBtn = new QPushButton(QStringLiteral("±"), m_pTable);
         pBtn->setEnabled(keys.found() && !std::isnan(view.dTolBase) && m_fnSetParam != nullptr);   // 20260928 ZJH ⑤b P3d：没有基准值不给
-        pBtn->setToolTip(keys.found() ? QStringLiteral("按当前值 ± 公差生成上下限")
-                                      : QStringLiteral("这一项没有可改的判定限参数"));
+        pBtn->setToolTip(keys.found() ? tr("按当前值 ± 公差生成上下限")
+                                      : tr("这一项没有可改的判定限参数"));
         connect(pBtn, &QPushButton::clicked, this, [this, i] { onTolerance(i); });
         m_pTable->setCellWidget(i, kColTol, pBtn);
 
@@ -121,15 +121,15 @@ void JudgePage::rebuild() {
         const ItemStats* pStats = statsFor(ci);
         // 20260928 ZJH ⑤b P3d：逐个检测的项一张图 N 个样本——写「20 张 120 次」，不把测量次数当张数
         const QString strSetCount = !pStats ? QString()
-                                  : pStats->bPerInstance ? QStringLiteral("%1 张 %2 次").arg(pStats->nImages).arg(pStats->n)
+                                  : pStats->bPerInstance ? tr("%1 张 %2 次").arg(pStats->nImages).arg(pStats->n)
                                                          : QStringLiteral("n=%1").arg(pStats->n);
         setCell(i, kColSet, pStats ? QStringLiteral("%1 %2~%3").arg(strSetCount, QString::number(pStats->dMin, 'g', 6), QString::number(pStats->dMax, 'g', 6))
                                    : QStringLiteral("—"));
-        if (pStats) m_pTable->item(i, kColSet)->setToolTip(QStringLiteral("均值 %1，σ %2").arg(QString::number(pStats->dMean, 'g', 6), QString::number(pStats->dSigma, 'g', 4)));
-        auto* pSetBtn = new QPushButton(QStringLiteral("按图集"), m_pTable);
+        if (pStats) m_pTable->item(i, kColSet)->setToolTip(tr("均值 %1，σ %2").arg(QString::number(pStats->dMean, 'g', 6), QString::number(pStats->dSigma, 'g', 4)));
+        auto* pSetBtn = new QPushButton(tr("按图集"), m_pTable);
         pSetBtn->setEnabled(pStats != nullptr && keys.found() && m_fnSetParam != nullptr);
-        pSetBtn->setToolTip(pStats ? QStringLiteral("按图集里这一项的极值 ± 边距 生成上下限")
-                                   : QStringLiteral("先在调机态第 ② 步对图集「模拟运行」，才有统计可用"));
+        pSetBtn->setToolTip(pStats ? tr("按图集里这一项的极值 ± 边距 生成上下限")
+                                   : tr("先在调机态第 ② 步对图集「模拟运行」，才有统计可用"));
         connect(pSetBtn, &QPushButton::clicked, this, [this, i] { onFromImageSet(i); });
         m_pTable->setCellWidget(i, kColSetBtn, pSetBtn);
     }
@@ -148,24 +148,24 @@ void JudgePage::onFromImageSet(int nRow) {
     const ItemStats stats = *pStats;   // 拷一份：对话框 exec 期间 m_vecStats 可能被重喂
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("按图集定限：%1").arg(ci.strName));
+    dlg.setWindowTitle(tr("按图集定限：%1").arg(ci.strName));
     auto* pRoot = new QVBoxLayout(&dlg);
     // 20260928 ZJH ⑤b P3d：逐个检测的项写「图集 20 张 · 测量 120 次」——张数与样本数分开（R12）
-    const QString strCount = stats.bPerInstance ? QStringLiteral("图集 %1 张 · 测量 %2 次").arg(stats.nImages).arg(stats.n)
-                                                : QStringLiteral("图集 %1 张").arg(stats.n);
-    pRoot->addWidget(new QLabel(QStringLiteral("%1：最小 %2，最大 %3，均值 %4，σ %5")
+    const QString strCount = stats.bPerInstance ? tr("图集 %1 张 · 测量 %2 次").arg(stats.nImages).arg(stats.n)
+                                                : tr("图集 %1 张").arg(stats.n);
+    pRoot->addWidget(new QLabel(tr("%1：最小 %2，最大 %3，均值 %4，σ %5")
                                     .arg(strCount, QString::number(stats.dMin, 'g', 6), QString::number(stats.dMax, 'g', 6),
                                          QString::number(stats.dMean, 'g', 6), QString::number(stats.dSigma, 'g', 4)), &dlg));
     auto* pSpin = new QDoubleSpinBox(&dlg);
     pSpin->setRange(0.0, 1000.0);
     pSpin->setDecimals(1);
     pSpin->setValue(10.0);   // 缺省 10%：极值再放宽一成，图集之外的正常波动也进得来
-    pSpin->setPrefix(QStringLiteral("边距 "));
-    pSpin->setSuffix(QStringLiteral(" %（按极差）"));
+    pSpin->setPrefix(tr("边距 "));
+    pSpin->setSuffix(tr(" %（按极差）"));
     pRoot->addWidget(pSpin);
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("写入"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("写入"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     pRoot->addWidget(pButtons);
@@ -188,17 +188,17 @@ bool JudgePage::writeLimits(const abi::CheckItem& ci, const LimitKeys& keys, dou
     QVector<QPair<QString, QVariant>> vecWrites;
     const QString strRulesNow = (keys.isRule() && m_fnParamValue) ? m_fnParamValue(QStringLiteral("rules")).toString() : QString();
     if (!limitWrites(keys, strRulesNow, dMin, dMax, true, true, &vecWrites, &strErr)) {
-        m_pHint->setText(QStringLiteral("上下限没写进去：%1").arg(strErr));
+        m_pHint->setText(tr("上下限没写进去：%1").arg(strErr));
         return false;
     }
     for (const QPair<QString, QVariant>& w : vecWrites) {
         if (!m_fnSetParam(w.first, w.second, &strErr)) {
-            const QString strWhat = keys.isRule() ? QStringLiteral("上下限") : (w.first == keys.strMinKey ? QStringLiteral("下限") : QStringLiteral("上限"));
-            m_pHint->setText(QStringLiteral("%1没写进去：%2").arg(strWhat, strErr));
+            const QString strWhat = keys.isRule() ? tr("上下限") : (w.first == keys.strMinKey ? tr("下限") : tr("上限"));
+            m_pHint->setText(tr("%1没写进去：%2").arg(strWhat, strErr));
             return false;
         }
     }
-    m_pHint->setText(QStringLiteral("「%1」已写入 %2").arg(ci.strName, formatRange(
+    m_pHint->setText(tr("「%1」已写入 %2").arg(ci.strName, formatRange(
         keys.strMinKey.isEmpty() ? -1e9 : dMin, keys.strMaxKey.isEmpty() ? 1e9 : dMax, ci.strUnit)));
     emit limitChanged(keys.strMaxKey.isEmpty() ? keys.strMinKey : keys.strMaxKey);
     return true;
@@ -215,26 +215,26 @@ void JudgePage::onTolerance(int nRow) {
     // 20260914 ZJH 弹一个小窗：公差数值 + 绝对/百分比。用自建对话框而不是 QInputDialog：
     // 后者给不了那个二选一，而"2 是 2 px 还是 2%"正是最容易填错的地方
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("定公差：%1").arg(ci.strName));
+    dlg.setWindowTitle(tr("定公差：%1").arg(ci.strName));
     auto* pRoot = new QVBoxLayout(&dlg);
     // 20260928 ZJH ⑤b P3d：逐个检测的项写明基准是本件中位数（「当前值 12.3 mm（本件 6 个的中位数）」）
     const QString strBase = QString::number(view.dTolBase, 'g', 6) + (ci.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + ci.strUnit);
-    pRoot->addWidget(new QLabel(view.strTolNote.isEmpty() ? QStringLiteral("当前值 %1").arg(strBase)
-                                                          : QStringLiteral("当前值 %1（%2）").arg(strBase, view.strTolNote), &dlg));
+    pRoot->addWidget(new QLabel(view.strTolNote.isEmpty() ? tr("当前值 %1").arg(strBase)
+                                                          : tr("当前值 %1（%2）").arg(strBase, view.strTolNote), &dlg));
     auto* pSpin = new QDoubleSpinBox(&dlg);
     pSpin->setRange(0.0, 1e9);
     pSpin->setDecimals(3);
     pSpin->setValue(2.0);
     pSpin->setPrefix(QStringLiteral("± "));
     pRoot->addWidget(pSpin);
-    auto* pAbs = new QRadioButton(QStringLiteral("绝对值（%1）").arg(ci.strUnit.isEmpty() ? QStringLiteral("同当前值单位") : ci.strUnit), &dlg);
-    auto* pPct = new QRadioButton(QStringLiteral("百分比（%）"), &dlg);
+    auto* pAbs = new QRadioButton(tr("绝对值（%1）").arg(ci.strUnit.isEmpty() ? tr("同当前值单位") : ci.strUnit), &dlg);
+    auto* pPct = new QRadioButton(tr("百分比（%）"), &dlg);
     pPct->setChecked(true);   // 缺省百分比：现场定公差多按比例，且与当前值量级无关不容易填错量级
     pRoot->addWidget(pAbs);
     pRoot->addWidget(pPct);
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("写入"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("写入"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     pRoot->addWidget(pButtons);

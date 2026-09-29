@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -26,22 +27,22 @@ constexpr int kColRow = 1;   // 行
 constexpr int kColCol = 2;   // 列
 
 // 20260928 ZJH 编号方式的中文（提示行「按『先行后列 · 左上起』重新编号」）
-QString orderText(CavityOrder order) { return order == CavityOrder::RowMajor ? QStringLiteral("先行后列") : QStringLiteral("先列后行"); }
+QString orderText(CavityOrder order) { return order == CavityOrder::RowMajor ? QCoreApplication::translate("quartz::ui::CavityPage", "先行后列") : QCoreApplication::translate("quartz::ui::CavityPage", "先列后行"); }
 QString cornerText(CavityCorner corner) {
     switch (corner) {
-    case CavityCorner::TopLeft:     return QStringLiteral("左上起");
-    case CavityCorner::TopRight:    return QStringLiteral("右上起");
-    case CavityCorner::BottomLeft:  return QStringLiteral("左下起");
-    case CavityCorner::BottomRight: return QStringLiteral("右下起");
+    case CavityCorner::TopLeft:     return QCoreApplication::translate("quartz::ui::CavityPage", "左上起");
+    case CavityCorner::TopRight:    return QCoreApplication::translate("quartz::ui::CavityPage", "右上起");
+    case CavityCorner::BottomLeft:  return QCoreApplication::translate("quartz::ui::CavityPage", "左下起");
+    case CavityCorner::BottomRight: return QCoreApplication::translate("quartz::ui::CavityPage", "右下起");
     }
     return QString();   // 枚举全覆盖，走不到
 }
 
 // 20260928 ZJH 「在参考图上示教」两种悬停提示：有参考图时说它做什么，没有时说为什么灰着
 QString teachRefTip(bool bHasRef) {
-    return bHasRef ? QStringLiteral("用上次建模的那张参考图，把整盘的件都找出来当穴位（参考图就是参考系，不用反投影）。"
+    return bHasRef ? QCoreApplication::translate("quartz::ui::CavityPage", "用上次建模的那张参考图，把整盘的件都找出来当穴位（参考图就是参考系，不用反投影）。"
                                     "参考图不是整盘的图时（合成模型 / 装模板来的）会找不到几个——改用当前工作图")
-                   : QStringLiteral("这个节点还没建过模（没有参考图）：先到「建模」页建模，或在当前工作图上示教");
+                   : QCoreApplication::translate("quartz::ui::CavityPage", "这个节点还没建过模（没有参考图）：先到「建模」页建模，或在当前工作图上示教");
 }
 
 // 20260928 ZJH 一行按钮：水平摆、左对齐、右边留伸缩
@@ -76,7 +77,7 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
 
     // 20260928 ZJH 常驻一句：穴位跟什么走（R9 / R11）
     auto* pHead = wrapLabel(this);
-    pHead->setText(QStringLiteral("穴位坐标相对本节点的输入基准：上游接了定位时穴位随料盘一起走，没接时固定在图上。"
+    pHead->setText(tr("穴位坐标相对本节点的输入基准：上游接了定位时穴位随料盘一起走，没接时固定在图上。"
                                   "示教后查找个数自动设为穴位数 + 1（多放的件才查得出）"));
     pHead->setObjectName(QStringLiteral("cavityHead"));
     pLayout->addWidget(pHead);
@@ -84,9 +85,9 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     // 20260928 ZJH ① 示教
     auto* pTeachRow = new QWidget(this);
     auto* pTeachLayout = rowLayout(pTeachRow);
-    m_pTeachRef = new QPushButton(QStringLiteral("在参考图上示教"), pTeachRow);
-    m_pTeachWork = new QPushButton(QStringLiteral("在当前工作图上示教"), pTeachRow);
-    m_pTeachWork->setToolTip(QStringLiteral("把流程跑到本节点、找出当前工作图上的全部件当穴位；有上游定位时按这一刻的输入基准换回参考系"));
+    m_pTeachRef = new QPushButton(tr("在参考图上示教"), pTeachRow);
+    m_pTeachWork = new QPushButton(tr("在当前工作图上示教"), pTeachRow);
+    m_pTeachWork->setToolTip(tr("把流程跑到本节点、找出当前工作图上的全部件当穴位；有上游定位时按这一刻的输入基准换回参考系"));
     pTeachLayout->addWidget(m_pTeachRef);
     pTeachLayout->addWidget(m_pTeachWork);
     pTeachLayout->addStretch(1);
@@ -99,9 +100,9 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     auto* pStaleLayout = rowLayout(m_pStaleRow);
     auto* pStale = wrapLabel(m_pStaleRow);
     pStale->setObjectName(QStringLiteral("cavityStale"));
-    pStale->setText(QStringLiteral("模型改过，穴位是按旧模型示教的——核对一下，或按新模型重新归位"));
-    m_pRelocate = new QPushButton(QStringLiteral("按新模型重新归位"), m_pStaleRow);
-    m_pRelocate->setToolTip(QStringLiteral("在当前工作图上用新模型找全部件，每个穴换成离它最近的件（容差内）；编号不动，附近没找到件的穴留在原处"));
+    pStale->setText(tr("模型改过，穴位是按旧模型示教的——核对一下，或按新模型重新归位"));
+    m_pRelocate = new QPushButton(tr("按新模型重新归位"), m_pStaleRow);
+    m_pRelocate->setToolTip(tr("在当前工作图上用新模型找全部件，每个穴换成离它最近的件（容差内）；编号不动，附近没找到件的穴留在原处"));
     pStaleLayout->addWidget(pStale, 1);
     pStaleLayout->addWidget(m_pRelocate);
     pLayout->addWidget(m_pStaleRow);
@@ -110,14 +111,14 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     // 20260928 ZJH ② 编号方式
     auto* pOrderRow = new QWidget(this);
     auto* pOrderLayout = rowLayout(pOrderRow);
-    pOrderLayout->addWidget(new QLabel(QStringLiteral("编号"), pOrderRow));
+    pOrderLayout->addWidget(new QLabel(tr("编号"), pOrderRow));
     m_pOrder = new QComboBox(pOrderRow);
     m_pOrder->addItem(orderText(CavityOrder::RowMajor));   // 下标与 CavityOrder 的值一一对应
     m_pOrder->addItem(orderText(CavityOrder::ColMajor));
     m_pCorner = new QComboBox(pOrderRow);
     for (CavityCorner c : {CavityCorner::TopLeft, CavityCorner::TopRight, CavityCorner::BottomLeft, CavityCorner::BottomRight}) m_pCorner->addItem(cornerText(c));
-    m_pRenumber = new QPushButton(QStringLiteral("重新编号"), pOrderRow);
-    m_pRenumber->setToolTip(QStringLiteral("按左边选的方式给现有穴位重新排号（行差小于半个间距的算同一行）。穴位号进 SPC 与记录，产线跑过之后慎改"));
+    m_pRenumber = new QPushButton(tr("重新编号"), pOrderRow);
+    m_pRenumber->setToolTip(tr("按左边选的方式给现有穴位重新排号（行差小于半个间距的算同一行）。穴位号进 SPC 与记录，产线跑过之后慎改"));
     pOrderLayout->addWidget(m_pOrder);
     pOrderLayout->addWidget(m_pCorner);
     pOrderLayout->addWidget(m_pRenumber);
@@ -127,7 +128,7 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
 
     // 20260928 ZJH ③ 穴位表：号 / 行 / 列。列宽按比例铺满（不量内容：见记忆「QTableWidget 自动列宽的 O(n²) 卡死」）
     m_pTable = new QTableWidget(0, 3, this);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("号"), QStringLiteral("行"), QStringLiteral("列")});
+    m_pTable->setHorizontalHeaderLabels({tr("号"), tr("行"), tr("列")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -144,12 +145,12 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     // 20260928 ZJH 表下：删 / 清空 / 补新件
     auto* pEditRow = new QWidget(this);
     auto* pEditLayout = rowLayout(pEditRow);
-    m_pDelete = new QPushButton(QStringLiteral("删除选中"), pEditRow);
-    m_pDelete->setToolTip(QStringLiteral("删掉表里选中的穴；后面的号往前补"));
-    m_pClear = new QPushButton(QStringLiteral("清空穴位"), pEditRow);
-    m_pClear->setToolTip(QStringLiteral("回到按找到的个数判（不分穴位）；查找个数不动"));
-    m_pMerge = new QPushButton(QStringLiteral("补上这次找到的新件"), pEditRow);
-    m_pMerge->setToolTip(QStringLiteral("在当前工作图上找全部件，不在任何已有穴上的补成新穴，号接在最后（已有的号不动）"));
+    m_pDelete = new QPushButton(tr("删除选中"), pEditRow);
+    m_pDelete->setToolTip(tr("删掉表里选中的穴；后面的号往前补"));
+    m_pClear = new QPushButton(tr("清空穴位"), pEditRow);
+    m_pClear->setToolTip(tr("回到按找到的个数判（不分穴位）；查找个数不动"));
+    m_pMerge = new QPushButton(tr("补上这次找到的新件"), pEditRow);
+    m_pMerge->setToolTip(tr("在当前工作图上找全部件，不在任何已有穴上的补成新穴，号接在最后（已有的号不动）"));
     pEditLayout->addWidget(m_pDelete);
     pEditLayout->addWidget(m_pClear);
     pEditLayout->addWidget(m_pMerge);
@@ -162,14 +163,14 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     // 20260928 ZJH 手填加一个穴
     auto* pAddRow = new QWidget(this);
     auto* pAddLayout = rowLayout(pAddRow);
-    pAddLayout->addWidget(new QLabel(QStringLiteral("行"), pAddRow));
+    pAddLayout->addWidget(new QLabel(tr("行"), pAddRow));
     m_pAddRow = coordSpin(pAddRow);
     pAddLayout->addWidget(m_pAddRow);
-    pAddLayout->addWidget(new QLabel(QStringLiteral("列"), pAddRow));
+    pAddLayout->addWidget(new QLabel(tr("列"), pAddRow));
     m_pAddCol = coordSpin(pAddRow);
     pAddLayout->addWidget(m_pAddCol);
-    m_pAdd = new QPushButton(QStringLiteral("加一个穴"), pAddRow);
-    m_pAdd->setToolTip(QStringLiteral("按参考系坐标加一个穴，号接在最后；离已有的穴比容差还近时拒绝（两个穴会抢同一个件）"));
+    m_pAdd = new QPushButton(tr("加一个穴"), pAddRow);
+    m_pAdd->setToolTip(tr("按参考系坐标加一个穴，号接在最后；离已有的穴比容差还近时拒绝（两个穴会抢同一个件）"));
     pAddLayout->addWidget(m_pAdd);
     pAddLayout->addStretch(1);
     pLayout->addWidget(pAddRow);
@@ -178,14 +179,14 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     // 20260928 ZJH ④ 容差
     auto* pTolRow = new QWidget(this);
     auto* pTolLayout = rowLayout(pTolRow);
-    pTolLayout->addWidget(new QLabel(QStringLiteral("容差"), pTolRow));
+    pTolLayout->addWidget(new QLabel(tr("容差"), pTolRow));
     m_pTol = new QDoubleSpinBox(pTolRow);
     m_pTol->setRange(0.0, 100000.0);
     m_pTol->setDecimals(1);
     m_pTol->setSuffix(QStringLiteral(" px"));
-    m_pTol->setSpecialValueText(QStringLiteral("自动"));   // 0 = 自动（相邻穴最小间距的一半）
+    m_pTol->setSpecialValueText(tr("自动"));   // 0 = 自动（相邻穴最小间距的一半）
     m_pTol->setKeyboardTracking(false);                     // 敲字时不逐字写回，回车 / 离开 / 点箭头才写
-    m_pTol->setToolTip(QStringLiteral("件离穴位多远还算在这个穴上（参考系像素）。0 = 自动 = 相邻穴最小间距的一半"));
+    m_pTol->setToolTip(tr("件离穴位多远还算在这个穴上（参考系像素）。0 = 自动 = 相邻穴最小间距的一半"));
     pTolLayout->addWidget(m_pTol);
     m_pTolHint = wrapLabel(pTolRow);
     pTolLayout->addWidget(m_pTolHint, 1);
@@ -196,8 +197,8 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     auto* pVerifyRow = new QWidget(this);
     auto* pVerifyLayout = rowLayout(pVerifyRow);
     m_pVerify = wrapLabel(pVerifyRow);
-    m_pVerifyBtn = new QPushButton(QStringLiteral("核对"), pVerifyRow);
-    m_pVerifyBtn->setToolTip(QStringLiteral("在当前工作图上运行到本节点：几个穴有料、几个穴位外"));
+    m_pVerifyBtn = new QPushButton(tr("核对"), pVerifyRow);
+    m_pVerifyBtn->setToolTip(tr("在当前工作图上运行到本节点：几个穴有料、几个穴位外"));
     pVerifyLayout->addWidget(m_pVerify, 1);
     pVerifyLayout->addWidget(m_pVerifyBtn);
     pLayout->addWidget(pVerifyRow);
@@ -244,8 +245,8 @@ void CavityPage::setView(const CavityView& view) {
     m_pTolHint->setText(cavityToleranceText(view.dTol, halfMinSpacing(view.vecCavities), static_cast<int>(view.vecCavities.size())));
     m_pStaleRow->setVisible(view.bStale);
     if (!view.strVerify.isEmpty()) m_pVerify->setText(view.strVerify);
-    else if (view.vecCavities.isEmpty()) m_pVerify->setText(QStringLiteral("还没示教穴位：本节点按找到的个数判"));
-    else m_pVerify->setText(QStringLiteral("%1 个穴——点「核对」在当前工作图上跑一次").arg(view.vecCavities.size()));
+    else if (view.vecCavities.isEmpty()) m_pVerify->setText(tr("还没示教穴位：本节点按找到的个数判"));
+    else m_pVerify->setText(tr("%1 个穴——点「核对」在当前工作图上跑一次").arg(view.vecCavities.size()));
     refreshEnabled();
 }
 
@@ -280,7 +281,7 @@ void CavityPage::onCellChanged(int nRow, int nCol) {
     bool bOk = false;
     const double dValue = pItem ? pItem->text().trimmed().toDouble(&bOk) : 0.0;
     if (!bOk || !std::isfinite(dValue)) {
-        setMessage(QStringLiteral("「%1」不是数——%2 号穴没改").arg(pItem ? pItem->text() : QString()).arg(nRow + 1), true);
+        setMessage(tr("「%1」不是数——%2 号穴没改").arg(pItem ? pItem->text() : QString()).arg(nRow + 1), true);
         rebuildTable();   // 退回原值
         return;
     }
@@ -288,7 +289,7 @@ void CavityPage::onCellChanged(int nRow, int nCol) {
     CavityPt& pt = vec[nRow];
     if (nCol == kColRow) pt.dRow = dValue;
     else pt.dCol = dValue;
-    emit cavitiesEdited(vec, QStringLiteral("改了 %1 号穴的位置").arg(nRow + 1));
+    emit cavitiesEdited(vec, tr("改了 %1 号穴的位置").arg(nRow + 1));
 }
 
 void CavityPage::onDeleteSelected() {
@@ -297,19 +298,19 @@ void CavityPage::onDeleteSelected() {
     QStringList lstNo;
     const QVector<CavityPt> vec = removeCavities(m_view.vecCavities, vecRows, &lstNo);
     if (lstNo.isEmpty()) {
-        setMessage(QStringLiteral("先在表里选中要删的穴"), true);
+        setMessage(tr("先在表里选中要删的穴"), true);
         return;
     }
-    emit cavitiesEdited(vec, QStringLiteral("删了 %1 号穴（后面的号往前补）").arg(lstNo.join(QStringLiteral("、"))));
+    emit cavitiesEdited(vec, tr("删了 %1 号穴（后面的号往前补）").arg(lstNo.join(tr("、"))));
 }
 
 void CavityPage::onClear() {
     if (m_view.vecCavities.isEmpty()) return;
     // 20260928 ZJH 标准按钮：Esc / × 算「否」（没有自定义按钮，不落逃逸键陷阱）
-    const auto btn = QMessageBox::question(this, QStringLiteral("清空穴位"),
-                                           QStringLiteral("清空 %1 个穴位后，本节点回到按找到的个数判（不分穴位、不判空穴）。确定？").arg(m_view.vecCavities.size()));
+    const auto btn = QMessageBox::question(this, tr("清空穴位"),
+                                           tr("清空 %1 个穴位后，本节点回到按找到的个数判（不分穴位、不判空穴）。确定？").arg(m_view.vecCavities.size()));
     if (btn != QMessageBox::Yes) return;
-    emit cavitiesEdited({}, QStringLiteral("清空了穴位：回到按找到的个数判"));
+    emit cavitiesEdited({}, tr("清空了穴位：回到按找到的个数判"));
 }
 
 void CavityPage::onAddByHand() {
@@ -318,17 +319,17 @@ void CavityPage::onAddByHand() {
     // 20260928 ZJH 拒重合的距离与算子归位同口径（容差钳到半间距）；一个穴都定不出间距时只拒完全重合
     const double dGap = std::max(cavityGap(vec, {}, m_view.dTol), 1.0);
     if (!addCavity(&vec, pt, dGap)) {
-        setMessage(QStringLiteral("(%1, %2) 离已有的穴不到 %3 px——两个穴会抢同一个件，没加")
+        setMessage(tr("(%1, %2) 离已有的穴不到 %3 px——两个穴会抢同一个件，没加")
                        .arg(pt.dRow, 0, 'f', 1).arg(pt.dCol, 0, 'f', 1).arg(dGap, 0, 'f', 1), true);
         return;
     }
-    emit cavitiesEdited(vec, QStringLiteral("加了 %1 号穴").arg(vec.size()));
+    emit cavitiesEdited(vec, tr("加了 %1 号穴").arg(vec.size()));
 }
 
 void CavityPage::onRenumber() {
     if (m_view.vecCavities.size() < 2) return;   // 零或一个穴：无号可排
     const QVector<CavityPt> vec = numberCavities(m_view.vecCavities, order(), corner(), halfMinSpacing(m_view.vecCavities));
-    emit cavitiesEdited(vec, QStringLiteral("按「%1 · %2」重新编号").arg(orderText(order()), cornerText(corner())));
+    emit cavitiesEdited(vec, tr("按「%1 · %2」重新编号").arg(orderText(order()), cornerText(corner())));
 }
 
 void CavityPage::onTolChanged(double dValue) {

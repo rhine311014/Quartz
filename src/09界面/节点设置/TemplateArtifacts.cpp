@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointF>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -59,7 +60,7 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
     // （trainCurrentNode 写 refImage 时存的正是相对 recipes 的那种路径）
     const QString strPath = abi::resolveRecipePath(nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")));
     if (strPath.isEmpty() || !QFile::exists(strPath)) {
-        if (pErr) *pErr = QStringLiteral("参考图不存在：%1").arg(strPath.isEmpty() ? QStringLiteral("(refImage 为空)") : strPath);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "参考图不存在：%1").arg(strPath.isEmpty() ? QCoreApplication::translate("quartz::ui::TemplateArtifacts", "(refImage 为空)") : strPath);
         return false;
     }
     try {
@@ -78,7 +79,7 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
         // 任何异常穿出去都是未定义行为、通常直接终止进程；不明种类的异常也要有一句人话。
         // 文案点"参考图"而不是"模型资产"：本函数只读参考图这一样东西，调用方还会把它包进「尚未训练（…）」，
         // 说成模型资产会把用户支到错误的文件上去
-        if (pErr) *pErr = QStringLiteral("读参考图失败：未知异常");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "读参考图失败：未知异常");
         return false;
     }
 }
@@ -96,12 +97,12 @@ bool loadNodeRefImage(const vision::Solution& solution, const QString& strStatio
 QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strStem, QString* pErr) {
     QVector<QVector<abi::OverlayItem>> vecOut;
     if (strStem.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("没有模型");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "没有模型");
         return vecOut;
     }
     const QString strModel = strStem + QStringLiteral(".gshm");
     if (!QFile::exists(strModel)) {
-        if (pErr) *pErr = QStringLiteral("没有模型文件：%1").arg(strModel);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "没有模型文件：%1").arg(strModel);
         return vecOut;
     }
     try {
@@ -143,7 +144,7 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     QString strErr;
     // 20260908 ZJH 没训练过（refImage 从没写过/文件被删）就没有底图可看，礼貌拒绝
     if (!loadNodeRefImage(solution, strStation, strNode, &art.hoRef, &strErr)) {
-        art.strError = QStringLiteral("尚未训练（%1）").arg(strErr);
+        art.strError = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "尚未训练（%1）").arg(strErr);
         return art;
     }
     art.strRefPath = abi::resolveRecipePath(nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")));
@@ -165,7 +166,7 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     // 20260908 ZJH 参考图存在但 .model.json 缺失 = 训练过旧版本/从未真正建模成功——两种情况都不该硬着头皮
     // 往下读，缺哪个文件直接摆出来，用户知道该重新点「训练」
     if (!fJson.open(QIODevice::ReadOnly)) {
-        art.strError = QStringLiteral("尚未训练或模型为旧版，请先训练（缺 %1）").arg(fJson.fileName());
+        art.strError = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "尚未训练或模型为旧版，请先训练（缺 %1）").arg(fJson.fileName());
         return art;
     }
     const QJsonObject o = QJsonDocument::fromJson(fJson.readAll()).object();
@@ -199,7 +200,7 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     // fromJson 对残缺输入返回**空对象**而不报错，放过去的话原点十字会落在 (0,0)、框会画到左上角，
     // 一条错都不报却全是错的
     if (!bContourDialect && !bRefPointDialect) {
-        art.strError = QStringLiteral("训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName());
+        art.strError = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "训练摘要不完整（可能正在重训），请稍后再试：%1").arg(fJson.fileName());
         return art;
     }
     // 20260908 ZJH 轮廓方言：训练域重心 + 用户设的原点偏移 = 模型坐标系原点落在参考图上的实际行列
@@ -262,23 +263,23 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
         // 残缺资产返回会让调用方画出"有掩模没轮廓"这种自相矛盾的画面
         art.bHasMask = false;
         art.hoMask = HalconCpp::HRegion();
-        art.strError = QStringLiteral("读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        art.strError = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "读模型资产失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return art;
     } catch (...) {
         // 20260909 ZJH 修复轮 1（M2）：同上的兜底。归零与 HException 那一支逐字相同——半途失败一律整份作废，
         // 带着残缺资产返回会让调用方画出"有掩模没轮廓"这种自相矛盾的画面
         art.bHasMask = false;
         art.hoMask = HalconCpp::HRegion();
-        art.strError = QStringLiteral("读模型资产失败：未知异常");
+        art.strError = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "读模型资产失败：未知异常");
         return art;
     }
     art.overlays = ov;
     // 20260917 ZJH 纹理模板：训练时做过平滑 / 走了纹理模式就在信息行里说出来，现场看一眼就知道这份模型是怎么来的
     QString strExtra;
-    if (o.value("smoothApplied").toInt() > 0) strExtra += QStringLiteral(" · 平滑 %1").arg(o.value("smoothApplied").toInt());
-    if (o.value("textureMode").toBool()) strExtra += QStringLiteral(" · 纹理模板");
+    if (o.value("smoothApplied").toInt() > 0) strExtra += QCoreApplication::translate("quartz::ui::TemplateArtifacts", " · 平滑 %1").arg(o.value("smoothApplied").toInt());
+    if (o.value("textureMode").toBool()) strExtra += QCoreApplication::translate("quartz::ui::TemplateArtifacts", " · 纹理模板");
     if (bContourDialect) {
-        art.strInfo = QStringLiteral("对比度 低/高/最小 = %1/%2/%3 · 层数 %4%5 · 训练于 %6")
+        art.strInfo = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "对比度 低/高/最小 = %1/%2/%3 · 层数 %4%5 · 训练于 %6")
                           .arg(o.value("contrastLow").toDouble(), 0, 'f', 0)
                           .arg(o.value("contrastHigh").toDouble(), 0, 'f', 0)
                           .arg(o.value("minContrast").toDouble(), 0, 'f', 0)
@@ -290,12 +291,12 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
         // 形变匹配还多一个 mode（局部/透视/描述符），有就报出来——装载时按它拦"拿透视模型跑局部查找"，
         // 现场看一眼就知道盘上这份是哪一种
         const QString strMode = o.value("mode").toString();
-        art.strInfo = QStringLiteral("模型区 %1×%2 px · 参考点 (%3, %4)%5")
+        art.strInfo = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "模型区 %1×%2 px · 参考点 (%3, %4)%5")
                           .arg(qRound(dC2 - dC1))
                           .arg(qRound(dR2 - dR1))
                           .arg(dRefRow, 0, 'f', 1)
                           .arg(dRefCol, 0, 'f', 1)
-                          .arg(strMode.isEmpty() ? QString() : QStringLiteral(" · 模式 %1").arg(strMode));
+                          .arg(strMode.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::TemplateArtifacts", " · 模式 %1").arg(strMode));
     }
     art.bValid = true;   // 20260909 ZJH 只有走到这里才算"全齐"，前面每一条失败路径都在 bValid 仍为假时返回
     return art;
@@ -316,13 +317,13 @@ RefCheck checkReferenceImage(const vision::Solution& solution, const QString& st
     const QString strRel = nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")).trimmed();
     if (strRel.isEmpty()) {
         r.why = RefRefresh::NoRef;
-        r.strText = QStringLiteral("参考图未设");
+        r.strText = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "参考图未设");
         return r;
     }
     const QString strPath = abi::resolveRecipePath(strRel);
     if (!QFile::exists(strPath)) {
         r.why = RefRefresh::Missing;
-        r.strText = QStringLiteral("参考图文件不存在：%1").arg(strPath);
+        r.strText = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "参考图文件不存在：%1").arg(strPath);
         return r;
     }
     // 20260917 ZJH 只读图头：QImageReader::size() 对 png/bmp/tif 都不解码像素，20 MP 参考图也只是几毫秒；
@@ -335,13 +336,13 @@ RefCheck checkReferenceImage(const vision::Solution& solution, const QString& st
             sz = QSize(static_cast<int>(ref.Width().L()), static_cast<int>(ref.Height().L()));
         } catch (HalconCpp::HException& e) {
             r.why = RefRefresh::Missing;
-            r.strText = QStringLiteral("参考图读不出来：%1（%2）").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
+            r.strText = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "参考图读不出来：%1（%2）").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
             return r;
         }
     }
     if (sz.width() != static_cast<int>(nW) || sz.height() != static_cast<int>(nH)) {
         r.why = RefRefresh::SizeMismatch;
-        r.strText = QStringLiteral("参考图 %1×%2 与当前工作图 %3×%4 图幅不同")
+        r.strText = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "参考图 %1×%2 与当前工作图 %3×%4 图幅不同")
                         .arg(sz.width()).arg(sz.height()).arg(static_cast<qint64>(nW)).arg(static_cast<qint64>(nH));
     }
     return r;

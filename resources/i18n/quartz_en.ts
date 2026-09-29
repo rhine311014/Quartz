@@ -134,6 +134,291 @@
         </message>
     </context>
     <context>
+        <name>quartz::ui::CalcRulesTable</name>
+        <message>
+            <source>规则原文不是合法的 JSON：%1（第 %2 个字符附近）</source>
+            <translation>The rules text is not valid JSON: %1 (near character %2)</translation>
+        </message>
+        <message>
+            <source>规则原文要写成 JSON 数组：[ {"name": …, "expr": …}, … ]</source>
+            <translation>The rules text must be a JSON array: [ {"name": …, "expr": …}, … ]</translation>
+        </message>
+        <message>
+            <source>第 %1 条规则</source>
+            <translation>Rule %1</translation>
+        </message>
+        <message>
+            <source>不是 { … } 对象，表格装不下：在原文里改</source>
+            <translation> is not a { … } object and does not fit the table: edit it in the text</translation>
+        </message>
+        <message>
+            <source>的 %1 不是文字，表格装不下：在原文里改</source>
+            <translation>'s %1 is not text and does not fit the table: edit it in the text</translation>
+        </message>
+        <message>
+            <source>的级别「%1」只认 NG / Warn：在原文里改</source>
+            <translation>'s level "%1" must be NG or Warn: edit it in the text</translation>
+        </message>
+        <message>
+            <source>规则表转不成规则（内部错误）</source>
+            <translation>The rules table cannot be turned into rules (internal error)</translation>
+        </message>
+        <message>
+            <source>不适用</source>
+            <translation>N/A</translation>
+        </message>
+        <message>
+            <source>提示</source>
+            <translation>Warn</translation>
+        </message>
+        <message>
+            <source>规则里没有「%1」这一条</source>
+            <translation>No rule named "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CavityPage</name>
+        <message>
+            <source>先行后列</source>
+            <translation>Row first</translation>
+        </message>
+        <message>
+            <source>先列后行</source>
+            <translation>Column first</translation>
+        </message>
+        <message>
+            <source>左上起</source>
+            <translation>From top left</translation>
+        </message>
+        <message>
+            <source>右上起</source>
+            <translation>From top right</translation>
+        </message>
+        <message>
+            <source>左下起</source>
+            <translation>From bottom left</translation>
+        </message>
+        <message>
+            <source>右下起</source>
+            <translation>From bottom right</translation>
+        </message>
+        <message>
+            <source>用上次建模的那张参考图，把整盘的件都找出来当穴位（参考图就是参考系，不用反投影）。参考图不是整盘的图时（合成模型 / 装模板来的）会找不到几个——改用当前工作图</source>
+            <translation>Use the reference image from the last model build and find every part on the tray as a cavity (the reference image is the reference frame; no back-projection). If the reference image is not a full-tray image (synthetic model / loaded template), few parts will be found — use the current working image instead</translation>
+        </message>
+        <message>
+            <source>这个节点还没建过模（没有参考图）：先到「建模」页建模，或在当前工作图上示教</source>
+            <translation>This node has no model yet (no reference image): build one on the "Model" page first, or teach on the current working image</translation>
+        </message>
+        <message>
+            <source>穴位坐标相对本节点的输入基准：上游接了定位时穴位随料盘一起走，没接时固定在图上。示教后查找个数自动设为穴位数 + 1（多放的件才查得出）</source>
+            <translation>Cavity coordinates are relative to this node's input base: with an upstream locator the cavities move with the tray; without one they stay fixed on the image. After teaching, the find count is set to cavities + 1 (so an extra part can be caught)</translation>
+        </message>
+        <message>
+            <source>在参考图上示教</source>
+            <translation>Teach on Reference Image</translation>
+        </message>
+        <message>
+            <source>在当前工作图上示教</source>
+            <translation>Teach on Current Image</translation>
+        </message>
+        <message>
+            <source>把流程跑到本节点、找出当前工作图上的全部件当穴位；有上游定位时按这一刻的输入基准换回参考系</source>
+            <translation>Run the flow to this node and take every part found on the current working image as a cavity; with an upstream locator, positions are mapped back to the reference frame using the current input base</translation>
+        </message>
+        <message>
+            <source>模型改过，穴位是按旧模型示教的——核对一下，或按新模型重新归位</source>
+            <translation>The model has changed and the cavities were taught with the old model — check them, or realign them with the new model</translation>
+        </message>
+        <message>
+            <source>按新模型重新归位</source>
+            <translation>Realign with New Model</translation>
+        </message>
+        <message>
+            <source>在当前工作图上用新模型找全部件，每个穴换成离它最近的件（容差内）；编号不动，附近没找到件的穴留在原处</source>
+            <translation>Find all parts on the current working image with the new model and move each cavity to the nearest part (within tolerance); numbers stay the same, and cavities with no part nearby stay where they are</translation>
+        </message>
+        <message>
+            <source>编号</source>
+            <translation>Numbering</translation>
+        </message>
+        <message>
+            <source>重新编号</source>
+            <translation>Renumber</translation>
+        </message>
+        <message>
+            <source>按左边选的方式给现有穴位重新排号（行差小于半个间距的算同一行）。穴位号进 SPC 与记录，产线跑过之后慎改</source>
+            <translation>Renumber the existing cavities in the order chosen on the left (positions less than half a spacing apart count as the same row). Cavity numbers go into SPC and records; change them with care once the line has run</translation>
+        </message>
+        <message>
+            <source>号</source>
+            <translation>No.</translation>
+        </message>
+        <message>
+            <source>行</source>
+            <translation>Row</translation>
+        </message>
+        <message>
+            <source>列</source>
+            <translation>Col</translation>
+        </message>
+        <message>
+            <source>删除选中</source>
+            <translation>Delete Selected</translation>
+        </message>
+        <message>
+            <source>删掉表里选中的穴；后面的号往前补</source>
+            <translation>Delete the cavities selected in the table; later numbers move up</translation>
+        </message>
+        <message>
+            <source>清空穴位</source>
+            <translation>Clear Cavities</translation>
+        </message>
+        <message>
+            <source>回到按找到的个数判（不分穴位）；查找个数不动</source>
+            <translation>Go back to judging by the number found (no cavities); the find count is left alone</translation>
+        </message>
+        <message>
+            <source>补上这次找到的新件</source>
+            <translation>Add Newly Found Parts</translation>
+        </message>
+        <message>
+            <source>在当前工作图上找全部件，不在任何已有穴上的补成新穴，号接在最后（已有的号不动）</source>
+            <translation>Find all parts on the current working image; parts not on any existing cavity become new cavities numbered after the last (existing numbers stay)</translation>
+        </message>
+        <message>
+            <source>加一个穴</source>
+            <translation>Add a Cavity</translation>
+        </message>
+        <message>
+            <source>按参考系坐标加一个穴，号接在最后；离已有的穴比容差还近时拒绝（两个穴会抢同一个件）</source>
+            <translation>Add a cavity at reference-frame coordinates, numbered after the last; refused if it is closer than the tolerance to an existing cavity (the two would compete for the same part)</translation>
+        </message>
+        <message>
+            <source>容差</source>
+            <translation>Tolerance</translation>
+        </message>
+        <message>
+            <source>自动</source>
+            <translation>Auto</translation>
+        </message>
+        <message>
+            <source>件离穴位多远还算在这个穴上（参考系像素）。0 = 自动 = 相邻穴最小间距的一半</source>
+            <translation>How far a part can be from a cavity and still count for it (reference-frame pixels). 0 = auto = half the smallest spacing between neighbouring cavities</translation>
+        </message>
+        <message>
+            <source>核对</source>
+            <translation>Verify</translation>
+        </message>
+        <message>
+            <source>在当前工作图上运行到本节点：几个穴有料、几个穴位外</source>
+            <translation>Run to this node on the current working image: how many cavities are occupied and how many parts are outside cavities</translation>
+        </message>
+        <message>
+            <source>还没示教穴位：本节点按找到的个数判</source>
+            <translation>No cavities taught: this node judges by the number found</translation>
+        </message>
+        <message>
+            <source>%1 个穴——点「核对」在当前工作图上跑一次</source>
+            <translation>%1 cavities — click "Verify" to run once on the current working image</translation>
+        </message>
+        <message>
+            <source>「%1」不是数——%2 号穴没改</source>
+            <translation>"%1" is not a number — cavity %2 not changed</translation>
+        </message>
+        <message>
+            <source>改了 %1 号穴的位置</source>
+            <translation>Moved cavity %1</translation>
+        </message>
+        <message>
+            <source>先在表里选中要删的穴</source>
+            <translation>Select the cavities to delete in the table first</translation>
+        </message>
+        <message>
+            <source>删了 %1 号穴（后面的号往前补）</source>
+            <translation>Deleted cavity %1 (later numbers moved up)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>清空 %1 个穴位后，本节点回到按找到的个数判（不分穴位、不判空穴）。确定？</source>
+            <translation>After clearing %1 cavities, this node goes back to judging by the number found (no cavities, no empty-cavity check). Continue?</translation>
+        </message>
+        <message>
+            <source>清空了穴位：回到按找到的个数判</source>
+            <translation>Cavities cleared: judging by the number found</translation>
+        </message>
+        <message>
+            <source>(%1, %2) 离已有的穴不到 %3 px——两个穴会抢同一个件，没加</source>
+            <translation>(%1, %2) is less than %3 px from an existing cavity — the two would compete for the same part; not added</translation>
+        </message>
+        <message>
+            <source>加了 %1 号穴</source>
+            <translation>Added cavity %1</translation>
+        </message>
+        <message>
+            <source>按「%1 · %2」重新编号</source>
+            <translation>Renumbered by "%1 · %2"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CavityTeach</name>
+        <message>
+            <source>%1 个穴 %2 个有料，%3 个穴位外</source>
+            <translation>%1 cavities: %2 occupied, %3 outside cavities</translation>
+        </message>
+        <message>
+            <source>（空：%1 号）</source>
+            <translation> (empty: %1)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>自动：相邻穴最小间距的一半 = %1 px</source>
+            <translation>Auto: half the smallest spacing between neighbouring cavities = %1 px</translation>
+        </message>
+        <message>
+            <source>自动：示教后按相邻穴最小间距的一半算</source>
+            <translation>Auto: after teaching, half the smallest spacing between neighbouring cavities</translation>
+        </message>
+        <message>
+            <source>自动：只有一个穴时按模型区短边的一半</source>
+            <translation>Auto: with only one cavity, half the short side of the model region</translation>
+        </message>
+        <message>
+            <source>容差 %1 px 大于相邻穴间距的一半（%2），会按 %2 算——再大邻穴的件就会被吸进来</source>
+            <translation>Tolerance %1 px is more than half the spacing between neighbouring cavities (%2) and will be used as %2 — any larger and parts of the neighbouring cavity would be pulled in</translation>
+        </message>
+        <message>
+            <source>容差 %1 px（自动会是 %2）</source>
+            <translation>Tolerance %1 px (auto would be %2)</translation>
+        </message>
+        <message>
+            <source>容差 %1 px</source>
+            <translation>Tolerance %1 px</translation>
+        </message>
+        <message>
+            <source>参考图上没找到件——参考图不是整盘的图：改用当前工作图示教</source>
+            <translation>No parts found on the reference image — it is not a full-tray image: teach on the current working image instead</translation>
+        </message>
+        <message>
+            <source>当前工作图上没找到件——先把整盘的图换进来（换图… / 抓当前帧）再示教</source>
+            <translation>No parts found on the current working image — first bring in a full-tray image (Change Image… / Grab Current Frame), then teach</translation>
+        </message>
+        <message>
+            <source>参考图上只找到 %1 个——参考图不是整盘的图（合成模型 / 装模板来的），示教不了穴位：改用当前工作图示教</source>
+            <translation>Only %1 found on the reference image — it is not a full-tray image (synthetic model / loaded template) and cannot be used to teach cavities: teach on the current working image instead</translation>
+        </message>
+        <message>
+            <source>示教了 %1 个穴</source>
+            <translation>Taught %1 cavities</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CheckItemRows</name>
         <message>
             <source>提示</source>
@@ -415,6 +700,240 @@ Connection status appears here after starting</translation>
         <message>
             <source>件号 %1 · %2 · %3 · 时延 %4 ms</source>
             <translation>Part %1 · %2 · %3 · latency %4 ms</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::JudgeMath</name>
+        <message>
+            <source>这一项没有可改的上下限参数</source>
+            <translation>This item has no editable limit parameters</translation>
+        </message>
+        <message>
+            <source>下限不是一个数</source>
+            <translation>The lower limit is not a number</translation>
+        </message>
+        <message>
+            <source>上限不是一个数</source>
+            <translation>The upper limit is not a number</translation>
+        </message>
+        <message>
+            <source>下限 %1 大于上限 %2——写反了每一件都会判 NG</source>
+            <translation>Lower limit %1 is greater than upper limit %2 — reversed limits make every part NG</translation>
+        </message>
+        <message>
+            <source>还没有这一项的实测记录（改限或换型后会从零开始攒），没法预估影响</source>
+            <translation>No measurements for this item yet (they start again from zero after a limit change or changeover), so the impact cannot be estimated</translation>
+        </message>
+        <message>
+            <source>多 %1 %2</source>
+            <translation>%1 more %2</translation>
+        </message>
+        <message>
+            <source>少 %1 %2</source>
+            <translation>%1 fewer %2</translation>
+        </message>
+        <message>
+            <source>不变</source>
+            <translation>no change</translation>
+        </message>
+        <message>
+            <source>，涉及 %1 件</source>
+            <translation>, affecting %1 parts</translation>
+        </message>
+        <message>
+            <source>%1 件</source>
+            <translation>%1 parts</translation>
+        </message>
+        <message>
+            <source>%1 个穴位合计</source>
+            <translation>%1 cavities combined</translation>
+        </message>
+        <message>
+            <source>自 %1 起</source>
+            <translation>since %1</translation>
+        </message>
+        <message>
+            <source>最近 %1 %9%2：最小 %3 / 最大 %4 / 均值 %5；现限值 NG %6 %9 → 新限值 NG %7 %9（%8）</source>
+            <translation>Last %1 %9%2: min %3 / max %4 / mean %5; NG with current limits %6 %9 → with new limits %7 %9 (%8)</translation>
+        </message>
+        <message>
+            <source>（%1）</source>
+            <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>，</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>；从开始记录算起另有 %1 %2没量到</source>
+            <translation>; another %1 %2 not measured since recording began</translation>
+        </message>
+        <message>
+            <source>（样本太少，仅供参考）</source>
+            <translation> (too few samples; for reference only)</translation>
+        </message>
+        <message>
+            <source>%1（%2 个）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>%1 个：都没量到</source>
+            <translation>%1 values: none measured</translation>
+        </message>
+        <message>
+            <source>%1 个：%2%3</source>
+            <translation>%1 values: %2%3</translation>
+        </message>
+        <message>
+            <source>%1 个：%2 ~ %3%4</source>
+            <translation>%1 values: %2 ~ %3%4</translation>
+        </message>
+        <message>
+            <source>本件 %1 个的中位数</source>
+            <translation>median of this part's %1 values</translation>
+        </message>
+        <message>
+            <source>件</source>
+            <translation>parts</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::JudgePage</name>
+        <message>
+            <source>检查项</source>
+            <translation>Check item</translation>
+        </message>
+        <message>
+            <source>当前值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>下限</source>
+            <translation>Min</translation>
+        </message>
+        <message>
+            <source>上限</source>
+            <translation>Max</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>公差</source>
+            <translation>Tol.</translation>
+        </message>
+        <message>
+            <source>图集</source>
+            <translation>Img set</translation>
+        </message>
+        <message>
+            <source>按「±」按当前值定公差；上下限也可在「设定」页手填</source>
+            <translation>Click "±" to set the tolerance around the current value; limits can also be typed on the "Settings" page</translation>
+        </message>
+        <message>
+            <source>提示</source>
+            <translation>Warn</translation>
+        </message>
+        <message>
+            <source>按当前值 ± 公差生成上下限</source>
+            <translation>Set limits to current value ± tolerance</translation>
+        </message>
+        <message>
+            <source>这一项没有可改的判定限参数</source>
+            <translation>This item has no editable judge limit parameters</translation>
+        </message>
+        <message>
+            <source>%1 张 %2 次</source>
+            <translation>%1 images, %2 measurements</translation>
+        </message>
+        <message>
+            <source>均值 %1，σ %2</source>
+            <translation>mean %1, σ %2</translation>
+        </message>
+        <message>
+            <source>按图集</source>
+            <translation>From Image Set</translation>
+        </message>
+        <message>
+            <source>按图集里这一项的极值 ± 边距 生成上下限</source>
+            <translation>Set limits to this item's image-set extremes ± margin</translation>
+        </message>
+        <message>
+            <source>先在调机态第 ② 步对图集「模拟运行」，才有统计可用</source>
+            <translation>First run "Simulate" on the image set in step ② of setup mode to get statistics</translation>
+        </message>
+        <message>
+            <source>按图集定限：%1</source>
+            <translation>Limits from image set: %1</translation>
+        </message>
+        <message>
+            <source>图集 %1 张 · 测量 %2 次</source>
+            <translation>Image set %1 images · %2 measurements</translation>
+        </message>
+        <message>
+            <source>图集 %1 张</source>
+            <translation>Image set %1 images</translation>
+        </message>
+        <message>
+            <source>%1：最小 %2，最大 %3，均值 %4，σ %5</source>
+            <translation>%1: min %2, max %3, mean %4, σ %5</translation>
+        </message>
+        <message>
+            <source>边距 </source>
+            <translation>Margin </translation>
+        </message>
+        <message>
+            <source> %（按极差）</source>
+            <translation> % (of range)</translation>
+        </message>
+        <message>
+            <source>写入</source>
+            <translation>Apply</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>上下限没写进去：%1</source>
+            <translation>Limits not written: %1</translation>
+        </message>
+        <message>
+            <source>上下限</source>
+            <translation>Limits</translation>
+        </message>
+        <message>
+            <source>%1没写进去：%2</source>
+            <translation>%1 not written: %2</translation>
+        </message>
+        <message>
+            <source>「%1」已写入 %2</source>
+            <translation>"%1" set to %2</translation>
+        </message>
+        <message>
+            <source>定公差：%1</source>
+            <translation>Tolerance: %1</translation>
+        </message>
+        <message>
+            <source>当前值 %1</source>
+            <translation>Current value %1</translation>
+        </message>
+        <message>
+            <source>当前值 %1（%2）</source>
+            <translation>Current value %1 (%2)</translation>
+        </message>
+        <message>
+            <source>绝对值（%1）</source>
+            <translation>Absolute (%1)</translation>
+        </message>
+        <message>
+            <source>同当前值单位</source>
+            <translation>same unit as the current value</translation>
+        </message>
+        <message>
+            <source>百分比（%）</source>
+            <translation>Percent (%)</translation>
         </message>
     </context>
     <context>
@@ -733,6 +1252,927 @@ Min %3  Max %4  Mean %5%6</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ModelHealth</name>
+        <message>
+            <source>还没有工作图，量不了</source>
+            <translation>No working image yet; nothing to measure</translation>
+        </message>
+        <message>
+            <source>还没框模型区</source>
+            <translation>No model region drawn yet</translation>
+        </message>
+        <message>
+            <source>图太小，量不了</source>
+            <translation>Image too small to measure</translation>
+        </message>
+        <message>
+            <source>框太小了，量不出东西</source>
+            <translation>The region is too small to measure anything</translation>
+        </message>
+        <message>
+            <source>框是空的，量不出东西</source>
+            <translation>The region is empty; nothing to measure</translation>
+        </message>
+        <message>
+            <source>框里 %1% 的像素都是边缘——多半框进了纹理或噪点。这样训出来的模型点会非常多、找得慢还不准，换一块轮廓干净的地方，或在专家档把「纹理模板」打开</source>
+            <translation>%1% of the pixels in the region are edges — it probably contains texture or noise. A model trained on it has very many points and finds slowly and inaccurately; pick an area with a clean outline, or turn on "Textured template" at the expert tier</translation>
+        </message>
+        <message>
+            <source>这块既没什么边缘（%1%），跟周围也几乎一样亮（差 %2 灰阶）——做不出稳的模型。换一块有明显轮廓的地方，或者调光</source>
+            <translation>This area has few edges (%1%) and almost the same brightness as its surroundings (%2 gray levels apart) — it cannot make a stable model. Pick an area with a clear outline, or adjust the lighting</translation>
+        </message>
+        <message>
+            <source>框里边缘太少（%1%）：形状匹配匹的是轮廓，把要找的那个特征的轮廓边框进来</source>
+            <translation>Too few edges in the region (%1%): shape matching matches outlines — include the outline of the feature you want to find</translation>
+        </message>
+        <message>
+            <source>边缘够（%1%），但这块跟周围只差 %2 灰阶——模型能建，整幅找时容易匹到别处，建议缩一下搜索范围</source>
+            <translation>Enough edges (%1%), but the area differs from its surroundings by only %2 gray levels — the model can be built, but a full-image search may match elsewhere; consider narrowing the search range</translation>
+        </message>
+        <message>
+            <source>这块可以：边缘 %1%、与周围差 %2 灰阶</source>
+            <translation>This area is fine: %1% edges, %2 gray levels from its surroundings</translation>
+        </message>
+        <message>
+            <source>量不了：%1</source>
+            <translation>Cannot measure: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ModelPage</name>
+        <message>
+            <source>按这五步做一个模板</source>
+            <translation>Make a template in these five steps</translation>
+        </message>
+        <message>
+            <source>模板清单（一个节点可以挂多份）</source>
+            <translation>Templates (one node can hold several)</translation>
+        </message>
+        <message>
+            <source>新增</source>
+            <translation>New</translation>
+        </message>
+        <message>
+            <source>重命名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>去做</source>
+            <translation>Go</translation>
+        </message>
+        <message>
+            <source>自动建议模型区</source>
+            <translation>Suggest Model Region</translation>
+        </message>
+        <message>
+            <source>让软件先猜一个框（按图上最显著的那一块）。猜完可以直接拖着改；猜不出来会明说，不会给一个凑合的框</source>
+            <translation>Let the software guess a region first (the most distinctive area of the image). You can drag to adjust the guess; if it cannot guess it says so rather than giving a poor region</translation>
+        </message>
+        <message>
+            <source>用标准形状建模（Mark 点）</source>
+            <translation>Model from Standard Shape (Mark)</translation>
+        </message>
+        <message>
+            <source>手边还没样品时用：按圆/方/十字/圆环合成一张图直接建模。只适合基准标记这类标准件——真实零件请用实拍图</source>
+            <translation>For when no sample is at hand: synthesize a circle / square / cross / ring image and build the model from it. Only suitable for fiducial marks and similar standard features — use a real image for real parts</translation>
+        </message>
+        <message>
+            <source>存模板…</source>
+            <translation>Save Template…</translation>
+        </message>
+        <message>
+            <source>把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）存成一个文件夹，换节点换方案能直接装上</source>
+            <translation>Save this node's template (reference image + model region + mask + model parameters) as a folder that can be loaded into another node or recipe</translation>
+        </message>
+        <message>
+            <source>装模板…</source>
+            <translation>Load Template…</translation>
+        </message>
+        <message>
+            <source>从一个模板文件夹装到这个节点。查找参数与判定上下限不会被覆盖——那是这个工位自己的事</source>
+            <translation>Load a template folder into this node. Find parameters and judge limits are not overwritten — those belong to this station</translation>
+        </message>
+        <message>
+            <source>完成建模</source>
+            <translation>Build Model</translation>
+        </message>
+        <message>
+            <source>把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果</source>
+            <translation>Save the current working image as the reference image, build the model from the model region, and run once right away to see the result</translation>
+        </message>
+        <message>
+            <source>重做</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>用当前图重新建模</source>
+            <translation>Rebuild Model from Current Image</translation>
+        </message>
+        <message>
+            <source>上面还有没做完的步骤（带高亮圆点的那几行）</source>
+            <translation>Some steps above are not done yet (the rows with a highlighted dot)</translation>
+        </message>
+        <message>
+            <source>把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）存成一个文件夹</source>
+            <translation>Save this node's template (reference image + model region + mask + model parameters) as a folder</translation>
+        </message>
+        <message>
+            <source>还没建过模，没有可存的模板</source>
+            <translation>No model built yet; there is no template to save</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ModelSetup</name>
+        <message>
+            <source>① 取一张工作图</source>
+            <translation>① Get a working image</translation>
+        </message>
+        <message>
+            <source>已有工作图</source>
+            <translation>Working image ready</translation>
+        </message>
+        <message>
+            <source>点顶栏「抓当前帧」或「换图…」</source>
+            <translation>Click "Grab Current Frame" or "Change Image…" on the top bar</translation>
+        </message>
+        <message>
+            <source>② 框出模型区</source>
+            <translation>② Draw the model region</translation>
+        </message>
+        <message>
+            <source>在图上把要找的那个特征框起来。只框特征本身，别把背景圈进去</source>
+            <translation>Draw a box around the feature you want to find on the image. Box only the feature itself; leave the background out</translation>
+        </message>
+        <message>
+            <source>已框 %1×%2 px</source>
+            <translation>Drawn %1×%2 px</translation>
+        </message>
+        <message>
+            <source>③ 定搜索范围</source>
+            <translation>③ Set the search range</translation>
+        </message>
+        <message>
+            <source>本算子整幅图找，没有这一步</source>
+            <translation>This tool searches the whole image; no step here</translation>
+        </message>
+        <message>
+            <source>整幅图找。件的位置固定时改成「只在框里找」能快不少</source>
+            <translation>Searches the whole image. When the part position is fixed, switching to "Search only in region" is much faster</translation>
+        </message>
+        <message>
+            <source>已选「只在框里找」，但框还没画——先把范围框出来</source>
+            <translation>"Search only in region" is selected but the region is not drawn yet — draw the range first</translation>
+        </message>
+        <message>
+            <source>只在框里找</source>
+            <translation>Search only in region</translation>
+        </message>
+        <message>
+            <source>④ 挡掉不要的地方（可选）</source>
+            <translation>④ Mask out unwanted areas (optional)</translation>
+        </message>
+        <message>
+            <source>已设掩模与负区域</source>
+            <translation>Mask and clutter region set</translation>
+        </message>
+        <message>
+            <source>已设掩模</source>
+            <translation>Mask set</translation>
+        </message>
+        <message>
+            <source>已设负区域</source>
+            <translation>Clutter region set</translation>
+        </message>
+        <message>
+            <source>模型区里有会变的地方（喷码、反光）就用掩模挡掉</source>
+            <translation>Use a mask to cover parts of the model region that change (print codes, glare)</translation>
+        </message>
+        <message>
+            <source>⑤ 模型</source>
+            <translation>⑤ Model</translation>
+        </message>
+        <message>
+            <source>框完模型区按「确定」，模型就建好了——不用再找训练按钮</source>
+            <translation>After drawing the model region, click "OK" and the model is built — no separate train button to look for</translation>
+        </message>
+        <message>
+            <source>参考图不在了：%1。重新框一次模型区即可</source>
+            <translation>The reference image is missing: %1. Just draw the model region again</translation>
+        </message>
+        <message>
+            <source>已建好，参考图 %1</source>
+            <translation>Built; reference image %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ModelSuggest</name>
+        <message>
+            <source>还没有工作图</source>
+            <translation>No working image yet</translation>
+        </message>
+        <message>
+            <source>图太小（%1×%2），没法猜</source>
+            <translation>Image too small (%1×%2) to guess</translation>
+        </message>
+        <message>
+            <source>这张图上分不出一个明显的目标——可能整幅都差不多亮，或者目标太小。手动框一下</source>
+            <translation>No distinct target can be told apart on this image — the whole image may be about equally bright, or the target is too small. Draw the region by hand</translation>
+        </message>
+        <message>
+            <source>按%1的那一块猜的，框住约 %2%。不对就直接拖动改</source>
+            <translation>Guessed from the %1 area, covering about %2%. Drag to adjust if it is wrong</translation>
+        </message>
+        <message>
+            <source>较亮</source>
+            <translation>brighter</translation>
+        </message>
+        <message>
+            <source>较暗</source>
+            <translation>darker</translation>
+        </message>
+        <message>
+            <source>猜不出来：%1。手动框一下</source>
+            <translation>Cannot guess: %1. Draw the region by hand</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NodeRail</name>
+        <message>
+            <source>本工位节点</source>
+            <translation>Nodes in This Station</translation>
+        </message>
+        <message>
+            <source>正在图上编辑区域：请先「确定」或「取消」，再切换节点</source>
+            <translation>Editing a region on the image: click "OK" or "Cancel" first, then switch nodes</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NodeSetupBar</name>
+        <message>
+            <source>节点设置</source>
+            <translation>Node Setup</translation>
+        </message>
+        <message>
+            <source>工作图来源：</source>
+            <translation>Working image from:</translation>
+        </message>
+        <message>
+            <source>无工作图</source>
+            <translation>No working image</translation>
+        </message>
+        <message>
+            <source>换图…</source>
+            <translation>Change Image…</translation>
+        </message>
+        <message>
+            <source>从磁盘选一张图片当工作图（参考图/试跑都用它）</source>
+            <translation>Pick an image from disk as the working image (used for the reference image and trial runs)</translation>
+        </message>
+        <message>
+            <source>抓当前帧</source>
+            <translation>Grab Current Frame</translation>
+        </message>
+        <message>
+            <source>把这个工位产线上最近一帧取过来当工作图</source>
+            <translation>Take the latest frame of this station from the line as the working image</translation>
+        </message>
+        <message>
+            <source>逐个检测：看第几个。改参后只重跑这一个；「试跑一帧」「运行到此」照旧全跑</source>
+            <translation>Per-instance inspection: which one to view. After a parameter change only this one is re-run; "Trial Run" and "Run to Here" still run everything</translation>
+        </message>
+        <message>
+            <source>试跑一帧</source>
+            <translation>Trial Run</translation>
+        </message>
+        <message>
+            <source>用工作图在本地把这个工位的流程整条跑一遍</source>
+            <translation>Run this station's whole flow locally on the working image</translation>
+        </message>
+        <message>
+            <source>运行到此</source>
+            <translation>Run to Here</translation>
+        </message>
+        <message>
+            <source>只跑到这个节点（含）为止，后面的节点不跑</source>
+            <translation>Run only up to this node (inclusive); later nodes are not run</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>保留这次改的全部参数并关窗</source>
+            <translation>Keep all parameters changed this time and close the window</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）</source>
+            <translation>Restore the parameters to what they were when this window opened and close it (models already trained are retrained with the old parameters)</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>　·　已停用（试跑会跳过它）</source>
+            <translation>  ·  Disabled (trial runs skip it)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NodeSetupController</name>
+        <message>
+            <source>已提交训练请求 %1/%2，下一轮生效</source>
+            <translation>Training request %1/%2 submitted; takes effect on the next cycle</translation>
+        </message>
+        <message>
+            <source>当前没有可用的图，先让工位跑一帧或取消冻结</source>
+            <translation>No image available now; let the station run a frame or unfreeze first</translation>
+        </message>
+        <message>
+            <source>创建参考图目录失败：%1</source>
+            <translation>Failed to create the reference image folder: %1</translation>
+        </message>
+        <message>
+            <source>写参考图失败：%1</source>
+            <translation>Failed to write the reference image: %1</translation>
+        </message>
+        <message>
+            <source>写参考图失败：未知异常</source>
+            <translation>Failed to write the reference image: unknown exception</translation>
+        </message>
+        <message>
+            <source>提交参考图路径失败：%1</source>
+            <translation>Failed to submit the reference image path: %1</translation>
+        </message>
+        <message>
+            <source>提交训练计数失败（建模未执行）：%1</source>
+            <translation>Failed to submit the training count (model not built): %1</translation>
+        </message>
+        <message>
+            <source>请先完成或取消当前的区域编辑</source>
+            <translation>Finish or cancel the current region edit first</translation>
+        </message>
+        <message>
+            <source>图形无效：%1</source>
+            <translation>Invalid shape: %1</translation>
+        </message>
+        <message>
+            <source>已%1 %2 笔</source>
+            <translation>%1 %2 strokes in total</translation>
+        </message>
+        <message>
+            <source>擦除，共</source>
+            <translation>Erasing ·</translation>
+        </message>
+        <message>
+            <source>加入，共</source>
+            <translation>Adding ·</translation>
+        </message>
+        <message>
+            <source>%1，已把当前工作图存成参考图</source>
+            <translation>%1; the current working image was saved as the reference image</translation>
+        </message>
+        <message>
+            <source>%1，存参考图失败：%2</source>
+            <translation>%1; saving the reference image failed: %2</translation>
+        </message>
+        <message>
+            <source>请先点「训练」保存参考图（%1）</source>
+            <translation>First click "Train" to save the reference image (%1)</translation>
+        </message>
+        <message>
+            <source>已载入现有区域，可继续追加</source>
+            <translation>Existing region loaded; you can keep adding</translation>
+        </message>
+        <message>
+            <source>选形状 → 新图形 → 拖好 → 加入</source>
+            <translation>Pick a shape → New Shape → drag it into place → Add</translation>
+        </message>
+        <message>
+            <source>按住左键在图上刷；松手即落下。当前是「%1」，点「加入」或「擦除」可换</source>
+            <translation>Hold the left button and brush on the image; the stroke lands when you release. Now in "%1" mode; click "Add" or "Erase" to switch</translation>
+        </message>
+        <message>
+            <source>擦除</source>
+            <translation>Erase</translation>
+        </message>
+        <message>
+            <source>加入</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>画不出图形（看日志）</source>
+            <translation>Could not draw the shape (see the log)</translation>
+        </message>
+        <message>
+            <source>画笔已切到「加入」——按住左键在图上刷，松手即落下</source>
+            <translation>Brush switched to "Add" — hold the left button and brush on the image; the stroke lands when you release</translation>
+        </message>
+        <message>
+            <source>先点「新图形」在图上画一笔</source>
+            <translation>First click "New Shape" and draw a stroke on the image</translation>
+        </message>
+        <message>
+            <source>这一笔没能加入（看日志）</source>
+            <translation>This stroke could not be added (see the log)</translation>
+        </message>
+        <message>
+            <source>画笔已切到「擦除」——按住左键在图上刷，松手即落下</source>
+            <translation>Brush switched to "Erase" — hold the left button and brush on the image; the stroke lands when you release</translation>
+        </message>
+        <message>
+            <source>先点「新图形」在图上画一笔要擦掉的范围</source>
+            <translation>First click "New Shape" and draw the area to erase on the image</translation>
+        </message>
+        <message>
+            <source>这一笔没能擦除（看日志）</source>
+            <translation>This stroke could not be erased (see the log)</translation>
+        </message>
+        <message>
+            <source>已还原成刚打开时的样子</source>
+            <translation>Restored to how it was when opened</translation>
+        </message>
+        <message>
+            <source>没有可撤销的图形</source>
+            <translation>No shape to undo</translation>
+        </message>
+        <message>
+            <source>负区域</source>
+            <translation>clutter region</translation>
+        </message>
+        <message>
+            <source>掩模</source>
+            <translation>mask</translation>
+        </message>
+        <message>
+            <source>写区域文件失败：%1</source>
+            <translation>Failed to write the region file: %1</translation>
+        </message>
+        <message>
+            <source>已保存%1，但提交重训失败：%2</source>
+            <translation>Saved the %1, but submitting retraining failed: %2</translation>
+        </message>
+        <message>
+            <source>已保存%1并提交重训 %2/%3</source>
+            <translation>Saved the %1 and submitted retraining %2/%3</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NodeSetupWindow</name>
+        <message>
+            <source>Quartz 节点设置</source>
+            <translation>Quartz Node Setup</translation>
+        </message>
+        <message>
+            <source>参数已改；</source>
+            <translation>Parameters changed; </translation>
+        </message>
+        <message>
+            <source>阈值没写进去：%1</source>
+            <translation>Threshold not written: %1</translation>
+        </message>
+        <message>
+            <source>建模</source>
+            <translation>Model</translation>
+        </message>
+        <message>
+            <source>设定</source>
+            <translation>Settings</translation>
+        </message>
+        <message>
+            <source>区域</source>
+            <translation>Regions</translation>
+        </message>
+        <message>
+            <source>容差没写进去：%1</source>
+            <translation>Tolerance not written: %1</translation>
+        </message>
+        <message>
+            <source>穴位</source>
+            <translation>Cavities</translation>
+        </message>
+        <message>
+            <source>插入字段</source>
+            <translation>Insert Field</translation>
+        </message>
+        <message>
+            <source>规则</source>
+            <translation>Rules</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Judge</translation>
+        </message>
+        <message>
+            <source>输出</source>
+            <translation>Output</translation>
+        </message>
+        <message>
+            <source>已退回打开这个窗口时的参数（%1 项）；装过的模板包与已存的参考图不会退回</source>
+            <translation>Parameters restored to when this window opened (%1 items); loaded template packages and saved reference images are not restored</translation>
+        </message>
+        <message>
+            <source>已保存%1并提交重训；</source>
+            <translation>Saved the %1 and submitted retraining; </translation>
+        </message>
+        <message>
+            <source>Quartz 节点设置 · %1 · %2</source>
+            <translation>Quartz Node Setup · %1 · %2</translation>
+        </message>
+        <message>
+            <source>请先完成或取消当前的区域编辑，再切换节点</source>
+            <translation>Finish or cancel the current region edit first, then switch nodes</translation>
+        </message>
+        <message>
+            <source>已切到节点「%1」——工作图没动，改完参数即可看结果</source>
+            <translation>Switched to node "%1" — the working image is unchanged; change parameters to see the result</translation>
+        </message>
+        <message>
+            <source>该节点尚未应用到运行，先在编辑器点『应用到运行』</source>
+            <translation>This node is not applied to the run yet; first click "Apply to Run" in the editor</translation>
+        </message>
+        <message>
+            <source>节点「%1」还没应用到运行，现在应用并继续？
+
+（会把编辑器里这个工位的整份草稿一起生效，并重建一次运行）</source>
+            <translation>Node "%1" is not applied to the run yet. Apply now and continue?
+
+(This makes the editor's whole draft for this station take effect and rebuilds the run once)</translation>
+        </message>
+        <message>
+            <source>已应用到运行，但方案里仍然没有节点「%1」——它可能刚被改名或删掉了</source>
+            <translation>Applied to the run, but node "%1" is still not in the recipe — it may have just been renamed or deleted</translation>
+        </message>
+        <message>
+            <source>当前帧</source>
+            <translation>Current frame</translation>
+        </message>
+        <message>
+            <source>工作图已就绪（当前帧）；改完参数点「运行到此」看效果</source>
+            <translation>Working image ready (current frame); after changing parameters click "Run to Here" to see the result</translation>
+        </message>
+        <message>
+            <source>无工作图：换图…或抓当前帧</source>
+            <translation>No working image: Change Image… or Grab Current Frame</translation>
+        </message>
+        <message>
+            <source>没有指定要编辑的 ROI 参数</source>
+            <translation>No ROI parameter specified for editing</translation>
+        </message>
+        <message>
+            <source>参数「%1」不是可在图上编辑的 ROI</source>
+            <translation>Parameter "%1" is not an ROI that can be edited on the image</translation>
+        </message>
+        <message>
+            <source>已保存参考图 %1；</source>
+            <translation>Saved reference image %1; </translation>
+        </message>
+        <message>
+            <source>请先完成或取消当前的区域编辑</source>
+            <translation>Finish or cancel the current region edit first</translation>
+        </message>
+        <message>
+            <source>请先点「确定」或「取消」结束 ROI 编辑</source>
+            <translation>Click "OK" or "Cancel" to finish the ROI edit first</translation>
+        </message>
+        <message>
+            <source>参考图（上次建模用的）</source>
+            <translation>Reference image (from the last model build)</translation>
+        </message>
+        <message>
+            <source>没有实况帧，已载入上次建模用的参考图；要用新图请点「抓当前帧」或「换图…」</source>
+            <translation>No live frame, so the reference image from the last model build was loaded; to use a new image click "Grab Current Frame" or "Change Image…"</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>选择工作图</source>
+            <translation>Choose Working Image</translation>
+        </message>
+        <message>
+            <source>图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)</source>
+            <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
+        </message>
+        <message>
+            <source>文件：%1</source>
+            <translation>File: %1</translation>
+        </message>
+        <message>
+            <source>工作图已换成 %1</source>
+            <translation>Working image changed to %1</translation>
+        </message>
+        <message>
+            <source>读图失败：%1（%2）</source>
+            <translation>Failed to read the image: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>还没收到这个工位的实时帧（产线没在跑？），可以先用「换图…」</source>
+            <translation>No live frame received for this station yet (is the line running?); you can use "Change Image…" for now</translation>
+        </message>
+        <message>
+            <source>抓帧</source>
+            <translation>Grabbed frame</translation>
+        </message>
+        <message>
+            <source>已抓取当前帧当工作图</source>
+            <translation>Grabbed the current frame as the working image</translation>
+        </message>
+        <message>
+            <source>抓帧失败：%1</source>
+            <translation>Failed to grab a frame: %1</translation>
+        </message>
+        <message>
+            <source>试跑进行中，本次未自动验证；稍后点「运行到此」查看效果</source>
+            <translation>A trial run is in progress, so this change was not verified automatically; click "Run to Here" later to see the result</translation>
+        </message>
+        <message>
+            <source>方案里已经没有工位「%1」了</source>
+            <translation>Station "%1" is no longer in the recipe</translation>
+        </message>
+        <message>
+            <source>节点「%1」已不在方案里，关闭本窗口重新打开</source>
+            <translation>Node "%1" is no longer in the recipe; close this window and open it again</translation>
+        </message>
+        <message>
+            <source>这个工位的流程是空的，无可试跑</source>
+            <translation>This station's flow is empty; nothing to run</translation>
+        </message>
+        <message>
+            <source>试跑中…</source>
+            <translation>Trial run…</translation>
+        </message>
+        <message>
+            <source>运行到「%1」…</source>
+            <translation>Running to "%1"…</translation>
+        </message>
+        <message>
+            <source>看 #%1；</source>
+            <translation>viewing #%1; </translation>
+        </message>
+        <message>
+            <source>试跑完成，但没有可显示的结果</source>
+            <translation>Trial run finished, but there is no result to show</translation>
+        </message>
+        <message>
+            <source>试跑回填</source>
+            <translation>Trial run result</translation>
+        </message>
+        <message>
+            <source>节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——到流程里把它勾上</source>
+            <translation>Node "%1" is disabled and skipped entirely in trial runs, so there is no amplitude profile — enable it in the flow</translation>
+        </message>
+        <message>
+            <source>要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」</source>
+            <translation>To see the amplitude profile, first check "Output amplitude profile" under "Settings → Expert → Output"</translation>
+        </message>
+        <message>
+            <source>（编辑期画面不刷新）</source>
+            <translation> (view not refreshed while editing)</translation>
+        </message>
+        <message>
+            <source>节点「%1」已不在新流程里，设置窗口已关闭</source>
+            <translation>Node "%1" is not in the new flow; the setup window was closed</translation>
+        </message>
+        <message>
+            <source>试跑进行中，等它跑完再点</source>
+            <translation>A trial run is in progress; wait for it to finish, then click again</translation>
+        </message>
+        <message>
+            <source>本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教</source>
+            <translation>This node is inside the per-instance inspection area of "%1" (run once per part): cavities can only be taught on a match outside that area</translation>
+        </message>
+        <message>
+            <source>读不出参考图（%1）——改用当前工作图示教</source>
+            <translation>Cannot read the reference image (%1) — teaching on the current working image instead</translation>
+        </message>
+        <message>
+            <source>参考图打不成帧——改用当前工作图示教</source>
+            <translation>The reference image cannot be made into a frame — teaching on the current working image instead</translation>
+        </message>
+        <message>
+            <source>在参考图上找全部件…</source>
+            <translation>Finding all parts on the reference image…</translation>
+        </message>
+        <message>
+            <source>在当前工作图上找全部件…</source>
+            <translation>Finding all parts on the current working image…</translation>
+        </message>
+        <message>
+            <source>在当前工作图上找新件…</source>
+            <translation>Finding new parts on the current working image…</translation>
+        </message>
+        <message>
+            <source>用新模型在当前工作图上找件…</source>
+            <translation>Finding parts on the current working image with the new model…</translation>
+        </message>
+        <message>
+            <source>没跑成：%1</source>
+            <translation>Did not run: %1</translation>
+        </message>
+        <message>
+            <source>本节点这一轮没出位置——先「运行到此」看哪里不对</source>
+            <translation>This node produced no position this round — first use "Run to Here" to see what is wrong</translation>
+        </message>
+        <message>
+            <source>本节点这一轮没出位置（%1）——先「运行到此」看哪里不对</source>
+            <translation>This node produced no position this round (%1) — first use "Run to Here" to see what is wrong</translation>
+        </message>
+        <message>
+            <source>（替换了原来的 %1 个）</source>
+            <translation> (replaced the previous %1)</translation>
+        </message>
+        <message>
+            <source>只有一个穴、这次也只找到一个件，定不出间距——直接重新示教，或先把容差填上</source>
+            <translation>Only one cavity, and only one part found this time, so no spacing can be determined — teach again, or fill in the tolerance first</translation>
+        </message>
+        <message>
+            <source>这次找到的 %1 个件都在已有的穴上，没有新件可补</source>
+            <translation>All %1 parts found this time are on existing cavities; no new parts to add</translation>
+        </message>
+        <message>
+            <source>补了 %1 个新穴（%2–%3 号，已有的号不动）</source>
+            <translation>Added %1 new cavities (%2–%3; existing numbers unchanged)</translation>
+        </message>
+        <message>
+            <source>当前工作图上没找到件——换一张整盘的图再归位</source>
+            <translation>No parts found on the current working image — use a full-tray image and realign again</translation>
+        </message>
+        <message>
+            <source>找到的 %1 个件离哪个穴都超过容差——模型改动太大，重新示教吧</source>
+            <translation>All %1 parts found are farther than the tolerance from every cavity — the model changed too much; teach again</translation>
+        </message>
+        <message>
+            <source>按新模型重新归位：%1 个穴里 %2 个找到了对应的件</source>
+            <translation>Realigned with the new model: %2 of %1 cavities found a matching part</translation>
+        </message>
+        <message>
+            <source>，其余 %1 个附近没找到、位置没动——核对一下</source>
+            <translation>; the other %1 had no part nearby and did not move — check them</translation>
+        </message>
+        <message>
+            <source>没写进去（%1）：%2</source>
+            <translation>Not written (%1): %2</translation>
+        </message>
+        <message>
+            <source>当前编辑：模板「%1」</source>
+            <translation>Editing: template "%1"</translation>
+        </message>
+        <message>
+            <source>模板「%1」已%2</source>
+            <translation>Template "%1" %2</translation>
+        </message>
+        <message>
+            <source>启用</source>
+            <translation>enabled</translation>
+        </message>
+        <message>
+            <source>停用</source>
+            <translation>disabled</translation>
+        </message>
+        <message>
+            <source>已新增模板「%1」——在图上框出它的模型区就完成了</source>
+            <translation>Added template "%1" — draw its model region on the image to finish</translation>
+        </message>
+        <message>
+            <source>删除模板「%1」？
+（清单里的这一条会去掉；盘上已经训好的模型文件不动）</source>
+            <translation>Delete template "%1"?
+(This entry is removed from the list; model files already trained on disk are left alone)</translation>
+        </message>
+        <message>
+            <source>模板清单已清空——这个节点回到单模板模式</source>
+            <translation>Template list cleared — this node is back to single-template mode</translation>
+        </message>
+        <message>
+            <source>已删除模板「%1」</source>
+            <translation>Deleted template "%1"</translation>
+        </message>
+        <message>
+            <source>重命名模板</source>
+            <translation>Rename Template</translation>
+        </message>
+        <message>
+            <source>新名字（查找结果里就报这个名字）：</source>
+            <translation>New name (reported in the find results):</translation>
+        </message>
+        <message>
+            <source>已重命名为「%1」</source>
+            <translation>Renamed to "%1"</translation>
+        </message>
+        <message>
+            <source>先取一张工作图：点顶栏「抓当前帧」或「换图…」</source>
+            <translation>First get a working image: click "Grab Current Frame" or "Change Image…" on the top bar</translation>
+        </message>
+        <message>
+            <source>工作图读不出图幅，换一张试试</source>
+            <translation>Cannot read the size of the working image; try another one</translation>
+        </message>
+        <message>
+            <source>已替你摆好模型框（%1）。拖到位后点「确定」就建好模型</source>
+            <translation>A model region was placed for you (%1). Drag it into place and click "OK" to build the model</translation>
+        </message>
+        <message>
+            <source>没猜出明显的目标，先给了一个图正中的框。拖到要找的特征上，点「确定」就建好模型</source>
+            <translation>No distinct target found, so a region in the center of the image was given. Drag it onto the feature you want to find and click "OK" to build the model</translation>
+        </message>
+        <message>
+            <source>存模板到文件夹</source>
+            <translation>Save Template to Folder</translation>
+        </message>
+        <message>
+            <source>模板已存到 %1</source>
+            <translation>Template saved to %1</translation>
+        </message>
+        <message>
+            <source>选一个模板文件夹</source>
+            <translation>Choose a Template Folder</translation>
+        </message>
+        <message>
+            <source>模板已装载并重新建模</source>
+            <translation>Template loaded and model rebuilt</translation>
+        </message>
+        <message>
+            <source>用标准形状建模</source>
+            <translation>Model from Standard Shape</translation>
+        </message>
+        <message>
+            <source>内径比例</source>
+            <translation>Inner diameter ratio</translation>
+        </message>
+        <message>
+            <source>亮图形 / 暗底</source>
+            <translation>Bright shape / dark background</translation>
+        </message>
+        <message>
+            <source>暗图形 / 亮底</source>
+            <translation>Dark shape / bright background</translation>
+        </message>
+        <message>
+            <source>形状</source>
+            <translation>Shape</translation>
+        </message>
+        <message>
+            <source>尺寸（外接）</source>
+            <translation>Size (bounding)</translation>
+        </message>
+        <message>
+            <source>极性</source>
+            <translation>Polarity</translation>
+        </message>
+        <message>
+            <source>臂宽比例</source>
+            <translation>Arm width ratio</translation>
+        </message>
+        <message>
+            <source>标准形状：%1 %2 px</source>
+            <translation>Standard shape: %1 %2 px</translation>
+        </message>
+        <message>
+            <source>已按标准形状（%1 %2 px）建模</source>
+            <translation>Model built from a standard shape (%1 %2 px)</translation>
+        </message>
+        <message>
+            <source>本节点 --</source>
+            <translation>This node --</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::OutputPage</name>
+        <message>
+            <source>勾选要送给上位机/PLC 的字段，随方案保存。（当前版本发送算子仍发全部结果，勾选在输出分配接通后生效）</source>
+            <translation>Check the fields to send to the host / PLC; saved with the recipe. (The send tools still send all results in this version; the checks take effect once output assignment is connected)</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>  [多值]</source>
+            <translation>  [multi-value]</translation>
+        </message>
+        <message>
+            <source>这个节点没有可输出的字段</source>
+            <translation>This node has no fields to output</translation>
+        </message>
+        <message>
+            <source>没存进方案：%1</source>
+            <translation>Not saved to the recipe: %1</translation>
+        </message>
+        <message>
+            <source>已保存 %1 个输出字段（输出分配接通后生效）</source>
+            <translation>Saved %1 output fields (effective once output assignment is connected)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::PersistFooter</name>
         <message>
             <source>存图 关</source>
@@ -928,6 +2368,24 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>底图</source>
             <translation>Base image</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ProfileChart</name>
+        <message>
+            <source>运行到此后这里显示灰度剖面与边候选</source>
+            <translation>After "Run to Here" the gray profile and edge candidates are shown here</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ProfileMath</name>
+        <message>
+            <source>阈值 %1 · %2 / %3 个候选过阈值 · 拖红线改阈值</source>
+            <translation>Threshold %1 · %2 / %3 candidates above threshold · drag the red line to change the threshold</translation>
+        </message>
+        <message>
+            <source>幅值曲线 · %1 · %2</source>
+            <translation>Amplitude profile · %1 · %2</translation>
         </message>
     </context>
     <context>
@@ -1395,6 +2853,172 @@ If you are sure, click "Write Anyway"</translation>
             <translation>
 
 Some recipes were not written; see the log</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::RegionPage</name>
+        <message>
+            <source>形状</source>
+            <translation>Shape</translation>
+        </message>
+        <message>
+            <source>换形状后，下面列出的就是那种形状的区域；各形状的区域各自保存，切回去还在</source>
+            <translation>After changing the shape, the regions listed below are for that shape; each shape keeps its own regions, which are still there when you switch back</translation>
+        </message>
+        <message>
+            <source>在图上编辑</source>
+            <translation>Edit on Image</translation>
+        </message>
+        <message>
+            <source>在工作图上拖手柄改这个区域；确定后写回方案</source>
+            <translation>Drag the handles on the working image to change this region; it is written to the recipe on OK</translation>
+        </message>
+        <message>
+            <source>这个工具没有可编辑的区域</source>
+            <translation>This tool has no editable regions</translation>
+        </message>
+        <message>
+            <source>当前形状没有对应的区域参数——换一种形状，或检查方案文件</source>
+            <translation>The current shape has no matching region parameter — pick another shape, or check the recipe file</translation>
+        </message>
+        <message>
+            <source>区域坐标相对基准坐标系：节点接了位置修正时，区域随零件走</source>
+            <translation>Region coordinates are relative to the base coordinate system: when the node has position correction, the region moves with the part</translation>
+        </message>
+        <message>
+            <source>改形状失败：%1</source>
+            <translation>Failed to change the shape: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::RulesPage</name>
+        <message>
+            <source>名称</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>表达式</source>
+            <translation>Expression</translation>
+        </message>
+        <message>
+            <source>下限</source>
+            <translation>Min</translation>
+        </message>
+        <message>
+            <source>上限</source>
+            <translation>Max</translation>
+        </message>
+        <message>
+            <source>级别</source>
+            <translation>Level</translation>
+        </message>
+        <message>
+            <source>单位</source>
+            <translation>Unit</translation>
+        </message>
+        <message>
+            <source>试算值</source>
+            <translation>Trial value</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；运行到此之后试算栏给出每条的值与判定。</source>
+            <translation>Each rule computes one value: a number is judged against the limits (empty = unlimited), a true/false value passes when true. Refer to upstream results as {node.field}; for multiple values use [k] to take one, or min / max / sum / avg / count to combine them. Level "Warn" only warns when out of range and does not judge NG. The table is written to the recipe only when every row is correct; after "Run to Here" the trial columns show each rule's value and verdict.</translation>
+        </message>
+        <message>
+            <source>原文…</source>
+            <translation>Text…</translation>
+        </message>
+        <message>
+            <source>直接看 / 改规则的 JSON 原文</source>
+            <translation>View / edit the JSON text of the rules directly</translation>
+        </message>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>上移</source>
+            <translation>Move Up</translation>
+        </message>
+        <message>
+            <source>下移</source>
+            <translation>Move Down</translation>
+        </message>
+        <message>
+            <source>选中一行，在这里写表达式，如 abs({卡尺1.x} - {卡尺2.x})</source>
+            <translation>Select a row and write its expression here, e.g. abs({Caliper1.x} - {Caliper2.x})</translation>
+        </message>
+        <message>
+            <source>插入字段…</source>
+            <translation>Insert Field…</translation>
+        </message>
+        <message>
+            <source>从上游节点的输出里选一个，插到光标处</source>
+            <translation>Pick one of the upstream nodes' outputs and insert it at the cursor</translation>
+        </message>
+        <message>
+            <source>写回原文</source>
+            <translation>Write Back Text</translation>
+        </message>
+        <message>
+            <source>原文拆得开、每条都写对了才写进方案</source>
+            <translation>Written to the recipe only if the text can be split into rules and every rule is correct</translation>
+        </message>
+        <message>
+            <source>表格</source>
+            <translation>Table</translation>
+        </message>
+        <message>
+            <source>%1。先在原文里改好（写回原文），表格才打得开</source>
+            <translation>%1. Fix it in the text first (Write Back Text) before the table can open</translation>
+        </message>
+        <message>
+            <source>提示</source>
+            <translation>Warn</translation>
+        </message>
+        <message>
+            <source>NG：越限判不合格；提示：越限只提示、不判 NG</source>
+            <translation>NG: out of range judges NG; Warn: out of range only warns, not NG</translation>
+        </message>
+        <message>
+            <source>没接上写回（内部错误）</source>
+            <translation>Write-back not connected (internal error)</translation>
+        </message>
+        <message>
+            <source>没写进方案：%1</source>
+            <translation>Not written to the recipe: %1</translation>
+        </message>
+        <message>
+            <source>已写进方案（%1 条规则）；运行到此之后试算栏更新</source>
+            <translation>Written to the recipe (%1 rules); the trial columns update after "Run to Here"</translation>
+        </message>
+        <message>
+            <source>有 %1 条规则没写对，改好了才写进方案（产线仍用上一份）：%2</source>
+            <translation>%1 rules are not correct; they are written to the recipe once fixed (the line keeps using the previous version): %2</translation>
+        </message>
+        <message>
+            <source>原文模式：改完点「写回原文」；切回表格前原文要拆得开</source>
+            <translation>Text mode: after editing click "Write Back Text"; the text must split into rules before switching back to the table</translation>
+        </message>
+        <message>
+            <source>%1，还不能切回表格</source>
+            <translation>%1; cannot switch back to the table yet</translation>
+        </message>
+        <message>
+            <source>%1，没写回</source>
+            <translation>%1; not written back</translation>
+        </message>
+        <message>
+            <source>没写回：%1</source>
+            <translation>Not written back: %1</translation>
         </message>
     </context>
     <context>
@@ -1958,6 +3582,33 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::StandardShape</name>
+        <message>
+            <source>方</source>
+            <translation>Square</translation>
+        </message>
+        <message>
+            <source>十字</source>
+            <translation>Cross</translation>
+        </message>
+        <message>
+            <source>圆环</source>
+            <translation>Ring</translation>
+        </message>
+        <message>
+            <source>圆</source>
+            <translation>Circle</translation>
+        </message>
+        <message>
+            <source>内部错误：输出指针为空</source>
+            <translation>Internal error: output pointer is null</translation>
+        </message>
+        <message>
+            <source>尺寸太小（%1 px）：小于 8 px 的图形建不出可用的模型</source>
+            <translation>Size too small (%1 px): shapes smaller than 8 px cannot make a usable model</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::StationGrid</name>
         <message>
             <source>◀ 上一页</source>
@@ -2149,6 +3800,214 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
 （点这里打开存储与存图设置）</source>
             <translation>
 (click here to open the storage and image saving settings)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateArtifacts</name>
+        <message>
+            <source>参考图不存在：%1</source>
+            <translation>Reference image not found: %1</translation>
+        </message>
+        <message>
+            <source>(refImage 为空)</source>
+            <translation>(refImage is empty)</translation>
+        </message>
+        <message>
+            <source>读参考图失败：未知异常</source>
+            <translation>Failed to read the reference image: unknown exception</translation>
+        </message>
+        <message>
+            <source>没有模型</source>
+            <translation>No model</translation>
+        </message>
+        <message>
+            <source>没有模型文件：%1</source>
+            <translation>No model file: %1</translation>
+        </message>
+        <message>
+            <source>尚未训练（%1）</source>
+            <translation>Not trained yet (%1)</translation>
+        </message>
+        <message>
+            <source>尚未训练或模型为旧版，请先训练（缺 %1）</source>
+            <translation>Not trained yet, or the model is an old version; train first (missing %1)</translation>
+        </message>
+        <message>
+            <source>训练摘要不完整（可能正在重训），请稍后再试：%1</source>
+            <translation>The training summary is incomplete (retraining may be in progress); try again later: %1</translation>
+        </message>
+        <message>
+            <source>读模型资产失败：%1</source>
+            <translation>Failed to read the model assets: %1</translation>
+        </message>
+        <message>
+            <source>读模型资产失败：未知异常</source>
+            <translation>Failed to read the model assets: unknown exception</translation>
+        </message>
+        <message>
+            <source> · 平滑 %1</source>
+            <translation> · smoothing %1</translation>
+        </message>
+        <message>
+            <source> · 纹理模板</source>
+            <translation> · textured template</translation>
+        </message>
+        <message>
+            <source>对比度 低/高/最小 = %1/%2/%3 · 层数 %4%5 · 训练于 %6</source>
+            <translation>Contrast low/high/min = %1/%2/%3 · levels %4%5 · trained %6</translation>
+        </message>
+        <message>
+            <source>模型区 %1×%2 px · 参考点 (%3, %4)%5</source>
+            <translation>Model region %1×%2 px · reference point (%3, %4)%5</translation>
+        </message>
+        <message>
+            <source> · 模式 %1</source>
+            <translation> · mode %1</translation>
+        </message>
+        <message>
+            <source>参考图未设</source>
+            <translation>Reference image not set</translation>
+        </message>
+        <message>
+            <source>参考图文件不存在：%1</source>
+            <translation>Reference image file not found: %1</translation>
+        </message>
+        <message>
+            <source>参考图读不出来：%1（%2）</source>
+            <translation>Cannot read the reference image: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>参考图 %1×%2 与当前工作图 %3×%4 图幅不同</source>
+            <translation>Reference image %1×%2 differs in size from the current working image %3×%4</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateBundle</name>
+        <message>
+            <source>文件不在：%1</source>
+            <translation>File not found: %1</translation>
+        </message>
+        <message>
+            <source>旧文件删不掉（可能被占用）：%1</source>
+            <translation>Cannot delete the old file (it may be in use): %1</translation>
+        </message>
+        <message>
+            <source>拷贝失败：%1 → %2</source>
+            <translation>Copy failed: %1 → %2</translation>
+        </message>
+        <message>
+            <source>节点不在方案里</source>
+            <translation>The node is not in the recipe</translation>
+        </message>
+        <message>
+            <source>这个算子没有模板可存</source>
+            <translation>This tool has no template to save</translation>
+        </message>
+        <message>
+            <source>还没建过模，没有可存的模板</source>
+            <translation>No model built yet; there is no template to save</translation>
+        </message>
+        <message>
+            <source>这个节点用的是多模板清单，参考图在清单的每一条里，而模板包只存节点级的那一份——暂不支持多模板</source>
+            <translation>This node uses a multi-template list, where each entry has its own reference image, but a template package only holds the node-level one — multiple templates are not supported yet</translation>
+        </message>
+        <message>
+            <source>建不了目录：%1</source>
+            <translation>Cannot create folder: %1</translation>
+        </message>
+        <message>
+            <source>写不了 %1</source>
+            <translation>Cannot write %1</translation>
+        </message>
+        <message>
+            <source>这个目录里没有 %1，不像是一个模板包</source>
+            <translation>This folder has no %1; it does not look like a template package</translation>
+        </message>
+        <message>
+            <source>模板包版本是 %1，本软件认的是 %2</source>
+            <translation>The template package version is %1; this software reads %2</translation>
+        </message>
+        <message>
+            <source>这份模板是给「%1」用的，当前节点是「%2」</source>
+            <translation>This template is for "%1"; the current node is "%2"</translation>
+        </message>
+        <message>
+            <source>模板包里没有参考图（%1）</source>
+            <translation>The template package has no reference image (%1)</translation>
+        </message>
+        <message>
+            <source>建不了资产目录：%1</source>
+            <translation>Cannot create the asset folder: %1</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>参考图指不过去：%1</source>
+            <translation>The reference image cannot be pointed to: %1</translation>
+        </message>
+        <message>
+            <source>已装载，但这几个参数被拒：%1</source>
+            <translation>Loaded, but these parameters were rejected: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateList</name>
+        <message>
+            <source>模板列表不是合法的 JSON（%1，位置 %2）</source>
+            <translation>The template list is not valid JSON (%1, at position %2)</translation>
+        </message>
+        <message>
+            <source>模板列表必须是一个 JSON 数组（形如 [{...},{...}]）</source>
+            <translation>The template list must be a JSON array (like [{...},{...}])</translation>
+        </message>
+        <message>
+            <source>有一份模板没有名字：名字是查找结果里区分「这个实例是哪个模板匹到的」的唯一凭据，不能留空</source>
+            <translation>A template has no name: the name is the only way the find results tell which template matched an instance, so it cannot be empty</translation>
+        </message>
+        <message>
+            <source>模板名「%1」是 HALCON 的保留词（all / best 用来选择匹配结果），请换一个名字</source>
+            <translation>Template name "%1" is reserved by HALCON (all / best select match results); choose another name</translation>
+        </message>
+        <message>
+            <source>模板名「%1」重复了：一起查找的几份模板，名字必须两两不同（否则 HALCON 会当场报错）</source>
+            <translation>Template name "%1" is duplicated: templates searched together must all have different names (otherwise HALCON reports an error right away)</translation>
+        </message>
+        <message>
+            <source>模板「%1」与前面某一份用了同一张参考图（%2）：两者的模型/轮廓/摘要三份资产会互相覆盖，请各自用一张单独的参考图</source>
+            <translation>Template "%1" uses the same reference image as an earlier one (%2): their model / contour / summary assets would overwrite each other; give each its own reference image</translation>
+        </message>
+        <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplatePane</name>
+        <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+        <message>
+            <source>金字塔层次：全部</source>
+            <translation>Pyramid level: all</translation>
+        </message>
+        <message>
+            <source>拖它看模型在每一层金字塔上长什么样。顶层只剩零星几个点，说明层数建多了——找得快但容易丢件</source>
+            <translation>Drag it to see what the model looks like at each pyramid level. If only a few scattered points are left at the top level, too many levels were built — fast to find but easy to miss parts</translation>
+        </message>
+        <message>
+            <source>金字塔层次：全部（共 %1 层）</source>
+            <translation>Pyramid level: all (%1 levels)</translation>
+        </message>
+        <message>
+            <source>第 %1 层：%2 点</source>
+            <translation>Level %1: %2 points</translation>
         </message>
     </context>
     <context>

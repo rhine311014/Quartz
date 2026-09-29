@@ -5,6 +5,11 @@
 #include "AppSettings.h"
 #include "I18n.h"
 #include "LimitSheet.h"   // 20260930 ZJH P6b：改限格子的「不限」既是显示也是输入
+#include "CalcRulesTable.h"   // 20260930 ZJH P6c：规则缺省名是检查项的键
+#include "CavityTeach.h"      // 20260930 ZJH P6c：示教临时流程里的节点名
+#include "Flow.h"
+#include "TemplateBundle.h"   // 20260930 ZJH P6c：模板参数分组与插件原文比对
+#include "TemplateList.h"     // 20260930 ZJH P6c：新模板的缺省名随界面语言
 #include <QCoreApplication>
 #include <QFile>
 #include <QSettings>
@@ -98,4 +103,31 @@ TEST_CASE("P6b 改限格子的不限：英文界面显示 Unlimited，Unlimited 
     CHECK_FALSE(parseLimitCell(QStringLiteral("Unlimitedx"), true, &d));   // 多一个字就不是
     i18n::reset();     // 翻译器是进程级的：卸掉，后面的用例看到的还是中文
     CHECK(limitCellText(1e9, true, 2) == QStringLiteral("不限"));
+}
+
+// 20260930 ZJH P6c（设计 §3）：节点设置里是数据的中文，英文界面下照旧中文——规则缺省名（检查项名是 SPC / 改限的键，
+// 与计算节点起的名逐字相同）、模板参数分组（与插件 ParamSpec::strGroup 原文比对）、示教临时流程的节点名（结果表键）；
+// 新建模板的缺省名按当时的界面语言起（裁定 P6-f），建好之后是方案数据
+TEST_CASE("P6c 节点设置的数据面：规则缺省名、模板参数分组、示教节点名不随界面语言变；新模板缺省名随界面语言") {
+    QString strErr;
+    REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
+    CHECK(ruleItemName(RuleRow{}, 0) == QStringLiteral("规则1"));
+    CHECK(templateParamGroups() == QStringList{QStringLiteral("模型"), QStringLiteral("建模"), QStringLiteral("负区域"), QStringLiteral("原点")});
+    quartz::vision::Flow flow;   // 只有一个要示教的节点
+    quartz::vision::FlowNode me;
+    me.strName = QStringLiteral("找件");
+    me.strType = QStringLiteral("ShapeMatch");
+    flow.nodes = {me};
+    const quartz::vision::Flow f = cavityTeachFlow(flow, QStringLiteral("找件"), {});
+    REQUIRE(f.nodes.size() == 2);
+    CHECK(f.nodes[0].strName == QStringLiteral("示教参考图"));
+    const QVector<TemplateItem> vecEn = addTemplate({}, TemplateItem{}, {});   // 单模板收进清单 + 新加一份
+    REQUIRE(vecEn.size() == 2);
+    CHECK(vecEn[0].strName == QStringLiteral("Template"));
+    CHECK(vecEn[1].strName == QStringLiteral("Template2"));
+    i18n::reset();     // 卸掉译文：回到中文
+    const QVector<TemplateItem> vecZh = addTemplate({}, TemplateItem{}, {});
+    REQUIRE(vecZh.size() == 2);
+    CHECK(vecZh[0].strName == QStringLiteral("模板"));
+    CHECK(vecZh[1].strName == QStringLiteral("模板2"));
 }

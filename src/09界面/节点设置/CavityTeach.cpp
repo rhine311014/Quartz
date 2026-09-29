@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -218,7 +219,7 @@ vision::Flow cavityTeachFlow(const vision::Flow& flow, const QString& strNode, c
     vision::Flow out;
     const vision::FlowNode* pNode = flow.node(strNode);
     if (!pNode) return out;   // 节点不在：空流程（调用方报错）
-    QString strSrc = QStringLiteral("示教参考图");
+    QString strSrc = QStringLiteral("示教参考图");   // 20260930 ZJH P6c：临时流程里的节点名（结果表键、imageFrom 的一半），不上屏、不随界面语言变（i18n: skip）
     if (strSrc == strNode) strSrc += QLatin1Char('_');   // 与节点撞名：结果表键会串
     vision::FlowNode src;
     src.strName = strSrc;
@@ -240,8 +241,8 @@ QString cavityVerifyText(int nCavities, const QVariantList& lstFilled, int nOuts
         if (lstFilled.at(k).toBool()) ++nFilled;
         else lstEmpty << QString::number(k + 1);
     }
-    QString strText = QStringLiteral("%1 个穴 %2 个有料，%3 个穴位外").arg(nCavities).arg(nFilled).arg(nOutside);
-    if (!lstEmpty.isEmpty()) strText += QStringLiteral("（空：%1 号）").arg(lstEmpty.join(QStringLiteral("、")));
+    QString strText = QCoreApplication::translate("quartz::ui::CavityTeach", "%1 个穴 %2 个有料，%3 个穴位外").arg(nCavities).arg(nFilled).arg(nOutside);
+    if (!lstEmpty.isEmpty()) strText += QCoreApplication::translate("quartz::ui::CavityTeach", "（空：%1 号）").arg(lstEmpty.join(QCoreApplication::translate("quartz::ui::CavityTeach", "、")));
     return strText;
 }
 
@@ -257,27 +258,27 @@ QString cavityVerifyOf(const QHash<QString, QVariantList>& mapScalars, const QSt
 QString cavityToleranceText(double dTol, double dHalf, int nCavities) {
     const QString strHalf = QString::number(dHalf, 'f', 1);
     if (dTol <= 0.0) {
-        if (dHalf > 0.0) return QStringLiteral("自动：相邻穴最小间距的一半 = %1 px").arg(strHalf);
+        if (dHalf > 0.0) return QCoreApplication::translate("quartz::ui::CavityTeach", "自动：相邻穴最小间距的一半 = %1 px").arg(strHalf);
         // 20260928 ZJH ⑤b P8：还没示教时别说「只有一个穴时」（验收截图里看到的）
-        return nCavities <= 0 ? QStringLiteral("自动：示教后按相邻穴最小间距的一半算")
-                              : QStringLiteral("自动：只有一个穴时按模型区短边的一半");
+        return nCavities <= 0 ? QCoreApplication::translate("quartz::ui::CavityTeach", "自动：示教后按相邻穴最小间距的一半算")
+                              : QCoreApplication::translate("quartz::ui::CavityTeach", "自动：只有一个穴时按模型区短边的一半");
     }
     const QString strTol = QString::number(dTol, 'f', 1);
     if (dHalf > 0.0 && dTol > dHalf) {
-        return QStringLiteral("容差 %1 px 大于相邻穴间距的一半（%2），会按 %2 算——再大邻穴的件就会被吸进来").arg(strTol, strHalf);
+        return QCoreApplication::translate("quartz::ui::CavityTeach", "容差 %1 px 大于相邻穴间距的一半（%2），会按 %2 算——再大邻穴的件就会被吸进来").arg(strTol, strHalf);
     }
-    return dHalf > 0.0 ? QStringLiteral("容差 %1 px（自动会是 %2）").arg(strTol, strHalf) : QStringLiteral("容差 %1 px").arg(strTol);
+    return dHalf > 0.0 ? QCoreApplication::translate("quartz::ui::CavityTeach", "容差 %1 px（自动会是 %2）").arg(strTol, strHalf) : QCoreApplication::translate("quartz::ui::CavityTeach", "容差 %1 px").arg(strTol);
 }
 
 QString cavityTeachText(int nFound, bool bOnReference) {
     if (nFound <= 0) {
-        return bOnReference ? QStringLiteral("参考图上没找到件——参考图不是整盘的图：改用当前工作图示教")
-                            : QStringLiteral("当前工作图上没找到件——先把整盘的图换进来（换图… / 抓当前帧）再示教");
+        return bOnReference ? QCoreApplication::translate("quartz::ui::CavityTeach", "参考图上没找到件——参考图不是整盘的图：改用当前工作图示教")
+                            : QCoreApplication::translate("quartz::ui::CavityTeach", "当前工作图上没找到件——先把整盘的图换进来（换图… / 抓当前帧）再示教");
     }
     if (bOnReference && nFound < 2) {
-        return QStringLiteral("参考图上只找到 %1 个——参考图不是整盘的图（合成模型 / 装模板来的），示教不了穴位：改用当前工作图示教").arg(nFound);
+        return QCoreApplication::translate("quartz::ui::CavityTeach", "参考图上只找到 %1 个——参考图不是整盘的图（合成模型 / 装模板来的），示教不了穴位：改用当前工作图示教").arg(nFound);
     }
-    return QStringLiteral("示教了 %1 个穴").arg(nFound);
+    return QCoreApplication::translate("quartz::ui::CavityTeach", "示教了 %1 个穴").arg(nFound);
 }
 
 bool cavityTeachUsable(int nFound, bool bOnReference) { return nFound >= (bOnReference ? 2 : 1); }

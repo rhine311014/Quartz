@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -61,19 +62,19 @@ bool rowsFromJson(const QString& strJson, QVector<RuleRow>* pRows, QString* pErr
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(s.toUtf8(), &pe);
     if (pe.error != QJsonParseError::NoError) {   // 整段不是 JSON
-        if (pErr) *pErr = QStringLiteral("规则原文不是合法的 JSON：%1（第 %2 个字符附近）").arg(pe.errorString()).arg(pe.offset);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::CalcRulesTable", "规则原文不是合法的 JSON：%1（第 %2 个字符附近）").arg(pe.errorString()).arg(pe.offset);
         return false;
     }
     if (!doc.isArray()) {   // 不是数组
-        if (pErr) *pErr = QStringLiteral("规则原文要写成 JSON 数组：[ {\"name\": …, \"expr\": …}, … ]");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::CalcRulesTable", "规则原文要写成 JSON 数组：[ {\"name\": …, \"expr\": …}, … ]");
         return false;
     }
     const QJsonArray arr = doc.array();
     QVector<RuleRow> vecRows;   // 全部拆得开才交出去（拆一半就交会让规则页显示半张表）
     for (int i = 0; i < arr.size(); ++i) {
-        const QString strWhere = QStringLiteral("第 %1 条规则").arg(i + 1);
+        const QString strWhere = QCoreApplication::translate("quartz::ui::CalcRulesTable", "第 %1 条规则").arg(i + 1);
         if (!arr.at(i).isObject()) {   // 不是 { … }：表格没有地方放它
-            if (pErr) *pErr = strWhere + QStringLiteral("不是 { … } 对象，表格装不下：在原文里改");
+            if (pErr) *pErr = strWhere + QCoreApplication::translate("quartz::ui::CalcRulesTable", "不是 { … } 对象，表格装不下：在原文里改");
             return false;
         }
         const QJsonObject o = arr.at(i).toObject();
@@ -81,13 +82,13 @@ bool rowsFromJson(const QString& strJson, QVector<RuleRow>* pRows, QString* pErr
         for (const char* szKey : {"name", "expr", "unit"}) {
             const QJsonValue v = o.value(QLatin1String(szKey));
             if (!v.isUndefined() && !v.isString()) {
-                if (pErr) *pErr = strWhere + QStringLiteral("的 %1 不是文字，表格装不下：在原文里改").arg(QLatin1String(szKey));
+                if (pErr) *pErr = strWhere + QCoreApplication::translate("quartz::ui::CalcRulesTable", "的 %1 不是文字，表格装不下：在原文里改").arg(QLatin1String(szKey));
                 return false;
             }
         }
         const QString strLevel = o.value(QStringLiteral("level")).toString(QStringLiteral("NG"));
         if (strLevel != QLatin1String("NG") && strLevel != QLatin1String("Warn")) {   // 级别拼错：下拉只有 NG / 提示，照表格存会悄悄改成 NG
-            if (pErr) *pErr = strWhere + QStringLiteral("的级别「%1」只认 NG / Warn：在原文里改").arg(strLevel);
+            if (pErr) *pErr = strWhere + QCoreApplication::translate("quartz::ui::CalcRulesTable", "的级别「%1」只认 NG / Warn：在原文里改").arg(strLevel);
             return false;
         }
         RuleRow row;
@@ -132,7 +133,7 @@ QVector<RowCheck> checkRows(const QVector<RuleRow>& vecRows) {
     if (!calc::parseRules(rowsToJson(vecRows), &vecRules, &strErr) || vecRules.size() != vecRows.size()) {
         if (!vecOut.isEmpty()) {
             vecOut[0].vecColumns = {kRuleColName};
-            vecOut[0].strText = strErr.isEmpty() ? QStringLiteral("规则表转不成规则（内部错误）") : strErr;
+            vecOut[0].strText = strErr.isEmpty() ? QCoreApplication::translate("quartz::ui::CalcRulesTable", "规则表转不成规则（内部错误）") : strErr;
         }
         return vecOut;
     }
@@ -176,7 +177,7 @@ QString insertReference(const QString& strExpr, int nCursor, const QString& strN
 
 QString ruleItemName(const RuleRow& row, int nIndex) {
     const QString strName = row.strName.trimmed();
-    return strName.isEmpty() ? QStringLiteral("规则%1").arg(nIndex + 1) : strName;   // 与计算节点起的名同一写法
+    return strName.isEmpty() ? QStringLiteral("规则%1").arg(nIndex + 1) : strName;   // 与计算节点起的名同一写法（检查项名是键，不随界面语言变：i18n: skip）
 }
 
 QVector<RuleTrialCell> trialCells(const QVector<RuleRow>& vecRows, const QString& strNode, const QHash<QString, QVariantList>& mapScalars) {
@@ -195,7 +196,7 @@ QVector<RuleTrialCell> trialCells(const QVector<RuleRow>& vecRows, const QString
             if (ci.strName == strName) { pItem = &ci; break; }
         }
         if (!pItem) {   // 跑了、没有这一条：引用的节点这一件没走到
-            c.strVerdict = QStringLiteral("不适用");
+            c.strVerdict = QCoreApplication::translate("quartz::ui::CalcRulesTable", "不适用");
             continue;
         }
         if (!std::isnan(pItem->dValue)) {
@@ -206,7 +207,7 @@ QVector<RuleTrialCell> trialCells(const QVector<RuleRow>& vecRows, const QString
             c.strVerdict = QStringLiteral("NG");
             c.nTone = 2;
         } else if (pItem->bWarn) {
-            c.strVerdict = QStringLiteral("提示");
+            c.strVerdict = QCoreApplication::translate("quartz::ui::CalcRulesTable", "提示");
             c.nTone = 3;
         } else {
             c.strVerdict = QStringLiteral("OK");
@@ -227,7 +228,7 @@ bool setRuleLimits(const QString& strJson, const QString& strItemName, double dM
         if (pOutJson) *pOutJson = rowsToJson(vecRows);
         return true;
     }
-    if (pErr) *pErr = QStringLiteral("规则里没有「%1」这一条").arg(strItemName);
+    if (pErr) *pErr = QCoreApplication::translate("quartz::ui::CalcRulesTable", "规则里没有「%1」这一条").arg(strItemName);
     return false;
 }
 

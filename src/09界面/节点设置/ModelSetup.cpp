@@ -5,6 +5,7 @@
 
 #include <QtGlobal>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -85,10 +86,10 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
     {
         ModelStep st;
         st.strKey = QStringLiteral("image");
-        st.strLabel = QStringLiteral("① 取一张工作图");
+        st.strLabel = QCoreApplication::translate("quartz::ui::ModelSetup", "① 取一张工作图");
         st.state = facts.bHasWorkImage ? ModelStepState::Done : ModelStepState::Todo;
-        st.strWhy = facts.bHasWorkImage ? QStringLiteral("已有工作图")
-                                        : QStringLiteral("点顶栏「抓当前帧」或「换图…」");
+        st.strWhy = facts.bHasWorkImage ? QCoreApplication::translate("quartz::ui::ModelSetup", "已有工作图")
+                                        : QCoreApplication::translate("quartz::ui::ModelSetup", "点顶栏「抓当前帧」或「换图…」");
         v.push_back(st);
     }
 
@@ -96,13 +97,13 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
     {
         ModelStep st;
         st.strKey = QStringLiteral("model");
-        st.strLabel = QStringLiteral("② 框出模型区");
+        st.strLabel = QCoreApplication::translate("quartz::ui::ModelSetup", "② 框出模型区");
         const QVariantMap defModel = specDefault(facts.vecSpecs, keyModelRoi()).toMap();
         const bool bUntouched = roiIsUntouched(facts.roiModel, defModel);
         st.state = bUntouched ? ModelStepState::Todo : ModelStepState::Done;
         st.strWhy = bUntouched
-            ? QStringLiteral("在图上把要找的那个特征框起来。只框特征本身，别把背景圈进去")
-            : QStringLiteral("已框 %1×%2 px")
+            ? QCoreApplication::translate("quartz::ui::ModelSetup", "在图上把要找的那个特征框起来。只框特征本身，别把背景圈进去")
+            : QCoreApplication::translate("quartz::ui::ModelSetup", "已框 %1×%2 px")
                   .arg(qRound(facts.roiModel.value(QStringLiteral("c2")).toDouble()
                               - facts.roiModel.value(QStringLiteral("c1")).toDouble()))
                   .arg(qRound(facts.roiModel.value(QStringLiteral("r2")).toDouble()
@@ -114,23 +115,23 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
     {
         ModelStep st;
         st.strKey = QStringLiteral("search");
-        st.strLabel = QStringLiteral("③ 定搜索范围");
+        st.strLabel = QCoreApplication::translate("quartz::ui::ModelSetup", "③ 定搜索范围");
         if (!hasSpec(facts.vecSpecs, keySearchRoi())) {
             // 20260919 ZJH 灰度匹配 / 形变匹配没有这个键，它们永远整幅找。
             // 不适用要**显式摆出来并说明**，直接不显示的话用户会以为这一步漏了
             st.state = ModelStepState::NotApply;
-            st.strWhy = QStringLiteral("本算子整幅图找，没有这一步");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "本算子整幅图找，没有这一步");
         } else if (facts.strSearchMode == QLatin1String("full")) {
             // 20260919 ZJH 全图找也是一个**已经定了**的决定，不是"还没做"。
             // 把它判成 Todo 会让主线上永远挂着一条红的，用户被逼着去缩一个他根本不需要缩的范围
             st.state = ModelStepState::Done;
-            st.strWhy = QStringLiteral("整幅图找。件的位置固定时改成「只在框里找」能快不少");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "整幅图找。件的位置固定时改成「只在框里找」能快不少");
         } else {
             const QVariantMap defSearch = specDefault(facts.vecSpecs, keySearchRoi()).toMap();
             const bool bUntouched = roiIsUntouched(facts.roiSearch, defSearch);
             st.state = bUntouched ? ModelStepState::Todo : ModelStepState::Done;
-            st.strWhy = bUntouched ? QStringLiteral("已选「只在框里找」，但框还没画——先把范围框出来")
-                                   : QStringLiteral("只在框里找");
+            st.strWhy = bUntouched ? QCoreApplication::translate("quartz::ui::ModelSetup", "已选「只在框里找」，但框还没画——先把范围框出来")
+                                   : QCoreApplication::translate("quartz::ui::ModelSetup", "只在框里找");
         }
         v.push_back(st);
     }
@@ -142,16 +143,16 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
         // 大多数件不需要，需要的人一眼找得到
         ModelStep st;
         st.strKey = QStringLiteral("mask");
-        st.strLabel = QStringLiteral("④ 挡掉不要的地方（可选）");
+        st.strLabel = QCoreApplication::translate("quartz::ui::ModelSetup", "④ 挡掉不要的地方（可选）");
         st.state = ModelStepState::Optional;
         if (facts.bHasMask && facts.bHasClutter) {
-            st.strWhy = QStringLiteral("已设掩模与负区域");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "已设掩模与负区域");
         } else if (facts.bHasMask) {
-            st.strWhy = QStringLiteral("已设掩模");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "已设掩模");
         } else if (facts.bHasClutter) {
-            st.strWhy = QStringLiteral("已设负区域");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "已设负区域");
         } else {
-            st.strWhy = QStringLiteral("模型区里有会变的地方（喷码、反光）就用掩模挡掉");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "模型区里有会变的地方（喷码、反光）就用掩模挡掉");
         }
         v.push_back(st);
     }
@@ -167,16 +168,16 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
         // 否则用户框完还在找"训练按钮在哪"，那正是他说麻烦的由来
         ModelStep st;
         st.strKey = QStringLiteral("commit");
-        st.strLabel = QStringLiteral("⑤ 模型");
+        st.strLabel = QCoreApplication::translate("quartz::ui::ModelSetup", "⑤ 模型");
         if (facts.strRefImage.isEmpty()) {
             st.state = ModelStepState::Todo;
-            st.strWhy = QStringLiteral("框完模型区按「确定」，模型就建好了——不用再找训练按钮");
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "框完模型区按「确定」，模型就建好了——不用再找训练按钮");
         } else if (!facts.bRefImageExists) {
             st.state = ModelStepState::Todo;
-            st.strWhy = QStringLiteral("参考图不在了：%1。重新框一次模型区即可").arg(facts.strRefImage);
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "参考图不在了：%1。重新框一次模型区即可").arg(facts.strRefImage);
         } else {
             st.state = ModelStepState::Done;
-            st.strWhy = QStringLiteral("已建好，参考图 %1").arg(facts.strRefImage);
+            st.strWhy = QCoreApplication::translate("quartz::ui::ModelSetup", "已建好，参考图 %1").arg(facts.strRefImage);
         }
         v.push_back(st);
     }

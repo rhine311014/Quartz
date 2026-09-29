@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 01:07 - 节点设置迁英文（P6c）
+- **修改文件**: `src/09界面/节点设置/` 下 24 个文件（CalcRulesTable / CavityPage / CavityTeach / JudgeMath.h/.cpp / JudgePage / ModelHealth / ModelPage / ModelSetup / ModelSuggest / NodeRail /
+  NodeSetupBar / NodeSetupController / NodeSetupWindow / OutputPage / ProfileChart / ProfileMath / RegionPage / RulesPage / StandardShape / TemplateArtifacts / TemplateBundle / TemplateList / TemplatePane）,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第三段（设计 §1 P6c、§3，新裁定 P6-j）。节点设置的界面文字全部包进翻译调用，新增 407 条英文、另 39 条按原文复用（页签「判定」= Judge、句中的启用 / 停用小写、
+  判定表三个表头改短以免挤掉「检查项」列）；`check` 缺省范围加上这一块（0 处漏包）。数据面（子代理追到下游核过）：
+  ① 规则缺省名「规则N」是检查项的键、② 模板参数分组与插件 strGroup 原文比对、③ 示教临时节点名是结果表键 —— 三处留中文并标 skip；
+  ④「没训练过」由在报错文字里找「refImage 为空」改为按 refImage 参数判；⑤ 新模板缺省名按当时界面语言起（P6-f）；⑥ 规则页表头去掉函数内 static；
+  P6-j：日志句子本身留中文，句中带出的界面文字 / 报错原因随界面语言（与 P6-e 同口径，审计不受影响）。
+  闸门：TestI18n 加一例（英文下 ①②③ 照旧中文、⑤ 为英文名，卸译文回中文）；变异 2 条全红（两处缺省名不走翻译）；英文冒烟（离屏）：模板节点四页、计算节点五页各截一张，
+  可见中文只剩工位 / 节点名与插件参数（P6g）和编辑器共用的两处（F5 提示后缀、预览标题，P6d）；全目标构建 0 错误 0 警告；全量 1654 例 0 失败（36433 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 节点设置
+
 ### 00:42 - 运行画面迁英文（P6b）
 - **修改文件**: `src/09界面/运行画面/` 下 36 个文件（AboutInfo / AlarmPanel / BoundLookup / BoundWidgets / CheckItemRows / CheckItemTable / DisabledNodes.h / FooterText / HalconView / HistoryPanel /
   LimitEditDialog / LimitSheet / LimitSheetPanel / LogFilter / LogPanel / PersistFooter / PixelReadout.h/.cpp / PropertyModel / PropertyPanel / RailBar / RecipeDiff / RecipeDiffDialog /

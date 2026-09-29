@@ -12,19 +12,20 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <algorithm>   // std::min
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 namespace {
 // 20260929 ZJH 表头（与 CalcRulesTable.h 的 RuleColumn 同序）
-const QStringList& headerTexts() {
-    static const QStringList s_lst{QStringLiteral("名称"), QStringLiteral("表达式"), QStringLiteral("下限"), QStringLiteral("上限"),
-                                   QStringLiteral("级别"), QStringLiteral("单位"), QStringLiteral("试算值"), QStringLiteral("判定")};
-    return s_lst;
+// 20260930 ZJH P6c：按值返回、每次现译——函数内的 static 会把第一次调用时的语言钉住
+QStringList headerTexts() {
+    return {QCoreApplication::translate("quartz::ui::RulesPage", "名称"), QCoreApplication::translate("quartz::ui::RulesPage", "表达式"), QCoreApplication::translate("quartz::ui::RulesPage", "下限"), QCoreApplication::translate("quartz::ui::RulesPage", "上限"),
+            QCoreApplication::translate("quartz::ui::RulesPage", "级别"), QCoreApplication::translate("quartz::ui::RulesPage", "单位"), QCoreApplication::translate("quartz::ui::RulesPage", "试算值"), QCoreApplication::translate("quartz::ui::RulesPage", "判定")};
 }
 // 20260929 ZJH 页面的缺省说明（没有毛病、没有写回消息时摆这一句）
 QString defaultHint() {
-    return QStringLiteral("每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。"
+    return QCoreApplication::translate("quartz::ui::RulesPage", "每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。"
                           "级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；运行到此之后试算栏给出每条的值与判定。");
 }
 }   // namespace
@@ -36,8 +37,8 @@ RulesPage::RulesPage(QWidget* pParent) : QWidget(pParent) {
     // 顶上一行：「原文…」两种模式都看得到（表格 ↔ 原文来回切）
     auto* pTop = new QHBoxLayout();
     pTop->addStretch(1);
-    m_pBtnRaw = new QPushButton(QStringLiteral("原文…"), this);
-    m_pBtnRaw->setToolTip(QStringLiteral("直接看 / 改规则的 JSON 原文"));
+    m_pBtnRaw = new QPushButton(tr("原文…"), this);
+    m_pBtnRaw->setToolTip(tr("直接看 / 改规则的 JSON 原文"));
     pTop->addWidget(m_pBtnRaw);
     pLayout->addLayout(pTop);
 
@@ -66,22 +67,22 @@ RulesPage::RulesPage(QWidget* pParent) : QWidget(pParent) {
     pTableLay->addWidget(m_pTable, 1);
 
     auto* pRowBtns = new QHBoxLayout();
-    m_pBtnAdd = new QPushButton(QStringLiteral("添加"), pTablePage);
-    m_pBtnRemove = new QPushButton(QStringLiteral("删除"), pTablePage);
-    m_pBtnUp = new QPushButton(QStringLiteral("上移"), pTablePage);
-    m_pBtnDown = new QPushButton(QStringLiteral("下移"), pTablePage);
+    m_pBtnAdd = new QPushButton(tr("添加"), pTablePage);
+    m_pBtnRemove = new QPushButton(tr("删除"), pTablePage);
+    m_pBtnUp = new QPushButton(tr("上移"), pTablePage);
+    m_pBtnDown = new QPushButton(tr("下移"), pTablePage);
     for (QPushButton* p : {m_pBtnAdd, m_pBtnRemove, m_pBtnUp, m_pBtnDown}) pRowBtns->addWidget(p);
     pRowBtns->addStretch(1);
     pTableLay->addLayout(pRowBtns);
 
     // 选中行的表达式：单独一个编辑框——光标位置给「插入字段…」用（表格里的就地编辑框点完按钮就没了）
     auto* pExprRow = new QHBoxLayout();
-    pExprRow->addWidget(new QLabel(QStringLiteral("表达式"), pTablePage));
+    pExprRow->addWidget(new QLabel(tr("表达式"), pTablePage));
     m_pExprEdit = new QLineEdit(pTablePage);
-    m_pExprEdit->setPlaceholderText(QStringLiteral("选中一行，在这里写表达式，如 abs({卡尺1.x} - {卡尺2.x})"));
+    m_pExprEdit->setPlaceholderText(tr("选中一行，在这里写表达式，如 abs({卡尺1.x} - {卡尺2.x})"));
     pExprRow->addWidget(m_pExprEdit, 1);
-    m_pBtnPick = new QPushButton(QStringLiteral("插入字段…"), pTablePage);
-    m_pBtnPick->setToolTip(QStringLiteral("从上游节点的输出里选一个，插到光标处"));
+    m_pBtnPick = new QPushButton(tr("插入字段…"), pTablePage);
+    m_pBtnPick->setToolTip(tr("从上游节点的输出里选一个，插到光标处"));
     pExprRow->addWidget(m_pBtnPick);
     pTableLay->addLayout(pExprRow);
     m_pStack->addWidget(pTablePage);
@@ -94,8 +95,8 @@ RulesPage::RulesPage(QWidget* pParent) : QWidget(pParent) {
     m_pRawEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
     pRawLay->addWidget(m_pRawEdit, 1);
     auto* pRawBtns = new QHBoxLayout();
-    m_pBtnRawSave = new QPushButton(QStringLiteral("写回原文"), pRawPage);
-    m_pBtnRawSave->setToolTip(QStringLiteral("原文拆得开、每条都写对了才写进方案"));
+    m_pBtnRawSave = new QPushButton(tr("写回原文"), pRawPage);
+    m_pBtnRawSave->setToolTip(tr("原文拆得开、每条都写对了才写进方案"));
     pRawBtns->addWidget(m_pBtnRawSave);
     pRawBtns->addStretch(1);
     pRawLay->addLayout(pRawBtns);
@@ -153,8 +154,8 @@ void RulesPage::setRules(const QString& strNode, const QString& strJson) {
         m_bDirty = false;
         m_pRawEdit->setPlainText(strJson);
         m_pStack->setCurrentIndex(1);
-        m_pBtnRaw->setText(QStringLiteral("表格"));
-        setMessage(QStringLiteral("%1。先在原文里改好（写回原文），表格才打得开").arg(strErr), true);
+        m_pBtnRaw->setText(tr("表格"));
+        setMessage(tr("%1。先在原文里改好（写回原文），表格才打得开").arg(strErr), true);
         return;
     }
     // 同一个节点、方案里的原文就是这张表写回去的那份：不重摆（重摆会丢掉选中行与编辑框的光标）
@@ -162,7 +163,7 @@ void RulesPage::setRules(const QString& strNode, const QString& strJson) {
     m_vecRows = vecRows;
     m_bDirty = false;
     m_pStack->setCurrentIndex(0);
-    m_pBtnRaw->setText(QStringLiteral("原文…"));
+    m_pBtnRaw->setText(tr("原文…"));
     rebuildTable();
     const QVector<RowCheck> vecChecks = checkRows(m_vecRows);
     paintChecks(vecChecks);   // 方案里现有的毛病照样标出来（不写回——原文就是方案里的）
@@ -204,9 +205,9 @@ void RulesPage::rebuildTable() {
         setText(kRuleColValue, QStringLiteral("—"), false);
         setText(kRuleColVerdict, QStringLiteral("—"), false);
         auto* pLevel = new QComboBox(m_pTable);
-        pLevel->addItems({QStringLiteral("NG"), QStringLiteral("提示")});
+        pLevel->addItems({QStringLiteral("NG"), tr("提示")});
         pLevel->setCurrentIndex(row.bWarn ? 1 : 0);
-        pLevel->setToolTip(QStringLiteral("NG：越限判不合格；提示：越限只提示、不判 NG"));
+        pLevel->setToolTip(tr("NG：越限判不合格；提示：越限只提示、不判 NG"));
         connect(pLevel, &QComboBox::currentIndexChanged, this, [this, r](int nIndex) {
             if (m_bLoading || r >= m_vecRows.size()) return;
             m_vecRows[r].bWarn = nIndex == 1;
@@ -244,19 +245,19 @@ void RulesPage::checkAndCommit() {
     const QString strJson = rowsToJson(m_vecRows);
     if (!m_fnSave) {
         m_bDirty = true;
-        setMessage(QStringLiteral("没接上写回（内部错误）"), true);
+        setMessage(tr("没接上写回（内部错误）"), true);
         return;
     }
     QString strErr;
     if (!m_fnSave(strJson, &strErr)) {
         m_bDirty = true;
-        setMessage(QStringLiteral("没写进方案：%1").arg(strErr), true);
+        setMessage(tr("没写进方案：%1").arg(strErr), true);
         paintTrial();
         return;
     }
     m_bDirty = false;
     // 不说「正在试算」：设置里关了「改参后自动运行到此」时不会跑，这句要两种情况都对
-    setMessage(QStringLiteral("已写进方案（%1 条规则）；运行到此之后试算栏更新").arg(m_vecRows.size()), false);
+    setMessage(tr("已写进方案（%1 条规则）；运行到此之后试算栏更新").arg(m_vecRows.size()), false);
     paintTrial();
     emit rulesCommitted(strJson);
 }
@@ -283,7 +284,7 @@ void RulesPage::paintChecks(const QVector<RowCheck>& vecChecks) {
     if (nFirstBad >= 0) {
         int nBad = 0;
         for (const RowCheck& c : vecChecks) nBad += c.ok() ? 0 : 1;
-        setMessage(QStringLiteral("有 %1 条规则没写对，改好了才写进方案（产线仍用上一份）：%2").arg(nBad).arg(vecChecks[nFirstBad].strText), true);
+        setMessage(tr("有 %1 条规则没写对，改好了才写进方案（产线仍用上一份）：%2").arg(nBad).arg(vecChecks[nFirstBad].strText), true);
     }
 }
 
@@ -383,20 +384,20 @@ void RulesPage::onToggleRaw() {
     if (!isRawMode()) {   // 表格 → 原文：当前的表（含没写回的改动）
         m_pRawEdit->setPlainText(rowsToJson(m_vecRows));
         m_pStack->setCurrentIndex(1);
-        m_pBtnRaw->setText(QStringLiteral("表格"));
-        setMessage(QStringLiteral("原文模式：改完点「写回原文」；切回表格前原文要拆得开"), false);
+        m_pBtnRaw->setText(tr("表格"));
+        setMessage(tr("原文模式：改完点「写回原文」；切回表格前原文要拆得开"), false);
         return;
     }
     QVector<RuleRow> vecRows;   // 原文 → 表格：拆得开才切
     QString strErr;
     if (!rowsFromJson(m_pRawEdit->toPlainText(), &vecRows, &strErr)) {
-        setMessage(QStringLiteral("%1，还不能切回表格").arg(strErr), true);
+        setMessage(tr("%1，还不能切回表格").arg(strErr), true);
         return;
     }
     const bool bChanged = rowsToJson(vecRows) != rowsToJson(m_vecRows);
     m_vecRows = vecRows;
     m_pStack->setCurrentIndex(0);
-    m_pBtnRaw->setText(QStringLiteral("原文…"));
+    m_pBtnRaw->setText(tr("原文…"));
     rebuildTable();
     if (!m_vecRows.isEmpty()) m_pTable->setCurrentCell(0, kRuleColName);
     syncExprEditor();
@@ -412,13 +413,13 @@ void RulesPage::onRawCommit() {
     QVector<RuleRow> vecRows;
     QString strErr;
     if (!rowsFromJson(m_pRawEdit->toPlainText(), &vecRows, &strErr)) {   // 拆不开的原文不写回（同裁定 P5-p）
-        setMessage(QStringLiteral("%1，没写回").arg(strErr), true);
+        setMessage(tr("%1，没写回").arg(strErr), true);
         return;
     }
     const QVector<RowCheck> vecChecks = checkRows(vecRows);
     for (const RowCheck& c : vecChecks) {
         if (c.ok()) continue;
-        setMessage(QStringLiteral("没写回：%1").arg(c.strText), true);   // 有一条没写对：同表格，整段不写
+        setMessage(tr("没写回：%1").arg(c.strText), true);   // 有一条没写对：同表格，整段不写
         return;
     }
     m_vecRows = vecRows;

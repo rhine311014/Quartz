@@ -16,6 +16,7 @@
 #include <QString>
 #include <QVariant>
 #include <QVector>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -93,7 +94,7 @@ struct LimitImpactLine {
 // nCavities > 1 时补「6 个穴位合计」（固定穴位每穴一条序列，改限按全部穴并起来算）。都不给时与原来逐字相同
 LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
                                 double dMinNow, double dMaxNow, double dMinNew, double dMaxNew,
-                                const QString& strWord = QStringLiteral("件"),
+                                const QString& strWord = QCoreApplication::translate("quartz::ui::JudgeMath", "件"),
                                 const QVector<quint64>& vecRecords = {}, int nCavities = 0);
 
 // 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：判定页一行（一组）的显示。逐个检测的同一项 N 个合成一行——名字「宽度（6 个）」，
