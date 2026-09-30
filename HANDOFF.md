@@ -1,6 +1,9 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 21:19
+> 保存时间: 2026-09-30 23:28
+> 触发原因（最新）: 用户 23:26「推送、开 PR 并合并」→ `ui-inline-train`（H1 `06f249e` + H2 `32dadff`）随 PR 合进 main，本交接随 PR 一起合入。
+> 触发原因（最新）: 里程碑——用户 22:38「点训练有弹出面板了，不用弹出了，后面都用这种模式」，方案 A 22:52 确认，**训练 / 掩模 / 负区域 / 双击卡片在主界面就地做 + 多模板同步**做完，在本地分支 `ui-inline-train`（从 origin/main `53ee057` 新开），推送 / 开 PR 待问（第 00000000 节）。
+> 上一版（21:19）是 PR #14 合进 main 时写的，见第 0000000 节。
 > 触发原因（最新）: 用户 21:06 选「推送、开 PR 并合并」→ **PR #14 合进 main**（https://github.com/rhine311014/Quartz/pull/14，`ui-roi-inline`：F1 + F2 + 方案 G），本交接随 PR 一起合入。
 > 更新：用户 20:15「之前说的位置还是没有，你直接搜索猫头鹰视觉软件」→ 查官网教程视频，方案 G（像猫头鹰那样框选，松手就生效）用户选 A，已做完。
 > 触发原因: 里程碑——用户 09-30 18:44 截图报三件事（「在图上编辑」别弹窗、像猫头鹰一样框选、运行时图像变小 + 界面晃），
@@ -17,6 +20,36 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000. 当前任务：训练 / 掩模在主界面就地做（用户 09-30 22:38）——**做完，已随 PR 合进 main**
+
+### 1. 任务与授权
+- 用户原话：「点训练有弹出面板了，不用弹出了，后面都用这种模式」（截图：主界面框选好用；点属性面板「训练」仍弹节点设置窗口）。
+- 方案 A 用户 22:52 确认：训练 / 编辑掩模 / 编辑负区域 / 双击画布卡片都在主界面就地做；「模板设置」按钮保留为唯一开窗口的入口（多模板清单、判定规则、换图在那里）；
+  顺带补多模板同步（主界面改的是平键，算子多模板时只读清单）。记忆已更新（template-setup-separate-window 第 4 条）。
+
+### 2. 已完成（分支 `ui-inline-train`，本地提交，未推送）
+- [x] 纯逻辑 TDD：`TemplateList::inlineTemplateTarget` / `mirrorFlatJson`（两条用例先红后绿）；`NodeSetupController::templateFilePart`，掩模 / 负区域文件名带模板名（先红后绿，修老缺陷：两份模板的掩模原来写进同一个文件）。
+- [x] 编辑器：`trainInline` / `beginInlineRegion` / `onRegionSessionFinished` / `onNodeCardActivated` / `imageBusy` / `resolveInlineTemplate` / `syncTemplateList`；
+  预览条 `setRoiToolsLocked`；`runLocal` 加结论前缀参数；`nodeSetupRequested` 信号与 main.cpp ① 那条接线删除。
+- [x] Debug 夹具 `QUARTZ_DEV_ACTIVATE_CARD=<节点>`（9 s 双击画布卡片）。
+- [x] 全目标 Debug 0 警告；全量 1760 例 0 失败；英文 15 条补齐（未译 0）；README / DEVLOG。
+- [x] 实机截图（工作树 build/Debug/recipes/default.json 的多模板节点「轮廓匹配」，夹具跑完配方已还原）：训练无弹窗、参考图 `轮廓匹配.模板2.ref.png`、trainRequest 21→22；
+  掩模「新图形 → 加入 → 完成」存 `轮廓匹配.模板2.mask.hobj`、清单只有「模板2」多了 maskFile、随后自动重跑；无参考图点编辑掩模顶栏红字；双击未建模卡片进拖框态。
+
+### 3. 未完成
+- [x] 用户 23:26「推送、开 PR 并合并」→ 推 `ui-inline-train`、开 PR、合进 main（合并前远端 main 仍是 `53ee057`、落后 0；仓库没有 CI）。
+- [ ] 合进 main 后：用户在主仓库 `git -C E:/DevelopmentTools/Quartz pull --ff-only`，我重编主仓库 Debug（先备份 recipes / config / data / logs，核 default.json 哈希不变）。
+- [ ] 没在实机上走过：训练失败那一支（顶栏红字）、多模板「认不出是哪一份」的拒绝提示（有单元用例）、生产态（生产态没有属性面板，入口仍是「模板设置」窗口）。
+- [ ] 遗留（本轮未改）：属性面板直接改多模板节点的模型区 / 掩模路径，主界面不镜像回清单，要等下次开「模板设置」窗口按参考图认出来再同步——之前就这样。
+
+### 4. 关键文件
+- `src/09界面/编辑器/FlowEditController.cpp`：「训练 / 编辑掩模 / 编辑负区域 / 双击卡片在主界面就地做」一节（`onRoiCancelClicked` 之后）。
+- `src/09界面/节点设置/TemplateList.h/.cpp`：主界面改模板的两个纯函数；`src/tests/TestTemplateList.cpp` 末尾两条用例。
+- `src/09界面/节点设置/NodeSetupController.cpp`：`templateFilePart()`、`onRegionFinish` 文件名；`src/tests/TestNodeSetupController.cpp` 末尾一条用例。
+
+### 5. 下次会话
+先确认用户主仓库已 pull 到这次的合并提交，再重编主仓库 Debug 让他看（训练在属性面板「模型」组；掩模 / 负区域在「专家」档）。
 
 ## 0000000. 当前任务：大图框选 ROI + 图像变小 + 版面晃（用户 09-30 18:44）——**F1 + F2 + 方案 G 做完，已随 PR #14 合进 main**
 

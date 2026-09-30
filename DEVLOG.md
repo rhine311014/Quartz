@@ -2,6 +2,25 @@
 
 ## [2026-09-30]
 
+### 23:28 - 用户确认合并训练就地做
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 23:26「推送、开 PR 并合并」→ 推 `ui-inline-train`、开 PR（H1 `06f249e` 多模板掩模文件名 + 认目标 / 镜像纯函数；H2 `32dadff` 训练 / 掩模 / 负区域 / 双击卡片主界面就地做），合并前远端 main 仍是 `53ee057`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
+### 23:21 - 训练 / 掩模在主界面就地做
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`, `src/09界面/编辑器/PreviewStrip.cpp/.h`, `src/09界面/节点设置/NodeSetupController.cpp/.h`, `src/09界面/节点设置/TemplateList.cpp/.h`, `src/10应用/main.cpp`, `src/tests/TestTemplateList.cpp`, `src/tests/TestNodeSetupController.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 22:38「点训练有弹出面板了，不用弹出了，后面都用这种模式」，方案 A 22:52 确认（分支 `ui-inline-train`，从 origin/main `53ee057` 新开）。
+  ① 属性面板「训练」不再开节点设置窗口：存大图此刻那一帧为参考图 + 提交重训 → 自动「运行到此」把匹配结果画在大图上，顶栏「已保存参考图 …；已跑到…」；失败只在顶栏红字（`trainInline`）。
+  ② 「编辑掩模 / 编辑负区域」：预览条自带的编辑条（新图形 / 加入 / 擦除 / 撤销 / 还原 / 清空 / 完成 / 取消）接到控制器，大图铺参考图；「完成」写盘 + 重训 → 自动运行到此；没参考图时顶栏提示、不弹框（`beginInlineRegion` / `onRegionSessionFinished`）；会话期间 ROI 按钮锁住（`PreviewStrip::setRoiToolsLocked`）、实况帧 / 试跑结果 / 替身都不换画面（`imageBusy`）。
+  ③ 双击画布卡片不再开窗：选中；没建过模的模板节点直接进入拖模型框（`onNodeCardActivated`）。`nodeSetupRequested` 信号与 main.cpp 那条接线删除，设置窗口只剩运行画面「模板设置」入口。
+  ④ 多模板（算子只读清单）：主界面动手前认出改的是哪一份（`TemplateList::inlineTemplateTarget`，认不出不猜、顶栏说原因），改完镜像回清单（`mirrorFlatJson`，规范化后没变不写）；训练、掩模、大图框模型区三条路都走。TDD：两条用例先红后绿。
+  ⑤ 顺带修老缺陷：多模板时掩模 / 负区域文件名不带模板名，两份模板写进同一个 `<节点>.mask.hobj` 互相覆盖——抽 `NodeSetupController::templateFilePart()`，参考图与掩模同一口径（单模板文件名逐字不变）。TDD：用例先红后绿。
+  ⑥ Debug 夹具 `QUARTZ_DEV_ACTIVATE_CARD=<节点>`（开机 9 s 双击画布卡片）。
+  验证：全目标 Debug 0 警告；全量 1760 例 0 失败；英文 15 条补齐（未译 0）；实机截图（工作树示例方案，多模板节点「轮廓匹配」）：训练无弹窗、参考图存成 `轮廓匹配.模板2.ref.png`、审计 trainRequest 21→22、清单不多写；掩模「加入 → 完成」存成 `轮廓匹配.模板2.mask.hobj`、清单只有「模板2」多了 maskFile；无参考图点编辑掩模顶栏红字；双击未建模卡片直接进拖框态。本地提交，推送 / PR 待问
+- **关联功能**: 调机界面 / 节点设置
+
 ### 21:19 - 用户确认合并 PR #14
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

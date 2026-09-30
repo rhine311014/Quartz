@@ -445,3 +445,41 @@ TEST_CASE("NodeSetupController 09-22: 参考图存的是整张工作图，能原
         CHECK(strWhy.contains(QStringLiteral("形状匹配")));   // 说得出是哪个节点的图没了
     }
 }
+
+// 20260930 ZJH 主界面就地改掩模（用户 09-30「后面都用这种模式」）顺带照出的老缺陷：多模板时掩模 / 负区域文件名
+// 不带模板名，两份模板的掩模写进同一个 `<节点>.mask.hobj`——改第二份的掩模把第一份的文件盖掉，第一份在清单里
+// 仍指着它，下一轮重训就按别人的掩模建模。参考图早就按模板名各存各的（setCurrentTemplate），掩模要同一口径
+TEST_CASE("NodeSetupController 09-30: 掩模文件名跟当前模板走——单模板逐字不变，多模板各存各的") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+
+    FakeSetupView view;
+    NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    QString strErr, strRefPath;   // 训练的错误原因 / 参考图绝对路径
+    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));   // 掩模画在参考图上：先有参考图
+
+    // 画一笔矩形并「完成」：新图形（取区域条上的 rect1）→ 加入 → 完成
+    auto drawOneMask = [&ctl]() {
+        REQUIRE(ctl.beginRegionSession(RegionEditSession::Kind::Mask));
+        ctl.onRegionNewShape();
+        ctl.onRegionAdd();
+        ctl.onRegionFinish();
+        CHECK_FALSE(ctl.sessionActive());
+    };
+
+    // 单模板（缺省）：文件名一个字都不变，现场已有的 `<节点>.mask.hobj` 不失联
+    drawOneMask();
+    CHECK(paramOf(sol, QStringLiteral("形状匹配"), QStringLiteral("maskFile")).toString()
+          == QStringLiteral("assets/工位1/形状匹配.mask.hobj"));
+
+    // 多模板：当前是「模板2」——掩模带上模板名，不再盖掉上面那份
+    ctl.setCurrentTemplate(QStringLiteral("模板2"));
+    drawOneMask();
+    CHECK(paramOf(sol, QStringLiteral("形状匹配"), QStringLiteral("maskFile")).toString()
+          == QStringLiteral("assets/工位1/形状匹配.模板2.mask.hobj"));
+    CHECK(QFile::exists(foundation::Paths::recipes() + QStringLiteral("/assets/工位1/形状匹配.模板2.mask.hobj")));
+    CHECK(QFile::exists(foundation::Paths::recipes() + QStringLiteral("/assets/工位1/形状匹配.mask.hobj")));   // 第一份那个还在
+}

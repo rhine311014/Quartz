@@ -373,6 +373,12 @@ void PreviewStrip::setRoiToolEditing(const QString& strKey) {
     refreshRoiButton();
 }
 
+void PreviewStrip::setRoiToolsLocked(bool bLocked, const QString& strWhy) {
+    m_bRoiToolsLocked = bLocked;                          // 记下：refreshRoiButton 按它决定可用与提示
+    m_strRoiLockWhy = bLocked ? strWhy : QString();       // 解锁时清掉原因，免得下次锁住前挂着旧话
+    refreshRoiButton();                                   // 当场刷新按钮
+}
+
 void PreviewStrip::refreshRoiButton() {
     // 按钮上的字：正在框的那个（或缺省那个）的形状符号 + 「ROI」，同猫头鹰那颗按钮只是一个形状图标
     QString strKey = m_strRoiEditingKey.isEmpty() ? m_strRoiDefaultKey : m_strRoiEditingKey;
@@ -383,9 +389,10 @@ void PreviewStrip::refreshRoiButton() {
     }
     m_pBtnRoi->setText(QStringLiteral("%1 ROI").arg(roiShapeGlyph(strShape)));
     const bool bHasTools = !m_vecRoiTools.isEmpty();   // 这个节点有没有可框的区域
-    m_pBtnRoi->setEnabled(bHasTools);
+    m_pBtnRoi->setEnabled(bHasTools && !m_bRoiToolsLocked);   // 20260930 ZJH 宿主锁住时（掩模会话中）也灰
     m_pBtnRoi->setChecked(!m_strRoiEditingKey.isEmpty());   // 画框 / 调手柄的时候按下去
-    m_pBtnRoi->setToolTip(!bHasTools ? tr("这个节点没有要框的区域")
+    m_pBtnRoi->setToolTip(m_bRoiToolsLocked ? m_strRoiLockWhy   // 20260930 ZJH 锁住时说为什么灰
+                          : !bHasTools ? tr("这个节点没有要框的区域")
                           : m_strRoiEditingKey.isEmpty()
                               ? tr("在图上拖出「%1」的框（%2）；点 ▾ 选别的区域或形状").arg(strLabel, roiShapeName(strShape))
                               : tr("正在框「%1」：拖边角改大小、拖中间挪位置，松手就生效").arg(strLabel));

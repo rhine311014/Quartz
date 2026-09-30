@@ -96,4 +96,26 @@ int flatOwnerIndex(const QVector<TemplateItem>& vecItems, const TemplateItem& fl
 QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const TemplateItem& flat,
                                   const QVariantMap& roiDefault);
 
+// ---- 20260930 ZJH 主界面就地改模板（用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」）----
+// 调机态主界面不开「模板设置」窗口就训练 / 改掩模 / 框模型区。多模板时算子只读清单、平键只是编辑缓冲，
+// 窗口每次刷新都把平键镜像回「当前那一份」，主界面没有这一步——不补的话，主界面上的改动写进平键就不生效，
+// 训练还会存成不带模板名的参考图，下次开窗认不出是哪一份、被按清单重载掉（改动静默丢失）。
+// 所以主界面每次动手前先问「这次改的是清单里哪一份」，动完再把平键镜像回那一份
+
+// 主界面这一次要改的是哪一份模板
+struct InlineTemplateTarget {
+    bool    bMulti = false;   // 真 = 清单非空（多模板），改完要镜像回清单；假 = 单模板，平键就是算子读的那份
+    int     nIndex = -1;      // 平键属于第几份；单模板或认不出时为 -1
+    QString strName;          // 那一份的名字（参考图 / 掩模文件名要带上它，各存各的）；单模板为空串
+    QString strWhyNot;        // 非空 = 不能在主界面改（清单坏了 / 平键认不出是哪一份），原因给人看
+};
+// strTemplatesJson = 节点的 templates 参数原文；flat = 此刻的平键（参考图 / 模型区 / 掩模 / 负区域）。
+// 认的规则与窗口开窗时同一个 flatOwnerIndex；认不出**不猜**——猜错了就把这份的改动写进别的模板
+InlineTemplateTarget inlineTemplateTarget(const QString& strTemplatesJson, const TemplateItem& flat);
+
+// 把平键镜像回第 nIndex 份，得到新的 templates 原文。返回真 = 清单确实变了（*pNewJson 是要写的新串）；
+// 假 = 没变 / 下标越界 / 原文解析不了，调用方什么都不写。比较的是**规范化之后**的两串：
+// 手敲的 JSON 与本层序列化的写法不同，逐字比会把「什么都没改」判成改了，白白置脏、触发一次重训判定
+bool mirrorFlatJson(const QString& strOldJson, int nIndex, const TemplateItem& flat, QString* pNewJson);
+
 }   // namespace quartz::ui

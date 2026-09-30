@@ -146,6 +146,7 @@ private:
     void unfreezeAfterRoi();       // 只解本流程加的那一次冻结（m_bRoiAutoFroze），用户自己按下的不替他解
     void hint(const QString& strText, bool bError);   // m_fnHint 的空指针守卫，四条链里到处要写提示区
     bool nodeHasReferenceImage(const QString& strStation, const QString& strNode) const;   // 20260917 ZJH 规格里有 refImage 的模板类节点（形状/灰度/形变匹配）
+    QString templateFilePart() const;   // 20260930 ZJH 资产文件名里的模板名片段（".模板2"；单模板为空串）——参考图与掩模 / 负区域共用
     QWidget* dialogParent() const;                    // 20260909 ZJH 修复轮 1（I2）：九处 QMessageBox 的父窗口，钩子没设就是 nullptr
 
     vision::Solution&           m_solution;

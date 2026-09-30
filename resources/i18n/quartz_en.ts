@@ -7609,10 +7609,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>Built the "%1" skeleton: %2 — open each node to tune its parameters, then "Apply to Run"</translation>
         </message>
         <message>
-            <source>「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」再打开设置</source>
-            <translation>"%1" is not applied to the run yet, and the node with that name in the recipe is a different one — click "Apply to Run" first, then open the settings</translation>
-        </message>
-        <message>
             <source>、</source>
             <translation>, </translation>
         </message>
@@ -7681,6 +7677,10 @@ Rename anyway?</translation>
             <translation>Flow</translation>
         </message>
         <message>
+            <source>正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」</source>
+            <translation>Editing the mask / clutter region: click "Done" or "Cancel" on the editing bar first</translation>
+        </message>
+        <message>
             <source>切不过去形状：%1</source>
             <translation>Could not switch the shape: %1</translation>
         </message>
@@ -7699,6 +7699,62 @@ Rename anyway?</translation>
         <message>
             <source>已把「%1」退回到框之前</source>
             <translation>Reverted "%1" to before the box</translation>
+        </message>
+        <message>
+            <source>改动写进了编辑缓冲，但模板清单没同步上：%1</source>
+            <translation>The change went into the edit buffer, but the template list was not updated: %1</translation>
+        </message>
+        <message>
+            <source>正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」再训练</source>
+            <translation>Editing the mask / clutter region: click "Done" or "Cancel" on the editing bar before training</translation>
+        </message>
+        <message>
+            <source>试跑进行中，等它跑完再训练</source>
+            <translation>A trial run is in progress; train after it finishes</translation>
+        </message>
+        <message>
+            <source>训练失败：%1</source>
+            <translation>Training failed: %1</translation>
+        </message>
+        <message>
+            <source>已保存参考图 %1；</source>
+            <translation>Saved reference image %1; </translation>
+        </message>
+        <message>
+            <source>已经在编辑了：先点编辑条上的「完成」或「取消」</source>
+            <translation>Already editing: click "Done" or "Cancel" on the editing bar first</translation>
+        </message>
+        <message>
+            <source>「%1」还没有参考图：先点「训练」，掩模 / 负区域是画在参考图上的</source>
+            <translation>"%1" has no reference image yet: click "Train" first; the mask / clutter region is drawn on the reference image</translation>
+        </message>
+        <message>
+            <source>正在编辑「%1」的负区域（画在参考图上）：画完点编辑条上的「完成」保存并重训</source>
+            <translation>Editing the clutter region of "%1" (drawn on the reference image): click "Done" on the editing bar to save and retrain</translation>
+        </message>
+        <message>
+            <source>正在编辑「%1」的掩模（画在参考图上）：画完点编辑条上的「完成」保存并重训</source>
+            <translation>Editing the mask of "%1" (drawn on the reference image): click "Done" on the editing bar to save and retrain</translation>
+        </message>
+        <message>
+            <source>已保存%1并提交重训；</source>
+            <translation>Saved the %1 and submitted retraining; </translation>
+        </message>
+        <message>
+            <source>「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」</source>
+            <translation>"%1" has not been applied to run, and the node with that name in the solution is a different one: click "Apply to Run" first</translation>
+        </message>
+        <message>
+            <source>「%1」还没应用到运行：先点「应用到运行」，再给它框区域、做模板</source>
+            <translation>"%1" has not been applied to run: click "Apply to Run" first, then draw its regions and build its template</translation>
+        </message>
+        <message>
+            <source>「%1」：参数在右侧；重新建模点「训练」，或点图像上方的「ROI」重框模型区</source>
+            <translation>"%1": parameters are on the right; to rebuild the model click "Train", or click "ROI" above the image to redraw the model region</translation>
+        </message>
+        <message>
+            <source>「%1」：参数在右侧；要框区域点图像上方的「ROI」</source>
+            <translation>"%1": parameters are on the right; to draw a region click "ROI" above the image</translation>
         </message>
         <message>
             <source>当前身份不能改参数，粘贴没有写入</source>
@@ -13230,6 +13286,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>模板</source>
             <translation>Template</translation>
+        </message>
+        <message>
+            <source>模板列表是空的，请在「模板设置」里整理</source>
+            <translation>The template list is empty; tidy it up in "Template Setup"</translation>
+        </message>
+        <message>
+            <source>%1；请在「模板设置」里修好模板列表</source>
+            <translation>%1; fix the template list in "Template Setup"</translation>
+        </message>
+        <message>
+            <source>这个节点挂了 %1 份模板，认不出现在改的是哪一份——先在「模板设置」里选中要改的那份</source>
+            <translation>This node has %1 templates and it cannot tell which one is being edited: select the one to edit in "Template Setup" first</translation>
         </message>
     </context>
     <context>
