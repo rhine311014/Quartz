@@ -2,6 +2,13 @@
 
 ## [2026-09-30]
 
+### 21:19 - 用户确认合并 PR #14
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 21:05「跑完了」（先跑了 pull，但分支还没推送，拉到的仍是 `e394221`）→ 问推送方式，21:06 选「推送、开 PR 并合并」。
+  推 `ui-roi-inline`、开 PR #14（F1 `bf4f373` + F2 `2e92b6f` + 方案 G `eee62db`），合并前远端 main 仍是 `e394221`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
 ### 20:54 - 框选改成猫头鹰那样（方案 G，松手就生效）
 - **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`,
   `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/编辑器/FlowEditController.h`, `src/09界面/编辑器/FlowEditController.cpp`,
