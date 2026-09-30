@@ -64,6 +64,7 @@
 | `44深度学习分类` | `DlClassify` | `quartz_tool_dlclassify` | 检测 | P7b（09-30）：接姊妹项目的分类交付包；底座在 `00公共/DlPackage.*`、骨架在 `00公共/DlNode.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`） |
 | `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | 检测 | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
 | `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | 检测 | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
+| `47趋势边缘` | `TrendEdge` | `quartz_tool_trendedge` | 检测 | P8a（09-30，A-16）：沿线 / 圆弧逐点找边看走势——缺陷段、突变；路径与量测与卡尺阵列共用 `00公共/CaliperPath.h`，走势分析在 `00公共/TrendAnalysis.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`） |
 
 分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
 

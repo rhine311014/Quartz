@@ -68,6 +68,10 @@
             <translation>0 = not a single scratch allowed</translation>
         </message>
         <message>
+            <source>0 = 不判。一大段量不到边往往比偏离更严重——那里可能整块缺了</source>
+            <translation>0 = not judged. A long stretch where no edge is found is often worse than a deviation — a whole piece may be missing there</translation>
+        </message>
+        <message>
             <source>0 = 不判。有几处根本量不到往往比「量到但超差」更严重——那说明那里压根没有特征</source>
             <translation>0 = not judged. A few spots where nothing can be measured is often more serious than "measured but out of tolerance" — it means there is no feature there at all</translation>
         </message>
@@ -234,6 +238,10 @@
         <message>
             <source>HALCON illuminate：把低频的照明不均压平。掩码要**比目标特征大得多**（它估的是背景），放在去噪之前——两者作用的频段不同，互不干扰</source>
             <translation>HALCON illuminate: flattens low-frequency uneven illumination. The mask must be **much larger than the target features** (it estimates the background). This step comes before denoising — the two act on different frequency bands and do not interfere with each other</translation>
+        </message>
+        <message>
+            <source>HALCON measure 的 Sigma：须 ≤ 0.5×搜索半长，否则一条边都量不到</source>
+            <translation>The Sigma of the HALCON measure: must be ≤ 0.5 × search half-length, otherwise not a single edge is found</translation>
         </message>
         <message>
             <source>HALCON measure 的 Sigma：须 ≤ 0.5×搜索半长，否则一条边都量不到。噪声大就往上提（A2 实测能改善重复性），代价是分辨不开靠得很近的两条边</source>
@@ -576,6 +584,14 @@
             <translation>"Side 1" is the side **along the ROI angle** (= 2×len1), not "the longer one" — which side is longer depends on the part; tying it to the direction keeps it on the same side when the part rotates</translation>
         </message>
         <message>
+            <source>一个点扫到几条边时取哪一条：首边 = 沿量测方向第一条（量测方向从路径一侧指向另一侧）</source>
+            <translation>Which edge to take when a point finds several: first = the first one along the measuring direction (which points from one side of the path to the other)</translation>
+        </message>
+        <message>
+            <source>一个点的边位置偏离基准超过它才算「偏了」；连续偏了够「缺陷最短点数」个点才算一段缺陷</source>
+            <translation>A point counts as deviating only when its edge position is off the reference by more than this; enough consecutive deviating points ("Min defect points") make a defect</translation>
+        </message>
+        <message>
             <source>一维码</source>
             <translation>Barcode</translation>
         </message>
@@ -720,6 +736,10 @@
             <translation>Min count</translation>
         </message>
         <message>
+            <source>中位数</source>
+            <translation>Median</translation>
+        </message>
+        <message>
             <source>中值</source>
             <translation>Median</translation>
         </message>
@@ -844,6 +864,10 @@
             <translation>Position source node</translation>
         </message>
         <message>
+            <source>位置极差</source>
+            <translation>Position range</translation>
+        </message>
+        <message>
             <source>低于它的候选直接不报。NCC 的分数就是归一化相关系数：1 = 逐像素一样，0 = 不相关</source>
             <translation>Candidates below this are not reported. The NCC score is the normalized correlation coefficient: 1 = identical pixel for pixel, 0 = uncorrelated</translation>
         </message>
@@ -878,6 +902,18 @@
         <message>
             <source>使用极性</source>
             <translation>Use polarity</translation>
+        </message>
+        <message>
+            <source>偏离上限</source>
+            <translation>Max deviation</translation>
+        </message>
+        <message>
+            <source>偏离容差</source>
+            <translation>Deviation tolerance</translation>
+        </message>
+        <message>
+            <source>偏离是跟谁比。拟合：直线路径按直线、圆弧按正圆拟合边的走势——边整体斜一点、圆心偏一点都不算缺陷，只抓局部的缺口 / 毛刺。中位数：边应在路径上的固定位置（夹具定死），整体斜了也算偏离</source>
+            <translation>What the deviation is measured against. Fit: the edge trend is fitted with a line (line path) or a circle (arc path) — a slightly tilted edge or an off-center circle is not a defect, only local chips / burrs are. Median: the edge should sit at a fixed position on the path (fixture-located), so a tilted edge counts as deviation too</translation>
         </message>
         <message>
             <source>偏移</source>
@@ -1634,6 +1670,14 @@
         <message>
             <source>各条长度</source>
             <translation>Length per scratch</translation>
+        </message>
+        <message>
+            <source>各点偏离</source>
+            <translation>Point deviations</translation>
+        </message>
+        <message>
+            <source>各点边位置</source>
+            <translation>Point edge positions</translation>
         </message>
         <message>
             <source>各点边列</source>
@@ -2688,6 +2732,10 @@
             <translation>For a full circle enter 0 and 360. On a full circle the first and last calipers would coincide at the same spot, so the tool automatically places one fewer (see the notes in the .cpp)</translation>
         </message>
         <message>
+            <source>整圈填 0 与 360：整圈时首尾相接，跨过起点的缺口算一段</source>
+            <translation>For a full circle enter 0 and 360: the ends then join, and a chip across the start counts as one defect</translation>
+        </message>
+        <message>
             <source>整圈填 360。起止角相等会得到一张零宽的图，参数层会拒绝</source>
             <translation>For a full circle enter 360. Equal start and end angles would give a zero-width image, which the parameter layer rejects</translation>
         </message>
@@ -2864,6 +2912,10 @@
             <translation>Max</translation>
         </message>
         <message>
+            <source>最大位置</source>
+            <translation>Max position</translation>
+        </message>
+        <message>
             <source>最大值</source>
             <translation>Maximum</translation>
         </message>
@@ -2874,6 +2926,14 @@
         <message>
             <source>最大偏差行</source>
             <translation>Max deviation row</translation>
+        </message>
+        <message>
+            <source>最大偏离</source>
+            <translation>Max deviation</translation>
+        </message>
+        <message>
+            <source>最大偏离（绝对值）不许超过它。缺省不判——缺陷由「缺陷段数」管；要限缺口有多深就填它</source>
+            <translation>The largest deviation (absolute) must not exceed this. Not judged by default — defects are judged by "Defect count"; fill this in to limit how deep a chip may be</translation>
         </message>
         <message>
             <source>最大差异列</source>
@@ -2920,6 +2980,10 @@
             <translation>Max module width</translation>
         </message>
         <message>
+            <source>最大突变</source>
+            <translation>Max jump</translation>
+        </message>
+        <message>
             <source>最大缩放</source>
             <translation>Max scale</translation>
         </message>
@@ -2962,6 +3026,10 @@
         <message>
             <source>最小二乘（高）</source>
             <translation>Least squares (high)</translation>
+        </message>
+        <message>
+            <source>最小位置</source>
+            <translation>Min position</translation>
         </message>
         <message>
             <source>最小值</source>
@@ -3464,6 +3532,14 @@
             <translation>Aggregate</translation>
         </message>
         <message>
+            <source>沿路径均匀找几个点。点距 = 路径长 ÷ (点数 − 1)，要比想抓的最小缺口窄一半以上——缺口只落在一个点上会被「缺陷最短点数」当噪声滤掉</source>
+            <translation>How many points to probe evenly along the path. Spacing = path length ÷ (points − 1); keep it under half of the smallest chip you want to catch — a chip that hits only one point is filtered out as noise by "Min defect points"</translation>
+        </message>
+        <message>
+            <source>沿路径方向每个点「多厚」：大一点抗噪，但会把窄缺口平均掉——不宜超过点距的一半</source>
+            <translation>How "thick" each point is along the path: larger resists noise but averages narrow chips away — keep it under half of the point spacing</translation>
+        </message>
+        <message>
             <source>沿路径方向的半宽，相当于每个卡尺「多厚」。大一点更抗噪，但会把这一段内的变化平均掉——量均匀性时它不宜超过相邻卡尺间距的一半，否则相邻两个会互相重叠、读数不独立</source>
             <translation>Half-width along the path direction, i.e. how "thick" each caliper is. Larger resists noise better but averages out the variation within the segment — when measuring uniformity it should not exceed half the spacing between adjacent calipers, otherwise neighbors overlap and their readings are not independent</translation>
         </message>
@@ -3472,8 +3548,16 @@
             <translation>The gradient amplitudes of all points along a contour are summed, and contours below this are discarded whole — aimed at "short and weak" texture fragments (the length filter only looks at length and the low threshold only at single-point strength, so both let them through). 0 = auto: the cut is "mean amplitude ≥ 1.5 × contour low threshold" — the low threshold sets the per-point floor, a real edge's mean strength should be clearly above that floor, while texture fragments hug the floor all the way. The auto setting is **independent of length** (otherwise it would turn "Min contour length" into a dead knob). A non-zero value is taken as an absolute amplitude sum, with no length normalization</translation>
         </message>
         <message>
+            <source>沿这条路径逐点找边，量测方向**垂直于路径**——圆弧上就是径向。直边（板边、封口、焊缝边）用直线，圆边（瓶口、垫圈、孔口）用圆弧</source>
+            <translation>Edges are probed point by point along this path, measuring **perpendicular to the path** — radially on an arc. Use a line for straight edges (board edges, seals, weld edges) and an arc for round ones (bottle mouths, washers, hole rims)</translation>
+        </message>
+        <message>
             <source>沿量测方向（垂直路径）的半长。要罩得住特征可能出现的整个范围，但别大到把邻近的别的边也扫进来</source>
             <translation>Half-length along the measure direction (perpendicular to the path). It must cover the whole range where the feature may appear, but not be so large that it sweeps in other nearby edges</translation>
+        </message>
+        <message>
+            <source>沿量测方向（垂直路径）的半长：要罩得住缺口 / 毛刺的深度，别大到扫进邻近的别的边</source>
+            <translation>Half-length along the measuring direction (perpendicular to the path): must cover the depth of chips / burrs, but not so large that it reaches neighboring edges</translation>
         </message>
         <message>
             <source>泊松（缺省，最稳）</source>
@@ -3652,6 +3736,22 @@
             <translation>Point + angle: its angle field is used; Two points: its row/col is used as the second point</translation>
         </message>
         <message>
+            <source>点半宽</source>
+            <translation>Point half-width</translation>
+        </message>
+        <message>
+            <source>点数</source>
+            <translation>Points</translation>
+        </message>
+        <message>
+            <source>点数超过它就不画每个量测框（只画路径、边的走势与缺陷段）</source>
+            <translation>Above this many points the individual measure boxes are not drawn (only the path, the edge trend and the defects)</translation>
+        </message>
+        <message>
+            <source>点落在这个半径上、沿径向找边——半径取边的大致位置，搜索半长罩住边可能偏到的范围</source>
+            <translation>Points lie on this radius and probe radially — set the radius to the approximate edge position and let the search half-length cover how far the edge may wander</translation>
+        </message>
+        <message>
             <source>点阵 数字+大写（配合闭运算 5~9）</source>
             <translation>Dot matrix digits + uppercase (use closing 5~9)</translation>
         </message>
@@ -3800,6 +3900,10 @@
             <translation>Relative to the base coordinate system. The first caliper sits at the start point, the last at the end point, and the rest are evenly spaced in between</translation>
         </message>
         <message>
+            <source>相对基准坐标系。路径沿着要查的那条边画、落在边的附近：第一个点落在起点、最后一个落在终点</source>
+            <translation>Relative to the base coordinate system. Draw the path along the edge to inspect, close to it: the first point is at the start, the last at the end</translation>
+        </message>
+        <message>
             <source>相对基准坐标系的期望圆：圆心与半径</source>
             <translation>Expected circle relative to the base coordinate system: center and radius</translation>
         </message>
@@ -3846,6 +3950,10 @@
         <message>
             <source>相机采集：用相机（或模拟相机）送来的帧；单张图片：每轮都用下面那张盘上的图；图片文件夹：扫目录里的图逐张回放、每轮进一张、放完循环。后两种忽略相机帧像素，改完立即生效不重装</source>
             <translation>Camera acquisition: use frames sent by the camera (or simulated camera); Single image: use the image file below every round; Image folder: scan the images in the folder and play them back one per round, looping at the end. The last two ignore the camera frame pixels and take effect immediately after a change, with no reload</translation>
+        </message>
+        <message>
+            <source>相邻两个点的边位置差（绝对值）不许超过它：抓台阶、崩口这类「突然一跳」</source>
+            <translation>The edge position difference between neighboring points (absolute) must not exceed this: catches steps and chips — "sudden jumps"</translation>
         </message>
         <message>
             <source>相邻两块灰度差小于它就长成一片（书缺省 6）。**它管的是邻居之间的差，不是与背景的差**——目标内部从 60 缓变到 110 也能整块长出来，只要相邻像素差不过它</source>
@@ -3962,6 +4070,10 @@
         <message>
             <source>空域尺度：比它小的细节被压掉。差分带通里它是**窄**的那个高斯（书 16.5 用 3）</source>
             <translation>Spatial scale: details smaller than this are suppressed. In the difference band-pass it is the **narrow** Gaussian (book 16.5 uses 3)</translation>
+        </message>
+        <message>
+            <source>突变上限</source>
+            <translation>Max jump</translation>
         </message>
         <message>
             <source>端点相邻</source>
@@ -4224,6 +4336,10 @@
             <translation>Max notch depth</translation>
         </message>
         <message>
+            <source>缺省 0：有一段缺陷就 NG</source>
+            <translation>Default 0: a single defect means NG</translation>
+        </message>
+        <message>
             <source>缺省不勾：同一个条件源的几个条件这一件**都没放行**（例如 PLC 读到型号 3，却只有 1、2 两支），说明这一件一项都没检，判不合格。只有「可选加测」这种不放行也无妨的支才勾上</source>
             <translation>Unchecked by default: if **none** of the conditions on the same condition source pass this part (e.g. the PLC reads model 3 but there are only branches 1 and 2), nothing was inspected on this part, so it is judged NG. Check it only for branches where blocking does no harm, such as "optional extra tests"</translation>
         </message>
@@ -4244,6 +4360,10 @@
             <translation>Defect tolerance</translation>
         </message>
         <message>
+            <source>缺陷峰值</source>
+            <translation>Defect peaks</translation>
+        </message>
+        <message>
             <source>缺陷总长</source>
             <translation>Total defect length</translation>
         </message>
@@ -4252,8 +4372,28 @@
             <translation>Total defect area</translation>
         </message>
         <message>
+            <source>缺陷最短点数</source>
+            <translation>Min defect points</translation>
+        </message>
+        <message>
+            <source>缺陷段数</source>
+            <translation>Defect count</translation>
+        </message>
+        <message>
+            <source>缺陷段数上限</source>
+            <translation>Max defect count</translation>
+        </message>
+        <message>
             <source>缺陷类</source>
             <translation>Defect classes</translation>
+        </message>
+        <message>
+            <source>缺陷终点</source>
+            <translation>Defect ends</translation>
+        </message>
+        <message>
+            <source>缺陷起点</source>
+            <translation>Defect starts</translation>
         </message>
         <message>
             <source>缺陷面积上限</source>
@@ -4580,6 +4720,10 @@
             <translation>Greediness</translation>
         </message>
         <message>
+            <source>走势</source>
+            <translation>Trend</translation>
+        </message>
+        <message>
             <source>起始地址</source>
             <translation>Start address</translation>
         </message>
@@ -4602,6 +4746,10 @@
         <message>
             <source>越高越快、越容易漏；0 = 保证不漏但最慢</source>
             <translation>Higher is faster but more likely to miss; 0 = guaranteed not to miss but slowest</translation>
+        </message>
+        <message>
+            <source>趋势边缘</source>
+            <translation>Trend Edge</translation>
         </message>
         <message>
             <source>距离</source>
@@ -4870,6 +5018,10 @@
         <message>
             <source>连接最大间距</source>
             <translation>Max join gap</translation>
+        </message>
+        <message>
+            <source>连续偏离的点数够这么多才算一段缺陷——滤掉单点的噪声（灰尘、反光）；没量到的点不打断一段</source>
+            <translation>This many consecutive deviating points make a defect — filters single-point noise (dust, glare); points where no edge was found do not break a defect</translation>
         </message>
         <message>
             <source>连续超差的点并成一段算一个缺陷，不是逐点计数</source>

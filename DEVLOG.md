@@ -2,6 +2,24 @@
 
 ## [2026-09-30]
 
+### 09:03 - 趋势边缘节点（P8a）
+- **修改文件**: `src/06检测工具/00公共/CaliperPath.h`（新增）, `src/06检测工具/00公共/TrendAnalysis.h`（新增）, `src/06检测工具/47趋势边缘/`（新增：TrendEdgeParams / TrendEdgeTool / Plugin.cpp / CMakeLists.txt）,
+  `src/06检测工具/26卡尺阵列/CaliperArrayTool.h`、`.cpp`, `src/tests/TestTrendEdge.cpp`（新增）,
+  脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、
+  `src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `src/01视觉内核/NodeRefs.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`,
+  `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`（新增）
+- **修改类型**: 新增 / 重构
+- **修改内容**: P8 第一段（M6e A-16；设计 §1 P8a，裁定 P8-a … P8-c）。卡尺阵列的「沿线 / 圆弧均布 N 个卡尺、量测方向垂直于路径、单边给有符号位置、量测句柄缓存」
+  抽成 `00公共/CaliperPath.h` 两边共用，卡尺阵列改调它（行为逐位不变，现有 4 例 268 断言守）。新节点「趋势边缘」（类型 TrendEdge、目录 47、逐个检测 Eligible、路径跟随基准）：
+  沿路径量 100 个（3..2000）边位置，走势分析是纯函数 `TrendAnalysis.h`——基准「拟合」（直线按线性、圆弧按一阶谐波，两遍稳健：剔掉 2.5 倍 MAD 尺度外的点再拟合，缺口不把基准拉偏）
+  或「中位数」（倾斜本身算缺陷）；缺陷段 = 连续 ≥ 最短点数个点偏离超容差（没量到的点不打断也不计入），突变 = 相邻两个量到的点的位置差，整圈时缺陷段与突变跨接缝相连。
+  判定四条：最大偏离 / 最大突变 / 缺陷段数（缺省 0）/ 量到个数，键按「来源字段 + Min/Max」起名；出逐点位置 / 偏离 / 行列（轴 scan）与缺陷起止 / 峰值（轴 defect）；
+  叠加路径、卡尺框（点数 ≤ 上限才画）、边迹、缺陷段与超限突变。译文：显示串 38 条、界面 / 报错 10 条。
+  用例 6 条（纯分析 3：倾斜直线 + 缺口两种基准、偏心圆谐波、NaN / 突变 / 接缝 / 最短点数 / 全空；节点 3：直边缺口起止与突变位置误差 < 1 px、部分出图、圆边缺口与接缝缺口、
+  斜边拟合 0 缺陷 / 中位数有缺陷、基准平移推出图外）；变异 22 条全红（走势 8、节点 8、参数 2、共用几何 3（连卡尺阵列用例一起跑）、跟随基准登记 1）。
+  闸门：全目标构建 0 错误 0 警告；全量 1683 例 0 失败（42725 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P8 M6e / 趋势边缘
+
 ### 08:21 - P7 结项：真包验收与 TensorRT 设备
 - **修改文件**: `src/06检测工具/00公共/DlPackage.cpp`, `resources/i18n/quartz_en.ts`, `docs/SDK-插件.md`, `README.md`, `docs/验收记录-P7.md`（新增）,
   `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`, `HANDOFF.md`

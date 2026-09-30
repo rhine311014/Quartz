@@ -136,6 +136,9 @@ const QVector<ToolInfo>& catalogTable() {
         // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分割（DlSegment）
         { QStringLiteral("DlSegment"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习分割")), ToolCategory::Measure, false,
           {ToolPurpose::Defect}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模型逐像素判类别，量每类缺陷的面积：划伤、亮点各有多大")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "分割")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
+        // 20260930 ZJH scripts/new_tool.ps1 登记：趋势边缘（TrendEdge）
+        { QStringLiteral("TrendEdge"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "趋势边缘")), ToolCategory::Measure, false,
+          {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "沿一条边逐点找边位置，看它的走势：哪一段缺了 / 鼓了、哪里突然跳了（缺口、毛刺、崩边）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "趋势")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "边缘")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "缺口")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "毛刺")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "崩边"))} },
         // 20260906 ZJH Template 缺省隐藏：模板算子给「录制模板」这类内部流程用，不进正常工具箱面板
         { QStringLiteral("Template"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")),     ToolCategory::Template, true,
           {}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "内部用的示例算子，一般不用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "示例")), QStringLiteral("demo")} },

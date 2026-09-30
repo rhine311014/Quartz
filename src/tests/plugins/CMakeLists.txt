@@ -68,3 +68,5 @@ add_dependencies(quartz_tests quartz_tool_dlclassify)
 add_dependencies(quartz_tests quartz_tool_dlanomaly)
 # 20260930 ZJH 深度学习分割（DlSegment）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_dlsegment)
+# 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_trendedge)

@@ -4503,6 +4503,40 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>TrendEdgeParams</name>
+        <message>
+            <source>sigma=%1 过大：须 ≤ 0.5×搜索半长（当前半长 %2）</source>
+            <translation>sigma=%1 is too large: it must be ≤ 0.5 × "Search half-length" (currently %2)</translation>
+        </message>
+        <message>
+            <source>路径两端点重合（(%1, %2)）：方向没有定义</source>
+            <translation>The path's two end points coincide ((%1, %2)): the direction is undefined</translation>
+        </message>
+        <message>
+            <source>圆弧起止角相等（都是 %1°）：所有点会重合在一处；整圈请填 0 与 360</source>
+            <translation>The arc's start and end angles are equal (both %1°): all points would coincide; for a full circle enter 0 and 360</translation>
+        </message>
+    </context>
+    <context>
+        <name>TrendEdgeTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>路径经基准变换后退化成一点：基准矩阵可能是奇异的</source>
+            <translation>The path collapsed to a point after the base transform: the base matrix may be singular</translation>
+        </message>
+        <message>
+            <source>%1 个点一处也没找到边（threshold=%2）：检查阈值、搜索半长与路径位置</source>
+            <translation>Not a single edge was found at %1 points (threshold=%2): check the threshold, the search half-length and the path position</translation>
+        </message>
+        <message>
+            <source>边的走势不合格：缺陷 %1 段，最大偏离 %2，最大突变 %3，量到 %4/%5</source>
+            <translation>Edge trend failed: %1 defects, max deviation %2, max jump %3, found %4/%5</translation>
+        </message>
+    </context>
+    <context>
         <name>VariationCompareParams</name>
         <message>
             <source>差异面积下限 %1 大于上限 %2：这样筛不出任何东西</source>
@@ -13976,6 +14010,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>模型逐像素判类别，量每类缺陷的面积：划伤、亮点各有多大</source>
             <translation>The model classifies every pixel and measures the area of each defect class: how large the scratches and bright spots are</translation>
+        </message>
+        <message>
+            <source>趋势边缘</source>
+            <translation>Trend Edge</translation>
+        </message>
+        <message>
+            <source>沿一条边逐点找边位置，看它的走势：哪一段缺了 / 鼓了、哪里突然跳了（缺口、毛刺、崩边）</source>
+            <translation>Probes an edge point by point and looks at its trend: which stretch is missing or bulging, where it suddenly jumps (chips, burrs, broken edges)</translation>
+        </message>
+        <message>
+            <source>趋势</source>
+            <translation>trend</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>
