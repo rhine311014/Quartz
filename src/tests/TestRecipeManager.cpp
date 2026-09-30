@@ -585,7 +585,7 @@ TEST_CASE("配方迁移: 仓库里的真实方案能拆成流程 + 配方，再�
     QString strErr;
     REQUIRE_MESSAGE(orig.load(strSrc, &strErr), strErr.toStdString());
     REQUIRE(orig.stations.size() >= 1);
-    const int nNodesBefore = orig.stations.at(0).flow.nodes.size();
+    const qsizetype nNodesBefore = orig.stations.at(0).flow.nodes.size();   // 20260929 ZJH 原方案第一个工位的节点数
     REQUIRE(nNodesBefore >= 5);   // 确认真的是那份复杂方案，不是个空壳
 
     QTemporaryDir dir;

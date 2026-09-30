@@ -291,7 +291,9 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         else ++m_stats.nNotOk;
         if (rec.bOk) ++m_stats.nPass;
         m_stats.nLastUs = rec.report.nTotalUs;
-        m_stats.nAvgUs = m_stats.nAvgUs + (rec.report.nTotalUs - m_stats.nAvgUs) / static_cast<qint64>(m_stats.nRuns);   // 增量均值
+        // 20260929 ZJH 规范审查 P0-3：均值交给 MeanAccumulator（原来这里手写整数增量均值）
+        m_meanUs.add(rec.report.nTotalUs);
+        m_stats.nAvgUs = m_meanUs.mean();
         // 20260913 ZJH HC1-T3：与 nAvgUs 同一口径、同一段临界区。这里**只记不算**——record() 是一次数组
         // 自增（纳秒级），而 quantile() 要扫 1728 个桶；分位数留到 stats() 里现算，见那边的注释
         m_latency.record(rec.report.nTotalUs);

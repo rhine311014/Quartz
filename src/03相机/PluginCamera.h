@@ -145,8 +145,8 @@ private:
     // 及时看到"最新一条"，1s 足够压掉高频重复又不会让人等太久看到下一条。
     // 20260906 ZJH 修复轮 2（I2）：上一条注释里「只被厂商回调这一条线程驱动」不成立——回调线程与控制线程
     // （stopGrab 超时告警）都会来，故加锁。反例：hikStopGrab()（控制线程，PluginCamera::stopGrab() 里调）
-    // 等 nInCallback 归零最长等 2000ms，超时会在控制线程打一条 level 3 Error（HikCamera.cpp:255）；这个
-    // 等待窗口期间，厂商回调线程仍可能正卡在 hikImageCallback 里打一条 level 2 Warn（HikCamera.cpp:164）——
+    // 等 nInCallback 归零最长等 2000ms，超时会在控制线程打一条 level 3 Error（HikCamera.cpp 的 hikStopGrab 末尾）；这个
+    // 等待窗口期间，厂商回调线程仍可能正卡在 hikImageCallback 里打一条 level 2 Warn（HikCamera.cpp 里块长不符那一支）——
     // 两条线程可能同时调本类 log()，从而并发调 m_logThrottle.shouldLog()，其内部 QHash 的插入/查找不是
     // 线程安全操作，无锁并发是数据竞争（UB，可能崩溃或表结构损坏）。m_logMutex 只护 shouldLog() 这一次
     // QHash 操作，真正的 QZ_LOGW/E 调用留在锁外——Logger 自己的队列已经是线程安全的，没必要、也不应该在

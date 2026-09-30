@@ -1,4 +1,5 @@
 #include "PluginHost.h"
+#include "ExceptionText.h"   // 20260929 ZJH 规范审查 P0-6：注册入口抛异常时取文本（认得 HALCON）
 #include "Foundation.h"
 #include "Logger.h"
 #include <QByteArray>   // 20260903 ZJH qstrnlen：定长名字数组要有界读（终审 M1）
@@ -101,10 +102,9 @@ int PluginHost::loadAll(const QString& strDir, ToolRegistry& registry) {
         const QSet<QString> setBefore(lstBefore.begin(), lstBefore.end());
         try {
             pRegFn(registry);
-        } catch (const std::exception& e) {
-            rec.strReason = QStringLiteral("quartzRegisterTools 抛异常：%1").arg(QString::fromUtf8(e.what()));   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         } catch (...) {
-            rec.strReason = QStringLiteral("quartzRegisterTools 抛非标准异常");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
+            // 20260929 ZJH 规范审查 P0-6：原来分 std::exception / 其余两支，HALCON 异常只剩「抛非标准异常」。统一取文本
+            rec.strReason = QStringLiteral("quartzRegisterTools 抛异常：%1").arg(describeCurrentException());   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         }
         // 20260903 ZJH 差值 = 本次真正进表的类型；正常返回与抛异常两条路都要算它
         QStringList lstDelta;

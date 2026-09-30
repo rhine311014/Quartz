@@ -14,7 +14,7 @@ struct Frame {
     quint64            nFrameId = 0;                       // 相机内递增
     // 20260907 ZJH 终审修复波轮 2（D10 关联订正）：原注释「单调时钟微秒（Clock.h 的 nowUs）」只对假相机/
     // SimCamera 成立；插件相机（如海康）这里存的是厂商自己的时间戳，与 nowUs 不同源，纪元不保证一致，
-    // 差值可正可负（PluginCamera.cpp:513-520 对同一现象的裁定）。下游要拿 nTsUs 跨相机来源做时延/间隔
+    // 差值可正可负（PluginCamera::onFrame 末尾存 m_nLastFrameUs 那段注释对同一现象的裁定）。下游要拿 nTsUs 跨相机来源做时延/间隔
     // 计算前，必须先确认这一帧到底来自哪种相机，不能假设它总是 nowUs
     // 20260929 ZJH M9 C2（裁定 M9-a）：上面那段说的「插件相机是厂商时间戳」到此为止——插件相机也统一成主机单调时钟（回调到达宿主那一刻），
     // 厂商时间戳改存末尾的 nDeviceTsUs。帧龄（FrameQueue）、端到端时延（SignalBridge）、帧身份键都用这一个字段

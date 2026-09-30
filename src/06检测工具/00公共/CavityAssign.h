@@ -180,7 +180,7 @@ inline abi::CheckItem outsideItem(const Assign& a, const QString& strSource) {
     abi::CheckItem it;
     it.strName = QStringLiteral("穴位外");
     it.strSource = strSource;
-    it.dValue = a.vecOutside.size();
+    it.dValue = static_cast<double>(a.vecOutside.size());   // 20260929 ZJH 穴位外的个数作检查项的值（检查项的值一律是 double）
     it.dMax = 0.0;   // 下限不限（缺省 -1e9 哨兵）
     it.bOk = abi::CheckItem::inRange(it.dValue, it.dMin, it.dMax);
     QStringList lstWhy;   // 原因

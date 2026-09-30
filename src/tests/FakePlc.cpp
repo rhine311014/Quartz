@@ -131,8 +131,8 @@ private:
                 return buf.size() >= nTotal ? nTotal : -1;
             }
             case Dialect::PcLink: {
-                const int nIdx = buf.indexOf('\r');
-                return nIdx < 0 ? -1 : nIdx + 1;
+                const qsizetype nIdx = buf.indexOf('\r');   // 20260929 ZJH 行尾符的位置，-1 = 还没收到
+                return nIdx < 0 ? -1 : static_cast<int>(nIdx + 1);   // 20260929 ZJH 接口按 int 报帧长；测试报文几十字节
             }
         }
         return -1;

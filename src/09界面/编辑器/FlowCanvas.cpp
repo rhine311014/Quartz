@@ -292,14 +292,14 @@ NodeItem* FlowCanvas::createNodeItem(const QString& strName, const QString& strT
         // 锁定期被拒时要把勾选框拨回去：用户点的那一下已经在卡片上改了勾，模型却没变
         setNodeEnabledInteractive(pItem->nodeName(), bEnabled);
         if (m_pModel) {
-            if (const vision::FlowNode* pNode = m_pModel->flow().node(pItem->nodeName())) pItem->setEnabled(pNode->bEnabled);
+            if (const vision::FlowNode* pNode = m_pModel->flow().node(pItem->nodeName())) pItem->setNodeEnabled(pNode->bEnabled);
         }
     });
     // 20260918 ZJH 建卡片时把模型里的启用态同步上去：rebuildScene 会对每个节点走这条路，
     // 撤销/重做之后的重建也靠它把勾选框恢复成模型里的样子
     if (m_pModel) {
         if (const vision::FlowNode* pNode = m_pModel->flow().node(strName)) {
-            pItem->setEnabled(pNode->bEnabled);
+            pItem->setNodeEnabled(pNode->bEnabled);
             // 20260925 ZJH A3c：换型合成时打的「本配方尚未设定」标记随节点的 extra 一起进了草稿——挂上角标
             pItem->setRecipeUnset(pNode->extra.value(QStringLiteral("recipeUnset")).toBool());
         }
@@ -1518,7 +1518,7 @@ void FlowCanvas::setNodeEnabledInteractive(const QString& strName, bool bEnabled
     const QString strType = pNode->strType;    // 20260927 ZJH ④：先拷出来——下面推命令会改模型，不再碰这个指针
     m_pModel->pushCommand(new SetNodeEnabledCommand(*m_pModel, strName, bEnabled));
     // 只重画这一张卡片而不是整个 rebuildScene()：停用不改拓扑，重建会清掉选中与临时线（09-18 那条理由）
-    if (NodeItem* pItem = m_mapNodes.value(strName, nullptr)) pItem->setEnabled(bEnabled);
+    if (NodeItem* pItem = m_mapNodes.value(strName, nullptr)) pItem->setNodeEnabled(bEnabled);
     // 20260927 ZJH ④：停用判定 / 条件的后果当场说清（勾选框一点就生效，后果不在卡片上）——
     // 判定：用户 09-27 裁定停用即每件判不合格；条件：停用 = 关门，它后面那一支整支不适用（不是「不判断、全放行」）
     if (!bEnabled && strType == QLatin1String("Judge")) {

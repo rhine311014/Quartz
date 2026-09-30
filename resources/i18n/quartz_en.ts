@@ -357,8 +357,36 @@
             <translation>Reprojection error %1 px is far above the rule-of-thumb 0.1 px: first make sure the plate description file really matches the plate in hand, then check that the images are sharp and free of reflections</translation>
         </message>
         <message>
-            <source>所有姿态的倾角都挤在 %1° 以内：把板明显斜过来（前后左右各倾 20–30°）再补拍几张，否则焦距与工作距离在数学上分不开</source>
-            <translation>All pose tilts fall within a %1° span: tilt the plate clearly (20–30° forward, back, left and right) and take a few more images; otherwise focal length and working distance cannot be separated mathematically</translation>
+            <source>所有姿态的倾角都挤在 %1° 以内：把板明显斜过来（前后、左右各倾 30–45°，两个方向各至少 4 张）再补拍，否则焦距与工作距离在数学上分不开</source>
+            <translation>All poses are tilted within %1°: tilt the plate clearly (30–45° forward/back and left/right, at least 4 images in each direction) and shoot more, otherwise focal length and working distance cannot be separated mathematically</translation>
+        </message>
+        <message>
+            <source>前后倾（绕水平轴）落在 30–45° 的姿态 %1 张、左右倾（绕竖直轴）%2 张，官方建议两个方向各至少 4 张：补拍几张明显斜过来的；景深不够斜不到这么多时，至少斜到装置允许的最大角</source>
+            <translation>%1 poses tilted forward/back (about the horizontal axis) by 30–45° and %2 tilted left/right (about the vertical axis); MVTec recommends at least 4 in each direction: shoot a few clearly tilted ones; if the depth of field does not allow that much tilt, tilt at least as far as the setup permits</translation>
+        </message>
+        <message>
+            <source>只有 %1 个姿态：%2</source>
+            <translation>Only %1 poses: %2</translation>
+        </message>
+        <message>
+            <source>第 %1 张：标志点平均直径 %2 px，官方要求每张 ≥ 20 px（文档称这一条是标定成功的必要条件）：把板拉近、换标志点更大的板，或提高分辨率</source>
+            <translation>Image %1: mean mark diameter %2 px; MVTec requires ≥ 20 px in every image (the documentation calls this a necessary condition for a successful calibration): move the plate closer, use a plate with larger marks, or increase the resolution</translation>
+        </message>
+        <message>
+            <source>第 %1 张：标志点周围过曝（亮侧灰度 &gt; 240，单张最多 %2 个点）：降低曝光或光源亮度、避开反光——文档要求板面亮处不超过 240，标志点附近尤其不能</source>
+            <translation>Image %1: overexposed around the marks (bright side gray &gt; 240, up to %2 marks per image): reduce exposure or light intensity and avoid reflections — the documentation requires bright areas of the plate to stay below 240, especially near the marks</translation>
+        </message>
+        <message>
+            <source>第 %1 张：标志点对比度最低只有 %2 灰度（官方建议 ≥ 100）：加亮光源或加大曝光 / 增益；文档明确不要靠事后预处理去拉对比度</source>
+            <translation>Image %1: the lowest mark contrast is only %2 gray levels (MVTec recommends ≥ 100): brighten the light or raise exposure / gain; the documentation explicitly advises against stretching contrast by preprocessing afterwards</translation>
+        </message>
+        <message>
+            <source>第 %1 张：板面亮度不均（各标志点亮侧灰度跨度最大 %2，官方经验值 ≤ 45）：把打光做匀、避开反光</source>
+            <translation>Image %1: uneven plate brightness (bright-side gray spread across the marks up to %2; MVTec rule of thumb ≤ 45): even out the lighting and avoid reflections</translation>
+        </message>
+        <message>
+            <source>第 %1 张不是 8 位图：对比度、过曝、均匀度没有查（官方门槛按 8 位图给出）</source>
+            <translation>Image %1 is not an 8-bit image: contrast, overexposure and uniformity were not checked (MVTec's thresholds are given for 8-bit images)</translation>
         </message>
         <message>
             <source>观测只盖住画面的 %1%%、四个角覆盖到 %2 个：把板挪到画面四角与边缘各拍一张，边缘的畸变现在是外插出来的，没有观测支撑</source>
@@ -369,12 +397,12 @@
             <translation>Relative uncertainty of focal length / magnification is %1%%: it multiplies directly into every reading, and adding poses with more varied tilts is the only effective remedy</translation>
         </message>
         <message>
-            <source>只有 %1 个姿态：建议拍到 10–15 张</source>
-            <translation>Only %1 poses: 10–15 images are recommended</translation>
-        </message>
-        <message>
             <source>标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°</source>
             <translation>Calibration usable: reprojection %1 px, %2 poses, coverage %3%%, tilt span %4°</translation>
+        </message>
+        <message>
+            <source>；另有 %1 条采图建议，见下方</source>
+            <translation>; %1 more image-acquisition suggestions below</translation>
         </message>
         <message>
             <source>标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°；见下方 %5 条建议</source>
@@ -418,6 +446,10 @@
         <message>
             <source>第一张标定图尺寸非法</source>
             <translation>The first calibration image has an invalid size</translation>
+        </message>
+        <message>
+            <source>第 %1 张：默认参数没找到板（%2），加大平滑 %3=%4 后找到——这张多半偏噪或偏暗，建议按采图建议重拍</source>
+            <translation>Image %1: the plate was not found with default parameters (%2) but was found after increasing smoothing %3=%4 — this image is probably noisy or dark; consider reshooting it following the acquisition suggestions</translation>
         </message>
         <message>
             <source>只在 %1 张图里找到标定板（至少要 %2 张）：检查板是否拍全、有无反光、板描述文件是否与实物一致</source>
@@ -480,12 +512,44 @@
             <translation>The first image has an invalid size</translation>
         </message>
         <message>
+            <source>只找到 %1 个角点（至少要 4 个）</source>
+            <translation>Only %1 corner points found (at least 4 needed)</translation>
+        </message>
+        <message>
             <source>；</source>
             <translation>; </translation>
         </message>
         <message>
             <source>第 %1 张：%2</source>
             <translation>Image %1: %2</translation>
+        </message>
+        <message>
+            <source>测量面抬高：内部错误，输出为空</source>
+            <translation>Measuring-plane offset: internal error, empty output</translation>
+        </message>
+        <message>
+            <source>测量面抬高必须是有限数，收到 %1 mm</source>
+            <translation>The measuring-plane offset must be a finite number; got %1 mm</translation>
+        </message>
+        <message>
+            <source>测量面抬高：位姿必须是 7 元，收到 %1 元</source>
+            <translation>Measuring-plane offset: the pose must have 7 elements; got %1</translation>
+        </message>
+        <message>
+            <source>测量面抬高：位姿含非有限数</source>
+            <translation>Measuring-plane offset: the pose contains non-finite values</translation>
+        </message>
+        <message>
+            <source>测量面抬高：参考姿态的板面几乎与光轴平行（法线与光轴夹角 %1°），判不出哪边朝镜头</source>
+            <translation>Measuring-plane offset: the reference pose's plate is almost parallel to the optical axis (normal-to-axis angle %1°), so it cannot tell which side faces the lens</translation>
+        </message>
+        <message>
+            <source>测量面抬高 %1 mm 会越过镜头的投影中心（板面离投影中心只有 %2 mm），请核对板厚与工件高</source>
+            <translation>A measuring-plane offset of %1 mm would pass the lens's projection center (the plate is only %2 mm from it): check the plate thickness and part height</translation>
+        </message>
+        <message>
+            <source>测量面抬高失败：%1</source>
+            <translation>Measuring-plane offset failed: %1</translation>
         </message>
         <message>
             <source>角点太少</source>
@@ -919,6 +983,10 @@
             <translation>The inspection region center (%1, %2) was pushed outside the image by the base</translation>
         </message>
         <message>
+            <source>提边超时（edges_sub_pix 超过 %1 ms）没提完：缩小检测区域、调高提边阈值，或调大「单帧提边上限」</source>
+            <translation>Edge extraction timed out (edges_sub_pix exceeded %1 ms) before finishing: shrink the inspection region, raise the edge thresholds, or increase "Edge extraction limit per frame"</translation>
+        </message>
+        <message>
             <source>区域内提不到够长的轮廓（最短轮廓 %1 px）：检查提边阈值与区域位置</source>
             <translation>No sufficiently long contour in the region ("Min contour length" %1 px): check the edge thresholds and the region position</translation>
         </message>
@@ -967,6 +1035,22 @@
         <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>搜索被外部中止，读到的只是中止前的部分结果</source>
+            <translation>The search was aborted externally; only the results found before the abort were read</translation>
+        </message>
+        <message>
+            <source>搜索超时中止（解码超时 %1 ms 用完），读到的只是中止前的部分结果：调大「解码超时」、缩小读码区域，或降一档识别档位</source>
+            <translation>The search timed out (the %1 ms decode timeout ran out); only the results found before that were read: increase "Decode timeout", shrink the reading region, or lower the recognition level by one</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>%1 个码不可分级：HALCON 返回 -1（符号连同静区不全在图内，或模块小于 4 px）——读码区域与图像边缘都要给静区留余量</source>
+            <translation>%1 codes cannot be graded: HALCON returned -1 (the symbol with its quiet zone is not fully inside the image, or modules are smaller than 4 px) — leave room for the quiet zone at both the reading region and the image border</translation>
         </message>
     </context>
     <context>
@@ -1287,6 +1371,10 @@
         <message>
             <source>景深融合需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1</source>
             <translation>Focus Stacking requires a HALCON **3D Metrology** module license (not included in Foundation). HALCON message: %1</translation>
+        </message>
+        <message>
+            <source>HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2</source>
+            <translation>HALCON license error (#%1: license expired, no license found, or the license server is unreachable). HALCON says: %2</translation>
         </message>
         <message>
             <source>景深融合失败：%1</source>
@@ -1745,30 +1833,6 @@
     <context>
         <name>FlowEngine</name>
         <message>
-            <source>没找到</source>
-            <translation>Not found</translation>
-        </message>
-        <message>
-            <source>输入错</source>
-            <translation>Bad input</translation>
-        </message>
-        <message>
-            <source>配置错</source>
-            <translation>Config error</translation>
-        </message>
-        <message>
-            <source>失败</source>
-            <translation>Failed</translation>
-        </message>
-        <message>
-            <source>超时</source>
-            <translation>Timeout</translation>
-        </message>
-        <message>
-            <source>停止</source>
-            <translation>Stop</translation>
-        </message>
-        <message>
             <source>节点 %1：无法创建类型 %2</source>
             <translation>Node %1: cannot create type %2</translation>
         </message>
@@ -1781,26 +1845,6 @@
             <translation>Node %1: applyParams failed: %2</translation>
         </message>
         <message>
-            <source>逐个检测没生效：%1（见节点体检）</source>
-            <translation>Per-instance inspection not in effect: %1 (see the node health check)</translation>
-        </message>
-        <message>
-            <source>不适用：上一轮整条跑时这一支没走——这张图走的是别的支，换一张走这一支的图再调</source>
-            <translation>Not applicable: this branch was not taken in the last full run — this image goes down another branch; switch to an image that takes this branch, then tune again</translation>
-        </message>
-        <message>
-            <source>落空：「%1」读到「%2」，没有对应的分支——这一件一项都没检，判不合格</source>
-            <translation>None passed: read "%2" from "%1", and no branch matches it — nothing was inspected on this part, so it is judged NG</translation>
-        </message>
-        <message>
-            <source>（空）</source>
-            <translation>(empty)</translation>
-        </message>
-        <message>
-            <source>不适用——本件一个判定都没参与，判不合格</source>
-            <translation>Not applicable — no judge took part on this part, so it is judged NG</translation>
-        </message>
-        <message>
             <source>本轮只跑「%1」，未运行</source>
             <translation>Not run: this round runs only "%1"</translation>
         </message>
@@ -1811,10 +1855,6 @@
         <message>
             <source>判定已停用——停用判定时工位每件判不合格</source>
             <translation>Judge disabled — while a judge is disabled, the station judges every part NG</translation>
-        </message>
-        <message>
-            <source>不适用：条件「%1」已停用</source>
-            <translation>Not applicable: condition "%1" is disabled</translation>
         </message>
         <message>
             <source>已中止（停机）</source>
@@ -1835,54 +1875,6 @@
         <message>
             <source>读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个</source>
             <translation>The node read here, "%1", is not applicable on this part (%2) — a node after a join cannot read results from inside a branch: delete the wire coming from the branch, or put a copy of this node in each branch</translation>
-        </message>
-        <message>
-            <source>不适用：条件「%1」没放行</source>
-            <translation>Not applicable: condition "%1" blocked this part</translation>
-        </message>
-        <message>
-            <source>不适用：条件「%1」没放行（读到「%2」）</source>
-            <translation>Not applicable: condition "%1" blocked this part (read "%2")</translation>
-        </message>
-        <message>
-            <source>不适用：条件「%1」出错（%2），这一支没跑</source>
-            <translation>Not applicable: condition "%1" failed (%2), so this branch did not run</translation>
-        </message>
-        <message>
-            <source>没有可测：「%1」还没有结果——先整条跑一次</source>
-            <translation>Nothing to measure: "%1" has no results yet — run the whole flow once first</translation>
-        </message>
-        <message>
-            <source>没有可测：「%1」一个都没找到</source>
-            <translation>Nothing to measure: "%1" found nothing</translation>
-        </message>
-        <message>
-            <source>没有可测：「%1」这一件不适用</source>
-            <translation>Nothing to measure: "%1" is not applicable on this part</translation>
-        </message>
-        <message>
-            <source>没有可测：「%1」这一件没运行</source>
-            <translation>Nothing to measure: "%1" did not run on this part</translation>
-        </message>
-        <message>
-            <source>没有可测：「%1」没跑成（%2）</source>
-            <translation>Nothing to measure: "%1" did not run successfully (%2)</translation>
-        </message>
-        <message>
-            <source>没有可测：「%1」穴位全空</source>
-            <translation>Nothing to measure: all cavities of "%1" are empty</translation>
-        </message>
-        <message>
-            <source>没有可测：%1空</source>
-            <translation>Nothing to measure: %1 is empty</translation>
-        </message>
-        <message>
-            <source>本轮只跑 %1</source>
-            <translation>This round runs only %1</translation>
-        </message>
-        <message>
-            <source>位姿无效：「%1」第 %2 个的位姿算不出来，这一个不量</source>
-            <translation>Invalid pose: cannot compute the pose of instance #%2 from "%1", so it is not measured</translation>
         </message>
         <message>
             <source>节点不存在：%1</source>
@@ -2148,6 +2140,10 @@
     </context>
     <context>
         <name>ImageTransformParams</name>
+        <message>
+            <source>四点透视不支持「加权」插值（HALCON 的 projective_trans_image 只有双线性 / 最近邻两档）：透视模式请选双线性；加权只对旋转、缩放两种模式有效</source>
+            <translation>Four-point perspective does not support "weighted" interpolation (HALCON's projective_trans_image only has bilinear / nearest neighbor): choose bilinear for perspective mode; weighted only works for the rotate and scale modes</translation>
+        </message>
         <message>
             <source>四点透视的第 %1 点与第 %2 点重合了（都在 %3, %4）：四个角必须各不相同，否则拉出来是一片糊</source>
             <translation>Points %1 and %2 of the four-point perspective coincide (both at %3, %4): the four corners must all be different, otherwise the straightened image is just a blur</translation>
@@ -3337,8 +3333,16 @@
             <translation>No input image: %1</translation>
         </message>
         <message>
+            <source>找文本超时，这一帧的字没找完，没法示教字模：缩小识别区域或调大「单帧找文本上限」后再示教</source>
+            <translation>Text finding timed out and did not find all characters in this frame, so no templates can be taught: shrink the recognition region or increase "Text finding limit per frame", then teach again</translation>
+        </message>
+        <message>
             <source>识别区域在图外，这一帧没法示教字模：把件放好、区域落在图上再示教</source>
             <translation>The recognition region is outside the image, so templates cannot be taught from this frame: position the part so the region lies on the image, then teach again</translation>
+        </message>
+        <message>
+            <source>找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」</source>
+            <translation>Text finding timed out (find_text exceeded %1 ms) before finishing: shrink the recognition region, raise the minimum character height, or increase "Text finding limit per frame"</translation>
         </message>
     </context>
     <context>
@@ -3423,6 +3427,10 @@
         <message>
             <source>光度立体需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1</source>
             <translation>Photometric Stereo requires a license for the HALCON **3D Metrology** module (not included in Foundation). HALCON message: %1</translation>
+        </message>
+        <message>
+            <source>HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2</source>
+            <translation>HALCON license error (#%1: license expired, no license found, or the license server is unreachable). HALCON says: %2</translation>
         </message>
         <message>
             <source>光度立体失败：%1</source>
@@ -3790,6 +3798,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>提线超时（lines_gauss 超过 %1 ms）没扫完：缩小检测区域、减小 sigma，或调大「单帧提线上限」</source>
+            <translation>Line extraction timed out (lines_gauss exceeded %1 ms) before finishing: shrink the inspection region, reduce sigma, or increase "Line extraction limit per frame"</translation>
         </message>
     </context>
     <context>
@@ -4810,6 +4822,17 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::QuartzApplication</name>
+        <message>
+            <source>界面事件处理漏出异常（%1，事件类型 %2）：%3</source>
+            <translation>An exception escaped UI event handling (%1, event type %2): %3</translation>
+        </message>
+        <message>
+            <source>未知异常</source>
+            <translation>unknown exception</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::RecordExport</name>
         <message>
             <source>还没有记录库：%1</source>
@@ -5096,6 +5119,22 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>HALCON self-check failed: %1</translation>
         </message>
         <message>
+            <source>界面</source>
+            <translation>Layout</translation>
+        </message>
+        <message>
+            <source>用户表</source>
+            <translation>User table</translation>
+        </message>
+        <message>
+            <source>用户表读不出，已按备份恢复（详见日志）</source>
+            <translation>The user table could not be read and was restored from the backup (see the log)</translation>
+        </message>
+        <message>
+            <source>用户表与备份都读不出：暂时无法登录，产线照常以操作员运行，请管理员处理（详见日志）</source>
+            <translation>Neither the user table nor its backup can be read: login is unavailable for now and the line keeps running as operator; ask an administrator to fix it (see the log)</translation>
+        </message>
+        <message>
             <source>方案加载失败：%1</source>
             <translation>Failed to load the recipe: %1</translation>
         </message>
@@ -5274,6 +5313,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>(unavailable)</translation>
         </message>
         <message>
+            <source>%1（文件版本 %2，%3）</source>
+            <translation>%1 (file version %2, %3)</translation>
+        </message>
+        <message>
+            <source>XL 版</source>
+            <translation>XL edition</translation>
+        </message>
+        <message>
+            <source>标准版</source>
+            <translation>standard edition</translation>
+        </message>
+        <message>
             <source>未启用（开发版，许可模块见 M8-T5）</source>
             <translation>Not enabled (development build; licensing is planned in M8-T5)</translation>
         </message>
@@ -5292,6 +5343,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>HALCON：%1</source>
             <translation>HALCON: %1</translation>
+        </message>
+        <message>
+            <source>HALCON 授权：%1</source>
+            <translation>HALCON license: %1</translation>
+        </message>
+        <message>
+            <source>HALCON 库：%1</source>
+            <translation>HALCON library: %1</translation>
         </message>
         <message>
             <source>许可：%1</source>
@@ -5519,6 +5578,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Pixel points ↔ machine coordinates</translation>
         </message>
         <message>
+            <source>码自带坐标 → 可拍不全</source>
+            <translation>Codes carry coordinates → partial views OK</translation>
+        </message>
+        <message>
             <source>多姿态板图 → 内参+畸变</source>
             <translation>Plate images in several poses → intrinsics + distortion</translation>
         </message>
@@ -5565,6 +5628,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。</source>
             <translation>Several calibration plate images in different poses → intrinsics and distortion. The only way to correct lens distortion and image-plane tilt; choose it for precision measurement.</translation>
+        </message>
+        <message>
+            <source>编码棋盘格标定</source>
+            <translation>Coded checkerboard calibration</translation>
+        </message>
+        <message>
+            <source>DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。其余与标定板标定相同，同样纠正畸变。</source>
+            <translation>DataMatrix-coded checkerboard (e.g. BH-CF240): every code carries its grid coordinates, so the plate may be partly out of view and no plate description file is needed — just enter the cell pitch. Otherwise the same as plate calibration, and it corrects distortion as well.</translation>
         </message>
         <message>
             <source>这个工位已有标定：%1（做完本向导会覆盖）</source>
@@ -5659,6 +5730,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Plate description file</translation>
         </message>
         <message>
+            <source>相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）</source>
+            <translation>Distance between neighboring corners, as printed on the plate (1 mm for BH-CF240)</translation>
+        </message>
+        <message>
+            <source>格距（编码棋盘格）</source>
+            <translation>Cell pitch (coded checkerboard)</translation>
+        </message>
+        <message>
             <source>镜头型号</source>
             <translation>Lens model</translation>
         </message>
@@ -5685,6 +5764,22 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>世界原点相对板原点 Y</source>
             <translation>World origin relative to plate origin Y</translation>
+        </message>
+        <message>
+            <source>从放置面量到标志点所在板面（含基材）。两项都填 0 = 就在板面上量</source>
+            <translation>Measured from the resting surface to the plate surface carrying the marks (including the substrate). Enter 0 for both = measure on the plate surface</translation>
+        </message>
+        <message>
+            <source>从同一放置面量到工件被测面；被测面低于放置面（如凹槽底）填负数</source>
+            <translation>Measured from the same resting surface to the part's measured surface; enter a negative value if it is below the resting surface (e.g. a groove bottom)</translation>
+        </message>
+        <message>
+            <source>标定板厚度</source>
+            <translation>Plate thickness</translation>
+        </message>
+        <message>
+            <source>工件被测面高度</source>
+            <translation>Part measured-surface height</translation>
         </message>
         <message>
             <source>开始计算</source>
@@ -5759,6 +5854,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>算成了，下一步可以校验，或直接去保存</source>
             <translation>Done; next you can verify, or go straight to saving</translation>
+        </message>
+        <message>
+            <source>编码棋盘格暂不支持留出法：请用下面的实物校验</source>
+            <translation>Hold-out validation is not supported for coded checkerboards yet: use the physical check below</translation>
         </message>
         <message>
             <source>留出法只对标定板模式有意义</source>
@@ -5836,6 +5935,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>, </translation>
         </message>
         <message>
+            <source>  原因：%1</source>
+            <translation>  Reason: %1</translation>
+        </message>
+        <message>
+            <source>  勉强检出：%1</source>
+            <translation>  Barely detected: %1</translation>
+        </message>
+        <message>
             <source>质量：%1%2</source>
             <translation>Quality: %1%2</translation>
         </message>
@@ -5886,6 +5993,18 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>板描述文件不存在：%1</source>
             <translation>Plate description file not found: %1</translation>
+        </message>
+        <message>
+            <source>编码棋盘格至少要 3 张不同姿态的图（现在 %1 张）</source>
+            <translation>A coded checkerboard needs at least 3 images in different poses (now %1)</translation>
+        </message>
+        <message>
+            <source>格距要大于 0 mm（看板上的标称，如 1 mm）</source>
+            <translation>The cell pitch must be greater than 0 mm (see the plate's nominal value, e.g. 1 mm)</translation>
+        </message>
+        <message>
+            <source>编码棋盘格求解失败</source>
+            <translation>Coded checkerboard solving failed</translation>
         </message>
         <message>
             <source>读图失败：%1（%2）</source>
@@ -8262,6 +8381,13 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ImagePyramid</name>
+        <message>
+            <source>不支持的像素类型 %1（只显示 byte / int1 / int2 / uint2 / int4 / int8 / real）</source>
+            <translation>Unsupported pixel type %1 (only byte / int1 / int2 / uint2 / int4 / int8 / real are displayed)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ImageSet</name>
         <message>
             <source>目录不存在：%1</source>
@@ -9127,10 +9253,6 @@ This is not a fault and usually needs no action</translation>
             <source>本地试跑异常：%1</source>
             <translation>Local trial run exception: %1</translation>
         </message>
-        <message>
-            <source>本地试跑异常：未知异常类型</source>
-            <translation>Local trial run exception: unknown exception type</translation>
-        </message>
     </context>
     <context>
         <name>quartz::ui::LocalRunHint</name>
@@ -9225,6 +9347,10 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）</source>
+            <translation>The user table is unavailable (neither it nor its backup can be read), so login is unavailable for now; the line keeps running as operator. Contact an administrator (see alarms and the log)</translation>
         </message>
         <message>
             <source>用户名或口令不对</source>
@@ -9767,6 +9893,10 @@ Reference warning: %1</translation>
             <translation>Pick a shape → New Shape → drag it into place → Add</translation>
         </message>
         <message>
+            <source>区域运算失败，画面没有更新：%1</source>
+            <translation>Region operation failed; the view was not updated: %1</translation>
+        </message>
+        <message>
             <source>按住左键在图上刷；松手即落下。当前是「%1」，点「加入」或「擦除」可换</source>
             <translation>Hold the left button and brush on the image; the stroke lands when you release. Now in "%1" mode; click "Add" or "Erase" to switch</translation>
         </message>
@@ -9821,6 +9951,10 @@ Reference warning: %1</translation>
         <message>
             <source>掩模</source>
             <translation>mask</translation>
+        </message>
+        <message>
+            <source>区域运算失败，%1没有保存：%2</source>
+            <translation>Region operation failed; %1 was not saved: %2</translation>
         </message>
         <message>
             <source>写区域文件失败：%1</source>
@@ -11165,6 +11299,10 @@ Some recipes were not written; see the log</translation>
     </context>
     <context>
         <name>quartz::ui::RegionEditSession</name>
+        <message>
+            <source>%1（算子 %2）</source>
+            <translation>%1 (operator %2)</translation>
+        </message>
         <message>
             <source>负区域编辑</source>
             <translation>Clutter region editing</translation>
@@ -14587,6 +14725,18 @@ Click → back to Live</translation>
     <context>
         <name>quartz::ui::UserStore</name>
         <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>写 %1 没写全：%2</source>
+            <translation>Writing %1 was incomplete: %2</translation>
+        </message>
+        <message>
+            <source>替换 %1 失败：%2</source>
+            <translation>Replacing %1 failed: %2</translation>
+        </message>
+        <message>
             <source>用户名不能为空</source>
             <translation>The user name cannot be empty</translation>
         </message>
@@ -14611,8 +14761,8 @@ Click → back to Live</translation>
             <translation>Cannot demote the last administrator</translation>
         </message>
         <message>
-            <source>用户表写不了：%1</source>
-            <translation>Cannot write the user table: %1</translation>
+            <source>用户表目录建不了：%1</source>
+            <translation>Cannot create the user table folder: %1</translation>
         </message>
     </context>
     <context>

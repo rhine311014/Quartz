@@ -62,7 +62,7 @@ const QVector<abi::ParamSpec>& ConditionParams::specs() {
 bool ConditionParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet checked = params;
     if (!validateParams(specs(), checked, pErr, "Condition")) return false;   // 单键越界由规格钳位（validate 是钳位不是拒绝）
-    const int nOp = opKeys().indexOf(checked.value(QStringLiteral("op")).toString());
+    const qsizetype nOp = opKeys().indexOf(checked.value(QStringLiteral("op")).toString());   // 20260929 ZJH 写法在清单里的序号，-1 = 认不出
     m_op = nOp < 0 ? ConditionOp::Always : static_cast<ConditionOp>(nOp);   // 认不出的写法按「总是执行」——与缺省同一个安全方向
     m_strSource = checked.value(QStringLiteral("source")).toString().trimmed();
     m_nIndex = checked.value(QStringLiteral("index")).toInt();

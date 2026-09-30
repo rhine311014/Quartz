@@ -229,7 +229,7 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         // `m_bModelReady = false` 同一条纪律）。异常可能恰好发生在 translate_measure 改写句柄的中途，
         // 继续拿它当"形状还是原来那个"来复用是不安全的
         m_cache.bReady = false;
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

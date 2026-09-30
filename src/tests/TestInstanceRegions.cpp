@@ -181,7 +181,7 @@ TEST_CASE("⑤b 逐个检测区: 执行顺序——拓扑序里区内节点被�
     REQUIRE(r.vecRegions.size() == 1);
     CHECK(r.vecRegions.first().lstMembers == QStringList({QStringLiteral("卡尺"), QStringLiteral("找圆")}));   // 只读 count 的判定不进区
     CHECK_MESSAGE(r.vecRegions.first().bValid, dump(r).toStdString());
-    const int nCaliper = r.lstOrder.indexOf(QStringLiteral("卡尺"));
+    const qsizetype nCaliper = r.lstOrder.indexOf(QStringLiteral("卡尺"));   // 20260929 ZJH 卡尺在出队顺序里的下标
     CHECK(r.lstOrder.indexOf(QStringLiteral("找圆")) == nCaliper + 1);
     CHECK(r.lstOrder.size() == lstTopo.size());
     // 出队键取区内成员在拓扑序里的最小下标（扰动最小）：区（卡尺 = 下标 2）排在判定（下标 3）前面

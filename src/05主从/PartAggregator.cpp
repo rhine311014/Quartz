@@ -71,7 +71,8 @@ void PartAggregator::submit(const vision::RunRecord& rec) {
             ++m_stats.nParts;
         }
         p.mapOk.insert(rec.strStation, rec.bOk);
-        const int nPending = m_mapPending.size();
+        // 20260929 ZJH 规范审查 P1-1：统计字段是 int；在途件数超过 nMaxPending 就被逐出，显式转换不会越界
+        const int nPending = static_cast<int>(m_mapPending.size());
         if (nPending > m_stats.nPeakPending) m_stats.nPeakPending = nPending;
 
         // 凑齐了就地结算

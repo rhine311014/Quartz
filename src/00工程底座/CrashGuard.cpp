@@ -19,6 +19,8 @@ namespace {
 
 std::atomic<bool> g_bInstalled{false};
 std::atomic<bool> g_bHandling{false};   // 20260902 ZJH 崩溃处理里再崩就直接放行，避免递归
+// 20260929 ZJH 规范审查 P0-6：组合根注入的异常描述函数（认得 HALCON）。原子函数指针：崩溃线程无锁读，不涉及分配
+std::atomic<CrashGuard::ExceptionDescriber> g_fnDescriber{nullptr};
 std::mutex        g_installMutex;   // 20260902 ZJH 只串行化 configure/install 这两个写方；崩溃路径读配置不加锁，靠头文件里的启动契约保证
 
 // 20260902 ZJH 配置故意泄漏（终审 I4）：CrashGuardConfig 里有 QString 与 std::function，都是有析构的。
@@ -111,10 +113,11 @@ LONG WINAPI unhandledFilter(EXCEPTION_POINTERS* pEx) {
     // 20260902 ZJH 工作线程逃逸的异常走到这里时还能取到异常对象：把 what() 附在原因里，
     // 事后一眼看出是哪条业务路径炸的（只有 dump 的话得开调试器才知道）
     try {
+        // 20260929 ZJH 规范审查 P0-6：原来只分 std::exception / 其余两支，HALCON 异常只剩「non-std exception」；
+        // 改走描述钩子（组合根注入的版本认得 HException，带上错误码与算子名）
         if (std::current_exception()) {
-            try { std::rethrow_exception(std::current_exception()); }
-            catch (const std::exception& ex) { strReason += QStringLiteral(": ") + QString::fromUtf8(ex.what()); }
-            catch (...)                      { strReason += QStringLiteral(": non-std exception"); }
+            const QString strWhat = CrashGuard::describeException(std::current_exception());   // 异常的一句话
+            strReason += QStringLiteral(": ") + (strWhat.isEmpty() ? QStringLiteral("non-std exception") : strWhat);
         }
     } catch (...) {
         // 20260902 ZJH what() 自己抛、或拼字符串时内存不够：原因退回裸 "std::terminate"，
@@ -161,6 +164,27 @@ void CrashGuard::installForCurrentThread() {
 }
 
 bool CrashGuard::isInstalled() { return g_bInstalled.load(); }
+
+void CrashGuard::setExceptionDescriber(ExceptionDescriber fn) {
+    g_fnDescriber.store(fn);   // 20260929 ZJH 规范审查 P0-6：nullptr = 退回只认 std::exception 的缺省描述
+}
+
+QString CrashGuard::describeException(const std::exception_ptr& p) noexcept {
+    // 20260929 ZJH 规范审查 P0-6：先交给注入的描述函数；没注入就只认 std::exception。整个函数绝不抛（崩溃处理器在调）
+    try {
+        if (!p) return QString();                                           // 没有异常对象
+        if (const ExceptionDescriber fn = g_fnDescriber.load()) return fn(p);   // 组合根注入的版本（认得 HALCON）
+        try {
+            std::rethrow_exception(p);                                       // 缺省：只分拣 std::exception
+        } catch (const std::exception& ex) {
+            return QString::fromUtf8(ex.what());
+        } catch (...) {
+            return QStringLiteral("non-std exception");
+        }
+    } catch (...) {
+        return QString();   // 连拼字符串都失败：交空串，调用方有兜底措辞
+    }
+}
 
 QString CrashGuard::crashDir() { return effectiveCrashDir(); }
 

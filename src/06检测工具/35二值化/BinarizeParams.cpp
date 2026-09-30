@@ -7,12 +7,7 @@
 
 namespace quartz::tools {
 namespace {
-abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup,
-                   double dDef, double dMin, double dMax, const char* szTip = "") {
-    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef);
-    s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip);
-    return s;
-}
+// 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
 // 20260918 ZJH 只在某一种阈值方式下显示的参数：与形状匹配的 scaleRange 同一套（strDependKey + lstShowWhen）。
 // 摆一堆当前用不上的参数，比少几个参数更让人不知所措
 abi::ParamSpec whenMethod(abi::ParamSpec s, std::initializer_list<const char*> lstMethods) {
@@ -50,9 +45,14 @@ const QVector<abi::ParamSpec>& BinarizeParams::specs() {
         mask.strTip = QStringLiteral("动态阈值：与多大一片邻域的均值比。**要比缺陷大、比照明变化小**——"
                                      "取得太小，缺陷自己会把局部均值抬上去，反而检不出");
         v.push_back(whenMethod(mask, {"dynamic"}));
-        v.push_back(whenMethod(dbl("dynOffset", "与邻域最小差", T::Field, "分割", 15.0, 0.0, 255.0,
+        // 20260929 ZJH 讲义精读 P2：下限由 0 提到 2。dyn_threshold 文档原文：Offset 取 −1～1「usually a very noisy region
+        // is generated, requiring large storage」、「It is important not to set the parameter Offset to zero」，
+        // 建议 5–40。0 与 1 在 150 MP 图上是一整片噪声区域、内存直接撑爆，不是「调得偏小」而是配错。
+        // 引擎走 applyParams → validate：旧配方里的 0 / 1 会被钳到 2 并落 WARN（修正记录），不是静默改
+        v.push_back(whenMethod(dbl("dynOffset", "与邻域最小差", T::Field, "分割", 15.0, 2.0, 255.0,
                                    "动态阈值：比邻域均值高（或低）这么多才算前景。**它就是噪声闸门**，"
-                                   "取小了满屏麻点，取大了浅缺陷漏检"), {"dynamic"}));
+                                   "取小了满屏麻点，取大了浅缺陷漏检。HALCON 文档建议 5–40；0 与 1 会生成满屏噪声区域、"
+                                   "吃掉大量内存，所以下限是 2"), {"dynamic"}));
         // ---- 现场 / 形态学 ----
         v.push_back(dbl("openRadius", "开运算半径", T::Field, "形态学", 0.0, 0.0, 50.0,
                         "先腐蚀后膨胀：去掉比它小的孤立点。0 = 不做"));

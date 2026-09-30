@@ -390,7 +390,7 @@ bool CalibTable::rebuildDerived(QString* pErr) {
             }
 
             case CalibMode::NPoint: {
-                const int nCount = m_vecPoints.size();
+                const qsizetype nCount = m_vecPoints.size();   // 20260929 ZJH 点数；只用于 reserve 与循环，与容器同型
                 QVector<double> vecRow, vecCol, vecX, vecY, vecOne;
                 vecRow.reserve(nCount); vecCol.reserve(nCount);
                 vecX.reserve(nCount);   vecY.reserve(nCount);   vecOne.reserve(nCount);

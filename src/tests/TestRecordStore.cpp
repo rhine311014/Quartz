@@ -273,7 +273,7 @@ TEST_CASE("写库 ⑤: 新版本的库不写；目录建不出来如实计数、
 TEST_CASE("写库 ⑥: 新库是增量回收 + WAL；停下之后连接一条不留") {
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());
-    const int nConnBefore = QSqlDatabase::connectionNames().size();
+    const qsizetype nConnBefore = QSqlDatabase::connectionNames().size();   // 20260929 ZJH 起库前的连接数
     {
         RecordStore store(cfgFor(tmp.path()));
         REQUIRE(store.start());

@@ -172,7 +172,7 @@ TEST_CASE("ViewGeometry: resizeRect 保缩放与中心、按新宽高比重算�
 // 而 HalconView 那一侧的后果**不是「这个图元没画出来」**：DispCircle/DispPolygon 收到 NaN 会抛 HALCON 异常，
 // 异常从 drawOverlays 一路抛到 redraw() 的 try 里，紧跟在后面的 FlushBuffer() 被整段跳过——屏幕就冻在
 // **上一张好图**上。操作员盯着一张早已过期的画面以为还在实时刷新，比这一帧少画一个圆危险得多。
-// 这条推演不是凭空编的：DisplayPack.cpp:60-68 为同一个机理写过一模一样的分析（那次是未初始化的 HImage）。
+// 这条推演不是凭空编的：displayFrameFor（DisplayPack.cpp）末尾那段注释为同一个机理写过一模一样的分析（那次是未初始化的 HImage）。
 // 另外 static_cast<Hlong>(NaN) 与 std::llround(NaN) 在 C++ 里都是未定义行为，Text 那一支直接踩这个。
 TEST_CASE("overlayDrawable: 非有限坐标的图元一律不画，有限的照画不误") {
     auto pt = [](double dX, double dY) { return QPointF(dX, dY); };

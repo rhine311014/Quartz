@@ -2,6 +2,27 @@
 
 ## [2026-09-30]
 
+### 11:41 - 同步 main（PR #8 / #10 / #11）
+- **修改文件**: 合并提交（`origin/main` `e512ff5` 进 `p7-dl-infer`）；冲突 20 个文件：`DEVLOG.md`、`src/01视觉内核/`（CalibQuality、CalibSolver、FlowEngine、PluginHost）、
+  `src/06检测工具/`（15二维码、16OCR、26卡尺阵列、40光度立体、41景深融合、42去模糊）、`src/07适配层/LocalFlowRunner.cpp`、`src/08权限/UserStore.cpp`、
+  `src/09界面/`（ViewToolBar、CalibWizard、CalibWizardLogic、AboutInfo、PixelReadout、VerdictBlock）、`src/tests/TestPermissions.cpp`；
+  另改 `src/01视觉内核/abi/ToolPluginAbi.h`、`src/tests/TestAbi.cpp`、`Station.cpp`、`HalconAcqCamera.cpp`、`PluginCamera.cpp`、`TowerLight.cpp`、`DlPackage.cpp`、`Expr.cpp`、
+  `SolutionAssembler.cpp`、`ImagePyramid.h`、`QuartzApplication.cpp`、`main.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`
+- **修改类型**: 合并
+- **修改内容**: 用户 09-30「在 p7-dl-infer 上合 main、修完再问推送」。main 带进 23 个提交：PR #8（GL 视图 16 位显示、工位格像素读数）、PR #10（HALCON 讲义精读：标定可靠性、
+  OCR 亮字反色分类、找文本 / 提边 / 提线单帧上限、二维码中止与不可分级、授权按错误码判、错误带算子名）、PR #11（规范审查整改：用户表原子写与备份恢复、异常屏障、
+  FlowEngine::run 拆开、打开收窄告警、源码规则用例、注释行号改符号名）。解法：
+  ① 本线 P6 包的翻译与 main 的新结构 / 新函数名（`pixelValueText`、`describeCurrentException`、`halconErrorText`、`isHalconLicenseError`）两边合在一起；
+  ② FlowEngine 整份取 main 的拆分版，再把本线的两件事重做一遍（「计算」节点读分支的豁免、报错在产生处译——`i18n.py wrap-errors`）；
+  ③ OCR：main 的「找文本超时」与本线的字模比对都留，超时那一帧不示教、不比对（字数是假的），点了示教的报「没教成」；
+  ④ main 新代码里 109 处漏包的中文：界面 / 报错的 `wrap` / `wrap-errors` 包进翻译，只进日志的（用户表恢复说明、界面事件异常的日志那一份）留中文标 skip；
+     报警与日志共用一句的拆成两份（日志中文、报警译文）；译文补 61 + 14 条；
+  ⑤ main 打开 `QT_CC_WARNINGS` 后本线代码冒出 9 处 C4244（qsizetype → int）：局部变量改 qsizetype，接口是 int 的在返回处显式转；
+  ⑥ 尺寸快照：设备线 M9 C2 / C6c 在 Frame 末尾追加两个字段（88 → 104 字节），按快照的规矩 kAbiVersion 升到 4、快照改 104。
+  DEVLOG 冲突按时间倒序穿插（本线 27 条、main 17 条）。
+  余下一条源码规则红（内核、界面包含了检测工具公共目录里的表达式引擎与计算规则）另起一个提交修
+- **关联功能**: 同步 main / 规范审查跨线影响
+
 ### 10:56 - 脚本节点定为不做
 - **修改文件**: `docs/superpowers/plans/2026-09-09-quartz-master-development-plan.md`, `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`, `docs/验收记录-P8.md`, `README.md`, `HANDOFF.md`
 - **修改类型**: 修改
@@ -343,6 +364,45 @@
   闸门：先红 2 例 6 处；变异 6 条全红；全目标构建 0 错误 0 警告；全量 1641 例 0 失败（36234 断言，3 例按环境跳过）；节点健康 PASS
 - **关联功能**: P5 表达式判定 / 计算节点 / 编辑期体检
 
+### 23:01 - 规范审查整改 P3：格式与编辑器约定
+- **修改文件**: `.clang-format`（新增）、`.editorconfig`（新增）、`README.md`（④ 编码约定）、`scripts/run_tests.ps1`（补 BOM）
+- **修改类型**: 新增 + 配置
+- **修改内容**: 整改方案第四阶段（最后一段）。**不格式化任何存量代码。**
+  ① `.clang-format`（clang-format 22，VS 自带）：取值按 09-29 全仓 977 个源文件统计的主流写法——4 空格、左花括号不换行、`T* p`、
+  命名空间体不缩进、case 与 switch 对齐、`public:` 与 class 同列、行尾注释前 3 空格、120 列；注释不重排、include 不排序、行尾注释对齐原样保留。
+  对 60 个存量文件抽样试格式化比过几组取值：连续声明 / 赋值对齐打开后改动率从 22% 升到 28%、`ColumnLimit: 0` 反而会把人工折好的行拼回去，
+  故取「不对齐、120 列」。存量手工对齐与一行多语句很多，任何配置都做不到零差异，所以文件头与 README 写明**只用 `git clang-format` 格式化改动行**，
+  不整文件格式化、VS 不开保存时格式化；`git clang-format` 实测可用（前提：VS 的 `Llvm\x64\bin` 在 PATH 里）；
+  ② `.editorconfig`：UTF-8、结尾换行、去行尾空白（全仓存量行尾空白 0 行，打开不会带出无关改动）、C++ / CMake 4 空格、JSON 2 空格；
+  `.ps1` 一律带 BOM 的 UTF-8 + CRLF。换行符不在这里规定（`.gitattributes` 的 text=auto 负责，两处都写会打架）；
+  ③ `scripts/run_tests.ps1` 原本没有 BOM 却有 4 行中文注释——正是 PS 5.1 把它按 ANSI 读的隐患，补上 BOM（只加 3 个字节）；
+  ④ README「④ 编码约定」补四条：格式怎么用、编辑器约定、告警开关（QT_CC_WARNINGS、/w44062）、TestSourceRules 钉住的分层与注释规则。
+  **验证**：clang-format 读配置（--dump-config）取值与文件一致；`git clang-format --diff` 能跑；补 BOM 后 `run_tests.ps1` 照常运行（7 例全过）。
+  本阶段不改代码，构建与全量用例沿用 P2-a 那一轮的结果
+- **关联功能**: 规范审查整改 P3（编码约定）
+
+### 22:58 - 规范审查整改 P2-a：拆引擎、并重复
+- **修改文件**: `src/01视觉内核/FlowEngine.cpp`、`abi/CheckItem.h`；`src/06检测工具/00公共/PlcWordCodec.h`（新增）、`AssetLock.h`（新增）、`ToolHelpers.h`；
+  `07PLC读/PlcReadParams.h/.cpp`、`08PLC写/PlcWriteParams.h`、`08PLC写/CMakeLists.txt`；`02形状匹配/ShapeMatchTool.h/.cpp`、`ShapeMatchParams.cpp`；
+  `29差分比对/VariationCompareTool.cpp`、`33灰度匹配/NccMatchTool.cpp`、`34形变匹配/DeformableMatchTool.cpp`；`35二值化`、`36图像运算`、`37图像变换`、
+  `38边缘图`、`39颜色提取`、`42去模糊` 的 `*Params.cpp`；`src/10应用/SolutionAssembler.h`；`README.md`、`src/02引擎/README.md`、`src/10应用/README.md`、
+  `src/11宿主/README.md`（新增）；用例 `TestToolCommon.cpp`（新增）、`TestSourceRules.cpp`、`TestShapeMatch.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 重构 + 新增 + 文档
+- **修改内容**: 整改方案第三阶段，只动结构与文档、判据不变。
+  ① **拆 FlowEngine::run**（近 780 行、十几个 lambda 共享二十来个局部变量）成文件内的 FlowRun 类：局部状态 → `m_` 成员，lambda → 成员函数，
+  processNode 按原有早退出口拆开（停用或只跑别的 → 不适用 → 没有可测 → 停止 → 截止 → 条件源没跑成 → 真跑），runRegion 按原注释 ①～⑥ 拆开。
+  脚本核对：原函数 243 条注释全部原样在新文件里；520 行代码里没对上原文的 109 行逐条确认是结构性改写。**变异**：调换「停用 / 不适用」两道出口、
+  删掉真跑后的基准继承，引擎相关 4 个用例文件分别红 1 / 9 条，还原后 80 条全绿（还原那一轮先因恢复了旧时间戳没重编而仍红，刷新时间戳重编后全绿）；
+  ② **重复助手收进 06/00公共**（header-only、不改 ABI）：`PlcWordCodec.h`——「PLC 写」不再编「PLC 读」的源文件，TestSourceRules 两条例外随之删除；
+  `AssetLock.h`——四个训练型算子共用的资产锁，**原来只有形状匹配那份把键规范化**，差分比对 / 灰度匹配 / 形变匹配照抄时漏了，合并后一律规范化；
+  `dbl()` 七份逐字相同的并进 ToolHelpers.h；超时码 9400 两处私有定义改用 `kErrOperatorTimeout`；
+  ③ **kUnlimited**：CheckItem.h 立「不限」哨兵常量（仍是 1e9），本文件先改用；全仓约 450 处替换归 P2-b；
+  ④ **README 对齐现状**：顶层目录表（04 实为 quartz_comm、02 / 07 描述、补 11宿主）、02引擎（原列四组不存在的文件）、10应用（原列不存在的
+  CompositionRoot、漏了主从 / 落库 / 评测）、11宿主（新写）；
+  ⑤ **LogThrottle 下沉留到 P2-b**：要改两个相机头文件的成员声明，设备线在改相机文件，按用户裁定推后（两条例外保留并注明）。
+  **闸门**：全目标构建 0 错误 0 警告；全量 1602 例 / 36927 断言全过（新增 TestToolCommon 3 例，2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 规范审查整改 P2-a（引擎 / 检测工具公共件 / 文档）
+
 ### 22:55 - 判定页与绑定控件的提示（P5d-3）
 - **修改文件**: `src/09界面/运行画面/BoundLookup.h/.cpp`, `src/09界面/运行画面/BoundWidgets.h/.cpp`, `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.cpp`,
   `src/tests/TestBoundLookup.cpp`, `src/tests/TestJudgeMath.cpp`
@@ -365,6 +425,38 @@
   闸门：先红 3 例 10 处；变异 11 条全红（其中 1 条撞 Debug 断言框挂住、超时记红——变异破坏了「有干净合格才折叠」的前提，是变异自己的产物；表格着色没有单元测试——测试程序是 QCoreApplication，P5e 冒烟截图时核）；全目标构建 0 错误 0 警告；全量 1637 例 0 失败（36176 断言，3 例按环境跳过）；节点健康 PASS
 - **关联功能**: P5 表达式判定 / 提示级 / 运行画面检查项表
 
+### 22:37 - 规范审查整改 P1：告警盲区与源码规则
+- **修改文件**: 顶层 `CMakeLists.txt`（`QT_CC_WARNINGS`、`/w44062`）；`src/tests/TestSourceRules.cpp`（新增）、`src/tests/CMakeLists.txt`；
+  `src/06检测工具/07PLC读/PlcReadParams.cpp` 与用例 `TestCommTools`（真缺陷）；收窄修复 59 个文件（00～10 各层与测试，含 `abi/PathExpand.h`、
+  `06检测工具/00公共/CavityAssign.h`）；注释行号改符号名 64 个文件（含 `03相机` 三个文件与 `abi/Frame.h`）；过期注释
+  `09界面/运行画面/RunWindow.h/.cpp`、`TopBar.h`、`RailBar.cpp`、`节点设置/NodeSetupWindow.cpp`、`TemplatePane.cpp`、`02形状匹配/ShapeMatchTool.cpp`；
+  `src/07适配层/README.md`
+- **修改类型**: 修改（缺陷修复 + 规范落地）+ 新增用例
+- **修改内容**: 用户 09-29 确认的整改方案第二阶段（「开工」：P0→P1→P2-a→P3 连续执行、逐阶段本地提交）。
+  ① **收窄告警（P1-1）**：Qt 的 qcompilerdetection.h 在没定义 `QT_CC_WARNINGS` 时对 MSVC 全局关掉 C4244 / C4800 / C4706，凡含 Qt 头的
+  编译单元都看不见有损收窄——「/W4 零警告」对收窄完全失明。打开后全目标去重 104 条 C4244（C4800 / C4706 零条），全部修掉：局部变量改
+  `qsizetype`（不收窄）；接口本就是 int 的（`count()`、状态字段、Qt 控件参数）在边界处显式转换并写明为何不会越界；HALCON 整数参数传整数类型
+  （`HMeasure` 的图宽高、测试里 `GenImageGrayRamp` 的参考点、`EdgesSubPix` 阈值包 HTuple）。修的过程中又冒出 3 条连锁告警，一并修掉。
+  **其中查出一个真缺陷**：PLC 写值 `plcEncodeValue` 先 `std::llround` 再判量程——MSVC 的 llround 超出 long long 范围时**返回 0**
+  （探针实测 1e19 / -1e19 / 3e38 都是 0），有限的超大值被当成 0 写进 PLC（旁边注释警告的正是「看着正常的 0 让产线判良品」）；
+  f32 档超出 float 范围的 double 转 float 是未定义行为（MSVC 给 inf）。改 `std::round` 后在 double 上判范围、f32 先比 FLT_MAX。
+  RED：新用例 12 组全红（整数档写成 0、f32 写出 inf 的位模式，43 条断言失败）；GREEN 后 TestCommTools 23 条全过；
+  ② **漏枚举告警（P1-2）**：`/w44062` 打开 C4062（switch 漏处理枚举值且没有 default），MSVC 缺省关、/W4 也不开，项目「不写 default、
+  漏了编译器会报」的约定其实没生效。开后零条——探针证明开关确实能报，零是真零；按 4 级告警开，别的线合进来先见告警而不是整个构建失败；
+  ③ **源码规则用例（P1-3，新增 TestSourceRules 4 条）**：按设计文档 §3（用户裁定以它为准：界面可用视觉内核公开头）钉住 include 方向、
+  插件之间不互编源文件、界面层只有 HalconView 直接调 HALCON 绘图算子、注释里不写本项目文件的行号。存量违例进例外清单（8 条 include、
+  1 条插件 CMake），新增违例与「已修好却还留在清单里」的例外都让用例变红。07适配层 README「内核到界面的唯一通道」与设计文档不一致，按裁定改写；
+  ④ **注释行号改符号名（P1-4，子代理执行、我逐文件核过「去掉注释后代码逐字不变」）**：64 个文件 110 处「文件:行号」改成引用函数 / 成员名
+  （79 处原行号早已漂移）；外部头（HALCON / Qt / 海康）行号版本固定、保留 39 处。顺带修正描述已不成立的过期注释：已删除的槽
+  `onViewModeToggled`（现为 `applyViewMode`）、已删除的「检视」按钮、`RailBar` 说引擎判 `stopRequested()`（实为 `rc.pStop`）、
+  形状匹配「周长/200」（代码是 /80）等。
+  **变异**：规则用例 7 个变异（注释行号两种写法、两类反向 include、例外已修好、插件互编、界面直调绘图）各自变红，逐字节还原后全绿。
+  **闸门**：全目标构建 0 错误 0 警告（已含 `QT_CC_WARNINGS` 与 `/w44062`）；全量 1599 例 / 36879 断言，1598 过、1 例失败——
+  TestHeadless「缺省方案 20 条全部通过」在另一会话并行跑 4 个测试进程时工位停机前多跑完一轮（`pass=21`），单独重跑 3 次全过，
+  与本阶段改动无关（未触及无头模式与工位线程），断言对停机延迟敏感，另记待办；节点健康 8 节点 PASS。
+  **跨线提醒**：本阶段改了 `03相机` 三个文件与 `abi/Frame.h` 的注释（行号引用），设备线也在改这几个文件，合并时可能有纯注释冲突
+- **关联功能**: 规范审查整改 P1（编译告警 / 分层规则 / 注释规范 / PLC 通信）
+
 ### 21:46 - 检查项加提示标志（P5d-1）
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/06检测工具/18计算/CalcTool.cpp`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`,
   `src/tests/TestCalc.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
@@ -377,6 +469,43 @@
   ④ P5b 用例里靠说明里「提示」二字认提示的那一句改认标志；设计文档 §1 P5d 拆三段、补裁定 P5-l … P5-o。
   闸门：先红 4 例 13 处；变异 计算节点 8 条 + 检查项头 / 写库 / 导出 6 条 全红；全目标构建 0 错误 0 警告；全量 1634 例 0 失败（36129 断言，3 例按环境跳过）；节点健康 PASS
 - **关联功能**: P5 表达式判定 / 提示级
+
+### 21:11 - 规范审查整改 P0：八个真实缺陷
+- **修改文件**: `src/08权限/UserStore.h/.cpp`、`README.md`（08权限），`src/09界面/登录/LoginDialog.cpp`；
+  `src/11宿主/HostCore.h/.cpp`、`HostApi.cpp`、`probe/main.cpp`；`src/00工程底座/MeanAccumulator.h`（新增）、`CrashGuard.h/.cpp`、
+  `WorkerHost.cpp`、`AsyncSink.h`、`CMakeLists.txt`；`src/01视觉内核/ExceptionText.h/.cpp`（新增）、`FlowEngine.cpp`、`PluginHost.cpp`、
+  `StationRunner.h/.cpp`、`FrameClock.cpp`、`CMakeLists.txt`、`abi/ITool.h`、`abi/ToolPluginAbi.h`；`src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`、
+  `src/06检测工具/*/Plugin.cpp`（40 个）；`src/07适配层/LocalFlowRunner.cpp`、`DisplayWorker.cpp`；`src/09界面/编辑器/RegionEditSession.h/.cpp`、
+  `NodeItem.h/.cpp`、`FlowCanvas.cpp`、`节点设置/NodeSetupController.h/.cpp`、`README.md`；`src/10应用/main.cpp`、`HeadlessRunner.cpp`、
+  `QuartzApplication.h/.cpp`（新增）、`CMakeLists.txt`、`存储/DiskJanitor.cpp`；
+  用例 `TestPermissions`、`TestLatencyHistogram`、`TestContourDefect`、`TestFlowEngine`、`TestRegionEdit`、`TestHostApi`、`TestAbi`、`TestAsyncSink`
+- **修改类型**: 修改（缺陷修复）+ 新增
+- **修改内容**: 用户 09-29 按《高质量C++/C编程指南及编码规范》审查后确认整改方案（用户表读坏：回退备份，两份都坏只剩操作员；
+  分层以设计文档为准；高冲突重构 P2-b 等设备线合进 main 后再做；新开工作树全做，CLAUDE.md 用户自己改）。P0 八项，每项先红后绿：
+  ① **用户表（安全）**：原来读失败就建 admin/admin 并写回、save 先截断再写且不查结果——断电截断一次全部账户重置成公开口令，与
+  main.cpp 注释「读坏了只有操作员权限」相反。save 改 QSaveFile 原子写并刷新 users.json.bak；新增 UserStore::bootstrap（首次上线才建缺省；
+  读坏退备份、坏文件改名留证；两份都坏不建缺省、不动文件、报警，登录框写明原因）；08权限/README 补恢复步骤。RED：半截文件被缺省表盖掉、admin/admin 登得上；
+  ② **宿主启动超时**：等不到就 detach 并释放实例，慢线程醒来写已释放内存、再起常驻事件循环，此后重试永远报误导人的「本进程已存在 Qt 应用实例」。
+  Impl 改线程共同持有；弃置标志在锁里置、三个检查点自行收尾；弃置计数不为 0 时 qz_create 说清原因；上限可由 QZ_HOST_START_TIMEOUT_MS 设，
+  Debug 加一次性慢启动钩子。RED：探针重试 30 秒全被「已存在 Qt 应用实例」拒绝；
+  ③ **平均耗时冻结**：整数增量均值向零截断；新增底座 MeanAccumulator（总和 / 个数、四舍五入），工位统计与无头每节点共用。
+  RED：前十万帧 50 ms、后三十万帧 70 ms，旧写法停在 50.013 ms（真值 65.004）；
+  ④ **提边阈值截断**：EdgesSubPix("canny", double, double, double) 落到 Hlong 重载，改 HString + HTuple（只包 HTuple 会撞 C2666）。
+  RED：峰值 152.672 的边，高阈值 152.7 按小数用提不到、截成 152 就提得到；
+  ⑤ **界面槽 HALCON 无兜底**：RegionEditSession::tryAccumulated，控制器还原 / 撤销 / 清空 / 完成改用；新增 QuartzApplication 覆写 notify
+  作最后一道网（经 vision::invokeGuarded，报警出口捕获 QPointer）；
+  ⑥ **HALCON 异常丢码**：新增 vision::describeException / describeCurrentException；引擎、插件注册、试跑改用；CrashGuard 加描述钩子
+  （底座不认识 HALCON，三个组合根注入），工作线程逃逸与遗言改走它；宿主接口 17 处 catch(...) 补日志并写进错误串；qz_destroy 改 unique_ptr 接管。
+  RED：报告里只剩「non-std exception」；
+  ⑦ **三处隐患**：ITool 升版规则统一为「任何改动都升版」+ TestAbi 纯虚函数探针（static_assert）与 6 个跨 DLL 结构尺寸快照（Debug）；
+  NodeItem::setEnabled 改名 setNodeEnabled（遮蔽 QGraphicsItem 非虚同名函数）；宿主不再 qputenv，平台参数改走 QGuiApplication 命令行参数。
+  RED：建完实例 QT_QPA_PLATFORM=offscreen（C 运行库层与系统层都是）；
+  ⑧ **异常屏障**：40 个插件的 quartzRegisterTools 经 abi::guardRegistration 包住（脚本改，每个文件恰好 +2 行）；AsyncSink 写函数包 try、
+  按写失败计数（旧代码 RED 会让测试进程直接 terminate，未跑）；写盘队列 / 清盘 / 节拍 / 显示 / 试跑五条线程补 installForCurrentThread。
+  **变异**：去掉 tryAccumulated 与 guardRegistration 的屏障，两条新用例各自变红；那一轮顺带暴露 TestRegionEdit 三条用例依赖别的用例先建过大图
+  （HALCON 区域按系统图幅裁剪，单跑本文件只有 128×128，「全图 200×160」只剩 16384）——加 ensureHalconCanvas 修掉。
+  闸门：全目标构建 0 错误 0 警告；全量 1594 例 / 36758 断言全过（基线 1575，2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 规范审查整改 P0（权限 / 宿主 / 统计 / 检测工具 / 异常屏障）
 
 ### 21:09 - 体检查计算规则（P5c-2）
 - **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestCondSkip.cpp`
@@ -435,6 +564,13 @@
   变异：起初每条都要重链整个 quartz_tests（三分钟一条），中途停掉、确定性倒回当时那一条，改用只含 TestExpr + Expr 的小测试程序跑（十几秒一条）。
   闸门：先红 9 例 117 处；变异 muts_p5a 44 条全红；全目标构建 0 错误 0 警告；全量 1618 例 0 失败（3 例按设计跳过）；节点健康 PASS
 - **关联功能**: P5 表达式判定 / 计算节点
+
+### 19:47 - 用户确认合并 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节改成已合进 main；第 0000 节「PR #8 合并前要先同步 main」与第 000 节「GL 只认 8 位」两处补注已合）
+- **修改类型**: 修改（交接 / 发布）
+- **修改内容**: 用户 09-29 19:44「合并」。合并前 `git fetch`：main 自 PR #10 的 `beb80ee` 没动，本分支落后 0、领先 7，PR #8 MERGEABLE / CLEAN、头 = 本地 `f790be9`。
+  本交接提交随 PR 一起合入（合并用普通合并提交，保留逐条记录，与 PR #5–#10 同一做法）；合并后本机分支快进到合并提交。
+- **关联功能**: 交接 / 发布
 
 ### 19:15 - 设备窗口接 IO：工位表 IO 列与 IO 页（M9 C6d-2）
 - **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/10应用/DeviceIoHooks.h/.cpp`（新增）, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestIoAssembly.cpp`, `HANDOFF.md`
@@ -546,6 +682,15 @@
   闸门：先红 1 例；变异 muts_c5b 3 条全红；全目标构建 0 错误 0 警告；全量 1578 例 / 34564 断言全过（3 例跳过）；节点健康 PASS
 - **关联功能**: M9 相机块 C5 / 通用 GenICam 相机
 
+### 16:00 - 工位格读数提交、同步 main、推送到 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节更新状态）
+- **修改类型**: 修改（发布）
+- **修改内容**: 用户 09-29「提交并推送」。工位格读数（含补测修复）15 个文件提交 `e2c8f2f`；fetch 发现 main 已合 PR #10（HALCON 讲义精读，75 个文件），
+  合并提交 `260853b`——源码无交叠，冲突只在 DEVLOG 顶部（按时间倒序穿插，09-29 共 38 条）与 HANDOFF 末尾（两条线的署名节各留，讲义精读线在前、本线在后）。
+  **从零验证**（`260853b`，`git archive` 1241 个文件）：`cmake --preset vs2026` → 全目标构建 0 error / 0 warning → 全量 **1575 例 0 失败**（2 跳过，断言 36620）→ 节点健康 PASS（aa_corner 20 帧 8 节点）。
+  推送 `claude/hopeful-dhawan-ed0e6f` 到 **PR #8**，PR 标题与说明补上「工位格像素读数」；未合并。
+- **关联功能**: 09 界面 / 图像视图 / 发布
+
 ### 15:45 - 通用 GenICam 相机本体（M9 C5a）
 - **修改文件**: `src/03相机/HalconAcqCamera.h/.cpp`（新增）, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestHalconAcqCamera.cpp`（新增）, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraSupervisor.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 新增 / 重构（先红后绿）
@@ -565,6 +710,18 @@
   闸门：先红 9 例 16 处；变异 muts_c5a 15 条首轮 13 红 2 活（上面 ⑦），补用例与修正后复跑 3 条（含新增「重开不复位」）全红；全目标构建 0 错误 0 警告；全量 1577 例 / 34551 断言全过（3 例跳过：2 例按环境、1 例 GenICam 真机套件缺省跳过）；节点健康 PASS
 - **关联功能**: M9 相机块 C5 / 通用 GenICam 相机
 
+### 15:10 - 工位格读数补测试：窄格改从左省略
+- **修改文件**: `src/09界面/运行画面/ElidedChip.h`、`ElidedChip.cpp`、`StationTile.cpp`、`docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13.1）、`HANDOFF.md`
+- **修改类型**: 修改（缺陷修复）/ 测试
+- **修改内容**: 用户「OK，你补测试」（真鼠标悬停两个引擎、3×3 窄格省略、弹出窗口）。桌面控制申请两次都在程序到点关闭时返回「拒绝」（对话框挂了约 5 分钟，像是用户不在），
+  不再弹，改用**离屏驱动程序**（`.tmp_test/tiledriver`，根 CMakeLists 临时 `add_subdirectory` 验完已删、与 HEAD 逐字一致）：`QT_QPA_PLATFORM=offscreen` 下创建真正的
+  `StationTile`（gl / halcon 两个引擎，设置写临时 INI 不碰注册表）与 `StationPopOut`，喂 16 位 smd 例图，合成进入 / 移动 / 离开事件，直接读状态条胶囊的可见与文字并截格子图。
+  **照出一个缺陷**：`ElidedChip` 固定从右截，灰度值在句尾——格宽 460 / 360 / 243 时显示「底图 642×480 · x 320 y …」「底图 …」，值全被截掉（胶囊一离开图就收起，悬停提示也看不到全文）。
+  修法：`ElidedChip::setElideMode`（缺省仍截尾，顶栏 / 底栏 / 预览条等既有用法不变），工位格读数胶囊设 `Qt::ElideLeft`，窄了先丢「底图 W×H」前缀。
+  修后驱动程序 24 项全过：两个引擎与弹出窗口都「进图显示 / 写法同预览条 / 值 = 原图 GetGrayval（如 x 320 y 239 显示 187 原图 187）/ 离开收起」，
+  格宽 460 / 360 / 243 值都看得见（真字体下 243 宽显示「…39 · 灰度 197」）；删除格子（析构路径）不崩。离屏平台默认没字体、字画成方框，截图要设 `QT_QPA_FONTDIR`。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
 ### 14:57 - 设备窗口接进主程序（M9 C4b-2）
 - **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestDeviceModels.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补裁定 M9-m 与 C5 细化）, `HANDOFF.md`
 - **修改类型**: 新增 / 修改（先红后绿）
@@ -579,6 +736,26 @@
   ⑤ 冒烟时改掉的四处：预览要设备设置权限（操作员只读态下原来还能点）、窗口开着再点「设备」原来会停掉预览（改成只跟装配层对状态）、参数表「新值」列按编辑器量得太宽把说明列挤出视野（限宽 + 说明带悬停）、分栏只靠伸缩比左栏太窄（给初始宽度）。
   闸门：先红 2 例 6 处；单测变异 muts_c4b2 5 条全红；冒烟驱动（offscreen、钩子桩、定时器代答问话）45 项全过，驱动级变异 8 条全红；全目标构建 0 错误 0 警告；全量 1566 例 / 34352 断言全过（2 例按环境跳过）；节点健康 PASS
 - **关联功能**: M9 相机块 C4 / 设备窗口
+
+### 14:55 - 推送并开 PR #10
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改（交接）
+- **修改内容**: 用户 09-29 确认「合 main 后推送、开 PR、合并、清理」。推送 `worktree-halcon-course-hardening`，开 PR #10
+  https://github.com/rhine311014/Quartz/pull/10（MERGEABLE / CLEAN，仓库无 CI）。讲义精读线交接改成随 PR 合入：已完成补上 P5 / 同步的提交号与合并后闸门；
+  未完成改为清理工作树、`C:\qb2` 待用户手删（沙箱不让删盘符根下的路径）、OCR 对 16 位图另立任务（范围外、未实测）；
+  标定向导界面用户选「合并后自己看」。本条与交接随 PR 一起合入
+- **关联功能**: 交接 / 讲义精读优化
+
+### 14:53 - 同步 main（PR #9）进讲义精读线
+- **修改文件**: `DEVLOG.md`（冲突），以及 main 带来的 17 个文件（自动合并）
+- **修改类型**: 合并
+- **修改内容**: 合并提交 `bb9273f`。冲突只有 DEVLOG 顶部：本线 09-29 六条（13:27–11:50）全晚于 main 那六条（11:39–10:32），
+  按时间倒序本线在上、main 紧随其后，两边条目一字不改。HANDOFF（main 改界面线第 0000 节，本线在文件末尾署名追加）与
+  形状 / 灰度 / 形变匹配三个 .cpp 自动合并——逐个核过相对 main 多出的只有本线 P2 / P3 那几行、且落在原函数原位置；
+  全仓再无原样转贴 ErrorMessage 的 catch 行。本线只新增两份文档、未动 CMake、未增删源文件，增量全目标构建可代表从零构建。
+  闸门：全目标构建 0 错误 0 警告；全量 1567 例 / 36509 断言全过（= 本线 1554 / 36375 + main 新增 13 / 134，两边用例一个不少；
+  2 例按环境跳过）；节点健康 8 节点 PASS
+- **关联功能**: 讲义精读优化 / 同步 main
 
 ### 14:37 - 设备窗口两块纯逻辑与方案加相机（M9 C4b-1）
 - **修改文件**: `src/09界面/设备页/DeviceFeatureModel.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/tests/TestDeviceModels.cpp`（新增）, `src/tests/TestDeviceConfig.cpp`, `src/tests/CMakeLists.txt`
@@ -647,6 +824,18 @@
   闸门：先红 6 例 16 处；变异 muts_c3 12 条全红；全目标构建 0 错误 0 警告；全量 1544 例 / 34085 断言全过（2 例按环境跳过）；节点健康 PASS
 - **关联功能**: M9 相机块 C3
 
+### 13:27 - 授权码用例补反方向与变异
+- **修改文件**: `src/tests/TestScratchLines.cpp`, `src/06检测工具/00公共/ToolHelpers.h`（只改注释）, `docs/HALCON讲义精读汇总-2026-09-29.md`
+- **修改类型**: 修改（测试加固）
+- **修改内容**: 接 13:10 条的 ④。**流程上的偏差先说清**：授权码范围这项是先改了实现、后补的用例，RED 没有实跑过——
+  这次补了事后变异：① 退回 P3 的单段（2003–2099）→ 只有这一组用例红，15 条（显式的 2379 + HErrorDef.h 里 23xx 段的 14 个码）；
+  ② 原来只核「不漏」（H_ERR_LIC_* 全判真），补「不吞」：其余 H_ERR_* 逐条要判假（2003 / 2005 / 2006 在头文件里用不带 LIC_ 的老名字
+  NO_LICENSE / NO_MODULES / NO_LIC_OPER，按名字认出来跳过；26.05 实查两段里除这三个外全是 LIC_*，段外紧邻 2002、2100、2222、2400）。
+  变异「上段放宽到 2499」→ 红 16 条（误吞 2400–2461 的类型 / 句柄错），**原有的逐个断言一条都照不出**，只有新加的这一轮红；
+  恢复后这一组 5 例 / 1879 断言全过（多出的 1738 条 = 1737 个非授权码 + 计数）。头文件注释补上「上界取整到 2099 / 2399」与双向校验。
+  闸门（P5 终版）：变异 2 条全红（见上）；全目标构建 0 错误 0 警告；全量 1554 例 / 36375 断言全过（2 条原有跳过：海康真机、基准）；节点健康 8 节点 PASS
+- **关联功能**: 06 检测工具 / 讲义精读优化 P5
+
 ### 13:10 - 插件相机帧龄改用主机钟（M9 C2）
 - **修改文件**: `src/03相机/PluginCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/CameraAbi.h`, `src/01视觉内核/abi/Frame.h`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/海康/HikCamera.cpp`, `src/07适配层/SignalBridge.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/验收记录-S2a.md`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
 - **修改类型**: 修改（先红后绿）
@@ -660,6 +849,43 @@
   闸门：先红 3 处（帧时刻、相机时间戳、队列帧龄）；变异 muts_c2 4 条全红；全目标构建 0 错误 0 警告；全量 1538 例 / 34007 断言全过（2 例按环境跳过）；节点健康 PASS
 - **关联功能**: M9 相机块 C2 / C0
 
+### 13:10 - 讲义精读 P5：文档落地与两处更正
+- **修改文件**: `docs/部署红线-HALCON.md`（新增）, `docs/HALCON讲义精读汇总-2026-09-29.md`（新增）, `README.md`,
+  `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/00公共/ToolHelpers.h`,
+  `src/tests/TestDataCode.cpp`, `src/tests/TestScratchLines.cpp`
+- **修改类型**: 新增（文档）+ 修改（更正）
+- **修改内容**: 讲义精读 P5：
+  ① 部署红线文档，两条红线都在官方手册里找到原文才写：加密狗机器必须装 CodeMeter Runtime（Installation Guide 第 41 页：
+  20 分钟拔插超 50 次自锁 5 分钟、锁期间任何访问都重新计时；Windows 没装 CodeMeter Runtime 时每次启停 HALCON 进程都算一次拔插——
+  看门狗几秒一拉就会把线锁死，重启要退避到 5 分钟以上）；任何跑 HALCON 的线程不许用实时优先级（Programmer's Guide §2.5.3：
+  自旋锁在实时调度下可能死锁，AOP 线程池始终自旋）；另收授权到期、FFT 优化数据、单帧上限三条；
+  ② 讲义精读汇总入库，并加第六节「落地结果与更正」（逐项状态、证据数字、提交号，以及没做的项与原因）；README 补 --optimize-fft 用法与两份文档入口；
+  ③ **更正 P2 的误判（B5）**：P2 开发记录与提交里写的「剔除 ROI 外的码核实后不成立」是错的——当时只看了半句，
+  find_data_code_2d 文档紧跟着一句「In rare cases, 2D codes may be found outside the domain」；hrun 实测读码区域只罩码左边 30–50% 时
+  整个码照样读出、码中心在区域外。【TDD】按码中心落在读码区域内过滤（放在多类型循环里：过滤完一个不剩的类型接着试下一个），
+  剔掉时个数项写明「框外还读到 N 个码」；变异实测去掉过滤后用例读成 1 个。按惯例不改写历史，更正记在这里与提交说明里；
+  ④ **更正 P3 的授权码范围**：查部署文档时看到 2379「No CodeMeter Runtime installed」等 23xx 码也是授权族，P3 只收了 2003–2099；
+  改为 2003–2099 ∪ 2300–2399，用例逐条对 HErrorDef.h 的 50 个 H_ERR_LIC_* 校验（反方向与变异见 13:27 条）。
+  闸门（本条这一版）：B5 变异去掉过滤后用例读成 1 个、红；全目标构建 0 错误 0 警告；全量 1554 例 / 34637 断言全过（2 条原有跳过：海康真机、基准）；
+  节点健康 8 节点 PASS。13:27 条改动后闸门重跑，数字见该条
+- **关联功能**: 部署 / 15 二维码 / 06 检测工具 / 讲义精读优化 P5
+
+### 12:56 - 讲义精读 P4：三项实测与 FFT 优化数据持久化
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/10应用/CommandLine.h`, `src/10应用/CommandLine.cpp`,
+  `src/10应用/main.cpp`, `src/tests/TestHalconMemCache.cpp`
+- **修改类型**: 新增（性能）+ 实测记录
+- **修改内容**: 讲义精读 P4，三项全部实测后再定（scratchpad 基准程序，本机空闲时跑，中位数）：
+  ① 模型级超时的开销：文档说「开了超时查找最多慢 10%」，实测形状匹配 960×540 +4.4%（亚毫秒、噪声级）/ 3840×2160 +0.1%，
+  NCC −2.6% / +1.7%——远低于 10%，**维持 0 = 自动 10 秒兜底**（用户 09-21 的裁定），不改代码；
+  ② int_zooming（缺省 true）：zoom_image_factor 0.25，constant 插值 true / false 结果**逐位相同**、true 快约 3 倍；weighted 最大差 1 个灰度
+  （均值 0.12），8 位与 16 位一样——讲义说的「16 位缩小有风险」本机不成立，**维持缺省**，不改代码；
+  ③ 实数 FFT：optimize_rft_speed 后 rft 往返 2048² 快 19.6%、20 MP 快 16.1%（81.3 → 68.2 ms），1024² 无收益；一次优化要 1–5.4 s。
+  **文档没写**：write/read_fft_optimization_data 的文档只说 optimize_fft_speed，但三个独立进程实测 rft 的优化照样随文件带走
+  （新进程读文件 2 ms 后 68.8 ms，对照进程 80.7 ms）。于是做持久化：HalconEngine 新增 fftOptimizationPath / loadFftOptimization /
+  optimizeRftAndSave（先写 .tmp 再换名）/ parseFftSizes；init 时 `<root>/config/halcon_fft_optimization.dat` 存在就读（失败只落 WARN）；
+  命令行新增 `--optimize-fft=宽x高[,宽x高]` 一次性生成后退出（与 --eval 同走无界面分支）。临时根目录冒烟：生成 / 二次读入再生成 / 格式错拒绝三条都对
+- **关联功能**: HALCON 引擎 / 31 表面纹理（FFT 模式）/ 讲义精读优化 P4
+
 ### 12:48 - 相机块设计（M9 C0–C7）
 - **修改文件**: `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（新增）, `HANDOFF.md`
 - **修改类型**: 新增（设计）
@@ -671,6 +897,93 @@
   连通检查：网线已通（1 Gbps），但「以太网」被手动设成 169.254.5.111/16，相机仍是固定 192.168.99.253——已请用户添加 192.168.99.250/24（系统设置，我不代做）；
   HALCON 只装了文件采集接口，GenICamTL 待用户加装。交接新开第 00000 节
 - **关联功能**: M9 相机与设备（相机块）
+
+### 12:45 - 讲义精读 P3：HALCON 运行时与授权可见
+- **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/09界面/运行画面/AboutInfo.h`, `src/09界面/运行画面/AboutInfo.cpp`,
+  `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/40光度立体/PhotometricTool.cpp`, `src/06检测工具/41景深融合/EdofTool.cpp`,
+  `src/06检测工具/**/…Tool.cpp`（30 个算子的 catch 一行替换，含 `00模板/TemplateTool.cpp` 补 include），
+  `src/tests/TestHalconMemCache.cpp`, `src/tests/TestAboutInfo.cpp`, `src/tests/TestScratchLines.cpp`
+- **修改类型**: 修改（可观测性 + 加固）
+- **修改内容**: 讲义精读 P3，逐项对 get_system 文档核过：
+  ① HalconEngine 新增 runtimeInfo / runtimeSummary / licenseText / daysToExpiry：运行时读 version、file_version、library_fullname、halcon_xl、
+  current_license_info（授权文件 / 类型 / 最高版本 / 到期 / 模块 / 主机号，文档顺序）。init 时落一行「实际加载的库 + 授权」日志，
+  离到期 ≤ 30 天落 WARN（到期后全部算子报 #2042、产线整条停，此前无处提前看见）。本机实测：halconxl.dll、XL、development、permanent；
+  开发授权的「最高版本」「模块」两格是空的（hrun 里模块那格甚至是乱码），改用 licensed_version / licensed_modules 兜底、仍空就不写空格子；
+  ② 关于框新增「HALCON 授权」「HALCON 库」两行（与 Quartz 自己的「许可」分开），正文六行变八行；
+  ③ 光度立体 / 景深融合的授权判定由「原文里找 license」改成按错误码（#2006 算子不在授权里 → 3D Metrology 模块；2003–2099 其余授权码另说）；
+  ④ ToolHelpers 新增 halconErrorText：原文（自带 #码）后补出错的算子名（HException::ProcName）——30 个算子 catch 里转贴原文的那一行
+  脚本逐字替换（其余措辞不动），一个节点里七八个算子时终于看得出是哪一步错的
+- **关联功能**: HALCON 引擎 / 关于框 / 06 检测工具 / 讲义精读优化 P3
+
+### 12:37 - 工位格读数：GL 补齐、窄接口与状态条（P2 / P3）
+- **修改文件**: `src/09界面/图像视图/GlImageView.h`、`GlImageView.cpp`、`ImageViewPort.h`、`ImageViewPorts.h`、`ImageViewPorts.cpp`、`src/09界面/运行画面/StationTile.h`、`StationTile.cpp`、
+  `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13 补「工位格读数」）
+- **修改类型**: 新增 / 修改（接口加一件）
+- **修改内容**: ① `GlImageView` 新信号 `cursorReadout(QString)`（与 HalconView 同名同形、同一写法，经 `ImagePyramid::readoutText`）：鼠标移动发、离开控件只报尺寸（新 `leaveEvent`）、
+  换帧 / 静态图 / 清空时鼠标还在图上就按光标位置重读（`refreshReadout`，没人接信号直接返回，对齐 HalconView）、同样的字不重发；
+  ② 窄接口加第八件 `ImageViewPort::setReadoutSink(回调)`：HalconView 适配器转发它现成的 `cursorReadout`（30 Hz 限速 + 尾沿 + 换帧重读），GL 适配器转发新信号；
+  以视图为连接上下文、再调一次是替换不叠加；③ `StationTile` 状态条件号左边加一块 `ElidedChip` 读数胶囊（会让路，窄格省略、不撑窗），鼠标进图显示、离开收起（事件过滤看进出），
+  次要文字色 + 等宽字体随主题；回调与事件过滤都经 `QPointer` 守胶囊（Qt 子部件按创建先后销毁，状态条比视图先死）。弹出窗口（`StationPopOut` 包的也是 StationTile）同样有读数。
+  **闸门**：全目标构建 0 error / 0 warning；全量 **1545 例 0 失败**（2 跳过，断言 34103）；变异 5 条全红（floor→四舍五入、不看在不在控件上、右边界差一、前缀写死、
+  读不到值照报——最后一条的本意分支单元用例够不着，是被三通道断言照出的）。实机（不动鼠标）：新构建 gl 引擎跑 5 分钟、halcon 引擎跑 20 秒，都干净退出、日志无 [ERROR] / [WARN]、注册表还原逐字一致；
+  **真鼠标悬停未做**——桌面控制申请被用户在对话框里拒绝，不绕开，另问用户。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
+### 12:31 - 讲义精读 P2：节点加固
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/06检测工具/10斑点/BlobParams.cpp`,
+  `src/06检测工具/15二维码/DataCodeParams.cpp`, `src/06检测工具/15二维码/DataCodeTool.cpp`, `src/06检测工具/16OCR/OcrParams.cpp`, `src/06检测工具/16OCR/OcrParams.h`,
+  `src/06检测工具/16OCR/OcrTool.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectParams.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectParams.h`,
+  `src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.h`,
+  `src/06检测工具/32划痕/ScratchLinesTool.cpp`, `src/06检测工具/35二值化/BinarizeParams.cpp`, `src/06检测工具/37图像变换/ImageTransformParams.cpp`,
+  `src/tests/TestContourDefect.cpp`, `src/tests/TestDataCode.cpp`, `src/tests/TestImageTransform.cpp`, `src/tests/TestOcr.cpp`, `src/tests/TestScratchLines.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改（缺陷修复 + 加固）
+- **修改内容**: 讲义精读 P2，逐条对 26.05 文档与 hrun 实测核过：
+  ① 【TDD】OCR 亮字：预训练字体全是「暗字亮底」训的（read_ocr_class_* 文档原文），极性只管分割、分类仍喂原图——
+  实测 MLP 把「0649H0306」读成「1180117」、自动档整串全错；亮字时分类用反色图（整幅反色再裁域，旋转 ROI 边上的字外接矩形会探出域外）；
+  ② 【TDD】形状匹配彩色图：训练端 Rgb1ToGray、查找端原样交给 HALCON，而三种度量「只用第 1 通道且不报错」（create_shape_model 原文）——
+  红通道平的零件修复前 found=false；查找端与训练同规矩先转灰度再平滑；
+  ③ 【TDD】二维码：等级 -1（符号连同静区不全在图内 / 模块 < 4 px，文档原文）按「不可分级」NaN 处理并写原因，不再当成比 0 还差的等级进 SPC；
+  新输出 aborted（0 完成 / 1 超时 / 2 被中止）——超时不报错只返回部分结果，个数不达标且中止过时个数项写明「没搜完」；
+  读码区域提示补「连同静区框进去」（汇总里「剔除 ROI 外的码」一条核实后不成立：文档是码不完整在域内时读不出，改成提示）；
+  ④ 16OCR 自动档 / 27 轮廓缺陷 / 32 划痕 加单帧上限 timeoutMs（隐藏档，0 = 自动 10 秒兜底，与形状 / 灰度匹配同键同口径），
+  只套文档写明支持取消式超时的 find_text / edges_sub_pix / lines_gauss；新增 ToolHelpers 的 ScopedOperatorTimeout 守卫——
+  set_operator_timeout 是本线程持久状态，出作用域必须清（变异实测：不清则同线程随后直接调同一算子撞 #9400）；
+  超时一律按「没量到」判业务 NG 并写原因，不当成「0 条 / 0 个字符」的合格读数；
+  ⑤ 参数：斑点圆度 / 矩形度提示按 hrun 实测改正（正方形圆度 0.64 不是 0.7；矩形度是与「一阶二阶矩相同的矩形」比、圆 0.81，原写的 0.79 是 π/4、按错的定义算的）；
+  35 二值化与 10 斑点 dynOffset 下限提到 2（dyn_threshold 文档：−1～1 满屏噪声、占大量内存）；
+  37 图像变换插值提示改正（文档门槛是任何缩小，不是「超过两倍」），并【TDD】拦住「四点透视 + 加权」——projective_trans_image 只有两档插值，原来照收、运行时每帧 Failed。
+  参数签名变化：16/27/32 新增 timeoutMs 键、10/35 的 dynOffset 下限变了——主从机须同批升级
+- **关联功能**: 06 检测工具 / 讲义精读优化 P2
+
+### 12:12 - 工位格读数：金字塔出读数文字（P1）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`、`src/tests/TestTileGrid.cpp`
+- **修改类型**: 新增
+- **修改内容**: 用户 09-29「补」→ 选「补上运行画面的读数」（运行画面工位格里两个引擎都不显示像素读数），方案确认「可以」：追加到 PR #8、完整写法、真鼠标验证。
+  动手前先同步 main（PR #9，合并 `7c95c74`，源码无交叠，只 DEVLOG 顶部冲突、按时间倒序穿插）。
+  本段新增纯函数 `ImagePyramid::readoutText(行, 列, 在控件上, 前缀)`：出字交给与 HalconView / 编辑器预览条同一个 `pixelReadoutText`，值读原图真值；
+  floor 取整（GL 视图像素占 [r, r+1)）；先比范围再取整（NaN、图外、行列恰等于高宽都只报尺寸，也避开越界浮点转整数）；不在控件上只报尺寸；无图空串。
+  先写桩跑出运行期红（12 条断言红），再实现转绿：TestTileGrid 15 例全过（断言 205），构建 0 error / 0 warning。
+- **关联功能**: 09 界面 / 运行画面工位格读数
+
+### 11:50 - 讲义精读 P1：标定可靠性五段
+- **修改文件**: `src/01视觉内核/CalibSolver.h`, `src/01视觉内核/CalibSolver.cpp`, `src/01视觉内核/CalibQuality.h`, `src/01视觉内核/CalibQuality.cpp`,
+  `src/09界面/标定页/CalibWizardLogic.h`, `src/09界面/标定页/CalibWizardLogic.cpp`, `src/09界面/标定页/CalibWizard.h`, `src/09界面/标定页/CalibWizard.cpp`,
+  `src/tests/TestCalibSolver.cpp`, `src/tests/TestCalibCodedSolve.cpp`, `src/tests/TestCalibQuality.cpp`, `src/tests/TestCalibWizardLogic.cpp`
+- **修改类型**: 修改（缺陷修复 + 新功能）
+- **修改内容**: 用户 09-29 批准「A：P1～P5 全做」，工作树 `halcon-course-hardening`（基于 `f13ab33`）。依据是 29 门讲义精读的交叉印证项，逐条对 26.05 文档 / hrun 实测核过：
+  ① 【TDD】物方远心 6 种型号 `vector_to_pose` 传了 `planar_analytic` 报 #1307（编码板初值、留出法两处）——新增 `planarPoseMethodFor` 按槽位表首元判物方远心改传
+  `telecentric_planar`；14 种型号逐个真调 HALCON 验「选的接受、另一档拒绝」；普通远心编码板整条链解通；
+  ② 测量面高度补偿：输入加板厚 / 工件高（抬高 = 工件高 − 板厚），新增 `liftPlanePose` 沿法线朝镜头挪，朝向按位姿 R22 判——**实测编码板 z 轴朝相机（R22 = −0.86）**，
+  照抄讲义的 `set_origin_pose(0,0,板厚−工件高)` 对编码板方向正好反；残差留在板面上回算（变异实测：拿抬高后的平面去比 RMS 从 0.0069 涨到 2.22 mm）；
+  透视 / 超远心不许越过投影中心（超远心位姿 z 为负，hrun 实测）；pOut 在全部校验通过后才一次写入；
+  ③ 官方采图门槛（toc_calibration 原文 + MVTec 例程 check_calib_image_quality 的量法）：逐图标志点直径 ≥ 20 px、对比度 ≥ 100、亮侧 ≤ 240、亮侧稳健极差 ≤ 45，
+  倾斜按 Slant / Pan 各 4 张落在 29–46°，张数按板型（矩形 15 / 六边形 6）；**只出建议不进 bUsable**（MVTec 经典例图标志点只有 14 px 照样标到 0.04 px）；
+  C++ 量值与 hrun 独立实测逐项对上；
+  ④ 失败原因说人话：26 个 84xx 码中文对照（码全部对 HErrorDef.h 校验）、逐张记原因；按板型放宽平滑重试一次（矩形 alpha=0.5、六边形 sigma=1.5，hrun 退化实测有救回；
+  gap_tolerance 30 级透视一次没救回、不用）；发散时报「多半是发散」并带重投影（原来是「0 个点映射成功」）；更正 `calib_obj_pose` 索引注释为 [标定物号, 姿态号]；
+  ⑤ 向导加「编码棋盘格」模式（求解器 09-13 就有、向导无入口）+ 板厚 / 工件高两栏、摘要列逐张原因与勉强检出、JPG 等有损格式提示
+- **关联功能**: M5 标定 / 讲义精读优化 P1
+
 
 ### 11:39 - 用户确认合并 PR #9
 - **修改文件**: `HANDOFF.md`
@@ -741,6 +1054,32 @@
   闸门：变异 muts_g1 15 条全红；全目标构建 0 错误 0 警告；全量 1536 例 / 33929 断言全过（2 例按环境跳过）；节点健康 PASS
 - **关联功能**: 运行画面检查项表 / 历史回看
 
+### 10:12 - 16 位显示实机冒烟、同步 main、开 PR #8
+- **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节更新；第 000 节「GL 只认 8 位」那条补注已完成）
+- **修改类型**: 修改（验证 / 发布）
+- **修改内容**: 用户 09-29 09:48「两个都做」（实机看 GL 16 位 + 推送开 PR）。**实机冒烟**：本工作树构建 + 探针方案（图像源读 smd_capacitors_01..04 四张 16 位图 → 判定），
+  `view/engine` 分别 gl / halcon 各跑约 20 s 截图，都干净退出；两个引擎画面一致——抠图像区缩回 642×480 与源图 01 拉伸期望比：HALCON（1:1）平均差 0.49，
+  GL 灰度分位数全在 1～2 级内（GL 放大 1.7 倍线性插值，逐像素差约 7 是对位误差）；日志「工位格图像引擎：gl」、「底图无法显示」0 条、[ERROR] 0 条。
+  注册表只动 run/autoStart 与 view/engine、跑完还原，前后 `reg export` 逐字一致。**过程发现**：① 工具默认沙箱里起的程序没有可见窗口、也不落日志（第一次跑无效，关沙箱重跑）；
+  ② `scripts/shot_setup.ps1` 对已存在的注册表键用 `New-Item -Force`，实测会清空键下全部值与子键——夹具每跑一次都可能抹掉同键下的其它设置（这次没用它、改用自写包装；已开任务卡，未修）；
+  ③ GL 读数条 `ViewToolBar` 未接入任何界面，读数改动当前不可见（HalconView 的工位格同样没有读数）。
+  **同步 main**：fetch 发现 main 已合 PR #7（34 个提交），合并提交 `8bde2b5`——源码无交叠，只 DEVLOG 顶部冲突，按时间倒序穿插 20 条。
+  **从零构建验证**（`8bde2b5`，`git archive` 1239 个文件）：`cmake --preset vs2026` → 全目标构建 0 error / 0 warning → 全量 **1531 例 0 失败**（断言 33951）→ 节点健康 PASS（aa_corner 20 帧 8 节点）。
+  推送 `claude/hopeful-dhawan-ed0e6f`，开 **PR #8** https://github.com/rhine311014/Quartz/pull/8（MERGEABLE / CLEAN，仓库无 CI）；未合并。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）/ 发布
+
+### 09:36 - 16 位显示闸门、变异与文档收尾
+- **修改文件**: `docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§7 风险表「16 位 / 浮点图像」一行标已做；新增 §13）、`HANDOFF.md`（末尾署名追加一节，随本切片提交入库）、`DEVLOG.md`
+- **修改类型**: 修改（文档 / 验证）
+- **修改内容**: 16 位显示 P4 / P5。**变异 6 条逐条被照出**（按字节改坏 → 只建 quartz_tests → 跑 TestTileGrid → 按字节还原）：
+  M1 数值类型不转换红 6 例、M2 byte 也拉伸红 3 例（含原有三通道 byte 用例）、M3 读数改读显示层红 4 例、M4 byte 深拷贝红 1 例（寿命契约那条）、
+  M5 int1 不先转 int2 红 1 例、M6 拒绝不点名类型红 1 例。**闸门**：全目标构建 CMAKE_EXIT=0、0 error / 0 warning；
+  全量 **1397 例 0 失败**（2 跳过，断言 30745；基线 1390 / 30652，新增 7 例 93 断言）。
+  设计稿 §13 记 D-17（显示层恒 8 位按类型分派）/ D-18（读数读原图、信号 bOnImage）、buffer 窗口抓 HalconView 画面的口径实测、20 MP 耗时表、没选的两条路与已知限制
+  （150 MP 级 16 位实况约 50 ms/帧待接 DisplayWorker、real 含 NaN 未特判、没做实机冒烟、宿主接口 HostImage 仍只认 8 位未动）。
+  一次性探针与变异脚本在 `.tmp_test/`，已删。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
+
 ### 09:36 - 用户确认合并 PR #7
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改
@@ -748,6 +1087,49 @@
   交接第 000 节改成「已合进 main（PR #7）」，连同上一条交接提交一起推到 PR 分支，再以合并提交合进 main（照 PR #5 的做法）；
   从零构建验证于 `0e659d2`，之后只追加 HANDOFF / DEVLOG。GL 视图 16 位显示那条另立待办已由用户开成另一个本地会话，不在本工作树
 - **关联功能**: 交接 / 发布
+
+### 09:30 - GL 读数报原值、信号改判图外
+- **修改文件**: `src/09界面/图像视图/GlImageView.h`、`GlImageView.cpp`、`ViewToolBar.cpp`
+- **修改类型**: 修改（接口变更）
+- **修改内容**: 16 位显示 P3b。`GlImageView::mousePositionChanged` 第三个参数 `int nGray` → `bool bOnImage`：nGray 当年兼作「-1 = 图外」哨兵，
+  唯一接收方 `ViewToolBar` 也只拿它判图外，显示放开 int2 / real 后真实值为负的像素会被误判成图外、读数一闪而空。
+  `emitCursorReadout` 的值改用 `pixelValueText`（与 HalconView 读数同一写法；原 `QString::number` 对 int4 的 1234567 会写成 1.23457e+06），报的是原图真值。
+  着色器与 `showRecord` 注释同步（非 byte 图画面是拉伸后的相对明暗、真值看读数；还会拒绝的是语义类型 / 2、4 通道 / 未初始化图）。
+  全目标构建 0 error / 0 warning。界面层（QOpenGLWidget）在测试进程里建不出来，靠编译期类型检查（函数指针式 connect + lambda）与走读；
+  **没做实机冒烟**：引擎设置 `view/engine` 存在注册表 UserScope，与现场程序共用，切 gl 会改到用户设置。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎读数）
+
+### 09:28 - 像素值文字公开给 GL 读数
+- **修改文件**: `src/09界面/运行画面/PixelReadout.h`、`PixelReadout.cpp`、`src/tests/TestPixelReadout.cpp`
+- **修改类型**: 重构 + 新增用例
+- **修改内容**: 16 位显示 P3a。`PixelReadout.cpp` 匿名的 `valueText` 改名公开为 `pixelValueText(double)`（整数不带小数、浮点 5 位有效数字），
+  下一段 GL 读数改用它，两个引擎报出的数字写法一致。新用例钉住 16 位数原样整写（40508 / 65535）、int2 负数、real 小数。TestPixelReadout 3 例全过。
+- **关联功能**: 09 界面 / 运行画面（像素读数 B1）
+
+### 09:27 - GL 金字塔接受 16 位等非 byte 图（GREEN）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`
+- **修改类型**: 修改（缺陷修复）
+- **修改内容**: 16 位显示 P2。`setImage` 在 `FullDomain()` 之后按像素类型备「显示层 0」（新函数 `displayLayerFor`，恒 8 位）：
+  byte 原样（零拷贝）；int2 / uint2 / int4 / int8 / real 走 `ScaleImageMax`（最小..最大线性拉到 0..255、恒出 byte，不再接多余的 `ConvertImageType("byte")`）；
+  int1 先无损转 int2 再拉（scale_image_max 不收 int1）；direction / cyclic / complex / vector_field 拒绝并点名类型。
+  原图另存 `m_hoSource`，`pixelAt` 改为对原图 `GetGrayval`（HalconView 同一取法，任何类型给原值、多通道一次给齐），`clear()` 放掉它。
+  **口径依据（实测）**：buffer 窗口 `DispObj` + `DumpWindowImage` 抓 HalconView 画面，uint2 与 `ScaleImageMax` 逐像素相同（256/256）、三通道都逐通道拉、常数图都出 128；
+  **耗时**（20 MP 5472×3648 uint2，空闲机）：`ScaleImageMax` 中位 7.0 / 最大 11.2 ms，三通道 8.1 ms；byte 帧零开销；对照现有 byte 帧每帧建两级金字塔 8.5 ms、手写 LUT 6.7 ms（不值得自写）。
+  **寿命契约不变**：非 byte 帧的显示层是独立对象，但原图仍被读数引用，调用方持 FramePtr 的要求照旧（`GlImageView` 本就持 `m_pFrame`）。
+  TestTileGrid 14 例全过（断言 187），构建 0 error / 0 warning。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
+
+### 09:25 - 16 位显示失败用例（RED）
+- **修改文件**: `src/tests/TestTileGrid.cpp`
+- **修改类型**: 新增（用例）/ 修改（旧用例按新规格改名）
+- **修改内容**: 16 位显示 P1。新增 6 条 ImagePyramid 用例：① uint2（值 = 40000 + 4 × 图案，值域恰 1020、倍率 0.25 精确）瓦片四角逐字节 = 图案、层 1 可建；
+  ② int1 / int2 / int4 / int8 / real 斜坡图每个像素映回下标，direction / cyclic / complex 拒绝且错误串点名类型；③ 读数取原图真值（uint2 16 位数、int2 负数、real 小数）；
+  ④ 三通道 uint2 逐通道拉伸 + 三个原值读数；⑤ 寿命契约——`GenImage1Extern` 当池块，建完改写缓冲：uint2 显示层不变（独立副本）、读数跟着变（仍引用源图 ⇒ 持帧义务不变），
+  byte 瓦片跟着变（零拷贝未破坏）；⑥ byte 窄量程 100..150 不拉伸、全 0 的 uint2 显示 128（HalconView 同样 128，实测）。
+  旧用例「…，非 8 位明确拒绝」改名「…，未初始化图明确拒绝」，其中「全 0 uint2 必被拒」一段按新规格挪进 ⑥。
+  **RED 实证**：14 例中 6 例失败、14 条断言红，原因逐条符合——int1 / int2 / int8 / real 报「HALCON 异常 #9001」（`GetImagePointer1Rect` 本就不收这些类型），
+  uint2 报「每像素 16 位」、int4 报「32 位」，语义类型的错误串没点名类型；原有 8 例照旧通过。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
 
 ### 09:21 - 从零构建验证后推送并开 PR #7
 - **修改文件**: `HANDOFF.md`
@@ -758,6 +1140,15 @@
   ③ 推送 `666b8aa..0e659d2`，开 **PR #7** https://github.com/rhine311014/Quartz/pull/7（31 个提交、177 个文件，MERGEABLE / CLEAN，仓库无 CI），**未合并**；
   ④ 交接第 000 节改成「已推送、PR #7 等合并」，本交接提交只在本地、没推。
 - **关联功能**: 交接 / 发布
+
+### 09:20 - GL 读数出参改 double（16 位显示 P0）
+- **修改文件**: `src/09界面/图像视图/ImagePyramid.h`、`ImagePyramid.cpp`、`GlImageView.cpp`、`src/tests/TestTileGrid.cpp`
+- **修改类型**: 重构（不改行为）
+- **修改内容**: GL 视图显示 16 位图（任务卡「GL 显示引擎只认 8 位」，分支 `claude/hopeful-dhawan-ed0e6f`，基于 main `338de79`）的准备段：
+  `ImagePyramid::pixelAt` 出参 `quint8[3]` → `double[3]`（uint2 到 65535、int2 / real 可为负、real 带小数，装不进一个字节），
+  调用方 `GlImageView::emitCursorReadout` 与 `TestTileGrid` 同步改类型。先改签名再写失败用例，是为了让下一段的红是**运行期断言失败**而不是编译错误。
+  基线：本工作树从零 `cmake --preset vs2026` + 全目标构建 0 error / 0 warning，全量 1390 例 0 失败（断言 30652）；本段后构建 0 / 0，TestTileGrid 8 例全过。
+- **关联功能**: 09 界面 / 图像视图（H1 GL 引擎）
 
 ### 09:07 - 同步 main（PR #6）进界面线
 - **修改文件**: `DEVLOG.md`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestLocalFlowRunner.cpp`, `src/tests/TestNccMatch.cpp`（冲突解决）；其余随 main 合入

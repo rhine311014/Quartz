@@ -30,8 +30,8 @@ public:
     QString name() const override { return QStringLiteral("line"); }
 
     int frameLength(const QByteArray& buf, const Pending&) const override {
-        const int nIdx = buf.indexOf('\n');
-        return nIdx < 0 ? -1 : nIdx + 1;   // 含换行本身
+        const qsizetype nIdx = buf.indexOf('\n');   // 20260929 ZJH 换行的位置，-1 = 还没收到
+        return nIdx < 0 ? -1 : static_cast<int>(nIdx + 1);   // 含换行本身（接口按 int 报帧长；测试报文几十字节）
     }
 
     QByteArray encodeReadWords(const QString& strAddr, int nCount) const override {
@@ -123,7 +123,7 @@ private:
     void onData() {
         if (!m_pSock) return;
         m_buf += m_pSock->readAll();
-        int nIdx;
+        qsizetype nIdx;   // 20260929 ZJH 缓冲里下一个换行的位置
         while ((nIdx = m_buf.indexOf('\n')) >= 0) {
             const QByteArray req = m_buf.left(nIdx + 1);
             m_buf.remove(0, nIdx + 1);

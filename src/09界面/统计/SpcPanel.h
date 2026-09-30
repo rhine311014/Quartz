@@ -63,8 +63,8 @@ private:
     int          m_nKeyCount = -1;         // 上次重建下拉时的序列数，用来判断要不要重建
 
     // 20260913 ZJH Critical 修复：标红集合增量维护改用**全局序号**做缓存键，不再用件号（nPartNo）。
-    // 根因：nPartNo 只有文件夹回放才有递增值，真相机恒为 0（见 src/03相机/ICamera.h:19,
-    // PluginCamera.cpp:503 `raw.nPartNo = 0;`）——件号恒 0 时，上一轮按件号回溯的写法会在
+    // 根因：nPartNo 只有文件夹回放才有递增值，真相机恒为 0（见 src/03相机/ICamera.h 的 RawFrame::nPartNo,
+    // PluginCamera::onFrame 里的 `raw.nPartNo = 0;`）——件号恒 0 时，上一轮按件号回溯的写法会在
     // `nPartNo(0) <= m_nLastScannedPartNo(0)` 这一比较上在尾元素就成立，nStart 永远落到 size，
     // 此后再不扫任何新点，标红永久停摆，而界面看上去一切正常（最危险的失效方式：数字合理、结论错）。
     // 下标也不能当跨 tick 的稳定键：环形缓冲满了之后新点入、旧点出，下标会跟着内容一起漂移。

@@ -159,7 +159,7 @@ abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

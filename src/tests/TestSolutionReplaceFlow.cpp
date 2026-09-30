@@ -37,7 +37,7 @@ TEST_CASE("Solution::replaceFlow: 有效流程替换、置脏、回调带工位�
 }
 TEST_CASE("Solution::replaceFlow: 成环/未登记类型/未知工位都拒绝且原方案不变") {
     Solution s = Solution::makeDefault();
-    const int nBefore = s.station(QStringLiteral("工位1"))->flow.nodes.size();
+    const qsizetype nBefore = s.station(QStringLiteral("工位1"))->flow.nodes.size();   // 20260929 ZJH 被拒前的节点数
     int nCalls = 0;
     s.setFlowChanged([&nCalls](const QString&) { ++nCalls; });
     Flow cyc = twoNodeFlow();

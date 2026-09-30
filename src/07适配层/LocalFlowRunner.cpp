@@ -4,6 +4,8 @@
 #include "DisplayPack.h"
 #include "ITool.h"
 #include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
+#include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：试跑线程装崩溃守卫
+#include "ExceptionText.h" // 20260929 ZJH 规范审查 P0-6：试跑兜底取异常文本（认得 HALCON）
 #include "HalconEngine.h" // 20260928 ZJH HALCON 优化段 3：工作线程起跑时设 HALCON 线程预算
 #include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
 #include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
@@ -141,6 +143,9 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
     m_pWorker = new LocalFlowRunnerWorker(registry);   // 20260908 ZJH 无父对象：moveToThread 要求对象转移前没有父
     m_pThread = new QThread();
     m_pWorker->moveToThread(m_pThread);
+    // 20260929 ZJH 规范审查 P0-8：MSVC 的 set_terminate 按线程生效——这条试跑线程跑的是真算子，原来没装崩溃守卫，
+    // 出事时既没 dump 也没遗言。与 WorkerHost.cpp 同一写法：线程一起来（started，直连）就在它自己身上装
+    connect(m_pThread, &QThread::started, m_pWorker, [] { foundation::CrashGuard::installForCurrentThread(); }, Qt::DirectConnection);
     // 20260909 ZJH 修复轮1 M1（订正表述）：08 条目那句"工作线程算完先落 m_bBusy=false"容易让人读成"是在工作线程
     // 里置的位"——不是。下面这个 lambda 经 Qt::QueuedConnection 投递、在 **this 所在线程**（创建 LocalFlowRunner
     // 的那个线程，通常是主/界面线程）执行，m_bBusy.store(false) 这行实际跑在那个线程上；工作线程那边
@@ -374,7 +379,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 结果表（img = pFrame->hoImage;），像素仍然引用着相机那次分配的池块；下面 bImg 分支只是把这同一个 HImage
     // 句柄从结果表里取出来塞回 pFrameLocal->hoImage，句柄本身没变，但如果 pFrameLocal 是默认构造的、不持有
     // pKeepAlive，这块像素内存的存活期就只剩 req.pFrame（调用方持的那份）——一旦调用方后续释放它、池块被回收，
-    // res.view.pFrame->hoImage 引用的内存就已经悬空（Frame.h:30-33 的契约：拷出 hoImage 且寿命可能超过原
+    // res.view.pFrame->hoImage 引用的内存就已经悬空（Frame::pKeepAlive 注释里的契约：拷出 hoImage 且寿命可能超过原
     // FramePtr，必须同时持住 pKeepAlive，或者深拷贝）。拷贝构造把 pKeepAlive 一起带过来（shared_ptr 拷贝，
     // 引用计数 +1，池块因此多活一份引用），连带 nFrameId/nTsUs/nPartNo/strCamera/source 这些元数据也原样继承
     // （文件/文件夹来源下这些字段本就该是"空白"或"这一路都没意义"，不影响正确性；下面循环只会覆盖 hoImage 一个字段）
@@ -454,10 +459,9 @@ void LocalFlowRunnerWorker::runAndReport(const LocalRunRequest& req) {
     LocalRunResult res;
     try {
         res = runImpl(req);
-    } catch (const std::exception& e) {
-        res.strError = tr("本地试跑异常：%1").arg(QString::fromUtf8(e.what()));
     } catch (...) {
-        res.strError = tr("本地试跑异常：未知异常类型");
+        // 20260929 ZJH 规范审查 P0-6：原来分 std::exception / 其余两支，HALCON 异常只剩「未知异常类型」。统一取文本
+        res.strError = tr("本地试跑异常：%1").arg(vision::describeCurrentException());
     }
     emit done(res);
 }

@@ -19,7 +19,7 @@ constexpr double kHullRatioLow = 0.10;
 // 那个要先把坐标取整成像素区域，采点的像素坐标是亚像素的，取整会在点很少、靠得很近时
 // 把面积算成 0；这里用浮点鞋带公式，精确且不依赖 HALCON
 double convexHullArea(QVector<QPointF> pts) {
-    const int n = pts.size();
+    const qsizetype n = pts.size();   // 20260929 ZJH 点数；下标与计数一律用 qsizetype，与 QVector 同型不收窄
     if (n < 3) return 0.0;
     std::sort(pts.begin(), pts.end(), [](const QPointF& a, const QPointF& b) {
         return a.x() != b.x() ? a.x() < b.x() : a.y() < b.y();
@@ -28,19 +28,19 @@ double convexHullArea(QVector<QPointF> pts) {
         return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
     };
     QVector<QPointF> hull(2 * n);
-    int k = 0;
-    for (int i = 0; i < n; ++i) {                       // 下凸壳
+    qsizetype k = 0;   // 20260929 ZJH 凸壳当前长度（栈顶位置）
+    for (qsizetype i = 0; i < n; ++i) {                       // 下凸壳
         while (k >= 2 && cross(hull[k - 2], hull[k - 1], pts[i]) <= 0) --k;
         hull[k++] = pts[i];
     }
-    for (int i = n - 2, t = k + 1; i >= 0; --i) {       // 上凸壳
+    for (qsizetype i = n - 2, t = k + 1; i >= 0; --i) {       // 上凸壳
         while (k >= t && cross(hull[k - 2], hull[k - 1], pts[i]) <= 0) --k;
         hull[k++] = pts[i];
     }
     hull.resize(k > 0 ? k - 1 : 0);                     // 首尾重复，去掉一个
     if (hull.size() < 3) return 0.0;
     double dArea = 0.0;                                  // 鞋带公式
-    for (int i = 0, m = hull.size(); i < m; ++i) {
+    for (qsizetype i = 0, m = hull.size(); i < m; ++i) {   // 20260929 ZJH m = 凸壳顶点数
         const QPointF& a = hull[i];
         const QPointF& b = hull[(i + 1) % m];
         dArea += a.x() * b.y() - b.x() * a.y();
@@ -91,7 +91,8 @@ int CalibPointSession::addPoint(const CalibSessionPoint& pt) {
     if (!pointFinite(pt)) return -1;
     m_vecPoints.push_back(pt);
     m_bDirty = true;
-    return m_vecPoints.size() - 1;
+    // 20260929 ZJH 规范审查 P1-1：接口的点序号是 int；现场采点以个位到百位计，显式转换不会越界
+    return static_cast<int>(m_vecPoints.size()) - 1;
 }
 
 bool CalibPointSession::updatePoint(int nIndex, const CalibSessionPoint& pt, QString* pErr) {
@@ -184,7 +185,7 @@ void CalibPointSession::refresh() const {
     for (int i = 0; i < m_vecPoints.size(); ++i) {
         if (m_vecPoints[i].bEnabled) vecEnabledIdx.push_back(i);
     }
-    m_status.nEnabled = vecEnabledIdx.size();
+    m_status.nEnabled = static_cast<int>(vecEnabledIdx.size());   // 20260929 ZJH 状态字段是 int；点数百级以内
     m_status.nNeeded = std::max(0, nMin - m_status.nEnabled);
 
     if (m_status.nEnabled < nMin) {

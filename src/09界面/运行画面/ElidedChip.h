@@ -27,6 +27,11 @@ public:
     void setChipText(const QString& strText);
     QString chipText() const { return m_strFull; }
 
+    // 20260929 ZJH 从哪头省略，缺省 Qt::ElideRight（截尾，顶栏 / 底栏 / 预览条等既有用法不变）。
+    // 最要紧的信息在**句尾**时改 Qt::ElideLeft：工位格读数「底图 W×H · x 列 y 行 · 灰度 v」的灰度值在最后，
+    // 截尾的话 3×3 窄格里连 460 px 宽都只剩「底图 642×480 · x 320 y …」，值全被截掉（离屏驱动程序实测）
+    void setElideMode(Qt::TextElideMode mode);
+
     // 宽度可以一路压到一个省略号；高度照旧按基类来（行高不该被动）
     QSize minimumSizeHint() const override;
     // 20260925 ZJH **理想宽度按全文算**。头注一直这么承诺，却从没实现：QLabel::sizeHint 按**当前显示的**
@@ -40,6 +45,7 @@ protected:
 private:
     void relayoutText();
     QString m_strFull;   // 全文。显示的是它按当前宽度省略之后的样子
+    Qt::TextElideMode m_elideMode = Qt::ElideRight;   // 20260929 ZJH 从哪头省略（见 setElideMode）
 };
 
 }   // namespace quartz::ui

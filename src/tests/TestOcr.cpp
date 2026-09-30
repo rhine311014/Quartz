@@ -338,7 +338,7 @@ TEST_CASE("OCR P1: 字体表含 SEMI 与 HandWritten，且字体文件存在、�
     for (const QString& v : lstNew) {
         // 20260910 ZJH 与 OcrTool.cpp 同一套字体解析口径：OcrTool::run() 把 lstEnumValue 里的裸文件名原样交给
         // HOCRMlp/HOCRCnn 构造函数，不自己拼路径，靠 HALCON 内部按 HALCONROOT 环境变量在 ocr/ 目录下查找
-        // （OcrTool.cpp:107-109 注释：修复轮 1 删掉的显式 HALCONROOT/ocr/<name> 拼接说明的正是这一套查找逻辑，
+        // （OcrTool::run 里 Ruling 34 Minor 那段注释：修复轮 1 删掉的显式 HALCONROOT/ocr/<name> 拼接说明的正是这一套查找逻辑，
         // 不是一条死代码退路）。测试要用 QFileInfo::exists 验真实文件存在，就得在测试这边显式拼出同一路径
         const QString strPath = expandEnv(QStringLiteral("${HALCONROOT}/ocr/") + v);
         REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
@@ -609,4 +609,132 @@ TEST_CASE("OCR: M6d 字符正则——整串匹配、非法正则参数层就拒
     pOther->load(o);
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2 段 1（TDD）：亮字暗底
+// ============================================================================
+// read_ocr_class_mlp / read_ocr_class_cnn 文档原文：「the pretrained OCR classifiers were trained with symbols
+// that are printed dark on light」。本节点的「字符极性=亮字」只管**分割**（阈值取 [T,255]、find_text 设
+// light_on_dark），分类却仍把原图喂给分类器——亮字图在预训练字体眼里是一张「反色的字」。
+// 判据：把暗字图反色成亮字图，按 bright + 对称阈值（128 ↔ 127，保证分割出的区域一模一样）去读，
+// 结果必须与原图按 dark 读的**逐字一致**。手动 / 自动两档、MLP / CNN 两族都走一遍
+namespace {
+struct OcrRead {
+    QString strText;          // 识别文本
+    double  dCharCount = 0.0; // 字符数
+    double  dConfidence = 0.0;// 最小置信度
+};
+
+// 20260929 ZJH 用给定参数在给定图上跑一次 OCR，取文本 / 字符数 / 置信度
+OcrRead runOcrOnce(ITool* pTool, const HImage& img, const ParamSet& ps) {
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table;
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "识别";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    OcrRead r;
+    r.strText = table.scalar("识别.text")[0].toString();
+    r.dCharCount = table.scalar("识别.charCount")[0].toDouble();
+    r.dConfidence = table.scalar("识别.confidence")[0].toDouble();
+    return r;  // 交回这一次的读数
+}
+}   // namespace
+
+TEST_CASE("OCR 讲义精读 P2: 亮字暗底按 bright 读，与原图按 dark 读逐字一致（手动 / 自动两档、MLP / CNN 两族）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+
+    // ---- 手动档：点阵喷码图 ----
+    const QString strDot = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/dot_print_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strDot), strDot.toStdString());
+    HImage hoDark; hoDark.ReadImage(strDot.toStdString().c_str());
+    const HImage hoBright = hoDark.InvertImage();  // 反色：暗字亮底 → 亮字暗底
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(hoDark.Height() - 1)}, {"c2", static_cast<double>(hoDark.Width() - 1)}});
+    ps.set("closeWidth", 7); ps.set("closeHeight", 7);   // 点阵要闭运算把点粘成字（同上面的用例）
+    ps.set("charCountMin", 1.0); ps.set("charCountMax", 1e9);
+    ps.set("confidenceMin", 0.0);
+    // 20260929 ZJH 两族字体各读一遍：dark@128 读原图 vs bright@127 读反色图
+    for (const char* szFont : {"DotPrint_0-9A-Z_Rej.omc", "Universal_0-9A-Z_Rej.occ"}) {
+        ps.set("font", QString::fromLatin1(szFont));
+        ps.set("polarity", QStringLiteral("dark"));
+        ps.set("threshold", 128.0);
+        const OcrRead rDark = runOcrOnce(pTool.get(), hoDark, ps);
+        ps.set("polarity", QStringLiteral("bright"));
+        ps.set("threshold", 127.0);   // 反色后 g' = 255 − g：g ≤ 128 ⇔ g' ≥ 127，分割出的区域逐像素相同
+        const OcrRead rBright = runOcrOnce(pTool.get(), hoBright, ps);
+        INFO(szFont, "：暗字读「", rDark.strText.toStdString(), "」置信度 ", rDark.dConfidence,
+             "；亮字读「", rBright.strText.toStdString(), "」置信度 ", rBright.dConfidence);
+        CHECK(rBright.dCharCount == doctest::Approx(rDark.dCharCount));   // 分割一致（证明阈值对称取对了）
+        CHECK(rBright.strText == rDark.strText);                          // 识别一致——修复前这里错
+        CHECK(rBright.dConfidence == doctest::Approx(rDark.dConfidence).epsilon(0.01));
+    }
+
+    // ---- 自动档（find_text）：多行标签图 ----
+    const QString strLabel = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/article_label_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strLabel), strLabel.toStdString());
+    HImage hoLabel; hoLabel.ReadImage(strLabel.toStdString().c_str());
+    const HImage hoLabelBright = hoLabel.InvertImage();
+    ParamSet pa;
+    pa.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(hoLabel.Height() - 1)}, {"c2", static_cast<double>(hoLabel.Width() - 1)}});
+    pa.set("font", QStringLiteral("Universal_0-9A-Z_Rej.occ"));
+    pa.set("segMode", QStringLiteral("auto"));
+    pa.set("autoMinCharHeight", 12);
+    pa.set("ignoreReject", false);
+    pa.set("charCountMin", 1.0);
+    pa.set("confidenceMin", 0.0);
+    pa.set("polarity", QStringLiteral("dark"));
+    const OcrRead rLabelDark = runOcrOnce(pTool.get(), hoLabel, pa);
+    pa.set("polarity", QStringLiteral("bright"));
+    const OcrRead rLabelBright = runOcrOnce(pTool.get(), hoLabelBright, pa);
+    INFO("自动档：暗字读「", rLabelDark.strText.toStdString(), "」；亮字读「", rLabelBright.strText.toStdString(), "」");
+    REQUIRE(rLabelDark.dCharCount > 0.0);
+    CHECK(rLabelBright.strText == rLabelDark.strText);
+}
+
+// 20260929 ZJH 讲义精读 P2：自动档 find_text 的单帧上限（set_operator_timeout，find_text 文档写明支持取消式超时）。
+// 字符数下限设 0：超时若被当成「分不出字 = 0 个字符」，这一配方会**判合格**——这正是要防的
+TEST_CASE("OCR 讲义精读 P2: 自动档找文本超时判 NG 并写明原因——不是 Failed，也不是「0 个字符」合格") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    const QString strLabel = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/article_label_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strLabel), strLabel.toStdString());
+    HImage hoLabel; hoLabel.ReadImage(strLabel.toStdString().c_str());
+    const HImage hoBig = hoLabel.ZoomImageFactor(3.0, 3.0, "constant");   // 放大 3 倍：find_text 远超 1 ms
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", static_cast<double>(hoBig.Height() - 1)}, {"c2", static_cast<double>(hoBig.Width() - 1)}});
+    ps.set("font", QStringLiteral("Universal_0-9A-Z_Rej.occ"));
+    ps.set("segMode", QStringLiteral("auto"));
+    ps.set("autoMinCharHeight", 36);
+    ps.set("polarity", QStringLiteral("dark"));
+    ps.set("charCountMin", 0.0);
+    ps.set("confidenceMin", 0.0);
+    ps.set("timeoutMs", 1);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table;
+    table.setImage("图像源", "image", hoBig);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "识别";
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                // 业务 NG，不是 Failed
+    const QVariantList lstCount = table.scalar("识别.charCount");
+    const QVariantList lstOk = table.scalar("识别.ok");
+    REQUIRE(lstCount.size() == 1);
+    REQUIRE(lstOk.size() == 1);
+    CHECK(std::isnan(lstCount[0].toDouble()));                 // 没量到，不是 0
+    CHECK_FALSE(lstOk[0].toBool());
+    const QVector<CheckItem> vecItems = checkItemsFromList(table.scalar("识别.items"));
+    REQUIRE_FALSE(vecItems.isEmpty());
+    CHECK(vecItems[0].strName == QStringLiteral("字符数"));
+    CHECK(vecItems[0].strNote.contains(QStringLiteral("超时")));
+
+    // 20260929 ZJH 对照：0 = 自动（10 秒兜底）时照常读出字符
+    ps.set("timeoutMs", 0);
+    const OcrRead rOk = runOcrOnce(pTool.get(), hoBig, ps);
+    CHECK(rOk.dCharCount > 0.0);
 }

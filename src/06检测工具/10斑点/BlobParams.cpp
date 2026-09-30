@@ -76,8 +76,11 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         // 调它没有任何反应——比参数藏起来更容易让人怀疑软件坏了。与 dynOffset/varStdDev 同款写法
         ms.strDependKey = QStringLiteral("segMode");
         ms.lstShowWhen = {QStringLiteral("dyn"), QStringLiteral("var")}; v.push_back(ms);
-        abi::ParamSpec dof = spec("dynOffset", "动态阈值偏移", T::Field, "分割", P::Double, 15.0); dof.varMin = 1.0; dof.varMax = 255.0; dof.nDecimals = 1;
-        dof.strTip = QStringLiteral("dyn_threshold 的 Offset：高出（亮斑）/低于（暗斑）当地均值多少灰度才算斑，常用 5–40，越小越灵敏也越容易吃噪声");
+        // 20260929 ZJH 讲义精读 P2：下限由 1 提到 2（与 35 二值化同一处改动）。dyn_threshold 文档原文：Offset 取 −1～1
+        // 「usually a very noisy region is generated, requiring large storage」——1 仍在这个区间里
+        abi::ParamSpec dof = spec("dynOffset", "动态阈值偏移", T::Field, "分割", P::Double, 15.0); dof.varMin = 2.0; dof.varMax = 255.0; dof.nDecimals = 1;
+        dof.strTip = QStringLiteral("dyn_threshold 的 Offset：高出（亮斑）/低于（暗斑）当地均值多少灰度才算斑，常用 5–40，越小越灵敏也越容易吃噪声；"
+                                    "HALCON 文档：取 −1～1 会生成满屏噪声区域、吃掉大量内存，所以下限是 2");
         dof.strDependKey = QStringLiteral("segMode"); dof.lstShowWhen = {QStringLiteral("dyn")}; v.push_back(dof);
         abi::ParamSpec vsd = spec("varStdDev", "标准差系数", T::Expert, "分割", P::Double, 2.0); vsd.varMin = 0.1; vsd.varMax = 20.0; vsd.nDecimals = 1;
         vsd.strTip = QStringLiteral("var_threshold 的 StdDevScale：阈值 = 当地均值 + 本系数×当地标准差，纹理越强要给得越大");
@@ -94,13 +97,20 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         // 20260910 ZJH 三条形状筛选都用 0 表示「关」，理由是它们的有效取值都不含 0：圆度/矩形度为 0 的区域
         // 不存在（面积为 0 才可能），各向异性恒 ≥1。这样不用额外加三个 Bool 开关，界面上少三行
         abi::ParamSpec cir = spec("circularityMin", "圆度下限", T::Field, "筛选", P::Double, 0.0); cir.varMin = 0.0; cir.varMax = 1.0;   // nDecimals 默认 2，与设计表一致
-        cir.strTip = QStringLiteral("select_shape 的 circularity 下限，0=关：圆为 1、正方形≈0.7、细长条≈0.2，越接近 1 越圆"); v.push_back(cir);
+        // 20260929 ZJH 讲义精读 P2：典型值按 26.05 实测改正（原写「正方形≈0.7、细长条≈0.2」）。
+        // circularity = 面积 / (π·中心到轮廓最远距离²)：正方形 2/π≈0.64（hrun 实测 0.641）、1:4 长条 0.30、1:10 长条 0.13
+        cir.strTip = QStringLiteral("select_shape 的 circularity 下限，0=关：面积与外接圆面积之比——圆为 1、正方形≈0.64、"
+                                    "2:1 椭圆≈0.50、1:4 长条≈0.30、1:10 长条≈0.13，越接近 1 越圆"); v.push_back(cir);
         abi::ParamSpec ani = spec("anisometryMax", "各向异性上限", T::Field, "筛选", P::Double, 0.0); ani.varMin = 0.0; ani.varMax = 100.0; ani.nDecimals = 1;
         // 20260910 ZJH 取值落在 (0,1) 由 fromSet 直接拒绝：anisometry 恒 ≥1，上限小于 1 会让筛选区间成空集，
         // 而 HALCON 的 select_shape 在 Min > Max 时是抛异常（节点记 Failed）而不是「筛出 0 个」——理由见 fromSet 的校验 2
         ani.strTip = QStringLiteral("select_shape 的 anisometry 上限，0=关：等效椭圆长轴/短轴，圆与正方形为 1、越细长越大；开启时须填 ≥1（填 0~1 会被拒绝）"); v.push_back(ani);
         abi::ParamSpec rec = spec("rectangularityMin", "矩形度下限", T::Field, "筛选", P::Double, 0.0); rec.varMin = 0.0; rec.varMax = 1.0;   // nDecimals 默认 2
-        rec.strTip = QStringLiteral("select_shape 的 rectangularity 下限，0=关：与最小外接矩形的面积比，正矩形为 1、圆≈0.79"); v.push_back(rec);
+        // 20260929 ZJH 讲义精读 P2：定义改正。原写「与最小外接矩形的面积比、圆≈0.79」——0.79 正是 π/4，按错的定义算出来的。
+        // rectangularity 文档原文：先求与区域**一阶、二阶矩相同**的矩形，再按两者差异面积（对矩形面积归一）计。
+        // 26.05 hrun 实测：矩形（任意长宽比）1.000、圆与 2:1 椭圆 0.806、三角形 0.600
+        rec.strTip = QStringLiteral("select_shape 的 rectangularity 下限，0=关：与「一阶二阶矩相同的矩形」比差异面积"
+                                    "（不是与最小外接矩形的面积比）——任意长宽比的矩形为 1、圆与椭圆≈0.81、三角形≈0.60"); v.push_back(rec);
         // 20260913 ZJH M6c / A-21：分段均值差的三个键。把 ROI 外接框切成格子，每格均值与
         // **它 8 邻域格子的中位数**比，超差的格子整块标成缺陷。
         // 与邻域比（不与全体比）是这一档抗照明渐变的关键：线性渐变在格子尺度上局部对称，

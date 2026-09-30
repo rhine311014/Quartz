@@ -412,8 +412,8 @@
             <translation>closing_circle radius, 0 = off: dilation then erosion; fills narrow gaps and small holes and rejoins broken blobs into one piece (done before connected-component labeling)</translation>
         </message>
         <message>
-            <source>dyn_threshold 的 Offset：高出（亮斑）/低于（暗斑）当地均值多少灰度才算斑，常用 5–40，越小越灵敏也越容易吃噪声</source>
-            <translation>Offset of dyn_threshold: how many gray levels above (light blobs) / below (dark blobs) the local mean a pixel must be to count as a blob, typically 5–40; smaller is more sensitive but also picks up more noise</translation>
+            <source>dyn_threshold 的 Offset：高出（亮斑）/低于（暗斑）当地均值多少灰度才算斑，常用 5–40，越小越灵敏也越容易吃噪声；HALCON 文档：取 −1～1 会生成满屏噪声区域、吃掉大量内存，所以下限是 2</source>
+            <translation>The Offset of dyn_threshold: how many gray levels above (bright blobs) / below (dark blobs) the local mean count as a blob, typically 5–40; smaller is more sensitive but picks up more noise. HALCON documentation: −1 to 1 produces full-screen noise regions and eats a lot of memory, hence the lower limit of 2</translation>
         </message>
         <message>
             <source>edges_sub_pix 的 Alpha：越大越平滑、越抗噪，但小缺陷会被抹掉</source>
@@ -472,12 +472,12 @@
             <translation>Upper limit of anisometry for select_shape, 0 = off: major axis / minor axis of the equivalent ellipse, 1 for circles and squares, larger for more elongated shapes. When enabled it must be ≥ 1 (values between 0 and 1 are rejected)</translation>
         </message>
         <message>
-            <source>select_shape 的 circularity 下限，0=关：圆为 1、正方形≈0.7、细长条≈0.2，越接近 1 越圆</source>
-            <translation>Lower limit of circularity for select_shape, 0 = off: 1 for a circle, ≈0.7 for a square, ≈0.2 for a thin strip; the closer to 1, the rounder</translation>
+            <source>select_shape 的 circularity 下限，0=关：面积与外接圆面积之比——圆为 1、正方形≈0.64、2:1 椭圆≈0.50、1:4 长条≈0.30、1:10 长条≈0.13，越接近 1 越圆</source>
+            <translation>Minimum circularity for select_shape, 0 = off: area divided by the area of the circumscribed circle — circle 1, square ≈ 0.64, 2:1 ellipse ≈ 0.50, 1:4 strip ≈ 0.30, 1:10 strip ≈ 0.13; closer to 1 is rounder</translation>
         </message>
         <message>
-            <source>select_shape 的 rectangularity 下限，0=关：与最小外接矩形的面积比，正矩形为 1、圆≈0.79</source>
-            <translation>Lower limit of rectangularity for select_shape, 0 = off: area ratio to the smallest enclosing rectangle, 1 for a perfect rectangle, ≈0.79 for a circle</translation>
+            <source>select_shape 的 rectangularity 下限，0=关：与「一阶二阶矩相同的矩形」比差异面积（不是与最小外接矩形的面积比）——任意长宽比的矩形为 1、圆与椭圆≈0.81、三角形≈0.60</source>
+            <translation>Minimum rectangularity for select_shape, 0 = off: compares the area difference with the rectangle having the same first and second moments (not the area ratio to the smallest enclosing rectangle) — rectangles of any aspect ratio 1, circles and ellipses ≈ 0.81, triangles ≈ 0.60</translation>
         </message>
         <message>
             <source>set_data_code_2d_param 的 contrast_min（前景/背景最小灰度差，文档取值 1..255）：0=按预设不下发；仅 PDF417/Aztec Code 支持，DM/QR/Micro QR 下发会被拒</source>
@@ -1316,8 +1316,8 @@
             <translation>Dynamic threshold: the size of the neighborhood whose mean each pixel is compared against. **It must be larger than the defect and smaller than the lighting variation** — if it is too small, the defect itself raises the local mean and goes undetected.</translation>
         </message>
         <message>
-            <source>动态阈值：比邻域均值高（或低）这么多才算前景。**它就是噪声闸门**，取小了满屏麻点，取大了浅缺陷漏检</source>
-            <translation>Dynamic threshold: how much brighter (or darker) than the neighborhood mean a pixel must be to count as foreground. **This is the noise gate**: too small and the image fills with speckles; too large and shallow defects are missed.</translation>
+            <source>动态阈值：比邻域均值高（或低）这么多才算前景。**它就是噪声闸门**，取小了满屏麻点，取大了浅缺陷漏检。HALCON 文档建议 5–40；0 与 1 会生成满屏噪声区域、吃掉大量内存，所以下限是 2</source>
+            <translation>Dynamic threshold: how far above (or below) the neighborhood mean counts as foreground. **It is the noise gate**: too small gives speckles everywhere, too large misses faint defects. The HALCON documentation suggests 5–40; 0 and 1 produce full-screen noise regions and eat a lot of memory, hence the lower limit of 2</translation>
         </message>
         <message>
             <source>区域</source>
@@ -1342,6 +1342,18 @@
         <message>
             <source>单个缺陷段的弧长上限。一条浅而长的划伤与一个深而窄的崩边，靠它区分</source>
             <translation>Upper limit on the arc length of a single defect segment. This is what tells a long, shallow scratch from a deep, narrow chipped edge.</translation>
+        </message>
+        <message>
+            <source>单帧找文本上限</source>
+            <translation>Text finding limit per frame</translation>
+        </message>
+        <message>
+            <source>单帧提线上限</source>
+            <translation>Line extraction limit per frame</translation>
+        </message>
+        <message>
+            <source>单帧提边上限</source>
+            <translation>Edge extraction limit per frame</translation>
         </message>
         <message>
             <source>单帧查找上限</source>
@@ -1542,10 +1554,6 @@
         <message>
             <source>双线性</source>
             <translation>Bilinear</translation>
-        </message>
-        <message>
-            <source>双线性够用；二值图/标签图要保持灰度不被插出中间值时选最近邻；大幅缩小（超过两倍）选加权，否则细线会被采样漏掉</source>
-            <translation>Bilinear is usually enough; choose nearest neighbor for binary/label images whose gray levels must not be interpolated into in-between values; choose weighted for large reductions (more than 2x), otherwise thin lines get lost in sampling.</translation>
         </message>
         <message>
             <source>反照率图</source>
@@ -2568,6 +2576,10 @@
             <translation>Save the current working image as the reference image and rebuild the model. When you draw the model region, this step is done first automatically if the reference image is not set / the file is missing / its size differs from the working image</translation>
         </message>
         <message>
+            <source>把整个码**连同四周静区**（空白边，至少一个模块宽）框进去并留余量：码不完整在框内时可能读不出；静区缺了即使读得出，质量等级也评不了（显示为不可分级）；**码中心不在框内的码会被剔除**——HALCON 有时会读出框外的码，挨着放的两个框不会互相读到</source>
+            <translation>Frame the whole code **together with its quiet zone** (the blank margin, at least one module wide) with some room to spare: a code not fully inside may not be read; without the quiet zone it may still read but cannot be graded (shown as ungradable); **codes whose center is outside the region are dropped** — HALCON sometimes reads codes outside the region, so two adjacent regions never read each other's code</translation>
+        </message>
+        <message>
             <source>抛物线形</source>
             <translation>Parabolic</translation>
         </message>
@@ -2716,6 +2728,10 @@
             <translation>Extraction method</translation>
         </message>
         <message>
+            <source>提线</source>
+            <translation>Line extraction</translation>
+        </message>
+        <message>
             <source>提边</source>
             <translation>Extract Edges</translation>
         </message>
@@ -2736,6 +2752,10 @@
             <translation>Interpolation</translation>
         </message>
         <message>
+            <source>搜索中止</source>
+            <translation>Search aborted</translation>
+        </message>
+        <message>
             <source>搜索区域</source>
             <translation>Search region</translation>
         </message>
@@ -2754,6 +2774,10 @@
         <message>
             <source>摆正（按基准）</source>
             <translation>Align (by base)</translation>
+        </message>
+        <message>
+            <source>放大、旋转用双线性即可；**只要有缩小（比例 &lt; 1）**，双线性不做平滑、可能严重混叠（HALCON 文档原话），选加权——否则细线会被采样漏掉。二值图 / 标签图要保持灰度不被插出中间值时选最近邻。四点透视只支持双线性 / 最近邻</source>
+            <translation>Bilinear is fine for enlarging and rotating; **whenever there is any shrinking (scale &lt; 1)**, bilinear does no smoothing and may alias badly (HALCON documentation), so choose weighted — otherwise thin lines get sampled away. Choose nearest neighbor for binary / label images whose gray values must not be interpolated. Four-point perspective supports only bilinear / nearest neighbor</translation>
         </message>
         <message>
             <source>放行</source>
@@ -3570,6 +3594,18 @@
         <message>
             <source>毫秒；0 = 自动（10 秒兜底）。超时按「未找到」处理，绝不无限期等待</source>
             <translation>Milliseconds; 0 = auto (10 s fallback). A timeout is treated as "Not found"; it never waits indefinitely</translation>
+        </message>
+        <message>
+            <source>毫秒；0 = 自动（10 秒兜底）。超时按「没扫完」判 NG，绝不无限期等待</source>
+            <translation>Milliseconds; 0 = automatic (10 s fallback). A timeout counts as "not finished scanning" and judges NG — never waits indefinitely</translation>
+        </message>
+        <message>
+            <source>毫秒；0 = 自动（10 秒兜底）。超时按「没找完」判 NG，绝不无限期等待</source>
+            <translation>Milliseconds; 0 = automatic (10 s fallback). A timeout counts as "not finished finding" and judges NG — never waits indefinitely</translation>
+        </message>
+        <message>
+            <source>毫秒；0 = 自动（10 秒兜底）。超时按业务 NG 处理（没提完边），绝不无限期等待</source>
+            <translation>Milliseconds; 0 = automatic (10 s fallback). A timeout is a business NG (edges not fully extracted) — never waits indefinitely</translation>
         </message>
         <message>
             <source>毫米 mm</source>

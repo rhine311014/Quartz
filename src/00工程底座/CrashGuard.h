@@ -1,6 +1,7 @@
 #pragma once
 #include "FoundationExport.h"   // 20260902 ZJH CrashGuard 的实现随 quartz_abi.dll 迁走，全部静态方法需要导出宏跨边界可见
 #include <QString>
+#include <exception>   // 20260929 ZJH 规范审查 P0-6：std::exception_ptr
 #include <functional>
 
 namespace quartz::foundation {
@@ -31,6 +32,14 @@ public:
     QUARTZ_FOUNDATION_API static QString crashDir();
     QUARTZ_FOUNDATION_API static QString writeLastWords(const QString& strReason);               // 20260902 ZJH 新建时间戳目录写遗言，返回路径；失败空串
     QUARTZ_FOUNDATION_API static QString writeMiniDump(void* pExceptionPointers, const QString& strTag);   // 20260902 ZJH 新建时间戳目录写 dump；返回路径
+
+    // 20260929 ZJH 规范审查 P0-6：异常描述钩子。底座不认识 HALCON，而 HALCON 的 HException 不派生自 std::exception——
+    // 工作线程逃逸、std::terminate 遇到它时原来只写得出「non-std exception」。组合根在 install 之后注入认得它的版本
+    // （vision::describeException）；没注入时只认 std::exception。用函数指针而不是 std::function：崩溃处理里不能分配
+    using ExceptionDescriber = QString (*)(const std::exception_ptr&) noexcept;
+    QUARTZ_FOUNDATION_API static void setExceptionDescriber(ExceptionDescriber fn);
+    // 20260929 ZJH 用当前钩子描述一个异常（WorkerHost 的逃逸日志、terminate 处理器共用）。自己绝不抛
+    QUARTZ_FOUNDATION_API static QString describeException(const std::exception_ptr& p) noexcept;
 };
 
 }

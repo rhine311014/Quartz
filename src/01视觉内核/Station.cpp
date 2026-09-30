@@ -111,7 +111,7 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
             }
             const QJsonObject lights = s.value(QStringLiteral("lights")).toObject();
             for (auto it = lights.constBegin(); it != lights.constEnd(); ++it) {
-                const int nColon = it.key().lastIndexOf(QLatin1Char(':'));   // 「设备:通道」
+                const qsizetype nColon = it.key().lastIndexOf(QLatin1Char(':'));   // 「设备:通道」（20260930 ZJH 合 main：与 QString 下标同型）
                 bool bOk = false;
                 const int nChannel = nColon > 0 ? it.key().mid(nColon + 1).toInt(&bOk) : -1;
                 if (nColon <= 0 || !bOk || nChannel < 0) {

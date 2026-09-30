@@ -231,7 +231,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             }
             for (const CaptureStep& step : def.vecCaptureSteps) {
                 for (auto it = step.mapLights.constBegin(); it != step.mapLights.constEnd(); ++it) {
-                    const int nColon = it.key().lastIndexOf(QLatin1Char(':'));
+                    const qsizetype nColon = it.key().lastIndexOf(QLatin1Char(':'));   // 20260930 ZJH 合 main：与 QString 下标同型
                     const QString strDev = it.key().left(nColon);
                     const int nChannel = it.key().mid(nColon + 1).toInt();
                     IoDevice* pLight = ioDevice(strDev);
@@ -1032,7 +1032,7 @@ bool SolutionAssembler::applyCaptureStep(const QString& strCamera, const Capture
         }
     }
     for (auto l = step.mapLights.constBegin(); l != step.mapLights.constEnd(); ++l) {
-        const int nColon = l.key().lastIndexOf(QLatin1Char(':'));
+        const qsizetype nColon = l.key().lastIndexOf(QLatin1Char(':'));   // 20260930 ZJH 合 main：与 QString 下标同型
         IoDevice* pLight = ioDevice(l.key().left(nColon));   // 装配期已查过在不在
         if (!pLight) { if (pErr) *pErr = QStringLiteral("光源设备 %1 没装配").arg(l.key().left(nColon)); return false; }   // 20260930 ZJH P6f：只进日志（StationRunner 的 QZ_LOGW）（i18n: skip）
         if (!pLight->setLight(l.key().mid(nColon + 1).toInt(), l.value(), pErr)) return false;

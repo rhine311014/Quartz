@@ -141,7 +141,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline;
                 seg.pts = {QPointF(dC1, dR1), QPointF(dC2, dR2)};
                 ov.push_back(seg);                                   // 颜色在判定算出后再定，见下
-                // 20260905 ZJH 量测点折线（青）：现场看得出哪一段没量到，照找圆 FindCircleTool.cpp:67-71
+                // 20260905 ZJH 量测点折线（青）：现场看得出哪一段没量到，照找圆 FindCircleTool::run 里量测点折线那段
                 // ================= 20260922 ZJH 幅值曲线（用户 09-22 点名要的那张图）=================
                 // **为什么要自己建量测框、不能问 metrology 要**：官方文档对
                 // get_metrology_object_measures 明写「these points 的顺序未定义，而且**无法把边定位结果
@@ -178,7 +178,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                         const double dCenterCol = dColBegin + (dColEnd - dColBegin) * t;
                         try {
                             HalconCpp::HMeasure meas(dCenterRow, dCenterCol, dPhiMeas, p.dLen2, m_params.measureWidth(),
-                                                     dWidth, dHeight, m_params.interpolation().toStdString().c_str());
+                                                     nW, nH, m_params.interpolation().toStdString().c_str());   // 20260929 ZJH 图宽高传 Hlong 原值，不经 double
                             const HalconCpp::HTuple htProf = meas.MeasureProjection(img);
                             const Hlong nProf = htProf.Length();
                             if (nProf <= 0) continue;
@@ -310,7 +310,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
         m_bModelReady = false;   // 20260905 ZJH 模型状态不明就重建
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

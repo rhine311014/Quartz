@@ -72,9 +72,15 @@ public:
     // 20260913 ZJH 本 DLL 所在目录。root 缺省与 Qt 插件搜索路径都靠它
     static QString dllDirectory();
 
+    // 20260929 ZJH 规范审查 P0-2：启动超时后被弃、还没退出的线程数。不为 0 时它可能还握着本进程唯一的 Qt 应用实例，
+    // qz_create 据此先拒并说清原因（原来报的是误导人的「本进程已存在 Qt 应用实例」）
+    static int abandonedStartsAlive();
+
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_pImpl;
+    // 20260929 ZJH 规范审查 P0-2：unique_ptr 改 shared_ptr——Qt 线程自己也持一份。启动超时时线程被 detach、
+    // 本对象随即析构，原来 Impl 跟着释放，线程若只是慢，醒来就写已释放的内存；现在 Impl 活到线程退出
+    std::shared_ptr<Impl> m_pImpl;
 };
 
 }   // namespace quartz::host

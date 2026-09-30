@@ -31,6 +31,12 @@ void ElidedChip::setChipText(const QString& strText) {
     updateGeometry();
 }
 
+void ElidedChip::setElideMode(Qt::TextElideMode mode) {
+    if (m_elideMode == mode) return;   // 20260929 ZJH 没变不重排
+    m_elideMode = mode;
+    relayoutText();                    // 按新方向重新省略当前全文
+}
+
 QSize ElidedChip::minimumSizeHint() const {
     // 20260920 ZJH **这一行就是整个修复的要害**。QLabel 原本的 minimumSizeHint 宽度是整段文字的宽度，
     // 于是 QHBoxLayout 压不动它，只能把右边的控件挤出可视区（顶栏最右正是「退出」）。
@@ -58,7 +64,7 @@ void ElidedChip::relayoutText() {
     // 算成负数时 QFontMetrics::elidedText 会退化成**空串**，控件上什么都不剩——
     // 表现是"这条提示偶尔整条消失"，比显示不全难查得多
     const int nAvail = qMax(0, width());
-    QLabel::setText(fontMetrics().elidedText(m_strFull, Qt::ElideRight, nAvail));
+    QLabel::setText(fontMetrics().elidedText(m_strFull, m_elideMode, nAvail));   // 20260929 ZJH 方向由 setElideMode 定，缺省截尾
 }
 
 }   // namespace quartz::ui

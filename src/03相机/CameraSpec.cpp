@@ -98,7 +98,7 @@ bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSp
     }
 
     // 20260904 ZJH 以下六个键是 S1 模拟相机段，读取语义与 SolutionAssembler::build()（10应用/SolutionAssembler.cpp
-    // 约 78-84 行）逐键对齐：缺键不动缺省值；给了就用 QJsonValue::to*(缺省值) 的 Qt 内建语义——类型不对时静默退回
+    // 里读模拟相机段的那几句）逐键对齐：缺键不动缺省值；给了就用 QJsonValue::to*(缺省值) 的 Qt 内建语义——类型不对时静默退回
     // 缺省值，这不是本类新加的校验，是照抄装配层现有的宽松行为，否则 Task 6 切换过去后 S1 现有方案的解析结果会变
     if (o.contains(QStringLiteral("folder"))) spec.strFolder = o.value(QStringLiteral("folder")).toString();
     if (o.contains(QStringLiteral("loop"))) spec.bLoop = o.value(QStringLiteral("loop")).toBool(true);

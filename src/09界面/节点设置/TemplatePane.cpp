@@ -68,7 +68,7 @@ TemplatePane::TemplatePane(QWidget* pParent) : QWidget(pParent) {
 }
 
 void TemplatePane::show(const TemplateArtifacts& art) {
-    // 20260909 ZJH 顺序与控制器进检视时对视图的三步逐字一致（NodeSetupController::beginInspect）：
+    // 20260909 ZJH 顺序沿用当初控制器进检视时对视图的三步（原 NodeSetupController::beginInspect，09-20 随「检视」一起删了）：
     // 先换静态底图（叠加要画在它上面）→ 掩模走半透明填充通道 → 交叠加。三步都不依赖 HALCON 窗口是否已经
     // 建出来（HalconView 内部对 m_pWindow 为空的情形一律只记状态不画），所以本窗格哪怕此刻还没显示也能先喂数据
     m_pView->beginStaticImage(art.hoRef);
@@ -96,7 +96,7 @@ void TemplatePane::setLevelContours(const QVector<QVector<abi::OverlayItem>>& ve
     m_pLevelRow->setVisible(bShow);
     if (!bShow) return;
     const QSignalBlocker block(m_pLevelSlider);   // setMaximum 会夹当前值并发 valueChanged，此刻不该触发重画
-    m_pLevelSlider->setMaximum(m_vecLevels.size());
+    m_pLevelSlider->setMaximum(static_cast<int>(m_vecLevels.size()));   // 20260929 ZJH 滑块上限是 int；金字塔层数个位数
     m_pLevelSlider->setValue(0);
     m_pLevelLabel->setText(tr("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
 }
@@ -108,12 +108,13 @@ void TemplatePane::applyLevel(int nValue) {
         m_pLevelLabel->setText(tr("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
         return;
     }
-    const int nIdx = qBound(1, nValue, m_vecLevels.size()) - 1;
+    // 20260929 ZJH 规范审查 P1-1：三个界限统一成 int 再夹（层数个位数），否则 qBound 按 qsizetype 算、结果再收窄回 int
+    const int nIdx = qBound(1, nValue, static_cast<int>(m_vecLevels.size())) - 1;
     const QVector<abi::OverlayItem>& vec = m_vecLevels.at(nIdx);
     // 20260919 ZJH 单层时**只画这一层的轮廓**，不掺 ROI 框与原点：这条滑块要回答的问题是
     // "这一层还剩多少点"，多画两样只会干扰判断
     m_pView->setStaticOverlays(vec);
-    int nPts = 0;
+    qsizetype nPts = 0;   // 20260929 ZJH 这一层所有轮廓的点数合计；与容器 size() 同型
     for (const abi::OverlayItem& it : vec) nPts += it.pts.size();
     m_pLevelLabel->setText(tr("第 %1 层：%2 点").arg(nIdx + 1).arg(nPts));
 }

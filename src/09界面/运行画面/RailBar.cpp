@@ -315,8 +315,8 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
     const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：本函数下面两处 dotIcon()/paintUnrun() 都要用
 
     // 20260904 ZJH Ruling 10 预评审修复：改成合并更新，不再整批清空重建。中止/超时的那一轮报告里，后面还没
-    // 跑到的节点在 vecNodes 里根本没有条目（FlowEngine::run 遇到 stopRequested() 直接 break，不会为剩下的节点
-    // 补一条 NodeReport，见 FlowEngine.cpp:46-51）——链条不该因此变短。整批清空重建的旧写法会让这些节点跟着
+    // 跑到的节点在 vecNodes 里根本没有条目（FlowEngine::run 在节点之间查到 rc.pStop 置位就中止收尾，不会为剩下的节点
+    // 补一条 NodeReport，见 FlowEngine::run 的停机中止分支）——链条不该因此变短。整批清空重建的旧写法会让这些节点跟着
     // 从列表里消失，操作员看到的是"链条突然变短"，比"这一行看着有点旧"更容易被误读成"配方被改了"。
     // 合并规则三条：① vecNodes 里有的节点原地更新颜色/文字；② 本站之前上过榜、这一轮没出现的节点保留原有
     // 位置，改画成"未跑"灰色（视觉上与从未跑过的节点完全一样）；③ 全新节点按 vecNodes 的遍历顺序追加到末尾，

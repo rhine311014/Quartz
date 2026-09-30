@@ -6,12 +6,7 @@
 
 namespace quartz::tools {
 namespace {
-abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup,
-                   double dDef, double dMin, double dMax, const char* szTip = "") {
-    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef);
-    s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip);
-    return s;
-}
+// 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
 // 20260918 ZJH 只在某些模式下显示：四种模式的参数完全不相干，全摆出来的话面板上永远有四分之三是废的
 abi::ParamSpec whenMode(abi::ParamSpec s, std::initializer_list<const char*> lstModes) {
     s.strDependKey = QStringLiteral("mode");
@@ -77,8 +72,12 @@ const QVector<abi::ParamSpec>& ImageTransformParams::specs() {
         abi::ParamSpec interp = spec("interpolation", "插值", T::Expert, "专家", P::Enum, QStringLiteral("bilinear"));
         interp.lstEnumText = {QStringLiteral("双线性"), QStringLiteral("最近邻"), QStringLiteral("加权（缩小时抗锯齿）")};
         interp.lstEnumValue = {QStringLiteral("bilinear"), QStringLiteral("nearest_neighbor"), QStringLiteral("weighted")};
-        interp.strTip = QStringLiteral("双线性够用；二值图/标签图要保持灰度不被插出中间值时选最近邻；"
-                                       "大幅缩小（超过两倍）选加权，否则细线会被采样漏掉");
+        // 20260929 ZJH 讲义精读 P2：提示按 affine_trans_image 文档改正。原写「双线性够用…大幅缩小（超过两倍）选加权」——
+        // 文档的门槛是**任何**缩小：比例 < 1 时双线性「no smoothing is performed, which may cause severe aliasing effects」。
+        // 另补一句四点透视只有两档（选加权会被参数校验拒绝）
+        interp.strTip = QStringLiteral("放大、旋转用双线性即可；**只要有缩小（比例 < 1）**，双线性不做平滑、可能严重混叠（HALCON 文档原话），"
+                                       "选加权——否则细线会被采样漏掉。二值图 / 标签图要保持灰度不被插出中间值时选最近邻。"
+                                       "四点透视只支持双线性 / 最近邻");
         v.push_back(interp);
         abi::ParamSpec keep = spec("keepSize", "旋转后保持原图幅", T::Expert, "专家", P::Bool, true);
         keep.strTip = QStringLiteral("开：输出与输入同尺寸，转出画面的四角被切掉——下游 ROI 的坐标系不变，"
@@ -93,6 +92,14 @@ const QVector<abi::ParamSpec>& ImageTransformParams::specs() {
 bool ImageTransformParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;
     if (!validateParams(specs(), c, pErr, "ImageTransform")) return false;
+    // 20260929 ZJH 讲义精读 P2（TDD）：四点透视走 projective_trans_image_size，它的插值只有 bilinear / nearest_neighbor
+    // 两档（26.05 文档 List of values）。加权交下去运行时每帧抛异常、节点判 Failed——跨键校验在写成员之前拦住
+    if (c.value(QStringLiteral("mode")).toString() == QLatin1String("projective")
+        && c.value(QStringLiteral("interpolation")).toString() == QLatin1String("weighted")) {
+        if (pErr) *pErr = QCoreApplication::translate("ImageTransformParams", "四点透视不支持「加权」插值（HALCON 的 projective_trans_image 只有双线性 / 最近邻两档）："
+                                         "透视模式请选双线性；加权只对旋转、缩放两种模式有效");
+        return false;
+    }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
     m_strMode = c.value(QStringLiteral("mode")).toString();
     m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();

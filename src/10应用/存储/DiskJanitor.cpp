@@ -1,4 +1,5 @@
 #include "DiskJanitor.h"
+#include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：清盘线程装崩溃守卫
 #include "Logger.h"
 #include "PersistPolicy.h"
 #include <QDateTime>
@@ -616,6 +617,8 @@ void DiskJanitor::runOnce() {
 void DiskJanitor::scanNow() { fullScan(); }
 
 void DiskJanitor::loop() {
+    // 20260929 ZJH 规范审查 P0-8：MSVC 的 set_terminate 按线程生效，本线程原来没装——在这里出事既没 dump 也没遗言
+    quartz::foundation::CrashGuard::installForCurrentThread();
     runOnce();   // 20260927 ZJH 起来先扫一遍、跑一轮
     while (true) {
         {

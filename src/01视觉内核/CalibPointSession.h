@@ -100,7 +100,7 @@ public:
     void clear();
 
     const QVector<CalibSessionPoint>& points() const;                 // 残差与离群标记已回填
-    int  count() const { return m_vecPoints.size(); }
+    int  count() const { return static_cast<int>(m_vecPoints.size()); }   // 20260929 ZJH 点数（百级以内，int 足够）
 
     // 20260913 ZJH 诊断。惰性重算：改点只置脏，真正算是在这里——现场一次可能连改好几个点，
     // 每改一次就跑一遍留一法（N 次求解）没有必要

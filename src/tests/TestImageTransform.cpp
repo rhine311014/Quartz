@@ -267,3 +267,30 @@ TEST_CASE("ImageTransform 09-18: 四点重合当场拒绝；没有输入图报�
     pOther->save(o2);
     CHECK(o2 == o);
 }
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2（TDD）：四点透视 + 加权插值
+// ============================================================================
+// 插值参数三种模式共用，下拉框里有「加权（缩小时抗锯齿）」。但四点透视走的 projective_trans_image_size
+// 只认 bilinear / nearest_neighbor（26.05 文档 List of values）——选了加权，参数照收，运行时每帧抛异常、
+// 节点判 Failed。应当在参数这一关就拒绝并说清原因，旋转 / 缩放两种模式照常收加权
+TEST_CASE("ImageTransform 讲义精读 P2: 四点透视不收加权插值——参数这一关就拒绝并说清，旋转 / 缩放照常收") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ParamSet psProj = basePs(QStringLiteral("projective"));
+    psProj.set(QStringLiteral("interpolation"), QStringLiteral("weighted"));
+    CHECK_FALSE(pTool->applyParams(psProj, &strErr));   // 修复前：照收，运行时才炸
+    CHECK(strErr.contains(QStringLiteral("透视")));
+    CHECK(strErr.contains(QStringLiteral("加权")));
+    // 20260929 ZJH 旋转与缩放用的 affine_trans_image / zoom_image_size 都认 weighted
+    ParamSet psRot = basePs(QStringLiteral("rotate"));
+    psRot.set(QStringLiteral("interpolation"), QStringLiteral("weighted"));
+    CHECK(pTool->applyParams(psRot, &strErr));
+    ParamSet psZoom = basePs(QStringLiteral("resize"));
+    psZoom.set(QStringLiteral("interpolation"), QStringLiteral("weighted"));
+    psZoom.set(QStringLiteral("outWidth"), 64);
+    psZoom.set(QStringLiteral("outHeight"), 64);
+    CHECK(pTool->applyParams(psZoom, &strErr));
+}

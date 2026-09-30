@@ -11,8 +11,11 @@
 #include "PluginHost.h"
 #include "ResultTable.h"
 #include "ToolRegistry.h"
+#include "ToolHelpers.h"   // 20260929 ZJH ScopedOperatorTimeout 的单测（守卫本身是 header-only，算子 DLL 各自内联一份）
 #include <QCoreApplication>
+#include <QFile>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
@@ -172,4 +175,142 @@ TEST_CASE("划痕: 判定四条、量宽关着的 NaN 语义、出图、跨键�
     REQUIRE(pOther); pOther->load(o);
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2：单帧上限（set_operator_timeout）
+// ============================================================================
+// 两件事分开钉：
+//   ① 守卫本身：设了就生效（1 ms 必抛 #9400），**出作用域就清**——set_operator_timeout 是本线程持久状态，
+//      不清的话同一工位线程上后面调同一算子的节点会莫名继承这个上限；
+//   ② 节点：超时是业务 NG（Ok + 不合格 + 原因），不是 Failed；更不能是「0 条」——条数上限不限时那是**合格**读数
+namespace {
+// 20260929 ZJH 2000×2000 噪声大图：lines_gauss 在上面找出成片的伪脊线，远超 1 ms
+HImage bigNoiseImage() {
+    HImage img;
+    img.GenImageConst("byte", 2000, 2000);
+    img = img.ScaleImage(0.0, 128.0);
+    HSystem::SetSystem(HTuple("seed_rand"), HTuple(static_cast<Hlong>(7)));   // 固定种子，可复现
+    return img.AddNoiseWhite(60.0);
+}
+}   // namespace
+
+TEST_CASE("划痕 讲义精读 P2: ScopedOperatorTimeout 设了就生效、出作用域就清（不漏给同线程后面的调用）") {
+    const HImage img = bigNoiseImage();
+    // 20260929 ZJH 同一组 lines_gauss 参数，前后调两次
+    auto runLines = [&img] { return img.LinesGauss(1.5, 3.0, 8.0, "dark", "true", "bar-shaped", "true"); };
+    int nCode = 0;  // 守卫内那次的错误码
+    {
+        const quartz::tools::ScopedOperatorTimeout guard("lines_gauss", 1);
+        try { (void)runLines(); } catch (HException& e) { nCode = static_cast<int>(e.ErrorCode()); }
+    }
+    CHECK(nCode == quartz::tools::kErrOperatorTimeout);   // 设了就生效
+    bool bThrew = false;  // 出作用域后再调有没有抛
+    int nLater = 0;       // 抛了的话是几号
+    try { (void)runLines(); } catch (HException& e) { bThrew = true; nLater = static_cast<int>(e.ErrorCode()); }
+    INFO("出作用域后再调 lines_gauss：", std::string(bThrew ? "抛了 #" : "没抛 "), nLater);
+    CHECK_FALSE(bThrew);                                  // 出作用域就清：不再超时
+    // 20260929 ZJH 0 / 负数 = 自动 10 秒兜底，正数原样
+    CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(0) == 10000);
+    CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(-5) == 10000);
+    CHECK(quartz::tools::ScopedOperatorTimeout::effectiveMs(250) == 250);
+}
+
+// 20260929 ZJH 讲义精读 P3：ToolHelpers 的两个错误小助手（30 个算子的 catch 都改用它，这里钉住行为）
+TEST_CASE("ToolHelpers 讲义精读 P3: halconErrorText 在原文后补出错的算子名；授权错按码判") {
+    // 20260929 ZJH 真触发一次 HALCON 错：负尺寸建图，出错的算子是 gen_image_const
+    QString strText;   // 转出来的文本
+    int nCode = 0;     // 原始错误码
+    try {
+        HImage img;
+        img.GenImageConst("byte", -1, -1);
+    } catch (HException& e) {
+        strText = quartz::tools::halconErrorText(e);
+        nCode = static_cast<int>(e.ErrorCode());
+        CHECK_FALSE(quartz::tools::isHalconLicenseError(e));   // 参数错不是授权错
+    }
+    INFO("转出来：", strText.toStdString());
+    REQUIRE(nCode != 0);
+    CHECK(strText.contains(QString::number(nCode)));             // 原文里的错误码还在
+    CHECK(strText.contains(QStringLiteral("gen_image_const")));  // 补上的算子名
+    // 20260929 ZJH 授权族：#2006「这个算子不在授权里」、#2042 过期都算；#2000–2002（参数 / 初始化）不算
+    CHECK(quartz::tools::isHalconLicenseError(HException("photometric_stereo", quartz::tools::kErrNoLicenseForOperator)));
+    CHECK(quartz::tools::isHalconLicenseError(HException("depth_from_focus", 2042)));
+    CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 2000)));
+    CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 9400)));
+    CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", 2100)));   // 2100–2299 是对象下标之类的错
+    CHECK(quartz::tools::isHalconLicenseError(HException("x", 2379)));          // 没装 CodeMeter Runtime
+    // 20260929 ZJH P5：逐条对本机 SDK 的 HErrorDef.h——凡是 H_ERR_LIC_* 都必须判成授权错（P3 当初漏了 23xx 那一段）
+    QFile fileHdr(QString::fromLocal8Bit(qgetenv("HALCONROOT")) + QStringLiteral("/include/HErrorDef.h"));
+    REQUIRE_MESSAGE(fileHdr.open(QIODevice::ReadOnly), "读不到 HErrorDef.h");
+    const QString strHdr = QString::fromLatin1(fileHdr.readAll());
+    const QRegularExpression reLic(QStringLiteral("#define\\s+H_ERR_LIC_\\w+\\s+(\\d+)"));
+    int nLic = 0;  // 核过几个授权码
+    // 20260929 ZJH 逐个授权码核
+    for (auto it = reLic.globalMatch(strHdr); it.hasNext();) {
+        const int nLicCode = it.next().captured(1).toInt();
+        ++nLic;
+        INFO("H_ERR_LIC_* 码 ", nLicCode);
+        CHECK(quartz::tools::isHalconLicenseError(HException("x", static_cast<Herror>(nLicCode))));
+    }
+    CHECK(nLic >= 40);   // 26.05 有 50 个
+    // 20260929 ZJH P5：反方向也逐条核——授权族以外的 H_ERR_* 一个都不许判成授权错。上面那一轮只保证「不漏」，
+    // 这一轮保证「不吞」：哪天有人把两段「简化」成一大段、或新版 SDK 往段里空着的号（2092–2099 / 2385–2399）放了别的错，
+    // 这里就红。2003 / 2005 / 2006 在头文件里用的是不带 LIC_ 的老名字（NO_LICENSE / NO_MODULES / NO_LIC_OPER），
+    // 含义就是授权错，按名字认出来跳过（26.05 实查：两段里除这三个外全是 LIC_*，段外紧邻的是 2002、2100、2222、2400）
+    const QRegularExpression reAll(QStringLiteral("#define\\s+H_ERR_(\\w+)\\s+(\\d+)"));
+    int nOther = 0;  // 核过几个非授权码
+    // 20260929 ZJH 逐个非授权码核
+    for (auto it = reAll.globalMatch(strHdr); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        const QString strName = m.captured(1);  // 去掉 H_ERR_ 前缀的名字
+        // 20260929 ZJH 授权族（新名 LIC_* 与三个老名）跳过：上面那一轮已经核过
+        if (strName.startsWith(QStringLiteral("LIC_")) || strName == QStringLiteral("NO_LICENSE") ||
+            strName == QStringLiteral("NO_MODULES") || strName == QStringLiteral("NO_LIC_OPER")) {
+            continue;
+        }
+        ++nOther;
+        const int nOtherCode = m.captured(2).toInt();  // 这个非授权码的数值
+        INFO("非授权码 H_ERR_", strName.toStdString(), " = ", nOtherCode);
+        CHECK_FALSE(quartz::tools::isHalconLicenseError(HException("x", static_cast<Herror>(nOtherCode))));
+    }
+    CHECK(nOther >= 1000);   // 26.05 有 1737 个
+    // 20260929 ZJH 没有算子名时原样返回（不补一个空括号）
+    const HException eNoProc("", "plain message", 1234);
+    CHECK_FALSE(quartz::tools::halconErrorText(eNoProc).contains(QStringLiteral("算子")));
+}
+
+TEST_CASE("划痕 讲义精读 P2: 提线超时判 NG 并写明原因——不是 Failed，也不是「0 条」合格") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadSl(registry);
+    REQUIRE(pTool);
+    const HImage img = bigNoiseImage();
+    ParamSet ps;
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 1999.0}, {"c2", 1999.0}});
+    ps.set("lightDark", QStringLiteral("dark"));
+    ps.set("countMax", 1e9);   // 条数不限：超时若被当成「0 条」就会判合格——这正是要防的
+    ps.set("timeoutMs", 1);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tab;
+    runOn(pTool.get(), img, tab);   // 内部 REQUIRE 状态是 Ok（不是 Failed）
+    CHECK(std::isnan(res(tab, "count")));
+    const QVariantList lstOk = tab.scalar("划痕.ok");
+    REQUIRE(lstOk.size() == 1);
+    CHECK_FALSE(lstOk[0].toBool());
+    const QVector<CheckItem> vecItems = checkItemsFromList(tab.scalar("划痕.items"));
+    REQUIRE_FALSE(vecItems.isEmpty());
+    CHECK(vecItems[0].strName == QStringLiteral("条数"));
+    CHECK(vecItems[0].strNote.contains(QStringLiteral("超时")));
+
+    // 20260929 ZJH 对照：0 = 自动（10 秒兜底）时正常扫完，条数是个真数、合格
+    ps.set("timeoutMs", 0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tabOk;
+    runOn(pTool.get(), img, tabOk);
+    CHECK(std::isfinite(res(tabOk, "count")));
+    const QVariantList lstOk2 = tabOk.scalar("划痕.ok");
+    REQUIRE(lstOk2.size() == 1);
+    CHECK(lstOk2[0].toBool());
 }

@@ -235,7 +235,7 @@ abi::ToolStatus CaliperArrayTool::run(abi::ToolContext& ctx) {
     } catch (HalconCpp::HException& e) {
         // 句柄状态不明就作废缓存，下一轮全部重建（与单卡尺 A2-T2 同一条纪律）
         m_cache.reset();
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

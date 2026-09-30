@@ -54,7 +54,7 @@ void HistoryStore::onRecord(const quartz::ui::RecordView& view) {
     while (m_vecEntries.size() > m_nCapacity) m_vecEntries.removeFirst();
     // 20260915 ZJH 回看大图只留最近 nNgPreviews 张：从新往旧数，超出的把大图放掉（缩略图与检查项留着）
     int nKept = 0;
-    for (int i = m_vecEntries.size() - 1; i >= 0; --i) {
+    for (qsizetype i = m_vecEntries.size() - 1; i >= 0; --i) {   // 20260929 ZJH 从新往旧数；下标与容器同型
         if (m_vecEntries[i].imgPreview.isNull()) continue;
         if (++nKept > m_nNgPreviews) m_vecEntries[i].imgPreview = QImage();
     }
@@ -65,13 +65,13 @@ void HistoryStore::onRecord(const quartz::ui::RecordView& view) {
 QVector<HistoryEntry> HistoryStore::entries() const {
     QVector<HistoryEntry> out;
     out.reserve(m_vecEntries.size());
-    for (int i = m_vecEntries.size() - 1; i >= 0; --i) out.push_back(m_vecEntries[i]);
+    for (qsizetype i = m_vecEntries.size() - 1; i >= 0; --i) out.push_back(m_vecEntries[i]);   // 20260929 ZJH 最新在前
     return out;
 }
 
 QVector<HistoryEntry> HistoryStore::ngEntries() const {
     QVector<HistoryEntry> out;
-    for (int i = m_vecEntries.size() - 1; i >= 0; --i) {
+    for (qsizetype i = m_vecEntries.size() - 1; i >= 0; --i) {   // 20260929 ZJH 最新在前
         const HistoryEntry& e = m_vecEntries[i];
         if (!e.bOk && !e.bAborted) out.push_back(e);
     }

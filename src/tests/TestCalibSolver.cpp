@@ -17,6 +17,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <algorithm>
 #include <cmath>
@@ -119,6 +121,114 @@ TEST_CASE("标定求解 ①: 起始内参排布与 MVTec 例程逐位一致") {
     REQUIRE(vecTele.size() == 11);
     CHECK(vecTele[0] == doctest::Approx(0.25));      // Magnification，不是 0.005
     CHECK(vecTele[2] == doctest::Approx(0.005));     // ImagePlaneDist
+}
+
+// ============================================================================
+// ①b 平面位姿的 Method 按镜头型号分档
+// ============================================================================
+// 20260929 ZJH 编码板的逐图初值、留出法的逐图位姿，都是「点共面」前提下的 vector_to_pose，
+// 而 26.05 文档把它的 Method 按镜头分成两张表（透视 / 远心）。09-29 精读讲义时核出：
+// 两处一律传 planar_analytic，物方远心镜头一用编码板标定就报 #1307。这里分三层钉住：
+//   · 字面分档：14 种型号逐个对一张**手写**的期望表——不从槽位表推，免得实现与用例同源、一起错；
+//   · 真库接受：每种型号拼起始内参、按已知位姿投影出点对，用选出的 Method 真调一次 vector_to_pose，
+//     不许抛异常，且解出的位姿要把点重投影回原处——像侧远心、超远心这种「名字像远心、物方仍透视」的型号
+//     由 HALCON 本身裁决，不靠我们对名字的理解；
+//   · 真库拒绝：换成另一张表里的 Method 必须抛异常——证明这条用例分得开对错，不是「传什么都行」
+namespace {
+// 20260929 ZJH 手写的物方远心清单：首个内参是放大倍率的 6 种（远心 2 + 倾斜物侧远心 2 + 倾斜双侧远心 2）
+const QStringList& objectSideTelecentricTypes() {
+    static const QStringList s_lst = {
+        QStringLiteral("area_scan_telecentric_division"),
+        QStringLiteral("area_scan_telecentric_polynomial"),
+        QStringLiteral("area_scan_tilt_object_side_telecentric_division"),
+        QStringLiteral("area_scan_tilt_object_side_telecentric_polynomial"),
+        QStringLiteral("area_scan_tilt_bilateral_telecentric_division"),
+        QStringLiteral("area_scan_tilt_bilateral_telecentric_polynomial"),
+    };
+    return s_lst;  // 返回静态清单，只建一次
+}
+
+// 20260929 ZJH 用给定 Method 解一次平面位姿。返回空串 = 成功；否则是 HALCON 的错误原文。
+// pdMaxReprojPx 输出：解出的位姿把世界点重投影回图像，与观测点的最大偏差（像素）
+std::string solvePlanarPose(const HCamPar& hoCam, const HTuple& htX, const HTuple& htY, const HTuple& htZ,
+                            const HTuple& htRow, const HTuple& htCol, const char* szMethod, double* pdMaxReprojPx) {
+    try {
+        double dQuality = 0.0;  // vector_to_pose 的质量输出，本用例不看它，改用重投影自己量
+        const HPose hoPose = hoCam.VectorToPose(htX, htY, htZ, htRow, htCol, HString(szMethod), HString("error"), &dQuality);
+        // 20260929 ZJH 用解出的位姿把板上点变到相机系再投影，逐点比对观测
+        HTuple htQy, htQz;  // 变到相机坐标系后的 y、z
+        const HTuple htQx = hoPose.PoseToHomMat3d().AffineTransPoint3d(htX, htY, htZ, &htQy, &htQz);
+        HTuple htRowBack, htColBack;  // 重投影回来的像素坐标
+        hoCam.Project3dPoint(htQx, htQy, htQz, &htRowBack, &htColBack);
+        double dMax = 0.0;  // 逐点偏差的最大值
+        // 20260929 ZJH 逐点求欧氏距离取最大；点数由观测决定
+        for (Hlong k = 0; k < htRow.Length(); ++k) {
+            dMax = std::max(dMax, std::hypot(htRowBack[k].D() - htRow[k].D(), htColBack[k].D() - htCol[k].D()));
+        }
+        if (pdMaxReprojPx) *pdMaxReprojPx = dMax;  // 调用方要才写
+        return std::string();  // 成功
+    } catch (HException& e) {
+        return std::string(e.ErrorMessage().Text());  // 失败：带回 HALCON 原文（含错误号）
+    }
+}
+}   // namespace
+
+TEST_CASE("标定求解 ①b: 平面位姿的 Method 按镜头型号分档，14 种型号都由 HALCON 验过") {
+    REQUIRE(calibCameraTypes().size() == 14);  // 型号表要是增删了，下面的手写清单也得跟着审
+
+    // 20260929 ZJH 板上 3×3 格点，间距 10 mm，全在 z = 0 平面（单位：米）
+    HTuple htX, htY, htZ;
+    // 20260929 ZJH 行、列各 -1..1 三档，乘 10 mm 得到板坐标
+    for (int r = -1; r <= 1; ++r) {
+        for (int c = -1; c <= 1; ++c) {
+            htX.Append(HTuple(c * 0.01));
+            htY.Append(HTuple(r * 0.01));
+            htZ.Append(HTuple(0.0));
+        }
+    }
+    // 20260929 ZJH 已知位姿：板在相机前 0.3 m，略偏心并带 8° / 5° / 3° 的倾转——不给倾转，
+    // 平面位姿退化成正对，分不出 Method 好坏
+    const HPose hoTruth(0.002, -0.001, 0.3, 8.0, 5.0, 3.0, "Rp+T", "gba", "point");
+
+    // 20260929 ZJH 14 种型号逐个过三层判据
+    for (const QString& strType : calibCameraTypes()) {
+        const bool bObjectSideTele = objectSideTelecentricTypes().contains(strType);  // 手写期望：是不是物方远心
+        const QString strMethod = CalibSolver::planarPoseMethodFor(strType);         // 被测：实现选出的 Method
+        const char* szOther = bObjectSideTele ? "planar_analytic" : "telecentric_planar";  // 另一张表里的对应档
+        INFO(strType.toStdString(), " → ", strMethod.toStdString());
+
+        // ---- 字面分档 ----
+        CHECK(strMethod == QLatin1String(bObjectSideTele ? "telecentric_planar" : "planar_analytic"));
+
+        // ---- 真库：按已知位姿投影出观测点 ----
+        CalibCameraSetup setup;
+        setup.strCameraType = strType;
+        setup.dMagnification = 0.3;  // 只有物方远心型号会用到放大倍率
+        const HCamPar hoCam(calibMakeCamParTuple(strType, CalibSolver::startCamPar(setup, 1280, 960)));
+        HTuple htQy, htQz;  // 板上点变到相机系后的 y、z
+        const HTuple htQx = hoTruth.PoseToHomMat3d().AffineTransPoint3d(htX, htY, htZ, &htQy, &htQz);
+        HTuple htRow, htCol;  // 投影得到的观测像素坐标
+        hoCam.Project3dPoint(htQx, htQy, htQz, &htRow, &htCol);
+        REQUIRE(htRow.Length() == htX.Length());
+
+        // ---- 真库接受 ----
+        double dMaxReprojPx = -1.0;  // 选出的 Method 解出位姿后的最大重投影偏差
+        const std::string strErrChosen = solvePlanarPose(hoCam, htX, htY, htZ, htRow, htCol,
+                                                         strMethod.toLatin1().constData(), &dMaxReprojPx);
+        INFO("选出的 Method 报错：", strErrChosen, "；最大重投影偏差 ", dMaxReprojPx, " px");
+        CHECK(strErrChosen.empty());
+        CHECK(dMaxReprojPx >= 0.0);
+        CHECK(dMaxReprojPx < 0.01);  // 无噪声合成点，解对了就该几乎零偏差
+
+        // ---- 真库拒绝 ----
+        const std::string strErrOther = solvePlanarPose(hoCam, htX, htY, htZ, htRow, htCol, szOther, nullptr);
+        INFO("另一档 ", szOther, " 的结果：", strErrOther.empty() ? std::string("（没报错）") : strErrOther);
+        CHECK_FALSE(strErrOther.empty());
+    }
+
+    // 20260929 ZJH 不认识的型号按透视处理（型号合法性由求解器入口另行校验，这里只要求不乱判）
+    CHECK(CalibSolver::planarPoseMethodFor(QStringLiteral("no_such_camera")) == QLatin1String("planar_analytic"));
+    CHECK(CalibSolver::planarPoseMethodFor(QString()) == QLatin1String("planar_analytic"));
 }
 
 // ============================================================================
@@ -324,4 +434,329 @@ TEST_CASE("标定求解 ④: 失败路径给得出原因") {
         CHECK(calib.mmPerPixel() == doctest::Approx(0.0125));
         CHECK(calib.note().contains(QStringLiteral("10")));
     }
+}
+
+// ============================================================================
+// ⑤ 测量面高度补偿（板厚 / 工件高）
+// ============================================================================
+// 20260929 ZJH 讲义精读 P1 段 2。标定解出的是**板面**，生产量的是**工件被测面**，两者差「工件高 − 板厚」。
+// 分三组钉：
+//   ⑤a 纯几何：liftPlanePose 沿法线朝镜头挪、挪的量恰好是抬高量、板内坐标不动；板 z 轴朝里朝外都要对；
+//   ⑤b 拒绝路径：越过投影中心、板面平行于光轴、非法输入；超远心与物方远心各自的特殊处；
+//   ⑤c 真图接线：同一批图解两次，残差必须**一模一样**（都在板面上回算），同一对像素量出的长度
+//       必须按「投影中心到平面的距离」精确缩放——这一条同时证明了方向（朝镜头 → 变短）与幅度
+namespace {
+// 20260929 ZJH 位姿在相机系下的「板 z 轴」与「板原点」，给下面几条核几何
+struct PlaneGeom {
+    double dNx = 0.0, dNy = 0.0, dNz = 0.0;  // 板 z 轴（单位向量）
+    double dTx = 0.0, dTy = 0.0, dTz = 0.0;  // 板原点（米）
+    double signedDist() const { return dNx * dTx + dNy * dTy + dNz * dTz; }  // 投影中心到板面的有向距离（米）
+};
+
+PlaneGeom planeGeom(const QVector<double>& vecPose) {
+    // 20260929 ZJH 齐次矩阵 3×4 行优先：第 3 列是 z 轴、第 4 列是平移
+    const HTuple htMat = HPose(calibVecToTuple(vecPose)).PoseToHomMat3d().ConvertToTuple();
+    PlaneGeom g;
+    g.dNx = htMat[2].D();  g.dNy = htMat[6].D();  g.dNz = htMat[10].D();
+    g.dTx = htMat[3].D();  g.dTy = htMat[7].D();  g.dTz = htMat[11].D();
+    return g;  // 返回拆好的几何量
+}
+
+// 20260929 ZJH 拼一个 7 元位姿（米、度），与 HALCON create_pose 的缺省表示一致
+QVector<double> makePose(double dTx, double dTy, double dTz, double dRx, double dRy, double dRz) {
+    return calibTupleToVec(HPose(dTx, dTy, dTz, dRx, dRy, dRz, "Rp+T", "gba", "point").ConvertToTuple());
+}
+
+// 20260929 ZJH 一对固定像素之间量出的物理长度（mm），走精确档 pixelToWorldMm
+double measuredLengthMm(const CalibTable& calib, double dRow1, double dCol1, double dRow2, double dCol2) {
+    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;  // 两端的世界坐标（mm）
+    REQUIRE(calib.pixelToWorldMm(dRow1, dCol1, &dX1, &dY1));
+    REQUIRE(calib.pixelToWorldMm(dRow2, dCol2, &dX2, &dY2));
+    return std::hypot(dX2 - dX1, dY2 - dY1);  // 平面内的欧氏距离
+}
+}   // namespace
+
+TEST_CASE("标定求解 ⑤a: 测量面抬高沿法线朝镜头挪，板 z 轴朝里朝外都对") {
+    const QString strPersp = QStringLiteral("area_scan_division");  // 普通透视
+    QVector<double> vecOut;  // 挪好的位姿
+    QString strErr;          // 失败原因
+
+    // 20260929 ZJH ① 正对、板 z 轴朝板里（HALCON 自家板的约定，dNz = +1）：抬 5 mm → 原点 z 0.300 → 0.295
+    REQUIRE_MESSAGE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 5.0, strPersp, &vecOut, &strErr),
+                    strErr.toStdString());
+    CHECK(planeGeom(vecOut).dTz == doctest::Approx(0.295));
+
+    // 20260929 ZJH ② 翻面：绕 x 转 180°，板 z 轴朝相机（dNz = −1，编码板按码的印法可能就是这样）。
+    // 同样抬 5 mm，原点也必须到 0.295（朝镜头），而不是傻沿 +z 挪到 0.305
+    REQUIRE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 180, 0, 0), 5.0, strPersp, &vecOut, &strErr));
+    CHECK(planeGeom(vecOut).dTz == doctest::Approx(0.295));
+
+    // 20260929 ZJH ③ 倾斜 + 偏心：挪动向量恰好是「−法线 × 5 mm」（只沿法线、板内不动），有向距离恰好少 5 mm，姿态角不变
+    const QVector<double> vecTilt = makePose(0.01, -0.02, 0.3, 20, -10, 30);
+    REQUIRE(CalibSolver::liftPlanePose(vecTilt, 5.0, strPersp, &vecOut, &strErr));
+    const PlaneGeom g0 = planeGeom(vecTilt);  // 挪前
+    const PlaneGeom g1 = planeGeom(vecOut);   // 挪后
+    const double dDx = g1.dTx - g0.dTx, dDy = g1.dTy - g0.dTy, dDz = g1.dTz - g0.dTz;  // 原点的挪动向量（米）
+    CHECK(std::sqrt(dDx * dDx + dDy * dDy + dDz * dDz) == doctest::Approx(0.005));        // 挪了恰好 5 mm
+    CHECK(dDx * g0.dNx + dDy * g0.dNy + dDz * g0.dNz == doctest::Approx(-0.005));         // 全在法线上、朝镜头
+    CHECK(g1.signedDist() == doctest::Approx(g0.signedDist() - 0.005));                    // 离投影中心近了 5 mm
+    CHECK(g1.dNx == doctest::Approx(g0.dNx));  // 法线不变 = 只平移不转
+    CHECK(g1.dNy == doctest::Approx(g0.dNy));
+    CHECK(g1.dNz == doctest::Approx(g0.dNz));
+
+    // 20260929 ZJH ④ 抬高为负（被测面低于板面，如薄件放在厚板旁）：离镜头更远
+    REQUIRE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), -2.5, strPersp, &vecOut, &strErr));
+    CHECK(planeGeom(vecOut).dTz == doctest::Approx(0.3025));
+
+    // 20260929 ZJH ⑤ 不抬高：原样交回（逐元相等，不经 HALCON 规范化）
+    const QVector<double> vecSame = makePose(0.01, 0.02, 0.3, 5, 6, 7);
+    REQUIRE(CalibSolver::liftPlanePose(vecSame, 0.0, strPersp, &vecOut, &strErr));
+    CHECK(vecOut == vecSame);
+}
+
+TEST_CASE("标定求解 ⑤b: 测量面抬高的拒绝路径与各镜头族的特殊处") {
+    QVector<double> vecOut;  // 挪好的位姿
+    QString strErr;          // 失败原因
+    const QString strPersp = QStringLiteral("area_scan_division");
+
+    // 20260929 ZJH 透视：投影中心就在相机系原点，板面离它 300 mm，抬 300 mm 就穿过了——物理上不可能
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 300.0, strPersp, &vecOut, &strErr));
+    CHECK(strErr.contains(QStringLiteral("投影中心")));
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 350.0, strPersp, &vecOut, &strErr));
+    CHECK(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 299.0, strPersp, &vecOut, &strErr));  // 差一点没穿过：放行
+    // 像侧远心物方仍是透视，同一条规矩
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 300.0,
+                                           QStringLiteral("area_scan_tilt_image_side_telecentric_division"), &vecOut, &strErr));
+
+    // 20260929 ZJH 超远心：投影中心在**物方**、景物位姿 z 为负（09-29 hrun 实测：物点在 z = −0.3 才不镜像）。
+    // 朝镜头抬是离投影中心**更远**，抬多少都不越界；往下挪到穿过投影中心才拒
+    const QString strHyper = QStringLiteral("area_scan_hypercentric_division");
+    REQUIRE(CalibSolver::liftPlanePose(makePose(0, 0, -0.3, 0, 0, 0), 500.0, strHyper, &vecOut, &strErr));
+    CHECK(planeGeom(vecOut).dTz == doctest::Approx(-0.8));  // 朝镜头 = 相机系 −z 方向
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, -0.3, 0, 0, 0), -300.0, strHyper, &vecOut, &strErr));
+    CHECK(strErr.contains(QStringLiteral("投影中心")));
+
+    // 20260929 ZJH 物方远心：没有有限远的投影中心、位姿 z 平移本就解不出，不查这一条；方向照样朝镜头
+    const QString strTele = QStringLiteral("area_scan_telecentric_division");
+    REQUIRE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 1000.0, strTele, &vecOut, &strErr));
+    CHECK(planeGeom(vecOut).dTz == doctest::Approx(-0.7));
+
+    // 20260929 ZJH 板面几乎与光轴平行（绕 x 转 89°）：朝向判不稳，明确拒绝而不是猜
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 89, 0, 0), 5.0, strPersp, &vecOut, &strErr));
+    CHECK(strErr.contains(QStringLiteral("平行")));
+
+    // 20260929 ZJH 非法输入：非有限抬高、位姿长度不对、位姿含 NaN、输出为空
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), std::numeric_limits<double>::quiet_NaN(),
+                                           strPersp, &vecOut, &strErr));
+    CHECK_FALSE(CalibSolver::liftPlanePose(QVector<double>(6, 0.0), 5.0, strPersp, &vecOut, &strErr));
+    QVector<double> vecNan = makePose(0, 0, 0.3, 0, 0, 0);
+    vecNan[2] = std::numeric_limits<double>::quiet_NaN();
+    CHECK_FALSE(CalibSolver::liftPlanePose(vecNan, 5.0, strPersp, &vecOut, &strErr));
+    CHECK_FALSE(CalibSolver::liftPlanePose(makePose(0, 0, 0.3, 0, 0, 0), 5.0, strPersp, nullptr, &strErr));
+}
+
+TEST_CASE("标定求解 ⑤c: 板厚 / 工件高接进 solvePlate——残差不变、量出的长度按距离精确缩放") {
+    // 20260929 ZJH 同一批 12 张图解两次：一次就在板面上量，一次板厚 2 mm、工件高 7 mm（被测面比板面高 5 mm）
+    CalibTable calib0;  // 板面那一层
+    const CalibSolveReport rep0 = CalibSolver::solvePlate(makeInput(12), &calib0);
+    REQUIRE_MESSAGE(rep0.bOk, rep0.strError.toStdString());
+
+    CalibPlateInput inLift = makeInput(12);
+    inLift.dPlateThicknessMm = 2.0;
+    inLift.dPartHeightMm = 7.0;
+    CalibTable calibLift;  // 测量面那一层
+    const CalibSolveReport repLift = CalibSolver::solvePlate(inLift, &calibLift);
+    REQUIRE_MESSAGE(repLift.bOk, repLift.strError.toStdString());
+
+    // 20260929 ZJH 抬高只动世界平面、不动相机：内参逐元一致
+    REQUIRE(calibLift.plate().vecCamPar.size() == calib0.plate().vecCamPar.size());
+    // 20260929 ZJH 逐槽比内参
+    for (int i = 0; i < calib0.plate().vecCamPar.size(); ++i) {
+        CHECK(calibLift.plate().vecCamPar[i] == doctest::Approx(calib0.plate().vecCamPar[i]));
+    }
+    // 20260929 ZJH 残差都在板面上回算，必须一样；若误用抬高后的平面去比，视差会被算成标定误差、RMS 明显变大
+    CHECK(repLift.residual.nCount == rep0.residual.nCount);
+    CHECK(repLift.residual.dRmsMm == doctest::Approx(rep0.residual.dRmsMm));
+    CHECK(repLift.residual.dRmsPx == doctest::Approx(rep0.residual.dRmsPx));
+    CHECK(calibLift.residual().dRmsMm == doctest::Approx(rep0.residual.dRmsMm));  // 落进表里的也是这一份
+
+    // 20260929 ZJH 同一对像素（图心左右各 200 px）量出的长度：视线过投影中心，两平面平行，
+    // 交点对投影中心做位似，比例恰好是两平面到投影中心的距离之比 (s − 5 mm) / s
+    const double dCy = calib0.plate().nImageHeight * 0.5, dCx = calib0.plate().nImageWidth * 0.5;  // 图心
+    const double dLen0 = measuredLengthMm(calib0, dCy, dCx - 200.0, dCy, dCx + 200.0);        // 板面上量
+    const double dLenLift = measuredLengthMm(calibLift, dCy, dCx - 200.0, dCy, dCx + 200.0);  // 被测面上量
+    const double dDist0 = std::fabs(planeGeom(calib0.plate().vecPose).signedDist());          // 板面到投影中心（米）
+    INFO("板面距投影中心 ", dDist0 * 1000.0, " mm；板面量 ", dLen0, " mm，被测面量 ", dLenLift, " mm");
+    CHECK(dLenLift < dLen0);  // 被测面更近 → 同样像素对应更少毫米（方向对）
+    CHECK(dLenLift / dLen0 == doctest::Approx((dDist0 - 0.005) / dDist0).epsilon(1e-6));  // 幅度对
+    CHECK(std::fabs(planeGeom(calibLift.plate().vecPose).signedDist()) == doctest::Approx(dDist0 - 0.005));
+
+    // 20260929 ZJH 备注照记：半年后回看要知道当时按多厚的板、多高的件算的
+    CHECK(calibLift.note().contains(QStringLiteral("测量面比板面高 5 mm")));
+    CHECK_FALSE(calib0.note().contains(QStringLiteral("测量面")));  // 都没填 = 备注与旧版一致
+
+    // 20260929 ZJH 填错的输入在入口就挡，而且不碰输出表（表里仍是调用前的那份）
+    CalibPlateInput inBad = makeInput(3);
+    inBad.dPlateThicknessMm = -1.0;
+    const CalibSolveReport repBad = CalibSolver::solvePlate(inBad, &calibLift);
+    CHECK_FALSE(repBad.bOk);
+    CHECK(repBad.strError.contains(QStringLiteral("板厚")));
+    CHECK(calibLift.note().contains(QStringLiteral("测量面比板面高 5 mm")));  // 原表没被动过
+    // 20260929 ZJH 抬过投影中心：解完标定才知道距离，照样拒、照样不碰输出表
+    CalibPlateInput inFar = makeInput(12);
+    inFar.dPartHeightMm = 5000.0;
+    const CalibSolveReport repFar = CalibSolver::solvePlate(inFar, &calibLift);
+    CHECK_FALSE(repFar.bOk);
+    CHECK(repFar.strError.contains(QStringLiteral("投影中心")));
+    CHECK(calibLift.note().contains(QStringLiteral("测量面比板面高 5 mm")));
+}
+
+// ============================================================================
+// ⑥ 20260929 ZJH 讲义精读 P1 段 4：失败原因说人话 + 按板型放宽一次重试
+// ============================================================================
+// 原来 find_calib_object 失败只记序号、HALCON 原文直接丢掉；最终的 catch 只转贴英文原文。
+// 这一组钉：错误码对照表的码都是 SDK 里真有的；没检出的图带着原因；「默认找不到、放宽平滑能找到」的图
+// 真的被救回并记下来。放宽的依据是 09-29 hrun 退化实测（见 CalibSolver.cpp findRetryFor 的注释）
+namespace {
+// 20260929 ZJH 单独找一次板：只为判断「这张图在某组参数下找不找得到」，不参与标定
+bool canFindPlate(const HImage& hoImage, const QString& strDescr, const char* szParam, double dValue) {
+    try {
+        HCalibData cd;
+        cd.CreateCalibData("calibration_object", 1, 1);
+        Hlong nW = 0, nH = 0;  // 图宽高，拼起始内参用
+        hoImage.GetImageSize(&nW, &nH);
+        CalibCameraSetup setup;  // 起始值只影响位姿初值，找板本身不敏感
+        cd.SetCalibDataCamParam(HTuple(0), HTuple(),
+                                HCamPar(calibMakeCamParTuple(setup.strCameraType, CalibSolver::startCamPar(setup, static_cast<int>(nW), static_cast<int>(nH)))));   // 20260929 ZJH 接口按 int 收图宽高
+        cd.SetCalibDataCalibObject(0, HTuple(quartz::abi::expandEnv(strDescr).toUtf8().constData()));
+        // 20260929 ZJH szParam 为空 = 默认参数
+        if (szParam) cd.FindCalibObject(hoImage, 0, 0, 0, HTuple(szParam), HTuple(dValue));
+        else cd.FindCalibObject(hoImage, 0, 0, 0, HTuple(), HTuple());
+        return true;  // 找到
+    } catch (HException&) {
+        return false;  // 没找到
+    }
+}
+
+// 20260929 ZJH 在几档噪声里找一张「默认找不到、放宽后找得到」的图。噪声用固定种子，结果可复现；
+// 找不到就说明放宽重试对这种板已经没有实测收益了——那时该删重试而不是改用例
+bool makeRescuableNoisyImage(const HImage& hoSrc, const QString& strDescr, const char* szParam, double dValue,
+                             const QVector<double>& vecAmps, HImage* pOut, double* pdAmp) {
+    // 20260929 ZJH 由弱到强逐档试
+    for (double dAmp : vecAmps) {
+        HSystem::SetSystem(HTuple("seed_rand"), HTuple(static_cast<Hlong>(42)));  // 固定种子（整数型）：同一档噪声每次一样
+        const HImage hoNoisy = hoSrc.AddNoiseWhite(dAmp);
+        if (!canFindPlate(hoNoisy, strDescr, nullptr, 0.0) && canFindPlate(hoNoisy, strDescr, szParam, dValue)) {
+            *pOut = hoNoisy;
+            *pdAmp = dAmp;
+            return true;  // 找到一张可救的
+        }
+    }
+    return false;  // 这几档里没有
+}
+}   // namespace
+
+TEST_CASE("标定求解 ⑥a: HALCON 标定错误码有中文对照，码都是 SDK 里真有的") {
+    // 20260929 ZJH 几个现场最常见的码，中文里要有能指导动作的关键词
+    CHECK(CalibSolver::halconErrorHint(8404).contains(QStringLiteral("对比度")));
+    CHECK(CalibSolver::halconErrorHint(8399).contains(QStringLiteral("定位图案")));
+    CHECK(CalibSolver::halconErrorHint(8440).contains(QStringLiteral("收敛")));
+    CHECK(CalibSolver::halconErrorHint(8432).contains(QStringLiteral("完整")));
+    CHECK(CalibSolver::halconErrorHint(8430).contains(QStringLiteral("20 px")));
+    // 20260929 ZJH 不认识的码：提示为空，整句退回原码 + 原文
+    CHECK(CalibSolver::halconErrorHint(1234).isEmpty());
+    CHECK(CalibSolver::describeHalconError(1234, QStringLiteral("foo")) == QStringLiteral("HALCON #1234：foo"));
+    CHECK(CalibSolver::describeHalconError(8404, QStringLiteral("x")).contains(QStringLiteral("（HALCON #8404）")));
+
+    // 20260929 ZJH 对照表里每个码都必须在本机 SDK 的 HErrorDef.h 里真有定义——防手抖把 8404 写成 8044
+    QFile file(quartz::abi::expandEnv(QStringLiteral("${HALCONROOT}/include/HErrorDef.h")));
+    REQUIRE_MESSAGE(file.open(QIODevice::ReadOnly), "读不到 HErrorDef.h");
+    const QString strHeader = QString::fromLatin1(file.readAll());
+    QSet<int> setDefined;  // 头文件里定义过的错误码
+    const QRegularExpression re(QStringLiteral("#define\\s+H_ERR_\\w+\\s+(\\d+)"));
+    // 20260929 ZJH 逐条收集
+    for (auto it = re.globalMatch(strHeader); it.hasNext();) setDefined.insert(it.next().captured(1).toInt());
+    REQUIRE(setDefined.contains(8404));  // 解析本身没问题
+    int nMapped = 0;  // 对照表收了几个码
+    // 20260929 ZJH 扫 8000–8999，凡是给了中文的码都要查得到
+    for (int nCode = 8000; nCode < 9000; ++nCode) {
+        if (CalibSolver::halconErrorHint(nCode).isEmpty()) continue;
+        ++nMapped;
+        INFO("对照表里的码 ", nCode);
+        CHECK(setDefined.contains(nCode));
+    }
+    CHECK(nMapped >= 20);
+}
+
+TEST_CASE("标定求解 ⑥b: 没检出板的图带着原因；默认找不到、放宽平滑能找到的图被救回并记下") {
+    const QString strRect = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+    // ---- 没检出：第 6 张换成一张灰度恒为 128 的空图 ----
+    CalibPlateInput inBlank = makeInput(12);
+    inBlank.vecImages[5] = inBlank.vecImages[5].ScaleImage(0.0, 128.0);
+    CalibTable calibBlank;
+    const CalibSolveReport repBlank = CalibSolver::solvePlate(inBlank, &calibBlank);
+    REQUIRE_MESSAGE(repBlank.bOk, repBlank.strError.toStdString());
+    REQUIRE(repBlank.vecFailedImages.size() == 1);
+    CHECK(repBlank.vecFailedImages[0] == 5);
+    REQUIRE(repBlank.lstFailedReasons.size() == repBlank.vecFailedImages.size());  // 一一对应
+    INFO("空图的原因：", repBlank.lstFailedReasons[0].toStdString());
+    CHECK(repBlank.lstFailedReasons[0].startsWith(QStringLiteral("第 6 张：")));
+    CHECK(repBlank.lstFailedReasons[0].contains(QStringLiteral("HALCON #")));
+    CHECK(repBlank.lstRetriedNotes.isEmpty());  // 空图重试也救不回，不该记成「救回」
+
+    // ---- 救回（矩形点阵，alpha=0.5）：第 4 张换成一张「默认找不到、alpha=0.5 能找到」的噪声图 ----
+    CalibPlateInput inNoisy = makeInput(12);
+    HImage hoRescue;
+    double dAmp = 0.0;  // 用上的噪声幅度
+    REQUIRE_MESSAGE(makeRescuableNoisyImage(inNoisy.vecImages[1], strRect, "alpha", 0.5,
+                                            {70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0}, &hoRescue, &dAmp),
+                    "几档噪声里没有一张是 alpha=0.5 救得回的——重试对矩形板已没有实测收益，该删重试");
+    inNoisy.vecImages[3] = hoRescue;
+    CalibTable calibNoisy;
+    const CalibSolveReport repNoisy = CalibSolver::solvePlate(inNoisy, &calibNoisy);
+    REQUIRE_MESSAGE(repNoisy.bOk, repNoisy.strError.toStdString());
+    INFO("噪声幅度 ", dAmp, "；重试记录：", repNoisy.lstRetriedNotes.join(QStringLiteral(" | ")).toStdString());
+    CHECK(repNoisy.nUsedPoses == 12);
+    CHECK(repNoisy.vecFailedImages.isEmpty());
+    REQUIRE(repNoisy.lstRetriedNotes.size() == 1);
+    CHECK(repNoisy.lstRetriedNotes[0].startsWith(QStringLiteral("第 4 张：")));
+    CHECK(repNoisy.lstRetriedNotes[0].contains(QStringLiteral("alpha=0.5")));
+}
+
+TEST_CASE("标定求解 ⑥c: 六边形点阵板放宽的是 sigma（矩形板的 alpha 对它不起作用）") {
+    const QString strHex = QStringLiteral("${HALCONROOT}/calib/calplate_160mm.cpd");
+    // 20260929 ZJH MVTec 采图示范图 8 张（1024×768），相机起始值抄自例程 check_calib_image_quality.hdev
+    CalibPlateInput in;
+    in.strPlateDescr = strHex;
+    const QString strDir = quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib/check_calib_image_quality"));
+    // 20260929 ZJH 逐张读
+    for (int i = 1; i <= 8; ++i) {
+        const QString strPath = strDir + QStringLiteral("/check_calib_image_quality_%1.png").arg(i, 2, 10, QLatin1Char('0'));
+        REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
+        HImage hoImage;
+        hoImage.ReadImage(strPath.toUtf8().constData());
+        in.vecImages.push_back(hoImage);
+    }
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 12.0;
+    in.setup.dPixelSizeUm = 3.7;
+    // 20260929 ZJH 第 7 张换成「默认找不到、sigma=1.5 能找到」的噪声图（hrun 实测幅度 34 附近有这种情形）
+    HImage hoRescue;
+    double dAmp = 0.0;  // 用上的噪声幅度
+    REQUIRE_MESSAGE(makeRescuableNoisyImage(in.vecImages[6], strHex, "sigma", 1.5,
+                                            {20.0, 25.0, 30.0, 34.0, 40.0, 45.0, 50.0}, &hoRescue, &dAmp),
+                    "几档噪声里没有一张是 sigma=1.5 救得回的——重试对六边形板已没有实测收益，该删重试");
+    // 20260929 ZJH 同一张图换矩形板的 alpha=0.5 救不回：HALCON 把 alpha 传给六边形板**不报错、也不起作用**
+    //（09-29 实测：原图上带 alpha 照样找得到，噪声图上带 alpha 照样找不到）——所以重试参数必须按板型选，
+    // 选错了不会有任何报错提醒你
+    CHECK(canFindPlate(in.vecImages[6], strHex, "alpha", 0.5));   // 不报错
+    CHECK_FALSE(canFindPlate(hoRescue, strHex, "alpha", 0.5));    // 也不起作用
+    in.vecImages[6] = hoRescue;
+    CalibTable calib;
+    const CalibSolveReport rep = CalibSolver::solvePlate(in, &calib);
+    REQUIRE_MESSAGE(rep.bOk, rep.strError.toStdString());
+    INFO("噪声幅度 ", dAmp, "；重试记录：", rep.lstRetriedNotes.join(QStringLiteral(" | ")).toStdString());
+    REQUIRE(rep.lstRetriedNotes.size() == 1);
+    CHECK(rep.lstRetriedNotes[0].startsWith(QStringLiteral("第 7 张：")));
+    CHECK(rep.lstRetriedNotes[0].contains(QStringLiteral("sigma=1.5")));
 }

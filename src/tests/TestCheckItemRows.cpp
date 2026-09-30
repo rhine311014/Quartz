@@ -35,8 +35,8 @@ TEST_CASE("NaN 是缺值：值显示破折号、状态 Missing、判定 NG") {
 
 TEST_CASE("NaN 值即使算子误报 bOk=true 仍强制判 NG（GeoCalcTool/OcrTool 依赖的交叉验证不变量）") {
     // 20260907 ZJH T5 终审 m5（D9a）：上面那条"NaN 是缺值"用例传的是 bOk=false，即使没有 "!bMissing" 这一半
-    // （只看 !bOk）也会走到 NG，钉不住 checkItemRows() 真正的安全网。GeoCalcTool.cpp:199-209（intersect 求交点
-    // 用 dValue=1.0 而不是恒 NaN，注释原话就是为了不撞上这条规则）与 OcrTool.cpp:211-215（charCount==0 时干脆
+    // （只看 !bOk）也会走到 NG，钉不住 checkItemRows() 真正的安全网。GeoCalcTool::run 的 intersect 分支（求交点
+    // 用 dValue=1.0 而不是恒 NaN，注释原话就是为了不撞上这条规则）与 OcrTool::run 的 Ruling 35 那段（charCount==0 时干脆
     // 不发置信度这一项，而不是发一条 dValue=NaN、bOk=true 的）两处都明确点名依赖
     // "strVerdict=(bOk && !bMissing)?OK:NG" 这条交叉验证：算子哪怕自己误判成 bOk=true，只要 dValue 是 NaN，
     // 面板也必须画红——这条防线专防"上游漏判"，必须由 bOk=true 的这组输入才能真正验证到

@@ -2,6 +2,7 @@
 #include "FlowEngine.h"
 #include "FrameQueue.h"
 #include "LatencyHistogram.h"   // 20260913 ZJH HC1-T3：m_latency 的完整类型（按值做成员，必须完整）
+#include "MeanAccumulator.h"    // 20260929 ZJH 规范审查 P0-3：m_meanUs 的完整类型
 #include "LogThrottle.h"   // 20260905 ZJH S2-b Task 3：m_timeoutThrottle 的完整类型；虽然 FlowEngine.h 已经间接带进来，
                            // 但本类直接用它做成员，显式包含不依赖别的头文件的传递细节
 #include "RunRecord.h"
@@ -153,6 +154,8 @@ private:
     // 它自己不带锁（见 LatencyHistogram 类注释），正是为了塞进这段已有的临界区而不多付一次原子操作。
     // 6.9 KB 常驻，运行期零分配——工位线程上不能有任何一次堆分配
     foundation::LatencyHistogram               m_latency;
+    // 20260929 ZJH 规范审查 P0-3：nAvgUs 的来源，受 m_mutex 保护（与 m_latency 同一段临界区里写）
+    foundation::MeanAccumulator                m_meanUs;
 };
 
 }

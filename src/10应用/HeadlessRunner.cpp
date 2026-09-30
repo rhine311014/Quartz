@@ -5,9 +5,11 @@
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，无头模式也要能跑真机（Task 8）
 #include "Clock.h"
 #include "CrashGuard.h"
+#include "ExceptionText.h"      // 20260929 ZJH 规范审查 P0-6：注入崩溃守卫的异常描述（认得 HALCON）
 #include "Foundation.h"
 #include "HalconEngine.h"
 #include "Logger.h"
+#include "MeanAccumulator.h"    // 20260929 ZJH 规范审查 P0-3：每节点平均耗时
 #include "Paths.h"
 #include "PluginHost.h"
 #include "SoakVerdict.h"        // 20260905 ZJH S2-b Task 5：soak 分支的六条判据纯函数
@@ -53,7 +55,8 @@ struct Tally {
     QMutex         mutex;
     quint64        nRecords = 0;
     const quint64  nTarget;
-    std::map<QString, std::map<QString, std::pair<quint64, qint64>>> mapNode;   // 工位 → 节点 → (次数, 平均 us)
+    // 20260929 ZJH 规范审查 P0-3：值由 (次数, 整数增量均值) 改成 MeanAccumulator
+    std::map<QString, std::map<QString, foundation::MeanAccumulator>> mapNode;   // 工位 → 节点 → 耗时累加器（us）
     std::map<QString, std::map<QString, quint64>> mapNodeNotOk;
     // 20260928 ZJH ④ 条件跳过：每个节点「不适用」（条件没放行）的件数。停用不算——那是配置状态，每件都跳，数它只是噪声
     // 20260928 ZJH ⑤b R6：「没有可测」（逐个检测的源这一件一个都没有）也随件变，一并数；判据与记录库 skips 列共用 skipIsPerPart
@@ -63,15 +66,14 @@ struct Tally {
         if (nRecords >= nTarget) return;   // 20260903 ZJH 已封顶：这条记录不计数，避免 records 超过 target
         ++nRecords;
         for (const NodeReport& nr : rec.report.nodes) {
-            auto& [nCount, nAvg] = mapNode[rec.strStation][nr.strName];   // 先占一格：一直跳过的节点也要有一行
+            foundation::MeanAccumulator& accUs = mapNode[rec.strStation][nr.strName];   // 先占一格：一直跳过的节点也要有一行
             // 20260928 ZJH ④：跳过的不进平均耗时——它的 0 us 会把均值拉低（抽样 / 分支跳过时尤其明显）
             if (nr.status == abi::ToolStatus::Skipped) {
                 if (skipIsPerPart(nr.skipReason)) ++mapNodeSkipped[rec.strStation][nr.strName];   // 20260928 ZJH ⑤b：不适用 + 没有可测
                 continue;
             }
-            ++nCount;
-            nAvg = nAvg + (nr.nUs - nAvg) / static_cast<qint64>(nCount);
-            // 20260923 ZJH **Skipped 不算 notOk**，口径与 DisplayPack.cpp:23 对齐
+            accUs.add(nr.nUs);   // 20260929 ZJH 规范审查 P0-3：原来这里手写整数增量均值
+            // 20260923 ZJH **Skipped 不算 notOk**，口径与 buildDisplayPack（DisplayPack.cpp）对齐
             //（那里原话就是 `Ok || Skipped` 算通过）。停用一个节点是**用户的处置，不是故障**。
             // 原来写的是 `!= Ok` 一刀切，后果是：用户方案里那 6 个已停用的节点每帧都被记一次 notOk，
             // 于是这个数字对"有没有节点在真失败"完全失去指示作用——
@@ -94,6 +96,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     crashCfg.strCrashDir = Paths::logs() + QStringLiteral("/crash");
     crashCfg.contextProvider = [] { return QStringLiteral("headless"); };
     if (!CrashGuard::install(crashCfg, &strErr)) out << "crashguard: " << strErr << "\n";
+    CrashGuard::setExceptionDescriber(&describeException);   // 20260929 ZJH 规范审查 P0-6：遗言认得 HALCON 异常（同 main.cpp）
     const QString strAbiDiff = abi::fingerprintDiff(abi::makeFingerprint("host", versionString()), abi::abiSelfFingerprint());
     if (!strAbiDiff.isEmpty()) { out << "abi fingerprint mismatch: " << strAbiDiff << "\n"; out.flush(); return 5; }
 
@@ -259,10 +262,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 << " pushed=" << qs.nPushed << " popped=" << qs.nPopped
                 << " dropped=" << qs.nDropped << " expired=" << qs.nExpired << " peak=" << qs.nPeak << "\n";
             QMutexLocker locker(&tally.mutex);
-            for (const auto& [strNode, pairStat] : tally.mapNode[strStation]) {
+            for (const auto& [strNode, accUs] : tally.mapNode[strStation]) {
                 // 20260928 ZJH ④：行尾加 skipped=（不适用的件数；⑤b 起连「没有可测」一起数）。scripts/check_node_health.ps1 的正则同步改过，
                 // 而且一行都解析不到时判 FAIL（原来会落到 PASS——行格式一变闸门就静默失效）
-                out << "node " << strStation << "/" << strNode << " avgUs=" << pairStat.second << " notOk=" << tally.mapNodeNotOk[strStation][strNode]
+                out << "node " << strStation << "/" << strNode << " avgUs=" << accUs.mean() << " notOk=" << tally.mapNodeNotOk[strStation][strNode]
                     << " skipped=" << tally.mapNodeSkipped[strStation][strNode] << "\n";
             }
         }

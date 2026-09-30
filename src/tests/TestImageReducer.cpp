@@ -18,7 +18,8 @@ namespace {
 // 纯色图看不出插值是否真的做了，渐变能
 HImage makeRamp(int nW, int nH) {
     HImage hoImg;
-    hoImg.GenImageGrayRamp(0.0, 255.0 / (nW > 1 ? nW - 1 : 1), 0.0, 0.0, 0.0, nW, nH);
+    // 20260929 ZJH 规范审查 P1-1：参考点行列（第 4、5 个参数）在这个重载里是 Hlong，传整数 0，不传 0.0
+    hoImg.GenImageGrayRamp(0.0, 255.0 / (nW > 1 ? nW - 1 : 1), 0.0, 0, 0, nW, nH);
     return hoImg;
 }
 

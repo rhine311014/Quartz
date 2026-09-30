@@ -96,7 +96,7 @@ bool isAsciiDigit(QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9
 bool splitRef(const QString& strInner, QString* pNode, QString* pField, QString* pErr) {
     const QString s = strInner.trimmed();
     if (s.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Expr", "引用是空的：要写成 {节点.字段}"); return false; }
-    const int nDot = s.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nDot = s.lastIndexOf(QLatin1Char('.'));   // 20260930 ZJH 合 main：与 QString 下标同型
     if (nDot < 0) { if (pErr) *pErr = QCoreApplication::translate("Expr", "引用要写成 {节点.字段}：「%1」里没有点").arg(s); return false; }
     const QString strNode = s.left(nDot).trimmed();
     const QString strField = s.mid(nDot + 1).trimmed();

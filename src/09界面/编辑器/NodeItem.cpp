@@ -248,7 +248,7 @@ void NodeItem::clearBrief() {
     rebuildTextCache();
 }
 
-void NodeItem::setEnabled(bool bEnabled) {
+void NodeItem::setNodeEnabled(bool bEnabled) {   // 20260929 ZJH 规范审查 P0-7：原名 setEnabled（遮蔽 QGraphicsItem 的非虚同名函数）
     // 20260918 ZJH 用户 09-18 节点勾选：只改外观。体内第一行在停用时写「已停用」——它比边框颜色更直白，
     // 而边框此刻仍是上一轮的运行态（那是事实：这个节点上一次确实跑出过那个结果），两者不冲突
     if (m_bEnabled == bEnabled) return;   // 值没变不白重排一次版（rebuildScene 会把全部节点过一遍）

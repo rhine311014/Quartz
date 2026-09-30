@@ -157,7 +157,7 @@ QVector<CameraInfo> HalconAcqCamera::enumerate() {
             // 其余原样。真机接口装好后按 hAcqGenICamTL.html 核一遍写法
             QString strDevice = strEntry, strModel = strEntry;
             for (const QString& strPart : strEntry.split(QLatin1Char('|'))) {
-                const int nColon = strPart.indexOf(QLatin1Char(':'));
+                const qsizetype nColon = strPart.indexOf(QLatin1Char(':'));   // 20260930 ZJH 合 main：与 QString 下标同型
                 if (nColon <= 0) continue;
                 const QString strKey = strPart.left(nColon).trimmed();
                 const QString strVal = strPart.mid(nColon + 1).trimmed();

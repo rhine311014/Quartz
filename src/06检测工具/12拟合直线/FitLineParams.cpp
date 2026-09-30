@@ -40,12 +40,12 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         // 全仓库既有哨兵参数（BlobParams.areaMax、FindCircleParams.diameterMax、CaliperParams、GrayParams）
         // varDefault 与 varMax 无一例外相等；这里若像修复轮 1 那样把 varMax 写成"物理合理上界"90，会撞
         // ParamSet::validate() 的两级钳制暗坑：FlowEngine::instantiate() 第一次 validate() 时键缺省，
-        // 原样填入未裁剪的 1e9（ParamSet.cpp:21 缺省分支）；紧接着 applyParams()→fromSet() 内部第二次
+        // 原样填入未裁剪的 1e9（ParamSet::validate 的缺省分支）；紧接着 applyParams()→fromSet() 内部第二次
         // validate() 时键已存在，落进 Double 钳制分支，1e9>varMax 就被静默钳成 90——FlowEngine.applyParams()
         // 热更新路径同构地重复一次。判定结果不受影响（angularDiffDeg 值域本就是 [0,90]，dDiff<=90 恒真，
         // 与"不限"效果等价），但两个真实副作用：① item.dMax 存的是 90 而非 1e9，CheckItem::unlimited(90)
         // 返回 false，界面会把「不限」显示成一个看似真实存在的具体限值 90.000；② 持久化快照与运行期生效值
-        // 不一致（save 出去的应是生效值，FlowEngine.cpp:114 的设计承诺）。varMax 放宽到 1e9 后这两条都不
+        // 不一致（save 出去的应是生效值，FlowEngine::applyParams 里的设计承诺）。varMax 放宽到 1e9 后这两条都不
         // 会发生，且不影响任何判定——见 TestFitLine.cpp 里模拟两级 validate 级联的回归用例
         // 20260922 ZJH **输出幅值曲线**（用户 09-22：「找线工具要像康耐视基恩士一样显示找线的曲线图」）。
         // 与卡尺的同名开关逐字同一个键名与语义（CaliperParams.cpp 那一处是样板）——

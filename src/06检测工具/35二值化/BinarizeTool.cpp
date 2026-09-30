@@ -110,7 +110,7 @@ abi::ToolStatus BinarizeTool::run(abi::ToolContext& ctx) {
     } catch (HalconCpp::HException& e) {
         // 20260918 ZJH 算子契约：绝不抛。HALCON 的报文原样带出去——它常常已经说清了原因
         // （核比图还大、图是 real 型之类），比我们再包一句"二值化失败"有用
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

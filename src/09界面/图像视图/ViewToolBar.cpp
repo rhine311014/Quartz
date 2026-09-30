@@ -95,12 +95,14 @@ void ViewToolBar::attach(GlImageView* pView) {
     m_pBtnMeasure->setChecked(m_pView->measureMode());
 
     connect(m_pView, &GlImageView::mousePositionChanged, this,
-            [this](double dRow, double dCol, int nGray, const QString& strPixel) {
+            [this](double dRow, double dCol, bool bOnImage, const QString& strPixel) {
                 // 20260913 ZJH 行列都按图像坐标报，保留一位小数（亚像素）；灰度报层 0 的原始值。
                 // nGray < 0 = 鼠标在图外，这时把坐标段清空而不是显示一个图外的坐标
-                m_strPos = (nGray < 0)
-                    ? QString()
-                    : tr("行 %1  列 %2  值 %3").arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(strPixel);
+                // 20260929 ZJH 16 位显示：改看 bOnImage——拿 nGray < 0 判图外，会把 int2 / real 图上真实为负的像素当成图外；
+                // 值是原图真值（16 位图报 16 位的数），不是画面上拉伸后的灰度
+                m_strPos = bOnImage
+                    ? tr("行 %1  列 %2  值 %3").arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(strPixel)
+                    : QString();
                 updateReadout();
             });
     connect(m_pView, &GlImageView::zoomChanged, this, [this](double dRatio) {

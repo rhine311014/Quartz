@@ -80,7 +80,7 @@ void VerdictBlock::paintEvent(QPaintEvent*) {
         ? tr("已停止")
         : (m_nPartNo == 0 ? tr("件号 — · 耗时 %1 ms").arg(m_nCycleUs / 1000)
                           : tr("件号 %1 · 耗时 %2 ms").arg(m_nPartNo).arg(m_nCycleUs / 1000));
-    // 20260907 ZJH T5 终审 I2：小字（件号/耗时）与大字同一条理由（:63-68 裁定 6 那段注释）——彩色底之上
+    // 20260907 ZJH T5 终审 I2：小字（件号/耗时）与大字同一条理由（上面大字颜色那段「裁定 6」注释）——彩色底之上
     // colorText 对比度不够，NG 时件号恰恰是最需要读到的追溯数据，不能因为它只是"小字"就不修。bColoredBg
     // 复用上面已经算好的同一个布尔，两处判据必须是同一条，不能各自重算出可能不一致的结果
     QColor colorSmall = bColoredBg ? t.colorOnAccent : t.colorText;

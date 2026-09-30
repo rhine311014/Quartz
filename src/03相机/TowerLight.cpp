@@ -38,7 +38,7 @@ void TowerLight::setRunning(bool bRunning) {
 
 void TowerLight::setAlarm(const QString& strSource, bool bOn) {
     QMutexLocker lock(&m_mutex);
-    const int nBefore = m_setAlarms.size();
+    const qsizetype nBefore = m_setAlarms.size();   // 20260930 ZJH 合 main：与 QSet::size 同型
     if (bOn) m_setAlarms.insert(strSource);
     else m_setAlarms.remove(strSource);
     if (m_setAlarms.size() != nBefore) applyLocked();   // 来源集合没变就不重写（重复报同一件事不闪灯）

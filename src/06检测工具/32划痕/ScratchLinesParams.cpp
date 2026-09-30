@@ -58,6 +58,12 @@ const QVector<abi::ParamSpec>& ScratchLinesParams::specs() {
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
         abi::ParamSpec mo = spec("maxOverlay", "叠加上限", T::Expert, "显示", P::Int, 100);
         mo.varMin = 0; mo.varMax = 500; v.push_back(mo);
+        // 20260929 ZJH 讲义精读 P2：lines_gauss 的单帧上限（set_operator_timeout，文档写明它支持取消式超时）。
+        // 与形状匹配 / 灰度匹配同键同口径：0 = 自动（10 秒兜底）
+        abi::ParamSpec tmo = spec("timeoutMs", "单帧提线上限", T::Hidden, "提线", P::Int, 0);
+        tmo.varMin = 0; tmo.varMax = 60000; tmo.strSuffix = QStringLiteral("ms");
+        tmo.strTip = QStringLiteral("毫秒；0 = 自动（10 秒兜底）。超时按「没扫完」判 NG，绝不无限期等待");
+        v.push_back(tmo);
 
         auto judge = [](const char* szKey, const char* szLabel, const char* szUnit, const char* szTip) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, 1e9);
@@ -109,6 +115,7 @@ bool ScratchLinesParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_bCompleteJunctions = c.value(QStringLiteral("completeJunctions")).toBool();
     m_dMinLength = dMinLen; m_dMaxLength = dMaxLen;
     m_nMaxOverlay = c.value(QStringLiteral("maxOverlay")).toInt();
+    m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();   // 20260929 ZJH 旧配方没有这个键时 validate 补缺省 0
     m_dCountMax = c.value(QStringLiteral("countMax")).toDouble();
     m_dLengthMax = c.value(QStringLiteral("lengthMax")).toDouble();
     m_dTotalLengthMax = c.value(QStringLiteral("totalLengthMax")).toDouble();
@@ -132,6 +139,7 @@ void ScratchLinesParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("minLength"), m_dMinLength);
     o.insert(QStringLiteral("maxLength"), m_dMaxLength);
     o.insert(QStringLiteral("maxOverlay"), m_nMaxOverlay);
+    o.insert(QStringLiteral("timeoutMs"), m_nTimeoutMs);   // 20260929 ZJH
     o.insert(QStringLiteral("countMax"), m_dCountMax);
     o.insert(QStringLiteral("lengthMax"), m_dLengthMax);
     o.insert(QStringLiteral("totalLengthMax"), m_dTotalLengthMax);

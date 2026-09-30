@@ -5,6 +5,7 @@
 #include "PermGuard.h"
 #include "UserStore.h"
 #include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 using namespace quartz::ui;
 
@@ -16,6 +17,28 @@ TEST_CASE("Capability: 设备设置（M9 C4）") {
     CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("设备设置"));
     CHECK(allCapabilities().contains(Capability::EditDevice));
 }
+
+namespace {
+// 20260929 ZJH 规范审查 P0-1 用例的两个小工具：原样写 / 原样读一个文件（模拟断电截断、磁盘坏块、手工改坏）
+void writeRaw(const QString& strPath, const QByteArray& baBytes) {
+    QFile f(strPath);                                   // 目标文件
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    REQUIRE(f.write(baBytes) == baBytes.size());        // 写全了才算造好了现场
+}
+QByteArray readRaw(const QString& strPath) {
+    QFile f(strPath);                                   // 被读的文件
+    if (!f.open(QIODevice::ReadOnly)) return QByteArray("<打不开>");
+    return f.readAll();                                 // 整份内容，用来比「有没有被动过」
+}
+// 20260929 ZJH 造一份「管理员口令已改过」的用户表并落盘（主文件 + 备份）——恢复类用例的起点
+void saveChangedTable(const QString& strPath) {
+    UserStore store;
+    store.ensureDefaults();
+    QString strErr;
+    REQUIRE(store.setPassword(QStringLiteral("admin"), QStringLiteral("s3cret"), &strErr));
+    REQUIRE(store.save(strPath, &strErr));
+}
+}   // namespace
 
 TEST_CASE("Capability: 角色到能力的映射表") {
     CHECK(roleHas(Role::Operator, Capability::SwitchRecipe));
@@ -76,6 +99,123 @@ TEST_CASE("UserStore: PBKDF2、缺省账户、验证、规则、存读往返") {
     UserStore none;
     CHECK(none.load(QDir(tmp.path()).filePath(QStringLiteral("nope.json")), &strErr));   // 不存在 = 空表
     CHECK(none.users().isEmpty());
+}
+
+// 20260929 ZJH 规范审查 P0-1（安全）：原来组合根「读失败 → 表空 → 建 admin/admin 并写回」，而 save 又是先截断再写、
+// 不查结果——写到一半断电 / 磁盘满，下次启动全部账户就被重置成公开口令。用户 09-29 裁定：读坏先退备份，
+// 两份都坏只剩操作员、不自动建缺省账户、不动坏文件；只有两份都不存在（首次上线）才建缺省
+TEST_CASE("UserStore 规范审查 P0-1: 主文件读坏且没有备份——不许冒出 admin/admin，坏文件原样留着") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));
+    const QByteArray baBroken("{\"users\": [ {\"name\": \"admin\", \"role\": \"adm");   // 断电截断在半截
+    writeRaw(strPath, baBroken);
+    UserStore store;
+    QString strDetail;
+    CHECK(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::Corrupt);
+    CHECK(store.users().isEmpty());
+    Role role = Role::Operator;
+    CHECK_FALSE(store.verify(QStringLiteral("admin"), QStringLiteral("admin"), &role));
+    CHECK(readRaw(strPath) == baBroken);                  // 证据不许被缺省表盖掉
+    CHECK_FALSE(QFile::exists(UserStore::backupPathOf(strPath)));
+    CHECK_FALSE(strDetail.isEmpty());
+}
+
+TEST_CASE("UserStore 规范审查 P0-1: 首次上线（两份都不存在）才建缺省账户，主文件与备份一起落盘") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("sub/users.json"));   // 目录也不存在
+    UserStore store;
+    QString strDetail;
+    CHECK(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::CreatedDefaults);
+    CHECK(store.users().size() == 3);
+    Role role = Role::Operator;
+    CHECK(store.verify(QStringLiteral("admin"), QStringLiteral("admin"), &role));
+    CHECK(QFile::exists(strPath));
+    CHECK(QFile::exists(UserStore::backupPathOf(strPath)));
+    CHECK(readRaw(UserStore::backupPathOf(strPath)) == readRaw(strPath));
+}
+
+TEST_CASE("UserStore 规范审查 P0-1: 主文件读坏、备份是好的——按备份恢复，坏文件改名留证，主文件重写成好的") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));
+    saveChangedTable(strPath);
+    writeRaw(strPath, QByteArray("garbage"));             // 主文件坏了，备份还是上一次存好的那份
+    UserStore store;
+    QString strDetail;
+    CHECK(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::RecoveredFromBackup);
+    Role role = Role::Operator;
+    CHECK(store.verify(QStringLiteral("admin"), QStringLiteral("s3cret"), &role));
+    CHECK_FALSE(store.verify(QStringLiteral("admin"), QStringLiteral("admin"), &role));
+    UserStore reread;                                     // 主文件已被重写成好的
+    QString strErr;
+    CHECK(reread.load(strPath, &strErr));
+    CHECK(reread.users().size() == 3);
+    const QStringList lstAside = QDir(tmp.path()).entryList({QStringLiteral("users.json.corrupt-*")}, QDir::Files);
+    REQUIRE(lstAside.size() == 1);                        // 坏文件改名留证，不是删掉
+    CHECK(readRaw(QDir(tmp.path()).filePath(lstAside.first())) == QByteArray("garbage"));
+    CHECK(strDetail.contains(lstAside.first()));          // 说明里点名改成了什么
+}
+
+TEST_CASE("UserStore 规范审查 P0-1: 主文件不见了、备份还在——按备份恢复，不当成首次上线") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));
+    saveChangedTable(strPath);
+    REQUIRE(QFile::remove(strPath));                      // 误删了主文件
+    UserStore store;
+    QString strDetail;
+    CHECK(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::RecoveredFromBackup);
+    Role role = Role::Operator;
+    CHECK(store.verify(QStringLiteral("admin"), QStringLiteral("s3cret"), &role));
+    CHECK_FALSE(store.verify(QStringLiteral("admin"), QStringLiteral("admin"), &role));
+    CHECK(QFile::exists(strPath));
+}
+
+TEST_CASE("UserStore 规范审查 P0-1: 主文件与备份都读坏——只剩操作员，两份文件都不动") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));
+    writeRaw(strPath, QByteArray("bad-main"));
+    writeRaw(UserStore::backupPathOf(strPath), QByteArray("bad-bak"));
+    UserStore store;
+    QString strDetail;
+    CHECK(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::Corrupt);
+    CHECK(store.users().isEmpty());
+    CHECK(readRaw(strPath) == QByteArray("bad-main"));
+    CHECK(readRaw(UserStore::backupPathOf(strPath)) == QByteArray("bad-bak"));
+}
+
+TEST_CASE("UserStore 规范审查 P0-1: 合法 JSON 但一个用户都没有——按读坏处理，不建缺省账户") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));
+    writeRaw(strPath, QByteArray("{\"users\": []}"));    // 界面上删不到零个管理员，出现空表只能是被改坏
+    UserStore store;
+    QString strDetail;
+    CHECK(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::Corrupt);
+    CHECK(store.users().isEmpty());
+    Role role = Role::Operator;
+    CHECK_FALSE(store.verify(QStringLiteral("admin"), QStringLiteral("admin"), &role));
+}
+
+TEST_CASE("UserStore 规范审查 P0-1: save 原子写——目标只读时报失败、旧内容一个字节不动；写成功时备份与主文件一致") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));
+    saveChangedTable(strPath);
+    const QByteArray baBefore = readRaw(strPath);
+    CHECK(readRaw(UserStore::backupPathOf(strPath)) == baBefore);   // 存成功即刷新备份
+    REQUIRE(QFile::setPermissions(strPath, QFileDevice::ReadOwner | QFileDevice::ReadUser));   // 只读：替换必失败
+    UserStore other;
+    other.ensureDefaults();
+    QString strErr;
+    CHECK_FALSE(other.save(strPath, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK(readRaw(strPath) == baBefore);
+    // 20260929 ZJH 还原可写，QTemporaryDir 才删得掉它
+    QFile::setPermissions(strPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser);
 }
 
 TEST_CASE("PermGuard: 放行 / 提权 / 拒绝") {

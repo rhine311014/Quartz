@@ -59,7 +59,7 @@ QString paramTooltip(const PropertyRow& row) {
 }
 
 QStringList splitMultiKeys(const QString& strValue, const QStringList& lstCandidates, QStringList* pLstRest) {
-    // 20260923 ZJH 拆法必须与算子侧**一字不差**（EdofParams.cpp:11 splitList 与光度立体那份同款）：
+    // 20260923 ZJH 拆法必须与算子侧**一字不差**（EdofParams.cpp 的 splitList 与光度立体那份同款）：
     // 逗号切分、逐项 trim、丢空项。差一点点，用户在选择器里看到的就不是算子实际拿到的那几个键——
     // 这种不一致查起来极痛苦，因为两边各自看都"对"
     QStringList lstSel;

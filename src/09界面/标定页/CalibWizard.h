@@ -1,6 +1,6 @@
 #pragma once
 // 20260915 ZJH M5-T2（标定页向导 O-10，学基恩士"标定是向导里的一步，不是要填内参的对话框"）：五步——
-//   ① 选模式（比例 / 九点 / 标定板，各配一张示意图与一句话）
+//   ① 选模式（比例 / 九点 / 标定板 / 编码棋盘格〔20260929 加〕，各配一张示意图与一句话）
 //   ② 输入（比例：已知长度 + 在图上点两点；九点：像素↔世界点对表，像素可在图上点；标定板：图集目录 + 板描述 + 镜头几个数）
 //   ③ 计算（CalibSolver，报比例/残差/质量结论）
 //   ④ 校验（标定板：留出法；所有模式：实物校验——在图上点一段已知长度看偏差）
@@ -14,6 +14,8 @@
 
 class QComboBox;
 class QDoubleSpinBox;
+class QFormLayout;
+class QLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -70,6 +72,7 @@ private:
     HalconView*     m_pView = nullptr;
     // ① 模式
     QRadioButton *m_pRadScale = nullptr, *m_pRadNPoint = nullptr, *m_pRadPlate = nullptr;
+    QRadioButton *m_pRadCoded = nullptr;   // 20260929 ZJH 编码棋盘格（与标定板共用输入页）
     // ② 输入
     QStackedWidget* m_pInputStack = nullptr;
     QDoubleSpinBox* m_pKnownMm = nullptr;
@@ -87,6 +90,12 @@ private:
     QSpinBox*       m_pRefPose = nullptr;
     QDoubleSpinBox* m_pOriginDx = nullptr;
     QDoubleSpinBox* m_pOriginDy = nullptr;
+    // 20260929 ZJH 标定板 / 编码棋盘格共用的那张表单：按模式藏「板描述文件」或「格距」那一行
+    QFormLayout*    m_pBoardForm = nullptr;
+    QLayout*        m_pDescrRow = nullptr;      // 板描述文件那一行（只标定板用）
+    QDoubleSpinBox* m_pCellPitch = nullptr;     // 格距（只编码棋盘格用）
+    QDoubleSpinBox* m_pPlateThick = nullptr;    // 板厚（两种板都用，测量面高度补偿）
+    QDoubleSpinBox* m_pPartHeight = nullptr;    // 工件被测面高度（同上）
     // ③ 计算 / ④ 校验 / ⑤ 保存
     QPlainTextEdit* m_pSolveText = nullptr;
     QPlainTextEdit* m_pVerifyText = nullptr;

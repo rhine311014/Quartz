@@ -42,6 +42,17 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     pHeaderLay->addWidget(m_pLblTitle, 0, Qt::AlignVCenter);
     pHeaderLay->addStretch(1);   // 20260907 ZJH 简报 Step 1：标题与件号/判定块之间唯一一处弹簧，标题贴左，其余两项贴右
 
+    // 20260929 ZJH 工位格读数：件号左边一块读数胶囊，鼠标停在图上才显示（见 eventFilter）。用会让路的 ElidedChip 而不是 QLabel：
+    // 读数长度随内容变，普通 QLabel 的最小宽度就是整段文字宽，3×3 窄格里会把件号 / 判定块挤出格子、甚至把整窗撑出屏幕
+    //（顶栏 SPC 提示、底栏通信格踩过的同一个坑）；窄了就省略，全文在悬停提示里
+    m_pChipReadout = new ElidedChip(m_pHeader);
+    m_pChipReadout->setTextFormat(Qt::PlainText);   // 读数里的「底图」前缀、数字都不该被当成富文本
+    // 20260929 ZJH 从左边省略：灰度值在句尾、是最要紧的，窄了先丢「底图 W×H」前缀。截尾（缺省）的话 3×3 窄格连 460 px 宽
+    // 都只剩「底图 642×480 · x 320 y …」，值全被截掉（离屏驱动程序实测）；胶囊一离开图就收起，悬停提示也看不到全文
+    m_pChipReadout->setElideMode(Qt::ElideLeft);
+    m_pChipReadout->setVisible(false);              // 鼠标进图才显示
+    pHeaderLay->addWidget(m_pChipReadout, 0, Qt::AlignVCenter);
+
     m_pLblPartNo = new QLabel(QStringLiteral("—"), m_pHeader);
     m_pLblPartNo->setTextFormat(Qt::PlainText);
     pHeaderLay->addWidget(m_pLblPartNo, 0, Qt::AlignVCenter);
@@ -60,6 +71,12 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     // 运行中热切换等于把整个网格拆了重搭，不值当；改设置后重启程序生效，与主题以外的其它设置项同口径
     m_pPort = makeImageViewPort(viewEngineFromName(AppSettings::viewEngine()), this);
     m_pView = m_pPort->widget();
+    // 20260929 ZJH 工位格读数：视图把整句读数交给状态条上的胶囊（两个引擎同一写法，16 位图报原值）。
+    // 回调里守 QPointer 的拷贝：状态条（连同胶囊）按创建先后比视图先销毁，视图析构途中若还发一次读数，不能去写一个已经没了的胶囊
+    const QPointer<ElidedChip> pChip = m_pChipReadout;
+    m_pPort->setReadoutSink([pChip](const QString& strText) {
+        if (pChip) pChip->setChipText(strText);   // 胶囊还在才写
+    });
     // 20260907 ZJH 评审修复轮 1 I4：HalconView 缺省继承整屏视图的最小尺寸（约 320×240），3×3 九格时
     // QGridLayout 的 minimumSizeHint 会顶到约 810px 高，顶穿常见 900px 高的窗口（拖不动、挤出滚动条甚至
     // 布局崩溃）。格子终究只是缩略预览，不需要整屏视图那个下限，收紧到一个"看得出内容大致形状"的最小值
@@ -143,6 +160,10 @@ bool StationTile::eventFilter(QObject* pObj, QEvent* pEvent) {
     if (pObj == m_pView) {
         if (pEvent->type() == QEvent::MouseButtonPress) emit clicked(m_strStation);
         else if (pEvent->type() == QEvent::MouseButtonDblClick) emit doubleClicked(m_strStation);
+        // 20260929 ZJH 工位格读数：鼠标进图才亮读数、离开就收起——不在图上时状态条不挂一行只有尺寸的字。
+        // 两个引擎都收得到进出事件（HalconView 虽是原生子窗口，进出仍走 Qt 事件，它自己的 leaveEvent 就靠这个）
+        else if (pEvent->type() == QEvent::Enter) { if (m_pChipReadout) m_pChipReadout->setVisible(true); }
+        else if (pEvent->type() == QEvent::Leave) { if (m_pChipReadout) m_pChipReadout->setVisible(false); }
     }
     // 20260907 ZJH 恒返回 false：只是"偷看"一眼转发信号，不消费事件——HalconView 自己的 mousePressEvent/
     // mouseDoubleClickEvent（拖拽平移、双击适配窗口）必须照常跑到，返回 true 会让这些既有交互全部失灵
@@ -158,6 +179,11 @@ void StationTile::refreshHeaderColors() {
     // 20260907 ZJH 顶部条文字：主标题 colorText，件号是次要信息用 colorTextDim（简报原话"文字 colorText/次要 colorTextDim"）
     m_pLblTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorText.name()));
     m_pLblPartNo->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
+    // 20260929 ZJH 工位格读数：次要文字色 + 等宽字体（与 ViewToolBar 的读数同款）——坐标、灰度数字跳动时不等宽会左右抖
+    if (m_pChipReadout) {
+        m_pChipReadout->setStyleSheet(QStringLiteral("color: %1; font-family: Consolas, 'Courier New', monospace;")
+                                          .arg(t.colorTextDim.name()));
+    }
     refreshVerdictStyle();   // 判定块配色同样依赖令牌，主题切换要跟着重算
     update();                // 整格底色 + 外框颜色（colorPanel/colorSelected/colorBorder）也随令牌变，一并重绘
 }

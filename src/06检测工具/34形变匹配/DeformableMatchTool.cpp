@@ -5,6 +5,7 @@
 #include "Overlay.h"
 #include "PathExpand.h"    // abi::resolveRecipePath
 #include "ToolHelpers.h"
+#include "AssetLock.h"     // 20260929 ZJH 规范审查 P2-a：assetLockFor（四个训练型算子共用）
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -23,14 +24,8 @@ namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 // 与差分比对/NCC 同一套：按资产基名互斥，不同节点/产品的模型互不相干
-std::shared_ptr<std::mutex> assetLockFor(const QString& strStem) {
-    static std::mutex s_mtxRegistry;
-    static std::map<QString, std::shared_ptr<std::mutex>> s_mapLocks;
-    std::lock_guard<std::mutex> guard(s_mtxRegistry);
-    std::shared_ptr<std::mutex>& p = s_mapLocks[strStem];
-    if (!p) p = std::make_shared<std::mutex>();
-    return p;
-}
+// 20260929 ZJH 规范审查 P2-a：assetLockFor 挪到 06检测工具/00公共/AssetLock.h，四个训练型算子共用一份。原来这里照抄的那份
+// 没有把键规范化（形状匹配那份有：反斜杠 / 大小写 / a/./x 算同一个文件），同一份资产换种写法会拿到两把锁；合并后一并补上
 // 单应把模型坐标系里的点（原点 = 参考点）映到当前图：返回 (row, col)
 QPointF modelToImage(const HalconCpp::HHomMat2D& hom, double dRelRow, double dRelCol) {
     double dQy = 0.0, dQw = 1.0;
@@ -45,8 +40,8 @@ QString DeformableMatchTool::modelExt() const { return isDescriptor() ? QStringL
 QString DeformableMatchTool::assetStem() const {
     const QString strBase = abi::resolveRecipePath(m_params.modelFile());
     if (strBase.isEmpty()) return QString();
-    const int nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strBase.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = std::max(strBase.lastIndexOf(QLatin1Char('/')), strBase.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strBase.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     return (nDot > nSlash) ? strBase.left(nDot) : strBase;
 }
 
@@ -444,7 +439,7 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

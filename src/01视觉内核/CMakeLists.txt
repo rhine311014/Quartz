@@ -10,6 +10,9 @@ add_library(quartz_vision STATIC
     Flow.cpp
     FlowEngine.h
     FlowEngine.cpp
+    # 20260929 ZJH 规范审查 P0-6：兜底处把异常说成人话，认得 HALCON 的 HException（它不派生自 std::exception）
+    ExceptionText.h
+    ExceptionText.cpp
     # 20260927 ZJH ④ 条件跳过：Skipped 的细分原因（已停用 / 沿用上次 / 不适用），NodeReport 与 NodeBrief 共用
     SkipReason.h
     # 20260927 ZJH ④：应用流程时审计写逐项差异（增删节点、停用 / 启用、改参带值、连线增删），不再只记「N 节点 / M 边」

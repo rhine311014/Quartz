@@ -101,8 +101,8 @@ public:
         m_bRoiEditing = true;   // 真 HalconView 成功挂上 drawing object 之后 roiEditing() 就为真，这里同款
         m_roiOnAccept = roi;    // 「确定」时原样回吐（真视图回吐的是用户拖完手柄的实际参数，形状与键名相同）
     }
-    // 20260909 ZJH 修复轮 1（I1）：次序必须与真 HalconView::endRoiEdit（HalconView.cpp:318/:333 先 emit
-    // roiEdited/roiEditCancelled，:341 才 `m_bRoiEditing = false`）**逐句一致**。原实现当场先清标志再由用例
+    // 20260909 ZJH 修复轮 1（I1）：次序必须与真 HalconView::endRoiEdit（先 emit
+    // roiEdited/roiEditCancelled，函数末尾才 `m_bRoiEditing = false`）**逐句一致**。原实现当场先清标志再由用例
     // 手动调控制器，等于让控制器在"已经不在编辑态"的世界里收尾——真 GUI 里直连槽是同步执行的，槽体内
     // roiEditing() 仍为真。这一处次序反了，就把 C1（finishRoiUi 末尾 `sessionActive()` 恒真、
     // sessionStateChanged 发出 true、宿主的 I3 出口永不成立）整个掩盖掉
@@ -265,7 +265,7 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
     CHECK(ctl.sessionActive());           // ROI 编辑也算"进行中"，宿主据此挡住别的按钮
 
     // 20260909 ZJH 修复轮 1（I1）：用户点「确定」= 一次 endRoiEdit(true)，roiEdited 的回调由假视图在**清标志
-    // 之前**同步发出（与 HalconView.cpp:318/:341 同序），用例不再自己补调 ctl.onRoiEdited
+    // 之前**同步发出（与真 HalconView::endRoiEdit 同序），用例不再自己补调 ctl.onRoiEdited
     view.endRoiEdit(true);
     REQUIRE(vecApplied.size() == 1);
     CHECK(vecApplied.at(0).strKey == QStringLiteral("modelRoi"));
@@ -287,7 +287,7 @@ TEST_CASE("NodeSetupController: ROI 请求→冻结/按钮现身→确定经 fnA
     REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
     REQUIRE(ctl.beginRegionSession(RegionEditSession::Kind::Mask));
     ctl.onRegionNewShape();
-    const int nBefore = vecApplied.size();
+    const qsizetype nBefore = vecApplied.size();   // 20260929 ZJH 结束编辑前已提交的参数次数
     view.endRoiEdit(true);                        // 假视图在清标志前同步回调 onRoiEdited（同真视图）
     CHECK(vecApplied.size() == nBefore);          // 没有新的参数提交
     CHECK(view.m_strLastInfo.contains(QStringLiteral("已加入")));   // 走的是会话分支：累计笔数

@@ -1,4 +1,5 @@
 #include "DisplayWorker.h"
+#include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：显示线程装崩溃守卫
 #include "ImageReducer.h"
 #include "Logger.h"
 #include <QThread>
@@ -89,6 +90,10 @@ void DisplayWorker::start() {
     m_pImpl = new DisplayWorkerImpl(this);
     m_pImpl->moveToThread(m_pThread);
     QObject::connect(m_pThread, &QThread::finished, m_pImpl, &QObject::deleteLater);
+    // 20260929 ZJH 规范审查 P0-8：显示线程原来没装崩溃守卫（MSVC 的 set_terminate 按线程生效），出事既没 dump 也没遗言。
+    // 与 WorkerHost.cpp 同一写法：started 直连，在本线程自己身上装
+    QObject::connect(m_pThread, &QThread::started, m_pImpl, [] { foundation::CrashGuard::installForCurrentThread(); },
+                     Qt::DirectConnection);
     m_pThread->start();
     { QMutexLocker locker(&m_mutex); m_bRunning = true; }
 }

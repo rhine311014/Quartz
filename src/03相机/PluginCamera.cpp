@@ -624,7 +624,7 @@ bool PluginCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QStrin
     bool bMin = false, bMax = false;                        // min / max 都给了才算有范围
     const QStringList lstLines = QString::fromUtf8(vecBuf.data()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString& strLine : lstLines) {
-        const int nEq = strLine.indexOf(QLatin1Char('='));
+        const qsizetype nEq = strLine.indexOf(QLatin1Char('='));   // 20260930 ZJH 合 main：与 QString 下标同型
         if (nEq <= 0) continue;                             // 不是「键=值」：跳过，不当错
         const QString strKey = strLine.left(nEq);
         const QString strVal = strLine.mid(nEq + 1);

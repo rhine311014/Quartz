@@ -94,7 +94,7 @@ struct BoardMap {
 // 把点对反过来再拟一次是既正确又最省事的办法（与 CalibTable 里同一条做法）
 bool fitBoardMap(const QVector<Vec2>& vecCell, const QVector<Vec2>& vecPx,
                  BoardMap* pFwd, BoardMap* pInv) {
-    const int n = vecCell.size();
+    const qsizetype n = vecCell.size();   // 20260929 ZJH 点对个数；与容器的 size() 同型，不做收窄
     if (n < 3 || n != vecPx.size()) return false;
     try {
         HTuple htCx, htCy, htPr, htPc, htOne;
@@ -163,7 +163,8 @@ int snapCount(const BoardMap& mapInv, const HalconCpp::HTuple& htRow, const Halc
                             ^ static_cast<quint32>(static_cast<qint32>(std::llround(dNy)));
         setCell.insert(nKey);
     }
-    return setCell.size();
+    // 20260929 ZJH 规范审查 P1-1：接口按 int 报数；格子数受标定板行列数所限（百级），显式转换不会越界
+    return static_cast<int>(setCell.size());
 }
 
 }   // namespace

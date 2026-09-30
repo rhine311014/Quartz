@@ -34,7 +34,7 @@ public:
             const HalconCpp::HTuple htLevels   = m_nNumLevels > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_nNumLevels)) : HalconCpp::HTuple("auto");
             const HalconCpp::HTuple htContrast = m_nContrast   > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_nContrast))  : HalconCpp::HTuple("auto");
             // 20260908 ZJH 终审 I1：minContrast 与 numLevels/contrast 同款「0 = auto」口径——>0 传 Hlong 显式值，
-            // 否则回落 "auto"（与算子侧 ShapeMatchTool.cpp:25 的 autoOr 同一口径，两条引擎才拿到同一个有效值）
+            // 否则回落 "auto"（与算子侧 ShapeMatchTool.cpp 的 autoOr 同一口径，两条引擎才拿到同一个有效值）
             const HalconCpp::HTuple htMinContrast = m_nMinContrast > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_nMinContrast)) : HalconCpp::HTuple("auto");
             // 20260908 ZJH HALCON 偏差（HShapeModel.h 确认）：三条 Create* 的**全 HTuple 重载**（CreateAnisoShapeModel:354 /
             // CreateScaledShapeModel:368 / CreateShapeModel:382）里 Metric 槽位的形参类型是 `const HString&`，**不是** `const HTuple&`

@@ -29,6 +29,8 @@
 namespace quartz::app {
 
 // 20260903 ZJH 组合根的 v1（10应用 README 的 CompositionRoot 在主从落地时再拆）：把方案装成「相机 → 工位」对象图。
+// 20260929 ZJH 规范审查 P2-a：CompositionRoot 最终没有单独成类——主从落地时拆出的是 LinkAssembler，组合根就是 main.cpp
+// （与无头模式 HeadlessRunner），10应用 README 已按现状改写
 // 20260904 ZJH Task 6：每个相机名一台相机对象——CameraSpec::isSim() 为真时是 SimCamera（S1 语义一字不改），
 // 否则按 spec.strBrand 问 CameraPluginHost 要函数表建 PluginCamera（S2）。每个 executor==local 的工位一个
 // StationRunner，相机帧扇出到所有列出它的工位（同一个 FramePtr 进多条队列，帧不可变所以安全）。

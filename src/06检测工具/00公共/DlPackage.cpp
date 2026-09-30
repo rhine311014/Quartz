@@ -325,7 +325,7 @@ bool DlSession::prepare(const QString& strDirParam, DlKind expect, DlDevice dev,
     }
     if (!m_cache.ensure(m_manifest, dev, pErr)) return false;
     // 类别数核对：清单的名字与模型的输出通道一一对应，数目不同说明包不配套（名字会张冠李戴）
-    const int nIds = m_cache.classIds().size();
+    const qsizetype nIds = m_cache.classIds().size();   // 20260930 ZJH 合 main：与容器 size 同型
     if (nIds > 0 && nIds != m_manifest.lstClassNames.size()) {
         if (pErr) *pErr = QCoreApplication::translate("DlPackage", "清单有 %1 个类别名，模型有 %2 类——包不配套，请重新导出").arg(m_manifest.lstClassNames.size()).arg(nIds);
         return false;
@@ -341,8 +341,8 @@ bool DlSession::infer(const HalconCpp::HObject& hoInput, HalconCpp::HTuple* pRes
 
 int DlSession::classIndex(Hlong nClassId) const {
     const QVector<Hlong>& vecIds = m_cache.classIds();
-    const int nPos = vecIds.indexOf(nClassId);
-    if (nPos >= 0) return nPos;   // 模型的 class_ids 里的位置 = 输出通道 = 清单名字的下标
+    const qsizetype nPos = vecIds.indexOf(nClassId);
+    if (nPos >= 0) return static_cast<int>(nPos);   // 20260930 ZJH 合 main：类别数是几个到几十个，接口用 int 足够   // 模型的 class_ids 里的位置 = 输出通道 = 清单名字的下标
     if (vecIds.isEmpty() && nClassId >= 0 && nClassId < m_manifest.lstClassNames.size()) return static_cast<int>(nClassId);   // 模型不报 class_ids：号就是下标
     return -1;
 }

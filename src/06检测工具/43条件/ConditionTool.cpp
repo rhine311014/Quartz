@@ -58,7 +58,7 @@ abi::ToolStatus ConditionTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::Ok;
     }
     const QString& strSource = m_params.source();
-    const int nDot = strSource.lastIndexOf(QLatin1Char('.'));   // 字段名不含点：最后一个点左边是节点名
+    const qsizetype nDot = strSource.lastIndexOf(QLatin1Char('.'));   // 字段名不含点：最后一个点左边是节点名
     if (strSource.isEmpty() || nDot <= 0 || nDot == strSource.size() - 1) {
         ctx.strError = QCoreApplication::translate("ConditionTool", "没选条件源（要写成「节点.字段」，例如「形状匹配.templateName」）");
         return abi::ToolStatus::ConfigError;   // 不放行（上面已写）

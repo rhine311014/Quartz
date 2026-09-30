@@ -25,7 +25,7 @@ public:
     void setWorkingImage(const HalconCpp::HImage& hoImage);
 
     // 20260909 ZJH 工作图 = 预览条当前那一帧的图的**深拷贝**（修复轮 1 / I3：不钉相机池块，可跨帧持有，
-    // 契约见 ISetupView.h 与 Frame.h:30-32）；没有帧（还没跑过 / 刚清空）返回一张**未初始化**的 HImage，
+    // 契约见 ISetupView.h 与 Frame::pKeepAlive 的注释）；没有帧（还没跑过 / 刚清空）返回一张**未初始化**的 HImage，
     // 与原 FlowEditController::trainCurrentNode 里"pFrame 为空就礼貌拒绝"的判据一致。
     // 20260909 ZJH U1-d Task 5：setWorkingImage 设过图时**优先返回它**（那张图本就是脱离 FramePtr 的裸 HImage，
     // 不钉相机池块，满足 ISetupView 的跨帧持有契约，不必再拷一次）

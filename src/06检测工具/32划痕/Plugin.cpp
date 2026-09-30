@@ -8,9 +8,11 @@ const quartz::abi::ToolPluginAbi s_abi = quartz::abi::makeFingerprint(QUARTZ_PLU
 }
 extern "C" __declspec(dllexport) const quartz::abi::ToolPluginAbi* quartzToolAbi() { return &s_abi; }
 extern "C" __declspec(dllexport) void quartzRegisterTools(quartz::abi::IToolRegistry& registry) {
-    QString strErr;
-    if (!registry.registerTool(quartz::tools::ScratchLinesTool::staticTypeName(),
-                               [] { return std::unique_ptr<quartz::abi::ITool>(new quartz::tools::ScratchLinesTool); }, &strErr)) {
-        qWarning("%s", qPrintable(QStringLiteral("%1: registerTool(%2) failed: %3").arg(QLatin1String(QUARTZ_PLUGIN_NAME), quartz::tools::ScratchLinesTool::staticTypeName(), strErr)));
-    }
+    quartz::abi::guardRegistration(QUARTZ_PLUGIN_NAME, [&] {   // 20260929 ZJH 规范审查 P0-8：异常不许穿出 extern "C" 入口
+        QString strErr;
+        if (!registry.registerTool(quartz::tools::ScratchLinesTool::staticTypeName(),
+                                   [] { return std::unique_ptr<quartz::abi::ITool>(new quartz::tools::ScratchLinesTool); }, &strErr)) {
+            qWarning("%s", qPrintable(QStringLiteral("%1: registerTool(%2) failed: %3").arg(QLatin1String(QUARTZ_PLUGIN_NAME), quartz::tools::ScratchLinesTool::staticTypeName(), strErr)));
+        }
+    });
 }

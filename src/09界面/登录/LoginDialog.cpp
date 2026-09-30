@@ -43,6 +43,12 @@ LoginDialog::LoginDialog(const UserStore& store, const QString& strReason, QWidg
     connect(m_pPassword, &QLineEdit::returnPressed, this, &LoginDialog::onTry);
     pRoot->addWidget(pButtons);
     m_pPassword->setFocus();
+    // 20260929 ZJH 规范审查 P0-1：用户表与备份都读坏时表是空的（UserStore::bootstrap 不再自动建 admin/admin），谁也登不上。
+    // 直接说明原因并关掉「登录」键，免得现场以为是口令记错了一遍遍试；恢复步骤只写在 README 与日志里，不在登录框里公开
+    if (store.users().isEmpty()) {
+        m_pHint->setText(tr("用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）"));
+        pButtons->button(QDialogButtonBox::Ok)->setEnabled(false);
+    }
 }
 
 QString LoginDialog::userName() const {

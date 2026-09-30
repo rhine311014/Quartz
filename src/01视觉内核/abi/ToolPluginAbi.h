@@ -3,6 +3,7 @@
 #include <QtGlobal>
 #include <QString>
 #include <cstring>
+#include <exception>   // 20260929 ZJH 规范审查 P0-8：guardRegistration 接 std::exception
 #include <HVersNum.h>   // 20260902 ZJH HLIB_MAJOR_NUM / HLIB_MINOR_NUM：指纹里的 HALCON 版本来自编译期，不靠运行时查
 
 namespace quartz::abi {
@@ -16,7 +17,9 @@ class IToolRegistry;   // Task 2 定义
 // 20260928 ZJH v3（⑤a 一图多件铺路）：FieldDesc 尾部追加 nElemType / strAxis。QVector<FieldDesc> 跨 DLL 传，旧插件元素尺寸
 // 对不上是未定义行为、加载器拦不住——升版后没重建的插件在注册之前就被点名拒绝（「nAbiVersion 3 != 2」）。
 // 顺带补上一个洞：ParamSpec 追加 strFileFilter / bMultiKey 时没升版（同样是跨 DLL 的 QVector<ParamSpec>），这次一并算进 v3
-inline constexpr quint32 kAbiVersion = 3;
+// 20260930 ZJH v4（合 main 时对上规范审查 P0-7 的尺寸快照）：设备线 M9 C2 / C6c 在 Frame 末尾追加 nDeviceTsUs / nGroupFrames（88 → 104 字节）。
+// 当时按「只追加在末尾、旧插件读前面字段不受影响」没升版；尺寸快照的规矩是尺寸一变就升（插件与宿主各按自己的布局构造 / 拷贝整个 Frame）
+inline constexpr quint32 kAbiVersion = 4;
 
 // 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
 struct ToolPluginAbi {
@@ -69,5 +72,20 @@ using QuartzToolAbiFn       = const ToolPluginAbi* (*)();
 using QuartzRegisterToolsFn = void (*)(IToolRegistry&);
 inline constexpr const char* kToolAbiFnName       = "quartzToolAbi";
 inline constexpr const char* kRegisterToolsFnName = "quartzRegisterTools";
+
+// 20260929 ZJH 规范审查 P0-8：插件注册入口的异常屏障。quartzRegisterTools 是 extern "C" 函数，MSVC /EHsc 下编译器
+// 假定 extern "C" 函数不抛——异常从这里穿出去是未定义行为（可能连栈上对象的析构都不跑），宿主 PluginHost 那边的 catch 救不了。
+// 每个插件的注册体都经它跑：接住一切、qWarning 报出来，绝不外抛。inline 放头文件：它在插件自己的编译单元里展开，
+// 不跨 DLL 边界，不改任何跨 DLL 的布局，所以**不**升 kAbiVersion
+template <class Fn>
+void guardRegistration(const char* szPlugin, Fn&& fnRegister) noexcept {
+    try {
+        fnRegister();   // 插件原来的注册体
+    } catch (const std::exception& e) {
+        try { qWarning("%s: quartzRegisterTools 抛异常：%s", szPlugin, e.what()); } catch (...) {}
+    } catch (...) {
+        try { qWarning("%s: quartzRegisterTools 抛非标准异常", szPlugin); } catch (...) {}
+    }
+}
 
 }

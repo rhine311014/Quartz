@@ -125,8 +125,24 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         hoRoi.GenRectangle2(ptBase.dRow, ptBase.dCol, dPhi, dLen1, dLen2);
         // 20260913 ZJH 提边在 ROI 内做：reduce_domain 之后 edges_sub_pix 只在域内算，
         // 既省时间又避免把 ROI 外的边引进来
-        const HalconCpp::HXLDCont hoEdges = img.ReduceDomain(hoRoi).EdgesSubPix(
-            "canny", m_params.edgeAlpha(), m_params.edgeLow(), m_params.edgeHigh());
+        // 20260929 ZJH 讲义精读 P2：给 edges_sub_pix 套单帧上限（守卫出作用域即清——卡尺、找圆在同一工位线程上
+        // 也调 edges_sub_pix，不清就漏给它们）。超时抛 #9400、结果全丢：只接这一个码，按业务 NG 早退，
+        // 与上面「区域中心出图」、下面「提不到够长的轮廓」同一种早退；别的错照旧冒到外层判 Failed
+        HalconCpp::HXLDCont hoEdges;
+        try {
+            const ScopedOperatorTimeout guard("edges_sub_pix", m_params.timeoutMs());
+            // 20260929 ZJH 规范审查 P0-4：阈值必须包成 HTuple、滤波器名写成 HString。原来直接传 ("canny", double, double, double)，
+            // 重载决议落到 (const char*, double, Hlong, Hlong)——标准转换胜过用户定义转换，阈值的小数被静默截掉（界面填 20.5
+            // 实际按 20），而 Qt 头全局关了 C4244，编译零告警。写法与 38边缘图 EdgeImageTool 同款
+            hoEdges = img.ReduceDomain(hoRoi).EdgesSubPix(HalconCpp::HString("canny"), m_params.edgeAlpha(),
+                                                          HalconCpp::HTuple(m_params.edgeLow()), HalconCpp::HTuple(m_params.edgeHigh()));
+        } catch (HalconCpp::HException& e) {
+            if (e.ErrorCode() != kErrOperatorTimeout) throw;
+            ctx.strError = QCoreApplication::translate("ContourDefectTool", "提边超时（edges_sub_pix 超过 %1 ms）没提完：缩小检测区域、调高提边阈值，或调大「单帧提边上限」")
+                               .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
+            table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+            return abi::ToolStatus::Ok;   // 业务 NG（ok 在开头已预写成 false），不是设备故障
+        }
         // 20260913 ZJH 选轮廓：提边常把一条边打断成几截（噪声、对比度起伏），所以
         //   ① 先按长度筛掉碎片；
         //   ② 再把**端点相邻**的接回去（union_adjacent_contours_xld）——不接的话，
@@ -283,7 +299,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             dTotalLen += s.dLength;
             if (std::abs(s.dPeak) > dPeakAbs) { dPeakAbs = std::abs(s.dPeak); dPeakRow = s.dRow; dPeakCol = s.dCol; }
         }
-        const int nCount = vecSegs.size();
+        const qsizetype nCount = vecSegs.size();   // 20260929 ZJH 缺陷段数；与容器同型不收窄
 
         auto le = [](double dValue, double dLimit) { return dLimit >= 1e9 || dValue <= dLimit; };
         const bool bOutOk = le(dMaxOut, m_params.outwardMax());
@@ -308,8 +324,9 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
             if (itContour.pts.size() >= 2) ov.push_back(itContour);
         }
         {
+            // 20260929 ZJH 规范审查 P1-1：画几段十字 = 段数与叠加上限取小；上限是 int 参数、段数受它约束，显式转换不会越界
             const int nDraw = (m_params.maxOverlay() > 0 && nCount > m_params.maxOverlay())
-                                  ? m_params.maxOverlay() : nCount;
+                                  ? m_params.maxOverlay() : static_cast<int>(nCount);
             for (int i = 0; i < nDraw; ++i) {
                 abi::OverlayItem mark;
                 mark.kind = abi::OverlayKind::Polyline;
@@ -357,7 +374,7 @@ abi::ToolStatus ContourDefectTool::run(abi::ToolContext& ctx) {
         }
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        ctx.strError = QString::fromUtf8(e.ErrorMessage().Text());
+        ctx.strError = halconErrorText(e);   // 20260929 ZJH 讲义精读 P3：原文后补出错的算子名
         return abi::ToolStatus::Failed;
     }
 }

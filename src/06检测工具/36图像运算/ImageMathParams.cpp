@@ -4,14 +4,7 @@
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
-namespace {
-abi::ParamSpec dbl(const char* szKey, const char* szLabel, abi::ParamTier tier, const char* szGroup,
-                   double dDef, double dMin, double dMax, const char* szTip = "") {
-    abi::ParamSpec s = spec(szKey, szLabel, tier, szGroup, abi::ParamType::Double, dDef);
-    s.varMin = dMin; s.varMax = dMax; s.strTip = QString::fromUtf8(szTip);
-    return s;
-}
-}   // namespace
+// 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
 
 const QVector<abi::ParamSpec>& ImageMathParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {

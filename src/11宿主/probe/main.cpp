@@ -17,6 +17,8 @@
 #include <thread>
 #include <vector>
 
+#include <windows.h>   // 20260929 ZJH 规范审查 P0-7：--print-qpa-env 读系统层环境变量（GetEnvironmentVariableA）
+
 namespace {
 
 // 20260913 ZJH 字符串出参的标准用法：先 cap=0 探长度，再按长度取。
@@ -105,6 +107,54 @@ void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool b
     }
 }
 
+// 20260929 ZJH 规范审查 P0-7：宿主 DLL 不该改上位机进程的环境变量（上位机后面起的子进程、它自己若也用 Qt 都会被带偏）。
+// 两层都查：C 运行库那份（_dupenv_s；std::getenv 在 MSVC 下报 C4996）与系统那份（GetEnvironmentVariableA），没设就打 <unset>
+void printQpaEnv(const char* szName) {
+    char*  pCrt = nullptr;   // C 运行库层（_dupenv_s 分配，用完 free）
+    size_t nCrt = 0;
+    const bool bCrt = (_dupenv_s(&pCrt, &nCrt, szName) == 0) && pCrt != nullptr;
+    const std::string strCrt = bCrt ? std::string(pCrt) : std::string("<unset>");
+    std::free(pCrt);
+    char        szOs[1024] = {0};   // 系统层
+    const DWORD nOs = ::GetEnvironmentVariableA(szName, szOs, static_cast<DWORD>(sizeof(szOs)));
+    std::printf("QPA_ENV %s CRT=%s OS=%s\n", szName, strCrt.c_str(),
+                (nOs > 0 && nOs < sizeof(szOs)) ? szOs : "<unset>");
+}
+
+// 20260929 ZJH 规范审查 P0-2：启动超时之后的重试。用例用环境变量把上限收紧、把启动拖慢（只慢第一次），
+// 第一次 qz_create 应当超时失败；此后每 250 ms 重试一次，最多 30 秒——原来超时时被弃掉的线程醒来后会写已释放的内存，
+// 再起一套事件循环常驻不退，重试永远被「本进程已存在 Qt 应用实例」拒绝。返回进程退出码
+int retryAfterTimeout(const char* szRoot) {
+    char err[1024] = {0};
+    QzInstance* h1 = qz_create(szRoot, err, sizeof(err));
+    if (h1) {
+        std::printf("CREATE1=ok (没有超时，用例前提不成立)\n");
+        qz_destroy(h1);
+        return 8;
+    }
+    std::printf("CREATE1=fail %s\n", err);
+    const auto  t0 = std::chrono::steady_clock::now();   // 开始重试的时刻
+    std::string strLast;                                  // 上一次失败的原因（变了才打印，免得刷屏）
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30)) {
+        err[0] = '\0';
+        QzInstance* h2 = qz_create(szRoot, err, sizeof(err));
+        if (h2) {
+            const long long nMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("CREATE2=ok after_ms=%lld\n", nMs);
+            qz_destroy(h2);
+            std::printf("DESTROY2=ok\n");
+            return 0;
+        }
+        if (strLast != err) {
+            std::printf("RETRY=%s\n", err);
+            strLast = err;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    std::printf("CREATE2=fail %s\n", strLast.c_str());
+    return 9;
+}
+
 }   // namespace
 
 int main(int argc, char** argv) {
@@ -121,7 +171,11 @@ int main(int argc, char** argv) {
     bool bUseAfterRelease = false;
     bool bParamFlip      = false;
     bool bParamBad       = false;
+    bool bPrintQpaEnv    = false;   // 20260929 ZJH 规范审查 P0-7
     for (int i = 3; i < argc; ++i) {
+        // 20260929 ZJH 规范审查 P0-2：这个模式不走下面的建实例 → 开方案流程，单独跑完就退
+        if (std::strcmp(argv[i], "--retry-after-timeout") == 0) return retryAfterTimeout(argv[1]);
+        if (std::strcmp(argv[i], "--print-qpa-env") == 0) { bPrintQpaEnv = true; continue; }
         if (std::strcmp(argv[i], "--trigger") == 0 && i + 1 < argc) nTrigger = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--flood") == 0 && i + 1 < argc) nFlood = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--image") == 0 && i + 1 < argc) {
@@ -150,6 +204,10 @@ int main(int argc, char** argv) {
     }
     std::printf("CREATE=ok\n");
     std::printf("VERSION=%s\n", getStr(qz_version).c_str());
+    if (bPrintQpaEnv) {
+        printQpaEnv("QT_QPA_PLATFORM");               // 20260929 ZJH 规范审查 P0-7：建完实例看宿主改没改环境
+        printQpaEnv("QT_QPA_PLATFORM_PLUGIN_PATH");
+    }
 
     // 20260913 ZJH ② 开方案。换型就是再调一次这个函数，不必销毁重建实例
     if (qz_open_recipe(h, argv[2], err, sizeof(err)) != QZ_OK) {

@@ -1,5 +1,6 @@
 #include "FrameClock.h"
 #include "Clock.h"
+#include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：节拍线程装崩溃守卫
 #include "Logger.h"
 #include <algorithm>
 #include <chrono>
@@ -77,6 +78,8 @@ bool FrameClock::tick() {
 }
 
 void FrameClock::loop() {
+    // 20260929 ZJH 规范审查 P0-8：MSVC 的 set_terminate 按线程生效，本线程原来没装——在这里出事既没 dump 也没遗言
+    foundation::CrashGuard::installForCurrentThread();
     qint64 nPeriodUs = static_cast<qint64>(1'000'000.0 / m_dFps);
     // 20260909 ZJH 修复轮 1（M2）：地板 1 微秒。构造期钳位之后 200 fps 对应 5000 us，本行永远到不了 0；
     // 这一句是给"以后有人把上界调高到 1e6 fps"留的护栏——nPeriodUs==0 时下面的 nNextUs 每轮原地不动，

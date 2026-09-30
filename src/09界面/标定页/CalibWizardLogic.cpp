@@ -14,9 +14,28 @@ QString calibWizardModeName(CalibWizardMode mode) {
     case CalibWizardMode::Scale:  return QStringLiteral("比例");     // 20260930 ZJH P6f：只进日志（CalibWizard 的 QZ_LOGI），留中文（i18n: skip）
     case CalibWizardMode::NPoint: return QStringLiteral("九点");     // 只进日志（i18n: skip）
     case CalibWizardMode::Plate:  return QStringLiteral("标定板");   // 只进日志（i18n: skip）
+    case CalibWizardMode::CodedBoard: return QStringLiteral("编码棋盘格");  // 20260929 ZJH 新增模式；只进日志（i18n: skip）
     }
     return QString();
 }
+
+namespace {
+// 20260929 ZJH 标定板 / 编码棋盘格共用的读图：任何一张读不了就整体失败，并说清是哪张
+bool readCalibImages(const QStringList& lstPaths, QVector<HalconCpp::HImage>* pOut, QString* pErr) {
+    // 20260929 ZJH 逐张读（路径可带 ${环境变量}）
+    for (const QString& strPath : lstPaths) {
+        try {
+            HalconCpp::HImage ho;
+            ho.ReadImage(abi::expandEnv(strPath).toUtf8().constData());
+            pOut->push_back(ho);
+        } catch (HalconCpp::HException& e) {
+            *pErr = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "读图失败：%1（%2）").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
+            return false;  // 读不了：交回是哪张
+        }
+    }
+    return true;  // 全部读到
+}
+}   // namespace
 
 QString calibFileFor(const QString& strStation) {
     QString strName = strStation;
@@ -52,7 +71,11 @@ QStringList calibSummaryLines(const vision::CalibTable& table, const vision::Cal
             QStringList lstIdx;
             for (int i : pReport->vecFailedImages) lstIdx << QString::number(i + 1);
             lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "没检出标定板的图（第几张）：%1").arg(lstIdx.join(QCoreApplication::translate("quartz::ui::CalibWizardLogic", "、")));
+            // 20260929 ZJH 逐张带上原因（求解器记下的中文原因 + HALCON 原码），现场照着改，不用再猜
+            for (const QString& s : pReport->lstFailedReasons) lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "  原因：%1").arg(s);
         }
+        // 20260929 ZJH 放宽平滑才找到板的图：能用但偏噪 / 偏暗
+        for (const QString& s : pReport->lstRetriedNotes) lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "  勉强检出：%1").arg(s);
         if (pReport->quality.bValid) {
             lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "质量：%1%2").arg(pReport->quality.bUsable ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "可用。") : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "不建议使用。"), pReport->quality.strVerdict);
             for (const QString& s : pReport->quality.lstAdvice) lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "  建议：%1").arg(s);
@@ -92,23 +115,41 @@ CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable
         in.nRefPoseIndex = input.nRefPose;
         in.dOriginDxMm = input.dOriginDxMm;
         in.dOriginDyMm = input.dOriginDyMm;
-        for (const QString& strPath : input.lstImagePaths) {
-            try {
-                HalconCpp::HImage ho;
-                ho.ReadImage(abi::expandEnv(strPath).toUtf8().constData());
-                in.vecImages.push_back(ho);
-            } catch (HalconCpp::HException& e) {
-                out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "读图失败：%1（%2）").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
-                return out;
-            }
-        }
+        in.dPlateThicknessMm = input.dPlateThicknessMm;  // 20260929 ZJH 测量面高度补偿原样交给求解器
+        in.dPartHeightMm = input.dPartHeightMm;
+        if (!readCalibImages(input.lstImagePaths, &in.vecImages, &out.strError)) return out;
         out.report = vision::CalibSolver::solvePlate(in, pOut);
         if (!out.report.bOk) { out.strError = out.report.strError.isEmpty() ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "标定板求解失败") : out.report.strError; return out; }
         out.bOk = true;
         break;
     }
+    case CalibWizardMode::CodedBoard: {
+        // 20260929 ZJH 编码棋盘格：不要板描述文件，板上每个码自带格坐标；要格距把格子换成毫米
+        if (input.lstImagePaths.size() < 3) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "编码棋盘格至少要 3 张不同姿态的图（现在 %1 张）").arg(input.lstImagePaths.size()); return out; }
+        if (!(input.dCellPitchMm > 0.0)) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "格距要大于 0 mm（看板上的标称，如 1 mm）"); return out; }
+        vision::CalibCodedBoardInput in;
+        in.board.dCellPitchMm = input.dCellPitchMm;
+        in.setup = input.setup;
+        in.nRefPoseIndex = input.nRefPose;
+        in.dOriginDxMm = input.dOriginDxMm;
+        in.dOriginDyMm = input.dOriginDyMm;
+        in.dPlateThicknessMm = input.dPlateThicknessMm;
+        in.dPartHeightMm = input.dPartHeightMm;
+        if (!readCalibImages(input.lstImagePaths, &in.vecImages, &out.strError)) return out;
+        out.report = vision::CalibSolver::solveCodedBoard(in, pOut);
+        if (!out.report.bOk) { out.strError = out.report.strError.isEmpty() ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "编码棋盘格求解失败") : out.report.strError; return out; }
+        out.bOk = true;
+        break;
     }
-    out.lstSummary = calibSummaryLines(*pOut, input.mode == CalibWizardMode::Plate ? &out.report : nullptr);
+    }
+    // 20260929 ZJH 两种板都带求解报告；比例 / 九点没有
+    const bool bBoard = (input.mode == CalibWizardMode::Plate || input.mode == CalibWizardMode::CodedBoard);
+    out.lstSummary = calibSummaryLines(*pOut, bBoard ? &out.report : nullptr);
+    // 20260929 ZJH 有损格式只有这里查得了（求解器只见像素、不见文件名）
+    if (bBoard) {
+        const QString strLossy = vision::calibLossyImageAdvice(input.lstImagePaths);
+        if (!strLossy.isEmpty()) out.lstSummary << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "  建议：%1").arg(strLossy);
+    }
     return out;
 }
 

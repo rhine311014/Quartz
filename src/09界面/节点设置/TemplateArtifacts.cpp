@@ -149,7 +149,7 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     }
     art.strRefPath = abi::resolveRecipePath(nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")));
 
-    // 20260908 ZJH stem 规则必须与算子 ShapeMatchTool::assetStem（ShapeMatchTool.cpp:243）逐字一致：modelFile
+    // 20260908 ZJH stem 规则必须与算子 ShapeMatchTool::assetStem（ShapeMatchTool.cpp）逐字一致：modelFile
     // 非空用它、否则用 refImage，取绝对路径后去掉最后一个扩展名——两处算出同一个 stem 才能找到同一份资产
     const QString strModelRel = nodeParamOf(solution, strStation, strNode, QStringLiteral("modelFile"));
     QString strStem = abi::resolveRecipePath(strModelRel.isEmpty()
@@ -157,8 +157,8 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
                                                  : strModelRel);
     // 20260908 ZJH 与算子同款修复（ShapeMatchTool.cpp）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠
     // 路径下把 nSlash 算小，反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——qMax 兼容两种分隔符
-    const int nSlash = qMax(strStem.lastIndexOf(QLatin1Char('/')), strStem.lastIndexOf(QLatin1Char('\\')));
-    const int nDot = strStem.lastIndexOf(QLatin1Char('.'));
+    const qsizetype nSlash = qMax(strStem.lastIndexOf(QLatin1Char('/')), strStem.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strStem.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
     if (nDot > nSlash) strStem = strStem.left(nDot);
     art.strModelStem = strStem;
 
@@ -187,7 +187,7 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     // 20260922 ZJH `.model.json` 有**两种方言**，本函数两种都要认：
     //   · 轮廓方言（轮廓匹配）：domainCentroidRow/Col + roi{} + 对比度/层数那一组，另有 .contours.hobj
     //   · 参考点方言（灰度匹配 / 形变匹配）：refRow/refCol + refLen1/refLen2（模型区**半宽/半高**，
-    //     见 NccMatchTool.h:32 的成员注释），没有轮廓文件
+    //     见 NccMatchTool.h 里 m_dRefLen1/m_dRefLen2 的成员注释），没有轮廓文件
     // 原先只认第一种，于是后两个算子训完之后模板窗格永远是空的——建模页给了、训练也能训，
     // 唯独看不见自己训出了什么。
     // 判"是哪一种"看键而不看节点类型：同一条口径下，将来新加的模板类算子只要写其中一种方言就自动认得
@@ -228,7 +228,7 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
     QVector<abi::OverlayItem> ov;
     try {
         // 20260908 ZJH 训练时圈的 ROI 矩形（Info 色）：四角按 左上/右上/右下/左下 摆，与 abi::OverlayItem::pts
-        // 对 Rect 的约定（Overlay.h:19）一致
+        // 对 Rect 的约定（见 Overlay.h）一致
         abi::OverlayItem roiItem; roiItem.kind = abi::OverlayKind::Rect; roiItem.color = abi::OverlayColor::Info;
         roiItem.pts = {QPointF(dC1, dR1), QPointF(dC2, dR1), QPointF(dC2, dR2), QPointF(dC1, dR2)};
         ov.push_back(roiItem);

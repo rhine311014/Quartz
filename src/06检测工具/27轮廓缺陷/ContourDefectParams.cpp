@@ -49,6 +49,12 @@ const QVector<abi::ParamSpec>& ContourDefectParams::specs() {
         mcl.strTip = QStringLiteral("短于它的轮廓当噪声丢掉。提边常把一条边打断成几截，算子会先把相邻的接回去，"
                                     "再取**最长**的那条来拟合");
         v.push_back(mcl);
+        // 20260929 ZJH 讲义精读 P2：edges_sub_pix 的单帧上限（set_operator_timeout，文档写明它支持取消式超时）。
+        // 与形状匹配 / 灰度匹配同键同口径：0 = 自动（10 秒兜底）
+        abi::ParamSpec tmo = spec("timeoutMs", "单帧提边上限", T::Hidden, "边提取", P::Int, 0);
+        tmo.varMin = 0; tmo.varMax = 60000; tmo.strSuffix = QStringLiteral("ms");
+        tmo.strTip = QStringLiteral("毫秒；0 = 自动（10 秒兜底）。超时按业务 NG 处理（没提完边），绝不无限期等待");
+        v.push_back(tmo);
 
         abi::ParamSpec fa = spec("fitAlgorithm", "拟合算法", T::Field, "拟合", P::Enum, QStringLiteral("tukey"));
         // 20260913 ZJH 枚举表把**两种形状的算法名合在一起列**，再由 fromSet 按形状拦住跨用的组合。
@@ -157,6 +163,7 @@ bool ContourDefectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dEdgeLow = dLow;
     m_dEdgeHigh = dHigh;
     m_dMinContourLength = c.value(QStringLiteral("minContourLength")).toDouble();
+    m_nTimeoutMs = c.value(QStringLiteral("timeoutMs")).toInt();   // 20260929 ZJH 旧配方没有这个键时 validate 补缺省 0
     m_strFitAlgorithm = strAlgo;
     m_dTolerance = dTol;
     m_nGapMax = c.value(QStringLiteral("gapMax")).toInt();
@@ -185,6 +192,7 @@ void ContourDefectParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("edgeLow"), m_dEdgeLow);
     o.insert(QStringLiteral("edgeHigh"), m_dEdgeHigh);
     o.insert(QStringLiteral("minContourLength"), m_dMinContourLength);
+    o.insert(QStringLiteral("timeoutMs"), m_nTimeoutMs);   // 20260929 ZJH
     o.insert(QStringLiteral("fitAlgorithm"), m_strFitAlgorithm);
     o.insert(QStringLiteral("tolerance"), m_dTolerance);
     o.insert(QStringLiteral("gapMax"), m_nGapMax);

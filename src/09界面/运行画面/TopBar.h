@@ -19,7 +19,8 @@ namespace quartz::ui {
 // 20260907 ZJH U1-c Task 2（简报 §Produces）：原「冻结」单按钮换成「实时/单帧」两段互斥开关 + 「下一帧」，
 // 支持逐帧步进这个新工作流。
 // 20260907 ZJH U1-c Task 3：Task 2 期间为过渡而保留的旧 setFrozen()/freezeToggled() 已按计划删除——RunWindow
-// 这一侧改接 setViewMode()/viewModeToggled()（"实时/单帧"是模式，不是"冻不冻"这个布尔），两套接口并存只会让
+// 这一侧改接 setViewMode()/viewModeToggled()（"实时/单帧"是模式，不是"冻不冻"这个布尔；09-14 两段开关并成一个三态轮换按钮后，
+// 信号换成 viewModeCycleClicked()，viewModeToggled() 已删），两套接口并存只会让
 // 读代码的人分不清哪一套才是真的在驱动画面
 class TopBar : public QWidget {
     Q_OBJECT
@@ -33,9 +34,9 @@ public:
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
-    // 20260907 ZJH 简报 §Produces：程序化设置「实时/单帧」两段的外观（bStep=true 选中「单帧」），内部用
-    // QSignalBlocker 挡住两个按钮的 toggled，不回发 viewModeToggled；bStep 时一并显示「下一帧」，
-    // 非 bStep 时隐藏（不是禁用——同 setRunControlAvailable 隐藏启动按钮那处注释同一条道理：实时态下"下一帧"
+    // 20260907 ZJH 简报 §Produces：程序化设置视图模式按钮的外观（09-14 起是一个按钮轮换三态，参数是 StepGate::Mode，见下一段），
+    // 只摆外观、不发信号（原两段开关的 viewModeToggled 已删）；单帧态时一并显示「下一帧」，
+    // 其余态隐藏（不是禁用——同 setRunControlAvailable 隐藏启动按钮那处注释同一条道理：实时态下"下一帧"
     // 这个动作压根不该存在，不是暂时不能点）
     // 20260914 ZJH 用户 09-14 反馈重做：原来是「实时/单帧」互斥两段，改成**一个按钮轮换三态**。
     // 本方法只摆外观、不发信号——"按了"与"切成了"必须分开（预览要抢相机，可能切不成）

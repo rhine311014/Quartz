@@ -233,10 +233,10 @@ TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile")
 }
 
 // 20260912 ZJH A1-T1：**来源类型**切换必须让缓存失效。原实现的失效判据只比展开后的路径
-// （ImageSourceTool.cpp:25 `if (expandEnv(imageFile) != m_strLoadedPath) invalidateCache();`），
+// （ImageSourceTool::applyParams 里原来那句 `if (expandEnv(imageFile) != m_strLoadedPath) invalidateCache();`），
 // 路径文本一个字没动、只改来源类型时缓存原样留着，两个方向各有一条真实故障：
 //   · **文件 → 文件夹**（本用例前半段）：prepareImage 的文件夹分支因 `strPath == m_strLoadedPath` 跳过重扫，
-//     m_lstFolder 还是空的，而 m_strLoadError 因为上一轮单张图读**成功**也是空的，于是第 65 行的错误早退
+//     m_lstFolder 还是空的，而 m_strLoadError 因为上一轮单张图读**成功**也是空的，于是 prepareImage 文件夹分支的错误早退
 //     放行，直接走到 `m_lstFolder.at(m_nFolderIndex % m_lstFolder.size())` —— size() 是 0，**整数除零**。
 //     MSVC 下这是 SEH（EXCEPTION_INT_DIVIDE_BY_ZERO）而不是 C++ 异常，FlowEngine.cpp 的 catch(...) 接不住，
 //     工位线程直接带走整个进程。现场触发路径很平常：先指到一张图，想改成文件夹回放，先翻来源下拉框、

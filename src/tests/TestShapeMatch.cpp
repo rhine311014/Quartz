@@ -375,7 +375,7 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     }
     // 20260907 ZJH 修复轮 1：拒绝之后紧跟一次合法调用必须照常成功——证明局部对象没有把工具卡在半成品状态。
     // 用一个全新工具实例单独验证（不复用 pTool），避免与本用例前面 refImage/trainRequest 的历史状态互相干扰
-    // （pTool 此刻 trainRequest 还停在第 224 行那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
+    // （pTool 此刻 trainRequest 还停在上面「读不到参考图」那次失败训练遗留的 7，若在它上面接一个没写 trainRequest 的
     // ParamSet，validate() 会把 trainRequest 填回缺省 0，被 applyParams 误判成"trainRequest 变了"而触发重训，
     // 这是与本次修复无关的既有调用惯例，不是 fromSet 半成品的证据，所以换一个从未成功过的干净实例来测）
     std::unique_ptr<ITool> pClean = registry.create("ShapeMatch");
@@ -774,7 +774,7 @@ TEST_CASE("形状匹配: 换了参考图不许复用旧模型——当场重训�
 }
 // 20260909 ZJH C1/C2 修复轮 2：参考图闸的**另一半**——同一张图换个写法**不许**被判成「换了参考图」。上一条用例钉的是
 // 「换了图必须重训」，这条钉的是它的对偶「没换图就一次都不许白重训」：两条合起来才说明这道闸卡在正确的位置上。
-// 三种等价写法都要认（实现见 ShapeMatchTool.cpp 的 normalizePathKey）：`dir/./ref1.png`（QDir::cleanPath 消掉 `/./`）、
+// 三种等价写法都要认（实现见 06检测工具/00公共/AssetLock.h 的 normalizePathKey，09-29 由形状匹配挪过去供四个训练型算子共用）：`dir/./ref1.png`（QDir::cleanPath 消掉 `/./`）、
 // 反斜杠分隔（cleanPath 统一成 '/'）、目录名大小写不同（Windows 的 NTFS 大小写不敏感，同一个文件）。
 // 判据用「有没有重训」而不是「applyParams 返不返 true」——两条路都返 true（重训成功也是 true），只有盘上那份
 // 训练摘要动没动才分得出「复用了」还是「白训了一次」
@@ -822,7 +822,7 @@ TEST_CASE("形状匹配: 参考图路径的等价写法不触发重训——./�
     // 手敲出来的路径
     QString strWinVariant = strRef1;
     strWinVariant.replace(QLatin1Char('/'), QLatin1Char('\\'));
-    const int nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));
+    const qsizetype nLastSep = strWinVariant.lastIndexOf(QLatin1Char('\\'));   // 20260929 ZJH 最后一个反斜杠
     REQUIRE(nLastSep > 0);
     strWinVariant = strWinVariant.left(nLastSep).toUpper() + strWinVariant.mid(nLastSep);
     std::unique_ptr<ITool> pWin = registry.create("ShapeMatch");
@@ -2037,4 +2037,55 @@ TEST_CASE("轮廓匹配 09-22: 装回单模板之后，查找期参数必须真�
     // 槽没清掉的话，这个角度窗写进了那 2 份陈旧的槽，m_model 仍是训练时的 [0°,5°]，照样找得到——
     // 撤掉 ShapeMatchTool 里那三处 m_slots.clear()，这一条会红
     CHECK_FALSE(bFound);
+}
+
+// ============================================================================
+// 20260929 ZJH 讲义精读 P2 段 2（TDD）：彩色图查找前与训练同样转灰度
+// ============================================================================
+// 训练端对参考图 CountChannels()>1 就 Rgb1ToGray（亮度），查找端却把三通道图原样交给 HALCON。
+// create_shape_model 文档原文：use_polarity / ignore_global_polarity / ignore_local_polarity 三种度量只认单通道，
+// 「If a multichannel image is used as the model image or as the search image, only the first channel will be used
+// (and no error message will be returned)」——于是查找看的是**红通道**，训练看的是**亮度**，两边不是同一张图。
+// 构造：R 通道恒 128（一条边都没有），G / B = 合成零件。训练端亮度 ≈ 38 + 0.70·g，边缘保留七成；
+// 修复前查找端只看平的红通道 → 一个都找不到
+TEST_CASE("形状匹配 讲义精读 P2: 彩色图查找与训练同样先转灰度——红通道没有对比度也要找得到") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const QString strDir = tempDir("color");
+    DirGuard guard{strDir};
+    // 20260929 ZJH 合成彩色零件：红通道平、绿蓝通道是零件
+    const HImage hoGray = synthPart();
+    HImage hoFlat;
+    hoFlat.GenImageConst("byte", 200, 200);
+    hoFlat = hoFlat.ScaleImage(0.0, 128.0);   // 恒 128，一条边都没有
+    const HImage hoColor = hoFlat.Compose3(hoGray, hoGray);
+    REQUIRE(hoColor.CountChannels()[0].L() == 3);
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    hoColor.WriteImage("png", 0, strRef.toStdString().c_str());   // 彩色参考图：训练端自己会转灰度
+
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelFile", strDir + QStringLiteral("/model.gshm"));
+    ps.set("modelRoi", roi(60, 60, 140, 160));
+    ps.set("trainRequest", 1);
+    ps.set("minScore", 0.6);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+
+    // 20260929 ZJH 同一张彩色图上找：修复前 found=false（查找端只看红通道）
+    Rig rig(hoColor);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("score") > 0.9);
+    CHECK(rig.d("row") == doctest::Approx(100.0).epsilon(0.02));
+    // 20260929 ZJH 平移 + 旋转后的彩色图：位姿照样跟得上
+    rig.setImage(moved(hoColor, 20.0, 15.0, 10.0));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.d("angle") == doctest::Approx(10.0).epsilon(0.15));
+    // 20260929 ZJH 灰度图照旧（转灰度只对多通道生效，单通道一字不动）
+    rig.setImage(hoGray);
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
 }

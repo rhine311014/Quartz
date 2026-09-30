@@ -36,18 +36,19 @@
 | `src/00工程底座/` | `quartz_foundation` | 有界队列、无锁环形队列、对象池、字节块池、线程宿主、日志、崩溃守卫、看门狗。不认识 HALCON |
 | `src/01视觉内核/abi/` | `quartz_abi.dll` | 跨 DLL 的契约：Frame、ITool、ParamSpec、结果表、上下文、注册表接口、插件指纹。主程序与全部算子 DLL 共用同一份 |
 | `src/01视觉内核/` | `quartz_vision` | 注册表、插件宿主、Flow、FlowEngine、工位与工位线程、方案、标定表 |
-| `src/02引擎/` | `quartz_vision` | HALCON 引擎、OpenCV 桥、推理引擎接口与 HALCON DL 实现 |
+| `src/02引擎/` | `quartz_vision` | HALCON 引擎：进程内初始化与自检、每工位线程预算、运行时与授权信息、FFT 优化数据（OpenCV 桥与推理引擎规划中，见该目录 README） |
 | `src/03相机/` | `quartz_vision` + `quartz_cam_<品牌>.dll` | 相机接口、C-ABI 宿主、模拟相机、海康插件，产物在 `plugins/cameras/` |
-| `src/04通信/` | `quartz_vision` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link |
+| `src/04通信/` | `quartz_comm` | 传输乘协议两根轴、通道、通道池、通信触发、三菱 MC 3E、基恩士 PC-Link；算子看不见本库，只经 abi 的 `ICommAccess` 访问通信 |
 | `src/05主从/` | `quartz_vision` | 链路帧与消息、执行器接口、本地与远程执行器、从机代理、件号汇总、时间同步 |
 | `src/06检测工具/` | `quartz_tool_<名字>.dll` 每算子一个 | 每个子目录一个 SHARED target，两对文件 `XxxTool` 与 `XxxParams` 加 `Plugin.cpp`，产物在 `plugins/tools/`。S1 五个：图像源、形状匹配、卡尺、找圆、判定；T1 新增七个：斑点（`Blob`，灰度阈值分割后按面积筛选计数）、浓淡检测（`Gray`，区域灰度统计量：均值/标准差/极值/极差）、拟合直线（`FitLine`，metrology 直线量测与参考角+容差判定）、几何运算（`GeoCalc`，点/线/圆两两之间距离/夹角/交点/垂距/同心度的纯数学度量）、一维码（`BarCode`，Code128/EAN/UPC 等条码解码）、二维码（`DataCode`，Data Matrix/QR/PDF417 等二维码解码）、OCR（`Ocr`，MLP/CNN 字符识别，含点阵字符闭运算与拒识剔除） |
 | `build/<配置>/plugins/tools/` | | 编译产物落点：`quartz_tool_*.dll`，主程序启动时扫描加载 |
 | `build/<配置>/testroot/plugins/tools/` | | 测试插件落点：`quartz_tool_fakegood.dll`、`quartz_tool_fakebad.dll`（测试插件，不含模板） |
 | `recipes/` | | 示例方案 JSON；`default.json` 是缺省方案；`assets/` 训练产物不入库 |
-| `src/07适配层/` | `quartz_ui` | 信号桥、HImage 转 QImage、显示降频 |
+| `src/07适配层/` | `quartz_ui` | 跨线程信号桥、记录视图、显示降频、本地试跑执行器与通信替身 |
 | `src/08权限/` | `quartz_ui` | 角色、能力表、权限闸、审计 |
 | `src/09界面/` | `quartz_ui` | 运行画面（视图几何、HALCON 窗口、属性表模型、属性抽屉、窄栏、检查项面板）、工位页、设备页、标定页、系统页、向导、登录 |
-| `src/10应用/` | `quartz.exe` | main、组合根、无头模式、命令行 |
+| `src/10应用/` | `quartz.exe` | main（组合根）、方案与主从装配、无头与长跑、评测、结果落库与存图 |
+| `src/11宿主/` | `quartz_host.dll` | 给上位机加载的纯 C 接口：在上位机进程里装配一套内核，取结果与图像（说明见 `docs/SDK.md`） |
 | `src/tests/` | `quartz_tests.exe` | `Test*.cpp` 与 `Fake*.h` |
 | `docs/superpowers/specs/` | | 设计文档，文件名 `YYYY-MM-DD-<主题>-design.md` |
 | `docs/superpowers/plans/` | | 实施计划 |
@@ -80,7 +81,7 @@ cmake --build --preset debug --target quartz_tests
 powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1
 ```
 
-可执行文件与 DLL 落在 `build\Debug\`：`quartz.exe`、`quartz_tests.exe`、`quartz_abi.dll`、`Qt6Cored.dll`、`Qt6Guid.dll`、`Qt6Widgetsd.dll`（自动拷贝）、`platforms\qwindowsd.dll`（Qt 平台插件，缺了 GUI 起不来）、`plugins\tools\`（主程序的算子 DLL）、`testroot\plugins\tools\`（测试用的假插件）；静态库 `quartz_foundation.lib`、`quartz_vision.lib`、`quartz_ui.lib` 留在各自的 `build\src\<目录>\Debug\`，运行期不需要它们。
+可执行文件与 DLL 落在 `build\Debug\`：`quartz.exe`、`quartz_tests.exe`、`quartz_abi.dll`、`Qt6Cored.dll`、`Qt6Guid.dll`、`Qt6Widgetsd.dll`（自动拷贝）、`platforms\qwindowsd.dll`（Qt 平台插件，缺了 GUI 起不来）、`plugins\tools\`（主程序的算子 DLL）、`testroot\plugins\tools\`（测试用的假插件）；宿主接口 `quartz_host.dll` 与其示例 `quartz_host_probe.exe` 也在这里；静态库 `quartz_foundation.lib`、`quartz_vision.lib`、`quartz_comm.lib`、`quartz_ui.lib` 留在各自的 `build\src\<目录>\Debug\`，运行期不需要它们。
 
 支持两种过滤器，用途不同：
 
@@ -96,6 +97,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 测试通过的判据是脚本末行打印的 `RESULT total=122 passed=122 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
 
 无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式弹框报同一条并退出 4）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。缺省方案 `recipes/default.json` 用 `${HALCONEXAMPLES}` 指向 HALCON 示例图，目录不存在退回合成图。
+
+生成本机 FFT 优化数据：`build\Debug\quartz.exe --optimize-fft=宽x高[,宽x高] [--root <目录>]`，逐个图幅跑 `optimize_rft_speed`（每个图幅几秒），写进 `<root>/config/halcon_fft_optimization.dat` 后退出（0 = 成功；1 = 参数错或生成失败）。之后每次启动自动读，表面纹理节点的 FFT 模式在大图上快 16–20%。每台机器生成一次，换机器或升级 HALCON 后重新生成。部署前必读 [`docs/部署红线-HALCON.md`](docs/部署红线-HALCON.md)（加密狗机器必须装 CodeMeter Runtime、任何 HALCON 线程不许实时优先级、授权到期提示等）；29 门讲义精读的结论与落地情况见 [`docs/HALCON讲义精读汇总-2026-09-29.md`](docs/HALCON讲义精读汇总-2026-09-29.md)。
 
 统计行示例（`recipes/default.json` 的刹车盘五算子链，`--frames 20 --fps 20`）：
 
@@ -131,6 +134,10 @@ powershell -ExecutionPolicy Bypass -File scripts\check_node_health.ps1 -Solution
 - 源文件在 `CMakeLists.txt` 里显式列举，不用 GLOB。
 - 一次性验证脚本一律放 `.tmp_test/`，任务结束删除。
 - 测试通过的判据是**条数**不是退出码。
+- 格式：仓库根的 `.clang-format`（clang-format 22，VS 自带 `VC\Tools\Llvm\x64\bin\clang-format.exe`）**只用于新写与改动的行**——`git clang-format`（只改暂存区里改过的行）或 `git clang-format --diff`（只看）；前提是把 VS 的 `VC\Tools\Llvm\x64\bin` 加进 PATH（同目录带着 `git-clang-format` 与 `.bat` 包装）。不整文件格式化、VS 里不开「保存时格式化」：存量里手工对齐与一行多语句的写法很多，整文件格式化会改动约两成的行，淹没真改动、制造合并冲突。
+- 编辑器：`.editorconfig` 统一 UTF-8、结尾换行、去行尾空白、4 空格缩进；`.ps1` 一律**带 BOM** 的 UTF-8（Windows PowerShell 5.1 把无 BOM 脚本按 ANSI 读，中文注释会让脚本报莫名的语法错）。换行符交给 `.gitattributes`。
+- 告警：`/W4` 之外顶层还定义了 `QT_CC_WARNINGS`（否则 Qt 头会替你关掉 C4244 / C4800 / C4706 收窄告警）并开了 `/w44062`（switch 漏处理枚举值且没有 default）。一律零告警。
+- 分层与注释规则由用例 `src/tests/TestSourceRules.cpp` 钉住：include 方向按设计文档 §3、检测工具插件之间不互相依赖、界面层只有 `HalconView` 直接调 HALCON 绘图算子、注释里不写本项目文件的「文件:行号」（改引用函数 / 成员名）。存量违例列在用例的例外清单里，只许越收越短。
 
 ---
 
