@@ -2,6 +2,24 @@
 
 ## [2026-09-30]
 
+### 20:54 - 框选改成猫头鹰那样（方案 G，松手就生效）
+- **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`,
+  `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/编辑器/FlowEditController.h`, `src/09界面/编辑器/FlowEditController.cpp`,
+  `src/09界面/节点设置/NodeSetupController.h`, `src/09界面/节点设置/NodeSetupController.cpp`, `src/10应用/main.cpp`, `src/tests/TestViewGeometry.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 20:15「之前说的位置还是没有，你直接搜索猫头鹰视觉软件」——（他打开的是主仓库旧程序；分支上的改动还没合）。
+  查官网教程视频（02 界面介绍 / 07 零件测量截帧）：图像窗顶行「图像 [下拉] − 100% + 适应 [ROI ▾]」，▾ 列本节点可用形状，按下后**在图上拖出新框**，
+  选中框右下浮出「Rectangle（矩形）X Y W H」数值、拖完立刻生效。方案 G 用户选 A（松手就生效）。
+  G1 纯函数 `roiFromDrag`（两点 → 各形状 ROI，方向随意、< 2 像素不算、取到 0.01）与 `roiFields / roiFromFields`（数值框 ↔ ROI 往返），TDD 先红后绿；
+  G2 HalconView：拖拽画框态（`beginRoiDraw`，自收鼠标、画青色预览）、实时回报（`setRoiLiveReport`：150 ms 读手柄，停住两拍 / 松手报「停住」）、
+  数值写回（`setCurrentRoi`）、缩放按钮接口（`zoomStep` / `zoomChanged`）；endRoiEdit 的读框段抽成 `readDrawingRoi`；
+  G3 PreviewStrip：F2 那条单独的框选条撤掉，工具并进标题行「数值框 ｜ − % + 适应 ｜ ◇ ROI ▾ ｜ 完成 取消」，数值框顶替像素读数；
+  G4 FlowEditController：选区域 → 画框态 → 松手写入 → 挂手柄（每次松手 / 改数字写入）→「完成」收起 /「取消」退回开始前（原来没设过则不退）；
+  被打断（换工位 / 关闭 / 切生产态）只收起不退回；控制器抽出 `commitRoi`（画区域即训练的参考图核查照走）。
+  夹具：`QUARTZ_DEV_CLICK` 认 QToolButton、支持「文字@毫秒」，新增 `QUARTZ_DEV_DRAG`。
+  实机（grid_demo）：点「◇ ROI」拖出框 → 属性面板与审计当场变（`{"col":456.06,…} -> {"col":342.49,…}`）、产线按新框出结果；再点「取消」→ 审计多一条退回、值复原
+- **关联功能**: 调机界面 / ROI 编辑 / 图像视图
+
 ### 20:03 - 主界面大图直接框选 ROI（F2）
 - **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/编辑器/FlowEditController.h`, `src/09界面/编辑器/FlowEditController.cpp`,
   `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/tests/TestSolution.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`, `HANDOFF.md`

@@ -330,6 +330,114 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
     return out;   // 20260904 ZJH 形状不认识或参数不够：空表，调用方保留原值
 }
 
+namespace {
+constexpr double kMinDragPx = 2.0;                      // 20260930 ZJH 拖出来的框小于这个（图像像素）算手滑，不算画成
+constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;   // 弧度 → 度（数值框里角度按度给人看）
+QString fieldLabel(const char* pszText) { return QCoreApplication::translate("quartz::ui::ViewGeometry", pszText); }
+}   // namespace
+
+// 20260930 ZJH 方案 G：见头文件
+QVariantMap roiFromDrag(const QString& strShape, double dRow0, double dCol0, double dRow1, double dCol1) {
+    QVariantMap out;
+    // 鼠标换算来的坐标带一长串小数（342.4900632339657），写进配方与审计既难看又没有意义——
+    // 屏幕上一个像素本来就对应好几个图像像素，取到 0.01 像素足够（下面的换算都用取整后的两点）
+    const auto round2 = [](double d) { return std::round(d * 100.0) / 100.0; };
+    dRow0 = round2(dRow0); dCol0 = round2(dCol0); dRow1 = round2(dRow1); dCol1 = round2(dCol1);
+    const double dTop = std::min(dRow0, dRow1), dBottom = std::max(dRow0, dRow1);   // 两点围成的框：方向随意
+    const double dLeft = std::min(dCol0, dCol1), dRight = std::max(dCol0, dCol1);
+    const double dW = dRight - dLeft, dH = dBottom - dTop;                         // 框的宽、高（图像像素）
+    const double dDist = round2(std::hypot(dRow1 - dRow0, dCol1 - dCol0));         // 按下点到松手点的距离（圆的半径），同样取到 0.01
+    if (strShape == QStringLiteral("rect1")) {
+        if (dW < kMinDragPx || dH < kMinDragPx) return out;   // 太扁 / 太小：没画成
+        out.insert(QStringLiteral("r1"), dTop);  out.insert(QStringLiteral("c1"), dLeft);
+        out.insert(QStringLiteral("r2"), dBottom); out.insert(QStringLiteral("c2"), dRight);
+    } else if (strShape == QStringLiteral("rect2")) {
+        if (dW < kMinDragPx || dH < kMinDragPx) return out;
+        // 同一个框、角度 0：len1 沿列方向（phi=0 时 HALCON 的长轴沿列）、len2 沿行方向，都是半长
+        out.insert(QStringLiteral("row"), round2((dTop + dBottom) / 2.0)); out.insert(QStringLiteral("col"), round2((dLeft + dRight) / 2.0));
+        out.insert(QStringLiteral("phi"), 0.0);
+        out.insert(QStringLiteral("len1"), round2(dW / 2.0)); out.insert(QStringLiteral("len2"), round2(dH / 2.0));   // 两点差再除 2 会冒浮点尾巴（96.89999999999999），再取一次
+    } else if (strShape == QStringLiteral("circle")) {
+        if (dDist < kMinDragPx) return out;
+        out.insert(QStringLiteral("row"), dRow0); out.insert(QStringLiteral("col"), dCol0);   // 按下点是圆心
+        out.insert(QStringLiteral("radius"), dDist);
+    } else if (strShape == QStringLiteral("ellipse")) {
+        const double dRa = std::abs(dCol1 - dCol0), dRb = std::abs(dRow1 - dRow0);   // 两个方向的偏移 = 两个半轴
+        if (dRa < kMinDragPx || dRb < kMinDragPx) return out;
+        out.insert(QStringLiteral("row"), dRow0); out.insert(QStringLiteral("col"), dCol0);
+        out.insert(QStringLiteral("phi"), 0.0);
+        out.insert(QStringLiteral("ra"), round2(dRa)); out.insert(QStringLiteral("rb"), round2(dRb));
+    } else if (strShape == QStringLiteral("annulus")) {
+        if (dDist < 2.0 * kMinDragPx) return out;   // 内径取一半，外径至少 4 像素内径才有 2 像素
+        out.insert(QStringLiteral("row"), dRow0); out.insert(QStringLiteral("col"), dCol0);
+        out.insert(QStringLiteral("rIn"), round2(dDist / 2.0)); out.insert(QStringLiteral("rOut"), dDist);
+    }
+    return out;   // polygon 等：不支持拖画，空表
+}
+
+QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roi) {
+    QVector<RoiField> vec;
+    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
+    // X 是列、Y 是行：与像素读数「x 列 y 行」同一口径，给人看的顺序是 X 在前
+    if (strShape == QStringLiteral("rect1")) {
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "X")), v("c1")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "Y")), v("r1")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "宽")), v("c2") - v("c1")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "高")), v("r2") - v("r1")});
+    } else if (strShape == QStringLiteral("rect2")) {
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "X")), v("col")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "Y")), v("row")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "角度")), v("phi") * kRadToDeg, 2});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "长")), v("len1") * 2.0});   // 给人看整长，内部存半长
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "宽")), v("len2") * 2.0});
+    } else if (strShape == QStringLiteral("circle")) {
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "X")), v("col")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "Y")), v("row")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "半径")), v("radius")});
+    } else if (strShape == QStringLiteral("ellipse")) {
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "X")), v("col")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "Y")), v("row")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "角度")), v("phi") * kRadToDeg, 2});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "长半轴")), v("ra")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "短半轴")), v("rb")});
+    } else if (strShape == QStringLiteral("annulus")) {
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "X")), v("col")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "Y")), v("row")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "内半径")), v("rIn")});
+        vec.push_back({fieldLabel(QT_TRANSLATE_NOOP("quartz::ui::ViewGeometry", "外半径")), v("rOut")});
+    }
+    return vec;   // polygon 等：没有数值框
+}
+
+QVariantMap roiFromFields(const QString& strShape, const QVector<double>& vecValues) {
+    QVariantMap out;
+    const auto n = vecValues.size();   // 个数必须与 roiFields 给出的一致
+    if (strShape == QStringLiteral("rect1") && n == 4) {
+        if (!(vecValues[2] > 0.0) || !(vecValues[3] > 0.0)) return out;   // 宽高不为正：不是框
+        out.insert(QStringLiteral("r1"), vecValues[1]); out.insert(QStringLiteral("c1"), vecValues[0]);
+        out.insert(QStringLiteral("r2"), vecValues[1] + vecValues[3]); out.insert(QStringLiteral("c2"), vecValues[0] + vecValues[2]);
+    } else if (strShape == QStringLiteral("rect2") && n == 5) {
+        if (!(vecValues[3] > 0.0) || !(vecValues[4] > 0.0)) return out;
+        out.insert(QStringLiteral("row"), vecValues[1]); out.insert(QStringLiteral("col"), vecValues[0]);
+        out.insert(QStringLiteral("phi"), vecValues[2] / kRadToDeg);
+        out.insert(QStringLiteral("len1"), vecValues[3] / 2.0); out.insert(QStringLiteral("len2"), vecValues[4] / 2.0);
+    } else if (strShape == QStringLiteral("circle") && n == 3) {
+        if (!(vecValues[2] > 0.0)) return out;
+        out.insert(QStringLiteral("row"), vecValues[1]); out.insert(QStringLiteral("col"), vecValues[0]);
+        out.insert(QStringLiteral("radius"), vecValues[2]);
+    } else if (strShape == QStringLiteral("ellipse") && n == 5) {
+        if (!(vecValues[3] > 0.0) || !(vecValues[4] > 0.0)) return out;
+        out.insert(QStringLiteral("row"), vecValues[1]); out.insert(QStringLiteral("col"), vecValues[0]);
+        out.insert(QStringLiteral("phi"), vecValues[2] / kRadToDeg);
+        out.insert(QStringLiteral("ra"), vecValues[3]); out.insert(QStringLiteral("rb"), vecValues[4]);
+    } else if (strShape == QStringLiteral("annulus") && n == 4) {
+        if (!(vecValues[2] > 0.0) || !(vecValues[2] < vecValues[3])) return out;   // 内径为正且小于外径
+        out.insert(QStringLiteral("row"), vecValues[1]); out.insert(QStringLiteral("col"), vecValues[0]);
+        out.insert(QStringLiteral("rIn"), vecValues[2]); out.insert(QStringLiteral("rOut"), vecValues[3]);
+    }
+    return out;
+}
+
 QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
     auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };
     if (strShape == QStringLiteral("rect1")) {

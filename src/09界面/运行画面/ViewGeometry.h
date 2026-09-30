@@ -131,6 +131,29 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
 // 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着。未知形状返回空串
 QString roiSummaryText(const QString& strShape, const QVariantMap& roi);
 
+// 20260930 ZJH 方案 G（用户 09-30：像猫头鹰那样框选——按下 ROI 按钮后**直接在图上拖出新框**）。
+// 按下点 (dRow0, dCol0)、松手点 (dRow1, dCol1)（图像坐标）→ 这个形状的 ROI（键名同 roiToDrawingParams 那张表）：
+//   rect1   两点围成的轴向矩形
+//   rect2   同一个矩形、角度 0（画完再拖手柄转）
+//   circle  按下点是圆心、到松手点的距离是半径
+//   ellipse 按下点是中心、两个方向的偏移是两个半轴（角度 0）
+//   annulus 外径同 circle、内径取外径的一半
+// 框太小（矩形任一边、半径、半轴 < 2 像素——多半是手滑点了一下）或形状不支持拖画（polygon 等）返回空表，调用方按「没画成」处理
+QVariantMap roiFromDrag(const QString& strShape, double dRow0, double dCol0, double dRow1, double dCol1);
+
+// 20260930 ZJH 方案 G：框的时候旁边显示的**数值框**（猫头鹰右下角那块「Rectangle（矩形） X Y W H」）。
+// 把 ROI 换成给人看、给人改的几个数：矩形 X / Y / 宽 / 高，旋转矩形 X / Y / 角度（度）/ 长 / 宽（= 两倍半长），
+// 圆 X / Y / 半径，椭圆 X / Y / 角度 / 长半轴 / 短半轴，圆环 X / Y / 内半径 / 外半径。X 是列、Y 是行（与读数一致）。
+// 顺序固定，roiFromFields 按同一顺序换回。polygon 等不支持的形状返回空表（数值框整块不出）
+struct RoiField {
+    QString strLabel;        // 框前的短名（已翻译）
+    double  dValue = 0.0;    // 当前值
+    int     nDecimals = 1;   // 显示几位小数（角度 2 位，像素 1 位）
+};
+QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roi);
+// 逆：按 roiFields 的顺序把几个数换回 ROI。个数不对、宽高 / 半径不为正、内径不小于外径时返回空表（调用方不写）
+QVariantMap roiFromFields(const QString& strShape, const QVector<double>& vecValues);
+
 // 20260907 ZJH SM P2 Task 6：多边形 ROI（"polygon" 形状，roi = {"rows":[...],"cols":[...]}）与 HALCON
 // xld drawing object 顶点数组（HTuple）互换，供 HalconView::beginRoiEdit/endRoiEdit 与 Task 7/8 的编辑
 // 会话复用。roi 是 UI/桥两侧都要过的 JSON 结构，HTuple 是 CreateDrawingObjectXld/GetDrawingObjectParams

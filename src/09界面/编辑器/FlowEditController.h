@@ -410,6 +410,25 @@ private:
     void lockEditorUiForRoi(bool bLock);              // 控制器的 LockUiFn：框的时候锁画布选中、禁工位下拉
     void onRoiSessionStateChanged(bool bActive);      // 控制器的 sessionStateChanged：收尾时把画面与本地结果态摆回去
 
+    // 20260930 ZJH 方案 G（用户 09-30 选 A「松手就生效」）：这一次框选的来龙去脉。
+    // 流程：选区域 → 画框态（按住拖出新框）→ 松手写进参数 → 挂手柄微调（每次松手 / 改数字都写）→「完成」收起 /「取消」退回开始前
+    struct RoiLive {
+        bool     bActive = false;      // 正在画框或调手柄
+        bool     bDrawing = false;     // 还在「按住拖出新框」那一步（还没有手柄，也还没写过）
+        bool     bCommitted = false;   // 这一次已经写进过参数（取消时才需要退回）
+        bool     bFroze = false;       // 画面是本流程冻住的（收尾解冻；本地结果态本来就冻着的不算）
+        QString  strStation, strNode, strKey, strShape, strLabel;   // 钉住的目标（换节点也不串台）与给人看的名字
+        QVariant varBefore;            // 开始前参数里的值（取消退回它）
+    };
+    RoiLive m_roiLive;
+    bool beginRoiLive(const QString& strKey, bool bDrawing);   // 记下目标与开始前的值；面板空着 / 键不在节点里返回假
+    void startRoiDraw(const QString& strKey);          // 进画框态：冻画面、锁界面、按钮按下、光标变十字
+    void commitRoiLive(const QVariantMap& roi);        // 写进参数（走控制器的 commitRoi：参考图核查 + 面板 applyRoi）
+    void finishRoiLive();                              // 收尾（完成 / 取消 / 被打断都走这里）：数值框、按钮、冻结、提示
+    void wrapUpActiveRoi();                            // 正在画 / 调着：先按「完成」收掉（换区域、面板再点在图上编辑时用）
+    void onRoiAcceptClicked();                         // 「完成」
+    void onRoiCancelClicked();                         // 「取消」：退回开始前的值
+
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
 
     // 20260927 ZJH ③ P3：试跑通信（见 setTrialComm）

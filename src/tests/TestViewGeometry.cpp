@@ -531,3 +531,83 @@ TEST_CASE("视图几何 09-21: 坏输入不崩、原样返回") {
     CHECK(zoomOf(p, -5) == doctest::Approx(1.0));
 }
 
+// 20260930 ZJH 方案 G（像猫头鹰那样框选）：按下 ROI 按钮后直接在图上拖出新框。拖的方向随意（从右下往左上拖也得是同一个框），
+// 手滑点一下（拖不出 2 像素）不算画成
+TEST_CASE("视图几何 09-30: 拖拽画框——两点换成各形状的 ROI，方向随意，太小算没画成") {
+    // 矩形：两点围成的轴向矩形，反着拖结果一样
+    const QVariantMap r1 = roiFromDrag(QStringLiteral("rect1"), 50.0, 40.0, 150.0, 240.0);
+    REQUIRE_FALSE(r1.isEmpty());
+    CHECK(r1.value(QStringLiteral("r1")).toDouble() == doctest::Approx(50.0));
+    CHECK(r1.value(QStringLiteral("c1")).toDouble() == doctest::Approx(40.0));
+    CHECK(r1.value(QStringLiteral("r2")).toDouble() == doctest::Approx(150.0));
+    CHECK(r1.value(QStringLiteral("c2")).toDouble() == doctest::Approx(240.0));
+    CHECK(roiFromDrag(QStringLiteral("rect1"), 150.0, 240.0, 50.0, 40.0) == r1);
+    // 旋转矩形：同一个框、角度 0，半长是两边的一半（len1 沿列、len2 沿行）
+    const QVariantMap r2 = roiFromDrag(QStringLiteral("rect2"), 50.0, 40.0, 150.0, 240.0);
+    REQUIRE_FALSE(r2.isEmpty());
+    CHECK(r2.value(QStringLiteral("row")).toDouble() == doctest::Approx(100.0));
+    CHECK(r2.value(QStringLiteral("col")).toDouble() == doctest::Approx(140.0));
+    CHECK(r2.value(QStringLiteral("phi")).toDouble() == doctest::Approx(0.0));
+    CHECK(r2.value(QStringLiteral("len1")).toDouble() == doctest::Approx(100.0));
+    CHECK(r2.value(QStringLiteral("len2")).toDouble() == doctest::Approx(50.0));
+    // 圆：按下点是圆心，距离是半径（3-4-5）
+    const QVariantMap c = roiFromDrag(QStringLiteral("circle"), 100.0, 100.0, 130.0, 140.0);
+    REQUIRE_FALSE(c.isEmpty());
+    CHECK(c.value(QStringLiteral("row")).toDouble() == doctest::Approx(100.0));
+    CHECK(c.value(QStringLiteral("col")).toDouble() == doctest::Approx(100.0));
+    CHECK(c.value(QStringLiteral("radius")).toDouble() == doctest::Approx(50.0));
+    // 椭圆：两向偏移是两个半轴；圆环：外径同圆、内径一半——两者都得能被既有的 drawing object 换算吃下
+    QVector<double> vecParams;
+    CHECK(roiToDrawingParams(QStringLiteral("ellipse"), roiFromDrag(QStringLiteral("ellipse"), 100.0, 100.0, 130.0, 160.0), &vecParams, nullptr));
+    const QVariantMap a = roiFromDrag(QStringLiteral("annulus"), 100.0, 100.0, 130.0, 140.0);
+    CHECK(a.value(QStringLiteral("rOut")).toDouble() == doctest::Approx(50.0));
+    CHECK(a.value(QStringLiteral("rIn")).toDouble() == doctest::Approx(25.0));
+    // 太小 / 不支持拖画：空表
+    CHECK(roiFromDrag(QStringLiteral("rect1"), 50.0, 40.0, 51.0, 240.0).isEmpty());   // 高不足 2 像素
+    CHECK(roiFromDrag(QStringLiteral("circle"), 100.0, 100.0, 100.5, 101.0).isEmpty());
+    CHECK(roiFromDrag(QStringLiteral("polygon"), 0.0, 0.0, 100.0, 100.0).isEmpty());
+}
+
+// 20260930 ZJH 方案 G：数值框（猫头鹰右下角「Rectangle（矩形） X Y W H」那块）。给人看的数与 ROI 之间来回换，换回来必须一模一样
+TEST_CASE("视图几何 09-30: 数值框——各形状的 X/Y/宽/高… 与 ROI 往返不走样，坏值不写") {
+    // 矩形：X=列、Y=行、宽、高
+    QVariantMap r1{{QStringLiteral("r1"), 50.0}, {QStringLiteral("c1"), 40.0}, {QStringLiteral("r2"), 150.0}, {QStringLiteral("c2"), 240.0}};
+    const QVector<RoiField> f1 = roiFields(QStringLiteral("rect1"), r1);
+    REQUIRE(f1.size() == 4);
+    CHECK(f1[0].dValue == doctest::Approx(40.0));    // X
+    CHECK(f1[1].dValue == doctest::Approx(50.0));    // Y
+    CHECK(f1[2].dValue == doctest::Approx(200.0));   // 宽
+    CHECK(f1[3].dValue == doctest::Approx(100.0));   // 高
+    CHECK(roiFromFields(QStringLiteral("rect1"), {40.0, 50.0, 200.0, 100.0}) == r1);
+    // 旋转矩形：角度按度显示，长 / 宽是两倍半长
+    QVariantMap r2{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 140.0}, {QStringLiteral("phi"), 0.5},
+                   {QStringLiteral("len1"), 100.0}, {QStringLiteral("len2"), 50.0}};
+    const QVector<RoiField> f2 = roiFields(QStringLiteral("rect2"), r2);
+    REQUIRE(f2.size() == 5);
+    CHECK(f2[2].dValue == doctest::Approx(0.5 * 180.0 / 3.14159265358979323846));
+    CHECK(f2[3].dValue == doctest::Approx(200.0));
+    CHECK(f2[4].dValue == doctest::Approx(100.0));
+    QVector<double> vec2;
+    for (const RoiField& f : f2) vec2.push_back(f.dValue);
+    const QVariantMap back2 = roiFromFields(QStringLiteral("rect2"), vec2);
+    for (const QString& strKey : r2.keys()) {
+        INFO("rect2 key " << strKey.toStdString());
+        CHECK(back2.value(strKey).toDouble() == doctest::Approx(r2.value(strKey).toDouble()));
+    }
+    // 圆 / 椭圆 / 圆环：各自往返
+    const QVariantMap cir{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("radius"), 40.0}};
+    REQUIRE(roiFields(QStringLiteral("circle"), cir).size() == 3);
+    CHECK(roiFromFields(QStringLiteral("circle"), {120.0, 100.0, 40.0}) == cir);
+    const QVariantMap ann{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("rIn"), 20.0}, {QStringLiteral("rOut"), 40.0}};
+    REQUIRE(roiFields(QStringLiteral("annulus"), ann).size() == 4);
+    CHECK(roiFromFields(QStringLiteral("annulus"), {120.0, 100.0, 20.0, 40.0}) == ann);
+    REQUIRE(roiFields(QStringLiteral("ellipse"), {{QStringLiteral("row"), 1.0}, {QStringLiteral("col"), 2.0}, {QStringLiteral("phi"), 0.0},
+                                                  {QStringLiteral("ra"), 30.0}, {QStringLiteral("rb"), 10.0}}).size() == 5);
+    // 坏值：宽高 / 半径不为正、内径不小于外径、个数不对、不支持的形状——一律空表（调用方不写进参数）
+    CHECK(roiFromFields(QStringLiteral("rect1"), {40.0, 50.0, 0.0, 100.0}).isEmpty());
+    CHECK(roiFromFields(QStringLiteral("circle"), {120.0, 100.0, -1.0}).isEmpty());
+    CHECK(roiFromFields(QStringLiteral("annulus"), {120.0, 100.0, 40.0, 40.0}).isEmpty());
+    CHECK(roiFromFields(QStringLiteral("rect1"), {40.0, 50.0, 200.0}).isEmpty());
+    CHECK(roiFields(QStringLiteral("polygon"), {}).isEmpty());
+}
+

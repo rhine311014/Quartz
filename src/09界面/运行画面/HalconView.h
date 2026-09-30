@@ -13,6 +13,8 @@
 #include <memory>
 #include <HalconCpp.h>
 
+class QTimer;   // 20260930 ZJH 方案 G：松手就生效的定时读手柄（m_pRoiPoll）
+
 namespace quartz::ui {
 
 // 20260904 ZJH 运行画面的图像视图（设计 §6.1，用户决策 6）：一个原生子窗口，直接把 HALCON 的 HWindow 画在上面，
@@ -44,6 +46,22 @@ public:
     void beginRoiEdit(const QString& strShape, const QVariantMap& roiInit);
     void endRoiEdit(bool bAccept);
     bool roiEditing() const { return m_bRoiEditing; }
+
+    // 20260930 ZJH 方案 G（用户 09-30：像猫头鹰那样框选）——三样新能力，都只在调机态主界面那份预览里用：
+    // ① **拖拽画框**：beginRoiDraw 之后光标变十字，用户在图上按住拖出一个新框（拖的时候画预览），松手发 roiDrawn；
+    //    拖不出 2 像素（手滑点一下）不算，继续等下一次拖。cancelRoiDraw 退出。画框期间不平移画面（左键归画框）
+    void beginRoiDraw(const QString& strShape);
+    void cancelRoiDraw();
+    bool roiDrawing() const { return m_bRoiDrawing; }
+    // ② **松手就生效**：开着时，ROI 编辑期间每 150 ms 读一次手柄当前的框——变了发 roiLiveChanged(框, false)
+    //    （数值框跟着动），停住两拍（约 300 ms）或松开鼠标发 roiLiveChanged(框, true)（宿主据此写进参数）。
+    //    缺省关：模板设置窗口那份照旧「确定」才出结果
+    void setRoiLiveReport(bool bOn);
+    // ③ **数值写回手柄**：用户在数值框里改了数，把正在编辑的 drawing object 挪到这个框。成功返回真（多边形 / 不在编辑态返回假）
+    bool setCurrentRoi(const QVariantMap& roi);
+    // ④ 缩放按钮（− / +）：以视野中心为锚走一档，与滚轮同一套档位。currentZoom 读当前倍率（屏幕像素 / 图像像素）
+    void zoomStep(bool bIn);
+    double currentZoom() const;
 
     // 20260907 ZJH SM P2 Task 6：静态底图会话（编辑区域/检视用，设计 P2）——底图换成一张固定的 HImage，
     // 节流器再喂来的实况帧一律忽略（showRecord 早退），直到 endStaticImage() 换回来。三个成对/独立接口：
@@ -86,6 +104,10 @@ public:
 signals:
     void roiEdited(const QVariantMap& roi);   // 20260904 ZJH 确定：携带按形状约定组好的 JSON（设计 §2.4）
     void roiEditCancelled();
+    void roiDrawn(const QVariantMap& roi);    // 20260930 ZJH 方案 G：拖拽画框松手，画成了这个框（形状 = beginRoiDraw 给的）
+    // 20260930 ZJH 方案 G：手柄当前的框。bSettled 假 = 还在拖（只刷数值框），真 = 停住 / 松手了（宿主写进参数）
+    void roiLiveChanged(const QVariantMap& roi, bool bSettled);
+    void zoomChanged(double dZoom);            // 20260930 ZJH 方案 G：倍率变了（缩放按钮旁的百分比跟着变）
     // 20260904 ZJH 点空白处（非拖拽、非 ROI 编辑中）触发。S1-b 曾用它收起悬浮属性抽屉；U1-a Task 4 起属性面板
     // 改成固定页签、不再是可收起的浮层，运行画面这一侧暂时没有槽订阅这个信号——继续 emit 不删，留给以后若有
     // 新用途（比如点空白处清空某种选中态）时复用，不需要因为一次不需要就先删掉再重新声明一遍
@@ -189,6 +211,22 @@ private:
     // 既不知道笔多粗，也不知道已经刷到哪里。现在每次移动都重画一遍，画出笔尖圆 + 已刷轨迹
     double                                     m_dBrushCurRow = 0.0, m_dBrushCurCol = 0.0;
     bool                                       m_bBrushCurValid = false;
+    // 20260930 ZJH 方案 G 拖拽画框（beginRoiDraw）：同画笔一样自己收鼠标，不走 drawing object——drawing object 只能拖已有的手柄，
+    // 「在空白处按住拖出一个新框」HALCON 没有非阻塞的做法
+    bool                                       m_bRoiDrawing = false;   // 在等用户拖出新框
+    bool                                       m_bDrawDragging = false; // 左键按住、正在拖
+    QString                                    m_strDrawShape;          // 拖出来的是什么形状
+    QPointF                                    m_ptDraw0, m_ptDraw1;    // 按下点、当前点（图像坐标：x=行、y=列，同 m_vecFreehand）
+    // 20260930 ZJH 方案 G 松手就生效（setRoiLiveReport）：编辑期定时读手柄
+    bool                                       m_bRoiLive = false;       // 宿主开了实时回报
+    QTimer*                                    m_pRoiPoll = nullptr;     // 150 ms 一读
+    QVariantMap                                m_roiLastSeen;            // 上一次读到的框
+    bool                                       m_bRoiUnsettled = false;  // 读到过变化、还没报「停住」
+    int                                        m_nRoiStableTicks = 0;    // 变化之后连续几拍没再变
+    double                                     m_dLastZoom = 0.0;        // 上一次报出去的倍率（没变不报）
+    bool readDrawingRoi(QVariantMap* pOut, bool bLog) const;   // 从正在编辑的 drawing object 读出当前框（endRoiEdit 与实时回报共用；bLog 假 = 静默）
+    void pollRoiLive(bool bForceSettle);            // 读一次手柄：变了报「在动」，停住 / 强制时报「停住」
+    void reportZoomIfChanged();                     // 倍率变了才发 zoomChanged
     bool                                       m_bPartValid = false;
     // 20260907 ZJH SM P2 Task 6：静态底图会话 + 编辑区域叠显（beginStaticImage/setEditRegion 等公开接口用，
     // 见上方声明处的注释）

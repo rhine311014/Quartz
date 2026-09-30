@@ -7665,6 +7665,10 @@ Rename anyway?</translation>
             <translation>Select a node first</translation>
         </message>
         <message>
+            <source>已写进「%1」。拖手柄或改上面的数字微调，松手就生效；好了点「完成」，「取消」退回框之前</source>
+            <translation>Written into "%1". Drag the handles or edit the numbers above to fine-tune; it takes effect when you release. Click "Done" when finished, "Cancel" to go back to before the box</translation>
+        </message>
+        <message>
             <source>超时撤防：10 分钟没有真发</source>
             <translation>disarmed after timeout: no live send for 10 minutes</translation>
         </message>
@@ -7677,12 +7681,24 @@ Rename anyway?</translation>
             <translation>Flow</translation>
         </message>
         <message>
-            <source>先点「确定」或「取消」结束当前这个框，再框别的</source>
-            <translation>Click "OK" or "Cancel" to finish the current box first, then box another</translation>
-        </message>
-        <message>
             <source>切不过去形状：%1</source>
             <translation>Could not switch the shape: %1</translation>
+        </message>
+        <message>
+            <source>拖「%1」的手柄或改上面的数字，松手就生效；好了点「完成」，「取消」退回改之前</source>
+            <translation>Drag the handles of "%1" or edit the numbers above; it takes effect when you release. Click "Done" when finished, "Cancel" to go back to before the change</translation>
+        </message>
+        <message>
+            <source>在图上按住拖出「%1」的框，松手就写进参数</source>
+            <translation>Press and drag on the image to draw the box for "%1"; it is written into the parameter when you release</translation>
+        </message>
+        <message>
+            <source>「%1」原来没有设过，保留刚画的框</source>
+            <translation>"%1" was never set before; keeping the box you just drew</translation>
+        </message>
+        <message>
+            <source>已把「%1」退回到框之前</source>
+            <translation>Reverted "%1" to before the box</translation>
         </message>
         <message>
             <source>当前身份不能改参数，粘贴没有写入</source>
@@ -10732,32 +10748,16 @@ Reference warning: %1</translation>
             <translation>Cancel</translation>
         </message>
         <message>
-            <source>框选</source>
-            <translation>Box</translation>
-        </message>
-        <message>
-            <source>点一个区域参数，直接在这张图上拖出它的框；拖好点「确定」写进参数（当场生效），「取消」不改</source>
-            <translation>Click a region parameter and drag its box right on this image; click "OK" to write it into the parameter (takes effect immediately), "Cancel" leaves it unchanged</translation>
-        </message>
-        <message>
-            <source>（这个节点没有要框的区域）</source>
-            <translation>(this node has no region to box)</translation>
-        </message>
-        <message>
-            <source>把框好的区域写进参数，当场生效</source>
-            <translation>Write the boxed region into the parameter; takes effect immediately</translation>
-        </message>
-        <message>
-            <source>不改，丢掉这次框的</source>
-            <translation>Leave it unchanged and discard this box</translation>
-        </message>
-        <message>
-            <source>适应窗口</source>
-            <translation>Fit to window</translation>
-        </message>
-        <message>
             <source>整幅图放回视野正中（同双击图像）</source>
             <translation>Put the whole image back in the middle of the view (same as double-clicking the image)</translation>
+        </message>
+        <message>
+            <source>收起手柄——改动在每次松手时已经生效</source>
+            <translation>Put the handles away — changes already took effect each time you released</translation>
+        </message>
+        <message>
+            <source>退回到开始框之前的样子</source>
+            <translation>Go back to how it was before you started boxing</translation>
         </message>
         <message>
             <source>矩形</source>
@@ -10828,8 +10828,40 @@ Reference warning: %1</translation>
             <translation>Clear to blank — including the copy on disk</translation>
         </message>
         <message>
+            <source>%1 %2（%3）</source>
+            <translation>%1 %2 (%3)</translation>
+        </message>
+        <message>
+            <source>%1 %2（换成%3）</source>
+            <translation>%1 %2 (switch to %3)</translation>
+        </message>
+        <message>
+            <source>这个节点没有要框的区域</source>
+            <translation>This node has no region to box</translation>
+        </message>
+        <message>
+            <source>在图上拖出「%1」的框（%2）；点 ▾ 选别的区域或形状</source>
+            <translation>Drag out the box for "%1" on the image (%2); click ▾ to pick another region or shape</translation>
+        </message>
+        <message>
+            <source>正在框「%1」：拖边角改大小、拖中间挪位置，松手就生效</source>
+            <translation>Boxing "%1": drag the corners to resize and the middle to move; it takes effect when you release</translation>
+        </message>
+        <message>
             <source>完成</source>
             <translation>Done</translation>
+        </message>
+        <message>
+            <source>缩小一档（同滚轮）</source>
+            <translation>Zoom out one step (same as the wheel)</translation>
+        </message>
+        <message>
+            <source>放大一档（同滚轮）</source>
+            <translation>Zoom in one step (same as the wheel)</translation>
+        </message>
+        <message>
+            <source>适应</source>
+            <translation>Fit</translation>
         </message>
         <message>
             <source>椭圆</source>
@@ -10838,18 +10870,6 @@ Reference warning: %1</translation>
         <message>
             <source>圆环</source>
             <translation>Ring</translation>
-        </message>
-        <message>
-            <source>在图上框「%1」（%2）</source>
-            <translation>Box "%1" on the image (%2)</translation>
-        </message>
-        <message>
-            <source>换成%1再框「%2」——节点的区域形状会跟着切过去</source>
-            <translation>Switch to %1 and box "%2" — the node's region shape switches with it</translation>
-        </message>
-        <message>
-            <source>拖框的边角改大小、拖中间挪位置；好了点「确定」写进参数，「取消」不改</source>
-            <translation>Drag the corners to resize and the middle to move; when done click "OK" to write it into the parameter, "Cancel" leaves it unchanged</translation>
         </message>
         <message>
             <source>预览</source>
@@ -14853,6 +14873,50 @@ Click → back to Live</translation>
         <message>
             <source>未知 ROI 形状：%1</source>
             <translation>Unknown ROI shape: %1</translation>
+        </message>
+        <message>
+            <source>X</source>
+            <translation>X</translation>
+        </message>
+        <message>
+            <source>Y</source>
+            <translation>Y</translation>
+        </message>
+        <message>
+            <source>宽</source>
+            <translation>Width</translation>
+        </message>
+        <message>
+            <source>高</source>
+            <translation>Height</translation>
+        </message>
+        <message>
+            <source>角度</source>
+            <translation>angle</translation>
+        </message>
+        <message>
+            <source>长</source>
+            <translation>L</translation>
+        </message>
+        <message>
+            <source>半径</source>
+            <translation>radius</translation>
+        </message>
+        <message>
+            <source>长半轴</source>
+            <translation>Semi-major</translation>
+        </message>
+        <message>
+            <source>短半轴</source>
+            <translation>Semi-minor</translation>
+        </message>
+        <message>
+            <source>内半径</source>
+            <translation>Inner r</translation>
+        </message>
+        <message>
+            <source>外半径</source>
+            <translation>Outer r</translation>
         </message>
         <message>
             <source>%1 个顶点</source>
