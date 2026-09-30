@@ -2,6 +2,14 @@
 
 ## [2026-09-30]
 
+### 12:02 - 从零构建验证与交接
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 同步 main 后按老规矩做从零构建验证：`git archive` 已提交的树（`805186e`）解到全新目录（1359 个文件）→ 重配置 → 全目标构建 0 错误 0 警告（45 个算子插件）→
+  全量 1753 例 0 失败（45901 断言，4 例跳过）→ 节点健康 PASS（8 个节点）→ i18n check 0；验证完删掉全新目录。交接更新到「main 已同步、推送与开 PR 待问」
+  （建议从 `p7-dl-infer` 开一个 PR：相机块 C2–C6 + P5–P8 + 同步 main；相机块 C0 / C1 / C7 等网口另开）
+- **关联功能**: 同步 main / 交接
+
 ### 11:51 - 表达式引擎与计算规则搬进 abi
 - **修改文件**: `src/06检测工具/00公共/Expr.h`、`Expr.cpp`、`CalcRules.h`、`CalcRules.cpp` → `src/01视觉内核/abi/`（改名），`src/01视觉内核/abi/CMakeLists.txt`、
   `src/01视觉内核/CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`src/06检测工具/18计算/CMakeLists.txt`、`44` / `45` / `46` 三个深度学习插件的 `CMakeLists.txt`（只改注释）、

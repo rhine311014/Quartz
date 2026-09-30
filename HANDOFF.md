@@ -1,8 +1,9 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 09:56
-> 触发原因: 里程碑——**P8 结项**（验收记录 `docs/验收记录-P8.md`，本节同一提交）；P8a `ff0ad3e`、P8b `de41509`、P8d 本提交，都在本地分支 **`p7-dl-infer`**，未推送。
->   用户 09-30 答复两问：**脚本节点（A-40）不做**（维持原则 5「不做脚本」）；**先在 `p7-dl-infer` 上合 main、修完再问推送**（远端 main 已合 PR #11，试合 19 个文件冲突，见第 00000 节 §4 第 5 条）。
+> 保存时间: 2026-09-30 12:00
+> 触发原因: 里程碑——**已在 `p7-dl-infer` 上同步 main**（用户 09-30「在 p7-dl-infer 上合 main、修完再问推送」）：合并提交 `2ea2aff`（main `e512ff5`，20 个文件冲突）+
+>   修复提交 `805186e`（表达式引擎与计算规则搬进 abi，过 main 的依赖方向规则）。全量闸门 1753 例 0 失败、0 警告、节点健康 PASS、i18n 0。**推送 / 开 PR 待问用户**。
+> 再上一版（09:56）是 P8 结项时写的：P8a `ff0ad3e`、P8b `de41509`、P8d `956ccc4`、脚本节点定为不做 `3a0e299`。
 > 上一版（08:17）是 P7 结项时写的：P7a `9159e75`、闸门修复 `d983361`、P7b `54b1a2d`、P7c `95057b1`、P7d `ba5a06f`、P7e `90123be`（分支 `p7-dl-infer`，从 `p5-expr-calc` 的 `d2828e7` 起）。
 > 再上一版（06:05）是 P6 结项时写的：P6i `c18111f`、P6h `d9f800f`、P6g `53835ec`、P6a–P6f `7364c62` … `2c3f0bf`，在 `p5-expr-calc`。
 >   任务仍是用户 09-29「都做，海康相机我已经接好了」：总体计划剩下的全部做（第 00000 节）。相机块仍只剩 C0 / C1 / C7（等网口与 GenICamTL）。
@@ -12,7 +13,7 @@
 > 下面「第 00000 节」是最新状态；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
 
-## 00000. 当前任务：总体计划剩下的全部做（用户 09-29 12:12「都做，海康相机我已经接好了」）——**相机块只剩 C0 / C1 / C7（等网口）；P5–P8 已结项（脚本节点定为不做）；正在同步 main，修完再问推送**
+## 00000. 当前任务：总体计划剩下的全部做（用户 09-29 12:12「都做，海康相机我已经接好了」）——**相机块只剩 C0 / C1 / C7（等网口）；P5–P8 已结项（脚本节点定为不做）；main 已同步，推送待问**
 
 ### 1. 任务主题与授权
 整体方案（09-29 12:2x 的消息 + 四问 = 整体确认）：P1 真机验证 → P2 海康做全 + 设备页 → P3 通用 GenICam（⑥）+ 彩色 → P4 IO 与光源 + 多帧采集
@@ -83,11 +84,11 @@
 2. 查网口与 GenICamTL 接口是否已好（上面两条）；好了就插入 C0 / C1。
 3. 真机步骤前查相机占用（`Get-Process MVS*`、本机其他会话），1 h 长跑期间不动相机。
 4. 相机块剩下的 C0 / C1 / C7 都等网口或用户动手；P5 已做完在本地分支 `p5-expr-calc`（叠在相机块分支之上，PR 边界干净；推送 / 开 PR 每次先问用户）。
-5. **推送 / 开 PR 之前先同步 main（要用户点头）**：09-30 上午查，`origin/main` 已到 `e512ff5`（PR #11 规范审查整改 P0～P3：拆 FlowEngine::run、打开 `QT_CC_WARNINGS` 与 `/w44062`、
-   加 `TestSourceRules`）。`git merge-tree --write-tree origin/main p7-dl-infer` 试合：**19 个文件冲突**（DEVLOG、FlowEngine、PluginHost、CalibQuality / CalibSolver、
-   DataCode / CaliperArray / Photometric / Edof / Deblur 四个算子、LocalFlowRunner、UserStore、ViewToolBar、CalibWizard(Logic)、AboutInfo、PixelReadout、VerdictBlock、TestPermissions）。
-   合进来之后还要按 main 交接里写给各线的「跨线影响」修：新代码里的收窄告警、注释里「文件.cpp:行号」式引用（本线也有，例如 `TestDlPackage.cpp` 引姊妹项目行号）、
-   设备线改了 `abi/Frame.h` → `TestAbi` 快照红，同一提交里 kAbiVersion + 1。三条分支是叠着的：相机块 `worktree-ui-template-wizard` → `p5-expr-calc` → `p7-dl-infer`。
+5. **main 已同步（09-30，用户点头）**：合并提交 `2ea2aff` 把 `origin/main` `e512ff5`（PR #8 / #10 / #11）合进 `p7-dl-infer`，20 个文件冲突按两边意图合并；
+   main 新代码 109 处漏包中文补翻译（只进日志的留中文标 skip）、本线 9 处收窄告警改掉、Frame 尺寸变了 kAbiVersion 升 4；紧跟修复 `805186e` 把 `Expr.*` / `CalcRules.*`
+   从 `06检测工具/00公共` 搬进 `01视觉内核/abi`（main 的 `TestSourceRules` 不许内核 / 界面包含检测工具目录）。之后推送 / 开 PR 还要问用户：
+   三条分支是叠着的（相机块 `worktree-ui-template-wizard` → `p5-expr-calc` → `p7-dl-infer`），合并只做在最上面这条——建议从 `p7-dl-infer` 开一个 PR（相机块 C2–C6 + P5–P8 + 同步 main），
+   相机块剩下的 C0 / C1 / C7 等网口与 GenICamTL 好了另开。
 6. P8 已结项（验收记录 `docs/验收记录-P8.md`）。P7 已结项（验收记录 `docs/验收记录-P7.md`）。P7 要点备查：交付包 = 目录（model.hdl + manifest.json），
    预处理照抄姊妹项目；TensorRT 包要 AI² 的 TensorRT 设备（普通 GPU 报 #7742）；DL 用例用 `src/tests/DlTestSupport.h` 现场拼包；闸门脚本思路见 DEVLOG（重配置 → 全目标 → 全量 → 节点健康 → i18n check）。
 7. P6 已结项（验收记录 `docs/验收记录-P6.md`）；推送 / 开 P5–P6 的 PR 待问用户。P6 要点备查：源文字中文、译文英文（Qt Linguist，.ts 进库），
