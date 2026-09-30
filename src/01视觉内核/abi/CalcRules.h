@@ -2,6 +2,8 @@
 // 20260929 ZJH P5e-1（设计 docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md §1 P5e、裁定 P5-r）：计算节点规则的解析——
 // 从计算节点插件搬到公共目录：计算节点应用参数、编辑期体检、规则表编辑器逐行检查都调这一份，「哪条写错了」的口径只有一个。
 // 公共目录不是目标：插件与视觉内核各把源文件编进去（同表达式引擎，裁定 P5-i）；纯函数、无全局状态
+// 20260930 ZJH 合 main：随表达式引擎搬进 abi、编进 quartz_abi.dll（内核、界面不许包含检测工具目录，见 Expr.h 头注）
+#include "AbiExport.h"
 #include "Expr.h"
 #include <QString>
 #include <QVector>
@@ -34,6 +36,6 @@ struct CalcRule {
 
 // 20260929 ZJH 解析规则 JSON：每条都进 *pRules（写错的那条带 strError / vecIssues、不编译）；整段不是 JSON 数组时返回假、*pErr 说明。
 // 空串 = 没有规则（返回真）
-bool parseRules(const QString& strJson, QVector<CalcRule>* pRules, QString* pErr);
+QUARTZ_ABI_API bool parseRules(const QString& strJson, QVector<CalcRule>* pRules, QString* pErr);
 
 }

@@ -460,5 +460,4 @@ target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行�
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets)
-# 20260929 ZJH P5e-2：规则页要调计算规则的解析（CalcRules.h 在检测工具的公共目录；实现已编进视觉内核）——私有，不往下游传
-target_include_directories(quartz_ui PRIVATE ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共)
+# 20260929 ZJH P5e-2：规则页要调计算规则的解析。20260930 ZJH 合 main：CalcRules 搬进 abi（quartz_abi.dll），经 quartz_vision 的 PUBLIC 链接拿到

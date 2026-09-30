@@ -569,7 +569,7 @@ add_executable(quartz_tests
     # 文字用例不在这里——drawText 要字体数据库、要 QGuiApplication，本进程只有 QCoreApplication
     TestOverlayPainter.cpp
     ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
-    # 20260930 ZJH P7a：深度学习底座与 00公共/Expr.cpp 同一做法——公共目录不是目标，源文件编进用它的插件与这里
+    # 20260930 ZJH P7a：深度学习底座——公共目录不是目标，源文件编进用它的插件与这里
     ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/DlPackage.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）

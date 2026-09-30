@@ -37,7 +37,7 @@
 | `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d |
 | `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」） |
 | `17位置修正` | `Fixture` | `quartz_tool_fixture` | 定位 | 已落地（M2-T1） |
-| `18计算` | `Calc` | `quartz_tool_calc` | 判定 | P5（09-29）：按表达式算上游的值并判上下限；引擎在 `00公共/Expr.*`（设计 `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`） |
+| `18计算` | `Calc` | `quartz_tool_calc` | 判定 | P5（09-29）：按表达式算上游的值并判上下限；引擎在 `01视觉内核/abi/Expr.*`（09-30 合 main 时从 `00公共` 搬来，编进 `quartz_abi.dll`；设计 `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`） |
 | `20发送结果` | `SendResult` | `quartz_tool_sendresult` | 通信 | 已落地（M4-P5） |
 | `21预处理` | `Preprocess` | `quartz_tool_preprocess` | 采集 | 已落地（M6a） |
 | `22几何校正` | `Rectify` | `quartz_tool_rectify` | 采集 | 已落地（M6a） |

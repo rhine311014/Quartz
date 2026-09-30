@@ -3,6 +3,9 @@
 // 词法 → 递归下降 → 扁平节点表 → 求值。错误带行列（从 1 起，列按 UTF-16 下标，中文一个字一列）；
 // 引用写成 {节点.字段}（花括号里去首尾空白后切在最后一个点，同全仓口径），带在原文里的位置，给改名跟随原地替换。
 // 纯函数、无全局状态：同一份源文件编进计算节点插件、视觉内核（引用登记）与用例（裁定 P5-i）
+// 20260930 ZJH 合 main（规范审查的依赖方向规则 TestSourceRules：内核、界面不许包含检测工具目录）：搬进 abi，只编进 quartz_abi.dll 一处——
+// 计算规则的语法本来就是界面（规则表）、内核（引用登记与体检）、计算插件三方共用的契约。只导出公开成员函数与自由函数（同 AbiExport.h 约定）
+#include "AbiExport.h"
 #include <QString>
 #include <QVariant>
 #include <QVector>
@@ -23,10 +26,10 @@ struct Value {
     QString            strText;                    // 文字（kind == Text）
     std::vector<Value> vecList;                    // 列表元素（kind == List；元素只会是数 / 布尔 / 文字）
 
-    static Value number(double d);
-    static Value boolean(bool b);
-    static Value text(const QString& s);
-    static Value list(std::vector<Value> v);
+    QUARTZ_ABI_API static Value number(double d);
+    QUARTZ_ABI_API static Value boolean(bool b);
+    QUARTZ_ABI_API static Value text(const QString& s);
+    QUARTZ_ABI_API static Value list(std::vector<Value> v);
 };
 
 // 20260929 ZJH 出错的位置与原因
@@ -37,7 +40,7 @@ struct Error {
     // 20260929 ZJH 配置错（语法、类型不对、多值进标量、下标写法、正则写错、值的类型转不了）还是数据问题（除以 0、负数开方、结果非有限、缺值、下标越界、空列表）：
     // 计算节点据此报「配置错」还是判 NG——前者要改规则，后者是这一件的数据
     bool    bConfig = false;
-    QString toString() const;   // 「第 L 行第 C 列：原因」；没有位置时只给原因
+    QUARTZ_ABI_API QString toString() const;   // 「第 L 行第 C 列：原因」；没有位置时只给原因
 };
 
 // 20260929 ZJH 表达式里的一处引用
@@ -65,9 +68,9 @@ struct Node;   // 内部节点（Expr.cpp 里定义）
 // 20260929 ZJH 编译好的表达式：只读，可多线程同时求值
 class Program {
 public:
-    Program();
-    ~Program();
-    EvalStatus evaluate(const Resolver& fnResolve, Value* pOut, Error* pErr) const;
+    QUARTZ_ABI_API Program();
+    QUARTZ_ABI_API ~Program();
+    QUARTZ_ABI_API EvalStatus evaluate(const Resolver& fnResolve, Value* pOut, Error* pErr) const;
     const QVector<Reference>& references() const { return m_vecRefs; }   // 按出现顺序，同一引用出现几次记几次
     const QString& text() const { return m_strText; }
 
@@ -81,15 +84,15 @@ private:
 using ProgramPtr = std::shared_ptr<const Program>;
 
 // 20260929 ZJH 编译：语法错返回空，*pErr 说明第几行第几列
-ProgramPtr compile(const QString& strText, Error* pErr);
+QUARTZ_ABI_API ProgramPtr compile(const QString& strText, Error* pErr);
 
 // 20260929 ZJH 只抽引用：语法错也尽量抽（改名跟随不该因为别处写错就漏改）；字符串字面量里的花括号不算
-QVector<Reference> referencesIn(const QString& strText);
+QUARTZ_ABI_API QVector<Reference> referencesIn(const QString& strText);
 
 // 20260929 ZJH 改名跟随：fnRename(旧节点名) 返回新名（不改就原样返回）；只替换引用里的节点名部分，别处一个字不动
-QString renameReferences(const QString& strText, const std::function<QString(const QString& strNode)>& fnRename);
+QUARTZ_ABI_API QString renameReferences(const QString& strText, const std::function<QString(const QString& strNode)>& fnRename);
 
 // 20260929 ZJH 把结果表里的一个值转成表达式的值：数值型 → 数、bool → 布尔、QString → 文字；别的返回假（*pErr 说是什么类型）
-bool valueFromVariant(const QVariant& v, Value* pOut, QString* pErr);
+QUARTZ_ABI_API bool valueFromVariant(const QVariant& v, Value* pOut, QString* pErr);
 
 }

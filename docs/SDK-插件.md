@@ -75,7 +75,8 @@ build/Debug/quartz_tests.exe -sf="*TestEdgeCount*"
 
 **可复用的公共件**（`00公共/`，header-only 的直接包含，带 `.cpp` 的编进自己的插件）：`ToolHelpers.h`（`spec` / `field` / ROI 摆放 / 叠加）、
 `CaliperPath.h`（沿线 / 圆弧均布卡尺、量测方向垂直于路径、有符号单边位置、量测句柄缓存——卡尺阵列与趋势边缘共用）、
-`TrendAnalysis.h`（一串边位置的走势：拟合 / 中位数基准、缺陷段、突变，纯函数、不碰 HALCON）、`Expr.*`（计算节点的表达式引擎）、`DlPackage.*` / `DlNode.h`（§8）。
+`TrendAnalysis.h`（一串边位置的走势：拟合 / 中位数基准、缺陷段、突变，纯函数、不碰 HALCON）、`DlPackage.*` / `DlNode.h`（§8）。
+计算规则的表达式引擎与规则解析（`Expr.*` / `CalcRules.*`）在 `01视觉内核/abi/`、编进 `quartz_abi.dll`——界面、内核、计算插件三方共用，链 `quartz_abi` 即得。
 
 ## 3. 结果表约定
 

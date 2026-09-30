@@ -2,6 +2,19 @@
 
 ## [2026-09-30]
 
+### 11:51 - 表达式引擎与计算规则搬进 abi
+- **修改文件**: `src/06检测工具/00公共/Expr.h`、`Expr.cpp`、`CalcRules.h`、`CalcRules.cpp` → `src/01视觉内核/abi/`（改名），`src/01视觉内核/abi/CMakeLists.txt`、
+  `src/01视觉内核/CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`src/06检测工具/18计算/CMakeLists.txt`、`44` / `45` / `46` 三个深度学习插件的 `CMakeLists.txt`（只改注释）、
+  `src/tests/CMakeLists.txt`（只改注释）, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`, `docs/SDK-插件.md`, `src/06检测工具/README.md`
+- **修改类型**: 重构
+- **修改内容**: 合 main 后唯一剩下的红：main 的依赖方向规则（`TestSourceRules`）不许内核、界面包含检测工具目录，而 P5 把表达式引擎与计算规则解析放在 `06检测工具/00公共`，
+  内核的引用登记 / 体检（`NodeRefs.cpp`、`NodeRefCheck.cpp`）与界面的规则表（`CalcRulesTable.cpp`）都包含它们；例外清单只许删不许加。
+  计算规则的语法本来就是界面、内核、计算插件三方共用的契约，三方都被允许依赖的只有 abi → 四个文件搬进 `01视觉内核/abi/`、只编进 `quartz_abi.dll` 一处，
+  公开成员函数与自由函数标 `QUARTZ_ABI_API`（同 abi 既有约定：不导出整个类，免 C4251；不改任何结构布局）；内核、界面、计算插件不再各编一份、不再私自包含检测工具公共目录。
+  P5 设计裁定 P5-i 记修订；SDK 文档公共件那段、检测工具 README 计算节点一行改到新位置。
+  闸门：全目标构建 0 错误 0 警告；全量 1753 例 0 失败（45901 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: 同步 main / 规范审查依赖方向
+
 ### 11:41 - 同步 main（PR #8 / #10 / #11）
 - **修改文件**: 合并提交（`origin/main` `e512ff5` 进 `p7-dl-infer`）；冲突 20 个文件：`DEVLOG.md`、`src/01视觉内核/`（CalibQuality、CalibSolver、FlowEngine、PluginHost）、
   `src/06检测工具/`（15二维码、16OCR、26卡尺阵列、40光度立体、41景深融合、42去模糊）、`src/07适配层/LocalFlowRunner.cpp`、`src/08权限/UserStore.cpp`、
