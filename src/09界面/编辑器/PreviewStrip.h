@@ -93,6 +93,9 @@ public:
     void setRoiBarEnabled(bool bEnabled);               // 真 = 标题行出缩放与 ROI 工具（常驻）
     void setRoiTools(const QVector<RoiTool>& vecTools); // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
     void setRoiToolEditing(const QString& strKey);      // 正在框哪个：ROI 按钮按下、完成 / 取消出现；空串 = 没在框
+    // 20260930 ZJH 暂时锁住 ROI 按钮（掩模 / 负区域会话占着大图时）。只灰这一颗、提示写原因，缩放那组照常可用、
+    // 版面不动（整条收起会让图像区跳一下）。strWhy 在锁住时当按钮提示；解锁传空串
+    void setRoiToolsLocked(bool bLocked, const QString& strWhy);
     // 数值框：显示这个框的几个数（roiFields 那一套）。形状变了才重建框；用户改完一个数发 roiFieldsEdited
     void setRoiFields(const QString& strShape, const QVariantMap& roi);
     void clearRoiFields();                              // 收起数值框，像素读数回来
@@ -164,6 +167,8 @@ private:
     QString       m_strRoiDefaultKey;           // 点 ROI 按钮主体时画哪个（在用的第一个）
     QString       m_strRoiEditingKey;           // 正在框的那个参数键；空 = 没在框
     bool          m_bRoiBarEnabled = false;     // 宿主启用过框选工具（确定 / 取消改由框选工具出）
+    bool          m_bRoiToolsLocked = false;    // 20260930 ZJH ROI 按钮被宿主暂时锁住（掩模会话中）
+    QString       m_strRoiLockWhy;              // 20260930 ZJH 锁住的原因（按钮提示）
     void          refreshRoiButton();           // 按「正在框谁 / 有没有可框的」刷新 ROI 按钮的字、勾与可用
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏

@@ -42,6 +42,9 @@
 // 20260930 ZJH 用户 09-30「在图上编辑不再弹出这个框」：ROI 框选回到本类的预览条上，两个头文件加回来（只用 ROI 这一条链）
 #include "NodeSetupController.h"
 #include "PreviewStripSetupView.h"
+#include "ModelSetup.h"         // 20260930 ZJH 双击卡片：needsModeling / keyRefImage / keyModelRoi（没建过模就直接拖模型框）
+#include "TemplateList.h"       // 20260930 ZJH 主界面改模板：多模板认目标 + 镜像回清单
+#include "RegionEditSession.h"  // 20260930 ZJH 主界面掩模 / 负区域会话的种类
 #include "PropertyModel.h"   // 20260930 ZJH 框选条要列出节点的 Roi 参数（面板不对外借模型，现建一份，同 NodeSetupWindow::runAction）
 #include "Paths.h"
 #include "PreviewStrip.h"
@@ -243,27 +246,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &FlowEditController::onRunToNode);
     // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ 与右键「只运行本节点」都走这条
     connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
-    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口。先把选中切过去（属性面板要跟着走，
-    // 否则窗口开在 A 节点上而编辑器的面板还停在 B，两边说的不是同一个节点），再发不带动作的请求——
-    // 动作为空时节点设置窗口会自己落在「建模」页（NodeSetupWindow::open 的页签选择那一段）
-    connect(m_pCanvas, &FlowCanvas::nodeSetupRequested, this, [this](const QString& strNode) {
-        m_pCanvas->selectNode(strNode);
-        // 20260926 ZJH D1-P2：设置窗口按名字去**方案**里找节点，这里原先发的是草稿名。「卡尺」改名「左卡尺」后新拖进来一个
-        // 「卡尺」，双击它打开的是方案里的老卡尺（= 草稿里的左卡尺），调的参数、ROI、模板全写到那个节点上并热更新到产线；
-        // 双击左卡尺反倒弹「尚未应用」。与属性面板同一口径（liveTargetOf：映射换名 + 核类型）
-        const vision::StationDef* pDef = m_solution.station(m_strStation);
-        bool bNameTaken = false;
-        const QString strTarget = pDef ? m_model.liveTargetOf(strNode, pDef->flow, &bNameTaken) : QString();
-        if (!strTarget.isEmpty()) {
-            emit nodeSetupRequested(m_strStation, strTarget, QString(), QString());   // 有对应节点：按方案名开
-        } else if (!bNameTaken) {
-            // 20260926 ZJH 新节点、方案里也没人叫这个名字：照旧按草稿名发，设置窗口会问「现在应用并继续？」，应用之后草稿名就是方案名
-            emit nodeSetupRequested(m_strStation, strNode, QString(), QString());
-        } else {
-            // 20260926 ZJH 方案里叫这个名字的是**另一个**节点：不能开，开了就改错节点。先应用，名字才对得上
-            m_pToolBar->setHint(tr("「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」再打开设置").arg(strNode), true);
-        }
-    });
+    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口。
+    // 20260930 ZJH 用户 09-30「后面都用这种模式」：不再开窗口，改在主界面就地做（选中 + 没建过模就直接拖模型框），见 onNodeCardActivated
+    connect(m_pCanvas, &FlowCanvas::nodeSetupRequested, this, &FlowEditController::onNodeCardActivated);
     // 20260918 ZJH 用户 09-18 节点勾选：勾掉/勾回一个节点之后，向导视图那一列要跟着变（下一次试跑才有新结论，
     // 但列表此刻就该显示这个节点已经不参与了）——统一走 refreshFlowList，与别的模型改动同款
     connect(m_pCanvas, &FlowCanvas::nodeEnableToggled, this, [this](const QString&, bool) { refreshFlowList(nullptr); });
@@ -486,6 +471,18 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pSetup->setParentWidgetFn([this]() -> QWidget* { return m_pPreview->isVisible() ? m_pPreview->window() : nullptr; });
     connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &FlowEditController::onRoiSessionStateChanged);
     connect(m_pSetup, &NodeSetupController::paramsChanged, m_pProps, &PropertyPanel::refresh);
+    // 20260930 ZJH 主界面就地编辑掩模 / 负区域（用户 09-30「后面都用这种模式」）：预览条自带的编辑条（新图形 / 加入 / 擦除 /
+    // 还原 / 撤销 / 清空 / 完成 / 取消）接到控制器——与模板设置窗口那份逐条相同的接法（NodeSetupWindow 构造函数）
+    connect(m_pPreview, &PreviewStrip::regionNewShape, m_pSetup, &NodeSetupController::onRegionNewShape);
+    connect(m_pPreview, &PreviewStrip::regionAdd,      m_pSetup, &NodeSetupController::onRegionAdd);
+    connect(m_pPreview, &PreviewStrip::regionErase,    m_pSetup, &NodeSetupController::onRegionErase);
+    connect(m_pPreview, &PreviewStrip::regionRestore,  m_pSetup, &NodeSetupController::onRegionRestore);
+    connect(m_pPreview, &PreviewStrip::regionUndo,     m_pSetup, &NodeSetupController::onRegionUndo);
+    connect(m_pPreview, &PreviewStrip::regionClear,    m_pSetup, &NodeSetupController::onRegionClear);
+    connect(m_pPreview, &PreviewStrip::regionFinish,   m_pSetup, &NodeSetupController::onRegionFinish);
+    connect(m_pPreview, &PreviewStrip::regionCancel,   m_pSetup, &NodeSetupController::onRegionCancel);
+    // 「完成」写盘并提交重训之后：镜像回多模板清单、通知别处刷新、自动运行到此看新掩模下的结果
+    connect(m_pSetup, &NodeSetupController::regionSessionFinished, this, &FlowEditController::onRegionSessionFinished);
     // 预览条的「确定 / 取消」（框选条那两颗，与标题行那两颗同一对信号）→ 视图收尾；视图的结论 → 控制器
     // 20260930 ZJH 方案 G：「完成 / 取消」不再直接收视图——画框态还没有手柄（视图的 endRoiEdit 在那时什么都不做），
     // 「取消」还要退回开始前的值（松手就生效，中途已经写过），这两件事只有本类知道
@@ -720,6 +717,11 @@ void FlowEditController::refreshRoiTools() {
 }
 
 void FlowEditController::onRoiToolClicked(const QString& strKey) {
+    // 20260930 ZJH 掩模 / 负区域会话占着大图与 drawing object：按钮已锁（setRoiToolsLocked），双击卡片也会走到这里，兜底再挡一次
+    if (m_pSetup->regionSessionActive()) {
+        m_pToolBar->setHint(tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」"), true);
+        return;
+    }
     // 20260930 ZJH 方案 G：正在画 / 调着别的框时再选一个区域——先把手上这个按「完成」收掉（它已经写进去了），再画新的
     wrapUpActiveRoi();
     const QString strStation = m_pProps->station();   // 面板此刻指着的工位 / 节点：ROI 表就是按它列的
@@ -754,6 +756,10 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
 
 void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
     // 属性面板「在图上编辑」：不画新框，直接给现有的框挂手柄（同样松手就生效）
+    if (m_pSetup->regionSessionActive()) {   // 20260930 ZJH 掩模会话占着 drawing object：挂上去会顶掉正在画的那一笔
+        m_pToolBar->setHint(tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」"), true);
+        return;
+    }
     wrapUpActiveRoi();
     if (!beginRoiLive(strKey, false)) return;   // 面板空着 / 键不在节点里：不知道框的是谁
     m_roiLive.strShape = strShape;              // 面板那一行给的形状（与规格同源）
@@ -777,7 +783,18 @@ void FlowEditController::lockEditorUiForRoi(bool bLock) {
 }
 
 void FlowEditController::onRoiSessionStateChanged(bool bActive) {
-    if (bActive) return;   // 开始时控制器已经把界面收拾好了（冻结、按钮、锁），这里只管收尾
+    if (bActive) {
+        // 开始时控制器已经把界面收拾好了（冻结、按钮、锁）。20260930 ZJH 掩模 / 负区域会话另要两件：
+        // ① ROI 按钮锁住——会话自己占着 drawing object 与静态底图，这时再拖一个框会互相顶掉；
+        // ② 画面归会话：输入 / 输出替身撤掉、切换器置灰（会话画在参考图上，applyImageView 按 imageBusy 处理）。
+        // 普通框选（调手柄）不锁 ROI 按钮：框选中再点别的区域本来就是「收掉这个、画那个」（wrapUpActiveRoi）
+        if (m_pSetup->regionSessionActive()) {
+            m_pPreview->setRoiToolsLocked(true, tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」"));
+            applyImageView();
+        }
+        return;
+    }
+    m_pPreview->setRoiToolsLocked(false, QString());   // 20260930 ZJH 掩模会话收尾：ROI 按钮放开（没锁过是 no-op）
     finishRoiLive();       // 20260930 ZJH 方案 G：数值框、ROI 按钮、本流程加的冻结、提示一起收
     // 画面被框选临时占用时撤掉过「输入 / 输出」替身（ROI 一律画在底图上），收尾按「想看哪张」摆回去
     applyImageView();
@@ -805,6 +822,9 @@ bool FlowEditController::beginRoiLive(const QString& strKey, bool bDrawing) {
         live.strShape = row.strRoiShape.isEmpty() ? QStringLiteral("rect1") : row.strRoiShape;   // 缺省形状同 ViewGeometry::roiShapeOf
         live.strLabel = row.strLabel;
         live.varBefore = model.value(strKey);   // 开始前的值：「取消」退回它
+        // 20260930 ZJH 模型区是模板的一部分：多模板时先认出框的是哪一份（认不出就不开始，顶栏已说原因），
+        // 每次写完镜像回它；控制器「画区域即训练」存参考图时文件名也按这一份起。别的区域参数与模板无关
+        if (strKey == keyModelRoi() && !resolveInlineTemplate(strStation, strNode, &live.nTplIndex)) return false;
         m_roiLive = live;
         return true;
     }
@@ -830,6 +850,8 @@ void FlowEditController::commitRoiLive(const QVariantMap& roi) {
     // 走控制器那条提交路：模型区域先核参考图（画区域即训练），再经 ApplyRoiFn → PropertyPanel::applyRoi（钳制、拒绝、审计、热更新）
     m_pSetup->commitRoi(m_roiLive.strStation, m_roiLive.strNode, m_roiLive.strKey, roi);
     m_roiLive.bCommitted = true;
+    // 20260930 ZJH 多模板：模型区（与画区域即训练顺带存的参考图）镜像回框的那一份——算子只读清单，不镜像等于没改
+    syncTemplateList(m_roiLive.strStation, m_roiLive.strNode, m_roiLive.nTplIndex);
 }
 
 void FlowEditController::finishRoiLive() {
@@ -881,7 +903,190 @@ void FlowEditController::onRoiCancelClicked() {
     }
     if (m_pProps->station() != live.strStation || m_pProps->node() != live.strNode) showPanelNode(live.strStation, live.strNode);
     m_pProps->applyRoi(live.strKey, roiBefore);   // 同一条提交路：审计里记一笔「从刚画的 → 回原来的」
+    syncTemplateList(live.strStation, live.strNode, live.nTplIndex);   // 20260930 ZJH 多模板：退回的模型区也镜像回那一份
     m_pToolBar->setHint(tr("已把「%1」退回到框之前").arg(live.strLabel), false);
+}
+
+// ============================================================================
+// 20260930 ZJH 训练 / 编辑掩模 / 编辑负区域 / 双击卡片在主界面就地做
+// （用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」）。链条仍是 NodeSetupController 那几条
+// （与模板设置窗口共用一份实现），本类只当宿主：定目标、拦会互相顶掉的操作、做完自动运行到此把结果摆到大图上
+// ============================================================================
+
+namespace {
+// 节点参数的有效值：方案里写过就用写的，没写过是规格缺省（与 NodeSetupWindow::effParamOf 同一口径——
+// 直接读 params 会把「没写过」当成空，而算子按缺省在跑）
+QVariant effectiveParam(const vision::Solution& solution, const vision::ToolRegistry& registry,
+                        const QString& strStation, const QString& strNode, const QString& strKey) {
+    const vision::StationDef* pDef = solution.station(strStation);            // 节点所在工位
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;   // 方案里的节点
+    if (!pNode) return QVariant();                                             // 节点不在方案里：没有值可言
+    if (pNode->params.contains(strKey)) return pNode->params.value(strKey);    // 写过：用写的
+    return specDefault(registry.paramSpecs(pNode->strType), strKey);           // 没写过：规格缺省
+}
+
+// 此刻的「平键」——多模板时它只是编辑缓冲，四个字段与 TemplateItem 一一对应（同 NodeSetupWindow::tplFlatNow）
+TemplateItem flatTemplateOf(const vision::Solution& solution, const vision::ToolRegistry& registry,
+                            const QString& strStation, const QString& strNode) {
+    TemplateItem flat;   // 名字与勾选不在平键里，留缺省（镜像也不碰它们）
+    flat.strRefImage    = effectiveParam(solution, registry, strStation, strNode, keyRefImage()).toString();
+    flat.roiModel       = effectiveParam(solution, registry, strStation, strNode, keyModelRoi()).toMap();
+    flat.strMaskFile    = effectiveParam(solution, registry, strStation, strNode, QStringLiteral("maskFile")).toString();
+    flat.strClutterFile = effectiveParam(solution, registry, strStation, strNode, QStringLiteral("clutterFile")).toString();
+    return flat;
+}
+}   // namespace
+
+bool FlowEditController::imageBusy() const {
+    // 三种「大图此刻归图上编辑」：挂着手柄调框、按住拖新框、掩模 / 负区域会话（铺着参考图、可能正在画一笔）。
+    // 任一为真时实况帧、试跑结果、输入 / 输出替身都不许换画面——换了，手底下的图就不是要画的那张
+    HalconView* pView = m_pPreview->view();   // 本类大图
+    return pView->roiEditing() || pView->roiDrawing() || (m_pSetup && m_pSetup->regionSessionActive());
+}
+
+bool FlowEditController::resolveInlineTemplate(const QString& strStation, const QString& strNode, int* pIndex) {
+    if (pIndex) *pIndex = -1;   // 缺省：单模板
+    const InlineTemplateTarget target = inlineTemplateTarget(
+        effectiveParam(m_solution, m_registry, strStation, strNode, keyTemplates()).toString(),
+        flatTemplateOf(m_solution, m_registry, strStation, strNode));
+    if (!target.strWhyNot.isEmpty()) {
+        // 清单坏了 / 认不出改的是哪一份：不动手（猜错就把改动写进别的模板），原因摆在顶栏
+        m_pToolBar->setHint(target.strWhyNot, true);
+        return false;
+    }
+    // 参考图 / 掩模文件名带上这一份的名字，各存各的；单模板为空串 = 老文件名一个字不变
+    m_pSetup->setCurrentTemplate(target.strName);
+    if (pIndex) *pIndex = target.nIndex;
+    return true;   // 可以动手
+}
+
+void FlowEditController::syncTemplateList(const QString& strStation, const QString& strNode, int nIndex) {
+    if (nIndex < 0) return;   // 单模板：平键就是算子读的那份，没有清单要同步
+    QString strNew;           // 镜像后的新清单
+    if (!mirrorFlatJson(effectiveParam(m_solution, m_registry, strStation, strNode, keyTemplates()).toString(),
+                        nIndex, flatTemplateOf(m_solution, m_registry, strStation, strNode), &strNew)) {
+        return;   // 没变（或清单这时已经不是多模板了）：不写
+    }
+    QString strErr;          // 写不进去的原因
+    QStringList lstFixes;    // setParam 的钳位说明（清单是文本参数，不会有）
+    // 与面板改参同一条写路：热更新 + 置脏 + 审计。算子多模板时只读清单，这一步之后改动才真正生效
+    if (!m_solution.setParam(strStation, strNode, keyTemplates(), strNew, m_registry, &strErr, &lstFixes)) {
+        QZ_LOGW("FlowEditController", QStringLiteral("%1/%2：模板清单没同步上：%3").arg(strStation, strNode, strErr));
+        m_pToolBar->setHint(tr("改动写进了编辑缓冲，但模板清单没同步上：%1").arg(strErr), true);
+        return;
+    }
+    m_pProps->refresh();                                        // 面板上的清单那一行跟上
+    emit paramCommitted(strStation, strNode, keyTemplates());   // 运行画面 / 设置窗口跟上
+}
+
+void FlowEditController::trainInline() {
+    const QString strStation = m_pProps->station();   // 面板此刻显示的节点：「训练」按钮就长在它的参数里
+    const QString strNode = m_pProps->node();
+    if (strNode.isEmpty()) return;                     // 面板空着：没有要训的节点
+    // 掩模会话占着大图（铺着参考图），此时训练会把会话底图当工作图存下去——先让用户收掉
+    if (m_pSetup->regionSessionActive()) {
+        m_pToolBar->setHint(tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」再训练"), true);
+        return;
+    }
+    // 上一次试跑还在跑：训练完要自动跑一次看结果，执行器忙着会被拒，参考图却已经换了——先等它跑完
+    if (m_pLocalRunner->busy()) {
+        m_pToolBar->setHint(tr("试跑进行中，等它跑完再训练"), true);
+        return;
+    }
+    wrapUpActiveRoi();   // 正在框 ROI：先按「完成」收掉（松手时已经写过），训练完的结果才能摆到大图上
+    int nTpl = -1;       // 多模板时训的是第几份
+    if (!resolveInlineTemplate(strStation, strNode, &nTpl)) return;   // 认不出是哪一份：顶栏已说原因
+    m_pSetup->setTarget(strStation, strNode);          // 训练链按控制器的目标写
+    QString strErr;       // 失败原因（没有图 / 写盘失败 / 参数被拒）
+    QString strRefPath;   // 存下来的参考图（绝对路径）
+    // 存大图此刻那一帧（所见即所训）为参考图 + 递增训练计数；产线那边下一轮按它重建
+    if (!m_pSetup->trainCurrentNode(&strErr, &strRefPath)) {
+        // 不弹框（用户 09-30：主界面上做的事不弹东西出来）：红字挂在顶栏，直到下一个动作
+        QZ_LOGW("FlowEditController", QStringLiteral("主界面训练 %1/%2 失败：%3").arg(strStation, strNode, strErr));
+        m_pToolBar->setHint(tr("训练失败：%1").arg(strErr), true, true);
+        return;
+    }
+    QZ_LOGI("FlowEditController", QStringLiteral("主界面训练 %1/%2：参考图 %3").arg(strStation, strNode, strRefPath));
+    syncTemplateList(strStation, strNode, nTpl);    // 多模板：新参考图镜像回那一份（算子只读清单）
+    refreshApplyPending();                          // 改参不影响草稿，但与面板改参同一套收尾，保持一致
+    m_pCanvas->refreshNodeBadges();                 // 「尚未设定 / 没训练」角标跟上
+    emit paramCommitted(strStation, strNode, QString());   // 运行画面 / 设置窗口重读（训练一次写多个键，键给空）
+    // 自动运行到此：本地实例当场按新参考图建模，匹配结果画在大图上（冻在训练用的那一帧）。
+    // 本地试跑跑的是草稿，要草稿里的名字；预览节点就是它（同 scheduleAutoRun），没有才退回面板上的方案名
+    const QString strRunNode = m_strPreviewNode.isEmpty() ? strNode : m_strPreviewNode;
+    runLocal(strRunNode, QString(), false, TrialOrigin::Auto, tr("已保存参考图 %1；").arg(QFileInfo(strRefPath).fileName()));
+}
+
+void FlowEditController::beginInlineRegion(bool bClutter) {
+    const QString strStation = m_pProps->station();   // 面板此刻显示的节点
+    const QString strNode = m_pProps->node();
+    if (strNode.isEmpty()) return;
+    if (m_pSetup->regionSessionActive()) {            // 已经在编辑掩模 / 负区域：不叠第二个（会顶掉累计的笔）
+        m_pToolBar->setHint(tr("已经在编辑了：先点编辑条上的「完成」或「取消」"), true);
+        return;
+    }
+    wrapUpActiveRoi();   // 正在框 ROI：先收掉（两者抢同一个 drawing object）
+    // 掩模画在参考图上：没训练过就在顶栏说。控制器那条路遇到这种情况会弹框，主界面先拦下，不弹东西
+    const QString strRef = abi::resolveRecipePath(m_pSetup->nodeParam(strStation, strNode, keyRefImage()));
+    if (strRef.isEmpty() || !QFileInfo::exists(strRef)) {
+        m_pToolBar->setHint(tr("「%1」还没有参考图：先点「训练」，掩模 / 负区域是画在参考图上的").arg(strNode), true);
+        return;
+    }
+    int nTpl = -1;   // 多模板时编辑的是第几份
+    if (!resolveInlineTemplate(strStation, strNode, &nTpl)) return;
+    m_pSetup->setTarget(strStation, strNode);
+    m_regionTarget = RegionTarget{strStation, strNode, nTpl};   // 「完成」之后镜像与自动运行按它走
+    const RegionEditSession::Kind kind = bClutter ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask;
+    // 大图换成参考图（压在当前画面之上，收尾弹回）、冻结、锁界面、出编辑条。失败只剩参考图文件读不出来一种
+    if (!m_pSetup->beginRegionSession(kind)) return;
+    m_pToolBar->setHint(bClutter ? tr("正在编辑「%1」的负区域（画在参考图上）：画完点编辑条上的「完成」保存并重训").arg(strNode)
+                                 : tr("正在编辑「%1」的掩模（画在参考图上）：画完点编辑条上的「完成」保存并重训").arg(strNode),
+                        false);
+}
+
+void FlowEditController::onRegionSessionFinished(const QString& strKindLabel) {
+    const RegionTarget target = m_regionTarget;   // 这次会话的目标（开始时记下的）
+    m_regionTarget = RegionTarget();
+    if (target.strNode.isEmpty()) return;          // 不是本类开的会话（兜底）
+    syncTemplateList(target.strStation, target.strNode, target.nTplIndex);   // 多模板：新掩模镜像回那一份
+    refreshApplyPending();
+    m_pCanvas->refreshNodeBadges();
+    emit paramCommitted(target.strStation, target.strNode, QString());       // 运行画面 / 设置窗口重读
+    if (target.strStation != m_strStation) return;   // 会话期间工位下拉锁着，理论上不会；换过就不跑别的工位
+    // 自动运行到此：本地实例按新掩模重训，结果画在大图上（控制器已把画面弹回会话前那张）
+    const QString strRunNode = m_strPreviewNode.isEmpty() ? target.strNode : m_strPreviewNode;
+    runLocal(strRunNode, QString(), false, TrialOrigin::Auto, tr("已保存%1并提交重训；").arg(strKindLabel));
+}
+
+void FlowEditController::onNodeCardActivated(const QString& strNode) {
+    // 20260919 ZJH 双击卡片体原本是开节点设置窗口（「我要给这个节点做模板」是画布上最自然的一个动作）。
+    // 20260930 ZJH 不开窗口了：选中它（右栏、框选条跟着走），模板类节点还没建过模就直接进入拖模型框——
+    // 松手即建模（画区域即训练），与窗口开窗时「替用户摆好模型框」（maybeStartModeling）是同一个意图
+    m_pCanvas->selectNode(strNode);   // 框选 / 掩模编辑中画布选中锁着，会被原地退回（锁的那一方已经说过原因）
+    // 20260926 ZJH D1-P2 的口径：画布上是草稿名，方案里认的是映射后的名字（liveTargetOf：映射换名 + 核类型）
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    bool bNameTaken = false;   // 方案里同名的是不是另一个节点
+    const QString strTarget = pDef ? m_model.liveTargetOf(strNode, pDef->flow, &bNameTaken) : QString();
+    if (strTarget.isEmpty()) {
+        // 新节点还没应用：方案里没有它，参数、框、模板都无处可写
+        m_pToolBar->setHint(bNameTaken ? tr("「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」").arg(strNode)
+                                       : tr("「%1」还没应用到运行：先点「应用到运行」，再给它框区域、做模板").arg(strNode),
+                            bNameTaken);
+        return;
+    }
+    // 选中被拒（锁着）或面板没跟上：什么都不做
+    if (m_pProps->station() != m_strStation || m_pProps->node() != strTarget || imageBusy()) return;
+    const vision::FlowNode* pNode = pDef->flow.node(strTarget);   // 方案里的这个节点
+    const bool bTemplate = pNode && needsModeling(m_registry.paramSpecs(pNode->strType));   // 模板类（有参考图要建模）
+    const bool bModeled = !effectiveParam(m_solution, m_registry, m_strStation, strTarget, keyRefImage()).toString().isEmpty();
+    if (bTemplate && !bModeled && !m_pProps->readOnly()) {
+        // 没建过模：直接开始在大图上拖模型框（与框选条上选「模型区」同一条路）
+        onRoiToolClicked(keyModelRoi());
+        return;
+    }
+    m_pToolBar->setHint(bTemplate ? tr("「%1」：参数在右侧；重新建模点「训练」，或点图像上方的「ROI」重框模型区").arg(strTarget)
+                                  : tr("「%1」：参数在右侧；要框区域点图像上方的「ROI」").arg(strTarget),
+                        false);
 }
 
 void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::ParamSet& params) {
@@ -1080,7 +1285,7 @@ void FlowEditController::applyImageView() {
     HalconView* pView = m_pPreview->view();
     // ROI 编辑期画面归编辑：开关摆「底图」并置灰，画面不碰（20260930 ZJH 大图框选回到本类后这一支是正常路径，不再只是兜底；
     // 收尾时 onRoiSessionStateChanged 会再调一次本函数，按「想看哪张」摆回去）
-    const bool bLocked = pView->roiEditing() || pView->roiDrawing();   // 20260930 ZJH 方案 G：拖着画新框时画面同样归框选
+    const bool bLocked = imageBusy();   // 20260930 ZJH 方案 G：拖着画新框时画面同样归框选；掩模 / 负区域会话同理（画在参考图上）
     m_pPreview->setImageViewsEnabled(!bLocked);
     if (bLocked) {
         m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
@@ -1643,7 +1848,8 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
     runLocal(strNode, strNode, true, TrialOrigin::User);   // 20260926 ZJH P3 复查 R13/R14：选中在 runLocal 里过完闸门再换；20260927 ZJH ③ P3：手点
 }
 
-void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin) {
+void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin,
+                                  const QString& strHintPrefix) {
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;
@@ -1686,6 +1892,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     }
     // 20260918 ZJH 「单个节点运行」：预览过滤与提示措辞都按这一轮的主角来，单跑时主角就是 strOnly
     m_strLocalNode   = strOnly.isEmpty() ? strStopAfter : strOnly;   // 完成时按它决定预览过滤与提示措辞，start() 之后不再改
+    m_strLocalHintPrefix = strHintPrefix;   // 20260930 ZJH 结论前面要接的那句（训练 / 掩模完成后的自动运行才有），同上不再改
     // 20260926 ZJH P3 复查 R12/R13：闸门全过了、这次真的要跑，才把目标节点选中（画布右键菜单不先选中就发请求；
     // 清单的右键菜单会先选中，这里对它是无操作）。选中会同步换预览标题 / 过滤 / 摘要与切换器，跑完按选中节点回写预览，
     // 三处同源。整条试跑（目标为空）不动选中；ROI 锁定期 selectNode 会拒绝，随它。
@@ -1714,7 +1921,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
                                   : strStopAfter.isEmpty() ? tr("试跑中…")
                                                            : tr("运行到「%1」…").arg(strStopAfter))
                                  + (req.comm.pLive ? tr("（真发）") : QString());   // 20260927 ZJH ③ P3：这一轮会真发就说出来
-    m_pToolBar->setHint(strRunningHint, false, true);
+    m_pToolBar->setHint(strHintPrefix + strRunningHint, false, true);   // 20260930 ZJH 前缀（「已保存参考图 …；」）跑的期间也挂着
     m_bInFlightLive = req.comm.pLive != nullptr;   // 20260929 ZJH ③ 修复（TRIAL-LC-1）：复位时只有在途真发才说「剩下的通信改为拦截」
     m_pLocalRunner->start(req);
 }
@@ -1754,13 +1961,13 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         // 20260909 ZJH 执行本身没跑成（相机来源没帧、instantiate 失败、引擎抛异常）：strError 里已经点了节点名
         // 与原因。画布**一个字都不动**——上一次的配色还是当时那次运行的真实结论，用一次失败的运行把它抹成灰色
         // 会让用户以为"刚才那次结果也没了"
-        m_pToolBar->setHint(result.strError, true);
+        m_pToolBar->setHint(m_strLocalHintPrefix + result.strError, true);   // 20260930 ZJH 前缀：训练存了参考图这件事照样要说
         return;
     }
     // 20260909 ZJH 显示包理论上不会为空（bOk 为真时执行器必然打过包），仍然防一手：拿空表去 applyBriefs 会把
     // 全部节点置灰，那不是这次运行的事实
     if (!result.view.pDisplay) {
-        m_pToolBar->setHint(tr("试跑完成，但没有可显示的结果"), true);
+        m_pToolBar->setHint(m_strLocalHintPrefix + tr("试跑完成，但没有可显示的结果"), true);
         return;
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
@@ -1784,7 +1991,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // "什么情况下画面不该被动"全项目只有这一种说法（roiEditing）。
     // 20260909 ZJH U1-d Task 6：编辑器不再进入图上会话，条件从「roiEditing || 控制器会话」收成 roiEditing 一条；
     // 变量与下面那句"编辑期预览不刷新"的提示原样保留——它们挡的是本窗口这个视图自己的编辑态，仍是有效兜底
-    const bool bPreviewLocked = m_pPreview->view()->roiEditing() || m_pPreview->view()->roiDrawing();   // 20260930 ZJH 方案 G：画框态也不换画面
+    const bool bPreviewLocked = imageBusy();   // 20260930 ZJH 方案 G：画框态也不换画面；掩模会话期间同样不换（会话铺着参考图）
     if (!bPreviewLocked) {
         // 20260909 ZJH 预览三步：解冻 → 画 → 再冻上。第一步不可少——showRecord 在冻结态下第一句就 return，
         // 用户若在试跑前自己冻过画面，结果就一个像素都画不出来；第三步把画面钉住，否则连续模式下 100 ms 后
@@ -1822,7 +2029,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 20260909 ZJH 修复轮 1（C1）：编辑态下预览没刷新，提示必须说清楚——不说的话用户会以为"跑了但图没变 =
     // 没跑成"，转头去点第二次。措辞点明"画布已上色"，指路他该看哪里
     if (bPreviewLocked) strHint += tr("（编辑期预览不刷新，画布已上色）");
-    m_pToolBar->setHint(strHint, false);
+    m_pToolBar->setHint(m_strLocalHintPrefix + strHint, false);   // 20260930 ZJH 训练 / 掩模后的自动运行：结论前接上「已保存…；」
 }
 
 void FlowEditController::onSaveClicked() {
@@ -1885,9 +2092,15 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 工位/节点取面板此刻的 station()/node()：那正是用户点这个按钮时右栏正显示的那个节点（按钮就长在面板上，
     // 点击是同步的，中间没有机会切换选中）。未应用的草稿节点在方案里查不到，设置窗口 open() 的第一道闸会
     // 明说一句「先点应用到运行」并且不开窗，这一层不重复判断
-    if (strKey == QStringLiteral("train") || strKey == QStringLiteral("editMask") ||
-        strKey == QStringLiteral("editClutter")) {   // 20260920 ZJH 「检视」已删，见 ShapeMatchParams.cpp
-        emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), strKey, QString());
+    // 20260930 ZJH 用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」：上面 09-09 那段的做法到此为止——
+    // 三个动作都在调机态主界面的大图上就地做（链条仍是 NodeSetupController 那几条，与模板设置窗口共用）。
+    // 未应用的草稿节点面板本来就不显示（showNodeIfApplied），按钮点不到，不另判
+    if (strKey == QStringLiteral("train")) {          // 训练：存当前画面为参考图 + 提交重训 → 自动运行到此
+        trainInline();
+        return;
+    }
+    if (strKey == QStringLiteral("editMask") || strKey == QStringLiteral("editClutter")) {   // 20260920 ZJH 「检视」已删，见 ShapeMatchParams.cpp
+        beginInlineRegion(strKey == QStringLiteral("editClutter"));   // 掩模 / 负区域：大图换参考图、出编辑条
         return;
     }
     // 20260918 ZJH P2（用户 09-18 对照 XXVision）：原 pickImage 分支已删——图像源的「图片路径」现在是
@@ -1895,6 +2108,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 20260909 ZJH U1-d Task 6：原来这里是训练那一路的收尾（trainCurrentNode + 失败/成功两个弹框）。训练
     // 已经在上面随四个动作一起转交给设置窗口，那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
     // （设计 §5.1，比这里那句"建模在下一轮由工位线程执行"更接近用户真正想知道的事）。
+    // 20260930 ZJH 训练回到本类（trainInline），「成功后自动运行到此」这一条原样保留，失败不再弹框、只在顶栏说。
     // 走到这里 = 收到一个本类不认识的键名：什么都不做，不猜测语义（同本方法开头的既有约定）
 }
 
@@ -1929,7 +2143,7 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 它走的是 ClearWindow + FlushBuffer 那一支，于是每 100 ms 就把挂着 drawing object 的窗口涂一次白，
     // 用户正在拖的手柄会闪成一片（S1-b 那版的做法就是编辑期一笔都不画）。画布 applyBriefs 不受影响——
     // 节点配色与 ROI 手柄不在同一个窗口上，照常刷新反而让用户能看见工位还在跑
-    if (!m_pPreview->view()->roiEditing() && !m_pPreview->view()->roiDrawing()) m_pPreview->showRecord(latest, m_strPreviewNode);   // 20260930 ZJH 方案 G：画框态同样不换
+    if (!imageBusy()) m_pPreview->showRecord(latest, m_strPreviewNode);   // 20260930 ZJH 方案 G：画框态同样不换；掩模会话同理
 }
 
 // 20260922 ZJH **窗口收敛第③步：退出前的草稿收尾，改成显式调用**。

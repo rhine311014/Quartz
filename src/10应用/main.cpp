@@ -718,20 +718,16 @@ int main(int argc, char* argv[]) {
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口的五条接线。这一段是"三个窗口互相不认识"的落点——
     // 编辑器与运行画面各自只 emit 一条"请为这个节点开设置窗口"的意图，由这里决定拿哪一帧当初始工作图、
     // 由谁去开；设置窗口改完参数之后再由这里把另外两处的参数面板叫醒。五条依次是：
-    // ① 编辑器 → 设置窗口 nodeSetupRequested（属性面板按钮与图上 ROI）
+    // ① 编辑器 → 设置窗口 nodeSetupRequested（属性面板按钮与图上 ROI）——20260930 ZJH 已删，见下面那条说明
     // ② 运行画面 → 设置窗口 nodeSetupRequested（顶栏「模板设置」）
     // ③ 设置窗口 → 运行画面 paramCommitted（刷新运行画面的只读参数页签）
     // ④ 设置窗口 → 编辑器 paramCommitted（刷新编辑器的属性面板）
     // ⑤ 编辑器 → 设置窗口 paramCommitted（反向：编辑器改了参数，设置窗口若开着同一个节点也要跟着刷新）
     // 20260909 ZJH 终审修复波（m1）：原文写"四条"，漏数了 ⑤ 这条反向连接——五条才是这段代码实际接出来的数量
     // ------------------------------------------------------------------------
-    // 编辑器 → 设置窗口：属性面板上「训练/编辑掩模/编辑负区域/检视」四个按钮与「在图上编辑」（ROI）。
-    // 初始工作图取编辑器预览条此刻那一帧（可空）——用户在编辑器里看着的就是它，设置窗口该拿同一张图开工，
-    // 而不是自己再去等一帧（软触发工位可能好几分钟才来一条）。open() 内部深拷贝这张图，随后调用方这一份即可释放
-    QObject::connect(&editor, &quartz::ui::FlowEditController::nodeSetupRequested, &setup,
-                     [&](const QString& strStation, const QString& strNode, const QString& strAction, const QString& strKey) {
-                         setup.open(strStation, strNode, strAction, strKey, editor.previewFrame());
-                     });
+    // 20260930 ZJH ① 编辑器 → 设置窗口那条已删：属性面板的训练 / 编辑掩模 / 编辑负区域、「在图上编辑」、双击画布卡片
+    // 都改在调机态主界面就地做（用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」），编辑器不再请人开窗。
+    // 设置窗口只剩 ② 运行画面顶栏「模板设置」/ 生产态左栏双击这一个入口（多模板清单、判定规则、换图在那里）
     // 20260919 ZJH 用户 09-19：设置窗口撞上「该节点尚未应用到运行」时，替用户一键把草稿应用掉。
     // 组合根来接这条线——两个窗口互不认识对方（09界面 里两个平级窗口互相 include 会绕成一团），
     // 它们之间的每一次协作都在这里显式接一次，与上面两条 nodeSetupRequested 同一个做法
@@ -1162,6 +1158,17 @@ int main(int argc, char* argv[]) {
                     }
                 }
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：左栏没有节点「%1」").arg(strDevActivate));
+            });
+        }
+        // 20260930 ZJH 主界面就地做模板：QUARTZ_DEV_ACTIVATE_CARD=<节点> → 开机 9 s 后等于在画布上双击这张卡片。
+        // 发的是卡片双击最终落到的那条画布信号（FlowCanvas::nodeSetupRequested，信号可按名字调），与用户双击同一条路；
+        // 截图夹具据此验证「双击不再开窗口，没建过模的直接进入拖模型框」
+        const QString strDevCard = qEnvironmentVariable("QUARTZ_DEV_ACTIVATE_CARD");
+        if (!strDevCard.isEmpty()) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_CARD：Debug 夹具双击画布卡片「%1」").arg(strDevCard));
+            QTimer::singleShot(9000, &window, [&window, strDevCard] {
+                auto* pCanvas = window.findChild<quartz::ui::FlowCanvas*>();   // 调机态中间那张画布
+                if (pCanvas) QMetaObject::invokeMethod(pCanvas, "nodeSetupRequested", Q_ARG(QString, strDevCard));
             });
         }
         // 20260930 ZJH 方案 G：QUARTZ_DEV_DRAG=x0,y0,x1,y1（相对图像视图宽高的比例，0..1）→ 开机 11 s 后在「正在画框」的那个视图上
