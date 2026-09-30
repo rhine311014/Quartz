@@ -14,10 +14,14 @@ namespace {
 constexpr int kChipPadH = 10;
 constexpr int kChipPadV = 8;
 constexpr int kNavWidth = 168;   // 20260914 ZJH 导航条固定宽：中央图像区才是主角，导航不参与拉伸
+                                 // 20260930 ZJH 改版后是**最小宽**，见构造函数
 }   // namespace
 
 SetupNavigator::SetupNavigator(QWidget* pParent) : QWidget(pParent) {
-    setFixedWidth(kNavWidth);
+    // 20260930 ZJH 调机界面改版：固定宽改成最小宽。导航早已摆进 12×8 网格，列宽由网格按比例定，
+    // 固定 168 只会在它右边留一条空白；而改版后它夹在判定块与工具目录之间（两者都撑满左栏 2 列），
+    // 唯独它窄一截，左栏三块的右边沿对不齐。最小宽留着：再窄 chip 里的提示语就要折成三四行
+    setMinimumWidth(kNavWidth);
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(kChipPadV, kChipPadV, kChipPadV, kChipPadV);
     pLayout->setSpacing(kChipPadV);

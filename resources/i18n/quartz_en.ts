@@ -7673,6 +7673,10 @@ Rename anyway?</translation>
             <translation>Trial live send is not connected on this machine</translation>
         </message>
         <message>
+            <source>流程</source>
+            <translation>Flow</translation>
+        </message>
+        <message>
             <source>当前身份不能改参数，粘贴没有写入</source>
             <translation>The current user cannot change parameters; the paste was not written</translation>
         </message>

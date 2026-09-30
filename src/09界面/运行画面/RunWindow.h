@@ -266,6 +266,13 @@ private:
     //
     // 三个时机：切进调机态（applyPanels）、左栏换工位（onStationSelected）、换方案（rebuildForNewSolution）
     void syncFlowEditorStation(bool bForce = false);
+    // 20260930 ZJH 调机界面改版（P1b）：**反方向**——用户在编辑区顶栏的工位下拉里换了工位，左栏跟过来。
+    // 缺陷原貌：调机态里左栏的工位栏是藏着的，换工位只剩编辑区那个下拉一条路，而它从不回写左栏；
+    // 判定块、五步导航、图集 / 上下限总表认的却都是左栏的工位——画布上是工位 2，判定块还在报工位 1 的 OK。
+    // 改版把判定块摆到画布左上方之后，这个错位一眼就会误导人。
+    // 做法与「点网格里的格子」那条路同款：左栏程序化选中（不回发信号）+ 走同一个 onStationSelected，
+    // 之前先把 m_strFlowStation 记成新工位——编辑区已经装好了它，onStationSelected 开头的同步就不会回头再装一遍
+    void onEditorStationSwitched(const QString& strStation);
 
     // 20260923 ZJH **"当前工位/当前节点"该问谁**——订正窗口收敛第②步留下的一个回归。
     //
@@ -407,11 +414,14 @@ private:
     // 反复 reparent 会出事）
     QPointer<FlowEditController>         m_pFlowEditor;              // 逻辑主人（两者都是 main() 的栈对象，用 QPointer）
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
-    QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布
-    QWidget*                       m_pFlowList    = nullptr;   // 流程清单（四列）
-    QWidget*                       m_pFlowPreview = nullptr;   // 预览条 = 实时画面 + 试跑结果
+    QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
+    // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——
+    // 清单改住 m_pFlowProps 那个页签容器的第三页「流程」，由编辑器自己装（FlowEditController::setPanelsDetached），
+    // 本窗口不再单独摆它。**千万别再把它加回 applyPanels 的摆放名单**：那里会对每个部件 hide()，
+    // 一个住在页签里的页被 hide() 之后，页签切到它也是一片空白
+    QWidget*                       m_pFlowPreview = nullptr;   // 预览条 = 实时画面 + 试跑结果（20260930 ZJH 改版后是中央上半的大图）
     QWidget*                       m_pFlowBar     = nullptr;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
-    QWidget*                       m_pFlowProps   = nullptr;   // 编辑器那份**可编辑**的属性面板（本窗口自己那份是只读的）
+    QWidget*                       m_pFlowProps   = nullptr;   // 编辑器那份**可编辑**的属性面板（本窗口自己那份是只读的）；页签「参数｜结果｜流程」
     // 20260922 ZJH 上一次**自动适配画布**时用的工位。与 m_strFlowStation 分开记，
     // 是为了"只在真换过工位时适配"——否则每次登录 / 换态都会把用户自己缩放平移过的视角重置掉
     QString                        m_strFittedStation;
@@ -522,6 +532,7 @@ private:
     QHash<QString, LineValues> m_mapLineSnapshot;   // 20260928 ZJH ⑤b P7c：值 + 记录号 + 穴位数   // 20260925 ZJH P3 复查 R8：「工位|节点|检查项」→ 开表时的产线逐件值
     // 20260925 ZJH B8：接管了编辑器的调机态里，右栏下半摆谁——第 ②「取图」、第 ④「判定」步摆这一步自己的面板
     // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到
+    // 20260930 ZJH 调机界面改版：判定块挪去左上，右栏不再分上下，两种面板都摆通高（0–7 行）
     void placeSetupRightColumn();
 };
 

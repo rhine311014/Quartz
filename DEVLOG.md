@@ -2,6 +2,21 @@
 
 ## [2026-09-30]
 
+### 16:34 - 调机界面改版 P1（版面 + 工位对齐）
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/FlowEditController.h`,
+  `src/09界面/设置导航/SetupNavigator.cpp`, `src/09界面/编辑器/PreviewStrip.h`, `resources/i18n/quartz_en.ts`, `scripts/shot_setup.ps1`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 给效果图「改成我说的这样，旧的看你要不要保留」，方案页确认「可以」（分支 `ui-layout-v2`，从 origin/main 新开）。
+  P1a 版面：调机态左栏 判定块（0–1 行）/ 五步（2–4 行）/ 工具目录（5–7 行）；中央 编辑器顶栏 / 图像（预览条，1–4 行）/ 节点画布（5–7 行）；
+  右栏属性页签通高，②④ 步换成该步面板同样通高。底带拆掉：流程清单进右栏页签第三页「流程」（编辑器 `setPanelsDetached` 自己装，`flowListWidget()` 删掉，
+  运行画面的摆放名单也去掉它——对页签里的页 hide() 会让那一页变空白）；预览条从底带右 4 列挪成中央大图（只换格子，原生 HALCON 窗口不换父）。
+  行数分配收成常量 + static_assert；五步导航固定宽 168 改最小宽，撑满左栏。
+  P1b 工位对齐（原有缺陷）：编辑区顶栏换工位不回写左栏，判定块 / 五步 / 顶栏工位 chip 仍认旧工位——编辑器真换过去后发 `stationSwitched`，
+  运行画面先记 `m_strFlowStation` 再程序化选中左栏、走 `onStationSelected`，并刷五步、适配一次画布。
+  RED/GREEN：grid_demo（4 工位）+ 夹具 `QUARTZ_DEV_PICK=工位2`，修前顶栏停在「工位1 · 连续」，修后跟成「工位2 · 连续」。
+  顺带：`shot_setup.ps1` 仍在用 `New-Item -Force` 建注册表键（对已存在的键会抹掉用户全部设置值），改成从根往下「不存在才建」；PreviewStrip.h 一句过时注释订正
+- **关联功能**: 调机界面 / 流程编辑区 / 截图夹具
+
 ### 13:01 - 用户确认合并 PR #12
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

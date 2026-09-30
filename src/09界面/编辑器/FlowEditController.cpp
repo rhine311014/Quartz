@@ -137,12 +137,13 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pMidSplit->setCollapsible(1, false);   // 20260908 ZJH 预览条同样不许折叠到 0 高：里面是原生 HALCON 窗口，0 高既没意义又给 SetWindowExtents 喂非法尺寸（用户实测 #5154），与 RunWindow 图像区 setCollapsible(1,false) 同款
 
     auto* pMainSplit = new QSplitter(Qt::Horizontal, this);
-    auto* pLeftSplit = new QSplitter(Qt::Vertical, this);   // 20260914 ZJH M1-T7c：{ 工具箱 | 向导视图 }
-    pLeftSplit->addWidget(m_pToolBox);
-    pLeftSplit->addWidget(m_pFlowList);
-    pLeftSplit->setSizes({420, 320});
-    pLeftSplit->setOpaqueResize(false);
-    pMainSplit->addWidget(pLeftSplit);
+    // 20260930 ZJH 调机界面改版：留成员（原先是局部变量）——setPanelsDetached(false) 要把清单从页签里放回这里
+    m_pLeftSplit = new QSplitter(Qt::Vertical, this);   // 20260914 ZJH M1-T7c：{ 工具箱 | 向导视图 }
+    m_pLeftSplit->addWidget(m_pToolBox);
+    m_pLeftSplit->addWidget(m_pFlowList);
+    m_pLeftSplit->setSizes({420, 320});
+    m_pLeftSplit->setOpaqueResize(false);
+    pMainSplit->addWidget(m_pLeftSplit);
     pMainSplit->addWidget(m_pMidSplit);
     // 20260925 ZJH B2：放的是「参数｜结果」页签容器——直接放 m_pProps 会把它从页签里抢出来，「参数」页就没了
     pMainSplit->addWidget(m_pPropsTabs);
@@ -529,9 +530,9 @@ void FlowEditController::surfaceSelf() {
 
 QWidget* FlowEditController::toolBoxWidget()  const { return m_pToolBox; }
 QWidget* FlowEditController::canvasWidget()   const { return m_pCanvas; }
-QWidget* FlowEditController::flowListWidget() const { return m_pFlowList; }
 QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
-QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }   // 20260925 ZJH B2：交出页签容器（参数｜结果）
+// 20260925 ZJH B2：交出页签容器（参数｜结果）。20260930 ZJH 调机界面改版：交出去之后还多一页「流程」（见 setPanelsDetached）
+QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
 
 QString FlowEditController::currentNode() const {
@@ -548,6 +549,21 @@ void FlowEditController::setPanelsDetached(bool bDetached) {
     // 20260922 ZJH 部件交出去 = 工具栏从"独立窗口的顶栏"变成"主窗口里的一条"，
     // 品牌字与主题按钮就重复了，收掉。见 EditorToolBar::setEmbedded
     if (m_pToolBar) m_pToolBar->setEmbedded(bDetached);
+    // 20260930 ZJH 调机界面改版（用户 09-30 效果图：左 判定+五步+工具｜中 图像+画布｜右 属性通高）：
+    // 交出去之后「流程」清单不再单独占格子，装进右栏页签当第三页「参数｜结果｜流程」。
+    // 为什么进右栏而不是左栏：它是四列表（序/节点/结果/耗时），左栏只有 2 列宽，结果与耗时会被挤掉，
+    // 而调参时要盯的恰恰是耗时那一列；右栏 3 列宽，与它原先在底带里占的宽度一样。
+    // 清单是普通部件（不含原生窗口），换父无妨——「只许启动期换一次父」那条约束只管预览条里的 HALCON 窗口
+    if (!m_pPropsTabs || !m_pFlowList) return;   // 构造期之前被调到（不会发生）：什么都不动
+    const int nTab = m_pPropsTabs->indexOf(m_pFlowList);   // 清单此刻是不是已经在页签里（-1 = 不在）
+    if (bDetached) {
+        // 交出去：没装过才装，重复调用不会多出一页
+        if (nTab < 0) m_pPropsTabs->addTab(m_pFlowList, tr("流程"));
+    } else if (nTab >= 0) {
+        // 收回来（独立窗口版面）：从页签里摘下，放回左栏工具箱底下原来那格
+        m_pPropsTabs->removeTab(nTab);
+        if (m_pLeftSplit) m_pLeftSplit->addWidget(m_pFlowList);
+    }
 }
 
 void FlowEditController::setApplyTopology(ApplyTopologyFn fn) {
@@ -926,6 +942,8 @@ void FlowEditController::onStationChanged(const QString& strStation) {
         }
     }
     loadStation(strStation);
+    // 20260930 ZJH P1b：真换过去了才告诉宿主（装载后 m_strStation 就是新工位；不是则说明没换成，不喊）
+    if (m_strStation == strStation) emit stationSwitched(strStation);
 }
 
 bool FlowEditController::reloadStationForNewSolution(const QString& strStation) {

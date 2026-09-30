@@ -49,11 +49,23 @@ if (Test-Path "$base\ui") { $oldTheme = (Get-ItemProperty "$base\ui" -Name "them
 "BACKUP mode=$oldMode autoStart=$oldAuto theme=$oldTheme"
 if ($Production) { $AsOperator = $true }
 
-New-Item -Path "$base\app" -Force | Out-Null
-New-Item -Path "$base\run" -Force | Out-Null
+# 20260930 ZJH Never "New-Item -Force" on a registry key: on an EXISTING key it wipes every value and
+# subkey under it -- that would erase the user's own Quartz settings under app / run / ui. Without
+# -Force a missing parent is an error, so walk from the root down and create only the levels that
+# are missing.
+function Ensure-RegKey([string]$Path) {
+    $parts = $Path -split '\\'
+    $cur = $parts[0]
+    for ($i = 1; $i -lt $parts.Count; $i++) {
+        $cur = "$cur\$($parts[$i])"
+        if (-not (Test-Path $cur)) { New-Item -Path $cur | Out-Null }
+    }
+}
+Ensure-RegKey "$base\app"
+Ensure-RegKey "$base\run"
 Set-ItemProperty "$base\app" -Name "mode" -Value "setup"
 Set-ItemProperty "$base\run" -Name "autoStart" -Value $(if ($Production) { "true" } else { "false" })
-if ($Theme) { New-Item -Path "$base\ui" -Force | Out-Null; Set-ItemProperty "$base\ui" -Name "theme" -Value $Theme }
+if ($Theme) { Ensure-RegKey "$base\ui"; Set-ItemProperty "$base\ui" -Name "theme" -Value $Theme }
 
 $sig = @'
 using System;using System.Runtime.InteropServices;using System.Collections.Generic;
