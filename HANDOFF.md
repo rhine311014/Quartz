@@ -1,16 +1,17 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 06:05
-> 触发原因: 里程碑——**P6 结项**（验收记录 + 英文截图，本节同一提交）；P6i `c18111f`、P6h `d9f800f`、P6g `53835ec`、P6a–P6f `7364c62` … `2c3f0bf`，都在本地分支 `p5-expr-calc`，未推送；
->   下一段 P7 深度学习推理（接姊妹项目 `.hdl` 交付包）；推送 / 开 PR 待问用户。
+> 保存时间: 2026-09-30 08:17
+> 触发原因: 里程碑——**P7 结项**（验收记录 `docs/验收记录-P7.md`，本节同一提交）；P7a `9159e75`、闸门修复 `d983361`、P7b `54b1a2d`、P7c `95057b1`、P7d `ba5a06f`、P7e 本提交，
+>   都在本地分支 **`p7-dl-infer`**（从 `p5-expr-calc` 的 `d2828e7` 起），未推送；下一段 P8 M6e 剩余（趋势边缘、OCV、脚本节点）；推送 / 开 PR 待问用户。
+> 上一版（06:05）是 P6 结项时写的：P6i `c18111f`、P6h `d9f800f`、P6g `53835ec`、P6a–P6f `7364c62` … `2c3f0bf`，在 `p5-expr-calc`。
 >   任务仍是用户 09-29「都做，海康相机我已经接好了」：总体计划剩下的全部做（第 00000 节）。相机块仍只剩 C0 / C1 / C7（等网口与 GenICamTL）。
 > 上一版（09-29 23:50）是 P5 做完时写的；再上一版（19:15）是相机块 C6 做完时写的。
 > 上一版（11:39）是 PR #9 合进 main 时写的，见第 0000 节。
-> 界面线；当前分支 **`p5-expr-calc`**（叠在相机块分支 `worktree-ui-template-wizard` 之上，同一个 worktree `.claude/worktrees/ui-template-wizard`）。
+> 界面线；当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 00000 节」是最新状态；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
 
-## 00000. 当前任务：总体计划剩下的全部做（用户 09-29 12:12「都做，海康相机我已经接好了」）——**相机块只剩 C0 / C1 / C7（等网口）；P5 已做完；P6 已结项，下一段 P7**
+## 00000. 当前任务：总体计划剩下的全部做（用户 09-29 12:12「都做，海康相机我已经接好了」）——**相机块只剩 C0 / C1 / C7（等网口）；P5、P6、P7 已结项，下一段 P8**
 
 ### 1. 任务主题与授权
 整体方案（09-29 12:2x 的消息 + 四问 = 整体确认）：P1 真机验证 → P2 海康做全 + 设备页 → P3 通用 GenICam（⑥）+ 彩色 → P4 IO 与光源 + 多帧采集
@@ -58,7 +59,14 @@
     两个脚本各真跑一次验证后撤掉；`TestIoDevice` 不再要求 plugins/io 里只有假插件
   - [x] **P6 结项**（本节同一提交）：`docs/验收记录-P6.md` + 三张英文截图（`docs/images/p6-*-en.png`）；判定页名字列按内容定宽。
     **待问用户**：推送与开 PR——P5–P6 在 `p5-expr-calc`，叠在相机块分支 `worktree-ui-template-wizard` 之上（相机块还差 C0 / C1 / C7，等网口）。
-- [ ] P7 深度学习推理 → P8 M6e 剩余
+- [x] **P7 深度学习推理**（分支 `p7-dl-infer`；设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`，裁定 P7-a … P7-i，§3 记每段查出的事；验收 `docs/验收记录-P7.md`）：
+  P7a 交付包底座 `00公共/DlPackage.*` `9159e75` → 闸门修复（节点健康在 GBK 控制台下漏行照报 PASS）`d983361` → P7b 分类 `DlClassify` + 共用骨架 `00公共/DlNode.h` `54b1a2d`
+  → P7c 异常检测 `DlAnomaly` `95057b1` → P7d 分割 `DlSegment` `ba5a06f` → P7e 收尾（TensorRT 包改用 AI² 的 TensorRT 设备、SDK 文档 §8、README、验收记录，本节同一提交）。
+  三个节点都用 `new_tool.ps1` 起步；节点自己持模型、首次运行时载；检测框画在标准件坐标里、按基准连旋转一起摆正后裁，跟随基准登记为「检测区域 = 矩形」条件跟随；
+  判定参数键按「来源字段 + Min/Max」起名（改限找得到）。用例用 HALCON 自带预训练模型现场拼包跑 CPU；变异 76 条全红。
+  真包验收：分类 fp32 GPU 与姊妹项目评估记录逐位一致（big 次品 0.525889）；异常分数与清单标定统计逐位一致；TensorRT 包稳态 6 ms（分类）/ 19–40 ms（分割）；int8 在临界件上改判（记在验收记录）。
+  **待问用户**：推送与开 PR——P7 在 `p7-dl-infer`，叠在 P5–P6（`p5-expr-calc`）与相机块之上；建议 P7–P8 一个 PR。
+- [ ] P8 M6e 剩余（趋势边缘、OCV、脚本节点）
 
 界面类没有单测时的冒烟做法（C4b-2 用过，驱动已随 .tmp_test 删除）：`.tmp_test/<名>/` 一次性驱动链 quartz_ui，根 CMakeLists 临时 `add_subdirectory`、跑完撤掉；
 `QT_QPA_PLATFORM=offscreen` + `QT_QPA_FONTDIR=C:/Windows/Fonts`（不设中文全是方框）；pump 里要 `sendPostedEvents(nullptr, QEvent::DeferredDelete)`；
@@ -69,7 +77,9 @@
 2. 查网口与 GenICamTL 接口是否已好（上面两条）；好了就插入 C0 / C1。
 3. 真机步骤前查相机占用（`Get-Process MVS*`、本机其他会话），1 h 长跑期间不动相机。
 4. 相机块剩下的 C0 / C1 / C7 都等网口或用户动手；P5 已做完在本地分支 `p5-expr-calc`（叠在相机块分支之上，PR 边界干净；推送 / 开 PR 每次先问用户）。
-5. P6 已结项（验收记录 `docs/验收记录-P6.md`）；推送 / 开 P5–P6 的 PR 待问用户；接着做 P7。P6 要点备查：源文字中文、译文英文（Qt Linguist，.ts 进库），
+5. P7 已结项（验收记录 `docs/验收记录-P7.md`）；接着做 P8（先读总体计划 M6e 剩余三项，出设计与裁定）。P7 要点备查：交付包 = 目录（model.hdl + manifest.json），
+   预处理照抄姊妹项目；TensorRT 包要 AI² 的 TensorRT 设备（普通 GPU 报 #7742）；DL 用例用 `src/tests/DlTestSupport.h` 现场拼包；闸门脚本思路见 DEVLOG（重配置 → 全目标 → 全量 → 节点健康 → i18n check）。
+6. P6 已结项（验收记录 `docs/验收记录-P6.md`）；推送 / 开 P5–P6 的 PR 待问用户。P6 要点备查：源文字中文、译文英文（Qt Linguist，.ts 进库），
    **切换语言重启生效**；插件显示串在界面显示处翻译（tools_en.ts，上下文 Tools，插件源码不改）、检查项名 / 节点名这类数据不随语言变；报错原因在产生处翻译；
    日志 / 审计 / 导出不随语言变。量级：界面 / 应用 / 适配层 / 权限约 2825 处中文字面量，插件 / 内核 / 通信另约 2279 处；分 P6a 基础设施 → P6b–f 界面逐块 → P6g 插件显示串 → P6h 报错原因 → P6i 插件 SDK。
    Qt 的 lupdate / lrelease 在 `E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin`；测试程序不装翻译器，包了 tr() 源文字仍是中文时现有中文断言不动。

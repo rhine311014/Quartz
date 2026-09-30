@@ -74,7 +74,7 @@ build/Debug/quartz_tests.exe -sf="*TestEdgeCount*"
 - `outputFields()` 声明每个字段：`FieldDesc{strName, strDisplay, nType, strUnit, bMultiRow, nElemType, strAxis}`。列表字段必须声明元素类型（`nElemType`）与轴（`strAxis`，同轴的列表等长同序）；标量不带元素类型与轴（`TestFieldDecl` 逐个查）。
 - 保留字段（`abi/CheckItem.h`）：`ok`（bool，本节点判定）、`items`（检查项列表）、`overlay`（叠加列表）、`base`（基准坐标系）。
 - **检查项**（`CheckItem`）：`strName` 是 **SPC / 改限 / 记录的键**——用固定的中文原文，**不要**随界面语言变（英文界面在显示处查表）；`strUnit` 单位；`dMin / dMax` 上下限；
-  `dValue` 为 NaN 表示没量出来（界面画红）；`strNote` 说明（给人看的，在产生处译，见 §5）。上下限参数放 `ParamTier::Judge`，判定页与运行画面的「改限」就能改。
+  `dValue` 为 NaN 表示没量出来（界面画红）；`strNote` 说明（给人看的，在产生处译，见 §5）。上下限参数放 `ParamTier::Judge`，键按「检查项来源字段 + `Min` / `Max`」起名（如来源 `找圆.diameter` → `diameterMin` / `diameterMax`，找不到再回落到裸的 `min` / `max`），判定页与运行画面的「改限」才找得到、才能改。
 - 叠加（`OverlayItem`）：画在图上的框、点、文字。固定的字（如「OK」「边1」）写中文原文、显示处查表；带参数的字在产生处译。
 
 ## 4. 引用别的节点
@@ -105,7 +105,32 @@ build/Debug/quartz_tests.exe -sf="*TestEdgeCount*"
 - 用合成图（`HImage::GenImageConst`、画几何图形）验算法，判据写成「换一种错误实现就会红」的形状；先写失败用例、看它红，再实现。
 - 过滤用例用 ASCII 的 `-sf=<文件名>`：Windows 上中文用例名的 `-tc=` 过滤匹配 0 例、却返回 0（没跑像绿）。
 
-## 8. 相机 / IO 插件
+## 8. 深度学习节点（接姊妹项目的交付包）
+
+三个现成节点：深度学习分类（`DlClassify`）、深度学习异常检测（`DlAnomaly`）、深度学习分割（`DlSegment`），设计与裁定见
+[`superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`](superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md)（P7-a … P7-i）。
+模型不在 Quartz 里训练：姊妹项目 QuartzDeepLearningTool 导出**交付包**（一个目录：`model.hdl` + `manifest.json` + 校核报告 + `README.txt`），
+节点参数「模型交付包」指这个目录（相对路径按配方目录解）。预处理参数、类别名、异常阈值全在清单里，节点上不重复一份。
+
+| 事 | 在哪 | 约定 |
+|---|---|---|
+| 读包、校验 | `00公共/DlPackage.h` 的 `readManifest` | 只认 `qdl_version` 1、`format` hdl（ONNX 留 M10）；`preprocess` 非空不认；每种不对一句原因 |
+| 预处理 | `preprocess` | 逐步照抄姊妹项目：通道对齐 → 直接拉伸 → real → 按值域线性映射，16 位图不先压 8 位。**别自己改**：与训练不一致的预处理会让模型「能跑、判得全错」 |
+| 设备与模型 | `DlModelCache` / `DlSession` | 首次运行时载（改参不载），权重路径 + 修改时间 + 设备没变不重载；TensorRT 包（精度 fp16 / int8，或带 TensorRT 版本）只能 GPU，而且要用 AI² 的 TensorRT 加速器设备（`query_available_dl_devices('ai_accelerator_interface', 'tensorrt')`，设普通 GPU 设备报 #7742）；清单类别数与模型 `class_ids` 核对，类别号按 `class_ids` 的位置取名 |
+| 检测框 | `cropRect1` / `wholeImage` / `regionToImage` | 框画在标准件坐标里，按基准连旋转与尺度一起摆正后裁（一次 `affine_trans_image_size`）；推理出的区域按拉伸比缩回裁剪图、再过裁剪矩阵的逆回原图 |
+| 节点骨架 | `00公共/DlNode.h`（header-only） | 共用五个参数（交付包、设备、检测区域、检测框、输入图键）与 `dlRun`：取图 → 准备会话（失败 = `ConfigError`）→ 框中心出图 = 业务 NG 不推理 → 裁剪 → 开跑前查停止与截止 → 预处理 + 推理 |
+
+**新加一种 DL 节点**（比如以后的检测、深度 OCR）：`new_tool.ps1` 起步；插件 `CMakeLists.txt` 把 `../00公共/DlPackage.h`、`DlPackage.cpp`、`DlNode.h` 编进来（与 44 / 45 / 46 同样写法）；
+`Params::specs()` 里先 `dl::DlCommonParams::appendSpecs(v)` 再加自己的判定参数；`run()` 调 `dl::dlRun(ctx, common, ctx.hoBase, DlKind::…, m_session, &out)` 拿结果字典，只写「从字典取什么、怎么判」；
+在 `src/01视觉内核/NodeRefs.cpp` 的 `baseFollowerSpecs()` 登记 `{类型, "region", {"rect"}}`（矩形模式才读基准：进逐个检测区；全图不进区）——`TestFieldDecl` 扫 `*Tool.cpp` 里的 `ctx.hoBase` 对账，
+所以基准要在节点源码里显式传给 `dlRun`；判定参数的键按「检查项来源字段 + Min/Max」起名（`confidenceMin`、`scoreMax`、`classAreasMax`），判定页与运行画面的「改限」才找得到。
+节点自己持模型（一个节点实例一份，只在工位线程上用）；推理不能中途放弃，节拍在节点之间查（裁定 P7-a）。
+
+**测试**：用 `src/tests/DlTestSupport.h` 拿 HALCON 自带的预训练模型现场拼包、跑 CPU——不依赖 GPU 与姊妹项目的目录；姊妹项目的真包只在验收时用。
+HALCON 自带模型的几个实测事实（09-30 hrunxl）：分类 / 检测模型的 `class_ids` 是只读派生值（写了报 #1302），分割模型的可写；分割的 `segmentation_image` 是 real 图（按号 ± 0.5 取阈值）；
+`pretrained_dl_anomaly_global_context.hdl` 没训练也能推理、分数 = 异常图最大值；`initial_dl_anomaly_*.hdl` 没训练推理报 #7881。
+
+## 9. 相机 / IO 插件
 
 ```powershell
 powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯勒 [-Kind Camera|Io] [-Brand Basler] `
@@ -125,7 +150,7 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 厂商 SDK 的已知坑（海康 MVS 踩过、别的品牌多半也有）：枚举后**绝不 `FreeLibrary`**（后台发现线程会异步访问已卸载的代码页）；上电默认可能是硬触发（连续采集要先关触发）；
 定长字符数组不保证 `'\0'` 结尾（按字段大小有界转换）；曝光 / 增益在自动模式下只读（先关 Auto 再写）；x64 进程要把 x64 运行时目录置前（PATH 上常先命中 32 位版）。
 
-## 9. 交付清单
+## 10. 交付清单
 
 - [ ] `new_tool.ps1` / `new_camera.ps1` 生成，六处（或根 CMake）登记齐，`cmake --preset` 重配
 - [ ] 算法写进 `run()`，全部 HALCON 调用 try/catch，业务 NG 与真失败分开

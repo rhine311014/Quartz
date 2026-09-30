@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 08:21 - P7 结项：真包验收与 TensorRT 设备
+- **修改文件**: `src/06检测工具/00公共/DlPackage.cpp`, `resources/i18n/quartz_en.ts`, `docs/SDK-插件.md`, `README.md`, `docs/验收记录-P7.md`（新增）,
+  `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P7 第五段（设计 §1 P7e）。一次性驱动装全部插件，用姊妹项目 `testdata/_deploy_out` 的真交付包在四张测试图（三张 5472×3648、一张 16384×10240）上
+  CPU / GPU 各跑一遍：分类 fp32 在 GPU 上对大图判「次品 0.525889」，与姊妹项目自己的评估记录 0.5258889 逐位一致；异常分数与清单说明里的标定统计（0.5394 / 0.4709 / 0.4272）逐位一致；
+  配置错误路径（TensorRT 包上 CPU、ONNX、包里没阈值、种类不符）句子都对。**查出并修掉**：三个 TensorRT 包在 GPU 上报 #7742——姊妹项目是在 AI² 的 TensorRT 加速器设备上优化的，
+  推理也得用它 → 底座对 TensorRT 包改从 `query_available_dl_devices('ai_accelerator_interface','tensorrt')` 取设备（认不到说清楚），设备说明标「GPU (TensorRT)」；
+  修好后分类 fp16 / int8 稳态 6 ms、分割 fp16 19–40 ms。另记：int8 包把大图从「次品 0.52x」翻成「良品 0.516」（临界件上量化改判）。
+  `docs/SDK-插件.md` 加 §8「深度学习节点」（底座、骨架、新加 DL 节点的步骤、跟随基准登记、判定键命名、测试做法、HALCON 实测事实），改限键命名写进 §3；
+  README 路线表加 P7；验收记录；设计 §3；HANDOFF 更新到 P7 结项。
+  闸门：全目标构建 0 错误 0 警告；全量 1677 例 0 失败（42295 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P7 深度学习推理 / 验收
+
 ### 08:09 - 深度学习分割节点（P7d）
 - **修改文件**: `src/06检测工具/46深度学习分割/`（新增：DlSegmentParams / DlSegmentTool / Plugin.cpp / CMakeLists.txt）, `src/tests/TestDlSegment.cpp`（新增）,
   脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、

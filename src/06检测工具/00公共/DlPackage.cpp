@@ -144,37 +144,47 @@ bool DlModelCache::ensure(const DlManifest& m, DlDevice dev, QString* pErr) {
     m_bLoaded = false;
     try {
         // 先定设备、查 TensorRT 包的限制，再读模型（大模型读一次要几百毫秒到几秒，注定跑不了的别白读）
-        HTuple hvGpus;
-        QueryAvailableDlDevices(HTuple("runtime"), HTuple("gpu"), &hvGpus);   // 本机能用的 GPU
-        const bool bHasGpu = hvGpus.Length() > 0;
-        bool bUseGpu = false;
-        if (dev == DlDevice::Gpu) {
-            if (!bHasGpu) {
+        HTuple hvDevice;        // 选中的设备句柄
+        bool bUseGpu = false;   // 用的是 GPU（普通 GPU 或 TensorRT 加速器）
+        if (m.needsGpu()) {
+            // 20260930 ZJH TensorRT 优化过的包（裁定 P7-d）：姊妹项目是在 AI² 的 TensorRT 加速器设备上优化的（Exporter.cpp:683），推理也得用它——
+            // 设普通 GPU 设备（runtime = gpu）报 #7742「Runtime unsupported」，读进来不设设备也一样（09-30 验收查出，三个 TensorRT 包都是）
+            if (dev == DlDevice::Cpu) {
+                if (pErr) *pErr = QCoreApplication::translate("DlPackage", "这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑——设备改成「自动」或「GPU」").arg(m.strPrecision);
+                return false;
+            }
+            HTuple hvTrt;
+            try {
+                QueryAvailableDlDevices(HTuple("ai_accelerator_interface"), HTuple("tensorrt"), &hvTrt);
+            } catch (const HalconCpp::HException&) {
+                hvTrt = HTuple();   // 没装 AI² 的 TensorRT 插件：按认不到处理，下面说清楚
+            }
+            if (hvTrt.Length() == 0) {
+                if (pErr) *pErr = QCoreApplication::translate("DlPackage", "这个包是 TensorRT 优化过的（精度 %1），要用 TensorRT 加速器跑，本机认不到（没有 GPU，或 HALCON 的 AI² TensorRT 插件没装）——在姊妹项目里导出 float32 包").arg(m.strPrecision);
+                return false;
+            }
+            hvDevice = hvTrt[0];
+            bUseGpu = true;
+        } else {
+            HTuple hvGpus;
+            QueryAvailableDlDevices(HTuple("runtime"), HTuple("gpu"), &hvGpus);   // 本机能用的 GPU
+            const bool bHasGpu = hvGpus.Length() > 0;
+            if (dev == DlDevice::Gpu && !bHasGpu) {
                 if (pErr) *pErr = QCoreApplication::translate("DlPackage", "选了 GPU，但本机没有可用的 GPU（深度学习运行时认不到）");
                 return false;
             }
-            bUseGpu = true;
-        } else if (dev == DlDevice::Auto) {
-            bUseGpu = bHasGpu;   // 自动：有 GPU 用 GPU（裁定 P7-d）
-        }
-        if (m.needsGpu() && !bUseGpu) {   // TensorRT 优化过的包只能 GPU（裁定 P7-d）
-            if (pErr) {
-                *pErr = bHasGpu ? QCoreApplication::translate("DlPackage", "这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑——设备改成「自动」或「GPU」").arg(m.strPrecision)
-                                : QCoreApplication::translate("DlPackage", "这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑，本机没有 GPU——在姊妹项目里导出 float32 包").arg(m.strPrecision);
+            bUseGpu = dev == DlDevice::Gpu || (dev == DlDevice::Auto && bHasGpu);   // 自动：有 GPU 用 GPU（裁定 P7-d）
+            if (bUseGpu) {
+                hvDevice = hvGpus[0];
+            } else {
+                HTuple hvCpus;
+                QueryAvailableDlDevices(HTuple("runtime"), HTuple("cpu"), &hvCpus);
+                if (hvCpus.Length() == 0) {
+                    if (pErr) *pErr = QCoreApplication::translate("DlPackage", "本机的深度学习运行时认不到 CPU 设备（HALCON 深度学习库没装全？）");
+                    return false;
+                }
+                hvDevice = hvCpus[0];
             }
-            return false;
-        }
-        HTuple hvDevice;   // 选中的设备句柄
-        if (bUseGpu) {
-            hvDevice = hvGpus[0];
-        } else {
-            HTuple hvCpus;
-            QueryAvailableDlDevices(HTuple("runtime"), HTuple("cpu"), &hvCpus);
-            if (hvCpus.Length() == 0) {
-                if (pErr) *pErr = QCoreApplication::translate("DlPackage", "本机的深度学习运行时认不到 CPU 设备（HALCON 深度学习库没装全？）");
-                return false;
-            }
-            hvDevice = hvCpus[0];
         }
         HTuple hvModel;
         ReadDlModel(HTuple(strPath.toUtf8().constData()), &hvModel);   // HALCON 26 的 C++ 接口按 UTF-8 解析路径（中文目录）
@@ -183,7 +193,9 @@ bool DlModelCache::ensure(const DlManifest& m, DlDevice dev, QString* pErr) {
         if (!m.needsGpu()) SetDlModelParam(hvModel, HTuple("batch_size"), HTuple(1));
         HTuple htName;
         GetDlDeviceParam(hvDevice, HTuple("name"), &htName);   // 设备名：给节点说明看
-        m_strDeviceText = (bUseGpu ? QStringLiteral("GPU: ") : QStringLiteral("CPU: ")) + QString::fromUtf8(htName.S().Text());
+        // 设备说明：TensorRT 包标出来（节拍差一个量级，现场要看得出用的是哪条路）
+        m_strDeviceText = (m.needsGpu() ? QStringLiteral("GPU (TensorRT): ") : bUseGpu ? QStringLiteral("GPU: ") : QStringLiteral("CPU: "))
+                        + QString::fromUtf8(htName.S().Text());
         // 类别号：下标 = 输出通道 = 清单类别名的下标；异常检测模型没有这个参数（#1302），留空
         QVector<Hlong> vecIds;
         try {

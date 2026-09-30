@@ -1194,16 +1194,16 @@
             <translation>Preprocessing failed: %1</translation>
         </message>
         <message>
+            <source>这个包是 TensorRT 优化过的（精度 %1），要用 TensorRT 加速器跑，本机认不到（没有 GPU，或 HALCON 的 AI² TensorRT 插件没装）——在姊妹项目里导出 float32 包</source>
+            <translation>This package was optimized with TensorRT (precision %1) and needs the TensorRT accelerator, which this machine does not see (no GPU, or HALCON's AI² TensorRT plugin is not installed) — export a float32 package in QuartzDeepLearningTool</translation>
+        </message>
+        <message>
             <source>选了 GPU，但本机没有可用的 GPU（深度学习运行时认不到）</source>
             <translation>GPU was selected, but this machine has no usable GPU (the deep learning runtime does not see one)</translation>
         </message>
         <message>
             <source>这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑——设备改成「自动」或「GPU」</source>
             <translation>This package was optimized with TensorRT (precision %1) and runs only on a GPU — set the device to "Auto" or "GPU"</translation>
-        </message>
-        <message>
-            <source>这个包是 TensorRT 优化过的（精度 %1），只能在 GPU 上跑，本机没有 GPU——在姊妹项目里导出 float32 包</source>
-            <translation>This package was optimized with TensorRT (precision %1) and runs only on a GPU, but this machine has none — export a float32 package in QuartzDeepLearningTool</translation>
         </message>
         <message>
             <source>本机的深度学习运行时认不到 CPU 设备（HALCON 深度学习库没装全？）</source>

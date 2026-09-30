@@ -38,7 +38,7 @@
 - **P7-c** 预处理**逐步照抄**姊妹项目（通道对齐 → 直接拉伸 → 转 real → 按值域线性缩放），包括 16 位图不先压 8 位 — 与训练不一致的预处理会让模型「看起来能跑、判得全错」，
   这是最难查的一类错 — 代价：姊妹项目改了预处理，这边要跟着改（清单的 `preprocess` 字段非空时报「这个预处理本机不认」，不猜）
 - **P7-d** 设备参数 `device`：自动（有 GPU 用 GPU，没有退 CPU）/ CPU / GPU；TensorRT 优化过的包（清单 `build_environment.tensorrt_version` 非空或精度 fp16 / int8）只能 GPU，
-  选了 CPU 或本机没有 GPU 就报错并说明「在本机重新导出 fp32 包，或换 GPU」；包里记的显卡型号与本机不同只记日志、照试（姊妹项目的 `checkCompatibility` 同口径）—
+  选了 CPU 或本机没有 GPU 就报错并说明「在本机重新导出 fp32 包，或换 GPU」；TensorRT 包要用 **AI² 的 TensorRT 加速器设备**（`query_available_dl_devices('ai_accelerator_interface', 'tensorrt')`，姊妹项目就是在它上面优化的），设普通 GPU 设备报 #7742（09-30 验收查出）；包里记的显卡型号与本机不同只记日志、照试（姊妹项目的 `checkCompatibility` 同口径）—
   代价：自动档在没 GPU 的机器上会静默退 CPU，节拍可能慢一个量级（节点耗时照常显示）
 - **P7-e** 模型在节点里**缓存**：包目录与设备都没变就不重载（`read_dl_model` 大模型要几百毫秒到几秒）；首次运行时载（不在 `applyParams` 里载，改参不卡界面）—
   代价：换包后第一件多花一次载入时间
@@ -61,3 +61,26 @@
   分割 `pretrained_dl_segmentation_compact.hdl`（500×500×3，3 类；**`segmentation_image` 是 real 图不是 byte**，取类别区域按 c±0.5 取阈值）、
   异常 `pretrained_dl_anomaly_global_context.hdl`（256×256×3，没训练也能推理，出 `anomaly_score` + real 的 `anomaly_image`）；
   `initial_dl_anomaly_medium.hdl` 没训练推理报 #7881，不能用
+
+## 3. 进度与做的时候查出的事
+- **P7a 交付包底座**（09-30，`9159e75`）：`DlPackage.h/.cpp`——清单校验、照抄预处理、模型缓存、按基准摆正裁剪、结果区域映回、推理会话。查出：
+  1. P7-g 原稿「按裁剪偏移平移回去」只对不转的基准成立 → 改成按基准连旋转与尺度一起摆正后裁（一次 `affine_trans_image_size`，基准的逆再平移到框的左上角），区域过同一矩阵的逆回原图。
+  2. 分类 / 检测模型的 `class_ids` 是只读派生值（写了报 #1302，姊妹项目 `HalconTrainBackend.cpp:397` 早记过），分割的可写 → 「号不是 0…N−1」的用例改用分割模型造；
+     类别号一律按模型 `class_ids` 的位置对到清单名字，不拿号当下标。
+  3. HALCON 的 `clip_region`（缺省开）把区域裁到进程迄今见过的最大图幅：生产里原图总是先进来的，不受影响；用例只跑映回时要先建一张原图大小的图，不然裁空。
+- **闸门修复**（09-30，`d983361`）：P7a 闸门时节点健康只认出 8 个节点里的 4 个照报 PASS——PowerShell 捕获 exe 输出按控制台代码页解码，经 Python 子进程调时是 GBK，
+  中文节点名把「 avgUs=」前的空格吞了。`check_node_health.ps1` 加三道：解码设 UTF-8、正则容忍、以 ASCII 行首计数兜底（少了判 FAIL）。
+- **P7b 分类**（09-30，`54b1a2d`）：脚手架 `new_tool.ps1` 起步（P6i 之后第一次用，六处登记一次到位）；三个节点共用的 `DlNode.h`（五个参数 + `dlRun` 骨架）。查出：
+  1. 判定页 / 运行画面「改限」按「检查项来源字段 + Min/Max」找判定档参数（`JudgeMath::limitKeysFor`）→ 判定参数键起名 `confidenceMin` / `scoreMax` / `classAreasMax`，用例用 `limitKeysFor` 核。
+  2. 「逐个检测区的成员」与引用体检靠 `NodeRefs.cpp` 的 `baseFollowerSpecs()` 判谁读基准，`TestFieldDecl` 还扫 `*Tool.cpp` 里的 `ctx.hoBase` 对账 →
+     登记为「检测区域 = 矩形」条件跟随（同形状匹配「指定区域」），`dlRun` 的基准由节点显式传 `ctx.hoBase`。原想加一条「全图不能逐个跑」的体检规则——条件跟随之后全图模式本来就不进区、只跑一次，规则多余，撤掉。
+  3. 引擎运行时照样把基准交给每个节点（`FlowEngine.cpp:613`），所以登记只影响体检与区的划分，不影响框跟不跟基准。
+- **P7c 异常检测**（09-30，`95057b1`）：GC 异常模型的 `anomaly_score` 就是 `anomaly_image` 的最大值（09-30 hrunxl 两张图实测）→ 分数没过线时超线区域为空，画出来与判定一致。
+  顺带查出 P7b 漏跑 `i18n.py check`：分类节点列类别的分隔符「、」没走翻译 → 补；闸门脚本加上 `check`。
+- **P7d 分割**（09-30，`ba5a06f`）：分割 compact 的 `segmentation_image` 是 real 图 → 按号 ± 0.5 取区域；面积先映回原图再分连通块（按原图像素算）；
+  空区域做连通域会留一个面积 0 的对象 → 碎点门槛至少 1 px²。
+- **P7e 收尾与验收**（09-30）：`docs/SDK-插件.md` §8「深度学习节点」、README 路线表、姊妹项目真交付包验收（见 `docs/验收记录-P7.md`）。查出：
+  1. **TensorRT 包在 GPU 上报 #7742**：姊妹项目在 AI² 的 TensorRT 加速器设备上优化，推理也得用它（设普通 GPU 设备或不设都报 #7742，hrunxl 核过）→
+     底座对 TensorRT 包改从 `query_available_dl_devices('ai_accelerator_interface', 'tensorrt')` 取设备；修好后分类 fp16 / int8 稳态 6 ms、分割 fp16 19–40 ms。
+  2. 分类 fp32 在 GPU 上对 big 判「次品 0.525889」，与姊妹项目评估记录 0.5258889 逐位一致；异常分数与清单里的标定统计（0.5394 / 0.4709 / 0.4272）逐位一致——预处理对上了。
+  3. int8 包把 big 从「次品 0.52x」翻成「良品 0.516」：临界件上量化改了判定，校核报告是交付流程的事，Quartz 照包跑。
