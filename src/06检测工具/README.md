@@ -63,6 +63,7 @@
 | `43条件` | `Condition` | `quartz_tool_condition` | 逻辑 | ④ 条件跳过（09-27）：只写 branch，谁跑谁不跑由引擎定 |
 | `44深度学习分类` | `DlClassify` | `quartz_tool_dlclassify` | 检测 | P7b（09-30）：接姊妹项目的分类交付包；底座在 `00公共/DlPackage.*`、骨架在 `00公共/DlNode.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`） |
 | `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | 检测 | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
+| `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | 检测 | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
 
 分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
 

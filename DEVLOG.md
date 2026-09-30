@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 08:09 - 深度学习分割节点（P7d）
+- **修改文件**: `src/06检测工具/46深度学习分割/`（新增：DlSegmentParams / DlSegmentTool / Plugin.cpp / CMakeLists.txt）, `src/tests/TestDlSegment.cpp`（新增）,
+  脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、
+  `src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `src/01视觉内核/NodeRefs.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`
+- **修改类型**: 新增
+- **修改内容**: P7 第四段（设计 §1 P7d，裁定 P7-f）。脚手架起步：类型 DlSegment、目录 46、逐个检测 Eligible；跟随基准登记为「检测区域 = 矩形」条件跟随。
+  模型逐像素给类别号（segmentation_image 是 real 图，按号 ± 0.5 取区域）；每个缺陷类（清单第 0 类背景除外，号按模型 class_ids 的位置取）先映回原图再分连通块，
+  比「最小区域」小的碎点不计（至少 1 px²：空区域做连通域会留一个面积 0 的对象），量原图面积；判定 = 每类面积 ≤ 缺陷面积上限（一个上限管全部缺陷类，缺省 0）；
+  检查项「<类名>面积」（类名是包里的数据，照原样）；出同轴列表 classNames / classAreas（轴 class）+ 缺陷总面积 / 块数 / 推理设备；各类轮廓按该类判定上色。
+  判定参数键叫 classAreasMax（「改限」按「来源字段 + Max」找得到，改哪一类都写这一个上限）。译文：显示串 9 条、工具目录 / 报错 3 条。
+  用例 2 条（面积按原图像素精确手算、背景不计、上限与最小区域、矩形框、基准推出图外、类别数不配套）；变异 12 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1677 例 0 失败（42295 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P7 深度学习推理 / 分割节点
+
 ### 07:53 - 深度学习异常检测节点（P7c）
 - **修改文件**: `src/06检测工具/45深度学习异常检测/`（新增：DlAnomalyParams / DlAnomalyTool / Plugin.cpp / CMakeLists.txt）, `src/tests/TestDlAnomaly.cpp`（新增）,
   脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、

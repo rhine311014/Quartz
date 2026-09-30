@@ -66,3 +66,5 @@ endif()
 add_dependencies(quartz_tests quartz_tool_dlclassify)
 # 20260930 ZJH 深度学习异常检测（DlAnomaly）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_dlanomaly)
+# 20260930 ZJH 深度学习分割（DlSegment）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_dlsegment)

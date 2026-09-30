@@ -1652,6 +1652,10 @@
             <translation>Filled per cavity</translation>
         </message>
         <message>
+            <source>各类面积</source>
+            <translation>Class areas</translation>
+        </message>
+        <message>
             <source>合成清晰图</source>
             <translation>All-in-focus image</translation>
         </message>
@@ -2964,6 +2968,10 @@
             <translation>Minimum</translation>
         </message>
         <message>
+            <source>最小区域</source>
+            <translation>Min region</translation>
+        </message>
+        <message>
             <source>最小字符高</source>
             <translation>Min character height</translation>
         </message>
@@ -3396,6 +3404,10 @@
             <translation>Half-width of each sector along the edge, same meaning as in Fit Line. The perpendicular search half-length is taken from the ROI's short axis len2</translation>
         </message>
         <message>
+            <source>每个缺陷类的面积都不许超过它（一个上限管全部缺陷类，第 0 类是背景不计）。缺省 0 = 一个缺陷像素都不许有；允许小瑕疵就调大，同时配合「最小区域」滤碎点</source>
+            <translation>No defect class may cover a larger area than this (one limit for all defect classes; class 0 is the background and does not count). Default 0 = not a single defect pixel is allowed; raise it to tolerate small flaws, together with "Min region" to filter out specks</translation>
+        </message>
+        <message>
             <source>每个都在限内</source>
             <translation>All within limits</translation>
         </message>
@@ -3410,6 +3422,10 @@
         <message>
             <source>比值（左÷右）</source>
             <translation>Ratio (left ÷ right)</translation>
+        </message>
+        <message>
+            <source>比它小的连通块不计（碎点、噪声），按原图像素算。模型输入比原图小时，模型上的一个像素在原图上就是一小块，碎点起步就有好几个像素</source>
+            <translation>Connected blobs smaller than this are ignored (specks, noise), measured in original-image pixels. When the model input is smaller than the image, one model pixel covers a small patch of the image, so even a speck is several pixels</translation>
         </message>
         <message>
             <source>比对</source>
@@ -3490,6 +3506,10 @@
         <message>
             <source>深度图</source>
             <translation>Depth map</translation>
+        </message>
+        <message>
+            <source>深度学习分割</source>
+            <translation>DL Segmentation</translation>
         </message>
         <message>
             <source>深度学习分类</source>
@@ -4216,12 +4236,28 @@
             <translation>Max defect count</translation>
         </message>
         <message>
+            <source>缺陷块数</source>
+            <translation>Defect blobs</translation>
+        </message>
+        <message>
             <source>缺陷容差</source>
             <translation>Defect tolerance</translation>
         </message>
         <message>
             <source>缺陷总长</source>
             <translation>Total defect length</translation>
+        </message>
+        <message>
+            <source>缺陷总面积</source>
+            <translation>Total defect area</translation>
+        </message>
+        <message>
+            <source>缺陷类</source>
+            <translation>Defect classes</translation>
+        </message>
+        <message>
+            <source>缺陷面积上限</source>
+            <translation>Max defect area</translation>
         </message>
         <message>
             <source>置信度</source>

@@ -70,3 +70,5 @@ add_subdirectory(43条件)
 add_subdirectory(44深度学习分类)
 # 20260930 ZJH 深度学习异常检测（DlAnomaly）：scripts/new_tool.ps1 生成
 add_subdirectory(45深度学习异常检测)
+# 20260930 ZJH 深度学习分割（DlSegment）：scripts/new_tool.ps1 生成
+add_subdirectory(46深度学习分割)

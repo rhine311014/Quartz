@@ -1243,6 +1243,13 @@
         </message>
     </context>
     <context>
+        <name>DlSegmentTool</name>
+        <message>
+            <source>缺陷 %1 块，%2 px2</source>
+            <translation>%1 defect blobs, %2 px2</translation>
+        </message>
+    </context>
+    <context>
         <name>EdgeImageParams</name>
         <message>
             <source>Canny 低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的边</source>
@@ -13961,6 +13968,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>异常</source>
             <translation>anomaly</translation>
+        </message>
+        <message>
+            <source>深度学习分割</source>
+            <translation>DL Segmentation</translation>
+        </message>
+        <message>
+            <source>模型逐像素判类别，量每类缺陷的面积：划伤、亮点各有多大</source>
+            <translation>The model classifies every pixel and measures the area of each defect class: how large the scratches and bright spots are</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>
