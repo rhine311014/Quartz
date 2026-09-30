@@ -130,14 +130,8 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     // 现场那些已经存在的 `<节点>.ref.png` 一张都不会失联。
     // 模板名来自用户输入，直接拼进路径不行：'/'、':'、'*' 这些在 Windows 上要么开出子目录、
     // 要么根本建不出文件。非字母数字与中日韩汉字一律换成 '_'，长度也截断（路径总长有上限）
-    const QString strTplPart = [this] {
-        if (m_strCurTemplate.isEmpty()) return QString();
-        QString strSafe;
-        for (const QChar& ch : m_strCurTemplate) {
-            strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
-        }
-        return QStringLiteral(".") + strSafe.left(40);
-    }();
+    // 20260930 ZJH 这段换算抽成 templateFilePart()：掩模 / 负区域文件名也要同一口径（见 onRegionFinish）
+    const QString strTplPart = templateFilePart();
     const QString strRelPath  = QStringLiteral("%1/%2/%3%4.ref.png").arg(strAssetPrefix, strStation, strNode, strTplPart);
     const QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
 
@@ -415,6 +409,19 @@ void NodeSetupController::commitRoi(const QString& strStation, const QString& st
     if (m_fnApplyRoi) m_fnApplyRoi(strStation, strNode, strKey, roi);
 }
 
+QString NodeSetupController::templateFilePart() const {
+    // 20260920 ZJH（原在 saveWorkingImageAsReference 里，20260930 抽出来给掩模 / 负区域共用）
+    // 单模板（空名）返回空串：文件名一个字都不变，现场已有的资产不失联
+    if (m_strCurTemplate.isEmpty()) return QString();
+    // 模板名来自用户输入，直接拼进路径不行：'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
+    // 非字母数字（中日韩汉字算字母）与 '-'、'_' 以外的一律换成 '_'，长度截到 40（路径总长有上限）
+    QString strSafe;   // 能进文件名的模板名
+    for (const QChar& ch : m_strCurTemplate) {
+        strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
+    }
+    return QStringLiteral(".") + strSafe.left(40);   // 形如 ".模板2"，接在节点名后面
+}
+
 bool NodeSetupController::nodeHasReferenceImage(const QString& strStation, const QString& strNode) const {
     // 20260917 ZJH 按算子规格判，不按类型名硬编码：形状匹配 / 灰度匹配 / 形变匹配都声明了 refImage，将来再加模板类算子也自动纳入
     const vision::StationDef* pStation = m_solution.station(strStation);
@@ -665,7 +672,9 @@ void NodeSetupController::onRegionFinish() {
 
     // 20260922 ZJH 配方层 P2：同上，掩模与负区域也跟着当前配方走
     const QString strAssetPrefix = vision::assetPrefixOf(m_solution);
-    const QString strRel = QStringLiteral("%1/%2/%3%4").arg(strAssetPrefix, strStation, strNode, RegionEditSession::fileSuffix(kind));
+    // 20260930 ZJH 文件名带上当前模板名（templateFilePart，单模板为空串 = 逐字老名字）。原来不带：多模板时两份模板的
+    // 掩模写进同一个 `<节点>.mask.hobj`，改第二份把第一份的文件盖掉，第一份在清单里仍指着它，下一轮按别人的掩模建模
+    const QString strRel = QStringLiteral("%1/%2/%3%4%5").arg(strAssetPrefix, strStation, strNode, templateFilePart(), RegionEditSession::fileSuffix(kind));
     const QString strFull = foundation::Paths::recipes() + QLatin1Char('/') + strRel;
     QString strErr;
     QStringList lstFixes;   // 20260908 ZJH 与 trainCurrentNode/bumpTrainRequest 同款：setParam 第 7 参是 QStringList*，传局部变量的地址，不传 nullptr

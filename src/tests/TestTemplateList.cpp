@@ -310,3 +310,86 @@ TEST_CASE("TemplateList 09-25: 模型区按数值比——805 与 805.0 是同�
     CHECK(flatOwnerIndex({sameRefDiffRoi, a}, flat) == 1);   // 全等的那一份优先于只有参考图相同的那一份
 }
 
+// ============================================================================
+// 20260930 ZJH 主界面就地改模板（用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」）
+// 主界面不开窗口就训练 / 改掩模 / 框模型区；多模板时要先认出改的是哪一份、改完镜像回清单
+// ============================================================================
+
+TEST_CASE("TemplateList 09-30: 主界面改模板前先认目标——单模板 / 认得出 / 认不出 / 清单坏了") {
+    // 单模板（templates 空串）：平键就是算子读的那份，直接改、不镜像
+    const InlineTemplateTarget single = inlineTemplateTarget(QString(), mk(QString(), QStringLiteral("a/1.png")));
+    CHECK_FALSE(single.bMulti);
+    CHECK(single.nIndex == -1);
+    CHECK(single.strName.isEmpty());
+    CHECK(single.strWhyNot.isEmpty());
+    // 只有空白也算单模板（与 parseTemplates 同口径）
+    CHECK_FALSE(inlineTemplateTarget(QStringLiteral("  "), mk(QString(), QString())).bMulti);
+
+    const QVector<TemplateItem> vec{mk(QStringLiteral("模板"), QStringLiteral("assets/工位1/轮廓匹配.ref.png"), 1, 2, 3, 4),
+                                    mk(QStringLiteral("模板2"), QStringLiteral("assets/工位1/轮廓匹配.模板2.ref.png"), 5, 6, 7, 8)};
+    const QString strJson = serializeTemplates(vec);   // 多模板清单原文
+
+    // 平键就是第二份：认出下标与名字（名字要拿去给参考图 / 掩模文件起名）
+    const InlineTemplateTarget hit = inlineTemplateTarget(strJson, mk(QString(), QStringLiteral("assets/工位1/轮廓匹配.模板2.ref.png"), 5, 6, 7, 8));
+    CHECK(hit.bMulti);
+    CHECK(hit.nIndex == 1);
+    CHECK(hit.strName == QStringLiteral("模板2"));
+    CHECK(hit.strWhyNot.isEmpty());
+
+    // 模型区在属性表里改过：按参考图仍认得出
+    const InlineTemplateTarget byRef = inlineTemplateTarget(strJson, mk(QString(), QStringLiteral("assets/工位1/轮廓匹配.ref.png"), 90, 90, 99, 99));
+    CHECK(byRef.nIndex == 0);
+    CHECK(byRef.strName == QStringLiteral("模板"));
+    CHECK(byRef.strWhyNot.isEmpty());
+
+    // 认不出：不猜，给原因（猜错就把这份的改动写进别的模板）
+    const InlineTemplateTarget miss = inlineTemplateTarget(strJson, mk(QString(), QStringLiteral("a/9.png"), 1, 2, 3, 4));
+    CHECK(miss.bMulti);
+    CHECK(miss.nIndex == -1);
+    CHECK_FALSE(miss.strWhyNot.isEmpty());
+
+    // 清单是坏 JSON：**不能**当成单模板（那样会往平键里写、算子却拒收整个清单），同样给原因
+    const InlineTemplateTarget bad = inlineTemplateTarget(QStringLiteral("[{\"name\":"), mk(QString(), QStringLiteral("a/1.png")));
+    CHECK(bad.bMulti);
+    CHECK(bad.nIndex == -1);
+    CHECK_FALSE(bad.strWhyNot.isEmpty());
+}
+
+TEST_CASE("TemplateList 09-30: 主界面改完镜像回清单——只改那一份，没变不写") {
+    QVector<TemplateItem> vec{mk(QStringLiteral("模板"), QStringLiteral("a/1.png"), 1, 2, 3, 4),
+                              mk(QStringLiteral("模板2"), QStringLiteral("a/2.png"), 5, 6, 7, 8)};
+    vec[0].bOn = false;                                // 第一份停用：镜像不能把勾选改掉
+    const QString strJson = serializeTemplates(vec);   // 清单原文
+
+    // 训练换了参考图、框了新模型区、画了掩模：只落到第二份，名字与勾选不动
+    TemplateItem flat = mk(QString(), QStringLiteral("a/2.新.png"), 50, 60, 70, 80);
+    flat.strMaskFile = QStringLiteral("a/形状匹配.模板2.mask.hobj");
+    QString strNew;   // 镜像后的新原文
+    REQUIRE(mirrorFlatJson(strJson, 1, flat, &strNew));
+    const QVector<TemplateItem> vecNew = parseTemplates(strNew);
+    REQUIRE(vecNew.size() == 2);
+    CHECK(serializeTemplates({vecNew[0]}) == serializeTemplates({vec[0]}));   // 第一份逐字不变（含停用）
+    CHECK(vecNew[1].strName == QStringLiteral("模板2"));
+    CHECK(vecNew[1].bOn);
+    CHECK(vecNew[1].strRefImage == QStringLiteral("a/2.新.png"));
+    CHECK(vecNew[1].roiModel.value(QStringLiteral("r1")).toDouble() == 50);
+    CHECK(vecNew[1].strMaskFile == QStringLiteral("a/形状匹配.模板2.mask.hobj"));
+
+    // 平键与那一份一样：没变，不写（否则每次都置脏、触发一次重训判定）
+    QString strSame = QStringLiteral("未动");
+    CHECK_FALSE(mirrorFlatJson(strJson, 1, mk(QString(), QStringLiteral("a/2.png"), 5, 6, 7, 8), &strSame));
+    // 手敲的 JSON（键序、空白与本层写法不同）内容相同也算没变
+    const QString strHand = QStringLiteral(
+        "[ {\"on\": false, \"name\": \"模板\", \"refImage\": \"a/1.png\", \"modelRoi\": {\"c1\": 2, \"r1\": 1, \"c2\": 4, \"r2\": 3}},\n"
+        "  {\"name\": \"模板2\", \"refImage\": \"a/2.png\", \"modelRoi\": {\"r1\": 5, \"c1\": 6, \"r2\": 7, \"c2\": 8}} ]");
+    CHECK_FALSE(mirrorFlatJson(strHand, 1, mk(QString(), QStringLiteral("a/2.png"), 5, 6, 7, 8), &strSame));
+    // 手敲的 JSON 真有改动时照样写出规范化的新串
+    CHECK(mirrorFlatJson(strHand, 1, flat, &strNew));
+
+    // 下标越界 / 原文坏了 / 单模板：不写
+    CHECK_FALSE(mirrorFlatJson(strJson, 2, flat, &strNew));
+    CHECK_FALSE(mirrorFlatJson(strJson, -1, flat, &strNew));
+    CHECK_FALSE(mirrorFlatJson(QStringLiteral("[{"), 0, flat, &strNew));
+    CHECK_FALSE(mirrorFlatJson(QString(), 0, flat, &strNew));   // 单模板没有清单可镜像
+}
+

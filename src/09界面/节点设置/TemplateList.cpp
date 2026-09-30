@@ -227,4 +227,45 @@ QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const T
     return vec;
 }
 
+InlineTemplateTarget inlineTemplateTarget(const QString& strTemplatesJson, const TemplateItem& flat) {
+    InlineTemplateTarget target;   // 缺省 = 单模板：平键就是算子读的那份
+    // 20260930 ZJH 空白与空串都是单模板（与 parseTemplates 同一口径）
+    if (strTemplatesJson.trimmed().isEmpty()) return target;
+    // 20260930 ZJH 有内容就是多模板——**哪怕解析不了**。坏 JSON 当成单模板会让主界面往平键里写，
+    // 而算子那边照样拿这串坏清单去校验、整个节点起不来，用户看到的是「我改了、它还是坏的」
+    target.bMulti = true;
+    QString strErr;   // 解析失败的原因（带位置）
+    const QVector<TemplateItem> vecItems = parseTemplates(strTemplatesJson, &strErr);
+    if (vecItems.isEmpty()) {
+        target.strWhyNot = strErr.isEmpty()
+            ? QCoreApplication::translate("quartz::ui::TemplateList", "模板列表是空的，请在「模板设置」里整理")
+            : QCoreApplication::translate("quartz::ui::TemplateList", "%1；请在「模板设置」里修好模板列表").arg(strErr);
+        return target;
+    }
+    // 20260930 ZJH 认的规则与窗口开窗时同一个（先四字段全等、再按参考图）。认不出**不猜**：
+    // 猜成别的那一份，改动就写进了别人的模板，比拒绝糟得多
+    target.nIndex = flatOwnerIndex(vecItems, flat);
+    if (target.nIndex < 0) {
+        target.strWhyNot = QCoreApplication::translate("quartz::ui::TemplateList",
+                                                       "这个节点挂了 %1 份模板，认不出现在改的是哪一份——先在「模板设置」里选中要改的那份")
+                               .arg(vecItems.size());
+        return target;
+    }
+    target.strName = vecItems.at(target.nIndex).strName;   // 参考图 / 掩模文件名要带它
+    return target;
+}
+
+bool mirrorFlatJson(const QString& strOldJson, int nIndex, const TemplateItem& flat, QString* pNewJson) {
+    QString strErr;   // 解析失败的原因（这里只用来判断，不报：认目标那一步已经报过）
+    const QVector<TemplateItem> vecOld = parseTemplates(strOldJson, &strErr);
+    // 20260930 ZJH 单模板（空表）/ 解析不了 / 下标越界：一律不写。越界在 mirrorFlatInto 里也会原样返回，
+    // 这里先挡住是为了语义清楚——返回假 = 调用方什么都不做
+    if (vecOld.isEmpty() || !strErr.isEmpty() || nIndex < 0 || nIndex >= vecOld.size()) return false;
+    const QString strOldNorm = serializeTemplates(vecOld);                               // 原文规范化（手敲的 JSON 键序 / 空白不同）
+    const QString strNew = serializeTemplates(mirrorFlatInto(vecOld, nIndex, flat));   // 镜像后的规范写法
+    if (strNew == strOldNorm) return false;   // 内容没变：不写，免得白白置脏、触发一次重训判定
+    if (pNewJson) *pNewJson = strNew;
+    return true;   // 清单确实变了，*pNewJson 是要写的新串
+}
+
 }   // namespace quartz::ui
