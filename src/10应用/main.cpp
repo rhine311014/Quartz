@@ -1151,6 +1151,21 @@ int main(int argc, char* argv[]) {
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：左栏没有节点「%1」").arg(strDevActivate));
             });
         }
+        // 20260930 ZJH F1：QUARTZ_DEV_RUNONLY=<节点>[*次数] → 开机 9 s 起每 3 s 对这个节点「只跑这一个」一次（缺省 8 次）。
+        // 复现用户 09-30「一直运行图像会变小 / 界面会变化」：单节点运行会在编辑区顶栏挂一句很长的提示（「已跑到「X」：…（只跑了这一个…）」），
+        // 5 秒后又清空——版面宽度就这样来回变。私有槽按名字调，与点节点卡片上的 ▶ 走同一个函数，不为夹具另开公开入口
+        const QString strDevRunOnly = qEnvironmentVariable("QUARTZ_DEV_RUNONLY");
+        if (!strDevRunOnly.isEmpty()) {
+            const QStringList lstParts = strDevRunOnly.split(QLatin1Char('*'));   // 「节点*次数」
+            const QString strNode = lstParts.value(0);
+            const int nTimes = lstParts.size() > 1 ? qBound(1, lstParts.value(1).toInt(), 50) : 8;   // 次数夹在 1..50
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_RUNONLY：Debug 夹具对「%1」单节点运行 %2 次").arg(strNode).arg(nTimes));
+            for (int i = 0; i < nTimes; ++i) {
+                QTimer::singleShot(9000 + i * 3000, &editor, [&editor, strNode] {
+                    QMetaObject::invokeMethod(&editor, "onRunOnlyNode", Q_ARG(QString, strNode));
+                });
+            }
+        }
     }
 #endif
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——

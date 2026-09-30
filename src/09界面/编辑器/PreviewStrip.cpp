@@ -29,7 +29,9 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     auto* pTopLayout = new QHBoxLayout();
     pTopLayout->setContentsMargins(0, 0, 0, 0);
 
-    m_pTitle = new QLabel(this);
+    // 20260930 ZJH 改用会让路的 ElidedChip（用户 09-30「运行图像 UI 界面会变化」）：标题每轮都变（「预览 · 节点 · 输出：xxx（不画叠加）」），
+    // 普通 QLabel 的最小宽度就是整句话宽，调机态里它会把中央列撑宽、左右两栏变窄；而中央列一变宽窄，图就跟着重算视野
+    m_pTitle = new ElidedChip(this);
     // 20260907 ZJH 终审 m5：标题文字里带工位名与节点名，两者都来自方案配置、不完全可控，理由与下面 m_pSummary
     // 那句摘要标签的既有防御逐字相同——防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML 标签，
     // 轻则名字被吞掉一段，重则把配方里的一串文本当富文本渲染
@@ -253,7 +255,7 @@ void PreviewStrip::refreshTitle() {
         else if (view == ImageView::Output && m_pOutputBox->count() > 0)
             strTitle += tr(" · 输出：%1（不画叠加）").arg(m_pOutputBox->currentText());
     }
-    m_pTitle->setText(strTitle);
+    m_pTitle->setChipText(strTitle);   // 20260930 ZJH 走 ElidedChip：放不下就省略，全文进悬停提示
 }
 
 // 20260925 ZJH B5：只摆选项。选中项保持原样——宿主紧接着 setImageView 定（它知道用户想看哪张、这一轮有没有）

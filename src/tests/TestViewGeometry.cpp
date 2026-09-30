@@ -165,6 +165,46 @@ TEST_CASE("ViewGeometry: resizeRect 保缩放与中心、按新宽高比重算�
     CHECK(same.dRow1 == z.dRow1); CHECK(same.dCol2 == z.dCol2);
 }
 
+// 20260930 ZJH 用户 09-30 实测：「一直运行图像会变小」——5472 宽的图从 608 px 缩到 304 px（= 1/9 档 → 1/18 档）。
+// 根因在控件 resize：运行时顶栏提示忽长忽短，中央列宽度跟着来回变，每变窄一点倍率就掉一档、变宽又回不去（棘轮）。
+// 这里按真实的三种缩放比把宽度来回拉 24 次（高不变），每一步都必须还在开头那一档上，视野中心也不许跑
+TEST_CASE("视图几何 09-30: 窗口宽度来回变，缩放档位不许一档一档往下掉") {
+    for (const double dDpr : {1.5, 1.0, 1.25}) {
+        INFO("dpr = " << dDpr);
+        const auto dev = [dDpr](int n) { return qRound(n * dDpr); };   // 物理像素，同 HalconView::deviceExtent
+        const int nH = 495;    // 调机态中央上半图像区的逻辑高（用户截图量得）
+        int nW = 1130;         // 起始逻辑宽
+        // 起点与 HalconView::fitToWindow 一致：按逻辑尺寸适配，再按物理尺寸吸附到档位
+        ViewRect part = snapRect(fitRect(5472, 3648, nW, nH), dev(nW), dev(nH));
+        const ViewRect start = part;                                     // 起点：宽度回到 1130 时必须精确回到这里
+        const double dZoom0 = zoomOf(part, dev(nW));                    // 开头那一档
+        const double dCenterRow0 = (part.dRow1 + part.dRow2) / 2.0;     // 开头的视野中心
+        const double dCenterCol0 = (part.dCol1 + part.dCol2) / 2.0;
+        const int arrW[] = {1120, 1130, 1131, 1132, 1125, 1140, 1116, 1130};   // 变窄 / 变宽 / 奇偶交替都要有，最后回到 1130
+        for (int nRound = 0; nRound < 3; ++nRound) {
+            for (const int nNewW : arrW) {
+                part = resizeSnapped(part, nW, nH, nNewW, nH, dDpr);
+                nW = nNewW;
+                INFO("round " << nRound << " width " << nW);
+                REQUIRE(zoomOf(part, dev(nW)) == doctest::Approx(dZoom0));   // 每一步都还在原档位
+                // 中心只允许差「视图正中取整」那一点：不超过一个屏幕像素（换成图像像素）再加一个图像像素的含端点口径差
+                CHECK(std::abs((part.dRow1 + part.dRow2) / 2.0 - dCenterRow0) <= 1.0 / dZoom0 + 1.0);
+                CHECK(std::abs((part.dCol1 + part.dCol2) / 2.0 - dCenterCol0) <= 1.0 / dZoom0 + 1.0);
+            }
+            // 每一轮都以 1130 收尾：矩形必须精确回到起点——误差不许在轮与轮之间累积
+            CHECK(part.dCol1 == doctest::Approx(start.dCol1));
+            CHECK(part.dCol2 == doctest::Approx(start.dCol2));
+            CHECK(part.dRow1 == doctest::Approx(start.dRow1));
+            CHECK(part.dRow2 == doctest::Approx(start.dRow2));
+        }
+    }
+    // 旧尺寸非法（首次 resize 的 oldSize 为 -1）：不崩，按新尺寸给出一个有效矩形
+    const ViewRect fit = snapRect(fitRect(640, 480, 800, 400), 800, 400);
+    const ViewRect first = resizeSnapped(fit, -1, -1, 800, 400, 1.0);
+    CHECK(first.width() > 0.0);
+    CHECK(first.height() > 0.0);
+}
+
 // 20260914 ZJH M0-T5（叠加防护）：图元坐标里混进 NaN/Inf 时，两个视图都必须在画之前把它挡掉。
 //
 // 为什么值得单独设一道闸：算子把「量不出来」写成 NaN 是本项目既定约定（abi::CheckItem::dValue 的缺值就是

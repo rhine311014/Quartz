@@ -97,7 +97,7 @@ private:
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
-    QLabel*      m_pTitle     = nullptr;
+    ElidedChip*  m_pTitle     = nullptr;   // 20260930 ZJH 标题行也改会让路的 chip：每轮都变的长标题不许撑宽调机态中央列
     QPushButton* m_pBtnAccept = nullptr;
     QPushButton* m_pBtnCancel = nullptr;
     HalconView*  m_pView      = nullptr;

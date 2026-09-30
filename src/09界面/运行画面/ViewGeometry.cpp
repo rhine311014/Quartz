@@ -169,6 +169,36 @@ ViewRect snapRect(const ViewRect& part, int nViewW, int nViewH) {
     const double dCenterCol = (part.dCol1 + part.dCol2) / 2.0;
     return rectAtZoom(dZoom, dCenterRow, dCenterCol, nViewW, nViewH);
 }
+
+// 20260930 ZJH 见头文件。
+// 旧算法（原先写在 HalconView::resizeEvent）是 resizeRect 按**逻辑**像素张开、再 snapRect 按**物理**像素重新定档，两处口径对不上：
+// resizeRect 拿跨度 width() 当像素数（没 +1），zoomOf 用 width()+1；再叠上 150% 下 qRound(逻辑 × 1.5) 的半像素取整。
+// 结果倍率被算成 n + 百万分之几，而 snapZoom 的 ceil 容差只有 1e-9——宽度一变窄就进位成 1/(n+1)，变宽又进不回去。
+// 调机态运行时顶栏提示忽长忽短，中央列宽度来回变，图就一档一档往下缩（用户 09-30 实测 1/9 → 1/18）。
+// 新算法不再「重新定档」：倍率直接从旧物理宽读回来——part 本来就是按那个物理宽由 rectAtZoom 摆出来的，读回来就是精确档位。
+// 位置也不再「按中心重新对齐」：rectAtZoom 每次把起点四舍五入到格子（还带半个图像像素的偏置），宽度来回拉 24 次中心就漂出去 6–9 个屏幕像素。
+// 改成以「视图正中那一列 / 一行屏幕像素」对应的图像位置为锚点：它在格子上、跨 resize 不变，新起点 = 锚点 − 新尺寸一半（取整到屏幕像素）× 每屏幕像素的图像像素数。
+// 于是起点永远在格子上（像素块均匀），宽度回到原值时矩形精确回到原样，误差不累积
+ViewRect resizeSnapped(const ViewRect& part, int nOldW, int nOldH, int nNewW, int nNewH, double dDpr) {
+    const int nNewDevW = qRound(nNewW * dDpr);   // 新的物理宽（同 HalconView::deviceExtent 的取整）
+    const int nNewDevH = qRound(nNewH * dDpr);   // 新的物理高
+    if (nNewDevW <= 0 || nNewDevH <= 0) return part;   // 新尺寸非法：什么都不动，等下一次有效尺寸
+    // 旧尺寸非法（首次 resize 的 oldSize 为 -1）：无从读回旧倍率，按新尺寸就地吸附一次（与旧算法在这一支的结果相同）
+    if (nOldW <= 0 || nOldH <= 0) return snapRect(part, nNewDevW, nNewDevH);
+    const int nOldDevW = qRound(nOldW * dDpr);                    // 这个矩形当初是按这个物理宽摆的
+    const int nOldDevH = qRound(nOldH * dDpr);                    // 与物理高
+    const double dZoom = snapZoom(zoomOf(part, nOldDevW));        // 读回档位（精确值，snapZoom 只是兜住历史状态里的非档位倍率）
+    const double dStep = 1.0 / dZoom;                             // 每个屏幕像素对应的图像像素数
+    // 锚点：旧视图第 floor(宽/2) 列、第 floor(高/2) 行屏幕像素的首像素中心（起点在格子上 + 整数个格 → 仍在格子上）
+    const double dAnchorCol = part.dCol1 + dStep * std::floor(nOldDevW / 2.0);
+    const double dAnchorRow = part.dRow1 + dStep * std::floor(nOldDevH / 2.0);
+    ViewRect r;
+    r.dCol1 = dAnchorCol - dStep * std::floor(nNewDevW / 2.0);    // 新视图的同一列屏幕像素仍对着锚点
+    r.dRow1 = dAnchorRow - dStep * std::floor(nNewDevH / 2.0);
+    r.dCol2 = r.dCol1 + nNewDevW * dStep - 1.0;                   // 含端点：width() + 1 == 物理宽 × 步长 → zoomOf 读出的正是 dZoom
+    r.dRow2 = r.dRow1 + nNewDevH * dStep - 1.0;
+    return r;
+}
 // ---------------------------------------------------------------------------
 
 // 20260913 ZJH H1 P2：语义色 → QColor。与上面 overlayColorName 同一份令牌、同一套语义，只是给 QPainter 用

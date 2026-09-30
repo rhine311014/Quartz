@@ -617,10 +617,12 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                 // 它会走 SetPart 分支，不会重新触发 fitToWindow()
                 // 20260908 ZJH 用户实测：拖预览分割条后图像被拉伸成椭圆。set_part 不保宽高比，旧矩形原样喂给新尺寸的窗口就会变形；
                 // 用 resizeRect 保住缩放级别与中心、按新控件宽高比重算（旧尺寸取事件里的 oldSize，逻辑像素与新尺寸同基准）
-                m_part = resizeRect(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height());
                 // 20260921 ZJH resizeRect 保住倍率、只换视野范围，所以这里**不重新吸附倍率**，
                 // 只把范围起点重新贴回 1/倍率 的格子——否则窗口每动一下，像素块边界就偏离整数屏幕像素一点点
-                { const QSize szDevNew = deviceExtent(); m_part = snapRect(m_part, szDevNew.width(), szDevNew.height()); }
+                // 20260930 ZJH 订正上一句：原写法 resizeRect(逻辑像素) → snapRect(物理像素) 其实**会**重新定档，而且两边口径差一点点，
+                // 宽度一变窄就掉一档、变宽回不去——用户 09-30 实测「一直运行图像会变小」（1/9 → 1/18）。
+                // 改走 resizeSnapped：倍率按旧物理宽读回、同档位同中心按新物理尺寸重建（推导与用例见 ViewGeometry.cpp / TestViewGeometry.cpp）
+                m_part = resizeSnapped(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height(), devicePixelRatioF());
                 redraw();
             } else if (m_nImgW > 0 && m_nImgH > 0) {
                 // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）

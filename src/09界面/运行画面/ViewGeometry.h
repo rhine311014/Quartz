@@ -80,6 +80,13 @@ ViewRect rectAtZoom(double dZoom, double dCenterRow, double dCenterCol, int nVie
 // 20260921 ZJH 把一个现成的矩形规整到档位：中心不动，倍率取 snapZoom(当前倍率)，起点重新对齐。
 // 用在「尺寸变化 / 平移之后」——那两处不改倍率，只需要把起点重新贴回格子
 ViewRect snapRect(const ViewRect& part, int nViewW, int nViewH);
+
+// 20260930 ZJH 控件尺寸变化后 HalconView 的新可视矩形（原先直接写在 HalconView::resizeEvent 里，抽出来才钉得住）。
+// 入参是**逻辑**像素的旧/新尺寸与设备像素比（物理像素 = qRound(逻辑 × dDpr)，同 HalconView::deviceExtent）。
+// 要守的事：倍率档位与视野中心不变，只按新尺寸张开 / 收拢视野——窗口宽度来回变多少次，图都不许一档一档变小
+// （用户 09-30 实测：一直运行，5472 宽的图从 608 px 缩到 304 px）。
+// 旧尺寸非法（首次 resize 的 oldSize 为 -1）时按新尺寸就地吸附一次，交给调用方
+ViewRect resizeSnapped(const ViewRect& part, int nOldW, int nOldH, int nNewW, int nNewH, double dDpr);
 // ---------------------------------------------------------------------------
 
 // 20260904 ZJH 语义色 → HALCON 颜色名：算子只说「合格/不合格/参考」，配色归界面（设计 §2.3）。
