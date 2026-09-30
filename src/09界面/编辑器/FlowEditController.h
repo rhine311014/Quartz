@@ -136,19 +136,21 @@ public:
     // 必然分叉；而让它原地退化成"不显示自己的控制器"，那 600 行逻辑与 31 条接线**一行都不用动**。
     //
     // 调用方（RunWindow）把这几个部件摆进自己的 12×8 网格（用户 09-22 选定的 B 布局：
-    // 画布在上、底带 = 流程清单 + 预览）。摆进去会 reparent 一次——**只此一次，在启动期**，
+    // 画布在上、底带 = 流程清单 + 预览；20260930 ZJH 用户 09-30 改版：图像在上、画布在下，
+    // 流程清单进右栏页签，见 setPanelsDetached）。摆进去会 reparent 一次——**只此一次，在启动期**，
     // 之后 applyPanels 换态只做 removeWidget + hide，不再动父子关系（设计 §3.4 要守的就是这条）。
     //
     // 交出去之后本窗口**不再 show 自己**，但仍然是这些部件的逻辑主人：
     // 信号照接、草稿照管、应用/试跑/保存照走。它从"一个窗口"变成"一个不露面的控制器"。
+    // 20260930 ZJH 流程清单不再单独交出（原 flowListWidget() 已删）：它随 propsWidget() 那个页签容器一起走
     QWidget* toolBoxWidget()  const;
     QWidget* canvasWidget()   const;
-    QWidget* flowListWidget() const;
     QWidget* previewWidget()  const;
     QWidget* propsWidget()    const;
     QWidget* toolBarWidget()  const;
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
+    // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
     void setPanelsDetached(bool bDetached);
     // 20260922 ZJH 把画布缩放到刚好看全整条流程。编辑器自己把这件事绑在 F 键与工具栏「适配」上
     // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次
@@ -190,6 +192,11 @@ signals:
     // 直接把 FlowCanvas 的信号暴露给宿主也行，但那会让宿主认识 FlowCanvas 这个类型；
     // 本控制器已经是那些部件的唯一主人，转发一层更干净
     void selectedNodeChanged(const QString& strNode);
+    // 20260930 ZJH 调机界面改版（P1b）：用户在顶栏工位下拉里**真换过去了**（草稿三选一放行、装载完成）之后发。
+    // 宿主（运行画面）据此把左栏的判定块、五步导航跟到同一个工位——改版后判定块就摆在画布左上方，
+    // 两边说的不是同一个工位会直接误导人。**只在用户换的那条路发**：宿主自己调 openStation、换型强制重载都不发，
+    // 否则宿主喊一声、这里回一声，会绕着圈再同步一遍
+    void stationSwitched(const QString& strStation);
 
 
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
@@ -301,7 +308,8 @@ private:
 
     EditorToolBar* m_pToolBar  = nullptr;
     ToolBox*       m_pToolBox  = nullptr;
-    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）
+    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」
+    QSplitter*     m_pLeftSplit = nullptr;  // 20260930 ZJH 独立窗口版面的左栏 { 工具箱 | 流程清单 }；留成员是为了 setPanelsDetached(false) 能把清单放回来
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
     FlowCanvas*    m_pCanvas   = nullptr;
     PreviewStrip*  m_pPreview  = nullptr;
@@ -372,6 +380,7 @@ private:
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面
     NodeImageViews currentImageViews() const;   // 选中节点这一轮能切到哪几张（按试跑用的那份合并流程算）
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
+    // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached
     QTabWidget*      m_pPropsTabs = nullptr;
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页

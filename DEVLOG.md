@@ -2,6 +2,41 @@
 
 ## [2026-09-30]
 
+### 17:52 - 用户确认合并 PR #13
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 17:47「推送并开 PR」→ 推 `ui-layout-v2`、开 PR #13（调机界面改版 P1 `a1b65d0` + P2 `58c2c13`）；17:51「合并」。
+  合并前远端 main 仍是 `2eb1fa2`、本分支落后 0，可直接合；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
+### 16:46 - 调机界面改版 P2（生产态直接改模板）
+- **修改文件**: `src/09界面/运行画面/TopBar.cpp`, `src/09界面/运行画面/TopBar.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`,
+  `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/系统页/FirstRunGuide.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30「后期在运行生产界面要能直接改模板」（09-08 的原始要求也是「模板在独立窗口做且生产可改」，09-14 M1-T1 把入口收进了调机闸）。
+  「模板设置」移出 `setEditEntriesVisible`，两态都在；入口统一成 `RunWindow::requestNodeSetup`（顶栏按钮 + 生产态左栏节点行激活 `RailBar::nodeActivated`），
+  **不过** `guardSetupOnly`、只过「改参数」权限门，生产态开窗记审计「生产态打开模板设置」；换态时按新态的当前节点重算按钮可用性。
+  其余调机入口（编辑流程 / 界面 / 标定 / 设备 / 配方管理）不变。首次运行引导两句文案订正（「编辑流程」按钮早已收掉；补生产态双击节点改模板）。
+  Debug 夹具加 `QUARTZ_DEV_ACTIVATE_NODE=<节点>`（选中 + itemActivated，与双击同一条路）。
+  实机：grid_demo 生产态——工程师激活「形状匹配」→ 开出「节点设置 · 工位1 · 形状匹配」、审计记「生产态打开模板设置 → 工位1/形状匹配」；
+  操作员同样操作 → 只弹「登录」框、不开窗、不记审计；配方文件未被改动
+- **关联功能**: 运行画面 / 节点设置窗口 / 权限
+
+### 16:34 - 调机界面改版 P1（版面 + 工位对齐）
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/FlowEditController.h`,
+  `src/09界面/设置导航/SetupNavigator.cpp`, `src/09界面/编辑器/PreviewStrip.h`, `resources/i18n/quartz_en.ts`, `scripts/shot_setup.ps1`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 给效果图「改成我说的这样，旧的看你要不要保留」，方案页确认「可以」（分支 `ui-layout-v2`，从 origin/main 新开）。
+  P1a 版面：调机态左栏 判定块（0–1 行）/ 五步（2–4 行）/ 工具目录（5–7 行）；中央 编辑器顶栏 / 图像（预览条，1–4 行）/ 节点画布（5–7 行）；
+  右栏属性页签通高，②④ 步换成该步面板同样通高。底带拆掉：流程清单进右栏页签第三页「流程」（编辑器 `setPanelsDetached` 自己装，`flowListWidget()` 删掉，
+  运行画面的摆放名单也去掉它——对页签里的页 hide() 会让那一页变空白）；预览条从底带右 4 列挪成中央大图（只换格子，原生 HALCON 窗口不换父）。
+  行数分配收成常量 + static_assert；五步导航固定宽 168 改最小宽，撑满左栏。
+  P1b 工位对齐（原有缺陷）：编辑区顶栏换工位不回写左栏，判定块 / 五步 / 顶栏工位 chip 仍认旧工位——编辑器真换过去后发 `stationSwitched`，
+  运行画面先记 `m_strFlowStation` 再程序化选中左栏、走 `onStationSelected`，并刷五步、适配一次画布。
+  RED/GREEN：grid_demo（4 工位）+ 夹具 `QUARTZ_DEV_PICK=工位2`，修前顶栏停在「工位1 · 连续」，修后跟成「工位2 · 连续」。
+  顺带：`shot_setup.ps1` 仍在用 `New-Item -Force` 建注册表键（对已存在的键会抹掉用户全部设置值），改成从根往下「不存在才建」；PreviewStrip.h 一句过时注释订正
+- **关联功能**: 调机界面 / 流程编辑区 / 截图夹具
+
 ### 13:01 - 用户确认合并 PR #12
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

@@ -196,6 +196,15 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
         m_strNode = pItem->data(Qt::UserRole).toString();
         emit nodeSelected(m_strStation, m_strNode);
     });
+
+    // 20260930 ZJH P2：激活节点行（Windows 上是双击或回车）→ 喊一声"要改这个节点"。锁定期间（ROI 编辑锁）同样拒绝，
+    // 与上面换节点那条同一个理由；名字取行里存的原始名（不含圆点 / 状态装饰），与 nodeSelected 同口径
+    connect(m_pNodes, &QListWidget::itemActivated, this, [this](QListWidgetItem* pItem) {
+        if (!pItem || m_bSelectionLocked) return;
+        const QString strNode = pItem->data(Qt::UserRole).toString();   // 这一行的节点名
+        if (strNode.isEmpty()) return;   // 没有名字的行（理论上不存在）：不当成一次激活
+        emit nodeActivated(m_strStation, strNode);
+    });
 }
 
 void RailBar::setStations(const QStringList& lstStations) {

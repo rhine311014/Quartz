@@ -46,6 +46,8 @@
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
 #include <QComboBox>       // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK 选下拉项
+#include <QListWidget>     // 20260930 ZJH P2：QUARTZ_DEV_ACTIVATE_NODE 激活左栏节点行
+#include "RailBar.h"       // 20260930 ZJH 同上：按类型找到左栏工位/节点栏
 #include "Paths.h"
 #include "PluginHost.h"
 #include "RunWindow.h"
@@ -1124,6 +1126,29 @@ int main(int argc, char* argv[]) {
                     pNav->selectStep(step);
                     emit pNav->stepChanged(step);
                 }
+            });
+        }
+        // 20260930 ZJH 调机界面改版 P2：QUARTZ_DEV_ACTIVATE_NODE=<节点> → 开机 11 s 后在左栏工位/节点栏里选中这个节点并「激活」它
+        // （等于用户在生产画面左栏双击那一行）。走的是与双击同一条路：先 setCurrentRow（发 currentRowChanged → nodeSelected），
+        // 再发列表自己的 itemActivated（RailBar 接它发 nodeActivated → RunWindow::requestNodeSetup）。
+        // 截图夹具据此验证「生产态直接改模板」：工程师开得出模板设置窗口、操作员弹登录框、审计记下这次打开
+        const QString strDevActivate = qEnvironmentVariable("QUARTZ_DEV_ACTIVATE_NODE");
+        if (!strDevActivate.isEmpty()) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：Debug 夹具激活左栏节点「%1」").arg(strDevActivate));
+            QTimer::singleShot(11000, &window, [&window, strDevActivate] {
+                auto* pRail = window.findChild<quartz::ui::RailBar*>();   // 左栏工位/节点栏
+                if (!pRail) return;
+                // RailBar 里有两个列表（工位、节点）；按行里存的原始名找到节点那一行
+                for (QListWidget* pList : pRail->findChildren<QListWidget*>()) {
+                    for (int nRow = 0; nRow < pList->count(); ++nRow) {
+                        QListWidgetItem* pItem = pList->item(nRow);
+                        if (pItem->data(Qt::UserRole).toString() != strDevActivate) continue;
+                        pList->setCurrentRow(nRow);        // 第一下：选中（与用户单击同一条信号）
+                        emit pList->itemActivated(pItem);  // 第二下：激活（Windows 上双击 / 回车发的就是它）
+                        return;
+                    }
+                }
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：左栏没有节点「%1」").arg(strDevActivate));
             });
         }
     }

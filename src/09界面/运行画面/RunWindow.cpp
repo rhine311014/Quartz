@@ -257,6 +257,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 处在正确的初始态，不用等用户手动点一次工位才补上
     connect(m_pRail, &RailBar::stationSelected, this, &RunWindow::onStationSelected);
     connect(m_pRail, &RailBar::nodeSelected, this, &RunWindow::onNodeSelected);
+    // 20260930 ZJH P2：生产画面左栏双击节点（或选中后按回车）= 直接开这个节点的模板设置，与顶栏「模板设置」同一份实现
+    connect(m_pRail, &RailBar::nodeActivated, this, &RunWindow::requestNodeSetup);
     // 20260907 ZJH U1-a Task 4：RailBar::selectionRefused（ROI 编辑期间锁定选中态时发出）不再连接——
     // ROI 编辑链整体删除后，本类再也不会调 RailBar::setSelectionLocked(true)，这个信号在本类里已是死信号，
     // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
@@ -393,18 +395,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         if (!PermGuard::instance().require(Capability::EditDevice)) return;
         emit deviceRequested();
     });
-    connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
-        if (!guardSetupOnly(tr("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
-        if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20260915 ZJH M8-T1
-        const QString strNode = effectiveNode();
-        if (strNode.isEmpty()) {
-            m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
-                                    ? tr("先在画布上点一个节点，再点「模板设置」")
-                                    : tr("先在左栏点一个节点，再点「模板设置」"), 3000);
-            return;
-        }
-        emit nodeSetupRequested(effectiveStation(), strNode);
-    });
+    // 20260930 ZJH P2：两态共用一份实现（requestNodeSetup），原先这里第一句是 guardSetupOnly——生产态已放开，见那里
+    connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] { requestNodeSetup(effectiveStation(), effectiveNode()); });
 
     // 20260907 ZJH T5 终审 I3：顶栏运行态 chip 的常规刷新点只有两处——setRunControl 注入时刷一次、onFlushed
     // 每条记录到达时顺手刷一次（onFlushed 末尾那句）。装配器自行停机（比如某工位反复异常触发看门狗后自我停机，不经过
@@ -907,13 +899,13 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
 
     m_pFlowToolBox = pEditor->toolBoxWidget();
     m_pFlowCanvas  = pEditor->canvasWidget();
-    m_pFlowList    = pEditor->flowListWidget();
+    // 20260930 ZJH 流程清单不再单独接管：下面 setPanelsDetached(true) 时编辑器自己把它装进 m_pFlowProps 页签
     m_pFlowPreview = pEditor->previewWidget();
     m_pFlowBar     = pEditor->toolBarWidget();
     m_pFlowProps   = pEditor->propsWidget();
     // 20260922 ZJH 先统统认作 m_pPanelHost 的孩子并藏起来，与其余面板同一条纪律
     // （构造函数里对 m_pGrid/m_pRail 那批也是这么做的）。摆放一律交给 applyPanels
-    for (QWidget* w : {m_pFlowToolBox, m_pFlowCanvas, m_pFlowList, m_pFlowPreview, m_pFlowBar, m_pFlowProps}) {
+    for (QWidget* w : {m_pFlowToolBox, m_pFlowCanvas, m_pFlowPreview, m_pFlowBar, m_pFlowProps}) {
         if (!w) continue;
         w->setParent(m_pPanelHost);
         w->hide();
@@ -929,6 +921,34 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     connect(pEditor, &FlowEditController::selectedNodeChanged, this, [this](const QString& strNode) {
         if (m_pTopBar) m_pTopBar->setNodeSetupEnabled(!strNode.isEmpty());
     });
+    // 20260930 ZJH P1b：编辑区顶栏换了工位 → 左栏（判定块 / 五步 / 步骤面板认的那个工位）跟过来，见头文件
+    connect(pEditor, &FlowEditController::stationSwitched, this, &RunWindow::onEditorStationSwitched);
+}
+
+// 20260930 ZJH 调机界面改版 P1b：见头文件。编辑区此刻已经装好了 strStation，这里只让本窗口其余部分跟上
+void RunWindow::onEditorStationSwitched(const QString& strStation) {
+    // 编辑区只在调机态露面；生产态不会有人在它的下拉里换工位——真来了也不跟（生产态左栏是操作员自己点的）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
+    // 空串或本来就是这个工位：没什么可跟的（也挡住任何形式的回声）
+    if (strStation.isEmpty() || strStation == m_pRail->currentStation()) return;
+    // 先记账：编辑区已经在新工位上了。onStationSelected 开头的 syncFlowEditorStation 拿它与左栏比，
+    // 相同就一声不吭；不先记的话它会判成「换了工位」再 openStation 一次（草稿干净时还会清掉撤销栈）
+    m_strFlowStation = strStation;
+    m_pRail->selectStation(strStation);   // 程序化选中，不回发 stationSelected（RailBar 的约定，同点网格格子那条路）
+    // 左栏没跟过去（锁定期间 selectStation 什么都不做，或方案里没有这一行）：别拿一个没选中的工位去刷右边，保持原样
+    if (m_pRail->currentStation() != strStation) return;
+    onStationSelected(strStation);   // 与左栏点行同一份切工位逻辑：网格选中、缓存回放（判定块）、检查项、总表…
+    // 五步的状态按工位算（节点数、检查项有没有设上下限），onStationSelected 不管这件事——它原先只在生产态左栏点行时跑
+    refreshSetupFacts();
+    refreshSetupPanel();   // 右栏提示语里带五步的状态，一起重排；第 ④ 步的总表也按新工位重建
+    // 真换了工位就替用户适配一次画布，与 applyPanels 里「只在真换过工位时适配」同一条规矩：
+    // 编辑器的 loadStation 自己不适配（它把适配绑在 F 键与工具栏「适配」上），而常驻的编辑区里没人会想到按 F。
+    // 同样延一轮事件循环——此刻画布可能还没按新流程重排完
+    if (m_pFlowEditor && m_strFittedStation != strStation) {
+        m_strFittedStation = strStation;
+        QPointer<FlowEditController> pEd = m_pFlowEditor;
+        QTimer::singleShot(0, this, [pEd] { if (pEd) pEd->fitCanvas(); });
+    }
 }
 
 // 20260922 ZJH 让调机态那块编辑区跟上当前工位。见头文件：**装载由 FlowEditController::openStation 做**
@@ -992,10 +1012,11 @@ void RunWindow::applyPanels() {
     // 先把所有参与摆放的部件从布局里摘出来并藏起来，再按需要摆回去——**不 reparent**
     // （QGridLayout::removeWidget 只解除布局关系，父子关系不动），于是 m_pGrid 里那个带 GL 上下文的
     // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
+    // 20260930 ZJH 流程清单不在这张名单里：它住在 m_pFlowProps 页签里，对它 hide() 会让那一页变成空白（见头文件 m_pFlowPreview 上方那段）
     const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
-                                      m_pFlowToolBox, m_pFlowCanvas, m_pFlowList,
+                                      m_pFlowToolBox, m_pFlowCanvas,
                                       m_pFlowPreview, m_pFlowBar, m_pFlowProps};   // 20260922 ZJH 窗口收敛：只在调机态摆
     for (QWidget* w : vecAll) {
         if (!w) continue;
@@ -1012,6 +1033,16 @@ void RunWindow::applyPanels() {
         // 而顶栏「模板设置」要的正是 m_pRail 此刻选中的节点，没选就提示"先在左栏点一个节点"，可左栏根本没有
         // 节点可点，那句话对着调机态的用户是自相矛盾。改成左栏上半导航、下半工位/节点栏：五步导航是固定流程
         // （不吃用户布局的裁定不变），节点栏是它第 ③ 步的入口之一，两者本就该同屏
+        // 20260930 ZJH **调机界面改版（用户 09-30 在效果图上定的，取代下面 09-22 的 B 案）**：
+        //   左栏 2 列：判定块（0–1 行）/ 五步导航（2–4 行）/ 工具目录（5–7 行）
+        //   中央 7 列：编辑器顶栏（0 行）/ **图像**（1–4 行，就是预览条）/ 节点画布（5–7 行）
+        //   右栏 3 列：属性页签「参数｜结果｜流程」通高（0–7 行）；②④ 步换成这一步的面板，同样通高
+        // 第 0 行只放了编辑器顶栏（setFixedHeight(44)），QGridLayout 的行上限取「只占这一行的部件」的上限，
+        // 于是这一行被锁在 44 px、其余 7 行平分剩下的高度——判定块跨 0–1 行 = 44 + 一行，与原先右上角那块一样大。
+        // 旧元素的去留：底带拆掉；流程清单进右栏页签（四列表，左栏 2 列放不下「结果」「耗时」）；
+        // 预览条从底带右 4 列挪成中央上半的大图——同一个实例只换格子，里面的原生 HALCON 窗口不换父。
+        // 下面 09-22 那几段是 B 案的来由，留作查因；其中「底带」「m_pGrid 本尊」两处描述已不是现状
+        //
         // 20260922 ZJH 窗口收敛第①步（用户 09-22 选定的 B 案）：中央 7 列上下分两段——
         // 上半流程画布，下半一条底带 = 流程清单（3 列）+ **实时画面**（4 列）。
         //
@@ -1026,27 +1057,32 @@ void RunWindow::applyPanels() {
         // 行高：画布 5 行、底带 3 行（共 kLayoutRows=8）。画布是**横向**铺开的（节点一字排开），
         // 矮一点不伤；清单要露出五六行才够用
         constexpr int kBarRows    = 1;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
-        constexpr int kCanvasRows = 4;   // 画布
-        const int nBandRows = kLayoutRows - kBarRows - kCanvasRows;   // 底带（清单 + 预览）
+        // 20260930 ZJH 改版后的行数分配。三个数加起来必须是 kLayoutRows（下面 static_assert 把关）；
+        // 想调比例（比如左栏 2/4/2、图像 5 行画布 2 行）只改这里
+        constexpr int kVerdictRows = 2;   // 左栏：判定块（含第 0 行那 44 px）
+        constexpr int kNavRows     = 3;   // 左栏：五步导航
+        constexpr int kToolRows    = kLayoutRows - kVerdictRows - kNavRows;   // 左栏：工具目录（余下的行）
+        constexpr int kImageRows   = 4;   // 中央：图像（预览条），顶栏下面
+        constexpr int kCanvasRows  = kLayoutRows - kBarRows - kImageRows;     // 中央：节点画布（余下的行）
+        static_assert(kToolRows > 0 && kCanvasRows > 0, "setup layout rows exceed kLayoutRows");   // 分配超出总行数：编译期就拦下
 
         if (m_pFlowCanvas) {
-            // ---- 接管了编辑器部件：B 布局（用户 09-22 在效果图上选定）----
-            // 左栏：上半五步导航、下半**工具目录**。工位/节点栏（m_pRail）让位——
-            // 流程清单已经把"这个工位有哪些节点、跑得怎么样"说得更全（四列带耗时），
-            // 再摆一份单列的节点表是同一件事写两遍，而左栏只有 2 列宽，摆不下三样东西。
-            m_pPanelGrid->addWidget(m_pNav,         0, 0, kLayoutRows / 2, 2);
-            m_pPanelGrid->addWidget(m_pFlowToolBox, kLayoutRows / 2, 0, kLayoutRows - kLayoutRows / 2, 2);
-            // 中央：顶栏一行 + 画布 + 底带{ 清单 3 列 | 预览 4 列 }。
-            // 预览条**就是实时画面**——平时放记录流，本地试跑时冻结显示这一次的结果。
-            // 所以底带右边那格既是"看实时"也是"看试跑结果"，不需要再摆一个 m_pGrid
+            // ---- 接管了编辑器部件：09-30 改版布局（用户在效果图上定的）----
+            // 左栏：判定块 / 五步导航 / **工具目录**。工位/节点栏（m_pRail）仍然让位（09-22 的理由不变：
+            // 流程清单已经把"这个工位有哪些节点、跑得怎么样"说得更全，而左栏只有 2 列宽）。
+            // 判定块从右上挪到左上：它与五步挨着，左栏从上到下读就是"现在合不合格 → 调到第几步 → 拿什么工具"
+            m_pPanelGrid->addWidget(m_pVerdict,     0, 0, kVerdictRows, 2);
+            m_pPanelGrid->addWidget(m_pNav,         kVerdictRows, 0, kNavRows, 2);
+            m_pPanelGrid->addWidget(m_pFlowToolBox, kVerdictRows + kNavRows, 0, kToolRows, 2);
+            // 中央：顶栏一行 + **图像** + 画布。
+            // 预览条**就是实时画面**——平时放记录流，本地试跑时冻结显示这一次的结果，所以不需要再摆一个 m_pGrid。
+            // 画布挪到下面：节点横着一字排开，3 行够用；图像是调参时眼睛停得最久的地方，给大的那一块
             m_pPanelGrid->addWidget(m_pFlowBar,     0, 2, kBarRows, 7);
-            m_pPanelGrid->addWidget(m_pFlowCanvas,  kBarRows, 2, kCanvasRows, 7);
-            m_pPanelGrid->addWidget(m_pFlowList,    kBarRows + kCanvasRows, 2, nBandRows, 3);
-            m_pPanelGrid->addWidget(m_pFlowPreview, kBarRows + kCanvasRows, 5, nBandRows, 4);
-            // 右栏：判定块 + **编辑器那份可编辑的属性面板**。
+            m_pPanelGrid->addWidget(m_pFlowPreview, kBarRows, 2, kImageRows, 7);
+            m_pPanelGrid->addWidget(m_pFlowCanvas,  kBarRows + kImageRows, 2, kCanvasRows, 7);
+            // 右栏：**编辑器那份可编辑的属性面板**（页签「参数｜结果｜流程」），通高，见 placeSetupRightColumn。
             // 本窗口自己那份 m_pProps 是只读的（setReadOnly(true)），调机态不摆它——
             // 两份属性面板同屏会让"我改的是哪一份"变成猜谜
-            m_pPanelGrid->addWidget(m_pVerdict,     0, 9, 2, 3);
             // 20260922 ZJH 右栏下半摆**编辑器那份属性面板**，不是本窗口的 m_pSetupPanels。
             // 两条理由：① 本窗口自己那份 m_pProps 是 setReadOnly(true) 的，而且一条信号都没接
             //   （ROI 按钮、训练按钮、参数提交三条全是哑口），摆出来点了没反应比不摆更糟；
@@ -1054,7 +1090,7 @@ void RunWindow::applyPanels() {
             //   「（这一步的面板在后续切片中接入）」——要接的就是这块编辑区，现在接上了
             // 20260925 ZJH B8：②「取图」④「判定」两步例外——右栏下半摆这一步自己的面板（见 placeSetupRightColumn）
             for (QWidget* w : {static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas,
-                               m_pFlowList, m_pFlowPreview, static_cast<QWidget*>(m_pVerdict)}) {
+                               m_pFlowPreview, static_cast<QWidget*>(m_pVerdict)}) {
                 if (w) w->show();
             }
             placeSetupRightColumn();
@@ -1279,11 +1315,41 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
     m_pTopBar->setAppMode(bSetup);
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的第一道闸（设计 §3.3）。第二道在
     // editFlowRequested/nodeSetupRequested 两个入口自己那里，见 guardSetupOnly()
+    // （20260930 ZJH P2 订正：nodeSetupRequested 已不再过这道闸，「模板设置」两态都能开，见 requestNodeSetup）
     m_pTopBar->setEditEntriesVisible(bSetup);
+    // 20260930 ZJH P2：「模板设置」两态都露面了，换态时它的可用性要按新态的"当前节点"重算——
+    // 调机态问画布、生产态问左栏（effectiveNode），两边的选中各记各的；不重算就会带着上一态的亮灭过来
+    m_pTopBar->setNodeSetupEnabled(!effectiveNode().isEmpty());
     if (bSetup) {
         refreshSetupFacts();
         refreshSetupPanel();
     }
+}
+
+// 20260930 ZJH 调机界面改版 P2：「模板设置」的唯一实现。两条入口：顶栏按钮（节点取 effectiveNode，调机态问画布、
+// 生产态问左栏）与生产态左栏双击节点行。**不过 guardSetupOnly**——用户 09-30「后期在运行生产界面要能直接改模板」，
+// 09-08 的原始要求也是「模板在独立窗口做且生产可改」，09-14 M1-T1 把它一并收进了调机闸，这里放回来。
+// 放开是安全的：节点设置窗口的改动本来就经 Solution::setParam 热更新（调机态开着它时产线同样在跑），
+// 「取消」按快照退回，降权时组合根按取消语义退回并关窗——生产态开它与调机态开它走的是同一条路
+void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNode) {
+    const bool bSetup = (AppMode::instance().mode() == AppMode::Mode::Setup);   // 提示语与审计按态分
+    if (strNode.isEmpty()) {
+        // 按钮此刻本该是灰的（没选中节点）；这一支是兜底。提示要指着一个**此刻看得见**的地方：
+        // 调机态是画布；生产态是左栏工位栏——而生产布局是用户自己摆的，工位栏可能根本没上屏
+        QString strHint;
+        if (m_pFlowEditor && bSetup) strHint = tr("先在画布上点一个节点，再点「模板设置」");
+        else if (m_pRail->isVisible()) strHint = tr("先在左栏点一个节点，再点「模板设置」");
+        else strHint = tr("生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点");
+        m_pFooter->showHint(strHint, 3000);
+        return;
+    }
+    // 权限门照旧：要「改参数」能力（工程师 / 管理员）。操作员点了会弹登录框提权，取消就什么都不做
+    if (!PermGuard::instance().require(Capability::EditParams)) return;
+    if (!bSetup) {
+        // 生产态开窗要留痕：参数改动本身 setParam 逐键记「从 A 到 B」，这一条补的是"谁在产线跑着的时候打开了哪个节点"
+        foundation::Audit::record(QStringLiteral("生产态打开模板设置"), QString(), strStation + QLatin1Char('/') + strNode);
+    }
+    emit nodeSetupRequested(strStation, strNode);   // 组合根据此开设置窗口，初始工作图取这个工位那一格此刻的画面
 }
 
 bool RunWindow::guardSetupOnly(const QString& strWhat) {
@@ -1365,7 +1431,8 @@ void RunWindow::placeSetupRightColumn() {
     }
     QWidget* pShow = bStepPanel ? static_cast<QWidget*>(m_pSetupPanels) : m_pFlowProps;
     if (!pShow) return;
-    m_pPanelGrid->addWidget(pShow, 2, 9, kLayoutRows - 2, 3);
+    // 20260930 ZJH 调机界面改版：判定块挪去了左上，右栏整列（0–7 行）归这一块——原先是 2–7 行（上面 0–1 行是判定块）
+    m_pPanelGrid->addWidget(pShow, 0, 9, kLayoutRows, 3);
     pShow->show();
 }
 

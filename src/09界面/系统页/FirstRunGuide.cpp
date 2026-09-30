@@ -18,11 +18,14 @@ QVector<GuidePage> firstRunPages() {
          QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。\n"
                         "想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。")},
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "② 选目的，加工具"),
-         QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏「编辑流程」打开流程编辑器，「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…\n"
+         // 20260930 ZJH 订正：「编辑流程」按钮 09-22 窗口收敛后已收掉，流程编辑区就常驻在调机态中间下半（09-30 改版）
+         QCoreApplication::translate("quartz::ui::FirstRunGuide", "调机态中间下半就是流程画布，编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…\n"
                         "不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。")},
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "③ 试跑，看结果"),
+         // 20260930 ZJH P2：生产态也能直接开「模板设置」（顶栏按钮，或左栏双击节点）
          QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。\n"
-                        "调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果；生产态里工程师还能双击检查项直接改上下限。")},
+                        "调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果。生产态里工程师还能双击检查项直接改上下限，"
+                        "或在左栏双击节点直接改模板（改动当场生效，「取消」退回）。")},
     };
 }
 
