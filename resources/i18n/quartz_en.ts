@@ -7234,20 +7234,20 @@ To look through a batch of images: set the image set folder in "System Settings"
             <translation>② Choose a purpose, add tools</translation>
         </message>
         <message>
-            <source>顶栏「编辑流程」打开流程编辑器，「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
-不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
-            <translation>"Edit Flow" on the top bar opens the flow editor; "Add Tool…" picks by purpose: presence / position / size / defects / read codes / read text…
-Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
-        </message>
-        <message>
             <source>③ 试跑，看结果</source>
             <translation>③ Run a trial, see the result</translation>
         </message>
         <message>
+            <source>调机态中间下半就是流程画布，编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
+不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
+            <translation>In setup mode the lower half of the center is the flow canvas; "Add Tool…" on the editor bar picks by purpose: presence / position / size / defects / read codes / read text…
+Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
+        </message>
+        <message>
             <source>顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。
-调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果；生产态里工程师还能双击检查项直接改上下限。</source>
+调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果。生产态里工程师还能双击检查项直接改上下限，或在左栏双击节点直接改模板（改动当场生效，「取消」退回）。</source>
             <translation>"Start" on the top bar gets the line running; the verdict block and check item table on the right refresh with each part; the SPC chart shows the trend.
-When tuning, open "Template Setup": pause for half a second after changing a parameter and it automatically runs "Run to Here", so you see the effect on the image right away; in run mode engineers can also double-click a check item to change its limits directly.</translation>
+When tuning, open "Template Setup": pause for half a second after changing a parameter and it automatically runs "Run to Here", so you see the effect on the image right away. In run mode engineers can also double-click a check item to change its limits directly, or double-click a node in the left bar to change its template directly (changes take effect immediately; "Cancel" rolls them back).</translation>
         </message>
         <message>
             <source>欢迎使用 Quartz</source>
@@ -11633,10 +11633,6 @@ Reason: </translation>
             <translation>change device settings</translation>
         </message>
         <message>
-            <source>改节点设置</source>
-            <translation>change node settings</translation>
-        </message>
-        <message>
             <source>先在画布上点一个节点，再点「模板设置」</source>
             <translation>First click a node on the canvas, then click "Template Setup"</translation>
         </message>
@@ -11865,6 +11861,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>本次调机新停用：%1（生产中不检查）</source>
             <translation>Newly disabled in this setup session: %1 (not inspected in production)</translation>
+        </message>
+        <message>
+            <source>生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点</source>
+            <translation>The run screen has no station bar: tick it in "Layout" in setup mode, then click a node</translation>
         </message>
         <message>
             <source>运行态不能%1；先切到「设置」</source>
@@ -14423,6 +14423,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>模板设置</source>
             <translation>Template Setup</translation>
+        </message>
+        <message>
+            <source>为选中的节点打开模板设置：建模、ROI、掩模、判定。产线跑着也能改，改动当场生效，「取消」退回；要「改参数」权限</source>
+            <translation>Open template setup for the selected node: model, ROI, mask, judging. You can change it while the line runs; changes take effect immediately and "Cancel" rolls them back. Requires the "Change Parameters" permission</translation>
         </message>
         <message>
             <source>操作员</source>

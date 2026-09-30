@@ -212,6 +212,9 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 
     m_pBtnNodeSetup = new QPushButton(tr("模板设置"), this);
     m_pBtnNodeSetup->setEnabled(false);
+    // 20260930 ZJH 调机界面改版 P2（用户 09-30「后期在运行生产界面要能直接改模板」）：这颗按钮两态都在，
+    // 不再归 setEditEntriesVisible 管（见那里）。提示语把"产线跑着改"的后果说在前面
+    m_pBtnNodeSetup->setToolTip(tr("为选中的节点打开模板设置：建模、ROI、掩模、判定。产线跑着也能改，改动当场生效，「取消」退回；要「改参数」权限"));
     connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);
     pLayout->addWidget(m_pBtnNodeSetup, 0, Qt::AlignVCenter);
 
@@ -459,7 +462,9 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     // 还有快捷键、右键菜单，以及将来某人新加的第三条路
     // 20260922 ZJH 窗口收敛第②步：编辑区已经常驻调机态，这颗按钮被 m_bEditFlowEntry 关掉了就一直不露面
     m_pBtnEditFlow->setVisible(bVisible && m_bEditFlowEntry);
-    m_pBtnNodeSetup->setVisible(bVisible);
+    // 20260930 ZJH P2：「模板设置」不再跟着藏——用户 09-30 要求生产界面能直接改模板（09-08 的原始要求就是「生产可改」，
+    // 09-14 M1-T1 把它一并收进了这道闸）。它照旧有权限门（「改参数」，操作员点了弹登录框），且只放开这一个入口：
+    // 编辑流程、界面、标定、设备、配方管理仍然只在调机态露面
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
     m_pBtnDevice->setVisible(bVisible);   // 20260929 ZJH M9 C4b：设备同理（改相机参数是调机行为）

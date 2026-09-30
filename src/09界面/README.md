@@ -24,10 +24,10 @@
 | `StationGrid.h/.cpp` | 按 `gridShape` 把 N 个 `StationTile` 排进 `QGridLayout`；`setStations`/`showRecord`/`setVerdict`/`setPartNo`/`setSelected`/`setFrozen`/`clearStation`/`setZoomed`（双击放大只显示选中格，其余 `setVisible(false)` 不 delete）/`view(name)`；`tileClicked`/`tileDoubleClicked`/`overflow` 转发信号，本类不认识 `Solution`/引擎，只管格子怎么摆 | U1-c Task 2 |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
 | `PropertyPanel.h/.cpp` | 属性面板（从 S1-b 悬浮属性抽屉抽取）：`setReadOnly(true)` 后只显示不可编辑，运行画面右栏「参数」页签用只读模式，U1-b 流程编辑器复用可编辑模式 | 已落地（U1-a Task 3） |
-| `RailBar.h/.cpp` | 工位节点栏，最小宽 140；颜色跟主题令牌，`Theme::changed` 时重画 | 已落地（S1-b）；S2-b 补相机离线/看门狗告警标红（`setStationAlarm`）；U1-a Task 4 主题接线 |
+| `RailBar.h/.cpp` | 工位节点栏，最小宽 140；颜色跟主题令牌，`Theme::changed` 时重画；09-30 P2：节点行激活（双击 / 回车）发 `nodeActivated`，运行画面据此直接开模板设置（`RunWindow::requestNodeSetup`） | 已落地（S1-b）；S2-b 补相机离线/看门狗告警标红（`setStationAlarm`）；U1-a Task 4 主题接线 |
 | `VerdictBlock.h/.cpp` | 判定块（右栏顶部，固定高 160）：大字 OK/NG/--，底为判定色时固定白字；09-14 起按网格格子定高；09-30 调机态挪到左栏顶部（生产态仍按用户布局） | 已落地（U1-a Task 3） |
 | `CheckItemTable.h/.cpp` | 检查项表（右栏「判定」页签）：五列，数据经 `CheckItemRows.h` 格式化 | 已落地（U1-a Task 3） |
-| `TopBar.h/.cpp` | 顶栏（固定高 44）：产品/方案/工位/运行态/相机链路展示 + 启停/「实时 \| 单帧」两段互斥开关 + 「下一帧」（缺省隐藏，仅单帧态可见）/编辑流程/**模板设置**/主题几个按钮；U1-c Task 3 起旧「冻结」单按钮的 `setFrozen`/`freezeToggled` 已删除，只认 `setViewMode`/`viewModeToggled`+`nextFrameClicked` 这一条线；U1-d Task 6 加「模板设置」按钮（摆在「编辑流程」右边——两者是运行画面上仅有的两个"从看跳到改"的入口）+ `nodeSetupClicked()` + `setNodeSetupEnabled(bool)`，**缺省禁用且是禁用不是隐藏**（动作一直存在，只是没选中节点时不知道设置哪一个），可用性由 `RunWindow` 现算 | 已落地（U1-a Task 3）；U1-c Task 2/3 冻结换实时/单帧+下一帧；U1-d Task 6 加「模板设置」 |
+| `TopBar.h/.cpp` | 顶栏（固定高 44）：产品/方案/工位/运行态/相机链路展示 + 启停/「实时 \| 单帧」两段互斥开关 + 「下一帧」（缺省隐藏，仅单帧态可见）/编辑流程/**模板设置**/主题几个按钮；U1-c Task 3 起旧「冻结」单按钮的 `setFrozen`/`freezeToggled` 已删除，只认 `setViewMode`/`viewModeToggled`+`nextFrameClicked` 这一条线；U1-d Task 6 加「模板设置」按钮（摆在「编辑流程」右边——两者是运行画面上仅有的两个"从看跳到改"的入口）+ `nodeSetupClicked()` + `setNodeSetupEnabled(bool)`，**缺省禁用且是禁用不是隐藏**（动作一直存在，只是没选中节点时不知道设置哪一个），可用性由 `RunWindow` 现算；**09-30 P2**：「模板设置」移出 `setEditEntriesVisible`，两态都在（用户：生产界面要能直接改模板），只靠「改参数」权限门 | 已落地（U1-a Task 3）；U1-c Task 2/3 冻结换实时/单帧+下一帧；U1-d Task 6 加「模板设置」 |
 | `StatusFooter.h/.cpp` | 底栏（固定高 32）：件号/OK-NG/节拍/丢帧四个计数 chip + 自清提示 | 已落地（U1-a Task 3） |
 | `StatsPanel.h/.cpp` | 统计面板（右栏「统计」页签，U1-a Task 4 起不再悬浮）：两列「项\|值」树，相机/队列/工位/看门狗四组，各挂实例子树；可见（页签在前台）时 1 秒轮询 `RuntimeStats`，相机离线/看门狗告警时整行标红 | 已落地（S2-b）；U1-a Task 4 改嵌页签 |
 

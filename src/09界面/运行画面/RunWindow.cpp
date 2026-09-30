@@ -257,6 +257,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 处在正确的初始态，不用等用户手动点一次工位才补上
     connect(m_pRail, &RailBar::stationSelected, this, &RunWindow::onStationSelected);
     connect(m_pRail, &RailBar::nodeSelected, this, &RunWindow::onNodeSelected);
+    // 20260930 ZJH P2：生产画面左栏双击节点（或选中后按回车）= 直接开这个节点的模板设置，与顶栏「模板设置」同一份实现
+    connect(m_pRail, &RailBar::nodeActivated, this, &RunWindow::requestNodeSetup);
     // 20260907 ZJH U1-a Task 4：RailBar::selectionRefused（ROI 编辑期间锁定选中态时发出）不再连接——
     // ROI 编辑链整体删除后，本类再也不会调 RailBar::setSelectionLocked(true)，这个信号在本类里已是死信号，
     // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
@@ -393,18 +395,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         if (!PermGuard::instance().require(Capability::EditDevice)) return;
         emit deviceRequested();
     });
-    connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
-        if (!guardSetupOnly(tr("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
-        if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20260915 ZJH M8-T1
-        const QString strNode = effectiveNode();
-        if (strNode.isEmpty()) {
-            m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
-                                    ? tr("先在画布上点一个节点，再点「模板设置」")
-                                    : tr("先在左栏点一个节点，再点「模板设置」"), 3000);
-            return;
-        }
-        emit nodeSetupRequested(effectiveStation(), strNode);
-    });
+    // 20260930 ZJH P2：两态共用一份实现（requestNodeSetup），原先这里第一句是 guardSetupOnly——生产态已放开，见那里
+    connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] { requestNodeSetup(effectiveStation(), effectiveNode()); });
 
     // 20260907 ZJH T5 终审 I3：顶栏运行态 chip 的常规刷新点只有两处——setRunControl 注入时刷一次、onFlushed
     // 每条记录到达时顺手刷一次（onFlushed 末尾那句）。装配器自行停机（比如某工位反复异常触发看门狗后自我停机，不经过
@@ -1323,11 +1315,41 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
     m_pTopBar->setAppMode(bSetup);
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的第一道闸（设计 §3.3）。第二道在
     // editFlowRequested/nodeSetupRequested 两个入口自己那里，见 guardSetupOnly()
+    // （20260930 ZJH P2 订正：nodeSetupRequested 已不再过这道闸，「模板设置」两态都能开，见 requestNodeSetup）
     m_pTopBar->setEditEntriesVisible(bSetup);
+    // 20260930 ZJH P2：「模板设置」两态都露面了，换态时它的可用性要按新态的"当前节点"重算——
+    // 调机态问画布、生产态问左栏（effectiveNode），两边的选中各记各的；不重算就会带着上一态的亮灭过来
+    m_pTopBar->setNodeSetupEnabled(!effectiveNode().isEmpty());
     if (bSetup) {
         refreshSetupFacts();
         refreshSetupPanel();
     }
+}
+
+// 20260930 ZJH 调机界面改版 P2：「模板设置」的唯一实现。两条入口：顶栏按钮（节点取 effectiveNode，调机态问画布、
+// 生产态问左栏）与生产态左栏双击节点行。**不过 guardSetupOnly**——用户 09-30「后期在运行生产界面要能直接改模板」，
+// 09-08 的原始要求也是「模板在独立窗口做且生产可改」，09-14 M1-T1 把它一并收进了调机闸，这里放回来。
+// 放开是安全的：节点设置窗口的改动本来就经 Solution::setParam 热更新（调机态开着它时产线同样在跑），
+// 「取消」按快照退回，降权时组合根按取消语义退回并关窗——生产态开它与调机态开它走的是同一条路
+void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNode) {
+    const bool bSetup = (AppMode::instance().mode() == AppMode::Mode::Setup);   // 提示语与审计按态分
+    if (strNode.isEmpty()) {
+        // 按钮此刻本该是灰的（没选中节点）；这一支是兜底。提示要指着一个**此刻看得见**的地方：
+        // 调机态是画布；生产态是左栏工位栏——而生产布局是用户自己摆的，工位栏可能根本没上屏
+        QString strHint;
+        if (m_pFlowEditor && bSetup) strHint = tr("先在画布上点一个节点，再点「模板设置」");
+        else if (m_pRail->isVisible()) strHint = tr("先在左栏点一个节点，再点「模板设置」");
+        else strHint = tr("生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点");
+        m_pFooter->showHint(strHint, 3000);
+        return;
+    }
+    // 权限门照旧：要「改参数」能力（工程师 / 管理员）。操作员点了会弹登录框提权，取消就什么都不做
+    if (!PermGuard::instance().require(Capability::EditParams)) return;
+    if (!bSetup) {
+        // 生产态开窗要留痕：参数改动本身 setParam 逐键记「从 A 到 B」，这一条补的是"谁在产线跑着的时候打开了哪个节点"
+        foundation::Audit::record(QStringLiteral("生产态打开模板设置"), QString(), strStation + QLatin1Char('/') + strNode);
+    }
+    emit nodeSetupRequested(strStation, strNode);   // 组合根据此开设置窗口，初始工作图取这个工位那一格此刻的画面
 }
 
 bool RunWindow::guardSetupOnly(const QString& strWhat) {

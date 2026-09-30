@@ -1,9 +1,9 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 13:00
-> 触发原因: 用户 09-30 12:58「提交推送合并然后重新编译DEBUG」——**PR #12 合进 main**（https://github.com/rhine311014/Quartz/pull/12，`p7-dl-infer`：
->   相机块 C2–C6 + P5–P8 + 同步 main），本交接随 PR 一起合入。合并前：合并提交 `2ea2aff`（同步 main `e512ff5`）+ 修复 `805186e`（表达式引擎与计算规则搬进 abi），
->   从零构建验证全过（1753 例 0 失败、0 警告、节点健康 PASS）。相机块剩下的 C0 / C1 / C7 从新的 main 另起分支接着做。
+> 保存时间: 2026-09-30 16:46
+> 触发原因: 里程碑——**调机界面改版 P1 + P2 做完**（用户 09-30 效果图，第 000000 节），在本地分支 `ui-layout-v2`（从 origin/main `2eb1fa2` 新开），
+>   推送 / 开 PR 待问用户。相机块剩下的 C0 / C1 / C7 仍等网口与 GenICamTL（第 00000 节）。
+> 上一版（13:00）是 PR #12 合进 main 时写的：相机块 C2–C6 + P5–P8 + 同步 main。
 > 上一版（12:00）是同步 main 做完、推送待问时写的。
 > 再上一版（09:56）是 P8 结项时写的：P8a `ff0ad3e`、P8b `de41509`、P8d `956ccc4`、脚本节点定为不做 `3a0e299`。
 > 上一版（08:17）是 P7 结项时写的：P7a `9159e75`、闸门修复 `d983361`、P7b `54b1a2d`、P7c `95057b1`、P7d `ba5a06f`、P7e `90123be`（分支 `p7-dl-infer`，从 `p5-expr-calc` 的 `d2828e7` 起）。
@@ -11,9 +11,41 @@
 >   任务仍是用户 09-29「都做，海康相机我已经接好了」：总体计划剩下的全部做（第 00000 节）。相机块仍只剩 C0 / C1 / C7（等网口与 GenICamTL）。
 > 上一版（09-29 23:50）是 P5 做完时写的；再上一版（19:15）是相机块 C6 做完时写的。
 > 上一版（11:39）是 PR #9 合进 main 时写的，见第 0000 节。
-> 界面线；当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
-> 下面「第 00000 节」是最新状态；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
+> 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
+> 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000. 当前任务：调机界面改版（用户 09-30 效果图）——**P1 + P2 做完，在本地分支 `ui-layout-v2`，推送 / 开 PR 待问**
+
+### 1. 任务与授权
+- 用户 09-30 15:2x 发两张图（现状 + 效果图）：「改成我说的这样旧的看你要不要保留，后期在运行生产界面要能直接改模板」。
+  效果图：左栏 判定块（-- / 件号 / 耗时）+ 五步 ①–⑤ 在上、工具页在下；中间 图像显示在上、节点画布在下；右栏属性页通高。
+- 方案页（私有）https://claude.ai/artifact/G6CMvPancD4MeiMdC6nJkj ；用户 16:20「可以」= P1a → P1b → P2 连续做，本地提交含在内，**推送 / 开 PR / 合并另问**。
+
+### 2. 已完成
+- [x] **P1 `a1b65d0`**：版面按效果图（`RunWindow::applyPanels` 调机分支，行数常量 kVerdictRows=2 / kNavRows=3 / kImageRows=4 + static_assert）；
+  底带拆掉——流程清单进右栏页签第三页「流程」（`FlowEditController::setPanelsDetached` 自己装，`flowListWidget()` 删除），预览条挪成中央大图（只换格子）；
+  五步导航改最小宽撑满左栏。P1b 修原有缺陷：编辑区顶栏换工位不回写左栏（判定块 / 五步 / 顶栏工位认旧工位）→ `stationSwitched` + `onEditorStationSwitched`，
+  RED/GREEN 实机截图验证。顺带修 `shot_setup.ps1` 的 `New-Item -Force`（会抹掉用户注册表设置）。全量 1753 例 0 失败、0 警告。
+- [x] **P2（本提交）**：「模板设置」两态都在（移出 `setEditEntriesVisible`），入口统一 `RunWindow::requestNodeSetup`（顶栏按钮 + 生产态左栏节点行双击 `RailBar::nodeActivated`），
+  不过调机闸、只过「改参数」权限门，生产态开窗记审计；换态重算按钮可用性；首次运行引导两句文案订正；Debug 夹具 `QUARTZ_DEV_ACTIVATE_NODE`。
+  实机：工程师开出「节点设置 · 工位1 · 形状匹配」+ 审计一条；操作员只弹登录框、不开窗、不记审计。
+
+### 3. 未完成
+- [ ] 推送 `ui-layout-v2` 并开 PR——**待问用户**。注意分支 upstream 被 `checkout -b … origin/main` 设成了 origin/main，推送要写 `git push -u origin ui-layout-v2`。
+- [ ] 用户看实机后可能要调比例：只改 `RunWindow::applyPanels` 里那几个行数常量（左栏 2/3/3、图像 4 行 / 画布 3 行）。
+- [ ] 相机块 C0 / C1 / C7 仍等网口 `192.168.99.250/24` 与 GenICamTL（第 00000 节）。
+
+### 4. 关键文件
+- `src/09界面/运行画面/RunWindow.cpp`：`applyPanels`（调机版面）、`placeSetupRightColumn`（右栏通高）、`onEditorStationSwitched`（P1b）、`requestNodeSetup`（P2）
+- `src/09界面/编辑器/FlowEditController.cpp`：`setPanelsDetached`（流程清单进页签）、`onStationChanged` 末尾发 `stationSwitched`
+- `src/09界面/运行画面/TopBar.cpp` / `RailBar.cpp`：按钮两态可见 / 节点行激活信号
+- `src/10应用/main.cpp`：Debug 夹具 `QUARTZ_DEV_ACTIVATE_NODE`；`scripts/shot_setup.ps1`：`Ensure-RegKey`
+
+### 5. 下次会话应该做什么
+先问用户：看过实机没有、比例要不要调、要不要推送开 PR。实机截图：
+`$env:QUARTZ_DEV_CLICK="启动,流程"; .\scripts\shot_setup.ps1 -Solution .\build\Debug\recipes\grid_demo.json`（PowerShell 工具、关沙箱；
+中文环境变量用 `-join [char[]](…)` 拼）。这台屏现在截出来是 2880×1620、内容画在左上 1920×1080，裁一下再看。
 
 ## 00000. 当前任务：总体计划剩下的全部做（用户 09-29 12:12「都做，海康相机我已经接好了」）——**相机块只剩 C0 / C1 / C7（等网口）；相机块 C2–C6 与 P5–P8 已随 PR #12 合进 main（脚本节点定为不做）**
 

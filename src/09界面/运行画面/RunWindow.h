@@ -290,6 +290,9 @@ private:
     // （TopBar::setEditEntriesVisible），但按钮不是唯一的入口——还有快捷键、右键菜单、以及将来某人新加的
     // 第三条路；藏起来的按钮也仍然可以被程序化 click()。返回 false 表示"这一次不许做"，调用方就地返回
     bool guardSetupOnly(const QString& strWhat);
+    // 20260930 ZJH 调机界面改版 P2：「模板设置」的唯一实现（顶栏按钮 + 生产态左栏双击节点）。**不过 guardSetupOnly**——
+    // 用户 09-30 要求生产界面能直接改模板；只过权限门（「改参数」），生产态开窗记一条审计。节点空串时只提示不开窗
+    void requestNodeSetup(const QString& strStation, const QString& strNode);
     // 20260925 ZJH A2：**身份不够就退出调机态**。挂两处：换人（PermGuard::userChanged）与构造末尾。
     // 缺陷原貌：注销只换一套画面、不离开调机态；启动又按上次的态恢复——于是会出现「操作员 + 调机态」，
     // 编辑器与属性面板都在，改动经 setParam 立刻热更新到产线。退出走 AppMode::forceMode（不落盘，

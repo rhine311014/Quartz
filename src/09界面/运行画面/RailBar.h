@@ -59,6 +59,9 @@ public:
 signals:
     void stationSelected(const QString& strStation);                          // 20260904 ZJH 点工位：叠加显示全部节点
     void nodeSelected(const QString& strStation, const QString& strNode);     // 20260904 ZJH 点节点：属性抽屉换节点、叠加只显示它
+    // 20260930 ZJH 调机界面改版 P2：双击节点行（或选中后按回车，QListWidget::itemActivated 的平台语义）——
+    // 运行画面据此直接开这个节点的模板设置。双击的第一下已经走过 nodeSelected（选中在先），这一条只表达"我要改它"
+    void nodeActivated(const QString& strStation, const QString& strNode);
     // 20260909 ZJH U1-d 后编辑器不再进入 ROI 编辑，当前无生产调用方；保留给将来的锁定场景与用例
     void selectionRefused();                                                  // 20260904 ZJH 锁定期间用户点了另一行：这一次切换被拒绝
 

@@ -2,6 +2,19 @@
 
 ## [2026-09-30]
 
+### 16:46 - 调机界面改版 P2（生产态直接改模板）
+- **修改文件**: `src/09界面/运行画面/TopBar.cpp`, `src/09界面/运行画面/TopBar.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`,
+  `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/系统页/FirstRunGuide.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30「后期在运行生产界面要能直接改模板」（09-08 的原始要求也是「模板在独立窗口做且生产可改」，09-14 M1-T1 把入口收进了调机闸）。
+  「模板设置」移出 `setEditEntriesVisible`，两态都在；入口统一成 `RunWindow::requestNodeSetup`（顶栏按钮 + 生产态左栏节点行激活 `RailBar::nodeActivated`），
+  **不过** `guardSetupOnly`、只过「改参数」权限门，生产态开窗记审计「生产态打开模板设置」；换态时按新态的当前节点重算按钮可用性。
+  其余调机入口（编辑流程 / 界面 / 标定 / 设备 / 配方管理）不变。首次运行引导两句文案订正（「编辑流程」按钮早已收掉；补生产态双击节点改模板）。
+  Debug 夹具加 `QUARTZ_DEV_ACTIVATE_NODE=<节点>`（选中 + itemActivated，与双击同一条路）。
+  实机：grid_demo 生产态——工程师激活「形状匹配」→ 开出「节点设置 · 工位1 · 形状匹配」、审计记「生产态打开模板设置 → 工位1/形状匹配」；
+  操作员同样操作 → 只弹「登录」框、不开窗、不记审计；配方文件未被改动
+- **关联功能**: 运行画面 / 节点设置窗口 / 权限
+
 ### 16:34 - 调机界面改版 P1（版面 + 工位对齐）
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/编辑器/FlowEditController.h`,
   `src/09界面/设置导航/SetupNavigator.cpp`, `src/09界面/编辑器/PreviewStrip.h`, `resources/i18n/quartz_en.ts`, `scripts/shot_setup.ps1`, `src/09界面/README.md`
