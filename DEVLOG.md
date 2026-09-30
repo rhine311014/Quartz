@@ -2,6 +2,13 @@
 
 ## [2026-09-30]
 
+### 17:52 - 用户确认合并 PR #13
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 17:47「推送并开 PR」→ 推 `ui-layout-v2`、开 PR #13（调机界面改版 P1 `a1b65d0` + P2 `58c2c13`）；17:51「合并」。
+  合并前远端 main 仍是 `2eb1fa2`、本分支落后 0，可直接合；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
 ### 16:46 - 调机界面改版 P2（生产态直接改模板）
 - **修改文件**: `src/09界面/运行画面/TopBar.cpp`, `src/09界面/运行画面/TopBar.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`,
   `src/09界面/运行画面/RailBar.cpp`, `src/09界面/运行画面/RailBar.h`, `src/09界面/系统页/FirstRunGuide.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`
