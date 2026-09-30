@@ -2,6 +2,12 @@
 
 ## [2026-09-30]
 
+### 23:28 - 用户确认合并训练就地做
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 23:26「推送、开 PR 并合并」→ 推 `ui-inline-train`、开 PR（H1 `06f249e` 多模板掩模文件名 + 认目标 / 镜像纯函数；H2 `32dadff` 训练 / 掩模 / 负区域 / 双击卡片主界面就地做），合并前远端 main 仍是 `53ee057`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
 ### 23:21 - 训练 / 掩模在主界面就地做
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`, `src/09界面/编辑器/PreviewStrip.cpp/.h`, `src/09界面/节点设置/NodeSetupController.cpp/.h`, `src/09界面/节点设置/TemplateList.cpp/.h`, `src/10应用/main.cpp`, `src/tests/TestTemplateList.cpp`, `src/tests/TestNodeSetupController.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`
 - **修改类型**: 修改
