@@ -150,6 +150,7 @@ powershell -ExecutionPolicy Bypass -File scripts\check_node_health.ps1 -Solution
 | T1 | 七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 `recipes/t1_demo.json` |
 | SM | 形状匹配升级到 HALCON 通用形状模型：掩模、负区域、缩放容差、多实例、原点偏移、模型检视、`quartz.exe --eval` 评测（见 ⑥） |
 | P7 | 深度学习推理（S6 的推理部分）：接姊妹项目 QuartzDeepLearningTool 的交付包，分类 / 异常检测 / 分割三个节点（`44`–`46`），CPU / GPU / TensorRT 包；中央推理引擎、投票与降级、样本页另立（设计 [`docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`](docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md)，验收 [`docs/验收记录-P7.md`](docs/验收记录-P7.md)） |
+| P8 | M6e 剩余：趋势边缘（`47`，沿一条边逐点找边看走势——缺口 / 毛刺 / 突变）、OCR 的字模比对 OCV（逐字查缺笔 / 多墨）；脚本节点与「不做脚本」原则冲突，没做、等定（设计 [`docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`](docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md)，验收 [`docs/验收记录-P8.md`](docs/验收记录-P8.md)） |
 
 ---
 

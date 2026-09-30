@@ -2,6 +2,17 @@
 
 ## [2026-09-30]
 
+### 09:56 - P8 结项：真图验收与文档
+- **修改文件**: `docs/验收记录-P8.md`（新增）, `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`, `docs/SDK-插件.md`, `README.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P8 收尾（设计 §1 P8d）。HALCON 自带例图做真图对照：趋势边缘跑 `fin1..3`——每张图先用亚像素轮廓 + geotukey 稳健拟圆给名义路径，三处毛刺都只报在毛刺那一段
+  （缺陷段落在例程 `fin.hdev` 参照框的行范围里，最大突变在毛刺顶端；偏离容差 3 px 时会多出零件边本身 3–7 px 的起伏）；OCV 跑 `pen-01..30`——参照按例程 `print_check.hdev`
+  用 hrunxl 跑（1–15 好、16–29 有缺陷、30 找不到件），节点只拿 pen-01 示教：分割阈值放到字与浅灰斜杠之间后 30 张都是 4 个字，缺省阈值下好件 15 / 15 合格、缺陷 12 / 14 查出，
+  漏的两张是斜杠上的缺陷与字边的细差（15 张训出的方差模型才分得出）。设计 §3（进度与查出的事）、§0 更正「例程把幅值膨胀一圈」的说法；
+  SDK 文档 §2 加「示教类请求用递增计数器」与「可复用的公共件」两段；README 路线表加 P8；验收记录；交接更新到 P8 结项（脚本节点待定、推送前要先同步 main：试合 19 个文件冲突）。
+  闸门沿用 P8b（纯文档）：全目标构建 0 错误 0 警告；全量 1688 例 0 失败（42963 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P8 M6e / 验收
+
 ### 09:53 - OCR 字模比对 OCV（P8b）
 - **修改文件**: `src/06检测工具/16OCR/OcvTemplates.h`、`.cpp`（新增）, `src/06检测工具/16OCR/OcrParams.h`、`.cpp`, `src/06检测工具/16OCR/OcrTool.h`、`.cpp`, `src/06检测工具/16OCR/CMakeLists.txt`,
   `src/tests/TestOcv.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`,
