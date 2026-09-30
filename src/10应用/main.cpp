@@ -992,6 +992,8 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ③ P3：退出调机态就关掉「试跑真发」（生产态看不到编辑器，开关留着就是个没人看得见的待发状态）
     QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &editor, [&editor](quartz::ui::AppMode::Mode mode) {
         if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"), QCoreApplication::translate("quartz::app::main", "退出调机"));   // 第一个进审计（i18n: skip）
+        // 20260930 ZJH 大图框选进行中切到生产态：编辑区从屏上消失，按「取消」收掉（不写进参数），别留一个看不见的待确认框
+        if (mode == quartz::ui::AppMode::Mode::Run) editor.cancelImageEdits();
     });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。

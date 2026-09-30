@@ -1,8 +1,9 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 17:52
-> 触发原因: 用户 09-30 17:51「合并」——**PR #13 合进 main**（https://github.com/rhine311014/Quartz/pull/13，`ui-layout-v2`：调机界面改版 P1 + P2，
->   第 000000 节），本交接随 PR 一起合入。上一版（16:46）是 P1 + P2 做完、推送待问时写的。相机块剩下的 C0 / C1 / C7 仍等网口与 GenICamTL（第 00000 节）。
+> 保存时间: 2026-09-30 20:03
+> 触发原因: 里程碑——用户 09-30 18:44 截图报三件事（「在图上编辑」别弹窗、像猫头鹰一样框选、运行时图像变小 + 界面晃），
+>   方案 A 确认，F1 + F2 做完，在本地分支 `ui-roi-inline`（从 origin/main `e394221` 新开），推送 / 开 PR 待问（第 0000000 节）。
+> 上一版（17:52）是 PR #13（调机界面改版）合进 main 时写的，见第 000000 节。
 > 上一版（13:00）是 PR #12 合进 main 时写的：相机块 C2–C6 + P5–P8 + 同步 main。
 > 上一版（12:00）是同步 main 做完、推送待问时写的。
 > 再上一版（09:56）是 P8 结项时写的：P8a `ff0ad3e`、P8b `de41509`、P8d `956ccc4`、脚本节点定为不做 `3a0e299`。
@@ -14,6 +15,33 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000. 当前任务：大图框选 ROI + 图像变小 + 版面晃（用户 09-30 18:44）——**F1 + F2 做完，在本地分支 `ui-roi-inline`，推送 / 开 PR 待问**
+
+### 1. 任务与授权
+- 用户原话：「在图上编辑不再弹出这个框，在我红色标注的地方像猫头鹰一样增加框选功能；还有现在运行图像 UI 界面会变化，按理说不应该变化，一直运行图像会变小」。
+  方案 A（F1 修两个显示问题 → F2 大图框选，复用 NodeSetupController 的 ROI 链）用户 19:04 确认。猫头鹰程序文件已不在本机（只剩日志），工具条没对照。
+
+### 2. 已完成
+- [x] **F1 `bf4f373`**：图像变小是 resize **棘轮**（resizeRect 逻辑像素不 +1 → snapRect 物理像素重新定档，差百万分之几就 ceil 进位掉一档，变宽回不去）；
+  新纯函数 `ViewGeometry::resizeSnapped`（按旧物理宽读回档位、以视图正中那列像素为锚点平移整数屏幕像素），TDD 先红后绿。
+  版面晃：编辑区顶栏提示 / 预览标题改 ElidedChip，提示顶替弹簧住在工位下拉与按钮之间。夹具 `QUARTZ_DEV_RUNONLY`。
+- [x] **F2（本提交）**：预览条**框选条**（标题行下、常驻）+ 属性面板「在图上编辑」都改在主界面大图上框，不弹窗；审计 ROI 值记 JSON（`auditValueText`）。
+
+### 3. 未完成
+- [ ] 推送 `ui-roi-inline` / 开 PR——**待问用户**（分支已 `--unset-upstream`，推送写 `git push -u origin ui-roi-inline`）。
+- [ ] 用户实机试框选：改了框点「确定」后看属性面板值、审计（应是 JSON）、本地结果态自动重跑。夹具只验证了「没改就确定」那一路。
+- [ ] 相机块 C0 / C1 / C7 仍等网口与 GenICamTL（第 00000 节）。
+
+### 4. 关键文件
+- `src/09界面/运行画面/ViewGeometry.cpp`：`resizeSnapped`；`HalconView.cpp` resizeEvent 改用它
+- `src/09界面/编辑器/PreviewStrip.cpp`：框选条（`setRoiBarEnabled / setRoiTools / setRoiToolEditing`，确定 / 取消改由框选条出）
+- `src/09界面/编辑器/FlowEditController.cpp`：`refreshRoiTools / onRoiToolClicked / beginInlineRoiEdit / cancelImageEdits / showPanelNode`，控制器钩子在构造函数里
+- `src/01视觉内核/Solution.cpp`：`auditValueText`
+
+### 5. 下次会话
+先问用户：实机框选好不好用、要不要推送开 PR。截图夹具：`QUARTZ_DEV_SELECT=卡尺`（要配 `QUARTZ_DEV_TRIAL=1` 才生效）+ `QUARTZ_DEV_CLICK=启动,◇ 量测矩形,确定`，
+方案 `build/Debug/recipes/grid_demo.json`（模拟相机：不先「启动」就没帧、图是黑的）。
 
 ## 000000. 当前任务：调机界面改版（用户 09-30 效果图）——**P1 + P2 做完，已随 PR #13 合进 main**
 

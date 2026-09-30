@@ -6,8 +6,10 @@
 #include "CheckItem.h"   // 20260926 ZJH P3 复查 R13：m_vecLastItems
 #include "RecordView.h"
 #include <QString>
+#include <QVector>   // 20260930 ZJH 框选条的参数按钮表
 #include <QWidget>
 
+class QHBoxLayout;   // 20260930 ZJH 框选条放参数按钮的那一段
 class QLabel;
 class QPushButton;
 class QComboBox;
@@ -71,7 +73,22 @@ public:
     void setImageView(ImageView view, int nOutput);   // 程序化选中（不发 imageViewChosen），标题后缀跟着改
     void setImageViewsEnabled(bool bEnabled);         // 图上编辑会话期间置灰（画面归会话）
 
+    // 20260930 ZJH **框选条**（用户 09-30：「在图上编辑不再弹出这个框，在我红色标注的地方像猫头鹰一样增加框选功能」）。
+    // 摆在标题行与图像之间：左边列出选中节点的 ROI 参数（每个一颗按钮，前面一个形状符号），点哪颗就在这张大图上框哪个；
+    // 框的时候右边出「确定 / 取消」，常驻一颗「适应窗口」。**只有调机态主界面那份预览条启用它**（FlowEditController），
+    // 模板设置窗口那份从不调 setRoiBarEnabled，这条永远不出现、那边的确定 / 取消照旧在标题行
+    struct RoiTool {
+        QString strKey;             // Roi 参数键：点这颗按钮 = 在图上框这个参数
+        QString strLabel;           // 按钮上的名字（参数的中文名）
+        QString strShape;           // rect1 / rect2 / circle / ellipse / annulus / polygon（决定按钮前的形状符号）
+        bool    bActive = true;     // 假 = 同组的另一种形状（此刻没在用，点它会先把形状切过去再框）
+    };
+    void setRoiBarEnabled(bool bEnabled);               // 真 = 框选条常驻（没有可框的参数时也在，只显示一句说明，版面不跳）
+    void setRoiTools(const QVector<RoiTool>& vecTools); // 换一组按钮（换节点 / 参数变了时宿主重给）；空 = 这个节点没有要框的区域
+    void setRoiToolEditing(const QString& strKey);      // 正在框哪个：高亮它、别的按钮置灰；空串 = 没在框
+
 signals:
+    void roiToolClicked(const QString& strKey);   // 20260930 ZJH 框选条上点了某个参数的按钮（宿主据此开始在图上框它）
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
 
@@ -117,6 +134,20 @@ private:
     QPushButton*  m_pBtnViewOutput = nullptr;
     QComboBox*    m_pOutputBox   = nullptr;   // 输出图多于一张时才出现，选哪张
     QString       m_strInputName;             // 「输入」那张的键名，标题后缀用
+
+    // 20260930 ZJH 框选条（见 setRoiBarEnabled）
+    QWidget*      m_pRoiBar        = nullptr;   // 整条容器：标题行与图像之间，宿主启用后常驻
+    QHBoxLayout*  m_pRoiToolLayout = nullptr;   // 放参数按钮的那一段（setRoiTools 整段重建）
+    QLabel*       m_pRoiEmpty      = nullptr;   // 「这个节点没有要框的区域」：没有按钮时顶位，框选条不塌
+    ElidedChip*   m_pRoiHint       = nullptr;   // 框的时候说一句怎么操作；平时空着
+    QPushButton*  m_pBtnRoiAccept  = nullptr;   // 框选条自己的「确定」（启用框选条时代替标题行那颗）
+    QPushButton*  m_pBtnRoiCancel  = nullptr;   // 框选条自己的「取消」
+    QPushButton*  m_pBtnRoiFit     = nullptr;   // 「适应窗口」：整幅图放回视野正中
+    QVector<QPushButton*> m_vecRoiToolBtns;     // 当前这组参数按钮（与 m_vecRoiTools 一一对应）
+    QVector<RoiTool>      m_vecRoiTools;        // 当前这组参数
+    QString       m_strRoiEditingKey;           // 正在框的那个参数键；空 = 没在框
+    bool          m_bRoiBarEnabled = false;     // 宿主启用过框选条（确定 / 取消改由框选条出）
+    void          refreshRoiToolStates();       // 按「正在框谁」刷新按钮的高亮与可用
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
     QLabel*      m_pRegionTitle  = nullptr;

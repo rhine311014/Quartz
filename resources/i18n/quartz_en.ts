@@ -7677,6 +7677,14 @@ Rename anyway?</translation>
             <translation>Flow</translation>
         </message>
         <message>
+            <source>先点「确定」或「取消」结束当前这个框，再框别的</source>
+            <translation>Click "OK" or "Cancel" to finish the current box first, then box another</translation>
+        </message>
+        <message>
+            <source>切不过去形状：%1</source>
+            <translation>Could not switch the shape: %1</translation>
+        </message>
+        <message>
             <source>当前身份不能改参数，粘贴没有写入</source>
             <translation>The current user cannot change parameters; the paste was not written</translation>
         </message>
@@ -10724,6 +10732,34 @@ Reference warning: %1</translation>
             <translation>Cancel</translation>
         </message>
         <message>
+            <source>框选</source>
+            <translation>Box</translation>
+        </message>
+        <message>
+            <source>点一个区域参数，直接在这张图上拖出它的框；拖好点「确定」写进参数（当场生效），「取消」不改</source>
+            <translation>Click a region parameter and drag its box right on this image; click "OK" to write it into the parameter (takes effect immediately), "Cancel" leaves it unchanged</translation>
+        </message>
+        <message>
+            <source>（这个节点没有要框的区域）</source>
+            <translation>(this node has no region to box)</translation>
+        </message>
+        <message>
+            <source>把框好的区域写进参数，当场生效</source>
+            <translation>Write the boxed region into the parameter; takes effect immediately</translation>
+        </message>
+        <message>
+            <source>不改，丢掉这次框的</source>
+            <translation>Leave it unchanged and discard this box</translation>
+        </message>
+        <message>
+            <source>适应窗口</source>
+            <translation>Fit to window</translation>
+        </message>
+        <message>
+            <source>整幅图放回视野正中（同双击图像）</source>
+            <translation>Put the whole image back in the middle of the view (same as double-clicking the image)</translation>
+        </message>
+        <message>
             <source>矩形</source>
             <translation>Rectangle</translation>
         </message>
@@ -10794,6 +10830,26 @@ Reference warning: %1</translation>
         <message>
             <source>完成</source>
             <translation>Done</translation>
+        </message>
+        <message>
+            <source>椭圆</source>
+            <translation>ellipse</translation>
+        </message>
+        <message>
+            <source>圆环</source>
+            <translation>Ring</translation>
+        </message>
+        <message>
+            <source>在图上框「%1」（%2）</source>
+            <translation>Box "%1" on the image (%2)</translation>
+        </message>
+        <message>
+            <source>换成%1再框「%2」——节点的区域形状会跟着切过去</source>
+            <translation>Switch to %1 and box "%2" — the node's region shape switches with it</translation>
+        </message>
+        <message>
+            <source>拖框的边角改大小、拖中间挪位置；好了点「确定」写进参数，「取消」不改</source>
+            <translation>Drag the corners to resize and the middle to move; when done click "OK" to write it into the parameter, "Cancel" leaves it unchanged</translation>
         </message>
         <message>
             <source>预览</source>

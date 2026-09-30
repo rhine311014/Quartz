@@ -2,6 +2,20 @@
 
 ## [2026-09-30]
 
+### 20:03 - 主界面大图直接框选 ROI（F2）
+- **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/编辑器/FlowEditController.h`, `src/09界面/编辑器/FlowEditController.cpp`,
+  `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/tests/TestSolution.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30「在图上编辑不再弹出这个框，在我红色标注的地方像猫头鹰一样增加框选功能」（方案 A）。
+  预览条加**框选条**（标题行与图像之间，调机态主界面启用后常驻）：列出选中节点的 Roi 参数（形状符号 □◇○… + 参数名），点哪个就在大图上框哪个；
+  框的时候出操作提示与「确定 / 取消」，常驻「适应窗口」；斑点这类同组换形状的参数也列出来，点它先经 PropertyModel::commit 切形状枚举（有权限门、审计）再框。
+  属性面板「在图上编辑」同样改为在大图上框，**不再弹节点设置窗口**。编辑逻辑复用 NodeSetupController 的 ROI 链（09-09 之前本类就是它的宿主）：
+  自动冻结、锁画布选中与工位下拉、确定走 PropertyPanel::applyRoi 热更新、取消不写、钉住工位 / 节点防同名键串台。
+  换工位 / 关闭 / 切生产态先按取消收掉（`cancelImageEdits`）；收尾按「想看哪张」摆回画面，本地结果态名存实亡时回实时。
+  审计缺口：ROI 这类 QVariantMap 原先 toString 记成空串，新增 `auditValueText` 记紧凑 JSON（TDD：用例先红后绿）。训练 / 掩模 / 负区域仍在模板设置窗口。
+  实机（grid_demo）：启动 → 选卡尺 → 点「◇ 量测矩形」，手柄画在主界面大图上、无弹窗；点「确定」框选条复原、画面解冻、日志无错
+- **关联功能**: 调机界面 / ROI 编辑 / 审计
+
 ### 19:28 - 修图像越跑越小与版面晃动（F1）
 - **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.cpp`, `src/tests/TestViewGeometry.cpp`,
   `src/09界面/编辑器/EditorToolBar.h`, `src/09界面/编辑器/EditorToolBar.cpp`, `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/10应用/main.cpp`
