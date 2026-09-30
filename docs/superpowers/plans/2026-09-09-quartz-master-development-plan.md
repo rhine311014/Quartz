@@ -221,7 +221,7 @@ src/tests/FakePlc.h/.cpp       # 测试夹具：本机 TCP 假 PLC，能应答 M
 | A-07 `NccMatch` | 灰度相关匹配，参数与资产链路复用 `ShapeMatch`（训练 / 检视 / 设置窗口模板窗），发布 `base` | `34NCC匹配/`；`create_ncc_model` `find_ncc_model` | HALCON 示例图旋转 ±10° 找回；`TestNccMatch.cpp` |
 | A-16 `TrendEdge` | 沿线 / 圆 / 环扫描边缘，输出位置曲线、max / min / 突变点与突变区域 | `35趋势边缘/`；`gen_measure_arc` + `measure_pos` 扫描 | 合成缺口图：突变位置误差 <1 px |
 | A-25 OCV | `Ocr` 加 `ocvMode`：分割后每字与图集示教字模 `compare_variation_model`，输出逐字差异面积 | 修改 `16OCR/`；复用 M6c 的 `VariationCompare` 内核 | 缺笔画字符检出 |
-| A-40 `Script` | JS 脚本节点（`QJSEngine`，Qt 自带）：暴露 `results.get(key)` / `results.set(key, v)` / `log()`，超时 50 ms 中止，禁用文件网络 | `36脚本/`；算子 DLL 链接 `Qt6::Qml`（仅引擎，不含 Quick） | 脚本读两节点值写一个新键，`Judge` 能引用；死循环被超时中止 |
+| ~~A-40 `Script`~~ | ~~JS 脚本节点（`QJSEngine`，Qt 自带）：暴露 `results.get(key)` / `results.set(key, v)` / `log()`，超时 50 ms 中止，禁用文件网络~~ **用户 09-30 定：不做**——与架构原则 5「不做脚本」冲突，「计算」节点（P5）已覆盖读值、算、判（P8 设计裁定 P8-f） | ~~`36脚本/`；算子 DLL 链接 `Qt6::Qml`（仅引擎，不含 Quick）~~ | — |
 
 ### M7 深度学习（5 切片）
 

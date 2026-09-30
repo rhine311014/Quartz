@@ -2,6 +2,13 @@
 
 ## [2026-09-30]
 
+### 10:56 - 脚本节点定为不做
+- **修改文件**: `docs/superpowers/plans/2026-09-09-quartz-master-development-plan.md`, `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`, `docs/验收记录-P8.md`, `README.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 答复：脚本节点（A-40）不做，维持架构原则 5「不做脚本」——总体计划的 A-40 划掉并注明原因，设计裁定 P8-f 记下答复，验收记录、README 路线表、交接同步；
+  另一问答「先在 `p7-dl-infer` 上合 main、修完再问推送」写进交接
+- **关联功能**: P8 M6e / 总体计划
+
 ### 09:56 - P8 结项：真图验收与文档
 - **修改文件**: `docs/验收记录-P8.md`（新增）, `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`, `docs/SDK-插件.md`, `README.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改
