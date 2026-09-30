@@ -242,6 +242,16 @@ TEST_CASE("D1-R3: planParamTransplant——引用相同只搬数值；引用不�
     targetPlc2.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"找圆.diameter\",\"scale\":10}]"));   // 真不同（倍率）
     CHECK(planParamTransplant(QStringLiteral("PlcWrite"), reg().paramSpecs(QStringLiteral("PlcWrite")), clipPlc, targetPlc2).lstRefMismatch
           == QStringList{QStringLiteral("输出分配表")});
+    // 20260929 ZJH P5c：计算节点的规则同分配表的口径——键顺序与缩进不算不同，表达式不同照样拒
+    quartz::abi::ParamSet clipCalc;
+    clipCalc.set(QStringLiteral("rules"), QStringLiteral("[ {\"max\": 5, \"name\": \"a\", \"expr\": \"{找圆.r} > 1\"} ]"));
+    quartz::abi::ParamSet targetCalc;
+    targetCalc.set(QStringLiteral("rules"), QStringLiteral("[{\"expr\":\"{找圆.r} > 1\",\"max\":5,\"name\":\"a\"}]"));
+    CHECK(planParamTransplant(QStringLiteral("Calc"), reg().paramSpecs(QStringLiteral("Calc")), clipCalc, targetCalc).lstRefMismatch.isEmpty());
+    quartz::abi::ParamSet targetCalc2;
+    targetCalc2.set(QStringLiteral("rules"), QStringLiteral("[{\"expr\":\"{找圆.r} > 2\",\"max\":5,\"name\":\"a\"}]"));
+    CHECK(planParamTransplant(QStringLiteral("Calc"), reg().paramSpecs(QStringLiteral("Calc")), clipCalc, targetCalc2).lstRefMismatch
+          == QStringList{QStringLiteral("规则")});
     quartz::abi::ParamSet clipSrc;
     clipSrc.set(QStringLiteral("imageFile"), QStringLiteral("D:/a.bmp"));
     const ParamTransplant src = planParamTransplant(QStringLiteral("ImageSource"), reg().paramSpecs(QStringLiteral("ImageSource")), clipSrc, quartz::abi::ParamSet());

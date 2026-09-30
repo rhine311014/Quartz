@@ -27,12 +27,16 @@
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 namespace {
 constexpr int kSteps = 5;
-const char* kStepTitles[kSteps] = {"选模式", "输入", "计算", "校验", "保存"};
+// 20260930 ZJH P6f：只给 lupdate 打标记、存的仍是中文原文；显示处 tr() 按当时的界面语言译（上下文同本类）
+const char* kStepTitles[kSteps] = {QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "选模式"), QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "输入"),
+                                   QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "计算"), QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "校验"),
+                                   QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "保存")};
 
 // 20260915 ZJH 每种模式一张示意图：代码画，不引资源文件（三张简笔画比一段字更快说明"这模式量的是什么"）
 QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
@@ -44,10 +48,10 @@ QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
     if (mode == CalibWizardMode::Scale) {
         p.drawLine(20, 45, 140, 45);
         p.drawLine(20, 35, 20, 55); p.drawLine(140, 35, 140, 55);
-        p.setPen(t.colorText); p.drawText(QRect(0, 55, 160, 30), Qt::AlignCenter, QStringLiteral("已知长度 → mm/px"));
+        p.setPen(t.colorText); p.drawText(QRect(0, 55, 160, 30), Qt::AlignCenter, QCoreApplication::translate("quartz::ui::CalibWizard", "已知长度 → mm/px"));
     } else if (mode == CalibWizardMode::NPoint) {
         for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) p.drawEllipse(QPointF(40 + c * 40, 20 + r * 22), 4, 4);
-        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QStringLiteral("像素点 ↔ 机械坐标"));
+        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QCoreApplication::translate("quartz::ui::CalibWizard", "像素点 ↔ 机械坐标"));
     } else if (mode == CalibWizardMode::CodedBoard) {
         // 20260929 ZJH 编码棋盘格：黑白相间的格子，中间一格画成小方码示意「码自带格坐标」
         p.setPen(Qt::NoPen);
@@ -55,11 +59,11 @@ QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
             if ((r + c) % 2 == 0) { p.setBrush(t.colorAccent); p.drawRect(QRectF(24 + c * 16, 6 + r * 14, 16, 14)); }
         }
         p.setBrush(t.colorPanel); p.setPen(QPen(t.colorText, 1.0)); p.drawRect(QRectF(72, 20, 16, 14));
-        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QStringLiteral("码自带坐标 → 可拍不全"));
+        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QCoreApplication::translate("quartz::ui::CalibWizard", "码自带坐标 → 可拍不全"));
     } else {
         p.setPen(QPen(t.colorAccent, 1.5));
         for (int r = 0; r < 4; ++r) for (int c = 0; c < 6; ++c) p.drawEllipse(QPointF(25 + c * 22, 15 + r * 16), 3, 3);
-        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QStringLiteral("多姿态板图 → 内参+畸变"));
+        p.setPen(t.colorText); p.drawText(QRect(0, 66, 160, 22), Qt::AlignCenter, QCoreApplication::translate("quartz::ui::CalibWizard", "多姿态板图 → 内参+畸变"));
     }
     return pm;
 }
@@ -67,7 +71,7 @@ QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
 
 CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame, const QString& strExistingCalib, QWidget* pParent)
     : QDialog(pParent), m_strStation(strStation), m_pFrame(pFrame), m_strExisting(strExistingCalib) {
-    setWindowTitle(QStringLiteral("标定向导 · %1").arg(strStation));
+    setWindowTitle(tr("标定向导 · %1").arg(strStation));
     resize(1180, 720);
     auto* pRoot = new QVBoxLayout(this);
     m_pStepTitle = new QLabel(this);
@@ -94,9 +98,9 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
     m_pHint->setWordWrap(true);
     pRoot->addWidget(m_pHint);
     auto* pNav = new QHBoxLayout;
-    m_pPrev = new QPushButton(QStringLiteral("上一步"), this);
-    m_pNext = new QPushButton(QStringLiteral("下一步"), this);
-    auto* pCancel = new QPushButton(QStringLiteral("取消"), this);
+    m_pPrev = new QPushButton(tr("上一步"), this);
+    m_pNext = new QPushButton(tr("下一步"), this);
+    auto* pCancel = new QPushButton(tr("取消"), this);
     pNav->addStretch(1);
     pNav->addWidget(m_pPrev); pNav->addWidget(m_pNext); pNav->addWidget(pCancel);
     pRoot->addLayout(pNav);
@@ -104,7 +108,7 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
     connect(m_pNext, &QPushButton::clicked, this, [this] {
         const int n = m_pSteps->currentIndex();
         if (n == 1) { QString strErr; if (!collectInput(&strErr)) { m_pHint->setText(strErr); return; } }
-        if (n == 2 && !m_bSolved) { m_pHint->setText(QStringLiteral("先点「开始计算」，算成了才能往下走")); return; }
+        if (n == 2 && !m_bSolved) { m_pHint->setText(tr("先点「开始计算」，算成了才能往下走")); return; }
         if (n == kSteps - 1) { doSave(); return; }
         goTo(n + 1);
     });
@@ -142,19 +146,19 @@ QWidget* CalibWizard::buildModePage() {
         pRow->addWidget(pPic); pRow->addLayout(pCol, 1);
         pLayout->addLayout(pRow);
     };
-    addCard(m_pRadScale, CalibWizardMode::Scale, QStringLiteral("比例标定"),
-            QStringLiteral("最快：量一段已知长度占多少像素。适合镜头正对、畸变可忽略的场合。"));
-    addCard(m_pRadNPoint, CalibWizardMode::NPoint, QStringLiteral("九点标定"),
-            QStringLiteral("像素点与机械坐标一一对应（至少 3 对，投影模式 4 对）。适合机械手抓取、有视角倾斜的场合。"));
-    addCard(m_pRadPlate, CalibWizardMode::Plate, QStringLiteral("标定板标定"),
-            QStringLiteral("多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。"));
+    addCard(m_pRadScale, CalibWizardMode::Scale, tr("比例标定"),
+            tr("最快：量一段已知长度占多少像素。适合镜头正对、畸变可忽略的场合。"));
+    addCard(m_pRadNPoint, CalibWizardMode::NPoint, tr("九点标定"),
+            tr("像素点与机械坐标一一对应（至少 3 对，投影模式 4 对）。适合机械手抓取、有视角倾斜的场合。"));
+    addCard(m_pRadPlate, CalibWizardMode::Plate, tr("标定板标定"),
+            tr("多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。"));
     // 20260929 ZJH 编码棋盘格：求解器 09-13 就有，向导一直没入口；生产板 BH-CF240 就是这种
-    addCard(m_pRadCoded, CalibWizardMode::CodedBoard, QStringLiteral("编码棋盘格标定"),
-            QStringLiteral("DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。"
+    addCard(m_pRadCoded, CalibWizardMode::CodedBoard, tr("编码棋盘格标定"),
+            tr("DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。"
                            "其余与标定板标定相同，同样纠正畸变。"));
     m_pRadScale->setChecked(true);
     if (!m_strExisting.isEmpty()) {
-        auto* pOld = new QLabel(QStringLiteral("这个工位已有标定：%1（做完本向导会覆盖）").arg(m_strExisting), pPage);
+        auto* pOld = new QLabel(tr("这个工位已有标定：%1（做完本向导会覆盖）").arg(m_strExisting), pPage);
         pOld->setWordWrap(true);
         pLayout->addWidget(pOld);
     }
@@ -173,11 +177,11 @@ QWidget* CalibWizard::buildInputPage() {
         auto* pForm = new QFormLayout(pW);
         m_pKnownMm = new QDoubleSpinBox(pW); m_pKnownMm->setRange(0.0001, 100000.0); m_pKnownMm->setDecimals(4); m_pKnownMm->setValue(10.0); m_pKnownMm->setSuffix(QStringLiteral(" mm"));
         m_pPixelLen = new QDoubleSpinBox(pW); m_pPixelLen->setRange(0.0, 1e7); m_pPixelLen->setDecimals(2); m_pPixelLen->setSuffix(QStringLiteral(" px"));
-        auto* pPick = new QPushButton(QStringLiteral("在图上点两点"), pW);
-        m_pScalePts = new QLabel(QStringLiteral("还没点"), pW);
-        connect(pPick, &QPushButton::clicked, this, [this] { m_nPickTarget = 1; m_nPickIndex = 0; m_pHint->setText(QStringLiteral("在右图上点已知长度的起点")); });
-        pForm->addRow(QStringLiteral("已知长度"), m_pKnownMm);
-        pForm->addRow(QStringLiteral("像素长度"), m_pPixelLen);
+        auto* pPick = new QPushButton(tr("在图上点两点"), pW);
+        m_pScalePts = new QLabel(tr("还没点"), pW);
+        connect(pPick, &QPushButton::clicked, this, [this] { m_nPickTarget = 1; m_nPickIndex = 0; m_pHint->setText(tr("在右图上点已知长度的起点")); });
+        pForm->addRow(tr("已知长度"), m_pKnownMm);
+        pForm->addRow(tr("像素长度"), m_pPixelLen);
         pForm->addRow(pPick, m_pScalePts);
         m_pInputStack->addWidget(pW);
     }
@@ -186,15 +190,15 @@ QWidget* CalibWizard::buildInputPage() {
         auto* pW = new QWidget(pPage);
         auto* pV = new QVBoxLayout(pW);
         m_pPoints = new QTableWidget(0, 4, pW);
-        m_pPoints->setHorizontalHeaderLabels({QStringLiteral("像素行"), QStringLiteral("像素列"), QStringLiteral("X (mm)"), QStringLiteral("Y (mm)")});
+        m_pPoints->setHorizontalHeaderLabels({tr("像素行"), tr("像素列"), QStringLiteral("X (mm)"), QStringLiteral("Y (mm)")});
         m_pPoints->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         m_pPoints->setSelectionBehavior(QAbstractItemView::SelectRows);
         pV->addWidget(m_pPoints, 1);
         auto* pBtns = new QHBoxLayout;
-        auto* pAdd = new QPushButton(QStringLiteral("加一行"), pW);
-        auto* pDel = new QPushButton(QStringLiteral("删所选"), pW);
-        auto* pPick = new QPushButton(QStringLiteral("在图上点：填所选行的像素"), pW);
-        m_pProjective = new QCheckBox(QStringLiteral("投影模式（视角倾斜时选，≥4 对）"), pW);
+        auto* pAdd = new QPushButton(tr("加一行"), pW);
+        auto* pDel = new QPushButton(tr("删所选"), pW);
+        auto* pPick = new QPushButton(tr("在图上点：填所选行的像素"), pW);
+        m_pProjective = new QCheckBox(tr("投影模式（视角倾斜时选，≥4 对）"), pW);
         pBtns->addWidget(pAdd); pBtns->addWidget(pDel); pBtns->addWidget(pPick); pBtns->addStretch(1);
         pV->addLayout(pBtns);
         pV->addWidget(m_pProjective);
@@ -208,9 +212,9 @@ QWidget* CalibWizard::buildInputPage() {
         connect(pAdd, &QPushButton::clicked, this, [addRow] { addRow(); });
         connect(pDel, &QPushButton::clicked, this, [this] { const int r = m_pPoints->currentRow(); if (r >= 0) m_pPoints->removeRow(r); });
         connect(pPick, &QPushButton::clicked, this, [this] {
-            if (m_pPoints->currentRow() < 0) { m_pHint->setText(QStringLiteral("先在表里选一行")); return; }
+            if (m_pPoints->currentRow() < 0) { m_pHint->setText(tr("先在表里选一行")); return; }
             m_nPickTarget = 2;
-            m_pHint->setText(QStringLiteral("在右图上点第 %1 行对应的那个点").arg(m_pPoints->currentRow() + 1));
+            m_pHint->setText(tr("在右图上点第 %1 行对应的那个点").arg(m_pPoints->currentRow() + 1));
         });
         m_pInputStack->addWidget(pW);
     }
@@ -221,58 +225,58 @@ QWidget* CalibWizard::buildInputPage() {
         m_pBoardForm = pForm;  // 20260929 ZJH 编码棋盘格共用这张表单，goTo 里按模式藏行
         auto* pDirRow = new QHBoxLayout;
         m_pImageDir = new QLineEdit(pW); m_pImageDir->setReadOnly(true);
-        auto* pPickDir = new QPushButton(QStringLiteral("选目录…"), pW);
-        m_pImageCount = new QLabel(QStringLiteral("0 张"), pW);
+        auto* pPickDir = new QPushButton(tr("选目录…"), pW);
+        m_pImageCount = new QLabel(tr("0 张"), pW);
         pDirRow->addWidget(m_pImageDir, 1); pDirRow->addWidget(pPickDir); pDirRow->addWidget(m_pImageCount);
         connect(pPickDir, &QPushButton::clicked, this, [this] {
-            const QString strDir = QFileDialog::getExistingDirectory(this, QStringLiteral("选标定板图集目录"), m_pImageDir->text());
+            const QString strDir = QFileDialog::getExistingDirectory(this, tr("选标定板图集目录"), m_pImageDir->text());
             if (strDir.isEmpty()) return;
             ImageSet set; QString strErr;
             if (!scanImageSet(strDir, &set, &strErr)) { m_pHint->setText(strErr); return; }
             m_pImageDir->setText(set.strDir);
             m_input.lstImagePaths.clear();
             for (const ImageSetEntry& e : set.vecEntries) m_input.lstImagePaths << e.strPath;
-            m_pImageCount->setText(QStringLiteral("%1 张").arg(set.vecEntries.size()));
+            m_pImageCount->setText(tr("%1 张").arg(set.vecEntries.size()));
         });
-        pForm->addRow(QStringLiteral("多姿态板图"), pDirRow);
+        pForm->addRow(tr("多姿态板图"), pDirRow);
         auto* pDescrRow = new QHBoxLayout;
         m_pDescr = new QLineEdit(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr"), pW);
-        auto* pPickDescr = new QPushButton(QStringLiteral("浏览…"), pW);
+        auto* pPickDescr = new QPushButton(tr("浏览…"), pW);
         connect(pPickDescr, &QPushButton::clicked, this, [this] {
-            const QString strFile = QFileDialog::getOpenFileName(this, QStringLiteral("选板描述文件"), abi::expandEnv(QStringLiteral("${HALCONROOT}/calib")),
-                                                                 QStringLiteral("标定板 (*.descr *.cpd);;所有文件 (*)"));
+            const QString strFile = QFileDialog::getOpenFileName(this, tr("选板描述文件"), abi::expandEnv(QStringLiteral("${HALCONROOT}/calib")),
+                                                                 tr("标定板 (*.descr *.cpd);;所有文件 (*)"));
             if (!strFile.isEmpty()) m_pDescr->setText(strFile);
         });
         pDescrRow->addWidget(m_pDescr, 1); pDescrRow->addWidget(pPickDescr);
-        pForm->addRow(QStringLiteral("板描述文件"), pDescrRow);
+        pForm->addRow(tr("板描述文件"), pDescrRow);
         m_pDescrRow = pDescrRow;  // 20260929 ZJH 编码棋盘格不要板描述文件，这一行要能藏
         // 20260929 ZJH 编码棋盘格的格距：码里的数字是「格」，乘格距才是毫米
         m_pCellPitch = new QDoubleSpinBox(pW); m_pCellPitch->setRange(0.001, 1000.0); m_pCellPitch->setDecimals(4); m_pCellPitch->setValue(1.0); m_pCellPitch->setSuffix(QStringLiteral(" mm"));
-        m_pCellPitch->setToolTip(QStringLiteral("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）"));
-        pForm->addRow(QStringLiteral("格距（编码棋盘格）"), m_pCellPitch);
+        m_pCellPitch->setToolTip(tr("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）"));
+        pForm->addRow(tr("格距（编码棋盘格）"), m_pCellPitch);
         m_pCamType = new QComboBox(pW);
         m_pCamType->addItems(vision::calibCameraTypes());
-        pForm->addRow(QStringLiteral("镜头型号"), m_pCamType);
+        pForm->addRow(tr("镜头型号"), m_pCamType);
         m_pFocus = new QDoubleSpinBox(pW); m_pFocus->setRange(0.1, 1000.0); m_pFocus->setDecimals(3); m_pFocus->setValue(8.0); m_pFocus->setSuffix(QStringLiteral(" mm"));
         m_pMagnification = new QDoubleSpinBox(pW); m_pMagnification->setRange(0.001, 100.0); m_pMagnification->setDecimals(4); m_pMagnification->setValue(1.0);
         m_pPixelUm = new QDoubleSpinBox(pW); m_pPixelUm->setRange(0.1, 100.0); m_pPixelUm->setDecimals(3); m_pPixelUm->setValue(3.45); m_pPixelUm->setSuffix(QStringLiteral(" µm"));
-        pForm->addRow(QStringLiteral("焦距（投影型号）"), m_pFocus);
-        pForm->addRow(QStringLiteral("放大倍率（远心型号）"), m_pMagnification);
-        pForm->addRow(QStringLiteral("像元尺寸"), m_pPixelUm);
+        pForm->addRow(tr("焦距（投影型号）"), m_pFocus);
+        pForm->addRow(tr("放大倍率（远心型号）"), m_pMagnification);
+        pForm->addRow(tr("像元尺寸"), m_pPixelUm);
         m_pRefPose = new QSpinBox(pW); m_pRefPose->setRange(1, 999); m_pRefPose->setValue(1);
-        pForm->addRow(QStringLiteral("哪一张当工件平面（第几张）"), m_pRefPose);
+        pForm->addRow(tr("哪一张当工件平面（第几张）"), m_pRefPose);
         m_pOriginDx = new QDoubleSpinBox(pW); m_pOriginDx->setRange(-1e4, 1e4); m_pOriginDx->setDecimals(3); m_pOriginDx->setSuffix(QStringLiteral(" mm"));
         m_pOriginDy = new QDoubleSpinBox(pW); m_pOriginDy->setRange(-1e4, 1e4); m_pOriginDy->setDecimals(3); m_pOriginDy->setSuffix(QStringLiteral(" mm"));
-        pForm->addRow(QStringLiteral("世界原点相对板原点 X"), m_pOriginDx);
-        pForm->addRow(QStringLiteral("世界原点相对板原点 Y"), m_pOriginDy);
+        pForm->addRow(tr("世界原点相对板原点 X"), m_pOriginDx);
+        pForm->addRow(tr("世界原点相对板原点 Y"), m_pOriginDy);
         // 20260929 ZJH 测量面高度补偿：标定解出的是板面，生产量的是工件被测面；板与工件平放在同一个面上时差「工件高 − 板厚」。
         // 不补这一段，透视镜头下量出的尺寸整体偏大（被测面更近、像更大）
         m_pPlateThick = new QDoubleSpinBox(pW); m_pPlateThick->setRange(0.0, 1000.0); m_pPlateThick->setDecimals(3); m_pPlateThick->setSuffix(QStringLiteral(" mm"));
-        m_pPlateThick->setToolTip(QStringLiteral("从放置面量到标志点所在板面（含基材）。两项都填 0 = 就在板面上量"));
+        m_pPlateThick->setToolTip(tr("从放置面量到标志点所在板面（含基材）。两项都填 0 = 就在板面上量"));
         m_pPartHeight = new QDoubleSpinBox(pW); m_pPartHeight->setRange(-1000.0, 1000.0); m_pPartHeight->setDecimals(3); m_pPartHeight->setSuffix(QStringLiteral(" mm"));
-        m_pPartHeight->setToolTip(QStringLiteral("从同一放置面量到工件被测面；被测面低于放置面（如凹槽底）填负数"));
-        pForm->addRow(QStringLiteral("标定板厚度"), m_pPlateThick);
-        pForm->addRow(QStringLiteral("工件被测面高度"), m_pPartHeight);
+        m_pPartHeight->setToolTip(tr("从同一放置面量到工件被测面；被测面低于放置面（如凹槽底）填负数"));
+        pForm->addRow(tr("标定板厚度"), m_pPlateThick);
+        pForm->addRow(tr("工件被测面高度"), m_pPartHeight);
         m_pInputStack->addWidget(pW);
     }
     pLayout->addWidget(m_pInputStack, 1);
@@ -283,7 +287,7 @@ QWidget* CalibWizard::buildInputPage() {
 QWidget* CalibWizard::buildSolvePage() {
     auto* pPage = new QWidget(this);
     auto* pLayout = new QVBoxLayout(pPage);
-    auto* pRun = new QPushButton(QStringLiteral("开始计算"), pPage);
+    auto* pRun = new QPushButton(tr("开始计算"), pPage);
     connect(pRun, &QPushButton::clicked, this, &CalibWizard::runSolve);
     pLayout->addWidget(pRun);
     m_pSolveText = new QPlainTextEdit(pPage);
@@ -296,15 +300,15 @@ QWidget* CalibWizard::buildSolvePage() {
 QWidget* CalibWizard::buildVerifyPage() {
     auto* pPage = new QWidget(this);
     auto* pLayout = new QVBoxLayout(pPage);
-    auto* pHoldout = new QPushButton(QStringLiteral("留出法校验（标定板：拿没参与解算的图去量）"), pPage);
+    auto* pHoldout = new QPushButton(tr("留出法校验（标定板：拿没参与解算的图去量）"), pPage);
     connect(pHoldout, &QPushButton::clicked, this, &CalibWizard::runHoldout);
     pLayout->addWidget(pHoldout);
     auto* pRow = new QHBoxLayout;
     m_pNominalMm = new QDoubleSpinBox(pPage); m_pNominalMm->setRange(0.0001, 100000.0); m_pNominalMm->setDecimals(4); m_pNominalMm->setValue(10.0); m_pNominalMm->setSuffix(QStringLiteral(" mm"));
-    auto* pPick = new QPushButton(QStringLiteral("实物校验：在图上点一段已知长度的两端"), pPage);
-    m_pCheckPts = new QLabel(QStringLiteral("还没点"), pPage);
-    connect(pPick, &QPushButton::clicked, this, [this] { m_nPickTarget = 3; m_nPickIndex = 0; m_pHint->setText(QStringLiteral("在右图上点已知长度的起点")); });
-    pRow->addWidget(new QLabel(QStringLiteral("标称长度"), pPage)); pRow->addWidget(m_pNominalMm); pRow->addWidget(pPick); pRow->addWidget(m_pCheckPts, 1);
+    auto* pPick = new QPushButton(tr("实物校验：在图上点一段已知长度的两端"), pPage);
+    m_pCheckPts = new QLabel(tr("还没点"), pPage);
+    connect(pPick, &QPushButton::clicked, this, [this] { m_nPickTarget = 3; m_nPickIndex = 0; m_pHint->setText(tr("在右图上点已知长度的起点")); });
+    pRow->addWidget(new QLabel(tr("标称长度"), pPage)); pRow->addWidget(m_pNominalMm); pRow->addWidget(pPick); pRow->addWidget(m_pCheckPts, 1);
     pLayout->addLayout(pRow);
     m_pVerifyText = new QPlainTextEdit(pPage);
     m_pVerifyText->setReadOnly(true);
@@ -336,15 +340,15 @@ void CalibWizard::goTo(int nStep) {
         m_pBoardForm->setRowVisible(m_pCellPitch, bCoded);
     }
     if (nStep == 4) {
-        m_pSaveText->setText(QStringLiteral("将写入 recipes/%1，并写进方案里工位「%2」的标定字段。\n保存后重装工位使之生效（标定不是热更新对象）。\n\n%3")
+        m_pSaveText->setText(tr("将写入 recipes/%1，并写进方案里工位「%2」的标定字段。\n保存后重装工位使之生效（标定不是热更新对象）。\n\n%3")
                                  .arg(calibFileFor(m_strStation), m_strStation, m_outcome.lstSummary.join(QLatin1Char('\n'))));
     }
     m_pSteps->setCurrentIndex(nStep);
-    m_pStepTitle->setText(QStringLiteral("第 %1 步 / %2：%3").arg(nStep + 1).arg(kSteps).arg(QString::fromUtf8(kStepTitles[nStep])));
+    m_pStepTitle->setText(tr("第 %1 步 / %2：%3").arg(nStep + 1).arg(kSteps).arg(tr(kStepTitles[nStep])));
     m_pPrev->setEnabled(nStep > 0);
-    m_pNext->setText(nStep == kSteps - 1 ? QStringLiteral("保存并应用") : QStringLiteral("下一步"));
+    m_pNext->setText(nStep == kSteps - 1 ? tr("保存并应用") : tr("下一步"));
     m_pHint->setText(nStep == 1 && !(m_pFrame && m_pFrame->hoImage.IsInitialized())
-                         ? QStringLiteral("这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）")
+                         ? tr("这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）")
                          : QString());
 }
 
@@ -354,7 +358,7 @@ bool CalibWizard::collectInput(QString* pErr) {
     case CalibWizardMode::Scale:
         m_input.dKnownLengthMm = m_pKnownMm->value();
         m_input.dPixelLength = m_pPixelLen->value();
-        if (!(m_input.dPixelLength > 0.0)) { if (pErr) *pErr = QStringLiteral("像素长度还是 0：在图上点两点，或直接填"); return false; }
+        if (!(m_input.dPixelLength > 0.0)) { if (pErr) *pErr = tr("像素长度还是 0：在图上点两点，或直接填"); return false; }
         break;
     case CalibWizardMode::NPoint: {
         m_input.vecPoints.clear();
@@ -365,7 +369,7 @@ bool CalibWizard::collectInput(QString* pErr) {
             pr.dCol = m_pPoints->item(r, 1) ? m_pPoints->item(r, 1)->text().toDouble(&bOk[1]) : 0.0;
             pr.dXMm = m_pPoints->item(r, 2) ? m_pPoints->item(r, 2)->text().toDouble(&bOk[2]) : 0.0;
             pr.dYMm = m_pPoints->item(r, 3) ? m_pPoints->item(r, 3)->text().toDouble(&bOk[3]) : 0.0;
-            if (!(bOk[0] && bOk[1] && bOk[2] && bOk[3])) { if (pErr) *pErr = QStringLiteral("第 %1 行有不是数字的格子").arg(r + 1); return false; }
+            if (!(bOk[0] && bOk[1] && bOk[2] && bOk[3])) { if (pErr) *pErr = tr("第 %1 行有不是数字的格子").arg(r + 1); return false; }
             m_input.vecPoints.push_back(pr);
         }
         m_input.bProjective = m_pProjective->isChecked();
@@ -384,8 +388,8 @@ bool CalibWizard::collectInput(QString* pErr) {
         m_input.nRefPose = m_pRefPose->value() - 1;
         m_input.dOriginDxMm = m_pOriginDx->value();
         m_input.dOriginDyMm = m_pOriginDy->value();
-        if (m_input.lstImagePaths.size() < 3) { if (pErr) *pErr = QStringLiteral("标定板至少要 3 张图（现在 %1 张）").arg(m_input.lstImagePaths.size()); return false; }
-        if (m_input.nRefPose >= m_input.lstImagePaths.size()) { if (pErr) *pErr = QStringLiteral("「哪一张当工件平面」超出了图的张数"); return false; }
+        if (m_input.lstImagePaths.size() < 3) { if (pErr) *pErr = tr("标定板至少要 3 张图（现在 %1 张）").arg(m_input.lstImagePaths.size()); return false; }
+        if (m_input.nRefPose >= m_input.lstImagePaths.size()) { if (pErr) *pErr = tr("「哪一张当工件平面」超出了图的张数"); return false; }
         break;
     }
     m_bSolved = false;
@@ -399,14 +403,14 @@ void CalibWizard::onPixelClicked(double dRow, double dCol) {
         if (r >= 0) {
             m_pPoints->item(r, 0)->setText(QString::number(dRow, 'f', 2));
             m_pPoints->item(r, 1)->setText(QString::number(dCol, 'f', 2));
-            m_pHint->setText(QStringLiteral("第 %1 行像素已填 (%2, %3)；选下一行再点").arg(r + 1).arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1));
+            m_pHint->setText(tr("第 %1 行像素已填 (%2, %3)；选下一行再点").arg(r + 1).arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1));
         }
         m_nPickTarget = 0;
         return;
     }
     m_dPick[m_nPickIndex][0] = dRow;
     m_dPick[m_nPickIndex][1] = dCol;
-    if (m_nPickIndex == 0) { m_nPickIndex = 1; m_pHint->setText(QStringLiteral("再点终点")); return; }
+    if (m_nPickIndex == 0) { m_nPickIndex = 1; m_pHint->setText(tr("再点终点")); return; }
     const double dLen = pixelDistance(m_dPick[0][0], m_dPick[0][1], m_dPick[1][0], m_dPick[1][1]);
     const QString strPts = QStringLiteral("A(%1, %2) B(%3, %4) = %5 px")
                                .arg(m_dPick[0][0], 0, 'f', 1).arg(m_dPick[0][1], 0, 'f', 1).arg(m_dPick[1][0], 0, 'f', 1).arg(m_dPick[1][1], 0, 'f', 1).arg(dLen, 0, 'f', 2);
@@ -420,21 +424,21 @@ void CalibWizard::runSolve() {
     QString strErr;
     if (!collectInput(&strErr)) { m_pSolveText->setPlainText(strErr); return; }
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    m_pSolveText->setPlainText(QStringLiteral("正在计算…"));
+    m_pSolveText->setPlainText(tr("正在计算…"));
     QApplication::processEvents();
     m_table = vision::CalibTable();
     m_outcome = solveWizard(m_input, &m_table);
     QApplication::restoreOverrideCursor();
     m_bSolved = m_outcome.bOk;
-    m_pSolveText->setPlainText(m_outcome.bOk ? m_outcome.lstSummary.join(QLatin1Char('\n')) : QStringLiteral("失败：%1").arg(m_outcome.strError));
-    m_pHint->setText(m_outcome.bOk ? QStringLiteral("算成了，下一步可以校验，或直接去保存") : QString());
+    m_pSolveText->setPlainText(m_outcome.bOk ? m_outcome.lstSummary.join(QLatin1Char('\n')) : tr("失败：%1").arg(m_outcome.strError));
+    m_pHint->setText(m_outcome.bOk ? tr("算成了，下一步可以校验，或直接去保存") : QString());
 }
 
 void CalibWizard::runHoldout() {
     // 20260929 ZJH 留出法目前只接圆点标定板（holdoutValidate 走 find_calib_object）；编码棋盘格说清楚，别让人以为按钮坏了
-    if (m_input.mode == CalibWizardMode::CodedBoard) { m_pVerifyText->appendPlainText(QStringLiteral("编码棋盘格暂不支持留出法：请用下面的实物校验")); return; }
-    if (m_input.mode != CalibWizardMode::Plate) { m_pVerifyText->appendPlainText(QStringLiteral("留出法只对标定板模式有意义")); return; }
-    if (m_input.lstImagePaths.size() < 4) { m_pVerifyText->appendPlainText(QStringLiteral("留出法至少要 4 张图（3 张解、1 张量）")); return; }
+    if (m_input.mode == CalibWizardMode::CodedBoard) { m_pVerifyText->appendPlainText(tr("编码棋盘格暂不支持留出法：请用下面的实物校验")); return; }
+    if (m_input.mode != CalibWizardMode::Plate) { m_pVerifyText->appendPlainText(tr("留出法只对标定板模式有意义")); return; }
+    if (m_input.lstImagePaths.size() < 4) { m_pVerifyText->appendPlainText(tr("留出法至少要 4 张图（3 张解、1 张量）")); return; }
     vision::CalibPlateInput in;
     in.strPlateDescr = m_input.strPlateDescr; in.setup = m_input.setup; in.nRefPoseIndex = m_input.nRefPose;
     in.dOriginDxMm = m_input.dOriginDxMm; in.dOriginDyMm = m_input.dOriginDyMm;
@@ -442,13 +446,13 @@ void CalibWizard::runHoldout() {
     in.dPlateThicknessMm = m_input.dPlateThicknessMm; in.dPartHeightMm = m_input.dPartHeightMm;
     try {
         for (const QString& s : m_input.lstImagePaths) { HalconCpp::HImage ho; ho.ReadImage(abi::expandEnv(s).toUtf8().constData()); in.vecImages.push_back(ho); }
-    } catch (HalconCpp::HException& e) { m_pVerifyText->appendPlainText(QStringLiteral("读图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()))); return; }
+    } catch (HalconCpp::HException& e) { m_pVerifyText->appendPlainText(tr("读图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()))); return; }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const int nTrain = static_cast<int>(in.vecImages.size()) - std::max(1, static_cast<int>(in.vecImages.size()) / 4);   // 留 1/4（至少 1 张）去量
     const vision::CalibHoldoutResult r = vision::CalibSolver::holdoutValidate(in, nTrain);
     QApplication::restoreOverrideCursor();
-    if (!r.bOk) { m_pVerifyText->appendPlainText(QStringLiteral("留出法失败：%1").arg(r.strError)); return; }
-    m_pVerifyText->appendPlainText(QStringLiteral("留出法：%1 张解、%2 张量（%3 点）——拟合残差 RMS %4 px；留出集 RMS %5 px / 最大 %6 px，RMS %7 mm / 最大 %8 mm。"
+    if (!r.bOk) { m_pVerifyText->appendPlainText(tr("留出法失败：%1").arg(r.strError)); return; }
+    m_pVerifyText->appendPlainText(tr("留出法：%1 张解、%2 张量（%3 点）——拟合残差 RMS %4 px；留出集 RMS %5 px / 最大 %6 px，RMS %7 mm / 最大 %8 mm。"
                                                   "留出集那个数才是精度；两者差得越远过拟合越重")
                                        .arg(r.nTrainPoses).arg(r.nTestPoses).arg(r.nTestPoints)
                                        .arg(QString::number(r.dFitRmsPx, 'g', 4), QString::number(r.dHoldoutRmsPx, 'g', 4), QString::number(r.dHoldoutMaxPx, 'g', 4),
@@ -456,19 +460,19 @@ void CalibWizard::runHoldout() {
 }
 
 void CalibWizard::runLengthCheck() {
-    if (!m_bSolved) { m_pVerifyText->appendPlainText(QStringLiteral("先在第 ③ 步算出标定")); return; }
+    if (!m_bSolved) { m_pVerifyText->appendPlainText(tr("先在第 ③ 步算出标定")); return; }
     const vision::CalibLengthCheck c = vision::CalibSolver::verifyKnownLength(m_table, m_dPick[0][0], m_dPick[0][1], m_dPick[1][0], m_dPick[1][1], m_pNominalMm->value());
-    if (!c.bOk) { m_pVerifyText->appendPlainText(QStringLiteral("实物校验失败：%1").arg(c.strError)); return; }
-    m_pVerifyText->appendPlainText(QStringLiteral("实物校验：标称 %1 mm，实测 %2 mm，偏差 %3 mm（%4%）")
+    if (!c.bOk) { m_pVerifyText->appendPlainText(tr("实物校验失败：%1").arg(c.strError)); return; }
+    m_pVerifyText->appendPlainText(tr("实物校验：标称 %1 mm，实测 %2 mm，偏差 %3 mm（%4%）")
                                        .arg(QString::number(c.dNominalMm, 'g', 6), QString::number(c.dMeasuredMm, 'g', 6),
                                             QString::number(c.dDeviationMm, 'g', 4), QString::number(c.dRelative * 100.0, 'g', 3)));
 }
 
 void CalibWizard::doSave() {
-    if (!m_bSolved) { m_pHint->setText(QStringLiteral("还没算出标定，回第 ③ 步")); return; }
+    if (!m_bSolved) { m_pHint->setText(tr("还没算出标定，回第 ③ 步")); return; }
     const QString strRel = calibFileFor(m_strStation);
     QString strErr;
-    if (!m_table.save(strRel, &strErr)) { m_pHint->setText(QStringLiteral("写文件失败：%1").arg(strErr)); return; }
+    if (!m_table.save(strRel, &strErr)) { m_pHint->setText(tr("写文件失败：%1").arg(strErr)); return; }
     m_strSavedPath = strRel;
     QZ_LOGI("CalibWizard", QStringLiteral("工位 %1 标定已保存：%2（%3）").arg(m_strStation, strRel, calibWizardModeName(m_input.mode)));
     accept();

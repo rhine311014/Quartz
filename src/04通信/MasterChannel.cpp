@@ -6,6 +6,7 @@
 #include <QSemaphore>
 #include <QTimer>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -158,7 +159,7 @@ bool MasterChannel::Worker::ensureLink(QString* pErr) {
     // 唯一事实来源，状态量只是它的影子
     if (m_pRetryTimer && !m_pRetryTimer->isActive()) scheduleRetry();
     if (pErr) {
-        *pErr = QStringLiteral("通道 %1 链路未连接（重连中，已重试 %2 次）")
+        *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 链路未连接（重连中，已重试 %2 次）")
                     .arg(m_strName).arg(m_pRetry->load(std::memory_order_relaxed));
     }
     return false;
@@ -185,7 +186,7 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
     while (true) {
         const int nLeft = m_opts.nRequestTimeoutMs - static_cast<int>(t.elapsed());
         if (nLeft <= 0) {
-            const QString strTimeout = QStringLiteral("读应答超时（%1 ms，已收 %2 字节）")
+            const QString strTimeout = QCoreApplication::translate("MasterChannel", "读应答超时（%1 ms，已收 %2 字节）")
                                            .arg(m_opts.nRequestTimeoutMs).arg(m_rxBuf.size());
             if (pErr) *pErr = strTimeout;
             onLinkBroken(strTimeout);
@@ -206,7 +207,7 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
 
     if (nFrameLen > m_rxBuf.size()) {
         // 防御：协议算出的帧长超过已收字节，说明 frameLength 实现有 bug
-        const QString strBad = QStringLiteral("协议 %1 报出的帧长 %2 超过已收 %3 字节")
+        const QString strBad = QCoreApplication::translate("MasterChannel", "协议 %1 报出的帧长 %2 超过已收 %3 字节")
                                    .arg(m_pProtocol->name()).arg(nFrameLen).arg(m_rxBuf.size());
         if (pErr) *pErr = strBad;
         onLinkBroken(strBad);
@@ -317,7 +318,7 @@ bool MasterChannel::start(QString* pErr) {
     // 20260929 ZJH ③ 修复（P0-1）：上一次 stop 是强杀收场的——被杀的线程可能正持着传输句柄（socket / COM 口）与内部锁，
     // 再用工厂现造一份就是旧句柄泄漏、同一台 PLC 双开。照工位的先例（StationRunner::start）明确拒绝，让上层看见「需重启进程」
     if (m_bPoisoned) {
-        if (pErr) *pErr = QStringLiteral("通道 %1 上次停止时工作线程被强制终止（传输句柄可能还占着），需重启进程").arg(m_strName);
+        if (pErr) *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 上次停止时工作线程被强制终止（传输句柄可能还占着），需重启进程").arg(m_strName);
         return false;
     }
     if (m_pHost && m_pHost->isRunning()) return true;   // 幂等（控制线程自己写的指针，自己读不用锁）
@@ -329,7 +330,7 @@ bool MasterChannel::start(QString* pErr) {
         m_nRetry.store(0, std::memory_order_relaxed);   // 新的一轮连接，重连计数从零算（界面「已重试 N 次」不该带着上一轮）
     }
     if (!m_pPendingTransport || !m_pPendingProtocol) {
-        if (pErr) *pErr = QStringLiteral("通道 %1 已停止过，不能重复启动").arg(m_strName);
+        if (pErr) *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 已停止过，不能重复启动").arg(m_strName);
         return false;
     }
     auto pWorker = std::make_unique<Worker>(m_strName,
@@ -339,7 +340,7 @@ bool MasterChannel::start(QString* pErr) {
     Worker* pW = pWorker.get();
     auto pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker));
     if (!pHost->start()) {
-        if (pErr) *pErr = QStringLiteral("通道 %1 工作线程启动失败").arg(m_strName);
+        if (pErr) *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 工作线程启动失败").arg(m_strName);
         return false;   // 没挂出去：宿主随局部变量析构（从未跑起来的宿主自己删 worker）
     }
     {
@@ -386,14 +387,14 @@ bool MasterChannel::submit(const std::shared_ptr<Exchange>& pEx, QString* pErr) 
         // 20260929 ZJH ③ 修复（P0-2）：读指针与投递都在锁里——stop 在锁里摘宿主，摘下之后这里一律见空；投递只是入队，不等
         QMutexLocker lk(&m_hostMutex);
         if (!m_pHost || !m_pWorker) {
-            if (pErr) *pErr = QStringLiteral("通道 %1 未运行").arg(m_strName);
+            if (pErr) *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 未运行").arg(m_strName);
             return false;
         }
         Worker* pW = m_pWorker;
         // 20260913 ZJH 捕获 shared_ptr 让 Exchange 在两边都活着；捕获裸 Worker* 是安全的：
         // 投进 worker 队列的仿函数一定在它的 deleteLater 之前被处理（WorkerHost 的收尾顺序保证）
         if (!m_pHost->invoke([pW, pEx] { pW->service(pEx); })) {
-            if (pErr) *pErr = QStringLiteral("通道 %1 未运行或正在停止").arg(m_strName);
+            if (pErr) *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 未运行或正在停止").arg(m_strName);
             return false;
         }
     }
@@ -407,7 +408,7 @@ bool MasterChannel::submit(const std::shared_ptr<Exchange>& pEx, QString* pErr) 
         pEx->bAbandoned.store(true, std::memory_order_relaxed);
         if (!pEx->done.tryAcquire(1, 0)) {
             if (pErr) {
-                *pErr = QStringLiteral("通道 %1 请求超时（等待 %2 ms 无应答，通道线程未在时限内回话）")
+                *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 请求超时（等待 %2 ms 无应答，通道线程未在时限内回话）")
                             .arg(m_strName).arg(m_opts.nRequestTimeoutMs + 250);
             }
             return false;

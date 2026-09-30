@@ -148,6 +148,18 @@ TEST_CASE("⑤b 逐个检测区: 判定夹在两个区内节点之间——报�
     CHECK(countIssues(r, InstanceIssueCode::Between, QStringLiteral("判定")) == 1);
     CHECK_FALSE(r.vecRegions.first().bValid);
     CHECK(r.vecRegions.first().strFirstError.contains(QStringLiteral("排不出先后")));
+    // 20260930 ZJH P6h：运行期那份不带「逐个检测：」前缀、主语是持有者名（两处「本节点」都换）；面板那份带前缀、自称「本节点」。
+    // 两份在产生处各拼一次（原来运行期那份由面板那份按中文截字得来）——中文下与原来逐字相同
+    CHECK(r.vecRegions.first().strFirstError.startsWith(QStringLiteral("『判定』不在逐个检测里，却接在逐个的『卡尺』后面")));
+    CHECK(r.vecRegions.first().strFirstError.contains(QStringLiteral("——把『判定』挪到逐个检测后面")));
+    CHECK_FALSE(r.vecRegions.first().strFirstError.contains(QStringLiteral("本节点")));
+    bool bPanelOk = false;   // 挂在判定上的「夹在中间」：面板那份
+    for (const InstanceIssue& is : r.vecIssues) {
+        if (is.code == InstanceIssueCode::Between && is.strNode == QStringLiteral("判定")) {
+            bPanelOk = is.strText.startsWith(QStringLiteral("逐个检测：本节点不在逐个检测里")) && is.strText.contains(QStringLiteral("——把本节点挪到"));
+        }
+    }
+    CHECK(bPanelOk);
     CHECK(r.mapRegionOf.isEmpty());   // 不合法的区不进成员表（字段照原声明看）
     CHECK(r.lstOrder == lstTopo);
 }
@@ -321,6 +333,23 @@ TEST_CASE("⑤b 逐个检测区: 源与区之间的条件读源的逐个字段�
         const InstanceRegions r2 = regionsOf(f);
         REQUIRE(r2.vecRegions.size() == 1);
         CHECK(r2.vecRegions.first().lstMembers.contains(QStringLiteral("平均")));
+        CHECK(countIssues(r2, InstanceIssueCode::CannotPerInstance) == 0);
+    }
+    SUBCASE("深度学习节点：矩形框跟着各件的基准进区，全图不读基准、不进区（P7-g）") {
+        Flow f;
+        f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), src())
+                << mk(QStringLiteral("分类"), QStringLiteral("DlClassify"));
+        link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
+        link(f, QStringLiteral("形状匹配"), QStringLiteral("分类"));
+        const InstanceRegions r = regionsOf(f);   // 缺省全图：不读基准，不进区（在外面对整图只跑一次），也不报错
+        REQUIRE(r.vecRegions.size() == 1);
+        CHECK_FALSE(r.vecRegions.first().lstMembers.contains(QStringLiteral("分类")));
+        CHECK_MESSAGE(countIssues(r, InstanceIssueCode::CannotPerInstance) == 0, dump(r).toStdString());
+        // 矩形框跟着各件的基准：可以逐个跑、进区
+        f.node(QStringLiteral("分类"))->params.set(QStringLiteral("region"), QStringLiteral("rect"));
+        const InstanceRegions r2 = regionsOf(f);
+        REQUIRE(r2.vecRegions.size() == 1);
+        CHECK(r2.vecRegions.first().lstMembers.contains(QStringLiteral("分类")));
         CHECK(countIssues(r2, InstanceIssueCode::CannotPerInstance) == 0);
     }
 }

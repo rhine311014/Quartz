@@ -8,6 +8,7 @@
 #include <HalconCpp.h>
 #include <QStringList>
 #include <QtGlobal>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -21,12 +22,13 @@ AboutInfo collectAboutInfo() {
     // 20260929 ZJH 讲义精读 P3：改走 HalconEngine::runtimeInfo（每一项各自 try、不抛），顺带带出文件版本、XL、授权与库路径
     const vision::HalconRuntimeInfo rt = vision::HalconEngine::runtimeInfo();
     info.strHalcon = rt.strVersion.isEmpty()
-        ? QStringLiteral("（未取到）")
-        : QStringLiteral("%1（文件版本 %2，%3）").arg(rt.strVersion, rt.strFileVersion,
-                                                     rt.bXl ? QStringLiteral("XL 版") : QStringLiteral("标准版"));
+        ? QCoreApplication::translate("quartz::ui::AboutInfo", "（未取到）")
+        : QCoreApplication::translate("quartz::ui::AboutInfo", "%1（文件版本 %2，%3）")
+              .arg(rt.strVersion, rt.strFileVersion,
+                   rt.bXl ? QCoreApplication::translate("quartz::ui::AboutInfo", "XL 版") : QCoreApplication::translate("quartz::ui::AboutInfo", "标准版"));
     info.strHalconLicense = vision::HalconEngine::licenseText(rt);
-    info.strHalconLibrary = rt.strLibrary.isEmpty() ? QStringLiteral("（未取到）") : rt.strLibrary;
-    info.strLicense = QStringLiteral("未启用（开发版，许可模块见 M8-T5）");
+    info.strHalconLibrary = rt.strLibrary.isEmpty() ? QCoreApplication::translate("quartz::ui::AboutInfo", "（未取到）") : rt.strLibrary;
+    info.strLicense = QCoreApplication::translate("quartz::ui::AboutInfo", "未启用（开发版，许可模块见 M8-T5）");
     info.strRoot = foundation::Paths::root();
     return info;
 }
@@ -37,14 +39,14 @@ QString versionChipText(const AboutInfo& info) {
 
 QString aboutText(const AboutInfo& info) {
     QStringList lst;
-    lst << QStringLiteral("Quartz 工业视觉  v%1").arg(info.strVersion);
-    lst << QStringLiteral("构建：%1 · %2").arg(info.strGitHash, info.strBuildDate);
-    lst << QStringLiteral("Qt：%1").arg(info.strQt);
-    lst << QStringLiteral("HALCON：%1").arg(info.strHalcon);
-    lst << QStringLiteral("HALCON 授权：%1").arg(info.strHalconLicense);   // 20260929 ZJH 讲义精读 P3
-    lst << QStringLiteral("HALCON 库：%1").arg(info.strHalconLibrary);     // 20260929 ZJH 讲义精读 P3
-    lst << QStringLiteral("许可：%1").arg(info.strLicense);
-    lst << QStringLiteral("根目录：%1").arg(info.strRoot);
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "Quartz 工业视觉  v%1").arg(info.strVersion);
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "构建：%1 · %2").arg(info.strGitHash, info.strBuildDate);
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "Qt：%1").arg(info.strQt);
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "HALCON：%1").arg(info.strHalcon);
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "HALCON 授权：%1").arg(info.strHalconLicense);   // 20260929 ZJH 讲义精读 P3
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "HALCON 库：%1").arg(info.strHalconLibrary);     // 20260929 ZJH 讲义精读 P3
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "许可：%1").arg(info.strLicense);
+    lst << QCoreApplication::translate("quartz::ui::AboutInfo", "根目录：%1").arg(info.strRoot);
     return lst.join(QLatin1Char('\n'));
 }
 

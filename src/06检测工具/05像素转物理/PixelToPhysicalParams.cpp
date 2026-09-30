@@ -1,5 +1,6 @@
 #include "PixelToPhysicalParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -89,12 +90,12 @@ bool PixelToPhysicalParams::fromSet(const abi::ParamSet& params, QString* pErr) 
     // 20260913 ZJH 上游节点名是**必填**：留空时下面每一帧都会去查一个空节点名，
     // 报「上游缺字段：.row」——那句话看不出是没填还是填错了，不如在装载时就说清楚
     if (m_strNodeA.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("像素转物理：必须填上游节点名");
+        if (pErr) *pErr = QCoreApplication::translate("PixelToPhysicalParams", "像素转物理：必须填上游节点名");
         return false;
     }
     if ((m_strKind == QStringLiteral("length") || m_strKind == QStringLiteral("area"))
         && m_strValueField.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("像素转物理：换算长度/面积时必须填取值字段名");
+        if (pErr) *pErr = QCoreApplication::translate("PixelToPhysicalParams", "像素转物理：换算长度/面积时必须填取值字段名");
         return false;
     }
     return true;

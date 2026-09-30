@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -15,20 +16,20 @@ bool readRecipeInfo(const QString& strPath, RecipeInfo* pOut, QString* pErr) {
     QFile file(strPath);
     if (!file.open(QIODevice::ReadOnly)) {
         // 20260914 ZJH 带上系统给的原因（权限不足 / 被占用 / 路径不存在）：只说"读不开"用户无从下手
-        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(QFileInfo(strPath).fileName(), file.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "打不开 %1：%2").arg(QFileInfo(strPath).fileName(), file.errorString());
         return false;
     }
     QJsonParseError parseErr{};
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);
     if (parseErr.error != QJsonParseError::NoError) {
         // 20260914 ZJH 把**偏移量**一起报出来：方案 JSON 常常是手改坏的，"第 N 个字符附近"能让人直接跳过去
-        if (pErr) *pErr = QStringLiteral("%1 不是合法 JSON：%2（位置 %3）")
+        if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "%1 不是合法 JSON：%2（位置 %3）")
                               .arg(QFileInfo(strPath).fileName(), parseErr.errorString())
                               .arg(parseErr.offset);
         return false;
     }
     if (!doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("%1 的顶层不是对象").arg(QFileInfo(strPath).fileName());
+        if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "%1 的顶层不是对象").arg(QFileInfo(strPath).fileName());
         return false;
     }
     const QJsonObject obj = doc.object();
@@ -96,7 +97,7 @@ QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors) {
     if (!dir.exists()) {
         // 20260914 ZJH 目录不存在不是错误（第一次启动、或者用户把 recipes 整个搬走了）：返回空表。
         // 但要说一声——空表与"目录没了"在界面上长得一样，而后者用户该知道
-        if (pErrors) *pErrors << QStringLiteral("方案目录不存在：%1").arg(strDir);
+        if (pErrors) *pErrors << QCoreApplication::translate("RecipeCatalog", "方案目录不存在：%1").arg(strDir);
         return vec;
     }
     // 20260914 ZJH 按**文件名**排序（QDir::Name），不是修改时间。编号要稳定：按时间排会让"今天改过
@@ -130,12 +131,12 @@ bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr) {
         if (info.nRecipeNo <= 0) continue;   // 理论上 assignRecipeNumbers 之后不会有，防御
 
         QFile fin(info.strPath);
-        if (!fin.open(QIODevice::ReadOnly)) { lstFailed << QStringLiteral("%1（读不开）").arg(info.strName); continue; }
+        if (!fin.open(QIODevice::ReadOnly)) { lstFailed << QCoreApplication::translate("RecipeCatalog", "%1（读不开）").arg(info.strName); continue; }
         QJsonParseError parseErr{};
         const QJsonDocument doc = QJsonDocument::fromJson(fin.readAll(), &parseErr);
         fin.close();
         if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-            lstFailed << QStringLiteral("%1（不是合法 JSON）").arg(info.strName);
+            lstFailed << QCoreApplication::translate("RecipeCatalog", "%1（不是合法 JSON）").arg(info.strName);
             continue;
         }
         QJsonObject obj = doc.object();
@@ -144,12 +145,12 @@ bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr) {
         // 20260922 ZJH QSaveFile：固化编号会连着改好几份文件，中途断电/断网盘的话，
         // 用 QFile 会留下一份截断的方案——那比编号漂移严重得多。原子改名，要么旧的完整要么新的完整
         QSaveFile fout(info.strPath);
-        if (!fout.open(QIODevice::WriteOnly)) { lstFailed << QStringLiteral("%1（写不了）").arg(info.strName); continue; }
+        if (!fout.open(QIODevice::WriteOnly)) { lstFailed << QCoreApplication::translate("RecipeCatalog", "%1（写不了）").arg(info.strName); continue; }
         fout.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        if (!fout.commit()) lstFailed << QStringLiteral("%1（保存失败）").arg(info.strName);
+        if (!fout.commit()) lstFailed << QCoreApplication::translate("RecipeCatalog", "%1（保存失败）").arg(info.strName);
     }
     if (!lstFailed.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("这几份的编号没能固化：%1").arg(lstFailed.join(QStringLiteral("、")));
+        if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "这几份的编号没能固化：%1").arg(lstFailed.join(QCoreApplication::translate("RecipeCatalog", "、")));
         return false;
     }
     return true;

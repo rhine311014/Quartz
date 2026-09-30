@@ -3,9 +3,12 @@
 #include <doctest/doctest.h>
 #include "CameraPluginHost.h"   // 20260905 ZJH 终审修复波（I4）新用例：装配插件相机需要先加载假插件宿主
 #include "HalconEngine.h"
+#include "PluginCamera.h"   // 20260929 ZJH M9 C4：看相机自己的出帧计数（退预览后到底取没取流）
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
+#include <HalconCpp.h>      // 20260929 ZJH M9 C5：给通用 GenICam 相机（文件接口）写一张图
 #include <QCoreApplication>
+#include <QElapsedTimer>   // 20260929 ZJH M9 C4：等预览帧
 #include <QDir>            // 20260929 ZJH ③ 核实：回放目录
 #include <QJsonDocument>
 #include <QTemporaryDir>   // 20260929 ZJH ③ 核实：回放目录
@@ -132,6 +135,7 @@ TEST_CASE("SolutionAssembler: 热更新链端到端下一轮生效；共用相�
         CHECK(strErr.contains("软触发工位"));
         CHECK(strErr.contains("Continuous"));          // 模式名而不是枚举整数，现场看得懂
         CHECK(strErr.contains("Software"));
+        CHECK_FALSE(solution.bindingProblem().isEmpty());   // 20260929 ZJH M9 C4：设备窗口的预检与装配期拒绝同一口径
         CHECK(assembler.stationNames().isEmpty());     // Ruling 13 的守卫照常把三个容器清回空
     }
 }
@@ -418,6 +422,7 @@ TEST_CASE("SolutionAssembler: 文件来源 + 硬触发，build 装配期直接�
     CHECK_FALSE(assembler.build(solution, camTemplate, &strErr));
     CHECK(strErr.contains(QStringLiteral("工位1")));
     CHECK(strErr.contains(QStringLiteral("不支持硬触发")));
+    CHECK_FALSE(solution.bindingProblem().isEmpty());   // 20260929 ZJH M9 C4：设备窗口的预检与装配期拒绝同一口径
     CHECK(assembler.stationNames().isEmpty());   // Ruling 13 的守卫照常把容器清回空
 }
 
@@ -551,4 +556,229 @@ TEST_CASE("SolutionAssembler: 注入落盘出口——装配时告知工位与�
     assembler.stopAll();
     CHECK(nOrderFail.load() == 0);
     CHECK(persist.nRecords.load() >= static_cast<int>(nAt + 3));
+}
+
+// ======================= 20260929 ZJH M9 C4：装配层在线改参与预览（先红后绿） =======================
+namespace {
+// 20260929 ZJH 一台假相机 Cam1（Gain 方案值 1）喂一个连续工位
+Solution fakeCamSolution() {
+    Solution solution = Solution::makeEmpty(QStringLiteral("M9 C4"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    camJson.insert(QStringLiteral("poolBlocks"), 4);
+    QJsonObject feats;
+    feats.insert(QStringLiteral("Gain"), QStringLiteral("1"));
+    camJson.insert(QStringLiteral("features"), feats);
+    solution.cameras.insert(QStringLiteral("Cam1"), camJson);
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    return solution;
+}
+CameraPluginHost& camHostC4() {
+    static CameraPluginHost s_host;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")); s_bLoaded = true; }
+    return s_host;
+}
+size_t countOf(Collector& col) { QMutexLocker lock(&col.mutex); return col.vec.size(); }
+bool waitAtLeast(const std::atomic<int>& n, int nWant, int nMs) {
+    QElapsedTimer t; t.start();
+    while (t.elapsed() < nMs) { if (n.load() >= nWant) return true; QThread::msleep(10); }
+    return n.load() >= nWant;
+}
+}
+
+TEST_CASE("M9 C4 装配层在线改参：即时参数直写并记进运行副本（断线重连不回退）；结构参数、触发键、没有的相机都拒绝并说明") {
+    REQUIRE(HalconEngine::init(nullptr));
+    REQUIRE(camHostC4().brands().contains(QStringLiteral("Fake")));
+    SolutionAssembler assembler(templateRegistry(), &camHostC4());
+    Solution solution = fakeCamSolution();
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.setCameraFeature(QStringLiteral("Cam1"), QStringLiteral("Gain"), QStringLiteral("7"), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE_MESSAGE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("Gain"), &v, &strErr), strErr.toStdString());
+    CHECK(v.toDouble() == doctest::Approx(7.0));
+    REQUIRE_MESSAGE(assembler.restartCamera(QStringLiteral("Cam1"), &strErr), strErr.toStdString());   // 断线重连：close → open 照副本重放
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("Gain"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(7.0));                                                         // 不回退成方案里的 1
+    FeatureInfo fi;
+    REQUIRE_MESSAGE(assembler.cameraFeatureInfo(QStringLiteral("Cam1"), QStringLiteral("ExposureTime"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("float"));
+    strErr.clear();
+    CHECK_FALSE(assembler.setCameraFeature(QStringLiteral("Cam1"), QStringLiteral("Width"), QStringLiteral("128"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("结构参数")));
+    strErr.clear();
+    CHECK_FALSE(assembler.setCameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("触发")));
+    strErr.clear();
+    CHECK_FALSE(assembler.setCameraFeature(QStringLiteral("NoCam"), QStringLiteral("Gain"), QStringLiteral("1"), &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK(SolutionAssembler::isStructuralFeature(QStringLiteral("PixelFormat")));
+    CHECK_FALSE(SolutionAssembler::isStructuralFeature(QStringLiteral("ExposureTime")));
+    CHECK(SolutionAssembler::isTriggerFeature(QStringLiteral("TriggerSource")));
+    assembler.stopAll();
+}
+
+TEST_CASE("M9 C4 装配层预览：预览时检测停、断线重连仍接预览；退预览时产线在跑才接回检测，停着就留停着") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(templateRegistry(), &camHostC4());
+    Solution solution = fakeCamSolution();
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    Collector col;
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(waitCount(col, 2, 3000));                                           // 检测在出记录
+    std::atomic<int> nPreview{0};
+    const SolutionAssembler::PreviewFrameFn fn = [&nPreview](const quartz::abi::FramePtr& p) { if (p) ++nPreview; };
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), fn, &strErr), strErr.toStdString());
+    CHECK(assembler.isPreviewing(QStringLiteral("Cam1")));
+    REQUIRE(waitAtLeast(nPreview, 3, 3000));                                    // 预览在出帧
+    QThread::msleep(150);                                                       // 让在途的检测记录走完
+    const size_t nRecPaused = countOf(col);
+    QThread::msleep(300);
+    CHECK(countOf(col) <= nRecPaused + 1);                                      // 检测停了（容一条在途）
+    REQUIRE_MESSAGE(assembler.restartCamera(QStringLiteral("Cam1"), &strErr), strErr.toStdString());   // 断线重连
+    const int nAfterRestart = nPreview.load();
+    CHECK(waitAtLeast(nPreview, nAfterRestart + 3, 3000));                      // 重连后仍接预览
+    CHECK(countOf(col) <= nRecPaused + 1);                                      // 没被换回检测
+    REQUIRE_MESSAGE(assembler.endPreview(QStringLiteral("Cam1"), &strErr), strErr.toStdString());
+    CHECK_FALSE(assembler.isPreviewing(QStringLiteral("Cam1")));
+    CHECK(waitCount(col, nRecPaused + 3, 3000));                                // 产线在跑：接回检测
+    assembler.stopAll();
+    // 产线停着时进出预览：退出后相机留停着，既不预览也不检测
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), fn, &strErr), strErr.toStdString());
+    const int nBefore = nPreview.load();
+    REQUIRE(waitAtLeast(nPreview, nBefore + 3, 3000));
+    REQUIRE_MESSAGE(assembler.endPreview(QStringLiteral("Cam1"), &strErr), strErr.toStdString());
+    QThread::msleep(100);
+    const int nStopped = nPreview.load();
+    const size_t nRecStopped = countOf(col);
+    QThread::msleep(300);
+    CHECK(nPreview.load() <= nStopped + 1);
+    CHECK(countOf(col) == nRecStopped);
+    auto* pPc = dynamic_cast<PluginCamera*>(assembler.camera(QStringLiteral("Cam1")));
+    REQUIRE(pPc != nullptr);
+    const quint64 nCamFrames = pPc->stats().nFrames;
+    QThread::msleep(300);
+    CHECK(pPc->stats().nFrames <= nCamFrames + 1);                              // 相机本身也没被拉起来取流（工位停着不出记录，光看记录照不出来）
+    // 预览中途开产线：预览照旧、检测不接；退预览时产线在跑才接回检测。预览中停机：预览随之结束
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), fn, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    const int nAtStart = nPreview.load();
+    CHECK(waitAtLeast(nPreview, nAtStart + 3, 3000));
+    QThread::msleep(150);
+    const size_t nRecLine = countOf(col);
+    QThread::msleep(300);
+    CHECK(countOf(col) <= nRecLine + 1);
+    REQUIRE_MESSAGE(assembler.endPreview(QStringLiteral("Cam1"), &strErr), strErr.toStdString());
+    CHECK(waitCount(col, nRecLine + 3, 3000));
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), fn, &strErr), strErr.toStdString());
+    assembler.stopAll();
+    CHECK_FALSE(assembler.isPreviewing(QStringLiteral("Cam1")));
+    CHECK(assembler.endPreview(QStringLiteral("Cam1"), &strErr));               // 已随停机结束：空操作
+}
+
+// 20260929 ZJH M9 C4（C4a-2 补）：启动时按工位配置下发边沿与延时；相机写不进延时只告警、照样启动
+TEST_CASE("M9 C4 起流按工位配置下发硬触发边沿与触发延时；相机写不进延时时照样启动") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(templateRegistry(), &camHostC4());
+    Solution solution = fakeCamSolution();
+    StationDef& def = solution.stations[0];
+    def.trigger = TriggerMode::Hardware;
+    def.strTriggerActivation = QStringLiteral("FallingEdge");
+    def.nTriggerDelayUs = 250;
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerActivation"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("FallingEdge"));
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerDelay"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(250.0));
+    assembler.stopAll();
+    // 不支持触发延时的机型：写不进只告警，起流照样成功
+    SolutionAssembler assembler2(templateRegistry(), &camHostC4());
+    Solution solution2 = fakeCamSolution();
+    QJsonObject cam = solution2.cameras.value(QStringLiteral("Cam1")).toObject();
+    QJsonObject feats = cam.value(QStringLiteral("features")).toObject();
+    feats.insert(QStringLiteral("RejectTriggerDelay"), QStringLiteral("1"));
+    cam.insert(QStringLiteral("features"), feats);
+    solution2.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution2.stations[0].trigger = TriggerMode::Software;
+    solution2.stations[0].nTriggerDelayUs = 100;
+    REQUIRE_MESSAGE(assembler2.build(solution2, camTemplate, &strErr), strErr.toStdString());
+    CHECK_MESSAGE(assembler2.startAll(&strErr), strErr.toStdString());
+    assembler2.stopAll();
+}
+
+TEST_CASE("M9 C4b 同一台相机不许两处同时预览：第二次进预览拒绝并说明，第一处照常收帧") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(templateRegistry(), &camHostC4());
+    Solution solution = fakeCamSolution();
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    std::atomic<int> nFirst{0}, nSecond{0};
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), [&nFirst](const quartz::abi::FramePtr& p) { if (p) ++nFirst; }, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(assembler.beginPreview(QStringLiteral("Cam1"), [&nSecond](const quartz::abi::FramePtr& p) { if (p) ++nSecond; }, &strErr));
+    CHECK(strErr.contains(QStringLiteral("已在预览")));
+    const int nAt = nFirst.load();
+    CHECK(waitAtLeast(nFirst, nAt + 3, 3000));   // 第一处没被顶掉
+    CHECK(nSecond.load() == 0);
+    REQUIRE(assembler.endPreview(QStringLiteral("Cam1"), &strErr));
+    assembler.stopAll();
+}
+
+TEST_CASE("M9 C5 装配层按品牌建通用 GenICam 相机（文件接口，不要插件宿主）：工位跑出记录、统计有帧数与型号、落盘算回放、重启照常") {
+    REQUIRE(HalconEngine::init(nullptr));
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strImg = tmp.filePath(QStringLiteral("a.png"));
+    {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        img.WriteImage("png", 0, strImg.toUtf8().constData());
+    }
+    Solution solution = Solution::makeEmpty(QStringLiteral("M9 C5"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("GenICam"));
+    camJson.insert(QStringLiteral("interface"), QStringLiteral("File"));
+    camJson.insert(QStringLiteral("cameraType"), strImg);
+    camJson.insert(QStringLiteral("fps"), 50);
+    solution.cameras.insert(QStringLiteral("G1"), camJson);
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("G1"), TriggerMode::Continuous));
+    FakePersist persist;   // 回调写入目标声明在装配器之前：装配器先死，回调不会写进已析构的对象
+    Collector col;
+    SolutionAssembler assembler(templateRegistry());   // 不给插件宿主：GenICam 是内置相机，不找插件
+    assembler.setPersist(&persist);
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    {
+        QMutexLocker l(&persist.m);
+        CHECK(persist.lstCalls.contains(QStringLiteral("camera:G1:sim=1")));   // 文件接口读的是盘上的图：落盘算回放
+    }
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 5000 && countOf(col) < 3) QThread::msleep(10);
+    CHECK(countOf(col) >= 3);
+    const RuntimeStats st = assembler.collectStats();
+    const auto it = std::find_if(st.cameras.begin(), st.cameras.end(), [](const CameraStats& cs) { return cs.strName == QStringLiteral("G1"); });
+    REQUIRE(it != st.cameras.end());
+    CHECK(it->nFrames >= 3u);
+    CHECK(it->strBrand == QStringLiteral("GenICam"));
+    CHECK(it->strModel == QStringLiteral("File"));
+    const size_t nBefore = countOf(col);
+    REQUIRE_MESSAGE(assembler.restartCamera(QStringLiteral("G1"), &strErr), strErr.toStdString());   // 监视器重连走的就是它：close → open → 起流
+    t.restart();
+    while (t.elapsed() < 5000 && countOf(col) < nBefore + 3) QThread::msleep(10);
+    CHECK(countOf(col) >= nBefore + 3);
+    assembler.stopAll();
 }

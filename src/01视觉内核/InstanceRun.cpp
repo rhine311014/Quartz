@@ -9,6 +9,7 @@
 #include <algorithm>   // std::max / std::sort
 #include <cmath>       // std::isnan
 #include <limits>      // quiet_NaN
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -56,12 +57,12 @@ int severityOf(abi::ToolStatus s) {
 // 20260928 ZJH 状态的中文短词（算子没写原因时拿它顶上，免得原因串只剩一个「#2」）
 QString statusWord(abi::ToolStatus s) {
     switch (s) {
-    case abi::ToolStatus::Failed:      return QStringLiteral("失败");
-    case abi::ToolStatus::ConfigError: return QStringLiteral("配置错");
-    case abi::ToolStatus::BadInput:    return QStringLiteral("输入错");
-    case abi::ToolStatus::NotFound:    return QStringLiteral("没找到");
-    case abi::ToolStatus::Timeout:     return QStringLiteral("超时");
-    case abi::ToolStatus::Aborted:     return QStringLiteral("停止");
+    case abi::ToolStatus::Failed:      return QCoreApplication::translate("InstanceRun", "失败");
+    case abi::ToolStatus::ConfigError: return QCoreApplication::translate("InstanceRun", "配置错");
+    case abi::ToolStatus::BadInput:    return QCoreApplication::translate("InstanceRun", "输入错");
+    case abi::ToolStatus::NotFound:    return QCoreApplication::translate("InstanceRun", "没找到");
+    case abi::ToolStatus::Timeout:     return QCoreApplication::translate("InstanceRun", "超时");
+    case abi::ToolStatus::Aborted:     return QCoreApplication::translate("InstanceRun", "停止");
     case abi::ToolStatus::Ok:
     case abi::ToolStatus::Skipped:     break;
     }
@@ -71,8 +72,8 @@ QString statusWord(abi::ToolStatus s) {
 // 20260928 ZJH 一个的原因（给人看）：超时一律写中文（引擎截止分支从 P8 起也写中文；这里不看原文，统一成一句）；
 // 算子没写原因的用状态词顶上
 QString reasonOf(abi::ToolStatus status, const QString& strErr) {
-    if (status == abi::ToolStatus::Timeout) return QStringLiteral("超时（工位截止时间已过）");
-    if (strErr.isEmpty()) return QStringLiteral("没跑成（%1）").arg(statusWord(status));
+    if (status == abi::ToolStatus::Timeout) return QCoreApplication::translate("InstanceRun", "超时（工位截止时间已过）");
+    if (strErr.isEmpty()) return QCoreApplication::translate("InstanceRun", "没跑成（%1）").arg(statusWord(status));
     return strErr;
 }
 
@@ -211,7 +212,7 @@ NodeReport mergeInstanceReports(const QString& strNode, const QVector<NodeReport
         return out;
     }
     out.strErr = abi::instanceTagText(nFirst, bCavity) + QLatin1Char(' ') + strReason;   // 第一个出错的（1 起，与界面、导出同一记法；穴位模式「k 号穴」）
-    if (vecErr.size() > 1) out.strErr += QStringLiteral("；另有 %1 个出错").arg(vecErr.size() - 1);
+    if (vecErr.size() > 1) out.strErr += QCoreApplication::translate("InstanceRun", "；另有 %1 个出错").arg(vecErr.size() - 1);
     return out;
 }
 

@@ -12,6 +12,7 @@
 #include <QPainterPath>
 #include <QPen>
 #include <QPolygonF>   // 20260909 ZJH U1-d Task 3：▶ 三角形用 QPolygonF 三点构造
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -57,7 +58,7 @@ PortItem::PortItem(NodeItem* pNode, bool bOutput)
     const ThemeTokens& t = Theme::instance().tokens();
     setPen(QPen(t.colorImageBg, 1.0));
     setBrush(t.colorAccent);
-    setToolTip(bOutput ? QStringLiteral("输出：按住拖到下一个节点连线") : QStringLiteral("输入"));
+    setToolTip(bOutput ? QCoreApplication::translate("quartz::ui::NodeItem", "输出：按住拖到下一个节点连线") : QCoreApplication::translate("quartz::ui::NodeItem", "输入"));
 }
 
 void PortItem::setDiameter(double dDiameter) {
@@ -90,7 +91,7 @@ void PortItem::hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) {
 
 NodeItem::NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent)
     : QGraphicsObject(pParent), m_strName(strName), m_strType(strType),
-      m_strLine1(QStringLiteral("未跑")) {   // 20260907 ZJH 缺省第一行就是"未跑"，与 RailBar 从未跑过的节点措辞一致
+      m_strLine1(QCoreApplication::translate("quartz::ui::NodeItem", "未跑")) {   // 20260907 ZJH 缺省第一行就是"未跑"，与 RailBar 从未跑过的节点措辞一致
     // 20260907 ZJH 三个标志缺一不可：Movable 让用户拖动、Selectable 让删除/属性面板能选中它、
     // SendsGeometryChanges 让 itemChange 收到 ItemPositionHasChanged（Qt 默认关掉这个通知以省开销）
     setFlags(ItemIsMovable | ItemIsSelectable | ItemSendsGeometryChanges);
@@ -128,7 +129,7 @@ void NodeItem::rebuildTextCache() {
     // m_strLine1 停在上一轮的「OK」上，不覆盖就会出现"灰卡片写着 OK"的自相矛盾
     // 20260928 ZJH ⑤b P3e：源卡片第一行右侧挂「逐个 ×6」徽标——状态词让出徽标那一截，免得压在一起
     const double dLine1W = m_instRole == InstanceRole::Source ? dTextW - fmBody.horizontalAdvance(instanceSourceBadge(m_nFound)) - 6.0 : dTextW;
-    m_strLine1Shown = fmBody.elidedText(m_bEnabled ? m_strLine1 : QStringLiteral("已停用"), Qt::ElideRight, dLine1W);
+    m_strLine1Shown = fmBody.elidedText(m_bEnabled ? m_strLine1 : tr("已停用"), Qt::ElideRight, dLine1W);
     m_strLine2Shown = m_strLine2.isEmpty() ? QString() : fmBody.elidedText(m_strLine2, Qt::ElideRight, dTextW);
     update();   // 排版变了必然要重画；本函数的每个调用点都是"内容真的变了"，不存在白刷
 }
@@ -163,14 +164,14 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
         state = vision::skippedButNg(brief.status, brief.bOk, brief.skipReason) ? NodeState::Ng : NodeState::Skipped;
         // 20260927 ZJH ④：按引擎给的原因固定三个词（已停用 / 沿用上次 / 不适用），与流程清单同一份映射；
         // 卡片被勾掉而简报还是旧的（原因不是 Disabled）时照旧写「已停用」
-        strLine1 = m_bEnabled ? nodeStatusText(status, brief.bOk, true, brief.skipReason) : QStringLiteral("已停用");
+        strLine1 = m_bEnabled ? nodeStatusText(status, brief.bOk, true, brief.skipReason) : tr("已停用");
     } else if (brief.nGate != 0 && status == abi::ToolStatus::Ok) {
         // 20260927 ZJH ④：条件节点跑成了——放行 / 不放行中性色；落空（引擎补了 ok=false）才红。读到的值放第二行（卡片窄）
         state = brief.bOk ? NodeState::Gate : NodeState::Ng;
         strLine1 = gateStatusText(brief.nGate, brief.bOk, QString());
     } else if (status == abi::ToolStatus::Timeout) {
         state = NodeState::Timeout;
-        strLine1 = QStringLiteral("超时");
+        strLine1 = tr("超时");
     } else if (status == abi::ToolStatus::Ok && brief.bOk) {
         state = NodeState::Ok;
         strLine1 = QStringLiteral("OK");
@@ -197,7 +198,7 @@ void NodeItem::setBrief(const vision::NodeBrief& brief) {
     const QString strLine2 = status == abi::ToolStatus::Skipped
                                  ? QString()
                                  : bGateValue
-                                       ? QStringLiteral("读到 %1").arg(brief.strGateValue)
+                                       ? tr("读到 %1").arg(brief.strGateValue)
                                        : nodeTimeText(brief.nUs, m_instRole == InstanceRole::Member ? brief.nInstances : -1);
     const bool bFoundChanged = m_nFound != brief.nInstances;   // 20260928 ZJH ⑤b P3e：源徽标「逐个 ×6」的个数变了也要重画
     m_nFound = brief.nInstances;
@@ -222,21 +223,21 @@ void NodeItem::updateToolTip() {
     // 没有原因时 tooltip 退回只有节点名，与 setNodeName 的既有行为一致
     // 20260918 ZJH 用户 09-18 节点勾选：停用时把话说全——卡面只有"已停用"三个字，tooltip 补上怎么恢复
     QString strTip = m_strName;
-    if (!m_bEnabled) strTip += QStringLiteral("\n已停用：本节点不参与运行（点标题左侧的勾选框恢复）");
-    if (!m_strError.isEmpty()) strTip += QStringLiteral("\n失败原因：%1").arg(m_strError);
-    if (m_bRecipeUnset) strTip += QStringLiteral("\n本配方从没设定过这个节点：参数是出厂缺省。改它的任一参数即确认");
+    if (!m_bEnabled) strTip += tr("\n已停用：本节点不参与运行（点标题左侧的勾选框恢复）");
+    if (!m_strError.isEmpty()) strTip += tr("\n失败原因：%1").arg(m_strError);
+    if (m_bRecipeUnset) strTip += tr("\n本配方从没设定过这个节点：参数是出厂缺省。改它的任一参数即确认");
     // 20260927 ZJH ②：引用问题逐条列出（卡面只有一个小三角，原因放这里——同失败原因的取舍）
-    for (const QString& s : m_lstRefErrors) strTip += QStringLiteral("\n引用错误：%1").arg(s);
-    for (const QString& s : m_lstRefWarnings) strTip += QStringLiteral("\n引用提醒：%1").arg(s);
+    for (const QString& s : m_lstRefErrors) strTip += tr("\n引用错误：%1").arg(s);
+    for (const QString& s : m_lstRefWarnings) strTip += tr("\n引用提醒：%1").arg(s);
     setToolTip(strTip);
 }
 
 void NodeItem::clearBrief() {
     // 20260907 ZJH 修复轮 1（I2）同款守卫：换工位/应用拓扑后 clearBriefs 会把全部节点过一遍，而多数本就是灰的
-    if (m_state == NodeState::Unrun && m_strLine1 == QStringLiteral("未跑") && m_strLine2.isEmpty()
+    if (m_state == NodeState::Unrun && m_strLine1 == tr("未跑") && m_strLine2.isEmpty()
         && m_strError.isEmpty()) return;
     m_state = NodeState::Unrun;
-    m_strLine1 = QStringLiteral("未跑");
+    m_strLine1 = tr("未跑");
     m_strLine2.clear();   // 20260907 ZJH 连旧耗时一起抹掉：留着一个"上次跑出来的数字"配灰色未跑框自相矛盾（同 RailBar 的取舍）
     m_bHasTime = false;   // 20260928 ZJH ⑤b P3e：没有耗时行、源徽标回到「逐个」（个数不知道）
     m_nFound = -1;

@@ -3,6 +3,7 @@
 #include "ICommAccess.h"
 #include "RunContext.h"
 #include <QMetaType>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -16,11 +17,11 @@ QVector<abi::FieldDesc> PlcWriteTool::outputFields() const {
 
 abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
     if (!ctx.pRun->pComm) {
-        ctx.strError = QStringLiteral("本方案未配置通信（comm 段为空），无法使用 PLC 写节点");
+        ctx.strError = QCoreApplication::translate("PlcWriteTool", "本方案未配置通信（comm 段为空），无法使用 PLC 写节点");
         return abi::ToolStatus::Failed;
     }
     if (m_params.channel().isEmpty()) {
-        ctx.strError = QStringLiteral("未指定通道名");
+        ctx.strError = QCoreApplication::translate("PlcWriteTool", "未指定通道名");
         return abi::ToolStatus::ConfigError;
     }
 
@@ -56,7 +57,7 @@ abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
             // 20260928 ZJH ⑤a：多值字段（一图多件的 rows / scores……）**不取第一个**——原先静默写第 1 个值，PLC 以为这就是这一件的数。
             // 整表不写（守「全部成功才发一次」的原子性），报配置错并点名本件几个值；一个值的列表照常写（单值即 N=1）
             if (vals.size() > 1) {
-                ctx.strError = QStringLiteral("映射表第 %1 行：字段 %2 这一件有 %3 个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）；逐个写出暂不支持")
+                ctx.strError = QCoreApplication::translate("PlcWriteTool", "映射表第 %1 行：字段 %2 这一件有 %3 个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）；逐个写出暂不支持")
                                    .arg(i + 1).arg(row.strKey).arg(vals.size());
                 return abi::ToolStatus::ConfigError;
             }
@@ -64,24 +65,24 @@ abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
                 bool bOk = false;
                 dValue = vals.first().toDouble(&bOk);
                 if (!bOk) {
-                    ctx.strError = QStringLiteral("映射表第 %1 行：字段 %2 的值不是数值")
+                    ctx.strError = QCoreApplication::translate("PlcWriteTool", "映射表第 %1 行：字段 %2 的值不是数值")
                                        .arg(i + 1).arg(row.strKey);
                     return abi::ToolStatus::Failed;
                 }
             } else if (m_params.onMissing() == PlcOnMissing::Fail) {
-                ctx.strError = QStringLiteral("映射表第 %1 行：字段 %2 为空").arg(i + 1).arg(row.strKey);
+                ctx.strError = QCoreApplication::translate("PlcWriteTool", "映射表第 %1 行：字段 %2 为空").arg(i + 1).arg(row.strKey);
                 return abi::ToolStatus::Failed;
             }
         } else if (m_params.onMissing() == PlcOnMissing::Fail) {
             // 20260913 ZJH 缺省整条失败而不是补零：上游节点失败时结果表里没有该字段，
             // 补零会让 PLC 收到一个**看着正常的 0**，产线据此判良品
-            ctx.strError = QStringLiteral("映射表第 %1 行：结果表里没有字段 %2（上游节点是否失败？）")
+            ctx.strError = QCoreApplication::translate("PlcWriteTool", "映射表第 %1 行：结果表里没有字段 %2（上游节点是否失败？）")
                                .arg(i + 1).arg(row.strKey);
             return abi::ToolStatus::Failed;
         }
 
         if (!plcEncodeValue(dValue * row.dScale, row.format, row.order, &words)) {
-            ctx.strError = QStringLiteral("映射表第 %1 行：字段 %2 的值 %3 乘 %4 后超出目标格式量程")
+            ctx.strError = QCoreApplication::translate("PlcWriteTool", "映射表第 %1 行：字段 %2 的值 %3 乘 %4 后超出目标格式量程")
                                .arg(i + 1).arg(row.strKey).arg(dValue).arg(row.dScale);
             return abi::ToolStatus::Failed;
         }

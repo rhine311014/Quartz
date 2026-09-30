@@ -1,0 +1,27 @@
+#pragma once
+#include "ITool.h"
+#include "DlClassifyParams.h"
+
+namespace quartz::tools {
+
+// 20260930 ZJH P7b 深度学习分类（设计 docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md）：
+// 用姊妹项目导出的分类交付包判「这是哪一类」，类别在合格类别里且置信度够就合格。
+// 模型由节点自己持有（裁定 P7-a）、首次运行时载（裁定 P7-e），在工位线程上同步推理
+class DlClassifyTool : public abi::ITool {
+public:
+    static QString staticTypeName() { return QStringLiteral("DlClassify"); }
+    QString typeName() const override { return staticTypeName(); }
+    QString displayName() const override { return QStringLiteral("深度学习分类"); }
+    QString category() const override { return QStringLiteral("检测"); }
+    const QVector<abi::ParamSpec>& paramSpecs() const override { return DlClassifyParams::specs(); }
+    QVector<abi::FieldDesc> outputFields() const override;
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }
+    abi::ToolStatus run(abi::ToolContext& ctx) override;
+    void save(QJsonObject& o) const override { m_params.toJson(o); }
+    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+private:
+    DlClassifyParams m_params;   // 参数
+    dl::DlSession    m_session;  // 清单与模型（改参不载，首次运行时载）
+};
+
+}   // namespace quartz::tools

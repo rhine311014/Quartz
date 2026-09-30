@@ -3,6 +3,7 @@
 #include "Logger.h"
 #include <QHostAddress>
 #include <QTcpSocket>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -31,7 +32,7 @@ bool TcpServerTransport::open(QString* pErr) {
     // 用例连 127.0.0.1 同样能命中，所以这个选择不牺牲可测性
     if (!m_server.listen(QHostAddress::Any, m_nPort)) {
         if (pErr) {
-            *pErr = QStringLiteral("监听端口 %1 失败：%2").arg(m_nPort).arg(m_server.errorString());
+            *pErr = QStringLiteral("监听端口 %1 失败：%2").arg(m_nPort).arg(m_server.errorString());   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         }
         return false;
     }
@@ -96,7 +97,7 @@ LinkState TcpServerTransport::state() const {
 bool TcpServerTransport::writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) {
     acceptPending();
     if (!isOpen()) {
-        if (pErr) *pErr = QStringLiteral("无客户端连接（监听端口 %1）").arg(m_server.serverPort());
+        if (pErr) *pErr = QCoreApplication::translate("TcpServerTransport", "无客户端连接（监听端口 %1）").arg(m_server.serverPort());
         return false;
     }
     if (data.isEmpty()) return true;
@@ -105,13 +106,13 @@ bool TcpServerTransport::writeAll(const QByteArray& data, int nTimeoutMs, QStrin
     while (nSent < data.size()) {
         const qint64 n = m_pActive->write(data.constData() + nSent, data.size() - nSent);
         if (n < 0) {
-            if (pErr) *pErr = QStringLiteral("写出失败：%1").arg(m_pActive->errorString());
+            if (pErr) *pErr = QCoreApplication::translate("TcpServerTransport", "写出失败：%1").arg(m_pActive->errorString());
             return false;
         }
         nSent += n;
         if (!m_pActive->waitForBytesWritten(nTimeoutMs)) {
             if (pErr) {
-                *pErr = QStringLiteral("写出超时（已写 %1/%2 字节）：%3")
+                *pErr = QCoreApplication::translate("TcpServerTransport", "写出超时（已写 %1/%2 字节）：%3")
                             .arg(nSent).arg(data.size()).arg(m_pActive->errorString());
             }
             return false;
@@ -128,13 +129,13 @@ bool TcpServerTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString
     // waitForNewConnection 会跑本地事件循环，所以这里也顺带把已排队的连接推进了
     if (!isOpen()) {
         if (!m_server.isListening()) {
-            if (pErr) *pErr = QStringLiteral("未在监听");
+            if (pErr) *pErr = QCoreApplication::translate("TcpServerTransport", "未在监听");
             return false;
         }
         m_server.waitForNewConnection(nTimeoutMs);
         acceptPending();
         if (!isOpen()) {
-            if (pErr) *pErr = QStringLiteral("无客户端连接（监听端口 %1）").arg(m_server.serverPort());
+            if (pErr) *pErr = QCoreApplication::translate("TcpServerTransport", "无客户端连接（监听端口 %1）").arg(m_server.serverPort());
             return false;
         }
     }
@@ -148,11 +149,11 @@ bool TcpServerTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString
 
     if (!m_pActive->waitForReadyRead(nTimeoutMs)) {
         if (m_pActive->state() != QAbstractSocket::ConnectedState) {
-            if (pErr) *pErr = QStringLiteral("客户端已断开");
+            if (pErr) *pErr = QCoreApplication::translate("TcpServerTransport", "客户端已断开");
             // 20260913 ZJH 顺手清掉，下一次调用会重新等新客户端
             acceptPending();
         } else {
-            if (pErr) *pErr = QStringLiteral("读超时（%1 ms）").arg(nTimeoutMs);
+            if (pErr) *pErr = QCoreApplication::translate("TcpServerTransport", "读超时（%1 ms）").arg(nTimeoutMs);
         }
         return false;
     }

@@ -59,6 +59,7 @@ void NumericPanel::feed(const RecordView& v) {
         m_pValue->setText(formatBoundValue(shown));
         m_pTitle->setText(m_strTitleBase + boundWorstSuffix(g));
         m_bOk = shown.bOk;
+        m_bWarn = itemLight(shown) == BoundLight::Warn;   // 20260929 ZJH P5d：与指示灯同一条判法
         m_bHas = true;
     }
     refreshColors();
@@ -66,7 +67,8 @@ void NumericPanel::feed(const RecordView& v) {
 
 void NumericPanel::refreshColors() {
     const ThemeTokens& t = Theme::instance().tokens();
-    const QColor color = !m_bHas ? t.colorTextDim : (m_bOk ? t.colorText : t.colorNgText);
+    // 20260929 ZJH P5d：提示 → 琥珀字（colorWarnText 是给面板上的文字用的那一套，对比度由 TestThemeContrast 钉住）
+    const QColor color = !m_bHas ? t.colorTextDim : (!m_bOk ? t.colorNgText : (m_bWarn ? t.colorWarnText : t.colorText));
     m_pValue->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
     m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
     setStyleSheet(QStringLiteral("NumericPanel { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
@@ -110,6 +112,7 @@ void IndicatorPanel::feed(const RecordView& v) {
         case BoundLight::None: s = State::None; break;
         case BoundLight::Ok:   s = State::Ok; break;
         case BoundLight::Ng:   s = State::Ng; break;
+        case BoundLight::Warn: s = State::Warn; break;   // 20260929 ZJH P5d
         }
         strCount = boundCountText(g, nNodeInstances);
     }
@@ -135,6 +138,7 @@ void IndicatorPanel::paintEvent(QPaintEvent*) {
     // 20260925 ZJH A5a：状态灯用亮的那一套——深色主题下填充绿压在面板上只有 2.93:1，灯都看不清
     if (m_state == State::Ok) color = t.colorOkText;
     else if (m_state == State::Ng) color = t.colorNgText;
+    else if (m_state == State::Warn) color = t.colorWarnText;   // 20260929 ZJH P5d：提示琥珀灯
     painter.setPen(Qt::NoPen);
     painter.setBrush(color);
     painter.drawEllipse(rCircle);
@@ -163,7 +167,7 @@ void ButtonPanel::configure(const QVariantMap& cfg) {
     QString strLabel = cfg.value(QStringLiteral("label")).toString();
     BoundAction a;
     if (strLabel.isEmpty() && actionFromKey(m_strAction, &a)) strLabel = actionTitle(a);
-    if (strLabel.isEmpty()) strLabel = QStringLiteral("（未绑定动作）");
+    if (strLabel.isEmpty()) strLabel = tr("（未绑定动作）");
     m_pButton->setText(strLabel);
     m_pButton->setEnabled(actionFromKey(m_strAction, &a));
 }

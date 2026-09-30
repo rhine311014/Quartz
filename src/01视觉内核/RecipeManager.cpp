@@ -14,6 +14,7 @@
 #include "Audit.h"   // 20260915 ZJH M8-T1：换型记审计
 
 #include <QFileInfo>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -33,7 +34,7 @@ QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, co
         if (!doc.load(info.strPath, &strErr)) {
             // 20260927 ZJH ②-V1：更新版本的程序存的配方读不了，但它**很可能**存着这个节点——静默跳过会让它从警告名单里消失。
             // 列出来并说明没法检查；真正的坏文件照旧跳过，不为它拦住改名
-            if (fileFormatVersionOf(info.strPath) > kFileFormatVersion) lst << QStringLiteral("%1（文件是更新版本存的，未能检查）").arg(info.strName);
+            if (fileFormatVersionOf(info.strPath) > kFileFormatVersion) lst << tr("%1（文件是更新版本存的，未能检查）").arg(info.strName);
             continue;
         }
         if (doc.mapParams.contains(strKey)) { lst << info.strName; continue; }
@@ -97,7 +98,7 @@ bool RecipeManager::switchTo(int nRecipeNo, QString* pErr, UnsavedPolicy policy)
     if (nIdx < 0) {
         // 20260914 ZJH 找不到这个号：**就地失败**，一个字都不动。这条是给 PLC 送来一个不存在的型号
         // 留的——那时候机器绝不能"猜一个最接近的"或者退到第一份配方开跑，那是会流出不良品的失败方式
-        if (pErr) *pErr = QStringLiteral("没有 %1 号方案").arg(nRecipeNo);
+        if (pErr) *pErr = tr("没有 %1 号方案").arg(nRecipeNo);
         return false;
     }
     return switchToPath(m_vecRecipes[nIdx].strPath, pErr, policy);
@@ -110,14 +111,14 @@ bool RecipeManager::openPath(const QString& strPath, QString* pErr, UnsavedPolic
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
                            const QString& strToFlow, bool bUnsaved) {
     // 20260925 ZJH 第一行说"从哪到哪"：换错配方的代价是拿错参数测一整批件，这一行必须一眼能核对
-    QString strText = QStringLiteral("从「%1」切换到「%2」").arg(strFromLabel, strToLabel);
+    QString strText = QCoreApplication::translate("RecipeManager", "从「%1」切换到「%2」").arg(strFromLabel, strToLabel);
     // 流程名只在有的时候写：老的整份方案没有流程这一层，写一个空的「流程「」」只会让人疑惑
-    if (!strToFlow.isEmpty()) strText += QStringLiteral("（流程「%1」）").arg(strToFlow);
-    strText += QStringLiteral("。\n\n切换期间会停线，切完自动重新启动。");
+    if (!strToFlow.isEmpty()) strText += QCoreApplication::translate("RecipeManager", "（流程「%1」）").arg(strToFlow);
+    strText += QCoreApplication::translate("RecipeManager", "。\n\n切换期间会停线，切完自动重新启动。");
     // 20260925 ZJH 有未存改动时明说"先存进当前这份"——点名是**当前**这份，
     // 用户才知道改动不会跟着带进新配方、也不会丢
     if (bUnsaved) {
-        strText += QStringLiteral("\n\n当前配方有未存的改动，会先保存到「%1」再切换。").arg(strFromLabel);
+        strText += QCoreApplication::translate("RecipeManager", "\n\n当前配方有未存的改动，会先保存到「%1」再切换。").arg(strFromLabel);
     }
     return strText;
 }
@@ -138,13 +139,13 @@ QString safeFileStem(const QString& strName) {
 
 bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     const QString strName = strNewName.trimmed();
-    if (strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("配方名不能是空的"); return false; }
-    if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = QStringLiteral("还不知道方案目录在哪（没扫过）"); return false; }
+    if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
+    if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = tr("还不知道方案目录在哪（没扫过）"); return false; }
 
     const QString strStem = safeFileStem(strName);
     const QString strTargetPath = m_strRecipeDir + QLatin1Char('/') + strStem + QStringLiteral(".recipe.json");
     if (QFileInfo::exists(strTargetPath)) {
-        if (pErr) *pErr = QStringLiteral("已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉")
+        if (pErr) *pErr = tr("已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉")
                               .arg(strName, QFileInfo(strTargetPath).fileName());
         return false;   // 20260922 ZJH **绝不覆盖**：另存为把别人覆盖掉是最坏的一种"顺手"
     }
@@ -156,7 +157,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     const QString strFlowDir = flowDirOf(m_strRecipeDir);
     QString strDirErr;
     if (!foundation::Paths::ensureDir(strFlowDir, &strDirErr)) {
-        if (pErr) *pErr = QStringLiteral("建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
+        if (pErr) *pErr = tr("建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
         return false;
     }
     const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName);
@@ -173,7 +174,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
         flow.extra.remove(QStringLiteral("recipeNo"));       // 型号是配方的属性，不是流程的
         QString strSaveErr;
         if (!flow.save(strFlowPath, &strSaveErr)) {
-            if (pErr) *pErr = QStringLiteral("流程存不下来（%1）：%2").arg(strFlowPath, strSaveErr);
+            if (pErr) *pErr = tr("流程存不下来（%1）：%2").arg(strFlowPath, strSaveErr);
             return false;
         }
     }
@@ -282,7 +283,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
 
     QString strSaveErr;
     if (!doc.save(strTargetPath, &strSaveErr)) {
-        if (pErr) *pErr = QStringLiteral("配方存不下来：%1").arg(strSaveErr);
+        if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);
         return false;
     }
     foundation::Audit::record(QStringLiteral("另存为配方"), flowNameOf(m_solution), strName);
@@ -291,9 +292,9 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     // 20260922 ZJH 拷贝失败**不算整体失败**（配方本身已经存好了、也能跑），但必须说出来：
     // 用户以为新配方是独立的，而某几个模板其实还指着老文件，在新配方上重训就会弄坏旧配方
     if (!lstCopyFailed.isEmpty() && pErr) {
-        *pErr = QStringLiteral("配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，"
+        *pErr = tr("配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，"
                                "它们与旧配方共用同一批文件")
-                    .arg(lstCopyFailed.join(QStringLiteral("、")));
+                    .arg(lstCopyFailed.join(tr("、")));
     }
     return true;
 }
@@ -304,11 +305,11 @@ bool RecipeManager::removeRecipe(const QString& strPath, QString* pErr) {
     const QString strTarget = QFileInfo(strPath).canonicalFilePath();
     const QString strCurrent = m_strCurrentPath.isEmpty() ? QString() : QFileInfo(m_strCurrentPath).canonicalFilePath();
     if (!strTarget.isEmpty() && strTarget == strCurrent) {
-        if (pErr) *pErr = QStringLiteral("正在跑的配方不能删。先切到别的配方，再回来删这一份");
+        if (pErr) *pErr = tr("正在跑的配方不能删。先切到别的配方，再回来删这一份");
         return false;
     }
     if (!QFileInfo::exists(strPath)) {
-        if (pErr) *pErr = QStringLiteral("配方文件已经不在了：%1").arg(strPath);
+        if (pErr) *pErr = tr("配方文件已经不在了：%1").arg(strPath);
         return false;
     }
 
@@ -316,13 +317,13 @@ bool RecipeManager::removeRecipe(const QString& strPath, QString* pErr) {
     // 重排过的号了，等于把漂移固化下来——正好是这道闸要防的那件事
     QString strPinErr;
     if (!pinRecipeNumbers(m_vecRecipes, &strPinErr)) {
-        if (pErr) *pErr = QStringLiteral("删除中止：编号没能固化（%1）。不固化就删会让其后所有型号号前移，PLC 型号表会对不上").arg(strPinErr);
+        if (pErr) *pErr = tr("删除中止：编号没能固化（%1）。不固化就删会让其后所有型号号前移，PLC 型号表会对不上").arg(strPinErr);
         return false;   // 固化失败就**不删**：宁可没删掉，也不能删出一堆错号
     }
 
     QFile f(strPath);
     if (!f.remove()) {
-        if (pErr) *pErr = QStringLiteral("删不掉 %1：%2").arg(QFileInfo(strPath).fileName(), f.errorString());
+        if (pErr) *pErr = tr("删不掉 %1：%2").arg(QFileInfo(strPath).fileName(), f.errorString());
         return false;
     }
     // 20260922 ZJH ③ 只删这一个 .json。resource 目录一个字不碰——见头文件
@@ -333,19 +334,19 @@ bool RecipeManager::removeRecipe(const QString& strPath, QString* pErr) {
 
 bool RecipeManager::renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr) {
     if (strNewName.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("配方名不能是空的");
+        if (pErr) *pErr = tr("配方名不能是空的");
         return false;
     }
     QFile fin(strPath);
     if (!fin.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(QFileInfo(strPath).fileName(), fin.errorString());
+        if (pErr) *pErr = tr("打不开 %1：%2").arg(QFileInfo(strPath).fileName(), fin.errorString());
         return false;
     }
     QJsonParseError parseErr{};
     const QJsonDocument doc = QJsonDocument::fromJson(fin.readAll(), &parseErr);
     fin.close();
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("%1 不是合法 JSON，改不了名").arg(QFileInfo(strPath).fileName());
+        if (pErr) *pErr = tr("%1 不是合法 JSON，改不了名").arg(QFileInfo(strPath).fileName());
         return false;
     }
     QJsonObject obj = doc.object();
@@ -355,12 +356,12 @@ bool RecipeManager::renameRecipe(const QString& strPath, const QString& strNewNa
     // 等于一次重命名顺带动了 PLC 型号表——用户要的只是换个显示名而已
     QSaveFile fout(strPath);
     if (!fout.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(QFileInfo(strPath).fileName(), fout.errorString());
+        if (pErr) *pErr = tr("写不了 %1：%2").arg(QFileInfo(strPath).fileName(), fout.errorString());
         return false;
     }
     fout.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
     if (!fout.commit()) {
-        if (pErr) *pErr = QStringLiteral("保存失败：%1").arg(fout.errorString());
+        if (pErr) *pErr = tr("保存失败：%1").arg(fout.errorString());
         return false;
     }
     foundation::Audit::record(QStringLiteral("配方改名"), strOld, strNewName.trimmed());
@@ -372,7 +373,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     if (!m_fnStop || !m_fnBuild || !m_fnStart) {
         // 20260914 ZJH 三件事没注全就不许换：少任何一个都会让换型半途而废（比如停得下来却装配不了），
         // 而那种半成品状态比干脆不换危险得多
-        if (pErr) *pErr = QStringLiteral("换型能力尚未就绪（装配器未注入）");
+        if (pErr) *pErr = tr("换型能力尚未就绪（装配器未注入）");
         return false;
     }
 
@@ -393,7 +394,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     if (policy == UnsavedPolicy::SaveFirst && m_fnSave && m_solution.isDirty()) {
         QString strSaveErr;
         if (!m_fnSave(&strSaveErr)) {
-            if (pErr) *pErr = QStringLiteral("换型中止：当前配方有未存的改动，保存失败（%1）。产线未停").arg(strSaveErr);
+            if (pErr) *pErr = tr("换型中止：当前配方有未存的改动，保存失败（%1）。产线未停").arg(strSaveErr);
             return false;
         }
         // 20260925 ZJH 留痕：事后查「那几个上下限是什么时候落盘的」时，这一条能说清楚
@@ -411,7 +412,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     if (!m_fnStop(&strStopErr)) {
         // 20260914 ZJH 停不下来就**绝不往下走**。旧流程还在跑，新方案的参数灌进去就是两不像：
         // 界面显示的是新方案，实际在测的是旧的。此时什么都没动过，不需要回滚
-        if (pErr) *pErr = QStringLiteral("换型中止：停机失败（%1）").arg(strStopErr);
+        if (pErr) *pErr = tr("换型中止：停机失败（%1）").arg(strStopErr);
         return false;
     }
 
@@ -425,12 +426,12 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     const bool bLoaded = m_fnLoad ? m_fnLoad(strPath, &loaded, &strLoadErr)
                                   : loaded.load(strPath, &strLoadErr);
     if (!bLoaded) {
-        if (pErr) *pErr = QStringLiteral("换型失败：读不了 %1（%2）").arg(strWhat, strLoadErr);
+        if (pErr) *pErr = tr("换型失败：读不了 %1（%2）").arg(strWhat, strLoadErr);
         QString strBackErr;
         // 20260914 ZJH 方案没动过，但已经停机了——必须把原来那份重新装配启动，否则产线停在那里，
         // 而界面上看起来只是"换型失败"这么一句话
         if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
-            *pErr += QStringLiteral("；且回滚失败：%1").arg(strBackErr);
+            *pErr += tr("；且回滚失败：%1").arg(strBackErr);
         }
         return false;
     }
@@ -442,20 +443,20 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
 
     QString strBuildErr;
     if (!m_fnBuild(&strBuildErr)) {
-        if (pErr) *pErr = QStringLiteral("换型失败：%1 装配不了（%2）").arg(strWhat, strBuildErr);
+        if (pErr) *pErr = tr("换型失败：%1 装配不了（%2）").arg(strWhat, strBuildErr);
         QString strBackErr;
         if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
-            *pErr += QStringLiteral("；且回滚失败：%1").arg(strBackErr);
+            *pErr += tr("；且回滚失败：%1").arg(strBackErr);
         }
         return false;
     }
 
     QString strStartErr;
     if (!m_fnStart(&strStartErr)) {
-        if (pErr) *pErr = QStringLiteral("换型失败：%1 启动不了（%2）").arg(strWhat, strStartErr);
+        if (pErr) *pErr = tr("换型失败：%1 启动不了（%2）").arg(strWhat, strStartErr);
         QString strBackErr;
         if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
-            *pErr += QStringLiteral("；且回滚失败：%1").arg(strBackErr);
+            *pErr += tr("；且回滚失败：%1").arg(strBackErr);
         }
         return false;
     }
@@ -488,7 +489,7 @@ bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath
     if (!restored.fromJson(snapshot, &strErr)) {
         // 20260914 ZJH 快照是本进程自己 toJson() 出来的，理论上一定装得回去。仍然判一次——
         // 真走到这里说明 toJson/fromJson 这一对不对称，那是个必须暴露出来的缺陷，不能吞掉
-        if (pErr) *pErr = QStringLiteral("恢复原方案内容失败：%1").arg(strErr);
+        if (pErr) *pErr = tr("恢复原方案内容失败：%1").arg(strErr);
         return false;
     }
     m_solution = std::move(restored);
@@ -497,11 +498,11 @@ bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath
     // 它们此刻还在内存里——必须仍算脏，否则关窗与之后的换型都不会存它们
     if (bWasDirty) m_solution.markDirty();
     if (!m_fnBuild(&strErr)) {
-        if (pErr) *pErr = QStringLiteral("按原方案重新装配失败：%1").arg(strErr);
+        if (pErr) *pErr = tr("按原方案重新装配失败：%1").arg(strErr);
         return false;
     }
     if (!m_fnStart(&strErr)) {
-        if (pErr) *pErr = QStringLiteral("按原方案重新启动失败：%1").arg(strErr);
+        if (pErr) *pErr = tr("按原方案重新启动失败：%1").arg(strErr);
         return false;
     }
     return true;

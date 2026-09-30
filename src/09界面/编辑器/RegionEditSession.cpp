@@ -5,6 +5,7 @@
 #include <algorithm>   // 20260921 ZJH 画笔半径取 max   // polygonRoiToTuples——本类不重复多边形换算这套逻辑，直接借 Task 6 那份
 
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -87,7 +88,7 @@ bool RegionEditSession::tryAccumulated(HalconCpp::HRegion* pOut, QString* pErr) 
         } catch (const HalconCpp::HException& e) {
             // 20260929 ZJH HALCON：原文自带 #错误码，再点出是哪个算子（Union2 / Difference / GenEmptyRegion）
             if (pErr) {
-                *pErr = QStringLiteral("%1（算子 %2）").arg(QString::fromUtf8(e.ErrorMessage().Text()),
+                *pErr = QCoreApplication::translate("quartz::ui::RegionEditSession", "%1（算子 %2）").arg(QString::fromUtf8(e.ErrorMessage().Text()),
                                                            QString::fromUtf8(e.ProcName().Text()));
             }
             return false;
@@ -115,7 +116,7 @@ QString RegionEditSession::fileSuffix(Kind kind) {
 }
 
 QString RegionEditSession::title(Kind kind) {
-    return kind == Kind::Clutter ? QStringLiteral("负区域编辑") : QStringLiteral("掩模编辑");
+    return kind == Kind::Clutter ? QCoreApplication::translate("quartz::ui::RegionEditSession", "负区域编辑") : QCoreApplication::translate("quartz::ui::RegionEditSession", "掩模编辑");
 }
 
 QString RegionEditSession::fillColor(Kind kind) {
@@ -193,7 +194,7 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
         if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
         return false;
     }
-    if (pErr) *pErr = QStringLiteral("未知图形：%1").arg(strShape);
+    if (pErr) *pErr = QCoreApplication::translate("quartz::ui::RegionEditSession", "未知图形：%1").arg(strShape);
     return false;
 }
 

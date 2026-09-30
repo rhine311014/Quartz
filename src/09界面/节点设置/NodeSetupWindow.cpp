@@ -8,7 +8,10 @@
 #include "OutputPage.h"  // 20260914 ZJH M1-T4：输出页
 #include "RegionPage.h"  // 20260914 ZJH M1-T6：区域页
 #include "CavityPage.h"  // 20260928 ZJH ⑤b P6b：穴位页（CavityTeach 的纯函数随它进来）
+#include "RulesPage.h"   // 20260929 ZJH P5e-3：规则页（计算节点）
+#include "FieldPickerDialog.h"   // 20260929 ZJH P5e-3：规则页「插入字段…」弹的选字段窗
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6b：cavityModelFingerprint（写回存指纹、过期判定，与体检同一个函数）
+#include <algorithm>     // 20260929 ZJH P5e-3：规则页放宽右栏（std::min / std::max）
 #include <limits>        // 20260928 ZJH ⑤b P6b：重新归位定不出间距时容差给无穷大
 #include <utility>       // 20260928 ZJH ⑤b P6b：std::exchange（取走在途的穴位派工）
 #include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
@@ -72,6 +75,7 @@ namespace {
 // 再宽就白占画面。名字更长时 NodeRail 自己省略中段，不把整条栏撑开
 constexpr int kNodeRailWidth = 132;
 constexpr int kPropsWidth = 330;
+constexpr int kRulesPanelWidth = 640;   // 20260929 ZJH P5e-3：计算节点的规则表八栏，右栏放宽到这么宽
 
 // 20260928 ZJH ⑤b P6b：把一张图包成本地执行器的帧；没图 / 包失败给空指针（执行器对相机来源没帧会报一句人话）。
 // 判空与包帧放在同一个 try 里——理由同 runLocal 那段（HObject 赋值走 HALCON 引用计数，句柄异常时会抛）
@@ -90,7 +94,7 @@ abi::FramePtr frameOf(const HalconCpp::HImage& hoImage) {
 
 NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent)
     : QMainWindow(pParent), m_solution(solution), m_registry(registry) {
-    setWindowTitle(QStringLiteral("Quartz 节点设置"));
+    setWindowTitle(tr("Quartz 节点设置"));
     resize(1400, 860);
     // 20260909 ZJH 关闭 = 隐藏（设计 §5.1）：main.cpp 把本窗口当单例持有，用户每次点「模板设置」都回到同一个
     // 对象。WA_DeleteOnClose 本来就默认为假，显式写出来是为了让"关窗不会析构本对象"成为一条读代码时看得见的
@@ -125,10 +129,17 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
         return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
     });
+    // 20260929 ZJH P5e-4：计算节点改限要拿 rules 原文——读方案里这个节点的现值
+    m_pJudge->setParamValueFn([this](const QString& strKey) {
+        const vision::StationDef* pDef = m_solution.station(m_strStation);
+        const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+        return pNode ? pNode->params.value(strKey) : QVariant();
+    });
     // 20260914 ZJH 限值写回成功 → 设定页刷新（它虽然藏了 Judge 档，但参数表的"脏"状态要跟上）→
     // 本地重跑一次让灯立刻按新上下限翻（M1-T4「改参自动运行到此」在判定页先落地）
     connect(m_pJudge, &JudgePage::limitChanged, this, [this](const QString&) {
         m_pProps->refresh();
+        refreshRulesPage();   // 20260929 ZJH P5e-4：计算节点的限值写进了 rules——规则页跟上
         // 20260914 ZJH M1-T4：与设定页改参走同一条去抖路——两条路径两种时序，将来会咬人
         scheduleAutoRun();
     });
@@ -139,7 +150,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         if (m_strNode.isEmpty()) return;
         // 20260918 ZJH 用户 09-18「单个节点运行」：改参数后只重跑本节点，上游用上一轮的结果——
         // 这是本窗口里点得最频繁的一条路径（拖一次阈值就跑一次），上游那些重算子没有任何理由跟着重来
-        runLocal(m_strNode, QStringLiteral("参数已改；"), true);
+        runLocal(m_strNode, tr("参数已改；"), true);
     });
     // 20260914 ZJH M1-T4：设定页「标准 / 详细」。缺省只看现场档（Field）；勾「显示专家参数」才露 Expert 与 Display。
     // 用一个复选框而不是两个子页签：两页各放一份 PropertyPanel 就有两个提交入口盯着同一个节点，
@@ -158,7 +169,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         QStringList lstFixes;
         QString strErr;
         if (!m_solution.setParam(m_strStation, m_strNode, QStringLiteral("threshold"), dThreshold, m_registry, &strErr, &lstFixes)) {
-            hint(QStringLiteral("阈值没写进去：%1").arg(strErr), true);
+            hint(tr("阈值没写进去：%1").arg(strErr), true);
             return;
         }
         m_pProps->refresh();   // 设定页的「边幅值阈值」那一行要跟上
@@ -191,8 +202,8 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     connect(m_pModel, &ModelPage::templateAddRequested, this, &NodeSetupWindow::onTplAdd);
     connect(m_pModel, &ModelPage::templateRemoveRequested, this, &NodeSetupWindow::onTplRemove);
     connect(m_pModel, &ModelPage::templateRenameRequested, this, &NodeSetupWindow::onTplRename);
-    pRightTabs->addTab(m_pModel, QStringLiteral("建模"));
-    pRightTabs->addTab(pSettingsPage, QStringLiteral("设定"));
+    pRightTabs->addTab(m_pModel, tr("建模"));
+    pRightTabs->addTab(pSettingsPage, tr("设定"));
     // 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：第二页。形状下拉（算子给选时才出现）+ 当前可见的 ROI 行，
     // 每行一颗「在图上编辑」——走的是 runAction("roi", key) 那条既有的编辑链（与设定页那颗按钮同一条路），
     // 本页只是把"看哪里"从几十行参数里单独拎出来。改形状写回经 Solution::setParam（与判定页同一个注入）
@@ -207,7 +218,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         refreshRegionPage();    // 本页的可见 Roi 行随形状变
         scheduleAutoRun();      // M1-T4：改参去抖自动运行到此
     });
-    pRightTabs->addTab(m_pRegion, QStringLiteral("区域"));
+    pRightTabs->addTab(m_pRegion, tr("区域"));
     // 20260928 ZJH ⑤b P6b（R11）：「穴位」页，紧挨着「区域」（都是「看哪里」）。只三个匹配显示，refreshCavityPage 按规格显隐。
     // 要跑一轮的（示教 / 补新穴 / 重新归位）走 runCavityJob；只改列表的（删、加、编号、改坐标、清空）直接写回；核对 = 运行到此
     m_pCavity = new CavityPage(this);
@@ -222,7 +233,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         QStringList lstFixes;
         QString strErr;
         if (!m_solution.setParam(m_strStation, m_strNode, QStringLiteral("cavityTol"), dTol, m_registry, &strErr, &lstFixes)) {
-            m_pCavity->setMessage(QStringLiteral("容差没写进去：%1").arg(strErr), true);
+            m_pCavity->setMessage(tr("容差没写进去：%1").arg(strErr), true);
         } else {
             m_pCavity->setMessage(QString(), false);
             emit paramCommitted(m_strStation, m_strNode, QStringLiteral("cavityTol"));
@@ -230,8 +241,34 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         }
         refreshCavityPage();     // 成败都照方案现值重摆（失败时容差框退回原值）
     });
-    pRightTabs->addTab(m_pCavity, QStringLiteral("穴位"));
-    pRightTabs->addTab(m_pJudge, QStringLiteral("判定"));
+    pRightTabs->addTab(m_pCavity, tr("穴位"));
+    // 20260929 ZJH P5e-3（表达式判定）：「规则」页——计算节点的规则表。只计算节点显示（refreshRulesPage），打开计算节点就落在这一页。
+    // 写回经 setParam("rules")（与别的页同一个注入）；页里整张表写对了才会调到这里（裁定 P5-p）
+    m_pRules = new RulesPage(this);
+    m_pRules->setSaveFn([this](const QString& strJson, QString* pErr) {
+        QStringList lstFixes;
+        return m_solution.setParam(m_strStation, m_strNode, QStringLiteral("rules"), strJson, m_registry, pErr, &lstFixes);
+    });
+    // 选字段：候选按计算规则的需求收（数 / 文字 / 真假或它们的列表，与体检同一判据）；值列是上一次试跑的
+    m_pRules->setPickFn([this](QWidget* pParent, QString* pstrNode, QString* pstrField) {
+        const vision::StationDef* pDef = m_solution.station(m_strStation);
+        if (!pDef) return false;
+        const QVector<FieldCand> vecFields = fieldCandidates(pDef->flow, m_registry, m_strNode, vision::RefNeed::ScalarOrIndexed);
+        QString strPicked;
+        if (!pickNodeRef(pParent, tr("插入字段"), static_cast<int>(vision::NodeRefFormat::FieldRef), upstreamNodes(pDef->flow, m_strNode), vecFields,
+                         [this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); }, QString(), &strPicked)) return false;   // 取消
+        const int nDot = static_cast<int>(strPicked.lastIndexOf(QLatin1Char('.')));   // 切在最后一个点（节点名可含点，全仓口径）
+        if (nDot <= 0) return false;
+        *pstrNode = strPicked.left(nDot);
+        *pstrField = strPicked.mid(nDot + 1);
+        return true;
+    });
+    connect(m_pRules, &RulesPage::rulesCommitted, this, [this](const QString&) {
+        emit paramCommitted(m_strStation, m_strNode, QStringLiteral("rules"));   // 编辑器 / 运行画面的参数面板跟上
+        scheduleAutoRun();   // 试算 = 自动运行到此（只跑本节点、上游用上一轮结果，裁定 P5-q）
+    });
+    pRightTabs->addTab(m_pRules, tr("规则"));
+    pRightTabs->addTab(m_pJudge, tr("判定"));
     // 20260914 ZJH M1-T4（学基恩士 K11「勾选输出」）：第三页。勾选存进节点的 extra["outputs"]，
     // 消费方是 M4 的输出分配表（本页的提示里明说"接通后生效"）
     m_pOutput = new OutputPage(this);
@@ -240,7 +277,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
         for (const QString& s : lstSelected) arr.append(s);
         return m_solution.setNodeExtra(m_strStation, m_strNode, QStringLiteral("outputs"), arr, pErr);
     });
-    pRightTabs->addTab(m_pOutput, QStringLiteral("输出"));
+    pRightTabs->addTab(m_pOutput, tr("输出"));
     m_pRightSplit->addWidget(pRightTabs);
     m_pRightSplit->addWidget(m_pTemplate);
     // 20260909 ZJH 初始 60/40（设计 §4.3）：参数表是主要操作对象、行数多，占大头；模板窗格给 40% 已经能把
@@ -336,7 +373,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
             // 20260922 ZJH 回滚了什么要说出来。**尤其要说"装过的模板包退不回去"**：
             // 那条路把文件拷进了资产目录，参数写回旧值并不会把文件删掉——
             // 用户以为"取消 = 什么都没发生"，而那件事确实发生了
-            hint(QStringLiteral("已退回打开这个窗口时的参数（%1 项）；装过的模板包与已存的参考图不会退回").arg(nBack), false);
+            hint(tr("已退回打开这个窗口时的参数（%1 项）；装过的模板包与已存的参考图不会退回").arg(nBack), false);
         }
         close();
     });
@@ -398,7 +435,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // **修复后行为**：控制器全成功时发 regionSessionFinished → 本地实例按新掩模重训并落盘 → I1 在
     // onLocalRunFinished 里再刷一次窗格，轮廓与掩模从此对得上。前缀写法与训练链逐字同款
     connect(m_pSetup, &NodeSetupController::regionSessionFinished, this, [this](const QString& strKindLabel) {
-        runLocal(m_strNode, QStringLiteral("已保存%1并提交重训；").arg(strKindLabel));
+        runLocal(m_strNode, tr("已保存%1并提交重训；").arg(strKindLabel));
     });
 
     // 20260909 ZJH 属性面板三条信号，与编辑器接法一致：ROI 在图编辑直连控制器、Button 参数走本窗口分派、
@@ -513,7 +550,7 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     const QString strType = ToolCatalog::info(pNode->strType).strDisplay;
     m_pBar->setTitle(strStation, strNode, strType, pNode->bEnabled);   // 20260922 ZJH 停用态要写进标题，见那里的注释
     // 20260909 ZJH 窗口标题也带工位与节点：任务栏/Alt-Tab 上一眼能认出这是哪个节点的设置窗口
-    setWindowTitle(QStringLiteral("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
+    setWindowTitle(tr("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
 }
 
 // 20260921 ZJH 按新目标重喂各页与模板窗格。**要求窗口已显示**——里头 refreshTemplatePane 与预览条
@@ -526,6 +563,7 @@ void NodeSetupWindow::refreshForTarget() {
     // 20260914 ZJH M1-T5：判定页按新节点的参数规格解析上下限键名（pDef 与 flow.node() 就是本函数开头
     // 查节点类型用的那一份，不另查一遍）；检查项要等这一轮本地试跑出来，先清空免得挂着上一个节点的
     m_pJudge->setSpecs(m_registry.paramSpecs(pNode->strType));
+    m_pJudge->setNodeType(pNode->strType);   // 20260929 ZJH P5e-4：计算节点的项改的是规则原文那一条
     m_pJudge->setItems({});
     m_strCavityVerify.clear();                  // 20260928 ZJH ⑤b P6b：上一个节点的核对不带过来
     m_pCavity->setMessage(QString(), false);    // ……上一次动作的结果也是
@@ -580,7 +618,7 @@ void NodeSetupWindow::onNodeRailPicked(const QString& strNode) {
     // 20260921 ZJH 会话进行中拒绝换节点。节点栏本身已经被 setBusy 灰掉，这里是第二道——
     // 键盘操作与程序化 setCurrentRow 都绕得过控件的 enabled（同本文件其余两道重入闸的纪律）
     if (m_pSetup->regionSessionActive()) {
-        hint(QStringLiteral("请先完成或取消当前的区域编辑，再切换节点"), true);
+        hint(tr("请先完成或取消当前的区域编辑，再切换节点"), true);
         refreshNodeRail();   // 选中项弹回当前节点，别让它停在用户点的那一行上骗人
         return;
     }
@@ -589,7 +627,7 @@ void NodeSetupWindow::onNodeRailPicked(const QString& strNode) {
     // 20260921 ZJH 工作图不动，所以直接按新节点跑一遍到此：换过去立刻看得到这个节点的结果，
     // 不用再手点一次「运行到此」
     scheduleAutoRun();
-    hint(QStringLiteral("已切到节点「%1」——工作图没动，改完参数即可看结果").arg(strNode), false);
+    hint(tr("已切到节点「%1」——工作图没动，改完参数即可看结果").arg(strNode), false);
 }
 
 void NodeSetupWindow::open(const QString& strStation, const QString& strNode, const QString& strAction,
@@ -620,12 +658,12 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         QWidget* const pParent = isVisible() ? this : nullptr;
         if (!m_fnApplyDraft) {
             QMessageBox::information(pParent, QStringLiteral("Quartz"),
-                                     QStringLiteral("该节点尚未应用到运行，先在编辑器点『应用到运行』"));
+                                     tr("该节点尚未应用到运行，先在编辑器点『应用到运行』"));
             return;
         }
         const QMessageBox::StandardButton btn = QMessageBox::question(
             pParent, QStringLiteral("Quartz"),
-            QStringLiteral("节点「%1」还没应用到运行，现在应用并继续？\n\n"
+            tr("节点「%1」还没应用到运行，现在应用并继续？\n\n"
                            "（会把编辑器里这个工位的整份草稿一起生效，并重建一次运行）").arg(strNode),
             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
         if (btn != QMessageBox::Yes) return;
@@ -639,7 +677,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         pDef = m_solution.station(strStation);
         if (!pDef || !pDef->flow.node(strNode)) {
             QMessageBox::warning(pParent, QStringLiteral("Quartz"),
-                                 QStringLiteral("已应用到运行，但方案里仍然没有节点「%1」——它可能刚被改名或删掉了").arg(strNode));
+                                 tr("已应用到运行，但方案里仍然没有节点「%1」——它可能刚被改名或删掉了").arg(strNode));
             return;
         }
     }
@@ -648,7 +686,7 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 这次点「检视」进来，两条链会抢同一个静态底图与 drawing object
     switchTarget(strStation, strNode);
     // 20260909 ZJH 窗口标题也带工位与节点：任务栏/Alt-Tab 上一眼能认出这是哪个节点的设置窗口
-    setWindowTitle(QStringLiteral("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
+    setWindowTitle(tr("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
 
     // 20260909 ZJH show() 排在设工作图与动作分派**之前**（与简报文字顺序不同，理由见任务报告的偏差表）：
     // PreviewStrip 里那个 HalconView 是原生窗口，HWindow 要到第一次 showEvent 才建得出来（winId() 此前没有
@@ -669,17 +707,17 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
             // 20260909 ZJH **必须深拷贝**（Frame::pKeepAlive 注释里的契约）：相机来源的 hoImage 像素坐落在相机池块上，
             // 只在这一帧的 pKeepAlive 还活着期间有效；而本窗口要把它当整场设置的工作图（训练写文件、会话底图、
             // 一次次本地试跑），寿命远超调用方手里那份 FramePtr。拷一份，从此这张图的生命期由本窗口说了算
-            setWorkingImage(pFrame->hoImage.CopyImage(), QStringLiteral("当前帧"));
-            hint(QStringLiteral("工作图已就绪（当前帧）；改完参数点「运行到此」看效果"), false);
+            setWorkingImage(pFrame->hoImage.CopyImage(), tr("当前帧"));
+            hint(tr("工作图已就绪（当前帧）；改完参数点「运行到此」看效果"), false);
         } catch (HalconCpp::HException& e) {
             // 20260909 ZJH 帧里那张图未初始化/异常对象时 CopyImage 会抛。按"没有工作图"处理，不让异常穿过
             // Qt 事件循环（那会直接崩进程）
             QZ_LOGW("NodeSetupWindow", QStringLiteral("初始工作图拷贝失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-            if (!fallBackToReferenceImage()) hint(QStringLiteral("无工作图：换图…或抓当前帧"), true);
+            if (!fallBackToReferenceImage()) hint(tr("无工作图：换图…或抓当前帧"), true);
         }
     } else if (!fallBackToReferenceImage()) {
         setWorkingImage(HalconCpp::HImage(), QString());
-        hint(QStringLiteral("无工作图：换图…或抓当前帧"), true);
+        hint(tr("无工作图：换图…或抓当前帧"), true);
     }
 
     // 20260919 ZJH 建模主线按新目标重算（要读工作图，所以排在上面那段设工作图之后）。
@@ -690,6 +728,9 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         const QString strRef = effParamOf(keyRefImage()).toString();
         if (strRef.isEmpty()) m_pRightTabs->setCurrentIndex(0);
     }
+
+    // 20260929 ZJH P5e-3：计算节点打开就落在「规则」页（它的参数全在这一页，设定页是空的）；调用方带了动作时不抢页签
+    if (strAction.isEmpty() && m_pRightTabs && m_pRules && m_pRightTabs->isTabVisible(m_pRightTabs->indexOf(m_pRules))) m_pRightTabs->setCurrentWidget(m_pRules);
 
     // ---- 按调用方点的动作替用户走一遍 ----
     runAction(strAction, strKey);
@@ -717,7 +758,7 @@ void NodeSetupWindow::runAction(const QString& strAction, const QString& strKey)
         // （PropertyPanel 内部就是这么发 roiEditRequested 的：`emit roiEditRequested(strKey, row.strRoiShape,
         // m_model.value(strKey).toMap())`）。面板不对外借模型，这里现建一份同样的模型问同一个问题——
         // PropertyModel 是纯数据（不含任何 QWidget），建一份只是把方案里这个节点的参数读一遍，代价可忽略
-        if (strKey.isEmpty()) { hint(QStringLiteral("没有指定要编辑的 ROI 参数"), true); return; }
+        if (strKey.isEmpty()) { hint(tr("没有指定要编辑的 ROI 参数"), true); return; }
         PropertyModel model;
         model.setNode(m_solution, m_registry, m_strStation, m_strNode);
         QString strShape;
@@ -729,7 +770,7 @@ void NodeSetupWindow::runAction(const QString& strAction, const QString& strKey)
         if (strShape.isEmpty()) {
             // 20260909 ZJH 这个键不是 Roi 型（或压根不在这个节点里）：不硬着头皮往下走——beginRoiEdit 拿一个
             // 空形状只会走进"未知形状"分支静默取消，用户看不出发生过什么
-            hint(QStringLiteral("参数「%1」不是可在图上编辑的 ROI").arg(strKey), true);
+            hint(tr("参数「%1」不是可在图上编辑的 ROI").arg(strKey), true);
             return;
         }
         m_pSetup->onRoiEditRequested(strKey, strShape, model.value(strKey).toMap());
@@ -754,7 +795,7 @@ void NodeSetupWindow::runAction(const QString& strAction, const QString& strKey)
         // 再被它的「运行到「X」…」当场覆盖掉——本地运行是毫秒级的，原来那句话用户根本来不及看清参考图落在哪，
         // 而"落盘路径"恰恰是训练这一步唯一需要留痕的产物（下一步查为什么训不出模型就得照着它去找那张图）。
         // 前缀会一路贴到完成/失败的结论前面，最终稳定停在「已保存参考图 …；已跑到「X」：…」
-        runLocal(m_strNode, QStringLiteral("已保存参考图 %1；").arg(strRefPath));
+        runLocal(m_strNode, tr("已保存参考图 %1；").arg(strRefPath));
         return;
     }
     // 20260909 ZJH 不认识的动作名：只记一条日志，不猜语义。调用方（Task 6 的接线）传错了动作名时，
@@ -774,14 +815,14 @@ void NodeSetupWindow::onPropButton(const QString& strKey) {
     if (m_pSetup->regionSessionActive() &&
         (strKey == QStringLiteral("train") || strKey == QStringLiteral("editMask") ||
          strKey == QStringLiteral("editClutter"))) {
-        hint(QStringLiteral("请先完成或取消当前的区域编辑"), true);
+        hint(tr("请先完成或取消当前的区域编辑"), true);
         return;
     }
     // 20260909 ZJH 反向那一道：普通 ROI 编辑（面板「在图上编辑」发起）进行中时，三个会另开静态底图的动作都会
     // 跟它抢同一个 drawing object；train 不受影响（只读工作图，维持原行为）
     if (m_pPreview->view()->roiEditing() && !m_pSetup->regionSessionActive() &&
         (strKey == QStringLiteral("editMask") || strKey == QStringLiteral("editClutter"))) {
-        hint(QStringLiteral("请先点「确定」或「取消」结束 ROI 编辑"), true);
+        hint(tr("请先点「确定」或「取消」结束 ROI 编辑"), true);
         return;
     }
     // 20260918 ZJH P2（用户 09-18 对照 XXVision）：原 pickImage 分支已删——「图片路径」现在是 File/Folder 型，
@@ -808,18 +849,21 @@ bool NodeSetupWindow::fallBackToReferenceImage() {
     // 在它上面重画模型区、改掩模、点「用当前图重新建模」，结果与上次训练完全可比。
     // 来源文案要说清楚这不是实况帧，否则用户会以为相机在出图
     if (m_strStation.isEmpty() || m_strNode.isEmpty() || !m_pSetup) return false;
+    // 20260930 ZJH P6c：「没训练过」按参数判（与 loadNodeRefImage 里那一支同一条件），不再在报错文字里找「refImage 为空」——
+    // 报错文字随界面语言变，英文界面下那句找不到，会把正常状态记成异常刷日志
+    const bool bNeverTrained = abi::resolveRecipePath(nodeParamOf(m_solution, m_strStation, m_strNode, QStringLiteral("refImage"))).isEmpty();
     HalconCpp::HImage hoRef;
     QString strErr;
     if (!m_pSetup->loadRefImage(m_strStation, m_strNode, &hoRef, &strErr)) {
         // 20260922 ZJH 没训练过（refImage 为空）是最常见的一种，属于正常状态，不打日志刷屏；
         // 真有路径却读不出来（文件被删/被占用）才值得记一条——那是用户该知道的异常
-        if (!strErr.contains(QStringLiteral("refImage 为空"))) {
+        if (!bNeverTrained) {
             QZ_LOGW("NodeSetupWindow", QStringLiteral("参考图读不出来，按无工作图处理：%1").arg(strErr));
         }
         return false;
     }
-    setWorkingImage(hoRef, QStringLiteral("参考图（上次建模用的）"));
-    hint(QStringLiteral("没有实况帧，已载入上次建模用的参考图；要用新图请点「抓当前帧」或「换图…」"), false);
+    setWorkingImage(hoRef, tr("参考图（上次建模用的）"));
+    hint(tr("没有实况帧，已载入上次建模用的参考图；要用新图请点「抓当前帧」或「换图…」"), false);
     return true;
 }
 
@@ -868,9 +912,9 @@ void NodeSetupWindow::applyImageView() {
     m_pPreview->setImageView(view, nOutput);
     // ④ 换画面。输入带本节点叠加（算子的叠加坐标在它的输入图上）；输出一律不画叠加
     if (view == PreviewStrip::ImageView::Input)
-        pView->setDisplayOverride(m_mapLastImages.value(views.strInputKey), true, QStringLiteral("输入"));
+        pView->setDisplayOverride(m_mapLastImages.value(views.strInputKey), true, tr("输入"));
     else if (view == PreviewStrip::ImageView::Output)
-        pView->setDisplayOverride(m_mapLastImages.value(views.vecOutputs[nOutput].strKey), false, QStringLiteral("输出"));
+        pView->setDisplayOverride(m_mapLastImages.value(views.vecOutputs[nOutput].strKey), false, tr("输出"));
     else
         pView->clearDisplayOverride();
 }
@@ -915,8 +959,8 @@ void NodeSetupWindow::onPickImage() {
     // 试参数，不该顺手把产线的图像源路径改掉。要改方案里的图片路径走面板里图像源节点的「浏览…」
     QString strStart = m_strLastPickDir;
     if (strStart.isEmpty()) strStart = foundation::Paths::recipes();
-    const QString strFile = QFileDialog::getOpenFileName(this, QStringLiteral("选择工作图"), strStart,
-                                                         QStringLiteral("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+    const QString strFile = QFileDialog::getOpenFileName(this, tr("选择工作图"), strStart,
+                                                         tr("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
     if (strFile.isEmpty()) return;   // 用户取消：工作图不变
     m_strLastPickDir = QFileInfo(strFile).absolutePath();   // 连着换几张时不必每次从头找
     try {
@@ -924,12 +968,12 @@ void NodeSetupWindow::onPickImage() {
         // 20260909 ZJH ReadImage 认本地路径的窄字符串；文件不存在/格式不认识都会抛 HException，下面统一按
         // "这张图读不了"处理，绝不让异常穿过 Qt 事件循环
         hoImg.ReadImage(strFile.toStdString().c_str());
-        setWorkingImage(hoImg, QStringLiteral("文件：%1").arg(QFileInfo(strFile).fileName()));
-        hint(QStringLiteral("工作图已换成 %1").arg(strFile), false);
+        setWorkingImage(hoImg, tr("文件：%1").arg(QFileInfo(strFile).fileName()));
+        hint(tr("工作图已换成 %1").arg(strFile), false);
     } catch (HalconCpp::HException& e) {
         const QString strWhy = QString::fromUtf8(e.ErrorMessage().Text());
         QZ_LOGW("NodeSetupWindow", QStringLiteral("读图失败 %1：%2").arg(strFile, strWhy));
-        hint(QStringLiteral("读图失败：%1（%2）").arg(strFile, strWhy), true);
+        hint(tr("读图失败：%1（%2）").arg(strFile, strWhy), true);
     }
 }
 
@@ -937,18 +981,18 @@ void NodeSetupWindow::onGrabFrame() {
     // 20260909 ZJH 「抓当前帧」：用 onFlushed 记下的同工位最近一帧。产线没在跑（或这个工位还没出过帧、
     // 或本窗口刚打开还没等到下一条记录）时没有可抓的东西，明说一句而不是静默无反应
     if (!m_pLastLive) {
-        hint(QStringLiteral("还没收到这个工位的实时帧（产线没在跑？），可以先用「换图…」"), true);
+        hint(tr("还没收到这个工位的实时帧（产线没在跑？），可以先用「换图…」"), true);
         return;
     }
     try {
         // 20260909 ZJH 同 open() 那份深拷贝的理由（见 Frame::pKeepAlive 的注释）：这一帧的像素坐落在相机池块上，只在
         // m_pLastLive 还活着期间有效，而工作图要活到本窗口下一次换图为止
-        setWorkingImage(m_pLastLive->hoImage.CopyImage(), QStringLiteral("抓帧"));
-        hint(QStringLiteral("已抓取当前帧当工作图"), false);
+        setWorkingImage(m_pLastLive->hoImage.CopyImage(), tr("抓帧"));
+        hint(tr("已抓取当前帧当工作图"), false);
     } catch (HalconCpp::HException& e) {
         const QString strWhy = QString::fromUtf8(e.ErrorMessage().Text());
         QZ_LOGW("NodeSetupWindow", QStringLiteral("抓帧失败：%1").arg(strWhy));
-        hint(QStringLiteral("抓帧失败：%1").arg(strWhy), true);
+        hint(tr("抓帧失败：%1").arg(strWhy), true);
     }
 }
 
@@ -981,14 +1025,14 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 若在这里改写成员，等在途运行真正 finished 时，onLocalRunFinished 会把这次训练的前缀错接到一次与训练
     // 无关的运行结论上。"本次未自动验证"把话说透，免得用户以为参数已经生效验证过
     if (m_pLocalRunner->busy()) {
-        hint(strHintPrefix + QStringLiteral("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false);
+        hint(strHintPrefix + tr("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false);
         markPillStale();   // 20260925 ZJH A6：这次没验证上，胶囊上那句已不对应当前参数
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     if (!pDef) {
         // 20260909 ZJH 打开之后方案被外部改掉（工位删了/改名了）：不猜，直接说
-        hint(QStringLiteral("方案里已经没有工位「%1」了").arg(m_strStation), true);
+        hint(tr("方案里已经没有工位「%1」了").arg(m_strStation), true);
         return;
     }
     // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：工位还在、**目标节点被删了**同样要拦住。
@@ -1000,7 +1044,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 一条都筛不出来，用户看到一张干净的图，最自然的结论是"这个算子什么都没找到"。
     // 两种都比"当场说清楚"糟得多，故在这里一并拦下（本窗口没有草稿，方案就是唯一事实来源）
     if (!pDef->flow.node(m_strNode)) {
-        hint(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
+        hint(tr("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
         return;
     }
     LocalRunRequest req;
@@ -1051,7 +1095,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     if (req.flow.nodes.isEmpty()) {
         // 20260909 ZJH 空流程过得了校验也真能"跑完"，会报一句「试跑完成：OK，0 个节点」——对着空流程说 OK
         // 是撒谎（同 FlowEditController 修复轮 1 的 M4）
-        hint(QStringLiteral("这个工位的流程是空的，无可试跑"), true);
+        hint(tr("这个工位的流程是空的，无可试跑"), true);
         return;
     }
     m_strLocalNode  = strStopAfter;    // 完成时按它决定叠加过滤与提示措辞，start() 之后不再改
@@ -1062,8 +1106,8 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句，两件事都排在 start() **之前**——start 是异步派工，但极端
     // 情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
     m_pBar->setRunEnabled(false);
-    const QString strRunning = strStopAfter.isEmpty() ? QStringLiteral("试跑中…")
-                                                      : QStringLiteral("运行到「%1」…").arg(strStopAfter);
+    const QString strRunning = strStopAfter.isEmpty() ? tr("试跑中…")
+                                                      : tr("运行到「%1」…").arg(strStopAfter);
     hint(m_strRunHintPrefix + strRunning, false);
     // 20260925 ZJH A6：跑着的时候保留上次的文字、只调暗。不切成「运行中…」：改参 0.3 s 就跑一次，
     // 每次都「文字 → 运行中 → 文字」地换，胶囊会一直闪
@@ -1075,7 +1119,7 @@ void NodeSetupWindow::onInstanceChosen(int nInst) {
     m_nInstViewed = nInst;
     m_bInstPicked = true;   // 用户的意图：之后整条跑回来也还看它（instanceChoiceDefault 照旧）
     // 只跑这一个看它（R14）。上游没结果 / 拓扑变了时执行器自己退回运行到此（全跑），回来照样停在它上面
-    runLocal(m_strNode, QStringLiteral("看 #%1；").arg(nInst + 1), true);
+    runLocal(m_strNode, tr("看 #%1；").arg(nInst + 1), true);
 }
 
 void NodeSetupWindow::refreshInstanceChoices(const LocalRunResult& result) {
@@ -1147,7 +1191,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     }
     if (!result.view.pDisplay) {
         // 20260909 ZJH bOk 为真时执行器必然打过包，仍然防一手：没有显示包就没有节点结论可言，不硬着头皮往下画
-        hint(strPrefix + QStringLiteral("试跑完成，但没有可显示的结果"), true);
+        hint(strPrefix + tr("试跑完成，但没有可显示的结果"), true);
         return;
     }
     // 20260909 ZJH 算子实际看到的图成为新的工作图（设计 §5.1）：文件/文件夹来源时，用户看到的与算子看到的
@@ -1156,7 +1200,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     if (result.view.pFrame) {
         try {
             if (result.view.pFrame->hoImage.IsInitialized())
-                setWorkingImage(result.view.pFrame->hoImage.CopyImage(), QStringLiteral("试跑回填"), true);   // 20260925 ZJH B5：新图紧跟着到
+                setWorkingImage(result.view.pFrame->hoImage.CopyImage(), tr("试跑回填"), true);   // 20260925 ZJH B5：新图紧跟着到
         } catch (HalconCpp::HException& e) {
             // 20260909 ZJH 回填失败不影响这次结果的其余部分（叠加/摘要/提示照常）：保留原来那张工作图，只记日志
             QZ_LOGW("NodeSetupWindow", QStringLiteral("本地结果源图回填失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
@@ -1164,6 +1208,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    if (m_pRules) m_pRules->setTrial(m_mapLastScalars);   // 20260929 ZJH P5e-3：规则页的试算栏读这一轮本节点的检查项（裁定 P5-q）
     // 20260928 ZJH ⑤b P6b（R11 ⑤）：本节点这一轮是穴位模式就更新「穴位」页的核对（不是就清掉：没示教 / 没跑到）
     m_strCavityVerify = cavityVerifyOf(result.scalars, m_strNode);
     refreshCavityPage();
@@ -1224,11 +1269,11 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
                         // 20260925 ZJH A6：这两句原先写完就被本函数末尾那句结论**无条件覆盖**，用户一次都没看到过。
                         // 现在结论进了胶囊，这里写了就记下，末尾不再盖；前情提要（训练落盘路径）照样贴在前面
                         if (!pNodeHint->bEnabled) {
-                            hint(strPrefix + QStringLiteral("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
+                            hint(strPrefix + tr("节点「%1」已停用，试跑时被整个跳过，所以没有幅值曲线——"
                                                             "到流程里把它勾上").arg(m_strNode), true);
                             bSpecificHint = true;
                         } else if (bHasKey && !pNodeHint->params.value(QStringLiteral("outputProfile")).toBool()) {
-                            hint(strPrefix + QStringLiteral("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
+                            hint(strPrefix + tr("要看幅值曲线，先在「设定 → 专家 → 输出」里勾上「输出幅值曲线」"), false);
                             bSpecificHint = true;
                         }
                         // 20260922 ZJH 没有这个键 = 这个算子本来就不产曲线（多数算子如此），
@@ -1260,7 +1305,7 @@ void NodeSetupWindow::onLocalRunFinished(const quartz::ui::LocalRunResult& resul
     // 20260909 ZJH 提示文案与编辑器共用同一份实现（07适配层/LocalRunHint）：整条试跑才写 OK/NG，「运行到此」
     // 截断了流程、判定节点很可能压根没跑到，那一路只报事实（跑到哪、几个节点、有无异常）。
     QString strHint = strPrefix + localRunHint(result, m_strLocalNode, vecNodes);
-    if (bViewLocked) strHint += QStringLiteral("（编辑期画面不刷新）");
+    if (bViewLocked) strHint += tr("（编辑期画面不刷新）");
     // 20260925 ZJH A6：结论已在胶囊上常驻；上面写过更具体的消息就留着它，不再盖
     if (!bSpecificHint) hint(strHint, false);
 }
@@ -1323,7 +1368,7 @@ void NodeSetupWindow::onFlowChanged(const QString& strStation) {
     // 归位。closeEvent 里也有同样一句（幂等），这里显式写出来是因为"节点没了 ⇒ 会话必须当场作废"是本槽
     // 自己的结论，不该依赖另一个函数顺手替它做
     m_pSetup->cancelAll();
-    hint(QStringLiteral("节点「%1」已不在新流程里，设置窗口已关闭").arg(m_strNode), true);
+    hint(tr("节点「%1」已不在新流程里，设置窗口已关闭").arg(m_strNode), true);
     close();   // 20260909 ZJH = 隐藏（WA_DeleteOnClose 为假），closeEvent 顺带作废在途试跑并放开钉住的那一帧
 }
 
@@ -1384,6 +1429,7 @@ void NodeSetupWindow::feedJudgeStats() {
 
 void NodeSetupWindow::refreshRegionPage() {
     refreshCavityPage();   // 20260928 ZJH ⑤b P6b：两页同一批调用点（见头文件），挂在这里一处
+    refreshRulesPage();    // 20260929 ZJH P5e-3：规则页也是这一批调用点
     if (m_strNode.isEmpty()) { m_pRegion->setView(RegionView{}); return; }   // 还没 open 过：空页
     PropertyModel model;
     model.setNode(m_solution, m_registry, m_strStation, m_strNode);
@@ -1415,23 +1461,53 @@ void NodeSetupWindow::refreshCavityPage() {
     m_pCavity->setView(view);
 }
 
+// 20260929 ZJH P5e-3：「规则」页按方案里这个节点的 rules 重喂；不是计算节点就藏起来
+void NodeSetupWindow::refreshRulesPage() {
+    if (!m_pRules || !m_pRightTabs) return;   // 构造还没走到建页那一步
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
+    const bool bShow = pNode && pNode->strType == QLatin1String("Calc");
+    m_pRightTabs->setTabVisible(m_pRightTabs->indexOf(m_pRules), bShow);
+    // 20260929 ZJH 计算节点没有图可看、规则表有八栏：右栏放宽到摆得下（只在比它窄时放宽，画面至少留 200）；
+    // 离开计算节点时退回放宽前的宽度（用户后来自己拖过就以拖的为准——只在还是我们放宽的那个宽度时才退）
+    const QList<int> lstSizes = m_pSplit ? m_pSplit->sizes() : QList<int>();
+    if (lstSizes.size() == 3 && lstSizes[2] > 0) {
+        if (bShow && lstSizes[2] < kRulesPanelWidth && m_nPropsWidthBeforeRules < 0) {
+            const int nTake = std::min(kRulesPanelWidth - lstSizes[2], std::max(0, lstSizes[1] - 200));
+            if (nTake > 0) {
+                m_nPropsWidthBeforeRules = lstSizes[2];
+                m_nRulesPanelWidthSet = lstSizes[2] + nTake;
+                m_pSplit->setSizes({lstSizes[0], lstSizes[1] - nTake, lstSizes[2] + nTake});
+            }
+        } else if (!bShow && m_nPropsWidthBeforeRules >= 0) {
+            if (lstSizes[2] == m_nRulesPanelWidthSet) {   // 还是我们放宽的那个宽度：退回去
+                const int nGive = lstSizes[2] - m_nPropsWidthBeforeRules;
+                m_pSplit->setSizes({lstSizes[0], lstSizes[1] + nGive, m_nPropsWidthBeforeRules});
+            }
+            m_nPropsWidthBeforeRules = -1;
+        }
+    }
+    if (!bShow) return;
+    m_pRules->setRules(m_strNode, pNode->params.value(QStringLiteral("rules")).toString());
+}
+
 void NodeSetupWindow::runCavityJob(CavityJob job) {
     if (job == CavityJob::None || m_strStation.isEmpty() || m_strNode.isEmpty()) return;
     // 20260928 ZJH 忙态闸门：按钮此刻已置灰，这里是正式闸门（同 runLocal）
     if (m_pLocalRunner->busy()) {
-        m_pCavity->setMessage(QStringLiteral("试跑进行中，等它跑完再点"), true);
+        m_pCavity->setMessage(tr("试跑进行中，等它跑完再点"), true);
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
     if (!pNode) {
-        m_pCavity->setMessage(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
+        m_pCavity->setMessage(tr("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
         return;
     }
     // 20260928 ZJH Ruling ⑤b-aj：本节点在别的源的逐个检测区里（每个件各跑一遍）时不示教——逐个跑的个不记输入基准，
     // 找到的位置换不回参考系；区里的穴位语义（件上再分穴）本期也没定义
     if (!m_strInstSource.isEmpty()) {
-        m_pCavity->setMessage(QStringLiteral("本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教").arg(m_strInstSource), true);
+        m_pCavity->setMessage(tr("本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教").arg(m_strInstSource), true);
         return;
     }
     const QVector<abi::ParamSpec>& vecSpecs = m_registry.paramSpecs(pNode->strType);
@@ -1444,7 +1520,7 @@ void NodeSetupWindow::runCavityJob(CavityJob job) {
     if (job == CavityJob::TeachRef) {
         QString strErr;
         if (!m_pSetup->loadRefImage(m_strStation, m_strNode, &hoFrame, &strErr)) {
-            m_pCavity->setMessage(QStringLiteral("读不出参考图（%1）——改用当前工作图示教").arg(strErr), true);
+            m_pCavity->setMessage(tr("读不出参考图（%1）——改用当前工作图示教").arg(strErr), true);
             return;
         }
         // 20260928 ZJH 临时流程：相机来源（帧 = 参考图）→ 本节点副本。没有上游，找到的位置就是参考图坐标（= 参考系）
@@ -1461,7 +1537,7 @@ void NodeSetupWindow::runCavityJob(CavityJob job) {
     }
     req.pFrame = frameOf(hoFrame);
     if (job == CavityJob::TeachRef && !req.pFrame) {
-        m_pCavity->setMessage(QStringLiteral("参考图打不成帧——改用当前工作图示教"), true);
+        m_pCavity->setMessage(tr("参考图打不成帧——改用当前工作图示教"), true);
         return;
     }
     m_cavityJob     = job;                 // 回来按它处理（onLocalRunFinished 取走）
@@ -1472,10 +1548,10 @@ void NodeSetupWindow::runCavityJob(CavityJob job) {
     m_pCavity->setBusy(true);
     QString strRunning;
     switch (job) {
-    case CavityJob::TeachRef:  strRunning = QStringLiteral("在参考图上找全部件…"); break;
-    case CavityJob::TeachWork: strRunning = QStringLiteral("在当前工作图上找全部件…"); break;
-    case CavityJob::Merge:     strRunning = QStringLiteral("在当前工作图上找新件…"); break;
-    case CavityJob::Relocate:  strRunning = QStringLiteral("用新模型在当前工作图上找件…"); break;
+    case CavityJob::TeachRef:  strRunning = tr("在参考图上找全部件…"); break;
+    case CavityJob::TeachWork: strRunning = tr("在当前工作图上找全部件…"); break;
+    case CavityJob::Merge:     strRunning = tr("在当前工作图上找新件…"); break;
+    case CavityJob::Relocate:  strRunning = tr("用新模型在当前工作图上找件…"); break;
     case CavityJob::None:      break;
     }
     m_pCavity->setMessage(strRunning, false);
@@ -1491,15 +1567,15 @@ void NodeSetupWindow::finishCavityJob(CavityJob job, const LocalRunResult& resul
         hint(strText, bError);
     };
     if (!result.bOk) {
-        fnSay(QStringLiteral("没跑成：%1").arg(result.strError), true);
+        fnSay(tr("没跑成：%1").arg(result.strError), true);
         return;
     }
     const QString strRowsKey = m_strNode + QStringLiteral(".rows");
     if (!result.scalars.contains(strRowsKey)) {
         // 20260928 ZJH 本节点这一轮没出位置（上游出错被截断 / 没跑到 / 自己报错）——不能当「一个都没找到」说；有异常节点就点名
         const QString strWhy = result.view.pDisplay ? firstAbnormalText(result.view.pDisplay->nodes) : QString();
-        fnSay(strWhy.isEmpty() ? QStringLiteral("本节点这一轮没出位置——先「运行到此」看哪里不对")
-                               : QStringLiteral("本节点这一轮没出位置（%1）——先「运行到此」看哪里不对").arg(strWhy), true);
+        fnSay(strWhy.isEmpty() ? tr("本节点这一轮没出位置——先「运行到此」看哪里不对")
+                               : tr("本节点这一轮没出位置（%1）——先「运行到此」看哪里不对").arg(strWhy), true);
         return;
     }
     // 20260928 ZJH 找到的位置换回参考系：临时流程没有上游，记下的基准就是单位阵；真流程按本节点这一刻看到的输入基准
@@ -1508,7 +1584,7 @@ void NodeSetupWindow::finishCavityJob(CavityJob job, const LocalRunResult& resul
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
     if (!pNode) {
-        fnSay(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
+        fnSay(tr("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
         return;
     }
     const QVector<CavityPt> vecOld = parseCavityJson(pNode->params.value(QStringLiteral("cavities")).toString());
@@ -1525,28 +1601,28 @@ void NodeSetupWindow::finishCavityJob(CavityJob job, const LocalRunResult& resul
         // 20260928 ZJH 按页上选的编号方式排号；行带宽 = 半间距（同一行的件行差远小于它、相邻两行的行差大于它）
         const QVector<CavityPt> vec = numberCavities(vecFound, m_pCavity->order(), m_pCavity->corner(), halfMinSpacing(vecFound));
         QString strWhat = cavityTeachText(nFound, bRef);
-        if (!vecOld.isEmpty()) strWhat += QStringLiteral("（替换了原来的 %1 个）").arg(vecOld.size());
+        if (!vecOld.isEmpty()) strWhat += tr("（替换了原来的 %1 个）").arg(vecOld.size());
         applyCavities(vec, strWhat);
         return;
     }
     case CavityJob::Merge: {
         const double dGap = cavityGap(vecOld, vecFound, dTol);   // 与算子归位同口径的「在不在穴上」
         if (dGap <= 0.0) {
-            fnSay(QStringLiteral("只有一个穴、这次也只找到一个件，定不出间距——直接重新示教，或先把容差填上"), true);
+            fnSay(tr("只有一个穴、这次也只找到一个件，定不出间距——直接重新示教，或先把容差填上"), true);
             return;
         }
         QVector<CavityPt> vec = vecOld;
         const int nAdded = mergeNewCavities(&vec, vecFound, dGap);
         if (nAdded == 0) {
-            fnSay(QStringLiteral("这次找到的 %1 个件都在已有的穴上，没有新件可补").arg(nFound), false);
+            fnSay(tr("这次找到的 %1 个件都在已有的穴上，没有新件可补").arg(nFound), false);
             return;
         }
-        applyCavities(vec, QStringLiteral("补了 %1 个新穴（%2–%3 号，已有的号不动）").arg(nAdded).arg(vecOld.size() + 1).arg(vec.size()));
+        applyCavities(vec, tr("补了 %1 个新穴（%2–%3 号，已有的号不动）").arg(nAdded).arg(vecOld.size() + 1).arg(vec.size()));
         return;
     }
     case CavityJob::Relocate: {
         if (vecFound.isEmpty()) {
-            fnSay(QStringLiteral("当前工作图上没找到件——换一张整盘的图再归位"), true);
+            fnSay(tr("当前工作图上没找到件——换一张整盘的图再归位"), true);
             return;
         }
         // 20260928 ZJH 容差同补新穴；只有一个穴又定不出间距时就近认（一个穴、模型改了，就是那一个件）
@@ -1554,11 +1630,11 @@ void NodeSetupWindow::finishCavityJob(CavityJob job, const LocalRunResult& resul
         int nMoved = 0;
         const QVector<CavityPt> vec = relocateCavities(vecOld, vecFound, dGap > 0.0 ? dGap : std::numeric_limits<double>::infinity(), &nMoved);
         if (nMoved == 0) {   // 一个都没对上：模型改动太大，写了也是错的
-            fnSay(QStringLiteral("找到的 %1 个件离哪个穴都超过容差——模型改动太大，重新示教吧").arg(nFound), true);
+            fnSay(tr("找到的 %1 个件离哪个穴都超过容差——模型改动太大，重新示教吧").arg(nFound), true);
             return;
         }
-        QString strWhat = QStringLiteral("按新模型重新归位：%1 个穴里 %2 个找到了对应的件").arg(vecOld.size()).arg(nMoved);
-        if (nMoved < vecOld.size()) strWhat += QStringLiteral("，其余 %1 个附近没找到、位置没动——核对一下").arg(vecOld.size() - nMoved);
+        QString strWhat = tr("按新模型重新归位：%1 个穴里 %2 个找到了对应的件").arg(vecOld.size()).arg(nMoved);
+        if (nMoved < vecOld.size()) strWhat += tr("，其余 %1 个附近没找到、位置没动——核对一下").arg(vecOld.size() - nMoved);
         applyCavities(vec, strWhat);   // 指纹一并换成新模型的（提醒消失）；没动的那几个靠自动核对暴露（空穴 + 穴位外）
         return;
     }
@@ -1571,7 +1647,7 @@ void NodeSetupWindow::applyCavities(const QVector<CavityPt>& vec, const QString&
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strNode) : nullptr;
     if (!pNode) {
-        m_pCavity->setMessage(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
+        m_pCavity->setMessage(tr("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true);
         return;
     }
     const QString strType = pNode->strType;   // 拷一份：下面 setParam 改的是同一个节点
@@ -1581,7 +1657,7 @@ void NodeSetupWindow::applyCavities(const QVector<CavityPt>& vec, const QString&
         QStringList lstFixes;
         QString strErr;
         if (!m_solution.setParam(m_strStation, m_strNode, kv.first, kv.second, m_registry, &strErr, &lstFixes)) {
-            m_pCavity->setMessage(QStringLiteral("没写进去（%1）：%2").arg(kv.first, strErr), true);
+            m_pCavity->setMessage(tr("没写进去（%1）：%2").arg(kv.first, strErr), true);
             refreshCavityPage();   // 已写进去的几个键照实显示
             return;
         }
@@ -1719,7 +1795,7 @@ void NodeSetupWindow::onTplSelected(int nIndex) {
     m_pProps->refresh();
     refreshRegionPage();
     refreshModelPage();
-    hint(QStringLiteral("当前编辑：模板「%1」").arg(vec.at(nIndex).strName), false);
+    hint(tr("当前编辑：模板「%1」").arg(vec.at(nIndex).strName), false);
 }
 
 void NodeSetupWindow::onTplToggled(int nIndex, bool bOn) {
@@ -1730,7 +1806,7 @@ void NodeSetupWindow::onTplToggled(int nIndex, bool bOn) {
     if (!tplWriteList(vec, &strErr)) { hint(strErr, true); refreshModelPage(); return; }
     m_pProps->refresh();
     refreshModelPage();
-    hint(QStringLiteral("模板「%1」已%2").arg(vec.at(nIndex).strName, bOn ? QStringLiteral("启用") : QStringLiteral("停用")), false);
+    hint(tr("模板「%1」已%2").arg(vec.at(nIndex).strName, bOn ? tr("启用") : tr("停用")), false);
 }
 
 void NodeSetupWindow::onTplAdd() {
@@ -1753,7 +1829,7 @@ void NodeSetupWindow::onTplAdd() {
     m_pProps->refresh();
     refreshRegionPage();
     refreshModelPage();
-    hint(QStringLiteral("已新增模板「%1」——在图上框出它的模型区就完成了").arg(add.strName), false);
+    hint(tr("已新增模板「%1」——在图上框出它的模型区就完成了").arg(add.strName), false);
 }
 
 void NodeSetupWindow::onTplRemove(int nIndex) {
@@ -1761,7 +1837,7 @@ void NodeSetupWindow::onTplRemove(int nIndex) {
     if (nIndex < 0 || nIndex >= vec.size()) return;
     const QString strName = vec.at(nIndex).strName;
     if (QMessageBox::question(this, QStringLiteral("Quartz"),
-                              QStringLiteral("删除模板「%1」？\n（清单里的这一条会去掉；盘上已经训好的模型文件不动）").arg(strName),
+                              tr("删除模板「%1」？\n（清单里的这一条会去掉；盘上已经训好的模型文件不动）").arg(strName),
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
@@ -1775,16 +1851,16 @@ void NodeSetupWindow::onTplRemove(int nIndex) {
     m_pProps->refresh();
     refreshRegionPage();
     refreshModelPage();
-    hint(vec.isEmpty() ? QStringLiteral("模板清单已清空——这个节点回到单模板模式")
-                       : QStringLiteral("已删除模板「%1」").arg(strName), false);
+    hint(vec.isEmpty() ? tr("模板清单已清空——这个节点回到单模板模式")
+                       : tr("已删除模板「%1」").arg(strName), false);
 }
 
 void NodeSetupWindow::onTplRename(int nIndex) {
     QVector<TemplateItem> vec = tplItems();
     if (nIndex < 0 || nIndex >= vec.size()) return;
     bool bOk = false;
-    const QString strNew = QInputDialog::getText(this, QStringLiteral("重命名模板"),
-                                                 QStringLiteral("新名字（查找结果里就报这个名字）："),
+    const QString strNew = QInputDialog::getText(this, tr("重命名模板"),
+                                                 tr("新名字（查找结果里就报这个名字）："),
                                                  QLineEdit::Normal, vec.at(nIndex).strName, &bOk)
                                .trimmed();
     if (!bOk || strNew.isEmpty() || strNew == vec.at(nIndex).strName) return;
@@ -1795,7 +1871,7 @@ void NodeSetupWindow::onTplRename(int nIndex) {
     if (!tplWriteList(vec, &strErr)) { hint(strErr, true); refreshModelPage(); return; }
     m_pProps->refresh();
     refreshModelPage();
-    hint(QStringLiteral("已重命名为「%1」").arg(strNew), false);
+    hint(tr("已重命名为「%1」").arg(strNew), false);
 }
 
 void NodeSetupWindow::refreshModelPage() {
@@ -1869,7 +1945,7 @@ void NodeSetupWindow::refreshModelPage() {
 }
 
 void NodeSetupWindow::beginRoiEditWith(const QString& strKey, const QVariantMap& roiInit) {
-    if (strKey.isEmpty()) { hint(QStringLiteral("没有指定要编辑的 ROI 参数"), true); return; }
+    if (strKey.isEmpty()) { hint(tr("没有指定要编辑的 ROI 参数"), true); return; }
     // 形状取自算子规格，与 runAction("roi") 那条路同一个出处（PropertyModel 已经把 roiShapeOf 算好了）
     PropertyModel model;
     model.setNode(m_solution, m_registry, m_strStation, m_strNode);
@@ -1880,7 +1956,7 @@ void NodeSetupWindow::beginRoiEditWith(const QString& strKey, const QVariantMap&
         break;
     }
     if (strShape.isEmpty()) {
-        hint(QStringLiteral("参数「%1」不是可在图上编辑的 ROI").arg(strKey), true);
+        hint(tr("参数「%1」不是可在图上编辑的 ROI").arg(strKey), true);
         return;
     }
 
@@ -1931,7 +2007,7 @@ void NodeSetupWindow::onModelStep(const QString& strKey) {
 
     const HalconCpp::HImage hoWork = m_pSetupView->workingImage();
     if (!hoWork.IsInitialized()) {
-        hint(QStringLiteral("先取一张工作图：点顶栏「抓当前帧」或「换图…」"), true);
+        hint(tr("先取一张工作图：点顶栏「抓当前帧」或「换图…」"), true);
         return;
     }
     int nW = 0, nH = 0;
@@ -1939,7 +2015,7 @@ void NodeSetupWindow::onModelStep(const QString& strKey) {
         nW = static_cast<int>(hoWork.Width().L());
         nH = static_cast<int>(hoWork.Height().L());
     } catch (HalconCpp::HException&) {
-        hint(QStringLiteral("工作图读不出图幅，换一张试试"), true);
+        hint(tr("工作图读不出图幅，换一张试试"), true);
         return;
     }
 
@@ -1949,7 +2025,7 @@ void NodeSetupWindow::onModelStep(const QString& strKey) {
     // 本窗口开着的时候别的窗口可以删掉这个节点（onFlowChanged 那条路），裸指针链会当场崩
     const vision::StationDef* pDefCur = m_solution.station(m_strStation);
     const vision::FlowNode* pNodeCur = pDefCur ? pDefCur->flow.node(m_strNode) : nullptr;
-    if (!pNodeCur) { hint(QStringLiteral("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true); return; }
+    if (!pNodeCur) { hint(tr("节点「%1」已不在方案里，关闭本窗口重新打开").arg(m_strNode), true); return; }
     const QVariantMap roiDef = specDefault(m_registry.paramSpecs(pNodeCur->strType), strRoiKey).toMap();
     QVariantMap roiInit = roiCur;
     // 20260919 ZJH P2「默认框跟着图走」：只在用户**从没画过**时才替他换一个按图幅算的框。
@@ -1991,11 +2067,11 @@ void NodeSetupWindow::maybeStartModeling() {
     QString strWhy;
     if (sug.bValid) {
         roiInit = sug.roi;
-        strWhy = QStringLiteral("已替你摆好模型框（%1）。拖到位后点「确定」就建好模型").arg(sug.strWhy);
+        strWhy = tr("已替你摆好模型框（%1）。拖到位后点「确定」就建好模型").arg(sug.strWhy);
     } else {
         roiInit = centeredRoi(nW, nH, 1.0 / 3.0);
         if (roiInit.isEmpty()) return;
-        strWhy = QStringLiteral("没猜出明显的目标，先给了一个图正中的框。拖到要找的特征上，点「确定」就建好模型");
+        strWhy = tr("没猜出明显的目标，先给了一个图正中的框。拖到要找的特征上，点「确定」就建好模型");
     }
     m_pModel->setSuggestText(strWhy, false);
     hint(strWhy, false);
@@ -2013,7 +2089,7 @@ void NodeSetupWindow::onExportTemplate() {
     // 给一个方案目录底下的位置，随方案一起被备份走
     const QString strDefault = foundation::Paths::recipes() + QStringLiteral("/templates/") + m_strNode;
     QDir().mkpath(foundation::Paths::recipes() + QStringLiteral("/templates"));
-    const QString strDir = QFileDialog::getSaveFileName(this, QStringLiteral("存模板到文件夹"), strDefault,
+    const QString strDir = QFileDialog::getSaveFileName(this, tr("存模板到文件夹"), strDefault,
                                                         QString(), nullptr, QFileDialog::ShowDirsOnly);
     if (strDir.isEmpty()) return;
     QString strErr;
@@ -2022,12 +2098,12 @@ void NodeSetupWindow::onExportTemplate() {
         hint(strErr, true);
         return;
     }
-    hint(QStringLiteral("模板已存到 %1").arg(strDir), false);
+    hint(tr("模板已存到 %1").arg(strDir), false);
 }
 
 void NodeSetupWindow::onImportTemplate() {
     const QString strStart = foundation::Paths::recipes() + QStringLiteral("/templates");
-    const QString strDir = QFileDialog::getExistingDirectory(this, QStringLiteral("选一个模板文件夹"), strStart);
+    const QString strDir = QFileDialog::getExistingDirectory(this, tr("选一个模板文件夹"), strStart);
     if (strDir.isEmpty()) return;
     QString strErr;
     if (!importTemplate(m_solution, m_registry, m_strStation, m_strNode, strDir, &strErr)) {
@@ -2054,14 +2130,14 @@ void NodeSetupWindow::onImportTemplate() {
     runAction(QStringLiteral("train"), QString());
     refreshModelPage();
     refreshTemplatePane();
-    hint(strErr.isEmpty() ? QStringLiteral("模板已装载并重新建模") : strErr, !strErr.isEmpty());
+    hint(strErr.isEmpty() ? tr("模板已装载并重新建模") : strErr, !strErr.isEmpty());
 }
 
 void NodeSetupWindow::onStandardShape() {
     // 20260919 ZJH 一个就地拼的小对话框：形状 + 尺寸 + 极性 + （按形状显隐的）一个比例。
     // 不做成独立的 .ui/.cpp 一对文件——它只有四个控件、只被这一处用，拆出去反而要多读两个文件才看得懂
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("用标准形状建模"));
+    dlg.setWindowTitle(tr("用标准形状建模"));
     auto* pForm = new QFormLayout(&dlg);
     auto* pKind = new QComboBox(&dlg);
     for (const QString& strKind : standardShapeKinds()) pKind->addItem(standardShapeLabel(strKind), strKind);
@@ -2075,14 +2151,14 @@ void NodeSetupWindow::onStandardShape() {
     pRatio->setDecimals(2);
     pRatio->setSingleStep(0.05);
     pRatio->setValue(0.50);
-    auto* pLabRatio = new QLabel(QStringLiteral("内径比例"), &dlg);
+    auto* pLabRatio = new QLabel(tr("内径比例"), &dlg);
     auto* pPolarity = new QComboBox(&dlg);
-    pPolarity->addItem(QStringLiteral("亮图形 / 暗底"), true);
-    pPolarity->addItem(QStringLiteral("暗图形 / 亮底"), false);
-    pForm->addRow(QStringLiteral("形状"), pKind);
-    pForm->addRow(QStringLiteral("尺寸（外接）"), pSize);
+    pPolarity->addItem(tr("亮图形 / 暗底"), true);
+    pPolarity->addItem(tr("暗图形 / 亮底"), false);
+    pForm->addRow(tr("形状"), pKind);
+    pForm->addRow(tr("尺寸（外接）"), pSize);
     pForm->addRow(pLabRatio, pRatio);
-    pForm->addRow(QStringLiteral("极性"), pPolarity);
+    pForm->addRow(tr("极性"), pPolarity);
     auto* pBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     pForm->addRow(pBox);
     connect(pBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -2095,7 +2171,7 @@ void NodeSetupWindow::onStandardShape() {
         const bool bCross = (strKind == QLatin1String("cross"));
         pLabRatio->setVisible(bRing || bCross);
         pRatio->setVisible(bRing || bCross);
-        pLabRatio->setText(bCross ? QStringLiteral("臂宽比例") : QStringLiteral("内径比例"));
+        pLabRatio->setText(bCross ? tr("臂宽比例") : tr("内径比例"));
         if (bCross && pRatio->value() > 0.5) pRatio->setValue(0.25);
     };
     connect(pKind, &QComboBox::currentIndexChanged, &dlg, [fnSyncRatio] { fnSyncRatio(); });
@@ -2132,7 +2208,7 @@ void NodeSetupWindow::onStandardShape() {
     // 20260919 ZJH 合成图**当成工作图**放进去，剩下的一切就走既有的那条路：
     // 提交 modelRoi（「画区域即训练」会顺手把它存成参考图）→ 训练链 → 自动运行到此。
     // 不为标准形状另开一条建模通路——那会变成第二份"怎么算建好了"的逻辑，两份迟早分叉
-    setWorkingImage(imgShape, QStringLiteral("标准形状：%1 %2 px")
+    setWorkingImage(imgShape, tr("标准形状：%1 %2 px")
                                   .arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)));
     QString strCommitErr;
     QStringList lstFixes;
@@ -2145,7 +2221,7 @@ void NodeSetupWindow::onStandardShape() {
     refreshRegionPage();
     runAction(QStringLiteral("train"), QString());
     refreshModelPage();
-    hint(QStringLiteral("已按标准形状（%1 %2 px）建模").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)), false);
+    hint(tr("已按标准形状（%1 %2 px）建模").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)), false);
 }
 
 void NodeSetupWindow::onModelSuggest() {
@@ -2225,7 +2301,7 @@ void NodeSetupWindow::hint(const QString& strText, bool bError) {
 void NodeSetupWindow::setPill(const NodePill& pill) {
     m_pill = pill;
     m_bPillStale = false;
-    const QString strShown = pill.strText.isEmpty() ? QStringLiteral("本节点 --") : pill.strText;
+    const QString strShown = pill.strText.isEmpty() ? tr("本节点 --") : pill.strText;
     m_pPill->setChipText(strShown);   // 它会把悬停提示设成全文；有原因时下一句改成带原因的那份
     if (!pill.strTip.isEmpty()) m_pPill->setToolTip(pill.strTip);
     refreshPillColor();

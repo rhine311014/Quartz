@@ -11,6 +11,7 @@
 #include "协议/MitsubishiMc3e.h"
 #include "协议/ModbusRtu.h"
 #include "协议/ModbusTcp.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -35,8 +36,8 @@ SlaveChannelOptions slaveOptionsOf(const ChannelConfig& c) {
 QString lookupErrorText(const QString& strName, const QStringList& lstChannelNames) {
     // 20260913 ZJH 文案要**列出有哪些**：通道名写错时，光说「找不到」还得让人去翻方案文件
     // 20260927 ZJH ③ P2：从 CommPool::lookup 抽出来，试跑校验件与产线说同一句话
-    if (lstChannelNames.isEmpty()) return QStringLiteral("通道 %1 不存在：本方案的 comm 段没有定义任何通道").arg(strName);
-    return QStringLiteral("通道 %1 不存在，本方案有：%2").arg(strName, lstChannelNames.join(QStringLiteral("、")));
+    if (lstChannelNames.isEmpty()) return QCoreApplication::translate("CommPool", "通道 %1 不存在：本方案的 comm 段没有定义任何通道").arg(strName);
+    return QCoreApplication::translate("CommPool", "通道 %1 不存在，本方案有：%2").arg(strName, lstChannelNames.join(QCoreApplication::translate("CommPool", "、")));
 }
 
 namespace {
@@ -74,7 +75,7 @@ bool CommPool::build(const CommConfig& cfg, QString* pErr) {
         }
         auto pProto = makeProtocol(c);
         if (!pProto) {
-            if (pErr) *pErr = QStringLiteral("通道 %1：协议「%2」无法实例化").arg(c.strName, c.strProtocol);
+            if (pErr) *pErr = QCoreApplication::translate("CommPool", "通道 %1：协议「%2」无法实例化").arg(c.strName, c.strProtocol);
             m_channels.clear();
             m_index.clear();
             return false;
@@ -105,7 +106,7 @@ bool CommPool::startAll(QString* pErr) {
         } else if (auto* pSlave = dynamic_cast<SlaveChannel*>(p.get())) {
             bOk = pSlave->start(&strErr);
         } else {
-            strErr = QStringLiteral("未知通道类型");
+            strErr = QCoreApplication::translate("CommPool", "未知通道类型");
         }
         if (!bOk) {
             if (pErr) *pErr = strErr;

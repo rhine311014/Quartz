@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>     // 20260929 ZJH std::floor：读数取像素下标
 #include <cstring>   // std::memcpy
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 using namespace HalconCpp;
 
@@ -34,7 +35,7 @@ bool channelPointer(const HImage& hoImage, Hlong nChannel, ChannelPtr* pOut, QSt
                                                       &pOut->nVerticalPitch, &nHorizontalBitPitch,
                                                       &pOut->nBitsPerPixel);
     if (pRaw == nullptr) {                                  // 理论上不该发生，发生了也别往下走
-        if (pErr) *pErr = QStringLiteral("取图像数据指针失败（通道 %1）").arg(static_cast<int>(nChannel));
+        if (pErr) *pErr = QStringLiteral("取图像数据指针失败（通道 %1）").arg(static_cast<int>(nChannel));   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     // 20260913 ZJH 只认 8 位、且水平方向也是一像素 8 位（hbit=8）。位图/16 位图在这里拦住，
@@ -42,7 +43,7 @@ bool channelPointer(const HImage& hoImage, Hlong nChannel, ChannelPtr* pOut, QSt
     // 20260929 ZJH 16 位显示之后这里只会见到显示层（displayLayerFor 的产物，恒 8 位），这道检查退为防御
     if (pOut->nBitsPerPixel != 8 || nHorizontalBitPitch != 8) {
         if (pErr) {
-            *pErr = QStringLiteral("只支持 8 位像素，本图每像素 %1 位（水平位距 %2）")
+            *pErr = QStringLiteral("只支持 8 位像素，本图每像素 %1 位（水平位距 %2）")   // 20260930 ZJH P6e：只进日志（i18n: skip）
                         .arg(static_cast<int>(pOut->nBitsPerPixel)).arg(static_cast<int>(nHorizontalBitPitch));
         }
         return false;
@@ -77,7 +78,7 @@ bool displayLayerFor(const HImage& hoFull, HImage* pOut, QString* pErr) {
     // 20260929 ZJH 其余是语义类型（direction 方向码、cyclic 相位、complex 频域、vector_field 光流）：不是亮度，
     // 拉伸没有意义，也不会是相机帧——明确拒绝并点名，免得现场只看到一句「HALCON 异常 #9001」
     if (pErr) {
-        *pErr = QStringLiteral("不支持的像素类型 %1（只显示 byte / int1 / int2 / uint2 / int4 / int8 / real）").arg(strType);
+        *pErr = QCoreApplication::translate("quartz::ui::ImagePyramid", "不支持的像素类型 %1（只显示 byte / int1 / int2 / uint2 / int4 / int8 / real）").arg(strType);
     }
     return false;                                      // 调用方据此拒绝这张图
 }
@@ -107,18 +108,18 @@ bool ImagePyramid::setImage(const HImage& hoImage, QString* pErr) {
     clear();                              // 先回到干净状态：中途失败时对象必须是"无图"而不是半套旧图
     try {
         if (!hoImage.IsInitialized()) {    // 未初始化的 HImage（上游读图失败时会出现）
-            if (pErr) *pErr = QStringLiteral("底图未初始化");
+            if (pErr) *pErr = QStringLiteral("底图未初始化");   // 20260930 ZJH P6e：只进日志（i18n: skip）
             return false;
         }
         const Hlong nChannels = hoImage.CountChannels()[0].L();
         if (nChannels != 1 && nChannels != 3) {     // 2 通道、4 通道（含 alpha）本阶段不做
-            if (pErr) *pErr = QStringLiteral("只支持 1 或 3 通道，本图 %1 通道").arg(static_cast<int>(nChannels));
+            if (pErr) *pErr = QStringLiteral("只支持 1 或 3 通道，本图 %1 通道").arg(static_cast<int>(nChannels));   // 20260930 ZJH P6e：只进日志（i18n: skip）
             return false;
         }
         Hlong nW = 0, nH = 0;
         hoImage.GetImageSize(&nW, &nH);             // 原图尺寸（层 0）
         if (nW <= 0 || nH <= 0) {
-            if (pErr) *pErr = QStringLiteral("图幅非法：%1×%2").arg(static_cast<int>(nW)).arg(static_cast<int>(nH));
+            if (pErr) *pErr = QStringLiteral("图幅非法：%1×%2").arg(static_cast<int>(nW)).arg(static_cast<int>(nH));   // 20260930 ZJH P6e：只进日志（i18n: skip）
             return false;
         }
 
@@ -142,7 +143,7 @@ bool ImagePyramid::setImage(const HImage& hoImage, QString* pErr) {
             // 20260913 ZJH FullDomain 之后理论上不会再有差异；真出现就说明这张图有本类没预料到的结构，
             // 宁可拒绝也不要按错的尺寸去切瓦片
             if (pErr) {
-                *pErr = QStringLiteral("定义域矩形 %1×%2 与图幅 %3×%4 不一致")
+                *pErr = QStringLiteral("定义域矩形 %1×%2 与图幅 %3×%4 不一致")   // 20260930 ZJH P6e：只进日志（i18n: skip）
                             .arg(static_cast<int>(probe.nWidth)).arg(static_cast<int>(probe.nHeight))
                             .arg(static_cast<int>(nW)).arg(static_cast<int>(nH));
             }
@@ -163,14 +164,14 @@ bool ImagePyramid::setImage(const HImage& hoImage, QString* pErr) {
     } catch (HException& ex) {
         // 20260913 ZJH 项目约定：所有 HALCON 调用都转成返回值/错误串，不让异常穿出界面层
         clear();
-        if (pErr) *pErr = QStringLiteral("HALCON 异常：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text()));
+        if (pErr) *pErr = QStringLiteral("HALCON 异常：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text()));   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
 }
 
 bool ImagePyramid::ensureLevel(int nLevel, QString* pErr) {
     if (nLevel < 0 || nLevel >= m_nLevels) {                 // 层号越界
-        if (pErr) *pErr = QStringLiteral("层号越界：%1（共 %2 层）").arg(nLevel).arg(m_nLevels);
+        if (pErr) *pErr = QStringLiteral("层号越界：%1（共 %2 层）").arg(nLevel).arg(m_nLevels);   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     if (m_vecBuilt[nLevel]) return true;                     // 已建，直接用（这是最常走的一支）
@@ -198,7 +199,7 @@ bool ImagePyramid::ensureLevel(int nLevel, QString* pErr) {
         return true;
     } catch (HException& ex) {
         if (pErr) {
-            *pErr = QStringLiteral("建第 %1 层（%2×%3）失败：%4")
+            *pErr = QStringLiteral("建第 %1 层（%2×%3）失败：%4")   // 20260930 ZJH P6e：只进日志（i18n: skip）
                         .arg(nLevel).arg(szTarget.width()).arg(szTarget.height())
                         .arg(QString::fromUtf8(ex.ErrorMessage().Text()));
         }
@@ -252,12 +253,12 @@ QString ImagePyramid::readoutText(double dRow, double dCol, bool bInside, const 
 bool ImagePyramid::tilePixels(const TileKey& key, QByteArray* pOut, QSize* pOutSize, QString* pErr) {
     if (pOut == nullptr || pOutSize == nullptr) return false;    // 调用方必须给两个出参
     if (!valid()) {
-        if (pErr) *pErr = QStringLiteral("没有底图");
+        if (pErr) *pErr = QStringLiteral("没有底图");   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     const TileRect rect = tileBounds(key, m_nWidth, m_nHeight);  // 这块瓦片在它那一层的像素范围
     if (rect.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("瓦片越界：层 %1 行 %2 列 %3").arg(key.nLevel).arg(key.nRow).arg(key.nCol);
+        if (pErr) *pErr = QStringLiteral("瓦片越界：层 %1 行 %2 列 %3").arg(key.nLevel).arg(key.nRow).arg(key.nCol);   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
     if (!ensureLevel(key.nLevel, pErr)) return false;            // 该层还没建就现建
@@ -290,7 +291,7 @@ bool ImagePyramid::tilePixels(const TileKey& key, QByteArray* pOut, QSize* pOutS
             }
         }
     } catch (HException& ex) {
-        if (pErr) *pErr = QStringLiteral("取瓦片像素失败：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text()));
+        if (pErr) *pErr = QStringLiteral("取瓦片像素失败：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text()));   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return false;
     }
 

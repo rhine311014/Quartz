@@ -1,11 +1,105 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-29 11:39
-> 触发原因: 用户 09-29「合并」——**PR #9 合进 main**，本交接随 PR 一起合入。
-> 上一版（09:37）是 PR #7 合进 main 时写的，见第 000 节。
-> 界面线；分支 **`worktree-ui-template-wizard`**（本机 worktree `.claude/worktrees/ui-template-wizard`）。
-> 下面「第 0000 节」是最新状态；第 000 节起是更早的历史（已合进 main 的那一批），留作查因。
+> 保存时间: 2026-09-30 13:00
+> 触发原因: 用户 09-30 12:58「提交推送合并然后重新编译DEBUG」——**PR #12 合进 main**（https://github.com/rhine311014/Quartz/pull/12，`p7-dl-infer`：
+>   相机块 C2–C6 + P5–P8 + 同步 main），本交接随 PR 一起合入。合并前：合并提交 `2ea2aff`（同步 main `e512ff5`）+ 修复 `805186e`（表达式引擎与计算规则搬进 abi），
+>   从零构建验证全过（1753 例 0 失败、0 警告、节点健康 PASS）。相机块剩下的 C0 / C1 / C7 从新的 main 另起分支接着做。
+> 上一版（12:00）是同步 main 做完、推送待问时写的。
+> 再上一版（09:56）是 P8 结项时写的：P8a `ff0ad3e`、P8b `de41509`、P8d `956ccc4`、脚本节点定为不做 `3a0e299`。
+> 上一版（08:17）是 P7 结项时写的：P7a `9159e75`、闸门修复 `d983361`、P7b `54b1a2d`、P7c `95057b1`、P7d `ba5a06f`、P7e `90123be`（分支 `p7-dl-infer`，从 `p5-expr-calc` 的 `d2828e7` 起）。
+> 再上一版（06:05）是 P6 结项时写的：P6i `c18111f`、P6h `d9f800f`、P6g `53835ec`、P6a–P6f `7364c62` … `2c3f0bf`，在 `p5-expr-calc`。
+>   任务仍是用户 09-29「都做，海康相机我已经接好了」：总体计划剩下的全部做（第 00000 节）。相机块仍只剩 C0 / C1 / C7（等网口与 GenICamTL）。
+> 上一版（09-29 23:50）是 P5 做完时写的；再上一版（19:15）是相机块 C6 做完时写的。
+> 上一版（11:39）是 PR #9 合进 main 时写的，见第 0000 节。
+> 界面线；当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
+> 下面「第 00000 节」是最新状态；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000. 当前任务：总体计划剩下的全部做（用户 09-29 12:12「都做，海康相机我已经接好了」）——**相机块只剩 C0 / C1 / C7（等网口）；相机块 C2–C6 与 P5–P8 已随 PR #12 合进 main（脚本节点定为不做）**
+
+### 1. 任务主题与授权
+整体方案（09-29 12:2x 的消息 + 四问 = 整体确认）：P1 真机验证 → P2 海康做全 + 设备页 → P3 通用 GenICam（⑥）+ 彩色 → P4 IO 与光源 + 多帧采集
+（以上四段 = 相机块，细化成 C0–C7，设计见 `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`）→ P5 表达式判定（M2-T2，自研解析器）
+→ P6 M8 收尾（国际化先做英文 + SDK 脚手架；**许可这一轮不做**）→ P7 深度学习推理（M7，接姊妹项目 `.hdl` 交付包，ONNX 留 M10）→ P8 M6e 剩余（趋势边缘、OCV、脚本节点）。
+四问答复：① 硬件只有这台海康黑白相机（MV-CU120-10GM / DA4634385 / 192.168.99.253），IO、光源、彩色用假设备；② 通用 GenICam 走 HALCON 采集接口（**用户要加装 GenICamTL 接口**）；
+③ 这一轮不做许可；④ 拔线、遮镜头等动手步骤攒到相机块最后（C7）一次做。各段连续执行；**推送 / 开 PR / 合并每次都问**；建议三个 PR：相机块、P5–P6、P7–P8。
+
+### 2. 等用户的两件事（12:48 时都还没好；18:00 复查仍没好）
+- **网口地址**：「以太网」被手动设成 `169.254.5.111/16`，与相机不在一个网段（能发现、打不开）；已请用户**添加** `192.168.99.250/24`（改系统设置，我不能代做）。好了才能做 C0 / C1。
+  复核：`Get-NetIPAddress -InterfaceAlias "以太网"` 有 192.168.99.250、`Test-Connection 192.168.99.253` 通；只读发现脚本思路：ctypes 调 `MvCameraControl.dll` 的 `MV_CC_EnumDevices`，GigE 信息从偏移 32 读（输出要先 flush 再 `os._exit`）。
+- **GenICamTL 采集接口**：`%HALCONROOT%\bin\x64-win64` 目前只有 `hAcqFile`；装好后应有 `hAcqGenICamTL.dll`。没装时 C5 只做文件接口全链用例。
+
+### 3. 进度
+- [x] 相机块设计与裁定 M9-a … M9-m（设计文档 §2；C5 细化在 §1 表后）
+- [ ] C0 连通与清单 / C1 真机基线（等网口；15:00 复查仍是 169.254.5.111/16，GenICamTL 仍未装）
+- [x] C2 帧龄用主机时刻 `83172fb`
+- [x] C3 接口 1.1 与像素格式 `3846641`
+- [x] C4 在线改参、设备窗口：C4a-1 `2ee5052`、C4a-2 `32041d7`、C4b-1 `8e9d6bf`、C4b-2（设备窗口接进主程序，本节同一提交）
+- [x] C5 通用 GenICam：C5a `986e443`（相机本体、运行计数上提、文件接口全链）→ C5b `41af6bd`（装配层接入、设备窗口枚举并入）；GenICamTL 装好后要核的四处见设计 §1「C5 细化」
+- [x] C6a IO 与光源设备插件 `d5a3895`
+- [x] C6b IO 触发、结果信号、塔灯：C6b-1 配置与判据 `988038f` → C6b-2 装配层接 IO + 塔灯 `46c06dd`
+- [x] C6c 多帧采集：C6c-1 配置 / 帧组 / 帧序号 / 帧账 `7aaa79a` → C6c-2 工位编排 / 装配整链 / 假相机亮度随曝光 `a385fa7`
+- [x] C6d 设备窗口接 IO：C6d-1 绑定模型 + 两个写回接口 + 预检 JSON 往返 `c4fb772` → C6d-2 工位表七列 + 第三页「IO」+ 钩子抽成 installIoHooks（本节同一提交）
+- 另开任务（芯片已给用户）：全量里「链路线程 ④」（TestLinkWorker.cpp:146）偶发 SIGSEGV 一次，单跑 40 遍复现不了，与相机块无关
+- [ ] C7 动手步骤与验收（真机：设备窗口改曝光即时生效、ROI 改了能重建、重连不回退、曝光阶梯 3 帧亮度递增）
+- [x] **P5 表达式判定**（分支 `p5-expr-calc`，叠在相机块分支之上；设计 `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`，裁定 P5-a … P5-t）：
+  P5a 自研表达式引擎 `ab707ef` → P5b「计算」节点 `77fde52` → P5c 引用登记 `17d8392` + 体检 `b35fdd8` →
+  P5d 提示级：检查项标志 / 计算节点 / 写库导出 `171bb65`、检查项表 `a0b9eea`、判定页与绑定控件 `8965431` →
+  P5e 规则解析进公共目录 `553bae0`、规则表纯逻辑 `393743d`、节点设置窗口「规则」页 `25abc04`、判定页 / 运行画面改限改规则 `09a31a1`。
+  每段：先红后绿、变异全红、全目标构建 0 错误 0 警告、全量 0 失败（最后一次 1649 例 / 36387 断言）、节点健康 PASS。
+  另开任务（芯片已给用户）：全量里「无头 brake_disk 20 条全部通过」偶发一次（停机时多一轮在途，pass=21），单跑 6 遍全绿，与 P5 无关。
+- [x] **P6 国际化（英文）+ 插件 SDK**（同分支；设计 `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`，裁定 P6-a … P6-n，§3 记每块的进度与查出的数据面；验收 `docs/验收记录-P6.md`）：
+  P6a 基础设施 `7364c62` → P6b 运行画面 `79329ee` → P6c 节点设置 `dc08bf3` → P6d 编辑器 `e27eb71` → P6e 主题 / 工具目录 / 图集 / 布局 / 设置导航 / 统计 / 图像视图 `c6c18ec`
+  → P6f 应用 / 设备 / 系统 / 标定 / 主从 / 登录 / 适配层 / 权限 `2c3f0bf`（全部界面 0 处漏包；角色名、试跑真发原因 / 池状态 / 报文后缀、存图方式拆成审计中文 + 上屏译文两份）。
+  `.ts` 共 2363 条、未译 0；`scripts/i18n.py check` 缺省范围 = 已迁的块，0 处漏包。每块：子代理先查「是数据的中文」→ 标 skip / 改结构 → `wrap` → `update` → 逐批译（`.tmp_test/<前缀>_en_N.py`，
+  `merge_en.py` 查占位符 / 换行 / 首尾空白）→ `fill` → 离屏英文冒烟截图 → TestI18n 加例 + 变异 → 全量 → 节点健康 → 提交。最后一次全量 1656 例 / 36447 断言 0 失败。
+  - [x] P6g 插件显示串（`53835ec`；单位乱码先修 `acd5ea9`）：用例 `P6g_dump_tool_strings`（平时跳过）运行时导出 41 个插件的显示串 + 脚本从插件源码补检查项名 →
+    `scripts/i18n.py tools-update` 生成 `resources/i18n/tools_en.ts`（上下文 Tools，1304 条，五路子代理按术语表译完）；`i18n::install` 另装 tools_*.qm；`trTool / trToolField` 在显示点译，
+    检查项名当键的地方（分组、取限值键、SPC、改限写回）一律原文。顺带：属性表档名表去掉函数内 static、参数名列按最长标签定宽（150 ~ 视口一半）。
+  - [x] P6h 报错原因在产生处译（本节同一提交；裁定 P6-k … P6-n）：内核 / 相机 / 通信 / 主从 / 检测工具 984 条新译文，`.ts` 共 3397 条未译 0；
+    `scripts/i18n.py` 的 `error_class` / `wrap-errors`（报错目录只包流向报错的字面量）；逐个检测运行期原因不再按中文截字（`InstanceIssue::strRuntimeText`）；
+    「未找到」一句一个出处（`cavity::notFoundText`）；穴位写法导出留中文（`instanceTagText(…, bForExport)`）；报错里的参数名走 `abi::toolText`；宿主接口与相机 / IO 插件不迁。
+  - [x] P6i 插件 SDK（`c18111f`）：`scripts/new_tool.ps1`（从模板算子生成并登记六处）、`scripts/new_camera.ps1`（从假相机 / 假 IO 生成 C 边界插件并登记）、`docs/SDK-插件.md`；
+    两个脚本各真跑一次验证后撤掉；`TestIoDevice` 不再要求 plugins/io 里只有假插件
+  - [x] **P6 结项**（本节同一提交）：`docs/验收记录-P6.md` + 三张英文截图（`docs/images/p6-*-en.png`）；判定页名字列按内容定宽。
+    **已随 PR #12 合进 main**（09-30；P5–P6 原在 `p5-expr-calc`，合并只做在最上面的 `p7-dl-infer`）。
+- [x] **P7 深度学习推理**（分支 `p7-dl-infer`；设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`，裁定 P7-a … P7-i，§3 记每段查出的事；验收 `docs/验收记录-P7.md`）：
+  P7a 交付包底座 `00公共/DlPackage.*` `9159e75` → 闸门修复（节点健康在 GBK 控制台下漏行照报 PASS）`d983361` → P7b 分类 `DlClassify` + 共用骨架 `00公共/DlNode.h` `54b1a2d`
+  → P7c 异常检测 `DlAnomaly` `95057b1` → P7d 分割 `DlSegment` `ba5a06f` → P7e 收尾（TensorRT 包改用 AI² 的 TensorRT 设备、SDK 文档 §8、README、验收记录，本节同一提交）。
+  三个节点都用 `new_tool.ps1` 起步；节点自己持模型、首次运行时载；检测框画在标准件坐标里、按基准连旋转一起摆正后裁，跟随基准登记为「检测区域 = 矩形」条件跟随；
+  判定参数键按「来源字段 + Min/Max」起名（改限找得到）。用例用 HALCON 自带预训练模型现场拼包跑 CPU；变异 76 条全红。
+  真包验收：分类 fp32 GPU 与姊妹项目评估记录逐位一致（big 次品 0.525889）；异常分数与清单标定统计逐位一致；TensorRT 包稳态 6 ms（分类）/ 19–40 ms（分割）；int8 在临界件上改判（记在验收记录）。
+  **已随 PR #12 合进 main**（09-30）。
+- [x] **P8 M6e 剩余**（同分支 `p7-dl-infer`；设计 `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`，裁定 P8-a … P8-f，§3 记查出的事；验收 `docs/验收记录-P8.md`）：
+  P8a 趋势边缘 `TrendEdge`（`47`）`ff0ad3e`——卡尺阵列的路径与量测抽成 `00公共/CaliperPath.h` 两边共用，走势分析纯函数 `00公共/TrendAnalysis.h`；
+  P8b OCR 字模比对（`ocvMode`，`16OCR/OcvTemplates.*`）`de41509`——按字的**重心**对位（外接框中心会被连着字的小点带偏）、容差图不膨胀（细笔画的缺笔才查得出）；
+  P8d 收尾（验收记录、设计 §3、README 路线表、SDK 文档加「示教计数器」与公共件两段，本节同一提交）。变异 41 条全红；最后一次全量 1688 例 / 42963 断言 0 失败。
+  真图验收：HALCON 例图 fin1..3 三处毛刺都只报在毛刺那一段；pen-01..30 只拿 pen-01 示教，好件 15 / 15 合格、缺陷 12 / 14 查出（漏的是斜杠上的缺陷与字边细差）。
+  - [x] **P8c 脚本节点（A-40）不做**：用户 09-30 答复「不做，维持原则」——与架构原则 5「不做脚本」冲突，「计算」节点已覆盖「读几个节点的值、算、判」；总体计划 A-40 已划掉。
+
+界面类没有单测时的冒烟做法（C4b-2 用过，驱动已随 .tmp_test 删除）：`.tmp_test/<名>/` 一次性驱动链 quartz_ui，根 CMakeLists 临时 `add_subdirectory`、跑完撤掉；
+`QT_QPA_PLATFORM=offscreen` + `QT_QPA_FONTDIR=C:/Windows/Fonts`（不设中文全是方框）；pump 里要 `sendPostedEvents(nullptr, QEvent::DeferredDelete)`；
+模态问话用 30 ms 定时器查 `activeModalWidget()` 代答；驱动级变异与单测变异不能并行（共用依赖目标）。
+
+### 4. 下次会话第一步
+1. 读设计文档 §0–§2；`git log --oneline -10` 看做到哪一段（提交标题带 C 段号）。
+2. 查网口与 GenICamTL 接口是否已好（上面两条）；好了就插入 C0 / C1。
+3. 真机步骤前查相机占用（`Get-Process MVS*`、本机其他会话），1 h 长跑期间不动相机。
+4. 相机块剩下的 C0 / C1 / C7 都等网口或用户动手；相机块 C2–C6 与 P5–P8 已随 PR #12 合进 main——接着做时**从新的 main 另起分支**（推送 / 开 PR / 合并每次先问用户）。
+5. **main 已同步（09-30，用户点头）**：合并提交 `2ea2aff` 把 `origin/main` `e512ff5`（PR #8 / #10 / #11）合进 `p7-dl-infer`，20 个文件冲突按两边意图合并；
+   main 新代码 109 处漏包中文补翻译（只进日志的留中文标 skip）、本线 9 处收窄告警改掉、Frame 尺寸变了 kAbiVersion 升 4；紧跟修复 `805186e` 把 `Expr.*` / `CalcRules.*`
+   从 `06检测工具/00公共` 搬进 `01视觉内核/abi`（main 的 `TestSourceRules` 不许内核 / 界面包含检测工具目录）。用户 09-30 点头推送、开 **PR #12**（一个 PR：
+   相机块 C2–C6 + P5–P8 + 同步 main），12:58「提交推送合并然后重新编译DEBUG」→ 合进 main。`p5-expr-calc` / `worktree-ui-template-wizard` 两条下层分支的内容都已在 main 里。
+   相机块剩下的 C0 / C1 / C7 等网口与 GenICamTL 好了从 main 另起分支、另开 PR。
+6. P8 已结项（验收记录 `docs/验收记录-P8.md`）。P7 已结项（验收记录 `docs/验收记录-P7.md`）。P7 要点备查：交付包 = 目录（model.hdl + manifest.json），
+   预处理照抄姊妹项目；TensorRT 包要 AI² 的 TensorRT 设备（普通 GPU 报 #7742）；DL 用例用 `src/tests/DlTestSupport.h` 现场拼包；闸门脚本思路见 DEVLOG（重配置 → 全目标 → 全量 → 节点健康 → i18n check）。
+7. P6 已结项（验收记录 `docs/验收记录-P6.md`），已随 PR #12 合进 main。P6 要点备查：源文字中文、译文英文（Qt Linguist，.ts 进库），
+   **切换语言重启生效**；插件显示串在界面显示处翻译（tools_en.ts，上下文 Tools，插件源码不改）、检查项名 / 节点名这类数据不随语言变；报错原因在产生处翻译；
+   日志 / 审计 / 导出不随语言变。量级：界面 / 应用 / 适配层 / 权限约 2825 处中文字面量，插件 / 内核 / 通信另约 2279 处；分 P6a 基础设施 → P6b–f 界面逐块 → P6g 插件显示串 → P6h 报错原因 → P6i 插件 SDK。
+   Qt 的 lupdate / lrelease 在 `E:/DevelopmentTools/QT/6.10.1/msvc2022_64/bin`；测试程序不装翻译器，包了 tr() 源文字仍是中文时现有中文断言不动。
+
+---
+
 
 ## 0000. 当前任务：改进项「一个根因一行红」（用户 09-29「第二点我已删除1按建议做」）——**三段完成，已合进 main（PR #9）**
 

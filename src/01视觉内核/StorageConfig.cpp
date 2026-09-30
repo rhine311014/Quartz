@@ -10,6 +10,7 @@
 #include <algorithm>
 #ifdef Q_OS_WIN
 #include <windows.h>   // 20260927 ZJH 评审 v2（R22）：GetDriveTypeW 认映射的网络盘
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 #endif
 
 namespace quartz::vision {
@@ -253,24 +254,24 @@ QString StorageConfig::resolvedDataRoot(const QString& strAppRoot) const {
 
 bool StorageConfig::validateDataRoot(const QString& strResolved, QString* pErr) {
     if (strResolved.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("数据根目录为空");
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "数据根目录为空");
         return false;
     }
     if (QDir(strResolved).isRoot()) {
-        if (pErr) *pErr = QStringLiteral("数据根目录不能是盘根（%1），请建一个子目录，例如 %2QuartzData").arg(strResolved, strResolved);
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "数据根目录不能是盘根（%1），请建一个子目录，例如 %2QuartzData").arg(strResolved, strResolved);
         return false;
     }
     // 20260927 ZJH 评审 v2（R22）：网络路径拒绝——SQLite 的 WAL 不支持网络文件系统（自带 sqlite3.c 写明），
     // 多台机器指向同一个共享目录还会互相按自己的账删对方的图。UNC（//server/share）Qt 不当盘根，要单独认
     if (strResolved.startsWith(QStringLiteral("//")) || strResolved.startsWith(QStringLiteral("\\\\"))) {
-        if (pErr) *pErr = QStringLiteral("数据根目录不能是网络路径（%1）：库用的 WAL 不支持网络盘，请配本机磁盘上的目录").arg(strResolved);
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "数据根目录不能是网络路径（%1）：库用的 WAL 不支持网络盘，请配本机磁盘上的目录").arg(strResolved);
         return false;
     }
 #ifdef Q_OS_WIN
     const QString strDrive = QDir::toNativeSeparators(strResolved.left(3));   // 「D:\」
     if (strDrive.size() == 3 && strDrive.at(1) == QLatin1Char(':')
         && GetDriveTypeW(reinterpret_cast<LPCWSTR>(strDrive.utf16())) == DRIVE_REMOTE) {
-        if (pErr) *pErr = QStringLiteral("数据根目录在映射的网络盘上（%1）：库用的 WAL 不支持网络盘，请配本机磁盘上的目录").arg(strResolved);
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "数据根目录在映射的网络盘上（%1）：库用的 WAL 不支持网络盘，请配本机磁盘上的目录").arg(strResolved);
         return false;
     }
 #endif
@@ -286,13 +287,13 @@ bool StorageConfig::load(const QString& strPath, StorageConfig* pOut, QString* p
     if (!QFileInfo::exists(strPath)) return true;   // 20260927 ZJH 没有文件 = 用缺省，不是错
     QFile f(strPath);
     if (!f.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("读不了 %1：%2").arg(strPath, f.errorString());
+        if (pErr) *pErr = QStringLiteral("读不了 %1：%2").arg(strPath, f.errorString());   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     QJsonParseError je;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &je);
     if (je.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("%1 不是合法的 JSON 对象：%2（偏移 %3）").arg(strPath, je.errorString()).arg(je.offset);
+        if (pErr) *pErr = QStringLiteral("%1 不是合法的 JSON 对象：%2（偏移 %3）").arg(strPath, je.errorString()).arg(je.offset);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     *pOut = fromJson(doc.object(), pWarnings);
@@ -302,18 +303,18 @@ bool StorageConfig::load(const QString& strPath, StorageConfig* pOut, QString* p
 bool StorageConfig::save(const QString& strPath, QString* pErr) const {
     const QFileInfo fi(strPath);
     if (!QDir().mkpath(fi.absolutePath())) {
-        if (pErr) *pErr = QStringLiteral("建不出目录 %1").arg(fi.absolutePath());
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "建不出目录 %1").arg(fi.absolutePath());
         return false;
     }
     // 20260927 ZJH 原子写：写到一半断电也不会留下半份 JSON（下次启动读坏文件会退回缺省——比半份配置更可预期，但仍然别让它发生）
     QSaveFile f(strPath);
     if (!f.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(strPath, f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "写不了 %1：%2").arg(strPath, f.errorString());
         return false;
     }
     f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
     if (!f.commit()) {
-        if (pErr) *pErr = QStringLiteral("写 %1 失败：%2").arg(strPath, f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("StorageConfig", "写 %1 失败：%2").arg(strPath, f.errorString());
         return false;
     }
     return true;
@@ -323,25 +324,25 @@ QStringList StorageConfig::moreAggressiveChanges(const StorageConfig& from, cons
     QStringList lst;
     // 20260927 ZJH 天数：0 = 不按天删。从「不删」改成「删」、或天数变短，都是更激进
     const auto shorter = [](int nFrom, int nTo) { return nTo > 0 && (nFrom <= 0 || nTo < nFrom); };
-    const auto dayText = [](int n) { return n <= 0 ? QStringLiteral("不按天删") : QStringLiteral("%1 天").arg(n); };
+    const auto dayText = [](int n) { return n <= 0 ? QCoreApplication::translate("StorageConfig", "不按天删") : QCoreApplication::translate("StorageConfig", "%1 天").arg(n); };
     if (shorter(from.disk.nOkDays, to.disk.nOkDays))
-        lst << QStringLiteral("OK 图保留：%1 → %2").arg(dayText(from.disk.nOkDays), dayText(to.disk.nOkDays));
+        lst << QCoreApplication::translate("StorageConfig", "OK 图保留：%1 → %2").arg(dayText(from.disk.nOkDays), dayText(to.disk.nOkDays));
     if (shorter(from.disk.nNgDays, to.disk.nNgDays))
-        lst << QStringLiteral("NG 图保留：%1 → %2").arg(dayText(from.disk.nNgDays), dayText(to.disk.nNgDays));
+        lst << QCoreApplication::translate("StorageConfig", "NG 图保留：%1 → %2").arg(dayText(from.disk.nNgDays), dayText(to.disk.nNgDays));
     if (to.disk.nNgKeepMinDays < from.disk.nNgKeepMinDays)
-        lst << QStringLiteral("NG 至少留：%1 → %2 天").arg(from.disk.nNgKeepMinDays).arg(to.disk.nNgKeepMinDays);
+        lst << QCoreApplication::translate("StorageConfig", "NG 至少留：%1 → %2 天").arg(from.disk.nNgKeepMinDays).arg(to.disk.nNgKeepMinDays);
     // 20260927 ZJH 容量：0 = 不限。从不限改成有限、或上限调小
     if (to.disk.dMaxGB > 0 && (from.disk.dMaxGB <= 0 || to.disk.dMaxGB < from.disk.dMaxGB)) {
-        lst << QStringLiteral("图占用上限：%1 → %2 GB")
-                   .arg(from.disk.dMaxGB > 0 ? QString::number(from.disk.dMaxGB) : QStringLiteral("不限"))
+        lst << QCoreApplication::translate("StorageConfig", "图占用上限：%1 → %2 GB")
+                   .arg(from.disk.dMaxGB > 0 ? QString::number(from.disk.dMaxGB) : QCoreApplication::translate("StorageConfig", "不限"))
                    .arg(to.disk.dMaxGB);
     }
     if (to.disk.dMinFreeGB > from.disk.dMinFreeGB)
-        lst << QStringLiteral("数据盘至少留：%1 → %2 GB").arg(from.disk.dMinFreeGB).arg(to.disk.dMinFreeGB);
+        lst << QCoreApplication::translate("StorageConfig", "数据盘至少留：%1 → %2 GB").arg(from.disk.dMinFreeGB).arg(to.disk.dMinFreeGB);
     if (from.disk.whenFull == DiskFullAction::Stop && to.disk.whenFull == DiskFullAction::Roll)
-        lst << QStringLiteral("到上限时：停止存图 → 滚动删最旧的");
+        lst << QCoreApplication::translate("StorageConfig", "到上限时：停止存图 → 滚动删最旧的");
     if (shorter(from.nRecordDays, to.nRecordDays))
-        lst << QStringLiteral("记录保留：%1 → %2").arg(dayText(from.nRecordDays), dayText(to.nRecordDays));
+        lst << QCoreApplication::translate("StorageConfig", "记录保留：%1 → %2").arg(dayText(from.nRecordDays), dayText(to.nRecordDays));
     return lst;
 }
 

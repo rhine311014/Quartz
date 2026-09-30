@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 using PlacedRoi = PlacedShape;
@@ -33,7 +34,7 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"count", "maxLength", "totalLength", "maxWidth"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     for (const char* szKey : {"lengths", "widths", "rows", "cols"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("ScratchLinesTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -141,7 +142,7 @@ abi::ToolStatus ScratchLinesTool::run(abi::ToolContext& ctx) {
         abi::CheckItem itCount = item(QStringLiteral("条数"), QStringLiteral("count"), dCount, m_params.countMax(), bCountOk);
         // 20260929 ZJH 超时写明原因与实际上限（0 = 自动时也写出生效的毫秒数）
         if (bTimedOut) {
-            itCount.strNote = QStringLiteral("提线超时（lines_gauss 超过 %1 ms）没扫完：缩小检测区域、减小 sigma，或调大「单帧提线上限」")
+            itCount.strNote = QCoreApplication::translate("ScratchLinesTool", "提线超时（lines_gauss 超过 %1 ms）没扫完：缩小检测区域、减小 sigma，或调大「单帧提线上限」")
                                   .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({

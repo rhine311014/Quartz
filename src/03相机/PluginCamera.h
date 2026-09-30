@@ -62,8 +62,11 @@ public:
     void stopGrab() override;
     bool softTrigger() override;
     std::shared_ptr<foundation::ByteBlockPool> pool() const override;
+    bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const override;   // 20260929 ZJH M9 C3
+    void rememberFeature(const QString& strName, const QString& strValue) override;              // 20260929 ZJH M9 C4
     PluginCameraStats stats() const;
-    bool isConnected() const;
+    bool runCounters(CameraRunCounters* pOut) const override;   // 20260929 ZJH M9 C5：同 stats() 的一组原子量，走接口给装配层
+    bool isConnected() const override;   // 20260929 ZJH M9 C5：上提成 ICamera 的虚函数，行为不变（问插件句柄）
     // 20260904 ZJH 单消费者约束（Task 4 评审 M1）：AcquisitionWorker 运行期间只有它可以调 popRaw；
     // 控制线程只能在 stopGrab/close 把两条线程（厂商回调线程、采集线程）都 join 之后才可以调——此时
     // 采集线程已经不存在，控制线程是唯一消费者，不违反 SpscRingQueue「单生产者单消费者」的契约。
@@ -108,6 +111,9 @@ private:
     std::shared_ptr<foundation::ByteBlockPool>  m_pPool;               // 20260904 ZJH 首次 open() 成功才创建；一旦创建，close() 也不清空——帧可能持着池活得比相机久（Frame::pKeepAlive 同款道理）
     foundation::SpscRingQueue<RawFrame>         m_spsc;                // 容量在构造时按 spec.nPoolBlocks 定，见 .cpp 的 spscCapacityFor
     std::atomic<bool>                           m_bOpen{false};
+    // 20260929 ZJH M9 C3（裁定 M9-b）：插件按 1.1 头编译（函数表 ≥ 1.1 大小）——帧结构带像素格式两字段、函数表有 getFeatureInfo。
+    // 1.0 插件的帧只按 Mono8 读，绝不碰它帧结构的尾部（那里是插件栈上的填充字节）
+    bool                                        m_bV11 = false;
     std::atomic<bool>                           m_bGrabbing{false};      // 20260904 ZJH 只在 vtable->startGrab 真正返回 0 之后才置真（Task 5 评审 I2）；softTrigger() 就靠它判断「现在允许触发」
     std::atomic<bool>                           m_bStarting{false};      // 20260904 ZJH startGrab() 的防重入哨兵（Task 5 评审 I2），与 m_bGrabbing 分开：函数一进来就置真、任何 return 路径都清回假，只圈住「正在执行 startGrab 这个函数」的窗口，见 startGrab() 实现注释
     std::atomic<bool>                           m_bTriggerMode{false};   // 20260904 ZJH 跟随最近一次 TriggerMode 特征值；当前 softTrigger() 不靠它判断（直接问插件），留给以后需要「不问插件就知道当前触发模式」的调用方用
@@ -123,6 +129,7 @@ private:
     std::atomic<quint64>                        m_nPoolStarved{0};
     std::atomic<quint64>                        m_nSpscDropped{0};
     std::atomic<qint64>                         m_nLastFrameUs{0};
+    std::atomic<int>                            m_nWatchdogPeriodMs{3000};   // 20260929 ZJH M9 C4：startGrab 时按 m_spec 算好，采集回调只读它（不碰 m_spec）
     QString                                      m_strWatchdogName;     // 20260904 ZJH 构造函数里算一次并缓存（Task 4 评审 M4），onFrame() 每帧直接用这个成员，见 watchdogName() 注释
     std::unique_ptr<foundation::WorkerHost>      m_pHost;               // 20260904 ZJH 采集线程宿主：startGrab 里 handler 非空才建，stopGrab 里停并清空；宿主一次性，每次 startGrab 都新建（与 SimCamera 同款约定）
     // 20260904 ZJH 只护 m_pHost（Task 5 评审 M6 删了原来同护的 m_handler：那份拷贝只存不读，是无谓的复制——

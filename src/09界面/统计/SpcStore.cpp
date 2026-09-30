@@ -1,5 +1,6 @@
 // 20260913 ZJH H2 P1：SPC 数据层实现。见 SpcStore.h 头注说明为什么接的是 recordReady。
 #include "SpcStore.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Clock.h"
 #include "DisplayPack.h"
 #include "CheckItem.h"   // 20260928 ZJH ⑤b P7：instanceTagText（「3 号穴」的写法全仓一处）
@@ -18,7 +19,7 @@ SpcStore::SpcStore(int nBaseline, int nCapacity, QObject* pParent)
 QVector<SpcKey> SpcStore::keys() const { return m_vecOrder; }
 
 QString spcKeyText(const SpcKey& key) {
-    QString strText = QStringLiteral("%1 · %2").arg(key.strNode, key.strItem);
+    QString strText = QStringLiteral("%1 · %2").arg(key.strNode, trTool(key.strItem));   // 20260930 ZJH P6g：上屏译（键仍是原文）
     if (key.nCavity >= 0) strText += QStringLiteral(" · ") + abi::instanceTagText(key.nCavity, true);
     return strText;
 }

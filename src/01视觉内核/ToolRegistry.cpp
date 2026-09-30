@@ -5,13 +5,13 @@ namespace quartz::vision {
 
 bool ToolRegistry::registerTool(const QString& strTypeName, Factory factory, QString* pErr) {
     if (strTypeName.isEmpty() || !factory) {
-        if (pErr) *pErr = QStringLiteral("类型名或工厂为空");
+        if (pErr) *pErr = QStringLiteral("类型名或工厂为空");   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     QMutexLocker locker(&m_mutex);
     // 20260903 ZJH 重名一律拒绝：两个 DLL 抢同一个类型名时，方案文件里的 type 就指不清是谁
     if (m_mapFactories.contains(strTypeName)) {
-        if (pErr) *pErr = QStringLiteral("重名：类型 %1 已登记").arg(strTypeName);
+        if (pErr) *pErr = QStringLiteral("重名：类型 %1 已登记").arg(strTypeName);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     m_mapFactories.insert(strTypeName, std::move(factory));

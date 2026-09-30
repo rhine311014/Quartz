@@ -151,8 +151,22 @@ void __stdcall hikImageCallback(unsigned char* pData, MV_FRAME_OUT_INFO_EX* pFra
 
     if (!p->api.acquireBlock || !p->api.onFrame) return;      // 宿主函数表不完整：没法交帧，直接放弃这一帧
 
+    // 20260929 ZJH M9 C3（裁定 M9-d / M9-k）：按本帧的像素类型定字节数与格式——只收 Mono8 与非 Packed 的 Mono10 / 12 / 16
+    // （16 位容器、低位对齐）；Packed 与彩色在 startGrab 已拦，这里再兜一次。先判格式再借块，免得借了又还
+    unsigned long long nBpp       = 1;                  // 每像素字节数
+    unsigned int       nPixFmt    = QUARTZ_PIX_MONO8;   // 交给宿主的格式码
+    unsigned int       nValidBits = 8;                  // 有效位数
+    switch (pFrameInfo->enPixelType) {
+    case PixelType_Gvsp_Mono8:  break;
+    case PixelType_Gvsp_Mono10: nBpp = 2; nPixFmt = QUARTZ_PIX_MONO16; nValidBits = 10; break;
+    case PixelType_Gvsp_Mono12: nBpp = 2; nPixFmt = QUARTZ_PIX_MONO16; nValidBits = 12; break;
+    case PixelType_Gvsp_Mono16: nBpp = 2; nPixFmt = QUARTZ_PIX_MONO16; nValidBits = 16; break;
+    default:
+        if (p->api.log) p->api.log(p->api.pUser, 2, "unsupported pixel type in frame (only Mono8 / Mono10 / Mono12 / Mono16)");   // 2=Warn
+        return;
+    }
     const unsigned long long nNeed = static_cast<unsigned long long>(pFrameInfo->nWidth) *
-                                      static_cast<unsigned long long>(pFrameInfo->nHeight);   // Mono8：1 字节/像素
+                                      static_cast<unsigned long long>(pFrameInfo->nHeight) * nBpp;
     unsigned long long nBytes = 0;
     unsigned char* pBlock = p->api.acquireBlock(p->api.pUser, &nBytes);
     if (!pBlock) return;   // 池空：插件直接丢帧返回，绝不自己分配顶上（CameraAbi.h::QuartzCameraHostApi 注释）
@@ -170,12 +184,14 @@ void __stdcall hikImageCallback(unsigned char* pData, MV_FRAME_OUT_INFO_EX* pFra
     f.pData     = pBlock;
     f.nWidth    = static_cast<int>(pFrameInfo->nWidth);
     f.nHeight   = static_cast<int>(pFrameInfo->nHeight);
-    f.nChannels = 1;                                                          // startGrab 前已守卫 PixelFormat==Mono8
+    f.nChannels = 1;                                                          // 20260929 ZJH M9 C3：只收单通道格式（彩色待彩色相机验证，裁定 M9-k）
+    f.nPixelFormat = nPixFmt;                                                 // 20260929 ZJH M9 C3：1.1 帧尾
+    f.nValidBits   = nValidBits;
     f.nFrameId  = static_cast<unsigned long long>(pFrameInfo->nFrameNum);
     // 20260905 ZJH nHostTimeStamp 单位：CameraParams.h 里的注释只写"主机生成的时间戳"，没有标注 ms/us；
     // 按海康官方文档口径（主机侧毫秒计时），×1000 换算成 QuartzRawFrameC::nTsUs 要求的微秒。这是按文档口径
     // 的假设，真机冒烟用例会用连续模式下的帧间隔核对（预期约 1e6/fps 微秒），核对结果写进 Task 7 报告。
-    f.nTsUs       = static_cast<long long>(pFrameInfo->nHostTimeStamp) * 1000;
+    f.nTsUs       = static_cast<long long>(pFrameInfo->nHostTimeStamp) * 1000;   // 20260929 ZJH M9 C2：宿主只把它存进 Frame::nDeviceTsUs，帧龄 / 时延用宿主自己的单调时钟
     f.nLostPacket = pFrameInfo->nLostPacket;
     p->api.onFrame(p->api.pUser, &f);
 }
@@ -538,9 +554,15 @@ int hikStartGrab(void* h, char* pErr, int nErrBytes) {
         quartzCamCopyStr(pErr, nErrBytes, "读取 PixelFormat 失败");
         return 2;
     }
-    if (std::strcmp(szPixFmt, "Mono8") != 0) {
-        char szMsg[96];
-        std::snprintf(szMsg, sizeof(szMsg), "S2 只支持 Mono8，当前 %s", szPixFmt);
+    // 20260929 ZJH M9 C3（裁定 M9-d / M9-k）：放开非 Packed 的 Mono10 / Mono12 / Mono16（宿主建 uint2 图）；
+    // Packed 要解包、彩色没有真机可验——都明确拒绝并说清怎么改
+    if (std::strcmp(szPixFmt, "Mono8") != 0 && std::strcmp(szPixFmt, "Mono10") != 0 &&
+        std::strcmp(szPixFmt, "Mono12") != 0 && std::strcmp(szPixFmt, "Mono16") != 0) {
+        char szMsg[256];
+        if (std::strstr(szPixFmt, "Packed") != nullptr)
+            std::snprintf(szMsg, sizeof(szMsg), "PixelFormat=%s 是 Packed 格式：本插件只收非 Packed 的 Mono10 / Mono12，请把 PixelFormat 改成 Mono10 或 Mono12", szPixFmt);
+        else
+            std::snprintf(szMsg, sizeof(szMsg), "PixelFormat=%s：本插件只收 Mono8 / Mono10 / Mono12 / Mono16（彩色格式待彩色相机验证）", szPixFmt);
         quartzCamCopyStr(pErr, nErrBytes, szMsg);
         return 3;
     }
@@ -576,11 +598,92 @@ int hikIsConnected(void* h) {
     return MV_CC_IsDeviceConnected(p->pHandle) ? 1 : 0;   // 头文件确认有此 API（返回 bool），直接转发
 }
 
+// 20260929 ZJH M9 C3：参数描述（「键=值\n」多行，格式见 CameraAbi.h）。先问节点类型，再按类型取当前值与范围（整数带步长、枚举带全部项），
+// 访问权限另问。名字走与 setFeature / getFeature 同一张别名表（ExposureTimeUs 等）
+int hikGetFeatureInfo(void* h, const char* szName, char* pOut, int nOutBytes) {
+    HikCam* p = static_cast<HikCam*>(h);
+    if (!p || !p->pHandle) return 1;   // 未打开
+    if (!szName) return 3;
+    try {
+        const std::string strName(szName);
+        const char* szAlias = vendorNodeName(strName);
+        const char* szNode  = szAlias ? szAlias : szName;   // 别名表里没有：同名透传
+        MV_XML_InterfaceType eType = IFT_IValue;
+        if (MV_XML_GetNodeInterfaceType(p->pHandle, szNode, &eType) != MV_OK) return 3;   // 没有这个节点
+        std::string strOut;
+        char szBuf[512];
+        switch (eType) {
+        case IFT_IInteger: {
+            MVCC_INTVALUE_EX st{};
+            if (MV_CC_GetIntValueEx(p->pHandle, szNode, &st) != MV_OK) return 3;
+            std::snprintf(szBuf, sizeof(szBuf), "type=int\nvalue=%lld\nmin=%lld\nmax=%lld\ninc=%lld\n",
+                          static_cast<long long>(st.nCurValue), static_cast<long long>(st.nMin),
+                          static_cast<long long>(st.nMax), static_cast<long long>(st.nInc));
+            strOut = szBuf;
+            break;
+        }
+        case IFT_IFloat: {
+            MVCC_FLOATVALUE st{};
+            if (MV_CC_GetFloatValue(p->pHandle, szNode, &st) != MV_OK) return 3;
+            std::snprintf(szBuf, sizeof(szBuf), "type=float\nvalue=%.9g\nmin=%.9g\nmax=%.9g\n",
+                          static_cast<double>(st.fCurValue), static_cast<double>(st.fMin), static_cast<double>(st.fMax));
+            strOut = szBuf;
+            break;
+        }
+        case IFT_IEnumeration: {
+            MVCC_ENUMVALUE st{};
+            if (MV_CC_GetEnumValue(p->pHandle, szNode, &st) != MV_OK) return 3;
+            std::string strCur, strEntries;   // 当前项的符号名；全部项逗号分隔
+            for (unsigned int i = 0; i < st.nSupportedNum && i < MV_MAX_XML_SYMBOLIC_NUM; ++i) {
+                MVCC_ENUMENTRY e{};
+                e.nValue = st.nSupportValue[i];
+                if (MV_CC_GetEnumEntrySymbolic(p->pHandle, szNode, &e) != MV_OK) continue;   // 取不到符号名的项跳过
+                const std::string strSym = fixedArrToStr(reinterpret_cast<const unsigned char*>(e.chSymbolic), sizeof(e.chSymbolic));   // 陷阱③
+                if (!strEntries.empty()) strEntries += ",";
+                strEntries += strSym;
+                if (st.nSupportValue[i] == st.nCurValue) strCur = strSym;
+            }
+            strOut = "type=enum\nvalue=" + strCur + "\nentries=" + strEntries + "\n";
+            break;
+        }
+        case IFT_IBoolean: {
+            bool bVal = false;
+            if (MV_CC_GetBoolValue(p->pHandle, szNode, &bVal) != MV_OK) return 3;
+            strOut = std::string("type=bool\nvalue=") + (bVal ? "true" : "false") + "\n";
+            break;
+        }
+        case IFT_IString: {
+            MVCC_STRINGVALUE st{};
+            if (MV_CC_GetStringValue(p->pHandle, szNode, &st) != MV_OK) return 3;
+            strOut = "type=string\nvalue=" + fixedArrToStr(reinterpret_cast<const unsigned char*>(st.chCurValue), sizeof(st.chCurValue)) + "\n";   // 陷阱③
+            break;
+        }
+        case IFT_ICommand:
+            strOut = "type=command\n";
+            break;
+        default:
+            return 3;   // 分类、寄存器等：设备页不编辑
+        }
+        MV_XML_AccessMode eAccess = AM_NI;
+        if (MV_XML_GetNodeAccessMode(p->pHandle, szNode, &eAccess) == MV_OK) {
+            const char* szAcc = eAccess == AM_RW ? "rw" : (eAccess == AM_RO ? "ro" : (eAccess == AM_WO ? "wo" : "na"));
+            strOut += std::string("access=") + szAcc + "\n";
+        }
+        const int nNeed = static_cast<int>(strOut.size()) + 1;
+        if (!pOut || nOutBytes < nNeed) return -nNeed;   // 缓冲不足：报需要的字节数
+        quartzCamCopyStr(pOut, nOutBytes, strOut.c_str());
+        return 0;
+    } catch (...) {
+        return 9;   // C++ 异常不许穿过 C 边界
+    }
+}
+
 const QuartzCameraVTable g_vtable = {
     static_cast<unsigned int>(sizeof(QuartzCameraVTable)),
     hikBrand, hikEnumerate, hikCreate, hikDestroy, hikOpen, hikClose,
     hikSetFeature, hikGetFeature, hikPayloadSize, hikStartGrab, hikStopGrab,
-    hikSoftTrigger, hikIsConnected
+    hikSoftTrigger, hikIsConnected,
+    hikGetFeatureInfo   // 20260929 ZJH M9 C3：1.1
 };
 
 }  // namespace

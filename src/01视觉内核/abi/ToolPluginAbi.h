@@ -17,7 +17,9 @@ class IToolRegistry;   // Task 2 定义
 // 20260928 ZJH v3（⑤a 一图多件铺路）：FieldDesc 尾部追加 nElemType / strAxis。QVector<FieldDesc> 跨 DLL 传，旧插件元素尺寸
 // 对不上是未定义行为、加载器拦不住——升版后没重建的插件在注册之前就被点名拒绝（「nAbiVersion 3 != 2」）。
 // 顺带补上一个洞：ParamSpec 追加 strFileFilter / bMultiKey 时没升版（同样是跨 DLL 的 QVector<ParamSpec>），这次一并算进 v3
-inline constexpr quint32 kAbiVersion = 3;
+// 20260930 ZJH v4（合 main 时对上规范审查 P0-7 的尺寸快照）：设备线 M9 C2 / C6c 在 Frame 末尾追加 nDeviceTsUs / nGroupFrames（88 → 104 字节）。
+// 当时按「只追加在末尾、旧插件读前面字段不受影响」没升版；尺寸快照的规矩是尺寸一变就升（插件与宿主各按自己的布局构造 / 拷贝整个 Frame）
+inline constexpr quint32 kAbiVersion = 4;
 
 // 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
 struct ToolPluginAbi {

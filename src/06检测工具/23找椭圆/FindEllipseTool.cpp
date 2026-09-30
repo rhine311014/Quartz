@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -37,7 +38,7 @@ abi::ToolStatus FindEllipseTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"row", "col", "angle", "radius1", "radius2", "ratio"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("FindEllipseTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -63,7 +64,7 @@ abi::ToolStatus FindEllipseTool::run(abi::ToolContext& ctx) {
         const double dR2Expected = roi.dRadius2 * sc.dAlongLen2;
         // 中心出图是**正常业务情形**（零件缺失、来料偏位），判业务 NG 而不是让 HALCON 抛异常记 Failed
         if (centerOutsideImage(ptBase.dRow, ptBase.dCol, static_cast<double>(nW), static_cast<double>(nH))) {
-            ctx.strError = QStringLiteral("期望椭圆中心 (%1, %2) 被基准推出图外")
+            ctx.strError = QCoreApplication::translate("FindEllipseTool", "期望椭圆中心 (%1, %2) 被基准推出图外")
                                .arg(ptBase.dRow, 0, 'f', 1).arg(ptBase.dCol, 0, 'f', 1);
             return abi::ToolStatus::Ok;
         }
@@ -101,7 +102,7 @@ abi::ToolStatus FindEllipseTool::run(abi::ToolContext& ctx) {
             // 圆度比恒在 (0, 1]：HALCON 约定 Radius1 ≥ Radius2，参数层也拦住了填反的情形
             if (dR1 > 0.0) dRatio = dR2 / dR1;
         } else {
-            ctx.strError = QStringLiteral("椭圆拟合失败（minScore=%1）：点数不足或期望椭圆离真实轮廓太远").arg(m_params.minScore());
+            ctx.strError = QCoreApplication::translate("FindEllipseTool", "椭圆拟合失败（minScore=%1）：点数不足或期望椭圆离真实轮廓太远").arg(m_params.minScore());
         }
         // 角度口径与拟合直线/位置修正同源（行向下为正，逆时针为正）：HALCON 的 Phi 所指的方向是
         // (−sinφ, cosφ)，而本项目的角度定义是 atan2(−Δrow, Δcol)，代进去正好还原成 φ——
@@ -155,7 +156,7 @@ abi::ToolStatus FindEllipseTool::run(abi::ToolContext& ctx) {
             it.strName = strName;
             it.strSource = abi::ResultTable::keyOf(ctx.strNode, QLatin1String(szField));
             it.dValue = dValue; it.dMin = dLo; it.dMax = dHi;
-            it.strUnit = QLatin1String(szUnit); it.bOk = bItemOk;
+            it.strUnit = QString::fromUtf8(szUnit);   /* 20260930 ZJH P6g 前置修复：按 UTF-8 转 */ it.bOk = bItemOk;
             items.push_back(it);
         };
         addItem(QStringLiteral("长半轴"), "radius1", dR1, m_params.radius1Min(), m_params.radius1Max(), "px", bR1Ok);

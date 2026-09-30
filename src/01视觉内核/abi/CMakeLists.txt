@@ -12,6 +12,12 @@ add_library(quartz_abi SHARED
     FieldDesc.h
     ResultTable.h
     ResultTable.cpp
+    # 20260930 ZJH 合 main：计算规则的语法（表达式引擎 + 规则解析）是界面、内核、计算插件三方共用的契约，从 06检测工具/00公共 搬来
+    #（规范审查的依赖方向规则不许内核 / 界面包含检测工具目录）；只导出公开成员函数与自由函数，不改任何结构布局
+    Expr.h
+    Expr.cpp
+    CalcRules.h
+    CalcRules.cpp
     RunContext.h
     ToolContext.h
     ITool.h

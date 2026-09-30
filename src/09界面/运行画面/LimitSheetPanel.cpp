@@ -1,5 +1,6 @@
 // 20260925 ZJH B8：判定上下限总表面板（见 LimitSheetPanel.h 头注）
 #include "LimitSheetPanel.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
 
 #include <QDoubleSpinBox>
@@ -43,7 +44,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
 
     m_pTable = new QTableWidget(this);
     m_pTable->setColumnCount(4);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("检查项"), QStringLiteral("下限"), QStringLiteral("实测"), QStringLiteral("上限")});
+    m_pTable->setHorizontalHeaderLabels({tr("检查项"), tr("下限"), tr("实测"), tr("上限")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectItems);
     // 20260925 ZJH 双击（或选中后再点、或按 F2）进编辑；列宽 Interactive、填完量一次（ResizeToContents 配逐项 setItem 是 O(n²)）
@@ -55,15 +56,15 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
 
     // ---- 底部一行：按图集 + 边距 + 撤回 ----
     auto* pRow = new QHBoxLayout;
-    m_pBtnImageSet = new QPushButton(QStringLiteral("全部按图集"), this);
-    m_pBtnImageSet->setToolTip(QStringLiteral("有图集统计的项，按图集里的极值 ± 边距（按极差）定上下限——新尺寸一次设完。"
+    m_pBtnImageSet = new QPushButton(tr("全部按图集"), this);
+    m_pBtnImageSet->setToolTip(tr("有图集统计的项，按图集里的极值 ± 边距（按极差）定上下限——新尺寸一次设完。"
                                               "先在第 ② 步对图集「模拟运行」"));
     connect(m_pBtnImageSet, &QPushButton::clicked, this, &LimitSheetPanel::onApplyImageSet);
     m_pMargin = new QDoubleSpinBox(this);
     m_pMargin->setRange(0.0, 1000.0);
     m_pMargin->setDecimals(1);
     m_pMargin->setValue(10.0);   // 与节点设置窗口判定页「按图集」同一个缺省：极值再放宽一成
-    m_pMargin->setPrefix(QStringLiteral("边距 "));
+    m_pMargin->setPrefix(tr("边距 "));
     m_pMargin->setSuffix(QStringLiteral(" %"));
     m_pBtnRevert = new QPushButton(this);
     connect(m_pBtnRevert, &QPushButton::clicked, this, &LimitSheetPanel::onRevert);
@@ -74,7 +75,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     pRoot->addLayout(pRow);
 
     // 20260925 ZJH 口径写在表下：改了就生效但不存盘、SPC 会重新计数——这两件事不说，用户会以为点了就存了、或以为 SPC 坏了
-    auto* pFoot = new QLabel(QStringLiteral("双击下限 / 上限直接改，改完立即生效（下一件起）；清空或写「不限」= 放开这一边。"
+    auto* pFoot = new QLabel(tr("双击下限 / 上限直接改，改完立即生效（下一件起）；清空或写「不限」= 放开这一边。"
                                             "不单独存盘：用「保存」或 Ctrl+S。改限之后，生产 SPC 这一项会重新计数。"), this);
     pFoot->setWordWrap(true);
     pFoot->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name()));
@@ -91,9 +92,9 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
     int nImageSet = 0;
     for (const LimitSheetRow& row : m_vecRows) if (row.bHasImageSet) ++nImageSet;
     QString strHead = m_vecRows.isEmpty()
-        ? QStringLiteral("工位「%1」还没有可改的判定项——先在第 ② 步对图集「模拟运行」，或让流程跑一轮").arg(strStation)
-        : QStringLiteral("工位「%1」 · %2 项判定限，%3 项有图集统计").arg(strStation).arg(m_vecRows.size()).arg(nImageSet);
-    if (m_bReadOnly) strHead += QStringLiteral("\n只读：%1").arg(strReadOnlyNote);
+        ? tr("工位「%1」还没有可改的判定项——先在第 ② 步对图集「模拟运行」，或让流程跑一轮").arg(strStation)
+        : tr("工位「%1」 · %2 项判定限，%3 项有图集统计").arg(strStation).arg(m_vecRows.size()).arg(nImageSet);
+    if (m_bReadOnly) strHead += tr("\n只读：%1").arg(strReadOnlyNote);
     m_pHead->setText(strHead);
     m_pBtnImageSet->setEnabled(!m_bReadOnly && nImageSet > 0);
     m_pMargin->setEnabled(!m_bReadOnly && nImageSet > 0);
@@ -111,11 +112,12 @@ void LimitSheetPanel::refill() {
         const LimitSheetRow& row = m_vecRows.at(i);
         m_pTable->insertRow(i);
         // 检查项：「节点 · 名字（单位）」；悬停给出来源键，查配置时对得上
-        QString strItem = QStringLiteral("%1 · %2").arg(row.strNode, row.strItem);
-        if (!row.strUnit.isEmpty()) strItem += QStringLiteral("（%1）").arg(row.strUnit);
+        // 20260930 ZJH P6g：项名与单位上屏译（行里存的是原文：去重、对图集统计、取产线值都按原文）
+        QString strItem = QStringLiteral("%1 · %2").arg(row.strNode, trTool(row.strItem));
+        if (!row.strUnit.isEmpty()) strItem += tr("（%1）").arg(trTool(row.strUnit));
         auto* pItem = new QTableWidgetItem(strItem);
         pItem->setFlags(pItem->flags() & ~Qt::ItemIsEditable);
-        pItem->setToolTip(QStringLiteral("%1\n下限键：%2\n上限键：%3").arg(row.strSource,
+        pItem->setToolTip(tr("%1\n下限键：%2\n上限键：%3").arg(row.strSource,
                           row.keys.strMinKey.isEmpty() ? QStringLiteral("—") : row.keys.strMinKey,
                           row.keys.strMaxKey.isEmpty() ? QStringLiteral("—") : row.keys.strMaxKey));
         m_pTable->setItem(i, kColItem, pItem);
@@ -138,8 +140,8 @@ void LimitSheetPanel::refill() {
         if (row.seen == LimitSheetRow::Seen::None) pSeen->setForeground(tk.colorTextDim);
         else if (row.bOutside) pSeen->setForeground(tk.colorNgText);
         if (row.seen != LimitSheetRow::Seen::None) {
-            pSeen->setToolTip(QStringLiteral("%1 %2 个样本\n最小 %3  最大 %4  均值 %5%6")
-                                  .arg(row.seen == LimitSheetRow::Seen::ImageSet ? QStringLiteral("图集") : QStringLiteral("产线近期"))
+            pSeen->setToolTip(tr("%1 %2 个样本\n最小 %3  最大 %4  均值 %5%6")
+                                  .arg(row.seen == LimitSheetRow::Seen::ImageSet ? tr("图集") : tr("产线近期"))
                                   .arg(row.n)
                                   .arg(QString::number(row.dSeenMin, 'g', 6), QString::number(row.dSeenMax, 'g', 6),
                                        QString::number(row.dMean, 'g', 6),
@@ -166,7 +168,7 @@ void LimitSheetPanel::onCellChanged(int nRow, int nCol) {
     double dWritten = 0.0;   // 20260925 ZJH P3 复查 R8：真正写进方案的值（可能被规格钳过）
     QString strErr;
     if (!parseLimitCell(pCell->text(), bLower, &dNew)) {
-        strErr = QStringLiteral("「%1」不是数——写数，或清空 / 写「不限」放开这一边").arg(pCell->text().trimmed());
+        strErr = tr("「%1」不是数——写数，或清空 / 写「不限」放开这一边").arg(pCell->text().trimmed());
     } else {
         dNew = roundTo(dNew, row.nDecimals);
         // 与另一边一起查：下限不能大于上限（写反之后每一件都判 NG）
@@ -180,15 +182,15 @@ void LimitSheetPanel::onCellChanged(int nRow, int nCol) {
         }
         if (strErr.isEmpty()) writeLimit(nRow, bLower, dNew, &dWritten, &strErr);
     }
-    const QString strSide = bLower ? QStringLiteral("下限") : QStringLiteral("上限");
+    const QString strSide = bLower ? tr("下限") : tr("上限");
     if (!strErr.isEmpty()) {
-        emit hintRequested(QStringLiteral("「%1」%2没改：%3").arg(row.strItem, strSide, strErr), 6000);
+        emit hintRequested(tr("「%1」%2没改：%3").arg(trTool(row.strItem), strSide, strErr), 6000);
     } else if (dWritten != dNew) {
         // 20260925 ZJH P3 复查 R8：规格把它钳了——照实说写进去的是多少，不说用户敲的那个数
-        emit hintRequested(QStringLiteral("「%1」%2超出这个参数的范围，已按规格写成 %3（下一件起生效，未存盘）")
-                               .arg(row.strItem, strSide, limitCellText(dWritten, true, row.nDecimals)), 8000);
+        emit hintRequested(tr("「%1」%2超出这个参数的范围，已按规格写成 %3（下一件起生效，未存盘）")
+                               .arg(trTool(row.strItem), strSide, limitCellText(dWritten, true, row.nDecimals)), 8000);
     } else {
-        emit hintRequested(QStringLiteral("「%1」%2已改为 %3，下一件起生效（未存盘）").arg(row.strItem, strSide, limitCellText(dNew, true, row.nDecimals)), 4000);
+        emit hintRequested(tr("「%1」%2已改为 %3，下一件起生效（未存盘）").arg(trTool(row.strItem), strSide, limitCellText(dNew, true, row.nDecimals)), 4000);
     }
     // 成功：显示规范写法与新的越限判断；失败：格子退回原值。**延后一拍**重铺：本槽是在这个格子的 setData 里发出来的，
     // 当场 setRowCount(0) 会删掉正在提交的那个格子，从它自己的调用栈底下抽走对象
@@ -198,7 +200,7 @@ void LimitSheetPanel::onCellChanged(int nRow, int nCol) {
 bool LimitSheetPanel::writeLimit(int nRow, bool bLower, double dValue, double* pWritten, QString* pErr) {
     LimitSheetRow& row = m_vecRows[nRow];
     const QString strKey = bLower ? row.keys.strMinKey : row.keys.strMaxKey;
-    if (strKey.isEmpty() || !m_fnWrite) { if (pErr) *pErr = QStringLiteral("这一项没有这一边的限值参数"); return false; }
+    if (strKey.isEmpty() || !m_fnWrite) { if (pErr) *pErr = tr("这一项没有这一边的限值参数"); return false; }
     const double dOld = bLower ? row.dMin : row.dMax;
     double dActual = dValue;   // 20260925 ZJH P3 复查 R8：宿主回填真正写进去的值（规格钳位之后）
     if (!m_fnWrite(m_strStation, row.strNode, strKey, dValue, &dActual, pErr)) return false;
@@ -219,12 +221,12 @@ void LimitSheetPanel::onApplyImageSet() {
     int nCandidates = 0;
     for (const LimitSheetRow& row : m_vecRows) if (row.bHasImageSet) ++nCandidates;
     if (nCandidates == 0) return;
-    QMessageBox box(QMessageBox::Question, QStringLiteral("按图集定限"),
-                    QStringLiteral("按图集极值 ± %1%（按极差）给 %2 项定上下限，改完立即生效。").arg(m_pMargin->value()).arg(nCandidates),
+    QMessageBox box(QMessageBox::Question, tr("按图集定限"),
+                    tr("按图集极值 ± %1%（按极差）给 %2 项定上下限，改完立即生效。").arg(m_pMargin->value()).arg(nCandidates),
                     QMessageBox::NoButton, this);
-    box.setInformativeText(QStringLiteral("只写有键的那一边（单边限的另一边不动）。写反或出错的项跳过并在底栏说明；「撤回本页改动」可以退回。"));
-    QPushButton* pGo = box.addButton(QStringLiteral("写入"), QMessageBox::AcceptRole);
-    box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+    box.setInformativeText(tr("只写有键的那一边（单边限的另一边不动）。写反或出错的项跳过并在底栏说明；「撤回本页改动」可以退回。"));
+    QPushButton* pGo = box.addButton(tr("写入"), QMessageBox::AcceptRole);
+    box.addButton(tr("取消"), QMessageBox::RejectRole);
     box.setDefaultButton(pGo);
     box.exec();
     if (box.clickedButton() != pGo) return;
@@ -243,12 +245,12 @@ void LimitSheetPanel::onApplyImageSet() {
         if (strErr.isEmpty() && !row.keys.strMinKey.isEmpty() && dMin != row.dMin) writeLimit(i, true, dMin, nullptr, &strErr);
         if (strErr.isEmpty() && !row.keys.strMaxKey.isEmpty() && dMax != row.dMax) writeLimit(i, false, dMax, nullptr, &strErr);
         if (strErr.isEmpty()) ++nDone;
-        else lstFail << QStringLiteral("%1：%2").arg(row.strItem, strErr);
+        else lstFail << tr("%1：%2").arg(trTool(row.strItem), strErr);
     }
     refill();
     emit hintRequested(lstFail.isEmpty()
-                           ? QStringLiteral("已按图集给 %1 项定限，下一件起生效（未存盘）").arg(nDone)
-                           : QStringLiteral("按图集定限：%1 项写入，%2 项没写：%3").arg(nDone).arg(lstFail.size()).arg(lstFail.join(QStringLiteral("；"))),
+                           ? tr("已按图集给 %1 项定限，下一件起生效（未存盘）").arg(nDone)
+                           : tr("按图集定限：%1 项写入，%2 项没写：%3").arg(nDone).arg(lstFail.size()).arg(lstFail.join(tr("；"))),
                        lstFail.isEmpty() ? 5000 : 12000);
 }
 
@@ -263,7 +265,7 @@ void LimitSheetPanel::onRevert() {
         const QString strKey = it.key().section(QLatin1Char('|'), 1);
         QString strErr;
         double dActual = it.value();
-        if (!m_fnWrite(m_strStation, strNode, strKey, it.value(), &dActual, &strErr)) { lstFail << QStringLiteral("%1.%2：%3").arg(strNode, strKey, strErr); continue; }
+        if (!m_fnWrite(m_strStation, strNode, strKey, it.value(), &dActual, &strErr)) { lstFail << tr("%1.%2：%3").arg(strNode, strKey, strErr); continue; }
         m_mapOriginal.remove(it.key());
         ++nBack;
         for (LimitSheetRow& row : m_vecRows) {   // 表上的现值跟着退回，实测按退回后的限值重算（R8）
@@ -276,8 +278,8 @@ void LimitSheetPanel::onRevert() {
     }
     refill();
     refreshRevertButton();
-    emit hintRequested(lstFail.isEmpty() ? QStringLiteral("已撤回 %1 项限值改动").arg(nBack)
-                                         : QStringLiteral("撤回 %1 项，%2 项没退回：%3").arg(nBack).arg(lstFail.size()).arg(lstFail.join(QStringLiteral("；"))),
+    emit hintRequested(lstFail.isEmpty() ? tr("已撤回 %1 项限值改动").arg(nBack)
+                                         : tr("撤回 %1 项，%2 项没退回：%3").arg(nBack).arg(lstFail.size()).arg(lstFail.join(tr("；"))),
                        lstFail.isEmpty() ? 4000 : 10000);
 }
 
@@ -287,10 +289,10 @@ void LimitSheetPanel::resetUndo() {
 }
 
 void LimitSheetPanel::refreshRevertButton() {
-    m_pBtnRevert->setText(m_mapOriginal.isEmpty() ? QStringLiteral("撤回本页改动")
-                                                  : QStringLiteral("撤回本页改动（%1）").arg(m_mapOriginal.size()));
+    m_pBtnRevert->setText(m_mapOriginal.isEmpty() ? tr("撤回本页改动")
+                                                  : tr("撤回本页改动（%1）").arg(m_mapOriginal.size()));
     m_pBtnRevert->setEnabled(!m_mapOriginal.isEmpty() && !m_bReadOnly);
-    m_pBtnRevert->setToolTip(QStringLiteral("把这一页改过的限值退回到第一次改之前（逐键写回，审计照记）"));
+    m_pBtnRevert->setToolTip(tr("把这一页改过的限值退回到第一次改之前（逐键写回，审计照记）"));
 }
 
 }

@@ -2,6 +2,7 @@
 #include <QRegularExpression>
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& OcrParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -95,6 +96,37 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         // 拒识段是"分割出来但不是字符"，混进 text/charCount/confidence 会让追溯工具最核心的用法（拿识别文本去比对
         // 人类可读的期望值）永远失败，默认剔除。rejectCount 单独出到输出字段，诊断用，不加判定参数（YAGNI）
         v.push_back(spec("ignoreReject", "忽略拒识段", T::Field, "识别", P::Bool, true));
+        // ---- 20260930 ZJH P8b 字模比对（OCV，裁定 P8-d / P8-d′ / P8-e）：识别只管「认不认得出」，缺一笔、多一点墨、糊了的字照样认得出——
+        // 字模比对逐字与示教的字模比灰度，专查印刷质量。分割与 OCR 同一套（先分割出字才谈得上比）；缺省关，老配方逐位不变
+        auto ocvOnly = [](abi::ParamSpec& s) { s.strDependKey = QStringLiteral("ocvMode"); s.lstShowWhen = {QStringLiteral("true")}; };
+        abi::ParamSpec ocvMode = spec("ocvMode", "字模比对", T::Field, "字模比对", P::Bool, false);
+        ocvMode.strTip = QStringLiteral("打开后在识别之外逐字与示教的字模比：**缺笔、多墨、糊字**识别查不出，这里查得出。"
+                                        "先把分割调好，再把「示教字模计数」加一示教；字按分割顺序一一对应，字数与字模数不同直接不合格");
+        v.push_back(ocvMode);
+        abi::ParamSpec ocvFile = spec("ocvFile", "字模文件", T::Field, "字模比对", P::File, QString());
+        ocvFile.strFileFilter = QStringLiteral("字模 (*.hobj);;所有文件 (*)");
+        ocvFile.strTip = QStringLiteral("示教的字模存在这里（HALCON 图像元组，每字一张），相对路径按配方目录解。"
+                                        "**留空只在内存里**——换配方或重启就没了；正式配方一定要填");
+        ocvOnly(ocvFile);
+        v.push_back(ocvFile);
+        // 递增计数器（同差分比对）：界面点一次加一，算子靠「与上次不同」认出点了示教；打开配方那一次装参数不算
+        abi::ParamSpec ocvTeach = spec("ocvTeachRequest", "示教字模计数", T::Expert, "字模比对", P::Int, 0);
+        ocvTeach.varMin = 0; ocvTeach.varMax = 1000000000;
+        ocvTeach.strTip = QStringLiteral("递增一次 = 把下一帧分割出的字存成字模（外接框外扩 2 px，每字一张），填了字模文件就落盘。"
+                                         "只认那一帧：示教时送一件印得好的");
+        ocvOnly(ocvTeach);
+        v.push_back(ocvTeach);
+        abi::ParamSpec ocvAbs = spec("ocvAbsThreshold", "字模灰度容差", T::Field, "字模比对", P::Double, 30.0);
+        ocvAbs.varMin = 0.0; ocvAbs.varMax = 255.0; ocvAbs.nDecimals = 1;
+        ocvAbs.strTip = QStringLiteral("灰度差的下限（噪声地板）：笔画中间、底上这些平的地方，差过它才算不一样。印刷浓淡波动大就调大");
+        ocvOnly(ocvAbs);
+        v.push_back(ocvAbs);
+        abi::ParamSpec ocvVar = spec("ocvVarThreshold", "边缘容差倍数", T::Field, "字模比对", P::Double, 1.0);
+        ocvVar.varMin = 0.1; ocvVar.varMax = 20.0; ocvVar.nDecimals = 2;
+        ocvVar.strTip = QStringLiteral("容差 = max(灰度容差, 倍数 × 字模在该处的边缘强度)：笔画边上自动放宽（半个像素的挪动在边上改的灰度都在容差里），平处不放。"
+                                       "边上误报多就调大；要查细笔画（≤ 3 px）的缺笔就别调太大");
+        ocvOnly(ocvVar);
+        v.push_back(ocvVar);
         // 20260905 ZJH Text 类型不需要 varMin/varMax：比对文本没有范围概念，非空即启用比对
         // ---- 20260913 ZJH M6d / A-29：字符正则（与两个读码算子同一套口径） ----
         abi::ParamSpec pattern = spec("pattern", "字符正则", T::Judge, "判定", P::Text, QString());
@@ -123,6 +155,12 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         abi::ParamSpec confMin = spec("confidenceMin", "置信度下限", T::Judge, "判定", P::Double, 0.3); confMin.varMin = 0.0; confMin.varMax = 1.0;
         confMin.strTip = QStringLiteral("按全部字符的最小置信度判定（一个字识错即拉低整体），点阵字体常见 0.3~0.5");
         v.push_back(confMin);
+        // 20260930 ZJH P8b：键按「来源字段 + Max」起名（检查项「字模差异」的来源是 ocvDiff），改限找得到；追加在判定档末尾，既有各键的顺序不动
+        abi::ParamSpec ocvMax = spec("ocvDiffMax", "字模差异上限", T::Judge, "判定", P::Double, 20.0);
+        ocvMax.varMin = 0.0; ocvMax.varMax = 1e9; ocvMax.strSuffix = QStringLiteral("px2");
+        ocvMax.strTip = QStringLiteral("每个字与字模不一样的像素数，取差得最多的那个字来判。缺省 20：一个 5×5 的墨点或断一小截笔画就超");
+        ocvOnly(ocvMax);
+        v.push_back(ocvMax);
         return v;
     }();
     return s_vecSpecs;
@@ -136,7 +174,7 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     if (!strPattern.isEmpty()) {
         const QRegularExpression re(QRegularExpression::anchoredPattern(strPattern));
         if (!re.isValid()) {
-            if (pErr) *pErr = QStringLiteral("字符正则不合法：%1（位置 %2）")
+            if (pErr) *pErr = QCoreApplication::translate("OcrParams", "字符正则不合法：%1（位置 %2）")
                                   .arg(re.errorString()).arg(re.patternErrorOffset());
             return false;
         }
@@ -152,14 +190,14 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dCharWidthMin = c.value(QStringLiteral("charWidthMin")).toDouble();
     const double dCharWidthMax = c.value(QStringLiteral("charWidthMax")).toDouble();
     if (dCharWidthMin > dCharWidthMax) {
-        if (pErr) *pErr = QStringLiteral("字符最小宽 %1 大于最大宽 %2：筛选区间为空，HALCON select_shape 会直接报错")
+        if (pErr) *pErr = QCoreApplication::translate("OcrParams", "字符最小宽 %1 大于最大宽 %2：筛选区间为空，HALCON select_shape 会直接报错")
                               .arg(dCharWidthMin, 0, 'f', 0).arg(dCharWidthMax, 0, 'f', 0);
         return false;
     }
     const double dCharHeightMin = c.value(QStringLiteral("charHeightMin")).toDouble();
     const double dCharHeightMax = c.value(QStringLiteral("charHeightMax")).toDouble();
     if (dCharHeightMin > dCharHeightMax) {
-        if (pErr) *pErr = QStringLiteral("字符最小高 %1 大于最大高 %2：筛选区间为空，HALCON select_shape 会直接报错")
+        if (pErr) *pErr = QCoreApplication::translate("OcrParams", "字符最小高 %1 大于最大高 %2：筛选区间为空，HALCON select_shape 会直接报错")
                               .arg(dCharHeightMin, 0, 'f', 0).arg(dCharHeightMax, 0, 'f', 0);
         return false;
     }
@@ -189,6 +227,13 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dCharCountMin = c.value(QStringLiteral("charCountMin")).toDouble();
     m_dCharCountMax = c.value(QStringLiteral("charCountMax")).toDouble();
     m_dConfidenceMin = c.value(QStringLiteral("confidenceMin")).toDouble();
+    // 20260930 ZJH P8b 字模比对六个键（单键范围由 varMin/varMax 钳，这里没有跨键约束）
+    m_bOcvMode = c.value(QStringLiteral("ocvMode")).toBool();
+    m_strOcvFile = c.value(QStringLiteral("ocvFile")).toString();
+    m_nOcvTeachRequest = c.value(QStringLiteral("ocvTeachRequest")).toInt();
+    m_dOcvAbsThreshold = c.value(QStringLiteral("ocvAbsThreshold")).toDouble();
+    m_dOcvVarThreshold = c.value(QStringLiteral("ocvVarThreshold")).toDouble();
+    m_dOcvDiffMax = c.value(QStringLiteral("ocvDiffMax")).toDouble();
     return true;
 }
 void OcrParams::toJson(QJsonObject& o) const {
@@ -215,6 +260,13 @@ void OcrParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("charCountMin"), m_dCharCountMin);
     o.insert(QStringLiteral("charCountMax"), m_dCharCountMax);
     o.insert(QStringLiteral("confidenceMin"), m_dConfidenceMin);
+    // 20260930 ZJH P8b 字模比对六个键
+    o.insert(QStringLiteral("ocvMode"), m_bOcvMode);
+    o.insert(QStringLiteral("ocvFile"), m_strOcvFile);
+    o.insert(QStringLiteral("ocvTeachRequest"), m_nOcvTeachRequest);
+    o.insert(QStringLiteral("ocvAbsThreshold"), m_dOcvAbsThreshold);
+    o.insert(QStringLiteral("ocvVarThreshold"), m_dOcvVarThreshold);
+    o.insert(QStringLiteral("ocvDiffMax"), m_dOcvDiffMax);
 }
 void OcrParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

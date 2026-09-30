@@ -461,3 +461,27 @@ TEST_CASE("StationRunner: 统计出 P50/P95/P99 与最大值，且彼此有序")
     CHECK(st2.nP99Us == st.nP99Us);
     CHECK(st2.nMaxUs == st.nMaxUs);
 }
+
+TEST_CASE("M9 C6b IO 触发工位同软触发：没触发不取帧、触发一次一条、超时发布无帧记录") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationRunner runner(templateStation("工位IO", TriggerMode::Io), templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    CamFeed feed(100.0, true);                                              // 相机触发模式：只在软触发时产帧
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    feed.feed(runner);
+    QThread::msleep(150);
+    CHECK(col.count() == 0);                                                // 没触发就没有记录
+    REQUIRE(runner.softTrigger());                                          // IO 输入沿到了：装配层就是调这一下
+    REQUIRE(waitCount(col, 1, 1000));
+    CHECK(col.at(0).bHasFrame);
+    runner.setTriggerFn([] { return true; });                               // 触发「成功」但相机不给帧 → 超时
+    REQUIRE(runner.softTrigger());
+    REQUIRE(waitCount(col, 2, 1500));
+    CHECK_FALSE(col.at(1).bHasFrame);
+    CHECK(runner.stats().nTimeouts == 1);
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}

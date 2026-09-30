@@ -53,3 +53,20 @@ add_dependencies(quartz_tests quartz_tool_photometric quartz_tool_edof)
 add_dependencies(quartz_tests quartz_tool_deblur)
 # 20260927 ZJH ④ 条件节点：引擎门控用例与 TestCondition 都要真插件，只编 quartz_tests 也得带上（README 检查清单第 4 条）
 add_dependencies(quartz_tests quartz_tool_condition)
+add_dependencies(quartz_tests quartz_tool_calc)   # 20260929 ZJH P5b：干净克隆上只建测试目标也要有计算节点插件
+# 20260929 ZJH M9 C0：相机插件同样只编 quartz_tests 也要带上——TestPluginCamera / TestCameraSupervisor 等整链用例靠假相机插件，
+# 干净目录只建测试目标时缺它就是 REQUIRE(pVt) 假红（与上面算子表同一类缺口）；海康插件只在找到 MVS SDK 时才有目标，
+# 真机用例（-ts=hik_real --no-skip）要它
+add_dependencies(quartz_tests quartz_cam_fake quartz_cam_fake10)   # 20260929 ZJH M9 C3：Fake10 = 按 1.0 口径编的变体
+add_dependencies(quartz_tests quartz_io_fake quartz_io_fake_major2 quartz_io_fake_minor9 quartz_io_fake_dup)   # 20260929 ZJH M9 C6a：假 IO / 光源插件及三个核验变体（干净克隆上只建测试目标也要有它们）
+if(TARGET quartz_cam_hik)
+    add_dependencies(quartz_tests quartz_cam_hik)
+endif()
+# 20260930 ZJH 深度学习分类（DlClassify）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_dlclassify)
+# 20260930 ZJH 深度学习异常检测（DlAnomaly）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_dlanomaly)
+# 20260930 ZJH 深度学习分割（DlSegment）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_dlsegment)
+# 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_trendedge)

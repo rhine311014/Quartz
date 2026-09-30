@@ -6,6 +6,7 @@
 #include <QVariantMap>
 #include <QtGlobal>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
@@ -349,7 +350,7 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         QJsonParseError je{};
         const QJsonDocument doc = QJsonDocument::fromJson(p.m_strTemplates.toUtf8(), &je);
         if (je.error != QJsonParseError::NoError || !doc.isArray()) {
-            if (pErr) *pErr = QStringLiteral("模板列表不是合法的 JSON 数组：%1").arg(je.errorString());
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "模板列表不是合法的 JSON 数组：%1").arg(je.errorString());
             return false;
         }
         // 20260920 ZJH 名字必须**非空且互不相同**——这不是我们的洁癖，是 HALCON 的硬要求：
@@ -363,11 +364,11 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             const QJsonObject o = arr.at(i).toObject();
             const QString strName = o.value(QStringLiteral("name")).toString().trimmed();
             if (strName.isEmpty()) {
-                if (pErr) *pErr = QStringLiteral("模板列表第 %1 项没有名字：名字是 HALCON 区分「这个实例是哪个模板匹到的」的唯一凭据").arg(i + 1);
+                if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "模板列表第 %1 项没有名字：名字是 HALCON 区分「这个实例是哪个模板匹到的」的唯一凭据").arg(i + 1);
                 return false;
             }
             if (setNames.contains(strName)) {
-                if (pErr) *pErr = QStringLiteral("模板名「%1」重复了：HALCON 要求各模板的标识互不相同，否则查找时直接抛异常").arg(strName);
+                if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "模板名「%1」重复了：HALCON 要求各模板的标识互不相同，否则查找时直接抛异常").arg(strName);
                 return false;
             }
             setNames.insert(strName);
@@ -382,7 +383,7 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             const qsizetype nSlash = qMax(strRef.lastIndexOf(QLatin1Char('/')), strRef.lastIndexOf(QLatin1Char('\\')));
             const QString strStem = nDot > nSlash ? strRef.left(nDot) : strRef;
             if (!strStem.isEmpty() && setStems.contains(strStem)) {
-                if (pErr) *pErr = QStringLiteral("模板「%1」与前面某个模板的参考图主干名相同（%2）："
+                if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "模板「%1」与前面某个模板的参考图主干名相同（%2）："
                                                  "两者的模型/轮廓/摘要三份资产会互相覆盖——请各自用一张单独的参考图")
                                       .arg(strName, strStem);
                 return false;
@@ -391,7 +392,7 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             if (o.value(QStringLiteral("on")).toBool(true)) ++nOn;
         }
         if (arr.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("模板列表是空数组：要么填至少一个模板，要么把这一项留空（留空 = 用上面那套单模板）");
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "模板列表是空数组：要么填至少一个模板，要么把这一项留空（留空 = 用上面那套单模板）");
             return false;
         }
         // 20260920 ZJH 一个都没勾**不在这里拒绝**：用户正在逐个取消勾选的中途会路过这个状态，
@@ -401,29 +402,29 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 20260920 ZJH 跨键校验：Canny 高阈必须 ≥ 低阈。写反了滞后阈值接不上断头的轮廓，
     // 表现是「提出来全是碎段、怎么调最短长度都筛不出主轮廓」——跑得通但结果悄悄变差，当场拒绝
     if (p.m_strModelSource == QLatin1String("contour") && p.m_dEdgeLow > p.m_dEdgeHigh) {
-        if (pErr) *pErr = QStringLiteral("轮廓低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的轮廓")
+        if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "轮廓低阈（%1）不能高于高阈（%2）：滞后阈值要求高阈在上，否则接不上断头的轮廓")
                               .arg(p.m_dEdgeLow, 0, 'f', 0).arg(p.m_dEdgeHigh, 0, 'f', 0);
         return false;
     }
     p.m_dScoreMin = c.value(QStringLiteral("scoreMin")).toDouble();
     // 20260907 ZJH 两键区间关系 validate 管不了（它只按单键 varMin/varMax 钳）；这里用 fail-closed 写法 !(a <= b)，NaN 也拦住。
     // 检查全部对着局部对象 p 的成员做，*this 此刻还是改动前的旧值，任何一条不满足都能直接 return false 而不留手尾
-    if (p.m_strScaleMode == QStringLiteral("iso") && !(p.m_dIsoScaleMin <= p.m_dIsoScaleMax)) { if (pErr) *pErr = QStringLiteral("isoScaleMin 必须 ≤ isoScaleMax"); return false; }
+    if (p.m_strScaleMode == QStringLiteral("iso") && !(p.m_dIsoScaleMin <= p.m_dIsoScaleMax)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "isoScaleMin 必须 ≤ isoScaleMax"); return false; }
     if (p.m_strScaleMode == QStringLiteral("aniso")) {
-        if (!(p.m_dScaleRowMin <= p.m_dScaleRowMax)) { if (pErr) *pErr = QStringLiteral("scaleRowMin 必须 ≤ scaleRowMax"); return false; }
-        if (!(p.m_dScaleColMin <= p.m_dScaleColMax)) { if (pErr) *pErr = QStringLiteral("scaleColMin 必须 ≤ scaleColMax"); return false; }
+        if (!(p.m_dScaleRowMin <= p.m_dScaleRowMax)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "scaleRowMin 必须 ≤ scaleRowMax"); return false; }
+        if (!(p.m_dScaleColMin <= p.m_dScaleColMax)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "scaleColMin 必须 ≤ scaleColMax"); return false; }
     }
-    if (p.m_nContrastLow > 0 && p.m_nContrast > 0 && p.m_nContrastLow > p.m_nContrast) { if (pErr) *pErr = QStringLiteral("contrastLow 必须 ≤ contrast（高阈）"); return false; }
-    if (p.m_nClutterContrast > 0 && p.m_nMinContrast > 0 && p.m_nClutterContrast < p.m_nMinContrast) { if (pErr) *pErr = QStringLiteral("clutterContrast 必须 ≥ minContrast"); return false; }
+    if (p.m_nContrastLow > 0 && p.m_nContrast > 0 && p.m_nContrastLow > p.m_nContrast) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "contrastLow 必须 ≤ contrast（高阈）"); return false; }
+    if (p.m_nClutterContrast > 0 && p.m_nMinContrast > 0 && p.m_nClutterContrast < p.m_nMinContrast) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "clutterContrast 必须 ≥ minContrast"); return false; }
     // 20260917 ZJH 高斯尺寸只认 0 或 ≥3 的奇数（HALCON gauss_filter 的合法尺寸）；单键范围管不了「奇偶」，这里补
-    if (p.m_nTemplateSmooth != 0 && (p.m_nTemplateSmooth < 3 || p.m_nTemplateSmooth % 2 == 0)) { if (pErr) *pErr = QStringLiteral("templateSmooth 必须是 0 或 ≥3 的奇数（3/5/7/9/11）"); return false; }
+    if (p.m_nTemplateSmooth != 0 && (p.m_nTemplateSmooth < 3 || p.m_nTemplateSmooth % 2 == 0)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "templateSmooth 必须是 0 或 ≥3 的奇数（3/5/7/9/11）"); return false; }
     // 20260917 ZJH 大图训练失败复盘（红外同轴光 AA 区 20 MP 图，现场设了低阈 10 / 高阈 50 / 最小对比度 30）：HALCON 在训练时抛
     // #8675「Neither contrast_low nor contrast_high can be smaller than min_contrast」，用户只看到一句英文。这条关系原来没拦。
     // 低阈 0 = auto 时算子把低阈设成高阈（applyTrainParams 的 nLow），所以等效低阈 = contrastLow>0 ? contrastLow : contrast；
     // 两个阈值都是 auto 时 HALCON 自己估阈值、会照顾 min_contrast，不拦
     const int nEffLow = p.m_nContrastLow > 0 ? p.m_nContrastLow : p.m_nContrast;
     if (p.m_nMinContrast > 0 && nEffLow > 0 && p.m_nMinContrast > nEffLow) {
-        if (pErr) *pErr = QStringLiteral("minContrast（%1）必须 ≤ 对比度低阈（%2）：查找时要求的最小对比度不能比建模时提边的阈值还高（HALCON #8675）——把最小对比度调低，或把阈值设为 0 让 HALCON 自动估")
+        if (pErr) *pErr = QCoreApplication::translate("ShapeMatchParams", "minContrast（%1）必须 ≤ 对比度低阈（%2）：查找时要求的最小对比度不能比建模时提边的阈值还高（HALCON #8675）——把最小对比度调低，或把阈值设为 0 让 HALCON 自动估")
                               .arg(p.m_nMinContrast).arg(nEffLow);
         return false;
     }

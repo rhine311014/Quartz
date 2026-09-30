@@ -9,6 +9,7 @@
 #include <QSignalBlocker>
 #include <QSize>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 namespace {
@@ -29,7 +30,7 @@ QListWidgetItem* findItemByName(QListWidget* pList, const QString& strName) {
 // 另一处，两条本该看起来完全一样的路径就会悄悄长出差异，操作员会误以为"未跑"和"播种占位"是两种不同的状态
 void paintUnrun(QListWidgetItem* pItem, const QString& strName, qreal dpr) {
     // 20260907 ZJH T5（A）：文本去掉「● 」前缀，圆点改由 setIcon(dotIcon(...)) 承担——见 DotIcon.h 的 dotIcon() 注释
-    const QString strText = QStringLiteral("%1  未跑").arg(strName);
+    const QString strText = QCoreApplication::translate("quartz::ui::RailBar", "%1  未跑").arg(strName);
     // 20260907 ZJH U1-a Task 4 主题接线：灰改令牌 colorTextDim（原写死 QColor(160,160,160)），深浅两套主题
     // 各自取值不同，现读 Theme::instance().tokens() 而不是缓存一份——本函数调用频率不高（每次数据变化才调
     // 一次），没必要为省这一次查表再加个参数
@@ -125,7 +126,7 @@ QString railNodeText(const vision::NodeBrief& node) {
         // 20260927 ZJH ④：三种跳过固定三个词（已停用 / 沿用上次 / 不适用），与画布、清单**同一份映射**（FlowListRows::nodeStatusText）；
         // 没带原因的老简报照旧写「未运行」
         const QString strWord = node.skipReason == vision::SkipReason::None
-                                    ? QStringLiteral("未运行")
+                                    ? QCoreApplication::translate("quartz::ui::RailBar", "未运行")
                                     : nodeStatusText(node.status, node.bOk, true, node.skipReason);
         return QStringLiteral("%1  %2").arg(node.strNode, strWord);
     }
@@ -150,13 +151,13 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     connect(&Theme::instance(), &Theme::changed, this, [this] { repaintTheme(); });
 
     // 20260904 ZJH 上段：工位标签 + 工位列表，stretch=1 与下段对半分
-    pLayout->addWidget(new QLabel(QStringLiteral("工位"), this));
+    pLayout->addWidget(new QLabel(tr("工位"), this));
     m_pStations = new QListWidget(this);
     m_pStations->setIconSize(QSize(12, 12));   // 20260907 ZJH T5（A）：圆点图标固定 12×12，与 dotIcon() 的画布尺寸一致
     pLayout->addWidget(m_pStations, 1);
 
     // 20260904 ZJH 下段：节点标签 + 节点列表（当前选中工位的节点），stretch=1
-    pLayout->addWidget(new QLabel(QStringLiteral("节点"), this));
+    pLayout->addWidget(new QLabel(tr("节点"), this));
     m_pNodes = new QListWidget(this);
     m_pNodes->setIconSize(QSize(12, 12));      // 20260907 ZJH T5（A）：同上
     pLayout->addWidget(m_pNodes, 1);

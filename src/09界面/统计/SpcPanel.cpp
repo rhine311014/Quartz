@@ -1,5 +1,6 @@
 // 20260913 ZJH H2 P2：SPC 页签实现。见 SpcPanel.h 头注说明为什么是"拉"不是"推"。
 #include "SpcPanel.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "SpcChart.h"
 #include "SpcStore.h"
 #include "Theme.h"
@@ -15,28 +16,29 @@
 #include <QVBoxLayout>
 #include <algorithm>   // 20260913 ZJH std::max（标红回看窗口的起点）
 #include "Clock.h"     // 20260913 ZJH foundation::nowUs()，判「已停更」用
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 namespace {
 // 20260928 ZJH ⑤b P7b：各穴对比表的六列
-const QStringList& compareHeaders() {
-    static const QStringList s_lst{QStringLiteral("穴位"), QStringLiteral("n"), QStringLiteral("均值"),
-                                   QStringLiteral("σ"), QStringLiteral("Cpk"), QStringLiteral("判异")};
-    return s_lst;
+// 20260930 ZJH P6e：按值返回、每次现译——函数内的 static 会把第一次调用时的语言钉住
+QStringList compareHeaders() {
+    return {QCoreApplication::translate("quartz::ui::SpcPanel", "穴位"), QStringLiteral("n"), QCoreApplication::translate("quartz::ui::SpcPanel", "均值"),
+            QStringLiteral("σ"), QStringLiteral("Cpk"), QCoreApplication::translate("quartz::ui::SpcPanel", "判异")};
 }
 }   // namespace
 
 SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pStore(pStore) {
     m_pCombo = new QComboBox;
-    m_pBtnRebase = new QPushButton(QStringLiteral("重算基线"));
-    m_pBtnRebase->setToolTip(QStringLiteral("用最近的点重新算控制限。换型、换批、改过判定上下限之后用"));
-    m_pBtnPopout = new QPushButton(QStringLiteral("弹出"));
+    m_pBtnRebase = new QPushButton(tr("重算基线"));
+    m_pBtnRebase->setToolTip(tr("用最近的点重新算控制限。换型、换批、改过判定上下限之后用"));
+    m_pBtnPopout = new QPushButton(tr("弹出"));
     QHBoxLayout* pTop = new QHBoxLayout;
     pTop->setContentsMargins(0, 0, 0, 0);
     pTop->addWidget(m_pCombo, 1);
     // 20260928 ZJH ⑤b P7b（R13）：第二级「穴位」——固定穴位模式每穴一条序列，选哪个穴看哪条；不分穴的项藏起来
     m_pCavityCombo = new QComboBox;
-    m_pCavityCombo->setToolTip(QStringLiteral("固定穴位：每个穴单独一条序列（各穴的工艺不一样，并在一起看不出是哪个穴在漂）"));
+    m_pCavityCombo->setToolTip(tr("固定穴位：每个穴单独一条序列（各穴的工艺不一样，并在一起看不出是哪个穴在漂）"));
     m_pCavityCombo->hide();
     pTop->addWidget(m_pCavityCombo);
     pTop->addWidget(m_pBtnRebase);
@@ -56,7 +58,7 @@ SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     m_pCompare->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_pCompare->setSelectionMode(QAbstractItemView::NoSelection);
     m_pCompare->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_pCompare->setToolTip(QStringLiteral("各穴对比：Cpk 最低的那一穴标红；判异列是眼下成立的规则。点一行看那一穴的控制图"));
+    m_pCompare->setToolTip(tr("各穴对比：Cpk 最低的那一穴标红；判异列是眼下成立的规则。点一行看那一穴的控制图"));
     m_pCompare->hide();
 
     QVBoxLayout* pLay = new QVBoxLayout(this);
@@ -189,7 +191,7 @@ void SpcPanel::refresh() {
     rebuildItemList();
     SpcKey key;   // 20260928 ZJH ⑤b P7b：第一级的组 + 第二级的穴位 = 这条序列
     if (!currentKey(&key)) {
-        m_pLblState->setText(QStringLiteral("暂无检查项数据"));
+        m_pLblState->setText(tr("暂无检查项数据"));
         m_pCompare->hide();
         return;
     }
@@ -277,8 +279,8 @@ void SpcPanel::refresh() {
     for (double d : vecVals) dSumNow += d;
     const double dMeanNow = vecVals.isEmpty() ? 0.0 : dSumNow / vecVals.size();
     const bool bLimits = pS->limits.bValid;
-    m_pLblCap->setText(QStringLiteral("均值 %1 %2　中心 %3　σ %4　Cp %5　Cpk %6　Pp %7　Ppk %8")
-                           .arg(QString::number(bLimits ? cap.dMeanOverall : dMeanNow, 'f', 3), pS->strUnit,
+    m_pLblCap->setText(tr("均值 %1 %2　中心 %3　σ %4　Cp %5　Cpk %6　Pp %7　Ppk %8")
+                           .arg(QString::number(bLimits ? cap.dMeanOverall : dMeanNow, 'f', 3), trTool(pS->strUnit),
                                 bLimits ? QString::number(cap.dMean, 'f', 3) : QStringLiteral("—"),
                                 bLimits ? QString::number(pS->limits.dSigmaWithin, 'f', 3) : QStringLiteral("—"),
                                 num(cap.bHasCp, cap.dCp), num(cap.bHasCpk, cap.dCpk),
@@ -286,15 +288,15 @@ void SpcPanel::refresh() {
 
     // 20260928 ZJH ⑤b P7b（R12）：基线按「点」数——逐个检测一件有 N 个样本，写「件」就错了
     QString strState = pS->bFrozen
-        ? QStringLiteral("n %1　基线 %2 点（已冻结）").arg(pS->vecPoints.size()).arg(m_pStore->baseline())
-        : QStringLiteral("基线中 %1/%2").arg(pS->vecPoints.size()).arg(m_pStore->baseline());
-    if (cap.bOneSided) strState += QStringLiteral("　规格单边");
-    if (pS->nInvalid > 0) strState += QStringLiteral("　无效点 %1").arg(pS->nInvalid);
+        ? tr("n %1　基线 %2 点（已冻结）").arg(pS->vecPoints.size()).arg(m_pStore->baseline())
+        : tr("基线中 %1/%2").arg(pS->vecPoints.size()).arg(m_pStore->baseline());
+    if (cap.bOneSided) strState += tr("　规格单边");
+    if (pS->nInvalid > 0) strState += tr("　无效点 %1").arg(pS->nInvalid);
     // 20260913 ZJH 设计 §9 的「工位/节点被删 → 下拉里标注已停更」：不另存状态，
     // 直接看最后一点的时间戳。5 秒没有新点就认为这条序列不再更新（产线最慢的节拍也远快于 5 秒）
     if (!pS->vecPoints.isEmpty()) {
         const qint64 nAgeUs = foundation::nowUs() - pS->vecPoints.last().nTsUs;
-        if (nAgeUs > 5'000'000) strState += QStringLiteral("　已停更 %1 s").arg(nAgeUs / 1'000'000);
+        if (nAgeUs > 5'000'000) strState += tr("　已停更 %1 s").arg(nAgeUs / 1'000'000);
     }
     m_pLblState->setText(strState);
     refreshCompare();   // 20260928 ZJH ⑤b P7b：各穴对比跟着同一拍刷

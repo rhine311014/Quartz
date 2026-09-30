@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -30,15 +31,15 @@ constexpr int kBundleVersion = 1;
 bool copyOver(const QString& strFrom, const QString& strTo, QString* pErr) {
     if (strFrom.isEmpty()) return true;   // 没有这一份（比如没设掩模）：不是错
     if (!QFile::exists(strFrom)) {
-        if (pErr) *pErr = QStringLiteral("文件不在：%1").arg(strFrom);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "文件不在：%1").arg(strFrom);
         return false;
     }
     if (QFile::exists(strTo) && !QFile::remove(strTo)) {
-        if (pErr) *pErr = QStringLiteral("旧文件删不掉（可能被占用）：%1").arg(strTo);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "旧文件删不掉（可能被占用）：%1").arg(strTo);
         return false;
     }
     if (!QFile::copy(strFrom, strTo)) {
-        if (pErr) *pErr = QStringLiteral("拷贝失败：%1 → %2").arg(strFrom, strTo);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "拷贝失败：%1 → %2").arg(strFrom, strTo);
         return false;
     }
     return true;
@@ -51,14 +52,14 @@ const vision::FlowNode* nodeOf(const vision::Solution& solution, const QString& 
 }   // namespace
 
 QStringList templateParamGroups() {
-    return {QStringLiteral("模型"), QStringLiteral("建模"), QStringLiteral("负区域"), QStringLiteral("原点")};
+    return {QStringLiteral("模型"), QStringLiteral("建模"), QStringLiteral("负区域"), QStringLiteral("原点")};   // 20260930 ZJH P6c：与插件 ParamSpec::strGroup 原文逐字比对，不随界面语言变（i18n: skip）
 }
 
 bool canExportTemplate(const vision::Solution& solution, const vision::ToolRegistry& registry,
                        const QString& strStation, const QString& strNode, QString* pWhyNot) {
     const vision::FlowNode* pNode = nodeOf(solution, strStation, strNode);
     if (!pNode) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("节点不在方案里");
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::TemplateBundle", "节点不在方案里");
         return false;
     }
     bool bHasRef = false;
@@ -66,7 +67,7 @@ bool canExportTemplate(const vision::Solution& solution, const vision::ToolRegis
         if (sp.strKey == QLatin1String("refImage")) { bHasRef = true; break; }
     }
     if (!bHasRef) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("这个算子没有模板可存");
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::TemplateBundle", "这个算子没有模板可存");
         return false;
     }
     const QString strRef = abi::resolveRecipePath(nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage")));
@@ -79,8 +80,8 @@ bool canExportTemplate(const vision::Solution& solution, const vision::ToolRegis
         // 那是 09-20 用例「装模板包不会动目的地节点的多模板清单」钉住的既有行为
         if (pWhyNot) {
             *pWhyNot = nodeParamOf(solution, strStation, strNode, QStringLiteral("templates")).trimmed().isEmpty()
-                           ? QStringLiteral("还没建过模，没有可存的模板")
-                           : QStringLiteral("这个节点用的是多模板清单，参考图在清单的每一条里，"
+                           ? QCoreApplication::translate("quartz::ui::TemplateBundle", "还没建过模，没有可存的模板")
+                           : QCoreApplication::translate("quartz::ui::TemplateBundle", "这个节点用的是多模板清单，参考图在清单的每一条里，"
                                             "而模板包只存节点级的那一份——暂不支持多模板");
         }
         return false;
@@ -98,7 +99,7 @@ bool exportTemplate(const vision::Solution& solution, const vision::ToolRegistry
     }
     const vision::FlowNode* pNode = nodeOf(solution, strStation, strNode);
     if (!QDir().mkpath(strDir)) {
-        if (pErr) *pErr = QStringLiteral("建不了目录：%1").arg(strDir);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "建不了目录：%1").arg(strDir);
         return false;
     }
 
@@ -143,7 +144,7 @@ bool exportTemplate(const vision::Solution& solution, const vision::ToolRegistry
     // 拷过去反而危险——HALCON 的模型文件与版本相关，跨版本装上一份旧模型是"读得进但行为不同"的坑
     QFile fJson(strDir + QLatin1Char('/') + kJsonName);
     if (!fJson.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1").arg(fJson.fileName());
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "写不了 %1").arg(fJson.fileName());
         return false;
     }
     fJson.write(QJsonDocument(oRoot).toJson(QJsonDocument::Indented));
@@ -156,12 +157,12 @@ bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& regi
                     const QString& strDir, QString* pErr) {
     const vision::FlowNode* pNode = nodeOf(solution, strStation, strNode);
     if (!pNode) {
-        if (pErr) *pErr = QStringLiteral("节点不在方案里");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "节点不在方案里");
         return false;
     }
     QFile fJson(strDir + QLatin1Char('/') + kJsonName);
     if (!fJson.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("这个目录里没有 %1，不像是一个模板包").arg(QString(kJsonName));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "这个目录里没有 %1，不像是一个模板包").arg(QString(kJsonName));
         return false;
     }
     const QJsonObject oRoot = QJsonDocument::fromJson(fJson.readAll()).object();
@@ -169,19 +170,19 @@ bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& regi
 
     const int nVer = oRoot.value(QStringLiteral("version")).toInt();
     if (nVer != kBundleVersion) {
-        if (pErr) *pErr = QStringLiteral("模板包版本是 %1，本软件认的是 %2").arg(nVer).arg(kBundleVersion);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "模板包版本是 %1，本软件认的是 %2").arg(nVer).arg(kBundleVersion);
         return false;
     }
     const QString strType = oRoot.value(QStringLiteral("toolType")).toString();
     if (strType != pNode->strType) {
         // 20260919 ZJH 类型对不上当场拒绝：形状匹配与灰度匹配的建模参数根本不是一回事，
         // 硬装上去的表现是一半参数被拒、另一半生效，得到一个谁也说不清的状态
-        if (pErr) *pErr = QStringLiteral("这份模板是给「%1」用的，当前节点是「%2」").arg(strType, pNode->strType);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "这份模板是给「%1」用的，当前节点是「%2」").arg(strType, pNode->strType);
         return false;
     }
     const QString strRefSrc = strDir + QLatin1Char('/') + kRefName;
     if (!QFile::exists(strRefSrc)) {
-        if (pErr) *pErr = QStringLiteral("模板包里没有参考图（%1）").arg(QString(kRefName));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "模板包里没有参考图（%1）").arg(QString(kRefName));
         return false;
     }
 
@@ -193,7 +194,7 @@ bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& regi
     const QString strAssetPrefix = vision::assetPrefixOf(solution);
     const QString strAssetDir = foundation::Paths::recipes() + QLatin1Char('/') + strAssetPrefix + QLatin1Char('/') + strStation;
     if (!QDir().mkpath(strAssetDir)) {
-        if (pErr) *pErr = QStringLiteral("建不了资产目录：%1").arg(strAssetDir);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "建不了资产目录：%1").arg(strAssetDir);
         return false;
     }
     const QString strRefRel = QStringLiteral("%1/%2/%3.ref.png").arg(strAssetPrefix, strStation, strNode);
@@ -224,14 +225,14 @@ bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& regi
         QStringList lstFixes;
         if (!solution.setParam(strStation, strNode, sp.strKey, oParams.value(sp.strKey).toVariant(),
                                registry, &strOne, &lstFixes)) {
-            lstFailed << QStringLiteral("%1（%2）").arg(sp.strKey, strOne);
+            lstFailed << QCoreApplication::translate("quartz::ui::TemplateBundle", "%1（%2）").arg(sp.strKey, strOne);
         }
     }
     // 路径三件最后落：它们指向刚拷过去的那几份
     QString strOne;
     QStringList lstFixes;
     if (!solution.setParam(strStation, strNode, QStringLiteral("refImage"), strRefRel, registry, &strOne, &lstFixes)) {
-        if (pErr) *pErr = QStringLiteral("参考图指不过去：%1").arg(strOne);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "参考图指不过去：%1").arg(strOne);
         return false;
     }
     solution.setParam(strStation, strNode, QStringLiteral("maskFile"), strMaskRel, registry, &strOne, &lstFixes);
@@ -243,7 +244,7 @@ bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& regi
     if (!lstFailed.isEmpty()) {
         // 20260919 ZJH 部分参数被拒**不算失败**：资产与其余参数都已经落好，模板是能用的。
         // 但必须把被拒的那几条点名报出来——静默吞掉会让用户以为整份都装上了
-        if (pErr) *pErr = QStringLiteral("已装载，但这几个参数被拒：%1").arg(lstFailed.join(QStringLiteral("；")));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "已装载，但这几个参数被拒：%1").arg(lstFailed.join(QCoreApplication::translate("quartz::ui::TemplateBundle", "；")));
     }
     return true;
 }

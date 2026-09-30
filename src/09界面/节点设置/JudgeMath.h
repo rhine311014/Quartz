@@ -12,8 +12,11 @@
 #include "CheckItem.h"       // 20260928 ZJH ⑤b P3d：判定页一行的显示（judgeRowView）
 #include "CheckItemRows.h"   // 20260928 ZJH ⑤b P3d：分组（CheckItemGroup）与本件范围（itemSpread）
 
+#include <QPair>      // 20260929 ZJH P5e-4：limitWrites 的（键, 值）
 #include <QString>
+#include <QVariant>
 #include <QVector>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -31,6 +34,10 @@ struct LimitKeys {
     QString strMinKey;   // 空 = 这一项没有下限参数（单边）
     QString strMaxKey;   // 空 = 没有上限参数
     bool found() const { return !strMinKey.isEmpty() || !strMaxKey.isEmpty(); }
+    // 20260929 ZJH P5e-4（表达式判定）：非空 = 计算节点的检查项——上下限在它的 rules 原文里「这一条」（按检查项名找）；
+    // 这时两个键都是 rules（改限窗两边都给改），写回走 limitWrites（只写一次 rules）
+    QString strRuleItem;
+    bool isRule() const { return !strRuleItem.isEmpty(); }
 };
 
 // 20260914 ZJH strField 是 CheckItem::strSource 里点号后面那一段（「找圆.diameter」→ "diameter"）。
@@ -40,6 +47,14 @@ LimitKeys limitKeysFor(const QVector<abi::ParamSpec>& vecSpecs, const QString& s
 
 // 20260914 ZJH 「找圆.diameter」→ "diameter"。没有点号时原样返回（strSource 理论上总有点号，但界面不赌上游）
 QString fieldOfSource(const QString& strSource);
+
+// 20260929 ZJH P5e-4：一项检查项的上下限在哪——计算节点（类型 Calc）的在 rules 原文那一条（按检查项名）；别的算子按判定档的键（limitKeysFor）。
+// 判定页、运行画面改限都走这一条，不各自判类型
+LimitKeys limitKeysOf(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const QString& strSource, const QString& strItemName);
+// 20260929 ZJH P5e-4：改限落成要写的参数（键 → 值，按顺序写，第一个失败就停）。普通的：改了哪边写哪边（先下后上，没有那一边的键不写）；
+// 计算节点的：只写一次 rules（值 = 改过那一条的新原文；strRulesNow 是方案里现在的原文）。两边都没改给空表。原文坏了 / 没有这一条返回假、*pErr 说明
+bool limitWrites(const LimitKeys& keys, const QString& strRulesNow, double dMin, double dMax, bool bMinChanged, bool bMaxChanged,
+                 QVector<QPair<QString, QVariant>>* pOut, QString* pErr);
 
 // 20260915 ZJH M8-T2（U-17）：运行画面直改上下限前的合法性检查。返回空串 = 可以写；否则是给用户看的原因。
 // 只查两条：不是数（NaN / inf）不能写；两边都有限值时下限不能大于上限——写反之后每一件都判 NG，现场会以为
@@ -79,7 +94,7 @@ struct LimitImpactLine {
 // nCavities > 1 时补「6 个穴位合计」（固定穴位每穴一条序列，改限按全部穴并起来算）。都不给时与原来逐字相同
 LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, const QString& strSince,
                                 double dMinNow, double dMaxNow, double dMinNew, double dMaxNew,
-                                const QString& strWord = QStringLiteral("件"),
+                                const QString& strWord = QCoreApplication::translate("quartz::ui::JudgeMath", "件"),
                                 const QVector<quint64>& vecRecords = {}, int nCavities = 0);
 
 // 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：判定页一行（一组）的显示。逐个检测的同一项 N 个合成一行——名字「宽度（6 个）」，
@@ -89,6 +104,7 @@ struct JudgeRowView {
     QString strValue;      // 「6 个：11.9 ~ 12.8 mm」/「12.3 mm」/「—」
     bool    bOk = false;   // 全部合格（逐个的：每一个都合格）
     bool    bMissing = false;   // 一个值都没有
+    bool    bWarn = false;      // 20260929 ZJH P5d：提示（结论合格、判定写「提示」）——单项：合格且标了提示（算不出的也是）；逐个的：全组合格且有提示
     double  dTolBase = 0.0;     // 「±」的基准：逐个 = 本件有值的中位数；不是逐个的 = 这一项的值；没有值 = NaN（不给定公差）
     QString strTolNote;    // 「±」对话框写明基准：「本件 6 个的中位数」；不是逐个的空
 };

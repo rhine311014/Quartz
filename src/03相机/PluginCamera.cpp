@@ -1,4 +1,5 @@
 #include "PluginCamera.h"
+#include <vector>   // 20260929 ZJH M9 C3：featureInfo 的缓冲
 #include "AcquisitionWorker.h"
 #include "Clock.h"          // 20260905 ZJH S2-b Task 2 评审修复轮 1（I2）：onFrame() 改记 foundation::nowUs()，需要这个头
 #include "CrashGuard.h"
@@ -9,6 +10,7 @@
 #include <QMetaType>
 #include <QVariant>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 namespace {
@@ -29,6 +31,16 @@ size_t spscCapacityFor(int nPoolBlocks) {
     return std::max<size_t>(16, nWant);   // 20260904 ZJH 显式指定模板参数 size_t：字面量 16 是 int，直接三目会撞 MSVC 有符号/无符号比较警告（CLAUDE.md 已记的坑）
 }
 
+// 20260929 ZJH M9 C3：插件报的格式码 → 宿主格式；不认识的一律 Unknown（建帧时拒绝，不猜）
+PixelFormat pixelFormatFromAbi(unsigned int nCode) {
+    switch (nCode) {
+    case QUARTZ_PIX_MONO8:       return PixelFormat::Mono8;
+    case QUARTZ_PIX_MONO16:      return PixelFormat::Mono16;
+    case QUARTZ_PIX_RGB8_PLANAR: return PixelFormat::Rgb8Planar;
+    default:                     return PixelFormat::Unknown;
+    }
+}
+
 }  // namespace
 
 PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec)
@@ -37,6 +49,8 @@ PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec
     , m_spsc(spscCapacityFor(spec.nPoolBlocks))
     , m_strWatchdogName(QStringLiteral("cam:") + spec.strName)   // 20260904 ZJH 缓存看门狗名（Task 4 评审 M4）：构造时算一次，onFrame() 每帧直接用这个成员，不再每帧现拼 QString
 {
+    // 20260929 ZJH M9 C3：插件按哪一版头编译，看它上报的函数表大小（CameraAbi.h 的 QUARTZ_CAMERA_VTABLE_SIZE_V11）
+    m_bV11 = m_pVt && m_pVt->nStructSize >= static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V11);
     // 20260904 ZJH 池不在这里建：块大小要等 open() 问过插件的 payloadSize() 才知道，构造这一刻问不出来
     if (!m_pVt || !m_pVt->create) {
         // 20260904 ZJH vtable 为空/不完整理论上不该发生（CameraPluginHost::vtableOf 找不到品牌会返回 nullptr，
@@ -86,8 +100,8 @@ QVector<CameraInfo> PluginCamera::enumerate() {
 }
 
 bool PluginCamera::open(const QString& strSerial, QString* pErr) {
-    if (!m_pVt) { if (pErr) *pErr = QStringLiteral("vtable 为空"); return false; }
-    if (!m_h)   { if (pErr) *pErr = QStringLiteral("插件实例创建失败"); return false; }   // 20260904 ZJH 构造时 create() 就失败了，见构造函数注释
+    if (!m_pVt) { if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "vtable 为空"); return false; }
+    if (!m_h)   { if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "插件实例创建失败"); return false; }   // 20260904 ZJH 构造时 create() 就失败了，见构造函数注释
     if (m_bOpen.load()) return true;   // 20260904 ZJH 幂等：已经打开直接成功，与 SimCamera::open() 同款约定
 
     // ① 填 m_hostApi：pUser 指向 this，四个函数指针指向本类的静态转发函数。插件会在 open() 内部把这份结构体
@@ -119,15 +133,17 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     // 被下发，撞真机实测的 0x80000106（TriggerMode=Off 时 TriggerActivation 不可访问，S2 设计 §6）。用户若
     // 在 features 里预置了触发相关值，这里的跳过让它们静默失效——由 startAll() 那条统一序列覆盖，避免两处
     // 各发一遍、顺序还可能对不上
-    for (auto it = m_spec.mapFeatures.constBegin(); it != m_spec.mapFeatures.constEnd(); ++it) {
-        if (it.key() == QStringLiteral("TriggerMode") || it.key() == QStringLiteral("TriggerSource") ||
-            it.key() == QStringLiteral("TriggerActivation")) {
-            QZ_LOGI(logTag(), QStringLiteral("跳过 open() 时下发 %1（由装配层按工位触发模式在 startGrab 前统一下发）").arg(it.key()));
+    // 20260929 ZJH M9 C4（裁定 M9-g）：按固定顺序下发（像素格式 → 偏移归零 → 宽高 → 偏移 → 其余字母序，见 CameraSpec::orderedFeatures）。
+    // 原来是 QMap 字母序：先写 OffsetX 再写 Width，「小宽度 + 大偏移」这种合法配置在先写偏移那一步就被相机拒掉——只记一条 Warn，画面位置静默不对
+    for (const QPair<QString, QString>& kv : m_spec.orderedFeatures()) {
+        if (kv.first == QStringLiteral("TriggerMode") || kv.first == QStringLiteral("TriggerSource") ||
+            kv.first == QStringLiteral("TriggerActivation") || kv.first == QStringLiteral("TriggerDelay")) {   // 20260929 ZJH M9 C4：延时也归工位触发配置
+            QZ_LOGI(logTag(), QStringLiteral("跳过 open() 时下发 %1（由装配层按工位触发模式在 startGrab 前统一下发）").arg(kv.first));
             continue;
         }
         QString strFeatErr;
-        if (!applyFeatureString(it.key(), it.value(), &strFeatErr))
-            QZ_LOGW(logTag(), QStringLiteral("打开时下发特征 %1=%2 失败：%3").arg(it.key(), it.value(), strFeatErr));
+        if (!applyFeatureString(kv.first, kv.second, &strFeatErr))
+            QZ_LOGW(logTag(), QStringLiteral("打开时下发特征 %1=%2 失败：%3").arg(kv.first, kv.second, strFeatErr));
     }
 
     // ④ 再问 payloadSize，并与「插件当前实际 Width×Height」取大者：直接问插件（而不是读 CameraSpec.nWidth/
@@ -141,7 +157,7 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     const qint64 nFromPlugin  = m_pVt->payloadSize ? m_pVt->payloadSize(m_h) : -1;
     const qint64 nNeedBytes   = std::max<qint64>(nFromPlugin, nHintBytes);   // 20260904 ZJH 取大者：防的是插件 payloadSize() 比它自己上报的 Width/Height 算出来的还小（对下游是同一类风险：块不够大）
     if (nNeedBytes <= 0) {
-        if (pErr) *pErr = QStringLiteral("无法确定帧大小：payloadSize=%1，Width×Height=%2").arg(nFromPlugin).arg(nHintBytes);
+        if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "无法确定帧大小：payloadSize=%1，Width×Height=%2").arg(nFromPlugin).arg(nHintBytes);
         if (m_pVt->close) m_pVt->close(m_h);   // 20260904 ZJH 插件那侧②已经成功 open，本函数接下来要返回 false——不回滚的话插件真身处于「已打开」而 m_bOpen 是假，isConnected() 直接问插件会照实答「已连接」，两边真相对不上；重试 open() 时还会对着已开的句柄再 open 一次（真 SDK 上未定义行为）
         return false;
     }
@@ -162,7 +178,7 @@ bool PluginCamera::open(const QString& strSerial, QString* pErr) {
     } else {
         const foundation::BlockPoolStats st = m_pPool->stats();
         if (st.nBlockBytes < nNeedSz) {
-            if (pErr) *pErr = QStringLiteral("池块 %1 字节装不下新的 %2 字节：池只能 init 一次，换分辨率请重建相机对象")
+            if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "池块 %1 字节装不下新的 %2 字节：池只能 init 一次，换分辨率请重建相机对象")
                                   .arg(static_cast<qulonglong>(st.nBlockBytes)).arg(static_cast<qulonglong>(nNeedSz));
             if (m_pVt->close) m_pVt->close(m_h);   // 20260904 ZJH 回滚插件的打开状态，理由同④的失败分支
             return false;
@@ -305,6 +321,8 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
 
     // 20260904 ZJH ③最后才调 vtable->startGrab：顺序反了的话，厂商线程可能在 AcquisitionWorker 还没起来之前
     // 就已经开始往 SPSC 推第一批帧，没人排空、SPSC 很快满，白丢（brief 硬约束）
+    // 20260929 ZJH M9 C4：看门狗周期在控制线程上算好存进原子量——采集回调不再读 m_spec（在线改参会在控制线程上写它，两边读写同一个 QMap 是数据竞争）
+    m_nWatchdogPeriodMs.store(watchdogPeriodMs(), std::memory_order_relaxed);
     char szErr[kStrBufBytes] = {};
     const int nRc = m_pVt->startGrab(m_h, szErr, kStrBufBytes);
     if (nRc != 0) {
@@ -397,6 +415,18 @@ PluginCameraStats PluginCamera::stats() const {
     return st;   // 20260904 ZJH 五个原子量各自 load，不是同一瞬间的联合快照，但多线程读它绝不会崩或读到撕裂的数值
 }
 
+// 20260929 ZJH M9 C5：运行计数上提成接口——与 stats() 同一组原子量（任意线程可读，不碰插件句柄）
+bool PluginCamera::runCounters(CameraRunCounters* pOut) const {
+    if (!pOut) return false;
+    const PluginCameraStats st = stats();
+    pOut->nFrames      = st.nFrames;
+    pOut->nLostPacket  = st.nLostPacket;
+    pOut->nPoolStarved = st.nPoolStarved;
+    pOut->nSpscDropped = st.nSpscDropped;
+    pOut->nLastFrameUs = st.nLastFrameUs;
+    return true;
+}
+
 bool PluginCamera::isConnected() const {
     // 20260904 ZJH 直接转发：假插件的 bConnected 初值就是 false，open() 成功才置真，天然满足「未 open 返回假」，
     // 不需要在宿主这边再叠一层 m_bOpen 判断
@@ -476,7 +506,7 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     if (!m_bTriggerMode.load()) {
         bool bWatchdogExpected = false;
         if (m_bCbWatchdogRegistered.compare_exchange_strong(bWatchdogExpected, true)) {
-            foundation::Watchdog::instance().registerWorker(m_strWatchdogName, watchdogPeriodMs());
+            foundation::Watchdog::instance().registerWorker(m_strWatchdogName, m_nWatchdogPeriodMs.load(std::memory_order_relaxed));   // 20260929 ZJH M9 C4：startGrab 时算好的
         } else {
             // 20260904 ZJH 直接用缓存成员，不经 watchdogName()（Task 4 评审 M4）：这是每帧都会走到的分支，
             // SDK 回调线程要求微秒级返回，省下每帧一次 QString 拼接的堆分配
@@ -493,14 +523,23 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
         log(3, "onFrame: pData 不属于本池，插件违反了 C-ABI 契约");   // 3 = Error，见 log() 的级别映射
         return;   // 20260904 ZJH 反查不到就没有块可归还，只能记日志
     }
+    // 20260929 ZJH M9 C2（裁定 M9-a）：到达时刻取一次主机单调时钟——帧龄、队列过期、端到端时延、下面的掉线判据共用这一只钟。
+    // 原先 raw.nTsUs 直接用插件交来的时间戳：海康是 nHostTimeStamp×1000（厂商纪元），与 nowUs() 纪元不同，
+    // 队列算出的帧龄是 -10^15 量级（永不过期、统计全乱），长跑判据与时延都失准。插件那份原样留在 nDeviceTsUs
+    const qint64 nHostUs = foundation::nowUs();
     RawFrame raw;
-    raw.pBlock    = pBlock;
-    raw.nWidth    = pFrame->nWidth;
-    raw.nHeight   = pFrame->nHeight;
-    raw.nChannels = pFrame->nChannels;
-    raw.nFrameId  = pFrame->nFrameId;
-    raw.nTsUs     = pFrame->nTsUs;
-    raw.nPartNo   = 0;   // 20260904 ZJH 真相机/插件相机没有「文件夹回放件号」的概念，恒为 0（RawFrame 定义处注释）
+    raw.pBlock      = pBlock;
+    raw.nWidth      = pFrame->nWidth;
+    raw.nHeight     = pFrame->nHeight;
+    raw.nChannels   = pFrame->nChannels;
+    raw.nFrameId    = pFrame->nFrameId;
+    raw.nTsUs       = nHostUs;          // 主机单调时钟（回调到达那一刻）
+    raw.nDeviceTsUs = pFrame->nTsUs;    // 相机自己的时间戳，原值
+    if (m_bV11) {                       // 20260929 ZJH M9 C3：1.1 插件的帧带像素格式；1.0 插件保持缺省 Mono8 / 8（它帧尾那两个位置是填充字节）
+        raw.ePixel     = pixelFormatFromAbi(pFrame->nPixelFormat);
+        raw.nValidBits = static_cast<int>(pFrame->nValidBits);
+    }
+    raw.nPartNo     = 0;   // 20260904 ZJH 真相机/插件相机没有「文件夹回放件号」的概念，恒为 0（RawFrame 定义处注释）
     if (!m_spsc.push(std::move(raw))) {
         // 20260904 ZJH push 失败（SPSC 满）必须把块归还，否则这个块永远漏在外面，池会被逐渐耗干直到 acquireBlock
         // 一直返回空——这条路径不做，上面「池被占满时计丢帧而不是崩」那条用例会在跑得更久之后开始误报池泄漏
@@ -516,9 +555,8 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     // 判据要么永远不触发（真断线判不出来），要么算出一个巨大的正差值把健康相机判成永远静默、卡进重连死循环。
     // 本字段的用途在 PluginCamera.h 的注释里写得很清楚：「最近一帧的主机时刻，S2-b 的掉线判据要用」——
     // 既然是给 S2-b 判据用的，就必须与判据自己取时刻的方式（foundation::nowUs()）同源，不能是厂商自己的计时。
-    // 帧本身携带的厂商时间戳继续原样走 RawFrame::nTsUs（上面 raw.nTsUs = pFrame->nTsUs 那行不受影响），
-    // 那是给下游做帧间隔分析等用途的，跟这里"判断相机是否还活着"是两件事，不能混用同一份存储
-    m_nLastFrameUs.store(foundation::nowUs(), std::memory_order_relaxed);
+    // 20260929 ZJH M9 C2：帧本身的 nTsUs 如今也是这只钟（上面的 nHostUs），厂商时间戳改走 RawFrame::nDeviceTsUs；这里与帧用同一个取值
+    m_nLastFrameUs.store(nHostUs, std::memory_order_relaxed);
 }
 
 void PluginCamera::log(int nLevel, const char* szMsg) {
@@ -556,4 +594,58 @@ void PluginCamera::log(int nLevel, const char* szMsg) {
     }
 }
 
+}
+
+namespace quartz::vision {
+// 20260929 ZJH M9 C3：参数描述。插件写「键=值\n」多行文本（CameraAbi.h），这里解析成 FeatureInfo。
+// 只在控制线程调（与 setFeature / getFeature 同一条线程契约）；缓冲不够时按插件报的字节数重试一次
+bool PluginCamera::featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const {
+    if (!m_bV11 || !m_pVt || !m_pVt->getFeatureInfo) {   // 1.0 插件：函数表里根本没有这个函数
+        if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "相机插件接口是 1.0，不提供参数描述");
+        return false;
+    }
+    if (!m_bOpen.load() || !m_h) {
+        if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "相机未打开");
+        return false;
+    }
+    const QByteArray baName = strName.toUtf8();
+    std::vector<char> vecBuf(1024, '\0');                   // 描述文本：几行键值，1 KB 通常够
+    int nRc = m_pVt->getFeatureInfo(m_h, baName.constData(), vecBuf.data(), static_cast<int>(vecBuf.size()));
+    if (nRc < 0) {                                          // 缓冲不足：插件报了要多少（取负），按它重试一次
+        vecBuf.assign(static_cast<size_t>(-nRc) + 1, '\0');
+        nRc = m_pVt->getFeatureInfo(m_h, baName.constData(), vecBuf.data(), static_cast<int>(vecBuf.size()));
+    }
+    if (nRc != 0) {
+        if (pErr) *pErr = nRc == 3 ? QCoreApplication::translate("PluginCamera", "相机没有参数 %1").arg(strName)
+                                   : QCoreApplication::translate("PluginCamera", "读参数 %1 的描述失败（返回码 %2）").arg(strName).arg(nRc);
+        return false;
+    }
+    FeatureInfo fi;
+    bool bMin = false, bMax = false;                        // min / max 都给了才算有范围
+    const QStringList lstLines = QString::fromUtf8(vecBuf.data()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString& strLine : lstLines) {
+        const qsizetype nEq = strLine.indexOf(QLatin1Char('='));   // 20260930 ZJH 合 main：与 QString 下标同型
+        if (nEq <= 0) continue;                             // 不是「键=值」：跳过，不当错
+        const QString strKey = strLine.left(nEq);
+        const QString strVal = strLine.mid(nEq + 1);
+        if (strKey == QStringLiteral("type"))         fi.strType = strVal;
+        else if (strKey == QStringLiteral("value"))   fi.strValue = strVal;
+        else if (strKey == QStringLiteral("min"))     { fi.dMin = strVal.toDouble(&bMin); }
+        else if (strKey == QStringLiteral("max"))     { fi.dMax = strVal.toDouble(&bMax); }
+        else if (strKey == QStringLiteral("inc"))     fi.dInc = strVal.toDouble();
+        else if (strKey == QStringLiteral("access"))  fi.strAccess = strVal;
+        else if (strKey == QStringLiteral("entries")) fi.lstEntries = strVal.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    }
+    fi.bHasRange = bMin && bMax;
+    if (pOut) *pOut = fi;
+    return true;
+}
+}
+
+namespace quartz::vision {
+// 20260929 ZJH M9 C4（裁定 M9-f）：记进本相机的配置副本，close → open（断线重连）按它重放。只在控制线程调（装配层在相机控制锁内调）；
+// m_spec 从此只在控制线程读写——采集回调要的看门狗周期已改成 startGrab 时算好存原子量
+void PluginCamera::rememberFeature(const QString& strName, const QString& strValue) {
+    m_spec.mapFeatures.insert(strName, strValue);
+}
 }

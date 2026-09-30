@@ -1,10 +1,12 @@
 // 20260928 ZJH ⑤b P7b：SPC 面板两级选择与各穴对比的纯逻辑（见 SpcGroups.h 头注）
 #include "SpcGroups.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "CheckItem.h"   // instanceTagText：「3 号穴」全仓一处写法
 
 #include <QStringList>
 
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -25,16 +27,16 @@ QVector<SpcItemGroup> spcItemGroups(const QVector<SpcKey>& vecKeys) {
 }
 
 QString spcItemText(const SpcItemGroup& g) {
-    QString strText = QStringLiteral("%1 · %2").arg(g.strNode, g.strItem);
+    QString strText = QStringLiteral("%1 · %2").arg(g.strNode, trTool(g.strItem));   // 20260930 ZJH P6g：项名上屏译（分组键仍是原文）
     if (g.isCavity()) {
         const int nCav = static_cast<int>(std::count_if(g.vecCavities.cbegin(), g.vecCavities.cend(), [](int n) { return n >= 0; }));
-        strText += QStringLiteral("（%1 穴）").arg(nCav);
+        strText += QCoreApplication::translate("quartz::ui::SpcGroups", "（%1 穴）").arg(nCav);
     }
     return strText;
 }
 
 QString spcCavityText(int nCavity) {
-    return nCavity >= 0 ? abi::instanceTagText(nCavity, true) : QStringLiteral("不分穴");
+    return nCavity >= 0 ? abi::instanceTagText(nCavity, true) : QCoreApplication::translate("quartz::ui::SpcGroups", "不分穴");
 }
 
 QString spcRulesText(quint32 nRules) {
@@ -45,7 +47,7 @@ QString spcRulesText(quint32 nRules) {
     for (int i = 0; i < s_lstCircled.size(); ++i) {
         if (nRules & (1u << i)) lst << s_lstCircled[i];
     }
-    return lst.isEmpty() ? QStringLiteral("—") : lst.join(QStringLiteral("、"));
+    return lst.isEmpty() ? QStringLiteral("—") : lst.join(QCoreApplication::translate("quartz::ui::SpcGroups", "、"));
 }
 
 QVector<SpcCavityRow> spcCavityRows(const SpcStore& store, const SpcItemGroup& g) {

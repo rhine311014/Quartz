@@ -1,4 +1,5 @@
 ﻿#include "RunWindow.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
@@ -81,7 +82,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     : QMainWindow(pParent), m_solution(solution), m_registry(registry), m_strSolutionPath(strSolutionPath) {
     // 20260907 ZJH U1-a 决议：窗口标题与初始尺寸按控制端裁定改为「Quartz 运行画面」/ 1600×900，不强制全屏——
     // main.cpp 现有的 window.show() 调用本就不是 showMaximized()，这里不新加
-    setWindowTitle(QStringLiteral("Quartz 运行画面"));
+    setWindowTitle(tr("Quartz 运行画面"));
     resize(1600, 900);
 
     // ============================================================================
@@ -147,7 +148,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         SpcPanel* pBig = new SpcPanel(m_pSpcStore, this);
         pBig->setWindowFlag(Qt::Window);
         pBig->setAttribute(Qt::WA_DeleteOnClose);
-        pBig->setWindowTitle(QStringLiteral("SPC 控制图"));
+        pBig->setWindowTitle(tr("SPC 控制图"));
         pBig->resize(900, 600);
         pBig->show();
     });
@@ -157,7 +158,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pSpcStore, &SpcStore::violation, this,
             [this](const SpcKey& key, int nRule, quint64 nPartNo) {
                 // 20260928 ZJH ⑤b P7（R13）：分穴的序列写「卡尺 · 宽度 · 3 号穴」（spcKeyText），与面板同一个叫法
-                m_pTopBar->showSpcHint(QStringLiteral("SPC：%1 %2（件号 %3）")
+                m_pTopBar->showSpcHint(tr("SPC：%1 %2（件号 %3）")
                                            .arg(spcKeyText(key), spcRuleName(static_cast<SpcRule>(nRule)))
                                            .arg(nPartNo));
             });
@@ -268,7 +269,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260914 ZJH 用户 09-14 要求的「界面」入口。与「编辑流程」同一道闸：按钮在生产态已经藏起来了，
     // 但按钮不是唯一的入口，真要开编辑器的那一刻再判一次
     connect(m_pTopBar, &TopBar::uiEditClicked, this, [this] {
-        if (!guardSetupOnly(QStringLiteral("改界面"))) return;
+        if (!guardSetupOnly(tr("改界面"))) return;
         if (!PermGuard::instance().require(Capability::EditLayout)) return;   // 20260915 ZJH M8-T1
         emit uiEditRequested();
     });
@@ -313,7 +314,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         // 20260915 ZJH M8-T1：进调机要「进入调机」能力（工程师/管理员）。操作员点了会弹登录框提权；取消就把顶栏的段退回「生产」
         if (bSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
             m_pTopBar->setAppMode(false);
-            m_pFooter->showHint(QStringLiteral("进调机需要工程师或管理员登录"), 3000);
+            m_pFooter->showHint(tr("进调机需要工程师或管理员登录"), 3000);
             return;
         }
         // 20260925 ZJH A2 补审计：进出调机态此前只写普通日志。事后查「是谁在什么时候进了调机态改的参数」
@@ -338,9 +339,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 太贵；确认后走 close()，closeEvent 里的关窗自动存 / 关联窗口一起关照旧
     connect(m_pTopBar, &TopBar::exitClicked, this, [this] {
         // 20260916 ZJH 按钮显式给中文：进程没装 Qt 翻译，标准按钮是英文 Yes/No
-        QMessageBox box(QMessageBox::Question, QStringLiteral("退出 Quartz"), QStringLiteral("确定退出？运行中的工位会停下来。"), QMessageBox::NoButton, this);
-        QPushButton* pQuit = box.addButton(QStringLiteral("退出"), QMessageBox::AcceptRole);
-        QPushButton* pStay = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        QMessageBox box(QMessageBox::Question, tr("退出 Quartz"), tr("确定退出？运行中的工位会停下来。"), QMessageBox::NoButton, this);
+        QPushButton* pQuit = box.addButton(tr("退出"), QMessageBox::AcceptRole);
+        QPushButton* pStay = box.addButton(tr("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(pStay);
         box.exec();
         if (box.clickedButton() == pQuit) close();
@@ -350,7 +351,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 这正是"第一道闸不够"的实例：顶栏那个按钮在 Run 态已经被藏起来了，但它仍然可以被程序化 click()，
     // 而且将来若有人给「编辑流程」加一个快捷键，那条路根本不经过按钮
     connect(m_pTopBar, &TopBar::editFlowClicked, this, [this] {
-        if (!guardSetupOnly(QStringLiteral("编辑流程"))) return;
+        if (!guardSetupOnly(tr("编辑流程"))) return;
         if (!PermGuard::instance().require(Capability::EditFlow)) return;   // 20260915 ZJH M8-T1
         emit editFlowRequested();
     });
@@ -373,27 +374,33 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 是答非所问
     // 20260915 ZJH M5-T2：「标定」。与「模板设置」同一道闸；没选工位就提示（向导是按工位做的）
     connect(m_pTopBar, &TopBar::calibClicked, this, [this] {
-        if (!guardSetupOnly(QStringLiteral("做标定"))) return;
+        if (!guardSetupOnly(tr("做标定"))) return;
         if (!PermGuard::instance().require(Capability::Calibrate)) return;   // 20260915 ZJH M8-T1
         // 20260923 ZJH 改问 effectiveStation：调机态左栏已经没有工位栏了，见头文件那段
         const QString strStation = effectiveStation();
         if (strStation.isEmpty()) {
             // 20260923 ZJH 提示语也要按态说对——指着一个当前看不见的面板让用户去点，比不提示更糟
             m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
-                                    ? QStringLiteral("先在编辑区顶栏选一个工位，再点「标定」")
-                                    : QStringLiteral("先在左栏点一个工位，再点「标定」"), 3000);
+                                    ? tr("先在编辑区顶栏选一个工位，再点「标定」")
+                                    : tr("先在左栏点一个工位，再点「标定」"), 3000);
             return;
         }
         emit calibRequested(strStation);
     });
+    // 20260929 ZJH M9 C4b：「设备」入口——两道闸同标定（调机态 + 设备设置权限），过了让组合根开设备窗口
+    connect(m_pTopBar, &TopBar::deviceClicked, this, [this] {
+        if (!guardSetupOnly(tr("改设备设置"))) return;
+        if (!PermGuard::instance().require(Capability::EditDevice)) return;
+        emit deviceRequested();
+    });
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] {
-        if (!guardSetupOnly(QStringLiteral("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
+        if (!guardSetupOnly(tr("改节点设置"))) return;   // 20260914 ZJH M1-T1：同上，第二道闸
         if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20260915 ZJH M8-T1
         const QString strNode = effectiveNode();
         if (strNode.isEmpty()) {
             m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
-                                    ? QStringLiteral("先在画布上点一个节点，再点「模板设置」")
-                                    : QStringLiteral("先在左栏点一个节点，再点「模板设置」"), 3000);
+                                    ? tr("先在画布上点一个节点，再点「模板设置」")
+                                    : tr("先在左栏点一个节点，再点「模板设置」"), 3000);
             return;
         }
         emit nodeSetupRequested(effectiveStation(), strNode);
@@ -427,7 +434,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     for (const vision::PluginRecord& rec : records) {
         if (rec.bLoaded) ++nLoaded;
     }
-    m_strPluginSummary = QStringLiteral("插件 已加载 %1 跳过 %2").arg(nLoaded).arg(records.size() - nLoaded);
+    m_strPluginSummary = tr("插件 已加载 %1 跳过 %2").arg(nLoaded).arg(records.size() - nLoaded);
 
     rebuildForNewSolution();
 
@@ -531,11 +538,11 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         // 默认按钮给「取消」、Esc 也是取消：误触的安全出口必须是那个不停线的选项。
         // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
         QMessageBox box(this);
-        box.setWindowTitle(QStringLiteral("切换配方"));
+        box.setWindowTitle(tr("切换配方"));
         box.setIcon(QMessageBox::Question);
         box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow, m_solution.isDirty()));
-        QPushButton* pGo = box.addButton(QStringLiteral("切换"), QMessageBox::AcceptRole);
-        QPushButton* pCancel = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);
+        QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(pCancel);
         box.setEscapeButton(pCancel);
         box.exec();
@@ -558,26 +565,26 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 20260914 ZJH 换型忙态 → AppMode::busy（界面灰化的唯一出处）+ 禁掉下拉防连点。
     // 这里也是 D1a 那条裁定的兑现处：换型全程 mode() 一个字都不变，换完还在原来那个态
     connect(m_pRecipes, &vision::RecipeManager::switching, this, [this](bool bBusy, const QString& strWhat) {
-        AppMode::instance().setBusy(bBusy, bBusy ? QStringLiteral("换型中：%1").arg(strWhat) : QString());
+        AppMode::instance().setBusy(bBusy, bBusy ? tr("换型中：%1").arg(strWhat) : QString());
         m_pTopBar->setRecipeSwitchEnabled(!bBusy);
-        if (bBusy) m_pFooter->showHint(QStringLiteral("换型中：%1").arg(strWhat), 0);
+        if (bBusy) m_pFooter->showHint(tr("换型中：%1").arg(strWhat), 0);
         // 20260925 ZJH P3 复查 R9：showHint(…, 0) 现在是真常驻（原先 0 ms 定时器下一轮就清，「常驻」的几处都一闪而过）。
         // 换型结束收掉「换型中」——只在它还挂着时收，换型成功那句「已换到…」不能被这里擦掉
-        else m_pFooter->clearHintIf(QStringLiteral("换型中："));
+        else m_pFooter->clearHintIf(tr("换型中："));
     });
 
     // 20260914 ZJH 换成了：整块界面按新方案重铺。工位表、网格、左栏、缓存全要重来——
     // 旧方案的工位名在新方案里多半根本不存在，留着就是一堆点了没反应的行
     connect(m_pRecipes, &vision::RecipeManager::recipeChanged, this, [this](const vision::RecipeInfo& info) {
         rebuildForNewSolution();
-        QString strHint = QStringLiteral("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName);
+        QString strHint = tr("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName);
         // 20260925 ZJH A3c（阿丘对照时挖出）：**这份配方里有节点在用规格缺省参数跑**——流程后来加的节点，
         // 旧配方里没有它，换型时按缺省补齐。原先只写一行日志，现场没人看得见：换回老型号，
         // 新加的那个检查项其实是按出厂缺省在判。说出来，并告诉用户怎么消掉（改一个参数即确认）
         const QStringList lstUnset = vision::recipeUnsetNodes(m_solution);
         if (!lstUnset.isEmpty()) {
             // 20260925 ZJH P1 复查 R5：名单只念前两个再报总数；全名单画布上一眼看得到（琥珀三角）
-            strHint += QStringLiteral("；有节点在用缺省参数（本配方从没设定过）：%1——改它的任一参数即确认")
+            strHint += tr("；有节点在用缺省参数（本配方从没设定过）：%1——改它的任一参数即确认")
                            .arg(briefNames(lstUnset));
         }
         // 20260925 ZJH P1 复查 R5：**调机态里换了型，「进调机态那一刻停用了哪些」的快照要按新配方重取**。
@@ -593,7 +600,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         if (!m_pRecipes) return;
         // 两道闸，与「编辑流程」「改节点设置」同一套：先判调机态，再判权限。
         // 按钮本身在生产态是藏着的，但按钮从来不是唯一入口（快捷键、将来某人新加的第三条路）
-        if (!guardSetupOnly(QStringLiteral("管理配方"))) return;
+        if (!guardSetupOnly(tr("管理配方"))) return;
         if (!PermGuard::instance().require(Capability::ManageRecipe)) return;
         showRecipeManager();
     });
@@ -606,7 +613,7 @@ void RunWindow::showRecipeManager() {
     m_pRecipes->rescan(m_strRecipeDir);   // 20260922 ZJH 打开时重扫：现场手工往目录里拷过文件是常事
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("配方管理"));
+    dlg.setWindowTitle(tr("配方管理"));
     dlg.resize(560, 420);
     auto* pOuter = new QVBoxLayout(&dlg);
 
@@ -620,13 +627,13 @@ void RunWindow::showRecipeManager() {
     pOuter->addWidget(pList, 1);
 
     auto* pRow = new QHBoxLayout();
-    auto* pBtnSaveAs = new QPushButton(QStringLiteral("另存为新配方…"), &dlg);
-    auto* pBtnRename = new QPushButton(QStringLiteral("重命名…"), &dlg);
-    auto* pBtnDelete = new QPushButton(QStringLiteral("删除"), &dlg);
+    auto* pBtnSaveAs = new QPushButton(tr("另存为新配方…"), &dlg);
+    auto* pBtnRename = new QPushButton(tr("重命名…"), &dlg);
+    auto* pBtnDelete = new QPushButton(tr("删除"), &dlg);
     // 20260925 ZJH B7（Ruling B7：只读对比）：选中那份与正在跑的比；选中的就是正在跑的，则比「内存 vs 盘上」= 看没存盘的改动
-    auto* pBtnDiff   = new QPushButton(QStringLiteral("与正在跑的对比"), &dlg);
-    pBtnDiff->setToolTip(QStringLiteral("列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）"));
-    auto* pBtnClose  = new QPushButton(QStringLiteral("关闭"), &dlg);
+    auto* pBtnDiff   = new QPushButton(tr("与正在跑的对比"), &dlg);
+    pBtnDiff->setToolTip(tr("列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）"));
+    auto* pBtnClose  = new QPushButton(tr("关闭"), &dlg);
     pRow->addWidget(pBtnSaveAs);
     pRow->addWidget(pBtnRename);
     pRow->addWidget(pBtnDelete);
@@ -648,9 +655,9 @@ void RunWindow::showRecipeManager() {
             const bool bCurrent = !strCurCanon.isEmpty()
                                && QFileInfo(info.strPath).canonicalFilePath() == strCurCanon;
             QString strText = QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);
-            if (!info.strFlow.isEmpty()) strText += QStringLiteral("    〔流程 %1〕").arg(info.strFlow);
-            if (bCurrent) strText += QStringLiteral("    ← 正在跑");
-            if (info.bNoConflict) strText += QStringLiteral("    ⚠ 编号冲突，已自动改号");
+            if (!info.strFlow.isEmpty()) strText += tr("    〔流程 %1〕").arg(info.strFlow);
+            if (bCurrent) strText += tr("    ← 正在跑");
+            if (info.bNoConflict) strText += tr("    ⚠ 编号冲突，已自动改号");
             auto* pItem = new QListWidgetItem(strText, pList);
             pItem->setData(Qt::UserRole, info.strPath);
             pItem->setData(Qt::UserRole + 1, bCurrent);
@@ -658,8 +665,8 @@ void RunWindow::showRecipeManager() {
             // 参考软件（华睿 VisionPLUS）也是这么做的——灰掉的是编辑权，不是信息
             if (bCurrent) pItem->setForeground(QBrush(palette().color(QPalette::Disabled, QPalette::Text)));
         }
-        pLblCur->setText(QStringLiteral("当前在跑：%1。正在跑的配方不能删——先切到别的配方再回来删它。")
-                             .arg(m_pRecipes->recipes().isEmpty() ? QStringLiteral("（无）")
+        pLblCur->setText(tr("当前在跑：%1。正在跑的配方不能删——先切到别的配方再回来删它。")
+                             .arg(m_pRecipes->recipes().isEmpty() ? tr("（无）")
                                                                   : QFileInfo(strCurPath).fileName()));
         if (pList->count() > 0) pList->setCurrentRow(0);
     };
@@ -683,20 +690,20 @@ void RunWindow::showRecipeManager() {
         pBtnDelete->setEnabled(bAny && !selectedIsCurrent());
         // 20260925 ZJH B7：选中正在跑的那份时，「对比」比的是内存与盘上——按钮文字跟着说实话
         pBtnDiff->setEnabled(bAny);
-        pBtnDiff->setText(selectedIsCurrent() ? QStringLiteral("看没存盘的改动") : QStringLiteral("与正在跑的对比"));
+        pBtnDiff->setText(selectedIsCurrent() ? tr("看没存盘的改动") : tr("与正在跑的对比"));
     };
     connect(pList, &QListWidget::currentRowChanged, &dlg, [&](int) { syncButtons(); });
     syncButtons();
 
     connect(pBtnSaveAs, &QPushButton::clicked, &dlg, [&] {
         bool bOk = false;
-        const QString strName = QInputDialog::getText(&dlg, QStringLiteral("另存为新配方"),
-                                                      QStringLiteral("新配方的名字："), QLineEdit::Normal,
+        const QString strName = QInputDialog::getText(&dlg, tr("另存为新配方"),
+                                                      tr("新配方的名字："), QLineEdit::Normal,
                                                       QString(), &bOk).trimmed();
         if (!bOk || strName.isEmpty()) return;
         QString strErr;
         if (!m_pRecipes->saveAsRecipe(strName, &strErr)) {
-            QMessageBox::warning(&dlg, QStringLiteral("另存为失败"), strErr);
+            QMessageBox::warning(&dlg, tr("另存为失败"), strErr);
             return;
         }
         reload();
@@ -707,13 +714,13 @@ void RunWindow::showRecipeManager() {
         // 等他发现的时候，旧配方已经被改坏、新配方还是刚存下来那个样子。
         // 换型会停一下产线，但配方管理本来就只在**调机态**露出（setEditEntriesVisible），
         // 那时产线不在生产，这个代价是可以付的
-        const QString strAsk = QStringLiteral(
+        const QString strAsk = tr(
             "已另存为新配方「%1」。\n\n"
             "当前跑的仍然是「%2」——**现在调参数会落在它身上，不是新配方上**。\n"
             "要现在就切到「%1」吗？（「%2」的文件保持原样）")
-            .arg(strName, m_pRecipes->recipes().isEmpty() ? QStringLiteral("原配方")
+            .arg(strName, m_pRecipes->recipes().isEmpty() ? tr("原配方")
                                                           : QFileInfo(m_pRecipes->currentPath()).fileName());
-        if (QMessageBox::question(&dlg, QStringLiteral("另存为完成"), strAsk,
+        if (QMessageBox::question(&dlg, tr("另存为完成"), strAsk,
                                   QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes) {
             // 20260922 ZJH **记下来，等对话框关了再切**，不在这里当场切。
             // 原因是换型会发 recipeChanged → RunWindow::rebuildForNewSolution()，那一下会把工位表、
@@ -726,20 +733,20 @@ void RunWindow::showRecipeManager() {
             dlg.accept();   // 关窗，后面那段接着切
             return;
         }
-        m_pFooter->showHint(QStringLiteral("已另存为新配方「%1」").arg(strName), 5000);
+        m_pFooter->showHint(tr("已另存为新配方「%1」").arg(strName), 5000);
     });
 
     connect(pBtnRename, &QPushButton::clicked, &dlg, [&] {
         const QString strPath = selectedPath();
         if (strPath.isEmpty()) return;
         bool bOk = false;
-        const QString strName = QInputDialog::getText(&dlg, QStringLiteral("重命名配方"),
-                                                      QStringLiteral("新名字："), QLineEdit::Normal,
+        const QString strName = QInputDialog::getText(&dlg, tr("重命名配方"),
+                                                      tr("新名字："), QLineEdit::Normal,
                                                       QString(), &bOk).trimmed();
         if (!bOk || strName.isEmpty()) return;
         QString strErr;
         if (!m_pRecipes->renameRecipe(strPath, strName, &strErr)) {
-            QMessageBox::warning(&dlg, QStringLiteral("改名失败"), strErr);
+            QMessageBox::warning(&dlg, tr("改名失败"), strErr);
             return;
         }
         reload();
@@ -752,26 +759,26 @@ void RunWindow::showRecipeManager() {
         // 20260922 ZJH 二次确认里**必须写明编号会被固化**（用户 09-22 就这件事做过裁定）：
         // 这一步会改写其它配方文件，属于"你以为只删了一个文件、其实动了一批"的动作，
         // 不预先说清楚就是偷偷改用户的东西
-        const QString strAsk = QStringLiteral(
+        const QString strAsk = tr(
             "确定删除配方「%1」？\n\n"
             "· 这个动作不可逆，删掉之后那个型号要重新调机才能再生产\n"
             "· 为了让 PLC 的型号表不受影响，其余配方**当前的编号会被写进各自文件固化下来**"
             "（也就是说这一步会改写其它配方文件，只动编号那一个键）\n"
             "· 模板、参考图、掩模等资产**不会**被删除——多份配方可能共用同一批文件")
             .arg(QFileInfo(strPath).fileName());
-        if (QMessageBox::question(&dlg, QStringLiteral("删除配方"), strAsk,
+        if (QMessageBox::question(&dlg, tr("删除配方"), strAsk,
                                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
             return;
         }
         QString strErr;
         if (!m_pRecipes->removeRecipe(strPath, &strErr)) {
-            QMessageBox::warning(&dlg, QStringLiteral("删除失败"), strErr);
+            QMessageBox::warning(&dlg, tr("删除失败"), strErr);
             return;
         }
         reload();
         syncButtons();
         refreshRecipeCombo();   // 顶栏那个下拉也要跟着变
-        m_pFooter->showHint(QStringLiteral("已删除配方 %1").arg(QFileInfo(strPath).fileName()), 5000);
+        m_pFooter->showHint(tr("已删除配方 %1").arg(QFileInfo(strPath).fileName()), 5000);
     });
 
     // 20260925 ZJH B7：对比。B 按两种格式都认的装载入口从盘上读（与换型同一条路，老格式整份 .json 也能比）；
@@ -782,7 +789,7 @@ void RunWindow::showRecipeManager() {
         vision::Solution solDisk;
         QString strErr;
         if (!vision::loadSolutionFile(strPath, vision::flowDirOf(m_strRecipeDir), m_registry, &solDisk, &strErr)) {
-            QMessageBox::warning(&dlg, QStringLiteral("配方对比"), QStringLiteral("读不了这份配方：%1").arg(strErr));
+            QMessageBox::warning(&dlg, tr("配方对比"), tr("读不了这份配方：%1").arg(strErr));
             return;
         }
         // 一次对比里同一个资产文件可能出现好几次（两边各一次、多模板清单里又一次），算一次哈希就够
@@ -799,8 +806,8 @@ void RunWindow::showRecipeManager() {
         QApplication::restoreOverrideCursor();
         const QString strCurName = QFileInfo(m_pRecipes->currentPath()).fileName();
         const bool bSelf = selectedIsCurrent();
-        const QString strTitleA = QStringLiteral("正在跑的 %1（内存里的值，含没点「确定」、没存盘的改动）").arg(strCurName);
-        const QString strTitleB = bSelf ? QStringLiteral("盘上的同一份 %1").arg(QFileInfo(strPath).fileName())
+        const QString strTitleA = tr("正在跑的 %1（内存里的值，含没点「确定」、没存盘的改动）").arg(strCurName);
+        const QString strTitleB = bSelf ? tr("盘上的同一份 %1").arg(QFileInfo(strPath).fileName())
                                         : QFileInfo(strPath).fileName();
         RecipeDiffDialog dlgDiff(diff, strTitleA, strTitleB, &dlg);
         // 20260926 ZJH B7 后半：A 是正在跑的这份，勾选的行可以按 A 的值写进**同一流程的其它配方文件**。
@@ -817,11 +824,11 @@ void RunWindow::showRecipeManager() {
                 }
             }
             if (vecTargets.isEmpty()) {
-                QMessageBox::information(&dlgDiff, QStringLiteral("写入其它配方"),
+                QMessageBox::information(&dlgDiff, tr("写入其它配方"),
                                          strFlow.isEmpty()
-                                             ? QStringLiteral("正在跑的是老格式的整份方案（没有流程名），不存在「同一流程的其它配方」。"
+                                             ? tr("正在跑的是老格式的整份方案（没有流程名），不存在「同一流程的其它配方」。"
                                                               "先「另存为新配方」把它变成配方格式，再推")
-                                             : QStringLiteral("方案库里没有别的配方引用流程「%1」，没有可写的目标").arg(strFlow));
+                                             : tr("方案库里没有别的配方引用流程「%1」，没有可写的目标").arg(strFlow));
                 return;
             }
             RecipePushDialog dlgPush(vecItems, vecTargets, m_registry, &dlgDiff);
@@ -829,7 +836,7 @@ void RunWindow::showRecipeManager() {
             // 20260926 ZJH P3 复查 R14：报真写了几处（各份 vecChanges 之和 = 审计条数），不是勾了几行——值一样 / 没设定过 / 被拒的都不写，
             // 原先写「已把 5 项参数写进 1 份」而汇总框说「已写 1 项」，翻审计对不上
             if (dlgPush.writtenCount() > 0)
-                m_pFooter->showHint(QStringLiteral("已写入 %1 份配方文件、共 %2 处参数（下次换到它们时生效）")
+                m_pFooter->showHint(tr("已写入 %1 份配方文件、共 %2 处参数（下次换到它们时生效）")
                                         .arg(dlgPush.writtenCount()).arg(dlgPush.changedCount()), 8000);
         });
         dlgDiff.exec();
@@ -845,7 +852,7 @@ void RunWindow::showRecipeManager() {
         // 20260925 ZJH AlreadyForked：改动已随另存为写进了新配方。缺省的「脏则存」在这里会把
         // 同一份改动**写回旧配方的文件**——旧配方被悄悄改掉，切回去就生产不了旧型号了
         if (!m_pRecipes->switchTo(nPendingSwitchNo, &strErr, vision::RecipeManager::UnsavedPolicy::AlreadyForked)) {
-            QMessageBox::warning(this, QStringLiteral("切换失败"), strErr);
+            QMessageBox::warning(this, tr("切换失败"), strErr);
         }
         refreshRecipeCombo();
     }
@@ -876,7 +883,7 @@ void RunWindow::setAlarmCenter(AlarmCenter* pCenter) {
     m_pAlarmCenter = pCenter;   // 20260915 ZJH M8-T3 第三刀：按钮控件「确认全部报警」
     if (!pCenter) return;
     connect(pCenter, &AlarmCenter::raised, this, [this](const AlarmRecord& rec) {
-        m_pFooter->showHint(QStringLiteral("报警：%1 — %2").arg(rec.strSource, rec.strText), 5000);
+        m_pFooter->showHint(tr("报警：%1 — %2").arg(rec.strSource, rec.strText), 5000);
     });
 }
 
@@ -961,7 +968,7 @@ void RunWindow::syncFlowEditorStation(bool bForce) {
         // 20260925 ZJH 方案换过之后**必须**重读，哪怕同一工位、哪怕草稿还脏——那份草稿属于旧方案。
         // openStation 在「同工位 + 草稿脏」时不重载，所以这里走专门的强制重载，并把"丢了一份草稿"说出来
         if (m_pFlowEditor->reloadStationForNewSolution(strStation)) {
-            m_pFooter->showHint(QStringLiteral("编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读"), 8000);
+            m_pFooter->showHint(tr("编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读"), 8000);
         }
         return;
     }
@@ -1104,7 +1111,7 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
         // 20260914 ZJH 件号错位同时打到底栏提示：横栏在屏幕最下方，操作员的视线通常在判定块与画面上。
         // 底栏 0 ms = 不自动消失，与横幅同一生命周期——错位不修，这句话就一直在
         if (!bAligned) m_pFooter->showHint(partMisalignedText(strStation, strWhy), 0);
-        else if (!m_pLinkStrip->anyMisaligned()) m_pFooter->showHint(QStringLiteral("件号已复位对齐"), 5000);
+        else if (!m_pLinkStrip->anyMisaligned()) m_pFooter->showHint(tr("件号已复位对齐"), 5000);
     });
     // 20260914 ZJH 全线判定（架构线文档 §3 Q2）：桥已在主线程发出，直连即可
     connect(pBridge, &LinkBridge::verdictReady, m_pLinkStrip, &LinkStatusStrip::setLineVerdict);
@@ -1113,7 +1120,7 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
         // 20260914 ZJH 按下去只是把"复位"这条消息塞进链路的待发队列（架构线文档：不阻塞）。真正的
         // "恢复"由 partAlignChanged(bAligned=true) 回来时才熄横幅——不在这里主动熄：那等于把"我打算做"
         // 当成"已经发生"，从机若没收到，屏幕上就会显示一个没发生的恢复
-        m_pFooter->showHint(QStringLiteral("已发出复位对齐，等待从机确认…"), 5000);
+        m_pFooter->showHint(tr("已发出复位对齐，等待从机确认…"), 5000);
     });
 }
 
@@ -1201,7 +1208,7 @@ void RunWindow::onBoundAction(const QString& strActionKey) {
     case BoundAction::ToggleRun: onToggleRun(); break;
     case BoundAction::NextFrame: onNextFrame(); break;
     case BoundAction::AckAlarms:
-        if (m_pAlarmCenter) m_pFooter->showHint(QStringLiteral("已确认 %1 条报警").arg(m_pAlarmCenter->ackAll()), 3000);
+        if (m_pAlarmCenter) m_pFooter->showHint(tr("已确认 %1 条报警").arg(m_pAlarmCenter->ackAll()), 3000);
         break;
     }
 }
@@ -1236,7 +1243,7 @@ void RunWindow::refreshRecipeCombo() {
         QString strLabel = QStringLiteral("%1 · %2").arg(vec[i].nRecipeNo).arg(vec[i].strName);
         // 20260914 ZJH 撞过号的那份要在界面上看得见（RecipeCatalog 的 bNoConflict）：它的编号是系统补的，
         // 与方案文件里写的**不一样**，而 PLC 那头照着文件写。不说出来用户永远不知道为什么换型号换错了
-        if (vec[i].bNoConflict) strLabel += QStringLiteral("（编号冲突，已自动改号）");
+        if (vec[i].bNoConflict) strLabel += tr("（编号冲突，已自动改号）");
         lstLabels << strLabel;
         if (vec[i].nRecipeNo == nCurNo) nCurIdx = i;
     }
@@ -1244,7 +1251,7 @@ void RunWindow::refreshRecipeCombo() {
     // 20260914 ZJH 扫描出的错误（坏 JSON 等）摆进底栏：一份坏方案不该让列表打不开，但也不能静默消失，
     // 否则用户会以为文件丢了去翻备份，而其实只是少了一个逗号
     if (!m_pRecipes->scanErrors().isEmpty()) {
-        m_pFooter->showHint(QStringLiteral("方案库有 %1 份读不了：%2")
+        m_pFooter->showHint(tr("方案库有 %1 份读不了：%2")
                                 .arg(m_pRecipes->scanErrors().size())
                                 .arg(m_pRecipes->scanErrors().first()), 8000);
     }
@@ -1262,7 +1269,7 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
         const QStringList lstNew = newlyDisabled(m_lstDisabledAtSetupEntry, disabledNodesOf(m_solution));
         if (!lstNew.isEmpty()) {
             // 20260925 ZJH P1 复查 R5：名单只念前两个再报总数（briefNames），一次停一大片时底栏不会被撑爆
-            m_strDisableWarn = QStringLiteral("本次调机新停用：%1（生产中不检查）").arg(briefNames(lstNew));
+            m_strDisableWarn = tr("本次调机新停用：%1（生产中不检查）").arg(briefNames(lstNew));
             m_pFooter->showHint(m_strDisableWarn, 10000);
         }
     }
@@ -1284,7 +1291,7 @@ bool RunWindow::guardSetupOnly(const QString& strWhat) {
     // 还有快捷键、右键菜单、以及将来某人新加的第三条路。藏起来的按钮也仍然可以被程序化 click()。
     // 这一道摆在"真的要开编辑器了"那一刻，无论用户是从哪条路走过来的都得先过它
     if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;
-    m_pFooter->showHint(QStringLiteral("运行态不能%1；先切到「设置」").arg(strWhat), 3000);
+    m_pFooter->showHint(tr("运行态不能%1；先切到「设置」").arg(strWhat), 3000);
     return false;
 }
 
@@ -1301,7 +1308,7 @@ void RunWindow::enforceModeForRole() {
         // 20260925 ZJH P1 复查 R3：这件事是**系统**做的，记在「系统」头上，并写明是按谁的身份核的。
         // 原先直接 record：本槽在构造时就连上了 userChanged，排在组合根的 Audit::setUser 前面跑，
         // 于是注销时这条记在**刚注销的那位工程师**头上——他没做这件事，这件事正是因为他走了才发生的
-        const ScopedAuditActor actor(QStringLiteral("系统"));
+        const ScopedAuditActor actor(QStringLiteral("系统"));   // 20260930 ZJH P6b：审计的执行人照旧中文（裁定 P6-g）（i18n: skip）
         foundation::Audit::record(QStringLiteral("调机态（%1 无调机权限，强制退出）").arg(PermGuard::instance().user()),
                                   QString::fromLatin1(AppMode::modeName(modeNow)),
                                   QString::fromLatin1(AppMode::modeName(modeOk)));
@@ -1310,10 +1317,10 @@ void RunWindow::enforceModeForRole() {
     // 这句话对两种情形都成立
     // 20260925 ZJH A5b：forceMode 触发的 applyAppMode 可能刚比出「本次新停用」的提醒——合并进这一句，
     // 不能让它被盖掉：工程师勾掉一个节点然后注销、操作员接着开线，正是那条提醒最该被看见的时候
-    QString strHint = QStringLiteral("已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录");
+    QString strHint = tr("已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录");
     // 20260925 ZJH B6：闲置到点降下来的，先说原因（见 m_strDowngradeReason 的注释）
-    if (!m_strDowngradeReason.isEmpty()) strHint = m_strDowngradeReason + QStringLiteral("；") + strHint;
-    if (!m_strDisableWarn.isEmpty()) strHint = m_strDisableWarn + QStringLiteral("；") + strHint;
+    if (!m_strDowngradeReason.isEmpty()) strHint = m_strDowngradeReason + tr("；") + strHint;
+    if (!m_strDisableWarn.isEmpty()) strHint = m_strDisableWarn + tr("；") + strHint;
     m_pFooter->showHint(strHint, 10000);
 }
 
@@ -1375,7 +1382,7 @@ void RunWindow::refreshSetupPanel() {
     if (bJudgeStep) refreshLimitSheet();
     m_pSetupHint->setText(bImageStep || bJudgeStep
                               ? QStringLiteral("%1\n\n%2").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts()))
-                              : QStringLiteral("%1\n\n%2\n\n（这一步的面板在后续切片中接入）").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts())));
+                              : tr("%1\n\n%2\n\n（这一步的面板在后续切片中接入）").arg(stepTitleOf(step), stepHintOf(step, m_pNav->facts())));
 }
 
 // 20260925 ZJH B8：图集统计按工位留一份；此刻正停在第 ④ 步就当场重建总表（刚跑完图集，最想看的就是它）
@@ -1389,7 +1396,7 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     const QString strStation = currentStation();
     const vision::StationDef* pDef = m_solution.station(strStation);
     if (!pDef) {
-        m_pLimitSheet->setRows(strStation, {}, QStringLiteral("方案里没有这个工位"));
+        m_pLimitSheet->setRows(strStation, {}, tr("方案里没有这个工位"));
         return;
     }
     QVector<abi::CheckItem> vecLatest;   // 最近一条记录的检查项（工位没跑过就是空的）
@@ -1417,9 +1424,9 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     // 只读的两种情形：从机工位（这里改的不会下发，A7 同一条理由）；没有改参数的权限
     QString strNote;
     if (pDef->strExecutor.startsWith(QStringLiteral("slave:"))) {
-        strNote = QStringLiteral("这个工位在从机上跑，这里改的限值不会下发到从机——请到从机上改");
+        strNote = tr("这个工位在从机上跑，这里改的限值不会下发到从机——请到从机上改");
     } else if (!PermGuard::instance().can(Capability::EditParams)) {
-        strNote = QStringLiteral("当前身份没有「改参数」权限");
+        strNote = tr("当前身份没有「改参数」权限");
     }
     m_pLimitSheet->setRows(strStation, buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), fnLine), strNote);
 }
@@ -1464,7 +1471,7 @@ void RunWindow::checkIdle() {
     if (decision.action == IdleAction::None) return;
     if (decision.action == IdleAction::Warn) {
         // 11 秒 > 10 秒检查周期：倒数期间提示连续不断，一旦有人动了，下一次检查不再续，它自然消失
-        m_pFooter->showHint(QStringLiteral("无人操作，约 %1 秒后退回操作员——动一下键盘或鼠标即取消").arg(decision.nSecondsLeft), 11000);
+        m_pFooter->showHint(tr("无人操作，约 %1 秒后退回操作员——动一下键盘或鼠标即取消").arg(decision.nSecondsLeft), 11000);
         return;
     }
     // 20260925 ZJH 到点。有模态框开着（系统设置、用户管理、布局编辑……）：**先按「取消」把它关掉，这一次不降权**，
@@ -1477,10 +1484,10 @@ void RunWindow::checkIdle() {
         else pModal->close();
         return;
     }
-    const QString strWho = QStringLiteral("%1（%2）").arg(guard.user(), roleName(guard.role()));
+    const QString strWho = QStringLiteral("%1（%2）").arg(guard.user(), roleName(guard.role()));   // 20260930 ZJH P6b：只进审计，照旧中文（i18n: skip）
     foundation::Audit::record(QStringLiteral("闲置降权"), strWho, QStringLiteral("操作员（闲置 %1 分钟）").arg(nMinutes));
     const bool bWasSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
-    m_strDowngradeReason = QStringLiteral("闲置 %1 分钟，已退回操作员").arg(nMinutes);
+    m_strDowngradeReason = tr("闲置 %1 分钟，已退回操作员").arg(nMinutes);
     // 20260925 ZJH logout 同步发 userChanged：在调机态时 enforceModeForRole 退回生产态并写一句提示（原因已并在里面）；
     // 组合根那条槽把节点设置窗口按「取消」退回并关掉（A2）
     guard.logout();
@@ -1494,10 +1501,10 @@ void RunWindow::refreshFooterHealth() {
     const foundation::ProcMemoryInfo mem = foundation::procMemory();
     auto gb = [](quint64 n) { return QString::number(static_cast<double>(n) / (1024.0 * 1024.0 * 1024.0), 'f', 2); };
     const QString strTip = mem.bValid
-        ? QStringLiteral("私有提交 %1 GB（判泄漏看它）· 工作集 %2 GB · 峰值工作集 %3 GB · 本机可用 %4 GB")
+        ? tr("私有提交 %1 GB（判泄漏看它）· 工作集 %2 GB · 峰值工作集 %3 GB · 本机可用 %4 GB")
               .arg(gb(mem.nPrivateBytes), gb(mem.nWorkingSetBytes), gb(mem.nPeakWorkingSetBytes),
                    gb(foundation::systemAvailablePhysicalBytes()))
-        : QStringLiteral("取不到进程内存");
+        : tr("取不到进程内存");
     m_pFooter->setHealth(m_uptime.elapsed() / 1000, mem.bValid ? mem.nPrivateBytes : 0, strTip,
                          QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
     // 20260925 ZJH 「停用 N」：每秒数一遍（十来个节点，微秒级）。不挂在各个改流程的信号上——
@@ -1541,8 +1548,8 @@ void RunWindow::refreshCommLinks() {
     // 20260925 ZJH 文案固定（不带秒数、不带重连次数）：同源同文才会被报警台账去重，否则每秒一条
     if (m_pAlarmCenter) {
         for (const QString& strName : lstAlarm) {
-            m_pAlarmCenter->raise(AlarmLevel::Error, QStringLiteral("通信 %1").arg(strName),
-                                  QStringLiteral("链路断开超过 10 秒：对方收不到结果，屏上的 OK 不等于已经送到"));
+            m_pAlarmCenter->raise(AlarmLevel::Error, tr("通信 %1").arg(strName),
+                                  tr("链路断开超过 10 秒：对方收不到结果，屏上的 OK 不等于已经送到"));
         }
     }
 }
@@ -1564,13 +1571,13 @@ void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int 
         // 20260905 ZJH 恢复：清掉这台相机名下每个工位的告警，底栏留一句临时提示——红底感叹号一撤，操作员
         // 也该被明确告知"刚才断的那台相机回来了"，不能只是窄栏悄悄变回正常颜色没有任何提示
         for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, QString());
-        m_pFooter->showHint(QStringLiteral("相机 %1 已恢复（第 %2 次重连）").arg(strCam).arg(nReconnects), 5000);
+        m_pFooter->showHint(tr("相机 %1 已恢复（第 %2 次重连）").arg(strCam).arg(nReconnects), 5000);
         // 20260907 ZJH U1-a Task 4：TopBar 相机 chip 同步刷新——它只反映"最近一次变化的那台相机"，多相机场景下
         // 逐台的完整状态仍要去「统计」页签的相机分组看（StatsPanel 已经按相机分子树展示），顶栏这颗 chip 只做
         // 一眼级别的"有没有相机在闹脾气"提示，不是取代统计面板的多相机汇总
         // 20260925 ZJH A8：按全部相机汇总——别的相机还离线时，一台恢复不能把 chip 刷绿
         m_mapCamOffline.remove(strCam);
-        const CameraChip chip = cameraChipOf(m_mapCamOffline, QStringLiteral("相机 %1 已恢复").arg(strCam));
+        const CameraChip chip = cameraChipOf(m_mapCamOffline, tr("相机 %1 已恢复").arg(strCam));
         m_pTopBar->setCameraLink(chip.strText, chip.bOk);
     } else {
         // 20260905 ZJH 断开：给这台相机名下每个工位挂告警文本，RailBar::setStationAlarm 内部处理红底白字与
@@ -1578,7 +1585,7 @@ void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int 
         // 20260905 ZJH S2-b 终审修复波（M3）：nAttempt 可能是 0（比如 attachSupervisor() 里 m_pSupervisor->start()
         // 失败时直接把状态置 Offline，从未真正进过一次重试）——原样显示会印出"第 0 次"这种不通顺的文案，
         // 用 std::max(1, nAttempt) 兜底成"至少第一次"，不影响正常重试路径（nAttempt 本就从 1 起数）
-        const QString strAlarm = QStringLiteral("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(std::max(1, nAttempt));
+        const QString strAlarm = tr("相机 %1 离线（重连中，第 %2 次）").arg(strCam).arg(std::max(1, nAttempt));
         for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, strAlarm);
         m_mapCamOffline.insert(strCam, strAlarm);   // 20260925 ZJH A8：记进离线名单，chip 按汇总摆
         const CameraChip chip = cameraChipOf(m_mapCamOffline, QString());
@@ -1591,7 +1598,7 @@ void RunWindow::onWatchdogAlarm(const QString& strWorker, int nState, qint64 nSi
     // 只有 Alarm（Watchdog 类头注释：沉默超过 10 倍周期才升 Alarm）。nState 是 Watchdog::State 的整数值
     // （信号注释原文），这里转回枚举比较，不裸写数字
     if (nState != static_cast<int>(foundation::Watchdog::State::Alarm)) return;
-    m_pFooter->showHint(QStringLiteral("看门狗告警：%1 已静默 %2 ms").arg(strWorker).arg(nSilentMs), 5000);
+    m_pFooter->showHint(tr("看门狗告警：%1 已静默 %2 ms").arg(strWorker).arg(nSilentMs), 5000);
 }
 
 void RunWindow::onFlowChanged(const QString& strStation) {
@@ -1666,7 +1673,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     m_pVerdict->setIdle();
     m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
-    m_pFooter->showHint(QStringLiteral("工位 %1 流程已更新").arg(strStation), 4000);
+    m_pFooter->showHint(tr("工位 %1 流程已更新").arg(strStation), 4000);
 }
 
 void RunWindow::refreshParams() {
@@ -1700,24 +1707,24 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     // 从机照旧按老限值判，底栏却会说「下一件起生效」；下次重新装配时两边指纹对不上还会停线。
     // 与其开一个改了也没用的窗，不如一开始就说清楚去哪改
     if (pDef && pDef->strExecutor.startsWith(QStringLiteral("slave:"))) {
-        m_pFooter->showHint(QStringLiteral("「%1」在从机上跑，这里改的上下限不会下发到从机——请到从机上改").arg(strStation), 6000);
+        m_pFooter->showHint(tr("「%1」在从机上跑，这里改的上下限不会下发到从机——请到从机上改").arg(strStation), 6000);
         return;
     }
     const auto* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
     if (!pNode) {
-        m_pFooter->showHint(QStringLiteral("找不到节点「%1」，这一项改不了").arg(strNode), 4000);
+        m_pFooter->showHint(tr("找不到节点「%1」，这一项改不了").arg(strNode), 4000);
         return;
     }
     // 20260915 ZJH 上下限存在哪两个键：按算子的 ParamSpec 只认 Judge 档（与判定页同一条解析，见 JudgeMath.h）
     const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
-    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(item.strSource));
+    const LimitKeys keys = limitKeysOf(pNode->strType, vecSpecs, item.strSource, item.strName);   // 20260929 ZJH P5e-4：计算节点的项在规则原文里
     if (!keys.found()) {
-        m_pFooter->showHint(QStringLiteral("「%1」的上下限不是这个算子的判定参数，只能在流程里改").arg(item.strName), 5000);
+        m_pFooter->showHint(tr("「%1」的上下限不是这个算子的判定参数，只能在流程里改").arg(trTool(item.strName)), 5000);
         return;
     }
     LimitEditDialog::Setup setup;
-    setup.strItem = item.strName;
-    setup.strUnit = item.strUnit;
+    setup.strItem = trTool(item.strName);   // 20260930 ZJH P6g：对话框里只上屏（取键用上面的 item 原文）
+    setup.strUnit = trTool(item.strUnit);
     setup.keys = keys;
     setup.dMin = item.dMin;
     setup.dMax = item.dMax;
@@ -1730,6 +1737,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     for (const abi::ParamSpec& spec : vecSpecs) {   // 小数位跟参数规格，写回的数才与参数表显示的一致
         if (spec.strKey == keys.strMinKey || spec.strKey == keys.strMaxKey) { setup.nDecimals = spec.nDecimals; break; }
     }
+    if (keys.isRule()) setup.nDecimals = 4;   // 20260929 ZJH P5e-4：规则的上下限没有规格小数位，取 4 位
     // 20260925 ZJH A7：把这一项最近的实测拷给小窗做试算。series() 的指针**当场拷完就放手**：
     // 下面 exec 是嵌套事件循环，工位还在跑，SpcStore 插入新序列时 QHash 扩容会让它悬空。
     // 键用打包时填的 item.strNode 原值（SPC 就是按它记的），不用上面从 strSource 推出来的那个
@@ -1756,20 +1764,31 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     const bool bMinChanged = !keys.strMinKey.isEmpty() && dlg.minValue() != item.dMin;
     const bool bMaxChanged = !keys.strMaxKey.isEmpty() && dlg.maxValue() != item.dMax;
     if (!bMinChanged && !bMaxChanged) {
-        m_pFooter->showHint(QStringLiteral("「%1」的上下限没有改动").arg(item.strName), 3000);
+        m_pFooter->showHint(tr("「%1」的上下限没有改动").arg(trTool(item.strName)), 3000);
         return;
     }
     QString strErr;
     QStringList lstFixes;
-    if (bMinChanged && !m_solution.setParam(strStation, strNode, keys.strMinKey, dlg.minValue(), m_registry, &strErr, &lstFixes)) {
-        m_pFooter->showHint(QStringLiteral("下限没写进去：%1").arg(strErr), 5000);
+    // 20260929 ZJH P5e-4：落成要写的参数（计算节点的项只写一次 rules）。规则原文**在小窗关了之后重取**：小窗开着时别处可能改过规则
+    QString strRulesNow;
+    if (keys.isRule()) {
+        const vision::StationDef* pDefNow = m_solution.station(strStation);
+        const vision::FlowNode* pNodeNow = pDefNow ? pDefNow->flow.node(strNode) : nullptr;
+        strRulesNow = pNodeNow ? pNodeNow->params.value(QStringLiteral("rules")).toString() : QString();
+    }
+    QVector<QPair<QString, QVariant>> vecWrites;
+    if (!limitWrites(keys, strRulesNow, dlg.minValue(), dlg.maxValue(), bMinChanged, bMaxChanged, &vecWrites, &strErr)) {
+        m_pFooter->showHint(tr("上下限没写进去：%1").arg(strErr), 5000);
         return;
     }
-    if (bMaxChanged && !m_solution.setParam(strStation, strNode, keys.strMaxKey, dlg.maxValue(), m_registry, &strErr, &lstFixes)) {
-        m_pFooter->showHint(QStringLiteral("上限没写进去：%1").arg(strErr), 5000);
-        return;
+    for (const QPair<QString, QVariant>& w : vecWrites) {   // 先下后上，第一个失败就停
+        if (!m_solution.setParam(strStation, strNode, w.first, w.second, m_registry, &strErr, &lstFixes)) {
+            const QString strWhat = keys.isRule() ? tr("上下限") : (w.first == keys.strMinKey ? tr("下限") : tr("上限"));
+            m_pFooter->showHint(tr("%1没写进去：%2").arg(strWhat, strErr), 5000);
+            return;
+        }
     }
-    m_pFooter->showHint(QStringLiteral("「%1」上下限已改为 %2，下一件起生效").arg(item.strName,
+    m_pFooter->showHint(tr("「%1」上下限已改为 %2，下一件起生效").arg(trTool(item.strName),
                         formatRange(keys.strMinKey.isEmpty() ? -1e9 : dlg.minValue(), keys.strMaxKey.isEmpty() ? 1e9 : dlg.maxValue(), item.strUnit)), 4000);
     refreshParams();   // 本窗口的只读参数页签
     emit paramCommitted(strStation, strNode, bMaxChanged ? keys.strMaxKey : keys.strMinKey);
@@ -1831,7 +1850,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     }
 
     if (counters.nTimeouts > nTimeoutsBefore) {
-        m_pFooter->showHint(QStringLiteral("工位 %1 软触发超时（累计 %2）").arg(strStation).arg(counters.nTimeouts), 4000);
+        m_pFooter->showHint(tr("工位 %1 软触发超时（累计 %2）").arg(strStation).arg(counters.nTimeouts), 4000);
     }
 
     m_pRail->setStationState(strStation, counters, latest.bOk);
@@ -1991,7 +2010,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // 20260925 ZJH A8：闲话按工位定（文件回放 / 「相机 —」占位），但**有相机离线时离线优先**——
         // 原先切到相机来源的工位会把 chip 写成「相机 —」，一台正离线的相机就这样从顶栏上消失了
         const QString strIdle = vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera
-                                    ? QStringLiteral("文件回放（不开相机）")
+                                    ? tr("文件回放（不开相机）")
                                     : QString();
         const CameraChip chip = cameraChipOf(m_mapCamOffline, strIdle);
         m_pTopBar->setCameraLink(chip.strText, chip.bOk);
@@ -2109,10 +2128,11 @@ void RunWindow::onToggleRun() {
     if (!bOk) {
         // 20260904 ZJH 失败必须弹框（同装配失败的既有处理）：产线软件里「按了没反应」是最坏的反馈，
         // 操作员会反复按。原因是回调写进 pErr 的那一句；万一回调返回假却没写原因，兜一句通用文案
-        const QString strWhat = bRunning ? QStringLiteral("停止") : QStringLiteral("启动");
+        const QString strWhat = bRunning ? tr("停止") : tr("启动");
         QMessageBox::warning(this, QStringLiteral("Quartz"),
-                             QStringLiteral("工位%1失败：%2").arg(strWhat, strErr.isEmpty() ? QStringLiteral("未知原因") : strErr));
-        QZ_LOGW("RunWindow", QStringLiteral("工位%1失败：%2").arg(strWhat, strErr));
+                             tr("工位%1失败：%2").arg(strWhat, strErr.isEmpty() ? tr("未知原因") : strErr));
+        // 20260930 ZJH P6b：日志不随界面语言变（裁定 P6-g）——动词用中文原词，不用上面界面上的译文
+        QZ_LOGW("RunWindow", QStringLiteral("工位%1失败：%2").arg(bRunning ? QStringLiteral("停止") : QStringLiteral("启动"), strErr));
     } else {
         QZ_LOGI("RunWindow", bRunning ? QStringLiteral("用户停止工位") : QStringLiteral("用户启动工位"));
         // 20260925 ZJH A2 补审计：启停是影响产线的动作，而普通日志不带当前用户、也会轮转掉。
@@ -2146,7 +2166,7 @@ void RunWindow::onToggleRun() {
             const vision::RuntimeStats stats = m_fnStats();
             for (const vision::CameraStats& cam : stats.cameras) {
                 if (cam.strState != QStringLiteral("Offline")) continue;
-                const QString strAlarm = QStringLiteral("相机 %1 离线（监视器未运行）").arg(cam.strName);
+                const QString strAlarm = tr("相机 %1 离线（监视器未运行）").arg(cam.strName);
                 for (const QString& strStation : stats.cameraStations.value(cam.strName))
                     m_pRail->setStationAlarm(strStation, strAlarm);
             }
@@ -2187,7 +2207,7 @@ bool RunWindow::applyViewMode(StepGate::Mode target, QString* pErr) {
             // 20260914 ZJH 退不出预览（相机还不回去 / 产线拉不起来）：**留在预览态**并如实说。
             // 这时候机器是"相机在自由跑、检测是停的"，绝不能让按钮显示成「实时」——那会让操作员
             // 以为产线已经恢复，而实际上一个件都没在检
-            if (pErr) *pErr = QStringLiteral("退出预览失败：%1").arg(strLeave);
+            if (pErr) *pErr = tr("退出预览失败：%1").arg(strLeave);
             return false;
         }
     }
@@ -2195,7 +2215,7 @@ bool RunWindow::applyViewMode(StepGate::Mode target, QString* pErr) {
     if (target == StepGate::Mode::Preview) {
         QString strEnter;
         if (!enterPreview(strCur, &strEnter)) {
-            if (pErr) *pErr = QStringLiteral("进不了预览：%1").arg(strEnter);
+            if (pErr) *pErr = tr("进不了预览：%1").arg(strEnter);
             return false;   // 20260914 ZJH 没进成：模式一个字都不改，留在原来那一态
         }
         m_stepGate.setMode(StepGate::Mode::Preview);
@@ -2238,11 +2258,11 @@ bool RunWindow::enterPreview(const QString& strStation, QString* pErr) {
     if (!m_fnPreview) {
         // 20260914 ZJH 组合根没注入预览能力（headless / 测试 / 将来某个不带相机的宿主）：如实说，不假装。
         // 这条不该在正常的桌面程序里出现——main.cpp 是注入了的
-        if (pErr) *pErr = QStringLiteral("本程序未接入相机预览能力");
+        if (pErr) *pErr = tr("本程序未接入相机预览能力");
         return false;
     }
     if (strStation.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("先选一个工位");
+        if (pErr) *pErr = tr("先选一个工位");
         return false;
     }
     if (!m_fnPreview(strStation, true, pErr)) return false;
@@ -2317,9 +2337,9 @@ void RunWindow::onStepTimeout() {
     // 一动没动，此时说"显示最近一帧"是在向操作员陈述一件没发生的事，他会对着一片黑屏找那"最近一帧"在哪；
     // 说"工位无可显示的帧"才是实情，也顺带把"该去查相机/触发"这条线索给出来
     if (replayStationFromCache(strCur)) {
-        m_pFooter->showHint(QStringLiteral("工位无新帧，显示最近一帧"), 3000);
+        m_pFooter->showHint(tr("工位无新帧，显示最近一帧"), 3000);
     } else {
-        m_pFooter->showHint(QStringLiteral("工位无可显示的帧"), 3000);
+        m_pFooter->showHint(tr("工位无可显示的帧"), 3000);
     }
 }
 
@@ -2370,7 +2390,7 @@ void RunWindow::onGridPageChanged(int nPage, int nPageCount) {
             if (it != m_mapLatest.constEnd()) feedTile(strStation, it.value(), false);
         }
     });
-    if (nPageCount > 1) m_pFooter->showHint(QStringLiteral("工位画面第 %1 / %2 页").arg(nPage + 1).arg(nPageCount), 2000);
+    if (nPageCount > 1) m_pFooter->showHint(tr("工位画面第 %1 / %2 页").arg(nPage + 1).arg(nPageCount), 2000);
 }
 
 void RunWindow::popOutStation(const QString& strStation) {
@@ -2423,7 +2443,7 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
                                       vision::flowDirOf(quartz::foundation::Paths::recipes()), &strErr)) {
             // 20260904 ZJH 存失败不阻止退出（设计 §6.5 明文）：产线软件不能因为一次存盘失败（磁盘满/网络盘断开/
             // 权限问题）就卡在关不掉的窗口上——弹框把原因摆出来，用户自己决定是不是要先处理好磁盘问题再重开
-            QMessageBox::warning(this, QStringLiteral("Quartz"), QStringLiteral("方案保存失败：%1").arg(strErr));
+            QMessageBox::warning(this, QStringLiteral("Quartz"), tr("方案保存失败：%1").arg(strErr));
         } else {
             QZ_LOGI("RunWindow", QStringLiteral("关窗前已保存方案到 %1").arg(strSavePath));
         }

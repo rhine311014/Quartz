@@ -1,5 +1,6 @@
 // 20260923 ZJH 光度立体：见 PhotometricParams.h 头注
 #include "PhotometricParams.h"
+#include <QCoreApplication>   // 20260930 ZJH P6h：报错在产生处译
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QtGlobal>
 
@@ -26,8 +27,8 @@ bool parseAngles(const QString& strCsv, QVector<double>* pOut, QString* pErr, co
         bool bOk = false;
         const double d = strOne.toDouble(&bOk);
         if (!bOk) {
-            if (pErr) *pErr = QStringLiteral("%1 里的「%2」不是一个角度数值")
-                                  .arg(QString::fromUtf8(szWhat), strOne);
+            if (pErr) *pErr = QCoreApplication::translate("PhotometricParams", "%1 里的「%2」不是一个角度数值")
+                                  .arg(QCoreApplication::translate("PhotometricParams", szWhat), strOne);   // 20260930 ZJH P6h：名字在调用处登记
             return false;
         }
         pOut->push_back(d);
@@ -125,17 +126,17 @@ bool PhotometricParams::fromSet(const abi::ParamSet& c, QString* pErr) {
     // 20260923 ZJH **跨键校验放在这里**，不是放在 varMin/varMax——后者只管单个键的范围，
     // 而"图数与角度数要相等"这件事跨三个键，ParamSet::validate 管不到（它只钳单键范围）
     if (m_lstImageKeys.size() < 3) {
-        if (pErr) *pErr = QStringLiteral("光度立体至少要 3 张不同光向的图，现在只列了 %1 个图键")
+        if (pErr) *pErr = QCoreApplication::translate("PhotometricParams", "光度立体至少要 3 张不同光向的图，现在只列了 %1 个图键")
                               .arg(m_lstImageKeys.size());
         return false;
     }
-    if (!parseAngles(m_strSlants, &m_vecSlants, pErr, "天顶角")) return false;
-    if (!parseAngles(m_strTilts, &m_vecTilts, pErr, "方位角")) return false;
+    if (!parseAngles(m_strSlants, &m_vecSlants, pErr, QT_TRANSLATE_NOOP("PhotometricParams", "天顶角"))) return false;
+    if (!parseAngles(m_strTilts, &m_vecTilts, pErr, QT_TRANSLATE_NOOP("PhotometricParams", "方位角"))) return false;
     // 20260923 ZJH 免标定档不看角度，所以个数不匹配也放行——否则用户刚打开这个开关就被一句
     // "角度个数对不上"拦住，而那两个框此刻根本不该管他
     if (!m_bUncalibrated) {
         if (m_vecSlants.size() != m_lstImageKeys.size() || m_vecTilts.size() != m_lstImageKeys.size()) {
-            if (pErr) *pErr = QStringLiteral("图键 %1 个、天顶角 %2 个、方位角 %3 个——三者必须一样多，"
+            if (pErr) *pErr = QCoreApplication::translate("PhotometricParams", "图键 %1 个、天顶角 %2 个、方位角 %3 个——三者必须一样多，"
                                              "而且顺序一一对应")
                                   .arg(m_lstImageKeys.size()).arg(m_vecSlants.size()).arg(m_vecTilts.size());
             return false;

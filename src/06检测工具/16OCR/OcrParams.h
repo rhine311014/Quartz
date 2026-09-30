@@ -52,6 +52,13 @@ public:
     double  charCountMin() const { return m_dCharCountMin; }
     double  charCountMax() const { return m_dCharCountMax; }
     double  confidenceMin() const { return m_dConfidenceMin; }
+    // 20260930 ZJH P8b 字模比对（OCV，设计 2026-09-30-quartz-p8-m6e-design.md 裁定 P8-d / P8-d′ / P8-e）
+    bool    ocvMode() const { return m_bOcvMode; }
+    QString ocvFile() const { return m_strOcvFile; }
+    int     ocvTeachRequest() const { return m_nOcvTeachRequest; }
+    double  ocvAbsThreshold() const { return m_dOcvAbsThreshold; }
+    double  ocvVarThreshold() const { return m_dOcvVarThreshold; }
+    double  ocvDiffMax() const { return m_dOcvDiffMax; }
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");
     OcrRoi  m_roi;
@@ -77,5 +84,12 @@ private:
     // 字体实测最低置信度 0.437748/0.316585，默认 0.5 现场首次配置点阵字体必撞 NG）
     double  m_dCharCountMin = 1.0, m_dCharCountMax = 1e9;
     double  m_dConfidenceMin = 0.3;
+    // 20260930 ZJH P8b：缺省关——老配方逐位不变；成员缺省与 specs() 的缺省一致
+    bool    m_bOcvMode = false;
+    QString m_strOcvFile;
+    int     m_nOcvTeachRequest = 0;
+    double  m_dOcvAbsThreshold = 30.0;
+    double  m_dOcvVarThreshold = 1.0;
+    double  m_dOcvDiffMax = 20.0;
 };
 }

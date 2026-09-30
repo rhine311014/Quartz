@@ -6,6 +6,7 @@
 #include <QMetaType>
 #include <limits>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -34,7 +35,7 @@ abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {
     // 20260923 ZJH 逐个点名缺的那张——现场少接一路对焦位置是常见情形，说清楚是哪一个省一轮排查
     for (const QString& strKey : lstKeys) {
         if (!table.hasImage(strKey)) {
-            ctx.strError = QStringLiteral("没有输入图：%1（景深融合要 %2 层，按「输入图键」里列的顺序）")
+            ctx.strError = QCoreApplication::translate("EdofTool", "没有输入图：%1（景深融合要 %2 层，按「输入图键」里列的顺序）")
                                .arg(strKey).arg(lstKeys.size());
             return abi::ToolStatus::BadInput;
         }
@@ -61,7 +62,7 @@ abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {
             one.GetImageSize(&w, &h);
             if (i == 0) { nW = static_cast<int>(w); nH = static_cast<int>(h); }
             else if (static_cast<int>(w) != nW || static_cast<int>(h) != nH) {
-                ctx.strError = QStringLiteral("第 %1 层「%2」是 %3×%4，与第一层的 %5×%6 不一致；"
+                ctx.strError = QCoreApplication::translate("EdofTool", "第 %1 层「%2」是 %3×%4，与第一层的 %5×%6 不一致；"
                                               "景深融合要求 N 层是同一视野、只改对焦距离")
                                    .arg(i + 1).arg(lstKeys.at(i)).arg(w).arg(h).arg(nW).arg(nH);
                 return abi::ToolStatus::BadInput;
@@ -105,16 +106,16 @@ abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {
         if (isHalconLicenseError(e)) {
             // 20260929 ZJH 讲义精读 P3：按错误码判（同光度立体）：#2006 是「这个算子不在授权里」，其余授权码另说
             ctx.strError = (e.ErrorCode() == kErrNoLicenseForOperator)
-                ? QStringLiteral("景深融合需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1").arg(strMsg)
-                : QStringLiteral("HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2")
+                ? QCoreApplication::translate("EdofTool", "景深融合需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1").arg(strMsg)
+                : QCoreApplication::translate("EdofTool", "HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2")
                       .arg(static_cast<int>(e.ErrorCode())).arg(strMsg);
         } else {
-            ctx.strError = QStringLiteral("景深融合失败：%1").arg(halconErrorText(e));   // 20260929 ZJH 带上出错的算子名
+            ctx.strError = QCoreApplication::translate("EdofTool", "景深融合失败：%1").arg(halconErrorText(e));   // 20260929 ZJH 带上出错的算子名
         }
         return abi::ToolStatus::Failed;
     } catch (...) {
         // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool::run 声明处原话）
-        ctx.strError = QStringLiteral("景深融合失败：未知异常");
+        ctx.strError = QCoreApplication::translate("EdofTool", "景深融合失败：未知异常");
         return abi::ToolStatus::Failed;
     }
 }

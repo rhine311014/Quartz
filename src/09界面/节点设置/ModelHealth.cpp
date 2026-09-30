@@ -3,6 +3,7 @@
 
 #include <QtGlobal>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -32,12 +33,12 @@ double tupleAt(const HalconCpp::HTuple& ht, Hlong i = 0, double dFallback = 0.0)
 ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& roi) {
     ModelHealth out;
     if (!hoImage.IsInitialized()) {
-        out.strVerdict = QStringLiteral("还没有工作图，量不了");
+        out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "还没有工作图，量不了");
         return out;
     }
     const QLatin1String kR1("r1"), kC1("c1"), kR2("r2"), kC2("c2");
     if (!roi.contains(kR1) || !roi.contains(kC1) || !roi.contains(kR2) || !roi.contains(kC2)) {
-        out.strVerdict = QStringLiteral("还没框模型区");
+        out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "还没框模型区");
         return out;
     }
     try {
@@ -45,7 +46,7 @@ ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& r
         if (img.CountChannels() > 1) img = img.Rgb1ToGray();
         const Hlong nW = img.Width().L(), nH = img.Height().L();
         if (nW < 8 || nH < 8) {
-            out.strVerdict = QStringLiteral("图太小，量不了");
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "图太小，量不了");
             return out;
         }
         // 缩图。框的四个数要按同一个比例跟着缩，否则量的就不是用户框的那一块了
@@ -70,7 +71,7 @@ ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& r
         dC1 = qBound(0.0, dC1, dSW - 1.0);
         dC2 = qBound(0.0, dC2, dSW - 1.0);
         if (dR2 - dR1 < 2.0 || dC2 - dC1 < 2.0) {
-            out.strVerdict = QStringLiteral("框太小了，量不出东西");
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框太小了，量不出东西");
             return out;
         }
 
@@ -94,7 +95,7 @@ ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& r
         const HalconCpp::HTuple htAreaIn = regIn.Area();
         const double dAreaIn = tupleAt(htAreaIn, 0, 0.0);
         if (dAreaIn <= 0.0) {
-            out.strVerdict = QStringLiteral("框是空的，量不出东西");
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框是空的，量不出东西");
             return out;
         }
         const HalconCpp::HTuple htEdgeArea = imgAmpIn.Threshold(kEdgeThreshold, 255.0).Area();
@@ -117,33 +118,33 @@ ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& r
             // 20260919 ZJH 这一条专照 09-17 那个坑：点阵纹理件框进去训出 549243 个模型点，
             // 训练"成功"了、跑起来又慢又不准。它不是"建不出来"，而是"建出来的是一堆纹理"
             out.bWarn = true;
-            out.strVerdict = QStringLiteral("框里 %1% 的像素都是边缘——多半框进了纹理或噪点。"
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框里 %1% 的像素都是边缘——多半框进了纹理或噪点。"
                                             "这样训出来的模型点会非常多、找得慢还不准，"
                                             "换一块轮廓干净的地方，或在专家档把「纹理模板」打开")
                                  .arg(qRound(out.dEdgeRatio * 100.0));
         } else if (out.dEdgeRatio < kEdgeRatioLow && out.dContrast < kContrastLow) {
             out.bWarn = true;
-            out.strVerdict = QStringLiteral("这块既没什么边缘（%1%），跟周围也几乎一样亮（差 %2 灰阶）——"
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "这块既没什么边缘（%1%），跟周围也几乎一样亮（差 %2 灰阶）——"
                                             "做不出稳的模型。换一块有明显轮廓的地方，或者调光")
                                  .arg(qRound(out.dEdgeRatio * 100.0)).arg(qRound(out.dContrast));
         } else if (out.dEdgeRatio < kEdgeRatioLow) {
             out.bWarn = true;
-            out.strVerdict = QStringLiteral("框里边缘太少（%1%）：形状匹配匹的是轮廓，"
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框里边缘太少（%1%）：形状匹配匹的是轮廓，"
                                             "把要找的那个特征的轮廓边框进来")
                                  .arg(qRound(out.dEdgeRatio * 100.0));
         } else if (out.dContrast < kContrastLow) {
             // 20260919 ZJH 有边缘但与背景不分：能建出模型，但整幅找的时候容易在别处误匹。提醒不拦
-            out.strVerdict = QStringLiteral("边缘够（%1%），但这块跟周围只差 %2 灰阶——"
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "边缘够（%1%），但这块跟周围只差 %2 灰阶——"
                                             "模型能建，整幅找时容易匹到别处，建议缩一下搜索范围")
                                  .arg(qRound(out.dEdgeRatio * 100.0)).arg(qRound(out.dContrast));
         } else {
-            out.strVerdict = QStringLiteral("这块可以：边缘 %1%、与周围差 %2 灰阶")
+            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "这块可以：边缘 %1%、与周围差 %2 灰阶")
                                  .arg(qRound(out.dEdgeRatio * 100.0)).arg(qRound(out.dContrast));
         }
         return out;
     } catch (HalconCpp::HException& e) {
         out.bValid = false;
-        out.strVerdict = QStringLiteral("量不了：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "量不了：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return out;
     }
 }

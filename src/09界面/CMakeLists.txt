@@ -1,6 +1,14 @@
 # 20260903 ZJH 界面静态库（spec §12：07 到 09 都进 quartz_ui）；07适配层 是内核到界面的唯一通道，只依赖 QtCore 与 vision
 set(QZ_ADAPTER_DIR "${CMAKE_SOURCE_DIR}/src/07适配层")
 add_library(quartz_ui STATIC
+    # 20260929 ZJH M9 C4b：设备窗口的两块纯逻辑（参数表模型、工位绑定模型），见 TestDeviceModels.cpp
+    设备页/DeviceFeatureModel.h
+    设备页/DeviceFeatureModel.cpp
+    设备页/StationBindingModel.h
+    设备页/StationBindingModel.cpp
+    # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
+    设备页/DeviceWindow.h
+    设备页/DeviceWindow.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
@@ -45,6 +53,9 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
+    # 20260929 ZJH P6a：界面语言（装译文、认得的语言；切换重启生效——见 TestI18n.cpp）
+    ${QZ_ADAPTER_DIR}/I18n.h
+    ${QZ_ADAPTER_DIR}/I18n.cpp
     # 20260909 ZJH U1-d Task 5：本地试跑之后提示区那句话（整条写 OK/NG、「运行到此」只报事实）。原本是
     # FlowEditController.cpp 匿名命名空间里的文件静态函数，节点设置窗口要报同一件事、简报要求"与编辑器同口径"，
     # 靠复制维持同口径迟早分叉成两句话，故整段搬到这里由两个窗口共用（只依赖 QtCore + vision，无部件）
@@ -344,6 +355,12 @@ add_library(quartz_ui STATIC
     节点设置/OutputPage.cpp
     # 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：纯逻辑层（哪个枚举是形状、哪些 Roi 行可见——见 TestRegionRows.cpp）
     # 与页面本身。形状枚举不按键名猜，按"被 Roi 行依赖"认，沿用斑点/浓淡已有的 shape 枚举 + 每形状一个 Roi 参数的做法
+    # 20260929 ZJH P5e-2（表达式判定）：计算节点「规则」页的纯逻辑（JSON ↔ 行、逐行检查、插入引用、试算栏、按名改限——见 TestCalcRulesTable.cpp）
+    节点设置/CalcRulesTable.h
+    节点设置/CalcRulesTable.cpp
+    # 20260929 ZJH P5e-3：「规则」页本身（表格 + 表达式编辑行 + 插入字段 + 原文；逻辑都在 CalcRulesTable）
+    节点设置/RulesPage.h
+    节点设置/RulesPage.cpp
     节点设置/RegionRows.h
     节点设置/RegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线的纯逻辑层
@@ -438,8 +455,9 @@ add_library(quartz_ui STATIC
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_SOURCE_DIR}/src/08权限)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets)
+# 20260929 ZJH P5e-2：规则页要调计算规则的解析。20260930 ZJH 合 main：CalcRules 搬进 abi（quartz_abi.dll），经 quartz_vision 的 PUBLIC 链接拿到

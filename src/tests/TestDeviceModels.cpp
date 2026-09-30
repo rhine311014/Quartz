@@ -1,0 +1,286 @@
+// 20260929 ZJH M9 C4b（设备窗口的两块纯逻辑，先红后绿）：参数表模型、工位绑定模型；另验结构 / 触发参数判断（挪到相机模块后）
+#include "CameraSpec.h"
+#include "DeviceFeatureModel.h"
+#include "StationBindingModel.h"
+#include <doctest/doctest.h>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
+
+using namespace quartz::vision;
+using namespace quartz::ui;
+
+namespace {
+StationDef stationOf(const QString& strName, const QString& strCamera, TriggerMode mode) {
+    StationDef def;
+    QString strErr;
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({"name": "x", "cameras": ["c"], "trigger": {"mode": "Continuous"},
+        "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}})").object(), &strErr));
+    def.strName = strName;
+    def.lstCameras = QStringList{strCamera};
+    def.trigger = mode;
+    return def;
+}
+StationDef fileStationOf(const QString& strName) {
+    StationDef def;
+    QString strErr;
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({"name": "x", "cameras": ["Sim1"], "trigger": {"mode": "Continuous"},
+        "flow": {"nodes": [{"name": "图像源", "type": "ImageSource", "params": {"source": "file", "imageFile": "a.png"}}], "edges": []}})").object(), &strErr));
+    def.strName = strName;
+    return def;
+}
+FeatureInfo intInfo(double dMin, double dMax, double dInc, const QString& strValue) {
+    FeatureInfo fi;
+    fi.strType = QStringLiteral("int");
+    fi.bHasRange = true;
+    fi.dMin = dMin; fi.dMax = dMax; fi.dInc = dInc;
+    fi.strValue = strValue;
+    fi.strAccess = QStringLiteral("rw");
+    return fi;
+}
+}
+
+TEST_CASE("M9 C4b 参数分类挪到相机模块：结构参数与触发参数") {
+    CHECK(isStructuralFeature(QStringLiteral("PixelFormat")));
+    CHECK(isStructuralFeature(QStringLiteral("OffsetY")));
+    CHECK_FALSE(isStructuralFeature(QStringLiteral("ExposureTime")));
+    CHECK(isTriggerFeature(QStringLiteral("TriggerDelay")));
+    CHECK_FALSE(isTriggerFeature(QStringLiteral("Gain")));
+}
+
+TEST_CASE("M9 C4b 参数清单：曝光打头、有像素格式与宽高偏移、不列触发参数、名字不重复") {
+    const QVector<DeviceFeatureItem> vec = deviceFeatureCatalog();
+    REQUIRE_FALSE(vec.isEmpty());
+    CHECK(vec.front().strKey == QStringLiteral("ExposureTime"));
+    QSet<QString> setKeys;
+    for (const DeviceFeatureItem& it : vec) {
+        CHECK_FALSE(it.strLabel.isEmpty());
+        CHECK_FALSE(isTriggerFeature(it.strKey));
+        setKeys.insert(it.strKey);
+    }
+    CHECK(setKeys.size() == vec.size());
+    for (const char* sz : {"PixelFormat", "Width", "Height", "OffsetX", "OffsetY", "Gain"}) CHECK(setKeys.contains(QString::fromLatin1(sz)));
+}
+
+TEST_CASE("M9 C4b 改动分组：即时参数与结构参数分开；与方案值、相机当前值都相同的不进（数按数比）") {
+    QVector<DeviceFeatureRow> rows(3);
+    rows[0].strKey = QStringLiteral("ExposureTime"); rows[0].strPlanValue = QStringLiteral("8000");
+    rows[0].bHasInfo = true; rows[0].info.strValue = QStringLiteral("8000");
+    rows[1].strKey = QStringLiteral("Width"); rows[1].strPlanValue = QStringLiteral("4024"); rows[1].bStructural = true;
+    rows[1].bHasInfo = true; rows[1].info.strValue = QStringLiteral("4024");
+    rows[2].strKey = QStringLiteral("Gain"); rows[2].strPlanValue = QStringLiteral("2");
+    rows[2].bHasInfo = true; rows[2].info.strValue = QStringLiteral("2");
+    QMap<QString, QString> mapEdited;
+    mapEdited.insert(QStringLiteral("ExposureTime"), QStringLiteral("12000"));
+    mapEdited.insert(QStringLiteral("Width"), QStringLiteral("2048"));
+    mapEdited.insert(QStringLiteral("Gain"), QStringLiteral("2.0"));      // 与 "2" 是同一个数：没改
+    const FeatureEdits ed = splitEdits(rows, mapEdited);
+    REQUIRE(ed.vecLive.size() == 1);
+    CHECK(ed.vecLive[0].first == QStringLiteral("ExposureTime"));
+    CHECK(ed.vecLive[0].second == QStringLiteral("12000"));
+    REQUIRE(ed.vecStructural.size() == 1);
+    CHECK(ed.vecStructural[0].first == QStringLiteral("Width"));
+    rows[2].info.strValue = QStringLiteral("5");                           // 相机当前值与方案不一致：填回方案值也算改（要把相机拉回来）
+    const FeatureEdits ed2 = splitEdits(rows, mapEdited);
+    CHECK(ed2.vecLive.size() == 2);
+}
+
+TEST_CASE("M9 C4b 输入吸附：整数钳范围并按步长取整、浮点钳范围、枚举必须是其中一项、布尔规范化、非数拒绝") {
+    QString strV = QStringLiteral("100"), strNote;
+    REQUIRE(snapToInfo(intInfo(16, 4096, 16, QStringLiteral("64")), &strV, &strNote));
+    CHECK(strV == QStringLiteral("96"));                                  // 16 + round((100-16)/16)×16
+    CHECK_FALSE(strNote.isEmpty());
+    strV = QStringLiteral("5000"); strNote.clear();
+    REQUIRE(snapToInfo(intInfo(16, 4096, 16, QStringLiteral("64")), &strV, &strNote));
+    CHECK(strV == QStringLiteral("4096"));
+    strV = QStringLiteral("64"); strNote.clear();
+    REQUIRE(snapToInfo(intInfo(16, 4096, 16, QStringLiteral("64")), &strV, &strNote));
+    CHECK(strV == QStringLiteral("64"));
+    CHECK(strNote.isEmpty());                                             // 本来就合法：不说话
+    FeatureInfo fl;
+    fl.strType = QStringLiteral("float"); fl.bHasRange = true; fl.dMin = 20.0; fl.dMax = 1000000.0;
+    strV = QStringLiteral("5"); strNote.clear();
+    REQUIRE(snapToInfo(fl, &strV, &strNote));
+    CHECK(strV.toDouble() == doctest::Approx(20.0));
+    strV = QStringLiteral("abc");
+    CHECK_FALSE(snapToInfo(fl, &strV, &strNote));
+    FeatureInfo en;
+    en.strType = QStringLiteral("enum"); en.lstEntries = QStringList{QStringLiteral("Mono8"), QStringLiteral("Mono12")};
+    strV = QStringLiteral("Mono12");
+    CHECK(snapToInfo(en, &strV, &strNote));
+    strV = QStringLiteral("Mono10");
+    CHECK_FALSE(snapToInfo(en, &strV, &strNote));
+    CHECK(strNote.contains(QStringLiteral("Mono8")));                     // 说清能选哪些
+    FeatureInfo bo;
+    bo.strType = QStringLiteral("bool");
+    strV = QStringLiteral("1");
+    REQUIRE(snapToInfo(bo, &strV, &strNote));
+    CHECK(strV == QStringLiteral("true"));
+}
+
+TEST_CASE("M9 C4b 绑定表取行：第一台相机、触发、相机的触发线（缺省 Line0）、文件来源与从机标记") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("绑定"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    cam.insert(QStringLiteral("triggerLine"), QStringLiteral("Line2"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Hardware));
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位2")));
+    StationDef remote = stationOf(QStringLiteral("工位3"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);
+    const QVector<StationBindingRow> rows = bindingRowsOf(solution);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].strCamera == QStringLiteral("Cam1"));
+    CHECK(rows[0].mode == TriggerMode::Hardware);
+    CHECK(rows[0].strTriggerLine == QStringLiteral("Line2"));
+    CHECK_FALSE(rows[0].bFileSource);
+    CHECK(rows[1].bFileSource);
+    CHECK(rows[1].strTriggerLine == QStringLiteral("Line0"));             // Sim1 不在 cameras 段：缺省 Line0
+    CHECK(rows[2].bRemote);
+}
+
+TEST_CASE("M9 C4b 绑定表应用：改相机 / 触发 / 触发线写进方案并计数；预检不过不动真方案；从机行跳过") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("绑定"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.cameras.insert(QStringLiteral("Cam2"), cam);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位2")));
+    StationDef remote = stationOf(QStringLiteral("从机工位"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);
+    solution.clearDirty();
+    QVector<StationBindingRow> rows = bindingRowsOf(solution);
+    REQUIRE(rows.size() == 3);
+    rows[2].mode = TriggerMode::Continuous;                                // 从机行：改了也不写（本机不装配它）
+    rows[2].strCamera = QStringLiteral("Cam1");
+    rows[0].strCamera = QStringLiteral("Cam2");
+    rows[0].mode = TriggerMode::Hardware;
+    rows[0].strTriggerLine = QStringLiteral("Line1");
+    rows[0].strActivation = QStringLiteral("FallingEdge");
+    int nChanged = 0;
+    const QString strProblem = applyBindingRows(&solution, rows, &nChanged);
+    CHECK_MESSAGE(strProblem.isEmpty(), strProblem.toStdString());
+    CHECK(nChanged == 3);                                                  // 相机、触发、触发线各一项
+    CHECK(solution.isDirty());
+    const StationDef* pDef = solution.station(QStringLiteral("工位1"));
+    REQUIRE(pDef != nullptr);
+    CHECK(pDef->lstCameras == QStringList{QStringLiteral("Cam2")});
+    CHECK(pDef->trigger == TriggerMode::Hardware);
+    CHECK(pDef->strTriggerActivation == QStringLiteral("FallingEdge"));
+    CHECK(solution.cameras.value(QStringLiteral("Cam2")).toObject().value(QStringLiteral("triggerLine")).toString() == QStringLiteral("Line1"));
+    CHECK(solution.station(QStringLiteral("从机工位"))->trigger == TriggerMode::Software);          // 从机行没动
+    CHECK(solution.station(QStringLiteral("从机工位"))->lstCameras == QStringList{QStringLiteral("Cam9")});
+    // 预检不过：文件来源工位改硬触发——真方案一点不动
+    solution.clearDirty();
+    QVector<StationBindingRow> bad = bindingRowsOf(solution);
+    bad[1].mode = TriggerMode::Hardware;
+    nChanged = -1;
+    CHECK_FALSE(applyBindingRows(&solution, bad, &nChanged).isEmpty());
+    CHECK(nChanged == 0);
+    CHECK_FALSE(solution.isDirty());
+    CHECK(solution.station(QStringLiteral("工位2"))->trigger == TriggerMode::Continuous);
+    // 什么都没改：0 项、不置脏
+    CHECK(applyBindingRows(&solution, bindingRowsOf(solution), &nChanged).isEmpty());
+    CHECK(nChanged == 0);
+    CHECK_FALSE(solution.isDirty());
+}
+
+TEST_CASE("M9 C4b 设备窗口列哪些相机：cameras 段全部（没工位用的也列）+ 本机相机来源工位引用的；文件来源、从机工位引用的不列") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("列相机"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.cameras.insert(QStringLiteral("Spare"), cam);                                                    // 刚加入方案、还没绑工位
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    solution.stations.push_back(stationOf(QStringLiteral("工位2"), QStringLiteral("Implicit"), TriggerMode::Software));   // 没写进 cameras 段：装配按缺省模拟相机建
+    solution.stations.push_back(stationOf(QStringLiteral("工位2b"), QStringLiteral("Implicit"), TriggerMode::Software));  // 两个工位共用：只列一次
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位3")));                                      // 引用 Sim1，但文件来源不开相机
+    StationDef remote = stationOf(QStringLiteral("从机工位"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);
+    const QStringList lst = deviceCameraNames(solution);
+    CHECK(lst.contains(QStringLiteral("Cam1")));
+    CHECK(lst.contains(QStringLiteral("Spare")));
+    CHECK(lst.contains(QStringLiteral("Implicit")));
+    CHECK_FALSE(lst.contains(QStringLiteral("Sim1")));
+    CHECK_FALSE(lst.contains(QStringLiteral("Cam9")));
+    CHECK(lst.size() == 3);
+}
+
+TEST_CASE("M9 C6d 绑定表带 IO 触发与结果输出：取行、应用写进方案并计数；指到方案里没有的 IO 设备预检不过；单字段不合法在预检就拒、真方案一点不动；采集步数只读") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("绑定 IO"));
+    QJsonObject dev;
+    dev.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    dev.insert(QStringLiteral("device"), QStringLiteral("sim"));
+    QJsonObject devices;
+    devices.insert(QStringLiteral("IO1"), dev);
+    solution.io.insert(QStringLiteral("devices"), devices);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Software));
+    StationDef cap = stationOf(QStringLiteral("工位2"), QStringLiteral("Cam2"), TriggerMode::Software);
+    cap.vecCaptureSteps.resize(3);
+    solution.stations.push_back(cap);
+    solution.clearDirty();
+    QVector<StationBindingRow> rows = bindingRowsOf(solution);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strIoDevice.isEmpty());
+    CHECK(rows[0].strOutputDevice.isEmpty());
+    CHECK(rows[0].nOkLine == -1);
+    CHECK(rows[0].nCaptureSteps == 0);
+    CHECK(rows[1].nCaptureSteps == 3);
+    rows[0].mode = TriggerMode::Io;
+    rows[0].strIoDevice = QStringLiteral("IO1");
+    rows[0].nIoLine = 2;
+    rows[0].strIoEdge = QStringLiteral("FallingEdge");
+    rows[0].strOutputDevice = QStringLiteral("IO1");
+    rows[0].nOkLine = 0;
+    rows[0].nNgLine = 1;
+    rows[0].nPulseMs = 30;
+    int nChanged = 0;
+    const QString strProblem = applyBindingRows(&solution, rows, &nChanged);
+    CHECK_MESSAGE(strProblem.isEmpty(), strProblem.toStdString());
+    CHECK(nChanged == 3);                                                  // 触发模式、IO 触发、结果输出各一项
+    CHECK(solution.isDirty());
+    const StationDef* pDef = solution.station(QStringLiteral("工位1"));
+    REQUIRE(pDef != nullptr);
+    CHECK(pDef->trigger == TriggerMode::Io);
+    CHECK(pDef->strIoDevice == QStringLiteral("IO1"));
+    CHECK(pDef->nIoLine == 2);
+    CHECK(pDef->strIoEdge == QStringLiteral("FallingEdge"));
+    CHECK(pDef->strOutputDevice == QStringLiteral("IO1"));
+    CHECK(pDef->nOkLine == 0);
+    CHECK(pDef->nNgLine == 1);
+    CHECK(pDef->nOutputPulseMs == 30);
+    const QVector<StationBindingRow> back = bindingRowsOf(solution);       // 取回来的行带着刚写进去的值
+    REQUIRE(back.size() == 2);
+    CHECK(back[0].strIoDevice == QStringLiteral("IO1"));
+    CHECK(back[0].nIoLine == 2);
+    CHECK(back[0].strIoEdge == QStringLiteral("FallingEdge"));
+    CHECK(back[0].strOutputDevice == QStringLiteral("IO1"));
+    CHECK(back[0].nOkLine == 0);
+    CHECK(back[0].nNgLine == 1);
+    CHECK(back[0].nPulseMs == 30);
+    // 指到方案里没有的 IO 设备：预检不过，真方案不动
+    solution.clearDirty();
+    QVector<StationBindingRow> bad = bindingRowsOf(solution);
+    REQUIRE(bad.size() == 2);
+    bad[0].strIoDevice = QStringLiteral("IO9");
+    nChanged = -1;
+    CHECK(applyBindingRows(&solution, bad, &nChanged).contains(QStringLiteral("IO9")));
+    CHECK(nChanged == 0);
+    CHECK_FALSE(solution.isDirty());
+    // 单字段不合法（脉冲 0 ms）：预检就拒——不能等写回接口拒掉时，前面几项已经写进真方案了
+    QVector<StationBindingRow> bad2 = bindingRowsOf(solution);
+    REQUIRE(bad2.size() == 2);
+    bad2[0].nIoLine = 5;                                                   // 这一项本来写得进去
+    bad2[0].nPulseMs = 0;                                                  // 这一项写不进去
+    CHECK_FALSE(applyBindingRows(&solution, bad2, &nChanged).isEmpty());
+    CHECK_FALSE(solution.isDirty());
+    CHECK(solution.station(QStringLiteral("工位1"))->nIoLine == 2);
+    // 什么都没改：0 项、不置脏
+    CHECK(applyBindingRows(&solution, bindingRowsOf(solution), &nChanged).isEmpty());
+    CHECK(nChanged == 0);
+    CHECK_FALSE(solution.isDirty());
+}

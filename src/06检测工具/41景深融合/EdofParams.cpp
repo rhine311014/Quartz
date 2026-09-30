@@ -2,6 +2,7 @@
 #include "EdofParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QtGlobal>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -86,14 +87,14 @@ bool EdofParams::fromSet(const abi::ParamSet& c, QString* pErr) {
     m_lstImageKeys = splitList(m_strImageFrom);
     // 20260923 ZJH 跨键校验放这里（ParamSet::validate 只钳单键范围，管不到"列了几个键"）
     if (m_lstImageKeys.size() < 2) {
-        if (pErr) *pErr = QStringLiteral("景深融合至少要 2 个对焦层，现在只列了 %1 个图键")
+        if (pErr) *pErr = QCoreApplication::translate("EdofParams", "景深融合至少要 2 个对焦层，现在只列了 %1 个图键")
                               .arg(m_lstImageKeys.size());
         return false;
     }
     // 20260923 ZJH 层数上限：深度图是 byte，像素值就是层号，**超过 255 会被截断**（文档明写）。
     // 在这里拦住比让用户拿到一张悄悄截断的深度图好——后者看起来完全正常
     if (m_lstImageKeys.size() > 255) {
-        if (pErr) *pErr = QStringLiteral("对焦层最多 255 个（深度图是 byte，像素值就是层号，再多会被截断），"
+        if (pErr) *pErr = QCoreApplication::translate("EdofParams", "对焦层最多 255 个（深度图是 byte，像素值就是层号，再多会被截断），"
                                          "现在列了 %1 个").arg(m_lstImageKeys.size());
         return false;
     }

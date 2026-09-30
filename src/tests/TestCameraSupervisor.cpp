@@ -276,3 +276,42 @@ TEST_CASE("整链集成：Fake 相机 Disconnect 被监视器判掉线，Reconne
     CHECK(vecStates.front() == CameraLink::Reconnecting);
     CHECK(vecStates.back() == CameraLink::Connected);
 }
+
+// 20260929 ZJH M9 C5：变异「最近出帧不走接口」活下来照出的缺口——上面那条靠 Disconnect 让连接状态转假，整链上从没考过
+// 「连着但不出帧」的静默判据（装配层把相机的最近出帧时刻接给监视器的那根线）。直接对插件写 TriggerMode=On：假相机仍连着、
+// 定时器停产帧；连续工位的静默上限 max(3 帧周期, 3 s) = 3 s，过了该判掉线并重启，重启按工位把触发改回连续、帧恢复
+TEST_CASE("整链集成：连着但不出帧超过静默上限被判掉线，重启后帧恢复") {
+    REQUIRE(HalconEngine::init(nullptr));
+    CameraPluginHost camHost;
+    REQUIRE(camHost.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")) >= 1);
+    REQUIRE(camHost.brands().contains(QStringLiteral("Fake")));
+    SolutionAssembler assembler(templateRegistry(), &camHost);
+    Solution solution = Solution::makeEmpty(QStringLiteral("静默判据集成方案"));
+    QJsonObject featJson;
+    featJson.insert(QStringLiteral("AcquisitionFrameRate"), 30);
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    camJson.insert(QStringLiteral("features"), featJson);
+    solution.cameras.insert(QStringLiteral("Cam1"), camJson);
+    solution.stations.push_back(makeStation(QStringLiteral("工位1"), QStringLiteral("Cam1")));
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    REQUIRE(assembler.startAll(&strErr));
+    REQUIRE(waitUntilTrue([&] {
+        const RuntimeStats st = assembler.collectStats();
+        return !st.cameras.isEmpty() && st.cameras[0].nFrames >= 3;
+    }, 3000));
+    PluginCamera* pPlugin = dynamic_cast<PluginCamera*>(assembler.camera(QStringLiteral("Cam1")));
+    REQUIRE(pPlugin != nullptr);
+    REQUIRE(pPlugin->setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));   // 连着、不出帧
+    CHECK(pPlugin->isConnected());
+    // 静默 3 s + 巡检 500 ms 判掉线；首次退避 1 s + 重启；12 s 上限留余量
+    REQUIRE(waitUntilTrue([&] {
+        const RuntimeStats st = assembler.collectStats();
+        return !st.cameras.isEmpty() && st.cameras[0].nReconnects >= 1 && st.cameras[0].strState == QStringLiteral("Connected");
+    }, 12000));
+    const quint64 nAt = assembler.collectStats().cameras[0].nFrames;
+    CHECK(waitUntilTrue([&] { return assembler.collectStats().cameras[0].nFrames >= nAt + 3; }, 3000));   // 重启按工位把触发改回连续
+    assembler.stopAll();
+}

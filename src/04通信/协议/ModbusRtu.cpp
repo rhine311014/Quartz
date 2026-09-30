@@ -2,6 +2,7 @@
 #include "ModbusRtu.h"
 #include "AsciiTemplate.h"   // 20260913 ZJH 复用 crc16ModbusOf：同一个算法绝不写第二遍
 #include "ModbusTcp.h"       // 20260913 ZJH 复用 exceptionText：异常码含义两边一模一样
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -53,7 +54,7 @@ QByteArray ModbusRtu::withCrc(const QByteArray& body) {
 
 bool ModbusRtu::stripCrc(const QByteArray& frame, QByteArray* pBody, QString* pErr) {
     if (frame.size() < kCrcSize + 2) {
-        if (pErr) *pErr = QStringLiteral("Modbus RTU 帧过短：%1 字节").arg(frame.size());
+        if (pErr) *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 帧过短：%1 字节").arg(frame.size());
         return false;
     }
     const QByteArray body = frame.left(frame.size() - kCrcSize);
@@ -64,8 +65,9 @@ bool ModbusRtu::stripCrc(const QByteArray& frame, QByteArray* pBody, QString* pE
         // 20260913 ZJH 两个值都给出来：只说「CRC 错」没法判断是线路噪声还是字节序写反了。
         // 若两值恰好是彼此的字节交换，那就是把低字节在前写成了高字节在前——一眼可辨
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 校验错：收到 0x%1，算出 0x%2")
-                        .arg(nGot, 4, 16, QLatin1Char('0')).arg(nWant, 4, 16, QLatin1Char('0')).toUpper();
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 校验错：收到 0x%1，算出 0x%2")
+                        .arg(QString::number(nGot, 16).toUpper().rightJustified(4, QLatin1Char('0')),
+                             QString::number(nWant, 16).toUpper().rightJustified(4, QLatin1Char('0')));   // 20260930 ZJH P6h：只大写十六进制数（同上）
         }
         return false;
     }
@@ -106,7 +108,7 @@ bool ModbusRtu::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
     QByteArray body;
     if (!stripCrc(frame, &body, pErr)) return false;
     if (body.size() < 2) {
-        if (pErr) *pErr = QStringLiteral("Modbus RTU 应答过短");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 应答过短");
         return false;
     }
 
@@ -115,7 +117,7 @@ bool ModbusRtu::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
         // 20260913 ZJH 一条 RS-485 上挂多台从站，从站地址不符意味着**收到了别人的应答**。
         // 这在半双工总线上是真会发生的（时序错开），必须拒绝而不是当成自己的数据用
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 应答来自从站 %1，本通道问的是 %2").arg(nSlave).arg(m_nSlaveId);
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 应答来自从站 %1，本通道问的是 %2").arg(nSlave).arg(m_nSlaveId);
         }
         return false;
     }
@@ -124,17 +126,17 @@ bool ModbusRtu::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
     if (nFc & kExceptionBit) {
         const quint8 nEx = body.size() >= 3 ? static_cast<quint8>(body[2]) : 0;
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 异常应答：功能码 0x%1，异常码 %2（%3）")
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 异常应答：功能码 0x%1，异常码 %2（%3）")
                         .arg(nFc, 2, 16, QLatin1Char('0')).arg(nEx).arg(ModbusTcp::exceptionText(nEx));
         }
         return false;
     }
     if (nFc != kFcReadHolding) {
-        if (pErr) *pErr = QStringLiteral("Modbus RTU 应答功能码 0x%1，期望 0x03").arg(nFc, 2, 16, QLatin1Char('0'));
+        if (pErr) *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 应答功能码 0x%1，期望 0x03").arg(nFc, 2, 16, QLatin1Char('0'));
         return false;
     }
     if (body.size() < 3) {
-        if (pErr) *pErr = QStringLiteral("Modbus RTU 读应答缺字节数字段");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 读应答缺字节数字段");
         return false;
     }
 
@@ -143,13 +145,13 @@ bool ModbusRtu::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
     // 短一截的数组继续算，错得毫无痕迹
     if (nByteCount != nCount * 2) {
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 读应答字节数 %1，按 %2 个字应为 %3")
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 读应答字节数 %1，按 %2 个字应为 %3")
                         .arg(nByteCount).arg(nCount).arg(nCount * 2);
         }
         return false;
     }
     if (body.size() < 3 + nByteCount) {
-        if (pErr) *pErr = QStringLiteral("Modbus RTU 读应答数据段不完整");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 读应答数据段不完整");
         return false;
     }
 
@@ -186,13 +188,13 @@ bool ModbusRtu::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     QByteArray body;
     if (!stripCrc(frame, &body, pErr)) return false;
     if (body.size() < 2) {
-        if (pErr) *pErr = QStringLiteral("Modbus RTU 应答过短");
+        if (pErr) *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 应答过短");
         return false;
     }
     const quint8 nSlave = static_cast<quint8>(body[0]);
     if (nSlave != m_nSlaveId) {
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 应答来自从站 %1，本通道问的是 %2").arg(nSlave).arg(m_nSlaveId);
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 应答来自从站 %1，本通道问的是 %2").arg(nSlave).arg(m_nSlaveId);
         }
         return false;
     }
@@ -200,14 +202,14 @@ bool ModbusRtu::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     if (nFc & kExceptionBit) {
         const quint8 nEx = body.size() >= 3 ? static_cast<quint8>(body[2]) : 0;
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 异常应答：功能码 0x%1，异常码 %2（%3）")
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 异常应答：功能码 0x%1，异常码 %2（%3）")
                         .arg(nFc, 2, 16, QLatin1Char('0')).arg(nEx).arg(ModbusTcp::exceptionText(nEx));
         }
         return false;
     }
     if (nFc != kFcWriteSingle && nFc != kFcWriteMultiple) {
         if (pErr) {
-            *pErr = QStringLiteral("Modbus RTU 写应答功能码 0x%1，期望 0x06 或 0x10").arg(nFc, 2, 16, QLatin1Char('0'));
+            *pErr = QCoreApplication::translate("ModbusRtu", "Modbus RTU 写应答功能码 0x%1，期望 0x06 或 0x10").arg(nFc, 2, 16, QLatin1Char('0'));
         }
         return false;
     }

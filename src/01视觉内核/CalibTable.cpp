@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 using namespace HalconCpp;
 
@@ -290,7 +291,7 @@ void CalibTable::clear() {
 bool CalibTable::setScale(double dMmPerPixel, QString* pErr) {
     // 20260913 ZJH 比例必须是有限正数：0 会让所有读数变成 0（看着像「量到了就是零」），负数没有物理意义
     if (!std::isfinite(dMmPerPixel) || dMmPerPixel <= 0.0) {
-        if (pErr) *pErr = QStringLiteral("比例标定：mm/px 必须是有限正数，收到 %1").arg(dMmPerPixel);
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "比例标定：mm/px 必须是有限正数，收到 %1").arg(dMmPerPixel);
         return false;
     }
     const CalibTable backup = *this;              // 20260913 ZJH 失败不留半套模型：先备份，装不成就整体回滚
@@ -306,15 +307,15 @@ bool CalibTable::setNPoint(const QVector<CalibPointPair>& vecPoints, bool bProje
     // 现场实际应给更多点（九点标定就是 9 个）——多出来的点让最小二乘有意义，也才有残差可看
     const int nMin = bProjective ? 4 : 3;
     if (vecPoints.size() < nMin) {
-        if (pErr) *pErr = QStringLiteral("%1点标定至少要 %2 个点，收到 %3 个")
-                              .arg(bProjective ? QStringLiteral("投影") : QStringLiteral("仿射"))
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "%1点标定至少要 %2 个点，收到 %3 个")
+                              .arg(bProjective ? QCoreApplication::translate("CalibTable", "投影") : QCoreApplication::translate("CalibTable", "仿射"))
                               .arg(nMin).arg(vecPoints.size());
         return false;
     }
     for (int i = 0; i < vecPoints.size(); ++i) {
         const CalibPointPair& p = vecPoints[i];
         if (!std::isfinite(p.dRow) || !std::isfinite(p.dCol) || !std::isfinite(p.dXMm) || !std::isfinite(p.dYMm)) {
-            if (pErr) *pErr = QStringLiteral("N 点标定：第 %1 个点含非有限数").arg(i + 1);
+            if (pErr) *pErr = QCoreApplication::translate("CalibTable", "N 点标定：第 %1 个点含非有限数").arg(i + 1);
             return false;
         }
     }
@@ -332,7 +333,7 @@ bool CalibTable::setNPoint(const QVector<CalibPointPair>& vecPoints, bool bProje
 
 bool CalibTable::setPlate(const CalibPlateData& plate, QString* pErr) {
     if (!calibCameraTypeValid(plate.strCameraType)) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：未知镜头型号 %1").arg(plate.strCameraType);
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：未知镜头型号 %1").arg(plate.strCameraType);
         return false;
     }
     // 20260913 ZJH 内参长度必须**精确**等于该型号的槽位数。这一条挡的是最危险的一类错：长度对不上时
@@ -340,21 +341,21 @@ bool CalibTable::setPlate(const CalibPlateData& plate, QString* pErr) {
     // 有了槽位表就能在装载时挡住，不必等到量出怪值再去查
     const QVector<CamParSlot>& vecSlots = calibCamParSlots(plate.strCameraType);
     if (plate.vecCamPar.size() != vecSlots.size()) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：型号 %1 的内参应为 %2 个数，收到 %3 个")
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：型号 %1 的内参应为 %2 个数，收到 %3 个")
                               .arg(plate.strCameraType).arg(vecSlots.size()).arg(plate.vecCamPar.size());
         return false;
     }
     if (!allFinite(plate.vecCamPar)) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：内参含非有限数");
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：内参含非有限数");
         return false;
     }
     // 20260913 ZJH 位姿固定 7 元（3 平移 + 3 旋转 + 1 表示码），这个长度与型号无关，可以硬校验
     if (plate.vecPose.size() != 7 || !allFinite(plate.vecPose)) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：位姿必须是 7 元有限数，收到 %1 元").arg(plate.vecPose.size());
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：位姿必须是 7 元有限数，收到 %1 元").arg(plate.vecPose.size());
         return false;
     }
     if (plate.nImageWidth <= 0 || plate.nImageHeight <= 0) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：图像尺寸非法 %1×%2").arg(plate.nImageWidth).arg(plate.nImageHeight);
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：图像尺寸非法 %1×%2").arg(plate.nImageWidth).arg(plate.nImageHeight);
         return false;
     }
     const CalibTable backup = *this;
@@ -442,7 +443,7 @@ bool CalibTable::rebuildDerived(QString* pErr) {
         // 开方就是「1 px 等于多少 mm」。非线性模式下这个数只是**一个代表值**，真要读数请用 lengthMmAt
         double dDet = 0.0;
         if (!jacobianDet(m_dAnchorRow, m_dAnchorCol, &dDet) || !(std::fabs(dDet) > 0.0)) {
-            if (pErr) *pErr = QStringLiteral("标定模型退化：锚点 (%1, %2) 处的雅可比行列式为 0，"
+            if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定模型退化：锚点 (%1, %2) 处的雅可比行列式为 0，"
                                              "多半是标定点共线或全部重合")
                                   .arg(m_dAnchorRow).arg(m_dAnchorCol);
             return false;
@@ -450,7 +451,7 @@ bool CalibTable::rebuildDerived(QString* pErr) {
         m_dMmPerPixel = std::sqrt(std::fabs(dDet));
         return true;
     } catch (HException& e) {
-        if (pErr) *pErr = QStringLiteral("标定模型构造失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定模型构造失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
 }
@@ -476,7 +477,7 @@ bool CalibTable::fitApproxAffineOnGrid(QString* pErr) {
         }
     }
     if (vecRow.size() < 3) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：整幅图上只有 %1 个点映射成功，无法拟一阶近似")
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：整幅图上只有 %1 个点映射成功，无法拟一阶近似")
                               .arg(vecRow.size());
         return false;
     }
@@ -484,7 +485,7 @@ bool CalibTable::fitApproxAffineOnGrid(QString* pErr) {
         m_hoAffine.VectorToHomMat2d(calibVecToTuple(vecRow), calibVecToTuple(vecCol), calibVecToTuple(vecX), calibVecToTuple(vecY));
         m_hoAffineInv = m_hoAffine.HomMat2dInvert();
     } catch (HException& e) {
-        if (pErr) *pErr = QStringLiteral("标定板标定：一阶近似拟合失败：%1")
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定板标定：一阶近似拟合失败：%1")
                               .arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
@@ -726,13 +727,13 @@ bool CalibTable::fromJson(const QJsonObject& o, QString* pErr) {
     // 20260913 ZJH 版本必须认得：将来 v2 加了新模型，老程序读到它应当**响亮地拒绝**，
     // 而不是把认识的那部分读进去、剩下的当默认值——那会得到一套看着正常、实际不完整的标定
     if (nVersion != 1) {
-        if (pErr) *pErr = QStringLiteral("标定文件版本 %1 不认识（本程序只认 1）").arg(nVersion);
+        if (pErr) *pErr = QStringLiteral("标定文件版本 %1 不认识（本程序只认 1）").arg(nVersion);   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     bool bModeOk = false;
     const CalibMode mode = calibModeFromString(o.value(QStringLiteral("mode")).toString(), &bModeOk);
     if (!bModeOk) {
-        if (pErr) *pErr = QStringLiteral("标定文件：未知模式 %1").arg(o.value(QStringLiteral("mode")).toString());
+        if (pErr) *pErr = QStringLiteral("标定文件：未知模式 %1").arg(o.value(QStringLiteral("mode")).toString());   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     const QString strNote = o.value(QStringLiteral("note")).toString();
@@ -791,7 +792,7 @@ bool CalibTable::load(const QString& strPath, QString* pErr) {
     const QString strFull = abi::resolveRecipePath(strPath);
     QFile file(strFull);
     if (!file.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("标定文件打不开：%1（%2）").arg(strFull, file.errorString());
+        if (pErr) *pErr = QStringLiteral("标定文件打不开：%1（%2）").arg(strFull, file.errorString());   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     const QByteArray ba = file.readAll();
@@ -799,7 +800,7 @@ bool CalibTable::load(const QString& strPath, QString* pErr) {
     QJsonParseError parseErr{};
     const QJsonDocument doc = QJsonDocument::fromJson(ba, &parseErr);
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("标定文件不是合法 JSON 对象：%1（%2）").arg(strFull, parseErr.errorString());
+        if (pErr) *pErr = QStringLiteral("标定文件不是合法 JSON 对象：%1（%2）").arg(strFull, parseErr.errorString());   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return false;
     }
     return fromJson(doc.object(), pErr);
@@ -811,16 +812,16 @@ bool CalibTable::save(const QString& strPath, QString* pErr) const {
     // QSaveFile 写临时文件、commit 时原子替换，失败就什么都没动
     QSaveFile file(strFull);
     if (!file.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("标定文件写不了：%1（%2）").arg(strFull, file.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定文件写不了：%1（%2）").arg(strFull, file.errorString());
         return false;
     }
     const QJsonDocument doc(toJson());
     if (file.write(doc.toJson(QJsonDocument::Indented)) < 0) {
-        if (pErr) *pErr = QStringLiteral("标定文件写入失败：%1").arg(strFull);
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定文件写入失败：%1").arg(strFull);
         return false;
     }
     if (!file.commit()) {
-        if (pErr) *pErr = QStringLiteral("标定文件提交失败：%1（%2）").arg(strFull, file.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("CalibTable", "标定文件提交失败：%1（%2）").arg(strFull, file.errorString());
         return false;
     }
     return true;

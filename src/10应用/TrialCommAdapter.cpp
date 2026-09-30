@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::app {
 
@@ -45,7 +46,7 @@ std::shared_ptr<comm::CommPool> openTrialLivePool(const QJsonObject& commSection
     comm::CommConfig cfg;
     QString strErr;
     if (!comm::CommConfig::fromJson(commSection, &cfg, &strErr)) {
-        if (pErr) *pErr = QStringLiteral("方案 comm 段有误：%1").arg(strErr);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::TrialCommAdapter", "方案 comm 段有误：%1").arg(strErr);
         return nullptr;
     }
     comm::CommConfig live;   // 只收能主动去连的主站
@@ -55,7 +56,7 @@ std::shared_ptr<comm::CommPool> openTrialLivePool(const QJsonObject& commSection
         live.channels.push_back(c);
     }
     if (live.channels.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("本方案没有能主动去连的主站通道（从站与监听型主站在试跑里只拦截，不真发）");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::TrialCommAdapter", "本方案没有能主动去连的主站通道（从站与监听型主站在试跑里只拦截，不真发）");
         return nullptr;
     }
     auto pPool = std::make_shared<comm::CommPool>();
@@ -64,7 +65,7 @@ std::shared_ptr<comm::CommPool> openTrialLivePool(const QJsonObject& commSection
     return pPool;
 }
 
-QString trialLivePoolStatus(const comm::CommPool& pool, bool* pbAllConnected) {
+QString trialLivePoolStatus(const comm::CommPool& pool, bool* pbAllConnected, bool bForAudit) {
     const QStringList lstNames = pool.channelNames();
     QStringList lstDown;   // 还没连上的
     for (const QString& strName : lstNames) {
@@ -72,8 +73,13 @@ QString trialLivePoolStatus(const comm::CommPool& pool, bool* pbAllConnected) {
         if (!pCh || pCh->state() != comm::LinkState::Connected) lstDown << strName;
     }
     if (pbAllConnected) *pbAllConnected = lstDown.isEmpty();
-    QString str = QStringLiteral("主站 %1 条 / 已连 %2 条").arg(lstNames.size()).arg(lstNames.size() - lstDown.size());
-    if (!lstDown.isEmpty()) str += QStringLiteral("（未连：%1）").arg(lstDown.join(QStringLiteral("、")));   // 点名，别让人以为全通了
+    if (bForAudit) {   // 20260930 ZJH P6f：审计那一份照旧中文
+        QString strAudit = QStringLiteral("主站 %1 条 / 已连 %2 条").arg(lstNames.size()).arg(lstNames.size() - lstDown.size());   // i18n: skip
+        if (!lstDown.isEmpty()) strAudit += QStringLiteral("（未连：%1）").arg(lstDown.join(QStringLiteral("、")));   // 点名（i18n: skip）
+        return strAudit;
+    }
+    QString str = QCoreApplication::translate("quartz::app::TrialCommAdapter", "主站 %1 条 / 已连 %2 条").arg(lstNames.size()).arg(lstNames.size() - lstDown.size());
+    if (!lstDown.isEmpty()) str += QCoreApplication::translate("quartz::app::TrialCommAdapter", "（未连：%1）").arg(lstDown.join(QCoreApplication::translate("quartz::app::TrialCommAdapter", "、")));   // 点名，别让人以为全通了
     return str;
 }
 

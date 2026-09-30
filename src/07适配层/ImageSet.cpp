@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -46,7 +47,7 @@ void collect(const QDir& root, const QDir& dir, const QString& strPrefix, QVecto
 
 bool scanImageSet(const QString& strDir, ImageSet* pSet, QString* pErr) {
     QDir dir(strDir);
-    if (!dir.exists()) { if (pErr) *pErr = QStringLiteral("目录不存在：%1").arg(strDir); return false; }
+    if (!dir.exists()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ImageSet", "目录不存在：%1").arg(strDir); return false; }
     ImageSet set;
     set.strDir = dir.absolutePath();
     collect(dir, dir, QString(), &set.vecEntries);
@@ -63,10 +64,10 @@ bool applyIndexJson(ImageSet* pSet, QString* pErr) {
     if (!pSet) return false;
     QFile f(QDir(pSet->strDir).filePath(QStringLiteral("index.json")));
     if (!f.exists()) return true;   // 没有索引不算错
-    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("index.json 打不开"); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ImageSet", "index.json 打不开"); return false; }
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
-    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QStringLiteral("index.json 不是合法 JSON：%1").arg(err.errorString()); return false; }
+    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ImageSet", "index.json 不是合法 JSON：%1").arg(err.errorString()); return false; }
     for (const QJsonValue& v : doc.object().value(QStringLiteral("items")).toArray()) {
         const QJsonObject o = v.toObject();
         const QString strFile = o.value(QStringLiteral("file")).toString();

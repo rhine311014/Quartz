@@ -8,6 +8,7 @@
 #include <QMetaType>
 #include <HalconCpp.h>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 QVector<abi::FieldDesc> ImageSourceTool::outputFields() const {
     return {field("image", "图像", QMetaType::UnknownType), field("width", "图宽", QMetaType::LongLong, "px"), field("height", "图高", QMetaType::LongLong, "px"),
@@ -57,7 +58,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
     const QString strPath = abi::expandEnv(m_params.imageFile());
     if (strPath.trimmed().isEmpty()) {
         // 20260908 ZJH 选了文件/文件夹来源却没给路径：与「不存在」区分开，提示直接指向该去哪儿填
-        if (pErr) *pErr = QStringLiteral("图片路径未设置：在属性面板「图片路径」里填，或点「浏览…」选");
+        if (pErr) *pErr = QCoreApplication::translate("ImageSourceTool", "图片路径未设置：在属性面板「图片路径」里填，或点「浏览…」选");
         return false;
     }
 
@@ -74,7 +75,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
             QDir dir(strDirPath);
             m_lstFolder.clear();
             if (!dir.exists()) {
-                m_strLoadError = QStringLiteral("文件夹不存在：%1").arg(strDirPath);
+                m_strLoadError = QCoreApplication::translate("ImageSourceTool", "文件夹不存在：%1").arg(strDirPath);
             } else {
                 // 20260916 ZJH 扩展名自己按小写比：相机软件存的 .BMP / .JPG 原来一张都不算（QDir 的名字过滤区分大小写）
                 static const QStringList lstExt{QStringLiteral("png"), QStringLiteral("bmp"), QStringLiteral("jpg"),
@@ -83,7 +84,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
                     if (lstExt.contains(fi.suffix().toLower())) m_lstFolder << fi.absoluteFilePath();
                 }
                 if (m_lstFolder.isEmpty())
-                    m_strLoadError = QStringLiteral("文件夹没有图片（png/bmp/jpg/tif）：%1").arg(strDirPath);
+                    m_strLoadError = QCoreApplication::translate("ImageSourceTool", "文件夹没有图片（png/bmp/jpg/tif）：%1").arg(strDirPath);
             }
         }
         if (!m_strLoadError.isEmpty()) { if (pErr) *pErr = m_strLoadError; return false; }   // 缓存的空目录/扫描失败，每轮同一句
@@ -93,7 +94,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
         // 正常情况下扫描为空时 m_strLoadError 必然非空、上一行就早退了，所以这条分支不该被走到——
         // 真被走到就说明失效逻辑又漏了一种组合，报文点名「缓存未就绪」而不是照抄「文件夹没有图片」，便于分辨
         if (m_lstFolder.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("文件夹列表未就绪（缓存未重扫）：%1").arg(strPath);
+            if (pErr) *pErr = QCoreApplication::translate("ImageSourceTool", "文件夹列表未就绪（缓存未重扫）：%1").arg(strPath);
             return false;
         }
         const QString strFile = m_lstFolder.at(m_nFolderIndex % m_lstFolder.size());
@@ -105,7 +106,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
             if (!fastReadGrayBmp(strFile, pImg)) pImg->ReadImage(strFile.toStdString().c_str());
         } catch (HalconCpp::HException& e) {
             // 20260908 ZJH 单张读失败不污染列表缓存（下一张可能好）：只本轮报错，不写 m_strLoadError（那是"整个目录用不了"才缓存的）
-            if (pErr) *pErr = QStringLiteral("读图失败 %1：%2").arg(strFile, QString::fromUtf8(e.ErrorMessage().Text()));
+            if (pErr) *pErr = QCoreApplication::translate("ImageSourceTool", "读图失败 %1：%2").arg(strFile, QString::fromUtf8(e.ErrorMessage().Text()));
             return false;
         }
         if (pFile) *pFile = QFileInfo(strFile).fileName();
@@ -122,7 +123,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
             // （HALCON 26 文件名编码缺省 utf8，与训练链写参考图的用法一致）
             if (!fastReadGrayBmp(strPath, &m_hoFile)) m_hoFile.ReadImage(strPath.toStdString().c_str());
         } catch (HalconCpp::HException& e) {
-            m_strLoadError = QStringLiteral("读图失败 %1：%2").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
+            m_strLoadError = QCoreApplication::translate("ImageSourceTool", "读图失败 %1：%2").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text()));
             m_hoFile = HalconCpp::HImage();
         }
     }
@@ -131,7 +132,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
     // 要等到下游 run() 的 CountChannels() 才抛一句与真实原因（缓存没失效）毫无关系的 HALCON 报文。
     // 与上面文件夹分支的空列表判断同一动机：读侧早一步说清楚，好过让错误在三行之外以另一副面孔出现
     if (!m_hoFile.IsInitialized()) {
-        if (pErr) *pErr = QStringLiteral("图片未加载（缓存未重读）：%1").arg(strPath);
+        if (pErr) *pErr = QCoreApplication::translate("ImageSourceTool", "图片未加载（缓存未重读）：%1").arg(strPath);
         return false;
     }
     *pImg = m_hoFile;
@@ -152,12 +153,28 @@ abi::ToolStatus ImageSourceTool::run(abi::ToolContext& ctx) {
     QString strSourceFile;   // 20260908 ZJH 本轮上屏的图来自哪个文件（文件/文件夹来源有值，相机为空），写进结果表供追溯
     try {
         HalconCpp::HImage img;
+        bool bWholeGroup = false;   // 20260929 ZJH M9 C6c：整组交下去时不转灰度（N 通道不是 RGB）
         if (bFromDisk) {
             if (!prepareImage(&img, &strSourceFile, &ctx.strError)) return abi::ToolStatus::Failed;   // 缺文件/空目录/读失败：节点红、原因进 strError，不崩
         } else {
-            img = pFrame->hoImage;
+            // 20260929 ZJH M9 C6c：多帧采集的组帧（N 帧合成的 N 通道图）按帧序号挑一帧；-1 = 整组原样交下去（多通道，不转灰度）
+            const int nIndex = m_params.frameIndex();
+            if (pFrame->nGroupFrames > 1) {
+                if (nIndex >= pFrame->nGroupFrames) {
+                    ctx.strError = QCoreApplication::translate("ImageSourceTool", "帧序号 %1 超出这一组的 %2 帧（0 起）").arg(nIndex).arg(pFrame->nGroupFrames);
+                    return abi::ToolStatus::BadInput;
+                }
+                bWholeGroup = nIndex < 0;
+                img = bWholeGroup ? pFrame->hoImage : pFrame->hoImage.AccessChannel(nIndex + 1);   // HALCON 通道 1 起
+            } else {
+                if (nIndex > 0) {   // 单帧上要第 k 帧：多半是工位没配多帧采集，照单帧跑会拿错图
+                    ctx.strError = QCoreApplication::translate("ImageSourceTool", "帧序号 %1 只对多帧采集工位有意义：这一帧是单帧（工位没配多帧采集？）").arg(nIndex);
+                    return abi::ToolStatus::BadInput;
+                }
+                img = pFrame->hoImage;
+            }
         }
-        if (m_params.toGray() && img.CountChannels() > 1) img = img.Rgb1ToGray();   // 20260903 ZJH 三通道转灰度；单通道原样引用，不拷贝
+        if (m_params.toGray() && !bWholeGroup && img.CountChannels() > 1) img = img.Rgb1ToGray();   // 20260903 ZJH 三通道转灰度；单通道原样引用，不拷贝
         table.setImage(ctx.strNode, QStringLiteral("image"), img);
         table.setScalar(ctx.strNode, QStringLiteral("width"), {static_cast<qlonglong>(img.Width())});
         table.setScalar(ctx.strNode, QStringLiteral("height"), {static_cast<qlonglong>(img.Height())});

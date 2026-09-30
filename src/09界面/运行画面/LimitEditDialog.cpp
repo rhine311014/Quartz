@@ -29,8 +29,8 @@ QDoubleSpinBox* makeSpin(QWidget* pParent, double dValue, int nDecimals, const Q
 
 LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog(pParent), m_setup(setup) {
     // 20260928 ZJH ⑤b P3c：逐个检测时标题点明「N 个共用」——改的是这一项在每一个上的限，不只是被点的那一个
-    setWindowTitle(setup.nShared > 1 ? QStringLiteral("改上下限：%1（%2 个共用）").arg(setup.strItem).arg(setup.nShared)
-                                     : QStringLiteral("改上下限：%1").arg(setup.strItem));
+    setWindowTitle(setup.nShared > 1 ? tr("改上下限：%1（%2 个共用）").arg(setup.strItem).arg(setup.nShared)
+                                     : tr("改上下限：%1").arg(setup.strItem));
     setModal(true);
     auto* pForm = new QFormLayout(this);
     // 20260915 ZJH 当前实测放最上面：用户改限值就是在拿它当参照
@@ -38,14 +38,14 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     QString strValue = QStringLiteral("%1%2").arg(QString::number(setup.dValue, 'g', 6), strUnitSuffix);
     // 20260928 ZJH ⑤b P3c：逐个检测时补上被点的是第几个、本件各个的实测范围（R12）
     if (setup.nShared > 1) {
-        const QString strRange = setup.nSetValid <= 0 ? QStringLiteral("都没量到")
+        const QString strRange = setup.nSetValid <= 0 ? tr("都没量到")
                                : setup.dSetLo == setup.dSetHi ? QString::number(setup.dSetLo, 'g', 6) + strUnitSuffix
                                : QStringLiteral("%1 ~ %2%3").arg(QString::number(setup.dSetLo, 'g', 6), QString::number(setup.dSetHi, 'g', 6), strUnitSuffix);
-        strValue += QStringLiteral("（%1；本件 %2 个 %3）").arg(setup.strInstTag).arg(setup.nShared).arg(strRange);
+        strValue += tr("（%1；本件 %2 个 %3）").arg(setup.strInstTag).arg(setup.nShared).arg(strRange);
     }
     auto* pValue = new QLabel(strValue, this);
-    pForm->addRow(QStringLiteral("当前实测"), pValue);
-    pForm->addRow(QStringLiteral("现在的范围"), new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));
+    pForm->addRow(tr("当前实测"), pValue);
+    pForm->addRow(tr("现在的范围"), new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));
     // 20260915 ZJH 原来"不限"的一边（哨兵 ±1e9）预填当前实测值而不是显示一个 -1000000000：用户双击进来就是要给它
     // 设个数，从当前值起改比从一个天文数字起改快；提示行明说这是预填，不是现在生效的值
     const bool bMinWasOpen = abi::CheckItem::unlimited(setup.dMin);
@@ -56,18 +56,18 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     const bool bHasMax = !setup.keys.strMaxKey.isEmpty();
     m_pMin = makeSpin(this, bMinWasOpen ? setup.dValue : setup.dMin, setup.nDecimals, setup.strUnit, bHasMin);
     m_pMax = makeSpin(this, bMaxWasOpen ? setup.dValue : setup.dMax, setup.nDecimals, setup.strUnit, bHasMax);
-    pForm->addRow(QStringLiteral("下限"), m_pMin);
-    pForm->addRow(QStringLiteral("上限"), m_pMax);
+    pForm->addRow(tr("下限"), m_pMin);
+    pForm->addRow(tr("上限"), m_pMax);
     m_pHint = new QLabel(this);
     m_pHint->setWordWrap(true);
     QStringList lstNotes;
-    if (!bHasMin) lstNotes << QStringLiteral("这一项只有上限（单边限），下限栏不可改");
-    if (!bHasMax) lstNotes << QStringLiteral("这一项只有下限（单边限），上限栏不可改");
+    if (!bHasMin) lstNotes << tr("这一项只有上限（单边限），下限栏不可改");
+    if (!bHasMax) lstNotes << tr("这一项只有下限（单边限），上限栏不可改");
     // 20260925 ZJH A7：措辞改成说清楚"不动就保持不限"——原先只说"已预填"，而写回时预填值会被当成新限值写进去
-    if (bHasMin && bMinWasOpen) lstNotes << QStringLiteral("下限原来不限：不动它就保持不限，框里预填的实测值只作参照");
-    if (bHasMax && bMaxWasOpen) lstNotes << QStringLiteral("上限原来不限：不动它就保持不限，框里预填的实测值只作参照");
-    lstNotes << QStringLiteral("写入后下一件起生效，并记入审计；这一项的 SPC 会从零重新积累");
-    m_pHint->setText(lstNotes.join(QStringLiteral("；")));
+    if (bHasMin && bMinWasOpen) lstNotes << tr("下限原来不限：不动它就保持不限，框里预填的实测值只作参照");
+    if (bHasMax && bMaxWasOpen) lstNotes << tr("上限原来不限：不动它就保持不限，框里预填的实测值只作参照");
+    lstNotes << tr("写入后下一件起生效，并记入审计；这一项的 SPC 会从零重新积累");
+    m_pHint->setText(lstNotes.join(tr("；")));
     pForm->addRow(m_pHint);
     // 20260925 ZJH A7：依据行。改限最缺的就是"改完会怎样"——最近这些件在新限值下会多几件 NG，
     // 写入之前就看得到，而不是写完等一批 NG 冒出来才知道。跟着两个数字框实时重算
@@ -90,8 +90,8 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     }
     refreshImpact();
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("写入"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("写入"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &LimitEditDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, this, &LimitEditDialog::reject);
     pForm->addRow(pButtons);
@@ -109,7 +109,7 @@ void LimitEditDialog::refreshImpact() {
     const bool bPerInstance = m_setup.nShared > 1;
     const LimitImpactLine line = limitImpactLine(m_setup.vecRecent, m_setup.nInvalid, m_setup.strSince,
                                                  m_setup.dMin, m_setup.dMax, dMinNew, dMaxNew,
-                                                 bPerInstance ? QStringLiteral("次") : QStringLiteral("件"),
+                                                 bPerInstance ? tr("次") : tr("件"),
                                                  bPerInstance ? m_setup.vecRecentRecords : QVector<quint64>{}, m_setup.nCavities);
     m_pImpact->setText(line.strText);
     const ThemeTokens& t = Theme::instance().tokens();

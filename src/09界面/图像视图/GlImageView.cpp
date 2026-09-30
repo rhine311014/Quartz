@@ -1,5 +1,6 @@
 // 20260913 ZJH H1 P1：GPU 瓦片图像视图的实现。见 GlImageView.h 头注的职责与与 HalconView 的分野。
 #include "GlImageView.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的叠加文字按界面语言上屏）
 #include "Theme.h"
 #include "Logger.h"   // 20260913 ZJH H1 P3：showRecord 里底图无法显示时记一条 Warn
 #include "PixelReadout.h"   // 20260929 ZJH 16 位显示：读数的数值写法（pixelValueText）与 HalconView 共用
@@ -403,7 +404,7 @@ void GlImageView::initializeGL() {
     if (!m_bGlReady) {
         // 20260913 ZJH 设计 §7 风险二：拿不到 3.3 Core 就明确告诉调用方，让它回落 HalconView，
         // 而不是留一个黑窗口让人以为"图没出来"
-        m_strGlInfo = QStringLiteral("无法初始化 OpenGL 3.3 Core 函数表");
+        m_strGlInfo = QStringLiteral("无法初始化 OpenGL 3.3 Core 函数表");   // 20260930 ZJH P6e：只进日志（i18n: skip）
         emit glUnavailable(m_strGlInfo);
         return;
     }
@@ -440,7 +441,7 @@ bool GlImageView::ensureProgram() {
     if (!m_pProgram->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexSrc)
         || !m_pProgram->addShaderFromSourceCode(QOpenGLShader::Fragment, kFragmentSrc)
         || !m_pProgram->link()) {
-        m_strGlInfo = QStringLiteral("着色器编译/链接失败：%1").arg(m_pProgram->log());
+        m_strGlInfo = QStringLiteral("着色器编译/链接失败：%1").arg(m_pProgram->log());   // 20260930 ZJH P6e：只进日志（i18n: skip）
         delete m_pProgram;
         m_pProgram = nullptr;
         m_bGlReady = false;
@@ -760,7 +761,7 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
             // 算子侧两种写法都出现过，界面这边宽容一点比让文字消失强
             const QPointF ptAnchor = item.pts.isEmpty() ? toWidget(item.dRow, item.dCol)
                                                         : toWidget(item.pts.first().y(), item.pts.first().x());
-            drawLabel(painter, ptAnchor, item.strText, color);
+            drawLabel(painter, ptAnchor, trTool(item.strText), color);   // 20260930 ZJH P6g：插件给的叠加文字上屏译（没有译文原样）
             break;
         }
         }

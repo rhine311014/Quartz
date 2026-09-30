@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <atomic>   // 20260929 ZJH 16 位图：改存 png 的日志每种原格式只记一次
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -94,7 +95,7 @@ public:
         foundation::AsyncSink<ImageWriteJob>::Hooks hooks;
         hooks.fnAbandon = [](ImageWriteJob& job) {
             if (!job.fnDone) return;
-            try { job.fnDone(false, job.strPath, 0, QStringLiteral("停机排空超时，放弃未写")); }
+            try { job.fnDone(false, job.strPath, 0, QCoreApplication::translate("ImageWriter", "停机排空超时，放弃未写")); }
             catch (...) { QZ_LOGE("ImageWriter", QStringLiteral("放弃回报抛异常：%1").arg(job.strPath)); }
         };
         m_sink.setHooks(hooks);
@@ -128,13 +129,13 @@ public:
 
     bool writeFile(const ImageWriteJob& job, QString* pFinal, qint64* pBytes, QString* pErr) {
         const auto fail = [pErr](const QString& str) { *pErr = str; return false; };
-        if (job.strPath.isEmpty()) return fail(QStringLiteral("目标路径为空"));
+        if (job.strPath.isEmpty()) return fail(QCoreApplication::translate("ImageWriter", "目标路径为空"));
 
         // 20260929 ZJH 16 位图：先按这张图定实际格式（见 storableFormat；落盘出口已经先定过、这里再兜一次别的调用方）
         const QString strFormat = storableFormat(job.strFormat, job.hoImage);
         QString strHalconFmt, strExt;
         if (!formatSpec(strFormat, job.nJpegQuality, &strHalconFmt, &strExt))
-            return fail(QStringLiteral("不支持的图像格式：%1").arg(job.strFormat));
+            return fail(QCoreApplication::translate("ImageWriter", "不支持的图像格式：%1").arg(job.strFormat));
         QString strPathIn = job.strPath;
         if (strFormat != job.strFormat) {
             // 20260929 ZJH 换了格式：调用方路径若带着原格式的扩展名（x.bmp / x.jpg）就换掉，不叠成 x.bmp.png——这是我们自己的决定，
@@ -153,7 +154,7 @@ public:
                                  || (strHalconFmt.startsWith(QStringLiteral("jpeg")) && strType == QStringLiteral("int1"))
                                  || (strHalconFmt == QStringLiteral("png") && strType == QStringLiteral("uint2"));
             if (!bTypeOk)
-                return fail(QStringLiteral("格式 %1 存不了像素类型 %2 的图（bmp / jpeg 只收 8 位，png 只收 8 / 16 位）——改用 tiff")
+                return fail(QCoreApplication::translate("ImageWriter", "格式 %1 存不了像素类型 %2 的图（bmp / jpeg 只收 8 位，png 只收 8 / 16 位）——改用 tiff")
                                 .arg(job.strFormat, strType));
         }
         const QString strFinal = finalPathFor(strPathIn, strExt);
@@ -166,7 +167,7 @@ public:
         const QFileInfo fi(strFinal);
         const QDir dirParent = fi.absoluteDir();
         if (!dirParent.exists() && !QDir().mkpath(dirParent.absolutePath()))
-            return fail(QStringLiteral("目标目录建不出来：%1").arg(dirParent.absolutePath()));
+            return fail(QCoreApplication::translate("ImageWriter", "目标目录建不出来：%1").arg(dirParent.absolutePath()));
 
         // 20260913 ZJH HALCON 的 write_image 会**自动补扩展名**。若调用方给的路径已经带了同名扩展，
         // 直接传进去会得到 foo.png.png，所以先把它摘掉再交给 HALCON——最终落盘的仍是调用方给的那个路径
@@ -180,7 +181,7 @@ public:
             job.hoImage.WriteImage(HTuple(strHalconFmt.toUtf8().constData()), HTuple(0),
                                    HTuple(strFinal.toUtf8().constData()));
         } catch (HException& e) {
-            return fail(QStringLiteral("写盘失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            return fail(QCoreApplication::translate("ImageWriter", "写盘失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         }
 
         QFileInfo fiOut(strFinal);
@@ -189,10 +190,10 @@ public:
             // 两个都不在才算写失败。改名失败同样如实报错，不留一个名字对不上号的文件让库里的路径指空
             const QString strDoubled = strFinal + QStringLiteral(".") + strExt;
             if (QFileInfo::exists(strDoubled)) {
-                if (!QFile::rename(strDoubled, strFinal)) return fail(QStringLiteral("写盘后改名失败：%1").arg(strDoubled));
+                if (!QFile::rename(strDoubled, strFinal)) return fail(QCoreApplication::translate("ImageWriter", "写盘后改名失败：%1").arg(strDoubled));
                 fiOut = QFileInfo(strFinal);
             } else {
-                return fail(QStringLiteral("写盘后文件不存在：%1").arg(strFinal));
+                return fail(QCoreApplication::translate("ImageWriter", "写盘后文件不存在：%1").arg(strFinal));
             }
         }
         *pBytes = fiOut.size();

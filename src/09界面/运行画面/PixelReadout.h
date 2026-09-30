@@ -7,6 +7,7 @@
 // imageFrom 指向的图（可能是预处理之后的）；两者不同时，读数说的是底图（Ruling B1）
 #include <QString>
 #include <QVector>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -17,7 +18,7 @@ namespace quartz::ui {
 // strLabel  —— 读数前缀，说明读的是哪张图。20260925 ZJH B5：预览可切「底图 / 输入 / 输出」，前缀跟着切，
 //              免得用户对着输出图读数、却以为读的是底图
 QString pixelReadoutText(int nW, int nH, bool bInside, int nRow, int nCol, const QVector<double>& vecVals,
-                         const QString& strLabel = QStringLiteral("底图"));
+                         const QString& strLabel = QCoreApplication::translate("quartz::ui::PixelReadout", "底图"));
 
 // 20260929 ZJH 16 位显示：单个像素值的文字——整数值（8 / 16 位图、带负号的 int2）不带小数，浮点给 5 位有效数字。
 // 原是 pixelReadoutText 内部的匿名函数；GL 引擎的读数（GlImageView → ViewToolBar）也用它，两个引擎报出的数字写法一致

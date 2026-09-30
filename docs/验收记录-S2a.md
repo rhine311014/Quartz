@@ -25,7 +25,7 @@ MV-CU120-10GM / DA4634385，4024×3036 Mono8，单帧 11 216 864 B ≈ 11.65 MB�
 | 1 | 模型：实施 sonnet，T4/T5 评审 opus，其余评审 sonnet；终审 opus | 成本 |
 | 2 | 日期按系统时间；跨零点后 DEVLOG 新开当日段 | 无 |
 | 3 | 计划里方法名与实际头文件不符时按头文件改，报告写明 | 无 |
-| 4 | 相机插件与真机相关用例：真机用例 `doctest::skip()` 默认跳过，`-tc="真机*" --no-skip` 手动跑 | 真机缺陷靠人工验收 |
+| 4 | 相机插件与真机相关用例：真机用例 `doctest::skip()` 默认跳过，`-ts=hik_real --no-skip` 手动跑（09-29 更正：原写 `-tc="真机*"`，Windows 上中文用例名过滤一例都匹配不到、退出码却是 0） | 真机缺陷靠人工验收 |
 | 5 | 署名尾行按当前所选模型 | 无 |
 | 6 | T1 评审前先修：假插件 `softTrigger` 在 `TriggerMode=Off` 时不产帧（真相机语义；否则定时器线程与调用线程双生产者推 SPSC） | 无 |
 | 7 | T2 的 `SetDllDirectoryA(toLocal8Bit)` 是计划自带缺陷，改 W 版；控制端自改自验不派复审（≤15 行） | 无 |
@@ -57,7 +57,7 @@ MV-CU120-10GM / DA4634385，4024×3036 Mono8，单帧 11 216 864 B ≈ 11.65 MB�
 | # | 步骤 | 预期 | 对应自动用例 |
 |---|---|---|---|
 | 0 | `Get-NetAdapter` 看承载 192.168.99.250 的网口 `MediaConnectionState` | Connected；`ping 192.168.99.253` 通 | — |
-| 1 | `build/Debug/quartz_tests.exe -tc="真机*" --no-skip`（跑两遍） | 枚举到 `MV-CU120`，3 秒 ≥ 20 帧，4024×3036，`nUsed==0` | `TestHikCamera` 真机用例 |
+| 1 | `build/Debug/quartz_tests.exe -ts=hik_real --no-skip`（跑两遍；09-29 更正，见 §1 第 4 行） | 枚举到 `MV-CU120`，3 秒 ≥ 20 帧，4024×3036，`nUsed==0` | `TestHikCamera` 真机用例 |
 | 2 | `build/Debug/quartz.exe --headless --solution recipes/hik.json --frames 30` | `runs>0`，退出码 0，日志无 ERROR | `TestTriggerWiring`（连续模式序列） |
 | 3 | 用帧间隔核对 `nHostTimeStamp` 单位 | 相邻帧 `nTsUs` 差 ≈ 1e6/fps（毫秒假设成立）；若差 ≈ 1e3/fps 则改 `HikCamera.cpp` 一行去掉 ×1000 | — |
 | 4 | 方案改 `trigger.mode = "Software"`，无头 `--frames 5` 跑软触发 | 每次 `softTrigger` 出一帧；看门狗**不**登记 `cam:Cam1`（终审 I2） | `TestPluginCamera` 触发模式用例 |

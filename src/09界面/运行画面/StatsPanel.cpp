@@ -18,7 +18,7 @@ StatsPanel::StatsPanel(QWidget* pParent) : QWidget(pParent) {
     // 运行画面右栏「统计」页签，多宽多高由 QTabWidget 跟着页签走，背景色交给 QSS 的 QWidget 基底规则统一上色
     auto* pLayout = new QVBoxLayout(this);
     m_pTree = new QTreeWidget(this);
-    m_pTree->setHeaderLabels({QStringLiteral("项"), QStringLiteral("值")});
+    m_pTree->setHeaderLabels({tr("项"), tr("值")});
     m_pTree->setColumnWidth(0, 160);
     m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 同旧版属性抽屉：隔行底色，行数一多更容易对齐看清
     pLayout->addWidget(m_pTree);
@@ -52,7 +52,7 @@ void StatsPanel::refresh() {
         if (m_pCatCameras || m_pTree->topLevelItemCount() == 0) {
             m_pTree->clear();
             m_pCatCameras = m_pCatQueues = m_pCatStations = m_pCatWorkers = nullptr;
-            new QTreeWidgetItem(m_pTree, QStringList{QStringLiteral("未接统计源"), QString()});
+            new QTreeWidgetItem(m_pTree, QStringList{tr("未接统计源"), QString()});
         }
         return;
     }
@@ -69,10 +69,10 @@ void StatsPanel::refresh() {
 void StatsPanel::ensureCategories() {
     if (m_pCatCameras) return;   // 20260905 ZJH 已经建过：绝不重复 clear() 整树——这是"保留展开状态"的关键
     m_pTree->clear();            // 20260905 ZJH 这里才可能清掉上面 no-provider 分支留下的占位行
-    m_pCatCameras  = new QTreeWidgetItem(m_pTree, QStringList{QStringLiteral("相机"), QString()});
-    m_pCatQueues   = new QTreeWidgetItem(m_pTree, QStringList{QStringLiteral("队列"), QString()});
-    m_pCatStations = new QTreeWidgetItem(m_pTree, QStringList{QStringLiteral("工位"), QString()});
-    m_pCatWorkers  = new QTreeWidgetItem(m_pTree, QStringList{QStringLiteral("看门狗"), QString()});
+    m_pCatCameras  = new QTreeWidgetItem(m_pTree, QStringList{tr("相机"), QString()});
+    m_pCatQueues   = new QTreeWidgetItem(m_pTree, QStringList{tr("队列"), QString()});
+    m_pCatStations = new QTreeWidgetItem(m_pTree, QStringList{tr("工位"), QString()});
+    m_pCatWorkers  = new QTreeWidgetItem(m_pTree, QStringList{tr("看门狗"), QString()});
     m_pTree->expandAll();   // 20260905 ZJH 缺省全部展开（brief 原文）；后续新增的实例/指标行各自在创建时单独展开（findOrCreateChild）
 }
 
@@ -126,30 +126,30 @@ void StatsPanel::refreshCameras(const QVector<vision::CameraStats>& vecCameras) 
         // 在重试"），操作员看着"重连中"却永远等不到恢复提示。Reconnecting 分支仍保留 std::max(1, ...) 兜底：
         // 正常重试路径 nAttempt 本就从 1 起数，这里只是防御性保留，不影响正常显示
         const QString strOfflineText = cam.strState == QStringLiteral("Offline")
-            ? QStringLiteral("离线（监视器未运行）")
-            : QStringLiteral("离线（重连中，第 %1 次）").arg(std::max(1, cam.nAttempt));
+            ? tr("离线（监视器未运行）")
+            : tr("离线（重连中，第 %1 次）").arg(std::max(1, cam.nAttempt));
 
         // 20260905 ZJH brief 明文：相机顶层行（这台相机的实例行）与"状态"叶子行都要红字，并显示这句离线文案——
         // 折叠子树时也能一眼看出这台相机有问题，不用展开才看得到
         pInst->setText(1, bOffline ? strOfflineText : QString());
         setRowAlarm(pInst, bOffline);
 
-        setLeaf(pInst, QStringLiteral("状态"), bOffline ? strOfflineText : cam.strState, bOffline);
-        setLeaf(pInst, QStringLiteral("型号"), cam.strModel, false);
-        setLeaf(pInst, QStringLiteral("序列号"), cam.strSerial, false);
-        setLeaf(pInst, QStringLiteral("帧数"), QString::number(cam.nFrames), false);
+        setLeaf(pInst, tr("状态"), bOffline ? strOfflineText : cam.strState, bOffline);
+        setLeaf(pInst, tr("型号"), cam.strModel, false);
+        setLeaf(pInst, tr("序列号"), cam.strSerial, false);
+        setLeaf(pInst, tr("帧数"), QString::number(cam.nFrames), false);
         setLeaf(pInst, QStringLiteral("fps"), QString::number(cam.dFps, 'f', 1), false);
-        setLeaf(pInst, QStringLiteral("丢包"), QString::number(cam.nLostPacket), false);
-        setLeaf(pInst, QStringLiteral("池饿"), QString::number(cam.nPoolStarved), false);
-        setLeaf(pInst, QStringLiteral("SPSC 丢"), QString::number(cam.nSpscDropped), false);
-        setLeaf(pInst, QStringLiteral("重连次数"), QString::number(cam.nReconnects), false);
-        setLeaf(pInst, QStringLiteral("池 总"), QString::number(cam.pool.nTotal), false);
-        setLeaf(pInst, QStringLiteral("在用"), QString::number(cam.pool.nUsed), false);
-        setLeaf(pInst, QStringLiteral("峰值"), QString::number(cam.pool.nPeakUsed), false);
-        setLeaf(pInst, QStringLiteral("借不到"), QString::number(cam.pool.nFailed), false);
+        setLeaf(pInst, tr("丢包"), QString::number(cam.nLostPacket), false);
+        setLeaf(pInst, tr("池饿"), QString::number(cam.nPoolStarved), false);
+        setLeaf(pInst, tr("SPSC 丢"), QString::number(cam.nSpscDropped), false);
+        setLeaf(pInst, tr("重连次数"), QString::number(cam.nReconnects), false);
+        setLeaf(pInst, tr("池 总"), QString::number(cam.pool.nTotal), false);
+        setLeaf(pInst, tr("在用"), QString::number(cam.pool.nUsed), false);
+        setLeaf(pInst, tr("峰值"), QString::number(cam.pool.nPeakUsed), false);
+        setLeaf(pInst, tr("借不到"), QString::number(cam.pool.nFailed), false);
         // 20260905 ZJH nBlockBytes 是 size_t：MSVC x64 上与 qulonglong 同宽，但显式 cast 一下不依赖这个平台巧合
         // （同 CLAUDE.md 记录的 std::min(int,qsizetype) 歧义教训，能显式就不赌隐式转换）
-        setLeaf(pInst, QStringLiteral("块字节"), QString::number(static_cast<qulonglong>(cam.pool.nBlockBytes)), false);
+        setLeaf(pInst, tr("块字节"), QString::number(static_cast<qulonglong>(cam.pool.nBlockBytes)), false);
     }
     pruneStale(m_pCatCameras, setSeen);
 }
@@ -160,12 +160,12 @@ void StatsPanel::refreshQueues(const QVector<QPair<QString, foundation::QueueSta
         setSeen.insert(pr.first);
         QTreeWidgetItem* pInst = findOrCreateChild(m_pCatQueues, pr.first);
         const foundation::QueueStats& q = pr.second;
-        setLeaf(pInst, QStringLiteral("推入"), QString::number(q.nPushed), false);
-        setLeaf(pInst, QStringLiteral("取出"), QString::number(q.nPopped), false);
-        setLeaf(pInst, QStringLiteral("丢弃"), QString::number(q.nDropped), false);
-        setLeaf(pInst, QStringLiteral("过期"), QString::number(q.nExpired), false);
-        setLeaf(pInst, QStringLiteral("峰值"), QString::number(q.nPeak), false);
-        setLeaf(pInst, QStringLiteral("最近帧龄 ms"), QString::number(q.nLastAgeUs / 1000.0, 'f', 1), false);
+        setLeaf(pInst, tr("推入"), QString::number(q.nPushed), false);
+        setLeaf(pInst, tr("取出"), QString::number(q.nPopped), false);
+        setLeaf(pInst, tr("丢弃"), QString::number(q.nDropped), false);
+        setLeaf(pInst, tr("过期"), QString::number(q.nExpired), false);
+        setLeaf(pInst, tr("峰值"), QString::number(q.nPeak), false);
+        setLeaf(pInst, tr("最近帧龄 ms"), QString::number(q.nLastAgeUs / 1000.0, 'f', 1), false);
     }
     pruneStale(m_pCatQueues, setSeen);
 }
@@ -181,12 +181,12 @@ void StatsPanel::refreshStations(const QVector<QPair<QString, vision::StationSta
         setLeaf(pInst, QStringLiteral("notOk"), QString::number(s.nNotOk), false);
         setLeaf(pInst, QStringLiteral("aborted"), QString::number(s.nAborted), false);
         setLeaf(pInst, QStringLiteral("timeouts"), QString::number(s.nTimeouts), false);
-        setLeaf(pInst, QStringLiteral("平均 ms"), QString::number(s.nAvgUs / 1000.0, 'f', 1), false);
+        setLeaf(pInst, tr("平均 ms"), QString::number(s.nAvgUs / 1000.0, 'f', 1), false);
         // 20260925 ZJH A8：长尾三项。StationRunner 在 HC1 就算好了（与计数同一瞬间的快照），这里原先只摆了平均——
         // 而 7x24「不降速」的判据恰恰是 P99 与最大：绝大多数帧 5 ms、偶尔一帧 300 ms 时，平均几乎不动
         setLeaf(pInst, QStringLiteral("P95 ms"), QString::number(s.nP95Us / 1000.0, 'f', 1), false);
         setLeaf(pInst, QStringLiteral("P99 ms"), QString::number(s.nP99Us / 1000.0, 'f', 1), false);
-        setLeaf(pInst, QStringLiteral("最大 ms"), QString::number(s.nMaxUs / 1000.0, 'f', 1), false);
+        setLeaf(pInst, tr("最大 ms"), QString::number(s.nMaxUs / 1000.0, 'f', 1), false);
     }
     pruneStale(m_pCatStations, setSeen);
 }
@@ -198,8 +198,8 @@ void StatsPanel::refreshWorkers(const QVector<foundation::Watchdog::WorkerStatus
         QTreeWidgetItem* pInst = findOrCreateChild(m_pCatWorkers, w.strName);
         const bool bAlarm = w.state != foundation::Watchdog::State::Ok;
         setRowAlarm(pInst, bAlarm);   // 20260905 ZJH 同相机的顶层行处理：折叠状态下也能一眼看出这个 worker 有问题
-        setLeaf(pInst, QStringLiteral("周期"), QStringLiteral("%1 ms").arg(w.nPeriodMs), false);
-        setLeaf(pInst, QStringLiteral("状态"), QString::fromLatin1(foundation::Watchdog::stateName(w.state)), bAlarm);
+        setLeaf(pInst, tr("周期"), QStringLiteral("%1 ms").arg(w.nPeriodMs), false);
+        setLeaf(pInst, tr("状态"), QString::fromLatin1(foundation::Watchdog::stateName(w.state)), bAlarm);
     }
     pruneStale(m_pCatWorkers, setSeen);
 }

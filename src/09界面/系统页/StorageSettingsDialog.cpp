@@ -26,6 +26,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -33,17 +34,29 @@ namespace {
 
 // 20260927 ZJH 格式下拉：数据值是 ImageWriter 的格式名；文字带上本机实测（真 20 MP 图写 E 盘，bench20mp），选的人一眼知道代价
 void fillFormats(QComboBox* p) {
-    p->addItem(QStringLiteral("BMP（无损、最快：20 MP 约 41 ms / 19 MB）"), QStringLiteral("bmp"));
-    p->addItem(QStringLiteral("TIFF LZW（无损压缩：约 132 ms / 4.5 MB）"), QStringLiteral("tiff lzw"));
-    p->addItem(QStringLiteral("TIFF（不压缩：约 44 ms / 19 MB）"), QStringLiteral("tiff"));
-    p->addItem(QStringLiteral("PNG（无损、慢：约 425 ms / 5 MB）"), QStringLiteral("png"));
-    p->addItem(QStringLiteral("JPEG（有损、小：约 40 ms / 3.8 MB）"), QStringLiteral("jpeg"));
+    p->addItem(QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "BMP（无损、最快：20 MP 约 41 ms / 19 MB）"), QStringLiteral("bmp"));
+    p->addItem(QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "TIFF LZW（无损压缩：约 132 ms / 4.5 MB）"), QStringLiteral("tiff lzw"));
+    p->addItem(QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "TIFF（不压缩：约 44 ms / 19 MB）"), QStringLiteral("tiff"));
+    p->addItem(QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "PNG（无损、慢：约 425 ms / 5 MB）"), QStringLiteral("png"));
+    p->addItem(QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "JPEG（有损、小：约 40 ms / 3.8 MB）"), QStringLiteral("jpeg"));
+}
+
+// 20260930 ZJH P6f：存图方式的界面文字按枚举另译一份——vision::imageSaveModeLabel 是中文原文，它还进存储设置的审计摘要与落盘日志（留中文，裁定 P6-g）
+QString imageSaveModeText(vision::ImageSaveMode m) {
+    switch (m) {
+    case vision::ImageSaveMode::Off:    return QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "不存图");
+    case vision::ImageSaveMode::All:    return QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "全部存");
+    case vision::ImageSaveMode::NgOnly: return QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "只存 NG");
+    case vision::ImageSaveMode::OkOnly: return QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "只存 OK");
+    case vision::ImageSaveMode::Sample: return QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "抽样");
+    }
+    return QString();
 }
 
 void fillModes(QComboBox* p) {
     for (vision::ImageSaveMode m : {vision::ImageSaveMode::Off, vision::ImageSaveMode::All, vision::ImageSaveMode::NgOnly,
                                     vision::ImageSaveMode::OkOnly, vision::ImageSaveMode::Sample}) {
-        p->addItem(vision::imageSaveModeLabel(m), QString::fromLatin1(vision::imageSaveModeName(m)));
+        p->addItem(imageSaveModeText(m), QString::fromLatin1(vision::imageSaveModeName(m)));   // 数据是英文名，文字只上屏
     }
 }
 
@@ -69,27 +82,27 @@ constexpr int kColFmtOk = 3;
 
 StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, const QStringList& lstStations, QWidget* pParent)
     : QDialog(pParent), m_cfgIn(cfg), m_lstStations(lstStations) {
-    setWindowTitle(QStringLiteral("存储与存图"));
+    setWindowTitle(tr("存储与存图"));
     setModal(true);
     auto* pLayout = new QVBoxLayout(this);
 
     // ---- 总体（标签页之上：总开关与数据根是「全都管」的两项）----
-    m_pChkEnabled = new QCheckBox(QStringLiteral("落盘：检测记录写进记录库，按下面的条件存图"), this);
+    m_pChkEnabled = new QCheckBox(tr("落盘：检测记录写进记录库，按下面的条件存图"), this);
     m_pChkEnabled->setChecked(cfg.bEnabled);
     pLayout->addWidget(m_pChkEnabled);
     auto* pRowRoot = new QHBoxLayout;
-    pRowRoot->addWidget(new QLabel(QStringLiteral("数据根目录"), this));
+    pRowRoot->addWidget(new QLabel(tr("数据根目录"), this));
     m_pEditRoot = new QLineEdit(cfg.strDataRoot, this);
-    m_pEditRoot->setPlaceholderText(QStringLiteral("空 = 程序目录下的 data"));
+    m_pEditRoot->setPlaceholderText(tr("空 = 程序目录下的 data"));
     pRowRoot->addWidget(m_pEditRoot, 1);
-    auto* pBtnBrowse = new QPushButton(QStringLiteral("浏览…"), this);
+    auto* pBtnBrowse = new QPushButton(tr("浏览…"), this);
     connect(pBtnBrowse, &QPushButton::clicked, this, [this] {
-        const QString strDir = QFileDialog::getExistingDirectory(this, QStringLiteral("选数据根目录（建议独立的数据盘）"), m_pEditRoot->text());
+        const QString strDir = QFileDialog::getExistingDirectory(this, tr("选数据根目录（建议独立的数据盘）"), m_pEditRoot->text());
         if (!strDir.isEmpty()) m_pEditRoot->setText(QDir::toNativeSeparators(strDir));
     });
     pRowRoot->addWidget(pBtnBrowse);
     pLayout->addLayout(pRowRoot);
-    pLayout->addWidget(dimLabel(QStringLiteral("图放在 <数据根>/images/日期/工位/OK|NG，记录库是 <数据根>/db/records.sqlite。"
+    pLayout->addWidget(dimLabel(tr("图放在 <数据根>/images/日期/工位/OK|NG，记录库是 <数据根>/db/records.sqlite。"
                                                "建议放独立的数据盘：与系统盘、文件夹回放读盘同盘会抢带宽。不能是盘根、不能是网络路径。改数据根重启后生效。"),
                                 this));
 
@@ -104,39 +117,39 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         m_pCmbMode = new QComboBox(pPage);
         fillModes(m_pCmbMode);
         selectData(m_pCmbMode, QString::fromLatin1(vision::imageSaveModeName(cfg.images.mode)));
-        pForm->addRow(QStringLiteral("存图条件"), m_pCmbMode);
+        pForm->addRow(tr("存图条件"), m_pCmbMode);
         auto* pRowSample = new QHBoxLayout;
         m_pSpinSample = new QSpinBox(pPage);
         m_pSpinSample->setRange(1, 1000000);
-        m_pSpinSample->setPrefix(QStringLiteral("每 "));
-        m_pSpinSample->setSuffix(QStringLiteral(" 件存 1 件"));
+        m_pSpinSample->setPrefix(tr("每 "));
+        m_pSpinSample->setSuffix(tr(" 件存 1 件"));
         m_pSpinSample->setValue(cfg.images.nSampleEvery);
-        m_pChkKeepNg = new QCheckBox(QStringLiteral("NG 仍然全存"), pPage);
+        m_pChkKeepNg = new QCheckBox(tr("NG 仍然全存"), pPage);
         m_pChkKeepNg->setChecked(cfg.images.bSampleKeepNg);
         pRowSample->addWidget(m_pSpinSample);
         pRowSample->addWidget(m_pChkKeepNg);
         pRowSample->addStretch(1);
-        pForm->addRow(QStringLiteral("抽样"), pRowSample);
+        pForm->addRow(tr("抽样"), pRowSample);
         m_pCmbFmtNg = new QComboBox(pPage);
         fillFormats(m_pCmbFmtNg);
         selectData(m_pCmbFmtNg, cfg.images.strFormatNg);
-        pForm->addRow(QStringLiteral("NG 图格式"), m_pCmbFmtNg);
+        pForm->addRow(tr("NG 图格式"), m_pCmbFmtNg);
         m_pCmbFmtOk = new QComboBox(pPage);
         fillFormats(m_pCmbFmtOk);
         selectData(m_pCmbFmtOk, cfg.images.strFormatOk);
-        pForm->addRow(QStringLiteral("OK 图格式"), m_pCmbFmtOk);
+        pForm->addRow(tr("OK 图格式"), m_pCmbFmtOk);
         m_pSpinQuality = new QSpinBox(pPage);
         m_pSpinQuality->setRange(1, 100);
         m_pSpinQuality->setValue(cfg.images.nJpegQuality);
-        pForm->addRow(QStringLiteral("JPEG 质量"), m_pSpinQuality);
+        pForm->addRow(tr("JPEG 质量"), m_pSpinQuality);
         pV->addLayout(pForm);
-        pV->addWidget(dimLabel(QStringLiteral("NG = 工位判不合格（停线 / 换型打断的那一轮只写记录不存图）。一条写图线程每秒约写 25 张 20 MP 的 BMP 或 JPEG——"
+        pV->addWidget(dimLabel(tr("NG = 工位判不合格（停线 / 换型打断的那一轮只写记录不存图）。一条写图线程每秒约写 25 张 20 MP 的 BMP 或 JPEG——"
                                               "高节拍下「全部存」写不过来的会被拒，底栏「存图」格里有张数。立即生效。"),
                                pPage));
-        pV->addWidget(new QLabel(QStringLiteral("按工位覆盖（按工位名，对所有方案里同名的工位都生效）"), pPage));
+        pV->addWidget(new QLabel(tr("按工位覆盖（按工位名，对所有方案里同名的工位都生效）"), pPage));
         m_pTblOverrides = new QTableWidget(pPage);
         m_pTblOverrides->setColumnCount(4);
-        m_pTblOverrides->setHorizontalHeaderLabels({QStringLiteral("工位"), QStringLiteral("存图条件"), QStringLiteral("NG 格式"), QStringLiteral("OK 格式")});
+        m_pTblOverrides->setHorizontalHeaderLabels({tr("工位"), tr("存图条件"), tr("NG 格式"), tr("OK 格式")});
         m_pTblOverrides->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20260927 ZJH 不用 ResizeToContents（记忆：逐项 setItem 时 O(n²) 卡死）
         m_pTblOverrides->verticalHeader()->hide();
         QStringList lstRows = lstStations;
@@ -148,17 +161,17 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
             const QString& strSt = lstRows[r];
             auto* pItem = new QTableWidgetItem(strSt);
             pItem->setFlags(pItem->flags() & ~Qt::ItemIsEditable);
-            if (!lstStations.contains(strSt)) pItem->setToolTip(QStringLiteral("不在当前方案里（别的方案有这个工位名）"));
+            if (!lstStations.contains(strSt)) pItem->setToolTip(tr("不在当前方案里（别的方案有这个工位名）"));
             m_pTblOverrides->setItem(r, kColStation, pItem);
             const QJsonObject oOv = cfg.stationOverrides.value(strSt);
             auto* pMode = new QComboBox(m_pTblOverrides);
-            pMode->addItem(QStringLiteral("跟随缺省"), QString());
+            pMode->addItem(tr("跟随缺省"), QString());
             fillModes(pMode);
             selectData(pMode, oOv.value(QStringLiteral("mode")).toString());
             m_pTblOverrides->setCellWidget(r, kColMode, pMode);
             for (int c : {kColFmtNg, kColFmtOk}) {
                 auto* pFmt = new QComboBox(m_pTblOverrides);
-                pFmt->addItem(QStringLiteral("跟随缺省"), QString());
+                pFmt->addItem(tr("跟随缺省"), QString());
                 fillFormats(pFmt);
                 selectData(pFmt, oOv.value(c == kColFmtNg ? QStringLiteral("formatNg") : QStringLiteral("formatOk")).toString());
                 m_pTblOverrides->setCellWidget(r, c, pFmt);
@@ -167,7 +180,7 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         m_pTblOverrides->resizeColumnsToContents();   // 20260927 ZJH 填完量一次（记忆 qt-tablewidget-resize-to-contents-hang 的做法）
         m_pTblOverrides->horizontalHeader()->setStretchLastSection(true);   // 20260927 ZJH 截图复核：末列铺满，表头右端不留一截空白
         pV->addWidget(m_pTblOverrides, 1);
-        pTabs->addTab(pPage, QStringLiteral("存图"));
+        pTabs->addTab(pPage, tr("存图"));
     }
 
     // ================= 磁盘与清理 =================
@@ -179,34 +192,34 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         m_pSpinMaxGB->setRange(0.0, 1.0e6);
         m_pSpinMaxGB->setDecimals(1);
         m_pSpinMaxGB->setSuffix(QStringLiteral(" GB"));
-        m_pSpinMaxGB->setSpecialValueText(QStringLiteral("不限"));
+        m_pSpinMaxGB->setSpecialValueText(tr("不限"));
         m_pSpinMaxGB->setValue(cfg.disk.dMaxGB);
-        pForm->addRow(QStringLiteral("图占用上限"), m_pSpinMaxGB);
+        pForm->addRow(tr("图占用上限"), m_pSpinMaxGB);
         m_pSpinMinFreeGB = new QDoubleSpinBox(pPage);
         m_pSpinMinFreeGB->setRange(0.0, 1.0e5);
         m_pSpinMinFreeGB->setDecimals(1);
         m_pSpinMinFreeGB->setSuffix(QStringLiteral(" GB"));
-        m_pSpinMinFreeGB->setSpecialValueText(QStringLiteral("不查"));
+        m_pSpinMinFreeGB->setSpecialValueText(tr("不查"));
         m_pSpinMinFreeGB->setValue(cfg.disk.dMinFreeGB);
-        pForm->addRow(QStringLiteral("数据盘至少留"), m_pSpinMinFreeGB);
+        pForm->addRow(tr("数据盘至少留"), m_pSpinMinFreeGB);
         const auto daySpin = [pPage](int nValue) {
             auto* p = new QSpinBox(pPage);
             p->setRange(0, 3650);
-            p->setSuffix(QStringLiteral(" 天"));
-            p->setSpecialValueText(QStringLiteral("不按天删"));
+            p->setSuffix(tr(" 天"));
+            p->setSpecialValueText(tr("不按天删"));
             p->setValue(nValue);
             return p;
         };
         m_pSpinOkDays = daySpin(cfg.disk.nOkDays);
-        pForm->addRow(QStringLiteral("OK 图留"), m_pSpinOkDays);
+        pForm->addRow(tr("OK 图留"), m_pSpinOkDays);
         m_pSpinNgDays = daySpin(cfg.disk.nNgDays);
-        pForm->addRow(QStringLiteral("NG 图留"), m_pSpinNgDays);
+        pForm->addRow(tr("NG 图留"), m_pSpinNgDays);
         m_pSpinNgKeepMin = daySpin(cfg.disk.nNgKeepMinDays);
-        m_pSpinNgKeepMin->setSpecialValueText(QStringLiteral("不保底"));
-        pForm->addRow(QStringLiteral("NG 至少留（按容量删也不越过）"), m_pSpinNgKeepMin);
+        m_pSpinNgKeepMin->setSpecialValueText(tr("不保底"));
+        pForm->addRow(tr("NG 至少留（按容量删也不越过）"), m_pSpinNgKeepMin);
         auto* pRowFull = new QHBoxLayout;
-        m_pRadRoll = new QRadioButton(QStringLiteral("滚动删最旧的（先删回放与 OK，再删够老的 NG）"), pPage);
-        m_pRadStop = new QRadioButton(QStringLiteral("停止存图并报警"), pPage);
+        m_pRadRoll = new QRadioButton(tr("滚动删最旧的（先删回放与 OK，再删够老的 NG）"), pPage);
+        m_pRadStop = new QRadioButton(tr("停止存图并报警"), pPage);
         auto* pGroup = new QButtonGroup(pPage);
         pGroup->addButton(m_pRadRoll);
         pGroup->addButton(m_pRadStop);
@@ -214,26 +227,26 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         pRowFull->addWidget(m_pRadRoll);
         pRowFull->addWidget(m_pRadStop);
         pRowFull->addStretch(1);
-        pForm->addRow(QStringLiteral("到上限或剩余不足时"), pRowFull);
+        pForm->addRow(tr("到上限或剩余不足时"), pRowFull);
         pV->addLayout(pForm);
-        m_pChkSimulated = new QCheckBox(QStringLiteral("模拟相机 / 文件夹回放 / 文件来源的工位也落盘（图进 images_replay，容量不够时最先删）"), pPage);
+        m_pChkSimulated = new QCheckBox(tr("模拟相机 / 文件夹回放 / 文件来源的工位也落盘（图进 images_replay，容量不够时最先删）"), pPage);
         m_pChkSimulated->setChecked(cfg.bIncludeSimulated);
         pV->addWidget(m_pChkSimulated);
         auto* pRowK = new QHBoxLayout;
-        pRowK->addWidget(new QLabel(QStringLiteral("每台相机最多同时在写"), pPage));
+        pRowK->addWidget(new QLabel(tr("每台相机最多同时在写"), pPage));
         m_pSpinInFlight = new QSpinBox(pPage);
         m_pSpinInFlight->setRange(1, 16);
-        m_pSpinInFlight->setSuffix(QStringLiteral(" 张"));
+        m_pSpinInFlight->setSuffix(tr(" 张"));
         m_pSpinInFlight->setValue(cfg.nInFlightPerCamera);
         pRowK->addWidget(m_pSpinInFlight);
         pRowK->addStretch(1);
         pV->addLayout(pRowK);
-        pV->addWidget(dimLabel(QStringLiteral("按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；"
+        pV->addWidget(dimLabel(tr("按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；"
                                               "删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。"
                                               "每台相机在写的张数会从相机的像素池里扣块，改了要「应用到运行」或重启才生效；其余立即生效。"),
                                pPage));
         pV->addStretch(1);
-        pTabs->addTab(pPage, QStringLiteral("磁盘与清理"));
+        pTabs->addTab(pPage, tr("磁盘与清理"));
     }
 
     // ================= 记录与导出 =================
@@ -241,18 +254,18 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         auto* pPage = new QWidget(pTabs);
         auto* pV = new QVBoxLayout(pPage);
         auto* pRowRec = new QHBoxLayout;
-        m_pChkRecords = new QCheckBox(QStringLiteral("写记录库，保留"), pPage);
+        m_pChkRecords = new QCheckBox(tr("写记录库，保留"), pPage);
         m_pChkRecords->setChecked(cfg.bRecords);
         m_pSpinRecordDays = new QSpinBox(pPage);
         m_pSpinRecordDays->setRange(0, 3650);
-        m_pSpinRecordDays->setSuffix(QStringLiteral(" 天"));
-        m_pSpinRecordDays->setSpecialValueText(QStringLiteral("一直留"));
+        m_pSpinRecordDays->setSuffix(tr(" 天"));
+        m_pSpinRecordDays->setSpecialValueText(tr("一直留"));
         m_pSpinRecordDays->setValue(cfg.nRecordDays);
         pRowRec->addWidget(m_pChkRecords);
         pRowRec->addWidget(m_pSpinRecordDays);
         pRowRec->addStretch(1);
         pV->addLayout(pRowRec);
-        pV->addWidget(dimLabel(QStringLiteral("每次检测一行：时刻、工位、方案、件号、判定、耗时、图路径与图的去向（已存 / 被拒 / 写失败 / 已清理 / 停存）、"
+        pV->addWidget(dimLabel(tr("每次检测一行：时刻、工位、方案、件号、判定、耗时、图路径与图的去向（已存 / 被拒 / 写失败 / 已清理 / 停存）、"
                                               "全部检查项与没通过的节点及原因。每行约 1 KB，10 件/秒一天约 0.9 GB（不算进图的上限）。立即生效。"),
                                pPage));
         auto* pRowExp = new QHBoxLayout;
@@ -263,13 +276,13 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         m_pDateTo->setCalendarPopup(true);
         m_pDateTo->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
         m_pCmbExportStation = new QComboBox(pPage);
-        m_pCmbExportStation->addItem(QStringLiteral("全部工位"), QString());
+        m_pCmbExportStation->addItem(tr("全部工位"), QString());
         for (const QString& strSt : lstStations) m_pCmbExportStation->addItem(strSt, strSt);
-        m_pBtnExport = new QPushButton(QStringLiteral("导出 CSV…"), pPage);
+        m_pBtnExport = new QPushButton(tr("导出 CSV…"), pPage);
         m_pBtnExport->hide();   // 20260927 ZJH 组合根注入了导出函数才显示
-        pRowExp->addWidget(new QLabel(QStringLiteral("从"), pPage));
+        pRowExp->addWidget(new QLabel(tr("从"), pPage));
         pRowExp->addWidget(m_pDateFrom);
-        pRowExp->addWidget(new QLabel(QStringLiteral("到"), pPage));
+        pRowExp->addWidget(new QLabel(tr("到"), pPage));
         pRowExp->addWidget(m_pDateTo);
         pRowExp->addWidget(m_pCmbExportStation);
         pRowExp->addWidget(m_pBtnExport);
@@ -285,50 +298,50 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
             const QDate dFrom = m_pDateFrom->date();
             const QDate dTo = m_pDateTo->date();
             if (dFrom > dTo) {
-                m_pLblExport->setText(QStringLiteral("起始日期晚于结束日期"));
+                m_pLblExport->setText(tr("起始日期晚于结束日期"));
                 return;
             }
             const QString strStation = m_pCmbExportStation->currentData().toString();
             const QString strDefault = QDir::home().filePath(QStringLiteral("quartz_records_%1_%2%3.csv")
                                                                  .arg(dFrom.toString(QStringLiteral("yyyyMMdd")), dTo.toString(QStringLiteral("yyyyMMdd")),
                                                                       strStation.isEmpty() ? QString() : QLatin1Char('_') + strStation));
-            const QString strFile = QFileDialog::getSaveFileName(this, QStringLiteral("导出检测记录"), strDefault, QStringLiteral("CSV (*.csv)"));
+            const QString strFile = QFileDialog::getSaveFileName(this, tr("导出检测记录"), strDefault, QStringLiteral("CSV (*.csv)"));
             if (strFile.isEmpty()) return;
             QString strErr;
             int nRows = 0;
             QApplication::setOverrideCursor(Qt::WaitCursor);
             const bool bOk = m_fnExport(dFrom, dTo, strStation, strFile, &strErr, &nRows);
             QApplication::restoreOverrideCursor();
-            m_pLblExport->setText(bOk ? QStringLiteral("已导出 %1 行：%2").arg(nRows).arg(QDir::toNativeSeparators(strFile))
-                                      : QStringLiteral("导出失败：%1").arg(strErr));
+            m_pLblExport->setText(bOk ? tr("已导出 %1 行：%2").arg(nRows).arg(QDir::toNativeSeparators(strFile))
+                                      : tr("导出失败：%1").arg(strErr));
         });
         pV->addStretch(1);
-        pTabs->addTab(pPage, QStringLiteral("记录与导出"));
+        pTabs->addTab(pPage, tr("记录与导出"));
     }
 
     // ================= 状态 =================
     {
         auto* pPage = new QWidget(pTabs);
         auto* pV = new QVBoxLayout(pPage);
-        m_pLblStatus = new QLabel(QStringLiteral("（出口没有接上）"), pPage);
+        m_pLblStatus = new QLabel(tr("（出口没有接上）"), pPage);
         m_pLblStatus->setTextFormat(Qt::PlainText);
         m_pLblStatus->setWordWrap(true);
         m_pLblStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
         m_pLblStatus->setAlignment(Qt::AlignTop | Qt::AlignLeft);
         pV->addWidget(m_pLblStatus, 1);
         auto* pRowBtn = new QHBoxLayout;
-        m_pBtnOpenDir = new QPushButton(QStringLiteral("打开存图目录"), pPage);
+        m_pBtnOpenDir = new QPushButton(tr("打开存图目录"), pPage);
         connect(m_pBtnOpenDir, &QPushButton::clicked, this, [this] {
             if (m_strStatusRoot.isEmpty()) return;
             const QString strImages = m_strStatusRoot + QStringLiteral("/images");
             QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(strImages).exists() ? strImages : m_strStatusRoot));
         });
-        m_pBtnResume = new QPushButton(QStringLiteral("确认日期无误，恢复按天清理"), pPage);
+        m_pBtnResume = new QPushButton(tr("确认日期无误，恢复按天清理"), pPage);
         m_pBtnResume->hide();
         connect(m_pBtnResume, &QPushButton::clicked, this, [this] {
             if (!m_fnResume) return;
-            const auto btn = QMessageBox::question(this, QStringLiteral("恢复按天清理"),
-                                                   QStringLiteral("按天清理是因为系统日期可疑才暂停的。确认电脑的日期时间正确吗？\n"
+            const auto btn = QMessageBox::question(this, tr("恢复按天清理"),
+                                                   tr("按天清理是因为系统日期可疑才暂停的。确认电脑的日期时间正确吗？\n"
                                                                   "恢复后，早于保留天数的图与记录会在下一轮被删掉。"),
                                                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
             if (btn != QMessageBox::Yes) return;
@@ -339,12 +352,12 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         pRowBtn->addWidget(m_pBtnResume);
         pRowBtn->addStretch(1);
         pV->addLayout(pRowBtn);
-        pTabs->addTab(pPage, QStringLiteral("状态"));
+        pTabs->addTab(pPage, tr("状态"));
     }
 
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("确定"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &StorageSettingsDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, this, &StorageSettingsDialog::reject);
     pLayout->addWidget(pButtons);
@@ -433,17 +446,17 @@ void StorageSettingsDialog::accept() {
     if (!c.strDataRoot.isEmpty()) {
         QString strErr;
         if (!vision::StorageConfig::validateDataRoot(QDir::cleanPath(c.strDataRoot), &strErr)) {
-            QMessageBox::warning(this, QStringLiteral("数据根目录"), strErr);
+            QMessageBox::warning(this, tr("数据根目录"), strErr);
             return;
         }
     }
     // 20260927 ZJH 更激进的改动（会让下一轮清理删得更多）：先把预估摆出来，二次确认（评审 v2 R19）
     const QStringList lstMore = vision::StorageConfig::moreAggressiveChanges(m_cfgIn, c);
     if (!lstMore.isEmpty()) {
-        QString strMsg = QStringLiteral("这些改动会让清理删得更多：\n· %1").arg(lstMore.join(QStringLiteral("\n· ")));
-        if (m_fnPreview) strMsg += QStringLiteral("\n\n按新设置，下一轮清理预计：%1").arg(m_fnPreview(c));
-        strMsg += QStringLiteral("\n\n删掉的图找不回来。确定要改吗？");
-        const auto btn = QMessageBox::warning(this, QStringLiteral("确认清理设置"), strMsg, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        QString strMsg = tr("这些改动会让清理删得更多：\n· %1").arg(lstMore.join(QStringLiteral("\n· ")));
+        if (m_fnPreview) strMsg += tr("\n\n按新设置，下一轮清理预计：%1").arg(m_fnPreview(c));
+        strMsg += tr("\n\n删掉的图找不回来。确定要改吗？");
+        const auto btn = QMessageBox::warning(this, tr("确认清理设置"), strMsg, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (btn != QMessageBox::Yes) return;
     }
     QDialog::accept();

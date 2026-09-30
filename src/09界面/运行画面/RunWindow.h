@@ -185,6 +185,7 @@ signals:
     void imageSetOpenRequested(const QString& strStation, const QString& strImagePath);
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
+    void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
     // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
     // （各自独立开关，见 FlowEditController.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）

@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 using namespace HalconCpp;
 
@@ -191,13 +192,13 @@ bool CalibSolver::liftPlanePose(const QVector<double>& vecPose, double dLiftMm, 
         if (pErr) *pErr = strWhy;  // 调用方要才写
         return false;              // 失败
     };
-    if (!pOut) return fail(QStringLiteral("测量面抬高：内部错误，输出为空"));
-    if (!std::isfinite(dLiftMm)) return fail(QStringLiteral("测量面抬高必须是有限数，收到 %1 mm").arg(dLiftMm));
+    if (!pOut) return fail(QCoreApplication::translate("CalibSolver", "测量面抬高：内部错误，输出为空"));
+    if (!std::isfinite(dLiftMm)) return fail(QCoreApplication::translate("CalibSolver", "测量面抬高必须是有限数，收到 %1 mm").arg(dLiftMm));
     // 20260929 ZJH 位姿固定 7 元（3 平移 + 3 旋转 + 1 表示码），与 CalibTable::setPlate 同一条硬校验
-    if (vecPose.size() != 7) return fail(QStringLiteral("测量面抬高：位姿必须是 7 元，收到 %1 元").arg(vecPose.size()));
+    if (vecPose.size() != 7) return fail(QCoreApplication::translate("CalibSolver", "测量面抬高：位姿必须是 7 元，收到 %1 元").arg(vecPose.size()));
     // 20260929 ZJH 逐元查有限，挡住上游算坏的位姿
     for (double d : vecPose) {
-        if (!std::isfinite(d)) return fail(QStringLiteral("测量面抬高：位姿含非有限数"));
+        if (!std::isfinite(d)) return fail(QCoreApplication::translate("CalibSolver", "测量面抬高：位姿含非有限数"));
     }
     // 20260929 ZJH 不抬高就原样交回——不经 HALCON 走一圈，免得表示码之类被规范化成别的写法
     if (dLiftMm == 0.0) { *pOut = vecPose; return true; }
@@ -211,7 +212,7 @@ bool CalibSolver::liftPlanePose(const QVector<double>& vecPose, double dLiftMm, 
         const double dTx = htMat[3].D(), dTy = htMat[7].D(), dTz = htMat[11].D();  // 板原点
         // 20260929 ZJH 法线几乎垂直于光轴时，朝向判据 dNz 的符号不可信，明确拒绝而不是猜一个方向
         if (std::fabs(dNz) < kMinNormalAlongAxis) {
-            return fail(QStringLiteral("测量面抬高：参考姿态的板面几乎与光轴平行（法线与光轴夹角 %1°），判不出哪边朝镜头")
+            return fail(QCoreApplication::translate("CalibSolver", "测量面抬高：参考姿态的板面几乎与光轴平行（法线与光轴夹角 %1°），判不出哪边朝镜头")
                             .arg(std::acos(std::fabs(dNz)) * 180.0 / 3.14159265358979323846, 0, 'f', 1));
         }
         // 20260929 ZJH 相机系 +z 从镜头指向景物。板 z 轴与它同向（dNz > 0，HALCON 自家板的情形）时，
@@ -224,7 +225,7 @@ bool CalibSolver::liftPlanePose(const QVector<double>& vecPose, double dLiftMm, 
             const double dSignedLifted = dSigned + dAlongZ;             // 挪完之后的有向距离（米）
             // 20260929 ZJH 变号或归零 = 平面跑到了投影中心的另一侧或正好穿过它
             if (dSigned == 0.0 || dSignedLifted == 0.0 || (dSigned > 0.0) != (dSignedLifted > 0.0)) {
-                return fail(QStringLiteral("测量面抬高 %1 mm 会越过镜头的投影中心（板面离投影中心只有 %2 mm），"
+                return fail(QCoreApplication::translate("CalibSolver", "测量面抬高 %1 mm 会越过镜头的投影中心（板面离投影中心只有 %2 mm），"
                                            "请核对板厚与工件高")
                                 .arg(dLiftMm).arg(std::fabs(dSigned) / kMeterPerMm, 0, 'f', 1));
             }
@@ -234,7 +235,7 @@ bool CalibSolver::liftPlanePose(const QVector<double>& vecPose, double dLiftMm, 
         *pOut = calibTupleToVec(hoLifted.ConvertToTuple());  // 交回挪好的 7 元位姿
         return true;  // 成功
     } catch (HException& e) {
-        return fail(QStringLiteral("测量面抬高失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        return fail(QCoreApplication::translate("CalibSolver", "测量面抬高失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
     }
 }
 
@@ -247,15 +248,15 @@ QVector<double> CalibSolver::startCamPar(const CalibCameraSetup& setup, int nWid
 }
 
 bool CalibSolver::solveScale(double dKnownLengthMm, double dPixelLength, CalibTable* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("内部错误：输出为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("CalibSolver", "内部错误：输出为空"); return false; }
     if (!std::isfinite(dKnownLengthMm) || dKnownLengthMm <= 0.0) {
-        if (pErr) *pErr = QStringLiteral("比例标定：已知长度必须是有限正数");
+        if (pErr) *pErr = QCoreApplication::translate("CalibSolver", "比例标定：已知长度必须是有限正数");
         return false;
     }
     // 20260913 ZJH 像素长度也要挡 0：现场量的时候没量到（两条边没找着）就会送一个 0 进来，
     // 除下去得到 inf，再被 setScale 拒绝，报出来的错却是「mm/px 必须是有限正数」——离病因太远
     if (!std::isfinite(dPixelLength) || dPixelLength <= 0.0) {
-        if (pErr) *pErr = QStringLiteral("比例标定：像素长度必须是有限正数（量到 %1，多半是这一段没量着）")
+        if (pErr) *pErr = QCoreApplication::translate("CalibSolver", "比例标定：像素长度必须是有限正数（量到 %1，多半是这一段没量着）")
                               .arg(dPixelLength);
         return false;
     }
@@ -266,7 +267,7 @@ bool CalibSolver::solveScale(double dKnownLengthMm, double dPixelLength, CalibTa
 
 bool CalibSolver::solveNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective,
                               CalibTable* pOut, QString* pErr) {
-    if (!pOut) { if (pErr) *pErr = QStringLiteral("内部错误：输出为空"); return false; }
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("CalibSolver", "内部错误：输出为空"); return false; }
     if (!pOut->setNPoint(vecPoints, bProjective, pErr)) return false;
     pOut->setNote(QStringLiteral("%1 点标定（%2），残差 RMS %3 mm")
                       .arg(vecPoints.size())
@@ -286,13 +287,13 @@ QString CalibSolver::planarPoseMethodFor(const QString& strCameraType) {
 
 CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTable* pOut) {
     CalibSolveReport report;
-    if (!pOut) { report.strError = QStringLiteral("内部错误：输出为空"); return report; }
+    if (!pOut) { report.strError = QCoreApplication::translate("CalibSolver", "内部错误：输出为空"); return report; }
     if (!calibCameraTypeValid(input.setup.strCameraType)) {
-        report.strError = QStringLiteral("未知镜头型号：%1").arg(input.setup.strCameraType);
+        report.strError = QCoreApplication::translate("CalibSolver", "未知镜头型号：%1").arg(input.setup.strCameraType);
         return report;
     }
     if (input.vecImages.size() < kMinPoses) {
-        report.strError = QStringLiteral("标定板标定至少要 %1 张不同姿态的图，收到 %2 张")
+        report.strError = QCoreApplication::translate("CalibSolver", "标定板标定至少要 %1 张不同姿态的图，收到 %2 张")
                               .arg(kMinPoses).arg(input.vecImages.size());
         return report;
     }
@@ -300,11 +301,11 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
     // 存在性在这里就查：HALCON 找不到板文件时报的是一个通用的文件错，看不出是「板」的问题
     const QString strDescr = abi::resolveRecipePath(input.strPlateDescr);
     if (strDescr.isEmpty() || !QFileInfo::exists(strDescr)) {
-        report.strError = QStringLiteral("标定板描述文件不存在：%1").arg(strDescr);
+        report.strError = QCoreApplication::translate("CalibSolver", "标定板描述文件不存在：%1").arg(strDescr);
         return report;
     }
     if (input.nRefPoseIndex < 0 || input.nRefPoseIndex >= input.vecImages.size()) {
-        report.strError = QStringLiteral("参考姿态序号 %1 超出范围（共 %2 张）")
+        report.strError = QCoreApplication::translate("CalibSolver", "参考姿态序号 %1 超出范围（共 %2 张）")
                               .arg(input.nRefPoseIndex).arg(input.vecImages.size());
         return report;
     }
@@ -323,7 +324,7 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
             nHeight = static_cast<int>(nH);
         }
         if (nWidth <= 0 || nHeight <= 0) {
-            report.strError = QStringLiteral("第一张标定图尺寸非法");
+            report.strError = QCoreApplication::translate("CalibSolver", "第一张标定图尺寸非法");
             return report;
         }
 
@@ -348,7 +349,7 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
                 ++report.nUsedPoses;
                 // 20260929 ZJH 救回来的记一笔：能用，但这张多半偏噪 / 偏暗
                 if (bRetried) {
-                    report.lstRetriedNotes << QStringLiteral("第 %1 张：默认参数没找到板（%2），加大平滑 %3=%4 后找到——"
+                    report.lstRetriedNotes << QCoreApplication::translate("CalibSolver", "第 %1 张：默认参数没找到板（%2），加大平滑 %3=%4 后找到——"
                                                              "这张多半偏噪或偏暗，建议按采图建议重拍")
                                                   .arg(i + 1).arg(describeHalconError(nCode, strMsg))
                                                   .arg(QLatin1String(findRetryFor(eBoard).szName))
@@ -356,17 +357,17 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
                 }
             } else {
                 report.vecFailedImages.push_back(i);
-                report.lstFailedReasons << QStringLiteral("第 %1 张：%2").arg(i + 1).arg(describeHalconError(nCode, strMsg));
+                report.lstFailedReasons << QCoreApplication::translate("CalibSolver", "第 %1 张：%2").arg(i + 1).arg(describeHalconError(nCode, strMsg));
             }
         }
         if (report.nUsedPoses < kMinPoses) {
-            report.strError = QStringLiteral("只在 %1 张图里找到标定板（至少要 %2 张）：检查板是否拍全、"
+            report.strError = QCoreApplication::translate("CalibSolver", "只在 %1 张图里找到标定板（至少要 %2 张）：检查板是否拍全、"
                                              "有无反光、板描述文件是否与实物一致")
                                   .arg(report.nUsedPoses).arg(kMinPoses);
             return report;
         }
         if (report.vecFailedImages.contains(input.nRefPoseIndex)) {
-            report.strError = QStringLiteral("参考姿态那张图（第 %1 张）没找到标定板，"
+            report.strError = QCoreApplication::translate("CalibSolver", "参考姿态那张图（第 %1 张）没找到标定板，"
                                              "换一张作参考或重拍这一张").arg(input.nRefPoseIndex + 1);
             return report;
         }
@@ -377,7 +378,7 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
         QString strTypeBack;
         QVector<double> vecCamPar;
         if (!calibSplitCamParTuple(htCamPar, &strTypeBack, &vecCamPar)) {
-            report.strError = QStringLiteral("标定结果的内参格式不认识（长度 %1）").arg(htCamPar.Length());
+            report.strError = QCoreApplication::translate("CalibSolver", "标定结果的内参格式不认识（长度 %1）").arg(htCamPar.Length());
             return report;
         }
 
@@ -497,7 +498,7 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
         return report;
     } catch (HException& e) {
         // 20260929 ZJH 认识的码出中文原因（如 #8440 不收敛），不认识的保留原文
-        report.strError = QStringLiteral("标定失败：%1")
+        report.strError = QCoreApplication::translate("CalibSolver", "标定失败：%1")
                               .arg(describeHalconError(static_cast<int>(e.ErrorCode()), QString::fromUtf8(e.ErrorMessage().Text())));
         return report;
     }
@@ -513,16 +514,16 @@ CalibLengthCheck CalibSolver::verifyKnownLength(const abi::ICalibView& calib,
                                                 double dNominalMm) {
     CalibLengthCheck out;
     out.dNominalMm = dNominalMm;
-    if (!calib.hasScale()) { out.strError = QStringLiteral("没有标定"); return out; }
+    if (!calib.hasScale()) { out.strError = QCoreApplication::translate("CalibSolver", "没有标定"); return out; }
     if (!std::isfinite(dNominalMm) || dNominalMm <= 0.0) {
-        out.strError = QStringLiteral("标称长度必须是有限正数，收到 %1").arg(dNominalMm);
+        out.strError = QCoreApplication::translate("CalibSolver", "标称长度必须是有限正数，收到 %1").arg(dNominalMm);
         return out;
     }
     double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
     // 20260913 ZJH 精确档：两端各自映到世界再求距离。用局部比例近似去校验标定是循环论证
     //（近似本身就带着这套标定的误差，量出来当然「准」）
     if (!calib.pixelToWorldMm(dRow1, dCol1, &dX1, &dY1) || !calib.pixelToWorldMm(dRow2, dCol2, &dX2, &dY2)) {
-        out.strError = QStringLiteral("这两个像素点映不到世界平面");
+        out.strError = QCoreApplication::translate("CalibSolver", "这两个像素点映不到世界平面");
         return out;
     }
     out.dMeasuredMm = std::hypot(dX2 - dX1, dY2 - dY1);
@@ -539,7 +540,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
     const qsizetype nTotal = input.vecImages.size();   // 20260929 ZJH 全部标定图张数；与容器同型不收窄
     // 20260913 ZJH 训练集本身要够解得动（kMinPoses），留出集至少要留 1 张，否则这个校验没有意义
     if (nTrainPoses < kMinPoses || nTrainPoses >= nTotal) {
-        out.strError = QStringLiteral("留出法：训练张数要在 %1 到 %2 之间，收到 %3")
+        out.strError = QCoreApplication::translate("CalibSolver", "留出法：训练张数要在 %1 到 %2 之间，收到 %3")
                            .arg(kMinPoses).arg(nTotal - 1).arg(nTrainPoses);
         return out;
     }
@@ -550,7 +551,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
     trainInput.nRefPoseIndex = 0;
     CalibTable trained;
     const CalibSolveReport rTrain = CalibSolver::solvePlate(trainInput, &trained);
-    if (!rTrain.bOk) { out.strError = QStringLiteral("训练集标定失败：%1").arg(rTrain.strError); return out; }
+    if (!rTrain.bOk) { out.strError = QCoreApplication::translate("CalibSolver", "训练集标定失败：%1").arg(rTrain.strError); return out; }
     out.nTrainPoses = rTrain.nUsedPoses;
     out.dFitRmsPx = rTrain.dHalconErrorPx;
 
@@ -578,7 +579,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
             }
         }
         if (vecTestPoses.isEmpty()) {
-            out.strError = QStringLiteral("留出集里一张也没找到标定板");
+            out.strError = QCoreApplication::translate("CalibSolver", "留出集里一张也没找到标定板");
             return out;
         }
         out.nTestPoses = static_cast<int>(vecTestPoses.size());   // 20260929 ZJH 结果字段是 int；留出集几张到几十张
@@ -589,7 +590,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
         const QVector<double> vecObjY =
             calibTupleToVec(testData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("y")));
         if (vecObjX.isEmpty() || vecObjY.size() != vecObjX.size()) {
-            out.strError = QStringLiteral("取不到标定板的标记点真值");
+            out.strError = QCoreApplication::translate("CalibSolver", "取不到标定板的标记点真值");
             return out;
         }
 
@@ -654,7 +655,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
             }
         }
         if (out.nTestPoints < 1) {
-            out.strError = QStringLiteral("留出集上一个点也没能换算，给不出精度");
+            out.strError = QCoreApplication::translate("CalibSolver", "留出集上一个点也没能换算，给不出精度");
             return out;
         }
         out.dHoldoutRmsMm = std::sqrt(dSumSqMm / out.nTestPoints);
@@ -663,7 +664,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
         return out;
     } catch (HException& e) {
         // 20260929 ZJH 同上，错误码走中文对照
-        out.strError = QStringLiteral("留出法校验失败：%1")
+        out.strError = QCoreApplication::translate("CalibSolver", "留出法校验失败：%1")
                            .arg(describeHalconError(static_cast<int>(e.ErrorCode()), QString::fromUtf8(e.ErrorMessage().Text())));
         return out;
     }
@@ -676,19 +677,19 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
 
 CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input, CalibTable* pOut) {
     CalibSolveReport report;
-    if (!pOut) { report.strError = QStringLiteral("内部错误：输出为空"); return report; }
+    if (!pOut) { report.strError = QCoreApplication::translate("CalibSolver", "内部错误：输出为空"); return report; }
     if (!calibCameraTypeValid(input.setup.strCameraType)) {
-        report.strError = QStringLiteral("未知镜头型号：%1").arg(input.setup.strCameraType);
+        report.strError = QCoreApplication::translate("CalibSolver", "未知镜头型号：%1").arg(input.setup.strCameraType);
         return report;
     }
     if (input.vecImages.size() < kMinPoses) {
-        report.strError = QStringLiteral("编码棋盘格标定至少要 %1 张**不同姿态**的图，收到 %2 张。"
+        report.strError = QCoreApplication::translate("CalibSolver", "编码棋盘格标定至少要 %1 张**不同姿态**的图，收到 %2 张。"
                                          "一张图解不出内参——焦距与工作距离在数学上分不开")
                               .arg(kMinPoses).arg(input.vecImages.size());
         return report;
     }
     if (input.nRefPoseIndex < 0 || input.nRefPoseIndex >= input.vecImages.size()) {
-        report.strError = QStringLiteral("参考姿态序号 %1 超出范围（共 %2 张）")
+        report.strError = QCoreApplication::translate("CalibSolver", "参考姿态序号 %1 超出范围（共 %2 张）")
                               .arg(input.nRefPoseIndex).arg(input.vecImages.size());
         return report;
     }
@@ -705,7 +706,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
             nHeight = static_cast<int>(nH);
         }
         if (nWidth <= 0 || nHeight <= 0) {
-            report.strError = QStringLiteral("第一张图尺寸非法");
+            report.strError = QCoreApplication::translate("CalibSolver", "第一张图尺寸非法");
             return report;
         }
 
@@ -716,9 +717,9 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
             if (!det.bOk || det.vecCorners.size() < 4) {
                 report.vecFailedImages.push_back(i);
                 // 20260929 ZJH 原因与序号一一对应（同圆点板那条路）：检测器报了错就用它的，否则是角点太少
-                report.lstFailedReasons << QStringLiteral("第 %1 张：%2").arg(i + 1)
+                report.lstFailedReasons << QCoreApplication::translate("CalibSolver", "第 %1 张：%2").arg(i + 1)
                                                .arg(!det.strError.isEmpty() ? det.strError
-                                                                            : QStringLiteral("只找到 %1 个角点（至少要 4 个）").arg(det.vecCorners.size()));
+                                                                            : QCoreApplication::translate("CalibSolver", "只找到 %1 个角点（至少要 4 个）").arg(det.vecCorners.size()));
             }
             report.vecBoardDetections.push_back(det);
         }
@@ -730,17 +731,17 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
         if (report.nUsedPoses < kMinPoses) {
             QString strWhy;
             for (int i : report.vecFailedImages) {
-                if (!strWhy.isEmpty()) strWhy += QStringLiteral("；");
-                strWhy += QStringLiteral("第 %1 张：%2").arg(i + 1)
+                if (!strWhy.isEmpty()) strWhy += QCoreApplication::translate("CalibSolver", "；");
+                strWhy += QCoreApplication::translate("CalibSolver", "第 %1 张：%2").arg(i + 1)
                               .arg(report.vecBoardDetections[i].strError.isEmpty()
-                                       ? QStringLiteral("角点太少") : report.vecBoardDetections[i].strError);
+                                       ? QCoreApplication::translate("CalibSolver", "角点太少") : report.vecBoardDetections[i].strError);
             }
-            report.strError = QStringLiteral("只有 %1 张图检出可用（至少要 %2 张）。%3")
+            report.strError = QCoreApplication::translate("CalibSolver", "只有 %1 张图检出可用（至少要 %2 张）。%3")
                                   .arg(report.nUsedPoses).arg(kMinPoses).arg(strWhy);
             return report;
         }
         if (report.vecFailedImages.contains(input.nRefPoseIndex)) {
-            report.strError = QStringLiteral("参考姿态那张图（第 %1 张）没检出板，换一张作参考")
+            report.strError = QCoreApplication::translate("CalibSolver", "参考姿态那张图（第 %1 张）没检出板，换一张作参考")
                                   .arg(input.nRefPoseIndex + 1);
             return report;
         }
@@ -764,7 +765,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
             }
         }
         if (vecObjX.size() < 4) {
-            report.strError = QStringLiteral("全部图加起来只看到 %1 个格点，太少").arg(vecObjX.size());
+            report.strError = QCoreApplication::translate("CalibSolver", "全部图加起来只看到 %1 个格点，太少").arg(vecObjX.size());
             return report;
         }
         HTuple htObj;
@@ -813,7 +814,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
         QString strTypeBack;
         QVector<double> vecCamPar;
         if (!calibSplitCamParTuple(htCamPar, &strTypeBack, &vecCamPar)) {
-            report.strError = QStringLiteral("标定结果的内参格式不认识（长度 %1）").arg(htCamPar.Length());
+            report.strError = QCoreApplication::translate("CalibSolver", "标定结果的内参格式不认识（长度 %1）").arg(htCamPar.Length());
             return report;
         }
         HTuple htPoseIdx(static_cast<Hlong>(0));
@@ -884,7 +885,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
         return report;
     } catch (HException& e) {
         // 20260929 ZJH 同上，错误码走中文对照
-        report.strError = QStringLiteral("编码棋盘格标定失败：%1")
+        report.strError = QCoreApplication::translate("CalibSolver", "编码棋盘格标定失败：%1")
                               .arg(describeHalconError(static_cast<int>(e.ErrorCode()), QString::fromUtf8(e.ErrorMessage().Text())));
         return report;
     }

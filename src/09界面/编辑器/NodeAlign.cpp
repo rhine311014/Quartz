@@ -3,19 +3,20 @@
 
 #include <algorithm>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
 QString nodeAlignName(NodeAlignMode mode) {
     switch (mode) {
-    case NodeAlignMode::Left:        return QStringLiteral("左对齐");
-    case NodeAlignMode::HCenter:     return QStringLiteral("水平居中");
-    case NodeAlignMode::Right:       return QStringLiteral("右对齐");
-    case NodeAlignMode::Top:         return QStringLiteral("上对齐");
-    case NodeAlignMode::VCenter:     return QStringLiteral("垂直居中");
-    case NodeAlignMode::Bottom:      return QStringLiteral("下对齐");
-    case NodeAlignMode::DistributeH: return QStringLiteral("水平等距分布");
-    case NodeAlignMode::DistributeV: return QStringLiteral("垂直等距分布");
+    case NodeAlignMode::Left:        return QCoreApplication::translate("quartz::ui::NodeAlign", "左对齐");
+    case NodeAlignMode::HCenter:     return QCoreApplication::translate("quartz::ui::NodeAlign", "水平居中");
+    case NodeAlignMode::Right:       return QCoreApplication::translate("quartz::ui::NodeAlign", "右对齐");
+    case NodeAlignMode::Top:         return QCoreApplication::translate("quartz::ui::NodeAlign", "上对齐");
+    case NodeAlignMode::VCenter:     return QCoreApplication::translate("quartz::ui::NodeAlign", "垂直居中");
+    case NodeAlignMode::Bottom:      return QCoreApplication::translate("quartz::ui::NodeAlign", "下对齐");
+    case NodeAlignMode::DistributeH: return QCoreApplication::translate("quartz::ui::NodeAlign", "水平等距分布");
+    case NodeAlignMode::DistributeV: return QCoreApplication::translate("quartz::ui::NodeAlign", "垂直等距分布");
     }
     return QString();
 }

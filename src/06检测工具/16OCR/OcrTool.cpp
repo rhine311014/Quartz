@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260905 ZJH 每个字符的外接框叠加（轴对齐，来自 SmallestRectangle1，不需要旋转分量）：左上、右上、右下、左下
@@ -23,6 +24,32 @@ abi::OverlayItem charRectOverlay(double dRow1, double dCol1, double dRow2, doubl
 // 而「ROI 怎么过基准系」从此只有一处实现——A1-T4 给半长补尺度那种改动不会再漏文件
 using PlacedRoi = PlacedRect;
 inline PlacedRoi placeRoi(const OcrRoi& roi, const HalconCpp::HHomMat2D& hoBase) { return placeRect1Roi(roi, hoBase); }
+// 20260930 ZJH P8b：字模差异区域的轮廓（不合格色），分块画、最多 30 块——差异只用来看「哪儿不一样」，碎点多了画出来也看不清
+void appendDiffOverlays(const HalconCpp::HRegion& hoDiff, QVector<abi::OverlayItem>* pOv) {
+    const HalconCpp::HRegion hoEach = hoDiff.Connection();
+    const Hlong nAll = hoEach.CountObj();
+    for (Hlong i = 1; i <= nAll && i <= 30; ++i) {
+        HalconCpp::HTuple htRow, htCol;
+        hoEach.SelectObj(i).GetRegionContour(&htRow, &htCol);
+        if (htRow.Length() < 2) continue;   // 单点区域画不成线
+        abi::OverlayItem it;
+        it.kind = abi::OverlayKind::Polyline;
+        it.color = abi::OverlayColor::Ng;
+        fillContourPoints(htRow, htCol, &it.pts);
+        pOv->push_back(it);
+    }
+}
+}
+bool OcrTool::applyParams(const abi::ParamSet& params, QString* pErr) {
+    OcrParams next;
+    if (!next.fromSet(params, pErr)) return false;   // 拒绝 = 一个字都没改（含示教计数器的记录）
+    // 20260930 ZJH P8b：示教计数器与上次不同才算点了示教；第一次装参数（打开配方，计数器可能早就不是 0）不算。
+    // 用 || 累积：两次装参数之间没跑过 run() 时，先前那一下不能被后一次冲掉（同差分比对）
+    if (m_bParamsEverSet) m_bOcvTeachPending = m_bOcvTeachPending || next.ocvTeachRequest() != m_nLastOcvTeach;
+    m_nLastOcvTeach = next.ocvTeachRequest();
+    m_params = next;
+    m_bParamsEverSet = true;
+    return true;
 }
 QVector<abi::FieldDesc> OcrTool::outputFields() const {
     // 20260905 ZJH 修复轮 1（Ruling 32）：rejectCount 是诊断字段（多少段被判成拒识），不接判定参数——
@@ -33,6 +60,10 @@ QVector<abi::FieldDesc> OcrTool::outputFields() const {
             //（原来那条分割路径本来就是把整幅字符排成一串），lines 只有一个元素——
             // 两档的字段形状保持一致，下游不用分情况写
             field("lineCount", "行数", QMetaType::Double), listField("lines", "逐行文本", QMetaType::QString, "", ""),
+            // 20260930 ZJH P8b 字模比对（开着且比成了才有值）：逐字差异按分割顺序（轴 ocvChar），ocvDiff 取差得最多的那个字；
+            // ocvCount = 分割出的字数（含拒识段——字模按分割段一一对应），与字模数比
+            field("ocvDiff", "字模差异", QMetaType::Double, "px2"), listField("ocvDiffs", "逐字差异", QMetaType::Double, "px2", "ocvChar"),
+            field("ocvCount", "分割字数", QMetaType::Double), field("ocvTemplates", "字模数", QMetaType::Int),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
@@ -52,7 +83,12 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("lineCount"), {dNaN});   // 20260913 ZJH M6d / A-29
     table.setScalar(ctx.strNode, QStringLiteral("lines"), {});
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    // 20260930 ZJH P8b 字模比对：没比（关着、出图、没示教）就是 NaN / 空
+    table.setScalar(ctx.strNode, QStringLiteral("ocvDiff"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("ocvDiffs"), {});
+    table.setScalar(ctx.strNode, QStringLiteral("ocvCount"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("ocvTemplates"), {m_ocv.count()});
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("OcrTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
@@ -72,6 +108,14 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         QVariantList lstLines;
         QVector<Hlong> vecLineLens;   // 自动分割时每行的字符数，用来把分类出来的整串切回逐行
         bool bFindTextTimedOut = false;   // 20260929 ZJH 自动档 find_text 超了单帧上限：这一帧没找完
+        // 20260930 ZJH P8b 字模比对的结果（开着且比成了才有）
+        bool bOcvOk = true;                        // 关着 / 没比：不参与判定
+        bool bOcvCountOk = true, bOcvDiffOk = true;
+        double dOcvDiff = dNaN, dOcvCount = dNaN;
+        QVariantList lstOcvDiffs;
+        QString strOcvError;                       // 非空 = 字模比对配置错（没示教、文件读不了、位深变了）：OCR 的输出照写，最后按配置错返回
+        HalconCpp::HRegion hoOcvDiff;              // 差异区域（原图坐标），画轮廓用
+        hoOcvDiff.GenEmptyRegion();                // 缺省构造的区域是未初始化句柄，没比的时候也得是个能 Connection 的空区域
         if (!bOutside) {
             // 20260905 ZJH .omc 是 MLP 分类器、.occ 是 CNN 分类器，两套算子不通用，按扩展名分派——不做成独立 engine
             // 参数：用户选字体已隐含分类器，再给一个开关只会让两者不一致时行为不可预测（brief Step 5 同一取舍）
@@ -263,9 +307,42 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             // 一个字都没认出来时 strText 是空串，空串不该被任何正则判为合格，所以先看 dCharCount
             if (!m_params.pattern().isEmpty())
                 bPatternOk = (dCharCount > 0.0) && m_params.patternRe().match(strText).hasMatch();
+            // ---- 20260930 ZJH P8b 字模比对（裁定 P8-d / P8-d′ / P8-e）：用同一套分割出的字，逐字与字模比灰度 ----
+            if (m_params.ocvMode() && bFindTextTimedOut) {
+                // 找文本超时：这一帧的字没找完，字数是假的——不示教、不比对（字符数那一行已写明超时，一个根因一行红）；
+                // 点了示教的说清没教成，不悄悄留到下一帧
+                if (m_bOcvTeachPending) {
+                    m_bOcvTeachPending = false;
+                    strOcvError = QCoreApplication::translate("OcrTool", "找文本超时，这一帧的字没找完，没法示教字模：缩小识别区域或调大「单帧找文本上限」后再示教");
+                }
+            } else if (m_params.ocvMode()) {
+                bool bReady = true;
+                if (m_bOcvTeachPending) {
+                    // 点过示教：拿这一帧分割出的字当字模，先于装载——示教成功后同一帧接着比，当场看得到逐字差异全 0
+                    m_bOcvTeachPending = false;   // 只认这一帧：失败了不留到下一帧（再点一次就是）
+                    bReady = m_ocv.teach(img, regionChars, m_params.ocvFile(), &strOcvError);
+                }
+                if (bReady) bReady = m_ocv.ensureLoaded(m_params.ocvFile(), &strOcvError);
+                if (bReady) bReady = m_ocv.sameDepth(img, &strOcvError);
+                if (bReady) {
+                    dOcvCount = static_cast<double>(nChars);
+                    bOcvCountOk = (nChars == static_cast<Hlong>(m_ocv.count()));
+                    // 字数对不上就不逐字比：按顺序对应已经错位，逐字差异没有意义（「字模字数」那一项已经红了——一个根因一行红）
+                    if (bOcvCountOk) {
+                        std::vector<double> vecDiffs;
+                        m_ocv.compare(img, regionChars, m_params.ocvAbsThreshold(), m_params.ocvVarThreshold(), &vecDiffs, &hoOcvDiff);
+                        for (const double d : vecDiffs) {
+                            lstOcvDiffs.push_back(d);
+                            if (std::isnan(dOcvDiff) || d > dOcvDiff) dOcvDiff = d;   // 取差得最多的那个字来判
+                        }
+                        bOcvDiffOk = abi::CheckItem::inRange(dOcvDiff, -1e9, m_params.ocvDiffMax());
+                    }
+                    bOcvOk = bOcvCountOk && bOcvDiffOk;
+                }
+            }
             // 20260905 ZJH 叠加每个字符外接框：颜色跟着「本轮整体判定」走，不按字符单独分色——
             // 通过/不通过是字符数/置信度/文本比对判定项的事，不是单个字符自己的事（与一维码/二维码同一取舍）
-            const bool bSymbolOk = bCountOk && bConfOk && bTextOk && bPatternOk;
+            const bool bSymbolOk = bCountOk && bConfOk && bTextOk && bPatternOk && bOcvOk;   // 20260930 ZJH P8b：字模比对也算进整体
             if (nChars > 0) {
                 HalconCpp::HTuple htR1, htC1, htR2, htC2;
                 // 20260905 ZJH HALCON 偏差（HRegion.h 确认）：SmallestRectangle1 对多对象区域一次调用即返回 N 个对象
@@ -275,21 +352,37 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                     ov.push_back(charRectOverlay(htR1[i].D(), htC1[i].D(), htR2[i].D(), htC2[i].D(), bSymbolOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng));
                 }
             }
+            appendDiffOverlays(hoOcvDiff, &ov);   // 20260930 ZJH P8b：字模差异画在字框之后（没比、没差异时是空区域，一笔不画）
+        } else if (m_params.ocvMode() && m_bOcvTeachPending) {
+            // 20260930 ZJH P8b：点了示教、这一帧识别区域却在图外——示教只认这一帧，说清没教成（不悄悄留到下一帧去教）
+            m_bOcvTeachPending = false;
+            strOcvError = QCoreApplication::translate("OcrTool", "识别区域在图外，这一帧没法示教字模：把件放好、区域落在图上再示教");
         }
-        const bool bOk = bCountOk && bConfOk && bTextOk && bPatternOk;   // 20260913 ZJH M6d / A-29
+        const bool bOk = bCountOk && bConfOk && bTextOk && bPatternOk && bOcvOk;   // 20260913 ZJH M6d / A-29；20260930 ZJH P8b 字模比对
         table.setScalar(ctx.strNode, QStringLiteral("text"), {strText});
         table.setScalar(ctx.strNode, QStringLiteral("confidence"), {dConfidence});
         table.setScalar(ctx.strNode, QStringLiteral("charCount"), {dCharCount});
         table.setScalar(ctx.strNode, QStringLiteral("rejectCount"), {dRejectCount});
         table.setScalar(ctx.strNode, QStringLiteral("lineCount"), {dLineCount});
         table.setScalar(ctx.strNode, QStringLiteral("lines"), lstLines);
+        // 20260930 ZJH P8b 字模比对的输出
+        table.setScalar(ctx.strNode, QStringLiteral("ocvDiff"), {dOcvDiff});
+        table.setScalar(ctx.strNode, QStringLiteral("ocvDiffs"), lstOcvDiffs);
+        table.setScalar(ctx.strNode, QStringLiteral("ocvCount"), {dOcvCount});
+        table.setScalar(ctx.strNode, QStringLiteral("ocvTemplates"), {m_ocv.count()});
+        if (!strOcvError.isEmpty()) {
+            // 字模比对配置错（同差分比对「宁可报错不要装作能算」）：识别结果与字框照写——示教前先看得到分割对不对——判定不出（ok 留假、检查项留空）
+            table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+            ctx.strError = strOcvError;
+            return abi::ToolStatus::ConfigError;
+        }
         QVector<abi::CheckItem> items;
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("字符数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("charCount"));
         itCount.dValue = dCharCount; itCount.dMin = m_params.charCountMin(); itCount.dMax = m_params.charCountMax(); itCount.bOk = bCountOk;
         // 20260929 ZJH 超时写明原因与实际上限（0 = 自动时也写出生效的毫秒数）
         if (bFindTextTimedOut) {
-            itCount.strNote = QStringLiteral("找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」")
+            itCount.strNote = QCoreApplication::translate("OcrTool", "找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」")
                                   .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
         }
         items.push_back(itCount);
@@ -321,6 +414,21 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
             itPat.strName = QStringLiteral("字符正则"); itPat.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("text"));
             itPat.dValue = bPatternOk ? 1.0 : 0.0; itPat.dMin = 1.0; itPat.dMax = 1e9; itPat.bOk = bPatternOk;
             items.push_back(itPat);
+        }
+        // 20260930 ZJH P8b：字模比对比成了才出（追加在既有各项之后，行序在配方之间稳定）。「字模差异」只在真逐字比过时出——
+        // 字数对不上没比，那时只有「字模字数」一行红（一个根因一行红）
+        if (!std::isnan(dOcvCount)) {
+            if (!lstOcvDiffs.isEmpty()) {
+                abi::CheckItem itOcv;
+                itOcv.strName = QStringLiteral("字模差异"); itOcv.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("ocvDiff"));
+                itOcv.dValue = dOcvDiff; itOcv.dMin = -1e9; itOcv.dMax = m_params.ocvDiffMax(); itOcv.bOk = bOcvDiffOk;
+                items.push_back(itOcv);
+            }
+            abi::CheckItem itTpl;
+            itTpl.strName = QStringLiteral("字模字数"); itTpl.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("ocvCount"));
+            // 上下限都是字模张数：「3 / 3–3」一眼看出差几个；限由示教定，判定档里没有键可改（改限找不到键 = 不给改，是对的）
+            itTpl.dValue = dOcvCount; itTpl.dMin = m_ocv.count(); itTpl.dMax = m_ocv.count(); itTpl.bOk = bOcvCountOk;
+            items.push_back(itTpl);
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(items));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));

@@ -14,6 +14,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
+#include <QHeaderView>   // 20260930 ZJH P6g：参数名列宽（用户拖没拖过）
 #include <QLabel>
 #include <QDialog>          // 20260923 ZJH 多键选择器：就地弹一个小窗，不经宿主分发
 #include <QDialogButtonBox>
@@ -28,6 +29,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 namespace {
@@ -133,7 +135,7 @@ void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) 
 bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& strTip,
                    const QStringList& lstSelected, const QStringList& lstRest, QString* pStrOut) {
     QDialog dlg(pParent);
-    dlg.setWindowTitle(QStringLiteral("选择%1").arg(strLabel));
+    dlg.setWindowTitle(QCoreApplication::translate("quartz::ui::PropertyPanel", "选择%1").arg(strLabel));
     auto* pLay = new QVBoxLayout(&dlg);
 
     // 把算子自己的 strTip 原样摆在这里：顺序的硬要求就写在那句话里，
@@ -143,7 +145,7 @@ bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& str
         pTip->setWordWrap(true);
         pLay->addWidget(pTip);
     }
-    auto* pHint = new QLabel(QStringLiteral("勾选要用的图，<b>从上到下的顺序就是层序</b>；用「上移 / 下移」调整。"), &dlg);
+    auto* pHint = new QLabel(QCoreApplication::translate("quartz::ui::PropertyPanel", "勾选要用的图，<b>从上到下的顺序就是层序</b>；用「上移 / 下移」调整。"), &dlg);
     pHint->setWordWrap(true);
     pLay->addWidget(pHint);
 
@@ -158,8 +160,8 @@ bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& str
     pLay->addWidget(pList, 1);
 
     auto* pRow = new QHBoxLayout();
-    auto* pBtnUp = new QPushButton(QStringLiteral("上移"), &dlg);
-    auto* pBtnDown = new QPushButton(QStringLiteral("下移"), &dlg);
+    auto* pBtnUp = new QPushButton(QCoreApplication::translate("quartz::ui::PropertyPanel", "上移"), &dlg);
+    auto* pBtnDown = new QPushButton(QCoreApplication::translate("quartz::ui::PropertyPanel", "下移"), &dlg);
     pRow->addWidget(pBtnUp);
     pRow->addWidget(pBtnDown);
     pRow->addStretch(1);
@@ -203,7 +205,7 @@ QString cappedIssueLines(const QStringList& lst) {
     constexpr int kMaxLines = 6;   // 面板里最多列几条；应用确认框另有 12 条的上限（对话框高度的余量大得多）
     QStringList lstShown;
     for (int i = 0; i < lst.size() && i < kMaxLines; ++i) lstShown << QStringLiteral("· %1").arg(lst.at(i));
-    if (lst.size() > kMaxLines) lstShown << QStringLiteral("…另有 %1 条").arg(lst.size() - kMaxLines);   // 其余只报条数
+    if (lst.size() > kMaxLines) lstShown << QCoreApplication::translate("quartz::ui::PropertyPanel", "…另有 %1 条").arg(lst.size() - kMaxLines);   // 其余只报条数
     return lstShown.join(QLatin1Char('\n'));   // 每条一行
 }
 
@@ -231,7 +233,7 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     auto* pLayout = new QVBoxLayout(this);
 
     // 20260904 ZJH 标题：显示当前「工位 / 节点」；showNode 之前先给个占位文字，不留空白
-    m_pTitle = new QLabel(QStringLiteral("未选中节点"), this);
+    m_pTitle = new QLabel(tr("未选中节点"), this);
     // 20260904 ZJH 防御性编程自查发现：QLabel 默认 Qt::AutoText 会按内容"像不像 HTML"启发式决定要不要当富文本解析；
     // 标题文字里的工位名/节点名来自方案文件（recipe JSON，配置作者写的，不是完全不可控），万一恰好含 '<'/'>' 字符，
     // AutoText 可能把它当成没写全的标签而截断/错渲染。强制 PlainText，文字永远按字面显示，不做任何解析
@@ -239,8 +241,14 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     pLayout->addWidget(m_pTitle);
 
     m_pTree = new QTreeWidget(this);
-    m_pTree->setHeaderLabels({QStringLiteral("参数"), QStringLiteral("值")});
+    m_pTree->setHeaderLabels({tr("参数"), tr("值")});
     m_pTree->setColumnWidth(0, 150);
+    // 20260930 ZJH P6g：英文标签比中文长一截（「边幅值阈值」→ Edge amplitude threshold），固定 150 会截成「Edge amplitude th…」，
+    // 改为按内容定宽（见 fitNameColumn）。用户拖过表头分隔线就尊重他的宽度——程序自己改宽时由 m_bAutoSizingCol0 挡住这条信号
+    connect(m_pTree->header(), &QHeaderView::sectionResized, this, [this](int nSection, int, int) {
+        if (nSection == 0 && !m_bAutoSizingCol0) m_bUserSizedCol0 = true;   // 只认参数名列、只认不是程序改的
+    });
+    m_pTree->viewport()->installEventFilter(this);   // 视口宽度变了（拖分隔条、窗口缩放、首次显示）重算列宽上限
     m_pTree->setAlternatingRowColors(true);   // 20260904 ZJH 隔行底色：现场层常见 5~8 行，颜色交替更容易对齐看清哪行对哪个编辑器
     // 20260907 ZJH T5 终审 B 同根因排查（先 Read 本类实现确认过）：本树不像 CheckItemTable 那样有整行红/黄底
     // （rebuild() 从未调 setBackground），但选中态背景同样会盖掉列 0 的层/分组/参数名文字颜色；而这棵树从来
@@ -258,7 +266,7 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     // 可能带进类似 "< min" 这样的片段；锁死 PlainText，不让 AutoText 的启发式判断有机会误判
     m_pHint->setTextFormat(Qt::PlainText);
     // 20260927 ZJH ②：提示条右侧的「仍然写入」——引用闸拦下提交时才出现
-    m_pForceWrite = new QPushButton(QStringLiteral("仍然写入"), this);
+    m_pForceWrite = new QPushButton(tr("仍然写入"), this);
     m_pForceWrite->hide();
     connect(m_pForceWrite, &QPushButton::clicked, this, [this] {
         const PendingForce pending = m_pendingForce;
@@ -331,7 +339,7 @@ void PropertyPanel::rebuild() {
     m_mapEditors.clear();
     m_pTree->clear();   // 20260904 ZJH QTreeWidget 拥有 setItemWidget 挂上去的编辑器：删项连带删掉，不用逐个 delete
     // 20260904 ZJH 标题先按当前 station()/node() 写好：节点名为空时明确提示"未选中节点"，非空时"<工位> / <节点>"
-    m_pTitle->setText(m_model.node().isEmpty() ? QStringLiteral("未选中节点")
+    m_pTitle->setText(m_model.node().isEmpty() ? tr("未选中节点")
                                                 : QStringLiteral("%1 / %2").arg(m_model.station(), m_model.node()));
     refreshRefNote();   // 20260927 ZJH ②：换节点 / 刷新时常驻引用问题行跟着重算（没有节点时清空）
     if (m_pendingForce.strStation != m_model.station() || m_pendingForce.strNode != m_model.node()) discardPendingForce();   // 换了节点：上一个节点被拦下的提交作废
@@ -344,12 +352,14 @@ void PropertyPanel::rebuild() {
     // 对应现场/判定/专家/显示这个顺序（枚举声明行自带的中文注释就是这么配的），但这里仍然显式列出、不直接拿
     // static_cast<ParamTier>(i) 挨个转下标遍历——UI 要求的显示顺序和 abi 头文件的枚举声明顺序是两件事，只是眼下
     // 数值恰好相等；写成显式表以后 abi 一侧插入新档位或调整声明顺序，这里不用跟着联动改，也不会因为巧合被打破而静默排错
+    // 20260930 ZJH P6g：去掉 static——函数内 static 只在第一次调用时求值，tr() 会钉住那一刻的界面语言
+    //（卸掉译文后层名仍是英文，冒烟实测）；四项的小表每次重建现造，代价可以忽略
     struct TierInfo { abi::ParamTier tier; QString strLabel; };
-    static const TierInfo kTierOrder[] = {
-        {abi::ParamTier::Field,   QStringLiteral("现场")},
-        {abi::ParamTier::Judge,   QStringLiteral("判定")},
-        {abi::ParamTier::Expert,  QStringLiteral("专家")},
-        {abi::ParamTier::Display, QStringLiteral("显示")},
+    const TierInfo kTierOrder[] = {
+        {abi::ParamTier::Field,   tr("现场")},
+        {abi::ParamTier::Judge,   tr("判定")},
+        {abi::ParamTier::Expert,  tr("专家")},
+        {abi::ParamTier::Display, tr("显示")},
         // 20260921 ZJH Hidden **不列在这里**，于是它的行永远进不了树。见 ParamSpec.h 里那段头注：
         // 键仍在、值仍在、算子照读，只是不渲染
     };
@@ -409,6 +419,26 @@ void PropertyPanel::rebuild() {
             }
         }
     }
+    fitNameColumn();   // 20260930 ZJH P6g：换了节点，标签长短跟着变——参数名列重新定宽
+}
+
+// 20260930 ZJH P6g：参数名列按最长标签定宽。下限 150 = 原先的固定宽（中文标签基本都在这以内，中文界面不变样）；
+// 上限取树视口的一半——值列至少留一半给数值框 / 下拉，不能为了露全标签把值挤没。面板拉宽时上限跟着放宽，
+// 英文长标签就露全了；用户手动拖过分隔线就不再动（他的宽度优先）
+void PropertyPanel::fitNameColumn() {
+    if (m_bUserSizedCol0) return;   // 用户拖过：尊重他的宽度
+    constexpr int kMinWidth = 150;  // 原先的固定宽
+    m_bAutoSizingCol0 = true;       // 下面两次改宽是程序自己改的，不算用户拖
+    m_pTree->resizeColumnToContents(0);   // 先量出最长标签（含层级缩进）要多宽
+    const int nCap = std::max(kMinWidth, m_pTree->viewport()->width() / 2);   // 至少把一半留给值列
+    m_pTree->setColumnWidth(0, std::clamp(m_pTree->columnWidth(0), kMinWidth, nCap));
+    m_bAutoSizingCol0 = false;
+}
+
+bool PropertyPanel::eventFilter(QObject* pWatched, QEvent* pEvent) {
+    // 20260930 ZJH P6g：树视口尺寸变了（拖分隔条、窗口缩放、首次显示）——参数名列的上限跟着变，重算一次
+    if (pWatched == m_pTree->viewport() && pEvent->type() == QEvent::Resize) fitNameColumn();
+    return QWidget::eventFilter(pWatched, pEvent);   // 不吞事件：视口照常处理自己的尺寸变化
 }
 
 QWidget* PropertyPanel::makeReadOnlyLabel(const PropertyRow& row) {
@@ -417,7 +447,7 @@ QWidget* PropertyPanel::makeReadOnlyLabel(const PropertyRow& row) {
     QString strText;
     switch (row.type) {
     case abi::ParamType::Bool:
-        strText = row.varValue.toBool() ? QStringLiteral("是") : QStringLiteral("否");
+        strText = row.varValue.toBool() ? tr("是") : tr("否");
         break;
     case abi::ParamType::Int:
         strText = QString::number(row.varValue.toInt());
@@ -517,7 +547,7 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
             pLay->setSpacing(4);
             auto* pLine = new QLineEdit(pWrap);
             pLine->setText(row.varValue.toString());
-            auto* pBtn = new QPushButton(QStringLiteral("选择…"), pWrap);
+            auto* pBtn = new QPushButton(tr("选择…"), pWrap);
             // 20260923 ZJH 按钮设 Fixed：属性面板的最小宽被钳在 260px（见 minimumSizeHint 那条注释），
             // 给按钮设最小宽会让它在窄面板里被裁掉右半截、点不到
             pBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
@@ -551,9 +581,9 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
             pLay->setSpacing(4);
             auto* pLine = new QLineEdit(pWrap);
             pLine->setText(row.varValue.toString());
-            auto* pBtn = new QPushButton(QStringLiteral("选…"), pWrap);
+            auto* pBtn = new QPushButton(tr("选…"), pWrap);
             pBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);   // 同「选择…」那条注释：别给最小宽
-            pBtn->setToolTip(QStringLiteral("从上游节点与它们的输出里选"));
+            pBtn->setToolTip(tr("从上游节点与它们的输出里选"));
             pLay->addWidget(pLine, 1);
             pLay->addWidget(pBtn, 0);
             const QString strKey = row.strKey;
@@ -614,14 +644,14 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
         pLay->setSpacing(4);
         auto* pLine = new QLineEdit(pWrap);
         pLine->setText(row.varValue.toString());
-        auto* pBtn = new QPushButton(QStringLiteral("浏览…"), pWrap);
+        auto* pBtn = new QPushButton(tr("浏览…"), pWrap);
         // 20260918 ZJH 按钮不抢横向空间：路径本身才是要看清的那一半
         pBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         pLay->addWidget(pLine, 1);
         pLay->addWidget(pBtn, 0);
         const QString strKey = row.strKey;
         const bool bFolder = (row.type == abi::ParamType::Folder);
-        const QString strFilter = row.strFileFilter.isEmpty() ? QStringLiteral("所有文件 (*)") : row.strFileFilter;
+        const QString strFilter = row.strFileFilter.isEmpty() ? tr("所有文件 (*)") : row.strFileFilter;
         const QString strLabel = row.strLabel;
         connect(pLine, &QLineEdit::editingFinished, this, [this, pLine, strKey]() {
             commitFromEditor(strKey, pLine->text());   // 手敲/粘贴照旧走同一条提交通路
@@ -636,8 +666,8 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
                 else if (QFileInfo(fi.absolutePath()).exists()) strStart = fi.absolutePath();
             }
             const QString strPicked = bFolder
-                ? QFileDialog::getExistingDirectory(this, QStringLiteral("选择%1").arg(strLabel), strStart)
-                : QFileDialog::getOpenFileName(this, QStringLiteral("选择%1").arg(strLabel), strStart, strFilter);
+                ? QFileDialog::getExistingDirectory(this, tr("选择%1").arg(strLabel), strStart)
+                : QFileDialog::getOpenFileName(this, tr("选择%1").arg(strLabel), strStart, strFilter);
             if (strPicked.isEmpty()) return;   // 用户取消：什么都不改
             pLine->setText(strPicked);
             commitFromEditor(strKey, strPicked);
@@ -685,7 +715,7 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
         auto* pRowLayout = new QHBoxLayout(pWidget);
         pRowLayout->setContentsMargins(0, 0, 0, 0);
         auto* pSummary = new QLabel(roiSummaryText(row.strRoiShape, row.varValue.toMap()), pWidget);
-        auto* pBtnEdit = new QPushButton(QStringLiteral("在图上编辑"), pWidget);
+        auto* pBtnEdit = new QPushButton(tr("在图上编辑"), pWidget);
         pRowLayout->addWidget(pSummary, 1);
         pRowLayout->addWidget(pBtnEdit, 0);
         const QString strKey = row.strKey;
@@ -730,7 +760,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             // 改了它之后，这次被拦下的旧值再点「仍然写入」就会盖掉别人刚写好的新值
             m_pendingForce = PendingForce{m_model.station(), m_model.node(), strKey, value, m_model.value(strKey)};
             m_hintKind = HintKind::Rejected;
-            m_pHint->setText(QStringLiteral("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
+            m_pHint->setText(tr("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
             applyHintColor();
             m_pForceWrite->show();
             return;
@@ -792,7 +822,7 @@ QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant
         QString strLine = (i.strNode == m_model.node() && i.strKey == strKey) ? i.strText : vision::describeRefIssue(i, flowAfter, m_registry);
         // 名字在编辑器草稿里有、方案里没有：多半是改了名 / 新拖进来还没应用
         if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
-            strLine += QStringLiteral("（编辑器里有这个名字，还没应用到运行——先点「应用到运行」，或填运行中的名字）");
+            strLine += tr("（编辑器里有这个名字，还没应用到运行——先点「应用到运行」，或填运行中的名字）");
         lst << strLine;
     }
     return lst;
@@ -807,11 +837,11 @@ void PropertyPanel::refreshRefNote() {
         m_bRefNoteError = m_bRefNoteError || i.level == vision::RefIssueLevel::Error;
         QString strLine = vision::describeRefIssue(i, pDef->flow, m_registry);
         if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
-            strLine += QStringLiteral("（编辑器里有这个名字，还没应用到运行）");
+            strLine += tr("（编辑器里有这个名字，还没应用到运行）");
         lst << strLine;
     }
     // 标明是「运行中的方案」：面板改的就是它；画布角标看的是编辑器草稿，两者在应用前可能不同
-    m_pRefNote->setText(lst.isEmpty() ? QString() : QStringLiteral("引用问题（运行中的方案）：\n%1").arg(cappedIssueLines(lst)));
+    m_pRefNote->setText(lst.isEmpty() ? QString() : tr("引用问题（运行中的方案）：\n%1").arg(cappedIssueLines(lst)));
     applyHintColor();
 }
 
@@ -823,11 +853,11 @@ void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& 
     if (!strErr.isEmpty()) {
         // 20260904 ZJH 拒绝：Solution::setParam 给的原因原样显示，红色示警——这种情况编辑器已经回滚，操作员要知道为什么没生效
         m_hintKind = HintKind::Rejected;
-        m_pHint->setText(QStringLiteral("拒绝：%1").arg(strErr));
+        m_pHint->setText(tr("拒绝：%1").arg(strErr));
     } else if (!lstFixes.isEmpty()) {
         // 20260904 ZJH 修正：值被接受但改过（越界钳制、偶数拨成奇数等），醒目色提示但不是错误
         m_hintKind = HintKind::Fixed;
-        m_pHint->setText(QStringLiteral("已修正：%1").arg(lstFixes.join(QStringLiteral("；"))));
+        m_pHint->setText(tr("已修正：%1").arg(lstFixes.join(tr("；"))));
     } else {
         // 20260904 ZJH 没有修正也没有错误：原样接受，提示条清空，不留旧内容误导下一次操作
         m_hintKind = HintKind::None;

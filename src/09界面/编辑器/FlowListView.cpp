@@ -38,13 +38,13 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(0, 0, 0, 0);
     pLayout->setSpacing(2);
-    auto* pTitle = new QLabel(QStringLiteral("流程"), this);
+    auto* pTitle = new QLabel(tr("流程"), this);
     pTitle->setContentsMargins(6, 4, 6, 0);
     pLayout->addWidget(pTitle);
 
     m_pTable = new QTableWidget(0, 4, this);
     // 20260928 ZJH ⑤b R1：首列表头「#」改「序」——「#3」专指逐个检测的第几个，执行顺序另用一个字
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("序"), QStringLiteral("节点"), QStringLiteral("结果"), QStringLiteral("耗时")});
+    m_pTable->setHorizontalHeaderLabels({tr("序"), tr("节点"), tr("结果"), tr("耗时")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -55,7 +55,7 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     m_pTable->horizontalHeader()->setSectionResizeMode(kColResult, QHeaderView::ResizeToContents);
     m_pTable->horizontalHeader()->setSectionResizeMode(kColTime, QHeaderView::ResizeToContents);
     m_pTable->horizontalHeader()->setHighlightSections(false);
-    m_pTable->setToolTip(QStringLiteral("按执行顺序列出流程里的节点；点一行 = 画布上选中它；双击 = 只运行本节点；"
+    m_pTable->setToolTip(tr("按执行顺序列出流程里的节点；点一行 = 画布上选中它；双击 = 只运行本节点；"
                                         "右键：只运行本节点 / 运行到此 / 停用启用 / 上移下移 / 重命名 / 删除"));
     pLayout->addWidget(m_pTable, 1);
 
@@ -105,7 +105,7 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             // 只有画布上卡片变灰——用户在清单里一眼看不出"这一行其实不参与"
             if (!r.bEnabled) {
                 for (QTableWidgetItem* pCell : {pIdx, pName, pResult, pTime}) pCell->setForeground(t.colorTextDim);
-                pName->setText(r.strName + QStringLiteral("（已停用）"));
+                pName->setText(r.strName + tr("（已停用）"));
             }
             m_pTable->setItem(i, kColIndex, pIdx);
             m_pTable->setItem(i, kColName, pName);
@@ -148,20 +148,20 @@ void FlowListView::contextMenuEvent(QContextMenuEvent* pEvent) {
     QMenu menu(this);
     // 20260925 ZJH A4：与画布右键同一组动作、同一套按键标注（按键从 EditorKeys.h 取，与真正生效的那份是同一个）。
     // 原先这里只有「运行到此」，没有「只运行本节点」也没有「停用/启用」——调参时最常用的两件事都得回画布上找卡片
-    QAction* pRunOnly = menu.addAction(keys::menuText(QStringLiteral("只运行本节点"), keys::runOnly()));
-    QAction* pRun = menu.addAction(keys::menuText(QStringLiteral("运行到此"), keys::runTo()));
+    QAction* pRunOnly = menu.addAction(keys::menuText(tr("只运行本节点"), keys::runOnly()));
+    QAction* pRun = menu.addAction(keys::menuText(tr("运行到此"), keys::runTo()));
     menu.addSeparator();
     bool bNowEnabled = true;
     for (const FlowListRow& r : m_vecRows) if (r.strName == strNode) { bNowEnabled = r.bEnabled; break; }
-    QAction* pToggle = menu.addAction(bNowEnabled ? QStringLiteral("停用本节点") : QStringLiteral("启用本节点"));
+    QAction* pToggle = menu.addAction(bNowEnabled ? tr("停用本节点") : tr("启用本节点"));
     menu.addSeparator();
-    QAction* pUp = menu.addAction(QStringLiteral("上移"));
-    QAction* pDown = menu.addAction(QStringLiteral("下移"));
-    pUp->setToolTip(QStringLiteral("与前一个节点换位（只在直线流程里有唯一含义）"));
-    pDown->setToolTip(QStringLiteral("与后一个节点换位（只在直线流程里有唯一含义）"));
+    QAction* pUp = menu.addAction(tr("上移"));
+    QAction* pDown = menu.addAction(tr("下移"));
+    pUp->setToolTip(tr("与前一个节点换位（只在直线流程里有唯一含义）"));
+    pDown->setToolTip(tr("与后一个节点换位（只在直线流程里有唯一含义）"));
     menu.addSeparator();
-    QAction* pRename = menu.addAction(keys::menuText(QStringLiteral("重命名"), keys::rename()));
-    QAction* pDelete = menu.addAction(keys::menuText(QStringLiteral("删除"), keys::remove()));
+    QAction* pRename = menu.addAction(keys::menuText(tr("重命名"), keys::rename()));
+    QAction* pDelete = menu.addAction(keys::menuText(tr("删除"), keys::remove()));
     QAction* pChosen = menu.exec(pEvent->globalPos());
     pEvent->accept();
     if (!pChosen) return;
@@ -185,7 +185,7 @@ void FlowListView::applyFooter() {
     // 流程为空时让位给「还没有节点」——那时候告诉用户下一步做什么比一句旧合计要紧
     if (m_vecRows.isEmpty()) {
         m_pHint->setStyleSheet(QString());
-        m_pHint->setText(QStringLiteral("还没有节点：从上面的工具箱拖一个进画布"));
+        m_pHint->setText(tr("还没有节点：从上面的工具箱拖一个进画布"));
         return;
     }
     // 字色每次现取：换主题走 repaintTheme → setRows → 这里，颜色跟着换

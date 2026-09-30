@@ -1,4 +1,5 @@
 #include "HalconView.h"
+#include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的叠加文字按界面语言上屏）
 #include <QTimer>   // 20260925 ZJH P3 复查 R10：读数补发
 #include <QMetaMethod>   // 20260925 ZJH P3 复查 R10：读数补发
 #include <QCursor>   // 20260925 ZJH P3 复查 R10：读数补发
@@ -576,7 +577,7 @@ void HalconView::paintEvent(QPaintEvent* pEvent) {
     Q_UNUSED(pEvent)
     // 20260918 ZJH 懒重建的落点：paint 只在控件真正映射、原生句柄有效时到来，此时开窗才开得成（详见 releaseWindow 的注释）
     if (!m_pWindow || m_bWindowDirty) {
-        if (m_pWindow) releaseWindow("paint 时发现窗口已置脏");
+        if (m_pWindow) releaseWindow("paint 时发现窗口已置脏");   // i18n: skip（只进日志的原因）
         ensureWindow();
         if (m_pWindow) { m_bWindowDirty = false; attachDrawingObjects(); }
     }
@@ -638,7 +639,7 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                                       .arg(width()).arg(height()).arg(deviceExtent().width()).arg(deviceExtent().height()));
             // 20260917 ZJH #5154 = HWindow 的父句柄已销毁（探针 setpart/main.cpp 逐一排过：巨大/越界的 part、超出父窗口的
             // extents 都不报这个码，只有父 HWND 被 DestroyWindow 之后才报）——当场按新句柄重建，不让白屏留到下一次
-            if (e.ErrorCode() == kErrWindowAreaInvalid) { releaseWindow("resize 撞 #5154：父句柄已死"); update(); }
+            if (e.ErrorCode() == kErrWindowAreaInvalid) { releaseWindow("resize 撞 #5154：父句柄已死"); update(); }   // i18n: skip（只进日志的原因）
         }
     }
     QWidget::resizeEvent(pEvent);
@@ -848,7 +849,7 @@ void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
             }
         }
     }
-    const QString strLabel = hasDisplayOverride() && !m_strOverrideLabel.isEmpty() ? m_strOverrideLabel : QStringLiteral("底图");
+    const QString strLabel = hasDisplayOverride() && !m_strOverrideLabel.isEmpty() ? m_strOverrideLabel : tr("底图");
     emit cursorReadout(pixelReadoutText(m_nImgW, m_nImgH, bInside, nRow, nCol, vecVals, strLabel));
 }
 
@@ -1019,7 +1020,7 @@ void HalconView::ensureWindow() {
         // 20260904 ZJH 开窗失败（极端情况，比如 HALCON 运行时没起来）：清空指针退回"没有窗口"状态，redraw()
         // 等函数看 m_pWindow 是否为空就知道要不要跳过；原因记 tooltip 给现场肉眼看，日志走 QZ_LOGE 留痕
         m_pWindow.reset();
-        setToolTip(QStringLiteral("HALCON 窗口创建失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        setToolTip(tr("HALCON 窗口创建失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
         // 20260918 ZJH 开失败（典型是 #5101：句柄正在重建）：置脏，下一次 paint 再试；日志只记前 3 次与之后每 50 次，免得每帧刷屏
         m_bWindowDirty = true;
         ++m_nOpenFailures;
@@ -1027,7 +1028,7 @@ void HalconView::ensureWindow() {
             QZ_LOGW("HalconView", QStringLiteral("ensureWindow 失败（第 %1 次，下次 paint 重试）：%2").arg(m_nOpenFailures).arg(QString::fromUtf8(e.ErrorMessage().Text())));
     } catch (...) {
         m_pWindow.reset();
-        setToolTip(QStringLiteral("HALCON 窗口创建失败：未知异常"));
+        setToolTip(tr("HALCON 窗口创建失败：未知异常"));
         QZ_LOGE("HalconView", QStringLiteral("ensureWindow 失败：未知异常"));
     }
 }
@@ -1187,7 +1188,7 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
             // 连同 dRadius 专属 Circle；四舍五入到整数像素给 SetTposition（它收 Hlong）
             m_pWindow->SetTposition(static_cast<Hlong>(std::llround(item.pts.first().y())),
                                      static_cast<Hlong>(std::llround(item.pts.first().x())));
-            m_pWindow->WriteString(item.strText.toUtf8().constData());
+            m_pWindow->WriteString(trTool(item.strText).toUtf8().constData());   // 20260930 ZJH P6g：叠加文字上屏译
             break;
         }
     }

@@ -17,6 +17,7 @@
 // m_hoSource 留着——所以「调用方持住 FramePtr」这条对两种图都照旧成立，契约没有变（TestTileGrid 有一条用例钉住）。
 #include "TileGrid.h"
 #include <QByteArray>
+#include <QCoreApplication>   // 20260930 ZJH 合并 main：缺省标签「底图」走翻译（与 PixelReadout 同一条译文）
 #include <QSize>
 #include <QString>
 #include <QVector>
@@ -70,7 +71,7 @@ public:
     //   · bInside = false（鼠标不在控件上），或落在图外（留白带、NaN）：只报尺寸；
     //   · 无图：空串（调用方据此清空标签）。
     // 纯函数（不碰 GL / QWidget），单元用例直接照
-    QString readoutText(double dRow, double dCol, bool bInside, const QString& strLabel = QStringLiteral("底图")) const;
+    QString readoutText(double dRow, double dCol, bool bInside, const QString& strLabel = QCoreApplication::translate("quartz::ui::PixelReadout", "底图")) const;
 
     // 20260913 ZJH 统计（bench 用）：已经真正降采样出来的层数与它们合计占的字节数
     int builtLevelCount() const;

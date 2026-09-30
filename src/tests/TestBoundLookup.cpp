@@ -98,3 +98,32 @@ TEST_CASE("BoundLookup: 按钮动作键存取往返，认不出的键返回假")
     CHECK_FALSE(actionFromKey(QStringLiteral("selfDestruct"), nullptr));
     CHECK(allActions().size() == 3);
 }
+
+// 20260929 ZJH P5d-3（表达式判定 裁定 P5-l / P5-o，先红后绿）：绑定控件的「提示」——单项的灯（NG 压过提示）、不是逐个的看那一条、
+// 逐个的全组合格且有提示是琥珀、另有不合格或节点出错照旧 NG；计数与「显示哪一个」把提示算合格
+TEST_CASE("P5d BoundLookup: 提示——单项的灯（NG 压过提示）；逐个的全组合格且有提示是琥珀，另有不合格 / 节点出错照旧 NG；计数把提示算合格") {
+    abi::CheckItem warn = item("偏移", "计算.value2", 0.8, true);
+    warn.bWarn = true;
+    CHECK(itemLight(warn) == BoundLight::Warn);
+    abi::CheckItem both = warn;
+    both.bOk = false;
+    CHECK(itemLight(both) == BoundLight::Ng);                   // NG 压过提示
+    CHECK(itemLight(item("间距", "计算.value1", 3, true)) == BoundLight::Ok);
+    CHECK(itemLight(item("间距", "计算.value1", 9, false)) == BoundLight::Ng);
+    const BoundGroup gOne = findBoundGroup({warn}, QStringLiteral("计算.value2"));
+    CHECK(boundLight(gOne, true, -1) == BoundLight::Warn);      // 不是逐个的：看那一条
+    const BoundGroup gBoth = findBoundGroup({both}, QStringLiteral("计算.value2"));
+    CHECK(boundLight(gBoth, true, -1) == BoundLight::Ng);
+    abi::CheckItem instWarn = inst(13.4, true, 1);
+    instWarn.bWarn = true;
+    const BoundGroup gInst = findBoundGroup({inst(12.0, true, 0), instWarn, inst(12.1, true, 2)}, QStringLiteral("卡尺.value"));
+    CHECK(gInst.nOk == 3);
+    CHECK(gInst.nWarn == 1);
+    CHECK(boundLight(gInst, true, 3) == BoundLight::Warn);
+    CHECK(boundLight(gInst, false, 3) == BoundLight::Ng);      // 节点这一件有出错的个：NG 照旧压过
+    CHECK(boundLight(gInst, true, 4) == BoundLight::Ng);       // 少了一项
+    CHECK(boundCountText(gInst, 3) == QStringLiteral("3/3 个"));
+    CHECK(gInst.nShow == 1);                                    // 都合格取离限值最近的——越限的提示项在限外，最近
+    const BoundGroup gNg = findBoundGroup({instWarn, inst(13.6, false, 2)}, QStringLiteral("卡尺.value"));
+    CHECK(boundLight(gNg, true, 2) == BoundLight::Ng);
+}

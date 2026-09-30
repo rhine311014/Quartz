@@ -43,13 +43,13 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     auto* pViewLayout = new QHBoxLayout(m_pViewBar);
     pViewLayout->setContentsMargins(8, 0, 0, 0);   // 与标题隔开一点
     pViewLayout->setSpacing(2);
-    m_pBtnViewBase = new QPushButton(QStringLiteral("底图"), m_pViewBar);
-    m_pBtnViewBase->setToolTip(QStringLiteral("工作图——训练、画 ROI 用的就是这张。带本节点的叠加"));
-    m_pBtnViewInput = new QPushButton(QStringLiteral("输入"), m_pViewBar);
-    m_pBtnViewInput->setToolTip(QStringLiteral("本节点真正读的那张图（参数 imageFrom 指的，比如上游预处理的输出）。"
+    m_pBtnViewBase = new QPushButton(tr("底图"), m_pViewBar);
+    m_pBtnViewBase->setToolTip(tr("工作图——训练、画 ROI 用的就是这张。带本节点的叠加"));
+    m_pBtnViewInput = new QPushButton(tr("输入"), m_pViewBar);
+    m_pBtnViewInput->setToolTip(tr("本节点真正读的那张图（参数 imageFrom 指的，比如上游预处理的输出）。"
                                                "带本节点的叠加——算子的叠加坐标就在这张图上"));
-    m_pBtnViewOutput = new QPushButton(QStringLiteral("输出"), m_pViewBar);
-    m_pBtnViewOutput->setToolTip(QStringLiteral("本节点这一轮写出的图。不画叠加：叠加的坐标在输入图上，"
+    m_pBtnViewOutput = new QPushButton(tr("输出"), m_pViewBar);
+    m_pBtnViewOutput->setToolTip(tr("本节点这一轮写出的图。不画叠加：叠加的坐标在输入图上，"
                                                 "镜像、旋转、摆正之后图幅可能不变、坐标却变了，画上去会偏"));
     m_pViewGroup = new QButtonGroup(this);
     m_pViewGroup->setExclusive(true);
@@ -64,7 +64,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pOutputBox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_pOutputBox->setMinimumContentsLength(5);   // 名字再长也不撑宽标题行（下拉展开时照样看得全）
     m_pOutputBox->setFocusPolicy(Qt::NoFocus);
-    m_pOutputBox->setToolTip(QStringLiteral("这个节点写出了不止一张图，选看哪一张"));
+    m_pOutputBox->setToolTip(tr("这个节点写出了不止一张图，选看哪一张"));
     m_pOutputBox->setVisible(false);
     pViewLayout->addWidget(m_pOutputBox);
     m_pViewBar->setVisible(false);   // 缺省隐藏：宿主调 setImageViews 且真有可切的图才出现
@@ -87,17 +87,17 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pReadout = new QLabel(this);
     m_pReadout->setTextFormat(Qt::PlainText);
     m_pReadout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_pReadout->setMinimumWidth(m_pReadout->fontMetrics().horizontalAdvance(QStringLiteral("底图 5472×3648 · x 5471 y 3647 · 灰度 255")));
-    m_pReadout->setToolTip(QStringLiteral("鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，"
+    m_pReadout->setMinimumWidth(m_pReadout->fontMetrics().horizontalAdvance(tr("底图 5472×3648 · x 5471 y 3647 · 灰度 255")));
+    m_pReadout->setToolTip(tr("鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，"
                                           "不一定是这个节点实际读的那张（例如经过预处理之后的）"));
     pTopLayout->addWidget(m_pReadout, 0, Qt::AlignVCenter);
 
-    m_pBtnAccept = new QPushButton(QStringLiteral("确定"), this);
+    m_pBtnAccept = new QPushButton(tr("确定"), this);
     m_pBtnAccept->setVisible(false);   // 20260907 ZJH 简报：确定/取消缺省隐藏，ROI 编辑期由 FlowEditController 调 setRoiButtonsVisible(true) 才现身
     connect(m_pBtnAccept, &QPushButton::clicked, this, &PreviewStrip::roiAccept);
     pTopLayout->addWidget(m_pBtnAccept, 0, Qt::AlignVCenter);
 
-    m_pBtnCancel = new QPushButton(QStringLiteral("取消"), this);
+    m_pBtnCancel = new QPushButton(tr("取消"), this);
     m_pBtnCancel->setVisible(false);
     connect(m_pBtnCancel, &QPushButton::clicked, this, &PreviewStrip::roiCancel);
     pTopLayout->addWidget(m_pBtnCancel, 0, Qt::AlignVCenter);
@@ -115,27 +115,27 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pRegionTitle->setTextFormat(Qt::PlainText);
     pBar->addWidget(m_pRegionTitle);
     m_pShapeBox = new QComboBox(m_pRegionBar);
-    m_pShapeBox->addItem(QStringLiteral("矩形"), QStringLiteral("rect1"));
-    m_pShapeBox->addItem(QStringLiteral("旋转矩形"), QStringLiteral("rect2"));
-    m_pShapeBox->addItem(QStringLiteral("圆"), QStringLiteral("circle"));
-    m_pShapeBox->addItem(QStringLiteral("多边形"), QStringLiteral("polygon"));
+    m_pShapeBox->addItem(tr("矩形"), QStringLiteral("rect1"));
+    m_pShapeBox->addItem(tr("旋转矩形"), QStringLiteral("rect2"));
+    m_pShapeBox->addItem(tr("圆"), QStringLiteral("circle"));
+    m_pShapeBox->addItem(tr("多边形"), QStringLiteral("polygon"));
     // 20260921 ZJH 用户 09-21：「掩模少了自由路径和全图填充，自由路径可以把全图填充的抠出来」。
     // 这两项是**配套**的一种画法，对大圆弧/不规则件比一个个摆矩形省事得多：
     //   先「全图填充 + 加入」盖满整张图，再「自由路径 + 擦除」把要保留的那一块抠出来。
     // 没有它们时，用户只能用矩形去逼近一条弧边，边上永远留锯齿
-    m_pShapeBox->addItem(QStringLiteral("自由路径"), QStringLiteral("freehand"));
-    m_pShapeBox->addItem(QStringLiteral("全图填充"), QStringLiteral("fullimage"));
+    m_pShapeBox->addItem(tr("自由路径"), QStringLiteral("freehand"));
+    m_pShapeBox->addItem(tr("全图填充"), QStringLiteral("fullimage"));
     pBar->addWidget(m_pShapeBox);
     m_pVertexBox = new QSpinBox(m_pRegionBar);
     m_pVertexBox->setRange(4, 12); m_pVertexBox->setSingleStep(2); m_pVertexBox->setValue(4);
-    m_pVertexBox->setPrefix(QStringLiteral("顶点 "));
+    m_pVertexBox->setPrefix(tr("顶点 "));
     m_pVertexBox->setVisible(false);
     pBar->addWidget(m_pVertexBox);
     // 20260921 ZJH 画笔直径（用户 09-21「可以调整画笔大小，默认 30PX」）。
     // 上限给到 500：20 MP 图上想一笔刷掉一大片背景时，30 px 的笔要拖很久
     m_pBrushBox = new QSpinBox(m_pRegionBar);
     m_pBrushBox->setRange(1, 500); m_pBrushBox->setSingleStep(5); m_pBrushBox->setValue(30);
-    m_pBrushBox->setPrefix(QStringLiteral("画笔 "));
+    m_pBrushBox->setPrefix(tr("画笔 "));
     m_pBrushBox->setSuffix(QStringLiteral(" px"));
     m_pBrushBox->setVisible(false);
     pBar->addWidget(m_pBrushBox);
@@ -143,19 +143,19 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
         m_pVertexBox->setVisible(regionShape() == QStringLiteral("polygon"));
         m_pBrushBox->setVisible(regionShape() == QStringLiteral("freehand"));   // 20260921 ZJH 只有画笔用得上它
     });
-    m_pBtnNewShape = new QPushButton(QStringLiteral("新图形"), m_pRegionBar);
-    m_pBtnAdd = new QPushButton(QStringLiteral("加入"), m_pRegionBar);
+    m_pBtnNewShape = new QPushButton(tr("新图形"), m_pRegionBar);
+    m_pBtnAdd = new QPushButton(tr("加入"), m_pRegionBar);
     // 20260919 ZJH 用户 09-19 点名看创科：创科的屏蔽编辑有「恢复」笔、奥普特有「擦除屏蔽」。
     // 此前画错一笔只能「清空」重来——一个把盘上原有掩模也一并清掉的动作，代价大得离谱
-    m_pBtnErase = new QPushButton(QStringLiteral("擦除"), m_pRegionBar);
-    m_pBtnErase->setToolTip(QStringLiteral("先点「新图形」画一个，再点这里把它从区域里减掉"));
-    m_pBtnUndo = new QPushButton(QStringLiteral("撤销"), m_pRegionBar);
-    m_pBtnRestore = new QPushButton(QStringLiteral("还原"), m_pRegionBar);
-    m_pBtnRestore->setToolTip(QStringLiteral("丢掉这一轮画的全部笔，回到刚打开时的样子（盘上原有的那份留着）"));
-    m_pBtnClear = new QPushButton(QStringLiteral("清空"), m_pRegionBar);
-    m_pBtnClear->setToolTip(QStringLiteral("清成空白——连盘上原有的那份一起清掉"));
-    m_pBtnFinish = new QPushButton(QStringLiteral("完成"), m_pRegionBar);
-    m_pBtnRegionCancel = new QPushButton(QStringLiteral("取消"), m_pRegionBar);
+    m_pBtnErase = new QPushButton(tr("擦除"), m_pRegionBar);
+    m_pBtnErase->setToolTip(tr("先点「新图形」画一个，再点这里把它从区域里减掉"));
+    m_pBtnUndo = new QPushButton(tr("撤销"), m_pRegionBar);
+    m_pBtnRestore = new QPushButton(tr("还原"), m_pRegionBar);
+    m_pBtnRestore->setToolTip(tr("丢掉这一轮画的全部笔，回到刚打开时的样子（盘上原有的那份留着）"));
+    m_pBtnClear = new QPushButton(tr("清空"), m_pRegionBar);
+    m_pBtnClear->setToolTip(tr("清成空白——连盘上原有的那份一起清掉"));
+    m_pBtnFinish = new QPushButton(tr("完成"), m_pRegionBar);
+    m_pBtnRegionCancel = new QPushButton(tr("取消"), m_pRegionBar);
     for (QPushButton* p : {m_pBtnNewShape, m_pBtnAdd, m_pBtnErase, m_pBtnUndo, m_pBtnRestore, m_pBtnClear, m_pBtnFinish, m_pBtnRegionCancel}) pBar->addWidget(p);
     connect(m_pBtnNewShape, &QPushButton::clicked, this, &PreviewStrip::regionNewShape);
     connect(m_pBtnAdd, &QPushButton::clicked, this, &PreviewStrip::regionAdd);
@@ -244,14 +244,14 @@ bool PreviewStrip::frozen() const {
 }
 
 void PreviewStrip::refreshTitle() {
-    QString strTitle = m_strNode.isEmpty() ? QStringLiteral("预览") : QStringLiteral("预览 · %1").arg(m_strNode);
+    QString strTitle = m_strNode.isEmpty() ? tr("预览") : tr("预览 · %1").arg(m_strNode);
     // 20260925 ZJH B5：看的不是底图时，标题写明是哪张——截图、口头描述时「我看的是哪张」不能靠记忆
     if (m_pViewBar && m_pViewBar->isVisibleTo(this)) {
         const ImageView view = currentImageView();
         if (view == ImageView::Input && !m_strInputName.isEmpty())
-            strTitle += QStringLiteral(" · 输入：%1").arg(m_strInputName);
+            strTitle += tr(" · 输入：%1").arg(m_strInputName);
         else if (view == ImageView::Output && m_pOutputBox->count() > 0)
-            strTitle += QStringLiteral(" · 输出：%1（不画叠加）").arg(m_pOutputBox->currentText());
+            strTitle += tr(" · 输出：%1（不画叠加）").arg(m_pOutputBox->currentText());
     }
     m_pTitle->setText(strTitle);
 }
@@ -314,7 +314,7 @@ void PreviewStrip::setRegionBarMode(RegionBarMode mode, const QString& strTitle)
     for (QWidget* p : std::initializer_list<QWidget*>{m_pShapeBox, m_pBtnNewShape, m_pBtnAdd, m_pBtnErase, m_pBtnUndo, m_pBtnRestore, m_pBtnClear, m_pBtnFinish}) p->setVisible(bEdit);
     m_pVertexBox->setVisible(bEdit && regionShape() == QStringLiteral("polygon"));
     m_pBrushBox->setVisible(bEdit && regionShape() == QStringLiteral("freehand"));
-    m_pBtnRegionCancel->setText(bEdit ? QStringLiteral("取消") : QStringLiteral("关闭"));
+    m_pBtnRegionCancel->setText(bEdit ? tr("取消") : tr("关闭"));
     if (mode == RegionBarMode::Hidden) m_pRegionInfo->clear();
 }
 

@@ -32,6 +32,7 @@ enum class NodeRefFormat {
     FieldRef,       // 单个「名.字段」（判定规则左右字段）；不是这个形状（比如填的是数字）就原样
     Template,       // 文本里的 {名.字段} 占位符（发送结果模板）；内建占位符 {station} 等没有点号，天然不受影响
     JsonRowsKey,    // JSON 数组，每个对象的 "key" 是「名.字段」（PLC 写分配表）
+    JsonRowsExpr,   // 20260929 ZJH P5c：JSON 数组，每个对象的 "expr" 是表达式，里面的 {名.字段} 是引用（计算节点的规则；文字里的花括号不算）
 };
 
 struct NodeRefSlot {

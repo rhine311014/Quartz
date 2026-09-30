@@ -2,6 +2,7 @@
 #include <QRegularExpression>
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& BarCodeParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -135,7 +136,7 @@ bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     if (dElementSizeMax < dElementSizeMin) {
         // 20260910 ZJH 终审修复波 Minor：老配方若单独把 elementSizeMin 调大到超过缺省的 elementSizeMax（8.0）就会
         // 触发这条拒绝，文案补一句该调哪个键，不然用户只看到两个数值、不知道是该调低 min 还是调高 max
-        if (pErr) *pErr = QStringLiteral("element_size_max=%1 小于 element_size_min=%2；请同时调高 elementSizeMax（缺省 8.0）").arg(dElementSizeMax, 0, 'f', 2).arg(dElementSizeMin, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("BarCodeParams", "element_size_max=%1 小于 element_size_min=%2；请同时调高 elementSizeMax（缺省 8.0）").arg(dElementSizeMax, 0, 'f', 2).arg(dElementSizeMin, 0, 'f', 2);
         return false;
     }
     // 20260910 ZJH 跨键校验必须在写成员**之前**做（与 CaliperParams::fromSet 同一条纪律，ParamSet::validate
@@ -152,7 +153,7 @@ bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             const QString strTrim = strItem.trimmed();   // 20260910 ZJH 逗号后带空格也要认："EAN-13, Code 128"
             if (strTrim.isEmpty()) continue;              // 20260910 ZJH 去空项：连续逗号/首尾逗号不当成一个码制
             if (strTrim == QStringLiteral("auto") || !lstEnumValues.contains(strTrim)) {
-                if (pErr) *pErr = QStringLiteral("未知码制：%1").arg(strTrim);
+                if (pErr) *pErr = QCoreApplication::translate("BarCodeParams", "未知码制：%1").arg(strTrim);
                 return false;
             }
             lstCodeTypeList.push_back(strTrim);
@@ -170,7 +171,7 @@ bool BarCodeParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         // 而这个模式本该整串匹配得上。包成锚定式后 PCRE 会自己回溯到 AB
         const QRegularExpression re(QRegularExpression::anchoredPattern(strPattern));
         if (!re.isValid()) {
-            if (pErr) *pErr = QStringLiteral("码文正则不合法：%1（位置 %2）")
+            if (pErr) *pErr = QCoreApplication::translate("BarCodeParams", "码文正则不合法：%1（位置 %2）")
                                   .arg(re.errorString()).arg(re.patternErrorOffset());
             return false;
         }

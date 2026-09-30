@@ -1,5 +1,6 @@
 // 20260928 ZJH ⑤b 逐个检测区的纯逻辑（设计修订 v2 R2 / R5，Ruling ⑤b-a…d）。头注见 InstanceRegions.h
 #include "InstanceRegions.h"
+#include <QCoreApplication>     // 20260930 ZJH P6h：问题句子在产生处译（裁定 P6-e）
 #include <QCryptographicHash>   // 20260928 ZJH ⑤b P6：穴位数 / 模型指纹 / 改动摘要
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,6 +14,7 @@
 #include <algorithm>   // std::min（收缩点的出队键）
 #include <cmath>       // 20260928 ZJH ⑤b P6：std::abs（穴位位置比对）
 #include <climits>     // INT_MAX
+#include <functional>  // 20260930 ZJH P6h：问题句子按主语现拼
 #include <map>
 
 namespace quartz::vision {
@@ -32,13 +34,17 @@ const QHash<QString, PerInstanceClass>& classTable() {
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Eligible);
         }
         // 在外面用区的结果（汇总、分流、对外发送、取图）：不逐个跑、也不报错
-        for (const char* sz : {"Judge", "Condition", "PlcRead", "PlcWrite", "SendResult", "ImageSource"}) {
+        for (const char* sz : {"Judge", "Calc", "Condition", "PlcRead", "PlcWrite", "SendResult", "ImageSource"}) {   // 20260929 ZJH P5b：计算同判定
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Consumer);
         }
         // 不能逐个跑：差分比对按基准摆正后整幅比单一参考（区内 N−1 个必假 NG，数据评审 M7）；景深融合 / 光度立体要多张图
         for (const char* sz : {"VariationCompare", "DepthOfFieldFusion", "PhotometricStereo"}) {
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Cannot);
         }
+        m.insert(QStringLiteral("TrendEdge"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：趋势边缘
+        m.insert(QStringLiteral("DlSegment"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分割
+        m.insert(QStringLiteral("DlAnomaly"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习异常检测
+        m.insert(QStringLiteral("DlClassify"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分类
         return m;
     }();
     return s_map;
@@ -55,17 +61,17 @@ QString whyNotText(const FlowNode& node, const InstanceTypeInfo& info) {
     case PerInstanceClass::Eligible:
         // 20260928 ZJH 可逐个跑的类型里只有预处理带条件：帧平均 ≥ 2 有跨次状态
         if (node.strType == QLatin1String("Preprocess") && info.fnParam(node, QStringLiteral("frameAvg")).toInt() >= 2)
-            return QStringLiteral("帧平均要攒多帧，逐个会把 N 个当成 N 帧");
+            return QCoreApplication::translate("InstanceRegions", "帧平均要攒多帧，逐个会把 N 个当成 N 帧");
         return QString();
     case PerInstanceClass::Consumer:
-        return QStringLiteral("判定、条件、通信、图像源不逐个跑，它们在逐个检测外面用结果");
+        return QCoreApplication::translate("InstanceRegions", "判定、条件、通信、图像源不逐个跑，它们在逐个检测外面用结果");
     case PerInstanceClass::Cannot:
-        if (node.strType == QLatin1String("VariationCompare")) return QStringLiteral("它整幅图比单一参考，逐个时其余的都会判 NG");
-        return QStringLiteral("它要多张图");
+        if (node.strType == QLatin1String("VariationCompare")) return QCoreApplication::translate("InstanceRegions", "它整幅图比单一参考，逐个时其余的都会判 NG");
+        return QCoreApplication::translate("InstanceRegions", "它要多张图");
     case PerInstanceClass::Unknown:
         break;
     }
-    return QStringLiteral("这种节点没登记能不能逐个跑");
+    return QCoreApplication::translate("InstanceRegions", "这种节点没登记能不能逐个跑");
 }
 
 // 从 seeds 出发沿连线（正向 / 反向）可达的节点（不含 seeds 自己，除非经环回到——DAG 上不会）
@@ -83,7 +89,11 @@ QSet<QString> reachFrom(const QStringList& lstSeeds, const QHash<QString, QStrin
     return setSeen;
 }
 
-QString quoted(const QString& str) { return QStringLiteral("『%1』").arg(str); }
+QString quoted(const QString& str) { return QCoreApplication::translate("InstanceRegions", "『%1』").arg(str); }
+
+// 20260930 ZJH P6h：问题句子的主语——面板上持有者自称「本节点」，运行期由源节点报时换成持有者名（quoted）。
+// 句子把主语留作占位符、两种说法各拼一次；原来运行期那份是拿面板那份按中文原文去前缀、替换「本节点」，界面换成英文就截不到
+QString thisNodeText() { return QCoreApplication::translate("InstanceRegions", "本节点"); }
 
 }   // namespace
 
@@ -301,13 +311,15 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
     };
     // 同一节点同一种问题只报一次
     QSet<QString> setIssueKeys;
+    // 20260930 ZJH P6h：fnSentence(主语) 给不带前缀的整句；面板那份 =「逐个检测：」+ 主语「本节点」，运行期那份 = 主语换持有者名
     const auto addIssue = [&](const QString& strNode, const QString& strKey, bool bError, InstanceIssueCode code,
-                              const QString& strText, const QString& strSource) {
+                              const std::function<QString(const QString&)>& fnSentence, const QString& strSource) {
         const QString strDedup = strNode + QLatin1Char('\x1f') + strKey + QLatin1Char('\x1f') + QString::number(static_cast<int>(code))
                                + QLatin1Char('\x1f') + strSource;
         if (setIssueKeys.contains(strDedup)) return;
         setIssueKeys.insert(strDedup);
-        out.vecIssues.push_back({strNode, strKey, bError, code, strText, strSource});
+        const QString strText = QCoreApplication::translate("InstanceRegions", "逐个检测：%1").arg(fnSentence(thisNodeText()));   // 面板上看的
+        out.vecIssues.push_back({strNode, strKey, bError, code, strText, strSource, fnSentence(quoted(strNode))});
     };
     // ---- 2) 每个源的区（不动点）----
     for (const QString& strS : lstSources) {
@@ -346,8 +358,8 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
                     // 跟着源 / 读区里的数据、却不能逐个跑：Cannot 类（与带跨次状态的预处理）报错；Consumer / Unknown 本就在外面用，不报
                     if (!strWhy.isEmpty()) {
                         addIssue(strN, QString(), true, InstanceIssueCode::CannotPerInstance,
-                                 QStringLiteral("逐个检测：本节点跟着%1逐个的结果，但不能逐个跑（%2）——放到逐个检测外面，或去掉它与%1的联系")
-                                     .arg(quoted(strS), strWhy), strS);
+                                 [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "%3跟着%1逐个的结果，但不能逐个跑（%2）——放到逐个检测外面，或去掉它与%1的联系")
+                                     .arg(quoted(strS), strWhy, strMe); }, strS);
                     }
                     continue;
                 }
@@ -379,8 +391,8 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
                         if (strAfter.isEmpty() && setXDesc.contains(strM)) strAfter = strM;  // 第一个
                     }
                     addIssue(strX, QString(), true, InstanceIssueCode::Between,
-                             QStringLiteral("逐个检测：本节点不在逐个检测里，却接在逐个的%1后面、又连到逐个的%2前面，排不出先后（%3）——把本节点挪到逐个检测后面（去掉它连往%2的那一路）")
-                                 .arg(quoted(strBefore), quoted(strAfter), whyNotText(*pX, info)), strS);
+                             [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "%4不在逐个检测里，却接在逐个的%1后面、又连到逐个的%2前面，排不出先后（%3）——把%4挪到逐个检测后面（去掉它连往%2的那一路）")
+                                 .arg(quoted(strBefore), quoted(strAfter), whyNotText(*pX, info), strMe); }, strS);
                 }
             }
         }
@@ -397,12 +409,12 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
     for (const InstanceRegion& rg : out.vecRegions) {
         for (const QString& strM : rg.lstMembers) {
             if (lstSources.contains(strM)) {
-                addIssue(strM, QStringLiteral("perInstance"), true, InstanceIssueCode::Nested,
-                         QStringLiteral("逐个检测：本节点也开了逐个检测，却在%1的逐个检测里——暂不支持逐个里再逐个，关掉其中一个的「逐个检测」")
-                             .arg(quoted(rg.strSource)), rg.strSource);
-                addIssue(strM, QStringLiteral("perInstance"), true, InstanceIssueCode::Nested,
-                         QStringLiteral("逐个检测：本节点也开了逐个检测，却在%1的逐个检测里——暂不支持逐个里再逐个，关掉其中一个的「逐个检测」")
-                             .arg(quoted(rg.strSource)), strM);   // 两个源都记一条，两个区都不展开
+                const auto fnNested = [&](const QString& strMe) {
+                    return QCoreApplication::translate("InstanceRegions", "%2也开了逐个检测，却在%1的逐个检测里——暂不支持逐个里再逐个，关掉其中一个的「逐个检测」")
+                        .arg(quoted(rg.strSource), strMe);
+                };
+                addIssue(strM, QStringLiteral("perInstance"), true, InstanceIssueCode::Nested, fnNested, rg.strSource);
+                addIssue(strM, QStringLiteral("perInstance"), true, InstanceIssueCode::Nested, fnNested, strM);   // 两个源都记一条，两个区都不展开
             }
         }
     }
@@ -410,8 +422,8 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
         if (it.value().size() < 2) continue;
         for (const QString& strOwner : it.value()) {
             addIssue(it.key(), QString(), true, InstanceIssueCode::Overlap,
-                     QStringLiteral("逐个检测：本节点同时跟着%1和%2逐个跑——一个节点只能跟一个逐个检测，只读其中一个的结果，或关掉另一个的「逐个检测」")
-                         .arg(quoted(it.value().at(0)), quoted(it.value().at(1))), strOwner);
+                     [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "%3同时跟着%1和%2逐个跑——一个节点只能跟一个逐个检测，只读其中一个的结果，或关掉另一个的「逐个检测」")
+                         .arg(quoted(it.value().at(0)), quoted(it.value().at(1)), strMe); }, strOwner);
         }
     }
     // ---- 4) 区外的节点怎么读区里的东西 ----
@@ -436,24 +448,24 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
                 // 源与区之间的条件读源的逐个字段 / 区里的字段：条件不逐个判，会按第 1 个定整支（内核评审 M1）
                 if (pX->strType == QLatin1String("Condition") && setDesc.contains(strX) && setToR.contains(strX) && (bReadsR || bReadsSView)) {
                     addIssue(strX, hit.strKey, true, InstanceIssueCode::GateReadsSource,
-                             QStringLiteral("逐个检测：读「%1.%2」，但本节点（条件）在%3与逐个检测之间、不逐个判，会按第 1 个定整支——把分流放到逐个检测外面，或改读与个无关的值")
-                                 .arg(hit.target.strNode, hit.target.strField, quoted(strS)), strS);
+                             [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "读「%1.%2」，但%4（条件）在%3与逐个检测之间、不逐个判，会按第 1 个定整支——把分流放到逐个检测外面，或改读与个无关的值")
+                                 .arg(hit.target.strNode, hit.target.strField, quoted(strS), strMe); }, strS);
                     continue;
                 }
                 if (!bReadsR) continue;
                 if (hit.strKey == QLatin1String("imageFrom") || hit.target.strField == QLatin1String("image")) {
                     addIssue(strX, hit.strKey, true, InstanceIssueCode::ImageOut,
-                             QStringLiteral("逐个检测：读「%1.image」，而%2在逐个检测里、每个出一张图，外面拿不到——从%2连一根线到本节点，它就会跟着逐个跑")
-                                 .arg(hit.target.strNode, quoted(hit.target.strNode)), strS);
+                             [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "读「%1.image」，而%2在逐个检测里、每个出一张图，外面拿不到——从%2连一根线到%3，它就会跟着逐个跑")
+                                 .arg(hit.target.strNode, quoted(hit.target.strNode), strMe); }, strS);
                 } else if (pX->strType == QLatin1String("PlcWrite") || pX->strType == QLatin1String("SendResult")) {
                     const QString strWhat = hit.target.strField.isEmpty() ? hit.target.strNode : hit.target.strNode + QLatin1Char('.') + hit.target.strField;
                     addIssue(strX, hit.strKey, true, InstanceIssueCode::OutputReads,
-                             QStringLiteral("逐个检测：读「%1」，它在逐个检测里、每个一个值；对外只发工位总结论——改读「判定.ok」或判定的规则值")
-                                 .arg(strWhat), strS);
+                             [&](const QString&) { return QCoreApplication::translate("InstanceRegions", "读「%1」，它在逐个检测里、每个一个值；对外只发工位总结论——改读「判定.ok」或判定的规则值")
+                                 .arg(strWhat); }, strS);
                 } else if (hit.format == NodeRefFormat::BareName && !reachFrom({hit.target.strNode}, mapSucc).contains(strX)) {
                     addIssue(strX, hit.strKey, true, InstanceIssueCode::NotDownstream,
-                             QStringLiteral("逐个检测：读%1，但本节点不在%1后面（没有线从%1连过来），跑的时候%1还没逐个跑完——从%1连一根线到本节点")
-                                 .arg(quoted(hit.target.strNode)), strS);
+                             [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "读%1，但%2不在%1后面（没有线从%1连过来），跑的时候%1还没逐个跑完——从%1连一根线到%2")
+                                 .arg(quoted(hit.target.strNode), strMe); }, strS);
                 }
             }
         }
@@ -461,20 +473,20 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
         if (pS) {
             if (rg.lstMembers.isEmpty()) {
                 addIssue(strS, QStringLiteral("perInstance"), false, InstanceIssueCode::EmptyRegion,
-                         QStringLiteral("逐个检测：开了「逐个检测」，但后面没有节点跟着它的位置量——卡尺、找圆接在它后面就会逐个跑；二级匹配要把「搜索范围」改成「指定区域」"),
+                         [](const QString&) { return QCoreApplication::translate("InstanceRegions", "开了「逐个检测」，但后面没有节点跟着它的位置量——卡尺、找圆接在它后面就会逐个跑；二级匹配要把「搜索范围」改成「指定区域」"); },
                          strS);
             }
             const QString strNum = info.fnParam(*pS, QStringLiteral("numMatches")).trimmed();
             if (strNum == QLatin1String("1")) {
                 addIssue(strS, QStringLiteral("numMatches"), false, InstanceIssueCode::SingleMatch,
-                         QStringLiteral("逐个检测：查找个数是 1，最多只跑一个——料盘上几个就填几个"), strS);
+                         [](const QString&) { return QCoreApplication::translate("InstanceRegions", "查找个数是 1，最多只跑一个——料盘上几个就填几个"); }, strS);
             } else if (strNum == QLatin1String("0")) {
                 addIssue(strS, QStringLiteral("numMatches"), false, InstanceIssueCode::FindAll,
-                         QStringLiteral("逐个检测：查找个数 0 = 找全部，节拍与记录量随个数增加——知道上限就填上"), strS);
+                         [](const QString&) { return QCoreApplication::translate("InstanceRegions", "查找个数 0 = 找全部，节拍与记录量随个数增加——知道上限就填上"); }, strS);
             }
             if (pS->strType == QLatin1String("ShapeMatch") && info.fnParam(*pS, QStringLiteral("sortBy")).trimmed() == QLatin1String("score")) {
                 addIssue(strS, QStringLiteral("sortBy"), false, InstanceIssueCode::SortByScore,
-                         QStringLiteral("逐个检测：编号按「结果顺序」排；现在按分数排，同一个位置每件的编号会变——要编号对得上位置，改成按行或按列"), strS);
+                         [](const QString&) { return QCoreApplication::translate("InstanceRegions", "编号按「结果顺序」排；现在按分数排，同一个位置每件的编号会变——要编号对得上位置，改成按行或按列"); }, strS);
             }
         }
         for (const QString& strM : rg.lstMembers) {
@@ -484,7 +496,7 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
             const double dRot = info.fnParam(*pM, QStringLiteral("rotTol")).toDouble();
             if (dShift < 1e9 || dRot < 1e9) {
                 addIssue(strM, dShift < 1e9 ? QStringLiteral("shiftMax") : QStringLiteral("rotTol"), false, InstanceIssueCode::FixtureLimits,
-                         QStringLiteral("逐个检测：本节点的偏移 / 旋转上限相对一个示教位姿，逐个时从 #2 起会超限——在逐个检测里去掉上限，或把位置修正放到外面"),
+                         [](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "%1的偏移 / 旋转上限相对一个示教位姿，逐个时从 #2 起会超限——在逐个检测里去掉上限，或把位置修正放到外面").arg(strMe); },
                          strS);
             }
         }
@@ -496,11 +508,9 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
                 if (!is.bError || is.strSource != rg.strSource) continue;
                 if (rg.bValid) {
                     rg.bValid = false;
-                    // 运行期由源节点报，读的人不在持有者的面板里：去掉「逐个检测：」前缀，「本节点」换回持有者名
-                    QString strRuntime = is.strText;
-                    if (strRuntime.startsWith(QStringLiteral("逐个检测："))) strRuntime = strRuntime.mid(5);
-                    strRuntime.replace(QStringLiteral("本节点"), quoted(is.strNode));
-                    rg.strFirstError = strRuntime;
+                    // 运行期由源节点报，读的人不在持有者的面板里：不带「逐个检测：」前缀、主语是持有者名。
+                    // 20260930 ZJH P6h：取产生处拼好的那份（原来按中文原文去前缀、替换「本节点」，界面换成英文就截不到）
+                    rg.strFirstError = is.strRuntimeText;
                 }
                 break;
             }
@@ -576,8 +586,8 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
             QStringList lstOthers = lstCycleSources;
             lstOthers.removeAll(strSrc);
             addIssue(strSrc, QStringLiteral("perInstance"), true, InstanceIssueCode::MultiCycle,
-                     QStringLiteral("逐个检测：本节点与%1的逐个检测互相接在对方中间，排不出先后——理顺连线，让一个整体排在另一个前面")
-                         .arg(lstOthers.isEmpty() ? QStringLiteral("别的") : quoted(lstOthers.first())), strSrc);
+                     [&](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "%2与%1的逐个检测互相接在对方中间，排不出先后——理顺连线，让一个整体排在另一个前面")
+                         .arg(lstOthers.isEmpty() ? QCoreApplication::translate("InstanceRegions", "别的") : quoted(lstOthers.first()), strMe); }, strSrc);
         }
         refreshValidity();
     }

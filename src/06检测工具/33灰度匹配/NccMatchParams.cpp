@@ -1,6 +1,7 @@
 #include "NccMatchParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260916 ZJH spec()/validateParams 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& NccMatchParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -107,7 +108,7 @@ bool NccMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dR2 = roi.value(QStringLiteral("r2")).toDouble(), dC2 = roi.value(QStringLiteral("c2")).toDouble();
     // 跨键：模板至少 8×8 才建得起金字塔
     if (dR2 - dR1 < 8.0 || dC2 - dC1 < 8.0) {
-        if (pErr) *pErr = QStringLiteral("模型区域太小（%1×%2）：至少 8×8 才建得起金字塔").arg(dC2 - dC1, 0, 'f', 0).arg(dR2 - dR1, 0, 'f', 0);
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchParams", "模型区域太小（%1×%2）：至少 8×8 才建得起金字塔").arg(dC2 - dC1, 0, 'f', 0).arg(dR2 - dR1, 0, 'f', 0);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();

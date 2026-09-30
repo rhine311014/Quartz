@@ -20,6 +20,7 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -135,7 +136,7 @@ bool VariationCompareTool::saveAssets(QString* pErr) const {
         m_model.WriteVariationModel(strTmpVam.toStdString().c_str());
     } catch (HalconCpp::HException& e) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("写模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "写模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     QJsonObject meta;
@@ -150,14 +151,14 @@ bool VariationCompareTool::saveAssets(QString* pErr) const {
     if (!fJson.open(QIODevice::WriteOnly | QIODevice::Truncate)
         || fJson.write(QJsonDocument(meta).toJson(QJsonDocument::Indented)) < 0) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("写元数据失败：%1").arg(strTmpJson);
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "写元数据失败：%1").arg(strTmpJson);
         return false;
     }
     fJson.close();
     QFile::remove(strVam); QFile::remove(strJson);
     if (!QFile::rename(strTmpVam, strVam) || !QFile::rename(strTmpJson, strJson)) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("提交模型文件失败：%1").arg(strVam);
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "提交模型文件失败：%1").arg(strVam);
         return false;
     }
     return true;
@@ -171,12 +172,12 @@ bool VariationCompareTool::loadAssets(QString* pErr) {
     const QString strVam = strStem + QStringLiteral(".vam");
     const QString strJson = strStem + QStringLiteral(".model.json");
     if (!QFile::exists(strVam)) {
-        if (pErr) *pErr = QStringLiteral("模型文件不存在：%1（请先示教）").arg(strVam);
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "模型文件不存在：%1（请先示教）").arg(strVam);
         return false;
     }
     QFile fJson(strJson);
     if (!fJson.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("元数据不存在：%1（模型与它是一对，缺一不可）").arg(strJson);
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "元数据不存在：%1（模型与它是一对，缺一不可）").arg(strJson);
         return false;
     }
     const QJsonObject meta = QJsonDocument::fromJson(fJson.readAll()).object();
@@ -186,16 +187,16 @@ bool VariationCompareTool::loadAssets(QString* pErr) {
     // 模型与被检图就对不上——而表现出来是「零件到处都不一样」，现场根本想不到是这个开关。
     // 所以宁可拒绝装载，也不让它带着一个说不清的坐标系跑下去
     if (bSavedAlign != m_params.alignByBase()) {
-        if (pErr) *pErr = QStringLiteral("模型是在「按基准摆正 = %1」下训练的，当前设置是 %2："
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "模型是在「按基准摆正 = %1」下训练的，当前设置是 %2："
                                          "训练与比对必须在同一个坐标系里，请改回来或重新示教")
-                              .arg(bSavedAlign ? QStringLiteral("开") : QStringLiteral("关"),
-                                   m_params.alignByBase() ? QStringLiteral("开") : QStringLiteral("关"));
+                              .arg(bSavedAlign ? QCoreApplication::translate("VariationCompareTool", "开") : QCoreApplication::translate("VariationCompareTool", "关"),
+                                   m_params.alignByBase() ? QCoreApplication::translate("VariationCompareTool", "开") : QCoreApplication::translate("VariationCompareTool", "关"));
         return false;
     }
     try {
         m_model.ReadVariationModel(strVam.toStdString().c_str());
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     m_nTrainCount = meta.value(QStringLiteral("trainCount")).toInt();
@@ -221,7 +222,7 @@ bool VariationCompareTool::trainFromFolder(QString* pErr) {
                     QStringLiteral("*.jpeg"), QStringLiteral("*.tif"), QStringLiteral("*.tiff")},
         QDir::Files, QDir::Name);
     if (lstFiles.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("训练文件夹里没有图片：%1").arg(dir.absolutePath());
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "训练文件夹里没有图片：%1").arg(dir.absolutePath());
         return false;
     }
     for (const QString& strName : lstFiles) {
@@ -237,7 +238,7 @@ bool VariationCompareTool::trainFromFolder(QString* pErr) {
             // 一张对不上就整体失败并说清是哪一张：训到一半的模型比没有模型更难查
             const Hlong nExpW = m_nModelW, nExpH = m_nModelH;
             resetModel();
-            if (pErr) *pErr = QStringLiteral("文件夹里的图尺寸不一致：%1 是 %2×%3，前面的是 %4×%5")
+            if (pErr) *pErr = QCoreApplication::translate("VariationCompareTool", "文件夹里的图尺寸不一致：%1 是 %2×%3，前面的是 %4×%5")
                                   .arg(strName).arg(nW).arg(nH).arg(nExpW).arg(nExpH);
             return false;
         }
@@ -263,7 +264,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
         // 20260913 ZJH 缺图**先于**缺模型：没有图连「要不要比」都谈不上，而且这是接线错误不是配置错误
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("VariationCompareTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     // 20260928 ZJH HALCON 优化段 7：本帧有没有**改动过模型**（文件夹训练 / 逐帧累加 / 完成训练）。
@@ -321,7 +322,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
                 m_bTraining = true; m_bReady = false; m_nTrainCount = 0;
             }
             if (nImgW != m_nModelW || nImgH != m_nModelH) {
-                ctx.strError = QStringLiteral("训练中途图幅变了（模型 %1×%2，本帧 %3×%4）：请先清空再重训")
+                ctx.strError = QCoreApplication::translate("VariationCompareTool", "训练中途图幅变了（模型 %1×%2，本帧 %3×%4）：请先清空再重训")
                                    .arg(m_nModelW).arg(m_nModelH).arg(nImgW).arg(nImgH);
                 return abi::ToolStatus::ConfigError;
             }
@@ -333,7 +334,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
             m_bPendingFinish = false;
             bModelTouched = true;   // 20260928 ZJH 段 7：完成训练会改模型（prepare_variation_model）
             if (m_nTrainCount == 0) {
-                ctx.strError = QStringLiteral("还没有训练过任何一帧，无法完成训练：请先送 OK 件点「训练」");
+                ctx.strError = QCoreApplication::translate("VariationCompareTool", "还没有训练过任何一帧，无法完成训练：请先送 OK 件点「训练」");
                 return abi::ToolStatus::ConfigError;
             }
             prepareThresholds();   // 20260928 ZJH 段 8：统一出口（含亮暗分开），并记下这套阈值
@@ -356,14 +357,14 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         // ---- 两条「宁可报错不要装作能算」（口径沿用像素转物理：没有标定就报错，绝不退化）----
         if (!m_bReady) {
             ctx.strError = m_bTraining
-                               ? QStringLiteral("正在示教（已训 %1 帧）：请点「完成训练」").arg(m_nTrainCount)
+                               ? QCoreApplication::translate("VariationCompareTool", "正在示教（已训 %1 帧）：请点「完成训练」").arg(m_nTrainCount)
                            : !m_strLoadError.isEmpty()
                                ? m_strLoadError
-                               : QStringLiteral("尚未示教：请先送 OK 件点「训练」，或填训练文件夹");
+                               : QCoreApplication::translate("VariationCompareTool", "尚未示教：请先送 OK 件点「训练」，或填训练文件夹");
             return abi::ToolStatus::ConfigError;
         }
         if (nImgW != m_nModelW || nImgH != m_nModelH) {
-            ctx.strError = QStringLiteral("图幅与模型不符（模型 %1×%2，本帧 %3×%4）：差分模型与图幅死绑，"
+            ctx.strError = QCoreApplication::translate("VariationCompareTool", "图幅与模型不符（模型 %1×%2，本帧 %3×%4）：差分模型与图幅死绑，"
                                           "换相机或加裁剪后必须重训——**不做自动缩放**，"
                                           "缩放后的比对结果量纲对、数值全错，比直接报错危险得多")
                                .arg(m_nModelW).arg(m_nModelH).arg(nImgW).arg(nImgH);
@@ -395,7 +396,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
                                             std::abs(r.dC2 - r.dC1) * 0.5, std::abs(r.dR2 - r.dR1) * 0.5));
             // 框整个在图外（或只落在摆正后空出的那条带里）：比对域为空，**绝不能悄悄出「0 个缺陷、合格」**——报配置错误并画出框
             if (dInspectArea <= 0.0) {
-                ctx.strError = QStringLiteral("检测区域在图外或为空：请检查「检测区域」是否画在图上（按标准件坐标画）");
+                ctx.strError = QCoreApplication::translate("VariationCompareTool", "检测区域在图外或为空：请检查「检测区域」是否画在图上（按标准件坐标画）");
                 table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovInspect));
                 return abi::ToolStatus::ConfigError;
             }
@@ -476,7 +477,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
             it.strName = strName;
             it.strSource = abi::ResultTable::keyOf(ctx.strNode, QLatin1String(szField));
             it.dValue = dValue; it.dMin = -1e9; it.dMax = dMax;
-            it.strUnit = QLatin1String(szUnit); it.bOk = bItemOk;
+            it.strUnit = QString::fromUtf8(szUnit);   /* 20260930 ZJH P6g 前置修复：按 UTF-8 转 */ it.bOk = bItemOk;
             items.push_back(it);
         };
         addItem(QStringLiteral("缺陷个数"), "count", static_cast<double>(nCount), m_params.countMax(), "个", bCountOk);
@@ -487,7 +488,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         if (!bOk) {
-            ctx.strError = QStringLiteral("与标准件有差异：%1 处，总面积 %2、最大 %3")
+            ctx.strError = QCoreApplication::translate("VariationCompareTool", "与标准件有差异：%1 处，总面积 %2、最大 %3")
                                .arg(nCount).arg(dAreaSum, 0, 'f', 0).arg(dAreaMax, 0, 'f', 0);
         }
         return abi::ToolStatus::Ok;

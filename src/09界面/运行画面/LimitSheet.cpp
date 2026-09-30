@@ -3,6 +3,7 @@
 #include <QSet>
 
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -142,13 +143,15 @@ void recomputeSeen(LimitSheetRow& row) {
 
 QString limitCellText(double dValue, bool bHasKey, int nDecimals) {
     if (!bHasKey) return QStringLiteral("—");                                  // 这一项没有这一边的限（单边限）
-    if (abi::CheckItem::unlimited(dValue)) return QStringLiteral("不限");      // 有键、值是哨兵
+    if (abi::CheckItem::unlimited(dValue)) return QCoreApplication::translate("quartz::ui::LimitSheet", "不限");      // 有键、值是哨兵
     return numberText(dValue, nDecimals);
 }
 
 bool parseLimitCell(const QString& strText, bool bLower, double* pOut) {
     const QString s = strText.trimmed();
-    if (s.isEmpty() || s == QStringLiteral("不限")) {   // 清空或写「不限」= 放开这一边
+    // 20260930 ZJH P6b：格子里显示的是当前界面语言的「不限」——两种写法都认（中文原文照认；英文不分大小写）
+    const QString strUnlimited = QCoreApplication::translate("quartz::ui::LimitSheet", "不限");
+    if (s.isEmpty() || s == QStringLiteral("不限") || s.compare(strUnlimited, Qt::CaseInsensitive) == 0) {   // 清空或写「不限」= 放开这一边（i18n: skip）
         *pOut = bLower ? -1e9 : 1e9;
         return true;
     }
@@ -162,29 +165,29 @@ bool parseLimitCell(const QString& strText, bool bLower, double* pOut) {
 QString seenCellText(const LimitSheetRow& row) {
     const QString strRange = QStringLiteral("%1~%2").arg(numberText(row.dSeenMin, row.nDecimals), numberText(row.dSeenMax, row.nDecimals));
     // 20260928 ZJH ⑤b P3d（R12）：逐个检测的项一件 N 个样本——图集写「20 张 · 测量 120 次」，产线写「次」不写「件」
-    const QString strWord = row.bPerInstance ? QStringLiteral("次") : QStringLiteral("件");
+    const QString strWord = row.bPerInstance ? QCoreApplication::translate("quartz::ui::LimitSheet", "次") : QCoreApplication::translate("quartz::ui::LimitSheet", "件");
     switch (row.seen) {
     case LimitSheetRow::Seen::ImageSet:
         if (row.bPerInstance) {
-            return QStringLiteral("%1 · 图集 %2 张 · 测量 %3 次%4").arg(strRange).arg(row.imageSet.nImages).arg(row.n)
-                .arg(row.bOutside ? QStringLiteral("，越限") : QString());
+            return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 图集 %2 张 · 测量 %3 次%4").arg(strRange).arg(row.imageSet.nImages).arg(row.n)
+                .arg(row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());
         }
-        return QStringLiteral("%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QStringLiteral("，越限") : QString());
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());
     case LimitSheetRow::Seen::Line: {
         // 20260928 ZJH ⑤b P7c（R12 / R13）：括号里补件数（逐个的项）与几个穴位合计；超限补涉及几件
         QStringList lstParts;
-        if (row.bPerInstance && row.nRecords > 0) lstParts << QStringLiteral("%1 件").arg(row.nRecords);
-        if (row.nCavities > 1) lstParts << QStringLiteral("%1 个穴位合计").arg(row.nCavities);
+        if (row.bPerInstance && row.nRecords > 0) lstParts << QCoreApplication::translate("quartz::ui::LimitSheet", "%1 件").arg(row.nRecords);
+        if (row.nCavities > 1) lstParts << QCoreApplication::translate("quartz::ui::LimitSheet", "%1 个穴位合计").arg(row.nCavities);
         QString strNg;
         if (row.nNg > 0) {
-            strNg = QStringLiteral("，%1 %2超限").arg(row.nNg).arg(strWord);
-            if (row.bPerInstance && row.nNgRecords > 0) strNg += QStringLiteral("（涉及 %1 件）").arg(row.nNgRecords);
+            strNg = QCoreApplication::translate("quartz::ui::LimitSheet", "，%1 %2超限").arg(row.nNg).arg(strWord);
+            if (row.bPerInstance && row.nNgRecords > 0) strNg += QCoreApplication::translate("quartz::ui::LimitSheet", "（涉及 %1 件）").arg(row.nNgRecords);
         }
-        return QStringLiteral("%1 · 产线近 %2 %3%4%5").arg(strRange).arg(row.n).arg(strWord)
-            .arg(lstParts.isEmpty() ? QString() : QStringLiteral("（%1）").arg(lstParts.join(QStringLiteral(" · "))), strNg);
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 产线近 %2 %3%4%5").arg(strRange).arg(row.n).arg(strWord)
+            .arg(lstParts.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LimitSheet", "（%1）").arg(lstParts.join(QStringLiteral(" · "))), strNg);
     }
     default:
-        return QStringLiteral("未运行");
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "未运行");
     }
 }
 

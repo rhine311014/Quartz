@@ -416,3 +416,32 @@ TEST_CASE("⑤b 写库: 逐个的检查项带 k / cv / nt / r / c，不是逐个
     CHECK(arrS[0].toObject().value(QStringLiteral("n")).toString() == QStringLiteral("卡尺"));
     CHECK(arrS[0].toObject().value(QStringLiteral("e")).toString() == QStringLiteral("没有可测：「形状匹配」一个都没找到"));
 }
+
+// 20260929 ZJH P5d（表达式判定 裁定 P5-n）：提示项每条加 w=1——只在提示时写，合格 / 不合格的项逐字同今天（加法式改动，老库不升 schema）
+TEST_CASE("P5d 写库: 提示项带 w=1 且 ok 仍是 1，合格的项不多键") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    RecordStore store(cfgFor(tmp.path()));
+    REQUIRE(store.start());
+    RunRow r = makeRow(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 29, 20));
+    quartz::abi::CheckItem itOk;
+    itOk.strNode = QStringLiteral("计算");
+    itOk.strName = QStringLiteral("间距");
+    itOk.dValue = 3.0;
+    itOk.bOk = true;
+    quartz::abi::CheckItem itWarn = itOk;   // 提示级越限：仍合格、标提示
+    itWarn.strName = QStringLiteral("偏移");
+    itWarn.dValue = 0.8;
+    itWarn.dMax = 0.5;
+    itWarn.bWarn = true;
+    r.items = {itOk, itWarn};
+    REQUIRE(store.submit(RecordOp::insert(r)));
+    REQUIRE(waitUntil([&store] { return store.stats().sink.nWritten == 1; }, 10000));
+    store.stop();
+    Reader rd(tmp.path() + QStringLiteral("/db/records.sqlite"));
+    const QJsonArray arr = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT items FROM runs WHERE run_seq = 1")).toString().toUtf8()).array();
+    REQUIRE(arr.size() == 2);
+    CHECK_FALSE(arr[0].toObject().contains(QStringLiteral("w")));
+    CHECK(arr[1].toObject().value(QStringLiteral("w")).toInt() == 1);
+    CHECK(arr[1].toObject().value(QStringLiteral("ok")).toInt() == 1);   // 提示不改合格
+}

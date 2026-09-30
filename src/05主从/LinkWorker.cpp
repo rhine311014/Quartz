@@ -4,6 +4,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QList>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
 
@@ -39,7 +40,7 @@ public:
 
     // 20260914 ZJH 只许链路线程调
     bool sendHere(LinkMsgType type, const QByteArray& payload, QString* pErr) {
-        if (!m_pSession) { if (pErr) *pErr = QStringLiteral("链路未启动"); return false; }
+        if (!m_pSession) { if (pErr) *pErr = QStringLiteral("链路未启动"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         return m_pSession->send(type, payload, pErr);
     }
 
@@ -168,7 +169,7 @@ LinkWorker::Worker* LinkWorker::worker() const {
 
 bool LinkWorker::send(LinkMsgType type, const QByteArray& payload, QString* pErr) {
     Worker* pW = worker();
-    if (!pW) { if (pErr) *pErr = QStringLiteral("链路 %1 未启动").arg(m_cfg.strName); return false; }
+    if (!pW) { if (pErr) *pErr = QCoreApplication::translate("LinkWorker", "链路 %1 未启动").arg(m_cfg.strName); return false; }
     // 20260914 ZJH 调用方就在链路线程上（从机代理的 poll、对时的 tick 都是）⇒ 直发，
     // 省一次入队与一个 tick 的延迟，也让「发出去了没有」当场有答案
     if (QThread::currentThread() == m_pHost->thread()) {
@@ -182,7 +183,7 @@ bool LinkWorker::send(LinkMsgType type, const QByteArray& payload, QString* pErr
     QMutexLocker locker(&m_statsMutex);
     if (m_lstOutbox.size() >= m_cfg.nOutboxMax) {
         ++m_stats.nOutboxRejected;
-        if (pErr) *pErr = QStringLiteral("链路 %1 待发队列已满（%2 条）").arg(m_cfg.strName).arg(m_cfg.nOutboxMax);
+        if (pErr) *pErr = QCoreApplication::translate("LinkWorker", "链路 %1 待发队列已满（%2 条）").arg(m_cfg.strName).arg(m_cfg.nOutboxMax);
         return false;
     }
     m_lstOutbox.append(Pending{type, payload});

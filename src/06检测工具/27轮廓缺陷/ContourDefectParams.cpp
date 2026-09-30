@@ -2,6 +2,7 @@
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QStringList>
 #include <QVariantMap>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QStringList& ContourDefectParams::algorithmsFor(const QString& strShape) {
@@ -107,7 +108,7 @@ const QVector<abi::ParamSpec>& ContourDefectParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, const char* szTip, const char* szUnit) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, 1e9);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QLatin1String(szUnit);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QString::fromUtf8(szUnit);   // 20260930 ZJH P6g 前置修复：「个」按 UTF-8 转
             s.strTip = QString::fromUtf8(szTip);
             return s;
         };
@@ -130,7 +131,7 @@ bool ContourDefectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QString strAlgo = c.value(QStringLiteral("fitAlgorithm")).toString();
     const QStringList& lstOk = algorithmsFor(strShape);
     if (!lstOk.contains(strAlgo)) {
-        if (pErr) *pErr = QStringLiteral("形状「%1」不支持拟合算法「%2」，可选：%3。"
+        if (pErr) *pErr = QCoreApplication::translate("ContourDefectParams", "形状「%1」不支持拟合算法「%2」，可选：%3。"
                                          "HALCON 的稳健算法名三种形状各不相同：直线 tukey/huber、圆 atukey/geotukey、椭圆 ftukey/geotukey")
                               .arg(strShape, strAlgo, lstOk.join(QStringLiteral(" / ")));
         return false;
@@ -145,7 +146,7 @@ bool ContourDefectParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dLow = c.value(QStringLiteral("edgeLow")).toDouble();
     const double dHigh = c.value(QStringLiteral("edgeHigh")).toDouble();
     if (dHigh <= dLow) {
-        if (pErr) *pErr = QStringLiteral("提边高阈值 %1 必须大于低阈值 %2：canny 的滞后阈值，高的决定起点、低的决定跟多远")
+        if (pErr) *pErr = QCoreApplication::translate("ContourDefectParams", "提边高阈值 %1 必须大于低阈值 %2：canny 的滞后阈值，高的决定起点、低的决定跟多远")
                               .arg(dHigh, 0, 'f', 1).arg(dLow, 0, 'f', 1);
         return false;
     }

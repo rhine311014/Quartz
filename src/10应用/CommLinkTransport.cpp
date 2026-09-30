@@ -20,7 +20,7 @@ CommLinkTransport::CommLinkTransport(std::unique_ptr<comm::TcpServerTransport> p
 CommLinkTransport::~CommLinkTransport() = default;
 
 bool CommLinkTransport::open(QString* pErr) {
-    if (!m_pInner) { if (pErr) *pErr = QStringLiteral("无底层传输"); return false; }
+    if (!m_pInner) { if (pErr) *pErr = QStringLiteral("无底层传输"); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     return m_pInner->open(pErr);
 }
 
@@ -36,12 +36,12 @@ bool CommLinkTransport::isOpen() const {
 }
 
 bool CommLinkTransport::writeAll(const QByteArray& data, QString* pErr) {
-    if (!m_pInner) { if (pErr) *pErr = QStringLiteral("无底层传输"); return false; }
+    if (!m_pInner) { if (pErr) *pErr = QStringLiteral("无底层传输"); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     return m_pInner->writeAll(data, m_cfg.nWriteTimeoutMs, pErr);
 }
 
 bool CommLinkTransport::readAvailable(QByteArray* pBuf, QString* pErr) {
-    if (!m_pInner) { if (pErr) *pErr = QStringLiteral("无底层传输"); return false; }
+    if (!m_pInner) { if (pErr) *pErr = QStringLiteral("无底层传输"); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     QString strErr;
     if (m_pInner->readAvailable(pBuf, m_cfg.nReadTimeoutMs, &strErr)) return true;
     // 20260913 ZJH 整个适配器唯一有决策含量的地方（理由见头文件）：底层对「这一拍没数据」
@@ -62,7 +62,7 @@ std::unique_ptr<link::ILinkTransport> makeTcpLinkTransport(const QString& strHos
 }
 
 std::unique_ptr<link::ILinkTransport> makeTcpLinkAcceptor(quint16 nPort, quint16* pBoundPort) {
-    auto pSrv = std::make_unique<comm::TcpServerTransport>(nPort, QStringLiteral("主从链路"));
+    auto pSrv = std::make_unique<comm::TcpServerTransport>(nPort, QStringLiteral("主从链路"));   // 20260930 ZJH P6f：当键 / 名字用（i18n: skip）
     // 20260913 ZJH 端口要在这里就绑上：调用方多半要把实际端口写进日志或配置，
     // 而那发生在会话 start() 之前。open() 是幂等的，会话稍后再开一次没有副作用
     QString strIgnored;

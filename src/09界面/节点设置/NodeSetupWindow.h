@@ -52,6 +52,7 @@ class TemplatePane;
 class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
 class CavityPage;  // 20260928 ZJH ⑤b P6b：「穴位」页
+class RulesPage;   // 20260929 ZJH P5e-3：「规则」页（计算节点）
 struct CavityPt;   // 20260928 ZJH ⑤b P6b：一个穴（CavityTeach.h）
 class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
 struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h）
@@ -191,6 +192,8 @@ private:
     // 20260928 ZJH ⑤b P6b（R11）：「穴位」页。只三个匹配显示（规格里有 cavities 键）；refreshRegionPage 开头顺带调它——
     // 两页的调用点是同一批（换节点、各处改参、训练、回滚之后），挂在一处不在十几个调用点各加一行
     void refreshCavityPage();
+    // 20260929 ZJH P5e-3：「规则」页。只计算节点显示；按方案里的 rules 重喂（同一批调用点：refreshRegionPage 开头顺带调）
+    void refreshRulesPage();
     // 20260928 ZJH ⑤b P6b：在途那一轮本地运行是穴位页派的哪件事。示教 / 补新穴 / 重新归位都要「找全部」跑一轮，
     // 回来不当普通试跑显示（那一轮清了穴位、个数放开，画出来的不是产线的样子），而是按它写回穴位后自动运行到此（= 核对）
     enum class CavityJob { None, TeachRef, TeachWork, Merge, Relocate };
@@ -273,6 +276,9 @@ private:
     QTabWidget*    m_pRightTabs = nullptr;   // 20260919 ZJH 右栏页签：建模页要按节点类型显隐（setTabVisible）
     RegionPage*    m_pRegion    = nullptr;   // 20260914 ZJH M1-T6：「区域」页，形状下拉 + 可见 ROI 行 + 「在图上编辑」
     CavityPage*    m_pCavity    = nullptr;   // 20260928 ZJH ⑤b P6b：「穴位」页（只三个匹配显示）
+    RulesPage*     m_pRules     = nullptr;   // 20260929 ZJH P5e-3：「规则」页（只计算节点显示）
+    int            m_nPropsWidthBeforeRules = -1;   // 20260929 ZJH P5e-3：为规则页放宽右栏之前的宽度（-1 = 没放宽过）
+    int            m_nRulesPanelWidthSet = -1;      // 20260929 ZJH P5e-3：放宽到的宽度（用户没再拖过才退回去）
     CavityJob      m_cavityJob  = CavityJob::None;   // 20260928 ZJH ⑤b P6b：在途那一轮是穴位页派的哪件事（回来时取走清零）
     QString        m_strCavityVerify;        // 20260928 ZJH ⑤b P6b：本节点最近一轮的核对（穴位模式才有；换节点 / 写了穴位清掉）
     ProfileChart*  m_pProfile   = nullptr;   // 20260915 ZJH U-06：设定页下方的幅值曲线（只在本节点输出 profile 时露出）

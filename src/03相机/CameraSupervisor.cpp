@@ -4,6 +4,7 @@
 #include "Watchdog.h"
 #include <QTimer>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
@@ -223,7 +224,7 @@ void CameraSupervisor::checkOne(const QString& strName, qint64 nNowUs, bool* pRo
 
     if (bJustWentDown) {
         QZ_LOGW("CameraSupervisor", QStringLiteral("相机 %1 判定掉线，进入重连（%2 ms 后第 1 次重试）").arg(strName).arg(backoffMs(1)));
-        if (m_fnState) m_fnState(strName, CameraLink::Reconnecting, 0, nReconnectsSnapshot, QStringLiteral("判定掉线"));
+        if (m_fnState) m_fnState(strName, CameraLink::Reconnecting, 0, nReconnectsSnapshot, QCoreApplication::translate("CameraSupervisor", "判定掉线"));
         return;
     }
     if (!bAttemptDue) return;   // Reconnecting 但还没到点，或者到点了但本轮名额已用/正在停止：这个 tick 什么都不做

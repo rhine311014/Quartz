@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 #include <QSaveFile>
 
 namespace quartz::ui {
@@ -24,18 +25,18 @@ bool writeFileAtomically(const QString& strPath, const QByteArray& baData, QStri
     QSaveFile f(strPath);   // 目标路径；临时文件由 QSaveFile 自己在同目录建
     // 20260929 ZJH 打不开：目录不可写、临时文件建不出
     if (!f.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "写不了 %1：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
         return false;   // 目标没被碰过
     }
     // 20260929 ZJH 没写全：磁盘满之类。放弃临时文件，目标不动
     if (f.write(baData) != baData.size()) {
-        if (pErr) *pErr = QStringLiteral("写 %1 没写全：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "写 %1 没写全：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
         f.cancelWriting();
         return false;
     }
     // 20260929 ZJH 替换失败：目标只读、被别的进程占着
     if (!f.commit()) {
-        if (pErr) *pErr = QStringLiteral("替换 %1 失败：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "替换 %1 失败：%2").arg(QDir::toNativeSeparators(strPath), f.errorString());
         return false;
     }
     return true;   // 目标已是新内容
@@ -120,9 +121,9 @@ bool UserStore::verify(const QString& strName, const QString& strPassword, Role*
 
 bool UserStore::addUser(const QString& strName, Role role, const QString& strPassword, QString* pErr) {
     const QString strTrim = strName.trimmed();
-    if (strTrim.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户名不能为空"); return false; }
-    if (contains(strTrim)) { if (pErr) *pErr = QStringLiteral("已有这个用户：%1").arg(strTrim); return false; }
-    if (strPassword.isEmpty()) { if (pErr) *pErr = QStringLiteral("口令不能为空"); return false; }
+    if (strTrim.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "用户名不能为空"); return false; }
+    if (contains(strTrim)) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "已有这个用户：%1").arg(strTrim); return false; }
+    if (strPassword.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "口令不能为空"); return false; }
     UserRecord rec;
     rec.strName = strTrim;
     rec.role = role;
@@ -134,26 +135,26 @@ bool UserStore::addUser(const QString& strName, Role role, const QString& strPas
 bool UserStore::removeUser(const QString& strName, QString* pErr) {
     for (int i = 0; i < m_vecUsers.size(); ++i) {
         if (m_vecUsers[i].strName != strName) continue;
-        if (m_vecUsers[i].role == Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QStringLiteral("不能删最后一个管理员"); return false; }
+        if (m_vecUsers[i].role == Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "不能删最后一个管理员"); return false; }
         m_vecUsers.remove(i);
         return true;
     }
-    if (pErr) *pErr = QStringLiteral("没有这个用户：%1").arg(strName);
+    if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "没有这个用户：%1").arg(strName);
     return false;
 }
 
 bool UserStore::setRole(const QString& strName, Role role, QString* pErr) {
     UserRecord* pRec = find(strName);
-    if (!pRec) { if (pErr) *pErr = QStringLiteral("没有这个用户：%1").arg(strName); return false; }
-    if (pRec->role == Role::Admin && role != Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QStringLiteral("不能把最后一个管理员降级"); return false; }
+    if (!pRec) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "没有这个用户：%1").arg(strName); return false; }
+    if (pRec->role == Role::Admin && role != Role::Admin && adminCount() <= 1) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "不能把最后一个管理员降级"); return false; }
     pRec->role = role;
     return true;
 }
 
 bool UserStore::setPassword(const QString& strName, const QString& strPassword, QString* pErr) {
     UserRecord* pRec = find(strName);
-    if (!pRec) { if (pErr) *pErr = QStringLiteral("没有这个用户：%1").arg(strName); return false; }
-    if (strPassword.isEmpty()) { if (pErr) *pErr = QStringLiteral("口令不能为空"); return false; }
+    if (!pRec) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "没有这个用户：%1").arg(strName); return false; }
+    if (strPassword.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "口令不能为空"); return false; }
     setPasswordOn(*pRec, strPassword);
     return true;
 }
@@ -174,12 +175,12 @@ bool UserStore::fromJson(const QJsonObject& o, QString* pErr) {
         const QJsonObject u = v.toObject();
         UserRecord r;
         r.strName = u.value(QStringLiteral("name")).toString();
-        if (r.strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户表里有一条没有名字"); return false; }
-        if (!roleFromKey(u.value(QStringLiteral("role")).toString(), &r.role)) { if (pErr) *pErr = QStringLiteral("用户 %1 的角色不认识").arg(r.strName); return false; }
+        if (r.strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户表里有一条没有名字"); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
+        if (!roleFromKey(u.value(QStringLiteral("role")).toString(), &r.role)) { if (pErr) *pErr = QStringLiteral("用户 %1 的角色不认识").arg(r.strName); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
         r.strSaltHex = u.value(QStringLiteral("salt")).toString();
         r.strHashHex = u.value(QStringLiteral("hash")).toString();
         r.nIterations = u.value(QStringLiteral("iterations")).toInt(10000);
-        if (r.strSaltHex.isEmpty() || r.strHashHex.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户 %1 没有口令哈希").arg(r.strName); return false; }
+        if (r.strSaltHex.isEmpty() || r.strHashHex.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户 %1 没有口令哈希").arg(r.strName); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
         vec.push_back(r);
     }
     m_vecUsers = vec;
@@ -189,10 +190,10 @@ bool UserStore::fromJson(const QJsonObject& o, QString* pErr) {
 bool UserStore::load(const QString& strPath, QString* pErr) {
     QFile f(strPath);
     if (!f.exists()) { m_vecUsers.clear(); return true; }
-    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("用户表打不开：%1").arg(strPath); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("用户表打不开：%1").arg(strPath); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
-    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QStringLiteral("用户表不是合法 JSON：%1").arg(err.errorString()); return false; }
+    if (doc.isNull() || !doc.isObject()) { if (pErr) *pErr = QStringLiteral("用户表不是合法 JSON：%1").arg(err.errorString()); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
     return fromJson(doc.object(), pErr);
 }
 
@@ -202,7 +203,7 @@ bool UserStore::save(const QString& strPath, QString* pErr) const {
     const QString strDir = QFileInfo(strPath).absolutePath();   // 用户表所在目录
     // 20260929 ZJH 目录建不出（盘符不存在、没权限）：直接失败
     if (!QDir().mkpath(strDir)) {
-        if (pErr) *pErr = QStringLiteral("用户表目录建不了：%1").arg(QDir::toNativeSeparators(strDir));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::UserStore", "用户表目录建不了：%1").arg(QDir::toNativeSeparators(strDir));
         return false;
     }
     const QByteArray baJson = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);   // 要落盘的整份内容
@@ -236,7 +237,7 @@ UserStore::BootResult UserStore::bootstrap(UserStore& store, const QString& strP
     if (!bHasMain && !bHasBak) {
         store.ensureDefaults();
         QString strErr;   // 落盘失败的原因
-        if (!store.save(strPath, &strErr) && pDetail) *pDetail = QStringLiteral("缺省用户表没能落盘：%1").arg(strErr);
+        if (!store.save(strPath, &strErr) && pDetail) *pDetail = QStringLiteral("缺省用户表没能落盘：%1").arg(strErr);   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
         return BootResult::CreatedDefaults;
     }
 
@@ -247,13 +248,13 @@ UserStore::BootResult UserStore::bootstrap(UserStore& store, const QString& strP
         if (!mainTable.load(strPath, &strMainWhy)) {
             // 20260929 ZJH 读不出：原因已由 load 写进 strMainWhy
         } else if (mainTable.m_vecUsers.isEmpty()) {
-            strMainWhy = QStringLiteral("用户表里一个用户都没有");
+            strMainWhy = QStringLiteral("用户表里一个用户都没有");   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
         } else {
             store.m_vecUsers = mainTable.m_vecUsers;
             return BootResult::Loaded;   // 正常路径
         }
     } else {
-        strMainWhy = QStringLiteral("主文件不存在");
+        strMainWhy = QStringLiteral("主文件不存在");   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
     }
 
     // 20260929 ZJH 主文件不能用，退到备份（上一次存成功时写的那份）
@@ -263,7 +264,7 @@ UserStore::BootResult UserStore::bootstrap(UserStore& store, const QString& strP
         if (!bakTable.load(strBak, &strBakWhy)) {
             // 20260929 ZJH 读不出：原因已由 load 写进 strBakWhy
         } else if (bakTable.m_vecUsers.isEmpty()) {
-            strBakWhy = QStringLiteral("备份里一个用户都没有");
+            strBakWhy = QStringLiteral("备份里一个用户都没有");   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
         } else {
             store.m_vecUsers = bakTable.m_vecUsers;
             QString strNote;   // 交给组合根的说明
@@ -271,31 +272,31 @@ UserStore::BootResult UserStore::bootstrap(UserStore& store, const QString& strP
                 // 20260929 ZJH 主文件不见了：按备份重写一份
                 QString strErr;   // 重写失败的原因
                 strNote = store.save(strPath, &strErr)
-                              ? QStringLiteral("主文件不存在，已按备份恢复并重写")
-                              : QStringLiteral("主文件不存在，已按备份恢复，但重写失败：%1").arg(strErr);
+                              ? QStringLiteral("主文件不存在，已按备份恢复并重写")   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
+                              : QStringLiteral("主文件不存在，已按备份恢复，但重写失败：%1").arg(strErr);   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
             } else {
                 // 20260929 ZJH 主文件坏了：先改名留证再重写。改名失败（被占用）就不重写——宁可下次启动再从备份恢复，
                 // 也不拿好表把唯一的证据盖掉
                 const QString strAside = setAsideCorrupt(strPath);   // 坏文件改成的名字
                 if (strAside.isEmpty()) {
-                    strNote = QStringLiteral("主文件读不出（%1），已按备份恢复；坏文件改名失败，原样留着、主文件没重写").arg(strMainWhy);
+                    strNote = QStringLiteral("主文件读不出（%1），已按备份恢复；坏文件改名失败，原样留着、主文件没重写").arg(strMainWhy);   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
                 } else {
                     QString strErr;   // 重写失败的原因
                     const bool bSaved = store.save(strPath, &strErr);   // 主文件与备份一起刷新
-                    strNote = QStringLiteral("主文件读不出（%1），已按备份恢复；坏文件已改名为 %2%3")
+                    strNote = QStringLiteral("主文件读不出（%1），已按备份恢复；坏文件已改名为 %2%3")   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
                                   .arg(strMainWhy, QDir::toNativeSeparators(strAside),
-                                       bSaved ? QString() : QStringLiteral("；但重写主文件失败：%1").arg(strErr));
+                                       bSaved ? QString() : QStringLiteral("；但重写主文件失败：%1").arg(strErr));   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
                 }
             }
             if (pDetail) *pDetail = strNote;
             return BootResult::RecoveredFromBackup;
         }
     } else {
-        strBakWhy = QStringLiteral("备份不存在");
+        strBakWhy = QStringLiteral("备份不存在");   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
     }
 
     // 20260929 ZJH 两份都不能用：表保持为空，文件一个不动（留给管理员查），由组合根报警
-    if (pDetail) *pDetail = QStringLiteral("主文件：%1；备份：%2").arg(strMainWhy, strBakWhy);
+    if (pDetail) *pDetail = QStringLiteral("主文件：%1；备份：%2").arg(strMainWhy, strBakWhy);   // 20260930 ZJH 合并 main：bootstrap 的说明只进日志（i18n: skip）
     return BootResult::Corrupt;
 }
 

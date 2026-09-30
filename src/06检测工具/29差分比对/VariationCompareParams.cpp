@@ -1,6 +1,7 @@
 #include "VariationCompareParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QVariantMap>     // 20260928 ZJH 段 9：检测区参数是 rect1 的 r1/c1/r2/c2 映射
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& VariationCompareParams::specs() {
@@ -99,7 +100,7 @@ const QVector<abi::ParamSpec>& VariationCompareParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, const char* szUnit, const char* szTip) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, 1e9);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QLatin1String(szUnit);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QString::fromUtf8(szUnit);   // 20260930 ZJH P6g 前置修复：按 UTF-8 转
             s.strTip = QString::fromUtf8(szTip);
             return s;
         };
@@ -121,7 +122,7 @@ bool VariationCompareParams::fromSet(const abi::ParamSet& params, QString* pErr)
     const double dAreaMin = c.value(QStringLiteral("areaMin")).toDouble();
     const double dAreaMax = c.value(QStringLiteral("areaMax")).toDouble();
     if (dAreaMin > dAreaMax) {
-        if (pErr) *pErr = QStringLiteral("差异面积下限 %1 大于上限 %2：这样筛不出任何东西")
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareParams", "差异面积下限 %1 大于上限 %2：这样筛不出任何东西")
                               .arg(dAreaMin, 0, 'f', 1).arg(dAreaMax, 0, 'f', 1);
         return false;
     }
@@ -129,7 +130,7 @@ bool VariationCompareParams::fromSet(const abi::ParamSet& params, QString* pErr)
     // 在参数层说清比让 run() 报一个含糊的 ConfigError 好
     const bool bWantFolder = c.value(QStringLiteral("folderTrainRequest")).toInt() > 0;
     if (bWantFolder && c.value(QStringLiteral("trainFolder")).toString().trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("要从文件夹训练，但「训练文件夹」是空的");
+        if (pErr) *pErr = QCoreApplication::translate("VariationCompareParams", "要从文件夹训练，但「训练文件夹」是空的");
         return false;
     }
 

@@ -1,6 +1,7 @@
 #include "FindEllipseParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <QVariantMap>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& FindEllipseParams::specs() {
@@ -56,7 +57,7 @@ const QVector<abi::ParamSpec>& FindEllipseParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, double dDef, const char* szSuffix) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, dDef);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QLatin1String(szSuffix);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 3; s.strSuffix = QString::fromUtf8(szSuffix);   // 20260930 ZJH P6g 前置修复：按 UTF-8 转
             return s;
         };
         v.push_back(judge("radius1Min", "长半轴下限", -1e9, "px"));
@@ -83,7 +84,7 @@ bool FindEllipseParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dLen1 = c.value(QStringLiteral("measureLength1")).toDouble();
     const double dSigma = c.value(QStringLiteral("sigma")).toDouble();
     if (dSigma > 0.5 * dLen1) {
-        if (pErr) *pErr = QStringLiteral("sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("FindEllipseParams", "sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
         return false;
     }
     const QVariantMap mapRoi = c.value(QStringLiteral("ellipseRoi")).toMap();
@@ -92,13 +93,13 @@ bool FindEllipseParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 校验：两个半轴都要为正，否则 HALCON 直接抛异常、整个节点记 Failed（故障色），
     // 而这其实只是参数填错——在这里拦住，现场当场就能改回来
     if (!(dR1 > 0.0) || !(dR2 > 0.0)) {
-        if (pErr) *pErr = QStringLiteral("椭圆半轴必须为正（当前 len1=%1、len2=%2）").arg(dR1, 0, 'f', 2).arg(dR2, 0, 'f', 2);
+        if (pErr) *pErr = QCoreApplication::translate("FindEllipseParams", "椭圆半轴必须为正（当前 len1=%1、len2=%2）").arg(dR1, 0, 'f', 2).arg(dR2, 0, 'f', 2);
         return false;
     }
     // 校验：HALCON 约定 Radius1 ≥ Radius2（长半轴在前）。填反了 HALCON 不报错，
     // 但拟合出来的 Phi 会相差 90°，下游拿角度做位置修正时会整整歪一个直角——比报错更难查
     if (dR2 > dR1) {
-        if (pErr) *pErr = QStringLiteral("长半轴须不小于短半轴（当前 len1=%1 < len2=%2）：填反了拟合角度会差 90°")
+        if (pErr) *pErr = QCoreApplication::translate("FindEllipseParams", "长半轴须不小于短半轴（当前 len1=%1 < len2=%2）：填反了拟合角度会差 90°")
                               .arg(dR1, 0, 'f', 2).arg(dR2, 0, 'f', 2);
         return false;
     }

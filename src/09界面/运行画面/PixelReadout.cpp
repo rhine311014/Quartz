@@ -2,6 +2,7 @@
 
 #include <QStringList>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -19,7 +20,7 @@ QString pixelReadoutText(int nW, int nH, bool bInside, int nRow, int nCol, const
     if (!bInside) return strSize;               // 鼠标在图外：只报尺寸
     QString strText = QStringLiteral("%1 · x %2 y %3").arg(strSize).arg(nCol).arg(nRow);
     if (vecVals.isEmpty()) return strText;      // 取不到值：坐标照报
-    if (vecVals.size() == 1) return strText + QStringLiteral(" · 灰度 ") + pixelValueText(vecVals.first());
+    if (vecVals.size() == 1) return strText + QCoreApplication::translate("quartz::ui::PixelReadout", " · 灰度 ") + pixelValueText(vecVals.first());
     QStringList lst;
     for (double d : vecVals) lst << pixelValueText(d);
     const QString strTag = vecVals.size() == 3 ? QStringLiteral("RGB ") : QString();

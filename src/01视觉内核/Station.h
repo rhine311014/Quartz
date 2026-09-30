@@ -2,13 +2,16 @@
 #include "Flow.h"
 #include "FrameQueue.h"
 #include <QJsonObject>
+#include <QMap>      // 20260929 ZJH M9 C6c：CaptureStep
 #include <QString>
 #include <QStringList>
+#include <QVector>   // 20260929 ZJH M9 C6c：vecCaptureSteps
 
 namespace quartz::vision {
 
 // 20260903 ZJH 四种触发共用一条通路（spec §5.5）：Continuous/Hardware 帧到即跑，Software 软触发后带超时等帧，Comm 由 S3 的 CommTrigger 转成软触发
-enum class TriggerMode { Continuous, Hardware, Software, Comm };
+// 20260929 ZJH M9 C6b：加 Io——IO 卡输入沿触发（相机侧同软触发，谁来按那一下换成 IO 输入）。只追加在末尾，前四个的数值不变
+enum class TriggerMode { Continuous, Hardware, Software, Comm, Io };
 const char* triggerModeName(TriggerMode mode);
 bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);
 // 20260903 ZJH 工位配的触发模式（vision::TriggerMode）→ 帧上要写的触发来源标签（abi::TriggerSource）。
@@ -17,6 +20,16 @@ bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);
 // 放在这里而不是各调用方本地一份：终审 M1 之后 StationRunner（超时记录）与 SolutionAssembler（扇出标签）都要用它，
 // 两份一样的 switch 迟早会改歪一边
 abi::TriggerSource triggerSourceOf(TriggerMode mode);
+// 20260929 ZJH M9 C6b：等外部「按一下」才出帧的模式——Software（软件 / 主机按）与 Io（IO 输入沿按）。运行器据此等触发、带超时，
+// 装配层据此把相机配成软触发、把工位的触发函数接到相机的 softTrigger。Comm 在装配期就被拒（通信触发还没接上），接上时再放进来
+bool waitsForTrigger(TriggerMode mode);
+
+// 20260929 ZJH M9 C6c（设计 §1「C6 细化」）：多帧采集的一步——这一步的相机参数（即时参数；结构 / 触发参数不能逐帧切，解析时拒）
+// 与光源（「设备:通道」→ 亮度 0–1000）。一次触发按步依次改参、设光源、软触发、收一帧，N 帧合成一个帧组跑一次流程
+struct CaptureStep {
+    QMap<QString, QString> mapFeatures;   // 相机参数名 → 值（文本，同 cameras.features 的口径）
+    QMap<QString, int>     mapLights;     // 「设备:通道」→ 亮度
+};
 
 // 20260903 ZJH 工位定义（spec §5.5）：名字、执行器（local 或 slave:<名字>）、相机列表、触发、队列、标定引用、流程；未知键保留
 struct StationDef {
@@ -25,6 +38,21 @@ struct StationDef {
     QStringList lstCameras;
     TriggerMode trigger = TriggerMode::Continuous;
     int         nTriggerTimeoutMs = 500;
+    // 20260929 ZJH M9 C4（设备窗口「工位」页）：硬触发的边沿与触发延时（JSON trigger.activation / trigger.delayUs；缺键 = 上升沿、不延时，老方案语义不变）。
+    // 原来边沿在装配层写死上升沿、没有延时；且 toJson 只写 mode / timeoutMs，trigger 下别的键一存盘就丢
+    QString     strTriggerActivation = QStringLiteral("RisingEdge");   // RisingEdge / FallingEdge
+    int         nTriggerDelayUs = 0;                                    // ≥ 0；0 = 不下发 TriggerDelay
+    // 20260929 ZJH M9 C6b：IO 触发（trigger.mode = Io 时才有意义；JSON trigger.ioDevice / ioLine / ioEdge，只在 Io 模式写出）
+    QString     strIoDevice;                                            // 方案 io.devices 里的设备名
+    int         nIoLine = 0;                                            // 输入线号（0 起）
+    QString     strIoEdge = QStringLiteral("RisingEdge");              // RisingEdge / FallingEdge
+    // 20260929 ZJH M9 C6b：结果信号（JSON outputs: {device, okLine, ngLine, pulseMs}；没配 device 就不写这个键）——每条记录按 OK / NG 打一个脉冲
+    QString     strOutputDevice;                                        // 空 = 不出结果信号
+    int         nOkLine = -1;                                           // -1 = 不接
+    int         nNgLine = -1;
+    int         nOutputPulseMs = 50;
+    // 20260929 ZJH M9 C6c：多帧采集（JSON capture.steps；空 = 普通单帧，没配就不写这个键）
+    QVector<CaptureStep> vecCaptureSteps;
     // 20260903 ZJH 终审 I5：工位线程喂看门狗的期望周期（JSON 可选键 heartbeatMs，工位级）。喂狗间隔 = 一轮流程
     // 的耗时（取到帧就一路跑到发布记录才回到循环顶），周期定得比现场节拍短就会每轮 Warn、十轮升 Alarm，把真报警
     // 全淹掉（WorkerHost 幽灵 worker 那次的教训）。缺省 2000 ms 对得上 v1 模板算子 delayMs 上界 1000 ms 的两倍余量；

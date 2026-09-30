@@ -2,6 +2,7 @@
 #include "ImageTransformParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <initializer_list>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -95,7 +96,7 @@ bool ImageTransformParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 两档（26.05 文档 List of values）。加权交下去运行时每帧抛异常、节点判 Failed——跨键校验在写成员之前拦住
     if (c.value(QStringLiteral("mode")).toString() == QLatin1String("projective")
         && c.value(QStringLiteral("interpolation")).toString() == QLatin1String("weighted")) {
-        if (pErr) *pErr = QStringLiteral("四点透视不支持「加权」插值（HALCON 的 projective_trans_image 只有双线性 / 最近邻两档）："
+        if (pErr) *pErr = QCoreApplication::translate("ImageTransformParams", "四点透视不支持「加权」插值（HALCON 的 projective_trans_image 只有双线性 / 最近邻两档）："
                                          "透视模式请选双线性；加权只对旋转、缩放两种模式有效");
         return false;
     }
@@ -119,7 +120,7 @@ bool ImageTransformParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         for (int i = 0; i < 4; ++i) {
             for (int j = i + 1; j < 4; ++j) {
                 if (qFuzzyCompare(m_arrSrcRow[i], m_arrSrcRow[j]) && qFuzzyCompare(m_arrSrcCol[i], m_arrSrcCol[j])) {
-                    if (pErr) *pErr = QStringLiteral("四点透视的第 %1 点与第 %2 点重合了（都在 %3, %4）："
+                    if (pErr) *pErr = QCoreApplication::translate("ImageTransformParams", "四点透视的第 %1 点与第 %2 点重合了（都在 %3, %4）："
                                                      "四个角必须各不相同，否则拉出来是一片糊")
                                           .arg(i + 1).arg(j + 1).arg(m_arrSrcRow[i]).arg(m_arrSrcCol[i]);
                     return false;

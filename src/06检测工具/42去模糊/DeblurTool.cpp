@@ -5,6 +5,7 @@
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field() 的唯一出处
 #include <QMetaType>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -23,7 +24,7 @@ abi::ToolStatus DeblurTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
 
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("DeblurTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -91,18 +92,18 @@ abi::ToolStatus DeblurTool::run(abi::ToolContext& ctx) {
         if (!imgOut.IsInitialized()) {
             // 20260923 ZJH 理论上走不到（上面三条路都会给出图），但 HALCON 的空对象
             // 一碰就抛，宁可在这里明说也不要让下游取到一个"看起来有、一用就炸"的东西
-            ctx.strError = QStringLiteral("去模糊没有产出图像");
+            ctx.strError = QCoreApplication::translate("DeblurTool", "去模糊没有产出图像");
             return abi::ToolStatus::Failed;
         }
         table.setImage(ctx.strNode, QStringLiteral("image"), imgOut);
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {true});
         return abi::ToolStatus::Ok;
     } catch (HalconCpp::HException& e) {
-        ctx.strError = QStringLiteral("去模糊失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        ctx.strError = QCoreApplication::translate("DeblurTool", "去模糊失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return abi::ToolStatus::Failed;
     } catch (...) {
         // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool::run 声明处原话）
-        ctx.strError = QStringLiteral("去模糊失败：未知异常");
+        ctx.strError = QCoreApplication::translate("DeblurTool", "去模糊失败：未知异常");
         return abi::ToolStatus::Failed;
     }
 }

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260905 ZJH FindDataCode2d 的 stop_after_result_num 搜索上限（评审 Minor：裸字面量改具名常量）：
@@ -28,7 +29,7 @@ bool sendParam(const HalconCpp::HDataCode2D& model, const char* szParam, const H
         model.SetDataCode2dParam(HalconCpp::HTuple(szParam), htValue);
         return true;
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("参数 %1 对码制 %2 不可用：%3").arg(QLatin1String(szParam), strCodeType, QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("DataCodeTool", "参数 %1 对码制 %2 不可用：%3").arg(QLatin1String(szParam), strCodeType, QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
 }
@@ -118,7 +119,7 @@ bool DataCodeTool::applyParams(const abi::ParamSet& params, QString* pErr) {
             // 20260905 ZJH create_data_code_2d_model 建模时就定死符号类型，运行时 SetDataCode2dParam 换不了
             modelNew.CreateDataCode2dModel(strType.toStdString().c_str(), HalconCpp::HTuple(), HalconCpp::HTuple());
         } catch (HalconCpp::HException& e) {
-            if (pErr) *pErr = QStringLiteral("建立 %1 模型失败：%2").arg(strType, QString::fromUtf8(e.ErrorMessage().Text()));
+            if (pErr) *pErr = QCoreApplication::translate("DataCodeTool", "建立 %1 模型失败：%2").arg(strType, QString::fromUtf8(e.ErrorMessage().Text()));
             return false;
         }
         if (!configureModel(modelNew, paramsNew, strType, pErr)) return false;   // pErr 已点名参数与码制
@@ -152,7 +153,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("grade"), {dNaN});
     for (const char* szKey : {"grades", "gradeLabels", "gradeDetail"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     table.setScalar(ctx.strNode, QStringLiteral("aborted"), {dNaN});   // 20260929 ZJH 没搜（出图 / 没输入）= NaN
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("DataCodeTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
@@ -392,15 +393,15 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
         // 个数达标时不提：缺省 stop_after_result_num 很大，读到要的码之后还会接着找，超时在那时是无害的
         if (!bCountOk && dAborted > 0.0) {
             itCount.strNote = dAborted >= 2.0
-                ? QStringLiteral("搜索被外部中止，读到的只是中止前的部分结果")
-                : QStringLiteral("搜索超时中止（解码超时 %1 ms 用完），读到的只是中止前的部分结果："
+                ? QCoreApplication::translate("DataCodeTool", "搜索被外部中止，读到的只是中止前的部分结果")
+                : QCoreApplication::translate("DataCodeTool", "搜索超时中止（解码超时 %1 ms 用完），读到的只是中止前的部分结果："
                                  "调大「解码超时」、缩小读码区域，或降一档识别档位").arg(m_params.timeoutMs());
         }
         // 20260929 ZJH B5 更正：剔掉过框外的码就说一声——现场看到「个数 0」，得知道是框没罩住码心，不是图里没码
         if (nOutsideDropped > 0) {
             const QString strOutside = QStringLiteral("框外还读到 %1 个码（码中心不在读码区域内，已剔除）：要读它就把区域挪过去罩住码心")
                                            .arg(nOutsideDropped);
-            itCount.strNote = itCount.strNote.isEmpty() ? strOutside : itCount.strNote + QStringLiteral("；") + strOutside;
+            itCount.strNote = itCount.strNote.isEmpty() ? strOutside : itCount.strNote + QCoreApplication::translate("DataCodeTool", "；") + strOutside;
         }
         items.push_back(itCount);
         // 20260905 ZJH 比对文本只在 expectText 非空时加这一项：留空表示不比对，不该产出一条恒真的判定项占地方
@@ -427,7 +428,7 @@ abi::ToolStatus DataCodeTool::run(abi::ToolContext& ctx) {
             itGrade.dValue = dGrade; itGrade.dMin = m_params.gradeMin(); itGrade.dMax = 1e9; itGrade.bOk = bGradeOk;
             // 20260929 ZJH 讲义精读 P2：有码评不了级时说清原因（HALCON 返回 -1 的两种情形都写上）
             if (nUngradable > 0) {
-                itGrade.strNote = QStringLiteral("%1 个码不可分级：HALCON 返回 -1（符号连同静区不全在图内，或模块小于 4 px）——"
+                itGrade.strNote = QCoreApplication::translate("DataCodeTool", "%1 个码不可分级：HALCON 返回 -1（符号连同静区不全在图内，或模块小于 4 px）——"
                                                  "读码区域与图像边缘都要给静区留余量").arg(nUngradable);
             }
             items.push_back(itGrade);

@@ -32,6 +32,10 @@ public:
     // 解释它是 `05主从/LinkConfig` 的事。**没有这个段就是单机**，一行网络代码都不跑
     QJsonObject         link;
     QJsonObject         assets;    // 20260903 ZJH S1 才解释，现在原样存
+    // 20260929 ZJH M9 C6b：IO 与光源设备段 {"devices": {名: {brand, device}}, "tower": {device, green, yellow, red, buzzer}}；
+    // 同 link：只在非空时写出（老方案存盘逐字不变）。解释它是装配层的事
+    QJsonObject         io;
+    QStringList ioDeviceNames() const;   // 20260929 ZJH M9 C6b：io.devices 里的设备名（绑定校验、设备窗口下拉用）
     QJsonObject         extra;
 
     bool        fromJson(const QJsonObject& o, QString* pErr);
@@ -58,6 +62,26 @@ public:
     // 20260915 ZJH M5-T2（标定向导）：写工位的标定文件路径（相对 recipes/ 的 <工位>.calib.json）并置脏。
     // 标定不是热更新对象（StationRunner 构造时一次性加载），调用方保存后要重装工位才生效。工位不存在返回 false
     bool setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr);
+    // 20260929 ZJH M9 C4（设备窗口）：相机参数、相机触发线、工位触发、工位绑定的相机写回方案。都置脏、都记审计（旧 → 新）；值没变什么都不做。
+    // 这些都属于流程层：存盘写进 flows/<流程>.flow.json，对用同一流程的全部配方生效。**不发回调**——即时参数由调用方另走
+    // SolutionAssembler::setCameraFeature 在线生效；结构参数、触发与绑定要调用方存盘后重装配
+    bool setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr);
+    bool setCameraTriggerLine(const QString& strCamera, const QString& strLine, QString* pErr);
+    bool setStationTrigger(const QString& strStation, TriggerMode mode, int nTimeoutMs, const QString& strActivation, int nDelayUs, QString* pErr);
+    bool setStationCameras(const QString& strStation, const QStringList& lstCameras, QString* pErr);
+    // 20260929 ZJH M9 C6d（设备窗口工位页）：工位的 IO 触发（设备、输入线、沿）与结果输出（设备、OK / NG 线、脉冲宽度）写回方案，同上：置脏、记审计、没变不动。
+    // 只查单字段（线号不为负 / 结果线只认 -1 或非负、沿只认两种、脉冲 > 0）；设备在不在由绑定预检（bindingProblem）查，线号超没超路数到装配期才知道（要开设备）
+    bool setStationIoTrigger(const QString& strStation, const QString& strDevice, int nLine, const QString& strEdge, QString* pErr);
+    bool setStationOutputs(const QString& strStation, const QString& strDevice, int nOkLine, int nNgLine, int nPulseMs, QString* pErr);
+    // 20260929 ZJH M9 C4：工位与相机的绑定能不能装配——设备窗口「应用」前预检，口径与 SolutionAssembler::build 的拒绝条件一致
+    // （文件 / 文件夹来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上），另加一条 build 不拦的：
+    // 共用一台相机的工位边沿 / 延时也必须一致（相机只有一份，build 会静默取第一个工位的值）。没问题返回空串，否则返回第一条问题的说明
+    QString bindingProblem() const;
+    // 20260929 ZJH M9 C4b（设备窗口「发现的相机 → 加入方案」）：往 cameras 段加一台相机（品牌 + 序列号），置脏、记审计。
+    // 名字为空 / 已被占用（cameras 段里有、或被某工位引用着）/ 品牌为空都拒绝
+    bool    addCamera(const QString& strCamera, const QString& strBrand, const QString& strSerial, QString* pErr);
+    // 20260929 ZJH M9 C4b：给新相机起个没被占用的名字：前缀 + 1、2、3…（cameras 段与各工位引用都避开）
+    QString freeCameraName(const QString& strPrefix = QStringLiteral("Cam")) const;
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
     // 20260925 ZJH P1 复查 R2：换型失败回滚时恢复"换型前是脏的"。fromJson 会把脏标记清零，

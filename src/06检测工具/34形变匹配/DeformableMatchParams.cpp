@@ -1,6 +1,7 @@
 #include "DeformableMatchParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260916 ZJH spec()/validateParams 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -147,12 +148,12 @@ bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) 
     const double dR2 = roi.value(QStringLiteral("r2")).toDouble(), dC2 = roi.value(QStringLiteral("c2")).toDouble();
     // 跨键：模板至少 16×16——形变模型要建金字塔、描述符要凑得出角点
     if (dR2 - dR1 < 16.0 || dC2 - dC1 < 16.0) {
-        if (pErr) *pErr = QStringLiteral("模型区域太小（%1×%2）：至少 16×16").arg(dC2 - dC1, 0, 'f', 0).arg(dR2 - dR1, 0, 'f', 0);
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchParams", "模型区域太小（%1×%2）：至少 16×16").arg(dC2 - dC1, 0, 'f', 0).arg(dR2 - dR1, 0, 'f', 0);
         return false;
     }
     const double dSMin = c.value(QStringLiteral("scaleMin")).toDouble(), dSMax = c.value(QStringLiteral("scaleMax")).toDouble();
     if (dSMax < dSMin) {   // 跨键：单键范围已各自钳在 [0.1,1] / [1,10]，这里只剩相等或反向
-        if (pErr) *pErr = QStringLiteral("scaleMax（%1）不能小于 scaleMin（%2）").arg(dSMax).arg(dSMin);
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchParams", "scaleMax（%1）不能小于 scaleMin（%2）").arg(dSMax).arg(dSMin);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();
@@ -169,7 +170,7 @@ bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) 
     // 20260922 ZJH 列方向同款跨键校验：上限不能低于下限
     const double dSCMin = c.value(QStringLiteral("scaleColMin")).toDouble(), dSCMax = c.value(QStringLiteral("scaleColMax")).toDouble();
     if (dSCMax < dSCMin) {
-        if (pErr) *pErr = QStringLiteral("scaleColMax（%1）不能小于 scaleColMin（%2）").arg(dSCMax).arg(dSCMin);
+        if (pErr) *pErr = QCoreApplication::translate("DeformableMatchParams", "scaleColMax（%1）不能小于 scaleColMin（%2）").arg(dSCMax).arg(dSCMin);
         return false;
     }
     m_dScaleColMin = dSCMin; m_dScaleColMax = dSCMax;

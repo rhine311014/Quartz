@@ -8,6 +8,7 @@ class QLabel;
 class QPushButton;
 class QSpinBox;   // 20260925 ZJH B6
 class QCheckBox;
+class QComboBox;   // 20260929 ZJH P6a
 namespace quartz::ui {
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -39,5 +40,6 @@ private:
     QCheckBox* m_pChkAutoRun   = nullptr;   // 20260914 ZJH M1-T4（D3）：改参后自动运行到此
     QCheckBox* m_pChkIdle      = nullptr;   // 20260925 ZJH B6：闲置自动退回操作员
     QSpinBox*  m_pSpinIdle     = nullptr;   // 20260925 ZJH B6：闲置多少分钟
+    QComboBox* m_pComboLang    = nullptr;   // 20260929 ZJH P6a：界面语言（重启生效）
 };
 }

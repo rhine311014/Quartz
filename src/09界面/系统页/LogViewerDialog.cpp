@@ -8,14 +8,14 @@
 namespace quartz::ui {
 
 LogViewerDialog::LogViewerDialog(QWidget* pParent) : QDialog(pParent) {
-    setWindowTitle(QStringLiteral("日志"));
+    setWindowTitle(tr("日志"));
     setModal(true);
     resize(900, 560);
     auto* pLayout = new QVBoxLayout(this);
     m_pPanel = new LogPanel(this);
     pLayout->addWidget(m_pPanel, 1);
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    pButtons->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
+    pButtons->button(QDialogButtonBox::Close)->setText(tr("关闭"));
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     pLayout->addWidget(pButtons);
 }

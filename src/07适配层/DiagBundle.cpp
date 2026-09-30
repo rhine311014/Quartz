@@ -9,6 +9,7 @@
 #include <QTextStream>
 #include <QThread>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -60,18 +61,18 @@ QString diagEnvText(const QString& strAboutText) {
     QStringList lst;
     lst << strAboutText;
     lst << QString();
-    lst << QStringLiteral("操作系统：%1").arg(QSysInfo::prettyProductName());
-    lst << QStringLiteral("内核：%1 %2").arg(QSysInfo::kernelType(), QSysInfo::kernelVersion());
-    lst << QStringLiteral("CPU 架构：%1（逻辑核 %2）").arg(QSysInfo::currentCpuArchitecture()).arg(QThread::idealThreadCount());
-    lst << QStringLiteral("主机名：%1").arg(QSysInfo::machineHostName());
-    lst << QStringLiteral("导出时间：%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+    lst << QStringLiteral("操作系统：%1").arg(QSysInfo::prettyProductName());   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
+    lst << QStringLiteral("内核：%1 %2").arg(QSysInfo::kernelType(), QSysInfo::kernelVersion());   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
+    lst << QStringLiteral("CPU 架构：%1（逻辑核 %2）").arg(QSysInfo::currentCpuArchitecture()).arg(QThread::idealThreadCount());   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
+    lst << QStringLiteral("主机名：%1").arg(QSysInfo::machineHostName());   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
+    lst << QStringLiteral("导出时间：%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
     return lst.join(QLatin1Char('\n'));
 }
 
 bool writeDiagBundle(const QString& strOutDir, const QStringList& lstFiles, const QString& strEnvText, QString* pErr) {
     if (pErr) pErr->clear();
     if (!QDir().mkpath(strOutDir)) {
-        if (pErr) *pErr = QStringLiteral("建不了目录 %1").arg(strOutDir);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::DiagBundle", "建不了目录 %1").arg(strOutDir);
         return false;
     }
     const QDir dirOut(strOutDir);
@@ -85,7 +86,7 @@ bool writeDiagBundle(const QString& strOutDir, const QStringList& lstFiles, cons
     }
     QFile fileEnv(dirOut.filePath(QStringLiteral("env.txt")));
     if (!fileEnv.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1").arg(fileEnv.fileName());
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::DiagBundle", "写不了 %1").arg(fileEnv.fileName());
         return false;
     }
     fileEnv.write(strEnvText.toUtf8());
@@ -94,10 +95,10 @@ bool writeDiagBundle(const QString& strOutDir, const QStringList& lstFiles, cons
     if (fileList.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         QTextStream ts(&fileList);
         ts.setEncoding(QStringConverter::Utf8);
-        ts << QStringLiteral("已拷贝：\n");
+        ts << QStringLiteral("已拷贝：\n");   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
         for (const QString& s : lstCopied) ts << s << '\n';
         if (!lstFailed.isEmpty()) {
-            ts << QStringLiteral("\n未能拷贝：\n");
+            ts << QStringLiteral("\n未能拷贝：\n");   // 20260930 ZJH P6f：诊断包文件内容（i18n: skip）
             for (const QString& s : lstFailed) ts << s << '\n';
         }
     }

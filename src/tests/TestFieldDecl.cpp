@@ -41,7 +41,7 @@ AllTools& all() {
 TEST_CASE("⑤a 字段声明: 算子插件一个不少地加载成功（旧 ABI 的插件被拒时这里先红，下面的检查才不空转）") {
     for (const PluginRecord& r : all().records) CHECK_MESSAGE(r.bLoaded, (r.strName + QStringLiteral("：") + r.strReason).toStdString());
     // 20260928 ZJH 钉死个数：加了新算子就改这里（顺带想一想它的列表字段声明对不对）
-    CHECK(all().registry.typeNames().size() == 40);
+    CHECK(all().registry.typeNames().size() == 45);   // 20260930 ZJH P8a：加了趋势边缘（TrendEdge；P7 深度学习三个、P5b 计算 Calc）
 }
 
 TEST_CASE("⑤a 字段声明: 列表必声明元素类型、标量不带元素类型与轴、多行标记与列表一致、保留字段是单值") {
@@ -132,4 +132,33 @@ TEST_CASE("⑤a 跟随基准登记: 源码里读 ctx.hoBase 的算子都登记�
     for (const BaseFollowSpec& s : baseFollowerSpecs()) setRegistered.insert(s.strType);
     for (const QString& strType : setReading) CHECK_MESSAGE(setRegistered.contains(strType), (QStringLiteral("读 ctx.hoBase 却没登记：") + strType).toStdString());
     for (const QString& strType : setRegistered) CHECK_MESSAGE(setReading.contains(strType), (QStringLiteral("登记了却不读 ctx.hoBase：") + strType).toStdString());
+}
+
+namespace {
+// 20260930 ZJH P6g 前置修复：UTF-8 字节被当 Latin-1 转出来的乱码——一个 U+00C2..U+00F4 后面紧跟 U+0080..U+00BF
+//（「°」成了「Â°」、「个」成了三个西欧字母）
+bool looksMojibake(const QString& s) {
+    for (int i = 0; i + 1 < s.size(); ++i) {
+        const ushort a = s.at(i).unicode();
+        const ushort b = s.at(i + 1).unicode();
+        if (a >= 0xC2 && a <= 0xF4 && b >= 0x80 && b <= 0xBF) return true;
+    }
+    return false;
+}
+}   // namespace
+
+TEST_CASE("P6g units: 字段单位与参数后缀里的非 ASCII 字按 UTF-8 转，不是乱码") {
+    bool bSawDegree = false;   // 三个匹配的角度字段单位是「°」
+    for (const QString& strType : all().registry.typeNames()) {
+        const std::unique_ptr<ITool> pTool = all().registry.create(strType);
+        REQUIRE(pTool != nullptr);
+        for (const FieldDesc& f : pTool->outputFields()) {
+            CHECK_MESSAGE(!looksMojibake(f.strUnit), (strType + QStringLiteral(".") + f.strName + QStringLiteral(" 单位：") + f.strUnit).toStdString());
+            if (f.strUnit == QStringLiteral("°")) bSawDegree = true;
+        }
+        for (const ParamSpec& s : pTool->paramSpecs()) {
+            CHECK_MESSAGE(!looksMojibake(s.strSuffix), (strType + QStringLiteral(".") + s.strKey + QStringLiteral(" 后缀：") + s.strSuffix).toStdString());
+        }
+    }
+    CHECK(bSawDegree);
 }

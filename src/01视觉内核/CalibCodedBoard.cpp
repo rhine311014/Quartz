@@ -5,6 +5,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 using namespace HalconCpp;
 
@@ -171,7 +172,7 @@ int snapCount(const BoardMap& mapInv, const HalconCpp::HTuple& htRow, const Halc
 CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const CalibCodedBoardSpec& spec) {
     CalibBoardDetection out;
     if (!(spec.dCellPitchMm > 0.0)) {
-        out.strError = QStringLiteral("格距必须是正数，收到 %1 mm").arg(spec.dCellPitchMm);
+        out.strError = QCoreApplication::translate("CalibCodedBoard", "格距必须是正数，收到 %1 mm").arg(spec.dCellPitchMm);
         return out;
     }
 
@@ -224,7 +225,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             if (out.vecCodes.size() >= 2) { out.nModuleWindowUsed = nWin; break; }
         }
         if (out.vecCodes.size() < 2) {
-            out.strError = QStringLiteral("只解出 %1 个码（至少要 2 个才定得出板的姿态）："
+            out.strError = QCoreApplication::translate("CalibCodedBoard", "只解出 %1 个码（至少要 2 个才定得出板的姿态）："
                                           "检查码是否在视野内、是否过曝或离焦")
                                .arg(out.vecCodes.size());
             return out;
@@ -243,7 +244,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             }
         }
         if (!bFitted) {
-            out.strError = QStringLiteral("%1 个码拟不出板的姿态（多半是码全挤在一条线上）")
+            out.strError = QCoreApplication::translate("CalibCodedBoard", "%1 个码拟不出板的姿态（多半是码全挤在一条线上）")
                                .arg(out.vecCodes.size());
             return out;
         }
@@ -257,7 +258,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                             HString("true"), &htRow, &htCol);
         out.nRawCorners = static_cast<int>(htRow.Length());
         if (out.nRawCorners < 4) {
-            out.strError = QStringLiteral("只找到 %1 个角点：图可能离焦、过曝，或者根本不是棋盘格")
+            out.strError = QCoreApplication::translate("CalibCodedBoard", "只找到 %1 个角点：图可能离焦、过曝，或者根本不是棋盘格")
                                .arg(out.nRawCorners);
             return out;
         }
@@ -329,7 +330,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             }
         }
         if (out.vecCorners.isEmpty()) {
-            out.strError = QStringLiteral("%1 个角点没有一个落在格点上：码与棋盘格对不上，"
+            out.strError = QCoreApplication::translate("CalibCodedBoard", "%1 个角点没有一个落在格点上：码与棋盘格对不上，"
                                           "多半是格距填错了（现填 %2 mm）")
                                .arg(out.nRawCorners).arg(spec.dCellPitchMm);
             return out;
@@ -381,7 +382,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             if (nAtFull > 0 && nAtHalf >= kHalfPeriodGain * nAtFull) {
                 // 填大了：真格点有一多半落在半格上，读数会整体偏半格
                 out.dMeasuredPitchMm = 0.5 * spec.dCellPitchMm;
-                out.strError = QStringLiteral("把网格加密一倍能多收出 %1 个格点（%2 → %3）："
+                out.strError = QCoreApplication::translate("CalibCodedBoard", "把网格加密一倍能多收出 %1 个格点（%2 → %3）："
                                               "说明填写的格距 %4 mm 比真实格距至少大了一倍。"
                                               "码内容里带了单位，这个错会让每个读数都偏半格而毫无提示——"
                                               "把格距改成 %5 mm 再试")
@@ -397,7 +398,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                 // 但**会往标定里塞进一批凭空捏造的观测**（实测 133 个点里有 34 个是这么来的），
                 // 而标定看不出哪些是捏的。所以同样要拦
                 out.dMeasuredPitchMm = 2.0 * spec.dCellPitchMm;
-                out.strError = QStringLiteral("把网格放粗一倍仍能收到 %1 个格点（整格 %2 个）："
+                out.strError = QCoreApplication::translate("CalibCodedBoard", "把网格放粗一倍仍能收到 %1 个格点（整格 %2 个）："
                                               "说明填写的格距 %3 mm 比真实格距至少小了一倍。"
                                               "这个错不会让读数偏，但会把噪声当成格点收进来——"
                                               "把格距改成 %4 mm 再试")
@@ -425,19 +426,19 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
         out.bOk = true;
         // 20260913 ZJH 吸附残差折成微米再报——现场看 µm 才有感觉，而这个数正是
         // 「投影模型装不下的那一份」，也就是非线性标定要消掉的量
-        out.strHint = QStringLiteral("解出 %1 个码、%2 个角点（原始 %3 个），实测格距 %4 px，"
+        out.strHint = QCoreApplication::translate("CalibCodedBoard", "解出 %1 个码、%2 个角点（原始 %3 个），实测格距 %4 px，"
                                      "模块窗口第 %5 档，吸附残差 RMS %6 µm")
                           .arg(out.vecCodes.size()).arg(out.vecCorners.size()).arg(out.nRawCorners)
                           .arg(out.dCellPitchPx, 0, 'f', 2).arg(out.nModuleWindowUsed)
                           .arg(out.dSnapRmsCell * spec.dCellPitchMm * 1000.0, 0, 'f', 1);
         if (out.nSnapAtFullPeriod > 0) {
-            out.strHint += QStringLiteral("；格距自检 整格 %1 / 半格 %2 / 双格 %3")
+            out.strHint += QCoreApplication::translate("CalibCodedBoard", "；格距自检 整格 %1 / 半格 %2 / 双格 %3")
                                .arg(out.nSnapAtFullPeriod).arg(out.nSnapAtHalfPeriod)
                                .arg(out.nSnapAtDoublePeriod);
         }
         return out;
     } catch (HException& e) {
-        out.strError = QStringLiteral("编码板检测失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        out.strError = QCoreApplication::translate("CalibCodedBoard", "编码板检测失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return out;
     }
 }

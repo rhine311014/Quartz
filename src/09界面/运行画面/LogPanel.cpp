@@ -26,9 +26,9 @@ LogPanel::LogPanel(QWidget* pParent) : QWidget(pParent) {
     }
     m_pLevel->setCurrentIndex(1);   // 缺省「警告及以上」：现场看日志是来找问题的，INFO 的流水先收起来
     m_pSearch = new QLineEdit(this);
-    m_pSearch->setPlaceholderText(QStringLiteral("关键字（模块名、相机名、件号…）"));
+    m_pSearch->setPlaceholderText(tr("关键字（模块名、相机名、件号…）"));
     m_pSearch->setClearButtonEnabled(true);
-    auto* pRefresh = new QPushButton(QStringLiteral("刷新"), this);
+    auto* pRefresh = new QPushButton(tr("刷新"), this);
     m_pCount = new QLabel(this);
     pBar->addWidget(m_pLevel);
     pBar->addWidget(m_pSearch, 1);
@@ -66,7 +66,7 @@ void LogPanel::refresh() {
     const bool bAtBottom = pBar->value() >= pBar->maximum() - 2;
     m_pText->setPlainText(lst.join(QLatin1Char('\n')));
     if (bAtBottom) pBar->setValue(pBar->maximum());
-    m_pCount->setText(QStringLiteral("%1 / %2 行").arg(lst.size()).arg(lstAll.size()));
+    m_pCount->setText(tr("%1 / %2 行").arg(lst.size()).arg(lstAll.size()));
 }
 
 void LogPanel::showEvent(QShowEvent* pEvent) {

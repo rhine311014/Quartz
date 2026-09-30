@@ -24,7 +24,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     pOuter->setContentsMargins(10, 10, 10, 10);
     pOuter->setSpacing(8);
 
-    auto* pTitle = new QLabel(QStringLiteral("按这五步做一个模板"), this);
+    auto* pTitle = new QLabel(tr("按这五步做一个模板"), this);
     QFont fTitle = pTitle->font();
     fTitle.setBold(true);
     pTitle->setFont(fTitle);
@@ -39,7 +39,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
         auto* pBox = new QVBoxLayout(m_pTplBox);
         pBox->setContentsMargins(0, 0, 0, 6);
         pBox->setSpacing(4);
-        auto* pTplTitle = new QLabel(QStringLiteral("模板清单（一个节点可以挂多份）"), m_pTplBox);
+        auto* pTplTitle = new QLabel(tr("模板清单（一个节点可以挂多份）"), m_pTplBox);
         QFont fTpl = pTplTitle->font();
         fTpl.setBold(true);
         pTplTitle->setFont(fTpl);
@@ -56,9 +56,9 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
         auto* pBtns = new QHBoxLayout();
         pBtns->setContentsMargins(0, 0, 0, 0);
         pBtns->setSpacing(6);
-        m_pTplAdd = new QPushButton(QStringLiteral("新增"), m_pTplBox);
-        m_pTplRename = new QPushButton(QStringLiteral("重命名"), m_pTplBox);
-        m_pTplRemove = new QPushButton(QStringLiteral("删除"), m_pTplBox);
+        m_pTplAdd = new QPushButton(tr("新增"), m_pTplBox);
+        m_pTplRename = new QPushButton(tr("重命名"), m_pTplBox);
+        m_pTplRemove = new QPushButton(tr("删除"), m_pTplBox);
         pBtns->addWidget(m_pTplAdd);
         pBtns->addWidget(m_pTplRename);
         pBtns->addWidget(m_pTplRemove);
@@ -106,7 +106,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
         // 20260919 ZJH 说明文字一律 PlainText：里头会带方案里来的节点名与参考图路径（不完全可控），
         // 与三处 chip 的既有防御同一个理由
         r.pWhy->setTextFormat(Qt::PlainText);
-        r.pGo = new QPushButton(QStringLiteral("去做"), this);
+        r.pGo = new QPushButton(tr("去做"), this);
         r.pGo->setFixedWidth(64);
         // 20260919 ZJH 按钮在构造时就把信号接好，按行下标固定 —— setSteps 里只改文字与可用性，
         // 不重连。每次刷新都 connect 一次的话，一次点击会发出 N 份信号（改过 N 次就跑 N 遍训练）
@@ -126,8 +126,8 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     pOuter->addLayout(pGrid);
 
     // ---- 自动建议 ----
-    m_pBtnSuggest = new QPushButton(QStringLiteral("自动建议模型区"), this);
-    m_pBtnSuggest->setToolTip(QStringLiteral("让软件先猜一个框（按图上最显著的那一块）。猜完可以直接拖着改；"
+    m_pBtnSuggest = new QPushButton(tr("自动建议模型区"), this);
+    m_pBtnSuggest->setToolTip(tr("让软件先猜一个框（按图上最显著的那一块）。猜完可以直接拖着改；"
                                              "猜不出来会明说，不会给一个凑合的框"));
     connect(m_pBtnSuggest, &QPushButton::clicked, this, &ModelPage::suggestRequested);
     pOuter->addWidget(m_pBtnSuggest);
@@ -135,8 +135,8 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     // 20260919 ZJH 按钮措辞把适用范围写在脸上：合成模型只适合基准标记这类**标准件**。
     // 真实零件的轮廓永远与图纸有出入（倒角、毛刺、铸造圆角），拿理想形状去匹实物会在分数上吃亏——
     // 这句限度写在按钮上比写进帮助文档管用
-    m_pBtnShape = new QPushButton(QStringLiteral("用标准形状建模（Mark 点）"), this);
-    m_pBtnShape->setToolTip(QStringLiteral("手边还没样品时用：按圆/方/十字/圆环合成一张图直接建模。"
+    m_pBtnShape = new QPushButton(tr("用标准形状建模（Mark 点）"), this);
+    m_pBtnShape->setToolTip(tr("手边还没样品时用：按圆/方/十字/圆环合成一张图直接建模。"
                                            "只适合基准标记这类标准件——真实零件请用实拍图"));
     connect(m_pBtnShape, &QPushButton::clicked, this, &ModelPage::standardShapeRequested);
     pOuter->addWidget(m_pBtnShape);
@@ -146,11 +146,11 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     auto* pIoRow = new QHBoxLayout();
     pIoRow->setContentsMargins(0, 0, 0, 0);
     pIoRow->setSpacing(6);
-    m_pBtnExport = new QPushButton(QStringLiteral("存模板…"), this);
-    m_pBtnExport->setToolTip(QStringLiteral("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）"
+    m_pBtnExport = new QPushButton(tr("存模板…"), this);
+    m_pBtnExport->setToolTip(tr("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）"
                                             "存成一个文件夹，换节点换方案能直接装上"));
-    m_pBtnImport = new QPushButton(QStringLiteral("装模板…"), this);
-    m_pBtnImport->setToolTip(QStringLiteral("从一个模板文件夹装到这个节点。查找参数与判定上下限不会被覆盖——"
+    m_pBtnImport = new QPushButton(tr("装模板…"), this);
+    m_pBtnImport->setToolTip(tr("从一个模板文件夹装到这个节点。查找参数与判定上下限不会被覆盖——"
                                             "那是这个工位自己的事"));
     connect(m_pBtnExport, &QPushButton::clicked, this, &ModelPage::exportRequested);
     connect(m_pBtnImport, &QPushButton::clicked, this, &ModelPage::importRequested);
@@ -177,9 +177,9 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     // ---- 完成建模 ----
     // 20260919 ZJH 对标康耐视 PatMax 的那颗 OK：**没有单独的训练按钮**。
     // 按下去 = 存参考图 + 建模 + 自动跑一遍。此前这是"点训练、再点检视看看、再点试跑"三步
-    m_pBtnCommit = new QPushButton(QStringLiteral("完成建模"), this);
+    m_pBtnCommit = new QPushButton(tr("完成建模"), this);
     m_pBtnCommit->setMinimumHeight(34);
-    m_pBtnCommit->setToolTip(QStringLiteral("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果"));
+    m_pBtnCommit->setToolTip(tr("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果"));
     connect(m_pBtnCommit, &QPushButton::clicked, this, &ModelPage::commitRequested);
     pOuter->addWidget(m_pBtnCommit);
 }
@@ -258,7 +258,7 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
         r.pGo->setEnabled(!bBusy);
         // 20260919 ZJH 已完成的那几步按钮文字换成「重做」：它仍然可点（重新框一次是常事），
         // 但要让用户知道点下去是覆盖，不是继续
-        r.pGo->setText(st.state == ModelStepState::Done ? QStringLiteral("重做") : QStringLiteral("去做"));
+        r.pGo->setText(st.state == ModelStepState::Done ? tr("重做") : tr("去做"));
     }
 
     const bool bCanCommit = canCommitModel(vecSteps);
@@ -269,20 +269,20 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
     for (const ModelStep& st : vecSteps) {
         if (st.strKey == QLatin1String("commit") && st.state == ModelStepState::Done) bHasModel = true;
     }
-    m_pBtnCommit->setText(bHasModel ? QStringLiteral("用当前图重新建模") : QStringLiteral("完成建模"));
+    m_pBtnCommit->setText(bHasModel ? tr("用当前图重新建模") : tr("完成建模"));
     // 20260919 ZJH 禁用的按钮必须说明**为什么**禁。一颗灰着的按钮不告诉人原因，
     // 用户只会反复点它然后以为软件卡了
     m_pBtnCommit->setToolTip(bCanCommit
-        ? QStringLiteral("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果")
-        : QStringLiteral("上面还有没做完的步骤（带高亮圆点的那几行）"));
+        ? tr("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果")
+        : tr("上面还有没做完的步骤（带高亮圆点的那几行）"));
     m_pBtnSuggest->setEnabled(!bBusy);
     m_pBtnShape->setEnabled(!bBusy);
     // 20260919 ZJH 没建过模就没有可存的：按钮灰着并在提示里说原因。装载不受此限——
     // "这个节点还没模板"正是最想装一份进来的时候
     m_pBtnExport->setEnabled(bHasModel && !bBusy);
     m_pBtnExport->setToolTip(bHasModel
-        ? QStringLiteral("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）存成一个文件夹")
-        : QStringLiteral("还没建过模，没有可存的模板"));
+        ? tr("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）存成一个文件夹")
+        : tr("还没建过模，没有可存的模板"));
     m_pBtnImport->setEnabled(!bBusy);
 }
 

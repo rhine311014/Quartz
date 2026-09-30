@@ -1,6 +1,7 @@
 // 20260913 ZJH M4-P2 Task6：三菱 MC 3E 二进制协议实现。副头之后一律**小端**
 #include "MitsubishiMc3e.h"
 #include <QRegularExpression>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -48,17 +49,17 @@ QByteArray buildRequest(quint8 nNetwork, quint8 nPcNo, quint16 nMonitorTimer, co
 // 20260913 ZJH 应答的公共校验：头长够不够、结束代码是不是零。返回数据段（结束代码之后）
 bool takeResponseData(const QByteArray& frame, QByteArray* pData, QString* pErr) {
     if (frame.size() < kHeaderSize + 2) {
-        if (pErr) *pErr = QStringLiteral("MC 3E 应答过短：%1 字节").arg(frame.size());
+        if (pErr) *pErr = QCoreApplication::translate("MitsubishiMc3e", "MC 3E 应答过短：%1 字节").arg(frame.size());
         return false;
     }
     const int nDataLen = readLe16(frame, kLenOffset);
     if (nDataLen < 2) {
-        if (pErr) *pErr = QStringLiteral("MC 3E 应答数据长 %1，至少要 2（结束代码）").arg(nDataLen);
+        if (pErr) *pErr = QCoreApplication::translate("MitsubishiMc3e", "MC 3E 应答数据长 %1，至少要 2（结束代码）").arg(nDataLen);
         return false;
     }
     if (frame.size() < kHeaderSize + nDataLen) {
         if (pErr) {
-            *pErr = QStringLiteral("MC 3E 应答不完整：声明 %1 字节，实收 %2")
+            *pErr = QCoreApplication::translate("MitsubishiMc3e", "MC 3E 应答不完整：声明 %1 字节，实收 %2")
                         .arg(kHeaderSize + nDataLen).arg(frame.size());
         }
         return false;
@@ -67,8 +68,8 @@ bool takeResponseData(const QByteArray& frame, QByteArray* pData, QString* pErr)
     if (nEnd != 0) {
         // 20260913 ZJH 线上是小端（如 59 C0），文案要还原成人读的顺序 0xC059 才对得上手册
         if (pErr) {
-            *pErr = QStringLiteral("MC 3E 结束代码 0x%1")
-                        .arg(nEnd, 4, 16, QLatin1Char('0')).toUpper();
+            *pErr = QCoreApplication::translate("MitsubishiMc3e", "MC 3E 结束代码 0x%1")
+                        .arg(QString::number(nEnd, 16).toUpper().rightJustified(4, QLatin1Char('0')));   // 20260930 ZJH P6h：只大写十六进制数（整句 toUpper 会把英文译文与「0x」一起变大写）
         }
         return false;
     }
@@ -140,7 +141,7 @@ bool MitsubishiMc3e::decodeReadWords(const QByteArray& frame, int nCount, QVecto
     // 20260913 ZJH 与 Modbus 同理：应答点数与请求点数不符要拒，不许悄悄返回短一截的数组
     if (data.size() != nCount * 2) {
         if (pErr) {
-            *pErr = QStringLiteral("MC 3E 读应答数据 %1 字节，按 %2 个字应为 %3")
+            *pErr = QCoreApplication::translate("MitsubishiMc3e", "MC 3E 读应答数据 %1 字节，按 %2 个字应为 %3")
                         .arg(data.size()).arg(nCount).arg(nCount * 2);
         }
         return false;

@@ -41,7 +41,7 @@ void SpcChart::paintEvent(QPaintEvent*) {
     }
     if (vecY.isEmpty()) {
         painter.setPen(t.colorTextDim);
-        painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("暂无数据"));
+        painter.drawText(rect(), Qt::AlignCenter, tr("暂无数据"));
         return;
     }
 

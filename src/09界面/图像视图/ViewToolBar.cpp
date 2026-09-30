@@ -27,11 +27,11 @@ QToolButton* makeButton(const QString& strText, const QString& strTip, bool bChe
 }   // namespace
 
 ViewToolBar::ViewToolBar(QWidget* pParent) : QWidget(pParent) {
-    m_pBtnFit     = makeButton(QStringLiteral("适配"), QStringLiteral("整幅图落进视图（双击图像也可以）"), false);
-    m_pBtn1to1    = makeButton(QStringLiteral("1:1"), QStringLiteral("一个图像像素对一个屏幕物理像素"), false);
-    m_pBtnCross   = makeButton(QStringLiteral("十字线"), QStringLiteral("十字线跟随鼠标"), true);
-    m_pBtnMeasure = makeButton(QStringLiteral("测距"), QStringLiteral("左键点两点量距离，右键清除；中键拖动平移"), true);
-    m_pBtnShoot   = makeButton(QStringLiteral("截图"), QStringLiteral("把当前画面（含叠加）存到 captures/"), false);
+    m_pBtnFit     = makeButton(tr("适配"), tr("整幅图落进视图（双击图像也可以）"), false);
+    m_pBtn1to1    = makeButton(QStringLiteral("1:1"), tr("一个图像像素对一个屏幕物理像素"), false);
+    m_pBtnCross   = makeButton(tr("十字线"), tr("十字线跟随鼠标"), true);
+    m_pBtnMeasure = makeButton(tr("测距"), tr("左键点两点量距离，右键清除；中键拖动平移"), true);
+    m_pBtnShoot   = makeButton(tr("截图"), tr("把当前画面（含叠加）存到 captures/"), false);
 
     m_pLblReadout = new QLabel;
     m_pLblReadout->setTextInteractionFlags(Qt::TextSelectableByMouse);   // 读数要能选中复制（现场记数据用）
@@ -101,7 +101,7 @@ void ViewToolBar::attach(GlImageView* pView) {
                 // 20260929 ZJH 16 位显示：改看 bOnImage——拿 nGray < 0 判图外，会把 int2 / real 图上真实为负的像素当成图外；
                 // 值是原图真值（16 位图报 16 位的数），不是画面上拉伸后的灰度
                 m_strPos = bOnImage
-                    ? QStringLiteral("行 %1  列 %2  值 %3").arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(strPixel)
+                    ? tr("行 %1  列 %2  值 %3").arg(dRow, 0, 'f', 1).arg(dCol, 0, 'f', 1).arg(strPixel)
                     : QString();
                 updateReadout();
             });
@@ -109,11 +109,11 @@ void ViewToolBar::attach(GlImageView* pView) {
         // 20260913 ZJH 报成放大倍数（屏幕像素 ÷ 图像像素）而不是 dRatio 本身：现场说的是"放大 8 倍"，
         // 不是"一个屏幕像素 0.125 个图像像素"
         if (dRatio <= 0.0) { m_strZoom.clear(); }
-        else { m_strZoom = QStringLiteral("缩放 %1×").arg(1.0 / dRatio, 0, 'f', 2); }
+        else { m_strZoom = tr("缩放 %1×").arg(1.0 / dRatio, 0, 'f', 2); }
         updateReadout();
     });
     connect(m_pView, &GlImageView::measureChanged, this, [this](double dPx) {
-        m_strMeasure = (dPx < 0.0) ? QString() : QStringLiteral("距离 %1 px").arg(dPx, 0, 'f', 2);
+        m_strMeasure = (dPx < 0.0) ? QString() : tr("距离 %1 px").arg(dPx, 0, 'f', 2);
         updateReadout();
     });
 }
@@ -132,14 +132,14 @@ void ViewToolBar::onShoot() {
     // 用 applicationDirPath 而不是当前工作目录：双击启动时工作目录可能是任何地方
     const QString strDir = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("captures"));
     if (!QDir().mkpath(strDir)) {
-        emit screenshotFailed(QStringLiteral("建不出目录 %1").arg(strDir));
+        emit screenshotFailed(tr("建不出目录 %1").arg(strDir));
         return;
     }
     // 20260913 ZJH 文件名带毫秒：连点两下截图不该互相覆盖
     const QString strPath = QDir(strDir).filePath(
         QStringLiteral("view_%1.png").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss_zzz"))));
     if (m_pView->saveScreenshot(strPath)) emit screenshotSaved(strPath);
-    else emit screenshotFailed(QStringLiteral("写文件失败：%1").arg(strPath));
+    else emit screenshotFailed(tr("写文件失败：%1").arg(strPath));
 }
 
 }

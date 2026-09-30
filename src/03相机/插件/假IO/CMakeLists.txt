@@ -1,0 +1,15 @@
+# 20260929 ZJH M9 C6a：假 IO / 光源插件。借相机插件宏（同样是 C 边界、不链 Qt / HALCON），产物落 plugins/io/
+quartz_add_camera_plugin(quartz_io_fake SOURCES FakeIo.cpp OUTPUT_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins/io")
+# 清单与 DLL 同名同目录：宿主靠它取厂商运行时目录。假插件没有厂商运行时，runtimeDirs 留空数组
+add_custom_command(TARGET quartz_io_fake POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/quartz_io_fake.json"
+        "$<TARGET_FILE_DIR:quartz_io_fake>/quartz_io_fake.json")
+
+# 20260929 ZJH 宿主核验用的三个变体（同一份源码）：主版本 2（该拒）、次版本比宿主高（该拒）、同品牌第二个（该拒并点名谁先登记）。
+# 文件名排在 quartz_io_fake.dll 之后（'.' < '_'），合格的那个总是先登记
+quartz_add_camera_plugin(quartz_io_fake_major2 SOURCES FakeIo.cpp OUTPUT_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins/io")
+target_compile_definitions(quartz_io_fake_major2 PRIVATE "QUARTZ_FAKE_IO_VERSION=((2u << 16) | 0u)")
+quartz_add_camera_plugin(quartz_io_fake_minor9 SOURCES FakeIo.cpp OUTPUT_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins/io")
+target_compile_definitions(quartz_io_fake_minor9 PRIVATE "QUARTZ_FAKE_IO_VERSION=((1u << 16) | 9u)")
+quartz_add_camera_plugin(quartz_io_fake_dup SOURCES FakeIo.cpp OUTPUT_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins/io")

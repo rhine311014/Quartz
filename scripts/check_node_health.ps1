@@ -52,17 +52,27 @@ $offset = 0
 if (Test-Path $log) { $offset = (Get-Item $log).Length }
 
 Write-Host "跑无头: $abs ($Frames 帧)"
+# 20260930 ZJH 捕获 exe 的输出时 PowerShell 按 [Console]::OutputEncoding 解码。控制台不是 UTF-8（GBK 这类双字节代码页）时，
+# 中文节点名的 UTF-8 字节会把后面的空格吞进一个双字节字里，「 avgUs=」前的空格没了、逐节点行正则对不上——
+# 09-30 实测：经 Python 子进程调本脚本，8 行只解析到 4 行，而「一行都没解析到」那道保护抓不到部分漏行，照报 PASS。
+# 三道：先把解码改成 UTF-8（没有控制台设不上就算了）；正则容忍空格被吞；以 ASCII 的「node 」行首计数，解析到的比它少就判 FAIL
+$prevEnc = $null
+try { $prevEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $out = & $exe --headless --solution $abs --frames $Frames 2>&1
 $runExit = $LASTEXITCODE
+if ($prevEnc) { try { [Console]::OutputEncoding = $prevEnc } catch { } }
 
 # ---- 主路：无头的 per-node notOk ----
 $bad = @()          # 失败的节点
 $never = @()        # 20260928 ZJH ④：每件都不适用的节点（这一支在这批图里一次都没走）
 $nodeCount = 0
+$rawNodeLines = 0   # 20260930 ZJH 以 ASCII 行首「node 」数的行数：解码坏了也数得准，用来兜底
 foreach ($line in $out) {
     $s = "$line"
+    if ($s.StartsWith('node ')) { $rawNodeLines++ }
     # 20260928 ZJH ④：skipped= 可选（老版本 exe 没有这一段），正则两种都认
-    if ($s -match '^node (?<st>[^/]+)/(?<node>.+) avgUs=(?<us>\d+) notOk=(?<n>\d+)(?: skipped=(?<sk>\d+))?\s*$') {
+    # 20260930 ZJH 节点名后的空格可有可无（被错码吞掉时照样认得出计数）
+    if ($s -match '^node (?<st>[^/]+)/(?<node>.+?) ?avgUs=(?<us>\d+) notOk=(?<n>\d+)(?: skipped=(?<sk>\d+))?\s*$') {
         $nodeCount++
         if ([int]$Matches['n'] -gt 0) {
             $bad += [pscustomobject]@{ St = $Matches['st']; Node = $Matches['node']; NotOk = [int]$Matches['n'] }
@@ -85,6 +95,11 @@ if ($runExit -ne 0 -or $startFailed.Count -gt 0) {
 # 原来这种情况一路落到最后的 PASS：闸门自己坏了还报通过，比没有闸门更糟
 if ($nodeCount -eq 0) {
     Write-Host "NODEHEALTH nodes=0 bad=? exit=$runExit verdict=FAIL（一行 node 统计都没解析到：无头输出格式与本脚本的正则对不上）"
+    Leave 6
+}
+# 20260930 ZJH 有「node 」行没解析出来：解码或行格式与正则对不上——漏掉的那几行里可能正有失败的节点，不能报通过
+if ($nodeCount -lt $rawNodeLines) {
+    Write-Host "NODEHEALTH nodes=$nodeCount/$rawNodeLines bad=? exit=$runExit verdict=FAIL（有 node 行没解析出来：输出解码或行格式与本脚本的正则对不上）"
     Leave 6
 }
 foreach ($n in $never) { Write-Host "  提示：$n 这批图每件都跳过（条件一次都没放行，或逐个检测的源一个都没找到）——确认条件与模板对得上，或这批图里本来就没有这一种件" }

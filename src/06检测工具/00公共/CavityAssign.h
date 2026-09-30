@@ -4,6 +4,7 @@
 // header-only：各插件各编一份（与 ToolHelpers.h 同一做法），不新建库。纯几何、不碰 HALCON：穴位在当前图的位置由算子
 // 用输入基准（ctx.hoBase）变换好再传进来——「有上游基准就跟」，没有上游基准时基准是单位阵、穴位就在示教的位置
 #include "CheckItem.h"
+#include <QCoreApplication>   // 20260930 ZJH P6h：说明与图上文字在产生处译
 #include "Overlay.h"
 #include "ResultTable.h"   // writeAligned：按穴对齐的列表一次写进表
 
@@ -145,7 +146,7 @@ inline int firstFilled(const Assign& a) {
 // 20260929 ZJH 一个根因一行红：「未找到」那一句。三个匹配的节点提示与「分数」缺值说明都从这里取——逐字相同，
 // 检查项表按「缺值项的说明出现在节点原因里」把分数收进「有料穴数」那一行（CheckItemRows.cpp 的 checkTableRows）
 inline QString notFoundText(double dMinScore) {
-    return QStringLiteral("未找到（minScore=%1）").arg(dMinScore);
+    return QCoreApplication::translate("CavityAssign", "未找到（minScore=%1）").arg(dMinScore);
 }
 
 // 20260929 ZJH 一个根因一行红：穴位模式「分数」缺值时的说明。一个都没找到 = 「未找到」那一句（与节点提示同一句：收进有料穴数那一行）；
@@ -153,7 +154,7 @@ inline QString notFoundText(double dMinScore) {
 // 分数不是缺值返回空串
 inline QString scoreNote(double dScore, bool bNothingFound, double dMinScore) {
     if (!std::isnan(dScore)) return QString();
-    return bNothingFound ? notFoundText(dMinScore) : QStringLiteral("穴位里一个件都没有，没有分数可评");
+    return bNothingFound ? notFoundText(dMinScore) : QCoreApplication::translate("CavityAssign", "穴位里一个件都没有，没有分数可评");
 }
 
 // 20260928 ZJH 检查项「有料穴数」：值 = 有料的穴数，限 [穴位数, 穴位数]；有空穴时 note「空：2、5 号」（通过 = 值在限内，R9）
@@ -170,7 +171,7 @@ inline abi::CheckItem filledItem(const Assign& a, const QString& strSource) {
     for (int k = 0; k < nN; ++k) {
         if (a.vecHitOfCavity[k] < 0) lstEmpty << QString::number(k + 1);
     }
-    if (!lstEmpty.isEmpty()) it.strNote = QStringLiteral("空：%1 号").arg(lstEmpty.join(QStringLiteral("、")));
+    if (!lstEmpty.isEmpty()) it.strNote = QCoreApplication::translate("CavityAssign", "空：%1 号").arg(lstEmpty.join(QCoreApplication::translate("CavityAssign", "、")));
     return it;
 }
 
@@ -186,12 +187,12 @@ inline abi::CheckItem outsideItem(const Assign& a, const QString& strSource) {
     int nDup = 0;         // 重复的个数合计
     for (int k = 0; k < a.vecDup.size(); ++k) {
         if (a.vecDup[k] <= 0) continue;
-        lstWhy << QStringLiteral("%1 号穴有 %2 个").arg(k + 1).arg(a.vecDup[k] + 1);   // 归上的 1 个 + 重复的
+        lstWhy << QCoreApplication::translate("CavityAssign", "%1 号穴有 %2 个").arg(k + 1).arg(a.vecDup[k] + 1);   // 归上的 1 个 + 重复的
         nDup += a.vecDup[k];
     }
     const int nFar = static_cast<int>(a.vecOutside.size()) - nDup;   // 超出容差的
-    if (nFar > 0) lstWhy << QStringLiteral("穴位外 %1 个").arg(nFar);
-    it.strNote = lstWhy.join(QStringLiteral("；"));
+    if (nFar > 0) lstWhy << QCoreApplication::translate("CavityAssign", "穴位外 %1 个").arg(nFar);
+    it.strNote = lstWhy.join(QCoreApplication::translate("CavityAssign", "；"));
     return it;
 }
 
@@ -215,7 +216,7 @@ inline QVariantList overlays(const QVector<Pt>& vecCav, const Assign& a, const Q
         // 20260928 ZJH ⑤b P8：画在穴位中心——有料时压在件上（与变长的「#k」同一种读法），空穴落在空位上；
         // 原来画在圈的右上角（不压件），验收截图里深绿字压中灰底、缩到窗口里几乎看不见，容差大时还挤到邻穴圈边上
         tag.pts = {Pt(vecCav[k].x(), vecCav[k].y())};
-        tag.strText = bFilled ? QString::number(k + 1) : QStringLiteral("%1 空").arg(k + 1);
+        tag.strText = bFilled ? QString::number(k + 1) : QCoreApplication::translate("CavityAssign", "%1 空").arg(k + 1);   // 20260930 ZJH P6h：带参数的图上文字在产生处译
         lst << tag.toVariant();
     }
     for (int h : a.vecOutside) {

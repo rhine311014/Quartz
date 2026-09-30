@@ -3,7 +3,7 @@
 
 namespace quartz::ui {
 
-PermGuard::PermGuard() : m_strUser(QStringLiteral("操作员")) {}
+PermGuard::PermGuard() : m_strUser(QStringLiteral("操作员")) {}   // 20260930 ZJH P6f：没人登录时的「用户名」，是审计的执行人，照旧中文（i18n: skip）
 
 PermGuard& PermGuard::instance() {
     static PermGuard s_instance;
@@ -17,7 +17,7 @@ void PermGuard::login(const QString& strUser, Role role) {
 }
 
 void PermGuard::logout() {
-    m_strUser = QStringLiteral("操作员");
+    m_strUser = QStringLiteral("操作员");   // 审计的执行人，照旧中文（i18n: skip）
     m_role = Role::Operator;
     emit userChanged(m_strUser, m_role);
 }

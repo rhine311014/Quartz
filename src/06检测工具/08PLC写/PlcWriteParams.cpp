@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -23,27 +24,27 @@ bool PlcWriteParams::parseRows(const QString& strJson, QVector<PlcWriteRow>* pOu
     if (err.error != QJsonParseError::NoError) {
         // 20260913 ZJH 文案带**偏移量**：rows 是用户手敲的 JSON，只说「格式错」找不到是哪个字符
         if (pErr) {
-            *pErr = QStringLiteral("映射表不是合法 JSON（第 %1 个字符附近）：%2")
+            *pErr = QCoreApplication::translate("PlcWriteParams", "映射表不是合法 JSON（第 %1 个字符附近）：%2")
                         .arg(err.offset).arg(err.errorString());
         }
         return false;
     }
     if (!doc.isArray()) {
-        if (pErr) *pErr = QStringLiteral("映射表必须是数组，形如 [{\"key\":\"节点.字段\",...}]");
+        if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表必须是数组，形如 [{\"key\":\"节点.字段\",...}]");
         return false;
     }
 
     const QJsonArray arr = doc.array();
     for (int i = 0; i < arr.size(); ++i) {
         if (!arr[i].isObject()) {
-            if (pErr) *pErr = QStringLiteral("映射表第 %1 行不是对象").arg(i + 1);
+            if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行不是对象").arg(i + 1);
             return false;
         }
         const QJsonObject o = arr[i].toObject();
         PlcWriteRow row;
         row.strKey = o.value(QStringLiteral("key")).toString().trimmed();
         if (row.strKey.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("映射表第 %1 行缺少 key").arg(i + 1);
+            if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行缺少 key").arg(i + 1);
             return false;
         }
         row.format = plcFormatFromText(o.value(QStringLiteral("format")).toString(QStringLiteral("u16")));
@@ -51,7 +52,7 @@ bool PlcWriteParams::parseRows(const QString& strJson, QVector<PlcWriteRow>* pOu
         row.dScale = o.value(QStringLiteral("scale")).toDouble(1.0);
         if (!std::isfinite(row.dScale) || row.dScale == 0.0) {
             // 20260913 ZJH 乘数为 0 会把每个读数都压成 0 写进 PLC——那是「看着成功的错」，必须拦
-            if (pErr) *pErr = QStringLiteral("映射表第 %1 行的 scale 为 %2，必须是非零有限值").arg(i + 1).arg(row.dScale);
+            if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行的 scale 为 %2，必须是非零有限值").arg(i + 1).arg(row.dScale);
             return false;
         }
         pOut->append(row);

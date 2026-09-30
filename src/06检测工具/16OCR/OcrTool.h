@@ -1,5 +1,6 @@
 #pragma once
 #include "OcrParams.h"
+#include "OcvTemplates.h"   // 20260930 ZJH P8b 字模比对
 #include "ITool.h"
 #include <HalconCpp.h>
 namespace quartz::tools {
@@ -16,7 +17,7 @@ public:
     QString category() const override { return QStringLiteral("追溯"); }
     const QVector<abi::ParamSpec>& paramSpecs() const override { return OcrParams::specs(); }
     QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
     abi::ToolStatus run(abi::ToolContext& ctx) override;
     void save(QJsonObject& o) const override { m_params.toJson(o); }
     void load(const QJsonObject& o) override { m_params.fromJson(o); }
@@ -26,5 +27,11 @@ private:
     HalconCpp::HOCRCnn m_cnn;
     bool               m_bFontReady = false;
     QString            m_strLoadedFont;   // 20260905 ZJH 读字体是磁盘 IO，每帧读会把节拍拖垮；字体名变了才重读
+    // 20260930 ZJH P8b 字模比对：字模（示教 / 装载 / 比对）与示教计数器的「上一次取值 + 待处理」。
+    // 同差分比对：applyParams 只记下「点了示教」，示教要当前帧、在 run() 里做；第一次装参数（打开配方）不算点了示教
+    OcvTemplates       m_ocv;
+    bool               m_bParamsEverSet = false;
+    int                m_nLastOcvTeach = 0;
+    bool               m_bOcvTeachPending = false;
 };
 }

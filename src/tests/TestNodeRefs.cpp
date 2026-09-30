@@ -148,3 +148,33 @@ TEST_CASE("② refSlotsFor: 通用槽（输入图键）加本类型登记的槽"
     CHECK(lstKeys.contains(QStringLiteral("rule4Right")));
     CHECK_FALSE(lstKeys.contains(QStringLiteral("nodeA")));   // 几何运算的槽不属于判定
 }
+
+TEST_CASE("P5c NodeRefs：计算节点的规则——表达式里的 {名.字段} 整词改名、文字里的花括号不碰、没改时一个字节不动、坏 JSON 原样；refsIn / refItemsIn 列出引用；登记槽") {
+    const NodeNameMap map{{QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
+    const QString strRules = QStringLiteral(R"js([{"name":"间距","expr":"abs({卡尺.x} - {卡尺阵列.x}) + max({卡尺.w})","max":5},{"name":"码","expr":"regex({读码.text}, '{卡尺.x}')"}])js");
+    const QString strAfter = after(QStringLiteral("Calc"), QStringLiteral("rules"), strRules, map);
+    CHECK(strAfter.contains(QStringLiteral("abs({卡尺 2.x} - {卡尺阵列.x})")));   // 整词：卡尺阵列不动
+    CHECK(strAfter.contains(QStringLiteral("max({卡尺 2.w})")));
+    CHECK(strAfter.contains(QStringLiteral("'{卡尺.x}'")));                         // 文字里的花括号不碰
+    CHECK(strAfter.contains(QStringLiteral("\"max\":5")));                          // 别的键原样
+    const QString strUntouched = QStringLiteral(R"js([ {"name": "a", "expr": "{找圆.r} > 1"} ])js");
+    CHECK(after(QStringLiteral("Calc"), QStringLiteral("rules"), strUntouched, map) == strUntouched);   // 没被引用：一个字节都不动
+    CHECK(after(QStringLiteral("Calc"), QStringLiteral("rules"), QStringLiteral("[{\"name\": "), map) == QStringLiteral("[{\"name\": "));   // 坏 JSON 原样
+    const QVector<NodeRefTarget> vec = refsIn(NodeRefFormat::JsonRowsExpr, strRules);
+    REQUIRE(vec.size() == 4);                                                         // 卡尺.x、卡尺阵列.x、卡尺.w、读码.text（文字里的不算）
+    CHECK(vec[0].strNode == QStringLiteral("卡尺"));
+    CHECK(vec[0].strField == QStringLiteral("x"));
+    CHECK(vec[1].strNode == QStringLiteral("卡尺阵列"));
+    CHECK(vec[3].strNode == QStringLiteral("读码"));
+    CHECK(vec[3].strField == QStringLiteral("text"));
+    CHECK(refItemsIn(NodeRefFormat::JsonRowsExpr, strRules)
+          == QStringList{QStringLiteral("卡尺.x"), QStringLiteral("卡尺阵列.x"), QStringLiteral("卡尺.w"), QStringLiteral("读码.text")});
+    CHECK(refsIn(NodeRefFormat::JsonRowsExpr, QStringLiteral("oops")).isEmpty());
+    bool bFound = false;
+    for (const NodeRefSlot& s : refSlotsFor(QStringLiteral("Calc"))) {
+        if (s.strKey != QStringLiteral("rules")) continue;
+        bFound = true;
+        CHECK(s.format == NodeRefFormat::JsonRowsExpr);
+    }
+    CHECK(bFound);
+}

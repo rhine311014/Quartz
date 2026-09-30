@@ -82,7 +82,7 @@ void ProfileChart::paintEvent(QPaintEvent*) {
 
     if (m_vecProfile.isEmpty()) {
         p.setPen(t.colorTextDim);
-        p.drawText(r, Qt::AlignCenter, QStringLiteral("运行到此后这里显示灰度剖面与边候选"));
+        p.drawText(r, Qt::AlignCenter, tr("运行到此后这里显示灰度剖面与边候选"));
         return;
     }
     // 20260922 ZJH 多条叠画（用户 09-22：拟合直线有 30 个量测区 ⇒ 30 条波形）。

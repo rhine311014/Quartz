@@ -1,6 +1,7 @@
 // 20260918 ZJH P3 图像运算：见 ImageMathParams.h 头注
 #include "ImageMathParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 // 20260929 ZJH 规范审查 P2-a：dbl()（双精度参数规格）并进 06检测工具/00公共/ToolHelpers.h，七个 *Params.cpp 共用一份
@@ -66,7 +67,7 @@ bool ImageMathParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 20260918 ZJH 跨键校验：两张图指向同一个键时，绝对值差恒为全黑、相减恒为 0——"跑得通但结果恒定"
     // 是最难查的一类配置错（用户会以为是相机或光源的问题）。当场拒绝，把话说明白
     if (!m_strImageFromB.isEmpty() && m_strImageFrom == m_strImageFromB) {
-        if (pErr) *pErr = QStringLiteral("图像 A 与 图像 B 指向同一个键（%1）：结果恒定，没有意义").arg(m_strImageFrom);
+        if (pErr) *pErr = QCoreApplication::translate("ImageMathParams", "图像 A 与 图像 B 指向同一个键（%1）：结果恒定，没有意义").arg(m_strImageFrom);
         return false;
     }
     return true;

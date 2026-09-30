@@ -16,6 +16,7 @@ constexpr const char* kKeyImageSetDir = "imageSet/lastDir";   // 20260915 ZJH M3
 constexpr const char* kKeyIdleLogout = "security/idleLogout";   // 20260925 ZJH B6
 constexpr const char* kKeyIdleMinutes = "security/idleMinutes";   // 20260925 ZJH B6
 constexpr const char* kKeyWeakPwdLater = "security/weakPwdLater";   // 20260925 ZJH B6
+constexpr const char* kKeyLanguage = "ui/language";   // 20260929 ZJH P6a：界面语言（与 ui/theme 并列）
 }
 bool AppSettings::autoStart() {
     // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
@@ -55,6 +56,14 @@ int AppSettings::idleLogoutMinutes() {
 }
 void AppSettings::setIdleLogoutMinutes(int nMinutes) {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyIdleMinutes), qBound(1, nMinutes, 240));
+}
+QString AppSettings::language() {
+    // 20260929 ZJH P6a：缺键 → "zh"（老安装与新安装都是中文）；格式口径同 autoStart()。认不出的值不在这里回落（i18n::normalized 管）
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyLanguage), QStringLiteral("zh")).toString();
+}
+void AppSettings::setLanguage(const QString& strCode) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyLanguage), strCode);
 }
 QStringList AppSettings::weakPasswordLaterUsers() {
     const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);

@@ -1,6 +1,8 @@
 #include "FixtureParams.h"
+#include "ToolText.h"   // 20260930 ZJH P6h：abi::toolText（报错里的枚举文字按界面语言）
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <cmath>           // 20260913 ZJH 两点重合校验用 std::hypot
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 
 const QVector<abi::ParamSpec>& FixtureParams::specs() {
@@ -102,14 +104,14 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QString strNodeB = c.value(QStringLiteral("nodeB")).toString();
     // 校验 1：位置来源必填。留空时 run() 只能报「上游缺字段：.row」这种看不懂的话，不如在这里说清楚
     if (strNodeA.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("位置来源节点不能为空：填一个输出 row/col 的节点名（找圆、几何运算、形状匹配）");
+        if (pErr) *pErr = QCoreApplication::translate("FixtureParams", "位置来源节点不能为空：填一个输出 row/col 的节点名（找圆、几何运算、形状匹配）");
         return false;
     }
     // 校验 2：点+角度 / 两点 都要有 B 节点
     const bool bNeedB = (strKind == QStringLiteral("pointAngle") || strKind == QStringLiteral("twoPoints"));
     if (bNeedB && strNodeB.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("基准来源为「%1」时必须填角度/第二点来源节点")
-                              .arg(strKind == QStringLiteral("pointAngle") ? QStringLiteral("点 + 角度") : QStringLiteral("两点"));
+        if (pErr) *pErr = QCoreApplication::translate("FixtureParams", "基准来源为「%1」时必须填角度/第二点来源节点")
+                              .arg(abi::toolText(strKind == QStringLiteral("pointAngle") ? QStringLiteral("点 + 角度") : QStringLiteral("两点")));   // 20260930 ZJH P6h：枚举文字按界面语言（Tools 表，i18n: skip）
         return false;
     }
     // 校验 3：两点来源时两个参考点不能重合——重合的话方向与距离都没有定义，
@@ -120,7 +122,7 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
         const double dR2 = c.value(QStringLiteral("refRow2")).toDouble(), dC2 = c.value(QStringLiteral("refCol2")).toDouble();
         const double dDist = std::hypot(dR2 - dR1, dC2 - dC1);
         if (dDist < 1e-6) {
-            if (pErr) *pErr = QStringLiteral("两点来源的两个参考点重合（(%1, %2) 与 (%3, %4)）：方向与距离都没有定义")
+            if (pErr) *pErr = QCoreApplication::translate("FixtureParams", "两点来源的两个参考点重合（(%1, %2) 与 (%3, %4)）：方向与距离都没有定义")
                                   .arg(dR1, 0, 'f', 3).arg(dC1, 0, 'f', 3).arg(dR2, 0, 'f', 3).arg(dC2, 0, 'f', 3);
             return false;
         }
@@ -128,7 +130,7 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 校验 4：角度字段名不能为空（只在点+角度下有意义）
     const QString strAngleField = c.value(QStringLiteral("angleField")).toString();
     if (strKind == QStringLiteral("pointAngle") && strAngleField.trimmed().isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("角度字段不能为空：拟合直线填 phi，形状匹配填 angle");
+        if (pErr) *pErr = QCoreApplication::translate("FixtureParams", "角度字段不能为空：拟合直线填 phi，形状匹配填 angle");
         return false;
     }
 

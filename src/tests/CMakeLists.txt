@@ -145,10 +145,15 @@ add_executable(quartz_tests
     TestFlowDiff.cpp
     # 20260927 ZJH ④ 条件跳过：条件算子本体与引擎语义（不适用集合 / 汇合 / 基准 / J3 / 落空 / 单跑）
     TestCondition.cpp
+    TestCalc.cpp              # 20260929 ZJH P5b：「计算」节点（规则求值判上下限、真假规则、Warn、不适用、配置错 / 数据问题、固定槽）
     TestCondSkip.cpp
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestTrendEdge.cpp
+    TestDlSegment.cpp
+    TestDlAnomaly.cpp
+    TestDlClassify.cpp
     TestImageSource.cpp
     # 20260919 ZJH 8 位灰度 BMP 快路径：判据是与 read_image 逐像素一致 + 各种变体悄悄回退（用户 09-19「压到 ms 级」）
     TestFastBmpRead.cpp
@@ -273,6 +278,8 @@ add_executable(quartz_tests
     TestBarCode.cpp
     TestDataCode.cpp
     TestOcr.cpp
+    # 20260930 ZJH P8b：OCR 的字模比对（OCV）——合成字示教、挪位合格、断笔糊墨少字不合格、落盘重载、位深
+    TestOcv.cpp
     # 20260906 ZJH T1 终审修复波 F（延后项 ⑤ 落地）：参数不变量回归，守 Ruling 18 两级 validate 钳制的坑
     # 与 Enum 默认值不在表内会让算子加载即失败——遍历全部已登记算子的 paramSpecs()，不针对单个算子
     TestParamSpecInvariants.cpp
@@ -305,6 +312,14 @@ add_executable(quartz_tests
     TestSolutionAssembler.cpp
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp
+    TestDeviceConfig.cpp   # 20260929 ZJH M9 C4：设备窗口的数据层（工位触发边沿 / 延时、方案写回、绑定校验）
+    TestDeviceModels.cpp   # 20260929 ZJH M9 C4b：设备窗口的两块纯逻辑（参数表模型、工位绑定模型）
+    TestHalconAcqCamera.cpp   # 20260929 ZJH M9 C5：通用 GenICam 相机（HALCON 文件接口全链）
+    TestIoDevice.cpp          # 20260929 ZJH M9 C6a：IO / 光源设备插件（宿主、包装类、假插件回环）
+    TestIoAssembly.cpp        # 20260929 ZJH M9 C6b：塔灯；装配层接 IO（沿触发工位、结果脉冲、塔灯随起停与报警）
+    TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
+    TestExpr.cpp              # 20260929 ZJH P5a：表达式引擎（运算、引用、短路、错误行列、引用抽取与改名、性能）
+    TestDlPackage.cpp         # 20260930 ZJH P7a：深度学习交付包底座（清单校验、预处理照抄姊妹项目、模型缓存、区域映回原图）
     TestPropertyModel.cpp
     TestRecipeDoc.cpp
     TestAlarmBridge.cpp
@@ -312,6 +327,8 @@ add_executable(quartz_tests
     # 20260906 ZJH U1-a Task 1：主题引擎令牌表 + QSS 生成 + 深浅切换/持久化用例
     TestTheme.cpp
     TestAppSettings.cpp
+    # 20260929 ZJH P6a：界面语言——缺省中文、中文不装译文、英文装上后界面字是英文、译文文件没有没译完的条目
+    TestI18n.cpp
     # 20260906 ZJH U1-a Task 2：工具目录（类型名→中文名/类别/类别色）与检查项行生成（五列文本+行状态）用例，纯数据/纯函数
     TestToolCatalog.cpp
     TestCheckItemRows.cpp
@@ -357,6 +374,8 @@ add_executable(quartz_tests
     # 20260914 ZJH M1-T5：±公差算错一位小数用户会以为改没生效；上下限参数键猜错会把公差写进不存在的参数，
     # 尤其不能把 Field/Expert 里那些 xxxMin（搜索范围）当成判定限改了——见文件头注
     TestJudgeMath.cpp
+    # 20260929 ZJH P5e-2：计算节点规则页的纯逻辑——表格装不下的原文不拆（不交半张表）、逐行检查与计算节点同一份解析、试算栏按名对
+    TestCalcRulesTable.cpp
     # 20260914 ZJH M1-T6：「区域」页的形状枚举识别与可见 Roi 行——segMode 之类的枚举若被误认成形状，
     # 用户在「区域」页改的就是分割方式
     TestRegionRows.cpp
@@ -471,6 +490,7 @@ add_executable(quartz_tests
     # 而 SolutionAssembler.cpp 属于 quartz 这个可执行目标、没有独立库可链，只能把这一个源文件也编进测试。
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
@@ -549,6 +569,8 @@ add_executable(quartz_tests
     # 文字用例不在这里——drawText 要字体数据库、要 QGuiApplication，本进程只有 QCoreApplication
     TestOverlayPainter.cpp
     ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
+    # 20260930 ZJH P7a：深度学习底座——公共目录不是目标，源文件编进用它的插件与这里
+    ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/DlPackage.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -567,6 +589,14 @@ target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doc
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来
 target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_RECIPES="${CMAKE_SOURCE_DIR}/recipes")
+# 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts，scripts/i18n.py 维护）——lrelease 成 .qm、嵌进测试程序的 :/i18n/（TestI18n 装它）；
+# 译文目录也编进来（TestI18n 查 .ts 里没有没译完的条目）
+find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
+# 20260930 ZJH P6g：tools_en.ts = 插件给界面的显示串（上下文 Tools，scripts/i18n.py tools-update 生成），同样 lrelease 进 :/i18n/
+qt_add_lrelease(TS_FILES ${CMAKE_SOURCE_DIR}/resources/i18n/quartz_en.ts ${CMAKE_SOURCE_DIR}/resources/i18n/tools_en.ts LRELEASE_TARGET quartz_tests_lrelease
+    QM_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n QM_FILES_OUTPUT_VARIABLE QZ_TEST_QM_FILES)
+qt_add_resources(quartz_tests "quartz_tests_i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${QZ_TEST_QM_FILES})
+target_compile_definitions(quartz_tests PRIVATE QUARTZ_REPO_I18N="${CMAKE_SOURCE_DIR}/resources/i18n")
 add_test(NAME quartz_tests COMMAND quartz_tests)
 
 # 20260902 ZJH 把 Qt6Core 的 DLL 拷到 exe 旁边：双击、ctest、脚本都不依赖 PATH

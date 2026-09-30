@@ -8,6 +8,9 @@
 #include <doctest/doctest.h>
 
 #include "JudgeMath.h"
+#include <QJsonArray>      // 20260929 ZJH P5e-4：改过那一条的新原文
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <cmath>
 
 using namespace quartz;
@@ -269,4 +272,98 @@ TEST_CASE("⑤b P7c 改限: 按记录号数件——最近 N 次（M 件）、�
     const LimitImpactLine plain = limitImpactLine(v, 0, QStringLiteral("09:12"), -1e9, 20.0, -1e9, 13.5);
     CHECK(plain.strText.startsWith(QStringLiteral("最近 6 件（自 09:12 起）：")));
     CHECK(plain.strText.contains(QStringLiteral("（多 1 件）")));
+}
+
+// 20260929 ZJH P5d-3（表达式判定 裁定 P5-o，先红后绿）：判定页一行的「提示」——合格且标了提示：结论合格、判定写「提示」（算不出的 NaN 也是，不写 NG）；
+// NG 压过提示；逐个的全组合格且有提示
+TEST_CASE("P5d 判定页一行：提示项结论合格且标提示（算不出的也是）；NG 压过提示；逐个的全组合格且有提示") {
+    abi::CheckItem warn = judgeItem("偏移", 0.8, true, -1);
+    warn.bWarn = true;
+    abi::CheckItem nan = judgeItem("算不出", std::nan(""), true, -1);
+    nan.bWarn = true;
+    abi::CheckItem both = judgeItem("两者", 0.8, false, -1);
+    both.bWarn = true;
+    const QVector<abi::CheckItem> vec{warn, nan, both, judgeItem("间距", 12.0, true, -1)};
+    const QVector<CheckItemGroup> g = groupCheckItems(vec, QString());
+    REQUIRE(g.size() == 4);
+    const JudgeRowView v0 = judgeRowView(vec, g[0]);
+    CHECK(v0.bOk);
+    CHECK(v0.bWarn);
+    const JudgeRowView v1 = judgeRowView(vec, g[1]);
+    CHECK(v1.bOk);                // 算不出的提示：结论合格
+    CHECK(v1.bWarn);
+    CHECK(v1.bMissing);           // 值照旧写破折号、没有「±」基准
+    CHECK(v1.strValue == QStringLiteral("—"));
+    const JudgeRowView v2 = judgeRowView(vec, g[2]);
+    CHECK_FALSE(v2.bOk);
+    CHECK_FALSE(v2.bWarn);        // NG 压过提示
+    CHECK_FALSE(judgeRowView(vec, g[3]).bWarn);
+    abi::CheckItem iw = judgeItem("宽度", 13.4, true, 1);
+    iw.bWarn = true;
+    const QVector<abi::CheckItem> vecInst{judgeItem("宽度", 12.0, true, 0), iw};
+    const JudgeRowView vi = judgeRowView(vecInst, groupCheckItems(vecInst, QString())[0]);
+    CHECK(vi.bOk);
+    CHECK(vi.bWarn);
+    const QVector<abi::CheckItem> vecInstNg{judgeItem("宽度", 13.6, false, 0), iw};
+    const JudgeRowView vn = judgeRowView(vecInstNg, groupCheckItems(vecInstNg, QString())[0]);
+    CHECK_FALSE(vn.bOk);
+    CHECK_FALSE(vn.bWarn);
+}
+
+// 20260929 ZJH P5e-4（表达式判定，先红后绿）：计算节点的检查项改限——上下限在 rules 原文那一条（按检查项名），两边都能改；
+// 写回只写一次 rules（改过那一条的新原文）。别的算子照旧按判定档的键、改哪边写哪边
+TEST_CASE("P5e 改限: 计算节点的项上下限在规则原文里——键指到那一条、两边都能改、照样拦写反；别的算子照旧按判定档的键") {
+    const LimitKeys k = limitKeysOf(QStringLiteral("Calc"), {}, QStringLiteral("计算.value1"), QStringLiteral("间距"));
+    CHECK(k.isRule());
+    CHECK(k.found());
+    CHECK(k.strRuleItem == QStringLiteral("间距"));
+    CHECK(k.strMinKey == QStringLiteral("rules"));
+    CHECK(k.strMaxKey == QStringLiteral("rules"));
+    CHECK(limitEditError(k, 5, 1).contains(QStringLiteral("大于上限")));
+    const QVector<abi::ParamSpec> vecCircle{spec("diameterMin", abi::ParamTier::Judge), spec("diameterMax", abi::ParamTier::Judge)};
+    const LimitKeys kc = limitKeysOf(QStringLiteral("FindCircle"), vecCircle, QStringLiteral("找圆.diameter"), QStringLiteral("直径"));
+    CHECK_FALSE(kc.isRule());
+    CHECK(kc.strMinKey == QStringLiteral("diameterMin"));
+    CHECK(kc.strMaxKey == QStringLiteral("diameterMax"));
+}
+
+TEST_CASE("P5e 改限: 落成要写的参数——普通的改哪边写哪边（先下后上）；计算节点只写一次 rules；两边都没改不写；原文坏了 / 没这一条返回假") {
+    QVector<QPair<QString, QVariant>> w;
+    QString strErr;
+    LimitKeys k;
+    k.strMinKey = QStringLiteral("diameterMin");
+    k.strMaxKey = QStringLiteral("diameterMax");
+    REQUIRE(limitWrites(k, QString(), 78.7, 81.9, true, true, &w, &strErr));
+    REQUIRE(w.size() == 2);
+    CHECK(w[0].first == QStringLiteral("diameterMin"));
+    CHECK(w[0].second.toDouble() == 78.7);
+    CHECK(w[1].first == QStringLiteral("diameterMax"));
+    CHECK(w[1].second.toDouble() == 81.9);
+    REQUIRE(limitWrites(k, QString(), 78.7, 81.9, false, true, &w, &strErr));
+    REQUIRE(w.size() == 1);
+    CHECK(w[0].first == QStringLiteral("diameterMax"));
+    REQUIRE(limitWrites(k, QString(), 78.7, 81.9, false, false, &w, &strErr));
+    CHECK(w.isEmpty());
+    LimitKeys kOne;                                    // 单边：只有上限的键
+    kOne.strMaxKey = QStringLiteral("max");
+    REQUIRE(limitWrites(kOne, QString(), 1, 2, true, true, &w, &strErr));
+    REQUIRE(w.size() == 1);
+    CHECK(w[0].first == QStringLiteral("max"));
+    // 计算节点：只写一次 rules，别的条不动
+    const LimitKeys kr = limitKeysOf(QStringLiteral("Calc"), {}, QStringLiteral("计算.value1"), QStringLiteral("间距"));
+    const QString strRules = QString::fromUtf8(R"js([{"name": "间距", "expr": "1", "min": 0, "max": 5}, {"name": "偏移", "expr": "2", "max": 1}])js");
+    REQUIRE(limitWrites(kr, strRules, 0.5, 4.5, true, false, &w, &strErr));
+    REQUIRE(w.size() == 1);
+    CHECK(w[0].first == QStringLiteral("rules"));
+    const QJsonArray arr = QJsonDocument::fromJson(w[0].second.toString().toUtf8()).array();
+    REQUIRE(arr.size() == 2);
+    CHECK(arr[0].toObject().value(QStringLiteral("min")).toDouble() == 0.5);
+    CHECK(arr[0].toObject().value(QStringLiteral("max")).toDouble() == 4.5);
+    CHECK(arr[1].toObject().value(QStringLiteral("max")).toDouble() == 1.0);
+    REQUIRE(limitWrites(kr, strRules, 0.5, 4.5, false, false, &w, &strErr));   // 两边都没改：不写
+    CHECK(w.isEmpty());
+    const LimitKeys kMissing = limitKeysOf(QStringLiteral("Calc"), {}, QStringLiteral("计算.value3"), QStringLiteral("没有"));
+    CHECK_FALSE(limitWrites(kMissing, strRules, 0, 1, true, true, &w, &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有")));
+    CHECK_FALSE(limitWrites(kr, QStringLiteral("[{"), 0, 1, true, true, &w, &strErr));
 }

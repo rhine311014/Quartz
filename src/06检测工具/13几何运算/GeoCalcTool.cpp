@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260905 ZJH 一个几何元素的统一表示：点只用 dRow/dCol；圆多一个 dRadius；线用四个端点坐标。
@@ -178,7 +179,7 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     // 20260905 ZJH 类型要求先查，查不过是接线错误（BadInput），不是业务 NG——
     // 现场把「点」接到要求「线」的口上，应该立刻看到一条说得清的错误，而不是一个永远 NG 的节点
     auto typeErr = [&](const char* szWantA, const char* szWantB) {
-        ctx.strError = QStringLiteral("度量 %1 要求 A 为 %2、B 为 %3，实得 %4/%5")
+        ctx.strError = QCoreApplication::translate("GeoCalcTool", "度量 %1 要求 A 为 %2、B 为 %3，实得 %4/%5")
                            .arg(strM, QString::fromUtf8(szWantA), QString::fromUtf8(szWantB), a.strKind, b.strKind);
         return abi::ToolStatus::BadInput;
     };
@@ -249,7 +250,7 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
         if (a.strKind != QStringLiteral("line") || b.strKind != QStringLiteral("line")) return typeErr("line", "line");
         double dUr = 0, dUc = 0, dLenB = 0;
         if (!unitDir(b, &dUr, &dUc, &dLenB)) {
-            ctx.strError = QStringLiteral("元素 B 退化成一点，没有方向");   // dValue 保持 NaN ⇒ 判不合格
+            ctx.strError = QCoreApplication::translate("GeoCalcTool", "元素 B 退化成一点，没有方向");   // dValue 保持 NaN ⇒ 判不合格
         } else if (strM == QStringLiteral("parallel")) {
             dValue = std::abs(signedDistToLine(a.dR1, a.dC1, b) - signedDistToLine(a.dR2, a.dC2, b));
         } else {
@@ -276,12 +277,12 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             if (std::hypot(ptB.y() - ptA.y(), ptB.x() - ptA.x()) > 1e-9) {
                 dL1r = ptA.y(); dL1c = ptA.x(); dL2r = ptB.y(); dL2c = ptB.x();
                 bConstructed = finitePt(dL1r, dL1c) && finitePt(dL2r, dL2c);
-            } else ctx.strError = QStringLiteral("两个点重合，构不出直线");
+            } else ctx.strError = QCoreApplication::translate("GeoCalcTool", "两个点重合，构不出直线");
         } else if (strM == QStringLiteral("perpLine") || strM == QStringLiteral("paraLine")) {
             if (a.strKind == QStringLiteral("line") || b.strKind != QStringLiteral("line")) return typeErr("point/circle", "line");
             double dUr = 0, dUc = 0, dLenB = 0;
             if (!unitDir(b, &dUr, &dUc, &dLenB)) {
-                ctx.strError = QStringLiteral("元素 B 退化成一点，没有方向");
+                ctx.strError = QCoreApplication::translate("GeoCalcTool", "元素 B 退化成一点，没有方向");
             } else {
                 // 构造出的线段**以 A 为中心、长度取 B 的长度**：以 A 为中心是因为"过点作线"里那个点
                 // 是主角（垂足在哪由 B 决定，不该让线段一头长一头短）；长度取 B 是为了在画面上与 B 可比，
@@ -298,10 +299,10 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
             double dAr = 0, dAc = 0, dLenA = 0, dBr = 0, dBc = 0, dLenB = 0;
             double dIR = dNaN, dIC = dNaN;
             if (!unitDir(a, &dAr, &dAc, &dLenA) || !unitDir(b, &dBr, &dBc, &dLenB)) {
-                ctx.strError = QStringLiteral("有一条线退化成一点，没有方向");
+                ctx.strError = QCoreApplication::translate("GeoCalcTool", "有一条线退化成一点，没有方向");
             } else if (!lineIntersection(a, b, &dIR, &dIC) || !finitePt(dIR, dIC)) {
                 // 平行（含上游 NaN，lineIntersection 是 fail-closed 的）⇒ 没有顶点可平分
-                ctx.strError = QStringLiteral("两条线平行或上游无效，没有交点可平分");
+                ctx.strError = QCoreApplication::translate("GeoCalcTool", "两条线平行或上游无效，没有交点可平分");
             } else {
                 // 20260913 ZJH 一条**无向**直线有两个方向，于是两条线之间有两条互相垂直的平分线。
                 // 取哪一条必须说死，否则同一组输入在方向偶然翻转时会跳到另一条上——
@@ -317,7 +318,7 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
                     dL2r = dIR + dHalf * dDr; dL2c = dIC + dHalf * dDc;
                     dRow = dIR; dCol = dIC;   // 顺带把顶点也发出去，下游常要用它
                     bConstructed = true;
-                } else ctx.strError = QStringLiteral("两条线反向重合，平分线没有定义");
+                } else ctx.strError = QCoreApplication::translate("GeoCalcTool", "两条线反向重合，平分线没有定义");
             }
         }
         if (bConstructed) dValue = 1.0;

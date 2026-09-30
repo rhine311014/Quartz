@@ -1,4 +1,5 @@
 #include "ShapeMatchTool.h"
+#include <QCoreApplication>   // 20260930 ZJH P6h：报错在产生处译
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "BaseTransform.h"   // 20260912 ZJH A3-T1：搜索区域过基准坐标系
@@ -330,14 +331,14 @@ TrainSpec ShapeMatchTool::currentSpec() const {
 
 bool ShapeMatchTool::loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const {
     const QString strPath = abi::resolveRecipePath(strRel);
-    if (!QFile::exists(strPath)) { if (pErr) *pErr = QStringLiteral("%1文件不存在：%2").arg(QString::fromUtf8(szWhat), strPath); return false; }
+    if (!QFile::exists(strPath)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "%1文件不存在：%2").arg(QCoreApplication::translate("ShapeMatchTool", szWhat), strPath); return false; }
     pOut->ReadRegion(strPath.toStdString().c_str());
     double dR = 0, dC = 0;
-    if (pOut->AreaCenter(&dR, &dC) <= 0) { if (pErr) *pErr = QStringLiteral("%1为空：%2").arg(QString::fromUtf8(szWhat), strPath); return false; }
+    if (pOut->AreaCenter(&dR, &dC) <= 0) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "%1为空：%2").arg(QCoreApplication::translate("ShapeMatchTool", szWhat), strPath); return false; }
     // 20260907 ZJH 区域必须整个落在参考图内：与全图矩形做差，剩下面积 > 0 就是画到图外了
     HalconCpp::HRegion full;
     full.GenRectangle1(0.0, 0.0, static_cast<double>(ref.Height().L() - 1), static_cast<double>(ref.Width().L() - 1));
-    if (pOut->Difference(full).AreaCenter(&dR, &dC) > 0) { if (pErr) *pErr = QStringLiteral("%1超出参考图：%2").arg(QString::fromUtf8(szWhat), strPath); return false; }
+    if (pOut->Difference(full).AreaCenter(&dR, &dC) > 0) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "%1超出参考图：%2").arg(QCoreApplication::translate("ShapeMatchTool", szWhat), strPath); return false; }
     return true;
 }
 void ShapeMatchTool::applyTrainParams(const HalconCpp::HShapeModel& model) const {
@@ -447,12 +448,12 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
     // （函数名也从 writeModelJson 改成 writeModelJsonTmp，免得读的人以为正式文件在这里就已经落定了）
     const QString strFinal = modelJsonPathOf(strStem);
     QFile f(tmpPathOf(strFinal));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QStringLiteral("写训练摘要失败：%1").arg(strFinal); return false; }
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "写训练摘要失败：%1").arg(strFinal); return false; }
     // 20260907 ZJH 修复轮 1（Minor）：磁盘满/权限被收回等情况下 write() 可能只写一部分而不报错（返回值 < 待写字节数），
     // 不查返回值会把半份 JSON 当成功——之后 loadModel() 再读到的是截断文件，报错会很远、很难查到这里。flush() 逼落盘再确认
     const QByteArray ba = QJsonDocument(o).toJson(QJsonDocument::Indented);
     const qint64 nWritten = f.write(ba);
-    if (nWritten != ba.size() || !f.flush()) { f.close(); QFile::remove(f.fileName()); if (pErr) *pErr = QStringLiteral("写训练摘要失败（磁盘空间或权限）：%1").arg(strFinal); return false; }
+    if (nWritten != ba.size() || !f.flush()) { f.close(); QFile::remove(f.fileName()); if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "写训练摘要失败（磁盘空间或权限）：%1").arg(strFinal); return false; }
     f.close();   // 20260908 ZJH 必须先关掉句柄再改名：Windows 上文件被本进程打开着 rename 会失败（改名在 commitAssets 里做）
     return true;
 }
@@ -469,9 +470,9 @@ bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* 
 bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
                                      QString* pRefImage, int* pSmoothApplied, QString* pErr) {
     QFile f(modelJsonPathOf(strStem));
-    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("训练摘要不存在：%1").arg(f.fileName()); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练摘要不存在：%1").arg(f.fileName()); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
-    if (!o.contains(QStringLiteral("domainCentroidRow")) || !o.contains(QStringLiteral("domainCentroidCol"))) { if (pErr) *pErr = QStringLiteral("训练摘要缺重心：%1").arg(f.fileName()); return false; }
+    if (!o.contains(QStringLiteral("domainCentroidRow")) || !o.contains(QStringLiteral("domainCentroidCol"))) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练摘要缺重心：%1").arg(f.fileName()); return false; }
     *pCentRow = o.value(QStringLiteral("domainCentroidRow")).toDouble();
     *pCentCol = o.value(QStringLiteral("domainCentroidCol")).toDouble();
     if (pDigest) *pDigest = o.value(QStringLiteral("paramDigest")).toString();   // 键不在 = 空串 = 视为不匹配
@@ -579,7 +580,7 @@ bool ShapeMatchTool::train(QString* pErr) { return train(currentSpec(), pErr); }
 bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
     const QString strStem = assetStemOf(spec);
     const QString strRef = abi::resolveRecipePath(spec.strRefImage);
-    if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
+    if (strRef.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "refImage 为空，无法训练"); return false; }
     // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B，锁粒度收窄）：本函数分**计算相**与**文件相**两段，只有文件相持锁。
     // 计算相（ReadImage / ReduceDomain / TrainGenericShapeModel / GetShapeModelContours 与对比度估计读回）碰的全是
     // **本实例私有**的 HShapeModel / HImage / HRegion，一个文件都不写，HALCON 算子本身线程安全——把它圈进锁里，
@@ -600,7 +601,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         {
             const Hlong nImgW = ref.Width().L(), nImgH = ref.Height().L();
             if (r.dR2 < 0.0 || r.dC2 < 0.0 || r.dR1 > static_cast<double>(nImgH - 1) || r.dC1 > static_cast<double>(nImgW - 1)) {
-                if (pErr) *pErr = QStringLiteral("模型区域（行 %1–%2，列 %3–%4）完全落在参考图（%5×%6）之外：参考图多半不是当前工作图——"
+                if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模型区域（行 %1–%2，列 %3–%4）完全落在参考图（%5×%6）之外：参考图多半不是当前工作图——"
                                                  "先点「训练」用当前帧作参考图，再画区域。参考图：%7")
                                       .arg(r.dR1, 0, 'f', 0).arg(r.dR2, 0, 'f', 0).arg(r.dC1, 0, 'f', 0).arg(r.dC2, 0, 'f', 0)
                                       .arg(static_cast<qint64>(nImgW)).arg(static_cast<qint64>(nImgH)).arg(strRef);
@@ -613,14 +614,14 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         HalconCpp::HRegion domain = roi;
         if (!spec.strMaskFile.isEmpty()) {
             HalconCpp::HRegion mask;
-            if (!loadRegionFile(spec.strMaskFile, ref, "掩模", &mask, pErr)) { m_bHasModel = false; return false; }
+            if (!loadRegionFile(spec.strMaskFile, ref, QT_TRANSLATE_NOOP("ShapeMatchTool", "掩模"), &mask, pErr)) { m_bHasModel = false; return false; }
             domain = roi.Difference(mask);   // 20260907 ZJH 训练域 = ROI − 掩模：HALCON 以模板图的 domain 为模型 ROI，掩模不需要别的 API
         }
         double dCentRow = 0, dCentCol = 0;
-        if (domain.AreaCenter(&dCentRow, &dCentCol) <= 0) { if (pErr) *pErr = QStringLiteral("训练区为空（被掩模全部遮住或区域尺寸为 0）"); m_bHasModel = false; return false; }
+        if (domain.AreaCenter(&dCentRow, &dCentCol) <= 0) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练区为空（被掩模全部遮住或区域尺寸为 0）"); m_bHasModel = false; return false; }
         HalconCpp::HRegion clutter;
         m_bClutter = !spec.strClutterFile.isEmpty();
-        if (m_bClutter && !loadRegionFile(spec.strClutterFile, ref, "负区域", &clutter, pErr)) { m_bHasModel = false; return false; }
+        if (m_bClutter && !loadRegionFile(spec.strClutterFile, ref, QT_TRANSLATE_NOOP("ShapeMatchTool", "负区域"), &clutter, pErr)) { m_bHasModel = false; return false; }
         // 20260917 ZJH 纹理模板（用户 09-17「训练出来干扰太多」）。一次训练封成 trainWith：平滑尺寸 / 高低阈 / 最小段长 / 强制层数
         // 四个可变量，其余训练期参数照 applyTrainParams。参考图先按 nSmooth 做高斯再 reduce_domain——查找时 run() 按 m_nSmoothApplied
         // 对输入图做同样的平滑，模型是在平滑图上训的，边缘剖面要对得上
@@ -782,7 +783,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             HalconCpp::HHomMat2D t; t.HomMat2dIdentity(); t = t.HomMat2dTranslate(dRefRow, dRefCol);
             const HalconCpp::HRegion contReg = contours.AffineTransContourXld(t).GenRegionContourXld("margin").Union1();
             double dR = 0, dC = 0;
-            if (contReg.Intersection(clutter).AreaCenter(&dR, &dC) > 0) { if (pErr) *pErr = QStringLiteral("负区域与模型轮廓相交，请把负区域画在轮廓之外"); m_bHasModel = false; return false; }
+            if (contReg.Intersection(clutter).AreaCenter(&dR, &dC) > 0) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "负区域与模型轮廓相交，请把负区域画在轮廓之外"); m_bHasModel = false; return false; }
         }
         m_model = model;
         m_contours = contours;
@@ -831,8 +832,8 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                 bool bJsonRemoved = false;
                 if (!commitAssets({strCont, strModel, strJson}, &strFailed, &bJsonRemoved)) {
                     if (pErr) *pErr = bJsonRemoved
-                        ? QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson)
-                        : QStringLiteral("提交模型资产失败（无法替换旧文件）：%1；无法删除 %2，请手动删除后重新训练").arg(strFailed, strJson);
+                        ? QCoreApplication::translate("ShapeMatchTool", "提交模型资产失败（无法替换旧文件）：%1；已删除 %2，请重新训练").arg(strFailed, strJson)
+                        : QCoreApplication::translate("ShapeMatchTool", "提交模型资产失败（无法替换旧文件）：%1；无法删除 %2，请手动删除后重新训练").arg(strFailed, strJson);
                     m_bHasModel = false;
                     return false;
                 }
@@ -867,25 +868,25 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         // H_ERR_SM_CL_CONT（8515），根本走不到本函数下面那段训练后的 contours∩clutter 后置检查（那段检查因此退化成
         // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户
         // 看着一句「训练失败（...）：HALCON error #8515: Shape model contour too near to clutter region」猜原因
-        if (e.ErrorCode() == kErrClutterTooNear) { if (pErr) *pErr = QStringLiteral("负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外"); return false; }
+        if (e.ErrorCode() == kErrClutterTooNear) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外"); return false; }
         // 20260917 ZJH 大图训练失败复盘：09-13 那次是 #8510——20 MP 图左侧三分之一纯黑，模板缺省 ROI 正落在黑角上，全自动对比度
         // 也提不出一个点；用户看到的是英文原文。译成中文并说清该怎么办（区域画到有轮廓的地方 / 阈值放低或改自动）
         if (e.ErrorCode() == kErrTooFewPoints) {
-            if (pErr) *pErr = QStringLiteral("训练区里提不出足够的边缘点（HALCON #8510）：模型区域可能落在空白、全黑或全饱和处，或对比度阈值设得太高——"
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练区里提不出足够的边缘点（HALCON #8510）：模型区域可能落在空白、全黑或全饱和处，或对比度阈值设得太高——"
                                              "把模型区域画到有清晰轮廓的地方，或把对比度/低阈设为 0（自动）再训。参考图：%1").arg(strRef);
             return false;
         }
         // 20260917 ZJH #8675 正常情况下已被 ShapeMatchParams::fromSet 的跨键校验拦在前面；这里是纵深防御（两个阈值都 auto、
         // HALCON 估出的阈值仍低于 min_contrast 时会走到这里）
         if (e.ErrorCode() == kErrEmptyRegion) {
-            if (pErr) *pErr = QStringLiteral("参考图上的模型区域为空（HALCON #3111）：区域可能画在参考图之外，参考图多半不是当前工作图——先点「训练」用当前帧作参考图。参考图：%1").arg(strRef);
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "参考图上的模型区域为空（HALCON #3111）：区域可能画在参考图之外，参考图多半不是当前工作图——先点「训练」用当前帧作参考图。参考图：%1").arg(strRef);
             return false;
         }
         if (e.ErrorCode() == kErrMinContrast) {
-            if (pErr) *pErr = QStringLiteral("最小对比度高于对比度阈值（HALCON #8675）：把 minContrast 调低，或把对比度阈值设为 0（自动）。参考图：%1").arg(strRef);
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "最小对比度高于对比度阈值（HALCON #8675）：把 minContrast 调低，或把对比度阈值设为 0（自动）。参考图：%1").arg(strRef);
             return false;
         }
-        if (pErr) *pErr = QStringLiteral("训练失败（%1）：%2").arg(strRef, QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练失败（%1）：%2").arg(strRef, QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
 }
@@ -1014,7 +1015,7 @@ bool ShapeMatchTool::trainAll(QString* pErr) {
         if (!train(spec, pErr)) {
             // 20260920 ZJH 先把原因取出来再拼，别在 arg() 里读同一个正在被赋值的对象
             const QString strWhy = pErr ? *pErr : QString();
-            if (pErr) *pErr = QStringLiteral("模板「%1」训练失败：%2").arg(e.strName, strWhy);
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模板「%1」训练失败：%2").arg(e.strName, strWhy);
             restorePrev();   // m_slots 与这几个别名一起回到本次调用之前的样子
             return false;
         }
@@ -1033,7 +1034,7 @@ bool ShapeMatchTool::trainAll(QString* pErr) {
         // 但确实没有可用模型——按"没训练"处理，由 run() 报 ConfigError 说人话
         m_slots.clear();
         m_bHasModel = false;
-        m_strNoModelReason = QStringLiteral("模板列表里一个启用的模板都没有：至少勾选一个");
+        m_strNoModelReason = QCoreApplication::translate("ShapeMatchTool", "模板列表里一个启用的模板都没有：至少勾选一个");
         return true;
     }
     // 20260920 ZJH 全部成功，整体换上。m_model / m_dRefRow… 指向**第一个**启用的模板，
@@ -1044,7 +1045,7 @@ bool ShapeMatchTool::trainAll(QString* pErr) {
     // 或干脆匹不到，而且一条错都不报。这里当场拦住并说清怎么办，别让它变成"现场调半天查不出原因"
     for (const ModelSlot& sl : vecNew) {
         if (sl.nSmoothApplied == vecNew.front().nSmoothApplied) continue;
-        if (pErr) *pErr = QStringLiteral("模板「%1」训练时用的平滑尺寸是 %2，而模板「%3」是 %4——"
+        if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模板「%1」训练时用的平滑尺寸是 %2，而模板「%3」是 %4——"
                                          "查找时整幅图只能按一个尺寸平滑，两者必有一个匹不准。"
                                          "请把「纹理模板」关掉、或把「模板平滑」手工填成同一个数")
                               .arg(sl.strName).arg(sl.nSmoothApplied)
@@ -1097,7 +1098,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         // 参考图可重训时会用 `未训练：%1`.arg(strErr) 原样写一遍（本文件 applyParams 末段），两处写同一句纯属重复
         if (strDigest != buildDigest(m_params, currentSpec())) {   // 20260920 ZJH 单模板：currentSpec() 就是节点级那三个字段，指纹逐位不变
             m_bHasModel = false;
-            if (pErr) *pErr = QStringLiteral("磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训");
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "磁盘上的模型是按另一组建模参数训练的（摘要不匹配），请填 refImage 或递增 trainRequest 重训");
             return false;
         }
         // 20260909 ZJH C1/C2 修复轮 1（Important 1）：**换了参考图**同样不许静默复用。摘要（buildInputsJson）里
@@ -1114,7 +1115,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         if (!m_params.refImage().isEmpty()
             && normalizePathKey(abi::resolveRecipePath(strTrainedRef)) != normalizePathKey(abi::resolveRecipePath(m_params.refImage()))) {
             m_bHasModel = false;
-            if (pErr) *pErr = QStringLiteral("参考图与训练时不同（%1 ≠ %2），请重训").arg(strTrainedRef, m_params.refImage());
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "参考图与训练时不同（%1 ≠ %2），请重训").arg(strTrainedRef, m_params.refImage());
             return false;
         }
         // 20260922 ZJH **装这一份之前先把槽清空**。本函数只在单模板路径被调（上面 applyParams 里
@@ -1146,7 +1147,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         m_bClutter = QString::fromUtf8(htUseClutter[0].S().Text()) == QStringLiteral("true");
         if (!m_params.clutterFile().isEmpty() && !m_bClutter) {
             // 20260907 ZJH V1 兜底（spec §5.4）：读回的模型若没带负区域，宁可重训也不能带着「以为有负区域」的模型跑
-            if (pErr) *pErr = QStringLiteral("模型文件未保存负区域，请重新训练");
+            if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模型文件未保存负区域，请重新训练");
             return false;
         }
         setParam(m_model, "origin_row", HalconCpp::HTuple(m_params.originRow()));
@@ -1162,7 +1163,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         return true;
     } catch (HalconCpp::HException& e) {
         m_bHasModel = false;
-        if (pErr) *pErr = QStringLiteral("读模型失败（%1）：%2").arg(strModel, QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "读模型失败（%1）：%2").arg(strModel, QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
 }
@@ -1194,7 +1195,7 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         // run() 就会拿这批陈旧的槽接着跑。与 loadModel 里那次清空是同一条不变式：
         // **m_slots 永远描述当前真正装着的那套模型**
         m_slots.clear();
-        m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改，而磁盘上的模型是按旧输入训的（不能复用），又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训");
+        m_strNoModelReason = QCoreApplication::translate("ShapeMatchTool", "未训练：模型区域/建模参数已改，而磁盘上的模型是按旧输入训的（不能复用），又没有参考图可重训 —— 请填 refImage 或递增 trainRequest 重训");
         return true;   // 20260904 ZJH 参数本身合法，applyParams 不算失败；不合格的是「当前没有可用模型」这个状态，由 run() 报
     }
     if (!m_bHasModel || bSourceChanged) {
@@ -1212,8 +1213,8 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         }
         // 20260922 ZJH 同上那条不变式：走到这里就是"当前没有可用模型"，槽不能留
         m_slots.clear();
-        if (isLegacyModelFile()) m_strNoModelReason = QStringLiteral("未训练：模型文件 %1 是旧版经典模型（.shm），本版本不再读取，请填 refImage 并点「训练」重建").arg(m_params.modelFile());
-        else if (!strErr.isEmpty()) m_strNoModelReason = QStringLiteral("未训练：%1").arg(strErr);
+        if (isLegacyModelFile()) m_strNoModelReason = QCoreApplication::translate("ShapeMatchTool", "未训练：模型文件 %1 是旧版经典模型（.shm），本版本不再读取，请填 refImage 并点「训练」重建").arg(m_params.modelFile());
+        else if (!strErr.isEmpty()) m_strNoModelReason = QCoreApplication::translate("ShapeMatchTool", "未训练：%1").arg(strErr);
         return true;
     }
     // 20260907 ZJH 只改了查找期键：经典 API 每次 find 传参，通用 API 的参数住在模型里，不写进去等于没改
@@ -1244,10 +1245,10 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
     // 这一轮没找到时下游会读到上一件的模板名
     table.setScalar(ctx.strNode, QStringLiteral("templateName"), {QString()});
     if (!m_bHasModel) {
-        ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
+        ctx.strError = m_strNoModelReason.isEmpty() ? QCoreApplication::translate("ShapeMatchTool", "未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
     }
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("ShapeMatchTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         HalconCpp::HImage img = table.image(m_params.imageFrom());
         // 20260929 ZJH 讲义精读 P2（TDD）：与训练端同一条规矩——多通道先 Rgb1ToGray。
@@ -1334,7 +1335,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             // 20260912 ZJH A3-T1：没找到时也要把搜索框画出来——"框画偏了导致找不到"是最常见的现场情形，
             // 看不见框就只能猜。与八个 ROI 算子「出图分支也照画框」同一条约定
             if (!ovPre.isEmpty()) table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovPre));
-            ctx.strError = QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore());
+            ctx.strError = cavity::notFoundText(m_params.minScore());
             return abi::ToolStatus::Ok;   // 找不到是业务结果
         }
         // 20260920 ZJH 多模板：模板名跟着实例走。放进 Inst 而不是另存一个并行数组——
@@ -1481,7 +1482,7 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             // 20260921 ZJH 光说"超时"没用，用户下一步要知道**该动哪个钮**。按代价从大到小点名：
             // 各向异性把尺度搜索变成二维网格（行、列各扫一遍）、相似度太低几乎剪不掉候选、搜索区越大位置越多。
             // 这三项正是用户 09-21 那次 55 秒不返回的三个乘数
-            ctx.strError = QStringLiteral("超时（%1 ms）——按代价排：缩放模式=各向异性最贵，其次相似度过低（现 %2），再次搜索区过大")
+            ctx.strError = QCoreApplication::translate("ShapeMatchTool", "超时（%1 ms）——按代价排：缩放模式=各向异性最贵，其次相似度过低（现 %2），再次搜索区过大")
                                .arg(m_params.timeoutMs() > 0 ? m_params.timeoutMs() : 10000)
                                .arg(m_params.minScore(), 0, 'f', 2);
             return abi::ToolStatus::Ok;
@@ -1588,8 +1589,8 @@ abi::ToolStatus ShapeMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTa
     // ⑦ 提示（Ok 状态下的一句话）：一个都没找到；容差被钳住
     QStringList lstHint;
     if (vec.isEmpty()) lstHint << cavity::notFoundText(m_params.minScore());   // 20260929 ZJH 与分数缺值说明同一处取
-    if (bClamped) lstHint << QStringLiteral("穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
-    ctx.strError = lstHint.join(QStringLiteral("；"));
+    if (bClamped) lstHint << QCoreApplication::translate("ShapeMatchTool", "穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
+    ctx.strError = lstHint.join(QCoreApplication::translate("ShapeMatchTool", "；"));
     return abi::ToolStatus::Ok;   // 缺料 / 穴位外是业务结果，不是运行失败
 }
 }

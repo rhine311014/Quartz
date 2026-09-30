@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -41,7 +42,7 @@ QString NccMatchTool::assetStem() const {
 
 bool NccMatchTool::train(QString* pErr) {
     const QString strRef = abi::resolveRecipePath(m_params.refImage());
-    if (strRef.isEmpty()) { if (pErr) *pErr = QStringLiteral("refImage 为空，无法训练"); return false; }
+    if (strRef.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "refImage 为空，无法训练"); return false; }
     try {
         HalconCpp::HImage ref;
         ref.ReadImage(strRef.toUtf8().constData());
@@ -65,7 +66,7 @@ bool NccMatchTool::train(QString* pErr) {
         m_bHasModel = true;
         m_strNoModelReason.clear();
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("训练失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "训练失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     return saveAssets(pErr);
@@ -84,7 +85,7 @@ bool NccMatchTool::saveAssets(QString* pErr) const {
         m_model.WriteNccModel(strTmpNcm.toUtf8().constData());
     } catch (HalconCpp::HException& e) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("写模型文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "写模型文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     QJsonObject o;
@@ -94,14 +95,14 @@ bool NccMatchTool::saveAssets(QString* pErr) const {
     QFile f(strTmpJson);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(QJsonDocument(o).toJson()) < 0) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("写模型元数据失败：%1").arg(strTmpJson);
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "写模型元数据失败：%1").arg(strTmpJson);
         return false;
     }
     f.close();
     QFile::remove(strNcm); QFile::remove(strJson);
     if (!QFile::rename(strTmpNcm, strNcm) || !QFile::rename(strTmpJson, strJson)) {
         cleanupTmp();
-        if (pErr) *pErr = QStringLiteral("提交模型文件失败：%1").arg(strNcm);
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "提交模型文件失败：%1").arg(strNcm);
         return false;
     }
     return true;
@@ -114,18 +115,18 @@ bool NccMatchTool::loadAssets(QString* pErr) {
     std::lock_guard<std::mutex> guard(*pLock);
     const QString strNcm = strStem + QStringLiteral(".ncm"), strJson = strStem + QStringLiteral(".model.json");
     if (!QFile::exists(strNcm) || !QFile::exists(strJson)) {
-        if (pErr) *pErr = QStringLiteral("模型文件不存在：%1").arg(strNcm);
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "模型文件不存在：%1").arg(strNcm);
         return false;
     }
     QFile f(strJson);
-    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QStringLiteral("读不了元数据：%1").arg(strJson); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "读不了元数据：%1").arg(strJson); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     try {
         HalconCpp::HNCCModel model;
         model.ReadNccModel(strNcm.toUtf8().constData());
         m_model = model;
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
     m_dRefRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("refCol")).toDouble();
@@ -149,7 +150,7 @@ bool NccMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     QString strErr;
     if (bTrainRequested) {
         // 点了训练：必须有参考图。训失败是配置错，回给调用方；模型状态不变
-        if (m_params.refImage().isEmpty()) { if (pErr) *pErr = QStringLiteral("trainRequest 递增了但 refImage 为空，无法训练"); return false; }
+        if (m_params.refImage().isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "trainRequest 递增了但 refImage 为空，无法训练"); return false; }
         if (!train(&strErr)) { if (pErr) *pErr = strErr; return false; }
         return true;
     }
@@ -161,7 +162,7 @@ bool NccMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
             return true;
         }
         m_bHasModel = false;
-        m_strNoModelReason = QStringLiteral("未训练：模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训");
+        m_strNoModelReason = QCoreApplication::translate("NccMatchTool", "未训练：模型区域/建模参数已改而没有参考图可重训——请填 refImage 或递增 trainRequest 重训");
         return true;
     }
     if (!m_bHasModel || bSourceChanged) {
@@ -209,10 +210,10 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
     // 20260928 ZJH ⑤b P5b：穴位三项一并清（变长模式不写；单跑沿用上一轮的表时不留上一轮穴位模式的值）
     for (const char* szKey : {"rows", "cols", "angles", "scores", "bases", "cavityFilled", "filled", "outside"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});
     if (!m_bHasModel) {
-        ctx.strError = m_strNoModelReason.isEmpty() ? QStringLiteral("未训练：没有模型文件也没有参考图") : m_strNoModelReason;
+        ctx.strError = m_strNoModelReason.isEmpty() ? QCoreApplication::translate("NccMatchTool", "未训练：没有模型文件也没有参考图") : m_strNoModelReason;
         return abi::ToolStatus::ConfigError;
     }
-    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
+    if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("NccMatchTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     // 20260928 ZJH HALCON 优化段 2：搜索框叠加（Info 色）。声明在 try 外：超时走 catch 时也要画出来——
     // 「框画偏了 / 框太大导致超时」是最常见的现场情形，看不见框就只能猜（形状匹配 A3-T1 同一条约定）
     QVector<abi::OverlayItem> ovSearch;
@@ -244,7 +245,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
             double dDomRow = 0.0, dDomCol = 0.0;
             // 框整个落在图外（或宽高为 0）时 domain 为空：按「未找到」点名原因，不把空 domain 交给 HALCON 去报一句看不懂的错
             if (imgSearch.GetDomain().AreaCenter(&dDomRow, &dDomCol) <= 0)
-                return finishNotFound(QStringLiteral("搜索区域在图外或为空：请检查「搜索区域」是否画在图上、上游基准是否把它推出了图"));
+                return finishNotFound(QCoreApplication::translate("NccMatchTool", "搜索区域在图外或为空：请检查「搜索区域」是否画在图上、上游基准是否把它推出了图"));
         }
         HalconCpp::HTuple htRow, htCol, htAngle, htScore;
         const HalconCpp::HTuple htLevels = m_params.numLevels() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.numLevels())) : HalconCpp::HTuple(static_cast<Hlong>(0));
@@ -258,7 +259,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         const QVector<QPointF> vecCavRef = cavity::parseCavities(m_params.cavities());
         if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, htRow, htCol, htAngle, htScore);
         QVector<abi::OverlayItem> ov;
-        if (nCount <= 0) return finishNotFound(QStringLiteral("未找到（minScore=%1）").arg(m_params.minScore()));
+        if (nCount <= 0) return finishNotFound(cavity::notFoundText(m_params.minScore()));
         QVariantList rows, cols, angles, scores;
         for (Hlong i = 0; i < nCount; ++i) {
             rows << htRow[i].D(); cols << htCol[i].D(); angles << htAngle[i].D() * 180.0 / kPi; scores << htScore[i].D();
@@ -327,7 +328,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         if (e.ErrorCode() == kErrOperatorTimeout) {
             // 20260928 ZJH HALCON 优化段 2：超时是业务「未找到」，不是设备故障（与形状匹配裁定 R4 同一口径）。
             // 光说「超时」没用，按代价从大到小点名该动哪个钮：NCC 的查找代价主要是角度范围 × 位置数，层数少则位置多
-            return finishNotFound(QStringLiteral("超时（%1 ms）——按代价排：角度范围过大（现 %2°），其次金字塔层数过少，再次搜索区过大")
+            return finishNotFound(QCoreApplication::translate("NccMatchTool", "超时（%1 ms）——按代价排：角度范围过大（现 %2°），其次金字塔层数过少，再次搜索区过大")
                                       .arg(m_params.timeoutMs() > 0 ? m_params.timeoutMs() : static_cast<int>(kAutoTimeoutMs))
                                       .arg(m_params.angleExtentDeg(), 0, 'f', 1));
         }
@@ -412,8 +413,8 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
     // ⑦ 提示（Ok 状态下的一句话）：一个都没找到；容差被钳住
     QStringList lstHint;
     if (nCount <= 0) lstHint << cavity::notFoundText(m_params.minScore());   // 20260929 ZJH 与分数缺值说明同一处取
-    if (bClamped) lstHint << QStringLiteral("穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
-    ctx.strError = lstHint.join(QStringLiteral("；"));
+    if (bClamped) lstHint << QCoreApplication::translate("NccMatchTool", "穴位容差 %1 大于相邻穴间距的一半，按 %2 算").arg(m_params.cavityTol()).arg(dTol, 0, 'f', 1);
+    ctx.strError = lstHint.join(QCoreApplication::translate("NccMatchTool", "；"));
     return abi::ToolStatus::Ok;   // 缺料 / 穴位外是业务结果，不是运行失败
 }
 

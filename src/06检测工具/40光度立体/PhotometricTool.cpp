@@ -6,6 +6,7 @@
 #include <QMetaType>
 #include <limits>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -37,7 +38,7 @@ abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {
     // 说清楚是哪一个能直接省掉一轮排查
     for (const QString& strKey : lstKeys) {
         if (!table.hasImage(strKey)) {
-            ctx.strError = QStringLiteral("没有输入图：%1（光度立体要 %2 张，按「输入图键」里列的顺序）")
+            ctx.strError = QCoreApplication::translate("PhotometricTool", "没有输入图：%1（光度立体要 %2 张，按「输入图键」里列的顺序）")
                                .arg(strKey).arg(lstKeys.size());
             return abi::ToolStatus::BadInput;
         }
@@ -61,7 +62,7 @@ abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {
             else if (static_cast<int>(w) != nW || static_cast<int>(h) != nH) {
                 // 20260923 ZJH 图幅不一致 HALCON 也会报错，但报出来的是算子层的原话；
                 // 在这里拦住能说清楚是**哪两张**对不上——现场混用了两个相机/两个 ROI 时这句能直接定位
-                ctx.strError = QStringLiteral("第 %1 张图「%2」是 %3×%4，与第一张的 %5×%6 不一致；"
+                ctx.strError = QCoreApplication::translate("PhotometricTool", "第 %1 张图「%2」是 %3×%4，与第一张的 %5×%6 不一致；"
                                               "光度立体要求 N 张同一视野、同一相机位置")
                                    .arg(i + 1).arg(lstKeys.at(i)).arg(w).arg(h).arg(nW).arg(nH);
                 return abi::ToolStatus::BadInput;
@@ -112,23 +113,23 @@ abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {
         //    用 Foundation 授权跑会报一句看不懂的许可错误
         if (strMsg.contains(QStringLiteral("singular"), Qt::CaseInsensitive)
             || strMsg.contains(QStringLiteral("linear"), Qt::CaseInsensitive)) {
-            ctx.strError = QStringLiteral("光向共面，解不出法线：四个光不能摆成一条线，方位角要绕着工件分开"
+            ctx.strError = QCoreApplication::translate("PhotometricTool", "光向共面，解不出法线：四个光不能摆成一条线，方位角要绕着工件分开"
                                           "（例如 0/90/180/270）。HALCON 原话：%1").arg(strMsg);
         } else if (isHalconLicenseError(e)) {
             // 20260929 ZJH 讲义精读 P3：按错误码判，不在原文里找 "license"（措辞随版本、随语言设置会变）。
             // #2006 才是「这个算子不在授权里」；其余授权码（过期、找不到授权、服务器连不上）另说
             ctx.strError = (e.ErrorCode() == kErrNoLicenseForOperator)
-                ? QStringLiteral("光度立体需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1").arg(strMsg)
-                : QStringLiteral("HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2")
+                ? QCoreApplication::translate("PhotometricTool", "光度立体需要 HALCON **3D Metrology** 模块授权（不在 Foundation 里）。HALCON 原话：%1").arg(strMsg)
+                : QCoreApplication::translate("PhotometricTool", "HALCON 授权出错（#%1：授权过期、找不到授权或连不上授权服务器）。HALCON 原话：%2")
                       .arg(static_cast<int>(e.ErrorCode())).arg(strMsg);
         } else {
-            ctx.strError = QStringLiteral("光度立体失败：%1").arg(halconErrorText(e));   // 20260929 ZJH 带上出错的算子名
+            ctx.strError = QCoreApplication::translate("PhotometricTool", "光度立体失败：%1").arg(halconErrorText(e));   // 20260929 ZJH 带上出错的算子名
         }
         return abi::ToolStatus::Failed;
     } catch (...) {
         // 20260923 ZJH 兜底：run() 的契约是**绝不抛异常**（ITool::run 声明处原话）。
         // 任何没被上面接住的东西一旦穿出去就会一路穿过工位线程，那是未定义行为
-        ctx.strError = QStringLiteral("光度立体失败：未知异常");
+        ctx.strError = QCoreApplication::translate("PhotometricTool", "光度立体失败：未知异常");
         return abi::ToolStatus::Failed;
     }
 }

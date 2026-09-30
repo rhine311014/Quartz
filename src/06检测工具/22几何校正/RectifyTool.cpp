@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 namespace {
@@ -34,7 +35,7 @@ abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("outWidth"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("outHeight"), {0});
     if (!table.hasImage(m_params.imageFrom())) {
-        ctx.strError = QStringLiteral("没有输入图：%1").arg(m_params.imageFrom());
+        ctx.strError = QCoreApplication::translate("RectifyTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
     }
     try {
@@ -101,7 +102,7 @@ abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {
             dMinR = std::max(0.0, std::min(dMinR, dH - 1.0)); dMaxR = std::max(0.0, std::min(dMaxR, dH - 1.0));
             dMinC = std::max(0.0, std::min(dMinC, dW - 1.0)); dMaxC = std::max(0.0, std::min(dMaxC, dW - 1.0));
             if (dMaxR - dMinR < 1.0 || dMaxC - dMinC < 1.0) {
-                ctx.strError = QStringLiteral("裁剪区域被基准推出图像（图 %1×%2）：本帧不出图")
+                ctx.strError = QCoreApplication::translate("RectifyTool", "裁剪区域被基准推出图像（图 %1×%2）：本帧不出图")
                                    .arg(dW, 0, 'f', 0).arg(dH, 0, 'f', 0);
                 return abi::ToolStatus::Ok;
             }

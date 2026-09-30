@@ -1106,3 +1106,79 @@ TEST_CASE("⑤b P6 体检: 模型指纹对不上提醒「模型改过」，对�
     f.nodes[0].params.set(QStringLiteral("cavityFp"), QString());   // 没存指纹（手填的穴位）：不下结论
     CHECK(stale(checkNodeRefs(f, reg())) == 0);
 }
+
+TEST_CASE("P5c 体检: 计算节点的规则——写法（JSON / 名字 / 表达式语法带行列）、标量处接多值字段报错（[k] 与汇总不报）、结构列表报种类不对、缺字段；汇合后读分支不报") {
+    Flow f = basic();                                                    // 图像源 → 卡尺
+    f.nodes << mk(QStringLiteral("计算"), QStringLiteral("Calc"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("计算"));
+    const auto setRules = [&f](const char* sz) { f.node(QStringLiteral("计算"))->params.set(QStringLiteral("rules"), QString::fromUtf8(sz)); };
+    // 正常的：标量、下标、汇总——零 Error
+    setRules(R"js([{"name":"宽","expr":"{卡尺.value} > 1"},{"name":"下标","expr":"{卡尺.distances}[1] > 1"},{"name":"汇总","expr":"max({卡尺.distances}) > 1"}])js");
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(errorsOf(vec) == 0, dump(vec).toStdString());
+    // 标量处接多值字段
+    setRules(R"js([{"name":"多值","expr":"{卡尺.distances} > 1"}])js");
+    vec = checkNodeRefs(f, reg());
+    const RefIssue* pList = find(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::KindList);
+    REQUIRE_MESSAGE(pList != nullptr, dump(vec).toStdString());
+    CHECK(pList->strText.contains(QStringLiteral("「多值」")));
+    CHECK(pList->strText.contains(QStringLiteral("[k]")));
+    // 结构列表（检查项）连汇总也接不了：种类不对
+    setRules(R"js([{"name":"结构","expr":"count({卡尺.items}) > 0"}])js");
+    vec = checkNodeRefs(f, reg());
+    const RefIssue* pStruct = find(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::KindMismatch);
+    REQUIRE_MESSAGE(pStruct != nullptr, dump(vec).toStdString());
+    CHECK(pStruct->strText.contains(QStringLiteral("计算规则")));        // 说的是计算规则，不是「条件」
+    // 缺字段
+    setRules(R"js([{"name":"缺","expr":"{卡尺.nope} > 1"}])js");
+    vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(find(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::FieldMissing) != nullptr, dump(vec).toStdString());
+    // 写法：表达式语法错带行列、缺名字、缺表达式；JSON 坏
+    setRules(R"js([{"name":"坏","expr":"1 +"},{"expr":"{卡尺.value}"},{"name":"空"}])js");
+    vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::BadRule) == 3, dump(vec).toStdString());
+    CHECK(dump(vec).contains(QStringLiteral("第 1 行第 4 列")));
+    CHECK(dump(vec).contains(QStringLiteral("缺名字")));                  // 20260929 ZJH P5e-1：措辞随公共那份解析（裁定 P5-r）
+    CHECK(dump(vec).contains(QStringLiteral("缺表达式")));
+    setRules("[{\"name\": ");
+    vec = checkNodeRefs(f, reg());
+    CHECK(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::BadRule) == 1);
+    CHECK(dump(vec).contains(QStringLiteral("JSON")));
+    // 汇合后读分支里的节点：计算把不适用的引用当那条不参与（同判定），不报汇合
+    Flow g;
+    g.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("计算"), QStringLiteral("Calc"));
+    g.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    g.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    g.node(QStringLiteral("门"))->params.set(QStringLiteral("value"), QStringLiteral("a.bmp"));
+    g.node(QStringLiteral("计算"))->params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name":"宽","expr":"{卡尺.value} > 1"}])js"));
+    link(g, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(g, QStringLiteral("门"), QStringLiteral("卡尺"));
+    link(g, QStringLiteral("卡尺"), QStringLiteral("计算"));
+    link(g, QStringLiteral("图像源"), QStringLiteral("计算"));
+    vec = checkNodeRefs(g, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+}
+
+// 20260929 ZJH P5e-1（裁定 P5-r）：体检的规则写法改由公共目录那一份解析判——与计算节点应用参数同一份：名字重复、级别拼错、
+// 下限不是数、下限大于上限也在编辑期报出来（原先只查 JSON / 名字 / 表达式，这几样要跑一轮才红）
+TEST_CASE("P5e 体检: 计算规则与计算节点同一份解析——名字重复 / 级别拼错 / 下限不是数 / 下限大于上限也报，一处一条") {
+    Flow f = basic();                                                    // 图像源 → 卡尺
+    f.nodes << mk(QStringLiteral("计算"), QStringLiteral("Calc"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("计算"));
+    f.node(QStringLiteral("计算"))->params.set(QStringLiteral("rules"), QString::fromUtf8(R"js([{"name":"甲","expr":"{卡尺.value} > 1"},
+        {"name":"甲","expr":"{卡尺.value} > 2"},
+        {"name":"乙","expr":"{卡尺.value}","level":"warn"},
+        {"name":"丙","expr":"{卡尺.value}","min":"1"},
+        {"name":"丁","expr":"{卡尺.value}","min":5,"max":1},
+        {"expr":"{卡尺.distances} > 1"}])js"));
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::BadRule) == 5, dump(vec).toStdString());
+    const QString strAll = dump(vec);
+    CHECK(strAll.contains(QStringLiteral("重复")));
+    CHECK(strAll.contains(QStringLiteral("级别只认 NG / Warn")));
+    CHECK(strAll.contains(QStringLiteral("下限（min）要是数")));
+    CHECK(strAll.contains(QStringLiteral("大于上限")));
+    // 别处写错（缺名字）的那条照样查引用：标量处接多值字段也报
+    CHECK_MESSAGE(find(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::KindList) != nullptr, strAll.toStdString());
+}

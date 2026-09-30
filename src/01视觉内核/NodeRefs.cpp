@@ -1,6 +1,7 @@
 // 20260925 ZJH A3b：见 NodeRefs.h 头注
 #include "NodeRefs.h"
 
+#include "Expr.h"           // 20260929 ZJH P5c：计算节点规则里的引用（抽取、改名；文字里的花括号不算）
 #include "ToolRegistry.h"   // 20260927 ZJH ②：有效值要取规格缺省
 
 #include <QJsonArray>
@@ -104,6 +105,25 @@ QString rewriteOne(NodeRefFormat format, const QString& strValue, const NodeName
         // 没变就原串返回：重新序列化会改掉用户原来的空白与键顺序，看起来像是"改过"
         return bChanged ? QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)) : strValue;
     }
+    case NodeRefFormat::JsonRowsExpr: {
+        // 20260929 ZJH P5c：同分配表——解析不了原样返回；每行 expr 交表达式引擎改（只改引用里的节点名，整词；文字里的花括号不碰）；没变原串返回
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
+        if (err.error != QJsonParseError::NoError || !doc.isArray()) return strValue;
+        QJsonArray arr = doc.array();
+        bool bChanged = false;
+        const auto fnRename = [&mapName](const QString& strNode) {
+            const auto it = mapName.constFind(strNode);
+            return it == mapName.cend() ? strNode : it.value();
+        };
+        for (qsizetype i = 0; i < arr.size(); ++i) {
+            QJsonObject o = arr[i].toObject();
+            const QString strExpr = o.value(QStringLiteral("expr")).toString();
+            const QString strNew = expr::renameReferences(strExpr, fnRename);
+            if (strNew != strExpr) { o.insert(QStringLiteral("expr"), strNew); arr[i] = o; bChanged = true; }
+        }
+        return bChanged ? QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)) : strValue;
+    }
     }
     return strValue;
 }
@@ -133,6 +153,7 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QStringLiteral("Judge"), QStringLiteral("rule4Right"), NodeRefFormat::FieldRef},
         {QStringLiteral("SendResult"), QStringLiteral("template"), NodeRefFormat::Template},
         {QStringLiteral("PlcWrite"), QStringLiteral("rows"), NodeRefFormat::JsonRowsKey},
+        {QStringLiteral("Calc"), QStringLiteral("rules"), NodeRefFormat::JsonRowsExpr},   // 20260929 ZJH P5c：计算节点的规则
         // 20260927 ZJH ④ 条件跳过：条件节点的条件源「节点.字段」（改名同步、「选…」按钮、引擎的条件源检查都靠这一行）
         {QStringLiteral("Condition"), QStringLiteral("source"), NodeRefFormat::FieldRef},
     };
@@ -265,6 +286,17 @@ QVector<NodeRefTarget> refsIn(NodeRefFormat format, const QString& strValue) {
         for (const QJsonValue& v : doc.array()) fnField(v.toObject().value(QStringLiteral("key")).toString());
         break;
     }
+    case NodeRefFormat::JsonRowsExpr: {
+        // 20260929 ZJH P5c：每行 expr 里的引用，按出现先后（文字里的花括号不算）；解析不了不在这里报（算子与体检会报）
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
+        if (err.error != QJsonParseError::NoError || !doc.isArray()) break;
+        for (const QJsonValue& v : doc.array()) {
+            for (const expr::Reference& r : expr::referencesIn(v.toObject().value(QStringLiteral("expr")).toString()))
+                vec.push_back(NodeRefTarget{r.strNode, r.strField});
+        }
+        break;
+    }
     }
     return vec;
 }
@@ -297,6 +329,16 @@ QStringList refItemsIn(NodeRefFormat format, const QString& strValue) {
         const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
         if (err.error != QJsonParseError::NoError || !doc.isArray()) break;   // 表坏了另有检查，这里不拆
         for (const QJsonValue& v : doc.array()) fnAdd(v.toObject().value(QStringLiteral("key")).toString());
+        break;
+    }
+    case NodeRefFormat::JsonRowsExpr: {
+        // 20260929 ZJH P5c：每处引用一项「节点.字段」（规范写法：去了花括号里的空白）
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
+        if (err.error != QJsonParseError::NoError || !doc.isArray()) break;   // 表坏了另有检查，这里不拆
+        for (const QJsonValue& v : doc.array()) {
+            for (const expr::Reference& r : expr::referencesIn(v.toObject().value(QStringLiteral("expr")).toString())) lst << r.strKey;
+        }
         break;
     }
     }
@@ -346,6 +388,11 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
         {QStringLiteral("ImageQuality"), QString(), {}},
         {QStringLiteral("SurfaceTexture"), QString(), {}},
         {QStringLiteral("ScratchLines"), QString(), {}},
+        {QStringLiteral("TrendEdge"), QString(), {}},   // 20260930 ZJH P8a：路径跟随基准（同卡尺阵列）
+        // 20260930 ZJH P7（裁定 P7-g）：深度学习节点只在「检测区域 = 矩形」时读基准（框跟着件摆正后裁）；全图不读，也就不进逐个检测区、只跑一次
+        {QStringLiteral("DlClassify"), QStringLiteral("region"), {QStringLiteral("rect")}},
+        {QStringLiteral("DlAnomaly"), QStringLiteral("region"), {QStringLiteral("rect")}},
+        {QStringLiteral("DlSegment"), QStringLiteral("region"), {QStringLiteral("rect")}},
     };
     return s_vec;
 }

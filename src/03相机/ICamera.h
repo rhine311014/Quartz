@@ -1,14 +1,40 @@
 #pragma once
 #include "ByteBlockPool.h"
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QVector>
 #include <functional>
 #include <memory>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 
 struct CameraInfo { QString strSerial; QString strModel; QString strBrand; };
+
+// 20260929 ZJH M9 C3（裁定 M9-c / M9-d）：宿主侧的像素格式。Unknown = 插件报了宿主不认识的格式（建帧时拒绝）
+enum class PixelFormat { Mono8, Mono16, Rgb8Planar, Unknown };
+
+// 20260929 ZJH M9 C3：一个相机参数的描述（设备页按它画输入框：范围、步长、枚举项、能不能写）
+struct FeatureInfo {
+    QString     strType;            // int / float / enum / bool / string / command
+    QString     strValue;           // 当前值（文本）
+    bool        bHasRange = false;  // 有没有 min / max
+    double      dMin = 0.0;
+    double      dMax = 0.0;
+    double      dInc = 0.0;         // 步长；0 = 没给
+    QString     strAccess;          // rw / ro / wo / na
+    QStringList lstEntries;         // 枚举项
+};
+
+// 20260929 ZJH M9 C5：相机的运行计数（与 PluginCameraStats 同一组数；上提成接口后插件相机、通用 GenICam 相机共用）
+struct CameraRunCounters {
+    quint64 nFrames = 0;        // 交出来的帧数
+    quint64 nLostPacket = 0;    // 累计丢包（只有网络相机有）
+    quint64 nPoolStarved = 0;   // 取不到池块而丢的帧
+    quint64 nSpscDropped = 0;   // 宿主队列满而丢的帧
+    qint64  nLastFrameUs = 0;   // 最近一帧的主机时刻；0 = 还没出过帧
+};
 
 // 20260903 ZJH SDK 回调线程交出的原始帧（spec §7.1）：像素已拷入池块，HImage 释放时归池
 struct RawFrame {
@@ -17,6 +43,13 @@ struct RawFrame {
     quint64 nFrameId = 0;
     qint64  nTsUs = 0;
     quint64 nPartNo = 0;   // 20260903 ZJH S1：文件夹回放时 1 起单调递增（一张图一件），合成图/真相机为 0 = 未知（件号归 S3 通信层）
+    // 20260929 ZJH M9 C2（裁定 M9-a）：相机自己的时间戳（插件交来的原值，厂商纪元，海康 = nHostTimeStamp×1000）；
+    // 0 = 来源没有。宿主不拿它算帧龄 / 时延——那些只认上面的 nTsUs（主机单调时钟）。
+    // （C3 更正：C2 插入时锚点只匹配到 nPartNo 那一行的前半截，把它的行尾注释挪到了本字段后面，这里挪回去）
+    qint64  nDeviceTsUs = 0;
+    // 20260929 ZJH M9 C3：像素格式与有效位数（1.0 插件、SimCamera 恒为 Mono8 / 8）
+    PixelFormat ePixel = PixelFormat::Mono8;
+    int         nValidBits = 8;
 };
 
 // 20260903 ZJH 线程契约（终审 I3、建议 8）——所有实现都按这条写，所有调用方都按这条用：
@@ -46,6 +79,21 @@ public:
     // 不要把 pool()!=nullptr 当 is-open 判据（Task 4 评审 M2）：一台已经 close() 过的相机 pool() 仍然非空
     // 是正常状态，不是 bug；是否 open 只能由 open()/close() 的返回值和调用方自己维护的状态决定
     virtual std::shared_ptr<foundation::ByteBlockPool> pool() const = 0;
+    // 20260929 ZJH M9 C4（裁定 M9-f）：在线改参成功后，把新值记进相机自己持有的配置副本——断线重连（close → open）照副本重放，
+    // 不回退成方案原值。只在控制线程调（与 setFeature 同一条线程契约）；模拟相机没有重放，缺省什么都不做
+    virtual void rememberFeature(const QString& strName, const QString& strValue) { (void)strName; (void)strValue; }
+    // 20260929 ZJH M9 C3：参数描述（范围、步长、枚举项、读写）。不提供的相机（模拟相机、1.0 插件）返回 false 并说明
+    virtual bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const {
+        (void)strName; (void)pOut;
+        if (pErr) *pErr = QCoreApplication::translate("ICamera", "这台相机不提供参数描述");
+        return false;
+    }
+    // 20260929 ZJH M9 C5：运行计数（统计面板、掉线判据用）。只读原子量、任意线程可调——原来只有插件相机有
+    // （装配层 dynamic_cast 取 PluginCamera::stats），通用 GenICam 相机也有，上提成接口。模拟相机不提供：返回 false，装配层照旧按 Sim 处理
+    virtual bool runCounters(CameraRunCounters* pOut) const { (void)pOut; return false; }
+    // 20260929 ZJH M9 C5：连着没有（掉线判据用）。插件相机会问到 SDK 句柄——只在监视线程 / 控制线程调，collectStats 不许调
+    // （见其实现注释）。模拟相机恒真
+    virtual bool isConnected() const { return true; }
 };
 
 }

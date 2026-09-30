@@ -4,6 +4,7 @@
 #include "ExceptionText.h"
 #include "Logger.h"
 
+#include <QCoreApplication>   // 20260930 ZJH 合并 main：报警那一份走翻译
 #include <QEvent>
 
 namespace quartz::app {
@@ -21,16 +22,23 @@ bool QuartzApplication::notify(QObject* pReceiver, QEvent* pEvent) {
     if (vision::invokeGuarded([&] { return QApplication::notify(pReceiver, pEvent); }, &bHandled, &strWhat)) return bHandled;
     // 20260929 ZJH 漏出来了：说清是谁、什么事件，记错误日志并报警；这个事件当作没处理
     try {
+        // 20260930 ZJH 合并 main：日志照中文原文（P6 口径：日志不随语言变），报警那一份在产生处译（上界面）
         const QString strWho = pReceiver
-                                   ? QStringLiteral("%1「%2」").arg(QLatin1String(pReceiver->metaObject()->className()),
+                                   ? QStringLiteral("%1「%2」").arg(QLatin1String(pReceiver->metaObject()->className()),   // i18n: skip
                                                                    pReceiver->objectName())
-                                   : QStringLiteral("（没有接收者）");   // 接收者的类名与对象名
-        const QString strMsg = QStringLiteral("界面事件处理漏出异常（%1，事件类型 %2）：%3")
+                                   : QStringLiteral("（没有接收者）");   // 接收者的类名与对象名（i18n: skip）
+        const int nEventType = pEvent ? static_cast<int>(pEvent->type()) : -1;   // 事件类型号
+        const QString strMsg = QStringLiteral("界面事件处理漏出异常（%1，事件类型 %2）：%3")   // 日志用（i18n: skip）
                                    .arg(strWho)
-                                   .arg(pEvent ? static_cast<int>(pEvent->type()) : -1)
-                                   .arg(strWhat.isEmpty() ? QStringLiteral("未知异常") : strWhat);
+                                   .arg(nEventType)
+                                   .arg(strWhat.isEmpty() ? QStringLiteral("未知异常") : strWhat);   // i18n: skip
         QZ_LOGE("App", strMsg);
-        if (m_fnEscaped) m_fnEscaped(strMsg);   // 报警出口
+        if (m_fnEscaped) {   // 报警出口：同一件事的译文
+            m_fnEscaped(QCoreApplication::translate("quartz::app::QuartzApplication", "界面事件处理漏出异常（%1，事件类型 %2）：%3")
+                            .arg(strWho)
+                            .arg(nEventType)
+                            .arg(strWhat.isEmpty() ? QCoreApplication::translate("quartz::app::QuartzApplication", "未知异常") : strWhat));
+        }
     } catch (...) {
         // 20260929 ZJH 记日志 / 报警本身又抛了：到此为止，不能让它从 notify 冒出去
     }

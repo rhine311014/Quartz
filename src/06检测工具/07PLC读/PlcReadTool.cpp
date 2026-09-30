@@ -3,6 +3,7 @@
 #include "ICommAccess.h"
 #include "RunContext.h"
 #include <QMetaType>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
 
@@ -33,11 +34,11 @@ abi::ToolStatus PlcReadTool::run(abi::ToolContext& ctx) {
     // 20260913 ZJH 通信不可用是**运行期常态**（方案没配 comm 段、通道名写错），不是编程错误。
     // 一律转成 Failed 加 strError，绝不断言、绝不抛
     if (!ctx.pRun->pComm) {
-        ctx.strError = QStringLiteral("本方案未配置通信（comm 段为空），无法使用 PLC 读节点");
+        ctx.strError = QCoreApplication::translate("PlcReadTool", "本方案未配置通信（comm 段为空），无法使用 PLC 读节点");
         return abi::ToolStatus::Failed;
     }
     if (m_params.channel().isEmpty()) {
-        ctx.strError = QStringLiteral("未指定通道名");
+        ctx.strError = QCoreApplication::translate("PlcReadTool", "未指定通道名");
         return abi::ToolStatus::ConfigError;
     }
 
@@ -53,7 +54,7 @@ abi::ToolStatus PlcReadTool::run(abi::ToolContext& ctx) {
     if (words.size() != nWords) {
         // 20260913 ZJH 防御：通道层已经校验过点数，这里再挡一次。少一个字就少一个读数，
         // 而下游按固定行数取值时会静默拿到旧值
-        ctx.strError = QStringLiteral("通道 %1 返回 %2 个字，期望 %3")
+        ctx.strError = QCoreApplication::translate("PlcReadTool", "通道 %1 返回 %2 个字，期望 %3")
                            .arg(m_params.channel()).arg(words.size()).arg(nWords);
         return abi::ToolStatus::Failed;
     }

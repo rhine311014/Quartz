@@ -21,9 +21,9 @@ RegionPage::RegionPage(QWidget* pParent) : QWidget(pParent) {
     m_pShapeRow = new QWidget(this);
     auto* pShapeLayout = new QHBoxLayout(m_pShapeRow);
     pShapeLayout->setContentsMargins(0, 0, 0, 0);
-    pShapeLayout->addWidget(new QLabel(QStringLiteral("形状"), m_pShapeRow));
+    pShapeLayout->addWidget(new QLabel(tr("形状"), m_pShapeRow));
     m_pShapeCombo = new QComboBox(m_pShapeRow);
-    m_pShapeCombo->setToolTip(QStringLiteral("换形状后，下面列出的就是那种形状的区域；各形状的区域各自保存，切回去还在"));
+    m_pShapeCombo->setToolTip(tr("换形状后，下面列出的就是那种形状的区域；各形状的区域各自保存，切回去还在"));
     pShapeLayout->addWidget(m_pShapeCombo, 1);
     pLayout->addWidget(m_pShapeRow);
 
@@ -78,8 +78,8 @@ void RegionPage::rebuild() {
         auto* pSummary = new QLabel(roiSummaryText(r.strShape, r.roi), pRow);
         pSummary->setStyleSheet(QStringLiteral("color: %1;").arg(strDim));
         pSummary->setToolTip(pSummary->text());   // 数字多时被省略号截断，悬停能看全
-        auto* pBtn = new QPushButton(QStringLiteral("在图上编辑"), pRow);
-        pBtn->setToolTip(QStringLiteral("在工作图上拖手柄改这个区域；确定后写回方案"));
+        auto* pBtn = new QPushButton(tr("在图上编辑"), pRow);
+        pBtn->setToolTip(tr("在工作图上拖手柄改这个区域；确定后写回方案"));
         const QString strKey = r.strKey;   // 按值捕获：本 lambda 活得比 m_view 这一版久
         connect(pBtn, &QPushButton::clicked, this, [this, strKey] { emit editRequested(strKey); });
         pRowLayout->addWidget(pLabel);
@@ -90,13 +90,13 @@ void RegionPage::rebuild() {
 
     // ---- 底部说明 ----
     if (m_view.vecRois.isEmpty() && m_view.strShapeKey.isEmpty()) {
-        m_pHint->setText(QStringLiteral("这个工具没有可编辑的区域"));
+        m_pHint->setText(tr("这个工具没有可编辑的区域"));
     } else if (m_view.vecRois.isEmpty()) {
         // 20260914 ZJH 有形状枚举却一行 Roi 都不可见：当前形状值不在任何 Roi 行的 lstShowWhen 里（方案手改坏了，
         // 或算子加了形状档却没配那一档的 Roi 参数）。说清楚，别让页面空着像坏了
-        m_pHint->setText(QStringLiteral("当前形状没有对应的区域参数——换一种形状，或检查方案文件"));
+        m_pHint->setText(tr("当前形状没有对应的区域参数——换一种形状，或检查方案文件"));
     } else {
-        m_pHint->setText(QStringLiteral("区域坐标相对基准坐标系：节点接了位置修正时，区域随零件走"));
+        m_pHint->setText(tr("区域坐标相对基准坐标系：节点接了位置修正时，区域随零件走"));
     }
 }
 
@@ -110,7 +110,7 @@ void RegionPage::onShapeActivated(int nIndex) {
         // 并没有的值上
         const QSignalBlocker blocker(m_pShapeCombo);
         m_pShapeCombo->setCurrentIndex(m_view.nShapeIndex);
-        m_pHint->setText(QStringLiteral("改形状失败：%1").arg(strErr));
+        m_pHint->setText(tr("改形状失败：%1").arg(strErr));
         return;
     }
     emit shapeChanged(m_view.strShapeKey);   // 窗口据此重喂本页（可见 Roi 行随形状变）、刷新设定页、自动运行到此

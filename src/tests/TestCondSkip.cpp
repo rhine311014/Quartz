@@ -508,3 +508,26 @@ TEST_CASE("④ 复查 R1: 落空时汇合在所有分支之后的 PLC 写照样�
     CHECK(o.node("汇合")->skipReason == SkipReason::Branch);  // 普通节点不变：前驱全不适用就不适用
     CHECK_FALSE(o.pack.bOk);
 }
+
+TEST_CASE("P5c 引擎: 计算节点在汇合之后读分支里的节点——不报汇合配置错，读不适用节点的那条规则按不适用处理") {
+    REQUIRE(HalconEngine::init(nullptr));
+    Flow f = flowOf(R"js({
+        "nodes": [
+            {"name":"源","type":"Probe","params":{"text":"反面"}},
+            {"name":"正面门","type":"Condition","params":{"op":"equals","source":"源.text","value":"正面","allowNone":true}},
+            {"name":"甲","type":"Probe","params":{"text":"x"}},
+            {"name":"计算","type":"Calc","params":{"rules":"[{\"name\":\"甲支\",\"expr\":\"{甲.text} == 'x'\"},{\"name\":\"源\",\"expr\":\"{源.text} == '反面'\"}]"}}
+        ],
+        "edges": [{"from":"源","to":"正面门"},{"from":"正面门","to":"甲"},{"from":"甲","to":"计算"},{"from":"源","to":"计算"}]
+    })js");
+    FlowInstance inst = build(f);
+    Outcome o = runFlow(inst);
+    REQUIRE(o.node("计算"));
+    CHECK(o.node("甲")->skipReason == SkipReason::Branch);
+    CHECK(o.node("计算")->status == ToolStatus::Ok);
+    CHECK_FALSE(o.node("计算")->strErr.contains(QStringLiteral("汇合")));
+    const QVector<CheckItem> vecItems = checkItemsFromList(o.table.scalar(QStringLiteral("计算.items")));
+    REQUIRE(vecItems.size() == 1);                                       // 甲支那条不适用，只剩一条
+    CHECK(vecItems[0].strName == QStringLiteral("源"));
+    CHECK(o.table.scalar(QStringLiteral("计算.ok")).value(0).toBool());
+}

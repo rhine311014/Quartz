@@ -50,6 +50,10 @@ public:
     // QSettings 键里的「/」会变成注册表子键，用户名里带什么字符不可控
     static QStringList weakPasswordLaterUsers();
     static void setWeakPasswordLaterUsers(const QStringList& lstUsers);
+    // 20260929 ZJH P6a：界面语言（ui/language，"zh" / "en"，缺省 "zh"）。**重启生效**（裁定 P6-b）：只在启动时读一次交给 i18n::install；
+    // 本对只管存取原值，认不出的值怎么回落在 i18n::normalized（同 startupMode 的口径）
+    static QString language();
+    static void setLanguage(const QString& strCode);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

@@ -30,7 +30,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnVersion = new QPushButton(this);
     m_pBtnVersion->setFlat(true);
     m_pBtnVersion->setCursor(Qt::PointingHandCursor);
-    m_pBtnVersion->setToolTip(QStringLiteral("关于 Quartz：版本、构建、Qt / HALCON、许可"));
+    m_pBtnVersion->setToolTip(tr("关于 Quartz：版本、构建、Qt / HALCON、许可"));
     connect(m_pBtnVersion, &QPushButton::clicked, this, &TopBar::aboutClicked);
     pLayout->addWidget(m_pBtnVersion, 0, Qt::AlignVCenter);
 
@@ -48,7 +48,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 它与旁边那个只读的方案名 chip 并存而不是取代它：chip 上挂着插件加载明细的 tooltip，
     // 而且方案库为空时（recipes 目录还没建）下拉是空的，chip 仍要说得出当前跑的是什么
     m_pRecipeCombo = new QComboBox(this);
-    m_pRecipeCombo->setToolTip(QStringLiteral("换型：选一份方案切过去"));
+    m_pRecipeCombo->setToolTip(tr("换型：选一份方案切过去"));
     // 20260914 ZJH 截图复核改的：缺省的 AdjustToContents 会让下拉宽到**最长的那一项**，方案库里有几个
     // bench_* 长名字，结果一个下拉吃掉顶栏三分之一，把右边的按钮挤出去。改成按"最少显示几个字"定宽、
     // 再加一道硬上限：下拉里选中项被截断没关系（展开时看得全，tooltip 也有），顶栏被挤乱才是真麻烦
@@ -75,8 +75,8 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 用户十有八九会在展开状态下右键、然后发现没反应。
     // 可见性挂在 setEditEntriesVisible 上（调机态才露出）：增删配方是不可逆的配置变更，
     // 生产态操作员误点删掉一份，那个型号就再也生产不了了
-    m_pBtnRecipeManage = new QPushButton(QStringLiteral("配方…"), this);
-    m_pBtnRecipeManage->setToolTip(QStringLiteral("配方管理：另存为新配方、重命名、删除"));
+    m_pBtnRecipeManage = new QPushButton(tr("配方…"), this);
+    m_pBtnRecipeManage->setToolTip(tr("配方管理：另存为新配方、重命名、删除"));
     m_pBtnRecipeManage->setVisible(false);   // 同下拉：没有方案库时不占地方，由 setRecipes + setEditEntriesVisible 决定
     connect(m_pBtnRecipeManage, &QPushButton::clicked, this, &TopBar::recipeManageClicked);
     pLayout->addWidget(m_pBtnRecipeManage, 0, Qt::AlignVCenter);
@@ -96,15 +96,15 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // **文案用「生产 / 调机」而不是「运行 / 设置」**，同样是截图复核改的：初版叫「设置」，与右边那个开
     // 系统设置对话框的按钮**撞名**，顶栏上同时出现两个「设置」。生产/调机是现场本来就在用的说法，
     // 没有歧义，也正好对上下面两句 tooltip 里的「生产态」「调机态」
-    m_pBtnRunMode = new QPushButton(QStringLiteral("生产"), this);
+    m_pBtnRunMode = new QPushButton(tr("生产"), this);
     m_pBtnRunMode->setCheckable(true);
     m_pBtnRunMode->setChecked(true);
-    m_pBtnRunMode->setToolTip(QStringLiteral("生产态：只看不改，所有改参入口都不出现"));
+    m_pBtnRunMode->setToolTip(tr("生产态：只看不改，所有改参入口都不出现"));
     pLayout->addWidget(m_pBtnRunMode, 0, Qt::AlignVCenter);
 
-    m_pBtnSetupMode = new QPushButton(QStringLiteral("调机"), this);
+    m_pBtnSetupMode = new QPushButton(tr("调机"), this);
     m_pBtnSetupMode->setCheckable(true);
-    m_pBtnSetupMode->setToolTip(QStringLiteral("调机态：左侧五步导航，可改方案与参数"));
+    m_pBtnSetupMode->setToolTip(tr("调机态：左侧五步导航，可改方案与参数"));
     pLayout->addWidget(m_pBtnSetupMode, 0, Qt::AlignVCenter);
 
     m_pAppModeGroup = new QButtonGroup(this);
@@ -154,7 +154,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH 「启动/停止」不是 checkable：按钮上写的是"按下去会发生什么"（同 S1-b 那版运行画面窗口类
     // updateRunButton 的既有设计——该方法已随 U1-a Task 4 的五区重组删除，职责整个搬进本类自己算，见下方
     // refreshRunChip），不是当前状态的开关外观；真实状态由旁边运行态 chip 回答，两者互补不重复
-    m_pBtnRun = new QPushButton(QStringLiteral("启动"), this);
+    m_pBtnRun = new QPushButton(tr("启动"), this);
     connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
 
@@ -177,12 +177,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     });
     pLayout->addWidget(m_pBtnViewMode, 0, Qt::AlignVCenter);
 
-    m_pBtnNextFrame = new QPushButton(QStringLiteral("下一帧"), this);
+    m_pBtnNextFrame = new QPushButton(tr("下一帧"), this);
     m_pBtnNextFrame->setVisible(false);   // 20260907 ZJH 简报硬指标：缺省隐藏，只有单帧态才有意义
     connect(m_pBtnNextFrame, &QPushButton::clicked, this, &TopBar::nextFrameClicked);
     pLayout->addWidget(m_pBtnNextFrame, 0, Qt::AlignVCenter);
 
-    m_pBtnEditFlow = new QPushButton(QStringLiteral("编辑流程"), this);
+    m_pBtnEditFlow = new QPushButton(tr("编辑流程"), this);
     connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);
     pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);
 
@@ -194,18 +194,23 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260914 ZJH 用户 09-14 要求：加「界面」入口，让现场自己定制画面。摆在编辑类按钮这一组里，
     // 因而与「编辑流程」「模板设置」一样只在调机态出现（setEditEntriesVisible 一并管）——
     // 改界面是调机行为，生产态误触会把操作员正看着的画面拆掉
-    m_pBtnUiEdit = new QPushButton(QStringLiteral("界面"), this);
-    m_pBtnUiEdit->setToolTip(QStringLiteral("界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局"));
+    m_pBtnUiEdit = new QPushButton(tr("界面"), this);
+    m_pBtnUiEdit->setToolTip(tr("界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局"));
     connect(m_pBtnUiEdit, &QPushButton::clicked, this, &TopBar::uiEditClicked);
     pLayout->addWidget(m_pBtnUiEdit, 0, Qt::AlignVCenter);
     // 20260915 ZJH M5-T2：「标定」——为当前工位开标定向导（比例 / 九点 / 标定板）。摆在「界面」与「模板设置」之间：
     // 三者都是调机时"从看跳到改"的入口
-    m_pBtnCalib = new QPushButton(QStringLiteral("标定"), this);
-    m_pBtnCalib->setToolTip(QStringLiteral("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));
+    m_pBtnCalib = new QPushButton(tr("标定"), this);
+    m_pBtnCalib->setToolTip(tr("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));
     connect(m_pBtnCalib, &QPushButton::clicked, this, &TopBar::calibClicked);
     pLayout->addWidget(m_pBtnCalib, 0, Qt::AlignVCenter);
+    // 20260929 ZJH M9 C4b：「设备」——看实时画面、调曝光增益与图幅、定每个工位用哪台相机怎么触发。同属调机入口，摆在「标定」之后
+    m_pBtnDevice = new QPushButton(tr("设备"), this);
+    m_pBtnDevice->setToolTip(tr("相机：实时画面、曝光 / 增益 / 图幅；工位：每个工位用哪台相机、怎么触发"));
+    connect(m_pBtnDevice, &QPushButton::clicked, this, &TopBar::deviceClicked);
+    pLayout->addWidget(m_pBtnDevice, 0, Qt::AlignVCenter);
 
-    m_pBtnNodeSetup = new QPushButton(QStringLiteral("模板设置"), this);
+    m_pBtnNodeSetup = new QPushButton(tr("模板设置"), this);
     m_pBtnNodeSetup->setEnabled(false);
     connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);
     pLayout->addWidget(m_pBtnNodeSetup, 0, Qt::AlignVCenter);
@@ -217,15 +222,15 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 运行工位），与左边新加的应用态开关撞名。改叫「系统设置」——它本来就该叫这个，自己的 tooltip 第一句
     // 写的就是「系统设置：」
     // 20260915 ZJH M8-T1：当前用户 + 登录/注销。摆在系统设置左边：都是"与画面无关的全局态"
-    m_pUserChip = new QLabel(QStringLiteral("操作员"), this);
-    m_pUserChip->setToolTip(QStringLiteral("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
+    m_pUserChip = new QLabel(tr("操作员"), this);
+    m_pUserChip->setToolTip(tr("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
     pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);
-    m_pBtnLogin = new QPushButton(QStringLiteral("登录"), this);
+    m_pBtnLogin = new QPushButton(tr("登录"), this);
     connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);
     pLayout->addWidget(m_pBtnLogin, 0, Qt::AlignVCenter);
-    m_pBtnSettings = new QPushButton(QStringLiteral("系统设置"), this);
+    m_pBtnSettings = new QPushButton(tr("系统设置"), this);
     // 20260927 ZJH ① 产品评审：原提示「启动后是否自动运行工位」早就只是其中一项，存储与存图、用户、日志、诊断包都在里面
-    m_pBtnSettings->setToolTip(QStringLiteral("系统设置：自动运行、存储与存图（记录库 / 存图条件 / 磁盘清理 / 导出）、用户、日志与诊断包"));
+    m_pBtnSettings->setToolTip(tr("系统设置：自动运行、存储与存图（记录库 / 存图条件 / 磁盘清理 / 导出）、用户、日志与诊断包"));
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
     pLayout->addWidget(m_pBtnSettings, 0, Qt::AlignVCenter);
     m_pBtnTheme = new QPushButton(this);
@@ -233,8 +238,8 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pBtnTheme, 0, Qt::AlignVCenter);
     // 20260916 ZJH 用户要求：主窗口无标题栏、全屏，系统的关闭按钮没了，退出入口放顶栏最右。RunWindow 收到后先问一句再 close()，
     // 关窗自动存等收尾照旧走 closeEvent
-    m_pBtnExit = new QPushButton(QStringLiteral("退出"), this);
-    m_pBtnExit->setToolTip(QStringLiteral("退出 Quartz（会先确认；方案改动按关窗规则自动保存）"));
+    m_pBtnExit = new QPushButton(tr("退出"), this);
+    m_pBtnExit->setToolTip(tr("退出 Quartz（会先确认；方案改动按关窗规则自动保存）"));
     connect(m_pBtnExit, &QPushButton::clicked, this, &TopBar::exitClicked);
     pLayout->addWidget(m_pBtnExit, 0, Qt::AlignVCenter);
 
@@ -263,7 +268,7 @@ void TopBar::setVersionText(const QString& strText) {
 
 void TopBar::setUser(const QString& strName, const QString& strRole, bool bLoggedIn) {
     m_pUserChip->setText(bLoggedIn ? QStringLiteral("%1 · %2").arg(strRole, strName) : strRole);
-    m_pBtnLogin->setText(bLoggedIn ? QStringLiteral("注销") : QStringLiteral("登录"));
+    m_pBtnLogin->setText(bLoggedIn ? tr("注销") : tr("登录"));
 }
 
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
@@ -324,11 +329,11 @@ void TopBar::setViewMode(StepGate::Mode mode) {
 
 QString TopBar::viewModeLabel(StepGate::Mode mode) {
     switch (mode) {
-    case StepGate::Mode::Live:    return QStringLiteral("实时");
-    case StepGate::Mode::Step:    return QStringLiteral("单帧");
-    case StepGate::Mode::Preview: return QStringLiteral("预览");
+    case StepGate::Mode::Live:    return tr("实时");
+    case StepGate::Mode::Step:    return tr("单帧");
+    case StepGate::Mode::Preview: return tr("预览");
     }
-    return QStringLiteral("实时");   // 20260914 ZJH 堵 /W4 C4715，不用 default（新增枚举值仍要报警告）
+    return tr("实时");   // 20260914 ZJH 堵 /W4 C4715，不用 default（新增枚举值仍要报警告）
 }
 
 QString TopBar::viewModeHint(StepGate::Mode mode) {
@@ -336,11 +341,11 @@ QString TopBar::viewModeHint(StepGate::Mode mode) {
     // 相机被从检测链上抢走、产线不出结果——那是会停产的动作，不能只写"自由出图"就完了
     switch (mode) {
     case StepGate::Mode::Live:
-        return QStringLiteral("实时：每检测一次就刷新画面\n点一下 → 单帧（停在当前这一帧）");
+        return tr("实时：每检测一次就刷新画面\n点一下 → 单帧（停在当前这一帧）");
     case StepGate::Mode::Step:
-        return QStringLiteral("单帧：停在当前这一帧，按「下一帧」前进一条\n点一下 → 预览（相机自由出图，期间不检测）");
+        return tr("单帧：停在当前这一帧，按「下一帧」前进一条\n点一下 → 预览（相机自由出图，期间不检测）");
     case StepGate::Mode::Preview:
-        return QStringLiteral("预览：相机脱离触发自由出图，期间不做检测、产线不出结果\n点一下 → 回到实时");
+        return tr("预览：相机脱离触发自由出图，期间不做检测、产线不出结果\n点一下 → 回到实时");
     }
     return QString();
 }
@@ -378,11 +383,11 @@ void TopBar::refreshRunChip() {
     const ThemeTokens& t = Theme::instance().tokens();
     const QColor colorDot = m_bRunning ? t.colorOkText : t.colorTextDim;
     const QString strDot = m_bRunning ? QStringLiteral("●") : QStringLiteral("○");
-    const QString strLabel = m_bRunning ? QStringLiteral("运行中") : QStringLiteral("已停止");
+    const QString strLabel = m_bRunning ? tr("运行中") : tr("已停止");
     m_pRunChip->setText(QStringLiteral("<span style='color:%1;'>%2</span> %3").arg(colorDot.name(), strDot, strLabel));
     // 20260907 ZJH 缺陷预防（沿用 S1-b 那版运行画面窗口类 updateRunButton 的既有设计教训）：按钮文字写"按下去会发生什么"，
     // 运行中就该显示「停止」；与运行态 chip 同一个 m_bRunning 驱动，不会出现按钮说停止、chip 说已停止的自相矛盾
-    m_pBtnRun->setText(m_bRunning ? QStringLiteral("停止") : QStringLiteral("启动"));
+    m_pBtnRun->setText(m_bRunning ? tr("停止") : tr("启动"));
 }
 
 void TopBar::refreshCameraChip() {
@@ -391,7 +396,7 @@ void TopBar::refreshCameraChip() {
     // 在顶栏上就是一段看不出宽度的空白，评审截图里「运行中」chip 旁边那个说不清是什么的空位就是它，容易让人
     // 以为这颗 chip 没画出来/漏了一块内容。给个「相机 —」占位（与 StatusFooter/VerdictBlock 件号 0 显示
     // 「件号 —」同一套"未知用破折号"的约定），至少能看出这是一颗相机链路 chip，只是还没收到过任何相机事件
-    m_pCameraChip->setChipText(m_strCameraText.isEmpty() ? QStringLiteral("相机 —") : m_strCameraText);
+    m_pCameraChip->setChipText(m_strCameraText.isEmpty() ? tr("相机 —") : m_strCameraText);
     if (m_bCameraOk) {
         // 20260907 ZJH 清空本地样式表：回退到 QSS #chip 的默认次文字色，不能让上一次"不 ok"时设的红字残留下来
         m_pCameraChip->setStyleSheet(QString());
@@ -427,7 +432,7 @@ void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
     // 插件加载明细那条 tooltip 一并挂到下拉上，免得收起 chip 之后那条信息就没处看了
     m_pSolutionChip->setVisible(lstLabels.isEmpty());
     if (!lstLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {
-        m_pRecipeCombo->setToolTip(QStringLiteral("换型：选一份方案切过去\n%1").arg(m_pSolutionChip->toolTip()));
+        m_pRecipeCombo->setToolTip(tr("换型：选一份方案切过去\n%1").arg(m_pSolutionChip->toolTip()));
     }
 }
 
@@ -457,6 +462,7 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnNodeSetup->setVisible(bVisible);
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
+    m_pBtnDevice->setVisible(bVisible);   // 20260929 ZJH M9 C4b：设备同理（改相机参数是调机行为）
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;

@@ -11,6 +11,7 @@
 
 #include <QSet>
 #include <QStringList>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -40,8 +41,8 @@ inline QStringList newlyDisabled(const QStringList& lstBefore, const QStringList
 // 例：{"A","B","C","D"}, 2 → "A、B 等 4 个"；不超过 nShow 个就全念："A、B"
 inline QStringList::size_type briefNamesCap() { return 2; }
 inline QString briefNames(const QStringList& lst, QStringList::size_type nShow = briefNamesCap()) {
-    if (lst.size() <= nShow) return lst.join(QStringLiteral("、"));   // 不多：全念
-    return QStringLiteral("%1 等 %2 个").arg(lst.mid(0, nShow).join(QStringLiteral("、"))).arg(lst.size());
+    if (lst.size() <= nShow) return lst.join(QCoreApplication::translate("quartz::ui::DisabledNodes", "、"));   // 不多：全念
+    return QCoreApplication::translate("quartz::ui::DisabledNodes", "%1 等 %2 个").arg(lst.mid(0, nShow).join(QCoreApplication::translate("quartz::ui::DisabledNodes", "、"))).arg(lst.size());
 }
 
 }   // namespace quartz::ui

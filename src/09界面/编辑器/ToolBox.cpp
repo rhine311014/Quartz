@@ -57,7 +57,7 @@ ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     pLayout->setSpacing(4);
 
     m_pSearch = new QLineEdit(this);
-    m_pSearch->setPlaceholderText(QStringLiteral("搜索工具…"));
+    m_pSearch->setPlaceholderText(tr("搜索工具…"));
     pLayout->addWidget(m_pSearch);
     connect(m_pSearch, &QLineEdit::textChanged, this, &ToolBox::applyFilter);
 

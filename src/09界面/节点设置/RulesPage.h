@@ -1,0 +1,92 @@
+#pragma once
+// 20260929 ZJH P5e-3（设计 docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md §1 P5e、裁定 P5-p / P5-q / P5-s）：
+// 节点设置窗口的「规则」页——计算节点的规则表编辑器。只计算节点显示。
+//   表格：名称 / 表达式 / 下限 / 上限 / 级别 / 单位 / 试算值 / 试算判定；表下一行表达式编辑框 +「插入字段…」（光标处插 {节点.字段}）
+//   逐行检查与计算节点同一份解析（CalcRulesTable::checkRows）：有毛病的格标红、消息行说是哪一条哪一栏，表达式语法错把光标放到出错处
+//   整张表写对了才写回（裁定 P5-p：节点设置窗口是热更新进运行中方案的，写一半的表达式写回去产线这一件就是配置错 NG）
+//   写回后窗口自动运行到此（只跑本节点、上游用上一轮结果）= 试算，结果回来窗口喂 setTrial（裁定 P5-q）
+//   原文整段写坏 / 表格装不下的原文：只给原文编辑（裁定 P5-s）；「原文…」也可以随时切过去手改
+// 分层：写回、选字段、试算的数据都经注入（同判定页 / 输出页的做法），本类不认识 Solution
+#include "CalcRulesTable.h"
+
+#include <QHash>
+#include <QString>
+#include <QVariantList>
+#include <QVector>
+#include <QWidget>
+#include <functional>
+
+class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QPushButton;
+class QStackedWidget;
+class QTableWidget;
+
+namespace quartz::ui {
+
+class RulesPage : public QWidget {
+    Q_OBJECT
+public:
+    // 20260929 ZJH 把规则原文写回方案（setParam("rules")）。返回成不成，失败原因写进 pErr
+    using SaveFn = std::function<bool(const QString& strJson, QString* pErr)>;
+    // 20260929 ZJH 弹选字段窗：返回真 = 选了，*pstrNode / *pstrField 是选中的节点与字段（窗口给候选：计算规则要的数 / 文字 / 真假或它们的列表）
+    using PickFn = std::function<bool(QWidget* pParent, QString* pstrNode, QString* pstrField)>;
+
+    explicit RulesPage(QWidget* pParent = nullptr);
+
+    void setSaveFn(SaveFn fn) { m_fnSave = std::move(fn); }
+    void setPickFn(PickFn fn) { m_fnPick = std::move(fn); }
+    // 20260929 ZJH 换节点 / 方案里的规则被别处改了：窗口喂原文。没写回的改动作废（以方案为准）
+    void setRules(const QString& strNode, const QString& strJson);
+    // 20260929 ZJH 本地运行完：窗口喂这一轮的标量表（试算栏读本节点的检查项）；表格有没写回的改动时试算栏写「—」（那一轮跑的不是这张表）
+    void setTrial(const QHash<QString, QVariantList>& mapScalars);
+    // 20260929 ZJH 当前在编辑的原文（用例 / 冒烟驱动看）：表格模式下是表格转出来的，原文模式下是原文框里的
+    QString currentJson() const;
+    bool isRawMode() const;       // 20260929 ZJH 是不是在原文编辑
+    bool hasPending() const { return m_bDirty; }   // 20260929 ZJH 有没写回的改动（有毛病没写进去）
+
+signals:
+    // 20260929 ZJH 写回成功：窗口据此自动运行到此（试算），并发 paramCommitted 让编辑器 / 运行画面刷新
+    void rulesCommitted(const QString& strJson);
+
+private:
+    void rebuildTable();                        // 按 m_vecRows 重摆表格（灌表时挡住 itemChanged）
+    void readRowFromTable(int nRow);            // 表格里改了一格：读回 m_vecRows[nRow]
+    void checkAndCommit();                      // 逐行检查、标红；全对就写回
+    void paintChecks(const QVector<RowCheck>& vecChecks);   // 有毛病的格标红、消息行说第一处
+    void paintTrial();                          // 试算栏两格
+    void syncExprEditor();                      // 选中行变了：表达式编辑框跟着
+    void paintExprEditor();                     // 选中行的表达式有毛病时编辑框描红边（选中高亮会盖住那一格的红底）
+    void onAdd();
+    void onRemove();
+    void onMove(int nDelta);
+    void onInsertField();
+    void onToggleRaw();
+    void onRawCommit();                         // 原文框「写回」：原文要拆得开才写（写不进去的原文不写回，同 P5-p）
+    void setMessage(const QString& strText, bool bError);
+
+    QStackedWidget* m_pStack = nullptr;         // 表格页 / 原文页
+    QTableWidget*   m_pTable = nullptr;
+    QLineEdit*      m_pExprEdit = nullptr;      // 选中行的表达式（光标位置给「插入字段…」用）
+    QPushButton*    m_pBtnAdd = nullptr;
+    QPushButton*    m_pBtnRemove = nullptr;
+    QPushButton*    m_pBtnUp = nullptr;
+    QPushButton*    m_pBtnDown = nullptr;
+    QPushButton*    m_pBtnPick = nullptr;
+    QPushButton*    m_pBtnRaw = nullptr;
+    QPlainTextEdit* m_pRawEdit = nullptr;       // 原文编辑
+    QPushButton*    m_pBtnRawSave = nullptr;
+    QLabel*         m_pMessage = nullptr;       // 消息行：第一处毛病 / 已写回 / 原文坏在哪
+
+    QString          m_strNode;                 // 这一页编辑的计算节点（试算栏按它取检查项）
+    QVector<RuleRow> m_vecRows;                 // 表格的数据
+    QVector<RowCheck> m_vecLastChecks;          // 最近一次检查的结果（换选中行时给表达式编辑框描边用）
+    QHash<QString, QVariantList> m_mapTrial;    // 上一轮的标量表
+    SaveFn           m_fnSave;
+    PickFn           m_fnPick;
+    bool             m_bLoading = false;        // 灌表时挡住 itemChanged，免得灌一半就写回
+    bool             m_bDirty = false;          // 有没写回的改动
+};
+
+}

@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -56,11 +57,11 @@ QVector<TemplateItem> parseTemplates(const QString& strJson, QString* pErr) {
     if (err.error != QJsonParseError::NoError) {
         // 20260920 ZJH 把 Qt 的错误位置一起报出来：现场要是真手敲坏了一串 JSON，
         // 「第 47 个字符附近」比「JSON 格式错误」有用得多
-        if (pErr) *pErr = QStringLiteral("模板列表不是合法的 JSON（%1，位置 %2）").arg(err.errorString()).arg(err.offset);
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateList", "模板列表不是合法的 JSON（%1，位置 %2）").arg(err.errorString()).arg(err.offset);
         return vec;
     }
     if (!doc.isArray()) {
-        if (pErr) *pErr = QStringLiteral("模板列表必须是一个 JSON 数组（形如 [{...},{...}]）");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateList", "模板列表必须是一个 JSON 数组（形如 [{...},{...}]）");
         return vec;
     }
     const QJsonArray arr = doc.array();
@@ -131,24 +132,24 @@ bool validateList(const QVector<TemplateItem>& vecItems, QString* pErr) {
     QSet<QString> setStems;
     for (const TemplateItem& it : vecItems) {
         if (it.strName.trimmed().isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("有一份模板没有名字：名字是查找结果里区分"
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateList", "有一份模板没有名字：名字是查找结果里区分"
                                              "「这个实例是哪个模板匹到的」的唯一凭据，不能留空");
             return false;
         }
         if (isReservedName(it.strName)) {
-            if (pErr) *pErr = QStringLiteral("模板名「%1」是 HALCON 的保留词（all / best 用来选择匹配结果），"
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateList", "模板名「%1」是 HALCON 的保留词（all / best 用来选择匹配结果），"
                                              "请换一个名字").arg(it.strName);
             return false;
         }
         if (setNames.contains(it.strName)) {
-            if (pErr) *pErr = QStringLiteral("模板名「%1」重复了：一起查找的几份模板，名字必须两两不同"
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateList", "模板名「%1」重复了：一起查找的几份模板，名字必须两两不同"
                                              "（否则 HALCON 会当场报错）").arg(it.strName);
             return false;
         }
         setNames.insert(it.strName);
         const QString strStem = assetStemOfRef(it.strRefImage);
         if (!strStem.isEmpty() && setStems.contains(strStem)) {
-            if (pErr) *pErr = QStringLiteral("模板「%1」与前面某一份用了同一张参考图（%2）："
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateList", "模板「%1」与前面某一份用了同一张参考图（%2）："
                                              "两者的模型/轮廓/摘要三份资产会互相覆盖，请各自用一张单独的参考图")
                                   .arg(it.strName, it.strRefImage);
             return false;
@@ -215,11 +216,11 @@ QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const T
         // 原本是单模板：先把现有这一份收进来（理由见头文件）
         TemplateItem cur = flat;
         cur.bOn = true;
-        if (cur.strName.isEmpty()) cur.strName = QStringLiteral("模板");
+        if (cur.strName.isEmpty()) cur.strName = QCoreApplication::translate("quartz::ui::TemplateList", "模板");
         vec.push_back(cur);
     }
     TemplateItem add;
-    add.strName = uniqueName(vec, QStringLiteral("模板"));
+    add.strName = uniqueName(vec, QCoreApplication::translate("quartz::ui::TemplateList", "模板"));
     add.bOn = true;
     add.roiModel = roiDefault;   // strRefImage 刻意留空
     vec.push_back(add);

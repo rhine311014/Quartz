@@ -20,6 +20,7 @@
 #include <QKeySequence>
 #include <QString>
 #include <QVector>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui::keys {
 
@@ -62,7 +63,7 @@ inline QString menuText(const QString& strAction, const QKeySequence& key) {
 
 // 20260925 ZJH 按钮悬停提示：「原提示（F5）」
 inline QString tipText(const QString& strTip, const QKeySequence& key) {
-    return QStringLiteral("%1（%2）").arg(strTip, keyText(key));
+    return QCoreApplication::translate("quartz::ui::EditorKeys", "%1（%2）").arg(strTip, keyText(key));
 }
 
 // 20260925 ZJH 生效范围。**同一范围内不许撞键**；Editor 与 RunScreen 同在主窗口里，也要合起来查
@@ -77,22 +78,22 @@ struct Binding {
 // 20260925 ZJH 全部登记。新加快捷键**必须**加在这里——用例靠它查撞键
 inline QVector<Binding> allBindings() {
     return {
-        {Scope::Editor, QStringLiteral("重命名"), rename()},
-        {Scope::Editor, QStringLiteral("运行到此"), runTo()},
-        {Scope::Editor, QStringLiteral("只运行本节点"), runOnly()},
-        {Scope::Editor, QStringLiteral("删除"), remove()},
-        {Scope::Editor, QStringLiteral("复制节点"), copyNodes()},
-        {Scope::Editor, QStringLiteral("粘贴节点"), pasteNodes()},
-        {Scope::Editor, QStringLiteral("撤销"), undo()},
-        {Scope::Editor, QStringLiteral("重做"), redo()},
-        {Scope::Editor, QStringLiteral("重做（另一键）"), redoAlt()},
-        {Scope::Editor, QStringLiteral("全选"), selectAll()},
-        {Scope::Editor, QStringLiteral("试跑一帧"), trialRun()},
-        {Scope::Editor, QStringLiteral("保存"), save()},
-        {Scope::NodeSetup, QStringLiteral("试跑"), setupRunAll()},
-        {Scope::NodeSetup, QStringLiteral("运行到此"), setupRunTo()},
-        {Scope::RunScreen, QStringLiteral("下一帧"), nextFrame()},
-        {Scope::RunScreen, QStringLiteral("下一帧（另一键）"), nextFrameAlt()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "重命名"), rename()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "运行到此"), runTo()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "只运行本节点"), runOnly()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "删除"), remove()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "复制节点"), copyNodes()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "粘贴节点"), pasteNodes()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "撤销"), undo()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "重做"), redo()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "重做（另一键）"), redoAlt()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "全选"), selectAll()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "试跑一帧"), trialRun()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "保存"), save()},
+        {Scope::NodeSetup, QCoreApplication::translate("quartz::ui::EditorKeys", "试跑"), setupRunAll()},
+        {Scope::NodeSetup, QCoreApplication::translate("quartz::ui::EditorKeys", "运行到此"), setupRunTo()},
+        {Scope::RunScreen, QCoreApplication::translate("quartz::ui::EditorKeys", "下一帧"), nextFrame()},
+        {Scope::RunScreen, QCoreApplication::translate("quartz::ui::EditorKeys", "下一帧（另一键）"), nextFrameAlt()},
     };
 }
 

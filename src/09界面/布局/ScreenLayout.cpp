@@ -3,6 +3,7 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -31,16 +32,16 @@ bool PanelPlacement::overlaps(const PanelPlacement& o) const {
 }
 
 QString panelTitle(const QString& strId) {
-    if (strId == QLatin1String(PanelId::kImage))   return QStringLiteral("工位画面");
-    if (strId == QLatin1String(PanelId::kVerdict)) return QStringLiteral("判定块");
-    if (strId == QLatin1String(PanelId::kChecks))  return QStringLiteral("检查项");
-    if (strId == QLatin1String(PanelId::kStats))   return QStringLiteral("统计");
-    if (strId == QLatin1String(PanelId::kSpc))     return QStringLiteral("SPC 图");
-    if (strId == QLatin1String(PanelId::kProps))   return QStringLiteral("参数");
-    if (strId == QLatin1String(PanelId::kRail))    return QStringLiteral("工位节点栏");
-    if (strId == QLatin1String(PanelId::kAlarm))   return QStringLiteral("报警");
-    if (strId == QLatin1String(PanelId::kLog))     return QStringLiteral("日志");
-    if (strId == QLatin1String(PanelId::kHistory)) return QStringLiteral("历史");
+    if (strId == QLatin1String(PanelId::kImage))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "工位画面");
+    if (strId == QLatin1String(PanelId::kVerdict)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "判定块");
+    if (strId == QLatin1String(PanelId::kChecks))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "检查项");
+    if (strId == QLatin1String(PanelId::kStats))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "统计");
+    if (strId == QLatin1String(PanelId::kSpc))     return QCoreApplication::translate("quartz::ui::ScreenLayout", "SPC 图");
+    if (strId == QLatin1String(PanelId::kProps))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "参数");
+    if (strId == QLatin1String(PanelId::kRail))    return QCoreApplication::translate("quartz::ui::ScreenLayout", "工位节点栏");
+    if (strId == QLatin1String(PanelId::kAlarm))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "报警");
+    if (strId == QLatin1String(PanelId::kLog))     return QCoreApplication::translate("quartz::ui::ScreenLayout", "日志");
+    if (strId == QLatin1String(PanelId::kHistory)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "历史");
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
@@ -56,10 +57,10 @@ bool isInstanceId(const QString& strId) {
 }
 
 QString kindTitle(const QString& strKind) {
-    if (strKind == QLatin1String(PanelId::kNumeric))   return QStringLiteral("数值");
-    if (strKind == QLatin1String(PanelId::kIndicator)) return QStringLiteral("指示灯");
-    if (strKind == QLatin1String(PanelId::kButton))    return QStringLiteral("按钮");
-    if (strKind == QLatin1String(PanelId::kView))      return QStringLiteral("单工位画面");
+    if (strKind == QLatin1String(PanelId::kNumeric))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "数值");
+    if (strKind == QLatin1String(PanelId::kIndicator)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "指示灯");
+    if (strKind == QLatin1String(PanelId::kButton))    return QCoreApplication::translate("quartz::ui::ScreenLayout", "按钮");
+    if (strKind == QLatin1String(PanelId::kView))      return QCoreApplication::translate("quartz::ui::ScreenLayout", "单工位画面");
     return panelTitle(strKind);
 }
 
@@ -140,12 +141,12 @@ const PanelPlacement* ScreenLayout::find(const QString& strId) const {
 bool ScreenLayout::canPlace(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot) const {
     // ① 尺寸：至少一格。零/负尺寸的面板会**消失**，而用户不知道它去哪了
     if (nColSpan < 1 || nRowSpan < 1) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("面板至少要占 1 × 1 格");
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "面板至少要占 1 × 1 格");
         return false;
     }
     // ② 越界：拖出屏幕的那部分永远看不到
     if (nCol < 0 || nRow < 0 || nCol + nColSpan > kLayoutCols || nRow + nRowSpan > kLayoutRows) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("超出屏幕范围（%1 × %2 格）").arg(kLayoutCols).arg(kLayoutRows);
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "超出屏幕范围（%1 × %2 格）").arg(kLayoutCols).arg(kLayoutRows);
         return false;
     }
     // ③ 与别的**可见**面板重叠：被压住的那块只露一角，现场会报"软件显示不全"而不会想到是自己拖的
@@ -154,7 +155,7 @@ bool ScreenLayout::canPlace(const QString& strId, int nCol, int nRow, int nColSp
         if (p.strId == strId) continue;   // ④ 与自己不算（拖动中的那块要先从占用图里摘掉）
         if (!p.bVisible) continue;        // 隐藏的不上屏，不占地方
         if (probe.overlaps(p)) {
-            if (pWhyNot) *pWhyNot = QStringLiteral("与「%1」重叠了").arg(panelTitleOf(p));
+            if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "与「%1」重叠了").arg(panelTitleOf(p));
             return false;
         }
     }
@@ -164,7 +165,7 @@ bool ScreenLayout::canPlace(const QString& strId, int nCol, int nRow, int nColSp
 bool ScreenLayout::place(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot) {
     PanelPlacement* pPanel = find(strId);
     if (!pPanel) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这块面板").arg(strId);
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "没有「%1」这块面板").arg(strId);
         return false;
     }
     if (!canPlace(strId, nCol, nRow, nColSpan, nRowSpan, pWhyNot)) return false;
@@ -222,7 +223,7 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
     ScreenLayout layout;
     const QJsonArray arr = obj.value(QStringLiteral("panels")).toArray();
     if (arr.isEmpty()) {
-        if (pErr) *pErr = QStringLiteral("布局里一块面板都没有");
+        if (pErr) *pErr = QStringLiteral("布局里一块面板都没有");   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return defaultLayout();
     }
     // 20260914 ZJH 网格尺寸对不上就整份拒绝。按 12 列写的格号拿到 24 列的屏上去用，位置全是错的，
@@ -230,7 +231,7 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
     const int nCols = obj.value(QStringLiteral("cols")).toInt(kLayoutCols);
     const int nRows = obj.value(QStringLiteral("rows")).toInt(kLayoutRows);
     if (nCols != kLayoutCols || nRows != kLayoutRows) {
-        if (pErr) *pErr = QStringLiteral("布局网格是 %1×%2，本版用的是 %3×%4，已回落到出厂布局")
+        if (pErr) *pErr = QStringLiteral("布局网格是 %1×%2，本版用的是 %3×%4，已回落到出厂布局")   // 20260930 ZJH P6e：只进日志（i18n: skip）
                               .arg(nCols).arg(nRows).arg(kLayoutCols).arg(kLayoutRows);
         return defaultLayout();
     }
@@ -265,7 +266,7 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
         // 20260914 ZJH **坏布局不许上屏**：整份拒绝、回落出厂布局，而不是"能读几条算几条"。
         // 半份布局比出厂布局更难让人看懂发生了什么——屏幕上少了两块，用户既不知道少了什么，
         // 也不知道该去哪把它找回来
-        if (pErr) *pErr = QStringLiteral("布局不合法（%1），已回落到出厂布局").arg(strErr);
+        if (pErr) *pErr = QStringLiteral("布局不合法（%1），已回落到出厂布局").arg(strErr);   // 20260930 ZJH P6e：只进日志（i18n: skip）
         return defaultLayout();
     }
     return layout;
@@ -274,7 +275,7 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
 bool ScreenLayout::showAnywhere(const QString& strId, QString* pWhyNot, bool* pMoved) {
     PanelPlacement* pPanel = find(strId);
     if (!pPanel) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这块面板").arg(strId);
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "没有「%1」这块面板").arg(strId);
         return false;
     }
     if (pMoved) *pMoved = false;
@@ -299,13 +300,13 @@ bool ScreenLayout::showAnywhere(const QString& strId, QString* pWhyNot, bool* pM
         else if (nRowSpan > 1) --nRowSpan;
         else break;
     }
-    if (pWhyNot) *pWhyNot = QStringLiteral("屏幕上一格空地都没有了，先把别的面板缩小或隐藏");
+    if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "屏幕上一格空地都没有了，先把别的面板缩小或隐藏");
     return false;
 }
 
 QString ScreenLayout::addPanel(const QString& strKind, const QVariantMap& config, int nColSpan, int nRowSpan, QString* pWhyNot) {
     if (!instanceKinds().contains(strKind)) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这种控件").arg(strKind);
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "没有「%1」这种控件").arg(strKind);
         return QString();
     }
     // 20260915 ZJH 序号取现有同种类实例的最大值 + 1，删掉中间一个也不复用它的号——布局文件里的 id 一旦出现过就不再指别的东西
@@ -333,7 +334,7 @@ QString ScreenLayout::addPanel(const QString& strKind, const QVariantMap& config
 
 bool ScreenLayout::removePanel(const QString& strId, QString* pWhyNot) {
     if (!isInstanceId(strId)) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("「%1」是内建面板，只能隐藏不能删").arg(panelTitle(strId));
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "「%1」是内建面板，只能隐藏不能删").arg(panelTitle(strId));
         return false;
     }
     for (int i = 0; i < m_vecPanels.size(); ++i) {
@@ -341,7 +342,7 @@ bool ScreenLayout::removePanel(const QString& strId, QString* pWhyNot) {
         m_vecPanels.removeAt(i);
         return true;
     }
-    if (pWhyNot) *pWhyNot = QStringLiteral("没有「%1」这块面板").arg(strId);
+    if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::ScreenLayout", "没有「%1」这块面板").arg(strId);
     return false;
 }
 
@@ -356,18 +357,18 @@ bool ScreenLayout::validate(QString* pErr) const {
     for (int i = 0; i < m_vecPanels.size(); ++i) {
         const PanelPlacement& p = m_vecPanels[i];
         if (p.nColSpan < 1 || p.nRowSpan < 1) {
-            if (pErr) *pErr = QStringLiteral("「%1」尺寸为零").arg(panelTitleOf(p));
+            if (pErr) *pErr = QStringLiteral("「%1」尺寸为零").arg(panelTitleOf(p));   // 20260930 ZJH P6e：只进日志（i18n: skip）
             return false;
         }
         if (p.nCol < 0 || p.nRow < 0 || p.nCol + p.nColSpan > kLayoutCols || p.nRow + p.nRowSpan > kLayoutRows) {
-            if (pErr) *pErr = QStringLiteral("「%1」超出屏幕范围").arg(panelTitleOf(p));
+            if (pErr) *pErr = QStringLiteral("「%1」超出屏幕范围").arg(panelTitleOf(p));   // 20260930 ZJH P6e：只进日志（i18n: skip）
             return false;
         }
         if (!p.bVisible) continue;   // 隐藏的不上屏，不参与重叠
         for (int j = i + 1; j < m_vecPanels.size(); ++j) {
             if (!m_vecPanels[j].bVisible) continue;
             if (p.overlaps(m_vecPanels[j])) {
-                if (pErr) *pErr = QStringLiteral("「%1」与「%2」重叠")
+                if (pErr) *pErr = QStringLiteral("「%1」与「%2」重叠")   // 20260930 ZJH P6e：只进日志（i18n: skip）
                                       .arg(panelTitle(p.strId), panelTitle(m_vecPanels[j].strId));
                 return false;
             }

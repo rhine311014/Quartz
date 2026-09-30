@@ -1,8 +1,14 @@
 #include "CameraPluginHost.h"
 #include "CameraSpec.h"
+#include "Clock.h"              // 20260929 ZJH M9 C2：foundation::nowUs
+#include "FrameBuilder.h"       // 20260929 ZJH M9 C2：buildFrame
+#include "FrameQueue.h"         // 20260929 ZJH M9 C2：帧龄
 #include "PluginCamera.h"
+#include "SimCamera.h"            // 20260929 ZJH M9 C5：模拟相机不提供运行计数
 #include "Watchdog.h"           // 20260905 ZJH 终审修复波（I2）新用例：断言 Watchdog::instance().snapshot() 里有没有这台相机
 #include <algorithm>             // 20260905 ZJH std::any_of/std::find_if
+#include <cstring>               // 20260929 ZJH M9 C3：std::memset
+#include <string>                // 20260929 ZJH M9 C3：INFO 用 std::string（const char* 会打成地址）
 #include <doctest/doctest.h>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -10,11 +16,16 @@
 
 using namespace quartz::vision;
 
-static const QuartzCameraVTable* fakeVtable() {
+// 20260929 ZJH M9 C3：全文件共用一个宿主——同一目录只加载一次（宿主约束③），1.0 变体 Fake10 也从这里取
+static CameraPluginHost& camHost() {
     static CameraPluginHost s_host;
     static bool s_bLoaded = false;
     if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")); s_bLoaded = true; }
-    return s_host.vtableOf(QStringLiteral("Fake"));
+    return s_host;
+}
+
+static const QuartzCameraVTable* fakeVtable() {
+    return camHost().vtableOf(QStringLiteral("Fake"));
 }
 
 static CameraSpec fakeSpec(int nPoolBlocks = 4) {
@@ -166,4 +177,281 @@ TEST_CASE("触发模式下不登记看门狗，连续模式下登记且周期不
     const bool bStillThere = std::any_of(vecAfter.cbegin(), vecAfter.cend(),
         [](const quartz::foundation::Watchdog::WorkerStatus& s) { return s.strName == QStringLiteral("cam:Cam1"); });
     CHECK_FALSE(bStillThere);
+}
+
+// 20260929 ZJH M9 C2（裁定 M9-a，先红后绿）：插件相机帧的 nTsUs 必须是主机单调时钟（回调到达那一刻），相机自己的时间戳另进 nDeviceTsUs。
+// 原先 nTsUs 直接用插件交来的值——海康是 nHostTimeStamp×1000（厂商纪元），队列帧龄、500 ms 过期、长跑判据、端到端时延在真机上全都失准；
+// 假相机一直用单调时钟，用例照不出来。这里让假相机改用 1970 纪元打时间戳，模拟海康
+TEST_CASE("M9 C2 插件相机帧：nTsUs 是主机单调时钟、相机时间戳进 nDeviceTsUs；建帧进队列后帧龄正常") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("DeviceClock"), QStringLiteral("epoch"));   // 假相机用 1970 纪元打时间戳（像海康）
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    const qint64 nBefore = quartz::foundation::nowUs();
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    RawFrame raw;
+    QElapsedTimer timer; timer.start();
+    bool bGot = false;
+    while (timer.elapsed() < 3000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(5);
+    const qint64 nAfter = quartz::foundation::nowUs();
+    REQUIRE(bGot);
+    CHECK(raw.nTsUs >= nBefore);                         // 主机单调时钟：落在取流前后两次 nowUs 之间
+    CHECK(raw.nTsUs <= nAfter);
+    CHECK(raw.nDeviceTsUs > 1600000000000000LL);         // 相机时间戳原样留着（1970 纪元的微秒数，2020 年以后）
+    CHECK(cam.stats().nLastFrameUs >= nBefore);          // 掉线判据用的「最近一帧时刻」也是主机钟（S2-b I2 的口径，C2 起与帧同一个取值）
+    CHECK(cam.stats().nLastFrameUs <= quartz::foundation::nowUs());
+    // 建帧进队列：帧龄按 nTsUs 算，落在 [0, 1 s)；相机时间戳随帧带到 nDeviceTsUs
+    const quartz::abi::FramePtr pFrame = buildFrame(raw, cam.pool(), QStringLiteral("Cam1"), quartz::abi::TriggerSource::Continuous, &strErr, 0);
+    REQUIRE_MESSAGE(pFrame, strErr.toStdString());
+    CHECK(pFrame->nDeviceTsUs == raw.nDeviceTsUs);
+    std::unique_ptr<FrameQueue> pQueue = makeFrameQueue();
+    REQUIRE(pQueue->push(pFrame));
+    quartz::abi::FramePtr pOut;
+    REQUIRE(pQueue->pop(pOut, 100));                     // 没被当成过期清掉
+    CHECK(pQueue->stats().nExpired == 0u);
+    CHECK(pQueue->stats().nLastAgeUs >= 0);
+    CHECK(pQueue->stats().nLastAgeUs < 1000000);
+    pOut.reset();                                        // 帧先放，块随 HImage 归池
+    cam.stopGrab();
+    cam.close();
+}
+
+// ======================= 20260929 ZJH M9 C3：相机接口 1.1 与像素格式（先红后绿） =======================
+namespace {
+// 20260929 ZJH 手工造一帧：从池里借块、按格式填像素（不经插件，单验建帧的格式逻辑）。
+// Mono16 填 (行×宽+列) % 4096（12 位数据）；RGB 平面三个平面各填常数 10 / 20 / 30
+RawFrame rawOf(const std::shared_ptr<quartz::foundation::ByteBlockPool>& pPool, PixelFormat eFmt, int nW, int nH) {
+    RawFrame raw;
+    raw.pBlock = pPool->acquire();
+    REQUIRE(raw.pBlock != nullptr);
+    raw.nWidth = nW;
+    raw.nHeight = nH;
+    raw.ePixel = eFmt;
+    raw.nChannels = eFmt == PixelFormat::Rgb8Planar ? 3 : 1;
+    raw.nValidBits = eFmt == PixelFormat::Mono16 ? 12 : 8;
+    if (eFmt == PixelFormat::Mono16) {
+        auto* p16 = reinterpret_cast<quint16*>(raw.pBlock->pData);
+        for (int r = 0; r < nH; ++r)
+            for (int c = 0; c < nW; ++c) p16[r * nW + c] = static_cast<quint16>((r * nW + c) % 4096);
+    } else if (eFmt == PixelFormat::Rgb8Planar) {
+        const size_t nPlane = static_cast<size_t>(nW) * static_cast<size_t>(nH);
+        std::memset(raw.pBlock->pData, 10, nPlane);
+        std::memset(raw.pBlock->pData + nPlane, 20, nPlane);
+        std::memset(raw.pBlock->pData + 2 * nPlane, 30, nPlane);
+    }
+    return raw;
+}
+std::shared_ptr<quartz::foundation::ByteBlockPool> poolOf(size_t nBytes, int nBlocks) {
+    auto pPool = std::make_shared<quartz::foundation::ByteBlockPool>();
+    QString strErr;
+    REQUIRE_MESSAGE(pPool->init(nBytes, nBlocks, &strErr), strErr.toStdString());
+    BlockPoolRegistry::add(pPool);   // HALCON 的释放回调靠登记表反查
+    return pPool;
+}
+QString typeOf(const HalconCpp::HImage& img) { return QString::fromUtf8(img.GetImageType().S().Text()); }
+}
+
+TEST_CASE("M9 C3 插件宿主：函数表 ≥ 1.0 大小就认（新函数用前判空），比 1.0 小或比宿主大都拒") {
+    CHECK(CameraPluginHost::vtableSizeOk(static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V10)));
+    CHECK(CameraPluginHost::vtableSizeOk(static_cast<unsigned int>(sizeof(QuartzCameraVTable))));
+    CHECK_FALSE(CameraPluginHost::vtableSizeOk(static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V10 - sizeof(void*))));
+    CHECK_FALSE(CameraPluginHost::vtableSizeOk(static_cast<unsigned int>(sizeof(QuartzCameraVTable) + sizeof(void*))));
+}
+
+TEST_CASE("M9 C3 1.1 宿主照常加载按 1.0 头编译的插件：帧按 Mono8 读、不碰帧尾字段；没有参数描述") {
+    const QuartzCameraVTable* pVt10 = camHost().vtableOf(QStringLiteral("Fake10"));
+    REQUIRE(pVt10 != nullptr);
+    CHECK(pVt10->nStructSize == static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V10));
+    CameraSpec spec = fakeSpec();
+    spec.strBrand = QStringLiteral("Fake10");
+    PluginCamera cam(pVt10, spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    RawFrame raw;
+    QElapsedTimer timer; timer.start();
+    bool bGot = false;
+    while (timer.elapsed() < 3000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(5);
+    REQUIRE(bGot);
+    CHECK(raw.ePixel == PixelFormat::Mono8);   // Fake10 的帧尾两字段故意填垃圾：宿主读了就会变成 Unknown
+    CHECK(raw.nValidBits == 8);
+    const quartz::abi::FramePtr pFrame = buildFrame(raw, cam.pool(), QStringLiteral("Cam1"), quartz::abi::TriggerSource::Continuous, &strErr, 0);
+    REQUIRE_MESSAGE(pFrame, strErr.toStdString());
+    CHECK(typeOf(pFrame->hoImage) == QStringLiteral("byte"));
+    FeatureInfo fi;
+    CHECK_FALSE(cam.featureInfo(QStringLiteral("Width"), &fi, &strErr));   // 1.0 函数表里没有 getFeatureInfo
+    CHECK_FALSE(strErr.isEmpty());
+    cam.stopGrab();
+    cam.close();
+}
+
+TEST_CASE("M9 C3 建帧：Mono16 建成 uint2 图且像素原值；RGB 平面建成三通道图；格式与通道数对不上拒绝") {
+    auto pPool = poolOf(64 * 48 * 3, 4);
+    QString strErr;
+    const quartz::abi::FramePtr p16 = buildFrame(rawOf(pPool, PixelFormat::Mono16, 64, 48), pPool, QStringLiteral("Cam1"),
+                                                 quartz::abi::TriggerSource::Continuous, &strErr, 0);
+    REQUIRE_MESSAGE(p16, strErr.toStdString());
+    CHECK(typeOf(p16->hoImage) == QStringLiteral("uint2"));
+    CHECK(p16->hoImage.GetGrayval(1, 2).D() == doctest::Approx((1 * 64 + 2) % 4096));
+    CHECK(p16->hoImage.GetGrayval(47, 63).D() == doctest::Approx((47 * 64 + 63) % 4096));
+    const quartz::abi::FramePtr pRgb = buildFrame(rawOf(pPool, PixelFormat::Rgb8Planar, 64, 48), pPool, QStringLiteral("Cam1"),
+                                                  quartz::abi::TriggerSource::Continuous, &strErr, 0);
+    REQUIRE_MESSAGE(pRgb, strErr.toStdString());
+    CHECK(pRgb->hoImage.CountChannels() == 3);
+    CHECK(typeOf(pRgb->hoImage) == QStringLiteral("byte"));
+    CHECK(pRgb->hoImage.AccessChannel(1).GetGrayval(0, 0).D() == doctest::Approx(10.0));
+    CHECK(pRgb->hoImage.AccessChannel(2).GetGrayval(5, 5).D() == doctest::Approx(20.0));
+    CHECK(pRgb->hoImage.AccessChannel(3).GetGrayval(47, 63).D() == doctest::Approx(30.0));
+    RawFrame bad = rawOf(pPool, PixelFormat::Mono16, 64, 48);
+    bad.nChannels = 3;                                                  // 单通道格式却说三通道
+    const int nUsedBefore = pPool->stats().nUsed;
+    CHECK_FALSE(buildFrame(bad, pPool, QStringLiteral("Cam1"), quartz::abi::TriggerSource::Continuous, &strErr, 0));
+    CHECK(pPool->stats().nUsed == nUsedBefore - 1);                     // 拒绝时块当场归还
+}
+
+TEST_CASE("M9 C3 RGB 平面帧：三个通道的引用都放掉块才归还——单独留住一个通道也保住块") {
+    auto pPool = poolOf(32 * 16 * 3, 2);
+    QString strErr;
+    quartz::abi::FramePtr pRgb = buildFrame(rawOf(pPool, PixelFormat::Rgb8Planar, 32, 16), pPool, QStringLiteral("Cam1"),
+                                            quartz::abi::TriggerSource::Continuous, &strErr, 0);
+    REQUIRE_MESSAGE(pRgb, strErr.toStdString());
+    CHECK(pPool->stats().nUsed == 1);
+    HalconCpp::HImage hoGreen = pRgb->hoImage.AccessChannel(2);   // 单独留住绿色通道
+    pRgb.reset();                                                 // 帧放掉：红、蓝两个通道随之释放
+    CHECK(pPool->stats().nUsed == 1);                             // 绿色通道还在用：块不能还
+    CHECK(hoGreen.GetGrayval(3, 3).D() == doctest::Approx(20.0)); // 且像素还是对的（没被下一帧覆盖）
+    hoGreen.Clear();
+    CHECK(pPool->stats().nUsed == 0);                             // 三个通道都放掉：块归还
+}
+
+TEST_CASE("M9 C3 假相机 PixelFormat=Mono16 / RGB8：插件帧带格式，宿主建成 uint2 / 三通道") {
+    for (const char* szFmt : {"Mono16", "RGB8"}) {
+        INFO(std::string(szFmt));
+        CameraSpec spec = fakeSpec();
+        spec.mapFeatures.insert(QStringLiteral("PixelFormat"), QString::fromLatin1(szFmt));
+        PluginCamera cam(fakeVtable(), spec);
+        QString strErr;
+        REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+        const bool bRgb = std::string(szFmt) == "RGB8";
+        CHECK(cam.pool()->stats().nBlockBytes >= (bRgb ? 64u * 48u * 3u : 64u * 48u * 2u));   // 池块按格式装得下
+        REQUIRE(cam.startGrab(nullptr, &strErr));
+        RawFrame raw;
+        QElapsedTimer timer; timer.start();
+        bool bGot = false;
+        while (timer.elapsed() < 3000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(5);
+        REQUIRE(bGot);
+        CHECK(raw.ePixel == (bRgb ? PixelFormat::Rgb8Planar : PixelFormat::Mono16));
+        CHECK(raw.nChannels == (bRgb ? 3 : 1));
+        CHECK(raw.nValidBits == (bRgb ? 8 : 12));
+        const quartz::abi::FramePtr pFrame = buildFrame(raw, cam.pool(), QStringLiteral("Cam1"), quartz::abi::TriggerSource::Continuous, &strErr, 0);
+        REQUIRE_MESSAGE(pFrame, strErr.toStdString());
+        CHECK(typeOf(pFrame->hoImage) == (bRgb ? QStringLiteral("byte") : QStringLiteral("uint2")));
+        CHECK(pFrame->hoImage.CountChannels() == (bRgb ? 3 : 1));
+        cam.stopGrab();
+        cam.close();
+    }
+}
+
+TEST_CASE("M9 C3 参数描述（1.1 插件）：整数范围与步长、枚举项、当前值、读写；没有的参数报错") {
+    PluginCamera cam(fakeVtable(), fakeSpec());
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    FeatureInfo fi;
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("Width"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("int"));
+    CHECK(fi.bHasRange);
+    CHECK(fi.dMin == doctest::Approx(16.0));
+    CHECK(fi.dMax == doctest::Approx(4096.0));
+    CHECK(fi.dInc == doctest::Approx(16.0));
+    CHECK(fi.strValue == QStringLiteral("64"));
+    CHECK(fi.strAccess == QStringLiteral("rw"));
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("PixelFormat"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("enum"));
+    CHECK(fi.lstEntries == QStringList{QStringLiteral("Mono8"), QStringLiteral("Mono16"), QStringLiteral("RGB8")});
+    CHECK(fi.strValue == QStringLiteral("Mono8"));
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("ExposureTime"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("float"));
+    CHECK(fi.dMax > fi.dMin);
+    strErr.clear();
+    CHECK_FALSE(cam.featureInfo(QStringLiteral("NoSuchFeature"), &fi, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    cam.close();
+}
+
+// ======================= 20260929 ZJH M9 C4：下发顺序与配置副本（先红后绿） =======================
+TEST_CASE("M9 C4 打开时按 ROI 约束的顺序下发：小宽度配大偏移照样生效（字母序会先写偏移、那时宽还是缺省值，被拒）") {
+    CameraSpec spec = fakeSpec();                                            // Width 64、Height 48
+    spec.mapFeatures.insert(QStringLiteral("Width"), QStringLiteral("48"));
+    spec.mapFeatures.insert(QStringLiteral("OffsetX"), QStringLiteral("4040"));   // 4040 + 48 ≤ 4096 合法；先写偏移时 4040 + 64 > 4096
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("OffsetX"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("4040"));
+    REQUIRE(cam.getFeature(QStringLiteral("Width"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("48"));
+    cam.close();
+}
+
+TEST_CASE("M9 C4 在线改参记进相机自己的配置副本：关了再开（断线重连的路径）按新值重放，不回退成方案原值") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("Gain"), QStringLiteral("1"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.setFeature(QStringLiteral("Gain"), 5.0, &strErr));
+    cam.rememberFeature(QStringLiteral("Gain"), QStringLiteral("5"));
+    cam.close();
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("Gain"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(5.0));
+    cam.close();
+}
+
+TEST_CASE("M9 C4 打开相机重放配置时跳过触发延时（归工位触发配置，由装配层在触发打开之后下发）") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("TriggerDelay"), QStringLiteral("999"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("TriggerDelay"), &v, &strErr));
+    CHECK(v.toDouble() == doctest::Approx(0.0));   // 没被写进去
+    cam.close();
+}
+
+TEST_CASE("M9 C5 运行计数上提到接口：插件相机的 runCounters 与 stats 一致、连着；模拟相机不提供计数、恒连着") {
+    PluginCamera cam(fakeVtable(), fakeSpec());
+    QString strErr;
+    REQUIRE(cam.open(QString(), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    RawFrame raw;
+    QElapsedTimer timer; timer.start();
+    int nGot = 0;
+    while (timer.elapsed() < 3000 && nGot < 2) {
+        if (cam.popRaw(&raw)) { cam.pool()->release(raw.pBlock); ++nGot; } else QThread::msleep(5);
+    }
+    cam.stopGrab();
+    REQUIRE(nGot == 2);
+    const ICamera& iface = cam;   // 走接口，不走 PluginCamera 自己的 stats()
+    CameraRunCounters rc;
+    REQUIRE(iface.runCounters(&rc));
+    const PluginCameraStats st = cam.stats();
+    CHECK(rc.nFrames == st.nFrames);
+    CHECK(rc.nFrames >= 2u);
+    CHECK(rc.nLostPacket == st.nLostPacket);
+    CHECK(rc.nPoolStarved == st.nPoolStarved);
+    CHECK(rc.nSpscDropped == st.nSpscDropped);
+    CHECK(rc.nLastFrameUs == st.nLastFrameUs);
+    CHECK(iface.isConnected());
+    cam.close();
+    CHECK_FALSE(iface.isConnected());
+    SimCameraConfig cfg;
+    SimCamera sim(cfg);
+    const ICamera& simIface = sim;
+    CHECK_FALSE(simIface.runCounters(&rc));
+    CHECK(simIface.isConnected());
 }

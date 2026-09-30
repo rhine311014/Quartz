@@ -1,5 +1,7 @@
 #include "PreprocessParams.h"
+#include "ToolText.h"   // 20260930 ZJH P6h：abi::toolText（报错里的参数名按界面语言）
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
 // 20260913 ZJH 奇数掩码校验在本文件里出现四次，抽成一个出口：报文统一、日后改措辞只改一处。
@@ -8,8 +10,8 @@ namespace {
 // 静默加一虽然也能跑，但现场填 30 拿到的是按 31 算的结果、面板上还显示着 30，对不上账
 bool requireOdd(int nValue, const char* szLabel, QString* pErr) {
     if (nValue % 2 != 0) return true;
-    if (pErr) *pErr = QStringLiteral("%1 = %2 须为奇数：偶数掩码没有唯一的中心像素，滤波结果会相对原图整体偏半个像素")
-                          .arg(QString::fromUtf8(szLabel)).arg(nValue);
+    if (pErr) *pErr = QCoreApplication::translate("PreprocessParams", "%1 = %2 须为奇数：偶数掩码没有唯一的中心像素，滤波结果会相对原图整体偏半个像素")
+                          .arg(abi::toolText(QString::fromUtf8(szLabel))).arg(nValue);   // 20260930 ZJH P6h：名字是参数标签，按界面语言（Tools 表）
     return false;
 }
 }   // namespace

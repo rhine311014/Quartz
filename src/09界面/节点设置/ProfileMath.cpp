@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -52,10 +53,10 @@ double yToValue(double dY, const ProfileScale& scale, int nTop, int nHeight) {
 }
 
 QString profileHeaderText(double dThreshold, int nPass, int nTotal, int nInst, bool bCavity) {
-    const QString strBody = QStringLiteral("阈值 %1 · %2 / %3 个候选过阈值 · 拖红线改阈值")
+    const QString strBody = QCoreApplication::translate("quartz::ui::ProfileMath", "阈值 %1 · %2 / %3 个候选过阈值 · 拖红线改阈值")
                                 .arg(QString::number(dThreshold, 'g', 4)).arg(nPass).arg(nTotal);
     if (nInst < 0) return strBody;                                              // 不是逐个的：原样
-    return QStringLiteral("幅值曲线 · %1 · %2").arg(abi::instanceTagText(nInst, bCavity), strBody);   // 1 起（R1）；穴位「3 号穴」（P5a）
+    return QCoreApplication::translate("quartz::ui::ProfileMath", "幅值曲线 · %1 · %2").arg(abi::instanceTagText(nInst, bCavity), strBody);   // 1 起（R1）；穴位「3 号穴」（P5a）
 }
 
 int passingCandidates(const QVector<double>& vecEdgeAmp, double dThreshold) {

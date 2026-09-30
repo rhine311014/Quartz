@@ -3,6 +3,7 @@
 
 #include "CommPool.h"        // makeProtocol / slaveOptionsOf / lookupErrorText：与通道池共用
 #include "MasterChannel.h"   // 主站的地址拼法与编码失败文案：与通道共用
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -19,7 +20,7 @@ void CommDryRun::build(const CommConfig& cfg) {
             e.pProtocol = makeProtocol(c);   // 与通道池同一张映射表
             if (!e.pProtocol) {
                 // 两张表没对齐（CommConfig 认的协议名 makeProtocol 造不出来）：与装配期同一句
-                m_strConfigErr = QStringLiteral("通道 %1：协议「%2」无法实例化").arg(c.strName, c.strProtocol);
+                m_strConfigErr = QCoreApplication::translate("CommDryRun", "通道 %1：协议「%2」无法实例化").arg(c.strName, c.strProtocol);
                 m_vecEntries.clear();
                 return;
             }
@@ -55,7 +56,7 @@ QStringList CommDryRun::channelNames() const {
 
 bool CommDryRun::hasChannel(const QString& strChannel, QString* pErr) const {
     if (!m_strConfigErr.isEmpty()) {   // comm 段本身有误：产线装配期就会失败，试跑也不装作能发
-        if (pErr) *pErr = QStringLiteral("方案 comm 段有误：%1").arg(m_strConfigErr);
+        if (pErr) *pErr = QCoreApplication::translate("CommDryRun", "方案 comm 段有误：%1").arg(m_strConfigErr);
         return false;
     }
     if (find(strChannel)) return true;
@@ -67,11 +68,11 @@ bool CommDryRun::liveCapable(const QString& strChannel, QString* pWhyNot) const 
     const Entry* p = find(strChannel);
     if (!p) return false;   // 调用方先问过 hasChannel；防御
     if (p->cfg.bSlave) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("从站通道：试跑不开监听（PLC 读写的是产线进程里的映像）");
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("CommDryRun", "从站通道：试跑不开监听（PLC 读写的是产线进程里的映像）");
         return false;
     }
     if (p->cfg.strTransport == QLatin1String("tcpServer")) {
-        if (pWhyNot) *pWhyNot = QStringLiteral("监听型主站通道：试跑不开监听（会与产线抢端口）");
+        if (pWhyNot) *pWhyNot = QCoreApplication::translate("CommDryRun", "监听型主站通道：试跑不开监听（会与产线抢端口）");
         return false;
     }
     return true;   // tcpClient / serial 主站：试跑自有池可以另开一条连接

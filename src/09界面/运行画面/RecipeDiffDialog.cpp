@@ -11,6 +11,7 @@
 #include <QScreen>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -20,45 +21,45 @@ constexpr int kRoleRowIndex = Qt::UserRole;   // 表行 → m_diff.rows 下标
 // 20260925 ZJH 档位的中文（与属性表页签的叫法一致）
 QString tierText(int nRank) {
     switch (nRank) {
-    case -1: return QStringLiteral("节点");
-    case 0:  return QStringLiteral("判定");
-    case 1:  return QStringLiteral("现场");
-    case 2:  return QStringLiteral("专家");
-    default: return QStringLiteral("隐藏");
+    case -1: return QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "节点");
+    case 0:  return QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "判定");
+    case 1:  return QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "现场");
+    case 2:  return QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "专家");
+    default: return QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "隐藏");
     }
 }
 }
 
 RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& strTitleA, const QString& strTitleB, QWidget* pParent)
     : QDialog(pParent), m_diff(diff) {
-    setWindowTitle(QStringLiteral("配方对比"));
+    setWindowTitle(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "配方对比"));
     setSizeGripEnabled(true);   // 表宽随参数值长度变，让人自己拉
     auto* pRoot = new QVBoxLayout(this);
 
     // ---- 表头：比的是哪两份、流程是否相同、差几项 ----
     QStringList lstHead;
-    lstHead << QStringLiteral("A：%1").arg(strTitleA) << QStringLiteral("B：%1").arg(strTitleB);
+    lstHead << QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "A：%1").arg(strTitleA) << QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "B：%1").arg(strTitleB);
     if (diff.strFlowA != diff.strFlowB) {
         // 流程不同时先说一句：下面会有「节点只在一边」这类行，那是拓扑不同，不是谁改了参数
-        lstHead << QStringLiteral("两份挂的流程不同（A：%1 / B：%2），只按同名节点逐键比较")
+        lstHead << QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "两份挂的流程不同（A：%1 / B：%2），只按同名节点逐键比较")
                        .arg(diff.strFlowA.isEmpty() ? QStringLiteral("—") : diff.strFlowA,
                             diff.strFlowB.isEmpty() ? QStringLiteral("—") : diff.strFlowB);
     }
-    lstHead << (diff.nDiff == 0 ? QStringLiteral("两份的参数完全相同")
-                                : QStringLiteral("相差 %1 项（其中判定参数 %2 项）").arg(diff.nDiff).arg(diff.nDiffJudge));
+    lstHead << (diff.nDiff == 0 ? QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "两份的参数完全相同")
+                                : QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "相差 %1 项（其中判定参数 %2 项）").arg(diff.nDiff).arg(diff.nDiffJudge));
     auto* pHead = new QLabel(lstHead.join(QLatin1Char('\n')), this);
     pHead->setTextFormat(Qt::PlainText);   // 配方名、流程名来自文件，不当富文本解释
     pHead->setWordWrap(true);
     pRoot->addWidget(pHead);
 
-    m_pChkSame = new QCheckBox(QStringLiteral("显示相同的参数"), this);
+    m_pChkSame = new QCheckBox(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "显示相同的参数"), this);
     connect(m_pChkSame, &QCheckBox::toggled, this, [this](bool) { refill(); });
     pRoot->addWidget(m_pChkSame);
 
     m_pTable = new QTableWidget(this);
     m_pTable->setColumnCount(7);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("写"), QStringLiteral("工位"), QStringLiteral("节点"), QStringLiteral("参数"),
-                                         QStringLiteral("档"), QStringLiteral("A"), QStringLiteral("B")});
+    m_pTable->setHorizontalHeaderLabels({QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "写"), QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "工位"), QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "节点"), QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "参数"),
+                                         QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "档"), QStringLiteral("A"), QStringLiteral("B")});
     m_pTable->setColumnHidden(kColPick, true);   // 20260926 ZJH B7 后半：setPushFn 之后才露出
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 只读（Ruling B7）
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -81,7 +82,7 @@ RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& 
     });
 
     // ---- 表尾：比较口径说清楚，免得用户以为模板文件没比、或路径不同就是差异 ----
-    auto* pFoot = new QLabel(QStringLiteral("模板、参考图、掩模这类文件按**内容**比：另存为改了路径前缀不算差异，同名文件被重训过才算。"
+    auto* pFoot = new QLabel(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "模板、参考图、掩模这类文件按**内容**比：另存为改了路径前缀不算差异，同名文件被重训过才算。"
                                             "没设定过的节点按缺省跑，只标一行、不逐项比。显示档与按钮不参与比较。"), this);
     pFoot->setTextFormat(Qt::MarkdownText);
     pFoot->setWordWrap(true);
@@ -89,18 +90,18 @@ RecipeDiffDialog::RecipeDiffDialog(const RecipeDiffResult& diff, const QString& 
     pRoot->addWidget(pFoot);
 
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    pButtons->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
+    pButtons->button(QDialogButtonBox::Close)->setText(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "关闭"));
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     // 20260926 ZJH B7 后半：「写入其它配方…」放在 ActionRole，不参与回车 / Esc；setPushFn 之后才露出
-    m_pBtnPush = pButtons->addButton(QStringLiteral("把勾选的 A 值写入其它配方…"), QDialogButtonBox::ActionRole);
-    m_pBtnPush->setToolTip(QStringLiteral("把表里勾上的行、按 A（正在跑那份）的现值，写进同一流程的其它配方文件。"
+    m_pBtnPush = pButtons->addButton(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "把勾选的 A 值写入其它配方…"), QDialogButtonBox::ActionRole);
+    m_pBtnPush->setToolTip(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "把表里勾上的行、按 A（正在跑那份）的现值，写进同一流程的其它配方文件。"
                                           "不动正在跑的这份；目标配方下次换型时生效；写之前先备份"));
     m_pBtnPush->hide();
     connect(m_pBtnPush, &QPushButton::clicked, this, [this] {
         if (!m_fnPush) return;
         const QVector<PushItem> vecItems = pickedItems();
         if (vecItems.isEmpty()) {
-            QMessageBox::information(this, QStringLiteral("写入其它配方"), QStringLiteral("表里一行都没勾。勾上要推的参数（第一列）再点"));
+            QMessageBox::information(this, QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "写入其它配方"), QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "表里一行都没勾。勾上要推的参数（第一列）再点"));
             return;
         }
         m_fnPush(vecItems);
@@ -161,12 +162,12 @@ void RecipeDiffDialog::refill() {
         if (row.bPushable) {
             pPick->setFlags((pPick->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsEditable);
             pPick->setCheckState(m_vecPick.value(i, Qt::Unchecked));   // 20260926 ZJH R14：按用户上次点的，不重算缺省
-            if (row.bPushable && !row.bPushDefault) pPick->setToolTip(QStringLiteral("判定档或从机工位：缺省不勾，要推就勾上"));
+            if (row.bPushable && !row.bPushDefault) pPick->setToolTip(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "判定档或从机工位：缺省不勾，要推就勾上"));
         } else {
             pPick->setFlags(pPick->flags() & ~(Qt::ItemIsUserCheckable | Qt::ItemIsEditable));
             pPick->setText(QStringLiteral("—"));
-            pPick->setToolTip(row.strKey.isEmpty() ? QStringLiteral("整节点的差异，没有可推的值")
-                                                   : QStringLiteral("文件 / 区域 / 模板类参数不推：模板用模板包搬，区域随尺寸各配各的"));
+            pPick->setToolTip(row.strKey.isEmpty() ? QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "整节点的差异，没有可推的值")
+                                                   : QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "文件 / 区域 / 模板类参数不推：模板用模板包搬，区域随尺寸各配各的"));
         }
         m_pTable->setItem(nRow, kColPick, pPick);
         const QStringList lstCells{row.strStation, row.strNode, row.strLabel, tierText(row.nTierRank), row.strA, row.strB};

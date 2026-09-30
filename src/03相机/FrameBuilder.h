@@ -4,6 +4,7 @@
 #include "ICamera.h"
 #include <QString>
 #include <memory>
+#include <vector>   // 20260929 ZJH M9 C6c：buildFrameGroup 的参数
 
 namespace quartz::vision {
 
@@ -13,6 +14,9 @@ class BlockPoolRegistry {
 public:
     static void add(const std::shared_ptr<foundation::ByteBlockPool>& pPool);
     static bool release(void* pData);   // 找到拥有它的活池并归还；找不到返回 false
+    // 20260929 ZJH M9 C3（裁定 M9-c）：一块像素被几个通道共用（RGB 平面 = 3）时先登记引用数——HALCON 每个通道各调一次释放回调，
+    // release 数到 0 才真归还；单独留住某个通道（AccessChannel）也就保住了整块。没登记的块一次 release 就归还（原行为）
+    static void retain(void* pData, int nRefs);
     static int  liveCount();            // 20260903 ZJH 测试用：剔除已死后还剩几个
 };
 
@@ -24,5 +28,10 @@ public:
 abi::FramePtr buildFrame(const RawFrame& raw, const std::shared_ptr<foundation::ByteBlockPool>& pPool,
                          const QString& strCamera, abi::TriggerSource source, QString* pErr,
                          quint64 nPartNo = 0);
+
+// 20260929 ZJH M9 C6c（设计 §1「C6 细化」C6c）：多帧采集的 N 帧拼成一个帧组——N 帧必须同尺寸、单通道、同像素类型；合成 N 通道图后**拷一份**
+// （组帧不引用任何池块，各帧一放池块就回池——不拷的话组帧会一直钉着 N 块，每个持帧的地方都得按 N 块记账）；
+// 身份、时刻、件号、相机、触发来源取第一帧；nGroupFrames = N。拼不成返回空并说明
+abi::FramePtr buildFrameGroup(const std::vector<abi::FramePtr>& vecFrames, QString* pErr);
 
 }

@@ -6,7 +6,9 @@
 // 推导（那仍在装配层，见 SolutionAssembler.cpp 里 nPoolBlocks 的公式注释）
 #include <QJsonObject>
 #include <QMap>
+#include <QPair>     // 20260929 ZJH M9 C4：orderedFeatures
 #include <QString>
+#include <QVector>   // 20260929 ZJH M9 C4：orderedFeatures
 
 namespace quartz::vision {
 
@@ -27,12 +29,27 @@ struct CameraSpec {
     bool    bLoop = true;                                       // 放完是否从头循环；false 则放完只停产帧、folderDone() 转真
     int     nStartIndex = 0;                                    // 回放起始文件下标
     int     nWidth = 640, nHeight = 480;                        // 合成图幅；回放模式下会被第一张图的实际尺寸覆盖
-    double  dFps = 30.0;                                        // 产帧帧率
+    double  dFps = 30.0;                                        // 产帧帧率（20260929 ZJH M9 C5：通用 GenICam 相机走文件接口时也用它定连续取图的节拍）
+    // 20260929 ZJH M9 C5：以下三个字段仅通用 GenICam 相机（品牌 GenICam）用，走 HALCON 采集接口（设计 §1「C5 细化」）
+    QString strInterface  = QStringLiteral("GenICamTL");        // 采集接口名；用例用 File（文件接口）
+    QString strDevice;                                          // 设备名（info_framegrabber 'device' 列出的那种）；空 = 用 serial
+    QString strCameraType = QStringLiteral("default");          // 文件接口 = 图 / 目录 / 序列文件路径；其余接口一般用缺省
 
     bool isSim() const;   // 20260904 ZJH strBrand 空或等于 "Sim"（忽略大小写）即模拟相机
+    bool isGenICam() const;   // 20260929 ZJH M9 C5：strBrand 等于 "GenICam"（忽略大小写）即通用 GenICam 相机（内置，走 HALCON 采集接口）
+    // 20260929 ZJH M9 C4（裁定 M9-g）：打开相机时参数的下发顺序——PixelFormat →（方案里有 ROI 键时）OffsetX / OffsetY 先归 0 →
+    // Width → Height → OffsetX → OffsetY → 其余按字母序。GenICam 的 ROI 约束（Width + OffsetX ≤ WidthMax）要求先缩后移：
+    // 按 QMap 的字母序会先写 OffsetX 再写 Width，「小宽度 + 大偏移」这种合法配置在先写偏移那一步就被拒
+    QVector<QPair<QString, QString>> orderedFeatures() const;
     // 20260904 ZJH 解析方案 cameras 段里 strName 对应的一个相机对象；成功返回 true 并把结果整体写进 *pOut，
     // 失败返回 false，*pErr 里点名是哪个键出的问题；失败时 *pOut 的内容不作保证，调用方不该用、不必回滚
     static bool fromJson(const QString& strName, const QJsonObject& o, CameraSpec* pOut, QString* pErr);
 };
+
+// 20260929 ZJH M9 C4b：参数分类的唯一出处（原在 SolutionAssembler，界面层的设备窗口也要用、又不能依赖装配层，挪到这里）。
+// 结构参数 = 改负载大小或成像区域的（像素格式、ROI、合并 / 抽样）：池只建一次，改了要存方案后重建相机对象；
+// 触发参数 = TriggerMode / TriggerSource / TriggerActivation / TriggerDelay：归工位触发配置，装配层起流时统一下发
+bool isStructuralFeature(const QString& strKey);
+bool isTriggerFeature(const QString& strKey);
 
 }

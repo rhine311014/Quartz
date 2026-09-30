@@ -77,9 +77,9 @@ void VerdictBlock::paintEvent(QPaintEvent*) {
     // 20260907 ZJH 件号 0：Frame.h 对 nPartNo 的既有约定是"0 表示未知"（超时记录没有帧，RunWindow 按此约定
     // 传 0 进来），显示"件号 0"会被误读成"第 0 件"这个具体编号，改显示「件号 —」更准确地传达"这条没有件号"
     const QString strSmall = m_bIdle
-        ? QStringLiteral("已停止")
-        : (m_nPartNo == 0 ? QStringLiteral("件号 — · 耗时 %1 ms").arg(m_nCycleUs / 1000)
-                          : QStringLiteral("件号 %1 · 耗时 %2 ms").arg(m_nPartNo).arg(m_nCycleUs / 1000));
+        ? tr("已停止")
+        : (m_nPartNo == 0 ? tr("件号 — · 耗时 %1 ms").arg(m_nCycleUs / 1000)
+                          : tr("件号 %1 · 耗时 %2 ms").arg(m_nPartNo).arg(m_nCycleUs / 1000));
     // 20260907 ZJH T5 终审 I2：小字（件号/耗时）与大字同一条理由（上面大字颜色那段「裁定 6」注释）——彩色底之上
     // colorText 对比度不够，NG 时件号恰恰是最需要读到的追溯数据，不能因为它只是"小字"就不修。bColoredBg
     // 复用上面已经算好的同一个布尔，两处判据必须是同一条，不能各自重算出可能不一致的结果

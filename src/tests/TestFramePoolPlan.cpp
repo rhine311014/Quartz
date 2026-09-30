@@ -148,3 +148,17 @@ TEST_CASE("帧账 ⑥: 硬需求与软预留分开——用户显式配小池不
     CHECK_FALSE(withOutlet.ok());             // 硬需求不够 ⇒ 装配期必须拒绝
     CHECK(withOutlet.report().contains(QStringLiteral("硬需求就差")));
 }
+
+TEST_CASE("M9 C6c 帧账：多帧采集收齐前在手的帧是硬需求，合计与硬需求都加 N−1 之和") {
+    FramePoolInputs in;
+    in.nQueueCapacity = 4;
+    in.nConsumers = 1;
+    const FramePoolPlan before = planFramePool(in, 0);
+    in.nCaptureHold = 2;   // 一个 3 步采集工位
+    const FramePoolPlan after = planFramePool(in, 0);
+    INFO(after.report().toStdString());
+    CHECK(after.nRequired == before.nRequired + 2);
+    CHECK(after.nRequiredHard == before.nRequiredHard + 2);
+    CHECK(after.report().contains(QStringLiteral("多帧采集")));
+    CHECK(sumOf(after) == after.nRequired);
+}

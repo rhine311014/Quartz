@@ -5,6 +5,7 @@
 #include <QHostAddress>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -206,20 +207,20 @@ bool SlaveChannel::start(QString* pErr) {
                                             &m_bListenOk, &m_strListenErr, &m_monitor, &m_readySem);
     m_pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker));
     if (!m_pHost->start()) {
-        if (pErr) *pErr = QStringLiteral("从站通道 %1 工作线程启动失败").arg(m_strName);
+        if (pErr) *pErr = QCoreApplication::translate("SlaveChannel", "从站通道 %1 工作线程启动失败").arg(m_strName);
         m_pHost.reset();
         return false;
     }
     // 20260913 ZJH 等 onStarted 把 listen 做完。与主站不同，这里的失败**要报出去**：
     // 端口占用是我方的配置问题，不是「对方还没上电」，装配层必须看得见
     if (!m_readySem.tryAcquire(1, 3000)) {
-        if (pErr) *pErr = QStringLiteral("从站通道 %1 监听未在 3 秒内就绪").arg(m_strName);
+        if (pErr) *pErr = QCoreApplication::translate("SlaveChannel", "从站通道 %1 监听未在 3 秒内就绪").arg(m_strName);
         stop();
         return false;
     }
     if (!m_bListenOk.load(std::memory_order_relaxed)) {
         if (pErr) {
-            *pErr = QStringLiteral("从站通道 %1 监听端口 %2 失败：%3")
+            *pErr = QCoreApplication::translate("SlaveChannel", "从站通道 %1 监听端口 %2 失败：%3")
                         .arg(m_strName).arg(m_opts.nPort).arg(m_strListenErr);
         }
         stop();
@@ -255,7 +256,7 @@ bool SlaveChannel::writeWords(int nAddr, const QVector<quint16>& words, QString*
 bool SlaveChannel::sendBytes(const QByteArray&, QString* pErr) {
     // 20260913 ZJH 从站是被动应答的角色，没有「主动发一条报文」这个语义。
     // 与其悄悄成功不如明说，否则配错通道类型的人会一直等不到报文却看不到任何错
-    if (pErr) *pErr = QStringLiteral("从站通道 %1 不发字节：从站只应答主站的请求").arg(m_strName);
+    if (pErr) *pErr = QCoreApplication::translate("SlaveChannel", "从站通道 %1 不发字节：从站只应答主站的请求").arg(m_strName);
     return false;
 }
 

@@ -3,6 +3,7 @@
 
 #include <QtGlobal>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -22,21 +23,21 @@ QStringList standardShapeKinds() {
 }
 
 QString standardShapeLabel(const QString& strKind) {
-    if (strKind == QLatin1String("rect")) return QStringLiteral("方");
-    if (strKind == QLatin1String("cross")) return QStringLiteral("十字");
-    if (strKind == QLatin1String("ring")) return QStringLiteral("圆环");
-    return QStringLiteral("圆");
+    if (strKind == QLatin1String("rect")) return QCoreApplication::translate("quartz::ui::StandardShape", "方");
+    if (strKind == QLatin1String("cross")) return QCoreApplication::translate("quartz::ui::StandardShape", "十字");
+    if (strKind == QLatin1String("ring")) return QCoreApplication::translate("quartz::ui::StandardShape", "圆环");
+    return QCoreApplication::translate("quartz::ui::StandardShape", "圆");
 }
 
 bool renderStandardShape(const StandardShapeSpec& spec, int nWidth, int nHeight,
                          HalconCpp::HImage* pOut, QVariantMap* pRoi, QString* pErr) {
     if (!pOut || !pRoi) {
-        if (pErr) *pErr = QStringLiteral("内部错误：输出指针为空");
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::StandardShape", "内部错误：输出指针为空");
         return false;
     }
     const double dSize = spec.dSize;
     if (dSize < 8.0) {
-        if (pErr) *pErr = QStringLiteral("尺寸太小（%1 px）：小于 8 px 的图形建不出可用的模型").arg(qRound(dSize));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::StandardShape", "尺寸太小（%1 px）：小于 8 px 的图形建不出可用的模型").arg(qRound(dSize));
         return false;
     }
     try {

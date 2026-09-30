@@ -16,6 +16,7 @@
 #include <QVariant>
 #include <atomic>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::app {
 
@@ -57,6 +58,8 @@ QString itemsJson(const QVector<abi::CheckItem>& items) {
         if (!it.strNote.isEmpty()) o.insert(QStringLiteral("nt"), it.strNote);
         if (std::isfinite(it.dInstRow)) o.insert(QStringLiteral("r"), std::round(it.dInstRow * 10.0) / 10.0);
         if (std::isfinite(it.dInstCol)) o.insert(QStringLiteral("c"), std::round(it.dInstCol * 10.0) / 10.0);
+        // 20260929 ZJH P5d（表达式判定 裁定 P5-n）：提示项加 w=1——原始标志照存（ok 仍是 1），怎么显示由读的一方按「ok 且 w」定；只在提示时写
+        if (it.bWarn) o.insert(QStringLiteral("w"), 1);
         arr.append(o);
     }
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
@@ -179,7 +182,7 @@ public:
         const qint64 nNow = QDateTime::currentMSecsSinceEpoch();
         if (m_nLastOpenAttemptMs != 0 && nNow - m_nLastOpenAttemptMs < m_cfg.nReopenMs) {
             // 20260927 ZJH 节流：盘不在时每条记录都去开一次库，会把写库线程拖成「每条几百毫秒」
-            *pErr = QStringLiteral("库没打开（%1 ms 内不重试）：%2").arg(m_cfg.nReopenMs).arg(lastError());
+            *pErr = QCoreApplication::translate("quartz::app::RecordStore", "库没打开（%1 ms 内不重试）：%2").arg(m_cfg.nReopenMs).arg(lastError());
             return false;
         }
         if (!open(pErr)) {
@@ -193,7 +196,7 @@ public:
         m_nLastOpenAttemptMs = QDateTime::currentMSecsSinceEpoch();
         const QFileInfo fi(m_cfg.strDbPath);
         if (m_cfg.strDbPath.isEmpty() || !QDir().mkpath(fi.absolutePath())) {
-            *pErr = QStringLiteral("建不出库目录：%1").arg(fi.absolutePath());
+            *pErr = QCoreApplication::translate("quartz::app::RecordStore", "建不出库目录：%1").arg(fi.absolutePath());
             bumpOpenFailures();
             return false;
         }
@@ -210,23 +213,23 @@ public:
         };
         if (!pConn->db.isValid()) {
             // 20260927 ZJH 部署漏了驱动插件的表现就是这一句（编译期看不出来，与 CLAUDE.md #8/#9 同一类坑）
-            return giveUp(QStringLiteral("QSQLITE 驱动没加载（程序目录下缺 sqldrivers/qsqlite.dll？已加载的驱动：%1）")
+            return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "QSQLITE 驱动没加载（程序目录下缺 sqldrivers/qsqlite.dll？已加载的驱动：%1）")
                               .arg(QSqlDatabase::drivers().join(QStringLiteral(", "))));
         }
         pConn->db.setDatabaseName(fi.absoluteFilePath());
-        if (!pConn->db.open()) return giveUp(QStringLiteral("打不开库 %1：%2").arg(fi.absoluteFilePath(), pConn->db.lastError().text()));
+        if (!pConn->db.open()) return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "打不开库 %1：%2").arg(fi.absoluteFilePath(), pConn->db.lastError().text()));
 
         QString strStep;
         {
             QSqlQuery q(pConn->db);
             const auto run = [&q, &strStep](const QString& strSql) {
                 if (q.exec(strSql)) return true;
-                strStep = QStringLiteral("%1：%2").arg(strSql, q.lastError().text());
+                strStep = QCoreApplication::translate("quartz::app::RecordStore", "%1：%2").arg(strSql, q.lastError().text());
                 return false;
             };
             // 20260927 ZJH 评审 v2（R24）：auto_vacuum **必须是第一句**——空库上先设 WAL 会把 auto_vacuum=0 写进第 1 页并锁死，
             // 之后再设静默不生效（SQLite 吞掉错误码）。设完读回：新库应为 2（INCREMENTAL）；老库是 0 就只记一句，不影响写
-            if (!run(QStringLiteral("PRAGMA auto_vacuum=INCREMENTAL"))) return giveUp(QStringLiteral("初始化库失败：%1").arg(strStep));
+            if (!run(QStringLiteral("PRAGMA auto_vacuum=INCREMENTAL"))) return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "初始化库失败：%1").arg(strStep));
             if (q.exec(QStringLiteral("PRAGMA auto_vacuum")) && q.next() && q.value(0).toInt() != 2) {
                 QZ_LOGW("RecordStore", QStringLiteral("库 %1 不是增量回收模式（auto_vacuum=%2），修剪后文件不会缩小")
                                            .arg(fi.absoluteFilePath()).arg(q.value(0).toInt()));
@@ -235,15 +238,15 @@ public:
             // 换来断电也不丢已提交的——NORMAL 在断电时会丢最近一次检查点之后的提交
             if (!q.exec(QStringLiteral("PRAGMA journal_mode=WAL")) || !q.next()
                 || q.value(0).toString().compare(QStringLiteral("wal"), Qt::CaseInsensitive) != 0) {
-                return giveUp(QStringLiteral("库 %1 进不了 WAL 模式（网络盘？只读？）").arg(fi.absoluteFilePath()));
+                return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "库 %1 进不了 WAL 模式（网络盘？只读？）").arg(fi.absoluteFilePath()));
             }
-            if (!run(QStringLiteral("PRAGMA synchronous=FULL"))) return giveUp(QStringLiteral("初始化库失败：%1").arg(strStep));
+            if (!run(QStringLiteral("PRAGMA synchronous=FULL"))) return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "初始化库失败：%1").arg(strStep));
             // 20260927 ZJH 先看版本、再建表：新版写的库本版不认识后加的列与约束，宁可不写，也不往里写半对的行——
             // 连 CREATE TABLE IF NOT EXISTS 都不该在它上面跑
             if (!run(QStringLiteral("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")))
-                return giveUp(QStringLiteral("建表失败：%1").arg(strStep));
+                return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "建表失败：%1").arg(strStep));
             if (q.exec(QStringLiteral("SELECT value FROM meta WHERE key = 'schema'")) && q.next() && q.value(0).toInt() > kSchemaVersion) {
-                return giveUp(QStringLiteral("库 %1 是新版本写的（schema %2 > %3），本版本不写")
+                return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "库 %1 是新版本写的（schema %2 > %3），本版本不写")
                                   .arg(fi.absoluteFilePath()).arg(q.value(0).toInt()).arg(kSchemaVersion));
             }
             const QStringList lstSchema = {
@@ -260,18 +263,18 @@ public:
                 QStringLiteral("INSERT OR IGNORE INTO meta(key, value) VALUES('schema', '%1')").arg(kSchemaVersion),
             };
             for (const QString& strSql : lstSchema) {
-                if (!run(strSql)) return giveUp(QStringLiteral("建表失败：%1").arg(strStep));
+                if (!run(strSql)) return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "建表失败：%1").arg(strStep));
             }
             // 20260928 ZJH ④：幂等补可空列 skips（不适用的节点）。按 PRAGMA table_info 判列，**不升 schema 版本**（Ruling ④-h）——
             // 升了的话现场回滚旧版，旧版看到 schema 比自己新就一行都不写；而加一个可空列对旧版无害：它的 INSERT 按列名写、不碰这一列。
             // 新库与老库走同一条路（建表语句不带这一列，一律靠这里补），不会一边有一边没有
             bool bHasSkips = false;
-            if (!run(QStringLiteral("PRAGMA table_info(runs)"))) return giveUp(QStringLiteral("读表结构失败：%1").arg(strStep));
+            if (!run(QStringLiteral("PRAGMA table_info(runs)"))) return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "读表结构失败：%1").arg(strStep));
             while (q.next()) {
                 if (q.value(1).toString() == QLatin1String("skips")) bHasSkips = true;   // 第 2 列是列名
             }
             if (!bHasSkips && !run(QStringLiteral("ALTER TABLE runs ADD COLUMN skips TEXT"))) {
-                return giveUp(QStringLiteral("补列失败：%1").arg(strStep));
+                return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "补列失败：%1").arg(strStep));
             }
         }
         pConn->qInsert = std::make_unique<QSqlQuery>(pConn->db);
@@ -286,7 +289,7 @@ public:
             const QString strErr = pConn->qInsert->lastError().text() + QLatin1Char(' ') + pConn->qImageState->lastError().text();
             pConn->qInsert.reset();
             pConn->qImageState.reset();
-            return giveUp(QStringLiteral("预编译语句失败：%1").arg(strErr));
+            return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "预编译语句失败：%1").arg(strErr));
         }
         m_pConn = std::move(pConn);
         m_bPrunePending = true;   // 20260927 ZJH 刚打开：先修剪一轮（上次关机前可能跨过了几天）
@@ -317,7 +320,7 @@ public:
         if (!ensureOpen(pErr)) return false;
         if (!m_bInTx) {
             if (!m_pConn->db.transaction()) {
-                *pErr = QStringLiteral("开事务失败：%1").arg(m_pConn->db.lastError().text());
+                *pErr = QCoreApplication::translate("quartz::app::RecordStore", "开事务失败：%1").arg(m_pConn->db.lastError().text());
                 noteError(*pErr);
                 return false;
             }
@@ -369,7 +372,7 @@ public:
         q.bindValue(16, nullableText(failsJson(r.nodes)));
         q.bindValue(17, nullableText(skipsJson(r.nodes)));   // 20260928 ZJH ④：不适用的节点（逐件留痕）；⑤b 起连「没有可测」一并记
         if (!q.exec()) {
-            *pErr = QStringLiteral("插行失败（%1 / 序号 %2）：%3").arg(r.strStation).arg(r.nRunSeq).arg(q.lastError().text());
+            *pErr = QCoreApplication::translate("quartz::app::RecordStore", "插行失败（%1 / 序号 %2）：%3").arg(r.strStation).arg(r.nRunSeq).arg(q.lastError().text());
             return false;
         }
         return true;
@@ -380,7 +383,7 @@ public:
         q.bindValue(0, static_cast<int>(state));
         q.bindValue(1, strImage);
         if (!q.exec()) {
-            *pErr = QStringLiteral("更新图状态失败（%1）：%2").arg(strImage, q.lastError().text());
+            *pErr = QCoreApplication::translate("quartz::app::RecordStore", "更新图状态失败（%1）：%2").arg(strImage, q.lastError().text());
             return false;
         }
         return true;
@@ -398,7 +401,7 @@ public:
         if (!m_pConn->db.commit()) {
             const QString strErr = m_pConn->db.lastError().text();
             m_pConn->db.rollback();
-            noteLost(m_nBatchRows, QStringLiteral("提交失败：%1").arg(strErr));
+            noteLost(m_nBatchRows, QCoreApplication::translate("quartz::app::RecordStore", "提交失败：%1").arg(strErr));
         }
         m_bInTx = false;
         m_nBatchRows = 0;
@@ -427,7 +430,7 @@ public:
         q.bindValue(0, strCutoff);
         q.bindValue(1, m_cfg.nPruneChunk);
         if (!q.exec()) {
-            noteError(QStringLiteral("修剪过期行失败：%1").arg(q.lastError().text()));
+            noteError(QCoreApplication::translate("quartz::app::RecordStore", "修剪过期行失败：%1").arg(q.lastError().text()));
             m_bPrunePending = false;   // 20260927 ZJH 别每次空闲都撞同一个错；下次跨日或重开库再试
             return;
         }
@@ -452,7 +455,7 @@ public:
     }
 
     void noteError(const QString& strErr) {
-        QZ_LOGW("RecordStore", strErr);
+        QZ_LOGW("RecordStore", QStringLiteral("记录库出错：%1").arg(strErr));   // 20260930 ZJH P6f：日志句子留中文，报错原因随界面语言（裁定 P6-j）
         QMutexLocker locker(&m_statsMutex);
         m_strLastError = strErr;
     }

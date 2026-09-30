@@ -4,6 +4,7 @@
 #include <QSet>
 #include <algorithm>
 #include <map>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
 namespace {
@@ -33,7 +34,7 @@ bool Flow::fromJson(const QJsonObject& o, QString* pErr) {
         node.strName = on.value(kName).toString();
         node.strType = on.value(kType).toString();
         if (node.strName.isEmpty() || node.strType.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("nodes[%1]: name 与 type 必填").arg(i);
+            if (pErr) *pErr = QCoreApplication::translate("Flow", "nodes[%1]: name 与 type 必填").arg(i);
             return false;
         }
         node.params = abi::ParamSet::fromJson(on.value(kParams).toObject());
@@ -53,7 +54,7 @@ bool Flow::fromJson(const QJsonObject& o, QString* pErr) {
         const QJsonObject oe = arrEdges.at(i).toObject();
         FlowEdge edge{oe.value(kFrom).toString(), oe.value(kTo).toString()};
         if (edge.strFrom.isEmpty() || edge.strTo.isEmpty()) {
-            if (pErr) *pErr = QStringLiteral("edges[%1]: from 与 to 必填").arg(i);
+            if (pErr) *pErr = QCoreApplication::translate("Flow", "edges[%1]: from 与 to 必填").arg(i);
             return false;
         }
         edges.push_back(edge);
@@ -124,20 +125,20 @@ QSet<QString> Flow::ancestorsOf(const QString& strName) const {
 bool Flow::validate(const Flow& flow, const ToolRegistry* pRegistry, QString* pErr) {
     QSet<QString> setNames;
     for (const FlowNode& n : flow.nodes) {
-        if (n.strName.isEmpty()) { if (pErr) *pErr = QStringLiteral("节点名不能为空"); return false; }
-        if (setNames.contains(n.strName)) { if (pErr) *pErr = QStringLiteral("节点名重复：%1").arg(n.strName); return false; }
+        if (n.strName.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Flow", "节点名不能为空"); return false; }
+        if (setNames.contains(n.strName)) { if (pErr) *pErr = QCoreApplication::translate("Flow", "节点名重复：%1").arg(n.strName); return false; }
         setNames.insert(n.strName);
         if (pRegistry && !pRegistry->has(n.strType)) {
-            if (pErr) *pErr = QStringLiteral("节点 %1 的类型 %2 未登记（插件未加载？）").arg(n.strName, n.strType);
+            if (pErr) *pErr = QCoreApplication::translate("Flow", "节点 %1 的类型 %2 未登记（插件未加载？）").arg(n.strName, n.strType);
             return false;
         }
     }
     for (const FlowEdge& e : flow.edges) {
         if (!setNames.contains(e.strFrom) || !setNames.contains(e.strTo)) {
-            if (pErr) *pErr = QStringLiteral("连线 %1 -> %2 引用了不存在的节点").arg(e.strFrom, e.strTo);
+            if (pErr) *pErr = QCoreApplication::translate("Flow", "连线 %1 -> %2 引用了不存在的节点").arg(e.strFrom, e.strTo);
             return false;
         }
-        if (e.strFrom == e.strTo) { if (pErr) *pErr = QStringLiteral("节点 %1 自环").arg(e.strFrom); return false; }
+        if (e.strFrom == e.strTo) { if (pErr) *pErr = QCoreApplication::translate("Flow", "节点 %1 自环").arg(e.strFrom); return false; }
     }
     QString strTopoErr;
     if (topoOrder(flow, &strTopoErr).size() != flow.nodes.size()) {   // 20260903 ZJH 空流程拓扑序也是空，size 相等即无环
@@ -171,7 +172,7 @@ QStringList Flow::topoOrder(const Flow& flow, QString* pErr) {
     if (lstOrder.size() != static_cast<qsizetype>(mapIndegree.size())) {
         QStringList lstCycle;
         for (const auto& [strName, nDeg] : mapIndegree) if (nDeg > 0) lstCycle << strName;
-        if (pErr) *pErr = QStringLiteral("流程成环，环上节点：%1").arg(lstCycle.join(QStringLiteral(", ")));
+        if (pErr) *pErr = QCoreApplication::translate("Flow", "流程成环，环上节点：%1").arg(lstCycle.join(QStringLiteral(", ")));
         return QStringList();
     }
     return lstOrder;

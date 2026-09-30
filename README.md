@@ -22,6 +22,9 @@
 
 相机与检测工具都是运行时加载的动态库：改一个算子只编译它自己的 target（例如 `cmake --build --preset debug --target quartz_tool_caliper`），产物落在 `build/<配置>/plugins/tools/`，重启 `quartz.exe` 即生效，主程序和其它算子不重编。主程序与算子 DLL 必须同一工具链、同一 Qt 与 HALCON、同一 Debug/Release，指纹不符的插件会被跳过并在系统页写明原因。
 
+加新算子或新品牌相机 / IO：`scripts/new_tool.ps1`（从模板算子生成一套源码与用例并登记六处）、`scripts/new_camera.ps1`（从假相机 / 假 IO 生成 C 边界插件并登记），
+约定（`ITool` 契约、结果表、引用登记、国际化、深度学习节点、相机 C 接口）见 [`docs/SDK-插件.md`](docs/SDK-插件.md)。界面有中文 / English 两种（系统设置里切，重启生效），译文在 `resources/i18n/`，流程见 `scripts/i18n.py` 文件头。
+
 ---
 
 ## ② 目录导览
@@ -153,6 +156,8 @@ powershell -ExecutionPolicy Bypass -File scripts\check_node_health.ps1 -Solution
 | S7 | 对位、画布、ONNX，按需单独立项 |
 | T1 | 七个检测算子：斑点、浓淡检测、拟合直线、几何运算、一维码、二维码、OCR；示例方案 `recipes/t1_demo.json` |
 | SM | 形状匹配升级到 HALCON 通用形状模型：掩模、负区域、缩放容差、多实例、原点偏移、模型检视、`quartz.exe --eval` 评测（见 ⑥） |
+| P7 | 深度学习推理（S6 的推理部分）：接姊妹项目 QuartzDeepLearningTool 的交付包，分类 / 异常检测 / 分割三个节点（`44`–`46`），CPU / GPU / TensorRT 包；中央推理引擎、投票与降级、样本页另立（设计 [`docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`](docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md)，验收 [`docs/验收记录-P7.md`](docs/验收记录-P7.md)） |
+| P8 | M6e 剩余：趋势边缘（`47`，沿一条边逐点找边看走势——缺口 / 毛刺 / 突变）、OCR 的字模比对 OCV（逐字查缺笔 / 多墨）；脚本节点与「不做脚本」原则冲突，用户定为不做（设计 [`docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`](docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md)，验收 [`docs/验收记录-P8.md`](docs/验收记录-P8.md)） |
 
 ---
 

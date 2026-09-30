@@ -167,7 +167,12 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         if (!lstStorageWarn.isEmpty()) bStorageTrusted = false;
     }
     PersistService persist(storageCfg, bStorageTrusted, Paths::root());
+    // 20260929 ZJH M9 C6b：IO 插件宿主（同相机插件那段，打一行汇总）；声明在装配器之前
+    IoPluginHost ioHost;
+    const int nIoLoaded = ioHost.loadAll(Paths::pluginsIo());
+    out << "ioPlugins: loaded=" << nIoLoaded << " skipped=" << (ioHost.records().size() - nIoLoaded) << "\n";
     SolutionAssembler assembler(registry, &camHost);
+    assembler.setIoHost(&ioHost);
     assembler.setPersist(&persist);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;

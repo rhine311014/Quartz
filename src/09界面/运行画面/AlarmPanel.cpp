@@ -24,13 +24,13 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     pLayout->setSpacing(4);
     auto* pBar = new QHBoxLayout;
     m_pCount = new QLabel(this);
-    m_pAckAll = new QPushButton(QStringLiteral("全部确认"), this);
+    m_pAckAll = new QPushButton(tr("全部确认"), this);
     pBar->addWidget(m_pCount, 1);
     pBar->addWidget(m_pAckAll);
     pLayout->addLayout(pBar);
 
     m_pTable = new QTableWidget(0, 5, this);
-    m_pTable->setHorizontalHeaderLabels({QStringLiteral("时间"), QStringLiteral("级别"), QStringLiteral("来源"), QStringLiteral("内容"), QString()});
+    m_pTable->setHorizontalHeaderLabels({tr("时间"), tr("级别"), tr("来源"), tr("内容"), QString()});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -88,8 +88,8 @@ void AlarmPanel::rebuild() {
     const ThemeTokens& t = Theme::instance().tokens();
     const QVector<AlarmRecord> vec = m_pCenter ? m_pCenter->records() : QVector<AlarmRecord>{};
     const int nActive = m_pCenter ? m_pCenter->activeCount() : 0;
-    m_pCount->setText(nActive > 0 ? QStringLiteral("未确认 %1 条（共 %2 条）").arg(nActive).arg(vec.size())
-                                  : (vec.isEmpty() ? QStringLiteral("没有报警") : QStringLiteral("全部已确认（共 %1 条）").arg(vec.size())));
+    m_pCount->setText(nActive > 0 ? tr("未确认 %1 条（共 %2 条）").arg(nActive).arg(vec.size())
+                                  : (vec.isEmpty() ? tr("没有报警") : tr("全部已确认（共 %1 条）").arg(vec.size())));
     m_pAckAll->setEnabled(nActive > 0);
     m_pTable->setUpdatesEnabled(false);
     m_pTable->setRowCount(static_cast<int>(vec.size()));
@@ -97,14 +97,14 @@ void AlarmPanel::rebuild() {
         const AlarmRecord& r = vec[i];
         const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNgText : t.colorAccent);
         auto* pTime = new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(r.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")));
-        auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? QStringLiteral("错误") : QStringLiteral("警告"));
+        auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? tr("错误") : tr("警告"));
         auto* pSource = new QTableWidgetItem(r.strSource);
         pSource->setToolTip(r.strSource);   // 来源列固定宽，长名靠悬停看全
         // 20260915 ZJH 去重计次与最近件号摆在内容后面：「触发规则 5（×37，最近件号 1487）」
         QString strText = r.strText;
-        if (r.nRepeat > 1 && r.nPartNo != 0) strText += QStringLiteral("（×%1，最近件号 %2）").arg(r.nRepeat).arg(r.nPartNo);
-        else if (r.nRepeat > 1) strText += QStringLiteral("（×%1）").arg(r.nRepeat);
-        else if (r.nPartNo != 0) strText += QStringLiteral("（件号 %1）").arg(r.nPartNo);
+        if (r.nRepeat > 1 && r.nPartNo != 0) strText += tr("（×%1，最近件号 %2）").arg(r.nRepeat).arg(r.nPartNo);
+        else if (r.nRepeat > 1) strText += tr("（×%1）").arg(r.nRepeat);
+        else if (r.nPartNo != 0) strText += tr("（件号 %1）").arg(r.nPartNo);
         auto* pText = new QTableWidgetItem(strText);
         pText->setToolTip(strText);
         for (QTableWidgetItem* p : {pTime, pLevel, pSource, pText}) p->setForeground(color);
@@ -113,15 +113,15 @@ void AlarmPanel::rebuild() {
         m_pTable->setItem(i, kColSource, pSource);
         m_pTable->setItem(i, kColText, pText);
         if (r.bAcked) {
-            auto* pAcked = new QTableWidgetItem(QStringLiteral("已确认 %1").arg(QDateTime::fromMSecsSinceEpoch(r.nAckTsMs).toString(QStringLiteral("HH:mm"))));
+            auto* pAcked = new QTableWidgetItem(tr("已确认 %1").arg(QDateTime::fromMSecsSinceEpoch(r.nAckTsMs).toString(QStringLiteral("HH:mm"))));
             pAcked->setForeground(t.colorTextDim);
             m_pTable->setItem(i, kColAck, pAcked);
         } else {
-            auto* pAck = new QTableWidgetItem(QStringLiteral("确认"));
+            auto* pAck = new QTableWidgetItem(tr("确认"));
             pAck->setForeground(t.colorAccent);
             pAck->setTextAlignment(Qt::AlignCenter);
             pAck->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(r.nId));   // cellClicked 按它找回是哪条
-            pAck->setToolTip(QStringLiteral("点一下确认这条报警"));
+            pAck->setToolTip(tr("点一下确认这条报警"));
             m_pTable->setItem(i, kColAck, pAck);
         }
     }

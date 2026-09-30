@@ -25,7 +25,7 @@ TemplatePane::TemplatePane(QWidget* pParent) : QWidget(pParent) {
     pLayout->setContentsMargins(4, 4, 4, 4);
     pLayout->setSpacing(4);
 
-    m_pTitle = new QLabel(QStringLiteral("模板"), this);
+    m_pTitle = new QLabel(tr("模板"), this);
     // 20260909 ZJH 固定文案也统一按 PlainText 走（同 PreviewStrip 三处标签的既有防御）：将来若有人给标题
     // 拼上节点名（内容来自配方，不完全可控），不会因为忘了改这一行而突然被当富文本解析
     m_pTitle->setTextFormat(Qt::PlainText);
@@ -50,13 +50,13 @@ TemplatePane::TemplatePane(QWidget* pParent) : QWidget(pParent) {
     auto* pRow = new QHBoxLayout(m_pLevelRow);
     pRow->setContentsMargins(0, 0, 0, 0);
     pRow->setSpacing(6);
-    m_pLevelLabel = new QLabel(QStringLiteral("金字塔层次：全部"), m_pLevelRow);
+    m_pLevelLabel = new QLabel(tr("金字塔层次：全部"), m_pLevelRow);
     m_pLevelLabel->setTextFormat(Qt::PlainText);
     m_pLevelSlider = new QSlider(Qt::Horizontal, m_pLevelRow);
     m_pLevelSlider->setMinimum(0);   // 0 = 全部（连 ROI 框、原点、负区域一起显示，即本窗格的常态）
     m_pLevelSlider->setMaximum(0);
     m_pLevelSlider->setPageStep(1);
-    m_pLevelSlider->setToolTip(QStringLiteral("拖它看模型在每一层金字塔上长什么样。"
+    m_pLevelSlider->setToolTip(tr("拖它看模型在每一层金字塔上长什么样。"
                                               "顶层只剩零星几个点，说明层数建多了——找得快但容易丢件"));
     connect(m_pLevelSlider, &QSlider::valueChanged, this, &TemplatePane::applyLevel);
     pRow->addWidget(m_pLevelLabel, 0);
@@ -98,14 +98,14 @@ void TemplatePane::setLevelContours(const QVector<QVector<abi::OverlayItem>>& ve
     const QSignalBlocker block(m_pLevelSlider);   // setMaximum 会夹当前值并发 valueChanged，此刻不该触发重画
     m_pLevelSlider->setMaximum(static_cast<int>(m_vecLevels.size()));   // 20260929 ZJH 滑块上限是 int；金字塔层数个位数
     m_pLevelSlider->setValue(0);
-    m_pLevelLabel->setText(QStringLiteral("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
+    m_pLevelLabel->setText(tr("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
 }
 
 void TemplatePane::applyLevel(int nValue) {
     if (nValue <= 0) {
         // 0 = 全部：还原成 show() 那一份（ROI 框 + 轮廓 + 原点 + 负区域）
         m_pView->setStaticOverlays(m_vecFullOverlays);
-        m_pLevelLabel->setText(QStringLiteral("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
+        m_pLevelLabel->setText(tr("金字塔层次：全部（共 %1 层）").arg(m_vecLevels.size()));
         return;
     }
     // 20260929 ZJH 规范审查 P1-1：三个界限统一成 int 再夹（层数个位数），否则 qBound 按 qsizetype 算、结果再收窄回 int
@@ -116,7 +116,7 @@ void TemplatePane::applyLevel(int nValue) {
     m_pView->setStaticOverlays(vec);
     qsizetype nPts = 0;   // 20260929 ZJH 这一层所有轮廓的点数合计；与容器 size() 同型
     for (const abi::OverlayItem& it : vec) nPts += it.pts.size();
-    m_pLevelLabel->setText(QStringLiteral("第 %1 层：%2 点").arg(nIdx + 1).arg(nPts));
+    m_pLevelLabel->setText(tr("第 %1 层：%2 点").arg(nIdx + 1).arg(nPts));
 }
 
 void TemplatePane::showEmpty(const QString& strWhy) {

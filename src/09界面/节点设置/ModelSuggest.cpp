@@ -3,6 +3,7 @@
 
 #include <QtGlobal>
 #include <cmath>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -81,7 +82,7 @@ Candidate tryPolarity(const HalconCpp::HImage& imgSmall, const char* szLightDark
 RoiSuggestion suggestModelRoi(const HalconCpp::HImage& hoImage) {
     RoiSuggestion out;
     if (!hoImage.IsInitialized()) {
-        out.strWhy = QStringLiteral("还没有工作图");
+        out.strWhy = QCoreApplication::translate("quartz::ui::ModelSuggest", "还没有工作图");
         return out;
     }
     try {
@@ -89,7 +90,7 @@ RoiSuggestion suggestModelRoi(const HalconCpp::HImage& hoImage) {
         if (img.CountChannels() > 1) img = img.Rgb1ToGray();
         const Hlong nW = img.Width().L(), nH = img.Height().L();
         if (nW < kMinSide || nH < kMinSide) {
-            out.strWhy = QStringLiteral("图太小（%1×%2），没法猜").arg(static_cast<qint64>(nW)).arg(static_cast<qint64>(nH));
+            out.strWhy = QCoreApplication::translate("quartz::ui::ModelSuggest", "图太小（%1×%2），没法猜").arg(static_cast<qint64>(nW)).arg(static_cast<qint64>(nH));
             return out;
         }
         // 缩图。比例取长边，两边同比例缩，框放回去时除以同一个数即可
@@ -120,7 +121,7 @@ RoiSuggestion suggestModelRoi(const HalconCpp::HImage& hoImage) {
             pBest = &cDark;
         }
         if (!pBest) {
-            out.strWhy = QStringLiteral("这张图上分不出一个明显的目标——可能整幅都差不多亮，"
+            out.strWhy = QCoreApplication::translate("quartz::ui::ModelSuggest", "这张图上分不出一个明显的目标——可能整幅都差不多亮，"
                                         "或者目标太小。手动框一下");
             return out;
         }
@@ -143,14 +144,14 @@ RoiSuggestion suggestModelRoi(const HalconCpp::HImage& hoImage) {
         out.roi = QVariantMap{{QStringLiteral("r1"), dR1}, {QStringLiteral("c1"), dC1},
                               {QStringLiteral("r2"), dR2}, {QStringLiteral("c2"), dC2}};
         out.dCoverage = ((dR2 - dR1) * (dC2 - dC1)) / (static_cast<double>(nW) * static_cast<double>(nH));
-        out.strWhy = QStringLiteral("按%1的那一块猜的，框住约 %2%。不对就直接拖动改")
-                         .arg(pBest->strPolarity == QLatin1String("light") ? QStringLiteral("较亮")
-                                                                           : QStringLiteral("较暗"))
+        out.strWhy = QCoreApplication::translate("quartz::ui::ModelSuggest", "按%1的那一块猜的，框住约 %2%。不对就直接拖动改")
+                         .arg(pBest->strPolarity == QLatin1String("light") ? QCoreApplication::translate("quartz::ui::ModelSuggest", "较亮")
+                                                                           : QCoreApplication::translate("quartz::ui::ModelSuggest", "较暗"))
                          .arg(qRound(out.dCoverage * 100.0));
         return out;
     } catch (HalconCpp::HException& e) {
         out.bValid = false;
-        out.strWhy = QStringLiteral("猜不出来：%1。手动框一下").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        out.strWhy = QCoreApplication::translate("quartz::ui::ModelSuggest", "猜不出来：%1。手动框一下").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return out;
     }
 }

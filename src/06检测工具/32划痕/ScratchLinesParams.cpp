@@ -1,6 +1,7 @@
 #include "ScratchLinesParams.h"
 #include <QVariantMap>
 #include "ToolHelpers.h"   // 20260916 ZJH spec()/validateParams 的唯一出处
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 const QVector<abi::ParamSpec>& ScratchLinesParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {
@@ -66,7 +67,7 @@ const QVector<abi::ParamSpec>& ScratchLinesParams::specs() {
 
         auto judge = [](const char* szKey, const char* szLabel, const char* szUnit, const char* szTip) {
             abi::ParamSpec s = spec(szKey, szLabel, abi::ParamTier::Judge, "判定", abi::ParamType::Double, 1e9);
-            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 2; s.strSuffix = QLatin1String(szUnit); s.strTip = QString::fromUtf8(szTip);
+            s.varMin = -1e9; s.varMax = 1e9; s.nDecimals = 2; s.strSuffix = QString::fromUtf8(szUnit); s.strTip = QString::fromUtf8(szTip);
             return s;
         };
         v.push_back(judge("countMax", "条数上限", "条", "0 = 一条划痕都不许有"));
@@ -85,13 +86,13 @@ bool ScratchLinesParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const double dLow = c.value(QStringLiteral("lowThresh")).toDouble();
     const double dHigh = c.value(QStringLiteral("highThresh")).toDouble();
     if (dHigh < dLow) {
-        if (pErr) *pErr = QStringLiteral("高阈值 %1 小于低阈值 %2：滞后阈值的高档不能比低档还低").arg(dHigh, 0, 'f', 1).arg(dLow, 0, 'f', 1);
+        if (pErr) *pErr = QCoreApplication::translate("ScratchLinesParams", "高阈值 %1 小于低阈值 %2：滞后阈值的高档不能比低档还低").arg(dHigh, 0, 'f', 1).arg(dLow, 0, 'f', 1);
         return false;
     }
     const double dMinLen = c.value(QStringLiteral("minLength")).toDouble();
     const double dMaxLen = c.value(QStringLiteral("maxLength")).toDouble();
     if (dMinLen > dMaxLen) {
-        if (pErr) *pErr = QStringLiteral("最短长度 %1 大于最长长度 %2：这样筛不出任何线").arg(dMinLen, 0, 'f', 1).arg(dMaxLen, 0, 'f', 1);
+        if (pErr) *pErr = QCoreApplication::translate("ScratchLinesParams", "最短长度 %1 大于最长长度 %2：这样筛不出任何线").arg(dMinLen, 0, 'f', 1).arg(dMaxLen, 0, 'f', 1);
         return false;
     }
     m_strImageFrom = c.value(QStringLiteral("imageFrom")).toString();

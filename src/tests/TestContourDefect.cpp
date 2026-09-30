@@ -160,6 +160,9 @@ TEST_CASE("轮廓缺陷 ②: 毛刺进 maxOutward、缺口进 maxInward，一个
     CHECK(items[1].strName == "缺口深度");
     CHECK(items[2].strName == "缺陷个数");
     CHECK(items[3].strName == "最长缺陷");
+    // 20260930 ZJH P6g 前置修复：非 ASCII 单位按 UTF-8 转（原来 QLatin1String 把「个」转成三个乱码字符）
+    CHECK(items[2].strUnit == QStringLiteral("个"));
+    CHECK(items[0].strUnit == QStringLiteral("px"));
     CHECK(items[0].bOk);
     CHECK_FALSE(items[1].bOk);
     CHECK(items[2].bOk);

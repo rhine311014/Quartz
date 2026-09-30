@@ -35,6 +35,8 @@ public:
     QVector<CameraPluginRecord> records() const { return m_vecRecords; }
     const QuartzCameraVTable*   vtableOf(const QString& strBrand) const;   // 找不到返回 nullptr
     QStringList brands() const;                                           // 20260904 ZJH 已登记的品牌列表
+    // 20260929 ZJH M9 C3（裁定 M9-b）：函数表大小认不认——≥ 1.0 大小且不超过宿主这一版
+    static bool vtableSizeOk(unsigned int nStructSize);
 private:
     QVector<CameraPluginRecord>              m_vecRecords;
     QMap<QString, const QuartzCameraVTable*> m_mapByBrand;

@@ -1,6 +1,7 @@
 // 20260913 ZJH M4-P1 Task1：主动连 PLC 的传输实现
 #include "TcpClientTransport.h"
 #include <QHostAddress>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::comm {
 
@@ -24,7 +25,7 @@ bool TcpClientTransport::open(QString* pErr) {
     if (!m_pSock->waitForConnected(m_nConnectTimeoutMs)) {
         // 20260913 ZJH 失败文案要带「连的是谁」：现场同时接几台 PLC 时，只写「连接失败」没法定位
         if (pErr) {
-            *pErr = QStringLiteral("连接 %1:%2 失败：%3")
+            *pErr = QStringLiteral("连接 %1:%2 失败：%3")   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
                         .arg(m_strHost).arg(m_nPort).arg(m_pSock->errorString());
         }
         m_pSock.reset();   // 不留半开对象
@@ -53,7 +54,7 @@ LinkState TcpClientTransport::state() const {
 
 bool TcpClientTransport::writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) {
     if (!isOpen()) {
-        if (pErr) *pErr = QStringLiteral("链路未连接（%1:%2）").arg(m_strHost).arg(m_nPort);
+        if (pErr) *pErr = QCoreApplication::translate("TcpClientTransport", "链路未连接（%1:%2）").arg(m_strHost).arg(m_nPort);
         return false;
     }
     if (data.isEmpty()) return true;   // 20260913 ZJH 空报文不算错，直接成功
@@ -62,7 +63,7 @@ bool TcpClientTransport::writeAll(const QByteArray& data, int nTimeoutMs, QStrin
     while (nSent < data.size()) {
         const qint64 n = m_pSock->write(data.constData() + nSent, data.size() - nSent);
         if (n < 0) {
-            if (pErr) *pErr = QStringLiteral("写出失败：%1").arg(m_pSock->errorString());
+            if (pErr) *pErr = QCoreApplication::translate("TcpClientTransport", "写出失败：%1").arg(m_pSock->errorString());
             return false;
         }
         nSent += n;
@@ -71,7 +72,7 @@ bool TcpClientTransport::writeAll(const QByteArray& data, int nTimeoutMs, QStrin
         if (!m_pSock->waitForBytesWritten(nTimeoutMs)) {
             // 20260913 ZJH 部分写出后超时算失败：半条报文比不发更糟，PLC 会拿它去凑下一帧的头
             if (pErr) {
-                *pErr = QStringLiteral("写出超时（已写 %1/%2 字节）：%3")
+                *pErr = QCoreApplication::translate("TcpClientTransport", "写出超时（已写 %1/%2 字节）：%3")
                             .arg(nSent).arg(data.size()).arg(m_pSock->errorString());
             }
             return false;
@@ -83,7 +84,7 @@ bool TcpClientTransport::writeAll(const QByteArray& data, int nTimeoutMs, QStrin
 bool TcpClientTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) {
     if (!pBuf) return false;   // 防御：调用方传空指针是编程错误，但不值得为它崩
     if (!isOpen()) {
-        if (pErr) *pErr = QStringLiteral("链路未连接（%1:%2）").arg(m_strHost).arg(m_nPort);
+        if (pErr) *pErr = QCoreApplication::translate("TcpClientTransport", "链路未连接（%1:%2）").arg(m_strHost).arg(m_nPort);
         return false;
     }
 
@@ -99,9 +100,9 @@ bool TcpClientTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString
         // 20260913 ZJH 两种失败要分开报：上层对它们的处置不同。
         // 对端断开 → 立刻进重连；读超时 → 按协议超时语义走（断连加退避，绝不重发）
         if (m_pSock->state() != QAbstractSocket::ConnectedState) {
-            if (pErr) *pErr = QStringLiteral("对端已断开（%1:%2）").arg(m_strHost).arg(m_nPort);
+            if (pErr) *pErr = QCoreApplication::translate("TcpClientTransport", "对端已断开（%1:%2）").arg(m_strHost).arg(m_nPort);
         } else {
-            if (pErr) *pErr = QStringLiteral("读超时（%1 ms）").arg(nTimeoutMs);
+            if (pErr) *pErr = QCoreApplication::translate("TcpClientTransport", "读超时（%1 ms）").arg(nTimeoutMs);
         }
         return false;
     }

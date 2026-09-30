@@ -1,6 +1,7 @@
 #include "LocalRunHint.h"
 
 #include "ToolStatus.h"   // 20260909 ZJH abi::toolStatusName：算子没留错误文本时退回英文状态名
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -30,10 +31,10 @@ QString firstAbnormalText(const QVector<vision::NodeBrief>& vecNodes) {
         if (strWhy.isEmpty()) {
             // 20260909 ZJH 算子没留错误文本：Ok 状态说明它跑通了、只是判定不合格；其余状态直接报英文状态名
             // （NotFound/BadInput/ConfigError/Failed/Timeout/Aborted），那几个词日志里到处都是，运维认得
-            strWhy = brief.status == abi::ToolStatus::Ok ? QStringLiteral("判定不通过")
+            strWhy = brief.status == abi::ToolStatus::Ok ? QCoreApplication::translate("quartz::ui::LocalRunHint", "判定不通过")
                                                          : QString::fromLatin1(abi::toolStatusName(brief.status));
         }
-        return QStringLiteral("%1：%2").arg(brief.strNode, strWhy);
+        return QCoreApplication::translate("quartz::ui::LocalRunHint", "%1：%2").arg(brief.strNode, strWhy);
     }
     return QString();
 }
@@ -63,18 +64,18 @@ QString localRunHint(const quartz::ui::LocalRunResult& result, const QString& st
     // 20260927 ZJH ③ P3：尾句改放这一轮的通信小结（「拦下 2 条输出（未发送）」「已发出 1 条（真发）」）——
     // 画布卡片上拦下的节点是绿色 OK，不说一句用户分不清这一轮到底发没发；没有通信调用时为空
     const QString strComm = trialOutputsSummary(result.outputs);
-    const QString strTail = strComm.isEmpty() ? QString() : QStringLiteral("；%1").arg(strComm);
+    const QString strTail = strComm.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LocalRunHint", "；%1").arg(strComm);
     if (!strLocalNode.isEmpty()) {
         QString strText = nAbnormal == 0
-            ? QStringLiteral("已跑到「%1」：%2 个节点，全部正常，%3").arg(strLocalNode, strCount, strMs)
-            : QStringLiteral("已跑到「%1」：%2 个节点，有 %3 个节点异常，%4").arg(strLocalNode, strCount, QString::number(nAbnormal), strMs);
-        if (!strBad.isEmpty()) strText += QStringLiteral("（%1）").arg(strBad);
+            ? QCoreApplication::translate("quartz::ui::LocalRunHint", "已跑到「%1」：%2 个节点，全部正常，%3").arg(strLocalNode, strCount, strMs)
+            : QCoreApplication::translate("quartz::ui::LocalRunHint", "已跑到「%1」：%2 个节点，有 %3 个节点异常，%4").arg(strLocalNode, strCount, QString::number(nAbnormal), strMs);
+        if (!strBad.isEmpty()) strText += QCoreApplication::translate("quartz::ui::LocalRunHint", "（%1）").arg(strBad);
         return strText + strTail;
     }
     const bool bPassed = result.view.pDisplay && result.view.pDisplay->bOk;   // 整条跑完才认这个工位判定口径
-    QString strText = QStringLiteral("试跑完成：%1，%2 个节点，%3")
+    QString strText = QCoreApplication::translate("quartz::ui::LocalRunHint", "试跑完成：%1，%2 个节点，%3")
                           .arg(bPassed ? QStringLiteral("OK") : QStringLiteral("NG"), strCount, strMs);
-    if (!bPassed && !strBad.isEmpty()) strText += QStringLiteral("（%1）").arg(strBad);
+    if (!bPassed && !strBad.isEmpty()) strText += QCoreApplication::translate("quartz::ui::LocalRunHint", "（%1）").arg(strBad);
     return strText + strTail;
 }
 

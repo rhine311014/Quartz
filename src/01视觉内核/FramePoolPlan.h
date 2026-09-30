@@ -43,6 +43,8 @@ struct FramePoolInputs {
     // 20260927 ZJH ① 结果落库（设计修订 v2 R6/R8）：改成**本相机在途上限 K**——出口按相机限在途（排队的 + 正在写的，
     // 令牌在池块归还之后才放），所以这台相机被出口扣住的块数恰好是 K，不再是「队列 + 正在写 1」。0 = 未启用
     int  nPersistInFlight = 0;
+    // 20260929 ZJH M9 C6c：多帧采集的工位收齐一组之前手里压着前 N−1 帧（第 N 帧算在「正在跑的那一轮」里）；装配层按相机把各采集工位的 N−1 加起来
+    int  nCaptureHold     = 0;
 };
 
 struct FramePoolPlan {

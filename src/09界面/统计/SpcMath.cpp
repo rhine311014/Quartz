@@ -2,6 +2,7 @@
 #include "SpcMath.h"
 #include <cmath>
 #include <algorithm>
+#include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
 
@@ -180,16 +181,16 @@ QVector<SpcRule> evaluateRules(const QVector<double>& vecRecent, const SpcLimits
 
 QString spcRuleName(SpcRule rule) {
     switch (rule) {
-    case SpcRule::R1Beyond3Sigma:    return QStringLiteral("超出控制限（3σ）");
-    case SpcRule::R2NineSameSide:    return QStringLiteral("连续 9 点在中心线同侧");
-    case SpcRule::R3SixTrend:        return QStringLiteral("连续 6 点单调");
-    case SpcRule::R4FourteenAlternating: return QStringLiteral("连续 14 点上下交替");
-    case SpcRule::R5TwoOfThree:      return QStringLiteral("3 点中 2 点超同侧 2σ");
-    case SpcRule::R6FourOfFive:      return QStringLiteral("5 点中 4 点超同侧 1σ");
-    case SpcRule::R7FifteenInC:      return QStringLiteral("连续 15 点全在 1σ 内");
-    case SpcRule::R8EightOutC:       return QStringLiteral("连续 8 点全在 1σ 外");
+    case SpcRule::R1Beyond3Sigma:    return QCoreApplication::translate("quartz::ui::SpcMath", "超出控制限（3σ）");
+    case SpcRule::R2NineSameSide:    return QCoreApplication::translate("quartz::ui::SpcMath", "连续 9 点在中心线同侧");
+    case SpcRule::R3SixTrend:        return QCoreApplication::translate("quartz::ui::SpcMath", "连续 6 点单调");
+    case SpcRule::R4FourteenAlternating: return QCoreApplication::translate("quartz::ui::SpcMath", "连续 14 点上下交替");
+    case SpcRule::R5TwoOfThree:      return QCoreApplication::translate("quartz::ui::SpcMath", "3 点中 2 点超同侧 2σ");
+    case SpcRule::R6FourOfFive:      return QCoreApplication::translate("quartz::ui::SpcMath", "5 点中 4 点超同侧 1σ");
+    case SpcRule::R7FifteenInC:      return QCoreApplication::translate("quartz::ui::SpcMath", "连续 15 点全在 1σ 内");
+    case SpcRule::R8EightOutC:       return QCoreApplication::translate("quartz::ui::SpcMath", "连续 8 点全在 1σ 外");
     }
-    return QStringLiteral("未知规则");
+    return QCoreApplication::translate("quartz::ui::SpcMath", "未知规则");
 }
 
 }

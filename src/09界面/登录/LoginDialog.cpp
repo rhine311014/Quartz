@@ -15,7 +15,7 @@ namespace quartz::ui {
 
 LoginDialog::LoginDialog(const UserStore& store, const QString& strReason, QWidget* pParent)
     : QDialog(pParent), m_store(store) {
-    setWindowTitle(QStringLiteral("登录"));
+    setWindowTitle(tr("登录"));
     setModal(true);
     auto* pRoot = new QVBoxLayout(this);
     if (!strReason.isEmpty()) {
@@ -26,18 +26,18 @@ LoginDialog::LoginDialog(const UserStore& store, const QString& strReason, QWidg
     auto* pForm = new QFormLayout;
     m_pUser = new QComboBox(this);
     m_pUser->setEditable(true);   // 列出已有账户省得敲，也允许敲一个（万一名单很长）
-    for (const UserRecord& r : store.users()) m_pUser->addItem(QStringLiteral("%1（%2）").arg(r.strName, roleName(r.role)), r.strName);
+    for (const UserRecord& r : store.users()) m_pUser->addItem(tr("%1（%2）").arg(r.strName, roleDisplayName(r.role)), r.strName);   // 20260930 ZJH P6f：上屏名，数据是用户名
     m_pPassword = new QLineEdit(this);
     m_pPassword->setEchoMode(QLineEdit::Password);
-    pForm->addRow(QStringLiteral("用户"), m_pUser);
-    pForm->addRow(QStringLiteral("口令"), m_pPassword);
+    pForm->addRow(tr("用户"), m_pUser);
+    pForm->addRow(tr("口令"), m_pPassword);
     pRoot->addLayout(pForm);
     m_pHint = new QLabel(this);
     m_pHint->setWordWrap(true);
     pRoot->addWidget(m_pHint);
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("登录"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("登录"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &LoginDialog::onTry);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(m_pPassword, &QLineEdit::returnPressed, this, &LoginDialog::onTry);
@@ -46,7 +46,7 @@ LoginDialog::LoginDialog(const UserStore& store, const QString& strReason, QWidg
     // 20260929 ZJH 规范审查 P0-1：用户表与备份都读坏时表是空的（UserStore::bootstrap 不再自动建 admin/admin），谁也登不上。
     // 直接说明原因并关掉「登录」键，免得现场以为是口令记错了一遍遍试；恢复步骤只写在 README 与日志里，不在登录框里公开
     if (store.users().isEmpty()) {
-        m_pHint->setText(QStringLiteral("用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）"));
+        m_pHint->setText(tr("用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）"));
         pButtons->button(QDialogButtonBox::Ok)->setEnabled(false);
     }
 }
@@ -61,7 +61,7 @@ QString LoginDialog::userName() const {
 void LoginDialog::onTry() {
     Role role = Role::Operator;
     if (!m_store.verify(userName(), m_pPassword->text(), &role)) {
-        m_pHint->setText(QStringLiteral("用户名或口令不对"));
+        m_pHint->setText(tr("用户名或口令不对"));
         m_pPassword->selectAll();
         m_pPassword->setFocus();
         return;

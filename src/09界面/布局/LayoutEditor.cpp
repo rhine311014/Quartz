@@ -163,22 +163,22 @@ void LayoutCanvas::mouseReleaseEvent(QMouseEvent*) {
 
 LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pParent)
     : QDialog(pParent), m_set(current), m_screen(initial) {
-    setWindowTitle(QStringLiteral("界面编辑"));
+    setWindowTitle(tr("界面编辑"));
     resize(980, 660);
 
     auto* pRoot = new QVBoxLayout(this);
     // 20260915 ZJH M8-T3：顶部一行——正在编辑哪一套画面 + 「从另一套复制」。两套画面各自独立，
     // 复制是给"工程师屏想从操作员屏起步、只多勾几块"这种最常见的起手式省事
     auto* pHead = new QHBoxLayout();
-    pHead->addWidget(new QLabel(QStringLiteral("正在编辑"), this));
+    pHead->addWidget(new QLabel(tr("正在编辑"), this));
     m_pScreen = new QComboBox(this);
     m_pScreen->addItem(screenTitle(Screen::Operator), static_cast<int>(Screen::Operator));
     m_pScreen->addItem(screenTitle(Screen::Engineer), static_cast<int>(Screen::Engineer));
     m_pScreen->setCurrentIndex(m_screen == Screen::Operator ? 0 : 1);
-    m_pScreen->setToolTip(QStringLiteral("操作员画面：没人登录时的屏；工程师画面：工程师/管理员登入后自动换成这一套"));
+    m_pScreen->setToolTip(tr("操作员画面：没人登录时的屏；工程师画面：工程师/管理员登入后自动换成这一套"));
     pHead->addWidget(m_pScreen);
-    auto* pBtnCopy = new QPushButton(QStringLiteral("从另一套复制"), this);
-    pBtnCopy->setToolTip(QStringLiteral("把另一套画面的摆法整份复制到当前这套（当前这套原来的摆法被覆盖）"));
+    auto* pBtnCopy = new QPushButton(tr("从另一套复制"), this);
+    pBtnCopy->setToolTip(tr("把另一套画面的摆法整份复制到当前这套（当前这套原来的摆法被覆盖）"));
     pHead->addWidget(pBtnCopy);
     pHead->addStretch(1);
     pRoot->addLayout(pHead);
@@ -194,27 +194,27 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
         const Screen other = (m_screen == Screen::Operator) ? Screen::Engineer : Screen::Operator;
         m_pCanvas->setLayout(m_set.layoutFor(other));
         rebuildPanelList();
-        m_pHint->setText(QStringLiteral("已把「%1」的摆法复制到「%2」").arg(screenTitle(other), screenTitle(m_screen)));
+        m_pHint->setText(tr("已把「%1」的摆法复制到「%2」").arg(screenTitle(other), screenTitle(m_screen)));
     });
 
     // 20260914 ZJH 右侧显隐勾选。与画布同一份数据两种操作方式：拖是摆位置，勾是决定上不上屏。
     // 分开是因为"把一块面板从屏上拿掉"不该靠"把它拖到看不见的地方"——那样它就真找不回来了
     auto* pSide = new QVBoxLayout();
-    pSide->addWidget(new QLabel(QStringLiteral("显示哪些面板"), this));
+    pSide->addWidget(new QLabel(tr("显示哪些面板"), this));
     m_pList = new QListWidget(this);
     m_pList->setMaximumWidth(200);
     pSide->addWidget(m_pList, 1);
-    auto* pBtnReset = new QPushButton(QStringLiteral("恢复出厂布局"), this);
+    auto* pBtnReset = new QPushButton(tr("恢复出厂布局"), this);
     // 20260914 ZJH 这个按钮是整个编辑器的安全网：现场把屏幕拖成一团乱麻时，得有一条回得去的路，
     // 否则唯一的办法是找工程师删配置文件
     connect(pBtnReset, &QPushButton::clicked, this, [this] {
         m_pCanvas->setLayout(ScreenLayout::defaultLayout());
         rebuildPanelList();
-        m_pHint->setText(QStringLiteral("已恢复出厂布局"));
+        m_pHint->setText(tr("已恢复出厂布局"));
     });
     // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：添加 / 删除控件实例。删除只对实例开放——内建面板只能隐藏
-    auto* pBtnAdd = new QPushButton(QStringLiteral("添加控件…"), this);
-    m_pBtnRemove = new QPushButton(QStringLiteral("删除控件"), this);
+    auto* pBtnAdd = new QPushButton(tr("添加控件…"), this);
+    m_pBtnRemove = new QPushButton(tr("删除控件"), this);
     m_pBtnRemove->setEnabled(false);
     connect(pBtnAdd, &QPushButton::clicked, this, [this] {
         PanelConfigDialog dlg(m_catalog, this);
@@ -222,10 +222,10 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
         ScreenLayout layout = m_pCanvas->layout();
         QString strWhy;
         const QString strId = layout.addPanel(dlg.kind(), dlg.config(), 3, 2, &strWhy);
-        if (strId.isEmpty()) { m_pHint->setText(QStringLiteral("加不进去：%1").arg(strWhy)); return; }
+        if (strId.isEmpty()) { m_pHint->setText(tr("加不进去：%1").arg(strWhy)); return; }
         m_pCanvas->setLayout(layout);
         rebuildPanelList();
-        m_pHint->setText(QStringLiteral("已添加「%1」，拖它调整位置与大小").arg(panelTitleOf(*layout.find(strId))));
+        m_pHint->setText(tr("已添加「%1」，拖它调整位置与大小").arg(panelTitleOf(*layout.find(strId))));
     });
     connect(m_pBtnRemove, &QPushButton::clicked, this, [this] {
         QListWidgetItem* pItem = m_pList->currentItem();
@@ -236,7 +236,7 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
         if (!layout.removePanel(strId, &strWhy)) { m_pHint->setText(strWhy); return; }
         m_pCanvas->setLayout(layout);
         rebuildPanelList();
-        m_pHint->setText(QStringLiteral("已删除控件"));
+        m_pHint->setText(tr("已删除控件"));
     });
     connect(m_pList, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* pCur, QListWidgetItem*) {
         m_pBtnRemove->setEnabled(pCur && isInstanceId(pCur->data(Qt::UserRole).toString()));
@@ -247,7 +247,7 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
     pTop->addLayout(pSide);
     pRoot->addLayout(pTop, 1);
 
-    m_pHint = new QLabel(QStringLiteral("拖动方块摆位置，拖右下角改大小；落点会吸到格子上"), this);
+    m_pHint = new QLabel(tr("拖动方块摆位置，拖右下角改大小；落点会吸到格子上"), this);
     m_pHint->setWordWrap(true);
     m_pHint->setTextFormat(Qt::PlainText);
     pRoot->addWidget(m_pHint);
@@ -255,8 +255,8 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     // 20260914 ZJH 截图复核改的：QDialogButtonBox 的缺省按钮文字是英文（进程没装中文翻译），
     // 而整个界面都是中文，两个英文按钮摆在最显眼的确认位置上格外扎眼。显式给中文
-    pButtons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
-    pButtons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    pButtons->button(QDialogButtonBox::Ok)->setText(tr("确定"));
+    pButtons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(pButtons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     pRoot->addWidget(pButtons);
@@ -264,7 +264,7 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
     connect(m_pCanvas, &LayoutCanvas::layoutChanged, this, [this] { rebuildPanelList(); });
     connect(m_pCanvas, &LayoutCanvas::placementRejected, this, [this](const QString& strWhy) {
         // 20260914 ZJH 把被拒的原因说出来。只让块弹回去而不说为什么，用户会反复试同一个位置
-        m_pHint->setText(QStringLiteral("放不下：%1").arg(strWhy));
+        m_pHint->setText(tr("放不下：%1").arg(strWhy));
     });
     connect(m_pList, &QListWidget::itemChanged, this, [this](QListWidgetItem* pItem) {
         if (!pItem) return;
@@ -279,12 +279,12 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
             QString strWhy;
             bool bMoved = false;
             if (!layout.showAnywhere(strId, &strWhy, &bMoved)) {
-                m_pHint->setText(QStringLiteral("「%1」勾不出来：%2").arg(panelTitle(strId), strWhy));
+                m_pHint->setText(tr("「%1」勾不出来：%2").arg(panelTitle(strId), strWhy));
                 const QSignalBlocker block(m_pList);
                 pItem->setCheckState(Qt::Unchecked);   // 勾不回来就把勾去掉，别让列表说谎
                 return;
             }
-            if (bMoved) m_pHint->setText(QStringLiteral("「%1」原来的位置被占了，已摆到空处——拖它调整大小与位置").arg(panelTitle(strId)));
+            if (bMoved) m_pHint->setText(tr("「%1」原来的位置被占了，已摆到空处——拖它调整大小与位置").arg(panelTitle(strId)));
         } else {
             layout.setVisible(strId, false);
         }
@@ -316,7 +316,7 @@ void LayoutEditor::switchScreen(Screen s) {
     m_screen = s;
     m_pCanvas->setLayout(m_set.layoutFor(m_screen));
     rebuildPanelList();
-    m_pHint->setText(QStringLiteral("正在编辑「%1」").arg(screenTitle(m_screen)));
+    m_pHint->setText(tr("正在编辑「%1」").arg(screenTitle(m_screen)));
 }
 
 LayoutSet LayoutEditor::result() const {

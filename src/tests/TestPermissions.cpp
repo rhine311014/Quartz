@@ -9,6 +9,15 @@
 #include <QTemporaryDir>
 using namespace quartz::ui;
 
+// 20260929 ZJH M9 C4（裁定 M9-j，先红后绿）：设备设置——工程师、管理员有，操作员没有；有中文名、进全量清单
+TEST_CASE("Capability: 设备设置（M9 C4）") {
+    CHECK_FALSE(roleHas(Role::Operator, Capability::EditDevice));
+    CHECK(roleHas(Role::Engineer, Capability::EditDevice));
+    CHECK(roleHas(Role::Admin, Capability::EditDevice));
+    CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("设备设置"));
+    CHECK(allCapabilities().contains(Capability::EditDevice));
+}
+
 namespace {
 // 20260929 ZJH 规范审查 P0-1 用例的两个小工具：原样写 / 原样读一个文件（模拟断电截断、磁盘坏块、手工改坏）
 void writeRaw(const QString& strPath, const QByteArray& baBytes) {

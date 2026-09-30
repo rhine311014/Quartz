@@ -1,6 +1,397 @@
 # 开发记录
 
+## [2026-09-30]
+
+### 13:01 - 用户确认合并 PR #12
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 12:58「提交推送合并然后重新编译DEBUG」。PR #12（`p7-dl-infer` → main：相机块 C2–C6 + P5 表达式判定 + P6 英文界面与 SDK + P7 深度学习推理 +
+  P8 趋势边缘与 OCV + 同步 main）合并前远端 main 仍是 `e512ff5`、本分支落后 0，可直接合；仓库没有 CI。交接改成「已合进 main」、本条随 PR 一起合入；
+  `p5-expr-calc` / `worktree-ui-template-wizard` 两条下层分支的内容都已在 main 里。相机块剩下的 C0 / C1 / C7 从新的 main 另起分支
+- **关联功能**: 合并 / 交接
+
+### 12:02 - 从零构建验证与交接
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 同步 main 后按老规矩做从零构建验证：`git archive` 已提交的树（`805186e`）解到全新目录（1359 个文件）→ 重配置 → 全目标构建 0 错误 0 警告（45 个算子插件）→
+  全量 1753 例 0 失败（45901 断言，4 例跳过）→ 节点健康 PASS（8 个节点）→ i18n check 0；验证完删掉全新目录。交接更新到「main 已同步、推送与开 PR 待问」
+  （建议从 `p7-dl-infer` 开一个 PR：相机块 C2–C6 + P5–P8 + 同步 main；相机块 C0 / C1 / C7 等网口另开）
+- **关联功能**: 同步 main / 交接
+
+### 11:51 - 表达式引擎与计算规则搬进 abi
+- **修改文件**: `src/06检测工具/00公共/Expr.h`、`Expr.cpp`、`CalcRules.h`、`CalcRules.cpp` → `src/01视觉内核/abi/`（改名），`src/01视觉内核/abi/CMakeLists.txt`、
+  `src/01视觉内核/CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`src/06检测工具/18计算/CMakeLists.txt`、`44` / `45` / `46` 三个深度学习插件的 `CMakeLists.txt`（只改注释）、
+  `src/tests/CMakeLists.txt`（只改注释）, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`, `docs/SDK-插件.md`, `src/06检测工具/README.md`
+- **修改类型**: 重构
+- **修改内容**: 合 main 后唯一剩下的红：main 的依赖方向规则（`TestSourceRules`）不许内核、界面包含检测工具目录，而 P5 把表达式引擎与计算规则解析放在 `06检测工具/00公共`，
+  内核的引用登记 / 体检（`NodeRefs.cpp`、`NodeRefCheck.cpp`）与界面的规则表（`CalcRulesTable.cpp`）都包含它们；例外清单只许删不许加。
+  计算规则的语法本来就是界面、内核、计算插件三方共用的契约，三方都被允许依赖的只有 abi → 四个文件搬进 `01视觉内核/abi/`、只编进 `quartz_abi.dll` 一处，
+  公开成员函数与自由函数标 `QUARTZ_ABI_API`（同 abi 既有约定：不导出整个类，免 C4251；不改任何结构布局）；内核、界面、计算插件不再各编一份、不再私自包含检测工具公共目录。
+  P5 设计裁定 P5-i 记修订；SDK 文档公共件那段、检测工具 README 计算节点一行改到新位置。
+  闸门：全目标构建 0 错误 0 警告；全量 1753 例 0 失败（45901 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: 同步 main / 规范审查依赖方向
+
+### 11:41 - 同步 main（PR #8 / #10 / #11）
+- **修改文件**: 合并提交（`origin/main` `e512ff5` 进 `p7-dl-infer`）；冲突 20 个文件：`DEVLOG.md`、`src/01视觉内核/`（CalibQuality、CalibSolver、FlowEngine、PluginHost）、
+  `src/06检测工具/`（15二维码、16OCR、26卡尺阵列、40光度立体、41景深融合、42去模糊）、`src/07适配层/LocalFlowRunner.cpp`、`src/08权限/UserStore.cpp`、
+  `src/09界面/`（ViewToolBar、CalibWizard、CalibWizardLogic、AboutInfo、PixelReadout、VerdictBlock）、`src/tests/TestPermissions.cpp`；
+  另改 `src/01视觉内核/abi/ToolPluginAbi.h`、`src/tests/TestAbi.cpp`、`Station.cpp`、`HalconAcqCamera.cpp`、`PluginCamera.cpp`、`TowerLight.cpp`、`DlPackage.cpp`、`Expr.cpp`、
+  `SolutionAssembler.cpp`、`ImagePyramid.h`、`QuartzApplication.cpp`、`main.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`
+- **修改类型**: 合并
+- **修改内容**: 用户 09-30「在 p7-dl-infer 上合 main、修完再问推送」。main 带进 23 个提交：PR #8（GL 视图 16 位显示、工位格像素读数）、PR #10（HALCON 讲义精读：标定可靠性、
+  OCR 亮字反色分类、找文本 / 提边 / 提线单帧上限、二维码中止与不可分级、授权按错误码判、错误带算子名）、PR #11（规范审查整改：用户表原子写与备份恢复、异常屏障、
+  FlowEngine::run 拆开、打开收窄告警、源码规则用例、注释行号改符号名）。解法：
+  ① 本线 P6 包的翻译与 main 的新结构 / 新函数名（`pixelValueText`、`describeCurrentException`、`halconErrorText`、`isHalconLicenseError`）两边合在一起；
+  ② FlowEngine 整份取 main 的拆分版，再把本线的两件事重做一遍（「计算」节点读分支的豁免、报错在产生处译——`i18n.py wrap-errors`）；
+  ③ OCR：main 的「找文本超时」与本线的字模比对都留，超时那一帧不示教、不比对（字数是假的），点了示教的报「没教成」；
+  ④ main 新代码里 109 处漏包的中文：界面 / 报错的 `wrap` / `wrap-errors` 包进翻译，只进日志的（用户表恢复说明、界面事件异常的日志那一份）留中文标 skip；
+     报警与日志共用一句的拆成两份（日志中文、报警译文）；译文补 61 + 14 条；
+  ⑤ main 打开 `QT_CC_WARNINGS` 后本线代码冒出 9 处 C4244（qsizetype → int）：局部变量改 qsizetype，接口是 int 的在返回处显式转；
+  ⑥ 尺寸快照：设备线 M9 C2 / C6c 在 Frame 末尾追加两个字段（88 → 104 字节），按快照的规矩 kAbiVersion 升到 4、快照改 104。
+  DEVLOG 冲突按时间倒序穿插（本线 27 条、main 17 条）。
+  余下一条源码规则红（内核、界面包含了检测工具公共目录里的表达式引擎与计算规则）另起一个提交修
+- **关联功能**: 同步 main / 规范审查跨线影响
+
+### 10:56 - 脚本节点定为不做
+- **修改文件**: `docs/superpowers/plans/2026-09-09-quartz-master-development-plan.md`, `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`, `docs/验收记录-P8.md`, `README.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 答复：脚本节点（A-40）不做，维持架构原则 5「不做脚本」——总体计划的 A-40 划掉并注明原因，设计裁定 P8-f 记下答复，验收记录、README 路线表、交接同步；
+  另一问答「先在 `p7-dl-infer` 上合 main、修完再问推送」写进交接
+- **关联功能**: P8 M6e / 总体计划
+
+### 09:56 - P8 结项：真图验收与文档
+- **修改文件**: `docs/验收记录-P8.md`（新增）, `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`, `docs/SDK-插件.md`, `README.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P8 收尾（设计 §1 P8d）。HALCON 自带例图做真图对照：趋势边缘跑 `fin1..3`——每张图先用亚像素轮廓 + geotukey 稳健拟圆给名义路径，三处毛刺都只报在毛刺那一段
+  （缺陷段落在例程 `fin.hdev` 参照框的行范围里，最大突变在毛刺顶端；偏离容差 3 px 时会多出零件边本身 3–7 px 的起伏）；OCV 跑 `pen-01..30`——参照按例程 `print_check.hdev`
+  用 hrunxl 跑（1–15 好、16–29 有缺陷、30 找不到件），节点只拿 pen-01 示教：分割阈值放到字与浅灰斜杠之间后 30 张都是 4 个字，缺省阈值下好件 15 / 15 合格、缺陷 12 / 14 查出，
+  漏的两张是斜杠上的缺陷与字边的细差（15 张训出的方差模型才分得出）。设计 §3（进度与查出的事）、§0 更正「例程把幅值膨胀一圈」的说法；
+  SDK 文档 §2 加「示教类请求用递增计数器」与「可复用的公共件」两段；README 路线表加 P8；验收记录；交接更新到 P8 结项（脚本节点待定、推送前要先同步 main：试合 19 个文件冲突）。
+  闸门沿用 P8b（纯文档）：全目标构建 0 错误 0 警告；全量 1688 例 0 失败（42963 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P8 M6e / 验收
+
+### 09:53 - OCR 字模比对 OCV（P8b）
+- **修改文件**: `src/06检测工具/16OCR/OcvTemplates.h`、`.cpp`（新增）, `src/06检测工具/16OCR/OcrParams.h`、`.cpp`, `src/06检测工具/16OCR/OcrTool.h`、`.cpp`, `src/06检测工具/16OCR/CMakeLists.txt`,
+  `src/tests/TestOcv.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`,
+  `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P8 第二段（M6e A-25；设计 §1 P8b，裁定 P8-d / P8-d′ / P8-e）。OCR 加开关「字模比对」（`ocvMode`，缺省关、老配方逐位不变）：用 OCR 同一套分割出的字，
+  第 i 个字比第 i 张字模（按分割顺序，字数不符只出「字模字数」一行红、不逐字比）。字模的示教 / 装载 / 比对是独立小类 `OcvTemplates`：
+  专家档计数器 `ocvTeachRequest` 加一 → 下一帧每字截一张（外接框外扩 2 px，图的域 = 字区域），填了 `ocvFile` 落盘成 `.hobj`（临时文件 + 改名、按路径互斥），
+  装载按路径 + 修改时间 + 大小缓存（别的实例重教后下一帧就换）；打开配方那次装参数不算示教，示教那一帧失败（没分割出字、区域在图外、写不了盘）报配置错、不留到下一帧。
+  比对：direct 变差模型，容差图 = 字模的 `sobel_amp('sum_abs', 3)`（不膨胀，细笔画的缺笔才查得出），阈值改了即时重备；**按字的重心对位**——
+  写代码时先照原设计按外接框中心对位，用例照出沾一个 2 × 3 px 小点就差 2 px、报 44 px 假差异（试过 ±1 px 找位也只救回 1 px），改按重心（设计 P8-d′ 已记）。
+  新输出 ocvDiff / ocvDiffs（轴 ocvChar）/ ocvCount / ocvTemplates；检查项「字模差异」（键 `ocvDiffMax`，缺省 20 px）与「字模字数」；差异区域画轮廓。
+  工具目录的 OCR 说明与别名加「OCV / 字模 / 印刷质量」。译文：显示串 18 条、界面 / 报错 12 条。
+  用例 5 条（合成字：参数与往返、关着不出项、示教与比对全流程——没示教、示教、整数与亚像素挪位、缺笔、糊墨、贴边细缺口、沾点、少字、调上限、调阈值、区域在图外点示教；落盘与重载 / 首次装参数 / 累积 / 示教失败不留 / 提交失败；位深）；变异 19 条全红（字模 8、接线 8、参数 2，外加补跑的 3 × 3 膨胀）——「容差图膨胀」第一轮活下来：用例里的缺陷都离边远，补「竖笔左边缘啃掉 2 px」一条后 5 × 5 与 3 × 3 都红。
+  闸门：全目标构建 0 错误 0 警告；全量 1688 例 0 失败（42963 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P8 M6e / OCV
+
+### 09:03 - 趋势边缘节点（P8a）
+- **修改文件**: `src/06检测工具/00公共/CaliperPath.h`（新增）, `src/06检测工具/00公共/TrendAnalysis.h`（新增）, `src/06检测工具/47趋势边缘/`（新增：TrendEdgeParams / TrendEdgeTool / Plugin.cpp / CMakeLists.txt）,
+  `src/06检测工具/26卡尺阵列/CaliperArrayTool.h`、`.cpp`, `src/tests/TestTrendEdge.cpp`（新增）,
+  脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、
+  `src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `src/01视觉内核/NodeRefs.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`,
+  `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`（新增）
+- **修改类型**: 新增 / 重构
+- **修改内容**: P8 第一段（M6e A-16；设计 §1 P8a，裁定 P8-a … P8-c）。卡尺阵列的「沿线 / 圆弧均布 N 个卡尺、量测方向垂直于路径、单边给有符号位置、量测句柄缓存」
+  抽成 `00公共/CaliperPath.h` 两边共用，卡尺阵列改调它（行为逐位不变，现有 4 例 268 断言守）。新节点「趋势边缘」（类型 TrendEdge、目录 47、逐个检测 Eligible、路径跟随基准）：
+  沿路径量 100 个（3..2000）边位置，走势分析是纯函数 `TrendAnalysis.h`——基准「拟合」（直线按线性、圆弧按一阶谐波，两遍稳健：剔掉 2.5 倍 MAD 尺度外的点再拟合，缺口不把基准拉偏）
+  或「中位数」（倾斜本身算缺陷）；缺陷段 = 连续 ≥ 最短点数个点偏离超容差（没量到的点不打断也不计入），突变 = 相邻两个量到的点的位置差，整圈时缺陷段与突变跨接缝相连。
+  判定四条：最大偏离 / 最大突变 / 缺陷段数（缺省 0）/ 量到个数，键按「来源字段 + Min/Max」起名；出逐点位置 / 偏离 / 行列（轴 scan）与缺陷起止 / 峰值（轴 defect）；
+  叠加路径、卡尺框（点数 ≤ 上限才画）、边迹、缺陷段与超限突变。译文：显示串 38 条、界面 / 报错 10 条。
+  用例 6 条（纯分析 3：倾斜直线 + 缺口两种基准、偏心圆谐波、NaN / 突变 / 接缝 / 最短点数 / 全空；节点 3：直边缺口起止与突变位置误差 < 1 px、部分出图、圆边缺口与接缝缺口、
+  斜边拟合 0 缺陷 / 中位数有缺陷、基准平移推出图外）；变异 22 条全红（走势 8、节点 8、参数 2、共用几何 3（连卡尺阵列用例一起跑）、跟随基准登记 1）。
+  闸门：全目标构建 0 错误 0 警告；全量 1683 例 0 失败（42725 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P8 M6e / 趋势边缘
+
+### 08:21 - P7 结项：真包验收与 TensorRT 设备
+- **修改文件**: `src/06检测工具/00公共/DlPackage.cpp`, `resources/i18n/quartz_en.ts`, `docs/SDK-插件.md`, `README.md`, `docs/验收记录-P7.md`（新增）,
+  `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P7 第五段（设计 §1 P7e）。一次性驱动装全部插件，用姊妹项目 `testdata/_deploy_out` 的真交付包在四张测试图（三张 5472×3648、一张 16384×10240）上
+  CPU / GPU 各跑一遍：分类 fp32 在 GPU 上对大图判「次品 0.525889」，与姊妹项目自己的评估记录 0.5258889 逐位一致；异常分数与清单说明里的标定统计（0.5394 / 0.4709 / 0.4272）逐位一致；
+  配置错误路径（TensorRT 包上 CPU、ONNX、包里没阈值、种类不符）句子都对。**查出并修掉**：三个 TensorRT 包在 GPU 上报 #7742——姊妹项目是在 AI² 的 TensorRT 加速器设备上优化的，
+  推理也得用它 → 底座对 TensorRT 包改从 `query_available_dl_devices('ai_accelerator_interface','tensorrt')` 取设备（认不到说清楚），设备说明标「GPU (TensorRT)」；
+  修好后分类 fp16 / int8 稳态 6 ms、分割 fp16 19–40 ms。另记：int8 包把大图从「次品 0.52x」翻成「良品 0.516」（临界件上量化改判）。
+  `docs/SDK-插件.md` 加 §8「深度学习节点」（底座、骨架、新加 DL 节点的步骤、跟随基准登记、判定键命名、测试做法、HALCON 实测事实），改限键命名写进 §3；
+  README 路线表加 P7；验收记录；设计 §3；HANDOFF 更新到 P7 结项。
+  闸门：全目标构建 0 错误 0 警告；全量 1677 例 0 失败（42295 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P7 深度学习推理 / 验收
+
+### 08:09 - 深度学习分割节点（P7d）
+- **修改文件**: `src/06检测工具/46深度学习分割/`（新增：DlSegmentParams / DlSegmentTool / Plugin.cpp / CMakeLists.txt）, `src/tests/TestDlSegment.cpp`（新增）,
+  脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、
+  `src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `src/01视觉内核/NodeRefs.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`
+- **修改类型**: 新增
+- **修改内容**: P7 第四段（设计 §1 P7d，裁定 P7-f）。脚手架起步：类型 DlSegment、目录 46、逐个检测 Eligible；跟随基准登记为「检测区域 = 矩形」条件跟随。
+  模型逐像素给类别号（segmentation_image 是 real 图，按号 ± 0.5 取区域）；每个缺陷类（清单第 0 类背景除外，号按模型 class_ids 的位置取）先映回原图再分连通块，
+  比「最小区域」小的碎点不计（至少 1 px²：空区域做连通域会留一个面积 0 的对象），量原图面积；判定 = 每类面积 ≤ 缺陷面积上限（一个上限管全部缺陷类，缺省 0）；
+  检查项「<类名>面积」（类名是包里的数据，照原样）；出同轴列表 classNames / classAreas（轴 class）+ 缺陷总面积 / 块数 / 推理设备；各类轮廓按该类判定上色。
+  判定参数键叫 classAreasMax（「改限」按「来源字段 + Max」找得到，改哪一类都写这一个上限）。译文：显示串 9 条、工具目录 / 报错 3 条。
+  用例 2 条（面积按原图像素精确手算、背景不计、上限与最小区域、矩形框、基准推出图外、类别数不配套）；变异 12 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1677 例 0 失败（42295 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P7 深度学习推理 / 分割节点
+
+### 07:53 - 深度学习异常检测节点（P7c）
+- **修改文件**: `src/06检测工具/45深度学习异常检测/`（新增：DlAnomalyParams / DlAnomalyTool / Plugin.cpp / CMakeLists.txt）, `src/tests/TestDlAnomaly.cpp`（新增）,
+  脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、
+  `src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `src/01视觉内核/NodeRefs.cpp`, `src/06检测工具/44深度学习分类/DlClassifyTool.cpp`,
+  `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P7 第三段（设计 §1 P7c，裁定 P7-f）。脚手架起步：类型 DlAnomaly、目录 45、逐个检测 Eligible；跟随基准登记为「检测区域 = 矩形」条件跟随。
+  出异常分数 / 判定线 / 异常面积 / 推理设备；判定 = 分数 ≤ 线（相等算合格）；判定线 = 节点上填的（> 0）优先，否则用交付包里的，两边都没有 = 配置错误不跑（不瞎定一条线）；
+  超线像素（分数 = 异常图最大值，09-30 实测）映回原图画 NG 轮廓、报面积，不参与判定；检查项「异常分数」的说明写线是哪来的。
+  判定参数键叫 scoreMax（「改限」按「来源字段 + Max」找得到）。顺带：分类节点报错 / 说明里列类别的分隔符「、」走翻译（P7b 漏跑 `i18n.py check`，本段查出）；
+  闸门脚本加上 `check`。译文：显示串 6 条、工具目录 / 报错 6 条。用例 3 条（含包里 / 节点上两条线的优先级、相等算合格、矩形框、框跟着基准平移）；变异 11 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1675 例 0 失败（42138 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P7 深度学习推理 / 异常检测节点
+
+### 07:36 - 深度学习分类节点（P7b）
+- **修改文件**: `src/06检测工具/44深度学习分类/`（新增：DlClassifyParams / DlClassifyTool / Plugin.cpp / CMakeLists.txt）, `src/06检测工具/00公共/DlNode.h`（新增）,
+  `src/tests/TestDlClassify.cpp`、`src/tests/DlTestSupport.h`（新增）, 脚手架登记六处（`src/06检测工具/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/tests/CMakeLists.txt`、
+  `src/09界面/主题/ToolCatalog.cpp`、`src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`）, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `src/06检测工具/README.md`, `src/01视觉内核/NodeRefs.cpp`, `src/tests/TestInstanceRegions.cpp`,
+  `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`
+- **修改类型**: 新增
+- **修改内容**: P7 第二段（设计 §1 P7b，裁定 P7-b / P7-d / P7-f / P7-g）。用 P6i 的脚手架 `new_tool.ps1` 起步（第一次自己用）：类型 DlClassify、目录 44、逐个检测 Eligible。
+  三个 DL 节点共用的骨架 DlNode.h（header-only）：共用五个参数（交付包目录 Folder / 推理设备 自动·CPU·GPU / 检测区域 全图·矩形 / 检测框 / 输入图键）、
+  一次推理的骨架（取图 → 准备会话：失败 = 配置错误 → 框按基准放、中心出图 = 业务 NG 不推理 → 摆正裁剪 → 开跑前查停止与截止 → 预处理 + 推理）、区域轮廓叠加。
+  分类：出类别名 / 类别号 / 置信度 / 推理设备；判定 = 类别在「合格类别」里（留空 = 包里第一个类别）且置信度 ≥ 下限；合格类别写了包里没有的名字 = 配置错误并点名包里有哪些；
+  检查项「类别」（0/1）+「置信度」，结论写在框的角上；「改限」按「来源字段 + Min」落到 confidenceMin（用例用判定页的 limitKeysFor 核）。
+  跟随基准登记为条件跟随（`NodeRefs.cpp`：检测区域 = 矩形时才读基准，同形状匹配「指定区域」）：矩形模式跟着逐个的源进区，全图不进区、对整图只跑一次；
+  `dlRun` 的基准由节点显式传 `ctx.hoBase`（TestFieldDecl 扫 *Tool.cpp 对账）。设计稿 P7-g 同步。用例共用 DlTestSupport.h（HALCON 自带模型现场拼包）。
+  译文：显示串 13 条、工具目录 / 报错 8 条。用例 TestDlClassify 4 条（95 断言）+ 逐个检测区一例；变异 18 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1672 例 0 失败（38010 断言，4 例跳过）；节点健康 PASS（8 个节点）
+- **关联功能**: P7 深度学习推理 / 分类节点
+
+### 07:04 - 节点健康闸门漏行修复
+- **修改文件**: `scripts/check_node_health.ps1`
+- **修改类型**: 修改
+- **修改内容**: P7a 闸门时发现：经 Python 子进程调本脚本只解析到 8 个节点里的 4 个，照报 PASS。根因：PowerShell 捕获 exe 输出按 [Console]::OutputEncoding 解码，
+  控制台不是 UTF-8（GBK）时中文节点名的 UTF-8 字节把「 avgUs=」前的空格吞进双字节字，逐节点行正则对不上；原有「一行都没解析到才 FAIL」抓不到部分漏行——
+  漏掉的那几行里可能正有失败的节点。加三道：捕获前把解码设成 UTF-8（设不上就算了）；正则容忍空格被吞；以 ASCII 行首「node 」计数，解析到的比它少判 FAIL（退出码 6）。
+  验证：子进程路径 8/8 PASS；撤掉前两道只留兜底 → nodes=4/8 FAIL、退出码 6；PowerShell 直跑 8/8 PASS
+- **关联功能**: 闸门 / 节点健康
+
+### 07:03 - 深度学习交付包底座（P7a）
+- **修改文件**: `src/06检测工具/00公共/DlPackage.h`、`DlPackage.cpp`（新增）, `src/tests/TestDlPackage.cpp`（新增）, `src/tests/CMakeLists.txt`,
+  `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: P7 第一段（设计 §1 P7a，裁定 P7-a … P7-i）。接姊妹项目 QuartzDeepLearningTool 的交付包（目录：model.hdl + manifest.json）：
+  读清单并校验（格式版本 / 种类 / ONNX 留 M10 / 权重在不在 / 输入尺寸 / 通道 / 值域 / 类别名 / 预处理本机认不认，每种一句原因）；
+  预处理逐步照抄姊妹项目（通道对齐 → 直接拉伸 → 转 real → 按值域线性映射，16 位图不先压 8 位）；模型缓存（权重路径 + 修改时间 + 设备没变不重载，
+  TensorRT 包（fp16 / int8 或带 TensorRT 版本）不许上 CPU，先判设备再读模型；包里的显卡与本机不同只记日志）；检测框按基准连旋转与尺度一起摆正后裁
+  （一次 affine_trans_image_size，单位基准 + 整数框 = 逐像素拷贝，出图部分补 0）；结果区域按拉伸比 + 裁剪矩阵的逆映回原图；推理会话（清单按修改时间缓存、
+  种类核对、类别数与模型 class_ids 核对、类别号按 class_ids 的位置取名）。设计稿 P7-g 修订：原稿「按裁剪偏移平移回去」只对不转的基准成立。
+  hrunxl 实测：分割 compact 的 segmentation_image 是 real 图；GC 异常模型没训练也能推理且分数 = 异常图最大值；initial 异常模型没训练报 #7881。
+  用例 7 条用 HALCON 自带预训练分类器现场拼包、跑 CPU；变异三批 35 条全红。
+  闸门：全目标构建 0 错误 0 警告；全量 1668 例 0 失败（37816 断言，4 例跳过）；节点健康 PASS（8 个节点）
+- **关联功能**: P7 深度学习推理 / 交付包底座
+
+### 06:03 - P6 验收与判定页列宽
+- **修改文件**: `docs/验收记录-P6.md`（新增）, `docs/images/p6-run-en.png`、`p6-editor-en.png`、`p6-node-setup-en.png`（新增）, `src/09界面/节点设置/JudgePage.cpp`,
+  `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 结项（裁定 P6-i）。离屏驱动载缺省方案、装全部插件、本地跑一帧刹车盘例图，截英文界面三张：运行画面运行态（检查项表 Score / Count / Width / Diameter / Roundness）、
+  编辑器（选中找圆、灌入结果）、节点设置（找圆试跑后的判定页）；可见中文只剩方案数据。验收中查出判定页名字列在英文下被挤没（右栏 ~330 px，Stretch 列只剩几个像素）
+  → 改成按内容定宽（110 ~ 260 px），放不下出横向滚动条。验收记录写明闸门、提交、截图、接受的代价与以后加字的流程。
+  闸门：全目标构建 0 错误 0 警告；全量 1661 例 0 失败（37644 断言，4 例跳过）；节点健康 PASS
+- **关联功能**: P6 国际化验收 / 节点设置判定页
+
+### 05:51 - 插件 SDK 脚手架（P6i）
+- **修改文件**: `scripts/new_tool.ps1`（新增）, `scripts/new_camera.ps1`（新增）, `docs/SDK-插件.md`（新增）, `README.md`, `src/tests/TestIoDevice.cpp`,
+  `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 第九段（设计 §1 P6i、§3）。`new_tool.ps1` 从模板算子生成一套源码与用例（目录序号自动取下一个）并登记六处：检测工具 CMake、测试插件依赖、测试源文件、
+  工具目录、逐个检测分类表、算子总数；锚点不是恰好一处就停，`-DryRun` 只报不写；生成完即绿。`new_camera.ps1` 把假相机 / 假 IO 复制成新品牌的 C 边界插件
+  （改结构体名、函数前缀、品牌串、序列号，剥掉假相机验 1.0 兼容的条件编译块），写清单并登记到根 CMake。`docs/SDK-插件.md` 讲两种插件的边界、`ITool` 契约、结果表约定、
+  引用登记、国际化（显示串原文查表 / 报错产生处译）、构建调试、测试、相机 C 接口与海康踩过的坑、交付清单；README 加指引。
+  两个脚本各真跑一次验证（样例算子 / 相机 / IO：重配置、全目标构建 0 警告、生成的用例与登记检查全绿，全量照跑）后撤掉。顺带：`TestIoDevice` 的「品牌表恰好是 {Fake}」
+  会让加新 IO 插件的人全量先红一条 → 改成断言合格的那个登记了（变异「合格的也拒」红）。PowerShell 5.1 的列表参数坑写进脚本与记忆。
+  闸门：全目标构建 0 错误 0 警告；全量 1661 例 0 失败（37644 断言，4 例跳过）；节点健康 PASS
+- **关联功能**: P6 插件 SDK / 脚手架 / 文档
+
+### 05:23 - 报错原因在产生处译（P6h）
+- **修改文件**: `src/01视觉内核/`（InstanceRegions.h/.cpp、NodeRefCheck、FlowEngine、Flow、Solution、Station、StationRunner、RecipeManager、RecipeDoc、RecipeCatalog、StorageConfig、FramePoolPlan、
+  Calib*（标定四个）、ImageWriter、InstanceRun、FileFormat、FrameClock、PluginHost、ToolRegistry、abi/CheckItem.h、abi/ParamSet.cpp、**新增 abi/ToolText.h**），
+  `src/03相机/`、`src/04通信/`（含协议）、`src/05主从/`、`src/06检测工具/`（约 70 个文件）各处报错句，`src/07适配层/I18n.cpp`、`src/07适配层/TrialComm.cpp`、`src/10应用/存储/RecordExport.cpp`，
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`、`TestInstanceRegions.cpp`、`TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 第八段（设计 §1 P6h、§3、裁定 P6-e / P6-k … P6-n）。内核、相机、通信、主从、检测工具给界面看的报错 / 提示 / 说明 / 体检问题在产生处译，新增译文 984 条，`.ts` 共 3397 条、未译 0；
+  脚本加 `error_class` / `wrap-errors`（按字面量所在语句判去向，插件显示串、检查项名、缺省值不动），`check` 与 lupdate 的范围加上这五个目录；约 930 条认不出的由四路子代理逐条核过。
+  数据面：逐个检测运行期原因不再按中文截字（主语占位、两份在产生处各拼一次）；「未找到」三处手抄改调共用函数（检查项表收行靠它，一句一份译文）；穴位写法界面随语言、导出留中文；
+  报错里引用的参数名走新加的 `abi::toolText`；IO 动作名 / 角度名 / 掩模负区域在调用处登记；两处协议报错不再整句转大写。不迁：宿主接口、相机 / IO 插件（C 边界）、只进日志的原因、标定文件里的说明。
+  闸门：TestI18n 加一例（英文下内核 / 体检 / 流程 / 主从 / 插件的报错与两份说法、穴位写法三种、参数名查表、「未找到」同源且照旧收行）、TestInstanceRegions 与 TestRecordExport 各加断言；
+  变异 9 条全红（两份说法各一、导出标志两处、参数名查表两处、报错不译三处）；脚本自检 PASS（error_class 十六例）、check 0 处漏包；全目标构建 0 错误 0 警告；全量 1661 例 0 失败（37642 断言，4 例跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 报错原因 / 体检 / 逐个检测 / 通信 / 主从 / 检测工具
+
+### 03:57 - 插件显示串迁英文（P6g）
+- **修改文件**: `resources/i18n/tools_en.ts`（新增）, `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/07适配层/I18n.h/.cpp`, `src/07适配层/AlarmCenter.cpp`,
+  `src/09界面/运行画面/{PropertyModel,PropertyPanel(.h),CheckItemRows,LimitSheetPanel,BoundLookup,RecipeDiff,RunWindow,HalconView}.cpp`,
+  `src/09界面/节点设置/{JudgePage,JudgeMath,OutputPage}.cpp`, `src/09界面/编辑器/{FieldPicker,NodeImageViews}.cpp`, `src/09界面/统计/{SpcGroups,SpcStore,SpcPanel}.cpp`,
+  `src/09界面/图像视图/GlImageView.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P6 第七段（设计 §1 P6g、§3、裁定 P6-d）。插件给界面的显示串单放一份 tools_en.ts（上下文 Tools，1304 条，全部译完）：平时跳过的用例运行时导出 41 个插件的显示名 / 参数规格 / 输出字段，
+  脚本再从插件源码补检查项名 / 单位 / 叠加文字，`tools-update` 重建、`--tools todo / fill / stats`；程序装界面译文时另装一份；`trTool` 查表（查不到原样）、`trToolField` 拆「（逐个）」后缀。
+  显示点：属性表、字段选择窗、结果 / 输出页、预览图名、检查项表、判定页、改限、判定总表、SPC、报警来源、绑定单位、配方对比、图上文字；检查项名当键的地方（分组、取限值键、SPC 取数、改限写回）一律原文。
+  顺带：属性表档名表去掉函数内 static（卸掉译文后档名仍英文）；参数名列按最长标签定宽（150 ~ 视口一半，用户拖过就不动），面板拉宽时英文长标签随之露全。
+  五路子代理按同一术语表翻译，合并时查占位符 / 换行 / 残留中文 / 同一算子内撞名 / 同一下拉写法。
+  闸门：TestI18n 加两例（trTool 与找圆属性表、检查项表），完整性用例同时查两份 .ts；变异 14 条全红（查表 / 装表 / 逐个后缀 ×2 / 属性表 ×5 含枚举值被译 / 检查项表 ×4 含分组键被译）；脚本自检 PASS、check 0 处漏包；
+  英文冒烟（离屏）：找圆 / 形状匹配 / 计算设置窗口各页，可见中文只剩工位 / 节点 / 规则名与一句内核引用问题（P6h）；全目标构建 0 错误 0 警告；全量 1660 例 0 失败（37604 断言，4 例跳过：导出用例 + 3 例按环境）；节点健康 PASS
+- **关联功能**: P6 国际化 / 插件显示串 / 属性表 / 检查项表 / SPC
+
+### 03:15 - 修单位乱码（°/个/条）
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`, `src/06检测工具/23找椭圆/FindEllipseParams.cpp`, `src/06检测工具/23找椭圆/FindEllipseTool.cpp`, `src/06检测工具/24找矩形/FindRectTool.cpp`,
+  `src/06检测工具/27轮廓缺陷/ContourDefectParams.cpp`, `src/06检测工具/27轮廓缺陷/ContourDefectTool.cpp`, `src/06检测工具/29差分比对/VariationCompareParams.cpp`, `src/06检测工具/29差分比对/VariationCompareTool.cpp`,
+  `src/06检测工具/30成像质量/ImageQualityParams.cpp`, `src/06检测工具/32划痕/ScratchLinesParams.cpp`, `src/tests/TestFieldDecl.cpp`, `src/tests/TestContourDefect.cpp`
+- **修改类型**: 修改（Bug 修复，先红后绿）
+- **修改内容**: P6g 摸底时查出的现存缺陷（与翻译无关，中文界面同样中招）：插件把单位 / 后缀的 `const char*` 用 `QLatin1String` 转，UTF-8 的「°」「个」「条」成了「Â°」「ä¸ª」「æ¡」——
+  三个匹配 / 位置修正 / 找椭圆的角度单位、轮廓缺陷 / 划痕 / 差分比对的个数后缀与检查项单位都在界面上显示乱码。十处改成 `QString::fromUtf8`。
+  闸门：先红（TestFieldDecl 新例遍历 41 个算子的字段单位与参数后缀，12 处乱码 + 没见到「°」；轮廓缺陷「缺陷个数」单位 ≠「个」）→ 绿；
+  变异 3 条全红（字段单位构造糖 / 轮廓缺陷检查项单位 / 划痕后缀回 Latin-1，插件 DLL 单独编）；全目标构建 0 错误 0 警告；全量 1658 例 0 失败（37485 断言，4 例跳过：3 例按环境、1 例是只在导出时显式跑的 P6g 导出用例）；节点健康 PASS
+- **关联功能**: 检测工具 / 结果字段 / 检查项
+
+### 02:36 - 应用与其余界面迁英文（P6f）
+- **修改文件**: `src/09界面/{设备页,系统页,标定页,主从,登录}/` 下各文件，`src/10应用/`（main / LinkAssembler / SolutionAssembler / TrialCommAdapter / DeviceIoHooks / CommLinkTransport / 存储四个），
+  `src/07适配层/`（TrialComm / AlarmCenter / BatchRunner / DiagBundle / I18n / ImageReducer / ImageSet / LocalFlowRunner / LocalRunHint），`src/08权限/`（Role.h / PermGuard / Capability / PasswordPolicy / UserStore），
+  `src/09界面/编辑器/FlowEditController.h/.cpp`, `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第六段（设计 §1 P6f、§3）。剩下的界面、应用、适配层、权限全部包进翻译调用，新增 512 条英文、另 75 条按原文复用（4 条按语境改写），`.ts` 共 2363 条、未译 0；
+  `check` 缺省范围 = 全部扫描目录，0 处漏包。既上屏又进审计的拆成两份：角色名（roleName 中文进审计 / roleDisplayName 上屏）、试跑真发关闭原因（main 五处换两参、删单参版本）、
+  真发池状态与报文超长后缀（bForAudit）、存图方式（界面另译）；换型失败日志与弹框分开；记录库出错日志句子留中文；标定步骤名表改 QT_TRANSLATE_NOOP；
+  崩溃上下文、回主机应答、线程 / 链路名、停线原因键、CSV 表头与判定词、诊断包环境行、只进日志的原因、语言自称「中文」、没人登录时的「操作员」标 skip 留中文；
+  脚本补 QZ_LOGF / QZ_LOGT / QZ_LOG 与 Audit::setUser、新增整文件不迁的 SKIP_PATHS（命令行 / 无头 / 长跑 / 评测）。
+  闸门：TestI18n 加一例；变异 3 条全红（审计角色名走翻译 / 上屏角色名不走翻译 / 审计后缀走翻译）；脚本自检 PASS；英文冒烟（离屏）：设备三页、存储四页、标定、关于、向导、日志、主从、登录、用户管理、改口令，
+  可见中文只剩工位名；全目标构建 0 错误 0 警告；全量 1657 例 0 失败（36458 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 应用 / 设备 / 系统 / 标定 / 主从 / 登录 / 权限
+
+### 01:57 - 工具目录等七块迁英文（P6e）
+- **修改文件**: `src/09界面/主题/ToolCatalog.cpp`, `src/09界面/工具目录/ToolPicker.cpp`, `src/09界面/图集/ImageSetPanel.cpp`, `src/09界面/布局/{LayoutEditor,LayoutSet,PanelConfigDialog,ScreenLayout}.cpp`,
+  `src/09界面/设置导航/SetupSteps.cpp`, `src/09界面/统计/{SpcChart,SpcGroups,SpcMath,SpcPanel}.cpp`, `src/09界面/图像视图/{ViewToolBar,ImagePyramid,GlImageView}.cpp`,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第五段（设计 §1 P6e、§3）。七个目录的界面文字包进翻译调用，新增 384 条英文、另 30 条按原文复用（18 条按语境改写）；`check` 缺省范围加上这七个目录（0 处漏包）。
+  工具目录：静态表存中文原文（显示名 / 说明 / 别名写成 QStringLiteral(QT_TRANSLATE_NOOP(...))，不钉语言），info / all / byPurpose / search 按当时界面语言译后交出，搜索中英都认；
+  新建节点缺省名随界面语言（P6-f，插件「图像源.image」缺省只在没连线时起作用、连线即改绑）；只进日志的报错原因标 skip 留中文；SPC 对比表表头去掉函数内 static。
+  闸门：TestI18n 加一例；变异 3 条全红（info 不译 / all 不译 / 搜索只认原文）；英文冒烟（离屏）：工具箱 / 添加工具 / 图集 / 五步导航 / SPC / 界面编辑各截一张，可见中文只剩方案 / 工位 / 节点名；
+  全目标构建 0 错误 0 警告；全量 1656 例 0 失败（36447 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 工具目录 / 图集 / 布局 / 统计 / 图像视图
+
+### 01:32 - 流程编辑器迁英文（P6d）
+- **修改文件**: `src/09界面/编辑器/` 下 20 个文件（EditorKeys.h / EditorToolBar / FieldPicker / FieldPickerDialog / FlowCanvas / FlowCanvasModel / FlowClipboard / FlowCommands /
+  FlowEditController.h/.cpp / FlowListRows / FlowListView / FlowReorder / NodeAlign / NodeItem / NodeResultView / PreviewStrip / RegionEditSession / RunSummary / ToolBox）,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第四段（设计 §1 P6d、§3）。编辑器的界面文字全部包进翻译调用，新增 302 条英文、另 62 条按原文复用（右栏页签 Parameters / Results、问话框「丢弃」= Discard 三处按语境改写）；
+  `check` 缺省范围加上这一块（0 处漏包）。数据面（子代理追到下游核过）：「试跑真发」关闭原因既进审计又上提示条 → `resetTrialSend / closeTrialSend` 拆成审计（中文）与提示（界面语言）两份，
+  编辑器内部四处已拆，`main.cpp` 五处与 `trialLivePoolStatus` 记给 P6f；提示里点名日志分类「引用体检」照写原词；快捷键悬停后缀「（F5）」走翻译（节点设置顶栏同受益）；
+  新建节点缺省名与「图像源.image」缺省引用、工具箱搜索记给 P6e。
+  闸门：TestI18n 加一例（英文下快捷键后缀为半角括号、对齐名为英文，卸译文回中文）；变异 2 条全红；英文冒烟（离屏）：编辑器顶栏 / 流程表 / 画布 / 右栏页签全英文，
+  剩下的中文是工具目录（P6e）、插件参数名（P6g）与方案 / 工位 / 节点名；全目标构建 0 错误 0 警告；全量 1655 例 0 失败（36438 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 流程编辑器
+
+### 01:07 - 节点设置迁英文（P6c）
+- **修改文件**: `src/09界面/节点设置/` 下 24 个文件（CalcRulesTable / CavityPage / CavityTeach / JudgeMath.h/.cpp / JudgePage / ModelHealth / ModelPage / ModelSetup / ModelSuggest / NodeRail /
+  NodeSetupBar / NodeSetupController / NodeSetupWindow / OutputPage / ProfileChart / ProfileMath / RegionPage / RulesPage / StandardShape / TemplateArtifacts / TemplateBundle / TemplateList / TemplatePane）,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第三段（设计 §1 P6c、§3，新裁定 P6-j）。节点设置的界面文字全部包进翻译调用，新增 407 条英文、另 39 条按原文复用（页签「判定」= Judge、句中的启用 / 停用小写、
+  判定表三个表头改短以免挤掉「检查项」列）；`check` 缺省范围加上这一块（0 处漏包）。数据面（子代理追到下游核过）：
+  ① 规则缺省名「规则N」是检查项的键、② 模板参数分组与插件 strGroup 原文比对、③ 示教临时节点名是结果表键 —— 三处留中文并标 skip；
+  ④「没训练过」由在报错文字里找「refImage 为空」改为按 refImage 参数判；⑤ 新模板缺省名按当时界面语言起（P6-f）；⑥ 规则页表头去掉函数内 static；
+  P6-j：日志句子本身留中文，句中带出的界面文字 / 报错原因随界面语言（与 P6-e 同口径，审计不受影响）。
+  闸门：TestI18n 加一例（英文下 ①②③ 照旧中文、⑤ 为英文名，卸译文回中文）；变异 2 条全红（两处缺省名不走翻译）；英文冒烟（离屏）：模板节点四页、计算节点五页各截一张，
+  可见中文只剩工位 / 节点名与插件参数（P6g）和编辑器共用的两处（F5 提示后缀、预览标题，P6d）；全目标构建 0 错误 0 警告；全量 1654 例 0 失败（36433 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 节点设置
+
+### 00:42 - 运行画面迁英文（P6b）
+- **修改文件**: `src/09界面/运行画面/` 下 36 个文件（AboutInfo / AlarmPanel / BoundLookup / BoundWidgets / CheckItemRows / CheckItemTable / DisabledNodes.h / FooterText / HalconView / HistoryPanel /
+  LimitEditDialog / LimitSheet / LimitSheetPanel / LogFilter / LogPanel / PersistFooter / PixelReadout.h/.cpp / PropertyModel / PropertyPanel / RailBar / RecipeDiff / RecipeDiffDialog /
+  RecipePush / RecipePushDialog / RunWindow / StationGrid / StationPager / StationPopOut / StationTile / StatsPanel / StatusFooter / TopBar / TriggerModeText.h / VerdictBlock / ViewGeometry）,
+  `resources/i18n/quartz_en.ts`, `scripts/i18n.py`, `src/tests/TestI18n.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`
+- **修改类型**: 修改
+- **修改内容**: P6 第二段（设计 §1 P6b、§3）。运行画面的界面文字全部包进翻译调用（Q_OBJECT 类的成员与其中的 lambda 用 `tr()`，其余用 `QCoreApplication::translate("quartz::ui::<文件>", …)`），
+  552 条英文译文（术语按 `resources/i18n/README.md`）；`check` 的缺省范围加上这一块（0 处漏包）。迁移中查出的数据面：
+  ① 改限格子的「不限」既显示又输入 → 解析两种写法都认（中文原文 + 当前语言译文，英文不分大小写），补用例；
+  ② 审计执行人 `ScopedAuditActor(tr("系统"))` 与闲置降权审计的旧值误包进 tr → 改回中文（P6-g），脚本 `SKIP_LINE_WORDS` 以后整行跳过 `ScopedAuditActor`，自检加一例；
+  ③ 启停失败日志原复用界面动词 → 改用中文原词；④ `roleName()` 既上屏又进审计，记给 P6f。
+  闸门：新用例的变异 4 条全红（解析只认中文原文 / 译文比较分大小写 / 不认中文原文 / 显示不走翻译）；脚本自检 PASS、去掉跳过词 → 自检红；英文冒烟（离屏 1706×1066）：可见中文只剩方案 / 工位 / 节点名（用户数据），
+  英文最小宽 730（中文 771），截图核过；全目标构建 0 错误 0 警告；全量 1653 例 0 失败（36422 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 运行画面
+
+### 00:11 - 界面语言基础设施（P6a）
+- **修改文件**: `src/07适配层/I18n.h/.cpp`（新增）, `src/07适配层/AppSettings.h/.cpp`, `src/09界面/系统页/SettingsDialog.h/.cpp`, `src/10应用/main.cpp`,
+  `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestI18n.cpp`（新增）,
+  `resources/i18n/quartz_en.ts`（新增）, `resources/i18n/README.md`（新增）, `scripts/i18n.py`（新增）, `docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`（新增）
+- **修改类型**: 新增（先红后绿）
+- **修改内容**: P6 第一段（设计 §1 P6a，裁定 P6-a / P6-b / P6-g / P6-h）。
+  ① 界面语言：`i18n::install`（中文什么都不装——保持今天的样子；英文装 `:/i18n/quartz_en.qm`；再装先卸；装不上照常用中文）、认得的语言与下拉名字（各用各自的写法）、认不出回落中文；
+  `AppSettings::language`（`ui/language`，缺省 zh）；主程序在任何窗口之前装译文，日志起来后记一笔；**切换重启生效**；
+  ② 构建：接 Qt LinguistTools，`resources/i18n/quartz_en.ts` 进库，lrelease 成 .qm 嵌进主程序与测试程序的资源；
+  ③ 系统设置对话框整页迁到 `tr()`（审计照旧中文），加「界面语言」一行（中文 / English，重启生效，改了记审计）；21 条英文译文；
+  ④ 流水线 `scripts/i18n.py`：update（lupdate + 同句复用）/ todo / fill / stats / check（C++ 词法：注释、原始字符串、括号调用链；审计 / 日志 / 行尾 skip 不算）/
+  wrap（按所在函数选 tr 或 translate）/ selftest；`resources/i18n/README.md` 写流水线用法与术语表；
+  ⑤ 设计文档 P6（裁定 P6-a … P6-i）。
+  闸门：先红 3 例 10 处；变异 7 条：6 条红，1 条等价（reset 里显式 removeTranslator——QTranslator 析构自己会摘掉，保留以示意图）；补一条「重置什么都不做」为红；check 在已迁范围 0 处；冒烟（离屏）：英文模式系统设置标题 / 语言行为英文、中文模式照旧，截图核过；
+  全目标构建 0 错误 0 警告；全量 1652 例 0 失败（36412 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P6 国际化 / 系统设置
+
 ## [2026-09-29]
+
+### 23:46 - 改限对计算节点改规则的上下限（P5e-4）
+- **修改文件**: `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/tests/TestJudgeMath.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第五段的第四步（设计 §1 P5e-4，裁定 P5-t），P5 收尾。
+  ① `LimitKeys` 加 `strRuleItem`：计算节点的检查项上下限在它的 rules 原文那一条（按检查项名），两个键都是 rules、改限窗两边都给改、照样拦写反；
+  `limitKeysOf(类型, 规格, 来源, 检查项名)` 一处定，判定页与运行画面不各自判类型；
+  ② `limitWrites`：改限落成要写的参数——普通的改哪边写哪边（先下后上、没有那一边的键不写）；计算节点只写一次 rules（改过那一条的新原文，别的条与没认得的键不动）；两边都没改不写；
+  原文坏了 / 没这一条返回假并说明；
+  ③ 判定页「±」「按图集」与运行画面双击改限都走它（规则的上下限按 4 位小数取整；运行画面在小窗关了之后重取规则原文，防小窗开着时别处改过）；
+  节点设置窗口给判定页喂节点类型与参数现值，判定页写进 rules 后规则页跟上；判定上下限总表照旧不列计算节点的项（裁定 P5-t）。
+  闸门：先红 2 例 7 处；变异 7 条全红（判定页 / 运行画面的接线没有单元测试——测试程序是 QCoreApplication）；全目标构建 0 错误 0 警告；全量 1649 例 0 失败（36387 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 判定页 / 运行画面改限
+
+### 23:36 - 计算节点的「规则」页（P5e-3）
+- **修改文件**: `src/09界面/节点设置/RulesPage.h/.cpp`（新增）, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P5 第五段的第三步（设计 §1 P5e-3，裁定 P5-p / P5-q / P5-s）。
+  ① 「规则」页：表格（名称 / 表达式 / 下限 / 上限 / 级别下拉 / 单位 / 试算值 / 判定）+ 选中行的表达式编辑框 +「插入字段…」（光标处插 {节点.字段}）+ 添加 / 删除 / 上移 / 下移 +「原文…」；
+  逐行检查与计算节点同一份解析：有毛病的格标红、提示写原因，消息行说第一处，表达式语法错把光标放到出错处；选中行表达式写错时编辑框描红边（选中高亮会盖住那一格的红底）；
+  边输边查（不写回、不挪光标）；**整张表写对了才写回**（节点设置窗口热更新进运行中的方案，写一半产线就配置错）；有没写回的改动时试算栏写「—」；
+  表格装不下的原文（级别拼错、某条不是对象…）只给原文编辑，原文拆不开 / 有一条没写对不写回、切不回表格；
+  ② 节点设置窗口：「规则」页只计算节点显示、打开计算节点就落在这一页；写回经 setParam("rules")，发 paramCommitted 并自动运行到此（= 试算）；
+  选字段窗候选按计算规则的需求收（数 / 文字 / 真假或它们的列表），值列是上一轮试跑的；本地运行完把这一轮的标量表喂给试算栏；
+  计算节点没有图可看、规则表八栏——右栏放宽到 640（离开计算节点、用户没再拖过就退回原宽度）。
+  验证：界面类没有单元测试（测试程序是 QCoreApplication），用两个一次性离屏驱动程序——规则页 38 项（装表标红、修好写回、试算 OK / 提示、添加空行不写回、
+  插入字段在光标处、边输标红不写回、原文切换、装不下转原文、编辑框红边）全过，另做驱动级变异 6 条全红；节点设置窗口接线 13 项（页签显隐与落点、右栏放宽与退回、
+  改一格写进方案并发 paramCommitted、写一半不写进方案）全过；深色 / 浅色主题截图核过。全目标构建 0 错误 0 警告；全量 1647 例 0 失败（36353 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点规则页 / 节点设置窗口
+
+### 23:22 - 规则表的纯逻辑（P5e-2）
+- **修改文件**: `src/09界面/节点设置/CalcRulesTable.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/TestCalcRulesTable.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增（先红后绿）
+- **修改内容**: P5 第五段的第二步（设计 §1 P5e-2，裁定 P5-p … P5-s），计算节点「规则」页不含部件的那一半：
+  ① JSON ↔ 表格行：上下限空 = 不限、哨兵写空；级别 NG 不写（缺省）；没认得的键原样带回；数写成数，不是数的上下限原样写成文字（解析那头报「要是数」）；
+  表格装不下的原文（整段坏、不是数组、某条不是对象、名字 / 表达式 / 单位不是文字、级别拼错）不拆、不交半张表——规则页只给原文编辑；
+  ② 逐行检查与计算节点同一份解析：毛病映射回栏（可多栏，主要的在前）、表达式语法错给出错处在表达式里的下标（放光标用）、与运行时报的同一句；整张表全对才算全对；
+  ③ 行列 → 下标（多行、中文一个字一列、越界夹到末尾）；光标处插入 {节点.字段}、光标挪到引用之后；
+  ④ 试算栏：读上一轮本节点的检查项按名对（没名字的对「规则k」，与计算节点起的名同一写法）——OK / NG / 提示（NG 压过提示）、算不出写「—」带原因、跑了没这一条是「不适用」、没跑是「—」；
+  ⑤ 按检查项名改那条规则的上下限（哨兵删键、别的条与没认得的键不动），给判定页 / 运行画面改限用（P5e-4）。界面库带上公共目录（私有）。
+  闸门：先红 6 例 43 处；变异 17 条全红；全目标构建 0 错误 0 警告；全量 1647 例 0 失败（36352 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点规则页
+
+### 23:05 - 计算规则解析进公共目录（P5e-1）
+- **修改文件**: `src/06检测工具/00公共/CalcRules.h/.cpp`（新增）, `src/06检测工具/18计算/CalcParams.h/.cpp`, `src/06检测工具/18计算/CMakeLists.txt`, `src/01视觉内核/CMakeLists.txt`,
+  `src/01视觉内核/NodeRefCheck.cpp`, `src/tests/TestCalc.cpp`, `src/tests/TestNodeRefCheck.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: P5 第五段的第一步（设计 §1 P5e-1，裁定 P5-r）。
+  ① `CalcRule` 与 `parseRules` 从计算节点插件搬到公共目录（`calc::`；插件与视觉内核都编进去），原因的写法逐字不变（P5b 用例原样过）；
+  每处毛病另记一份结构化的（`RuleIssue`：在哪一栏、表达式第几行第几列）——规则表编辑器标栏、放光标用；
+  ② 体检的规则写法改调这一份：名字重复、级别拼错、上下限不是数、下限大于上限也在编辑期报出（原先要跑一轮才红），每处毛病一条；别处写错的那条照样查引用种类；
+  P5c 用例里两句旧措辞随之改成公共那份的（「缺名字 / 缺表达式」）；
+  ③ 设计文档 §1 P5e 拆四段、补裁定 P5-p … P5-t。
+  闸门：先红 2 例 6 处；变异 6 条全红；全目标构建 0 错误 0 警告；全量 1641 例 0 失败（36234 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点 / 编辑期体检
 
 ### 23:01 - 规范审查整改 P3：格式与编辑器约定
 - **修改文件**: `.clang-format`（新增）、`.editorconfig`（新增）、`README.md`（④ 编码约定）、`scripts/run_tests.ps1`（补 BOM）
@@ -41,6 +432,28 @@
   **闸门**：全目标构建 0 错误 0 警告；全量 1602 例 / 36927 断言全过（新增 TestToolCommon 3 例，2 例按环境跳过）；节点健康 8 节点 PASS
 - **关联功能**: 规范审查整改 P2-a（引擎 / 检测工具公共件 / 文档）
 
+### 22:55 - 判定页与绑定控件的提示（P5d-3）
+- **修改文件**: `src/09界面/运行画面/BoundLookup.h/.cpp`, `src/09界面/运行画面/BoundWidgets.h/.cpp`, `src/09界面/节点设置/JudgeMath.h/.cpp`, `src/09界面/节点设置/JudgePage.cpp`,
+  `src/tests/TestBoundLookup.cpp`, `src/tests/TestJudgeMath.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第四段的显示层后一半（设计 §1 P5d-3，裁定 P5-o）。
+  ① 绑定控件：单项的灯 `itemLight`（不合格 NG、合格且标了提示琥珀、否则 OK——数值面板字色与不是逐个的指示灯共用这一条）；指示灯加琥珀一档；
+  逐个的全组合格且有提示是琥珀，另有不合格 / 节点出错的个 / 项数不齐照旧 NG；组里带提示数，计数把提示算合格；数值面板显示提示项时琥珀字；
+  ② 判定页一行：提示项结论合格、判定写「提示」（算不出的 NaN 也是，不写 NG）、琥珀底压过缺值底色；NG 压过提示；逐个的全组合格且有提示。
+  闸门：先红 2 例 8 处；变异 10 条全红（控件着色没有单元测试——测试程序是 QCoreApplication）；全目标构建 0 错误 0 警告；全量 1639 例 0 失败（36204 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 提示级 / 运行画面绑定控件 / 节点设置判定页
+
+### 22:39 - 检查项表的提示一态（P5d-2）
+- **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h/.cpp`, `src/tests/TestCheckItemRows.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第四段的显示层前一半（设计 §1 P5d-2，裁定 P5-o）。
+  ① 检查项行加「提示」一态（`CheckRowState::Warn`，判定写「提示」）：合格且标了提示的项——算不出的（值 NaN）也写「提示」不写「NG」；NG 压过提示；
+  ② 逐个的组：提示算合格（结论不变）但逐个展开，不折进「合格」、不进实测范围、不当最差；组里另记提示个数，预览条摘要带「N 个提示」，全是提示时不写合格范围；
+  ③ 一个根因一行红的分类里提示行不算不合格行：不当代表行、不收、节点原因不挂上去；
+  ④ 检查项表提示行琥珀底（与 NG / 缺值同一个淡化口径）。检查项表、历史回看、预览条共用这一份行格式化。
+  闸门：先红 3 例 10 处；变异 11 条全红（其中 1 条撞 Debug 断言框挂住、超时记红——变异破坏了「有干净合格才折叠」的前提，是变异自己的产物；表格着色没有单元测试——测试程序是 QCoreApplication，P5e 冒烟截图时核）；全目标构建 0 错误 0 警告；全量 1637 例 0 失败（36176 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 提示级 / 运行画面检查项表
+
 ### 22:37 - 规范审查整改 P1：告警盲区与源码规则
 - **修改文件**: 顶层 `CMakeLists.txt`（`QT_CC_WARNINGS`、`/w44062`）；`src/tests/TestSourceRules.cpp`（新增）、`src/tests/CMakeLists.txt`；
   `src/06检测工具/07PLC读/PlcReadParams.cpp` 与用例 `TestCommTools`（真缺陷）；收窄修复 59 个文件（00～10 各层与测试，含 `abi/PathExpand.h`、
@@ -72,6 +485,19 @@
   与本阶段改动无关（未触及无头模式与工位线程），断言对停机延迟敏感，另记待办；节点健康 8 节点 PASS。
   **跨线提醒**：本阶段改了 `03相机` 三个文件与 `abi/Frame.h` 的注释（行号引用），设备线也在改这几个文件，合并时可能有纯注释冲突
 - **关联功能**: 规范审查整改 P1（编译告警 / 分层规则 / 注释规范 / PLC 通信）
+
+### 21:46 - 检查项加提示标志（P5d-1）
+- **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/06检测工具/18计算/CalcTool.cpp`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`,
+  `src/tests/TestCalc.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第四段的数据层（设计 §1 P5d-1，裁定 P5-l / P5-m / P5-n）。
+  ① 检查项加 `bWarn`（键 `warn`，只在为真时写；尾部追加、不升 abi 版本）：提示 = 合格且标了提示，老的读者（宿主接口、SPC、报警、判定汇总）一律当合格；NG 压过提示；
+  ② 计算节点的提示级：越限 / 算不出标提示、检查项仍合格；越限不另写说明（值与范围都在）、算不出说明写原因；提示的原因不再进节点原因（运行画面不会多出一行「说明」）；
+  规则写错不分级别——判不合格、进节点原因、报配置错（原先提示级的规则写错也当提示放过去）；
+  ③ 记录库每项加 `w=1`（只在提示时写，老库不升 schema）；导出判定写「提示」（NG 压过提示）；
+  ④ P5b 用例里靠说明里「提示」二字认提示的那一句改认标志；设计文档 §1 P5d 拆三段、补裁定 P5-l … P5-o。
+  闸门：先红 4 例 13 处；变异 计算节点 8 条 + 检查项头 / 写库 / 导出 6 条 全红；全目标构建 0 错误 0 警告；全量 1634 例 0 失败（36129 断言，3 例按环境跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 提示级
 
 ### 21:11 - 规范审查整改 P0：八个真实缺陷
 - **修改文件**: `src/08权限/UserStore.h/.cpp`、`README.md`（08权限），`src/09界面/登录/LoginDialog.cpp`；
@@ -110,12 +536,180 @@
   闸门：全目标构建 0 错误 0 警告；全量 1594 例 / 36758 断言全过（基线 1575，2 例按环境跳过）；节点健康 8 节点 PASS
 - **关联功能**: 规范审查整改 P0（权限 / 宿主 / 统计 / 检测工具 / 异常屏障）
 
+### 21:09 - 体检查计算规则（P5c-2）
+- **修改文件**: `src/01视觉内核/NodeRefCheck.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`, `src/tests/TestCondSkip.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第三段的后一半（设计 §1 P5c）。
+  ① 体检查计算规则的写法（与 CalcParams::parseRules 同口径）：整段不是 JSON 数组、某条不是对象、没有名字、没有表达式、表达式语法错（带第几行第几列）——新问题码 `BadRule`，
+  身份带那一条的表达式原文（上面插一条不会让原有的坏项变成「新引入」，同分配表的做法）；
+  ② 标量处接多值字段报 `KindList`（「用 [k] 取第几个，或 min / max / sum / avg / count 汇总」）——汇总函数的参数与下标的被取者不算（引擎标的列表处）；
+  ③ 计算规则的字段需求 = 数 / 文字 / 真假或它们的列表（`ScalarOrIndexed`）：接检查项 / 叠加 / 位姿这类结构、图像 / 坐标系报种类不对，报文按持有者说「计算规则」而不是「条件」；
+  ④ 汇合之后读分支里的节点：计算同判定——体检不报汇合，引擎把读不适用节点的那条规则按不适用处理（不报汇合配置错）。
+  闸门：先红 2 例；变异 11 条全红（体检 9 条、引擎豁免 1 条、报文 1 条）；全目标构建 0 错误 0 警告；全量 1630 例 0 失败（36065 断言，3 例按环境跳过）；节点健康 PASS。
+  另：第一遍全量红了 1 例「无头 brake_disk 20 条全部通过」（目标 20 条、停机时多一轮在途：runs=22 pass=21 aborted=1），单独重跑 6 遍全绿，
+  是负载下的计时偶发、与本段无关（方案里没有计算节点）——已另立任务
+- **关联功能**: P5 表达式判定 / 编辑期体检
+
+### 20:32 - 计算规则的引用登记（P5c-1）
+- **修改文件**: `src/06检测工具/00公共/Expr.h/.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/运行画面/RecipeDiff.cpp`,
+  `src/tests/TestExpr.cpp`, `src/tests/TestNodeRefs.cpp`, `src/tests/TestRecipeDiff.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: P5 第三段的前一半（设计 §1 P5c）。
+  ① 引擎给每处引用标「列表处」（`Reference::bListOk`）：汇总函数（min max sum avg count）的直接参数、下标的被取者——与求值时按列表取回同一口径（括号不隔层，`sum({A.x} + 1)` 里的引用在加法里算标量处）；给体检只对标量处的多值字段报错用；
+  ② 视觉内核编进表达式引擎（公共目录的源文件，头文件私有包含），测试目标不再单独编（免得静态库与目标文件重复定义）；
+  ③ 引用格式加 `JsonRowsExpr`、登记「计算.rules」：改名跟随逐行交引擎改（整词、文字里的花括号不碰、没改一个字节不动、坏 JSON 原样），refsIn / refItemsIn 列出每处引用；
+  ④ 配方对比的规范化同分配表口径（键顺序、缩进不算不同，表达式文字照比）。
+  闸门：先红 3 例 7 处；变异 引擎 4 条（小测试程序）+ 引用登记 / 配方对比 6 条，全红；全目标构建 0 错误 0 警告；全量 1628 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 引用登记
+
+### 20:14 - 计算节点（P5b，M2-T2）
+- **修改文件**: `src/06检测工具/18计算/`（新增：CalcParams.h/.cpp、CalcTool.h/.cpp、Plugin.cpp、CMakeLists.txt）, `src/06检测工具/CMakeLists.txt`, `src/06检测工具/README.md`,
+  `src/09界面/主题/ToolCatalog.cpp`, `src/01视觉内核/InstanceRegions.cpp`, `src/tests/TestCalc.cpp`（新增）, `src/tests/TestFieldDecl.cpp`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`,
+  `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
+- **修改类型**: 新增（先红后绿）
+- **修改内容**: P5 第二段（设计 §3）。新算子「计算」（类型 Calc，归「判定」类）：
+  ① 参数 rules（JSON 数组）：每条 {name, expr, min?, max?, level?, unit?}；写错不拒绝应用参数（裁定 P5-j，同条件节点：拒绝会让整个工位起不来）——
+     整段写坏运行报配置错；某条写错（缺名字 / 重名 / 级别拼错 / 上下限不是数或倒挂 / 表达式语法错带行列）那条报配置错、其余照跑；
+  ② 运行：结果是数按上下限判、是真假真 = 合格；Warn 级越限只提示（检查项注「提示」）不进 ok；引用落在分支没走到的节点上那条不适用（不出检查项、值记 NaN、槽留空），
+     配了规则却一条都没参与判 NG 并说清；求值错误按引擎分类：配置错（类型、多值进标量、结果是文字……）报配置错，数据问题（除以 0、缺字段……）判 NG、状态照常；
+     先写保守值（不通过、清空槽），不留上一轮的通过；
+  ③ 输出 ok / items / values（按规则序）/ value1 … value8（固定槽，裁定 P5-f），第 9 条起检查项来源指 values；
+  ④ 登记：检测工具 CMake、测试插件依赖、工具目录（判定类，说明里写明引用写法）、README 工具表（对账脚本一致）、TestFieldDecl 总数 41、实例区域归类 Consumer（同判定）。
+  判定节点不用改：空 useNodes 时本来就收全部节点的 ok；设计文档补了这一句。
+  变异：只改插件时测试程序也跟着重链（三分钟一条），中途停掉、按改出来的样子精确倒回，改成只编插件 DLL、用现成测试程序跑。
+  闸门：先红 8 例（没有这个工具）；变异 muts_p5b 27 条全红；全目标构建 0 错误 0 警告；全量 1626 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点
+
+### 19:49 - 表达式引擎（P5a，M2-T2）
+- **修改文件**: `src/06检测工具/00公共/Expr.h/.cpp`（新增）, `src/tests/TestExpr.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`（新增）
+- **修改类型**: 新增（先红后绿）
+- **修改内容**: 总体计划 P5（M2-T2 表达式判定，裁定 D5 自研递归下降）的第一段；分支 `p5-expr-calc` 叠在相机块分支之上。
+  ① 设计文档：现状勘察（没有任何表达式求值、没有 Warn、节点名可含点与空格、输出字段按类型缓存、新工具 8 处登记）、五个子段、语言定义、裁定 P5-a … P5-k；
+  ② 引擎：词法（数 / 两种引号的文字与转义 / 引用 {节点.字段} / 运算符，出错带行列）→ 递归下降（|| → && → == != → 比较 → + - → * / % → 一元 → 右结合 ^ → 下标）→ 扁平节点表；
+     求值带短路（没求的一边里的错误与「不适用」都不算）、类型严格（布尔与数不互转、文字不隐式转数）、多值进标量报错（要 [k] 或 min / max / sum / avg / count）、
+     除以 0 / 负数开方 / 非有限都是求值错误；错误分「配置错 / 数据问题」（Error::bConfig，计算节点据此报配置错或判 NG）；
+     引用抽取带位置（语法错也照抽、文字里的花括号不算）与改名跟随（只重写改了名的那几处）；
+  ③ 用例 11 例、表达式 161 条（计划验收 100 条）；性能：Release 单独编一个基准量，典型判定表达式 1000 次 0.70 ms（计划 < 1 ms），Debug 全量里只钉 < 50 ms 防退化。
+  变异：起初每条都要重链整个 quartz_tests（三分钟一条），中途停掉、确定性倒回当时那一条，改用只含 TestExpr + Expr 的小测试程序跑（十几秒一条）。
+  闸门：先红 9 例 117 处；变异 muts_p5a 44 条全红；全目标构建 0 错误 0 警告；全量 1618 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: P5 表达式判定 / 计算节点
+
 ### 19:47 - 用户确认合并 PR #8
 - **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节改成已合进 main；第 0000 节「PR #8 合并前要先同步 main」与第 000 节「GL 只认 8 位」两处补注已合）
 - **修改类型**: 修改（交接 / 发布）
 - **修改内容**: 用户 09-29 19:44「合并」。合并前 `git fetch`：main 自 PR #10 的 `beb80ee` 没动，本分支落后 0、领先 7，PR #8 MERGEABLE / CLEAN、头 = 本地 `f790be9`。
   本交接提交随 PR 一起合入（合并用普通合并提交，保留逐条记录，与 PR #5–#10 同一做法）；合并后本机分支快进到合并提交。
 - **关联功能**: 交接 / 发布
+
+### 19:15 - 设备窗口接 IO：工位表 IO 列与 IO 页（M9 C6d-2）
+- **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/10应用/DeviceIoHooks.h/.cpp`（新增）, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestIoAssembly.cpp`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 相机块 C6 第四段的后一半（设计 §1「C6 细化」C6d）。
+  ① 工位页同一张表加七列：IO 设备 / 输入线 / 输入沿（只在触发模式是 IO 触发时可改）、结果输出设备 / OK 线 / NG 线（-1 显示「不接」）/ 脉冲 ms；
+     方案里有 IO 设备才列出「IO 触发」；多帧采集步数在说明列只读显示；设备下拉给最短显示字数（全角「（不出）」常被量窄截半）；
+  ② 第三页「IO」：方案里的 IO 设备；右栏按设备路数建输入灯（亮 = 绿）、输出开关（开 = 绿）、光源亮度逐路「设」；IO 页看得见时每 300 ms 回读，
+     连接状态在右栏顶上、操作反馈在页脚（轮询不覆盖）；写不进时按钮当场弹回；设备没装配 / 被重建换掉时右栏收起并说明、回来自动重建；
+     没有「设备设置」权限只读；关窗 / 切走停轮询；
+  ③ 三个钩子（读状态、手动写输出、手动设光源；后两个记审计 旧 → 新）从组合根抽成 `DeviceIoHooks::installIoHooks`，设备每次按名字现取、不缓存指针；用例接真装配器与假 IO 插件测。
+  闸门：钩子先红 1 例；钩子变异 muts_c6d2 8 条全红；窗口走一次性冒烟驱动（offscreen，33 条全过，截图核过工位表与 IO 页 / 只读态）+ 驱动级变异 14 条：
+  13 条红，「关窗不停轮询」是等价变异（pollIo 先判了窗口看不见就返回，停定时器只为不白醒）；其中「写不进不回读」起初靠 pump 期间的轮询蒙混过关，冒烟改成点完当场查后变红；
+  全目标构建 0 错误 0 警告；全量 1607 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / 设备窗口接 IO
+
+### 18:49 - 工位绑定带 IO 触发与结果输出（M9 C6d-1）
+- **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/09界面/设备页/StationBindingModel.h/.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestDeviceModels.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第四段的前一半（设计 §1「C6 细化」C6d）。C6b 只做了运行链路：界面上把触发改成 IO 触发后，设备 / 输入线没处填，绑定预检必然拒。
+  ① 方案两个写回接口 `setStationIoTrigger`（设备、输入线、沿）/ `setStationOutputs`（设备、OK 线、NG 线、脉冲）：只查单字段（线号不为负 / 结果线只认 -1 或非负、沿两种、脉冲 > 0），置脏、记审计（旧 → 新摘要），没变不动；
+  ② 绑定表行带上 IO 触发三项、结果输出四项与多帧采集步数（只读），取行 / 应用都走；
+  ③ 应用的预检加一道「副本上每个工位写成 JSON 再读一遍」——单字段不合法在预检就拒。原来预检只查交叉约束（bindingProblem），单字段要到第二步写回时才被拒，
+     真方案会改一半（C4b 起就有的缺口，这次一并补上，用例：线号能写、脉冲 0 写不进 → 方案一点不动）。
+  设计文档 §1 补 C6d 一段（工位表七列、IO 页、钩子与审计）。
+  闸门：先红 2 例 23 处；变异 muts_c6d1 16 条全红；全目标构建 0 错误 0 警告；全量 1606 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / 设备窗口接 IO
+
+### 18:30 - 多帧采集编排与整链（M9 C6c-2）
+- **修改文件**: `src/03相机/FrameBuilder.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/tests/TestCapture.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第三段的后一半（设计 §1「C6 细化」C6c 实现要点）。
+  ① `buildFrameGroup`：N 帧（同尺寸、单通道、同像素类型，不一样就点名第几帧差在哪）ChannelsToImage 后 **CopyImage**——变异实测不拷的话组帧一直钉着 N 块池块；身份 / 时刻 / 件号 / 相机取第一帧，`nGroupFrames = N`；
+  ② 工位线程编排：采集工位的软触发只登记「要跑一组」（截止、件号照旧），工作线程 `runCaptureSequence` 先清残帧（按丢弃计数）→ 逐步调装配层钩子 → 软触发 → 每步在工位超时内收一帧；
+     钩子失败 / 某步没帧 → 后面的步不再走、整组记超时；**触发发不出照「这一步没等到帧」处理**——等满这一步的超时再记（停机时装配层先停相机、后停工位，
+     当场记会在这个空当里平白给 PLC 打一个 NG 脉冲，提交前自查发现、先红后绿改掉）；收齐拼组跑一轮；停机时这一组作废、不发记录；
+  ③ 装配层：采集工位只许等外部触发的相机来源工位、光源设备与通道要在（装配期查）、这台相机不许别的工位共用（扇出表查）；
+     步间钩子在相机控制锁里改参且**不记副本**（重连照方案值重放）、设光源；各采集工位 N−1 之和同时加进池块数与帧账（仿真 / 插件两条路）；
+  ④ 假相机「亮度随曝光」（ExposureBrightness=1 才生效，缺省照旧出渐变）：Mono8 整幅常数 = 50 × 曝光 / 5000，曝光另存原子量给出帧线程读。
+  用例：拼帧组（池块回池、尺寸 / 通道 / 类型 / 空组的说明）；工位编排（残帧、钩子失败、没帧、触发失败等满超时再记、停机途中触发被拒不发）；装配整链（曝光阶梯 20 / 50 / 100、光源末步 1000、重启回到方案曝光 3000、四种配错）；
+  池块边界（显示出口开着时 poolBlocks=3 刚好够、=2 差一块并点名多帧采集；仿真相机同一条路并跑出三帧一组）。
+  闸门：先红 4 例 13 处 + 触发失败改动先红 2 处；变异 muts_c6c2 26 条 + 改动后补跑 3 条全红；全目标构建 0 错误 0 警告；全量 1604 例 0 失败（3 例按设计跳过）；节点健康 PASS。
+  其间一次全量在「链路线程 ④」（TestLinkWorker.cpp:146，主从链路线程）偶发 SIGSEGV——与本段无关：单跑 40 遍、与 TestCapture 同跑 20 遍、再跑两遍全量都复现不了；已另开任务查
+- **关联功能**: M9 相机块 C6 / 多帧采集
+
+### 17:44 - 多帧采集配置、帧组与帧序号（M9 C6c-1）
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/FramePoolPlan.h/.cpp`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/06检测工具/01图像源/ImageSourceTool.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestFramePoolPlan.cpp`, `src/tests/TestImageSource.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第三段的前一半（设计 §1「C6 细化」C6c 实现要点，总体计划 M9-T4）。
+  ① 工位 `capture.steps`（`CaptureStep`：相机参数 + 光源「设备:通道」→ 亮度 0–1000）：至少一步；步里拒结构 / 触发参数（不能逐帧切）；没配不写这个键；重解析不残留上一份的步骤；
+  ② 绑定校验：多帧采集只许等外部触发（软触发 / IO 触发）的相机来源工位，这台相机不许别的工位共用（逐帧改参会搅乱它们），光源设备要在方案 io.devices 里；
+  ③ `abi::Frame` 末尾追加 `nGroupFrames`（1 = 单帧；只追加，旧算子插件不受影响）；
+  ④ 帧账 `FramePoolInputs::nCaptureHold`：多帧采集收齐前在手的 N−1 帧记一行硬需求；
+  ⑤ 图像源加「帧序号」（缺省 0，-1 = 整组多通道，只在相机来源下显示）：组帧取第 k 帧、越界报错；-1 整组交下去不转灰度；单帧上 > 0 报错说清（多半是工位没配多帧采集）；存盘 / 读回带上；
+  ⑥ 顺带：一处先红阶段按下标取步骤没先判长度，Debug 版 Qt 越界弹断言框把测试进程挂住——补 REQUIRE；变异运行器加 240 s 超时（挂住记 HANG）；已知键表那行的行尾注释被补丁锚点挪错行，已归位。
+  闸门：先红 6 例 10 处；变异 muts_c6c1 25 条全红；全目标构建 0 错误 0 警告；全量 1600 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / 多帧采集
+
+### 17:06 - 装配层接 IO：沿触发、结果脉冲、塔灯（M9 C6b-2）
+- **修改文件**: `src/03相机/TowerLight.h/.cpp`（新增）, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/11宿主/HostCore.cpp`, `src/00工程底座/Paths.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestIoAssembly.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第二段的后一半（设计 §1「C6 细化」，总体计划 M9-T4）。
+  ① 装配层按方案 io 段开 IO 设备（先于工位；没 IO 宿主、品牌没装、设备打不开都点名失败）；IO 触发的工位登记（设备, 输入线）→ 工位，输入沿在插件线程上转成该工位的软触发（只认配的上升 / 下降沿）；
+     线号超出设备路数（输入、结果输出、塔灯）在装配期就拒；
+  ② 结果信号：发布包装改成按工位各包一层——先交落盘出口、再按 OK / NG 打结果脉冲（超时记录判 NG；插件的脉冲不阻塞，打不出只告警）、最后交原回调；装配末尾先装一遍，组合根没设回调时脉冲照样出；
+  ③ 塔灯 `TowerLight`（`io.tower: {device, green, yellow, red, buzzer}`）：停机黄、运行绿、报警红加蜂鸣且压过另外两种；报警多来源（每台掉线的相机、组合根转来的报警中心），全撤才回去；
+     写不出只记下原因告警、不拖垮产线；装配器随起停点灯、监视器判相机掉线 / 重连时报警 / 撤报警；外部报警来源记在装配器里，换型重建塔灯时重新点上；
+  ④ 生命周期：IO 设备与塔灯声明在工位容器之前（工位的发布包装裸捕获设备指针）；析构与重装配都先关 IO 设备（关会等插件回调线程退出）再清工位，沿回调不会摸到已销毁的工位；
+  ⑤ 三个组合根都接 IO 插件宿主（plugins/io，`Paths::pluginsIo`）：GUI 每条插件记录写日志，报警中心有未确认报警 → 塔灯报警（确认完才撤）；无头打一行汇总；宿主 DLL 同样接上。
+  闸门：先红 5 例 28 处；变异 muts_c6b2 17 条全红；全目标构建 0 错误 0 警告；全量 1596 例 0 失败（3 例按设计跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / IO 触发、结果信号、塔灯
+
+### 16:44 - IO 触发与结果信号的配置与判据（M9 C6b-1）
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/StationRunner.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/09界面/运行画面/TriggerModeText.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestStationRunner.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C6 第二段的前一半（设计 §1「C6 细化」）——IO 触发与结果信号的方案配置、校验与运行器一侧；装配层接线在下一段。
+  ① 触发模式加 `Io`（只追加在枚举末尾，前四个数值不变）：`trigger: {mode: Io, ioDevice, ioLine, ioEdge}`，只在 Io 模式读与写出（别的模式存盘逐字不变——`toJson` 整段重写 trigger，不写进去存盘就丢）；
+     没指设备、线号为负、沿不是上升 / 下降都拒绝；帧的触发来源记 Software（相机侧就是软触发，不给算子插件接口加新值）；
+  ② 工位结果信号 `outputs: {device, okLine, ngLine, pulseMs}`：认识了就不再躺进 extra（否则存盘写两遍）；没设备、线号小于 -1、一路都没接、脉宽不大于 0 都拒绝；没配就不写这个键；
+  ③ 方案新段 `io`（`{devices: {名: {brand, device}}, tower: {...}}`）：同 link，空段不写（老方案存盘逐字不变）；`ioDeviceNames()` 列设备名；
+  ④ 绑定校验：IO 触发、结果信号、塔灯指到方案里没有的 IO 设备都拒绝并点名（从机工位的设备在从机上，不查）；
+  ⑤ 「等外部按一下」的判断收成 `waitsForTrigger`（Software 与 Io）：StationRunner 的软触发与等帧、装配层给相机配软触发与接触发函数都走它；Comm 装配期仍拒（通信触发接上时再放进来）；
+     主从链路里 Io 按本地触发处理（与 Hardware 同，两处原判据只认 Software / Comm，不用改）；
+  ⑥ 界面：触发模式文字加「IO 触发」；设备窗口工位页的模式下拉在工位本来就是 IO 触发时列出它（设备 / 线号在设备窗口 IO 页补，C6 后续）。
+  闸门：先红 5 例 14 处；变异 muts_c6b1 18 条全红；全目标构建 0 错误 0 警告；全量 1591 例 / 34731 断言全过（3 例跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / IO 触发、结果信号
+
+### 16:22 - IO 与光源设备插件（M9 C6a）
+- **修改文件**: `src/03相机/IoAbi.h`（新增）, `src/03相机/IoPluginHost.h/.cpp`（新增）, `src/03相机/IoDevice.h/.cpp`（新增）, `src/03相机/PluginDllLoader.h/.cpp`（新增）, `src/03相机/CameraPluginHost.cpp`, `src/03相机/插件/假IO/`（新增：FakeIo.cpp、CMakeLists.txt、quartz_io_fake.json）, `CMakeLists.txt`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestIoDevice.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `HANDOFF.md`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: 相机块 C6 第一段（总体计划 M9-T4，设计 §1「C6 细化」）——IO 卡与光源控制器的第二类设备插件，写法照相机插件那一套。
+  ① 纯 C 接口 `IoAbi.h`（1.0）：品牌 / 枚举 / 开关 / 连接状态 / 输入输出路数 / 读输入 / 写读输出 / 输出脉冲 / 光源通道数 / 设读亮度（千分比）/ 频闪；宿主回调 = 输入沿 + 日志。
+     线程约定写进接口：开关由控制线程串行调，其余函数插件必须线程安全（工位线程打结果脉冲、界面线程点塔灯会同时调进来）；输入沿在插件自己的线程上回调，不许在宿主调进来的函数里同步回调；
+  ② `IoPluginHost`（plugins/io）：只比主版本、次版本插件可旧不可新、函数表 ≥ 1.0 大小就认、按品牌登记、同品牌第二个拒并点名谁先登记、加载成功的模块绝不卸载；
+  ③ 相机宿主里三段加载手法（同名清单取厂商运行时目录、LoadLibrary 包 SEH、126 / 193 的清单提示）抽成 `PluginDllLoader`，两个宿主共用一处实现，相机宿主行为不变；
+  ④ `IoDevice`（C++ 包装）：输入沿按回调到达那一刻打主机单调时钟（同相机帧口径）、关的过程中来的沿不要、换处理器锁内拷锁外调；每个失败都带设备名说清；
+  ⑤ 假插件 `quartz_io_fake`：一台 sim，8 入 8 出 4 路光源，**输出回环到同号输入**并在事件线程上出沿，脉冲到点复位；另用同一份源码编三个核验变体（主版本 2、次版本比宿主高、同品牌第二个），都进测试的构建依赖。
+  闸门：先红 7 例；变异 muts_c6a 8 条全红；全目标构建 0 错误 0 警告；全量 1586 例 / 34670 断言全过（3 例跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C6 / IO 与光源
+
+### 16:02 - 装配层接入通用 GenICam 相机（M9 C5b）
+- **修改文件**: `src/10应用/SolutionAssembler.cpp`, `src/10应用/main.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补 C6 细化）
+- **修改类型**: 修改（先红后绿）
+- **修改内容**: 相机块 C5 第二段。
+  ① 品牌 GenICam 在装配层走内置 `HalconAcqCamera`：不要插件宿主、不找函数表，池块数、打开、型号、统计、掉线监视与插件相机同一条路（原来被当成插件品牌，报「需要相机插件，但未加载相机插件宿主」，先红确认）；
+  ② 文件接口的 GenICam 相机读的是盘上的图：落盘算「模拟」（图进回放目录、行里标模拟来源，不与生产图混在一起），同模拟相机与假插件的口径；
+  ③ 设备窗口「发现的相机」并入 GenICam 枚举（GenICamTL 没装时它自己返回空、不碰 HALCON）。
+  整链用例：方案里一台 GenICam（文件接口）喂一个连续工位，不给插件宿主也能装配，工位跑出记录、统计有帧数与型号（File）、落盘标模拟、重启（监视器重连走的那条）后照常出帧。
+  闸门：先红 1 例；变异 muts_c5b 3 条全红；全目标构建 0 错误 0 警告；全量 1578 例 / 34564 断言全过（3 例跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C5 / 通用 GenICam 相机
 
 ### 16:00 - 工位格读数提交、同步 main、推送到 PR #8
 - **修改文件**: `DEVLOG.md`、`HANDOFF.md`（本线一节更新状态）
@@ -125,6 +719,25 @@
   **从零验证**（`260853b`，`git archive` 1241 个文件）：`cmake --preset vs2026` → 全目标构建 0 error / 0 warning → 全量 **1575 例 0 失败**（2 跳过，断言 36620）→ 节点健康 PASS（aa_corner 20 帧 8 节点）。
   推送 `claude/hopeful-dhawan-ed0e6f` 到 **PR #8**，PR 标题与说明补上「工位格像素读数」；未合并。
 - **关联功能**: 09 界面 / 图像视图 / 发布
+
+### 15:45 - 通用 GenICam 相机本体（M9 C5a）
+- **修改文件**: `src/03相机/HalconAcqCamera.h/.cpp`（新增）, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestHalconAcqCamera.cpp`（新增）, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraSupervisor.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: 相机块 C5 第一段（裁定 M9-e，设计 §1「C5 细化」）——走 HALCON 采集接口的内置通用 GenICam 相机（猫头鹰 ⑥），这一段用 HALCON 自带的文件接口跑全链，不要硬件。
+  ① `HalconAcqCamera`：打开前先查 `hAcq<接口>.dll` 在不在（HALCON bin、程序目录、PATH），不在就明说「采集接口 X 没装」，不碰 HALCON（文档：缺依赖时系统会弹错误框，会把无人值守的产线卡在模态框上）；
+     开句柄 → 按固定顺序重放参数（触发四键跳过，归装配层，同插件相机）→ 定图幅建池：文件接口开句柄后报不准图幅，探一帧拿尺寸后**关了重开**（不吃掉第一张图），其余接口问 image_width / height / color_space / bits_per_channel；
+     取图线程每帧拷进池块：byte 单通道 → Mono8、uint2 → Mono16、byte 三通道 → RGB 平面，超块 / 别的类型丢帧计数、同一原因只警告一次；
+  ② 线程：HALCON 文档写明 set_framegrabber_param 跨线程要调用方自己同步、只有 do_abort_grab 可从别的线程调——取图、改参、读参共用一把句柄锁；控制线程拿锁前先「举手」（取图线程看到就让，QMutex 不公平）、
+     非文件接口再 do_abort_grab 打断挂着的取图（不然改参 / 软触发要等到取图超时，超时设成 1 s）；
+  ③ 文件接口没有任何触发参数：TriggerMode / Source / Activation / Delay 与 AcquisitionFrameRate 由本类模拟——连续模式按帧率定节拍（不许读盘空转），触发模式软触发一次放一帧；两个模拟键有参数描述（设备窗口可改帧率）；
+     其余接口透传，软触发执行 GenICam 命令节点 TriggerSoftware，参数描述取 `<名>_range / _values / _access`（GenICamTL 装好后按接口文档核写法）；
+  ④ 运行计数上提到 ICamera（`CameraRunCounters` + `runCounters()` + `isConnected()`）：原来只有插件相机有、装配层 dynamic_cast 取；装配层的统计与掉线判据改走接口，模拟相机的缺省实现就是原来那两条（恒连着、不提供计数）；
+  ⑤ `CameraSpec` 加 interface / device / cameraType 三个键（给了就必须是字符串，点名拒绝）与 `isGenICam()`（忽略大小写）；
+  ⑥ 真机用例（GenICamTL 装好后）挂在测试套件 genicam_real 下、缺省跳过（`-ts=genicam_real --no-skip`）；
+  ⑦ 变异照出的两处：重开时文件接口的模拟状态（帧率、触发模式）原来留着上一回的值，副本不再是唯一来源——改成重开先复位（像新接上的设备）再由副本重放写回；
+     整链上从没考过「连着但不出帧」的静默判据（装配层把最近出帧时刻接给监视器那根线，改动前同样照不出）——补一条整链用例：对假相机直接写 TriggerMode=On 造静默，3 s 后判掉线、重启、帧恢复。
+  闸门：先红 9 例 16 处；变异 muts_c5a 15 条首轮 13 红 2 活（上面 ⑦），补用例与修正后复跑 3 条（含新增「重开不复位」）全红；全目标构建 0 错误 0 警告；全量 1577 例 / 34551 断言全过（3 例跳过：2 例按环境、1 例 GenICam 真机套件缺省跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C5 / 通用 GenICam 相机
 
 ### 15:10 - 工位格读数补测试：窄格改从左省略
 - **修改文件**: `src/09界面/运行画面/ElidedChip.h`、`ElidedChip.cpp`、`StationTile.cpp`、`docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md`（§13.1）、`HANDOFF.md`
@@ -137,6 +750,21 @@
   修后驱动程序 24 项全过：两个引擎与弹出窗口都「进图显示 / 写法同预览条 / 值 = 原图 GetGrayval（如 x 320 y 239 显示 187 原图 187）/ 离开收起」，
   格宽 460 / 360 / 243 值都看得见（真字体下 243 宽显示「…39 · 灰度 197」）；删除格子（析构路径）不崩。离屏平台默认没字体、字画成方框，截图要设 `QT_QPA_FONTDIR`。
 - **关联功能**: 09 界面 / 运行画面工位格读数
+
+### 14:57 - 设备窗口接进主程序（M9 C4b-2）
+- **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestDeviceModels.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（补裁定 M9-m 与 C5 细化）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C4b 第二段——「设备」窗口（裁定 M9-f / M9-j / M9-l，新补 M9-m）。
+  ① 窗口两页：相机页（左栏方案里的相机「名 · 品牌 · 序列号 · 状态」与发现的相机，可「加入方案」；中间实时预览；右栏参数表：方案值 / 相机当前 / 新值 / 说明，
+     即时参数相机开着先在线直写、写不进不改方案，结构参数只写方案再问要不要重建）；工位页（绑定表：工位 ↔ 相机 ↔ 触发 / 触发线 / 边沿 / 延时 / 超时，
+     应用前在副本上预检，过了才写回，再问重建；从机行只读、文件来源行标说明）。窗口不认识装配层，参数描述、在线改参、预览、重建、枚举、相机状态都走组合根给的钩子；
+  ② 入口：顶栏「设备」按钮（只在调机态出现），运行画面过两道闸（调机态 + 设备设置权限）再请组合根开窗；回到生产态、或换人后没有设备设置权限，组合根把窗口连同预览一起收掉
+     （预览会把那台相机从检测取流上摘下来）；换型后窗口开着就刷新；
+  ③ 装配层：同一台相机不许两处同时预览——`beginPreview` 对已在预览的相机拒绝并说明（原来后开的会把先开的回调顶掉，先开的那边再也收不到帧，先红确认）；
+  ④ 相机列表口径挪成模型纯函数 `deviceCameraNames`：cameras 段全部 + 本机相机来源工位引用着的，从机工位、文件来源工位引用的不列（与装配层同口径；原来窗口里列出来只会显示成「模拟（缺省）· 未装配」）；
+  ⑤ 冒烟时改掉的四处：预览要设备设置权限（操作员只读态下原来还能点）、窗口开着再点「设备」原来会停掉预览（改成只跟装配层对状态）、参数表「新值」列按编辑器量得太宽把说明列挤出视野（限宽 + 说明带悬停）、分栏只靠伸缩比左栏太窄（给初始宽度）。
+  闸门：先红 2 例 6 处；单测变异 muts_c4b2 5 条全红；冒烟驱动（offscreen、钩子桩、定时器代答问话）45 项全过，驱动级变异 8 条全红；全目标构建 0 错误 0 警告；全量 1566 例 / 34352 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 设备窗口
 
 ### 14:55 - 推送并开 PR #10
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`
@@ -158,6 +786,73 @@
   2 例按环境跳过）；节点健康 8 节点 PASS
 - **关联功能**: 讲义精读优化 / 同步 main
 
+### 14:37 - 设备窗口两块纯逻辑与方案加相机（M9 C4b-1）
+- **修改文件**: `src/09界面/设备页/DeviceFeatureModel.h/.cpp`（新增）, `src/09界面/设备页/StationBindingModel.h/.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/03相机/CameraSpec.h/.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/tests/TestDeviceModels.cpp`（新增）, `src/tests/TestDeviceConfig.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 重构（先红后绿）
+- **修改内容**: 相机块 C4b 第一段（设备窗口里能单测的部分）。
+  ① 参数表模型 `DeviceFeatureModel`：设备页列哪些参数（曝光打头，再结构参数，最后包大小；不列触发参数）；用户填的新值按生效方式分「即时」与「要重建」两组，
+     与方案值、相机当前值都相同的不进（数按数比，"2.0" 与 "2" 相同；相机当前值与方案不一致时填回方案值也算改，要把相机拉回来）；
+     输入按相机给的描述吸附成合法值（整数钳范围并按步长以下限为起点取整、浮点钳范围、枚举必须是其中一项、布尔规范化、非数拒绝），被改了说明改成了什么；
+  ② 工位绑定模型 `StationBindingModel`：从方案取行（第一台相机、触发、相机级触发线缺省 Line0、文件来源与从机标记）；应用时**先在副本上直接改字段做预检**
+     （不走写回接口，免得副本上也记一遍审计），预检不过真方案一点不动；过了才逐项调写回接口（相机、触发、触发线各自置脏记审计），返回改了几项；从机行只读跳过；
+  ③ 结构 / 触发参数的判断挪到相机模块（`CameraSpec.h` 的 `isStructuralFeature / isTriggerFeature`）：设备窗口在界面层、不能依赖装配层，装配层改为委托，只留一个出处；
+  ④ 方案加相机 `Solution::addCamera`（「发现的相机 → 加入方案」用，置脏记审计）与 `freeCameraName`（前缀 + 序号，避开 cameras 段与工位引用——没写进 cameras 段、
+     被工位引用着的名字装配时按缺省模拟相机建，同样算占用）；
+  ⑤ 构建时两条新警告（新参数、新局部变量与 Solution 的成员 strName 同名）已改名消掉；补一处用例盲区：绑定表应用的用例原来没放从机工位，「从机行跳过」照不出来。
+  闸门：先红 7 例 10 处；变异 muts_c4b1 15 条全红；全目标构建 0 错误 0 警告；全量 1564 例 / 34332 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 设备窗口
+
+### 14:16 - 工位触发边沿与延时、设备配置写回与绑定校验（M9 C4a-2）
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/03相机/PluginCamera.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/08权限/Capability.h/.cpp`, `src/tests/TestDeviceConfig.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestPermissions.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestPluginCamera.cpp`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C4 第二段（设备窗口的数据层）。
+  ① 工位触发加硬触发边沿与触发延时（JSON `trigger.activation` / `trigger.delayUs`，缺键 = 上升沿、不延时）：原来边沿在装配层写死上升沿、没有延时，
+     且 `toJson` 只写 mode / timeoutMs，trigger 下别的键一存盘就丢。非法边沿、负延时拒绝；**只在不是缺省值时写出**，老方案存盘后逐字不变；
+  ② 触发序列按工位配置下发边沿，延时 > 0 时在触发源之后追加 `TriggerDelay`；写不进延时（有的机型没有这个节点）只告警、不拒启动。
+     触发延时归工位配置：打开相机重放配置时跳过它，在线改参拒绝直写它（只有一个来源）；
+  ③ 方案写回接口 `setCameraFeature / setCameraTriggerLine / setStationTrigger / setStationCameras`：都置脏、都记审计（旧 → 新），值没变什么都不做
+     （数值 8000 与文本 "8000" 算同一个值），非法值拒绝且方案不动；工位绑定的相机不要求写进 cameras 段（装配时按缺省模拟相机建，与既有口径一致）；
+  ④ 绑定校验 `Solution::bindingProblem`（设备窗口「应用」前预检）：文件来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上——
+     与装配期拒绝同一口径（两条既有装配用例里加了同口径断言）；另拦装配不拦的一种：共用相机的工位硬触发边沿 / 延时不一致（相机只有一份，装配会静默取第一个工位的）；
+  ⑤ 新权限「设备设置」（`EditDevice`，工程师 / 管理员有，操作员没有），追加在枚举末尾；
+  ⑥ 补三处用例盲区：起流确实按工位配置下发了边沿与延时（假相机记住后读回核对）、相机写不进延时照样起流、打开相机时跳过延时。
+  闸门：先红 8 例 20 处；变异 muts_c4a2 16 条全红；全目标构建 0 错误 0 警告；全量 1557 例 / 34236 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 设备窗口数据层
+
+### 13:57 - 相机在线改参与预览走装配层（M9 C4a-1）
+- **修改文件**: `src/03相机/CameraSpec.h/.cpp`, `src/03相机/ICamera.h`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestCameraSpec.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C4 第一段（纯逻辑，设备窗口在 C4b）。
+  ① 参数下发顺序固定（裁定 M9-g）：`CameraSpec::orderedFeatures` = 像素格式 →（有 ROI 键时）偏移归零 → 宽 → 高 → 偏移 → 其余字母序，打开相机按它重放。
+     原来是 QMap 字母序：先写偏移再写宽，「小宽度 + 大偏移」这种合法配置在先写偏移那步被相机拒掉、只记一条 Warn（假相机加了与 GenICam 一样的 ROI 约束来复现）；
+  ② 在线改参（裁定 M9-f）：`SolutionAssembler::setCameraFeature / cameraFeature / cameraFeatureInfo`，相机控制锁内执行（与断线重连互斥）；即时参数写成功后
+     `rememberFeature` 记进相机自己的配置副本与装配器的运行副本，断线重连照副本重放、不回退成方案原值；结构参数（像素格式、ROI、合并 / 抽样）与触发三键拒绝并说清归谁管。
+     相机的配置副本从此只在控制线程读写：采集回调原来每次注册看门狗都读它（与控制线程改它是数据竞争），改为 startGrab 时算好周期存原子量；
+  ③ 预览统一走装配层（裁定 M9-l）：`beginPreview / endPreview / isPreviewing`，main 里运行画面的预览改用它。顺带消掉原来三处隐患：
+     关触发与起停取流不经相机控制锁；预览中断线重连被换回检测回调、预览无声中断；退预览不管产线停没停都把相机拉起来（帧推进没人消费的队列）。
+     现在：重连照样接预览，开产线跳过在预览的相机，退预览产线在跑才接回检测，停机与重装配清掉预览；
+  ④ 预览用例补强：产线停着时退预览，光看工位记录照不出相机又被拉起来取流，改看相机自己的出帧计数；另验预览中开产线、预览中停机两种时序。
+  闸门：先红 5 例；变异 muts_c4a1 11 条全红；全目标构建 0 错误 0 警告；全量 1549 例 / 34149 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C4 / 运行画面预览
+
+### 13:33 - 相机接口 1.1 与像素格式（M9 C3）
+- **修改文件**: `src/03相机/CameraAbi.h`, `src/03相机/ICamera.h`, `src/03相机/CameraPluginHost.h/.cpp`, `src/03相机/PluginCamera.h/.cpp`, `src/03相机/FrameBuilder.h/.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/假相机/CMakeLists.txt`, `src/03相机/插件/假相机/quartz_cam_fake10.json`（新增）, `src/03相机/插件/海康/HikCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestCameraAbi.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 新增 / 修改（先红后绿）
+- **修改内容**: 相机块 C3（裁定 M9-b / M9-c / M9-d / M9-k）。
+  ① 相机插件接口升 1.1：帧结构尾部加 `nPixelFormat` / `nValidBits`，函数表尾部加 `getFeatureInfo`（「键=值」多行：类型、当前值、范围、步长、枚举项、读写）；
+     宿主加载判据从「函数表大小严格相等」放宽为「≥ 1.0 大小且不超过宿主这一版」（原来一加尾部字段就拒掉所有旧插件）；插件相机按函数表大小判断插件按哪一版头编译，
+     1.0 插件的帧只按 Mono8 读、绝不碰它帧结构尾部。用同一份源码按 1.0 口径再编一个假相机（品牌 Fake10，帧尾故意填垃圾）验证兼容；
+  ② 建帧按格式：Mono16 → `uint2` 图；RGB 平面 → 三通道图（`GenImage3Extern`，三个平面在同一块里）；格式与通道数对不上拒绝并当场还块。
+     原来不看格式——16 位数据会被静默建成 byte 图（先红时读出 33，应为 66）。块登记表加引用计数：RGB 块登记 3，HALCON 每个通道各调一次释放回调，
+     数到 0 才归还；**实测 HALCON 确是每个通道各调一次**（单独留住绿色通道，帧放掉后块仍在用，绿色通道放掉才归还）；
+  ③ 假相机支持 Mono8 / Mono16 / RGB8（负载按格式）、参数描述，另存曝光、增益、偏移、触发延时几个参数（C4 设备页用例要读写）；
+  ④ 海康：放开非 Packed 的 Mono10 / Mono12 / Mono16（按每帧像素类型定字节数与格式码，先判格式再借块），Packed 明确拒绝并提示改非 Packed，彩色这一轮不放开（M9-k）；
+     参数描述按节点类型取当前值、范围、步长、枚举全部项与读写权限，走同一张别名表（真机验证留到网口好了之后）；
+  ⑤ 更正 C2 的一处注释错位：C2 插入 `nDeviceTsUs` 时锚点只匹配到 `nPartNo` 那一行的前半截，把它的行尾注释挪到了新字段后面，这里挪回去（此后补丁锚点一律带整行）。
+  ⑥ 全量先跑出一条钉版本号的旧用例（`TestCameraAbi` 断言次版本必须是 0、注释还写着「宿主要求大小严格相等」）——按 1.1 更新，并补 1.0 / 1.1 表大小关系两条断言。
+  闸门：先红 6 例 16 处；变异 muts_c3 12 条全红；全目标构建 0 错误 0 警告；全量 1544 例 / 34085 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C3
+
 ### 13:27 - 授权码用例补反方向与变异
 - **修改文件**: `src/tests/TestScratchLines.cpp`, `src/06检测工具/00公共/ToolHelpers.h`（只改注释）, `docs/HALCON讲义精读汇总-2026-09-29.md`
 - **修改类型**: 修改（测试加固）
@@ -169,6 +864,19 @@
   恢复后这一组 5 例 / 1879 断言全过（多出的 1738 条 = 1737 个非授权码 + 计数）。头文件注释补上「上界取整到 2099 / 2399」与双向校验。
   闸门（P5 终版）：变异 2 条全红（见上）；全目标构建 0 错误 0 警告；全量 1554 例 / 36375 断言全过（2 条原有跳过：海康真机、基准）；节点健康 8 节点 PASS
 - **关联功能**: 06 检测工具 / 讲义精读优化 P5
+
+### 13:10 - 插件相机帧龄改用主机钟（M9 C2）
+- **修改文件**: `src/03相机/PluginCamera.cpp`, `src/03相机/ICamera.h`, `src/03相机/FrameBuilder.cpp`, `src/03相机/CameraAbi.h`, `src/01视觉内核/abi/Frame.h`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/03相机/插件/海康/HikCamera.cpp`, `src/07适配层/SignalBridge.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/plugins/CMakeLists.txt`, `docs/验收记录-S2a.md`, `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`
+- **修改类型**: 修改（先红后绿）
+- **修改内容**: 相机块 C2 + C0 里不用相机的两件。
+  ① 插件回调原先把插件交来的时间戳直接当帧的 `nTsUs`——海康是 `nHostTimeStamp×1000`（1970 纪元），而队列帧龄、500 ms 过期、端到端时延都拿它与主机单调时钟相减：
+     用例用假相机的「纪元」时间戳模式（新 feature `DeviceClock=epoch`）复现出帧龄 -1.79e15 µs（永不过期、统计全乱）。
+     改为回调到达时取一次主机单调时钟作 `nTsUs`（掉线判据的「最近一帧时刻」用同一个取值），插件那份原样存进新字段 `nDeviceTsUs`（`RawFrame` 与 `abi::Frame` 末尾各加一个，只追加）；
+     勘察确认 `nTsUs` 的全部使用方要的都是主机钟，于是设计裁定 M9-a 改为「统一 nTsUs、另存厂商时间戳」，比另加主机时刻字段更干净；时延 60 s 闸门保留作防御。
+  ② `quartz_cam_fake`（与找到 SDK 时的 `quartz_cam_hik`）进 `quartz_tests` 依赖：干净目录只建测试目标时缺假相机插件，整链用例会假红。
+  ③ S2-a 清单的 `-tc="真机*"` 改 `-ts=hik_real --no-skip`：中文用例名过滤在 Windows 上一例都匹配不到、退出码却是 0。
+  闸门：先红 3 处（帧时刻、相机时间戳、队列帧龄）；变异 muts_c2 4 条全红；全目标构建 0 错误 0 警告；全量 1538 例 / 34007 断言全过（2 例按环境跳过）；节点健康 PASS
+- **关联功能**: M9 相机块 C2 / C0
 
 ### 13:10 - 讲义精读 P5：文档落地与两处更正
 - **修改文件**: `docs/部署红线-HALCON.md`（新增）, `docs/HALCON讲义精读汇总-2026-09-29.md`（新增）, `README.md`,
@@ -206,6 +914,18 @@
   optimizeRftAndSave（先写 .tmp 再换名）/ parseFftSizes；init 时 `<root>/config/halcon_fft_optimization.dat` 存在就读（失败只落 WARN）；
   命令行新增 `--optimize-fft=宽x高[,宽x高]` 一次性生成后退出（与 --eval 同走无界面分支）。临时根目录冒烟：生成 / 二次读入再生成 / 格式错拒绝三条都对
 - **关联功能**: HALCON 引擎 / 31 表面纹理（FFT 模式）/ 讲义精读优化 P4
+
+### 12:48 - 相机块设计（M9 C0–C7）
+- **修改文件**: `docs/superpowers/specs/2026-09-29-quartz-m9-camera-device-design.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增（设计）
+- **修改内容**: 用户 09-29「都做，海康相机我已经接好了」：总体计划剩下的全部做、相机先行；四问答复（只有海康黑白相机、GenICam 走 HALCON 采集接口、这一轮不做许可、动手步骤攒到最后）= 整体确认。
+  只读勘察（代理梳理 `03相机/` 全链）得出九条现状：海康帧龄按厂商时间戳算（队列过期与长跑判据在真机上失准）、插件加载器要求函数表大小严格相等（接口长不了）、
+  相机插件不链 HALCON、在线改参没有加锁入口且重连会冲掉现场改的值、参数按字母序重放（ROI 先移后缩会失败）、触发延时 / 边沿写死、一次运行只有一帧、没有设备页与 IO 抽象、
+  S2-a 清单的中文用例名过滤一例都跑不到。据此把相机块拆成 C0–C7，裁定 M9-a … M9-j（主机采集时刻、接口 1.1、平面 RGB + 块引用计数、只放开非 Packed 的 Mono10/12、
+  GenICam 做成内置相机、改参分即时 / 结构两类、重放顺序固定、光源不做流程节点、多帧只做软件编排、设备改参要权限并审计）。
+  连通检查：网线已通（1 Gbps），但「以太网」被手动设成 169.254.5.111/16，相机仍是固定 192.168.99.253——已请用户添加 192.168.99.250/24（系统设置，我不代做）；
+  HALCON 只装了文件采集接口，GenICamTL 待用户加装。交接新开第 00000 节
+- **关联功能**: M9 相机与设备（相机块）
 
 ### 12:45 - 讲义精读 P3：HALCON 运行时与授权可见
 - **修改文件**: `src/02引擎/HalconEngine.h`, `src/02引擎/HalconEngine.cpp`, `src/09界面/运行画面/AboutInfo.h`, `src/09界面/运行画面/AboutInfo.cpp`,
@@ -292,6 +1012,7 @@
   gap_tolerance 30 级透视一次没救回、不用）；发散时报「多半是发散」并带重投影（原来是「0 个点映射成功」）；更正 `calib_obj_pose` 索引注释为 [标定物号, 姿态号]；
   ⑤ 向导加「编码棋盘格」模式（求解器 09-13 就有、向导无入口）+ 板厚 / 工件高两栏、摘要列逐张原因与勉强检出、JPG 等有损格式提示
 - **关联功能**: M5 标定 / 讲义精读优化 P1
+
 
 ### 11:39 - 用户确认合并 PR #9
 - **修改文件**: `HANDOFF.md`

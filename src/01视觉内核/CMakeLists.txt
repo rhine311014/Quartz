@@ -162,6 +162,20 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/CameraSpec.cpp
     ${QZ_CAMERA_DIR}/PluginCamera.h
     ${QZ_CAMERA_DIR}/PluginCamera.cpp
+    # 20260929 ZJH M9 C5：通用 GenICam 相机（内置，走 HALCON 采集接口），见设计 §1「C5 细化」
+    ${QZ_CAMERA_DIR}/HalconAcqCamera.h
+    ${QZ_CAMERA_DIR}/HalconAcqCamera.cpp
+    # 20260929 ZJH M9 C6a：IO 卡与光源控制器（C 接口、插件宿主、设备包装类），见设计 §1「C6 细化」
+    ${QZ_CAMERA_DIR}/PluginDllLoader.h
+    ${QZ_CAMERA_DIR}/PluginDllLoader.cpp
+    ${QZ_CAMERA_DIR}/IoAbi.h
+    ${QZ_CAMERA_DIR}/IoPluginHost.h
+    ${QZ_CAMERA_DIR}/IoPluginHost.cpp
+    ${QZ_CAMERA_DIR}/IoDevice.h
+    ${QZ_CAMERA_DIR}/IoDevice.cpp
+    # 20260929 ZJH M9 C6b：三色塔灯 + 蜂鸣（经 IO 输出，报警压过运行 / 停机）
+    ${QZ_CAMERA_DIR}/TowerLight.h
+    ${QZ_CAMERA_DIR}/TowerLight.cpp
     ${QZ_CAMERA_DIR}/AcquisitionWorker.h
     ${QZ_CAMERA_DIR}/AcquisitionWorker.cpp
     ${QZ_CAMERA_DIR}/CameraSupervisor.h
@@ -170,4 +184,5 @@ add_library(quartz_vision STATIC
 # 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
 # 用例与将来的主机主循环都要 include 它）
 target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从)
+# 20260930 ZJH 合 main：表达式引擎与计算规则搬进 abi（quartz_abi.dll），内核经 PUBLIC 链接的 quartz_abi 拿到，不再私自包含检测工具的公共目录
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)

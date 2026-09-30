@@ -100,7 +100,7 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
     // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
     // 20260909 ZJH U1-d Task 4：本类不认识属性面板，改发 paramsChanged 让宿主去 refresh()
     emit paramsChanged();
-    hint(QStringLiteral("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
+    hint(tr("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
     return true;
 }
 
@@ -113,7 +113,7 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     // HObject::IsInitialized()（同 HalconView::setEditRegion 判空区域的既有做法），空图上调 Width() 会抛
     const HalconCpp::HImage hoWork = m_view.workingImage();
     if (!hoWork.IsInitialized()) {
-        if (pErr) *pErr = QStringLiteral("当前没有可用的图，先让工位跑一帧或取消冻结");
+        if (pErr) *pErr = tr("当前没有可用的图，先让工位跑一帧或取消冻结");
         return false;
     }
 
@@ -145,7 +145,7 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     // 20260904 ZJH Paths::ensureDir 内部就是 QDir().mkpath()，比裸 mkpath 多一条错误文本可以往下传——
     // 建目录失败（只读介质 / 权限不足）时能告诉用户具体原因
     if (!foundation::Paths::ensureDir(strAssetDir, &strDirErr)) {
-        if (pErr) *pErr = QStringLiteral("创建参考图目录失败：%1").arg(strDirErr);
+        if (pErr) *pErr = tr("创建参考图目录失败：%1").arg(strDirErr);
         return false;
     }
 
@@ -155,13 +155,13 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
         // c_str() 拿到的指针不会悬空
         hoWork.WriteImage("png", 0, strFullPath.toStdString().c_str());
     } catch (HalconCpp::HException& e) {
-        if (pErr) *pErr = QStringLiteral("写参考图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+        if (pErr) *pErr = tr("写参考图失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     } catch (...) {
         // 20260904 ZJH 兜底捕获：对齐 HalconView.cpp 全文件的 catch 习惯（HException + (...) 两段式）。这里在
         // Qt 槽的调用链最深处（onPropButton → trainCurrentNode），任何没被前一个 catch 接住的异常一旦穿出这个
         // 函数就会一路穿过 Qt 的事件循环——那是未定义行为，通常直接终止进程；不明种类的异常也要有明确处理
-        if (pErr) *pErr = QStringLiteral("写参考图失败：未知异常");
+        if (pErr) *pErr = tr("写参考图失败：未知异常");
         return false;
     }
 
@@ -172,7 +172,7 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     if (!m_solution.setParam(strStation, strNode, QStringLiteral("refImage"), strRelPath, m_registry, &strErr1, &lstFixes1)) {
         // 20260917 ZJH 大图训练失败复盘：训练链的失败原来只弹框、不落日志，事后排查时日志里一行都没有。两处失败都记 WARN
         QZ_LOGW("NodeSetup", QStringLiteral("训练 %1/%2 失败——提交参考图路径被拒：%3").arg(strStation, strNode, strErr1));
-        if (pErr) *pErr = QStringLiteral("提交参考图路径失败：%1").arg(strErr1);
+        if (pErr) *pErr = tr("提交参考图路径失败：%1").arg(strErr1);
         return false;
     }
 
@@ -202,7 +202,7 @@ bool NodeSetupController::bumpTrainRequest(const QString& strStation, const QStr
         // 原样透传，让用户知道是建模那一步的问题（参考图区域太小、图幅不对之类），而不是路径没写对
         // 20260917 ZJH 同上：建模那一步的失败（参数被拒 / HALCON 抛错）原来只弹框不落日志
         QZ_LOGW("NodeSetup", QStringLiteral("训练 %1/%2 失败——建模未执行：%3").arg(strStation, strNode, strErr2));
-        if (pErr) *pErr = QStringLiteral("提交训练计数失败（建模未执行）：%1").arg(strErr2);
+        if (pErr) *pErr = tr("提交训练计数失败（建模未执行）：%1").arg(strErr2);
         return false;
     }
     return true;
@@ -231,7 +231,7 @@ void NodeSetupController::onRoiEditRequested(const QString& strKey, const QStrin
     // （如形状匹配的 modelRoi），点它的「在图上编辑」会顶掉会话正占用的 drawing object 或另开一个编辑态——
     // 会话期只准会话自己开 drawing object，这里先拒绝，不让 beginRoiEdit 有机会跑
     if (m_session.active()) {
-        hint(QStringLiteral("请先完成或取消当前的区域编辑"), true);
+        hint(tr("请先完成或取消当前的区域编辑"), true);
         return;
     }
     // 20260904 ZJH PropertyPanel::roiEditRequested：用户点了某个 Roi 行的「在图上编辑」。先把 drawing object
@@ -340,7 +340,7 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
         // 必须在最上面短路——下面的 m_strRoiKey/finishRoiUi 那一套是给 PropertyPanel 的「在图上编辑」用的，
         // 会话期 m_strRoiKey 本就是空的（beginRegionSession 不碰它），走下去会撞上"没有记录在案的编辑目标"分支
         HalconCpp::HRegion shape; QString strErr;
-        if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &shape, &strErr)) { hint(QStringLiteral("图形无效：%1").arg(strErr), true); return; }
+        if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &shape, &strErr)) { hint(tr("图形无效：%1").arg(strErr), true); return; }
         // 20260919 ZJH 按这一笔的模式折进累计区域，**用完立刻复位成加入**——
         // 忘了复位的表现是用户擦过一次之后，后面每一笔都在擦，而界面上没有任何东西显示"当前是擦除模式"
         // 20260921 ZJH **画笔例外：模式保持不复位**（用户 09-21「像画笔一样直接画」）。
@@ -356,8 +356,8 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
         if (m_strSessionShape == QStringLiteral("freehand")) {
             m_view.beginRoiEdit(m_strSessionShape, {{QStringLiteral("brush"), m_view.regionBrushSize()}});
         }
-        m_view.setRegionInfo(QStringLiteral("已%1 %2 笔").arg(
-            mode == RegionEditSession::StrokeMode::Erase ? QStringLiteral("擦除，共") : QStringLiteral("加入，共"),
+        m_view.setRegionInfo(tr("已%1 %2 笔").arg(
+            mode == RegionEditSession::StrokeMode::Erase ? tr("擦除，共") : tr("加入，共"),
             QString::number(m_session.shapeCount())));
         return;
     }
@@ -396,11 +396,11 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
             if (saveWorkingImageAsReference(strStation, strNode, &strSaveErr, &strRefPath)) {
                 QZ_LOGI("NodeSetup", QStringLiteral("画区域即训练：%1，已把当前工作图存成参考图 %2（%3/%4）").arg(chk.strText, strRefPath, strStation, strNode));
                 emit paramsChanged();   // 面板里 refImage 那一行与模板窗格都要跟上
-                hint(QStringLiteral("%1，已把当前工作图存成参考图").arg(chk.strText), false);
+                hint(tr("%1，已把当前工作图存成参考图").arg(chk.strText), false);
             } else {
                 // 存不下来（写盘失败 / 路径被拒）不拦区域提交：区域本身合法，算子那边会按自己的口径报"参考图不对"
                 QZ_LOGW("NodeSetup", QStringLiteral("画区域即训练：%1，存参考图失败：%2（%3/%4）").arg(chk.strText, strSaveErr, strStation, strNode));
-                hint(QStringLiteral("%1，存参考图失败：%2").arg(chk.strText, strSaveErr), true);
+                hint(tr("%1，存参考图失败：%2").arg(chk.strText, strSaveErr), true);
             }
         }
     }
@@ -447,7 +447,7 @@ bool NodeSetupController::beginRegionSession(RegionEditSession::Kind kind) {
     const QString strStation = m_strTargetStation, strNode = m_strTargetNode;
     QString strErr;
     if (!loadRefImage(strStation, strNode, &m_hoSessionRef, &strErr)) {
-        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("请先点「训练」保存参考图（%1）").arg(strErr));
+        QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), tr("请先点「训练」保存参考图（%1）").arg(strErr));
         return false;
     }
     HalconCpp::HRegion init;
@@ -478,7 +478,7 @@ bool NodeSetupController::beginRegionSession(RegionEditSession::Kind kind) {
     enterRoiUi();
     m_view.setRoiButtonsVisible(false);   // 20260907 ZJH 区域会话用区域编辑条自己的按钮组，不是 ROI 的确定/取消
     m_view.setRegionBarMode(SetupRegionBar::Edit, RegionEditSession::title(kind));
-    m_view.setRegionInfo(bHasInit ? QStringLiteral("已载入现有区域，可继续追加") : QStringLiteral("选形状 → 新图形 → 拖好 → 加入"));
+    m_view.setRegionInfo(bHasInit ? tr("已载入现有区域，可继续追加") : tr("选形状 → 新图形 → 拖好 → 加入"));
     refreshRegionOverlay();
     return true;
 }
@@ -494,7 +494,7 @@ void NodeSetupController::refreshRegionOverlay() {
     QString strErr;             // 算不出来的原因
     if (!m_session.tryAccumulated(&hoAcc, &strErr)) {
         QZ_LOGW("NodeSetup", QStringLiteral("累计区域失败：%1").arg(strErr));
-        hint(QStringLiteral("区域运算失败，画面没有更新：%1").arg(strErr), true);
+        hint(tr("区域运算失败，画面没有更新：%1").arg(strErr), true);
         return;
     }
     m_view.setEditRegion(hoAcc, RegionEditSession::fillColor(m_session.kind()));
@@ -534,11 +534,11 @@ void NodeSetupController::onRegionNewShape() {
     if (m_strSessionShape == QStringLiteral("freehand")) {
         // 20260921 ZJH 画笔是**刷完就落下**，不再需要按「加入/擦除」。那两颗按钮在画笔下改成选**笔模式**，
         // 而且模式在连续几笔之间保持 —— 先点一次「擦除」，随后一路擦，正是用户要的那个用法
-        hint(QStringLiteral("按住左键在图上刷；松手即落下。当前是「%1」，点「加入」或「擦除」可换")
-                 .arg(m_nextStroke == RegionEditSession::StrokeMode::Erase ? QStringLiteral("擦除") : QStringLiteral("加入")),
+        hint(tr("按住左键在图上刷；松手即落下。当前是「%1」，点「加入」或「擦除」可换")
+                 .arg(m_nextStroke == RegionEditSession::StrokeMode::Erase ? tr("擦除") : tr("加入")),
              false);
     } else if (!m_view.roiEditing()) {
-        hint(QStringLiteral("画不出图形（看日志）"), true);
+        hint(tr("画不出图形（看日志）"), true);
     }
 }
 
@@ -550,17 +550,17 @@ void NodeSetupController::onRegionAdd() {
     // 让"现在是加入还是擦除"这件事在画笔下始终看得见
     if (m_strSessionShape == QStringLiteral("freehand")) {
         m_nextStroke = RegionEditSession::StrokeMode::Add;
-        hint(QStringLiteral("画笔已切到「加入」——按住左键在图上刷，松手即落下"), false);
+        hint(tr("画笔已切到「加入」——按住左键在图上刷，松手即落下"), false);
         return;
     }
-    if (!m_view.roiEditing()) { hint(QStringLiteral("先点「新图形」在图上画一笔"), true); return; }
+    if (!m_view.roiEditing()) { hint(tr("先点「新图形」在图上画一笔"), true); return; }
     // 20260908 ZJH 修复轮 1 minor(e)：endRoiEdit(true) 同步触发 roiEdited → onRoiEdited 顶部的会话分支 add()，
     // 前后拍一次 shapeCount() 快照就能判断这一笔到底有没有真的进去——shapeToRegion 失败时 onRoiEdited 已经用
     // 更具体的原因提示过一次（"图形无效：%1"），这里只是兜底：万一有别的原因（比如 endRoiEdit 内部异常没能
     // 真正 emit 出 roiEdited）导致笔数没变而又没有任何提示，用户不该看着「什么都没发生」摸不着头脑
     const int nBefore = m_session.shapeCount();
     m_view.endRoiEdit(true);   // → roiEdited → onRoiEdited 顶部的会话分支负责真正加入
-    if (m_session.shapeCount() == nBefore) hint(QStringLiteral("这一笔没能加入（看日志）"), true);
+    if (m_session.shapeCount() == nBefore) hint(tr("这一笔没能加入（看日志）"), true);
 }
 
 void NodeSetupController::onRegionErase() {
@@ -571,10 +571,10 @@ void NodeSetupController::onRegionErase() {
     // 让"现在是加入还是擦除"这件事在画笔下始终看得见
     if (m_strSessionShape == QStringLiteral("freehand")) {
         m_nextStroke = RegionEditSession::StrokeMode::Erase;
-        hint(QStringLiteral("画笔已切到「擦除」——按住左键在图上刷，松手即落下"), false);
+        hint(tr("画笔已切到「擦除」——按住左键在图上刷，松手即落下"), false);
         return;
     }
-    if (!m_view.roiEditing()) { hint(QStringLiteral("先点「新图形」在图上画一笔要擦掉的范围"), true); return; }
+    if (!m_view.roiEditing()) { hint(tr("先点「新图形」在图上画一笔要擦掉的范围"), true); return; }
     // 20260919 ZJH 与 onRegionAdd 逐字同款的"笔数快照"兜底（见那边的注释）：endRoiEdit 万一没能
     // 真正 emit 出 roiEdited，用户不该看着「什么都没发生」摸不着头脑
     const int nBefore = m_session.shapeCount();
@@ -584,7 +584,7 @@ void NodeSetupController::onRegionErase() {
         // 20260919 ZJH 这一笔没进去 → 标志必须掰回来，否则它会挂到**下一笔**上，
         // 让用户点「加入」却得到擦除。一次性标志的风险全在这条失败路径上
         m_nextStroke = RegionEditSession::StrokeMode::Add;
-        hint(QStringLiteral("这一笔没能擦除（看日志）"), true);
+        hint(tr("这一笔没能擦除（看日志）"), true);
     }
 }
 
@@ -593,12 +593,12 @@ void NodeSetupController::onRegionRestore() {
     if (m_view.roiEditing()) m_view.endRoiEdit(false);   // 手上没加入的那一笔一并丢掉
     m_session.restore();
     refreshRegionOverlay();
-    m_view.setRegionInfo(QStringLiteral("已还原成刚打开时的样子"));
+    m_view.setRegionInfo(tr("已还原成刚打开时的样子"));
 }
 
 void NodeSetupController::onRegionUndo() {
     if (!m_session.active()) return;
-    if (!m_session.undo()) hint(QStringLiteral("没有可撤销的图形"), true);
+    if (!m_session.undo()) hint(tr("没有可撤销的图形"), true);
     refreshRegionOverlay();
 }
 
@@ -615,7 +615,7 @@ void NodeSetupController::onRegionFinish() {
     const RegionEditSession::Kind kind = m_session.kind();
     // 20260908 ZJH 修复轮 1 minor(b)：title(kind).left(2) 对「负区域编辑」取前两字是「负区」，不是想要的
     // 「负区域」——单独给一张 Mask/Clutter → 短标签的表，提示文案统一用它
-    const QString strKindLabel = kind == RegionEditSession::Kind::Clutter ? QStringLiteral("负区域") : QStringLiteral("掩模");
+    const QString strKindLabel = kind == RegionEditSession::Kind::Clutter ? tr("负区域") : tr("掩模");
 
     // 20260908 ZJH 裁定 T8-2：落盘前把累计区域裁到参考图图幅内。算子侧 ShapeMatchTool::loadRegionFile
     // （ShapeMatchTool.cpp）要求掩模/负区域整个落在参考图内，越界会直接拒绝训练（"掩模超出参考图"）；
@@ -628,7 +628,7 @@ void NodeSetupController::onRegionFinish() {
     QString strAccErr;          // 累计失败的原因
     if (!m_session.tryAccumulated(&hoOut, &strAccErr)) {
         QZ_LOGW("NodeSetup", QStringLiteral("完成%1时累计区域失败：%2").arg(strKindLabel, strAccErr));
-        hint(QStringLiteral("区域运算失败，%1没有保存：%2").arg(strKindLabel, strAccErr), true);
+        hint(tr("区域运算失败，%1没有保存：%2").arg(strKindLabel, strAccErr), true);
         return;
     }
     try {
@@ -651,7 +651,7 @@ void NodeSetupController::onRegionFinish() {
     } catch (HalconCpp::HException& e) {
         const QString strWhy = QString::fromUtf8(e.ErrorMessage().Text());   // HALCON 原文（自带错误码）
         QZ_LOGW("NodeSetup", QStringLiteral("完成%1时判空失败：%2").arg(strKindLabel, strWhy));
-        hint(QStringLiteral("区域运算失败，%1没有保存：%2").arg(strKindLabel, strWhy), true);
+        hint(tr("区域运算失败，%1没有保存：%2").arg(strKindLabel, strWhy), true);
         return;
     }
 
@@ -684,7 +684,7 @@ void NodeSetupController::onRegionFinish() {
         try {
             hoOut.WriteRegion(strFull.toStdString().c_str());   // 20260908 ZJH 写裁剪后的 hoOut，不是 m_session.accumulated() 原值
         } catch (HalconCpp::HException& e) {
-            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), QStringLiteral("写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), tr("写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
             return;
         }
         if (!m_solution.setParam(strStation, strNode, RegionEditSession::paramKey(kind), strRel, m_registry, &strErr, &lstFixes)) {
@@ -702,10 +702,10 @@ void NodeSetupController::onRegionFinish() {
     if (!bBumped) {
         // 20260908 ZJH 修复轮 1 minor(b)：bumpTrainRequest 失败不能再说「已保存…并提交重训」——那句话在撒谎，
         // 区域文件/参数确实落盘了，但计数没提交上去，建模不会按新区域重跑。把失败原因摆出来
-        hint(QStringLiteral("已保存%1，但提交重训失败：%2").arg(strKindLabel, strBumpErr), true);
+        hint(tr("已保存%1，但提交重训失败：%2").arg(strKindLabel, strBumpErr), true);
         return;
     }
-    hint(QStringLiteral("已保存%1并提交重训 %2/%3").arg(strKindLabel, strStation, strNode), false);
+    hint(tr("已保存%1并提交重训 %2/%3").arg(strKindLabel, strStation, strNode), false);
     // 20260909 ZJH U1-e B 修复轮 1（I2）：全成功才发。上面 !bBumped 那一支是"半成功"（区域文件与参数确实
     // 落盘了，但重训计数没提交上去），既有语义是"提示原因、请用户再点一次「完成」"——那一路发这条信号等于
     // 替用户把重训做掉，会把一次需要他察觉的失败悄悄抹平。排在 hint 之后：宿主接到就去跑本地运行，

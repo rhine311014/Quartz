@@ -407,3 +407,100 @@ TEST_CASE("一个根因一行红：「未判」行照旧；按节点过滤只动
     REQUIRE(only.size() == 1);
     CHECK(only[0].strName == QStringLiteral("外径"));
 }
+
+// ============================================================================
+// 20260929 ZJH P5d-2（表达式判定 裁定 P5-l / P5-o，先红后绿）：检查项表的「提示」一态——合格且标了提示的项琥珀底、判定写「提示」；
+// 算不出的提示项（值 NaN）也写「提示」不写「NG」；NG 压过提示；逐个的组里提示算合格（结论不变）但逐个展开、不折进「合格」、
+// 不进实测范围、不当最差，摘要带「N 个提示」；一个根因一行红的分类里提示行不算不合格行
+// ============================================================================
+namespace {
+// 20260929 ZJH 提示项：合格且标了提示
+abi::CheckItem warnOf(abi::CheckItem ci) {
+    ci.bOk = true;
+    ci.bWarn = true;
+    return ci;
+}
+}   // namespace
+
+TEST_CASE("P5d 检查项表：提示项琥珀一态、判定写「提示」——越限的值照写、算不出的值写破折号也是「提示」；NG 压过提示；没标提示的照旧") {
+    abi::CheckItem nan = warnOf(item("计算", "算不出", std::nan(""), -1e9, 1e9, true));
+    nan.strNote = QStringLiteral("除数为 0");
+    abi::CheckItem both = item("计算", "两者", 0.8, -1e9, 0.5, false);
+    both.bWarn = true;   // 不合格又标了提示：NG 压过提示
+    const auto rows = checkItemRows({warnOf(item("计算", "偏移", 0.8, -1e9, 0.5, true, "mm")), nan, both, item("计算", "间距", 3, 0, 5, true)}, QString());
+    REQUIRE(rows.size() == 4);
+    CHECK(rows[0].state == CheckRowState::Warn);
+    CHECK(rows[0].strVerdict == QStringLiteral("提示"));
+    CHECK(rows[0].strValue == QStringLiteral("0.8 mm"));
+    CHECK(rows[0].strRange == QStringLiteral("≤ 0.5 mm"));
+    CHECK(rows[1].state == CheckRowState::Warn);          // 算不出的提示也是提示，不是缺值 NG
+    CHECK(rows[1].strVerdict == QStringLiteral("提示"));
+    CHECK(rows[1].strValue == QStringLiteral("—"));
+    CHECK(rows[2].state == CheckRowState::Ng);
+    CHECK(rows[2].strVerdict == QStringLiteral("NG"));
+    CHECK(rows[3].state == CheckRowState::Ok);
+    CHECK(rows[3].strVerdict == QStringLiteral("OK"));
+    // 预览条摘要（不是逐个的）：「名 值 判定」同一口径
+    CHECK(checkItemSummary({warnOf(item("计算", "偏移", 0.8, -1e9, 0.5, true, "mm"))}, QString()) == QStringLiteral("偏移 0.8 mm 提示"));
+}
+
+TEST_CASE("P5d 检查项表：逐个的组里提示算合格但逐个展开（不折进合格、不进实测范围、不当最差）；摘要带「N 个提示」") {
+    const QVector<abi::CheckItem> vec{inst("宽度", 12.0, 11, 13, true, 0), warnOf(inst("宽度", 13.2, 11, 13, true, 1)), inst("宽度", 12.2, 11, 13, true, 2)};
+    const QVector<CheckItemGroup> groups = groupCheckItems(vec, QString());
+    REQUIRE(groups.size() == 1);
+    CHECK(groups[0].nOk == 3);          // 提示也算合格（结论不变）
+    CHECK(groups[0].nWarn == 1);
+    CHECK(groups[0].nWorst == -1);      // 提示不是不合格，不当最差
+    CHECK(groups[0].dLo == 12.0);
+    CHECK(groups[0].dHi == 12.2);       // 合格的实测范围不含提示项
+    const auto rows = checkItemRows(vec, QString());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strName == QStringLiteral("#2 宽度"));
+    CHECK(rows[0].state == CheckRowState::Warn);
+    CHECK(rows[0].nItemIndex == 1);
+    CHECK(rows[1].strName == QStringLiteral("宽度（其余 2 个合格）"));
+    CHECK(rows[1].strValue == QStringLiteral("12 ~ 12.2 mm"));
+    CHECK(rows[1].nItemIndex == 0);
+    CHECK(checkItemSummary(vec, QString()) == QStringLiteral("宽度（3 个）12 ~ 12.2 mm OK，1 个提示"));
+    // 提示排在前面：实测范围照样从第一个干净合格的起算
+    const QVector<abi::CheckItem> warnFirst{warnOf(inst("宽度", 13.2, 11, 13, true, 0)), inst("宽度", 12.0, 11, 13, true, 1), inst("宽度", 12.2, 11, 13, true, 2)};
+    CHECK(groupCheckItems(warnFirst, QString()).first().dLo == 12.0);
+    CHECK(groupCheckItems(warnFirst, QString()).first().dHi == 12.2);
+    // 算不出的提示（NaN）也不当最差
+    const QVector<abi::CheckItem> nan{inst("宽度", 12.0, 11, 13, true, 0), warnOf(inst("宽度", std::nan(""), 11, 13, true, 1))};
+    CHECK(groupCheckItems(nan, QString()).first().nWorst == -1);
+    CHECK(groupCheckItems(nan, QString()).first().nOk == 2);
+    // 有不合格时最差照旧点名不合格的那个（提示离限值再远也不当最差）
+    const QVector<abi::CheckItem> ng{warnOf(inst("宽度", 20.0, 11, 13, true, 0)), inst("宽度", 13.5, 11, 13, false, 1)};
+    CHECK(groupCheckItems(ng, QString()).first().nWorst == 1);
+    CHECK(checkItemSummary(ng, QString()) == QStringLiteral("宽度（2 个）最差 #2 13.5 mm NG"));
+    // 全是提示：没有合格范围可写，也没有「合格」折叠行
+    const QVector<abi::CheckItem> all{warnOf(inst("宽度", 13.2, 11, 13, true, 0)), warnOf(inst("宽度", 13.4, 11, 13, true, 1))};
+    CHECK(checkItemSummary(all, QString()) == QStringLiteral("宽度（2 个）2 个提示"));
+    const auto rowsAll = checkItemRows(all, QString());
+    REQUIRE(rowsAll.size() == 2);
+    CHECK(rowsAll[0].state == CheckRowState::Warn);
+    CHECK(rowsAll[1].state == CheckRowState::Warn);
+}
+
+TEST_CASE("P5d 一个根因一行红：提示行不算不合格行——不当代表行、不收、节点原因不挂上去") {
+    // 计算节点：NG 级「比值」算不出（原因 = R，说明同 R），提示级「偏移」越限
+    const QString strWhy = QStringLiteral("「比值」：第 1 行第 12 列：除数为 0");
+    abi::CheckItem ratio = item("计算", "比值", std::nan(""), -1e9, 1e9, false);
+    ratio.strNote = strWhy;
+    const auto rows = checkTableRows({warnOf(item("计算", "偏移", 0.8, -1e9, 0.5, true)), ratio}, {reasonOf("计算", strWhy)}, QString());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strName == QStringLiteral("偏移"));
+    CHECK(rows[0].state == CheckRowState::Warn);
+    CHECK(rows[0].strTip.isEmpty());                      // 节点原因不挂到提示行上
+    CHECK(rows[1].strName.startsWith(QStringLiteral("比值")));
+    CHECK(rows[1].strTip.contains(QStringLiteral("除数为 0")));
+    // 只有提示（算不出、自带说明）、节点合格而另带一句提示性原因：提示行不当代表行，照旧出中性「说明」行
+    abi::CheckItem w = warnOf(item("找件", "偏移", std::nan(""), -1e9, 0.5, true));
+    w.strNote = QStringLiteral("除数为 0");
+    const auto only = checkTableRows({w}, {reasonOf("找件", QStringLiteral("穴位容差 150 大于相邻穴间距的一半，按 120 算"), abi::ToolStatus::Ok, true)}, QString());
+    REQUIRE(only.size() == 2);
+    CHECK(only[0].state == CheckRowState::Warn);
+    CHECK(only[0].strTip == QStringLiteral("除数为 0"));   // 只有它自己的说明
+    CHECK(only[1].strVerdict == QStringLiteral("说明"));
+}
