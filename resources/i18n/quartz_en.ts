@@ -3336,6 +3336,45 @@
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
         </message>
+        <message>
+            <source>识别区域在图外，这一帧没法示教字模：把件放好、区域落在图上再示教</source>
+            <translation>The recognition region is outside the image, so templates cannot be taught from this frame: position the part so the region lies on the image, then teach again</translation>
+        </message>
+    </context>
+    <context>
+        <name>OcvTemplates</name>
+        <message>
+            <source>这一帧一个字也没分割出来，没法示教字模：先把分割调好（阈值、字宽高或自动分割）再示教</source>
+            <translation>Not a single character was segmented in this frame, so no templates can be taught: tune the segmentation first (threshold, character size or automatic segmentation), then teach</translation>
+        </message>
+        <message>
+            <source>字模写不了：%1（%2）</source>
+            <translation>Cannot write templates: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>字模文件提交不了（改名失败，可能被别的程序占着）：%1</source>
+            <translation>Cannot commit the template file (rename failed; another program may be holding it): %1</translation>
+        </message>
+        <message>
+            <source>字模比对还没示教：把「示教字模计数」加一，下一帧就把当前分割出的字存成字模（要长期用请填「字模文件」）</source>
+            <translation>Template verification has not been taught: increment "Teach templates counter" and the characters segmented in the next frame become the templates (fill in "Template file" to keep them)</translation>
+        </message>
+        <message>
+            <source>字模文件不存在：%1（先示教：把「示教字模计数」加一）</source>
+            <translation>Template file not found: %1 (teach first: increment "Teach templates counter")</translation>
+        </message>
+        <message>
+            <source>字模文件里一张字模也没有：%1</source>
+            <translation>The template file contains no templates: %1</translation>
+        </message>
+        <message>
+            <source>字模文件读不了：%1（%2）</source>
+            <translation>Cannot read the template file: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>字模是 %1 图示教的，这一帧是 %2：换了位深要重新示教字模</source>
+            <translation>The templates were taught on a %1 image but this frame is %2: re-teach the templates after changing the bit depth</translation>
+        </message>
     </context>
     <context>
         <name>ParamSet</name>
@@ -13836,10 +13875,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Read 2D codes (QR / DataMatrix)</translation>
         </message>
         <message>
-            <source>识别印刷字符</source>
-            <translation>Recognize printed characters</translation>
-        </message>
-        <message>
             <source>字符</source>
             <translation>character</translation>
         </message>
@@ -13850,6 +13885,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>识别</source>
             <translation>recognition</translation>
+        </message>
+        <message>
+            <source>识别印刷字符；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）</source>
+            <translation>Reads printed characters; turn on "Template verification" to also check print quality character by character (missing strokes, extra ink, smearing)</translation>
+        </message>
+        <message>
+            <source>字模</source>
+            <translation>glyph template</translation>
+        </message>
+        <message>
+            <source>印刷质量</source>
+            <translation>print quality</translation>
         </message>
         <message>
             <source>判定</source>

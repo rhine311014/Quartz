@@ -1120,6 +1120,10 @@
             <translation>Segmentation</translation>
         </message>
         <message>
+            <source>分割字数</source>
+            <translation>Segmented chars</translation>
+        </message>
+        <message>
             <source>分割方式</source>
             <translation>Segmentation mode</translation>
         </message>
@@ -2020,6 +2024,38 @@
             <translation>Word order</translation>
         </message>
         <message>
+            <source>字模 (*.hobj);;所有文件 (*)</source>
+            <translation>Glyph templates (*.hobj);;All files (*)</translation>
+        </message>
+        <message>
+            <source>字模字数</source>
+            <translation>Template char count</translation>
+        </message>
+        <message>
+            <source>字模差异</source>
+            <translation>Template difference</translation>
+        </message>
+        <message>
+            <source>字模差异上限</source>
+            <translation>Max template difference</translation>
+        </message>
+        <message>
+            <source>字模数</source>
+            <translation>Templates</translation>
+        </message>
+        <message>
+            <source>字模文件</source>
+            <translation>Template file</translation>
+        </message>
+        <message>
+            <source>字模比对</source>
+            <translation>Template verification (OCV)</translation>
+        </message>
+        <message>
+            <source>字模灰度容差</source>
+            <translation>Template gray tolerance</translation>
+        </message>
+        <message>
             <source>字段缺失时</source>
             <translation>When field is missing</translation>
         </message>
@@ -2086,6 +2122,10 @@
         <message>
             <source>实际阈值</source>
             <translation>Threshold used</translation>
+        </message>
+        <message>
+            <source>容差 = max(灰度容差, 倍数 × 字模在该处的边缘强度)：笔画边上自动放宽（半个像素的挪动在边上改的灰度都在容差里），平处不放。边上误报多就调大；要查细笔画（≤ 3 px）的缺笔就别调太大</source>
+            <translation>Tolerance = max(gray tolerance, factor × the template's edge strength there): it widens automatically on stroke edges (the gray change from a half-pixel shift stays within it) and not on flat areas. Raise it if edges give false alarms; keep it low if missing parts of thin strokes (≤ 3 px) must be caught</translation>
         </message>
         <message>
             <source>宽度</source>
@@ -2486,6 +2526,10 @@
         <message>
             <source>打开后在节点设置里画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着</source>
             <translation>When on, Node Setup plots the gray profile and edge candidates of each measure point, with a draggable threshold line for tuning; keep it off on the production line</translation>
+        </message>
+        <message>
+            <source>打开后在识别之外逐字与示教的字模比：**缺笔、多墨、糊字**识别查不出，这里查得出。先把分割调好，再把「示教字模计数」加一示教；字按分割顺序一一对应，字数与字模数不同直接不合格</source>
+            <translation>When on, every character is also compared with its taught template: **missing strokes, extra ink, smeared print** pass recognition but are caught here. Tune the segmentation first, then increment "Teach templates counter" to teach; characters match templates in segmentation order, and a character count that differs from the template count fails outright</translation>
         </message>
         <message>
             <source>打开后忽略上面两组角度，直接从图像本身估光向。现场摆不出准确角度时用它；代价是高度与法线只有**相对**意义、不能当量测用，而且对高光与阴影更敏感</source>
@@ -3464,6 +3508,10 @@
             <translation>The angle between each light and the camera's optical axis. The official rule of thumb is 30~60 degrees: too small gives too little light/dark difference, too large gives heavy shadows. The count must match the input images</translation>
         </message>
         <message>
+            <source>每个字与字模不一样的像素数，取差得最多的那个字来判。缺省 20：一个 5×5 的墨点或断一小截笔画就超</source>
+            <translation>The number of pixels in which a character differs from its template; the worst character is judged. Default 20: a 5×5 ink dot or a short break in a stroke exceeds it</translation>
+        </message>
+        <message>
             <source>每个扇区垂直于边的搜索半长：期望矩形与真实边可能差多少，这个数就要罩得住；但别大到把相邻那条边也扫进来（上限是短边长的一半）</source>
             <translation>Search half-length of each sector perpendicular to the edge: it must cover how far the real edge may be from the expected rectangle, but not be so large that it also sweeps in the adjacent edge (the upper bound is half the short side)</translation>
         </message>
@@ -3694,6 +3742,10 @@
         <message>
             <source>灰度差的下限。它是**噪声地板**：再稳的地方也要差这么多才算缺陷，防止方差极小的区域（比如一片纯色）把一点点噪声报成缺陷</source>
             <translation>Lower limit of the gray difference. It is the **noise floor**: even in the most stable areas the difference must reach this to count as a defect, which keeps regions with tiny variance (such as a solid color) from reporting a little noise as a defect</translation>
+        </message>
+        <message>
+            <source>灰度差的下限（噪声地板）：笔画中间、底上这些平的地方，差过它才算不一样。印刷浓淡波动大就调大</source>
+            <translation>Lower bound of the gray difference (noise floor): on flat areas such as stroke interiors and the background, only a larger difference counts. Raise it if print darkness varies a lot</translation>
         </message>
         <message>
             <source>灰度底帽</source>
@@ -4030,6 +4082,14 @@
         <message>
             <source>碎片连接方式</source>
             <translation>Fragment join mode</translation>
+        </message>
+        <message>
+            <source>示教字模计数</source>
+            <translation>Teach templates counter</translation>
+        </message>
+        <message>
+            <source>示教的字模存在这里（HALCON 图像元组，每字一张），相对路径按配方目录解。**留空只在内存里**——换配方或重启就没了；正式配方一定要填</source>
+            <translation>The taught templates are stored here (a HALCON image tuple, one image per character); relative paths resolve against the recipe folder. **Empty keeps them in memory only** — gone after switching recipes or restarting; always fill it in for production recipes</translation>
         </message>
         <message>
             <source>示教的穴位（参考系坐标）。有穴位 = 固定穴位模式：找到的个按穴归位，结果按穴排、空穴留位，另判有料穴数与穴位外；穴位跟着输入基准走（有上游基准就跟）</source>
@@ -4952,6 +5012,10 @@
             <translation>Edge Image</translation>
         </message>
         <message>
+            <source>边缘容差倍数</source>
+            <translation>Edge tolerance factor</translation>
+        </message>
+        <message>
             <source>边缘点数</source>
             <translation>Edge pixel count</translation>
         </message>
@@ -5064,6 +5128,10 @@
             <translation>The image assembled pixel by pixel from the sharpest layer — **this is the one to inspect**. Turning it off saves one select_grayvalues_from_channels call, but then this node outputs only the depth map</translation>
         </message>
         <message>
+            <source>逐字差异</source>
+            <translation>Per-char differences</translation>
+        </message>
+        <message>
             <source>逐行文本</source>
             <translation>Text per line</translation>
         </message>
@@ -5074,6 +5142,10 @@
         <message>
             <source>递增一次 = 把「训练文件夹」里的图一次训完（会先清空当前训练态）</source>
             <translation>Each increment = train on all images in "Training folder" in one go (clears the current training state first)</translation>
+        </message>
+        <message>
+            <source>递增一次 = 把下一帧分割出的字存成字模（外接框外扩 2 px，每字一张），填了字模文件就落盘。只认那一帧：示教时送一件印得好的</source>
+            <translation>Increment once = store the characters segmented in the next frame as templates (bounding box plus 2 px, one per character), saved to the template file if one is set. Only that one frame counts: present a well-printed part when teaching</translation>
         </message>
         <message>
             <source>递增一次 = 把下一帧并进模型。界面的「训练」按钮改的就是它</source>

@@ -109,7 +109,9 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("DataCode"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "二维码")),   ToolCategory::Code,     false,
           {ToolPurpose::Code}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "读二维码（QR / DataMatrix）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "二维码")), QStringLiteral("QR"), QStringLiteral("DM"), QStringLiteral("DataMatrix")} },
         { QStringLiteral("Ocr"),         QStringLiteral("OCR"),      ToolCategory::Code,     false,
-          {ToolPurpose::Text}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别印刷字符")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字符")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "文字")), QStringLiteral("OCR"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别"))} },
+          // 20260930 ZJH P8b：OCV 是 OCR 的一个开关（裁定 P8-d），说明与别名里写上，搜「OCV / 字模 / 印刷质量」找得到它
+          {ToolPurpose::Text}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别印刷字符；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字符")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "文字")), QStringLiteral("OCR"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别")),
+                                QStringLiteral("OCV"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字模")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "印刷质量"))} },
         { QStringLiteral("Judge"),       QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "判定")),     ToolCategory::Judge,    false,
           {ToolPurpose::Logic}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把前面各项结果合成一个总判定 OK/NG")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "判定")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "合格")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "总判"))} },
         // 20260927 ZJH ④ 条件跳过：说明里写明「连在它后面的都归它管」——门的管辖范围是连线定的，新人不知道这一点就会把整条链关掉

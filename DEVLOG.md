@@ -2,6 +2,23 @@
 
 ## [2026-09-30]
 
+### 09:53 - OCR 字模比对 OCV（P8b）
+- **修改文件**: `src/06检测工具/16OCR/OcvTemplates.h`、`.cpp`（新增）, `src/06检测工具/16OCR/OcrParams.h`、`.cpp`, `src/06检测工具/16OCR/OcrTool.h`、`.cpp`, `src/06检测工具/16OCR/CMakeLists.txt`,
+  `src/tests/TestOcv.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/09界面/主题/ToolCatalog.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`,
+  `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: P8 第二段（M6e A-25；设计 §1 P8b，裁定 P8-d / P8-d′ / P8-e）。OCR 加开关「字模比对」（`ocvMode`，缺省关、老配方逐位不变）：用 OCR 同一套分割出的字，
+  第 i 个字比第 i 张字模（按分割顺序，字数不符只出「字模字数」一行红、不逐字比）。字模的示教 / 装载 / 比对是独立小类 `OcvTemplates`：
+  专家档计数器 `ocvTeachRequest` 加一 → 下一帧每字截一张（外接框外扩 2 px，图的域 = 字区域），填了 `ocvFile` 落盘成 `.hobj`（临时文件 + 改名、按路径互斥），
+  装载按路径 + 修改时间 + 大小缓存（别的实例重教后下一帧就换）；打开配方那次装参数不算示教，示教那一帧失败（没分割出字、区域在图外、写不了盘）报配置错、不留到下一帧。
+  比对：direct 变差模型，容差图 = 字模的 `sobel_amp('sum_abs', 3)`（不膨胀，细笔画的缺笔才查得出），阈值改了即时重备；**按字的重心对位**——
+  写代码时先照原设计按外接框中心对位，用例照出沾一个 2 × 3 px 小点就差 2 px、报 44 px 假差异（试过 ±1 px 找位也只救回 1 px），改按重心（设计 P8-d′ 已记）。
+  新输出 ocvDiff / ocvDiffs（轴 ocvChar）/ ocvCount / ocvTemplates；检查项「字模差异」（键 `ocvDiffMax`，缺省 20 px）与「字模字数」；差异区域画轮廓。
+  工具目录的 OCR 说明与别名加「OCV / 字模 / 印刷质量」。译文：显示串 18 条、界面 / 报错 12 条。
+  用例 5 条（合成字：参数与往返、关着不出项、示教与比对全流程——没示教、示教、整数与亚像素挪位、缺笔、糊墨、贴边细缺口、沾点、少字、调上限、调阈值、区域在图外点示教；落盘与重载 / 首次装参数 / 累积 / 示教失败不留 / 提交失败；位深）；变异 19 条全红（字模 8、接线 8、参数 2，外加补跑的 3 × 3 膨胀）——「容差图膨胀」第一轮活下来：用例里的缺陷都离边远，补「竖笔左边缘啃掉 2 px」一条后 5 × 5 与 3 × 3 都红。
+  闸门：全目标构建 0 错误 0 警告；全量 1688 例 0 失败（42963 断言，4 例跳过）；节点健康 PASS（8 个节点）；i18n check 0 处漏包
+- **关联功能**: P8 M6e / OCV
+
 ### 09:03 - 趋势边缘节点（P8a）
 - **修改文件**: `src/06检测工具/00公共/CaliperPath.h`（新增）, `src/06检测工具/00公共/TrendAnalysis.h`（新增）, `src/06检测工具/47趋势边缘/`（新增：TrendEdgeParams / TrendEdgeTool / Plugin.cpp / CMakeLists.txt）,
   `src/06检测工具/26卡尺阵列/CaliperArrayTool.h`、`.cpp`, `src/tests/TestTrendEdge.cpp`（新增）,
