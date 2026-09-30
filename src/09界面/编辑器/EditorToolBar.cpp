@@ -51,7 +51,18 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pStations, &QComboBox::currentTextChanged, this, &EditorToolBar::stationChanged);
     pLayout->addWidget(m_pStations, 0, Qt::AlignVCenter);
 
-    pLayout->addStretch(1);   // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
+    // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
+    // 20260930 ZJH 用户 09-30「运行图像 UI 界面会变化，按理说不应该变化」：提示区原先是排在最右的普通 QLabel，
+    // 它的最小宽度 = 整句话的宽度。试跑时冒出「已跑到「图像源」：1 个节点，全部正常，27.9 ms（…）」这种长句，
+    // 按钮整排被推向左边，工具条的最小宽度还把调机态网格的中央列撑宽、左右两栏变窄；5 秒后提示清空又弹回去。
+    // 改成：提示区顶替这根弹簧，住在工位下拉与按钮之间（stretch 1），而且是 ElidedChip——
+    // 空的时候就是原来那根弹簧，按钮永远贴右不动；句子再长也只在这块空地里省略显示（全文在鼠标悬停提示里），不再撑宽任何东西
+    m_pHint = new ElidedChip(this);
+    // 20260907 ZJH 提示文字来自校验失败原因/应用失败原因等，内容可能包含节点名/JSON 片段等不受控字符串，
+    // 同上防 HTML 误解析（ElidedChip 构造时已锁 PlainText，这句留着表明意图）
+    m_pHint->setTextFormat(Qt::PlainText);
+    m_pHint->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);   // 贴着工位下拉往右写，读起来顺
+    pLayout->addWidget(m_pHint, 1);                            // 吃掉原先弹簧那份伸缩空间
 
     // ---- 右侧：四个动作按钮 + 提示区 ----
     // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：摆在动作组的最左——它是"往流程里放东西"，
@@ -110,16 +121,12 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnTheme, &QPushButton::clicked, this, &EditorToolBar::themeClicked);
     pLayout->addWidget(m_pBtnTheme, 0, Qt::AlignVCenter);
 
-    m_pHint = new QLabel(this);
-    // 20260907 ZJH 提示文字来自校验失败原因/应用失败原因等，内容可能包含节点名/JSON 片段等不受控字符串，
-    // 同上防 HTML 误解析
-    m_pHint->setTextFormat(Qt::PlainText);
-    pLayout->addWidget(m_pHint, 0, Qt::AlignVCenter);
+    // 20260930 ZJH 提示区已挪到工位下拉与按钮之间（见上面弹簧那里），这里不再往行尾加
 
     m_pHintTimer = new QTimer(this);
     m_pHintTimer->setSingleShot(true);
     connect(m_pHintTimer, &QTimer::timeout, this, [this] {
-        m_pHint->clear();
+        m_pHint->setChipText(QString());   // 20260930 ZJH ElidedChip 清空要走 setChipText（直接 clear 不会清它记着的全文）
         m_bHintError = false;
         refreshHintColor();
     });
@@ -229,7 +236,7 @@ void EditorToolBar::setHint(const QString& strText, bool bError) {
 void EditorToolBar::setHint(const QString& strText, bool bError, bool bSticky) {
     m_bHintError = bError;
     m_bHintSticky = bSticky;   // 20260926 ZJH R16：任何一次 setHint 都会换掉上一条，sticky 与否以最后这次为准
-    m_pHint->setText(strText);
+    m_pHint->setChipText(strText);   // 20260930 ZJH 走 ElidedChip：放不下就省略，全文进悬停提示
     refreshHintColor();
     // 20260909 ZJH 终审修复波（I3）：无论 sticky 与否都先停掉计时器——sticky 时它不该再跑（哪怕上一条非
     // sticky 提示留下的计时器还没到期，也不能让它在这条提示挂了几十秒之后忽然把它清掉）；非 sticky 时紧接着

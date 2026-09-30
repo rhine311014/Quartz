@@ -80,6 +80,13 @@ ViewRect rectAtZoom(double dZoom, double dCenterRow, double dCenterCol, int nVie
 // 20260921 ZJH 把一个现成的矩形规整到档位：中心不动，倍率取 snapZoom(当前倍率)，起点重新对齐。
 // 用在「尺寸变化 / 平移之后」——那两处不改倍率，只需要把起点重新贴回格子
 ViewRect snapRect(const ViewRect& part, int nViewW, int nViewH);
+
+// 20260930 ZJH 控件尺寸变化后 HalconView 的新可视矩形（原先直接写在 HalconView::resizeEvent 里，抽出来才钉得住）。
+// 入参是**逻辑**像素的旧/新尺寸与设备像素比（物理像素 = qRound(逻辑 × dDpr)，同 HalconView::deviceExtent）。
+// 要守的事：倍率档位与视野中心不变，只按新尺寸张开 / 收拢视野——窗口宽度来回变多少次，图都不许一档一档变小
+// （用户 09-30 实测：一直运行，5472 宽的图从 608 px 缩到 304 px）。
+// 旧尺寸非法（首次 resize 的 oldSize 为 -1）时按新尺寸就地吸附一次，交给调用方
+ViewRect resizeSnapped(const ViewRect& part, int nOldW, int nOldH, int nNewW, int nNewH, double dDpr);
 // ---------------------------------------------------------------------------
 
 // 20260904 ZJH 语义色 → HALCON 颜色名：算子只说「合格/不合格/参考」，配色归界面（设计 §2.3）。
@@ -123,6 +130,29 @@ QVariantMap drawingParamsToRoi(const QString& strShape, const QVector<double>& p
 // 「区域」页也要同一份文案，搬到这里成为唯一出处并补上 ellipse / annulus / polygon（多边形只报顶点数）。
 // 缺键时 QVariantMap::value 返回无效 QVariant，toString() 是空串——不崩，只是摘要里那一位空着。未知形状返回空串
 QString roiSummaryText(const QString& strShape, const QVariantMap& roi);
+
+// 20260930 ZJH 方案 G（用户 09-30：像猫头鹰那样框选——按下 ROI 按钮后**直接在图上拖出新框**）。
+// 按下点 (dRow0, dCol0)、松手点 (dRow1, dCol1)（图像坐标）→ 这个形状的 ROI（键名同 roiToDrawingParams 那张表）：
+//   rect1   两点围成的轴向矩形
+//   rect2   同一个矩形、角度 0（画完再拖手柄转）
+//   circle  按下点是圆心、到松手点的距离是半径
+//   ellipse 按下点是中心、两个方向的偏移是两个半轴（角度 0）
+//   annulus 外径同 circle、内径取外径的一半
+// 框太小（矩形任一边、半径、半轴 < 2 像素——多半是手滑点了一下）或形状不支持拖画（polygon 等）返回空表，调用方按「没画成」处理
+QVariantMap roiFromDrag(const QString& strShape, double dRow0, double dCol0, double dRow1, double dCol1);
+
+// 20260930 ZJH 方案 G：框的时候旁边显示的**数值框**（猫头鹰右下角那块「Rectangle（矩形） X Y W H」）。
+// 把 ROI 换成给人看、给人改的几个数：矩形 X / Y / 宽 / 高，旋转矩形 X / Y / 角度（度）/ 长 / 宽（= 两倍半长），
+// 圆 X / Y / 半径，椭圆 X / Y / 角度 / 长半轴 / 短半轴，圆环 X / Y / 内半径 / 外半径。X 是列、Y 是行（与读数一致）。
+// 顺序固定，roiFromFields 按同一顺序换回。polygon 等不支持的形状返回空表（数值框整块不出）
+struct RoiField {
+    QString strLabel;        // 框前的短名（已翻译）
+    double  dValue = 0.0;    // 当前值
+    int     nDecimals = 1;   // 显示几位小数（角度 2 位，像素 1 位）
+};
+QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roi);
+// 逆：按 roiFields 的顺序把几个数换回 ROI。个数不对、宽高 / 半径不为正、内径不小于外径时返回空表（调用方不写）
+QVariantMap roiFromFields(const QString& strShape, const QVector<double>& vecValues);
 
 // 20260907 ZJH SM P2 Task 6：多边形 ROI（"polygon" 形状，roi = {"rows":[...],"cols":[...]}）与 HALCON
 // xld drawing object 顶点数组（HTuple）互换，供 HalconView::beginRoiEdit/endRoiEdit 与 Task 7/8 的编辑

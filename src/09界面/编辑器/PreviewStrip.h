@@ -6,8 +6,13 @@
 #include "CheckItem.h"   // 20260926 ZJH P3 复查 R13：m_vecLastItems
 #include "RecordView.h"
 #include <QString>
+#include <QVariantMap>   // 20260930 ZJH 方案 G：数值框的 ROI
+#include <QVector>   // 20260930 ZJH 框选工具的区域表
 #include <QWidget>
 
+class QDoubleSpinBox;   // 20260930 ZJH 方案 G：数值框
+class QMenu;            // 20260930 ZJH 方案 G：ROI 按钮的 ▾ 表
+class QToolButton;      // 20260930 ZJH 方案 G：ROI 按钮（主体 + ▾）
 class QLabel;
 class QPushButton;
 class QComboBox;
@@ -71,7 +76,30 @@ public:
     void setImageView(ImageView view, int nOutput);   // 程序化选中（不发 imageViewChosen），标题后缀跟着改
     void setImageViewsEnabled(bool bEnabled);         // 图上编辑会话期间置灰（画面归会话）
 
+    // 20260930 ZJH **框选工具**（用户 09-30：「在我红色标注的地方像猫头鹰一样增加框选功能」；方案 G 按猫头鹰的图像窗改）。
+    // 并在标题行里，照猫头鹰排成「− 百分比 + 适应 ｜ ▢ ROI ▾ ｜ 完成 取消」：
+    //   · 缩放：− / + 走一档（同滚轮），百分比跟着视图报；「适应」= 双击图像
+    //   · ROI 按钮：点主体 = 按缺省那个区域参数开始画框；点 ▾ = 列出这个节点能框的区域与形状（形状匹配：搜索区域 / 模型区域；
+    //     斑点：矩形 / 旋转矩形 / 圆），选哪个就画哪个
+    //   · 画框 / 调手柄的时候，像素读数那一格换成这个框的数值（矩形 X / Y / 宽 / 高……），可以直接改；
+    //     右边出「完成」（改动已随手生效）与「取消」（退回开始框之前）
+    // **只有调机态主界面那份预览条启用它**（FlowEditController）；模板设置窗口那份从不调 setRoiBarEnabled，标题行照旧
+    struct RoiTool {
+        QString strKey;             // Roi 参数键：选它 = 在图上框这个参数
+        QString strLabel;           // 菜单上的名字（参数的中文名）
+        QString strShape;           // rect1 / rect2 / circle / ellipse / annulus / polygon（决定形状符号与画法）
+        bool    bActive = true;     // 假 = 同组的另一种形状（此刻没在用，选它会先把形状切过去再框）
+    };
+    void setRoiBarEnabled(bool bEnabled);               // 真 = 标题行出缩放与 ROI 工具（常驻）
+    void setRoiTools(const QVector<RoiTool>& vecTools); // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
+    void setRoiToolEditing(const QString& strKey);      // 正在框哪个：ROI 按钮按下、完成 / 取消出现；空串 = 没在框
+    // 数值框：显示这个框的几个数（roiFields 那一套）。形状变了才重建框；用户改完一个数发 roiFieldsEdited
+    void setRoiFields(const QString& strShape, const QVariantMap& roi);
+    void clearRoiFields();                              // 收起数值框，像素读数回来
+
 signals:
+    void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
+    void roiFieldsEdited(const QVariantMap& roi); // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
 
@@ -97,7 +125,7 @@ private:
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
-    QLabel*      m_pTitle     = nullptr;
+    ElidedChip*  m_pTitle     = nullptr;   // 20260930 ZJH 标题行也改会让路的 chip：每轮都变的长标题不许撑宽调机态中央列
     QPushButton* m_pBtnAccept = nullptr;
     QPushButton* m_pBtnCancel = nullptr;
     HalconView*  m_pView      = nullptr;
@@ -117,6 +145,26 @@ private:
     QPushButton*  m_pBtnViewOutput = nullptr;
     QComboBox*    m_pOutputBox   = nullptr;   // 输出图多于一张时才出现，选哪张
     QString       m_strInputName;             // 「输入」那张的键名，标题后缀用
+
+    // 20260930 ZJH 框选工具（标题行里，见 setRoiBarEnabled）
+    QWidget*      m_pRoiTools      = nullptr;   // 缩放 + ROI 按钮 + 完成 / 取消 的容器（宿主启用后常驻）
+    QPushButton*  m_pBtnZoomOut    = nullptr;   // 「−」缩小一档
+    QLabel*       m_pZoomLabel     = nullptr;   // 当前倍率百分比
+    QPushButton*  m_pBtnZoomIn     = nullptr;   // 「+」放大一档
+    QPushButton*  m_pBtnRoiFit     = nullptr;   // 「适应」：整幅图放回视野正中
+    QToolButton*  m_pBtnRoi        = nullptr;   // ROI 按钮：主体 = 画缺省那个；▾ = 选画哪个
+    QMenu*        m_pRoiMenu       = nullptr;   // ▾ 弹出的那张表（setRoiTools 重建）
+    QPushButton*  m_pBtnRoiAccept  = nullptr;   // 「完成」（启用框选工具时代替标题行那颗「确定」）
+    QPushButton*  m_pBtnRoiCancel  = nullptr;   // 「取消」
+    QWidget*      m_pRoiNums       = nullptr;   // 数值框的容器（框的时候顶替像素读数）
+    QVector<QLabel*>         m_vecRoiNumLabels;   // 数值框前的短名
+    QVector<QDoubleSpinBox*> m_vecRoiNumSpins;    // 数值框
+    QString       m_strRoiNumShape;             // 数值框此刻按哪个形状摆的（形状变了才重建）
+    QVector<RoiTool>      m_vecRoiTools;        // 当前这组可框的区域
+    QString       m_strRoiDefaultKey;           // 点 ROI 按钮主体时画哪个（在用的第一个）
+    QString       m_strRoiEditingKey;           // 正在框的那个参数键；空 = 没在框
+    bool          m_bRoiBarEnabled = false;     // 宿主启用过框选工具（确定 / 取消改由框选工具出）
+    void          refreshRoiButton();           // 按「正在框谁 / 有没有可框的」刷新 ROI 按钮的字、勾与可用
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
     QLabel*      m_pRegionTitle  = nullptr;

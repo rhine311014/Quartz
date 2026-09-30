@@ -39,6 +39,10 @@
 // 训练链/掩模-负区域会话/检视/ROI 收放搬进控制器之后，编辑器仍是它的宿主。本任务把宿主换成独立的
 // NodeSetupWindow，编辑器改成只 emit nodeSetupRequested（设计 §5.3），两个头文件在本文件里再无使用点，删除。
 // 两个类本身没有被删，只是不再由本窗口构造
+// 20260930 ZJH 用户 09-30「在图上编辑不再弹出这个框」：ROI 框选回到本类的预览条上，两个头文件加回来（只用 ROI 这一条链）
+#include "NodeSetupController.h"
+#include "PreviewStripSetupView.h"
+#include "PropertyModel.h"   // 20260930 ZJH 框选条要列出节点的 Roi 参数（面板不对外借模型，现建一份，同 NodeSetupWindow::runAction）
 #include "Paths.h"
 #include "PreviewStrip.h"
 #include "PropertyPanel.h"
@@ -453,10 +457,75 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 会话），而是请设置窗口用它那张静态工作图去编辑。形状与当前值两个参数在这里**丢掉**是有意的：设置窗口
     // 自己会用同一份 PropertyModel 现查一遍（NodeSetupWindow::runAction 的 "roi" 分支），信号里带着一份可能
     // 已经过期的快照跨窗口传反而多一处会分叉的事实来源
+    // 20260930 ZJH 用户 09-30：「在图上编辑不再弹出这个框」——改回在本类的预览条（调机态中央那张大图）上直接框，
+    // 与框选条上点参数按钮走同一个 beginInlineRoiEdit。形状与当前值用面板发来的这份：它就是面板此刻显示着的那一行
     connect(m_pProps, &PropertyPanel::roiEditRequested, this,
-            [this](const QString& strKey, const QString&, const QVariantMap&) {
-                emit nodeSetupRequested(m_pProps->station(), m_pProps->node(), QStringLiteral("roi"), strKey);
+            [this](const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+                beginInlineRoiEdit(strKey, strShape, roi);
             });
+
+    // 20260930 ZJH 大图框选的控制器与适配器（NodeSetupController 只用它的 ROI 链）。挂在 this 底下，随本类析构
+    m_pSetupView = new PreviewStripSetupView(m_pPreview, this);
+    m_pSetup     = new NodeSetupController(m_solution, m_registry, *m_pSetupView, this);
+    m_pSetup->setHooks(
+        // 锁 / 解宿主界面：框的时候锁画布选中、禁工位下拉（换了节点或工位再点「确定」会把框写到别处）
+        [this](bool bLock) { lockEditorUiForRoi(bLock); },
+        // ROI 提交：只有 PropertyPanel::applyRoi 这一条路（钳制、拒绝提示、摘要回显、paramCommitted 全在那条线上）。
+        // 控制器交回发起时钉住的工位 / 节点：面板此刻若指着别处（理论上锁住了不会发生），先指回去再提交——
+        // 同名键（两把卡尺都叫 measureRoi）按「当前选中」提交会写错节点，而且不报错
+        [this](const QString& strStation, const QString& strNode, const QString& strKey, const QVariantMap& roi) {
+            if (m_pProps->station() != strStation || m_pProps->node() != strNode) {
+                QZ_LOGW("FlowEditController", QStringLiteral("ROI 提交目标与面板当前节点不一致，按发起时的 %1/%2 提交").arg(strStation, strNode));
+                showPanelNode(strStation, strNode);
+            }
+            m_pProps->applyRoi(strKey, roi);
+        },
+        // 提示区：控制器的每句人话都落在编辑区顶栏
+        [this](const QString& strText, bool bError) { m_pToolBar->setHint(strText, bError); });
+    // 控制器弹框（极少：画模型区即训练时参考图写盘失败之类）的父窗口：预览条所在的顶层窗口，弹框跟着它在同一块屏
+    m_pSetup->setParentWidgetFn([this]() -> QWidget* { return m_pPreview->isVisible() ? m_pPreview->window() : nullptr; });
+    connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &FlowEditController::onRoiSessionStateChanged);
+    connect(m_pSetup, &NodeSetupController::paramsChanged, m_pProps, &PropertyPanel::refresh);
+    // 预览条的「确定 / 取消」（框选条那两颗，与标题行那两颗同一对信号）→ 视图收尾；视图的结论 → 控制器
+    // 20260930 ZJH 方案 G：「完成 / 取消」不再直接收视图——画框态还没有手柄（视图的 endRoiEdit 在那时什么都不做），
+    // 「取消」还要退回开始前的值（松手就生效，中途已经写过），这两件事只有本类知道
+    connect(m_pPreview, &PreviewStrip::roiAccept, this, &FlowEditController::onRoiAcceptClicked);
+    connect(m_pPreview, &PreviewStrip::roiCancel, this, &FlowEditController::onRoiCancelClicked);
+    // 20260930 ZJH 方案 G 松手就生效：视图定时读手柄，停住 / 松手时报「停住」→ 写进参数；还在拖时只刷数值框
+    m_pPreview->view()->setRoiLiveReport(true);
+    connect(m_pPreview->view(), &HalconView::roiLiveChanged, this, [this](const QVariantMap& roi, bool bSettled) {
+        if (!m_roiLive.bActive || m_roiLive.bDrawing) return;   // 不是本类发起的框选（兜底）
+        m_pPreview->setRoiFields(m_roiLive.strShape, roi);      // 数值框跟着手柄走
+        if (bSettled) commitRoiLive(roi);                        // 停住 / 松手：写进参数
+    });
+    // 20260930 ZJH 方案 G 拖拽画框：松手画成了 → 立刻写进参数（松手就生效），再挂手柄让用户微调
+    connect(m_pPreview->view(), &HalconView::roiDrawn, this, [this](const QVariantMap& roi) {
+        if (!m_roiLive.bActive || !m_roiLive.bDrawing) return;
+        m_roiLive.bDrawing = false;
+        commitRoiLive(roi);
+        // 挂手柄：控制器钉目标、自动冻结（已冻就不重复）、亮完成 / 取消、锁界面（已锁，幂等）
+        m_pSetup->setTarget(m_roiLive.strStation, m_roiLive.strNode);
+        m_pSetup->onRoiEditRequested(m_roiLive.strKey, m_roiLive.strShape, roi);
+        if (!m_pPreview->view()->roiEditing()) {   // 挂不上（窗口没就绪等）：框已经写进去了，就此收尾
+            finishRoiLive();
+            return;
+        }
+        m_pPreview->setRoiFields(m_roiLive.strShape, roi);
+        m_pToolBar->setHint(tr("已写进「%1」。拖手柄或改上面的数字微调，松手就生效；好了点「完成」，「取消」退回框之前")
+                                .arg(m_roiLive.strLabel), false, true);
+    });
+    // 20260930 ZJH 方案 G 数值框：用户改了数 → 把手柄挪过去并写进参数
+    connect(m_pPreview, &PreviewStrip::roiFieldsEdited, this, [this](const QVariantMap& roi) {
+        if (!m_roiLive.bActive || m_roiLive.bDrawing) return;
+        if (!m_pPreview->view()->setCurrentRoi(roi)) return;   // 挪不了（多边形 / 不在编辑态）：不写
+        commitRoiLive(roi);
+        m_pPreview->setRoiFields(m_roiLive.strShape, roi);      // 按写进去的值重摆（小数位数等）
+    });
+    connect(m_pPreview->view(), &HalconView::roiEdited,        m_pSetup, &NodeSetupController::onRoiEdited);
+    connect(m_pPreview->view(), &HalconView::roiEditCancelled, m_pSetup, &NodeSetupController::onRoiEditCancelled);
+    // 框选条：常驻（没有可框的参数也在，版面不跳）；点参数按钮 = 开始框它
+    m_pPreview->setRoiBarEnabled(true);
+    connect(m_pPreview, &PreviewStrip::roiToolClicked, this, &FlowEditController::onRoiToolClicked);
     connect(m_pProps, &PropertyPanel::buttonPressed,    this, &FlowEditController::onPropButton);
     // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
@@ -466,6 +535,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         refreshApplyPending();
         m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+        refreshRoiTools();   // 20260930 ZJH 改的若是形状枚举这类开关，哪几个区域参数可框跟着变
         // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
         // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
         scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
@@ -583,6 +653,7 @@ void FlowEditController::refreshParams() {
     // 重读一遍即可——不比对"改的是不是我正显示的这个节点"：PropertyPanel::refresh() 自己认它 showNode() 定住
     // 的是哪一个，重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支（与 RunWindow::refreshParams 同款）
     m_pProps->refresh();
+    refreshRoiTools();   // 20260930 ZJH 设置窗口若切了形状枚举，框选条的那组按钮跟着变
 }
 
 void FlowEditController::onExternalParamCommitted(const QString& strStation, const QString& strNode, const QString& strKey) {
@@ -593,6 +664,224 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
         m_pCanvas->refreshNodeBadges();   // 改参会撤掉方案里的「尚未设定」标记
     }
     refreshParams();
+}
+
+// ============================================================================
+// 20260930 ZJH 大图框选 ROI（用户 09-30：「在图上编辑不再弹出这个框，在我红色标注的地方像猫头鹰一样增加框选功能」）
+// ============================================================================
+
+void FlowEditController::cancelImageEdits() {
+    // 20260930 ZJH 方案 G：被打断（换工位 / 关闭 / 切生产态）= 收起，**不退回**——松手就生效，写过的框已经是用户认可的；
+    // 只有用户亲手点「取消」才退回开始前的值（onRoiCancelClicked）
+    if (m_roiLive.bDrawing) {   // 还在「按住拖出新框」那一步：没有手柄、也还没写过，退出画框态即可
+        m_pPreview->view()->cancelRoiDraw();
+        finishRoiLive();
+    }
+    if (m_pSetup) m_pSetup->cancelAll();   // 挂着手柄：按取消收掉（不再写），界面（锁、冻结、按钮）成对还原
+    // 兜底：视图自己的事实。万一有别的路径开了编辑态而控制器不知道，也按取消收掉，不留孤儿手柄
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
+    if (m_roiLive.bActive) finishRoiLive();   // 兜底：状态一定清干净（控制器没报收尾的情况）
+}
+
+void FlowEditController::showPanelNode(const QString& strStation, const QString& strNode) {
+    m_pProps->showNode(strStation, strNode);   // 面板换节点（空 = 清空）
+    refreshRoiTools();                         // 框选条跟着换成这个节点的区域参数
+}
+
+void FlowEditController::refreshRoiTools() {
+    QVector<PreviewStrip::RoiTool> vecTools;
+    const QString strNode = m_pProps->node();   // 面板指着的（已应用的）节点——框出来的值写进它
+    // 只读面板（降权等）不给按钮：框了也写不进去；面板空着（没选节点 / 节点还没应用）同样没有可框的
+    if (!strNode.isEmpty() && !m_pProps->readOnly()) {
+        PropertyModel model;
+        model.setNode(m_solution, m_registry, m_pProps->station(), strNode);
+        const QVector<PropertyRow> vecRows = model.rows();
+        for (const PropertyRow& row : vecRows) {
+            if (row.type != abi::ParamType::Roi) continue;   // 只列区域参数
+            const bool bVisible = model.isVisible(row);
+            if (!bVisible) {
+                // 此刻不显示的区域参数：只有「同组换形状」那一种才列出来（它依赖的是一个枚举，比如斑点的「区域形状」），
+                // 点它会先把形状切过去再框。依赖别的开关（比如没勾「启用」）的不列——那不是换形状的事
+                bool bShapeAlternative = false;
+                for (const PropertyRow& dep : vecRows) {
+                    if (dep.strKey == row.strDependKey) { bShapeAlternative = (dep.type == abi::ParamType::Enum); break; }
+                }
+                if (!bShapeAlternative || row.lstShowWhen.isEmpty()) continue;
+            }
+            PreviewStrip::RoiTool tool;
+            tool.strKey = row.strKey;
+            tool.strLabel = row.strLabel;
+            tool.strShape = row.strRoiShape.isEmpty() ? QStringLiteral("rect1") : row.strRoiShape;   // 缺省形状同 ViewGeometry::roiShapeOf
+            tool.bActive = bVisible;
+            vecTools.push_back(tool);
+        }
+    }
+    m_pPreview->setRoiTools(vecTools);
+}
+
+void FlowEditController::onRoiToolClicked(const QString& strKey) {
+    // 20260930 ZJH 方案 G：正在画 / 调着别的框时再选一个区域——先把手上这个按「完成」收掉（它已经写进去了），再画新的
+    wrapUpActiveRoi();
+    const QString strStation = m_pProps->station();   // 面板此刻指着的工位 / 节点：ROI 表就是按它列的
+    const QString strNode = m_pProps->node();
+    if (strNode.isEmpty()) return;
+    PropertyModel model;
+    model.setNode(m_solution, m_registry, strStation, strNode);
+    PropertyRow rowRoi;   // 选的那个区域参数
+    bool bFound = false;
+    for (const PropertyRow& row : model.rows()) {
+        if (row.strKey == strKey && row.type == abi::ParamType::Roi) { rowRoi = row; bFound = true; break; }
+    }
+    if (!bFound) {   // 方案刚被别处改过、这个参数没了：按现状重给一张表
+        refreshRoiTools();
+        return;
+    }
+    if (!model.isVisible(rowRoi) && !rowRoi.strDependKey.isEmpty() && !rowRoi.lstShowWhen.isEmpty()) {
+        // 同组的另一种形状：先把形状枚举切过去（Solution::setParam：热更新 + 置脏 + 审计，与面板改枚举同一条写路），
+        // 再按切过去之后的方案开始画。切成功了才往下走——切不过去就别让用户在一个不生效的参数上白画
+        QString strErr;
+        QStringList lstFixes;
+        if (!model.commit(m_solution, m_registry, rowRoi.strDependKey, rowRoi.lstShowWhen.first(), &strErr, &lstFixes)) {
+            m_pToolBar->setHint(tr("切不过去形状：%1").arg(strErr), true);
+            return;
+        }
+        m_pProps->refresh();                                               // 面板上的形状下拉跟着变
+        emit paramCommitted(strStation, strNode, rowRoi.strDependKey);    // 运行画面 / 设置窗口的面板跟着刷新
+        refreshRoiTools();                                                 // 表里的「在用 / 换形状」跟着变
+    }
+    startRoiDraw(strKey);   // 方案 G：像猫头鹰那样——选了区域就在图上按住拖出新框
+}
+
+void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+    // 属性面板「在图上编辑」：不画新框，直接给现有的框挂手柄（同样松手就生效）
+    wrapUpActiveRoi();
+    if (!beginRoiLive(strKey, false)) return;   // 面板空着 / 键不在节点里：不知道框的是谁
+    m_roiLive.strShape = strShape;              // 面板那一行给的形状（与规格同源）
+    // 钉住作用目标：面板此刻显示的节点就是发起框选的节点，控制器按它提交（防同名键串台）
+    m_pSetup->setTarget(m_roiLive.strStation, m_roiLive.strNode);
+    m_pSetup->onRoiEditRequested(strKey, strShape, roi);   // 挂手柄、自动冻结、亮完成 / 取消、锁界面
+    if (!m_pPreview->view()->roiEditing()) {   // 挂不上（同步失败，控制器已复原界面）：状态清掉
+        m_roiLive = RoiLive();
+        return;
+    }
+    m_pPreview->setRoiToolEditing(strKey);
+    m_pPreview->setRoiFields(strShape, roi);
+    m_pToolBar->setHint(tr("拖「%1」的手柄或改上面的数字，松手就生效；好了点「完成」，「取消」退回改之前").arg(m_roiLive.strLabel), false, true);
+}
+
+void FlowEditController::lockEditorUiForRoi(bool bLock) {
+    // 框的时候：画布选中锁住（换节点再点「确定」会把框写到别的节点）、工位下拉禁用（换工位会把整张画面换掉）。
+    // 两件事都幂等，收尾传 false 原样还回去（EditorToolBar::setStationEnabled 内部与「工位数 > 1」取与，不必记原值）
+    m_pCanvas->setSelectionLocked(bLock);
+    m_pToolBar->setStationEnabled(!bLock);
+}
+
+void FlowEditController::onRoiSessionStateChanged(bool bActive) {
+    if (bActive) return;   // 开始时控制器已经把界面收拾好了（冻结、按钮、锁），这里只管收尾
+    finishRoiLive();       // 20260930 ZJH 方案 G：数值框、ROI 按钮、本流程加的冻结、提示一起收
+    // 画面被框选临时占用时撤掉过「输入 / 输出」替身（ROI 一律画在底图上），收尾按「想看哪张」摆回去
+    applyImageView();
+    // 本地结果态下画面本该冻在试跑那一帧上；若冻结已经没了（控制器解了它自己加的那次），说明这一态名存实亡——
+    // 按回实时处理，不让 onFlushed 一直被 m_bLocalResult 挡着、画面停在那里像卡死（09-09 之前本类就有这一句）
+    if (m_bLocalResult && !m_pPreview->frozen()) leaveLocalResult();
+}
+
+// ---- 20260930 ZJH 方案 G：松手就生效（用户 09-30 选 A）----
+
+bool FlowEditController::beginRoiLive(const QString& strKey, bool bDrawing) {
+    const QString strStation = m_pProps->station();   // 面板此刻指着的工位 / 节点：框出来的值写进它
+    const QString strNode = m_pProps->node();
+    if (strNode.isEmpty()) return false;
+    PropertyModel model;
+    model.setNode(m_solution, m_registry, strStation, strNode);
+    for (const PropertyRow& row : model.rows()) {
+        if (row.strKey != strKey || row.type != abi::ParamType::Roi) continue;
+        RoiLive live;
+        live.bActive = true;
+        live.bDrawing = bDrawing;
+        live.strStation = strStation;
+        live.strNode = strNode;
+        live.strKey = strKey;
+        live.strShape = row.strRoiShape.isEmpty() ? QStringLiteral("rect1") : row.strRoiShape;   // 缺省形状同 ViewGeometry::roiShapeOf
+        live.strLabel = row.strLabel;
+        live.varBefore = model.value(strKey);   // 开始前的值：「取消」退回它
+        m_roiLive = live;
+        return true;
+    }
+    return false;   // 这个键不是这个节点的区域参数
+}
+
+void FlowEditController::startRoiDraw(const QString& strKey) {
+    if (!beginRoiLive(strKey, true)) return;
+    lockEditorUiForRoi(true);   // 画的时候不许换节点 / 工位（松手要写进钉住的那个节点）
+    // 在动的图上画框没法对齐：没冻就冻住（本地结果态本来就冻着，那一份不归本流程解）
+    if (!m_pPreview->frozen()) {
+        m_pPreview->setFrozen(true);
+        m_roiLive.bFroze = true;
+    }
+    m_pPreview->setRoiToolEditing(strKey);   // ROI 按钮按下去
+    m_pPreview->setRoiButtonsVisible(true);  // 画框态也给「完成 / 取消」：不想画了点它们退出
+    m_pPreview->view()->beginRoiDraw(m_roiLive.strShape);
+    m_pToolBar->setHint(tr("在图上按住拖出「%1」的框，松手就写进参数").arg(m_roiLive.strLabel), false, true);   // 挂着，直到收尾
+}
+
+void FlowEditController::commitRoiLive(const QVariantMap& roi) {
+    if (!m_roiLive.bActive || roi.isEmpty()) return;
+    // 走控制器那条提交路：模型区域先核参考图（画区域即训练），再经 ApplyRoiFn → PropertyPanel::applyRoi（钳制、拒绝、审计、热更新）
+    m_pSetup->commitRoi(m_roiLive.strStation, m_roiLive.strNode, m_roiLive.strKey, roi);
+    m_roiLive.bCommitted = true;
+}
+
+void FlowEditController::finishRoiLive() {
+    const bool bWasActive = m_roiLive.bActive;
+    const bool bFroze = m_roiLive.bFroze;
+    m_roiLive = RoiLive();   // 先清状态：下面这些调用可能再绕回本类，得看到「已经没在框」
+    if (!bWasActive) return;
+    lockEditorUiForRoi(false);                   // 画框态是本流程锁的（挂手柄后控制器也会解，幂等）
+    if (bFroze && m_pPreview->frozen()) m_pPreview->setFrozen(false);   // 只解本流程加的那次冻结
+    m_pPreview->clearRoiFields();                // 数值框收起，像素读数回来
+    m_pPreview->setRoiToolEditing(QString());    // ROI 按钮弹起
+    m_pPreview->setRoiButtonsVisible(false);     // 完成 / 取消收起
+    m_pToolBar->setHint(QString(), false);       // 挂着的操作提示撤掉
+}
+
+void FlowEditController::wrapUpActiveRoi() {
+    if (!m_roiLive.bActive) return;
+    if (m_roiLive.bDrawing) {   // 还没画出来：退出画框态就好
+        m_pPreview->view()->cancelRoiDraw();
+        finishRoiLive();
+        return;
+    }
+    // 挂着手柄：按「完成」收（视图读最后的框 → 控制器提交（没变就不写）→ 收尾经 onRoiSessionStateChanged）
+    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(true);
+    if (m_roiLive.bActive) finishRoiLive();   // 兜底
+}
+
+void FlowEditController::onRoiAcceptClicked() {
+    wrapUpActiveRoi();   // 「完成」= 收起：画框态直接退出；调手柄态把最后的框交出去（松手时多半已经写过）
+}
+
+void FlowEditController::onRoiCancelClicked() {
+    const RoiLive live = m_roiLive;   // 收尾会清状态：退回要用的东西先拷一份
+    if (!live.bActive) return;
+    if (live.bDrawing) {
+        m_pPreview->view()->cancelRoiDraw();
+        finishRoiLive();
+    } else {
+        // 按取消收掉手柄（控制器不再写）→ 收尾经 onRoiSessionStateChanged
+        if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
+        if (m_roiLive.bActive) finishRoiLive();
+    }
+    if (!live.bCommitted) return;   // 这一次还没写过：没东西要退
+    // 退回开始前的值。原来就没设过（空）：没有「之前」可退——写空表就是把区域清掉（HalconView 终审 I4），不写，说一句
+    const QVariantMap roiBefore = live.varBefore.toMap();
+    if (roiBefore.isEmpty()) {
+        m_pToolBar->setHint(tr("「%1」原来没有设过，保留刚画的框").arg(live.strLabel), false);
+        return;
+    }
+    if (m_pProps->station() != live.strStation || m_pProps->node() != live.strNode) showPanelNode(live.strStation, live.strNode);
+    m_pProps->applyRoi(live.strKey, roiBefore);   // 同一条提交路：审计里记一笔「从刚画的 → 回原来的」
+    m_pToolBar->setHint(tr("已把「%1」退回到框之前").arg(live.strLabel), false);
 }
 
 void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::ParamSet& params) {
@@ -679,7 +968,8 @@ void FlowEditController::openStation(const QString& strStation, const QString& s
     // 「手柄看不见、下拉打不开、画布点不动」的半残状态。先按"取消"收掉，onRoiEditCancelled 会把界面
     // （画布锁、冻结、按钮、分割器份额）全部复原。放在函数最前面：下面每一条 return 分支都可能顺带 show()
     // 把窗口摆到用户面前，任何一条走出去时都不该留着一把没解开的选中锁
-    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
+    // 20260930 ZJH 大图框选回到本类之后这一句不再只是兜底：改走 cancelImageEdits（控制器按取消收尾 + 视图兜底）
+    cancelImageEdits();
     // 20260907 ZJH 修复轮 1（M2）：只有本机执行的工位才在工具栏的工位表里，也才谈得上"应用到运行"与"试跑"。
     // 运行画面把一个从机工位（strExecutor=="slave:xxx"）传进来时不能硬载——载了下拉对不上、应用与试跑
     // 全都会失败，用户看到的是一连串没头没尾的报错。当场说清楚，窗口照常显示（他按了「编辑流程」）
@@ -788,8 +1078,9 @@ void FlowEditController::applyImageView() {
     for (const NodeImageOutput& out : views.vecOutputs) lstOutputs << out.strDisplay;
     m_pPreview->setImageViews(views.strInputKey, lstOutputs);
     HalconView* pView = m_pPreview->view();
-    // ROI 编辑期画面归编辑（编辑器现在不发起 ROI 编辑，这是兜底）：开关摆「底图」并置灰，画面不碰
-    const bool bLocked = pView->roiEditing();
+    // ROI 编辑期画面归编辑：开关摆「底图」并置灰，画面不碰（20260930 ZJH 大图框选回到本类后这一支是正常路径，不再只是兜底；
+    // 收尾时 onRoiSessionStateChanged 会再调一次本函数，按「想看哪张」摆回去）
+    const bool bLocked = pView->roiEditing() || pView->roiDrawing();   // 20260930 ZJH 方案 G：拖着画新框时画面同样归框选
     m_pPreview->setImageViewsEnabled(!bLocked);
     if (bLocked) {
         m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
@@ -851,6 +1142,10 @@ void FlowEditController::scheduleAutoRun(const QString& strNode) {
 }
 
 void FlowEditController::loadStation(const QString& strStation) {
+    // 20260930 ZJH 大图框选进行中先按「取消」收掉——必须排在最前：下面 leaveLocalResult / 清预览会动画面，
+    // 而 HalconView::clear() 不摘 drawing object，留着就是一个挂在新工位画面上的孤儿手柄；
+    // 框的目标钉的是**上一个**工位的节点，跨工位收尾会把框写到别处
+    cancelImageEdits();
     m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 C12：换工位 / 换型重载 / 丢弃草稿都走这里，被拦下的那次提交属于旧的那份
     // 20260927 ZJH ③ P3：真的换了工位才复位「试跑真发」（同工位重载——点「编辑流程」、丢弃草稿——不算，免得每次都记一条审计）
     if (!m_strStation.isEmpty() && strStation != m_strStation) resetTrialSend(QStringLiteral("切工位"), tr("切工位"));   // 第一个进审计（i18n: skip）
@@ -883,7 +1178,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
     refreshFlowList();
-    m_pProps->showNode(strStation, QString());
+    showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
     // 控制器的作用目标跟着清掉，顺带 cancelAll 收掉跨工位的会话）。控制器已不归编辑器持有，这一句删除——
     // 设置窗口是独立窗口，它此刻正在编辑哪个节点由用户自己决定，编辑器换工位不该替它把会话掐掉
@@ -1007,7 +1302,7 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     if (!m_pPreview->view()->roiEditing()) m_pPreview->setNode(strNode);
     applyImageView();
     if (strNode.isEmpty()) {
-        m_pProps->showNode(m_strStation, QString());   // 取消选中或变成多选：面板清空
+        showPanelNode(m_strStation, QString());   // 取消选中或变成多选：面板清空（20260930 ZJH 走统一出口，框选条跟着清）
         return;
     }
     const vision::StationDef* pDef = m_solution.station(m_strStation);
@@ -1017,10 +1312,10 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 原先面板会打开它（显示、改写旧类型的参数）。与双击打开设置窗口同一口径
     const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();
     if (!strLive.isEmpty()) {
-        m_pProps->showNode(m_strStation, strLive);
+        showPanelNode(m_strStation, strLive);   // 20260930 ZJH 走统一出口：框选条换成这个节点的区域参数
         return;
     }
-    m_pProps->showNode(m_strStation, QString());
+    showPanelNode(m_strStation, QString());
     m_pToolBar->setHint(tr("该节点尚未应用到运行，先点「应用到运行」再改参数"), false);
 }
 
@@ -1489,7 +1784,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // "什么情况下画面不该被动"全项目只有这一种说法（roiEditing）。
     // 20260909 ZJH U1-d Task 6：编辑器不再进入图上会话，条件从「roiEditing || 控制器会话」收成 roiEditing 一条；
     // 变量与下面那句"编辑期预览不刷新"的提示原样保留——它们挡的是本窗口这个视图自己的编辑态，仍是有效兜底
-    const bool bPreviewLocked = m_pPreview->view()->roiEditing();
+    const bool bPreviewLocked = m_pPreview->view()->roiEditing() || m_pPreview->view()->roiDrawing();   // 20260930 ZJH 方案 G：画框态也不换画面
     if (!bPreviewLocked) {
         // 20260909 ZJH 预览三步：解冻 → 画 → 再冻上。第一步不可少——showRecord 在冻结态下第一句就 return，
         // 用户若在试跑前自己冻过画面，结果就一个像素都画不出来；第三步把画面钉住，否则连续模式下 100 ms 后
@@ -1634,7 +1929,7 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 它走的是 ClearWindow + FlushBuffer 那一支，于是每 100 ms 就把挂着 drawing object 的窗口涂一次白，
     // 用户正在拖的手柄会闪成一片（S1-b 那版的做法就是编辑期一笔都不画）。画布 applyBriefs 不受影响——
     // 节点配色与 ROI 手柄不在同一个窗口上，照常刷新反而让用户能看见工位还在跑
-    if (!m_pPreview->view()->roiEditing()) m_pPreview->showRecord(latest, m_strPreviewNode);
+    if (!m_pPreview->view()->roiEditing() && !m_pPreview->view()->roiDrawing()) m_pPreview->showRecord(latest, m_strPreviewNode);   // 20260930 ZJH 方案 G：画框态同样不换
 }
 
 // 20260922 ZJH **窗口收敛第③步：退出前的草稿收尾，改成显式调用**。
@@ -1657,7 +1952,8 @@ bool FlowEditController::requestClose() {
     // 必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄。
     // 20260909 ZJH U1-d Task 6：本窗口已经不会主动进入 ROI 编辑，这一句因此正常情况下恒为 no-op，保留作
     // 兜底——roiEditing() 是视图自己的事实，将来若有别的代码路径开了编辑态，仍会被它收掉
-    if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);
+    // 20260930 ZJH 大图框选回到本类：退出前按取消收掉（控制器成对还原界面 + 视图兜底）
+    cancelImageEdits();
 
     if (draftChanged()) {
         const DraftChoice choice = askDraft();

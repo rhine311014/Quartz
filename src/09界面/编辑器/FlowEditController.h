@@ -49,6 +49,7 @@
 #include "ToolRegistry.h"
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
+#include <QVariantMap>   // 20260930 ZJH 大图框选：beginInlineRoiEdit 的 roi 形参（上面那句删除的来由已不成立）
 #include <QWidget>   // 20260922 ZJH 窗口收敛第③步：本类不再是窗口，见类头注释
 #include <QString>
 #include <QSet>      // 20260926 ZJH R16：m_setRunNames
@@ -68,6 +69,10 @@ class FlowCanvas;
 // 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
 // 两个前置声明随之删除——本窗口的 .cpp 里已经没有任何一处用到它们的完整类型
 class NodeResultView;   // 20260925 ZJH B2：右栏「结果」页
+// 20260930 ZJH 用户 09-30「在图上编辑不再弹出这个框」：ROI 框选回到本类的预览条上直接做——控制器与画面适配器又由本类持有
+// （只接 ROI 这一条链；训练 / 掩模 / 负区域仍转交节点设置窗口）。上面 09-09 那段是当时删除它们的来由
+class NodeSetupController;
+class PreviewStripSetupView;
 class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
@@ -186,6 +191,10 @@ public:
     // 而隐藏部件调 close() 到底发不发 closeEvent 依赖 Qt 内部语义——赌错的代价是
     // 用户关程序时那句「有未应用的改动」悄悄消失、草稿直接蒸发且不报错
     bool requestClose();
+
+    // 20260930 ZJH 收掉正在大图上进行的框选（按「取消」语义：不写进参数）。宿主在编辑区要离开用户视线时调——
+    // 切到生产态、换型重载等。本类自己的换工位 / 关闭路径已经各自收过，重复调是 no-op
+    void cancelImageEdits();
 
 signals:
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
@@ -387,6 +396,38 @@ private:
     QTimer*          m_pAutoRunTimer = nullptr;
     QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
     void             scheduleAutoRun(const QString& strNode);
+
+    // 20260930 ZJH 大图上直接框选 ROI（用户 09-30：「在图上编辑不再弹出这个框」，框选条摆在预览条标题行下面）。
+    // 编辑的全部讲究（冻结画面、钉住工位 / 节点防串台、确定走 PropertyPanel::applyRoi 热更新、取消不写、画模型区即训练）
+    // 都在 NodeSetupController 里跑熟了，本类只当它的宿主：给画面适配器与三个钩子，不另写一套
+    PreviewStripSetupView* m_pSetupView = nullptr;   // ISetupView 到本类预览条的适配器
+    NodeSetupController*   m_pSetup     = nullptr;   // 只用它的 ROI 链（onRoiEditRequested / onRoiEdited / onRoiEditCancelled / cancelAll）
+    void showPanelNode(const QString& strStation, const QString& strNode);   // 面板换节点的唯一出口：顺手刷框选条
+    void refreshRoiTools();                           // 按面板此刻的节点重给框选条那组参数按钮
+    void onRoiToolClicked(const QString& strKey);     // 框选条上点了某个参数：必要时先切形状，再开始框
+    // 开始在大图上框 strKey（形状与当前值由调用方给）。已经在框别的：提示先收尾，不叠第二个
+    void beginInlineRoiEdit(const QString& strKey, const QString& strShape, const QVariantMap& roi);
+    void lockEditorUiForRoi(bool bLock);              // 控制器的 LockUiFn：框的时候锁画布选中、禁工位下拉
+    void onRoiSessionStateChanged(bool bActive);      // 控制器的 sessionStateChanged：收尾时把画面与本地结果态摆回去
+
+    // 20260930 ZJH 方案 G（用户 09-30 选 A「松手就生效」）：这一次框选的来龙去脉。
+    // 流程：选区域 → 画框态（按住拖出新框）→ 松手写进参数 → 挂手柄微调（每次松手 / 改数字都写）→「完成」收起 /「取消」退回开始前
+    struct RoiLive {
+        bool     bActive = false;      // 正在画框或调手柄
+        bool     bDrawing = false;     // 还在「按住拖出新框」那一步（还没有手柄，也还没写过）
+        bool     bCommitted = false;   // 这一次已经写进过参数（取消时才需要退回）
+        bool     bFroze = false;       // 画面是本流程冻住的（收尾解冻；本地结果态本来就冻着的不算）
+        QString  strStation, strNode, strKey, strShape, strLabel;   // 钉住的目标（换节点也不串台）与给人看的名字
+        QVariant varBefore;            // 开始前参数里的值（取消退回它）
+    };
+    RoiLive m_roiLive;
+    bool beginRoiLive(const QString& strKey, bool bDrawing);   // 记下目标与开始前的值；面板空着 / 键不在节点里返回假
+    void startRoiDraw(const QString& strKey);          // 进画框态：冻画面、锁界面、按钮按下、光标变十字
+    void commitRoiLive(const QVariantMap& roi);        // 写进参数（走控制器的 commitRoi：参考图核查 + 面板 applyRoi）
+    void finishRoiLive();                              // 收尾（完成 / 取消 / 被打断都走这里）：数值框、按钮、冻结、提示
+    void wrapUpActiveRoi();                            // 正在画 / 调着：先按「完成」收掉（换区域、面板再点在图上编辑时用）
+    void onRoiAcceptClicked();                         // 「完成」
+    void onRoiCancelClicked();                         // 「取消」：退回开始前的值
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
 

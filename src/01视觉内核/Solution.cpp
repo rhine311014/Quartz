@@ -16,6 +16,17 @@
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::vision {
+
+// 20260930 ZJH 见头文件
+QString auditValueText(const QVariant& value) {
+    const int nType = value.typeId();   // 按实际装的类型分：只有复合值要换写法
+    if (nType == QMetaType::QVariantMap || nType == QMetaType::QVariantList || nType == QMetaType::QVariantHash) {
+        // QJsonDocument 的对象按键名排序输出——改前改后两栏逐字可比；紧凑格式，一行审计不被换行拆开
+        return QString::fromUtf8(QJsonDocument::fromVariant(value).toJson(QJsonDocument::Compact));
+    }
+    return value.toString();   // 标量（数、文本、布尔）照原样
+}
+
 namespace {
 const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets"),
                            QStringLiteral("io")};   // 20260929 ZJH M9 C6b
@@ -143,7 +154,8 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
         const CavityChange chg = cavityChangeSummary(varOld.toString(), params.value(strKey).toString());
         foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), chg.strFrom, chg.strTo);
     } else {
-        foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), varOld.toString(), params.value(strKey).toString());
+        // 20260930 ZJH 值文本改走 auditValueText：ROI 这类 QVariantMap 原先 toString 得空串，框挪到哪审计里看不出来
+        foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), auditValueText(varOld), auditValueText(params.value(strKey)));
     }
     if (m_paramChanged) m_paramChanged(strStation, strNode, strKey, params.value(strKey));   // 回调拿到的是修正后的值
     return true;

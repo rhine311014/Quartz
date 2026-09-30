@@ -12,6 +12,12 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QAction>            // 20260930 ZJH 方案 G：ROI 按钮 ▾ 表里的每一行
+#include <QCoreApplication>   // 20260930 ZJH 方案 G：形状名的翻译（匿名命名空间里的函数没有 tr）
+#include <QDoubleSpinBox>     // 20260930 ZJH 方案 G：数值框
+#include <QMenu>              // 20260930 ZJH 方案 G：ROI 按钮的 ▾ 表
+#include <QToolButton>        // 20260930 ZJH 方案 G：ROI 按钮（主体 + ▾）
+#include "ViewGeometry.h"     // 20260930 ZJH 方案 G：roiFields / roiFromFields（数值框与 ROI 互换）
 #include <QStringList>
 #include <QVBoxLayout>
 #include <QVector>   // 20260907 ZJH 终审 m：showRecord 里直接构造 QVector<abi::CheckItem>{}，原来靠别的头文件间接带进来
@@ -29,7 +35,9 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     auto* pTopLayout = new QHBoxLayout();
     pTopLayout->setContentsMargins(0, 0, 0, 0);
 
-    m_pTitle = new QLabel(this);
+    // 20260930 ZJH 改用会让路的 ElidedChip（用户 09-30「运行图像 UI 界面会变化」）：标题每轮都变（「预览 · 节点 · 输出：xxx（不画叠加）」），
+    // 普通 QLabel 的最小宽度就是整句话宽，调机态里它会把中央列撑宽、左右两栏变窄；而中央列一变宽窄，图就跟着重算视野
+    m_pTitle = new ElidedChip(this);
     // 20260907 ZJH 终审 m5：标题文字里带工位名与节点名，两者都来自方案配置、不完全可控，理由与下面 m_pSummary
     // 那句摘要标签的既有防御逐字相同——防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML 标签，
     // 轻则名字被吞掉一段，重则把配方里的一串文本当富文本渲染
@@ -106,6 +114,69 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
 
     pLayout->addLayout(pTopLayout);
 
+    // ---- 20260930 ZJH 框选工具：并在标题行里（方案 G：照猫头鹰的图像窗「− 100% + 适应 ｜ ROI ▾」）----
+    // 缺省隐藏：只有调机态主界面那份预览条（FlowEditController）调 setRoiBarEnabled(true) 才出来并常驻；
+    // 模板设置窗口那份从不启用，标题行与行为一个字都不变。插在标题行「确定 / 取消」之前（那两颗在启用后始终藏着）
+    m_pRoiTools = new QWidget(this);
+    auto* pToolsLayout = new QHBoxLayout(m_pRoiTools);
+    pToolsLayout->setContentsMargins(8, 0, 0, 0);   // 与左边的读数 / 数值框隔开一点
+    pToolsLayout->setSpacing(2);
+    // 数值框：框的时候顶替像素读数那一格（setRoiFields 按形状建框，clearRoiFields 收起）
+    m_pRoiNums = new QWidget(m_pRoiTools);
+    auto* pNumsLayout = new QHBoxLayout(m_pRoiNums);
+    pNumsLayout->setContentsMargins(0, 0, 8, 0);
+    pNumsLayout->setSpacing(4);
+    m_pRoiNums->setVisible(false);
+    pToolsLayout->addWidget(m_pRoiNums, 0, Qt::AlignVCenter);
+    // 缩放：− / 百分比 / + / 适应。按钮都不抢焦点——属性面板里正在敲的数字不能被它们打断
+    m_pBtnZoomOut = new QPushButton(QStringLiteral("−"), m_pRoiTools);
+    m_pBtnZoomOut->setToolTip(tr("缩小一档（同滚轮）"));
+    m_pBtnZoomIn = new QPushButton(QStringLiteral("+"), m_pRoiTools);
+    m_pBtnZoomIn->setToolTip(tr("放大一档（同滚轮）"));
+    m_pZoomLabel = new QLabel(QStringLiteral("—"), m_pRoiTools);
+    m_pZoomLabel->setAlignment(Qt::AlignCenter);
+    m_pZoomLabel->setMinimumWidth(m_pZoomLabel->fontMetrics().horizontalAdvance(QStringLiteral("3200%")) + 8);   // 最长的百分比也放得下，数字变长不挤动别人
+    m_pBtnRoiFit = new QPushButton(tr("适应"), m_pRoiTools);
+    m_pBtnRoiFit->setToolTip(tr("整幅图放回视野正中（同双击图像）"));
+    for (QPushButton* pBtn : {m_pBtnZoomOut, m_pBtnZoomIn, m_pBtnRoiFit}) pBtn->setFocusPolicy(Qt::NoFocus);
+    // m_pView 还没建，按下时才取——lambda 里读成员，不在这里捕获一个空指针
+    connect(m_pBtnZoomOut, &QPushButton::clicked, this, [this] { if (m_pView) m_pView->zoomStep(false); });
+    connect(m_pBtnZoomIn, &QPushButton::clicked, this, [this] { if (m_pView) m_pView->zoomStep(true); });
+    connect(m_pBtnRoiFit, &QPushButton::clicked, this, [this] { if (m_pView) m_pView->fitToWindow(); });
+    pToolsLayout->addWidget(m_pBtnZoomOut, 0, Qt::AlignVCenter);
+    pToolsLayout->addWidget(m_pZoomLabel, 0, Qt::AlignVCenter);
+    pToolsLayout->addWidget(m_pBtnZoomIn, 0, Qt::AlignVCenter);
+    pToolsLayout->addWidget(m_pBtnRoiFit, 0, Qt::AlignVCenter);
+    // ROI 按钮：主体 = 画缺省那个区域；▾ = 列出这个节点能框的区域与形状（猫头鹰那颗带下拉的 ROI 按钮）
+    m_pBtnRoi = new QToolButton(m_pRoiTools);
+    m_pBtnRoi->setPopupMode(QToolButton::MenuButtonPopup);
+    m_pBtnRoi->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_pBtnRoi->setCheckable(true);                 // 画框 / 调手柄的时候按下去
+    m_pBtnRoi->setFocusPolicy(Qt::NoFocus);
+    m_pRoiMenu = new QMenu(m_pBtnRoi);
+    m_pBtnRoi->setMenu(m_pRoiMenu);
+    connect(m_pBtnRoi, &QToolButton::clicked, this, [this] {
+        // 用户点了主体：画缺省那个。可勾选按钮被点时 Qt 已经先翻了勾——宿主真进了画框会再按住它，没进就按原状摆回去
+        if (!m_strRoiDefaultKey.isEmpty()) emit roiToolClicked(m_strRoiDefaultKey);
+        refreshRoiButton();
+    });
+    pToolsLayout->addSpacing(6);
+    pToolsLayout->addWidget(m_pBtnRoi, 0, Qt::AlignVCenter);
+    // 完成 / 取消：只在画框 / 调手柄的时候出现。松手就生效（用户 09-30 选 A），所以「完成」只是收起手柄；「取消」退回开始框之前
+    m_pBtnRoiAccept = new QPushButton(tr("完成"), m_pRoiTools);
+    m_pBtnRoiAccept->setToolTip(tr("收起手柄——改动在每次松手时已经生效"));
+    m_pBtnRoiAccept->setVisible(false);
+    connect(m_pBtnRoiAccept, &QPushButton::clicked, this, &PreviewStrip::roiAccept);   // 与标题行那颗同一个信号：收尾统一由宿主做
+    m_pBtnRoiCancel = new QPushButton(tr("取消"), m_pRoiTools);
+    m_pBtnRoiCancel->setToolTip(tr("退回到开始框之前的样子"));
+    m_pBtnRoiCancel->setVisible(false);
+    connect(m_pBtnRoiCancel, &QPushButton::clicked, this, &PreviewStrip::roiCancel);
+    pToolsLayout->addWidget(m_pBtnRoiAccept, 0, Qt::AlignVCenter);
+    pToolsLayout->addWidget(m_pBtnRoiCancel, 0, Qt::AlignVCenter);
+    m_pRoiTools->setVisible(false);
+    pTopLayout->insertWidget(pTopLayout->indexOf(m_pBtnAccept), m_pRoiTools, 0, Qt::AlignVCenter);
+    refreshRoiButton();
+
     // 20260907 ZJH SM P2：区域编辑条。放在视图上方而不是下方——用户的视线在图上，按钮在图的上沿离手近；缺省隐藏，不占高度
     m_pRegionBar = new QWidget(this);
     auto* pBar = new QHBoxLayout(m_pRegionBar);
@@ -177,6 +248,10 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pView->setMinimumHeight(160);   // 20260907 ZJH 简报硬指标
     pLayout->addWidget(m_pView, 1);
     connect(m_pView, &HalconView::cursorReadout, m_pReadout, &QLabel::setText);   // 20260925 ZJH B1
+    // 20260930 ZJH 方案 G：倍率变了（适配 / 滚轮 / − + / 改尺寸）→ 百分比跟着变。1/9 这种缩小档显示成 11%
+    connect(m_pView, &HalconView::zoomChanged, this, [this](double dZoom) {
+        m_pZoomLabel->setText(QStringLiteral("%1%").arg(qRound(dZoom * 100.0)));
+    });
     // 20260925 ZJH B5：视图自己撤了替身（区域会话压层、开始 ROI 编辑……），开关摆回「底图」，否则开关写着「输出」、
     // 画面却已经是底图。只改按钮与标题，不发 imageViewChosen——这不是用户的选择，宿主的「想看哪张」不该被改掉
     connect(m_pView, &HalconView::displayOverrideCleared, this, [this] {
@@ -231,8 +306,139 @@ void PreviewStrip::setNode(const QString& strNode) {
 }
 
 void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
+    // 20260930 ZJH 启用了框选条（调机态主界面）：确定 / 取消由框选条出——紧挨着用户刚点的那颗参数按钮，
+    // 不必再把视线挪到标题行最右边。标题行那两颗在这种情况下始终藏着（两处同时出现只会让人问「点哪个」）
+    if (m_bRoiBarEnabled) {
+        m_pBtnAccept->setVisible(false);
+        m_pBtnCancel->setVisible(false);
+        m_pBtnRoiAccept->setVisible(bVisible);
+        m_pBtnRoiCancel->setVisible(bVisible);
+        // 收尾（bVisible 假）时一并清掉「正在框谁」：宿主可能是被取消 / 换工位这些路径收掉的，不一定会再调 setRoiToolEditing
+        if (!bVisible) setRoiToolEditing(QString());
+        return;
+    }
     m_pBtnAccept->setVisible(bVisible);
     m_pBtnCancel->setVisible(bVisible);
+}
+
+void PreviewStrip::setRoiBarEnabled(bool bEnabled) {
+    m_bRoiBarEnabled = bEnabled;   // 记下：此后确定 / 取消由框选工具出（见 setRoiButtonsVisible）
+    m_pRoiTools->setVisible(bEnabled);
+}
+
+namespace {
+// 20260930 ZJH 形状 → 符号与名字。符号都是 CJK 字体里常备的几何符号，缺字时也只是少个符号，名字照样在
+QString roiShapeGlyph(const QString& strShape) {
+    if (strShape == QStringLiteral("rect2"))   return QStringLiteral("◇");   // 旋转矩形
+    if (strShape == QStringLiteral("circle"))  return QStringLiteral("○");   // 圆
+    if (strShape == QStringLiteral("ellipse")) return QStringLiteral("◯");   // 椭圆
+    if (strShape == QStringLiteral("annulus")) return QStringLiteral("◎");   // 圆环
+    if (strShape == QStringLiteral("polygon")) return QStringLiteral("△");   // 多边形
+    return QStringLiteral("□");                                              // rect1（与图像轴平行的矩形）与未知形状
+}
+QString roiShapeName(const QString& strShape) {
+    if (strShape == QStringLiteral("rect2"))   return QCoreApplication::translate("quartz::ui::PreviewStrip", "旋转矩形");
+    if (strShape == QStringLiteral("circle"))  return QCoreApplication::translate("quartz::ui::PreviewStrip", "圆");
+    if (strShape == QStringLiteral("ellipse")) return QCoreApplication::translate("quartz::ui::PreviewStrip", "椭圆");
+    if (strShape == QStringLiteral("annulus")) return QCoreApplication::translate("quartz::ui::PreviewStrip", "圆环");
+    if (strShape == QStringLiteral("polygon")) return QCoreApplication::translate("quartz::ui::PreviewStrip", "多边形");
+    return QCoreApplication::translate("quartz::ui::PreviewStrip", "矩形");
+}
+}   // namespace
+
+void PreviewStrip::setRoiTools(const QVector<RoiTool>& vecTools) {
+    m_vecRoiTools = vecTools;
+    // ▾ 那张表整张重建：一个节点能框的区域就两三个，重建的代价可以忽略
+    m_pRoiMenu->clear();
+    m_strRoiDefaultKey.clear();
+    for (const RoiTool& tool : vecTools) {
+        // 表上一行：「□ 搜索区域（矩形）」；同组换形状的那几行写「换成…」，一看就知道选它会切形状
+        const QString strText = tool.bActive
+            ? tr("%1 %2（%3）").arg(roiShapeGlyph(tool.strShape), tool.strLabel, roiShapeName(tool.strShape))
+            : tr("%1 %2（换成%3）").arg(roiShapeGlyph(tool.strShape), tool.strLabel, roiShapeName(tool.strShape));
+        QAction* pAct = m_pRoiMenu->addAction(strText);
+        const QString strKey = tool.strKey;
+        connect(pAct, &QAction::triggered, this, [this, strKey] { emit roiToolClicked(strKey); });
+        if (m_strRoiDefaultKey.isEmpty() && tool.bActive) m_strRoiDefaultKey = tool.strKey;   // 主体画的是在用的第一个
+    }
+    // 正在框的那个参数不在新的一组里（换了节点）：「正在框」作废——宿主那边此时也已经把编辑收掉了
+    bool bStillThere = false;
+    for (const RoiTool& tool : vecTools) bStillThere = bStillThere || tool.strKey == m_strRoiEditingKey;
+    if (!bStillThere) m_strRoiEditingKey.clear();
+    refreshRoiButton();
+}
+
+void PreviewStrip::setRoiToolEditing(const QString& strKey) {
+    m_strRoiEditingKey = strKey;
+    refreshRoiButton();
+}
+
+void PreviewStrip::refreshRoiButton() {
+    // 按钮上的字：正在框的那个（或缺省那个）的形状符号 + 「ROI」，同猫头鹰那颗按钮只是一个形状图标
+    QString strKey = m_strRoiEditingKey.isEmpty() ? m_strRoiDefaultKey : m_strRoiEditingKey;
+    QString strShape;
+    QString strLabel;
+    for (const RoiTool& tool : m_vecRoiTools) {
+        if (tool.strKey == strKey) { strShape = tool.strShape; strLabel = tool.strLabel; break; }
+    }
+    m_pBtnRoi->setText(QStringLiteral("%1 ROI").arg(roiShapeGlyph(strShape)));
+    const bool bHasTools = !m_vecRoiTools.isEmpty();   // 这个节点有没有可框的区域
+    m_pBtnRoi->setEnabled(bHasTools);
+    m_pBtnRoi->setChecked(!m_strRoiEditingKey.isEmpty());   // 画框 / 调手柄的时候按下去
+    m_pBtnRoi->setToolTip(!bHasTools ? tr("这个节点没有要框的区域")
+                          : m_strRoiEditingKey.isEmpty()
+                              ? tr("在图上拖出「%1」的框（%2）；点 ▾ 选别的区域或形状").arg(strLabel, roiShapeName(strShape))
+                              : tr("正在框「%1」：拖边角改大小、拖中间挪位置，松手就生效").arg(strLabel));
+}
+
+void PreviewStrip::setRoiFields(const QString& strShape, const QVariantMap& roi) {
+    const QVector<RoiField> vecFields = roiFields(strShape, roi);
+    if (vecFields.isEmpty()) {   // 多边形等：没有「几个数」可给人改
+        clearRoiFields();
+        return;
+    }
+    if (strShape != m_strRoiNumShape || m_vecRoiNumSpins.size() != vecFields.size()) {
+        // 形状变了：整排框重建（形状不变时只刷数，框不重建——用户正点着的那个框不能被换掉）
+        for (QLabel* pLbl : m_vecRoiNumLabels) pLbl->deleteLater();
+        for (QDoubleSpinBox* pSpin : m_vecRoiNumSpins) pSpin->deleteLater();
+        m_vecRoiNumLabels.clear();
+        m_vecRoiNumSpins.clear();
+        auto* pNumsLayout = static_cast<QHBoxLayout*>(m_pRoiNums->layout());
+        for (const RoiField& field : vecFields) {
+            auto* pLbl = new QLabel(field.strLabel, m_pRoiNums);
+            auto* pSpin = new QDoubleSpinBox(m_pRoiNums);
+            pSpin->setRange(-1.0e6, 1.0e6);        // 坐标可以出图（框的一部分在图外），不钳在图内
+            pSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);   // 标题行挤，不要上下箭头
+            pSpin->setKeyboardTracking(false);     // 敲完（回车 / 离开）才算数，不是每敲一位就挪一次框
+            pSpin->setFixedWidth(pSpin->fontMetrics().horizontalAdvance(QStringLiteral("-99999.9")) + 12);
+            // 改完一个数：按同一形状把几个数换回 ROI，换得出（宽高 / 半径为正……）才发出去
+            connect(pSpin, &QDoubleSpinBox::editingFinished, this, [this] {
+                QVector<double> vecValues;
+                for (QDoubleSpinBox* p : m_vecRoiNumSpins) vecValues.push_back(p->value());
+                const QVariantMap roiNew = roiFromFields(m_strRoiNumShape, vecValues);
+                if (!roiNew.isEmpty()) emit roiFieldsEdited(roiNew);
+            });
+            pNumsLayout->addWidget(pLbl);
+            pNumsLayout->addWidget(pSpin);
+            m_vecRoiNumLabels.push_back(pLbl);
+            m_vecRoiNumSpins.push_back(pSpin);
+        }
+        m_strRoiNumShape = strShape;
+    }
+    for (int i = 0; i < vecFields.size(); ++i) {
+        QDoubleSpinBox* pSpin = m_vecRoiNumSpins[i];
+        if (pSpin->hasFocus()) continue;   // 用户正在敲这一个：不拿手柄那边的值盖掉他敲到一半的数
+        const QSignalBlocker blocker(pSpin);   // 程序化刷数不发 editingFinished
+        pSpin->setDecimals(vecFields[i].nDecimals);
+        pSpin->setValue(vecFields[i].dValue);
+    }
+    m_pRoiNums->setVisible(true);
+    m_pReadout->setVisible(false);   // 标题行挤：框的时候数值框顶替像素读数那一格
+}
+
+void PreviewStrip::clearRoiFields() {
+    m_pRoiNums->setVisible(false);
+    m_pReadout->setVisible(true);   // 像素读数回来
 }
 
 void PreviewStrip::setFrozen(bool bFrozen) {
@@ -253,7 +459,7 @@ void PreviewStrip::refreshTitle() {
         else if (view == ImageView::Output && m_pOutputBox->count() > 0)
             strTitle += tr(" · 输出：%1（不画叠加）").arg(m_pOutputBox->currentText());
     }
-    m_pTitle->setText(strTitle);
+    m_pTitle->setChipText(strTitle);   // 20260930 ZJH 走 ElidedChip：放不下就省略，全文进悬停提示
 }
 
 // 20260925 ZJH B5：只摆选项。选中项保持原样——宿主紧接着 setImageView 定（它知道用户想看哪张、这一轮有没有）

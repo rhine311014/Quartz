@@ -44,6 +44,7 @@
 #include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
+#include <QAbstractButton> // 20260930 ZJH 方案 G：同一夹具也点 QToolButton（预览条的 ROI 按钮）
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
 #include <QComboBox>       // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK 选下拉项
 #include <QListWidget>     // 20260930 ZJH P2：QUARTZ_DEV_ACTIVATE_NODE 激活左栏节点行
@@ -992,6 +993,8 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ③ P3：退出调机态就关掉「试跑真发」（生产态看不到编辑器，开关留着就是个没人看得见的待发状态）
     QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &editor, [&editor](quartz::ui::AppMode::Mode mode) {
         if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"), QCoreApplication::translate("quartz::app::main", "退出调机"));   // 第一个进审计（i18n: skip）
+        // 20260930 ZJH 大图框选进行中切到生产态：编辑区从屏上消失，按「取消」收掉（不写进参数），别留一个看不见的待确认框
+        if (mode == quartz::ui::AppMode::Mode::Run) editor.cancelImageEdits();
     });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
@@ -1073,12 +1076,22 @@ int main(int argc, char* argv[]) {
         //（顶栏「实时」点一下进单帧、再点进预览）。只在 Qt 事件层点，不动真鼠标——夹具绝不碰用户的桌面
         const QStringList lstDevClick = qEnvironmentVariable("QUARTZ_DEV_CLICK").split(QLatin1Char(','), Qt::SkipEmptyParts);
         for (qsizetype i = 0; i < lstDevClick.size(); ++i) {
-            const QString strText = lstDevClick.at(i).trimmed();
-            QTimer::singleShot(7000 + static_cast<int>(i) * 800, &window, [strText] {
+            QString strText = lstDevClick.at(i).trimmed();
+            // 20260930 ZJH 方案 G：「文字@毫秒」= 开机这么久之后才点（验证「拖完框再点取消」要排在 QUARTZ_DEV_DRAG 的 11 s 之后）；
+            // 不带 @ 的照旧从 7 s 起每个隔 0.8 s
+            int nAtMs = 7000 + static_cast<int>(i) * 800;
+            const qsizetype nAt = strText.lastIndexOf(QLatin1Char('@'));
+            if (nAt > 0) {
+                bool bOk = false;
+                const int nMs = strText.mid(nAt + 1).toInt(&bOk);
+                if (bOk && nMs > 0) { nAtMs = nMs; strText = strText.left(nAt); }
+            }
+            QTimer::singleShot(nAtMs, &window, [strText] {
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_CLICK：点「%1」").arg(strText));
                 for (QWidget* pTop : QApplication::topLevelWidgets()) {
                     if (!pTop->isVisible()) continue;
-                    for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) {
+                    // 20260930 ZJH 方案 G：改认 QAbstractButton——预览条的 ROI 按钮是 QToolButton（主体 + ▾），原先只认 QPushButton 点不到
+                    for (QAbstractButton* pBtn : pTop->findChildren<QAbstractButton*>()) {
                         if (pBtn->isVisible() && pBtn->text() == strText) { pBtn->click(); return; }
                     }
                 }
@@ -1150,6 +1163,45 @@ int main(int argc, char* argv[]) {
                 }
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：左栏没有节点「%1」").arg(strDevActivate));
             });
+        }
+        // 20260930 ZJH 方案 G：QUARTZ_DEV_DRAG=x0,y0,x1,y1（相对图像视图宽高的比例，0..1）→ 开机 11 s 后在「正在画框」的那个视图上
+        // 发一次左键按下 → 移动 → 松开（Qt 事件层，不动真鼠标——夹具绝不碰用户的桌面）。截图夹具据此验证「拖出新框 → 松手就写进参数」
+        const QStringList lstDevDrag = qEnvironmentVariable("QUARTZ_DEV_DRAG").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (lstDevDrag.size() == 4) {
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_DRAG：Debug 夹具在画框态的视图上拖 %1").arg(lstDevDrag.join(QLatin1Char(','))));
+            QTimer::singleShot(11000, &window, [&window, lstDevDrag] {
+                quartz::ui::HalconView* pView = nullptr;   // 正在等用户拖框的那个视图
+                for (quartz::ui::HalconView* p : window.findChildren<quartz::ui::HalconView*>()) {
+                    if (p->isVisible() && p->roiDrawing()) { pView = p; break; }
+                }
+                if (!pView) {
+                    QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_DRAG：没有处在画框态的视图"));
+                    return;
+                }
+                const QPointF pt0(lstDevDrag[0].toDouble() * pView->width(), lstDevDrag[1].toDouble() * pView->height());   // 按下点
+                const QPointF pt1(lstDevDrag[2].toDouble() * pView->width(), lstDevDrag[3].toDouble() * pView->height());   // 松手点
+                QMouseEvent evPress(QEvent::MouseButtonPress, pt0, pView->mapToGlobal(pt0), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(pView, &evPress);
+                QMouseEvent evMove(QEvent::MouseMove, pt1, pView->mapToGlobal(pt1), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(pView, &evMove);
+                QMouseEvent evRelease(QEvent::MouseButtonRelease, pt1, pView->mapToGlobal(pt1), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(pView, &evRelease);
+            });
+        }
+        // 20260930 ZJH F1：QUARTZ_DEV_RUNONLY=<节点>[*次数] → 开机 9 s 起每 3 s 对这个节点「只跑这一个」一次（缺省 8 次）。
+        // 复现用户 09-30「一直运行图像会变小 / 界面会变化」：单节点运行会在编辑区顶栏挂一句很长的提示（「已跑到「X」：…（只跑了这一个…）」），
+        // 5 秒后又清空——版面宽度就这样来回变。私有槽按名字调，与点节点卡片上的 ▶ 走同一个函数，不为夹具另开公开入口
+        const QString strDevRunOnly = qEnvironmentVariable("QUARTZ_DEV_RUNONLY");
+        if (!strDevRunOnly.isEmpty()) {
+            const QStringList lstParts = strDevRunOnly.split(QLatin1Char('*'));   // 「节点*次数」
+            const QString strNode = lstParts.value(0);
+            const int nTimes = lstParts.size() > 1 ? qBound(1, lstParts.value(1).toInt(), 50) : 8;   // 次数夹在 1..50
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_RUNONLY：Debug 夹具对「%1」单节点运行 %2 次").arg(strNode).arg(nTimes));
+            for (int i = 0; i < nTimes; ++i) {
+                QTimer::singleShot(9000 + i * 3000, &editor, [&editor, strNode] {
+                    QMetaObject::invokeMethod(&editor, "onRunOnlyNode", Q_ARG(QString, strNode));
+                });
+            }
         }
     }
 #endif

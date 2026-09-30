@@ -2,6 +2,60 @@
 
 ## [2026-09-30]
 
+### 21:19 - 用户确认合并 PR #14
+- **修改文件**: `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 21:05「跑完了」（先跑了 pull，但分支还没推送，拉到的仍是 `e394221`）→ 问推送方式，21:06 选「推送、开 PR 并合并」。
+  推 `ui-roi-inline`、开 PR #14（F1 `bf4f373` + F2 `2e92b6f` + 方案 G `eee62db`），合并前远端 main 仍是 `e394221`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
+### 20:54 - 框选改成猫头鹰那样（方案 G，松手就生效）
+- **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/运行画面/HalconView.cpp`,
+  `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/编辑器/FlowEditController.h`, `src/09界面/编辑器/FlowEditController.cpp`,
+  `src/09界面/节点设置/NodeSetupController.h`, `src/09界面/节点设置/NodeSetupController.cpp`, `src/10应用/main.cpp`, `src/tests/TestViewGeometry.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 20:15「之前说的位置还是没有，你直接搜索猫头鹰视觉软件」——（他打开的是主仓库旧程序；分支上的改动还没合）。
+  查官网教程视频（02 界面介绍 / 07 零件测量截帧）：图像窗顶行「图像 [下拉] − 100% + 适应 [ROI ▾]」，▾ 列本节点可用形状，按下后**在图上拖出新框**，
+  选中框右下浮出「Rectangle（矩形）X Y W H」数值、拖完立刻生效。方案 G 用户选 A（松手就生效）。
+  G1 纯函数 `roiFromDrag`（两点 → 各形状 ROI，方向随意、< 2 像素不算、取到 0.01）与 `roiFields / roiFromFields`（数值框 ↔ ROI 往返），TDD 先红后绿；
+  G2 HalconView：拖拽画框态（`beginRoiDraw`，自收鼠标、画青色预览）、实时回报（`setRoiLiveReport`：150 ms 读手柄，停住两拍 / 松手报「停住」）、
+  数值写回（`setCurrentRoi`）、缩放按钮接口（`zoomStep` / `zoomChanged`）；endRoiEdit 的读框段抽成 `readDrawingRoi`；
+  G3 PreviewStrip：F2 那条单独的框选条撤掉，工具并进标题行「数值框 ｜ − % + 适应 ｜ ◇ ROI ▾ ｜ 完成 取消」，数值框顶替像素读数；
+  G4 FlowEditController：选区域 → 画框态 → 松手写入 → 挂手柄（每次松手 / 改数字写入）→「完成」收起 /「取消」退回开始前（原来没设过则不退）；
+  被打断（换工位 / 关闭 / 切生产态）只收起不退回；控制器抽出 `commitRoi`（画区域即训练的参考图核查照走）。
+  夹具：`QUARTZ_DEV_CLICK` 认 QToolButton、支持「文字@毫秒」，新增 `QUARTZ_DEV_DRAG`。
+  实机（grid_demo）：点「◇ ROI」拖出框 → 属性面板与审计当场变（`{"col":456.06,…} -> {"col":342.49,…}`）、产线按新框出结果；再点「取消」→ 审计多一条退回、值复原
+- **关联功能**: 调机界面 / ROI 编辑 / 图像视图
+
+### 20:03 - 主界面大图直接框选 ROI（F2）
+- **修改文件**: `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/09界面/编辑器/FlowEditController.h`, `src/09界面/编辑器/FlowEditController.cpp`,
+  `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/tests/TestSolution.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30「在图上编辑不再弹出这个框，在我红色标注的地方像猫头鹰一样增加框选功能」（方案 A）。
+  预览条加**框选条**（标题行与图像之间，调机态主界面启用后常驻）：列出选中节点的 Roi 参数（形状符号 □◇○… + 参数名），点哪个就在大图上框哪个；
+  框的时候出操作提示与「确定 / 取消」，常驻「适应窗口」；斑点这类同组换形状的参数也列出来，点它先经 PropertyModel::commit 切形状枚举（有权限门、审计）再框。
+  属性面板「在图上编辑」同样改为在大图上框，**不再弹节点设置窗口**。编辑逻辑复用 NodeSetupController 的 ROI 链（09-09 之前本类就是它的宿主）：
+  自动冻结、锁画布选中与工位下拉、确定走 PropertyPanel::applyRoi 热更新、取消不写、钉住工位 / 节点防同名键串台。
+  换工位 / 关闭 / 切生产态先按取消收掉（`cancelImageEdits`）；收尾按「想看哪张」摆回画面，本地结果态名存实亡时回实时。
+  审计缺口：ROI 这类 QVariantMap 原先 toString 记成空串，新增 `auditValueText` 记紧凑 JSON（TDD：用例先红后绿）。训练 / 掩模 / 负区域仍在模板设置窗口。
+  实机（grid_demo）：启动 → 选卡尺 → 点「◇ 量测矩形」，手柄画在主界面大图上、无弹窗；点「确定」框选条复原、画面解冻、日志无错
+- **关联功能**: 调机界面 / ROI 编辑 / 审计
+
+### 19:28 - 修图像越跑越小与版面晃动（F1）
+- **修改文件**: `src/09界面/运行画面/ViewGeometry.h`, `src/09界面/运行画面/ViewGeometry.cpp`, `src/09界面/运行画面/HalconView.cpp`, `src/tests/TestViewGeometry.cpp`,
+  `src/09界面/编辑器/EditorToolBar.h`, `src/09界面/编辑器/EditorToolBar.cpp`, `src/09界面/编辑器/PreviewStrip.h`, `src/09界面/编辑器/PreviewStrip.cpp`, `src/10应用/main.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 09-30 18:44 截图报「一直运行图像会变小」「运行时界面会变化」（方案 A 确认，分支 `ui-roi-inline`）。
+  ① 图像变小是**棘轮**：HalconView::resizeEvent 原先 resizeRect（逻辑像素、跨度不 +1）→ snapRect（物理像素、按 width+1 重新定档），
+  两边口径差百万分之几，snapZoom 的 ceil 容差只有 1e-9——宽度一变窄就掉一档（1/n → 1/(n+1)）、变宽回不去；用户截图 608→304 px 即 1/9→1/18。
+  抽出纯函数 `resizeSnapped`：倍率按旧物理宽读回（精确档位），位置以视图正中那列 / 行屏幕像素对应的图像位置为锚点平移整数屏幕像素——
+  档位不变、起点永远在格子上、宽度回到原值时矩形精确回原样。TDD：用例三种 DPR 下宽度来回拉 24 次，旧算法第一步就 1/5→1/6（RED），新算法全过。
+  ② 版面晃：编辑区顶栏提示是行尾普通 QLabel（最小宽 = 整句宽），长句把按钮推左并撑宽调机态中央列、5 秒后弹回——每次都触发①。
+  提示改 ElidedChip 并顶替工位下拉与按钮之间那根弹簧（按钮永远贴右不动）；预览标题行同样改 ElidedChip。
+  Debug 夹具加 `QUARTZ_DEV_RUNONLY=<节点>[*次数]`（每 3 s 单节点运行一次，复现用户操作）。
+  实机：AA 示例（5472×3648）单节点运行 1 次 / 8 次后图像大小一致，三栏宽度不变，长提示在空地里省略显示。全量 1754 例 0 失败、0 警告
+- **关联功能**: 图像视图 / 调机界面
+
 ### 17:52 - 用户确认合并 PR #13
 - **修改文件**: `HANDOFF.md`
 - **修改类型**: 修改

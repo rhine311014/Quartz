@@ -1,8 +1,11 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 17:52
-> 触发原因: 用户 09-30 17:51「合并」——**PR #13 合进 main**（https://github.com/rhine311014/Quartz/pull/13，`ui-layout-v2`：调机界面改版 P1 + P2，
->   第 000000 节），本交接随 PR 一起合入。上一版（16:46）是 P1 + P2 做完、推送待问时写的。相机块剩下的 C0 / C1 / C7 仍等网口与 GenICamTL（第 00000 节）。
+> 保存时间: 2026-09-30 21:19
+> 触发原因（最新）: 用户 21:06 选「推送、开 PR 并合并」→ **PR #14 合进 main**（https://github.com/rhine311014/Quartz/pull/14，`ui-roi-inline`：F1 + F2 + 方案 G），本交接随 PR 一起合入。
+> 更新：用户 20:15「之前说的位置还是没有，你直接搜索猫头鹰视觉软件」→ 查官网教程视频，方案 G（像猫头鹰那样框选，松手就生效）用户选 A，已做完。
+> 触发原因: 里程碑——用户 09-30 18:44 截图报三件事（「在图上编辑」别弹窗、像猫头鹰一样框选、运行时图像变小 + 界面晃），
+>   方案 A 确认，F1 + F2 做完，在本地分支 `ui-roi-inline`（从 origin/main `e394221` 新开），推送 / 开 PR 待问（第 0000000 节）。
+> 上一版（17:52）是 PR #13（调机界面改版）合进 main 时写的，见第 000000 节。
 > 上一版（13:00）是 PR #12 合进 main 时写的：相机块 C2–C6 + P5–P8 + 同步 main。
 > 上一版（12:00）是同步 main 做完、推送待问时写的。
 > 再上一版（09:56）是 P8 结项时写的：P8a `ff0ad3e`、P8b `de41509`、P8d `956ccc4`、脚本节点定为不做 `3a0e299`。
@@ -14,6 +17,36 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000. 当前任务：大图框选 ROI + 图像变小 + 版面晃（用户 09-30 18:44）——**F1 + F2 + 方案 G 做完，已随 PR #14 合进 main**
+
+### 1. 任务与授权
+- 用户原话：「在图上编辑不再弹出这个框，在我红色标注的地方像猫头鹰一样增加框选功能；还有现在运行图像 UI 界面会变化，按理说不应该变化，一直运行图像会变小」。
+  方案 A（F1 修两个显示问题 → F2 大图框选，复用 NodeSetupController 的 ROI 链）用户 19:04 确认。猫头鹰程序文件已不在本机（只剩日志），工具条没对照。
+
+### 2. 已完成
+- [x] **F1 `bf4f373`**：图像变小是 resize **棘轮**（resizeRect 逻辑像素不 +1 → snapRect 物理像素重新定档，差百万分之几就 ceil 进位掉一档，变宽回不去）；
+  新纯函数 `ViewGeometry::resizeSnapped`（按旧物理宽读回档位、以视图正中那列像素为锚点平移整数屏幕像素），TDD 先红后绿。
+  版面晃：编辑区顶栏提示 / 预览标题改 ElidedChip，提示顶替弹簧住在工位下拉与按钮之间。夹具 `QUARTZ_DEV_RUNONLY`。
+- [x] **F2 `2e92b6f`**：预览条**框选条**（标题行下、常驻）+ 属性面板「在图上编辑」都改在主界面大图上框，不弹窗；审计 ROI 值记 JSON（`auditValueText`）。
+- [x] **方案 G（本提交）**：用户 20:15 拿主仓库旧程序没看到（分支没合，**这件事汇报时要先说**，见记忆 feedback-say-where-change-is-visible）；
+  查猫头鹰官网教程视频后照它改：工具并进预览标题行「数值框 ｜ − % + 适应 ｜ ◇ ROI ▾ ｜ 完成 取消」，按下 ROI **在图上拖出新框**，
+  **松手就生效**（用户选 A）：每次松手 / 改数字写入，「取消」退回开始前，被打断只收起不退回。纯函数 `roiFromDrag / roiFields / roiFromFields` 有用例。
+
+### 3. 未完成
+- [x] 用户 21:06「推送、开 PR 并合并」→ 推 `ui-roi-inline`、开 PR #14、合进 main。用户要在主仓库 `git -C E:/DevelopmentTools/Quartz pull --ff-only` 后我再重编 Debug。
+- [ ] 用户实机试框选（主仓库要 pull + 重编才看得到）。夹具已验证：拖出新框写入 + 审计 JSON、「取消」退回；**数值框改数**与**斑点切形状**两路没在实机上走过。
+- [ ] 相机块 C0 / C1 / C7 仍等网口与 GenICamTL（第 00000 节）。
+
+### 4. 关键文件
+- `src/09界面/运行画面/ViewGeometry.cpp`：`resizeSnapped`；`HalconView.cpp` resizeEvent 改用它
+- `src/09界面/编辑器/PreviewStrip.cpp`：框选条（`setRoiBarEnabled / setRoiTools / setRoiToolEditing`，确定 / 取消改由框选条出）
+- `src/09界面/编辑器/FlowEditController.cpp`：`refreshRoiTools / onRoiToolClicked / beginInlineRoiEdit / cancelImageEdits / showPanelNode`，控制器钩子在构造函数里
+- `src/01视觉内核/Solution.cpp`：`auditValueText`
+
+### 5. 下次会话
+先确认用户主仓库已 pull 到 PR #14 的合并提交并重编；问实机框选好不好用（数值框改数、斑点切形状两路要他试）。截图夹具：`QUARTZ_DEV_SELECT=卡尺`（要配 `QUARTZ_DEV_TRIAL=1` 才生效）+ `QUARTZ_DEV_CLICK=启动,◇ 量测矩形,确定`，
+方案 `build/Debug/recipes/grid_demo.json`（模拟相机：不先「启动」就没帧、图是黑的）。
 
 ## 000000. 当前任务：调机界面改版（用户 09-30 效果图）——**P1 + P2 做完，已随 PR #13 合进 main**
 

@@ -384,6 +384,14 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
     // 回显、拒绝提示、Roi 摘要刷新、paramCommitted 全部重写一遍，"提交只有一条路"这条设计 §6.2 的约束就破了。
     // 20260909 ZJH U1-d Task 4：钉住的工位/节点随钩子一起交给宿主——"面板此刻指着谁""预览按哪个节点过滤"
     // 都只有宿主知道，那段比对与回指（含 C3(b) 画布选中锁生效时两者本就相同的说明）原样留在宿主的钩子里
+    commitRoi(strStation, strNode, strKey, roi);   // 20260930 ZJH 方案 G：提交这一段抽成 commitRoi（松手就生效要在编辑中途反复提交）
+}
+
+// 20260930 ZJH 方案 G：把一个框提交到钉住的工位 / 节点 / 键——参考图核查（画区域即训练）+ 宿主的 ApplyRoiFn。
+// 原是 onRoiEdited 的后半段；抽出来是因为调机态主界面「松手就生效」（用户 09-30 选 A）要在编辑**没结束**时一次次提交，
+// 走的必须是同一条路（参考图那道核查不能漏）
+void NodeSetupController::commitRoi(const QString& strStation, const QString& strNode, const QString& strKey, const QVariantMap& roi) {
+    if (strKey.isEmpty() || roi.isEmpty()) return;   // 没有目标 / 空框：不写（空框写进去就是把区域清空，见 HalconView 终审 I4）
     // 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓，没有"先点训练"这一步）。#3111 的现场就是
     // 这条路：参考图还是 640×512 的示例图，用户在 20 MP 工作图上画区域，属性表一提交算子按旧参考图重训、区域整个出界。
     // 模板类节点（规格里有 refImage）提交模型区域前先核参考图：未设 / 文件不在 / 图幅与当前工作图不同，先把当前工作图存成

@@ -103,6 +103,9 @@ public:
 
     // 20260909 ZJH 关窗 / 换节点前：进行中的一切取消并把界面收回去。三种态互斥，按"最外层的先收"的顺序判
     void cancelAll();
+    // 20260930 ZJH 方案 G（调机态主界面「松手就生效」）：把一个框提交到给定的工位 / 节点 / 键，**不结束编辑**。
+    // 走的就是「确定」那条提交路：模型区域先核参考图（画区域即训练），再交宿主的 ApplyRoiFn。空键 / 空框不写
+    void commitRoi(const QString& strStation, const QString& strNode, const QString& strKey, const QVariantMap& roi);
 
 public slots:
     void onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi);   // 属性面板「在图上编辑」

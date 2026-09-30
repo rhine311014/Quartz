@@ -459,6 +459,85 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
     }
 }
 
+// 20260930 ZJH 方案 G：从正在编辑的 drawing object 读出当前框（原先整段写在 endRoiEdit 的「确定」分支里，
+// 实时回报要反复读，抽出来两处共用）。bLog 假 = 静默（定时读的时候，一条读不出的原因不该每 150 ms 刷一遍日志）。
+// 返回假 = 读不出或换算得空表——调用方按「没有有效的框」处理，绝不把空表当 ROI 用（见下面终审 I4 那段）
+bool HalconView::readDrawingRoi(QVariantMap* pOut, bool bLog) const {
+    if (!pOut || !m_pDrawing) return false;   // 不在编辑态：没有框可读
+    // 20260907 ZJH SM P2 Task 6：多边形走独立取参路径——GetDrawingObjectParams("row"/"column") 直接拿
+    // 顶点数组（Task 1 已在本机验证：CreateDrawingObjectXld 建出的 xld drawing object 答得出这两个参数名，
+    // HDrawingObject.h:147/:136），不进下面 rect1/rect2/circle 共用的 htNames 定长参数表逻辑
+    if (m_strRoiShape == QStringLiteral("polygon")) {
+        try {
+            const QVariantMap mapRoi = tuplesToPolygonRoi(m_pDrawing->GetDrawingObjectParams("row"), m_pDrawing->GetDrawingObjectParams("column"));   // V6：参数名 row/column
+            if (mapRoi.value(QStringLiteral("rows")).toList().size() < 3) return false;   // 围不出面积
+            *pOut = mapRoi;
+            return true;
+        } catch (HalconCpp::HException& e) {
+            if (bLog) QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 多边形取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            return false;
+        }
+    }
+    try {
+        // 20260904 ZJH GenParamName 用的是 HALCON 自己的参数名（get_drawing_object_params 参考文档核实，
+        // 报告里写了核实过程），与 roiToDrawingParams/drawingParamsToRoi 用的 JSON 键名（r1/c1/... 等）
+        // 是两套不同的名字，只靠顺序一一对应；按形状拼出对应的参数名 tuple，一次取回，不用来回调好几次
+        HalconCpp::HTuple htNames;
+        if (m_strRoiShape == QStringLiteral("rect1")) {
+            htNames.Append(HalconCpp::HTuple("row1")).Append(HalconCpp::HTuple("column1"))
+                   .Append(HalconCpp::HTuple("row2")).Append(HalconCpp::HTuple("column2"));
+        } else if (m_strRoiShape == QStringLiteral("rect2")) {
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                   .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
+        } else if (m_strRoiShape == QStringLiteral("circle")) {
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+        } else if (m_strRoiShape == QStringLiteral("ellipse")) {
+            // 20260914 ZJH M1-T6：椭圆 drawing object 的参数名 row/column/phi/radius1/radius2（get_drawing_object_params 文档）
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                   .Append(HalconCpp::HTuple("radius1")).Append(HalconCpp::HTuple("radius2"));
+        } else if (m_strRoiShape == QStringLiteral("annulus")) {
+            // 20260914 ZJH M1-T6：先取外圆的 row/column/radius，内径在下面另取（两个对象各问各的）
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+        }
+        if (htNames.Length() <= 0) {
+            // 20260904 ZJH m_strRoiShape 不是已知形状之一（polygon 已在上面的分支拦截，走不到这里）：理论上不会——
+            // beginRoiEdit 只在已知形状成功建出 drawing object 时才会置位 m_strRoiShape；防御式当读不出处理
+            if (bLog) QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：未知形状 %1").arg(m_strRoiShape));
+            return false;
+        }
+        const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
+        QVector<double> vecParams;
+        // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
+        for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
+        if (m_strRoiShape == QStringLiteral("annulus") && m_pDrawing2 && vecParams.size() == 3) {
+            // 20260914 ZJH M1-T6：环 → row, col, rIn, rOut（ViewGeometry 表的键序）。圆心以外圆为准——
+            // 两圆各自可拖，用户把内圆拖偏了也只取它的半径，环仍是同心的；内径 ≥ 外径由
+            // drawingParamsToRoi 返回空表 → 下面按读不出处理
+            const double dOuter = vecParams[2];
+            const double dInner = m_pDrawing2->GetDrawingObjectParams(HalconCpp::HTuple("radius"))[0].D();
+            vecParams[2] = dInner;
+            vecParams.push_back(dOuter);
+        }
+        // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
+        // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
+        // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
+        // 缺口，本切片不动 abi），一个字都不校验，`{}` 原样落进方案、置脏、关窗写盘，且原值已被覆盖
+        // 不可恢复。概率低（要求 GetDrawingObjectParams 返回的元素数少于请求数）× 不可逆 = 现在就堵：
+        // 换算失败当读不出处理，绝不把空表当成一次有效编辑发出去
+        const QVariantMap mapRoi = drawingParamsToRoi(m_strRoiShape, vecParams);
+        if (mapRoi.isEmpty()) {
+            if (bLog) QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：drawing object 参数换算得到空 ROI（形状 %1，取回 %2 个）")
+                                                .arg(m_strRoiShape).arg(vecParams.size()));
+            return false;
+        }
+        *pOut = mapRoi;
+        return true;
+    } catch (HalconCpp::HException& e) {
+        if (bLog) QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        return false;
+    }
+}
+
 void HalconView::endRoiEdit(bool bAccept) {
     // 20260922 ZJH **画笔态要单独收尾**（用户 09-22：「节点界面长按鼠标左键无法拖动」）。
     // 画笔不建 drawing object（一笔笔迹没有可拖的手柄），于是下面那句 `if (!m_pDrawing) return;`
@@ -479,79 +558,10 @@ void HalconView::endRoiEdit(bool bAccept) {
     }
     if (!m_pDrawing) return;   // 20260904 ZJH 没有正在编辑的 ROI（重复调用，或 beginRoiEdit 本身没成功过）：无事可做
     if (bAccept) {
-        // 20260907 ZJH SM P2 Task 6：多边形走独立取参路径——GetDrawingObjectParams("row"/"column") 直接拿
-        // 顶点数组（Task 1 已在本机验证：CreateDrawingObjectXld 建出的 xld drawing object 答得出这两个参数名，
-        // HDrawingObject.h:147/:136），不进下面 rect1/rect2/circle 共用的 htNames 定长参数表逻辑
-        if (m_strRoiShape == QStringLiteral("polygon")) {
-            try {
-                const QVariantMap mapRoi = tuplesToPolygonRoi(m_pDrawing->GetDrawingObjectParams("row"), m_pDrawing->GetDrawingObjectParams("column"));   // V6：参数名 row/column
-                if (mapRoi.value(QStringLiteral("rows")).toList().size() < 3) emit roiEditCancelled(); else emit roiEdited(mapRoi);
-            } catch (HalconCpp::HException& e) {
-                QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 多边形取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-                emit roiEditCancelled();
-            }
-        } else {
-            try {
-                // 20260904 ZJH GenParamName 用的是 HALCON 自己的参数名（get_drawing_object_params 参考文档核实，
-                // 报告里写了核实过程），与 roiToDrawingParams/drawingParamsToRoi 用的 JSON 键名（r1/c1/... 等）
-                // 是两套不同的名字，只靠顺序一一对应；按形状拼出对应的参数名 tuple，一次取回，不用来回调好几次
-                HalconCpp::HTuple htNames;
-                if (m_strRoiShape == QStringLiteral("rect1")) {
-                    htNames.Append(HalconCpp::HTuple("row1")).Append(HalconCpp::HTuple("column1"))
-                           .Append(HalconCpp::HTuple("row2")).Append(HalconCpp::HTuple("column2"));
-                } else if (m_strRoiShape == QStringLiteral("rect2")) {
-                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
-                           .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
-                } else if (m_strRoiShape == QStringLiteral("circle")) {
-                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
-                } else if (m_strRoiShape == QStringLiteral("ellipse")) {
-                    // 20260914 ZJH M1-T6：椭圆 drawing object 的参数名 row/column/phi/radius1/radius2（get_drawing_object_params 文档）
-                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
-                           .Append(HalconCpp::HTuple("radius1")).Append(HalconCpp::HTuple("radius2"));
-                } else if (m_strRoiShape == QStringLiteral("annulus")) {
-                    // 20260914 ZJH M1-T6：先取外圆的 row/column/radius，内径在下面另取（两个对象各问各的）
-                    htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
-                }
-                if (htNames.Length() > 0) {
-                    const HalconCpp::HTuple htVals = m_pDrawing->GetDrawingObjectParams(htNames);
-                    QVector<double> vecParams;
-                    // 20260904 ZJH 按位置取回：GetDrawingObjectParams 承诺返回顺序与传入的 GenParamName 顺序一致
-                    for (Hlong i = 0; i < htVals.Length(); ++i) vecParams.push_back(htVals[i].D());
-                    if (m_strRoiShape == QStringLiteral("annulus") && m_pDrawing2 && vecParams.size() == 3) {
-                        // 20260914 ZJH M1-T6：环 → row, col, rIn, rOut（ViewGeometry 表的键序）。圆心以外圆为准——
-                        // 两圆各自可拖，用户把内圆拖偏了也只取它的半径，环仍是同心的；内径 ≥ 外径由
-                        // drawingParamsToRoi 返回空表 → 下面按取消处理
-                        const double dOuter = vecParams[2];
-                        const double dInner = m_pDrawing2->GetDrawingObjectParams(HalconCpp::HTuple("radius"))[0].D();
-                        vecParams[2] = dInner;
-                        vecParams.push_back(dOuter);
-                    }
-                    // 20260904 ZJH 终审 I4：drawingParamsToRoi 在形状不认识或元素个数不足时返回**空表**
-                    // （ViewGeometry.cpp 注释写的是"调用方保留原值"，而这里是它唯一的调用方）。空表一路提交下去
-                    // 就是把这个 Roi 参数清空——abi::ParamSet::validate 的 Roi 分支是空 break（Ruling 8 记录的
-                    // 缺口，本切片不动 abi），一个字都不校验，`{}` 原样落进方案、置脏、关窗写盘，且原值已被覆盖
-                    // 不可恢复。概率低（要求 GetDrawingObjectParams 返回的元素数少于请求数）× 不可逆 = 现在就堵：
-                    // 换算失败当取消处理，绝不把空表当成一次有效编辑发出去
-                    const QVariantMap mapRoi = drawingParamsToRoi(m_strRoiShape, vecParams);
-                    if (mapRoi.isEmpty()) {
-                        QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：drawing object 参数换算得到空 ROI（形状 %1，取回 %2 个）")
-                                                  .arg(m_strRoiShape).arg(vecParams.size()));
-                        emit roiEditCancelled();
-                    } else {
-                        emit roiEdited(mapRoi);
-                    }
-                } else {
-                    // 20260904 ZJH m_strRoiShape 不是这三种已知形状之一（polygon 已在上面的分支拦截，走不到
-                    // 这里）：理论上不会——beginRoiEdit 只在三种形状之一成功建出 drawing object 时才会置位
-                    // m_strRoiShape；防御式当取消处理，不发一个空 roi 出去
-                    QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取消：未知形状 %1").arg(m_strRoiShape));
-                    emit roiEditCancelled();
-                }
-            } catch (HalconCpp::HException& e) {
-                QZ_LOGW("HalconView", QStringLiteral("endRoiEdit 取参数失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
-                emit roiEditCancelled();
-            }
-        }
+        // 20260930 ZJH 方案 G：读框的那一大段抽成 readDrawingRoi（实时回报要每 150 ms 读一次，同一套换算不能写两遍）。
+        // 读不出（取参数抛异常 / 换算得空表 / 多边形不足 3 点）一律当取消——绝不把空表当成一次有效编辑发出去（终审 I4）
+        QVariantMap mapRoi;
+        if (readDrawingRoi(&mapRoi, true)) emit roiEdited(mapRoi); else emit roiEditCancelled();
     } else {
         emit roiEditCancelled();
     }
@@ -564,7 +574,158 @@ void HalconView::endRoiEdit(bool bAccept) {
     m_pDrawing.reset();
     m_pDrawing2.reset();
     m_bRoiEditing = false;
+    // 20260930 ZJH 方案 G：实时回报的记忆随这次编辑一起清掉——下一次编辑的起点不能拿这次的框当「上一拍」比
+    m_roiLastSeen.clear();
+    m_bRoiUnsettled = false;
+    m_nRoiStableTicks = 0;
     redraw();   // 20260904 ZJH ROI 手柄本身也是窗口上的图形，撤下后要重画一次，不然残影会留在屏幕上
+}
+
+// ============================================================================
+// 20260930 ZJH 方案 G（用户 09-30：像猫头鹰那样框选）——拖拽画框 / 松手就生效 / 数值写回 / 缩放按钮
+// ============================================================================
+
+void HalconView::beginRoiDraw(const QString& strShape) {
+    if (m_bRoiEditing) endRoiEdit(false);   // 手柄还挂着：先按取消收掉，同一时刻只有一种图上交互
+    // ROI 一律画在底图上（训练、算子读的都是它）：画面此刻若是「输入 / 输出」替身，先撤回底图（理由同 beginRoiEdit）
+    if (hasDisplayOverride()) {
+        clearDisplayOverride();
+        emit displayOverrideCleared();
+    }
+    m_bRoiDrawing = true;
+    m_bDrawDragging = false;
+    m_strDrawShape = strShape;
+    setCursor(Qt::CrossCursor);   // 十字光标：告诉用户「现在按住拖就是画框」
+}
+
+void HalconView::cancelRoiDraw() {
+    if (!m_bRoiDrawing) return;   // 本来就没在画：什么都不做（宿主收尾时可以放心多调）
+    m_bRoiDrawing = false;
+    m_bDrawDragging = false;
+    unsetCursor();
+    redraw();   // 拖到一半取消：把预览框擦掉
+}
+
+void HalconView::setRoiLiveReport(bool bOn) {
+    m_bRoiLive = bOn;
+    if (bOn && !m_pRoiPoll) {
+        // 150 ms 一读：拖手柄时数值框跟得上手，又不至于每帧都去问 HALCON（问一次是微秒级，这个频率毫无负担）
+        m_pRoiPoll = new QTimer(this);
+        m_pRoiPoll->setInterval(150);
+        connect(m_pRoiPoll, &QTimer::timeout, this, [this] { pollRoiLive(false); });
+    }
+    if (m_pRoiPoll) {
+        if (bOn) m_pRoiPoll->start(); else m_pRoiPoll->stop();
+    }
+    m_roiLastSeen.clear();   // 开关一次都从头记
+    m_bRoiUnsettled = false;
+    m_nRoiStableTicks = 0;
+}
+
+void HalconView::pollRoiLive(bool bForceSettle) {
+    if (!m_bRoiLive) return;
+    // 不在编辑态（或画笔态，它没有 drawing object）：把记忆清掉，等下一次编辑
+    if (!m_bRoiEditing || !m_pDrawing || m_bFreehand) {
+        m_roiLastSeen.clear();
+        m_bRoiUnsettled = false;
+        m_nRoiStableTicks = 0;
+        return;
+    }
+    QVariantMap roi;
+    if (!readDrawingRoi(&roi, false)) return;   // 这一拍读不出（比如圆环内圆被拖得比外圆大）：不报，等用户拖回来
+    if (m_roiLastSeen.isEmpty()) {
+        m_roiLastSeen = roi;   // 编辑刚开始的第一拍：记下起点，不算变化
+        return;
+    }
+    if (roi != m_roiLastSeen) {
+        // 手柄动了：记下、数值框跟着刷（还没停住，先不写参数）
+        m_roiLastSeen = roi;
+        m_bRoiUnsettled = true;
+        m_nRoiStableTicks = 0;
+        emit roiLiveChanged(roi, false);
+        if (!bForceSettle) return;
+    }
+    if (!m_bRoiUnsettled) return;   // 没有待报的变化
+    // 连续两拍没再动（约 300 ms），或刚松开鼠标：报「停住」，宿主写进参数
+    if (bForceSettle || ++m_nRoiStableTicks >= 2) {
+        m_bRoiUnsettled = false;
+        m_nRoiStableTicks = 0;
+        emit roiLiveChanged(roi, true);
+    }
+}
+
+bool HalconView::setCurrentRoi(const QVariantMap& roi) {
+    // 只改正在编辑的那个框；画笔 / 多边形 / 全图填充没有「几个数」可写（数值框也不给它们出）
+    if (!m_bRoiEditing || !m_pDrawing || m_bFreehand) return false;
+    if (m_strRoiShape == QStringLiteral("polygon") || m_strRoiShape == QStringLiteral("freehand")) return false;
+    QVector<double> vecParams;
+    QString strErr;
+    if (!roiToDrawingParams(m_strRoiShape, roi, &vecParams, &strErr)) return false;   // 缺键：不动手柄
+    try {
+        HalconCpp::HTuple htNames, htVals;   // HALCON 自己的参数名（与 readDrawingRoi 同一张表）与对应的值
+        if (m_strRoiShape == QStringLiteral("rect1") && vecParams.size() == 4) {
+            htNames.Append(HalconCpp::HTuple("row1")).Append(HalconCpp::HTuple("column1"))
+                   .Append(HalconCpp::HTuple("row2")).Append(HalconCpp::HTuple("column2"));
+        } else if (m_strRoiShape == QStringLiteral("rect2") && vecParams.size() == 5) {
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                   .Append(HalconCpp::HTuple("length1")).Append(HalconCpp::HTuple("length2"));
+        } else if (m_strRoiShape == QStringLiteral("circle") && vecParams.size() == 3) {
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+        } else if (m_strRoiShape == QStringLiteral("ellipse") && vecParams.size() == 5) {
+            htNames.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("phi"))
+                   .Append(HalconCpp::HTuple("radius1")).Append(HalconCpp::HTuple("radius2"));
+        } else if (m_strRoiShape == QStringLiteral("annulus") && vecParams.size() == 4 && m_pDrawing2) {
+            // 环是两个同心圆对象：外圆 row/column/radius = rOut，内圆同心、radius = rIn
+            HalconCpp::HTuple htOuter, htInner, htNamesCircle;
+            htNamesCircle.Append(HalconCpp::HTuple("row")).Append(HalconCpp::HTuple("column")).Append(HalconCpp::HTuple("radius"));
+            htOuter.Append(HalconCpp::HTuple(vecParams[0])).Append(HalconCpp::HTuple(vecParams[1])).Append(HalconCpp::HTuple(vecParams[3]));
+            htInner.Append(HalconCpp::HTuple(vecParams[0])).Append(HalconCpp::HTuple(vecParams[1])).Append(HalconCpp::HTuple(vecParams[2]));
+            m_pDrawing->SetDrawingObjectParams(htNamesCircle, htOuter);
+            m_pDrawing2->SetDrawingObjectParams(htNamesCircle, htInner);
+        } else {
+            return false;   // 形状与参数个数对不上：不动
+        }
+        if (htNames.Length() > 0) {
+            for (const double dVal : vecParams) htVals.Append(HalconCpp::HTuple(dVal));
+            m_pDrawing->SetDrawingObjectParams(htNames, htVals);   // HALCON 自己会重画手柄
+        }
+    } catch (HalconCpp::HException& e) {
+        QZ_LOGW("HalconView", QStringLiteral("setCurrentRoi 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        return false;
+    }
+    // 这是宿主（数值框）改的，不是用户拖的：把「上一拍」对齐到新框，下一拍读到它不算一次变化、不再回报一遍
+    QVariantMap roiNow;
+    if (readDrawingRoi(&roiNow, false)) m_roiLastSeen = roiNow;
+    m_bRoiUnsettled = false;
+    m_nRoiStableTicks = 0;
+    return true;
+}
+
+void HalconView::zoomStep(bool bIn) {
+    // 与滚轮同一套档位，只是锚点换成视野中心（按钮没有「光标指着哪」可言）
+    if (!m_pWindow || !(m_pFrame || m_bStatic)) return;   // 没东西可看：没有缩放的基准
+    const QSize szDev = deviceExtent();
+    if (szDev.width() <= 0 || szDev.height() <= 0) return;
+    const double dNewZoom = stepZoom(zoomOf(m_part, szDev.width()), bIn);
+    const double dCenterRow = (m_part.dRow1 + m_part.dRow2) / 2.0;   // 视野中心不动
+    const double dCenterCol = (m_part.dCol1 + m_part.dCol2) / 2.0;
+    m_part = rectAtZoom(dNewZoom, dCenterRow, dCenterCol, szDev.width(), szDev.height());
+    m_part = panRect(m_part, 0.0, 0.0, m_nImgW, m_nImgH);   // 同滚轮：借「图像至少一半还在视野里」的夹持
+    m_bPartValid = true;
+    redraw();
+}
+
+double HalconView::currentZoom() const {
+    const QSize szDev = deviceExtent();
+    return zoomOf(m_part, szDev.width());   // 屏幕像素 / 图像像素（按物理像素算，与档位同一口径）
+}
+
+void HalconView::reportZoomIfChanged() {
+    if (m_nImgW <= 0 || m_nImgH <= 0) return;   // 还没图：倍率没有意义
+    const double dZoom = currentZoom();
+    if (std::abs(dZoom - m_dLastZoom) < 1e-9) return;   // 没变不报（redraw 每帧都来，不能每帧都发）
+    m_dLastZoom = dZoom;
+    emit zoomChanged(dZoom);
 }
 
 void HalconView::paintEvent(QPaintEvent* pEvent) {
@@ -617,10 +778,12 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
                 // 它会走 SetPart 分支，不会重新触发 fitToWindow()
                 // 20260908 ZJH 用户实测：拖预览分割条后图像被拉伸成椭圆。set_part 不保宽高比，旧矩形原样喂给新尺寸的窗口就会变形；
                 // 用 resizeRect 保住缩放级别与中心、按新控件宽高比重算（旧尺寸取事件里的 oldSize，逻辑像素与新尺寸同基准）
-                m_part = resizeRect(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height());
                 // 20260921 ZJH resizeRect 保住倍率、只换视野范围，所以这里**不重新吸附倍率**，
                 // 只把范围起点重新贴回 1/倍率 的格子——否则窗口每动一下，像素块边界就偏离整数屏幕像素一点点
-                { const QSize szDevNew = deviceExtent(); m_part = snapRect(m_part, szDevNew.width(), szDevNew.height()); }
+                // 20260930 ZJH 订正上一句：原写法 resizeRect(逻辑像素) → snapRect(物理像素) 其实**会**重新定档，而且两边口径差一点点，
+                // 宽度一变窄就掉一档、变宽回不去——用户 09-30 实测「一直运行图像会变小」（1/9 → 1/18）。
+                // 改走 resizeSnapped：倍率按旧物理宽读回、同档位同中心按新物理尺寸重建（推导与用例见 ViewGeometry.cpp / TestViewGeometry.cpp）
+                m_part = resizeSnapped(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height(), devicePixelRatioF());
                 redraw();
             } else if (m_nImgW > 0 && m_nImgH > 0) {
                 // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
@@ -707,6 +870,17 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
         pEvent->accept();
         return;
     }
+    // 20260930 ZJH 方案 G 拖拽画框：按下点就是框的一角（圆是圆心）。同画笔一样**不能**让下面的平移接手
+    if (m_bRoiDrawing && pEvent->button() == Qt::LeftButton) {
+        QPointF pt;
+        if (freehandPointAt(pEvent->position().toPoint(), &pt)) {   // 图内（越界钳到图边）才开始
+            m_ptDraw0 = pt;
+            m_ptDraw1 = pt;
+            m_bDrawDragging = true;
+        }
+        pEvent->accept();
+        return;
+    }
     // 20260904 ZJH ROI 编辑中：交互全部交给 HALCON 的 drawing object（它自己响应鼠标改手柄），本控件不能抢
     // 事件，否则用户拖不动 ROI 手柄
     if (!m_bRoiEditing && pEvent->button() == Qt::LeftButton) {
@@ -723,6 +897,18 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     // 20260925 ZJH B1：读数排在最前——下面画笔、平移两支都会提前 return，放后面就只有"什么都没在做"时才有读数
     emitCursorReadout(pEvent->position().toPoint(), true);
+    // 20260930 ZJH 方案 G 拖拽画框：按住拖的时候跟着画预览框；没按住时什么都不做（也不平移——左键此刻归画框）
+    if (m_bRoiDrawing) {
+        if (m_bDrawDragging && (pEvent->buttons() & Qt::LeftButton)) {
+            QPointF pt;
+            if (freehandPointAt(pEvent->position().toPoint(), &pt)) {
+                m_ptDraw1 = pt;
+                redraw();   // 预览框在 redraw 末尾画（见那里）
+            }
+        }
+        pEvent->accept();
+        return;
+    }
     // 20260921 ZJH 自由路径：持续收点。**按最小间距抽稀**——鼠标事件在高 DPI 上一拖就是几百个点，
     // 原样塞进 GenRegionPolygonFilled 既慢又没有额外精度（相邻两点不足 2 px 时形状上看不出差别）；
     // 这与 10斑点 里轮廓抽稀是同一条理由
@@ -886,6 +1072,25 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         pEvent->accept();
         return;
     }
+    // 20260930 ZJH 方案 G 拖拽画框：松手 = 框画成了。拖不出 2 像素（手滑点了一下）不算，留在画框态等下一次拖
+    if (m_bRoiDrawing && m_bDrawDragging && pEvent->button() == Qt::LeftButton) {
+        m_bDrawDragging = false;
+        const QVariantMap roi = roiFromDrag(m_strDrawShape, m_ptDraw0.x(), m_ptDraw0.y(), m_ptDraw1.x(), m_ptDraw1.y());
+        if (roi.isEmpty()) {
+            redraw();   // 擦掉那一点点预览
+            pEvent->accept();
+            return;
+        }
+        m_bRoiDrawing = false;   // 画成了：退出画框态（宿主接着挂手柄让用户微调）
+        unsetCursor();
+        redraw();
+        emit roiDrawn(roi);
+        pEvent->accept();
+        return;
+    }
+    // 20260930 ZJH 方案 G 松手就生效：编辑中松开鼠标（多半刚拖完手柄）——稍等 HALCON 把手柄的新位置落定，按「停住」读一次。
+    // 收不到这条事件也没关系：定时读的那一路停住两拍同样会报，这里只是让它更快
+    if (m_bRoiEditing && m_bRoiLive) QTimer::singleShot(60, this, [this] { pollRoiLive(true); });
     if (m_bDragging) {
         m_bDragging = false;
         const QPoint ptNow = pEvent->position().toPoint();
@@ -1117,7 +1322,35 @@ void HalconView::redraw() {
                 QZ_LOGW("HalconView", QStringLiteral("画笔预览失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
             }
         }
+        // 20260930 ZJH 方案 G 拖拽画框的预览：按住拖的时候就看得见框多大、在哪（与松手后的框是同一个换算 roiFromDrag）
+        if (m_bRoiDrawing && m_bDrawDragging) {
+            try {
+                const QVariantMap roi = roiFromDrag(m_strDrawShape, m_ptDraw0.x(), m_ptDraw0.y(), m_ptDraw1.x(), m_ptDraw1.y());
+                if (!roi.isEmpty()) {
+                    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
+                    m_pWindow->SetDraw("margin");
+                    m_pWindow->SetColor("cyan");   // 青色：与叠加的判定色（绿 / 红）分开，一眼认出这是正在画的框
+                    if (m_strDrawShape == QStringLiteral("rect1")) {
+                        m_pWindow->DispRectangle1(v("r1"), v("c1"), v("r2"), v("c2"));
+                    } else if (m_strDrawShape == QStringLiteral("rect2")) {
+                        m_pWindow->DispRectangle2(v("row"), v("col"), v("phi"), v("len1"), v("len2"));
+                    } else if (m_strDrawShape == QStringLiteral("circle")) {
+                        m_pWindow->DispCircle(v("row"), v("col"), v("radius"));
+                    } else if (m_strDrawShape == QStringLiteral("ellipse")) {
+                        // DispEllipse 的标量重载圆心是 Hlong（会把小数截掉），包成 HTuple 走 double 那条
+                        m_pWindow->DispEllipse(HalconCpp::HTuple(v("row")), HalconCpp::HTuple(v("col")), HalconCpp::HTuple(v("phi")),
+                                               HalconCpp::HTuple(v("ra")), HalconCpp::HTuple(v("rb")));
+                    } else if (m_strDrawShape == QStringLiteral("annulus")) {
+                        m_pWindow->DispCircle(v("row"), v("col"), v("rOut"));
+                        m_pWindow->DispCircle(v("row"), v("col"), v("rIn"));
+                    }
+                }
+            } catch (HalconCpp::HException& e) {
+                QZ_LOGW("HalconView", QStringLiteral("画框预览失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            }
+        }
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
+        reportZoomIfChanged();      // 20260930 ZJH 方案 G：适配 / 滚轮 / 按钮 / 改尺寸之后都会走到这里，倍率变了才报（缩放按钮旁的百分比）
     } catch (HalconCpp::HException& e) {
         // 20260904 ZJH 画一帧失败不该弹窗、不该崩——工位还在跑，下一帧很快又来；这里只记一条 Warn，
         // 频繁失败靠日志本身的出现频率体现，不用额外做节流

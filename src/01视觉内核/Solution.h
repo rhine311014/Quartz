@@ -98,4 +98,9 @@ private:
     bool           m_bDirty = false;
 };
 
+// 20260930 ZJH 审计栏里的参数值文本（Solution::setParam 用）。QVariant::toString 对 QVariantMap / QVariantList
+// （ROI、多边形顶点表……）返回**空串**——「在图上框」一次改动在审计里前后两栏都是空的，事后查不出框挪到了哪。
+// 复合值转成紧凑 JSON（键序固定、可比对）；标量照旧 toString
+QString auditValueText(const QVariant& value);
+
 }

@@ -15,6 +15,8 @@ class QTimer;
 
 namespace quartz::ui {
 
+class ElidedChip;   // 20260930 ZJH 提示区改用会让路的 chip（见 m_pHint）
+
 class EditorToolBar : public QWidget {
     Q_OBJECT
 public:
@@ -118,7 +120,7 @@ private:
     QPushButton* m_pBtnApply     = nullptr;
     QPushButton* m_pBtnSave      = nullptr;
     QPushButton* m_pBtnTheme     = nullptr;
-    QLabel*      m_pHint         = nullptr;
+    ElidedChip*  m_pHint         = nullptr;   // 20260930 ZJH 提示区：住在工位下拉与按钮之间吃伸缩空间，长句省略，不撑宽工具条
     QTimer*      m_pHintTimer    = nullptr;   // 提示区 5 秒自清（单次触发）
     bool         m_bHintError    = false;
     bool         m_bHintSticky   = false;   // 20260926 ZJH R16：当前提示是 sticky 版写的（见 hintSticky）

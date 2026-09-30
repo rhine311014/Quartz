@@ -130,3 +130,21 @@ TEST_CASE("Solution: 空方案往返；文件缺失与 JSON 损坏报错；工�
     CHECK_FALSE(dup.fromJson(QJsonDocument::fromJson(R"({"stations":[{"name":"x","flow":{}},{"name":"x","flow":{}}]})").object(), &strErr));
     CHECK(strErr.contains("重复"));
 }
+
+// 20260930 ZJH 审计栏的值文本：ROI（QVariantMap）原先经 QVariant::toString 记成空串，「在图上框」一次改动前后两栏都是空的。
+// 复合值要记成能看懂、能比对的 JSON；标量照旧
+TEST_CASE("审计值文本 09-30: ROI 这类复合值记成紧凑 JSON，标量照旧") {
+    QVariantMap roi;   // 一个与图像轴平行的矩形 ROI（rect1 的四个键）
+    roi.insert(QStringLiteral("r1"), 10.0);
+    roi.insert(QStringLiteral("c1"), 20.0);
+    roi.insert(QStringLiteral("r2"), 110.0);
+    roi.insert(QStringLiteral("c2"), 220.0);
+    const QString strRoi = auditValueText(QVariant(roi));
+    CHECK_FALSE(strRoi.isEmpty());                                                          // 原先的缺口：空串
+    CHECK(strRoi == QStringLiteral(R"({"c1":20,"c2":220,"r1":10,"r2":110})"));             // 键序固定，改前改后能逐字比对
+    const QVariantList lstRows = {1.0, 2.5, 3.0};                                           // 多边形顶点表这类列表
+    CHECK(auditValueText(QVariant(lstRows)) == QStringLiteral("[1,2.5,3]"));
+    CHECK(auditValueText(QVariant(0.7)) == QStringLiteral("0.7"));                          // 标量不变
+    CHECK(auditValueText(QVariant(QStringLiteral("rect1"))) == QStringLiteral("rect1"));
+    CHECK(auditValueText(QVariant()).isEmpty());                                            // 没有值：空串（同原行为）
+}
