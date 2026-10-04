@@ -6619,10 +6619,6 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Read Camera</translation>
         </message>
         <message>
-            <source>应用</source>
-            <translation>Apply</translation>
-        </message>
-        <message>
             <source>模拟（缺省）</source>
             <translation>Simulated (default)</translation>
         </message>
@@ -6671,24 +6667,44 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>%1: %2</translation>
         </message>
         <message>
+            <source>%1 没写进相机：%2</source>
+            <translation>%1 was not written to the camera: %2</translation>
+        </message>
+        <message>
+            <source>%1 没写进方案：%2</source>
+            <translation>%1 was not written into the solution: %2</translation>
+        </message>
+        <message>
+            <source>%1 = %2 已写进方案，停手后重装相机生效</source>
+            <translation>%1 = %2 written into the solution; it takes effect when the camera is rebuilt after you stop editing</translation>
+        </message>
+        <message>
+            <source>%1 = %2 已写进方案，下次打开相机生效</source>
+            <translation>%1 = %2 written into the solution; it takes effect the next time the camera is opened</translation>
+        </message>
+        <message>
+            <source>%1 = %2 已生效</source>
+            <translation>%1 = %2 is in effect</translation>
+        </message>
+        <message>
+            <source>结构参数（%1）已写进方案，重装失败，下次重装（重启、换型）时生效</source>
+            <translation>Structural parameters (%1) were written into the solution, but the rebuild failed; they take effect at the next rebuild (restart or recipe switch)</translation>
+        </message>
+        <message>
+            <source>已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页再改一格）时生效</source>
+            <translation>Added to the solution and bound to %2 (named %1), but the rebuild failed: it takes effect at the next rebuild (restart, recipe switch, or another change on the "Stations" page)</translation>
+        </message>
+        <message>
+            <source>每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。改了停手片刻就自动生效：先检查能不能装配，过了才写进方案并重装工位。IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。</source>
+            <translation>Which camera each station uses and how it is triggered. When several stations share one camera their triggers must match (the camera has only one trigger setting). Changes take effect shortly after you stop editing: the assembly is checked first, and only then written to the recipe and the stations rebuilt. IO trigger: choose the IO device, input line and edge; result output: each record pulses the OK / NG line (not wired = no pulse).</translation>
+        </message>
+        <message>
             <source>没有改动</source>
             <translation>No changes</translation>
         </message>
         <message>
-            <source>已应用 %1 项（写进方案，关窗 / 换型时存盘）</source>
-            <translation>Applied %1 items (written to the recipe; saved on window close / changeover)</translation>
-        </message>
-        <message>
-            <source>没写进去：%1</source>
-            <translation>Not written: %1</translation>
-        </message>
-        <message>
             <source>改了结构参数（%1），已重装生效</source>
             <translation>Structural parameters changed (%1); rebuilt and in effect</translation>
-        </message>
-        <message>
-            <source>结构参数（%1）已写进方案，重装失败，下次重装（重启、换型或再点应用）时生效</source>
-            <translation>Structural parameters (%1) were written into the solution, but the rebuild failed; they take effect at the next rebuild (restart, recipe switch, or Apply again)</translation>
         </message>
         <message>
             <source>%1（现在没有相机）</source>
@@ -6739,16 +6755,8 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Added to the solution and bound to %2 (named %1), rebuilt: you can preview and change parameters now</translation>
         </message>
         <message>
-            <source>已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页点应用）时生效</source>
-            <translation>Added to the solution and bound to %2 (named %1), but the rebuild failed: it takes effect at the next rebuild (restart, recipe switch, or Apply on the "Stations" page)</translation>
-        </message>
-        <message>
             <source>已应用 %1 项并重装生效</source>
             <translation>Applied %1 item(s); rebuilt and in effect</translation>
-        </message>
-        <message>
-            <source>已应用 %1 项（写进方案），重装失败；下次重装（重启、换型或再点应用）时生效</source>
-            <translation>Applied %1 item(s) (written into the solution), but the rebuild failed; they take effect at the next rebuild (restart, recipe switch, or Apply again)</translation>
         </message>
         <message>
             <source>重装失败</source>
@@ -6757,6 +6765,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>从相机重读当前值（改了的值会马上写进去，不用点应用）</source>
+            <translation>Re-read the current values from the camera (changed values are written right away; there is no Apply)</translation>
         </message>
         <message>
             <source>先在「发现的相机」里选一台还没在方案里的</source>
@@ -6793,10 +6805,6 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>预览已结束（方案重装配或停机了）</source>
             <translation>Preview ended (the recipe was reassembled or the line stopped)</translation>
-        </message>
-        <message>
-            <source>每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。应用前先检查能不能装配，过了才写进方案；要重建工位才生效。IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。</source>
-            <translation>Which camera each station uses and how it is triggered. When several stations share one camera their triggers must match (the camera has only one trigger setting). Before applying, the assembly is checked first and only then written to the recipe; stations must be rebuilt for it to take effect. IO trigger: choose the IO device, input line and edge; result output: each record pulses the OK / NG line (not wired = no pulse).</translation>
         </message>
         <message>
             <source>触发</source>
@@ -6863,6 +6871,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>(no output)</translation>
         </message>
         <message>
+            <source>停手片刻就应用并重装…</source>
+            <translation>Applying and rebuilding shortly after you stop editing…</translation>
+        </message>
+        <message>
             <source>从机工位：本机不装配，只读</source>
             <translation>Slave station: not assembled on this machine; read-only</translation>
         </message>
@@ -6881,6 +6893,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>没应用（方案没动）：%1</source>
             <translation>Not applied (recipe unchanged): %1</translation>
+        </message>
+        <message>
+            <source>已应用 %1 项（写进方案），重装失败；下次重装（重启、换型或再改一格）时生效</source>
+            <translation>Applied %1 item(s) (written into the solution), but the rebuild failed; they take effect at the next rebuild (restart, recipe switch, or another change)</translation>
         </message>
         <message>
             <source>方案里的 IO 设备</source>

@@ -27,6 +27,9 @@ TEST_CASE("两套令牌完整且互不相同") {
         CHECK(t->colorOk.isValid()); CHECK(t->colorNg.isValid()); CHECK(t->colorMissing.isValid()); CHECK(t->colorSelected.isValid());
         CHECK(t->colorNodeAcquire.isValid()); CHECK(t->colorNodeLocate.isValid()); CHECK(t->colorNodeMeasure.isValid());
         CHECK(t->colorNodeCode.isValid()); CHECK(t->colorNodeJudge.isValid()); CHECK(t->colorNodeOther.isValid());
+        // 20261004 ZJH 图像区底色 / 图边描边 / 端口描边 / 画布两令牌也要有值（图边描边深色主题是透明，透明也算有值）
+        CHECK(t->colorImageBg.isValid()); CHECK(t->colorImageEdge.isValid()); CHECK(t->colorPortStroke.isValid());
+        CHECK(t->colorCanvasBg.isValid()); CHECK(t->colorCanvasLine.isValid());
         CHECK(t->nVerdictFontPt >= 72);   // 架构 §10：判定块字号下限
     }
     CHECK(d.colorBg != l.colorBg);

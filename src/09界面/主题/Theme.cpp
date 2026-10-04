@@ -48,6 +48,12 @@ ThemeTokens darkTokens() {
     t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#0B0D12"));
+    // 20261004 ZJH 画布：深色主题取原值（原来借图像区底色 + colorBorder 画网点），视觉不变
+    t.colorCanvasBg = QColor(QStringLiteral("#0B0D12"));
+    t.colorCanvasLine = QColor(QStringLiteral("#2A3140"));
+    // 20261004 ZJH 图边描边：深色主题不画（全透明），深底与图像天然分得开；端口描边取原来借的图像区底色，视觉不变
+    t.colorImageEdge = QColor(0, 0, 0, 0);
+    t.colorPortStroke = QColor(QStringLiteral("#0B0D12"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
@@ -81,7 +87,17 @@ ThemeTokens lightTokens() {
     t.colorNodeCode = QColor(QStringLiteral("#3B7A57"));
     t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
-    t.colorImageBg = QColor(QStringLiteral("#2A2F3A"));
+    // 20261004 ZJH 用户 10-04「要变浅」：原 #2A2F3A 深灰 → 浅灰。取值实算（WCAG）：对白面板 1.33、对页面底色 1.23
+    // （空视图不至于看成一片空白）；叠加 OK 4.07、NG 4.19、强调色 3.05（HALCON 写字没有底衬）。
+    // 两头都卡着：再深强调色掉到 3 以下（#D8DEE4 实算 2.996），再浅与白面板 / 页面底色分不开（低于用例门槛 1.3 / 1.2）
+    t.colorImageBg = QColor(QStringLiteral("#DAE0E6"));
+    // 20261004 ZJH 画布：浅灰底 + 灰网点 / 卡片描边。实算描边对画布 1.56、对白卡片 1.78；连线蓝对画布 3.59
+    t.colorCanvasBg = QColor(QStringLiteral("#EDF0F4"));
+    t.colorCanvasLine = QColor(QStringLiteral("#BAC3CF"));
+    // 20261004 ZJH 图边描边（浅色主题才画）：对留白带 2.31、对白图 3.07——白底 / 背光图也看得出图到哪为止。
+    // 端口描边取原来借的图像区底色 #2A2F3A，画布上的端口视觉不变
+    t.colorImageEdge = QColor(QStringLiteral("#8A94A3"));
+    t.colorPortStroke = QColor(QStringLiteral("#2A2F3A"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对白底：OK 5.42、NG 5.58、警示 5.54（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#137A3B"));

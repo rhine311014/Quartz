@@ -1599,7 +1599,9 @@ bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
 
 void FlowCanvas::drawBackground(QPainter* pPainter, const QRectF& rcExposed) {
     const ThemeTokens& t = Theme::instance().tokens();
-    pPainter->fillRect(rcExposed, t.colorImageBg);   // 画布底与图像视图同色：编辑区与运行区在视觉上是同一种"工作面"
+    // 20261004 ZJH 用户 10-04「主题是白色的时候画布也要变成白色」：原来借 colorImageBg（图像区按设计永远是暗的），
+    // 浅色主题下画布也跟着黑。改用画布自己的令牌：深色主题取原值，浅色主题浅灰底
+    pPainter->fillRect(rcExposed, t.colorCanvasBg);
 
     const double dScale = transform().m11();
     // 20260907 ZJH 缩得太小时网点会密到糊成一片噪声（16px 的间距在 0.3× 下只剩不到 5 个屏幕像素），
@@ -1608,7 +1610,7 @@ void FlowCanvas::drawBackground(QPainter* pPainter, const QRectF& rcExposed) {
 
     pPainter->save();
     pPainter->setRenderHint(QPainter::Antialiasing, false);   // 1px 网点开抗锯齿只会糊成一团灰，反而看不清
-    QPen penDot(t.colorBorder);
+    QPen penDot(t.colorCanvasLine);   // 20261004 ZJH 网点跟画布令牌（深色主题与原来的 colorBorder 同值）
     penDot.setWidth(0);   // 宽度 0 在 Qt 里是 cosmetic pen：永远 1 个物理像素，不随缩放变粗
     pPainter->setPen(penDot);
     // 20260907 ZJH 起点向下取整到网格线上，保证网点位置只跟场景坐标有关——否则平移时整片网点会跟着抖

@@ -1,6 +1,10 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-04 21:43
+> 保存时间: 2026-10-05 00:02
+> 触发原因（最新）: 用户 10-04 23:01「要变浅，改完后推送、开 PR 并合并」→ 浅色主题图像区变浅做完，与上一提交（相机页即时生效 / 浅色画布 / 工位页自动应用）一起随 PR 合进 main，本交接随 PR 一起合入。
+> 另：用户 23:40 新题「读取 BetterVision，把对位、拾取等工艺拆出来用我们的流程实现」——调研工作流在跑，方案出来先给用户确认（第 00000000000 节第 5 小节）。
+> 触发原因（最新）: 里程碑——用户 22:2x「相机界面改了不实时生效，主题是白色的时候画布也要变成白色」，方案「先做A然后做B」，**相机参数改了就生效 + 浅色画布 + 工位页自动应用**做完，在本地分支 `ui-device-live`（从 origin/main `c7cf26b`），推送 / 开 PR 待问（第 00000000000 节）。
+> 上一版（21:43）是 PR #17（相机加入即绑定）合进 main 时写的，见第 0000000000 节。
 > 触发原因（最新）: 用户 21:41「推送、开 PR 并合并」→ `ui-camera-bind`（`5cb56a8`）随 PR 合进 main，本交接随 PR 一起合入。
 > 触发原因（最新）: 里程碑——用户 20:14「相机加入方案显示未装配」，方案 A 确认，**加入即绑定工位**做完，在本地分支 `ui-camera-bind`（从 origin/main `87fb091`），推送 / 开 PR 待问（第 0000000000 节）。
 > 上一版（20:01）是 PR #16（删除应用到运行）合进 main 时写的，见第 000000000 节。
@@ -26,6 +30,35 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000. 当前任务：设备窗口改了就生效 + 浅色画布（用户 10-04「相机界面改了不实时生效，主题是白色的时候画布也要变成白色」）——**做完，随 PR 合进 main（含浅色图像区）**
+
+### 1. 任务与授权
+- 用户截图：相机页增益新值 5、相机当前 2.01（要点「应用」才写）；浅色主题下节点画布仍是深色。方案 A（相机页即时生效 + 画布跟主题）+ B（工位页也自动应用），用户「先做A然后做B」。
+
+### 2. 已完成（本地提交，未推送）
+- [x] `DeviceFeatureModel::planFeatureEdit`：没变 / 即时 / 只写方案（相机没开）/ 结构 / 非法，纯逻辑 + 用例。
+- [x] 相机页删「应用」：即时参数停手 0.3 s 或回车写相机并回读；结构参数停手 1.5 s 合并重装、恢复预览；非法退回标红；关窗 / 换相机先落盘；「读取相机」保留。
+- [x] 工位页删「应用」：任一格改动停手 1.5 s → 校验 → 写方案 → 重装。
+- [x] 画布令牌 `colorCanvasBg / colorCanvasLine`（深 #0B0D12 / #2A3140，浅 #EDF0F4 / #BAC3CF），卡片 1 px 描边；对比度用例。
+- [x] 夹具 `QUARTZ_DEV_SETCELL=<行首文字>|<值>[@ms]`（表格行第一个数值框 setValue + editingFinished）。
+- [x] 全量 1770 通过、0 警告；实机三项都截图验证（海康 DA4634385 已能打开——现场网络已通，上节「0x80000206」那条不再挡）。
+
+### 3. 未完成 / 要用户知道
+- [x] 浅色主题图像区变浅（用户 23:01「要变浅」）：`colorImageBg` 浅色 #DAE0E6；`colorImageEdge` 图边描边、`colorPortStroke` 端口描边；HalconView 切主题实时换底色（set_window_param）、图边 XLD、编辑区域按图裁、预览黑衬边；GL 图边按像素角约定、底衬 alpha 230。评审 5 条全修。
+- [x] 用户 23:01 已授权「改完后推送、开 PR 并合并」→ 两个提交一起推 `ui-device-live`、开 PR、合进 main。合并后用户 pull，我重编主仓库 Debug（备份 + 核 default.json 哈希）。
+- [ ] 已知遗留（不在本次范围）：PhotometricTool.cpp:89-101 只判 IsInitialized，「没要的输出」是 0 对象图却照样写进结果表（评审发现，另开）。
+
+### 4. 关键文件
+- `src/09界面/设备页/DeviceFeatureModel.cpp`（planFeatureEdit）
+- `src/09界面/设备页/DeviceWindow.cpp`（onFeatureEdited / flushFeatureEdits / flushStructural / m_pStationTimer）
+- `src/09界面/主题/Theme.cpp`、`src/09界面/编辑器/FlowCanvas.cpp`、`src/09界面/编辑器/NodeItem.cpp`
+- `src/09界面/运行画面/HalconView.cpp`（applyThemeBackground / redraw 图边与衬边）、`src/09界面/运行画面/ViewGeometry.cpp`（overlayLabelBacking）、`src/09界面/图像视图/GlImageView.cpp`
+
+### 5. 新题：BetterVision 工艺拆解（用户 10-04 23:40）
+- 原话：「读取 E:\DevelopmentTools\参考软件\BetterVision 将其中的对位，拾取，等工艺拆分出来用我们的项目流程来实现」。
+- BetterVision 是第三方 MFC 视觉对位系统（VisionASM10 约 19 MB 源码：XYD/UVW 等平台对位、拾取、点胶、折弯检测、焊接、标定、PLC 命令协议）。
+- 进度：只读调研工作流（5 路读 BetterVision + 2 路读 Quartz + 汇总）在跑；产出工艺清单 / 共性模块 / Quartz 现状对照 / 落地方案候选 / 分期 / 待用户决定的问题。**方案给用户确认前不写代码。**
 
 ## 0000000000. 当前任务：相机加入方案即绑定工位（用户 10-04 20:14「相机加入方案显示未装配」）——**做完，已随 PR 合进 main**
 

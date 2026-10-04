@@ -84,6 +84,7 @@ QWidget* makeFeatureEditor(const DeviceFeatureRow& row, QWidget* pParent) {
         pSpin->setRange(static_cast<int>(dMin), static_cast<int>(dMax));
         if (fi.dInc >= 1.0) pSpin->setSingleStep(static_cast<int>(fi.dInc));
         pSpin->setValue(static_cast<int>(fi.strValue.toLongLong()));
+        pSpin->setKeyboardTracking(false);   // 20261004 ZJH 改了就生效：手打的数回车 / 离开才算，敲一位写一次相机没有意义（箭头、滚轮照样实时）
         return pSpin;
     }
     if (fi.strType == QStringLiteral("float")) {
@@ -91,6 +92,7 @@ QWidget* makeFeatureEditor(const DeviceFeatureRow& row, QWidget* pParent) {
         pDSpin->setDecimals(3);
         pDSpin->setRange(fi.bHasRange ? fi.dMin : -1e12, fi.bHasRange ? fi.dMax : 1e12);
         pDSpin->setValue(fi.strValue.toDouble());
+        pDSpin->setKeyboardTracking(false);   // 20261004 ZJH 同上
         return pDSpin;
     }
     return new QLineEdit(fi.strValue, pParent);   // 文本等其余类型
@@ -177,6 +179,20 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     m_pIoTimer = new QTimer(this);
     m_pIoTimer->setInterval(300);
     connect(m_pIoTimer, &QTimer::timeout, this, &DeviceWindow::pollIo);
+    // 20261004 ZJH 改了就生效（用户 10-04「相机界面改了不实时生效」）的三个单发计时器：
+    // 即时参数 0.3 s 防抖；结构参数停手 1.5 s 一次重装；工位表停手 1.5 s 自动应用并重装
+    m_pFeatTimer = new QTimer(this);
+    m_pFeatTimer->setSingleShot(true);
+    m_pFeatTimer->setInterval(300);
+    connect(m_pFeatTimer, &QTimer::timeout, this, &DeviceWindow::flushFeatureEdits);
+    m_pStructTimer = new QTimer(this);
+    m_pStructTimer->setSingleShot(true);
+    m_pStructTimer->setInterval(1500);
+    connect(m_pStructTimer, &QTimer::timeout, this, &DeviceWindow::flushStructural);
+    m_pStationTimer = new QTimer(this);
+    m_pStationTimer->setSingleShot(true);
+    m_pStationTimer->setInterval(1500);
+    connect(m_pStationTimer, &QTimer::timeout, this, &DeviceWindow::onApplyStations);
     connect(m_pTabs, &QTabWidget::currentChanged, this, [this] {
         if (m_pTabs->currentWidget() == m_pIoPage) { onIoSelected(); m_pIoTimer->start(); }
         else m_pIoTimer->stop();
@@ -206,6 +222,10 @@ void DeviceWindow::refresh() {
 }
 
 void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
+    // 20261004 ZJH 改了就生效：防抖 / 攒着的改动关窗前当场写掉（改完马上关窗，不能因为还没停够 0.3 / 1.5 s 就丢了）
+    flushFeatureEdits();
+    flushStructural();
+    if (m_pStationTimer && m_pStationTimer->isActive()) { m_pStationTimer->stop(); onApplyStations(); }
     stopPreviewIfAny();   // 20260929 ZJH 别把相机丢在预览里：那台相机的检测会一直停着
     m_pIoTimer->stop();   // 20260929 ZJH M9 C6d：关窗不再回读 IO
     QWidget::closeEvent(pEvent);
@@ -260,17 +280,19 @@ QWidget* DeviceWindow::buildCameraPage() {
     pRightLay->addWidget(m_pFeatTable, 1);
     auto* pFeatBtns = new QHBoxLayout();
     auto* pBtnRead = new QPushButton(tr("读取相机"), pRight);
-    auto* pBtnApply = new QPushButton(tr("应用"), pRight);
-    setButtonTone(pBtnApply, ButtonTone::Primary);
+    pBtnRead->setToolTip(tr("从相机重读当前值（改了的值会马上写进去，不用点应用）"));
     pFeatBtns->addWidget(pBtnRead);
     pFeatBtns->addStretch(1);
-    pFeatBtns->addWidget(pBtnApply);
+    // 20261004 ZJH 「应用」按钮删了（用户 10-04「相机界面改了不实时生效」）：改一格写一格——即时参数直接写进相机，
+    // 结构参数停手 1.5 s 一次重装。见 onFeatureEdited / flushFeatureEdits / flushStructural
     pRightLay->addLayout(pFeatBtns);
     m_pLblFeat = new QLabel(pRight);
     m_pLblFeat->setWordWrap(true);
     pRightLay->addWidget(m_pLblFeat);
-    connect(pBtnRead, &QPushButton::clicked, this, [this] { rebuildFeatureTable(); });
-    connect(pBtnApply, &QPushButton::clicked, this, [this] { onApplyFeatures(); });
+    connect(pBtnRead, &QPushButton::clicked, this, [this] {
+        flushFeatureEdits();      // 排着的先写掉，再重读（否则重读把刚改的格冲回旧值）
+        rebuildFeatureTable();
+    });
     pSplit->setStretchFactor(0, 2);
     pSplit->setStretchFactor(1, 5);
     pSplit->setStretchFactor(2, 4);
@@ -340,12 +362,17 @@ void DeviceWindow::refreshFoundList() {
 }
 
 void DeviceWindow::onCameraSelected() {
+    // 20261004 ZJH 换相机前，原来那台排着的改动先写掉（按 m_strFeatCam 写给原来那台）、攒着的结构参数先重装
+    flushFeatureEdits();
+    flushStructural();
     if (!m_strPreviewCam.isEmpty() && m_strPreviewCam != currentCamera()) stopPreviewIfAny();   // 换相机：原来那台别留在预览里
     rebuildFeatureTable();
 }
 
 void DeviceWindow::rebuildFeatureTable() {
     const QString strCam = currentCamera();
+    m_strFeatCam = strCam;    // 20261004 ZJH 参数表从此对应这台（排着的改动写给它）
+    m_setFeatDirty.clear();   // 20261004 ZJH 行号作废：表要整张重建
     m_vecFeatRows.clear();
     m_mapInitial.clear();
     m_pFeatTable->setRowCount(0);
@@ -380,6 +407,19 @@ void DeviceWindow::rebuildFeatureTable() {
         pEditor->setEnabled(bCanEdit && (row.bEditable || !row.bHasInfo));
         m_pFeatTable->setCellWidget(i, kFeatNew, pEditor);
         m_mapInitial.insert(i, editorValue(pEditor));
+        // 20261004 ZJH 改了就生效：数值框边拖边改（valueChanged）走 0.3 s 防抖，回车 / 失焦（editingFinished）与下拉选中立刻写；
+        // 接线排在设初值之后，建表时的赋值不会被当成用户改动。信号的接收者是编辑器本身：表重建删掉编辑器时连接随之断开
+        if (auto* pCombo = qobject_cast<QComboBox*>(pEditor)) {
+            connect(pCombo, &QComboBox::currentIndexChanged, pCombo, [this, i] { onFeatureEdited(i, true); });
+        } else if (auto* pSpin = qobject_cast<QSpinBox*>(pEditor)) {
+            connect(pSpin, &QSpinBox::valueChanged, pSpin, [this, i] { onFeatureEdited(i, false); });
+            connect(pSpin, &QSpinBox::editingFinished, pSpin, [this, i] { onFeatureEdited(i, true); });
+        } else if (auto* pDSpin = qobject_cast<QDoubleSpinBox*>(pEditor)) {
+            connect(pDSpin, &QDoubleSpinBox::valueChanged, pDSpin, [this, i] { onFeatureEdited(i, false); });
+            connect(pDSpin, &QDoubleSpinBox::editingFinished, pDSpin, [this, i] { onFeatureEdited(i, true); });
+        } else if (auto* pLine = qobject_cast<QLineEdit*>(pEditor)) {
+            connect(pLine, &QLineEdit::editingFinished, pLine, [this, i] { onFeatureEdited(i, true); });
+        }
         const QString strNote = featureNote(row);
         m_pFeatTable->setItem(i, kFeatNote, new QTableWidgetItem(strNote));
         m_pFeatTable->item(i, kFeatNote)->setToolTip(strNote);   // 说明长：窄窗口下看不全时悬停看
@@ -390,75 +430,125 @@ void DeviceWindow::rebuildFeatureTable() {
     setStatus(m_pLblFeat, bCanEdit ? QString() : tr("只读：改参要「设备设置」权限"), false);
 }
 
-void DeviceWindow::onApplyFeatures() {
-    if (!canEdit()) {   // 提交时再查一次：打开窗口之后可能已经注销或降权
+// ============================================================================
+// 20261004 ZJH 相机参数改了就生效（用户 10-04「相机界面改了不实时生效」）。
+// 原来的 onApplyFeatures 是点「应用」一次收集全表；现在改一格写一格：
+//   即时参数（曝光、增益、帧率、包大小）：相机开着就在线直写、再写回方案，预览里当场看得到；相机没开只写方案；
+//   结构参数（像素格式、宽高、偏移）：先写进方案，停手 1.5 s 一次重装（连续改宽、高只重装一次），原来在预览就接着预览；
+//   吸附不了 / 相机拒收：那一格退回改之前的值，状态行红字说原因。
+// 怎么生效由纯函数 planFeatureEdit 定（与原来 splitEdits / snapToInfo 同一口径，有单测）
+// ============================================================================
+
+namespace {
+// 把一个值摆回编辑器（不触发改动信号：这是程序在退回 / 摆吸附结果，不是用户改的）
+void setEditorValue(QWidget* pEditor, const QString& strValue) {
+    const QSignalBlocker block(pEditor);
+    if (auto* pCombo = qobject_cast<QComboBox*>(pEditor)) { pCombo->setCurrentIndex(std::max(0, pCombo->findText(strValue))); return; }
+    if (auto* pSpin = qobject_cast<QSpinBox*>(pEditor)) { pSpin->setValue(static_cast<int>(strValue.toLongLong())); return; }
+    if (auto* pDSpin = qobject_cast<QDoubleSpinBox*>(pEditor)) { pDSpin->setValue(strValue.toDouble()); return; }
+    if (auto* pEdit = qobject_cast<QLineEdit*>(pEditor)) pEdit->setText(strValue);
+}
+}   // namespace
+
+void DeviceWindow::onFeatureEdited(int nRow, bool bNow) {
+    m_setFeatDirty.insert(nRow);   // 记下这一行，写的时候以编辑器此刻的值为准
+    if (bNow) flushFeatureEdits(); // 回车 / 失焦 / 下拉选中：当场写
+    else m_pFeatTimer->start();    // 拖箭头、滚轮：停手 0.3 s 再写（每次都重新计时）
+}
+
+void DeviceWindow::flushFeatureEdits() {
+    if (m_pFeatTimer) m_pFeatTimer->stop();
+    if (m_setFeatDirty.isEmpty()) return;
+    QList<int> lstRows = m_setFeatDirty.values();   // 按行号顺序写（状态行的说明也按表上的顺序）
+    std::sort(lstRows.begin(), lstRows.end());
+    m_setFeatDirty.clear();
+    const QString strCam = m_strFeatCam;   // 表对应的那台（换相机时排着的改动写给原来那台）
+    if (strCam.isEmpty()) return;
+    if (!canEdit()) {   // 写的那一刻再查一次：打开窗口之后可能已经注销或降权
         setStatus(m_pLblFeat, tr("需要「设备设置」权限"), true);
+        rebuildFeatureTable();   // 编辑器退回现值
         return;
     }
-    const QString strCam = currentCamera();
-    if (strCam.isEmpty()) return;
     if (!m_solution.cameras.contains(strCam)) {
         setStatus(m_pLblFeat, tr("相机 %1 没写进方案（是缺省模拟相机）：先从「发现的相机」加入方案，再改参数").arg(strCam), true);
+        rebuildFeatureTable();
         return;
     }
-    QMap<QString, QString> mapEdited;   // 用户真动过的格
-    QStringList lstNotes;               // 被吸附了的说明
-    for (int i = 0; i < m_vecFeatRows.size(); ++i) {
-        QString strValue = editorValue(m_pFeatTable->cellWidget(i, kFeatNew));
-        if (strValue == m_mapInitial.value(i)) continue;
-        const DeviceFeatureRow& row = m_vecFeatRows[i];
-        if (row.bHasInfo) {
-            QString strNote;
-            if (!snapToInfo(row.info, &strValue, &strNote)) {
-                setStatus(m_pLblFeat, tr("%1：%2").arg(row.strLabel, strNote), true);
-                return;
-            }
-            if (!strNote.isEmpty()) lstNotes << QStringLiteral("%1 %2").arg(row.strLabel, strNote);
-        }
-        mapEdited.insert(row.strKey, strValue);
-    }
-    const FeatureEdits ed = splitEdits(m_vecFeatRows, mapEdited);
-    if (ed.vecLive.isEmpty() && ed.vecStructural.isEmpty()) {
-        setStatus(m_pLblFeat, tr("没有改动"), false);
-        return;
-    }
-    QStringList lstFail;   // 写不进去的
-    int nDone = 0;
-    for (const QPair<QString, QString>& kv : ed.vecLive) {
-        QString strErr;
-        bool bHasInfo = false;
-        for (const DeviceFeatureRow& row : m_vecFeatRows) if (row.strKey == kv.first) bHasInfo = row.bHasInfo;
-        // 即时参数：相机开着就先在线直写（写不进就不改方案，免得方案与相机对不上）；相机没开只改方案
-        if (bHasInfo && m_hooks.fnApplyLive && !m_hooks.fnApplyLive(strCam, kv.first, kv.second, &strErr)) {
-            lstFail << strErr;
+    QStringList lstMsg;    // 状态行：写了什么、吸附成了什么、哪些没写进去
+    bool bError = false;   // 有没有没写进去的
+    bool bEdited = false;  // 方案改没改（改了要喊组合根刷新别的窗口）
+    for (const int i : lstRows) {
+        if (i < 0 || i >= m_vecFeatRows.size()) continue;   // 表重建过：行号作废
+        QWidget* pEditor = m_pFeatTable->cellWidget(i, kFeatNew);
+        const QString strNow = editorValue(pEditor);          // 用户此刻填的
+        if (strNow == m_mapInitial.value(i)) continue;        // 改回了原值：不写
+        DeviceFeatureRow& row = m_vecFeatRows[i];
+        const FeatureEditPlan plan = planFeatureEdit(row, strNow);
+        if (plan.kind == FeatureEditKind::Invalid) {
+            lstMsg << tr("%1：%2").arg(row.strLabel, plan.strNote);
+            bError = true;
+            setEditorValue(pEditor, m_mapInitial.value(i));   // 退回改之前
             continue;
         }
-        if (!m_solution.setCameraFeature(strCam, kv.first, kv.second, &strErr)) { lstFail << strErr; continue; }
-        ++nDone;
-    }
-    QStringList lstStructKeys;
-    for (const QPair<QString, QString>& kv : ed.vecStructural) {
-        QString strErr;
-        if (!m_solution.setCameraFeature(strCam, kv.first, kv.second, &strErr)) { lstFail << strErr; continue; }
-        lstStructKeys << kv.first;
-        ++nDone;
-    }
-    if (nDone > 0) emit solutionEdited();
-    QStringList lstMsg;
-    if (nDone > 0) lstMsg << tr("已应用 %1 项（写进方案，关窗 / 换型时存盘）").arg(nDone);
-    lstMsg << lstNotes;
-    if (!lstFail.isEmpty()) lstMsg << tr("没写进去：%1").arg(lstFail.join(tr("；")));
-    if (!lstStructKeys.isEmpty()) {
-        // 20261004 ZJH 改了就生效（用户 10-04）：结构参数要重建相机才生效，原来先问「现在重建？」——改成直接重装（保持原运行态）
-        if (rebuildNow()) {
-            lstMsg << tr("改了结构参数（%1），已重装生效").arg(lstStructKeys.join(tr("、")));
+        if (plan.kind == FeatureEditKind::NoChange) {   // 与方案、相机都一样：记住这个值，什么都不写
+            m_mapInitial[i] = strNow;
+            continue;
+        }
+        QString strErr;   // 写不进去的原因
+        if (plan.kind == FeatureEditKind::Live && m_hooks.fnApplyLive && !m_hooks.fnApplyLive(strCam, row.strKey, plan.strValue, &strErr)) {
+            // 即时参数先在线直写；相机不收就不改方案（免得方案与相机对不上）
+            lstMsg << tr("%1 没写进相机：%2").arg(row.strLabel, strErr);
+            bError = true;
+            setEditorValue(pEditor, m_mapInitial.value(i));
+            continue;
+        }
+        if (!m_solution.setCameraFeature(strCam, row.strKey, plan.strValue, &strErr)) {
+            lstMsg << tr("%1 没写进方案：%2").arg(row.strLabel, strErr);
+            bError = true;
+            continue;
+        }
+        bEdited = true;
+        row.strPlanValue = plan.strValue;
+        if (QTableWidgetItem* pPlan = m_pFeatTable->item(i, kFeatPlan)) pPlan->setText(plan.strValue);
+        if (plan.kind == FeatureEditKind::Live) {
+            // 相机可能把值落到自己的步进上：写完回读一次「相机当前」，读不回来就显示写进去的值
+            vision::FeatureInfo fi;
+            QString strInfoErr;
+            if (m_hooks.fnFeatureInfo && m_hooks.fnFeatureInfo(strCam, row.strKey, &fi, &strInfoErr)) row.info = fi;
+            else row.info.strValue = plan.strValue;
+            if (QTableWidgetItem* pCam = m_pFeatTable->item(i, kFeatCam)) pCam->setText(row.info.strValue);
+        }
+        if (plan.strValue != strNow) setEditorValue(pEditor, plan.strValue);   // 吸附过：把吸附后的值摆回去
+        m_mapInitial[i] = plan.strValue;
+        if (!plan.strNote.isEmpty()) lstMsg << QStringLiteral("%1 %2").arg(row.strLabel, plan.strNote);
+        if (plan.kind == FeatureEditKind::Structural) {
+            if (!m_lstStructPending.contains(row.strLabel)) m_lstStructPending << row.strLabel;
+            m_pStructTimer->start();   // 停手 1.5 s 一次重装
+            lstMsg << tr("%1 = %2 已写进方案，停手后重装相机生效").arg(row.strLabel, plan.strValue);
+        } else if (plan.kind == FeatureEditKind::PlanOnly) {
+            lstMsg << tr("%1 = %2 已写进方案，下次打开相机生效").arg(row.strLabel, plan.strValue);
         } else {
-            lstMsg << tr("结构参数（%1）已写进方案，重装失败，下次重装（重启、换型或再点应用）时生效").arg(lstStructKeys.join(tr("、")));
+            lstMsg << tr("%1 = %2 已生效").arg(row.strLabel, row.info.strValue);
         }
     }
-    rebuildFeatureTable();
+    if (bEdited) emit solutionEdited();
+    if (!lstMsg.isEmpty()) setStatus(m_pLblFeat, lstMsg.join(tr("；")), bError);
+}
+
+void DeviceWindow::flushStructural() {
+    if (m_pStructTimer) m_pStructTimer->stop();
+    if (m_lstStructPending.isEmpty()) return;
+    const QStringList lstKeys = m_lstStructPending;   // 这一轮重装覆盖的参数（中文名）
+    m_lstStructPending.clear();
+    const QString strCam = m_strFeatCam;                     // 改的是哪一台
+    const bool bWasPreviewing = !m_strPreviewCam.isEmpty();  // 重装会停预览：原来在预览，装完接着预览
+    const bool bOk = rebuildNow();                           // 保持原运行态；失败弹框（结构参数改坏了相机可能打不开）
+    rebuildFeatureTable();                                   // 重读相机当前值（宽高等可能被相机落到合法值）
     refreshCameraList();
-    setStatus(m_pLblFeat, lstMsg.join(tr("；")), !lstFail.isEmpty());
+    if (bOk && bWasPreviewing && currentCamera() == strCam && m_pBtnPreview) m_pBtnPreview->setChecked(true);   // 接着预览（走用户点「开始预览」同一条路）
+    setStatus(m_pLblFeat, bOk ? tr("改了结构参数（%1），已重装生效").arg(lstKeys.join(tr("、")))
+                              : tr("结构参数（%1）已写进方案，重装失败，下次重装（重启、换型）时生效").arg(lstKeys.join(tr("、"))),
+              !bOk);
 }
 
 void DeviceWindow::onAddFoundCamera() {
@@ -538,7 +628,7 @@ void DeviceWindow::onAddFoundCamera() {
     } else if (bRebuilt) {
         setStatus(m_pLblFeat, tr("已加入方案并绑到 %2（名为 %1），已重装：可以预览、改参数了").arg(strName, strBoundTo), false);
     } else {
-        setStatus(m_pLblFeat, tr("已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页点应用）时生效").arg(strName, strBoundTo), true);
+        setStatus(m_pLblFeat, tr("已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页再改一格）时生效").arg(strName, strBoundTo), true);
     }
 }
 
@@ -622,7 +712,7 @@ QWidget* DeviceWindow::buildStationPage() {
     auto* pPage = new QWidget(this);
     auto* pLay = new QVBoxLayout(pPage);
     auto* pHint = new QLabel(tr("每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。"
-                                            "应用前先检查能不能装配，过了才写进方案；要重建工位才生效。"
+                                            "改了停手片刻就自动生效：先检查能不能装配，过了才写进方案并重装工位。"
                                             "IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。"), pPage);
     pHint->setWordWrap(true);
     pLay->addWidget(pHint);
@@ -636,16 +726,11 @@ QWidget* DeviceWindow::buildStationPage() {
     m_pStationTable->horizontalHeader()->setStretchLastSection(true);
     m_pStationTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     pLay->addWidget(m_pStationTable, 1);
-    auto* pBtns = new QHBoxLayout();
-    auto* pBtnApply = new QPushButton(tr("应用"), pPage);
-    setButtonTone(pBtnApply, ButtonTone::Primary);
-    pBtns->addStretch(1);
-    pBtns->addWidget(pBtnApply);
-    pLay->addLayout(pBtns);
+    // 20261004 ZJH 「应用」按钮删了（用户 10-04「先做 A 然后做 B」——B = 工位页也改了就生效）：表里任何一格改了，
+    // 停手 1.5 s 自动应用并重装（m_pStationTimer → onApplyStations）。连着改几格只重装一次
     m_pLblStation = new QLabel(pPage);
     m_pLblStation->setWordWrap(true);
     pLay->addWidget(m_pLblStation);
-    connect(pBtnApply, &QPushButton::clicked, this, [this] { onApplyStations(); });
     return pPage;
 }
 
@@ -713,6 +798,20 @@ void DeviceWindow::refreshStationTable() {
         m_pStationTable->setCellWidget(i, kBindOkLine, pOk);
         m_pStationTable->setCellWidget(i, kBindNgLine, pNg);
         m_pStationTable->setCellWidget(i, kBindPulse, pPulse);
+        // 20261004 ZJH 改了就生效：任何一格改了都重新计时，停手 1.5 s 自动应用并重装（接线排在设初值之后，建表时的赋值不算改动；
+        // 接收者是格子本身，表重建删掉格子时连接随之断开）
+        for (QComboBox* pCombo : {pCam, pMode, pLine, pEdge, pIoDev, pIoEdge, pOutDev}) {
+            connect(pCombo, &QComboBox::currentIndexChanged, pCombo, [this] {
+                m_pStationTimer->start();
+                setStatus(m_pLblStation, tr("停手片刻就应用并重装…"), false);
+            });
+        }
+        for (QSpinBox* pSpin : {pDelay, pTimeout, pIoLine, pOk, pNg, pPulse}) {
+            connect(pSpin, &QSpinBox::valueChanged, pSpin, [this] {
+                m_pStationTimer->start();
+                setStatus(m_pLblStation, tr("停手片刻就应用并重装…"), false);
+            });
+        }
         QStringList lstNote;
         if (row.bRemote) lstNote << tr("从机工位：本机不装配，只读");
         if (row.bFileSource) lstNote << tr("图像来源是文件 / 文件夹：不开相机，不能硬触发");
@@ -761,7 +860,7 @@ void DeviceWindow::onApplyStations() {
     refreshStationTable();
     refreshCameraList();
     setStatus(m_pLblStation, bRebuilt ? tr("已应用 %1 项并重装生效").arg(nChanged)
-                                      : tr("已应用 %1 项（写进方案），重装失败；下次重装（重启、换型或再点应用）时生效").arg(nChanged), !bRebuilt);
+                                      : tr("已应用 %1 项（写进方案），重装失败；下次重装（重启、换型或再改一格）时生效").arg(nChanged), !bRebuilt);
 }
 
 // ======================= IO 页（M9 C6d） =======================

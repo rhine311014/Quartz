@@ -45,6 +45,23 @@ HalconView::HalconView(QWidget* pParent)
     // 区域的默认擦除决定，不受 QPalette 控制；HALCON 窗口开成功之后的清屏色另有 ensureWindow() 里
     // SetWindowAttr("background_color", ...) 一次性设定（与这里删掉的 QPalette 无关，不受本次改动影响，
     // 该函数内有详细注释说明为什么只能设一次）
+    // 20261004 ZJH 用户 10-04「要变浅」：图像区在浅色主题下变成浅底，运行中点顶栏切主题时已开的窗口也要跟着换——
+    // 上面那段说的「只能设一次」是 set_window_attr（全局、只管接下来开的窗）；已开的窗口另有 set_window_param 的
+    // 'background_color'（HALCON 26.05 文档写明 clear_window 用它清屏），在 applyThemeBackground 里设。
+    // 以本控件为上下文连接：控件先析构时 Qt 自动断开，不会回调到已死对象
+    connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens&) { applyThemeBackground(); });
+}
+
+void HalconView::applyThemeBackground() {
+    if (!m_pWindow) return;   // 还没开窗（或开失败）：开窗时 ensureWindow 会按当时的令牌设，这里不用管
+    try {
+        // 已开窗口的清屏色（set_window_param，不是只管新窗口的 set_window_attr）；toUtf8() 临时对象活过整条表达式
+        m_pWindow->SetWindowParam("background_color", Theme::instance().tokens().colorImageBg.name().toUtf8().constData());
+    } catch (HalconCpp::HException& e) {
+        // 换不了色不该拦住重画：底色留旧的，图照样能看
+        QZ_LOGW("HalconView", QStringLiteral("SetWindowParam(background_color) 失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
+    redraw();   // 立刻按新底色重画（不可见时 redraw 早退，重新可见时 paintEvent 会补画）
 }
 
 HalconView::~HalconView() {
@@ -1192,6 +1209,8 @@ void HalconView::ensureWindow() {
         // 构造函数里那段"实时跟主题换"的 QPalette 兜底代码——那段在 WA_PaintOnScreen 下从未真正画出来过，是
         // 死代码，见构造函数处注释，删除不影响这里）；两者不同步是 HALCON 这个 API 形状决定的已知限制（构造
         // 函数只能开一次窗），报告的"关注点"一节写了。
+        // 20261004 ZJH 上面「运行期切主题不会重新着色」已不成立：已开的窗口改由 applyThemeBackground 用 set_window_param
+        // 的 'background_color' 换色（实例方法，对已开窗口生效）；这里的 set_window_attr 仍只管「接下来要开的这一个」
         // set_color 的官方文档确认过颜色串接受 "#RRGGBB"（甚至带 alpha 的 "#RRGGBBAA"），同一套颜色语法这里
         // 直接复用；toUtf8() 产生的临时对象在这一整条表达式求值期间存活，constData() 拿到的指针不会悬空
         // （同 trainCurrentNode 那处 toStdString().c_str() 的既有写法同一条道理）
@@ -1277,6 +1296,42 @@ void HalconView::redraw() {
         // 20260925 ZJH B5：有替身画替身（displayedImage 的次序：替身 → 静态底图 → 实况帧）
         const HalconCpp::HImage hoBase = displayedImage();
         if (hoBase.IsInitialized()) m_pWindow->DispObj(hoBase);
+        // 20261004 ZJH 用户 10-04「要变浅」：浅色主题图像区是浅底，白底 / 背光图与留白带只差 1.3:1，看不出图到哪为止——
+        // 沿图像外沿（像素中心坐标 -0.5 ~ 尺寸-0.5）勾一道 1 px 线。令牌全透明（深色主题）就不画，深色视觉不变。
+        // 画完线宽还回 ensureWindow 设的缺省 2，后面的叠加照旧
+        Hlong nShownW = 0, nShownH = 0;   // 画面上那张图的尺寸（替身 / 静态底图 / 实况帧都按它自己的）；没图保持 0
+        // 20261004 ZJH 评审：图幅用元组重载读、就地兜住——0 个对象（光度立体没要的输出就是这样）或图像数组时，
+        // 标量重载抛 #7001，会跳过本帧末尾的 FlushBuffer、屏幕停在旧图上。读不出 / 不是恰好一张就按「没图」：不描边、不裁剪
+        if (hoBase.IsInitialized()) {
+            try {
+                HalconCpp::HTuple htShownW, htShownH;
+                hoBase.GetImageSize(&htShownW, &htShownH);
+                if (htShownW.Length() == 1 && htShownH.Length() == 1) { nShownW = htShownW[0].L(); nShownH = htShownH[0].L(); }
+            } catch (HalconCpp::HException&) {
+                nShownW = nShownH = 0;
+            }
+        }
+        const QColor colorEdge = Theme::instance().tokens().colorImageEdge;
+        if (nShownW > 0 && nShownH > 0 && colorEdge.alpha() > 0) {
+            try {
+                m_pWindow->SetColor(colorEdge.name().toUtf8().constData());
+                m_pWindow->SetLineWidth(1);
+                // 20261004 ZJH 评审：画成封闭 XLD 再 DispObj，不用 DispRectangle1——挂着 ROI 手柄（drawing object）时，HALCON
+                // 拖手柄是按窗口图形栈自己重放，栈里只收 disp_obj / disp_xld 一类，DispRectangle1 不进栈、一拖手柄描边就没了
+                const double dEdgeR = static_cast<double>(nShownH) - 0.5;   // 末行像素的下沿
+                const double dEdgeC = static_cast<double>(nShownW) - 0.5;   // 末列像素的右沿
+                HalconCpp::HTuple htEdgeR, htEdgeC;   // 左上 → 右上 → 右下 → 左下 → 回左上
+                htEdgeR.Append(-0.5); htEdgeR.Append(-0.5); htEdgeR.Append(dEdgeR); htEdgeR.Append(dEdgeR); htEdgeR.Append(-0.5);
+                htEdgeC.Append(-0.5); htEdgeC.Append(dEdgeC); htEdgeC.Append(dEdgeC); htEdgeC.Append(-0.5); htEdgeC.Append(-0.5);
+                HalconCpp::HXLDCont hoEdge;
+                hoEdge.GenContourPolygonXld(htEdgeR, htEdgeC);
+                m_pWindow->DispObj(hoEdge);
+            } catch (HalconCpp::HException& e) {
+                // 描边画不出来不该拖累这一帧的其余内容（叠加、编辑区域、末尾 flush）：记一条 Warn 就走
+                QZ_LOGW("HalconView", QStringLiteral("图边描边失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+            }
+            m_pWindow->SetLineWidth(2);   // 还回缺省线宽（成功失败都还）
+        }
         // 20260907 ZJH 静态图期间叠加图元换成 m_vecStaticOverlays（独立数据源，见该成员声明处注释），且不过
         // 节点过滤——静态图场景（编辑/检视）没有"选中节点"这个上下文，全部画出来
         // 20260925 ZJH B5：替身是输出图时一律不画叠加——算子的叠加坐标在它的输入坐标系里
@@ -1290,7 +1345,14 @@ void HalconView::redraw() {
             // 停在上面 try 分支成功设过的 "fill"，后续任何一次画面（含函数末尾这行本该幂等的复位）全部遗漏，
             // 编辑区域撤销之后别的图元也会被 fill 模式误染。调换顺序后即使 SetColor("yellow") 再抛一次，
             // margin 已经落地，只是这一帧的黄色兜底轮廓没画出来（比"画笔模式泄漏"影响小得多）
-            try { m_pWindow->SetColor(m_strEditColor.toUtf8().constData()); m_pWindow->SetDraw("fill"); m_pWindow->DispObj(m_hoEditRegion); }
+            // 20261004 ZJH 用户 10-04「要变浅」：显示时按图幅裁掉图外部分——笔刷刷到图边时区域会伸出半个笔宽，浅色留白带上
+            // 半透明黄 1.10:1 几乎看不见；图外那部分本来也不起作用，两套主题都只显示真正生效的部分（存的区域不动）
+            try {
+                m_pWindow->SetColor(m_strEditColor.toUtf8().constData());
+                m_pWindow->SetDraw("fill");
+                if (nShownW > 0 && nShownH > 0) m_pWindow->DispObj(m_hoEditRegion.ClipRegion(0, 0, nShownH - 1, nShownW - 1));
+                else m_pWindow->DispObj(m_hoEditRegion);
+            }
             catch (HalconCpp::HException&) { m_pWindow->SetDraw("margin"); m_pWindow->SetColor("yellow"); m_pWindow->DispObj(m_hoEditRegion); }
             m_pWindow->SetDraw("margin");   // ensureWindow 设的缺省，正常路径画完也要还回去（catch 分支已经设过一次，这里对它是幂等的）
         }
@@ -1303,24 +1365,30 @@ void HalconView::redraw() {
         if (m_bFreehand) {
             try {
                 m_pWindow->SetDraw("margin");
-                m_pWindow->SetColor("green");
-                if (m_vecFreehand.size() >= 2) {
+                // 20261004 ZJH 用户 10-04「要变浅」：亮绿压浅色留白带 1.13:1、压白图 1.4:1 几乎看不见——先用深色宽线垫一道衬边，
+                // 再画绿色细线（两套主题、任何图上都看得见）。轨迹轮廓只建一次，两遍共用
+                HalconCpp::HXLDCont cont;
+                const bool bTrace = m_vecFreehand.size() >= 2;
+                if (bTrace) {
                     HalconCpp::HTuple htR, htC;
                     for (const QPointF& ptTrace : m_vecFreehand) {
                         htR.Append(HalconCpp::HTuple(ptTrace.x()));
                         htC.Append(HalconCpp::HTuple(ptTrace.y()));
                     }
-                    HalconCpp::HXLDCont cont;
                     cont.GenContourPolygonXld(htR, htC);
-                    m_pWindow->DispObj(cont);
                 }
-                if (m_bBrushCurValid) {
-                    m_pWindow->DispCircle(m_dBrushCurRow, m_dBrushCurCol, std::max(0.5, m_dBrushSize / 2.0));
+                for (const bool bHalo : {true, false}) {   // 先衬边（黑、4 px）后本色（绿、2 px）
+                    m_pWindow->SetColor(bHalo ? "black" : "green");
+                    m_pWindow->SetLineWidth(bHalo ? 4 : 2);
+                    if (bTrace) m_pWindow->DispObj(cont);
+                    if (m_bBrushCurValid) m_pWindow->DispCircle(m_dBrushCurRow, m_dBrushCurCol, std::max(0.5, m_dBrushSize / 2.0));
                 }
             } catch (HalconCpp::HException& e) {
                 // 预览画不出来不该拖累这一帧的其余内容：记一条 Warn 就走
                 QZ_LOGW("HalconView", QStringLiteral("画笔预览失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
             }
+            // 20261004 ZJH 衬边那遍设过 4 px：中途抛了也要还回缺省 2，否则线宽是窗口状态、会泄漏给以后每帧的叠加
+            try { m_pWindow->SetLineWidth(2); } catch (HalconCpp::HException&) {}
         }
         // 20260930 ZJH 方案 G 拖拽画框的预览：按住拖的时候就看得见框多大、在哪（与松手后的框是同一个换算 roiFromDrag）
         if (m_bRoiDrawing && m_bDrawDragging) {
@@ -1329,25 +1397,32 @@ void HalconView::redraw() {
                 if (!roi.isEmpty()) {
                     const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
                     m_pWindow->SetDraw("margin");
-                    m_pWindow->SetColor("cyan");   // 青色：与叠加的判定色（绿 / 红）分开，一眼认出这是正在画的框
-                    if (m_strDrawShape == QStringLiteral("rect1")) {
-                        m_pWindow->DispRectangle1(v("r1"), v("c1"), v("r2"), v("c2"));
-                    } else if (m_strDrawShape == QStringLiteral("rect2")) {
-                        m_pWindow->DispRectangle2(v("row"), v("col"), v("phi"), v("len1"), v("len2"));
-                    } else if (m_strDrawShape == QStringLiteral("circle")) {
-                        m_pWindow->DispCircle(v("row"), v("col"), v("radius"));
-                    } else if (m_strDrawShape == QStringLiteral("ellipse")) {
-                        // DispEllipse 的标量重载圆心是 Hlong（会把小数截掉），包成 HTuple 走 double 那条
-                        m_pWindow->DispEllipse(HalconCpp::HTuple(v("row")), HalconCpp::HTuple(v("col")), HalconCpp::HTuple(v("phi")),
-                                               HalconCpp::HTuple(v("ra")), HalconCpp::HTuple(v("rb")));
-                    } else if (m_strDrawShape == QStringLiteral("annulus")) {
-                        m_pWindow->DispCircle(v("row"), v("col"), v("rOut"));
-                        m_pWindow->DispCircle(v("row"), v("col"), v("rIn"));
+                    // 20261004 ZJH 用户 10-04「要变浅」：圆 / 椭圆 / 圆环按拖动距离取半径，会伸进留白带，亮青压浅色留白带
+                    // 1.03:1 看不见、压白图也只有 1.25:1——先黑色宽线垫一道衬边，再画青色细线（与画笔预览同一手法）
+                    for (const bool bHalo : {true, false}) {
+                        // 青色：与叠加的判定色（绿 / 红）分开，一眼认出这是正在画的框
+                        m_pWindow->SetColor(bHalo ? "black" : "cyan");
+                        m_pWindow->SetLineWidth(bHalo ? 4 : 2);
+                        if (m_strDrawShape == QStringLiteral("rect1")) {
+                            m_pWindow->DispRectangle1(v("r1"), v("c1"), v("r2"), v("c2"));
+                        } else if (m_strDrawShape == QStringLiteral("rect2")) {
+                            m_pWindow->DispRectangle2(v("row"), v("col"), v("phi"), v("len1"), v("len2"));
+                        } else if (m_strDrawShape == QStringLiteral("circle")) {
+                            m_pWindow->DispCircle(v("row"), v("col"), v("radius"));
+                        } else if (m_strDrawShape == QStringLiteral("ellipse")) {
+                            // DispEllipse 的标量重载圆心是 Hlong（会把小数截掉），包成 HTuple 走 double 那条
+                            m_pWindow->DispEllipse(HalconCpp::HTuple(v("row")), HalconCpp::HTuple(v("col")), HalconCpp::HTuple(v("phi")),
+                                                   HalconCpp::HTuple(v("ra")), HalconCpp::HTuple(v("rb")));
+                        } else if (m_strDrawShape == QStringLiteral("annulus")) {
+                            m_pWindow->DispCircle(v("row"), v("col"), v("rOut"));
+                            m_pWindow->DispCircle(v("row"), v("col"), v("rIn"));
+                        }
                     }
                 }
             } catch (HalconCpp::HException& e) {
                 QZ_LOGW("HalconView", QStringLiteral("画框预览失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
             }
+            try { m_pWindow->SetLineWidth(2); } catch (HalconCpp::HException&) {}   // 20261004 ZJH 同画笔预览：衬边的 4 px 不许泄漏
         }
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
         reportZoomIfChanged();      // 20260930 ZJH 方案 G：适配 / 滚轮 / 按钮 / 改尺寸之后都会走到这里，倍率变了才报（缩放按钮旁的百分比）

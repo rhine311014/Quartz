@@ -213,6 +213,12 @@ QColor overlayQColor(abi::OverlayColor color) {
     return t.colorAccent;
 }
 
+QColor overlayLabelBacking() {
+    // 20261004 ZJH 230/255 ≈ 90% 黑：压在浅色留白带（#DAE0E6）上合成约 #151617，判定色字回到 3.3:1 以上；
+    // 仍留一点透明，底下的零件隐约看得见（原来 170 是为了这个，但浅底上读不出字）
+    return QColor(0, 0, 0, 230);
+}
+
 const char* overlayColorName(abi::OverlayColor color) {
     // 20260907 ZJH U1-a Task 4 主题接线：语义色不再写死 HALCON 颜色名（green/red/cyan），改按当前令牌算——
     // 令牌是 QColor，HALCON SetColor 认的是字符串；签名必须保持 const char*（调用点 HalconView::drawOverlays

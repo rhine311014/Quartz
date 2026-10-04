@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include "ThemeTokens.h"
+#include "ViewGeometry.h"   // 20261004 ZJH overlayLabelBacking：GL 叠加字的底衬色，合成到图像区底色上量对比度
 
 #include <QColor>
 #include <QString>
@@ -73,4 +74,66 @@ TEST_CASE("主题对比度 A5a: 深色主题每一对都过底线") {
 
 TEST_CASE("主题对比度 A5a: 浅色主题每一对都过底线") {
     checkTheme(lightTokens());
+}
+
+// 20261004 ZJH 用户 10-04「主题是白色的时候画布也要变成白色」：画布底色跟主题走（浅色主题是浅底、深色主题是深底），
+// 网点与卡片描边在画布上看得见，卡片描边与卡片本身也分得开（浅色画布上的白卡片全靠它）
+TEST_CASE("10-04 画布跟主题: 浅色是浅底、深色是深底；网点 / 卡片描边看得见") {
+    const ThemeTokens light = lightTokens();
+    const ThemeTokens dark = darkTokens();
+    CHECK(relativeLuminance(light.colorCanvasBg) > 0.7);   // 浅色主题：浅底（原来借图像区底色 #2A2F3A，≈0.03）
+    CHECK(relativeLuminance(dark.colorCanvasBg) < 0.05);   // 深色主题：仍是深底
+    for (const ThemeTokens* pT : {&light, &dark}) {
+        CAPTURE(themeKindName(pT->kind));
+        checkPair("网点 / 描边压画布", pT->colorCanvasLine, pT->colorCanvasBg, 1.4);
+        checkPair("卡片描边对卡片", pT->colorCanvasLine, pT->colorPanel, 1.2);
+    }
+}
+
+// 20261004 ZJH 用户 10-04「要变浅」：浅色主题下图像区（预览 / 运行画面格 / 设备预览）也是浅底，深色主题不变。
+// 浅底要同时守住三件事：① 空视图与白面板、页面底色分得开（不然像一片空白）；② 叠加判定色 / 强调色压在留白带上
+// 看得清（HALCON 写字没有底衬）；③ 图像外沿有一道描边，白底 / 背光图也看得出图到哪为止（深色主题不画）。
+// 端口圆点描边原来借图像区底色，改成独立令牌后两套的值不变
+TEST_CASE("10-04 图像区跟主题: 浅色是浅底、叠加色看得清、图边看得见；端口描边不变") {
+    const ThemeTokens light = lightTokens();
+    const ThemeTokens dark = darkTokens();
+    // ① 浅底，但不是白：与面板 / 页面底色拉开
+    CHECK(relativeLuminance(light.colorImageBg) > 0.6);
+    CHECK(relativeLuminance(light.colorImageBg) < 0.85);
+    CHECK(relativeLuminance(dark.colorImageBg) < 0.05);   // 深色主题仍是深底（值不变）
+    checkPair("浅色图像区对面板", light.colorImageBg, light.colorPanel, 1.3);
+    checkPair("浅色图像区对页面底色", light.colorImageBg, light.colorBg, 1.2);
+    // ② 叠加色（ViewGeometry::overlayColorName：Ok / Ng 用填充色、Info 用强调色）压在浅色留白带上
+    checkPair("OK 叠加压浅色图像区", light.colorOk, light.colorImageBg, 4.0);
+    checkPair("NG 叠加压浅色图像区", light.colorNg, light.colorImageBg, 4.0);
+    checkPair("强调色叠加压浅色图像区", light.colorAccent, light.colorImageBg, 3.0);
+    // ③ 图边描边：浅色主题画、对留白带与白图都看得见；深色主题不画（透明）
+    CHECK(light.colorImageEdge.alpha() == 255);
+    checkPair("图边描边对浅色图像区", light.colorImageEdge, light.colorImageBg, 2.0);
+    checkPair("图边描边对白图", light.colorImageEdge, QColor(Qt::white), 3.0);
+    CHECK(dark.colorImageEdge.alpha() == 0);
+    // 端口圆点描边：两套都把强调色圆点与卡片分开；值取原来借的图像区底色（画布上的端口视觉不变）
+    CHECK(dark.colorPortStroke == QColor(QStringLiteral("#0B0D12")));
+    CHECK(light.colorPortStroke == QColor(QStringLiteral("#2A2F3A")));
+    for (const ThemeTokens* pT : {&light, &dark}) {
+        CAPTURE(themeKindName(pT->kind));
+        checkPair("端口描边对端口圆点", pT->colorPortStroke, pT->colorAccent, 3.0);
+    }
+    checkPair("浅色端口描边对白卡片", light.colorPortStroke, light.colorPanel, 3.0);
+    // 20261004 ZJH 评审：上面 ② 量的是 HALCON 那条路（字直接写在底色上）。GL 引擎的叠加字垫一块半透明黑底衬
+    // （overlayLabelBacking），标签落在留白带上时真正的底是「底衬合成到图像区底色上」——按 alpha 合成后再量，
+    // 再加一条合成到白图上（亮区）。原来 alpha 170 合成到浅色底上判定色只剩 1.6:1，这几条会红
+    const QColor colorChip = overlayLabelBacking();
+    const auto compositeOver = [&colorChip](const QColor& colorUnder) {
+        const double dA = colorChip.alphaF();   // 底衬不透明度
+        const auto mix = [dA](int nTop, int nUnder) { return static_cast<int>(std::lround(nTop * dA + nUnder * (1.0 - dA))); };
+        return QColor(mix(colorChip.red(), colorUnder.red()), mix(colorChip.green(), colorUnder.green()), mix(colorChip.blue(), colorUnder.blue()));
+    };
+    for (const QColor& colorUnder : {light.colorImageBg, QColor(Qt::white)}) {
+        CAPTURE(colorUnder.name().toStdString());
+        const QColor colorBack = compositeOver(colorUnder);   // 标签实际的底
+        checkPair("GL 标签 OK 字压底衬", light.colorOk, colorBack, 3.0);
+        checkPair("GL 标签 NG 字压底衬", light.colorNg, colorBack, 3.0);
+        checkPair("GL 标签强调色字压底衬", light.colorAccent, colorBack, 3.0);
+    }
 }

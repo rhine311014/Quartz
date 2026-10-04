@@ -76,7 +76,7 @@ void drawLabel(QPainter& painter, const QPointF& ptAnchor, const QString& strTex
                           rectText.width() + 2 * dPadX,
                           fm.height() + 2 * dPadY);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0, 0, 0, 170));      // 半透明而不是不透明：底下的零件还要看得见
+    painter.setBrush(overlayLabelBacking());     // 半透明而不是不透明：底下的零件还要看得见（20261004 ZJH 评审：alpha 170→230，见该函数）
     painter.drawRoundedRect(rectChip, 3.0, 3.0);
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(colorText, 1.0));
@@ -99,7 +99,7 @@ GlImageView::GlImageView(QWidget* pParent) : QOpenGLWidget(pParent) {
     setMouseTracking(true);           // 不按键也要报坐标（P2 的读数要用）
     setFocusPolicy(Qt::StrongFocus);  // 将来键盘缩放/方向键平移要焦点
     // 20260913 ZJH 订阅主题变化（U-09 的教训：面板不订阅 Theme::changed，切主题要重开窗口才跟随）。
-    // 本视图只用到 colorImageBg 一个令牌，收到就重绘
+    // 本视图每帧现取令牌（底色 colorImageBg、图边 colorImageEdge、强调色与叠加判定色），收到就重绘
     connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens&) { update(); });
 }
 
@@ -610,7 +610,7 @@ void GlImageView::paintGL() {
     painter.beginNativePainting();
 
     const ThemeTokens& tokens = Theme::instance().tokens();
-    const QColor colorBg = tokens.colorImageBg;       // 图像区底色由主题令牌给（深色纯黑、浅色深灰）
+    const QColor colorBg = tokens.colorImageBg;       // 图像区底色由主题令牌给（深色近黑、浅色浅灰；20261004 ZJH 浅色原为深灰）
     glClearColor(static_cast<float>(colorBg.redF()), static_cast<float>(colorBg.greenF()),
                  static_cast<float>(colorBg.blueF()), 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -715,6 +715,22 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
 
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
+
+    // ---- 图边描边 ----
+    // 20261004 ZJH 用户 10-04「要变浅」：与 HalconView::redraw 同一件事——浅色留白带与白图只差 1.3:1，沿图像外沿勾一道
+    // 1 px 线；令牌全透明（深色主题）不画。关抗锯齿画，免得 1 px 糊成两条淡线。
+    // 坐标约定与 HALCON 不同：本视图像素 (r,c) 覆盖 [r, r+1)（同 emitCursorReadout），图像外沿是 0 ~ 尺寸；
+    // HalconView 那边是像素中心约定，外沿是 -0.5 ~ 尺寸-0.5（评审：照抄会差半个像素）
+    if (tokens.colorImageEdge.alpha() > 0 && m_pyramid.valid()) {
+        const QPointF ptTopLeft = toWidget(0.0, 0.0);
+        const QPointF ptBottomRight = toWidget(static_cast<double>(m_pyramid.height()), static_cast<double>(m_pyramid.width()));
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        painter.setPen(QPen(tokens.colorImageEdge, 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(QRectF(ptTopLeft, ptBottomRight));
+        painter.restore();
+    }
 
     // ---- 算子叠加图元 ----
     QFont fontOverlay(tokens.strFontFamily, tokens.nFontPt);

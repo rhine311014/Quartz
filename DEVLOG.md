@@ -1,6 +1,20 @@
 # 开发记录
 
+## [2026-10-05]
+
+### 00:02 - 浅色主题图像区变浅
+- **修改文件**: `src/09界面/主题/Theme.cpp`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/运行画面/HalconView.cpp/.h`, `src/09界面/运行画面/ViewGeometry.cpp/.h`, `src/09界面/图像视图/GlImageView.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/README.md`, `src/tests/TestThemeContrast.cpp`, `src/tests/TestTheme.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 10-04 23:01「要变浅，改完后推送、开 PR 并合并」。浅色 `colorImageBg` #2A2F3A → #DAE0E6（深色不变）；新令牌 `colorImageEdge`（浅色 #8A94A3 图边描边，深色透明不画）与 `colorPortStroke`（端口圆点描边，原来借图像区底色，值不变）。HalconView 订阅 Theme::changed，已开窗口用 set_window_param('background_color') 实时换色；redraw 沿图外沿画 XLD 描边（进 drawing object 图形栈，拖手柄不丢）、编辑区域显示按图幅裁、画笔 / 画框预览先垫黑色衬边；图幅改元组读并就地兜住（0 对象 / 图像数组不再跳过 FlushBuffer）。GL 视图同画图边（按本视图像素角约定 0 ~ 尺寸），叠加字底衬抽成 `overlayLabelBacking` 且 alpha 170→230。对比度用例一条（含 GL 底衬合成后的判定色，alpha 170 变异会红）。改前梳理 + 改后评审两轮工作流（评审确认 5 条全修）；全量 1771 通过、0 警告；实机：浅色预览、深→浅实时切换（设备窗口海康实时预览）、图边、ROI 手柄（HALCON 缺省红色）都截图核对
+- **关联功能**: 主题 / 图像视图 / 流程画布
+
 ## [2026-10-04]
+
+### 22:59 - 相机参数即时生效与浅色画布
+- **修改文件**: `src/09界面/设备页/DeviceFeatureModel.cpp/.h`, `src/09界面/设备页/DeviceWindow.cpp/.h`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/10应用/main.cpp`, `src/tests/TestDeviceModels.cpp`, `src/tests/TestThemeContrast.cpp`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户「相机界面改了不实时生效，主题是白色的时候画布也要变成白色」，方案「先做A然后做B」。A：相机页删「应用」，新增纯逻辑 `planFeatureEdit`（没变 / 即时 / 只写方案 / 结构 / 非法）；即时参数停手 0.3 s（或回车）写进相机并回读「相机当前」，结构参数（宽高、偏移、像素格式）停手 1.5 s 合并一次重装并恢复预览，非法值退回并标红；关窗 / 换相机先落盘。画布改用主题令牌 `colorCanvasBg / colorCanvasLine`（浅色 #EDF0F4 / #BAC3CF），节点卡片补 1 px 描边。B：工位页删「应用」，改任一格停手 1.5 s 自动校验、写进方案并重装。新增夹具 `QUARTZ_DEV_SETCELL`；用例两条（编辑分类六种、浅色画布对比度）；英文 11 条。全量 1770 通过、0 警告；实机：海康 DA4634385 增益改 5 → 相机回读 4.990 已生效；浅色画布截图；工位延时改 100 → 1.5 s 后「已应用 1 项并重装生效」
+- **关联功能**: 设备页 / 主题 / 节点画布
 
 ### 21:43 - 用户确认合并相机加入即绑定
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`
