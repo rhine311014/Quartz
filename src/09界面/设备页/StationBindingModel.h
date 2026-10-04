@@ -41,4 +41,35 @@ QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindi
 // 它们引用的名字本机建不出相机，不列（与 SolutionAssembler::build 同口径），列出来只会显示成「模拟（缺省）· 未装配」误导人
 QStringList deviceCameraNames(const vision::Solution& solution);
 
+// ---- 20261004 ZJH 用户 10-04「相机加入方案显示未装配」：加入方案时一步绑到工位（方案 A）----
+// 装配器按工位建相机：没绑到本机相机来源工位的相机不会被打开，设备窗口里显示「未装配」、预览与读写参数都用不了。
+// 「加入方案」之后紧接着问「绑到哪个工位」，选了就绑、图像源是文件 / 文件夹的一并改成相机取图、再重装
+
+// 「绑到哪个工位」的一个候选
+struct BindChoice {
+    QString strStation;          // 工位名
+    QString strCurrentCamera;    // 它现在的第一台相机（空 = 没绑）
+    bool    bFileSource = false; // 图像源是文件 / 文件夹：绑这台相机会一并改成相机取图（选项文字要说出来）
+};
+// 本机工位按方案里的顺序（从机工位本机不装配，绑了也不开，不列）
+QVector<BindChoice> bindChoicesOf(const vision::Solution& solution);
+
+// 绑定之前的样子——绑上之后重装失败（相机打不开：网络不通、被占用）要退回去，不能把一份能跑的方案留成跑不起来的
+struct BindUndo {
+    QString     strStation;      // 绑的是哪个工位（空 = 什么都没改，无须退）
+    QStringList lstOldCameras;   // 绑之前的相机列表
+    QString     strOldSource;    // 绑之前第一个图像源节点的来源（file / folder）；空 = 没改来源
+};
+
+// 把相机绑成工位的第一台相机（其余原样保留）；图像源是文件 / 文件夹时一并改成相机取图（Solution::useCameraSource）。
+// 先在副本上预检（Solution::bindingProblem，与工位页「应用」同一道关），有问题真方案一点不动、返回问题说明；
+// 成功返回空串（置脏、记审计），pUndo 给了就填上绑之前的样子
+QString bindCameraToStation(vision::Solution* pSolution, const QString& strCamera, const QString& strStation, BindUndo* pUndo = nullptr);
+// 退回绑之前：相机列表与图像源来源各写回原值（各记一笔审计）。undo.strStation 为空时什么都不做。成功返回空串
+QString undoBindCamera(vision::Solution* pSolution, const BindUndo& undo);
+
+// 相机为什么没被装配——设备窗口相机列表「未装配」后面跟的原因。空串 = 有本机相机来源工位在用它（装配器会建它，没装配是还没重装）；
+// 否则是一句原因：没绑到工位 / 绑的工位图像源是文件或文件夹 / 只有从机工位在用
+QString cameraIdleReason(const vision::Solution& solution, const QString& strCamera);
+
 }

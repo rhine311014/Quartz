@@ -47,7 +47,10 @@ struct DeviceHooks {
     std::function<bool(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr)> fnApplyLive;        // 在线直写即时参数
     std::function<bool(const QString& strCamera, bool bEnter, QString* pErr)> fnPreview;                                             // 进 / 出预览
     std::function<bool(const QString& strCamera)> fnIsPreviewing;                                                                     // 还在不在预览（重建会把它清掉）
-    std::function<bool(QString* pErr)> fnRebuild;                                                                                     // 停 → 重装配 →（原来在跑才）起
+    // 停 → 重装配 → bRunAfter 为真才起。20261004 ZJH 原来是钩子自己判「原来在跑才起」；改成调用方说：绑相机后重装失败要退回原绑定再装一次，
+    // 第一次失败已经把产线停了，第二次要按**绑定之前**的运行状态起，钩子自己判只会看到「停着」
+    std::function<bool(bool bRunAfter, QString* pErr)> fnRebuild;
+    std::function<bool()> fnRunning;                                                                                                  // 20261004 ZJH 产线此刻在不在跑
     std::function<QVector<vision::CameraInfo>()> fnEnumerate;                                                                         // 插件枚举到的相机
     std::function<QString(const QString& strCamera)> fnCameraState;                                                                   // 相机名 → 状态文字；空 = 没装配
     // 20260929 ZJH M9 C6d：IO 页——读设备此刻的样子（没装配返回假）、手动写一路输出、手动设一路光源（后两个由组合根记审计）
@@ -100,7 +103,10 @@ private:
     QString currentIoDevice() const;
     // ---- 公用 ----
     bool canEdit() const;                     // 当前用户有「设备设置」权限
-    bool askRebuild(const QString& strWhy);   // 问要不要现在重建，要就调钩子并在页脚报结果；返回是否重建成功
+    bool rebuildNow();   // 20261004 ZJH 直接重装（原 askRebuild 先问「现在重建？」，改了就生效之后不问）、保持原运行态；失败弹框；返回是否重装成功
+    // 20261004 ZJH 指定装完起不起、失败弹不弹框；pErr 回传失败原因。rebuildNow = rebuildWith(产线在跑, true, nullptr)
+    bool rebuildWith(bool bRunAfter, bool bWarnOnFail, QString* pErr);
+    bool productionRunning() const;   // 20261004 ZJH 产线此刻在不在跑（没接钩子按停着算）
     void setStatus(QLabel* pLabel, const QString& strText, bool bError);
 
     vision::Solution&            m_solution;

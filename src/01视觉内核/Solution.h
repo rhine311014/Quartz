@@ -74,6 +74,14 @@ public:
     bool setCameraTriggerLine(const QString& strCamera, const QString& strLine, QString* pErr);
     bool setStationTrigger(const QString& strStation, TriggerMode mode, int nTimeoutMs, const QString& strActivation, int nDelayUs, QString* pErr);
     bool setStationCameras(const QString& strStation, const QStringList& lstCameras, QString* pErr);
+    // 20261004 ZJH 用户 10-04「相机加入方案显示未装配」：设备窗口「加入方案」时直接绑到工位，工位的图像源若是文件 / 文件夹，
+    // 要一并改成相机取图（不改的话绑了也不开相机，还是「未装配」）。把工位流程里**第一个**图像源节点（与 frameSourceOf 同一口径）
+    // 的 source 写成 camera：置脏、记审计（同参数改动的格式）；不发热更新——换来源要重装运行才生效，调用方紧接着重装。
+    // 已经是相机取图、或流程里没有图像源节点（本来就按相机采集）：什么都不改，返回真。未知工位返回假
+    bool useCameraSource(const QString& strStation, QString* pErr);
+    // 20261004 ZJH 同一个节点的来源写成指定值（camera / file / folder，别的值拒绝）——绑相机后重装失败要把来源退回原来的文件 / 文件夹。
+    // 置脏、记审计，不发热更新（理由同上）；值没变或没有图像源节点：什么都不改，返回真。未知工位返回假
+    bool setFrameSourceKey(const QString& strStation, const QString& strKey, QString* pErr);
     // 20260929 ZJH M9 C6d（设备窗口工位页）：工位的 IO 触发（设备、输入线、沿）与结果输出（设备、OK / NG 线、脉冲宽度）写回方案，同上：置脏、记审计、没变不动。
     // 只查单字段（线号不为负 / 结果线只认 -1 或非负、沿只认两种、脉冲 > 0）；设备在不在由绑定预检（bindingProblem）查，线号超没超路数到装配期才知道（要开设备）
     bool setStationIoTrigger(const QString& strStation, const QString& strDevice, int nLine, const QString& strEdge, QString* pErr);

@@ -127,4 +127,90 @@ QStringList deviceCameraNames(const vision::Solution& solution) {
     return lstNames;
 }
 
+QVector<BindChoice> bindChoicesOf(const vision::Solution& solution) {
+    QVector<BindChoice> vec;   // 候选：本机工位，方案里的顺序
+    for (const vision::StationDef& d : solution.stations) {
+        if (d.strExecutor != QStringLiteral("local")) continue;   // 从机工位本机不装配：绑了也不会开相机
+        BindChoice choice;
+        choice.strStation = d.strName;
+        choice.strCurrentCamera = d.lstCameras.isEmpty() ? QString() : d.lstCameras.first();
+        choice.bFileSource = vision::frameSourceOf(d).kind != vision::FrameSourceKind::Camera;   // 绑了要一并改来源
+        vec << choice;
+    }
+    return vec;
+}
+
+QString bindCameraToStation(vision::Solution* pSolution, const QString& strCamera, const QString& strStation, BindUndo* pUndo) {
+    if (pUndo) *pUndo = BindUndo();   // 先清空：没改成功时调用方拿到的是「无须退」
+    if (!pSolution) return QCoreApplication::translate("quartz::ui::StationBindingModel", "方案为空");
+    const vision::StationDef* pDef = pSolution->station(strStation);   // 真方案里的工位
+    if (!pDef) return QCoreApplication::translate("quartz::ui::StationBindingModel", "工位不存在：%1").arg(strStation);
+    if (pDef->strExecutor != QStringLiteral("local"))
+        return QCoreApplication::translate("quartz::ui::StationBindingModel", "工位 %1 是从机工位，本机不装配，不能绑本机相机").arg(strStation);
+    const QStringList lstNew = camerasWith(pDef->lstCameras, strCamera);   // 换掉第一台，其余原样
+    const bool bFile = vision::frameSourceOf(*pDef).kind != vision::FrameSourceKind::Camera;   // 要不要一并改成相机取图
+    // ① 副本上预演：换相机、改来源，再过 bindingProblem（与工位页「应用」同一道关）——有问题真方案一点不动。
+    // 副本上直接改字段，不走写回接口（那会在副本上也记一遍审计）
+    vision::Solution copy = *pSolution;
+    vision::StationDef* pCopy = copy.station(strStation);
+    pCopy->lstCameras = lstNew;
+    if (bFile) {
+        for (vision::FlowNode& node : pCopy->flow.nodes) {
+            if (node.strType != QStringLiteral("ImageSource")) continue;
+            node.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 同 Solution::useCameraSource：第一个图像源节点
+            break;
+        }
+    }
+    const QString strProblem = copy.bindingProblem();
+    if (!strProblem.isEmpty()) return strProblem;
+    // ② 预演过了：真方案上逐项写回（各自置脏、记审计）。先改来源再换相机：两步之间若被打断，方案停在「相机来源、还用旧相机」——
+    // 仍是一份能装配的方案；反过来则是「文件来源却绑着新相机」，绑了等于没绑
+    // 退回信息在改之前拍：绑之前的相机列表、第一个图像源节点原来的来源（只在要改来源时记）
+    BindUndo undo;
+    undo.strStation = strStation;
+    undo.lstOldCameras = pDef->lstCameras;
+    if (bFile) {
+        for (const vision::FlowNode& node : pDef->flow.nodes) {
+            if (node.strType != QStringLiteral("ImageSource")) continue;
+            undo.strOldSource = node.params.value(QStringLiteral("source")).toString();   // file / folder
+            break;
+        }
+    }
+    QString strErr;   // 写回失败的原因（预演过了，正常不会走到）
+    if (bFile && !pSolution->useCameraSource(strStation, &strErr)) return strErr;
+    if (!pSolution->setStationCameras(strStation, lstNew, &strErr)) {
+        if (bFile) pSolution->setFrameSourceKey(strStation, undo.strOldSource, nullptr);   // 换相机没成：把刚改的来源退回去，不留半截
+        return strErr;
+    }
+    if (pUndo) *pUndo = undo;
+    return QString();   // 成功
+}
+
+QString undoBindCamera(vision::Solution* pSolution, const BindUndo& undo) {
+    if (undo.strStation.isEmpty()) return QString();   // 没改过任何东西：无须退
+    if (!pSolution) return QCoreApplication::translate("quartz::ui::StationBindingModel", "方案为空");
+    QString strErr;   // 写回失败的原因
+    // 与绑定反着来：先换回相机，再退来源（理由同 bindCameraToStation 的顺序：中途停下也是一份能装配的方案）
+    if (!pSolution->setStationCameras(undo.strStation, undo.lstOldCameras, &strErr)) return strErr;
+    if (!undo.strOldSource.isEmpty() && !pSolution->setFrameSourceKey(undo.strStation, undo.strOldSource, &strErr)) return strErr;
+    return QString();   // 退回成功
+}
+
+QString cameraIdleReason(const vision::Solution& solution, const QString& strCamera) {
+    QStringList lstFileStations;   // 绑着它、但图像源是文件 / 文件夹的本机工位
+    bool bRemoteOnly = false;      // 只有从机工位在用
+    for (const vision::StationDef& d : solution.stations) {
+        if (!d.lstCameras.contains(strCamera)) continue;
+        if (d.strExecutor != QStringLiteral("local")) { bRemoteOnly = true; continue; }
+        if (vision::frameSourceOf(d).kind == vision::FrameSourceKind::Camera) return QString();   // 有本机相机来源工位在用：装配器会建它
+        lstFileStations << d.strName;
+    }
+    if (!lstFileStations.isEmpty()) {
+        return QCoreApplication::translate("quartz::ui::StationBindingModel", "绑在 %1，但图像源是文件 / 文件夹，不开相机")
+            .arg(lstFileStations.join(QCoreApplication::translate("quartz::ui::StationBindingModel", "、")));
+    }
+    if (bRemoteOnly) return QCoreApplication::translate("quartz::ui::StationBindingModel", "只有从机工位在用，本机不装配");
+    return QCoreApplication::translate("quartz::ui::StationBindingModel", "没绑到工位");
+}
+
 }
