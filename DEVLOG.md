@@ -2,6 +2,12 @@
 
 ## [2026-10-04]
 
+### 20:01 - 用户确认合并改了就生效
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 19:59「推送、开 PR 并合并」→ 推 `ui-apply-live`、开 PR（AL1 `c1994fa` 纯逻辑 TDD；AL2 `ab837a0` 删除「应用到运行」、改了就生效、运行自动跟上），合并前远端 main 仍是 `50f122c`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
 ### 19:55 - 删除应用到运行，改了就生效
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`, `src/09界面/编辑器/EditorToolBar.cpp/.h`, `src/09界面/编辑器/FlowCanvasModel.cpp/.h`, `src/09界面/编辑器/FlowCommands.cpp`, `src/01视觉内核/Solution.cpp/.h`, `src/10应用/main.cpp`, `src/09界面/运行画面/PropertyPanel.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/系统页/StorageSettingsDialog.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestSolutionReplaceFlow.cpp`, `resources/i18n/quartz_en.ts`, `src/09界面/README.md`
 - **修改类型**: 修改 / 删除
