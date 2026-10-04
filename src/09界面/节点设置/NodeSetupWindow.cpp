@@ -655,29 +655,22 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
         // 自己去找那颗按钮。新拖一个形状匹配进来想给它做模板，是最常见的一条路，不该在第一步就被挡回去。
         // 改成**问一句、一键做掉**。仍然要问而不是直接替他应用：「应用到运行」会让整份草稿（可能还有他
         // 没想好的别的改动）一起生效，并且会停机重建工位线程——这种决定必须由用户点头
+        // 20261004 ZJH 改了就生效（用户 10-04「删除应用到运行按钮」）之后，编辑器把画布改动随手写进方案，走到这里
+        // 只剩两种情形：同步还排在事件队列里（刚拖进来就打开了设置），或者写不进去（校验不过 / 身份不够）。
+        // 不再问「现在应用并继续？」——写进方案已经不会停机重建运行了，直接替用户同步一次；写不进去就把原因指过去
         QWidget* const pParent = isVisible() ? this : nullptr;
-        if (!m_fnApplyDraft) {
+        QString strApplyErr;   // 同步失败的原因（编辑器给的，指向编辑区顶栏）
+        if (!m_fnApplyDraft || !m_fnApplyDraft(strStation, &strApplyErr)) {
             QMessageBox::information(pParent, QStringLiteral("Quartz"),
-                                     tr("该节点尚未应用到运行，先在编辑器点『应用到运行』"));
+                                     strApplyErr.isEmpty() ? tr("节点「%1」还没写进方案，看编辑区顶栏的提示").arg(strNode) : strApplyErr);
             return;
         }
-        const QMessageBox::StandardButton btn = QMessageBox::question(
-            pParent, QStringLiteral("Quartz"),
-            tr("节点「%1」还没应用到运行，现在应用并继续？\n\n"
-                           "（会把编辑器里这个工位的整份草稿一起生效，并重建一次运行）").arg(strNode),
-            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
-        if (btn != QMessageBox::Yes) return;
-        QString strApplyErr;
-        if (!m_fnApplyDraft(strStation, &strApplyErr)) {
-            QMessageBox::warning(pParent, QStringLiteral("Quartz"), strApplyErr);
-            return;
-        }
-        // 20260919 ZJH 应用成功之后**重查一遍**，不假定节点一定进来了：草稿里这个名字可能被别的改动
+        // 20260919 ZJH 同步之后**重查一遍**，不假定节点一定进来了：草稿里这个名字可能被别的改动
         // 顶掉（改名、删除），那种情况下再往下走会开出一张空表
         pDef = m_solution.station(strStation);
         if (!pDef || !pDef->flow.node(strNode)) {
             QMessageBox::warning(pParent, QStringLiteral("Quartz"),
-                                 tr("已应用到运行，但方案里仍然没有节点「%1」——它可能刚被改名或删掉了").arg(strNode));
+                                 tr("方案里没有节点「%1」——它可能刚被改名或删掉了").arg(strNode));
             return;
         }
     }

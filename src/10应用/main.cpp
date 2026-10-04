@@ -32,6 +32,7 @@
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：装载后 / 换型后 / 从机收推送后引用体检留痕
 #include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "FlowCanvas.h"   // 20260926 ZJH B5：Debug 夹具 QUARTZ_DEV_SELECT 在画布上选一个节点
+#include "ToolCatalog.h"  // 20261004 ZJH Debug 夹具 QUARTZ_DEV_ADD_NODE：加节点时取中文显示名（与拖放同一来源）
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
 #include "Foundation.h"
 #include "HalconEngine.h"
@@ -699,11 +700,16 @@ int main(int argc, char* argv[]) {
 
     editor.setApplyTopology([&](const QString&, QString* pErr) {
         // 20260907 ZJH 设计 §7：应用拓扑 = 停机 → 按新方案重装 → 重启。几百毫秒无帧，编辑器顶栏已经摆过
-        // 「正在应用…」提示（FlowEditController::applyTopology 调用本回调之前）。第一个参数（工位名）没用到：
+        // 「正在…」提示（调用本回调之前）。第一个参数（工位名）没用到：
         // build() 是全量重装全部工位，没有"只重装一个工位"这回事，留着只是为了匹配 ApplyTopologyFn 的签名
+        // 20261004 ZJH 改了就生效之后编辑器自己挑时机调它（产线在跑时停手 1.5 s 后 / 「启动」之前 / 切回生产态），
+        // 这里改成**保持原来的运行态**：原来在跑才重新起，停着的只装配——原先无条件 assembleAndStart，
+        // 用户停着产线点「应用」，产线会被自己拉起来（与设备窗口 devHooks.fnRebuild 同一个做法）
+        const bool bWasRunning = assembler.started();
         linkAsm.stop();           // 20260914 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();
-        return assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
+        return bWasRunning ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr)
+                           : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
     });
     // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
     // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
@@ -803,7 +809,10 @@ int main(int argc, char* argv[]) {
     // 的是「运行中」，界面从第一眼起就和事实一致；放到 assembleAndStart 之前的话会先显示「已停止」，要等第一条
     // 记录来才纠正过来
     window.setRunControl(
-        [&assembler, &linkAsm](QString* pErrStart) {
+        [&assembler, &linkAsm, &editor](QString* pErrStart) {
+            // 20261004 ZJH 改了就生效：调机时画布改过结构、运行还按旧流程装着（产线停着时编辑器不重装，免得编辑时卡），
+            // 启动前先按新流程重装——否则启动起来跑的是旧流程。失败就不启动，原因随启动失败一起报出来
+            if (!editor.flushRuntimeBeforeStart(pErrStart)) return false;
             // 20260907 ZJH 终审 I3：「应用到运行」的 build() 失败会清空装配容器（resetContainers），而
             // startAll() 在空容器上恒返回真并置 m_bStarted——一个工位都没有，那个"挨个启动"的循环体一次
             // 都不进，按钮从此显示「运行中」却一帧不来，操作员会以为是相机坏了。先拦住，把真正的处置方式
@@ -990,7 +999,10 @@ int main(int argc, char* argv[]) {
     QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &editor, [&editor](quartz::ui::AppMode::Mode mode) {
         if (mode == quartz::ui::AppMode::Mode::Run) editor.resetTrialSend(QStringLiteral("退出调机"), QCoreApplication::translate("quartz::app::main", "退出调机"));   // 第一个进审计（i18n: skip）
         // 20260930 ZJH 大图框选进行中切到生产态：编辑区从屏上消失，按「取消」收掉（不写进参数），别留一个看不见的待确认框
-        if (mode == quartz::ui::AppMode::Mode::Run) editor.cancelImageEdits();
+        if (mode == quartz::ui::AppMode::Mode::Run) {
+            editor.cancelImageEdits();
+            editor.settleRuntimeOnLeave();   // 20261004 ZJH 切回生产：画布排着的改动写进方案；产线在跑而运行还按旧流程装着就当场切过去
+        }
     });
     // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
     // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
@@ -1159,6 +1171,28 @@ int main(int argc, char* argv[]) {
                 }
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：左栏没有节点「%1」").arg(strDevActivate));
             });
+        }
+        // 20261004 ZJH 改了就生效：QUARTZ_DEV_ADD_NODE=<算子类型>[@毫秒] → 开机这么久之后（缺省 9 s）往调机态画布可视区中心加一个节点，
+        // 走的是拖放与「添加工具…」共用的 FlowCanvas::addNodeAt（加节点 → 选中 → 发 modelChanged），不合成拖放事件（合成拖放会挂死）。
+        // 截图夹具据此验证「拖进来就能改参数、不用点应用到运行」
+        {
+            QString strAdd = qEnvironmentVariable("QUARTZ_DEV_ADD_NODE");   // 要加的算子类型（可带 @毫秒）
+            int nAddAtMs = 9000;                                              // 缺省开机 9 s 后加
+            const qsizetype nAt = strAdd.lastIndexOf(QLatin1Char('@'));
+            if (nAt > 0) {
+                bool bOk = false;
+                const int nMs = strAdd.mid(nAt + 1).toInt(&bOk);
+                if (bOk && nMs > 0) { nAddAtMs = nMs; strAdd = strAdd.left(nAt); }
+            }
+            if (!strAdd.isEmpty()) {
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ADD_NODE：Debug 夹具往画布加「%1」").arg(strAdd));
+                QTimer::singleShot(nAddAtMs, &window, [&window, strAdd] {
+                    auto* pCanvas = window.findChild<quartz::ui::FlowCanvas*>();   // 调机态中间那张画布
+                    if (!pCanvas) return;
+                    const QPointF ptCenter = pCanvas->mapToScene(pCanvas->viewport()->rect().center());   // 可视区中心（同「添加工具…」）
+                    pCanvas->addNodeAt(strAdd, quartz::ui::ToolCatalog::info(strAdd).strDisplay, ptCenter);
+                });
+            }
         }
         // 20260930 ZJH 主界面就地做模板：QUARTZ_DEV_ACTIVATE_CARD=<节点> → 开机 9 s 后等于在画布上双击这张卡片。
         // 发的是卡片双击最终落到的那条画布信号（FlowCanvas::nodeSetupRequested，信号可按名字调），与用户双击同一条路；
@@ -1357,7 +1391,11 @@ int main(int argc, char* argv[]) {
         // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，
         // 两边对不上——而件号是共用的，那正是「错数据」最容易混进来的缝
         [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
-        [&](QString* pErrBuild) { return assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrBuild); },
+        [&](QString* pErrBuild) {
+            const bool bBuilt = assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrBuild);
+            if (bBuilt) editor.markRuntimeRebuilt();   // 20261004 ZJH 换型按新方案整个重装过：编辑器欠的那次重装作废
+            return bBuilt;
+        },
         // 20260914 ZJH 启停顺序**与 assembleAndStart 逐字一致：两边都是链路先**。
         // 起时链路先：链路起来只是开始连（连不上就按退避重试，不阻塞），而工位一起来就可能出结果——
         // 那时链路已经在了，第一条结果不会白白进失联缓冲。
