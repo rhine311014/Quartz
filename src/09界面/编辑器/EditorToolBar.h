@@ -1,6 +1,6 @@
 #pragma once
 // 20260907 ZJH U1-b Task 4（简报 §Step 3）：流程编辑器顶栏——与运行画面 TopBar 同高（44px）、同 chip 风格，
-// 但按钮集不同（试跑一帧/应用到运行/保存/主题，没有 TopBar 的启停/冻结/编辑流程）。同 TopBar 的既有分层
+// 但按钮集不同（试跑一帧/保存/主题；「应用到运行」20261004 已删，没有 TopBar 的启停/冻结/编辑流程）。同 TopBar 的既有分层
 // 原则：本类不认识 Solution/FlowCanvasModel 这些内核/模型类型，只认字符串、布尔值和信号——FlowEditController
 // （Task 5）从各自的数据源摘出标量喂给 setXxx，四个按钮点击只转发信号，本类不判断"该不该真的应用/是否有
 // 未保存改动"这类业务逻辑，那是 FlowEditController 的事
@@ -49,13 +49,11 @@ public:
     // （当时 Produces 接口与 Task 5 消费清单都没列），于是它一直显示占位文案——T7 截图会看到一颗空 chip。
     // 本方法把它填上；名字为空时显示「未命名」，不留空 chip
     void setSolutionName(const QString& strName);
-    // 20260907 ZJH 「应用到运行」高亮：bPending 真时置成主色底 + colorOnAccent 字（Theme.cpp buildStyleSheet
-    // 新增的 QPushButton[primary="true"] 规则），假时退回普通按钮外观
-    void setApplyPending(bool bPending);
+    // 20261004 ZJH setApplyPending（「应用到运行」高亮）随按钮一起删了：画布改了就自动同步进方案
     // 20260909 ZJH U1-d Task 3：「试跑一帧」按钮的可用性。为什么需要它——试跑改成本地执行（LocalFlowRunner
     // 派工作线程跑一遍草稿）之后，一次试跑从点下去到出结果之间有一段真实的等待（instantiate 可能触发形状匹配
     // 训练，秒级起步）。这段时间按钮必须禁用：本地执行器忙则忽略新请求，按钮还亮着只会让用户连点几次却毫无
-    // 反应，以为程序死了。与 setApplyPending 的分工——那个改的是"要不要高亮"，这个改的是"能不能点"，互不干扰
+    // 反应，以为程序死了
     void setTrialRunEnabled(bool bEnabled);
     // 20260907 ZJH 右侧提示区；bError 真时用 colorNg 显示，5 秒后自动清空（QTimer 单次触发，每次调用本方法重置计时）
     void setHint(const QString& strText, bool bError);
@@ -93,7 +91,6 @@ signals:
     // 这颗按钮是给不知道该拖哪个的人用的
     void addToolClicked();
     void trialRunClicked();
-    void applyClicked();
     void saveClicked();
     void themeClicked();
     void liveToggleRequested(bool bWant);   // 20260927 ZJH ③ P3：用户点了「试跑真发」：想打开（真）/ 想关闭（假）
@@ -117,7 +114,6 @@ private:
     bool         m_bStationUserEnabled = true;
     QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边
     QPushButton* m_pBtnTrial     = nullptr;
-    QPushButton* m_pBtnApply     = nullptr;
     QPushButton* m_pBtnSave      = nullptr;
     QPushButton* m_pBtnTheme     = nullptr;
     ElidedChip*  m_pHint         = nullptr;   // 20260930 ZJH 提示区：住在工位下拉与按钮之间吃伸缩空间，长句省略，不撑宽工具条

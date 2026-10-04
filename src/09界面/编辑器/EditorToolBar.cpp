@@ -102,10 +102,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pLiveChip = pLiveChip;
     pLayout->addWidget(m_pLiveChip, 0, Qt::AlignVCenter);
 
-    m_pBtnApply = new QPushButton(tr("应用到运行"), this);
-    // 20260925 ZJH 应用到运行**刻意不给快捷键**：它会重建产线上的工位，是个改产线状态的动作（见 EditorKeys.h）
-    connect(m_pBtnApply, &QPushButton::clicked, this, &EditorToolBar::applyClicked);
-    pLayout->addWidget(m_pBtnApply, 0, Qt::AlignVCenter);
+    // 20261004 ZJH 「应用到运行」按钮删了（用户 10-04「拖到节点图后直接可以编辑，其他家都是这么做的，删除应用到运行按钮」）：
+    // 画布改了就自动同步进方案，运行在「启动」/ 产线在跑时停手片刻后自己跟上（见 FlowEditController::applyTopology）
 
     m_pBtnSave = new QPushButton(tr("保存"), this);
     m_pBtnSave->setToolTip(keys::tipText(tr("把当前方案写回它自己的文件"), keys::save()));
@@ -186,15 +184,7 @@ void EditorToolBar::setSolutionName(const QString& strName) {
     m_pSolutionChip->setText(tr("方案 %1").arg(strName.isEmpty() ? tr("未命名") : strName));
 }
 
-void EditorToolBar::setApplyPending(bool bPending) {
-    m_pBtnApply->setProperty("primary", bPending);
-    // 20260907 ZJH unpolish+polish 是 Qt 动态属性驱动 QSS 变化的标准写法：QSS 属性选择器（Theme.cpp
-    // buildStyleSheet 新增的 QPushButton[primary="true"]）只在控件"重新走一遍样式匹配"时才会生效，单纯
-    // setProperty 不会自动触发这一步。unpolish 先清掉旧样式缓存，polish 按新属性值重新套用，两步都要
-    m_pBtnApply->style()->unpolish(m_pBtnApply);
-    m_pBtnApply->style()->polish(m_pBtnApply);
-    m_pBtnApply->update();
-}
+// 20261004 ZJH setApplyPending（「应用到运行」的高亮）随按钮一起删了
 
 void EditorToolBar::setLiveSwitchAvailable(bool bAvailable, const QString& strWhyNot) {
     m_pBtnLive->setEnabled(bAvailable);

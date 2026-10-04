@@ -200,6 +200,15 @@ public:
     // 切到生产态、换型重载等。本类自己的换工位 / 关闭路径已经各自收过，重复调是 no-op
     void cancelImageEdits();
 
+    // ---- 20261004 ZJH 改了就生效之后，「运行跟上」交给组合根在这三个时刻问一声 ----
+    // 「启动」之前：画布排着的改动先写进方案，运行还欠一次重装就先按新流程重装（停着的只装不起，启动由调用方接着做）。
+    // 返回假 = 重装失败，原因写进 *pErr（启动那一路照常把它报出来），产线不要启动
+    bool flushRuntimeBeforeStart(QString* pErr);
+    // 离开调机态（切回生产）：画布排着的改动写进方案；产线在跑且运行还欠着就当场切到新流程（不等那 1.5 s）
+    void settleRuntimeOnLeave();
+    // 运行被别的路按当前方案整个重装过（换型）：欠的那次已经还了，「启动」时不必再装一遍
+    void markRuntimeRebuilt();
+
 signals:
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
     // 直接把 FlowCanvas 的信号暴露给宿主也行，但那会让宿主认识 FlowCanvas 这个类型；
@@ -236,11 +245,9 @@ protected:
 private slots:
     void onStationChanged(const QString& strStation);   // 工具栏工位下拉：草稿脏先问三选一，取消则把下拉退回去
     void onNodeSelected(const QString& strNode);        // 画布单选变化：属性面板与预览节点跟着走
-    void onApplyClicked();                              // 「应用到运行」按钮
-    // 20260927 ZJH ②：「应用到运行」前的引用体检确认。只拦**这次新引入**的错误（与方案现行流程比差集），只挪版面不问；
-    // 返回 false = 用户选了不应用
-    bool confirmRefIssuesBeforeApply();
-    // 20260927 ZJH ② 复查 C2/C8/C9：待应用流程相对方案现行流程**新引入**的引用错误（草稿名）；确认框与应用留痕共用
+    // 20261004 ZJH 原来这里还有 onApplyClicked（「应用到运行」按钮）与 confirmRefIssuesBeforeApply（应用前的引用体检确认框），
+    // 随按钮一起删了——画布改了就自动同步进方案（scheduleSync / applyTopology），新引入的引用错误改为顶栏红字 + 日志
+    // 20260927 ZJH ② 复查 C2/C8/C9：待同步流程相对方案现行流程**新引入**的引用错误（草稿名）；同步时留痕用
     QVector<vision::RefIssue> newApplyRefErrors(const vision::StationDef* pLiveDef, const vision::Flow& flowToApply) const;
     // 20260927 ZJH ② 复查 C9/C16：把新引入的引用错误写日志（分类「引用体检」），每条应用路径都走
     void logNewRefErrors(const QVector<vision::RefIssue>& vecNew, const vision::Flow& flowApplied) const;
@@ -290,9 +297,17 @@ private:
     // 那条"解冻却收不到 freezeToggled"的路径（它当初正是 I3 那个"画面看着没冻、实则永远早退"的根源）
     void leaveLocalResult();
     void loadStation(const QString& strStation);         // 把某工位的已应用流程读进草稿并重建画布/面板/预览
-    bool applyTopology();                                 // 「应用到运行」的全部动作；返回真 = 方案与运行都跟上了
-    void retryRebuild();                                  // 20260907 ZJH I5：草稿不脏、只有运行没跟上时，只重试 fnApplyTopology 这一步
-    void refreshApplyPending();                           // 20260907 ZJH I5：按「草稿脏 || 运行待重建」两个事实一起算按钮高亮
+    // 20261004 ZJH 改了就生效（用户 10-04「删除应用到运行按钮」）：把画布同步进方案——只挪位置写坐标（不记审计），
+    // 结构变了整份替换（记审计、刷新面板、记下「运行欠一次重装」）。返回真 = 方案已与画布一致（没东西可同步也算）；
+    // 假 = 结构改动没写进去（校验不过 / 身份不够），原因已在顶栏。原来的 retryRebuild / refreshApplyPending 随按钮一起删了
+    bool applyTopology();
+    void scheduleSync();                                  // 画布改了：排一次同步（0 ms 单发，同一轮事件里的几次改动合成一次）
+    void flushSync();                                     // 排着的同步当场做掉（换工位 / 换型 / 关窗 / 启动 / 面板要显示新节点之前）
+    // 运行跟上（停全部工位、按方案重装、原来在跑就接着跑）。产线在跑：停手 1.5 s 后自动做；停着：等「启动」
+    void scheduleRuntimeFollow();
+    void onRuntimeFollowTimer();
+    // 当场重装运行。bWarnOnFail = 产线原本在跑（失败会让产线停下，弹一个框）；pErr 回传原因。欠着才做，返回真 = 不欠了
+    bool rebuildRuntime(bool bWarnOnFail, QString* pErr);
     // 20260926 ZJH D1-A1：「有没有没应用的改动」——草稿偏离基线，或登记的输入图绑定与方案值不同（草稿可能没变）。
     // 应用按钮、换工位 / 关窗 / 换型前的询问都按它，原先只看 dirty() 会把只有登记的改动一声不响丢掉
     bool draftChanged() const;
@@ -301,8 +316,8 @@ private:
     void pasteParamsToLive(const QString& strCur, const abi::ParamSet& params);
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
-    void noticeRebuildPending(bool bLeavingStation);      // 20260907 ZJH I5：离开/关窗时若运行仍未重建，说明一句（换工位时顺带清标志）
-    void showNodeIfApplied(const QString& strNode);       // 已应用的节点才给属性面板，未应用的只提示"先点应用"
+    // 20261004 ZJH noticeRebuildPending（离开 / 关窗时说一句「运行尚未重建」）删了：运行欠的那次重装由「启动」/ 切回生产态还
+    void showNodeIfApplied(const QString& strNode);       // 方案里有的节点给属性面板；刚拖进来的先同步进方案再给
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /
     // 把预览拉高）连同它用的 m_lstMidSizesBeforeRoi 一并删除——那三件事只在"编辑器自己进图上编辑"时才需要，
@@ -349,6 +364,8 @@ private:
     // 为真时 openStation 只切工位、不 show 自己
     bool       m_bPanelsDetached = false;
 
+    // 20261004 ZJH 改了就生效之后这个标志的意思变成「方案已按画布改了结构、运行还按旧流程装着」。它说的是整个运行
+    // （重装是全量的），不是某一个工位：换工位不清；运行真按当前方案重装过（rebuildRuntime 成功 / 换型 markRuntimeRebuilt）才清
     bool       m_bRebuildPending = false;
 
     // 20260909 ZJH U1-d Task 3：本地执行（试跑一帧 / 运行到此）
@@ -399,6 +416,8 @@ private:
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;
+    QTimer*          m_pSyncTimer = nullptr;      // 20261004 ZJH 改了就生效：0 ms 单发，同一轮事件里的几次画布改动合成一次同步
+    QTimer*          m_pRebuildTimer = nullptr;   // 20261004 ZJH 产线在跑时停手 1.5 s 再让运行跟上（连续编辑只重装一次）
     QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
     void             scheduleAutoRun(const QString& strNode);
 

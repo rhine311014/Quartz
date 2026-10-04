@@ -7043,10 +7043,6 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>Trial Live Send</translation>
         </message>
         <message>
-            <source>应用到运行</source>
-            <translation>Apply to Run</translation>
-        </message>
-        <message>
             <source>保存</source>
             <translation>Save</translation>
         </message>
@@ -7605,8 +7601,8 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>The tools installed on this machine are not enough to build the "%1" skeleton</translation>
         </message>
         <message>
-            <source>已按「%1」搭好骨架：%2——逐个点开调参，再「应用到运行」</source>
-            <translation>Built the "%1" skeleton: %2 — open each node to tune its parameters, then "Apply to Run"</translation>
+            <source>已按「%1」搭好骨架：%2——逐个点开就能调参（改了就生效）</source>
+            <translation>Skeleton built for "%1": %2 — open each node to adjust its parameters (changes take effect immediately)</translation>
         </message>
         <message>
             <source>、</source>
@@ -7741,12 +7737,52 @@ Rename anyway?</translation>
             <translation>Saved the %1 and submitted retraining; </translation>
         </message>
         <message>
-            <source>「%1」还没应用到运行，方案里同名的是另一个节点——先点「应用到运行」</source>
-            <translation>"%1" has not been applied to run, and the node with that name in the solution is a different one: click "Apply to Run" first</translation>
+            <source>工位「%1」画布上有改动没能生效（原因见编辑区顶栏）。</source>
+            <translation>Station "%1" has canvas changes that did not take effect (see the reason in the editor's top bar).</translation>
         </message>
         <message>
-            <source>「%1」还没应用到运行：先点「应用到运行」，再给它框区域、做模板</source>
-            <translation>"%1" has not been applied to run: click "Apply to Run" first, then draw its regions and build its template</translation>
+            <source>再试一次 = 重新写进方案；丢弃 = 退回方案里现在那一份；取消 = 留在这里继续改。</source>
+            <translation>Try again = write them into the solution again; Discard = go back to the version currently in the solution; Cancel = stay here and keep editing.</translation>
+        </message>
+        <message>
+            <source>再试一次</source>
+            <translation>Try again</translation>
+        </message>
+        <message>
+            <source>编辑器此刻在「%1」，无法替「%2」写入画布上的改动——请先在编辑器切到那个工位</source>
+            <translation>The editor is on "%1" right now and cannot write the canvas changes for "%2" — switch the editor to that station first</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案，具体原因看编辑区顶栏的提示行</source>
+            <translation>The canvas changes could not be written into the solution; see the hint line in the editor's top bar for the reason</translation>
+        </message>
+        <message>
+            <source>当前身份不能改流程：画布上的改动没有生效（草稿留着，换工程师账号登录后再动一下画布即可写进去）</source>
+            <translation>The current role cannot change the flow: the canvas changes did not take effect (the draft is kept; sign in as an engineer and touch the canvas again to write them in)</translation>
+        </message>
+        <message>
+            <source>这次改动没有生效：%1</source>
+            <translation>This change did not take effect: %1</translation>
+        </message>
+        <message>
+            <source>改动已生效，但引入了 %1 处引用错误（看卡片右下角的红标 / 日志「引用体检」）</source>
+            <translation>The change took effect, but it introduced %1 reference error(s) (see the red marks at the bottom right of the cards / the "reference check" log)</translation>
+        </message>
+        <message>
+            <source>正在把运行切到新流程…</source>
+            <translation>Switching the runtime to the new flow…</translation>
+        </message>
+        <message>
+            <source>运行没能切到新流程：%1</source>
+            <translation>The runtime could not switch to the new flow: %1</translation>
+        </message>
+        <message>
+            <source>产线已停下。修好原因后点「启动」，会再按新流程重装一次。</source>
+            <translation>The line has stopped. Fix the cause and click "Start"; it will rebuild with the new flow once more.</translation>
+        </message>
+        <message>
+            <source>运行已切到新流程</source>
+            <translation>The runtime is now on the new flow</translation>
         </message>
         <message>
             <source>「%1」：参数在右侧；重新建模点「训练」，或点图像上方的「ROI」重框模型区</source>
@@ -7853,100 +7889,12 @@ Rename anyway?</translation>
             <translation>Editing an ROI on the image: click "OK" or "Cancel" first, then switch stations</translation>
         </message>
         <message>
-            <source>工位「%1」有未应用的拓扑改动。</source>
-            <translation>Station "%1" has topology changes that are not applied.</translation>
-        </message>
-        <message>
-            <source>应用 = 提交到运行；丢弃 = 退回已应用的那一份；取消 = 留在这里继续改。</source>
-            <translation>Apply = commit to the run; Discard = go back to the applied version; Cancel = stay here and keep editing.</translation>
-        </message>
-        <message>
-            <source>应用</source>
-            <translation>Apply</translation>
-        </message>
-        <message>
             <source>丢弃</source>
             <translation>Discard</translation>
         </message>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
-        </message>
-        <message>
-            <source>该节点尚未应用到运行，先点「应用到运行」再改参数</source>
-            <translation>This node is not applied to the run yet; click "Apply to Run" first, then change parameters</translation>
-        </message>
-        <message>
-            <source>已取消应用：有引用问题没改（看卡片右下角的红标）</source>
-            <translation>Apply cancelled: reference problems are not fixed (see the red badge at the lower right of the card)</translation>
-        </message>
-        <message>
-            <source>还没应用的节点（应用后才能在属性面板里改）：</source>
-            <translation>Nodes not applied yet (they can be changed in the property panel after applying):</translation>
-        </message>
-        <message>
-            <source>…另有 %1 条</source>
-            <translation>…and %1 more</translation>
-        </message>
-        <message>
-            <source>这次改动会让运行中的方案读不到下面这些引用（应用后立即生效）：
-
-%1
-
-仍要应用吗？</source>
-            <translation>This change will leave the running recipe unable to read the references below (effective as soon as it is applied):
-
-%1
-
-Apply anyway?</translation>
-        </message>
-        <message>
-            <source>运行尚未按新方案重建，方案会照常保存；下次打开编辑器可再点「应用到运行」。</source>
-            <translation>The run has not been rebuilt with the new recipe; the recipe is saved as usual; next time you open the editor you can click "Apply to Run" again.</translation>
-        </message>
-        <message>
-            <source>正在应用…</source>
-            <translation>Applying…</translation>
-        </message>
-        <message>
-            <source>运行重建仍未成功：%1</source>
-            <translation>Rebuilding the run still failed: %1</translation>
-        </message>
-        <message>
-            <source>已应用并重建</source>
-            <translation>Applied and rebuilt</translation>
-        </message>
-        <message>
-            <source>编辑器此刻在「%1」，无法替「%2」应用草稿——请先在编辑器切到那个工位</source>
-            <translation>The editor is on "%1" now and cannot apply the draft for "%2" — switch the editor to that station first</translation>
-        </message>
-        <message>
-            <source>应用到运行没成功，具体原因看编辑区顶栏的提示行</source>
-            <translation>Apply to Run did not succeed; see the hint line on the editor top bar for the reason</translation>
-        </message>
-        <message>
-            <source>当前身份不能应用流程改动，请重新登录工程师账号（草稿保留）</source>
-            <translation>The current user cannot apply flow changes; log in again as an engineer (the draft is kept)</translation>
-        </message>
-        <message>
-            <source>应用失败：%1</source>
-            <translation>Apply failed: %1</translation>
-        </message>
-        <message>
-            <source>方案已更新，运行重建失败：%1</source>
-            <translation>Recipe updated, but rebuilding the run failed: %1</translation>
-        </message>
-        <message>
-            <source>已应用</source>
-            <translation>Applied</translation>
-        </message>
-        <message>
-            <source>已应用（仅版面）</source>
-            <translation>Applied (layout only)</translation>
-        </message>
-        <message>
-            <source>%1，但引入了 %2 处引用错误（看卡片右下角的红标 / 日志「引用体检」）</source>
-            <translation>%1, but %2 reference errors were introduced (see the red badge at the lower right of the card / log "引用体检")</translation>
         </message>
         <message>
             <source>试跑进行中</source>
@@ -10124,20 +10072,12 @@ Reference warning: %1</translation>
             <translation>Switched to node "%1" — the working image is unchanged; change parameters to see the result</translation>
         </message>
         <message>
-            <source>该节点尚未应用到运行，先在编辑器点『应用到运行』</source>
-            <translation>This node is not applied to the run yet; first click "Apply to Run" in the editor</translation>
+            <source>节点「%1」还没写进方案，看编辑区顶栏的提示</source>
+            <translation>Node "%1" has not been written into the solution yet; see the hint in the editor's top bar</translation>
         </message>
         <message>
-            <source>节点「%1」还没应用到运行，现在应用并继续？
-
-（会把编辑器里这个工位的整份草稿一起生效，并重建一次运行）</source>
-            <translation>Node "%1" is not applied to the run yet. Apply now and continue?
-
-(This makes the editor's whole draft for this station take effect and rebuilds the run once)</translation>
-        </message>
-        <message>
-            <source>已应用到运行，但方案里仍然没有节点「%1」——它可能刚被改名或删掉了</source>
-            <translation>Applied to the run, but node "%1" is still not in the recipe — it may have just been renamed or deleted</translation>
+            <source>方案里没有节点「%1」——它可能刚被改名或删掉了</source>
+            <translation>The solution has no node "%1" — it may have just been renamed or deleted</translation>
         </message>
         <message>
             <source>当前帧</source>
@@ -11112,12 +11052,12 @@ Reference warning: %1</translation>
 If you are sure, click "Write Anyway"</translation>
         </message>
         <message>
-            <source>（编辑器里有这个名字，还没应用到运行——先点「应用到运行」，或填运行中的名字）</source>
-            <translation> (this name exists in the editor but is not applied to the run yet — click "Apply to Run" first, or enter the running name)</translation>
+            <source>（编辑器里有这个名字，但还没写进方案——看编辑区顶栏的原因，或填运行中的名字）</source>
+            <translation>(the editor has this name, but it has not been written into the solution yet — see the reason in the editor's top bar, or use the running name)</translation>
         </message>
         <message>
-            <source>（编辑器里有这个名字，还没应用到运行）</source>
-            <translation> (this name exists in the editor but is not applied to the run yet)</translation>
+            <source>（编辑器里有这个名字，但还没写进方案）</source>
+            <translation>(the editor has this name, but it has not been written into the solution yet)</translation>
         </message>
         <message>
             <source>引用问题（运行中的方案）：
@@ -12987,8 +12927,8 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation> images</translation>
         </message>
         <message>
-            <source>按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。每台相机在写的张数会从相机的像素池里扣块，改了要「应用到运行」或重启才生效；其余立即生效。</source>
-            <translation>Deletion by age: "keep N days" = today and the N-1 days before. NG is never deleted when free space runs low — the space may be taken by other programs, and evidence is not traded for it; if still not enough after deleting, image saving stops and an alarm is raised. When the system date looks wrong (many days later than last seen), cleanup by age pauses automatically and resumes after you confirm on the "Status" page. The number of images being written per camera is taken out of the camera's pixel pool; changing it takes effect after "Apply to Run" or a restart; everything else takes effect immediately.</translation>
+            <source>按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。每台相机在写的张数会从相机的像素池里扣块，改了要重启软件才生效；其余立即生效。</source>
+            <translation>Deletion by age: "keep N days" = today and the N-1 days before. NG is never deleted when free space runs low — the space may be taken by other programs, and evidence is not traded for it; if still not enough after deleting, image saving stops and an alarm is raised. When the system date looks wrong (many days later than last seen), cleanup by age pauses automatically and resumes after you confirm on the "Status" page. The number of images being written per camera is taken out of the camera's pixel pool; changing it takes effect after restarting the software; everything else takes effect immediately.</translation>
         </message>
         <message>
             <source>磁盘与清理</source>

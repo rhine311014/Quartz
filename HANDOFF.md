@@ -1,6 +1,8 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-09-30 23:28
+> 保存时间: 2026-10-04 19:56
+> 触发原因（最新）: 里程碑——用户 10-04「删除应用到运行按钮，拖到节点图后直接可以编辑」，方案 A 确认，**改了就生效**做完，在本地分支 `ui-apply-live`（从 origin/main `50f122c` 新开），推送 / 开 PR 待问（第 000000000 节）。
+> 上一版（09-30 23:28）是 PR #15 合进 main 时写的，见第 00000000 节。
 > 触发原因（最新）: 用户 23:26「推送、开 PR 并合并」→ `ui-inline-train`（H1 `06f249e` + H2 `32dadff`）随 PR 合进 main，本交接随 PR 一起合入。
 > 触发原因（最新）: 里程碑——用户 22:38「点训练有弹出面板了，不用弹出了，后面都用这种模式」，方案 A 22:52 确认，**训练 / 掩模 / 负区域 / 双击卡片在主界面就地做 + 多模板同步**做完，在本地分支 `ui-inline-train`（从 origin/main `53ee057` 新开），推送 / 开 PR 待问（第 00000000 节）。
 > 上一版（21:19）是 PR #14 合进 main 时写的，见第 0000000 节。
@@ -20,6 +22,32 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000000. 当前任务：删除「应用到运行」，改了就生效（用户 10-04 19:12）——**做完，在本地分支 `ui-apply-live`，推送 / 开 PR 待问**
+
+### 1. 任务与授权
+- 用户原话：「添加节点后要应用到运行才能改参数，改成拖到节点图后直接可以编辑，其他家都是这么做的，删除应用到运行按钮」。
+- 方案 A 用户 19:27 确认：画布改了就写进方案；运行跟上——产线停着等「启动」、在跑时停手 1.5 s 自动重装、切回生产当场。
+  记忆已加 feedback-no-apply-button-edit-live。
+
+### 2. 已完成（分支 `ui-apply-live`，本地提交，未推送）
+- [x] 原工作树 `.claude/worktrees/ui-template-wizard` 目录被清空（合并后自动清理），19:27 在原位置 `git worktree add -b ui-apply-live origin/main` 重建，`cmake --preset vs2026` 全量编过。
+- [x] AL1 `c1994fa`：syncKind / replaceLayout / 删节点拍有效参数（TDD 三条先红后绿）。
+- [x] AL2：编辑器自动同步 + 运行跟上 + 删按钮 / 确认框 / 弹框 + main.cpp 三处接线 + 文字 + 英文 18 条 + 夹具 `QUARTZ_DEV_ADD_NODE` + README / DEVLOG。
+- [x] 实机四个场景都过（见 DEVLOG 10-04 19:55）。
+
+### 3. 未完成
+- [ ] 推送 `ui-apply-live` / 开 PR——**待问用户**（分支已 `--unset-upstream`，推送写 `git push -u origin ui-apply-live`）。
+- [ ] 合进 main 后：用户主仓库 `git -C E:/DevelopmentTools/Quartz pull --ff-only`，我重编主仓库 Debug（先备份 recipes / config / data / logs，核 default.json 哈希）。
+- [ ] 没在实机走过：写不进方案的那条路（校验不过 / 降权）出现三选一「再试一次」；产线在跑时自动重装失败的弹框。
+- [ ] 遗留（本轮没改）：标定保存后重装（main.cpp 标定那段）仍无条件 assembleAndStart——停着的产线会被拉起来，与这次修掉的「应用」同一个毛病。
+
+### 4. 关键文件
+- `src/09界面/编辑器/FlowEditController.cpp`：「改了就生效」一节（`scheduleSync` / `applyTopology` / `rebuildRuntime` / `flushRuntimeBeforeStart` / `settleRuntimeOnLeave`）。
+- `src/10应用/main.cpp`：`editor.setApplyTopology`（保持运行态）、`window.setRunControl` 启动回调（先 `flushRuntimeBeforeStart`）、切生产态（`settleRuntimeOnLeave`）、换型装配（`markRuntimeRebuilt`）、夹具 `QUARTZ_DEV_ADD_NODE`。
+
+### 5. 下次会话
+先问用户要不要推送开 PR；合并后等用户 pull，再重编主仓库 Debug 让他看（拖一个节点进画布，右栏当场有参数，顶栏没有「应用到运行」）。
 
 ## 00000000. 当前任务：训练 / 掩模在主界面就地做（用户 09-30 22:38）——**做完，已随 PR 合进 main**
 

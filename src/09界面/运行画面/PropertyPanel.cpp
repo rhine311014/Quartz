@@ -820,9 +820,9 @@ QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant
     for (const vision::RefIssue& i : vecNew) {
         // 本节点键上的照旧只说原因；落在别的键 / 别的节点上的带上持有者与参数名，不然看不出说的是哪一处
         QString strLine = (i.strNode == m_model.node() && i.strKey == strKey) ? i.strText : vision::describeRefIssue(i, flowAfter, m_registry);
-        // 名字在编辑器草稿里有、方案里没有：多半是改了名 / 新拖进来还没应用
+        // 名字在编辑器草稿里有、方案里没有：画布的改动没能写进方案（20261004 起改了就生效，只剩校验不过 / 身份不够这一种）
         if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
-            strLine += tr("（编辑器里有这个名字，还没应用到运行——先点「应用到运行」，或填运行中的名字）");
+            strLine += tr("（编辑器里有这个名字，但还没写进方案——看编辑区顶栏的原因，或填运行中的名字）");
         lst << strLine;
     }
     return lst;
@@ -837,7 +837,7 @@ void PropertyPanel::refreshRefNote() {
         m_bRefNoteError = m_bRefNoteError || i.level == vision::RefIssueLevel::Error;
         QString strLine = vision::describeRefIssue(i, pDef->flow, m_registry);
         if (i.code == vision::RefIssueCode::NodeMissing && m_fnDraftHasName && m_fnDraftHasName(m_model.station(), i.strTargetNode))
-            strLine += tr("（编辑器里有这个名字，还没应用到运行）");
+            strLine += tr("（编辑器里有这个名字，但还没写进方案）");
         lst << strLine;
     }
     // 标明是「运行中的方案」：面板改的就是它；画布角标看的是编辑器草稿，两者在应用前可能不同

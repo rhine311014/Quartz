@@ -243,7 +243,7 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
         pV->addLayout(pRowK);
         pV->addWidget(dimLabel(tr("按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；"
                                               "删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。"
-                                              "每台相机在写的张数会从相机的像素池里扣块，改了要「应用到运行」或重启才生效；其余立即生效。"),
+                                              "每台相机在写的张数会从相机的像素池里扣块，改了要重启软件才生效；其余立即生效。"),
                                pPage));
         pV->addStretch(1);
         pTabs->addTab(pPage, tr("磁盘与清理"));
