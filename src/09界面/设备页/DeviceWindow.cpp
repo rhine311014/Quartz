@@ -16,6 +16,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>   // 20261004 ZJH 加入方案时问绑到哪个工位
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
@@ -294,7 +295,14 @@ void DeviceWindow::refreshCameraList() {
         const QJsonObject cam = m_solution.cameras.value(strName).toObject();
         const QString strBrand = cam.isEmpty() ? tr("模拟（缺省）") : cam.value(QStringLiteral("brand")).toString(tr("模拟"));
         const QString strSerial = cam.value(QStringLiteral("serial")).toString();
-        const QString strState = m_hooks.fnCameraState ? stateText(m_hooks.fnCameraState(strName)) : QString();
+        const QString strRawState = m_hooks.fnCameraState ? m_hooks.fnCameraState(strName) : QString();   // 装配层给的（空 = 没装配）
+        QString strState = m_hooks.fnCameraState ? stateText(strRawState) : QString();
+        // 20261004 ZJH 用户 10-04「相机加入方案显示未装配」：光写「未装配」用户不知道下一步做什么。跟上原因——
+        // 没绑到工位 / 绑的工位图像源是文件或文件夹 / 只有从机在用（cameraIdleReason）；原因为空 = 有工位在用，只是还没重装
+        if (m_hooks.fnCameraState && strRawState.isEmpty()) {
+            const QString strWhy = cameraIdleReason(m_solution, strName);
+            strState = strWhy.isEmpty() ? tr("未装配：还没重装") : tr("未装配：%1").arg(strWhy);
+        }
         QStringList lstParts{strName, strBrand};
         if (!strSerial.isEmpty()) lstParts << strSerial;
         if (!strState.isEmpty()) lstParts << strState;
@@ -441,10 +449,11 @@ void DeviceWindow::onApplyFeatures() {
     lstMsg << lstNotes;
     if (!lstFail.isEmpty()) lstMsg << tr("没写进去：%1").arg(lstFail.join(tr("；")));
     if (!lstStructKeys.isEmpty()) {
-        if (askRebuild(tr("改了结构参数（%1）：要重建相机才能生效。").arg(lstStructKeys.join(tr("、"))))) {
-            lstMsg << tr("已重建");
+        // 20261004 ZJH 改了就生效（用户 10-04）：结构参数要重建相机才生效，原来先问「现在重建？」——改成直接重装（保持原运行态）
+        if (rebuildNow()) {
+            lstMsg << tr("改了结构参数（%1），已重装生效").arg(lstStructKeys.join(tr("、")));
         } else {
-            lstMsg << tr("结构参数下次重建（重启、换型或在这里再点应用）时生效");
+            lstMsg << tr("结构参数（%1）已写进方案，重装失败，下次重装（重启、换型或再点应用）时生效").arg(lstStructKeys.join(tr("、")));
         }
     }
     rebuildFeatureTable();
@@ -470,10 +479,67 @@ void DeviceWindow::onAddFoundCamera() {
         return;
     }
     emit solutionEdited();
+    // 20261004 ZJH 用户 10-04「相机加入方案显示未装配」：装配器按工位建相机，没绑到本机相机来源工位的相机不会被打开——
+    // 列表里「未装配」、预览与读写参数都用不了，原来还得自己去「工位」页选相机、点应用、再答「现在重建？」。
+    // 改成加入时紧接着问一句绑到哪个工位：选了就绑（图像源是文件 / 文件夹的一并改成相机取图）、直接重装
+    const QVector<BindChoice> vecChoices = bindChoicesOf(m_solution);   // 本机工位
+    QString strBoundTo;   // 绑到了哪个工位（空 = 没绑）
+    QString strBindErr;   // 绑不上的原因
+    bool bRebuilt = false;   // 绑上之后重装成功没有
+    if (!vecChoices.isEmpty()) {
+        QStringList lstItems;   // 对话框里的选项：每个工位一行 + 最后「先不绑」
+        for (const BindChoice& c : vecChoices) {
+            QString strText = c.strCurrentCamera.isEmpty() ? tr("%1（现在没有相机）").arg(c.strStation)
+                                                          : tr("%1（换掉现在的 %2）").arg(c.strStation, c.strCurrentCamera);
+            if (c.bFileSource) strText += tr("——图像源现在是文件 / 文件夹，会改成相机取图");   // 说在前头：这一步会改流程参数
+            lstItems << strText;
+        }
+        lstItems << tr("先不绑（相机先不打开，以后在「工位」页绑）");
+        bool bOk = false;   // 用户点了确定（取消 / 关窗 = 先不绑）
+        const QString strPicked = QInputDialog::getItem(this, tr("把 %1 绑到哪个工位").arg(strName),
+                                                        tr("绑上就按这个工位打开相机，马上能预览、改参数："), lstItems, 0, false, &bOk);
+        const int nPick = bOk ? static_cast<int>(lstItems.indexOf(strPicked)) : -1;   // 选的是第几个工位（最后一项「先不绑」不在 vecChoices 里）
+        if (nPick >= 0 && nPick < vecChoices.size()) {
+            BindUndo undo;   // 绑之前的样子：重装失败要退回去
+            strBindErr = bindCameraToStation(&m_solution, strName, vecChoices[nPick].strStation, &undo);
+            if (strBindErr.isEmpty()) {
+                strBoundTo = vecChoices[nPick].strStation;
+                emit solutionEdited();
+                const bool bWasRunning = productionRunning();   // 绑之前产线在不在跑（重装失败会把它停下，退回后要按这个起）
+                QString strOpenErr;   // 重装失败的原因（多半是相机打不开：网络不通 / 被占用）
+                bRebuilt = rebuildWith(bWasRunning, false, &strOpenErr);   // 直接重装；失败先不弹框，下面退回原绑定再说
+                if (!bRebuilt) {
+                    // 20261004 ZJH 实机（10-04）：绑上真相机后打不开（MV_E_NETER 0x80000206），装配失败会清空全部工位，方案又已改成用这台相机——
+                    // 产线从此起不来。退回绑之前（相机列表、图像源来源），再按原样重装，让运行回到能跑的样子；相机本身留在方案里（用户加的）
+                    const QString strUndoErr = undoBindCamera(&m_solution, undo);
+                    emit solutionEdited();
+                    QString strRestoreErr;   // 退回之后重装的失败原因
+                    const bool bRestored = strUndoErr.isEmpty() && rebuildWith(bWasRunning, true, &strRestoreErr);
+                    if (!strUndoErr.isEmpty()) {
+                        strBindErr = tr("绑到 %1 后打不开：%2；退回原来的绑定也失败了：%3（请到「工位」页手动改回）").arg(strBoundTo, strOpenErr, strUndoErr);
+                    } else if (!bRestored) {
+                        strBindErr = tr("绑到 %1 后打不开：%2；已退回原来的绑定，但重装也失败了：%3").arg(strBoundTo, strOpenErr, strRestoreErr);
+                    } else {
+                        strBindErr = tr("绑到 %1 后打不开：%2；已退回原来的绑定，运行已恢复。问题解决后到「工位」页再绑").arg(strBoundTo, strOpenErr);
+                    }
+                    strBoundTo.clear();   // 最终没绑上
+                }
+            }
+        }
+    }
     refreshCameraList();
     refreshFoundList();
+    refreshStationTable();   // 工位页的相机列跟着变
     for (int i = 0; i < m_pListCams->count(); ++i) if (m_pListCams->item(i)->data(Qt::UserRole).toString() == strName) m_pListCams->setCurrentRow(i);
-    setStatus(m_pLblFeat, tr("已加入方案，名为 %1：到「工位」页把它绑到工位、应用并重建后生效").arg(strName), false);
+    if (!strBindErr.isEmpty()) {
+        setStatus(m_pLblFeat, tr("已加入方案（名为 %1），但没绑上：%2").arg(strName, strBindErr), true);
+    } else if (strBoundTo.isEmpty()) {
+        setStatus(m_pLblFeat, tr("已加入方案，名为 %1；还没绑工位，相机先不打开——到「工位」页绑定后生效").arg(strName), false);
+    } else if (bRebuilt) {
+        setStatus(m_pLblFeat, tr("已加入方案并绑到 %2（名为 %1），已重装：可以预览、改参数了").arg(strName, strBoundTo), false);
+    } else {
+        setStatus(m_pLblFeat, tr("已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页点应用）时生效").arg(strName, strBoundTo), true);
+    }
 }
 
 void DeviceWindow::onPreviewToggled(bool bStart) {
@@ -691,11 +757,11 @@ void DeviceWindow::onApplyStations() {
         return;
     }
     emit solutionEdited();
-    const bool bRebuilt = askRebuild(tr("改了 %1 项工位设置：要重建工位才能生效。").arg(nChanged));
+    const bool bRebuilt = rebuildNow();   // 20261004 ZJH 改了就生效：直接重装，不再问「现在重建？」
     refreshStationTable();
     refreshCameraList();
-    setStatus(m_pLblStation, bRebuilt ? tr("已应用 %1 项并重建").arg(nChanged)
-                                      : tr("已应用 %1 项（写进方案）；下次重建（重启、换型或在这里再点应用）时生效").arg(nChanged), false);
+    setStatus(m_pLblStation, bRebuilt ? tr("已应用 %1 项并重装生效").arg(nChanged)
+                                      : tr("已应用 %1 项（写进方案），重装失败；下次重装（重启、换型或再点应用）时生效").arg(nChanged), !bRebuilt);
 }
 
 // ======================= IO 页（M9 C6d） =======================
@@ -876,18 +942,28 @@ bool DeviceWindow::canEdit() const {
     return PermGuard::instance().can(Capability::EditDevice);
 }
 
-bool DeviceWindow::askRebuild(const QString& strWhy) {
-    if (!m_hooks.fnRebuild) return false;
-    const QMessageBox::StandardButton ret = QMessageBox::question(this, tr("重建"), strWhy + tr("\n现在重建？（产线会停一下）"),
-                                                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (ret != QMessageBox::Yes) return false;
-    stopPreviewIfAny();   // 重建会把相机对象全换掉：预览先收
-    QString strErr;
-    if (!m_hooks.fnRebuild(&strErr)) {
-        QMessageBox::warning(this, tr("重建失败"), strErr);
+// 20261004 ZJH 原来叫 askRebuild：先问「现在重建？（产线会停一下）」再重建。用户 10-04 定了「改了就生效、不要应用这一步」
+// （画布那边删了「应用到运行」），设备窗口同一口径：点了「应用」/「加入方案」就是要它生效，直接重装。
+// 重装由组合根的钩子做（devHooks.fnRebuild：原来在跑才重新起，停着的只装配，不替人把产线拉起来）。
+// 失败仍弹框：产线原本在跑时重装失败，产线会因此停下，这件事必须让人看到
+bool DeviceWindow::rebuildNow() {
+    return rebuildWith(productionRunning(), true, nullptr);   // 原来在跑才重新起：停着就只装配，别替人把产线开起来
+}
+
+bool DeviceWindow::rebuildWith(bool bRunAfter, bool bWarnOnFail, QString* pErr) {
+    if (!m_hooks.fnRebuild) return false;   // 没接重装钩子（单元测试 / 无头）：只改了方案
+    stopPreviewIfAny();   // 重装会把相机对象全换掉：预览先收
+    QString strErr;       // 重装失败的原因
+    if (!m_hooks.fnRebuild(bRunAfter, &strErr)) {
+        if (pErr) *pErr = strErr;
+        if (bWarnOnFail) QMessageBox::warning(this, tr("重装失败"), strErr);
         return false;
     }
     return true;
+}
+
+bool DeviceWindow::productionRunning() const {
+    return m_hooks.fnRunning && m_hooks.fnRunning();
 }
 
 void DeviceWindow::setStatus(QLabel* pLabel, const QString& strText, bool bError) {

@@ -2,6 +2,23 @@
 
 ## [2026-10-04]
 
+### 21:43 - 用户确认合并相机加入即绑定
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 21:41「推送、开 PR 并合并」→ 推 `ui-camera-bind`、开 PR（`5cb56a8` 相机加入方案即绑定工位、打不开自动退回、海康打不开按错误码提示），合并前远端 main 仍是 `87fb091`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
+### 20:46 - 相机加入方案即绑定工位
+- **修改文件**: `src/09界面/设备页/DeviceWindow.cpp/.h`, `src/09界面/设备页/StationBindingModel.cpp/.h`, `src/01视觉内核/Solution.cpp/.h`, `src/03相机/插件/海康/HikCamera.cpp`, `src/10应用/main.cpp`, `src/tests/TestDeviceModels.cpp`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 20:14「相机加入方案显示未装配」。根因：装配器按工位建相机，没绑到本机相机来源工位的相机不打开（用户 20:12 加的 Cam1 没绑；aa_corner.json 的工位1 还是文件夹来源，绑了也不开），预览 / 改参数都用不了。方案 A 20:17 确认（分支 `ui-camera-bind`，从 origin/main `87fb091`）。
+  ① 纯逻辑 TDD（五条用例先红后绿）：`bindChoicesOf`（本机工位 + 现绑相机 + 文件来源标记）、`bindCameraToStation`（副本预检 bindingProblem；文件 / 文件夹来源一并改成相机取图；可带退回信息）、`undoBindCamera`、`cameraIdleReason`（未装配的原因）、`Solution::useCameraSource` / `setFrameSourceKey`（第一个图像源节点的 source，记审计、不热更新）。
+  ② 设备窗口：「加入方案」后问绑到哪个工位（选项里写明会不会改来源，最后一项「先不绑」），选了就绑并直接重装；绑上后重装失败（相机打不开）自动退回原绑定再按原运行态重装，红字说清原因；参数页结构参数、工位页「应用」不再问「现在重建？」直接重装；相机列表「未装配」后跟原因。
+  ③ 组合根：`devHooks.fnRebuild(bRunAfter, pErr)` 改由设备窗口说装完起不起（退回那次要按绑定前的运行态）、新增 `fnRunning`；`DeviceWindow::solutionEdited` 原来没人接，接到编辑器与运行画面的参数刷新。
+  ④ 海康插件：MV_CC_OpenDevice 失败按错误码给提示（0x80000203 被占用 / 0x80000204 忙或断网 / 0x80000206 网络不通查网段 / 0x80000221 IP 冲突），原来一律说「是否被 MVS 客户端占用」。
+  验证：全目标 Debug 0 警告、全量通过；实机（aa_corner.json + 真海康 DA4634385）：加入 → 选工位1 → 打不开（0x80000206，本机网卡与相机不同网段）→ 自动退回 Sim1 / 文件夹、运行恢复，审计五条完整、无「重装失败」弹框。相机真能打开的那条路因现场网络没走到（逻辑有用例）
+- **关联功能**: 设备 / 相机装配
+
 ### 20:01 - 用户确认合并改了就生效
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改

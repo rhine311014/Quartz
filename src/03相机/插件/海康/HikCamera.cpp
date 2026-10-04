@@ -371,8 +371,15 @@ int hikOpen(void* h, const char* szSerial, const QuartzCameraHostApi* pApi, char
 
         nRc = MV_CC_OpenDevice(p->pHandle, MV_ACCESS_Exclusive, 0);
         if (nRc != MV_OK) {
-            char szBuf[192];
-            std::snprintf(szBuf, sizeof(szBuf), "MV_CC_OpenDevice 失败，错误码 0x%08X（相机是否被 MVS 客户端占用？）", static_cast<unsigned int>(nRc));
+            // 20261004 ZJH 原来不管什么错码都提示「相机是否被 MVS 客户端占用？」。10-04 实机打开 DA4634385 报的是 0x80000206（MV_E_NETER，
+            // 网络相关错误：相机 IP 与网卡不在一个网段），照着「被占用」去找会找错方向。按 MvErrorDefine.h 的定义分开说
+            const char* szHint = "看 MVS 客户端能不能打开它";                                                          // 其余错码：先用厂商工具排查
+            if (nRc == MV_E_ACCESS_DENIED) szHint = "没有访问权限：多半被 MVS 客户端或别的程序独占打开着，先关掉它";   // 0x80000203
+            else if (nRc == MV_E_BUSY) szHint = "设备忙或网络断开：查网线、交换机，或等别的程序放开它";                 // 0x80000204
+            else if (nRc == MV_E_NETER) szHint = "网络不通：相机 IP 与本机网卡不在同一网段，或被防火墙挡住——用 MVS 客户端改 IP / 网卡地址后再试";   // 0x80000206
+            else if (nRc == MV_E_IP_CONFLICT) szHint = "相机 IP 与网上别的设备冲突：用 MVS 客户端给它换一个 IP";       // 0x80000221
+            char szBuf[384];
+            std::snprintf(szBuf, sizeof(szBuf), "MV_CC_OpenDevice 失败，错误码 0x%08X（%s）", static_cast<unsigned int>(nRc), szHint);
             quartzCamCopyStr(pErr, nErrBytes, szBuf);
             (void)MV_CC_DestroyHandle(p->pHandle);
             p->pHandle = nullptr;

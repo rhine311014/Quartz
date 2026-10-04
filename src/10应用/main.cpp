@@ -1121,8 +1121,16 @@ int main(int argc, char* argv[]) {
         // 只在 Qt 事件层，不动真鼠标——夹具绝不碰用户的桌面。截图夹具据此截到按穴位分的 SPC 序列与各穴对比
         const QStringList lstDevPick = qEnvironmentVariable("QUARTZ_DEV_PICK").split(QLatin1Char(','), Qt::SkipEmptyParts);
         for (qsizetype i = 0; i < lstDevPick.size(); ++i) {
-            const QString strText = lstDevPick.at(i).trimmed();
-            QTimer::singleShot(9000 + static_cast<int>(i) * 800, &window, [strText] {
+            QString strText = lstDevPick.at(i).trimmed();
+            // 20261004 ZJH 「文字@毫秒」= 开机这么久之后才选（同 QUARTZ_DEV_CLICK）：设备窗口要先由 CLICK 打开、发现的相机要先枚举完
+            int nAtMs = 9000 + static_cast<int>(i) * 800;
+            const qsizetype nAt = strText.lastIndexOf(QLatin1Char('@'));
+            if (nAt > 0) {
+                bool bOk = false;
+                const int nMs = strText.mid(nAt + 1).toInt(&bOk);
+                if (bOk && nMs > 0) { nAtMs = nMs; strText = strText.left(nAt); }
+            }
+            QTimer::singleShot(nAtMs, &window, [strText] {
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_PICK：选「%1」").arg(strText));
                 for (QWidget* pTop : QApplication::topLevelWidgets()) {
                     if (!pTop->isVisible()) continue;
@@ -1133,6 +1141,17 @@ int main(int argc, char* argv[]) {
                         }
                     }
                 }
+                // 20261004 ZJH 下拉框里没有：再找列表行（设备窗口「发现的相机」）。setCurrentRow 发 currentRowChanged，与用户单击同一条路
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QListWidget* pList : pTop->findChildren<QListWidget*>()) {
+                        if (!pList->isVisible()) continue;
+                        for (int n = 0; n < pList->count(); ++n) {
+                            if (pList->item(n)->text().contains(strText)) { pList->setCurrentRow(n); return; }
+                        }
+                    }
+                }
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_PICK：没找到含「%1」的下拉项或列表行").arg(strText));
             });
         }
         // 20260925 ZJH B8：QUARTZ_DEV_STEP=<1..5> → 开机 10 s 后把调机态左栏切到第 N 步。导航的步骤是自绘的小块、
@@ -1304,13 +1323,15 @@ int main(int argc, char* argv[]) {
         return assembler.endPreview(strCam, pErrPv);
     };
     devHooks.fnIsPreviewing = [&assembler](const QString& strCam) { return assembler.isPreviewing(strCam); };
-    devHooks.fnRebuild = [&](QString* pErrRb) {
-        const bool bWasRunning = assembler.started();   // 原来在跑才重新起：停着就只装配，别替人把产线开起来
+    // 20261004 ZJH 装完起不起由设备窗口说（原来这里自己判 assembler.started()）：绑相机后重装失败要退回原绑定再装一次，
+    // 第一次失败已经把产线停了，第二次得按绑定之前的运行态起——只有设备窗口记得那时在不在跑。平常它传的就是 fnRunning 的当前值
+    devHooks.fnRebuild = [&](bool bRunAfter, QString* pErrRb) {
         linkAsm.stop();
         assembler.stopAll();
-        return bWasRunning ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
-                           : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+        return bRunAfter ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                         : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
     };
+    devHooks.fnRunning = [&assembler] { return assembler.started(); };   // 20261004 ZJH 产线此刻在不在跑
     devHooks.fnEnumerate = [&camHost]() {
         QVector<quartz::vision::CameraInfo> vecAll;   // 各品牌插件枚举到的相机
         for (const QString& strBrand : camHost.brands()) {
@@ -1339,6 +1360,12 @@ int main(int argc, char* argv[]) {
     quartz::app::installIoHooks(&devHooks, &assembler);
     quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
+    // 20261004 ZJH 设备窗口改了方案（加相机并绑工位时会把图像源改成相机取图）→ 编辑器与运行画面的参数面板重读方案。
+    // 这条信号原来没人接：设备窗口改的值要等重新选中节点才显示出来
+    QObject::connect(&deviceWin, &quartz::ui::DeviceWindow::solutionEdited, &editor, [&editor, &window] {
+        editor.refreshParams();
+        window.refreshParams();
+    });
     // 主窗口关了设备窗口一起关（与编辑器、节点设置窗口同一个理由：互不为父子，quitOnLastWindowClosed 会等它）
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &deviceWin, [&deviceWin] { deviceWin.close(); });
     // 设备窗口里的预览会把那台相机从检测取流上摘下来：回到生产态、或换人后没有「设备设置」权限，都要把窗口连同预览一起收掉，

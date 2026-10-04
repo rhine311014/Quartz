@@ -1,6 +1,9 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-04 20:01
+> 保存时间: 2026-10-04 21:43
+> 触发原因（最新）: 用户 21:41「推送、开 PR 并合并」→ `ui-camera-bind`（`5cb56a8`）随 PR 合进 main，本交接随 PR 一起合入。
+> 触发原因（最新）: 里程碑——用户 20:14「相机加入方案显示未装配」，方案 A 确认，**加入即绑定工位**做完，在本地分支 `ui-camera-bind`（从 origin/main `87fb091`），推送 / 开 PR 待问（第 0000000000 节）。
+> 上一版（20:01）是 PR #16（删除应用到运行）合进 main 时写的，见第 000000000 节。
 > 触发原因（最新）: 用户 19:59「推送、开 PR 并合并」→ `ui-apply-live`（AL1 `c1994fa` + AL2 `ab837a0`）随 PR 合进 main，本交接随 PR 一起合入。
 > 触发原因（最新）: 里程碑——用户 10-04「删除应用到运行按钮，拖到节点图后直接可以编辑」，方案 A 确认，**改了就生效**做完，在本地分支 `ui-apply-live`（从 origin/main `50f122c` 新开），推送 / 开 PR 待问（第 000000000 节）。
 > 上一版（09-30 23:28）是 PR #15 合进 main 时写的，见第 00000000 节。
@@ -23,6 +26,25 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000000. 当前任务：相机加入方案即绑定工位（用户 10-04 20:14「相机加入方案显示未装配」）——**做完，已随 PR 合进 main**
+
+### 1. 任务与授权
+- 根因：装配器按工位建相机，没绑到本机相机来源工位的相机不打开；用户方案 aa_corner.json 的工位1 是文件夹来源。方案 A 20:17 确认。
+
+### 2. 已完成（本地提交，未推送）
+- [x] 纯逻辑 + TDD（TestDeviceModels 五条）；设备窗口加入即绑定、失败自动退回、不再问「现在重建？」；未装配原因；海康打不开提示按错误码；`solutionEdited` 接上参数刷新。
+- [x] 实机：打不开那条路（0x80000206）验证了退回与恢复。
+
+### 3. 未完成 / 要用户知道
+- [x] 用户 21:41「推送、开 PR 并合并」→ 推 `ui-camera-bind`、开 PR、合进 main（合并前远端 main 仍是 `87fb091`、落后 0；仓库没有 CI）。合并后用户 pull，我重编主仓库 Debug（备份 + 核 default.json 哈希）。
+- [ ] **现场网络**：本机打开 DA4634385 报 0x80000206（MV_E_NETER），相机 IP 与网卡不在一个网段——这就是相机块 C0/C1/C7 一直在等的网卡 192.168.99.250/24。网络配好之前这台相机绑哪个工位都打不开（现在会自动退回、说清原因）。
+- [ ] 相机能打开的那条路没在实机走过（逻辑有用例，重装走的是工位页「应用」同一个钩子）。
+
+### 4. 关键文件
+- `src/09界面/设备页/StationBindingModel.cpp`（bindChoicesOf / bindCameraToStation / undoBindCamera / cameraIdleReason）
+- `src/09界面/设备页/DeviceWindow.cpp`（onAddFoundCamera / rebuildWith / refreshCameraList）
+- `src/10应用/main.cpp`（devHooks.fnRebuild / fnRunning / solutionEdited 接线）
 
 ## 000000000. 当前任务：删除「应用到运行」，改了就生效（用户 10-04 19:12）——**做完，已随 PR 合进 main**
 

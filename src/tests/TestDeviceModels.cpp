@@ -2,6 +2,7 @@
 #include "CameraSpec.h"
 #include "DeviceFeatureModel.h"
 #include "StationBindingModel.h"
+#include "StationFrameSource.h"   // 20261004 ZJH 加入即绑定：绑到文件来源工位后核对来源确实成了相机
 #include <doctest/doctest.h>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -283,4 +284,152 @@ TEST_CASE("M9 C6d 绑定表带 IO 触发与结果输出：取行、应用写进�
     CHECK(applyBindingRows(&solution, bindingRowsOf(solution), &nChanged).isEmpty());
     CHECK(nChanged == 0);
     CHECK_FALSE(solution.isDirty());
+}
+
+// ============================================================================
+// 20261004 ZJH 用户 10-04「相机加入方案显示未装配」：装配器按工位建相机，没绑到本机相机来源工位的相机不会被打开。
+// 方案 A：「加入方案」后紧接着问绑到哪个工位，选了就绑、文件 / 文件夹来源一并改成相机取图、再重装
+// ============================================================================
+
+TEST_CASE("10-04 加入即绑定: 候选只列本机工位，带现绑相机与文件来源标记") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("候选"));
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Sim1"), TriggerMode::Continuous));
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位2")));   // 文件来源：绑相机要一并改来源
+    StationDef remote = stationOf(QStringLiteral("从机工位"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);                                     // 从机：本机不装配，不列
+    const QVector<BindChoice> vec = bindChoicesOf(solution);
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0].strStation == QStringLiteral("工位1"));
+    CHECK(vec[0].strCurrentCamera == QStringLiteral("Sim1"));
+    CHECK_FALSE(vec[0].bFileSource);
+    CHECK(vec[1].strStation == QStringLiteral("工位2"));
+    CHECK(vec[1].bFileSource);
+}
+
+TEST_CASE("10-04 加入即绑定: 相机来源工位只换第一台相机；文件来源工位一并改成相机取图；置脏") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("绑定"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.cameras.insert(QStringLiteral("Cam2"), cam);
+    StationDef two = stationOf(QStringLiteral("工位1"), QStringLiteral("Sim1"), TriggerMode::Continuous);
+    two.lstCameras << QStringLiteral("Side");   // 多相机工位：只换第一台，其余原样
+    solution.stations.push_back(two);
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位2")));
+    solution.clearDirty();
+
+    CHECK(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("工位1")).isEmpty());
+    CHECK(solution.station(QStringLiteral("工位1"))->lstCameras == QStringList({QStringLiteral("Cam1"), QStringLiteral("Side")}));
+    CHECK(solution.isDirty());
+
+    // 文件来源工位：绑上 Cam2，同时图像源改成相机取图——不改的话绑了也不开相机，还是「未装配」
+    solution.clearDirty();
+    CHECK(bindCameraToStation(&solution, QStringLiteral("Cam2"), QStringLiteral("工位2")).isEmpty());
+    const StationDef* pTwo = solution.station(QStringLiteral("工位2"));
+    REQUIRE(pTwo != nullptr);
+    CHECK(pTwo->lstCameras.first() == QStringLiteral("Cam2"));
+    CHECK(frameSourceOf(*pTwo).kind == FrameSourceKind::Camera);
+    REQUIRE(pTwo->flow.node(QStringLiteral("图像源")) != nullptr);
+    CHECK(pTwo->flow.node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("camera"));
+    CHECK(pTwo->flow.node(QStringLiteral("图像源"))->params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("a.png"));   // 别的参数不动
+    CHECK(solution.isDirty());
+
+    // useCameraSource 自己：已是相机取图 / 没有图像源节点——什么都不改；未知工位拒绝
+    solution.clearDirty();
+    QString strErr;   // 失败原因
+    CHECK(solution.useCameraSource(QStringLiteral("工位2"), &strErr));   // 已是相机
+    CHECK(solution.useCameraSource(QStringLiteral("工位1"), &strErr));   // 流程里只有模板节点：本来就按相机采集
+    CHECK_FALSE(solution.isDirty());
+    CHECK_FALSE(solution.useCameraSource(QStringLiteral("没有这个工位"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位")));
+}
+
+TEST_CASE("10-04 加入即绑定: 预检不过真方案一点不动——未知工位、从机工位、与别的工位触发冲突") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("预检"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    solution.stations.push_back(stationOf(QStringLiteral("工位3"), QStringLiteral("Sim3"), TriggerMode::Software));
+    StationDef remote = stationOf(QStringLiteral("从机工位"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);
+    solution.clearDirty();
+
+    CHECK_FALSE(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("没有这个工位")).isEmpty());
+    CHECK_FALSE(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("从机工位")).isEmpty());
+    // Cam1 已被连续模式的工位1 用着，再绑给软触发的工位3：一台相机只有一份触发设置，装配会拒——预检就拦下
+    CHECK_FALSE(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("工位3")).isEmpty());
+    CHECK_FALSE(solution.isDirty());
+    CHECK(solution.station(QStringLiteral("工位3"))->lstCameras == QStringList{QStringLiteral("Sim3")});
+    CHECK(solution.station(QStringLiteral("从机工位"))->lstCameras == QStringList{QStringLiteral("Cam9")});
+}
+
+TEST_CASE("10-04 未装配的原因: 在用的不报；没绑工位 / 只绑在文件来源工位 / 只有从机在用 各说一句") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("原因"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    solution.cameras.insert(QStringLiteral("Spare"), cam);
+    solution.stations.push_back(stationOf(QStringLiteral("工位1"), QStringLiteral("Cam1"), TriggerMode::Continuous));
+    solution.stations.push_back(fileStationOf(QStringLiteral("工位2")));   // 引用 Sim1，但文件来源不开相机
+    StationDef remote = stationOf(QStringLiteral("从机工位"), QStringLiteral("Cam9"), TriggerMode::Software);
+    remote.strExecutor = QStringLiteral("slave:从机1");
+    solution.stations.push_back(remote);
+
+    CHECK(cameraIdleReason(solution, QStringLiteral("Cam1")).isEmpty());                 // 本机相机来源工位在用：装配器会建
+    const QString strSpare = cameraIdleReason(solution, QStringLiteral("Spare"));        // 刚加入、还没绑
+    CHECK(strSpare.contains(QStringLiteral("没绑")));
+    const QString strFile = cameraIdleReason(solution, QStringLiteral("Sim1"));          // 只绑在文件来源工位
+    CHECK(strFile.contains(QStringLiteral("工位2")));
+    CHECK(strFile.contains(QStringLiteral("文件")));
+    const QString strRemote = cameraIdleReason(solution, QStringLiteral("Cam9"));        // 只有从机工位在用
+    CHECK(strRemote.contains(QStringLiteral("从机")));
+}
+
+// 20261004 ZJH 实机暴露：绑上真相机后重装，相机打不开（MV_E_NETER 0x80000206：网卡与相机不在一个网段）——装配失败会清空全部工位，
+// 方案又已改成「工位1 用 Cam1、相机取图」，产线从此起不来。绑定必须能原样退回：相机列表、图像源来源都回到绑之前
+TEST_CASE("10-04 加入即绑定: 重装失败要能退回——相机列表与图像源来源回到绑之前") {
+    Solution solution = Solution::makeEmpty(QStringLiteral("退回"));
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    StationDef file = fileStationOf(QStringLiteral("工位1"));   // 文件来源、绑着 Sim1
+    file.lstCameras << QStringLiteral("Side");
+    solution.stations.push_back(file);
+    solution.clearDirty();
+
+    BindUndo undo;   // 绑之前的样子
+    REQUIRE(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("工位1"), &undo).isEmpty());
+    CHECK(undo.strStation == QStringLiteral("工位1"));
+    CHECK(undo.lstOldCameras == QStringList({QStringLiteral("Sim1"), QStringLiteral("Side")}));
+    CHECK(undo.strOldSource == QStringLiteral("file"));
+    REQUIRE(frameSourceOf(*solution.station(QStringLiteral("工位1"))).kind == FrameSourceKind::Camera);
+
+    CHECK(undoBindCamera(&solution, undo).isEmpty());
+    const StationDef* pDef = solution.station(QStringLiteral("工位1"));
+    REQUIRE(pDef != nullptr);
+    CHECK(pDef->lstCameras == QStringList({QStringLiteral("Sim1"), QStringLiteral("Side")}));
+    CHECK(frameSourceOf(*pDef).kind == FrameSourceKind::File);
+    CHECK(pDef->flow.node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("file"));
+    CHECK(solution.cameras.contains(QStringLiteral("Cam1")));   // 相机本身还在方案里（用户加的），只是不再绑工位
+
+    // 绑到本来就是相机取图的工位：来源没改，退回也不碰来源
+    solution.stations.push_back(stationOf(QStringLiteral("工位2"), QStringLiteral("Sim2"), TriggerMode::Continuous));
+    BindUndo undo2;
+    REQUIRE(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("工位2"), &undo2).isEmpty());
+    CHECK(undo2.strOldSource.isEmpty());
+    CHECK(undoBindCamera(&solution, undo2).isEmpty());
+    CHECK(solution.station(QStringLiteral("工位2"))->lstCameras == QStringList{QStringLiteral("Sim2")});
+
+    // 空的退回信息：什么都不做
+    solution.clearDirty();
+    CHECK(undoBindCamera(&solution, BindUndo()).isEmpty());
+    CHECK_FALSE(solution.isDirty());
+
+    // setFrameSourceKey 只认 camera / file / folder
+    QString strErr;   // 拒绝原因
+    CHECK_FALSE(solution.setFrameSourceKey(QStringLiteral("工位1"), QStringLiteral("usb"), &strErr));
+    CHECK_FALSE(strErr.isEmpty());
 }

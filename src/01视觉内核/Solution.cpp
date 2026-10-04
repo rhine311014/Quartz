@@ -320,6 +320,43 @@ bool Solution::setStationCameras(const QString& strStation, const QStringList& l
     return true;
 }
 
+bool Solution::useCameraSource(const QString& strStation, QString* pErr) {
+    StationDef* pDef = station(strStation);   // 20261004 ZJH 未知工位：同 setStationCameras，拒绝并说明
+    if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
+    // 与 frameSourceOf 同一口径：只看**第一个**图像源节点；它说了算
+    for (FlowNode& node : pDef->flow.nodes) {
+        if (node.strType != QStringLiteral("ImageSource")) continue;
+        const QString strOld = node.params.value(QStringLiteral("source")).toString();   // 原来的来源（file / folder / camera / 缺键）
+        if (strOld != QStringLiteral("file") && strOld != QStringLiteral("folder")) return true;   // 已经按相机采集：不动
+        node.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 只改来源；路径、帧率原样留着（改回文件来源时还用得上）
+        m_bDirty = true;
+        // 审计与参数改动同一格式（「参数 工位/节点.键」），翻审计时能和面板改的混在一起看
+        foundation::Audit::record(QStringLiteral("参数 %1/%2.source").arg(strStation, node.strName), strOld, QStringLiteral("camera"));
+        return true;
+    }
+    return true;   // 流程里没有图像源节点：本来就按相机采集
+}
+
+bool Solution::setFrameSourceKey(const QString& strStation, const QString& strKey, QString* pErr) {
+    // 只认图像源参数声明的三个值（与 ImageSourceParams::sourceFromKey 同一张表）；拼错的值写进去会被 frameSourceOf 当成相机，悄悄换了来源
+    if (strKey != QStringLiteral("camera") && strKey != QStringLiteral("file") && strKey != QStringLiteral("folder")) {
+        if (pErr) *pErr = QCoreApplication::translate("Solution", "图像来源只能是 camera / file / folder：%1").arg(strKey);
+        return false;
+    }
+    StationDef* pDef = station(strStation);   // 未知工位：同 setStationCameras，拒绝并说明
+    if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
+    for (FlowNode& node : pDef->flow.nodes) {   // 与 frameSourceOf 同一口径：第一个图像源节点
+        if (node.strType != QStringLiteral("ImageSource")) continue;
+        const QString strOld = node.params.value(QStringLiteral("source")).toString();   // 原来的来源
+        if (strOld == strKey) return true;                                                // 没变：不动
+        node.params.set(QStringLiteral("source"), strKey);
+        m_bDirty = true;
+        foundation::Audit::record(QStringLiteral("参数 %1/%2.source").arg(strStation, node.strName), strOld, strKey);
+        return true;
+    }
+    return true;   // 流程里没有图像源节点：没有来源可改
+}
+
 // 20260929 ZJH M9 C4：见头文件。只看本机装配的工位（executor = local；从机工位 build 本来就跳过）
 QStringList Solution::ioDeviceNames() const {
     return io.value(QStringLiteral("devices")).toObject().keys();   // QJsonObject 的键天然有序

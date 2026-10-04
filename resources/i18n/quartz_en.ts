@@ -4211,6 +4211,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %1 is listed more than once</translation>
         </message>
         <message>
+            <source>图像来源只能是 camera / file / folder：%1</source>
+            <translation>The image source can only be camera / file / folder: %1</translation>
+        </message>
+        <message>
             <source>塔灯指的 IO 设备 %1 不在方案的 IO 设备里</source>
             <translation>The IO device %1 for the tower light is not among the recipe's IO devices</translation>
         </message>
@@ -6627,6 +6631,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Simulated</translation>
         </message>
         <message>
+            <source>未装配：还没重装</source>
+            <translation>Not assembled: not rebuilt yet</translation>
+        </message>
+        <message>
+            <source>未装配：%1</source>
+            <translation>Not assembled: %1</translation>
+        </message>
+        <message>
             <source>（这里不能枚举相机）</source>
             <translation>(cameras cannot be enumerated here)</translation>
         </message>
@@ -6671,28 +6683,84 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Not written: %1</translation>
         </message>
         <message>
-            <source>改了结构参数（%1）：要重建相机才能生效。</source>
-            <translation>Structural parameters changed (%1): the camera must be rebuilt for them to take effect.</translation>
+            <source>改了结构参数（%1），已重装生效</source>
+            <translation>Structural parameters changed (%1); rebuilt and in effect</translation>
+        </message>
+        <message>
+            <source>结构参数（%1）已写进方案，重装失败，下次重装（重启、换型或再点应用）时生效</source>
+            <translation>Structural parameters (%1) were written into the solution, but the rebuild failed; they take effect at the next rebuild (restart, recipe switch, or Apply again)</translation>
+        </message>
+        <message>
+            <source>%1（现在没有相机）</source>
+            <translation>%1 (no camera now)</translation>
+        </message>
+        <message>
+            <source>%1（换掉现在的 %2）</source>
+            <translation>%1 (replaces the current %2)</translation>
+        </message>
+        <message>
+            <source>——图像源现在是文件 / 文件夹，会改成相机取图</source>
+            <translation> — the image source is a file / folder now and will be switched to camera capture</translation>
+        </message>
+        <message>
+            <source>先不绑（相机先不打开，以后在「工位」页绑）</source>
+            <translation>Do not bind yet (the camera stays closed; bind it later on the "Stations" page)</translation>
+        </message>
+        <message>
+            <source>把 %1 绑到哪个工位</source>
+            <translation>Bind %1 to which station</translation>
+        </message>
+        <message>
+            <source>绑上就按这个工位打开相机，马上能预览、改参数：</source>
+            <translation>Once bound, the camera opens for that station, and you can preview and change parameters right away:</translation>
+        </message>
+        <message>
+            <source>绑到 %1 后打不开：%2；退回原来的绑定也失败了：%3（请到「工位」页手动改回）</source>
+            <translation>After binding to %1 the camera could not be opened: %2; restoring the previous binding also failed: %3 (change it back by hand on the "Stations" page)</translation>
+        </message>
+        <message>
+            <source>绑到 %1 后打不开：%2；已退回原来的绑定，但重装也失败了：%3</source>
+            <translation>After binding to %1 the camera could not be opened: %2; the previous binding was restored, but the rebuild also failed: %3</translation>
+        </message>
+        <message>
+            <source>绑到 %1 后打不开：%2；已退回原来的绑定，运行已恢复。问题解决后到「工位」页再绑</source>
+            <translation>After binding to %1 the camera could not be opened: %2; the previous binding was restored and the runtime is back. Bind it again on the "Stations" page once the problem is fixed</translation>
+        </message>
+        <message>
+            <source>已加入方案（名为 %1），但没绑上：%2</source>
+            <translation>Added to the solution (named %1), but could not bind it: %2</translation>
+        </message>
+        <message>
+            <source>已加入方案，名为 %1；还没绑工位，相机先不打开——到「工位」页绑定后生效</source>
+            <translation>Added to the solution as %1; it is not bound to a station yet, so the camera stays closed — bind it on the "Stations" page to take effect</translation>
+        </message>
+        <message>
+            <source>已加入方案并绑到 %2（名为 %1），已重装：可以预览、改参数了</source>
+            <translation>Added to the solution and bound to %2 (named %1), rebuilt: you can preview and change parameters now</translation>
+        </message>
+        <message>
+            <source>已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页点应用）时生效</source>
+            <translation>Added to the solution and bound to %2 (named %1), but the rebuild failed: it takes effect at the next rebuild (restart, recipe switch, or Apply on the "Stations" page)</translation>
+        </message>
+        <message>
+            <source>已应用 %1 项并重装生效</source>
+            <translation>Applied %1 item(s); rebuilt and in effect</translation>
+        </message>
+        <message>
+            <source>已应用 %1 项（写进方案），重装失败；下次重装（重启、换型或再点应用）时生效</source>
+            <translation>Applied %1 item(s) (written into the solution), but the rebuild failed; they take effect at the next rebuild (restart, recipe switch, or Apply again)</translation>
+        </message>
+        <message>
+            <source>重装失败</source>
+            <translation>Rebuild failed</translation>
         </message>
         <message>
             <source>、</source>
             <translation>, </translation>
         </message>
         <message>
-            <source>已重建</source>
-            <translation>Rebuilt</translation>
-        </message>
-        <message>
-            <source>结构参数下次重建（重启、换型或在这里再点应用）时生效</source>
-            <translation>Structural parameters take effect at the next rebuild (restart, changeover, or clicking Apply here again)</translation>
-        </message>
-        <message>
             <source>先在「发现的相机」里选一台还没在方案里的</source>
             <translation>First select a camera in "Found Cameras" that is not in the recipe yet</translation>
-        </message>
-        <message>
-            <source>已加入方案，名为 %1：到「工位」页把它绑到工位、应用并重建后生效</source>
-            <translation>Added to the recipe as %1: bind it to a station on the "Station" page, apply and rebuild for it to take effect</translation>
         </message>
         <message>
             <source>进预览失败：%1</source>
@@ -6815,18 +6883,6 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Not applied (recipe unchanged): %1</translation>
         </message>
         <message>
-            <source>改了 %1 项工位设置：要重建工位才能生效。</source>
-            <translation>Changed %1 station settings: stations must be rebuilt for them to take effect.</translation>
-        </message>
-        <message>
-            <source>已应用 %1 项并重建</source>
-            <translation>Applied %1 items and rebuilt</translation>
-        </message>
-        <message>
-            <source>已应用 %1 项（写进方案）；下次重建（重启、换型或在这里再点应用）时生效</source>
-            <translation>Applied %1 items (written to the recipe); they take effect at the next rebuild (restart, changeover, or clicking Apply here again)</translation>
-        </message>
-        <message>
             <source>方案里的 IO 设备</source>
             <translation>IO Devices in the Recipe</translation>
         </message>
@@ -6901,20 +6957,6 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>光源通道 %1 设为 %2</source>
             <translation>Light channel %1 set to %2</translation>
-        </message>
-        <message>
-            <source>重建</source>
-            <translation>Rebuild</translation>
-        </message>
-        <message>
-            <source>
-现在重建？（产线会停一下）</source>
-            <translation>
-Rebuild now? (the line will pause briefly)</translation>
-        </message>
-        <message>
-            <source>重建失败</source>
-            <translation>Rebuild failed</translation>
         </message>
     </context>
     <context>
@@ -12536,6 +12578,26 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>工位不存在：%1</source>
             <translation>Station not found: %1</translation>
+        </message>
+        <message>
+            <source>工位 %1 是从机工位，本机不装配，不能绑本机相机</source>
+            <translation>Station %1 is a slave station; it is not assembled on this machine and cannot use a local camera</translation>
+        </message>
+        <message>
+            <source>绑在 %1，但图像源是文件 / 文件夹，不开相机</source>
+            <translation>bound to %1, but its image source is a file / folder, so the camera is not opened</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>只有从机工位在用，本机不装配</source>
+            <translation>only slave stations use it; not assembled on this machine</translation>
+        </message>
+        <message>
+            <source>没绑到工位</source>
+            <translation>not bound to a station</translation>
         </message>
     </context>
     <context>
