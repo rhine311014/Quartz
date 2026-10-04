@@ -97,6 +97,10 @@ const char* overlayColorName(abi::OverlayColor color);
 // 20260913 ZJH H1 P2：同一套语义色的 QColor 版，给 QPainter 画叠加用（上面那条只能给 HALCON 的 SetColor）。
 // 两者同取 Theme 令牌，不会分叉
 QColor overlayQColor(abi::OverlayColor color);
+// 20261004 ZJH 评审：GL 视图叠加文字的底衬色（半透明黑）。原来写死在 GlImageView 的 drawLabel 里、alpha 170——
+// 浅色主题图像区变浅后，标签落在留白带上底衬混成中灰，判定色字只剩 1.6:1。提到 230 并抽到这里，
+// 让 TestThemeContrast 能把它合成到图像区底色上再量（HALCON 引擎写字没有底衬，不走这里）
+QColor overlayLabelBacking();
 
 // 20260914 ZJH M0-T5（叠加防护）：这个图元的坐标能不能安全地交给绘图 API。
 // 只在**这一种图元真正会读到的字段**上判有限性（Polyline/Rect 看 pts，Circle 看 dRow/dCol/dRadius，

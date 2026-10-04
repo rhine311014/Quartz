@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-05]
+
+### 00:02 - 浅色主题图像区变浅
+- **修改文件**: `src/09界面/主题/Theme.cpp`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/运行画面/HalconView.cpp/.h`, `src/09界面/运行画面/ViewGeometry.cpp/.h`, `src/09界面/图像视图/GlImageView.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/README.md`, `src/tests/TestThemeContrast.cpp`, `src/tests/TestTheme.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 10-04 23:01「要变浅，改完后推送、开 PR 并合并」。浅色 `colorImageBg` #2A2F3A → #DAE0E6（深色不变）；新令牌 `colorImageEdge`（浅色 #8A94A3 图边描边，深色透明不画）与 `colorPortStroke`（端口圆点描边，原来借图像区底色，值不变）。HalconView 订阅 Theme::changed，已开窗口用 set_window_param('background_color') 实时换色；redraw 沿图外沿画 XLD 描边（进 drawing object 图形栈，拖手柄不丢）、编辑区域显示按图幅裁、画笔 / 画框预览先垫黑色衬边；图幅改元组读并就地兜住（0 对象 / 图像数组不再跳过 FlushBuffer）。GL 视图同画图边（按本视图像素角约定 0 ~ 尺寸），叠加字底衬抽成 `overlayLabelBacking` 且 alpha 170→230。对比度用例一条（含 GL 底衬合成后的判定色，alpha 170 变异会红）。改前梳理 + 改后评审两轮工作流（评审确认 5 条全修）；全量 1771 通过、0 警告；实机：浅色预览、深→浅实时切换（设备窗口海康实时预览）、图边、ROI 手柄（HALCON 缺省红色）都截图核对
+- **关联功能**: 主题 / 图像视图 / 流程画布
+
 ## [2026-10-04]
 
 ### 22:59 - 相机参数即时生效与浅色画布

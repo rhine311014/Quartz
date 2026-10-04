@@ -56,7 +56,8 @@ PortItem::PortItem(NodeItem* pNode, bool bOutput)
     // 20260907 ZJH 这里设一次 pen/brush 只是为了让基类 boundingRect() 把 1px 描边宽度算进去（它读 pen().widthF()）；
     // 真正显示用的颜色在 paint() 里每次从令牌现取，所以主题切换后不需要回头改这两个值
     const ThemeTokens& t = Theme::instance().tokens();
-    setPen(QPen(t.colorImageBg, 1.0));
+    // 20261004 ZJH 端口描边改用独立令牌 colorPortStroke（原来借图像区底色；图像区在浅色主题下变浅了，值取原来借到的那个）
+    setPen(QPen(t.colorPortStroke, 1.0));
     setBrush(t.colorAccent);
     setToolTip(bOutput ? QCoreApplication::translate("quartz::ui::NodeItem", "输出：按住拖到下一个节点连线") : QCoreApplication::translate("quartz::ui::NodeItem", "输入"));
 }
@@ -72,7 +73,7 @@ void PortItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     // "颜色每次 paint 现取、不缓存"的主题要求
     const ThemeTokens& t = Theme::instance().tokens();
     pPainter->setRenderHint(QPainter::Antialiasing, true);
-    pPainter->setPen(QPen(t.colorImageBg, 1.0));   // 深色描边把圆点从卡片底色上分离出来
+    pPainter->setPen(QPen(t.colorPortStroke, 1.0));   // 深色描边把圆点从卡片底色上分离出来（20261004 ZJH 独立令牌，不再借图像区底色）
     pPainter->setBrush(t.colorAccent);             // 主强调色填充：端口是"可交互"的视觉信号
     pPainter->drawEllipse(rect());
 }

@@ -163,6 +163,9 @@ private:
     bool m_bWindowDirty = false;   // 窗口要重建（句柄变过 / 上次开窗失败）
     int  m_nOpenFailures = 0;      // 连续开窗失败次数：日志只记前几次，免得每帧刷屏
     void redraw();           // 底图 + 叠加 + flush，一次性画完防闪
+    // 20261004 ZJH 用户 10-04「要变浅」：切主题时把已开窗口的清屏色换成新令牌并重画（Theme::changed 触发）。
+    // 没开窗就什么都不做——开窗时 ensureWindow 会按当时的令牌设
+    void applyThemeBackground();
     void drawOverlays();
     void drawOverlayItems(const QVector<abi::OverlayItem>& items, bool bApplyNodeFilter);   // 20260907 ZJH drawOverlays 的主体抽出来，静态叠加复用
     void applyPart();
