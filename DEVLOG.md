@@ -2,6 +2,12 @@
 
 ## [2026-10-04]
 
+### 21:43 - 用户确认合并相机加入即绑定
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 21:41「推送、开 PR 并合并」→ 推 `ui-camera-bind`、开 PR（`5cb56a8` 相机加入方案即绑定工位、打不开自动退回、海康打不开按错误码提示），合并前远端 main 仍是 `87fb091`、落后 0；仓库没有 CI。交接改成「已合进 main」，本条随 PR 一起合入
+- **关联功能**: 合并 / 交接
+
 ### 20:46 - 相机加入方案即绑定工位
 - **修改文件**: `src/09界面/设备页/DeviceWindow.cpp/.h`, `src/09界面/设备页/StationBindingModel.cpp/.h`, `src/01视觉内核/Solution.cpp/.h`, `src/03相机/插件/海康/HikCamera.cpp`, `src/10应用/main.cpp`, `src/tests/TestDeviceModels.cpp`, `resources/i18n/quartz_en.ts`
 - **修改类型**: 修改
