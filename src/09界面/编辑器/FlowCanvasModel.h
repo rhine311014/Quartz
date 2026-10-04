@@ -95,6 +95,15 @@ public:
     // （FlowEditController::applyTopology）据此决定要不要调 fnApplyTopology；坐标本身仍随 replaceFlow 进方案、关窗存盘
     bool structureDirty() const;
     void markApplied();                 // 应用成功后把当前草稿的 toJson() 设为新基线
+    // 20261004 ZJH 用户 10-04「拖到节点图后直接可以编辑，删除应用到运行按钮」：画布每次编辑之后自动同步进方案。
+    // 同步之前问这一句：这次要同步的是哪一种——
+    //   None      没有要同步的（草稿与基线一致，也没有与方案不同的待生效输入图绑定）；
+    //   Layout    只挪了卡片位置：坐标写进方案即可，不记审计、不重建运行（坐标不参与运行）；
+    //   Structure 结构变了（加 / 删 / 连 / 断 / 改名 / 停用 / 粘贴参数），或登记的输入图绑定与方案此刻的值不同：
+    //             整份替换进方案（记审计），运行要跟上。
+    // 方案流程取 setLiveFlowProvider 注入的那份；没注入时只看草稿自己的脏
+    enum class SyncKind { None, Layout, Structure };
+    SyncKind syncKind() const;
     // 20260907 ZJH 返回去重后的真实节点名：名字取 strDisplay，已被占用则依次尝试追加 " 2"/" 3"…直到唯一；
     // 参数按 ToolRegistry::paramSpecs(strType) 逐条填入缺省值（varDefault），Button 类型不是参数、跳过
     QString addNode(const QString& strType, const QString& strDisplay, double dX, double dY);

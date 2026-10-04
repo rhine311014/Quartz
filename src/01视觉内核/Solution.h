@@ -55,6 +55,11 @@ public:
     using FlowChangedFn = std::function<void(const QString& strStation)>;
     bool replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr);
     void setFlowChanged(FlowChangedFn fn) { m_flowChanged = std::move(fn); }
+    // 20261004 ZJH 用户 10-04「拖到节点图后直接可以编辑，删除应用到运行按钮」：画布改了就自动同步进方案。
+    // 只挪了卡片位置时走这一条：把 flow 里同名节点的坐标（dPosX/dPosY）抄进方案并置脏（关窗照常存盘），
+    // 别的一概不动（参数、边、启用、extra）。**不记审计、不发 flowChanged**——坐标不参与运行，拖一下卡片记一条审计、
+    // 让运行画面重播种一次左栏，都是噪音。方案里没有的节点略过（那是结构改动，归 replaceFlow）。未知工位返回假
+    bool replaceLayout(const QString& strStation, const Flow& flow, QString* pErr = nullptr);
     // 20260914 ZJH M1-T4（界面线，输出页）：往某节点的 extra 里写一个键（输出页存 extra["outputs"]）。
     // 与 setParam 同口径：工位/节点不存在就拒绝不新建；成功置脏。**不发 paramChanged 回调**——
     // extra 不是算子参数，工位线程的 applyParams 不需要也不该为它重装；消费方（M4 输出分配表）自己按方案读

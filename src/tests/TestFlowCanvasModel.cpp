@@ -860,3 +860,64 @@ TEST_CASE("② 复查 R1（C3/C10）：改名再手工改回原名（不是撤�
     m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("图像源.image2")));
     CHECK(m.structureDirty());
 }
+
+// ============================================================================
+// 20261004 ZJH 用户 10-04「拖到节点图后直接可以编辑，删除应用到运行按钮」：画布每次编辑之后自动同步进方案
+// ============================================================================
+
+// 同步之前先问「这次同步的是哪一种」：只挪位置不记审计、不重建；结构变了才整份替换、运行要跟上
+TEST_CASE("10-04 自动同步: syncKind——没变 / 只挪位置 / 结构变了 / 输入图绑定与方案不同") {
+    Flow live = b2LiveFlow();   // 图像源 → 卡尺 → 判定
+    FlowCanvasModel m;
+    m.load(live, registry());
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::None);   // 没注入方案流程：只看草稿自己的脏
+    m.setLiveFlowProvider([&live] { return &live; });
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::None);   // 刚装载：没有要同步的
+
+    const FlowNode* pCal = m.flow().node(QStringLiteral("卡尺"));
+    REQUIRE(pCal);
+    m.moveNode(QStringLiteral("卡尺"), pCal->dPosX + 50, pCal->dPosY + 20);
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::Layout);   // 只挪位置
+    m.markApplied();
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::None);
+
+    const QString strJudge2 = m.addNode(QStringLiteral("Judge"), QStringLiteral("判定"), 0, 0);   // 加节点
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::Structure);
+    m.moveNode(strJudge2, 400, 40);   // 结构变了的同时又挪了位置：仍按结构同步
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::Structure);
+    live = m.flowForApply(live);      // 同步：方案 = 合并结果
+    m.markApplied();
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::None);
+
+    // 草稿 JSON 没变、但登记的输入图绑定与方案此刻的值不同（面板后来把方案改成了别的）：也要按结构同步，
+    // 否则画布上连好的线不生效（D1-A1 那条「应用按钮不亮、应用了也不重建」）
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("滤波.image"));
+    m.pushCommand(new SetImageInputCommand(m, QStringLiteral("卡尺"), QStringLiteral("图像源.image"), QStringLiteral("滤波.image")));
+    REQUIRE_FALSE(m.dirty());                    // 前提：草稿里的值本来就是 图像源.image，JSON 没变
+    REQUIRE(m.pendingDiffersFromLive(live));     // 前提：登记的绑定与方案不同
+    CHECK(m.syncKind() == FlowCanvasModel::SyncKind::Structure);
+}
+
+// 删节点命令原来拍的是**草稿里**那份参数——草稿是装载时的旧值，属性面板后来改的写在方案里。改了就自动同步之后
+// 「删 → 同步（方案里删掉了）→ 撤销 → 同步（按草稿参数加回方案）」是常见路径，撤销回来的节点会丢掉面板改过的参数。
+// 改成拍**有效参数**（方案里有它就取方案那份）
+TEST_CASE("10-04 自动同步: 删节点拍有效参数——删掉并同步之后撤销，面板改过的参数不丢") {
+    Flow live = b2LiveFlow();   // 卡尺.threshold = 20
+    FlowCanvasModel m;
+    m.load(live, registry());
+    m.setLiveFlowProvider([&live] { return &live; });
+    live.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("threshold"), 55.0);   // 装载之后在属性面板改的（写进方案）
+
+    m.pushCommand(new RemoveNodeCommand(m, QStringLiteral("卡尺")));   // 删
+    live = m.flowForApply(live);                                         // 同步：方案里也没有卡尺了
+    m.markApplied();
+    REQUIRE_FALSE(live.node(QStringLiteral("卡尺")));
+
+    m.undoStack()->undo();   // 撤销删除：卡尺回到草稿
+    REQUIRE(m.flow().node(QStringLiteral("卡尺")));
+    // 方案里已经没有它，下一次同步按草稿参数把它加回去——草稿里必须是删掉那一刻的有效值 55，不是装载时的 20
+    CHECK(m.flow().node(QStringLiteral("卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+    const Flow merged = m.flowForApply(live);
+    REQUIRE(merged.node(QStringLiteral("卡尺")));
+    CHECK(merged.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("threshold")).toDouble() == doctest::Approx(55.0));
+}

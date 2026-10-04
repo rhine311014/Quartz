@@ -35,6 +35,14 @@ void RemoveNodeCommand::redo() {
         m_nIndex = m_model.nodeIndex(m_strName);
         if (m_nIndex < 0) { setObsolete(true); return; }   // 节点不在：命令作废，栈会丢掉它
         m_node = flow.nodes[m_nIndex];
+        // 20261004 ZJH 拍**有效值**而不是草稿那份：草稿里已有节点的参数是装载时的旧值，属性面板后来改的写在方案里。
+        // 改了就自动同步之后「删 → 同步（方案里删掉了）→ 撤销 → 同步（按草稿把它加回方案）」是常见路径，拍草稿那份
+        // 会让撤销回来的节点丢掉面板改过的参数。有效值的解析只在 flowForApply 一处（参数 / extra 取方案、启用与坐标取草稿），
+        // 不另写一份；没注入方案流程（单元测试 / 无头）时草稿就是有效值
+        if (const vision::Flow* pLive = m_model.liveFlow()) {
+            const vision::Flow merged = m_model.flowForApply(*pLive);   // 整份合并再取这一个节点（几十个节点，开销可忽略）
+            if (const vision::FlowNode* pEff = merged.node(m_strName)) m_node = *pEff;
+        }
         for (int i = 0; i < flow.edges.size(); ++i) {
             const vision::FlowEdge& e = flow.edges[i];
             if (e.strFrom == m_strName || e.strTo == m_strName) m_vecEdges.push_back({e, i});

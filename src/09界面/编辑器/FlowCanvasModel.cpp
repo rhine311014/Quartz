@@ -239,6 +239,16 @@ void FlowCanvasModel::markApplied() {
     m_setImagePending.clear();      // 20260926 ZJH D1-A1：方案里已经是合并结果（登记的绑定已写进去），不再是「待应用」
 }
 
+FlowCanvasModel::SyncKind FlowCanvasModel::syncKind() const {
+    // 20261004 ZJH 结构优先：结构变了（或登记的输入图绑定与方案不同）就整份替换——哪怕同时还挪了位置，
+    // replaceFlow 会把坐标一并带进去，不必再分两步
+    const vision::Flow* pLive = liveFlow();                                  // 当前工位的方案流程（没注入时为空）
+    const bool bPendingLive = pLive && pendingDiffersFromLive(*pLive);       // 画布连线登记的绑定还没进方案
+    if (structureDirty() || bPendingLive) return SyncKind::Structure;       // 结构变了：整份替换、运行要跟上
+    if (dirty()) return SyncKind::Layout;                                    // 只有坐标不同：只写坐标
+    return SyncKind::None;                                                   // 与方案一致：什么都不用做
+}
+
 QString FlowCanvasModel::addNode(const QString& strType, const QString& strDisplay, double dX, double dY) {
     QString strName = strDisplay;   // 20260907 ZJH 先假设显示名可以直接当节点名用
     // 20260907 ZJH 去重命名：从 2 开始试 "strDisplay 2"、"strDisplay 3"……直到 m_flow 里找不到同名节点为止；

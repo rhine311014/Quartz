@@ -200,6 +200,23 @@ bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const To
     return true;
 }
 
+bool Solution::replaceLayout(const QString& strStation, const Flow& flow, QString* pErr) {
+    StationDef* pDef = station(strStation);   // 20261004 ZJH 未知工位：同 replaceFlow，拒绝并说明
+    if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
+    bool bChanged = false;   // 真有坐标变了才置脏（拖出去又拖回原位不算改动）
+    for (const FlowNode& src : flow.nodes) {
+        FlowNode* pNode = pDef->flow.node(src.strName);   // 按名字对：方案里没有的节点是结构改动，归 replaceFlow，这里略过
+        if (!pNode) continue;
+        if (pNode->dPosX == src.dPosX && pNode->dPosY == src.dPosY) continue;   // 没挪：不动
+        pNode->dPosX = src.dPosX;   // 只抄坐标：参数、边、启用、extra 一概不碰
+        pNode->dPosY = src.dPosY;
+        bChanged = true;
+    }
+    // 置脏让关窗照常存盘；不记审计、不发 flowChanged（坐标不参与运行，见头文件）
+    if (bChanged) m_bDirty = true;
+    return true;
+}
+
 Solution Solution::makeEmpty(const QString& strName) {
     Solution s;
     s.strName = strName;
