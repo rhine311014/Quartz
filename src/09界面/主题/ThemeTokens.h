@@ -30,6 +30,10 @@ struct ThemeTokens {
     // 20260925 ZJH B4：琥珀实心按钮（预览停检这类「现在不是在正常检测」的异常态）与压在它上面的深色字。
     // 填充与字色成对给，对比度由 TestThemeContrast 钉住（≥ 4.5）
     QColor colorWarnFill, colorOnWarn;
+    // 20261004 ZJH 用户 10-04「主题是白色的时候画布也要变成白色」：流程画布原来借 colorImageBg 当底色——图像区按设计永远是暗的，
+    // 画布跟着在浅色主题下也是黑的。画布单独两个令牌：底色、网点与节点卡片描边（浅色画布上白卡片靠它分清边界）。
+    // 深色主题取原值（视觉不变）；可见度由 TestThemeContrast 钉住
+    QColor colorCanvasBg, colorCanvasLine;
     int    nRadiusPx = 6;
     int    nSpacingPx = 8;
     int    nFontPt = 10;          // 正文

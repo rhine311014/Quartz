@@ -48,6 +48,9 @@ ThemeTokens darkTokens() {
     t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#0B0D12"));
+    // 20261004 ZJH 画布：深色主题取原值（原来借图像区底色 + colorBorder 画网点），视觉不变
+    t.colorCanvasBg = QColor(QStringLiteral("#0B0D12"));
+    t.colorCanvasLine = QColor(QStringLiteral("#2A3140"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
@@ -82,6 +85,9 @@ ThemeTokens lightTokens() {
     t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
     t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
     t.colorImageBg = QColor(QStringLiteral("#2A2F3A"));
+    // 20261004 ZJH 画布：浅灰底 + 灰网点 / 卡片描边。实算描边对画布 1.56、对白卡片 1.78；连线蓝对画布 3.59
+    t.colorCanvasBg = QColor(QStringLiteral("#EDF0F4"));
+    t.colorCanvasLine = QColor(QStringLiteral("#BAC3CF"));
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对白底：OK 5.42、NG 5.58、警示 5.54（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#137A3B"));

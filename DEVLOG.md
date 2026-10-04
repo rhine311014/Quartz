@@ -2,6 +2,12 @@
 
 ## [2026-10-04]
 
+### 22:59 - 相机参数即时生效与浅色画布
+- **修改文件**: `src/09界面/设备页/DeviceFeatureModel.cpp/.h`, `src/09界面/设备页/DeviceWindow.cpp/.h`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/10应用/main.cpp`, `src/tests/TestDeviceModels.cpp`, `src/tests/TestThemeContrast.cpp`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户「相机界面改了不实时生效，主题是白色的时候画布也要变成白色」，方案「先做A然后做B」。A：相机页删「应用」，新增纯逻辑 `planFeatureEdit`（没变 / 即时 / 只写方案 / 结构 / 非法）；即时参数停手 0.3 s（或回车）写进相机并回读「相机当前」，结构参数（宽高、偏移、像素格式）停手 1.5 s 合并一次重装并恢复预览，非法值退回并标红；关窗 / 换相机先落盘。画布改用主题令牌 `colorCanvasBg / colorCanvasLine`（浅色 #EDF0F4 / #BAC3CF），节点卡片补 1 px 描边。B：工位页删「应用」，改任一格停手 1.5 s 自动校验、写进方案并重装。新增夹具 `QUARTZ_DEV_SETCELL`；用例两条（编辑分类六种、浅色画布对比度）；英文 11 条。全量 1770 通过、0 警告；实机：海康 DA4634385 增益改 5 → 相机回读 4.990 已生效；浅色画布截图；工位延时改 100 → 1.5 s 后「已应用 1 项并重装生效」
+- **关联功能**: 设备页 / 主题 / 节点画布
+
 ### 21:43 - 用户确认合并相机加入即绑定
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改

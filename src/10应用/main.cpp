@@ -49,6 +49,9 @@
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
 #include <QComboBox>       // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK 选下拉项
 #include <QListWidget>     // 20260930 ZJH P2：QUARTZ_DEV_ACTIVATE_NODE 激活左栏节点行
+#include <QTableWidget>    // 20261004 ZJH QUARTZ_DEV_SETCELL：在表格里找行
+#include <QSpinBox>        // 20261004 ZJH 同上：改行里的数值框
+#include <QDoubleSpinBox>
 #include "RailBar.h"       // 20260930 ZJH 同上：按类型找到左栏工位/节点栏
 #include "Paths.h"
 #include "PluginHost.h"
@@ -1152,6 +1155,41 @@ int main(int argc, char* argv[]) {
                     }
                 }
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_PICK：没找到含「%1」的下拉项或列表行").arg(strText));
+            });
+        }
+        // 20261004 ZJH 设备窗口改了就生效：QUARTZ_DEV_SETCELL=<行首文字>|<值>[@毫秒][,…] → 在可见的表格里找第 0 列文字相同的那一行，
+        // 把这一行第一个数值框改成这个值并结束编辑（setValue 发 valueChanged、再发 editingFinished——与用户改完回车同一条路）。
+        // 只在 Qt 事件层，不动真鼠标。截图夹具据此验证「相机参数改了就写进相机」「工位表改了自动应用」
+        const QStringList lstDevSetCell = qEnvironmentVariable("QUARTZ_DEV_SETCELL").split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (qsizetype i = 0; i < lstDevSetCell.size(); ++i) {
+            QString strSpec = lstDevSetCell.at(i).trimmed();
+            int nAtMs = 12000 + static_cast<int>(i) * 800;
+            const qsizetype nAt = strSpec.lastIndexOf(QLatin1Char('@'));
+            if (nAt > 0) {
+                bool bOk = false;
+                const int nMs = strSpec.mid(nAt + 1).toInt(&bOk);
+                if (bOk && nMs > 0) { nAtMs = nMs; strSpec = strSpec.left(nAt); }
+            }
+            const QString strRow = strSpec.section(QLatin1Char('|'), 0, 0);    // 行首文字
+            const QString strValue = strSpec.section(QLatin1Char('|'), 1, 1);  // 要填的值
+            QTimer::singleShot(nAtMs, &window, [strRow, strValue] {
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_SETCELL：「%1」改成 %2").arg(strRow, strValue));
+                for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                    if (!pTop->isVisible()) continue;
+                    for (QTableWidget* pTable : pTop->findChildren<QTableWidget*>()) {
+                        if (!pTable->isVisible()) continue;
+                        for (int nRow = 0; nRow < pTable->rowCount(); ++nRow) {
+                            const QTableWidgetItem* pHead = pTable->item(nRow, 0);
+                            if (!pHead || pHead->text() != strRow) continue;
+                            for (int nCol = 1; nCol < pTable->columnCount(); ++nCol) {
+                                QWidget* pCell = pTable->cellWidget(nRow, nCol);
+                                if (auto* pSpin = qobject_cast<QSpinBox*>(pCell)) { pSpin->setValue(strValue.toInt()); emit pSpin->editingFinished(); return; }
+                                if (auto* pDSpin = qobject_cast<QDoubleSpinBox*>(pCell)) { pDSpin->setValue(strValue.toDouble()); emit pDSpin->editingFinished(); return; }
+                            }
+                        }
+                    }
+                }
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_SETCELL：没找到行「%1」里的数值框").arg(strRow));
             });
         }
         // 20260925 ZJH B8：QUARTZ_DEV_STEP=<1..5> → 开机 10 s 后把调机态左栏切到第 N 步。导航的步骤是自绘的小块、

@@ -74,3 +74,17 @@ TEST_CASE("主题对比度 A5a: 深色主题每一对都过底线") {
 TEST_CASE("主题对比度 A5a: 浅色主题每一对都过底线") {
     checkTheme(lightTokens());
 }
+
+// 20261004 ZJH 用户 10-04「主题是白色的时候画布也要变成白色」：画布底色跟主题走（浅色主题是浅底、深色主题是深底），
+// 网点与卡片描边在画布上看得见，卡片描边与卡片本身也分得开（浅色画布上的白卡片全靠它）
+TEST_CASE("10-04 画布跟主题: 浅色是浅底、深色是深底；网点 / 卡片描边看得见") {
+    const ThemeTokens light = lightTokens();
+    const ThemeTokens dark = darkTokens();
+    CHECK(relativeLuminance(light.colorCanvasBg) > 0.7);   // 浅色主题：浅底（原来借图像区底色 #2A2F3A，≈0.03）
+    CHECK(relativeLuminance(dark.colorCanvasBg) < 0.05);   // 深色主题：仍是深底
+    for (const ThemeTokens* pT : {&light, &dark}) {
+        CAPTURE(themeKindName(pT->kind));
+        checkPair("网点 / 描边压画布", pT->colorCanvasLine, pT->colorCanvasBg, 1.4);
+        checkPair("卡片描边对卡片", pT->colorCanvasLine, pT->colorPanel, 1.2);
+    }
+}

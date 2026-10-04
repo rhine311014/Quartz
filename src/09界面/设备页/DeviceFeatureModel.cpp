@@ -91,4 +91,25 @@ bool snapToInfo(const vision::FeatureInfo& info, QString* pValue, QString* pNote
     return true;
 }
 
+FeatureEditPlan planFeatureEdit(const DeviceFeatureRow& row, const QString& strEdited) {
+    FeatureEditPlan plan;
+    plan.strValue = strEdited.trimmed();
+    // ① 相机给了描述：先按描述吸附（与原「应用」同一个 snapToInfo）；吸附不了就是非法，不写
+    if (row.bHasInfo && !snapToInfo(row.info, &plan.strValue, &plan.strNote)) {
+        plan.kind = FeatureEditKind::Invalid;
+        return plan;
+    }
+    // ② 与方案值、相机当前值都一样：没变（同 splitEdits；相机没给描述时只跟方案比）
+    const bool bSamePlan = sameValue(plan.strValue, row.strPlanValue);
+    const bool bSameCam = !row.bHasInfo || sameValue(plan.strValue, row.info.strValue);
+    if (bSamePlan && bSameCam) {
+        plan.kind = FeatureEditKind::NoChange;
+        return plan;
+    }
+    // ③ 结构参数一律走重装（相机没开也一样：装上就按新值开）；即时参数相机开着就在线直写，没开只写方案
+    if (row.bStructural) plan.kind = FeatureEditKind::Structural;
+    else plan.kind = row.bHasInfo ? FeatureEditKind::Live : FeatureEditKind::PlanOnly;
+    return plan;
+}
+
 }

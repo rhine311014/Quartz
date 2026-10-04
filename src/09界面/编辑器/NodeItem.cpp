@@ -336,6 +336,14 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
     pPainter->fillRect(QRectF(0.0, 0.0, static_cast<double>(kNodeW), static_cast<double>(kHeadH)), colorHead);
     pPainter->restore();
 
+    // 20261004 ZJH 用户 10-04「主题是白色的时候画布也要变成白色」：画布变成浅灰之后，白卡片与画布只差一点点亮度，
+    // 平时（没选中、没出错）也描一圈画布线色。深色主题下它与卡片底几乎同色，视觉基本不变；选中 / 出错的粗框照旧画在它上面
+    pPainter->save();
+    pPainter->setBrush(Qt::NoBrush);
+    pPainter->setPen(QPen(t.colorCanvasLine, 1.0));
+    pPainter->drawPath(pathCard);
+    pPainter->restore();
+
     // 20260907 ZJH 标题文字：彩底之上一律 colorOnAccent（U1-b Task 2 新增的令牌），不写 Qt::white 字面量，
     // 也不用 colorText——后者是按"中性面板底"设计的，压在饱和类别色上对比度不够。
     // 修复轮 1（M9）：字体与省略结果都来自 rebuildTextCache() 的成员缓存，paint 里一次排版都不做

@@ -433,3 +433,61 @@ TEST_CASE("10-04 加入即绑定: 重装失败要能退回——相机列表与�
     CHECK_FALSE(solution.setFrameSourceKey(QStringLiteral("工位1"), QStringLiteral("usb"), &strErr));
     CHECK_FALSE(strErr.isEmpty());
 }
+
+// 20261004 ZJH 用户 10-04「相机界面改了不实时生效」：参数表改一格就写一格。这一格该怎么生效——与 splitEdits / snapToInfo 同一口径
+TEST_CASE("10-04 相机参数改了就生效: 即时 / 只写方案 / 结构 / 没变 / 吸附 / 非法") {
+    FeatureInfo expo;   // 曝光：浮点、可写
+    expo.strType = QStringLiteral("float");
+    expo.bHasRange = true;
+    expo.dMin = 34;
+    expo.dMax = 1999433;
+    expo.strValue = QStringLiteral("80800");
+    expo.strAccess = QStringLiteral("rw");
+    DeviceFeatureRow rowExpo;
+    rowExpo.strKey = QStringLiteral("ExposureTime");
+    rowExpo.bHasInfo = true;
+    rowExpo.info = expo;
+    rowExpo.bEditable = true;
+
+    // 即时参数改了：在线直写
+    FeatureEditPlan p = planFeatureEdit(rowExpo, QStringLiteral("120000"));
+    CHECK(p.kind == FeatureEditKind::Live);
+    CHECK(p.strValue == QStringLiteral("120000"));
+    // 超范围：钳进范围、照样写，说明改成了什么
+    p = planFeatureEdit(rowExpo, QStringLiteral("5000000"));
+    CHECK(p.kind == FeatureEditKind::Live);
+    CHECK(p.strValue.toDouble() == doctest::Approx(1999433));
+    CHECK_FALSE(p.strNote.isEmpty());
+    // 与方案值、相机当前值都一样（数按数比）：没变
+    rowExpo.strPlanValue = QStringLiteral("80800");
+    CHECK(planFeatureEdit(rowExpo, QStringLiteral("80800.0")).kind == FeatureEditKind::NoChange);
+
+    // 结构参数（宽）：按步长吸附，攒起来重装
+    DeviceFeatureRow rowW;
+    rowW.strKey = QStringLiteral("Width");
+    rowW.bHasInfo = true;
+    rowW.info = intInfo(32, 4024, 4, QStringLiteral("4024"));
+    rowW.bStructural = true;
+    rowW.bEditable = true;
+    p = planFeatureEdit(rowW, QStringLiteral("1001"));
+    CHECK(p.kind == FeatureEditKind::Structural);
+    CHECK(p.strValue == QStringLiteral("1000"));
+    CHECK_FALSE(p.strNote.isEmpty());
+    // 不是数：不写，说为什么
+    p = planFeatureEdit(rowW, QStringLiteral("abc"));
+    CHECK(p.kind == FeatureEditKind::Invalid);
+    CHECK_FALSE(p.strNote.isEmpty());
+
+    // 相机没开（没有描述）：即时参数只写方案；结构参数照样走重装那条（装上就按新值开）
+    DeviceFeatureRow rowGain;
+    rowGain.strKey = QStringLiteral("Gain");
+    rowGain.strPlanValue = QStringLiteral("2");
+    p = planFeatureEdit(rowGain, QStringLiteral("5"));
+    CHECK(p.kind == FeatureEditKind::PlanOnly);
+    CHECK(p.strValue == QStringLiteral("5"));
+    CHECK(planFeatureEdit(rowGain, QStringLiteral("2.0")).kind == FeatureEditKind::NoChange);   // 与方案一样：没变
+    DeviceFeatureRow rowH;
+    rowH.strKey = QStringLiteral("Height");
+    rowH.bStructural = true;
+    CHECK(planFeatureEdit(rowH, QStringLiteral("2000")).kind == FeatureEditKind::Structural);
+}

@@ -42,4 +42,20 @@ FeatureEdits splitEdits(const QVector<DeviceFeatureRow>& rows, const QMap<QStrin
 // 合法返回 true（*pValue 可能被改成吸附后的值，被改了 *pNote 说明改成了什么）；非法（不是数、不在枚举里）返回 false，*pNote 说为什么
 bool snapToInfo(const vision::FeatureInfo& info, QString* pValue, QString* pNote);
 
+// ---- 20261004 ZJH 用户 10-04「相机界面改了不实时生效」：参数表改一格就写一格，不再点「应用」 ----
+// 一格新值该怎么生效（窗口按它决定在线直写 / 只写方案 / 攒起来重装 / 退回并报错）
+enum class FeatureEditKind {
+    NoChange,     // 与方案值、相机当前值都一样（同 splitEdits 的口径，数按数比）：什么都不写
+    Live,         // 即时参数、相机给了描述：在线直写，再写回方案
+    PlanOnly,     // 即时参数、相机没给描述（没打开 / 没这个参数）：只写方案，下次打开相机生效
+    Structural,   // 结构参数（像素格式、宽高、偏移）：写回方案后重装相机
+    Invalid,      // 吸附不了（不是数 / 不在枚举里）：不写，strNote 说为什么
+};
+struct FeatureEditPlan {
+    FeatureEditKind kind = FeatureEditKind::NoChange;
+    QString         strValue;   // 吸附后的值（要写的就是它）
+    QString         strNote;    // 吸附改了值的说明 / 拒绝的原因
+};
+FeatureEditPlan planFeatureEdit(const DeviceFeatureRow& row, const QString& strEdited);
+
 }

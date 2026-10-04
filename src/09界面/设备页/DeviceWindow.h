@@ -12,6 +12,7 @@
 #include "StationBindingModel.h"
 
 #include <QMap>
+#include <QSet>      // 20261004 ZJH m_setFeatDirty
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -81,7 +82,10 @@ private:
     void refreshFoundList();                  // 发现的相机（调枚举钩子）
     void onCameraSelected();                  // 换了相机：退掉原来的预览、重建参数表
     void rebuildFeatureTable();               // 按当前相机取方案值与描述，逐行放编辑器
-    void onApplyFeatures();                   // 应用参数表
+    // 20261004 ZJH 用户 10-04「相机界面改了不实时生效」：原来的 onApplyFeatures（点「应用」一次收集全表）删了，改成改一格写一格
+    void onFeatureEdited(int nRow, bool bNow);   // 某一格改了：记下；bNow = 立刻写（回车 / 失焦 / 下拉选中），否则 0.3 s 防抖
+    void flushFeatureEdits();                    // 把记下的格逐个按 planFeatureEdit 写进相机 / 方案（结构参数只写方案、攒着等重装）
+    void flushStructural();                      // 攒着的结构参数一次重装（停手 1.5 s），原来在预览就接着预览
     void onAddFoundCamera();                  // 发现的相机 → 加入方案
     void onPreviewToggled(bool bStart);       // 开始 / 停止预览
     void onPreviewFrame();                    // 预览桥来帧（界面线程）
@@ -91,7 +95,7 @@ private:
     // ---- 工位页 ----
     QWidget* buildStationPage();
     void refreshStationTable();
-    void onApplyStations();
+    void onApplyStations();                   // 20261004 ZJH 不再挂在「应用」按钮上：工位表改了停手 1.5 s 自动调（m_pStationTimer）
     // ---- IO 页（M9 C6d） ----
     QWidget* buildIoPage();
     void refreshIoList();                     // 方案里的 IO 设备（选回原来那台）
@@ -122,7 +126,12 @@ private:
     std::unique_ptr<ImageViewPort> m_pView;                 // 预览视图（引擎按系统设置）
     QTableWidget*                m_pFeatTable = nullptr;
     QVector<DeviceFeatureRow>    m_vecFeatRows;             // 与参数表行一一对应
-    QMap<int, QString>           m_mapInitial;              // 行号 → 编辑器初始值（判断用户改没改）
+    QMap<int, QString>           m_mapInitial;              // 行号 → 编辑器初始值（判断用户改没改）；20261004 起写成功后更新成新值
+    QString                      m_strFeatCam;              // 20261004 ZJH 参数表此刻对应的相机（换相机时排着的改动要写给原来那台，不能用 currentCamera）
+    QSet<int>                    m_setFeatDirty;            // 20261004 ZJH 改过、还没写的行
+    QStringList                  m_lstStructPending;        // 20261004 ZJH 已写进方案、等重装的结构参数（中文名，状态行说）
+    QTimer*                      m_pFeatTimer = nullptr;    // 20261004 ZJH 即时参数 0.3 s 防抖（拖数值框箭头时不逐个值都写相机）
+    QTimer*                      m_pStructTimer = nullptr;  // 20261004 ZJH 结构参数停手 1.5 s 再重装（连续改宽、高只重装一次）
     QLabel*                      m_pLblFeat = nullptr;
     QString                      m_strPreviewCam;           // 正在预览的相机（空 = 没在预览）
     bool                         m_bFirstPreviewFrame = true;   // 新一轮预览的第一帧要适配窗口
@@ -130,6 +139,7 @@ private:
     // 工位页
     QTableWidget*                m_pStationTable = nullptr;
     QVector<StationBindingRow>   m_vecBindRows;             // 与绑定表行一一对应（隐藏字段从这里带）
+    QTimer*                      m_pStationTimer = nullptr; // 20261004 ZJH 工位表改了停手 1.5 s 自动应用并重装（原「应用」按钮删了）
     QLabel*                      m_pLblStation = nullptr;
     // IO 页（M9 C6d）
     QWidget*                     m_pIoPage = nullptr;       // 页本身（判断当前页是不是它）
