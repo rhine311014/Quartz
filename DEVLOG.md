@@ -2,6 +2,12 @@
 
 ## [2026-10-05]
 
+### 13:10 - P1-1 对位数学库
+- **修改文件**: `src/01视觉内核/对位/`（新建：CMakeLists、数学/ 下 AlignTypes / AlignAngle / AlignHomography / AlignCalib / AlignPixelToPlatform / AlignOffset / AlignSolve / AlignOutput / AlignIterate / BvNumeric）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/AlignTestSupport.h`, `src/tests/TestAlign{Angle,Calib,Pixel,Offset,Solve,Output,Iterate}.cpp`, `src/tests/TestBvNumeric.cpp`, `docs/superpowers/plans/2026-10-05-bv-align-p1.md`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增
+- **修改内容**: BetterVision 复刻 P1-1：纯 C++20 对位数学库 `quartz_align_math`（不链 Qt / HALCON，命名空间 quartz::align）——角度规范化、单应拟合与应用、九点标定 + 旋转中心 + 求精 + 评价诊断、走位生成（D 直线驱动、相对量）、像素→平台主公式与逆变换、目标轴修正、补偿合成（25 组 + 基础，类型 0/1/2）、2v2 九种方式求解（含方式 7/8 重构）、P/C/O/A 输出与超限、迭代判定、BV 整数化。67 条用例（名字以规格编号开头，数值取自规格原文与 BV 样例标定），覆盖 10 章 P1 的 S-NUM / S-CAL / S-PIX / S-OFS / S-SOL / S-OUT / S-ITR 与 S-REG-08/09、S-FRM-04（S-CAL-02/12 归引擎、S-NUM-08 归定位节点）。实现 → 三视角评审（13 条全部处置）→ 闸门：全目标零警告、全量 1838 通过。新建差异登记表（D-001…012、裁定 R-001…004，其中 R-001 H 拟合验收线 5e-4 与 R-002 2v2 重构提前到 P1 待用户确认）
+- **关联功能**: BetterVision 复刻 P1
+
 ### 05:40 - BetterVision 全量精读规格入库
 - **修改文件**: `docs/reference/bettervision/`（01–10 章 + README + 77 份分片笔记 + 覆盖率脚本）, `HANDOFF.md`
 - **修改类型**: 新增

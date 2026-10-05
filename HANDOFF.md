@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-05 00:40
+> 保存时间: 2026-10-05 10:50
+> 触发原因（最新）: 里程碑——BetterVision 全量精读完成并入库（e88889b）；用户 10-05 05:5x 确认 P1 方案（C++ 对位引擎 + 位置工位做定位，分 6 段连续做）、缺陷按八条原则、PLC 基恩士 + 三菱双字、文档入库。P1 计划 `docs/superpowers/plans/2026-10-05-bv-align-p1.md`；P1-1 数学库工作流在跑。
 > 触发原因（最新）: 里程碑——PR #18 已合进 main（52cff60）；BetterVision 复刻：用户 10-05 定四条（全量精读后复刻 / 视觉下发目标轴位 / P1 XYD / PLC 协议兼容 BetterVision），全量精读工作流在跑，工作树已切到新分支 `bv-replica`（从 origin/main 52cff60）。
 > 触发原因（最新）: 用户 10-04 23:01「要变浅，改完后推送、开 PR 并合并」→ 浅色主题图像区变浅做完，与上一提交（相机页即时生效 / 浅色画布 / 工位页自动应用）一起随 PR 合进 main，本交接随 PR 一起合入。
 > 另：用户 23:40 新题「读取 BetterVision，把对位、拾取等工艺拆出来用我们的流程实现」——调研工作流在跑，方案出来先给用户确认（第 00000000000 节第 5 小节）。
@@ -61,7 +62,10 @@
 - BetterVision 是第三方 MFC 视觉对位系统（VisionASM10 约 19 MB 源码：XYD/UVW 等平台对位、拾取、点胶、折弯检测、焊接、标定、PLC 命令协议）。
 - [x] 抽样调研（7 路 + 汇总）做完，设计输入发给用户（scratchpad「BetterVision工艺拆解_设计输入.md」，13 种工艺 / 13 个共性积木 / 方案 A·B·C / 分期 / 12 个待定问题）。
 - [x] 用户 10-05 四条裁定（memory: bettervision-replica-decisions）：①「详细读完所有代码了解他的工作原理复刻」；②**视觉下发目标轴位**（FAAL / FCLB 式，改写 09-13 纯视觉裁定，仍由 PLC 执行运动）；③ P1 平台 XYD；④ PLC 协议兼容 BetterVision。
-- [ ] **全量精读工作流在跑**（run wf_da63000c-db8）：76 个分片（manifest 在 scratchpad bv_manifest2.json：全部 .cpp/.h + CBBInclude + Include sv* 头 + Bin/x64 运行配置样例与日志；7 个未编译的 .cpp 标 dead），每片笔记写 `docs/reference/bettervision/notes/<id>.md`；覆盖率机检 → 缺口补读 → 8 章规格（02–09）→ 01 总览 + 10 复刻规格与缺陷清单 + README，都在 `docs/reference/bettervision/`。
+- [x] **全量精读完成**（e88889b）：10 章规格 + 77 份笔记在 `docs/reference/bettervision/`，有逻辑函数覆盖 8218/8218；notes/_tmp 的 BV 源码副本 .gitignore 不入库。
+- [x] 用户 10-05 05:5x 四条（memory: bettervision-replica-decisions 第 5–8 条）：P1 按「C++ 对位引擎 + 位置工位做定位」分 P1-1…P1-6 连续做完；缺陷按 10 章 §4.1 八条原则；PLC 基恩士 65/62 + 三菱 34/36/64 双字分体 + 合帧；文档入库。
+- [ ] **P1 进行中**（计划 `docs/superpowers/plans/2026-10-05-bv-align-p1.md`，落点依据是 5 份 Quartz 集成调研，在 scratchpad qz_survey_*.md）：P1-1 数学库（工作流 wf_ebca7b31-61e 在跑）→ P1-2 协议 → P1-3 配置导入 → P1-4 引擎 → P1-5 BV101 节点 → P1-6 界面。每段：实现 → 三视角评审 → 修 → 全目标构建 + 全量测试闸门 → 本地提交（显式路径）。推送 / PR 等全部做完再问用户。
+- [ ] ~~全量精读工作流在跑~~（已完成，见上）（run wf_da63000c-db8）：76 个分片（manifest 在 scratchpad bv_manifest2.json：全部 .cpp/.h + CBBInclude + Include sv* 头 + Bin/x64 运行配置样例与日志；7 个未编译的 .cpp 标 dead），每片笔记写 `docs/reference/bettervision/notes/<id>.md`；覆盖率机检 → 缺口补读 → 8 章规格（02–09）→ 01 总览 + 10 复刻规格与缺陷清单 + README，都在 `docs/reference/bettervision/`。
 - [ ] 精读完成后：给用户看规格摘要 + 基于规格的落地方案（之前的 A/B/C 要按规格重评），**方案确认前不写代码**；docs 是否提交进仓库也要问。
 - [ ] 主仓库重编 Debug 待用户 pull PR #18（`git -C E:/DevelopmentTools/Quartz pull --ff-only`），我负责备份 + 核 default.json 哈希。
 

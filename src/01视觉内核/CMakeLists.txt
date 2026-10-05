@@ -186,3 +186,5 @@ add_library(quartz_vision STATIC
 target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从)
 # 20260930 ZJH 合 main：表达式引擎与计算规则搬进 abi（quartz_abi.dll），内核经 PUBLIC 链接的 quartz_abi 拿到，不再私自包含检测工具的公共目录
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)
+# 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库 quartz_align_math（纯 C++20 标准库，不链 Qt / HALCON）
+add_subdirectory(对位)

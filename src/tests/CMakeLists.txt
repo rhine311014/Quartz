@@ -571,6 +571,20 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/11宿主/OverlayPainter.cpp
     # 20260930 ZJH P7a：深度学习底座——公共目录不是目标，源文件编进用它的插件与这里
     ${CMAKE_SOURCE_DIR}/src/06检测工具/00公共/DlPackage.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-1（A 阶段）：对位数学库 quartz_align_math 的规格用例，
+    # 用例名以 10 章规格编号开头（S-NUM / S-CAL / S-PIX / S-REG / S-FRM），数值全部取自 02、10 章原文与出厂样例
+    # 20261005 ZJH 共用的断言宏与出厂样例标定数据（只抄一份，改样例不会各文件各自漂移）
+    AlignTestSupport.h
+    TestAlignAngle.cpp
+    TestAlignCalib.cpp
+    TestAlignPixel.cpp
+    TestBvNumeric.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-1（B 阶段）：补偿 / 求解（含 01 §1.3.3 贯穿例 TestAlignChain）/ 输出 / 迭代
+    # 的规格用例（S-OFS / S-SOL / S-OUT / S-ITR / S-NUM-03）
+    TestAlignOffset.cpp
+    TestAlignSolve.cpp
+    TestAlignOutput.cpp
+    TestAlignIterate.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -585,6 +599,8 @@ target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检�
 # 20260913 ZJH 宿主切片：加链 quartz_host。它把 quartz_host.h 装在 PUBLIC 接口上，
 # 所以 TestHostApi.cpp 的 #include "quartz_host.h" 不必另写路径
 target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test Qt6::Sql)
+# 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库（纯标准库静态库，头文件目录经 PUBLIC 传过来）
+target_link_libraries(quartz_tests PRIVATE quartz_align_math)
 # 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来
