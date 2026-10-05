@@ -96,6 +96,9 @@ public:
     // ---------------- 运行 ----------------
     QVector<AlignStationStatus> status() const;               // 20261005 ZJH 各工位运行状态（没接钩子空表）
     bool startStop(bool bStart, QString* pErr = nullptr);     // 20261005 ZJH 起 / 停对位引擎
+    // 20261006 ZJH P1-6b：引擎改了某工位的运行数据（FOFS 补偿、FSPC 切品种、FSSV 存品种、FCLB / FCCI 标定；组合根经 AlignBridge 投回主线程后调）。
+    // 只发 productsChanged(该工位下标)，窗口据此刷新品种页与标定页——不重读方案、不碰攒着的结构改动。草稿里没有这个工位：什么都不做
+    void noteRuntimeDataChanged(const QString& strWorkstation);
 
 signals:
     // 20261005 ZJH 结构页状态行要换一句话（eTone：Ng 红 = 退回 / 重装失败；Warn 琥珀 = 写了但有告警；Ok 绿 = 写入并重装生效）

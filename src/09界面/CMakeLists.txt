@@ -52,6 +52,9 @@ add_library(quartz_ui STATIC
     # **元类型必须注册**——不注册时 Qt 只在控制台吐一句话、信号永远不到，界面表现为"主从状态永远不更新"
     ${QZ_ADAPTER_DIR}/LinkBridge.h
     ${QZ_ADAPTER_DIR}/LinkBridge.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P1-6b：对位引擎状态投递主线程的桥（引擎线程的状态监听 → 合并 → 主线程缓存 + 信号），见 TestAlignWiring.cpp
+    ${QZ_ADAPTER_DIR}/AlignBridge.h
+    ${QZ_ADAPTER_DIR}/AlignBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。只有 QtCore + HALCON（无部件、无 GL），

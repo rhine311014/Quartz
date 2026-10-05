@@ -501,6 +501,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
+    # 20261006 ZJH P1-6b：对位界面钩子的组合根实现（重装 / 导入后重装 / 状态映射 / 起停），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/AlignWiring.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -640,6 +642,9 @@ add_executable(quartz_tests
     # 以及纯函数：字段表路径对得上 P1-3 的 JSON、JSON 路径读写、标定页的行（含 NaN）、运行页 / 对位面板的状态行
     TestAlignWindow.cpp
     TestAlignViews.cpp
+    # 20261006 ZJH P1-6b：对位界面接线。AlignBridge 的跨线程投递与合并（用例线程扮引擎线程、QCoreApplication 事件循环推进）、
+    # 运行数据改动经桥转到界面模型；组合根钩子的端到端在 TestAlignAssembler（重装停起顺序、起停、状态映射与开销）与 TestAlignImport（导入 → 重装 → 引擎在跑）
+    TestAlignWiring.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

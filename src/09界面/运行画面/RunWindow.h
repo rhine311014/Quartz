@@ -219,6 +219,9 @@ public slots:
     // 20260907 ZJH U1-b Task 6：接 FlowEditController::paramCommitted（main.cpp 接线）——编辑器提交了一个参数（走
     // Solution::setParam 既有热更新链）之后调用。「参数」页签是只读镜像，重新从方案读一遍当前正显示的节点即可
     void refreshParams();
+    // 20261006 ZJH BV 对位 P1-6b：方案的工位整批换过（BV 导入生成 / 替换了位置工位，组合根在导入并重装之后调）——
+    // 按方案重铺工位网格、左栏与编辑区，旧缓存与计数作废（与换型成功后同一套 rebuildForNewSolution，不另写一份）
+    void reloadStations();
 
     // 20260922 ZJH **窗口最小尺寸的最后一道防线**（用户 09-22：「退出按钮不见了」）。
     // 判据在纯函数 clampWindowMinimum（有单元用例）：最小尺寸永远不许超过屏幕可用区。

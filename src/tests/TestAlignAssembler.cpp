@@ -5,6 +5,8 @@
 // 用例名以规格编号开头（S-RT / S-CMD / S-HSK / S-MV），过滤用 -sf="*TestAlignAssembler*"。
 #include <doctest/doctest.h>
 #include "AlignAssembler.h"
+#include "AlignBridge.h"        // 20261006 ZJH P1-6b：引擎状态桥（AlignWiring 的状态来源）
+#include "AlignWiring.h"        // 20261006 ZJH P1-6b：对位界面钩子的组合根实现
 #include "AlignEngineSimSupport.h"   // VirtualXydPlatform / AlignEngineRig / LockedBvIo / FakePositionPort
 #include "AssemblerPositionPort.h"
 #include "FakePlc.h"
@@ -1311,4 +1313,162 @@ TEST_CASE("D-052 评审 F7 重装前等在途指令是一个共同截止：两�
     CHECK(nMs >= 1900);      // 20261006 ZJH 确实等了截止（在途指令在等 MMVA，2 s 内做不完）
     CHECK(nMs < 3300);       // 20261006 ZJH 逐个等会是 2 × 2 s 以上
     CHECK_FALSE(w.alignAsm.isRunning());
+}
+
+// ============================================================================
+// 20261006 ZJH P1-6b：对位界面钩子的组合根实现（AlignWiring）——只重装对位、起停跟产线走、状态取桥的主线程缓存
+// ============================================================================
+
+namespace {
+
+// 20261006 ZJH 推进事件循环直到条件成立（桥的 drain 在主线程事件循环里执行；waitFor 只睡不处理事件）
+bool pumpUntil(const std::function<bool()>& fn, int nMaxMs) {
+    QElapsedTimer t;   // 20261006 ZJH 计时
+    t.start();         // 20261006 ZJH 开始
+    while (!fn() && t.elapsed() < nMaxMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);   // 20261006 ZJH 处理投递来的事件
+        QThread::msleep(2);                                           // 20261006 ZJH 让一下
+    }
+    return fn();   // 20261006 ZJH 最终结果
+}
+
+}  // namespace
+
+TEST_CASE("P1-6b fnRebuild 停起顺序：在途指令先回失败再停（不是急停不回复）→ 只重装对位（结构没变沿用原引擎、产线不停）→ 原来在跑才起；"
+          "品种数改了停着也补齐；产线停着不起、起被拒；引用对不上失败点名、状态表说没有装配") {
+    quartz::ui::AlignBridge bridge;   // 20261006 ZJH 声明在夹具之前：引擎的状态监听裸持它，夹具里的对位接线析构时还会报一次
+    E2E w;
+    w.makeSolution(false, 3, true);   // 20261006 ZJH 位置1 前面三个 1000 ms 的慢节点；视觉在线状态开（挂起 2 / 心跳 1 看得见）
+    w.seedStore();
+    quartz::app::AlignWiring wiring(w.solution, asmRegistry(), w.assembler, w.alignAsm, bridge);   // 20261006 ZJH 被测
+    wiring.attachStatusListener();
+    w.assembleAndStart();
+    AlignEngine* pEngine = w.alignAsm.engine(QString::fromLatin1(kWs));   // 20261006 ZJH 重装前的引擎
+    REQUIRE(pEngine);
+    REQUIRE(waitFor([&] { return peekDwords(w.plc, kB + 48, 1)[0] == 1; }, 5000));   // 20261006 ZJH 心跳到了
+    // ---- 20261006 ZJH ① FTGT 在途时重装（结构没变）：PLC 先收到失败回复，再停、再装、再起；同一个引擎；产线一直在跑 ----
+    const quint64 nReqBefore = w.alignAsm.port().requestCount();
+    plcSend(w.plc, 20, {5});
+    REQUIRE(waitFor([&] { return w.alignAsm.port().requestCount() >= nReqBefore + 2; }, 3000));   // 20261006 ZJH 两个位置都上膛了
+    QThread::msleep(200);
+    CHECK_FALSE(peekDwords(w.plc, kB + 50, 1)[0] == 1);   // 20261006 ZJH 还没回复（慢流程还在跑）
+    QElapsedTimer t;
+    t.start();
+    QString strErr;
+    REQUIRE_MESSAGE(wiring.rebuild(true, &strErr), strErr.toStdString());
+    const qint64 nRebuildMs = t.elapsed();
+    const PlcSeen seen = plcWait(w.plc, 100);
+    REQUIRE(seen.bReplied);         // 20261006 ZJH 停之前把失败回给了 PLC（急停 stop() 会走「停机中不回复」）
+    CHECK(seen.nCode == 20);
+    CHECK(seen.nR == -1);
+    CHECK(nRebuildMs < 2500);       // 20261006 ZJH 中止生效：不等 3 s 的慢流程
+    CHECK(w.alignAsm.engine(QString::fromLatin1(kWs)) == pEngine);   // 20261006 ZJH 结构没变：同一个引擎（FCHK 握手、粘滞号都在）
+    CHECK(wiring.running());        // 20261006 ZJH 原来在跑：起回来了
+    CHECK(w.assembler.started());   // 20261006 ZJH 产线没停
+    pokeDwords(w.plc, kB + 48, {0});
+    CHECK(waitFor([&] { return peekDwords(w.plc, kB + 48, 1)[0] == 1; }, 5000));   // 20261006 ZJH 心跳恢复
+    // ---- 20261006 ZJH ② 停对位（写挂起 2）→ 品种数 3 → 5 → 重装（原来停着）：不起，运行数据已补齐到 5 个 ----
+    REQUIRE(wiring.startStop(false, &strErr));
+    CHECK_FALSE(wiring.running());
+    CHECK(peekDwords(w.plc, kB + 48, 1)[0] == 2);
+    AlignConfig cfg = alignConfigOf(true);
+    cfg.system.nMaxFaJobNums = 5;
+    w.solution.align = cfg.toJson();
+    REQUIRE_MESSAGE(wiring.rebuild(false, &strErr), strErr.toStdString());
+    CHECK_FALSE(wiring.running());
+    AlignDataStore* pStore = wiring.store(QString::fromLatin1(kWs));
+    REQUIRE(pStore != nullptr);
+    CHECK(pStore->productCount() == 5);   // 20261006 ZJH 停着也补齐（界面立刻看得到新品种）
+    // ---- 20261006 ZJH ③ 产线停着：重装要求起也不起；起被拒并说明 ----
+    w.assembler.stopAll();
+    REQUIRE_MESSAGE(wiring.rebuild(true, &strErr), strErr.toStdString());
+    CHECK_FALSE(wiring.running());
+    strErr.clear();
+    CHECK_FALSE(wiring.startStop(true, &strErr));
+    CHECK(strErr.contains(QStringLiteral("产线没有在运行")));
+    // ---- 20261006 ZJH ④ 产线起来：起成功 ----
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(wiring.startStop(true, &strErr), strErr.toStdString());
+    CHECK(wiring.running());
+    // ---- 20261006 ZJH ⑤ 引用对不上：重装失败点名，对位什么都没装，产线不受影响；状态表仍列出工位并说没有装配 ----
+    cfg.vecWorkstations[0].vecPositions[0].strStation = QStringLiteral("不存在的工位");
+    w.solution.align = cfg.toJson();
+    strErr.clear();
+    CHECK_FALSE(wiring.rebuild(true, &strErr));
+    INFO("重装失败原因：", strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("不存在的工位")));
+    CHECK_FALSE(w.alignAsm.isActive());
+    CHECK_FALSE(wiring.running());
+    CHECK(w.assembler.started());
+    const QVector<quartz::ui::AlignStationStatus> vec = wiring.status();
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].strWorkstation == QString::fromLatin1(kWs));
+    CHECK_FALSE(vec[0].bEngineRunning);
+    CHECK(vec[0].strError.contains(QStringLiteral("没有装配")));
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P1-6b fnStatus 便宜：只读桥的主线程缓存（注入一份假快照原样反映，引擎快照不变）、一万次远小于 1.5 s；"
+          "端到端 FTGT → FOBJ → FACO 之后状态行与引擎快照逐项一致") {
+    quartz::ui::AlignBridge bridge;   // 20261006 ZJH 声明在夹具之前（同上）
+    E2E w;
+    w.makeSolution(false, 0, false);
+    w.seedStore();
+    quartz::app::AlignWiring wiring(w.solution, asmRegistry(), w.assembler, w.alignAsm, bridge);   // 20261006 ZJH 被测
+    wiring.attachStatusListener();    // 20261006 ZJH 装配之前挂：装配时新建的引擎自动带上
+    w.assembleAndStart();
+    REQUIRE(plcCommand(w.plc, 20, {5}).nR == 0);   // 20261006 ZJH FTGT
+    REQUIRE(plcCommand(w.plc, 25, {5}).nR == 0);   // 20261006 ZJH FOBJ
+    REQUIRE(plcCommand(w.plc, 30, {1}).nR == 0);   // 20261006 ZJH FACO
+    // 20261006 ZJH 引擎先写回复、指令做完才发布快照：PLC 看到回复时快照可能还是上一条，等它发布完
+    REQUIRE(waitFor([&] { return w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastCmd == QStringLiteral("FACO"); }, 3000));
+    const AlignEngineStatus es = w.alignAsm.engine(QString::fromLatin1(kWs))->status();   // 20261006 ZJH 引擎快照（对照）
+    REQUIRE(es.bHasOutputs);
+    // 20261006 ZJH 桥把最后一份投回主线程
+    REQUIRE(pumpUntil([&] {
+        const quartz::ui::AlignBridgeEntry* p = bridge.find(QString::fromLatin1(kWs));
+        return p != nullptr && p->status.nCommandCount == es.nCommandCount;
+    }, 3000));
+    QVector<quartz::ui::AlignStationStatus> vec = wiring.status();
+    REQUIRE(vec.size() == 1);
+    const quartz::ui::AlignStationStatus& r = vec[0];
+    CHECK(r.strWorkstation == QString::fromLatin1(kWs));
+    CHECK(r.bEngineRunning);
+    CHECK(r.eLink == quartz::ui::AlignLinkState::Online);
+    CHECK(r.strLinkText == QString::fromLatin1(kChannel));
+    CHECK(r.nProduct == 0);
+    CHECK(r.strLastCommand == QStringLiteral("FACO"));
+    CHECK(r.dtLastCommand.isValid());
+    CHECK(r.dElapsedMs >= 0.0);
+    CHECK(r.bHasResult);
+    CHECK(r.bResultOk);
+    CHECK(r.nResultCode == 0);
+    CHECK(r.strError.isEmpty());
+    CHECK(r.bHasOutputs);
+    CHECK(r.platformMotion.dX == es.lastOutputs.posePlatformMotion.dX);
+    CHECK(r.platformMotion.dY == es.lastOutputs.posePlatformMotion.dY);
+    CHECK(r.platformMotion.dD == es.lastOutputs.posePlatformMotion.dDeg);
+    CHECK(r.product.dX == es.lastOutputs.poseProduct.dX);
+    CHECK(r.axisAbsolute.dD == es.lastOutputs.axisAbsolute.dD);
+    CHECK(r.nRound == es.nLastReportTimes);
+    // ---- 20261006 ZJH 假快照：桥里换成 FXXX，状态行跟着变而引擎快照还是 FACO——fnStatus 读的是桥缓存，不现取引擎快照（不碰它的状态锁）----
+    AlignEngineStatus fake = es;
+    fake.strLastCmd = QStringLiteral("FXXX");
+    fake.nCommandCount = es.nCommandCount + 100;
+    bridge.postStatus(fake);
+    REQUIRE(pumpUntil([&] { return bridge.find(QString::fromLatin1(kWs))->status.strLastCmd == QStringLiteral("FXXX"); }, 2000));
+    CHECK(wiring.status()[0].strLastCommand == QStringLiteral("FXXX"));
+    CHECK(w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastCmd == QStringLiteral("FACO"));
+    // ---- 20261006 ZJH 开销：一万次（界面 500 ms 取一次，相当于一个多小时的量）----
+    QElapsedTimer t;
+    t.start();
+    qsizetype nRows = 0;
+    for (int i = 0; i < 10000; ++i) nRows += wiring.status().size();
+    const qint64 nMs = t.elapsed();
+    MESSAGE("fnStatus x10000 ms = ", nMs);
+    CHECK(nRows == 10000);
+    CHECK(nMs < 1500);
+    w.alignAsm.stop();
+    w.assembler.stopAll();
 }

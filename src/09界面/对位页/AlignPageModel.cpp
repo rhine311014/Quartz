@@ -776,6 +776,16 @@ bool AlignPageModel::startStop(bool bStart, QString* pErr) {
     return false;                             // 20261005 ZJH 失败
 }
 
+void AlignPageModel::noteRuntimeDataChanged(const QString& strWorkstation) {
+    // 20261006 ZJH 草稿里逐个工位找同名的（工位名也是目录名，不分大小写，与 AlignConfig::workstation 同口径）
+    for (int nWs = 0; nWs < workstationCount(); ++nWs) {
+        if (workstationName(nWs).compare(strWorkstation, Qt::CaseInsensitive) == 0) {   // 20261006 ZJH 就是它
+            emit productsChanged(nWs);   // 20261006 ZJH 外来的改动：窗口整页刷新品种页与标定页（不是本页编辑器自己写的）
+            return;                      // 20261006 ZJH 只发一次
+        }
+    }
+}
+
 void AlignPageModel::audit(const QString& strWhat, const QString& strFrom, const QString& strTo) const {
     if (m_fnAudit) m_fnAudit(strWhat, strFrom, strTo);   // 20261005 ZJH 有写法才记
 }

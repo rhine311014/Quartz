@@ -37,6 +37,10 @@ add_executable(quartz
     # 停引擎 / 重新加载运行数据（对位接线），三样只有组合根同时看得见；P1-6b 的界面钩子 fnImport 调它
     AlignImport.h
     AlignImport.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P1-6b：对位界面钩子的组合根实现（只重装对位 / 导入后全量重装 / 状态取桥缓存 / 起停跟产线），
+    # 从 main.cpp 抽出来好测（TestAlignAssembler / TestAlignImport / TestAlignWiring）
+    AlignWiring.h
+    AlignWiring.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
     # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
     TrialCommAdapter.h

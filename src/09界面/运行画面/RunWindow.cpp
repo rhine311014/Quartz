@@ -1756,6 +1756,10 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     m_pFooter->showHint(tr("工位 %1 流程已更新").arg(strStation), 4000);
 }
 
+void RunWindow::reloadStations() {
+    rebuildForNewSolution();   // 20261006 ZJH BV 对位 P1-6b：与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）
+}
+
 void RunWindow::refreshParams() {
     // 20260907 ZJH U1-b Task 6：接 FlowEditController::paramCommitted（main.cpp 接线）。「参数」页签是只读镜像，
     // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，

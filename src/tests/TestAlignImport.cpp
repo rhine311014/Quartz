@@ -10,6 +10,8 @@
 #include "AlignAssembler.h"
 #include "AlignEngineTestSupport.h"   // AlignEngineRig / FakePositionPort（模板没装进位置工位的引擎侧用例）
 #include "AlignImport.h"
+#include "AlignBridge.h"              // 20261006 ZJH P1-6b：引擎状态桥（fnImport 端到端看状态钩子）
+#include "AlignWiring.h"              // 20261006 ZJH P1-6b：对位界面钩子的组合根实现（fnImport）
 #include "AssemblerPositionPort.h"
 #include "BvConfigImporter.h"
 #include "BvRoughModel.h"             // bv::kBvCandIdle：与端口的待命值对账
@@ -26,6 +28,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>   // 20261006 ZJH P1-6b：推进事件循环的等待上限
+#include <QThread>         // 20261006 ZJH P1-6b：msleep
+#include <functional>      // 20261006 ZJH P1-6b：条件函数
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -610,6 +615,137 @@ TEST_CASE("P1-5b S-TL-13 S-SNP-04 S-RT-09 端到端：真装配器 + 模拟相�
     // ---- 20261006 ZJH ⑤ 位置工位 1 里没训成的标定节点每拍都待命：工位的引擎口径失败轮次一次没涨（不待命它会报 ConfigError）----
     CHECK(pRun0->stats().nNotOk == nNotOkBefore);
     CHECK(pRun0->stats().nOk >= 4);
+    alignAsm.stop();
+    assembler.stopAll();
+}
+
+// ============================================================================
+// 20261006 ZJH P1-6b：对位界面的导入钩子（AlignWiring::importDir）端到端
+// ============================================================================
+
+TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面通知；对位原来停着导入后不起、原来在跑导入后照起；状态钩子拿到工位；失败什么都不动") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    // 20261006 ZJH 夹具品种 1 用 2v2 方式 7（BV 粗定位只出 aux0，装配期点名拒）：换成方式 0，导入的方案才装得起来
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));
+    Solution sol = Solution::makeEmpty(QStringLiteral("P1-6b"));   // 20261006 ZJH 空方案（导入往里加位置工位）
+    QJsonObject camA;
+    camA.insert(QStringLiteral("folder"), fx.strScene);   // 20261006 ZJH 模拟相机回放合成图
+    camA.insert(QStringLiteral("loop"), true);
+    sol.cameras.insert(QStringLiteral("SimA"), camA);
+    FakePlc plc{FakePlc::Dialect::PcLink, 1024};          // 20261006 ZJH PLC（导入生成的通道改接它）
+    QString strErr;
+    REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));
+    quartz::vision::SimCameraConfig camTemplate;          // 20261006 ZJH 模拟相机模板
+    camTemplate.nPoolBlocks = 16;
+    SolutionAssembler assembler{registry()};              // 20261006 ZJH 装配器
+    quartz::ui::AlignBridge bridge;                       // 20261006 ZJH 桥：声明在对位接线之前（引擎监听裸持它）
+    AlignAssembler alignAsm;                              // 20261006 ZJH 对位接线
+    AlignEngineOptions eo;                                // 20261006 ZJH 节拍调短（生产不改）
+    eo.nStartupDelayMs = 0;
+    eo.nPollIdleMs = 5;
+    eo.nAfterCommandMs = 1;
+    eo.nWatchdogPeriodMs = 0;
+    alignAsm.setEngineOptions(eo);
+    quartz::app::AlignWiring wiring(sol, registry(), assembler, alignAsm, bridge);   // 20261006 ZJH 被测
+    wiring.attachStatusListener();
+    AlignImportOptions opt;                               // 20261006 ZJH 相机号 0 → SimA
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    wiring.setImportOptions(opt);
+    int nReassemble = 0;        // 20261006 ZJH 全量重装被调几次
+    bool bLastLine = false;     // 20261006 ZJH 最近一次要不要起产线
+    bool bLastAlign = false;    // 20261006 ZJH 最近一次要不要起对位
+    int nAfterImport = 0;       // 20261006 ZJH 导入后通知几次
+    // 20261006 ZJH 全量重装（组合根的 assembleOnly / assembleAndStart 的用例版）：先把导入按 BV 配置生成的现场 PLC 地址改接本机 FakePlc
+    wiring.setReassembleFn([&](bool bRunLine, bool bRunAlign, QString* pErr) {
+        ++nReassemble;
+        bLastLine = bRunLine;
+        bLastAlign = bRunAlign;
+        QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();
+        for (int i = 0; i < arr.size(); ++i) {
+            QJsonObject ch = arr.at(i).toObject();
+            QJsonObject tr = ch.value(QStringLiteral("transport")).toObject();
+            tr.insert(QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+            tr.insert(QStringLiteral("port"), static_cast<int>(plc.port()));
+            ch.insert(QStringLiteral("transport"), tr);
+            arr[i] = ch;
+        }
+        sol.comm.insert(QStringLiteral("channels"), arr);
+        assembler.stopAll();   // 20261006 ZJH 拆工位钩子先停对位
+        if (!assembler.build(sol, camTemplate, pErr)) return false;
+        if (!alignAsm.build(sol, assembler, pErr)) return false;
+        if (!bRunLine) return true;
+        if (!assembler.startAll(pErr)) return false;
+        return !bRunAlign || alignAsm.start(pErr);
+    });
+    wiring.setAfterImportFn([&] { ++nAfterImport; });
+    // ---- 20261006 ZJH ⓪ 起点：空方案的产线在跑（没有工位也算起来了）、没有对位 ----
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), s8(strErr));
+    REQUIRE(assembler.started());
+    // ---- 20261006 ZJH ① 失败：目录不对 → 返回假、原因带回、方案一个字不动、不重装、不通知 ----
+    {
+        AlignImportOutcome outBad;
+        CHECK_FALSE(wiring.importDir(root.tmp.path() + QStringLiteral("/nope"), false, &outBad));
+        CHECK_FALSE(outBad.bOk);
+        CHECK_FALSE(outBad.strError.isEmpty());
+        CHECK(sol.stations.isEmpty());
+        CHECK(sol.align.isEmpty());
+        CHECK(nReassemble == 0);
+        CHECK(nAfterImport == 0);
+    }
+    // ---- 20261006 ZJH ② 成功：对位原来停着 → 全量重装起产线、不起对位；运行画面得到通知 ----
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, false, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+    INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
+    CHECK(out.bOk);
+    CHECK(out.lstStations == QStringList{QString::fromUtf8(kStation0), QString::fromUtf8(kStation1)});
+    CHECK(nReassemble == 1);
+    CHECK(bLastLine);
+    CHECK_FALSE(bLastAlign);
+    CHECK(nAfterImport == 1);
+    CHECK_FALSE(warnHas(out, QStringLiteral("重装失败")));
+    REQUIRE(assembler.runner(QString::fromUtf8(kStation0)) != nullptr);
+    CHECK(assembler.runner(QString::fromUtf8(kStation0))->isRunning());   // 20261006 ZJH 新位置工位在跑
+    CHECK(alignAsm.isActive());
+    CHECK_FALSE(wiring.running());                        // 20261006 ZJH 原来停着：不替人起
+    CHECK(wiring.store(QStringLiteral("WS0")) != nullptr);   // 20261006 ZJH 界面拿得到运行数据
+    // ---- 20261006 ZJH ③ 起对位 → 状态钩子拿到工位、引擎在跑、链路连上 ----
+    REQUIRE_MESSAGE(wiring.startStop(true, &strErr), s8(strErr));
+    CHECK(wiring.running());
+    const auto fnPump = [](const std::function<bool()>& fn, int nMaxMs) {   // 20261006 ZJH 推进事件循环（桥的 drain 在这里执行）
+        QElapsedTimer t;
+        t.start();
+        while (!fn() && t.elapsed() < nMaxMs) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            QThread::msleep(2);
+        }
+        return fn();
+    };
+    REQUIRE(fnPump([&] { return bridge.find(QStringLiteral("WS0")) != nullptr; }, 3000));
+    QVector<quartz::ui::AlignStationStatus> vec = wiring.status();
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].strWorkstation == QStringLiteral("WS0"));
+    CHECK(vec[0].bEngineRunning);
+    CHECK(vec[0].nProduct >= 0);
+    CHECK(fnPump([&] {
+        const QVector<quartz::ui::AlignStationStatus> v = wiring.status();
+        return !v.isEmpty() && v[0].eLink == quartz::ui::AlignLinkState::Online;
+    }, 5000));
+    // ---- 20261006 ZJH ④ 再导一次：对位原来在跑 → 导入后照起；工位不重复 ----
+    AlignImportOutcome out2;
+    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, false, &out2), s8(out2.strError));
+    CHECK(nReassemble == 2);
+    CHECK(bLastLine);
+    CHECK(bLastAlign);
+    CHECK(nAfterImport == 2);
+    CHECK_FALSE(warnHas(out2, QStringLiteral("重装失败")));
+    CHECK(wiring.running());
+    CHECK(sol.stations.size() == 2);
+    REQUIRE(wiring.status().size() == 1);
+    CHECK(wiring.status()[0].bEngineRunning);
     alignAsm.stop();
     assembler.stopAll();
 }

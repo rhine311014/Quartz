@@ -7188,6 +7188,37 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::AlignWiring</name>
+        <message>
+            <source>对位工位 %1 补齐品种到 %2 个失败：%3</source>
+            <translation>Alignment workstation %1: failed to extend the product table to %2 products: %3</translation>
+        </message>
+        <message>
+            <source>导入已写进方案，但没接重装：重启程序后生效</source>
+            <translation>The import was written into the solution, but no rebuild is connected: it takes effect after restarting the program</translation>
+        </message>
+        <message>
+            <source>导入已写进方案，但按新方案重装失败：%1（改正后在编辑器里应用一次或重启程序）</source>
+            <translation>The import was written into the solution, but rebuilding with the new solution failed: %1 (fix it, then apply once in the editor or restart the program)</translation>
+        </message>
+        <message>
+            <source>没有装配好的对位工位：先在「工位」页配好（或导入 BV 配置），看结构页与日志里的装配原因</source>
+            <translation>No alignment workstation is assembled: configure one on the "Workstation" page first (or import a BV configuration); see the structure page and the log for the assembly error</translation>
+        </message>
+        <message>
+            <source>产线没有在运行：对位引擎随产线起停，先在顶栏启动产线</source>
+            <translation>The line is not running: alignment engines start and stop with the line; start the line from the top bar first</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在当前装配里</source>
+            <translation>Channel "%1" is not in the current assembly</translation>
+        </message>
+        <message>
+            <source>没有装配：方案里有这个工位，但对位装配没有成功（原因见结构页与日志）</source>
+            <translation>Not assembled: this workstation is in the solution, but alignment assembly failed (see the structure page and the log)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::AssemblerPositionPort</name>
         <message>
             <source>位置工位正在重装，暂时不能拍照</source>
