@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 05:10 - 合并 P1-4/5a/6a 与夹具换行
+- **修改文件**: `.gitattributes`, `DEVLOG.md`, `docs/reference/bettervision/差异登记表.md`（合并时编号顺延）
+- **修改类型**: 修改
+- **修改内容**: P1-4 引擎（b300abd）提交后合并并行分支 bv-p1-5a（BV 粗定位节点，差异登记 D-028…042 → D-061…075、R-009…013 → R-021…025，节点注释与 README 同步改号）与 bv-p1-6a（对位界面，D-028…032 → D-076…080）；`tests_data/bv_import` 的 xml / md 夹具标 `-text`（逐字节测试数据、有意混用 LF 与 CRLF），修 core.autocrlf=true 检出时 TestBvConfigImporter 5 条假红。合并后全目标零警告、全量 2150 通过
+- **关联功能**: BetterVision 复刻 P1
+
 ### 03:22 - P1-4 评审修正十五条
 - **修改文件**: `src/01视觉内核/对位/引擎/IPositionPort.h`、`AlignEngine.h/.cpp`、`AlignEngineAlign.cpp`、`AlignEngineManage.cpp`、`AlignEngineSnap.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/对位/导入/BvImportSystem.cpp`, `src/10应用/AssemblerPositionPort.h/.cpp`、`AlignAssembler.h/.cpp`、`SolutionAssembler.h/.cpp`、`main.cpp`、`HeadlessRunner.cpp`, `src/tests/AlignEngineTestSupport.h`、`TestAlignEngineCore.cpp`、`TestAlignEngineAlign.cpp`、`TestAlignEngineLoop.cpp`、`TestAlignAssembler.cpp`、`TestStationRunnerRequest.cpp`、`TestSolutionAssemblerAlign.cpp`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 修改
