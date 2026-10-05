@@ -31,6 +31,7 @@
 #include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
+#include "AlignStatusPanel.h" // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
@@ -130,6 +131,8 @@ public:
     void setAlarmCenter(AlarmCenter* pCenter);
     void setLogSnapshotFn(LogPanel::SnapshotFn fn);
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
+    // 20261005 ZJH BV 对位 P1-6a：对位面板的数据来源（组合根 P1-6b 接 AlignHooks::fnStatus；不接 = 面板只显示「没接上」）
+    void setAlignStatusFn(AlignStatusPanel::StatusFn fn);
     void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
@@ -186,6 +189,8 @@ signals:
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
+    // 20261005 ZJH BV 对位 P1-6a：顶栏「对位」过了「调机态 + 对位设置权限」两道闸后发（不带数据），请组合根开对位窗口（P1-6b 接）
+    void alignRequested();
     // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
     // （各自独立开关，见 FlowEditController.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
@@ -525,6 +530,7 @@ private:
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
+    AlignStatusPanel* m_pAlignPanel = nullptr; // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
     LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
     QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计

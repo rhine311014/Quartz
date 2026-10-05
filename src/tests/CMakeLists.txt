@@ -609,6 +609,12 @@ add_executable(quartz_tests
     # 按名查找与顺序无关、缺键 / 假缺省 / 跨位置复用、报错点名不导入、不支持开关、协议号映射、通道合并、落盘失败不覆盖；
     # 本机有 BV 样例目录时另跑整套导入核对 07 章 §10（S-CFG-01…17、X-96、X-97、QZ-14、S-RT-11）
     TestBvConfigImporter.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位界面里不依赖引擎的部分。测试进程只有 QCoreApplication（不能建 QWidget），
+    # 所以驱动的是逻辑层 AlignPageModel（替身钩子 + 内存方案 + 临时目录里的 AlignDataStore）：结构项停手 1.5 s 写方案并重装一次、
+    # 非法值退回、品种项即时写入并落盘、切品种只在停着时、导入失败不改数据、审计；
+    # 以及纯函数：字段表路径对得上 P1-3 的 JSON、JSON 路径读写、标定页的行（含 NaN）、运行页 / 对位面板的状态行
+    TestAlignWindow.cpp
+    TestAlignViews.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

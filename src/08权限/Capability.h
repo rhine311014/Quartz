@@ -26,6 +26,9 @@ enum class Capability {
     // 20260929 ZJH M9 C4（裁定 M9-j）：设备设置——设备窗口里改相机参数、工位的相机与触发。同样追加在末尾（理由见上）。
     // 不复用 EditParams：那是算子参数；相机曝光改错了整条线的图都废，与判定限是两个量级的影响面
     EditDevice,       // 设备设置（相机参数、工位相机与触发）
+    // 20261005 ZJH BetterVision 对位复刻 P1-6a：对位设置——对位窗口里改对位结构配置、品种补偿 / 精度、切品种、导入 BV 配置、起停对位引擎。
+    // 同样追加在末尾（理由见上）。不复用 EditDevice / Calibrate：对位参数改错了 PLC 会按错的偏差把平台开走，审计与登录提示要说清是「对位」
+    EditAlign,        // 20261005 ZJH 对位设置（对位窗口的全部改动）
 };
 
 QString capabilityName(Capability cap);                 // 中文名（登录框里"需要「XX」权限"）

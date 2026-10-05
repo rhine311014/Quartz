@@ -78,6 +78,7 @@ constexpr const char* kRail    = "rail";     // 工位/节点栏
 constexpr const char* kAlarm   = "alarm";    // 20260915 ZJH M3-T5：报警面板（缺省不上屏）
 constexpr const char* kLog     = "log";      // 20260915 ZJH M3-T5：日志面板（缺省不上屏）
 constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 NG 墙（缺省不上屏）
+constexpr const char* kAlign   = "align";    // 20261005 ZJH BV 对位 P1-6a：对位面板（每个 BV 工位的最近指令 / 结果 / 偏差 / 轮次 / 通信，缺省不上屏）
 // 20260915 ZJH M8-T3 第三刀：可多实例的控件种类（id = 种类#序号）
 constexpr const char* kNumeric   = "numeric";    // 数值：一个检查项的当前值放大显示
 constexpr const char* kIndicator = "indicator";  // 指示灯：工位 / 某项的 OK-NG 大灯

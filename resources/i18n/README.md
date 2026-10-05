@@ -41,3 +41,8 @@ python scripts/i18n.py wrap <文件> [上下文]     # 把一个文件里漏包�
 | 诊断包 | Diagnostic package | |
 | 确定 / 取消 / 关闭 | OK / Cancel / Close | |
 | 「…」引号 | "…" | 英文里用直引号 |
+| 对位 / 对位工位 | Alignment / Alignment station | 20261005 BV 对位复刻 P1-6a |
+| 品种 | Product | BV 的 Job；品种号写 NNN（001 起） |
+| 补偿 / 下料补偿 | Offset / Unload offset | |
+| 平台 / 中间平台 | Stage / Intermediate stage | |
+| 旋转中心 | Rotation center | |

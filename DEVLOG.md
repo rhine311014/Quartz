@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-06]
+
+### 00:10 - P1-6a 对位界面（不依赖引擎）
+- **修改文件**: `src/09界面/对位页/`（新建：AlignHooks.h、AlignFieldSpec.h/.cpp、AlignCalibRows.h/.cpp、AlignStatusRows.h/.cpp、AlignPageModel.h/.cpp、AlignWindow.h/.cpp、AlignStatusPanel.h/.cpp）, `src/09界面/CMakeLists.txt`（编进 quartz_ui、链 quartz_align）, `src/09界面/运行画面/TopBar.h/.cpp`（「对位」按钮）, `RunWindow.h/.cpp`（alignRequested 两道闸、对位面板 kAlign、setAlignStatusFn）, `src/09界面/布局/ScreenLayout.h/.cpp`（PanelId::kAlign 缺省不上屏）, `src/08权限/Capability.h/.cpp`（末尾追加 EditAlign「对位设置」）, `src/tests/TestAlignWindow.cpp`、`TestAlignViews.cpp`（新）、`TestPermissions.cpp`、`TestI18n.cpp`、`src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`（+442 条英文）、`resources/i18n/README.md`（术语）, `docs/reference/bettervision/差异登记表.md`（D-028…032）
+- **修改类型**: 新增
+- **修改内容**: BetterVision 复刻 P1-6a。① `AlignHooks`（只用 Qt 值类型 + 界面层 POD + 01 的 AlignDataStore / BvImportReport，不含引擎头）：fnSolution / fnStore / fnRebuild / fnImport / fnStatus / fnStartStop / fnRunning，DTO `AlignStationStatus`、`AlignImportOutcome`。② 逻辑层 `AlignPageModel`（QObject、无 QWidget）：结构项按 JSON 路径改草稿，停手 1.5 s →`AlignConfig::fromJson` 校验 → 写 `Solution::align` 并置脏 → 逐叶审计（对位 WS0.comm.regAddress 旧 → 新）→ 重装钩子（原来在跑才重起）；非法值整批退回标红；P1 不支持 / 引用对不上 / 区重叠只琥珀告警；位置数调小删多余映射、相机数调小改指最后一台；品种项即时写 AlignDataStore（编辑回调只改副本）并审计，补偿值受「补偿上限」约束、次数只收 1..50、品种名非空 ≤32 字节，写补偿不切补偿号；切当前品种只在对位停着时；导入钩子失败不动方案与数据、报告带回。③ `AlignWindow`（照 DeviceWindow：非模态、关窗只隐藏并当场写掉攒着的改动）五页：工位（字段表驱动 + 位置映射表）/ 品种（字段 + 补偿 0..25、下料、目标固定补偿、品种级曝光四表）/ 标定（H、B、m、Q、φ、12 像点、评价与诊断逐条 OK/NG，没存评价就现算，NaN 显示「—」）/ 导入（确认 → 钩子 → 报告）/ 运行（起停 + 状态表 500 ms）。④ 运行画面对位面板（ElidedChip 摘要 + 简表，上屏才每秒取）；applyPanels 摘下藏起名单补上它。⑤ 顶栏「对位」→ RunWindow 调机态 + EditAlign 两道闸 → `alignRequested()`。新增用例 24 条（替身钩子 + 临时目录真落盘；QTest::qWait 推进 1.5 s 计时器）；两处变异（停手改 500 ms、去掉补偿上限）跑红 2 条后还原；另用一次性离屏驱动程序真建窗口走五页、改格子、截图核过后删除。全目标零警告；全量 2030 条，失败 5 条全是 TestBvConfigImporter（本工作树 autocrlf=true 的 CRLF 夹具，基线即失败）。注：按系统时间记在 10-06；代码注释日期照 P1 系列统一写 20261005
+- **关联功能**: BetterVision 复刻 P1-6（界面）
+
 ## [2026-10-05]
 
 ### 20:15 - P1-3 对位配置模型与导入
