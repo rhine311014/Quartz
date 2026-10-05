@@ -169,6 +169,13 @@ bool AlignEngine::precheckSnap(const SnapSpec& spec) {
                      QCoreApplication::translate("AlignEngine", "位置没有映射工位或定位节点"));
             return false;
         }
+        // 20261006 ZJH P1-5b 映射了、但当前品种的这一侧模板没装进位置工位（导入只装来源品种的模板）：同样按该侧模板无效
+        const char* szTool = (eToolSide == MarkSide::Target) ? kAlignTplKindTarget : kAlignTplKindObject;      // 20261006 ZJH 查的一侧
+        const char* szSearch = (spec.eSide == MarkSide::Target) ? kAlignTplKindTarget : kAlignTplKindObject;   // 20261006 ZJH 搜的一侧
+        const AlignErrCode eCode = (eToolSide == MarkSide::Target) ? AlignErrCode::TargetSearchToolInvalid : AlignErrCode::ObjectSearchToolInvalid;   // 20261006 ZJH 报哪个码
+        if (templatesMissing(szTool, p, eCode) || (spec.eSide != eToolSide && templatesMissing(szSearch, p, eCode))) {
+            return false;   // 20261006 ZJH 已记错误码与说明
+        }
     }
     return true;   // 20261005 ZJH 通过
 }

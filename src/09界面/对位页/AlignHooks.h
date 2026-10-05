@@ -85,6 +85,7 @@ struct AlignImportOutcome {
     QStringList lstCreated;               // 20261005 ZJH 新建的工位数据目录（工位名）
     QString strBackupDir;                 // 20261005 ZJH 被替换的旧数据搬去的备份目录（空 = 没有旧数据被替换）
     QStringList lstWarnings;              // 20261005 ZJH 非致命问题（模板重训失败、回滚了上次中断的导入…）
+    QStringList lstStations;              // 20261006 ZJH P1-5b 生成的位置工位名（「WS0-位置1」…，组合根 importBvAlign 填）
 };
 
 // 20261005 ZJH 组合根给对位界面的钩子。任何一个为空：对应功能如实提示「做不了」，不崩
@@ -99,7 +100,9 @@ struct AlignHooks {
     std::function<bool(bool bRunAfter, QString* pErr)> fnRebuild;
     // 20261005 ZJH 导入 BV 的 VSConfig 目录（组合根实现：停引擎 → BvConfigImporter::importDir → commit → 写 Solution 的 align / comm 段 →
     // 重新 load 各工位数据 → 模板重训 → 重装）。bAllowUnsupported：有「P1 不支持」的项时照样导入、只标记（迁移预演）。
-    // 失败返回假：方案与运行数据都不动，pOut->report 照样列出原因
+    // 失败返回假：方案与运行数据都不动，pOut->report 照样列出原因。
+    // 20261006 ZJH P1-5b：导入本体是组合根的 app::importBvAlign（读 → 生成位置工位与节点参数 → 重训校验 → 落盘 → 换方案段 → 重新 load），
+    // 它不重装；钩子实现（P1-6b）在它成功之后按自己的重装路径装配一次，原来在跑才起引擎
     std::function<bool(const QString& strDir, bool bAllowUnsupported, AlignImportOutcome* pOut)> fnImport;
     // 20261005 ZJH 每个 BV 工位此刻的运行状态（运行页与运行画面的对位面板定时取）
     std::function<QVector<AlignStationStatus>()> fnStatus;

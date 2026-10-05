@@ -115,6 +115,10 @@ bool AlignEngine::objectToolsValid() {
             setError(AlignErrCode::ObjectSearchToolInvalid, {p}, QCoreApplication::translate("AlignEngine", "位置没有映射工位或对象定位节点"));
             return false;   // 20261005 ZJH 无效
         }
+        // 20261006 ZJH P1-5b 当前品种的对象模板没装进位置工位：同样无效（已记错误码与说明）
+        if (templatesMissing(kAlignTplKindObject, p, AlignErrCode::ObjectSearchToolInvalid)) {
+            return false;
+        }
     }
     return true;   // 20261005 ZJH 有效
 }

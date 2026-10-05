@@ -7,6 +7,7 @@
 //   ① 进门：拿「拆工位门」的读锁（≤50 ms 一片地试，片间看停止标志）。门关着（正在重装 / 产线停着）= 全部 Aborted；
 //   ② 按工位归组：同一个工位的几个位置合成一次运行（回传节点取并集、临时参数拼起来；同一节点同一键给了两个值 = 冲突、拒）；
 //      每组预检：工位在本机装配里、定位节点在、工位在跑、相机没被预览占着；
+//      20261006 ZJH P1-5b：组里没被请求、但对位配置登记过的定位节点下发「待命」（候补起点 = kAlignPortCandIdle），这一拍不搜；
 //   ③ 上膛：每组一个 StationRunner::requestRun(bFire = false)——清队列、记上膛时刻、存请求，先不戳相机；
 //   ④ 触发：按「谁给这个工位出帧」去重——相机来源按工位的第一台相机，同一台相机只戳一次（SolutionAssembler::triggerCamera，控制锁内，
 //      共用相机一帧多站，S-RT-09）；文件 / 文件夹来源的工位调 fireTrigger（节拍器 tick）。控制锁忙时 ≤50 ms 一片地再试，最多 nLockWaitMs；
@@ -43,7 +44,13 @@ namespace quartz::app {
 
 class SolutionAssembler;   // 20261006 ZJH 前置声明：只存指针
 
+// 20261006 ZJH P1-5b 候补区间起点参数的「待命」值：同一位置工位里没被这一拍请求的定位节点收到它就不搜、判通过。
+// 与 BV 粗定位节点的 bv::kBvCandIdle 同值——插件不能含组合根的头、组合根也不含插件私有头，值在两处写死，用例 TestAlignImport 钉住
+inline constexpr int kAlignPortCandIdle = -2;
+
 // 20261006 ZJH 定位节点的输出键与临时参数键（空串 = 不用这一项）。缺省值对应 P1-5 的 BV 粗定位节点
+// （20261006 ZJH P1-5b 核对：节点输出 x / y / angle / score / aux0x / aux0y / aux0angle / candidate / err / ok，
+//  声明参数 candStart / candEnd / candMask / gamma，与下面的缺省逐字相同；节点不出 aux1..aux3，2v2 方式 7/8 由装配期点名拒绝）
 struct AlignPortKeys {
     QString strX = QStringLiteral("x");                   // 20261006 ZJH 主点 x（列，像素）
     QString strY = QStringLiteral("y");                   // 20261006 ZJH 主点 y（行，像素）
@@ -99,6 +106,11 @@ public:
     // 20261006 ZJH 换选项（控制线程，门关着时调；门开着时调也安全，只是在途的那一次仍用旧键）
     void setOptions(const AlignPortOptions& opts);
     AlignPortOptions options() const;                  // 20261006 ZJH 当前选项（拷一份）
+    // 20261006 ZJH P1-5b 位置工位名 → 对位配置里登记的全部定位节点名（目标 / 对象 / 标定 Mark；AlignAssembler::build 给）。
+    // 一拍只请求其中一部分时，其余节点（类型声明了候补起点键的）随这一拍下发「待命」（kAlignPortCandIdle），不搜、不把工位记录记成 NG——
+    // BV 的搜索线程也只跑请求的那一侧工具（04 §4.2）。没登记的节点（用户在位置工位里另加的）不动
+    void setStationMarkNodes(const QHash<QString, QStringList>& mapMarkNodes);
+    QHash<QString, QStringList> stationMarkNodes() const;   // 20261006 ZJH 当前登记（拷一份；用例与诊断）
 
     // 20261006 ZJH 开门：记下装配器（build / startAll 之后，控制线程）。之后引擎的请求才会真的发到工位上
     void open(SolutionAssembler* pAssembler);
@@ -158,8 +170,9 @@ private:
     std::atomic<bool> m_bClosing{false};        // 20261006 ZJH 正在关门：读者每片都看，看到就收场
     std::atomic<bool> m_bPoisoned{false};       // 20261006 ZJH 评审 F1：关门等读者超限（读者卡死 / 被强杀，读锁可能永远不放）：端口永久作废
 
-    mutable QMutex m_mutexOpts;                 // 20261006 ZJH 护 m_opts
+    mutable QMutex m_mutexOpts;                 // 20261006 ZJH 护 m_opts 与 m_mapMarkNodes
     AlignPortOptions m_opts;                    // 20261006 ZJH 选项
+    QHash<QString, QStringList> m_mapMarkNodes; // 20261006 ZJH P1-5b 位置工位 → 登记的定位节点（不在这一拍请求里的发「待命」）
 
     QMutex m_mutexInflight;                     // 20261006 ZJH 护 m_mapInflight
     QHash<quint64, vision::StationRunner*> m_mapInflight;   // 20261006 ZJH 在途请求号 → 工位（close 据此 abortRequest；只在门开着时有效）

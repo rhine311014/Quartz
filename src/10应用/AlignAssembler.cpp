@@ -170,6 +170,7 @@ void AlignAssembler::clearAll() {
     stopEngines(true);
     m_vecSlots.clear();       // 20261006 ZJH 拆：引擎 → 运行数据 → 适配器（Slot 成员逆序）
     m_setStations.clear();    // 20261006 ZJH 没有位置工位了
+    m_port.setStationMarkNodes({});   // 20261006 ZJH P1-5b 没有登记的定位节点了（端口不再给谁发待命）
     m_cfg = align::AlignConfig();   // 20261006 ZJH 回到「没有对位」
 }
 
@@ -504,6 +505,24 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
     }
     m_vecSlots = std::move(vecNew);   // 20261006 ZJH 生效
     m_setStations = setStations;      // 20261006 ZJH 位置工位
+    // 20261006 ZJH P1-5b 位置工位 → 配置里登记的全部定位节点（目标 / 对象 / 标定）：端口据此给这一拍没请求的节点发待命
+    QHash<QString, QStringList> mapMarkNodes;   // 20261006 ZJH 工位名 → 节点名
+    for (const align::AlignWorkstationConfig& ws : cfg.vecWorkstations) {
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            // 20261006 ZJH 没映射工位的位置：没有可待命的节点
+            if (pos.strStation.isEmpty()) {
+                continue;
+            }
+            QStringList& lst = mapMarkNodes[pos.strStation];   // 20261006 ZJH 这个工位的登记（几个 BV 工位共用一个工位时合并）
+            // 20261006 ZJH 三类 Mark 的节点逐个登记（空名 = 这个位置不做这一类定位；去重）
+            for (const QString& strNode : {pos.target.strNode, pos.object.strNode, pos.calib.strNode}) {
+                if (!strNode.isEmpty() && !lst.contains(strNode)) {
+                    lst << strNode;
+                }
+            }
+        }
+    }
+    m_port.setStationMarkNodes(mapMarkNodes);   // 20261006 ZJH 交给端口
     m_cfg = cfg;                      // 20261006 ZJH 配置
     m_nBuiltGeneration = assembler.buildGeneration();   // 20261006 ZJH 评审 F2：按这一代装配器装好了（start 前核对）
     m_port.resetBaselines();          // 20261006 ZJH 相机整批重建过：记下的曝光 / 增益基准与图像尺寸缓存作废

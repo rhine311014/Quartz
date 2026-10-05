@@ -661,6 +661,24 @@ bool AlignEngine::productAvailable(AlignProduct* pOut) {
     return true;   // 20261005 ZJH 可用
 }
 
+bool AlignEngine::templatesMissing(const char* szKind, int nPos, AlignErrCode eCode) {
+    bool bOk = false;                                                  // 20261006 ZJH 取到当前品种没有
+    const AlignProduct product = effectiveProduct(m_nProduct, &bOk);   // 20261006 ZJH 当前品种（存档 + 内存改动）
+    // 20261006 ZJH 品种不在：不在这里报（productAvailable 报 ProductDataNull）
+    if (!bOk) {
+        return false;
+    }
+    int nSource = -1;   // 20261006 ZJH 位置工位里装的是哪个品种的模板
+    // 20261006 ZJH 没登记：位置工位里装的就是它的模板
+    if (!alignTemplatesNotLoaded(product, szKind, nPos, &nSource)) {
+        return false;
+    }
+    setError(eCode, {nPos},
+             QCoreApplication::translate("AlignEngine", "品种 %1 位置 %2 的定位模板没装进位置工位（位置工位里是品种 %3 的模板；P1 一个位置工位只装一个品种的模板，重新导入时把这个品种设为当前品种）")
+                 .arg(m_nProduct + 1).arg(nPos + 1).arg(nSource + 1));
+    return true;   // 20261006 ZJH 模板缺：调用方按定位工具无效收场
+}
+
 void AlignEngine::setError(AlignErrCode eCode, const QVector<int>& vecPos, const QString& strDetail) {
     m_eLastError = eCode;          // 20261005 ZJH 错误码（S-HSK-11：只在状态与日志里）
     m_vecLastErrorPos = vecPos;    // 20261005 ZJH 位置

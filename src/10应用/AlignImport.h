@@ -1,0 +1,73 @@
+#pragma once
+// ============================================================================
+// 20261006 ZJH BetterVision 对位复刻 P1-5b（计划「P1-5 位置接入」）：BV 配置导入的组合根——一次调用把 BV 的 VSConfig 目录变成
+// 可运行的 Quartz 对位：方案的 align / comm 段、每个拍照位置一个位置工位（图像源 → BV 粗定位）、各工位的运行数据、模板资产。
+//
+// 为什么在组合根（10应用）：导入器（01视觉内核/对位/导入）按分层不许含 06 的头，而 BV 模板 → 节点参数（bv::loadModelDir /
+// bv::templatesToNodeParams）在 06检测工具/00公共；重训校验要从注册表造 BV 粗定位节点；停引擎 / 重新加载运行数据要对位接线。
+// 三样只有组合根同时看得见（差异登记表 R-022）。
+//
+// 一次导入（importBvAlign）的步骤——「失败什么都不动」：①–⑤ 全在内存与旁路目录里做，⑥ 起才碰正式的东西，任何一步失败整批退回：
+//   ① BvConfigImporter::importDir（只读 BV 目录）；
+//   ② 每个 BV 工位选「来源品种」：当前品种有模板就用它，没有就用有模板的下标最小的品种（报告点名）；
+//      来源品种每个位置的目标 / 对象 / 标定模板（M0..M4）逐个 bv::loadModelDir → 造一个 BV 粗定位节点校参数 → 在训练图上重训一遍。
+//      读不了 / 301 / 掩模模板 / 参数被节点拒绝 = 不可用（警告、不装）；重训失败 = 警告、照装（节点运行时按未训练报 −12）；
+//      某个位置有目标 / 对象 / 标定模板、却一个都不可用 = 失败（这个位置在 P1 什么都拍不了）；
+//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」）：相机按 BV 位置 ↔ 相机号
+//      （选项可指定方案里的相机；不指定按 BV 的 DeviceID 序列号生成 / 复用海康相机）、触发一律 Software、等帧 1000 ms（BV 软触发口径）；
+//      工位名 / 节点名写回 AlignConfig 的位置映射；软件 Gamma 取 BV 位置的 CamDisp（GammaCorrectionEnable / Gamma）；
+//   ④ 别的品种：模板与来源品种不同（按文件内容比，含「没有模板」）的（品种, 位置, 类别）登记进品种 extra（kAlignTplNotLoadedKey），
+//      引擎对它们报定位工具无效（不拿别的品种的模板去搜）；
+//   ⑤ 新方案（align / comm / cameras / stations）在内存副本上组好并自检（结构往返、流程合法、位置引用、位置工位的相机不喂别的工位）；
+//      Model.bmp 先拷进旁路目录 <recipes>/<资产前缀>/.bvimport-assets-<随机>/；
+//   ⑥ 停对位引擎（给了对位接线时）→ 资产从旁路改名进 <recipes>/<资产前缀>/<位置工位>/（被覆盖的旧文件先改名备份）→
+//      BvConfigImporter::commit 落盘运行数据（失败：资产退回、引擎按原样起回来）；
+//   ⑦ 成功：删资产备份与旁路；方案的 align / comm / cameras / stations 整段换上、markDirty、记一条审计；各工位运行数据重新 load。
+//      **不重装**：调用方（P1-6b 的 fnImport）接着按自己的重装路径装配一次（工位与相机都变了）。
+// 线程：全部在控制线程（界面线程）上调；会阻塞到导入完（读盘 + 每个模板训练一次）。
+// ============================================================================
+#include "AlignHooks.h"   // ui::AlignImportOutcome：导入结果（界面层 POD，组合根填）
+#include <QHash>          // 相机映射
+#include <QString>        // 路径与名字
+#include <QStringList>    // 告警
+
+namespace quartz::vision {
+class Solution;       // 20261006 ZJH 前置声明：只改它的几段
+class ToolRegistry;   // 20261006 ZJH 前置声明：造节点做重训校验、查流程类型
+}
+
+namespace quartz::app {
+
+class AlignAssembler;   // 20261006 ZJH 前置声明：停引擎、重新加载运行数据
+
+// 20261006 ZJH 生成的位置工位与节点的名字（数据：进方案文件与结果表键，不随界面语言变）
+inline constexpr const char* kAlignImportSourceNode = "图像源";    // 20261006 ZJH 图像源节点（BV 粗定位缺省 imageFrom = 图像源.image）  // i18n: skip
+inline constexpr const char* kAlignImportTargetNode = "目标Mark";  // 20261006 ZJH 目标 Mark 节点  // i18n: skip
+inline constexpr const char* kAlignImportObjectNode = "对象Mark";  // 20261006 ZJH 对象 Mark 节点  // i18n: skip
+inline constexpr const char* kAlignImportCalibNode = "标定Mark";   // 20261006 ZJH 标定 Mark 节点  // i18n: skip
+inline constexpr int kAlignImportTriggerTimeoutMs = 1000;          // 20261006 ZJH 位置工位等帧上限（BV 软触发 T = 1000 ms，S-RT-04）
+
+// 20261006 ZJH 导入选项
+struct AlignImportOptions {
+    bool bAllowUnsupported = false;    // 20261006 ZJH 交给 BvConfigImporter：真 = 有「P1 不支持」项照样导入、只标记（迁移预演）
+    bool bMergeSameEndpoint = false;   // 20261006 ZJH 交给 BvConfigImporter：同一 PLC 端点合为一条通道（Quartz 形态，PLC 可见差别）
+    // 20261006 ZJH 运行数据与资产的根（空 = Paths::recipes()）。节点运行时按 Paths::recipes() 解资产的相对路径，所以生产上只能留空；
+    // 用例改 Paths::setRoot 后留空即可
+    QString strRecipesDir;
+    // 20261006 ZJH BV 相机 → 方案里的相机名：键「<BV工位名>#<相机号>」（如 "WS0#0"）。给了就用它（不建相机条目，模拟相机可以不在 cameras 段里）；
+    // 没给的按 BV 工位 CamParam<i>/DeviceID（「型号(序列号)」）生成海康相机条目，序列号与方案里已有的相机相同就复用那一台
+    QHash<QString, QString> mapCameras;
+};
+
+// 20261006 ZJH 相机映射的键（"WS0#0"）
+QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex);
+// 20261006 ZJH 位置工位名（"WS0-位置1"：位置号 k 从 0 起，名字里 +1 与 BV 界面的「位置1」一致）
+QString alignImportStationName(const QString& strWorkstation, int nPosition);
+
+// 20261006 ZJH 导入（见文件头的步骤）。成功返回真：方案（*pSolution）已换上新段并置脏、运行数据已落盘；pAlign（可空）的引擎已停、
+// 运行数据已重新 load，调用方接着重装。失败返回假：方案、运行数据目录、资产目录都与导入前一样（引擎若被停过会按原样起回来），
+// pOut->strError 是摘要、pOut->report 列出导入器的全部原因
+bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt, const vision::ToolRegistry& registry,
+                   vision::Solution* pSolution, AlignAssembler* pAlign, ui::AlignImportOutcome* pOut);
+
+}  // namespace quartz::app

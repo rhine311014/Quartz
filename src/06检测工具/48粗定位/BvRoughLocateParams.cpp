@@ -199,11 +199,23 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
         // ---- 20261005 ZJH 节点级：候补 ----
         v.push_back(integer("candidate", "候补模板", T::Field, "候补", 0, 0, bv::kBvCandidateCount - 1,
                             "这一次用第几个模板找：0 = 基准，1..4 = 候补。全部模板在加载 / 改参数时就训好，切换只选下标、不重训。"
-                            "对位引擎按 BV 的候补循环逐个请求（模板 0 永远参与，首个成功即停）"));
+                            "对位时不看它：对位引擎每拍下发候补区间，在同一帧上逐个试（模板 0 永远参与，首个成功即停）"));
         abi::ParamSpec cs = spec("candidates", "候补 1–4", T::Expert, "候补", P::Text, QString());   // 20261005 ZJH 候补配置
         cs.strTip = QStringLiteral("JSON 数组，第 k 项是候补 k+1：一个对象（键与上面的模板参数相同，缺的取缺省）或 null（没配置）。"
                                    "一般由 BV 配置导入生成，不用手填");
         v.push_back(cs);
+        // ---- 20261006 ZJH P1-5b 节点级：候补循环（BV 04 §4.3 线程层「区间内逐个试、首个成功即停」，S-TL-13）----
+        // 三个键都由对位引擎经位置端口每拍临时下发（跑完按镜像恢复），平时不用手改，所以放 Hidden；画布试跑走上面的 candidate 单选
+        v.push_back(integer("candStart", "候补区间起点", T::Hidden, "候补", bv::kBvCandRangeOff, bv::kBvCandIdle, bv::kBvCandidateCount - 1,
+                            "对位引擎每拍下发：0..4 = 在同一帧上从这个模板起逐个试、首个成功即停（模板 0 恒参与）；"
+                            "−1 = 不走区间，按「候补模板」只用一个；−2 = 待命（这一拍请求的是同一工位的另一个定位节点，本节点不搜）"));
+        v.push_back(integer("candEnd", "候补区间终点", T::Hidden, "候补", bv::kBvCandRangeOff, bv::kBvCandRangeOff, bv::kBvCandidateCount - 1,
+                            "闭区间终点；小于起点时只试起点那一个"));
+        v.push_back(integer("candMask", "候补启用表", T::Hidden, "候补", bv::kBvCandMaskAll, 0, bv::kBvCandMaskAll,
+                            "位 j = 模板 j 启用（品种的候补有效位）；区间里没启用的候补跳过，模板 0 不看这一位、恒参与"));
+        v.push_back(dbl("gamma", "软件 Gamma", T::Expert, "输入", 1.0, 0.0, 10.0,
+                        "BV 的软件 Gamma（取图后、定位前对整幅图做灰度查表）：out = 255·(in/255)^γ，γ<1 提亮、γ>1 压暗；"
+                        "1 与 ≤0 不变换。BV 的公式闭源，这是近似（只对 8 位图）。对位引擎按（位置, 候补）开了 Gamma 时每拍临时下发"));
         v.push_back(integer("trainRequest", "训练计数", T::Hidden, "模型", 0, 0, 1000000000,
                             "递增一次 = 用训练图把全部模板重训一次。界面的「训练」按钮改的就是它"));
         v.push_back(integer("timeoutMs", "单帧查找上限", T::Expert, "搜索", 2000, 100, 3000,
@@ -275,6 +287,10 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nCandidate = checked.value(QStringLiteral("candidate")).toInt();             // 20261005 ZJH 选中的候补
     m_nTrainRequest = checked.value(QStringLiteral("trainRequest")).toInt();       // 20261005 ZJH 训练计数
     m_nTimeoutMs = checked.value(QStringLiteral("timeoutMs")).toInt();             // 20261005 ZJH 查找上限
+    m_nCandStart = checked.value(QStringLiteral("candStart")).toInt();             // 20261006 ZJH 候补区间起点（已钳到 −2..4）
+    m_nCandEnd = checked.value(QStringLiteral("candEnd")).toInt();                 // 20261006 ZJH 候补区间终点（已钳到 −1..4）
+    m_nCandMask = checked.value(QStringLiteral("candMask")).toInt();               // 20261006 ZJH 候补启用位图（已钳到 0..31）
+    m_dGamma = checked.value(QStringLiteral("gamma")).toDouble();                  // 20261006 ZJH 软件 Gamma（已钳到 0..10）
     m_arrSlots = arrSlots;                                                          // 20261005 ZJH 五个模板
     m_arrConfigured = arrConfigured;                                                // 20261005 ZJH 五个是否配置
     m_setChecked = checked;                                                         // 20261005 ZJH 校验过的整份

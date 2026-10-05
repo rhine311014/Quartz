@@ -124,6 +124,11 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }
+    // 20261006 ZJH P1-5b 当前品种（= 标定号同号）的标定模板没装进位置工位：同样按标定模板无效
+    if (templatesMissing(kAlignTplKindCalib, nRem, AlignErrCode::CalibSearchToolInvalid)) {
+        replyResult(BvCmd::FCLB, BvResultKind::Fail);
+        return;
+    }
     // 20261005 ZJH 基准轴位 Q：指令带轴位用指令值（合帧），否则读 PLC B+14（VA.cpp:8155-8180）
     Axis3 axisBase;   // 20261005 ZJH Q
     if (m_cmd.cmd.bHasAxis) {

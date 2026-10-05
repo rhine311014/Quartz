@@ -922,6 +922,150 @@ TEST_CASE("急停：已置停止旗直接 Aborted；慢搜索中途急停 3 秒�
     CHECK(rig.ctx.strError.contains(QStringLiteral("超时")));
 }
 
+TEST_CASE("S-TL-13 S-SNP-04 P1-5b 候补区间：同一帧上逐个试、首个成功即停；未启用与空槽跳过、模板 0 恒参与；全失败按末模板报、候补号 = 起点；终点小于起点只试起点；待命不搜") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("range");
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref0 = mainScene();                                          // 20261006 ZJH 模板 0 的训练图（主纹理块）
+    const QString strRef0 = writePng(ref0, strDir, "ref0.png");
+    const HalconCpp::HImage ref1 = textureScene(kSceneW, kSceneH, {{60, 60, 120, 140, 555}});   // 20261006 ZJH 候补 1 / 2 的训练图（另一块纹理）
+    const QString strRef1 = writePng(ref1, strDir, "ref1.png");
+    // 20261006 ZJH 候补 1 = 区域（参考点 = 训练框中心 (130,120)）；候补 2 = 同一块纹理、参考点指定 (100,100)（用来认出是谁找到的）；候补 3 / 4 没配置
+    QJsonObject c1;
+    c1.insert("mode", "region"); c1.insert("refImage", strRef1);
+    c1.insert("modelRoi", QJsonObject{{"r1", 58.0}, {"c1", 58.0}, {"r2", 182.0}, {"c2", 202.0}});
+    QJsonObject c2 = c1;
+    c2.insert("modelPointMode", "custom"); c2.insert("modelPointX", 100.0); c2.insert("modelPointY", 100.0);
+    ParamSet ps = regionParams(strRef0);                                                 // 20261006 ZJH 模板 0
+    ps.set("candidates", QString::fromUtf8(QJsonDocument(QJsonArray{c1, c2}).toJson(QJsonDocument::Compact)));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig(ref1, "粗定位");                                                             // 20261006 ZJH 搜索图：只有候补 1 / 2 的纹理
+    // 20261006 ZJH 设区间并跑一次（参数改了不重训：只改节点级键）
+    auto runRange = [&](int nStart, int nEnd, int nMask) {
+        ps.set("candStart", nStart); ps.set("candEnd", nEnd); ps.set("candMask", nMask);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        return pTool->run(rig.ctx);
+    };
+    // 20261006 ZJH ① [0,4] 全启用：模板 0 找不到 → 候补 1 找到即停（候补号 1、主点 = 候补 1 的参考点）
+    REQUIRE(runRange(0, 4, 31) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(rig.b("ok"));
+    CHECK(rig.n("candidate") == 1);
+    CHECK(rig.n("err") == 0);
+    CHECK(std::abs(rig.d("x") - 130.0) <= kPosTol);
+    CHECK(std::abs(rig.d("y") - 120.0) <= kPosTol);
+    const qlonglong nSeq1 = rig.seq();                                                   // 20261006 ZJH 候补 1 的训练序号
+    // 20261006 ZJH ② 候补 1 没启用（位 1 清掉）：跳过它，候补 2 找到（主点 = 指定的 (100,100)）
+    REQUIRE(runRange(0, 4, 31 & ~(1 << 1)) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 2);
+    CHECK(std::abs(rig.d("x") - 100.0) <= kPosTol);
+    // 20261006 ZJH ③ 位 0 清掉也照样试模板 0（模板 0 恒参与）：在主纹理图上模板 0 先找到
+    rig.setImage(ref0);
+    REQUIRE(runRange(0, 4, 31 & ~1) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 0);
+    CHECK(rig.b("found"));
+    rig.setImage(ref1);
+    // 20261006 ZJH ④ [0,0]：只用模板 0 → 定位失败（Ok 状态的业务结果）、−11、候补号 = 起点 0
+    CHECK(runRange(0, 0, 31) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK_FALSE(rig.b("ok"));
+    CHECK(rig.n("err") == -11);
+    CHECK(rig.n("candidate") == 0);
+    // 20261006 ZJH ⑤ [3,4]：两个都是空槽 → 跳过（BV 候补循环跳过空槽，D-070），一个可试的都没有 → 定位失败、候补号 = 起点 3
+    CHECK(runRange(3, 4, 31) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("err") == -11);
+    CHECK(rig.n("candidate") == 3);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("没有可试的模板")));
+    // 20261006 ZJH ⑤' [0,4] 在主纹理也没有、候补纹理也没有的图上：模板 0、候补 1、候补 2 依次失败，按末模板报（−11），原因里三个都列出
+    rig.setImage(textureScene(kSceneW, kSceneH, {{200, 300, 100, 100, 9999}}));
+    CHECK(runRange(0, 4, 31) == ToolStatus::Ok);
+    CHECK(rig.n("err") == -11);
+    CHECK(rig.n("candidate") == 0);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("模板 0")));
+    CHECK(rig.ctx.strError.contains(QStringLiteral("模板 1")));
+    CHECK(rig.ctx.strError.contains(QStringLiteral("模板 2")));
+    CHECK_FALSE(rig.ctx.strError.contains(QStringLiteral("模板 3")));
+    rig.setImage(ref1);
+    // 20261006 ZJH ⑥ 终点小于起点 [2,1]：只试起点 2 → 找到
+    REQUIRE(runRange(2, 1, 31) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 2);
+    // 20261006 ZJH ⑦ [1,4] 但只启用了位 0：区间里一个可试的都没有（模板 0 不在区间里）→ 失败、候补号 = 起点 1
+    CHECK(runRange(1, 4, 1) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("candidate") == 1);
+    CHECK(rig.n("err") == -11);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("没有可试的模板")));
+    // 20261006 ZJH ⑧ 待命（−2）：不搜、判通过、候补号 −1、坐标 NaN
+    REQUIRE(runRange(bv::kBvCandIdle, -1, 31) == ToolStatus::Ok);
+    CHECK(rig.b("ok"));
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("candidate") == -1);
+    CHECK(std::isnan(rig.d("x")));
+    // 20261006 ZJH ⑨ 回到手动单选（−1）：按 candidate 只用那一个（老行为不变）
+    ps.set("candidate", 1);
+    REQUIRE(runRange(bv::kBvCandRangeOff, -1, 31) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 1);
+    CHECK(rig.b("found"));
+    CHECK(rig.seq() == nSeq1);                                                           // 20261006 ZJH 区间切来切去从没重训
+}
+
+TEST_CASE("S-RT-03 S-RT-05 P1-5b 软件 Gamma：查表 out=round(255·(in/255)^γ)；γ=1 / ≤0 不变换；非 8 位失败；节点在转灰前做（预失真图经 γ 还原后分数更高）") {
+    // 20261006 ZJH ① 查表口径（BV 公式闭源，Quartz 近似：差异登记表 P1-5b）
+    HalconCpp::HImage flat;
+    flat.GenImageConst("byte", 4, 3);
+    flat = flat.AddImage(flat, 1.0, 128.0);                                             // 20261006 ZJH 全 128
+    HalconCpp::HImage out;
+    QString strErr;
+    REQUIRE(bv::applySoftGamma(flat, 0.5, &out, &strErr));
+    CHECK(out.GetGrayval(1, 1)[0].I() == 181);                                             // 20261006 ZJH round(255·√(128/255)) = 181
+    REQUIRE(bv::applySoftGamma(flat, 2.0, &out, &strErr));
+    CHECK(out.GetGrayval(1, 1)[0].I() == 64);                                              // 20261006 ZJH round(255·(128/255)²) = 64
+    REQUIRE(bv::applySoftGamma(flat, 1.0, &out, &strErr));
+    CHECK(out.GetGrayval(1, 1)[0].I() == 128);                                             // 20261006 ZJH 不变换
+    REQUIRE(bv::applySoftGamma(flat, 0.0, &out, &strErr));
+    CHECK(out.GetGrayval(1, 1)[0].I() == 128);                                             // 20261006 ZJH ≤0 也不变换
+    const HalconCpp::HImage wide = flat.ConvertImageType("uint2");                      // 20261006 ZJH 16 位
+    CHECK_FALSE(bv::applySoftGamma(wide, 2.0, &out, &strErr));
+    CHECK(strErr.contains(QStringLiteral("8 位")));
+    // 20261006 ZJH ② 节点：训练图 = 主纹理；搜索图 = 先按 γ=0.3 提亮过的同一幅（非线性失真）。不开 Gamma 分数打折；开 γ=1/0.3 还原后接近 1
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("gamma");
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref = mainScene();
+    const QString strRef = writePng(ref, strDir, "ref.png");
+    HalconCpp::HImage distorted;
+    REQUIRE(bv::applySoftGamma(ref, 0.3, &distorted, &strErr));
+    ParamSet ps = regionParams(strRef);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig(distorted, "粗定位");
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE(rig.b("found"));
+    const double dScorePlain = rig.d("score");                                          // 20261006 ZJH 不开 Gamma
+    ps.set("gamma", 1.0 / 0.3);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE(rig.b("found"));
+    const double dScoreGamma = rig.d("score");                                          // 20261006 ZJH 开 Gamma 还原
+    INFO("不开 Gamma 分数 " << dScorePlain << "，开了 " << dScoreGamma);
+    CHECK(dScoreGamma > dScorePlain);
+    CHECK(dScoreGamma > 0.99);
+    CHECK(std::abs(rig.d("x") - 300.3) <= kPosTol);                                     // 20261006 ZJH 主点照样准
+    CHECK(std::abs(rig.d("y") - 241.7) <= kPosTol);
+    // 20261006 ZJH ③ 16 位输入图开着 Gamma：定位失败码 + BadInput（说明里有「8 位」）
+    rig.setImage(ref.ConvertImageType("uint2"));
+    CHECK(pTool->run(rig.ctx) == ToolStatus::BadInput);
+    CHECK(rig.n("err") == -11);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("8 位")));
+}
+
 TEST_CASE("S-TL-09 参数：缺省参数 = BV 新建缺省模板；load(save()) 恒等；规格逐键往返（specs / fromSet / toJson 三处同步）；跨键拒绝") {
     ToolRegistry registry;
     loadPlugins(registry);
@@ -950,6 +1094,11 @@ TEST_CASE("S-TL-09 参数：缺省参数 = BV 新建缺省模板；load(save()) 
     CHECK(o.value("sortOrderX").toString() == QStringLiteral("desc"));
     CHECK(o.value("sortOrderY").toString() == QStringLiteral("desc"));
     CHECK(o.value("sortGap").toDouble() == 64.0);
+    // 20261006 ZJH P1-5b 节点级四个新键的缺省：不走区间（−1）、终点 −1、全启用（31）、Gamma 1（不变换）
+    CHECK(o.value("candStart").toInt() == -1);
+    CHECK(o.value("candEnd").toInt() == -1);
+    CHECK(o.value("candMask").toInt() == 31);
+    CHECK(o.value("gamma").toDouble() == 1.0);
     // 20261005 ZJH 逐键改成非缺省值，存档里都在、读回恒等
     ParamSet ps;                                                                         // 20261005 ZJH 非缺省参数
     for (const ParamSpec& s : pTool->paramSpecs()) {

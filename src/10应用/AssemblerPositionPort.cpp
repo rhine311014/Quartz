@@ -37,6 +37,21 @@ void setErr(QString* pErr, const QString& strMsg) {
     }
 }
 
+// 20261006 ZJH P1-5b 节点类型声明了这个参数键没有（规格表从装配器的注册表取，注册表自带锁；读锁里调，装配器在）
+bool nodeDeclaresParam(const SolutionAssembler* pAsm, const QString& strNodeType, const QString& strKey) {
+    // 20261006 ZJH 没有装配器：当作不认（防御，门开着时不会出现）
+    if (pAsm == nullptr) {
+        return false;
+    }
+    // 20261006 ZJH 逐个规格找键
+    for (const abi::ParamSpec& spec : pAsm->registry().paramSpecs(strNodeType)) {
+        if (spec.strKey == strKey) {
+            return true;   // 20261006 ZJH 声明了
+        }
+    }
+    return false;   // 20261006 ZJH 没声明
+}
+
 }  // namespace
 
 // ============================================================================
@@ -129,6 +144,16 @@ void AssemblerPositionPort::setOptions(const AlignPortOptions& opts) {
 AlignPortOptions AssemblerPositionPort::options() const {
     QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 拷一份出去（键是 QString，拷贝便宜）
     return m_opts;                     // 20261006 ZJH 返回副本
+}
+
+void AssemblerPositionPort::setStationMarkNodes(const QHash<QString, QStringList>& mapMarkNodes) {
+    QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 与引擎线程读登记表互斥
+    m_mapMarkNodes = mapMarkNodes;     // 20261006 ZJH 换上
+}
+
+QHash<QString, QStringList> AssemblerPositionPort::stationMarkNodes() const {
+    QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 拷一份出去
+    return m_mapMarkNodes;             // 20261006 ZJH 返回副本
 }
 
 bool AssemblerPositionPort::lockWriteBounded(int nMaxMs) {
@@ -477,6 +502,30 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             grp.req.lstCaptureNodes << rq.strMarkNode;
         }
         grp.vecIdx << i;   // 20261006 ZJH 这个位置归这一组
+    }
+    // 20261006 ZJH P1-5b 待命：组里登记过、这一拍没请求的定位节点下发候补起点 = 待命（节点类型声明了这个键才发；BV 只跑请求的那一侧工具）
+    {
+        QHash<QString, QStringList> mapMark;   // 20261006 ZJH 登记表（拷一份，锁外用）
+        {
+            QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 与 setStationMarkNodes 互斥
+            mapMark = m_mapMarkNodes;          // 20261006 ZJH 拷
+        }
+        for (Group& grp : vecGroups) {
+            const QStringList lstMarks = mapMark.value(grp.strStation);   // 20261006 ZJH 这个工位登记的定位节点
+            for (const QString& strMark : lstMarks) {
+                // 20261006 ZJH 这一拍请求了它：不待命
+                if (grp.req.lstCaptureNodes.contains(strMark)) {
+                    continue;
+                }
+                const vision::FlowNode* pMarkNode = grp.pRunner->def().flow.node(strMark);   // 20261006 ZJH 节点（改名 / 删了就没有）
+                // 20261006 ZJH 节点不在、或类型不认候补起点键：不发（StationRunner 上膛时会拒认不出的键，整组就拍不成了）
+                if (pMarkNode == nullptr || opts.keys.strParamCandStart.isEmpty()
+                    || !nodeDeclaresParam(pAsm, pMarkNode->strType, opts.keys.strParamCandStart)) {
+                    continue;
+                }
+                grp.req.vecOverrides.push_back(vision::RunOverride{strMark, opts.keys.strParamCandStart, kAlignPortCandIdle});   // 20261006 ZJH 待命
+            }
+        }
     }
     // 20261006 ZJH 预览占着相机的组：检测取流已摘下，戳了也收不到（锁忙问不到先不判，触发那一步还会拦）
     for (Group& grp : vecGroups) {

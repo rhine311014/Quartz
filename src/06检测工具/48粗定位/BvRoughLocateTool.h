@@ -30,7 +30,10 @@ struct BvSlotState {
 // 20261005 ZJH BetterVision「101 基础粗定位工具」复刻（规格 06-搜索工具.md §2.3、10 章 S-TL）：
 // 区域（HNCCModel）/ 几何（HShapeModel，近似）/ 固定点 三选一 + 第二参考点 + 候补模板 0..4（全部预训，按下标切换）。
 // 输出键（对位端口按名取，P1-5b）：x（=列）、y（=行）、angle（度，BV 正向 = −φ_HALCON）、score、aux0x、aux0y、aux0angle（恒 0）、
-// candidate、err（BV 错误号）、errText（「Err:%d」+ 说明）、found；多结果的列表；base（参考图 → 当前图的刚体，像素口径）
+// candidate、err（BV 错误号）、errText（「Err:%d」+ 说明）、found；多结果的列表；base（参考图 → 当前图的刚体，像素口径）。
+// 20261006 ZJH P1-5b：候补循环在节点里做（BV 04 §4.3 线程层）——参数 candStart / candEnd / candMask 给出区间与启用表时，
+// 在同一帧上按模板号逐个试、首个成功即停，candidate 输出成功的模板号（全失败时 = 区间起点，04 §4.4）；candStart = −2 待命不搜；
+// 软件 Gamma（参数 gamma）在彩色转灰之前对整幅图查表
 class BvRoughLocateTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("BvRoughLocate"); }   // 20261005 ZJH 进方案与参数签名，定了不改
@@ -59,6 +62,19 @@ private:
         double dScale = 1.0;      // 20261005 ZJH 几何方式的缩放（区域 / 固定点恒 1）
         QVector<QPointF> vecBox;  // 20261005 ZJH 匹配框四角（当前图坐标，叠加与清晰度复核用）
     };
+    // 20261006 ZJH P1-5b 一个模板在这一帧上找一遍的结局（候补循环逐个尝试，首个成功即停）
+    struct Attempt {
+        int                       nSlot = 0;                            // 20261006 ZJH 模板号 j
+        bool                      bOk = false;                          // 20261006 ZJH 找到了（vecHits 非空）
+        int                       nErr = 0;                             // 20261006 ZJH 失败时的 BV 错误号
+        QString                   strWhy;                               // 20261006 ZJH 失败原因（附在「Err:%d」后）
+        abi::ToolStatus           status = abi::ToolStatus::Ok;         // 20261006 ZJH 失败时节点该报的状态（业务失败 Ok、未训练 ConfigError…）
+        QVector<Hit>              vecHits;                              // 20261006 ZJH 成功时的结果（已排序、复核、第二点随动）
+        QVector<abi::OverlayItem> ovSearch;                             // 20261006 ZJH 搜索框叠加（找不到也画）
+    };
+    // 20261006 ZJH P1-5b 用模板 j 在 hoInput（已做过软件 Gamma）上找一遍：原 run 的 ③–⑨ 步原样搬进来。
+    // nBudgetMs = 这一帧剩下的查找时间（候补循环共用一个单帧上限，急停 3 s 内停下的保证不因候补数变差）
+    Attempt searchSlot(int j, const HalconCpp::HImage& hoInput, abi::ToolContext& ctx, int nBudgetMs) const;
     // 20261005 ZJH 训练一个模板；失败返回假并说明原因（pOut 只在成功时有效）
     bool trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* pOut, QString* pErr) const;
     // 20261005 ZJH 训练输入摘要（只含会改变模型的字段；参考点、第二点、搜索参数都不在里面——改它们不用重训）

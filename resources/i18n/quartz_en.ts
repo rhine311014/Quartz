@@ -409,6 +409,10 @@
             <translation>Current product %1 contains features not supported in P1: %2</translation>
         </message>
         <message>
+            <source>品种 %1 位置 %2 的定位模板没装进位置工位（位置工位里是品种 %3 的模板；P1 一个位置工位只装一个品种的模板，重新导入时把这个品种设为当前品种）</source>
+            <translation>Product %1 position %2: the locating templates are not loaded into the position station (it holds product %3's templates; in P1 a position station holds one product's templates only — make this product current and import again)</translation>
+        </message>
+        <message>
             <source>[位置%1]</source>
             <translation>[Position %1]</translation>
         </message>
@@ -1946,6 +1950,14 @@
             <source>彩色转灰失败：%1</source>
             <translation>Color-to-gray failed: %1</translation>
         </message>
+        <message>
+            <source>软件 Gamma 只对 8 位图，这张是 %1</source>
+            <translation>Software gamma only works on 8-bit images; this one is %1</translation>
+        </message>
+        <message>
+            <source>软件 Gamma 失败：%1</source>
+            <translation>Software gamma failed: %1</translation>
+        </message>
     </context>
     <context>
         <name>BvRoughLocateParams</name>
@@ -2001,12 +2013,24 @@
             <translation>%1 (%2)</translation>
         </message>
         <message>
+            <source>模板 %1：%2</source>
+            <translation>Template %1: %2</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
             <source>已急停</source>
             <translation>Emergency stop</translation>
         </message>
         <message>
             <source>节拍预算已用完</source>
             <translation>Cycle-time budget exhausted</translation>
+        </message>
+        <message>
+            <source>候补区间 [%1, %2] 里没有可试的模板（候补没启用或没配置）</source>
+            <translation>No usable template in candidate range [%1, %2] (candidates disabled or not configured)</translation>
         </message>
         <message>
             <source>没有输入图：%1</source>
@@ -6994,6 +7018,173 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>对位工位 %1 启动失败：%2</source>
             <translation>Alignment workstation %1 failed to start: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::AlignImport</name>
+        <message>
+            <source>工具类型 %1：BV 粗定位节点只复刻 101（基础粗定位），P1 不导入</source>
+            <translation>Tool type %1: the BV rough-locate node only replicates 101 (basic rough locate); not imported in P1</translation>
+        </message>
+        <message>
+            <source>没有加载 BV 粗定位插件</source>
+            <translation>The BV rough-locate plugin is not loaded</translation>
+        </message>
+        <message>
+            <source>BV 粗定位节点拒收这份模板：%1</source>
+            <translation>The BV rough-locate node rejected this template: %1</translation>
+        </message>
+        <message>
+            <source>重训失败：%1</source>
+            <translation>Retraining failed: %1</translation>
+        </message>
+        <message>
+            <source>回滚时删不掉新资产 %1</source>
+            <translation>Rollback could not delete the new asset %1</translation>
+        </message>
+        <message>
+            <source>回滚时旧资产改不回原名，留在 %1</source>
+            <translation>Rollback could not rename the old asset back; it is left at %1</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>没有方案，无法导入</source>
+            <translation>No solution; cannot import</translation>
+        </message>
+        <message>
+            <source>没有加载 BV 粗定位或图像源插件，无法生成位置工位</source>
+            <translation>The BV rough-locate or image-source plugin is not loaded; cannot create position stations</translation>
+        </message>
+        <message>
+            <source>导入器给的工位数 %1 与运行数据份数 %2 不等</source>
+            <translation>The importer returned %1 workstations but %2 runtime data sets</translation>
+        </message>
+        <message>
+            <source>相机 %1 没有可用的 DeviceID：按占位序列号建了相机「%2」，装配时会报打不开，请在设备窗口改成实机序列号</source>
+            <translation>Camera %1 has no usable DeviceID: created camera "%2" with a placeholder serial; assembly will report it cannot be opened — set the real serial in the device window</translation>
+        </message>
+        <message>
+            <source>相机 %1 的型号 %2 不是海康 MV- 前缀：品牌按海康填写（P1 只有海康相机插件），请在设备窗口核对</source>
+            <translation>Camera %1 model %2 does not have the Hikvision MV- prefix: brand set to Hik (P1 only has the Hikvision camera plugin); check it in the device window</translation>
+        </message>
+        <message>
+            <source>%1 模板 %2 份没装进位置工位（虚拟对象 / 关联 / 检测定位归 P2）</source>
+            <translation>%1 templates (%2) were not loaded into position stations (virtual-object / calib-target / inspection locating is P2)</translation>
+        </message>
+        <message>
+            <source>当前品种 %1 没有定位模板：位置工位装的是品种 %2 的模板，当前品种的拍照 / 标定指令会报定位工具无效（BV 同样无效），切到品种 %2 即可</source>
+            <translation>Current product %1 has no locating templates: the position stations hold product %2's templates; snap / calibration commands for the current product will report an invalid locating tool (BV does the same) — switch to product %2</translation>
+        </message>
+        <message>
+            <source>位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）</source>
+            <translation>Position %1 software gamma "%2" is outside [0,10]; using 1 (no change)</translation>
+        </message>
+        <message>
+            <source>位置 %1 开了形态学预处理：P1 位置工位不做这一步，定位用的是原图，导入后核对</source>
+            <translation>Position %1 has morphological pre-processing on: P1 position stations skip this step and locate on the raw image — check after import</translation>
+        </message>
+        <message>
+            <source>模板不可用，不装进位置工位：%1</source>
+            <translation>Template unusable, not loaded into the position station: %1</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>%1：照装进位置工位，节点运行时按未训练报错，请在画布上换训练图后重训</source>
+            <translation>%1: loaded into the position station anyway; the node will report untrained at run time — replace the training image on the canvas and retrain</translation>
+        </message>
+        <message>
+            <source>模板训练图拷不进旁路目录：%1 → %2</source>
+            <translation>Could not copy the template training image into the staging folder: %1 → %2</translation>
+        </message>
+        <message>
+            <source>位置 %1 的「%2」模板 0 不可用：只能靠候补模板定位</source>
+            <translation>Position %1 "%2" template 0 is unusable: locating relies on candidate templates only</translation>
+        </message>
+        <message>
+            <source>工位 %1 位置 %2 的「%3」节点参数被拒：%4</source>
+            <translation>Workstation %1 position %2: parameters of node "%3" were rejected: %4</translation>
+        </message>
+        <message>
+            <source>工位 %1 位置 %2 的定位模板一个都不可用：%3</source>
+            <translation>Workstation %1 position %2: none of the locating templates is usable: %3</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>位置 %1 没有目标 / 对象 / 标定模板：位置工位只有图像源，对应的拍照 / 标定指令会报定位工具无效</source>
+            <translation>Position %1 has no target / object / calibration template: the position station only has an image source; the matching snap / calibration commands will report an invalid locating tool</translation>
+        </message>
+        <message>
+            <source>品种 %1 的定位模板与位置工位里装的（品种 %2）不同或没有：P1 一个位置工位只装一个品种的模板，切到这些品种后对应的拍照 / 标定指令报定位工具无效；要用哪个品种，把它设为当前品种重新导入</source>
+            <translation>Products %1 have locating templates that differ from the ones loaded into the position stations (product %2) or have none: in P1 a position station holds one product's templates only; after switching to these products the matching snap / calibration commands report an invalid locating tool — make the product you need current and import again</translation>
+        </message>
+        <message>
+            <source>品种 %1 用 2v2 方式 7/8（辅助点重构要 aux0 与 aux1）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了 aux1 的定位节点</source>
+            <translation>Products %1 use 2v2 mode 7/8 (auxiliary-point reconstruction needs aux0 and aux1): the BV rough-locate node only outputs aux0, so alignment assembly will refuse it by name — change the solve mode or use a locating node that outputs aux1</translation>
+        </message>
+        <message>
+            <source>生成位置工位 %1 个（来源品种 %2）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入）</source>
+            <translation>Created %1 position stations (source product %2); templates retrained in HALCON from Model.bmp (Model.pts / Model.ptq not imported)</translation>
+        </message>
+        <message>
+            <source>无</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>方案里已有同名工位，整个换成导入生成的位置工位</source>
+            <translation>A station with the same name already exists in the solution; replaced entirely by the imported position station</translation>
+        </message>
+        <message>
+            <source>上一次对位配置的位置工位这次不再用，从方案里删掉</source>
+            <translation>Position station of the previous alignment configuration is no longer used; removed from the solution</translation>
+        </message>
+        <message>
+            <source>上一次对位配置的 PLC 通道这次不再用，从方案里删掉</source>
+            <translation>PLC channel of the previous alignment configuration is no longer used; removed from the solution</translation>
+        </message>
+        <message>
+            <source>生成的 align 段读不回来：%1</source>
+            <translation>The generated align section cannot be read back: %1</translation>
+        </message>
+        <message>
+            <source>生成的位置工位 %1 流程不合法：%2</source>
+            <translation>The flow of generated position station %1 is invalid: %2</translation>
+        </message>
+        <message>
+            <source>相机 %1 既给位置工位 %2 又给工位 %3：对位位置工位的相机只能给位置工位用，先在设备窗口改绑或用相机映射另指一台</source>
+            <translation>Camera %1 feeds both position station %2 and station %3: an alignment position station's camera may only feed position stations — rebind it in the device window or map another camera</translation>
+        </message>
+        <message>
+            <source>生成的方案读不回来：%1</source>
+            <translation>The generated solution cannot be read back: %1</translation>
+        </message>
+        <message>
+            <source>（对位引擎没能按原样起回来：%1）</source>
+            <translation> (the alignment engines could not be restarted as before: %1)</translation>
+        </message>
+        <message>
+            <source>资产放不到 %1（文件被占用或没有写权限），已退回%2</source>
+            <translation>Cannot place asset %1 (file in use or no write permission); rolled back%2</translation>
+        </message>
+        <message>
+            <source>运行数据落盘失败：%1%2</source>
+            <translation>Writing runtime data failed: %1%2</translation>
+        </message>
+        <message>
+            <source>旧资产备份删不掉：%1</source>
+            <translation>Could not delete the old asset backup: %1</translation>
+        </message>
+        <message>
+            <source>工位 %1 的运行数据重新加载失败：%2</source>
+            <translation>Reloading runtime data of workstation %1 failed: %2</translation>
         </message>
     </context>
     <context>

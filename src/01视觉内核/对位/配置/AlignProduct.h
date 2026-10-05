@@ -167,4 +167,19 @@ struct AlignProductTable {
     const AlignProduct* product(int nIndex) const;
 };
 
+// ---------------------------------------------------------------------------
+// 20261006 ZJH P1-5b：「这个品种的定位模板没装进位置工位」的登记
+// ---------------------------------------------------------------------------
+// BV 每个品种有自己的模板（Jobs/NNN/*Models、JobCalibs/NNN/CalibModels），P1 每个位置工位的定位节点只装一个品种（来源品种）的模板。
+// 组合根的 BV 导入把模板与来源品种不同（含「没有模板」）的品种、位置、类别登记在品种 extra 的这个键下；引擎查模板有效时读它，
+// 对这样的（品种, 位置, 类别）报定位工具无效（BV 对没有模板的品种同样报无效），不拿别的品种的模板去搜、静默算错。
+// 值：{"source": 来源品种下标, "target": [位置号…], "object": [位置号…], "calib": [位置号…]}
+inline constexpr const char* kAlignTplNotLoadedKey = "bvTemplatesNotLoaded";
+inline constexpr const char* kAlignTplKindTarget = "target";   // 20261006 ZJH 目标 Mark
+inline constexpr const char* kAlignTplKindObject = "object";   // 20261006 ZJH 对象 Mark
+inline constexpr const char* kAlignTplKindCalib = "calib";     // 20261006 ZJH 标定 Mark
+
+// 20261006 ZJH 品种 p 在位置 nPos 的这一类 Mark（kAlignTplKind*）模板是否没装进位置工位。是则返回真，*pnSource（可空）给来源品种下标
+bool alignTemplatesNotLoaded(const AlignProduct& p, const char* szKind, int nPos, int* pnSource);
+
 }  // namespace quartz::align

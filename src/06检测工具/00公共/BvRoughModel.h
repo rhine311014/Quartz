@@ -51,6 +51,12 @@ inline constexpr int    kBvMaxResults      = 50;    // 20261005 ZJH BV MAXRESNUM
 inline constexpr int    kBvCandidateCount  = 5;     // 20261005 ZJH 候补模板 0..4（0 = 基准，1..4 = 候补）
 inline constexpr double kBvPi              = 3.14159265358979323846;   // 20261005 ZJH 圆周率
 inline constexpr double kBvRegionAcceptK   = 0.9;   // 20261005 ZJH 区域定位：库内接受阈值 = 0.9 × AcceptScore（svPatternSearchRot.h:102）
+// 20261006 ZJH P1-5b 候补区间参数 candStart 的两个哨兵值。与组合根位置端口的约定（端口按键名下发，值的含义写死在这里与端口两处，
+// 用例 TestBvRoughLocate / TestAlignImport 钉住）：−1 = 不走区间（画布手动按 candidate 选一个模板），−2 = 待命（这一拍对位请求的是
+// 同一位置工位里的另一个定位节点，本节点不搜、判通过，免得一拍跑三遍匹配、把工位记录记成 NG）
+inline constexpr int    kBvCandRangeOff    = -1;
+inline constexpr int    kBvCandIdle        = -2;
+inline constexpr int    kBvCandMaskAll     = 31;    // 20261006 ZJH 候补启用位图「全启用」（位 0..4）
 
 // 20261005 ZJH 错误号（BaseRoughSearchTool.cpp:3464-3547），数值原样复刻
 inline constexpr int kErrNone            = 0;     // 20261005 ZJH 无错

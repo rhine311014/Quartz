@@ -33,6 +33,10 @@ add_executable(quartz
     AlignAssembler.cpp
     AssemblerPositionPort.h
     AssemblerPositionPort.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P1-5b：BV 配置导入的组合根——导入器（01）+ BV 模板 → 节点参数（06/00公共）+ 重训校验（注册表）+
+    # 停引擎 / 重新加载运行数据（对位接线），三样只有组合根同时看得见；P1-6b 的界面钩子 fnImport 调它
+    AlignImport.h
+    AlignImport.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
     # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
     TrialCommAdapter.h
@@ -84,6 +88,8 @@ target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Co
 # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位引擎库（协议 / 配置 / 导入 / 引擎，头文件目录经 PUBLIC 传过来）。
 # 只链进 quartz 与 quartz_tests；quartz_host 编了 SolutionAssembler.cpp 但不需要对位（装配器只认拆工位钩子这个 std::function）
 target_link_libraries(quartz PRIVATE quartz_align)
+# 20261006 ZJH P1-5b：AlignImport.cpp 要读 BV 101 模板（06检测工具/00公共/BvRoughModel.h，header-only、只用 QtCore）
+target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts）——lrelease 成 .qm、嵌进程序的 :/i18n/（i18n::install 装它；切换重启生效）
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
 # 20260930 ZJH P6g：tools_en.ts = 插件给界面的显示串（上下文 Tools，scripts/i18n.py tools-update 生成），同样 lrelease 进 :/i18n/

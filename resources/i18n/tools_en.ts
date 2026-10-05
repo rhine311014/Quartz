@@ -160,6 +160,10 @@
             <translation>BV SearchRect. With a specified region, only matches whose training-box center of gravity lies inside the box are found (BV's criterion is closed source; leave a margin)</translation>
         </message>
         <message>
+            <source>BV 的软件 Gamma（取图后、定位前对整幅图做灰度查表）：out = 255·(in/255)^γ，γ&lt;1 提亮、γ&gt;1 压暗；1 与 ≤0 不变换。BV 的公式闭源，这是近似（只对 8 位图）。对位引擎按（位置, 候补）开了 Gamma 时每拍临时下发</source>
+            <translation>BV software gamma (a gray-level lookup over the whole image after grabbing, before locating): out = 255·(in/255)^γ; γ&lt;1 brightens, γ&gt;1 darkens; 1 and ≤0 leave the image unchanged. BV's formula is closed source, so this is an approximation (8-bit images only). The alignment engine sends it per shot when gamma is enabled for the (position, candidate)</translation>
+        </message>
+        <message>
             <source>BV 粗定位</source>
             <translation>BV Rough Locate</translation>
         </message>
@@ -924,6 +928,10 @@
             <translation>Any point</translation>
         </message>
         <message>
+            <source>位 j = 模板 j 启用（品种的候补有效位）；区间里没启用的候补跳过，模板 0 不看这一位、恒参与</source>
+            <translation>Bit j = template j enabled (the product's candidate-valid flags); disabled candidates in the range are skipped; template 0 ignores this bit and always takes part</translation>
+        </message>
+        <message>
             <source>位姿（全部）</source>
             <translation>Poses (all)</translation>
         </message>
@@ -984,8 +992,20 @@
             <translation>Candidates 1-4</translation>
         </message>
         <message>
+            <source>候补区间终点</source>
+            <translation>Candidate range end</translation>
+        </message>
+        <message>
+            <source>候补区间起点</source>
+            <translation>Candidate range start</translation>
+        </message>
+        <message>
             <source>候补号</source>
             <translation>Candidate no.</translation>
+        </message>
+        <message>
+            <source>候补启用表</source>
+            <translation>Candidate enable mask</translation>
         </message>
         <message>
             <source>候补模板</source>
@@ -2358,6 +2378,10 @@
         <message>
             <source>对交点与五项构造（中点/两点构线/垂线/平行线/角平分线）无效——它们没有标量，判定只看构造是否成功</source>
             <translation>Has no effect on intersection and the five constructions (midpoint / line through two points / perpendicular line / parallel line / angle bisector) — they have no scalar, so the verdict only checks whether the construction succeeded.</translation>
+        </message>
+        <message>
+            <source>对位引擎每拍下发：0..4 = 在同一帧上从这个模板起逐个试、首个成功即停（模板 0 恒参与）；−1 = 不走区间，按「候补模板」只用一个；−2 = 待命（这一拍请求的是同一工位的另一个定位节点，本节点不搜）</source>
+            <translation>Sent by the alignment engine per shot: 0..4 = try the templates one by one on the same frame starting from this one, stop at the first success (template 0 always takes part); −1 = no range, use only the template chosen by "Candidate template"; −2 = idle (this shot asks for another locating node of the same station; this node does not search)</translation>
         </message>
         <message>
             <source>对找到的每一个，把跟着本节点位置量的下游（卡尺、找圆……）各跑一遍，每个用自己的位置，结果按个排（#1、#2…）。打开后：判定读逐个结果的规则要选「多值取法」；PLC 写 / 发送结果不能直接读逐个的字段（改读判定）；节拍约乘以个数；编号按分数排，同一位置每件可能换号</source>
@@ -5268,6 +5292,10 @@
             <translation>Contour high threshold</translation>
         </message>
         <message>
+            <source>软件 Gamma</source>
+            <translation>Software gamma</translation>
+        </message>
+        <message>
             <source>输入</source>
             <translation>Input</translation>
         </message>
@@ -5492,8 +5520,8 @@
             <translation>Sleeps this long when run, to verify the station timing statistics</translation>
         </message>
         <message>
-            <source>这一次用第几个模板找：0 = 基准，1..4 = 候补。全部模板在加载 / 改参数时就训好，切换只选下标、不重训。对位引擎按 BV 的候补循环逐个请求（模板 0 永远参与，首个成功即停）</source>
-            <translation>Which template to search with this time: 0 = base, 1..4 = candidates. All templates are trained on load / parameter change; switching only selects the index, without retraining. The alignment engine requests them one by one in BV's candidate loop (template 0 always takes part, stop at the first success)</translation>
+            <source>这一次用第几个模板找：0 = 基准，1..4 = 候补。全部模板在加载 / 改参数时就训好，切换只选下标、不重训。对位时不看它：对位引擎每拍下发候补区间，在同一帧上逐个试（模板 0 永远参与，首个成功即停）</source>
+            <translation>Which template to search with this time: 0 = base, 1..4 = candidates. All templates are trained on load / parameter change, so switching only picks an index and never retrains. Ignored during alignment: the alignment engine sends a candidate range per shot and the templates are tried one by one on the same frame (template 0 always takes part, first success wins)</translation>
         </message>
         <message>
             <source>这一段长度沿哪个方向量的（0° = 水平沿列，逆时针为正，与拟合直线的角度同源）。非线性标定下横竖两个方向的比例并不相等，方向填错读数就偏</source>
@@ -5808,6 +5836,10 @@
         <message>
             <source>长轴角度</source>
             <translation>Major axis angle</translation>
+        </message>
+        <message>
+            <source>闭区间终点；小于起点时只试起点那一个</source>
+            <translation>Inclusive range end; if smaller than the start, only the start template is tried</translation>
         </message>
         <message>
             <source>闭运算</source>

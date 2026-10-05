@@ -233,6 +233,9 @@ private:
     // 20261005 ZJH 对位族的公共预检（CheckSysParamIsSafe / CheckObjectSearchToolValid / CheckAllCameraIsGrabing / CheckProductIsSafe），失败已记错误码
     bool alignPrecheck(bool bToolCheckFirst);
     bool objectToolsValid();                 // 20261005 ZJH 对象定位工具有效（对象位置都映射了工位与对象节点）
+    // 20261006 ZJH P1-5b 当前品种在位置 nPos 的这一类 Mark（kAlignTplKind*）模板没装进位置工位（BV 导入登记）：记 eCode 与说明、返回真。
+    // 位置工位只装来源品种的模板，别的品种拿它去搜会静默用错模板；BV 对没有模板的品种同样报定位工具无效
+    bool templatesMissing(const char* szKind, int nPos, AlignErrCode eCode);
     bool camerasReady();                     // 20261005 ZJH 本工位映射的全部位置工位都能拍（X-16【修】一律检查）
     // 20261005 ZJH 设三个补偿号（粘滞，S-CMD-08 / S-OFS-05）：补偿号与下料补偿号按 eOffsetIndexRule，目标固定补偿号只收 [0,25)
     void applyOffsetIndices(int nOffset, int nBench, int nTarFix, bool bSetBench, bool bSetTarFix);

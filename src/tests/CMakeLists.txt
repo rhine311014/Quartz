@@ -499,6 +499,8 @@ add_executable(quartz_tests
     # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
+    # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -628,6 +630,10 @@ add_executable(quartz_tests
     # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
     # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
     TestAlignAssembler.cpp
+    # 20261006 ZJH P1-5b：BV 配置导入到可运行。手写夹具（tests_data/bv_import）+ 用例里合成的 Model.bmp / Model.xml：生成的工位 / 节点 / 参数 / 资产、
+    # 失败不改方案与数据、警告不算失败、别的品种模板登记；端到端：真装配器 + 模拟相机出合成标记图 + 导入生成的位置工位 + 位置端口拿到 Mark
+    # （候补 0 失败、候补 1 成功；同工位另一个定位节点待命）；可选：本机 BV 样例 VSConfig 整套导入后可装配
+    TestAlignImport.cpp
     # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位界面里不依赖引擎的部分。测试进程只有 QCoreApplication（不能建 QWidget），
     # 所以驱动的是逻辑层 AlignPageModel（替身钩子 + 内存方案 + 临时目录里的 AlignDataStore）：结构项停手 1.5 s 写方案并重装一次、
     # 非法值退回、品种项即时写入并落盘、切品种只在停着时、导入失败不改数据、审计；

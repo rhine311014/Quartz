@@ -512,6 +512,22 @@ QJsonObject familyJson(const AlignProductFamily& f) {
 
 }  // namespace
 
+bool alignTemplatesNotLoaded(const AlignProduct& p, const char* szKind, int nPos, int* pnSource) {
+    const QJsonObject o = p.extra.value(QLatin1String(kAlignTplNotLoadedKey)).toObject();   // 20261006 ZJH 登记（没有 = 空对象）
+    const QJsonArray arr = o.value(QLatin1String(szKind)).toArray();                     // 20261006 ZJH 这一类的位置号
+    // 20261006 ZJH 逐个位置号比对
+    for (const QJsonValue& v : arr) {
+        if (v.toInt(-1) == nPos) {
+            // 20261006 ZJH 调用方要来源品种才写
+            if (pnSource != nullptr) {
+                *pnSource = o.value(QStringLiteral("source")).toInt(-1);
+            }
+            return true;   // 20261006 ZJH 登记过：没装进位置工位
+        }
+    }
+    return false;   // 20261006 ZJH 没登记：位置工位里装的就是它的模板
+}
+
 QString alignDefaultProductName() {
     return QStringLiteral("------");   // 20261005 ZJH BV 缺省名（6 个减号），不是界面文字
 }

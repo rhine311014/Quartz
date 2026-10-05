@@ -1,0 +1,776 @@
+// 20261006 ZJH BetterVision 对位复刻 P1-5b：BV 配置导入的组合根（步骤与「失败什么都不动」的做法见 AlignImport.h 文件头）。
+#include "AlignImport.h"
+#include "AlignAssembler.h"     // 停引擎、按工位取运行数据重新 load
+#include "AlignConfig.h"        // align::AlignConfig：方案 align 段
+#include "AlignProduct.h"       // align::kAlignTplNotLoadedKey：模板没装进位置工位的登记
+#include "AlignSolve.h"         // align::isRestructRequired / alignPairCount：2v2 方式 7/8 要 aux1
+#include "Audit.h"              // foundation::Audit：导入记一条审计
+#include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
+#include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
+#include "ITool.h"              // abi::ITool：造节点做重训校验
+#include "Logger.h"             // QZ_LOG*
+#include "Paths.h"              // foundation::Paths::recipes：运行数据与资产的缺省根
+#include "RecipeDoc.h"          // vision::assetPrefixOf：资产前缀的唯一出处
+#include "Solution.h"           // vision::Solution / StationDef / Flow
+#include "ToolRegistry.h"       // vision::ToolRegistry：节点类型
+#include <QCoreApplication>     // QCoreApplication::translate：报错在产生处翻译
+#include <QCryptographicHash>   // 模板文件内容比对（MD5）
+#include <QDir>                 // 建目录、删旁路
+#include <QFile>                // 拷贝 / 改名 / 删除
+#include <QFileInfo>            // 路径拆分
+#include <QJsonArray>           // comm 段通道表、品种登记
+#include <QJsonObject>          // 各段 JSON
+#include <QRegularExpression>   // DeviceID「型号(序列号)」
+#include <QSet>                 // 名字集合
+#include <QUuid>                // 旁路目录与备份文件的随机后缀
+#include <algorithm>            // std::sort / std::min_element
+#include <memory>               // unique_ptr
+#include <vector>               // 资产搬运记录
+
+namespace quartz::app {
+
+namespace {
+
+namespace bv = quartz::tools::bv;                     // 20261006 ZJH BV 101 模板模型
+constexpr const char* kLogTag = "AlignImport";        // 20261006 ZJH 日志模块名
+constexpr const char* kBvRoughType = "BvRoughLocate"; // 20261006 ZJH BV 粗定位节点类型名（插件 staticTypeName，定了不改）
+constexpr const char* kImageSourceType = "ImageSource";   // 20261006 ZJH 图像源节点类型名
+// 20261006 ZJH 画布上的摆放（像素）：图像源在左、几个定位节点在右竖排
+constexpr double kNodeLeftX = 60.0;     // 20261006 ZJH 图像源 x
+constexpr double kNodeRightX = 360.0;   // 20261006 ZJH 定位节点 x
+constexpr double kNodeTopY = 60.0;      // 20261006 ZJH 第一行 y
+constexpr double kNodeRowDy = 140.0;    // 20261006 ZJH 行距
+
+// 20261006 ZJH 一类 Mark：BV 模板类名 ↔ 品种登记键 ↔ 生成的节点名
+struct MarkKind {
+    const char* szBvKind;    // 20261006 ZJH BvTemplateRef::strKind（Target / Object / Calib）
+    const char* szTplKind;   // 20261006 ZJH align::kAlignTplKind*（品种登记、引擎按它查）
+    const char* szNode;      // 20261006 ZJH 生成的节点名
+};
+// 20261006 ZJH P1 用到的三类（虚拟对象 / 关联 / 检测模板归 P2，不装）
+const MarkKind kMarkKinds[] = {
+    {"Target", align::kAlignTplKindTarget, kAlignImportTargetNode},
+    {"Object", align::kAlignTplKindObject, kAlignImportObjectNode},
+    {"Calib", align::kAlignTplKindCalib, kAlignImportCalibNode},
+};
+
+// 20261006 ZJH 一个模板读出来、校过之后的样子
+struct TplLoaded {
+    align::BvTemplateRef ref;      // 20261006 ZJH 导入器的记录（工位、品种、类、位置、候补、相对路径）
+    bool bUsable = false;          // 20261006 ZJH 能装进节点（读得出、101、节点收参数）
+    QString strWhy;                // 20261006 ZJH 不可用 / 重训失败的原因
+    bv::BvRoughTemplate tpl;       // 20261006 ZJH 模板（strRefImage 先是 BV 原图的绝对路径，装节点时换成资产相对路径）
+    QString strAssetRel;           // 20261006 ZJH 资产相对路径（相对 recipes：<资产前缀>/<工位>/<节点>_M<j>.ref.bmp）
+};
+
+// 20261006 ZJH 一次资产搬运（旁路 → 正式；被覆盖的旧文件先改名备份）
+struct AssetMove {
+    QString strStaged;   // 20261006 ZJH 旁路里的文件
+    QString strFinal;    // 20261006 ZJH 正式位置
+    QString strBackup;   // 20261006 ZJH 旧文件改名后的备份（空 = 原来没有）
+    bool bMoved = false; // 20261006 ZJH 已改名到正式位置
+};
+
+// 20261006 ZJH 旁路目录守卫：函数无论从哪条路返回都删掉旁路（不跟随链接：目录是本函数刚建的）
+struct DirGuard {
+    QString strDir;   // 20261006 ZJH 目录（空 = 不删）
+    ~DirGuard() {
+        // 20261006 ZJH 有才删
+        if (!strDir.isEmpty()) {
+            QDir(strDir).removeRecursively();
+        }
+    }
+};
+
+// 20261006 ZJH 文件内容摘要（MD5；读不了给空）。同一个文件只算一次（品种之间比模板时反复用到）
+QByteArray fileDigest(const QString& strPath, QHash<QString, QByteArray>* pCache) {
+    const auto it = pCache->constFind(strPath);   // 20261006 ZJH 算过没有
+    if (it != pCache->constEnd()) {
+        return it.value();   // 20261006 ZJH 用缓存
+    }
+    QByteArray baDigest;   // 20261006 ZJH 结果
+    QFile f(strPath);      // 20261006 ZJH 文件
+    // 20261006 ZJH 读得开才算（读不了 = 空摘要，与「没有这个文件」同等对待）
+    if (f.open(QIODevice::ReadOnly)) {
+        QCryptographicHash h(QCryptographicHash::Md5);   // 20261006 ZJH 只比相等，MD5 足够
+        h.addData(&f);                                   // 20261006 ZJH 流式读，不整份进内存
+        baDigest = h.result();                           // 20261006 ZJH 摘要
+    }
+    pCache->insert(strPath, baDigest);   // 20261006 ZJH 记缓存
+    return baDigest;                     // 20261006 ZJH 返回
+}
+
+// 20261006 ZJH 一组模板（一个品种、一个位置、一类）的内容签名：按候补号排好的「候补号:Model.xml 摘要:Model.bmp 摘要」。
+// 两个品种签名相同 = 位置工位里装的模板对它同样适用（BV「复制品种」会把模板目录整份拷过去）
+QString templateSignature(const QVector<align::BvTemplateRef>& vecRefs, const QString& strRoot, QHash<QString, QByteArray>* pCache) {
+    QStringList lst;   // 20261006 ZJH 逐个候补的签名
+    for (const align::BvTemplateRef& ref : vecRefs) {
+        const QByteArray baXml = fileDigest(strRoot + QLatin1Char('/') + ref.strModelXml, pCache);   // 20261006 ZJH Model.xml
+        const QByteArray baBmp = ref.strModelImage.isEmpty() ? QByteArray() : fileDigest(strRoot + QLatin1Char('/') + ref.strModelImage, pCache);   // 20261006 ZJH Model.bmp
+        lst << QStringLiteral("%1:%2:%3").arg(ref.nCandidate).arg(QString::fromLatin1(baXml.toHex()), QString::fromLatin1(baBmp.toHex()));
+    }
+    std::sort(lst.begin(), lst.end());   // 20261006 ZJH 与目录扫描顺序无关
+    return lst.join(QLatin1Char('|'));   // 20261006 ZJH 返回签名（空表 = 空串）
+}
+
+// 20261006 ZJH 读一个模板并在一个新造的 BV 粗定位节点上校验（见文件头 ②）：
+//   ① bv::loadModelDir（缺键、非 101、掩模模板、缺 Model.bmp → 不可用）；
+//   ② 训练图置空交节点 applyParams（只校参数、不训练；节点拒收 = 不可用）；
+//   ③ 训练图换成 BV 原图、训练计数 +1 再 applyParams（强制训一遍；失败 = 照装、记警告）。
+// pNotes 收 loadModelDir 的「照导但要告知」事项
+TplLoaded loadTemplate(const align::BvTemplateRef& ref, const QString& strRoot, const vision::ToolRegistry& registry, QStringList* pNotes,
+                       bool* pbTrainFailed) {
+    TplLoaded t;                // 20261006 ZJH 结果
+    t.ref = ref;                // 20261006 ZJH 记录
+    *pbTrainFailed = false;     // 20261006 ZJH 缺省没失败
+    // 20261006 ZJH 导入器已读出工具类型且不是 101：不必再读（301 组合粗定位等，本节点只复刻 101）
+    if (ref.nToolType >= 0 && ref.nToolType != bv::kBvToolType101) {
+        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "工具类型 %1：BV 粗定位节点只复刻 101（基础粗定位），P1 不导入").arg(ref.nToolType);
+        return t;   // 20261006 ZJH 不可用
+    }
+    const QString strDir = QFileInfo(strRoot + QLatin1Char('/') + ref.strModelXml).absolutePath();   // 20261006 ZJH 模板目录
+    bv::BvModelXmlInfo info;   // 20261006 ZJH 附带信息（不用）
+    QString strErr;            // 20261006 ZJH 原因
+    // 20261006 ZJH ① 读 Model.xml + Model.bmp
+    if (!bv::loadModelDir(strDir, &t.tpl, &info, pNotes, &strErr)) {
+        t.strWhy = strErr;   // 20261006 ZJH 原因（已点名文件与键）
+        return t;            // 20261006 ZJH 不可用
+    }
+    std::unique_ptr<abi::ITool> pCheck = registry.create(QLatin1String(kBvRoughType));   // 20261006 ZJH 校参数用的节点
+    // 20261006 ZJH 防御：调用方已查过类型在
+    if (!pCheck) {
+        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "没有加载 BV 粗定位插件");
+        return t;   // 20261006 ZJH 不可用
+    }
+    bv::BvRoughTemplate tplNoImage = t.tpl;   // 20261006 ZJH ② 训练图置空：applyParams 只校参数
+    tplNoImage.strRefImage.clear();
+    abi::ParamSet psCheck;   // 20261006 ZJH 节点参数
+    const QVariantMap mCheck = bv::templatesToNodeParams({tplNoImage}, {true});   // 20261006 ZJH 只有模板 0
+    for (auto it = mCheck.cbegin(); it != mCheck.cend(); ++it) {
+        psCheck.set(it.key(), it.value());   // 20261006 ZJH 逐键
+    }
+    // 20261006 ZJH 节点拒收（跨键：训练框太小、角度上下限颠倒…）：装不进去
+    if (!pCheck->applyParams(psCheck, &strErr)) {
+        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "BV 粗定位节点拒收这份模板：%1").arg(strErr);
+        return t;   // 20261006 ZJH 不可用
+    }
+    t.bUsable = true;   // 20261006 ZJH 能装
+    // 20261006 ZJH ③ 用 BV 原图强制训一遍（训练计数 0 → 1 = 点了「训练」，训不成 applyParams 返回假并说明）
+    abi::ParamSet psTrain;   // 20261006 ZJH 训练用参数
+    const QVariantMap mTrain = bv::templatesToNodeParams({t.tpl}, {true});   // 20261006 ZJH 训练图 = BV 原图
+    for (auto it = mTrain.cbegin(); it != mTrain.cend(); ++it) {
+        psTrain.set(it.key(), it.value());   // 20261006 ZJH 逐键
+    }
+    psTrain.set(QStringLiteral("trainRequest"), 1);   // 20261006 ZJH 强制重训
+    // 20261006 ZJH 训不成：照装（节点运行时按未训练报 −12，用户在画布上换图重训），记警告
+    if (!pCheck->applyParams(psTrain, &strErr)) {
+        *pbTrainFailed = true;                       // 20261006 ZJH 告诉调用方
+        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "重训失败：%1").arg(strErr);   // 20261006 ZJH 原因
+    }
+    return t;   // 20261006 ZJH 交回
+}
+
+// 20261006 ZJH DeviceID「型号(序列号)」拆开；没有括号时整串当序列号。返回假 = 空串
+bool parseDeviceId(const QString& strDeviceId, QString* pModel, QString* pSerial) {
+    static const QRegularExpression s_re(QStringLiteral(R"re(^\s*(.*?)\s*\(([^()]+)\)\s*$)re"));   // 20261006 ZJH 型号(序列号)
+    const QString s = strDeviceId.trimmed();   // 20261006 ZJH 去空白
+    // 20261006 ZJH 空：没有
+    if (s.isEmpty()) {
+        return false;
+    }
+    const QRegularExpressionMatch m = s_re.match(s);   // 20261006 ZJH 匹配
+    // 20261006 ZJH 有括号：拆开
+    if (m.hasMatch()) {
+        *pModel = m.captured(1).trimmed();    // 20261006 ZJH 型号
+        *pSerial = m.captured(2).trimmed();   // 20261006 ZJH 序列号
+        return !pSerial->isEmpty();           // 20261006 ZJH 序列号不能空
+    }
+    pModel->clear();   // 20261006 ZJH 没有型号
+    *pSerial = s;      // 20261006 ZJH 整串当序列号
+    return true;       // 20261006 ZJH 拆到了
+}
+
+// 20261006 ZJH 一个 BV 工位第 i 台相机的 CamParam 段（导入器原样存在 ws.extra["bvWorkStation"]["CamParam"]["CamParam<i>"]）
+QJsonObject camParamOf(const align::AlignWorkstationConfig& ws, int nCam) {
+    const QJsonObject oWs = ws.extra.value(QStringLiteral("bvWorkStation")).toObject();    // 20261006 ZJH 工位其余段
+    const QJsonObject oCams = oWs.value(QStringLiteral("CamParam")).toObject();            // 20261006 ZJH 相机段
+    return oCams.value(QStringLiteral("CamParam%1").arg(nCam)).toObject();                 // 20261006 ZJH 这一台
+}
+
+// 20261006 ZJH 名字里只留字母数字与 _ -（序列号进相机名）
+QString safeName(const QString& s) {
+    QString out;   // 20261006 ZJH 结果
+    for (const QChar c : s) {
+        out += (c.isLetterOrNumber() && c.unicode() < 128) || c == QLatin1Char('_') || c == QLatin1Char('-') ? c : QLatin1Char('_');   // 20261006 ZJH 其余换下划线
+    }
+    return out;   // 20261006 ZJH 返回
+}
+
+// 20261006 ZJH 方案 comm 段里的通道名
+QSet<QString> channelNamesOf(const QJsonObject& comm) {
+    QSet<QString> set;   // 20261006 ZJH 结果
+    for (const QJsonValue& v : comm.value(QStringLiteral("channels")).toArray()) {
+        set.insert(v.toObject().value(QStringLiteral("name")).toString());   // 20261006 ZJH 名字
+    }
+    return set;   // 20261006 ZJH 返回
+}
+
+// 20261006 ZJH 资产搬运回滚：已改名到正式位置的删掉、备份改回原名（逆序）。回滚不完整的写进 *pWarn
+void rollbackAssets(std::vector<AssetMove>* pMoves, QStringList* pWarn) {
+    for (auto it = pMoves->rbegin(); it != pMoves->rend(); ++it) {
+        // 20261006 ZJH 新文件已经放上去：删掉
+        if (it->bMoved && !QFile::remove(it->strFinal)) {
+            *pWarn << QCoreApplication::translate("quartz::app::AlignImport", "回滚时删不掉新资产 %1").arg(QDir::toNativeSeparators(it->strFinal));
+        }
+        // 20261006 ZJH 旧文件改过名：改回去
+        if (!it->strBackup.isEmpty() && QFile::exists(it->strBackup) && !QFile::rename(it->strBackup, it->strFinal)) {
+            *pWarn << QCoreApplication::translate("quartz::app::AlignImport", "回滚时旧资产改不回原名，留在 %1").arg(QDir::toNativeSeparators(it->strBackup));
+        }
+    }
+}
+
+}  // namespace
+
+QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex) {
+    return strWorkstation + QLatin1Char('#') + QString::number(nCamIndex);   // 20261006 ZJH "WS0#0"
+}
+
+QString alignImportStationName(const QString& strWorkstation, int nPosition) {
+    return QStringLiteral("%1-位置%2").arg(strWorkstation).arg(nPosition + 1);   // 20261006 ZJH "WS0-位置1"（数据：进方案与结果表键）  // i18n: skip
+}
+
+bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt, const vision::ToolRegistry& registry,
+                   vision::Solution* pSolution, AlignAssembler* pAlign, ui::AlignImportOutcome* pOut) {
+    ui::AlignImportOutcome out;   // 20261006 ZJH 结果（最后整体交出）
+    // 20261006 ZJH 统一的失败出口：方案与运行数据此时都没动
+    const auto fnFail = [&out, pOut](const QString& strErr) {
+        out.bOk = false;         // 20261006 ZJH 失败
+        out.strError = strErr;   // 20261006 ZJH 摘要
+        // 20261006 ZJH 调用方要结果才写
+        if (pOut != nullptr) {
+            *pOut = out;
+        }
+        QZ_LOGW(kLogTag, QStringLiteral("BV 导入失败：%1").arg(strErr));
+        return false;            // 20261006 ZJH 交回假
+    };
+    // 20261006 ZJH 一条警告：进报告（带出处）也进 lstWarnings（界面单列）
+    const auto fnWarn = [&out](const QString& strWhere, const QString& strMsg) {
+        out.report.add(align::BvImportItemKind::Warning, strWhere, strMsg);   // 20261006 ZJH 报告
+        out.lstWarnings << (strWhere.isEmpty() ? strMsg : QCoreApplication::translate("quartz::app::AlignImport", "%1：%2").arg(strWhere, strMsg));   // 20261006 ZJH 单列
+    };
+    // 20261006 ZJH 防御：没有方案
+    if (pSolution == nullptr) {
+        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "没有方案，无法导入"));
+    }
+    // 20261006 ZJH 节点插件没加载：生成的工位装不起来，也做不了重训校验
+    if (!registry.has(QLatin1String(kBvRoughType)) || !registry.has(QLatin1String(kImageSourceType))) {
+        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "没有加载 BV 粗定位或图像源插件，无法生成位置工位"));
+    }
+    const QString strRecipes = opt.strRecipesDir.isEmpty() ? foundation::Paths::recipes() : opt.strRecipesDir;   // 20261006 ZJH 运行数据与资产的根
+    // ------------------------------------------------------------------ ① 读 BV 目录（只读）
+    align::BvImportOptions io;                        // 20261006 ZJH 导入器选项
+    io.bAllowUnsupported = opt.bAllowUnsupported;     // 20261006 ZJH 不支持项放不放行
+    io.bMergeSameEndpoint = opt.bMergeSameEndpoint;   // 20261006 ZJH 同端点合不合通道
+    align::BvImportResult res;                        // 20261006 ZJH 导入结果
+    QString strErr;                                   // 20261006 ZJH 原因
+    // 20261006 ZJH 导入器失败：报告里列着全部原因
+    if (!align::BvConfigImporter::importDir(strVsConfigDir, io, &res, &strErr)) {
+        out.report = res.report;   // 20261006 ZJH 原因清单
+        return fnFail(strErr);
+    }
+    out.report = res.report;   // 20261006 ZJH 之后的警告接着往里加
+    const QString strRoot = res.strSourceDir;   // 20261006 ZJH VSConfig 绝对路径（模板相对路径的根）
+    // 20261006 ZJH 防御：工位与运行数据一一对应（导入器的约定）
+    if (res.vecData.size() != res.config.vecWorkstations.size()) {
+        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "导入器给的工位数 %1 与运行数据份数 %2 不等").arg(res.config.vecWorkstations.size()).arg(res.vecData.size()));
+    }
+    // ------------------------------------------------------------------ ②③ 选来源品种、读模板、生成位置工位（全在内存与旁路里）
+    vision::Solution next = *pSolution;                  // 20261006 ZJH 在副本上改，全部成功才换回去
+    const QString strPrefix = vision::assetPrefixOf(next);   // 20261006 ZJH 资产前缀（老方案 "assets"，配方自己的目录）
+    const QString strStaging = strRecipes + QLatin1Char('/') + strPrefix + QStringLiteral("/.bvimport-assets-")
+                             + QUuid::createUuid().toString(QUuid::WithoutBraces);   // 20261006 ZJH 资产旁路目录
+    DirGuard guardStaging{strStaging};                   // 20261006 ZJH 无论成败最后删掉旁路
+    std::vector<AssetMove> vecMoves;                     // 20261006 ZJH 要搬的资产
+    QVector<vision::StationDef> vecNewStations;          // 20261006 ZJH 生成的位置工位
+    QSet<QString> setNewStations;                        // 20261006 ZJH 它们的名字
+    QHash<QString, QJsonObject> mapNewCameras;           // 20261006 ZJH 要新建的相机条目（名字 → 段）
+    QHash<QString, QString> mapSerialCamera;             // 20261006 ZJH 序列号 → 相机名（本次导入里已经定过的）
+    QHash<QString, QByteArray> mapDigest;                // 20261006 ZJH 文件摘要缓存
+    int nTemplates = 0;                                  // 20261006 ZJH 装进节点的模板数（报告用）
+    // 20261006 ZJH 方案里已有相机的序列号 → 名字（复用：同一台相机不建两个条目）
+    for (auto it = next.cameras.constBegin(); it != next.cameras.constEnd(); ++it) {
+        const QString strSerial = it.value().toObject().value(QStringLiteral("serial")).toString();   // 20261006 ZJH 序列号
+        if (!strSerial.isEmpty() && !mapSerialCamera.contains(strSerial)) {
+            mapSerialCamera.insert(strSerial, it.key());   // 20261006 ZJH 记下
+        }
+    }
+    // 20261006 ZJH 一个 BV 相机 → 方案里的相机名（见 AlignImportOptions::mapCameras）
+    const auto fnCamera = [&](const align::AlignWorkstationConfig& ws, int nCam) -> QString {
+        const QString strKey = alignImportCameraKey(ws.strName, nCam);   // 20261006 ZJH "WS0#0"
+        // 20261006 ZJH 调用方指定了：照用
+        if (opt.mapCameras.contains(strKey)) {
+            return opt.mapCameras.value(strKey);
+        }
+        QJsonObject oCam = camParamOf(ws, nCam);   // 20261006 ZJH 这台相机的 BV 参数
+        QString strDeviceId = oCam.value(QStringLiteral("DeviceID")).toString();   // 20261006 ZJH 「型号(序列号)」
+        // 20261006 ZJH 自己没写 DeviceID、是共享相机的「副」（ShareCamType = 2）：按 ShareCam0 指向的源平台相机找（BV 共享目标借用源平台的相机，04 §3.6）
+        if (strDeviceId.trimmed().isEmpty() && oCam.value(QStringLiteral("ShareCamType")).toString().trimmed() == QLatin1String("2")) {
+            const QJsonObject oShare = oCam.value(QStringLiteral("ShareCam0")).toObject();                       // 20261006 ZJH 指向
+            const int nSrcWs = oShare.value(QStringLiteral("SharePlatformIndex")).toString().toInt();            // 20261006 ZJH 源平台序号 g
+            const int nSrcCam = oShare.value(QStringLiteral("ShareCameraIndex")).toString().toInt();             // 20261006 ZJH 源相机号
+            for (const align::AlignWorkstationConfig& src : res.config.vecWorkstations) {
+                if (src.nBvIndex == nSrcWs) {
+                    strDeviceId = camParamOf(src, nSrcCam).value(QStringLiteral("DeviceID")).toString();   // 20261006 ZJH 源的 DeviceID
+                }
+            }
+        }
+        QString strModel;    // 20261006 ZJH 型号
+        QString strSerial;   // 20261006 ZJH 序列号
+        // 20261006 ZJH 认不出序列号：建一个序列号写成占位符的相机——装配时打不开、当场点名，绝不「序列号空 = 打开第一台」开到别的相机上
+        if (!parseDeviceId(strDeviceId, &strModel, &strSerial)) {
+            const QString strName = QStringLiteral("BvCam_%1_%2").arg(safeName(ws.strName)).arg(nCam);   // 20261006 ZJH 名字
+            QJsonObject cam;                                                  // 20261006 ZJH 段
+            cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));       // 20261006 ZJH P1 只有海康插件
+            cam.insert(QStringLiteral("serial"), QStringLiteral("BV-NO-DEVICEID-%1-%2").arg(safeName(ws.strName)).arg(nCam));   // 20261006 ZJH 占位序列号
+            mapNewCameras.insert(strName, cam);                               // 20261006 ZJH 新建
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "相机 %1 没有可用的 DeviceID：按占位序列号建了相机「%2」，装配时会报打不开，请在设备窗口改成实机序列号").arg(nCam).arg(strName));
+            return strName;   // 20261006 ZJH 交回
+        }
+        // 20261006 ZJH 序列号见过（方案里已有、或本次已建）：复用
+        if (mapSerialCamera.contains(strSerial)) {
+            return mapSerialCamera.value(strSerial);
+        }
+        QString strName = QStringLiteral("BvCam_%1").arg(safeName(strSerial));   // 20261006 ZJH 名字带序列号，重导时稳定
+        // 20261006 ZJH 名字被占（方案里同名但序列号不同）：换一个空名
+        if (next.cameras.contains(strName) || mapNewCameras.contains(strName)) {
+            strName = next.freeCameraName(strName + QLatin1Char('_'));
+        }
+        QJsonObject cam;                                              // 20261006 ZJH 段
+        cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));   // 20261006 ZJH P1 只有海康插件
+        cam.insert(QStringLiteral("serial"), strSerial);              // 20261006 ZJH 按序列号打开
+        mapNewCameras.insert(strName, cam);                           // 20261006 ZJH 新建
+        mapSerialCamera.insert(strSerial, strName);                   // 20261006 ZJH 记下
+        // 20261006 ZJH 不是海康型号前缀：品牌按海康填（P1 只有海康插件），提示核对
+        if (!strModel.isEmpty() && !strModel.startsWith(QLatin1String("MV-"))) {
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "相机 %1 的型号 %2 不是海康 MV- 前缀：品牌按海康填写（P1 只有海康相机插件），请在设备窗口核对").arg(nCam).arg(strModel));
+        }
+        return strName;   // 20261006 ZJH 交回
+    };
+    for (int w = 0; w < res.config.vecWorkstations.size(); ++w) {
+        align::AlignWorkstationConfig& ws = res.config.vecWorkstations[w];   // 20261006 ZJH 这个 BV 工位（位置映射写回这里）
+        align::AlignStoreData& data = res.vecData[w];                        // 20261006 ZJH 它的运行数据（品种登记写回这里）
+        // 20261006 ZJH 这个工位的模板记录：按（品种, 类, 位置）分组，组内按候补号排
+        QHash<QString, QVector<align::BvTemplateRef>> mapGroup;   // 20261006 ZJH 「品种|类|位置」→ 记录
+        QSet<int> setTplProducts;                                  // 20261006 ZJH 有 P1 模板的品种
+        QHash<QString, int> mapOtherKinds;                         // 20261006 ZJH P1 不用的模板类 → 份数（来源品种之外也算，报告用）
+        for (const align::BvTemplateRef& ref : res.vecTemplates) {
+            // 20261006 ZJH 别的工位的：跳过
+            if (ref.strWorkstation != ws.strName) {
+                continue;
+            }
+            bool bP1 = false;   // 20261006 ZJH 是不是 P1 用的三类之一
+            for (const MarkKind& k : kMarkKinds) {
+                bP1 = bP1 || ref.strKind == QLatin1String(k.szBvKind);
+            }
+            // 20261006 ZJH 虚拟对象 / 关联 / 检测：P2，不装
+            if (!bP1) {
+                mapOtherKinds[ref.strKind] += 1;
+                continue;
+            }
+            mapGroup[QStringLiteral("%1|%2|%3").arg(ref.nProduct).arg(ref.strKind).arg(ref.nPos)].push_back(ref);   // 20261006 ZJH 归组
+            setTplProducts.insert(ref.nProduct);   // 20261006 ZJH 这个品种有模板
+        }
+        for (auto it = mapGroup.begin(); it != mapGroup.end(); ++it) {
+            std::sort(it->begin(), it->end(), [](const align::BvTemplateRef& a, const align::BvTemplateRef& b) { return a.nCandidate < b.nCandidate; });   // 20261006 ZJH 候补号升序
+        }
+        // 20261006 ZJH P1 不用的模板类：一类一条说明
+        for (auto it = mapOtherKinds.cbegin(); it != mapOtherKinds.cend(); ++it) {
+            out.report.add(align::BvImportItemKind::Marked, ws.strName,
+                           QCoreApplication::translate("quartz::app::AlignImport", "%1 模板 %2 份没装进位置工位（虚拟对象 / 关联 / 检测定位归 P2）").arg(it.key()).arg(it.value()));
+        }
+        // 20261006 ZJH 来源品种：当前品种有模板就用它，否则用有模板的下标最小的品种（报告点名）
+        const int nCurrent = data.products.nCurrentIndex;   // 20261006 ZJH 当前品种
+        int nSource = -1;                                   // 20261006 ZJH 来源品种（−1 = 整个工位没有 P1 模板）
+        if (setTplProducts.contains(nCurrent)) {
+            nSource = nCurrent;   // 20261006 ZJH 当前品种
+        } else if (!setTplProducts.isEmpty()) {
+            nSource = *std::min_element(setTplProducts.cbegin(), setTplProducts.cend());   // 20261006 ZJH 下标最小的
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "当前品种 %1 没有定位模板：位置工位装的是品种 %2 的模板，当前品种的拍照 / 标定指令会报定位工具无效（BV 同样无效），切到品种 %2 即可")
+                                   .arg(nCurrent + 1).arg(nSource + 1));
+        }
+        // 20261006 ZJH 逐个位置：读模板、生成位置工位
+        for (align::AlignPositionConfig& pos : ws.vecPositions) {
+            const QString strStation = alignImportStationName(ws.strName, pos.nIndex);   // 20261006 ZJH 位置工位名
+            vision::StationDef def;                                                       // 20261006 ZJH 位置工位
+            def.strName = strStation;                                                     // 20261006 ZJH 名字
+            def.lstCameras = QStringList{fnCamera(ws, pos.nCamIndex)};                    // 20261006 ZJH 相机（位置 ↔ 相机号）
+            def.trigger = vision::TriggerMode::Software;                                  // 20261006 ZJH 一律软触发（由对位引擎独占触发，R-019）
+            def.nTriggerTimeoutMs = kAlignImportTriggerTimeoutMs;                         // 20261006 ZJH 等帧 1000 ms
+            vision::FlowNode src;                                                         // 20261006 ZJH 图像源
+            src.strName = QString::fromUtf8(kAlignImportSourceNode);                          // 20261006 ZJH 名字（BV 粗定位缺省 imageFrom 就是它）
+            src.strType = QLatin1String(kImageSourceType);                                // 20261006 ZJH 类型
+            src.params.set(QStringLiteral("source"), QStringLiteral("camera"));           // 20261006 ZJH 相机采集
+            src.params.set(QStringLiteral("toGray"), false);                              // 20261006 ZJH 不在这里转灰：彩色图交给节点按 BV 公式 ⌊(R+2G+B)/4⌋ 转（S-NUM-08）
+            src.dPosX = kNodeLeftX;                                                       // 20261006 ZJH 画布摆放
+            src.dPosY = kNodeTopY;
+            def.flow.nodes.push_back(src);                                                // 20261006 ZJH 收进
+            // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）
+            const QJsonObject oDisp = pos.extra.value(QStringLiteral("bvCamDisp")).toObject();   // 20261006 ZJH 原文（导入器已补沿用值）
+            double dGamma = 1.0;   // 20261006 ZJH 缺省不变换
+            if (oDisp.value(QStringLiteral("GammaCorrectionEnable")).toString().trimmed() == QLatin1String("1")) {
+                bool bNum = false;   // 20261006 ZJH 数值合法
+                const double dValue = oDisp.value(QStringLiteral("Gamma")).toString().trimmed().toDouble(&bNum);   // 20261006 ZJH γ
+                dGamma = (bNum && dValue >= 0.0 && dValue <= 10.0) ? dValue : 1.0;   // 20261006 ZJH 越界按不变换（节点规格 [0,10]）
+                // 20261006 ZJH 值不合法：说一声
+                if (!bNum || dValue < 0.0 || dValue > 10.0) {
+                    fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）").arg(pos.nIndex + 1).arg(oDisp.value(QStringLiteral("Gamma")).toString()));
+                }
+            }
+            // 20261006 ZJH 形态学预处理：P1 位置工位不做（BV 取图变换的最后一步），照实提示
+            if (oDisp.value(QStringLiteral("UsePreProcessParam")).toString().trimmed() == QLatin1String("1")) {
+                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 开了形态学预处理：P1 位置工位不做这一步，定位用的是原图，导入后核对").arg(pos.nIndex + 1));
+            }
+            int nHave = 0;          // 20261006 ZJH 这个位置来源品种的 P1 模板份数
+            int nUsable = 0;        // 20261006 ZJH 其中可用的
+            QStringList lstWhy;     // 20261006 ZJH 不可用的原因（失败时点名）
+            int nRow = 0;           // 20261006 ZJH 定位节点在画布上的行
+            for (const MarkKind& k : kMarkKinds) {
+                const QVector<align::BvTemplateRef> vecRefs = mapGroup.value(QStringLiteral("%1|%2|%3").arg(nSource).arg(QLatin1String(k.szBvKind)).arg(pos.nIndex));   // 20261006 ZJH 来源品种这一类
+                QVector<bv::BvRoughTemplate> vecTpl(bv::kBvCandidateCount);   // 20261006 ZJH 模板 0..4
+                QVector<bool> vecPresent(bv::kBvCandidateCount, false);       // 20261006 ZJH 哪几个装了
+                QString strNode;                                               // 20261006 ZJH 生成的节点名（空 = 不建）
+                for (const align::BvTemplateRef& ref : vecRefs) {
+                    ++nHave;   // 20261006 ZJH 计数
+                    QStringList lstNotes;        // 20261006 ZJH 照导但要告知
+                    bool bTrainFailed = false;   // 20261006 ZJH 重训失败
+                    TplLoaded t = loadTemplate(ref, strRoot, registry, &lstNotes, &bTrainFailed);   // 20261006 ZJH 读 + 校 + 训
+                    // 20261006 ZJH 近似说明进报告（「Model.pts 不导入」是每份都有的固定说明，汇总一条，不逐份记）
+                    for (const QString& strNote : lstNotes) {
+                        if (!strNote.contains(QLatin1String("Model.pts"))) {
+                            out.report.add(align::BvImportItemKind::Warning, ref.strModelXml, strNote);
+                        }
+                    }
+                    // 20261006 ZJH 不可用：不装，记警告
+                    if (!t.bUsable) {
+                        fnWarn(ref.strModelXml, QCoreApplication::translate("quartz::app::AlignImport", "模板不可用，不装进位置工位：%1").arg(t.strWhy));
+                        lstWhy << QCoreApplication::translate("quartz::app::AlignImport", "%1（%2）").arg(ref.strModelXml, t.strWhy);
+                        continue;
+                    }
+                    // 20261006 ZJH 重训失败：照装、记警告（不算失败，hooks 约定）
+                    if (bTrainFailed) {
+                        fnWarn(ref.strModelXml, QCoreApplication::translate("quartz::app::AlignImport", "%1：照装进位置工位，节点运行时按未训练报错，请在画布上换训练图后重训").arg(t.strWhy));
+                    }
+                    // 20261006 ZJH 防御：候补号越界（导入器已滤过）
+                    if (ref.nCandidate < 0 || ref.nCandidate >= bv::kBvCandidateCount) {
+                        continue;
+                    }
+                    ++nUsable;   // 20261006 ZJH 计数
+                    strNode = QString::fromUtf8(k.szNode);   // 20261006 ZJH 这一类要建节点（中文名：按 UTF-8 解，不能用 Latin1）
+                    // 20261006 ZJH 资产：Model.bmp → 旁路 → <资产前缀>/<位置工位>/<节点>_M<j>.ref.bmp（相对 recipes）
+                    t.strAssetRel = QStringLiteral("%1/%2/%3_M%4.ref.bmp").arg(strPrefix, strStation, strNode).arg(ref.nCandidate);
+                    const QString strStaged = strStaging + QLatin1Char('/') + strStation + QStringLiteral("/%1_M%2.ref.bmp").arg(strNode).arg(ref.nCandidate);   // 20261006 ZJH 旁路文件
+                    // 20261006 ZJH 建旁路目录并拷贝（失败：什么都还没碰，直接失败）
+                    if (!QDir().mkpath(QFileInfo(strStaged).absolutePath()) || (QFile::exists(strStaged) && !QFile::remove(strStaged))
+                        || !QFile::copy(t.tpl.strRefImage, strStaged)) {
+                        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "模板训练图拷不进旁路目录：%1 → %2").arg(QDir::toNativeSeparators(t.tpl.strRefImage), QDir::toNativeSeparators(strStaged)));
+                    }
+                    vecMoves.push_back(AssetMove{strStaged, strRecipes + QLatin1Char('/') + t.strAssetRel, QString(), false});   // 20261006 ZJH 待搬
+                    t.tpl.strRefImage = t.strAssetRel;                                     // 20261006 ZJH 节点里存相对路径（方案能搬机器）
+                    vecTpl[ref.nCandidate] = t.tpl;                                         // 20261006 ZJH 放进槽
+                    vecPresent[ref.nCandidate] = true;                                      // 20261006 ZJH 槽有模板
+                    ++nTemplates;                                                           // 20261006 ZJH 计数
+                }
+                // 20261006 ZJH 这一类一个可用模板都没有：不建节点，位置映射留空（引擎拍它时报定位工具无效，BV 同）
+                if (strNode.isEmpty()) {
+                    continue;
+                }
+                // 20261006 ZJH 模板 0 不可用而候补可用：模板 0 留空槽（节点报未训练、照样试候补；BV 模板 0 加载失败同样只能靠候补）
+                if (!vecPresent[0]) {
+                    fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的「%2」模板 0 不可用：只能靠候补模板定位").arg(pos.nIndex + 1).arg(strNode));
+                    vecPresent[0] = true;   // 20261006 ZJH 模板 0 在节点里恒存在（缺省参数、没有训练图）
+                }
+                vision::FlowNode node;                     // 20261006 ZJH 定位节点
+                node.strName = strNode;                    // 20261006 ZJH 名字
+                node.strType = QLatin1String(kBvRoughType);   // 20261006 ZJH 类型
+                const QVariantMap mParams = bv::templatesToNodeParams(vecTpl, vecPresent, 0);   // 20261006 ZJH 模板 0 顶层、候补 1..4 进 candidates
+                for (auto it = mParams.cbegin(); it != mParams.cend(); ++it) {
+                    node.params.set(it.key(), it.value());   // 20261006 ZJH 逐键
+                }
+                node.params.set(QStringLiteral("gamma"), dGamma);   // 20261006 ZJH 位置的软件 Gamma
+                node.dPosX = kNodeRightX;                            // 20261006 ZJH 画布摆放
+                node.dPosY = kNodeTopY + kNodeRowDy * nRow;
+                ++nRow;                                              // 20261006 ZJH 下一行
+                // 20261006 ZJH 整份参数再交一个新节点校一遍（训练图此时还不在正式位置，读不到 = 未训练，不训练、只校参数）
+                std::unique_ptr<abi::ITool> pCheck = registry.create(QLatin1String(kBvRoughType));   // 20261006 ZJH 校验节点
+                if (!pCheck || !pCheck->applyParams(node.params, &strErr)) {
+                    return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "工位 %1 位置 %2 的「%3」节点参数被拒：%4").arg(ws.strName).arg(pos.nIndex + 1).arg(strNode, strErr));
+                }
+                def.flow.nodes.push_back(node);                                                // 20261006 ZJH 收进
+                def.flow.edges.push_back(vision::FlowEdge{src.strName, strNode});            // 20261006 ZJH 图像源 → 定位节点
+                // 20261006 ZJH 节点名写回位置映射
+                if (QLatin1String(k.szTplKind) == QLatin1String(align::kAlignTplKindTarget)) pos.target.strNode = strNode;
+                else if (QLatin1String(k.szTplKind) == QLatin1String(align::kAlignTplKindObject)) pos.object.strNode = strNode;
+                else pos.calib.strNode = strNode;
+            }
+            // 20261006 ZJH 有模板却一个都不可用：这个位置在 P1 什么都拍不了——整次导入失败（hooks 约定的唯一例外）
+            if (nHave > 0 && nUsable == 0) {
+                return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "工位 %1 位置 %2 的定位模板一个都不可用：%3").arg(ws.strName).arg(pos.nIndex + 1).arg(lstWhy.join(QCoreApplication::translate("quartz::app::AlignImport", "；"))));
+            }
+            // 20261006 ZJH 整个位置没有模板（BV 里就没有）：照建工位，提示（对应指令报定位工具无效）
+            if (nHave == 0) {
+                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 没有目标 / 对象 / 标定模板：位置工位只有图像源，对应的拍照 / 标定指令会报定位工具无效").arg(pos.nIndex + 1));
+            }
+            pos.strStation = strStation;     // 20261006 ZJH 工位名写回位置映射
+            vecNewStations.push_back(def);   // 20261006 ZJH 收进
+            setNewStations.insert(strStation);   // 20261006 ZJH 记名字
+        }
+        // ---------------------------------------------------------------- ④ 别的品种：模板与来源品种不同的登记进品种 extra
+        QStringList lstMarked;   // 20261006 ZJH 被登记的品种（1 起，报告用）
+        for (int p = 0; p < data.products.vecProducts.size(); ++p) {
+            align::AlignProduct& product = data.products.vecProducts[p];   // 20261006 ZJH 品种
+            product.extra.remove(QLatin1String(align::kAlignTplNotLoadedKey));   // 20261006 ZJH 先清（BV 目录里不会有，防御）
+            // 20261006 ZJH 来源品种自己：装的就是它的模板
+            if (p == nSource) {
+                continue;
+            }
+            QJsonObject oMark;   // 20261006 ZJH 登记
+            for (const MarkKind& k : kMarkKinds) {
+                QJsonArray arrPos;   // 20261006 ZJH 这一类不同的位置
+                for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+                    const QString strMine = templateSignature(mapGroup.value(QStringLiteral("%1|%2|%3").arg(p).arg(QLatin1String(k.szBvKind)).arg(pos.nIndex)), strRoot, &mapDigest);   // 20261006 ZJH 这个品种
+                    const QString strSrc = templateSignature(mapGroup.value(QStringLiteral("%1|%2|%3").arg(nSource).arg(QLatin1String(k.szBvKind)).arg(pos.nIndex)), strRoot, &mapDigest);   // 20261006 ZJH 来源品种
+                    // 20261006 ZJH 内容不同（含一边没有）：登记
+                    if (strMine != strSrc) {
+                        arrPos.append(pos.nIndex);
+                    }
+                }
+                if (!arrPos.isEmpty()) {
+                    oMark.insert(QLatin1String(k.szTplKind), arrPos);   // 20261006 ZJH 这一类
+                }
+            }
+            // 20261006 ZJH 有不同：写登记
+            if (!oMark.isEmpty()) {
+                oMark.insert(QStringLiteral("source"), nSource);                      // 20261006 ZJH 来源品种
+                product.extra.insert(QLatin1String(align::kAlignTplNotLoadedKey), oMark);   // 20261006 ZJH 写进品种 extra
+                lstMarked << QString::number(p + 1);                                 // 20261006 ZJH 记下
+            }
+        }
+        // 20261006 ZJH 有品种被登记：一条警告列全（P1 限制，不静默）
+        if (!lstMarked.isEmpty()) {
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的定位模板与位置工位里装的（品种 %2）不同或没有：P1 一个位置工位只装一个品种的模板，"
+                                  "切到这些品种后对应的拍照 / 标定指令报定位工具无效；要用哪个品种，把它设为当前品种重新导入")
+                                   .arg(lstMarked.join(QStringLiteral(", "))).arg(nSource + 1));
+        }
+        // 20261006 ZJH 2v2 方式 7/8 的品种：BV 粗定位只出 aux0，对位装配会点名拒绝（R-002 / D-058），导入时先说清
+        QStringList lstAux1;   // 20261006 ZJH 要 aux1 的品种（1 起）
+        for (int p = 0; p < data.products.vecProducts.size(); ++p) {
+            if (align::alignPairCount(ws.layout()) == 2 && align::isRestructRequired(ws.layout(), data.products.vecProducts[p].solve)) {
+                lstAux1 << QString::number(p + 1);
+            }
+        }
+        if (!lstAux1.isEmpty()) {
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 用 2v2 方式 7/8（辅助点重构要 aux0 与 aux1）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了 aux1 的定位节点")
+                                   .arg(lstAux1.join(QStringLiteral(", "))));
+        }
+        out.report.add(align::BvImportItemKind::Imported, ws.strName,
+                       QCoreApplication::translate("quartz::app::AlignImport", "生成位置工位 %1 个（来源品种 %2）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入）")
+                           .arg(ws.vecPositions.size()).arg(nSource >= 0 ? QString::number(nSource + 1) : QCoreApplication::translate("quartz::app::AlignImport", "无")));
+    }
+    // ------------------------------------------------------------------ ⑤ 在副本上组新方案并自检
+    align::AlignConfig cfgOld;   // 20261006 ZJH 旧的 align 段（找上次导入生成、这次不再用的位置工位与通道）
+    {
+        QString strOldErr;   // 20261006 ZJH 旧段读不进来就当没有（照样能导入，只是旧工位不清）
+        if (!align::AlignConfig::fromJson(next.align, &cfgOld, &strOldErr)) {
+            cfgOld = align::AlignConfig();
+        }
+    }
+    // 20261006 ZJH 上次导入的位置工位这次不再生成：删掉（位置工位只归对位用，R-019；留着就是一个没人触发的软触发工位）
+    QSet<QString> setOldStations;   // 20261006 ZJH 旧位置工位
+    QSet<QString> setOldChannels;   // 20261006 ZJH 旧 PLC 通道
+    for (const align::AlignWorkstationConfig& ws : cfgOld.vecWorkstations) {
+        setOldChannels.insert(ws.comm.strChannel);   // 20261006 ZJH 通道
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            if (!pos.strStation.isEmpty()) setOldStations.insert(pos.strStation);   // 20261006 ZJH 工位
+        }
+    }
+    QVector<vision::StationDef> vecStations;   // 20261006 ZJH 新的工位表
+    for (const vision::StationDef& st : next.stations) {
+        // 20261006 ZJH 同名：换成生成的（记一条）
+        if (setNewStations.contains(st.strName)) {
+            fnWarn(st.strName, QCoreApplication::translate("quartz::app::AlignImport", "方案里已有同名工位，整个换成导入生成的位置工位"));
+            continue;
+        }
+        // 20261006 ZJH 旧位置工位、这次不生成：删
+        if (setOldStations.contains(st.strName)) {
+            fnWarn(st.strName, QCoreApplication::translate("quartz::app::AlignImport", "上一次对位配置的位置工位这次不再用，从方案里删掉"));
+            continue;
+        }
+        vecStations.push_back(st);   // 20261006 ZJH 别的工位原样
+    }
+    vecStations += vecNewStations;   // 20261006 ZJH 生成的接在后面
+    next.stations = vecStations;     // 20261006 ZJH 换上
+    // 20261006 ZJH 相机：新建的条目进 cameras 段（指定的相机不动）
+    for (auto it = mapNewCameras.cbegin(); it != mapNewCameras.cend(); ++it) {
+        next.cameras.insert(it.key(), it.value());
+    }
+    // 20261006 ZJH comm 段：同名通道换成导入的；上次对位用过、这次不再用、名字是导入器前缀的通道删掉（留着会一直去连 PLC）
+    {
+        const QSet<QString> setNewChannels = channelNamesOf(res.comm);   // 20261006 ZJH 导入的通道
+        const QString strPrefixCh = align::BvImportOptions().strChannelPrefix;   // 20261006 ZJH 导入器起名的前缀
+        QJsonArray arrChannels;   // 20261006 ZJH 新的通道表
+        for (const QJsonValue& v : next.comm.value(QStringLiteral("channels")).toArray()) {
+            const QString strName = v.toObject().value(QStringLiteral("name")).toString();   // 20261006 ZJH 名字
+            // 20261006 ZJH 同名：换
+            if (setNewChannels.contains(strName)) {
+                continue;
+            }
+            // 20261006 ZJH 旧对位通道、这次不用：删并提示
+            if (setOldChannels.contains(strName) && strName.startsWith(strPrefixCh)) {
+                fnWarn(strName, QCoreApplication::translate("quartz::app::AlignImport", "上一次对位配置的 PLC 通道这次不再用，从方案里删掉"));
+                continue;
+            }
+            arrChannels.append(v);   // 20261006 ZJH 别的通道原样
+        }
+        for (const QJsonValue& v : res.comm.value(QStringLiteral("channels")).toArray()) {
+            arrChannels.append(v);   // 20261006 ZJH 导入的通道
+        }
+        next.comm.insert(QStringLiteral("channels"), arrChannels);   // 20261006 ZJH 换上（comm 段别的键原样）
+    }
+    next.align = res.config.toJson();   // 20261006 ZJH align 段（位置映射已写回）
+    // 20261006 ZJH 自检 1：align 段读得回来
+    align::AlignConfig cfgNew;   // 20261006 ZJH 读回
+    if (!align::AlignConfig::fromJson(next.align, &cfgNew, &strErr)) {
+        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "生成的 align 段读不回来：%1").arg(strErr));
+    }
+    // 20261006 ZJH 自检 2：生成的流程合法（类型都已登记、无环）
+    for (const vision::StationDef& st : vecNewStations) {
+        if (!vision::Flow::validate(st.flow, &registry, &strErr)) {
+            return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "生成的位置工位 %1 流程不合法：%2").arg(st.strName, strErr));
+        }
+    }
+    // 20261006 ZJH 自检 3：位置引用的工位 / 节点在方案里、通道在 comm 段里
+    {
+        QHash<QString, QSet<QString>> mapStationNodes;   // 20261006 ZJH 工位 → 节点名
+        for (const vision::StationDef& st : next.stations) {
+            QSet<QString>& setNodes = mapStationNodes[st.strName];   // 20261006 ZJH 这个工位
+            for (const vision::FlowNode& n : st.flow.nodes) setNodes.insert(n.strName);
+        }
+        if (!cfgNew.checkReferences(mapStationNodes, channelNamesOf(next.comm), &strErr)) {
+            return fnFail(strErr);   // 20261006 ZJH 已点名
+        }
+    }
+    // 20261006 ZJH 自检 4：位置工位的相机不喂给非位置工位（R-019 补，装配期同一条规则，导入时先拦）
+    for (const vision::StationDef& st : next.stations) {
+        // 20261006 ZJH 位置工位自己不查
+        if (setNewStations.contains(st.strName)) {
+            continue;
+        }
+        for (const vision::StationDef& pos : vecNewStations) {
+            for (const QString& strCam : pos.lstCameras) {
+                if (st.lstCameras.contains(strCam)) {
+                    return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "相机 %1 既给位置工位 %2 又给工位 %3：对位位置工位的相机只能给位置工位用，先在设备窗口改绑或用相机映射另指一台")
+                                      .arg(strCam, pos.strName, st.strName));
+                }
+            }
+        }
+    }
+    // 20261006 ZJH 自检 5：整份方案往返（工位 JSON、相机段都读得回来）
+    {
+        vision::Solution probe;   // 20261006 ZJH 读回用
+        if (!probe.fromJson(next.toJson(), &strErr)) {
+            return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "生成的方案读不回来：%1").arg(strErr));
+        }
+    }
+    // ------------------------------------------------------------------ ⑥ 落盘：停引擎 → 资产进位 → 运行数据 commit
+    const bool bWasRunning = pAlign != nullptr && pAlign->isRunning();   // 20261006 ZJH 引擎原来在跑（失败时按原样起回来）
+    // 20261006 ZJH commit 前必须停掉使用这些目录的引擎（BvConfigImporter 的约定）
+    if (bWasRunning) {
+        pAlign->stop(false);
+    }
+    // 20261006 ZJH 失败时把引擎按原样起回来（起不来写进摘要）
+    const auto fnRestart = [&]() -> QString {
+        if (!bWasRunning) {
+            return QString();   // 20261006 ZJH 原来就没跑
+        }
+        QString strStartErr;   // 20261006 ZJH 原因
+        return pAlign->start(&strStartErr) ? QString() : QCoreApplication::translate("quartz::app::AlignImport", "（对位引擎没能按原样起回来：%1）").arg(strStartErr);
+    };
+    const QString strBackupTag = QStringLiteral(".bvbak-") + QUuid::createUuid().toString(QUuid::WithoutBraces);   // 20261006 ZJH 旧资产备份后缀
+    QStringList lstRollbackWarn;   // 20261006 ZJH 回滚不完整的说明
+    for (AssetMove& mv : vecMoves) {
+        bool bStep = QDir().mkpath(QFileInfo(mv.strFinal).absolutePath());   // 20261006 ZJH 正式目录
+        // 20261006 ZJH 旧文件在：先改名备份
+        if (bStep && QFile::exists(mv.strFinal)) {
+            mv.strBackup = mv.strFinal + strBackupTag;              // 20261006 ZJH 备份名
+            bStep = QFile::rename(mv.strFinal, mv.strBackup);       // 20261006 ZJH 改名
+            if (!bStep) mv.strBackup.clear();                       // 20261006 ZJH 没改成：没有备份可回
+        }
+        // 20261006 ZJH 旁路 → 正式
+        if (bStep) {
+            bStep = QFile::rename(mv.strStaged, mv.strFinal);
+            mv.bMoved = bStep;   // 20261006 ZJH 记下
+        }
+        // 20261006 ZJH 任一步失败：已搬的全部退回，引擎按原样起回来
+        if (!bStep) {
+            rollbackAssets(&vecMoves, &lstRollbackWarn);
+            const QString strRestart = fnRestart();   // 20261006 ZJH 起回引擎
+            out.lstWarnings += lstRollbackWarn;      // 20261006 ZJH 回滚不完整的说明
+            return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "资产放不到 %1（文件被占用或没有写权限），已退回%2").arg(QDir::toNativeSeparators(mv.strFinal), strRestart));
+        }
+    }
+    align::BvCommitOutcome co;   // 20261006 ZJH 落盘结果
+    // 20261006 ZJH 运行数据落盘（自带整批回滚）；失败：资产退回、引擎起回来
+    if (!align::BvConfigImporter::commit(res, strRecipes, &strErr, &co)) {
+        rollbackAssets(&vecMoves, &lstRollbackWarn);
+        const QString strRestart = fnRestart();   // 20261006 ZJH 起回引擎
+        out.lstWarnings += lstRollbackWarn;      // 20261006 ZJH 回滚不完整的说明
+        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "运行数据落盘失败：%1%2").arg(strErr, strRestart));
+    }
+    // ------------------------------------------------------------------ ⑦ 生效：删备份、换方案的四段、重新加载运行数据
+    for (const AssetMove& mv : vecMoves) {
+        // 20261006 ZJH 旧资产的备份不再需要（删不掉只是留个文件，不影响结果）
+        if (!mv.strBackup.isEmpty() && !QFile::remove(mv.strBackup)) {
+            out.lstWarnings << QCoreApplication::translate("quartz::app::AlignImport", "旧资产备份删不掉：%1").arg(QDir::toNativeSeparators(mv.strBackup));
+        }
+    }
+    pSolution->stations = next.stations;   // 20261006 ZJH 工位
+    pSolution->cameras = next.cameras;     // 20261006 ZJH 相机
+    pSolution->comm = next.comm;           // 20261006 ZJH 通信
+    pSolution->align = next.align;         // 20261006 ZJH 对位
+    pSolution->markDirty();                // 20261006 ZJH 置脏：走方案的「脏则存」
+    foundation::Audit::record(QStringLiteral("导入 BV 对位配置"), QString(), QStringLiteral("%1（BV 工位 %2 个、位置工位 %3 个、模板 %4 份）").arg(QDir::toNativeSeparators(res.strSourceDir)).arg(res.config.vecWorkstations.size()).arg(vecNewStations.size()).arg(nTemplates));
+    // 20261006 ZJH 各工位运行数据重新 load（旧实例的快照已过期；load 失败说一声——磁盘上的数据是对的，重装时会再 load）
+    if (pAlign != nullptr) {
+        for (const align::AlignWorkstationConfig& ws : res.config.vecWorkstations) {
+            align::AlignDataStore* pStore = pAlign->store(ws.strName);   // 20261006 ZJH 现有的运行数据（新工位没有）
+            if (pStore == nullptr) {
+                continue;
+            }
+            QStringList lstLoadWarn;   // 20261006 ZJH load 的告警
+            if (!pStore->load(&strErr, &lstLoadWarn)) {
+                out.lstWarnings << QCoreApplication::translate("quartz::app::AlignImport", "工位 %1 的运行数据重新加载失败：%2").arg(ws.strName, strErr);
+            }
+            out.lstWarnings += lstLoadWarn;   // 20261006 ZJH 告警照收
+        }
+    }
+    out.bOk = true;   // 20261006 ZJH 成功
+    for (const align::AlignWorkstationConfig& ws : res.config.vecWorkstations) {
+        out.lstWorkstations << ws.strName;   // 20261006 ZJH 导入的 BV 工位
+    }
+    for (const vision::StationDef& st : vecNewStations) {
+        out.lstStations << st.strName;   // 20261006 ZJH 生成的位置工位
+    }
+    out.lstReplaced = co.lstReplaced;           // 20261006 ZJH 被替换的工位数据
+    out.lstCreated = co.lstCreated;             // 20261006 ZJH 新建的工位数据
+    out.strBackupDir = co.strBackupDir;         // 20261006 ZJH 旧数据备份
+    out.lstWarnings += co.lstWarnings;          // 20261006 ZJH 落盘告警
+    QZ_LOGI(kLogTag, QStringLiteral("BV 导入完成：%1，位置工位 %2 个、模板 %3 份、告警 %4 条")
+                         .arg(res.strSourceDir).arg(vecNewStations.size()).arg(nTemplates).arg(out.lstWarnings.size()));
+    // 20261006 ZJH 调用方要结果才写
+    if (pOut != nullptr) {
+        *pOut = out;
+    }
+    return true;   // 20261006 ZJH 成功
+}
+
+}  // namespace quartz::app
