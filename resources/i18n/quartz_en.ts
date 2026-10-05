@@ -1933,6 +1933,262 @@
         </message>
     </context>
     <context>
+        <name>BvRoughImage</name>
+        <message>
+            <source>彩色转灰只收 3 / 4 通道图，这张是 %1 通道</source>
+            <translation>Color-to-gray accepts only 3- or 4-channel images; this one has %1 channels</translation>
+        </message>
+        <message>
+            <source>彩色转灰只收 8 位彩色图，这张是 %1</source>
+            <translation>Color-to-gray accepts only 8-bit color images; this one is %1</translation>
+        </message>
+        <message>
+            <source>彩色转灰失败：%1</source>
+            <translation>Color-to-gray failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>BvRoughLocateParams</name>
+        <message>
+            <source>候补 1–4 不是 JSON 数组：%1</source>
+            <translation>Candidates 1-4 is not a JSON array: %1</translation>
+        </message>
+        <message>
+            <source>候补 1–4 最多 4 项，给了 %1 项</source>
+            <translation>Candidates 1-4 holds at most 4 entries; got %1</translation>
+        </message>
+        <message>
+            <source>候补 %1 既不是对象也不是 null</source>
+            <translation>Candidate %1 is neither an object nor null</translation>
+        </message>
+        <message>
+            <source>候补 %1：%2</source>
+            <translation>Candidate %1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>BvRoughLocateTool</name>
+        <message>
+            <source>训练图转灰失败：%1</source>
+            <translation>Converting the training image to gray failed: %1</translation>
+        </message>
+        <message>
+            <source>区域训练框落在训练图外（或被掩模全部挡掉）</source>
+            <translation>The region training box lies outside the training image (or is fully masked)</translation>
+        </message>
+        <message>
+            <source>几何训练框落在训练图外（或被掩模全部挡掉）</source>
+            <translation>The geometry training box lies outside the training image (or is fully masked)</translation>
+        </message>
+        <message>
+            <source>训练计数递增了但训练图为空，无法训练</source>
+            <translation>Train count was incremented but the training image is empty; cannot train</translation>
+        </message>
+        <message>
+            <source>候补 %1 没有配置</source>
+            <translation>Candidate %1 is not configured</translation>
+        </message>
+        <message>
+            <source>没有训练图（refImage 为空）</source>
+            <translation>No training image (refImage is empty)</translation>
+        </message>
+        <message>
+            <source>模板 %1 训练失败：%2</source>
+            <translation>Training template %1 failed: %2</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>已急停</source>
+            <translation>Emergency stop</translation>
+        </message>
+        <message>
+            <source>节拍预算已用完</source>
+            <translation>Cycle-time budget exhausted</translation>
+        </message>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>输入图像素类型 %1 与训练图 %2 不同</source>
+            <translation>Input image pixel type %1 differs from the training image (%2)</translation>
+        </message>
+        <message>
+            <source>超时（%1 ms）</source>
+            <translation>Timed out (%1 ms)</translation>
+        </message>
+        <message>
+            <source>没找到</source>
+            <translation>Not found</translation>
+        </message>
+        <message>
+            <source>候选全部被清晰度复核剔除（%1 个）</source>
+            <translation>All candidates were rejected by the sharpness check (%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>BvRoughModel</name>
+        <message>
+            <source>几何工具定位失败</source>
+            <translation>Quick Tool Search failed</translation>
+        </message>
+        <message>
+            <source>几何工具训练未成功</source>
+            <translation>Quick Tool Train is NG</translation>
+        </message>
+        <message>
+            <source>区域工具定位失败</source>
+            <translation>Pattern Tool Search failed</translation>
+        </message>
+        <message>
+            <source>区域工具训练未成功</source>
+            <translation>Pattern Tool Train is NG</translation>
+        </message>
+        <message>
+            <source>固定位置工具定位失败</source>
+            <translation>Fix Tool Search failed</translation>
+        </message>
+        <message>
+            <source>固定位置工具训练未成功</source>
+            <translation>Fix Tool Train is NG</translation>
+        </message>
+        <message>
+            <source>粗定位方式认不出：%1</source>
+            <translation>Unknown rough-locate mode: %1</translation>
+        </message>
+        <message>
+            <source>彩色转灰通道认不出：%1</source>
+            <translation>Unknown color-to-gray channel: %1</translation>
+        </message>
+        <message>
+            <source>区域精度认不出：%1</source>
+            <translation>Unknown region accuracy: %1</translation>
+        </message>
+        <message>
+            <source>训练角下限 %1° 大于上限 %2°</source>
+            <translation>Training angle low %1° is greater than high %2°</translation>
+        </message>
+        <message>
+            <source>搜索角下限 %1° 大于上限 %2°</source>
+            <translation>Search angle low %1° is greater than high %2°</translation>
+        </message>
+        <message>
+            <source>缩放下限 %1 大于上限 %2</source>
+            <translation>Scale low %1 is greater than high %2</translation>
+        </message>
+        <message>
+            <source>区域训练框太小（%1×%2）：至少 4×4 像素</source>
+            <translation>Region training box too small (%1×%2): at least 4×4 pixels</translation>
+        </message>
+        <message>
+            <source>几何训练框太小（%1×%2）：至少 4×4 像素</source>
+            <translation>Geometry training box too small (%1×%2): at least 4×4 pixels</translation>
+        </message>
+        <message>
+            <source>Model.xml 语法错（第 %1 行）：%2</source>
+            <translation>Model.xml syntax error (line %1): %2</translation>
+        </message>
+        <message>
+            <source>Model.xml 没有根元素</source>
+            <translation>Model.xml has no root element</translation>
+        </message>
+        <message>
+            <source>缺键 %1/%2</source>
+            <translation>Missing key %1/%2</translation>
+        </message>
+        <message>
+            <source>%1/%2 不是有限数值：「%3」</source>
+            <translation>%1/%2 is not a finite number: "%3"</translation>
+        </message>
+        <message>
+            <source>%1/%2 不是整数：「%3」</source>
+            <translation>%1/%2 is not an integer: "%3"</translation>
+        </message>
+        <message>
+            <source>BV 配置值越界：%1 = %2，应在 [%3, %4]</source>
+            <translation>BV config value out of range: %1 = %2, expected [%3, %4]</translation>
+        </message>
+        <message>
+            <source>Model.xml 的根元素是「%1」，应为 Config</source>
+            <translation>The root element of Model.xml is "%1"; expected Config</translation>
+        </message>
+        <message>
+            <source>不支持的工具类型 107（二次粗定位，BV 里是死代码，QZ-05 拒绝加载）</source>
+            <translation>Unsupported tool type 107 (second rough locate is dead code in BV; rejected per QZ-05)</translation>
+        </message>
+        <message>
+            <source>不支持的工具类型 %1：本节点只复刻 101（基础粗定位工具）</source>
+            <translation>Unsupported tool type %1: this node only replicates 101 (base rough locate tool)</translation>
+        </message>
+        <message>
+            <source>BV 配置值越界：%1 = %2，应为 1 / 2 / 4</source>
+            <translation>BV config value out of range: %1 = %2, expected 1 / 2 / 4</translation>
+        </message>
+        <message>
+            <source>BV 配置值越界：训练角 AngleLow %1 &gt; AngleHigh %2</source>
+            <translation>BV config value out of range: training AngleLow %1 &gt; AngleHigh %2</translation>
+        </message>
+        <message>
+            <source>BV 配置值越界：搜索角 AngleLow %1 &gt; AngleHigh %2</source>
+            <translation>BV config value out of range: search AngleLow %1 &gt; AngleHigh %2</translation>
+        </message>
+        <message>
+            <source>BV 配置值越界：缩放 SizeLow %1 &gt; SizeHigh %2</source>
+            <translation>BV config value out of range: SizeLow %1 &gt; SizeHigh %2</translation>
+        </message>
+        <message>
+            <source>掩模模板（MaskEnable=1）暂不支持导入：Mask.bmp 的取值语义待现场样例核实（QF-08）</source>
+            <translation>Masked templates (MaskEnable=1) cannot be imported yet: the value semantics of Mask.bmp await field samples (QF-08)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>界面参考点 / 第二点与训练结果不一致（拖过点没重训）：按 BV 运行态取训练结果的值</source>
+            <translation>The GUI model point / second point differs from the training result (moved without retraining): using the training result, as BV does at run time</translation>
+        </message>
+        <message>
+            <source>几何定位按 HALCON 形状模型近似实现（Grau / NoiseThre / LengthThre 近似映射），须用现场图回归（S-TL-14）</source>
+            <translation>Geometry locating is approximated with a HALCON shape model (Grau / NoiseThre / LengthThre mapped approximately); regress on field images (S-TL-14)</translation>
+        </message>
+        <message>
+            <source>几何训练框斜切 %1 rad 按 0 近似</source>
+            <translation>Geometry training box skew %1 rad is approximated as 0</translation>
+        </message>
+        <message>
+            <source>区域旋转对称周期 %1：按结果角折叠近似（HALCON 无对应项）</source>
+            <translation>Region rotational symmetry %1: approximated by folding the result angle (no HALCON counterpart)</translation>
+        </message>
+        <message>
+            <source>清晰度复核已开：Quartz 自写清晰度量（Sobel 均值），比值阈值 %1 须按现场图重标（QZ-10）</source>
+            <translation>Sharpness check is on: Quartz uses its own sharpness measure (mean Sobel); recalibrate ratio threshold %1 on field images (QZ-10)</translation>
+        </message>
+        <message>
+            <source>模板目录不存在：%1</source>
+            <translation>Template directory does not exist: %1</translation>
+        </message>
+        <message>
+            <source>读不了 Model.xml：%1</source>
+            <translation>Cannot read Model.xml: %1</translation>
+        </message>
+        <message>
+            <source>缺 Model.bmp：%1</source>
+            <translation>Missing Model.bmp: %1</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>Model.pts / Model.ptq 不导入，由 Model.bmp 在 HALCON 重训</source>
+            <translation>Model.pts / Model.ptq are not imported; retrained in HALCON from Model.bmp</translation>
+        </message>
+    </context>
+    <context>
         <name>CalcRules</name>
         <message>
             <source>规则不是合法的 JSON：%1（第 %2 个字符附近）</source>
@@ -16603,6 +16859,34 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>趋势</source>
             <translation>trend</translation>
+        </message>
+        <message>
+            <source>BV 粗定位</source>
+            <translation>BV Rough Locate</translation>
+        </message>
+        <message>
+            <source>复刻 BetterVision 基础粗定位工具（101）：区域 / 几何 / 固定点三选一，带第二参考点与候补模板，给对位用</source>
+            <translation>Replica of the BetterVision base rough locate tool (101): region / geometry / fixed point, with a second reference point and candidate templates, for alignment</translation>
+        </message>
+        <message>
+            <source>BV</source>
+            <translation>BV</translation>
+        </message>
+        <message>
+            <source>BetterVision</source>
+            <translation>BetterVision</translation>
+        </message>
+        <message>
+            <source>基础粗定位</source>
+            <translation>Base rough locate</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>Mark</source>
+            <translation>Mark</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>

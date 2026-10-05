@@ -151,6 +151,7 @@ add_executable(quartz_tests
     TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestBvRoughLocate.cpp
     TestTrendEdge.cpp
     TestDlSegment.cpp
     TestDlAnomaly.cpp

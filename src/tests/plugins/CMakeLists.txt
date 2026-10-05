@@ -70,3 +70,5 @@ add_dependencies(quartz_tests quartz_tool_dlanomaly)
 add_dependencies(quartz_tests quartz_tool_dlsegment)
 # 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_trendedge)
+# 20261005 ZJH BV 粗定位（BvRoughLocate）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_bvroughlocate)
