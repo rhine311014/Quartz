@@ -111,4 +111,13 @@ bool TcpClientTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString
     return true;
 }
 
+qint64 TcpClientTransport::discardInput() {
+    if (!isOpen()) return 0;   // 20261005 ZJH 没连着就没有可丢的
+    // 20261005 ZJH 通道线程在两笔交换之间未必处理过套接字通知，迟到的字节可能还在内核里没进 Qt 缓冲。
+    // Qt 缓冲为空时零等待地问一次内核（waitForReadyRead(0) 不阻塞；对端已关时它会把状态改成断开，下一笔写自然报链路断）
+    if (m_pSock->bytesAvailable() == 0) m_pSock->waitForReadyRead(0);
+    if (!isOpen()) return 0;   // 20261005 ZJH 刚才那一问发现对端已断：交给下一笔写去报，这里不丢也不报
+    return m_pSock->readAll().size();   // 20261005 ZJH 整段读出即丢弃，返回丢了多少字节
+}
+
 }   // namespace quartz::comm

@@ -29,6 +29,9 @@ public:
     // 取一个各型都容得下的值。现场确认机型后可以按型放宽
     int maxWordsPerRequest() const override { return 64; }
 
+    // 20261005 ZJH BV 复刻 P1-2（错误分类）：E 码行（E0 / E1 / E4…）= PLC 明确拒绝。只加分类，报文与解码行为一字不改
+    bool isRejectFrame(const QByteArray& frame) const override;
+
     // 20260913 ZJH 无前缀时补 DM（数据存储器），与 MC 3E 的无前缀补 D 是同一类约定
     static QString normalizeAddr(const QString& strAddr);
 };

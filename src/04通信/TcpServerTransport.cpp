@@ -162,4 +162,13 @@ bool TcpServerTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString
     return true;
 }
 
+qint64 TcpServerTransport::discardInput() {
+    // 20261005 ZJH 只丢**当前活动连接**上的积压字节；不在这里收新连接（那是收发入口的事，丢弃不该顺带踢人）
+    if (!m_pActive || m_pActive->state() != QAbstractSocket::ConnectedState) return 0;
+    // 20261005 ZJH 理由同 TcpClientTransport：Qt 缓冲为空时零等待地问一次内核，把已到的迟到字节拉进来
+    if (m_pActive->bytesAvailable() == 0) m_pActive->waitForReadyRead(0);
+    if (m_pActive->state() != QAbstractSocket::ConnectedState) return 0;   // 刚发现对端已断：交给下一笔收发去报
+    return m_pActive->readAll().size();   // 20261005 ZJH 整段读出即丢弃
+}
+
 }   // namespace quartz::comm

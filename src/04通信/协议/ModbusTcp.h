@@ -24,6 +24,8 @@ public:
     bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
     // 20260913 ZJH 读上限 125、写上限 123，返回**较小**的 123：这个值给调用方拆分长请求用，取小才两边都安全
     int  maxWordsPerRequest() const override { return 123; }
+    // 20261005 ZJH BV 复刻 P1-2（错误分类）：功能码最高位置 1 的异常应答 = PLC 明确拒绝
+    bool isRejectFrame(const QByteArray& frame) const override;
 
     quint8 unitId() const { return m_nUnitId; }
 

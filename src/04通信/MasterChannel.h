@@ -12,6 +12,8 @@
 //
 // 【超时的唯一处置】关连接、进退避重连、报错。**绝不重发**——重发会让 PLC 侧的写操作
 // 重复执行（架构设计 §7.2 明文）。
+// 20261005 ZJH BV 复刻（评审 R1/R2）：选项 bKeepLinkOnTimeout 打开时例外——超时只作废这一笔、链路保持，
+// 「超时之后一直没恢复」由调用方经 reopenIfFaulted（BV 心跳的 ReOpenComm）关掉重开。重发照样绝不做。
 #include "CommMonitor.h"
 #include "ICommChannel.h"
 #include "IProtocol.h"
@@ -38,6 +40,16 @@ struct MasterChannelOptions {
     // 20260929 ZJH ③ 修复（P0-1）：停机时等通道线程收尾的上限（WorkerHost::stop 的参数），过了就强杀并置毒。
     // 生产一律用缺省 3000（nRequestTimeoutMs / nConnectTimeoutMs 都钳在 2000 以内，正常收尾等不满）；用例把它调短造强杀
     int     nStopTimeoutMs = 3000;
+    // 20261005 ZJH BV 复刻 S-FRM-05：断线后的重连间隔。0（缺省）= 原来的退避表 1/2/4/8/10 s；
+    // 正数 = 每次都按这个固定间隔重试（BV 是心跳 1500 ms 一次 ReOpenComm，导入 BV 配置时填 1500）。
+    // 构造时钳到 [100, 10000]：再短会把 PLC 与自己都打满，再长现场会以为视觉死了
+    int     nReconnectIntervalMs = 0;
+    // 20261005 ZJH BV 复刻 S-FRM-05 / S-MV-02（评审 R1/R2）：超时不断链。false（缺省）= 原行为：读写超时即关连接、进重连；
+    // true = 超时只作废这一笔，链路照旧开着——迟到的应答由下一笔发送前的 discardInput 丢掉（BV 发送前清接收队列，BVA.cpp:1090-1094）；
+    // 只有写不出去、对端断开、分帧自相矛盾才断链。「超时之后一直没恢复」的重连交给 reopenIfFaulted（BV 心跳里的 ReOpenComm）。
+    // BV 口径的通道（P1-3 导入）置真：BV 接收超时只把通信状态记成超时、不关套接字（BVA.cpp:1040-1043），
+    // MMVA 等到位时下一轮照样在原链路上读（VA.cpp:40085-40098）；超时即断链的话 MMVA 下一笔必然撞上「链路未连接」而失败
+    bool    bKeepLinkOnTimeout = false;
 };
 
 class MasterChannel final : public ICommChannel {
@@ -83,9 +95,21 @@ public:
     QString   name() const override { return m_strName; }
     LinkState state() const override { return m_state.load(std::memory_order_relaxed); }
 
-    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) override;
-    bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 P1-2：多一个可选出参 pKind（失败分类，见 CommErrorKind）。成功写 None
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr,
+                   CommErrorKind* pKind = nullptr) override;
+    bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr,
+                    CommErrorKind* pKind = nullptr) override;
+    // 20261005 ZJH BV 复刻 S-FRM-02（评审 R3）：同 readWords，但被 PLC 拒绝时不补发开链路（BV 只在轮询读指令块时补发）
+    bool readWordsNoLinkOpen(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr,
+                             CommErrorKind* pKind = nullptr) override;
+    // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：上一笔超时后还没恢复就关掉重开（只在 bKeepLinkOnTimeout 下有动作）。
+    // 只投递不等：之后的读写在通道线程的同一队列里排在它后面，顺序天然保证
+    void reopenIfFaulted() override;
     bool sendBytes(const QByteArray& data, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 P1-2：协议的单帧上限。构造时从协议对象抄一份（协议在 start 时交给工作线程，之后本类摸不到它；
+    // 重启工厂按同一份配置现造，上限不会变）
+    int  maxWordsPerRequest() const override { return m_nMaxWords; }
 
     const CommMonitor& monitor() const { return m_monitor; }
     // 20260913 ZJH 已经重连了多少次，供界面与错误文案用（「重连中，已重试 N 次」）
@@ -95,10 +119,14 @@ private:
     class Worker;
     struct Exchange;
 
-    bool submit(const std::shared_ptr<Exchange>& pEx, QString* pErr);
+    // 20261005 ZJH BV 复刻 P1-2：多回填失败分类（pKind 可空）
+    bool submit(const std::shared_ptr<Exchange>& pEx, QString* pErr, CommErrorKind* pKind);
+    // 20261005 ZJH 评审 R3：两种读的共同实现；bOpenLinkOnReject = 被 PLC 拒绝时是否允许按协议补发开链路
+    bool readImpl(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind, bool bOpenLinkOnReject);
 
     const QString                           m_strName;
     MasterChannelOptions                    m_opts;
+    int                                     m_nMaxWords = 0;   // 20261005 ZJH 协议单帧上限的副本（构造时抄，见 maxWordsPerRequest）
     // 20260913 ZJH 传输与协议在 start() 时交给 Worker；start 之前先由本类保管
     std::unique_ptr<ITransport>             m_pPendingTransport;
     std::unique_ptr<IProtocol>              m_pPendingProtocol;

@@ -33,6 +33,8 @@ public:
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
     bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
     int  maxWordsPerRequest() const override { return 123; }   // 读 125 写 123，取小，与 TCP 同口径
+    // 20261005 ZJH BV 复刻 P1-2（错误分类）：CRC 对、功能码最高位置 1 的异常应答 = PLC 明确拒绝
+    bool isRejectFrame(const QByteArray& frame) const override;
 
     quint8 slaveId() const { return m_nSlaveId; }
 

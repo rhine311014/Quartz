@@ -75,6 +75,14 @@ bool ModbusRtu::stripCrc(const QByteArray& frame, QByteArray* pBody, QString* pE
     return true;
 }
 
+bool ModbusRtu::isRejectFrame(const QByteArray& frame) const {
+    QByteArray body;   // 20261005 ZJH 去掉 CRC 的帧体：[从站, 功能码, …]
+    // 20261005 ZJH CRC 不对 / 太短是格式坏，不是拒绝；不要文案，传空
+    if (!stripCrc(frame, &body, nullptr) || body.size() < 2) return false;
+    if (static_cast<quint8>(body[0]) != m_nSlaveId) return false;   // 20261005 ZJH 别的从站的应答：不算本通道被拒
+    return (static_cast<quint8>(body[1]) & kExceptionBit) != 0;      // 20261005 ZJH 功能码最高位置 1 = 异常应答
+}
+
 int ModbusRtu::frameLength(const QByteArray& buf, const Pending& req) const {
     // 20260913 ZJH RTU 报文没有长度字段也没有结束符，真机上靠 3.5 字符静默分帧，
     // 而 Windows 拿不到那个精度。作为主站我们**知道自己问了什么**，于是从请求推期望长度。

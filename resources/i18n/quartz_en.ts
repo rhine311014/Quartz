@@ -824,6 +824,10 @@
             <translation>Channel %1: unknown protocol.checksum "%2"; only none / bcc / crc16 are accepted</translation>
         </message>
         <message>
+            <source>通道 %1：protocol.terminator 不认识「%2」，只接受 CR / CRLF</source>
+            <translation>Channel %1: unknown protocol.terminator "%2"; only CR / CRLF are accepted</translation>
+        </message>
+        <message>
             <source>comm.channels 必须是数组</source>
             <translation>comm.channels must be an array</translation>
         </message>
@@ -844,8 +848,8 @@
             <translation>Channel %1: unknown kind "%2"; only master / slave are accepted</translation>
         </message>
         <message>
-            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial</source>
-            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial are accepted</translation>
+            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial / udp</source>
+            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial / udp are accepted</translation>
         </message>
         <message>
             <source>通道 %1：从站必须用 tcpServer 传输，收到「%2」</source>
@@ -880,12 +884,16 @@
             <translation>Channel %1: the tcpClient transport is missing transport.host</translation>
         </message>
         <message>
+            <source>通道 %1：udp 传输缺少 transport.host</source>
+            <translation>Channel %1: the udp transport is missing transport.host</translation>
+        </message>
+        <message>
             <source>通道 %1：transport.port 为 %2，应在 %3–65535</source>
             <translation>Channel %1: transport.port is %2; it must be within %3–65535</translation>
         </message>
         <message>
-            <source>通道 %1：protocol.type 不认识「%2」，只接受 modbusTcp / modbusRtu / mc3e / pcLink / ascii</source>
-            <translation>Channel %1: unknown protocol.type "%2"; only modbusTcp / modbusRtu / mc3e / pcLink / ascii are accepted</translation>
+            <source>通道 %1：protocol.type 不认识「%2」，只接受 modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii</source>
+            <translation>Channel %1: unknown protocol.type "%2"; only modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii are accepted</translation>
         </message>
         <message>
             <source>通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」</source>
@@ -2448,6 +2456,29 @@
         <message>
             <source>PC-Link 写应答不是 OK：%1</source>
             <translation>PC-Link write response is not OK: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>KeyencePcLinkBv</name>
+        <message>
+            <source>PC-Link(BV) 错误应答 %1</source>
+            <translation>PC-Link(BV) error response %1</translation>
+        </message>
+        <message>
+            <source>PC-Link(BV) 读应答为空</source>
+            <translation>PC-Link(BV) read response is empty</translation>
+        </message>
+        <message>
+            <source>PC-Link(BV) 读应答点数 %1，请求的是 %2</source>
+            <translation>PC-Link(BV) read response has %1 values, but %2 were requested</translation>
+        </message>
+        <message>
+            <source>PC-Link(BV) 读应答含非法十六进制字：%1（应为 4 位十六进制）</source>
+            <translation>PC-Link(BV) read response contains an invalid hex word: %1 (expected 4 hex digits)</translation>
+        </message>
+        <message>
+            <source>PC-Link(BV) 写应答不是 OK：%1</source>
+            <translation>PC-Link(BV) write response is not OK: %1</translation>
         </message>
     </context>
     <context>
@@ -4589,6 +4620,25 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>边的走势不合格：缺陷 %1 段，最大偏离 %2，最大突变 %3，量到 %4/%5</source>
             <translation>Edge trend failed: %1 defects, max deviation %2, max jump %3, found %4/%5</translation>
+        </message>
+    </context>
+    <context>
+        <name>UdpTransport</name>
+        <message>
+            <source>UDP 链路未打开（%1:%2）</source>
+            <translation>UDP link not open (%1:%2)</translation>
+        </message>
+        <message>
+            <source>UDP 发送失败（%1:%2）：%3</source>
+            <translation>UDP send failed (%1:%2): %3</translation>
+        </message>
+        <message>
+            <source>UDP 数据报未发全（已发 %1/%2 字节）</source>
+            <translation>UDP datagram not fully sent (%1/%2 bytes sent)</translation>
+        </message>
+        <message>
+            <source>UDP 读超时（%1 ms）</source>
+            <translation>UDP read timed out (%1 ms)</translation>
         </message>
     </context>
     <context>

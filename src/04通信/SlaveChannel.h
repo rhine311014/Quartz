@@ -47,9 +47,14 @@ public:
     QString   name() const override { return m_strName; }
     LinkState state() const override { return m_state.load(std::memory_order_relaxed); }
 
-    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) override;
-    bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 P1-2：多一个可选出参 pKind（失败分类）。从站读写只碰映像，唯一的失败是越界 / 数量不对 → Encode
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr,
+                   CommErrorKind* pKind = nullptr) override;
+    bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr,
+                    CommErrorKind* pKind = nullptr) override;
     bool sendBytes(const QByteArray& data, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 P1-2：从站一次读写的上限就是映像字数（再多必然越界），不受协议帧长限制——不进网络
+    int  maxWordsPerRequest() const override { return m_opts.nRegisterSize; }
 
     quint16            boundPort() const { return m_nBoundPort.load(std::memory_order_relaxed); }
     const CommMonitor& monitor() const { return m_monitor; }

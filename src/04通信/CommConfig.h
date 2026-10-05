@@ -18,11 +18,21 @@
 //     { "name": "plc2", "kind": "slave",
 //       "transport": { "type": "tcpServer", "port": 5020 },
 //       "protocol":  { "type": "modbusTcp", "unitId": 1 },
-//       "registerSize": 512 }
+//       "registerSize": 512 },
+//     // 20261005 ZJH BV 复刻 P1-2：基恩士上位链路 BV 口径（协议号 65；62 换 serial 传输并打开 openLinkOnE1）、
+//     // 三菱 MC 3E 走 UDP（协议号 36）、固定 1500 ms 重连
+//     { "name": "bv_ws0", "kind": "master",
+//       "transport": { "type": "tcpClient", "host": "192.168.0.10", "port": 8501 },
+//       "protocol":  { "type": "pcLinkBv", "terminator": "CR", "maxWords": 200, "openLinkOnE1": false },
+//       "requestTimeoutMs": 800, "addrPrefix": "DM", "reconnectIntervalMs": 1500, "keepLinkOnTimeout": true },
+//     { "name": "bv_ws1", "kind": "master",
+//       "transport": { "type": "udp", "host": "192.168.0.20", "port": 5000 },
+//       "protocol":  { "type": "mc3e" }, "addrPrefix": "D" }
 //   ]
 // }
 #include "SerialTransport.h"   // 20260913 ZJH SerialPortSettings 按值持有
 #include "协议/AsciiTemplate.h"
+#include "协议/KeyencePcLinkBv.h"   // 20261005 ZJH BV 复刻 P1-2：KeyencePcLinkBvOptions 按值持有
 #include <QJsonObject>
 #include <QString>
 #include <QVector>
@@ -33,11 +43,13 @@ namespace quartz::comm {
 struct ChannelConfig {
     QString              strName;
     bool                 bSlave = false;                          // kind: "master" | "slave"
-    QString              strTransport = QStringLiteral("tcpClient");   // "tcpClient" | "tcpServer"
+    // 20261005 ZJH BV 复刻 P1-2：多一种 "udp"（BV 协议号 35 / 36 强制走 UDP）
+    QString              strTransport = QStringLiteral("tcpClient");   // "tcpClient" | "tcpServer" | "serial" | "udp"
     QString              strHost;
     quint16              nPort = 0;
     int                  nConnectTimeoutMs = 1000;
-    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | ascii
+    // 20261005 ZJH BV 复刻 P1-2：多一种 "pcLinkBv"（基恩士上位链路 BV 口径，协议号 62 / 65）
+    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii
     int                  nRequestTimeoutMs = 1000;
     QString              strAddrPrefix;
     quint8               nUnitId = 1;
@@ -46,6 +58,15 @@ struct ChannelConfig {
     AsciiTemplateOptions ascii;
     // 20260913 ZJH 串口参数。transport.type 为 "serial" 时才有意义；TCP 通道这一份留缺省不用
     SerialPortSettings   serial;
+    // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 方言的三项（protocol 段的 terminator / maxWords / openLinkOnE1）。
+    // protocol.type 为 "pcLinkBv" 时才有意义。必须是显式字段：protocol 子对象里的未知键 toJson 时会丢
+    KeyencePcLinkBvOptions pcLinkBv;
+    // 20261005 ZJH BV 复刻 S-FRM-05：通道级键 reconnectIntervalMs。0 = 退避表 1/2/4/8/10 s；正数钳到 [100, 10000]，
+    // 导入 BV 配置时填 1500（BV 心跳周期）
+    int                  nReconnectIntervalMs = 0;
+    // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：通道级键 keepLinkOnTimeout。false（缺省）= 超时即断链重连（原行为）；
+    // true = 超时只作废本笔、链路保持（BV 口径，导入 BV 配置时置真）。见 MasterChannelOptions::bKeepLinkOnTimeout
+    bool                 bKeepLinkOnTimeout = false;
     // 20260913 ZJH 未知键原样保留，与方案其余部分的前向兼容规则一致：
     // 老版本软件打开新版本方案不该丢配置
     QJsonObject          extra;

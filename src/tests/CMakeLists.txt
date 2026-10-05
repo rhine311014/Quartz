@@ -585,6 +585,21 @@ add_executable(quartz_tests
     TestAlignSolve.cpp
     TestAlignOutput.cpp
     TestAlignIterate.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：通信层扩展。基恩士上位链路 BV 口径方言的帧逐字节（G1 / G6）、
+    # UDP 传输（协议号 36，G2 帧经 UDP 逐字节）、FakePlc 新能力自测（.H / CRLF / 开链路 / 原文记录 / 钩子 / 第 N 笔失败 / 回放 / UDP）、
+    # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头
+    TestKeyencePcLinkBv.cpp
+    TestUdpTransport.cpp
+    TestFakePlcBv.cpp
+    TestMasterChannelBv.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 语义层 quartz_align。寄存器地图与指令码表（S-REG-01…03）、
+    # P 参数解码（S-REG-05…07）、协议语义（内存版字读写，S-HSK / S-MV / S-REG-04、10、11 与 05 §14 的 AC）、
+    # golden 回放（G1–G6：FakePlc 回放模式喂日志应答，经真通道逐字节比对，S-FRM-06 / 05-AC-31）
+    BvMemoryIo.h
+    TestBvRegisterMap.cpp
+    TestBvParamDecode.cpp
+    TestBvLink.cpp
+    TestBvGolden.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -601,6 +616,8 @@ target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检�
 target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test Qt6::Sql)
 # 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库（纯标准库静态库，头文件目录经 PUBLIC 传过来）
 target_link_libraries(quartz_tests PRIVATE quartz_align_math)
+# 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 寄存器协议语义层（头文件目录 协议/ 经 PUBLIC 传过来）
+target_link_libraries(quartz_tests PRIVATE quartz_align)
 # 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来

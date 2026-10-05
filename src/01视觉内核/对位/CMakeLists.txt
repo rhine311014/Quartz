@@ -36,3 +36,28 @@ add_library(quartz_align_math STATIC
 target_include_directories(quartz_align_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/数学)
 # 20261005 ZJH 顶层开了 CMAKE_AUTOMOC；本库不链 Qt、没有 Q_OBJECT，显式关掉免得 AutoGen 去找 Qt 版本
 set_target_properties(quartz_align_math PROPERTIES AUTOMOC OFF)
+
+# 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 寄存器协议语义层 quartz_align（计划「P1-2」B 部分）。
+# 只认自己定义的字读写接口 IBvWordIo，不包含 04 通信的任何头（分层规则：01 不可依赖 04）；接到 04 通道的适配器在组合根与测试里。
+# 链 Qt6::Core（QString / QVector 做接口类型）与 quartz_abi（对位引擎 P1-4 经它拿工位与运行时接口）；不链 HALCON
+add_library(quartz_align STATIC
+    # 20261005 ZJH 字读写接口与失败分类（纯头文件）
+    协议/IBvWordIo.h
+    # 20261005 ZJH 寄存器地图：双字 / 单字地址表、读块长度、绝对地址区（S-REG-01、02）
+    协议/BvRegisterMap.h
+    协议/BvRegisterMap.cpp
+    # 20261005 ZJH 指令码表：双字 / 单字码、回显码、合帧带轴、结果合帧分支（S-REG-03）
+    协议/BvCommandTable.h
+    协议/BvCommandTable.cpp
+    # 20261005 ZJH P 参数解码：1 起编号与例外、钳位、位置码、拍完即对位码、对位族复用字段（S-REG-05…07）
+    协议/BvParamDecode.h
+    协议/BvParamDecode.cpp
+    # 20261005 ZJH 协议语义：轮询清触发、回复写序、结果码、MMVA、心跳、FCHK 握手（S-HSK、S-MV）
+    协议/BvLink.h
+    协议/BvLink.cpp
+)
+# 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），协议/ 作为 PUBLIC include 目录；数学/ 经 quartz_align_math 传过来
+target_include_directories(quartz_align PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/协议)
+target_link_libraries(quartz_align PUBLIC quartz_align_math quartz_abi Qt6::Core)
+# 20261005 ZJH 没有 Q_OBJECT，关掉 AutoMoc 省一趟扫描
+set_target_properties(quartz_align PROPERTIES AUTOMOC OFF)

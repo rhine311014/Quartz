@@ -25,6 +25,8 @@ public:
     LinkState state() const override;
     bool      writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) override;
     bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 S-FRM-05：丢掉当前活动连接上已经到了的字节，返回丢弃的字节数
+    qint64    discardInput() override;
 
     bool    isListening() const { return m_server.isListening(); }
     quint16 boundPort() const { return m_server.serverPort(); }

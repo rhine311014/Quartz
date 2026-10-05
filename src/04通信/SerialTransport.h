@@ -37,6 +37,8 @@ public:
     LinkState state() const override;
     bool      writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) override;
     bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 S-FRM-05：清空接收方向（Qt 缓冲 + 驱动缓冲），返回 Qt 缓冲里丢掉的字节数
+    qint64    discardInput() override;
 
     const SerialPortSettings& settings() const { return m_settings; }
 

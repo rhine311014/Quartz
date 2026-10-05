@@ -2,6 +2,24 @@
 
 ## [2026-10-05]
 
+### 16:06 - P1-2 评审修正十二条
+- **修改文件**: `src/04通信/MasterChannel.h/.cpp`、`ICommChannel.h`、`CommConfig.h/.cpp`、`CommPool.cpp`、`UdpTransport.cpp`、`协议/KeyencePcLinkBv.cpp`、`README.md`，`src/01视觉内核/对位/协议/IBvWordIo.h`、`BvLink.h/.cpp`、`BvCommandTable.h/.cpp`，`src/tests/FakePlc.h/.cpp`、`BvMemoryIo.h`、`TestBvLink.cpp`、`TestBvGolden.cpp`、`TestBvRegisterMap.cpp`、`TestMasterChannelBv.cpp`、`TestKeyencePcLinkBv.cpp`
+- **修改类型**: 修改
+- **修改内容**: 三视角评审 15 条（去重 12 条）逐条回 BV 源码核实后处置。① R1/R2/F1：主站通道加 `bKeepLinkOnTimeout`（配置键 `keepLinkOnTimeout`，缺省关 = 原行为）——超时只作废本笔、链路保持，迟到帧交给 discardInput；`ICommChannel::reopenIfFaulted` / `IBvWordIo::reopenIfFaulted` 由 BvLink 心跳到期时调（BV ReOpenComm：上一笔超时且至今没恢复才关掉重开）；MMVA 等到位期间一笔读超时不再判 LinkDown。② R3：E1 开链路只在轮询读指令块时做（`readWordsNoLinkOpen` / `readWordsOpenLinkOnReject`），【兼】+ 修正开关 `bOpenLinkOnAnyRead`。③ F2：开链路那一问一答只用读交换剩下的时限。④ R4：FALP 结果号回复无合帧分支（`replyFalpResultNumber`），加单结果版 bResult=2（`FalpResult2`）。⑤ R5：FCBP / FAFO 两种模式的带轴分支都已注释（评审说双字带轴不成立，脚本扫过两种模式集合相同），改为不带轴。⑥ R6：X-55「改为回复失败」开关 `bReplyFailInsteadOfSilence` + `replyRawResult` / `replySilentAsFailure`，FCHK P1≠10 同受控。⑦ R7：PC-Link(BV) 错误行收紧为「E + 一位数字」，单字读 E890 是数据。⑧ R8：指令进行中（pollCommand → finishCommand，含 MMVA 等待）心跳与挂起状态不写、返回 InCommand。⑨ 阻塞上界注释改准（单次 waitMmva ≤ 分片 + 2 笔 I/O）。⑩ F3：UdpTransport / KeyencePcLinkBv 补齐分支与返回注释、`vals` → `vecVals`。FakePlc 加 `connectionCount()`。新增用例 15 条（含 TCP / UDP 真链路 MMVA 超时续等与「不开则 LinkDown」对照）。全目标零警告；全量 1953 通过
+- **关联功能**: BetterVision 复刻 P1-2（评审）
+
+### 14:57 - P1-2B BV 协议语义层
+- **修改文件**: `src/01视觉内核/对位/协议/`（新建 `IBvWordIo.h`、`BvRegisterMap.h/.cpp`、`BvCommandTable.h/.cpp`、`BvParamDecode.h/.cpp`、`BvLink.h/.cpp`），`src/01视觉内核/对位/CMakeLists.txt`（新目标 `quartz_align`），`src/tests/BvMemoryIo.h`、`TestBvRegisterMap.cpp`、`TestBvParamDecode.cpp`、`TestBvLink.cpp`、`TestBvGolden.cpp`，`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: BetterVision 复刻 P1-2 的 B 部分（计划第 1–5 条）。① `BvRegisterMap`：双字 / 单字地址表（RAD.h 原样）、读块长度 7/10/6/12、绝对区不加 B（T、二维码、跨工位、AOI、相机轴、CIM 缺省值同 BV）。② `BvCommandTable`：双字 / 单字码写死一一对应、回显码、已注释码与视觉主动码、「合帧带轴」按解析分支逐条核、「结果有合帧分支」按 03 §1.2.4。③ `BvParamDecode`：P−1 与不减 1 / 钳位例外、位置码全表（含虚拟模式、掩码）、拍完即对位码、候补起始规则 S、对位族复用字段。④ `BvLink`（只经 01 自定义的 `IBvWordIo` 读写，不含 04 头）：轮询读块→读到触发下一帧必是写 B+0=0、清零失败本轮作废；分体 / 合帧回复写序（数据块→结果块→触发，任一帧失败后续不发）、结果码（RePlcSymbol / FTOC / FALP）、FRST/FCHK 只写 [码]；MMVA 分体三帧 / 合帧一帧、等到位按 v1/v2 判定、超时与停止不清触发、每次最多阻塞 50 ms 的分片等待；B+48 心跳 / 挂起一次 / 退出；FCHK 特殊握手门；YXD 槽位；合帧块尾轴位。【修】整数化越界与单字 16 位越界一帧不写、单字 FGTC 收 69（留兼容开关）；【兼】合帧 FOBJ 块少 1（留修正开关）。⑤ golden：FakePlc 回放 + 真 TCP 通道，G1（65 帧）、G2、G3（39 帧，相对走位）取自 BV 日志逐字节一致，G4、G5 三形态、G6 反例。新增 60 条用例；两处变异（结果块与触发换序、MMVA 到位后不清触发）分别跑红 6 / 4 条后还原。全目标零警告；全量 1938 通过
+- **关联功能**: BetterVision 复刻 P1-2（B 阶段）
+
+### 13:52 - P1-2A 通信层扩展
+- **修改文件**: `src/04通信/`（新建 `CommErrorKind.h`、`UdpTransport.h/.cpp`、`协议/KeyencePcLinkBv.h/.cpp`；修改 `ITransport.h`、`IProtocol.h`、`ICommChannel.h`、`MasterChannel.h/.cpp`、`SlaveChannel.h/.cpp`、`TcpClientTransport` / `TcpServerTransport` / `SerialTransport`、`协议/KeyencePcLink` / `MitsubishiMc3e` / `ModbusTcp` / `ModbusRtu`、`CommConfig.h/.cpp`、`CommPool.cpp`、`CommDryRun.h/.cpp`、`CMakeLists.txt`、`README.md`），`src/tests/FakePlc.h/.cpp`、`src/tests/TestKeyencePcLinkBv.cpp`、`TestUdpTransport.cpp`、`TestFakePlcBv.cpp`、`TestMasterChannelBv.cpp`、`src/tests/CMakeLists.txt`，`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: BetterVision 复刻 P1-2 的 A 部分（计划第 1–7 条）。① 新方言 `pcLinkBv`（`RDS DM00100.H 0014` / `WRS … 4 位大写十六进制`，字数 1 也走 RDS/WRS，CR/CRLF、单帧上限缺省 200、区 DM/EM）；现有 `pcLink` 一字未改。② 串口 62 的 E1 开链路走 `IProtocol::linkOpenRequest` 钩子（读被拒且恰为 E1 时通道补发 `CR`+结束符、收一帧，本笔仍失败）。③ `UdpTransport`（transport.type=udp，协议号 35/36）。④ `ITransport::discardInput()`，主站每笔事务发送前调（S-FRM-05）。⑤ `ICommChannel` 读写加可选出参 `CommErrorKind`（各协议 `isRejectFrame` 区分 PLC 拒绝与格式错）、暴露 `maxWordsPerRequest()`；abi 不动。⑥ CommConfig / makeProtocol / makeTransport / 试跑同步支持新方言与 udp，另加通道级 `reconnectIntervalMs`（固定重连间隔，BV 填 1500）。⑦ FakePlc：PC-Link 按 `.H` 后缀回十六进制、结束符可配、E1/CR/CC、原文记录、写入钩子 + 延时改寄存器、应答延时、迟到重复帧、第 N 笔失败、回放模式、UDP 形态。40 条新用例（名以 S-FRM / 05-AC / G 开头，G1 帧逐字节、G2 #1/#2 经 UDP 逐字节）；discardInput 变异跑红 3 条后还原。全目标零警告；全量 1878 通过
+- **关联功能**: BetterVision 复刻 P1-2（A 阶段）
+
 ### 13:10 - P1-1 对位数学库
 - **修改文件**: `src/01视觉内核/对位/`（新建：CMakeLists、数学/ 下 AlignTypes / AlignAngle / AlignHomography / AlignCalib / AlignPixelToPlatform / AlignOffset / AlignSolve / AlignOutput / AlignIterate / BvNumeric）, `src/01视觉内核/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/AlignTestSupport.h`, `src/tests/TestAlign{Angle,Calib,Pixel,Offset,Solve,Output,Iterate}.cpp`, `src/tests/TestBvNumeric.cpp`, `docs/superpowers/plans/2026-10-05-bv-align-p1.md`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 新增

@@ -39,6 +39,12 @@ public:
     // 返回 true = 这一次读到了至少一个字节；返回 false = 超时或出错，两者都写 pErr（文案要能区分，
     // 因为上层对「对端断开」与「读超时」的处置不同：前者立刻重连，后者按协议超时语义走）
     virtual bool readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) = 0;
+
+    // 20261005 ZJH BV 复刻 S-FRM-05：丢掉接收方向上已经到了、还没被读走的字节，返回丢了多少字节。
+    // 一问一答的通道在**每笔发送之前**调它（BV 在发送前清空接收队列，BVA.cpp:1090-1094）：上一笔超时后
+    // 迟到的应答、PLC 多发的重复帧都躺在这里，不清就会被下一笔当成自己的应答——读数「像是对的」只是晚了一拍。
+    // 缺省什么都不做（返回 0），只有真有接收缓冲的传输才覆盖；不阻塞（最多零等待地问一次内核）
+    virtual qint64 discardInput() { return 0; }
 };
 
 }   // namespace quartz::comm

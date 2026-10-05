@@ -29,6 +29,8 @@ public:
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
     bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
     int  maxWordsPerRequest() const override { return 960; }   // 成批读写字的协议上限
+    // 20261005 ZJH BV 复刻 P1-2（错误分类）：头完整、结束代码非 0 = PLC 明确拒绝（如 0xC059）
+    bool isRejectFrame(const QByteArray& frame) const override;
 
     // 20260913 ZJH 软元件名 → 代码与编号。只做常用五个：D W R M ZR。
     // 认不出的前缀返回 false，调用方交出空报文——绝不按 D 猜，那会往完全不同的区域写数

@@ -22,6 +22,8 @@ public:
     LinkState state() const override;
     bool      writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) override;
     bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;
+    // 20261005 ZJH BV 复刻 S-FRM-05：丢掉 Qt 缓冲与内核里已经到了的字节（零等待地问一次内核），返回丢弃的字节数
+    qint64    discardInput() override;
 
     QString host() const { return m_strHost; }   // 20260913 ZJH 日志与错误文案要带上「连的是谁」
     quint16 port() const { return m_nPort; }
