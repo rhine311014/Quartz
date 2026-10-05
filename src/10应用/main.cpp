@@ -73,6 +73,7 @@
 #include "LinkConfig.h"   // 20260922 ZJH 配方层 P4：按 §8.2 判从机、关掉换型入口
 #include <QMetaObject>   // 20260922 ZJH 从机应用流程要投回主线程
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
+#include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线（引擎 + 位置端口 + PLC 适配器），组合根是唯一认识它的地方
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
 #include <QScreen>   // 20260920 ZJH 兜底：窗口不许比屏幕大
@@ -132,6 +133,7 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");   // 2026093
 // 20260914 ZJH HC7：多收一个 LinkAssembler——主从的装配必须排在 SolutionAssembler::build() **之后**
 // （本机工位的运行实例要从它那里取），且排在 setPublisher 之前（那一句要把记录同时扇给主从这条链）
 static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
+                              quartz::app::AlignAssembler& alignAsm,   // 20261006 ZJH BV 对位 P1-4D：与 linkAsm 同法，每次装配都重建
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
@@ -152,6 +154,27 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
         QZ_LOGE("main", QStringLiteral("link: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "主从装配失败：%1").arg(strStepErr);
         return false;
+    }
+    // 20261006 ZJH BV 对位 P1-4D：对位接线排在装配器 build 之后（位置工位与 PLC 通道要从它那里取），与 linkAsm 同法每次装配都重建；
+    // 结构配置没变的 BV 工位沿用原引擎（只把 PLC 适配器重新绑到新通道上）。方案没有 align 段时什么都不建。
+    // 不另调 setPublisher：引擎经位置端口按请求取结果，不抢发布回调。第一次 build 时把拆工位钩子挂到装配器上——
+    // 之后每条重装路径（应用拓扑、编辑器重装、换型、标定重装、设备窗口重建、从机收推送、退出）的 stopAll / build 都先停引擎、关端口
+    if (!alignAsm.build(solution, assembler, &strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("align: %1").arg(strStepErr));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位装配失败：%1").arg(strStepErr);
+        return false;
+    }
+    // 20261006 ZJH BV 对位 P1-4D：位置工位只许对位引擎驱动——主从件号源也给它软触发的话，两边抢同一帧
+    //（引擎上膛之后到的第一帧不论谁触发都归引擎，件号源那一件就少一条结果；反过来引擎的请求上不了膛）
+    for (const QString& strSt : alignAsm.positionStations()) {
+        // 20261006 ZJH 这个位置工位同时由件号源驱动：装配期点名失败
+        if (linkAsm.drivesStation(strSt)) {
+            // 20261006 ZJH 评审 F2：对位已经装好、门也开着——作废它，不让下一次「启动」绕过这条拒绝、让引擎与件号源同时驱动这个工位
+            alignAsm.discard();
+            QZ_LOGE("main", QStringLiteral("align: 工位 %1 同时被件号源驱动").arg(strSt));
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位装配失败：工位「%1」既是对位位置工位、又由主从件号源驱动").arg(strSt);
+            return false;
+        }
     }
     // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口**在 build 之后、start 之前**挂上桥。
     // 为什么必须在这里而不是 main() 末尾——实测踩过：主机装配完成到「从机A：握手中 → 已上线」只隔几毫秒，
@@ -198,11 +221,12 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
 }
 
 static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
+                              quartz::app::AlignAssembler& alignAsm,   // 20261006 ZJH BV 对位 P1-4D
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     // 20260909 ZJH 装配三步与启动拆成两段：AppSettings::autoStart 为假时启动只做装配、不 startAll（顶栏显示「启动」由用户手点）
-    if (!assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, pLinkBridge, pErr)) return false;
+    if (!assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, pLinkBridge, pErr)) return false;
     QString strStepErr;
     // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
@@ -218,6 +242,15 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);
+        return false;
+    }
+    // 20261006 ZJH BV 对位 P1-4D：引擎最后起——位置工位与通道都已在跑，引擎一起来就可能轮询到 PLC 指令、请工位拍照。
+    // 起不来就整条回滚（产线不能带着「以为在对位」跑）：stopAll 的拆工位钩子顺带关掉位置端口
+    if (!alignAsm.start(&strStepErr)) {
+        assembler.stopAll();
+        linkAsm.stop();
+        QZ_LOGE("main", QStringLiteral("align start: %1").arg(strStepErr));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位引擎启动失败：%1").arg(strStepErr);
         return false;
     }
     return true;
@@ -447,6 +480,9 @@ int main(int argc, char* argv[]) {
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
     quartz::app::LinkAssembler linkAsm;
+    // 20261006 ZJH BV 对位 P1-4D：对位接线。**声明在装配器之后**——逆序析构时它先死：先停引擎、关位置端口、摘掉挂在装配器上的拆工位钩子，
+    // 装配器析构时调 stopAll 就不会回调到已死的对象。引擎借用装配器的通道与工位，顺序反了就是悬空
+    quartz::app::AlignAssembler alignAsm;
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
     const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution
@@ -688,7 +724,7 @@ int main(int argc, char* argv[]) {
             }
             linkAsm.stop();          // 20260922 ZJH 此刻在主线程，停链路是安全的
             assembler.stopAll();
-            if (!assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge,
+            if (!assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge,
                                   &linkBridge, &strApplyErr)) {
                 // 20260922 ZJH 装不回去就是停机状态，必须是 ERROR 级：从机没有界面
                 //（架构 §8.2：从机只有诊断页），日志是现场唯一能看到这件事的地方
@@ -711,8 +747,8 @@ int main(int argc, char* argv[]) {
         const bool bWasRunning = assembler.started();
         linkAsm.stop();           // 20260914 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();
-        return bWasRunning ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr)
-                           : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
+        return bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr)
+                           : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErr);
     });
     // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
     // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
@@ -793,8 +829,8 @@ int main(int argc, char* argv[]) {
     // 顶栏按钮显示「启动」、运行态 chip「已停止」，热更新/统计/编辑器本地试跑都照常可用，只是产线等用户手点
     const bool bAutoStart = quartz::ui::AppSettings::autoStart();
     QZ_LOGI("main", QStringLiteral("启动后自动运行工位：%1").arg(bAutoStart ? QStringLiteral("开") : QStringLiteral("关（等待顶栏「启动」）")));
-    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)
-                                    : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr);
+    const bool bBootOk = bAutoStart ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)
+                                    : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr);
     if (!bBootOk) {
         // 20260907 ZJH 装配失败与启动失败原来各自弹一次框、各自退出码 4；assembleAndStart() 已经按失败发生
         // 在哪一步把对应的日志行（"assemble:"/"start:"）打过、把弹框文案（「方案装配失败：」/「工位或相机
@@ -812,7 +848,7 @@ int main(int argc, char* argv[]) {
     // 的是「运行中」，界面从第一眼起就和事实一致；放到 assembleAndStart 之前的话会先显示「已停止」，要等第一条
     // 记录来才纠正过来
     window.setRunControl(
-        [&assembler, &linkAsm, &editor](QString* pErrStart) {
+        [&assembler, &linkAsm, &alignAsm, &editor](QString* pErrStart) {
             // 20261004 ZJH 改了就生效：调机时画布改过结构、运行还按旧流程装着（产线停着时编辑器不重装，免得编辑时卡），
             // 启动前先按新流程重装——否则启动起来跑的是旧流程。失败就不启动，原因随启动失败一起报出来
             if (!editor.flushRuntimeBeforeStart(pErrStart)) return false;
@@ -826,13 +862,20 @@ int main(int argc, char* argv[]) {
             }
             // 20260914 ZJH HC7：链路先起、工位后起，与 assembleAndStart 里同一个理由
             if (!linkAsm.start(pErrStart)) return false;
-            if (assembler.startAll(pErrStart)) return true;
-            linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+            if (!assembler.startAll(pErrStart)) {
+                linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+                return false;
+            }
+            // 20261006 ZJH BV 对位 P1-4D：引擎最后起（同 assembleAndStart）；起不来整条回滚
+            if (alignAsm.start(pErrStart)) return true;
+            assembler.stopAll();
+            linkAsm.stop();
             return false;
         },
         // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等），恒返回真；签名统一成
         // RunControlFn 是为了让窗口那边两条分支长得一样，不用为「停止不会失败」单开一个类型
-        [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
+        // 20261006 ZJH BV 对位 P1-4D：引擎先停（急停语义：停机中不回复 PLC，线程收尾写一次「挂起」），通道随后由 stopAll 停
+        [&assembler, &linkAsm, &alignAsm](QString*) { alignAsm.stop(); linkAsm.stop(); assembler.stopAll(); return true; },
         [&assembler] { return assembler.started(); });
     // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
     // 它构造完再填；填之前导出用启动时的方案路径
@@ -1341,7 +1384,7 @@ int main(int argc, char* argv[]) {
         }
         linkAsm.stop();
         assembler.stopAll();
-        if (!assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)) {
+        if (!assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strErr)) {
             QZ_LOGW("main", QStringLiteral("标定保存后重装工位失败：%1").arg(strErr));
         }
     });
@@ -1353,8 +1396,11 @@ int main(int argc, char* argv[]) {
     devHooks.fnFeatureInfo = [&assembler](const QString& strCam, const QString& strKey, quartz::vision::FeatureInfo* pOut, QString* pErrFi) {
         return assembler.cameraFeatureInfo(strCam, strKey, pOut, pErrFi);
     };
-    devHooks.fnApplyLive = [&assembler](const QString& strCam, const QString& strKey, const QString& strValue, QString* pErrLv) {
-        return assembler.setCameraFeature(strCam, strKey, strValue, pErrLv);
+    devHooks.fnApplyLive = [&assembler, &alignAsm](const QString& strCam, const QString& strKey, const QString& strValue, QString* pErrLv) {
+        const bool bApplied = assembler.setCameraFeature(strCam, strKey, strValue, pErrLv);   // 20261006 ZJH 写相机并进重连回放副本
+        // 20261006 ZJH BV 对位 P1-4D：对位位置端口记着的曝光 / 增益「基准」跟着换，免得下一次「回到基准」把这次改的值盖回去
+        if (bApplied) alignAsm.noteCameraFeature(strCam, strKey, strValue);
+        return bApplied;
     };
     devHooks.fnPreview = [&assembler, &deviceBridge](const QString& strCam, bool bEnter, QString* pErrPv) {
         if (bEnter) return assembler.beginPreview(strCam, [&deviceBridge](const quartz::abi::FramePtr& pFrame) { deviceBridge.postFrame(pFrame); }, pErrPv);
@@ -1366,8 +1412,8 @@ int main(int argc, char* argv[]) {
     devHooks.fnRebuild = [&](bool bRunAfter, QString* pErrRb) {
         linkAsm.stop();
         assembler.stopAll();
-        return bRunAfter ? assembleAndStart(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
-                         : assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+        return bRunAfter ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                         : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
     };
     devHooks.fnRunning = [&assembler] { return assembler.started(); };   // 20261004 ZJH 产线此刻在不在跑
     devHooks.fnEnumerate = [&camHost]() {
@@ -1455,9 +1501,10 @@ int main(int argc, char* argv[]) {
         // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
         // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，
         // 两边对不上——而件号是共用的，那正是「错数据」最容易混进来的缝
-        [&assembler, &linkAsm](QString*) { linkAsm.stop(); assembler.stopAll(); return true; },
+        // 20261006 ZJH BV 对位 P1-4D：引擎先停（同运行控制的「停止」）
+        [&assembler, &linkAsm, &alignAsm](QString*) { alignAsm.stop(); linkAsm.stop(); assembler.stopAll(); return true; },
         [&](QString* pErrBuild) {
-            const bool bBuilt = assembleOnly(assembler, linkAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrBuild);
+            const bool bBuilt = assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrBuild);
             if (bBuilt) editor.markRuntimeRebuilt();   // 20261004 ZJH 换型按新方案整个重装过：编辑器欠的那次重装作废
             return bBuilt;
         },
@@ -1467,10 +1514,16 @@ int main(int argc, char* argv[]) {
         // 停时链路先：不让从机按旧方案继续上报（理由见上面 stop 那一行）。
         // **不对称是有意的，但两条路径必须同一种顺序**——同一件事在启动路径与换型路径上走两种顺序，
         // 正是将来会咬人的那类东西（架构线 09-14 指出，本处照它改）
-        [&assembler, &linkAsm](QString* pErrStart) {
+        [&assembler, &linkAsm, &alignAsm](QString* pErrStart) {
             if (!linkAsm.start(pErrStart)) return false;
-            if (assembler.startAll(pErrStart)) return true;
-            linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+            if (!assembler.startAll(pErrStart)) {
+                linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
+                return false;
+            }
+            // 20261006 ZJH BV 对位 P1-4D：引擎最后起（同 assembleAndStart）；起不来整条回滚
+            if (alignAsm.start(pErrStart)) return true;
+            assembler.stopAll();
+            linkAsm.stop();
             return false;
         });
     // 20260922 ZJH **从机不给换型入口**（配方层 P4；架构设计 §8.2 的既有裁定：
@@ -1750,6 +1803,7 @@ int main(int argc, char* argv[]) {
     // stopAll() 幂等：SimCamera::stopGrab 首句 `m_bGrabbing.exchange(false)` 为假直接返回，
     // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。
     // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
+    alignAsm.stop(true);      // 20261006 ZJH BV 对位 P1-4D：引擎最先停，按「软件退出」写一次视觉状态 3（S-HSK-08）——此刻 PLC 通道还在
     linkAsm.stop();           // 20260914 ZJH HC7：链路线程先停，再停工位与相机
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
     persist.stop();           // 20260927 ZJH ① 工位停了再停出口：写图排空 → 清盘 → 写库提交，然后才关日志（修订 v2 R15）

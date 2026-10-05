@@ -319,6 +319,601 @@
         </message>
     </context>
     <context>
+        <name>AlignEngine</name>
+        <message>
+            <source>对位工位 %1 的引擎已在运行</source>
+            <translation>The engine of alignment workstation %1 is already running</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的引擎上次被强制终止，需重启程序</source>
+            <translation>The engine of alignment workstation %1 was force-terminated last time; restart the program</translation>
+        </message>
+        <message>
+            <source>对位工位 %1：PLC 读写、位置端口或运行数据没有接上</source>
+            <translation>Alignment workstation %1: PLC I/O, position port or runtime data is not connected</translation>
+        </message>
+        <message>
+            <source>对位工位 %1：导入时标记为不支持的功能 %2</source>
+            <translation>Alignment workstation %1: feature %2 was marked unsupported during import</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的运行数据没有加载成功，引擎不能启动</source>
+            <translation>Runtime data of alignment workstation %1 was not loaded; the engine cannot start</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的品种表为空</source>
+            <translation>Product table of alignment workstation %1 is empty</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的引擎线程起不来</source>
+            <translation>Failed to start the engine thread of alignment workstation %1</translation>
+        </message>
+        <message>
+            <source>下发品种相机参数失败：%1</source>
+            <translation>Failed to apply product camera parameters: %1</translation>
+        </message>
+        <message>
+            <source>PLC 通信恢复</source>
+            <translation>PLC communication recovered</translation>
+        </message>
+        <message>
+            <source>指令码 %1 的解析分支在 BetterVision 里已注释</source>
+            <translation>Command code %1 is commented out in BetterVision</translation>
+        </message>
+        <message>
+            <source>未知指令码 %1</source>
+            <translation>Unknown command code %1</translation>
+        </message>
+        <message>
+            <source>指令码 %1 块尾轴位换算失败，按未知指令处理</source>
+            <translation>Axis tail of command code %1 cannot be converted; treated as an unknown command</translation>
+        </message>
+        <message>
+            <source>握手失败：特殊握手成功前收到指令码 %1，丢弃</source>
+            <translation>Handshake failed: command code %1 received before the special handshake; discarded</translation>
+        </message>
+        <message>
+            <source>PLC 发来视觉主动指令码 %1：只清触发、不回复</source>
+            <translation>PLC sent vision-initiated command code %1: trigger cleared, no reply</translation>
+        </message>
+        <message>
+            <source>特殊握手成功前收到 P1≠10 的 FCHK：丢弃、不回复</source>
+            <translation>FCHK with P1≠10 received before the special handshake: discarded, no reply</translation>
+        </message>
+        <message>
+            <source>指令 %1（码 %2）未实现</source>
+            <translation>Command %1 (code %2) is not implemented</translation>
+        </message>
+        <message>
+            <source>停止运行中，本条指令不回复</source>
+            <translation>Stopping: no reply for this command</translation>
+        </message>
+        <message>
+            <source>按 BetterVision 不回复：%1</source>
+            <translation>No reply, as in BetterVision: %1</translation>
+        </message>
+        <message>
+            <source>数据超出整数化范围，编不出 BK 区</source>
+            <translation>Data out of integer range; cannot encode the BK area</translation>
+        </message>
+        <message>
+            <source>对位工位 %1：品种 %2 不存在</source>
+            <translation>Alignment workstation %1: product %2 does not exist</translation>
+        </message>
+        <message>
+            <source>当前品种 %1 不存在</source>
+            <translation>Current product %1 does not exist</translation>
+        </message>
+        <message>
+            <source>当前品种 %1 含 P1 不支持的功能：%2</source>
+            <translation>Current product %1 contains features not supported in P1: %2</translation>
+        </message>
+        <message>
+            <source>[位置%1]</source>
+            <translation>[Position %1]</translation>
+        </message>
+        <message>
+            <source>PLC 通信失败（%1）：%2</source>
+            <translation>PLC communication failed (%1): %2</translation>
+        </message>
+        <message>
+            <source>FCHK 的 P1 = %1（不是 10）：按 BetterVision 不回复</source>
+            <translation>FCHK P1 = %1 (not 10): no reply, as in BetterVision</translation>
+        </message>
+        <message>
+            <source>品种号 %1 不存在</source>
+            <translation>Product %1 does not exist</translation>
+        </message>
+        <message>
+            <source>品种 %1 含 P1 不支持的功能，不能切换</source>
+            <translation>Product %1 contains features not supported in P1; cannot switch</translation>
+        </message>
+        <message>
+            <source>切换到品种 %1</source>
+            <translation>Switched to product %1</translation>
+        </message>
+        <message>
+            <source>停止运行，品种相机参数没有下发完</source>
+            <translation>Stopped; product camera parameters were not fully applied</translation>
+        </message>
+        <message>
+            <source>品种相机参数：相机 %1 没有映射到任何位置，跳过</source>
+            <translation>Product camera parameters: camera %1 is not mapped to any position; skipped</translation>
+        </message>
+        <message>
+            <source>FSSV 的品种号 %1 超出范围</source>
+            <translation>FSSV product number %1 is out of range</translation>
+        </message>
+        <message>
+            <source>读备用轴位失败：%1</source>
+            <translation>Failed to read the backup axis position: %1</translation>
+        </message>
+        <message>
+            <source>精度 X/Y/D = %1 / %2 / %3</source>
+            <translation>Precision X/Y/D = %1 / %2 / %3</translation>
+        </message>
+        <message>
+            <source>次数 %1 不在 1..%2</source>
+            <translation>Count %1 is not within 1..%2</translation>
+        </message>
+        <message>
+            <source>补偿号 %1 超出范围</source>
+            <translation>Offset index %1 is out of range</translation>
+        </message>
+        <message>
+            <source>补偿 %1 / %2 / %3 超出上限 %4 / %5 / %6</source>
+            <translation>Offset %1 / %2 / %3 exceeds the limit %4 / %5 / %6</translation>
+        </message>
+        <message>
+            <source>SearchData 落盘失败：%1</source>
+            <translation>Failed to save SearchData: %1</translation>
+        </message>
+        <message>
+            <source>要拍的位置为空</source>
+            <translation>No position to capture</translation>
+        </message>
+        <message>
+            <source>位置号超出范围（位置数 %1）</source>
+            <translation>Position number out of range (position count %1)</translation>
+        </message>
+        <message>
+            <source>位置没有映射工位或定位节点</source>
+            <translation>Position has no mapped station or locating node</translation>
+        </message>
+        <message>
+            <source>切曝光参数错误（起始候补 %1），本次不切曝光</source>
+            <translation>Exposure switch parameter error (start candidate %1); exposure not switched this time</translation>
+        </message>
+        <message>
+            <source>停止运行，切曝光中止</source>
+            <translation>Stopped; exposure switching aborted</translation>
+        </message>
+        <message>
+            <source>[位置%1]相机曝光设置失败：%2</source>
+            <translation>[Position %1] Failed to set camera exposure: %2</translation>
+        </message>
+        <message>
+            <source>获取平台当前轴位失败：%1</source>
+            <translation>Failed to get the current platform axis position: %1</translation>
+        </message>
+        <message>
+            <source>位置端口回的结果个数不对</source>
+            <translation>The position port returned a wrong number of results</translation>
+        </message>
+        <message>
+            <source>第 %1 个移动 / 旋转位置搜索失败</source>
+            <translation>Search failed at move / rotate position %1</translation>
+        </message>
+        <message>
+            <source>标定类型 %1 不支持</source>
+            <translation>Calibration type %1 is not supported</translation>
+        </message>
+        <message>
+            <source>标定类型 %1 归 P6，P1 未实现</source>
+            <translation>Calibration type %1 belongs to P6 and is not implemented in P1</translation>
+        </message>
+        <message>
+            <source>标定号 %1 超出范围</source>
+            <translation>Calibration index %1 is out of range</translation>
+        </message>
+        <message>
+            <source>分离工位只能标定对象相机的位置</source>
+            <translation>A separated workstation can only calibrate object camera positions</translation>
+        </message>
+        <message>
+            <source>位置没有映射工位或标定定位节点</source>
+            <translation>Position has no workstation or calibration locate node mapped</translation>
+        </message>
+        <message>
+            <source>标定参数含 P1 不支持的功能（畸变校正或非模板标定）</source>
+            <translation>Calibration parameters use features not supported in P1 (distortion correction or non-template calibration)</translation>
+        </message>
+        <message>
+            <source>标定参数非法（%1）</source>
+            <translation>Invalid calibration parameters (%1)</translation>
+        </message>
+        <message>
+            <source>开始标定：位置 %1，基准轴位 (%2, %3, %4)</source>
+            <translation>Calibration started: position %1, base axis (%2, %3, %4)</translation>
+        </message>
+        <message>
+            <source>旋转中心求精失败（%1）</source>
+            <translation>Rotation center refinement failed (%1)</translation>
+        </message>
+        <message>
+            <source>旋转中心求精 %1：B = (%2, %3)，增量 (%4, %5)</source>
+            <translation>Rotation center refinement %1: B = (%2, %3), increment (%4, %5)</translation>
+        </message>
+        <message>
+            <source>标定评价：%1</source>
+            <translation>Calibration evaluation: %1</translation>
+        </message>
+        <message>
+            <source>标定诊断：共发现 %1 项异常</source>
+            <translation>Calibration diagnosis: %1 issue(s) found</translation>
+        </message>
+        <message>
+            <source>标定完成：位置 %1，B = (%2, %3)</source>
+            <translation>Calibration finished: position %1, B = (%2, %3)</translation>
+        </message>
+        <message>
+            <source>复制标定信息失败：%1 → %2</source>
+            <translation>Copy calibration failed: %1 -&gt; %2</translation>
+        </message>
+        <message>
+            <source>复制标定信息：%1 → %2</source>
+            <translation>Copied calibration: %1 -&gt; %2</translation>
+        </message>
+        <message>
+            <source>位置码 P1 = %1 不支持</source>
+            <translation>Position code P1 = %1 is not supported</translation>
+        </message>
+        <message>
+            <source>%1 的位置码 P1 = %2 不支持</source>
+            <translation>Position code P1 = %2 of %1 is not supported</translation>
+        </message>
+        <message>
+            <source>FCNT 的位置码 P1 = %1 不支持</source>
+            <translation>FCNT position code P1 = %1 is not supported</translation>
+        </message>
+        <message>
+            <source>分离时目标位置超出范围</source>
+            <translation>Target position out of range in separated mode</translation>
+        </message>
+        <message>
+            <source>FCNO 的位置码 P1 = %1 不支持</source>
+            <translation>FCNO position code P1 = %1 is not supported</translation>
+        </message>
+        <message>
+            <source>成功</source>
+            <translation>Success</translation>
+        </message>
+        <message>
+            <source>品种号超出范围</source>
+            <translation>Product index out of range</translation>
+        </message>
+        <message>
+            <source>品种数据为空</source>
+            <translation>Product data is empty</translation>
+        </message>
+        <message>
+            <source>品种数据异常</source>
+            <translation>Product data error</translation>
+        </message>
+        <message>
+            <source>品种保存失败</source>
+            <translation>Failed to save product</translation>
+        </message>
+        <message>
+            <source>补偿号错误</source>
+            <translation>Offset index error</translation>
+        </message>
+        <message>
+            <source>标定信息为空</source>
+            <translation>Calibration data is empty</translation>
+        </message>
+        <message>
+            <source>标定参数获取失败</source>
+            <translation>Failed to get calibration parameters</translation>
+        </message>
+        <message>
+            <source>标定索引错误</source>
+            <translation>Calibration index error</translation>
+        </message>
+        <message>
+            <source>对象定位工具无效</source>
+            <translation>Object locating tool is invalid</translation>
+        </message>
+        <message>
+            <source>目标定位工具无效</source>
+            <translation>Target locating tool is invalid</translation>
+        </message>
+        <message>
+            <source>标定定位工具无效</source>
+            <translation>Calibration locate tool is invalid</translation>
+        </message>
+        <message>
+            <source>定位失败</source>
+            <translation>Locating failed</translation>
+        </message>
+        <message>
+            <source>标定定位失败</source>
+            <translation>Calibration locate failed</translation>
+        </message>
+        <message>
+            <source>相机未在采集</source>
+            <translation>Camera is not grabbing</translation>
+        </message>
+        <message>
+            <source>相机采集超时</source>
+            <translation>Camera grab timed out</translation>
+        </message>
+        <message>
+            <source>相机掉线</source>
+            <translation>Camera offline</translation>
+        </message>
+        <message>
+            <source>相机采集失败</source>
+            <translation>Camera grab failed</translation>
+        </message>
+        <message>
+            <source>相机曝光设置失败</source>
+            <translation>Failed to set camera exposure</translation>
+        </message>
+        <message>
+            <source>获取平台轴位失败（缓存为空）</source>
+            <translation>Failed to get platform axis position (cache empty)</translation>
+        </message>
+        <message>
+            <source>通信发送失败</source>
+            <translation>Communication send failed</translation>
+        </message>
+        <message>
+            <source>通信接收超时</source>
+            <translation>Communication receive timed out</translation>
+        </message>
+        <message>
+            <source>寄存器数据打包失败</source>
+            <translation>Failed to pack register data</translation>
+        </message>
+        <message>
+            <source>寄存器读取数据解析失败</source>
+            <translation>Failed to parse register read data</translation>
+        </message>
+        <message>
+            <source>寄存器写入失败</source>
+            <translation>Register write failed</translation>
+        </message>
+        <message>
+            <source>指令参数错误</source>
+            <translation>Command parameter error</translation>
+        </message>
+        <message>
+            <source>通信指令不存在</source>
+            <translation>Communication command does not exist</translation>
+        </message>
+        <message>
+            <source>标定计算失败</source>
+            <translation>Calibration computation failed</translation>
+        </message>
+        <message>
+            <source>求精需移动轴位置数量错误</source>
+            <translation>Wrong number of axis positions for refinement</translation>
+        </message>
+        <message>
+            <source>获取标定时平台各轴的移动位置失败</source>
+            <translation>Failed to get platform axis move positions for calibration</translation>
+        </message>
+        <message>
+            <source>执行对象标准基准计算失败</source>
+            <translation>Object bench calibration computation failed</translation>
+        </message>
+        <message>
+            <source>标定拷贝位置数据错误</source>
+            <translation>Calibration copy position data error</translation>
+        </message>
+        <message>
+            <source>目标未定位成功</source>
+            <translation>Target not located</translation>
+        </message>
+        <message>
+            <source>对象未定位成功</source>
+            <translation>Object not located</translation>
+        </message>
+        <message>
+            <source>平台移动量超限</source>
+            <translation>Platform movement exceeds the limit</translation>
+        </message>
+        <message>
+            <source>标定结果为空</source>
+            <translation>Calibration result is empty</translation>
+        </message>
+        <message>
+            <source>标定信息无效</source>
+            <translation>Calibration info is invalid</translation>
+        </message>
+        <message>
+            <source>对象图像坐标定位失败</source>
+            <translation>Object image locate failed</translation>
+        </message>
+        <message>
+            <source>目标图像坐标定位失败</source>
+            <translation>Target image locate failed</translation>
+        </message>
+        <message>
+            <source>对象平台坐标计算失败</source>
+            <translation>Object platform coordinate computation failed</translation>
+        </message>
+        <message>
+            <source>对象平台坐标重构点计算失败</source>
+            <translation>Object platform coordinate reconstruction failed</translation>
+        </message>
+        <message>
+            <source>对象补偿计算失败</source>
+            <translation>Object compensation computation failed</translation>
+        </message>
+        <message>
+            <source>目标平台坐标计算失败</source>
+            <translation>Target platform coordinate computation failed</translation>
+        </message>
+        <message>
+            <source>目标平台坐标重构点计算失败</source>
+            <translation>Target platform coordinate reconstruction failed</translation>
+        </message>
+        <message>
+            <source>平台偏差计算失败</source>
+            <translation>Platform offset computation failed</translation>
+        </message>
+        <message>
+            <source>对位精度不是正数</source>
+            <translation>Alignment precision is not positive</translation>
+        </message>
+        <message>
+            <source>设置最多对位次数失败</source>
+            <translation>Failed to set the maximum alignment count</translation>
+        </message>
+        <message>
+            <source>补偿超出上限</source>
+            <translation>Offset exceeds the limit</translation>
+        </message>
+        <message>
+            <source>设置补偿失败</source>
+            <translation>Failed to set offset</translation>
+        </message>
+        <message>
+            <source>限定次数内未达到对位精度</source>
+            <translation>Alignment precision not reached within the allowed count</translation>
+        </message>
+        <message>
+            <source>停止运行，指令中断</source>
+            <translation>Run stopped; command interrupted</translation>
+        </message>
+        <message>
+            <source>功能尚未实现</source>
+            <translation>Feature not implemented yet</translation>
+        </message>
+        <message>
+            <source>位置没有映射工位或对象定位节点</source>
+            <translation>Position has no workstation or object locate node mapped</translation>
+        </message>
+        <message>
+            <source>位置数 %1 与目标对象分离的组合没有对应的对位方式</source>
+            <translation>No alignment mode matches %1 positions with this target/object separation</translation>
+        </message>
+        <message>
+            <source>品种 %1 没有标定数据</source>
+            <translation>Product %1 has no calibration data</translation>
+        </message>
+        <message>
+            <source>标定槽 %1 不存在</source>
+            <translation>Calibration slot %1 does not exist</translation>
+        </message>
+        <message>
+            <source>标定槽 %1 还没有有效的标定结果</source>
+            <translation>Calibration slot %1 has no valid calibration result yet</translation>
+        </message>
+        <message>
+            <source>对象位置 %1 没有定位成功</source>
+            <translation>Object position %1 was not located</translation>
+        </message>
+        <message>
+            <source>目标位置 %1 没有定位成功</source>
+            <translation>Target position %1 was not located</translation>
+        </message>
+        <message>
+            <source>[位置%1]对象图像坐标转平台坐标失败（%2），按 BetterVision 沿用旧值</source>
+            <translation>[Position %1] object image-to-platform conversion failed (%2); keeping the old value as BetterVision does</translation>
+        </message>
+        <message>
+            <source>目标位置 %1：%2</source>
+            <translation>Target position %1: %2</translation>
+        </message>
+        <message>
+            <source>绝对目标基准轴位的下标越界</source>
+            <translation>Absolute target base axis index out of range</translation>
+        </message>
+        <message>
+            <source>输出换算失败（%1）</source>
+            <translation>Output conversion failed (%1)</translation>
+        </message>
+        <message>
+            <source>对位计算[%1]：P=%2 C=%3 O=%4 A=%5%6</source>
+            <translation>Alignment[%1]: P=%2 C=%3 O=%4 A=%5%6</translation>
+        </message>
+        <message>
+            <source>（已补偿）</source>
+            <translation> (compensated)</translation>
+        </message>
+        <message>
+            <source>下发目标轴位 %1 失败：%2</source>
+            <translation>Failed to send target axis %1: %2</translation>
+        </message>
+        <message>
+            <source>PLC 回复走位失败</source>
+            <translation>PLC reported move failure</translation>
+        </message>
+        <message>
+            <source>等待平台到位超时（%1 ms）</source>
+            <translation>Timed out waiting for the platform to arrive (%1 ms)</translation>
+        </message>
+        <message>
+            <source>等待平台到位时停止运行</source>
+            <translation>Stopped while waiting for the platform to arrive</translation>
+        </message>
+        <message>
+            <source>等待平台到位时通信失败：%1</source>
+            <translation>Communication failed while waiting for the platform to arrive: %1</translation>
+        </message>
+        <message>
+            <source>请先保证目标搜索成功</source>
+            <translation>Please make sure the target is located first</translation>
+        </message>
+        <message>
+            <source>请确认对象搜索成功</source>
+            <translation>Please make sure the object is located</translation>
+        </message>
+        <message>
+            <source>平台偏差 %1 超出防撞限位</source>
+            <translation>Platform offset %1 exceeds the collision limits</translation>
+        </message>
+        <message>
+            <source>数据超出整数化范围，编不出 MOVE_POS</source>
+            <translation>Data out of integer range; cannot encode MOVE_POS</translation>
+        </message>
+        <message>
+            <source>对位成功需再移动：一次对位精度未达</source>
+            <translation>Alignment succeeded but needs another move: single-alignment precision not reached</translation>
+        </message>
+        <message>
+            <source>最多对位次数 %1 小于 0</source>
+            <translation>Maximum alignment times %1 is less than 0</translation>
+        </message>
+        <message>
+            <source>迭代决策失败</source>
+            <translation>Iteration decision failed</translation>
+        </message>
+        <message>
+            <source>平台偏差 %1 超出防撞限位，不下发</source>
+            <translation>Platform offset %1 exceeds the collision limits; not sent</translation>
+        </message>
+        <message>
+            <source>数据超出整数化范围，编不出备份区</source>
+            <translation>Data out of integer range; cannot encode the backup area</translation>
+        </message>
+        <message>
+            <source>对位成功，次数 %1</source>
+            <translation>Alignment succeeded, times %1</translation>
+        </message>
+        <message>
+            <source>%1 次内未达到对位精度</source>
+            <translation>Alignment precision not reached within %1 times</translation>
+        </message>
+        <message>
+            <source>闭环对位没有结束</source>
+            <translation>Closed-loop alignment did not finish</translation>
+        </message>
+    </context>
+    <context>
         <name>AlignJson</name>
         <message>
             <source>%1 应为数字</source>
@@ -1029,8 +1624,8 @@
             <translation>%1: root element is %2, expected Config</translation>
         </message>
         <message>
-            <source>CheckModeOnly 键存在，按 BV 一律视为真（C-10）：装载品种时强制检查模式由引擎执行（R-09）</source>
-            <translation>CheckModeOnly key present, treated as true as in BV (C-10): the engine forces check mode when loading a product (R-09)</translation>
+            <source>CheckModeOnly 键存在，按 BV 一律视为真（C-10）：BV 装载品种时强制尺寸复核；P1 引擎不执行尺寸复核（S-IN-04 归 P2），对位装配时点名告警</source>
+            <translation>CheckModeOnly key present, treated as true as in BV (C-10): BV forces the size check when loading a product; the P1 engine does not run size checks (S-IN-04 is P2), alignment assembly warns by name</translation>
         </message>
         <message>
             <source>CheckModeOnly 缺失，按 BV 视为假；注意 BV 首次启动补写 Config.xml 时会写成 1，下次启动即为真</source>
@@ -5679,12 +6274,64 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The station was force-terminated; restart the process</translation>
         </message>
         <message>
+            <source>工位 %1 已停止，请求作废</source>
+            <translation>Station %1 stopped; request discarded</translation>
+        </message>
+        <message>
             <source>节点不存在：%1</source>
             <translation>Node not found: %1</translation>
         </message>
         <message>
             <source>节点 %1 没有参数 %2</source>
             <translation>Node %1 has no parameter %2</translation>
+        </message>
+        <message>
+            <source>工位 %1 这一轮被中止</source>
+            <translation>Station %1: this run was aborted</translation>
+        </message>
+        <message>
+            <source>工位 %1 等帧超时（等了 %2 ms 没有新帧）</source>
+            <translation>Station %1 timed out waiting for a frame (no new frame after %2 ms)</translation>
+        </message>
+        <message>
+            <source>工位 %1 没在运行</source>
+            <translation>Station %1 is not running</translation>
+        </message>
+        <message>
+            <source>工位 %1 是 %2 触发，按请求运行只支持软触发 / IO 触发工位</source>
+            <translation>Station %1 uses %2 trigger; run-on-request only supports software / IO triggered stations</translation>
+        </message>
+        <message>
+            <source>工位 %1 配了多帧采集，不支持按请求运行</source>
+            <translation>Station %1 has multi-frame capture configured; run-on-request is not supported</translation>
+        </message>
+        <message>
+            <source>请求号不能为 0</source>
+            <translation>Request ID must not be 0</translation>
+        </message>
+        <message>
+            <source>回复回调为空</source>
+            <translation>Reply callback is empty</translation>
+        </message>
+        <message>
+            <source>节点 %1 的临时参数不合规格：%2</source>
+            <translation>Transient parameters of node %1 do not match the spec: %2</translation>
+        </message>
+        <message>
+            <source>工位 %1 正在等上一次触发的帧，不能再上膛</source>
+            <translation>Station %1 is still waiting for the frame of the previous trigger; cannot arm again</translation>
+        </message>
+        <message>
+            <source>工位 %1 触发失败（相机拒绝软触发或没在取流）</source>
+            <translation>Station %1 trigger failed (camera rejected the software trigger or is not grabbing)</translation>
+        </message>
+        <message>
+            <source>工位 %1 的请求已取消</source>
+            <translation>Station %1: request cancelled</translation>
+        </message>
+        <message>
+            <source>节点 %1 的临时参数应用失败：%2</source>
+            <translation>Failed to apply transient parameters of node %1: %2</translation>
         </message>
     </context>
     <context>
@@ -6004,6 +6651,228 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>与标准件有差异：%1 处，总面积 %2、最大 %3</source>
             <translation>Differs from the golden sample: %1 regions, total area %2, largest %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::AlignAssembler</name>
+        <message>
+            <source>PLC 通道「%1」没有装配</source>
+            <translation>PLC channel "%1" is not assembled</translation>
+        </message>
+        <message>
+            <source>PLC 通道「%1」一次最多 %2 个字，这一笔要 %3 个</source>
+            <translation>PLC channel "%1" takes at most %2 words per request; this one needs %3</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的 engineOptions 不是对象</source>
+            <translation>engineOptions of alignment workstation %1 is not an object</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的 engineOptions.offsetIndexRule 只能是 bvSizeTCompare 或 acceptAsZeroGroup，现在是「%2」</source>
+            <translation>engineOptions.offsetIndexRule of alignment workstation %1 must be bvSizeTCompare or acceptAsZeroGroup, got "%2"</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的 engineOptions.%2 必须是 true / false</source>
+            <translation>engineOptions.%2 of alignment workstation %1 must be true / false</translation>
+        </message>
+        <message>
+            <source>对位位置端口已作废（上次停机时有对位线程卡死或被强制终止），需重启程序</source>
+            <translation>The alignment position port is disabled (an alignment thread hung or was forcibly terminated at the last stop); restart the program</translation>
+        </message>
+        <message>
+            <source>方案 align 段：%1</source>
+            <translation>Solution align section: %1</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 位置 %2 的工位「%3」不是本机工位，对位只能用本机工位拍照</source>
+            <translation>Station "%3" of alignment workstation %1 position %2 is not a local station; alignment can only take pictures with local stations</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 位置 %2 的工位「%3」是 %4 触发，对位位置工位必须是 Software 触发（由对位引擎独占触发）</source>
+            <translation>Station "%3" of alignment workstation %1 position %2 uses %4 trigger; alignment position stations must use Software trigger (triggered by the alignment engine only)</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 位置 %2 的工位「%3」配了多帧采集，不能用作对位位置</source>
+            <translation>Station "%3" of alignment workstation %1 position %2 has multi-frame capture and cannot be an alignment position</translation>
+        </message>
+        <message>
+            <source>上次 BV 导入中断后的恢复失败：%1</source>
+            <translation>Recovery after the interrupted BV import failed: %1</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的 PLC 通道「%2」没有装配出来</source>
+            <translation>PLC channel "%2" of alignment workstation %1 was not assembled</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的 PLC 通道「%2」一次最多 %3 个字，读一次 BV 指令块要 %4 个字</source>
+            <translation>PLC channel "%2" of alignment workstation %1 takes at most %3 words per request; reading the BV command block needs %4 words</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的运行数据读不进来：%2</source>
+            <translation>Runtime data of alignment workstation %1 cannot be loaded: %2</translation>
+        </message>
+        <message>
+            <source>对位位置工位「%1」的相机 %2 同时喂给非位置工位「%3」：它的触发会与对位引擎抢同一台相机、触发出的帧会被当成定位图——对位位置工位的相机只能给对位位置工位用</source>
+            <translation>Camera %2 of alignment position station "%1" also feeds non-position station "%3": its triggers would compete with the alignment engine for the same camera and its frames would be taken as locating images - cameras of alignment position stations may only feed alignment position stations</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的品种 %2 用 2v2 方式 7/8（辅助点重构，要 aux0 与 aux1），但位置 %3 的定位节点「%4」（%5）不输出「%6」</source>
+            <translation>Alignment workstation %1: product(s) %2 use 2v2 mode 7/8 (auxiliary-point reconstruction, needs aux0 and aux1), but locating node "%4" (%5) at position %3 does not output "%6"</translation>
+        </message>
+        <message>
+            <source>对位工位 %1：品种 %2 的尺寸复核生效%3（最小阈值 %4 mm），P1 引擎不执行尺寸复核（S-IN-04 归 P2）——BetterVision 在实测距离超出阈值时回失败的拍照 / 对位指令，这里照常成功</source>
+            <translation>Alignment workstation %1: size check is active for product(s) %2%3 (smallest threshold %4 mm); the P1 engine does not run size checks (S-IN-04 is P2) - snap / align commands that BetterVision fails when the measured distance exceeds the threshold succeed here</translation>
+        </message>
+        <message>
+            <source>（CheckModeOnly 强制）</source>
+            <translation> (forced by CheckModeOnly)</translation>
+        </message>
+        <message>
+            <source>对位没有按当前装配重建（上一次重装在对位接线之前失败），请修正方案后重新应用</source>
+            <translation>Alignment was not rebuilt for the current assembly (the last rebuild failed before the alignment wiring); fix the solution and apply it again</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的 PLC 通道不在当前装配里</source>
+            <translation>The PLC channel of alignment workstation %1 is not in the current assembly</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 启动失败：%2</source>
+            <translation>Alignment workstation %1 failed to start: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::AssemblerPositionPort</name>
+        <message>
+            <source>位置工位正在重装，暂时不能拍照</source>
+            <translation>Position stations are being reassembled; cannot take pictures now</translation>
+        </message>
+        <message>
+            <source>产线没在运行或位置工位正在重装</source>
+            <translation>The line is not running or position stations are being reassembled</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」不在本机装配里</source>
+            <translation>Position station "%1" is not assembled on this machine</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」没在运行</source>
+            <translation>Position station "%1" is not running</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」是 %2 触发，对位只支持软触发 / IO 触发</source>
+            <translation>Position station "%1" uses %2 trigger; alignment supports only software / IO trigger</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」的相机 %2 正在预览</source>
+            <translation>Camera %2 of position station "%1" is previewing</translation>
+        </message>
+        <message>
+            <source>停止运行，取图中止</source>
+            <translation>Stopped; image acquisition aborted</translation>
+        </message>
+        <message>
+            <source>位置工位正在重装，取图中止</source>
+            <translation>Position stations are being reassembled; image acquisition aborted</translation>
+        </message>
+        <message>
+            <source>产线没在运行或位置工位正在重装，取图中止</source>
+            <translation>The line is not running or position stations are being reassembled; image acquisition aborted</translation>
+        </message>
+        <message>
+            <source>同一次采图里先丢帧的位置没拿到帧，这一位置没有拍</source>
+            <translation>A position that drops a frame first in the same acquisition got no frame; this position was not taken</translation>
+        </message>
+        <message>
+            <source>位置 %1 没有映射位置工位</source>
+            <translation>Position %1 is not mapped to a position station</translation>
+        </message>
+        <message>
+            <source>位置 %1 的工位「%2」不在本机装配里</source>
+            <translation>Station "%2" of position %1 is not assembled on this machine</translation>
+        </message>
+        <message>
+            <source>位置 %1 的工位「%2」里没有定位节点「%3」</source>
+            <translation>Station "%2" of position %1 has no locating node "%3"</translation>
+        </message>
+        <message>
+            <source>位置 %1 的工位「%2」没在运行</source>
+            <translation>Station "%2" of position %1 is not running</translation>
+        </message>
+        <message>
+            <source>位置 %1 的定位节点「%2」：%3</source>
+            <translation>Locating node "%2" of position %1: %3</translation>
+        </message>
+        <message>
+            <source>位置 %1 与同工位的另一个位置要求的临时参数冲突</source>
+            <translation>Position %1 requires temporary parameters that conflict with another position on the same station</translation>
+        </message>
+        <message>
+            <source>相机 %1 正在预览（检测取流已摘下）</source>
+            <translation>Camera %1 is previewing (inspection grabbing is detached)</translation>
+        </message>
+        <message>
+            <source>停止运行或正在重装，没有触发相机 %1</source>
+            <translation>Stopped or reassembling; camera %1 was not triggered</translation>
+        </message>
+        <message>
+            <source>相机 %1 的控制锁 %2 ms 内拿不到（正在重连）</source>
+            <translation>Control lock of camera %1 not acquired within %2 ms (reconnecting)</translation>
+        </message>
+        <message>
+            <source>工位「%1」的图像来源没有出帧</source>
+            <translation>The image source of station "%1" produced no frame</translation>
+        </message>
+        <message>
+            <source>等 %1 ms 仍没有回复</source>
+            <translation>No reply after waiting %1 ms</translation>
+        </message>
+        <message>
+            <source>定位节点「%1」这一轮没有运行（被中止或上游失败）</source>
+            <translation>Locating node "%1" did not run this round (aborted or upstream failed)</translation>
+        </message>
+        <message>
+            <source>定位节点「%1」没有找到 Mark</source>
+            <translation>Locating node "%1" found no mark</translation>
+        </message>
+        <message>
+            <source>位置 %1：%2</source>
+            <translation>Position %1: %2</translation>
+        </message>
+        <message>
+            <source>定位节点「%1」不支持候补模板（没有参数 %2 / %3），这一拍要搜模板 %4..%5</source>
+            <translation>Locating node "%1" does not support candidate templates (no parameter %2 / %3); this shot needs templates %4..%5</translation>
+        </message>
+        <message>
+            <source>定位节点「%1」不支持软件 Gamma（没有参数 %2）</source>
+            <translation>Locating node "%1" does not support software gamma (no parameter %2)</translation>
+        </message>
+        <message>
+            <source>2v2 方式 7/8 的重构要辅助点 aux0..aux%1，节点类型 %2 不输出「%3」</source>
+            <translation>2v2 mode 7/8 reconstruction needs auxiliary points aux0..aux%1; node type %2 does not output "%3"</translation>
+        </message>
+        <message>
+            <source>位置工位正在重装，没有切曝光</source>
+            <translation>Position stations are being reassembled; exposure not switched</translation>
+        </message>
+        <message>
+            <source>产线没在运行或位置工位正在重装，没有切曝光</source>
+            <translation>The line is not running or position stations are being reassembled; exposure not switched</translation>
+        </message>
+        <message>
+            <source>停止运行，没有切增益</source>
+            <translation>Stopped; gain was not switched</translation>
+        </message>
+        <message>
+            <source>相机 %1 的 %2 读回来不是数值</source>
+            <translation>%2 read back from camera %1 is not a number</translation>
+        </message>
+        <message>
+            <source>位置工位正在重装，拿不到图像尺寸</source>
+            <translation>Position stations are being reassembled; image size unavailable</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」还没拍过图，相机也报不出图像尺寸</source>
+            <translation>Position station "%1" has not taken a picture yet and the camera does not report the image size</translation>
         </message>
     </context>
     <context>
@@ -6397,6 +7266,30 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <source>相机 %1 已在预览中（运行画面或设备窗口里开着），先在那边停掉</source>
             <translation>Camera %1 is already previewing (open in the run view or the device window); stop it there first</translation>
         </message>
+        <message>
+            <source>相机 %1 的控制锁 %2 ms 内拿不到（正在重连、起停或预览切换）</source>
+            <translation>Camera %1 control lock not acquired within %2 ms (reconnecting, starting/stopping or switching preview)</translation>
+        </message>
+        <message>
+            <source>相机 %1 的控制锁 %2 ms 内拿不到（正在重连、起停或预览切换），这次不触发</source>
+            <translation>Camera %1 control lock not acquired within %2 ms (reconnecting, starting/stopping or switching preview); trigger skipped</translation>
+        </message>
+        <message>
+            <source>相机 %1 正在预览（检测取流已摘下），先停预览再触发</source>
+            <translation>Camera %1 is previewing (inspection grab detached); stop the preview before triggering</translation>
+        </message>
+        <message>
+            <source>相机 %1 没有消费它的工位，触发出来的帧没人收</source>
+            <translation>Camera %1 has no consuming station; a triggered frame would not be received</translation>
+        </message>
+        <message>
+            <source>相机 %1 的工位是 %2 触发，不接受软触发</source>
+            <translation>Camera %1 stations use %2 trigger; software trigger not accepted</translation>
+        </message>
+        <message>
+            <source>相机 %1 拒绝软触发（没在取流或相机报错）</source>
+            <translation>Camera %1 rejected the software trigger (not grabbing or camera error)</translation>
+        </message>
     </context>
     <context>
         <name>quartz::app::TrialCommAdapter</name>
@@ -6432,12 +7325,24 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Master/slave assembly failed: %1</translation>
         </message>
         <message>
+            <source>对位装配失败：%1</source>
+            <translation>Alignment assembly failed: %1</translation>
+        </message>
+        <message>
+            <source>对位装配失败：工位「%1」既是对位位置工位、又由主从件号源驱动</source>
+            <translation>Alignment assembly failed: station "%1" is an alignment position station and is also driven by the master/slave part source</translation>
+        </message>
+        <message>
             <source>主从链路启动失败：%1</source>
             <translation>Master/slave link failed to start: %1</translation>
         </message>
         <message>
             <source>工位或相机启动失败：%1</source>
             <translation>Stations or cameras failed to start: %1</translation>
+        </message>
+        <message>
+            <source>对位引擎启动失败：%1</source>
+            <translation>Alignment engine failed to start: %1</translation>
         </message>
         <message>
             <source>参数错误：%1</source>

@@ -146,6 +146,11 @@ void SolutionAssembler::resetContainers() {
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
     if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+    // 20261005 ZJH BV 对位 P1-4A：下面 resetContainers 会整批析构工位对象——先让对位引擎中止挂起的请求、放掉 StationRunner*
+    runBeforeTeardownHook();
+    // 20261006 ZJH BV 对位评审 F2：装配代次加一——不论这次成败，上一代的工位、相机、通道对象下面都会被整批析构；
+    // 借用它们的组合根部件（AlignAssembler）据此判断自己是不是按当前这一代装配的，不是就拒绝启动（不碰悬空指针）
+    ++m_nBuildGeneration;
     // 20260927 ZJH ① 结果落库（修订 v2 R9）：先等落盘出口把写图队列清空——工位此时都停着（上面那行保证），不会再来新图；
     // 队列里一帧就钉住旧相机整块池 arena，不等的话下面新池已经分配、旧池还没放，峰值内存谁也没算过
     if (m_pPersist) m_pPersist->beginAssembly(solution.strName);
@@ -809,6 +814,9 @@ void SolutionAssembler::attachSupervisor() {
 }
 
 void SolutionAssembler::stopAll() {
+    // 20261005 ZJH BV 对位 P1-4A：最先调拆工位钩子——对位引擎在相机、工位停下之前中止挂起请求并放掉 StationRunner*，
+    // 不让它在停机途中还往工位上膛、戳相机（停下之后工位对象可能随下一次 build 整批换掉）
+    runBeforeTeardownHook();
     // 20260909 ZJH U1-e A（设计 §3.4）：先停内部节拍器，再停相机与工位。节拍器与相机同属"帧源"，遵循与
     // "先停源再停工位"完全一样的既有顺序（源停了才轮到消费者停，否则帧会继续往一条正在关的队列里灌）。
     // 放在整个函数最顶上、任何锁之外：节拍器不属于相机控制段（不碰 m_cameraCtrlMutex），也就不该被下面
@@ -1282,5 +1290,132 @@ bool SolutionAssembler::endPreview(const QString& strCamera, QString* pErr) {
 bool SolutionAssembler::isPreviewing(const QString& strCamera) {
     QMutexLocker lock(&m_cameraCtrlMutex);
     return m_mapPreview.count(strCamera) > 0;
+}
+}
+
+namespace quartz::app {
+// ======================= 20261005 ZJH BV 对位 P1-4A：对位引擎用的三样 =======================
+
+bool SolutionAssembler::setCameraFeatureTransient(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr, int nLockWaitMs,
+                                                  bool* pbLockBusy) {
+    if (pbLockBusy) *pbLockBusy = false;   // 20261006 ZJH P1-4D：先按「不是锁忙」写，只有下面拿不到锁那一处改成真
+    // 20261005 ZJH 触发键归工位触发配置、结构键要重建相机：与 setCameraFeature 同一口径拒绝
+    if (isTriggerFeature(strKey)) {   // 20261005 ZJH 触发键：拒
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "「%1」是触发参数，归工位的触发配置管（设备窗口「工位」页），这里不直写").arg(strKey);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    if (isStructuralFeature(strKey)) {   // 20261005 ZJH 结构键：拒
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "「%1」是结构参数（改负载大小或成像区域），要保存到方案后重建相机才能生效").arg(strKey);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    // 20261005 ZJH 控制锁带时限：引擎线程不能被一次慢重连无限期卡住；拿不到就失败，由引擎按「切曝光失败只报警不中止」处理（04 §3.5）
+    if (!m_cameraCtrlMutex.tryLock(nLockWaitMs < 0 ? 0 : nLockWaitMs)) {
+        if (pbLockBusy) *pbLockBusy = true;   // 20261006 ZJH P1-4D：锁忙——调用方可以分片再试
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的控制锁 %2 ms 内拿不到（正在重连、起停或预览切换）").arg(strCamera).arg(nLockWaitMs);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261005 ZJH 下面每条返回路径都放锁
+    const auto it = m_mapCameras.find(strCamera);   // 20261005 ZJH 找相机
+    if (it == m_mapCameras.end()) {   // 20261005 ZJH 相机不在（重装过、或方案里没有）
+        if (pErr) *pErr = cameraNotFound(strCamera);   // 20261005 ZJH 与 setCameraFeature 同一句
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    QString strCamErr;   // 20261005 ZJH 相机自己给的失败原因
+    if (!it->second->setFeature(strKey, strValue, &strCamErr)) {   // 20261005 ZJH 相机写失败
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 写 %2=%3 失败：%4").arg(strCamera, strKey, strValue, strCamErr);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    // 20261005 ZJH 与 setCameraFeature 的唯一区别：不 rememberFeature、不写 m_mapRuntime 的副本——这是「只对这一拍」的值
+    return true;
+}
+
+bool SolutionAssembler::triggerCamera(const QString& strCamera, int nLockWaitMs, QString* pErr, bool* pbLockBusy) {
+    if (pbLockBusy) *pbLockBusy = false;   // 20261006 ZJH P1-4D：先按「不是锁忙」写，只有下面拿不到锁那一处改成真
+    // 20261005 ZJH 控制锁带时限：与 restartCamera / stopAll / beginPreview 串行，又不被慢重连无限期卡住
+    if (!m_cameraCtrlMutex.tryLock(nLockWaitMs < 0 ? 0 : nLockWaitMs)) {
+        if (pbLockBusy) *pbLockBusy = true;   // 20261006 ZJH P1-4D：锁忙——调用方可以分片再试
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的控制锁 %2 ms 内拿不到（正在重连、起停或预览切换），这次不触发").arg(strCamera).arg(nLockWaitMs);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261005 ZJH 下面每条返回路径都放锁
+    const auto it = m_mapCameras.find(strCamera);   // 20261005 ZJH 找相机
+    if (it == m_mapCameras.end()) {   // 20261005 ZJH 相机不在（重装过、或方案里没有）
+        if (pErr) *pErr = cameraNotFound(strCamera);   // 20261005 ZJH 与 setCameraFeature 同一句
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    if (m_mapPreview.count(strCamera) > 0) {   // 20261005 ZJH 这台相机正在预览
+        // 20261005 ZJH 预览把检测取流摘下、触发关掉了：戳了也没有工位收得到，请求只会白白超时，不如当场说清楚
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 正在预览（检测取流已摘下），先停预览再触发").arg(strCamera);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    // 20261005 ZJH 消费工位的触发模式：共用一台相机的工位模式一致（build 已拒不一致的），看第一个。表结构只在 build 时变，
+    // 调用方（组合根的位置端口）用拆工位钩子保证 build 期间不调这里
+    const auto itFanout = m_mapFanout.find(strCamera);   // 20261005 ZJH 这台相机的消费工位
+    if (itFanout == m_mapFanout.end() || itFanout->second.empty()) {   // 20261005 ZJH 没有消费工位
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 没有消费它的工位，触发出来的帧没人收").arg(strCamera);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    const TriggerMode mode = itFanout->second.front().pRunner->def().trigger;   // 20261005 ZJH 这台相机的触发模式（工位定）
+    if (!waitsForTrigger(mode)) {   // 20261005 ZJH 不是软触发 / IO 触发的相机
+        // 20261005 ZJH 连续 / 硬触发相机上发软触发：连续模式会多出一帧打乱节拍，硬触发相机根本不认（TriggerSource 不是 Software）
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是 %2 触发，不接受软触发").arg(strCamera, QLatin1String(triggerModeName(mode)));   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    if (!it->second->softTrigger()) {   // 20261005 ZJH 戳一次（控制锁内）
+        // 20261005 ZJH 相机没在取流（产线停着 / 重连中途失败）或 SDK 拒绝
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 拒绝软触发（没在取流或相机报错）").arg(strCamera);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    return true;   // 20261005 ZJH 已发出：帧经扇出进每个消费工位的队列
+}
+
+// 20261006 ZJH P1-4D：带时限的控制锁内读参。与 cameraFeature 只差「锁拿不到就返回」——位置端口在对位引擎线程上记曝光 / 增益基准，
+// 断线重连持锁可达数秒，死等会让急停等不过来（S-RT-02）
+bool SolutionAssembler::cameraFeatureTimed(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr, int nLockWaitMs,
+                                           bool* pbLockBusy) {
+    if (pbLockBusy) *pbLockBusy = false;   // 20261006 ZJH 先按「不是锁忙」写
+    // 20261006 ZJH 控制锁带时限：拿不到就如实说「锁忙」，由调用方分片再试
+    if (!m_cameraCtrlMutex.tryLock(nLockWaitMs < 0 ? 0 : nLockWaitMs)) {
+        if (pbLockBusy) *pbLockBusy = true;   // 20261006 ZJH 锁忙
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的控制锁 %2 ms 内拿不到（正在重连、起停或预览切换）").arg(strCamera).arg(nLockWaitMs);   // 20261005 ZJH 原因
+        return false;   // 20261006 ZJH 没读到
+    }
+    auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261006 ZJH 下面每条返回路径都放锁
+    const auto it = m_mapCameras.find(strCamera);   // 20261006 ZJH 找相机
+    // 20261006 ZJH 相机不在（重装过、或方案里没有）
+    if (it == m_mapCameras.end()) {   // 20261005 ZJH 相机不在（重装过、或方案里没有）
+        if (pErr) *pErr = cameraNotFound(strCamera);   // 20261006 ZJH 与 cameraFeature 同一句
+        return false;                                  // 20261006 ZJH 没读到
+    }
+    return it->second->getFeature(strKey, pOut, pErr);   // 20261006 ZJH 相机自己读（失败原因由相机写）
+}
+
+// 20261006 ZJH P1-4D：带时限地问「这台相机在不在预览」。预览表只在控制锁里改，所以读也要锁；拿不到就返回假、答案不动
+bool SolutionAssembler::isPreviewingTimed(const QString& strCamera, int nLockWaitMs, bool* pbPreviewing) {
+    // 20261006 ZJH 控制锁带时限
+    if (!m_cameraCtrlMutex.tryLock(nLockWaitMs < 0 ? 0 : nLockWaitMs)) {
+        return false;   // 20261006 ZJH 锁忙：调用方自己决定当作什么
+    }
+    auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261006 ZJH 放锁
+    // 20261006 ZJH 调用方给了出参才写
+    if (pbPreviewing) {
+        *pbPreviewing = m_mapPreview.count(strCamera) > 0;   // 20261006 ZJH 预览表里有它 = 在预览
+    }
+    return true;   // 20261006 ZJH 问到了
+}
+
+void SolutionAssembler::runBeforeTeardownHook() {
+    if (!m_fnBeforeTeardown) return;   // 20261005 ZJH 没挂（宿主 DLL、无对位的方案）：什么都不做
+    if (m_bInTeardownHook) {   // 20261005 ZJH 重入闸
+        // 20261005 ZJH 钩子里又调了 stopAll / build：再调一次钩子就是无限递归。跳过并记错误——这是组合根的接线错
+        QZ_LOGE("Assembler", QStringLiteral("拆工位钩子里重入了 stopAll / build，已跳过这次钩子调用"));   // 20261005 ZJH 记错误
+        return;   // 20261005 ZJH 跳过
+    }
+    m_bInTeardownHook = true;   // 20261005 ZJH 进钩子
+    // 20261005 ZJH 钩子是组合根的代码：兜住异常，拆工位照常往下走（不拆比拆了更危险——引擎拿着的旧指针会在下一次 build 后悬空）
+    try { m_fnBeforeTeardown(); }   // 20261005 ZJH 调钩子
+    catch (const std::exception& e) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常：%1").arg(QString::fromUtf8(e.what()))); }   // 20261005 ZJH 兜住、记错误
+    catch (...) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常")); }   // 20261005 ZJH 兜住、记错误
+    m_bInTeardownHook = false;  // 20261005 ZJH 出钩子
 }
 }

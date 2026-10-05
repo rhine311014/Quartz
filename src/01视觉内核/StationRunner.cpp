@@ -9,6 +9,7 @@
 #include "Overlay.h"
 #include "ResultTable.h"
 #include <QDateTime>   // 20260927 ZJH ① 结果落库：RunRecord::nWallMs
+#include <QSet>        // 20261005 ZJH BV 对位 P1-4A：回传节点集合
 #include <QThread>
 #include <QTimer>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
@@ -93,6 +94,27 @@ bool StationRunner::start(QString* pErr) {
     m_pFlow = std::move(pFlow);
     m_bStop.store(false);
     m_bWaitingFrame.store(false);
+    std::optional<PendingRun> optStale;   // 20261006 ZJH 评审 F3：上一次运行期残留的上膛请求（理论上没有；有就回 Aborted，不静默丢）
+    {
+        // 20261005 ZJH BV 对位 P1-4A：本轮中止标志随停止标志一起放回来；上膛表理论上已被 stop() 清空（回过 Aborted），
+        // 这里再清一次只是兜底——上一次是强杀收场的话走不到这里（中毒闸在函数开头已拒）
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁：与 requestRun / abortRequest 的上膛、撤销互斥
+        m_bRunAbort.store(false);   // 20261005 ZJH 新一轮运行：没有任何取消
+        // 20261006 ZJH 评审 F3：残留的请求（requestRun 与 stop 交错时才可能出现）取出来回 Aborted——「返回真 ⇒ 恰好一次回复」不能在这里被静默打破
+        if (m_optArmed) {
+            optStale = std::move(m_optArmed);   // 20261006 ZJH 取走
+            m_optArmed.reset();                 // 20261006 ZJH 上膛表清空
+        }
+        m_nRunningReqId = 0;        // 20261005 ZJH 没有正在跑的请求
+    }
+    // 20261006 ZJH 评审 F3：锁外回复（回调不可控），并记错误：这说明有调用方在 stop 期间上了膛
+    if (optStale) {
+        QZ_LOGE("StationRunner", QStringLiteral("%1 启动时发现上一次运行期残留的请求 %2，回 Aborted").arg(m_def.strName).arg(optStale->req.nReqId));   // 20261006 ZJH 记错误：有调用方在 stop 期间上了膛
+        RunRecord rec;                                  // 20261006 ZJH 没有帧、没跑流程：只带工位名
+        rec.strStation = m_def.strName;                 // 20261006 ZJH 工位名
+        rec.source = triggerSourceOf(m_def.trigger);    // 20261006 ZJH 触发源标签
+        deliverReply(*optStale, RunOutcome::Aborted, QCoreApplication::translate("StationRunner", "工位 %1 已停止，请求作废").arg(m_def.strName), rec, nullptr);   // 20261006 ZJH 回 Aborted
+    }
     // 20260903 ZJH 终审 M7：restart() 只把停止标志放回来，队列里停机前残留的在途帧仍在。这是有意保留的——
     // 换型/改配置重启工位时，停机瞬间已经采到的帧继续跑完比丢掉更符合现场直觉，超龄的由队列的 maxAgeMs
     // （默认 500 ms）自动清掉兜底。S1 若需要「重启即清空」的语义，再给 FrameQueue 加 clear() 并在这里调
@@ -119,6 +141,13 @@ foundation::StopResult StationRunner::stop(int nTimeoutMs) {
     QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：与 start() 共享同一把生命周期锁；绝不能在工作线程（发布回调内）调用本函数，否则工作线程会等自己 join 自己
     if (!m_bRunning.exchange(false)) return foundation::StopResult::NotRunning;
     m_bStop.store(true);                      // 20260903 ZJH 引擎在节点间看它，长算子在 stopRequested 里看它
+    {
+        // 20261005 ZJH BV 对位 P1-4A：rc.pStop 现在指向本轮中止标志，停机必须也置它，否则正在跑的那一轮看不见停机。
+        // 在请求锁里写：工作线程每轮开跑前也在这把锁里按 m_bStop 复位它，锁保证「先复位后置位」或「先置位后复位成真」，
+        // 不会出现工作线程读到旧的 m_bStop=false、在这里置真之后又把它复位成假的交错
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁（与工作线程的复位互斥）
+        m_bRunAbort.store(true);   // 20261005 ZJH 本轮中止：正在跑的那一轮协作退出
+    }
     m_pQueue->stop();                         // 唤醒卡在 pop 里的工作线程
     std::unique_ptr<foundation::WorkerHost> pHost;
     { QMutexLocker locker(&m_mutex); pHost = std::move(m_pHost); }
@@ -129,6 +158,24 @@ foundation::StopResult StationRunner::stop(int nTimeoutMs) {
         // 不取锁的零值分支，把「永久死锁」换成「一条能查的错误」。恢复只有一条路：重启进程
         m_bPoisoned.store(true);
         QZ_LOGF("StationRunner", QStringLiteral("%1 worker terminated，工位已中毒，需重启进程").arg(m_def.strName));
+    }
+    // 20261005 ZJH BV 对位 P1-4A：还在等帧的请求回 Aborted——原来等帧期间被停什么都不发，调用方只能干等到自己的超时（S-RT-02：
+    // 停止必须打断全部等待并返回失败）。工作线程此时已经退出（或被强杀），回复只能在这条（调用 stop 的）线程上调。
+    // 强杀收场时被杀线程可能正持着请求锁：只试一次、拿不到就放弃（那个请求由调用方自己的超时兜底），绝不在这里挂死
+    std::optional<PendingRun> optAborted;   // 20261005 ZJH 从上膛表里取走、要回 Aborted 的请求
+    bool bLocked = true;                    // 20261005 ZJH 拿没拿到请求锁
+    if (result == foundation::StopResult::Terminated) bLocked = m_reqMutex.tryLock();   // 20261005 ZJH 强杀收场：只试一次
+    else m_reqMutex.lock();                                                              // 20261005 ZJH 正常收场：工作线程已退出，锁一定拿得到
+    if (bLocked) {   // 20261005 ZJH 拿到锁才收上膛表
+        if (m_optArmed) { optAborted = std::move(m_optArmed); m_optArmed.reset(); }   // 20261005 ZJH 取走上膛的请求
+        m_bWaitingFrame.store(false);   // 20261005 ZJH 等帧位一并放掉（下次 start 也会复位，这里放掉让中毒前的状态也干净）
+        m_reqMutex.unlock();   // 20261005 ZJH 放锁（回复在锁外调）
+    }
+    if (optAborted) {   // 20261005 ZJH 锁外回 Aborted（回调不可控）
+        RunRecord rec;   // 20261005 ZJH 没有帧、没跑流程：只带工位名，调用方按 outcome 判
+        rec.strStation = m_def.strName;                 // 20261005 ZJH 工位名
+        rec.source = triggerSourceOf(m_def.trigger);    // 20261005 ZJH 触发源标签
+        deliverReply(*optAborted, RunOutcome::Aborted, QCoreApplication::translate("StationRunner", "工位 %1 已停止，请求作废").arg(m_def.strName), rec, nullptr);   // 20261005 ZJH 回 Aborted
     }
     QZ_LOGI("StationRunner", QStringLiteral("%1 stopped").arg(m_def.strName));
     return result;
@@ -201,6 +248,7 @@ StationStats StationRunner::stats() const {
     out.nP95Us = m_latency.quantile(0.95);
     out.nP99Us = m_latency.quantile(0.99);
     out.nMaxUs = m_latency.max();
+    out.nStaleDropped = m_nStaleDropped.load();   // 20261005 ZJH BV 对位 P1-4A：陈帧丢弃数（原子量，不归 m_mutex 管）
     return out;
 }
 
@@ -220,22 +268,105 @@ void StationRunner::loopOnce() {
     if (bSoftware && !m_def.vecCaptureSteps.isEmpty()) { runCaptureSequence(); return; }   // 20260929 ZJH M9 C6c：多帧采集工位触发后按步拍一组
     abi::FramePtr pFrame;
     if (m_pQueue->pop(pFrame, 50)) {
-        m_bWaitingFrame.store(false);
+        // 20261005 ZJH BV 对位 P1-4A：弹出来的帧先「认领」——等待被取消了、或者是早于上膛时刻的陈帧，就丢掉这一帧接着等；
+        // 认领成功时上膛的请求变成「正在跑」，本轮中止标志在请求锁里复位。原来这里直接清等帧位就跑
+        if (!claimFrame(pFrame, bSoftware)) return;   // 20261005 ZJH 认领不了（陈帧 / 等待已撤销）：丢掉这一帧
         runOne(pFrame);
+        finishRunningRequest();   // 20261005 ZJH 放掉「正在跑」的请求（回复已在 runOne 里发过）
         return;
     }
-    if (bSoftware && foundation::nowUs() > m_nWaitDeadlineUs.load()) {
-        m_bWaitingFrame.store(false);
-        publishTimeout();
+    if (!bSoftware) return;   // 20261005 ZJH 连续 / 硬触发工位没有等帧截止可言
+    // 20261005 ZJH BV 对位 P1-4A：截止判定挪进请求锁——请求有自己的截止时刻；abortRequest 可能刚撤掉了等待（那就不该再记超时）
+    bool bExpired = false;   // 20261005 ZJH 这一轮是否判超时
+    {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁（与上膛、撤销互斥）
+        if (!m_bWaitingFrame.load()) return;   // 20261005 ZJH 等待已被撤销（abortRequest / 触发失败回滚）：不记超时
+        // 20261005 ZJH 请求在等：用请求自己的截止；否则是普通软触发：用 softTrigger 写的截止（原逻辑）
+        const qint64 nDeadlineUs = m_optArmed ? m_optArmed->nDeadlineUs : m_nWaitDeadlineUs.load();   // 20261005 ZJH 这一次等帧的截止
+        if (foundation::nowUs() > nDeadlineUs) {   // 20261005 ZJH 过了截止：判超时
+            bExpired = true;   // 20261005 ZJH 记下（锁外发布）
+            if (m_optArmed) {   // 20261005 ZJH 请求超时：挪成「正在处理」，publishTimeout 据此回 Timeout
+                m_nRunningReqId = m_optArmed->req.nReqId;   // 20261005 ZJH 当前这一轮归它
+                m_optRunning = std::move(m_optArmed);       // 20261005 ZJH 挪成「正在处理」
+                m_optArmed.reset();                         // 20261005 ZJH 上膛表清空
+            }
+            m_bWaitingFrame.store(false);   // 20261005 ZJH 等帧位放掉
+        }
+    }
+    if (bExpired) {   // 20261005 ZJH 判了超时：发布无帧记录（请求先回 Timeout）
+        publishTimeout();         // 20261005 ZJH 回 Timeout + 发布
+        finishRunningRequest();   // 20261005 ZJH 放掉「正在处理」的请求
     }
 }
 
+// 20261005 ZJH BV 对位 P1-4A：工作线程认领刚弹出的一帧。全程在请求锁里做，与 requestRun / abortRequest 的上膛、撤销互斥：
+// requestRun 在锁里「抢等帧位 → 清队列 → 记上膛时刻 → 存请求」，所以这里要么看见完整的请求，要么根本没看见它的等帧位
+bool StationRunner::claimFrame(const abi::FramePtr& pFrame, bool bSoftware) {
+    QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁
+    if (bSoftware) {   // 20261005 ZJH 软触发类工位才有等帧位与上膛请求
+        // 20261005 ZJH 软触发类工位：等帧位在弹帧之前还是真的（loopOnce 开头看过），现在假了 = 等待被 abortRequest 撤销或触发失败回滚，
+        // 这一帧不属于任何人。原来会把它当成一次正常触发跑掉并发布
+        if (!m_bWaitingFrame.load()) return false;   // 20261005 ZJH 没人等：这一帧丢掉
+        if (m_optArmed) {   // 20261005 ZJH 有上膛的请求：判陈帧、认领
+            // 20261005 ZJH 陈帧：帧的时刻早于上膛时刻——上膛前就已到达主机、还在采集流水线里的帧（共用相机给闲着的工位扇来的旧帧等）。
+            // 20261006 ZJH 评审 F4：真相机的 nTsUs 是回调到达主机的时刻、不是曝光时刻，所以「上一轮超时后、本次上膛之后才到的迟到帧」判不出来、
+            // 照样被收下——与 BV「置开始标志后到达的第一帧」一致（S-RT-03），D-028 已按此更正。nTsUs 为 0 = 来源没盖时刻，判不了新旧，
+            // 按新帧收（宁可收下也不要让请求饿死）
+            if (pFrame->nTsUs > 0 && pFrame->nTsUs < m_optArmed->nArmTsUs) {   // 20261005 ZJH 早于上膛：陈帧
+                m_nStaleDropped.fetch_add(1);   // 20261005 ZJH 原子计数：不在请求锁里再取 m_mutex（两把锁从不嵌套），stats() 读时并进快照
+                return false;   // 20261005 ZJH 丢掉、接着等
+            }
+            m_nRunningReqId = m_optArmed->req.nReqId;   // 20261005 ZJH 这一帧归这个请求
+            m_optRunning = std::move(m_optArmed);       // 20261005 ZJH 挪成「正在跑」（只有工作线程碰）
+            m_optArmed.reset();                         // 20261005 ZJH 上膛表清空
+        }
+        m_bWaitingFrame.store(false);   // 20261005 ZJH 等帧位放掉：之后的 softTrigger / requestRun 可以上膛下一次
+    }
+    m_bRunAbort.store(m_bStop.load());   // 20261005 ZJH 本轮中止标志复位成「工位是否在停」（abortRequest 置位只对认领之后的这一轮有效）
+    return true;   // 20261005 ZJH 认领成功：这一帧跑
+}
+
+// 20261005 ZJH 工作线程：请求锁里复位本轮中止标志（多帧采集那条路径不经 claimFrame，开跑前单独复位）
+void StationRunner::resetRunAbort() {
+    QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁（与 abortRequest / stop 的置位互斥）
+    m_bRunAbort.store(m_bStop.load());   // 20261005 ZJH 复位成「工位是否在停」
+}
+
+// 20261005 ZJH 工作线程：一轮收尾。「正在跑」的请求号清零要在锁里（abortRequest 读它），请求本体只有工作线程碰、锁外放
+void StationRunner::finishRunningRequest() {
+    {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁
+        m_nRunningReqId = 0;   // 20261005 ZJH 之后再来的 abortRequest 认不出它：什么都不做
+    }
+    m_optRunning.reset();   // 20261005 ZJH 请求本体只有工作线程碰：锁外放
+}
+
 void StationRunner::runOne(const abi::FramePtr& pFrame) {
+    // 20261005 ZJH BV 对位 P1-4A：这一轮属于某个请求时（claimFrame 挪进来的），先把它的临时参数应用上——在工位线程上、
+    // 紧挨着跑流程，所以与触发「原子」：不会出现 setParam 式的「参数还没生效帧先到了」。应用不上就这一轮不跑、回 Rejected
+    PendingRun* pReq = m_optRunning ? &*m_optRunning : nullptr;   // 20261005 ZJH 这一轮所属的请求（没有 = 普通一轮）
+    QStringList lstOverridden;                                    // 20261005 ZJH 已应用临时参数的节点（跑完按镜像恢复）
+    if (pReq && !pReq->req.vecOverrides.isEmpty()) {   // 20261005 ZJH 请求带了临时参数：先应用
+        QString strOvErr;   // 20261005 ZJH 应用失败的原因
+        if (!applyOverrides(pReq->req.vecOverrides, &lstOverridden, &strOvErr)) {   // 20261005 ZJH 应用不上：这一轮不跑
+            restoreOverrides(lstOverridden);   // 20261005 ZJH 已经改进去的几个节点先改回来，不留半套
+            QZ_LOGW("StationRunner", QStringLiteral("%1 请求 %2 的临时参数应用失败，这一轮不跑：%3").arg(m_def.strName).arg(pReq->req.nReqId).arg(strOvErr));   // 20261005 ZJH 记一笔（原因同时随回复给调用方）
+            RunRecord recRejected;   // 20261005 ZJH 没跑流程：只带工位名与帧的身份，不发布
+            recRejected.strStation = m_def.strName;     // 20261005 ZJH 工位名
+            recRejected.nFrameId = pFrame->nFrameId;    // 20261005 ZJH 帧号
+            recRejected.nFrameTsUs = pFrame->nTsUs;     // 20261005 ZJH 帧时刻
+            recRejected.source = pFrame->source;        // 20261005 ZJH 触发源
+            deliverReply(*pReq, RunOutcome::Rejected, strOvErr, recRejected, nullptr);   // 20261005 ZJH 回 Rejected
+            return;   // 20261005 ZJH 回复已发：这一帧作废
+        }
+    }
     abi::ResultTable table;
     abi::RunContext rc;
     rc.frame = pFrame;
     rc.pTable = &table;
-    rc.pStop = &m_bStop;
+    // 20261005 ZJH BV 对位 P1-4A：指向本轮中止标志而不是整个工位的停止标志——abortRequest 只取消这一轮；
+    // stop() 两个都置，停机照样能让算子协作退出。RunContext 布局不变（还是一个 atomic_bool*），abi 不升版
+    rc.pStop = &m_bRunAbort;   // 20261005 ZJH 本轮中止标志
     // 20260913 ZJH M5：把本工位的标定交给算子（像素转物理等按它换算物理单位）。
     // 没有标定时是 nullptr，算子那边报 ConfigError——**不给一个「1 mm/px 的假标定」**：
     // 那会让读数量纲看着对、数值全错，且没有任何信息指向病因
@@ -257,11 +388,16 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // 比主机「我以为这是第几件」更接近真相（主机的计数会因为丢帧而错位）。
     // 帧上没有号（软触发路径上没人打）才用本次触发挂的那个；取走即清，只用一次
     const quint64 nPending = m_nPendingPartNo.exchange(0);
-    rec.nPartNo = pFrame->nPartNo != 0 ? pFrame->nPartNo : nPending;
+    // 20261005 ZJH BV 对位 P1-4A：请求那一轮用请求自己带的件号——一次撞上来、抢位失败的 softTrigger 会在失败前改写
+    // m_nPendingPartNo（softTrigger 的既有写法），不能让它的号挂到请求的结果上。上面照样 exchange 一次，把那个号清掉
+    const quint64 nTriggerPartNo = pReq ? pReq->req.nPartNo : nPending;   // 20261005 ZJH 这一轮挂的件号
+    rec.nPartNo = pFrame->nPartNo != 0 ? pFrame->nPartNo : nTriggerPartNo;   // 20261005 ZJH 帧上有号以帧为准
     rec.nFrameTsUs = pFrame->nTsUs;
     rec.source = pFrame->source;
     rec.bHasFrame = true;
     rec.report = FlowEngine::run(*m_pFlow, rc);
+    // 20261005 ZJH BV 对位 P1-4A：临时参数只这一轮——跑完立刻用镜像值恢复（结果表里的输出已经落定，恢复不影响它）
+    if (!lstOverridden.isEmpty()) restoreOverrides(lstOverridden);   // 20261005 ZJH 按镜像恢复
     // 20260903 ZJH S1 显示包（设计 §5.2）：按拓扑序（report.nodes 的顺序）收各节点的 ok/items/overlay，节点状态与耗时来自报告；
     // 节点没写 ok（S0 的算子）就按「状态 Ok 即通过」。不碰 HALCON、不抛
     // 20260908 ZJH U1-d：打包本体与三道闸门（终审 I1）已抽到 buildDisplayPack（DisplayPack.cpp），编辑器/节点设置窗口的
@@ -306,6 +442,14 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     if (m_timeoutThrottle.noteOk(QStringLiteral("timeout:") + m_def.strName, &nRecoverSuppressed)) {
         QZ_LOGI("Station", QStringLiteral("工位 %1 软触发超时已恢复（期间抑制 %2 条）").arg(m_def.strName).arg(nRecoverSuppressed));
     }
+    // 20261005 ZJH BV 对位 P1-4A：**先回复、再发布**。结果表只活在本函数栈上，回复要趁它还在把指定节点的标量与基准拷出去；
+    // 先回复让对位引擎不必排在落盘、界面桥、IO 脉冲后面等。被中止的一轮（abortRequest / stop）回 Aborted，记录照常发布
+    if (pReq) {   // 20261005 ZJH 这一轮属于某个请求：回复
+        const bool bAborted = rec.report.bAborted;   // 20261005 ZJH 引擎看见本轮中止标志后协作收尾
+        deliverReply(*pReq, bAborted ? RunOutcome::Aborted : RunOutcome::Done,
+                     bAborted ? QCoreApplication::translate("StationRunner", "工位 %1 这一轮被中止").arg(m_def.strName) : QString(),
+                     rec, &table);   // 20261005 ZJH 跑完回 Done、被中止回 Aborted（带回传节点的标量与基准）
+    }
     publish(rec);
 }
 
@@ -316,6 +460,7 @@ void StationRunner::publishTimeout() {
     // 20260913 ZJH HC6-T5：超时记录**也要带件号**。「第 42 件那一站没拍到图」正是主机最需要
     // 知道的一条，不带号的话它变成一条没人认领的 NG，汇总时那一件反而显示为「工位缺席」
     rec.nPartNo = m_nPendingPartNo.exchange(0);
+    if (m_optRunning) rec.nPartNo = m_optRunning->req.nPartNo;   // 20261005 ZJH BV 对位 P1-4A：请求超时带请求自己的件号（理由同 runOne）
     rec.bHasFrame = false;
     rec.nDoneTsUs = foundation::nowUs();
     rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20260927 ZJH ① 结果落库：超时记录同样要标日期（库里按天查、按天修剪）
@@ -340,6 +485,13 @@ void StationRunner::publishTimeout() {
     if (m_timeoutThrottle.shouldLog(QStringLiteral("timeout:") + m_def.strName, 1, rec.nDoneTsUs, &nSuppressed)) {
         QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
                     .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
+    }
+    // 20261005 ZJH BV 对位 P1-4A：请求的等帧超时——先回 Timeout、再照常发布这条无帧记录（运行画面 / 统计 / NG 脉冲照旧）
+    if (m_optRunning) {   // 20261005 ZJH 这次超时属于某个请求
+        const qint64 nWaitedMs = (rec.nDoneTsUs - m_optRunning->nArmTsUs) / 1000;   // 20261005 ZJH 实际等了多久（日志与界面报文用）
+        deliverReply(*m_optRunning, RunOutcome::Timeout,
+                     QCoreApplication::translate("StationRunner", "工位 %1 等帧超时（等了 %2 ms 没有新帧）").arg(m_def.strName).arg(nWaitedMs),
+                     rec, nullptr);   // 20261005 ZJH 回 Timeout（无帧、无结果表）
     }
     publish(rec);
 }
@@ -403,7 +555,221 @@ void StationRunner::runCaptureSequence() {
         publishTimeout();
         return;
     }
+    resetRunAbort();   // 20261005 ZJH BV 对位 P1-4A：这条路径不经 claimFrame，开跑前单独复位本轮中止标志（rc.pStop 指向它）
     runOne(pGroup);
+}
+
+}
+
+namespace quartz::vision {
+
+// ======================= 20261005 ZJH BV 对位 P1-4A：按请求跑一轮 =======================
+
+bool StationRunner::requestRun(const RunRequest& req, RunReplyFn fnReply, QString* pErr) {
+    // 20261005 ZJH 闸门一：与 softTrigger 同款——中毒（下面要取锁，可能永远拿不到）、没在跑、不是等外部触发的工位
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程"); return false; }   // 20261005 ZJH 中毒：拒
+    if (!m_bRunning.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位 %1 没在运行").arg(m_def.strName); return false; }   // 20261005 ZJH 没在跑：拒（锁里还会再核一次，见下）
+    // 20261005 ZJH 连续 / 硬触发工位的帧不由本次请求触发出来，「请求之后的第一帧」无从谈起（QZ-24：对位工位一律配软触发）
+    if (!waitsForTrigger(m_def.trigger)) {
+        if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位 %1 是 %2 触发，按请求运行只支持软触发 / IO 触发工位").arg(m_def.strName, QLatin1String(triggerModeName(m_def.trigger)));   // 20261005 ZJH 点名触发模式
+        return false;   // 20261005 ZJH 拒
+    }
+    // 20261005 ZJH 多帧采集一次触发拍一组、按步改相机参数，P1 的位置工位用不到，不叠这一层复杂度
+    if (!m_def.vecCaptureSteps.isEmpty()) {
+        if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位 %1 配了多帧采集，不支持按请求运行").arg(m_def.strName);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 拒
+    }
+    if (req.nReqId == 0) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "请求号不能为 0"); return false; }   // 20261005 ZJH 0 留作「当前一轮不属于任何请求」
+    if (!fnReply) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "回复回调为空"); return false; }   // 20261005 ZJH 没有回调就没有「恰好一次回复」可言
+    // 20261005 ZJH 闸门二：临时参数在调用线程同步预检（节点在、键是该类型声明过的、合并镜像值后过得了规格），错误当场说清楚，
+    // 不留到工位线程上才发现。规格表从注册表取（注册表自带锁），锁外取
+    QHash<QString, QVector<abi::ParamSpec>> mapSpecs;   // 20261005 ZJH 节点名 → 它的参数规格
+    // 20261005 ZJH 逐条临时参数核节点与键
+    for (const RunOverride& ov : req.vecOverrides) {
+        const FlowNode* pNode = m_def.flow.node(ov.strNode);   // 20261005 ZJH m_def 是构造后只读的副本，不需要锁
+        if (!pNode) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点不存在：%1").arg(ov.strNode); return false; }   // 20261005 ZJH 节点不在：拒
+        if (!mapSpecs.contains(ov.strNode)) mapSpecs.insert(ov.strNode, m_registry.paramSpecs(pNode->strType));   // 20261005 ZJH 每个节点只查一次
+        const QVector<abi::ParamSpec> vecSpecs = mapSpecs.value(ov.strNode);   // 20261005 ZJH 这个节点类型的规格
+        bool bKnownKey = false;   // 20261005 ZJH 这个键是不是该类型声明过的
+        for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == ov.strKey) { bKnownKey = true; break; }   // 20261005 ZJH 在规格表里找键
+        if (!bKnownKey) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 没有参数 %2").arg(ov.strNode, ov.strKey); return false; }   // 20261005 ZJH 键不在：拒
+    }
+    TriggerFn fn;   // 20261005 ZJH 本工位的触发函数（锁内拷一份，锁外调）
+    {
+        QMutexLocker locker(&m_mutex);   // 20261005 ZJH 镜像与触发函数都归 m_mutex
+        QHash<QString, abi::ParamSet> mapSets;   // 20261005 ZJH 节点名 → 镜像值 + 覆盖键
+        // 20261005 ZJH 按节点合并：镜像值打底、覆盖键盖上
+        for (const RunOverride& ov : req.vecOverrides) {
+            if (!mapSets.contains(ov.strNode)) mapSets.insert(ov.strNode, m_mapParamMirror.value(ov.strNode, m_def.flow.node(ov.strNode)->params));   // 20261005 ZJH 第一次见这个节点：取镜像
+            mapSets[ov.strNode].set(ov.strKey, ov.value);   // 20261005 ZJH 盖上这一条
+        }
+        // 20261005 ZJH ParamSet::validate 是纯计算，锁内跑无死锁风险（同 setParam）
+        for (auto it = mapSets.begin(); it != mapSets.end(); ++it) {
+            QString strValErr;   // 20261005 ZJH 校验失败原因
+            // 20261005 ZJH 过不了规格：拒
+            if (!abi::ParamSet::validate(mapSpecs.value(it.key()), it.value(), &strValErr)) {
+                if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 的临时参数不合规格：%2").arg(it.key(), strValErr);   // 20261005 ZJH 原因
+                return false;   // 20261005 ZJH 拒
+            }
+        }
+        fn = m_triggerFn;   // 20261005 ZJH 拷触发函数
+    }
+    const int nTimeoutMs = req.nTimeoutMs > 0 ? req.nTimeoutMs : m_def.nTriggerTimeoutMs;   // 20261005 ZJH 请求没给就用工位的软触发超时
+    {
+        // 20261005 ZJH 上膛：整段在请求锁里，工作线程认领帧（claimFrame）与判超时也在这把锁里——它要么看见完整的请求，要么没看见等帧位
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁
+        // 20261006 ZJH 评审 F3：锁里再核一次「在跑、没中毒」。开头那次检查在锁外，stop() 可能恰好在它之后把 m_bRunning 换成假、
+        // join 完工作线程、收走上膛表——这时再上膛，请求就挂在一个没有工作线程的工位上，「返回真 ⇒ 恰好一次回复」被打破。
+        // stop() 先 exchange 再进这把锁，所以锁里看到真 = stop 收上膛表那一步一定还在后面，会把这次请求回 Aborted
+        if (!m_bRunning.load() || m_bPoisoned.load()) {
+            if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位 %1 没在运行").arg(m_def.strName);   // 20261006 ZJH 原因
+            return false;   // 20261006 ZJH 不上膛、不回复
+        }
+        bool bExpected = false;   // 20261005 ZJH 等帧位必须是空的
+        // 20261005 ZJH 上一个请求或一次软触发还没取到帧：不叠加（同 softTrigger 的「触发不叠加」），由调用方决定等还是放弃
+        if (!m_bWaitingFrame.compare_exchange_strong(bExpected, true)) {
+            if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位 %1 正在等上一次触发的帧，不能再上膛").arg(m_def.strName);   // 20261005 ZJH 原因
+            return false;   // 20261005 ZJH 拒
+        }
+        m_pQueue->clear();   // 20261005 ZJH 队列里残留的帧全是请求之前的：清掉（按丢弃计数，队列统计恒等式照样成立）
+        PendingRun run;      // 20261005 ZJH 这次请求的内部状态
+        run.req = req;                                                               // 20261005 ZJH 入参原样
+        run.fnReply = std::move(fnReply);                                            // 20261005 ZJH 回调（之后只回一次）
+        run.nArmTsUs = foundation::nowUs();                                          // 20261005 ZJH 上膛时刻：早于它到达的帧一律是陈帧
+        run.nDeadlineUs = run.nArmTsUs + static_cast<qint64>(nTimeoutMs) * 1000;   // 20261005 ZJH 等帧截止
+        m_optArmed = std::move(run);                                                 // 20261005 ZJH 存进上膛表
+    }
+    if (!req.bFire) return true;   // 20261005 ZJH 只上膛：由调用方统一戳相机（共用相机一帧多站）或之后 fireTrigger()
+    if (!fn || fn()) return true;  // 20261005 ZJH 没装触发函数（帧由别处送，同 softTrigger 的口径）或触发成功
+    // 20261005 ZJH 触发失败：把自己上的膛撤回来。请求可能已经被别人认领（abortRequest 回过 Aborted、或工作线程判了超时）——
+    // 那时回复已经 / 将会发出，按契约只能返回真，不能再返回假让调用方以为「没有回复」
+    {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁
+        // 20261005 ZJH 还是我们上的那一膛：撤
+        if (m_optArmed && m_optArmed->req.nReqId == req.nReqId) {
+            m_optArmed.reset();             // 20261005 ZJH 撤掉请求（回调随之丢弃，不回复）
+            m_bWaitingFrame.store(false);   // 20261005 ZJH 放掉等帧位
+            if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位 %1 触发失败（相机拒绝软触发或没在取流）").arg(m_def.strName);   // 20261005 ZJH 原因
+            return false;   // 20261005 ZJH 没上膛 ⇒ 不会有回复
+        }
+    }
+    return true;   // 20261005 ZJH 已被认领：回复会恰好来一次
+}
+
+bool StationRunner::fireTrigger() {
+    // 20261005 ZJH 中毒 / 没在跑 / 不是等外部触发的工位：没有可戳的（同 softTrigger 的闸门）
+    if (m_bPoisoned.load() || !m_bRunning.load() || !waitsForTrigger(m_def.trigger)) return false;
+    if (!m_bWaitingFrame.load()) return false;   // 20261005 ZJH 没上膛：戳出来的帧没人要，只会变成下一次的陈帧
+    TriggerFn fn;   // 20261005 ZJH 锁内拷、锁外调（同 softTrigger）
+    { QMutexLocker locker(&m_mutex); fn = m_triggerFn; }   // 20261005 ZJH 拷触发函数
+    return fn ? fn() : false;   // 20261005 ZJH 没装触发函数：什么都没戳，如实返回假
+}
+
+void StationRunner::abortRequest(quint64 nReqId) {
+    if (nReqId == 0 || m_bPoisoned.load()) return;   // 20261005 ZJH 0 不是请求号；中毒后取不得锁
+    std::optional<PendingRun> optAborted;   // 20261005 ZJH 还在等帧、被这里取走的请求
+    {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁
+        // 20261005 ZJH 等帧中：当场取走，下面回 Aborted
+        if (m_optArmed && m_optArmed->req.nReqId == nReqId) {
+            optAborted = std::move(m_optArmed);   // 20261005 ZJH 取走
+            m_optArmed.reset();                   // 20261005 ZJH 上膛表清空
+            m_bWaitingFrame.store(false);         // 20261005 ZJH 撤销等待：工作线程弹到的帧在 claimFrame 里会被丢掉
+            m_pQueue->clear();                    // 20261005 ZJH 这次请求触发出来的帧若已到队里也一并清掉，别留成下一次的陈帧
+        } else if (m_nRunningReqId == nReqId) {
+            m_bRunAbort.store(true);              // 20261005 ZJH 正在跑：置本轮中止标志，算子协作退出后由工作线程回 Aborted
+        }
+        // 20261005 ZJH 其余（已回复过、不认识的号）：什么都不做
+    }
+    // 20261005 ZJH 锁外回复（回调不可控，不能持锁调）
+    if (optAborted) {
+        RunRecord rec;                                  // 20261005 ZJH 没有帧、没跑流程：只带工位名
+        rec.strStation = m_def.strName;                 // 20261005 ZJH 工位名
+        rec.source = triggerSourceOf(m_def.trigger);    // 20261005 ZJH 触发源标签
+        deliverReply(*optAborted, RunOutcome::Aborted, QCoreApplication::translate("StationRunner", "工位 %1 的请求已取消").arg(m_def.strName), rec, nullptr);   // 20261005 ZJH 回 Aborted
+    }
+}
+
+bool StationRunner::applyOverrides(const QVector<RunOverride>& vecOverrides, QStringList* pApplied, QString* pErr) {
+    // 20261005 ZJH 按节点合并成整套值集：基于**此刻**的镜像（含本轮开头已应用的热更新）再盖上覆盖键。
+    // 用此刻的镜像而不是上膛那一刻的：上膛后到开跑之间用户改过的参数这一轮照样生效，只有被覆盖的那几个键换成临时值
+    QStringList lstNodes;                    // 20261005 ZJH 节点按首次出现的顺序应用
+    QHash<QString, abi::ParamSet> mapSets;   // 20261005 ZJH 节点名 → 整套值集
+    {
+        QMutexLocker locker(&m_mutex);   // 20261005 ZJH 镜像归 m_mutex
+        // 20261005 ZJH 逐条合并
+        for (const RunOverride& ov : vecOverrides) {
+            // 20261005 ZJH 第一次见这个节点：镜像打底、记顺序
+            if (!mapSets.contains(ov.strNode)) {
+                const FlowNode* pNode = m_def.flow.node(ov.strNode);   // 20261005 ZJH requestRun 已核过节点在；防御性兜底给空值集
+                mapSets.insert(ov.strNode, m_mapParamMirror.value(ov.strNode, pNode ? pNode->params : abi::ParamSet{}));   // 20261005 ZJH 镜像值
+                lstNodes << ov.strNode;   // 20261005 ZJH 记顺序
+            }
+            mapSets[ov.strNode].set(ov.strKey, ov.value);   // 20261005 ZJH 盖上这一条
+        }
+    }
+    // 20261005 ZJH 逐个节点应用
+    for (const QString& strNode : lstNodes) {
+        pApplied->append(strNode);   // 20261005 ZJH 先记再改：applyParams 失败时算子可能已经改了一半，也要按镜像恢复它
+        QString strErr;              // 20261005 ZJH 应用失败原因
+        // 20261005 ZJH 应用不上：整轮作废（调用方按镜像恢复已记下的节点）
+        if (!FlowEngine::applyParams(*m_pFlow, strNode, mapSets.value(strNode), &strErr)) {
+            if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 的临时参数应用失败：%2").arg(strNode, strErr);   // 20261005 ZJH 原因
+            return false;   // 20261005 ZJH 失败
+        }
+    }
+    return true;   // 20261005 ZJH 全部应用上了
+}
+
+void StationRunner::restoreOverrides(const QStringList& lstNodes) {
+    // 20261005 ZJH 逐个节点按镜像恢复
+    for (const QString& strNode : lstNodes) {
+        abi::ParamSet params;   // 20261005 ZJH 这个节点的镜像值（= setParam 之后最新的生效值）
+        {
+            QMutexLocker locker(&m_mutex);   // 20261005 ZJH 镜像归 m_mutex
+            const FlowNode* pNode = m_def.flow.node(strNode);   // 20261005 ZJH 节点定义（镜像里没有时取它的方案值）
+            params = m_mapParamMirror.value(strNode, pNode ? pNode->params : abi::ParamSet{});   // 20261005 ZJH 取镜像
+        }
+        QString strErr;   // 20261005 ZJH 恢复失败原因
+        // 20261005 ZJH 恢复失败只记错误：镜像值是上一轮还用得好好的值，这里失败几乎只可能是算子自己出了问题
+        if (!FlowEngine::applyParams(*m_pFlow, strNode, params, &strErr))
+            QZ_LOGE("StationRunner", QStringLiteral("%1 节点 %2 临时参数恢复失败：%3").arg(m_def.strName, strNode, strErr));
+    }
+}
+
+void StationRunner::deliverReply(PendingRun& run, RunOutcome outcome, const QString& strErr, const RunRecord& rec, const abi::ResultTable* pTable) {
+    RunReplyFn fn = std::move(run.fnReply);   // 20261005 ZJH 一次性：回调取走后清空，同一个请求不可能回两次
+    run.fnReply = nullptr;                    // 20261005 ZJH 移走后显式置空（moved-from 状态不作数）
+    if (!fn) return;                          // 20261005 ZJH 已经回过：什么都不做
+    RunReply reply;                           // 20261005 ZJH 这一次的回复
+    reply.nReqId = run.req.nReqId;            // 20261005 ZJH 原样带回
+    reply.outcome = outcome;                  // 20261005 ZJH 结局
+    reply.strErr = strErr;                    // 20261005 ZJH 原因（Done 时为空）
+    reply.rec = rec;                          // 20261005 ZJH 与 publish 的是同一条
+    if (!run.req.bKeepFrame) reply.rec.pFrame.reset();   // 20261005 ZJH 缺省不持帧：引擎囤着回复也不会吃相机池
+    reply.nArmTsUs = run.nArmTsUs;            // 20261005 ZJH 上膛时刻
+    // 20261005 ZJH 跑完了且要回传节点：按节点拷标量与基准
+    if (pTable && !run.req.lstCaptureNodes.isEmpty()) {
+        // 20261005 ZJH 结果表的键是「节点.字段」，按**最后一个点**切出节点名再整段比（与 ResultTable::removeNode 同口径：
+        // 节点名可以带点，「卡尺」与「卡尺.左」并存时取「卡尺」不会把「卡尺.左」的键也拷进来）
+        const QSet<QString> setNodes(run.req.lstCaptureNodes.cbegin(), run.req.lstCaptureNodes.cend());   // 20261005 ZJH 要回传的节点
+        // 20261005 ZJH 逐个标量键筛
+        for (const QString& strKey : pTable->scalarKeys()) {
+            const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 20261005 ZJH 最后一个点
+            if (nDot <= 0) continue;                                   // 20261005 ZJH 没有点的键不属于任何节点
+            if (!setNodes.contains(strKey.left(nDot))) continue;      // 20261005 ZJH 不是要回传的节点
+            reply.scalars.insert(strKey, pTable->scalar(strKey));     // 20261005 ZJH 拷这一项
+        }
+        // 20261005 ZJH 逐个节点拷基准坐标系
+        for (const QString& strNode : run.req.lstCaptureNodes) {
+            const QString strBaseKey = abi::ResultTable::keyOf(strNode, QLatin1String(abi::kFieldBase));   // 20261005 ZJH 「节点.base」
+            if (pTable->hasFrameMat(strBaseKey)) reply.bases.insert(strBaseKey, pTable->frameMat(strBaseKey));   // 20261005 ZJH 节点没发基准就不放（不拿单位阵冒充）
+        }
+    }
+    // 20261005 ZJH 回调是不可控代码：兜住异常（HException 不是 std::exception，catch(...) 一起兜），别让它穿出工位线程
+    try { fn(reply); }
+    catch (const std::exception& e) { QZ_LOGE("StationRunner", QStringLiteral("%1 回复回调抛异常：%2").arg(rec.strStation, QString::fromUtf8(e.what()))); }
+    catch (...) { QZ_LOGE("StationRunner", QStringLiteral("%1 回复回调抛异常").arg(rec.strStation)); }
 }
 
 }

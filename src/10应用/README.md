@@ -13,6 +13,8 @@
 | `CommandLine.h/.cpp` | 命令行解析（`--headless` / `--frames` / `--soak` / `--eval` / `--optimize-fft` 等）；解析不退出进程，错误交给调用方 |
 | `SolutionAssembler.h/.cpp` | 方案装配：相机去重与开相机、帧扇出、池块预算（`poolBlocksFor`）、装配期内存闸门、软触发接线、通信通道池 |
 | `LinkAssembler.h/.cpp` | 主从接线：把方案的 `link` 段变成链路线程、工位执行器、从机代理、对时、件号汇总这组活对象；单机（`role=standalone` 或没有 `link` 段）什么都不建 |
+| `AlignAssembler.h/.cpp` | BetterVision 对位接线（P1-4）：把方案的 `align` 段变成每个 BV 工位一个对位引擎（PLC 字读写适配器 `BvChannelWordIo` 包 `04通信` 的通道、运行数据 `recipes/align/<工位>/`、引擎线程）；在装配器上挂拆工位钩子（暂停接收 → 关位置端口 → 共同截止内等在途指令回失败 → 一起停引擎 → 解绑 PLC 适配器），结构配置不变的工位跨重装复用引擎；记下装配器代次，没按当前一代重建就拒绝启动；装配期点名拒绝共用给非位置工位的相机与不出 aux0 / aux1 的 2v2 方式 7/8 品种；没有 `align` 段什么都不建 |
+| `AssemblerPositionPort.h/.cpp` | 对位引擎的位置端口：按请求让位置工位拍一帧、跑流程、取回定位节点的原值（拆工位门——关门等读者有上限、超限作废；同工位合并、共用相机只戳一次、≤50 ms 分片等待且每片看引擎停止标志、辅助点 aux0..aux3 映射、切曝光只写相机不进重连副本） |
 | `CommLinkTransport.h/.cpp` | 把 `04通信` 的 TCP 传输适配成主从会话要的传输接口（主机连从机 / 从机监听） |
 | `TrialCommAdapter.h/.cpp` | 本地试跑的通信接线：把 `04通信` 的只校验不发送通道表包成 `07适配层` 的 `ICommDryRun` 注入执行器 |
 | `IRunPersist.h` | 落盘出口接口（结果落库 + 按条件存图），工位线程只经它入队 |

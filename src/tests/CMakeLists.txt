@@ -148,6 +148,7 @@ add_executable(quartz_tests
     TestCalc.cpp              # 20260929 ZJH P5b：「计算」节点（规则求值判上下限、真假规则、Warn、不适用、配置错 / 数据问题、固定槽）
     TestCondSkip.cpp
     TestStationRunner.cpp
+    TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
     TestSolution.cpp
     TestTemplatePlugin.cpp
     TestTrendEdge.cpp
@@ -310,6 +311,7 @@ add_executable(quartz_tests
     TestSpcStore.cpp
     TestSpcGroups.cpp   # 20260928 ZJH ⑤b P7b：SPC 面板两级选择与各穴对比
     TestSolutionAssembler.cpp
+    TestSolutionAssemblerAlign.cpp   # 20261005 ZJH BV 对位 P1-4A：临时改相机参数、控制锁内软触发、拆工位钩子
     TestRuntimeStats.cpp
     TestTriggerWiring.cpp
     TestDeviceConfig.cpp   # 20260929 ZJH M9 C4：设备窗口的数据层（工位触发边沿 / 延时、方案写回、绑定校验）
@@ -493,6 +495,9 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）
+    ${CMAKE_SOURCE_DIR}/src/10应用/AlignAssembler.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -609,6 +614,19 @@ add_executable(quartz_tests
     # 按名查找与顺序无关、缺键 / 假缺省 / 跨位置复用、报错点名不导入、不支持开关、协议号映射、通道合并、落盘失败不覆盖；
     # 本机有 BV 样例目录时另跑整套导入核对 07 章 §10（S-CFG-01…17、X-96、X-97、QZ-14、S-RT-11）
     TestBvConfigImporter.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-4（B 阶段）：对位引擎骨架 + 管理族 + 拍照族。夹具 = 线程安全的内存 PLC + 假位置端口 + 临时运行数据，
+    # 引擎在自己的线程上跑、用例线程扮 PLC（03-AC 与 S-HSK / S-SNP / S-CMD / S-REG / S-RT 管理与拍照类条目）
+    AlignEngineTestSupport.h
+    TestAlignEngineCore.cpp
+    # 20261005 ZJH P1-4（C 阶段）：对位族 / 标定族与 L3 闭环。虚拟 XYD 平台（真值旋转中心、相机外参、轴符号）+ 按平台位姿出 Mark 像点的端口
+    # + 脚本 PLC（收到 MMVA 走平台、写到位）：FACO / FALG / 拍完即对位 / FCCI / 补偿号 / R-002 的规格用例，FCLB 走位与 H / 旋转中心回归、
+    # FACO 迭代收敛、FAAL 次数状态机、超限、Mark 丢失、MMVA 超时、急停、FSPC 恢复（S-CAL / S-ITR / S-MV / S-CMD / S-OFS / S-PIX-10）
+    AlignEngineSimSupport.h
+    TestAlignEngineAlign.cpp
+    TestAlignEngineLoop.cpp
+    # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
+    # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
+    TestAlignAssembler.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

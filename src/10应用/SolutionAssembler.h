@@ -164,6 +164,38 @@ public:
     bool endPreview(const QString& strCamera, QString* pErr);
     bool isPreviewing(const QString& strCamera);
 
+    // ---------------- 20261005 ZJH BV 对位 P1-4A：对位引擎用的三样（尾部追加） ----------------
+    // 控制锁的缺省等待：引擎线程上的调用不能被重连（restartCamera 持锁可达数秒）无限期卡住（S-RT-02：所有等待都有上限）
+    static constexpr int kAlignLockWaitMs = 1000;
+    // 20261005 ZJH 临时改一台相机的即时参数（按候补模板切曝光 / 增益）：控制锁内直写，**不** rememberFeature、**不**进运行期副本——
+    // 断线重连照方案值（或 setCameraFeature 改过的值）重放，不会把最后一次候补的曝光粘成「相机参数」（BV 的五个 SwitchTo*SearchShutter
+    // 也只写相机、不改相机参数）。触发键与结构键一律拒（同 setCameraFeature）。控制锁 nLockWaitMs 内拿不到就失败并说明。任意线程可调
+    // 20261006 ZJH P1-4D：多一个可选出参 pbLockBusy——失败是因为控制锁没拿到时置真（其余失败置假）。
+    // 组合根的位置端口按 ≤50 ms 一片反复试、片间看停止标志（S-RT-02），要分得清「锁忙再试」与「别的原因、试也白试」
+    bool setCameraFeatureTransient(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr,
+                                   int nLockWaitMs = kAlignLockWaitMs, bool* pbLockBusy = nullptr);
+    // 20261005 ZJH 控制锁内给一台相机发一次软触发：与断线重连、预览切换、起停串行（ICamera 契约：softTrigger 不得与 stopGrab / close 交叠）。
+    // 共用相机「戳一次、几个工位共享同一帧」：先对各工位 requestRun(bFire=false) 上膛，再按相机调这里一次。
+    // 拒：控制锁 nLockWaitMs 内拿不到、相机不存在、正在预览（检测取流已摘下）、相机的消费工位不是软触发 / IO 触发、相机拒绝触发。
+    // 约定：被对位引擎这样触发的相机，引擎是它唯一的触发者（插件相机「只许一条触发线程」）——别再给这些工位接 IO 沿或界面单次触发
+    // 20261006 ZJH P1-4D：pbLockBusy 同 setCameraFeatureTransient
+    bool triggerCamera(const QString& strCamera, int nLockWaitMs, QString* pErr, bool* pbLockBusy = nullptr);
+    // 20261006 ZJH P1-4D：带时限的控制锁内读参（位置端口记曝光 / 增益基准用；cameraFeature 是死等锁的版本，引擎线程上不能用）。
+    // nLockWaitMs 内拿不到锁返回假并置 *pbLockBusy；其余同 cameraFeature
+    bool cameraFeatureTimed(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr, int nLockWaitMs,
+                            bool* pbLockBusy = nullptr);
+    // 20261006 ZJH P1-4D：带时限地问「这台相机在不在预览」（isPreviewing 死等锁，引擎线程上不能用）。
+    // 返回假 = nLockWaitMs 内没拿到锁（*pbPreviewing 不动）；返回真时 *pbPreviewing 是答案
+    bool isPreviewingTimed(const QString& strCamera, int nLockWaitMs, bool* pbPreviewing);
+    // 20261005 ZJH 拆工位之前的钩子：stopAll() 与 build() 开头调（build 在「已在运行」早退之后、清容器之前）。组合根挂「对位引擎中止全部挂起请求、
+    // 放掉手里的 StationRunner*」——每次重装都会整批换掉工位对象，引擎拿着旧指针就是悬空。在调用 stopAll / build 的线程上调；
+    // 钩子里不得再调 stopAll / build（重入会被跳过并记错误）。钩子捕获的对象若先于本装配器析构（析构会调 stopAll），必须先挂空函数摘掉
+    void setBeforeTeardownHook(std::function<void()> fn) { m_fnBeforeTeardown = std::move(fn); }
+    // 20261006 ZJH BV 对位评审 F2：装配代次（尾部追加）。每次 build() 开头（拆工位钩子之后、清容器之前）加一，成败都加——
+    // 上一代的工位、相机、通道对象此刻起都可能已被析构。借用它们的组合根部件在自己 build 时记下代次，启动前核对，不一致就拒绝
+    //（例：重装时装配器 build 成功、后面的主从接线失败，对位接线没跟着重建，手里的通道指针已悬空）。控制线程读
+    quint64 buildGeneration() const { return m_nBuildGeneration; }
+
 private:
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
     // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
@@ -268,6 +300,11 @@ private:
     // 见 stopAll() 实现里的死锁审计注释——那段注释是本任务最容易踩的坑，务必先读
     std::unique_ptr<vision::CameraSupervisor>                    m_pSupervisor;
     vision::CameraSupervisor::StateFn                            m_fnCameraLink;   // 外部（Task 3 AlarmBridge）转发目标，见 setCameraLinkCallback()
+    // 20261005 ZJH BV 对位 P1-4A：拆工位前的钩子与它的重入闸（都只在控制线程读写，同 m_fnBeforeStart）
+    void runBeforeTeardownHook();                    // 20261005 ZJH 调钩子：没挂就什么都不做；钩子里重入 stopAll / build 时跳过
+    std::function<void()>                                        m_fnBeforeTeardown;
+    bool                                                         m_bInTeardownHook = false;
+    quint64                                                      m_nBuildGeneration = 0;   // 20261006 ZJH BV 对位评审 F2：装配代次（build 开头加一，只在控制线程读写）
 };
 
 }

@@ -93,9 +93,28 @@ add_library(quartz_align STATIC
     导入/BvImportWorkstation.cpp
     导入/BvImportJobs.cpp
     导入/BvImportCalib.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-4（B 阶段）：对位引擎（计划「P1-4」引擎 1–4 条）。每个 BV 工位一条线程（foundation::WorkerHost，
+    # 实现随 quartz_abi.dll 导出），BvLink 轮询 → 指令分派 → 执行体 → 回复；只认位置端口接口，不碰 StationRunner / SolutionAssembler
+    # 位置端口接口（引擎只认它；生产实现在组合根，用例实现 FakePositionPort）
+    引擎/IPositionPort.h
+    # 内部错误码（BV ErrType 原值，只进状态与日志）、引擎选项、状态快照
+    引擎/AlignEngineTypes.h
+    引擎/AlignEngineTypes.cpp
+    # 引擎本体：线程与分拍、分派、回复、运行数据与状态
+    引擎/AlignEngine.h
+    引擎/AlignEngine.cpp
+    # 管理族执行体：FRST / FCHK / FSPC / FGSP / FSSV / FGAL / FALL / FGAC / FALC / FGOF / FOFS / FGPO
+    引擎/AlignEngineManage.cpp
+    # 拍照族执行体：FTGT / FTGC / FOBJ / FOBC / FCNT / FCNO
+    引擎/AlignEngineSnap.cpp
+    # 20261005 ZJH P1-4（C 阶段）：对位族执行体 FACO / FALG / FAAL / FAAC / FXYA 与拍完即对位（对位计算、MMVA 驱动、迭代闭环）
+    引擎/AlignEngineAlign.cpp
+    # 20261005 ZJH P1-4（C 阶段）：标定族执行体 FCLB（nMarkType=1 九点 + 求精）/ FCCI
+    引擎/AlignEngineCalib.cpp
 )
-# 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），协议/、配置/ 与 导入/ 作为 PUBLIC include 目录；数学/ 经 quartz_align_math 传过来
-target_include_directories(quartz_align PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/协议 ${CMAKE_CURRENT_SOURCE_DIR}/配置 ${CMAKE_CURRENT_SOURCE_DIR}/导入)
+# 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），协议/、配置/、导入/ 与 引擎/ 作为 PUBLIC include 目录；数学/ 经 quartz_align_math 传过来
+target_include_directories(quartz_align PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/协议 ${CMAKE_CURRENT_SOURCE_DIR}/配置 ${CMAKE_CURRENT_SOURCE_DIR}/导入
+                                               ${CMAKE_CURRENT_SOURCE_DIR}/引擎)
 target_link_libraries(quartz_align PUBLIC quartz_align_math quartz_abi Qt6::Core)
 # 20261005 ZJH 没有 Q_OBJECT，关掉 AutoMoc 省一趟扫描
 set_target_properties(quartz_align PROPERTIES AUTOMOC OFF)

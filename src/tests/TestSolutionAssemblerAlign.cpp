@@ -1,0 +1,321 @@
+// 20261005 ZJH BV 对位 P1-4A：装配层给对位引擎的三样——setCameraFeatureTransient（控制锁内直写、不进重连回放副本）、
+// triggerCamera（控制锁内软触发：共用相机一帧多站、与重连串行）、setBeforeTeardownHook（stopAll / build 拆工位之前调）。
+// 用例名以规格编号开头（10 章 S-RT）
+#include <doctest/doctest.h>
+#include "CameraPluginHost.h"   // 20261005 ZJH 假插件相机（Fake 品牌）
+#include "HalconEngine.h"
+#include "PluginHost.h"         // 20261005 ZJH Template 算子插件
+#include "SimCamera.h"          // 20261005 ZJH 共用相机用例数出帧数
+#include "SolutionAssembler.h"  // 20261005 ZJH 被测对象
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+#include <QThread>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <vector>
+
+using namespace quartz::vision;
+using namespace quartz::abi;
+using quartz::app::SolutionAssembler;
+
+namespace {
+
+// 20261005 ZJH 与 TestSolutionAssembler.cpp 同款的助手（各测试文件的匿名命名空间互不可见，只能各留一份）
+ToolRegistry& alignRegistry() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+
+CameraPluginHost& alignCamHost() {
+    static CameraPluginHost s_host;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")); s_bLoaded = true; }
+    return s_host;
+}
+
+// 20261005 ZJH 一个最小位置工位：一台相机、一个模板节点
+StationDef alignStation(const QString& strStation, const QString& strCamera, TriggerMode mode) {
+    StationDef def;
+    QString strErr;
+    REQUIRE(def.fromJson(QJsonDocument::fromJson(R"({
+        "name": "工位", "cameras": ["Cam"],
+        "trigger": {"mode": "Software", "timeoutMs": 1000},
+        "queue": {"capacity": 4, "policy": "DropOldest", "maxAgeMs": 500},
+        "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}
+    })").object(), &strErr));
+    def.strName = strStation;
+    def.lstCameras = QStringList{strCamera};
+    def.trigger = mode;
+    return def;
+}
+
+// 20261005 ZJH 假相机 Cam1（方案里 Gain=1）喂一个工位
+Solution fakeCamSolution(TriggerMode mode) {
+    Solution solution = Solution::makeEmpty(QStringLiteral("P1-4A"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    camJson.insert(QStringLiteral("poolBlocks"), 8);
+    QJsonObject feats;
+    feats.insert(QStringLiteral("Gain"), QStringLiteral("1"));
+    camJson.insert(QStringLiteral("features"), feats);
+    solution.cameras.insert(QStringLiteral("Cam1"), camJson);
+    solution.stations.push_back(alignStation(QStringLiteral("位置1"), QStringLiteral("Cam1"), mode));
+    return solution;
+}
+
+// 20261005 ZJH 模拟相机的帧尺寸与帧率（共用相机用例）
+SimCameraConfig smallSimTemplate() {
+    SimCameraConfig cfg;
+    cfg.nWidth = 64;
+    cfg.nHeight = 48;
+    cfg.dFps = 50.0;
+    cfg.nPoolBlocks = 16;
+    return cfg;
+}
+
+// 20261005 ZJH 回复收集（回调在工位线程或 abort / stop 的调用线程上调，读写走锁）
+struct ReplyBox {
+    QMutex                mutex;
+    std::vector<RunReply> vec;
+    RunReplyFn fn() {
+        return [this](const RunReply& r) { QMutexLocker l(&mutex); vec.push_back(r); };
+    }
+    size_t   count() { QMutexLocker l(&mutex); return vec.size(); }
+    RunReply at(size_t i) { QMutexLocker l(&mutex); return vec.at(i); }
+};
+
+bool waitFor(const std::function<bool()>& fnDone, int nMaxMs) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMaxMs) { if (fnDone()) return true; QThread::msleep(5); }
+    return fnDone();
+}
+
+// 20261005 ZJH 只上膛的请求（由 triggerCamera 统一戳相机）。等帧上限给 30 s：用例里请求只该由帧、取消或停机了结，
+// 满载 CPU 时一次 stopAll 走到工位可能超过 3 s（满载连跑实测撞到过），上限短了会把「停机回 Aborted」误判成超时
+RunRequest armOnly(quint64 nId) {
+    RunRequest req;
+    req.nReqId = nId;
+    req.bFire = false;
+    req.nTimeoutMs = 30000;
+    return req;
+}
+
+double featureOf(SolutionAssembler& assembler, const char* szKey) {
+    QVariant v;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.cameraFeature(QStringLiteral("Cam1"), QString::fromUtf8(szKey), &v, &strErr), strErr.toStdString());
+    return v.toDouble();
+}
+
+}
+
+TEST_CASE("S-RT-05 setCameraFeatureTransient：控制锁内直写、不进重连回放副本（重连回到方案值或在线改过的值）；触发键 / 结构键 / 没有的相机拒绝") {
+    REQUIRE(HalconEngine::init(nullptr));
+    REQUIRE(alignCamHost().brands().contains(QStringLiteral("Fake")));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    Solution solution = fakeCamSolution(TriggerMode::Software);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.setCameraFeatureTransient(QStringLiteral("Cam1"), QStringLiteral("Gain"), QStringLiteral("9"), &strErr), strErr.toStdString());
+    CHECK(featureOf(assembler, "Gain") == doctest::Approx(9.0));      // 20261005 ZJH 直写进了相机
+    REQUIRE_MESSAGE(assembler.restartCamera(QStringLiteral("Cam1"), &strErr), strErr.toStdString());   // 20261005 ZJH 断线重连：照副本重放
+    CHECK(featureOf(assembler, "Gain") == doctest::Approx(1.0));      // 20261005 ZJH 临时值不重放：回到方案值
+    // 20261005 ZJH 对照：在线改参（setCameraFeature）进副本，重连后保留；之后再临时改，重连回到在线改过的值
+    REQUIRE_MESSAGE(assembler.setCameraFeature(QStringLiteral("Cam1"), QStringLiteral("Gain"), QStringLiteral("7"), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.setCameraFeatureTransient(QStringLiteral("Cam1"), QStringLiteral("Gain"), QStringLiteral("9"), &strErr), strErr.toStdString());
+    CHECK(featureOf(assembler, "Gain") == doctest::Approx(9.0));
+    REQUIRE_MESSAGE(assembler.restartCamera(QStringLiteral("Cam1"), &strErr), strErr.toStdString());
+    CHECK(featureOf(assembler, "Gain") == doctest::Approx(7.0));
+    // 20261005 ZJH 曝光同理（按候补模板切曝光的主用途）
+    REQUIRE_MESSAGE(assembler.setCameraFeatureTransient(QStringLiteral("Cam1"), QStringLiteral("ExposureTime"), QStringLiteral("1234"), &strErr), strErr.toStdString());
+    CHECK(featureOf(assembler, "ExposureTime") == doctest::Approx(1234.0));
+    // 20261005 ZJH 负的锁等待按 0 处理：没人争锁时照样成功
+    CHECK(assembler.setCameraFeatureTransient(QStringLiteral("Cam1"), QStringLiteral("ExposureTime"), QStringLiteral("2000"), &strErr, -5));
+    // 20261005 ZJH 拒绝：触发键、结构键、没有的相机
+    strErr.clear();
+    CHECK_FALSE(assembler.setCameraFeatureTransient(QStringLiteral("Cam1"), QStringLiteral("TriggerMode"), QStringLiteral("Off"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("触发")));
+    strErr.clear();
+    CHECK_FALSE(assembler.setCameraFeatureTransient(QStringLiteral("Cam1"), QStringLiteral("Width"), QStringLiteral("128"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("结构参数")));
+    strErr.clear();
+    CHECK_FALSE(assembler.setCameraFeatureTransient(QStringLiteral("NoCam"), QStringLiteral("Gain"), QStringLiteral("1"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("NoCam")));
+    assembler.stopAll();
+}
+
+TEST_CASE("S-RT-09 triggerCamera：共用相机戳一次，两个位置工位各自上膛、拿到同一帧") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;   // 20261005 ZJH 声明在装配器之前：装配器先死（析构里 stop 可能回 Aborted），回调不会写进已析构的对象
+    SolutionAssembler assembler(alignRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("共用相机"));
+    solution.stations.push_back(alignStation(QStringLiteral("位置1"), QStringLiteral("CamS"), TriggerMode::Software));
+    solution.stations.push_back(alignStation(QStringLiteral("位置2"), QStringLiteral("CamS"), TriggerMode::Software));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pR1 = assembler.runner(QStringLiteral("位置1"));
+    StationRunner* pR2 = assembler.runner(QStringLiteral("位置2"));
+    REQUIRE(pR1);
+    REQUIRE(pR2);
+    auto* pSim = dynamic_cast<SimCamera*>(assembler.camera(QStringLiteral("CamS")));
+    REQUIRE(pSim);
+    for (int nRound = 0; nRound < 3; ++nRound) {
+        const size_t nBefore = box.count();
+        const quint64 nProduced = pSim->framesProduced();   // 20261005 ZJH 触发前相机出过的帧数
+        REQUIRE_MESSAGE(pR1->requestRun(armOnly(100 + 2 * nRound), box.fn(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pR2->requestRun(armOnly(101 + 2 * nRound), box.fn(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(assembler.triggerCamera(QStringLiteral("CamS"), 1000, &strErr), strErr.toStdString());
+        REQUIRE(waitFor([&] { return box.count() >= nBefore + 2; }, 5000));
+        const RunReply a = box.at(nBefore);
+        const RunReply b = box.at(nBefore + 1);
+        CHECK(a.outcome == RunOutcome::Done);
+        CHECK(b.outcome == RunOutcome::Done);
+        CHECK(a.rec.nFrameId == b.rec.nFrameId);             // 20261005 ZJH 同一帧
+        CHECK(a.rec.strStation != b.rec.strStation);         // 20261005 ZJH 两个工位各回一次
+        CHECK(pSim->framesProduced() == nProduced + 1);      // 20261005 ZJH 相机只出了一帧
+    }
+    assembler.stopAll();
+}
+
+TEST_CASE("S-RT-09 triggerCamera 的拒绝：没有的相机、正在预览的相机、产线没起（相机没取流）、连续工位的相机") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    Solution solution = fakeCamSolution(TriggerMode::Software);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(assembler.triggerCamera(QStringLiteral("Cam1"), 1000, &strErr));   // 20261005 ZJH 产线没起：相机没取流
+    CHECK_FALSE(strErr.isEmpty());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    CHECK_MESSAGE(assembler.triggerCamera(QStringLiteral("Cam1"), 1000, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(assembler.triggerCamera(QStringLiteral("NoCam"), 1000, &strErr));
+    CHECK(strErr.contains(QStringLiteral("NoCam")));
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), [](const FramePtr&) {}, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(assembler.triggerCamera(QStringLiteral("Cam1"), 1000, &strErr));   // 20261005 ZJH 预览把检测取流摘了
+    CHECK(strErr.contains(QStringLiteral("预览")));
+    REQUIRE_MESSAGE(assembler.endPreview(QStringLiteral("Cam1"), &strErr), strErr.toStdString());
+    CHECK_MESSAGE(assembler.triggerCamera(QStringLiteral("Cam1"), 1000, &strErr), strErr.toStdString());   // 20261005 ZJH 退预览、接回检测后照常
+    assembler.stopAll();
+    // 20261005 ZJH 连续工位的相机：不接受软触发
+    SolutionAssembler assembler2(alignRegistry());
+    Solution solution2 = Solution::makeEmpty(QStringLiteral("连续"));
+    solution2.stations.push_back(alignStation(QStringLiteral("连续位置"), QStringLiteral("CamC"), TriggerMode::Continuous));
+    REQUIRE_MESSAGE(assembler2.build(solution2, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler2.startAll(&strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(assembler2.triggerCamera(QStringLiteral("CamC"), 1000, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Continuous")));
+    assembler2.stopAll();
+}
+
+TEST_CASE("S-RT-09 triggerCamera 与断线重连串行：两条线程并发触发与重连，不崩、不死锁、每次都有确定结果，之后照常出帧") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    Solution solution = fakeCamSolution(TriggerMode::Software);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    std::atomic<int> nOk{0}, nFail{0};   // 20261005 ZJH 触发成功 / 失败的次数（失败 = 正撞上重连的空当，相机没在取流）
+    std::unique_ptr<QThread> pTrigger(QThread::create([&] {
+        for (int i = 0; i < 200; ++i) {
+            QString strTrigErr;
+            if (assembler.triggerCamera(QStringLiteral("Cam1"), 2000, &strTrigErr)) nOk.fetch_add(1);
+            else nFail.fetch_add(1);
+            QThread::usleep(200);
+        }
+    }));
+    pTrigger->start();
+    for (int i = 0; i < 10; ++i) {   // 20261005 ZJH 主线程同时反复重连（持同一把控制锁：close → open → 起流）
+        QString strRestartErr;
+        CHECK_MESSAGE(assembler.restartCamera(QStringLiteral("Cam1"), &strRestartErr), strRestartErr.toStdString());
+        QThread::msleep(3);
+    }
+    REQUIRE(pTrigger->wait(30000));                          // 20261005 ZJH 不死锁：有限时间内跑完
+    CHECK(nOk.load() + nFail.load() == 200);                 // 20261005 ZJH 每次都有确定结果
+    CHECK(nOk.load() > 0);
+    // 20261005 ZJH 之后照常：上膛、戳一次、拿到回复
+    StationRunner* pRunner = assembler.runner(QStringLiteral("位置1"));
+    REQUIRE(pRunner);
+    REQUIRE(waitFor([&] { return pRunner->requestRun(armOnly(1), box.fn(), &strErr); }, 3000));   // 20261005 ZJH 并发期间被触发的那件可能还在等帧：等它跑完再上膛
+    REQUIRE_MESSAGE(assembler.triggerCamera(QStringLiteral("Cam1"), 1000, &strErr), strErr.toStdString());
+    REQUIRE(waitFor([&] { return box.count() >= 1; }, 5000));
+    CHECK(box.at(0).outcome == RunOutcome::Done);
+    assembler.stopAll();
+}
+
+TEST_CASE("S-RT-02 拆工位钩子：stopAll 与 build 开头、拆工位之前调用；钩子里中止挂起请求回 Aborted；钩子里重入 stopAll 被跳过") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 20261005 ZJH 钩子观察到的现场（声明在装配器之前：装配器析构时还会调 stopAll）
+    struct HookProbe {
+        int         nCalls = 0;           // 20261005 ZJH 钩子被调次数
+        QStringList lstStations;          // 20261005 ZJH 钩子被调时装配器手里的工位
+        bool        bRunning = false;     // 20261005 ZJH 钩子被调时位置1 还在不在跑
+        quint64     nAbortId = 0;         // 20261005 ZJH 钩子里要取消的请求号
+    } probe;
+    ReplyBox box;
+    SolutionAssembler assembler(alignRegistry());
+    assembler.setBeforeTeardownHook([&] {
+        ++probe.nCalls;
+        probe.lstStations = assembler.stationNames();
+        StationRunner* pRunner = assembler.runner(QStringLiteral("位置1"));
+        probe.bRunning = pRunner && pRunner->isRunning();
+        if (pRunner && probe.nAbortId != 0) pRunner->abortRequest(probe.nAbortId);   // 20261005 ZJH 引擎的做法：拆之前先中止
+    });
+    Solution solution = Solution::makeEmpty(QStringLiteral("钩子"));
+    solution.stations.push_back(alignStation(QStringLiteral("位置1"), QStringLiteral("CamS"), TriggerMode::Software));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    CHECK(probe.nCalls == 1);                                // 20261005 ZJH 第一次 build 也调（这时还没有工位）
+    CHECK(probe.lstStations.isEmpty());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pRunner = assembler.runner(QStringLiteral("位置1"));
+    REQUIRE(pRunner);
+    REQUIRE_MESSAGE(pRunner->requestRun(armOnly(77), box.fn(), &strErr), strErr.toStdString());
+    probe.nAbortId = 77;
+    strErr.clear();
+    CHECK_FALSE(assembler.build(solution, smallSimTemplate(), &strErr));   // 20261005 ZJH 在跑时 build 早退：不拆、不调钩子
+    CHECK(probe.nCalls == 1);
+    assembler.stopAll();
+    CHECK(probe.nCalls == 2);
+    CHECK(probe.bRunning);                                   // 20261005 ZJH 钩子在停工位之前被调
+    CHECK(probe.lstStations == QStringList{QStringLiteral("位置1")});
+    REQUIRE(box.count() == 1);
+    CHECK(box.at(0).nReqId == 77);
+    CHECK(box.at(0).outcome == RunOutcome::Aborted);
+    CHECK(box.at(0).strErr.contains(QStringLiteral("取消")));   // 20261005 ZJH 是钩子里的 abortRequest 回的，不是停机兜底回的
+    probe.nAbortId = 0;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    CHECK(probe.nCalls == 3);
+    CHECK(probe.lstStations == QStringList{QStringLiteral("位置1")});   // 20261005 ZJH build 的钩子在清容器之前：旧工位还在
+    CHECK_FALSE(probe.bRunning);                             // 20261005 ZJH 停过了
+    // 20261005 ZJH 钩子里重入 stopAll：跳过重入那一次钩子，不无限递归
+    int nReentrant = 0;   // 20261005 ZJH 重入钩子被调次数
+    assembler.setBeforeTeardownHook([&] { ++nReentrant; assembler.stopAll(); });
+    assembler.stopAll();
+    CHECK(nReentrant == 1);
+    // 20261005 ZJH 停机兜底：钩子没取消的请求，stop 也会回 Aborted
+    assembler.setBeforeTeardownHook({});                     // 20261005 ZJH 摘掉（析构还会调 stopAll）
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pRunner2 = assembler.runner(QStringLiteral("位置1"));
+    REQUIRE(pRunner2);
+    REQUIRE_MESSAGE(pRunner2->requestRun(armOnly(78), box.fn(), &strErr), strErr.toStdString());
+    assembler.stopAll();
+    REQUIRE(box.count() == 2);
+    CHECK(box.at(1).nReqId == 78);
+    CHECK(box.at(1).outcome == RunOutcome::Aborted);
+}

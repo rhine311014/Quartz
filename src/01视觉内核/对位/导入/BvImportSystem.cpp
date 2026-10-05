@@ -164,7 +164,7 @@ bool readSystemConfig(Ctx& ctx, SystemInfo* pOut, QString* pErr) {
     if (in.find(QStringLiteral("CheckModeOnly")) != nullptr) {   // 20261005 ZJH 键在（值是多少都不看）
         s.sys.bCheckModeOnly = true;                             // 20261005 ZJH 强制为真
         ctx.pReport->add(BvImportItemKind::Imported, in.where(QStringLiteral("CheckModeOnly")),
-                         QCoreApplication::translate("BvImport", "CheckModeOnly 键存在，按 BV 一律视为真（C-10）：装载品种时强制检查模式由引擎执行（R-09）"));
+                         QCoreApplication::translate("BvImport", "CheckModeOnly 键存在，按 BV 一律视为真（C-10）：BV 装载品种时强制尺寸复核；P1 引擎不执行尺寸复核（S-IN-04 归 P2），对位装配时点名告警"));   // 20261006 ZJH 评审 F5：原文说「由引擎执行」不实，改如实说明
     } else {                                                     // 20261005 ZJH 缺键：保持假
         ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("CheckModeOnly")),
                          QCoreApplication::translate("BvImport", "CheckModeOnly 缺失，按 BV 视为假；注意 BV 首次启动补写 Config.xml 时会写成 1，下次启动即为真"));

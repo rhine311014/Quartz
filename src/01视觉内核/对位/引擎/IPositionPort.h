@@ -1,0 +1,125 @@
+#pragma once
+// ============================================================================
+// 20261005 ZJH BetterVision 对位复刻 P1-4（B 阶段 第 1 条）：对位引擎访问「拍照位置」的唯一入口——位置端口。
+//
+// 为什么引擎只认接口、不直接拿 StationRunner / SolutionAssembler：
+//   · 分层：引擎在 quartz_align（模块 01），装配器在组合根（10应用）；StationRunner 对象每次重装都会整批换掉，
+//     引擎缓存它的指针就是悬空指针。组合根的 AssemblerPositionPort 用「拆工位门」把这件事挡在接口后面；
+//   · 可测：引擎单测用 FakePositionPort（按脚本或按虚拟平台算 Mark 像点），不起相机、不跑流程。
+//
+// 一个 BV 位置 = 一个 Quartz 工位（P1-5：每个拍照位置一个工位，工位里有一个 BV 粗定位节点）。
+// 语义对照 BV（04 §3.4–§4.4）：
+//   · snapAndSearch = SnapSearchImage（取「请求之后到达的第一帧」，S-RT-03）+ SearchMark（候补区间闭合、模板 0 恒参与、
+//     未启用的候补跳过、首个成功即停，S-TL-13 / 04-C1）。一次调用给若干位置同时上膛，共用相机由端口按相机去重、只戳一次（S-RT-09）。
+//   · setExposure = BV 五个 SwitchTo*SearchShutter（不冻结相机直接改参，04 §3.5）；按（位置, 候补）选值是引擎的事。
+//   · 软件 Gamma 不是相机参数（04 §3.3）：引擎把这一轮该用的 Gamma 放进 PosRequest，端口按位置工位的节点参数临时下发（P1-5）。
+// 线程：接口方法只在**对位引擎线程**上调用；实现自己保证与工位线程 / 主线程之间的同步。
+// 阻塞上界：snapAndSearch 最长阻塞 nTimeoutMs + 一次流程运行；期间至少每 50 ms 看一次 bStop，置位即尽快返回假（S-RT-02）。
+// 20261006 ZJH 评审 F1（急停挂死）：isReady / setExposure / imageSize 同样带停止标志——它们内部的等待（进拆工位门、等相机控制锁）
+// 也必须 ≤50 ms 一片地看 bStop，置位即返回假；否则一次断线重连持锁数秒，就能让引擎线程等过 WorkerHost 的强杀时限。
+// ============================================================================
+#include <QString>    // 工位名、节点名、错误原文
+#include <QVariant>   // 临时参数值
+#include <QVector>    // 请求与结果列表
+#include <QtGlobal>   // qint64
+#include <array>      // 候补启用表、辅助点
+#include <atomic>     // 停止标志
+#include <optional>   // 可选的软件 Gamma
+
+namespace quartz::align {
+
+// 20261005 ZJH 每个位置的候补模板数（BV OBJECTCANDIDATENUM = TARGETCANDIDATENUM = 5：M0 基准 + M1..M4 候补）
+inline constexpr int kPosCandidateSlots = 5;
+
+// 20261005 ZJH 一条临时改参：只对这一轮生效（端口原样交给位置工位，跑完恢复；不进方案、不置脏）
+struct PosOverride {
+    QString strNode;   // 20261005 ZJH 节点名
+    QString strKey;    // 20261005 ZJH 参数键
+    QVariant value;    // 20261005 ZJH 这一轮用的值
+};
+
+// 20261005 ZJH 一个位置的一次「拍照 + 定位」请求
+struct PosRequest {
+    int nPosition = -1;              // 20261005 ZJH BV 位置号 k（0 起；日志与结果对账用）
+    QString strStation;              // 20261005 ZJH 做这个位置定位的 Quartz 工位名
+    QString strMarkNode;             // 20261005 ZJH 定位节点名（目标 / 对象 / 标定 Mark 由引擎按指令选好）
+    int nCandStart = 0;              // 20261005 ZJH 候补区间起点（闭区间，0..4）
+    int nCandEnd = 0;                // 20261005 ZJH 候补区间终点（闭区间，0..4）
+    std::array<bool, kPosCandidateSlots> arrCandEnabled{true, false, false, false, false};   // 20261005 ZJH 候补 j 是否启用；模板 0 恒参与（下标 0 端口一律当真）
+    std::optional<double> optGamma;  // 20261005 ZJH 这一轮的软件 Gamma（按位置 × 候补切换得来）；空 = 用位置工位自己的设置
+    bool bDropFirstFrame = false;    // 20261005 ZJH 刚切过曝光：先丢掉一帧再取（QZ-23 / X-65 的选项；缺省假 = 同 BV 取请求之后的第一帧）
+    QVector<PosOverride> vecOverrides;   // 20261005 ZJH 额外的临时参数（端口原样带上）
+    // 20261006 ZJH 评审 F1：这一拍至少要带回几个辅助点（aux0..aux(n−1)）。2v2 方式 7/8 的重构同时要 aux0 与 aux1（R-002），
+    // 引擎此时给 2；端口发现定位节点根本不出这几个辅助点时按「端口拒绝」报（不拿 (0,0) 冒充辅助点去重构、静默算错）
+    int nAuxNeeded = 0;
+};
+
+// 20261005 ZJH 一个位置这一轮「取图 + 跑流程」的结局（与「定位成没成」分开：取图失败时根本没有定位结果）
+enum class PosSnapStatus {
+    Ok,         // 20261005 ZJH 拿到帧、流程跑完（定位成败看 PosResult::bOk）
+    Timeout,    // 20261005 ZJH 等帧超时（BV 3001 eCameraGrabTimeOut）
+    Offline,    // 20261005 ZJH 相机掉线（BV 3002 eCameraOffline）
+    NotReady,   // 20261005 ZJH 相机没在取流 / 工位没在跑 / 正被预览占着（BV 3000 eCameraNotGrab）
+    Aborted,    // 20261005 ZJH 被停止标志打断，或工位正被拆（停机、重装）
+    Rejected    // 20261005 ZJH 端口拒绝（位置没映射、节点不在、临时参数应用不上……；BV 3003 eCameraGrabFailed）
+};
+
+// 20261005 ZJH 一个辅助点（BV CCoordPos 的 m_vdAuxiliaryPosX/Y/Angle 之一）
+struct PosAux {
+    double dX = 0.0;      // 20261005 ZJH 像素 x（列）
+    double dY = 0.0;      // 20261005 ZJH 像素 y（行）
+    double dAngle = 0.0;  // 20261005 ZJH 角度（度，BV 正向）
+};
+
+// 20261005 ZJH 一个位置的结果（与请求同序、一一对应）
+struct PosResult {
+    int nPosition = -1;                          // 20261005 ZJH 位置号（回显请求）
+    PosSnapStatus eSnap = PosSnapStatus::Rejected;   // 20261005 ZJH 取图与运行结局
+    bool bOk = false;                            // 20261005 ZJH 定位成功（eSnap 不是 Ok 时恒假）
+    double dX = 0.0;                             // 20261005 ZJH 主点像素 x（列；BV 结果语义：训练参考点在搜索图中的位置，S-TL-07）
+    double dY = 0.0;                             // 20261005 ZJH 主点像素 y（行）
+    double dAngleDeg = 0.0;                      // 20261005 ZJH 角度（度，屏幕顺时针为正，θ_BV = −φ_HALCON）
+    double dScore = 0.0;                         // 20261005 ZJH 分数 0..1
+    std::array<PosAux, 4> arrAux{};              // 20261005 ZJH 辅助点 0..3（失败时也带末模板的辅助点，S-SNP-06）
+    int nCandidate = 0;                          // 20261005 ZJH 成功的模板号（失败时引擎改记区间起点）
+    int nImageWidth = 0;                         // 20261005 ZJH 图像宽（像素；FCNT / FCNO 的图像中心十字要用）
+    int nImageHeight = 0;                        // 20261005 ZJH 图像高
+    qint64 nFrameTsUs = 0;                       // 20261005 ZJH 帧采集时刻（主机单调时钟，与 foundation::nowUs 同源）
+    QString strErr;                              // 20261005 ZJH 失败原因（已翻译，只供显示与日志）
+};
+
+// 20261005 ZJH 一次切曝光 / 增益（BV SwitchTo*SearchShutter 或品种级相机参数 SetProductCameraShutter）
+struct PosExposure {
+    int nPosition = -1;          // 20261005 ZJH 位置号（日志用）
+    QString strStation;          // 20261005 ZJH 位置工位名（端口按它找相机）
+    bool bShutter = false;       // 20261005 ZJH 真 = 用 dShutterMs；假 = 回到相机自己的基准曝光
+    double dShutterMs = 0.0;     // 20261005 ZJH 曝光（毫秒，BV 口径；端口按相机单位换算）
+    bool bGain = false;          // 20261005 ZJH 真 = 用 dGain；假 = 回到相机自己的基准增益
+    double dGain = 0.0;          // 20261005 ZJH 增益
+    bool bBaseline = false;      // 20261005 ZJH 真 = 这是品种级相机参数（S-CFG-13）：端口把它记为该相机的新基准，之后「回到基准」就回到它
+};
+
+class IPositionPort {
+public:
+    virtual ~IPositionPort() = default;   // 20261005 ZJH 经接口指针销毁实现
+
+    // 20261005 ZJH 位置工位能不能拍（BV CheckAllCameraIsGrabing：相机在取流；Quartz 另要求工位在跑、没被预览占着）。
+    // 不能拍返回假并写 *pErr（已翻译）。20261006 ZJH bStop 每 ≤50 ms 看一次，置位即返回假（评审 F1）
+    virtual bool isReady(const QString& strStation, const std::atomic<bool>& bStop, QString* pErr) = 0;
+
+    // 20261005 ZJH 给 vecReq 里的位置同时上膛、按相机去重各戳一次、等全部回复，每个位置在 *pOut 里恰好一个结果（同序）。
+    // 返回真 ⇔ 每个位置都拿到帧并跑完（定位成败看各自 bOk）；任一位置取图失败返回假，*pOut 仍逐个填好结局，*pErr 说明。
+    // bStop 每 ≤50 ms 看一次，置位即打断等待、返回假（各位置 Aborted）。nTimeoutMs = 等帧上限（S-RT-04）
+    virtual bool snapAndSearch(const QVector<PosRequest>& vecReq, QVector<PosResult>* pOut, const std::atomic<bool>& bStop,
+                               int nTimeoutMs, QString* pErr) = 0;
+
+    // 20261005 ZJH 切曝光与增益（不冻结相机、只写相机、不进重连回放副本）。失败返回假并写 *pErr；引擎只报警、不中止指令（S-RT-05）。
+    // 20261006 ZJH bStop 每 ≤50 ms 看一次（等相机控制锁的重试片之间），置位即返回假（评审 F1）
+    virtual bool setExposure(const PosExposure& exp, const std::atomic<bool>& bStop, QString* pErr) = 0;
+
+    // 20261005 ZJH 位置工位的图像尺寸（最近一帧或相机配置的宽高）。FCNT 分离时目标侧没拍照，十字要用目标相机的图像中心。
+    // 20261006 ZJH bStop 同上（评审 F1）
+    virtual bool imageSize(const QString& strStation, int* pnWidth, int* pnHeight, const std::atomic<bool>& bStop, QString* pErr) = 0;
+};
+
+}  // namespace quartz::align
