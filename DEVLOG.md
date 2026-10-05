@@ -2,6 +2,12 @@
 
 ## [2026-10-05]
 
+### 20:15 - P1-3 对位配置模型与导入
+- **修改文件**: `src/01视觉内核/对位/配置/`（AlignConfig / AlignProduct / AlignCalibRecord / AlignSearchData / AlignDataStore / AlignDataFile / AlignJsonUtil）, `src/01视觉内核/对位/导入/`（BvConfigImporter 及 System / Workstation / Jobs / Calib 分文件、BvXmlTree、BvImportReport）, `src/01视觉内核/Solution.h/.cpp`（align 顶层段）, `src/tests/TestAlignConfig.cpp`、`TestAlignDataStore.cpp`、`TestBvConfigImporter.cpp`, `tests_data/bv_import/`（手写夹具）, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增
+- **修改内容**: BetterVision 复刻 P1-3：Solution 新顶层段 `align`（空段不写出、配方模式随 flow 文件）+ 运行数据独立文件 `recipes/align/<BV工位>/`（品种表 / 标定 / SearchData，QSaveFile 原子写、版本、写时复制线程契约、中断恢复）；BV VSConfig 导入器（XML 按名查找、假缺省与跨位置沿用照 BV、不支持项一次列全拒绝、协议号映射到 pcLinkBv / mc3e / udp 通道、旁路写 + 对换 + 回滚）。52 条用例，含真实 BV 样例整套导入（目录存在才跑，本机已跑）；夹具手写、与 BV 文件字节相同 0 个。三视角评审处置后闸门：全目标零警告、全量 2005 通过（两遍）。差异登记表 D-020…027
+- **关联功能**: BetterVision 复刻 P1
+
 ### 16:06 - P1-2 评审修正十二条
 - **修改文件**: `src/04通信/MasterChannel.h/.cpp`、`ICommChannel.h`、`CommConfig.h/.cpp`、`CommPool.cpp`、`UdpTransport.cpp`、`协议/KeyencePcLinkBv.cpp`、`README.md`，`src/01视觉内核/对位/协议/IBvWordIo.h`、`BvLink.h/.cpp`、`BvCommandTable.h/.cpp`，`src/tests/FakePlc.h/.cpp`、`BvMemoryIo.h`、`TestBvLink.cpp`、`TestBvGolden.cpp`、`TestBvRegisterMap.cpp`、`TestMasterChannelBv.cpp`、`TestKeyencePcLinkBv.cpp`
 - **修改类型**: 修改

@@ -600,6 +600,15 @@ add_executable(quartz_tests
     TestBvParamDecode.cpp
     TestBvLink.cpp
     TestBvGolden.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-3（A 阶段）：对位配置数据模型与持久化。方案 align 段 ↔ AlignConfig（缺省取 BV 结构缺省、
+    # 组合约束、点名报错、未知键往返、空段不写出、引用检查、P1 不支持项、生效倍率，S-CFG-08…12 / S-REG-09）；
+    # 运行数据独立文件与 AlignDataStore（恒等往返、原子写、版本、失败不留半套、中断恢复、坏文件不重建、并发读写不撕裂，S-CFG-14…17 / S-RT-11）
+    TestAlignConfig.cpp
+    TestAlignDataStore.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-3（B 阶段）：BV 配置导入器。手写夹具 tests_data/bv_import/ok（不拷 BV 样例）上的正常导入、
+    # 按名查找与顺序无关、缺键 / 假缺省 / 跨位置复用、报错点名不导入、不支持开关、协议号映射、通道合并、落盘失败不覆盖；
+    # 本机有 BV 样例目录时另跑整套导入核对 07 章 §10（S-CFG-01…17、X-96、X-97、QZ-14、S-RT-11）
+    TestBvConfigImporter.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

@@ -1,0 +1,17 @@
+<Config>
+<Language>2052</Language>
+<CurSystemIndex>0</CurSystemIndex>
+<CommXYUnitExp>3</CommXYUnitExp>
+<CommDUnitExp>4</CommDUnitExp>
+<CommDataLenType>0</CommDataLenType>
+<CommDelay>0</CommDelay>
+<CommTimeOut>30</CommTimeOut>
+<CommReSendTimes>3</CommReSendTimes>
+<CheckModeOnly>0</CheckModeOnly>
+<nMaxFAJobNums>3</nMaxFAJobNums>
+<MaxChildJobNums>1</MaxChildJobNums>
+<PlatformCustomNameEnable>1</PlatformCustomNameEnable>
+<PlatformCustomName1>夹具工位</PlatformCustomName1>
+<PlatformCustomName2>工位2</PlatformCustomName2>
+<FixtureUnknownKey>keep-me</FixtureUnknownKey>
+</Config>

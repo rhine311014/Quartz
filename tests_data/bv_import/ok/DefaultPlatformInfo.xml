@@ -1,0 +1,16 @@
+<DefaultSet>
+<PlatformNum>1</PlatformNum>
+<Platform0>
+<PlatformIndex>0</PlatformIndex>
+<PlatformName/>
+<MidPlatformType>0</MidPlatformType>
+<PosNum>2</PosNum>
+<CamNum>1</CamNum>
+<CamPlatformType>0</CamPlatformType>
+<ShareCamSystem>0</ShareCamSystem>
+<AlignerTargetMoveType>0</AlignerTargetMoveType>
+<TargetObjectCamSeparate>0</TargetObjectCamSeparate>
+<EnableSingleProduct>1</EnableSingleProduct>
+<EnableSingleProductFaChd>0</EnableSingleProductFaChd>
+</Platform0>
+</DefaultSet>

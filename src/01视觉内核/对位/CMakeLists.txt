@@ -55,9 +55,47 @@ add_library(quartz_align STATIC
     # 20261005 ZJH 协议语义：轮询清触发、回复写序、结果码、MMVA、心跳、FCHK 握手（S-HSK、S-MV）
     协议/BvLink.h
     协议/BvLink.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-3（A 阶段）：对位配置数据模型与持久化（计划「P1-3」数据模型 1–3 条）。
+    # 带路径的严格 JSON 读取（点名报错、未知键记账、有限数检查）
+    配置/AlignJsonUtil.h
+    配置/AlignJsonUtil.cpp
+    # 20261005 ZJH 运行数据文件的公共约定：形状、文件头（版本 / 种类）、QSaveFile 原子写
+    配置/AlignDataFile.h
+    配置/AlignDataFile.cpp
+    # 20261005 ZJH 结构配置：方案 align 段（BV 工位、平台、位置 ↔ 工位 / 节点、PLC 形态、平台选项）
+    配置/AlignConfig.h
+    配置/AlignConfig.cpp
+    # 20261005 ZJH 运行数据：品种表 products.json
+    配置/AlignProduct.h
+    配置/AlignProduct.cpp
+    # 20261005 ZJH 运行数据：标定 calib/NNN.json
+    配置/AlignCalibRecord.h
+    配置/AlignCalibRecord.cpp
+    # 20261005 ZJH 运行数据：SearchData search/NNN.json
+    配置/AlignSearchData.h
+    配置/AlignSearchData.cpp
+    # 20261005 ZJH 运行数据的唯一读写方：写时复制快照 + 串行化原子写 + 整套写的目录对换
+    配置/AlignDataStore.h
+    配置/AlignDataStore.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-3（B 阶段）：BV 配置导入器（计划「P1-3」导入器）。只用 Qt Core（QXmlStreamReader），不链 Qt6::Xml。
+    # 导入报告（导入了什么 / 缺省 / 假缺省 / P1 不执行 / 不支持 / 告警）
+    导入/BvImportReport.h
+    导入/BvImportReport.cpp
+    # 最小 XML 元素树 + 按 BV 缺键规则（必需 / 可选 / 假缺省）取值、点名报错的读取器
+    导入/BvXmlTree.h
+    导入/BvXmlTree.cpp
+    # 公共接口：importDir（只读、内存组装 + 自检）与 commit（旁路写 + 逐工位对换）
+    导入/BvConfigImporter.h
+    导入/BvConfigImporter.cpp
+    # 内部分工：系统级与平台表、工位配置与协议号映射、品种级、标定级
+    导入/BvImportInternal.h
+    导入/BvImportSystem.cpp
+    导入/BvImportWorkstation.cpp
+    导入/BvImportJobs.cpp
+    导入/BvImportCalib.cpp
 )
-# 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），协议/ 作为 PUBLIC include 目录；数学/ 经 quartz_align_math 传过来
-target_include_directories(quartz_align PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/协议)
+# 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），协议/、配置/ 与 导入/ 作为 PUBLIC include 目录；数学/ 经 quartz_align_math 传过来
+target_include_directories(quartz_align PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/协议 ${CMAKE_CURRENT_SOURCE_DIR}/配置 ${CMAKE_CURRENT_SOURCE_DIR}/导入)
 target_link_libraries(quartz_align PUBLIC quartz_align_math quartz_abi Qt6::Core)
 # 20261005 ZJH 没有 Q_OBJECT，关掉 AutoMoc 省一趟扫描
 set_target_properties(quartz_align PROPERTIES AUTOMOC OFF)
