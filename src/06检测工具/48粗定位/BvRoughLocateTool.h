@@ -1,0 +1,75 @@
+// 20261005 ZJH 由 scripts/new_tool.ps1 从 00模板 生成（粗定位 / BvRoughLocate），对位 P1-5a 改写为 BV 粗定位节点
+#pragma once
+#include "BvRoughLocateParams.h"
+#include "ITool.h"
+#include "Overlay.h"
+#include <HalconCpp.h>   // 20261005 ZJH 插件私有头：HNCCModel / HShapeModel 成员（不进任何公共头）
+#include <QPointF>
+#include <QString>
+#include <QVector>
+#include <array>
+
+namespace quartz::tools {
+
+// 20261005 ZJH 一个模板（候补槽）训练后的全部状态。模型**不落盘**：加载与训练输入变化时由训练图重训（差异登记表 D-038）
+struct BvSlotState {
+    bool                   bConfigured = false;   // 20261005 ZJH 这个候补配置了没有（模板 0 恒真）
+    bool                   bTrained = false;      // 20261005 ZJH 训练成功
+    QString                strDigest;             // 20261005 ZJH 训练输入摘要：与新参数的摘要相同就不重训（候补切换 O(1) 的来由）
+    QString                strNoModelReason;      // 20261005 ZJH 没训成的原因（报错时附在「Err:-12…」之后）
+    bv::BvRoughMode        mode = bv::BvRoughMode::Region;   // 20261005 ZJH 训练时的方式
+    HalconCpp::HNCCModel   hoNcc;                 // 20261005 ZJH 区域模型（HALCON 句柄引用计数，拷贝共享）
+    HalconCpp::HShapeModel hoShape;               // 20261005 ZJH 几何模型
+    double                 dCogRow = 0.0;         // 20261005 ZJH 训练域重心行（HALCON 匹配返回的就是它的位置）
+    double                 dCogCol = 0.0;         // 20261005 ZJH 训练域重心列
+    double                 dTrainSharp = 1.0;     // 20261005 ZJH 训练清晰度（算不出记 1，同 BV）
+    QString                strGrayType;           // 20261005 ZJH 训练灰度图的像素类型（查找图必须同型）
+    qint64                 nTrainSeq = 0;         // 20261005 ZJH 训练序号（诊断输出 trainSeq：同一份模型不变）
+};
+
+// 20261005 ZJH BetterVision「101 基础粗定位工具」复刻（规格 06-搜索工具.md §2.3、10 章 S-TL）：
+// 区域（HNCCModel）/ 几何（HShapeModel，近似）/ 固定点 三选一 + 第二参考点 + 候补模板 0..4（全部预训，按下标切换）。
+// 输出键（对位端口按名取，P1-5b）：x（=列）、y（=行）、angle（度，BV 正向 = −φ_HALCON）、score、aux0x、aux0y、aux0angle（恒 0）、
+// candidate、err（BV 错误号）、errText（「Err:%d」+ 说明）、found；多结果的列表；base（参考图 → 当前图的刚体，像素口径）
+class BvRoughLocateTool : public abi::ITool {
+public:
+    static QString staticTypeName() { return QStringLiteral("BvRoughLocate"); }   // 20261005 ZJH 进方案与参数签名，定了不改
+    QString typeName() const override { return staticTypeName(); }
+    // 20261005 ZJH 显示名带「BV」：复刻件，与 Quartz 自己的轮廓 / 灰度匹配区分开（脚手架按「粗定位」起的目录名 48粗定位，见 ToolCatalog 登记处注释）
+    QString displayName() const override { return QStringLiteral("BV 粗定位"); }
+    QString category() const override { return QStringLiteral("定位"); }
+    const QVector<abi::ParamSpec>& paramSpecs() const override { return BvRoughLocateParams::specs(); }
+    QVector<abi::FieldDesc> outputFields() const override;
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
+    abi::ToolStatus run(abi::ToolContext& ctx) override;
+    void save(QJsonObject& o) const override { m_params.toJson(o); }
+    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+
+private:
+    // 20261005 ZJH 一个结果（BV 的 CSearchResult 子集）
+    struct Hit {
+        double dX = 0.0;          // 20261005 ZJH 主点 x（列）
+        double dY = 0.0;          // 20261005 ZJH 主点 y（行）
+        double dAngle = 0.0;      // 20261005 ZJH 角度（度，BV 正向）
+        double dScore = 0.0;      // 20261005 ZJH 分数
+        double dAuxX = 0.0;       // 20261005 ZJH 第二点 x（开关关着时为 0，同 BV）
+        double dAuxY = 0.0;       // 20261005 ZJH 第二点 y
+        double dCogX = 0.0;       // 20261005 ZJH HALCON 返回的训练域重心位置 x（建 base 用）
+        double dCogY = 0.0;       // 20261005 ZJH 同上 y
+        double dScale = 1.0;      // 20261005 ZJH 几何方式的缩放（区域 / 固定点恒 1）
+        QVector<QPointF> vecBox;  // 20261005 ZJH 匹配框四角（当前图坐标，叠加与清晰度复核用）
+    };
+    // 20261005 ZJH 训练一个模板；失败返回假并说明原因（pOut 只在成功时有效）
+    bool trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* pOut, QString* pErr) const;
+    // 20261005 ZJH 训练输入摘要（只含会改变模型的字段；参考点、第二点、搜索参数都不在里面——改它们不用重训）
+    static QString digestOf(const bv::BvRoughTemplate& cfg);
+    // 20261005 ZJH 训练框四角（训练图坐标；区域取轴对齐框、几何取仿射框，固定点为空）
+    static QVector<QPointF> trainBoxOf(const bv::BvRoughTemplate& cfg);
+
+    BvRoughLocateParams                         m_params;               // 20261005 ZJH 当前生效的参数
+    std::array<BvSlotState, bv::kBvCandidateCount> m_arrSlots;           // 20261005 ZJH 五个模板的训练状态
+    bool                                        m_bParamsEverSet = false;   // 20261005 ZJH 第一次 applyParams 不算一次「点击训练」
+    qint64                                      m_nTrainSerial = 0;     // 20261005 ZJH 本实例累计训练次数（分配训练序号）
+};
+
+}   // namespace quartz::tools

@@ -2,6 +2,12 @@
 
 ## [2026-10-05]
 
+### 22:25 - P1-5a BV 粗定位节点
+- **修改文件**: `src/06检测工具/48粗定位/`（新建 BvRoughLocateParams / BvRoughLocateTool / Plugin / CMakeLists，scripts/new_tool.ps1 生成后改写）, `src/06检测工具/00公共/BvRoughModel.h`、`BvRoughImage.h`（新建）, `src/tests/TestBvRoughLocate.cpp`（新建）, 登记：`src/06检测工具/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、`src/01视觉内核/InstanceRegions.cpp`、`src/tests/TestFieldDecl.cpp`（算子数 46）, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增
+- **修改内容**: BetterVision 复刻 P1-5a：复刻「101 基础粗定位工具」的检测节点（类型 BvRoughLocate、显示名「BV 粗定位」）。区域 = HALCON NCC（scRect 取整训练框、层数 = CoarseScale、角度训练时固化、最低分 0.9×AcceptScore、Accuracy→亚像素）；几何 = 形状模型近似（全周 + 尺度 0.8–1.2 建模、搜索时下发 BV 搜索角 / 缩放）；固定点 = 搜索图中心 (⌊W/2⌋,⌊H/2⌋) 或参考点、角 0 分 1；第二参考点 A′=P+R(θ)(A−O)、关时输出 0；候补 0..4（模板 0 铺顶层、候补 1..4 走 candidates JSON），按训练输入摘要逐个预训，切 candidate 不重训（trainSeq 诊断）；彩色转灰 ⌊(R+2G+B)/4⌋；最多 min(N,50) 个、可选坐标排序与清晰度复核（自写 Sobel 均值，近似）；BV 错误号 −1/−2/−11/−12/−21/−22 与「Err:%d」文本；角度 BV 正向；base 按像素口径把参考点精确映到主点；单帧上限 ≤3 s、急停 3 s 内 Aborted。BV 模板导入：bv::loadModelDir 按名严格读 Model.xml（缺键点名、越界报错、107 / 非 101 / 掩模模板拒绝），Model.pts 丢弃、Model.bmp 重训。用例 16 条（S-NUM-08/09、S-TL-03/04/06/07/08/09/10/11/13/18、急停、BV 样例可选），合成纹理实测区域 0.070 px / 0.008°、几何 0.087 px / 0.003°；本机 16 份 BV 101 模板全部重训后自搜回到 ModelPoint。偏离登记 D-028…D-042、裁定 R-009…R-013
+- **关联功能**: BetterVision 复刻 P1-5a（位置接入 P1-5b 待引擎合入后做）
+
 ### 20:15 - P1-3 对位配置模型与导入
 - **修改文件**: `src/01视觉内核/对位/配置/`（AlignConfig / AlignProduct / AlignCalibRecord / AlignSearchData / AlignDataStore / AlignDataFile / AlignJsonUtil）, `src/01视觉内核/对位/导入/`（BvConfigImporter 及 System / Workstation / Jobs / Calib 分文件、BvXmlTree、BvImportReport）, `src/01视觉内核/Solution.h/.cpp`（align 顶层段）, `src/tests/TestAlignConfig.cpp`、`TestAlignDataStore.cpp`、`TestBvConfigImporter.cpp`, `tests_data/bv_import/`（手写夹具）, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 新增

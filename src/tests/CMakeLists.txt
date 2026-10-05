@@ -150,6 +150,7 @@ add_executable(quartz_tests
     TestStationRunner.cpp
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestBvRoughLocate.cpp
     TestTrendEdge.cpp
     TestDlSegment.cpp
     TestDlAnomaly.cpp

@@ -1,0 +1,589 @@
+// 20261005 ZJH 由 scripts/new_tool.ps1 从 00模板 生成（粗定位 / BvRoughLocate），对位 P1-5a 改写为 BV 粗定位节点。
+// 规格：docs/reference/bettervision/06-搜索工具.md §1、§2.3（BaseRoughSearchTool.cpp 区域训练 :1608-1751、区域搜索 :2198-2350、
+// 固定点 :1753-1789 / :2352-2443、错误文本 :3464-3547）；10-复刻规格与缺陷清单.md §3.15。偏离 BV 之处逐条见差异登记表 D-028 起。
+//
+// 一次 run 的流水（= BV Search 的运行态全链，页签索引 −1）：
+//   清输出 → 急停 / 节拍检查 → 选中的候补是否训好（否：−2 / −12 / −22）→ 取输入图 → 彩色转灰（失败：−1 / −11 / −21）
+//   → 按方式匹配（区域 NCC / 几何形状模型 / 固定点）→ [可选] 坐标排序 → 前 min(N,50) 个候选：[可选] 清晰度复核、第二参考点随动
+//   → 结果为空即「定位失败」（−1 / −11），否则写主点、角度、分数、第二点、列表、基准
+#include "BvRoughLocateTool.h"
+#include "BaseTransform.h"     // 20261005 ZJH abi::homToTuple（逐结果位姿）
+#include "BvRoughImage.h"      // 20261005 ZJH 彩色转灰、清晰度量（06检测工具/00公共）
+#include "CheckItem.h"
+#include "Overlay.h"
+#include "PathExpand.h"        // 20261005 ZJH abi::resolveRecipePath：训练图 / 掩模的相对路径按配方目录解
+#include "ToolHelpers.h"       // 20261005 ZJH field / listField / rectOverlay / halconErrorText / kErrOperatorTimeout
+#include <QCoreApplication>    // 20261005 ZJH 报错文字走 translate（06 是 ERROR_DIRS）
+#include <QMetaType>
+#include <QVariantList>
+#include <algorithm>           // 20261005 ZJH std::min / std::max
+#include <cmath>               // 20261005 ZJH std::floor / std::isfinite
+#include <limits>              // 20261005 ZJH quiet_NaN
+
+namespace quartz::tools {
+
+namespace {
+
+constexpr double kDegToRad = bv::kBvPi / 180.0;   // 20261005 ZJH 度 → 弧度
+constexpr double kRadToDeg = 180.0 / bv::kBvPi;   // 20261005 ZJH 弧度 → 度
+// 20261005 ZJH 重叠阈值：BV 从不调 SetOverlapThreshold，库内缺省闭源（09 §9.6.1 第 3 条）；取 HALCON 缺省 0.5（近似）
+constexpr double kMaxOverlap = 0.5;
+// 20261005 ZJH 形状匹配贪婪度：HALCON 缺省 0.9
+constexpr double kGreediness = 0.9;
+// 20261005 ZJH 几何模型按 BV 界面的缩放范围 [0.8, 1.2] 一次建好、按全角度建好，搜索时再下发 BV 的搜索角与缩放
+// （BV 几何训练不设角度 / 尺度、每次搜索下发，06 §1.6(a) 第 7 条；HALCON 形状模型的角度 / 尺度范围要在建模时给）
+constexpr double kGeoScaleMin = 0.8;
+constexpr double kGeoScaleMax = 1.2;
+// 20261005 ZJH 结果十字的半长（BV 结果十字 40×40，06 §1.14）
+constexpr double kCrossHalf = 20.0;
+
+// 20261005 ZJH 生效的单帧查找上限：参数规格已钳到 [100, 3000]，这里再兜一次底（急停 3 秒内停下的保证不能只靠界面）
+Hlong effectiveTimeoutMs(int nTimeoutMs) {
+    return static_cast<Hlong>(std::clamp(nTimeoutMs, 100, 3000));   // 20261005 ZJH 交回毫秒
+}
+
+// 20261005 ZJH 一个点经「重心刚体 + 尺度」搬到当前图：x' = P_cog + s·R(θ)(x − cog)。θ 度、BV 正向
+QPointF moveByCog(const QPointF& ptCogNow, double dThetaDeg, double dScale, const QPointF& ptCogRef, const QPointF& ptX) {
+    const QPointF ptScaled(ptCogRef.x() + dScale * (ptX.x() - ptCogRef.x()), ptCogRef.y() + dScale * (ptX.y() - ptCogRef.y()));   // 20261005 ZJH 先绕重心缩放
+    return bv::followPoint(ptCogNow, dThetaDeg, ptCogRef, ptScaled);   // 20261005 ZJH 再刚体搬运（followPoint 不乘尺度）
+}
+
+// 20261005 ZJH 一组点的轴对齐外接框（BV 的 m_MatchRect = 匹配仿射框的外接框，清晰度复核在它上面算）
+bv::BvRect boundingRectOf(const QVector<QPointF>& vecPts) {
+    bv::BvRect r;                                                  // 20261005 ZJH 输出
+    if (vecPts.isEmpty()) return r;                                // 20261005 ZJH 没有点：空框
+    double dMinX = vecPts.first().x(), dMaxX = dMinX;              // 20261005 ZJH x 范围
+    double dMinY = vecPts.first().y(), dMaxY = dMinY;              // 20261005 ZJH y 范围
+    // 20261005 ZJH 逐点扩
+    for (const QPointF& p : vecPts) {
+        dMinX = std::min(dMinX, p.x()); dMaxX = std::max(dMaxX, p.x());   // 20261005 ZJH x
+        dMinY = std::min(dMinY, p.y()); dMaxY = std::max(dMaxY, p.y());   // 20261005 ZJH y
+    }
+    r.dX = dMinX; r.dY = dMinY; r.dW = dMaxX - dMinX; r.dH = dMaxY - dMinY;   // 20261005 ZJH 左上 + 尺寸
+    return r;                                                      // 20261005 ZJH 交回
+}
+
+// 20261005 ZJH 像素化框 → HALCON 区域（右下含边：gen_rectangle1(Top, Left, Bottom−1, Right−1)，09 §9 scRect 行）
+HalconCpp::HRegion regionOf(const bv::BvPixelRect& p) {
+    HalconCpp::HRegion h;                                          // 20261005 ZJH 输出
+    h.GenRectangle1(static_cast<double>(p.nTop), static_cast<double>(p.nLeft),
+                    static_cast<double>(p.nBottom - 1), static_cast<double>(p.nRight - 1));   // 20261005 ZJH double 重载（不经 Hlong 截断）
+    return h;                                                      // 20261005 ZJH 交回
+}
+
+// 20261005 ZJH 训练域：框 ∩ 图 − 掩模（掩模 .hobj = 要忽略的像素）
+HalconCpp::HRegion trainDomainOf(const HalconCpp::HRegion& hoBox, const HalconCpp::HImage& hoGray, const QString& strMask) {
+    HalconCpp::HRegion hoDomain = hoBox.Intersection(hoGray.GetDomain());   // 20261005 ZJH 框与图求交
+    // 20261005 ZJH 有掩模就扣掉
+    if (!strMask.isEmpty()) {
+        HalconCpp::HRegion hoMask;                                           // 20261005 ZJH 掩模区域
+        hoMask.ReadRegion(abi::resolveRecipePath(strMask).toUtf8().constData());   // 20261005 ZJH 读盘（失败抛异常，由调用方转说明）
+        hoDomain = hoDomain.Difference(hoMask);                              // 20261005 ZJH 扣除
+    }
+    return hoDomain;                                                         // 20261005 ZJH 交回
+}
+
+// 20261005 ZJH 十字叠加（两段折线）
+void appendCross(QVector<abi::OverlayItem>* pOv, const QPointF& pt, abi::OverlayColor color) {
+    abi::OverlayItem h;                                            // 20261005 ZJH 横
+    h.kind = abi::OverlayKind::Polyline; h.color = color;
+    h.pts = {QPointF(pt.x() - kCrossHalf, pt.y()), QPointF(pt.x() + kCrossHalf, pt.y())};
+    abi::OverlayItem v = h;                                        // 20261005 ZJH 竖
+    v.pts = {QPointF(pt.x(), pt.y() - kCrossHalf), QPointF(pt.x(), pt.y() + kCrossHalf)};
+    pOv->push_back(h);                                             // 20261005 ZJH 加横
+    pOv->push_back(v);                                             // 20261005 ZJH 加竖
+}
+
+}   // namespace
+
+// ============================================================================
+// 20261005 ZJH 输出字段
+// ============================================================================
+
+QVector<abi::FieldDesc> BvRoughLocateTool::outputFields() const {
+    return {field("found", "找到", QMetaType::Bool),
+            field("count", "个数", QMetaType::Int),
+            field("x", "X（列）", QMetaType::Double, "px"),
+            field("y", "Y（行）", QMetaType::Double, "px"),
+            field("angle", "角度", QMetaType::Double, "°"),
+            field("score", "分数", QMetaType::Double),
+            field("aux0x", "第二点 X", QMetaType::Double, "px"),
+            field("aux0y", "第二点 Y", QMetaType::Double, "px"),
+            field("aux0angle", "第二点角度", QMetaType::Double, "°"),
+            field("candidate", "候补号", QMetaType::Int),
+            field("err", "错误号", QMetaType::Int),
+            field("errText", "错误说明", QMetaType::QString),
+            field("trainSeq", "训练序号", QMetaType::LongLong),
+            // 20261005 ZJH 多结果（同序、第 i 个是同一个结果：同一个轴名 result；不是三个匹配的 instance 轴——本节点不当逐个检测的源）
+            listField("xs", "全部 X", QMetaType::Double, "px", "result"),
+            listField("ys", "全部 Y", QMetaType::Double, "px", "result"),
+            listField("angles", "全部角度", QMetaType::Double, "°", "result"),
+            listField("scores", "全部分数", QMetaType::Double, "", "result"),
+            listField("aux0xs", "全部第二点 X", QMetaType::Double, "px", "result"),
+            listField("aux0ys", "全部第二点 Y", QMetaType::Double, "px", "result"),
+            listField("bases", "全部位姿", QMetaType::QVariantList, "", "result"),
+            field(abi::kFieldBase, "基准", QMetaType::UnknownType),
+            field(abi::kFieldOk, "通过", QMetaType::Bool),
+            listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
+            listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
+}
+
+// ============================================================================
+// 20261005 ZJH 训练
+// ============================================================================
+
+QString BvRoughLocateTool::digestOf(const bv::BvRoughTemplate& cfg) {
+    // 20261005 ZJH 公共部分：方式、训练图路径、转灰通道（%.17g 保证 double 逐位可比）
+    QString s = bv::modeText(cfg.mode) + QLatin1Char('|') + cfg.strRefImage + QLatin1Char('|') + bv::channelText(cfg.channel);
+    auto num = [](double d) { return QString::number(d, 'g', 17); };   // 20261005 ZJH 浮点 → 逐位文本
+    switch (cfg.mode) {
+    case bv::BvRoughMode::Region: {
+        const bv::BvPixelRect p = bv::pixelize(cfg.patternRect);       // 20261005 ZJH 像素化后的训练框（像素一样就是同一个模板）
+        s += QStringLiteral("|%1,%2,%3,%4|").arg(p.nLeft).arg(p.nTop).arg(p.nRight).arg(p.nBottom);
+        s += cfg.strMaskFile + QLatin1Char('|') + QString::number(cfg.nCoarseScale)
+           + QLatin1Char('|') + num(cfg.dTrainAngleLow) + QLatin1Char('|') + num(cfg.dTrainAngleHigh);   // 20261005 ZJH 掩模、层数、训练角
+        break;
+    }
+    case bv::BvRoughMode::Geometry: {
+        const bv::BvAffineRect& a = cfg.quickRect;                      // 20261005 ZJH 仿射框
+        s += QLatin1Char('|') + num(a.dCenterX) + QLatin1Char(',') + num(a.dCenterY) + QLatin1Char(',') + num(a.dXLength)
+           + QLatin1Char(',') + num(a.dYLength) + QLatin1Char(',') + num(a.dXRotation) + QLatin1Char(',') + num(a.dSkew);
+        s += QLatin1Char('|') + cfg.strMaskFile + QLatin1Char('|') + num(cfg.dGrau) + QLatin1Char('|')
+           + QString::number(cfg.nNoiseThre) + QLatin1Char('|') + QString::number(cfg.nLengthThre);   // 20261005 ZJH 掩模与三个几何参数
+        break;
+    }
+    case bv::BvRoughMode::Fixed:
+        break;   // 20261005 ZJH 固定点没有模型：方式 + 训练图就够了
+    }
+    return s;   // 20261005 ZJH 交回摘要
+}
+
+QVector<QPointF> BvRoughLocateTool::trainBoxOf(const bv::BvRoughTemplate& cfg) {
+    switch (cfg.mode) {
+    case bv::BvRoughMode::Region: {
+        const bv::BvRect& r = cfg.patternRect;                          // 20261005 ZJH 轴对齐训练框
+        return {QPointF(r.dX, r.dY), QPointF(r.dX + r.dW, r.dY), QPointF(r.dX + r.dW, r.dY + r.dH), QPointF(r.dX, r.dY + r.dH)};   // 20261005 ZJH 左上起顺时针
+    }
+    case bv::BvRoughMode::Geometry: {
+        const bv::BvAffineRect& a = cfg.quickRect;                      // 20261005 ZJH 仿射训练框（斜切按 0）
+        const double dC = std::cos(a.dXRotation), dS = std::sin(a.dXRotation);   // 20261005 ZJH x 轴方向 (cos, sin)（BV 正向）
+        const double dHx = a.dXLength * 0.5, dHy = a.dYLength * 0.5;   // 20261005 ZJH 半长
+        // 20261005 ZJH 角点 = 中心 ± hx·ux ± hy·uy，ux = (c, s)、uy = (−s, c)
+        auto corner = [&](double dU, double dV) { return QPointF(a.dCenterX + dU * dC - dV * dS, a.dCenterY + dU * dS + dV * dC); };
+        return {corner(-dHx, -dHy), corner(dHx, -dHy), corner(dHx, dHy), corner(-dHx, dHy)};   // 20261005 ZJH 四角
+    }
+    case bv::BvRoughMode::Fixed:
+        break;   // 20261005 ZJH 固定点没有训练框
+    }
+    return {};   // 20261005 ZJH 空
+}
+
+bool BvRoughLocateTool::trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* pOut, QString* pErr) const {
+    BvSlotState s;                                                         // 20261005 ZJH 新状态（成功才交出）
+    s.bConfigured = true;                                                  // 20261005 ZJH 能走到训练的都配置了
+    s.mode = cfg.mode;                                                     // 20261005 ZJH 记下方式
+    s.strDigest = digestOf(cfg);                                           // 20261005 ZJH 记下输入摘要
+    try {
+        HalconCpp::HImage hoRef;                                           // 20261005 ZJH 训练图
+        hoRef.ReadImage(abi::resolveRecipePath(cfg.strRefImage).toUtf8().constData());   // 20261005 ZJH 读盘（BV 的 Model.bmp）
+        HalconCpp::HImage hoGray;                                          // 20261005 ZJH 转灰后的训练图
+        QString strConv;                                                   // 20261005 ZJH 转灰失败原因
+        // 20261005 ZJH 训练图与搜索图按同一通道转灰（06 §1.5 最后一句）
+        if (!bv::toProcessImage(hoRef, cfg.channel, &hoGray, &strConv)) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "训练图转灰失败：%1").arg(strConv);
+            return false;                                                  // 20261005 ZJH 失败
+        }
+        s.strGrayType = QString::fromUtf8(hoGray.GetImageType()[0].S().Text());   // 20261005 ZJH 记下像素类型（查找图要同型）
+        switch (cfg.mode) {
+        case bv::BvRoughMode::Fixed:
+            break;   // 20261005 ZJH 固定点：训练只是确认有训练图（BV FixToolTrain 恒成功，搜索时主点按搜索图算）
+        case bv::BvRoughMode::Region: {
+            const bv::BvPixelRect pr = bv::pixelize(cfg.patternRect);      // 20261005 ZJH 训练框取整到像素（scRect 规则）
+            const HalconCpp::HRegion hoDomain = trainDomainOf(regionOf(pr), hoGray, cfg.strMaskFile);   // 20261005 ZJH 训练域
+            // 20261005 ZJH 训练域重心 = HALCON NCC 模型的缺省原点；查找返回的就是它的位置，参考点由它推出（不改模型原点：模型可在候补间共享、改参考点不用重训）
+            if (hoDomain.AreaCenter(&s.dCogRow, &s.dCogCol) <= 0) {
+                if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "区域训练框落在训练图外（或被掩模全部挡掉）");
+                return false;                                              // 20261005 ZJH 失败
+            }
+            const HalconCpp::HImage hoTpl = hoGray.ReduceDomain(hoDomain); // 20261005 ZJH 模板 = 训练域里的灰度
+            // 20261005 ZJH create_ncc_model：金字塔层数 = CoarseScale（太大时 HALCON 自动减层，实测 7→6）；角度在训练时固化：
+            // BV [lo, hi]（顺时针正）→ HALCON 起始 −hi、跨度 hi−lo（逆时针正）；lo == hi 时跨度 0 即单角度（= SetDofNominalRotate）。
+            // 角度步长取 auto：实测比手给更细的步长插值更准（200×200 纹理模板 auto 0.007°，0.2° 步长反而 0.06°）
+            s.hoNcc.CreateNccModel(hoTpl, HalconCpp::HTuple(static_cast<Hlong>(cfg.nCoarseScale)),
+                                   -cfg.dTrainAngleHigh * kDegToRad, (cfg.dTrainAngleHigh - cfg.dTrainAngleLow) * kDegToRad,
+                                   HalconCpp::HTuple("auto"), HalconCpp::HString("use_polarity"));
+            double dSharp = 0.0;                                           // 20261005 ZJH 训练清晰度
+            // 20261005 ZJH 清晰度在训练框上算（BaseRoughSearchTool.cpp:1713）；算不出或为 0 记 1（:1726）
+            s.dTrainSharp = (bv::sharpnessOf(hoGray, pr, &dSharp) && dSharp > 0.0) ? dSharp : 1.0;
+            break;
+        }
+        case bv::BvRoughMode::Geometry: {
+            const bv::BvAffineRect& a = cfg.quickRect;                     // 20261005 ZJH 几何训练框
+            HalconCpp::HRegion hoBox;                                      // 20261005 ZJH 旋转矩形区域
+            hoBox.GenRectangle2(a.dCenterY, a.dCenterX, -a.dXRotation, a.dXLength * 0.5, a.dYLength * 0.5);   // 20261005 ZJH BV 角取反 = HALCON phi；斜切按 0（D-031）
+            const HalconCpp::HRegion hoDomain = trainDomainOf(hoBox, hoGray, cfg.strMaskFile);   // 20261005 ZJH 训练域
+            // 20261005 ZJH 训练域为空
+            if (hoDomain.AreaCenter(&s.dCogRow, &s.dCogCol) <= 0) {
+                if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "几何训练框落在训练图外（或被掩模全部挡掉）");
+                return false;                                              // 20261005 ZJH 失败
+            }
+            const HalconCpp::HImage hoTpl = hoGray.ReduceDomain(hoDomain); // 20261005 ZJH 模板
+            // 20261005 ZJH 近似映射（D-030）：NoiseThre → Contrast 上下阈值、LengthThre → min_size；MinContrast 取一半（须 < Contrast）；
+            // Grau 不映射（金字塔层数 auto）。角度全周、尺度 [0.8,1.2] 建模，搜索时按 BV 的搜索角 / 缩放下发
+            const Hlong nNoise = static_cast<Hlong>(cfg.nNoiseThre);        // 20261005 ZJH 对比度
+            const Hlong nMinSize = static_cast<Hlong>(std::max(1, cfg.nLengthThre));   // 20261005 ZJH 最短轮廓（HALCON 要 ≥ 1）
+            const Hlong nMinContrast = std::max<Hlong>(0, std::min<Hlong>(nNoise - 1, nNoise / 2));   // 20261005 ZJH 最小对比度
+            HalconCpp::HTuple htContrast;                                  // 20261005 ZJH [low, high, min_size]
+            htContrast.Append(nNoise);                                     // 20261005 ZJH 下阈值
+            htContrast.Append(nNoise);                                     // 20261005 ZJH 上阈值（单阈值）
+            htContrast.Append(nMinSize);                                   // 20261005 ZJH 最短轮廓
+            s.hoShape.CreateScaledShapeModel(hoTpl, HalconCpp::HTuple("auto"), -bv::kBvPi, 2.0 * bv::kBvPi, HalconCpp::HTuple("auto"),
+                                             kGeoScaleMin, kGeoScaleMax, HalconCpp::HTuple("auto"), HalconCpp::HTuple("auto"),
+                                             HalconCpp::HString("use_polarity"), htContrast, HalconCpp::HTuple(nMinContrast));
+            double dSharp = 0.0;                                           // 20261005 ZJH 训练清晰度
+            const bv::BvPixelRect pb = bv::pixelize(boundingRectOf(trainBoxOf(cfg)));   // 20261005 ZJH 仿射框的外接框（BaseRoughSearchTool 几何训练同法）
+            s.dTrainSharp = (bv::sharpnessOf(hoGray, pb, &dSharp) && dSharp > 0.0) ? dSharp : 1.0;   // 20261005 ZJH 算不出记 1
+            break;
+        }
+        }
+    } catch (HalconCpp::HException& e) {
+        if (pErr) *pErr = halconErrorText(e);                              // 20261005 ZJH 原文 + 出错算子
+        return false;                                                      // 20261005 ZJH 失败
+    }
+    s.bTrained = true;                                                     // 20261005 ZJH 训好了
+    *pOut = s;                                                             // 20261005 ZJH 交出
+    return true;                                                           // 20261005 ZJH 成功
+}
+
+bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) {
+    BvRoughLocateParams next;                                              // 20261005 ZJH 新参数
+    if (!next.fromSet(params, pErr)) return false;                         // 20261005 ZJH 校验不过：什么都不变
+    const bool bFirst = !m_bParamsEverSet;                                 // 20261005 ZJH 第一次（装配方）不算一次点击
+    const bool bForce = !bFirst && next.trainRequest() != m_params.trainRequest();   // 20261005 ZJH 点了「训练」：全部重训
+    // 20261005 ZJH 点了训练却没有训练图：明确拒绝（与灰度匹配同一口径）
+    if (bForce && next.slot(0).strRefImage.isEmpty()) {
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "训练计数递增了但训练图为空，无法训练");
+        return false;                                                      // 20261005 ZJH 拒绝
+    }
+    std::array<BvSlotState, bv::kBvCandidateCount> arrNew = m_arrSlots;   // 20261005 ZJH 在副本上训，全部成功才换上
+    qint64 nSerial = m_nTrainSerial;                                       // 20261005 ZJH 训练序号计数（副本）
+    // 20261005 ZJH 五个模板逐个看：输入没变就原样留着——这就是「候补全部预训、切换只改下标」：切 candidate 不进任何一个分支
+    for (int j = 0; j < bv::kBvCandidateCount; ++j) {
+        const bool bConf = next.slotConfigured(j);                         // 20261005 ZJH 这个候补配置了没有
+        const bv::BvRoughTemplate& cfg = next.slot(j);                     // 20261005 ZJH 它的配置
+        const QString strDigest = bConf ? digestOf(cfg) : QStringLiteral("<unconfigured>");   // 20261005 ZJH 输入摘要
+        BvSlotState& cur = arrNew[static_cast<size_t>(j)];                // 20261005 ZJH 槽
+        if (!bForce && strDigest == cur.strDigest) continue;               // 20261005 ZJH 输入没变：不重训
+        BvSlotState s;                                                     // 20261005 ZJH 这个槽的新状态
+        s.bConfigured = bConf;                                             // 20261005 ZJH 配置与否
+        s.strDigest = strDigest;                                           // 20261005 ZJH 摘要
+        s.mode = cfg.mode;                                                 // 20261005 ZJH 方式（未训练时错误号按它取）
+        // 20261005 ZJH 没配置的候补：留一个「未配置」的空槽（选中它时报 −12）
+        if (!bConf) {
+            s.strNoModelReason = QCoreApplication::translate("BvRoughLocateTool", "候补 %1 没有配置").arg(j);
+            cur = s;                                                       // 20261005 ZJH 换上
+            continue;                                                      // 20261005 ZJH 下一个
+        }
+        // 20261005 ZJH 没有训练图：未训练（不是错误——用户可能还没取图；run 时报 −2 / −12 / −22）
+        if (cfg.strRefImage.isEmpty()) {
+            s.strNoModelReason = QCoreApplication::translate("BvRoughLocateTool", "没有训练图（refImage 为空）");
+            cur = s;                                                       // 20261005 ZJH 换上
+            continue;                                                      // 20261005 ZJH 下一个
+        }
+        QString strErr;                                                    // 20261005 ZJH 训练错误
+        // 20261005 ZJH 训练
+        if (!trainSlot(cfg, &s, &strErr)) {
+            // 20261005 ZJH 用户改动触发的训练失败：拒绝整份参数，状态一个字不变（界面回显原因）
+            if (!bFirst) {
+                if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "模板 %1 训练失败：%2").arg(j).arg(strErr);
+                return false;                                              // 20261005 ZJH 拒绝
+            }
+            // 20261005 ZJH 装配方时训不成：不挡整条流程装载，这个槽记为未训练（run 时报错号并附原因）
+            BvSlotState f;                                                 // 20261005 ZJH 失败槽
+            f.bConfigured = true;                                          // 20261005 ZJH 配置了
+            f.strDigest = strDigest;                                       // 20261005 ZJH 同一份输入不反复重试（点「训练」才重来）
+            f.mode = cfg.mode;                                             // 20261005 ZJH 方式
+            f.strNoModelReason = strErr;                                   // 20261005 ZJH 原因
+            cur = f;                                                       // 20261005 ZJH 换上
+            continue;                                                      // 20261005 ZJH 下一个
+        }
+        s.nTrainSeq = ++nSerial;                                           // 20261005 ZJH 分配训练序号
+        cur = s;                                                           // 20261005 ZJH 换上
+    }
+    // 20261005 ZJH 全部完成：落地
+    m_params = next;                                                       // 20261005 ZJH 参数
+    m_arrSlots = arrNew;                                                   // 20261005 ZJH 模型
+    m_nTrainSerial = nSerial;                                              // 20261005 ZJH 序号
+    m_bParamsEverSet = true;                                               // 20261005 ZJH 以后的递增才算点击
+    return true;                                                           // 20261005 ZJH 成功
+}
+
+// ============================================================================
+// 20261005 ZJH 运行
+// ============================================================================
+
+abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
+    abi::ResultTable& table = ctx.table();                                 // 20261005 ZJH 结果表
+    const QString& strNode = ctx.strNode;                                  // 20261005 ZJH 本节点名
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();          // 20261005 ZJH 「没量到」
+    const int nCand = m_params.candidate();                                // 20261005 ZJH 选中的候补（参数已钳到 0..4）
+    const bv::BvRoughTemplate& cfg = m_params.slot(nCand);                 // 20261005 ZJH 它的配置
+    const BvSlotState& slot = m_arrSlots[static_cast<size_t>(nCand)];      // 20261005 ZJH 它的训练状态
+    // 20261005 ZJH 没配置的候补按区域方式报（缺省方式），配置了按它自己的方式
+    const bv::BvRoughMode mode = slot.bConfigured ? cfg.mode : bv::BvRoughMode::Region;
+    const int nErrLocate = bv::locateErrorOf(mode);                        // 20261005 ZJH 本方式的「定位失败」码
+    // ---- 20261005 ZJH ① 每轮先把自己声明的输出清成缺省（检查清单第 12 条：失败路径不能留上一轮的值）----
+    table.setScalar(strNode, QStringLiteral("found"), {false});
+    table.setScalar(strNode, QStringLiteral("count"), {0});
+    for (const char* szKey : {"x", "y", "angle", "score", "aux0x", "aux0y", "aux0angle"}) table.setScalar(strNode, QLatin1String(szKey), {dNaN});
+    table.setScalar(strNode, QStringLiteral("candidate"), {nCand});
+    table.setScalar(strNode, QStringLiteral("err"), {bv::kErrNone});
+    table.setScalar(strNode, QStringLiteral("errText"), {QString()});
+    table.setScalar(strNode, QStringLiteral("trainSeq"), {static_cast<qlonglong>(slot.nTrainSeq)});
+    for (const char* szKey : {"xs", "ys", "angles", "scores", "aux0xs", "aux0ys", "bases"}) table.setScalar(strNode, QLatin1String(szKey), {});
+    table.setScalar(strNode, QLatin1String(abi::kFieldOk), {false});
+    table.setScalar(strNode, QLatin1String(abi::kFieldItems), {});
+    table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), {});
+    // 20261005 ZJH 统一的失败出口：写 BV 错误号与「Err:%d」文本，ctx.strError = 文本 +（原因）
+    auto fail = [&](int nErr, const QString& strWhy, abi::ToolStatus status) {
+        const QString strInfo = bv::errorInfoOf(nErr);                     // 20261005 ZJH 「Err:-12区域工具训练未成功」
+        table.setScalar(strNode, QStringLiteral("err"), {nErr});           // 20261005 ZJH 错误号
+        table.setScalar(strNode, QStringLiteral("errText"), {strInfo});    // 20261005 ZJH 错误文本（BV 原样）
+        ctx.strError = strWhy.isEmpty() ? strInfo : QCoreApplication::translate("BvRoughLocateTool", "%1（%2）").arg(strInfo, strWhy);   // 20261005 ZJH 附原因
+        return status;                                                     // 20261005 ZJH 交回状态
+    };
+    // ---- 20261005 ZJH ② 急停与节拍预算（匹配前先看一眼：停了就不开始）----
+    if (ctx.stopRequested()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
+    if (ctx.deadlinePassed()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "节拍预算已用完"), abi::ToolStatus::Timeout);
+    // ---- 20261005 ZJH ③ 未训练：几何 −2、区域 −12、固定点 −22（BaseRoughSearchTool.cpp:2021-2025 / :2200-2204 / :2354-2358）----
+    if (!slot.bConfigured || !slot.bTrained) return fail(bv::untrainedErrorOf(mode), slot.strNoModelReason, abi::ToolStatus::ConfigError);
+    // ---- 20261005 ZJH ④ 输入图 ----
+    if (!table.hasImage(m_params.imageFrom()))
+        return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "没有输入图：%1").arg(m_params.imageFrom()), abi::ToolStatus::BadInput);
+    const HalconCpp::HImage hoIn = table.image(m_params.imageFrom());     // 20261005 ZJH 输入图
+    HalconCpp::HImage hoGray;                                              // 20261005 ZJH 转灰后的搜索图
+    QString strConv;                                                       // 20261005 ZJH 转灰失败原因
+    // ---- 20261005 ZJH ⑤ 彩色转灰：失败记本方式的「定位失败」码（06 §1.5 最后一句）----
+    if (!bv::toProcessImage(hoIn, cfg.channel, &hoGray, &strConv)) return fail(nErrLocate, strConv, abi::ToolStatus::BadInput);
+    const QPointF ptModel = bv::modelPointOf(cfg);                         // 20261005 ZJH 参考点 O（训练图坐标）
+    const QPointF ptCogRef(slot.dCogCol, slot.dCogRow);                    // 20261005 ZJH 训练域重心（x = 列、y = 行）
+    const QVector<QPointF> vecBoxRef = trainBoxOf(cfg);                    // 20261005 ZJH 训练框四角（训练图坐标）
+    QVector<Hit> vecRaw;                                                   // 20261005 ZJH 匹配出来的候选（排序前）
+    QVector<abi::OverlayItem> ovSearch;                                    // 20261005 ZJH 搜索框叠加（找不到也画）
+    bool bTimedOut = false;                                                // 20261005 ZJH 单帧上限到了
+    // ---- 20261005 ZJH ⑥ 按方式找 ----
+    try {
+        Hlong nW = 0, nH = 0;                                              // 20261005 ZJH 搜索图宽高
+        hoGray.GetImageSize(&nW, &nH);                                     // 20261005 ZJH 取尺寸
+        // 20261005 ZJH 匹配两种方式共用：搜索域（整幅或框内）与像素类型检查
+        HalconCpp::HImage hoSearch = hoGray;                               // 20261005 ZJH 搜索用的图（domain = 搜索范围）
+        bool bEmptySearch = false;                                         // 20261005 ZJH 搜索框与图不相交
+        if (mode != bv::BvRoughMode::Fixed) {
+            const QString strType = QString::fromUtf8(hoGray.GetImageType()[0].S().Text());   // 20261005 ZJH 搜索图类型
+            // 20261005 ZJH 训练图与搜索图位深不同：HALCON 会抛「类型不对」，提前说清
+            if (strType != slot.strGrayType)
+                return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "输入图像素类型 %1 与训练图 %2 不同").arg(strType, slot.strGrayType),
+                            abi::ToolStatus::BadInput);
+            // 20261005 ZJH 指定搜索框：domain = 像素化框 ∩ 图（BV 的 SearchRect；HALCON 的判据是模型原点 = 训练域重心落在框内，BV 闭源，D-028）
+            if (!cfg.bSearchFull) {
+                const bv::BvPixelRect ps = bv::pixelize(cfg.searchRect);   // 20261005 ZJH 取整
+                const HalconCpp::HRegion hoDom = regionOf(ps).Intersection(hoGray.GetDomain());   // 20261005 ZJH 与图求交
+                double dR = 0.0, dC = 0.0;                                 // 20261005 ZJH 面积中心（不用）
+                bEmptySearch = hoDom.AreaCenter(&dR, &dC) <= 0;            // 20261005 ZJH 空 = 框在图外
+                if (!bEmptySearch) hoSearch = hoGray.ReduceDomain(hoDom);  // 20261005 ZJH 限域
+                ovSearch.push_back(rectOverlay((ps.nTop + ps.nBottom) * 0.5, (ps.nLeft + ps.nRight) * 0.5, 0.0,
+                                               ps.width() * 0.5, ps.height() * 0.5));   // 20261005 ZJH 搜索框叠加（Info 色）
+            }
+        }
+        const Hlong nCap = static_cast<Hlong>(bv::effectiveResultCap(cfg));   // 20261005 ZJH min(N, 50)
+        switch (mode) {
+        case bv::BvRoughMode::Fixed: {
+            // 20261005 ZJH 固定点（BaseRoughSearchTool.cpp:2379-2424）：主点 = 搜索图中心 (⌊W/2⌋, ⌊H/2⌋) 或参考点；角 0、分 1；恒 1 个
+            Hit h;                                                         // 20261005 ZJH 唯一结果
+            const QPointF ptCenter(static_cast<double>(nW / 2), static_cast<double>(nH / 2));   // 20261005 ZJH 整数除法 = 向下取整
+            const QPointF ptMain = cfg.fixedPosMode == bv::BvFixedPosMode::ImageCenter ? ptCenter : ptModel;   // 20261005 ZJH 主点
+            h.dX = ptMain.x(); h.dY = ptMain.y();                          // 20261005 ZJH 写主点
+            h.dAngle = 0.0; h.dScore = 1.0;                                // 20261005 ZJH 角 0、分 1
+            h.dCogX = h.dX; h.dCogY = h.dY;                                // 20261005 ZJH 无匹配：基准取单位阵（见 ⑨）
+            // 20261005 ZJH 第二点：开关开时按 FixedPosMode2 取图像中心或第二点（开关关时保持 0，同 BV 缺省）
+            if (cfg.bSecondVisible) {
+                const QPointF ptAux = cfg.fixedPosMode2 == bv::BvFixedPosMode::ImageCenter ? ptCenter : bv::secondPointOf(cfg);   // 20261005 ZJH 第二点
+                h.dAuxX = ptAux.x(); h.dAuxY = ptAux.y();                  // 20261005 ZJH 写第二点
+            }
+            vecRaw.push_back(h);                                           // 20261005 ZJH 恒 1 个结果
+            break;
+        }
+        case bv::BvRoughMode::Region: {
+            if (bEmptySearch) break;                                       // 20261005 ZJH 框在图外：0 个候选
+            // 20261005 ZJH 单帧上限每帧下发（模型句柄里一个整数，微秒级；急停后最迟一个上限内返回）
+            slot.hoNcc.SetNccModelParam(HalconCpp::HTuple("timeout"), HalconCpp::HTuple(effectiveTimeoutMs(m_params.timeoutMs())));
+            HalconCpp::HTuple htRow, htCol, htAng, htScore;                // 20261005 ZJH 输出
+            // 20261005 ZJH 角度用训练时的范围（区域方式搜索不下发角度，S-TL-06）；最低分 = 0.9·AcceptScore；
+            // 精度 1/2 → 亚像素、4 → 整像素（近似映射，D-028）；层数 0 = 用模型的
+            const char* szSub = cfg.nAccuracy == 4 ? "false" : "true";     // 20261005 ZJH 亚像素开关
+            slot.hoNcc.FindNccModel(hoSearch, -cfg.dTrainAngleHigh * kDegToRad, (cfg.dTrainAngleHigh - cfg.dTrainAngleLow) * kDegToRad,
+                                    bv::effectiveMinScore(cfg), nCap, kMaxOverlap, HalconCpp::HString(szSub), HalconCpp::HTuple(static_cast<Hlong>(0)),
+                                    &htRow, &htCol, &htAng, &htScore);
+            const Hlong nFound = htScore.Length();                         // 20261005 ZJH 找到几个
+            // 20261005 ZJH 逐个换成 BV 口径
+            for (Hlong i = 0; i < nFound; ++i) {
+                Hit h;                                                     // 20261005 ZJH 一个候选
+                double dTheta = -htAng[i].D() * kRadToDeg;                 // 20261005 ZJH θ_BV = −φ_HALCON（度，S-NUM-04）
+                // 20261005 ZJH 旋转对称周期 n>1：折叠到训练角中点 ±180/n（HALCON 无对应项，近似，D-040）
+                if (cfg.nCycleNumber > 1) {
+                    const double dPeriod = 360.0 / cfg.nCycleNumber;       // 20261005 ZJH 周期
+                    const double dMid = (cfg.dTrainAngleLow + cfg.dTrainAngleHigh) * 0.5;   // 20261005 ZJH 中点
+                    dTheta -= dPeriod * std::floor((dTheta - dMid + dPeriod * 0.5) / dPeriod);   // 20261005 ZJH 折进 [mid−p/2, mid+p/2)
+                }
+                h.dCogX = htCol[i].D(); h.dCogY = htRow[i].D();            // 20261005 ZJH 训练域重心在当前图的位置
+                const QPointF ptCogNow(h.dCogX, h.dCogY);                  // 20261005 ZJH 同上
+                const QPointF ptMain = bv::followPoint(ptCogNow, dTheta, ptCogRef, ptModel);   // 20261005 ZJH 参考点 P = P_cog + R(θ)(O − cog)
+                h.dX = ptMain.x(); h.dY = ptMain.y();                      // 20261005 ZJH 主点
+                h.dAngle = dTheta;                                         // 20261005 ZJH 角度
+                h.dScore = htScore[i].D();                                 // 20261005 ZJH 分数（HALCON 的 r；BV 是 r 还是 r² 待 QF-07）
+                // 20261005 ZJH 匹配框四角（叠加、清晰度复核）
+                for (const QPointF& c : vecBoxRef) h.vecBox.push_back(bv::followPoint(ptCogNow, dTheta, ptCogRef, c));
+                vecRaw.push_back(h);                                       // 20261005 ZJH 收下
+            }
+            break;
+        }
+        case bv::BvRoughMode::Geometry: {
+            if (bEmptySearch) break;                                       // 20261005 ZJH 框在图外：0 个候选
+            slot.hoShape.SetShapeModelParam(HalconCpp::HTuple("timeout"), HalconCpp::HTuple(effectiveTimeoutMs(m_params.timeoutMs())));   // 20261005 ZJH 单帧上限
+            const double dScaleLo = std::clamp(cfg.dSizeLow, kGeoScaleMin, kGeoScaleMax);    // 20261005 ZJH 缩放下限（参数已钳，再兜一次）
+            const double dScaleHi = std::clamp(cfg.dSizeHigh, kGeoScaleMin, kGeoScaleMax);   // 20261005 ZJH 缩放上限
+            HalconCpp::HTuple htRow, htCol, htAng, htScale, htScore;       // 20261005 ZJH 输出
+            // 20261005 ZJH 几何方式每次下发搜索角 [lo, hi]（BV → HALCON 取反）与缩放；最低分 = AcceptScore；
+            // 亚像素取 least_squares_high（合成图实测逐轴最大误差 0.094 → 0.087 px，与轮廓匹配节点的缺省同档）
+            slot.hoShape.FindScaledShapeModel(hoSearch, -cfg.dSearchAngleHigh * kDegToRad, (cfg.dSearchAngleHigh - cfg.dSearchAngleLow) * kDegToRad,
+                                              dScaleLo, dScaleHi, HalconCpp::HTuple(bv::effectiveMinScore(cfg)), nCap, kMaxOverlap,
+                                              HalconCpp::HTuple("least_squares_high"), HalconCpp::HTuple(static_cast<Hlong>(0)), kGreediness,
+                                              &htRow, &htCol, &htAng, &htScale, &htScore);
+            const Hlong nFound = htScore.Length();                         // 20261005 ZJH 找到几个
+            // 20261005 ZJH 逐个换成 BV 口径
+            for (Hlong i = 0; i < nFound; ++i) {
+                Hit h;                                                     // 20261005 ZJH 一个候选
+                const double dTheta = -htAng[i].D() * kRadToDeg;           // 20261005 ZJH θ_BV = −φ_HALCON
+                h.dScale = htScale[i].D();                                 // 20261005 ZJH 缩放
+                h.dCogX = htCol[i].D(); h.dCogY = htRow[i].D();            // 20261005 ZJH 重心位置
+                const QPointF ptCogNow(h.dCogX, h.dCogY);                  // 20261005 ZJH 同上
+                const QPointF ptMain = moveByCog(ptCogNow, dTheta, h.dScale, ptCogRef, ptModel);   // 20261005 ZJH 参考点随模型一起缩放
+                h.dX = ptMain.x(); h.dY = ptMain.y();                      // 20261005 ZJH 主点
+                h.dAngle = dTheta;                                         // 20261005 ZJH 角度
+                h.dScore = htScore[i].D();                                 // 20261005 ZJH 分数
+                for (const QPointF& c : vecBoxRef) h.vecBox.push_back(moveByCog(ptCogNow, dTheta, h.dScale, ptCogRef, c));   // 20261005 ZJH 匹配框
+                vecRaw.push_back(h);                                       // 20261005 ZJH 收下
+            }
+            break;
+        }
+        }
+    } catch (HalconCpp::HException& e) {
+        // 20261005 ZJH 单帧上限到了：按「定位失败」（BV 没有超时，这是 Quartz 的急停保证，D-036）；其余 HALCON 错误 = 运行失败
+        if (e.ErrorCode() == kErrOperatorTimeout) bTimedOut = true;
+        else return fail(nErrLocate, halconErrorText(e), abi::ToolStatus::Failed);
+    }
+    // ---- 20261005 ZJH ⑦ 匹配期间来了急停：结果作废 ----
+    if (ctx.stopRequested()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
+    // 20261005 ZJH 搜索框叠加：找不到也画（框画偏是最常见的现场原因）
+    if (!ovSearch.isEmpty()) table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovSearch));
+    // 20261005 ZJH 超时：定位失败（业务结果，Ok 状态）
+    if (bTimedOut)
+        return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）").arg(effectiveTimeoutMs(m_params.timeoutMs())), abi::ToolStatus::Ok);
+    // 20261005 ZJH 0 个候选：定位失败（BaseRoughSearchTool.cpp:2257-2262）
+    if (vecRaw.isEmpty()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "没找到"), abi::ToolStatus::Ok);
+    // ---- 20261005 ZJH ⑧ [可选] 坐标排序（匹配方式才有；固定点恒 1 个）----
+    QVector<int> vecOrder(vecRaw.size());                                  // 20261005 ZJH 处理顺序
+    for (int i = 0; i < vecOrder.size(); ++i) vecOrder[i] = i;             // 20261005 ZJH 原序 = 分数降序
+    if (cfg.bSortEnable && mode != bv::BvRoughMode::Fixed) {
+        QVector<QPointF> vecPts;                                           // 20261005 ZJH 主点
+        for (const Hit& h : vecRaw) vecPts.push_back(QPointF(h.dX, h.dY)); // 20261005 ZJH 按主点排（BV 排的是 GetPosition）
+        vecOrder = bv::sortByCoord(vecPts, cfg.sortMethod, cfg.sortOrderX, cfg.sortOrderY, cfg.dSortGap);   // 20261005 ZJH 排序
+    }
+    // ---- 20261005 ZJH ⑨ 前 min(N,50) 个：清晰度复核、第二点随动（BaseRoughSearchTool.cpp:2269-2339）----
+    QVector<Hit> vecHits;                                                  // 20261005 ZJH 保留下来的结果
+    int nSharpDropped = 0;                                                 // 20261005 ZJH 被清晰度复核丢掉的个数
+    for (int k = 0; k < vecOrder.size() && k < bv::kBvMaxResults; ++k) {
+        Hit h = vecRaw[vecOrder[k]];                                       // 20261005 ZJH 第 k 个
+        // 20261005 ZJH 清晰度复核：计算成功且 比值 < 阈值 才丢（算不出不过滤，06 §1.7）
+        if (cfg.bSharpEnable && mode != bv::BvRoughMode::Fixed) {
+            double dSharp = 0.0;                                           // 20261005 ZJH 候选清晰度
+            const bv::BvPixelRect pm = bv::pixelize(boundingRectOf(h.vecBox));   // 20261005 ZJH 匹配框的外接框
+            if (bv::sharpnessOf(hoGray, pm, &dSharp) && dSharp / slot.dTrainSharp < cfg.dSharpThre) {
+                ++nSharpDropped;                                           // 20261005 ZJH 记一笔
+                continue;                                                  // 20261005 ZJH 跳过这个候选
+            }
+        }
+        // 20261005 ZJH 第二参考点（匹配方式）：A' = P + R(θ)(A − O)，仅开关开时写，角度恒 0（06 §2.3 第 2 步）
+        if (cfg.bSecondVisible && mode != bv::BvRoughMode::Fixed) {
+            const QPointF ptAux = bv::followPoint(QPointF(h.dX, h.dY), h.dAngle, ptModel, bv::secondPointOf(cfg));   // 20261005 ZJH 随动
+            h.dAuxX = ptAux.x(); h.dAuxY = ptAux.y();                      // 20261005 ZJH 写第二点
+        }
+        vecHits.push_back(h);                                              // 20261005 ZJH 保留
+    }
+    // 20261005 ZJH 全部被清晰度丢掉：BV 返回 false 但错误号 0（X-76）；Quartz 给定位失败码、成败不变（D-034）
+    if (vecHits.isEmpty())
+        return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "候选全部被清晰度复核剔除（%1 个）").arg(nSharpDropped), abi::ToolStatus::Ok);
+    // ---- 20261005 ZJH ⑩ 写结果：标量 = 第 1 个；列表 = 全部；基准 = 第 1 个的刚体 ----
+    const Hit& first = vecHits.first();                                    // 20261005 ZJH 排第 1 的
+    QVariantList lstX, lstY, lstA, lstS, lstAx, lstAy, lstBases;           // 20261005 ZJH 列表
+    QVector<abi::OverlayItem> ov;                                          // 20261005 ZJH 叠加
+    // 20261005 ZJH 逐个结果：列表、位姿、叠加
+    for (int i = 0; i < vecHits.size(); ++i) {
+        const Hit& h = vecHits[i];                                         // 20261005 ZJH 第 i 个
+        lstX << h.dX; lstY << h.dY; lstA << h.dAngle; lstS << h.dScore; lstAx << h.dAuxX; lstAy << h.dAuxY;   // 20261005 ZJH 列表各加一项
+        HalconCpp::HHomMat2D hoInst;                                       // 20261005 ZJH 这个结果的位姿
+        // 20261005 ZJH 匹配方式：参考图 → 当前图的刚体（重心对重心、旋转 φ = −θ），坐标 +0.5 换到像素口径——下游经 transformBasePoint
+        // （affine_trans_pixel）消费，这样参考图上的参考点 O 精确落到输出的 P（位置修正节点同一口径）。不含尺度（BV 子工具随动不乘尺度）。
+        // 固定点：子工具停在训练时画的绝对位置（06 §1.6(f)）= 单位阵
+        if (mode == bv::BvRoughMode::Fixed) hoInst.HomMat2dIdentity();
+        else hoInst.VectorAngleToRigid(ptCogRef.y() + 0.5, ptCogRef.x() + 0.5, 0.0, h.dCogY + 0.5, h.dCogX + 0.5, -h.dAngle * kDegToRad);
+        lstBases << QVariant(abi::homToTuple(hoInst));                    // 20261005 ZJH 位姿六元组
+        if (i == 0) table.setFrameMat(strNode, QLatin1String(abi::kFieldBase), hoInst);   // 20261005 ZJH 基准 = 第 1 个
+        // 20261005 ZJH 叠加：匹配框（闭合折线）、主点十字、第二点十字、标签（BV 格式 "%d X:%.1f;Y:%.1f;D:%.3f;S:%.2f"）
+        if (!h.vecBox.isEmpty()) {
+            abi::OverlayItem box;                                          // 20261005 ZJH 匹配框
+            box.kind = abi::OverlayKind::Polyline; box.color = abi::OverlayColor::Ok;
+            box.pts = h.vecBox; box.pts.push_back(h.vecBox.first());       // 20261005 ZJH 首尾相接
+            ov.push_back(box);                                             // 20261005 ZJH 加框
+        }
+        appendCross(&ov, QPointF(h.dX, h.dY), abi::OverlayColor::Ok);      // 20261005 ZJH 主点十字
+        if (cfg.bSecondVisible) appendCross(&ov, QPointF(h.dAuxX, h.dAuxY), abi::OverlayColor::Info);   // 20261005 ZJH 第二点十字
+        abi::OverlayItem tag;                                              // 20261005 ZJH 标签
+        tag.kind = abi::OverlayKind::Text; tag.color = abi::OverlayColor::Ok;
+        tag.pts = {QPointF(h.dX + kCrossHalf, h.dY + kCrossHalf)};        // 20261005 ZJH 十字右下
+        tag.strText = QStringLiteral("%1 X:%2;Y:%3;D:%4;S:%5").arg(i + 1).arg(h.dX, 0, 'f', 1).arg(h.dY, 0, 'f', 1)
+                          .arg(h.dAngle, 0, 'f', 3).arg(h.dScore, 0, 'f', 2);   // 20261005 ZJH BV 结果标签格式
+        ov.push_back(tag);                                                 // 20261005 ZJH 加标签
+    }
+    table.setScalar(strNode, QStringLiteral("x"), {first.dX});              // 20261005 ZJH 主点 x
+    table.setScalar(strNode, QStringLiteral("y"), {first.dY});              // 20261005 ZJH 主点 y
+    table.setScalar(strNode, QStringLiteral("angle"), {first.dAngle});      // 20261005 ZJH 角度
+    table.setScalar(strNode, QStringLiteral("score"), {first.dScore});      // 20261005 ZJH 分数
+    table.setScalar(strNode, QStringLiteral("aux0x"), {first.dAuxX});       // 20261005 ZJH 第二点 x（关着为 0）
+    table.setScalar(strNode, QStringLiteral("aux0y"), {first.dAuxY});       // 20261005 ZJH 第二点 y
+    table.setScalar(strNode, QStringLiteral("aux0angle"), {0.0});           // 20261005 ZJH 101 的辅助角恒 0
+    table.setScalar(strNode, QStringLiteral("count"), {static_cast<int>(vecHits.size())});   // 20261005 ZJH 个数
+    table.setScalar(strNode, QStringLiteral("found"), {true});              // 20261005 ZJH 找到
+    table.setScalar(strNode, QStringLiteral("xs"), lstX);                   // 20261005 ZJH 全部 x
+    table.setScalar(strNode, QStringLiteral("ys"), lstY);                   // 20261005 ZJH 全部 y
+    table.setScalar(strNode, QStringLiteral("angles"), lstA);               // 20261005 ZJH 全部角度
+    table.setScalar(strNode, QStringLiteral("scores"), lstS);               // 20261005 ZJH 全部分数
+    table.setScalar(strNode, QStringLiteral("aux0xs"), lstAx);              // 20261005 ZJH 全部第二点 x
+    table.setScalar(strNode, QStringLiteral("aux0ys"), lstAy);              // 20261005 ZJH 全部第二点 y
+    table.setScalar(strNode, QStringLiteral("bases"), lstBases);            // 20261005 ZJH 全部位姿
+    // 20261005 ZJH 检查项：分数对本方式的实际门槛（区域 0.9·s、几何 s、固定点 0）；找到即合格
+    abi::CheckItem itScore;                                                // 20261005 ZJH 一条检查项
+    itScore.strName = QStringLiteral("分数");                              // 20261005 ZJH 项名（数据，界面按 tools_en.ts 译）
+    itScore.strSource = abi::ResultTable::keyOf(strNode, QStringLiteral("score"));   // 20261005 ZJH 来源字段
+    itScore.dValue = first.dScore;                                         // 20261005 ZJH 实测
+    itScore.dMin = bv::effectiveMinScore(cfg);                             // 20261005 ZJH 下限
+    itScore.dMax = abi::kUnlimited;                                        // 20261005 ZJH 上限不限
+    itScore.bOk = true;                                                    // 20261005 ZJH 找到的都过了门槛
+    table.setScalar(strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore}));
+    ov += ovSearch;                                                        // 20261005 ZJH 搜索框追加在最后
+    table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+    table.setScalar(strNode, QLatin1String(abi::kFieldOk), {true});        // 20261005 ZJH 节点结论
+    return abi::ToolStatus::Ok;                                            // 20261005 ZJH 成功
+}
+
+}   // namespace quartz::tools
