@@ -2,6 +2,12 @@
 
 ## [2026-10-05]
 
+### 05:40 - BetterVision 全量精读规格入库
+- **修改文件**: `docs/reference/bettervision/`（01–10 章 + README + 77 份分片笔记 + 覆盖率脚本）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 10-05「详细读完所有代码了解他的工作原理复刻」：BetterVision（第三方 MFC 视觉对位系统，768 个源文件约 73.6 万行 + 运行配置 / 日志样例）分 76 片逐行精读，有逻辑函数覆盖 8218/8218；汇总成 10 章复刻规格（标定数学、指令执行、运行时、PLC 协议、搜索工具、配置、界面、sv 库、复刻规格与缺陷清单）。notes/_tmp 里转码出的 BV 源码副本不入库（.gitignore），只留覆盖率脚本与结果。用户同时定：P1 按「C++ 对位引擎 + 位置工位做定位」分 6 段做、缺陷按八条原则、PLC 首期基恩士 + 三菱双字、文档入库
+- **关联功能**: BetterVision 复刻
+
 ### 00:02 - 浅色主题图像区变浅
 - **修改文件**: `src/09界面/主题/Theme.cpp`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/运行画面/HalconView.cpp/.h`, `src/09界面/运行画面/ViewGeometry.cpp/.h`, `src/09界面/图像视图/GlImageView.cpp`, `src/09界面/编辑器/NodeItem.cpp`, `src/09界面/README.md`, `src/tests/TestThemeContrast.cpp`, `src/tests/TestTheme.cpp`
 - **修改类型**: 修改

@@ -1,0 +1,6 @@
+# 20261005 ZJH 精读过程的临时产物：大部分是从 BetterVision 转码 / 摘出的源码片段（第三方代码，不入库），只留覆盖率核查的脚本与结果
+*
+!.gitignore
+!coverage.py
+!cov_why.py
+!coverage_gaps.json
