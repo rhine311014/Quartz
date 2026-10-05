@@ -192,6 +192,11 @@ void AlignWindow::refresh() {
     refreshRunPage();     // 20261005 ZJH 运行页
 }
 
+void AlignWindow::refreshForNewSolution() {
+    m_pModel->reloadForNewSolution();   // 20261006 ZJH 评审 m3：旧方案的草稿作废，按新方案重读（发 structureReloaded → 各页跟着刷）
+    refreshRunPage();                   // 20261006 ZJH 运行页
+}
+
 AlignPageModel* AlignWindow::model() const {
     return m_pModel;   // 20261005 ZJH 返回逻辑层
 }

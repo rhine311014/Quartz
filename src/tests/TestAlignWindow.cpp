@@ -503,6 +503,8 @@ TEST_CASE("AlignPageModel P1-6a 导入：钩子失败时方案与运行数据都
             rig.sol.align = cfg.toJson();                  // 20261005 ZJH 组合根写方案
             rig.sol.markDirty();
             pOut->lstWorkstations = {QStringLiteral("WS0"), QStringLiteral("WS1")};
+            pOut->lstStations = {QStringLiteral("WS0-位置1"), QStringLiteral("WS0-位置2")};   // 20261006 ZJH 评审 m7：生成的位置工位  // i18n: skip
+            pOut->nTemplates = 3;                                                              // 20261006 ZJH 评审 m7：装进节点的模板份数
             pOut->report.add(qa::BvImportItemKind::Imported, QStringLiteral("WS0"), QStringLiteral("导入 2 个位置"));
             return true;
         };
@@ -513,7 +515,9 @@ TEST_CASE("AlignPageModel P1-6a 导入：钩子失败时方案与运行数据都
         CHECK(rig.pModel->workstationCount() == 2);   // 20261005 ZJH 重读了
         CHECK(rig.pModel->workstationName(1) == QStringLiteral("WS1"));
         CHECK(spyEdited.count() >= 1);
-        CHECK(rig.auditOf(QStringLiteral("导入 BetterVision")) == QStringLiteral("导入 BetterVision|%1|WS0, WS1").arg(rig.tmp.path()));
+        // 20261006 ZJH 评审 m7：一次导入只记这一条审计（组合根不再另记），信息不少于原来两条之和：目录、BV 工位、位置工位数、模板份数
+        CHECK(rig.auditOf(QStringLiteral("导入 BetterVision")) == QStringLiteral("导入 BetterVision|%1|WS0, WS1（位置工位 2 个、模板 3 份）").arg(rig.tmp.path()));   // i18n: skip
+        CHECK(rig.lstAudit.size() == 2);   // 20261006 ZJH 攒着的那一项结构改动 + 导入
         CHECK(rig.lastStructTone() == AlignTone::Ok);
     }
 }
@@ -576,4 +580,58 @@ TEST_CASE("AlignPageModel P1-6a 没有对位段的方案：系统字段显示结
     rig.pModel->flushStructure();
     CHECK(rig.sol.align.value(QStringLiteral("version")).toInt() == qa::kAlignConfigVersion);
     CHECK(rig.sol.align.value(QStringLiteral("workstations")).toArray().size() == 1);
+}
+
+// ============================================================================
+// 20261006 ZJH P1-5b / P1-6b 评审修正
+// ============================================================================
+
+TEST_CASE("AlignPageModel 评审 M1 退出前当场写：攒着的结构改动写进方案（置脏、逐项审计），不重装；之后关窗不写第二次、计时器不再到点") {
+    EngineerSession eng;   // 20261006 ZJH 工程师
+    Rig rig;               // 20261006 ZJH 替身
+    rig.bRunning = true;   // 20261006 ZJH 对位在跑：普通的当场写会重装并重起
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(150)));
+    REQUIRE(rig.pModel->hasPendingStructure());
+    rig.pModel->flushStructureForExit();   // 20261006 ZJH 主窗口存盘之前（组合根接在 RunWindow 的存盘前钩子上）
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 150);   // 20261006 ZJH 写进了方案
+    CHECK(rig.sol.isDirty());                                                       // 20261006 ZJH 置脏：主窗口接着按脏则存
+    CHECK(rig.nRebuild == 0);                                                       // 20261006 ZJH 程序要退出了：不重装对位
+    CHECK(rig.auditOf(QStringLiteral("对位 WS0.comm.regAddress")) == QStringLiteral("对位 WS0.comm.regAddress|100|150"));
+    CHECK_FALSE(rig.pModel->hasPendingStructure());
+    rig.pModel->flushStructure();          // 20261006 ZJH 随后对位窗口关窗（closeEvent 当场写）：没有攒着的，什么都不做
+    CHECK(rig.nRebuild == 0);
+    CHECK(rig.lstAudit.size() == 1);
+    QTest::qWait(1700);                    // 20261006 ZJH 停手计时器也停了，不会到点再写一次
+    CHECK(rig.nRebuild == 0);
+    CHECK(rig.lstAudit.size() == 1);
+}
+
+TEST_CASE("AlignPageModel 评审 m3 换了配方：攒着的结构改动属于旧配方——作废（不写进新配方、不重装、不记审计），按新配方重读；同方案刷新仍先写掉") {
+    EngineerSession eng;   // 20261006 ZJH 工程师
+    Rig rig;               // 20261006 ZJH 替身
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(150)));   // 20261006 ZJH 旧配方里攒着一项
+    // 20261006 ZJH 换型：方案整个换成新配方（同名工位 WS0，基址 300）
+    QJsonObject joNew = rig.sol.align;                                                  // 20261006 ZJH 新配方的 align 段
+    QJsonArray arrWs = joNew.value(QStringLiteral("workstations")).toArray();           // 20261006 ZJH 工位数组
+    QJsonObject oWs = arrWs.at(0).toObject();                                           // 20261006 ZJH WS0
+    REQUIRE(alignJsonSet(&oWs, QStringLiteral("comm.regAddress"), QJsonValue(300), nullptr));
+    arrWs.replace(0, oWs);                                                              // 20261006 ZJH 写回
+    joNew.insert(QStringLiteral("workstations"), arrWs);                                // 20261006 ZJH 写回
+    rig.sol.align = joNew;                                                              // 20261006 ZJH 换上
+    rig.sol.clearDirty();                                                               // 20261006 ZJH 刚装载：不脏
+    rig.pModel->reloadForNewSolution();                                                 // 20261006 ZJH 组合根接 recipeChanged
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 300);       // 20261006 ZJH 旧配方的草稿没写进新配方
+    CHECK_FALSE(rig.sol.isDirty());
+    CHECK(rig.nRebuild == 0);
+    CHECK(rig.lstAudit.isEmpty());
+    CHECK_FALSE(rig.pModel->hasPendingStructure());
+    CHECK(alignJsonGet(rig.pModel->draftWorkstation(0), QStringLiteral("comm.regAddress")).toInt() == 300);   // 20261006 ZJH 草稿 = 新配方
+    CHECK(rig.lastStructText().contains(QStringLiteral("作废")));                       // 20261006 ZJH 说清楚丢了一处改动
+    QTest::qWait(1700);                                                                 // 20261006 ZJH 计时器不会到点再写
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 300);
+    CHECK(rig.nRebuild == 0);
+    // 20261006 ZJH 对照：同方案刷新（开窗、导入后）仍是先写掉攒着的改动
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(400)));
+    rig.pModel->reload();
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 400);
 }

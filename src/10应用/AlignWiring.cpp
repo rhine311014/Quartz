@@ -133,6 +133,20 @@ bool AlignWiring::importDir(const QString& strDir, bool bAllowUnsupported, ui::A
     const bool bAlignWasRunning = m_alignAsm.isRunning();      // 20261006 ZJH 导入前对位在不在跑（importBvAlign 会把它停掉）
     AlignImportOptions opt = m_importBase;                     // 20261006 ZJH 基础选项（数据根、相机映射）
     opt.bAllowUnsupported = bAllowUnsupported;                 // 20261006 ZJH 界面勾的「不支持的项只标记」
+    // 20261006 ZJH ⓪ 评审 m9：导入会整批换工位、强制重读编辑区——别处没了断的草稿先问一声（应用 / 丢弃 / 取消），取消就不导入、什么都不动
+    if (m_fnBeforeImport) {
+        QString strWhy;   // 20261006 ZJH 不导入的原因
+        if (!m_fnBeforeImport(&strWhy)) {
+            out.bOk = false;   // 20261006 ZJH 没导入
+            out.strError = strWhy.isEmpty() ? QCoreApplication::translate("quartz::app::AlignWiring", "取消了导入") : strWhy;   // 20261006 ZJH 原因
+            QZ_LOGI(kLogTag, QStringLiteral("BV 导入没做（方案与运行数据都没动）：%1").arg(out.strError));   // 20261006 ZJH 留痕
+            // 20261006 ZJH 调用方要结果才交回
+            if (pOut != nullptr) {
+                *pOut = out;
+            }
+            return false;      // 20261006 ZJH 失败（没动）
+        }
+    }
     // 20261006 ZJH ① 导入：读 → 生成位置工位与节点参数 → 重训校验 → 落盘 → 换方案段 → 重新 load。失败什么都不动（停过的引擎按原样起回来）
     if (!importBvAlign(strDir, opt, m_registry, &m_solution, &m_alignAsm, &out)) {
         QZ_LOGW(kLogTag, QStringLiteral("BV 导入失败（方案与运行数据都没动）：%1").arg(out.strError));   // 20261006 ZJH 留痕
@@ -144,21 +158,36 @@ bool AlignWiring::importDir(const QString& strDir, bool bAllowUnsupported, ui::A
         return false;             // 20261006 ZJH 失败
     }
     out.bOk = true;               // 20261006 ZJH 导入本体成功
-    // 20261006 ZJH ② 方案的工位 / 相机 / 通道 / align 段都换了：按全量重装路径装配一次（与设备窗口重建、编辑器应用同一套）
-    QString strErr;   // 20261006 ZJH 重装失败原因
+    QString strErr;               // 20261006 ZJH 存盘 / 重装 / 起对位的失败原因
+    // 20261006 ZJH ①' 评审 m8：立即存方案（运行数据与资产已经在盘上，方案文件跟上；装配崩了重启读到的也是一致的一份）。
+    // 失败只告警：方案已置脏，关窗时脏则存兜底
+    if (m_fnSave && !m_fnSave(&strErr)) {
+        out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入已生效，但方案没能立即存进文件：%1（关窗时会再存一次）").arg(strErr);
+        QZ_LOGW(kLogTag, QStringLiteral("BV 导入后立即存盘失败：%1").arg(strErr));   // 20261006 ZJH 留痕
+    }
+    // 20261006 ZJH ② 方案的工位 / 相机 / 通道 / align 段都换了：按全量重装路径装配一次（与设备窗口重建、编辑器应用同一套）。
+    // 评审 m2：对位不在这里起（bRunAlign 恒假）——全量重装里对位起不来会把整条产线回滚停掉，而「不支持的项只标记」导入时对位必然起不来
+    bool bRebuilt = false;        // 20261006 ZJH 按新方案全量重装成功没有
     if (!m_fnReassemble) {
         // 20261006 ZJH 没接全量重装（不该发生：组合根总会给）：方案已换，只能等重启
         out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入已写进方案，但没接重装：重启程序后生效");
-    } else if (!m_fnReassemble(bLineWasRunning, bAlignWasRunning, &strErr)) {
+    } else if (!m_fnReassemble(bLineWasRunning, false, &strErr)) {
         // 20261006 ZJH 重装失败不算导入失败（方案与运行数据已经换了、不能装作什么都没动），原因摆进告警
         out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入已写进方案，但按新方案重装失败：%1（改正后在编辑器里应用一次或重启程序）")
                                .arg(strErr);
         QZ_LOGE(kLogTag, QStringLiteral("BV 导入后重装失败：%1").arg(strErr));   // 20261006 ZJH ERROR：产线可能因此停了
+    } else {
+        bRebuilt = true;          // 20261006 ZJH 运行已按新方案装好（产线原来在跑的已经起来了）
+        // 20261006 ZJH ③ 原来对位在跑、产线也起来了：单独起对位。起不来只告警（点名原因），产线照跑——对位引擎随后可在对位窗口运行页再起
+        if (bAlignWasRunning && m_assembler.started() && !m_alignAsm.start(&strErr)) {
+            out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入后对位引擎没能起来（产线照常运行）：%1").arg(strErr);
+            QZ_LOGW(kLogTag, QStringLiteral("BV 导入后对位引擎没能起来（产线照常运行）：%1").arg(strErr));   // 20261006 ZJH 留痕
+        }
     }
     m_bridge.retain(m_alignAsm.workstationNames());   // 20261006 ZJH 被导入替换掉的工位不再显示旧状态
-    // 20261006 ZJH 方案的工位整批换过：通知组合根（运行画面重铺工位网格与左栏）
+    // 20261006 ZJH 方案的工位整批换过：通知组合根（运行画面重铺工位网格与左栏、作废别处的旧快照；重装成功了编辑器欠的那次重装也作废）
     if (m_fnAfterImport) {
-        m_fnAfterImport();
+        m_fnAfterImport(bRebuilt);
     }
     // 20261006 ZJH 调用方要结果才交回
     if (pOut != nullptr) {

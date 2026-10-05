@@ -92,6 +92,28 @@ QStringList AlignBridge::workstations() const {
 }
 
 void AlignBridge::retain(const QStringList& lstWorkstations) {
+    // 20261006 ZJH 评审 m10：合并区与指令计数里不在表里的工位一并清掉。重装（或导入）停旧引擎时，引擎在控制线程上最后报一次状态——
+    // postStatus 是同步并进合并区的，到这里（重装完）早已进来，但 drain 还排在事件队列里；不清的话回到事件循环时 drain 把删掉的工位
+    // 又加回主线程缓存（「复活」）。指令计数不清：同名工位以后被加回来，新引擎从 0 数起、数到旧值那一刻会被当成「没有新指令」
+    {
+        std::lock_guard<std::mutex> lock(m_mutexPending);   // 20261006 ZJH 与引擎线程的 postStatus 互斥
+        for (auto it = m_mapPending.begin(); it != m_mapPending.end();) {
+            // 20261006 ZJH 还在表里：留着
+            if (lstWorkstations.contains(it.key())) {
+                ++it;
+                continue;
+            }
+            it = m_mapPending.erase(it);   // 20261006 ZJH 删掉的工位：攒着的这份作废
+        }
+        for (auto it = m_mapSeenCount.begin(); it != m_mapSeenCount.end();) {
+            // 20261006 ZJH 还在表里：留着
+            if (lstWorkstations.contains(it.key())) {
+                ++it;
+                continue;
+            }
+            it = m_mapSeenCount.erase(it);   // 20261006 ZJH 删掉的工位：计数清零（以后加回来从头数）
+        }
+    }
     // 20261006 ZJH 不在表里的工位：缓存项删掉（重装后工位被删 / 改名，旧状态不该再出现）
     for (auto it = m_mapLatest.begin(); it != m_mapLatest.end();) {
         // 20261006 ZJH 还在表里：留着，看下一项

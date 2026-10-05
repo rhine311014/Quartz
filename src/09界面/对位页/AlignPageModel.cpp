@@ -69,7 +69,7 @@ AlignPageModel::AlignPageModel(AlignHooks hooks, QObject* pParent)
     m_pStructTimer = new QTimer(this);                      // 20261005 ZJH 结构改动停手计时器（随本对象销毁）
     m_pStructTimer->setSingleShot(true);                    // 20261005 ZJH 单发：停手够了只触发一次
     m_pStructTimer->setInterval(kDefaultStructureDelayMs);  // 20261005 ZJH 1.5 s
-    connect(m_pStructTimer, &QTimer::timeout, this, &AlignPageModel::applyStructure);   // 20261005 ZJH 到点就写
+    connect(m_pStructTimer, &QTimer::timeout, this, [this] { applyStructure(true); });   // 20261005 ZJH 到点就写（并重装）
 }
 
 AlignPageModel::~AlignPageModel() = default;   // 20261005 ZJH 计时器是子对象，随父对象销毁
@@ -390,7 +390,25 @@ bool AlignPageModel::hasPendingStructure() const {
 
 void AlignPageModel::flushStructure() {
     if (m_bPending) {        // 20261005 ZJH 有攒着的
-        applyStructure();    // 20261005 ZJH 当场写（applyStructure 自己停计时器）
+        applyStructure(true);   // 20261005 ZJH 当场写并重装（applyStructure 自己停计时器）
+    }
+}
+
+void AlignPageModel::flushStructureForExit() {
+    // 20261006 ZJH 评审 M1：有攒着的就当场写进方案（置脏、审计），但不重装——程序要退出了，组合根接着让主窗口按脏则存
+    if (m_bPending) {
+        applyStructure(false);   // 20261006 ZJH applyStructure 自己停计时器
+    }
+}
+
+void AlignPageModel::reloadForNewSolution() {
+    m_pStructTimer->stop();               // 20261006 ZJH 评审 m3：计时器别再到点把旧配方的草稿写进新配方
+    const bool bDropped = m_bPending;     // 20261006 ZJH 有没有作废攒着的改动（说给人听）
+    m_bPending = false;                   // 20261006 ZJH 作废：下面 reload 里的 flushStructure 就什么都不写
+    reload();                             // 20261006 ZJH 按新方案重读（发 structureReloaded、状态行按新方案的告警重写）
+    // 20261006 ZJH 丢了改动：状态行说清楚（琥珀，压过 reload 写的那句）
+    if (bDropped) {
+        emit structureStatus(tr("换了配方：没来得及写进方案的结构改动属于换型前的配方，已作废（新配方里没有写入）"), AlignTone::Warn);
     }
 }
 
@@ -401,7 +419,7 @@ void AlignPageModel::revertStructure(const QString& strWhy) {
     emit structureStatus(strWhy, AlignTone::Ng); // 20261005 ZJH 标红说明
 }
 
-void AlignPageModel::applyStructure() {
+void AlignPageModel::applyStructure(bool bRebuild) {
     m_pStructTimer->stop();   // 20261005 ZJH 关窗 / 导入时的当场写：计时器别再到点写第二次
     if (!m_bPending) {        // 20261005 ZJH 没有攒着的改动
         return;               // 20261005 ZJH 什么都不做
@@ -435,6 +453,11 @@ void AlignPageModel::applyStructure() {
     emit solutionEdited();                                   // 20261005 ZJH 告诉组合根方案改了
     const QStringList lstWarn = warningsOf(joNew);           // 20261005 ZJH 写进去之后的告警
     const QString strWarn = lstWarn.isEmpty() ? QString() : tr("；告警：%1").arg(lstWarn.join(tr("；")));   // 20261005 ZJH 告警附言
+    // 20261006 ZJH 评审 M1：退出前的当场写——只写方案，不重装（主窗口接着存盘、程序接着退出，下次开机按存下的方案装配）
+    if (!bRebuild) {
+        emit structureStatus(tr("已写进方案；程序退出，不重装（下次启动按存下的方案装配）%1").arg(strWarn), AlignTone::Warn);   // 20261006 ZJH 琥珀
+        return;   // 20261006 ZJH 结束
+    }
     if (!m_hooks.fnRebuild) {   // 20261005 ZJH 没接重装钩子（单元测试 / 无头）：只改了方案
         emit structureStatus(tr("已写进方案；没接重装：下次重装（重启、换型）时生效%1").arg(strWarn), AlignTone::Warn);   // 20261005 ZJH 琥珀
         return;   // 20261005 ZJH 结束
@@ -739,7 +762,12 @@ bool AlignPageModel::runImport(const QString& strDir, bool bAllowUnsupported, Al
         if (pOut) *pOut = out;   // 20261005 ZJH 交回结果
         return false;   // 20261005 ZJH 失败
     }
-    audit(QStringLiteral("导入 BetterVision"), strDir, out.lstWorkstations.join(QStringLiteral(", ")));   // i18n: skip
+    // 20261006 ZJH 评审 m7：一次导入只记这一条（组合根不另记）：目录、导入的 BV 工位；生成了位置工位时再带上位置工位数与模板份数
+    QString strTo = out.lstWorkstations.join(QStringLiteral(", "));   // 20261006 ZJH 导入的 BV 工位
+    if (!out.lstStations.isEmpty()) {
+        strTo += QStringLiteral("（位置工位 %1 个、模板 %2 份）").arg(out.lstStations.size()).arg(out.nTemplates);   // i18n: skip
+    }
+    audit(QStringLiteral("导入 BetterVision"), strDir, strTo);   // i18n: skip
     reload();                 // 20261005 ZJH 方案的 align 段换了：重读
     emit solutionEdited();    // 20261005 ZJH 告诉组合根方案改了
     emit productsChanged(-1); // 20261005 ZJH 全部工位的品种表都换了（−1 = 全部）

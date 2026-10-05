@@ -150,6 +150,34 @@ TEST_CASE("P1-6b AlignBridge 跨线程投递：引擎线程连发只投递一次
     for (const char* sz : {"FTGT", "FACO", "FALL", "FALC", "FGOF", "UNKNOWN", ""}) CHECK_FALSE(AlignBridge::isDataCommand(QString::fromLatin1(sz)));
 }
 
+TEST_CASE("P1-6b 评审 m10 AlignBridge::retain：停旧引擎时报的、retain 之后才 drain 的状态不让删掉的工位复活；删掉的工位的指令计数一并清掉") {
+    AlignBridge bridge;                                     // 20261006 ZJH 被测
+    QStringList lstData;                                    // 20261006 ZJH runtimeDataChanged 的工位
+    QObject::connect(&bridge, &AlignBridge::runtimeDataChanged, [&](const QString& strWs) { lstData << strWs; });
+    // ---- 20261006 ZJH ① 两个工位都有缓存（WS9 处理过 5 条指令）----
+    std::thread engine([&] {
+        bridge.postStatus(statusOf(QStringLiteral("WS0"), 1, QStringLiteral("FTGT")));
+        bridge.postStatus(statusOf(QStringLiteral("WS9"), 5, QStringLiteral("FTGT")));
+    });
+    engine.join();
+    REQUIRE(pumpUntil([&] { return bridge.find(QStringLiteral("WS0")) != nullptr && bridge.find(QStringLiteral("WS9")) != nullptr; }, 2000));
+    // ---- 20261006 ZJH ② 重装删掉 WS9：停旧引擎时它在控制线程上又报一次（只进合并区、drain 还排在事件队列里）→ 重装完 retain → 回事件循环 ----
+    std::thread stopping([&] { bridge.postStatus(statusOf(QStringLiteral("WS9"), 5, QStringLiteral("FTGT"))); });
+    stopping.join();
+    bridge.retain({QStringLiteral("WS0")});                 // 20261006 ZJH 重装之后只剩 WS0
+    CHECK(bridge.find(QStringLiteral("WS9")) == nullptr);
+    pumpUntil([] { return false; }, 150);                   // 20261006 ZJH 推 150 ms 事件循环：排着的 drain 执行
+    CHECK(bridge.find(QStringLiteral("WS9")) == nullptr);   // 20261006 ZJH 删掉的工位不复活（原来 drain 把它又加回缓存）
+    CHECK(bridge.workstations() == QStringList{QStringLiteral("WS0")});
+    // ---- 20261006 ZJH ③ 之后 WS9 又被加回来（新引擎从 0 数起，第一批恰好又数到 5）：照样算处理完了新指令（旧计数随 retain 清掉了）----
+    lstData.clear();
+    std::thread engine2([&] { bridge.postStatus(statusOf(QStringLiteral("WS9"), 5, QStringLiteral("FOFS"))); });
+    engine2.join();
+    REQUIRE(pumpUntil([&] { return bridge.find(QStringLiteral("WS9")) != nullptr; }, 2000));
+    CHECK(bridge.find(QStringLiteral("WS9"))->dtLastCommand.isValid());   // 20261006 ZJH 新指令：记了完成时刻
+    CHECK(lstData == QStringList{QStringLiteral("WS9")});                // 20261006 ZJH FOFS 改了补偿：窗口要刷新
+}
+
 TEST_CASE("P1-6b AlignBridge 高频：引擎线程连发 2000 份、主线程同时推事件循环——最后缓存是最后一份，投递批数远少于份数") {
     AlignBridge bridge;                                     // 20261006 ZJH 被测
     int nUpdated = 0;                                       // 20261006 ZJH 批数（单工位 = 信号次数）

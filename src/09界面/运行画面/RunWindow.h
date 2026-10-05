@@ -133,6 +133,9 @@ public:
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
     // 20261005 ZJH BV 对位 P1-6a：对位面板的数据来源（组合根 P1-6b 接 AlignHooks::fnStatus；不接 = 面板只显示「没接上」）
     void setAlignStatusFn(AlignStatusPanel::StatusFn fn);
+    // 20261006 ZJH 评审 M1：关窗存盘**之前**调一次（closeEvent 第一句）。组合根用它把对位窗口停手还没到 1.5 s 的结构改动当场写进方案——
+    // closing() 发在存盘之后、app.exec() 之后不再存盘，写晚了改动就只进了审计、没进方案文件。本窗口不认识对位窗口，只收一个函数
+    void setBeforeCloseSaveFn(std::function<void()> fn);
     void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
@@ -273,7 +276,8 @@ private:
     // 顺手清掉撤销栈。所以走 shouldReloadFlow 的判据：同一个工位、没强制，就一声都不吭。
     //
     // 三个时机：切进调机态（applyPanels）、左栏换工位（onStationSelected）、换方案（rebuildForNewSolution）
-    void syncFlowEditorStation(bool bForce = false);
+    // 20261006 ZJH 评审 m9：strDropHint 只在 bForce 时有意义——强制重读丢了草稿时底栏说的话（空 = 换型那句）；生产态欠着时一并记下
+    void syncFlowEditorStation(bool bForce = false, const QString& strDropHint = QString());
     // 20260930 ZJH 调机界面改版（P1b）：**反方向**——用户在编辑区顶栏的工位下拉里换了工位，左栏跟过来。
     // 缺陷原貌：调机态里左栏的工位栏是藏着的，换工位只剩编辑区那个下拉一条路，而它从不回写左栏；
     // 判定块、五步导航、图集 / 上下限总表认的却都是左栏的工位——画布上是工位 2，判定块还在报工位 1 的 OK。
@@ -321,7 +325,8 @@ private:
     bool enterPreview(const QString& strStation, QString* pErr);
     bool leavePreview(QString* pErr);
 
-    void rebuildForNewSolution();
+    // 20261006 ZJH 评审 m9：strDropHint = 编辑区强制重读时若丢了一份没生效的草稿，底栏说的那句话（空 = 换型那句「属于换型前的配方」）
+    void rebuildForNewSolution(const QString& strDropHint = QString());
     void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
     // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
@@ -444,6 +449,10 @@ private:
     // 同名工位判"不用重载"，画布与草稿仍是旧方案的拓扑，工程师一点「应用」就写进新方案。
     // 现在生产态收到强制要求时记下来，进调机态那一刻兑现
     bool                           m_bFlowReloadPending = false;
+    // 20261006 ZJH 评审 m9：最近一次强制重读要求带的「丢了草稿时说的话」（空 = 换型那句）。生产态欠着时也要记住，进调机态兑现时用它
+    QString                        m_strFlowDropHint;
+    // 20261006 ZJH 评审 M1：关窗存盘之前调的钩子（组合根给：把对位窗口攒着的结构改动当场写进方案）
+    std::function<void()>          m_fnBeforeCloseSave;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对

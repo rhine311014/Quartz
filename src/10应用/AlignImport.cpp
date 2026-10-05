@@ -4,7 +4,6 @@
 #include "AlignConfig.h"        // align::AlignConfig：方案 align 段
 #include "AlignProduct.h"       // align::kAlignTplNotLoadedKey：模板没装进位置工位的登记
 #include "AlignSolve.h"         // align::isRestructRequired / alignPairCount：2v2 方式 7/8 要 aux1
-#include "Audit.h"              // foundation::Audit：导入记一条审计
 #include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
 #include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
 #include "ITool.h"              // abi::ITool：造节点做重训校验
@@ -22,7 +21,7 @@
 #include <QJsonObject>          // 各段 JSON
 #include <QRegularExpression>   // DeviceID「型号(序列号)」
 #include <QSet>                 // 名字集合
-#include <QUuid>                // 旁路目录与备份文件的随机后缀
+#include <QUuid>                // 旁路目录的随机后缀
 #include <algorithm>            // std::sort / std::min_element
 #include <memory>               // unique_ptr
 #include <vector>               // 资产搬运记录
@@ -63,12 +62,15 @@ struct TplLoaded {
     QString strAssetRel;           // 20261006 ZJH 资产相对路径（相对 recipes：<资产前缀>/<工位>/<节点>_M<j>.ref.bmp）
 };
 
-// 20261006 ZJH 一次资产搬运（旁路 → 正式；被覆盖的旧文件先改名备份）
+// 20261006 ZJH 一次资产搬运（旁路 → 正式）。评审 m8：资产按内容命名（名字里带 Model.bmp 的 MD5 前 12 位），**从不覆盖**已有文件——
+// 正式位置已有同名文件且内容相同 = 直接用（bReuse，不搬、回滚也不碰）；内容不同 = 导入失败。于是导入崩在任何一步，
+// 盘上那份方案（旧的或新的）引用的资产都还在、内容都对，不需要备份与「下次回滚」
 struct AssetMove {
-    QString strStaged;   // 20261006 ZJH 旁路里的文件
-    QString strFinal;    // 20261006 ZJH 正式位置
-    QString strBackup;   // 20261006 ZJH 旧文件改名后的备份（空 = 原来没有）
-    bool bMoved = false; // 20261006 ZJH 已改名到正式位置
+    QString strStaged;      // 20261006 ZJH 旁路里的文件
+    QString strFinal;       // 20261006 ZJH 正式位置
+    QByteArray baDigest;    // 20261006 ZJH 内容摘要（MD5，名字里那 12 位的全长）
+    bool bReuse = false;    // 20261006 ZJH 正式位置已有内容相同的文件：不搬
+    bool bMoved = false;    // 20261006 ZJH 已改名到正式位置（回滚时删的只有这些）
 };
 
 // 20261006 ZJH 旁路目录守卫：函数无论从哪条路返回都删掉旁路（不跟随链接：目录是本函数刚建的）
@@ -81,6 +83,69 @@ struct DirGuard {
         }
     }
 };
+
+// 20261006 ZJH 评审 m12：本次导入 mkpath 建出来的目录。守卫在函数返回时逐个 rmdir（最深的先删）——rmdir 只删空目录：
+// 失败回滚之后这些目录是空的，删掉（导入前没有的目录不留）；成功时装着资产的目录删不掉，原样留着。
+// **声明在 DirGuard 之前**：逆序析构时旁路先被删，它的上级空目录才删得掉
+struct CreatedDirsGuard {
+    QStringList lstDirs;   // 20261006 ZJH 建出来的目录（绝对路径）
+    ~CreatedDirsGuard() {
+        QStringList lst = lstDirs;   // 20261006 ZJH 拷一份排序
+        // 20261006 ZJH 路径长的（更深的）先删
+        std::sort(lst.begin(), lst.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
+        for (const QString& strDir : lst) {
+            QDir().rmdir(strDir);   // 20261006 ZJH 非空 / 已不在都失败，不管
+        }
+    }
+};
+
+// 20261006 ZJH 评审 m12：mkpath 并把这一次新建的各级目录记进 *pCreated（导入前已在的不记）。失败返回假
+bool mkpathTracked(const QString& strDir, QStringList* pCreated) {
+    QStringList lstMissing;                                                   // 20261006 ZJH 还不存在的各级（浅 → 深）
+    QString strCur = QDir::cleanPath(QFileInfo(strDir).absoluteFilePath());   // 20261006 ZJH 从目标往上找
+    // 20261006 ZJH 一路往上，直到碰到已存在的一级（或到根）
+    while (!strCur.isEmpty() && !QFileInfo::exists(strCur)) {
+        lstMissing.prepend(strCur);                                           // 20261006 ZJH 这一级要新建
+        const QString strParent = QFileInfo(strCur).absolutePath();           // 20261006 ZJH 上一级
+        // 20261006 ZJH 到根了（上一级就是自己）：停
+        if (strParent == strCur) {
+            break;
+        }
+        strCur = strParent;                                                   // 20261006 ZJH 往上
+    }
+    // 20261006 ZJH 建不出来：交回假（已建的部分仍记下，守卫照样收）
+    const bool bOk = QDir().mkpath(strDir);
+    for (const QString& s : lstMissing) {
+        // 20261006 ZJH 真建出来了才记（mkpath 半途失败时后面几级不在）
+        if (QFileInfo::exists(s) && !pCreated->contains(s)) {
+            pCreated->append(s);
+        }
+    }
+    return bOk;   // 20261006 ZJH 返回
+}
+
+// 20261006 ZJH 评审 m8：删掉一棵目录树，**不钻链接 / 联接点**（QDir::removeRecursively 在 Windows 上会钻进联接点删目标里的东西）：
+// 链接与联接点只删它自己。用来清上一次导入崩在半路留下的旁路目录（不是本次建的，不能假定里面干净）。返回整棵删掉没有
+bool removeTreeNoFollow(const QString& strDir) {
+    const QFileInfo fiRoot(strDir);   // 20261006 ZJH 根本身
+    // 20261006 ZJH 根就是链接 / 联接点：只删它自己（目录联接点 rmdir、文件链接 remove）
+    if (fiRoot.isSymLink() || fiRoot.isJunction()) {
+        return QDir().rmdir(strDir) || QFile::remove(strDir);
+    }
+    const QFileInfoList lst = QDir(strDir).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);   // 20261006 ZJH 子项
+    for (const QFileInfo& fi : lst) {
+        const QString strPath = fi.absoluteFilePath();   // 20261006 ZJH 子项路径
+        // 20261006 ZJH 链接 / 联接点：只删它自己
+        if (fi.isSymLink() || fi.isJunction()) {
+            if (!QDir().rmdir(strPath)) QFile::remove(strPath);
+        } else if (fi.isDir()) {
+            removeTreeNoFollow(strPath);   // 20261006 ZJH 普通目录：递归
+        } else {
+            QFile::remove(strPath);        // 20261006 ZJH 普通文件
+        }
+    }
+    return QDir().rmdir(strDir);   // 20261006 ZJH 最后删自己（还有删不掉的东西就失败）
+}
 
 // 20261006 ZJH 文件内容摘要（MD5；读不了给空）。同一个文件只算一次（品种之间比模板时反复用到）
 QByteArray fileDigest(const QString& strPath, QHash<QString, QByteArray>* pCache) {
@@ -215,16 +280,17 @@ QSet<QString> channelNamesOf(const QJsonObject& comm) {
     return set;   // 20261006 ZJH 返回
 }
 
-// 20261006 ZJH 资产搬运回滚：已改名到正式位置的删掉、备份改回原名（逆序）。回滚不完整的写进 *pWarn
+// 20261006 ZJH 资产搬运回滚：本次放到正式位置的新文件删掉（逆序；复用的、原来就在的不碰——资产从不覆盖，没有要改回的旧文件）。
+// 删空了的目录由 CreatedDirsGuard 收。删不掉的写进 *pWarn
 void rollbackAssets(std::vector<AssetMove>* pMoves, QStringList* pWarn) {
     for (auto it = pMoves->rbegin(); it != pMoves->rend(); ++it) {
         // 20261006 ZJH 新文件已经放上去：删掉
-        if (it->bMoved && !QFile::remove(it->strFinal)) {
-            *pWarn << QCoreApplication::translate("quartz::app::AlignImport", "回滚时删不掉新资产 %1").arg(QDir::toNativeSeparators(it->strFinal));
-        }
-        // 20261006 ZJH 旧文件改过名：改回去
-        if (!it->strBackup.isEmpty() && QFile::exists(it->strBackup) && !QFile::rename(it->strBackup, it->strFinal)) {
-            *pWarn << QCoreApplication::translate("quartz::app::AlignImport", "回滚时旧资产改不回原名，留在 %1").arg(QDir::toNativeSeparators(it->strBackup));
+        if (it->bMoved) {
+            // 20261006 ZJH 删不掉（被占用）：说一声（留下的只是一个没人引用的文件，名字带摘要，不会被误用）
+            if (!QFile::remove(it->strFinal)) {
+                *pWarn << QCoreApplication::translate("quartz::app::AlignImport", "回滚时删不掉新资产 %1").arg(QDir::toNativeSeparators(it->strFinal));
+            }
+            it->bMoved = false;   // 20261006 ZJH 回滚过了
         }
     }
 }
@@ -289,6 +355,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
     const QString strPrefix = vision::assetPrefixOf(next);   // 20261006 ZJH 资产前缀（老方案 "assets"，配方自己的目录）
     const QString strStaging = strRecipes + QLatin1Char('/') + strPrefix + QStringLiteral("/.bvimport-assets-")
                              + QUuid::createUuid().toString(QUuid::WithoutBraces);   // 20261006 ZJH 资产旁路目录
+    CreatedDirsGuard guardCreated;                       // 20261006 ZJH 评审 m12：本次建出来的目录，返回时空的删掉（声明在旁路守卫之前）
     DirGuard guardStaging{strStaging};                   // 20261006 ZJH 无论成败最后删掉旁路
     std::vector<AssetMove> vecMoves;                     // 20261006 ZJH 要搬的资产
     QVector<vision::StationDef> vecNewStations;          // 20261006 ZJH 生成的位置工位
@@ -406,6 +473,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             def.lstCameras = QStringList{fnCamera(ws, pos.nCamIndex)};                    // 20261006 ZJH 相机（位置 ↔ 相机号）
             def.trigger = vision::TriggerMode::Software;                                  // 20261006 ZJH 一律软触发（由对位引擎独占触发，R-019）
             def.nTriggerTimeoutMs = kAlignImportTriggerTimeoutMs;                         // 20261006 ZJH 等帧 1000 ms
+            def.extra.insert(QLatin1String(kAlignImportGeneratedKey), true);             // 20261006 ZJH 评审 M2：导入生成的标记（重导入据此判断能不能删）
             vision::FlowNode src;                                                         // 20261006 ZJH 图像源
             src.strName = QString::fromUtf8(kAlignImportSourceNode);                          // 20261006 ZJH 名字（BV 粗定位缺省 imageFrom 就是它）
             src.strType = QLatin1String(kImageSourceType);                                // 20261006 ZJH 类型
@@ -439,6 +507,9 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 QVector<bv::BvRoughTemplate> vecTpl(bv::kBvCandidateCount);   // 20261006 ZJH 模板 0..4
                 QVector<bool> vecPresent(bv::kBvCandidateCount, false);       // 20261006 ZJH 哪几个装了
                 QString strNode;                                               // 20261006 ZJH 生成的节点名（空 = 不建）
+                // 20261006 ZJH 评审 m4：这一类可用的模板与资产先记在本类名下，确定建节点才并进位置 / 全局（标定类模板 0 不可用时整类作废）
+                int nKindUsable = 0;                                           // 20261006 ZJH 这一类可用的份数
+                std::vector<AssetMove> vecKindMoves;                           // 20261006 ZJH 这一类要搬的资产
                 for (const align::BvTemplateRef& ref : vecRefs) {
                     ++nHave;   // 20261006 ZJH 计数
                     QStringList lstNotes;        // 20261006 ZJH 照导但要告知
@@ -464,31 +535,54 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                     if (ref.nCandidate < 0 || ref.nCandidate >= bv::kBvCandidateCount) {
                         continue;
                     }
-                    ++nUsable;   // 20261006 ZJH 计数
+                    // 20261006 ZJH 评审 m8：资产按内容命名——Model.bmp 的 MD5（读不出来就没法命名：失败，什么都还没碰）
+                    const QByteArray baDigest = fileDigest(t.tpl.strRefImage, &mapDigest);
+                    if (baDigest.isEmpty()) {
+                        return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "模板训练图读不出来：%1").arg(QDir::toNativeSeparators(t.tpl.strRefImage)));
+                    }
+                    const QString strTag = QString::fromLatin1(baDigest.toHex().left(12));   // 20261006 ZJH 名字里的摘要（12 位十六进制 = 48 位）
+                    ++nKindUsable;   // 20261006 ZJH 计数（本类）
                     strNode = QString::fromUtf8(k.szNode);   // 20261006 ZJH 这一类要建节点（中文名：按 UTF-8 解，不能用 Latin1）
-                    // 20261006 ZJH 资产：Model.bmp → 旁路 → <资产前缀>/<位置工位>/<节点>_M<j>.ref.bmp（相对 recipes）
-                    t.strAssetRel = QStringLiteral("%1/%2/%3_M%4.ref.bmp").arg(strPrefix, strStation, strNode).arg(ref.nCandidate);
-                    const QString strStaged = strStaging + QLatin1Char('/') + strStation + QStringLiteral("/%1_M%2.ref.bmp").arg(strNode).arg(ref.nCandidate);   // 20261006 ZJH 旁路文件
-                    // 20261006 ZJH 建旁路目录并拷贝（失败：什么都还没碰，直接失败）
-                    if (!QDir().mkpath(QFileInfo(strStaged).absolutePath()) || (QFile::exists(strStaged) && !QFile::remove(strStaged))
+                    // 20261006 ZJH 资产：Model.bmp → 旁路 → <资产前缀>/<位置工位>/<节点>_M<j>_<摘要>.ref.bmp（相对 recipes；内容不同名字就不同，从不覆盖）
+                    const QString strFileName = QStringLiteral("%1_M%2_%3.ref.bmp").arg(strNode).arg(ref.nCandidate).arg(strTag);   // 20261006 ZJH 文件名
+                    t.strAssetRel = strPrefix + QLatin1Char('/') + strStation + QLatin1Char('/') + strFileName;                         // 20261006 ZJH 相对 recipes
+                    const QString strStaged = strStaging + QLatin1Char('/') + strStation + QLatin1Char('/') + strFileName;             // 20261006 ZJH 旁路文件
+                    // 20261006 ZJH 建旁路目录并拷贝（失败：什么都还没碰，直接失败；建出来的目录由守卫收）
+                    if (!mkpathTracked(QFileInfo(strStaged).absolutePath(), &guardCreated.lstDirs) || (QFile::exists(strStaged) && !QFile::remove(strStaged))
                         || !QFile::copy(t.tpl.strRefImage, strStaged)) {
                         return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "模板训练图拷不进旁路目录：%1 → %2").arg(QDir::toNativeSeparators(t.tpl.strRefImage), QDir::toNativeSeparators(strStaged)));
                     }
-                    vecMoves.push_back(AssetMove{strStaged, strRecipes + QLatin1Char('/') + t.strAssetRel, QString(), false});   // 20261006 ZJH 待搬
+                    AssetMove mv;                                                           // 20261006 ZJH 待搬
+                    mv.strStaged = strStaged;                                               // 20261006 ZJH 旁路
+                    mv.strFinal = strRecipes + QLatin1Char('/') + t.strAssetRel;            // 20261006 ZJH 正式位置
+                    mv.baDigest = baDigest;                                                 // 20261006 ZJH 内容摘要（核正式位置上的同名文件）
+                    vecKindMoves.push_back(mv);                                             // 20261006 ZJH 先记在本类名下
                     t.tpl.strRefImage = t.strAssetRel;                                     // 20261006 ZJH 节点里存相对路径（方案能搬机器）
                     vecTpl[ref.nCandidate] = t.tpl;                                         // 20261006 ZJH 放进槽
                     vecPresent[ref.nCandidate] = true;                                      // 20261006 ZJH 槽有模板
-                    ++nTemplates;                                                           // 20261006 ZJH 计数
                 }
                 // 20261006 ZJH 这一类一个可用模板都没有：不建节点，位置映射留空（引擎拍它时报定位工具无效，BV 同）
                 if (strNode.isEmpty()) {
                     continue;
                 }
-                // 20261006 ZJH 模板 0 不可用而候补可用：模板 0 留空槽（节点报未训练、照样试候补；BV 模板 0 加载失败同样只能靠候补）
+                // 20261006 ZJH 模板 0 不可用而候补可用
                 if (!vecPresent[0]) {
+                    // 20261006 ZJH 评审 m4：标定类——FCLB 恒用模板 0（候补区间 [0,0]），候补帮不上：整类按不可用，不建节点（建了标定永远失败），
+                    // 不计入「可用」（参与「一个都不可用则导入失败」），点名说清
+                    if (QLatin1String(k.szTplKind) == QLatin1String(align::kAlignTplKindCalib)) {
+                        fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的标定模板 0 不可用：标定指令（FCLB）只用模板 0，候补模板帮不上——"
+                                                                                             "不建「%2」节点，这个位置标定时报标定模板无效")
+                                               .arg(pos.nIndex + 1).arg(strNode));
+                        lstWhy << QCoreApplication::translate("quartz::app::AlignImport", "标定模板 0 不可用（FCLB 只用模板 0）");   // 20261006 ZJH 失败时点名
+                        continue;   // 20261006 ZJH 本类的资产不搬、份数不计
+                    }
+                    // 20261006 ZJH 目标 / 对象：模板 0 留空槽（节点报未训练、照样试候补；BV 模板 0 加载失败同样只能靠候补）
                     fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的「%2」模板 0 不可用：只能靠候补模板定位").arg(pos.nIndex + 1).arg(strNode));
                     vecPresent[0] = true;   // 20261006 ZJH 模板 0 在节点里恒存在（缺省参数、没有训练图）
                 }
+                nUsable += nKindUsable;                                                      // 20261006 ZJH 本类建节点：可用份数并进位置
+                nTemplates += nKindUsable;                                                   // 20261006 ZJH 装进节点的模板数
+                vecMoves.insert(vecMoves.end(), vecKindMoves.begin(), vecKindMoves.end());   // 20261006 ZJH 本类的资产并进待搬
                 vision::FlowNode node;                     // 20261006 ZJH 定位节点
                 node.strName = strNode;                    // 20261006 ZJH 名字
                 node.strType = QLatin1String(kBvRoughType);   // 20261006 ZJH 类型
@@ -500,9 +594,20 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 node.dPosX = kNodeRightX;                            // 20261006 ZJH 画布摆放
                 node.dPosY = kNodeTopY + kNodeRowDy * nRow;
                 ++nRow;                                              // 20261006 ZJH 下一行
-                // 20261006 ZJH 整份参数再交一个新节点校一遍（训练图此时还不在正式位置，读不到 = 未训练，不训练、只校参数）
+                // 20261006 ZJH 整份参数再交一个新节点校一遍——评审 m6：训练图一律置空（同 loadTemplate ②），只校参数、不训练。
+                // 原来直接用 node.params：重导入时正式位置上已有同名资产，新节点首次 applyParams 读到它又训一遍（每份模板白训一次）
+                QVector<bv::BvRoughTemplate> vecTplCheck = vecTpl;   // 20261006 ZJH 校验用的副本
+                for (bv::BvRoughTemplate& tplCheck : vecTplCheck) {
+                    tplCheck.strRefImage.clear();                    // 20261006 ZJH 训练图置空（模板 0 与候补都清）
+                }
+                abi::ParamSet psCheck;                               // 20261006 ZJH 校验用参数（除训练图外与节点参数逐键相同）
+                const QVariantMap mCheck = bv::templatesToNodeParams(vecTplCheck, vecPresent, 0);
+                for (auto it = mCheck.cbegin(); it != mCheck.cend(); ++it) {
+                    psCheck.set(it.key(), it.value());               // 20261006 ZJH 逐键
+                }
+                psCheck.set(QStringLiteral("gamma"), dGamma);        // 20261006 ZJH 软件 Gamma 同样要校
                 std::unique_ptr<abi::ITool> pCheck = registry.create(QLatin1String(kBvRoughType));   // 20261006 ZJH 校验节点
-                if (!pCheck || !pCheck->applyParams(node.params, &strErr)) {
+                if (!pCheck || !pCheck->applyParams(psCheck, &strErr)) {
                     return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "工位 %1 位置 %2 的「%3」节点参数被拒：%4").arg(ws.strName).arg(pos.nIndex + 1).arg(strNode, strErr));
                 }
                 def.flow.nodes.push_back(node);                                                // 20261006 ZJH 收进
@@ -555,6 +660,32 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 lstMarked << QString::number(p + 1);                                 // 20261006 ZJH 记下
             }
         }
+        // 20261006 ZJH 评审 m11：之后新加的品种（结构页加大品种数、引擎 start 补齐）没有模板——它们该带的登记写在品种表顶层，
+        // AlignProductTable::ensureCount 加品种时抄进去。口径同上面的比对：来源品种在（位置, 类别）上有模板、新品种没有 = 不同
+        {
+            QJsonObject oDefault;   // 20261006 ZJH 新品种的登记
+            // 20261006 ZJH 有来源品种才有东西可登记（整个工位没有模板时谁都一样，不登记）
+            if (nSource >= 0) {
+                for (const MarkKind& k : kMarkKinds) {
+                    QJsonArray arrPos;   // 20261006 ZJH 来源品种这一类有模板的位置
+                    for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+                        // 20261006 ZJH 来源品种在这个位置有这一类模板
+                        if (!mapGroup.value(QStringLiteral("%1|%2|%3").arg(nSource).arg(QLatin1String(k.szBvKind)).arg(pos.nIndex)).isEmpty()) {
+                            arrPos.append(pos.nIndex);
+                        }
+                    }
+                    if (!arrPos.isEmpty()) {
+                        oDefault.insert(QLatin1String(k.szTplKind), arrPos);   // 20261006 ZJH 这一类
+                    }
+                }
+            }
+            data.products.extra.remove(QLatin1String(align::kAlignTplNotLoadedDefaultKey));   // 20261006 ZJH 先清（BV 目录里不会有，防御）
+            // 20261006 ZJH 有要登记的才写
+            if (!oDefault.isEmpty()) {
+                oDefault.insert(QStringLiteral("source"), nSource);                                        // 20261006 ZJH 来源品种
+                data.products.extra.insert(QLatin1String(align::kAlignTplNotLoadedDefaultKey), oDefault);   // 20261006 ZJH 写进品种表顶层
+            }
+        }
         // 20261006 ZJH 有品种被登记：一条警告列全（P1 限制，不静默）
         if (!lstMarked.isEmpty()) {
             fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的定位模板与位置工位里装的（品种 %2）不同或没有：P1 一个位置工位只装一个品种的模板，"
@@ -584,8 +715,9 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             cfgOld = align::AlignConfig();
         }
     }
-    // 20261006 ZJH 上次导入的位置工位这次不再生成：删掉（位置工位只归对位用，R-019；留着就是一个没人触发的软触发工位）
-    QSet<QString> setOldStations;   // 20261006 ZJH 旧位置工位
+    // 20261006 ZJH 上次导入生成的位置工位这次不再生成：删掉（位置工位只归对位用，R-019；留着就是一个没人触发的软触发工位）。
+    // 评审 M2：只删带 bvGenerated 标记的——旧 align 段也可能引用用户自建的工位（在结构页手工映射的），那不是导入的东西，不能替人删
+    QSet<QString> setOldStations;   // 20261006 ZJH 旧 align 段引用过的工位
     QSet<QString> setOldChannels;   // 20261006 ZJH 旧 PLC 通道
     for (const align::AlignWorkstationConfig& ws : cfgOld.vecWorkstations) {
         setOldChannels.insert(ws.comm.strChannel);   // 20261006 ZJH 通道
@@ -595,15 +727,23 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
     }
     QVector<vision::StationDef> vecStations;   // 20261006 ZJH 新的工位表
     for (const vision::StationDef& st : next.stations) {
-        // 20261006 ZJH 同名：换成生成的（记一条）
+        const bool bGenerated = st.extra.value(QLatin1String(kAlignImportGeneratedKey)).toBool();   // 20261006 ZJH 是不是导入生成的
+        // 20261006 ZJH 同名：换成生成的（记一条；不是导入生成的说得更重——原来的流程不保留）
         if (setNewStations.contains(st.strName)) {
-            fnWarn(st.strName, QCoreApplication::translate("quartz::app::AlignImport", "方案里已有同名工位，整个换成导入生成的位置工位"));
+            fnWarn(st.strName, bGenerated ? QCoreApplication::translate("quartz::app::AlignImport", "方案里已有同名工位（上一次导入生成的），整个换成这次生成的位置工位")
+                                          : QCoreApplication::translate("quartz::app::AlignImport", "方案里已有同名工位，但不是导入生成的：整个换成导入生成的位置工位，原来的流程不保留"));
             continue;
         }
-        // 20261006 ZJH 旧位置工位、这次不生成：删
+        // 20261006 ZJH 旧 align 段引用过、这次不生成
         if (setOldStations.contains(st.strName)) {
-            fnWarn(st.strName, QCoreApplication::translate("quartz::app::AlignImport", "上一次对位配置的位置工位这次不再用，从方案里删掉"));
-            continue;
+            // 20261006 ZJH 导入生成的：删
+            if (bGenerated) {
+                fnWarn(st.strName, QCoreApplication::translate("quartz::app::AlignImport", "上一次导入生成的位置工位这次不再用，从方案里删掉"));
+                continue;
+            }
+            // 20261006 ZJH 不是导入生成的（用户自建，或加标记之前的版本导入的）：保留、点名，删不删由人定
+            fnWarn(st.strName, QCoreApplication::translate("quartz::app::AlignImport", "上一次对位配置引用过这个工位，但它不是导入生成的：保留在方案里（对位不再用它），"
+                                                                               "不要了请在编辑器里删"));
         }
         vecStations.push_back(st);   // 20261006 ZJH 别的工位原样
     }
@@ -681,11 +821,45 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "生成的方案读不回来：%1").arg(strErr));
         }
     }
-    // ------------------------------------------------------------------ ⑥ 落盘：停引擎 → 资产进位 → 运行数据 commit
+    // 20261006 ZJH 自检 6（评审 m8）：正式位置上已有同名资产——名字里带内容摘要，内容相同就直接用（不搬）；不同 = 被人改过，
+    // 不覆盖（覆盖了，引用它的旧方案就静默换了模板图），整次失败、什么都还没碰
+    for (AssetMove& mv : vecMoves) {
+        // 20261006 ZJH 还没有：照常搬
+        if (!QFileInfo::exists(mv.strFinal)) {
+            continue;
+        }
+        QHash<QString, QByteArray> mapFresh;   // 20261006 ZJH 不用前面的缓存：现读现算
+        // 20261006 ZJH 内容不符：失败
+        if (fileDigest(mv.strFinal, &mapFresh) != mv.baDigest) {
+            return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "资产 %1 已存在，内容却与文件名里的摘要不符（被手工改过？）：不覆盖。先把它移走再导入")
+                              .arg(QDir::toNativeSeparators(mv.strFinal)));
+        }
+        mv.bReuse = true;   // 20261006 ZJH 内容相同：直接用
+    }
+    // ------------------------------------------------------------------ ⑥ 落盘：清残留旁路 → 停引擎 → 资产进位 → 运行数据 commit
+    // 20261006 ZJH 评审 m8：上一次导入崩在半路留下的旁路目录（进程没了，DirGuard 没来得及删）——从来没人引用它们，清掉。
+    // 不钻链接 / 联接点（不是本次建的，不能假定里面干净）；删不掉只说一声
+    {
+        const QDir dirPrefix(strRecipes + QLatin1Char('/') + strPrefix);   // 20261006 ZJH 资产前缀目录
+        const QStringList lstStale = dirPrefix.entryList({QStringLiteral(".bvimport-assets-*")}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);   // 20261006 ZJH 旁路目录
+        for (const QString& strName : lstStale) {
+            const QString strPath = dirPrefix.absoluteFilePath(strName);   // 20261006 ZJH 绝对路径
+            // 20261006 ZJH 本次的旁路：不删（守卫最后删）
+            if (QDir::cleanPath(strPath) == QDir::cleanPath(strStaging)) {
+                continue;
+            }
+            // 20261006 ZJH 删不掉：说一声（不影响这次导入）
+            if (!removeTreeNoFollow(strPath)) {
+                out.lstWarnings << QCoreApplication::translate("quartz::app::AlignImport", "上一次导入留下的旁路目录删不掉：%1").arg(QDir::toNativeSeparators(strPath));
+            }
+        }
+    }
     const bool bWasRunning = pAlign != nullptr && pAlign->isRunning();   // 20261006 ZJH 引擎原来在跑（失败时按原样起回来）
-    // 20261006 ZJH commit 前必须停掉使用这些目录的引擎（BvConfigImporter 的约定）
+    // 20261006 ZJH commit 前必须停掉使用这些目录的引擎（BvConfigImporter 的约定）。评审 m1：走拆工位同款收尾（暂停接收 → 关位置端口 →
+    // 共同截止内等在途指令把失败回给 PLC → 停引擎写挂起 2 → 解绑 PLC 适配器），与 AlignWiring::rebuild 同法——
+    // 原来 stop(false) 是急停语义（停机中不回复），在途指令的 PLC 只能干等自己的超时。失败时 start() 会重新绑上、开门
     if (bWasRunning) {
-        pAlign->stop(false);
+        pAlign->beforeTeardown();
     }
     // 20261006 ZJH 失败时把引擎按原样起回来（起不来写进摘要）
     const auto fnRestart = [&]() -> QString {
@@ -695,17 +869,14 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         QString strStartErr;   // 20261006 ZJH 原因
         return pAlign->start(&strStartErr) ? QString() : QCoreApplication::translate("quartz::app::AlignImport", "（对位引擎没能按原样起回来：%1）").arg(strStartErr);
     };
-    const QString strBackupTag = QStringLiteral(".bvbak-") + QUuid::createUuid().toString(QUuid::WithoutBraces);   // 20261006 ZJH 旧资产备份后缀
     QStringList lstRollbackWarn;   // 20261006 ZJH 回滚不完整的说明
     for (AssetMove& mv : vecMoves) {
-        bool bStep = QDir().mkpath(QFileInfo(mv.strFinal).absolutePath());   // 20261006 ZJH 正式目录
-        // 20261006 ZJH 旧文件在：先改名备份
-        if (bStep && QFile::exists(mv.strFinal)) {
-            mv.strBackup = mv.strFinal + strBackupTag;              // 20261006 ZJH 备份名
-            bStep = QFile::rename(mv.strFinal, mv.strBackup);       // 20261006 ZJH 改名
-            if (!bStep) mv.strBackup.clear();                       // 20261006 ZJH 没改成：没有备份可回
+        // 20261006 ZJH 正式位置已有内容相同的：不搬
+        if (mv.bReuse) {
+            continue;
         }
-        // 20261006 ZJH 旁路 → 正式
+        bool bStep = mkpathTracked(QFileInfo(mv.strFinal).absolutePath(), &guardCreated.lstDirs);   // 20261006 ZJH 正式目录（建出来的记下，失败时守卫删空目录）
+        // 20261006 ZJH 旁路 → 正式（资产按内容命名，正式位置此刻没有这个文件：自检 6 核过）
         if (bStep) {
             bStep = QFile::rename(mv.strStaged, mv.strFinal);
             mv.bMoved = bStep;   // 20261006 ZJH 记下
@@ -726,19 +897,15 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         out.lstWarnings += lstRollbackWarn;      // 20261006 ZJH 回滚不完整的说明
         return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "运行数据落盘失败：%1%2").arg(strErr, strRestart));
     }
-    // ------------------------------------------------------------------ ⑦ 生效：删备份、换方案的四段、重新加载运行数据
-    for (const AssetMove& mv : vecMoves) {
-        // 20261006 ZJH 旧资产的备份不再需要（删不掉只是留个文件，不影响结果）
-        if (!mv.strBackup.isEmpty() && !QFile::remove(mv.strBackup)) {
-            out.lstWarnings << QCoreApplication::translate("quartz::app::AlignImport", "旧资产备份删不掉：%1").arg(QDir::toNativeSeparators(mv.strBackup));
-        }
-    }
+    // ------------------------------------------------------------------ ⑦ 生效：换方案的四段、重新加载运行数据
+    // 20261006 ZJH 资产从不覆盖，没有备份要删；被这次导入替换掉的旧资产（内容变了的）留在原地、没人引用——不删：
+    // 旧的资产前缀「assets」由几份老方案共用，这里看不全谁还引用着它
     pSolution->stations = next.stations;   // 20261006 ZJH 工位
     pSolution->cameras = next.cameras;     // 20261006 ZJH 相机
     pSolution->comm = next.comm;           // 20261006 ZJH 通信
     pSolution->align = next.align;         // 20261006 ZJH 对位
-    pSolution->markDirty();                // 20261006 ZJH 置脏：走方案的「脏则存」
-    foundation::Audit::record(QStringLiteral("导入 BV 对位配置"), QString(), QStringLiteral("%1（BV 工位 %2 个、位置工位 %3 个、模板 %4 份）").arg(QDir::toNativeSeparators(res.strSourceDir)).arg(res.config.vecWorkstations.size()).arg(vecNewStations.size()).arg(nTemplates));
+    pSolution->markDirty();                // 20261006 ZJH 置脏：调用方接着立即存盘（AlignWiring 的存盘钩子），关窗时的「脏则存」兜底
+    // 20261006 ZJH 评审 m7：审计由界面模型（AlignPageModel::runImport）记一条，带上目录、BV 工位、位置工位数与模板份数——组合根不重复记
     // 20261006 ZJH 各工位运行数据重新 load（旧实例的快照已过期；load 失败说一声——磁盘上的数据是对的，重装时会再 load）
     if (pAlign != nullptr) {
         for (const align::AlignWorkstationConfig& ws : res.config.vecWorkstations) {
@@ -760,6 +927,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
     for (const vision::StationDef& st : vecNewStations) {
         out.lstStations << st.strName;   // 20261006 ZJH 生成的位置工位
     }
+    out.nTemplates = nTemplates;                // 20261006 ZJH 评审 m7：装进节点的模板份数（界面模型记审计时带上）
     out.lstReplaced = co.lstReplaced;           // 20261006 ZJH 被替换的工位数据
     out.lstCreated = co.lstCreated;             // 20261006 ZJH 新建的工位数据
     out.strBackupDir = co.strBackupDir;         // 20261006 ZJH 旧数据备份

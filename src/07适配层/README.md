@@ -12,7 +12,7 @@
 | 文件 | 放什么 |
 |---|---|
 | `SignalBridge.h/.cpp` | 把 RunRecord、队列统计、报警的回调转成 Qt 信号，queued 跨线程（已落地，S0-b3） |
-| `AlignBridge.h/.cpp` | BetterVision 对位引擎状态 → 主线程（P1-6b）：引擎线程的状态监听调 `postStatus`，同一工位在主线程来不及处理期间只留最新一份、一批只投递一次；「这条指令改了运行数据」（FOFS / FSPC / FSSV / FCLB / FCCI、当前品种号变了）粘住不丢，主线程发 `runtimeDataChanged` 让开着的对位窗口只刷品种页与标定页；主线程缓存供组合根的 `fnStatus` 无锁读取。`TestAlignWiring` 覆盖 |
+| `AlignBridge.h/.cpp` | BetterVision 对位引擎状态 → 主线程（P1-6b）：引擎线程的状态监听调 `postStatus`，同一工位在主线程来不及处理期间只留最新一份、一批只投递一次；「这条指令改了运行数据」（FOFS / FSPC / FSSV / FCLB / FCCI、当前品种号变了）粘住不丢，主线程发 `runtimeDataChanged` 让开着的对位窗口只刷品种页与标定页；主线程缓存供组合根的 `fnStatus` 无锁读取；`retain` 连合并区与指令计数一起清（删掉的工位不因 retain 之后才 drain 的状态复活）。`TestAlignWiring` 覆盖 |
 | `RecordView.h` | 跨线程记录视图：标量 + FramePtr + DisplayPack 指针（已落地，S1-a） |
 | `ImageConvert.h/.cpp` | 不做（实时显示走 HALCON HWindow） |
 | `DisplayThrottle.h/.cpp` | 帧显示按定时器降频，每工位留最新一条，避免刷屏撑爆事件循环（已落地，S1-a） |

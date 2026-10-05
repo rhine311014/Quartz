@@ -8,6 +8,7 @@
 #include "AlignBridge.h"        // 20261006 ZJH P1-6b：引擎状态桥（AlignWiring 的状态来源）
 #include "AlignWiring.h"        // 20261006 ZJH P1-6b：对位界面钩子的组合根实现
 #include "AlignEngineSimSupport.h"   // VirtualXydPlatform / AlignEngineRig / LockedBvIo / FakePositionPort
+#include "AlignImport.h"        // 20261006 ZJH 评审 m1：导入停对位的收尾
 #include "AssemblerPositionPort.h"
 #include "FakePlc.h"
 #include "HalconEngine.h"
@@ -21,8 +22,10 @@
 #include "协议/KeyencePcLinkBv.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>         // 20261006 ZJH 评审 m1：拷 BV 导入夹具
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>            // 20261006 ZJH 评审 m1：找夹具目录
 #include <QProcess>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1469,6 +1472,72 @@ TEST_CASE("P1-6b fnStatus 便宜：只读桥的主线程缓存（注入一份假
     MESSAGE("fnStatus x10000 ms = ", nMs);
     CHECK(nRows == 10000);
     CHECK(nMs < 1500);
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P1-5b 评审 m1 BV 导入停对位走拆工位同款收尾：在途指令先把失败回给 PLC 再停（不是急停不回复）；导入失败后对位按原样起回来") {
+    E2E w;
+    w.makeSolution(false, 3, true);   // 20261006 ZJH 位置1 前面三个 1000 ms 的慢节点：FTGT 会在途好几秒
+    w.seedStore();
+    w.assembleAndStart();
+    REQUIRE(waitFor([&] { return peekDwords(w.plc, kB + 48, 1)[0] == 1; }, 5000));   // 20261006 ZJH 心跳到了：引擎在跑
+    // 20261006 ZJH BV 目录：手写夹具去掉全部模板目录（没有模板的位置照建工位、只告警——不训练，导入能一路走到「停引擎 → 落盘」）
+    QTemporaryDir tmpBv;
+    REQUIRE(tmpBv.isValid());
+    QString strSrc;   // 20261006 ZJH 夹具目录（从可执行文件目录往上找）
+    QDir dirUp(QCoreApplication::applicationDirPath());
+    for (int i = 0; i < 8 && strSrc.isEmpty(); ++i) {
+        const QString strTry = dirUp.absoluteFilePath(QStringLiteral("tests_data/bv_import/ok"));
+        if (QFileInfo::exists(strTry + QStringLiteral("/Config.xml"))) strSrc = strTry;
+        else if (!dirUp.cdUp()) break;
+    }
+    REQUIRE_MESSAGE(!strSrc.isEmpty(), "找不到 tests_data/bv_import/ok");
+    const QString strBv = tmpBv.path() + QStringLiteral("/VSConfig");
+    QDirIterator itCopy(strSrc, QDir::Files, QDirIterator::Subdirectories);
+    while (itCopy.hasNext()) {
+        const QString strFile = itCopy.next();
+        const QString strTo = strBv + QLatin1Char('/') + QDir(strSrc).relativeFilePath(strFile);
+        QDir().mkpath(QFileInfo(strTo).absolutePath());
+        REQUIRE(QFile::copy(strFile, strTo));
+        QFile::setPermissions(strTo, QFile::ReadOwner | QFile::WriteOwner);
+    }
+    for (const char* sz : {"WS0/Jobs/001/TargetModels", "WS0/Jobs/001/ObjectModels", "WS0/JobCalibs/001/CalibModels"}) {
+        QDir(strBv + QLatin1Char('/') + QString::fromLatin1(sz)).removeRecursively();
+    }
+    // 20261006 ZJH 运行数据根里 align 是个文件：落盘必失败（导入整批退回，停过的引擎按原样起回来）
+    QTemporaryDir tmpRecipes;
+    REQUIRE(tmpRecipes.isValid());
+    {
+        QFile f(tmpRecipes.path() + QStringLiteral("/align"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("not a dir");
+    }
+    quartz::app::AlignImportOptions opt;
+    opt.strRecipesDir = tmpRecipes.path();
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimNew"));   // 20261006 ZJH 生成的位置工位用一台新相机（不与现有工位共用）
+    // ---- 20261006 ZJH FTGT 在途时导入 ----
+    const quint64 nReqBefore = w.alignAsm.port().requestCount();
+    plcSend(w.plc, 20, {5});
+    REQUIRE(waitFor([&] { return w.alignAsm.port().requestCount() >= nReqBefore + 2; }, 3000));   // 20261006 ZJH 两个位置都上膛了
+    QThread::msleep(200);
+    REQUIRE_FALSE(peekDwords(w.plc, kB + 50, 1)[0] == 1);   // 20261006 ZJH 还没回复（慢流程还在跑）
+    quartz::ui::AlignImportOutcome out;
+    QElapsedTimer t;
+    t.start();
+    CHECK_FALSE(quartz::app::importBvAlign(strBv, opt, asmRegistry(), &w.solution, &w.alignAsm, &out));
+    const qint64 nImportMs = t.elapsed();
+    INFO("导入失败原因：", out.strError.toStdString());
+    CHECK(out.strError.contains(QStringLiteral("运行数据落盘失败")));
+    const PlcSeen seen = plcWait(w.plc, 100);
+    REQUIRE(seen.bReplied);         // 20261006 ZJH 停之前把失败回给了 PLC（原来 stop(false) 是急停：停机中不回复，PLC 干等自己的超时）
+    CHECK(seen.nCode == 20);
+    CHECK(seen.nR == -1);
+    CHECK(nImportMs < 2500);        // 20261006 ZJH 中止生效：不等 3 s 的慢流程
+    CHECK(w.alignAsm.isRunning());  // 20261006 ZJH 导入失败：停过的引擎按原样起回来
+    CHECK(w.assembler.started());   // 20261006 ZJH 产线一直在跑
+    pokeDwords(w.plc, kB + 48, {0});
+    CHECK(waitFor([&] { return peekDwords(w.plc, kB + 48, 1)[0] == 1; }, 5000));   // 20261006 ZJH 心跳恢复
     w.alignAsm.stop();
     w.assembler.stopAll();
 }

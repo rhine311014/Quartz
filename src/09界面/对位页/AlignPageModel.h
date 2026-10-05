@@ -48,7 +48,10 @@ public:
     int structureDelayMs() const;          // 20261005 ZJH 当前停手时间
 
     // ---------------- 刷新与状态 ----------------
-    void reload();                          // 20261005 ZJH 先把攒着的结构改动写掉，再从方案重读 align 段（开窗、换型后）
+    void reload();                          // 20261005 ZJH 先把攒着的结构改动写掉，再从方案重读 align 段（开窗、导入后——同一份方案的刷新）
+    // 20261006 ZJH 评审 m3：换了方案（换型 recipeChanged）之后的重读。攒着的结构改动属于**旧**方案——作废（不写进新方案、不重装、不记审计），
+    // 状态行说一句丢了什么，再按新方案重读。与 reload 只差第一步：reload 先写掉（同方案刷新），这里扔掉
+    void reloadForNewSolution();
     bool hasSolution() const;               // 20261005 ZJH 有没有方案（钩子给了非空指针）
     bool configValid() const;               // 20261005 ZJH 方案的 align 段能不能解析（不能 = 结构页只读）
     QString configError() const;            // 20261005 ZJH 解析失败的原因
@@ -72,6 +75,9 @@ public:
     bool removeWorkstation(int nWs, QString* pErr = nullptr);  // 20261005 ZJH 删一个工位（运行数据目录不删，留在盘上）
     bool hasPendingStructure() const;              // 20261005 ZJH 有没有攒着、还没写进方案的结构改动
     void flushStructure();                         // 20261005 ZJH 有攒着的就当场写（关窗、导入、重读前）
+    // 20261006 ZJH 评审 M1：程序退出前的当场写——写进方案（置脏、逐项审计、发 solutionEdited），**不重装**对位（退出途中重装既没用、
+    // 又拖慢关窗）。组合根接在主窗口「存盘之前」：写完主窗口接着按脏则存，退出不丢停手还没到 1.5 s 的结构改动
+    void flushStructureForExit();
     QStringList structureWarnings() const;         // 20261005 ZJH 方案里现在这份配置的告警（P1 不支持 / 引用对不上 / 区重叠）
 
     // ---------------- 方案里的候选（下拉用）----------------
@@ -115,7 +121,8 @@ signals:
     void engineStateChanged();
 
 private:
-    void applyStructure();                                   // 20261005 ZJH 停手到点：校验 → 写方案 → 审计 → 重装
+    // 20261005 ZJH 停手到点：校验 → 写方案 → 审计 → 重装。20261006 ZJH 评审 M1：bRebuild 假 = 只写方案不重装（程序退出前）
+    void applyStructure(bool bRebuild);
     void revertStructure(const QString& strWhy);             // 20261005 ZJH 草稿退回到方案里的样子并标红
     void markPending();                                      // 20261005 ZJH 草稿改了：重新计时、提示「停手片刻就生效」
     bool checkEditable(QString* pErr) const;                 // 20261005 ZJH 能不能改结构：有方案、段能解析、有权限

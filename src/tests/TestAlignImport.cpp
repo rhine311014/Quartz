@@ -17,6 +17,7 @@
 #include "BvRoughModel.h"             // bv::kBvCandIdle：与端口的待命值对账
 #include "FakePlc.h"
 #include "HalconEngine.h"
+#include "Logger.h"                   // 20261006 ZJH 评审 m7：抓审计行（组合根不重复记审计）
 #include "Paths.h"
 #include "PluginHost.h"
 #include "SimCamera.h"
@@ -36,10 +37,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCryptographicHash>         // 20261006 ZJH 评审 m8：资产名里的内容摘要
+#include <QMutex>                     // 20261006 ZJH 评审 m7：审计收集器的锁
+#include <QRegularExpression>         // 20261006 ZJH 评审 m8：资产名格式
 #include <QTemporaryDir>
+#include <QUuid>                      // 20261006 ZJH 评审 m7：日志目录的随机名
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <memory>                     // 20261006 ZJH 评审 m7：shared_ptr 收集器
 #include <vector>
 
 using namespace quartz::align;
@@ -248,16 +254,58 @@ bool warnHas(const AlignImportOutcome& out, const QString& strPart) {
     return std::any_of(out.lstWarnings.cbegin(), out.lstWarnings.cend(), [&](const QString& s) { return s.contains(strPart); });
 }
 
-// 20261006 ZJH 目录树里所有文件的「相对路径 → 内容」（失败不动的比对用）
+// 20261006 ZJH 目录树里所有文件与目录的「相对路径 → 内容」（失败不动的比对用）。
+// 评审 m12：目录也比（键以 / 结尾、值是 <dir>）——失败回滚留下 mkpath 建出的空目录也算「动了」
 QMap<QString, QByteArray> treeOf(const QString& strDir) {
-    QMap<QString, QByteArray> map;
-    QDirIterator it(strDir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    QMap<QString, QByteArray> map;   // 20261006 ZJH 结果
+    QDirIterator it(strDir, QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    // 20261006 ZJH 逐项：目录记占位，文件记内容
     while (it.hasNext()) {
-        const QString strFile = it.next();
-        map.insert(QDir(strDir).relativeFilePath(strFile), fileBytes(strFile));
+        const QString strPath = it.next();      // 20261006 ZJH 绝对路径
+        const QFileInfo fi(strPath);            // 20261006 ZJH 是文件还是目录
+        const QString strRel = QDir(strDir).relativeFilePath(strPath);   // 20261006 ZJH 相对路径
+        if (fi.isDir()) map.insert(strRel + QLatin1Char('/'), QByteArrayLiteral("<dir>"));   // 20261006 ZJH 目录
+        else map.insert(strRel, fileBytes(strPath));                                         // 20261006 ZJH 文件
     }
-    return map;
+    return map;   // 20261006 ZJH 返回
 }
+
+// 20261006 ZJH 评审 m8：文件内容摘要的前 12 位十六进制（资产名里的那一段）
+QString md5Hex12(const QString& strPath) {
+    return QString::fromLatin1(QCryptographicHash::hash(fileBytes(strPath), QCryptographicHash::Md5).toHex().left(12));   // 20261006 ZJH 前 12 位
+}
+
+// 20261006 ZJH 评审 m7：把日志接到内存里收审计行（同 TestSolutionReplaceFlow 的做法；结束时复位日志单例并删目录）
+struct AuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {   // 20261006 ZJH 写线程送来的行收进列表
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }
+        mutable QMutex mutex;   // 20261006 ZJH 护 lines
+        QStringList lines;      // 20261006 ZJH 收到的行
+    };
+    AuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_alignimport_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);                                        // 20261006 ZJH 日志目录
+        quartz::foundation::Logger::instance().resetForTests();       // 20261006 ZJH 从干净的单例起
+        pMem = std::make_shared<MemorySink>();                        // 20261006 ZJH 收集器
+        quartz::foundation::Logger::instance().addSink(pMem);         // 20261006 ZJH 接上
+        quartz::foundation::LoggerConfig c;                           // 20261006 ZJH 配置
+        c.strDir = strDir;                                            // 20261006 ZJH 写临时目录（不碰真 audit.log）
+        REQUIRE(quartz::foundation::Logger::instance().start(c));     // 20261006 ZJH 启动
+    }
+    ~AuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();       // 20261006 ZJH 复位
+        QDir(strDir).removeRecursively();                             // 20261006 ZJH 删目录
+    }
+    // 20261006 ZJH 审计行里提到 strWhat 的条数
+    int auditLinesAbout(const QString& strWhat) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());      // 20261006 ZJH 等写线程排空
+        int n = 0;                                                    // 20261006 ZJH 计数
+        for (const QString& s : pMem->snapshot()) n += (s.contains(QStringLiteral("audit")) && s.contains(strWhat)) ? 1 : 0;
+        return n;                                                     // 20261006 ZJH 返回
+    }
+    QString strDir;                       // 20261006 ZJH 日志目录
+    std::shared_ptr<MemorySink> pMem;     // 20261006 ZJH 收集器
+};
 
 // 20261006 ZJH 一个最小的「别的」方案：一个检测工位（模拟相机 CamX）
 Solution baseSolution() {
@@ -306,10 +354,14 @@ TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / �
     sol.clearDirty();
     AlignImportOptions opt;
     opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    // 20261006 ZJH 评审 m8：上一次导入崩在半路留下的旁路目录（进程没了，DirGuard 没来得及删）——这一次导入顺手清掉
+    const QString strStale = root.recipes() + QStringLiteral("/assets/.bvimport-assets-stale");
+    writeBytes(strStale + QStringLiteral("/WS0-位置1/目标Mark_M0.ref.bmp"), QByteArrayLiteral("half copied"));   // i18n: skip
     AlignImportOutcome out;
     REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
     INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
     CHECK(out.bOk);
+    CHECK_FALSE(QFileInfo::exists(strStale));   // 20261006 ZJH 评审 m8：残留旁路清掉了
     CHECK(sol.isDirty());
     CHECK(out.lstWorkstations == QStringList{QStringLiteral("WS0")});
     CHECK(out.lstStations == QStringList{QString::fromUtf8(kStation0), QString::fromUtf8(kStation1)});
@@ -339,8 +391,9 @@ TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / �
     CHECK(pTgt->strType == QStringLiteral("BvRoughLocate"));
     CHECK(p0->flow.edges.size() == 2);
     // ---- 20261006 ZJH 节点参数：模板 0 顶层、候补 1 进 candidates；训练图 = 资产相对路径；参考点 = Model.xml 的；Gamma 按位置 ----
-    const QString strRef0 = QStringLiteral("assets/WS0-位置1/目标Mark_M0.ref.bmp");   // i18n: skip
-    const QString strRef1 = QStringLiteral("assets/WS0-位置1/目标Mark_M1.ref.bmp");   // i18n: skip
+    // 20261006 ZJH 评审 m8：资产名带内容摘要（<节点>_M<j>_<MD5 前 12 位>.ref.bmp）——重导入不覆盖旧文件，崩在哪一步旧方案的资产都还在
+    const QString strRef0 = QStringLiteral("assets/WS0-位置1/目标Mark_M0_%1.ref.bmp").arg(md5Hex12(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0/Model.bmp"))));   // i18n: skip
+    const QString strRef1 = QStringLiteral("assets/WS0-位置1/目标Mark_M1_%1.ref.bmp").arg(md5Hex12(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M1/Model.bmp"))));   // i18n: skip
     CHECK(pTgt->params.value(QStringLiteral("refImage")).toString() == strRef0);
     CHECK(pTgt->params.value(QStringLiteral("modelPointMode")).toString() == QStringLiteral("custom"));
     CHECK(pTgt->params.value(QStringLiteral("modelPointX")).toDouble() == doctest::Approx(kAx));
@@ -393,8 +446,10 @@ TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / �
     CHECK(warnHas(out, QStringLiteral("当前品种 2 没有定位模板")));
     CHECK(warnHas(out, QStringLiteral("品种 2, 3 的定位模板")));
     // ---- 20261006 ZJH 重导一次：工位不重复、同名工位整个换掉（记一条），资产照旧 ----
+    const QMap<QString, QByteArray> assetsBefore = treeOf(root.recipes() + QStringLiteral("/assets"));   // 20261006 ZJH 评审 m8：内容相同 = 名字相同，一个文件都不该多
     AlignImportOutcome out2;
     REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out2), s8(out2.strError));
+    CHECK(treeOf(root.recipes() + QStringLiteral("/assets")) == assetsBefore);
     int nPosStations = 0;
     for (const StationDef& st : sol.stations) {
         if (st.strName.startsWith(QStringLiteral("WS0-"))) ++nPosStations;
@@ -418,6 +473,7 @@ TEST_CASE("P1-5b 失败什么都不动：位置的模板全不可用、运行数
         Solution sol = baseSolution();
         sol.clearDirty();
         const QJsonObject before = sol.toJson();
+        const QMap<QString, QByteArray> treeBefore = treeOf(root.recipes());   // 20261006 ZJH 评审 m12：连目录一起比
         AlignImportOutcome out;
         CHECK_FALSE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out));
         INFO("原因：", s8(out.strError));
@@ -426,15 +482,15 @@ TEST_CASE("P1-5b 失败什么都不动：位置的模板全不可用、运行数
         CHECK(sol.toJson() == before);
         CHECK_FALSE(sol.isDirty());
         CHECK_FALSE(QFileInfo::exists(root.recipes() + QStringLiteral("/align")));
-        CHECK(treeOf(root.recipes() + QStringLiteral("/assets")).isEmpty());
+        CHECK(treeOf(root.recipes()) == treeBefore);   // 20261006 ZJH 评审 m12：旁路建出来的 assets 空目录也不留
     }
     // ---- 20261006 ZJH ② 运行数据落盘失败（recipes/align 是个文件）：已放好的资产退回、原来的资产原样 ----
     {
         Fixture fx;
         const QString strAsset = root.recipes() + QStringLiteral("/assets/WS0-位置1/目标Mark_M0.ref.bmp");   // i18n: skip
-        writeBytes(strAsset, QByteArrayLiteral("old asset"));          // 20261006 ZJH 上一次导入留下的旧资产
+        writeBytes(strAsset, QByteArrayLiteral("old asset"));          // 20261006 ZJH 上一次导入留下的旧资产（旧命名）
         writeBytes(root.recipes() + QStringLiteral("/align"), QByteArrayLiteral("not a dir"));   // 20261006 ZJH 让 commit 建不了目录
-        const QMap<QString, QByteArray> assetsBefore = treeOf(root.recipes() + QStringLiteral("/assets"));
+        const QMap<QString, QByteArray> treeBefore = treeOf(root.recipes());   // 20261006 ZJH 评审 m12：整个 recipes 连目录一起比
         Solution sol = baseSolution();
         sol.clearDirty();
         const QJsonObject before = sol.toJson();
@@ -444,9 +500,26 @@ TEST_CASE("P1-5b 失败什么都不动：位置的模板全不可用、运行数
         CHECK(out.strError.contains(QStringLiteral("运行数据落盘失败")));
         CHECK(sol.toJson() == before);
         CHECK_FALSE(sol.isDirty());
-        CHECK(treeOf(root.recipes() + QStringLiteral("/assets")) == assetsBefore);   // 20261006 ZJH 旧资产原样、新资产没留下、备份与旁路都没留下
+        CHECK(treeOf(root.recipes()) == treeBefore);   // 20261006 ZJH 旧资产原样、新资产没留下、旁路没留下、为新资产建的 WS0-位置2 目录也删了
         CHECK(fileBytes(strAsset) == QByteArrayLiteral("old asset"));
         QFile::remove(root.recipes() + QStringLiteral("/align"));
+    }
+    // ---- 20261006 ZJH ⑤ 评审 m8：正式位置上已有同名资产、内容却与名字里的摘要不符（被手工改过）：不覆盖、整次失败、什么都不动 ----
+    {
+        Fixture fx;
+        const QString strAsset = root.recipes() + QStringLiteral("/assets/WS0-位置1/目标Mark_M0_%1.ref.bmp")
+                                     .arg(md5Hex12(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0/Model.bmp"))));   // i18n: skip
+        writeBytes(strAsset, QByteArrayLiteral("tampered"));          // 20261006 ZJH 名字对、内容不对
+        const QMap<QString, QByteArray> treeBefore = treeOf(root.recipes());
+        Solution sol = baseSolution();
+        const QJsonObject before = sol.toJson();
+        AlignImportOutcome out;
+        CHECK_FALSE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out));
+        INFO("原因：", s8(out.strError));
+        CHECK(out.strError.contains(QStringLiteral("摘要")));
+        CHECK(sol.toJson() == before);
+        CHECK(treeOf(root.recipes()) == treeBefore);
+        QDir(root.recipes() + QStringLiteral("/assets")).removeRecursively();   // 20261006 ZJH 收拾
     }
     // ---- 20261006 ZJH ③ 目录不对：导入器报错，报告里有原因 ----
     {
@@ -497,6 +570,151 @@ TEST_CASE("P1-5b 相机：没给映射时按 BV DeviceID 的序列号建海康�
         CHECK(sol.station(QString::fromUtf8(kStation0))->lstCameras == QStringList{QStringLiteral("Cam1")});
         CHECK_FALSE(sol.cameras.contains(QStringLiteral("BvCam_SN000")));
     }
+}
+
+// ============================================================================
+// 20261006 ZJH P1-5b / P1-6b 评审修正
+// ============================================================================
+
+TEST_CASE("P1-5b 评审 M2 重导入只删导入生成的位置工位：用户自建、被旧 align 段引用的工位保留并点名；生成的工位带 bvGenerated；组合根不记审计（m7）") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    AuditCapture audit;   // 20261006 ZJH 评审 m7：抓审计行
+    Fixture fx;
+    Solution sol = baseSolution();
+    // 20261006 ZJH 用户自建的工位「我的位置」（不带 bvGenerated），旧 align 段的位置 1 引用它
+    StationDef mine;
+    mine.strName = QStringLiteral("我的位置");   // i18n: skip
+    mine.lstCameras << QStringLiteral("CamU");
+    FlowNode nodeLoc;
+    nodeLoc.strName = QStringLiteral("定位");   // i18n: skip
+    nodeLoc.strType = QStringLiteral("Template");
+    mine.flow.nodes.push_back(nodeLoc);
+    sol.stations.push_back(mine);
+    // 20261006 ZJH 上一次导入生成、这次不再生成的位置工位（带 bvGenerated），旧 align 段的位置 2 引用它
+    StationDef oldGen = mine;
+    oldGen.strName = QStringLiteral("WS0-位置9");   // i18n: skip
+    oldGen.lstCameras = QStringList{QStringLiteral("CamOld")};
+    oldGen.extra.insert(QStringLiteral("bvGenerated"), true);
+    sol.stations.push_back(oldGen);
+    AlignConfig cfgOld;   // 20261006 ZJH 旧 align 段
+    AlignWorkstationConfig wsOld;
+    wsOld.strName = QStringLiteral("WS0");
+    wsOld.nPositionNum = 2;
+    wsOld.comm.strChannel = QStringLiteral("bv_plc1");
+    AlignPositionConfig p0;
+    p0.nIndex = 0;
+    p0.strStation = mine.strName;
+    p0.target.strNode = nodeLoc.strName;
+    AlignPositionConfig p1;
+    p1.nIndex = 1;
+    p1.strStation = oldGen.strName;
+    p1.object.strNode = nodeLoc.strName;
+    wsOld.vecPositions = {p0, p1};
+    cfgOld.vecWorkstations.push_back(wsOld);
+    sol.align = cfgOld.toJson();
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+    INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
+    CHECK(sol.station(QStringLiteral("我的位置")) != nullptr);   // 20261006 ZJH 用户自建的工位保留（只是对位不再用它）
+    CHECK(warnHas(out, QStringLiteral("我的位置")));               // 20261006 ZJH 并点名
+    CHECK(sol.station(QStringLiteral("WS0-位置9")) == nullptr);   // 20261006 ZJH 导入生成、这次不再生成的：删
+    CHECK(sol.station(QStringLiteral("检测1")) != nullptr);       // 20261006 ZJH 与对位无关的工位原样
+    // 20261006 ZJH 生成的位置工位带标记（下一次重导入据此判断能不能删）
+    for (const char* sz : {kStation0, kStation1}) {
+        const StationDef* pSt = sol.station(QString::fromUtf8(sz));
+        REQUIRE(pSt != nullptr);
+        CHECK(pSt->extra.value(QStringLiteral("bvGenerated")).toBool());
+    }
+    // 20261006 ZJH 标记随方案往返（存盘再读回还在）
+    Solution probe;
+    QString strErr;
+    REQUIRE_MESSAGE(probe.fromJson(sol.toJson(), &strErr), s8(strErr));
+    REQUIRE(probe.station(QString::fromUtf8(kStation0)) != nullptr);
+    CHECK(probe.station(QString::fromUtf8(kStation0))->extra.value(QStringLiteral("bvGenerated")).toBool());
+    // 20261006 ZJH 评审 m7：导入的审计由界面模型记一条（「导入 BetterVision」），组合根 importBvAlign 不再另记
+    CHECK(audit.auditLinesAbout(QStringLiteral("导入 BV 对位配置")) == 0);
+}
+
+TEST_CASE("P1-5b 评审 m4 标定模板 0 不可用：标定类整类按不可用（FCLB 只用模板 0，候补帮不上）——不建标定节点、点名；位置只剩标定候补可用时整次导入失败") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    const QByteArray baBroken = QByteArrayLiteral("<Config><ToolType>101</ToolType></Config>");   // 20261006 ZJH 缺键的 Model.xml（读不了 = 不可用）
+    // ---- 20261006 ZJH ① 位置 1：标定模板 0 坏、候补 1 好，目标模板照常 → 导入成功；位置 1 不建标定节点、标定映射留空、告警点名 ----
+    {
+        Fixture fx;
+        writeBytes(fx.p(QStringLiteral("WS0/JobCalibs/001/CalibModels/Pos0_M0/Model.xml")), baBroken);
+        fx.writeTemplate(QStringLiteral("WS0/JobCalibs/001/CalibModels/Pos0_M1"), kA, kAx, kAy);   // 20261006 ZJH 候补 1 可用
+        Solution sol = baseSolution();
+        AlignImportOutcome out;
+        REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+        INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
+        CHECK(nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportCalibNode)) == nullptr);   // 20261006 ZJH 不建（建了 FCLB 永远失败）
+        CHECK(nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportTargetNode)) != nullptr);  // 20261006 ZJH 目标照常
+        AlignConfig cfg;
+        QString strErr;
+        REQUIRE_MESSAGE(AlignConfig::fromJson(sol.align, &cfg, &strErr), s8(strErr));
+        REQUIRE(cfg.vecWorkstations.size() == 1);
+        const AlignPositionConfig* pPos0 = cfg.vecWorkstations[0].position(0);
+        REQUIRE(pPos0 != nullptr);
+        CHECK(pPos0->calib.strNode.isEmpty());
+        CHECK(warnHas(out, QStringLiteral("标定模板 0")));
+        CHECK(warnHas(out, QStringLiteral("FCLB")));
+    }
+    // ---- 20261006 ZJH ② 位置 2 只剩标定模板（0 坏、1 好）：目标模板 301 不可用、对象模板删掉 → 这个位置什么都拍不了，整次失败、点名位置 2 ----
+    {
+        Fixture fx;
+        QDir(fx.p(QStringLiteral("WS0/Jobs/001/ObjectModels/Pos1_M0"))).removeRecursively();
+        writeBytes(fx.p(QStringLiteral("WS0/JobCalibs/001/CalibModels/Pos1_M0/Model.xml")), baBroken);
+        fx.writeTemplate(QStringLiteral("WS0/JobCalibs/001/CalibModels/Pos1_M1"), kC, kCx, kCy);
+        Solution sol = baseSolution();
+        const QJsonObject before = sol.toJson();
+        const QMap<QString, QByteArray> treeBefore = treeOf(root.recipes());
+        AlignImportOutcome out;
+        CHECK_FALSE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out));
+        INFO("原因：", s8(out.strError));
+        CHECK(out.strError.contains(QStringLiteral("位置 2")));
+        CHECK(sol.toJson() == before);
+        CHECK(treeOf(root.recipes()) == treeBefore);
+    }
+}
+
+TEST_CASE("P1-5b 评审 m11 导入后加大品种数：新加的品种按「模板没装进位置工位」登记（来源品种有模板的位置、类别），来源品种不变") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    Solution sol = baseSolution();
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+    AlignConfig cfg;
+    QString strErr;
+    REQUIRE_MESSAGE(AlignConfig::fromJson(sol.align, &cfg, &strErr), s8(strErr));
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    // 20261006 ZJH 结构页把品种数调大 → AlignWiring::ensureProductCounts / 引擎 start 都走 AlignDataStore::ensureProductCount
+    AlignDataStore store(AlignDataStore::dirFor(root.recipes(), QStringLiteral("WS0")), cfg.vecWorkstations[0].storeShape());
+    REQUIRE_MESSAGE(store.load(&strErr), s8(strErr));
+    REQUIRE(store.productCount() == 3);
+    REQUIRE_MESSAGE(store.ensureProductCount(5, &strErr), s8(strErr));
+    const std::shared_ptr<const AlignProductTable> pTable = store.products();
+    REQUIRE(pTable);
+    REQUIRE(pTable->vecProducts.size() == 5);
+    // 20261006 ZJH 新品种 4、5：来源品种（品种 1）有模板的（位置, 类别）都登记——引擎拍它们报定位工具无效，不拿品种 1 的模板去搜
+    for (int p = 3; p < 5; ++p) {
+        INFO("品种下标 ", p);
+        int nSource = -9;
+        CHECK(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindTarget, 0, &nSource));
+        CHECK(nSource == 0);
+        CHECK(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindObject, 1, nullptr));
+        CHECK(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindCalib, 0, nullptr));
+        CHECK_FALSE(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindObject, 0, nullptr));   // 20261006 ZJH 来源品种这里也没有 = 相同
+    }
+    CHECK_FALSE(alignTemplatesNotLoaded(pTable->vecProducts[0], kAlignTplKindTarget, 0, nullptr));   // 20261006 ZJH 来源品种自己不登记
 }
 
 // ============================================================================
@@ -657,7 +875,13 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     bool bLastLine = false;     // 20261006 ZJH 最近一次要不要起产线
     bool bLastAlign = false;    // 20261006 ZJH 最近一次要不要起对位
     int nAfterImport = 0;       // 20261006 ZJH 导入后通知几次
-    // 20261006 ZJH 全量重装（组合根的 assembleOnly / assembleAndStart 的用例版）：先把导入按 BV 配置生成的现场 PLC 地址改接本机 FakePlc
+    bool bLastRebuilt = false;  // 20261006 ZJH 评审 m9：最近一次通知带的「按新方案重装成功了没有」
+    int nSave = 0;              // 20261006 ZJH 评审 m8：导入后立即存盘被调几次
+    int nReassembleAtSave = -1; // 20261006 ZJH 评审 m8：存盘那一刻全量重装已经调过几次（要在重装之前存）
+    int nBeforeImport = 0;      // 20261006 ZJH 评审 m9：导入前的编辑器草稿了断被调几次
+    QString strRefuseImport;    // 20261006 ZJH 评审 m9：非空 = 编辑器那边选了「取消」（原因）
+    // 20261006 ZJH 全量重装（组合根的 assembleOnly / assembleAndStart 的用例版，逐步照抄：bRunAlign 时起对位，起不来整条产线回滚）：
+    // 先把导入按 BV 配置生成的现场 PLC 地址改接本机 FakePlc
     wiring.setReassembleFn([&](bool bRunLine, bool bRunAlign, QString* pErr) {
         ++nReassemble;
         bLastLine = bRunLine;
@@ -677,9 +901,29 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
         if (!alignAsm.build(sol, assembler, pErr)) return false;
         if (!bRunLine) return true;
         if (!assembler.startAll(pErr)) return false;
-        return !bRunAlign || alignAsm.start(pErr);
+        if (!bRunAlign) return true;
+        if (alignAsm.start(pErr)) return true;
+        assembler.stopAll();   // 20261006 ZJH 同 main 的 assembleAndStart：对位起不来整条回滚（产线不能带着「以为在对位」跑）
+        return false;
     });
-    wiring.setAfterImportFn([&] { ++nAfterImport; });
+    wiring.setAfterImportFn([&](bool bRebuilt) {
+        ++nAfterImport;
+        bLastRebuilt = bRebuilt;
+    });
+    wiring.setSaveFn([&](QString*) {
+        ++nSave;
+        nReassembleAtSave = nReassemble;   // 20261006 ZJH 记下此刻重装过几次
+        return true;
+    });
+    wiring.setBeforeImportFn([&](QString* pWhy) {
+        ++nBeforeImport;
+        // 20261006 ZJH 编辑器那边选了「取消」：不导入
+        if (!strRefuseImport.isEmpty()) {
+            *pWhy = strRefuseImport;
+            return false;
+        }
+        return true;
+    });
     // ---- 20261006 ZJH ⓪ 起点：空方案的产线在跑（没有工位也算起来了）、没有对位 ----
     REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
     REQUIRE_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
@@ -695,6 +939,22 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
         CHECK(sol.align.isEmpty());
         CHECK(nReassemble == 0);
         CHECK(nAfterImport == 0);
+        CHECK(nSave == 0);   // 20261006 ZJH 评审 m8：失败不存盘
+    }
+    // ---- 20261006 ZJH ①' 评审 m9：编辑器有没生效的草稿、用户在三选一里选了「取消」→ 不导入、什么都不动 ----
+    {
+        strRefuseImport = QStringLiteral("编辑区的改动还没了断");   // i18n: skip
+        const int nBeforeCalls = nBeforeImport;   // 20261006 ZJH 之前调过几次
+        AlignImportOutcome outCancel;
+        CHECK_FALSE(wiring.importDir(fx.strRoot, false, &outCancel));
+        CHECK(nBeforeImport == nBeforeCalls + 1);
+        CHECK(outCancel.strError.contains(strRefuseImport));
+        CHECK(sol.stations.isEmpty());
+        CHECK(sol.align.isEmpty());
+        CHECK(nReassemble == 0);
+        CHECK(nAfterImport == 0);
+        CHECK_FALSE(QFileInfo::exists(root.recipes() + QStringLiteral("/align")));   // 20261006 ZJH 运行数据也没落盘
+        strRefuseImport.clear();
     }
     // ---- 20261006 ZJH ② 成功：对位原来停着 → 全量重装起产线、不起对位；运行画面得到通知 ----
     AlignImportOutcome out;
@@ -706,6 +966,9 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     CHECK(bLastLine);
     CHECK_FALSE(bLastAlign);
     CHECK(nAfterImport == 1);
+    CHECK(bLastRebuilt);           // 20261006 ZJH 评审 m9：重装成功 → 组合根据此让编辑器作废欠着的那次重装
+    CHECK(nSave == 1);             // 20261006 ZJH 评审 m8：导入成功立即存盘
+    CHECK(nReassembleAtSave == 0); // 20261006 ZJH 评审 m8：先存后装（装配崩了盘上的方案也已与运行数据一致）
     CHECK_FALSE(warnHas(out, QStringLiteral("重装失败")));
     REQUIRE(assembler.runner(QString::fromUtf8(kStation0)) != nullptr);
     CHECK(assembler.runner(QString::fromUtf8(kStation0))->isRunning());   // 20261006 ZJH 新位置工位在跑
@@ -739,13 +1002,33 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, false, &out2), s8(out2.strError));
     CHECK(nReassemble == 2);
     CHECK(bLastLine);
-    CHECK(bLastAlign);
+    CHECK_FALSE(bLastAlign);   // 20261006 ZJH 评审 m2：全量重装不起对位，导入路径在产线起来之后自己起（起不来只告警、不回滚产线）
     CHECK(nAfterImport == 2);
+    CHECK(nSave == 2);
     CHECK_FALSE(warnHas(out2, QStringLiteral("重装失败")));
     CHECK(wiring.running());
     CHECK(sol.stations.size() == 2);
     REQUIRE(wiring.status().size() == 1);
     CHECK(wiring.status()[0].bEngineRunning);
+    // ---- 20261006 ZJH ⑤ 评审 m2：「不支持的项只标记」导入（CIM 上传开着 → 工位带 bvUnsupported）、导入前对位在跑：
+    // 引擎按标记拒起——只告警、产线照跑，导入照样算成功（原来是整条产线回滚停掉、导入却报成功）----
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<EnableCimDataSend>0</EnableCimDataSend>"),
+                 QStringLiteral("<EnableCimDataSend>1</EnableCimDataSend>"));
+    REQUIRE(wiring.running());
+    AlignImportOutcome out3;
+    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, true, &out3), s8(out3.strError));
+    INFO("告警：", s8(out3.lstWarnings.join(QLatin1Char('\n'))));
+    CHECK(out3.bOk);
+    CHECK(nReassemble == 3);
+    CHECK_FALSE(bLastAlign);                                 // 20261006 ZJH 全量重装只起产线，对位由导入路径自己起
+    CHECK(assembler.started());                              // 20261006 ZJH 产线没被对位拖垮
+    REQUIRE(assembler.runner(QString::fromUtf8(kStation0)) != nullptr);
+    CHECK(assembler.runner(QString::fromUtf8(kStation0))->isRunning());
+    CHECK_FALSE(wiring.running());                           // 20261006 ZJH 对位按标记起不来
+    CHECK(warnHas(out3, QStringLiteral("对位引擎没能起来")));   // 20261006 ZJH 说清楚
+    CHECK(warnHas(out3, QStringLiteral("CimData")));         // 20261006 ZJH 引擎的原因原样带上（点名标记）
+    CHECK_FALSE(warnHas(out3, QStringLiteral("重装失败")));
+    CHECK(bLastRebuilt);                                     // 20261006 ZJH 按新方案重装是成功的（只是对位没起）
     alignAsm.stop();
     assembler.stopAll();
 }
@@ -806,8 +1089,17 @@ TEST_CASE("P1-5b BV 样例（本机有 VSConfig 才跑）：整套导入成可�
     }
     Solution sol = Solution::makeEmpty(QStringLiteral("BV sample"));
     AlignImportOutcome out;
+    QElapsedTimer tmImport;   // 20261006 ZJH 评审 m6：导入耗时（首次 / 重导入各记一次，报告用）
+    tmImport.start();
     REQUIRE_MESSAGE(importBvAlign(sampleRoot(), opt, registry(), &sol, nullptr, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+    const qint64 nFirstMs = tmImport.elapsed();   // 20261006 ZJH 首次导入
     MESSAGE("告警 ", out.lstWarnings.size(), " 条：\n", s8(out.lstWarnings.join(QLatin1Char('\n'))));
+    // 20261006 ZJH 评审 m6：原样再导一次（资产已在正式位置）——校参的新节点不该再读正式位置的资产重训一遍
+    AlignImportOutcome outAgain;
+    tmImport.restart();
+    REQUIRE_MESSAGE(importBvAlign(sampleRoot(), opt, registry(), &sol, nullptr, &outAgain), s8(outAgain.strError));
+    const qint64 nAgainMs = tmImport.elapsed();   // 20261006 ZJH 重导入
+    MESSAGE("BV 样例导入耗时：首次 ", nFirstMs, " ms，重导入 ", nAgainMs, " ms");
     CHECK(out.lstStations.size() == nPositions);
     CHECK(sol.stations.size() == nPositions);
     int nBvNodes = 0;   // 20261006 ZJH BV 粗定位节点数

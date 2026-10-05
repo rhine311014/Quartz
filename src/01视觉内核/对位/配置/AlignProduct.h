@@ -178,6 +178,10 @@ inline constexpr const char* kAlignTplNotLoadedKey = "bvTemplatesNotLoaded";
 inline constexpr const char* kAlignTplKindTarget = "target";   // 20261006 ZJH 目标 Mark
 inline constexpr const char* kAlignTplKindObject = "object";   // 20261006 ZJH 对象 Mark
 inline constexpr const char* kAlignTplKindCalib = "calib";     // 20261006 ZJH 标定 Mark
+// 20261006 ZJH 评审 m11：品种表顶层 extra 里「新加的品种该带的登记」（导入写：来源品种有模板的（位置, 类别），值的形状同上）。
+// 之后无论哪条路加品种（结构页加大品种数、引擎 start 补齐），新品种都没有模板——AlignProductTable::ensureCount 把它原样抄进新品种的
+// kAlignTplNotLoadedKey，引擎对新品种同样报定位工具无效（与 D-084 一致），不拿来源品种的模板去搜。没有这个键 = 不登记（非导入的工位）
+inline constexpr const char* kAlignTplNotLoadedDefaultKey = "bvTemplatesNotLoadedDefault";
 
 // 20261006 ZJH 品种 p 在位置 nPos 的这一类 Mark（kAlignTplKind*）模板是否没装进位置工位。是则返回真，*pnSource（可空）给来源品种下标
 bool alignTemplatesNotLoaded(const AlignProduct& p, const char* szKind, int nPos, int* pnSource);

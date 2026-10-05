@@ -1481,6 +1481,7 @@ int main(int argc, char* argv[]) {
     // 20261006 ZJH BV 对位 P1-6b：对位窗口（规格 08 章 / 10 章 §3.17 S-UI P1 条目）。与设备窗口同形态：栈上单例、关窗只隐藏、钩子由组合根注入
     //（AlignWiring 实现，见其文件头：只重装对位、导入后全量重装、状态取桥的主线程缓存、起停跟产线走）。审计由界面模型记，这里不重复。
     // 全量重装与设备窗口 devHooks.fnRebuild 同一套：停链路 → 停装配器 → 装配；bRunLine 才起产线，bRunAlign 才起对位
+    //（20261006 ZJH 评审 m2：导入路径一律传 bRunAlign = 假，产线起来之后由 AlignWiring 单独起对位——起不来只告警，不让 assembleAndStart 把整条产线回滚停掉）
     alignWiring.setReassembleFn([&](bool bRunLine, bool bRunAlign, QString* pErrRa) {
         linkAsm.stop();         // 20261006 ZJH 链路先停：重装会把执行器指向的工位整批换掉
         assembler.stopAll();    // 20261006 ZJH 拆工位钩子先停对位引擎、关位置端口，再停工位与通道
@@ -1490,9 +1491,39 @@ int main(int argc, char* argv[]) {
         return assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRa, bRunAlign);
     });
     quartz::ui::AlignWindow alignWin(alignWiring.makeHooks());
+    // 20261006 ZJH 评审 M1：主窗口关窗**存盘之前**，把对位窗口停手还没到 1.5 s 的结构改动当场写进方案（只写不重装：程序要退出了）。
+    // 原来只靠 closing → alignWin.close() → closeEvent 当场写：closing 发在主窗口存盘之后、编辑器的存盘也排在它前面，app.exec() 之后不再存盘——
+    // 改动只进了审计、没进方案文件，关窗途中还白白重装一次对位
+    window.setBeforeCloseSaveFn([&alignWin] { alignWin.model()->flushStructureForExit(); });
+    // 20261006 ZJH 评审 m9：导入会整批换工位、强制重读编辑区——调机态下编辑器没了断的草稿先按换型同一套三选一问一声（应用 / 丢弃 / 取消），
+    // 取消就不导入（原来直接作废、提示语还说是「换型前的配方」）。生产态编辑区不在屏上（对位窗口也只在调机态开），不问
+    alignWiring.setBeforeImportFn([&editor](QString* pWhy) {
+        if (quartz::ui::AppMode::instance().mode() != quartz::ui::AppMode::Mode::Setup) return true;   // 20261006 ZJH 生产态：不问
+        if (editor.settleDraftBeforeRecipeSwitch()) return true;                                          // 20261006 ZJH 了断了：接着导入
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "编辑区有没生效的改动、选了「取消」：导入没做");
+        return false;                                                                                     // 20261006 ZJH 取消：不导入
+    });
     // 20261006 ZJH 导入成功之后：方案的工位整批换过（生成了位置工位），运行画面按方案重铺工位网格与左栏（同换型那一套）。
-    // 由钩子在重装之后调，比窗口的 solutionEdited 早——到运行画面重铺时新工位已经装配好
-    alignWiring.setAfterImportFn([&window] { window.reloadStations(); });
+    // 由钩子在重装之后调，比窗口的 solutionEdited 早——到运行画面重铺时新工位已经装配好。
+    // 评审 M3：照换型那一套把别处的旧快照作废——节点设置窗口的快照（不作废的话「取消 / 降权」会把旧值写进新导入的同名节点）、
+    // 在途图集批次与统计、试跑真发（试跑池按旧 comm 段建的）、设备窗口（相机段换了）；评审 m9：重装成功了编辑器欠的那次重装作废
+    alignWiring.setAfterImportFn([&](bool bRebuilt) {
+        if (bRebuilt) editor.markRuntimeRebuilt();   // 20261006 ZJH 运行已按导入后的方案整个装过：「启动」时不必再装一遍
+        setup.abandonForNewSolution();               // 20261006 ZJH 节点设置窗口：快照全丢、开着就关（不回滚）
+        editor.resetTrialSend(QStringLiteral("BV 导入"), QCoreApplication::translate("quartz::app::main", "BV 导入"));   // 第一个进审计（i18n: skip）
+        // 20261006 ZJH 在途的图集批次作废（同换型：只在真有批次在跑时置标记，否则会吞掉之后用户起的第一批）
+        if (batchRunner.busy()) {
+            bBatchStale = true;
+            batchRunner.cancel();
+            QZ_LOGI("main", QStringLiteral("BV 导入时图集批次还在跑：已取消，这一批的统计作废"));
+        }
+        if (deviceWin.isVisible()) deviceWin.refresh();   // 20261006 ZJH 设备窗口开着：相机段与工位换了，按新方案刷新
+        window.reloadStations();                          // 20261006 ZJH 运行画面重铺（图集统计、产线快照随之清掉）
+        // 20261006 ZJH 引用体检留痕（同换型之后）
+        for (const quartz::vision::StationDef& st : solution.stations) {
+            for (const QString& strLine : quartz::vision::refIssueLogLines(st.strName, st.flow, registry)) QZ_LOGW("引用体检", strLine);
+        }
+    });
     // 20261006 ZJH 顶栏「对位」过了调机态与「对位设置」权限两道闸 → 开窗
     QObject::connect(&window, &quartz::ui::RunWindow::alignRequested, &alignWin, [&alignWin] { alignWin.open(); });
     // 20261006 ZJH 对位窗口改了方案（结构项写进 align 段、导入换了几段）→ 编辑器与运行画面的参数面板重读方案（同设备窗口那条）
@@ -1507,7 +1538,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(&alignBridge, &quartz::ui::AlignBridge::runtimeDataChanged, &alignWin, [&alignWin](const QString& strWs) {
         if (alignWin.isVisible()) alignWin.model()->noteRuntimeDataChanged(strWs);
     });
-    // 20261006 ZJH 主窗口关了对位窗口一起关（互不为父子，quitOnLastWindowClosed 会等它；closeEvent 会把停手中的结构改动当场写掉）
+    // 20261006 ZJH 主窗口关了对位窗口一起关（互不为父子，quitOnLastWindowClosed 会等它）。停手中的结构改动已在主窗口存盘前写掉（见上面
+    // setBeforeCloseSaveFn），这里的 closeEvent 不会再写、也不会再重装
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &alignWin, [&alignWin] { alignWin.close(); });
     // 20261006 ZJH 回到生产态收掉（对位设置是调机入口），换人后没有「对位设置」权限也收掉（窗口可能是上一个人开的）
     QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &alignWin, [&alignWin](quartz::ui::AppMode::Mode mode) {
@@ -1650,12 +1682,21 @@ int main(int argc, char* argv[]) {
     //（solutionSavePath 现问 RecipeManager 当前是哪一份，空则退回 Solution::defaultPath），
     // 存法同样收口到 saveSolutionFile——两条存盘路径各写一套判据，迟早会有一条把 B 的内容存进 A。
     // 捕获 recipeMgr 自身的引用是安全的：这个 lambda 由 recipeMgr 持有，只会在它活着时被调
-    recipeMgr.setSaver([&solution, &recipeMgr, strSolutionPath](QString* pErr) {
-        const QString strTarget = quartz::vision::solutionSavePath(recipeMgr.currentPath(), strSolutionPath);
+    // 20261006 ZJH 评审 m8：BV 导入成功后立即存盘也走这一口径——判据只写这一份（fnSaveSolutionTo），两处各自只给「现在是哪一份配方」
+    const auto fnSaveSolutionTo = [&solution, strSolutionPath](const QString& strCurrentRecipe, QString* pErr) {
+        const QString strTarget = quartz::vision::solutionSavePath(strCurrentRecipe, strSolutionPath);
         const QString strSavePath = strTarget.isEmpty() ? quartz::vision::Solution::defaultPath() : strTarget;
         return quartz::vision::saveSolutionFile(solution, strSavePath,
                                                 quartz::vision::flowDirOf(quartz::foundation::Paths::recipes()), pErr);
-    });
+    };
+    recipeMgr.setSaver([fnSaveSolutionTo, &recipeMgr](QString* pErr) { return fnSaveSolutionTo(recipeMgr.currentPath(), pErr); });
+    {
+        // 20261006 ZJH 评审 m8：对位接线声明在 recipeMgr 之前（比它活得久）——捕 QPointer，管理器没了退回启动路径（同 RunWindow::closeEvent）
+        QPointer<quartz::vision::RecipeManager> pMgrForAlign(&recipeMgr);
+        alignWiring.setSaveFn([fnSaveSolutionTo, pMgrForAlign](QString* pErr) {
+            return fnSaveSolutionTo(pMgrForAlign ? pMgrForAlign->currentPath() : QString(), pErr);
+        });
+    }
     recipeMgr.setAssembler(
         // 20260914 ZJH 合并 origin/main（HC7 主从接线）之后，停机与启动要连主从一起管：
         // 换型期间主从链路若还连着，从机会继续按**旧方案**上报结果，主机这边已经换了方案，
@@ -1826,8 +1867,10 @@ int main(int argc, char* argv[]) {
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型"), QCoreApplication::translate("quartz::app::main", "换型")); });   // 第一个进审计（i18n: skip）
     // 20260929 ZJH M9 C4b：换型后设备窗口开着就按新方案刷新（相机对象已重建，原来的预览也已结束）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &deviceWin, [&deviceWin] { if (deviceWin.isVisible()) deviceWin.refresh(); });
-    // 20261006 ZJH BV 对位 P1-6b：换型后对位窗口开着就按新方案重读（align 段与运行数据都可能换了；对位已随换型整个重装）
-    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &alignWin, [&alignWin] { if (alignWin.isVisible()) alignWin.refresh(); });
+    // 20261006 ZJH BV 对位 P1-6b：换型后对位窗口按新方案重读（align 段与运行数据都可能换了；对位已随换型整个重装）。
+    // 评审 m3：走 refreshForNewSolution——攒着的结构改动属于旧配方，作废而不是写进新配方（原来 refresh → reload 第一句就把它写进去了）；
+    // 不论开没开都做（没开时也可能攒着：作废它，免得下次开窗时写进新配方）
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &alignWin, [&alignWin] { alignWin.refreshForNewSolution(); });
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window, [&batchRunner, &bBatchStale] {
         if (!batchRunner.busy()) return;
         bBatchStale = true;

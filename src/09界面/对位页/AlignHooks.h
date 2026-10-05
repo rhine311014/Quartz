@@ -86,6 +86,7 @@ struct AlignImportOutcome {
     QString strBackupDir;                 // 20261005 ZJH 被替换的旧数据搬去的备份目录（空 = 没有旧数据被替换）
     QStringList lstWarnings;              // 20261005 ZJH 非致命问题（模板重训失败、回滚了上次中断的导入…）
     QStringList lstStations;              // 20261006 ZJH P1-5b 生成的位置工位名（「WS0-位置1」…，组合根 importBvAlign 填）
+    int nTemplates = 0;                   // 20261006 ZJH 评审 m7：装进定位节点的模板份数（组合根填；界面模型记审计时带上，组合根不另记）
 };
 
 // 20261005 ZJH 组合根给对位界面的钩子。任何一个为空：对应功能如实提示「做不了」，不崩

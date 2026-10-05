@@ -603,8 +603,15 @@ QJsonObject AlignProductTable::toJson() const {
 
 void AlignProductTable::ensureCount(int nCount, int nPositionNum) {
     const int nTarget = std::min(nCount, kAlignMaxProducts);          // 20261005 ZJH 防御：不超过上限
+    // 20261006 ZJH 评审 m11：BV 导入过的工位，新品种没有模板——带上导入写在表顶层的登记（没有这个键 = 不登记）
+    const QJsonObject oDefaultMark = extra.value(QLatin1String(kAlignTplNotLoadedDefaultKey)).toObject();
     while (static_cast<int>(vecProducts.size()) < nTarget) {          // 20261005 ZJH 只补不删（S-CFG-08）：调小不处理
-        vecProducts.push_back(AlignProduct::makeDefault(nPositionNum));   // 20261005 ZJH 追加一个缺省品种
+        AlignProduct product = AlignProduct::makeDefault(nPositionNum);   // 20261006 ZJH 一个缺省品种
+        // 20261006 ZJH 有登记：抄进新品种（引擎拍 / 标定它的这些（位置, 类别）时报定位工具无效）
+        if (!oDefaultMark.isEmpty()) {
+            product.extra.insert(QLatin1String(kAlignTplNotLoadedKey), oDefaultMark);
+        }
+        vecProducts.push_back(product);                               // 20261005 ZJH 追加
     }
 }
 

@@ -47,7 +47,9 @@ public:
     ~AlignWindow() override;
 
     void open();                     // 20261005 ZJH 按方案现况刷新全部页，显示并置前
-    void refresh();                  // 20261005 ZJH 只刷新不弹窗（换型之后窗口开着时用）
+    void refresh();                  // 20261005 ZJH 只刷新不弹窗（同一份方案的刷新：攒着的结构改动先写掉）
+    // 20261006 ZJH 评审 m3：换了方案（换型）之后的刷新——攒着的结构改动属于旧方案，作废不写（AlignPageModel::reloadForNewSolution），再按新方案重读
+    void refreshForNewSolution();
     AlignPageModel* model() const;   // 20261005 ZJH 逻辑层（组合根接信号、截图夹具用）
 
 signals:

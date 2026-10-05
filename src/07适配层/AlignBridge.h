@@ -46,7 +46,10 @@ public:
     // 20261006 ZJH 某工位的缓存（没收到过返回空指针）。指针在回到事件循环之前有效（下一批到达或 retain 会改表）
     const AlignBridgeEntry* find(const QString& strWorkstation) const;
     QStringList workstations() const;                     // 20261006 ZJH 缓存里有哪些工位（按名排序）
-    void retain(const QStringList& lstWorkstations);      // 20261006 ZJH 只留这些工位的缓存（重装后删掉的工位不再显示旧状态）
+    // 20261006 ZJH 只留这些工位的缓存（重装后删掉的工位不再显示旧状态）。评审 m10：合并区里还没 drain 的、指令计数也一并清掉——
+    // 停旧引擎时报的最后一份状态在 retain 之后才 drain，不清就让删掉的工位复活。前提：停引擎是同步的（stop 收完线程才返回），
+    // 被删工位的最后一次 postStatus 一定发生在重装调 retain 之前
+    void retain(const QStringList& lstWorkstations);
     // 20261006 ZJH 这条指令会不会改本工位的运行数据（品种表 / 补偿 / 当前品种 / 标定）：FOFS、FSPC、FSSV、FCLB、FCCI
     static bool isDataCommand(const QString& strCmd);
 

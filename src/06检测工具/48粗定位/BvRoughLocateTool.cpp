@@ -580,15 +580,33 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     tmFrame.start();                                                       // 20261006 ZJH 开始计时
     Attempt last;                                                          // 20261006 ZJH 最后一次失败的尝试（全失败时按它报，BV「末模板」）
     QStringList lstTried;                                                  // 20261006 ZJH 每个试过的模板的失败说明（多个时拼进原因）
+    // 20261006 ZJH 评审 m5：轮到模板 j 之前就收场（没真去找）：错误号用定位失败码、状态按收场的原因；**搜索框叠加留着最后一次真实尝试的**
+    //（原来预算分支把 last 整个重置，找不到时画的搜索框就没了——框画偏是最常见的现场原因）
+    const auto fnCut = [&](int nSlot, const QString& strWhy, abi::ToolStatus status) {
+        Attempt cut;                                                       // 20261006 ZJH 收场的这一次
+        cut.nSlot = nSlot;                                                 // 20261006 ZJH 没轮到的模板
+        cut.nErr = nErrLocate;                                             // 20261006 ZJH 定位失败码
+        cut.strWhy = strWhy;                                               // 20261006 ZJH 原因
+        cut.status = status;                                               // 20261006 ZJH 节点状态
+        cut.ovSearch = last.ovSearch;                                      // 20261006 ZJH 留着上一次真实尝试的搜索框
+        lstTried << QCoreApplication::translate("BvRoughLocateTool", "模板 %1：%2").arg(nSlot).arg(strWhy);   // 20261006 ZJH 记一笔
+        last = cut;                                                        // 20261006 ZJH 按它收场
+    };
     for (int j : vecTry) {
+        // 20261006 ZJH 评审 m5：两次尝试之间先看急停与节拍预算——searchSlot 只在匹配之后看急停、从不看节拍，
+        // 原来模板 0 找完时就算已急停 / 预算已过，也照样把候补 1..4 各找一遍（第一个模板之前 ② 已看过，这里多看一次无妨）
+        if (ctx.stopRequested()) {
+            fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
+            break;                                                         // 20261006 ZJH 不再试
+        }
+        if (ctx.deadlinePassed()) {
+            fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "节拍预算已用完"), abi::ToolStatus::Timeout);
+            break;                                                         // 20261006 ZJH 不再试
+        }
         const int nLeftMs = nLimitMs - static_cast<int>(tmFrame.elapsed());   // 20261006 ZJH 剩下的时间
-        // 20261006 ZJH 单帧上限已用完：后面的候补不再试，按超时的定位失败收场
+        // 20261006 ZJH 单帧上限已用完：后面的候补不再试，按超时的定位失败收场（业务结果，Ok 状态）
         if (nLeftMs <= 0) {
-            last = Attempt();                                              // 20261006 ZJH 重置
-            last.nSlot = j;                                                // 20261006 ZJH 没轮到的模板
-            last.nErr = nErrLocate;                                        // 20261006 ZJH 定位失败码
-            last.strWhy = QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）").arg(nLimitMs);   // 20261006 ZJH 原因
-            lstTried << QCoreApplication::translate("BvRoughLocateTool", "模板 %1：%2").arg(j).arg(last.strWhy);   // 20261006 ZJH 记一笔
+            fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）").arg(nLimitMs), abi::ToolStatus::Ok);
             break;                                                         // 20261006 ZJH 不再试
         }
         Attempt at = searchSlot(j, hoInput, ctx, nLeftMs);                 // 20261006 ZJH 用模板 j 找一遍

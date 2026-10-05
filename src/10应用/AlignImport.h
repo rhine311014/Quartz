@@ -12,18 +12,22 @@
 //   ② 每个 BV 工位选「来源品种」：当前品种有模板就用它，没有就用有模板的下标最小的品种（报告点名）；
 //      来源品种每个位置的目标 / 对象 / 标定模板（M0..M4）逐个 bv::loadModelDir → 造一个 BV 粗定位节点校参数 → 在训练图上重训一遍。
 //      读不了 / 301 / 掩模模板 / 参数被节点拒绝 = 不可用（警告、不装）；重训失败 = 警告、照装（节点运行时按未训练报 −12）；
+//      标定类的模板 0 不可用 = 整类不可用（FCLB 只用模板 0，候补帮不上；评审 m4）；
 //      某个位置有目标 / 对象 / 标定模板、却一个都不可用 = 失败（这个位置在 P1 什么都拍不了）；
-//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」）：相机按 BV 位置 ↔ 相机号
+//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」，extra 带 bvGenerated = 真）：相机按 BV 位置 ↔ 相机号
 //      （选项可指定方案里的相机；不指定按 BV 的 DeviceID 序列号生成 / 复用海康相机）、触发一律 Software、等帧 1000 ms（BV 软触发口径）；
 //      工位名 / 节点名写回 AlignConfig 的位置映射；软件 Gamma 取 BV 位置的 CamDisp（GammaCorrectionEnable / Gamma）；
 //   ④ 别的品种：模板与来源品种不同（按文件内容比，含「没有模板」）的（品种, 位置, 类别）登记进品种 extra（kAlignTplNotLoadedKey），
-//      引擎对它们报定位工具无效（不拿别的品种的模板去搜）；
+//      引擎对它们报定位工具无效（不拿别的品种的模板去搜）；之后新加的品种同样登记（表顶层 kAlignTplNotLoadedDefaultKey，评审 m11）；
 //   ⑤ 新方案（align / comm / cameras / stations）在内存副本上组好并自检（结构往返、流程合法、位置引用、位置工位的相机不喂别的工位）；
+//      重导入只删带 bvGenerated 的旧位置工位，旧 align 段引用的用户自建工位保留并点名（评审 M2）；
 //      Model.bmp 先拷进旁路目录 <recipes>/<资产前缀>/.bvimport-assets-<随机>/；
-//   ⑥ 停对位引擎（给了对位接线时）→ 资产从旁路改名进 <recipes>/<资产前缀>/<位置工位>/（被覆盖的旧文件先改名备份）→
-//      BvConfigImporter::commit 落盘运行数据（失败：资产退回、引擎按原样起回来）；
-//   ⑦ 成功：删资产备份与旁路；方案的 align / comm / cameras / stations 整段换上、markDirty、记一条审计；各工位运行数据重新 load。
-//      **不重装**：调用方（P1-6b 的 fnImport）接着按自己的重装路径装配一次（工位与相机都变了）。
+//   ⑥ 正式位置上已有同名资产就核内容（名字里带内容摘要：一样 = 直接用，不一样 = 失败、不覆盖）→ 清掉上一次崩在半路留下的旁路目录 →
+//      停对位引擎（给了对位接线时；拆工位同款收尾，在途指令先回失败，评审 m1）→ 资产从旁路改名进 <recipes>/<资产前缀>/<位置工位>/
+//      （资产按内容命名，**从不覆盖**已有文件，评审 m8）→ BvConfigImporter::commit 落盘运行数据（失败：新放的资产与自建的空目录退回、引擎按原样起回来）；
+//   ⑦ 成功：删旁路；方案的 align / comm / cameras / stations 整段换上、markDirty；各工位运行数据重新 load。
+//      审计由界面模型记（AlignPageModel::runImport，带 nTemplates），这里不记（评审 m7）。
+//      **不重装、不存盘**：调用方（P1-6b 的 fnImport）接着存方案、按自己的重装路径装配一次（工位与相机都变了）。
 // 线程：全部在控制线程（界面线程）上调；会阻塞到导入完（读盘 + 每个模板训练一次）。
 // ============================================================================
 #include "AlignHooks.h"   // ui::AlignImportOutcome：导入结果（界面层 POD，组合根填）
@@ -46,6 +50,9 @@ inline constexpr const char* kAlignImportTargetNode = "目标Mark";  // 20261006
 inline constexpr const char* kAlignImportObjectNode = "对象Mark";  // 20261006 ZJH 对象 Mark 节点  // i18n: skip
 inline constexpr const char* kAlignImportCalibNode = "标定Mark";   // 20261006 ZJH 标定 Mark 节点  // i18n: skip
 inline constexpr int kAlignImportTriggerTimeoutMs = 1000;          // 20261006 ZJH 位置工位等帧上限（BV 软触发 T = 1000 ms，S-RT-04）
+// 20261006 ZJH 评审 M2：生成的位置工位在 StationDef::extra 里带这个键（值 = 真）。重导入只删带它的旧位置工位；
+// 旧 align 段引用的、不带它的工位（用户自建、或标记之前的版本导入的）保留并点名（数据：进方案文件，定了不改）
+inline constexpr const char* kAlignImportGeneratedKey = "bvGenerated";
 
 // 20261006 ZJH 导入选项
 struct AlignImportOptions {
@@ -65,7 +72,8 @@ QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex);
 QString alignImportStationName(const QString& strWorkstation, int nPosition);
 
 // 20261006 ZJH 导入（见文件头的步骤）。成功返回真：方案（*pSolution）已换上新段并置脏、运行数据已落盘；pAlign（可空）的引擎已停、
-// 运行数据已重新 load，调用方接着重装。失败返回假：方案、运行数据目录、资产目录都与导入前一样（引擎若被停过会按原样起回来），
+// 运行数据已重新 load，调用方接着存盘并重装。失败返回假：方案、运行数据目录、资产目录（连目录结构）都与导入前一样
+// （引擎若被停过会按原样起回来；上一次崩在半路留下的旁路目录可能已被清掉——那本来就是垃圾），
 // pOut->strError 是摘要、pOut->report 列出导入器的全部原因
 bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt, const vision::ToolRegistry& registry,
                    vision::Solution* pSolution, AlignAssembler* pAlign, ui::AlignImportOutcome* pOut);

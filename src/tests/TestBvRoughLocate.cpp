@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>      // 20261006 ZJH 评审 m5：最短耗时的初值
 #include <thread>
 #include <vector>
 
@@ -1012,6 +1013,83 @@ TEST_CASE("S-TL-13 S-SNP-04 P1-5b 候补区间：同一帧上逐个试、首个�
     CHECK(rig.n("candidate") == 1);
     CHECK(rig.b("found"));
     CHECK(rig.seq() == nSeq1);                                                           // 20261006 ZJH 区间切来切去从没重训
+}
+
+TEST_CASE("P1-5b 评审 m5 候补循环两次尝试之间看节拍与急停：模板 0 找完时节拍预算已过 → 不再试候补、按超时收场，叠加留着模板 0 的搜索框；"
+          "单帧上限在模板 0 上用完 → 同样留着模板 0 的搜索框") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("m5");
+    DirGuard guard{strDir};
+    // 20261006 ZJH 慢场景（同急停用例）：3000×2400 整幅纹理；模板 0 = (1000,1000) 处 64×64、全周、最低分 0.99，搜索框避开它——找不到，
+    // 找一遍的耗时由搜索框大小与金字塔层数定（本机 Debug 实测：800×800 框、粗化 2 ≈ 190 ms，逐次稳定；1 层金字塔大半幅 > 3 s）
+    const HalconCpp::HImage big = textureScene(3000, 2400, {{0, 0, 2400, 3000, 77}});
+    const QString strRef = writePng(big, strDir, "m5_big.png");
+    QJsonObject c1;                                                                       // 20261006 ZJH 候补 1：同一张图上 (200,200) 那块（搜索图里有，整幅搜）
+    c1.insert("mode", "region"); c1.insert("refImage", strRef);
+    c1.insert("modelRoi", QJsonObject{{"r1", 200.0}, {"c1", 200.0}, {"r2", 264.0}, {"c2", 264.0}});
+    ParamSet ps;                                                                          // 20261006 ZJH 模板 0
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", roi1(1000, 1000, 1064, 1064));
+    ps.set("trainAngleLow", -180.0); ps.set("trainAngleHigh", 180.0);
+    ps.set("acceptScore", 0.99);
+    ps.set("searchMode", QStringLiteral("roi"));                                          // 20261006 ZJH 指定搜索框（找不到也画出来）
+    ps.set("candidates", QString::fromUtf8(QJsonDocument(QJsonArray{c1}).toJson(QJsonDocument::Compact)));
+    ps.set("candMask", 31);
+    QString strErr;
+    // ---- 20261006 ZJH ① 节拍预算：模板 0 找完（没找到）时截止已过 → 候补 1 不再试 ----
+    {
+        ps.set("coarseScale", 2);
+        ps.set("timeoutMs", 3000);
+        ps.set("searchRoi", roi1(1500, 1500, 2300, 2300));                                // 20261006 ZJH 800×800：找得完、要一会儿
+        ps.set("candStart", 0); ps.set("candEnd", 0);                                     // 20261006 ZJH 先只用模板 0：量它找一遍要多久
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        Rig rig(big, "慢");
+        QElapsedTimer tm;
+        qint64 nT0Us = std::numeric_limits<qint64>::max();                               // 20261006 ZJH 模板 0 找一遍的耗时（微秒，取几次里最短的）
+        // 20261006 ZJH 头一次有一次性开销（HALCON 首次分配），量 3 次取最短：截止按「热」的耗时设，才不会被头一次的慢骗过去
+        for (int i = 0; i < 3; ++i) {
+            tm.start();
+            REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+            nT0Us = std::min(nT0Us, tm.nsecsElapsed() / 1000);
+        }
+        INFO("模板 0 找一遍 ", nT0Us, " us");
+        REQUIRE_FALSE(rig.b("found"));                                                    // 20261006 ZJH 搜索框里没有模板 0
+        REQUIRE_FALSE(rig.ctx.strError.contains(QStringLiteral("超时")));                 // 20261006 ZJH 是找完了，不是单帧上限截断
+        REQUIRE_FALSE(rig.lst(kFieldOverlay).isEmpty());                                  // 20261006 ZJH 搜索框画出来了
+        REQUIRE(nT0Us >= 30000);                                                          // 20261006 ZJH 够长：下面按它的三分之一设截止，进门检查与找完之间隔得开
+        // 20261006 ZJH 区间 [0,1]：节拍截止设在模板 0 找到三分之一处——② 进门检查时还没过，模板 0 找完时已过
+        ps.set("candEnd", 1);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        rig.rc.nDeadlineUs = quartz::foundation::nowUs() + nT0Us / 3;
+        tm.restart();
+        const ToolStatus st = pTool->run(rig.ctx);
+        INFO("区间 [0,1] 用时 ", tm.nsecsElapsed() / 1000, " us");
+        INFO("原因：", s8(rig.ctx.strError));
+        CHECK(st == ToolStatus::Timeout);                                                 // 20261006 ZJH 按节拍预算收场（原来接着试候补 1、把它找到了）
+        CHECK_FALSE(rig.b("found"));
+        CHECK(rig.n("err") == -11);
+        CHECK(rig.n("candidate") == 0);                                                   // 20261006 ZJH 候补号 = 区间起点
+        CHECK(rig.ctx.strError.contains(QStringLiteral("节拍预算")));
+        CHECK_FALSE(rig.lst(kFieldOverlay).isEmpty());                                    // 20261006 ZJH 模板 0 那次真实尝试的搜索框还在
+    }
+    // ---- 20261006 ZJH ② 单帧上限：1 层金字塔、大半幅搜索框，模板 0 用光 300 ms 的单帧上限，候补 1 轮不到 ----
+    {
+        ps.set("coarseScale", 1);
+        ps.set("timeoutMs", 300);                                                         // 20261006 ZJH 单帧上限 300 ms
+        ps.set("searchRoi", roi1(0, 0, 2000, 2800));                                      // 20261006 ZJH 大半幅：照样找不完
+        ps.set("candStart", 0); ps.set("candEnd", 1);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        Rig rig(big, "慢");
+        CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);                                     // 20261006 ZJH 超时 = 定位失败（业务结果）
+        INFO("原因：", s8(rig.ctx.strError));
+        CHECK_FALSE(rig.b("found"));
+        CHECK(rig.n("err") == -11);
+        CHECK(rig.ctx.strError.contains(QStringLiteral("超时")));
+        CHECK_FALSE(rig.lst(kFieldOverlay).isEmpty());                                    // 20261006 ZJH 模板 0 的搜索框还在（原来被预算分支清掉）
+    }
 }
 
 TEST_CASE("S-RT-03 S-RT-05 P1-5b 软件 Gamma：查表 out=round(255·(in/255)^γ)；γ=1 / ≤0 不变换；非 8 位失败；节点在转灰前做（预失真图经 γ 还原后分数更高）") {
