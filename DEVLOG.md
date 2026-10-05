@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 07:55 - BV 复刻 P1 收尾
+- **修改文件**: `docs/reference/bettervision/P1-收尾.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: P1-1…P1-6 全部完成（分支 bv-replica 13 个提交，最终全量 2173 两遍、全目标零警告；新增 401 个用例）。实机导入本机 BV 样例（3 个 BV 工位、6 个位置工位、14 个 BV 粗定位节点）后对位窗口五页截图核对。收尾文档给出交付表、潜在 Bug 清单 B1–B13、Error & Rescue Map、测试用例清单、上现场还缺的材料（QF-01…08）
+- **关联功能**: BetterVision 复刻 P1
+
 ### 07:40 - P1-5b/6b 评审修正
 - **修改文件**: `src/10应用/AlignImport.h/.cpp`、`AlignWiring.h/.cpp`、`main.cpp`、`README.md`, `src/07适配层/AlignBridge.h/.cpp`、`README.md`, `src/09界面/对位页/AlignHooks.h`、`AlignPageModel.h/.cpp`、`AlignWindow.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/06检测工具/48粗定位/BvRoughLocateTool.cpp`, `src/01视觉内核/对位/配置/AlignProduct.h/.cpp`, `src/tests/TestAlignImport.cpp`、`TestAlignWiring.cpp`、`TestAlignWindow.cpp`、`TestAlignAssembler.cpp`、`TestBvRoughLocate.cpp`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 修改
