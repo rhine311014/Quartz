@@ -133,6 +133,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
+    m_pAlignPanel = new AlignStatusPanel(this); // 20261005 ZJH BV 对位 P1-6a：对位面板，同样缺省不上屏（数据源由组合根 setAlignStatusFn 注入）
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
@@ -394,6 +395,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         if (!guardSetupOnly(tr("改设备设置"))) return;
         if (!PermGuard::instance().require(Capability::EditDevice)) return;
         emit deviceRequested();
+    });
+    // 20261005 ZJH BV 对位 P1-6a：「对位」入口——两道闸同设备（调机态 + 对位设置权限），过了让组合根开对位窗口
+    connect(m_pTopBar, &TopBar::alignClicked, this, [this] {
+        if (!guardSetupOnly(tr("改对位设置"))) return;                         // 20261005 ZJH 第一道闸：只在调机态
+        if (!PermGuard::instance().require(Capability::EditAlign)) return;   // 20261005 ZJH 第二道闸：对位设置权限（没有则弹登录框提权）
+        emit alignRequested();                                               // 20261005 ZJH 请组合根开窗
     });
     // 20260930 ZJH P2：两态共用一份实现（requestNodeSetup），原先这里第一句是 guardSetupOnly——生产态已放开，见那里
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] { requestNodeSetup(effectiveStation(), effectiveNode()); });
@@ -863,7 +870,12 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kAlarm))   return m_pAlarmPanel;   // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel; // 20260915 ZJH M3-T4
+    if (strId == QLatin1String(PanelId::kAlign))   return m_pAlignPanel;   // 20261005 ZJH BV 对位 P1-6a
     return nullptr;
+}
+
+void RunWindow::setAlignStatusFn(AlignStatusPanel::StatusFn fn) {
+    m_pAlignPanel->setSource(std::move(fn));   // 20261005 ZJH BV 对位 P1-6a：面板自己定时取（只在上屏时）
 }
 
 void RunWindow::setUserText(const QString& strName, const QString& strRole, bool bLoggedIn) {
@@ -1016,6 +1028,7 @@ void RunWindow::applyPanels() {
     const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
+                                      m_pAlignPanel,   // 20261005 ZJH BV 对位 P1-6a：对位面板同样先摘下藏起（缺省不上屏；漏了它会作为子部件浮在窗口左上角）
                                       m_pFlowToolBox, m_pFlowCanvas,
                                       m_pFlowPreview, m_pFlowBar, m_pFlowProps};   // 20260922 ZJH 窗口收敛：只在调机态摆
     for (QWidget* w : vecAll) {

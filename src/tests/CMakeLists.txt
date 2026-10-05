@@ -628,6 +628,12 @@ add_executable(quartz_tests
     # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
     # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
     TestAlignAssembler.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位界面里不依赖引擎的部分。测试进程只有 QCoreApplication（不能建 QWidget），
+    # 所以驱动的是逻辑层 AlignPageModel（替身钩子 + 内存方案 + 临时目录里的 AlignDataStore）：结构项停手 1.5 s 写方案并重装一次、
+    # 非法值退回、品种项即时写入并落盘、切品种只在停着时、导入失败不改数据、审计；
+    # 以及纯函数：字段表路径对得上 P1-3 的 JSON、JSON 路径读写、标定页的行（含 NaN）、运行页 / 对位面板的状态行
+    TestAlignWindow.cpp
+    TestAlignViews.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

@@ -7958,6 +7958,1874 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::ui::AlignCalibRows</name>
+        <message>
+            <source>0 九宫格方向</source>
+            <translation>0 Grid direction</translation>
+        </message>
+        <message>
+            <source>1 角度先顺后逆</source>
+            <translation>1 Angle: CW then CCW</translation>
+        </message>
+        <message>
+            <source>2 X 步长一致</source>
+            <translation>2 X step consistency</translation>
+        </message>
+        <message>
+            <source>%1 ~ %2 px</source>
+            <translation>%1 ~ %2 px</translation>
+        </message>
+        <message>
+            <source>3 Y 步长一致</source>
+            <translation>3 Y step consistency</translation>
+        </message>
+        <message>
+            <source>4 对角距离</source>
+            <translation>4 Diagonal distances</translation>
+        </message>
+        <message>
+            <source>弦夹角 %1°</source>
+            <translation>Chord angle %1°</translation>
+        </message>
+        <message>
+            <source>弦夹角没算</source>
+            <translation>Chord angle not computed</translation>
+        </message>
+        <message>
+            <source>5 D 走位</source>
+            <translation>5 D moves</translation>
+        </message>
+        <message>
+            <source>极差 %1 px；%2</source>
+            <translation>Range %1 px; %2</translation>
+        </message>
+        <message>
+            <source>6 起终点</source>
+            <translation>6 Start / end</translation>
+        </message>
+        <message>
+            <source>|Δx| %1、|Δy| %2 px</source>
+            <translation>|Δx| %1, |Δy| %2 px</translation>
+        </message>
+        <message>
+            <source>图像 %1 对 步长 %2</source>
+            <translation>Image %1 vs step %2</translation>
+        </message>
+        <message>
+            <source>算不出（—）</source>
+            <translation>Not computable (—)</translation>
+        </message>
+        <message>
+            <source>7 XY 步长比</source>
+            <translation>7 XY step ratio</translation>
+        </message>
+        <message>
+            <source>8 像素范围</source>
+            <translation>8 Pixel range</translation>
+        </message>
+        <message>
+            <source>9 比例 h0/h4</source>
+            <translation>9 Scale h0/h4</translation>
+        </message>
+        <message>
+            <source>13 旋转中心误差</source>
+            <translation>13 Rotation center error</translation>
+        </message>
+        <message>
+            <source>14 像素分辨率</source>
+            <translation>14 Pixel resolution</translation>
+        </message>
+        <message>
+            <source>15 轴夹角</source>
+            <translation>15 Axis angle</translation>
+        </message>
+        <message>
+            <source>%1 rad（理想 1.5708）</source>
+            <translation>%1 rad (ideal 1.5708)</translation>
+        </message>
+        <message>
+            <source>没有图像尺寸，不算</source>
+            <translation>No image size, not computed</translation>
+        </message>
+        <message>
+            <source>16 视野</source>
+            <translation>16 Field of view</translation>
+        </message>
+        <message>
+            <source>没有标定信息</source>
+            <translation>No calibration info</translation>
+        </message>
+        <message>
+            <source>① 九宫格起步方向</source>
+            <translation>① Grid start direction</translation>
+        </message>
+        <message>
+            <source>② 走位范围占视野</source>
+            <translation>② Move range vs field of view</translation>
+        </message>
+        <message>
+            <source>X %1%、Y %2%</source>
+            <translation>X %1%, Y %2%</translation>
+        </message>
+        <message>
+            <source>没有图像尺寸，不查</source>
+            <translation>No image size, not checked</translation>
+        </message>
+        <message>
+            <source>③ 首尾点距离</source>
+            <translation>③ Start-end distance</translation>
+        </message>
+        <message>
+            <source>不查</source>
+            <translation>No check</translation>
+        </message>
+        <message>
+            <source>④ 九宫格步长一致</source>
+            <translation>④ Grid step consistency</translation>
+        </message>
+        <message>
+            <source>X %1、Y %2 px</source>
+            <translation>X %1, Y %2 px</translation>
+        </message>
+        <message>
+            <source>a1 %1°、a2 %2°</source>
+            <translation>a1 %1°, a2 %2°</translation>
+        </message>
+        <message>
+            <source>（旋转方向错）</source>
+            <translation> (wrong rotation direction)</translation>
+        </message>
+        <message>
+            <source>（与标定参数差超过 0.2°）</source>
+            <translation> (differs from calibration parameter by more than 0.2°)</translation>
+        </message>
+        <message>
+            <source>⑤ 旋转</source>
+            <translation>⑤ Rotation</translation>
+        </message>
+        <message>
+            <source>三个旋转点共线，不查</source>
+            <translation>The three rotation points are collinear, not checked</translation>
+        </message>
+        <message>
+            <source>诊断结论</source>
+            <translation>Diagnosis result</translation>
+        </message>
+        <message>
+            <source>共发现 %1 项异常</source>
+            <translation>%1 problem(s) found</translation>
+        </message>
+        <message>
+            <source>槽 %1</source>
+            <translation>Slot %1</translation>
+        </message>
+        <message>
+            <source>位置 %1</source>
+            <translation>Position %1</translation>
+        </message>
+        <message>
+            <source>位置 %1（扩展 %2）</source>
+            <translation>Position %1 (extension %2)</translation>
+        </message>
+        <message>
+            <source>没有这个品种的标定数据</source>
+            <translation>No calibration data for this product</translation>
+        </message>
+        <message>
+            <source>这个品种还没有标定（PLC 发 FCLB 标定完成后，这里显示 H、旋转中心与评价）</source>
+            <translation>This product is not calibrated yet (after the PLC sends FCLB and calibration completes, H, rotation center and evaluation are shown here)</translation>
+        </message>
+        <message>
+            <source>已标定 %1 / %2 个槽</source>
+            <translation>Calibrated %1 / %2 slots</translation>
+        </message>
+        <message>
+            <source>槽</source>
+            <translation>Slot</translation>
+        </message>
+        <message>
+            <source>没有槽 %1（这份标定共 %2 个槽）</source>
+            <translation>No slot %1 (this calibration has %2 slots)</translation>
+        </message>
+        <message>
+            <source>标定参数</source>
+            <translation>Calibration parameters</translation>
+        </message>
+        <message>
+            <source>平台步长</source>
+            <translation>Stage step</translation>
+        </message>
+        <message>
+            <source>Δx %1 mm、Δy %2 mm、Δθ %3°</source>
+            <translation>Δx %1 mm, Δy %2 mm, Δθ %3°</translation>
+        </message>
+        <message>
+            <source>旋转中心求精</source>
+            <translation>Rotation center refinement</translation>
+        </message>
+        <message>
+            <source>求精角 %1°，%2 次</source>
+            <translation>Refine angle %1°, %2 time(s)</translation>
+        </message>
+        <message>
+            <source>图像尺寸</source>
+            <translation>Image size</translation>
+        </message>
+        <message>
+            <source>未知</source>
+            <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>标定结果</source>
+            <translation>Calibration result</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>未标定</source>
+            <translation>Not calibrated</translation>
+        </message>
+        <message>
+            <source>已标定</source>
+            <translation>Calibrated</translation>
+        </message>
+        <message>
+            <source>H 第 1 行（h0 h1 h2）</source>
+            <translation>H row 1 (h0 h1 h2)</translation>
+        </message>
+        <message>
+            <source>H 第 2 行（h3 h4 h5）</source>
+            <translation>H row 2 (h3 h4 h5)</translation>
+        </message>
+        <message>
+            <source>H 第 3 行（h6 h7 h8）</source>
+            <translation>H row 3 (h6 h7 h8)</translation>
+        </message>
+        <message>
+            <source>旋转中心 B（基准 Mark 相对旋转中心）</source>
+            <translation>Rotation center B (reference mark relative to rotation center)</translation>
+        </message>
+        <message>
+            <source>基准像点 m</source>
+            <translation>Reference image point m</translation>
+        </message>
+        <message>
+            <source>标定轴位 Q</source>
+            <translation>Calibration axis position Q</translation>
+        </message>
+        <message>
+            <source>φ 图像 → 平台夹角</source>
+            <translation>φ image → stage angle</translation>
+        </message>
+        <message>
+            <source>求精增量 g</source>
+            <translation>Refine increment g</translation>
+        </message>
+        <message>
+            <source>评价（标定时存下）</source>
+            <translation>Evaluation (saved at calibration)</translation>
+        </message>
+        <message>
+            <source>评价（按存档像点现算）</source>
+            <translation>Evaluation (computed from archived image points)</translation>
+        </message>
+        <message>
+            <source>评价结论</source>
+            <translation>Evaluation result</translation>
+        </message>
+        <message>
+            <source>全部通过</source>
+            <translation>All passed</translation>
+        </message>
+        <message>
+            <source>有不通过的项（只提示，不拦 PLC）</source>
+            <translation>Some items failed (hint only, PLC is not blocked)</translation>
+        </message>
+        <message>
+            <source>算不出（存档像点不全）</source>
+            <translation>Not computable (archived image points incomplete)</translation>
+        </message>
+        <message>
+            <source>诊断</source>
+            <translation>Diagnosis</translation>
+        </message>
+        <message>
+            <source>算不出</source>
+            <translation>Not computable</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlignFieldSpec</name>
+        <message>
+            <source>路径上的「%1」不是对象</source>
+            <translation>"%1" on the path is not an object</translation>
+        </message>
+        <message>
+            <source>路径上的第 %1 项不是数组</source>
+            <translation>Item %1 on the path is not an array</translation>
+        </message>
+        <message>
+            <source>下标 %1 越界（数组长 %2）</source>
+            <translation>Index %1 out of range (array length %2)</translation>
+        </message>
+        <message>
+            <source>+1（与平台坐标同向）</source>
+            <translation>+1 (same as stage coordinate)</translation>
+        </message>
+        <message>
+            <source>−1（与平台坐标反向）</source>
+            <translation>−1 (opposite to stage coordinate)</translation>
+        </message>
+        <message>
+            <source>直接驱动（读数即角度）</source>
+            <translation>Direct drive (reading is the angle)</translation>
+        </message>
+        <message>
+            <source>直线驱动（读数是推杆行程 mm）</source>
+            <translation>Linear drive (reading is the pusher stroke in mm)</translation>
+        </message>
+        <message>
+            <source>固定型（tan）</source>
+            <translation>Fixed (tan)</translation>
+        </message>
+        <message>
+            <source>滑动型（sin）</source>
+            <translation>Sliding (sin)</translation>
+        </message>
+        <message>
+            <source>平台类型</source>
+            <translation>Stage type</translation>
+        </message>
+        <message>
+            <source>PlatformType。P1 只支持 0 = XYD，其余类型引擎拒绝装配</source>
+            <translation>PlatformType. P1 only supports 0 = XYD; the engine refuses other types</translation>
+        </message>
+        <message>
+            <source>X 轴方向</source>
+            <translation>X axis direction</translation>
+        </message>
+        <message>
+            <source>XCType：PLC 轴正向与平台坐标正向相同取 +1，相反取 −1</source>
+            <translation>XCType: +1 if the PLC axis positive direction equals the stage coordinate, −1 if opposite</translation>
+        </message>
+        <message>
+            <source>Y 轴方向</source>
+            <translation>Y axis direction</translation>
+        </message>
+        <message>
+            <source>YCType：平台坐标 Y 向下；缺省 −1</source>
+            <translation>YCType: stage Y points down; default −1</translation>
+        </message>
+        <message>
+            <source>D 轴方向</source>
+            <translation>D axis direction</translation>
+        </message>
+        <message>
+            <source>DCType：平台坐标 D 顺时针为正；缺省 −1</source>
+            <translation>DCType: stage D is positive clockwise; default −1</translation>
+        </message>
+        <message>
+            <source>D 驱动</source>
+            <translation>D drive</translation>
+        </message>
+        <message>
+            <source>DDType</source>
+            <translation>DDType</translation>
+        </message>
+        <message>
+            <source>直线驱动形式</source>
+            <translation>Linear drive type</translation>
+        </message>
+        <message>
+            <source>DDLineType：只在直线驱动时起作用</source>
+            <translation>DDLineType: only used with linear drive</translation>
+        </message>
+        <message>
+            <source>直线驱动臂长</source>
+            <translation>Linear drive arm length</translation>
+        </message>
+        <message>
+            <source>RLength：直线驱动换算角度用；缺省 100</source>
+            <translation>RLength: used to convert linear stroke to angle; default 100</translation>
+        </message>
+        <message>
+            <source>相机安装</source>
+            <translation>Camera mounting</translation>
+        </message>
+        <message>
+            <source>独立固定</source>
+            <translation>Fixed, independent</translation>
+        </message>
+        <message>
+            <source>独立 X 轴</source>
+            <translation>Independent X axis</translation>
+        </message>
+        <message>
+            <source>独立 XY 轴</source>
+            <translation>Independent XY axes</translation>
+        </message>
+        <message>
+            <source>共享平台 X 轴</source>
+            <translation>On the stage X axis</translation>
+        </message>
+        <message>
+            <source>CamPlatformType。P1 只支持独立固定</source>
+            <translation>CamPlatformType. P1 only supports fixed, independent</translation>
+        </message>
+        <message>
+            <source>系统（全部对位工位共用）</source>
+            <translation>System (shared by all alignment stations)</translation>
+        </message>
+        <message>
+            <source>XY 整数化指数</source>
+            <translation>XY integer exponent</translation>
+        </message>
+        <message>
+            <source>CommXYUnitExp：发 PLC 的整数 = 值 × 10^指数（工位没开「用工位自己的指数」时用它）</source>
+            <translation>CommXYUnitExp: integer sent to the PLC = value × 10^exponent (used when the station does not use its own exponents)</translation>
+        </message>
+        <message>
+            <source>D 整数化指数</source>
+            <translation>D integer exponent</translation>
+        </message>
+        <message>
+            <source>CommDUnitExp：角度的整数化指数</source>
+            <translation>CommDUnitExp: integer exponent for angles</translation>
+        </message>
+        <message>
+            <source>发送延时</source>
+            <translation>Send delay</translation>
+        </message>
+        <message>
+            <source>CommDelay。P1 不执行发送延时（导入报告里列为不支持）</source>
+            <translation>CommDelay. P1 does not apply the send delay (listed as unsupported in the import report)</translation>
+        </message>
+        <message>
+            <source>品种数（大品种数）</source>
+            <translation>Product count (main products)</translation>
+        </message>
+        <message>
+            <source>nMaxFAJobNums。品种只补不删：调大会在下次装配时补缺省品种，调小不删</source>
+            <translation>nMaxFAJobNums. Products are only added, never removed: increasing it adds default products at the next assembly; decreasing removes nothing</translation>
+        </message>
+        <message>
+            <source>每个大品种的小品种数</source>
+            <translation>Sub-products per main product</translation>
+        </message>
+        <message>
+            <source>MaxChildJobNums：只在工位开了「大小品种」时生效</source>
+            <translation>MaxChildJobNums: only effective when the station enables main/sub products</translation>
+        </message>
+        <message>
+            <source>只用检查模式</source>
+            <translation>Check mode only</translation>
+        </message>
+        <message>
+            <source>CheckModeOnly：装载品种时强制检查模式（BV 读写都强制为真）</source>
+            <translation>CheckModeOnly: forces check mode when loading a product (BV forces it to true on read and write)</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>工位标识</source>
+            <translation>Station ID</translation>
+        </message>
+        <message>
+            <source>也是运行数据目录名 recipes/align/&lt;工位&gt;/，改名会让数据对不上，这里不让改</source>
+            <translation>Also the runtime data folder name recipes/align/&lt;station&gt;/; renaming would mismatch the data, so it cannot be changed here</translation>
+        </message>
+        <message>
+            <source>BV 序号</source>
+            <translation>BV index</translation>
+        </message>
+        <message>
+            <source>BV 的 WS&lt;g&gt;（导入时定下）</source>
+            <translation>BV WS&lt;g&gt; (fixed at import)</translation>
+        </message>
+        <message>
+            <source>显示名</source>
+            <translation>Display name</translation>
+        </message>
+        <message>
+            <source>BV 的 PlatformCustomName，如「预对位」</source>
+            <translation>BV PlatformCustomName, e.g. "Pre-alignment"</translation>
+        </message>
+        <message>
+            <source>平台</source>
+            <translation>Stage</translation>
+        </message>
+        <message>
+            <source>中间平台（通信换算用）</source>
+            <translation>Intermediate stage (for communication conversion)</translation>
+        </message>
+        <message>
+            <source>位置与相机</source>
+            <translation>Positions and cameras</translation>
+        </message>
+        <message>
+            <source>位置数</source>
+            <translation>Position count</translation>
+        </message>
+        <message>
+            <source>PosNum。不分离 ≤ 8；分离时只能是 4、6…16。P1 只做每侧 1 或 2 个点。调小会删掉多出的位置映射</source>
+            <translation>PosNum. Not separated: ≤ 8; separated: only 4, 6…16. P1 only supports 1 or 2 points per side. Decreasing it removes extra position mappings</translation>
+        </message>
+        <message>
+            <source>相机数</source>
+            <translation>Camera count</translation>
+        </message>
+        <message>
+            <source>CamNum：不能多于位置数；分离时至少 2</source>
+            <translation>CamNum: not more than the position count; at least 2 when separated</translation>
+        </message>
+        <message>
+            <source>目标 / 对象分离</source>
+            <translation>Target / object separated</translation>
+        </message>
+        <message>
+            <source>TargetObjectCamSeparate：分离时位置 [0, N/2) 是对象、[N/2, N) 是目标</source>
+            <translation>TargetObjectCamSeparate: when separated, positions [0, N/2) are objects and [N/2, N) are targets</translation>
+        </message>
+        <message>
+            <source>目标随平台移动</source>
+            <translation>Target moves with stage</translation>
+        </message>
+        <message>
+            <source>不随平台</source>
+            <translation>Does not move with stage</translation>
+        </message>
+        <message>
+            <source>随平台</source>
+            <translation>Moves with stage</translation>
+        </message>
+        <message>
+            <source>AlignerTargetMoveType：决定目标轴修正用哪个对象轴位</source>
+            <translation>AlignerTargetMoveType: decides which object axis position the target axis correction uses</translation>
+        </message>
+        <message>
+            <source>共享相机系统</source>
+            <translation>Shared camera system</translation>
+        </message>
+        <message>
+            <source>ShareCamSystem</source>
+            <translation>ShareCamSystem</translation>
+        </message>
+        <message>
+            <source>大小品种</source>
+            <translation>Main/sub products</translation>
+        </message>
+        <message>
+            <source>EnableProductFaChd：品种数 = 大品种数 × 小品种数</source>
+            <translation>EnableProductFaChd: product count = main products × sub products</translation>
+        </message>
+        <message>
+            <source>多标定扩展数</source>
+            <translation>Multi-calibration extensions</translation>
+        </message>
+        <message>
+            <source>0 = 不启用。P1 不支持多标定扩展（大于 0 引擎拒绝装配）</source>
+            <translation>0 = disabled. P1 does not support multi-calibration extensions (the engine refuses &gt; 0)</translation>
+        </message>
+        <message>
+            <source>PLC 通信</source>
+            <translation>PLC communication</translation>
+        </message>
+        <message>
+            <source>PLC 通道</source>
+            <translation>PLC channel</translation>
+        </message>
+        <message>
+            <source>方案 comm 段里的通道名（传输与帧在那里配；同一台 PLC 不配两份）</source>
+            <translation>Channel name in the recipe comm section (transport and framing are configured there; do not configure the same PLC twice)</translation>
+        </message>
+        <message>
+            <source>协议号</source>
+            <translation>Protocol number</translation>
+        </message>
+        <message>
+            <source>65 基恩士上位链路（网口）</source>
+            <translation>65 Keyence host link (Ethernet)</translation>
+        </message>
+        <message>
+            <source>62 基恩士上位链路（串口）</source>
+            <translation>62 Keyence host link (serial)</translation>
+        </message>
+        <message>
+            <source>34 三菱 MC 3E 二进制（网口）</source>
+            <translation>34 Mitsubishi MC 3E binary (Ethernet)</translation>
+        </message>
+        <message>
+            <source>36 三菱 MC 3E 二进制（UDP）</source>
+            <translation>36 Mitsubishi MC 3E binary (UDP)</translation>
+        </message>
+        <message>
+            <source>64 基恩士走 MC 3E</source>
+            <translation>64 Keyence via MC 3E</translation>
+        </message>
+        <message>
+            <source>BV ProtocolType（记录来源）。P1 只支持这五种</source>
+            <translation>BV ProtocolType (records the source). P1 only supports these five</translation>
+        </message>
+        <message>
+            <source>寄存器形态</source>
+            <translation>Register form</translation>
+        </message>
+        <message>
+            <source>双字</source>
+            <translation>double word</translation>
+        </message>
+        <message>
+            <source>单字（P1 末段）</source>
+            <translation>Single word (end of P1)</translation>
+        </message>
+        <message>
+            <source>RegiterType（原拼写）</source>
+            <translation>RegiterType (original spelling)</translation>
+        </message>
+        <message>
+            <source>合帧（读写轴位随指令）</source>
+            <translation>Combined frame (axis positions with the command)</translation>
+        </message>
+        <message>
+            <source>ReadWriteAxisPosWithCmd：关 = 分体</source>
+            <translation>ReadWriteAxisPosWithCmd: off = split</translation>
+        </message>
+        <message>
+            <source>参数槽 YXD 顺序</source>
+            <translation>Parameter slots in YXD order</translation>
+        </message>
+        <message>
+            <source>CmdParamOrderType = 1</source>
+            <translation>CmdParamOrderType = 1</translation>
+        </message>
+        <message>
+            <source>基址 B</source>
+            <translation>Base address B</translation>
+        </message>
+        <message>
+            <source>RegAddress：本工位寄存器块的起始字地址（块长 88 字）</source>
+            <translation>RegAddress: start word address of this station's register block (88 words long)</translation>
+        </message>
+        <message>
+            <source>临时区 T</source>
+            <translation>Temporary area T</translation>
+        </message>
+        <message>
+            <source>TempRegAddress：绝对地址（不加 B）</source>
+            <translation>TempRegAddress: absolute address (B not added)</translation>
+        </message>
+        <message>
+            <source>用工位自己的整数化指数</source>
+            <translation>Use the station's own integer exponents</translation>
+        </message>
+        <message>
+            <source>UsePlatformComm：开 = 用下面三个工位指数；关 = 用系统的 XY / D 指数</source>
+            <translation>UsePlatformComm: on = use the three station exponents below; off = use the system XY / D exponents</translation>
+        </message>
+        <message>
+            <source>工位 X 指数</source>
+            <translation>Station X exponent</translation>
+        </message>
+        <message>
+            <source>CommXUnitExp（缺省 4）</source>
+            <translation>CommXUnitExp (default 4)</translation>
+        </message>
+        <message>
+            <source>工位 Y 指数</source>
+            <translation>Station Y exponent</translation>
+        </message>
+        <message>
+            <source>CommYUnitExp（缺省 4）</source>
+            <translation>CommYUnitExp (default 4)</translation>
+        </message>
+        <message>
+            <source>工位 D 指数</source>
+            <translation>Station D exponent</translation>
+        </message>
+        <message>
+            <source>CommDUnitExp（缺省 5）</source>
+            <translation>CommDUnitExp (default 5)</translation>
+        </message>
+        <message>
+            <source>精度未达回码</source>
+            <translation>Precision-not-met reply code</translation>
+        </message>
+        <message>
+            <source>RePlcSymbol：对位精度未达时回给 PLC 的码（缺键 2）</source>
+            <translation>RePlcSymbol: code returned to the PLC when the alignment precision is not met (missing key: 2)</translation>
+        </message>
+        <message>
+            <source>FTOC 成功回码</source>
+            <translation>FTOC success reply code</translation>
+        </message>
+        <message>
+            <source>RePlcSymbolFTOC（缺键 0）</source>
+            <translation>RePlcSymbolFTOC (missing key: 0)</translation>
+        </message>
+        <message>
+            <source>写视觉在线状态</source>
+            <translation>Write vision online status</translation>
+        </message>
+        <message>
+            <source>VisionOnLineStatus：运行 1 / 停止 2 / 退出 3 写到 B+48</source>
+            <translation>VisionOnLineStatus: writes run 1 / stop 2 / exit 3 to B+48</translation>
+        </message>
+        <message>
+            <source>FCHK 特殊握手</source>
+            <translation>FCHK special handshake</translation>
+        </message>
+        <message>
+            <source>UseSpecialComm</source>
+            <translation>UseSpecialComm</translation>
+        </message>
+        <message>
+            <source>单次读上限</source>
+            <translation>Max words per read</translation>
+        </message>
+        <message>
+            <source>字</source>
+            <translation>words</translation>
+        </message>
+        <message>
+            <source>MaxReadRegAddrNum（缺省 200）</source>
+            <translation>MaxReadRegAddrNum (default 200)</translation>
+        </message>
+        <message>
+            <source>单次写上限</source>
+            <translation>Max words per write</translation>
+        </message>
+        <message>
+            <source>MaxWriteRegAddrNum（缺省 200；长块分包）</source>
+            <translation>MaxWriteRegAddrNum (default 200; long blocks are split)</translation>
+        </message>
+        <message>
+            <source>兼容 / 修正开关（缺省照抄 BV）</source>
+            <translation>Compatibility / fix switches (default: same as BV)</translation>
+        </message>
+        <message>
+            <source>X-28 修正：FOBJ 拍完即对位块</source>
+            <translation>X-28 fix: FOBJ align-after-search block</translation>
+        </message>
+        <message>
+            <source>开 = 按意图修正；关 = 照抄 BV</source>
+            <translation>On = fixed as intended; off = same as BV</translation>
+        </message>
+        <message>
+            <source>X-39 兼容：单字 FGTC 收双字码</source>
+            <translation>X-39 compatibility: single-word FGTC accepts double-word code</translation>
+        </message>
+        <message>
+            <source>关 = 单字 FGTC 收 69（照抄 BV）</source>
+            <translation>Off = single-word FGTC accepts 69 (same as BV)</translation>
+        </message>
+        <message>
+            <source>E1 开链路扩到所有读</source>
+            <translation>E1 open link on every read</translation>
+        </message>
+        <message>
+            <source>关 = 照 BV 只在轮询读指令块时开链路</source>
+            <translation>Off = like BV, open link only when polling the command block</translation>
+        </message>
+        <message>
+            <source>X-55 修正：不回复改回失败</source>
+            <translation>X-55 fix: reply failure instead of silence</translation>
+        </message>
+        <message>
+            <source>开 = 设计内的不回复改为回失败（PLC 会收到 BV 从不发的失败码）</source>
+            <translation>On = by-design silences reply failure instead (the PLC receives failure codes BV never sends)</translation>
+        </message>
+        <message>
+            <source>平台选项</source>
+            <translation>Stage options</translation>
+        </message>
+        <message>
+            <source>补偿上限 X</source>
+            <translation>Offset limit X</translation>
+        </message>
+        <message>
+            <source>OffsetMaxX：品种补偿与 FOFS 的上限（|值| 超过即拒）</source>
+            <translation>OffsetMaxX: limit for product offsets and FOFS (rejected if |value| exceeds it)</translation>
+        </message>
+        <message>
+            <source>补偿上限 Y</source>
+            <translation>Offset limit Y</translation>
+        </message>
+        <message>
+            <source>OffsetMaxY（BV 允许负数，负数让一切补偿都被拒）</source>
+            <translation>OffsetMaxY (BV allows negatives; a negative value rejects every offset)</translation>
+        </message>
+        <message>
+            <source>补偿上限 θ</source>
+            <translation>Offset limit θ</translation>
+        </message>
+        <message>
+            <source>OffsetMaxD</source>
+            <translation>OffsetMaxD</translation>
+        </message>
+        <message>
+            <source>防撞上限 X</source>
+            <translation>Collision upper limit X</translation>
+        </message>
+        <message>
+            <source>AxisMoveMaxX：超限回 7002、不发 MMVA；上限必须大于下限</source>
+            <translation>AxisMoveMaxX: exceeding returns 7002 and sends no MMVA; the upper limit must be greater than the lower limit</translation>
+        </message>
+        <message>
+            <source>防撞下限 X</source>
+            <translation>Collision lower limit X</translation>
+        </message>
+        <message>
+            <source>防撞上限 Y</source>
+            <translation>Collision upper limit Y</translation>
+        </message>
+        <message>
+            <source>防撞下限 Y</source>
+            <translation>Collision lower limit Y</translation>
+        </message>
+        <message>
+            <source>防撞上限 θ</source>
+            <translation>Collision upper limit θ</translation>
+        </message>
+        <message>
+            <source>防撞下限 θ</source>
+            <translation>Collision lower limit θ</translation>
+        </message>
+        <message>
+            <source>防撞判定方式</source>
+            <translation>Collision judgment</translation>
+        </message>
+        <message>
+            <source>上下限</source>
+            <translation>Limits</translation>
+        </message>
+        <message>
+            <source>MoveLimitJudgeMode（UVWR 管控永不超限，照抄 BV）</source>
+            <translation>MoveLimitJudgeMode (UVWR never exceeds the limit, same as BV)</translation>
+        </message>
+        <message>
+            <source>一次对位</source>
+            <translation>Align once</translation>
+        </message>
+        <message>
+            <source>拍完即对位</source>
+            <translation>Align right after search</translation>
+        </message>
+        <message>
+            <source>FACO 一次对位精度判定</source>
+            <translation>FACO one-shot precision check</translation>
+        </message>
+        <message>
+            <source>标定结果自动复制</source>
+            <translation>Auto-copy calibration results</translation>
+        </message>
+        <message>
+            <source>标定走位发相对量</source>
+            <translation>Send relative calibration moves</translation>
+        </message>
+        <message>
+            <source>标定走位 X 取反</source>
+            <translation>Invert calibration move X</translation>
+        </message>
+        <message>
+            <source>只翻走位，不翻拟合与运行输出（K-08）</source>
+            <translation>Only inverts the moves, not the fit or runtime outputs (K-08)</translation>
+        </message>
+        <message>
+            <source>标定走位 Y 取反</source>
+            <translation>Invert calibration move Y</translation>
+        </message>
+        <message>
+            <source>标定走位 θ 取反</source>
+            <translation>Invert calibration move θ</translation>
+        </message>
+        <message>
+            <source>目标自标定对位模式</source>
+            <translation>Target auto-calibration align mode</translation>
+        </message>
+        <message>
+            <source>缺省（靠关联）</source>
+            <translation>Default (by association)</translation>
+        </message>
+        <message>
+            <source>对象端对准后移到目标端</source>
+            <translation>Align at object side, then move to target side</translation>
+        </message>
+        <message>
+            <source>目标端（同 1）</source>
+            <translation>Target side (same as 1)</translation>
+        </message>
+        <message>
+            <source>每次移动前先读轴位</source>
+            <translation>Read axis position before every move</translation>
+        </message>
+        <message>
+            <source>目标拍照平台位置一致</source>
+            <translation>Same stage position for target shots</translation>
+        </message>
+        <message>
+            <source>对象拍照平台位置一致</source>
+            <translation>Same stage position for object shots</translation>
+        </message>
+        <message>
+            <source>按模板切换曝光</source>
+            <translation>Switch exposure per template</translation>
+        </message>
+        <message>
+            <source>定位失败重拍</source>
+            <translation>Retake on locate failure</translation>
+        </message>
+        <message>
+            <source>重拍次数</source>
+            <translation>Retake count</translation>
+        </message>
+        <message>
+            <source>SearchTimes：1..10</source>
+            <translation>SearchTimes: 1..10</translation>
+        </message>
+        <message>
+            <source>落盘 SearchData</source>
+            <translation>Save SearchData</translation>
+        </message>
+        <message>
+            <source>启用候补定位</source>
+            <translation>Enable candidate search</translation>
+        </message>
+        <message>
+            <source>对象检查只在对位过程执行</source>
+            <translation>Object check only during alignment</translation>
+        </message>
+        <message>
+            <source>目标检查只在对位过程执行</source>
+            <translation>Target check only during alignment</translation>
+        </message>
+        <message>
+            <source>对位后保留目标结果</source>
+            <translation>Keep target result after alignment</translation>
+        </message>
+        <message>
+            <source>对位后保留对象结果</source>
+            <translation>Keep object result after alignment</translation>
+        </message>
+        <message>
+            <source>品种</source>
+            <translation>Product</translation>
+        </message>
+        <message>
+            <source>品种名</source>
+            <translation>Product name</translation>
+        </message>
+        <message>
+            <source>BV 新建品种叫 ------</source>
+            <translation>BV names new products ------</translation>
+        </message>
+        <message>
+            <source>精度与次数</source>
+            <translation>Precision and count</translation>
+        </message>
+        <message>
+            <source>精度 X</source>
+            <translation>Precision X</translation>
+        </message>
+        <message>
+            <source>AlignPrecisionX：|偏差| ≤ 精度算到位（含等号）；只收非负</source>
+            <translation>AlignPrecisionX: in place when |deviation| ≤ precision (inclusive); non-negative only</translation>
+        </message>
+        <message>
+            <source>精度 Y</source>
+            <translation>Precision Y</translation>
+        </message>
+        <message>
+            <source>精度 θ</source>
+            <translation>Precision θ</translation>
+        </message>
+        <message>
+            <source>最多对位次数</source>
+            <translation>Max alignment count</translation>
+        </message>
+        <message>
+            <source>AlignMaxTime：界面只收 1..50。显示 0 的是导入的 BV 数据（只对一次、不验精度，照抄 X-49）</source>
+            <translation>AlignMaxTime: the UI accepts 1..50 only. 0 comes from imported BV data (align once without checking precision, same as X-49)</translation>
+        </message>
+        <message>
+            <source>一次对位精度口径</source>
+            <translation>One-shot precision basis</translation>
+        </message>
+        <message>
+            <source>比产品偏差</source>
+            <translation>Compare product deviation</translation>
+        </message>
+        <message>
+            <source>比平台偏差</source>
+            <translation>Compare stage deviation</translation>
+        </message>
+        <message>
+            <source>拍照延时</source>
+            <translation>Shot delays</translation>
+        </message>
+        <message>
+            <source>目标拍照前延时</source>
+            <translation>Delay before target shot</translation>
+        </message>
+        <message>
+            <source>对象拍照前延时</source>
+            <translation>Delay before object shot</translation>
+        </message>
+        <message>
+            <source>对象第二次延时</source>
+            <translation>Second object delay</translation>
+        </message>
+        <message>
+            <source>求解方式</source>
+            <translation>Solve method</translation>
+        </message>
+        <message>
+            <source>2v2 对位方式</source>
+            <translation>2v2 alignment mode</translation>
+        </message>
+        <message>
+            <source>定位点中心对位</source>
+            <translation>Main point center</translation>
+        </message>
+        <message>
+            <source>定位点基准 1</source>
+            <translation>Main point reference 1</translation>
+        </message>
+        <message>
+            <source>定位点基准 2</source>
+            <translation>Main point reference 2</translation>
+        </message>
+        <message>
+            <source>定位点 1 + 辅助点边 2</source>
+            <translation>Main point 1 + auxiliary edge 2</translation>
+        </message>
+        <message>
+            <source>辅助点边 1 + 定位点 2</source>
+            <translation>Auxiliary edge 1 + main point 2</translation>
+        </message>
+        <message>
+            <source>辅助点边对边（基准边 1）</source>
+            <translation>Auxiliary edge to edge (reference edge 1)</translation>
+        </message>
+        <message>
+            <source>辅助点边对边（基准边 2）</source>
+            <translation>Auxiliary edge to edge (reference edge 2)</translation>
+        </message>
+        <message>
+            <source>辅助点中心对位</source>
+            <translation>Auxiliary point center</translation>
+        </message>
+        <message>
+            <source>辅助点垂直中心对位</source>
+            <translation>Auxiliary point perpendicular center</translation>
+        </message>
+        <message>
+            <source>移动类型</source>
+            <translation>Move type</translation>
+        </message>
+        <message>
+            <source>AlignerMoveType：求解只特判 XY（K-06）</source>
+            <translation>AlignerMoveType: the solver only special-cases XY (K-06)</translation>
+        </message>
+        <message>
+            <source>权重</source>
+            <translation>Weight</translation>
+        </message>
+        <message>
+            <source>AlignerWeight：0..1，只在带权重的方式里用</source>
+            <translation>AlignerWeight: 0..1, only used by weighted modes</translation>
+        </message>
+        <message>
+            <source>角度垂直</source>
+            <translation>Angle perpendicular</translation>
+        </message>
+        <message>
+            <source>垂直模式</source>
+            <translation>Perpendicular mode</translation>
+        </message>
+        <message>
+            <source>不变</source>
+            <translation>no change</translation>
+        </message>
+        <message>
+            <source>刚体最小二乘</source>
+            <translation>Rigid least squares</translation>
+        </message>
+        <message>
+            <source>最小距离</source>
+            <translation>Minimum distance</translation>
+        </message>
+        <message>
+            <source>平均距离</source>
+            <translation>Average distance</translation>
+        </message>
+        <message>
+            <source>补偿方式</source>
+            <translation>Offset method</translation>
+        </message>
+        <message>
+            <source>补偿坐标系</source>
+            <translation>Offset coordinate system</translation>
+        </message>
+        <message>
+            <source>Mark 坐标系</source>
+            <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>平台坐标系</source>
+            <translation>Stage coordinates</translation>
+        </message>
+        <message>
+            <source>混合（角度按 Mark、XY 按平台）</source>
+            <translation>Mixed (angle by Mark, XY by stage)</translation>
+        </message>
+        <message>
+            <source>对角 Mark 坐标系（P2）</source>
+            <translation>Diagonal Mark coordinates (P2)</translation>
+        </message>
+        <message>
+            <source>对角 Mark 坐标系 2（P2）</source>
+            <translation>Diagonal Mark coordinates 2 (P2)</translation>
+        </message>
+        <message>
+            <source>补偿 X 取反</source>
+            <translation>Invert offset X</translation>
+        </message>
+        <message>
+            <source>补偿 Y 取反</source>
+            <translation>Invert offset Y</translation>
+        </message>
+        <message>
+            <source>补偿 θ 取反</source>
+            <translation>Invert offset θ</translation>
+        </message>
+        <message>
+            <source>补偿 X / Y 对调</source>
+            <translation>Swap offset X / Y</translation>
+        </message>
+        <message>
+            <source>先逐轴取反、后对调</source>
+            <translation>Invert per axis first, then swap</translation>
+        </message>
+        <message>
+            <source>输出 X 反向</source>
+            <translation>Reverse output X</translation>
+        </message>
+        <message>
+            <source>AlnOffsetReverseX：只作用于运动量 O 与绝对位 A</source>
+            <translation>AlnOffsetReverseX: only affects motion O and absolute position A</translation>
+        </message>
+        <message>
+            <source>输出 Y 反向</source>
+            <translation>Reverse output Y</translation>
+        </message>
+        <message>
+            <source>输出 θ 反向</source>
+            <translation>Reverse output θ</translation>
+        </message>
+        <message>
+            <source>目标补偿</source>
+            <translation>Target offset</translation>
+        </message>
+        <message>
+            <source>使用目标补偿多次对位</source>
+            <translation>Use target offset for repeated alignment</translation>
+        </message>
+        <message>
+            <source>目标补偿 X</source>
+            <translation>Target offset X</translation>
+        </message>
+        <message>
+            <source>目标补偿 Y</source>
+            <translation>Target offset Y</translation>
+        </message>
+        <message>
+            <source>补偿后的绝对位作备用轴位发 PLC</source>
+            <translation>Send the offset absolute position to the PLC as a spare axis position</translation>
+        </message>
+        <message>
+            <source>目标固定补偿</source>
+            <translation>Target fixed offset</translation>
+        </message>
+        <message>
+            <source>EnableAlnTargetFixOffset（分离平台，P2 求取）</source>
+            <translation>EnableAlnTargetFixOffset (separated stages, obtained in P2)</translation>
+        </message>
+        <message>
+            <source>固定补偿依据</source>
+            <translation>Fixed offset basis</translation>
+        </message>
+        <message>
+            <source>按产品</source>
+            <translation>By product</translation>
+        </message>
+        <message>
+            <source>按二维码</source>
+            <translation>By 2D code</translation>
+        </message>
+        <message>
+            <source>候补模板</source>
+            <translation>Candidate templates</translation>
+        </message>
+        <message>
+            <source>目标候补搜索</source>
+            <translation>Target candidate search</translation>
+        </message>
+        <message>
+            <source>目标成对搜索</source>
+            <translation>Target paired search</translation>
+        </message>
+        <message>
+            <source>TargetCandidateSync：所有位置同用一个候补号</source>
+            <translation>TargetCandidateSync: all positions use the same candidate number</translation>
+        </message>
+        <message>
+            <source>目标候补 1 有效</source>
+            <translation>Target candidate 1 valid</translation>
+        </message>
+        <message>
+            <source>目标候补 2 有效</source>
+            <translation>Target candidate 2 valid</translation>
+        </message>
+        <message>
+            <source>目标候补 3 有效</source>
+            <translation>Target candidate 3 valid</translation>
+        </message>
+        <message>
+            <source>目标候补 4 有效</source>
+            <translation>Target candidate 4 valid</translation>
+        </message>
+        <message>
+            <source>对象候补搜索</source>
+            <translation>Object candidate search</translation>
+        </message>
+        <message>
+            <source>对象成对搜索</source>
+            <translation>Object paired search</translation>
+        </message>
+        <message>
+            <source>对象候补 1 有效</source>
+            <translation>Object candidate 1 valid</translation>
+        </message>
+        <message>
+            <source>对象候补 2 有效</source>
+            <translation>Object candidate 2 valid</translation>
+        </message>
+        <message>
+            <source>对象候补 3 有效</source>
+            <translation>Object candidate 3 valid</translation>
+        </message>
+        <message>
+            <source>对象候补 4 有效</source>
+            <translation>Object candidate 4 valid</translation>
+        </message>
+        <message>
+            <source>Quartz 工位</source>
+            <translation>Quartz station</translation>
+        </message>
+        <message>
+            <source>相机号</source>
+            <translation>Camera no.</translation>
+        </message>
+        <message>
+            <source>使能</source>
+            <translation>Enabled</translation>
+        </message>
+        <message>
+            <source>目标 Mark 节点</source>
+            <translation>Target mark node</translation>
+        </message>
+        <message>
+            <source>目标候补数</source>
+            <translation>Target candidates</translation>
+        </message>
+        <message>
+            <source>对象 Mark 节点</source>
+            <translation>Object mark node</translation>
+        </message>
+        <message>
+            <source>对象候补数</source>
+            <translation>Object candidates</translation>
+        </message>
+        <message>
+            <source>标定 Mark 节点</source>
+            <translation>Calibration mark node</translation>
+        </message>
+        <message>
+            <source>标定候补数</source>
+            <translation>Calibration candidates</translation>
+        </message>
+        <message>
+            <source>没有要改的对象</source>
+            <translation>Nothing to edit</translation>
+        </message>
+        <message>
+            <source>路径「%1」写错了</source>
+            <translation>Path "%1" is malformed</translation>
+        </message>
+        <message>
+            <source>写不进「%1」：%2</source>
+            <translation>Cannot write "%1": %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlignPageModel</name>
+        <message>
+            <source>方案的 align 段解析失败，结构配置只读（先修方案文件或重新导入）：%1</source>
+            <translation>The recipe's align section failed to parse; structure is read-only (fix the recipe file or import again): %1</translation>
+        </message>
+        <message>
+            <source>没有方案：对位配置只读</source>
+            <translation>No recipe: alignment configuration is read-only</translation>
+        </message>
+        <message>
+            <source>告警：%1</source>
+            <translation>Warnings: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>没有方案，改不了对位配置</source>
+            <translation>No recipe, the alignment configuration cannot be edited</translation>
+        </message>
+        <message>
+            <source>方案的 align 段解析失败，先修好再改：%1</source>
+            <translation>The recipe's align section failed to parse; fix it before editing: %1</translation>
+        </message>
+        <message>
+            <source>需要「对位设置」权限</source>
+            <translation>Requires the "Alignment Settings" permission</translation>
+        </message>
+        <message>
+            <source>停手片刻就写进方案并重装…</source>
+            <translation>Will be written to the recipe and reloaded after a short pause…</translation>
+        </message>
+        <message>
+            <source>没有第 %1 个对位工位</source>
+            <translation>No alignment station #%1</translation>
+        </message>
+        <message>
+            <source>工位标识与 BV 序号不能改（改了运行数据目录就对不上）</source>
+            <translation>Station ID and BV index cannot be changed (the runtime data folder would no longer match)</translation>
+        </message>
+        <message>
+            <source>位置 %1 超出位置数 %2</source>
+            <translation>Position %1 exceeds the position count %2</translation>
+        </message>
+        <message>
+            <source>位置号不能改</source>
+            <translation>The position number cannot be changed</translation>
+        </message>
+        <message>
+            <source>最多 %1 个对位工位</source>
+            <translation>At most %1 alignment stations</translation>
+        </message>
+        <message>
+            <source>没写进方案（改动已退回）：%1</source>
+            <translation>Not written to the recipe (changes reverted): %1</translation>
+        </message>
+        <message>
+            <source>没有改动</source>
+            <translation>No changes</translation>
+        </message>
+        <message>
+            <source>；告警：%1</source>
+            <translation>; warnings: %1</translation>
+        </message>
+        <message>
+            <source>已写进方案；没接重装：下次重装（重启、换型）时生效%1</source>
+            <translation>Written to the recipe; no reload hooked up: takes effect at the next reload (restart, recipe switch)%1</translation>
+        </message>
+        <message>
+            <source>已写进方案，重装失败：%1%2</source>
+            <translation>Written to the recipe, reload failed: %1%2</translation>
+        </message>
+        <message>
+            <source>已写进方案并重装生效%1</source>
+            <translation>Written to the recipe and reloaded%1</translation>
+        </message>
+        <message>
+            <source>没接对位运行数据（组合根还没接上）</source>
+            <translation>Alignment runtime data not connected (composition root not wired yet)</translation>
+        </message>
+        <message>
+            <source>没有选中对位工位</source>
+            <translation>No alignment station selected</translation>
+        </message>
+        <message>
+            <source>工位 %1 还没有运行数据（新加的工位要等写进方案并重装之后才有）</source>
+            <translation>Station %1 has no runtime data yet (a newly added station gets it after it is written to the recipe and reloaded)</translation>
+        </message>
+        <message>
+            <source>工位 %1 的运行数据没加载成功（文件坏了或导入中断），只读：先修好再改</source>
+            <translation>Runtime data of station %1 failed to load (corrupt file or interrupted import), read-only: fix it first</translation>
+        </message>
+        <message>
+            <source>没有品种 %1</source>
+            <translation>No product %1</translation>
+        </message>
+        <message>
+            <source>品种里没有「%1」这一项</source>
+            <translation>The product has no item "%1"</translation>
+        </message>
+        <message>
+            <source>补偿 %1 超出平台选项「补偿上限」%2，没写</source>
+            <translation>Offset %1 exceeds the stage option "Offset limit" %2; not written</translation>
+        </message>
+        <message>
+            <source>最多对位次数只收 1..50</source>
+            <translation>Max alignment count accepts 1..50 only</translation>
+        </message>
+        <message>
+            <source>品种名不能为空、不能超过 %1 字节</source>
+            <translation>The product name must not be empty or longer than %1 bytes</translation>
+        </message>
+        <message>
+            <source>品种号越界</source>
+            <translation>Product index out of range</translation>
+        </message>
+        <message>
+            <source>没写进品种表（改动已退回）：%1</source>
+            <translation>Not written to the product table (changes reverted): %1</translation>
+        </message>
+        <message>
+            <source>品种 %1 的 %2 已写入，引擎下一条指令就用新值</source>
+            <translation>%2 of product %1 written; the engine uses the new value from the next command</translation>
+        </message>
+        <message>
+            <source>对位引擎在跑：先停止再切品种</source>
+            <translation>The alignment engine is running: stop it before switching products</translation>
+        </message>
+        <message>
+            <source>没切成：%1</source>
+            <translation>Not switched: %1</translation>
+        </message>
+        <message>
+            <source>当前品种切到 %1（标定同号；下次启动对位时下发这个品种的曝光）</source>
+            <translation>Current product switched to %1 (calibration uses the same number; its exposure is applied at the next alignment start)</translation>
+        </message>
+        <message>
+            <source>导入失败（现有对位配置与数据都没动）：%1</source>
+            <translation>Import failed (existing alignment configuration and data unchanged): %1</translation>
+        </message>
+        <message>
+            <source>没有方案</source>
+            <translation>No recipe</translation>
+        </message>
+        <message>
+            <source>没接导入（组合根还没接上）</source>
+            <translation>Import not connected (composition root not wired yet)</translation>
+        </message>
+        <message>
+            <source>目录不存在：%1</source>
+            <translation>Folder not found: %1</translation>
+        </message>
+        <message>
+            <source>导入失败</source>
+            <translation>Import failed</translation>
+        </message>
+        <message>
+            <source>导入完成：%1 个对位工位</source>
+            <translation>Import complete: %1 alignment station(s)</translation>
+        </message>
+        <message>
+            <source>没接对位引擎（组合根还没接上）</source>
+            <translation>Alignment engine not connected (composition root not wired yet)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlignStatusPanel</name>
+        <message>
+            <source>对位没有接上（方案里没有对位工位，或组合根还没接）</source>
+            <translation>Alignment not connected (no alignment stations in the recipe, or the composition root is not wired yet)</translation>
+        </message>
+        <message>
+            <source>对位 %1 个工位，在跑 %2 个</source>
+            <translation>Alignment: %1 station(s), %2 running</translation>
+        </message>
+        <message>
+            <source>，PLC 断开 %1 个</source>
+            <translation>, PLC disconnected: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlignStatusRows</name>
+        <message>
+            <source>不回复</source>
+            <translation>No reply</translation>
+        </message>
+        <message>
+            <source>错误：%1</source>
+            <translation>Error: %1</translation>
+        </message>
+        <message>
+            <source>通信：%1</source>
+            <translation>Communication: %1</translation>
+        </message>
+        <message>
+            <source>指令时间：%1</source>
+            <translation>Command time: %1</translation>
+        </message>
+        <message>
+            <source>在线</source>
+            <translation>Online</translation>
+        </message>
+        <message>
+            <source>正在连</source>
+            <translation>Connecting</translation>
+        </message>
+        <message>
+            <source>断开</source>
+            <translation>Disconnected</translation>
+        </message>
+        <message>
+            <source>未知</source>
+            <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>指令</source>
+            <translation>Command</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Results</translation>
+        </message>
+        <message>
+            <source>产品偏差 P（X / Y / θ）</source>
+            <translation>Product deviation P (X / Y / θ)</translation>
+        </message>
+        <message>
+            <source>轮次</source>
+            <translation>Round</translation>
+        </message>
+        <message>
+            <source>通信</source>
+            <translation>Comm</translation>
+        </message>
+        <message>
+            <source>引擎</source>
+            <translation>Engine</translation>
+        </message>
+        <message>
+            <source>品种</source>
+            <translation>Product</translation>
+        </message>
+        <message>
+            <source>最近指令</source>
+            <translation>Last command</translation>
+        </message>
+        <message>
+            <source>耗时 ms</source>
+            <translation>Time ms</translation>
+        </message>
+        <message>
+            <source>产品偏差 P</source>
+            <translation>Product deviation P</translation>
+        </message>
+        <message>
+            <source>平台偏差 C</source>
+            <translation>Stage deviation C</translation>
+        </message>
+        <message>
+            <source>运动量 O</source>
+            <translation>Motion O</translation>
+        </message>
+        <message>
+            <source>目标轴位 A</source>
+            <translation>Target axis position A</translation>
+        </message>
+        <message>
+            <source>平台位</source>
+            <translation>Stage position</translation>
+        </message>
+        <message>
+            <source>运行</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlignWindow</name>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>BV 工位</source>
+            <translation>BV station</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>品种</source>
+            <translation>Product</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>calibration</translation>
+        </message>
+        <message>
+            <source>导入</source>
+            <translation>Import</translation>
+        </message>
+        <message>
+            <source>运行</source>
+            <translation>Run</translation>
+        </message>
+        <message>
+            <source>其它（%1）</source>
+            <translation>Other (%1)</translation>
+        </message>
+        <message>
+            <source>（无）</source>
+            <translation>(none)</translation>
+        </message>
+        <message>
+            <source>%1（方案里没有）</source>
+            <translation>%1 (not in recipe)</translation>
+        </message>
+        <message>
+            <source>BV 工位的结构配置：平台、位置与相机、PLC 通信、平台选项与位置映射。改了停手片刻就校验、写进方案并重装对位；值不合法会整批退回并标红说明。工位标识是运行数据目录名，不能改。</source>
+            <translation>Structure of BV stations: stage, positions and cameras, PLC communication, stage options and position mapping. Changes are checked, written to the recipe and the alignment is reloaded after a short pause; invalid values revert the whole batch and are shown in red. The station ID is the runtime data folder name and cannot be changed.</translation>
+        </message>
+        <message>
+            <source>添加工位</source>
+            <translation>Add station</translation>
+        </message>
+        <message>
+            <source>删除工位</source>
+            <translation>Delete station</translation>
+        </message>
+        <message>
+            <source>还没有对位工位：在「导入」页导入 BetterVision 配置，或点「添加工位」。</source>
+            <translation>No alignment stations yet: import a BetterVision configuration on the "Import" page, or click "Add station".</translation>
+        </message>
+        <message>
+            <source>位置映射（位置 ↔ Quartz 工位 ↔ Mark 定位节点 ↔ 候补数）</source>
+            <translation>Position mapping (position ↔ Quartz station ↔ mark locate node ↔ candidates)</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>位置 %1</source>
+            <translation>Position %1</translation>
+        </message>
+        <message>
+            <source>（对象）</source>
+            <translation> (object)</translation>
+        </message>
+        <message>
+            <source>（目标）</source>
+            <translation> (target)</translation>
+        </message>
+        <message>
+            <source>（未映射）</source>
+            <translation>(not mapped)</translation>
+        </message>
+        <message>
+            <source>（不做）</source>
+            <translation>(none)</translation>
+        </message>
+        <message>
+            <source>%1（工位里没有）</source>
+            <translation>%1 (not in station)</translation>
+        </message>
+        <message>
+            <source>删除对位工位</source>
+            <translation>Delete alignment station</translation>
+        </message>
+        <message>
+            <source>从方案里删除对位工位「%1」？
+它的运行数据（品种、标定）留在盘上不删，重新添加同名工位还能用。</source>
+            <translation>Delete alignment station "%1" from the recipe?
+Its runtime data (products, calibration) stays on disk; adding a station with the same name uses it again.</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>品种参数改了就写进运行数据，对位引擎下一条指令就用新值（写审计）。补偿值 0..25 不能超过平台选项「补偿上限」；改补偿值不切当前补偿号。当前品种只在对位停着时能切（标定跟着同号）。</source>
+            <translation>Product parameters are written to the runtime data as soon as they change; the alignment engine uses the new values from the next command (audited). Offsets 0..25 must not exceed the stage option "Offset limit"; changing an offset does not switch the current offset number. The current product can only be switched while alignment is stopped (calibration follows the same number).</translation>
+        </message>
+        <message>
+            <source>设为当前品种</source>
+            <translation>Set as current product</translation>
+        </message>
+        <message>
+            <source>组</source>
+            <translation>Group</translation>
+        </message>
+        <message>
+            <source>备注</source>
+            <translation>Note</translation>
+        </message>
+        <message>
+            <source>相机号</source>
+            <translation>Camera no.</translation>
+        </message>
+        <message>
+            <source>曝光 ms</source>
+            <translation>Exposure ms</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>补偿 0..25</source>
+            <translation>Offsets 0..25</translation>
+        </message>
+        <message>
+            <source>下料补偿</source>
+            <translation>Unload offsets</translation>
+        </message>
+        <message>
+            <source>目标固定补偿</source>
+            <translation>Target fixed offsets</translation>
+        </message>
+        <message>
+            <source>品种级曝光</source>
+            <translation>Product exposure</translation>
+        </message>
+        <message>
+            <source>（当前）</source>
+            <translation> (current)</translation>
+        </message>
+        <message>
+            <source>没有可显示的品种。</source>
+            <translation>No product to show.</translation>
+        </message>
+        <message>
+            <source>0（基础）</source>
+            <translation>0 (base)</translation>
+        </message>
+        <message>
+            <source>这个品种没有品种级相机参数：切品种时不改相机</source>
+            <translation>This product has no product-level camera parameters: switching products does not change the cameras</translation>
+        </message>
+        <message>
+            <source>「%1」不是数字，已退回</source>
+            <translation>"%1" is not a number, reverted</translation>
+        </message>
+        <message>
+            <source>项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>走位点</source>
+            <translation>Move point</translation>
+        </message>
+        <message>
+            <source>像点 (u, v) px</source>
+            <translation>Image point (u, v) px</translation>
+        </message>
+        <message>
+            <source>选 BetterVision 的 VSConfig 目录导入：BV 工位、平台、PLC 形态、品种表、标定与模板记录一起进来，模板按 Model.bmp 重训。导入会整套替换现有对位配置与运行数据（旧数据留在备份里）；失败什么都不动。报告列出导入了什么、补了什么缺省、哪些功能 P1 不执行或不支持。</source>
+            <translation>Import a BetterVision VSConfig folder: BV stations, stages, PLC form, product table, calibration and template records come in together; templates are retrained from Model.bmp. Importing replaces the existing alignment configuration and runtime data as a whole (old data is kept in a backup); on failure nothing changes. The report lists what was imported, which defaults were filled, and which features P1 does not execute or support.</translation>
+        </message>
+        <message>
+            <source>…/BetterVision/Bin/x64/VSConfig</source>
+            <translation>…/BetterVision/Bin/x64/VSConfig</translation>
+        </message>
+        <message>
+            <source>选择…</source>
+            <translation>Choose…</translation>
+        </message>
+        <message>
+            <source>有 P1 不支持的功能时照样导入、只标记（迁移预演；引擎装配时仍会拒绝）</source>
+            <translation>Import anyway when P1-unsupported features are present, only marking them (migration rehearsal; the engine still refuses at assembly)</translation>
+        </message>
+        <message>
+            <source>选择 BetterVision 的 VSConfig 目录</source>
+            <translation>Select the BetterVision VSConfig folder</translation>
+        </message>
+        <message>
+            <source>导入 BetterVision 配置</source>
+            <translation>Import BetterVision configuration</translation>
+        </message>
+        <message>
+            <source>导入会整套替换现有的 %1 个对位工位的配置与运行数据（品种、标定；旧数据留在备份里）。继续？</source>
+            <translation>Importing replaces the configuration and runtime data (products, calibration) of the existing %1 alignment station(s) as a whole (old data is kept in a backup). Continue?</translation>
+        </message>
+        <message>
+            <source>导入成功：%1</source>
+            <translation>Import succeeded: %1</translation>
+        </message>
+        <message>
+            <source>替换了现有数据：%1</source>
+            <translation>Replaced existing data: %1</translation>
+        </message>
+        <message>
+            <source>新建：%1</source>
+            <translation>Created: %1</translation>
+        </message>
+        <message>
+            <source>旧数据备份在：%1</source>
+            <translation>Old data backed up in: %1</translation>
+        </message>
+        <message>
+            <source>导入失败（现有对位配置与数据都没动）：%1</source>
+            <translation>Import failed (existing alignment configuration and data unchanged): %1</translation>
+        </message>
+        <message>
+            <source>注意：%1</source>
+            <translation>Note: %1</translation>
+        </message>
+        <message>
+            <source>启动对位</source>
+            <translation>Start alignment</translation>
+        </message>
+        <message>
+            <source>停止对位</source>
+            <translation>Stop alignment</translation>
+        </message>
+        <message>
+            <source>启动失败：%1</source>
+            <translation>Start failed: %1</translation>
+        </message>
+        <message>
+            <source>停止失败：%1</source>
+            <translation>Stop failed: %1</translation>
+        </message>
+        <message>
+            <source>对位引擎运行中</source>
+            <translation>Alignment engine running</translation>
+        </message>
+        <message>
+            <source>对位引擎已停止</source>
+            <translation>Alignment engine stopped</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::BatchRunner</name>
         <message>
             <source>读图失败：%1</source>
@@ -8550,6 +10418,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>设备设置</source>
             <translation>Device Settings</translation>
+        </message>
+        <message>
+            <source>对位设置</source>
+            <translation>Alignment Settings</translation>
         </message>
     </context>
     <context>
@@ -14261,6 +16133,10 @@ Reason: </translation>
             <translation>Plugins: %1 loaded, %2 skipped</translation>
         </message>
         <message>
+            <source>改对位设置</source>
+            <translation>change alignment settings</translation>
+        </message>
+        <message>
             <source>切换配方</source>
             <translation>Switch Recipe</translation>
         </message>
@@ -14704,6 +16580,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>历史</source>
             <translation>History</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
         </message>
         <message>
             <source>数值</source>
@@ -17095,6 +18975,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>相机：实时画面、曝光 / 增益 / 图幅；工位：每个工位用哪台相机、怎么触发</source>
             <translation>Cameras: live view, exposure / gain / image size; stations: which camera each station uses and how it is triggered</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>BetterVision 对位：工位与平台、PLC 形态、品种补偿与精度、标定结果、导入 BV 配置、起停对位</source>
+            <translation>BetterVision alignment: stations and stages, PLC form, product offsets and precision, calibration results, import BV configuration, start/stop alignment</translation>
         </message>
         <message>
             <source>模板设置</source>

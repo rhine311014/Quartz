@@ -18,6 +18,16 @@ TEST_CASE("Capability: 设备设置（M9 C4）") {
     CHECK(allCapabilities().contains(Capability::EditDevice));
 }
 
+// 20261005 ZJH BetterVision 对位复刻 P1-6a：对位设置——工程师、管理员有，操作员没有；有中文名、进全量清单、追加在末尾（数值不挪既有能力）
+TEST_CASE("Capability: 对位设置（BV 对位 P1-6a）") {
+    CHECK_FALSE(roleHas(Role::Operator, Capability::EditAlign));                     // 20261005 ZJH 操作员不能改对位
+    CHECK(roleHas(Role::Engineer, Capability::EditAlign));                           // 20261005 ZJH 工程师能
+    CHECK(roleHas(Role::Admin, Capability::EditAlign));                              // 20261005 ZJH 管理员能
+    CHECK(capabilityName(Capability::EditAlign) == QStringLiteral("对位设置"));       // 20261005 ZJH 中文名（登录框提示用）
+    CHECK(allCapabilities().contains(Capability::EditAlign));                        // 20261005 ZJH 进全量清单
+    CHECK(static_cast<int>(Capability::EditAlign) == static_cast<int>(Capability::EditDevice) + 1);   // 20261005 ZJH 追加在末尾：已存的角色配置不错位
+}
+
 namespace {
 // 20260929 ZJH 规范审查 P0-1 用例的两个小工具：原样写 / 原样读一个文件（模拟断电截断、磁盘坏块、手工改坏）
 void writeRaw(const QString& strPath, const QByteArray& baBytes) {
