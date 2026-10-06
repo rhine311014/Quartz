@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 11:20 - P1-7 复核与 D-103 更正
+- **修改文件**: `src/tests/TestAlignEngineCore.cpp`、`TestBvRoughLocate.cpp`, `src/06检测工具/00公共/BvRoughModel.h`, `src/06检测工具/48粗定位/BvRoughLocateParams.cpp`、`BvRoughLocateTool.cpp`, `src/06检测工具/README.md`, `src/01视觉内核/对位/引擎/IPositionPort.h`、`AlignEngine.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`, `resources/i18n/tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
+- **修改类型**: 修改
+- **修改内容**: ① 请求「拍照族在拍照前用 hasProductTemplate 预查、没有模板就不拍直接回失败」核 BV 源码后**不改**：BV 的 Check*SearchToolValid 只看模板库整体加载结果，单个位置缺模板时照常切曝光、读轴、延时、取图，空工具搜索返回 FALSE、记 2032、开着重试照常重拍——Quartz 拍照族现行做法与之一致；新增用例「P1-7 D-103 核 BV 源码」钉住（1 + 2 次取图、拍照前不问端口、回失败、内部码 2011 / 2010）。FCLB 走位前拦截（R-037）依据同一误读，是与 BV 不同的 PLC 可见行为，代码未动、待用户裁定。② 只读复核 74ebee7：并发、LRU、同摘要共用模型、products 解析缓存、端口临时参数、导入去重无问题；`productCacheMax` 缺省 16 → 8（原估算只算一个节点，多位置 × 三类节点合计最坏 1.2–1.9 GB；先改用例跑红再改常量），提示文字与英文同步；P1-5b 旧方案迁移风险与 4 条只影响报警日志的小问题登记（D-105、R-038）。③ 引擎 / 端口 / 节点里依据误读的注释追加更正（原注释保留）；差异登记表 D-102 / D-103 / D-105 / R-036 / R-037 更正、新增 R-038；P1-收尾 B2 更正。全目标 Debug 构建 0 警告；全量 2184 例两遍全过（73547 / 73542 断言，4 例按设计跳过）；相关 5 个用例文件各连跑 3 遍全过
+- **关联功能**: BetterVision 复刻 P1-7 复核
+
 ### 10:47 - BV 对位按品种切模板
 - **修改文件**: `src/06检测工具/48粗定位/BvRoughLocateParams.h/.cpp`、`BvRoughLocateTool.h/.cpp`, `src/06检测工具/00公共/BvRoughModel.h`、`src/06检测工具/README.md`, `src/01视觉内核/对位/引擎/IPositionPort.h`、`AlignEngine.h/.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`、`AlignEngineAlign.cpp`, `src/01视觉内核/对位/配置/AlignProduct.h/.cpp`, `src/10应用/AssemblerPositionPort.h/.cpp`、`AlignImport.h/.cpp`、`README.md`, `src/tests/TestBvRoughLocate.cpp`、`TestAlignImport.cpp`、`TestAlignEngineCore.cpp`、`TestAlignEngineLoop.cpp`、`AlignEngineTestSupport.h`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
 - **修改类型**: 修改

@@ -1094,6 +1094,8 @@ TEST_CASE("P1-7 节点报未训练（该品种在这个位置没有可用模板�
     CHECK(st.eLastError == AlignErrCode::ObjectSearchToolInvalid);
     CHECK(st.vecLastErrorPositions == QVector<int>{0});
     // 20261006 ZJH FCLB：工位 S0 的标定节点 C 没有品种 2 的模板 → 走位之前就拦下（BV CheckCalibrateSearchToolValid 同在走位前）
+    // 20261006 ZJH 更正（核 BV 源码）：BV 的 CheckCalibrateSearchToolValid 只看标定模板库整体加载成没成，单个位置缺模板照样走位、搜索失败；
+    // Quartz 走位前拦下是与 BV 不同的 PLC 可见行为（差异登记表 D-103 / R-037，待用户裁定保留还是照 BV），这里钉住的是现行做法
     rig.port.setMissingTemplate(QStringLiteral("S0"), QStringLiteral("C"), 1);
     const int nCallsBefore = static_cast<int>(rig.port.calls().size());
     const int nQueriesBefore = rig.port.templateQueries();
@@ -1111,4 +1113,71 @@ TEST_CASE("P1-7 节点报未训练（该品种在这个位置没有可用模板�
         if (op.bWrite && op.nAddr == kB + 52 && op.vecWords.size() >= 1 && op.vecWords[0] == 3) bMmva = true;
     }
     CHECK_FALSE(bMmva);                                                  // 20261006 ZJH 没走位
+}
+
+// 20261006 ZJH 核 BV 源码后钉住拍照族的现行做法（差异登记表 D-103 更正）：BV 的 Check*SearchToolValid 只看「模板库整体加载成没成」
+// （vsBaseVisionAlign.cpp:30221-30237 把 Init*SearchToolRepository 的返回值赋给 m_bValid*SearchTool；单个位置的模板读不出来时
+// 线程里只是把那个工具留空，整体照样返回 TRUE：42597-42740），所以当前品种在某个位置没有模板时 BV **照常**切曝光、读轴、延时、取图，
+// 搜索时 ExecuteAln*Search 拿到空工具返回 FALSE（设 2011 / 2010 的那句被注释掉了：44238 / 44757），SearchMark 记 2032，开着重试还会重拍，
+// 最后回失败。Quartz 拍照族与之一致（不在拍照前问 hasProductTemplate），只是内部错误码点名得更细（2011 / 2010 + 品种，PLC 看不到）
+TEST_CASE("P1-7 D-103 核 BV 源码：没有模板的品种照 BV 照常读轴、延时、取图，开着重试照常重拍，回失败；拍照族不在拍照前问 hasProductTemplate") {
+    AlignEngineRig rig;                                                  // 20261006 ZJH 夹具：内存 PLC + 假位置端口，N=2、3 个品种
+    rig.ws.options.bSearchRetry = true;                                  // 20261006 ZJH 开重试（BV SearchTimes）
+    rig.ws.options.nSearchTimes = 2;                                     // 20261006 ZJH 失败后最多再拍 2 次 → 一共 3 次取图
+    // 20261006 ZJH 品种 2（下标 1）的目标 / 对象延时各 60 ms：用来确认「延时照常」（读轴与取图之间隔开至少这么久）
+    REQUIRE(rig.editProduct(1, [](AlignProduct& p) {
+        p.nTargetSearchDelayMs = 60;                                     // 20261006 ZJH 目标拍照延时
+        p.nObjectSearchDelayMs = 60;                                     // 20261006 ZJH 对象拍照延时 1
+    }));
+    // 20261006 ZJH 端口被问的话会答「没有」：若拍照族在拍照前问了，就会被拦下、取图 0 次——用例要的是照 BV 不问、照拍
+    rig.port.setMissingTemplate(QStringLiteral("S0"), QStringLiteral("T"), 1);
+    rig.port.setMissingTemplate(QStringLiteral("S0"), QStringLiteral("O"), 1);
+    // 20261006 ZJH 定位节点对品种 2 报未训练（−12：该品种在这个位置没有可用模板）；别的品种照常找到
+    rig.port.setComputeFn([](const PosRequest& req) {
+        PosResult r;                                                     // 20261006 ZJH 结果
+        r.nPosition = req.nPosition;                                     // 20261006 ZJH 回显位置
+        r.nCandidate = req.nCandStart;                                   // 20261006 ZJH 失败时 = 区间起点
+        // 20261006 ZJH 品种 2：未训练
+        if (req.nProduct == 1) {
+            r.bOk = false;                                               // 20261006 ZJH 定位失败
+            r.nToolErr = -12;                                            // 20261006 ZJH 区域工具训练未成功
+            r.strErr = QStringLiteral("Err:-12");                        // 20261006 ZJH BV 原样文本
+            return r;                                                    // 20261006 ZJH 交回
+        }
+        r.bOk = true;                                                    // 20261006 ZJH 别的品种：找到
+        r.dX = 100.0;                                                    // 20261006 ZJH 主点 x
+        r.dY = 200.0;                                                    // 20261006 ZJH 主点 y
+        r.dScore = 0.9;                                                  // 20261006 ZJH 分数
+        return r;                                                        // 20261006 ZJH 交回
+    });
+    std::atomic<qint64> nReadUs{0};                                      // 20261006 ZJH 最近一次读轴位（B+14）的时刻
+    // 20261006 ZJH 读钩子：记下读 B+14 的时刻（延时在读轴之后、取图之前，S-SNP-03）
+    rig.io.with([&](BvMemoryIo& m) {
+        m.setReadHook([&](BvMemoryIo&, int nAddr, int) {
+            if (nAddr == kB + 14) nReadUs.store(quartz::foundation::nowUs());   // 20261006 ZJH 读轴位
+        });
+        return 0;                                                        // 20261006 ZJH with 要个返回值
+    });
+    startRig(rig);                                                       // 20261006 ZJH 起引擎
+    REQUIRE(rig.runCommand(5, {2}).nR == 0);                             // 20261006 ZJH FSPC 切到品种 2
+    // 20261006 ZJH 目标、对象各走一遍：FTGT（指令 20）报 2011，FOBJ（指令 25）报 2010
+    struct Leg { int nCmd; AlignErrCode eCode; };                        // 20261006 ZJH 一条指令与它该记的码
+    for (const Leg& leg : {Leg{20, AlignErrCode::TargetSearchToolInvalid}, Leg{25, AlignErrCode::ObjectSearchToolInvalid}}) {
+        INFO("指令 " << leg.nCmd);                                        // 20261006 ZJH 失败时认得出是哪一条
+        rig.port.clearRecords();                                         // 20261006 ZJH 清掉上一条的取图记录
+        const int nQueriesBefore = rig.port.templateQueries();           // 20261006 ZJH 之前被问过几次
+        const PlcReply r = rig.runCommand(leg.nCmd, {1});                // 20261006 ZJH 拍位置 1
+        REQUIRE(r.bDone);                                                // 20261006 ZJH 回复了
+        CHECK(r.nR != 0);                                                // 20261006 ZJH 回失败（与 BV 相同）
+        const QVector<FakePositionPort::Call> vecCalls = rig.port.calls();   // 20261006 ZJH 这一条的取图记录
+        CHECK(vecCalls.size() == 3);                                     // 20261006 ZJH 照常取图 1 次 + 重试 2 次（BV 同样重拍）
+        // 20261006 ZJH 有取图记录才核延时：第一次取图离读轴至少 55 ms（延时 60 ms，留 5 ms 计时余量）
+        if (!vecCalls.isEmpty()) {
+            CHECK(vecCalls.front().nTsUs - nReadUs.load() >= 55000);
+        }
+        CHECK(rig.port.templateQueries() == nQueriesBefore);             // 20261006 ZJH 拍照族不在拍照前问端口（BV 不在这里拦）
+        const AlignEngineStatus st = rig.status();                       // 20261006 ZJH 引擎状态
+        CHECK(st.eLastError == leg.eCode);                               // 20261006 ZJH 内部码点名该侧模板无效（BV 记 2032，PLC 看不到）
+        CHECK(st.vecLastErrorPositions == QVector<int>{0});              // 20261006 ZJH 点名位置 1（下标 0）
+    }
 }

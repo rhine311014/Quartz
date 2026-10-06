@@ -333,8 +333,8 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
         v.push_back(pt);
         v.push_back(integer("productCacheMax", "已训练品种上限", T::Expert, "品种", bv::kBvProductCacheDefault, 1, bv::kBvProductCacheMax,
                             "最多同时留几个品种的已训练模型（最近最少用的先淘汰，淘汰的品种再用到时在那一帧里重训一次）。"
-                            "缺省 16：常来回切的品种都留着、切换不重训。一个模型约几 MB（随训练框与训练角范围变，BV 样例尺寸实测 3–5 MB），"
-                            "品种多、候补多时调小"));
+                            "缺省 8：常来回切的几个品种都留着、切换不重训。一个模型约几 MB（随训练框与训练角范围变，BV 样例尺寸实测 3–5 MB），"
+                            "每个定位节点各留一份，位置、品种、候补越多总量成倍涨——按现场常切的品种数调"));   // 20261006 ZJH P1-7 复核：缺省 16 → 8（差异登记表 R-036）
         // ---- 20261005 ZJH 模板级（模板 0 铺在顶层）----
         v += templateSpecs();
         return v;                                                          // 20261005 ZJH 交回

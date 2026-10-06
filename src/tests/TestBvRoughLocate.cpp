@@ -1514,9 +1514,10 @@ TEST_CASE("S-TL-09 参数：缺省参数 = BV 新建缺省模板；load(save()) 
     CHECK(o.value("candMask").toInt() == 31);
     CHECK(o.value("gamma").toDouble() == 1.0);
     // 20261006 ZJH P1-7 按品种切模板的三个键的缺省：用顶层（−1）、品种模板为空、缓存上限 16 个品种
+    // 20261006 ZJH 评审（P1-7 复核）：缓存上限缺省改 8——原估算只算了一个节点，多位置 × 目标 / 对象 / 标定三个节点合计要翻 N×3 倍（差异登记表 R-036）
     CHECK(o.value("product").toInt() == -1);
     CHECK(o.value("products").toString().isEmpty());
-    CHECK(o.value("productCacheMax").toInt() == 16);
+    CHECK(o.value("productCacheMax").toInt() == 8);
     // 20261005 ZJH 逐键改成非缺省值，存档里都在、读回恒等
     ParamSet ps;                                                                         // 20261005 ZJH 非缺省参数
     for (const ParamSpec& s : pTool->paramSpecs()) {

@@ -708,6 +708,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     if (ctx.stopRequested()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
     if (ctx.deadlinePassed()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "节拍预算已用完"), abi::ToolStatus::Timeout);
     // 20261006 ZJH P1-7 请求的品种在「品种模板」里没有：该品种在这个位置没有模板（BV 同样报模板无效）——按未训练报（区域方式 −12）
+    // 20261006 ZJH 更正（核 BV 源码，差异登记表 D-103）：BV 此时工具是空的、搜索直接返回失败，不报模板无效；这里给 −12 是为了让引擎认出「没有模板」
     if (bByProduct && pSet == nullptr)
         return fail(bv::untrainedErrorOf(bv::BvRoughMode::Region),
                     QCoreApplication::translate("BvRoughLocateTool", "品种 %1 没有模板（「品种模板」里没有下标 %2）").arg(nProductReq + 1).arg(nProductReq),

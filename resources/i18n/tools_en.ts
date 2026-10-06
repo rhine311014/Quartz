@@ -3288,8 +3288,8 @@
             <translation>Min contrast</translation>
         </message>
         <message>
-            <source>最多同时留几个品种的已训练模型（最近最少用的先淘汰，淘汰的品种再用到时在那一帧里重训一次）。缺省 16：常来回切的品种都留着、切换不重训。一个模型约几 MB（随训练框与训练角范围变，BV 样例尺寸实测 3–5 MB），品种多、候补多时调小</source>
-            <translation>How many products' trained models are kept at once (least recently used first out; an evicted product is retrained once in the frame where it is used again). Default 16: products switched back and forth all stay cached, so switching does not retrain. One model takes a few MB (varies with training box and training angle range; 3–5 MB measured at BV sample size); lower it when there are many products or candidates</translation>
+            <source>最多同时留几个品种的已训练模型（最近最少用的先淘汰，淘汰的品种再用到时在那一帧里重训一次）。缺省 8：常来回切的几个品种都留着、切换不重训。一个模型约几 MB（随训练框与训练角范围变，BV 样例尺寸实测 3–5 MB），每个定位节点各留一份，位置、品种、候补越多总量成倍涨——按现场常切的品种数调</source>
+            <translation>How many products' trained models are kept at once (least recently used first out; an evicted product is retrained once in the frame where it is used again). Default 8: the few products switched back and forth all stay cached, so switching does not retrain. One model takes a few MB (varies with training box and training angle range; 3–5 MB measured at BV sample size), and every locate node keeps its own cache, so the total multiplies with positions, products and candidates — set it to the number of products the line actually switches between</translation>
         </message>
         <message>
             <source>最多找几个（缺省 1）。找多个时：行 / 列 / 分数这些单值字段只是排第 1 的那个（按「结果顺序」排），全部的在「（全部）」字段里；下游跟着本节点位置量的节点也只量第 1 个——要每个都量，打开专家参数里的「逐个检测」。料盘应有 N 个时，「个数下限」也填 N</source>

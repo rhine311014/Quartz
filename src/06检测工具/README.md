@@ -1376,4 +1376,4 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
   `candidates` 数组；`bv::templateSetToJson` / `bv::productsToParamText` 生成）给各品种的模板集；`product`（Expert，缺省 −1）选用——≥0 且 `products` 非空时
   用该品种的那一套（没有 → 未训练 −12、ConfigError），−1 或 `products` 为空用顶层；输出 `product` = 这一拍用的模板集。品种模板**懒训练**：某个模板第一次在某一帧里
   要用时才训（计入单帧上限），按训练输入摘要缓存（摘要与已训好的模型相同就共用、不另训；改参数只让变了的失效；点「训练」全部作废）；缓存最多
-  `productCacheMax`（Expert，缺省 16，1..64）个品种，最近最少用的先淘汰。`products` 文本没变时 `fromSet` 沿用上一份的解析结果（对位每拍临时参数一拍两次 applyParams）。
+  `productCacheMax`（Expert，缺省 8——P1-7 复核由 16 调小，多位置 × 三类节点的总量见 R-036；1..64）个品种，最近最少用的先淘汰。`products` 文本没变时 `fromSet` 沿用上一份的解析结果（对位每拍临时参数一拍两次 applyParams）。

@@ -676,6 +676,8 @@ bool AlignEngine::noteUntrained(const QVector<PosResult>& vecResults, AlignErrCo
         return false;
     }
     // 20261006 ZJH BV 对没有（或训不成）模板的品种在拍照 / 标定前就报定位工具无效；Quartz 由节点在这一拍报出，码照 BV
+    // 20261006 ZJH 更正（核 BV 源码，D-103）：上一句不成立——BV 的 Check*SearchToolValid 只看模板库整体加载结果，单个位置缺模板时照常拍照、
+    // 搜索时空工具返回 FALSE、SearchMark 记 2032。Quartz 的拍照流程与 BV 相同（PLC 看不到差别），这里只是把内部码点名得更细（2011 / 2010 / 2015 + 品种）
     setError(eCode, vecPos,
              QCoreApplication::translate("AlignEngine", "品种 %1 在这个位置没有可用的定位模板（定位节点报 Err:%2：品种模板里没有这个品种，或它的模板训练没成功）")
                  .arg(m_nProduct + 1).arg(nErr));

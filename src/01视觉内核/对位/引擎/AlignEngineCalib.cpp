@@ -131,6 +131,8 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
     }
     // 20261006 ZJH P1-7 当前品种（= 标定号同号）在这个位置有没有标定模板：走位之前经位置端口问一次（BV CheckCalibrateSearchToolValid
     // 在走位前，没有模板就不动平台）。撤销 P1-5b 按导入登记拒标定（D-084）；端口说不知道时照常走，拍照时节点报未训练再按 2015 记（D-102）
+    // 20261006 ZJH 更正（核 BV 源码，差异登记表 D-103 / R-037）：BV 的 CheckCalibrateSearchToolValid 只看标定模板库整体加载成没成，
+    // 单个位置缺标定模板时 BV 照样发 MMVA 走第 1 点、拍完搜索失败才回失败。这里走位前拦下是与 BV 不同的 PLC 可见行为，保留还是照 BV 去掉待用户裁定
     {
         QString strWhy;   // 20261006 ZJH 没有模板的原因（端口给，已翻译）
         // 20261006 ZJH 确定没有：不走位、回失败

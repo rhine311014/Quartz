@@ -171,6 +171,8 @@ bool AlignEngine::precheckSnap(const SnapSpec& spec) {
         }
         // 20261006 ZJH P1-7 撤销 P1-5b 的「模板没装进位置工位」拒拍（D-084 已撤销）：位置工位装了全部品种的模板，
         // 当前品种在这个位置没有模板时由定位节点报未训练，searchOnce 按该侧模板无效记码（D-102）
+        // 20261006 ZJH 核 BV 源码（D-103）：这里**不**问端口 hasProductTemplate、不拦——BV 的 Check*SearchToolValid 只看模板库整体加载成没成，
+        // 单个位置缺模板时 BV 照常切曝光、读轴、延时、取图、重试后才回失败；拍照前就拦反而让 PLC 看到与 BV 不同的时序（用例「P1-7 D-103 核 BV 源码」钉住）
     }
     return true;   // 20261005 ZJH 通过
 }
@@ -369,6 +371,8 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
     }
     // 20261005 ZJH SearchMark 有失败位置时报 2032 并附位置（B:39834-39855）。
     // 20261006 ZJH P1-7 其中有定位节点报未训练的（这个品种在该位置没有可用模板）：照 BV 报该侧模板无效（目标 2011 / 对象 2010），优先于 2032
+    // 20261006 ZJH 更正（核 BV 源码，D-103）：BV 此时记的是 2032（空工具搜索返回 FALSE，设 2011 / 2010 的那句被注释掉了）；
+    // 这里点名更细只进报警日志，PLC 收到的同样是失败
     if (!vecFailed.isEmpty()) {
         const AlignErrCode eToolCode = (spec.eSide == MarkSide::Target) ? AlignErrCode::TargetSearchToolInvalid : AlignErrCode::ObjectSearchToolInvalid;   // 20261006 ZJH 该侧的码
         if (!noteUntrained(vecRes, eToolCode)) {

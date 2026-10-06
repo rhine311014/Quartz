@@ -135,6 +135,8 @@ public:
     // 20261006 ZJH P1-7 定位节点有没有品种 nProduct 的模板（只看配置：不拍、不训练）。返回假 = 确定没有（*pErr 说明）；
     // 节点不分品种、读不到配置、门关着一律返回真（不知道就不拦，真拍照时节点会报未训练）。
     // 引擎在 FCLB 走位之前问一次（BV CheckCalibrateSearchToolValid 在走位前：没有标定模板就不动平台）。bStop 同 isReady（评审 F1）
+    // 20261006 ZJH 更正（核 BV 源码，D-103）：BV 的 Check*SearchToolValid 只看模板库整体加载结果，单个位置缺模板照样拍照 / 走位、到搜索才失败；
+    // 所以拍照族不问这个接口（与 BV 一样照常拍、由节点报未训练），只有 FCLB 走位前问（与 BV 不同，待用户裁定）
     virtual bool hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>& bStop,
                                     QString* pErr) = 0;
 };

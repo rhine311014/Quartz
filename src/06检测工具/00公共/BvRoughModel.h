@@ -65,7 +65,10 @@ inline constexpr int    kBvProductTop      = -1;
 inline constexpr int    kBvMaxProductIndex = 9998;
 // 20261006 ZJH 已训练品种的缓存上限（参数 productCacheMax）的缺省与界：缺省 16 = BV 样例最多品种数 10 之上留余量，
 // 现场来回切的品种全在缓存里、切换不重训；上界 64 防止配错把几百个品种的模型都留在内存里（依据见差异登记表 D-102）
-inline constexpr int    kBvProductCacheDefault = 16;
+// 20261006 ZJH P1-7 复核：缺省改 8。上面的估算只算了一个节点——一个位置工位最多三个本节点（目标 / 对象 / 标定），N 个位置合计 3N 份缓存，
+// 4 位置、每品种模板 0 + 一个候补、每个模型 3–5 MB 时，上限 16 最坏约 1.5 GB，8 约减半；淘汰的品种再用到时重训一次（BV 样例尺寸 ≤10 ms，
+// 计入单帧上限），代价小。现场常切的品种超过 8 个时在画布上调大（差异登记表 R-036）
+inline constexpr int    kBvProductCacheDefault = 8;
 inline constexpr int    kBvProductCacheMax     = 64;
 
 // 20261005 ZJH 错误号（BaseRoughSearchTool.cpp:3464-3547），数值原样复刻
