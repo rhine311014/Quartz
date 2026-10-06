@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-06 07:55
+> 保存时间: 2026-10-06 12:00
+> 触发原因（最新）: 用户 10-06「推送、开 PR 并合并」（按品种切模板做完后）→ bv-replica（P1 全部 + P1-7）随 PR #19 合进 main，本交接随 PR 一起合入。
 > 触发原因（最新）: 里程碑——BetterVision 全量精读完成并入库（e88889b）；用户 10-05 05:5x 确认 P1 方案（C++ 对位引擎 + 位置工位做定位，分 6 段连续做）、缺陷按八条原则、PLC 基恩士 + 三菱双字、文档入库。P1 计划 `docs/superpowers/plans/2026-10-05-bv-align-p1.md`；P1-1 数学库工作流在跑。
 > 触发原因（最新）: 里程碑——PR #18 已合进 main（52cff60）；BetterVision 复刻：用户 10-05 定四条（全量精读后复刻 / 视觉下发目标轴位 / P1 XYD / PLC 协议兼容 BetterVision），全量精读工作流在跑，工作树已切到新分支 `bv-replica`（从 origin/main 52cff60）。
 > 触发原因（最新）: 用户 10-04 23:01「要变浅，改完后推送、开 PR 并合并」→ 浅色主题图像区变浅做完，与上一提交（相机页即时生效 / 浅色画布 / 工位页自动应用）一起随 PR 合进 main，本交接随 PR 一起合入。
@@ -65,7 +66,8 @@
 - [x] **全量精读完成**（e88889b）：10 章规格 + 77 份笔记在 `docs/reference/bettervision/`，有逻辑函数覆盖 8218/8218；notes/_tmp 的 BV 源码副本 .gitignore 不入库。
 - [x] 用户 10-05 05:5x 四条（memory: bettervision-replica-decisions 第 5–8 条）：P1 按「C++ 对位引擎 + 位置工位做定位」分 P1-1…P1-6 连续做完；缺陷按 10 章 §4.1 八条原则；PLC 基恩士 65/62 + 三菱 34/36/64 双字分体 + 合帧；文档入库。
 - [ ] **P1 进行中**（计划 `docs/superpowers/plans/2026-10-05-bv-align-p1.md`，落点依据是 5 份 Quartz 集成调研，在 scratchpad qz_survey_*.md）：P1-1 数学库 ✅ `496e473`（67 例）→ P1-2 协议 ✅ `b6a5306`（golden G1–G6 逐字节、全量 1953）→ P1-3 配置导入 ✅ `0b1c483`（真实 BV 样例整套导入通过、全量 2005）→ P1-4 引擎 ✅ `b300abd`（L3 闭环满载 10 轮 0 偶发、全量 2109）→ P1-5a BV 粗定位节点 ✅（隔离工作树分支 bv-p1-5a `1edd589`，合并 `08779c6`）→ P1-6a 对位界面（不依赖引擎）✅（分支 bv-p1-6a `da35889`，合并 `12014ca`）→ 夹具换行修复 `c0e21ef`（合并后全量 2150）→ P1-5b 位置接入 ✅ `0f25672` → P1-6b 界面接线 ✅ `37145d8` → 评审 3 Major + 12 Minor 全修 ✅ `242a51f`（全量 2173 两遍）→ 实机截图核对（导入本机 BV 样例、对位窗口五页）✅ → **P1 收尾文档** `docs/reference/bettervision/P1-收尾.md`（交付表、潜在 Bug 清单 B1–B13、Error & Rescue Map、401 个新用例、上现场缺的材料）。
-- [ ] **待用户**：① 推送 / 开 PR / 合并 bv-replica（未推送；改动大：04通信、StationRunner、SolutionAssembler、main.cpp、新插件）；② B5 运行数据根要不要按配方分开；③ B11 停对位后再起产线对位跟着起（D-091）是否合意；④ QU-15 界面改补偿值不切补偿号（D-076）；⑤ R-027 按品种切模板放 P2 是否可接受；⑥ R-001 H 拟合验收线 5e-4 mm。
+- [x] 用户 10-06 四条：推送 / 开 PR / 合并（先做按品种切模板）；运行数据保持全局；对位随产线起停；按品种切模板现在做 → P1-7 `74ebee7` + 评审 `00ee18b`（核 BV 源码：拍照族本来就照 BV 照常拍，缓存上限缺省 8）+ FCLB 照 BV 先走位后失败 `f4985c8`（全量 2185 两遍）→ 推送并开 PR #19（https://github.com/rhine311014/Quartz/pull/19）合并。
+- [ ] 仍待用户：QU-15 界面改补偿值不切补偿号（现按不切）、R-001 H 拟合验收线 5e-4 mm；品种模板目前只能经 BV 导入写入，没有界面编辑某个品种的模板（P2 候选）
 - [ ] 合并后：用户 pull，主仓库重编 Debug（备份 recipes / config / data / logs + 核 default.json 哈希；新插件 quartz_tool_bvroughlocate 要随全目标构建产出） → P1-4 引擎 → P1-5 BV101 节点 → P1-6 界面。每段：实现 → 三视角评审 → 修 → 全目标构建 + 全量测试闸门 → 本地提交（显式路径）。推送 / PR 等全部做完再问用户。
 - [ ] ~~全量精读工作流在跑~~（已完成，见上）（run wf_da63000c-db8）：76 个分片（manifest 在 scratchpad bv_manifest2.json：全部 .cpp/.h + CBBInclude + Include sv* 头 + Bin/x64 运行配置样例与日志；7 个未编译的 .cpp 标 dead），每片笔记写 `docs/reference/bettervision/notes/<id>.md`；覆盖率机检 → 缺口补读 → 8 章规格（02–09）→ 01 总览 + 10 复刻规格与缺陷清单 + README，都在 `docs/reference/bettervision/`。
 - [ ] 精读完成后：给用户看规格摘要 + 基于规格的落地方案（之前的 A/B/C 要按规格重评），**方案确认前不写代码**；docs 是否提交进仓库也要问。
