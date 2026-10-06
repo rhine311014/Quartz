@@ -571,10 +571,7 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
                         QStringLiteral("CommDelay"),
                         QCoreApplication::translate("BvImport", "生效的发送延时 %1 ms：P1 未实现发送前延时（R-008）").arg(nEffDelay), &lstUnsupported);
     }
-    if (cr.comm.eRegMode == BvRegMode::SingleWord) {   // 20261005 ZJH 单字：P1b，导入可以、标记
-        flagMarked(ctx, in.where(QStringLiteral("CommParamInfo0/RegiterType")), QStringLiteral("RegiterType"),
-                   QCoreApplication::translate("BvImport", "单字寄存器模式（RegiterType=0）属 P1b：照导，单字地址表随 P1b 生效"));
-    }
+    // 20261006 ZJH P2-2c：单字寄存器模式（RegiterType=0）已执行（05 §3.2 地址表、16 位码与结果、32 位数据区），照导为单字、正常装配，不再记「P1 不执行」
     if (cr.comm.bEnableRwObj) {   // 20261005 ZJH 跨工位对象区（FVAL 折弯链路，P5）
         flagMarked(ctx, in.where(QStringLiteral("CommParamInfo0/EnableRWObj")), QStringLiteral("EnableRWObj"),
                    QCoreApplication::translate("BvImport", "跨工位对象区（RWObj，%1 DM%2）已启用：原样保留，P1 不执行（P5 FVAL）")

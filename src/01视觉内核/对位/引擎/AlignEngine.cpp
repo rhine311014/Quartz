@@ -625,7 +625,8 @@ void AlignEngine::replyCodeOnly(BvCmd eCmd) {
         return;
     }
     const BvIoReport rep = m_pLink->replyCodeOnly(eCmd);   // 20261005 ZJH B+52 [码] → 触发（没有 R）
-    noteReply(rep, 0);                                      // 20261005 ZJH 记（R 无意义，记 0）
+    // 20261006 ZJH P2-2c D-144：线上没有 R，状态里按本模式的成功码记（双字 0、单字 1）——原来恒记 0，单字下界面把 FRST / FCHK 显示成失败
+    noteReply(rep, m_pLink->resultCode(BvResultKind::Ok));
 }
 
 void AlignEngine::replyDesignSilence(BvCmd eCmd, const QString& strWhy) {

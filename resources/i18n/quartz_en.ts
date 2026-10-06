@@ -2264,10 +2264,6 @@
             <translation>Effective send delay %1 ms: send delay is not implemented in P1 (R-008)</translation>
         </message>
         <message>
-            <source>单字寄存器模式（RegiterType=0）属 P1b：照导，单字地址表随 P1b 生效</source>
-            <translation>Single-word register mode (RegiterType=0) belongs to P1b: imported as is, the single-word map takes effect with P1b</translation>
-        </message>
-        <message>
             <source>跨工位对象区（RWObj，%1 DM%2）已启用：原样保留，P1 不执行（P5 FVAL）</source>
             <translation>Cross-workstation object area (RWObj, %1 DM%2) enabled: kept as is, not executed in P1 (P5 FVAL)</translation>
         </message>
@@ -9281,8 +9277,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>double word</translation>
         </message>
         <message>
-            <source>单字（P1 末段）</source>
-            <translation>Single word (end of P1)</translation>
+            <source>单字</source>
+            <translation>single word</translation>
         </message>
         <message>
             <source>RegiterType（原拼写）</source>

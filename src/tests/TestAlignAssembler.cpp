@@ -442,6 +442,65 @@ TEST_CASE("S-CMD-01 S-RT-03 P1-4D 端到端：FTGT → FOBJ → FACO 经真装�
     w.assembler.stopAll();
 }
 
+TEST_CASE("P2-2c S-REG-12 端到端（单字 RegiterType=0）：FTGT → FOBJ → FACO 经真装配器、位置工位、PcLinkBv 通道走通——读块 `.H 0006`、清触发 `.H 0001`、"
+          "回复码 6 / 7 / 13、R = 1，MOVE_POS 在 B+26 且与双字直连逐值相同") {
+    E2E w;
+    const RefRun ref = referenceRun(w.sim, w.arrTarget, w.arrObject);   // 20261006 ZJH 双字直连的参考值（数据区两种模式同为 32 位）
+    REQUIRE(ref.nFacoR == 0);
+    REQUIRE(ref.vecMove.size() == 3);
+    w.makeSolution(false, 0, false);
+    AlignConfig cfg = alignConfigOf(false);                              // 20261006 ZJH 同一份结构配置，改成单字
+    cfg.vecWorkstations[0].comm.eRegMode = BvRegMode::SingleWord;
+    w.solution.align = cfg.toJson();
+    w.seedStore();
+    w.assembleAndStart();
+    REQUIRE(w.alignAsm.isActive());
+    // 20261006 ZJH PLC 一侧按单字表：清 B+20..B+24 → 写 [1, 码, P1..P4]；等 B+20 = 1，读 B+21 码、B+22 R、B+26 三个 32 位
+    const auto fnCommand = [&](int nCode, std::array<int, 4> anP) {
+        w.plc.poke(kB + 20, {0, 0, 0, 0, 0});                                                  // 20261006 ZJH 清视觉触发与结果
+        w.plc.poke(kB, {1, static_cast<quint16>(nCode), static_cast<quint16>(anP[0]), static_cast<quint16>(anP[1]),
+                        static_cast<quint16>(anP[2]), static_cast<quint16>(anP[3])});         // 20261006 ZJH 指令块 6 个字
+        PlcSeen s;                                                                             // 20261006 ZJH 看到的回复
+        s.bReplied = waitFor([&] { return w.plc.peek(kB + 20, 1).value(0) == 1; }, 8000);      // 20261006 ZJH 等视觉触发
+        const QVector<quint16> res = w.plc.peek(kB + 21, 2);                                   // 20261006 ZJH 码、R（各 1 个字）
+        s.nCode = static_cast<std::int16_t>(res.value(0));
+        s.nR = static_cast<std::int16_t>(res.value(1));
+        s.vecMove = peekDwords(w.plc, kB + 26, 3);                                            // 20261006 ZJH MOVE_POS（32 位）
+        return s;
+    };
+    const PlcSeen tgt = fnCommand(6, {5, 0, 0, 0});                      // 20261006 ZJH FTGT 单字码 6
+    REQUIRE(tgt.bReplied);
+    INFO("err: ", w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastError.toStdString());
+    CHECK(tgt.nCode == 6);
+    CHECK(tgt.nR == 1);
+    const PlcSeen obj = fnCommand(7, {5, 0, 0, 0});                      // 20261006 ZJH FOBJ 单字码 7
+    REQUIRE(obj.bReplied);
+    CHECK(obj.nCode == 7);
+    CHECK(obj.nR == 1);
+    const PlcSeen faco = fnCommand(13, {1, 0, 0, 0});                    // 20261006 ZJH FACO 单字码 13
+    REQUIRE(faco.bReplied);
+    CHECK(faco.nCode == 13);
+    CHECK(faco.nR == 1);
+    CHECK(faco.vecMove == ref.vecMove);                                  // 20261006 ZJH 与双字直连逐值相同
+    // 20261006 ZJH 线上帧：读块 6 个字、清触发 1 个字、读轴 B+6、偏差 B+26 六个字、结果 B+21 两个字、触发 B+20 一个字
+    const QList<QByteArray> vecReq = w.plc.requestLog();
+    const auto fnHas = [&](const char* szFrame) { return vecReq.contains(QByteArray(szFrame)); };
+    CHECK(fnHas("RDS DM00100.H 0006\r"));
+    CHECK(fnHas("WRS DM00100.H 0001 0000\r"));
+    CHECK(fnHas("RDS DM00106.H 0006\r"));
+    CHECK(fnHas("WRS DM00121.H 0002 000D 0001\r"));
+    CHECK(fnHas("WRS DM00120.H 0001 0001\r"));
+    bool bMove = false;   // 20261006 ZJH 有没有 B+26 六个字的偏差帧
+    for (const QByteArray& r : vecReq) {
+        if (r.startsWith("WRS DM00126.H 0006 ")) bMove = true;
+        CHECK_FALSE(r.startsWith("WRS DM00150"));                       // 20261006 ZJH 双字地址一帧都不写
+        CHECK_FALSE(r.startsWith("RDS DM00100.H 0014"));
+    }
+    CHECK(bMove);
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
 TEST_CASE("S-RT-09 S-RT-03 P1-4D 位置端口：两个位置工位共用一台相机，戳一次、两站拿同一帧；坐标、图像尺寸、帧时刻都对") {
     E2E w;
     w.makeSolution(true, 0, false);

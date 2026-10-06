@@ -22,7 +22,7 @@
 //     引擎装配 / 切品种时据此拒绝（S-CAL-13、S-CFG-09、10 章 §1.3）；
 //     20261006 ZJH P2-2a 起放开：多标定扩展、3v3 / 4v4 / 5v5、多目标、居中基准、八字、目标固定补偿、分区域补偿、2v2 的对角补偿；
 //     自选点 / 产品尺寸 / 对角模式 / 八字 / 分区域 / 扩展通信协议类型读成有类型字段，SearchData 的扩展槽与多目标槽也读进来；
-//   · P1b（单字）与 P2+ 才用的字段原样导入保留（各层 extra），开着的记「P1 不执行」；
+//   · P2+ 才用的字段原样导入保留（各层 extra），开着的记「P1 不执行」（20261006 ZJH 单字模式 RegiterType=0 自 P2-2c 起执行，照导为单字、不再标记）；
 //   · 协议号映射：65→tcpClient+pcLinkBv、62→serial+pcLinkBv+openLinkOnE1、34/64→tcpClient+mc3e(D)、36→udp+mc3e(D)，其余不支持；
 //     通道一律 keepLinkOnTimeout=true、reconnectIntervalMs=1500、requestTimeoutMs=800（P1-2 的 BV 口径，D-018）。
 //   · 通道形态缺省与 BV 一致（PLC 看得到的行为缺省兼容，10 章 §4.1 第 4 条）：BV 每个工位各开一条连接、各自收发，

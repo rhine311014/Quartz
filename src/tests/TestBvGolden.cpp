@@ -463,6 +463,130 @@ TEST_CASE("G6 反例：MMVA 的 ±50000 必须是 6 个字的双字帧，绝不�
 }
 
 // ============================================================================
+// 20261006 ZJH P2-2c 单字模式 golden（【推算】：05 §12 只有 G4 / G5 两个单字样本，下面按 05 §3.2 / §3.4 / §6.5 / §7.4 与 XYD.cpp 的单字分支推算，
+// 帧形与字序待 QF-05 单字现场抓包确认；单字 MMVA 一律 32 位，不得出现 G6 式 16 位三值）
+// ============================================================================
+
+TEST_CASE("G4b 单字分体 · 基恩士 65 · FCLB 两点 MMVA【推算】：读块 6 个字、清触发 1 个字、读轴 B+6、MMVA B+26 六个字 → B+21 [10] → B+20 [1]、"
+          "到位 [1,10,1]、结果 B+21 [5,1] + 触发；没有任何 16 位三值的轴位帧") {
+    const QByteArray ok = QByteArrayLiteral("OK\r\n");   // 20261006 ZJH 写应答
+    const QByteArray arrive = QByteArrayLiteral("0001 000A 0001 0001 0000 0000\r\n");   // 20261006 ZJH PLC 到位：[1, 10, 1]（P2 = 1 是上一条残留）
+    const QList<FakePlc::ReplayStep> steps = {
+        {QByteArrayLiteral("RDS DM00100.H 0006\r"), QByteArrayLiteral("0001 0005 0001 0001 0000 0000\r\n")},   // 20261006 ZJH FCLB 单字码 5，P1=1、P2=1
+        {QByteArrayLiteral("WRS DM00100.H 0001 0000\r"), ok},                                                    // 20261006 ZJH 清 PLC 触发：1 个字
+        {QByteArrayLiteral("RDS DM00106.H 0006\r"), QByteArrayLiteral("0000 0000 0000 0000 0000 0000\r\n")},   // 20261006 ZJH 寄存器版 MNPS：B+6 起 3 个 32 位
+        {QByteArrayLiteral("WRS DM00126.H 0006 0000 0000 0000 0000 0000 0000\r"), ok},                          // 20261006 ZJH MMVA 第 0 点：B+26 三个 32 位
+        {QByteArrayLiteral("WRS DM00121.H 0001 000A\r"), ok},                                                    // 20261006 ZJH B+21 = 10（MMVA 单字码）
+        {QByteArrayLiteral("WRS DM00120.H 0001 0001\r"), ok},                                                    // 20261006 ZJH B+20 = 1
+        {QByteArrayLiteral("RDS DM00100.H 0006\r"), arrive},                                                     // 20261006 ZJH 到位
+        {QByteArrayLiteral("WRS DM00100.H 0001 0000\r"), ok},                                                    // 20261006 ZJH 清触发
+        {QByteArrayLiteral("WRS DM00126.H 0006 1388 0000 EC78 FFFF 0000 0000\r"), ok},                          // 20261006 ZJH MMVA 第 1 点 (5, −5, 0)
+        {QByteArrayLiteral("WRS DM00121.H 0001 000A\r"), ok},
+        {QByteArrayLiteral("WRS DM00120.H 0001 0001\r"), ok},
+        {QByteArrayLiteral("RDS DM00100.H 0006\r"), arrive},
+        {QByteArrayLiteral("WRS DM00100.H 0001 0000\r"), ok},
+        {QByteArrayLiteral("WRS DM00121.H 0002 0005 0001\r"), ok},                                               // 20261006 ZJH 结果块 [5, 1]（单字成功码 1）
+        {QByteArrayLiteral("WRS DM00120.H 0001 0001\r"), ok},                                                    // 20261006 ZJH 视觉触发
+    };
+    FakePlc plc(FakePlc::Dialect::PcLink);
+    QString strErr;
+    REQUIRE(plc.listen(&strErr));
+    plc.setReplay(steps);
+    auto pCh = makeChannel(plc, true);
+    REQUIRE_MESSAGE(pCh->start(&strErr), strErr.toStdString());
+    ChannelWordIo io(pCh.get());
+    BvLink link(&io, goldenOpts(100, BvRegMode::SingleWord, false, BvUnitExp{3, 3, 3, 0}));
+    BvCommand cmd;
+    REQUIRE(link.pollCommand(&cmd) == BvPollStatus::Command);
+    CHECK(cmd.eCmd == BvCmd::FCLB);
+    CHECK(cmd.nParamCount == 4);
+    Axis3 base;
+    REQUIRE(link.readCurrentAxis(&base));
+    runMmva(link, Axis3{0, 0, 0}, nullptr);
+    runMmva(link, Axis3{5, -5, 0}, nullptr);
+    REQUIRE(link.replyResult(BvCmd::FCLB, BvResultKind::Ok).bOk);
+    checkReplay(plc, steps);
+    for (const QByteArray& r : plc.requestLog()) {
+        CHECK_FALSE(r.contains("DM00126.H 0003"));   // 20261006 ZJH G6 反例：单字 MMVA 也不是 16 位三值
+        CHECK_FALSE(r.startsWith("WRS DM00120.H 0001 0000"));   // 20261006 ZJH 视觉从不把 B+20 写回 0（S-HSK-05）
+    }
+    pCh->stop();
+    plc.stop();
+}
+
+TEST_CASE("G4c 单字合帧 · 三菱 MC 3E 二进制 · FCLB 一点 MMVA【推算】：读 D100 起 12 个字；MMVA 一帧 D120 起 12 个字 [1,10,0×4,XL,XH,YL,YH,DL,DH]（字内小端）；"
+          "结果一帧 D120 起 [1,5,1]、没有单独的触发帧") {
+    const QByteArray okW = QByteArray::fromHex("D00000FFFF030002000000");                       // 20261006 ZJH 写应答（结束码 0）
+    const QByteArray rd = QByteArray::fromHex("500000FFFF03000C00100001040000640000A80C00");    // 20261006 ZJH 读 D100 起 12 个字
+    const QByteArray clr = QByteArray::fromHex("500000FFFF03000E00100001140000640000A801000000");   // 20261006 ZJH 写 D100 = 0（1 个字，长度 12+2）
+    const QList<FakePlc::ReplayStep> steps = {
+        // 20261006 ZJH PLC 块 [1, 5(FCLB), 1, 1, 0, 0, 轴位 0…]：应答长度 2 + 24 = 0x1A
+        {rd, QByteArray::fromHex("D00000FFFF0300" "1A00"     // 20261006 ZJH 应答头 + 长度（2 + 24）
+                                 "0000"                      // 20261006 ZJH 结束码 0
+                                 "0100" "0500" "0100" "0100" "0000" "0000"   // 20261006 ZJH 触发、码、P1..P4
+                                 "0000" "0000" "0000" "0000" "0000" "0000")},   // 20261006 ZJH 块尾轴位 0, 0, 0
+        {clr, okW},
+        // 20261006 ZJH MMVA 合帧：D120（0x78）起 12 个字，长度 12 + 24 = 0x24；X = 5000 → 88 13 00 00，Y = −5000 → 78 EC FF FF
+        {QByteArray::fromHex("500000FFFF0300" "2400" "1000" "0114" "0000" "780000" "A8" "0C00"   // 20261006 ZJH 请求头
+                             "0100" "0A00" "0000" "0000" "0000" "0000"                          // 20261006 ZJH [1, 10, 0, 0, 0, 0]
+                             "8813" "0000" "78EC" "FFFF" "0000" "0000"),                        // 20261006 ZJH X、Y、D 各 32 位低字在前
+         okW},
+        // 20261006 ZJH 到位：[1, 10, 1, 1, 0, 0, 块尾回显当前轴位]
+        {rd, QByteArray::fromHex("D00000FFFF0300" "1A00" "0000"
+                                 "0100" "0A00" "0100" "0100" "0000" "0000"
+                                 "8813" "0000" "78EC" "FFFF" "0000" "0000")},
+        {clr, okW},
+        // 20261006 ZJH 合帧结果：D120 起 [1, 5, 1]（3 个字，长度 12 + 6 = 0x12）
+        {QByteArray::fromHex("500000FFFF0300" "1200" "1000" "0114" "0000" "780000" "A8" "0300" "0100" "0500" "0100"), okW},
+    };
+    FakePlc plc(FakePlc::Dialect::Mc3e);
+    QString strErr;
+    REQUIRE(plc.listen(&strErr));
+    plc.setReplay(steps);
+    auto pCh = makeChannel(plc, false);
+    REQUIRE_MESSAGE(pCh->start(&strErr), strErr.toStdString());
+    ChannelWordIo io(pCh.get());
+    BvLink link(&io, goldenOpts(100, BvRegMode::SingleWord, true, BvUnitExp{3, 3, 3, 0}));
+    BvCommand cmd;
+    REQUIRE(link.pollCommand(&cmd) == BvPollStatus::Command);
+    REQUIRE(cmd.eCmd == BvCmd::FCLB);
+    CHECK(cmd.bHasAxis);                                        // 20261006 ZJH 合帧：块尾 6 个字是轴位
+    runMmva(link, Axis3{5, -5, 0}, nullptr);
+    REQUIRE(link.replyResult(BvCmd::FCLB, BvResultKind::Ok).bOk);
+    checkReplay(plc, steps);
+    pCh->stop();
+    plc.stop();
+}
+
+TEST_CASE("G4d X-27 单字分体 · FACO 一次对位精度未达【推算】：B+26 偏差（G5 的值）→ B+20 [1, 13, 3] → B+20 再写一次 1（BV 照抄两次触发）") {
+    const QByteArray ok = QByteArrayLiteral("OK\r\n");   // 20261006 ZJH 写应答
+    const QList<FakePlc::ReplayStep> steps = {
+        {QByteArrayLiteral("RDS DM00100.H 0006\r"), QByteArrayLiteral("0001 000D 0001 0000 0000 0000\r\n")},   // 20261006 ZJH FACO 单字码 13
+        {QByteArrayLiteral("WRS DM00100.H 0001 0000\r"), ok},
+        {QByteArrayLiteral("WRS DM00126.H 0006 007B 0000 EC78 FFFF 03E8 0000\r"), ok},   // 20261006 ZJH 偏差 123 / −5000 / 1000（指数 4/4/5）
+        {QByteArrayLiteral("WRS DM00120.H 0003 0001 000D 0003\r"), ok},                 // 20261006 ZJH FACOOver：[1, 13, 3]（帧自带触发）
+        {QByteArrayLiteral("WRS DM00120.H 0001 0001\r"), ok},                           // 20261006 ZJH 分体调用方又写一次触发
+    };
+    FakePlc plc(FakePlc::Dialect::PcLink);
+    QString strErr;
+    REQUIRE(plc.listen(&strErr));
+    plc.setReplay(steps);
+    auto pCh = makeChannel(plc, true);
+    REQUIRE_MESSAGE(pCh->start(&strErr), strErr.toStdString());
+    ChannelWordIo io(pCh.get());
+    BvLink link(&io, goldenOpts(100, BvRegMode::SingleWord, false, BvUnitExp{4, 4, 5, 0}));
+    BvCommand cmd;
+    REQUIRE(link.pollCommand(&cmd) == BvPollStatus::Command);
+    REQUIRE(cmd.eCmd == BvCmd::FACO);
+    BvFrame mp;
+    REQUIRE(link.frameMovePos(Axis3{0.0123, -0.5, 0.01}, true, &mp));
+    REQUIRE(link.replyResult(BvCmd::FACO, BvResultKind::PrecisionRetry, {mp}).bOk);
+    checkReplay(plc, steps);
+    pCh->stop();
+    plc.stop();
+}
+
+// ============================================================================
 // 20261005 ZJH P1-2 评审修正：BvLink 经真通道（MasterChannel + FakePlc）的叠加行为（R1 / R3）
 // ============================================================================
 

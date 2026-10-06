@@ -272,7 +272,7 @@ QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
                             QCoreApplication::translate("quartz::ui::AlignFieldSpec", "BV ProtocolType（记录来源）。P1 只支持这五种")));
     vec.push_back(enumField("comm.regType", strGrpComm, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "寄存器形态"),   // 20261005 ZJH 字段 comm.regType
                             {{1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "双字")},
-                             {0, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "单字（P1 末段）")}},
+                             {0, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "单字")}},   // 20261006 ZJH P2-2c：单字已执行，去掉「P1 末段」
                             QCoreApplication::translate("quartz::ui::AlignFieldSpec", "RegiterType（原拼写）")));
     vec.push_back(plainField("comm.combined", strGrpComm, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "合帧（读写轴位随指令）"), AlignFieldKind::Bool,   // 20261005 ZJH 字段 comm.combined
                              QCoreApplication::translate("quartz::ui::AlignFieldSpec", "ReadWriteAxisPosWithCmd：关 = 分体")));

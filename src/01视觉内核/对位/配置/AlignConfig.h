@@ -107,7 +107,7 @@ struct AlignCommConfig {
     QString strChannel;                         // 20261005 ZJH 方案 comm 段里的通道名（传输与帧在那里定义）
     int nProtocol = 65;                         // 20261005 ZJH BV ProtocolType（记录来源）。BV 结构缺省 0 是文本协议（P7），
                                                 //              Quartz 新建工位取 65（基恩士上位链路，P1 首期协议）
-    BvRegMode eRegMode = BvRegMode::DoubleWord; // 20261005 ZJH RegiterType：1 双字（缺省）/ 0 单字（P1b）
+    BvRegMode eRegMode = BvRegMode::DoubleWord; // 20261005 ZJH RegiterType：1 双字（缺省）/ 0 单字（20261006 ZJH P2-2c 起执行）
     bool bCombined = false;                     // 20261005 ZJH 平台选项 ReadWriteAxisPosWithCmd：合帧
     bool bOrderYxd = false;                     // 20261005 ZJH CmdParamOrderType=1：参数槽 YXD 顺序
     int nRegAddress = 0;                        // 20261005 ZJH 基址 B（SocketCommInfo / SerialCommInfo 的 RegAddress）

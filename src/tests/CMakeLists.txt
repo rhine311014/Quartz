@@ -642,6 +642,9 @@ add_executable(quartz_tests
     # 20261006 ZJH P2-2b：引擎侧 P2 指令扩展。R-066（对位工具状态跨启停 / 切品种保留）、跨 PC 目标（FGTW / FGTP 写临时区、FACO 等读临时区）、
     # FGAP / FGTC / FTGG / FOBG / FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN、尺寸复核（CheckMode）、手动选点（替身界面）
     TestAlignEngineP2b.cpp
+    # 20261006 ZJH P2-2c：单字寄存器模式（RegiterType=0）的引擎端到端。同一组场景双字 / 单字各跑一遍、按 05 §3.2 / §4.1 / §7 换算逐笔比对
+    #（P1 / P2 已实现的全部指令，分体与合帧）；05 §4.1 单字列手写期望；单字 L3 闭环（FCLB + FAAL）；X-39、视觉状态、FRST / FCHK 状态码
+    TestAlignEngineWord.cpp
     # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
     # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
     TestAlignAssembler.cpp

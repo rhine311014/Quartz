@@ -32,9 +32,9 @@ void AlignEngine::cmdFchk(const BvCommand& cmd) {
     }
     bool bReplied = false;                                        // 20261005 ZJH 回了没有
     const BvIoReport rep = m_pLink->handleFchk(cmd, &bReplied);   // 20261005 ZJH 判 P1、置握手旗、回复
-    // 20261005 ZJH 回了：记
+    // 20261005 ZJH 回了：记。20261006 ZJH P2-2c D-144：P1 == 10 回的是 [码]（没有 R），状态按本模式的成功码记（双字 0、单字 1）
     if (bReplied) {
-        noteReply(rep, cmd.anP[0] == kBvFchkHandshakeP1 ? 0 : m_pLink->resultCode(BvResultKind::Fail));
+        noteReply(rep, m_pLink->resultCode(cmd.anP[0] == kBvFchkHandshakeP1 ? BvResultKind::Ok : BvResultKind::Fail));
     } else {
         logProcess(QCoreApplication::translate("AlignEngine", "FCHK 的 P1 = %1（不是 10）：按 BetterVision 不回复").arg(cmd.anP[0]));
     }

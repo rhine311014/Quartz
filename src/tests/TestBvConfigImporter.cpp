@@ -972,18 +972,25 @@ TEST_CASE("P2-2b S-CFG-09 BV 导入：跨 PC 目标（TargetInfoCommunicationMod
     CHECK(strErr2.contains(QStringLiteral("TargetInfoCommunicationModeInDifferentPC")));
 }
 
-TEST_CASE("S-REG-01 P1b BV 导入：单字模式（RegiterType=0）照导并标记") {
+TEST_CASE("S-REG-01 S-REG-12 P2-2c BV 导入：单字模式（RegiterType=0）正常装配——照导为单字、不再记「P1 不执行」，也不算不支持") {
     Fixture fx;                                                                  // 20261005 ZJH 夹具副本
     replaceAll(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<RegiterType>1</RegiterType>"),
                QStringLiteral("<RegiterType>0</RegiterType>"));
     BvImportResult res;
     QString strErr;
     INFO("报错：", s(strErr));
-    REQUIRE(runImport(fx.strRoot, &res, &strErr));                              // 20261005 ZJH 不放行也能导（只是标记）
+    REQUIRE(runImport(fx.strRoot, &res, &strErr));                              // 20261005 ZJH 不放行也能导
     REQUIRE(res.config.vecWorkstations.size() == 1);
     CHECK(res.config.vecWorkstations.at(0).comm.eRegMode == BvRegMode::SingleWord);
-    CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("RegiterType")));
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("RegiterType")));   // 20261006 ZJH P2-2c：单字已执行，不再标记
     CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+    // 20261006 ZJH 导入的单字工位写成方案 align 段再读回，字宽不丢（regType = 0）
+    AlignConfig cfgBack;      // 20261006 ZJH 读回的
+    QString strBackErr;       // 20261006 ZJH 读回的报错
+    INFO("读回：", s(strBackErr));
+    REQUIRE(AlignConfig::fromJson(res.config.toJson(), &cfgBack, &strBackErr));
+    REQUIRE(cfgBack.vecWorkstations.size() == 1);
+    CHECK(cfgBack.vecWorkstations.at(0).comm.eRegMode == BvRegMode::SingleWord);
 }
 
 TEST_CASE("PLAN-P1-3-3 BV 导入：协议号映射（65/62/34/64/36 与 EM 区）与通道 BV 口径；其余协议、ZF/ZR 区、发送延时、服务端套接字报不支持") {
