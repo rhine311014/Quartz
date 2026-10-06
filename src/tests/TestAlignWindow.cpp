@@ -68,6 +68,7 @@ struct Rig {
     bool bRunning = false;                             // 20261005 ZJH 对位引擎在不在跑
     int nStartStop = 0;                                // 20261005 ZJH 起停钩子被调次数
     int nImport = 0;                                   // 20261005 ZJH 导入钩子被调次数
+    QStringList lstReload;                             // 20261007 ZJH P2-3 评审 M1：对位工具重载钩子收到的工位名（按调用顺序）
     QVector<AlignStationStatus> vecStatus;             // 20261005 ZJH 状态钩子给的数据
     std::function<bool(const QString&, bool, AlignImportOutcome*)> fnImport;   // 20261005 ZJH 导入替身（用例自定）
     QStringList lstAudit;                              // 20261005 ZJH 收集的审计「what|from|to」
@@ -129,6 +130,7 @@ struct Rig {
             return true;   // 20261005 ZJH 总成功
         };
         h.fnRunning = [this] { return bRunning; };   // 20261005 ZJH 在不在跑
+        h.fnReloadToolParams = [this](const QString& strWs) { lstReload << strWs; };   // 20261007 ZJH P2-3 评审 M1：记下每次重载请求
         pModel = std::make_unique<AlignPageModel>(h);        // 20261005 ZJH 被测
         pModel->setAuditFn([this](const QString& w, const QString& f, const QString& t) {   // 20261005 ZJH 审计收集器（不写真 audit.log）
             lstAudit << QStringLiteral("%1|%2|%3").arg(w, f, t);   // 20261005 ZJH 收集审计
@@ -389,6 +391,33 @@ TEST_CASE("AlignPageModel P1-6a 品种项：即时写运行数据并落盘、审
     REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(7)));
     CHECK(rig.lstAudit.size() == nAuditBefore);
     CHECK(spyChanged.count() == nChangedBefore);
+}
+
+TEST_CASE("AlignPageModel P2-3 评审 M1 品种项写成功一次就请求一次对位工具重载（钩子收到工位名，在审计之后、刷新信号之前）；"
+          "值没变、被拒、没权限都不请求；不是当前品种也请求（重载按当前品种取）") {
+    EngineerSession eng;   // 20261007 ZJH 工程师
+    Rig rig;               // 20261007 ZJH 替身
+    rig.bRunning = true;   // 20261007 ZJH 引擎在跑（品种项照样即时写）
+    QStringList lstAtSignal;   // 20261007 ZJH productsChanged 发出时重载请求已有几条（验先后）
+    QObject::connect(rig.pModel.get(), &AlignPageModel::productsChanged, [&](int) { lstAtSignal << QString::number(rig.lstReload.size()); });   // 20261007 ZJH 记下发信号那一刻
+    REQUIRE(rig.pModel->setProductValue(0, 0, QStringLiteral("productSize.f1"), QJsonValue(2.0)));   // 20261007 ZJH 产品尺寸 F1（引擎锁存的那一项）
+    CHECK(rig.lstReload == QStringList{QStringLiteral("WS0")});                         // 20261007 ZJH 请求一次、带工位名
+    CHECK(rig.pStore->products()->vecProducts.at(0).size.dF1 == doctest::Approx(2.0));  // 20261007 ZJH 先写进了运行数据
+    REQUIRE(lstAtSignal.size() == 1);                                                   // 20261007 ZJH 刷新信号一次
+    CHECK(lstAtSignal.at(0) == QStringLiteral("1"));   // 20261007 ZJH 请求在刷新信号之前
+    REQUIRE(rig.pModel->setProductValue(0, 0, QStringLiteral("virtualObjectEnable"), QJsonValue(true)));   // 20261007 ZJH 虚拟对象使能
+    CHECK(rig.lstReload.size() == 2);                                                   // 20261007 ZJH 又一次
+    REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(9)));   // 20261007 ZJH 别的品种、别的项也请求
+    CHECK(rig.lstReload.size() == 3);                                                   // 20261007 ZJH 又一次
+    // 20261007 ZJH 值没变 / 被拒：不请求
+    REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(9)));          // 20261007 ZJH 值没变
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("maxTimes"), QJsonValue(0)));      // 20261007 ZJH 界面口径拒
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("noSuchKey"), QJsonValue(1)));     // 20261007 ZJH 路径写错
+    CHECK(rig.lstReload.size() == 3);                                                   // 20261007 ZJH 都没请求
+    // 20261007 ZJH 没权限：拒绝、不请求
+    PermGuard::instance().logout();                                                     // 20261007 ZJH 注销回操作员
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("productSize.f2"), QJsonValue(1.0)));   // 20261007 ZJH 拒
+    CHECK(rig.lstReload.size() == 3);                                                   // 20261007 ZJH 没请求
 }
 
 TEST_CASE("AlignPageModel P1-6a 品种项：补偿超上限、次数 0、品种名空、精度为负、路径写错一律拒绝且运行数据不动") {

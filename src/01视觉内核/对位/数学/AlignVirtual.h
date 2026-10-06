@@ -8,7 +8,7 @@
 //          CalculateObjectToVirtualMarkOffset_NoVirtualSearch（FV:961-1031）、ExecuteAlign_Case3 的位置集与轴位选取（BAT:35036-36553）、
 //          ExecuteCalibrate_CopyInfo_VirtualMode（vsXYDVisionAlign.cpp:13920-14047）。
 //
-// 虚拟对象 Mark 的两个照抄怪行为（02 §2.5.6 原文，PLC 可见，差异登记表 P2-3 节 R 条）：
+// 虚拟对象 Mark 的两个照抄怪行为（02 §2.5.6 原文写明，PLC 可见；规格本身就是这样，不登记为差异——20261007 ZJH 评审 m4 改引出处）：
 //   ① 求偏移带 sgn(cos θ)（源码用「投影长度 + 投影点 x / y 分量的符号」实现），回放不带——Mark 连线朝左（cos θ < 0）时
 //      回放出来的是虚拟点关于实点的镜像 2M − V；
 //   ② N = 5 时回放的 x 轴取 CH3→CH2，与求偏移的 CH2→CH3 反向。

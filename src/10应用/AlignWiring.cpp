@@ -58,7 +58,17 @@ ui::AlignHooks AlignWiring::makeHooks() {
     hooks.fnStatus = [this] { return status(); };                                                // 20261006 ZJH 状态表
     hooks.fnStartStop = [this](bool bStart, QString* pErr) { return startStop(bStart, pErr); };  // 20261006 ZJH 起停
     hooks.fnRunning = [this] { return running(); };                                              // 20261006 ZJH 在不在跑
+    hooks.fnReloadToolParams = [this](const QString& strWs) { reloadToolParams(strWs); };        // 20261007 ZJH P2-3 评审 M1 对位工具重载
     return hooks;   // 20261006 ZJH 交给窗口
+}
+
+void AlignWiring::reloadToolParams(const QString& strWorkstation) {
+    align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎（没有为空）
+    // 20261007 ZJH 没装配好：什么都不做（下次装配启动时引擎按品种装）
+    if (pEngine == nullptr) {
+        return;
+    }
+    pEngine->reloadToolParams();   // 20261007 ZJH 只置旗：引擎下一条指令前按当前品种重新锁存（没在跑时等下次启动）
 }
 
 align::AlignDataStore* AlignWiring::store(const QString& strWorkstation) {

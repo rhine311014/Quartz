@@ -154,7 +154,8 @@ struct AlignEngineOptions {
     // 20261006 ZJH D-149【兼·修正开关】FVAS 改的「虚拟对象使能」与 FVPC 读入的「产品尺寸」何时进对位计算。BV 两者都只写品种数据并落盘，
     // 不写对位工具里的那份参数（SetCurProductVirtualAln B:40445-40470；FVPC 只把位置虚拟模式同时写进工具，尺寸不写，VA:30117-30184），
     // 对位工具要到下一次重载（切到别的品种 / 程序启动）才换成新值。缺省假 = 照 BV：引擎在启动与切品种时锁存这两项，之后的 FVAS / FVPC
-    // 只落盘、对位仍用锁存值；真 = 修正：改了即在下一条指令生效
+    // 只落盘、对位仍用锁存值；真 = 修正：改了即在下一条指令生效。
+    // 20261007 ZJH P2-3 评审 M1：界面（对位品种页）改品种参数同 BV 的产品设置窗——请求一次重载（AlignEngine::reloadToolParams），下一条指令就换
     bool bApplyVirtualParamsNow = false;
 };
 

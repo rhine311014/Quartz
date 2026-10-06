@@ -273,6 +273,12 @@ bool AlignEngine::postVirtualTeach(const AlignVirtualTeachRequest& req, QString*
     return true;                     // 20261006 ZJH 投好
 }
 
+void AlignEngine::reloadToolParams() {
+    // 20261007 ZJH 评审 M1：只置旗（任意线程、不阻塞、多次合并）。调用方（界面）先写好运行数据再调，引擎线程取品种时看到旗就重新锁存；
+    // 引擎没在跑也照置：下次启动 loadRuntime 先清旗再锁存，结果相同
+    m_bToolReloadPending.store(true);
+}
+
 void AlignEngine::discardInternalState() {
     std::size_t nDropped = 0;   // 20261006 ZJH 作废的内部指令条数（日志）
     {
@@ -738,7 +744,9 @@ bool AlignEngine::loadRuntime(int nProduct, QString* pErr) {
         m_vecMultiTarget = data.vecMultiTarget;   // 20261006 ZJH 恢复多目标槽
     }
     ensureP2Slots();             // 20261006 ZJH 没恢复的按空槽补齐
-    // 20261006 ZJH P2-3 D-149：对位工具换成这个品种的参数（BV InitAlignTool → SetProductAlignerParam，VA:30674）——锁存虚拟对象使能与产品尺寸
+    // 20261006 ZJH P2-3 D-149：对位工具换成这个品种的参数（BV InitAlignTool → SetProductAlignerParam，VA:30674）——锁存虚拟对象使能与产品尺寸。
+    // 20261007 ZJH 评审 M1：先清界面的重载请求再锁存（清之后才投来的请求留到下一条指令再锁一次，结果相同；清之前投来的这次锁存已经覆盖）
+    m_bToolReloadPending.store(false);
     latchToolParams(nProduct);
     // 20261006 ZJH P2-3 虚拟对象结果槽按位置数补齐（BV 对位工具 SetMarkNum 只 resize，已有的结果跨切品种保留，同 R-066）
     if (m_vecVirtualSlots.size() != nN) {
@@ -795,6 +803,8 @@ AlignProduct AlignEngine::effectiveProduct(int nProduct, bool* pbOk) const {
 }
 
 bool AlignEngine::productAvailable(AlignProduct* pOut) {
+    // 20261007 ZJH 评审 M1（D-149 订正）：界面改过品种、请求过对位工具重载——这条指令取品种之前先按当前品种重新锁存（BV 界面改参必伴随一次重载）
+    consumeToolReload();
     bool bOk = false;                                        // 20261005 ZJH 取到没有
     const AlignProduct product = effectiveProduct(m_nProduct, &bOk);   // 20261005 ZJH 当前品种
     // 20261005 ZJH BV CheckProductIsSafe：当前品种为空

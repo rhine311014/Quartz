@@ -8,7 +8,7 @@
 //（main.cpp 进不了测试目标）。main.cpp 只负责造它、给它「全量重装」这一条路（与设备窗口重建同一套 assembleOnly / assembleAndStart）、
 // 把 makeHooks() 交给 AlignWindow 与运行画面。
 //
-// ======================= 七个钩子的做法 =======================
+// ======================= 八个钩子的做法（20261007 ZJH P2-3 评审 M1 加 fnReloadToolParams）=======================
 // fnSolution   方案本身（界面只改 align 段并置脏）。
 // fnStore      对位接线持有的运行数据（AlignAssembler::store；没装配好的工位给空指针，界面如实说「运行数据不能用」）。
 // fnRebuild    只重装对位（结构改动不必停产线）：拆工位钩子同款收尾（暂停接收 → 关位置端口 → 共同截止内等在途指令把失败回给 PLC
@@ -24,6 +24,7 @@
 // fnStartStop  停：AlignAssembler::stop（写一次挂起 2）。起：没有装配好的对位工位、或产线没在跑都拒绝并说明——
 //              对位引擎随产线起停（位置工位与 PLC 通道是产线的一部分），这里不替人把产线拉起来。
 // fnRunning    AlignAssembler::isRunning。
+// fnReloadToolParams  20261007 ZJH P2-3 评审 M1：按工位名找装配好的引擎、调 AlignEngine::reloadToolParams（只置旗，不阻塞）；没有这个工位的引擎什么都不做。
 // 审计不在这里记：界面模型（AlignPageModel）已经记了，组合根不重复。
 // =============================================================
 // 线程：钩子与 attachStatusListener 只在界面线程（主线程）上调；状态监听在引擎线程上只调 AlignBridge::postStatus（值拷贝 + 投递）。
@@ -103,6 +104,7 @@ public:
                                                   bool bAssembled, bool bRunning, const comm::ICommChannel* pChannel);
     bool startStop(bool bStart, QString* pErr);                          // 20261006 ZJH fnStartStop
     bool running() const;                                                // 20261006 ZJH fnRunning
+    void reloadToolParams(const QString& strWorkstation);                // 20261007 ZJH P2-3 评审 M1 fnReloadToolParams（见文件头）
 
 private:
     // 20261006 ZJH 状态表按哪份结构配置列工位：装配好的那份；没装配好时解析方案的 align 段（文本没变不重新解析）；都没有返回空指针

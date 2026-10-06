@@ -1,7 +1,7 @@
 // 20261006 ZJH BetterVision 对位复刻 P2-3：虚拟对象 Mark（02 §2.5.6）与位置虚拟（02 §2.5.5、§2.3.12、03 §1.7）的数学用例（S-PIX-09 余下部分）。
 // 数值：求偏移 / 回放按 02 §2.5.6 的公式与 BV 源码的「投影长度 + 分量符号」写法用 Python 双精度独立复算（.tmp_test 脚本，未入库）；
 // 回放用 BV 样例 WS0/Jobs/001 的两组偏移 (8.473808, −8.310079)、(−8.201499, −8.317946)（07 §… VObjectOffset 原值）。
-// 照抄的两个怪行为（cos θ < 0 时回放得镜像、N = 5 回放反向）各钉一条，见差异登记表 P2-3 节。
+// 照抄的两个怪行为（cos θ < 0 时回放得镜像、N = 5 回放反向）各钉一条，出处是 02 §2.5.6 原文（规格写明，不登记为差异；20261007 ZJH 评审 m4 改引）。
 #include <doctest/doctest.h>
 #include "AlignTestSupport.h"  // ALIGN_CHECK_NEAR
 #include "AlignAngle.h"
@@ -142,7 +142,7 @@ TEST_CASE("S-PIX-09 02 §2.5.6 往返：cos θ > 0 时求偏移再回放还原�
     ALIGN_CHECK_NEAR(vecV[1].vPos.dY, vExp1.dY, 1e-9);
 }
 
-TEST_CASE("S-PIX-09 02 §2.5.6 照抄（R-097）：Mark 连线朝左（cos θ < 0）时同一位姿求偏移再回放得镜像 2M − V；N=5 回放 x 轴 CH3→CH2 反向，同样镜像") {
+TEST_CASE("S-PIX-09 02 §2.5.6 照抄规格原文：Mark 连线朝左（cos θ < 0）时同一位姿求偏移再回放得镜像 2M − V；N=5 回放 x 轴 CH3→CH2 反向，同样镜像") {
     // 20261006 ZJH N=2：M0 在右、M1 在左（θ ≈ −179.43°）
     const Vec2 vA0{50.0, 0.5}, vA1{-50.0, -0.5}, vW0{41.0, -8.0}, vW1{-42.0, -8.5};   // 20261006 ZJH 实点与虚拟点
     std::vector<Vec2> vecOff;   // 20261006 ZJH 偏移

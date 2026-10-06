@@ -698,6 +698,11 @@ bool AlignPageModel::setProductValue(int nWs, int nProduct, const QString& strPa
     if (!bOk) return fnFail(tr("没写进品种表（改动已退回）：%1").arg(strErr));   // 20261005 ZJH 校验或落盘失败：内存与盘上都没变
     audit(QStringLiteral("对位品种 %1/%2.%3").arg(workstationName(nWs), productStem(nProduct), strPath),   // i18n: skip
           alignJsonValueText(vOld), alignJsonValueText(value));                       // 20261005 ZJH 旧 → 新
+    // 20261007 ZJH P2-3 评审 M1（D-149 订正）：BV 界面改产品参数一定伴随一次对位工具重载（产品设置窗关闭后 UpdateCurVisionASMTool），
+    // 引擎里锁存的虚拟对象使能与产品尺寸要跟着换——每写成功一项都请求一次（引擎合并、下一条指令前生效；改的不是当前品种也无妨，重载按当前品种取）
+    if (m_hooks.fnReloadToolParams) {
+        m_hooks.fnReloadToolParams(workstationName(nWs));   // 20261007 ZJH 这个工位的引擎
+    }
     emit productStatus(tr("品种 %1 的 %2 已写入，引擎下一条指令就用新值").arg(productStem(nProduct), strPath), AlignTone::Ok);   // 20261005 ZJH 绿：写入成功
     emit productsChanged(nWs);   // 20261005 ZJH 界面刷新
     return true;                 // 20261005 ZJH 成功

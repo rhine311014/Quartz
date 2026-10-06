@@ -788,12 +788,13 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
     replaceAll(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<MidPlatformType>0</MidPlatformType>"),
                QStringLiteral("<MidPlatformType>1</MidPlatformType>"));         // 20261005 ZJH 非 XYD 中间平台
     // 20261006 ZJH P2-3：虚拟模式 / 虚拟对象 Mark 已支持，不再在这张「不支持」清单里（见 P2-3 的导入用例）
-    replaceAll(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<CalibTargetMarkEnable>0</CalibTargetMarkEnable>"),
-               QStringLiteral("<CalibTargetMarkEnable>1</CalibTargetMarkEnable>"));   // 20261006 ZJH 关联标定（P6）：品种层仍有一个不支持项
+    // 20261007 ZJH P2-3 评审 m7：品种层的不支持项换成目标多标记点模式（BV 不分离工位根本不读 CalibTargetMarkEnable，夹具是不分离，原来那项是误报）
+    replaceAll(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<TargetMultiMarkMode><nMultiMarkMode>0</nMultiMarkMode>"),
+               QStringLiteral("<TargetMultiMarkMode><nMultiMarkMode>1</nMultiMarkMode>"));   // 20261007 ZJH 目标多标记点模式（P2 未做）：品种层仍有一个不支持项
     replaceAll(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<ProtocolType>65</ProtocolType>"),
                QStringLiteral("<ProtocolType>13</ProtocolType>"));              // 20261005 ZJH Modbus TCP（P7）
-    const QStringList lstCodes = {QStringLiteral("IsEnableDisCor"), QStringLiteral("MidPlatformType"), QStringLiteral("CalibTargetMarkEnable"),
-                                  QStringLiteral("ProtocolType")};   // 20261005 ZJH 应点名的标识（20261006 ZJH P2-3 虚拟两项移出，换成关联标定）
+    const QStringList lstCodes = {QStringLiteral("IsEnableDisCor"), QStringLiteral("MidPlatformType"), QStringLiteral("TargetMultiMarkMode"),
+                                  QStringLiteral("ProtocolType")};   // 20261005 ZJH 应点名的标识（20261006 ZJH P2-3 虚拟两项移出；20261007 ZJH 评审 m7 换成目标多标记点模式）
     {
         BvImportResult res;                                                      // 20261005 ZJH 缺省：拒绝
         QString strErr;
@@ -804,7 +805,7 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
             CHECK(res.report.hasCode(BvImportItemKind::Unsupported, strCode));
         }
         CHECK(strErr.contains(QStringLiteral("IsEnableDisCor")));               // 20261005 ZJH 报错正文里也列了
-        CHECK(strErr.contains(QStringLiteral("CalibTargetMarkEnable")));
+        CHECK(strErr.contains(QStringLiteral("TargetMultiMarkMode")));         // 20261007 ZJH 评审 m7 换项
         CHECK(res.config.vecWorkstations.isEmpty());                             // 20261005 ZJH 没导入
     }
     BvImportResult res;                                                          // 20261005 ZJH 放行：照导、只标记
@@ -826,7 +827,7 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
     REQUIRE(res.vecData.at(0).vecCalib.size() >= 1);
     const QJsonArray arrProd = res.vecData.at(0).products.vecProducts.at(0).extra.value(QStringLiteral("bvUnsupported")).toArray();   // 20261005 ZJH 品种层
     CHECK(arrProd.size() == 1);
-    CHECK(arrProd.contains(QStringLiteral("CalibTargetMarkEnable")));
+    CHECK(arrProd.contains(QStringLiteral("TargetMultiMarkMode")));            // 20261007 ZJH 评审 m7 换项
     const QJsonArray arrCalib = res.vecData.at(0).vecCalib.at(0).extra.value(QStringLiteral("bvUnsupported")).toArray();   // 20261005 ZJH 标定层
     CHECK(arrCalib.contains(QStringLiteral("IsEnableDisCor")));
     REQUIRE(res.vecData.at(0).vecCalib.at(0).vecPositions.size() >= 1);
@@ -1045,6 +1046,71 @@ TEST_CASE("P2-3 S-PIX-09 07 §6 BV 导入：VObjectEnable / VObjectOffset / Prod
         CHECK_FALSE(res.config.vecWorkstations.at(0).options.extra.contains(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")));
         CHECK(res.config.vecWorkstations.at(0).unsupportedReasons().isEmpty());
     }
+}
+
+TEST_CASE("P2-3 评审 m6 BV 导入：品种开了虚拟对象（VObjectEnable = 1）而平台选项 ShowVirtualObjectTemplate 关着（缺键按 0）——告警点名"
+          "（BV GetVirtualObjectMarkEnable 会把内存里的使能改成 0、之后存品种落盘 0；门控本身留 P2-5）；平台选项开着、或品种没开虚拟对象都不告警") {
+    const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261007 ZJH 品种 001
+    const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261007 ZJH 平台选项
+    struct Case {
+        bool bVirtual;   // 20261007 ZJH 品种开虚拟对象
+        bool bShow;      // 20261007 ZJH 平台选项 ShowVirtualObjectTemplate = 1
+        bool bWarn;      // 20261007 ZJH 应告警
+    };
+    const Case aCases[] = {{true, false, true}, {true, true, false}, {false, false, false}};   // 20261007 ZJH 开 + 关 告警；开 + 开、不开 + 关 不告警
+    // 20261007 ZJH 逐个组合
+    for (const Case& c : aCases) {
+        INFO("VObjectEnable=", c.bVirtual, " ShowVirtualObjectTemplate=", c.bShow);
+        Fixture fx;                                                              // 20261007 ZJH 夹具副本（平台选项里没有 ShowVirtualObjectTemplate 键）
+        // 20261007 ZJH 品种开虚拟对象
+        if (c.bVirtual) {
+            replaceFirst(fx.p(strJob), QStringLiteral("<VObjectEnable>0</VObjectEnable>"), QStringLiteral("<VObjectEnable>1</VObjectEnable>"));
+        }
+        // 20261007 ZJH 平台选项加 ShowVirtualObjectTemplate = 1
+        if (c.bShow) {
+            replaceFirst(fx.p(strWs), QStringLiteral("<ShowBend>0</ShowBend>"),
+                         QStringLiteral("<ShowBend>0</ShowBend>\n<ShowVirtualObjectTemplate>1</ShowVirtualObjectTemplate>"));
+        }
+        BvImportResult res;                                                      // 20261007 ZJH 导入结果
+        QString strErr;                                                          // 20261007 ZJH 失败原因
+        INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));                           // 20261007 ZJH 只告警，照导
+        CHECK(res.report.hasCode(BvImportItemKind::Warning, QStringLiteral("ShowVirtualObjectTemplate"), QStringLiteral("WS0/Jobs/001")) == c.bWarn);   // 20261007 ZJH 告警点名在品种 001
+        REQUIRE(res.vecData.size() == 1);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        CHECK(res.vecData.at(0).products.vecProducts.at(0).bVirtualObjectEnable == c.bVirtual);   // 20261007 ZJH 使能原值照导（门控归 P2-5）
+    }
+}
+
+TEST_CASE("P2-3 评审 m7 BV 导入：CalibTargetMark* 四键只在目标对象分离工位读（BV LoadProductDataInfo 关联模板段只在 m_bTargetObjectCamSeparate 时读）——"
+          "不分离工位开着关联标定不判不支持（原值原样留着）、四键缺了也照导") {
+    const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261007 ZJH 品种 001
+    {
+        Fixture fx;   // 20261007 ZJH 不分离 + 关联标定开着：BV 不读，照导（修前误报不支持）
+        replaceAll(fx.p(strJob), QStringLiteral("<CalibTargetMarkEnable>0</CalibTargetMarkEnable>"), QStringLiteral("<CalibTargetMarkEnable>1</CalibTargetMarkEnable>"));
+        BvImportResult res;                                                      // 20261007 ZJH 导入结果
+        QString strErr;                                                          // 20261007 ZJH 失败原因
+        INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));                           // 20261007 ZJH 不放行不支持项也导得进
+        CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);             // 20261007 ZJH 没有不支持项
+        REQUIRE(res.vecData.size() == 1);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        CHECK_FALSE(res.vecData.at(0).products.vecProducts.at(0).extra.contains(QStringLiteral("bvUnsupported")));
+        const QJsonObject oBv = res.vecData.at(0).products.vecProducts.at(0).extra.value(QStringLiteral("bvAlignParam")).toObject();   // 20261007 ZJH 原样部分
+        CHECK(oBv.value(QStringLiteral("CalibTargetMarkEnable")).toString().trimmed() == QStringLiteral("1"));   // 20261007 ZJH 原值留着（存回 BV 不丢）
+    }
+    {
+        Fixture fx;   // 20261007 ZJH 不分离 + 四键全缺：BV 不找，照导（修前按必需段拒绝）
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetMarkEnable>0</CalibTargetMarkEnable>"), QString());
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetMarkPatternMode>0</CalibTargetMarkPatternMode>"), QString());
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetDMCodeOutLineEnable>0</CalibTargetDMCodeOutLineEnable>"), QString());
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetDMCodeOutLinePercent>0.050000</CalibTargetDMCodeOutLinePercent>"), QString());
+        BvImportResult res;                                                      // 20261007 ZJH 导入结果
+        QString strErr;                                                          // 20261007 ZJH 失败原因
+        INFO("报错：", s(strErr));
+        CHECK(runImport(fx.strRoot, &res, &strErr));                             // 20261007 ZJH 照导（修前报 CalibTargetMarkEnable 缺失）
+    }
+    // 20261007 ZJH 分离工位那一支（开着判不支持、缺键拒绝）照旧，夹具只有不分离 2 位（分离要 ≥ 4 位、≥ 2 台相机，各文件按位置数成套改），这里不另造
 }
 
 TEST_CASE("P2-2b 评审 M7 R-088 BV 导入：系统级 TargetInDifferentComputer / ObjectInDifferentComputer 只标记、原值照导（BV 运行时不读，只界面层用）；"

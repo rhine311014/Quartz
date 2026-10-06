@@ -12,6 +12,8 @@
 // 已登记的偏离（差异登记表「P2-3 虚拟」一节）：D-149 FVAS / FVPC 尺寸只落盘、对位工具重载才换（照 BV，修正开关 bApplyVirtualParamsNow）；
 //   D-150 FVPC 读尺寸失败回 FVPC 自己的失败、品种不改（X-26）；D-152 实拍子集越出位置数按没开；D-153 分派 / Case3 参数 / 回放失败记码；
 //   D-154 示教的取图、曝光、换算失败、扩展号越界。
+// 20261007 ZJH 评审修正（差异登记表「P2-3 评审修正」一节）：界面改品种后重载对位工具（reloadToolParams，D-149 订正）；位置虚拟只在 8 位生效、
+//   否则两侧都按没开（D-152 订正，含标定虚拟拷贝 R-103 订正）；存偏移的扩展号越界一项不写、回失败（D-154 ④ 订正）。
 #include "AlignEngine.h"
 #include "AlignOutput.h"            // absoluteBaseAxisIndex：a0 的下标（含位置虚拟的取法）
 #include "AlignPixelToPlatform.h"   // imageToPlatformSlot：示教求偏移的像素 → 平台
@@ -165,6 +167,12 @@ int AlignEngine::positionVirtualMode(MarkSide eSide) const {
     if (!m_ws.options.bPositionVirtualMode) {
         return -1;
     }
+    // 20261007 ZJH 评审 m5（D-152 订正，§4.1 第 1 条）：位置数不是 8 时两侧都按没开。BV 拍照 / 已拍好 / 闭环 / FAFO / 标定拷贝的位置下标都按
+    // 4VS4 八相机写死（Case3 只有 8 位），分离 4 位开对象侧时会拿对象模板拍目标相机 {2,3}、FAFO 不查对象 OK 与标定就写进品种、
+    // 标定后把对象槽盖到目标标定槽并落盘——随后的对位又必在 Case3 越界。Quartz 统一按普通口径（对位分派照旧回 −10，D-152）
+    if (positionNum() != kPositionVirtualMarkNum) {
+        return -1;
+    }
     bool bOk = false;                                                // 20261006 ZJH 当前品种取到没有
     const AlignProduct product = effectiveProduct(m_nProduct, &bOk); // 20261006 ZJH 现取（BV 读 pCurProductData / 对位工具参数，FVPC 两边同写）
     // 20261006 ZJH 取不到品种：按没开
@@ -191,7 +199,8 @@ bool AlignEngine::positionVirtualPair(MarkSide eSide, std::array<int, 2>* pPair)
         return false;
     }
     const int nN = positionNum();   // 20261006 ZJH 位置数
-    // 20261006 ZJH D-152：实拍子集越出位置数（分离 4 位开目标虚拟等）——BV .at() 越界，Quartz 按没开
+    // 20261006 ZJH D-152：实拍子集越出位置数（分离 4 位开目标虚拟等）——BV .at() 越界，Quartz 按没开。
+    // 20261007 ZJH 评审 m5 起 positionVirtualMode 已只在 8 位给模式，这里只是防御（不可达）
     if (arrPair[0] >= nN || arrPair[1] >= nN) {
         return false;
     }
@@ -219,13 +228,11 @@ int AlignEngine::absoluteBaseIndexNow() const {
     AbsoluteBaseRule rule;                                            // 20261006 ZJH a0 规则（02 §2.8、BAT:26581-26644）
     rule.bSeparate = m_ws.bTargetObjectSeparate;                      // 20261006 ZJH 分离
     rule.bPositionVirtualSystem = m_ws.options.bPositionVirtualMode;  // 20261006 ZJH 系统总开关
-    bool bOk = false;                                                 // 20261006 ZJH 当前品种取到没有
-    const AlignProduct product = effectiveProduct(m_nProduct, &bOk);  // 20261006 ZJH 现取（对位工具里的位置虚拟设置与品种同步）
-    // 20261006 ZJH 品种对象侧开着位置虚拟：按模式取
-    if (bOk) {
-        rule.bObjectVirtual = product.positionVirtual.bObjectEnable;  // 20261006 ZJH 对象虚拟
-        rule.nObjectVirtualMode = product.positionVirtual.nObjectMode;   // 20261006 ZJH 模式
-    }
+    // 20261006 ZJH 品种对象侧位置虚拟（现取：对位工具里的位置虚拟设置与品种同步）。20261007 ZJH 评审 m5：经 positionVirtualMode 取，
+    // 位置数不是 8 时按没开——对象实际按普通口径拍前半，a0 也按前半最后一个取（BV 按模式取的那一格此时是陈旧轴位）
+    const int nObjMode = positionVirtualMode(MarkSide::Object);       // 20261007 ZJH −1 = 没开
+    rule.bObjectVirtual = (nObjMode >= 0);                            // 20261006 ZJH 对象虚拟
+    rule.nObjectVirtualMode = std::max(0, nObjMode);                  // 20261006 ZJH 模式（没开时不用）
     return absoluteBaseAxisIndex(rule, positionNum());   // 20261006 ZJH 下标（越界 −1）
 }
 
@@ -234,6 +241,15 @@ void AlignEngine::latchToolParams(int nProduct) {
     const AlignProduct product = effectiveProduct(nProduct, &bOk);  // 20261006 ZJH 存档 + 内存改动（BV SetProductAlignerParam 整份拷进对位工具）
     m_bToolVirtualObjectEnable = bOk && product.bVirtualObjectEnable;          // 20261006 ZJH 虚拟对象使能
     m_toolProductSize = bOk ? product.size : ProductSizeInfo();                // 20261006 ZJH 产品尺寸
+}
+
+void AlignEngine::consumeToolReload() {
+    // 20261007 ZJH 评审 M1：没有界面的重载请求：什么都不做（取并清，两个请求之间只锁一次）
+    if (!m_bToolReloadPending.exchange(false)) {
+        return;
+    }
+    latchToolParams(m_nProduct);   // 20261007 ZJH 按当前品种（存档 + 内存改动）重新锁存，FVAS / FVPC 之前落盘的改动也随之生效（BV 同：重载取整份品种参数）
+    logProcess(QCoreApplication::translate("AlignEngine", "对位工具重载：界面改了品种参数，按品种 %1 重新取虚拟对象使能与产品尺寸").arg(m_nProduct + 1));
 }
 
 std::vector<int> AlignEngine::loopObjectPositions() const {
@@ -681,8 +697,18 @@ bool AlignEngine::teachSave(int nEx, const QVector<Vec2>& vecOffsets, QString* p
         *pWhy = strMsg;
         return false;
     }
-    // 20261006 ZJH 扩展号（界面所选，不改对位工具的扩展号）：越出 [0, 扩展数] 按 0（BV 越界写到哪由 SetVirtualObjectMarkOffset 的下标检查定，D-154）
-    const int e = (nEx < 0 || nEx > m_ws.nCalibExtensionNum) ? 0 : nEx;
+    // 20261006 ZJH 扩展号（界面所选，不改对位工具的扩展号）。20261007 ZJH 评审 m1（D-154 ④ 订正）：越出 [0, 扩展数] 时 BV 逐项
+    // SetVirtualObjectMarkOffset(k + N·e) 下标越界返回 FALSE、不写（vsAlignToolParam.cpp:4938-4949），且不看返回值照样回 TRUE——一项都写不进；
+    // Quartz 一项不写、这一步回失败并点名（修前按 0 写进了第 0 块）。只到界面，PLC 不可见。
+    //（求偏移 / 手输经 SetAlignExProductIndex，BV 那里越界本就归 0，BAT:24896-24908，照抄）
+    if (nEx < 0 || nEx > m_ws.nCalibExtensionNum) {
+        const QString strMsg = QCoreApplication::translate("AlignEngine", "存虚拟对象偏移的扩展号 %1 不在 0..%2（扩展数）：一项都没写")
+                                   .arg(nEx).arg(m_ws.nCalibExtensionNum);   // 20261007 ZJH 点名扩展号与合法范围
+        setError(AlignErrCode::SetVirtualAlnFail, {}, strMsg);   // 20261007 ZJH 记 2036（同示教其余失败）
+        *pWhy = strMsg;                                          // 20261007 ZJH 原因交给示教状态
+        return false;                                            // 20261007 ZJH 失败
+    }
+    const int e = nEx;                                     // 20261006 ZJH 扩展号（已核在 [0, 扩展数]）
     const int nLen = nN * (1 + m_ws.nCalibExtensionNum);   // 20261006 ZJH 偏移表应有的项数
     QString strErr;   // 20261006 ZJH 落盘失败原因
     // 20261006 ZJH 写第 k + N·e 项并落盘（SaveProductDataInfo 整份写）；表短的先补 0 到 N·(1 + 扩展数)

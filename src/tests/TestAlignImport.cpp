@@ -735,6 +735,46 @@ TEST_CASE("P1-5b 评审 m4 标定模板 0 不可用：标定类整类按不可�
     }
 }
 
+TEST_CASE("P2-3 评审 m8 虚拟对象模板 0 缺失而候补可用：按标定类口径整类不收（虚拟对象示教只用模板 0，候补帮不上）——不建虚拟对象节点、"
+          "位置映射留空、报告点名；模板 0 在时照建") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));   // 20261007 ZJH 训练模板要 HALCON
+    RootGuard root;                                          // 20261007 ZJH 临时 recipes 根
+    AlignImportOptions opt;                                  // 20261007 ZJH 导入选项
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));   // 20261007 ZJH 位置 1 用模拟相机
+    const QString strVirtNode = QString::fromUtf8(quartz::app::kAlignImportVirtualObjectNode);   // 20261007 ZJH 虚拟对象节点名
+    // 20261007 ZJH 模板 0 缺 / 在两种
+    for (bool bHaveM0 : {false, true}) {
+        INFO("模板 0 在：", bHaveM0);
+        Fixture fx;                                          // 20261007 ZJH 夹具副本
+        // 20261007 ZJH 位置 1 的虚拟对象模板：只有候补 1（或模板 0 + 候补 1）
+        fx.writeTemplate(QStringLiteral("WS0/Jobs/001/VirtualObjectModels/Pos0_M1"), kB, kBx, kBy);
+        // 20261007 ZJH 模板 0 在的那一轮再写模板 0
+        if (bHaveM0) {
+            fx.writeTemplate(QStringLiteral("WS0/Jobs/001/VirtualObjectModels/Pos0_M0"), kA, kAx, kAy);
+        }
+        Solution sol = baseSolution();                       // 20261007 ZJH 导入前的方案
+        AlignImportOutcome out;                              // 20261007 ZJH 导入结果
+        REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+        INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
+        AlignConfig cfg;                                     // 20261007 ZJH 导入后的 align 段
+        QString strErr;                                      // 20261007 ZJH 解析失败原因
+        REQUIRE_MESSAGE(AlignConfig::fromJson(sol.align, &cfg, &strErr), s8(strErr));
+        REQUIRE(cfg.vecWorkstations.size() == 1);
+        const AlignPositionConfig* pPos0 = cfg.vecWorkstations[0].position(0);   // 20261007 ZJH 位置 1 的映射
+        REQUIRE(pPos0 != nullptr);
+        // 20261007 ZJH 按模板 0 在不在分别核
+        if (bHaveM0) {
+            CHECK(nodeOf(sol, kStation0, strVirtNode) != nullptr);   // 20261007 ZJH 模板 0 在：照建
+            CHECK(pPos0->virtualObject.strNode == strVirtNode);
+        } else {
+            CHECK(nodeOf(sol, kStation0, strVirtNode) == nullptr);   // 20261007 ZJH 不建（建了示教永远拍不成，修前留空槽靠候补）
+            CHECK(pPos0->virtualObject.strNode.isEmpty());
+            CHECK(warnHas(out, QStringLiteral("虚拟对象模板 0")));   // 20261007 ZJH 点名
+            CHECK(nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportTargetNode)) != nullptr);   // 20261007 ZJH 目标照常
+        }
+    }
+}
+
 TEST_CASE("P1-7 旧数据迁移：品种 extra 的 bvTemplatesNotLoaded 与品种表顶层的 bvTemplatesNotLoadedDefault 读到即丢、存盘不再写；"
           "导入后加大品种数，新品种不带任何登记（D-098 撤销）") {
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));

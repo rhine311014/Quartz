@@ -447,7 +447,8 @@ bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* p
     const Axis3 axisTarCalibHalf = vecCalib[static_cast<std::size_t>(nN / 2)].axisBench;   // 20261006 ZJH Q_{N/2}
     const bool bReadTar = in.bReadTargetPlatform;   // 20261006 ZJH P2-2b 跨 PC 模式 1：目标用读回的平台坐标（不查目标槽、不查目标 OK、不换算）
     // 20261006 ZJH P2-3 位置虚拟（BAT:25300-25375）：总开关开时，品种开着位置虚拟的一侧只要求实拍两位置（OK 检查、标定槽、换算）；
-    // 补角点只在分离 8 位（BAT:25513「m_bTargetObjectCamSeparate && m_iMarkNum == 8」）。实拍子集越出位置数时按没开处理（D-152）
+    // 补角点只在分离 8 位（BAT:25513「m_bTargetObjectCamSeparate && m_iMarkNum == 8」）。实拍子集越出位置数时按没开处理（D-152）；
+    // 20261007 ZJH 评审 m5：位置数不是 8 时两侧都按没开（BV 子集检查不看位置数，分离 4 位开对象侧时对象半一个都不查就拿陈旧点求取、写进品种）
     std::array<int, 2> arrObjPair{};   // 20261006 ZJH 对象实拍两位置
     std::array<int, 2> arrTarPair{};   // 20261006 ZJH 目标实拍两位置
     const bool bObjPv = positionVirtualPair(MarkSide::Object, &arrObjPair);   // 20261006 ZJH 对象侧位置虚拟生效
@@ -611,6 +612,7 @@ void AlignEngine::cmdFafo(const BvCommand& cmd) {
     const int nN = positionNum();   // 20261006 ZJH 位置数
     // 20261006 ZJH 步骤 0（目标）/ 1（对象）：取轴写轴位槽 → 采图 → 用二维码标定板求「图像 ↔ 板」映射。二维码关联标定（CalibTargetMarkEnable）
     // 归 P6、导入时已按不支持拒绝，能用的品种必然没开，BV 走的就是「请开启二维码关联标定」失败分支（VA.cpp:47785-47800 / 48210-48222）。
+    // 20261007 ZJH 评审 m7：导入只在分离工位判它（BV 只在分离时读这个键），不分离工位 BV 不读、按缺省没开，走的是同一个失败分支。
     // 采图（SnapSearchImage）不做：结局只有这一种失败、PLC 看到的回复相同（R-050）
     if (nType == 0 || nType == 1) {
         const bool bTarget = (nType == 0);   // 20261006 ZJH 目标步

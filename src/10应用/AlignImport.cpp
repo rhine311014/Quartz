@@ -552,6 +552,8 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             for (const MarkKind& k : kMarkKinds) {
                 const QString strNode = QString::fromUtf8(k.szNode);   // 20261006 ZJH 这一类的节点名（中文名：按 UTF-8 解，不能用 Latin1）
                 const bool bCalibKind = QLatin1String(k.szTplKind) == QLatin1String(kTplKindCalib);   // 20261006 ZJH 是不是标定类
+                // 20261007 ZJH P2-3 评审 m8：是不是虚拟对象类——虚拟对象示教拍照只用模板 0（候补区间 [0,0]），与标定类同口径
+                const bool bVirtualKind = QLatin1String(k.szTplKind) == QLatin1String(kTplKindVirtual);
                 QMap<int, KindSet> mapSets;                            // 20261006 ZJH P1-7 品种 → 这一类在这个位置的模板集（只收有可用模板的品种）
                 // 20261006 ZJH P1-7 逐个有模板的品种（升序）：每个品种各读各的模板（BV 每个品种 Jobs/NNN/*Models、JobCalibs/NNN/CalibModels 各一套）
                 for (int p : lstTplProducts) {
@@ -625,6 +627,15 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                                                    .arg(p + 1).arg(pos.nIndex + 1));
                             lstWhy << QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的标定模板 0 不可用（FCLB 只用模板 0）").arg(p + 1);   // 20261006 ZJH 失败时点名
                             continue;   // 20261006 ZJH 本品种的资产不搬、份数不计
+                        }
+                        // 20261007 ZJH P2-3 评审 m8：虚拟对象类——示教拍虚拟对象只用模板 0（BV ExecuteAlnVirtualObjectSearch(nPos, 0)），候补帮不上：
+                        // 同标定类，这个品种的虚拟对象模板整类不收、点名（修前按目标 / 对象口径留空槽靠候补，示教永远拍不成）
+                        if (bVirtualKind) {
+                            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 位置 %2 的虚拟对象模板 0 不可用：虚拟对象示教只用模板 0，候补模板帮不上——"
+                                                                                                 "这个品种不装虚拟对象模板，切到它拍虚拟对象时报虚拟对象定位工具无效")
+                                                   .arg(p + 1).arg(pos.nIndex + 1));
+                            lstWhy << QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的虚拟对象模板 0 不可用（示教只用模板 0）").arg(p + 1);   // 20261007 ZJH 失败时点名
+                            continue;   // 20261007 ZJH 本品种的资产不搬、份数不计
                         }
                         // 20261006 ZJH 目标 / 对象：模板 0 留空槽（节点报未训练、照样试候补；BV 模板 0 加载失败同样只能靠候补）
                         fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 位置 %2 的「%3」模板 0 不可用：只能靠候补模板定位")

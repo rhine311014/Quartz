@@ -1437,6 +1437,10 @@
             <translation>, product size L1 %1 W1 %2 L2 %3 W2 %4</translation>
         </message>
         <message>
+            <source>对位工具重载：界面改了品种参数，按品种 %1 重新取虚拟对象使能与产品尺寸</source>
+            <translation>Align tool reloaded: product parameters were changed in the UI; virtual object enable and product size re-read from product %1</translation>
+        </message>
+        <message>
             <source>虚拟对象 Mark 回放失败（%1）：位置数 %2（%3）求不出 Mark 坐标系或偏移表不够</source>
             <translation>Virtual object Mark replay failed (%1): with %2 positions (%3) the Mark coordinate system cannot be built or the offset table is too short</translation>
         </message>
@@ -1535,6 +1539,10 @@
         <message>
             <source>要存的偏移个数 %1 与位置数 %2 不一致</source>
             <translation>Offset count to save %1 does not match the position count %2</translation>
+        </message>
+        <message>
+            <source>存虚拟对象偏移的扩展号 %1 不在 0..%2（扩展数）：一项都没写</source>
+            <translation>Extension index %1 for saving virtual object offsets is outside 0..%2 (extension count): nothing was written</translation>
         </message>
         <message>
             <source>存虚拟对象偏移：品种 %1、扩展 %2，%3 项</source>
@@ -2370,6 +2378,10 @@
             <translation>%1: regional offset is enabled, but rows %2 × columns %3 is not within 1..25 (rows and columns at least 1, S-OFS-09); not imported</translation>
         </message>
         <message>
+            <source>虚拟对象 Mark 已启用，但平台选项 ShowVirtualObjectTemplate（显示虚拟对象模板）关着：BV 运行页一刷新就把当前品种内存里的虚拟对象使能改成 0，之后存品种落盘 0、对位工具重载后按没开跑；Quartz 照原值导入（这道门控待 P2-5 定），导入后核对</source>
+            <translation>Virtual object Mark is enabled, but platform option ShowVirtualObjectTemplate (show virtual object template) is off: BV clears the current product's in-memory virtual object enable to 0 as soon as the run page refreshes, later writes 0 when the product is saved, and runs without it after the align tool reloads; Quartz imports the original value (this gate is to be decided in P2-5) - verify after import</translation>
+        </message>
+        <message>
             <source>虚拟对象 Mark 已启用，但位置数 %1（%2）的组合 BV 求不出 Mark 坐标系、每次对位都失败（只认分离 4 位 / 不分离 2–6 位）；照导</source>
             <translation>Virtual object Mark is enabled, but with %1 positions (%2) BV cannot build the Mark coordinate system and every alignment fails (only 4 separated / 2–6 non-separated positions); imported as is</translation>
         </message>
@@ -2794,8 +2806,8 @@
             <translation>Position virtual master switch is on, but the workstation is not target/object separated: BV alignment dispatch has no matching case and every alignment fails (02 §2.5.1); imported as is</translation>
         </message>
         <message>
-            <source>位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败，照导</source>
-            <translation>Position virtual master switch is on, but the workstation has %1 separated positions (only 8 are supported): alignment fails when a product enables position virtual; imported as is</translation>
+            <source>位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败；Quartz 在这里把位置虚拟两侧都按没开（拍照、已拍好、闭环拍对象、FAFO 求取都按普通口径，标定后不做虚拟位置拷贝），BV 则会用对象模板拍目标相机、把对象标定拷到目标标定槽，照导</source>
+            <translation>Position virtual master switch is on, but the workstation is separated with %1 positions (only separated 8 positions are supported): alignment fails when a product enables position virtual; Quartz treats position virtual as off on both sides here (snapping, already-snapped check, closed-loop object snapping and FAFO computation follow the normal rules, no virtual position copy after calibration), whereas BV snaps target cameras with the object template and copies object calibration into target calibration slots; imported as is</translation>
         </message>
         <message>
             <source>权限树不导入（QU-09：沿用 Quartz 用户体系）</source>
@@ -8103,6 +8115,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>品种 %1 的标定模板 0 不可用（FCLB 只用模板 0）</source>
             <translation>Calibration template 0 of product %1 is unusable (FCLB only uses template 0)</translation>
+        </message>
+        <message>
+            <source>品种 %1 位置 %2 的虚拟对象模板 0 不可用：虚拟对象示教只用模板 0，候补模板帮不上——这个品种不装虚拟对象模板，切到它拍虚拟对象时报虚拟对象定位工具无效</source>
+            <translation>Virtual object template 0 of product %1 position %2 is unusable: virtual object teaching uses template 0 only and candidate templates cannot help - no virtual object template is installed for this product; snapping the virtual object after switching to it reports the virtual object search tool as invalid</translation>
+        </message>
+        <message>
+            <source>品种 %1 的虚拟对象模板 0 不可用（示教只用模板 0）</source>
+            <translation>Virtual object template 0 of product %1 is unusable (teaching only uses template 0)</translation>
         </message>
         <message>
             <source>品种 %1 位置 %2 的「%3」模板 0 不可用：只能靠候补模板定位</source>

@@ -111,6 +111,10 @@ struct AlignHooks {
     std::function<bool(bool bStart, QString* pErr)> fnStartStop;
     // 20261005 ZJH 对位引擎此刻在不在跑（没接按停着算）。切品种只在停着时放行（S-UI-06）；结构改动重装后按它决定起不起
     std::function<bool()> fnRunning;
+    // 20261007 ZJH P2-3 评审 M1：BV 工位名 → 请求这个工位的对位引擎重载对位工具（AlignEngine::reloadToolParams：不阻塞、多次合并，引擎下一条指令
+    // 按当前品种重新取虚拟对象使能与产品尺寸；引擎没在跑 / 没装配好什么都不做，下次启动自然按品种装）。品种页每写成功一项就调一次——
+    // BV 界面改产品参数一定伴随一次工具重载（D-149 订正），只有 PLC 的 FVAS / FVPC 不重载。没接：品种照写，这两项要等停起才生效
+    std::function<void(const QString& strWorkstation)> fnReloadToolParams;
 };
 
 }  // namespace quartz::ui

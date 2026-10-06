@@ -110,6 +110,11 @@ public:
     // 20261006 ZJH P2-3：投递一步虚拟对象示教（BV「计算虚拟对象位置」对话框，08 §4.4.2；界面在 P2-5）。任意线程调：与内部指令同一条队列，
     // 引擎线程下一拍、先于 PLC 轮询执行，一律不回复 PLC；结果看状态快照的 virtualTeach（nSeq 涨 1）。没在跑 / 排队已满返回假并写 *pErr
     bool postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr);
+    // 20261007 ZJH P2-3 评审 M1（D-149 订正）：请求一次「对位工具重载」——界面（对位品种页）写了品种参数之后调。BV 界面改产品参数一定伴随一次
+    // 工具重载（单平台产品设置 StopNow 挂起 → 弹窗 → UpdateCurVisionASMTool → InitAlignTool → SetProductAlignerParam → 恢复，VisionASMDLG:2527-2640；
+    // 运行中主界面的「产品设置」按钮禁用，VisionASMDLG:3759），只有 PLC 指令 FVAS / FVPC 改的不重载。任意线程调、不阻塞、多次合并成一次：
+    // 只置一个原子旗，引擎线程在下一条指令（含内部指令与示教步）取品种时先按当前品种重新锁存对位工具参数；引擎没在跑时等下次启动（启动必重载）
+    void reloadToolParams();
 
     // 20261006 ZJH P2-2b：手动选点端口（S-HSK-12、04 §4.6、QU-10）。只在引擎没运行时设（控制线程）；nullptr = 没接——
     // 开着手动选点时一律按「没选成」失败（指令照定位失败回复）。端口由调用方持有、生命周期长于本对象
@@ -366,7 +371,8 @@ private:
     void cmdFvas(const BvCommand& cmd);      // 20261006 ZJH FVAS 虚拟 Mark 开关（03 §2.26：改品种并立即落盘，回 [58, R]）
     void cmdFvpc(const BvCommand& cmd);      // 20261006 ZJH FVPC 位置虚拟模式与产品尺寸（03 §2.45：模式越出 0..4 归 0、读 B+22 两组 XY 当尺寸）
     // 20261006 ZJH 某侧生效的位置虚拟模式：系统总开关开且当前品种（存档 + 内存改动，现取）该侧开着时给模式 0..3，否则 −1。
-    // 拍照位置码 11、FACO / FALG / FAAL 判「已拍好」、闭环拍对象、对位分派都用它（BV 各处读的就是当前品种参数）
+    // 拍照位置码 11、FACO / FALG / FAAL 判「已拍好」、闭环拍对象、FAFO 求取、a0、标定后的虚拟拷贝都用它（BV 各处读的就是当前品种参数）。
+    // 20261007 ZJH 评审 m5（D-152 订正）：另要求位置数 = 8，否则两侧都按没开（对位分派不经这里，Case3 而 N ≠ 8 照旧回 −10）
     int positionVirtualMode(MarkSide eSide) const;
     // 20261006 ZJH 闭环（FAAL / FAAC）拍对象的位置：分离 ∧ 系统开 ∧ 品种对象虚拟开 → 实拍两位置；否则对象侧（分离前半 / 不分离全部）。
     // X-33【修】：BV 在「系统开、品种对象没开」时 FAAL 拍后半、FAAC 拍 {0,1,2,3}，Quartz 一律前半
@@ -389,6 +395,8 @@ private:
     int absoluteBaseIndexNow() const;
     // 20261006 ZJH D-149 锁存对位工具里的两项（虚拟对象使能、产品尺寸）：loadRuntime（启动、切品种）调，取该品种的存档 + 内存改动
     void latchToolParams(int nProduct);
+    // 20261007 ZJH 评审 M1：界面请求过重载（reloadToolParams 置的旗）就按当前品种重新锁存一次并清旗；productAvailable 开头调（引擎线程）
+    void consumeToolReload();
     // 20261006 ZJH 一步虚拟对象示教（引擎线程，tick 从内部队列取出后调）
     void executeVirtualTeach(const AlignVirtualTeachRequest& req);
     bool teachSnapObject(int nPos, QString* pWhy);    // 20261006 ZJH 拍对象一个位置（BV SingleCameraAlignerObjectSearchExFOBJ：读轴、模板 0、不回复）
@@ -536,6 +544,10 @@ private:
     std::atomic<bool> m_bFixTargetCheck{false};          // 20261006 ZJH P2-2a：固定目标验证中（setFixTargetCheckActive 置；tick 与 FACO 看它）
     mutable std::mutex m_mutexInternal;                  // 20261006 ZJH P2-2a：护内部指令队列（投递在任意线程、取出在引擎线程）
     std::deque<InternalItem> m_queInternal;              // 20261006 ZJH P2-2a：内部指令队列（postInternalCommand 投、tick 取）；20261006 ZJH P2-3 也装虚拟对象示教
+    // 20261007 ZJH 评审 M1：界面请求的对位工具重载还没做（reloadToolParams 任意线程置、consumeToolReload 引擎线程取并清；loadRuntime 锁存前清）。
+    // 不进内部队列：一来多次改参合并成一次、不占 16 条的排队上限；二来队列只在每拍开头取，取完到读 PLC 指令之间投进来的重载会被下一条指令越过，
+    // 旗在取品种时看，写品种（界面线程）先于置旗，下一条指令一定读到新值
+    std::atomic<bool> m_bToolReloadPending{false};
 
     // ---------------------------------------------------------------- 运行状态（只在引擎线程上读写；线程不在时控制线程可读写）
     int m_nProduct = 0;                      // 20261005 ZJH 当前品种号（品种与标定同号，S-CFG-16）
@@ -610,7 +622,8 @@ private:
     QVector<AlignSearchSlot> m_vecVirtualSlots;
     AlignVirtualTeachState m_teach;            // 20261006 ZJH 虚拟对象示教的状态（publishStatus 拷进快照）
     // 20261006 ZJH D-149 对位工具里锁存的两项（BV m_AlignermentParam 的 VirtualObjectMarkEnable / ProductSizeInfo）：loadRuntime 时从品种取，
-    // FVAS / FVPC 只落盘不改它们（bApplyVirtualParamsNow 打开时同步改）；productAvailable 用它们盖掉 m_prodCmd 里的同名项
+    // FVAS / FVPC 只落盘不改它们（bApplyVirtualParamsNow 打开时同步改）；productAvailable 用它们盖掉 m_prodCmd 里的同名项。
+    // 20261007 ZJH 评审 M1：界面写品种后请求的重载（reloadToolParams）同样重取
     bool m_bToolVirtualObjectEnable = false;
     ProductSizeInfo m_toolProductSize;
 

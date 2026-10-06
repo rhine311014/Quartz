@@ -593,13 +593,17 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
         BvXmlIn inOpt = in.sub(QStringLiteral("PlatformOptionInfo"));                // 20261005 ZJH 子段（整节缺失也不报错，07 §5.6）
         if (!readOptions(ctx, inOpt, &ws.options, &cr.comm, &lstUnsupported, pErr)) return false;   // 20261005 ZJH 读
         // 20261006 ZJH P2-3 位置虚拟总开关开着、形态却不是分离 8 位置：不分离时 BV 对位分派没有对应情形、每次对位都失败（02 §2.5.1）；
-        // 分离非 8 位时 BV 的位置下标写死 0..7（越界抛异常或结果无意义），Quartz 品种开了位置虚拟时对位回失败——照导、提示
+        // 分离非 8 位时 BV 的位置下标写死 0..7（越界抛异常或结果无意义），Quartz 品种开了位置虚拟时对位回失败——照导、提示。
+        // 20261007 ZJH 评审 m5：补一句后果——Quartz 在非 8 位时把位置虚拟两侧都按没开（拍照 / 已拍好 / 闭环 / FAFO 求取按普通口径，标定后不做虚拟拷贝），
+        // BV 则会用对象模板拍目标相机、把对象标定盖到目标标定槽
         if (ws.options.bPositionVirtualMode && !ws.bTargetObjectSeparate) {
             ctx.pReport->add(BvImportItemKind::Warning, inOpt.where(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")),
                              QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位不是目标对象分离：BV 对位分派没有对应情形、每次对位都失败（02 §2.5.1），照导"));
         } else if (ws.options.bPositionVirtualMode && ws.nPositionNum != 8) {
             ctx.pReport->add(BvImportItemKind::Warning, inOpt.where(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")),
-                             QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败，照导").arg(ws.nPositionNum));
+                             QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败；"
+                                                                     "Quartz 在这里把位置虚拟两侧都按没开（拍照、已拍好、闭环拍对象、FAFO 求取都按普通口径，标定后不做虚拟位置拷贝），"
+                                                                     "BV 则会用对象模板拍目标相机、把对象标定拷到目标标定槽，照导").arg(ws.nPositionNum));
         }
     }
     // 20261005 ZJH 第二通信口：启用即不支持（平台表那一行已记），整段原样

@@ -302,16 +302,17 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
     }
     // 20261006 ZJH P2-3 后处理 ①'：虚拟位置拷贝（02 §2.3.12；XVA:13920-14047 ExecuteCalibrate_CopyInfo_VirtualMode，FCLB 在对象基准位之后调，
     // XVA:8776）。系统总开关开且当前品种对象侧开着位置虚拟时，按模式把刚标定的槽拷给配对的虚拟位置（0：0→2、1→3；1：2→0、3→1；
-    // 2：0→1、2→3；3：1→0、3→2，都加 N·e）。只拷对象侧、不看位置数（R-103，照抄）；模式非法时 BV 回失败（Quartz 模式只收 0..3，不可达）
+    // 2：0→1、2→3；3：1→0、3→2，都加 N·e）。只拷对象侧（R-103，照抄）；模式非法时 BV 回失败（Quartz 模式只收 0..3，不可达）。
+    // 20261007 ZJH 评审 m5（R-103 订正）：BV 不看位置数，分离 4 位开对象侧时把对象槽 0 / 1 盖到目标标定槽 2 / 3 并落盘；Quartz 位置虚拟只在 8 位生效
+    //（positionVirtualMode 已含这一条），其余位置数按没开、不拷
     if (m_ws.options.bPositionVirtualMode) {
-        bool bProdOk = false;                                                    // 20261006 ZJH 当前品种取到没有
-        const AlignProduct prod = effectiveProduct(m_nProduct, &bProdOk);       // 20261006 ZJH BV 读 pCurProductData（品种数据，现取）
+        const int nObjMode = positionVirtualMode(MarkSide::Object);   // 20261006 ZJH BV 读 pCurProductData（品种数据，现取）；−1 = 没开（20261007 ZJH 含位置数不是 8）
         // 20261006 ZJH 品种对象侧开着位置虚拟才拷
-        if (bProdOk && prod.positionVirtual.bObjectEnable) {
-            const int nDst = positionVirtualCalibCopyDest(prod.positionVirtual.nObjectMode, nCalibPos, nN);   // 20261006 ZJH 目的槽（−1 不拷、−2 模式非法）
+        if (nObjMode >= 0) {
+            const int nDst = positionVirtualCalibCopyDest(nObjMode, nCalibPos, nN);   // 20261006 ZJH 目的槽（−1 不拷、−2 模式非法）
             // 20261006 ZJH 模式非法：BV return FALSE → ReportCalibResult(FALSE)
             if (nDst == -2) {
-                setError(AlignErrCode::CalibCopyPosDataErr, {nRem}, QCoreApplication::translate("AlignEngine", "对象位置虚拟模式 %1 非法").arg(prod.positionVirtual.nObjectMode));
+                setError(AlignErrCode::CalibCopyPosDataErr, {nRem}, QCoreApplication::translate("AlignEngine", "对象位置虚拟模式 %1 非法").arg(nObjMode));
                 replyResult(BvCmd::FCLB, BvResultKind::Fail);
                 return;
             }

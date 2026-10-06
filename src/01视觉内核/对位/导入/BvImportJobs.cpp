@@ -147,8 +147,10 @@ struct ProductSwitch {
 const ProductSwitch kUnsupportedProductSwitches[] = {
     {"TargetMultiMarkMode/nMultiMarkMode", "TargetMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "目标多标记点模式（P2）")},
     {"ObjectMultiMarkMode/nMultiMarkMode", "ObjectMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "对象多标记点模式（P2）")},
-    {"CalibTargetMarkEnable", "CalibTargetMarkEnable", QT_TRANSLATE_NOOP("BvImport", "关联标定（P6）")},
 };
+// 20261007 ZJH P2-3 评审 m7：关联标定开关（CalibTargetMarkEnable）移出上表——BV 只在目标对象分离工位读它（见 kSeparateOnlySections），
+// 不分离工位开着也不执行，原来一律判不支持是误报。分离工位开着照旧判不支持（P6）
+const ProductSwitch kSeparateOnlyUnsupportedSwitch = {"CalibTargetMarkEnable", "CalibTargetMarkEnable", QT_TRANSLATE_NOOP("BvImport", "关联标定（P6）")};
 
 // 20261005 ZJH 受平台级总开关管的品种级开关：平台选项里的总开关也开着，品种标志才在 BV 里生效（才判不支持）；
 // 总开关关着时品种标志只是留在文件里的旧值（常见：先开平台选项、在品种里设好，后来又把平台选项关掉），BV 照常按普通品种跑——
@@ -184,10 +186,16 @@ const ProductSwitch kMarkedProductSwitches[] = {
 // 20261005 ZJH AlignParam 下 P2+ 才用、BV 又是必需的段（缺了 BV 整份失败）：只查在不在，内容原样保留。
 // 20261006 ZJH P2-2a：PositionModeInfo、ProductSizeInfo、八字三键、AlignOffsetByArea 改为逐键读（readProduct），移出本表
 // 20261006 ZJH P2-3：ProductPositionVirtualInfo、VObjectEnable 改为逐键读（readProduct），移出本表
+// 20261007 ZJH P2-3 评审 m7：关联模板四键移到 kSeparateOnlySections（不分离工位 BV 不找）
 const char* const kRequiredP2Sections[] = {
-    "WeldInfo", "BendInfo", "CalibTargetMarkEnable", "CalibTargetMarkPatternMode",
-    "CalibTargetDMCodeOutLineEnable", "CalibTargetDMCodeOutLinePercent", "InspectCandidateEnable", "InspectCandidateSyncEnable",
+    "WeldInfo", "BendInfo", "InspectCandidateEnable", "InspectCandidateSyncEnable",
     "InspectCandidateOffset0", "InspectCandidateOffset1", "InspectCandidateOffset2", "InspectCandidateOffset3", "InspectCandidateOffset4",
+};
+
+// 20261007 ZJH P2-3 评审 m7：关联模板四键——BV 加载品种时只在目标对象分离（m_bTargetObjectCamSeparate）的工位找，缺了 goto LoadFailed
+//（vsBaseVisionAlign.cpp:23757-23789）；不分离工位不找、不读（内存里留构造缺省）。只查在不在，内容原样保留
+const char* const kSeparateOnlySections[] = {
+    "CalibTargetMarkEnable", "CalibTargetMarkPatternMode", "CalibTargetDMCodeOutLineEnable", "CalibTargetDMCodeOutLinePercent",
 };
 
 // 20261005 ZJH 读一个品种的 Job.xml（nIndex：品种下标；strRel：文件相对路径）
@@ -403,6 +411,17 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     }
     // 20261006 ZJH ---- P2-3 虚拟（VObjectEnable 与 ProductPositionVirtualInfo 四键 BV 必需，缺了 goto LoadFailed，VBA:22139-22178、23694-23700）----
     if (!in.readBool(QStringLiteral("VObjectEnable"), BvKeyRule::Required, &p.bVirtualObjectEnable, pErr)) return false;   // 20261006 ZJH 虚拟对象使能
+    // 20261007 ZJH P2-3 评审 m6：BV vcBaseVisionAlign::GetVirtualObjectMarkEnable（vsBaseVisionAlign.cpp:59197-59214）在平台选项
+    // ShowVirtualObjectTemplate 关着（缺键按 0，结构缺省 FALSE）时把当前品种内存里的使能改成 FALSE；运行页刷新按钮时就调它
+    //（DlgVisionRunAlignInfo.cpp:1114 / 1312），之后任一次存品种落盘 0、对位工具下次重载按没开跑。这道门控 Quartz 暂不做（P2-5 定），
+    // 导入照原值、告警点名
+    if (p.bVirtualObjectEnable && platformOptionSwitch(ws, "ShowVirtualObjectTemplate") == 0) {
+        ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("VObjectEnable")),
+                         QCoreApplication::translate("BvImport", "虚拟对象 Mark 已启用，但平台选项 ShowVirtualObjectTemplate（显示虚拟对象模板）关着：BV 运行页一刷新就把"
+                                                                 "当前品种内存里的虚拟对象使能改成 0，之后存品种落盘 0、对位工具重载后按没开跑；Quartz 照原值导入"
+                                                                 "（这道门控待 P2-5 定），导入后核对"),
+                         QStringLiteral("ShowVirtualObjectTemplate"));
+    }
     {
         // 20261006 ZJH 偏移表项数 = N·(1+扩展数)（开多标定扩展时；否则 N，VBA:23701-23709 SetVirtualObjectMarkPatternNum）；VObjectPatNum 键 BV 加载时
         // 不读（按平台重算），原样留在 extra。缺的 Offset<k> 按 0（BV resize 补零）
@@ -462,6 +481,12 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     for (const char* szKey : kRequiredP2Sections) {                                   // 20261005 ZJH 逐个
         if (!in.requirePresent(QString::fromLatin1(szKey), pErr)) return false;       // 20261005 ZJH 缺了 BV 整份失败
     }
+    // 20261007 ZJH P2-3 评审 m7：关联模板四键只在分离工位必需（不分离工位 BV 不找：缺了照导、在也原样留着）
+    if (ws.bTargetObjectSeparate) {
+        for (const char* szKey : kSeparateOnlySections) {                             // 20261007 ZJH 逐个
+            if (!in.requirePresent(QString::fromLatin1(szKey), pErr)) return false;   // 20261007 ZJH 缺了 BV 整份失败
+        }
+    }
     // 20261005 ZJH ---- F 模板相关 ----
     if (!readTemplateSide(in, QStringLiteral("Target"), ws.nPositionNum, &p.target, &oBv, pErr)) return false;   // 20261005 ZJH 目标侧
     if (!readTemplateSide(in, QStringLiteral("Object"), ws.nPositionNum, &p.object, &oBv, pErr)) return false;   // 20261005 ZJH 对象侧
@@ -469,6 +494,15 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     for (const ProductSwitch& sw : kUnsupportedProductSwitches) {                     // 20261005 ZJH 不支持表
         const QString strPath = QString::fromLatin1(sw.szPath);                       // 20261005 ZJH 键路径
         if (in.peekInt(strPath, 0) != 0) {                                            // 20261005 ZJH 开着
+            flagUnsupported(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
+                            QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
+        }
+    }
+    // 20261007 ZJH P2-3 评审 m7：关联标定开关只在分离工位判（BV 只在分离时读；不分离工位开着也不执行，原值原样留在 extra）
+    if (ws.bTargetObjectSeparate) {
+        const ProductSwitch& sw = kSeparateOnlyUnsupportedSwitch;                     // 20261007 ZJH 关联标定
+        const QString strPath = QString::fromLatin1(sw.szPath);                       // 20261007 ZJH 键路径
+        if (in.peekInt(strPath, 0) != 0) {                                            // 20261007 ZJH 开着
             flagUnsupported(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
                             QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
         }
