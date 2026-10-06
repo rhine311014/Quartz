@@ -49,6 +49,8 @@ public:
     bool bWithAux = false;
     quartz::align::Vec2 vObjAux0Px, vObjAux1Px;                  // 20261005 ZJH 对象 aux0 / aux1 相对主点（px）
     quartz::align::Vec2 vTarAux0Px, vTarAux1Px;                  // 20261005 ZJH 目标 aux0 / aux1 相对主点（px）
+    // 20261006 ZJH P2-2a：aux2（4v4 方式 8–11 权重解取圆相机的 aux2 当圆心）相对主点（px），缺省 0 = 圆心就在主点上
+    quartz::align::Vec2 vObjAux2Px, vTarAux2Px;
 
     // 20261005 ZJH 缺省布景：N=2 不分离，两颗对象 Mark 相距 100 mm，两台相机分别看两颗目标 Mark
     // 参数: dDx/dDy/dDeg - 对象相对目标的初始错位（产品绕中点转 dDeg 再平移）；dNoise - 像点噪声 σ；uSeed - 噪声种子
@@ -145,6 +147,8 @@ public:
             const quartz::align::Vec2 a1 = px + (bTarget ? vTarAux1Px : vObjAux1Px);
             r.arrAux[0] = quartz::align::PosAux{a0.dX, a0.dY, 0.0};
             r.arrAux[1] = quartz::align::PosAux{a1.dX, a1.dY, 0.0};
+            const quartz::align::Vec2 a2 = px + (bTarget ? vTarAux2Px : vObjAux2Px);   // 20261006 ZJH P2-2a 圆心
+            r.arrAux[2] = quartz::align::PosAux{a2.dX, a2.dY, 0.0};
         }
         r.dAngleDeg = (bTarget ? 0.0 : sign.nD * m_axes.dD) - c.dRotDeg;
         r.dScore = 0.95;

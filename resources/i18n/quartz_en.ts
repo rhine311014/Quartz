@@ -91,12 +91,8 @@
             <translation>Alignment station %1: camera mounting %2 is outside P1 scope (only 0 = separate fixed is supported)</translation>
         </message>
         <message>
-            <source>对位工位 %1：多标定扩展（%2 个）不在 P1 范围</source>
-            <translation>Alignment station %1: multi-calibration extension (%2) is outside P1 scope</translation>
-        </message>
-        <message>
-            <source>对位工位 %1：位置数 %2（%3）每侧 %4 个点，不在 P1 范围（只做 1v1 / 2v2）</source>
-            <translation>Alignment station %1: %2 positions (%3) give %4 points per side, outside P1 scope (only 1v1 / 2v2)</translation>
+            <source>对位工位 %1：位置数 %2（%3）没有对应的对位方式（只有每侧 1..5 个点的 1v1…5v5）</source>
+            <translation>Alignment workstation %1: position count %2 (%3) has no matching alignment method (only 1v1...5v5 with 1..5 points per side)</translation>
         </message>
         <message>
             <source>目标对象分离</source>
@@ -349,6 +345,14 @@
             <translation>Failed to start the engine thread of alignment workstation %1</translation>
         </message>
         <message>
+            <source>对位工位 %1 的引擎没在运行，不能执行内部指令</source>
+            <translation>The engine of alignment workstation %1 is not running; internal commands cannot be executed</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的内部指令排队已满</source>
+            <translation>The internal command queue of alignment workstation %1 is full</translation>
+        </message>
+        <message>
             <source>下发品种相机参数失败：%1</source>
             <translation>Failed to apply product camera parameters: %1</translation>
         </message>
@@ -383,6 +387,10 @@
         <message>
             <source>指令 %1（码 %2）未实现</source>
             <translation>Command %1 (code %2) is not implemented</translation>
+        </message>
+        <message>
+            <source>内部指令，不回复 PLC</source>
+            <translation>Internal command; no reply to the PLC</translation>
         </message>
         <message>
             <source>停止运行中，本条指令不回复</source>
@@ -499,6 +507,10 @@
         <message>
             <source>获取平台当前轴位失败：%1</source>
             <translation>Failed to get the current platform axis position: %1</translation>
+        </message>
+        <message>
+            <source>扩展号 %1 超出扩展数 %2</source>
+            <translation>Extension index %1 exceeds the extension count %2</translation>
         </message>
         <message>
             <source>位置端口回的结果个数不对</source>
@@ -697,8 +709,16 @@
             <translation>Communication command does not exist</translation>
         </message>
         <message>
+            <source>未开启全局靶标标定</source>
+            <translation>Global calibration target calibration is not enabled</translation>
+        </message>
+        <message>
             <source>标定计算失败</source>
             <translation>Calibration computation failed</translation>
+        </message>
+        <message>
+            <source>关联模板未开启</source>
+            <translation>Associated template is not enabled</translation>
         </message>
         <message>
             <source>求精需移动轴位置数量错误</source>
@@ -785,6 +805,10 @@
             <translation>Failed to set offset</translation>
         </message>
         <message>
+            <source>目标补偿功能未开启</source>
+            <translation>Target offset function is not enabled</translation>
+        </message>
+        <message>
             <source>限定次数内未达到对位精度</source>
             <translation>Alignment precision not reached within the allowed count</translation>
         </message>
@@ -803,6 +827,10 @@
         <message>
             <source>位置数 %1 与目标对象分离的组合没有对应的对位方式</source>
             <translation>No alignment mode matches %1 positions with this target/object separation</translation>
+        </message>
+        <message>
+            <source>对位输入的槽数与位置数 %1 不一致</source>
+            <translation>Alignment input slot count does not match position count %1</translation>
         </message>
         <message>
             <source>品种 %1 没有标定数据</source>
@@ -833,6 +861,14 @@
             <translation>Target position %1: %2</translation>
         </message>
         <message>
+            <source>八字补偿：%1</source>
+            <translation>Eight-shape compensation: %1</translation>
+        </message>
+        <message>
+            <source>八字补偿：目标距离 %1、对象距离 %2、ΔY %3</source>
+            <translation>Eight-shape compensation: target distance %1, object distance %2, ΔY %3</translation>
+        </message>
+        <message>
             <source>绝对目标基准轴位的下标越界</source>
             <translation>Absolute target base axis index out of range</translation>
         </message>
@@ -841,12 +877,16 @@
             <translation>Output conversion failed (%1)</translation>
         </message>
         <message>
-            <source>对位计算[%1]：P=%2 C=%3 O=%4 A=%5%6</source>
-            <translation>Alignment[%1]: P=%2 C=%3 O=%4 A=%5%6</translation>
+            <source>对位计算[%1]：P=%2 C=%3 O=%4 A=%5%6%7（分支 %8）</source>
+            <translation>Alignment calculation [%1]: P=%2 C=%3 O=%4 A=%5%6%7 (branch %8)</translation>
         </message>
         <message>
             <source>（已补偿）</source>
             <translation> (compensated)</translation>
+        </message>
+        <message>
+            <source>（居中基准）</source>
+            <translation> (centering reference)</translation>
         </message>
         <message>
             <source>下发目标轴位 %1 失败：%2</source>
@@ -867,6 +907,10 @@
         <message>
             <source>等待平台到位时通信失败：%1</source>
             <translation>Communication failed while waiting for the platform to arrive: %1</translation>
+        </message>
+        <message>
+            <source>固定目标验证中，FACO 不回复</source>
+            <translation>Fixed target check in progress; FACO does not reply</translation>
         </message>
         <message>
             <source>请先保证目标搜索成功</source>
@@ -915,6 +959,86 @@
         <message>
             <source>闭环对位没有结束</source>
             <translation>Closed-loop alignment did not finish</translation>
+        </message>
+        <message>
+            <source>多目标：用第 %1 组目标</source>
+            <translation>Multi-target: using target group %1</translation>
+        </message>
+        <message>
+            <source>分区域补偿：结果槽不足两个</source>
+            <translation>Regional offset: fewer than two result slots</translation>
+        </message>
+        <message>
+            <source>分区域补偿配置非法（行 %1 × 列 %2）</source>
+            <translation>Regional offset configuration is invalid (rows %1 × columns %2)</translation>
+        </message>
+        <message>
+            <source>分区域补偿：中点 (%1, %2) → 第 %3 组</source>
+            <translation>Regional offset: midpoint (%1, %2) → group %3</translation>
+        </message>
+        <message>
+            <source>居中基准对位失败</source>
+            <translation>Centering reference alignment failed</translation>
+        </message>
+        <message>
+            <source>居中基准：基准偏差 %1，基准绝对位 (%2, %3, %4)</source>
+            <translation>Centering reference: reference offset %1, reference absolute position (%2, %3, %4)</translation>
+        </message>
+        <message>
+            <source>数据超出整数化范围，编不出 Bench 区</source>
+            <translation>Data exceeds the integer range; cannot encode the Bench area</translation>
+        </message>
+        <message>
+            <source>多目标第 %1 组目标没有定位成功</source>
+            <translation>Target group %1 of multi-target was not located successfully</translation>
+        </message>
+        <message>
+            <source>第 %1 组平台偏差 %2 超出防撞限位</source>
+            <translation>Platform offset %2 of group %1 exceeds the anti-collision limit</translation>
+        </message>
+        <message>
+            <source>FMCO 组数为 0：按 BetterVision 回复成功、0 组</source>
+            <translation>FMCO group count is 0: replying success with 0 groups as BetterVision does</translation>
+        </message>
+        <message>
+            <source>数据超出整数化范围，编不出 FMCO 的临时区</source>
+            <translation>Data exceeds the integer range; cannot encode the FMCO temporary area</translation>
+        </message>
+        <message>
+            <source>FMCO：%1 组，补偿号停在 %2</source>
+            <translation>FMCO: %1 groups, offset index stays at %2</translation>
+        </message>
+        <message>
+            <source>目标固定补偿只在目标对象分离的工位上求取</source>
+            <translation>Target fixed offset can only be computed on workstations with separate target and object</translation>
+        </message>
+        <message>
+            <source>对象位置 %1 换算失败</source>
+            <translation>Conversion of object position %1 failed</translation>
+        </message>
+        <message>
+            <source>目标位置 %1 换算失败</source>
+            <translation>Conversion of target position %1 failed</translation>
+        </message>
+        <message>
+            <source>请开启二维码关联标定（关联标定归 P6）</source>
+            <translation>Please enable QR-code associated calibration (associated calibration belongs to P6)</translation>
+        </message>
+        <message>
+            <source>当前品种没有开启目标固定补偿</source>
+            <translation>The current product does not have target fixed offset enabled</translation>
+        </message>
+        <message>
+            <source>目标固定补偿组号 %1 不在 1..%2</source>
+            <translation>Target fixed offset group %1 is not in 1..%2</translation>
+        </message>
+        <message>
+            <source>目标固定补偿第 %1 组 = (%2, %3, %4)</source>
+            <translation>Target fixed offset group %1 = (%2, %3, %4)</translation>
+        </message>
+        <message>
+            <source>FAFO 的步骤 P1 = %1 不支持</source>
+            <translation>FAFO step P1 = %1 is not supported</translation>
         </message>
     </context>
     <context>
@@ -983,6 +1107,10 @@
             <translation>%1 is missing shutter or gain (required product camera parameters)</translation>
         </message>
         <message>
+            <source>%1 启用了分区域补偿，但行 %2 × 列 %3 不在 1..25 内（行、列都至少 1）或区域尺寸不是有限数</source>
+            <translation>%1 enables regional offset, but rows %2 × columns %3 is not within 1..25 (rows and columns at least 1) or the area size is not finite</translation>
+        </message>
+        <message>
             <source>%1 不能为负</source>
             <translation>%1 cannot be negative</translation>
         </message>
@@ -1026,12 +1154,24 @@
             <translation>%1 allows at most %2 slots, got %3</translation>
         </message>
         <message>
+            <source>%1 最多 %2 组，当前 %3 组</source>
+            <translation>%1 allows at most %2 groups, got %3</translation>
+        </message>
+        <message>
             <source>AlignSearchData::fromJson：输出指针为空</source>
             <translation>AlignSearchData::fromJson: output pointer is null</translation>
         </message>
         <message>
             <source>SearchData 目标 %1 槽、对象 %2 槽，工位位置数是 %3</source>
             <translation>SearchData has %1 target slots and %2 object slots, but the station has %3 positions</translation>
+        </message>
+        <message>
+            <source>SearchData 扩展槽 %1 目标 %2 槽、对象 %3 槽，工位位置数是 %4</source>
+            <translation>SearchData extension slot %1 has %2 target slots and %3 object slots; the workstation position count is %4</translation>
+        </message>
+        <message>
+            <source>SearchData 多目标槽 %1 有 %2 个目标槽，工位位置数是 %3</source>
+            <translation>SearchData multi-target slot %1 has %2 target slots; the workstation position count is %3</translation>
         </message>
     </context>
     <context>
@@ -1186,10 +1326,6 @@
             <translation>The current system has %1 workstations, more than the limit %2 (S-CFG-09)</translation>
         </message>
         <message>
-            <source>位置数 %1 每侧 %2 个点：P1 只做 1v1 / 2v2（3v3 起 P2）</source>
-            <translation>%1 positions give %2 points per side: P1 only does 1v1 / 2v2 (3v3 and above in P2)</translation>
-        </message>
-        <message>
             <source>工位 %1 在 BV 里是同一共享通信组（ShareCommEnable=1），共用一条连接：导入成一条通道（与 BV 一致）</source>
             <translation>Workstations %1 are in the same shared communication group in BV (ShareCommEnable=1) and share one connection: imported as one channel (same as BV)</translation>
         </message>
@@ -1256,6 +1392,18 @@
         <message>
             <source>（QZ-14：只告警，请对照 PLC 程序核对）</source>
             <translation> (QZ-14: warning only, check against the PLC program)</translation>
+        </message>
+        <message>
+            <source>位置数 %1（%2）没有对应的对位方式（只有每侧 1..5 个点的 1v1…5v5）</source>
+            <translation>Position count %1 (%2) has no matching alignment method (only 1v1...5v5 with 1..5 points per side)</translation>
+        </message>
+        <message>
+            <source>目标对象分离</source>
+            <translation>target/object separated</translation>
+        </message>
+        <message>
+            <source>不分离</source>
+            <translation>not separated</translation>
         </message>
         <message>
             <source>导入结果自检失败（BV 配置值越界或组合不合法）：%1</source>
@@ -1392,18 +1540,6 @@
             <translation>Target position virtual mode (P2)</translation>
         </message>
         <message>
-            <source>目标固定补偿（FAFO，P2）</source>
-            <translation>Target fixed offset (FAFO, P2)</translation>
-        </message>
-        <message>
-            <source>按区域补偿（P2）</source>
-            <translation>Offset by area (P2)</translation>
-        </message>
-        <message>
-            <source>八字对位（P2）</source>
-            <translation>Eight-shape alignment (P2)</translation>
-        </message>
-        <message>
             <source>AOI 实时在线补偿（会改基础补偿，P5）</source>
             <translation>AOI online offset (changes the base offset, P5)</translation>
         </message>
@@ -1436,8 +1572,16 @@
             <translation>%1: root element is %2, expected JobConfig</translation>
         </message>
         <message>
-            <source>补偿坐标系 %1（对角 Mark）P1 不支持（只做 0 / 1 / 2，P2）</source>
-            <translation>Offset coordinate type %1 (diagonal mark) not supported by P1 (only 0 / 1 / 2, P2)</translation>
+            <source>补偿坐标系 %1（对角 Mark）只在每侧 2 个点（2v2）时有定义，当前位置数 %2 不支持（X-03 / D-106）</source>
+            <translation>Offset coordinate system %1 (diagonal Mark) is only defined with 2 points per side (2v2); the current position count %2 is not supported (X-03 / D-106)</translation>
+        </message>
+        <message>
+            <source>八字对位已启用，但位置数 %1 的组合下 BV 取不到两 Mark 距离、每次对位都会失败（只认不分离 2 位 / 分离 4 位 / 分离 8 位）；照导</source>
+            <translation>Eight-shape alignment is enabled, but with position count %1 BV cannot get the two-Mark distance and every alignment will fail (only non-separate 2 / separate 4 / separate 8 positions are accepted); imported as is</translation>
+        </message>
+        <message>
+            <source>%1：分区域补偿已启用，但行 %2 × 列 %3 不在 1..25 内（行、列都至少 1，S-OFS-09），不导入</source>
+            <translation>%1: regional offset is enabled, but rows %2 × columns %3 is not within 1..25 (rows and columns at least 1, S-OFS-09); not imported</translation>
         </message>
         <message>
             <source>%1已启用，P1 不支持</source>
@@ -1604,10 +1748,6 @@
             <translation>Object side on another computer (cross-PC, P2)</translation>
         </message>
         <message>
-            <source>单产品多标定扩展（%1 个）已启用，P1 不支持（P2）</source>
-            <translation>Multi-calibration extension (%1) enabled, not supported by P1 (P2)</translation>
-        </message>
-        <message>
             <source>中间平台类型 %1 不是 XYD，P1 只支持 XYD（P6）</source>
             <translation>Intermediate stage type %1 is not XYD, P1 only supports XYD (P6)</translation>
         </message>
@@ -1664,20 +1804,12 @@
             <translation>Object / target virtual point mode (virtual mode, P2)</translation>
         </message>
         <message>
-            <source>多目标对位（P2）</source>
-            <translation>Multi-target alignment (P2)</translation>
-        </message>
-        <message>
             <source>跨 PC 交换目标坐标（P2）</source>
             <translation>Exchange target coordinates across PCs (P2)</translation>
         </message>
         <message>
             <source>贴合轴（P6）</source>
             <translation>Fit axis (P6)</translation>
-        </message>
-        <message>
-            <source>居中基准对位轴位写寄存器（P2）</source>
-            <translation>Write centered bench alignment axis positions to registers (P2)</translation>
         </message>
         <message>
             <source>对位一次发送多个结果（P2）</source>
@@ -7036,8 +7168,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %2 of alignment position station "%1" also feeds non-position station "%3": its triggers would compete with the alignment engine for the same camera and its frames would be taken as locating images - cameras of alignment position stations may only feed alignment position stations</translation>
         </message>
         <message>
-            <source>对位工位 %1 的品种 %2 用 2v2 方式 7/8（辅助点重构，要 aux0 与 aux1），但位置 %3 的定位节点「%4」（%5）不输出「%6」</source>
-            <translation>Alignment workstation %1: product(s) %2 use 2v2 mode 7/8 (auxiliary-point reconstruction, needs aux0 and aux1), but locating node "%4" (%5) at position %3 does not output "%6"</translation>
+            <source>对位工位 %1 的品种 %2 的对位方式要辅助点 aux0..aux%3（辅助点重构 / 权重圆心），但位置 %4 的定位节点「%5」（%6）不输出「%7」</source>
+            <translation>The alignment method of product %2 at alignment workstation %1 needs auxiliary points aux0..aux%3 (auxiliary-point reconstruction / weighted circle center), but the locate node "%5" (%6) at position %4 does not output "%7"</translation>
         </message>
         <message>
             <source>对位工位 %1：品种 %2 的尺寸复核生效%3（最小阈值 %4 mm），P1 引擎不执行尺寸复核（S-IN-04 归 P2）——BetterVision 在实测距离超出阈值时回失败的拍照 / 对位指令，这里照常成功</source>
@@ -7155,10 +7287,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position %1 has no target / object / calibration template: the position station only has an image source; the matching snap / calibration commands will report an invalid locating tool</translation>
         </message>
         <message>
-            <source>品种 %1 用 2v2 方式 7/8（辅助点重构要 aux0 与 aux1）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了 aux1 的定位节点</source>
-            <translation>Products %1 use 2v2 mode 7/8 (auxiliary-point reconstruction needs aux0 and aux1): the BV rough-locate node only outputs aux0, so alignment assembly will refuse it by name — change the solve mode or use a locating node that outputs aux1</translation>
-        </message>
-        <message>
             <source>无</source>
             <translation>none</translation>
         </message>
@@ -7177,6 +7305,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>位置 %1 的「%2」装了品种 %3 的模板（按当前品种选用；其余品种在这里没有模板，拍照 / 标定报未训练，BV 同样无效）</source>
             <translation>"%2" at position %1 holds the templates of products %3 (chosen by the current product; other products have no template here, so snap / calibration reports untrained, the same as BV)</translation>
+        </message>
+        <message>
+            <source>品种 %1 的对位方式要辅助点 aux1 以上（辅助点重构 / 权重圆心）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了辅助点的定位节点</source>
+            <translation>The alignment method of product %1 needs auxiliary point aux1 or more (auxiliary-point reconstruction / weighted circle center): the BV coarse locate node only outputs aux0 and alignment assembly will reject it by name; change the solve method or use a locate node that outputs auxiliary points</translation>
         </message>
         <message>
             <source>生成位置工位 %1 个（装了品种 %2 的模板，画布上的顶层模板取品种 %3）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入），某个品种第一次被用到时才在节点里训练</source>
@@ -7397,8 +7529,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Locating node "%1" does not support software gamma (no parameter %2)</translation>
         </message>
         <message>
-            <source>2v2 方式 7/8 的重构要辅助点 aux0..aux%1，节点类型 %2 不输出「%3」</source>
-            <translation>2v2 mode 7/8 reconstruction needs auxiliary points aux0..aux%1; node type %2 does not output "%3"</translation>
+            <source>对位方式要辅助点 aux0..aux%1（辅助点重构 / 权重圆心），节点类型 %2 不输出「%3」</source>
+            <translation>The alignment method needs auxiliary points aux0..aux%1 (auxiliary-point reconstruction / weighted circle center); node type %2 does not output "%3"</translation>
         </message>
         <message>
             <source>位置工位正在重装，没有切曝光</source>

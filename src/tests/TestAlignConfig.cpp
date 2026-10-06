@@ -186,19 +186,20 @@ TEST_CASE("S-CFG-09 07-R-15: 组合约束（位置 ≥ 相机；分离时相机 
     CHECK(strErr.contains(QStringLiteral("6")));
 }
 
-TEST_CASE("S-CFG-09 10-§1.3: P1 不支持的功能一律报「不支持」不静默（非 XYD、中间平台非 XYD、相机随轴、多标定扩展、3v3、协议号）") {
+TEST_CASE("S-CFG-09 10-§1.3: 不支持的功能一律报「不支持」不静默（非 XYD、中间平台非 XYD、相机随轴、位置数没有对应的对位方式、协议号）；P2-2a 起多标定扩展与 3v3–5v5 放行") {
     // 20261005 ZJH 全部支持的缺省工位：没有原因
     const AlignConfig cfgOk = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "comm": { "protocol": 34 } } ] })"));
     REQUIRE(cfgOk.vecWorkstations.size() == 1);
     CHECK(cfgOk.vecWorkstations.at(0).unsupportedReasons().isEmpty());
-    // 20261005 ZJH 六项不支持叠在一个工位上：一次说全（不让人改一条再撞下一条）
+    // 20261005 ZJH 五项不支持叠在一个工位上：一次说全（不让人改一条再撞下一条）
+    // 20261006 ZJH P2-2a：多标定扩展（calibExtensionNum 1）不再算不支持；位置数换成不分离 6 位（没有 6v6，BV 分派 default）
     const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0",
         "platform": { "type": 1, "camPlatformType": 2 }, "midPlatform": { "type": 2 },
-        "posNum": 3, "camNum": 1, "calibExtensionNum": 1, "comm": { "protocol": 0 } } ] })"));
+        "posNum": 6, "camNum": 1, "calibExtensionNum": 1, "comm": { "protocol": 0 } } ] })"));
     REQUIRE(cfg.vecWorkstations.size() == 1);
     const QStringList lst = cfg.vecWorkstations.at(0).unsupportedReasons();   // 20261005 ZJH 原因表
     INFO("reasons=", lst.join(QStringLiteral(" | ")).toStdString());
-    CHECK(lst.size() == 6);   // 20261005 ZJH 平台、中间平台、相机安装、扩展、3v3、协议号
+    CHECK(lst.size() == 5);   // 20261006 ZJH 平台、中间平台、相机安装、位置数、协议号（扩展放行）
     for (const QString& strOne : lst) {
         CHECK(strOne.contains(QStringLiteral("WS0")));   // 20261005 ZJH 每条都点名工位
     }
@@ -210,15 +211,34 @@ TEST_CASE("S-CFG-09 10-§1.3: P1 不支持的功能一律报「不支持」不�
         INFO("protocol=", nProto);
         CHECK(ws.unsupportedReasons().isEmpty());
     }
-    // 20261005 ZJH 分离 4 位（2v2）放行、分离 6 位（3v3）不放行
+    // 20261005 ZJH 分离 4 位（2v2）放行；20261006 ZJH P2-2a：分离 6 / 8 / 10 位（3v3–5v5）也放行，分离奇数位不放行
     AlignWorkstationConfig ws;
     ws.strName = QStringLiteral("WS0");
     ws.bTargetObjectSeparate = true;
     ws.nCameraNum = 2;
-    ws.nPositionNum = 4;
-    CHECK(ws.unsupportedReasons().isEmpty());
+    for (const int nPos : {4, 6, 8, 10}) {
+        ws.nPositionNum = nPos;   // 20261006 ZJH 2v2…5v5
+        INFO("separate posNum=", nPos);
+        CHECK(ws.unsupportedReasons().isEmpty());
+    }
+    ws.nPositionNum = 5;          // 20261006 ZJH 分离奇数：没有对应的对位方式
+    CHECK(ws.unsupportedReasons().size() == 1);
+    // 20261006 ZJH 不分离 1..5 位（1v1…5v5）放行、6 位不放行
+    ws.bTargetObjectSeparate = false;
+    for (const int nPos : {1, 2, 3, 4, 5}) {
+        ws.nPositionNum = nPos;
+        INFO("posNum=", nPos);
+        CHECK(ws.unsupportedReasons().isEmpty());
+    }
     ws.nPositionNum = 6;
     CHECK(ws.unsupportedReasons().size() == 1);
+    // 20261006 ZJH 多标定扩展 1..3 放行（S-PIX-04 扩展部分）
+    ws.nPositionNum = 2;
+    for (const int nEx : {1, 2, 3}) {
+        ws.nCalibExtensionNum = nEx;
+        INFO("calibExtensionNum=", nEx);
+        CHECK(ws.unsupportedReasons().isEmpty());
+    }
 }
 
 TEST_CASE("S-CFG-11 07-R-19: 寄存器基址 / 临时区 / RWObj 按工位独立（样例 100 / 200 / 300）；QZ-14 重叠只告警") {

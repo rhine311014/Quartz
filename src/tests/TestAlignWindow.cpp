@@ -283,10 +283,10 @@ TEST_CASE("AlignPageModel P1-6a 结构项：P1 不支持 / 引用对不上只告
         CHECK(rig.lastStructText().contains(QStringLiteral("不存在的节点")));
         CHECK_FALSE(rig.pModel->structureWarnings().isEmpty());
     }
-    SUBCASE("位置数 4 不分离（每侧 4 点，P1 只做 1v1 / 2v2）：照写、告警") {
-        REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("posNum"), QJsonValue(4)));
+    SUBCASE("位置数 6 不分离（每侧 6 点，没有 6v6；20261006 ZJH P2-2a 起 3v3–5v5 放行，改用 6）：照写、告警") {
+        REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("posNum"), QJsonValue(6)));
         rig.pModel->flushStructure();
-        CHECK(alignAt(rig.sol, 0, QStringLiteral("posNum")).toInt() == 4);
+        CHECK(alignAt(rig.sol, 0, QStringLiteral("posNum")).toInt() == 6);
         CHECK(rig.lastStructTone() == AlignTone::Warn);
     }
     SUBCASE("重装失败：方案已改、标红带原因") {

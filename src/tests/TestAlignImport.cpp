@@ -827,11 +827,11 @@ TEST_CASE("P1-5b S-TL-13 S-SNP-04 S-RT-09 端到端：真装配器 + 模拟相�
     AlignAssembler alignAsm;   // 20261006 ZJH 声明在装配器之后：先析构（摘钩子）
     // ---- 20261006 ZJH ⓪ 夹具品种 1 用 2v2 方式 7：导入只警告；装配期点名拒绝（BV 粗定位只出 aux0，D-058 文案）----
     const AlignImportOutcome out78 = fnImport();
-    CHECK(warnHas(out78, QStringLiteral("2v2 方式 7/8")));
+    CHECK(warnHas(out78, QStringLiteral("要辅助点 aux1 以上")));   // 20261006 ZJH P2-2a 文案按 alignAuxPointsNeeded 推广（不再只说 2v2 方式 7/8）
     REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
     CHECK_FALSE(alignAsm.build(sol, assembler, &strErr));
     INFO("装配拒绝：", s8(strErr));
-    CHECK(strErr.contains(QStringLiteral("2v2 方式 7/8")));
+    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));   // 20261006 ZJH P2-2a 点名要几个辅助点（2v2 方式 7 要 2 个）
     CHECK(strErr.contains(QStringLiteral("aux1")));
     CHECK(strErr.contains(QString::fromUtf8(quartz::app::kAlignImportTargetNode)));   // 20261006 ZJH 点名定位节点
     // 20261006 ZJH 换成方式 0 重导（同名位置工位整个换掉、运行数据整套替换），再装配

@@ -223,6 +223,21 @@ bool AlignEngine::waitIdle(int nMaxMs) const {
     return true;   // 20261006 ZJH 不在执行指令（或线程没在跑）
 }
 
+bool AlignEngine::postInternalCommand(const BvCommand& cmd, QString* pErr) {
+    // 20261006 ZJH 没在跑：没人取
+    if (!m_bRunning.load()) {
+        return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的引擎没在运行，不能执行内部指令").arg(m_ws.strName));
+    }
+    std::lock_guard<std::mutex> lock(m_mutexInternal);   // 20261006 ZJH 与引擎线程互斥
+    constexpr std::size_t kMaxInternal = 16;             // 20261006 ZJH 排队上限（界面一次投一条，满了说明引擎卡住了）
+    // 20261006 ZJH 满了：拒绝
+    if (m_queInternal.size() >= kMaxInternal) {
+        return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的内部指令排队已满").arg(m_ws.strName));
+    }
+    m_queInternal.push_back(cmd);   // 20261006 ZJH 入队（引擎线程下一拍取）
+    return true;                    // 20261006 ZJH 投好
+}
+
 AlignEngineStatus AlignEngine::status() const {
     std::lock_guard<std::mutex> lock(m_mutexStatus);   // 20261005 ZJH 拷快照
     return m_status;                                    // 20261005 ZJH 返回副本
@@ -296,6 +311,38 @@ int AlignEngine::tick() {
     // 20261005 ZJH 停止中：不再轮询
     if (stopRequested()) {
         return -1;
+    }
+    // 20261006 ZJH P2-2a ⓪ 内部指令（界面经 postInternalCommand 投进来的）：先于 PLC 轮询执行，一拍一条、一律不回复
+    BvCommand cmdInternal;        // 20261006 ZJH 取出的内部指令
+    bool bHasInternal = false;    // 20261006 ZJH 有没有
+    // 20261006 ZJH 组合根要重装（已暂停接收）时内部指令也不取，留到恢复运行
+    if (!m_bHoldCommands.load()) {
+        std::lock_guard<std::mutex> lock(m_mutexInternal);   // 20261006 ZJH 与投递方互斥
+        if (!m_queInternal.empty()) {
+            cmdInternal = m_queInternal.front();             // 20261006 ZJH 取队头
+            m_queInternal.pop_front();                       // 20261006 ZJH 出队
+            bHasInternal = true;                             // 20261006 ZJH 有
+        }
+    }
+    if (bHasInternal) {
+        m_bInCommand.store(true);   // 20261006 ZJH 进指令（重装前 waitIdle 等它）
+        m_bInternalCmd = true;      // 20261006 ZJH 内部指令：replyAllowed 一律不回
+        // 20261006 ZJH 执行体抛出的异常在这里兜住（同 PLC 指令）
+        try {
+            executeCommand(cmdInternal);
+        } catch (const std::exception& e) {
+            QZ_LOGE(kLogTag, QStringLiteral("对位工位 %1 执行内部指令 %2 时异常：%3").arg(m_ws.strName, commandName(cmdInternal), QString::fromLocal8Bit(e.what())));
+        } catch (...) {
+            QZ_LOGE(kLogTag, QStringLiteral("对位工位 %1 执行内部指令 %2 时未知异常").arg(m_ws.strName, commandName(cmdInternal)));
+        }
+        m_bInternalCmd = false;      // 20261006 ZJH 复位
+        m_bInCommand.store(false);   // 20261006 ZJH 出指令
+        return m_opts.nAfterCommandMs;   // 20261006 ZJH 执行过指令：按指令后节拍
+    }
+    // 20261006 ZJH P2-2a 固定目标验证中（S-CMD-15）：BV 工作线程见到 m_bIsExecuteFixTargetCheck 直接 continue（VA.cpp:1165）——
+    // 不写心跳、不轮询 PLC（PLC 的触发留在 B+0 上，验证结束后再收），只执行内部指令
+    if (m_bFixTargetCheck.load()) {
+        return m_opts.nPollIdleMs;   // 20261006 ZJH 按空闲节拍再看
     }
     const qint64 nNowMs = foundation::nowUs() / 1000;   // 20261005 ZJH 现在（ms，单调时钟）
     BvIoReport repBeat;                                  // 20261005 ZJH 心跳写的结果
@@ -398,6 +445,7 @@ void AlignEngine::dispatchNormal(const BvCommand& cmd) {
         {BvCmd::FAAL, &AlignEngine::cmdFaal}, {BvCmd::FAAC, &AlignEngine::cmdFaac},     // 20261005 ZJH 视觉自驱闭环
         {BvCmd::FXYA, &AlignEngine::cmdFxya},                                            // 20261005 ZJH 对象候补闭环
         {BvCmd::FCLB, &AlignEngine::cmdFclb}, {BvCmd::FCCI, &AlignEngine::cmdFcci},     // 20261005 ZJH 标定、复制标定
+        {BvCmd::FMCO, &AlignEngine::cmdFmco}, {BvCmd::FAFO, &AlignEngine::cmdFafo},     // 20261006 ZJH P2-2a 多组补偿、目标固定补偿
     };
     // 20261005 ZJH 查表执行
     for (const Entry& e : s_arrHandlers) {
@@ -462,6 +510,11 @@ void AlignEngine::handleNotImplemented(const BvCommand& cmd) {
 // ============================================================================
 
 bool AlignEngine::replyAllowed() {
+    // 20261006 ZJH P2-2a：内部指令（固定目标验证等由界面投进来的）一律不回复 PLC（S-SNP-09：内部调用不回复）
+    if (m_bInternalCmd) {
+        logProcess(QCoreApplication::translate("AlignEngine", "内部指令，不回复 PLC"));
+        return false;   // 20261006 ZJH 不回
+    }
     // 20261005 ZJH 停机中不回复：BV 挂起时先停两个口的接收（SuspendWorkThread），在途指令的回复必然写不出去；
     // Quartz 直接不写，免得停机被一串注定失败的写拖到强杀时限
     if (stopRequested()) {
@@ -494,12 +547,13 @@ void AlignEngine::replyResult(BvCmd eCmd, BvResultKind eKind, const std::vector<
     noteReply(rep, m_pLink->resultCode(eKind));                                     // 20261005 ZJH 记
 }
 
-void AlignEngine::replyWithAxis(BvCmd eCmd, BvResultKind eKind, const Axis3& axis) {
+void AlignEngine::replyWithAxis(BvCmd eCmd, BvResultKind eKind, const Axis3& axis, const std::vector<BvFrame>& vecPre) {
     // 20261005 ZJH 停机中不回
     if (!replyAllowed()) {
         return;
     }
-    const BvIoReport rep = m_pLink->replyResultWithAxis(eCmd, eKind, axis);   // 20261005 ZJH 合帧一帧 / 分体 MOVE_POS → 结果 → 触发
+    // 20261005 ZJH 合帧一帧 / 分体 MOVE_POS → 结果 → 触发；20261006 ZJH P2-2a 先写 vecPre（Bench 区）
+    const BvIoReport rep = m_pLink->replyResultWithAxis(eCmd, eKind, axis, vecPre);
     noteReply(rep, m_pLink->resultCode(eKind));                               // 20261005 ZJH 记
     std::array<std::int32_t, 3> anAxis{};                                     // 20261005 ZJH 轴位整数（译文日志用）
     // 20261005 ZJH S-LOG-02 回复译文：「名 R X Y D」带号整数（如 "FOBC +0 +5103 +8747 +4932"，05 §12 G2）；编不出的已按失败记过，不再写译文
@@ -588,6 +642,19 @@ bool AlignEngine::loadRuntime(int nProduct, QString* pErr) {
     m_nOffsetIndex = idx.nOffset;          // 20261006 ZJH 补偿号
     m_nBenchOffsetIndex = idx.nBench;      // 20261006 ZJH 下料补偿号
     m_nTarFixOffsetIndex = idx.nTarFix;    // 20261006 ZJH 目标固定补偿号
+    // 20261006 ZJH P2-2a：对位工具重建，扩展号回到构造初值 0（BV InitAlignTool 新建对位工具；推断，R-048）
+    m_nExProductIndex = 0;
+    // 20261006 ZJH P2-2a：扩展槽与多目标槽从这个品种的 SearchData 恢复（BV LoadTarget/ObjectPosInfo 读 ProducetMultiEx* / MutiTargetResult*）；
+    // 组数与配置不符（扩展数 / 多目标开关改过）就按空槽起
+    m_vecEx.clear();             // 20261006 ZJH 先清
+    m_vecMultiTarget.clear();    // 20261006 ZJH 先清
+    if (extensionEnabled() && data.vecEx.size() == 1 + m_ws.nCalibExtensionNum) {
+        m_vecEx = data.vecEx;    // 20261006 ZJH 恢复扩展槽（形状已在 matchesShape 核过）
+    }
+    if (m_ws.options.bEnableMultiTarget && data.vecMultiTarget.size() == kBvMultiTargetMax) {
+        m_vecMultiTarget = data.vecMultiTarget;   // 20261006 ZJH 恢复多目标槽
+    }
+    ensureP2Slots();             // 20261006 ZJH 没恢复的按空槽补齐
     return true;                     // 20261005 ZJH 装好
 }
 

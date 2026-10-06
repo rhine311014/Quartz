@@ -13,6 +13,7 @@
 #include "AlignHomography.h"    // projectH：样例 H 投影核对（07-R-36）
 #include "AlignTestSupport.h"   // ALIGN_CHECK_NEAR、样例 H（与 02 章同一份数）
 #include "BvConfigImporter.h"   // 被测
+#include "BvParamDecode.h"      // 20261006 ZJH kBvMultiTargetMax：多目标槽组数
 #include "BvXmlTree.h"          // 用例里把 XML 改写成「倒序 + CRLF + BOM」
 #include "CommConfig.h"         // 导入器产出的 comm 段要能被 04 通信接受
 #include <QCoreApplication>     // 可执行文件目录（找夹具）
@@ -317,7 +318,20 @@ TEST_CASE("S-CFG-01 BV 导入：手写夹具整套导入（工位结构、品种
     CHECK(p0.vecCameras.at(0).extra.value(QStringLiteral("DeviceID")).toString() == QStringLiteral("FIXTURE-CAM(SN000)"));
     CHECK(data.products.vecProducts.at(1).vecCameras.isEmpty());   // 20261005 ZJH 002 没有 Camera.xml：切品种不改相机
     const QJsonObject oBv = p0.extra.value(QStringLiteral("bvAlignParam")).toObject();   // 20261005 ZJH P2 字段原样（10 章 §1.3）
-    CHECK(oBv.contains(QStringLiteral("AlignPosSet")));
+    // 20261006 ZJH P2-2a：AlignPosSet 接进 solve.posSet（键全部读掉，不再留在 extra），四组 P2-2a 字段落进品种
+    CHECK_FALSE(oBv.contains(QStringLiteral("AlignPosSet")));
+    CHECK(p0.solve.posSet.arrEnableObject[0]);                     // 20261006 ZJH 夹具 Pos0 = 1
+    CHECK(p0.solve.posSet.arrEnableObject[1]);                     // 20261006 ZJH 夹具 Pos1 = 1
+    CHECK(p0.solve.posSet.nObjectPos == 0);                        // 20261006 ZJH eObjectAlignPos = 0
+    CHECK(p0.nPositionMode == 0);                                  // 20261006 ZJH PositionModeInfo
+    CHECK_FALSE(p0.size.bOffsetXYEnable);                          // 20261006 ZJH ProductSizeInfo
+    CHECK_FALSE(p0.eightShape.bEnable);                            // 20261006 ZJH EnableEightShapeAlign
+    CHECK_FALSE(p0.regionOffset.bEnable);                          // 20261006 ZJH AlignOffsetByArea（关着也照读）
+    CHECK(p0.regionOffset.nRows == 1);
+    CHECK(p0.regionOffset.dStartX == 10.0);
+    CHECK(p0.regionOffset.dWidth == 300.0);
+    CHECK_FALSE(oBv.contains(QStringLiteral("AlignOffsetByArea")));
+    CHECK_FALSE(oBv.contains(QStringLiteral("ProductSizeInfo")));
     CHECK(oBv.contains(QStringLiteral("WeldInfo")));
     CHECK(oBv.value(QStringLiteral("ProductOffsetInfo")).toObject().value(QStringLiteral("EnableProductOffsetDSetting")).toString() == QStringLiteral("1"));
     CHECK(p0.extra.value(QStringLiteral("bvJobConfig")).toObject().contains(QStringLiteral("CalibDMcodeParam")));
@@ -810,6 +824,122 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
     CHECK(arrCalib.contains(QStringLiteral("IsEnableDisCor")));
     REQUIRE(res.vecData.at(0).vecCalib.at(0).vecPositions.size() >= 1);
     CHECK(res.vecData.at(0).vecCalib.at(0).vecPositions.at(0).param.nEnableDisCor == 1);   // 20261005 ZJH 原值照导
+}
+
+TEST_CASE("P2-2a S-CFG-09 BV 导入：多目标 / 居中基准 / 多标定扩展放行；AlignPosSet、PositionModeInfo、ProductSizeInfo、八字、AlignOffsetByArea 逐字段进品种；"
+          "SearchData 的 ProducetMultiEx* 与 MutiTargetResult* 读进扩展槽 / 多目标槽；分区域补偿开着而行列非法拒绝导入") {
+    Fixture fx;                                                                  // 20261006 ZJH 夹具副本
+    replaceFirst(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<EnableMultiCalibExtension>0</EnableMultiCalibExtension>"),
+                 QStringLiteral("<EnableMultiCalibExtension>1</EnableMultiCalibExtension>"));   // 20261006 ZJH 多标定扩展
+    replaceFirst(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<MultiCalibExtensionMaxNum>0</MultiCalibExtensionMaxNum>"),
+                 QStringLiteral("<MultiCalibExtensionMaxNum>1</MultiCalibExtensionMaxNum>"));   // 20261006 ZJH 扩展数 1
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><EnableMutiTarget>1</EnableMutiTarget><EnableAlignBenchCenter>1</EnableAlignBenchCenter>"));
+    // 20261006 ZJH 扩展数 1：标定结果槽要 N ×（1 + 1）= 4 个（BV 必需）——把槽 0 / 1 复制成槽 2 / 3
+    for (const QString& strCalib : {QStringLiteral("WS0/JobCalibs/001/JobCalib.xml"), QStringLiteral("WS0/JobCalibs/002/JobCalib.xml")}) {
+        const QString strText = readText(fx.p(strCalib));   // 20261006 ZJH 原文
+        QString strExtra;                                     // 20261006 ZJH 要补的两个槽
+        for (int c = 0; c < 2; ++c) {
+            const QString strOpen = QStringLiteral("<CalibedResult%1>").arg(c);    // 20261006 ZJH 开标签
+            const QString strClose = QStringLiteral("</CalibedResult%1>").arg(c);  // 20261006 ZJH 闭标签
+            const qsizetype nBeg = strText.indexOf(strOpen);
+            const qsizetype nEnd = strText.indexOf(strClose);
+            REQUIRE(nBeg >= 0);
+            REQUIRE(nEnd > nBeg);
+            QString strSlot = strText.mid(nBeg, nEnd - nBeg + strClose.size());   // 20261006 ZJH 整个槽
+            strSlot.replace(strOpen, QStringLiteral("<CalibedResult%1>").arg(c + 2));
+            strSlot.replace(strClose, QStringLiteral("</CalibedResult%1>").arg(c + 2));
+            strExtra += strSlot;
+        }
+        replaceFirst(fx.p(strCalib), QStringLiteral("</CalibedResult>"), strExtra + QStringLiteral("</CalibedResult>"));
+    }
+    const QString strJob = fx.p(QStringLiteral("WS0/Jobs/001/Job.xml"));         // 20261006 ZJH 品种 001
+    replaceFirst(strJob, QStringLiteral("<eObjectAlignPos>0</eObjectAlignPos></AlignPosSet>"),
+                 QStringLiteral("<eObjectAlignPos>0</eObjectAlignPos><List_EnableTargetPos><Pos3>1</Pos3></List_EnableTargetPos>"
+                                "<eTargetAlignAngle>-1</eTargetAlignAngle><OnlyUsedObject>0</OnlyUsedObject></AlignPosSet>"));
+    replaceFirst(strJob, QStringLiteral("<PositionModeInfo>0</PositionModeInfo>"), QStringLiteral("<PositionModeInfo>1</PositionModeInfo>"));
+    replaceFirst(strJob, QStringLiteral("<ObjectL1>0.000000</ObjectL1>"), QStringLiteral("<ObjectL1>120.500000</ObjectL1>"));
+    replaceFirst(strJob, QStringLiteral("<OffsetXYEnable>0</OffsetXYEnable>"), QStringLiteral("<OffsetXYEnable>1</OffsetXYEnable>"));
+    replaceFirst(strJob, QStringLiteral("<EnableEightShapeAlign>0</EnableEightShapeAlign><EightShapeAlignMode>0</EightShapeAlignMode><EightShapeAngle>0.000000</EightShapeAngle>"),
+                 QStringLiteral("<EnableEightShapeAlign>1</EnableEightShapeAlign><EightShapeAlignMode>3</EightShapeAlignMode><EightShapeAngle>12.500000</EightShapeAngle>"));
+    replaceFirst(strJob, QStringLiteral("<AlignOffsetByArea><Enable>0</Enable><AreaRowNum>1</AreaRowNum><AreaColNum>1</AreaColNum><SearchStartX>10.000000</SearchStartX>"),
+                 QStringLiteral("<AlignOffsetByArea><Enable>1</Enable><AreaRowNum>2</AreaRowNum><AreaColNum>3</AreaColNum><SearchStartX>5.500000</SearchStartX>"));
+    replaceFirst(strJob, QStringLiteral("<SearchType>0</SearchType></AlignOffsetByArea>"), QStringLiteral("<SearchType>1</SearchType></AlignOffsetByArea>"));
+    // 20261006 ZJH SearchData：扩展 1 的目标槽 0（像点 X 改成 321.5）、多目标第 3 组的目标槽 1 + OK
+    const QString strSd = fx.p(QStringLiteral("WS0/Jobs/001/SearchData.xml"));
+    const QString strSdText = readText(strSd);
+    const qsizetype nT0 = strSdText.indexOf(QStringLiteral("<TargetResult0>"));
+    const qsizetype nT0End = strSdText.indexOf(QStringLiteral("</TargetResult0>"));
+    const qsizetype nT1 = strSdText.indexOf(QStringLiteral("<TargetResult1>"));
+    const qsizetype nT1End = strSdText.indexOf(QStringLiteral("</TargetResult1>"));
+    REQUIRE(nT0 >= 0);
+    REQUIRE(nT0End > nT0);
+    REQUIRE(nT1 >= 0);
+    REQUIRE(nT1End > nT1);
+    QString strTar0 = strSdText.mid(nT0, nT0End - nT0 + QStringLiteral("</TargetResult0>").size());   // 20261006 ZJH 原样的目标槽 0
+    strTar0.replace(QStringLiteral("<ImageX>100.500000</ImageX>"), QStringLiteral("<ImageX>321.500000</ImageX>"));
+    const QString strTar1 = strSdText.mid(nT1, nT1End - nT1 + QStringLiteral("</TargetResult1>").size());   // 20261006 ZJH 原样的目标槽 1
+    replaceFirst(strSd, QStringLiteral("<ProducetMultiExTarget0><Note>keep</Note></ProducetMultiExTarget0>"),
+                 QStringLiteral("<ProducetMultiExTarget1>") + strTar0 + QStringLiteral("</ProducetMultiExTarget1>") +
+                 QStringLiteral("<MutiTargetResult2>") + strTar1 + QStringLiteral("<TargetResultOK>1</TargetResultOK></MutiTargetResult2>"));
+    BvImportResult res;
+    QString strErr;
+    const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261006 ZJH 不放行不支持项：必须照样导得进
+    INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+    REQUIRE(bOk);
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    const AlignWorkstationConfig& ws = res.config.vecWorkstations.at(0);
+    CHECK(ws.options.bEnableMultiTarget);
+    CHECK(ws.options.bEnableAlignBenchCenter);
+    CHECK(ws.nCalibExtensionNum == 1);
+    CHECK(ws.unsupportedReasons().isEmpty());
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableMutiTarget")));
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableAlignBenchCenter")));
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableMultiCalibExtension")));
+    REQUIRE(res.vecData.size() == 1);
+    const AlignStoreData& data = res.vecData.at(0);
+    REQUIRE(data.products.vecProducts.size() >= 1);
+    const AlignProduct& p0 = data.products.vecProducts.at(0);
+    CHECK(p0.solve.posSet.arrEnableObject[1]);                     // 20261006 ZJH 夹具原有
+    CHECK(p0.solve.posSet.arrEnableTarget[3]);                     // 20261006 ZJH 新加的 Pos3
+    CHECK(p0.solve.posSet.nTargetAngle == -1);
+    CHECK_FALSE(p0.solve.posSet.bOnlyUsedObject);
+    CHECK(p0.nPositionMode == 1);
+    CHECK(p0.size.dObjectL1 == 120.5);
+    CHECK(p0.size.bOffsetXYEnable);
+    CHECK(p0.eightShape.bEnable);
+    CHECK(p0.eightShape.nMode == 1);                               // 20261006 ZJH 非 0 一律逆八字（BV 只判 == 0）
+    CHECK(p0.eightShape.dAngleDeg == 12.5);
+    CHECK(p0.regionOffset.bEnable);
+    CHECK(p0.regionOffset.nRows == 2);
+    CHECK(p0.regionOffset.nCols == 3);
+    CHECK(p0.regionOffset.dStartX == 5.5);
+    CHECK(p0.regionOffset.nSearchType == 1);
+    REQUIRE(data.vecCalib.size() >= 1);
+    CHECK(data.vecCalib.at(0).vecSlots.size() == 4);              // 20261006 ZJH N ×（1 + 1）
+    REQUIRE(data.vecSearch.size() >= 1);
+    const AlignSearchData& sd = data.vecSearch.at(0);
+    REQUIRE(sd.vecEx.size() == 2);                                 // 20261006 ZJH 1 + 扩展数
+    REQUIRE(sd.vecEx[1].vecTarget.size() == 2);
+    CHECK(sd.vecEx[1].vecTarget[0].bValid);
+    CHECK(sd.vecEx[1].vecTarget[0].coord.vPos.dX == 321.5);
+    CHECK(sd.vecEx[1].vecTarget[0].axisPlatform.dY == -2.25);
+    CHECK_FALSE(sd.vecEx[0].vecTarget[0].bValid);                  // 20261006 ZJH 文件里没有的组保持空
+    REQUIRE(sd.vecMultiTarget.size() == kBvMultiTargetMax);
+    CHECK(sd.vecMultiTarget[2].bOk);
+    CHECK_FALSE(sd.vecMultiTarget[0].bOk);
+    REQUIRE(sd.vecMultiTarget[2].vecTarget.size() == 2);
+    CHECK(sd.vecMultiTarget[2].vecTarget[1].coord.vPos.dX == 900.5);
+    CHECK_FALSE(sd.extra.contains(QStringLiteral("ProducetMultiExTarget1")));   // 20261006 ZJH 读掉了，不再原样留着
+    CHECK_FALSE(sd.extra.contains(QStringLiteral("MutiTargetResult2")));
+    // 20261006 ZJH 分区域补偿开着、行数 0（BV 运行时除零）：拒绝导入并点名
+    Fixture fx2;
+    replaceFirst(fx2.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<AlignOffsetByArea><Enable>0</Enable><AreaRowNum>1</AreaRowNum>"),
+                 QStringLiteral("<AlignOffsetByArea><Enable>1</Enable><AreaRowNum>0</AreaRowNum>"));
+    BvImportResult res2;
+    QString strErr2;
+    CHECK_FALSE(runImport(fx2.strRoot, &res2, &strErr2, true));
+    CHECK(strErr2.contains(QStringLiteral("AlignOffsetByArea")));
 }
 
 TEST_CASE("S-REG-01 P1b BV 导入：单字模式（RegiterType=0）照导并标记") {

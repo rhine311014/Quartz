@@ -1004,7 +1004,7 @@ bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int n
             // 20261006 ZJH 缺这个键：点名
             if (strKey.isEmpty() || !setFields.contains(strKey)) {
                 setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort",
-                                                         "2v2 方式 7/8 的重构要辅助点 aux0..aux%1，节点类型 %2 不输出「%3」")
+                                                         "对位方式要辅助点 aux0..aux%1（辅助点重构 / 权重圆心），节点类型 %2 不输出「%3」")
                                  .arg(nAuxNeeded - 1).arg(strNodeType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
                 return false;   // 20261006 ZJH 不全
             }

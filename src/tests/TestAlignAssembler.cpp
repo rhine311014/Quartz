@@ -1166,7 +1166,7 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     strErr.clear();
     CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
     CHECK(strErr.contains(QStringLiteral("nope1x")));
-    CHECK(strErr.contains(QStringLiteral("7/8")));
+    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));   // 20261006 ZJH P2-2a 文案按 alignAuxPointsNeeded 点名要几个辅助点
     CHECK_FALSE(w.alignAsm.isActive());
     // 20261006 ZJH ③ 运行期：品种不用重构（装配过得去），但这一拍要辅助点（nAuxNeeded = 2）而节点不出——端口拒（3003），不发请求
     setProductMode(w.dir.path(), Align2v2Mode::MainPosCenter);

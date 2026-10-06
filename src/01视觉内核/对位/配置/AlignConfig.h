@@ -129,6 +129,9 @@ struct AlignCommConfig {
     bool bCompatSingleFgtcDwordCode = false;    // 20261005 ZJH X-39 兼容开关（缺省关 = 单字 FGTC 收 69）
     bool bOpenLinkOnAnyRead = false;            // 20261005 ZJH E1 开链路扩到所有读（缺省关 = 照 BV 只在轮询读指令块时）
     bool bReplyFailInsteadOfSilence = false;    // 20261005 ZJH X-55 修正开关：设计内的不回复改为回失败（缺省关）
+    // 20261006 ZJH P2-2a：CommParamInfo.ExProtocolType（扩展通信协议类型，缺省 0 = eExProDefault）。寄存器协议下 FTGC 只在它为 1
+    //（eExProReserved1）且多标定扩展开时才把 nP4 当扩展号（VA.cpp:2262），否则扩展号 = −1，开着 TargetSearchExProduct 时 FTGC 回失败（照抄）
+    int nExProtocolType = 0;
     QJsonObject extra;                          // 20261005 ZJH 未知键（如 CIM 使能、文本协议参数）
 };
 
@@ -163,6 +166,9 @@ struct AlignPlatformOptions {
     bool bObjectSearchExProduct = true;         // 20261005 ZJH ObjectSearchExProduct：对象拍照指令的产品序号当扩展序号（P2，缺省 1）
     bool bTargetSearchExProduct = true;         // 20261005 ZJH TargetSearchExProduct：目标拍照指令同上（P2，缺省 1）
     bool bAlignExProduct = true;                // 20261005 ZJH AlignExProduct：对位指令同上（P2，缺省 1）
+    // 20261006 ZJH P2-2a 接线的两个平台选项（结构缺省都是 0）
+    bool bEnableMultiTarget = false;            // 20261006 ZJH EnableMutiTarget（原拼写）：多目标对位，目标结果另存 8 个槽（S-SNP-13）
+    bool bEnableAlignBenchCenter = false;       // 20261006 ZJH EnableAlignBenchCenter：居中基准对位，基准偏差随成功回复写 Bench 区 B+72（S-ITR-07）
     QJsonObject extra;                          // 20261005 ZJH 未知键（P2+ 平台选项原样保留）
 };
 
@@ -199,7 +205,8 @@ struct AlignWorkstationConfig {
     BvLinkOptions linkOptions(const AlignSystemConfig& sys) const;
     // 20261005 ZJH 品种数（S-CFG-08）：nMaxFAJobNums ×（大小品种 ? MaxChildJobNums : 1），两项都至少按 1 计
     int productCount(const AlignSystemConfig& sys) const;
-    // 20261005 ZJH P1 不支持的功能（导入与装配时报「不支持」，不静默忽略：10 章 §1.3、S-CFG-09）；全部支持返回空表
+    // 20261005 ZJH P1 不支持的功能（导入与装配时报「不支持」，不静默忽略：10 章 §1.3、S-CFG-09）；全部支持返回空表。
+    // 20261006 ZJH P2-2a 起放开多标定扩展与 3v3 / 4v4 / 5v5；剩下非 XYD 平台 / 中间平台、相机随轴（P6）、没有对应 NvsN 的位置数、P1 之外的协议号
     QStringList unsupportedReasons() const;
 };
 

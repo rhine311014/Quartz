@@ -14,7 +14,9 @@
 // 已实现的指令：管理族 FRST / FCHK / FSPC / FGSP / FSSV / FGAL / FALL / FGAC / FALC / FGOF / FOFS / FGPO（B 阶段）；
 //               拍照族 FTGT / FTGC / FOBJ / FOBC / FCNT / FCNO（含候补、重试、轴位决策、延时、切曝光、失败也覆盖、落盘，B 阶段）；
 //               对位族 FACO / FALG / FAAL / FAAC / FXYA 与拍完即对位（C 阶段，AlignEngineAlign.cpp）；
-//               标定族 FCLB（nMarkType=1 九点 + 求精）/ FCCI（C 阶段，AlignEngineCalib.cpp）。
+//               标定族 FCLB（nMarkType=1 九点 + 求精）/ FCCI（C 阶段，AlignEngineCalib.cpp）；
+//               20261006 ZJH P2-2a：FMCO / FAFO（AlignEngineP2.cpp），对位族接上 3v3–5v5、对角 / 八字 / 目标固定 / 分区域补偿、居中基准、
+//               多目标槽与多标定扩展槽，FACO 固定目标验证中不回复（postInternalCommand + setFixTargetCheckActive）。
 //   其余指令按「未实现」处理：清触发、不回复、报警 5001 注明未实现（S-HSK-07、QZ-32）。
 //
 // 已登记的偏离 BV（差异登记表 P1-4B / P1-4C 两节）：测试旗改显式「顶层一律回复」（S-SNP-09）、FTGC / FCNT 集合版入口失败用本指令的回复（X-26）、
@@ -31,6 +33,7 @@
 #include "AlignConfig.h"        // AlignWorkstationConfig、AlignSystemConfig
 #include "AlignDataStore.h"     // 运行数据的唯一读写方
 #include "AlignEngineTypes.h"   // 错误码、选项、状态快照
+#include "AlignSpecialOffset.h" // 20261006 ZJH P2-2a BenchOffsetSource：居中基准偏差取 C 还是 O
 #include "BvLink.h"             // 协议语义层
 #include "BvParamDecode.h"      // P 参数解码
 #include "IPositionPort.h"      // 位置端口
@@ -40,6 +43,8 @@
 #include <QVector>              // 槽与位置列表
 #include <atomic>               // 停止标志
 #include <cstdint>              // std::int32_t
+#include <deque>                // 20261006 ZJH P2-2a 内部指令队列
+#include <functional>           // 20261006 ZJH P2-2a persistProductEdit 的改法回调
 #include <memory>               // unique_ptr
 #include <mutex>                // 状态快照锁
 #include <vector>               // 帧序列、位置集合
@@ -85,6 +90,15 @@ public:
     // 下一次 start() 自动放开
     void holdCommands(bool bHold) { m_bHoldCommands.store(bHold); }
 
+    // 20261006 ZJH P2-2a：固定目标验证（BV m_bIsExecuteFixTargetCheck，界面在 P2-5；S-CMD-15）。任意线程调。
+    // 置位期间引擎不轮询 PLC、不写心跳（BV 工作线程见到它直接 continue，VA.cpp:1165），只执行 postInternalCommand 投进来的内部指令；
+    // 其间 FACO 不查「目标 / 对象已拍好」、不回复（VA.cpp:34384 / 34400、44876 / 44987）
+    void setFixTargetCheckActive(bool bActive) { m_bFixTargetCheck.store(bActive); }
+    bool fixTargetCheckActive() const { return m_bFixTargetCheck.load(); }   // 20261006 ZJH 当前是否在固定目标验证中
+    // 20261006 ZJH P2-2a：投递一条内部指令（任意线程调）：引擎线程下一拍、先于 PLC 轮询执行；内部指令一律不回复 PLC（S-SNP-09），
+    // 结果看状态快照（指令计数、最近输出、错误码）。没在跑返回假并写 *pErr（已翻译）；排队上限 16 条，满了同样返回假
+    bool postInternalCommand(const BvCommand& cmd, QString* pErr);
+
 private:
     class Worker;          // 20261005 ZJH 线程对象（分拍调度）
     friend class Worker;   // 20261005 ZJH 它要调 onThreadStarted / tick / onThreadStopping
@@ -116,6 +130,14 @@ private:
         bool bRetryDelay2 = false;                              // 20261005 ZJH 重拍前再等延时 2（单位置 FCNT，S-SNP-05）
         ObjectAxisCache eObjectCache = ObjectAxisCache::FirstPosition;   // 20261005 ZJH 对象「位置一致」取哪个缓存
         bool bCheckTargetTool = true;                           // 20261005 ZJH 预检哪一侧的模板（FCNT 查对象、FCNO 查目标）
+        // 20261006 ZJH P2-2a：同步写当前扩展号的扩展槽（BV FTGT / FTGC / FOBJ / FOBC 与闭环内部拍对象调 SetTemp*_MultiEx；FCNT / FCNO 不调）
+        bool bWriteExSlots = false;
+    };
+    // 20261006 ZJH P2-2a：一次对位计算的输入（BV 对位工具里的目标 / 对象结果与轴位）。按指令从工作槽、扩展槽、多目标槽或居中十字拼出来
+    struct AlignInput {
+        QVector<AlignSearchSlot> vecTarget;   // 20261006 ZJH 目标（像点、OK、拍照轴位），N 个
+        QVector<AlignSearchSlot> vecObject;   // 20261006 ZJH 对象（像点、OK），N 个
+        QVector<Axis3> vecObjectAxis;         // 20261006 ZJH 对象「交给对位库」的轴位，N 个
     };
     // 20261005 ZJH 一次「拍照 + 定位」的结局
     struct SnapOutcome {
@@ -243,8 +265,37 @@ private:
     void applyOffsetIndices(int nOffset, int nBench, int nTarFix, bool bSetBench, bool bSetTarFix);
     void recomputeSucceedFlags(bool bTarget, bool bObject);   // 20261005 ZJH 按逐位置 OK 重算「已拍好」旗（S-RT-07）
     // 20261005 ZJH 对位计算（BV ExecuteAlign 的 Case1 / Case2，02 §2.5–§2.8）：像素→平台 → 对象重构 → 补偿 → 目标换算 → 目标轴修正 →
-    // 目标重构 → 目标补偿 → 求解 → 四个输出量。成功写 m_poseRaw* 与 m_lastOutputs；失败记 7100…7109 并返回假
-    bool runAlignment(int nAlnIndex);
+    // 目标重构 → 目标补偿 → 求解 → 四个输出量。成功写 m_poseRaw* 与 m_lastOutputs；失败记 7100…7109 并返回假。
+    // 20261006 ZJH P2-2a：输入改为显式的 AlignInput（扩展槽 / 多目标 / 居中十字由调用方拼好）；bInnerBench = 居中基准的那一次
+    //（补偿走基准补偿表、不做目标补偿与目标固定补偿）。顺序照 BV Case1 / Case2：对象 像素→平台 → 重构 → 补偿 → 八字；
+    // 目标 像素→平台 → 轴修正（分离且开目标固定补偿时扣标定轴差）→ 重构 → 目标补偿 → 目标固定补偿（分离、非内部基准）→ 求解
+    bool runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerBench = false);
+    // ---- 20261006 ZJH P2-2a：扩展槽、多目标槽、居中基准、分区域补偿（AlignEngineP2.cpp）----
+    bool extensionEnabled() const { return m_ws.nCalibExtensionNum > 0; }   // 20261006 ZJH 开着多标定扩展
+    int clampExIndex(int nEx) const;           // 20261006 ZJH 对位工具 SetAlignExProductIndex：越出 [0, 扩展数] 归 0（T:24896-24906）
+    BvAlignFamilyOptions familyOptions() const;   // 20261006 ZJH 对位族复用字段的解码选项（多目标、多扩展、AlignExProduct、上一次多目标号）
+    AlignInput workingInput() const;           // 20261006 ZJH 工作槽拼成的输入（m_search + m_vecObjectAxisAlign）
+    // 20261006 ZJH 对位前按扩展号装载（SetObject/TargetInfoToAlignTool_MultiEx）：开着扩展取扩展槽 nEx，否则工作槽
+    AlignInput loadAlignInput(int nEx) const;
+    // 20261006 ZJH 多目标覆盖（开着多目标时）：「目标已拍好」= 第 k 槽 OK；OK 时目标换成第 k 槽，工作槽的目标像点与轴位也被它覆盖（BV 副作用照抄）
+    void applyMultiTargetOverride(AlignInput* pIn);
+    QVector<AlignSearchSlot> workingTargets() const;   // 20261006 ZJH 工作槽目标（BV 居中计算后「设置实时的目标」用的就是它，m_vpTargetPlatformAxisPos + m_mpTargetMarkImagePos）
+    // 20261006 ZJH 分区域补偿（S-OFS-09；VA.cpp:34480-34515）：启用时把补偿号与下料补偿号都设成区号（条件不成立时设成指令自带的号，照 BV 副作用）；
+    // 区号查不出（配置非法，D-113）记 5000 返回假
+    bool applyRegionOffset(int nCmdOffsetIndex, int nTarFixOffsetIndex);
+    // 20261006 ZJH 居中基准对位（S-ITR-07）：目标换成图像中心十字（轴位 0）、按内部基准算一次，取基准偏差（C 或 O）与基准绝对位；失败记码返回假
+    bool runBenchCenter(int nAlnIndex, const AlignInput& in, BenchOffsetSource eSource, Pose* pBench, Axis3* pBenchAxis);
+    QVector<AlignSearchSlot> crossBenchTargets() const;   // 20261006 ZJH 居中十字（分离：目标位置按最近取图尺寸生成；不分离：对象拍照附带的那份）
+    // 20261006 ZJH Bench 区帧（开着居中基准才有，B+72 按 YXD 排）：编不出（D-013）记 4005 返回假
+    bool benchFrames(const Pose& poseBench, std::vector<BvFrame>* pvecOut);
+    void syncExAxis(const SnapSpec& spec, const Axis3& axis);   // 20261006 ZJH 拍照取到轴位后写扩展槽 / 多目标槽的轴位（SetTemp*_MultiEx、SetTempMutiTargetPlatformPos）
+    void syncExImages(MarkSide eSide);                          // 20261006 ZJH 结果写进工作槽后整侧拷进当前扩展槽（SetTemp*MarkSearchResults_MultiEx）
+    void ensureP2Slots();                                       // 20261006 ZJH 扩展槽 / 多目标槽 / 十字 / 图像尺寸表按配置补齐形状
+    void cmdFmco(const BvCommand& cmd);      // 20261006 ZJH FMCO 一次算 N 组补偿（S-CMD-14）
+    void cmdFafo(const BvCommand& cmd);      // 20261006 ZJH FAFO 目标固定补偿（03 §2.42、S-OFS-08）
+    bool computeTargetFixOffsetNow(OffsetEntry* pFix);   // 20261006 ZJH FAFO 计算步：工作槽 → 对象 / 目标平台坐标 → 退回目标标定轴位 → 求取（R-045 不重构不补偿）
+    // 20261006 ZJH 品种落盘的通用版：叠上内存改动（FALL / FALC）再执行 fnEdit（FAFO 写目标固定补偿用）
+    bool persistProductEdit(int nProduct, const std::function<void(AlignProduct&)>& fnEdit, QString* pErr);
     bool alignFailed(AlignError eErr, const QString& strDetail);   // 20261005 ZJH 记对位错误号（「Err:%d 」+ 描述），恒返回假
     // 20261005 ZJH 下发 MMVA 并等到位（S-MV-01…06）：每片 ≤50 ms、看停止标志、喂看门狗；失败已记错误码。pPrev 非空时发差值（P1 只有 FCLB 不用）
     bool driveMmva(const Axis3& axisAbs, const Axis3* pPrev = nullptr);
@@ -266,7 +317,8 @@ private:
     // ---------------------------------------------------------------- 回复（AlignEngine.cpp）
     void replyResult(BvCmd eCmd, BvResultKind eKind, const std::vector<BvFrame>& vecPre = {},
                      const std::vector<std::int32_t>& vecExtras = {});                       // 20261005 ZJH 一般回复
-    void replyWithAxis(BvCmd eCmd, BvResultKind eKind, const Axis3& axis);                  // 20261005 ZJH 带轴回复
+    // 20261005 ZJH 带轴回复；20261006 ZJH P2-2a 加 vecPre：Bench 区等先写的数据块（按序给）
+    void replyWithAxis(BvCmd eCmd, BvResultKind eKind, const Axis3& axis, const std::vector<BvFrame>& vecPre = {});
     void replyCodeOnly(BvCmd eCmd);                                                          // 20261005 ZJH FRST 只写 [码]
     void replyDesignSilence(BvCmd eCmd, const QString& strWhy);                              // 20261005 ZJH 设计内不回复（X-55 开关打开时回失败）
     bool replyAllowed();                                                                      // 20261005 ZJH 停机中不回复
@@ -309,6 +361,9 @@ private:
     std::atomic<bool> m_bInCommand{false};               // 20261006 ZJH P1-4D：引擎线程正在执行一条指令（轮询交出指令到 finishCommand，waitIdle 看它）
     std::atomic<bool> m_bStartupDelayDone{false};        // 20261006 ZJH P1-4D：启动延时（S-HSK-02）已经等过一次：之后的重启 = BV 的恢复运行，不再等
     std::atomic<bool> m_bHoldCommands{false};            // 20261006 ZJH 评审 F7：暂停接收新指令（holdCommands 置、start 清；tick 看它）
+    std::atomic<bool> m_bFixTargetCheck{false};          // 20261006 ZJH P2-2a：固定目标验证中（setFixTargetCheckActive 置；tick 与 FACO 看它）
+    mutable std::mutex m_mutexInternal;                  // 20261006 ZJH P2-2a：护内部指令队列（投递在任意线程、取出在引擎线程）
+    std::deque<BvCommand> m_queInternal;                 // 20261006 ZJH P2-2a：内部指令队列（postInternalCommand 投、tick 取）
 
     // ---------------------------------------------------------------- 运行状态（只在引擎线程上读写；线程不在时控制线程可读写）
     int m_nProduct = 0;                      // 20261005 ZJH 当前品种号（品种与标定同号，S-CFG-16）
@@ -331,8 +386,14 @@ private:
         int nTarFix = 0;                     // 20261006 ZJH 目标固定补偿号
     };
     QHash<int, OffsetIndexSet> m_mapOffsetIndex;   // 20261006 ZJH 品种号 → 该品种的三个粘滞号（只在引擎线程上读写；跨启停保留 = BV 挂起 / 恢复）
-    int m_nExProductIndex = 0;               // 20261005 ZJH 粘滞：扩展号（P1 不支持多扩展，恒 0）
-    int m_nMultiTargetIndex = 0;             // 20261005 ZJH 粘滞：多目标号（P1 不支持多目标，恒 0）
+    int m_nExProductIndex = 0;               // 20261005 ZJH 粘滞：扩展号（20261006 ZJH P2-2a 起按指令设，越出 [0, 扩展数] 归 0）
+    int m_nMultiTargetIndex = 0;             // 20261005 ZJH 粘滞：多目标号（20261006 ZJH P2-2a 起按指令设，[0,8)）
+    // 20261006 ZJH P2-2a：扩展槽（1 + 扩展数 组；没开扩展为空）与多目标槽（8 组；没开多目标为空），落盘进 SearchData（S-SNP-13）
+    QVector<AlignSearchExSlots> m_vecEx;              // 20261006 ZJH 扩展槽（对象槽 axisPlatform = 每轮交给对位库的轴位）
+    QVector<AlignSearchMultiTarget> m_vecMultiTarget; // 20261006 ZJH 多目标槽
+    QVector<AlignSearchSlot> m_vecCrossBench;         // 20261006 ZJH 居中十字（BV m_mpCrossBenchMarkImagePos：对象拍照附带图像中心，不落盘）
+    QVector<Vec2> m_vecLastImageSize;                 // 20261006 ZJH 各位置最近一次取到的图像宽高（0 = 还没取过；分离时十字用，BV m_vImageSearch）
+    bool m_bInternalCmd = false;                      // 20261006 ZJH 当前在执行的是内部指令（一律不回复，S-SNP-09）
     bool m_bAutoAlign = false;               // 20261005 ZJH 自动对位中（顶层指令结束复位，QZ-33）
     int m_nAlignTime = 1;                    // 20261005 ZJH 当前对位轮次（1 起；顶层指令结束复位，QZ-33）
     int m_nLastAlignTime = 1;                // 20261005 ZJH 最近一次闭环对位的轮次（只供显示）

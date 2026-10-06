@@ -3,6 +3,8 @@
 // Job.xml 的读取在 BV 里是严格的（377 处 goto LoadFailed，VBA:20969-25515）：这里对 P1 用到的键逐个按 BV 的必需 / 可选 / 假缺省复现；
 // P2+ 的段只查「必需段在不在」（缺了 BV 整份失败），内部键原样保留不逐个查（P2 期接手时补全）。
 #include "BvImportInternal.h"
+#include "AlignOffset.h"        // 20261006 ZJH P2-2a validateOffsetCoordConfig：对角补偿只在 2v2 有定义
+#include "BvParamDecode.h"      // 20261006 ZJH P2-2a kBvMultiTargetMax：多目标槽数 8
 #include <QCoreApplication>     // QCoreApplication::translate：报错与报告在产生处翻译
 #include <QDir>                 // 模板目录枚举
 #include <QFileInfo>            // 文件是否存在
@@ -138,12 +140,10 @@ struct ProductSwitch {
     const char* szWhat;   // 20261005 ZJH 说明（QT_TRANSLATE_NOOP）
 };
 
-// 20261005 ZJH 品种参数里 P1 不支持、又会改变对位计算的开关（10 章 §1.1 P2/P5/P6）
+// 20261005 ZJH 品种参数里 P1 不支持、又会改变对位计算的开关（10 章 §1.1 P2/P5/P6）。
+// 20261006 ZJH P2-2a：目标固定补偿（FAFO / 应用）、分区域补偿、八字对位已接进引擎，移出本表（对角补偿另按 2v2 判，见 readProduct）
 const ProductSwitch kUnsupportedProductSwitches[] = {
     {"VObjectEnable", "VObjectEnable", QT_TRANSLATE_NOOP("BvImport", "虚拟对象 Mark（对象平台坐标改用虚拟 Mark，P2）")},
-    {"EnableAlnTargetFixOffset", "EnableAlnTargetFixOffset", QT_TRANSLATE_NOOP("BvImport", "目标固定补偿（FAFO，P2）")},
-    {"AlignOffsetByArea/Enable", "AlignOffsetByArea", QT_TRANSLATE_NOOP("BvImport", "按区域补偿（P2）")},
-    {"EnableEightShapeAlign", "EnableEightShapeAlign", QT_TRANSLATE_NOOP("BvImport", "八字对位（P2）")},
     {"TargetMultiMarkMode/nMultiMarkMode", "TargetMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "目标多标记点模式（P2）")},
     {"ObjectMultiMarkMode/nMultiMarkMode", "ObjectMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "对象多标记点模式（P2）")},
     {"CalibTargetMarkEnable", "CalibTargetMarkEnable", QT_TRANSLATE_NOOP("BvImport", "关联标定（P6）")},
@@ -185,10 +185,10 @@ const ProductSwitch kMarkedProductSwitches[] = {
     {"BendInfo/AlignBendInfo/EnableBendInspect", "BendInfo", QT_TRANSLATE_NOOP("BvImport", "折弯检测（FBPF / FVAL，P5）")},
 };
 
-// 20261005 ZJH AlignParam 下 P2+ 才用、BV 又是必需的段（缺了 BV 整份失败）：只查在不在，内容原样保留
+// 20261005 ZJH AlignParam 下 P2+ 才用、BV 又是必需的段（缺了 BV 整份失败）：只查在不在，内容原样保留。
+// 20261006 ZJH P2-2a：PositionModeInfo、ProductSizeInfo、八字三键、AlignOffsetByArea 改为逐键读（readProduct），移出本表
 const char* const kRequiredP2Sections[] = {
-    "PositionModeInfo", "ProductSizeInfo", "ProductPositionVirtualInfo", "WeldInfo", "EnableEightShapeAlign", "EightShapeAlignMode",
-    "EightShapeAngle", "BendInfo", "AlignOffsetByArea", "VObjectEnable", "CalibTargetMarkEnable", "CalibTargetMarkPatternMode",
+    "ProductPositionVirtualInfo", "WeldInfo", "BendInfo", "VObjectEnable", "CalibTargetMarkEnable", "CalibTargetMarkPatternMode",
     "CalibTargetDMCodeOutLineEnable", "CalibTargetDMCodeOutLinePercent", "InspectCandidateEnable", "InspectCandidateSyncEnable",
     "InspectCandidateOffset0", "InspectCandidateOffset1", "InspectCandidateOffset2", "InspectCandidateOffset3", "InspectCandidateOffset4",
 };
@@ -243,9 +243,13 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     int nCoord = 0;                                                                   // 20261005 ZJH 补偿坐标系
     if (!in.readInt(QStringLiteral("AlignOffsetCoordType"), BvKeyRule::Required, 0, 4, &nCoord, pErr)) return false;   // 20261005 ZJH 0..4
     p.eOffsetCoord = static_cast<OffsetCoordType>(nCoord);                            // 20261005 ZJH 范围已核
-    if (nCoord >= 3) {                                                                // 20261005 ZJH 对角 Mark 坐标系（P2）
+    // 20261006 ZJH P2-2a：对角 Mark 坐标系（3 / 4）已接进引擎，但只在 2v2 有定义——3v3 旋转中心被注释、平移用未初始化变量（X-03），
+    // 1v1 / 4v4 / 5v5 两个对角原语什么都不写、按零点求解（D-106）：这些组合照旧报不支持
+    if (validateOffsetCoordConfig(p.eOffsetCoord, ws.layout()) != AlignStatus::Ok) {
         flagUnsupported(ctx, in.where(QStringLiteral("AlignOffsetCoordType")), QStringLiteral("AlignOffsetCoordType"),
-                        QCoreApplication::translate("BvImport", "补偿坐标系 %1（对角 Mark）P1 不支持（只做 0 / 1 / 2，P2）").arg(nCoord), pUnsupported);
+                        QCoreApplication::translate("BvImport", "补偿坐标系 %1（对角 Mark）只在每侧 2 个点（2v2）时有定义，当前位置数 %2 不支持（X-03 / D-106）")
+                            .arg(nCoord).arg(ws.nPositionNum),
+                        pUnsupported);
     }
     if (!readOffsetEntry(in, QStringLiteral("AlignBaseOffset"), &p.baseOffset, &oBv, pErr)) return false;   // 20261005 ZJH 基础补偿
     for (int n = 0; n < kOffsetGroupCount; ++n) {                                     // 20261005 ZJH 补偿表 25 组（必需），边界 = 25
@@ -307,6 +311,38 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     if (!in.readInt(QStringLiteral("AlignAngleVecticalMode"), BvKeyRule::Required, 0, 2, &nMode, pErr)) return false;   // 20261005 ZJH 原拼写 Vectical
     p.solve.eVertical = static_cast<VerticalMode>(nMode);                                                         // 20261005 ZJH 范围已核
     // 20261005 ZJH AlignAngleVectical（开关）在 BV 里读写都已注释（Summer0404）：不读，键在就原样留在 extra
+    // 20261006 ZJH P2-2a：自选点 AlignPosSet（VBA:21736；段与各键都可选，缺了取结构缺省：启用 0、1，下标 0，Only 为 1——tagAlignPosSet::LoadModelFromFile）
+    {
+        bool bPosSet = false;                                                          // 20261006 ZJH 段在不在
+        BvXmlIn inSet = in.sub(QStringLiteral("AlignPosSet"), &bPosSet);               // 20261006 ZJH 段读取器
+        if (bPosSet) {                                                                 // 20261006 ZJH 段在才读
+            AlignPosSet& s = p.solve.posSet;                                           // 20261006 ZJH 简写
+            // 20261006 ZJH 两张启用表：List_Enable{Object,Target}Pos/Pos0..9（MAXPOSNUM = 10）
+            const struct { const char* szList; std::array<bool, kMaxPosNum>* pArr; } aLists[] = {
+                {"List_EnableObjectPos", &s.arrEnableObject}, {"List_EnableTargetPos", &s.arrEnableTarget}};
+            for (const auto& li : aLists) {                                            // 20261006 ZJH 逐张表
+                bool bList = false;                                                    // 20261006 ZJH 表在不在
+                BvXmlIn inList = inSet.sub(QString::fromLatin1(li.szList), &bList);    // 20261006 ZJH 表读取器
+                if (!bList) {                                                          // 20261006 ZJH 表不在：整张保持缺省
+                    continue;                                                          // 20261006 ZJH 下一张
+                }
+                for (int k = 0; k < kMaxPosNum; ++k) {                                 // 20261006 ZJH 逐位置，边界 = 10
+                    bool bOn = (*li.pArr)[static_cast<std::size_t>(k)];                // 20261006 ZJH 缺键保留缺省
+                    if (!inList.readBool(QStringLiteral("Pos%1").arg(k), BvKeyRule::Quiet, &bOn, pErr)) return false;   // 20261006 ZJH (BOOL)n
+                    (*li.pArr)[static_cast<std::size_t>(k)] = bOn;                     // 20261006 ZJH 写回
+                }
+                // 20261006 ZJH 表里 Pos10 起多出来的键 BV 不读（MAXPOSNUM = 10），不保留
+            }
+            // 20261006 ZJH 四个组合框下标（存的是下标，07 §8.6；BV 两框为空时存 −1）
+            if (!inSet.readInt(QStringLiteral("eObjectAlignPos"), BvKeyRule::Quiet, -1, 1024, &s.nObjectPos, pErr)) return false;
+            if (!inSet.readInt(QStringLiteral("eObjectAlignAngle"), BvKeyRule::Quiet, -1, 1024, &s.nObjectAngle, pErr)) return false;
+            if (!inSet.readInt(QStringLiteral("eTargetAlignPos"), BvKeyRule::Quiet, -1, 1024, &s.nTargetPos, pErr)) return false;
+            if (!inSet.readInt(QStringLiteral("eTargetAlignAngle"), BvKeyRule::Quiet, -1, 1024, &s.nTargetAngle, pErr)) return false;
+            if (!inSet.readBool(QStringLiteral("OnlyUsedObject"), BvKeyRule::Quiet, &s.bOnlyUsedObject, pErr)) return false;   // 20261006 ZJH 尺寸复核用
+            if (!inSet.readBool(QStringLiteral("OnlyUsedTarget"), BvKeyRule::Quiet, &s.bOnlyUsedTarget, pErr)) return false;   // 20261006 ZJH 尺寸复核用
+            BvXmlIn::keepRest(&oBv, QStringLiteral("AlignPosSet"), inSet);             // 20261006 ZJH 多出来的键原样
+        }
+    }
     if (!in.readBool(QStringLiteral("AlnOffsetReverseX"), BvKeyRule::Required, &p.outputReverse.bReverseX, pErr)) return false;   // 20261005 ZJH 输出 X 反向
     if (!in.readBool(QStringLiteral("AlnOffsetReverseY"), BvKeyRule::Required, &p.outputReverse.bReverseY, pErr)) return false;   // 20261005 ZJH 输出 Y 反向
     if (!in.readBool(QStringLiteral("AlnOffsetReverseD"), BvKeyRule::Required, &p.outputReverse.bReverseD, pErr)) return false;   // 20261005 ZJH 输出 D 反向
@@ -315,6 +351,58 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     if (!in.readInt(QStringLiteral("TargetFixOffsetType"), BvKeyRule::Required, 0, 1, &p.nTargetFixOffsetType, pErr)) return false;     // 20261005 ZJH 0 产品 / 1 二维码
     for (int n = 0; n < kOffsetGroupCount; ++n) {                                     // 20261005 ZJH 25 组（必需）
         if (!readOffsetEntry(in, QStringLiteral("AlnTargetFixOffset%1").arg(n), &p.arrTargetFixOffset[static_cast<std::size_t>(n)], &oBv, pErr)) return false;
+    }
+    // 20261006 ZJH ---- P2-2a 接线的四组（BV 全部必需，VBA:21902、22072、22276-22293、23209）----
+    // 20261006 ZJH 对角补偿模式（界面只有 0 / 1 两项，其它值按越界拒绝）
+    if (!in.readInt(QStringLiteral("PositionModeInfo"), BvKeyRule::Required, 0, 1, &p.nPositionMode, pErr)) return false;
+    {
+        BvXmlIn inSize(nullptr, strRel, QString(), ctx.pReport);                                   // 20261006 ZJH 产品尺寸段
+        if (!in.subRequired(QStringLiteral("ProductSizeInfo"), &inSize, pErr)) return false;       // 20261006 ZJH 段必需（缺了 goto LoadFailed）
+        ProductSizeInfo& z = p.size;                                                               // 20261006 ZJH 简写
+        if (!inSize.readDouble(QStringLiteral("ObjectL1"), BvKeyRule::Required, &z.dObjectL1, pErr)) return false;   // 20261006 ZJH 对象长
+        if (!inSize.readDouble(QStringLiteral("ObjectW1"), BvKeyRule::Required, &z.dObjectW1, pErr)) return false;   // 20261006 ZJH 对象宽
+        if (!inSize.readDouble(QStringLiteral("TargetL2"), BvKeyRule::Required, &z.dTargetL2, pErr)) return false;   // 20261006 ZJH 目标长
+        if (!inSize.readDouble(QStringLiteral("TargetW2"), BvKeyRule::Required, &z.dTargetW2, pErr)) return false;   // 20261006 ZJH 目标宽
+        if (!inSize.readBool(QStringLiteral("OffsetXYEnable"), BvKeyRule::Required, &z.bOffsetXYEnable, pErr)) return false;   // 20261006 ZJH 叠加尺寸差
+        if (!inSize.readDouble(QStringLiteral("OffsetF1"), BvKeyRule::Required, &z.dF1, pErr)) return false;         // 20261006 ZJH X 向边距
+        if (!inSize.readDouble(QStringLiteral("OffsetF2"), BvKeyRule::Required, &z.dF2, pErr)) return false;         // 20261006 ZJH Y 向边距
+        BvXmlIn::keepRest(&oBv, QStringLiteral("ProductSizeInfo"), inSize);                        // 20261006 ZJH 多出来的键原样
+    }
+    if (!in.readBool(QStringLiteral("EnableEightShapeAlign"), BvKeyRule::Required, &p.eightShape.bEnable, pErr)) return false;   // 20261006 ZJH 八字开关
+    {
+        int nEightMode = 0;                                                                        // 20261006 ZJH 八字模式原值
+        if (!in.readInt(QStringLiteral("EightShapeAlignMode"), BvKeyRule::Required, INT_MIN, INT_MAX, &nEightMode, pErr)) return false;
+        p.eightShape.nMode = (nEightMode == 0) ? 0 : 1;                                            // 20261006 ZJH BV 存 (BOOL)n、运行时只判 == 0：非 0 一律逆八字
+    }
+    if (!in.readDouble(QStringLiteral("EightShapeAngle"), BvKeyRule::Required, &p.eightShape.dAngleDeg, pErr)) return false;     // 20261006 ZJH 八字角（度）
+    // 20261006 ZJH 八字开着、但位置数组合不是「不分离 2 / 分离 4 / 分离 8」：BV 取两 Mark 距离那一步返回 FALSE，每次对位都失败（不设错误码）——照导、提示
+    if (p.eightShape.bEnable) {
+        double dDummy = 0.0;                                                                       // 20261006 ZJH 只为探形态
+        const std::vector<CoordPos> vecTwo(2);                                                     // 20261006 ZJH 两个零点（只看形态是否被接受）
+        if (eightShapeMarkDistance(vecTwo, ws.layout(), &dDummy) != AlignStatus::Ok) {
+            ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("EnableEightShapeAlign")),
+                             QCoreApplication::translate("BvImport", "八字对位已启用，但位置数 %1 的组合下 BV 取不到两 Mark 距离、每次对位都会失败（只认不分离 2 位 / 分离 4 位 / 分离 8 位）；照导")
+                                 .arg(ws.nPositionNum));
+        }
+    }
+    {
+        BvXmlIn inArea(nullptr, strRel, QString(), ctx.pReport);                                   // 20261006 ZJH 分区域补偿段
+        if (!in.subRequired(QStringLiteral("AlignOffsetByArea"), &inArea, pErr)) return false;     // 20261006 ZJH 段必需
+        AlignOffsetByArea& a = p.regionOffset;                                                     // 20261006 ZJH 简写
+        if (!inArea.readBool(QStringLiteral("Enable"), BvKeyRule::Required, &a.bEnable, pErr)) return false;               // 20261006 ZJH 启用
+        if (!inArea.readInt(QStringLiteral("AreaRowNum"), BvKeyRule::Required, 0, 1000, &a.nRows, pErr)) return false;     // 20261006 ZJH 行数
+        if (!inArea.readInt(QStringLiteral("AreaColNum"), BvKeyRule::Required, 0, 1000, &a.nCols, pErr)) return false;     // 20261006 ZJH 列数
+        if (!inArea.readDouble(QStringLiteral("SearchStartX"), BvKeyRule::Required, &a.dStartX, pErr)) return false;       // 20261006 ZJH 起点 X（像素）
+        if (!inArea.readDouble(QStringLiteral("SearchStartY"), BvKeyRule::Required, &a.dStartY, pErr)) return false;       // 20261006 ZJH 起点 Y
+        if (!inArea.readDouble(QStringLiteral("SearchWidth"), BvKeyRule::Required, &a.dWidth, pErr)) return false;         // 20261006 ZJH 宽
+        if (!inArea.readDouble(QStringLiteral("SearchHeight"), BvKeyRule::Required, &a.dHeight, pErr)) return false;       // 20261006 ZJH 高
+        if (!inArea.readInt(QStringLiteral("SearchType"), BvKeyRule::Required, -1000000, 1000000, &a.nSearchType, pErr)) return false;   // 20261006 ZJH 中点来源
+        BvXmlIn::keepRest(&oBv, QStringLiteral("AlignOffsetByArea"), inArea);                      // 20261006 ZJH 多出来的键原样
+        // 20261006 ZJH 启用了但行列不合法：BV 运行期按 0 列 / 0 行除（格宽无穷，D-113）——报错不导入（行 × 列 > 25 界面也存不出来）
+        if (a.bEnable && validateRegionOffsetConfig(a) != AlignStatus::Ok) {
+            return fail(pErr, QCoreApplication::translate("BvImport", "%1：分区域补偿已启用，但行 %2 × 列 %3 不在 1..25 内（行、列都至少 1，S-OFS-09），不导入")
+                                  .arg(inArea.whereSelf()).arg(a.nRows).arg(a.nCols));
+        }
     }
     // 20261005 ZJH ---- E / F：P2+ 的必需段只查在不在（内容原样）----
     for (const char* szKey : kRequiredP2Sections) {                                   // 20261005 ZJH 逐个
@@ -478,8 +566,21 @@ bool readSearchSlot(BvXmlIn& in, AlignSearchSlot* pOut, QString* pErr) {
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261006 ZJH P2-2a：读一组「TargetResult<i> / ObjectResult<i>」槽（扩展节点与多目标节点里同构）；槽缺失保持缺省。坏槽返回假
+bool readSearchSlotGroup(BvXmlIn& inGroup, const QString& strPrefix, int nCount, QVector<AlignSearchSlot>* pvecSlots, QString* pErr) {
+    for (int i = 0; i < nCount && i < pvecSlots->size(); ++i) {                   // 20261006 ZJH 逐位置，边界 = 位置数
+        bool bFound = false;                                                      // 20261006 ZJH 槽在不在
+        BvXmlIn inSlot = inGroup.sub(strPrefix + QString::number(i), &bFound);    // 20261006 ZJH 槽读取器
+        if (bFound && !readSearchSlot(inSlot, &(*pvecSlots)[i], pErr)) {          // 20261006 ZJH 坏槽
+            return false;                                                         // 20261006 ZJH 交给调用方按空缓存
+        }
+    }
+    return true;   // 20261006 ZJH 成功
+}
+
 // 20261005 ZJH 读 SearchData.xml（缓存：坏了只告警、按空缓存起，S-CFG-17 同口径）
-AlignSearchData readSearchData(Ctx& ctx, const AlignStoreShape& shape, const QString& strRel) {
+// 20261006 ZJH P2-2a：bMultiTarget = 平台选项 EnableMutiTarget；扩展数取 shape.nExtensionNum（BV 只在开着时读这两类节点，VBA:16631-16927）
+AlignSearchData readSearchData(Ctx& ctx, const AlignStoreShape& shape, bool bMultiTarget, const QString& strRel) {
     AlignSearchData data = AlignSearchData::makeDefault(shape);   // 20261005 ZJH 缺省：空缓存（两侧各 N 槽，Valid=false）
     BvXmlNode root;                                               // 20261005 ZJH 元素树
     bool bExists = false;                                         // 20261005 ZJH 在不在
@@ -511,7 +612,45 @@ AlignSearchData readSearchData(Ctx& ctx, const AlignStoreShape& shape, const QSt
             return data;   // 20261005 ZJH 空缓存
         }
     }
-    tmp.extra = in.rest();   // 20261005 ZJH 扩展节点 ProducetMultiExTarget<e>、多目标 MutiTargetResult<j>、贴合轴等原样（原拼写）
+    // 20261006 ZJH P2-2a 扩展槽：开着多标定扩展才读（1 + 扩展数 组），节点 ProducetMultiExTarget<e> / ProducetMultiExObject<e>（原拼写 Producet）
+    if (shape.nExtensionNum > 0) {
+        AlignSearchExSlots exDefault;                                              // 20261006 ZJH 一组空槽
+        exDefault.vecTarget.resize(shape.nPositionNum);                            // 20261006 ZJH 目标 N 个
+        exDefault.vecObject.resize(shape.nPositionNum);                            // 20261006 ZJH 对象 N 个
+        tmp.vecEx = QVector<AlignSearchExSlots>(1 + shape.nExtensionNum, exDefault);   // 20261006 ZJH 1 + 扩展数 组
+        for (int e = 0; e < tmp.vecEx.size(); ++e) {                               // 20261006 ZJH 逐组
+            bool bFound = false;                                                   // 20261006 ZJH 节点在不在
+            BvXmlIn inExT = in.sub(QStringLiteral("ProducetMultiExTarget%1").arg(e), &bFound);   // 20261006 ZJH 目标扩展节点
+            if (bFound && !readSearchSlotGroup(inExT, QStringLiteral("TargetResult"), shape.nPositionNum, &tmp.vecEx[e].vecTarget, &strErr)) {
+                ctx.pReport->add(BvImportItemKind::Warning, strRel, QCoreApplication::translate("BvImport", "读不了，按空缓存（%1）").arg(strErr));
+                return data;   // 20261006 ZJH 空缓存
+            }
+            BvXmlIn inExO = in.sub(QStringLiteral("ProducetMultiExObject%1").arg(e), &bFound);   // 20261006 ZJH 对象扩展节点
+            if (bFound && !readSearchSlotGroup(inExO, QStringLiteral("ObjectResult"), shape.nPositionNum, &tmp.vecEx[e].vecObject, &strErr)) {
+                ctx.pReport->add(BvImportItemKind::Warning, strRel, QCoreApplication::translate("BvImport", "读不了，按空缓存（%1）").arg(strErr));
+                return data;   // 20261006 ZJH 空缓存
+            }
+        }
+    }
+    // 20261006 ZJH P2-2a 多目标槽：开着多目标才读（8 组），节点 MutiTargetResult<k>{TargetResult<i>, TargetResultOK}，缺 TargetResultOK 按 0
+    if (bMultiTarget) {
+        AlignSearchMultiTarget mtDefault;                                          // 20261006 ZJH 一组空槽
+        mtDefault.vecTarget.resize(shape.nPositionNum);                            // 20261006 ZJH N 个
+        tmp.vecMultiTarget = QVector<AlignSearchMultiTarget>(kBvMultiTargetMax, mtDefault);   // 20261006 ZJH 8 组
+        for (int k = 0; k < tmp.vecMultiTarget.size(); ++k) {                      // 20261006 ZJH 逐组
+            bool bFound = false;                                                   // 20261006 ZJH 节点在不在
+            BvXmlIn inMt = in.sub(QStringLiteral("MutiTargetResult%1").arg(k), &bFound);   // 20261006 ZJH 多目标节点（原拼写 Muti）
+            if (!bFound) {                                                         // 20261006 ZJH 不在：这一组保持空
+                continue;                                                          // 20261006 ZJH 下一组
+            }
+            if (!readSearchSlotGroup(inMt, QStringLiteral("TargetResult"), shape.nPositionNum, &tmp.vecMultiTarget[k].vecTarget, &strErr) ||
+                !inMt.readBool(QStringLiteral("TargetResultOK"), BvKeyRule::Quiet, &tmp.vecMultiTarget[k].bOk, &strErr)) {
+                ctx.pReport->add(BvImportItemKind::Warning, strRel, QCoreApplication::translate("BvImport", "读不了，按空缓存（%1）").arg(strErr));
+                return data;   // 20261006 ZJH 空缓存
+            }
+        }
+    }
+    tmp.extra = in.rest();   // 20261005 ZJH 贴合轴等其余节点原样（原拼写）；20261006 ZJH 关着的扩展 / 多目标节点也原样留在这里
     return tmp;              // 20261005 ZJH 返回
 }
 
@@ -725,7 +864,7 @@ bool readStoreData(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Alig
             ++nCalibrated;                                            // 20261005 ZJH 计数
         }
         vecCalib.push_back(rec);                                      // 20261005 ZJH 收下
-        AlignSearchData sd = readSearchData(ctx, shape, strJobDir + QStringLiteral("/SearchData.xml"));   // 20261005 ZJH SearchData（缓存）
+        AlignSearchData sd = readSearchData(ctx, shape, pWs->options.bEnableMultiTarget, strJobDir + QStringLiteral("/SearchData.xml"));   // 20261005 ZJH SearchData（缓存）；20261006 ZJH 带多目标开关
         bool bAnyValid = false;                                       // 20261005 ZJH 有没有有效槽
         for (const AlignSearchSlot& s : sd.vecTarget) bAnyValid = bAnyValid || s.bValid;   // 20261005 ZJH 目标槽
         for (const AlignSearchSlot& s : sd.vecObject) bAnyValid = bAnyValid || s.bValid;   // 20261005 ZJH 对象槽

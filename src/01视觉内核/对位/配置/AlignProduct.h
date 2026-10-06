@@ -6,6 +6,8 @@
 // 规格 07 §6；P1 用到的字段逐个成了有类型的成员（补偿 25 组 + 基础 + 下料 + 目标补偿 / 目标固定补偿、精度与次数、求解方式与参数、
 // 候补开关、延时、曝光 / 增益、检查模式、模板级曝光…）；**P2 才用的字段（自选点、八字、焊接、折弯、实时补偿、分区补偿、
 // 虚拟对象、多标记点…）原样留在各层的 extra 里往返**，免得后续期次再导一次（10 章 §1.3）。
+// 20261006 ZJH P2-2a：自选点、对角补偿尺寸与模式、八字、分区域补偿改成有类型成员（引擎接线要用）；焊接、折弯、实时补偿、虚拟对象、
+// 多标记点仍原样留在 extra（各自期次接手）。
 //
 // 为什么不放进方案（Solution）：PLC 指令（FOFS 写补偿、FSPC 切品种）在引擎线程上改这些数，要「改了即落盘、重启可恢复」（S-RT-11）；
 // 方案无锁、只在关窗 / 换型 / 编辑器保存时落盘，为一次补偿去整份存方案还会把工程师别的未存改动一起写盘。读写与线程契约见 AlignDataStore。
@@ -13,7 +15,8 @@
 // 品种下标从 0 起（BV CurIndex 同口径），文件主名 NNN = 下标 + 1（alignProductFileStem）。品种与标定同号（S-CFG-16）。
 // 单位一律按存储值：mm / 度 / ms。数值全精度保存（S-CFG-04：导入时按 BV 的 6 位小数原样进来，之后不再截断）。
 // ============================================================================
-#include "AlignTypes.h"   // AlignPrecision、AlignSolveParam、OffsetEntry、OffsetDirectionFlags、OutputReverseFlags、Vec2
+#include "AlignSpecialOffset.h"   // 20261006 ZJH P2-2a：EightShapeParam（八字）、AlignOffsetByArea（分区域补偿）
+#include "AlignTypes.h"   // AlignPrecision、AlignSolveParam、OffsetEntry、OffsetDirectionFlags、OutputReverseFlags、Vec2、ProductSizeInfo
 #include <QJsonObject>    // extra 与 JSON 读写
 #include <QString>        // 名字、补偿备注、报错
 #include <QStringList>    // 小品种名
@@ -124,7 +127,13 @@ struct AlignProduct {
     std::array<OffsetEntry, kOffsetGroupCount> arrTargetFixOffset{};    // 20261005 ZJH AlnTargetFixOffset0..24
     OutputReverseFlags outputReverse;   // 20261005 ZJH AlnOffsetReverseX / Y / D：发 PLC 的运动量按轴取反
     // --- D 求解 ---
+    // 20261006 ZJH P2-2a：solve.posSet = AlignPosSet（自选点，4v4 方式 12 / 5v5 方式 5）；solve 的两个 K-12 修正开关是 Quartz 自己的键（BV 没有）
     AlignSolveParam solve;              // 20261005 ZJH Aligner2Vs2Type..5Vs5Type、AlignerWeight、AlignerCirclePos、AlignerMoveType、AlignAngleVecticalMode
+    // --- E 补偿与工艺参数（P2-2a 起有类型；P1 时原样留在 extra 的 bvAlignParam 里）---
+    int nPositionMode = 0;              // 20261006 ZJH PositionModeInfo：对角补偿（坐标系类型 3/4）的对角线模式 0 / 1
+    ProductSizeInfo size;               // 20261006 ZJH ProductSizeInfo{ObjectL1, ObjectW1, TargetL2, TargetW2, OffsetXYEnable, OffsetF1, OffsetF2}（对角补偿）
+    EightShapeParam eightShape;         // 20261006 ZJH EnableEightShapeAlign / EightShapeAlignMode / EightShapeAngle（八字补偿，S-OFS-07）
+    AlignOffsetByArea regionOffset;     // 20261006 ZJH AlignOffsetByArea（分区域补偿，S-OFS-09）
     // --- C 检查模式（每个扩展序号一组，至少一组）---
     QVector<AlignCheckInfo> vecChecks{AlignCheckInfo()};   // 20261005 ZJH CheckInfo_0..Max
     // --- F 模板 ---

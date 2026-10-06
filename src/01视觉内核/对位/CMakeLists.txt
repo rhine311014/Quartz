@@ -121,6 +121,8 @@ add_library(quartz_align STATIC
     引擎/AlignEngineSnap.cpp
     # 20261005 ZJH P1-4（C 阶段）：对位族执行体 FACO / FALG / FAAL / FAAC / FXYA 与拍完即对位（对位计算、MMVA 驱动、迭代闭环）
     引擎/AlignEngineAlign.cpp
+    # 20261006 ZJH P2-2a：扩展槽 / 多目标槽、居中基准、分区域补偿与 FMCO / FAFO 执行体
+    引擎/AlignEngineP2.cpp
     # 20261005 ZJH P1-4（C 阶段）：标定族执行体 FCLB（nMarkType=1 九点 + 求精）/ FCCI
     引擎/AlignEngineCalib.cpp
 )

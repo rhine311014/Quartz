@@ -207,10 +207,24 @@ void AlignEngine::cmdFgsp(const BvCommand&) {
 // 20261005 ZJH 把内存里的改动（FALL / FALC）连同一组补偿落盘（BV SaveProductDataInfo 整份写 Job.xml）
 // ============================================================================
 bool AlignEngine::persistProduct(int nProduct, const OffsetEntry* pOffset, int nOffsetGroup, QString* pErr) {
-    const ProductOverlay overlay = m_mapOverlay.value(nProduct);   // 20261005 ZJH 该品种未存盘的改动（没有就是空改动）
     const OffsetEntry entry = pOffset ? *pOffset : OffsetEntry();  // 20261005 ZJH 要写的补偿（拷进回调）
     const bool bOffset = (pOffset != nullptr);                     // 20261005 ZJH 要不要写补偿
-    // 20261005 ZJH 在品种表副本上改：叠上未存盘改动 + 补偿；越界拒绝（写锁里，原子落盘，失败内存与盘都不变）
+    // 20261006 ZJH P2-2a：叠内存改动、原子落盘的部分抽到 persistProductEdit（FAFO 写目标固定补偿共用），这里只给「补偿」这一项改法
+    return persistProductEdit(nProduct, [&](AlignProduct& product) {
+        // 20261005 ZJH 补偿：−1 = 基础补偿，0..24 = 补偿表
+        if (bOffset) {
+            if (nOffsetGroup == -1) {
+                product.baseOffset = entry;   // 20261005 ZJH 基础补偿
+            } else {
+                product.arrOffset[static_cast<std::size_t>(nOffsetGroup)] = entry;   // 20261005 ZJH 第 n 组（调用方已校验范围）
+            }
+        }
+    }, pErr);
+}
+
+bool AlignEngine::persistProductEdit(int nProduct, const std::function<void(AlignProduct&)>& fnEdit, QString* pErr) {
+    const ProductOverlay overlay = m_mapOverlay.value(nProduct);   // 20261005 ZJH 该品种未存盘的改动（没有就是空改动）
+    // 20261005 ZJH 在品种表副本上改：叠上未存盘改动 + 调用方的改法；越界拒绝（写锁里，原子落盘，失败内存与盘都不变）
     const bool bOk = m_pStore->editProducts([&](AlignProductTable* pTable, QString* pEditErr) {
         // 20261005 ZJH 品种号越界
         if (nProduct < 0 || nProduct >= pTable->vecProducts.size()) {
@@ -228,13 +242,9 @@ bool AlignEngine::persistProduct(int nProduct, const OffsetEntry* pOffset, int n
         if (overlay.bMaxTimes) {
             product.precision.nMaxTimes = overlay.nMaxTimes;
         }
-        // 20261005 ZJH 补偿：−1 = 基础补偿，0..24 = 补偿表
-        if (bOffset) {
-            if (nOffsetGroup == -1) {
-                product.baseOffset = entry;   // 20261005 ZJH 基础补偿
-            } else {
-                product.arrOffset[static_cast<std::size_t>(nOffsetGroup)] = entry;   // 20261005 ZJH 第 n 组（调用方已校验范围）
-            }
+        // 20261006 ZJH 调用方的改法（可空）
+        if (fnEdit) {
+            fnEdit(product);
         }
         return true;   // 20261005 ZJH 接受
     }, pErr);

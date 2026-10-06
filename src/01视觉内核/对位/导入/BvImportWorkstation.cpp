@@ -35,12 +35,11 @@ struct SwitchItem {
 };
 
 // 20261005 ZJH 平台选项里 P1 不支持的开关（非 0 即不支持；10 章 §1.1 各期）
+// 20261006 ZJH P2-2a：多目标对位（EnableMutiTarget）与居中基准（EnableAlignBenchCenter）已接进引擎，移出本表、在 readOptions 里读成有类型字段
 const SwitchItem kUnsupportedOptions[] = {
     {"EnableTargetAndObjectPositionVirtualMode", QT_TRANSLATE_NOOP("BvImport", "对象 / 目标虚拟点模式（虚拟模式，P2）")},
-    {"EnableMutiTarget", QT_TRANSLATE_NOOP("BvImport", "多目标对位（P2）")},
     {"TargetInfoCommunicationModeInDifferentPC", QT_TRANSLATE_NOOP("BvImport", "跨 PC 交换目标坐标（P2）")},
     {"EnablePlatformFit", QT_TRANSLATE_NOOP("BvImport", "贴合轴（P6）")},
-    {"EnableAlignBenchCenter", QT_TRANSLATE_NOOP("BvImport", "居中基准对位轴位写寄存器（P2）")},
     {"SendMulAlignResult", QT_TRANSLATE_NOOP("BvImport", "对位一次发送多个结果（P2）")},
     {"ManualAfTarSearchFail", QT_TRANSLATE_NOOP("BvImport", "目标定位失败后手动选点（P2）")},
     {"ManualAfObjSearchFail", QT_TRANSLATE_NOOP("BvImport", "对象定位失败后手动选点（P2）")},
@@ -187,6 +186,8 @@ bool readCommParam(Ctx& ctx, BvXmlIn& in, CommRead* pOut, QStringList* pUnsuppor
     if (!in.readInt(QStringLiteral("RWObjAddr"), BvKeyRule::Optional, 0, kMaxRegAddress, &c.areas.nRwObjAddr, pErr)) return false;   // 20261005 ZJH 地址
     if (!in.readBool(QStringLiteral("EnableReadCamAxis"), BvKeyRule::Optional, &c.bEnableReadCamAxis, pErr)) return false;            // 20261005 ZJH 读相机轴
     if (!in.readInt(QStringLiteral("ReadCamAxisAddr"), BvKeyRule::Optional, 0, kMaxRegAddress, &c.areas.nCamAxisAddr, pErr)) return false;   // 20261005 ZJH 相机轴区
+    // 20261006 ZJH P2-2a：扩展通信协议类型（可选键，缺省 0；vsVisionAlignDef.h:2156）。寄存器协议下 FTGC 只在它为 1 时取 nP4 作扩展号
+    if (!in.readInt(QStringLiteral("ExProtocolType"), BvKeyRule::Quiet, 0, 100, &c.nExProtocolType, pErr)) return false;
     // 20261005 ZJH 传输参数：按 CommType 读网口或串口那一段（两段都在时另一段原样保留）
     if (r.nCommType == 1) {   // 20261005 ZJH 网口
         BvXmlIn inSock = in.sub(QStringLiteral("SocketCommInfo"));   // 20261005 ZJH 网口子段
@@ -391,6 +392,9 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     if (!in.readBool(QStringLiteral("ObjectSearchExProduct"), BvKeyRule::Optional, &o.bObjectSearchExProduct, pErr)) return false;   // 20261005 ZJH 扩展三项（缺省 1）
     if (!in.readBool(QStringLiteral("TargetSearchExProduct"), BvKeyRule::Optional, &o.bTargetSearchExProduct, pErr)) return false;
     if (!in.readBool(QStringLiteral("AlignExProduct"), BvKeyRule::Optional, &o.bAlignExProduct, pErr)) return false;
+    // 20261006 ZJH P2-2a 接线的两项（结构缺省 0；DEF:1137 起，「if (FindElem) 读」）
+    if (!in.readBool(QStringLiteral("EnableMutiTarget"), BvKeyRule::Optional, &o.bEnableMultiTarget, pErr)) return false;            // 20261006 ZJH 多目标对位（原拼写）
+    if (!in.readBool(QStringLiteral("EnableAlignBenchCenter"), BvKeyRule::Optional, &o.bEnableAlignBenchCenter, pErr)) return false;   // 20261006 ZJH 居中基准对位
     // 20261005 ZJH 平台选项里的通信项（进 comm）
     if (!in.readBool(QStringLiteral("ReadWriteAxisPosWithCmd"), BvKeyRule::Optional, &pComm->bCombined, pErr)) return false;   // 20261005 ZJH 合帧
     if (!in.readBool(QStringLiteral("VisionOnLineStatus"), BvKeyRule::Optional, &pComm->bVisionOnlineStatus, pErr)) return false;   // 20261005 ZJH 视觉在线状态

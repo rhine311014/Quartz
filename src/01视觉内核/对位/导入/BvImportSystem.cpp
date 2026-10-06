@@ -83,10 +83,7 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
                             &row.lstUnsupported);
         }
     }
-    if (row.bExtEnable) {   // 20261005 ZJH 多标定扩展（P2；S-CFG-15 的结果槽数仍按扩展数算，数据原样导入）
-        flagUnsupported(ctx, in.where(QStringLiteral("EnableMultiCalibExtension")), QStringLiteral("EnableMultiCalibExtension"),
-                        QCoreApplication::translate("BvImport", "单产品多标定扩展（%1 个）已启用，P1 不支持（P2）").arg(row.nExtNum), &row.lstUnsupported);
-    }
+    // 20261006 ZJH P2-2a：多标定扩展已接进引擎（S-SNP-13、S-PIX-04 扩展部分），不再报不支持；结果槽数按扩展数算（S-CFG-15）
     if (row.nMidType != 0) {   // 20261005 ZJH 中间平台不是 XYD（UVW 等归 P6）
         flagUnsupported(ctx, in.where(QStringLiteral("MidPlatformType")), QStringLiteral("MidPlatformType"),
                         QCoreApplication::translate("BvImport", "中间平台类型 %1 不是 XYD，P1 只支持 XYD（P6）").arg(row.nMidType), &row.lstUnsupported);

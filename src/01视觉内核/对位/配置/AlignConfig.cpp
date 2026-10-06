@@ -216,6 +216,7 @@ bool readComm(const QJsonObject& o, const QString& strPath, AlignCommConfig* pOu
     if (!in.optBool("compatSingleFgtcDwordCode", &c.bCompatSingleFgtcDwordCode, pErr)) return false;   // 20261005 ZJH X-39 兼容开关
     if (!in.optBool("openLinkOnAnyRead", &c.bOpenLinkOnAnyRead, pErr)) return false;              // 20261005 ZJH E1 开链路修正开关
     if (!in.optBool("replyFailInsteadOfSilence", &c.bReplyFailInsteadOfSilence, pErr)) return false;   // 20261005 ZJH X-55 修正开关
+    if (!in.optInt("exProtocolType", &c.nExProtocolType, 0, 100, pErr)) return false;             // 20261006 ZJH P2-2a 扩展通信协议类型（1 = Reserved1）
     c.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = c;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -263,6 +264,7 @@ QJsonObject commJson(const AlignCommConfig& c) {
     o.insert(QStringLiteral("compatSingleFgtcDwordCode"), c.bCompatSingleFgtcDwordCode);  // 20261005 ZJH X-39 兼容开关
     o.insert(QStringLiteral("openLinkOnAnyRead"), c.bOpenLinkOnAnyRead);                  // 20261005 ZJH E1 开链路修正开关
     o.insert(QStringLiteral("replyFailInsteadOfSilence"), c.bReplyFailInsteadOfSilence);  // 20261005 ZJH X-55 修正开关
+    o.insert(QStringLiteral("exProtocolType"), c.nExProtocolType);                        // 20261006 ZJH P2-2a 扩展通信协议类型
     return o;   // 20261005 ZJH 返回
 }
 
@@ -325,6 +327,8 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     if (!in.optBool("objectSearchExProduct", &p.bObjectSearchExProduct, pErr)) return false; // 20261005 ZJH 对象拍照序号当扩展号（缺省真）
     if (!in.optBool("targetSearchExProduct", &p.bTargetSearchExProduct, pErr)) return false; // 20261005 ZJH 目标拍照序号当扩展号（缺省真）
     if (!in.optBool("alignExProduct", &p.bAlignExProduct, pErr)) return false;               // 20261005 ZJH 对位指令序号当扩展号（缺省真）
+    if (!in.optBool("multiTarget", &p.bEnableMultiTarget, pErr)) return false;               // 20261006 ZJH P2-2a 多目标对位
+    if (!in.optBool("alignBenchCenter", &p.bEnableAlignBenchCenter, pErr)) return false;     // 20261006 ZJH P2-2a 居中基准对位
     p.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = p;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -372,6 +376,8 @@ QJsonObject optionsJson(const AlignPlatformOptions& p) {
     o.insert(QStringLiteral("objectSearchExProduct"), p.bObjectSearchExProduct);          // 20261005 ZJH 对象拍照序号当扩展号
     o.insert(QStringLiteral("targetSearchExProduct"), p.bTargetSearchExProduct);          // 20261005 ZJH 目标拍照序号当扩展号
     o.insert(QStringLiteral("alignExProduct"), p.bAlignExProduct);                        // 20261005 ZJH 对位指令序号当扩展号
+    o.insert(QStringLiteral("multiTarget"), p.bEnableMultiTarget);                        // 20261006 ZJH P2-2a 多目标对位
+    o.insert(QStringLiteral("alignBenchCenter"), p.bEnableAlignBenchCenter);              // 20261006 ZJH P2-2a 居中基准对位
     return o;   // 20261005 ZJH 返回
 }
 
@@ -574,16 +580,15 @@ QStringList AlignWorkstationConfig::unsupportedReasons() const {
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：相机安装方式 %2 不在 P1 范围（只支持 0 = 独立固定）")
                    .arg(strName).arg(static_cast<int>(platform.eCam));
     }
-    if (nCalibExtensionNum > 0) {   // 20261005 ZJH 多标定扩展归 P2
-        lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：多标定扩展（%2 个）不在 P1 范围").arg(strName).arg(nCalibExtensionNum);
-    }
+    // 20261006 ZJH P2-2a：多标定扩展（S-SNP-13、S-PIX-04 扩展部分）已接进引擎，不再列为不支持
     const int nPairs = alignPairCount(layout());   // 20261005 ZJH 每侧点数（几 v 几）
-    if (nPairs < 1 || nPairs > 2) {                // 20261005 ZJH P1 求解只做 1v1 与 2v2（3v3 起归 P2，QU-13）
-        lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：位置数 %2（%3）每侧 %4 个点，不在 P1 范围（只做 1v1 / 2v2）")
+    // 20261006 ZJH P2-2a：3v3 / 4v4 / 5v5 已接进引擎；只剩「位置数与分离的组合没有对应的 NvsN」（BV 分派 default 返回 FALSE，
+    // 如不分离 6..8 位、分离 12..16 位）仍不支持——BV 在这种工位上每次对位都失败
+    if (nPairs < 1) {
+        lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：位置数 %2（%3）没有对应的对位方式（只有每侧 1..5 个点的 1v1…5v5）")
                    .arg(strName).arg(nPositionNum)
                    .arg(bTargetObjectSeparate ? QCoreApplication::translate("AlignConfig", "目标对象分离")
-                                              : QCoreApplication::translate("AlignConfig", "不分离"))
-                   .arg(nPairs);
+                                              : QCoreApplication::translate("AlignConfig", "不分离"));
     }
     // 20261005 ZJH P1 的 PLC 协议：基恩士上位链路 65（网口）/ 62（串口）、三菱 MC 3E 二进制 34（网口）/ 36（UDP）/ 64（基恩士走 MC）
     const int nProto = comm.nProtocol;   // 20261005 ZJH 协议号

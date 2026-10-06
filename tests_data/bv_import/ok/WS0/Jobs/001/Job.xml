@@ -100,13 +100,13 @@
 <AlnTargetFixOffset23><X>0.000000</X><Y>0.000000</Y><D>0.000000</D></AlnTargetFixOffset23>
 <AlnTargetFixOffset24><X>0.000000</X><Y>0.000000</Y><D>0.000000</D></AlnTargetFixOffset24>
 <PositionModeInfo>0</PositionModeInfo>
-<ProductSizeInfo><ObjectL1>0.000000</ObjectL1><ObjectW1>0.000000</ObjectW1></ProductSizeInfo>
+<ProductSizeInfo><ObjectL1>0.000000</ObjectL1><ObjectW1>0.000000</ObjectW1><TargetL2>0.000000</TargetL2><TargetW2>0.000000</TargetW2><OffsetXYEnable>0</OffsetXYEnable><OffsetF1>0.000000</OffsetF1><OffsetF2>0.000000</OffsetF2></ProductSizeInfo>
 <OnlineOffsetInfo><EnableOnlineOffset>0</EnableOnlineOffset><dRatioOffsetX>0.700000</dRatioOffsetX></OnlineOffsetInfo>
 <ProductPositionVirtualInfo><EnableObjectPositionVirtualMode>0</EnableObjectPositionVirtualMode><EnableTargetPositionVirtualMode>0</EnableTargetPositionVirtualMode></ProductPositionVirtualInfo>
 <WeldInfo><EnableWeld>0</EnableWeld><MovementRatioX>1.000000</MovementRatioX></WeldInfo>
 <EnableEightShapeAlign>0</EnableEightShapeAlign><EightShapeAlignMode>0</EightShapeAlignMode><EightShapeAngle>0.000000</EightShapeAngle>
 <BendInfo><AlignBendInfo><EnableBendInspect>0</EnableBendInspect><BendPrecisionJudeMode>2</BendPrecisionJudeMode></AlignBendInfo></BendInfo>
-<AlignOffsetByArea><Enable>0</Enable><AreaRowNum>1</AreaRowNum><AreaColNum>1</AreaColNum></AlignOffsetByArea>
+<AlignOffsetByArea><Enable>0</Enable><AreaRowNum>1</AreaRowNum><AreaColNum>1</AreaColNum><SearchStartX>10.000000</SearchStartX><SearchStartY>10.000000</SearchStartY><SearchWidth>300.000000</SearchWidth><SearchHeight>300.000000</SearchHeight><SearchType>0</SearchType></AlignOffsetByArea>
 <TargetPatNum>2</TargetPatNum><TargetCandidateEnable>1</TargetCandidateEnable><TargetCandidateSync>0</TargetCandidateSync>
 <TargetMultiMarkMode><nMultiMarkMode>0</nMultiMarkMode></TargetMultiMarkMode>
 <TargetCandidateOffset0><Enable>0</Enable></TargetCandidateOffset0>

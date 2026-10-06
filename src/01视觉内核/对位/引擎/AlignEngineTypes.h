@@ -48,7 +48,9 @@ enum class AlignErrCode : int {
     CommProRegAnalysizeWriteResultErr = 4008,   // 20261005 ZJH 解析写入结果失败（回复写不出去）
     CmdParamIsError = 5000,              // 20261005 ZJH eCmdParamIsError：指令参数不正确
     CmdCommCommandUnknow = 5001,         // 20261005 ZJH eCmdCommCommandUnknow：指令不存在 / 未实现 / 握手失败
+    CalibWholeDmcodeFailed = 6000,       // 20261006 ZJH eCalibWholeDmcodeFailed：未开启全局靶标（二维码）标定（FAFO 目标步，关联标定归 P6）
     CalibExecuteFailed = 6004,           // 20261005 ZJH eCalibExecuteFailed：标定计算失败
+    CalibTargetMarkEnable = 6008,        // 20261006 ZJH eCalibTargetMarkEnable：关联模板未开启（FAFO 对象步，关联标定归 P6）
     CalibPlatformRefineMovePosErr = 6005,   // 20261005 ZJH eCalibPlatformRefineMovePosErr：求精走位个数不是 3
     GetCalibPlatformAxisMovePosFailed = 6011,   // 20261005 ZJH eGetCalibPlatformAxisMovePosFailed：标定走位生成失败 / 个数不对
     ExecuteCalibrateForObjectBenchFailed = 6012,   // 20261005 ZJH eExecuteCalibrateForObjectBenchFailed：对象基准位计算失败
@@ -71,6 +73,7 @@ enum class AlignErrCode : int {
     SetAlignerMaxTimeFail = 8003,        // 20261005 ZJH eSetAlignerMaxTimeFail：最多次数越界
     BeyondAlignOffSetRange = 8005,       // 20261005 ZJH eBeyondAlignOffSetRange：补偿超上限
     SetAlignOffSetFail = 8006,           // 20261005 ZJH eSetAlignOffSetFail：设置补偿 / 精度失败（读备用轴位失败也借用这一句）
+    TargetFixOffsetError = 8014,         // 20261006 ZJH eTargetFixOffsetError：目标（固定）补偿功能未开启（FAFO 计算步）
     MulAlignNumOver = 8016,              // 20261005 ZJH eMulAlignNumOver：限定次数内未达对位精度（闭环对位）
     EngineStopped = 9100,                // 20261005 ZJH Quartz 补：停止运行打断了这条指令（S-RT-02 / S-MV-06）
     AlignNotImplemented = 9101           // 20261005 ZJH Quartz 补：P1 不做的分支（FCLB 的 nMarkType 0 / 5 等，归 P6）
@@ -81,6 +84,11 @@ AlignErrCode alignErrCodeOf(AlignError eErr);
 
 // 20261005 ZJH 错误码的说明（已翻译，状态栏用）
 QString alignErrCodeText(AlignErrCode eCode);
+
+// 20261006 ZJH P2-2a：一个品种的对位方式要定位节点带回几个辅助点（aux0..aux(n−1)），拍照请求与装配期检查共用：
+//   要做辅助点重构（2v2 方式 7/8、4v4 方式 1/3/9/11、5v5 方式 2/4，isRestructRequired）→ 至少 2（aux0 公共边、aux1 侧边）；
+//   4v4 方式 8–11（权重解用圆相机的 aux2 圆心）→ 3；其余 0（2v2 方式 3–6 的辅助线沿用 P1 口径，不在这里要求）
+int alignAuxPointsNeeded(const AlignLayout& layout, const AlignSolveParam& solve);
 
 // 20261005 ZJH 引擎选项（缺省 = BV 口径；用例可以把节拍调短，生产不改）
 struct AlignEngineOptions {

@@ -258,13 +258,18 @@ bool BvConfigImporter::importDir(const QString& strVsConfigDir, const BvImportOp
         AlignWorkstationConfig ws;                                       // 20261005 ZJH 结构配置
         bvimport::ChannelDraft draft;                                    // 20261005 ZJH 通道草稿
         if (!bvimport::readWorkstation(ctx, sys, row, &ws, &draft, &strErr)) return fnFail(strErr);
-        // 20261005 ZJH 每侧点数：P1 求解只做 1v1 / 2v2（3v3 起归 P2，QU-13）
+        // 20261005 ZJH 每侧点数：P1 求解只做 1v1 / 2v2（3v3 起归 P2，QU-13）。
+        // 20261006 ZJH P2-2a 起 3v3 / 4v4 / 5v5 已接进引擎；只剩位置数与分离的组合没有对应 NvsN（BV 分派 default 返回 FALSE）仍报不支持
         const int nPairs = alignPairCount(ws.layout());                  // 20261005 ZJH 每侧点数
-        if (nPairs < 1 || nPairs > 2) {                                  // 20261005 ZJH 不在 P1
+        if (nPairs < 1) {                                                // 20261006 ZJH 没有对应的对位方式
             QStringList lstCodes;                                        // 20261005 ZJH 标识
             for (const QJsonValue& v : ws.extra.value(QStringLiteral("bvUnsupported")).toArray()) lstCodes << v.toString();   // 20261005 ZJH 已有的
             bvimport::flagUnsupported(ctx, row.strWhere + QStringLiteral("/PosNum"), QStringLiteral("PosNum"),
-                                      QCoreApplication::translate("BvImport", "位置数 %1 每侧 %2 个点：P1 只做 1v1 / 2v2（3v3 起 P2）").arg(ws.nPositionNum).arg(nPairs), &lstCodes);
+                                      QCoreApplication::translate("BvImport", "位置数 %1（%2）没有对应的对位方式（只有每侧 1..5 个点的 1v1…5v5）")
+                                          .arg(ws.nPositionNum)
+                                          .arg(ws.bTargetObjectSeparate ? QCoreApplication::translate("BvImport", "目标对象分离")
+                                                                        : QCoreApplication::translate("BvImport", "不分离")),
+                                      &lstCodes);
             bvimport::writeUnsupportedCodes(&ws.extra, lstCodes);        // 20261005 ZJH 写回
         }
         AlignStoreData data;                                             // 20261005 ZJH 运行数据

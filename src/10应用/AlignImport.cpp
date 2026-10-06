@@ -2,8 +2,8 @@
 #include "AlignImport.h"
 #include "AlignAssembler.h"     // 停引擎、按工位取运行数据重新 load
 #include "AlignConfig.h"        // align::AlignConfig：方案 align 段
+#include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a align::alignAuxPointsNeeded：要 aux1 的品种
 #include "AlignProduct.h"       // align::AlignProduct：品种的求解方式（2v2 方式 7/8 的告警）
-#include "AlignSolve.h"         // align::isRestructRequired / alignPairCount：2v2 方式 7/8 要 aux1
 #include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
 #include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
 #include "ITool.h"              // abi::ITool：造节点做重训校验
@@ -712,15 +712,17 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         }
         // 20261006 ZJH P1-7 撤销 P1-5b 的④（模板与来源品种不同的品种登记进品种 extra、新品种登记写品种表顶层，D-084 / D-098）：
         // 全部品种的模板都装进了位置工位，引擎按当前品种选用；没有模板的品种由定位节点在拍照时报未训练（BV 同样报模板无效）
-        // 20261006 ZJH 2v2 方式 7/8 的品种：BV 粗定位只出 aux0，对位装配会点名拒绝（R-002 / D-058），导入时先说清
+        // 20261006 ZJH 要 aux1 及以上的品种（2v2 方式 7/8；20261006 ZJH P2-2a 起还有 4v4 方式 1/3/8–11、5v5 方式 2/4）：
+        // BV 粗定位只出 aux0，对位装配会点名拒绝（R-002 / D-058），导入时先说清
         QStringList lstAux1;   // 20261006 ZJH 要 aux1 的品种（1 起）
         for (int p = 0; p < data.products.vecProducts.size(); ++p) {
-            if (align::alignPairCount(ws.layout()) == 2 && align::isRestructRequired(ws.layout(), data.products.vecProducts[p].solve)) {
+            // 20261006 ZJH 与引擎拍照时的 nAuxNeeded 同一函数
+            if (align::alignAuxPointsNeeded(ws.layout(), data.products.vecProducts[p].solve) >= 2) {
                 lstAux1 << QString::number(p + 1);
             }
         }
         if (!lstAux1.isEmpty()) {
-            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 用 2v2 方式 7/8（辅助点重构要 aux0 与 aux1）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了 aux1 的定位节点")
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的对位方式要辅助点 aux1 以上（辅助点重构 / 权重圆心）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了辅助点的定位节点")
                                    .arg(lstAux1.join(QStringLiteral(", "))));
         }
         out.report.add(align::BvImportItemKind::Imported, ws.strName,

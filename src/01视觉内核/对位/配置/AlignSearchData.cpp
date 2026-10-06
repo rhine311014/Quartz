@@ -100,6 +100,55 @@ QJsonArray sideJson(const QVector<AlignSearchSlot>& vec) {
     return arr;   // 20261005 ZJH 返回
 }
 
+constexpr int kMaxExGroups = 4;            // 20261006 ZJH 扩展槽组数上限（1 + 扩展数 3）
+constexpr int kMaxMultiTargetGroups = 8;   // 20261006 ZJH 多目标槽组数上限（BV MUTITARGETMAXNUM）
+
+// 20261006 ZJH P2-2a：读扩展槽数组 "ex": [{ "target": [...], "object": [...] }, ...]
+bool readExGroups(AlignJsonIn& in, QVector<AlignSearchExSlots>* pOut, QString* pErr) {
+    QJsonArray arr;                                                     // 20261006 ZJH 组数组（缺键 = 空数组 = 没有扩展槽）
+    if (!in.optArray("ex", &arr, nullptr, pErr)) return false;          // 20261006 ZJH 取数组
+    const QString strPath = in.pathOf(QStringLiteral("ex"));            // 20261006 ZJH 报错路径
+    if (arr.size() > kMaxExGroups) {                                    // 20261006 ZJH 组数越界
+        return fail(pErr, QCoreApplication::translate("AlignSearch", "%1 最多 %2 组，当前 %3 组").arg(strPath).arg(kMaxExGroups).arg(arr.size()));
+    }
+    QVector<AlignSearchExSlots> vec;                                    // 20261006 ZJH 临时结果（中途失败输出不动）
+    for (int e = 0; e < arr.size(); ++e) {                              // 20261006 ZJH 逐组，边界 = 数组长度
+        const QString strOne = alignIndexPath(strPath, e);              // 20261006 ZJH 组路径
+        QJsonObject oGroup;                                             // 20261006 ZJH 组对象
+        if (!alignObjectFrom(arr.at(e), strOne, &oGroup, pErr)) return false;   // 20261006 ZJH 必须是对象
+        AlignJsonIn inGroup(oGroup, strOne);                            // 20261006 ZJH 组读取器
+        AlignSearchExSlots g;                                           // 20261006 ZJH 一组
+        if (!readSide(inGroup, "target", &g.vecTarget, pErr)) return false;   // 20261006 ZJH 目标槽
+        if (!readSide(inGroup, "object", &g.vecObject, pErr)) return false;   // 20261006 ZJH 对象槽
+        vec.push_back(g);                                               // 20261006 ZJH 收下
+    }
+    *pOut = vec;   // 20261006 ZJH 输出
+    return true;   // 20261006 ZJH 成功
+}
+
+// 20261006 ZJH P2-2a：读多目标槽数组 "multiTarget": [{ "ok": bool, "target": [...] }, ...]
+bool readMultiTargetGroups(AlignJsonIn& in, QVector<AlignSearchMultiTarget>* pOut, QString* pErr) {
+    QJsonArray arr;                                                          // 20261006 ZJH 组数组（缺键 = 空数组 = 没有多目标槽）
+    if (!in.optArray("multiTarget", &arr, nullptr, pErr)) return false;      // 20261006 ZJH 取数组
+    const QString strPath = in.pathOf(QStringLiteral("multiTarget"));        // 20261006 ZJH 报错路径
+    if (arr.size() > kMaxMultiTargetGroups) {                                // 20261006 ZJH 组数越界
+        return fail(pErr, QCoreApplication::translate("AlignSearch", "%1 最多 %2 组，当前 %3 组").arg(strPath).arg(kMaxMultiTargetGroups).arg(arr.size()));
+    }
+    QVector<AlignSearchMultiTarget> vec;                                     // 20261006 ZJH 临时结果
+    for (int k = 0; k < arr.size(); ++k) {                                   // 20261006 ZJH 逐组，边界 = 数组长度
+        const QString strOne = alignIndexPath(strPath, k);                   // 20261006 ZJH 组路径
+        QJsonObject oGroup;                                                  // 20261006 ZJH 组对象
+        if (!alignObjectFrom(arr.at(k), strOne, &oGroup, pErr)) return false;   // 20261006 ZJH 必须是对象
+        AlignJsonIn inGroup(oGroup, strOne);                                 // 20261006 ZJH 组读取器
+        AlignSearchMultiTarget g;                                            // 20261006 ZJH 一组
+        if (!inGroup.optBool("ok", &g.bOk, pErr)) return false;              // 20261006 ZJH TargetResultOK
+        if (!readSide(inGroup, "target", &g.vecTarget, pErr)) return false;  // 20261006 ZJH 目标槽
+        vec.push_back(g);                                                    // 20261006 ZJH 收下
+    }
+    *pOut = vec;   // 20261006 ZJH 输出
+    return true;   // 20261006 ZJH 成功
+}
+
 }  // namespace
 
 AlignSearchData AlignSearchData::makeDefault(const AlignStoreShape& shape) {
@@ -118,6 +167,8 @@ bool AlignSearchData::fromJson(const QJsonObject& o, AlignSearchData* pOut, QStr
     AlignSearchData d;                                                              // 20261005 ZJH 先在局部读
     if (!readSide(in, "target", &d.vecTarget, pErr)) return false;                  // 20261005 ZJH 目标槽
     if (!readSide(in, "object", &d.vecObject, pErr)) return false;                  // 20261005 ZJH 对象槽
+    if (!readExGroups(in, &d.vecEx, pErr)) return false;                            // 20261006 ZJH P2-2a 扩展槽
+    if (!readMultiTargetGroups(in, &d.vecMultiTarget, pErr)) return false;          // 20261006 ZJH P2-2a 多目标槽
     d.extra = in.extra();   // 20261005 ZJH 顶层未知键
     *pOut = d;              // 20261005 ZJH 全部合法，整体输出
     return true;            // 20261005 ZJH 成功
@@ -128,6 +179,28 @@ QJsonObject AlignSearchData::toJson() const {
     alignWriteEnvelope(&o, kAlignKindSearch);                    // 20261005 ZJH 文件头
     o.insert(QStringLiteral("target"), sideJson(vecTarget));     // 20261005 ZJH 目标槽
     o.insert(QStringLiteral("object"), sideJson(vecObject));     // 20261005 ZJH 对象槽
+    // 20261006 ZJH P2-2a 扩展槽：没有就不写（P2-2a 以前的文件存一次逐字不变）
+    if (!vecEx.isEmpty()) {
+        QJsonArray arrEx;                                                    // 20261006 ZJH 组数组
+        for (const AlignSearchExSlots& g : vecEx) {                          // 20261006 ZJH 逐组
+            QJsonObject oGroup;                                              // 20261006 ZJH 一组
+            oGroup.insert(QStringLiteral("target"), sideJson(g.vecTarget));  // 20261006 ZJH 目标槽
+            oGroup.insert(QStringLiteral("object"), sideJson(g.vecObject));  // 20261006 ZJH 对象槽
+            arrEx.append(oGroup);                                            // 20261006 ZJH 追加
+        }
+        o.insert(QStringLiteral("ex"), arrEx);                               // 20261006 ZJH 写入
+    }
+    // 20261006 ZJH P2-2a 多目标槽：没有就不写
+    if (!vecMultiTarget.isEmpty()) {
+        QJsonArray arrMt;                                                    // 20261006 ZJH 组数组
+        for (const AlignSearchMultiTarget& g : vecMultiTarget) {             // 20261006 ZJH 逐组
+            QJsonObject oGroup;                                              // 20261006 ZJH 一组
+            oGroup.insert(QStringLiteral("ok"), g.bOk);                      // 20261006 ZJH TargetResultOK
+            oGroup.insert(QStringLiteral("target"), sideJson(g.vecTarget));  // 20261006 ZJH 目标槽
+            arrMt.append(oGroup);                                            // 20261006 ZJH 追加
+        }
+        o.insert(QStringLiteral("multiTarget"), arrMt);                      // 20261006 ZJH 写入
+    }
     return o;   // 20261005 ZJH 返回
 }
 
@@ -135,6 +208,20 @@ bool AlignSearchData::matchesShape(const AlignStoreShape& shape, QString* pErr) 
     if (vecTarget.size() != shape.nPositionNum || vecObject.size() != shape.nPositionNum) {   // 20261005 ZJH 两侧各 N 个
         return fail(pErr, QCoreApplication::translate("AlignSearch", "SearchData 目标 %1 槽、对象 %2 槽，工位位置数是 %3")
                               .arg(vecTarget.size()).arg(vecObject.size()).arg(shape.nPositionNum));
+    }
+    // 20261006 ZJH P2-2a：扩展槽每组两侧各 N 个
+    for (int e = 0; e < vecEx.size(); ++e) {
+        if (vecEx[e].vecTarget.size() != shape.nPositionNum || vecEx[e].vecObject.size() != shape.nPositionNum) {
+            return fail(pErr, QCoreApplication::translate("AlignSearch", "SearchData 扩展槽 %1 目标 %2 槽、对象 %3 槽，工位位置数是 %4")
+                                  .arg(e).arg(vecEx[e].vecTarget.size()).arg(vecEx[e].vecObject.size()).arg(shape.nPositionNum));
+        }
+    }
+    // 20261006 ZJH P2-2a：多目标槽每组 N 个
+    for (int k = 0; k < vecMultiTarget.size(); ++k) {
+        if (vecMultiTarget[k].vecTarget.size() != shape.nPositionNum) {
+            return fail(pErr, QCoreApplication::translate("AlignSearch", "SearchData 多目标槽 %1 有 %2 个目标槽，工位位置数是 %3")
+                                  .arg(k).arg(vecMultiTarget[k].vecTarget.size()).arg(shape.nPositionNum));
+        }
     }
     return true;   // 20261005 ZJH 形状一致
 }

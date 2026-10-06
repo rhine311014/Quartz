@@ -1,6 +1,6 @@
 // 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位的接线（说明见 AlignAssembler.h 文件头）。
 #include "AlignAssembler.h"
-#include "AlignSolve.h"         // 20261006 ZJH align::isRestructRequired：品种要不要做 2v2 方式 7/8 的重构（评审 F1）
+#include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a align::alignAuxPointsNeeded：品种的对位方式要几个辅助点（评审 F1 推广到 4v4 / 5v5）
 #include "BvConfigImporter.h"   // align::BvConfigImporter::recoverInterruptedCommit：上次导入中断的整批回滚
 #include "Clock.h"              // 20261006 ZJH foundation::nowUs：重装前共同截止（评审 F7）
 #include "StationFrameSource.h" // 20261006 ZJH vision::frameSourceOf：工位的图是不是相机来的（评审 F5 共用相机检查）
@@ -15,7 +15,7 @@
 #include <QCoreApplication>     // QCoreApplication::translate：报错在产生处翻译
 #include <QJsonDocument>        // 复用判据的规范化文本
 #include <QJsonObject>          // 工位 extra.engineOptions
-#include <algorithm>            // std::find_if
+#include <algorithm>            // std::find_if、std::max
 
 namespace quartz::app {
 
@@ -571,11 +571,14 @@ bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, co
         return true;
     }
     const align::AlignLayout layout = ws.layout();   // 20261006 ZJH 对位形态（几 v 几）
-    QStringList lstNeedy;                            // 20261006 ZJH 要做重构的品种（1 起，点名用）
+    QStringList lstNeedy;                            // 20261006 ZJH 要辅助点的品种（1 起，点名用）
+    int nAuxMax = 0;                                 // 20261006 ZJH P2-2a 各品种要的辅助点个数取最大（定位节点按位置共用，要按最多的核）
     for (int p = 0; p < pTable->vecProducts.size(); ++p) {
-        // 20261006 ZJH 这个品种要做 2v2 方式 7/8 的重构（4v4 / 5v5 的重构归 P2，引擎会回 7105）
-        if (align::isRestructRequired(layout, pTable->vecProducts[p].solve) && align::alignPairCount(layout) == 2) {
+        // 20261006 ZJH P2-2a：2v2 方式 7/8、4v4 方式 1/3/9/11、5v5 方式 2/4 的重构要 aux0 / aux1，4v4 方式 8–11 还要 aux2（与引擎拍照时的 nAuxNeeded 同一函数）
+        const int nAux = align::alignAuxPointsNeeded(layout, pTable->vecProducts[p].solve);
+        if (nAux > 0) {
             lstNeedy << QString::number(p + 1);
+            nAuxMax = std::max(nAuxMax, nAux);
         }
     }
     // 20261006 ZJH 没有品种要重构：不用辅助点
@@ -608,15 +611,19 @@ bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, co
             for (const abi::FieldDesc& fd : assembler.registry().outputFields(pNode->strType)) {
                 setFields.insert(fd.strName);
             }
-            // 20261006 ZJH aux0 / aux1 的 x / y 四个键都要声明
-            for (const QString& strKey : {keys.strAux0X, keys.strAux0Y, keys.strAux1X, keys.strAux1Y}) {
-                if (strKey.isEmpty() || !setFields.contains(strKey)) {
-                    return fail(pErr, QCoreApplication::translate("quartz::app::AlignAssembler",
-                                                                  "对位工位 %1 的品种 %2 用 2v2 方式 7/8（辅助点重构，要 aux0 与 aux1），"
-                                                                  "但位置 %3 的定位节点「%4」（%5）不输出「%6」")
-                                          .arg(ws.strName, lstNeedy.join(QStringLiteral(", ")))
-                                          .arg(pos.nIndex + 1)
-                                          .arg(strNode, pNode->strType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
+            // 20261006 ZJH aux0..aux(n−1) 的 x / y 键都要声明（20261006 ZJH P2-2a 个数按 alignAuxPointsNeeded）
+            for (int k = 0; k < nAuxMax; ++k) {
+                for (const QString& strKey : {keys.auxX(k), keys.auxY(k)}) {
+                    // 20261006 ZJH 缺这个键：点名失败
+                    if (strKey.isEmpty() || !setFields.contains(strKey)) {
+                        return fail(pErr, QCoreApplication::translate("quartz::app::AlignAssembler",
+                                                                      "对位工位 %1 的品种 %2 的对位方式要辅助点 aux0..aux%3（辅助点重构 / 权重圆心），"
+                                                                      "但位置 %4 的定位节点「%5」（%6）不输出「%7」")
+                                              .arg(ws.strName, lstNeedy.join(QStringLiteral(", ")))
+                                              .arg(nAuxMax - 1)
+                                              .arg(pos.nIndex + 1)
+                                              .arg(strNode, pNode->strType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
+                    }
                 }
             }
         }

@@ -109,7 +109,7 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }
-    // 20261005 ZJH 标定号越界（非扩展 < N；P1 不支持多扩展）：eCmdParamIsError
+    // 20261005 ZJH 标定号越界：eCmdParamIsError（20261006 ZJH P2-2a 多标定扩展已放行：上界 N ×（1 + 扩展数），扩展槽 c = i + N·e）
     if (nCalibPos < 0 || nCalibPos >= nN * (1 + m_ws.nCalibExtensionNum)) {
         setError(AlignErrCode::CmdParamIsError, {}, QCoreApplication::translate("AlignEngine", "标定号 %1 超出范围").arg(cmd.anP[1]));
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
