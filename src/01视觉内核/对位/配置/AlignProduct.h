@@ -84,6 +84,26 @@ struct AlignTemplateSet {
     QJsonObject extra;                                            // 20261005 ZJH 未知键（多标记点模式等 P2 键）
 };
 
+// 20261007 ZJH P2-4a 评审 M1：这一侧引擎可能试到的候补（位 j = 候补 j，j = 1..4；位 0 不用——模板 0 恒参与）。
+// 口径同引擎拍照（AlignEngine::searchWithRule / searchOnce）：品种候补开关关着时每个位置只用模板 0（区间 [0,0]）；
+// 开着时只试候补有效位为真的候补（无效的线程层跳过，04 §4.3）。系统开关只对部分指令起作用（FTGC / FGOW / FGAP 只看品种开关），
+// 这里取「任一指令可能试到」的并集，所以只看品种开关
+inline int alignCandidateTryMask(const AlignTemplateSet& ts) {
+    // 20261007 ZJH 品种没开候补：一个候补都试不到
+    if (!ts.bCandidateEnable) {
+        return 0;   // 20261007 ZJH 只有模板 0
+    }
+    int nMask = 0;   // 20261007 ZJH 候补掩码
+    // 20261007 ZJH 逐个候补看有效位（j = 1..4）
+    for (int j = 1; j < kAlignTemplateSlotCount; ++j) {
+        // 20261007 ZJH 有效：可能试到
+        if (ts.arrCandidateValid[static_cast<std::size_t>(j)]) {
+            nMask |= (1 << j);   // 20261007 ZJH 置位
+        }
+    }
+    return nMask;   // 20261007 ZJH 交回
+}
+
 // ---------------------------------------------------------------------------
 // 20261005 ZJH 品种级相机参数（Jobs\NNN\Camera.xml 的 CamParam<i>；S-CFG-13）。
 // 曝光、增益是 BV 的必需键；其余可选——文件里没有就不改相机的那一项，所以用 optional 表达「没写」

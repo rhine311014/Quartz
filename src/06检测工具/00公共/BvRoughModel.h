@@ -747,6 +747,10 @@ public:
 // 缺键 / 非数值 / 越界一律记进 rd.lstErr（与粗定位段一起报）。定义在 BvFineModel.h（本头文件末尾包含它）
 inline void parseFineSections(const BvXmlNode& root, int nToolType, BvXmlReader& rd, BvRoughTemplate* pT, QStringList* pNotes);
 
+// 20261007 ZJH P2-4a 评审 A5：这份模板在 BV 里加载时还必须读得成的检查模型文件名（105 检查工具开着且方式几何 → "Model1.ptq"、
+// 区域 → "Model1.pts"；其余 / 方式「无」→ 空 = 不要）。定义在 BvFineModel.h（本头文件末尾包含它）
+inline QString requiredCheckModelFile(const BvRoughTemplate& t);
+
 // 20261005 ZJH 解析一份 101 的 Model.xml（字节）→ 模板（不含训练图路径）。键表与必需性照 BaseRoughSearchTool.cpp:14-655、2704-2824：
 // 除 SearchGuiParam（空元素）外每个键都必需。ToolType 107 拒绝（QZ-05），其余非 101 也拒绝（本节点只复刻 101）；
 // MaskEnable=1 拒绝（Mask.bmp 的掩模语义未核实、现场无样例，差异登记表 D-066）。pNotes 收「照导但要告知」的事项
@@ -967,6 +971,7 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
 
 // 20261005 ZJH 读一个 BV 模板目录（…\Pos{i}_M{j}\）：Model.xml + Model.bmp（整幅训练图）。Model.pts / Model.ptq 丢弃——
 // 那是 sv 库私有格式，Quartz 用 Model.bmp + XML 里的训练框、参考点、训练参数在 HALCON 重训（S-TL-04、06-A6）。
+// 20261007 ZJH P2-4a 评审 A5：105 检查工具开着时照 BV 要求 Model1.ptq / Model1.pts 在（不读内容，缺了整份模板不可用，D-181）。
 // 训练图路径填 Model.bmp 的绝对路径；导入方若要把图拷进配方目录，拷完改 strRefImage 即可
 inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXmlInfo* pInfo, QStringList* pNotes, QString* pErr) {
     const QDir dir(strDir);                                                    // 20261005 ZJH 模板目录
@@ -993,6 +998,15 @@ inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXm
     if (!parseModelXml(fXml.readAll(), &t, pInfo, pNotes, &strErr)) {
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "%1：%2").arg(QDir::toNativeSeparators(fXml.fileName()), strErr);
         return false;                                                          // 20261005 ZJH 失败
+    }
+    // 20261007 ZJH P2-4a 评审 A5：105 检查工具开着时 BV 的 LoadModelFromFile 还要读 Model1.ptq（几何）/ Model1.pts（区域），读不成整份模板加载失败
+    //（BaseRoughRectSearchTool.cpp:9236-9265，检查训练标志只在这里置真）。内容是 sv 私有格式，Quartz 不读——检查模型照样由 Model.bmp 重训
+    //（BV 训检查模型用的也是这张训练图，没有 Model1.bmp，同文件 3382 / 3530 行）；这里只照 BV 要求它在，缺了按不可用、点名（差异登记表 D-181）
+    const QString strCheckFile = requiredCheckModelFile(t);                    // 20261007 ZJH 要不要检查模型文件
+    if (!strCheckFile.isEmpty() && !QFileInfo::exists(dir.filePath(strCheckFile))) {
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "105 检查工具开着而缺 %1（BV 加载此模板会失败）：%2")
+                              .arg(strCheckFile, QDir::toNativeSeparators(dir.filePath(strCheckFile)));   // 20261007 ZJH 点名文件
+        return false;                                                          // 20261007 ZJH 失败
     }
     t.strRefImage = QFileInfo(strBmp).absoluteFilePath();                      // 20261005 ZJH 训练图 = Model.bmp
     // 20261005 ZJH 记一条「已重训」的来由（S-TL-04：导入时记录已重训）

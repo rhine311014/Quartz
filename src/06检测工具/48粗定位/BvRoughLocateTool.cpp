@@ -294,8 +294,9 @@ bool BvRoughLocateTool::trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* p
         return false;                                                      // 20261005 ZJH 失败
     }
     s.bTrained = true;                                                     // 20261005 ZJH 训好了
-    // 20261007 ZJH P2-4a 105 检查工具开着：在同一张训练图上另训检查模型（BV QuickToolTrain1 / PatternToolTrain1）。训不成不挡主模板——
-    // BV 的检查标志只在 Model1.* 读成时才真，否则运行时报 −42 / −52；这里同样留一个未训练的状态带原因
+    // 20261007 ZJH P2-4a 105 检查工具开着：在同一张训练图上另训检查模型（BV QuickToolTrain1 / PatternToolTrain1，训的也是主训练图，没有 Model1.bmp）。
+    // 训不成不挡主模板，留一个未训练的状态带原因、运行时报 −42 / −52（ConfigError）。20261007 ZJH 评审 A5：BV 加载时 Model1.* 读不成是整份模板加载失败
+    //（导入时 loadModelDir 照此要求 Model1.* 在，D-181）；这里只剩画布上改出来的检查模板训不成的情形
     if (cfg.nToolType == bv::kBvToolType105) {
         const bv::BvCheckTool& k = bv::fineOf(cfg).check;                  // 20261007 ZJH 检查工具
         if (k.bEnable && k.mode != bv::BvRoughMode::Fixed) {   // 20261007 ZJH 开着且有方式才训
@@ -691,7 +692,9 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
             if (cfg.bSecondVisible && mode != bv::BvRoughMode::Fixed) {
                 h.arrAux[0] = bv::followPoint(QPointF(h.dX, h.dY), h.dAngle, ptModel, bv::secondPointOf(cfg));   // 20261005 ZJH 随动、写第二点
             }
-            h.nAuxMask = 0x1;                                              // 20261007 ZJH P2-4a 101 声明出 aux0（关着时是 0，同 BV、同 D-058 口径）
+            // 20261007 ZJH P2-4a 评审 m5（R-111）：这一拍实际写没写 aux0 按第二参考点开关给——关着不报写了（端口据此拒，不拿 (0,0) 去用）；
+            // 装配期仍按 D-058「声明了 aux0」（auxCapabilityOf 101 恒 0x1）
+            h.nAuxMask = cfg.bSecondVisible ? 0x1 : 0x0;                   // 20261007 ZJH 开着写了 aux0、关着什么都没写
         } else {
             // ---- 20261007 ZJH P2-4a 精定位段（06 §1.9–§1.11、§3.1–§3.5）----
             if (ctx.stopRequested()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
@@ -1030,6 +1033,8 @@ bool BvRoughLocateTool::runCheck105(const bv::BvRoughTemplate& cfg, const BvSlot
         pOv->push_back(itWin);                                             // 20261007 ZJH 画窗口
         *pnErr = nErrUntrained;                                            // 20261007 ZJH 未训练码
         *pWhy = slot.pCheck ? slot.pCheck->strNoModelReason : QCoreApplication::translate("BvRoughLocateTool", "检查模板没有训练");   // 20261007 ZJH 原因
+        // 20261007 ZJH P2-4a 评审 m3：未训练按配置错报（同主模板未训练 searchSlot ③），不降成业务失败
+        *pStatus = abi::ToolStatus::ConfigError;                           // 20261007 ZJH 配置错
         return false;                                                      // 20261007 ZJH 失败
     }
     bv::BvRoughTemplate tc = bv::checkTemplateOf(cfg, k);                  // 20261007 ZJH 检查模板（当 101 搜：只看第 1 个、不排序、没有第二点）
@@ -1042,7 +1047,9 @@ bool BvRoughLocateTool::runCheck105(const bv::BvRoughTemplate& cfg, const BvSlot
         pOv->push_back(itWin);                                             // 20261007 ZJH 画期望窗口
         *pnErr = a.status == abi::ToolStatus::ConfigError ? nErrUntrained : nErrLocate;   // 20261007 ZJH 码
         *pWhy = QCoreApplication::translate("BvRoughLocateTool", "检查模板：%1").arg(a.strWhy.isEmpty() ? bv::errorInfoOf(a.nErr) : a.strWhy);   // 20261007 ZJH 原因
-        *pStatus = a.status == abi::ToolStatus::Aborted ? abi::ToolStatus::Aborted : abi::ToolStatus::Ok;   // 20261007 ZJH 急停照传，其余业务失败
+        // 20261007 ZJH P2-4a 评审 m3：节点状态原样透传——没找到 / 超时 / 清晰度全剔是业务失败（Ok），急停 Aborted、HALCON 抛错 Failed、
+        // 未配置 ConfigError、输入不对 BadInput 都照传（修前只传急停，其余降成业务失败，工位记录看不出是故障）
+        *pStatus = a.status;                                               // 20261007 ZJH 原样透传
         return false;                                                      // 20261007 ZJH 失败
     }
     itWin.color = abi::OverlayColor::Info;                                 // 20261007 ZJH 通过：窗口画信息色

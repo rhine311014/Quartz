@@ -96,7 +96,7 @@
 <CornerAngleRange>2.000000</CornerAngleRange>
 <LineAngleMode>0</LineAngleMode>
 <CornerSearchAngle>0</CornerSearchAngle>
-<GrayRectPara><GrayParaSame>0</GrayParaSame><LogicIndex>0</LogicIndex><EnableGray>1</EnableGray><Para_00><MeanRange>1</MeanRange><MeanInvert>0</MeanInvert><MinMean>100.000000</MinMean><MaxMean>255.000000</MaxMean><StdRange>0</StdRange><StdInvert>0</StdInvert><MinStd>0.000000</MinStd><MaxStd>255.000000</MaxStd></Para_00><FilterMode>0</FilterMode><FilterHalfWidth>1</FilterHalfWidth><FilterEnable>0</FilterEnable></GrayRectPara>
+<GrayRectPara><GrayParaSame>0</GrayParaSame><LogicIndex>0</LogicIndex><EnableGray>1</EnableGray><Para_00><MeanRange>1</MeanRange><MeanInvert>0</MeanInvert><MinMean>100.000000</MinMean><MaxMean>255.000000</MaxMean><StdRange>0</StdRange><StdInvert>0</StdInvert><MinStd>0.000000</MinStd><MaxStd>255.000000</MaxStd></Para_00><FilterMode>2</FilterMode><FilterHalfWidth>3</FilterHalfWidth><FilterEnable>1</FilterEnable></GrayRectPara>
 </SearchDataParam>
 <SearchGuiParam>
 <LineSearchGui_0><LineShowFitPoint>1</LineShowFitPoint><LineSearchShowMode>0</LineSearchShowMode></LineSearchGui_0>

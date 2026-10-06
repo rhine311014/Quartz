@@ -3198,6 +3198,10 @@
             <translation>%1: %2</translation>
         </message>
         <message>
+            <source>105 检查工具开着而缺 %1（BV 加载此模板会失败）：%2</source>
+            <translation>105 check tool is enabled but %1 is missing (BV fails to load this template): %2</translation>
+        </message>
+        <message>
             <source>Model.pts / Model.ptq 不导入，由 Model.bmp 在 HALCON 重训</source>
             <translation>Model.pts / Model.ptq are not imported; retrained in HALCON from Model.bmp</translation>
         </message>
@@ -7984,6 +7988,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>对位位置工位「%1」的相机 %2 同时喂给非位置工位「%3」：它的触发会与对位引擎抢同一台相机、触发出的帧会被当成定位图——对位位置工位的相机只能给对位位置工位用</source>
             <translation>Camera %2 of alignment position station "%1" also feeds non-position station "%3": its triggers would compete with the alignment engine for the same camera and its frames would be taken as locating images - cameras of alignment position stations may only feed alignment position stations</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4，位置端口的辅助点掩码键「%5」不是定位节点「%6」（%7）的输出（运行期按掩码拦截会失效；不用就把键留空）</source>
+            <translation>Alignment workstation %1: the alignment method of product(s) %2 needs auxiliary point(s) %4 at position %3, but the position port's auxiliary mask key "%5" is not an output of locating node "%6" (%7) (the runtime mask check would silently not work; leave the key empty if not used)</translation>
         </message>
         <message>
             <source>对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），但位置 %3 的定位节点「%5」（BV 粗定位：%6）只出 %7</source>

@@ -487,24 +487,37 @@ inline void validateFine(const BvFineConfig& f, int nToolType, const QVector<int
         fnRange(c.nOutPointNum, 0, 100000, strP + QStringLiteral(".outPointNum"));          // 20261007 ZJH 局外点
         fnRange(nCirclePolRaw, 0, 2, strP + QStringLiteral(".polarity"));                   // 20261007 ZJH 极性
     }
-    // 20261007 ZJH 各工具自己的段
+    // 20261007 ZJH 各工具自己的段。P2-4a 评审 m6：口径统一为「功能开着才查范围」——开关关着的段 BV 运行时不用（同 105 检查工具、103 灰度管控），
+    // 关着时的越界旧值照导、不拒；开着照样点名拒绝
     if (nToolType == kBvToolType102) fnRange(f.nLineAngleType, 0, 2, QStringLiteral("fine.lineAngleType"));   // 20261007 ZJH 102 角度类型 0..2
     if (nToolType == kBvToolType103) {   // 20261007 ZJH 103 自己的段
-        fnRange(f.corner.nAngleMode, 0, 2, QStringLiteral("fine.corner.angleMode"));        // 20261007 ZJH 夹角模式 0..2
-        fnRange(f.corner.nSearchAngle, 0, 2, QStringLiteral("fine.corner.searchAngle"));    // 20261007 ZJH 返回角来源 0..2
-        fnRange(f.corner.dAngleRange, 0.0, 360.0, QStringLiteral("fine.corner.angleRange")); // 20261007 ZJH 波动范围 ≥0
-        fnRange(f.filter.nMode, 0, 2, QStringLiteral("fine.filter.mode"));                  // 20261007 ZJH 滤波方式 0..2
-        fnRange(f.filter.nHalfWidth, 1, 49, QStringLiteral("fine.filter.halfWidth"));       // 20261007 ZJH 滤波半宽 1..49（界面限）
-        fnRange(f.gray.rect.dXLength, 1e-6, 1e7, QStringLiteral("fine.gray.xLength"));      // 20261007 ZJH 灰度框宽 >0
-        fnRange(f.gray.rect.dYLength, 1e-6, 1e7, QStringLiteral("fine.gray.yLength"));      // 20261007 ZJH 灰度框高 >0
+        fnRange(f.corner.nSearchAngle, 0, 2, QStringLiteral("fine.corner.searchAngle"));    // 20261007 ZJH 返回角来源 0..2（恒生效，恒查）
+        // 20261007 ZJH 夹角检测开着才查修正模式与波动范围
+        if (f.corner.bAngleCheck) {
+            fnRange(f.corner.nAngleMode, 0, 2, QStringLiteral("fine.corner.angleMode"));    // 20261007 ZJH 夹角模式 0..2
+            fnRange(f.corner.dAngleRange, 0.0, 360.0, QStringLiteral("fine.corner.angleRange"));   // 20261007 ZJH 波动范围 ≥0
+        }
+        // 20261007 ZJH 预处理开着才查方式与半宽
+        if (f.filter.bEnable) {
+            fnRange(f.filter.nMode, 0, 2, QStringLiteral("fine.filter.mode"));              // 20261007 ZJH 滤波方式 0..2
+            fnRange(f.filter.nHalfWidth, 1, 49, QStringLiteral("fine.filter.halfWidth"));   // 20261007 ZJH 滤波半宽 1..49（界面限）
+        }
+        // 20261007 ZJH 灰度检测开着才查检测框
+        if (f.gray.bEnable) {
+            fnRange(f.gray.rect.dXLength, 1e-6, 1e7, QStringLiteral("fine.gray.xLength"));  // 20261007 ZJH 灰度框宽 >0
+            fnRange(f.gray.rect.dYLength, 1e-6, 1e7, QStringLiteral("fine.gray.yLength"));  // 20261007 ZJH 灰度框高 >0
+        }
     }
     if (nToolType == kBvToolType104) {   // 20261007 ZJH 104 自己的段
-        fnRange(f.circleOpt.nResult, 0, 2, QStringLiteral("fine.circleResult"));            // 20261007 ZJH 输出模式 0..2（BV 其它值推一个全 0 结果，Quartz 拒）
-        fnRange(f.circleOpt.nCoordMode, 0, 1, QStringLiteral("fine.centerOffset.coordMode"));   // 20261007 ZJH 坐标系 0..1
-        fnRange(f.circleOpt.nMoveMode, 0, 1, QStringLiteral("fine.centerOffset.moveMode")); // 20261007 ZJH 偏移方式 0..1
+        fnRange(f.circleOpt.nResult, 0, 2, QStringLiteral("fine.circleResult"));            // 20261007 ZJH 输出模式 0..2（恒生效；BV 其它值推一个全 0 结果报成功，Quartz 拒，D-179）
+        // 20261007 ZJH 圆心偏移开着才查坐标系与偏移方式
+        if (f.circleOpt.bOffset) {
+            fnRange(f.circleOpt.nCoordMode, 0, 1, QStringLiteral("fine.centerOffset.coordMode"));   // 20261007 ZJH 坐标系 0..1
+            fnRange(f.circleOpt.nMoveMode, 0, 1, QStringLiteral("fine.centerOffset.moveMode"));     // 20261007 ZJH 偏移方式 0..1
+        }
     }
     if (nToolType == kBvToolType105) {   // 20261007 ZJH 105 自己的段
-        fnRange(f.nCornerResult, 0, 10, QStringLiteral("fine.cornerResult"));               // 20261007 ZJH 输出模式 0..10（≥11 BV 推全 0 结果，Quartz 拒）
+        fnRange(f.nCornerResult, 0, 10, QStringLiteral("fine.cornerResult"));               // 20261007 ZJH 输出模式 0..10（≥11 BV 推全 0 结果报成功，Quartz 拒，D-179）
         const BvCheckTool& k = f.check;                                                     // 20261007 ZJH 检查工具
         // 20261007 ZJH 检查工具开着才查它的训练 / 搜索参数（关着时 BV 也不用）
         if (k.bEnable) {
@@ -714,7 +727,8 @@ inline bool parseFineText(int nToolType, const QString& strText, std::shared_ptr
 // ============================================================================
 
 // 20261007 ZJH 这个模板的结果实际带哪些辅助点（第 k 位 = aux k）：
-//   101：aux0（第二参考点；开关关时 BV 也给 0——沿用 D-058 的口径，节点「声明」了 aux0）；
+//   101：aux0（第二参考点；开关关时 BV 也给 0——沿用 D-058 的口径，节点「声明」了 aux0。20261007 ZJH P2-4a 评审 m5：这是装配期口径；
+//        运行期节点的 auxMask 按开关给，关着报 0，端口据此拒，R-111）；
 //   102 / 103：aux0 | aux1（线首末点 / 两条线的中点）；
 //   104：模式 1 / 2 有 aux0（直径另一端），模式 0 没有；
 //   105：模式 0 有 aux0（P2），模式 1 有 aux0..aux3（四角），其余没有；
@@ -765,10 +779,21 @@ inline int auxCapabilityOfTemplateMap(const QVariantMap& m, bool bFix302Aux2, in
     return auxCapabilityOf(nType, mode, fineOf(t), bFix302Aux2);                            // 20261007 ZJH 能力
 }
 
-// 20261007 ZJH BV 粗定位节点在品种 nProduct 下能稳定给出的辅助点（模板 0 与全部已配置候补的交集：候补循环里谁都可能是成功的那个）。
-// 节点参数 products 非空且没有这个品种：返回假（这个品种在这个位置没有模板，拍照时节点报未训练——BV 同样无效，D-103；装配期不拦）。
-// pDesc 交回各模板的工具类型（点名用）
-inline bool auxCapabilityOfNodeParams(const QVariantMap& params, int nProduct, int* pMask, QString* pDesc) {
+// 20261007 ZJH P2-4a 评审 M1：一个模板参数对象是不是「占位」——训练图为空（导入时模板 0 不可用而候补可用补的占位 101、
+// 或画布上还没取图的模板）。它永远训不成、搜不成功（运行时报未训练），不可能是「成功的那个」，不进交集
+inline bool isPlaceholderTemplateMap(const QVariantMap& m) {
+    return m.value(QStringLiteral("refImage")).toString().trimmed().isEmpty();             // 20261007 ZJH 没有训练图 = 占位
+}
+
+// 20261007 ZJH BV 粗定位节点在品种 nProduct 下能稳定给出的辅助点：该侧**实际可能被试到**的模板的交集（候补循环里谁都可能是成功的那个）。
+// 20261007 ZJH P2-4a 评审 M1 订正 R-110：原来取「模板 0 + 全部已配置候补」，误拒 BV 能跑的配置——引擎只在品种开了候补时试候补、
+// 有效位假的候补跳过（AlignEngine::searchWithRule / searchOnce），导入又把 M0..M4 全装进节点、不看开关；M0 不可用只有候补可用时
+// 导入补的占位模板 0（101、无训练图）永远不会成功，却把能力拉成 aux0。现在只算：
+//   · 模板 0，训练图为空的占位除外；
+//   · nCandTryMask 置位（位 j = 候补 j，= 品种该侧开了候补且候补 j 有效，align::alignCandidateTryMask）且已配置、非占位的候补 j。
+// 返回假 = 不知道、不拦（运行期端口按 auxMask 兜底 3003）：节点参数 products 非空且没有这个品种（拍照时节点报未训练——BV 同样无效，D-103），
+// 或者上面一个模板都不剩。pDesc 交回参与交集的各模板的工具类型（点名用）
+inline bool auxCapabilityOfNodeParams(const QVariantMap& params, int nProduct, int nCandTryMask, int* pMask, QString* pDesc) {
     const bool bFix302 = params.value(QStringLiteral("fix302Aux2")).toBool();               // 20261007 ZJH 302 的 aux2 修正开关（节点级）
     QVector<QVariantMap> vecTpl;                                                            // 20261007 ZJH 要看的模板
     QVector<int> vecSlot;                                                                   // 20261007 ZJH 它们的模板号
@@ -788,21 +813,33 @@ inline bool auxCapabilityOfNodeParams(const QVariantMap& params, int nProduct, i
         arrCand = QJsonDocument::fromJson(params.value(QStringLiteral("candidates")).toString().trimmed().toUtf8()).array();   // 20261007 ZJH 候补
     }
     vecSlot << 0;                                                                           // 20261007 ZJH 模板 0
-    // 20261007 ZJH 已配置的候补（第 k 项是候补 k+1，null = 没配置）
-    for (int k = 0; k < arrCand.size(); ++k) {
+    // 20261007 ZJH 已配置的候补（第 k 项是候补 k+1，null = 没配置）；评审 M1：只收引擎可能试到的（品种开了候补且有效位真）
+    for (int k = 0; k < arrCand.size() && k + 1 < kBvCandidateCount; ++k) {
         if (!arrCand.at(k).isObject()) continue;                                            // 20261007 ZJH 没配置
+        if ((nCandTryMask & (1 << (k + 1))) == 0) continue;                                 // 20261007 ZJH 评审 M1：引擎不会试它（候补关着或无效）
         vecTpl << arrCand.at(k).toObject().toVariantMap();                                  // 20261007 ZJH 收下
         vecSlot << k + 1;                                                                   // 20261007 ZJH 候补号
     }
     int nMask = 0xF;                                                                        // 20261007 ZJH 交集起点
+    int nCounted = 0;                                                                       // 20261007 ZJH 评审 M1：真正进了交集的模板数
     QStringList lstDesc;                                                                    // 20261007 ZJH 点名
     for (int i = 0; i < vecTpl.size(); ++i) {   // 20261007 ZJH 逐个模板取能力并求交集
+        // 20261007 ZJH 评审 M1：占位模板（训练图为空）永远不会成功，不进交集
+        if (isPlaceholderTemplateMap(vecTpl[i])) {
+            continue;   // 20261007 ZJH 跳过
+        }
         int nType = -1;                                                                     // 20261007 ZJH 工具类型
         nMask &= auxCapabilityOfTemplateMap(vecTpl[i], bFix302, &nType);                    // 20261007 ZJH 交集
+        ++nCounted;                                                                         // 20261007 ZJH 计数
         lstDesc << QCoreApplication::translate("BvFineModel", "模板 %1：%2").arg(vecSlot[i]).arg(nType < 0 ? QStringLiteral("?") : toolTypeDisplay(nType));   // 20261007 ZJH 点名这个模板的工具类型
     }
-    *pMask = nMask;                                                                         // 20261007 ZJH 交出能力
     if (pDesc) *pDesc = lstDesc.join(QCoreApplication::translate("BvFineModel", "；"));   // 20261007 ZJH 交出说明
+    // 20261007 ZJH 评审 M1：一个能成功的模板都没有（模板 0 是占位、候补都试不到）——不知道，不拦（这个位置拍照时报未训练，运行期 auxMask 兜底）
+    if (nCounted == 0) {
+        *pMask = 0;                                                                         // 20261007 ZJH 无从谈起
+        return false;                                                                       // 20261007 ZJH 不知道
+    }
+    *pMask = nMask;                                                                         // 20261007 ZJH 交出能力
     return true;                                                                            // 20261007 ZJH 知道
 }
 
@@ -962,6 +999,17 @@ inline BvAffineRect checkWindowOf(const BvCheckTool& k, const QPointF& ptP, cons
     w.dCenterX = ptC.x();                                                                    // 20261007 ZJH 中心 x
     w.dCenterY = ptC.y();                                                                    // 20261007 ZJH 中心 y
     return w;                                                                                // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH BvRoughModel.h 里声明过的（P2-4a 评审 A5）：BV 加载这份模板时还必须读得成的检查模型文件名（105 检查工具开着：
+// 几何 "Model1.ptq"、区域 "Model1.pts"；方式「无」BV 走 switch default 什么都不读；其余工具、检查关着：空）
+inline QString requiredCheckModelFile(const BvRoughTemplate& t) {
+    if (t.nToolType != kBvToolType105) return QString();                                    // 20261007 ZJH 只有 105 有检查工具
+    const BvCheckTool& k = fineOf(t).check;                                                 // 20261007 ZJH 检查工具
+    if (!k.bEnable) return QString();                                                       // 20261007 ZJH 关着：BV 不读
+    if (k.mode == BvRoughMode::Geometry) return QStringLiteral("Model1.ptq");               // 20261007 ZJH 几何
+    if (k.mode == BvRoughMode::Region) return QStringLiteral("Model1.pts");                 // 20261007 ZJH 区域
+    return QString();                                                                       // 20261007 ZJH 方式「无」：不读
 }
 
 // 20261007 ZJH 105 检查工具 → 一个 101 模板（同一张训练图另训的第二个模型；只看第 1 个结果、不排序、没有第二点，搜索框运行时按窗口给）

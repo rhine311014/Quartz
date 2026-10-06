@@ -145,8 +145,10 @@ private:
     bool checkSharedCameras(const QSet<QString>& setStations, SolutionAssembler& assembler, QString* pErr) const;
     // 20261006 ZJH 评审 F1：品种要做 2v2 方式 7/8 的重构（R-002）时，该侧的定位节点类型必须输出 aux0 与 aux1（按端口选项的键名）；
     // 不输出就点名失败（工位、品种、位置、节点、缺的键），不让生产环境静默拿 (0,0) 去重构。
-    // 20261007 ZJH P2-4a：BV 粗定位节点不看输出声明（恒声明 aux0..aux3），按「这个品种在这个位置的模板实际能出哪些辅助点」逐品种核
-    //（tools::bv::auxCapabilityOfNodeParams：模板 0 与已配置候补取交集；品种模板里没有这个品种 = 不知道、不拦）；101 仍只有 aux0（D-058）
+    // 20261007 ZJH P2-4a：BV 粗定位节点另按「这个品种在这个位置的模板实际能出哪些辅助点」逐品种核
+    //（tools::bv::auxCapabilityOfNodeParams；品种模板里没有这个品种 = 不知道、不拦）；101 仍只有 aux0（D-058）。
+    // 20261007 ZJH P2-4a 评审 M1（R-110 订正）：交集只算引擎可能试到的模板——模板 0（导入补的占位除外）+ 该侧品种开了候补且有效的候补
+    //（align::alignCandidateTryMask）；评审 m4：BV 粗定位节点同样先核端口键名（aux x / y 键、auxMask 键），配错装配期点名
     bool checkAuxOutputs(const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store, SolutionAssembler& assembler, QString* pErr) const;
     // 20261006 ZJH 一个工位的引擎选项：组合根的缺省 + 工位 extra.engineOptions 的覆盖（D-011 规则、X-23 开关、QZ-23 丢帧）；值不对返回假并点名
     bool engineOptionsFor(const align::AlignWorkstationConfig& ws, align::AlignEngineOptions* pOut, QString* pErr) const;

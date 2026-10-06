@@ -2,6 +2,12 @@
 
 ## [2026-10-07]
 
+### 04:35 - P2-4a 评审修正
+- **修改文件**: `src/06检测工具/00公共/BvFineModel.h`、`BvRoughModel.h`, `src/06检测工具/48粗定位/BvRoughLocateTool.h/.cpp`, `src/01视觉内核/对位/配置/AlignProduct.h`, `src/10应用/AlignAssembler.h/.cpp`、`AlignImport.cpp`, `src/tests/TestBvFineLocate.cpp`、`TestAlignAssembler.cpp`、`TestAlignImport.cpp`, `tests_data/bv_import/tools/103/Model.xml`、`tests_data/bv_import/README.md`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`、`10-复刻规格与缺陷清单.md`
+- **修改类型**: 修改
+- **修改内容**: P2-4a（6b3d271）评审 2 Major + 6 Minor + 2 存疑，按主会话裁定逐条核 BV 源码再改。**M1** 辅助点能力交集只算引擎可能试到的模板：新增 `align::alignCandidateTryMask`（品种该侧候补开着且有效的候补），`auxCapabilityOfNodeParams` 多传该侧候补掩码、训练图为空的占位模板不进交集、一个都不剩按不知道不拦；装配期与导入告警按节点所在侧取（R-110 订正）。**m3** 105 检查模型没训成报 ConfigError、检查搜索状态原样透传（R-116）。**m4** `checkAuxOutputs` 的 BV 分支恢复核端口键名（aux x / y 键、auxMask 键）。**m5** 101 运行期 auxMask 按第二参考点开关给（R-111 订正）。**A5** 核实 BV 105 检查模型训在主训练图上、没有 Model1.bmp（Quartz 用 Model.bmp 重训不是错）；BV 加载时 Model1.ptq / pts 读不成整份模板失败——`loadModelDir` 照此要求文件在（D-181）。**m6** `validateFine` 功能开着才查范围（D-182），103 夹具预处理三键改非缺省值。**m2** 登记 D-178（X-07）、D-179、D-180；**存疑** D-157 / D-162 订正并列入 QF-07。TDD：m3 / m5 / A5 / m6 节点与解析 5 处、M1 装配 2 处与导入 2 处、m4 装配 2 处先对 HEAD 跑红，修后转绿；M2 / m1 新增 8 条用例（直接调 findLine / findCircle 的剔点、掩模、拟合点序号与排序、灰度管控、离心半圆、uint2、导入夹具 105 实跑含局外点 10、105 模式 3–6 / 9 / 10、X-73、102 类型 1 交换），编译型变异 3 批 17 处逐一致红后还原（不恢复时间戳）。P2-3 评审 m7 的分离工位分支没有可复用的导入夹具，未补。i18n +2。全目标 Debug 0 警告；全量 2406 例两遍全过（80874 / 80872 断言，4 例按设计跳过）；-sf TestBvFineLocate 20 例、TestAlignAssembler 19 例、TestAlignImport 15 例、TestBvRoughLocate 24 例各连跑 3 遍全过
+- **关联功能**: BetterVision 复刻 P2-4a 评审修正
+
 ### 03:33 - P2-3 评审修正
 - **修改文件**: `src/01视觉内核/对位/引擎/AlignEngine.h/.cpp`、`AlignEngineVirtual.cpp`、`AlignEngineCalib.cpp`、`AlignEngineP2.cpp`（注释）、`AlignEngineTypes.h`（注释）, `src/01视觉内核/对位/数学/AlignVirtual.h`（注释）, `src/01视觉内核/对位/导入/BvImportJobs.cpp`、`BvImportWorkstation.cpp`, `src/09界面/对位页/AlignHooks.h`、`AlignPageModel.h/.cpp`, `src/10应用/AlignWiring.h/.cpp`、`AlignImport.h/.cpp`, `src/tests/TestAlignEngineVirtual.cpp`、`TestAlignWindow.cpp`、`TestAlignWiring.cpp`、`TestBvConfigImporter.cpp`、`TestAlignImport.cpp`、`TestAlignVirtual.cpp`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 修改

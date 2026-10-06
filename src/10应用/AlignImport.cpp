@@ -25,6 +25,7 @@
 #include <QUuid>                // 旁路目录的随机后缀
 #include <algorithm>            // std::sort
 #include <memory>               // unique_ptr
+#include <utility>              // 20261007 ZJH P2-4a 评审 M1 std::pair：定位节点带上它是哪一侧
 #include <vector>               // 资产搬运记录
 
 namespace quartz::app {
@@ -730,7 +731,8 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         // 20261006 ZJH 要辅助点的品种（2v2 方式 7/8；20261006 ZJH P2-2a 起还有 4v4 方式 1/3/8–11、5v5 方式 2/4；评审 m3 起还有 2v2 方式 3–6）：
         // 对位装配会按品种点名拒绝出不了的（R-002 / D-058），导入时先说清。
         // 20261007 ZJH P2-4a：不再一律按「BV 粗定位只出 aux0」——按每个位置生成的节点、每个品种的模板实际能出的辅助点核
-        //（tools::bv::auxCapabilityOfNodeParams，与 AlignAssembler::checkAuxOutputs 同一函数、同一口径：101 只有 aux0，102 / 103 / 105 / 302 / 104 按输出模式）
+        //（tools::bv::auxCapabilityOfNodeParams，与 AlignAssembler::checkAuxOutputs 同一函数、同一口径：101 只有 aux0，102 / 103 / 105 / 302 / 104 按输出模式）。
+        // 20261007 ZJH 评审 M1：交集只算引擎可能试到的模板——模板 0（上面补的占位除外）+ 该侧品种开了候补且有效的候补（导入把 M0..M4 全装进节点、不看开关）
         QMap<QString, QStringList> mapAuxWarn;   // 20261007 ZJH 「位置|节点|要的|能出的|说明」→ 品种（1 起；同一句话的品种并起来说）
         const int nPosNum = ws.nPositionNum;     // 20261007 ZJH 位置数
         for (const align::AlignPositionConfig& pos : ws.vecPositions) {   // 20261007 ZJH 逐个位置
@@ -741,25 +743,28 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             }
             const bool bObjectSide = !ws.bTargetObjectSeparate || pos.nIndex < nPosNum / 2;    // 20261007 ZJH 这个位置拍对象（同 AlignAssembler）
             const bool bTargetSide = !ws.bTargetObjectSeparate || pos.nIndex >= nPosNum / 2;   // 20261007 ZJH 这个位置拍目标
-            QStringList lstNodes;   // 20261007 ZJH 要核的定位节点
-            if (bObjectSide && !pos.object.strNode.isEmpty()) lstNodes << pos.object.strNode;   // 20261007 ZJH 对象节点
-            if (bTargetSide && !pos.target.strNode.isEmpty()) lstNodes << pos.target.strNode;   // 20261007 ZJH 目标节点
-            for (const QString& strNode : lstNodes) {   // 20261007 ZJH 逐个节点
+            // 20261007 ZJH P2-4a 评审 M1：要核的定位节点带上它是哪一侧（候补开关与有效位按侧取，同装配期）
+            QVector<std::pair<QString, bool>> vecNodes;   // 20261007 ZJH （节点名, 是对象侧）
+            if (bObjectSide && !pos.object.strNode.isEmpty()) vecNodes.push_back({pos.object.strNode, true});    // 20261007 ZJH 对象节点
+            if (bTargetSide && !pos.target.strNode.isEmpty()) vecNodes.push_back({pos.target.strNode, false});   // 20261007 ZJH 目标节点
+            for (const auto& [strNode, bObjectNode] : vecNodes) {   // 20261007 ZJH 逐个节点
                 const vision::FlowNode* pNode = itDef->flow.node(strNode);   // 20261007 ZJH 节点
                 if (pNode == nullptr) {   // 20261007 ZJH 没有：跳过
                     continue;   // 20261007 ZJH 防御
                 }
                 const QVariantMap mParams = pNode->params.toMap();          // 20261007 ZJH 节点参数（含品种模板）
                 for (int p = 0; p < data.products.vecProducts.size(); ++p) {   // 20261007 ZJH 逐个品种
-                    const int nNeed = align::alignAuxMaskAt(ws.layout(), data.products.vecProducts[p].solve, pos.nIndex);   // 20261007 ZJH 与引擎拍照时的 nAuxMask 同一函数
+                    const align::AlignProduct& prod = data.products.vecProducts[p];                                  // 20261007 ZJH 这个品种
+                    const int nNeed = align::alignAuxMaskAt(ws.layout(), prod.solve, pos.nIndex);   // 20261007 ZJH 与引擎拍照时的 nAuxMask 同一函数
                     // 20261007 ZJH 这个品种在这个位置不要辅助点：不核
                     if (nNeed == 0) {
                         continue;   // 20261007 ZJH 不核
                     }
+                    const int nCandMask = align::alignCandidateTryMask(bObjectNode ? prod.object : prod.target);   // 20261007 ZJH 评审 M1：该侧引擎可能试到的候补
                     int nCap = 0;      // 20261007 ZJH 能出的
                     QString strDesc;   // 20261007 ZJH 各模板的工具类型
-                    // 20261007 ZJH 这个品种在这个节点没有模板：不知道（拍照时报未训练，上面已有提示）
-                    if (!bv::auxCapabilityOfNodeParams(mParams, p, &nCap, &strDesc)) {
+                    // 20261007 ZJH 这个品种在这个节点没有模板 / 一个能成功的模板都没有：不知道（拍照时报未训练，上面已有提示）
+                    if (!bv::auxCapabilityOfNodeParams(mParams, p, nCandMask, &nCap, &strDesc)) {
                         continue;   // 20261007 ZJH 不知道：不告警
                     }
                     // 20261007 ZJH 出得了：不告警

@@ -867,6 +867,8 @@ void writeToolTemplate(const Fixture& fx, const QString& strRel, int nToolType) 
     QDir().mkpath(fx.p(strRel));
     toolScene().WriteImage("bmp", 0, (fx.p(strRel) + QStringLiteral("/Model.bmp")).toUtf8().constData());
     writeBytes(fx.p(strRel + QStringLiteral("/Model.xml")), toolModelXml(nToolType));
+    // 20261007 ZJH P2-4a 评审 A5：夹具 105 开着区域检查模板——BV 存盘时另有 Model1.pts（sv 私有格式，Quartz 不读、照样由 Model.bmp 重训，但要求它在）
+    if (nToolType == 105) writeBytes(fx.p(strRel + QStringLiteral("/Model1.pts")), QByteArrayLiteral("sv"));
 }
 
 }  // namespace
@@ -916,11 +918,13 @@ TEST_CASE("P2-4a S-TL-03 导入 103 / 102 / 105：工具类型与精定位段进
     CHECK(pObj->params.value(QStringLiteral("fine")).toString() == fnFine(105));
     CHECK(pTgt->params.value(QStringLiteral("refImage")).toString().endsWith(QStringLiteral(".ref.bmp")));   // 20261007 ZJH 训练图同 101 拷成资产
     // 20261007 ZJH 能力（装配期口径）：目标 = 103 ∩ 102 = aux0 | aux1；对象 = 105 模式 1 = aux0..aux3
+    //（20261007 ZJH P2-4a 评审 M1：候补按夹具品种 1 的设置给——目标候补开着、候补 1 / 2 有效；对象候补关着）
     int nMask = -1;
     QString strDesc;
-    REQUIRE(bv::auxCapabilityOfNodeParams(pTgt->params.toMap(), 0, &nMask, &strDesc));
+    REQUIRE(bv::auxCapabilityOfNodeParams(pTgt->params.toMap(), 0, (1 << 1) | (1 << 2), &nMask, &strDesc));
     CHECK(nMask == 0x3);
-    REQUIRE(bv::auxCapabilityOfNodeParams(pObj->params.toMap(), 0, &nMask, &strDesc));
+    CHECK(strDesc.contains(QStringLiteral("102")));                                     // 20261007 ZJH 候补 1 进了交集
+    REQUIRE(bv::auxCapabilityOfNodeParams(pObj->params.toMap(), 0, 0, &nMask, &strDesc));
     CHECK(nMask == 0xF);
     // ---- 20261007 ZJH 装配：夹具品种 1 是 2v2 方式 7——103 / 105 出得了 aux0 / aux1，放行（101 时这里点名拒绝，见下一条用例）----
     FakePlc plc{FakePlc::Dialect::PcLink, 1024};                                        // 20261007 ZJH 只为通道连得上
@@ -949,6 +953,48 @@ TEST_CASE("P2-4a S-TL-03 导入 103 / 102 / 105：工具类型与精定位段进
     CHECK(warnHas(out2, QStringLiteral("aux0..aux1")));
     CHECK(warnHas(out2, QStringLiteral("101")));
     CHECK(warnHas(out2, QString::fromUtf8(quartz::app::kAlignImportTargetNode)));
+}
+
+TEST_CASE("P2-4a 评审 M1 导入的辅助点告警与装配期同口径（只算引擎可能试到的模板）：目标位置 1 M0 = 103、M1 = 101——品种目标候补开着（夹具）告警并点名 101、"
+          "关着不告警；M0 不可用（导入补占位）、M1 = 103、候补开着不告警；评审 A5：105 检查模板开着而缺 Model1.pts——模板不可用并点名") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/ObjectModels/Pos1_M0"), 103);          // 20261007 ZJH 对象位置 2 = 103（只看目标侧的告警）
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0"), 103);          // 20261007 ZJH 目标 M0 = 103；M1 = 夹具的 B（101）
+    Solution sol = Solution::makeEmpty(QStringLiteral("P2-4a M1"));
+    QJsonObject camA;                                                                         // 20261007 ZJH 模拟相机（导入只要映射）
+    camA.insert(QStringLiteral("folder"), fx.strScene);
+    sol.cameras.insert(QStringLiteral("SimA"), camA);
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    const QString strJob = fx.p(QStringLiteral("WS0/Jobs/001/Job.xml"));                      // 20261007 ZJH 品种 1 的 Job.xml
+    // ---- 20261007 ZJH ① 夹具品种 1：目标候补开着、候补 1 有效——101 可能是成功的那个：告警并点名（同装配期）----
+    AlignImportOutcome out1;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out1), s8(out1.strError));
+    CHECK(warnHas(out1, QStringLiteral("aux0..aux1")));
+    CHECK(warnHas(out1, QStringLiteral("101")));
+    // ---- 20261007 ZJH ② 目标候补关着：引擎只用模板 0（103）——不告警（修前把装进节点的候补 1 也算进交集）----
+    replaceFirst(strJob, QStringLiteral("<TargetCandidateEnable>1</TargetCandidateEnable>"), QStringLiteral("<TargetCandidateEnable>0</TargetCandidateEnable>"));
+    AlignImportOutcome out2;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out2), s8(out2.strError));
+    for (const QString& s : out2.lstWarnings) INFO(s8(s));
+    CHECK_FALSE(warnHas(out2, QStringLiteral("aux0..aux1")));
+    // ---- 20261007 ZJH ③ 候补开着，M0 不可用（缺 Model.bmp：导入补占位 101、无训练图）、M1 = 103——占位不进交集：不告警（修前拉成 aux0、误报）----
+    replaceFirst(strJob, QStringLiteral("<TargetCandidateEnable>0</TargetCandidateEnable>"), QStringLiteral("<TargetCandidateEnable>1</TargetCandidateEnable>"));
+    REQUIRE(QFile::remove(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0/Model.bmp"))));
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M1"), 103);
+    AlignImportOutcome out3;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out3), s8(out3.strError));
+    for (const QString& s : out3.lstWarnings) INFO(s8(s));
+    CHECK(warnHas(out3, QStringLiteral("只能靠候补模板定位")));                               // 20261007 ZJH 确实补了占位
+    CHECK_FALSE(warnHas(out3, QStringLiteral("aux0..aux1")));
+    // ---- 20261007 ZJH ④ 评审 A5：对象位置 2 换成 105（区域检查开着）而缺 Model1.pts——BV 整份模板加载失败；这里位置 2 只有它，整次导入失败并点名 ----
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/ObjectModels/Pos1_M0"), 105);
+    REQUIRE(QFile::remove(fx.p(QStringLiteral("WS0/Jobs/001/ObjectModels/Pos1_M0/Model1.pts"))));
+    AlignImportOutcome out4;
+    CHECK_FALSE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out4));
+    CHECK(out4.strError.contains(QStringLiteral("Model1.pts")));
 }
 
 TEST_CASE("P1-5b S-TL-13 S-SNP-04 S-RT-09 端到端：真装配器 + 模拟相机 + 导入生成的位置工位；候补 0 失败、候补 1 成功（同一帧）；Mark ≤0.1 px；同工位没请求的节点待命") {

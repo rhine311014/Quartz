@@ -106,7 +106,8 @@ private:
     Attempt searchSlot(int j, const bv::BvRoughTemplate& cfg, const BvSlotState& slot, const HalconCpp::HImage& hoInput, abi::ToolContext& ctx,
                        int nBudgetMs) const;
     // 20261007 ZJH P2-4a 105 检查工具（ExeRoughToolCheck）：按推算窗口用检查模型找一遍，只看找没找到。失败交回 BV 错误号
-    // （几何 −41 / −42、区域 −51 / −52、方式「无」0）与状态（急停 Aborted，其余 Ok）；叠加窗口与匹配框
+    // （几何 −41 / −42、区域 −51 / −52、方式「无」0）与状态（20261007 ZJH P2-4a 评审 m3：检查模型没训成 ConfigError；检查搜索的状态原样透传——
+    // 没找到是业务失败 Ok，急停 Aborted、HALCON 抛错 Failed、输入不对 BadInput 照传）；叠加窗口与匹配框
     bool runCheck105(const bv::BvRoughTemplate& cfg, const BvSlotState& slot, const BvRoughPose& pose, const HalconCpp::HImage& hoInput,
                      abi::ToolContext& ctx, int nBudgetMs, QVector<abi::OverlayItem>* pOv, int* pnErr, QString* pWhy, abi::ToolStatus* pStatus) const;
     // 20261006 ZJH P1-7 品种 nProduct 的模板 j 的训练状态：缓存里摘要相同就直接用；否则（第一次 / 参数改了）就地训练并记进缓存——

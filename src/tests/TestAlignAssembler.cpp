@@ -1518,12 +1518,123 @@ TEST_CASE("P2-4a R-002 D-058 端到端 2v2 方式 7：位置工位的定位节�
     CHECK_FALSE(vecRes[0].bOk);
     CHECK(vecRes[0].strErr.contains(QStringLiteral("aux0..aux1")));
     CHECK(vecRes[0].strErr.contains(QStringLiteral("对象")));
-    // 20261007 ZJH 只要 aux0 的同一个请求照常
+    // 20261007 ZJH P2-4a 评审 m5（R-111）：101 的第二参考点开关关着，这一拍没写 aux0（auxMask = 0）——只要 aux0 的请求同样拒
+    //（修前 101 恒报 auxMask = 1，端口放行、拿没写的 (0,0) 去用）
     req.nAuxMask = kAlignAuxMask0;
+    CHECK_FALSE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 2000, &strErr));
+    REQUIRE(vecRes.size() == 1);
+    CHECK(vecRes[0].eSnap == PosSnapStatus::Rejected);
+    CHECK(vecRes[0].strErr.contains(QStringLiteral("（无）")));                               // 20261007 ZJH 点名这一拍一个辅助点都没出
+    // 20261007 ZJH 不要辅助点的同一个请求照常
+    req.nAuxMask = 0;
     CHECK_MESSAGE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 2000, &strErr), strErr.toStdString());
     REQUIRE(vecRes.size() == 1);
     CHECK(vecRes[0].bOk);
     w.assembler.stopAll();
+}
+
+namespace {
+
+// 20261007 ZJH P2-4a 评审 M1：改运行数据里品种 0 两侧（目标、对象）的候补开关，候补 1 恒有效（接线装配之前调）
+void setProductCandidates(const QString& strRoot, bool bEnable) {
+    const AlignConfig cfg = alignConfigOf(false);                                              // 20261007 ZJH 形状
+    const AlignWorkstationConfig& ws = cfg.vecWorkstations.front();
+    AlignDataStore store(AlignDataStore::dirFor(strRoot, ws.strName), ws.storeShape());
+    QString strErr;
+    REQUIRE_MESSAGE(store.load(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(store.editProducts([bEnable](AlignProductTable* pT, QString*) {
+        // 20261007 ZJH 两侧同改
+        for (AlignTemplateSet* pTs : {&pT->vecProducts[0].target, &pT->vecProducts[0].object}) {
+            pTs->bCandidateEnable = bEnable;                                                   // 20261007 ZJH 品种候补开关
+            pTs->arrCandidateValid[1] = true;                                                  // 20261007 ZJH 候补 1 有效
+        }
+        return true;
+    }, &strErr), strErr.toStdString());
+}
+
+// 20261007 ZJH P2-4a 评审 M1：方案里每个 BV 粗定位节点的模板 0 与候补 1 换掉——模板 0 = nType0 的同几何模板（bPlaceholder0：换成导入补的
+// 占位——缺省 101、训练图为空）；候补 1 = nType1 的同几何模板
+void setFineTemplates(E2E& w, const std::array<QString, 2>& arrImage, const std::array<FineProduct, 2>& arrTgt, const std::array<FineProduct, 2>& arrObj,
+                      int nType0, bool bPlaceholder0, int nType1) {
+    namespace bv = quartz::tools::bv;
+    for (StationDef& st : w.solution.stations) {
+        const std::size_t uk = st.strName == QStringLiteral("位置1") ? 0 : 1;                  // 20261007 ZJH 第几个位置
+        for (quartz::vision::FlowNode& n : st.flow.nodes) {
+            if (n.strType != QStringLiteral("BvRoughLocate")) continue;                         // 20261007 ZJH 只改定位节点
+            const bool bTgt = n.strName == QStringLiteral("目标");                              // 20261007 ZJH 目标节点
+            const FineProduct& p = bTgt ? arrTgt[uk] : arrObj[uk];                              // 20261007 ZJH 它找的产品
+            const bv::BvRect rc = bTgt ? bv::BvRect{0.0, 0.0, 300.0, 480.0} : bv::BvRect{300.0, 0.0, 340.0, 480.0};   // 20261007 ZJH 搜索框
+            const QJsonObject o0 = bPlaceholder0 ? QJsonObject::fromVariantMap(bv::templateToParams(bv::BvRoughTemplate()))
+                                                 : fineNode(n.strName, nType0, arrImage[uk], p, rc).value(QStringLiteral("params")).toObject();   // 20261007 ZJH 模板 0
+            const QJsonObject o1 = fineNode(n.strName, nType1, arrImage[uk], p, rc).value(QStringLiteral("params")).toObject();   // 20261007 ZJH 候补 1
+            for (auto it = o0.begin(); it != o0.end(); ++it) n.params.set(it.key(), it.value().toVariant());   // 20261007 ZJH 模板 0 铺顶层
+            n.params.set(QStringLiteral("candidates"), QString::fromUtf8(QJsonDocument(QJsonArray{o1}).toJson(QJsonDocument::Compact)));   // 20261007 ZJH 候补 1
+        }
+    }
+}
+
+}  // namespace
+
+TEST_CASE("P2-4a 评审 M1 R-110 订正：装配期辅助点能力只算引擎可能试到的模板（非占位的模板 0 + 品种开了候补且有效的候补）——"
+          "2v2 方式 7、M0 = 103、M1 = 101：品种候补关着放行、开着（候补 1 有效）点名拒绝；M0 是导入补的占位（101、无训练图）、M1 = 103、候补开着放行；"
+          "评审 m4：BV 粗定位节点同样核端口键名（aux 键 / auxMask 键配错装配期点名）") {
+    E2E w;
+    const std::array<FineProduct, 2> arrTgt{FineProduct{60, 120, 150, 130, 101u}, FineProduct{60, 120, 150, 130, 101u}};    // 20261007 ZJH 目标（左半）
+    const std::array<FineProduct, 2> arrObj{FineProduct{360, 132, 150, 130, 202u}, FineProduct{360, 112, 150, 130, 202u}};   // 20261007 ZJH 对象（右半）
+    std::array<QString, 2> arrImage;                                                           // 20261007 ZJH 两张图
+    for (std::size_t k = 0; k < 2; ++k) arrImage[k] = writeFineScene(w.dir.path() + QStringLiteral("/cam%1").arg(k), {arrTgt[k], arrObj[k]});
+    makeFineSolution(w, 103, arrImage, arrTgt, arrObj);
+    setFineTemplates(w, arrImage, arrTgt, arrObj, 103, false, 101);                            // 20261007 ZJH M0 = 103、M1 = 101
+    w.seedStore();
+    setProductMode(w.dir.path(), Align2v2Mode::AuxPosCenter);                                  // 20261007 ZJH 品种 0 用方式 7（两侧都要 aux0 | aux1）
+    w.alignAsm.setPortOptions(AlignPortOptions());                                             // 20261007 ZJH 键名用缺省
+    QString strErr;
+    // ---- 20261007 ZJH ① 品种候补关着：引擎每个位置只用模板 0（103，出 aux0 | aux1）——放行（修前把候补 1 的 101 也算进交集，误拒）----
+    setProductCandidates(w.dir.path(), false);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    w.alignAsm.discard();                                                                      // 20261007 ZJH 放开运行数据目录
+    // ---- 20261007 ZJH ② 品种候补开着、候补 1 有效：101 可能是成功的那个——拒，点名 101 ----
+    setProductCandidates(w.dir.path(), true);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));
+    CHECK(strErr.contains(QStringLiteral("101")));
+    CHECK_FALSE(w.alignAsm.isActive());
+    // ---- 20261007 ZJH ③ 候补开着，模板 0 是导入补的占位（101、训练图为空，永远不会成功）、候补 1 = 103——放行（修前占位把能力拉成 aux0、误拒）----
+    makeFineSolution(w, 103, arrImage, arrTgt, arrObj);
+    setFineTemplates(w, arrImage, arrTgt, arrObj, 101, true, 103);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    w.alignAsm.discard();
+    // ---- 20261007 ZJH ④ 评审 m4：端口的 aux1 x 键名配错——BV 粗定位节点同样在装配期点名（修前 BV 分支只核能力、拖到运行期）----
+    makeFineSolution(w, 103, arrImage, arrTgt, arrObj);                                        // 20261007 ZJH 只有模板 0 = 103（能出 aux0 | aux1）
+    AlignPortOptions po;                                                                       // 20261007 ZJH 缺省键名
+    po.keys.strAux1X = QStringLiteral("nope1x");                                               // 20261007 ZJH 配错
+    w.alignAsm.setPortOptions(po);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(strErr.contains(QStringLiteral("nope1x")));
+    CHECK(strErr.contains(QStringLiteral("BvRoughLocate")));
+    // 20261007 ZJH auxMask 键配错：运行期兜底会静默失效，同样装配期点名
+    po = AlignPortOptions();
+    po.keys.strAuxMask = QStringLiteral("nopeMask");
+    w.alignAsm.setPortOptions(po);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(strErr.contains(QStringLiteral("nopeMask")));
+    // 20261007 ZJH auxMask 键留空 = 不用这一项（AlignPortKeys 约定）：放行
+    po.keys.strAuxMask.clear();
+    w.alignAsm.setPortOptions(po);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    w.alignAsm.discard();
 }
 
 TEST_CASE("R-017 D-052 评审 F2 装配器换了一代、对位接线没跟着重建：启动被拒（不碰已析构的通道）；按当前一代重建后照常；作废后不留已装好的对位") {

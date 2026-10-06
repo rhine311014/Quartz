@@ -796,14 +796,23 @@ TEST_CASE("S-TL-12 06-E1 06-E2 失败语义：找线 2 失败 Err:-32找线2失�
     REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
     CHECK(rig.b("found"));
     CHECK(distOf(rig.pt("x", "y"), QPointF(30, 150)) <= kPosTol);                       // 20261007 ZJH 左件的角
-    // ---- 20261007 ZJH 101 照旧：两件都出（个数 2），auxMask 1、toolType 101 ----
+    // ---- 20261007 ZJH 101 照旧：两件都出（个数 2）、toolType 101 ----
+    // 20261007 ZJH P2-4a 评审 m5（R-111）：运行期 auxMask 按第二参考点开关给——关着 0（BV 不写 aux0，不报「写了」），开着 1；
+    // 装配期仍按 D-058「声明了 aux0」（auxCapabilityOf 101 恒 0x1）
     ps.set("searchNum", 2);
     ps.set("toolType", QStringLiteral("101"));
     REQUIRE(pTool->applyParams(ps, &strErr));
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     CHECK(rig.n("count") == 2);
-    CHECK(rig.n("auxMask") == 0x1);
+    CHECK(rig.n("auxMask") == 0x0);                                                     // 20261007 ZJH 评审 m5：开关关着没写 aux0
     CHECK(rig.n("toolType") == 101);
+    ps.set("secondPoint", true);                                                        // 20261007 ZJH 第二参考点开
+    ps.set("secondPointX", 330.0);                                                      // 20261007 ZJH 第二点 x（训练图坐标）
+    ps.set("secondPointY", 250.0);                                                      // 20261007 ZJH 第二点 y
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("auxMask") == 0x1);                                                     // 20261007 ZJH 开着：写了 aux0
+    ps.set("secondPoint", false);                                                       // 20261007 ZJH 复原（后面不受影响）
     // ---- 20261007 ZJH 无粗定位版：没有训练图 = 未训练 −21「粗定位训练未成功」；有训练图则卡尺在训练位置、分数 1.0、角 0 ----
     ParamSet psFix = fineParams(QString(), 103, f);
     psFix.set("mode", QStringLiteral("fixed"));
@@ -962,20 +971,22 @@ TEST_CASE("S-TL-03 06-A4 Model.xml：102 / 103 / 104 / 105 / 302 夹具按名读
 }
 
 TEST_CASE("P2-4a D-058 辅助点能力（装配期口径）：101 aux0；102 / 103 aux0..1；104 模式 1/2 aux0、模式 0 无；105 模式 0 aux0、模式 1 aux0..3；"
-          "302 几何版或开关 + aux2；模板 0 与已配置候补取交集；品种模板里没有这个品种 = 不知道（不拦）") {
-    // 20261007 ZJH 一个模板参数对象
+          "302 几何版或开关 + aux2；模板 0 与引擎可能试到的候补取交集（评审 M1）；品种模板里没有这个品种 = 不知道（不拦）") {
+    // 20261007 ZJH 一个模板参数对象（评审 M1：带训练图，不是占位）
     auto fnTpl = [](int nType, const char* szMode, const bv::BvFineConfig& f) {
         QVariantMap m = bv::templateToParams(bv::BvRoughTemplate());                    // 20261007 ZJH 缺省
+        m.insert(QStringLiteral("refImage"), QStringLiteral("ref.png"));                // 20261007 ZJH 有训练图（能力函数不读文件）
         m.insert(QStringLiteral("toolType"), QString::number(nType));                   // 20261007 ZJH 类型
         m.insert(QStringLiteral("mode"), QString::fromLatin1(szMode));                  // 20261007 ZJH 方式
         m.insert(QStringLiteral("fine"), bv::isFineToolType(nType) ? bv::fineToText(f, nType) : QString());   // 20261007 ZJH 精定位
         return m;
     };
+    constexpr int kAllCand = 0x1E;                                                      // 20261007 ZJH 候补 1..4 都可能试到
     int nMask = -1;
     QString strDesc;
     // 20261007 ZJH 顶层（不分品种）
     auto fnCap = [&](const QVariantMap& m) {
-        REQUIRE(bv::auxCapabilityOfNodeParams(m, 0, &nMask, &strDesc));
+        REQUIRE(bv::auxCapabilityOfNodeParams(m, 0, kAllCand, &nMask, &strDesc));
         return nMask;
     };
     CHECK(fnCap(fnTpl(101, "region", {})) == 0x1);
@@ -1010,7 +1021,596 @@ TEST_CASE("P2-4a D-058 辅助点能力（装配期口径）：101 aux0；102 / 1
     oProducts.insert(QStringLiteral("0"), QJsonObject::fromVariantMap(fnTpl(105, "region", f105)));
     QVariantMap mNode = fnTpl(101, "region", {});                                       // 20261007 ZJH 顶层是 101
     mNode.insert(QStringLiteral("products"), QString::fromUtf8(QJsonDocument(oProducts).toJson(QJsonDocument::Compact)));
-    REQUIRE(bv::auxCapabilityOfNodeParams(mNode, 0, &nMask, &strDesc));
+    REQUIRE(bv::auxCapabilityOfNodeParams(mNode, 0, kAllCand, &nMask, &strDesc));
     CHECK(nMask == 0xF);                                                                // 20261007 ZJH 品种 0 用它自己的 105
-    CHECK_FALSE(bv::auxCapabilityOfNodeParams(mNode, 1, &nMask, &strDesc));             // 20261007 ZJH 品种 1 没有：不知道
+    CHECK_FALSE(bv::auxCapabilityOfNodeParams(mNode, 1, kAllCand, &nMask, &strDesc));   // 20261007 ZJH 品种 1 没有：不知道
+    // ---- 20261007 ZJH P2-4a 评审 M1（R-110 订正）：只算引擎可能试到的模板 ----
+    // 20261007 ZJH M0 = 103、候补 1 = 101：候补关着（掩码 0）只看 M0 → aux0 | aux1；开着且候补 1 有效 → 交集 aux0、点名 101；只有候补 2 有效（1 无效）→ 仍 aux0 | aux1
+    QVariantMap m103c101 = fnTpl(103, "region", bv::defaultFine(103));
+    m103c101.insert(QStringLiteral("candidates"), QString::fromUtf8(QJsonDocument(QJsonArray{QJsonObject::fromVariantMap(fnTpl(101, "region", {}))}).toJson(QJsonDocument::Compact)));
+    REQUIRE(bv::auxCapabilityOfNodeParams(m103c101, 0, 0, &nMask, &strDesc));
+    CHECK(nMask == 0x3);
+    CHECK_FALSE(strDesc.contains(QStringLiteral("101")));                               // 20261007 ZJH 候补没进交集
+    REQUIRE(bv::auxCapabilityOfNodeParams(m103c101, 0, 1 << 1, &nMask, &strDesc));
+    CHECK(nMask == 0x1);
+    CHECK(strDesc.contains(QStringLiteral("101")));
+    REQUIRE(bv::auxCapabilityOfNodeParams(m103c101, 0, 1 << 2, &nMask, &strDesc));
+    CHECK(nMask == 0x3);
+    // 20261007 ZJH M0 是导入补的占位（101、训练图为空）、候补 1 = 103：候补开着 → 只看候补 1 → aux0 | aux1；候补关着 → 一个能成功的都没有 → 不知道
+    QVariantMap mPh = bv::templateToParams(bv::BvRoughTemplate());                      // 20261007 ZJH 占位（缺省 101、refImage 空）
+    mPh.insert(QStringLiteral("candidates"), QString::fromUtf8(QJsonDocument(QJsonArray{QJsonObject::fromVariantMap(fnTpl(103, "region", bv::defaultFine(103)))}).toJson(QJsonDocument::Compact)));
+    REQUIRE(bv::auxCapabilityOfNodeParams(mPh, 0, 1 << 1, &nMask, &strDesc));
+    CHECK(nMask == 0x3);
+    CHECK_FALSE(strDesc.contains(QStringLiteral("模板 0")));                            // 20261007 ZJH 占位没进交集
+    CHECK_FALSE(bv::auxCapabilityOfNodeParams(mPh, 0, 0, &nMask, &strDesc));
+    // 20261007 ZJH 品种模板里的占位同理（导入就是这么装的）：品种 0 = 占位 + 候补 1 = 105 模式 1
+    QJsonObject oPh = QJsonObject::fromVariantMap(bv::templateToParams(bv::BvRoughTemplate()));   // 20261007 ZJH 品种 0 的模板 0 = 占位
+    oPh.insert(QStringLiteral("candidates"), QJsonArray{QJsonObject::fromVariantMap(fnTpl(105, "region", f105))});   // 20261007 ZJH 候补 1（品种模板里是数组）
+    QVariantMap mNodePh = fnTpl(101, "region", {});                                     // 20261007 ZJH 顶层随便
+    mNodePh.insert(QStringLiteral("products"), QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("0"), oPh}}).toJson(QJsonDocument::Compact)));
+    REQUIRE(bv::auxCapabilityOfNodeParams(mNodePh, 0, 1 << 1, &nMask, &strDesc));
+    CHECK(nMask == 0xF);
+}
+
+// ============================================================================
+// 20261007 ZJH P2-4a 评审修正（2026-10-07）
+// ============================================================================
+
+TEST_CASE("P2-4a 评审 m3 105 检查模板没训成：-52 / -42 且节点状态 ConfigError 原样透传（修前被降成业务失败 Ok）") {
+    std::unique_ptr<ITool> pTool = reg().create(QStringLiteral("BvRoughLocate"));      // 20261007 ZJH 建节点
+    REQUIRE(pTool);
+    const QString strDir = tempDir("t105chk");                                          // 20261007 ZJH 临时目录
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref = render(rectScene(), 40.0, 0.0, 0.0, 0.0);             // 20261007 ZJH 训练图
+    const QString strRef = writePng(ref, strDir, "ref.png");
+    Rig rig(ref, "矩形");
+    QString strErr;
+    bv::BvFineConfig f = bv::defaultFine(105);                                          // 20261007 ZJH 105 缺省
+    for (int i = 0; i < 4; ++i) f.vecLines[i] = lineOf(kRectLines[i]);                 // 20261007 ZJH 四条线
+    f.nCornerResult = 0;                                                                // 20261007 ZJH 模式 0
+    f.check.bEnable = true;                                                             // 20261007 ZJH 检查开着
+    // ---- 20261007 ZJH 区域检查：训练框整个落在训练图外 → 检查模型训不成（主模板照样训成）→ 运行 −52、ConfigError ----
+    f.check.mode = bv::BvRoughMode::Region;
+    f.check.patternRect = bv::BvRect{900.0, 900.0, 60.0, 40.0};                         // 20261007 ZJH 图外
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 105, f), &strErr), s8(strErr));   // 20261007 ZJH 主模板训成即收（检查训不成不挡）
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);                              // 20261007 ZJH 评审 m3：未训练按配置错，不降成业务失败
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("err") == -52);
+    CHECK(rig.s("errText") == QStringLiteral("Err:-52区域检查训练未成功"));
+    CHECK(rig.ctx.strError.contains(QStringLiteral("检查模板训练失败")));               // 20261007 ZJH 附训练失败的原因
+    // ---- 20261007 ZJH 几何检查：同理 −42、ConfigError ----
+    f.check.mode = bv::BvRoughMode::Geometry;
+    f.check.quickRect = bv::BvAffineRect{900.0, 900.0, 60.0, 40.0, 0.0, 0.0};           // 20261007 ZJH 图外
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 105, f), &strErr), s8(strErr));
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.n("err") == -42);
+    CHECK(rig.s("errText") == QStringLiteral("Err:-42几何检查训练未成功"));
+    // ---- 20261007 ZJH 检查方式「无」开着：照旧码 0、Ok（BV 同，业务失败；训得成找不到的 −51 见 06-D5 用例）----
+    f.check.mode = bv::BvRoughMode::Fixed;
+    REQUIRE(pTool->applyParams(fineParams(strRef, 105, f), &strErr));
+    CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("err") == 0);
+}
+
+TEST_CASE("P2-4a 评审 A5 06-A5 105 检查模板开着：BV LoadModelFromFile 要 Model1.pts（区域）/ Model1.ptq（几何）读得成，"
+          "否则整份模板加载失败——缺了按不可用、点名；检查关着或方式「无」不要；Quartz 照旧用 Model.bmp 重训检查模型（BV 也在同一张训练图上训，没有 Model1.bmp）") {
+    REQUIRE_MESSAGE(!toolsFixtureRoot().isEmpty(), "找不到 tests_data/bv_import/tools");
+    const QString strDir = tempDir("a5");                                               // 20261007 ZJH 模板目录
+    DirGuard guard{strDir};
+    // 20261007 ZJH 写一份 Model.xml（夹具 105，可替换一处）
+    const auto fnWrite = [&](const QString& strFrom, const QString& strTo) {
+        QString strXml = QString::fromUtf8(fixtureXml(105));                            // 20261007 ZJH 夹具原文
+        if (!strFrom.isEmpty()) {   // 20261007 ZJH 要改一处
+            REQUIRE(strXml.contains(strFrom));                                          // 20261007 ZJH 改得到
+            strXml.replace(strFrom, strTo);                                             // 20261007 ZJH 改
+        }
+        QFile f(strDir + QStringLiteral("/Model.xml"));                                 // 20261007 ZJH 写盘
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(strXml.toUtf8());
+    };
+    render(rectScene(), 40.0, 0.0, 0.0, 0.0).WriteImage("bmp", 0, (strDir + QStringLiteral("/Model.bmp")).toUtf8().constData());   // 20261007 ZJH 整幅训练图
+    bv::BvRoughTemplate t;
+    QString strErr;
+    // ---- 20261007 ZJH ① 区域检查开着、没有 Model1.pts：加载失败并点名 ----
+    fnWrite(QString(), QString());
+    CHECK_FALSE(bv::loadModelDir(strDir, &t, nullptr, nullptr, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Model1.pts")));
+    // ---- 20261007 ZJH ② 补上 Model1.pts（内容 Quartz 不读：sv 私有格式，检查模型照样由 Model.bmp 重训）→ 加载成功、训练图仍是 Model.bmp ----
+    {
+        QFile f(strDir + QStringLiteral("/Model1.pts"));                                 // 20261007 ZJH 占位文件
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("sv");
+    }
+    REQUIRE_MESSAGE(bv::loadModelDir(strDir, &t, nullptr, nullptr, &strErr), s8(strErr));
+    CHECK(QFileInfo(t.strRefImage).fileName() == QStringLiteral("Model.bmp"));          // 20261007 ZJH 主模板与检查模板共用这张
+    CHECK(bv::checkTemplateOf(t, bv::fineOf(t).check).strRefImage == t.strRefImage);   // 20261007 ZJH 检查模板同一张训练图
+    // ---- 20261007 ZJH ③ 几何检查开着：要的是 Model1.ptq（只有 .pts 不算）----
+    fnWrite(QStringLiteral("<BaseRoughSearchToolIndex1>1</BaseRoughSearchToolIndex1>"), QStringLiteral("<BaseRoughSearchToolIndex1>0</BaseRoughSearchToolIndex1>"));
+    CHECK_FALSE(bv::loadModelDir(strDir, &t, nullptr, nullptr, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Model1.ptq")));
+    // ---- 20261007 ZJH ④ 检查关着：不要 Model1.*（BV 只在 RoughCheckTool1 时读）----
+    QFile::remove(strDir + QStringLiteral("/Model1.pts"));
+    fnWrite(QStringLiteral("<RoughCheckTool1>1</RoughCheckTool1>"), QStringLiteral("<RoughCheckTool1>0</RoughCheckTool1>"));
+    CHECK_MESSAGE(bv::loadModelDir(strDir, &t, nullptr, nullptr, &strErr), s8(strErr));
+    // ---- 20261007 ZJH ⑤ 检查开着但方式「无」（索引 2）：BV switch 走 default、什么都不读——加载成功（运行时恒失败码 0，见 06-D5）----
+    fnWrite(QStringLiteral("<BaseRoughSearchToolIndex1>1</BaseRoughSearchToolIndex1>"), QStringLiteral("<BaseRoughSearchToolIndex1>2</BaseRoughSearchToolIndex1>"));
+    CHECK_MESSAGE(bv::loadModelDir(strDir, &t, nullptr, nullptr, &strErr), s8(strErr));
+}
+
+TEST_CASE("P2-4a 评审 m6 validateFine 口径统一：功能开着才查范围——103 灰度框 / 预处理 / 夹角、104 圆心偏移（同 105 检查工具、103 灰度管控）；开着照样拒") {
+    QString strErr;
+    std::shared_ptr<const bv::BvFineConfig> pF;                                         // 20261007 ZJH 解析结果
+    // 20261007 ZJH 一份 103 的 fine 文本：两条线用缺省，外加 strExtra 段
+    const auto fn103 = [&](const QString& strExtra) {
+        return bv::parseFineText(103, QStringLiteral("{%1}").arg(strExtra), &pF, &strErr);   // 20261007 ZJH 解析校验
+    };
+    // ---- 20261007 ZJH 预处理：关着半宽 0 / 方式 7 照收（BV 也不用）；开着拒并点名 ----
+    CHECK_MESSAGE(fn103(QStringLiteral(R"("filter":{"enable":false,"mode":7,"halfWidth":0})")), s8(strErr));
+    CHECK_FALSE(fn103(QStringLiteral(R"("filter":{"enable":true,"mode":0,"halfWidth":0})")));
+    CHECK(strErr.contains(QStringLiteral("fine.filter.halfWidth")));
+    CHECK_FALSE(fn103(QStringLiteral(R"("filter":{"enable":true,"mode":7,"halfWidth":1})")));
+    CHECK(strErr.contains(QStringLiteral("fine.filter.mode")));
+    // ---- 20261007 ZJH 灰度检测框：关着长 0 照收；开着拒 ----
+    CHECK_MESSAGE(fn103(QStringLiteral(R"("gray":{"enable":false,"xLength":0,"yLength":0})")), s8(strErr));
+    CHECK_FALSE(fn103(QStringLiteral(R"("gray":{"enable":true,"xLength":0})")));
+    CHECK(strErr.contains(QStringLiteral("fine.gray.xLength")));
+    // ---- 20261007 ZJH 夹角：检测关着时修正模式 / 范围越界照收；开着拒（返回角来源恒生效，恒查）----
+    CHECK_MESSAGE(fn103(QStringLiteral(R"("corner":{"angleCheck":false,"angleMode":5,"angleRange":-1})")), s8(strErr));
+    CHECK_FALSE(fn103(QStringLiteral(R"("corner":{"angleCheck":true,"angleMode":5})")));
+    CHECK(strErr.contains(QStringLiteral("fine.corner.angleMode")));
+    CHECK_FALSE(fn103(QStringLiteral(R"("corner":{"angleCheck":false,"searchAngle":3})")));
+    CHECK(strErr.contains(QStringLiteral("fine.corner.searchAngle")));
+    // ---- 20261007 ZJH 104 圆心偏移：关着坐标系 / 偏移方式越界照收；开着拒 ----
+    CHECK_MESSAGE(bv::parseFineText(104, QStringLiteral(R"({"centerOffset":{"enable":false,"coordMode":5,"moveMode":-1}})"), &pF, &strErr), s8(strErr));
+    CHECK_FALSE(bv::parseFineText(104, QStringLiteral(R"({"centerOffset":{"enable":true,"coordMode":5}})"), &pF, &strErr));
+    CHECK(strErr.contains(QStringLiteral("fine.centerOffset.coordMode")));
+}
+
+namespace {
+
+// 20261007 ZJH P2-4a 评审 M2：一张 8 位合成图（行主序缓冲 + 卡尺内核的只读视图），直接喂 findLine / findCircle / caliperPick
+struct GrayBuf {
+    int nW = 0;                                                                         // 20261007 ZJH 宽
+    int nH = 0;                                                                         // 20261007 ZJH 高
+    std::vector<unsigned char> vec;                                                     // 20261007 ZJH 像素
+    GrayBuf(int w, int h) : nW(w), nH(h), vec(static_cast<size_t>(w) * static_cast<size_t>(h), 0) {}
+    // 20261007 ZJH 写一个像素（四舍五入、钳到 0..255）
+    void set(int x, int y, double v) {
+        vec[static_cast<size_t>(y) * static_cast<size_t>(nW) + static_cast<size_t>(x)] = static_cast<unsigned char>(std::clamp(std::lround(v), 0L, 255L));
+    }
+    // 20261007 ZJH 卡尺内核的视图（指针由本对象保活）
+    bv::BvGrayView view() const {
+        bv::BvGrayView g;                                                               // 20261007 ZJH 视图
+        g.pU8 = vec.data(); g.nWidth = nW; g.nHeight = nH;                              // 20261007 ZJH 接上
+        return g;                                                                       // 20261007 ZJH 交回
+    }
+};
+
+// 20261007 ZJH 高斯模糊台阶：坐标 t 处的灰度（t < e 为 lo、t > e 为 hi，σ 像素；像素中心在整数坐标）
+double blurStep(double t, double e, double lo, double hi, double dSigma = 1.5) {
+    return lo + (hi - lo) * 0.5 * (1.0 + std::erf((t - e) / (dSigma * std::sqrt(2.0))));   // 20261007 ZJH erf 台阶
+}
+
+// 20261007 ZJH 一个卡尺（中心、搜索方向、搜索长、投影长）
+bv::BvCaliperRect caliperAt(double dX, double dY, double dSx, double dSy, double dSearchLen, double dProjectLen) {
+    bv::BvCaliperRect r;                                                                // 20261007 ZJH 卡尺
+    r.ptCenter = bv::BvPt{dX, dY}; r.vSearch = bv::BvPt{dSx, dSy};                      // 20261007 ZJH 中心与搜索方向
+    r.dSearchLen = dSearchLen; r.dProjectLen = dProjectLen;                             // 20261007 ZJH 两条边长
+    return r;                                                                           // 20261007 ZJH 交回
+}
+
+}   // namespace
+
+TEST_CASE("P2-4a 评审 M2 D-157 找线剔局外点（直接调 findLine）：20 卡尺、首卡尺与第 10 个卡尺各注入一个离群点、剔 2 个——两点都被剔、"
+          "S / E 移到卡尺 1 / 19，102 的主点 = (S+E)/2 与 Aux0 = S、Aux1 = E 精确可算；剔 1 个只剔残差最大的中间那个；掩模卡尺 0 时 S 同样移到卡尺 1") {
+    constexpr double kEdge = 100.3;                                                     // 20261007 ZJH 正常边（y）
+    constexpr double kOut = 108.3;                                                      // 20261007 ZJH 离群边（y）
+    constexpr double kX0 = 50.0, kX1 = 350.0;                                           // 20261007 ZJH 线段两端（x）
+    const auto fnCx = [&](int k) { return kX0 + (kX1 - kX0) * k / 19.0; };             // 20261007 ZJH 第 k 个卡尺中心的 x（首末落在两端）
+    // 20261007 ZJH 一张水平边的图：上暗下亮；bOutliers 时卡尺 0 与卡尺 10 附近（±4 列）的边下移 8 像素
+    const auto fnImage = [&](bool bOutliers) {
+        GrayBuf img(400, 200);                                                          // 20261007 ZJH 图
+        for (int y = 0; y < 200; ++y) {
+            for (int x = 0; x < 400; ++x) {
+                const bool bOut = bOutliers && (std::abs(x - fnCx(0)) <= 4.0 || std::abs(x - fnCx(10)) <= 4.0);   // 20261007 ZJH 离群卡尺看得到的列
+                img.set(x, y, blurStep(y, bOut ? kOut : kEdge, 40.0, 200.0));          // 20261007 ZJH 台阶
+            }
+        }
+        return img;                                                                     // 20261007 ZJH 交回
+    };
+    bv::BvLineSpec s;                                                                   // 20261007 ZJH 找线（搜索方向 = 线方向转 +90° = 向下，暗→亮）
+    s.ptStart = bv::BvPt{kX0, 100.0}; s.ptEnd = bv::BvPt{kX1, 100.0};
+    s.nCaliperNum = 20; s.dSearchLen = 30.0; s.dProjectLen = 5.0;
+    s.edge.polarity = bv::BvEdgePolarity::DarkToLight; s.edge.dContrast = 20.0;
+    const GrayBuf img = fnImage(true);                                                  // 20261007 ZJH 带两个离群点
+    // ---- 20261007 ZJH ① 不剔：两个离群点真被找到、都参与 ----
+    s.nOutPoints = 0;
+    const bv::BvLineResult r0 = bv::findLine(img.view(), s);
+    REQUIRE(r0.bOk);
+    REQUIRE(r0.vecPts.size() == 20);
+    CHECK(std::abs(r0.vecPts[0].pt.dY - kOut) <= 0.05);
+    CHECK(std::abs(r0.vecPts[10].pt.dY - kOut) <= 0.05);
+    CHECK(std::abs(r0.ptP1.dY - kEdge) > 0.3);                                          // 20261007 ZJH 不剔时拟合线被拉偏（下面的精确才说明剔点在起作用）
+    // ---- 20261007 ZJH ② 剔 2：两个离群点都被剔，其余全参与 ----
+    s.nOutPoints = 2;
+    const bv::BvLineResult r = bv::findLine(img.view(), s);
+    REQUIRE(r.bOk);
+    REQUIRE(r.vecPts.size() == 20);
+    for (int k = 0; k < 20; ++k) {
+        CAPTURE(k);
+        CHECK(r.vecPts[static_cast<size_t>(k)].nCaliper == k);
+        CHECK(r.vecPts[static_cast<size_t>(k)].bUsed == (k != 0 && k != 10));          // 20261007 ZJH 只剔离群点
+    }
+    CHECK(std::abs(r.vDir.dY) <= 1e-3);                                                 // 20261007 ZJH 拟合线水平
+    CHECK(std::abs(r.ptP1.dY - kEdge) <= 0.05);                                         // 20261007 ZJH 过 y = 100.3
+    CHECK(std::abs(r.ptP1.dX - fnCx(1)) <= 1e-6);                                       // 20261007 ZJH 端点 1 = 首个参与点（卡尺 1）的投影
+    // 20261007 ZJH 102 的主点 / 辅助点（角度类型 0：Aux0 = S、Aux1 = E）= 首末参与点及其中点
+    bv::BvPt m, sPt, e;
+    REQUIRE(bv::usedMidpoint(r.vecPts, &m, &sPt, &e));
+    CHECK(std::abs(sPt.dX - fnCx(1)) <= 1e-6);                                          // 20261007 ZJH S 移到卡尺 1
+    CHECK(std::abs(sPt.dY - kEdge) <= 0.05);
+    CHECK(std::abs(e.dX - kX1) <= 1e-6);                                                // 20261007 ZJH E = 卡尺 19
+    CHECK(std::abs(e.dY - kEdge) <= 0.05);
+    CHECK(std::abs(m.dX - (fnCx(1) + kX1) * 0.5) <= 1e-6);                              // 20261007 ZJH 主点 x
+    CHECK(std::abs(m.dY - kEdge) <= 0.05);                                              // 20261007 ZJH 主点 y
+    // ---- 20261007 ZJH ③ 剔 1：先剔残差最大的——中间那个（首卡尺离群点杠杆大、被拟合线拉近，残差 6.2 < 7.3）；S 仍在卡尺 0 ----
+    s.nOutPoints = 1;
+    const bv::BvLineResult r1 = bv::findLine(img.view(), s);
+    REQUIRE(r1.bOk);
+    REQUIRE(r1.vecPts.size() == 20);
+    CHECK_FALSE(r1.vecPts[10].bUsed);
+    CHECK(r1.vecPts[0].bUsed);
+    // ---- 20261007 ZJH ④ 掩模卡尺 0（干净的图、不剔）：卡尺 0 不出点，S 移到卡尺 1 ----
+    const GrayBuf clean = fnImage(false);                                               // 20261007 ZJH 没有离群点
+    s.nOutPoints = 0;
+    s.vecMask = {true};                                                                 // 20261007 ZJH 表比卡尺短：其余不掩模
+    const bv::BvLineResult rm = bv::findLine(clean.view(), s);
+    REQUIRE(rm.bOk);
+    REQUIRE(rm.vecPts.size() == 19);
+    CHECK(rm.vecPts.front().nCaliper == 1);
+    REQUIRE(bv::usedMidpoint(rm.vecPts, &m, &sPt, &e));
+    CHECK(std::abs(sPt.dX - fnCx(1)) <= 1e-6);
+    CHECK(std::abs(m.dX - (fnCx(1) + kX1) * 0.5) <= 1e-6);
+    s.vecMask = {false, false, true};                                                   // 20261007 ZJH 掩模卡尺 2：首末不变、少一个点
+    const bv::BvLineResult rm2 = bv::findLine(clean.view(), s);
+    REQUIRE(rm2.vecPts.size() == 19);
+    CHECK(rm2.vecPts[2].nCaliper == 3);
+}
+
+TEST_CASE("P2-4a 评审 M2 D-157 找圆剔局外点（直接调 findCircle）：24 卡尺整圆向心、卡尺 0 与卡尺 9 各注入一个离群点（半径 +6）、剔 2 个——"
+          "两点都被剔、圆心与半径精确；不剔时被拉偏") {
+    constexpr double kCx = 200.0, kCy = 150.0, kR = 60.0, kROut = 66.0;                 // 20261007 ZJH 圆心、半径、离群半径
+    GrayBuf img(400, 300);                                                              // 20261007 ZJH 内暗外亮
+    for (int y = 0; y < 300; ++y) {
+        for (int x = 0; x < 400; ++x) {
+            const double dx = x - kCx, dy = y - kCy;                                    // 20261007 ZJH 到圆心
+            const double dAng = std::atan2(dy, dx) * 180.0 / kPi;                       // 20261007 ZJH 方位角（度，y 向下顺时针为正）
+            const bool bOut = angDiff(dAng, 0.0) <= 5.0 || angDiff(dAng, 135.0) <= 5.0;  // 20261007 ZJH 卡尺 0（0°）与卡尺 9（135°）的扇区
+            img.set(x, y, blurStep(std::hypot(dx, dy), bOut ? kROut : kR, 40.0, 200.0));   // 20261007 ZJH 径向台阶
+        }
+    }
+    bv::BvCircleSpec c;                                                                 // 20261007 ZJH 找圆
+    c.ptCenter = bv::BvPt{kCx, kCy}; c.dRadius = kR; c.dArcStart = 0.0; c.dArcSpan = 2.0 * kPi;
+    c.nCaliperNum = 24; c.dSearchLen = 24.0; c.dProjectLen = 6.0; c.bOutward = false;   // 20261007 ZJH 15° 一个、向心
+    c.edge.polarity = bv::BvEdgePolarity::LightToDark; c.edge.dContrast = 20.0;         // 20261007 ZJH 向心：外亮内暗
+    // ---- 20261007 ZJH 不剔：被拉偏 ----
+    c.nOutPoints = 0;
+    const bv::BvCircleResult r0 = bv::findCircle(img.view(), c);
+    REQUIRE(r0.bOk);
+    REQUIRE(r0.vecPts.size() == 24);
+    CHECK(std::abs(r0.dRadius - kR) + std::hypot(r0.ptCenter.dX - kCx, r0.ptCenter.dY - kCy) > 0.3);
+    // ---- 20261007 ZJH 剔 2：两个离群点都被剔、圆精确 ----
+    c.nOutPoints = 2;
+    const bv::BvCircleResult r = bv::findCircle(img.view(), c);
+    REQUIRE(r.bOk);
+    REQUIRE(r.vecPts.size() == 24);
+    for (int k = 0; k < 24; ++k) {
+        CAPTURE(k);
+        CHECK(r.vecPts[static_cast<size_t>(k)].bUsed == (k != 0 && k != 9));          // 20261007 ZJH 只剔离群点
+    }
+    CHECK(std::abs(r.ptCenter.dX - kCx) <= 0.05);
+    CHECK(std::abs(r.ptCenter.dY - kCy) <= 0.05);
+    CHECK(std::abs(r.dRadius - kR) <= 0.05);
+}
+
+TEST_CASE("P2-4a 评审 M2 卡尺取边（直接调 caliperPick）：双台阶 + 拟合点序号——按分数排时序号 0 取强边、1 取弱边；不按分数排时序号 0 取最近边（沿搜索方向第一个）；"
+          "候选不够不出点；103 灰度管控开 / 关（边前方灰度不在 [低, 高] 的候选不要）") {
+    // ---- 20261007 ZJH 双台阶：x = 40.3 处 20→80（弱）、x = 70.6 处 80→240（强），卡尺向右搜、暗→亮 ----
+    GrayBuf img(120, 20);
+    for (int y = 0; y < 20; ++y) {
+        for (int x = 0; x < 120; ++x) img.set(x, y, blurStep(x, 40.3, 20.0, 80.0) + blurStep(x, 70.6, 0.0, 160.0));   // 20261007 ZJH 两级台阶
+    }
+    const bv::BvCaliperRect cal = caliperAt(55.0, 10.0, 1.0, 0.0, 60.0, 5.0);          // 20261007 ZJH 盖住两条边
+    bv::BvEdgeParams ep;                                                                // 20261007 ZJH 取边参数
+    // 20261007 ZJH 对比度阈值 10：σ = 1.5 的模糊台阶、半宽 1 的差分峰值只有台阶高度的 ≈26%（60 → 15.6），阈值 20 会把弱边滤掉
+    ep.polarity = bv::BvEdgePolarity::DarkToLight; ep.dContrast = 10.0;
+    bv::BvPt pt;
+    const auto fnPick = [&](bool bSort, int nIdx) {                                     // 20261007 ZJH 取一个点的 x（取不到给 NaN）
+        ep.bSortByScore = bSort; ep.nFitIndex = nIdx;
+        return bv::caliperPick(img.view(), cal, ep, &pt) ? pt.dX : std::nan("");
+    };
+    // 20261007 ZJH 两条边相距 30 px，这里验的是「取哪一条」；弱边只有 60 级、取整量化后实测偏 0.057 px，按 QU-11 的 0.1 px 验
+    CHECK(std::abs(fnPick(true, 0) - 70.6) <= kPosTol);                                 // 20261007 ZJH 按分数：强边
+    CHECK(std::abs(fnPick(true, 1) - 40.3) <= kPosTol);                                 // 20261007 ZJH 序号 1：弱边
+    CHECK(std::abs(fnPick(false, 0) - 40.3) <= kPosTol);                                // 20261007 ZJH 按位置：最近边（D-158 近似）
+    CHECK(std::abs(fnPick(false, 1) - 70.6) <= kPosTol);
+    CHECK(std::isnan(fnPick(true, 2)));                                                 // 20261007 ZJH 只有两个候选
+    // ---- 20261007 ZJH 灰度管控：x = 40.3 处 20→200（强）、x = 70.6 处 200→250（弱）；边前方 [pos+2, pos+7] 的灰度：强边后 200、弱边后 ≈250 ----
+    for (int y = 0; y < 20; ++y) {
+        for (int x = 0; x < 120; ++x) img.set(x, y, blurStep(x, 40.3, 20.0, 200.0) + blurStep(x, 70.6, 0.0, 50.0));   // 20261007 ZJH 两级台阶
+    }
+    ep.bSortByScore = true; ep.nFitIndex = 0;
+    REQUIRE(bv::caliperPick(img.view(), cal, ep, &pt));
+    CHECK(std::abs(pt.dX - 40.3) <= 0.05);                                              // 20261007 ZJH 管控关：强边
+    ep.judge = bv::BvJudgeGray{true, 230, 255, 2, 5};                                   // 20261007 ZJH 管控开：前方要 [230, 255]
+    REQUIRE(bv::caliperPick(img.view(), cal, ep, &pt));
+    CHECK(std::abs(pt.dX - 70.6) <= 0.05);                                              // 20261007 ZJH 强边前方 200 不合格，只剩弱边
+    ep.judge = bv::BvJudgeGray{true, 0, 255, 2, 5};                                     // 20261007 ZJH 范围放到全量程
+    REQUIRE(bv::caliperPick(img.view(), cal, ep, &pt));
+    CHECK(std::abs(pt.dX - 40.3) <= 0.05);                                              // 20261007 ZJH 两个都合格：回到强边
+    ep.judge = bv::BvJudgeGray{true, 0, 100, 2, 5};                                     // 20261007 ZJH 都不合格
+    CHECK_FALSE(bv::caliperPick(img.view(), cal, ep, &pt));
+}
+
+TEST_CASE("P2-4a 评审 M2 找圆：离心搜索 + 180° 圆弧（首尾卡尺落在弧两端，非整圆按 N−1 分）——圆心半径精确、拟合点都在下半圆；离心开关反了找不到") {
+    constexpr double kCx = 150.0, kCy = 100.0, kR = 50.0;                               // 20261007 ZJH 圆
+    GrayBuf img(300, 220);                                                              // 20261007 ZJH 内亮外暗
+    for (int y = 0; y < 220; ++y) {
+        for (int x = 0; x < 300; ++x) img.set(x, y, blurStep(std::hypot(x - kCx, y - kCy), kR, 200.0, 40.0));   // 20261007 ZJH 径向台阶
+    }
+    bv::BvCircleSpec c;                                                                 // 20261007 ZJH 找圆
+    c.ptCenter = bv::BvPt{kCx, kCy}; c.dRadius = kR; c.dArcStart = 0.0; c.dArcSpan = kPi;   // 20261007 ZJH 0° 起、张角 180°（y 向下：下半圆）
+    c.nCaliperNum = 12; c.dSearchLen = 20.0; c.dProjectLen = 6.0; c.bOutward = true;    // 20261007 ZJH 离心
+    c.edge.polarity = bv::BvEdgePolarity::LightToDark; c.edge.dContrast = 20.0; c.nOutPoints = 0;   // 20261007 ZJH 由内向外亮→暗
+    const bv::BvCircleResult r = bv::findCircle(img.view(), c);
+    REQUIRE(r.bOk);
+    REQUIRE(r.vecPts.size() == 12);
+    CHECK(std::abs(r.ptCenter.dX - kCx) <= 0.05);
+    CHECK(std::abs(r.ptCenter.dY - kCy) <= 0.05);
+    CHECK(std::abs(r.dRadius - kR) <= 0.05);
+    CHECK(std::hypot(r.vecPts.front().pt.dX - (kCx + kR), r.vecPts.front().pt.dY - kCy) <= 0.05);   // 20261007 ZJH 首卡尺在 0°
+    CHECK(std::hypot(r.vecPts.back().pt.dX - (kCx - kR), r.vecPts.back().pt.dY - kCy) <= 0.05);     // 20261007 ZJH 末卡尺在 180°（弧端）
+    for (const bv::BvFitPoint& p : r.vecPts) CHECK(p.pt.dY >= kCy - 0.05);             // 20261007 ZJH 都在下半圆
+    c.bOutward = false;                                                                 // 20261007 ZJH 反成向心：由外向内是暗→亮，亮→暗的边一个都没有
+    CHECK_FALSE(bv::findCircle(img.view(), c).bOk);
+}
+
+TEST_CASE("P2-4a 评审 m1 X-73 105 几何版模式 0：AuxAngle0 缺省 0（BV 不写）、开 fix105AuxAngle 写粗定位角（PLC 可见）；"
+          "105 输出模式 3 / 4 / 5 / 6 / 9 / 10 逐个；102 角度类型 1 从右往左画的水平线 → Aux0 / Aux1 交换（取 x 小的一端）；102 掩模卡尺 0 → S 移到卡尺 1") {
+    std::unique_ptr<ITool> pTool = reg().create(QStringLiteral("BvRoughLocate"));      // 20261007 ZJH 建节点
+    REQUIRE(pTool);
+    const QString strDir = tempDir("tm1");                                              // 20261007 ZJH 临时目录
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref = render(rectScene(), 40.0, 0.0, 0.0, 0.0);             // 20261007 ZJH 训练图
+    const QString strRef = writePng(ref, strDir, "ref.png");
+    Rig rig(ref, "矩形");
+    QString strErr;
+    const QPointF kCorners[4] = {QPointF(200, 150), QPointF(200, 330), QPointF(440, 330), QPointF(440, 150)};   // 20261007 ZJH P0 左上、P1 左下、P2 右下、P3 右上
+    bv::BvFineConfig f = bv::defaultFine(105);                                          // 20261007 ZJH 105
+    for (int i = 0; i < 4; ++i) f.vecLines[i] = lineOf(kRectLines[i]);                 // 20261007 ZJH 四条线
+    // ---- 20261007 ZJH ① 几何版模式 0：辅助角 0 缺省 0、修正开关打开 = 粗定位角 ----
+    f.nCornerResult = 0;
+    const Pose pg{3.5, 12.3, -7.6};                                                     // 20261007 ZJH 几何搜索角 ±5 以内
+    rig.setImage(render(rectScene(), 40.0, pg.dTheta, pg.dDx, pg.dDy));
+    for (bool bFix : {false, true}) {
+        CAPTURE(bFix);
+        ParamSet ps = fineParams(strRef, 105, f);
+        ps.set("mode", QStringLiteral("geometry"));                                     // 20261007 ZJH 几何粗定位
+        ps.set("fix105AuxAngle", bFix);                                                 // 20261007 ZJH X-73 修正开关
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        REQUIRE(rig.b("found"));
+        CHECK(distOf(rig.pt("x", "y"), moved(pg.dTheta, pg.dDx, pg.dDy, kCorners[0])) <= kPosTol);
+        CHECK(distOf(rig.pt("aux0x", "aux0y"), moved(pg.dTheta, pg.dDx, pg.dDy, kCorners[2])) <= kPosTol);
+        if (bFix) CHECK(std::abs(rig.d("aux0angle") - pg.dTheta) <= kAngTol);           // 20261007 ZJH 开：粗定位角
+        else CHECK(rig.d("aux0angle") == 0.0);                                          // 20261007 ZJH 关：BV 几何版不写
+    }
+    // ---- 20261007 ZJH ② 输出模式 3 / 4 / 5 / 6（四个角、角 = 粗定位角）与 9 / 10（下边 / 右边中点、角 = 该边线段方向 SignedNorm）----
+    for (int nMode : {3, 4, 5, 6, 9, 10}) {
+        f.nCornerResult = nMode;
+        REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 105, f), &strErr), s8(strErr));
+        for (const Pose& p : kPoses) {
+            CAPTURE(nMode); CAPTURE(p.dTheta);
+            rig.setImage(render(rectScene(), 40.0, p.dTheta, p.dDx, p.dDy));
+            REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+            REQUIRE(rig.b("found"));
+            auto fnP = [&](int k) { return moved(p.dTheta, p.dDx, p.dDy, kCorners[k]); };   // 20261007 ZJH 第 k 角
+            QPointF ptExp;                                                              // 20261007 ZJH 主点期望
+            double dExpAng = p.dTheta;                                                  // 20261007 ZJH 角度期望
+            switch (nMode) {   // 20261007 ZJH 06 §3.4 输出模式表
+            case 3: ptExp = fnP(0); break;                                              // 20261007 ZJH 左上
+            case 4: ptExp = fnP(3); break;                                              // 20261007 ZJH 右上
+            case 5: ptExp = fnP(1); break;                                              // 20261007 ZJH 左下
+            case 6: ptExp = fnP(2); break;                                              // 20261007 ZJH 右下
+            case 9: ptExp = (fnP(1) + fnP(2)) / 2.0; dExpAng = bv::signedNormDeg(180.0 + p.dTheta); break;   // 20261007 ZJH 下边中点、线 2（右→左）
+            default: ptExp = (fnP(2) + fnP(3)) / 2.0; dExpAng = bv::signedNormDeg(90.0 + p.dTheta); break;   // 20261007 ZJH 右边中点、线 3（上→下）
+            }
+            CHECK(distOf(rig.pt("x", "y"), ptExp) <= kPosTol);
+            CHECK(angDiff(rig.d("angle"), dExpAng) <= kAngTol);                        // 20261007 ZJH ±180 两可时按周期比
+            CHECK(rig.n("auxMask") == 0);                                               // 20261007 ZJH 这几种模式没有辅助点
+        }
+    }
+    // ---- 20261007 ZJH ③ 102 角度类型 1、下边从右往左画（方向 ≈ 180°）：角 = SignedNormMod180、Aux0 = E（x 小的一端）、Aux1 = S ----
+    bv::BvFineConfig f102 = bv::defaultFine(102);
+    f102.vecLines[0] = lineOf(kRectLines[2]);                                           // 20261007 ZJH (420,330) → (220,330)
+    f102.nLineAngleType = 1;
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 102, f102), &strErr), s8(strErr));
+    for (const Pose& p : kPoses) {
+        CAPTURE(p.dTheta);
+        rig.setImage(render(rectScene(), 40.0, p.dTheta, p.dDx, p.dDy));
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        const QPointF ptS = moved(p.dTheta, p.dDx, p.dDy, QPointF(420, 330));          // 20261007 ZJH 首点（右端）
+        const QPointF ptE = moved(p.dTheta, p.dDx, p.dDy, QPointF(220, 330));          // 20261007 ZJH 末点（左端）
+        const QPointF vDir = moved(p.dTheta, 0, 0, QPointF(220, 330)) - moved(p.dTheta, 0, 0, QPointF(420, 330));   // 20261007 ZJH 线方向
+        CHECK(angDiff(rig.d("angle"), bv::signedNormMod180Deg(180.0 + p.dTheta), 180.0) <= kAngTol);
+        checkRawPoint(rig.pt("aux0x", "aux0y"), ptE, vDir, "aux0 = E（x 小）");
+        checkRawPoint(rig.pt("aux1x", "aux1y"), ptS, vDir, "aux1 = S");
+        CHECK(rig.d("aux0x") < rig.d("aux1x"));                                         // 20261007 ZJH 水平线取 x 小的在前
+    }
+    // ---- 20261007 ZJH ④ 102 上边（左→右）掩模卡尺 0：S 移到卡尺 1 = (220 + 200/19, 150)，主点跟着移 ----
+    f102.vecLines[0] = lineOf(kRectLines[0]);
+    f102.vecLines[0].vecMask = {true};
+    f102.nLineAngleType = 0;
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 102, f102), &strErr), s8(strErr));
+    for (const Pose& p : kPoses) {
+        CAPTURE(p.dTheta);
+        rig.setImage(render(rectScene(), 40.0, p.dTheta, p.dDx, p.dDy));
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        const QPointF vDir = moved(p.dTheta, 0, 0, QPointF(420, 150)) - moved(p.dTheta, 0, 0, QPointF(220, 150));   // 20261007 ZJH 线方向
+        const QPointF ptS = moved(p.dTheta, p.dDx, p.dDy, QPointF(220.0 + 200.0 / 19.0, 150));   // 20261007 ZJH 卡尺 1
+        const QPointF ptE = moved(p.dTheta, p.dDx, p.dDy, QPointF(420, 150));          // 20261007 ZJH 卡尺 19
+        checkRawPoint(rig.pt("aux0x", "aux0y"), ptS, vDir, "aux0 = 卡尺 1");
+        checkRawPoint(rig.pt("x", "y"), (ptS + ptE) / 2.0, vDir, "main");
+    }
+}
+
+TEST_CASE("P2-4a 评审 M2 节点：16 位（uint2）图的 102 线定位与 8 位同结果；导入夹具 105（模式 1、左边掩模卡尺 2、区域检查模板开着）在合成图上实跑、"
+          "局外点取 BV 新建缺省 10——四角 <=0.1 px") {
+    std::unique_ptr<ITool> pTool = reg().create(QStringLiteral("BvRoughLocate"));      // 20261007 ZJH 建节点
+    REQUIRE(pTool);
+    const QString strDir = tempDir("tm2");                                              // 20261007 ZJH 临时目录
+    DirGuard guard{strDir};
+    QString strErr;
+    // ---- 20261007 ZJH ① uint2：训练图与搜索图都是 8 位场景 ×256 ----
+    const auto fnU16 = [](const HalconCpp::HImage& img) { return img.ConvertImageType("uint2").ScaleImage(256.0, 0.0); };   // 20261007 ZJH 转 16 位
+    const HalconCpp::HImage ref = render(rectScene(), 40.0, 0.0, 0.0, 0.0);             // 20261007 ZJH 8 位训练图
+    const QString strRef16 = strDir + QStringLiteral("/ref16.tif");                     // 20261007 ZJH 16 位训练图（TIFF 存得下 16 位）
+    fnU16(ref).WriteImage("tiff", 0, strRef16.toUtf8().constData());
+    Rig rig(fnU16(ref), "线");
+    bv::BvFineConfig f = bv::defaultFine(102);
+    f.vecLines[0] = lineOf(kRectLines[0]);                                              // 20261007 ZJH 上边
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef16, 102, f), &strErr), s8(strErr));
+    for (const Pose& p : kPoses) {
+        CAPTURE(p.dTheta);
+        rig.setImage(fnU16(render(rectScene(), 40.0, p.dTheta, p.dDx, p.dDy)));
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        REQUIRE(rig.b("found"));
+        const QPointF vDir = moved(p.dTheta, 0, 0, QPointF(420, 150)) - moved(p.dTheta, 0, 0, QPointF(220, 150));   // 20261007 ZJH 线方向
+        checkRawPoint(rig.pt("x", "y"), moved(p.dTheta, p.dDx, p.dDy, QPointF(320, 150)), vDir, "uint2 main");
+        checkRawPoint(rig.pt("aux0x", "aux0y"), moved(p.dTheta, p.dDx, p.dDy, QPointF(220, 150)), vDir, "uint2 aux0");
+        CHECK(angDiff(rig.d("angle"), bv::normDeg(p.dTheta)) <= kAngTol);
+        CHECK(rig.n("auxMask") == 0x3);
+    }
+    // ---- 20261007 ZJH ② 导入夹具 105：Model.xml 原样读（模式 1、掩模、区域检查），训练图换成合成图，局外点改成 BV 缺省 10 ----
+    REQUIRE_MESSAGE(!toolsFixtureRoot().isEmpty(), "找不到 tests_data/bv_import/tools");
+    bv::BvRoughTemplate t;
+    REQUIRE_MESSAGE(bv::parseModelXml(fixtureXml(105), &t, nullptr, nullptr, &strErr), s8(strErr));
+    REQUIRE(t.pFine);
+    bv::BvFineConfig f105 = *t.pFine;                                                   // 20261007 ZJH 夹具的精定位段
+    REQUIRE(f105.vecLines.size() == 4);
+    REQUIRE(f105.vecLines[1].vecMask.size() == 20);
+    CHECK(f105.vecLines[1].vecMask[2]);                                                 // 20261007 ZJH 左边卡尺 2 被掩模
+    CHECK(f105.nCornerResult == 1);
+    CHECK(f105.check.bEnable);
+    CHECK(f105.vecLines[0].nOutPointNum == 0);                                          // 20261007 ZJH 夹具写的是 0
+    const QString strRef = writePng(ref, strDir, "ref.png");                            // 20261007 ZJH 训练图 = 合成图（原位）
+    const QPointF kCorners[4] = {QPointF(200, 150), QPointF(200, 330), QPointF(440, 330), QPointF(440, 150)};   // 20261007 ZJH P0..P3
+    Rig rig8(ref, "矩形");
+    // 20261007 ZJH 局外点两档：夹具原值 0（QU-11 的 0.1 px）与 BV 新建缺省 10——20 卡尺剔一半、每条线只剩 10 点，
+    // 合成图实测角点最大 0.11 px（逐个剔最大残差的近似，D-157；现场回归见 QF-07），这一档放到 0.15 px
+    for (int nOut : {0, 10}) {
+        for (bv::BvLineTool& l : f105.vecLines) l.nOutPointNum = nOut;                  // 20261007 ZJH 四条线一起改
+        bv::setFine(&t, f105);
+        t.strRefImage = strRef;
+        ParamSet ps;
+        const QVariantMap m = bv::templateToParams(t);
+        for (auto it = m.cbegin(); it != m.cend(); ++it) ps.set(it.key(), it.value());
+        ps.set("fixCheckWindow", true);                                                 // 20261007 ZJH 检查窗口按意图推（X-70 照 BV 时窗口偏 2 倍平移，另见 06-D5）
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        const double dTol = nOut == 0 ? kPosTol : 0.15;                                 // 20261007 ZJH 容差
+        for (const Pose& p : kPoses) {
+            CAPTURE(nOut); CAPTURE(p.dTheta);
+            rig8.setImage(render(rectScene(), 40.0, p.dTheta, p.dDx, p.dDy));
+            REQUIRE_MESSAGE(pTool->run(rig8.ctx) == ToolStatus::Ok, s8(rig8.ctx.strError));
+            REQUIRE(rig8.b("found"));
+            CHECK(rig8.n("toolType") == 105);
+            CHECK(rig8.n("auxMask") == 0xF);
+            CHECK(distOf(rig8.pt("x", "y"), moved(p.dTheta, p.dDx, p.dDy, QPointF(320, 240))) <= kPosTol);   // 20261007 ZJH 模式 1：主点 = 粗定位点
+            CHECK(distOf(rig8.pt("aux0x", "aux0y"), moved(p.dTheta, p.dDx, p.dDy, kCorners[0])) <= dTol);
+            CHECK(distOf(rig8.pt("aux1x", "aux1y"), moved(p.dTheta, p.dDx, p.dDy, kCorners[1])) <= dTol);
+            CHECK(distOf(rig8.pt("aux2x", "aux2y"), moved(p.dTheta, p.dDx, p.dDy, kCorners[2])) <= dTol);
+            CHECK(distOf(rig8.pt("aux3x", "aux3y"), moved(p.dTheta, p.dDx, p.dDy, kCorners[3])) <= dTol);
+        }
+    }
+}
+
+TEST_CASE("P2-4a 评审 m6 06-A4 103 Model.xml 的 BV 兜底：预处理三键读到夹具的非缺省值；缺 Para_00 → Filter 三键即使在也不读（取缺省）并提示；"
+          "缺 GrayTrainAffineRect → 灰度框取缺省；缺 GrayRectPara → 灰度检测与预处理全缺省") {
+    REQUIRE_MESSAGE(!toolsFixtureRoot().isEmpty(), "找不到 tests_data/bv_import/tools");
+    // 20261007 ZJH 删掉第一个 <name>…</name> 元素
+    const auto fnRemove = [](QString strXml, const QString& strName) {
+        const QString strOpen = QStringLiteral("<%1>").arg(strName);                   // 20261007 ZJH 开标签
+        const QString strClose = QStringLiteral("</%1>").arg(strName);                 // 20261007 ZJH 闭标签
+        const qsizetype nFrom = strXml.indexOf(strOpen);                                // 20261007 ZJH 起
+        const qsizetype nTo = strXml.indexOf(strClose, nFrom);                          // 20261007 ZJH 止
+        REQUIRE(nFrom >= 0);
+        REQUIRE(nTo > nFrom);
+        strXml.remove(nFrom, nTo + strClose.size() - nFrom);                            // 20261007 ZJH 整个元素
+        return strXml;
+    };
+    const QString strXml = QString::fromUtf8(fixtureXml(103));                         // 20261007 ZJH 夹具原文
+    bv::BvRoughTemplate t;
+    QStringList lstNotes;
+    QString strErr;
+    // ---- 20261007 ZJH ① 夹具原样：FilterEnable 1 / FilterMode 2 / FilterHalfWidth 3 读到；灰度检测开、均值下限 100、框 100×60 ----
+    REQUIRE_MESSAGE(bv::parseModelXml(strXml.toUtf8(), &t, nullptr, &lstNotes, &strErr), s8(strErr));
+    CHECK(bv::fineOf(t).filter.bEnable);
+    CHECK(bv::fineOf(t).filter.nMode == 2);
+    CHECK(bv::fineOf(t).filter.nHalfWidth == 3);
+    CHECK(bv::fineOf(t).gray.bEnable);
+    CHECK(bv::fineOf(t).gray.dMinMean == 100.0);
+    CHECK(bv::fineOf(t).gray.rect.dXLength == 100.0);
+    // ---- 20261007 ZJH ② 缺 Para_00：BV 直接返回成功、Filter 三键不读（即使在）→ 缺省 关 / 0 / 1；EnableGray 在它之前已读 → 开；均值参数缺省 ----
+    lstNotes.clear();
+    REQUIRE_MESSAGE(bv::parseModelXml(fnRemove(strXml, QStringLiteral("Para_00")).toUtf8(), &t, nullptr, &lstNotes, &strErr), s8(strErr));
+    CHECK_FALSE(bv::fineOf(t).filter.bEnable);
+    CHECK(bv::fineOf(t).filter.nMode == 0);
+    CHECK(bv::fineOf(t).filter.nHalfWidth == 1);
+    CHECK(bv::fineOf(t).gray.bEnable);
+    CHECK(bv::fineOf(t).gray.dMinMean == 0.0);
+    CHECK(std::any_of(lstNotes.cbegin(), lstNotes.cend(), [](const QString& s) { return s.contains(QStringLiteral("Para_00")); }));
+    // ---- 20261007 ZJH ③ 缺 GrayTrainAffineRect：灰度框取缺省 (500,500) 300×200，其余照读 ----
+    REQUIRE_MESSAGE(bv::parseModelXml(fnRemove(strXml, QStringLiteral("GrayTrainAffineRect")).toUtf8(), &t, nullptr, nullptr, &strErr), s8(strErr));
+    CHECK(bv::fineOf(t).gray.rect.dCenterX == 500.0);
+    CHECK(bv::fineOf(t).gray.rect.dXLength == 300.0);
+    CHECK(bv::fineOf(t).gray.rect.dYLength == 200.0);
+    CHECK(bv::fineOf(t).gray.dMinMean == 100.0);
+    CHECK(bv::fineOf(t).filter.nHalfWidth == 3);
+    // ---- 20261007 ZJH ④ 缺 GrayRectPara：灰度检测关、预处理关，全缺省 ----
+    REQUIRE_MESSAGE(bv::parseModelXml(fnRemove(strXml, QStringLiteral("GrayRectPara")).toUtf8(), &t, nullptr, nullptr, &strErr), s8(strErr));
+    CHECK_FALSE(bv::fineOf(t).gray.bEnable);
+    CHECK_FALSE(bv::fineOf(t).filter.bEnable);
+    CHECK(bv::fineOf(t).filter.nHalfWidth == 1);
+    CHECK(bv::fineOf(t).gray.dMinMean == 0.0);
+}
+
+TEST_CASE("P2-4a 评审 M2 103 节点的找线灰度管控开 / 关：上边前方 [2, 7] 像素是产品亮区 200——管控 [0, 100] 时每个卡尺的边都不要、找线 1 失败 -31；"
+          "[190, 210] 时照常找到；关着找到") {
+    std::unique_ptr<ITool> pTool = reg().create(QStringLiteral("BvRoughLocate"));      // 20261007 ZJH 建节点
+    REQUIRE(pTool);
+    const QString strDir = tempDir("tjudge");                                           // 20261007 ZJH 临时目录
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref = render(rectScene(), 40.0, 0.0, 0.0, 0.0);             // 20261007 ZJH 训练图
+    const QString strRef = writePng(ref, strDir, "ref.png");
+    Rig rig(render(rectScene(), 40.0, 3.5, 12.3, -7.6), "角");
+    QString strErr;
+    bv::BvFineConfig f = bv::defaultFine(103);
+    f.vecLines[0] = lineOf(kRectLines[0]);                                              // 20261007 ZJH 线 0 = 上边
+    f.vecLines[1] = lineOf(kRectLines[1]);                                              // 20261007 ZJH 线 1 = 左边
+    // 20261007 ZJH 关着：找到
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 103, f), &strErr), s8(strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    // 20261007 ZJH 线 0 开管控 [0, 100]：边前方是 200 → 全不要 → −31
+    f.vecLines[0].judge = bv::BvJudgeGray{true, 0, 100, 2, 5};
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 103, f), &strErr), s8(strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("err") == -31);
+    // 20261007 ZJH [190, 210]：合格 → 找到，角点照旧
+    f.vecLines[0].judge = bv::BvJudgeGray{true, 190, 210, 2, 5};
+    REQUIRE_MESSAGE(pTool->applyParams(fineParams(strRef, 103, f), &strErr), s8(strErr));
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    CHECK(rig.b("found"));
+    CHECK(distOf(rig.pt("x", "y"), moved(3.5, 12.3, -7.6, QPointF(200, 150))) <= kPosTol);
 }
