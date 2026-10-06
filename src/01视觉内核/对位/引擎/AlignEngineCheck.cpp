@@ -23,6 +23,7 @@
 #include "AlignPixelToPlatform.h"   // imageToPlatformSlot、objectPlatformPosForAlign、applyTargetAxisCorrection：检查用平台坐标
 #include "AlignSizeCheck.h"         // sizeCheckEdges、sizeCheckPass、sizeCheckAngles、sizeCheckTwoPosAngle：复核的纯数学
 #include "AlignSolve.h"             // restructPoints：检查用平台坐标的辅助点重构
+#include "AlignVirtual.h"           // 20261006 ZJH P2-3 positionVirtualRealPair：检查用平台坐标的位置虚拟补角点
 #include <QCoreApplication>         // QCoreApplication::translate：报错在产生处翻译
 #include <QElapsedTimer>            // 手动选点的超时计时
 #include <QJsonObject>              // 20261006 ZJH P2-2b 评审 m10：平台表原值（拾取 / 点胶开关）
@@ -124,22 +125,37 @@ bool AlignEngine::targetPlatformAll(const AlignInput& in, std::vector<CoordPos>*
     }
     // 20261006 ZJH 需要重构时（IsTargetReConstruct）对目标那一侧的点重构（ExecuteTargetPlatformPosRestruct）；有点换算不出就不重构（复核会跳过）
     const std::vector<int> vecTarPos = targetPositions();   // 20261006 ZJH 目标侧位置
+    // 20261006 ZJH P2-3 目标位置虚拟（分离 8 位，BAT:18453-18660）：重构之后按产品尺寸补角点；没拍的两个虚拟位置换算不出不算缺（随后被补出）
+    const int nVm = sideVirtualMode(MarkSide::Target);       // 20261006 ZJH 目标侧位置虚拟模式（−1 = 不虚拟）
+    std::array<int, 2> arrPair{-1, -1};                      // 20261006 ZJH 实拍两位置
+    const bool bPair = (nVm >= 0) && positionVirtualRealPair(true, nVm, &arrPair);   // 20261006 ZJH 补角点生效
+    std::vector<int> vecPlaceholder;                         // 20261006 ZJH 换算不出、只能等补角点的虚拟位置
     std::vector<CoordPos> vecSide;                           // 20261006 ZJH 目标侧的点（下标 0 起）
     for (int p : vecTarPos) {
-        // 20261006 ZJH 有一个换算不出：整侧不重构
+        // 20261006 ZJH 有一个换算不出：整侧不重构（20261006 ZJH P2-3 没拍的虚拟位置除外：占位 0，记下等补角点）
         if (!(*pvecOk)[static_cast<std::size_t>(p)]) {
-            return true;
+            if (bPair && p != arrPair[0] && p != arrPair[1]) {
+                vecPlaceholder.push_back(p);   // 20261006 ZJH 占位
+            } else {
+                return true;
+            }
         }
         vecSide.push_back((*pvecOut)[static_cast<std::size_t>(p)]);
     }
-    // 20261006 ZJH 重构（不需要时原样返回 Ok）；失败（点数不足等）按换算不出处理
-    if (restructPoints(&vecSide, m_ws.layout(), m_prodCmd.solve, -1) != AlignStatus::Ok) {
+    // 20261006 ZJH 重构（不需要时原样返回 Ok；P2-3 位置虚拟时 4v4 改投影版）；失败（点数不足等）按换算不出处理
+    if (restructPoints(&vecSide, m_ws.layout(), m_prodCmd.solve, nVm) != AlignStatus::Ok) {
         for (int p : vecTarPos) {
             (*pvecOk)[static_cast<std::size_t>(p)] = false;
         }
         return true;
     }
-    // 20261006 ZJH 写回重构后的点
+    // 20261006 ZJH P2-3 补角点（尺寸 ≤ 0 时 BV 原样返回不补，BAT:18472-18476）：补成功则占位位置有了值
+    if (bPair && completeSideCorners(MarkSide::Target, nVm, &vecSide)) {
+        for (int p : vecPlaceholder) {
+            (*pvecOk)[static_cast<std::size_t>(p)] = true;   // 20261006 ZJH 补出来了
+        }
+    }
+    // 20261006 ZJH 写回重构（与补角点）后的点
     for (std::size_t k = 0; k < vecTarPos.size() && k < vecSide.size(); ++k) {
         (*pvecOut)[static_cast<std::size_t>(vecTarPos[k])] = vecSide[k];
     }
@@ -200,16 +216,29 @@ bool AlignEngine::platformForCheck(MarkSide eSide, const AlignInput& in, std::ve
     if (objectPlatformPosForAlign(vecCalib, vecParam, m_ws.platform, sl, m_nExProductIndex, vecImg, vecAxis, &vecPlat, &vecOk, &vecStatus) != AlignStatus::Ok) {
         return false;
     }
+    // 20261006 ZJH P2-3 对象位置虚拟（分离 8 位，BAT:21760-21990）：重构之后按产品尺寸补角点；没拍的两个虚拟位置换算不出不算缺
+    const int nVm = sideVirtualMode(MarkSide::Object);   // 20261006 ZJH 对象侧位置虚拟模式（−1 = 不虚拟）
+    std::array<int, 2> arrPair{-1, -1};                  // 20261006 ZJH 实拍两位置
+    const bool bPair = (nVm >= 0) && positionVirtualRealPair(false, nVm, &arrPair);   // 20261006 ZJH 补角点生效
+    bool bPlaceholder = false;                           // 20261006 ZJH 有没拍的虚拟位置换算不出（要靠补角点）
     std::vector<CoordPos> vecSide;   // 20261006 ZJH 对象侧的点（下标 0 起）
     for (int p : objectPositions()) {
-        // 20261006 ZJH 有一个换算不出：不复核（BV 沿用旧值，差异登记）
+        // 20261006 ZJH 有一个换算不出：不复核（BV 沿用旧值，差异登记）；20261006 ZJH P2-3 没拍的虚拟位置除外（沿用旧值副本占位、等补角点）
         if (static_cast<std::size_t>(p) >= vecStatus.size() || vecStatus[static_cast<std::size_t>(p)] != AlignStatus::Ok) {
-            return false;
+            if (bPair && p != arrPair[0] && p != arrPair[1]) {
+                bPlaceholder = true;   // 20261006 ZJH 占位
+            } else {
+                return false;
+            }
         }
         vecSide.push_back(vecPlat[static_cast<std::size_t>(p)]);
     }
-    // 20261006 ZJH 需要时重构（IsObjectReConstruct，BAT:21752-21755）
-    if (restructPoints(&vecSide, m_ws.layout(), m_prodCmd.solve, -1) != AlignStatus::Ok) {
+    // 20261006 ZJH 需要时重构（IsObjectReConstruct，BAT:21752-21755；P2-3 位置虚拟时 4v4 改投影版）
+    if (restructPoints(&vecSide, m_ws.layout(), m_prodCmd.solve, nVm) != AlignStatus::Ok) {
+        return false;
+    }
+    // 20261006 ZJH P2-3 补角点；补不出（尺寸 ≤ 0，BV 原样返回）而又有占位位置：点没到齐，不复核
+    if (bPair && !completeSideCorners(MarkSide::Object, nVm, &vecSide) && bPlaceholder) {
         return false;
     }
     for (const CoordPos& c : vecSide) {

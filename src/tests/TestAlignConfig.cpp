@@ -159,6 +159,43 @@ TEST_CASE("P2-2b S-CMD-16 S-HSK-12 QU-10 X-47: 跨 PC 目标、手动选点三�
               .contains(QStringLiteral("options.manualPickTimeoutMs")));
 }
 
+TEST_CASE("P2-3 07 §5 S-PIX-09: 位置虚拟总开关 positionVirtualMode（缺省关）与位置的虚拟对象节点 virtualObject 往返字节恒等；没配虚拟对象节点的位置不写这个键；"
+          "配了虚拟对象节点却没有工位点名拒绝；引用检查覆盖虚拟对象节点") {
+    // 20261006 ZJH 缺省：关、没有虚拟对象节点
+    const AlignConfig cfg0 = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "positions": [ { "index": 0, "station": "S0" } ] } ] })"));
+    REQUIRE(cfg0.vecWorkstations.size() == 1);
+    CHECK_FALSE(cfg0.vecWorkstations.at(0).options.bPositionVirtualMode);
+    REQUIRE(cfg0.vecWorkstations.at(0).vecPositions.size() == 1);
+    CHECK(cfg0.vecWorkstations.at(0).vecPositions.at(0).virtualObject.strNode.isEmpty());
+    const QJsonObject j0 = cfg0.toJson();
+    const QJsonObject oPos0 = j0.value(QStringLiteral("workstations")).toArray().at(0).toObject().value(QStringLiteral("positions")).toArray().at(0).toObject();
+    CHECK_FALSE(oPos0.contains(QStringLiteral("virtualObject")));   // 20261006 ZJH 没配不写
+    // 20261006 ZJH 写了的照用、有类型字段（不落 extra），往返字节恒等
+    const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "options": { "positionVirtualMode": true },
+        "positions": [ { "index": 0, "station": "S0", "object": { "node": "对象Mark" }, "virtualObject": { "node": "虚拟对象Mark" } } ] } ] })"));
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    CHECK(cfg.vecWorkstations.at(0).options.bPositionVirtualMode);
+    CHECK(cfg.vecWorkstations.at(0).options.extra.isEmpty());
+    REQUIRE(cfg.vecWorkstations.at(0).vecPositions.size() == 1);
+    CHECK(cfg.vecWorkstations.at(0).vecPositions.at(0).virtualObject.strNode == QStringLiteral("虚拟对象Mark"));
+    CHECK(cfg.vecWorkstations.at(0).vecPositions.at(0).extra.isEmpty());
+    const QJsonObject j = cfg.toJson();
+    CHECK(bytesOf(parseOk(j).toJson()) == bytesOf(j));
+    // 20261006 ZJH 只配了虚拟对象节点、没有工位：拒绝
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "positions": [ { "index": 0, "virtualObject": { "node": "V" } } ] } ] })"))
+              .contains(QStringLiteral("station")));
+    // 20261006 ZJH 引用检查：虚拟对象节点不在工位里
+    QHash<QString, QSet<QString>> mapNodes;   // 20261006 ZJH 工位 → 节点（缺虚拟对象节点）
+    mapNodes.insert(QStringLiteral("S0"), {QStringLiteral("对象Mark")});
+    AlignConfig cfgRef = cfg;    // 20261006 ZJH 补上通道
+    cfgRef.vecWorkstations[0].comm.strChannel = QStringLiteral("plc");
+    QString strErr;   // 20261006 ZJH 原因
+    CHECK_FALSE(cfgRef.checkReferences(mapNodes, QSet<QString>{QStringLiteral("plc")}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("虚拟对象Mark")));
+    mapNodes[QStringLiteral("S0")].insert(QStringLiteral("虚拟对象Mark"));
+    CHECK(cfgRef.checkReferences(mapNodes, QSet<QString>{QStringLiteral("plc")}, &strErr));
+}
+
 TEST_CASE("S-CFG-12 07-R-20: 平台选项结构缺省（防撞 ±5、补偿上限 1/1/0.5、读轴位、保存对位位置、目标基准、重拍 1 次、RePick 10、标定验证 2.0、扩展三项 1）与 RePlcSymbol 2 / FTOC 0") {
     const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
     REQUIRE(cfg.vecWorkstations.size() == 1);

@@ -111,6 +111,7 @@ AlignStatus platformToImage(const CalibInfo& calib, const PlatformParam& plat, C
 enum class AlignCase : int {
     NotSeparate = 1,  // 20261005 ZJH Case1：目标 / 对象相机不分离
     Separate = 2,     // 20261005 ZJH Case2：分离
+    SeparateVirtual = 3,  // 20261006 ZJH P2-3 Case3：分离 + 位置虚拟（对象或目标任一侧按产品尺寸补角点，BAT:35036-36553）
 };
 
 // 20261005 ZJH 目标轴修正的规则输入
@@ -124,10 +125,14 @@ struct TargetAxisRule {
     bool bEnableTargetFixOffset = false;  // 20261005 ZJH Case2：目标固定补偿开启（求取归 P2，这里只扣标定轴差）
     Axis3 axisObjCalib0;                  // 20261005 ZJH 固定补偿开启时：对象槽 0 的标定轴位 Q_obj,0
     Axis3 axisTarCalibHalf;               // 20261005 ZJH 固定补偿开启时：目标槽 N/2 的标定轴位 Q_tar,N/2
+    // 20261006 ZJH P2-3 Case3：对象侧位置虚拟模式（−1 = 对象不虚拟）。虚拟时 A_obj 取模式对应的轴位（0→[0]、1→[2]、2→[0]、3→[1]），
+    // 否则取 [i mod (N/2)]（不看目标是否随平台，BAT:36021-36066）。目标侧虚拟时 A_tar 由调用方换成模式对应的目标轴位传进来
+    int nObjectVirtualMode = -1;
 };
 
 // 20261005 ZJH 目标 i 对应的对象轴位下标：
 //   Case1：随平台 → i；否则对象最后一个 [K−1]；Case2：随平台 → i mod (N/2)；否则 [K/2 − 1]。越界返回 −1
+//   20261006 ZJH P2-3 Case3：i mod (N/2)（对象虚拟时的模式下标由 targetAxisCorrection 按 rule 另取）
 int objectAxisIndexForTarget(AlignCase eCase, TargetMoveType eMove, int nTargetIndex, int nMarkNum, int nObjAxisCount);
 
 // 20261005 ZJH 计算目标 i 的轴修正量 Δ（之后 T' = T − Δ）：
@@ -135,6 +140,8 @@ int objectAxisIndexForTarget(AlignCase eCase, TargetMoveType eMove, int nTargetI
 //   XY：Case1 且单相机多 Mark 未焊接 → −s⊙(A_obj,last − A_tar,i)（反号），否则 0；Case2 → 0；
 //   其它平台：Case1 手动标定 → 0；Case2 手动标定或（固定虚拟坐标 ∧ 像素映射）→ 0；
 //   Case2 且目标固定补偿开启 → Δ −= s⊙(Q_obj,0 − Q_tar,N/2)。
+//   20261006 ZJH P2-3 Case3（BAT:36021-36114）：A_obj 见 rule.nObjectVirtualMode，A_tar 由调用方给（目标虚拟时是模式对应的那个目标轴位）；
+//   平台规则、手动标定 / 像素映射清零与目标固定补偿同 Case2。
 // 返回: Ok；InvalidArgument（输出空、对象轴位为空或下标越界——BV 会越界访问，【修】）
 AlignStatus targetAxisCorrection(const std::vector<Axis3>& vecObjAxis, const Axis3& axisTar, int nTargetIndex, int nMarkNum,
                                  const AxisSign& sign, const TargetAxisRule& rule, Vec2* pvDelta);

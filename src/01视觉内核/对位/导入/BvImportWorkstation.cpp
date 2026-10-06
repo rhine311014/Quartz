@@ -38,8 +38,8 @@ struct SwitchItem {
 // 20261006 ZJH P2-2a：多目标对位（EnableMutiTarget）与居中基准（EnableAlignBenchCenter）已接进引擎，移出本表、在 readOptions 里读成有类型字段
 // 20261006 ZJH P2-2b：跨 PC 目标（TargetInfoCommunicationModeInDifferentPC）与手动选点三项（ManualAfTarSearchFail / ManualAfObjSearchFail /
 // SetVisionManualSearchToPLC）已接进引擎，同样移出本表、读成有类型字段
+// 20261006 ZJH P2-3：目标与对象位置虚拟模式（EnableTargetAndObjectPositionVirtualMode）已接进引擎，移出本表、读成有类型字段
 const SwitchItem kUnsupportedOptions[] = {
-    {"EnableTargetAndObjectPositionVirtualMode", QT_TRANSLATE_NOOP("BvImport", "对象 / 目标虚拟点模式（虚拟模式，P2）")},
     {"EnablePlatformFit", QT_TRANSLATE_NOOP("BvImport", "贴合轴（P6）")},
     {"SendMulAlignResult", QT_TRANSLATE_NOOP("BvImport", "对位一次发送多个结果（P2）")},
     {"AlignAccordingToPickEnable", QT_TRANSLATE_NOOP("BvImport", "拾取按上料对位（P3）")},
@@ -399,6 +399,8 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     if (!in.readBool(QStringLiteral("ManualAfTarSearchFail"), BvKeyRule::Optional, &o.bManualAfTarSearchFail, pErr)) return false;   // 20261006 ZJH 目标失败手动选点
     if (!in.readBool(QStringLiteral("ManualAfObjSearchFail"), BvKeyRule::Optional, &o.bManualAfObjSearchFail, pErr)) return false;   // 20261006 ZJH 对象失败手动选点
     if (!in.readBool(QStringLiteral("SetVisionManualSearchToPLC"), BvKeyRule::Optional, &o.bSetVisionManualSearchToPlc, pErr)) return false;   // 20261006 ZJH 手动选点通知 PLC
+    // 20261006 ZJH P2-3 位置虚拟总开关（结构缺省 0，VBA:4146-4150「if (FindElem) 读」）
+    if (!in.readBool(QStringLiteral("EnableTargetAndObjectPositionVirtualMode"), BvKeyRule::Optional, &o.bPositionVirtualMode, pErr)) return false;
     // 20261005 ZJH 平台选项里的通信项（进 comm）
     if (!in.readBool(QStringLiteral("ReadWriteAxisPosWithCmd"), BvKeyRule::Optional, &pComm->bCombined, pErr)) return false;   // 20261005 ZJH 合帧
     if (!in.readBool(QStringLiteral("VisionOnLineStatus"), BvKeyRule::Optional, &pComm->bVisionOnlineStatus, pErr)) return false;   // 20261005 ZJH 视觉在线状态
@@ -590,6 +592,15 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
     {
         BvXmlIn inOpt = in.sub(QStringLiteral("PlatformOptionInfo"));                // 20261005 ZJH 子段（整节缺失也不报错，07 §5.6）
         if (!readOptions(ctx, inOpt, &ws.options, &cr.comm, &lstUnsupported, pErr)) return false;   // 20261005 ZJH 读
+        // 20261006 ZJH P2-3 位置虚拟总开关开着、形态却不是分离 8 位置：不分离时 BV 对位分派没有对应情形、每次对位都失败（02 §2.5.1）；
+        // 分离非 8 位时 BV 的位置下标写死 0..7（越界抛异常或结果无意义），Quartz 品种开了位置虚拟时对位回失败——照导、提示
+        if (ws.options.bPositionVirtualMode && !ws.bTargetObjectSeparate) {
+            ctx.pReport->add(BvImportItemKind::Warning, inOpt.where(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")),
+                             QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位不是目标对象分离：BV 对位分派没有对应情形、每次对位都失败（02 §2.5.1），照导"));
+        } else if (ws.options.bPositionVirtualMode && ws.nPositionNum != 8) {
+            ctx.pReport->add(BvImportItemKind::Warning, inOpt.where(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")),
+                             QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败，照导").arg(ws.nPositionNum));
+        }
     }
     // 20261005 ZJH 第二通信口：启用即不支持（平台表那一行已记），整段原样
     // 20261005 ZJH 通道草稿（协议号映射；不支持的记进 lstUnsupported）

@@ -441,6 +441,59 @@ QJsonObject regionOffsetJson(const AlignOffsetByArea& a) {
     return o;                                                     // 20261006 ZJH 返回
 }
 
+// 20261006 ZJH P2-3：虚拟对象偏移表的项数上限 = 位置数上限 ×（1 + 扩展数上限）（BV VirtualObjectMarkPatternNum = N·(1+MaxExt)）
+constexpr int kMaxVirtualObjectOffsets = kMaxPatNum * kMaxCheckGroups;
+
+// 20261006 ZJH P2-3：读虚拟对象偏移表 [[x,y,d] × n]（变长，0..64 项；缺键 = 空表，按全 0 用）
+bool readVirtualObjectOffsets(AlignJsonIn& in, QVector<OffsetEntry>* pOut, QString* pErr) {
+    QJsonArray arr;                                                                     // 20261006 ZJH 数组
+    bool bPresent = false;                                                              // 20261006 ZJH 写没写
+    if (!in.optArray("virtualObjectOffsets", &arr, &bPresent, pErr)) return false;      // 20261006 ZJH 类型不对
+    if (!bPresent) {                                                                    // 20261006 ZJH 缺键：空表
+        return true;                                                                    // 20261006 ZJH 不算错
+    }
+    const QString strPath = in.pathOf(QStringLiteral("virtualObjectOffsets"));          // 20261006 ZJH 报错路径
+    // 20261006 ZJH 项数超上限：配错了（位置数 16 × 4 组已是最大形状）
+    if (arr.size() > kMaxVirtualObjectOffsets) {
+        return fail(pErr, QCoreApplication::translate("AlignProduct", "%1 最多 %2 项，当前 %3 项").arg(strPath).arg(kMaxVirtualObjectOffsets).arg(arr.size()));
+    }
+    QVector<OffsetEntry> vec;                                                           // 20261006 ZJH 先读进临时表：中途失败时输出不动
+    for (int i = 0; i < arr.size(); ++i) {                                              // 20261006 ZJH 逐项，边界 = 数组长度
+        OffsetEntry e;                                                                  // 20261006 ZJH 一项
+        if (!alignOffsetFrom(arr.at(i), alignIndexPath(strPath, i), &e, pErr)) return false;   // 20261006 ZJH [x, y, d]
+        vec.push_back(e);                                                               // 20261006 ZJH 收下
+    }
+    *pOut = vec;   // 20261006 ZJH 输出
+    return true;   // 20261006 ZJH 成功
+}
+
+// 20261006 ZJH P2-3：读位置虚拟设置（缺键保留缺省：全关、模式 0）；模式只收 0..3（BV 界面只有四项，其它值各处 switch 落 default 回失败）
+bool readPositionVirtual(AlignJsonIn& parent, PositionVirtualInfo* pOut, QString* pErr) {
+    QJsonObject o;                                                                      // 20261006 ZJH 子对象
+    if (!parent.optObject("positionVirtual", &o, pErr)) return false;                   // 20261006 ZJH 不是对象
+    if (o.isEmpty()) {                                                                  // 20261006 ZJH 缺键：保留缺省
+        return true;                                                                    // 20261006 ZJH 不算错
+    }
+    AlignJsonIn in(o, parent.pathOf(QStringLiteral("positionVirtual")));                // 20261006 ZJH 子读取器
+    PositionVirtualInfo v = *pOut;                                                      // 20261006 ZJH 从缺省起
+    if (!in.optBool("objectEnable", &v.bObjectEnable, pErr)) return false;              // 20261006 ZJH 对象侧开关
+    if (!in.optBool("targetEnable", &v.bTargetEnable, pErr)) return false;              // 20261006 ZJH 目标侧开关
+    if (!in.optInt("objectMode", &v.nObjectMode, 0, 3, pErr)) return false;             // 20261006 ZJH 对象模式 0..3
+    if (!in.optInt("targetMode", &v.nTargetMode, 0, 3, pErr)) return false;             // 20261006 ZJH 目标模式 0..3
+    *pOut = v;                                                                          // 20261006 ZJH 输出
+    return true;                                                                        // 20261006 ZJH 成功
+}
+
+// 20261006 ZJH P2-3：写位置虚拟设置
+QJsonObject positionVirtualJson(const PositionVirtualInfo& v) {
+    QJsonObject o;                                                  // 20261006 ZJH 结果
+    o.insert(QStringLiteral("objectEnable"), v.bObjectEnable);      // 20261006 ZJH 对象侧开关
+    o.insert(QStringLiteral("targetEnable"), v.bTargetEnable);      // 20261006 ZJH 目标侧开关
+    o.insert(QStringLiteral("objectMode"), v.nObjectMode);          // 20261006 ZJH 对象模式
+    o.insert(QStringLiteral("targetMode"), v.nTargetMode);          // 20261006 ZJH 目标模式
+    return o;                                                       // 20261006 ZJH 返回
+}
+
 // 20261005 ZJH 读一个品种
 bool readProduct(const QJsonObject& o, const QString& strPath, AlignProduct* pOut, QString* pErr) {
     AlignJsonIn in(o, strPath);   // 20261005 ZJH 读取器
@@ -510,7 +563,10 @@ bool readProduct(const QJsonObject& o, const QString& strPath, AlignProduct* pOu
     if (!readProductSize(in, &p.size, pErr)) return false;                                             // 20261006 ZJH 产品尺寸（对角补偿）
     if (!readEightShape(in, &p.eightShape, pErr)) return false;                                        // 20261006 ZJH 八字
     if (!readRegionOffset(in, &p.regionOffset, pErr)) return false;                                    // 20261006 ZJH 分区域补偿
-    QJsonArray arrChecks;                                                                             // 20261005 ZJH 检查组
+    if (!in.optBool("virtualObjectEnable", &p.bVirtualObjectEnable, pErr)) return false;               // 20261006 ZJH P2-3 虚拟对象使能
+    if (!readVirtualObjectOffsets(in, &p.vecVirtualObjectOffset, pErr)) return false;                  // 20261006 ZJH P2-3 虚拟对象偏移表
+    if (!readPositionVirtual(in, &p.positionVirtual, pErr)) return false;                              // 20261006 ZJH P2-3 位置虚拟
+    QJsonArray arrChecks;                                                                           // 20261005 ZJH 检查组
     bool bChecks = false;                                                                              // 20261005 ZJH 写没写
     if (!in.optArray("checks", &arrChecks, &bChecks, pErr)) return false;                              // 20261005 ZJH 取数组
     if (bChecks) {                                                                                     // 20261005 ZJH 写了才替换缺省
@@ -601,6 +657,13 @@ QJsonObject productJson(const AlignProduct& p) {
     o.insert(QStringLiteral("productSize"), productSizeJson(p.size));                         // 20261006 ZJH 产品尺寸
     o.insert(QStringLiteral("eightShape"), eightShapeJson(p.eightShape));                     // 20261006 ZJH 八字
     o.insert(QStringLiteral("regionOffset"), regionOffsetJson(p.regionOffset));               // 20261006 ZJH 分区域补偿
+    o.insert(QStringLiteral("virtualObjectEnable"), p.bVirtualObjectEnable);                  // 20261006 ZJH P2-3 虚拟对象使能
+    QJsonArray arrVirtual;                                                                    // 20261006 ZJH P2-3 虚拟对象偏移表
+    for (const OffsetEntry& e : p.vecVirtualObjectOffset) {                                   // 20261006 ZJH 逐项
+        arrVirtual.append(alignOffsetJson(e));                                                // 20261006 ZJH [x, y, d]
+    }
+    o.insert(QStringLiteral("virtualObjectOffsets"), arrVirtual);                             // 20261006 ZJH 写入（空表写 []）
+    o.insert(QStringLiteral("positionVirtual"), positionVirtualJson(p.positionVirtual));      // 20261006 ZJH P2-3 位置虚拟
     QJsonArray arrChecks;                                                                    // 20261005 ZJH 检查组
     for (const AlignCheckInfo& c : p.vecChecks) {                                             // 20261005 ZJH 逐组
         arrChecks.append(checkJson(c));                                                       // 20261005 ZJH 追加

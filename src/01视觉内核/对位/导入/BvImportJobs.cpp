@@ -4,6 +4,7 @@
 // P2+ 的段只查「必需段在不在」（缺了 BV 整份失败），内部键原样保留不逐个查（P2 期接手时补全）。
 #include "BvImportInternal.h"
 #include "AlignOffset.h"        // 20261006 ZJH P2-2a validateOffsetCoordConfig：对角补偿只在 2v2 有定义
+#include "AlignVirtual.h"       // 20261006 ZJH P2-3 virtualObjectAxisDeg：虚拟对象支持的位置数组合
 #include "BvParamDecode.h"      // 20261006 ZJH P2-2a kBvMultiTargetMax：多目标槽数 8
 #include <QCoreApplication>     // QCoreApplication::translate：报错与报告在产生处翻译
 #include <QDir>                 // 模板目录枚举
@@ -142,8 +143,8 @@ struct ProductSwitch {
 
 // 20261005 ZJH 品种参数里 P1 不支持、又会改变对位计算的开关（10 章 §1.1 P2/P5/P6）。
 // 20261006 ZJH P2-2a：目标固定补偿（FAFO / 应用）、分区域补偿、八字对位已接进引擎，移出本表（对角补偿另按 2v2 判，见 readProduct）
+// 20261006 ZJH P2-3：虚拟对象 Mark（VObjectEnable）已接进引擎，移出本表、在 readProduct 里读成有类型字段
 const ProductSwitch kUnsupportedProductSwitches[] = {
-    {"VObjectEnable", "VObjectEnable", QT_TRANSLATE_NOOP("BvImport", "虚拟对象 Mark（对象平台坐标改用虚拟 Mark，P2）")},
     {"TargetMultiMarkMode/nMultiMarkMode", "TargetMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "目标多标记点模式（P2）")},
     {"ObjectMultiMarkMode/nMultiMarkMode", "ObjectMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "对象多标记点模式（P2）")},
     {"CalibTargetMarkEnable", "CalibTargetMarkEnable", QT_TRANSLATE_NOOP("BvImport", "关联标定（P6）")},
@@ -154,9 +155,8 @@ const ProductSwitch kUnsupportedProductSwitches[] = {
 // 记「已原样保留、P1 不执行」，不拒绝导入、不给品种打不支持标识。
 //   · 在线补偿：BV 读 PLC 改基础补偿前要求「平台选项 EnableOnlineOffset 且 品种 OnlineOffsetInfo/EnableOnlineOffset」
 //     同时为真（vsBaseOnlineOffset.cpp:147），否则直接返回、不改任何东西；
-//   · 位置虚拟模式：对位工具与拍照位置选择处处先判平台级 EnableTargetAndObjectPositionVirtualMode（vsBaseAlignTool.cpp:18453、
-//     20269、21759；vsXYDVisionAlign.cpp:6105、14188 等），品种标志单独开着不起作用。平台级开着时本工位已整体判不支持；
-//     这里不再细分 Mark 数条件（分离 8 个 / 不分离 4 个）——拍照位置选择那几处只看平台级与品种标志，保守按生效计
+//   · 20261006 ZJH P2-3：位置虚拟模式（ProductPositionVirtualInfo）已接进引擎，移出本表、在 readProduct 里读成有类型字段
+//     （平台级总开关关着时品种标志不起作用，照导并说明，见 readProduct）
 struct GatedProductSwitch {
     const char* szPath;   // 20261005 ZJH AlignParam 下的品种级键路径
     const char* szCode;   // 20261005 ZJH 报告标识
@@ -165,10 +165,6 @@ struct GatedProductSwitch {
 };
 const GatedProductSwitch kGatedProductSwitches[] = {
     {"OnlineOffsetInfo/EnableOnlineOffset", "OnlineOffsetInfo", "EnableOnlineOffset", QT_TRANSLATE_NOOP("BvImport", "AOI 实时在线补偿（会改基础补偿，P5）")},
-    {"ProductPositionVirtualInfo/EnableObjectPositionVirtualMode", "ProductPositionVirtualInfo", "EnableTargetAndObjectPositionVirtualMode",
-     QT_TRANSLATE_NOOP("BvImport", "对象位置虚拟模式（P2）")},
-    {"ProductPositionVirtualInfo/EnableTargetPositionVirtualMode", "ProductPositionVirtualInfo", "EnableTargetAndObjectPositionVirtualMode",
-     QT_TRANSLATE_NOOP("BvImport", "目标位置虚拟模式（P2）")},
 };
 
 // 20261005 ZJH 平台选项里原样保留的一个开关值（options.extra 里是 BV 原文）：与 BvXmlIn::peekInt 同口径——去首尾空白按十进制整数读，
@@ -187,8 +183,9 @@ const ProductSwitch kMarkedProductSwitches[] = {
 
 // 20261005 ZJH AlignParam 下 P2+ 才用、BV 又是必需的段（缺了 BV 整份失败）：只查在不在，内容原样保留。
 // 20261006 ZJH P2-2a：PositionModeInfo、ProductSizeInfo、八字三键、AlignOffsetByArea 改为逐键读（readProduct），移出本表
+// 20261006 ZJH P2-3：ProductPositionVirtualInfo、VObjectEnable 改为逐键读（readProduct），移出本表
 const char* const kRequiredP2Sections[] = {
-    "ProductPositionVirtualInfo", "WeldInfo", "BendInfo", "VObjectEnable", "CalibTargetMarkEnable", "CalibTargetMarkPatternMode",
+    "WeldInfo", "BendInfo", "CalibTargetMarkEnable", "CalibTargetMarkPatternMode",
     "CalibTargetDMCodeOutLineEnable", "CalibTargetDMCodeOutLinePercent", "InspectCandidateEnable", "InspectCandidateSyncEnable",
     "InspectCandidateOffset0", "InspectCandidateOffset1", "InspectCandidateOffset2", "InspectCandidateOffset3", "InspectCandidateOffset4",
 };
@@ -402,6 +399,63 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
         if (a.bEnable && validateRegionOffsetConfig(a) != AlignStatus::Ok) {
             return fail(pErr, QCoreApplication::translate("BvImport", "%1：分区域补偿已启用，但行 %2 × 列 %3 不在 1..25 内（行、列都至少 1，S-OFS-09），不导入")
                                   .arg(inArea.whereSelf()).arg(a.nRows).arg(a.nCols));
+        }
+    }
+    // 20261006 ZJH ---- P2-3 虚拟（VObjectEnable 与 ProductPositionVirtualInfo 四键 BV 必需，缺了 goto LoadFailed，VBA:22139-22178、23694-23700）----
+    if (!in.readBool(QStringLiteral("VObjectEnable"), BvKeyRule::Required, &p.bVirtualObjectEnable, pErr)) return false;   // 20261006 ZJH 虚拟对象使能
+    {
+        // 20261006 ZJH 偏移表项数 = N·(1+扩展数)（开多标定扩展时；否则 N，VBA:23701-23709 SetVirtualObjectMarkPatternNum）；VObjectPatNum 键 BV 加载时
+        // 不读（按平台重算），原样留在 extra。缺的 Offset<k> 按 0（BV resize 补零）
+        const int nPat = ws.nPositionNum * (1 + ws.nCalibExtensionNum);                // 20261006 ZJH 项数
+        p.vecVirtualObjectOffset = QVector<OffsetEntry>(nPat);                          // 20261006 ZJH 全 0 起
+        bool bFound = false;                                                            // 20261006 ZJH 有没有偏移段
+        BvXmlIn inOff = in.sub(QStringLiteral("VObjectOffset"), &bFound);               // 20261006 ZJH 整段可选（BV 找不到不报错）
+        if (bFound) {
+            QJsonObject oOffRest;                                                       // 20261006 ZJH 各项里多出来的键
+            for (int k = 0; k < nPat; ++k) {                                            // 20261006 ZJH 逐项，边界 = 项数
+                bool bOne = false;                                                      // 20261006 ZJH 这一项写没写
+                BvXmlIn inOne = inOff.sub(QStringLiteral("Offset%1").arg(k), &bOne);    // 20261006 ZJH Offset<k>
+                if (!bOne) {                                                            // 20261006 ZJH 没写：保持 0
+                    continue;                                                           // 20261006 ZJH 下一项
+                }
+                OffsetEntry& e = p.vecVirtualObjectOffset[k];                           // 20261006 ZJH 这一项
+                if (!inOne.readDouble(QStringLiteral("X"), BvKeyRule::Required, &e.dX, pErr)) return false;   // 20261006 ZJH Mark 坐标系 x（mm；项在则必需）
+                if (!inOne.readDouble(QStringLiteral("Y"), BvKeyRule::Required, &e.dY, pErr)) return false;   // 20261006 ZJH Mark 坐标系 y
+                if (!inOne.readDouble(QStringLiteral("D"), BvKeyRule::Required, &e.dD, pErr)) return false;   // 20261006 ZJH 角度（BV 恒 0，只为往返）
+                BvXmlIn::keepRest(&oOffRest, QStringLiteral("Offset%1").arg(k), inOne);   // 20261006 ZJH 多出来的键原样
+            }
+            const QJsonObject oOffOther = inOff.rest();                                 // 20261006 ZJH 项数之外的 Offset<k> 等（BV 不读）
+            for (auto it = oOffOther.begin(); it != oOffOther.end(); ++it) {
+                oOffRest.insert(it.key(), it.value());                                  // 20261006 ZJH 合进去
+            }
+            if (!oOffRest.isEmpty()) {                                                  // 20261006 ZJH 有剩才写
+                oBv.insert(QStringLiteral("VObjectOffset"), oOffRest);                  // 20261006 ZJH 原样
+            }
+        }
+        // 20261006 ZJH 开着虚拟对象、位置数组合 BV 求不出 Mark 坐标系（分离只认 4 位、不分离只认 2..6 位）：每次对位都在虚拟点转换处失败——照导、提示
+        double dDummy = 0.0;                                                            // 20261006 ZJH 只为探形态
+        if (p.bVirtualObjectEnable && virtualObjectAxisDeg(std::vector<Vec2>(static_cast<std::size_t>(ws.nPositionNum)), ws.layout(), true, &dDummy)
+                                          == AlignStatus::NotSupported) {
+            ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("VObjectEnable")),
+                             QCoreApplication::translate("BvImport", "虚拟对象 Mark 已启用，但位置数 %1（%2）的组合 BV 求不出 Mark 坐标系、每次对位都失败（只认分离 4 位 / 不分离 2–6 位）；照导")
+                                 .arg(ws.nPositionNum)
+                                 .arg(ws.bTargetObjectSeparate ? QCoreApplication::translate("BvImport", "分离") : QCoreApplication::translate("BvImport", "不分离")));
+        }
+    }
+    {
+        BvXmlIn inPv(nullptr, strRel, QString(), ctx.pReport);                                       // 20261006 ZJH 位置虚拟段
+        if (!in.subRequired(QStringLiteral("ProductPositionVirtualInfo"), &inPv, pErr)) return false;  // 20261006 ZJH 段必需
+        PositionVirtualInfo& v = p.positionVirtual;                                                   // 20261006 ZJH 简写
+        if (!inPv.readBool(QStringLiteral("EnableObjectPositionVirtualMode"), BvKeyRule::Required, &v.bObjectEnable, pErr)) return false;   // 20261006 ZJH 对象侧
+        if (!inPv.readBool(QStringLiteral("EnableTargetPositionVirtualMode"), BvKeyRule::Required, &v.bTargetEnable, pErr)) return false;   // 20261006 ZJH 目标侧
+        // 20261006 ZJH 模式只收 0..3（界面只有四项；BV 对其它值各处 switch 落 default 回失败），越界按 A 阶段裁定拒绝
+        if (!inPv.readInt(QStringLiteral("ObjectPositionVirtualMode"), BvKeyRule::Required, 0, 3, &v.nObjectMode, pErr)) return false;
+        if (!inPv.readInt(QStringLiteral("TargetPositionVirtualMode"), BvKeyRule::Required, 0, 3, &v.nTargetMode, pErr)) return false;
+        BvXmlIn::keepRest(&oBv, QStringLiteral("ProductPositionVirtualInfo"), inPv);                  // 20261006 ZJH 多出来的键原样
+        // 20261006 ZJH 品种开了位置虚拟、平台级总开关关着：BV 对位与拍照位置选择处处先判总开关，品种标志不起作用——照导、说明
+        if ((v.bObjectEnable || v.bTargetEnable) && !ws.options.bPositionVirtualMode) {
+            flagMarked(ctx, inPv.whereSelf(), QStringLiteral("ProductPositionVirtualInfo"),
+                       QCoreApplication::translate("BvImport", "位置虚拟的品种标志开着，但平台选项 EnableTargetAndObjectPositionVirtualMode 关着：BV 不执行，原样保留"));
         }
     }
     // 20261005 ZJH ---- E / F：P2+ 的必需段只查在不在（内容原样）----

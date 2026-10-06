@@ -392,6 +392,78 @@ TEST_CASE("P2-2a S-CFG-14 S-SNP-13: 品种的自选点 / 对角模式 / 产品�
     CHECK(strErr.contains(QStringLiteral("regionOffset")));
 }
 
+TEST_CASE("P2-3 S-CFG-14 07 §6: 品种的虚拟对象使能 / 偏移表（变长、全精度）/ 位置虚拟四项 load(save()) 恒等、不再进未知键；"
+          "缺省全关、偏移表空；位置虚拟模式越出 0..3、偏移表超过 64 项读不进（点名）") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const AlignStoreShape shape{2, 1};                         // 20261006 ZJH 2 个位置、1 个扩展（偏移表 4 项）
+    const QString strRoot = AlignDataStore::dirFor(tmp.path(), QStringLiteral("WS0"));
+    {
+        AlignDataStore store(strRoot, shape);
+        QString strErr;
+        REQUIRE(store.load(&strErr));
+        REQUIRE(store.ensureProductCount(2, &strErr));
+        const AlignProduct* p0 = store.products()->product(0);   // 20261006 ZJH 新建品种：缺省
+        REQUIRE(p0 != nullptr);
+        CHECK_FALSE(p0->bVirtualObjectEnable);
+        CHECK(p0->vecVirtualObjectOffset.isEmpty());
+        CHECK_FALSE(p0->positionVirtual.bObjectEnable);
+        CHECK(p0->positionVirtual.nTargetMode == 0);
+        REQUIRE(store.editProducts([](AlignProductTable* pTable, QString*) {
+            AlignProduct& p = pTable->vecProducts[1];          // 20261006 ZJH 品种 1 的虚拟字段全不是缺省
+            p.bVirtualObjectEnable = true;
+            p.vecVirtualObjectOffset = {OffsetEntry{8.473808, -8.310079, 0.0}, OffsetEntry{-8.201499, -8.317946, 0.0},
+                                        OffsetEntry{0.1 + 0.2, 0.0, 0.25}};
+            p.positionVirtual.bObjectEnable = true;
+            p.positionVirtual.bTargetEnable = true;
+            p.positionVirtual.nObjectMode = 2;
+            p.positionVirtual.nTargetMode = 3;
+            return true;
+        }, &strErr));
+    }
+    AlignDataStore store2(strRoot, shape);                     // 20261006 ZJH 「重启」
+    QString strErr;
+    REQUIRE_MESSAGE(store2.load(&strErr), strErr.toStdString());
+    const AlignProduct* p = store2.products()->product(1);
+    REQUIRE(p != nullptr);
+    CHECK(p->bVirtualObjectEnable);
+    REQUIRE(p->vecVirtualObjectOffset.size() == 3);
+    CHECK(p->vecVirtualObjectOffset[0].dX == 8.473808);
+    CHECK(p->vecVirtualObjectOffset[1].dY == -8.317946);
+    CHECK(p->vecVirtualObjectOffset[2].dX == 0.1 + 0.2);       // 20261006 ZJH 全精度
+    CHECK(p->vecVirtualObjectOffset[2].dD == 0.25);
+    CHECK(p->positionVirtual.bObjectEnable);
+    CHECK(p->positionVirtual.bTargetEnable);
+    CHECK(p->positionVirtual.nObjectMode == 2);
+    CHECK(p->positionVirtual.nTargetMode == 3);
+    CHECK_FALSE(p->extra.contains(QStringLiteral("virtualObjectEnable")));   // 20261006 ZJH 有类型成员，不进未知键
+    CHECK(QJsonDocument(store2.products()->toJson()).toJson(QJsonDocument::Indented) == fileBytes(strRoot + QStringLiteral("/products.json")));
+    // 20261006 ZJH 位置虚拟模式 4：读不进、点名
+    QByteArray ba = fileBytes(strRoot + QStringLiteral("/products.json"));
+    REQUIRE(ba.contains("\"targetMode\": 3"));
+    QByteArray baBad = ba;
+    baBad.replace("\"targetMode\": 3", "\"targetMode\": 4");
+    writeBytes(strRoot + QStringLiteral("/products.json"), baBad);
+    AlignDataStore store3(strRoot, shape);
+    strErr.clear();
+    CHECK_FALSE(store3.load(&strErr));
+    CHECK(strErr.contains(QStringLiteral("targetMode")));
+    // 20261006 ZJH 偏移表 65 项：读不进、点名
+    QJsonObject oTable = QJsonDocument::fromJson(ba).object();
+    QJsonArray arrProducts = oTable.value(QStringLiteral("products")).toArray();
+    QJsonObject oP1 = arrProducts.at(1).toObject();
+    QJsonArray arrMany;
+    for (int i = 0; i < 65; ++i) arrMany.append(QJsonArray{0.0, 0.0, 0.0});
+    oP1.insert(QStringLiteral("virtualObjectOffsets"), arrMany);
+    arrProducts.replace(1, oP1);
+    oTable.insert(QStringLiteral("products"), arrProducts);
+    writeBytes(strRoot + QStringLiteral("/products.json"), QJsonDocument(oTable).toJson(QJsonDocument::Indented));
+    AlignDataStore store4(strRoot, shape);
+    strErr.clear();
+    CHECK_FALSE(store4.load(&strErr));
+    CHECK(strErr.contains(QStringLiteral("virtualObjectOffsets")));
+}
+
 TEST_CASE("D-112 勘误：旧品种表里的 K-12 自选点开关 fix5v5OffsetCustom（已删）照常读进、读到即丢，不进未知键、写回不再出现；值类型不对仍点名拒读") {
     AlignProductTable table;   // 20261006 ZJH 一个缺省品种
     table.ensureCount(1, 5);

@@ -46,6 +46,9 @@ add_library(quartz_align_math STATIC
     # 20261006 ZJH P2-2b：尺寸复核（CheckMode）的边长 / 夹角与超差判定（S-IN-04、K-24、X-47）
     数学/AlignSizeCheck.h
     数学/AlignSizeCheck.cpp
+    # 20261006 ZJH P2-3：虚拟对象 Mark（求偏移 / 回放）与位置虚拟（实拍子集、补角点、标定虚拟拷贝）的几何（S-PIX-09）
+    数学/AlignVirtual.h
+    数学/AlignVirtual.cpp
 )
 # 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），所以把 数学/ 作为 PUBLIC include 目录
 target_include_directories(quartz_align_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/数学)
@@ -130,6 +133,8 @@ add_library(quartz_align STATIC
     引擎/AlignEngineP2b.cpp
     # 20261006 ZJH P2-2b：尺寸复核（CheckMode）与手动选点的引擎侧；手动选点端口接口（界面实现在 P2-5，用例用替身）
     引擎/AlignEngineCheck.cpp
+    # 20261006 ZJH P2-3：FVAS / FVPC、虚拟对象示教、虚拟对象 Mark 回放与位置虚拟补角点的引擎接线
+    引擎/AlignEngineVirtual.cpp
     引擎/IManualPickPort.h
     # 20261005 ZJH P1-4（C 阶段）：标定族执行体 FCLB（nMarkType=1 九点 + 求精）/ FCCI
     引擎/AlignEngineCalib.cpp

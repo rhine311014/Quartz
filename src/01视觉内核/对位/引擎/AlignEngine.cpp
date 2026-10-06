@@ -249,8 +249,28 @@ bool AlignEngine::postInternalCommand(const BvCommand& cmd, QString* pErr) {
     if (m_queInternal.size() >= kMaxInternal) {
         return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的内部指令排队已满").arg(m_ws.strName));
     }
-    m_queInternal.push_back(cmdQueued);   // 20261006 ZJH 入队（引擎线程下一拍取）
+    InternalItem item;                    // 20261006 ZJH P2-3 队列项（内部指令）
+    item.cmd = cmdQueued;                 // 20261006 ZJH 指令
+    m_queInternal.push_back(item);        // 20261006 ZJH 入队（引擎线程下一拍取）
     return true;                          // 20261006 ZJH 投好
+}
+
+bool AlignEngine::postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr) {
+    // 20261006 ZJH 没在跑：没人取
+    if (!m_bRunning.load()) {
+        return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的引擎没在运行，不能做虚拟对象示教").arg(m_ws.strName));
+    }
+    std::lock_guard<std::mutex> lock(m_mutexInternal);   // 20261006 ZJH 与引擎线程互斥
+    constexpr std::size_t kMaxInternal = 16;             // 20261006 ZJH 排队上限（与内部指令同一条队列、同一个上限）
+    // 20261006 ZJH 满了：拒绝
+    if (m_queInternal.size() >= kMaxInternal) {
+        return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的内部指令排队已满").arg(m_ws.strName));
+    }
+    InternalItem item;          // 20261006 ZJH 队列项（示教）
+    item.bTeach = true;         // 20261006 ZJH 示教
+    item.teach = req;           // 20261006 ZJH 这一步
+    m_queInternal.push_back(item);   // 20261006 ZJH 入队
+    return true;                     // 20261006 ZJH 投好
 }
 
 void AlignEngine::discardInternalState() {
@@ -353,13 +373,13 @@ int AlignEngine::tick() {
         return -1;
     }
     // 20261006 ZJH P2-2a ⓪ 内部指令（界面经 postInternalCommand 投进来的）：先于 PLC 轮询执行，一拍一条、一律不回复
-    BvCommand cmdInternal;        // 20261006 ZJH 取出的内部指令
+    InternalItem itemInternal;    // 20261006 ZJH 取出的内部队列项（20261006 ZJH P2-3：指令或虚拟对象示教）
     bool bHasInternal = false;    // 20261006 ZJH 有没有
     // 20261006 ZJH 组合根要重装（已暂停接收）时内部指令也不取，留到恢复运行
     if (!m_bHoldCommands.load()) {
         std::lock_guard<std::mutex> lock(m_mutexInternal);   // 20261006 ZJH 与投递方互斥
         if (!m_queInternal.empty()) {
-            cmdInternal = m_queInternal.front();             // 20261006 ZJH 取队头
+            itemInternal = m_queInternal.front();            // 20261006 ZJH 取队头
             m_queInternal.pop_front();                       // 20261006 ZJH 出队
             bHasInternal = true;                             // 20261006 ZJH 有
         }
@@ -368,12 +388,18 @@ int AlignEngine::tick() {
         m_bInCommand.store(true);   // 20261006 ZJH 进指令（重装前 waitIdle 等它）
         m_bInternalCmd = true;      // 20261006 ZJH 内部指令：replyAllowed 一律不回
         // 20261006 ZJH 执行体抛出的异常在这里兜住（同 PLC 指令）
+        const QString strName = itemInternal.bTeach ? QStringLiteral("VirtualTeach") : commandName(itemInternal.cmd);   // 20261006 ZJH 日志名
         try {
-            executeCommand(cmdInternal);
+            // 20261006 ZJH P2-3：示教一步走自己的执行体（不是 PLC 指令，不计指令数）
+            if (itemInternal.bTeach) {
+                executeVirtualTeach(itemInternal.teach);
+            } else {
+                executeCommand(itemInternal.cmd);
+            }
         } catch (const std::exception& e) {
-            QZ_LOGE(kLogTag, QStringLiteral("对位工位 %1 执行内部指令 %2 时异常：%3").arg(m_ws.strName, commandName(cmdInternal), QString::fromLocal8Bit(e.what())));
+            QZ_LOGE(kLogTag, QStringLiteral("对位工位 %1 执行内部指令 %2 时异常：%3").arg(m_ws.strName, strName, QString::fromLocal8Bit(e.what())));
         } catch (...) {
-            QZ_LOGE(kLogTag, QStringLiteral("对位工位 %1 执行内部指令 %2 时未知异常").arg(m_ws.strName, commandName(cmdInternal)));
+            QZ_LOGE(kLogTag, QStringLiteral("对位工位 %1 执行内部指令 %2 时未知异常").arg(m_ws.strName, strName));
         }
         m_bInternalCmd = false;      // 20261006 ZJH 复位
         m_bInCommand.store(false);   // 20261006 ZJH 出指令
@@ -497,6 +523,7 @@ void AlignEngine::dispatchNormal(const BvCommand& cmd) {
         {BvCmd::FCPI, &AlignEngine::cmdFcpi},                                            // 20261006 ZJH P2-2b 切显示工位
         {BvCmd::FPEP, &AlignEngine::cmdFpep}, {BvCmd::FPCP, &AlignEngine::cmdFpcp},     // 20261006 ZJH P2-2b 清空 / 复制品种
         {BvCmd::FPRN, &AlignEngine::cmdFprn},                                            // 20261006 ZJH P2-2b 品种改名
+        {BvCmd::FVAS, &AlignEngine::cmdFvas}, {BvCmd::FVPC, &AlignEngine::cmdFvpc},     // 20261006 ZJH P2-3 虚拟 Mark 开关、位置虚拟模式与产品尺寸
     };
     // 20261005 ZJH 查表执行
     for (const Entry& e : s_arrHandlers) {
@@ -711,12 +738,18 @@ bool AlignEngine::loadRuntime(int nProduct, QString* pErr) {
         m_vecMultiTarget = data.vecMultiTarget;   // 20261006 ZJH 恢复多目标槽
     }
     ensureP2Slots();             // 20261006 ZJH 没恢复的按空槽补齐
+    // 20261006 ZJH P2-3 D-149：对位工具换成这个品种的参数（BV InitAlignTool → SetProductAlignerParam，VA:30674）——锁存虚拟对象使能与产品尺寸
+    latchToolParams(nProduct);
+    // 20261006 ZJH P2-3 虚拟对象结果槽按位置数补齐（BV 对位工具 SetMarkNum 只 resize，已有的结果跨切品种保留，同 R-066）
+    if (m_vecVirtualSlots.size() != nN) {
+        m_vecVirtualSlots.resize(nN);
+    }
     return true;                     // 20261005 ZJH 装好
 }
 
 Axis3 AlignEngine::currentMovementAxis() const {
-    const int nN = positionNum();                                                  // 20261006 ZJH 位置数
-    const int nBase = absoluteBaseAxisIndex(AbsoluteBaseRule{m_ws.bTargetObjectSeparate}, nN);   // 20261006 ZJH a0 下标：不分离取最后一个、分离取前半最后一个（虚拟模式归 P2）
+    // 20261006 ZJH a0 下标：不分离取最后一个、分离取前半最后一个；20261006 ZJH P2-3 分离 + 位置虚拟 + 对象虚拟时按模式取（BAT:26585-26624）
+    const int nBase = absoluteBaseIndexNow();
     // 20261006 ZJH 下标越界（位置数为 0 / 对象轴位表没建）：BV 会 .at() 抛异常，这里按 0 给（只用于失败回复，PLC 以 R 为准）
     if (nBase < 0 || nBase >= m_vecObjectAxisAlign.size()) {
         return Axis3();
@@ -778,6 +811,12 @@ bool AlignEngine::productAvailable(AlignProduct* pOut) {
         return false;   // 20261005 ZJH 不可用
     }
     m_prodCmd = product;   // 20261005 ZJH 本条指令用的品种（拍照的延时、候补、曝光表都从这里取）
+    // 20261006 ZJH P2-3 D-149：对位计算用的虚拟对象使能与产品尺寸取对位工具里锁存的那份（BV FVAS / FVPC 只改品种、不改工具，要重载才换）；
+    // 修正开关打开时不盖（品种里是什么就用什么）。*pOut 仍给品种原样（FGAL 等只读精度、次数，不受影响）
+    if (!m_opts.bApplyVirtualParamsNow) {
+        m_prodCmd.bVirtualObjectEnable = m_bToolVirtualObjectEnable;   // 20261006 ZJH 工具里的使能
+        m_prodCmd.size = m_toolProductSize;                            // 20261006 ZJH 工具里的产品尺寸（Case3 补角点、对角补偿都用它）
+    }
     // 20261005 ZJH 输出（可空）
     if (pOut != nullptr) {
         *pOut = product;
@@ -889,6 +928,8 @@ void AlignEngine::publishStatus() {
     s.nMultiTargetIndex = m_nMultiTargetIndex;
     s.bHasOutputs = m_bHasOutputs;                     // 20261005 ZJH 对位输出
     s.lastOutputs = m_lastOutputs;
+    refreshTeachSlots();                               // 20261006 ZJH P2-3 两张结果槽的 OK 抄进示教状态（对象槽随拍照族一起变）
+    s.virtualTeach = m_teach;                          // 20261006 ZJH P2-3 虚拟对象示教状态
     s.eLastIoError = m_eLastIoError;                   // 20261005 ZJH 通信
     s.strLastIoError = m_strLastIoError;
     s.lstRecentLog = m_lstLog;                         // 20261005 ZJH 最近日志

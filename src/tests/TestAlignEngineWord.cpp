@@ -4,7 +4,7 @@
 // 覆盖：
 //   ① 差分：同一组场景（管理族、拍照族、对位族与闭环、拍完即对位、FACO 精度未达、FCLB、P2 回读类、品种管理、分离 4 位的 FGTW / FGTP /
 //      跨 PC / FAFO、手动选点通知 PLC）在双字与单字下各跑一遍（分体、合帧两种），把双字跑出的每一笔读写按 05 §3.2 / §4.1 / §7 的规则
-//      换算成单字应有的读写，与单字实跑逐笔、逐字比对——P1 / P2 已实现的全部指令都过一遍；
+//      换算成单字应有的读写，与单字实跑逐笔、逐字比对——P1 / P2 已实现的全部指令都过一遍（20261006 ZJH P2-3 加 FVAS / FVPC）；
 //   ② 05 §4.1 单字列的回复形状逐条手写期望（不经换算，直接对规格）：码表、结果码 1 / 2 / 3、16 位结果块、32 位数据区、FRST / FCHK 只写码、
 //      合帧 B+20 一帧、FCNT 不看合帧、MMVA 单字版；
 //   ③ L3 闭环在单字下跑通：FCLB 标定两个位置 + FAAL 自驱收敛（分体、合帧各一遍）；
@@ -155,6 +155,9 @@ std::vector<BvMemoryIo::Op> expectSingleWord(const std::vector<BvMemoryIo::Op>& 
                 o.nAddr = kB + 6;                                                 // 20261006 ZJH 当前轴位（寄存器版 MNPS）
             } else if (nRel == 22 && op.nCount == 6) {
                 o.nAddr = kB + 14;                                                // 20261006 ZJH 备用轴位（寄存器版 MPSB）
+            } else if (nRel == 22 && op.nCount == 12) {
+                o.nAddr = kB + 14;                                                // 20261006 ZJH P2-3 两相机轴块（FVPC 读产品尺寸）：双字 6 个 → 单字 B+14 起 4 个双字
+                o.nCount = 8;
             }
             out.push_back(o);   // 20261006 ZJH 收
             continue;
@@ -568,6 +571,44 @@ TEST_CASE("P2-2c S-REG-12 单字差分·P2 回读与工具类：FTGG / FOBG / FW
         {"FCPI 1", 81, {1}, 0, {}},
     };
     checkScenario(sc);
+}
+
+namespace {
+// 20261006 ZJH P2-3 PLC 放两组产品尺寸（FVPC 读）：双字 B+22 起 [L1, W1, 不用, L2, W2, 不用]，单字 B+14 起 [L1, W1, L2, W2]（XYD.cpp:20857-20963）
+std::function<void(AlignEngineRig&, VirtualXydPlatform&)> productSizes(double dL1, double dW1, double dL2, double dW2) {
+    return [=](AlignEngineRig& rig, VirtualXydPlatform&) {
+        rig.io.with([&](BvMemoryIo& m) {
+            // 20261006 ZJH 按模式放
+            if (rig.singleWord()) {
+                m.pokeDwords(kB + 14, {ints(dL1), ints(dW1), ints(dL2), ints(dW2)});
+            } else {
+                m.pokeDwords(kB + 22, {ints(dL1), ints(dW1), 777, ints(dL2), ints(dW2), 888});
+            }
+            return 0;   // 20261006 ZJH 锁内 lambda 的返回值（无意义）
+        });
+    };
+}
+}  // namespace
+
+TEST_CASE("P2-3 S-REG-12 单字差分·FVAS / FVPC：FVAS 开关（B+21 [68, R]）、FVPC 系统关只读尺寸 / 系统开读两组尺寸（双字 B+22 6 个 → 单字 B+14 4 个）/ "
+          "两侧都关不读、越出 0..4 归 0") {
+    Scenario sc;
+    sc.strName = "fvas-fvpc-sysoff";
+    sc.vecSteps = {
+        {"FVAS on", 58, {1}, 0, {}},
+        {"FVAS off", 58, {0}, 0, {}},
+        {"FVPC sys off reads size", 95, {2, 3}, 0, productSizes(120.5, 80.25, 121.0, 81.0)},
+    };
+    checkScenario(sc);
+    Scenario sc2;
+    sc2.strName = "fvpc-syson";
+    sc2.fnSetup = [](AlignEngineRig& rig, VirtualXydPlatform&) { rig.ws.options.bPositionVirtualMode = true; };   // 20261006 ZJH 系统总开关
+    sc2.vecSteps = {
+        {"FVPC obj 0 tar 2 reads size", 95, {1, 3}, 0, productSizes(100.0, 50.0, 101.0, 51.0)},
+        {"FVPC both off no read", 95, {0, 0}, 0, {}},
+        {"FVPC out of range -> 0", 95, {9, -3}, 0, {}},
+    };
+    checkScenario(sc2);
 }
 
 TEST_CASE("P2-2c S-REG-12 单字差分·品种管理：FPEP / FPCP / FPRN（名字从 T 按单字读，两种模式都按单字）") {

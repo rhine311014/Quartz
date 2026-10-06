@@ -1,6 +1,7 @@
 // 20261005 ZJH BetterVision 对位复刻 P1-1：像素 ↔ 平台换算、目标轴修正、错误码的实现（接口说明见 AlignPixelToPlatform.h）
 #include "AlignPixelToPlatform.h"
 #include "AlignHomography.h"  // projectH / inverseProjectH
+#include "AlignVirtual.h"     // 20261006 ZJH P2-3 positionVirtualAxisIndex：Case3 对象虚拟时的轴位下标
 #include <cstddef>            // std::size_t
 
 namespace quartz::align {
@@ -250,6 +251,13 @@ int objectAxisIndexForTarget(AlignCase eCase, TargetMoveType eMove, int nTargetI
     // 20261005 ZJH 按分派情形取对象轴位
     if (eCase == AlignCase::NotSeparate) {
         nIndex = bByPlatform ? nTargetIndex : nObjAxisCount - 1;  // 20261005 ZJH Case1：[i] 或 [K−1]
+    } else if (eCase == AlignCase::SeparateVirtual) {
+        const int nHalf = nMarkNum / 2;  // 20261006 ZJH P2-3 Case3：N/2
+        // 20261006 ZJH N/2 为 0 时取模无意义
+        if (nHalf <= 0) {
+            return -1;  // 20261006 ZJH 非法
+        }
+        nIndex = nTargetIndex % nHalf;  // 20261006 ZJH Case3：恒 [i mod N/2]，不看随平台（BAT:36024-36025）
     } else {
         const int nHalf = nMarkNum / 2;  // 20261005 ZJH N/2
         // 20261005 ZJH N/2 为 0 时取模无意义
@@ -272,7 +280,15 @@ AlignStatus targetAxisCorrection(const std::vector<Axis3>& vecObjAxis, const Axi
         return AlignStatus::InvalidArgument;  // 20261005 ZJH 参数非法
     }
     const int nCount = static_cast<int>(vecObjAxis.size());  // 20261005 ZJH 对象轴位个数 K
-    const int nIdx = objectAxisIndexForTarget(rule.eCase, rule.eTargetMove, nTargetIndex, nMarkNum, nCount);  // 20261005 ZJH A_obj 下标
+    int nIdx = objectAxisIndexForTarget(rule.eCase, rule.eTargetMove, nTargetIndex, nMarkNum, nCount);  // 20261005 ZJH A_obj 下标
+    // 20261006 ZJH P2-3 Case3 且对象虚拟：A_obj 取模式对应的轴位（0→[0]、1→[2]、2→[0]、3→[1]，BAT:36031-36066）
+    if (rule.eCase == AlignCase::SeparateVirtual && rule.nObjectVirtualMode >= 0) {
+        nIdx = positionVirtualAxisIndex(false, rule.nObjectVirtualMode);  // 20261006 ZJH 模式非法给 −1（下面按越界拒，BV default return FALSE）
+        // 20261006 ZJH 越出对象轴位表
+        if (nIdx >= nCount) {
+            nIdx = -1;  // 20261006 ZJH 按越界
+        }
+    }
     // 20261005 ZJH 下标越界
     if (nIdx < 0) {
         return AlignStatus::InvalidArgument;  // 20261005 ZJH 越界

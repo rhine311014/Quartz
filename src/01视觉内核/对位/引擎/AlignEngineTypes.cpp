@@ -14,6 +14,7 @@ QString alignErrCodeText(AlignErrCode eCode) {
         case AlignErrCode::ProductDataErr:                    return QCoreApplication::translate("AlignEngine", "品种数据异常");
         case AlignErrCode::SaveProductDataFail:               return QCoreApplication::translate("AlignEngine", "品种保存失败");
         case AlignErrCode::AlignOffsetIndexErr:               return QCoreApplication::translate("AlignEngine", "补偿号错误");
+        case AlignErrCode::ProductSizeNull:                   return QCoreApplication::translate("AlignEngine", "产品尺寸为空");
         case AlignErrCode::CalibDataNull:                     return QCoreApplication::translate("AlignEngine", "标定信息为空");
         case AlignErrCode::CalibParamNull:                    return QCoreApplication::translate("AlignEngine", "标定参数获取失败");
         case AlignErrCode::CalibIndexErr:                     return QCoreApplication::translate("AlignEngine", "标定索引错误");
@@ -37,6 +38,7 @@ QString alignErrCodeText(AlignErrCode eCode) {
         case AlignErrCode::ImageCenterSizeWarn:               return QCoreApplication::translate("AlignEngine", "目标相对图像中心的偏差超出图像");
         case AlignErrCode::SearchToolSearchFailed:            return QCoreApplication::translate("AlignEngine", "定位失败");
         case AlignErrCode::CalibSearchErr:                    return QCoreApplication::translate("AlignEngine", "标定定位失败");
+        case AlignErrCode::SetVirtualAlnFail:                 return QCoreApplication::translate("AlignEngine", "设置虚拟 Mark 失败");
         case AlignErrCode::CameraNotGrab:                     return QCoreApplication::translate("AlignEngine", "相机未在采集");
         case AlignErrCode::CameraGrabTimeOut:                 return QCoreApplication::translate("AlignEngine", "相机采集超时");
         case AlignErrCode::CameraOffline:                     return QCoreApplication::translate("AlignEngine", "相机掉线");

@@ -240,6 +240,10 @@ public:
     // 20261006 ZJH P2-2b 读绝对地址 nAddr 起 nCount 个**单字**（不加 B）：FPRN 从临时区读新品种名——BV 无论单字 / 双字协议都按单字读
     //（PackPlcReadNewName「无论单字协议或双字协议…均按照单字协议读取」，XYD.cpp:45584-45626）
     bool readAbsoluteWords(int nAddr, int nCount, QVector<quint16>* pOut, BvIoReport* pReport = nullptr);
+    // 20261006 ZJH P2-3 读「两相机轴」块（BV PackPlcGetCamPlatformAbsInfo / AnalyzeAswPlcGetCamPlatformAbsPos，XYD.cpp:20857-20963；05 §7.5）：
+    // 双字从 B+22 读 6 个双字，第 1 组 = (v0, v1)、第 2 组 = (v3, v4)；单字从 B+14 读 4 个双字，第 2 组 = (v2, v3)。X 除 10^e_X、Y 除 10^e_Y，
+    // 不做 YXD 交换。FVPC 拿它读产品尺寸（第 1 组 = 对象 L1 / W1、第 2 组 = 目标 L2 / W2），不重试
+    bool readCamAxisPair(std::array<Vec2, 2>* pOut, BvIoReport* pReport = nullptr);
 
     // ---- 编帧（供引擎组数据块；都不发）----
     // 20261005 ZJH XYD 量 → 3 个 int32：X 用 e_X、Y 用 e_Y、D 用 e_D（指数跟物理轴走）；bApplyYxd 且配置为 YXD 时排成 [Y,X,D]

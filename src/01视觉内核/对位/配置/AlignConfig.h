@@ -97,6 +97,7 @@ struct AlignPositionConfig {
     AlignMarkRef target;      // 20261005 ZJH 目标 Mark（TargetModels/Pos<k>_M<j>）
     AlignMarkRef object;      // 20261005 ZJH 对象 Mark（ObjectModels/Pos<k>_M<j>）
     AlignMarkRef calib;       // 20261005 ZJH 标定 Mark（JobCalibs/NNN/CalibModels/Pos<k>_M0）
+    AlignMarkRef virtualObject;   // 20261006 ZJH P2-3 虚拟对象 Mark（Jobs/NNN/VirtualObjectModels/Pos<k>_M0，只有模板 0；虚拟对象示教拍它）
     QJsonObject extra;        // 20261005 ZJH 未知键
 };
 
@@ -183,6 +184,9 @@ struct AlignPlatformOptions {
     // 20261006 ZJH Quartz 自己的项：尺寸复核的角度检查（X-47【兼】的修正开关）。BV 四个角度检查函数首行就 return TRUE（C:4634 等），角度从不检查；
     // 缺省假 = 照 BV 不查，打开后按「相邻边夹角差」与品种的角度标准、阈值判（S-IN-04「角度检查缺省禁用」）
     bool bSizeCheckAngleEnable = false;
+    // 20261006 ZJH P2-3 EnableTargetAndObjectPositionVirtualMode（结构缺省 0）：系统级「目标与对象位置虚拟模式」总开关。开着时品种的位置虚拟才生效
+    //（分离 8 位置走 Case3）；不分离工位开着它 BV 每次对位都失败（02 §2.5.1 分派没有对应情形），FVPC 也据它决定改模式还是只读尺寸
+    bool bPositionVirtualMode = false;
     QJsonObject extra;                          // 20261005 ZJH 未知键（P2+ 平台选项原样保留）
 };
 

@@ -8,6 +8,7 @@
 //   · 相机 k 固定：像素 u = u_c + M_k⁻¹(W − W_c)，M_k = scale·R(rot_k)。真值 H = M_k（像素偏移 → 平台偏移），
 //     标定基准 Q 下的真值 m = 像素(W_k(Q))、B = W_k(Q) − C(Q)——与引擎的主公式 P = B − s⊙(a−Q) + H(u−m) 严格一致。
 // 位置端口的计算函数按请求的节点名出像点：目标节点 "T" 看目标 Mark、对象 "O" / 标定 "C" 看对象 Mark（同一颗），加 σ 像素的高斯噪声。
+// 20261006 ZJH P2-3：虚拟对象节点 "V" 看虚拟对象 Mark（vecVirtual0，与对象 Mark 同在产品上、随平台一起动）。
 // 脚本 PLC（BvMemoryIo 写后钩子，跑在引擎线程上、LockedBvIo 的锁里）：看到 B+50 写 1 且 B+52 是 MMVA 码 3 → 读 B+64 载荷 → 平台按增益走过去 →
 //   当前轴位写 B+14 → 指令块写 [1, 3, 回码]（到位）。可设成不回（超时）、回失败码、只走一部分（gain < 1）。
 //   20261006 ZJH P2-2c bSingleWord：改按单字地址表——看 B+20 写 1 且 B+21 是 10 → 读 B+26 载荷 → 轴位写 B+6 → 块写 16 位 [1, 10, 回码（缺省 1）]。
@@ -43,6 +44,7 @@ public:
     quartz::align::Vec2 vRotCenter0{0.0, 0.0};                   // 20261005 ZJH 轴位 0 时的旋转中心（世界）
     std::vector<quartz::align::Vec2> vecObject0;                 // 20261005 ZJH 轴位 0 时的对象 Mark（世界）
     std::vector<quartz::align::Vec2> vecTarget;                  // 20261005 ZJH 目标 Mark（世界，固定）
+    std::vector<quartz::align::Vec2> vecVirtual0;                // 20261006 ZJH P2-3 轴位 0 时的虚拟对象 Mark（世界；产品上的另一组特征，随平台动）
     std::vector<Camera> vecCam;                                  // 20261005 ZJH 位置 k 的相机
     double dNoisePx = 0.0;                                       // 20261005 ZJH 像点噪声 σ（px）
     bool bRelativePayload = false;                               // 20261005 ZJH MMVA 载荷按增量解（标定相对量模式）
@@ -89,6 +91,10 @@ public:
     quartz::align::Vec2 objectWorld(int i, const quartz::align::Axis3& a) const {
         return rotCenter(a) + rotate(vecObject0[static_cast<std::size_t>(i)] - vRotCenter0, sign.nD * a.dD);
     }
+    // 20261006 ZJH P2-3 虚拟对象 Mark i 在轴位 a 时的世界坐标（与对象 Mark 同一刚体）
+    quartz::align::Vec2 virtualWorld(int i, const quartz::align::Axis3& a) const {
+        return rotCenter(a) + rotate(vecVirtual0[static_cast<std::size_t>(i)] - vRotCenter0, sign.nD * a.dD);
+    }
     // 20261005 ZJH 相机 k 下世界点的像素（不加噪声）
     quartz::align::Vec2 worldToPixel(int k, const quartz::align::Vec2& w) const {
         const Camera& c = vecCam[static_cast<std::size_t>(k)];
@@ -132,7 +138,8 @@ public:
             countSnapLocked(k);
             return r;
         }
-        const quartz::align::Vec2 w = bTarget ? vecTarget[static_cast<std::size_t>(k)] : objectWorld(k, m_axes);
+        const bool bVirtual = (req.strMarkNode == QStringLiteral("V"));   // 20261006 ZJH P2-3 虚拟对象节点
+        const quartz::align::Vec2 w = bTarget ? vecTarget[static_cast<std::size_t>(k)] : (bVirtual ? virtualWorld(k, m_axes) : objectWorld(k, m_axes));
         quartz::align::Vec2 px = worldToPixel(k, w);
         // 20261005 ZJH 高斯噪声
         if (dNoisePx > 0.0) {

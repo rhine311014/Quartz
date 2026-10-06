@@ -602,6 +602,9 @@ add_executable(quartz_tests
     TestAlignOffsetP2.cpp
     # 20261006 ZJH BetterVision 对位复刻 P2-2b：尺寸复核纯数学（边编号、判据、局部检查、K-24 不支持即通过、X-47 角度）
     TestAlignSizeCheck.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P2-3：虚拟对象 Mark（求偏移 / 回放 / 两个照抄怪行为）、位置虚拟（实拍子集、轴位、补角点、
+    # 标定虚拟拷贝）、Case3 目标轴修正（S-PIX-09、S-PIX-06）
+    TestAlignVirtual.cpp
     # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：通信层扩展。基恩士上位链路 BV 口径方言的帧逐字节（G1 / G6）、
     # UDP 传输（协议号 36，G2 帧经 UDP 逐字节）、FakePlc 新能力自测（.H / CRLF / 开链路 / 原文记录 / 钩子 / 第 N 笔失败 / 回放 / UDP）、
     # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头
@@ -645,6 +648,9 @@ add_executable(quartz_tests
     # 20261006 ZJH P2-2c：单字寄存器模式（RegiterType=0）的引擎端到端。同一组场景双字 / 单字各跑一遍、按 05 §3.2 / §4.1 / §7 换算逐笔比对
     #（P1 / P2 已实现的全部指令，分体与合帧）；05 §4.1 单字列手写期望；单字 L3 闭环（FCLB + FAAL）；X-39、视觉状态、FRST / FCHK 状态码
     TestAlignEngineWord.cpp
+    # 20261006 ZJH P2-3：虚拟对象 Mark 与位置虚拟的引擎端到端。FVAS / FVPC（参数例外、越界归 0、读尺寸、X-26）、码 11 的虚拟子集、
+    # X-33 闭环拍对象、分派与拒绝、标定虚拟拷贝；L3：位置虚拟 8 相机 FAAL / FACO 收敛、FAFO 自洽，虚拟对象示教 → FAAL 收敛
+    TestAlignEngineVirtual.cpp
     # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
     # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
     TestAlignAssembler.cpp

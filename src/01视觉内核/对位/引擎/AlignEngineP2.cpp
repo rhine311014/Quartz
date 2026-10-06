@@ -15,6 +15,7 @@
 #include "AlignOutput.h"            // isAxisMoveOverRun：FMCO 每组超限
 #include "AlignPixelToPlatform.h"   // imageToPlatformSlot、objectPlatformPosForAlign：FAFO 计算步
 #include "AlignSolve.h"             // alignPairCount：几 v 几
+#include "AlignVirtual.h"           // 20261006 ZJH P2-3 kPositionVirtualMarkNum：FAFO 求取的位置虚拟只在分离 8 位
 #include <QCoreApplication>         // QCoreApplication::translate：报错在产生处翻译
 #include <algorithm>                // std::min、std::max
 #include <array>                    // packXyd 的三个整数
@@ -445,10 +446,27 @@ bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* p
     }
     const Axis3 axisTarCalibHalf = vecCalib[static_cast<std::size_t>(nN / 2)].axisBench;   // 20261006 ZJH Q_{N/2}
     const bool bReadTar = in.bReadTargetPlatform;   // 20261006 ZJH P2-2b 跨 PC 模式 1：目标用读回的平台坐标（不查目标槽、不查目标 OK、不换算）
+    // 20261006 ZJH P2-3 位置虚拟（BAT:25300-25375）：总开关开时，品种开着位置虚拟的一侧只要求实拍两位置（OK 检查、标定槽、换算）；
+    // 补角点只在分离 8 位（BAT:25513「m_bTargetObjectCamSeparate && m_iMarkNum == 8」）。实拍子集越出位置数时按没开处理（D-152）
+    std::array<int, 2> arrObjPair{};   // 20261006 ZJH 对象实拍两位置
+    std::array<int, 2> arrTarPair{};   // 20261006 ZJH 目标实拍两位置
+    const bool bObjPv = positionVirtualPair(MarkSide::Object, &arrObjPair);   // 20261006 ZJH 对象侧位置虚拟生效
+    const bool bTarPv = positionVirtualPair(MarkSide::Target, &arrTarPair);   // 20261006 ZJH 目标侧位置虚拟生效
+    // 20261006 ZJH 位置 p 是不是必须有值：虚拟的一侧只有实拍两位置，否则整半
+    auto isNeeded = [&](int p) -> bool {
+        if (p < nN / 2) {
+            return !bObjPv || p == arrObjPair[0] || p == arrObjPair[1];   // 20261006 ZJH 对象半
+        }
+        return !bTarPv || p == arrTarPair[0] || p == arrTarPair[1];       // 20261006 ZJH 目标半
+    };
     // 20261006 ZJH 用到的标定槽（c = i + N·e）都要存在且有效（−1 / −2，与对位计算同口径）
     for (int i = 0; i < nN; ++i) {
         // 20261006 ZJH 读目标平台坐标时目标半不查
         if (bReadTar && i >= nN / 2) {
+            continue;
+        }
+        // 20261006 ZJH P2-3 位置虚拟没拍的位置不查（D-156：BV 求取根本不查标定槽，Quartz 只查参与的）
+        if (!isNeeded(i)) {
             continue;
         }
         const int c = i + nN * m_nExProductIndex;   // 20261006 ZJH 槽号
@@ -461,8 +479,12 @@ bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* p
             return alignFailed(AlignError::CalibInvalid, QCoreApplication::translate("AlignEngine", "标定槽 %1 还没有有效的标定结果").arg(c + 1));
         }
     }
-    // 20261006 ZJH 对象前半、目标后半都要 OK（IsAllMarkImagePosOK，BAT:25288 起；−3 / −4）
+    // 20261006 ZJH 对象前半、目标后半都要 OK（IsAllMarkImagePosOK，BAT:25288 起；−3 / −4）；20261006 ZJH P2-3 虚拟的一侧只看实拍两位置
     for (int p = 0; p < nN; ++p) {
+        // 20261006 ZJH 没拍的虚拟位置不查
+        if (!isNeeded(p)) {
+            continue;
+        }
         // 20261006 ZJH 对象半
         if (p < nN / 2 && !in.vecObject[p].bValid) {
             return alignFailed(AlignError::ObjectSearchNotAllOk, QCoreApplication::translate("AlignEngine", "对象位置 %1 没有定位成功").arg(p + 1));
@@ -502,34 +524,64 @@ bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* p
     }
     std::vector<CoordPos> vecObj;   // 20261006 ZJH 对象点（前半，下标 0 起）
     for (int i = 0; i < nN / 2; ++i) {
-        // 20261006 ZJH 对象位置换算失败：求取失败
-        if (static_cast<std::size_t>(i) < vecStatus.size() && vecStatus[static_cast<std::size_t>(i)] != AlignStatus::Ok) {
+        // 20261006 ZJH 对象位置换算失败：求取失败（20261006 ZJH P2-3 没拍的虚拟位置不要求，随后被补角点盖掉）
+        if (isNeeded(i) && static_cast<std::size_t>(i) < vecStatus.size() && vecStatus[static_cast<std::size_t>(i)] != AlignStatus::Ok) {
             return alignFailed(AlignError::ObjectPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "对象位置 %1 换算失败").arg(i + 1));
         }
         vecObj.push_back(vecObjPlat[static_cast<std::size_t>(i)]);
     }
+    // 20261006 ZJH P2-3 对象位置虚拟（BAT:25513-25777）：分离 8 位时按产品尺寸由实拍两角补另两角，原地写成员（K-11 旧值表）；尺寸 ≤ 0 求取失败
+    //（BV 返回 FALSE 不设码，Quartz 记 −10）。R-045：求取不重构、不补偿
+    const int nObjFill = (nN == kPositionVirtualMarkNum && bObjPv) ? positionVirtualMode(MarkSide::Object) : -1;   // 20261006 ZJH 补角点的模式
+    if (nObjFill >= 0) {
+        if (!completeSideCorners(MarkSide::Object, nObjFill, &vecObj)) {
+            return alignFailed(AlignError::PlatformOffsetCalcFailed,
+                               QCoreApplication::translate("AlignEngine", "对象产品尺寸 L1 / W1 必须为正（%1 / %2）").arg(m_prodCmd.size.dObjectL1).arg(m_prodCmd.size.dObjectW1));
+        }
+        // 20261006 ZJH 补过角的点写回旧值表（BAT:25560-25565 等原地写 m_ObjectMarkPlatformPos）
+        for (std::size_t k = 0; k < vecObj.size() && k < m_vecObjectPlatCache.size(); ++k) {
+            m_vecObjectPlatCache[k] = vecObj[k];
+        }
+    }
+    // 20261006 ZJH P2-3 虚拟对象 Mark（BAT:25789-25799）：品种开着时对象点换成回放的虚拟点；回放不成记 −7
+    if (!applyVirtualObject(&vecObj)) {
+        return false;
+    }
     std::vector<CoordPos> vecTar;   // 20261006 ZJH 目标点（后半，下标 0 起；已退回目标标定轴位坐标系）
     for (int i = nN / 2; i < nN; ++i) {
         const int c = i + nN * nEx;   // 20261006 ZJH 槽号
-        CoordPos tp;                  // 20261006 ZJH 目标平台坐标
+        CoordPos tp;                  // 20261006 ZJH 目标平台坐标（P2-3 虚拟占位缺省 0）
         if (bReadTar) {
-            // 20261006 ZJH P2-2b 读回的平台坐标（BV 先把目标 OK 全部置真再逐个写）；没有值：−8
+            // 20261006 ZJH P2-2b 读回的平台坐标（BV 先把目标 OK 全部置真再逐个写）；没有值：−8（20261006 ZJH P2-3 没拍的虚拟位置不要求）
             if (i >= in.vecTargetPlat.size() || i >= in.vecTargetPlatOk.size() || !in.vecTargetPlatOk[i]) {
-                return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1：跨 PC 读回的平台坐标缺失").arg(i + 1));
+                if (isNeeded(i)) {
+                    return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1：跨 PC 读回的平台坐标缺失").arg(i + 1));
+                }
+            } else {
+                tp = in.vecTargetPlat[i];
+                // 20261006 ZJH P2-2b 评审 M3：先把读回的点平移回各自拍照轴位的口径（BAT:25835-25863：非随平台移动、非 XYPD 时 +s⊙(A[N−1] − A_i)），
+                // 再走下面的「退回目标标定轴位」——两段合起来 t' = t + s⊙(A[N−1] − Q_{N/2})，与各点自己的读回轴位无关（修前漏了这一段）
+                tp = readTargetAddBack(in, i, tp);
             }
-            tp = in.vecTargetPlat[i];
-            // 20261006 ZJH P2-2b 评审 M3：先把读回的点平移回各自拍照轴位的口径（BAT:25835-25863：非随平台移动、非 XYPD 时 +s⊙(A[N−1] − A_i)），
-            // 再走下面的「退回目标标定轴位」——两段合起来 t' = t + s⊙(A[N−1] − Q_{N/2})，与各点自己的读回轴位无关（修前漏了这一段）
-            tp = readTargetAddBack(in, i, tp);
         } else {
             eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, in.vecTarget[i].coord, in.vecTarget[i].axisPlatform, &tp);
-            // 20261006 ZJH 换算失败：求取失败
+            // 20261006 ZJH 换算失败：求取失败（20261006 ZJH P2-3 没拍的虚拟位置不要求，占位 0、随后被补角点盖掉）
             if (eSt != AlignStatus::Ok) {
-                return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1 换算失败").arg(i + 1));
+                if (isNeeded(i)) {
+                    return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1 换算失败").arg(i + 1));
+                }
+                tp = CoordPos();   // 20261006 ZJH 占位
             }
         }
-        // 20261006 ZJH t' = t + s⊙(A_tar,i − Q_{N/2})（BAT:25856-25990 两段平移合起来；R-045 不重构、不补偿）
+        // 20261006 ZJH t' = t + s⊙(A_tar,i − Q_{N/2})（BAT:25856-25990 两段平移合起来；R-045 不重构、不补偿）。
+        // 20261006 ZJH P2-3：对象虚拟时 BV 的 A_obj 换成实拍对的最后一个（BAT:25880-25925、25962-25985），两段里的 A_obj 相减抵消，XYD 下结果不变
         vecTar.push_back(targetFixOffsetSourcePoint(tp, in.vecTarget[i].axisPlatform, axisTarCalibHalf, plat.sign));
+    }
+    // 20261006 ZJH P2-3 目标位置虚拟（BAT:26017-26180）：在退回目标标定轴位**之后**补角点（对位 Case3 是修正之前补，R-102 照抄）
+    const int nTarFill = (nN == kPositionVirtualMarkNum && bTarPv) ? positionVirtualMode(MarkSide::Target) : -1;   // 20261006 ZJH 补角点的模式
+    if (nTarFill >= 0 && !completeSideCorners(MarkSide::Target, nTarFill, &vecTar)) {
+        return alignFailed(AlignError::PlatformOffsetCalcFailed,
+                           QCoreApplication::translate("AlignEngine", "目标产品尺寸 L2 / W2 必须为正（%1 / %2）").arg(m_prodCmd.size.dTargetL2).arg(m_prodCmd.size.dTargetW2));
     }
     // 20261006 ZJH P2-2b 评审 m9：BV 求取前把对位工具里的产品 / 平台偏差清 0、再用这次求解的结果覆盖（BAT:26219-26304 GetAlginOffset 直接写
     // m_ProductOffset / m_PlatformOffset）——之后 FGPO 回的、FALG 失败回复的 A 都跟着它；求解失败保持 0

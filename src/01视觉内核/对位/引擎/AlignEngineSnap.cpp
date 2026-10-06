@@ -753,7 +753,13 @@ void AlignEngine::snapCommand(const BvCommand& cmd, MarkSide eSide, bool bCandid
         m_nExProductIndex = clampExIndex(nExArg);   // 20261006 ZJH SetAlignExProductIndex（= 扩展数 + 1 时归 0）
     }
     BvPositionOptions po;              // 20261005 ZJH 位置码展开选项
-    po.nPositionNum = positionNum();   // 20261005 ZJH N（P1 不支持虚拟模式，虚拟模式值保持 −1）
+    po.nPositionNum = positionNum();   // 20261005 ZJH N
+    // 20261006 ZJH P2-3 码 11 的虚拟子集（03 §1.4、§1.7；FTGT VA:14185-14250、FTGC 16100-16170、FOBJ 20090-20150、FOBC 21570-21640）：
+    // 系统总开关开且当前品种该侧开着位置虚拟时，码 11 只拍实拍的两个位置。只有这四条指令看（FCNO / FGTW / FGTP 不看，R-098）；
+    // D-152：实拍子集越出位置数时按没开处理（positionVirtualPair 已挡）
+    std::array<int, 2> arrPair{};   // 20261006 ZJH 实拍的两个位置（只用来判能不能用）
+    po.nTargetVirtualMode = positionVirtualPair(MarkSide::Target, &arrPair) ? positionVirtualMode(MarkSide::Target) : -1;   // 20261006 ZJH 目标模式
+    po.nObjectVirtualMode = positionVirtualPair(MarkSide::Object, &arrPair) ? positionVirtualMode(MarkSide::Object) : -1;   // 20261006 ZJH 对象模式
     BvPositionSet set;                 // 20261005 ZJH 展开结果
     // 20261005 ZJH 位置码（S-REG-06）：不支持的码 BV 只设错误码、不回复（X-55【兼】，修正开关打开时回失败）；「已拍好」旗不动
     if (bvDecodePositionCode(eCmd, cmd.anP[0], po, &set) != BvPositionError::Ok) {

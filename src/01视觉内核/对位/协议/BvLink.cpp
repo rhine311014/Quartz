@@ -540,6 +540,38 @@ bool BvLink::readBackupAxis(Axis3* pOut, BvIoReport* pReport) {
     return true;   // 20261005 ZJH 成功
 }
 
+bool BvLink::readCamAxisPair(std::array<Vec2, 2>* pOut, BvIoReport* pReport) {
+    const bool bWord = (m_opts.eMode == BvRegMode::SingleWord);   // 20261006 ZJH 单字模式
+    const int nDwords = bWord ? 4 : 6;                             // 20261006 ZJH 双字读 6 个、单字读 4 个（XYD.cpp:20868 / 20880）
+    QVector<quint16> vecWords;                                     // 20261006 ZJH 读回的字
+    // 20261006 ZJH 起址同备用轴位：双字 B+22、单字 B+14（RREG_PLATFORM_CURRENT_POS_X_BACKUP[_WORD]）；32 位值，一次读完
+    if (!readOnce(m_map.addr(BvReg::CurPosXBackup), 2 * nDwords, &vecWords, pReport, otherReadsOpenLink())) {
+        return false;   // 20261006 ZJH 读失败（不重试，同 MNPS / MPSB）
+    }
+    // 20261006 ZJH 字数不对：按格式错
+    if (vecWords.size() != 2 * nDwords) {
+        // 20261006 ZJH 回报
+        if (pReport != nullptr) {
+            pReport->bOk = false;                   // 20261006 ZJH 失败
+            pReport->eError = BvIoError::Decode;    // 20261006 ZJH 格式不对
+        }
+        return false;   // 20261006 ZJH 失败
+    }
+    std::vector<std::int32_t> vecRaw;   // 20261006 ZJH 拼好的 int32
+    // 20261006 ZJH 两两拼（低字在前）
+    for (int a = 0; a < nDwords; ++a) {
+        vecRaw.push_back(bvJoinDWord(fromWord(vecWords[2 * a]), fromWord(vecWords[2 * a + 1])));
+    }
+    const int nSecond = bWord ? 2 : 3;   // 20261006 ZJH 第 2 组的起点：双字 v3、单字 v2（双字隔一个值，照 BV）
+    // 20261006 ZJH 输出（可空）：X 用 e_X、Y 用 e_Y，不做 YXD 交换
+    if (pOut != nullptr) {
+        (*pOut)[0] = Vec2{bvUnpack(vecRaw[0], m_opts.exp.nX), bvUnpack(vecRaw[1], m_opts.exp.nY)};   // 20261006 ZJH 第 1 组 (v0, v1)
+        (*pOut)[1] = Vec2{bvUnpack(vecRaw[static_cast<std::size_t>(nSecond)], m_opts.exp.nX),
+                          bvUnpack(vecRaw[static_cast<std::size_t>(nSecond + 1)], m_opts.exp.nY)};       // 20261006 ZJH 第 2 组
+    }
+    return true;   // 20261006 ZJH 成功
+}
+
 bool BvLink::readAbsoluteDwords(int nAddr, int nCount, std::vector<std::int32_t>* pOut, BvIoReport* pReport) {
     // 20261005 ZJH 数量非正或地址为负：编不出
     if (nCount <= 0 || nAddr < 0) {

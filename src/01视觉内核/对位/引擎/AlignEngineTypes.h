@@ -31,6 +31,7 @@ enum class AlignErrCode : int {
     ProductDataErr = 2006,               // 20261005 ZJH eProductDataErr：品种数据异常（Quartz：品种带 P1 不支持的功能）
     SaveProductDataFail = 2007,          // 20261005 ZJH eSaveProductDataFail：品种保存失败
     AlignOffsetIndexErr = 2008,          // 20261005 ZJH eAlignOffsetIndexIsErr：补偿号越界
+    ProductSizeNull = 2009,              // 20261006 ZJH P2-3 eProductsizeIsNull：产品尺寸为空（FVPC 读尺寸）
     ObjectSearchToolInvalid = 2010,      // 20261005 ZJH eObjectSearchToolInvalid：对象模板无效（Quartz：位置没映射对象节点）
     TargetSearchToolInvalid = 2011,      // 20261005 ZJH eTargetSearchToolInvalid：目标模板无效
     CalibSearchToolInvalid = 2015,       // 20261005 ZJH eCalibObjectSearchToolInvalid：标定模板无效（Quartz：位置没映射标定节点）
@@ -51,6 +52,7 @@ enum class AlignErrCode : int {
     ImageCenterSizeWarn = 2030,          // 20261006 ZJH eImageCenterSizeWarn：目标相对图像中心的偏差超出图像（FGTC）
     SearchToolSearchFailed = 2032,       // 20261005 ZJH eSearchToolSearchFailed：定位失败（附位置）
     CalibSearchErr = 2033,               // 20261005 ZJH eCalibSearchErr：标定走位后定位失败
+    SetVirtualAlnFail = 2036,            // 20261006 ZJH P2-3 eSetVirtualAlnFail：设置虚拟 Mark 失败（虚拟对象示教：没开虚拟对象、D 轴不一致、偏移求不出）
     CameraNotGrab = 3000,                // 20261005 ZJH eCameraNotGrab：相机未在采集
     CameraGrabTimeOut = 3001,            // 20261005 ZJH eCameraGrabTimeOut：采集超时（附未到图位置）
     CameraOffline = 3002,                // 20261005 ZJH eCameraOffline：相机掉线
@@ -148,6 +150,12 @@ struct AlignEngineOptions {
     // 20261006 ZJH FCPI 工位号的上限（BV GetPlatformNum：系统里的对位工位数）。组合根按 align 段的工位数给；
     // QZ-20：参数 0..4 兼容，向上扩展到实际工位数（BV 只认 0..4）
     int nSystemPlatformNum = 1;
+    // ---- 20261006 ZJH P2-3 ----
+    // 20261006 ZJH D-149【兼·修正开关】FVAS 改的「虚拟对象使能」与 FVPC 读入的「产品尺寸」何时进对位计算。BV 两者都只写品种数据并落盘，
+    // 不写对位工具里的那份参数（SetCurProductVirtualAln B:40445-40470；FVPC 只把位置虚拟模式同时写进工具，尺寸不写，VA:30117-30184），
+    // 对位工具要到下一次重载（切到别的品种 / 程序启动）才换成新值。缺省假 = 照 BV：引擎在启动与切品种时锁存这两项，之后的 FVAS / FVPC
+    // 只落盘、对位仍用锁存值；真 = 修正：改了即在下一条指令生效
+    bool bApplyVirtualParamsNow = false;
 };
 
 // 20261006 ZJH P2-2b FCPI 切显示工位的事件（S-CMD-17、08-UI-14）：nIndex = PLC 的 P1 原值（0 = 全部工位，k = 第 k 个工位）。
@@ -168,6 +176,32 @@ struct AlignProductOpEvent {
 };
 // 20261006 ZJH 品种动作的监听：在引擎线程上调，不得阻塞
 using AlignProductOpListener = std::function<void(const AlignProductOpEvent&)>;
+
+// 20261006 ZJH P2-3 虚拟对象示教的一步（BV「计算虚拟对象位置」对话框 CDlgCalcuVirtualObject 的按钮，08 §4.4.2；界面在 P2-5）。
+// 界面经 AlignEngine::postVirtualTeach 投进引擎线程执行，一律不回复 PLC；结果看状态快照的 virtualTeach
+enum class AlignVirtualTeachOp {
+    SnapObject,      // 20261006 ZJH 拍对象位置 nPos（BV SingleCameraAlignerObjectSearchExFOBJ：同 FOBJ 单位置，写对象结果槽与轴位槽、按规则落盘）
+    SnapVirtual,     // 20261006 ZJH 拍虚拟对象位置 nPos（BV FVOJ：读 PLC 当前轴位、虚拟对象模板只用模板 0，写虚拟对象结果槽，不落盘）
+    Compute,         // 20261006 ZJH 按两张结果槽求偏移（BV CalculateObjectToVirtualMarkOffset，扩展号 nEx）
+    ComputeManual,   // 20261006 ZJH 手输偏移（BV CalculateObjectToVirtualMarkOffset_NoVirtualSearch，只不分离 N=2；vecManual N 个）
+    Save             // 20261006 ZJH 存偏移（BV SetAndSaveVirtualMarkOffset：vecOffsets N 个写进第 k + N·nEx 项并落盘；品种没开虚拟对象时什么都不改）
+};
+struct AlignVirtualTeachRequest {
+    AlignVirtualTeachOp eOp = AlignVirtualTeachOp::SnapObject;   // 20261006 ZJH 哪一步
+    int nPos = 0;                 // 20261006 ZJH 拍照的位置（0 起；SnapObject / SnapVirtual）
+    int nEx = 0;                  // 20261006 ZJH 扩展号（Compute / ComputeManual / Save；越出 [0, 扩展数] 按 0）
+    QVector<Vec2> vecManual;      // 20261006 ZJH 手输偏移（ComputeManual，Mark 坐标系 mm，N 个）
+    QVector<Vec2> vecOffsets;     // 20261006 ZJH 要存的偏移（Save，N 个）
+};
+// 20261006 ZJH P2-3 虚拟对象示教的状态（状态快照里带着；只在引擎线程上改）
+struct AlignVirtualTeachState {
+    quint64 nSeq = 0;             // 20261006 ZJH 处理完的示教步数（投一步、等它涨）
+    bool bLastOk = false;         // 20261006 ZJH 最近一步成没成
+    QString strLastError;         // 20261006 ZJH 最近一步失败的原因（已翻译）
+    QVector<bool> vecObjectOk;    // 20261006 ZJH 各位置对象结果槽有没有有效结果（N 个）
+    QVector<bool> vecVirtualOk;   // 20261006 ZJH 各位置虚拟对象结果槽有没有有效结果（N 个）
+    QVector<Vec2> vecOffsets;     // 20261006 ZJH 最近一次 Compute / ComputeManual 算出的偏移（N 个；分离时后半为 0）
+};
 
 // 20261005 ZJH 一个结果槽的摘要（界面与用例看）
 struct AlignSlotBrief {
@@ -214,6 +248,7 @@ struct AlignEngineStatus {
     int nMultiTargetIndex = 0;              // 20261005 ZJH 粘滞：多目标号
     bool bHasOutputs = false;               // 20261005 ZJH 有没有算过对位
     AlignOutputs lastOutputs;               // 20261005 ZJH 最近一次对位的 P / C / O / A
+    AlignVirtualTeachState virtualTeach;    // 20261006 ZJH P2-3 虚拟对象示教的状态
     // ---- 通信 ----
     BvIoError eLastIoError = BvIoError::None;   // 20261005 ZJH 最近一次读写失败的分类
     QString strLastIoError;                 // 20261005 ZJH 最近一次读写失败的原文

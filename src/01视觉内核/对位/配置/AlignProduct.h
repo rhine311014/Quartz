@@ -8,6 +8,7 @@
 // 虚拟对象、多标记点…）原样留在各层的 extra 里往返**，免得后续期次再导一次（10 章 §1.3）。
 // 20261006 ZJH P2-2a：自选点、对角补偿尺寸与模式、八字、分区域补偿改成有类型成员（引擎接线要用）；焊接、折弯、实时补偿、虚拟对象、
 // 多标记点仍原样留在 extra（各自期次接手）。
+// 20261006 ZJH P2-3：虚拟对象（VObjectEnable / VObjectOffset）与位置虚拟（ProductPositionVirtualInfo）改成有类型成员。
 //
 // 为什么不放进方案（Solution）：PLC 指令（FOFS 写补偿、FSPC 切品种）在引擎线程上改这些数，要「改了即落盘、重启可恢复」（S-RT-11）；
 // 方案无锁、只在关窗 / 换型 / 编辑器保存时落盘，为一次补偿去整份存方案还会把工程师别的未存改动一起写盘。读写与线程契约见 AlignDataStore。
@@ -134,6 +135,12 @@ struct AlignProduct {
     ProductSizeInfo size;               // 20261006 ZJH ProductSizeInfo{ObjectL1, ObjectW1, TargetL2, TargetW2, OffsetXYEnable, OffsetF1, OffsetF2}（对角补偿）
     EightShapeParam eightShape;         // 20261006 ZJH EnableEightShapeAlign / EightShapeAlignMode / EightShapeAngle（八字补偿，S-OFS-07）
     AlignOffsetByArea regionOffset;     // 20261006 ZJH AlignOffsetByArea（分区域补偿，S-OFS-09）
+    // --- G 虚拟（P2-3 起有类型；之前原样留在 extra 的 bvAlignParam 里）---
+    bool bVirtualObjectEnable = false;  // 20261006 ZJH VObjectEnable：对象平台坐标改用虚拟对象 Mark（02 §2.5.6；FVAS 改它）
+    // 20261006 ZJH VObjectOffset/Offset<k>{X,Y,D}：虚拟对象偏移（Mark 坐标系下，mm；D 恒 0、只为往返）。下标 = 位置 + N·扩展号；
+    // 表短于 N·(1+扩展数) 时缺的项按 0（BV 加载时按 N·(1+扩展数) 补零，07 §6）
+    QVector<OffsetEntry> vecVirtualObjectOffset;
+    PositionVirtualInfo positionVirtual;   // 20261006 ZJH ProductPositionVirtualInfo（位置虚拟，02 §2.5.5；FVPC 改它）
     // --- C 检查模式（每个扩展序号一组，至少一组）---
     QVector<AlignCheckInfo> vecChecks{AlignCheckInfo()};   // 20261005 ZJH CheckInfo_0..Max
     // --- F 模板 ---

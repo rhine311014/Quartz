@@ -75,6 +75,10 @@
             <translation>object</translation>
         </message>
         <message>
+            <source>虚拟对象</source>
+            <translation>virtual object</translation>
+        </message>
+        <message>
             <source>标定</source>
             <translation>calibration</translation>
         </message>
@@ -355,6 +359,10 @@
         <message>
             <source>对位工位 %1 的内部指令排队已满</source>
             <translation>The internal command queue of alignment workstation %1 is full</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的引擎没在运行，不能做虚拟对象示教</source>
+            <translation>Alignment workstation %1: engine is not running, cannot teach the virtual object</translation>
         </message>
         <message>
             <source>下发品种相机参数失败：%1</source>
@@ -705,6 +713,14 @@
             <translation>Calibration diagnosis: %1 issue(s) found</translation>
         </message>
         <message>
+            <source>虚拟位置拷贝的目的槽 %1 不存在</source>
+            <translation>Destination slot %1 of the virtual position copy does not exist</translation>
+        </message>
+        <message>
+            <source>标定虚拟位置拷贝：槽 %1 → 槽 %2</source>
+            <translation>Calibration virtual position copy: slot %1 → slot %2</translation>
+        </message>
+        <message>
             <source>标定完成：位置 %1，B = (%2, %3)</source>
             <translation>Calibration finished: position %1, B = (%2, %3)</translation>
         </message>
@@ -763,6 +779,10 @@
         <message>
             <source>补偿号错误</source>
             <translation>Offset index error</translation>
+        </message>
+        <message>
+            <source>产品尺寸为空</source>
+            <translation>Product size is empty</translation>
         </message>
         <message>
             <source>标定信息为空</source>
@@ -855,6 +875,10 @@
         <message>
             <source>标定定位失败</source>
             <translation>Calibration locate failed</translation>
+        </message>
+        <message>
+            <source>设置虚拟 Mark 失败</source>
+            <translation>Failed to set the virtual Mark</translation>
         </message>
         <message>
             <source>相机未在采集</source>
@@ -1085,8 +1109,52 @@
             <translation>Position has no mapped station or target locate node</translation>
         </message>
         <message>
+            <source>不分离工位开着位置虚拟总开关：BetterVision 对位分派没有对应的情形</source>
+            <translation>Non-separated workstation with the position virtual master switch on: BetterVision alignment dispatch has no matching case</translation>
+        </message>
+        <message>
+            <source>位置虚拟只支持目标对象分离 8 位置（当前 %1 位）</source>
+            <translation>Position virtual only supports 8 separated target/object positions (current: %1)</translation>
+        </message>
+        <message>
+            <source>对象产品尺寸 L1 / W1 必须为正（%1 / %2）</source>
+            <translation>Object product size L1 / W1 must be positive (%1 / %2)</translation>
+        </message>
+        <message>
+            <source>目标产品尺寸 L2 / W2 必须为正（%1 / %2）</source>
+            <translation>Target product size L2 / W2 must be positive (%1 / %2)</translation>
+        </message>
+        <message>
+            <source>对象位置虚拟模式 %1 非法</source>
+            <translation>Object position virtual mode %1 is invalid</translation>
+        </message>
+        <message>
+            <source>目标位置虚拟模式 %1 非法</source>
+            <translation>Target position virtual mode %1 is invalid</translation>
+        </message>
+        <message>
+            <source>对位分派 Case3（位置虚拟）：对象模式 %1、目标模式 %2</source>
+            <translation>Alignment dispatch Case3 (position virtual): object mode %1, target mode %2</translation>
+        </message>
+        <message>
+            <source>对象按产品尺寸补角点失败</source>
+            <translation>Failed to complete object corners from the product size</translation>
+        </message>
+        <message>
+            <source>对象位置虚拟：模式 %1，按 L1 = %2、W1 = %3 补出另两角</source>
+            <translation>Object position virtual: mode %1, the other two corners completed with L1 = %2, W1 = %3</translation>
+        </message>
+        <message>
             <source>目标位置 %1：跨 PC 读回的平台坐标缺失</source>
             <translation>Target position %1: cross-PC platform coordinate is missing</translation>
+        </message>
+        <message>
+            <source>目标按产品尺寸补角点失败</source>
+            <translation>Failed to complete target corners from the product size</translation>
+        </message>
+        <message>
+            <source>目标位置虚拟：模式 %1，按 L2 = %2、W2 = %3 补出另两角</source>
+            <translation>Target position virtual: mode %1, the other two corners completed with L2 = %2, W2 = %3</translation>
         </message>
         <message>
             <source>八字补偿：%1</source>
@@ -1348,6 +1416,130 @@
             <source>[位置%1]手动选点 (%2, %3)</source>
             <translation>[Position %1] manual pick (%2, %3)</translation>
         </message>
+        <message>
+            <source>FVAS：品种 %1 虚拟对象 Mark 开（已落盘）</source>
+            <translation>FVAS: product %1 virtual object Mark on (saved)</translation>
+        </message>
+        <message>
+            <source>FVAS：品种 %1 虚拟对象 Mark 关（已落盘）</source>
+            <translation>FVAS: product %1 virtual object Mark off (saved)</translation>
+        </message>
+        <message>
+            <source>读产品尺寸失败：%1</source>
+            <translation>Failed to read the product size: %1</translation>
+        </message>
+        <message>
+            <source>FVPC：系统虚拟模式 %1，对象 %2、目标 %3%4</source>
+            <translation>FVPC: system virtual mode %1, object %2, target %3%4</translation>
+        </message>
+        <message>
+            <source>，产品尺寸 L1 %1 W1 %2 L2 %3 W2 %4</source>
+            <translation>, product size L1 %1 W1 %2 L2 %3 W2 %4</translation>
+        </message>
+        <message>
+            <source>虚拟对象 Mark 回放失败（%1）：位置数 %2（%3）求不出 Mark 坐标系或偏移表不够</source>
+            <translation>Virtual object Mark replay failed (%1): with %2 positions (%3) the Mark coordinate system cannot be built or the offset table is too short</translation>
+        </message>
+        <message>
+            <source>分离</source>
+            <translation>separated</translation>
+        </message>
+        <message>
+            <source>不分离</source>
+            <translation>not separated</translation>
+        </message>
+        <message>
+            <source>虚拟对象 Mark[%1]：(%2, %3) → (%4, %5)</source>
+            <translation>Virtual object Mark[%1]: (%2, %3) → (%4, %5)</translation>
+        </message>
+        <message>
+            <source>示教位置 %1 不在 1..%2</source>
+            <translation>Teach position %1 is not in 1..%2</translation>
+        </message>
+        <message>
+            <source>当前品种没有开启虚拟对象 Mark</source>
+            <translation>The current product has not enabled the virtual object Mark</translation>
+        </message>
+        <message>
+            <source>位置没有映射工位或虚拟对象定位节点</source>
+            <translation>Position is not mapped to a workstation or a virtual object locating node</translation>
+        </message>
+        <message>
+            <source>[位置%1]虚拟对象模板曝光表没有导入，不切曝光</source>
+            <translation>[Position %1] virtual object template exposure table was not imported, exposure not switched</translation>
+        </message>
+        <message>
+            <source>示教拍照等待时停止运行</source>
+            <translation>Run stopped while waiting to snap for teaching</translation>
+        </message>
+        <message>
+            <source>[位置%1]虚拟对象定位失败</source>
+            <translation>[Position %1] virtual object locating failed</translation>
+        </message>
+        <message>
+            <source>[位置%1]对象定位失败</source>
+            <translation>[Position %1] object locating failed</translation>
+        </message>
+        <message>
+            <source>[位置%1]示教%2：(%3, %4, %5)，轴位 (%6, %7, %8)</source>
+            <translation>[Position %1] taught %2: (%3, %4, %5), axes (%6, %7, %8)</translation>
+        </message>
+        <message>
+            <source>虚拟对象</source>
+            <translation>virtual object</translation>
+        </message>
+        <message>
+            <source>结果槽个数与位置数 %1 不一致</source>
+            <translation>Result slot count does not match the position count %1</translation>
+        </message>
+        <message>
+            <source>虚拟对象位置 %1 没有定位成功</source>
+            <translation>Virtual object position %1 was not located successfully</translation>
+        </message>
+        <message>
+            <source>虚拟对象与对象拍照时的 D 轴不一致（差超过 1e-6）</source>
+            <translation>D axis differs between the virtual object and object snaps (difference over 1e-6)</translation>
+        </message>
+        <message>
+            <source>对象位置 %1 换算平台坐标失败（%2）</source>
+            <translation>Object position %1 failed to convert to platform coordinates (%2)</translation>
+        </message>
+        <message>
+            <source>虚拟对象位置 %1 换算平台坐标失败（%2）</source>
+            <translation>Virtual object position %1 failed to convert to platform coordinates (%2)</translation>
+        </message>
+        <message>
+            <source>求虚拟对象偏移失败（%1）：只支持分离 4 位、不分离 2..6 位</source>
+            <translation>Failed to compute the virtual object offsets (%1): only 4 separated or 2..6 non-separated positions are supported</translation>
+        </message>
+        <message>
+            <source>虚拟对象偏移[%1]：(%2, %3)</source>
+            <translation>Virtual object offset[%1]: (%2, %3)</translation>
+        </message>
+        <message>
+            <source>对象各次拍照的 D 轴不一致（差超过 1e-6）</source>
+            <translation>D axis differs between object snaps (difference over 1e-6)</translation>
+        </message>
+        <message>
+            <source>手输虚拟对象偏移只支持不分离 2 位置</source>
+            <translation>Manual virtual object offsets only support 2 non-separated positions</translation>
+        </message>
+        <message>
+            <source>手输偏移个数 %1 与位置数 %2 不一致</source>
+            <translation>Manual offset count %1 does not match the position count %2</translation>
+        </message>
+        <message>
+            <source>存虚拟对象偏移：当前品种没开虚拟对象 Mark，什么都不改</source>
+            <translation>Save virtual object offsets: the current product has not enabled the virtual object Mark, nothing changed</translation>
+        </message>
+        <message>
+            <source>要存的偏移个数 %1 与位置数 %2 不一致</source>
+            <translation>Offset count to save %1 does not match the position count %2</translation>
+        </message>
+        <message>
+            <source>存虚拟对象偏移：品种 %1、扩展 %2，%3 项</source>
+            <translation>Saved virtual object offsets: product %1, extension %2, %3 entries</translation>
+        </message>
     </context>
     <context>
         <name>AlignJson</name>
@@ -1417,6 +1609,10 @@
         <message>
             <source>%1 启用了分区域补偿，但行 %2 × 列 %3 不在 1..25 内（行、列都至少 1）或区域尺寸不是有限数</source>
             <translation>%1 enables regional offset, but rows %2 × columns %3 is not within 1..25 (rows and columns at least 1) or the area size is not finite</translation>
+        </message>
+        <message>
+            <source>%1 最多 %2 项，当前 %3 项</source>
+            <translation>%1 allows at most %2 entries, currently %3</translation>
         </message>
         <message>
             <source>%1 不能为负</source>
@@ -1836,18 +2032,6 @@
             <translation>carried over from the previous slot (X-97: BV reuses the calibration result object across slots)</translation>
         </message>
         <message>
-            <source>虚拟对象 Mark（对象平台坐标改用虚拟 Mark，P2）</source>
-            <translation>Virtual object mark (object stage coordinates replaced by virtual marks, P2)</translation>
-        </message>
-        <message>
-            <source>对象位置虚拟模式（P2）</source>
-            <translation>Object position virtual mode (P2)</translation>
-        </message>
-        <message>
-            <source>目标位置虚拟模式（P2）</source>
-            <translation>Target position virtual mode (P2)</translation>
-        </message>
-        <message>
             <source>AOI 实时在线补偿（会改基础补偿，P5）</source>
             <translation>AOI online offset (changes the base offset, P5)</translation>
         </message>
@@ -1890,6 +2074,18 @@
         <message>
             <source>%1：分区域补偿已启用，但行 %2 × 列 %3 不在 1..25 内（行、列都至少 1，S-OFS-09），不导入</source>
             <translation>%1: regional offset is enabled, but rows %2 × columns %3 is not within 1..25 (rows and columns at least 1, S-OFS-09); not imported</translation>
+        </message>
+        <message>
+            <source>虚拟对象 Mark 已启用，但位置数 %1（%2）的组合 BV 求不出 Mark 坐标系、每次对位都失败（只认分离 4 位 / 不分离 2–6 位）；照导</source>
+            <translation>Virtual object Mark is enabled, but with %1 positions (%2) BV cannot build the Mark coordinate system and every alignment fails (only 4 separated / 2–6 non-separated positions); imported as is</translation>
+        </message>
+        <message>
+            <source>分离</source>
+            <translation>separated</translation>
+        </message>
+        <message>
+            <source>位置虚拟的品种标志开着，但平台选项 EnableTargetAndObjectPositionVirtualMode 关着：BV 不执行，原样保留</source>
+            <translation>Position virtual product flags are on, but the platform option EnableTargetAndObjectPositionVirtualMode is off: BV does not apply them, kept as is</translation>
         </message>
         <message>
             <source>%1已启用，P1 不支持</source>
@@ -2112,10 +2308,6 @@
             <translation>No platform table file, BV built-in M2 table used: 1 workstation XYD, 1 camera, 2 positions, target moves with stage (07 4.5)</translation>
         </message>
         <message>
-            <source>对象 / 目标虚拟点模式（虚拟模式，P2）</source>
-            <translation>Object / target virtual point mode (virtual mode, P2)</translation>
-        </message>
-        <message>
             <source>贴合轴（P6）</source>
             <translation>Fit axis (P6)</translation>
         </message>
@@ -2302,6 +2494,14 @@
         <message>
             <source>二维码数据区已配置：原样保留，P1 不执行（P5 读码）</source>
             <translation>QR code data area configured: kept as is, not executed in P1 (P5 code reading)</translation>
+        </message>
+        <message>
+            <source>位置虚拟总开关开着，但工位不是目标对象分离：BV 对位分派没有对应情形、每次对位都失败（02 §2.5.1），照导</source>
+            <translation>Position virtual master switch is on, but the workstation is not target/object separated: BV alignment dispatch has no matching case and every alignment fails (02 §2.5.1); imported as is</translation>
+        </message>
+        <message>
+            <source>位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败，照导</source>
+            <translation>Position virtual master switch is on, but the workstation has %1 separated positions (only 8 are supported): alignment fails when a product enables position virtual; imported as is</translation>
         </message>
         <message>
             <source>权限树不导入（QU-09：沿用 Quartz 用户体系）</source>
@@ -7523,10 +7723,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %1 model %2 does not have the Hikvision MV- prefix: brand set to Hik (P1 only has the Hikvision camera plugin); check it in the device window</translation>
         </message>
         <message>
-            <source>%1 模板 %2 份没装进位置工位（虚拟对象 / 关联 / 检测定位归 P2）</source>
-            <translation>%1 templates (%2) were not loaded into position stations (virtual-object / calib-target / inspection locating is P2)</translation>
-        </message>
-        <message>
             <source>位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）</source>
             <translation>Position %1 software gamma "%2" is outside [0,10]; using 1 (no change)</translation>
         </message>
@@ -7577,6 +7773,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>无</source>
             <translation>none</translation>
+        </message>
+        <message>
+            <source>%1 模板 %2 份没装进位置工位（关联标定归 P6、检测归 P5）</source>
+            <translation>%1 templates: %2 not installed into position workstations (calibration association is P6, inspection is P5)</translation>
         </message>
         <message>
             <source>品种 %1 位置 %2 的标定模板 0 不可用：标定指令（FCLB）只用模板 0，候补模板帮不上——这个品种不装标定模板，切到它标定这个位置时报标定模板无效</source>

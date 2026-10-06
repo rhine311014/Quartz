@@ -1362,13 +1362,11 @@ TEST_CASE("P1-5b BV 样例（本机有 VSConfig 才跑）：整套导入成可�
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));
     RootGuard root;
     // 20261006 ZJH 先只读导入一遍，把每个（工位, 相机号）都映射到同一台模拟相机（样例三个工位共用一台海康相机）
-    BvImportOptions io;
-    io.bAllowUnsupported = true;   // 20261006 ZJH 样例 WS0 开了虚拟对象（P1 不支持），迁移预演放行
+    BvImportOptions io;            // 20261006 ZJH P2-3：样例 WS0 开着虚拟对象 Mark，不再需要放行不支持项
     BvImportResult res;
     QString strErr;
     REQUIRE_MESSAGE(BvConfigImporter::importDir(sampleRoot(), io, &res, &strErr), s8(strErr));
-    AlignImportOptions opt;
-    opt.bAllowUnsupported = true;
+    AlignImportOptions opt;        // 20261006 ZJH P2-3：同上，缺省（不放行）即可导入并装配
     int nPositions = 0;
     for (const AlignWorkstationConfig& ws : res.config.vecWorkstations) {
         for (const AlignPositionConfig& pos : ws.vecPositions) {
@@ -1397,7 +1395,8 @@ TEST_CASE("P1-5b BV 样例（本机有 VSConfig 才跑）：整套导入成可�
     // 20261006 ZJH P1-7 有模板的品种：样例每个工位只有品种 1（Jobs/001、JobCalibs/001）有模板——逐工位从导入结果里数
     QHash<QString, QSet<QString>> mapTplProducts;   // 20261006 ZJH BV 工位 → 有 P1 模板（目标 / 对象 / 标定）的品种键
     for (const BvTemplateRef& ref : res.vecTemplates) {
-        if (ref.strKind == QLatin1String("Target") || ref.strKind == QLatin1String("Object") || ref.strKind == QLatin1String("Calib")) {
+        if (ref.strKind == QLatin1String("Target") || ref.strKind == QLatin1String("Object") || ref.strKind == QLatin1String("Calib")
+            || ref.strKind == QLatin1String("VirtualObject")) {   // 20261006 ZJH P2-3 虚拟对象模板同样装进位置工位
             mapTplProducts[ref.strWorkstation].insert(QString::number(ref.nProduct));
         }
     }
@@ -1414,7 +1413,18 @@ TEST_CASE("P1-5b BV 样例（本机有 VSConfig 才跑）：整套导入成可�
             for (const QString& strKey : lstKeys) CHECK(mapTplProducts.value(strWs).contains(strKey));
         }
     }
-    CHECK(nBvNodes == 14);   // 20261006 ZJH 16 份 101 里目标 / 对象 / 标定 14 份（WS0 的 2 份虚拟对象归 P2 不装）
+    CHECK(nBvNodes == 16);   // 20261006 ZJH 16 份 101 全部装进节点（P2-3 起 WS0 的 2 份虚拟对象也装）
+    CHECK_FALSE(warnHas(out, QStringLiteral("没装进位置工位")));   // 20261006 ZJH P2-3：不再有「VirtualObject 模板没装进位置工位」
+    // 20261006 ZJH WS0 的两个位置映射了虚拟对象节点（虚拟对象示教拍它）
+    for (const AlignWorkstationConfig& ws : res.config.vecWorkstations) {
+        if (ws.strName != QStringLiteral("WS0")) continue;
+        const AlignConfig cfgNow = [&] { AlignConfig c; QString e; REQUIRE(AlignConfig::fromJson(sol.align, &c, &e)); return c; }();
+        const AlignWorkstationConfig* pWs = cfgNow.workstation(QStringLiteral("WS0"));
+        REQUIRE(pWs != nullptr);
+        REQUIRE(pWs->vecPositions.size() == 2);
+        CHECK(pWs->vecPositions.at(0).virtualObject.strNode == QString::fromUtf8(quartz::app::kAlignImportVirtualObjectNode));
+        CHECK(pWs->vecPositions.at(1).virtualObject.strNode == QString::fromUtf8(quartz::app::kAlignImportVirtualObjectNode));
+    }
     // 20261006 ZJH P1-7 首次切品种的训练耗时（现场模板）：顶层模板清空（不让它在装配时先训好、被品种共用），product = 0 第一次跑 = 在这一帧里训练，
     // 再跑一次 = 命中缓存；没有模板的品种（下标 1）报 −12。图用该品种模板 0 的训练图本身（参考点应回到训练时的位置）
     {

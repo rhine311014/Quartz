@@ -148,8 +148,10 @@ bool readPosition(const QJsonObject& o, const QString& strPath, const AlignWorks
     if (!readMarkRef(in, "target", &pos.target, pErr)) return false;                      // 20261005 ZJH 目标 Mark
     if (!readMarkRef(in, "object", &pos.object, pErr)) return false;                      // 20261005 ZJH 对象 Mark
     if (!readMarkRef(in, "calib", &pos.calib, pErr)) return false;                        // 20261005 ZJH 标定 Mark
+    if (!readMarkRef(in, "virtualObject", &pos.virtualObject, pErr)) return false;        // 20261006 ZJH P2-3 虚拟对象 Mark（缺键 = 不做）
     // 20261005 ZJH 配了节点却没说在哪个工位：装配期就拒（否则运行时这一位置静默不拍）
-    const bool bAnyNode = !pos.target.strNode.isEmpty() || !pos.object.strNode.isEmpty() || !pos.calib.strNode.isEmpty();
+    const bool bAnyNode = !pos.target.strNode.isEmpty() || !pos.object.strNode.isEmpty() || !pos.calib.strNode.isEmpty()
+                          || !pos.virtualObject.strNode.isEmpty();   // 20261006 ZJH P2-3 虚拟对象节点同样要有工位
     if (bAnyNode && pos.strStation.isEmpty()) {
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1 配了定位节点但缺 station（Quartz 工位名）").arg(strPath));
     }
@@ -168,6 +170,10 @@ QJsonObject positionJson(const AlignPositionConfig& pos) {
     o.insert(QStringLiteral("target"), markRefJson(pos.target));     // 20261005 ZJH 目标 Mark
     o.insert(QStringLiteral("object"), markRefJson(pos.object));     // 20261005 ZJH 对象 Mark
     o.insert(QStringLiteral("calib"), markRefJson(pos.calib));       // 20261005 ZJH 标定 Mark
+    // 20261006 ZJH P2-3 虚拟对象 Mark：配了才写（没配的位置不多出一个空键，P2-3 之前的方案存一次逐字不变）
+    if (!pos.virtualObject.strNode.isEmpty() || pos.virtualObject.nCandidateCount != 0 || !pos.virtualObject.extra.isEmpty()) {
+        o.insert(QStringLiteral("virtualObject"), markRefJson(pos.virtualObject));
+    }
     return o;   // 20261005 ZJH 返回
 }
 
@@ -336,6 +342,7 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     // 20261006 ZJH P2-2b 手动选点上限：1 s .. 10 min（0 或负数会让选点一弹出就超时，过大等于没有上限，都是配错）
     if (!in.optInt("manualPickTimeoutMs", &p.nManualPickTimeoutMs, 1000, 600000, pErr)) return false;
     if (!in.optBool("sizeCheckAngleEnable", &p.bSizeCheckAngleEnable, pErr)) return false;             // 20261006 ZJH P2-2b 尺寸复核角度检查（X-47 修正开关）
+    if (!in.optBool("positionVirtualMode", &p.bPositionVirtualMode, pErr)) return false;               // 20261006 ZJH P2-3 目标与对象位置虚拟模式总开关
     p.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = p;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -391,6 +398,7 @@ QJsonObject optionsJson(const AlignPlatformOptions& p) {
     o.insert(QStringLiteral("setVisionManualSearchToPlc"), p.bSetVisionManualSearchToPlc);   // 20261006 ZJH P2-2b 手动选点通知 PLC
     o.insert(QStringLiteral("manualPickTimeoutMs"), p.nManualPickTimeoutMs);              // 20261006 ZJH P2-2b 手动选点上限
     o.insert(QStringLiteral("sizeCheckAngleEnable"), p.bSizeCheckAngleEnable);            // 20261006 ZJH P2-2b 尺寸复核角度检查
+    o.insert(QStringLiteral("positionVirtualMode"), p.bPositionVirtualMode);              // 20261006 ZJH P2-3 位置虚拟总开关
     return o;   // 20261005 ZJH 返回
 }
 
@@ -529,9 +537,10 @@ QJsonObject systemJson(const AlignSystemConfig& s) {
 
 // 20261005 ZJH 角色名（报错用）：目标 / 对象 / 标定
 QString roleName(int nRole) {
-    switch (nRole) {   // 20261005 ZJH 0 目标 / 1 对象 / 其余 标定
+    switch (nRole) {   // 20261005 ZJH 0 目标 / 1 对象 / 3 虚拟对象 / 其余 标定
         case 0: return QCoreApplication::translate("AlignConfig", "目标");   // 20261005 ZJH 目标 Mark
         case 1: return QCoreApplication::translate("AlignConfig", "对象");   // 20261005 ZJH 对象 Mark
+        case 3: return QCoreApplication::translate("AlignConfig", "虚拟对象");   // 20261006 ZJH P2-3 虚拟对象 Mark
         default: break;                                                       // 20261005 ZJH 其余落到标定
     }
     return QCoreApplication::translate("AlignConfig", "标定");   // 20261005 ZJH 标定 Mark
@@ -702,8 +711,8 @@ bool AlignConfig::checkReferences(const QHash<QString, QSet<QString>>& mapStatio
                                   .arg(ws.strName, ws.comm.strChannel));
         }
         for (const AlignPositionConfig& pos : ws.vecPositions) {                       // 20261005 ZJH 逐个位置
-            const AlignMarkRef* apRef[3] = {&pos.target, &pos.object, &pos.calib};     // 20261005 ZJH 三类 Mark
-            for (int nRole = 0; nRole < 3; ++nRole) {                                  // 20261005 ZJH 0 目标 / 1 对象 / 2 标定
+            const AlignMarkRef* apRef[4] = {&pos.target, &pos.object, &pos.calib, &pos.virtualObject};   // 20261005 ZJH 四类 Mark（20261006 ZJH P2-3 加虚拟对象）
+            for (int nRole = 0; nRole < 4; ++nRole) {                                  // 20261005 ZJH 0 目标 / 1 对象 / 2 标定 / 3 虚拟对象
                 const QString& strNode = apRef[nRole]->strNode;                        // 20261005 ZJH 节点名
                 if (strNode.isEmpty()) {                                               // 20261005 ZJH 这一类不做：不查
                     continue;                                                          // 20261005 ZJH 下一类

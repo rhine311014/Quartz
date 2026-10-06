@@ -404,6 +404,15 @@ struct ProductSizeInfo {
     bool bOffsetXYEnable = false;    // 20261006 ZJH m_bOffsetXYEnable：对角补偿是否叠加尺寸差平移
 };
 
+// 20261006 ZJH P2-3 品种的位置虚拟设置（BV CProductPositionVirtualInfo，缺省全关、模式 0，ATP:39-45）：
+// 系统选项「目标与对象位置虚拟模式」也开着时才生效（02 §2.5.1 Case3、03 §1.7）
+struct PositionVirtualInfo {
+    bool bObjectEnable = false;   // 20261006 ZJH EnableObjectPositionVirtualMode：对象侧按产品尺寸补角点
+    bool bTargetEnable = false;   // 20261006 ZJH EnableTargetPositionVirtualMode：目标侧按产品尺寸补角点
+    int nObjectMode = 0;          // 20261006 ZJH ObjectPositionVirtualMode：0=12 拍 34 虚、1=34 拍 12 虚、2=13 拍 24 虚、3=24 拍 13 虚
+    int nTargetMode = 0;          // 20261006 ZJH TargetPositionVirtualMode：同上，位置 5..8
+};
+
 // 20261005 ZJH 求解参数（BV CAlignerParam 的求解子集，缺省值同 ATP:3305-3330）
 struct AlignSolveParam {
     Align2v2Mode e2v2 = Align2v2Mode::MainPosCenter;     // 20261005 ZJH 2v2 方式，缺省 0

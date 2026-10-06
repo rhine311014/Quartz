@@ -18,7 +18,8 @@
 //               20261006 ZJH P2-2a：FMCO / FAFO（AlignEngineP2.cpp），对位族接上 3v3–5v5、对角 / 八字 / 目标固定 / 分区域补偿、居中基准、
 //               多目标槽与多标定扩展槽，FACO 固定目标验证中不回复（postInternalCommand + setFixTargetCheckActive）；
 //               20261006 ZJH P2-2b：FGTW / FGTP 与跨 PC 目标、FGAP / FGTC、FTGG / FOBG、FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN
-//               （AlignEngineP2b.cpp），尺寸复核与手动选点（AlignEngineCheck.cpp）。
+//               （AlignEngineP2b.cpp），尺寸复核与手动选点（AlignEngineCheck.cpp）；
+//               20261006 ZJH P2-3：FVAS / FVPC 与虚拟对象示教（AlignEngineVirtual.cpp），对位计算接上虚拟对象 Mark 与位置虚拟（Case3）。
 //   其余指令按「未实现」处理：清触发、不回复、报警 5001 注明未实现（S-HSK-07、QZ-32）。
 //
 // 已登记的偏离 BV（差异登记表 P1-4B / P1-4C 两节）：测试旗改显式「顶层一律回复」（S-SNP-09）、FTGC / FCNT 集合版入口失败用本指令的回复（X-26）、
@@ -44,6 +45,7 @@
 #include <QSet>                 // 切曝光后要丢一帧的位置
 #include <QString>              // 名字与报错
 #include <QVector>              // 槽与位置列表
+#include <array>                // 20261006 ZJH P2-3 位置虚拟实拍的两个位置
 #include <atomic>               // 停止标志
 #include <cstdint>              // std::int32_t
 #include <deque>                // 20261006 ZJH P2-2a 内部指令队列
@@ -105,6 +107,9 @@ public:
     // 20261006 ZJH 评审 m4：白名单只放 FACO（BV 固定目标验证对话框直接调的就是 OnlineAlignExFACO），类别强制按表内指令（Normal）执行；
     // 其余指令拒绝并在 *pErr 点名。20261006 ZJH 评审 M1：队列不跨启停——stop() 收尾与 start() 清空，停之前没取走的内部指令作废
     bool postInternalCommand(const BvCommand& cmd, QString* pErr);
+    // 20261006 ZJH P2-3：投递一步虚拟对象示教（BV「计算虚拟对象位置」对话框，08 §4.4.2；界面在 P2-5）。任意线程调：与内部指令同一条队列，
+    // 引擎线程下一拍、先于 PLC 轮询执行，一律不回复 PLC；结果看状态快照的 virtualTeach（nSeq 涨 1）。没在跑 / 排队已满返回假并写 *pErr
+    bool postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr);
 
     // 20261006 ZJH P2-2b：手动选点端口（S-HSK-12、04 §4.6、QU-10）。只在引擎没运行时设（控制线程）；nullptr = 没接——
     // 开着手动选点时一律按「没选成」失败（指令照定位失败回复）。端口由调用方持有、生命周期长于本对象
@@ -192,6 +197,12 @@ private:
         double dD = 0.0;              // 20261005 ZJH 精度 D
         bool bMaxTimes = false;       // 20261005 ZJH 改过最多对位次数
         int nMaxTimes = 1;            // 20261005 ZJH 最多对位次数
+    };
+    // 20261006 ZJH P2-3 内部队列的一项：内部指令（FACO，固定目标验证）或一步虚拟对象示教
+    struct InternalItem {
+        bool bTeach = false;                 // 20261006 ZJH 真 = 虚拟对象示教
+        BvCommand cmd;                       // 20261006 ZJH 内部指令（bTeach 假时）
+        AlignVirtualTeachRequest teach;      // 20261006 ZJH 示教一步（bTeach 真时）
     };
     // 20261005 ZJH 当前这条指令的执行记录（回复、错误，进状态快照）
     struct CommandCtx {
@@ -312,7 +323,9 @@ private:
     bool camerasReady();                     // 20261005 ZJH 本工位映射的全部位置工位都能拍（X-16【修】一律检查）
     // 20261005 ZJH 设三个补偿号（粘滞，S-CMD-08 / S-OFS-05）：补偿号与下料补偿号按 eOffsetIndexRule，目标固定补偿号只收 [0,25)
     void applyOffsetIndices(int nOffset, int nBench, int nTarFix, bool bSetBench, bool bSetTarFix);
-    void recomputeSucceedFlags(bool bTarget, bool bObject);   // 20261005 ZJH 按逐位置 OK 重算「已拍好」旗（S-RT-07）
+    // 20261005 ZJH 按逐位置 OK 重算「已拍好」旗（S-RT-07）。20261006 ZJH P2-3 bVirtualSubset：位置虚拟时该侧只看实拍的两个位置
+    //（FACO / FALG / FAAL 是，VA:34123-34192、55139-55216、57539-57617；拍完即对位不是，VA:33433-34095 没有虚拟分支）
+    void recomputeSucceedFlags(bool bTarget, bool bObject, bool bVirtualSubset = false);
     // 20261005 ZJH 对位计算（BV ExecuteAlign 的 Case1 / Case2，02 §2.5–§2.8）：像素→平台 → 对象重构 → 补偿 → 目标换算 → 目标轴修正 →
     // 目标重构 → 目标补偿 → 求解 → 四个输出量。成功写 m_poseRaw* 与 m_lastOutputs；失败记 7100…7109 并返回假。
     // 20261006 ZJH P2-2a：输入改为显式的 AlignInput（扩展槽 / 多目标 / 居中十字由调用方拼好）；bInnerBench = 居中基准的那一次
@@ -348,6 +361,44 @@ private:
     // 20261006 ZJH FAFO 计算步：对位输入 → 对象 / 目标平台坐标 → 退回目标标定轴位 → 求取（R-045 不重构不补偿）。
     // 20261006 ZJH P2-2b：in 由调用方给（跨 PC 模式 1 时目标是读回的平台坐标）
     bool computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* pFix);
+
+    // ---- 20261006 ZJH P2-3：虚拟对象 Mark 与位置虚拟（AlignEngineVirtual.cpp）----
+    void cmdFvas(const BvCommand& cmd);      // 20261006 ZJH FVAS 虚拟 Mark 开关（03 §2.26：改品种并立即落盘，回 [58, R]）
+    void cmdFvpc(const BvCommand& cmd);      // 20261006 ZJH FVPC 位置虚拟模式与产品尺寸（03 §2.45：模式越出 0..4 归 0、读 B+22 两组 XY 当尺寸）
+    // 20261006 ZJH 某侧生效的位置虚拟模式：系统总开关开且当前品种（存档 + 内存改动，现取）该侧开着时给模式 0..3，否则 −1。
+    // 拍照位置码 11、FACO / FALG / FAAL 判「已拍好」、闭环拍对象、对位分派都用它（BV 各处读的就是当前品种参数）
+    int positionVirtualMode(MarkSide eSide) const;
+    // 20261006 ZJH 闭环（FAAL / FAAC）拍对象的位置：分离 ∧ 系统开 ∧ 品种对象虚拟开 → 实拍两位置；否则对象侧（分离前半 / 不分离全部）。
+    // X-33【修】：BV 在「系统开、品种对象没开」时 FAAL 拍后半、FAAC 拍 {0,1,2,3}，Quartz 一律前半
+    std::vector<int> loopObjectPositions() const;
+    // 20261006 ZJH 本条指令品种（m_prodCmd）的虚拟对象偏移表：补零到 N·(1 + 扩展数) 项（BV 加载时按这个长度补零）
+    std::vector<Vec2> virtualObjectOffsetTable() const;
+    // 20261006 ZJH 对象点换成虚拟对象点（02 §2.5.6 回放，BAT:24480-24632）：品种开着虚拟对象时 *pvecObj 换成回放结果（角度 0、辅助点 0），
+    // 没开原样返回真；回放不成（位置数组合不支持、偏移表下标越界）记 −7 返回假（BV 返回 FALSE 不设错误号，Quartz 记码）
+    bool applyVirtualObject(std::vector<CoordPos>* pvecObj);
+    // 20261006 ZJH 位置虚拟补角点（02 §2.5.5）：pvecSide = 该侧 4 个点（对象 0..3 或目标 4..7）；尺寸 ≤ 0 或模式非法返回假（不改）
+    bool completeSideCorners(MarkSide eSide, int nMode, std::vector<CoordPos>* pvecSide) const;
+    // 20261006 ZJH 某侧位置虚拟实拍的两个位置（positionVirtualMode ≥ 0 且两个位置都在 [0, N) 才给真）。D-152【修】：BV 的实拍子集写死 0..7，
+    // 位置数不足 8 时目标侧 {4..7} 越界（.at() 抛异常）；Quartz 这时按「没开位置虚拟」走常规半区（拍照、已拍好、闭环拍对象），对位分派另回 −10
+    bool positionVirtualPair(MarkSide eSide, std::array<int, 2>* pPair) const;
+    // 20261006 ZJH 本条指令（m_prodCmd）某侧交给重构 / 补角点的位置虚拟模式：系统总开关 ∧ 品种该侧开 ∧ N = 8 时给模式，否则 −1
+    //（BV ExeTarget/ObjectPlatformPosRestruct_4VS4 与 Get*MarkPlatformPosForCheck 的同一条件，BAT:20269、23030、18453、21760）
+    int sideVirtualMode(MarkSide eSide) const;
+    // 20261006 ZJH a0 在对象轴位表里的下标（BAT:26581-26644 GetAlignPlatformMovementResults）：分离 ∧ 系统开 ∧ 品种对象虚拟开时按模式取
+    //（0→0、1→2、2→0、3→1），否则分离取前半最后一个、不分离取最后一个；品种现取（同对位工具里的参数）。越界 −1
+    int absoluteBaseIndexNow() const;
+    // 20261006 ZJH D-149 锁存对位工具里的两项（虚拟对象使能、产品尺寸）：loadRuntime（启动、切品种）调，取该品种的存档 + 内存改动
+    void latchToolParams(int nProduct);
+    // 20261006 ZJH 一步虚拟对象示教（引擎线程，tick 从内部队列取出后调）
+    void executeVirtualTeach(const AlignVirtualTeachRequest& req);
+    bool teachSnapObject(int nPos, QString* pWhy);    // 20261006 ZJH 拍对象一个位置（BV SingleCameraAlignerObjectSearchExFOBJ：读轴、模板 0、不回复）
+    bool teachSnapVirtual(int nPos, QString* pWhy);   // 20261006 ZJH 拍虚拟对象一个位置（BV FVOJ）
+    // 20261006 ZJH 两种拍照的公共流程：读 PLC 轴位 → 写轴位槽 → 开着搜索曝光时切曝光并等 200 ms → 采图 → 模板 0 搜 → 写结果槽
+    bool teachSnapOne(int nPos, bool bVirtual, QString* pWhy);
+    bool teachCompute(int nEx, QString* pWhy);        // 20261006 ZJH 按结果槽求偏移
+    bool teachComputeManual(int nEx, const QVector<Vec2>& vecManual, QString* pWhy);   // 20261006 ZJH 手输偏移（只不分离 2 位）
+    bool teachSave(int nEx, const QVector<Vec2>& vecOffsets, QString* pWhy);   // 20261006 ZJH 存偏移
+    void refreshTeachSlots();                          // 20261006 ZJH 把两张结果槽的 OK 抄进示教状态（publishStatus 前调）
 
     // ---- 20261006 ZJH P2-2b：跨 PC 目标、FGTW / FGTP、FGAP / FGTC、回读类、FSPE / FCPI、品种管理（AlignEngineP2b.cpp）----
     enum class CrossPcResult { Local, Loaded, Failed };   // 20261006 ZJH 目标来源：本机（模式 0）/ 已从临时区读好 / 失败（错误码已记）
@@ -484,7 +535,7 @@ private:
     std::atomic<bool> m_bHoldCommands{false};            // 20261006 ZJH 评审 F7：暂停接收新指令（holdCommands 置、start 清；tick 看它）
     std::atomic<bool> m_bFixTargetCheck{false};          // 20261006 ZJH P2-2a：固定目标验证中（setFixTargetCheckActive 置；tick 与 FACO 看它）
     mutable std::mutex m_mutexInternal;                  // 20261006 ZJH P2-2a：护内部指令队列（投递在任意线程、取出在引擎线程）
-    std::deque<BvCommand> m_queInternal;                 // 20261006 ZJH P2-2a：内部指令队列（postInternalCommand 投、tick 取）
+    std::deque<InternalItem> m_queInternal;              // 20261006 ZJH P2-2a：内部指令队列（postInternalCommand 投、tick 取）；20261006 ZJH P2-3 也装虚拟对象示教
 
     // ---------------------------------------------------------------- 运行状态（只在引擎线程上读写；线程不在时控制线程可读写）
     int m_nProduct = 0;                      // 20261005 ZJH 当前品种号（品种与标定同号，S-CFG-16）
@@ -554,6 +605,14 @@ private:
     mutable std::mutex m_mutexEvents;          // 20261006 ZJH 护下面两个监听（设在任意线程、调在引擎线程）
     AlignDisplaySwitchFn m_fnDisplaySwitch;    // 20261006 ZJH FCPI 事件监听
     AlignProductOpListener m_fnProductOp;      // 20261006 ZJH 品种模板动作监听
+    // ---- 20261006 ZJH P2-3 ----
+    // 20261006 ZJH 虚拟对象结果槽（BV m_mpVirtualMarkImagePos + m_vpVirtualPlatformAxisPos：像点、OK、拍照轴位；N 个，不落盘、只在引擎线程上用）
+    QVector<AlignSearchSlot> m_vecVirtualSlots;
+    AlignVirtualTeachState m_teach;            // 20261006 ZJH 虚拟对象示教的状态（publishStatus 拷进快照）
+    // 20261006 ZJH D-149 对位工具里锁存的两项（BV m_AlignermentParam 的 VirtualObjectMarkEnable / ProductSizeInfo）：loadRuntime 时从品种取，
+    // FVAS / FVPC 只落盘不改它们（bApplyVirtualParamsNow 打开时同步改）；productAvailable 用它们盖掉 m_prodCmd 里的同名项
+    bool m_bToolVirtualObjectEnable = false;
+    ProductSizeInfo m_toolProductSize;
 
     // ---------------------------------------------------------------- 状态快照（任意线程读）
     mutable std::mutex m_mutexStatus;        // 20261005 ZJH 护 m_status 与 m_fnListener

@@ -45,6 +45,7 @@ constexpr double kNodeRowDy = 140.0;    // 20261006 ZJH 行距
 constexpr const char* kTplKindTarget = "target";   // 20261006 ZJH 目标 Mark
 constexpr const char* kTplKindObject = "object";   // 20261006 ZJH 对象 Mark
 constexpr const char* kTplKindCalib = "calib";     // 20261006 ZJH 标定 Mark
+constexpr const char* kTplKindVirtual = "virtualObject";   // 20261006 ZJH P2-3 虚拟对象 Mark
 
 // 20261006 ZJH 一类 Mark：BV 模板类名 ↔ 内部标识 ↔ 生成的节点名
 struct MarkKind {
@@ -52,11 +53,12 @@ struct MarkKind {
     const char* szTplKind;   // 20261006 ZJH kTplKind*（写回位置映射时按它分）
     const char* szNode;      // 20261006 ZJH 生成的节点名
 };
-// 20261006 ZJH P1 用到的三类（虚拟对象 / 关联 / 检测模板归 P2，不装）
+// 20261006 ZJH 装进位置工位的四类：P1 的目标 / 对象 / 标定，P2-3 加虚拟对象（BV VirtualObjectModels/Pos<k>_M0，只有模板 0）；关联 / 检测模板仍不装
 const MarkKind kMarkKinds[] = {
     {"Target", kTplKindTarget, kAlignImportTargetNode},
     {"Object", kTplKindObject, kAlignImportObjectNode},
     {"Calib", kTplKindCalib, kAlignImportCalibNode},
+    {"VirtualObject", kTplKindVirtual, kAlignImportVirtualObjectNode},
 };
 
 // 20261006 ZJH P1-7 一个品种在一个位置、一类 Mark 上的模板集（模板 0 + 候补 1..4；没有的槽 vecPresent 为假）
@@ -477,11 +479,11 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             if (ref.strWorkstation != ws.strName) {
                 continue;
             }
-            bool bP1 = false;   // 20261006 ZJH 是不是 P1 用的三类之一
+            bool bP1 = false;   // 20261006 ZJH 是不是装进位置工位的四类之一（20261006 ZJH P2-3 加虚拟对象）
             for (const MarkKind& k : kMarkKinds) {
                 bP1 = bP1 || ref.strKind == QLatin1String(k.szBvKind);
             }
-            // 20261006 ZJH 虚拟对象 / 关联 / 检测：P2，不装
+            // 20261006 ZJH 关联 / 检测：不装（P2-3 起虚拟对象装进位置工位）
             if (!bP1) {
                 mapOtherKinds[ref.strKind] += 1;
                 continue;
@@ -495,7 +497,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         // 20261006 ZJH P1 不用的模板类：一类一条说明
         for (auto it = mapOtherKinds.cbegin(); it != mapOtherKinds.cend(); ++it) {
             out.report.add(align::BvImportItemKind::Marked, ws.strName,
-                           QCoreApplication::translate("quartz::app::AlignImport", "%1 模板 %2 份没装进位置工位（虚拟对象 / 关联 / 检测定位归 P2）").arg(it.key()).arg(it.value()));
+                           QCoreApplication::translate("quartz::app::AlignImport", "%1 模板 %2 份没装进位置工位（关联标定归 P6、检测归 P5）").arg(it.key()).arg(it.value()));
         }
         // 20261006 ZJH P1-7 有模板的品种（升序）：每个都装进位置工位的节点（品种模板），引擎按当前品种选用（D-102，撤销 D-084 的「只装来源品种」）
         QList<int> lstTplProducts(setTplProducts.cbegin(), setTplProducts.cend());   // 20261006 ZJH 有模板的品种
@@ -690,6 +692,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 // 20261006 ZJH 节点名写回位置映射
                 if (QLatin1String(k.szTplKind) == QLatin1String(kTplKindTarget)) pos.target.strNode = strNode;
                 else if (QLatin1String(k.szTplKind) == QLatin1String(kTplKindObject)) pos.object.strNode = strNode;
+                else if (QLatin1String(k.szTplKind) == QLatin1String(kTplKindVirtual)) pos.virtualObject.strNode = strNode;   // 20261006 ZJH P2-3 虚拟对象
                 else pos.calib.strNode = strNode;
                 // 20261006 ZJH P1-7 报告：这一类装了哪些品种（1 起）
                 QStringList lstProd;   // 20261006 ZJH 品种号

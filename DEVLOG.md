@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-07]
+
+### 00:19 - P2-3 虚拟对象与位置虚拟
+- **修改文件**: `src/01视觉内核/对位/引擎/AlignEngineVirtual.cpp`（新增）、`AlignEngine.h/.cpp`、`AlignEngineAlign.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`、`AlignEngineCheck.cpp`、`AlignEngineP2.cpp`、`AlignEngineTypes.h/.cpp`, `src/01视觉内核/对位/数学/AlignVirtual.h/.cpp`（新增）、`AlignPixelToPlatform.h/.cpp`、`AlignTypes.h`, `src/01视觉内核/对位/协议/BvLink.h/.cpp`, `src/01视觉内核/对位/配置/AlignConfig.h/.cpp`、`AlignProduct.h/.cpp`, `src/01视觉内核/对位/导入/BvImportJobs.cpp`、`BvImportWorkstation.cpp`, `src/01视觉内核/对位/CMakeLists.txt`, `src/10应用/AlignImport.h/.cpp`, `src/tests/TestAlignEngineVirtual.cpp`（新增）、`TestAlignVirtual.cpp`（新增）、`TestAlignEngineWord.cpp`、`TestAlignConfig.cpp`、`TestAlignDataStore.cpp`、`TestBvConfigImporter.cpp`、`TestAlignImport.cpp`、`AlignEngineSimSupport.h`、`CMakeLists.txt`, `tests_data/bv_import/ok/WS0/Jobs/001、002/Job.xml`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: BV 复刻 P2-3（计划 2026-10-06-bv-align-p2.md）。① 数学：虚拟对象求偏移 / 回放（两个照抄怪行为：求偏移带 sgn(cos θ)、N = 5 回放反向）、位置虚拟实拍子集 / 轴位 / 补角点（S-NUM-10 skew 约定）/ 标定虚拟拷贝、Case3 目标轴修正；② 引擎：FVAS（03 §2.26）、FVPC（03 §2.45，读「两相机轴」块当产品尺寸，`BvLink::readCamAxisPair`）；对位分派（不分离开总开关回 −10、分离开总开关且品种任一侧虚拟 → Case3：实拍子集查标定与 OK、对象重构后补角点、目标轴修正前补角点、Case3 轴修正、没有八字）、虚拟对象 Mark 在补偿前把对象点换成回放点、a0 的位置虚拟取法；码 11 的虚拟子集只在 FTGT / FTGC / FOBJ / FOBC；FACO / FALG / FAAL 判「已拍好」按实拍子集；FAAL / FAAC 闭环拍对象按实拍子集（X-33【修】）；检查用平台坐标与 FAFO 求取的补角点 / 回放；FCLB 后的虚拟位置拷贝、系统开总开关时跳过自动拷贝；虚拟对象示教引擎侧（`postVirtualTeach`：拍对象 / 拍虚拟对象 / 求偏移 / 手输偏移 / 存偏移，状态快照 `virtualTeach`，界面在 P2-5）；③ 新发现并照 BV：FVAS 的使能、FVPC 读入的尺寸只写品种，对位工具要到启动 / 切品种才重载（D-149，修正开关 `AlignEngineOptions::bApplyVirtualParamsNow`）；④ 配置 / 品种 / 导入放开「虚拟模式 / 虚拟对象」的不支持标记（总开关、品种虚拟字段、位置映射 virtualObject 节点、导入装虚拟对象模板）。差异登记表新增「P2-3 虚拟」：D-149…D-156、R-097…R-107（含 R-040 / R-044 的结论、03 §2.45 与 §1.4 码 11 两处规格勘误）。TestBvConfigImporter 上一轮的 1 例红核实：本机 BV 样例 WS0/Jobs/001 的 VObjectOffset 正是 8.473808 / −8.201499，是旧断言还在比 extra 里已移走的原文，用例已改比有类型字段（不是映射错）。TDD：引擎用例 12 例先对 RED 桩跑红（9 例红，非编译错），实现后 14 例全绿（新增 D-149 两例）；单字差分补 FVAS / FVPC 场景；编译型变异 3 处（已拍好不按实拍子集：4 例红；虚拟对象不回放：3 例红；不锁存工具参数：3 例红），改回内容（不恢复时间戳）后重建全绿。i18n +54 条英文（删 5，合计已译 4878、未译 0、漏包 0）。全目标 Debug 构建退出码 0、0 警告；全量 2375 例两遍全过（78821 / 78947 断言，4 例按设计跳过）；-sf TestAlignEngine* 203 例、TestAlignVirtual 12 例、TestAlignConfig 15 例、TestBvConfigImporter 28 例、TestAlignDataStore 18 例、TestAlignImport 12 例各连跑 3 遍全过
+- **关联功能**: BetterVision 复刻 P2-3（虚拟对象 Mark 与位置虚拟）
+
 ## [2026-10-06]
 
 ### 21:50 - P2-2b 评审修正

@@ -16,7 +16,8 @@
 //      标定类的模板 0 不可用 = 这个品种的标定模板整类不可用（FCLB 只用模板 0，候补帮不上；评审 m4）；
 //      某个位置有目标 / 对象 / 标定模板、却**全部品种合计**一个都不可用 = 失败（这个位置在 P1 什么都拍不了）；
 //      节点参数：品种模板（products）= 每个有可用模板的品种一套；顶层模板（画布上编辑的那一套）取当前品种的（没有就取有模板的下标最小的品种）；
-//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」，extra 带 bvGenerated = 真）：相机按 BV 位置 ↔ 相机号
+//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」（20261006 ZJH P2-3 加「虚拟对象Mark」），
+//      extra 带 bvGenerated = 真）：相机按 BV 位置 ↔ 相机号
 //      （选项可指定方案里的相机；不指定按 BV 的 DeviceID 序列号生成 / 复用海康相机）、触发一律 Software、等帧 1000 ms（BV 软触发口径）；
 //      工位名 / 节点名写回 AlignConfig 的位置映射；软件 Gamma 取 BV 位置的 CamDisp（GammaCorrectionEnable / Gamma）；
 //   ④ 20261006 ZJH P1-7 撤销（原：模板与来源品种不同的品种登记进品种 extra、引擎拒拍，D-084 / D-098）：全部品种的模板都装进了节点，
@@ -51,6 +52,7 @@ inline constexpr const char* kAlignImportSourceNode = "图像源";    // 2026100
 inline constexpr const char* kAlignImportTargetNode = "目标Mark";  // 20261006 ZJH 目标 Mark 节点  // i18n: skip
 inline constexpr const char* kAlignImportObjectNode = "对象Mark";  // 20261006 ZJH 对象 Mark 节点  // i18n: skip
 inline constexpr const char* kAlignImportCalibNode = "标定Mark";   // 20261006 ZJH 标定 Mark 节点  // i18n: skip
+inline constexpr const char* kAlignImportVirtualObjectNode = "虚拟对象Mark";   // 20261006 ZJH P2-3 虚拟对象 Mark 节点（虚拟对象示教拍它）  // i18n: skip
 inline constexpr int kAlignImportTriggerTimeoutMs = 1000;          // 20261006 ZJH 位置工位等帧上限（BV 软触发 T = 1000 ms，S-RT-04）
 // 20261006 ZJH 评审 M2：生成的位置工位在 StationDef::extra 里带这个键（值 = 真）。重导入只删带它的旧位置工位；
 // 旧 align 段引用的、不带它的工位（用户自建、或标记之前的版本导入的）保留并点名（数据：进方案文件，定了不改）
