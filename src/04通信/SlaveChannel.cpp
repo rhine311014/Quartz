@@ -242,15 +242,21 @@ bool SlaveChannel::isRunning() const {
     return m_pHost && m_pHost->isRunning();
 }
 
-bool SlaveChannel::readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) {
+bool SlaveChannel::readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind) {
     // 20260913 ZJH **在调用者线程直接读映像**，不投递、不等待。这是从站形态的全部价值所在：
     // 视觉线程一次都不阻塞
-    return m_image.read(nAddr, nCount, pOut, pErr);
+    const bool bOk = m_image.read(nAddr, nCount, pOut, pErr);   // 20261005 ZJH 映像读：越界 / 数量不对返回假
+    // 20261005 ZJH BV 复刻 P1-2：从站的失败只可能是请求本身不合法（不进网络、没有链路与 PLC 拒绝可言）→ Encode
+    if (pKind) *pKind = bOk ? CommErrorKind::None : CommErrorKind::Encode;
+    return bOk;   // 20261005 ZJH 成败原样交回
 }
 
-bool SlaveChannel::writeWords(int nAddr, const QVector<quint16>& words, QString* pErr) {
-    if (words.isEmpty()) return true;
-    return m_image.write(nAddr, words, pErr);
+bool SlaveChannel::writeWords(int nAddr, const QVector<quint16>& words, QString* pErr, CommErrorKind* pKind) {
+    if (pKind) *pKind = CommErrorKind::None;   // 20261005 ZJH 先按成功填，失败分支再改
+    if (words.isEmpty()) return true;          // 20260913 ZJH 写零个字不算错
+    const bool bOk = m_image.write(nAddr, words, pErr);   // 20261005 ZJH 映像写：越界返回假
+    if (!bOk && pKind) *pKind = CommErrorKind::Encode;     // 20261005 ZJH 越界即请求不合法 → Encode
+    return bOk;   // 20261005 ZJH 成败原样交回
 }
 
 bool SlaveChannel::sendBytes(const QByteArray&, QString* pErr) {

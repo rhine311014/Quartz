@@ -1,0 +1,30 @@
+<Jobs>
+<PlatType>0</PlatType>
+<JobNum>2</JobNum>
+<CurIndex>1</CurIndex>
+<JobList>
+<Job1>0 0</Job1>
+<Job2>1 0</Job2>
+</JobList>
+<FaJobList>
+<FaJobNum>2</FaJobNum>
+<FaJob1>
+<FaJobName>品种甲</FaJobName>
+<ChdJobNum>1</ChdJobNum>
+<LastChdIndex>0</LastChdIndex>
+<ChdJobList>
+<ChdJob1>0</ChdJob1>
+<ChdJobName1>品种甲</ChdJobName1>
+</ChdJobList>
+</FaJob1>
+<FaJob2>
+<FaJobName>品种乙</FaJobName>
+<ChdJobNum>1</ChdJobNum>
+<LastChdIndex>0</LastChdIndex>
+<ChdJobList>
+<ChdJob1>1</ChdJob1>
+<ChdJobName1>品种乙</ChdJobName1>
+</ChdJobList>
+</FaJob2>
+</FaJobList>
+</Jobs>

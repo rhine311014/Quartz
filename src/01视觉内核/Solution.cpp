@@ -29,7 +29,8 @@ QString auditValueText(const QVariant& value) {
 
 namespace {
 const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets"),
-                           QStringLiteral("io")};   // 20260929 ZJH M9 C6b
+                           QStringLiteral("io"),    // 20260929 ZJH M9 C6b
+                           QStringLiteral("align")};   // 20261005 ZJH BV 对位 P1-3：对位结构配置段
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
@@ -52,6 +53,7 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
     comm = o.value(QStringLiteral("comm")).toObject();
     link = o.value(QStringLiteral("link")).toObject();
     io = o.value(QStringLiteral("io")).toObject();   // 20260929 ZJH M9 C6b
+    align = o.value(QStringLiteral("align")).toObject();   // 20261005 ZJH BV 对位 P1-3：原样取，解释交给 AlignConfig::fromJson
     assets = o.value(QStringLiteral("assets")).toObject();
     extra = QJsonObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (!kKnown.contains(it.key())) extra.insert(it.key(), it.value());
@@ -74,6 +76,7 @@ QJsonObject Solution::toJson() const {
     // 出货方案的 diff 里多一行没有任何含义的噪声，而单机方案本来就不该有这个段
     if (!link.isEmpty()) o.insert(QStringLiteral("link"), link);
     if (!io.isEmpty()) o.insert(QStringLiteral("io"), io);   // 20260929 ZJH M9 C6b：同 link，空段不写
+    if (!align.isEmpty()) o.insert(QStringLiteral("align"), align);   // 20261005 ZJH BV 对位 P1-3：同 link，空段不写（老方案存盘逐字不变）
     o.insert(QStringLiteral("assets"), assets);
     return o;
 }

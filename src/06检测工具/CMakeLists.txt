@@ -74,3 +74,5 @@ add_subdirectory(45深度学习异常检测)
 add_subdirectory(46深度学习分割)
 # 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 生成
 add_subdirectory(47趋势边缘)
+# 20261005 ZJH BV 粗定位（BvRoughLocate，BetterVision 101 复刻，对位 P1-5a）：scripts/new_tool.ps1 生成
+add_subdirectory(48粗定位)

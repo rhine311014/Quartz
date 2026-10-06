@@ -85,6 +85,7 @@ signals:
     void uiEditClicked();   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局
     void calibClicked();    // 20260915 ZJH M5-T2：「标定」入口，为当前工位开标定向导；只在调机态出现
     void deviceClicked();   // 20260929 ZJH M9 C4b：「设备」入口（相机参数、预览、工位的相机与触发）；只在调机态出现
+    void alignClicked();    // 20261005 ZJH BV 对位 P1-6a：「对位」入口被点（不带数据；闸在 RunWindow）；只在调机态出现
     // 20260914 ZJH 用户真的点了「运行」/「设置」某一段时发；setAppMode() 程序化调用不发
     void appModeToggled(bool bSetup);
     // 20260914 ZJH 用户在换型下拉里**亲手选了**第 nIndex 项。程序化 setCurrentIndex 不发
@@ -160,6 +161,7 @@ private:
     QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现
     QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnDevice    = nullptr;   // 20260929 ZJH M9 C4b：「设备」，同上只在调机态出现
+    QPushButton* m_pBtnAlign     = nullptr;   // 20261005 ZJH BV 对位 P1-6a：「对位」，同上只在调机态出现
     QPushButton* m_pBtnTheme     = nullptr;
     QPushButton* m_pBtnExit      = nullptr;   // 20260916 ZJH 「退出」：顶栏最右
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）

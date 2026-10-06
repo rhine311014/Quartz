@@ -1,0 +1,54 @@
+{
+ "gaps": [
+  {
+   "path": "Include/svFeature.h",
+   "start": 72,
+   "end": 80,
+   "shard": "svlib-01",
+   "missingFunctions": [
+    "scFeaturelet::GetAngleMod"
+   ]
+  }
+ ],
+ "stats": {
+  "files": 768,
+  "funcs": 12143,
+  "covered": 12080,
+  "logic": 8218,
+  "logic_covered": 8217,
+  "logic_gaps": 1,
+  "ignored_boiler": 62,
+  "ignored_dead": 0,
+  "weak": 11,
+  "body_only": 0,
+  "evidence": {
+   "BctxBlooseQR": 5554,
+   "BQR": 599,
+   "BctxBlooseQ": 208,
+   "BlooseR": 3,
+   "BctxBlooseQRwide": 8,
+   "BctxBlooseR": 1220,
+   "Q": 143,
+   "BctxQR": 2307,
+   "BQ": 7,
+   "B": 7,
+   "R": 328,
+   "BR": 553,
+   "BRwide": 16,
+   "BctxR": 1007,
+   "BlooseBpairQR": 2,
+   "BctxBlooseRwide": 11,
+   "BctxQ": 15,
+   "BpairQR": 4,
+   "BpairR": 15,
+   "none": 63,
+   "Rwide": 34,
+   "Bctx": 8,
+   "BctxBloose": 7,
+   "Bpair": 2,
+   "BctxRwide": 21,
+   "Bloose": 1
+  },
+  "warnings": []
+ }
+}

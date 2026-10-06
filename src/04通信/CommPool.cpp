@@ -6,8 +6,10 @@
 #include "TcpClientTransport.h"
 #include "SerialTransport.h"
 #include "TcpServerTransport.h"
+#include "UdpTransport.h"            // 20261005 ZJH BV 复刻 P1-2：transport.type = "udp"
 #include "协议/AsciiTemplate.h"
 #include "协议/KeyencePcLink.h"
+#include "协议/KeyencePcLinkBv.h"   // 20261005 ZJH BV 复刻 P1-2：protocol.type = "pcLinkBv"
 #include "协议/MitsubishiMc3e.h"
 #include "协议/ModbusRtu.h"
 #include "协议/ModbusTcp.h"
@@ -21,6 +23,8 @@ std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
     if (c.strProtocol == QLatin1String("modbusRtu")) return std::make_unique<ModbusRtu>(c.nUnitId, c.bForceFc16);
     if (c.strProtocol == QLatin1String("mc3e"))      return std::make_unique<MitsubishiMc3e>();
     if (c.strProtocol == QLatin1String("pcLink"))    return std::make_unique<KeyencePcLink>();
+    // 20261005 ZJH BV 复刻 P1-2：基恩士上位链路 BV 口径，选项（结束符 / 上限 / E1 开链路）由 CommConfig 解析好
+    if (c.strProtocol == QLatin1String("pcLinkBv"))  return std::make_unique<KeyencePcLinkBv>(c.pcLinkBv);
     if (c.strProtocol == QLatin1String("ascii"))     return std::make_unique<AsciiTemplate>(c.ascii);
     return nullptr;   // 20260913 ZJH CommConfig 已经校验过协议名，走到这里说明两处表没对齐
 }
@@ -48,6 +52,10 @@ std::unique_ptr<ITransport> makeTransport(const ChannelConfig& c) {
     }
     if (c.strTransport == QLatin1String("tcpServer")) {
         return std::make_unique<TcpServerTransport>(c.nPort, c.strName);
+    }
+    if (c.strTransport == QLatin1String("udp")) {
+        // 20261005 ZJH BV 复刻 P1-2：协议号 35 / 36 强制 UDP；参数与 tcpClient 同（对端主机、端口、解析时限）
+        return std::make_unique<UdpTransport>(c.strHost, c.nPort, c.nConnectTimeoutMs);
     }
     return std::make_unique<TcpClientTransport>(c.strHost, c.nPort, c.nConnectTimeoutMs);
 }
@@ -84,6 +92,8 @@ bool CommPool::build(const CommConfig& cfg, QString* pErr) {
         o.nRequestTimeoutMs = c.nRequestTimeoutMs;
         o.nConnectTimeoutMs = c.nConnectTimeoutMs;
         o.strAddrPrefix = c.strAddrPrefix;
+        o.nReconnectIntervalMs = c.nReconnectIntervalMs;   // 20261005 ZJH BV 复刻 S-FRM-05：0 = 退避表
+        o.bKeepLinkOnTimeout = c.bKeepLinkOnTimeout;       // 20261005 ZJH 评审 R1/R2：超时不断链（BV 口径）
         auto pCh = std::make_unique<MasterChannel>(c.strName, makeTransport(c), std::move(pProto), o);
         // 20260927 ZJH ③-P0：给重启工厂。按值捕获这一条通道的配置——池里的 cfg 是调用方的，build 返回后不保证还在。
         // 工位 / 件号源只持池、不持通道指针，通道对象不换，停线再启动对它们透明

@@ -65,6 +65,7 @@
 | `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | 检测 | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
 | `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | 检测 | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
 | `47趋势边缘` | `TrendEdge` | `quartz_tool_trendedge` | 检测 | P8a（09-30，A-16）：沿线 / 圆弧逐点找边看走势——缺陷段、突变；路径与量测与卡尺阵列共用 `00公共/CaliperPath.h`，走势分析在 `00公共/TrendAnalysis.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`） |
+| `48粗定位` | `BvRoughLocate` | `quartz_tool_bvroughlocate` | 定位 | 对位 P1-5a（10-05）：BetterVision「101 基础粗定位工具」复刻（显示名「BV 粗定位」）——区域 NCC / 几何形状模型（近似）/ 固定点三选一 + 第二参考点 + 候补模板 0..4；BV 模板数据与 Model.xml 读取在 `00公共/BvRoughModel.h`、彩色转灰与清晰度量在 `00公共/BvRoughImage.h`（见文末「对位 P1-5a」） |
 
 分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
 
@@ -1344,3 +1345,35 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
   竖笔缺 5 × 26 px 出 350 px、洞里糊 14 × 20 px 出 388 px（缺陷挪了重心，边上的错位一并算进去——本来就 NG，只是数偏大）；线程预算 2 下每字 ≈ 60 μs（Debug）。
 
 **主从注意**：OCR 参数表加了 6 个键，参数签名随之变化——新旧版本的主从会判「规格不一致」拒推，主从同版本一起升级。
+
+## 对位 P1-5a：`48粗定位`（BvRoughLocate，BetterVision 101 复刻，2026-10-05）
+
+规格唯一权威是 `docs/reference/bettervision/06-搜索工具.md` §1、§2.3 与 `10-复刻规格与缺陷清单.md` §3.15（S-TL）；偏离 BV 的每一处登记在
+`docs/reference/bettervision/差异登记表.md` 的「P1-5a」一节（D-061 起）。下面只写落点与几条容易写错的约定。
+
+- **三种方式**：区域 = `create_ncc_model`（训练框按 scRect 规则取整：Left=⌊x+0.5⌋…，`gen_rectangle1(Top, Left, Bottom−1, Right−1)`；
+  金字塔层数 = CoarseScale，太大 HALCON 自动减层；角度在训练时固化，BV [lo,hi] → HALCON 起始 −hi、跨度 hi−lo；最低分 = **0.9 × AcceptScore**；
+  Accuracy 1/2 → 亚像素、4 → 整像素）；几何 = `create_scaled_shape_model`（**近似**：全周、尺度 0.8–1.2 建模，搜索时下发 BV 搜索角与缩放，
+  NoiseThre → Contrast、LengthThre → min_size，Grau 不映射）；固定点 = 搜索图中心 (⌊W/2⌋,⌊H/2⌋) 或参考点，角 0 分 1 恒 1 个。
+- **角度**：输出 BV 正向（屏幕顺时针为正，θ_BV = −φ_HALCON，度）。**参考点不改模型原点**：HALCON 返回训练域重心的位置 P_cog，
+  参考点 P = P_cog + R(θ)(O − cog)、第二点 A' = P + R(θ)(A − O)——改参考点 / 第二点不用重训。
+- **候补 0..4**：模板 0 的模板级参数铺在顶层（建模页认 `refImage` / `modelRoi` / `searchRoi`），候补 1..4 是 `candidates` JSON（null = 没配置）；
+  `applyParams` 按「训练输入摘要」逐个比，只重训变了的那个，改 `candidate` 不进任何训练分支（O(1) 切换，诊断输出 `trainSeq` 证明没重训）。
+  模型**不落盘**：加载与训练输入变化时由训练图重训。
+- **输出**：`x`（列）`y`（行）`angle` `score` `aux0x` `aux0y` `aux0angle`（恒 0）`candidate` `err`（BV 错误号 −1/−2/−11/−12/−21/−22）
+  `errText`（「Err:%d」+ 说明，与 BV 逐字相同；英文界面给 BV 语言 0 的原文）`found`，多结果列表轴名 `result`（不是三个匹配的 `instance`）；
+  `base` = 第 1 个结果的刚体（坐标 +0.5 换像素口径，参考点 O 经 `transformBasePoint` 精确落到 P；不含尺度；固定点为单位阵）。**不读上游基准**。
+- **急停**：单帧上限 `timeoutMs` 钳在 [100, 3000] ms，NCC / 形状模型 `timeout` 每帧下发；匹配前后各看一次停止旗——急停后最迟一个上限内返回 Aborted。
+- **BV 模板导入**：`bv::loadModelDir(<Pos{i}_M{j}>)` 按名读 Model.xml（缺键点名完整路径、越界报错不钳位、ToolType 107 / 非 101 / MaskEnable=1 拒绝），
+  Model.pts / Model.ptq 丢弃，`bv::templatesToNodeParams` 换成节点参数，节点用 Model.bmp 重训。插件分层不许 01 含 06 的头，所以由组合根（P1-5b）调用。
+- **实测**（`TestBvRoughLocate`，合成纹理 200×220）：区域逐轴最大误差 0.070 px、角度 0.008°；几何 0.087 px、0.003°（QU-11：0.1 px / 0.05°）。
+  本机 BV 样例 16 份 101 全部重训后在自身训练图上自搜回到 ModelPoint（6 位有效数字相同，即误差 < 0.001 px；角度 < 1e-5°），2 份 301 按「不支持」拒绝。
+- **P1-5b 候补循环与软件 Gamma**（2026-10-06，差异登记表「P1-5b」D-081 起）：节点级参数 `candStart` / `candEnd` / `candMask`（Hidden，对位引擎经位置端口每拍临时下发）
+  在同一帧上按区间逐个试、首个成功即停（模板 0 恒参与，没启用或空槽的候补跳过），`candidate` 输出成功的模板号，全失败按末模板报、候补号 = 区间起点；
+  整帧共用一个单帧上限。`candStart` = −1（缺省）不走区间、按 `candidate` 单选（画布）；= −2 待命（同一位置工位里请求的是另一个定位节点，不搜、判通过）。
+  `gamma`（Expert，缺省 1）= BV 软件 Gamma 的近似 out = round(255·(in/255)^γ)，在彩色转灰之前对整幅输入图查表，只对 8 位图（`00公共/BvRoughImage.h` 的 `applySoftGamma`）。
+- **P1-7 按品种切模板**（2026-10-06，用户裁定；差异登记表 D-102 / R-036）：`products`（Hidden，JSON 对象：键 = 品种下标的规范十进制、值 = 该品种的模板 0 铺平 +
+  `candidates` 数组；`bv::templateSetToJson` / `bv::productsToParamText` 生成）给各品种的模板集；`product`（Expert，缺省 −1）选用——≥0 且 `products` 非空时
+  用该品种的那一套（没有 → 未训练 −12、ConfigError），−1 或 `products` 为空用顶层；输出 `product` = 这一拍用的模板集。品种模板**懒训练**：某个模板第一次在某一帧里
+  要用时才训（计入单帧上限），按训练输入摘要缓存（摘要与已训好的模型相同就共用、不另训；改参数只让变了的失效；点「训练」全部作废）；缓存最多
+  `productCacheMax`（Expert，缺省 8——P1-7 复核由 16 调小，多位置 × 三类节点的总量见 R-036；1..64）个品种，最近最少用的先淘汰。`products` 文本没变时 `fromSet` 沿用上一份的解析结果（对位每拍临时参数一拍两次 applyParams）。

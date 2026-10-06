@@ -1,0 +1,368 @@
+#pragma once
+// ============================================================================
+// 20261005 ZJH BetterVision 对位复刻 P1-4（B / C 阶段，计划「P1-4 引擎」第 2 条）：对位引擎——一个 BV 工位（WS<g>）一个实例、一条线程。
+//
+// 规格：03 章（§0 指令总表、§1 公共机制、§2 逐条指令、§3 跨指令状态、§4 缺陷）、04 章（§1 运行时、§3 取图曝光、§4 搜索调度、
+//       §5 缓存、§6 迭代、§7 线程）、02 章 §2.3–§2.9（标定、对位输入、补偿、求解、输出、迭代）、
+//       10 章 §1.2 / §3.2–§3.7 / §3.10–§3.14 / §4（S-CAL、S-PIX、S-OFS、S-SOL、S-OUT、S-ITR、S-HSK、S-MV、S-SNP、S-CMD、S-RT）。
+//
+// 一拍（foundation::WorkerHost + 链式 QTimer::singleShot，不写死循环；BV 主循环 VA.cpp:1100-5745 的顺序）：
+//   第一次启动后等 nStartupDelayMs（S-HSK-02：2 s；之后停了再起 = BV 恢复运行，不再等）→ 每拍「心跳（到期写 B+48）→ 轮询指令块（读到触发先写 B+0=0）→ 分派执行体 → 回复」
+//   → 没指令 80 ms 后下一拍、执行过指令 5 ms 后下一拍。指令在一拍里同步执行完，其中**所有等待**（拍照延时、取图、MMVA 到位）
+//   都切成 ≤50 ms 的片、每片看停止标志并喂看门狗，所以 stop() 最坏只等在途的一笔 PLC 读写（≤1.05 s）+ 状态写一笔。
+//
+// 已实现的指令：管理族 FRST / FCHK / FSPC / FGSP / FSSV / FGAL / FALL / FGAC / FALC / FGOF / FOFS / FGPO（B 阶段）；
+//               拍照族 FTGT / FTGC / FOBJ / FOBC / FCNT / FCNO（含候补、重试、轴位决策、延时、切曝光、失败也覆盖、落盘，B 阶段）；
+//               对位族 FACO / FALG / FAAL / FAAC / FXYA 与拍完即对位（C 阶段，AlignEngineAlign.cpp）；
+//               标定族 FCLB（nMarkType=1 九点 + 求精）/ FCCI（C 阶段，AlignEngineCalib.cpp）。
+//   其余指令按「未实现」处理：清触发、不回复、报警 5001 注明未实现（S-HSK-07、QZ-32）。
+//
+// 已登记的偏离 BV（差异登记表 P1-4B / P1-4C 两节）：测试旗改显式「顶层一律回复」（S-SNP-09）、FTGC / FCNT 集合版入口失败用本指令的回复（X-26）、
+//   测试旗门控的不回复改回失败（X-56 / X-57）、顶层指令结束复位自动对位标志与轮次（X-35 / QZ-33）、候补起点 9 切曝光的越界（UB）改用解析后的起点、
+//   成对同步候补每个模板号重拍一帧（端口无「同帧重搜」）、停机中不回复；C 阶段的见 AlignEngineAlign.cpp / AlignEngineCalib.cpp 文件头。
+// 选项（缺省与 BV 一致）：QZ-23「切曝光后丢一帧」bDropFrameAfterExposureSwitch（X-65 照抄）；D-011 补偿号写 0 的规则 eOffsetIndexRule；
+//   X-23 拍完即对位的补偿号 bAlignAfterSearchUseOffsetIndex（QU-05 待定，缺省照 BV）。
+//
+// 线程契约：
+//   · start / stop / 析构只在控制线程（主线程）上调，彼此串行；status() / setStatusListener() 任意线程可调；
+//   · 运行状态（结果槽、轴位槽、粘滞号、当前平台位…）只在引擎线程上读写；外面只能看 status() 的快照；
+//   · IBvWordIo、IPositionPort、AlignDataStore 由调用方持有，生命周期长于本对象；引擎运行期间 IBvWordIo 只被引擎线程调用。
+// ============================================================================
+#include "AlignConfig.h"        // AlignWorkstationConfig、AlignSystemConfig
+#include "AlignDataStore.h"     // 运行数据的唯一读写方
+#include "AlignEngineTypes.h"   // 错误码、选项、状态快照
+#include "BvLink.h"             // 协议语义层
+#include "BvParamDecode.h"      // P 参数解码
+#include "IPositionPort.h"      // 位置端口
+#include <QHash>                // 品种的未存盘改动
+#include <QSet>                 // 切曝光后要丢一帧的位置
+#include <QString>              // 名字与报错
+#include <QVector>              // 槽与位置列表
+#include <atomic>               // 停止标志
+#include <cstdint>              // std::int32_t
+#include <memory>               // unique_ptr
+#include <mutex>                // 状态快照锁
+#include <vector>               // 帧序列、位置集合
+
+namespace quartz::foundation {
+class WorkerHost;   // 20261005 ZJH 前置声明：头文件不拖进 Qt 的 QThread / QObject
+}
+
+namespace quartz::align {
+
+class AlignEngine {
+public:
+    // 20261005 ZJH ws / sys：结构配置（按值保存）；pIo：PLC 字读写；pPort：位置端口；pStore：本工位运行数据（须已 load 成功）
+    AlignEngine(const AlignWorkstationConfig& ws, const AlignSystemConfig& sys, IBvWordIo* pIo, IPositionPort* pPort,
+                AlignDataStore* pStore, const AlignEngineOptions& opts = AlignEngineOptions());
+    ~AlignEngine();                                       // 20261005 ZJH 还在跑就按「退出」停
+    AlignEngine(const AlignEngine&) = delete;             // 20261005 ZJH 不可拷贝：持线程
+    AlignEngine& operator=(const AlignEngine&) = delete;  // 20261005 ZJH 不可赋值
+
+    // 20261005 ZJH 启动：校验配置与依赖、品种只补不删（S-CFG-08）、从当前品种的 SearchData 恢复结果槽（S-SNP-10）、起线程。
+    // 失败返回假并写 *pErr（已翻译），什么都不起
+    bool start(QString* pErr);
+    // 20261005 ZJH 停止运行（即急停，S-RT-02 / S-MV-06）：立即打断一切等待，在途指令判失败（停机中不回复）；
+    // 线程退出前写一次视觉状态：bExit = 假写「挂起」2，真写「软件退出」3（S-HSK-08，选项开时）
+    void stop(bool bExit = false);
+    bool isRunning() const { return m_bRunning.load(); }        // 20261005 ZJH 线程在跑
+    const QString& name() const { return m_ws.strName; }        // 20261005 ZJH BV 工位名
+    const AlignWorkstationConfig& config() const { return m_ws; }   // 20261005 ZJH 结构配置
+
+    AlignEngineStatus status() const;                           // 20261005 ZJH 状态快照（线程安全）
+    void setStatusListener(AlignEngineStatusListener fn);       // 20261005 ZJH 状态监听（引擎线程上调，不得阻塞）
+    // 20261006 ZJH P1-4D：等引擎线程把手上这条指令做完（含回复），最多 nMaxMs；返回真 = 此刻不在执行指令。
+    // 组合根重装工位时用：先关位置端口（在途的拍照立刻回失败）→ 等这条指令把「失败」回给 PLC → 再 stop()。
+    // 不等的话 stop() 置的停止标志会让执行体走「停机中不回复」，PLC 收不到任何回复只能干等自己的超时。
+    // 控制线程调（每 ≤5 ms 看一次标志，不碰引擎的运行状态）；没在跑直接返回真
+    bool waitIdle(int nMaxMs) const;
+    bool inCommand() const { return m_bInCommand.load(); }      // 20261006 ZJH P1-4D：引擎线程此刻是否在执行一条指令（任意线程读）
+    // 20261006 ZJH 评审 F7：只置停止标志、不等线程（控制线程调）。组合根停多个引擎时先对全部引擎调它、再逐个 stop() 收线程——
+    // 各引擎同时开始收尾，总等待 ≈ 最慢的那一个，而不是逐个相加。没在跑是空操作；之后必须再调 stop() 才算停完
+    void requestStop(bool bExit = false);
+    // 20261006 ZJH 评审 F7：暂停接收新指令（控制线程调，任意时刻）。置位后引擎线程不再轮询指令块（PLC 的触发留在 B+0 上，
+    // 等恢复运行后再收——同 BV 挂起先停接收），手上那条照常做完并回复。组合根重装前用：关端口 → 暂停接收 → 共同截止内等在途指令回完 → 停。
+    // 下一次 start() 自动放开
+    void holdCommands(bool bHold) { m_bHoldCommands.store(bHold); }
+
+private:
+    class Worker;          // 20261005 ZJH 线程对象（分拍调度）
+    friend class Worker;   // 20261005 ZJH 它要调 onThreadStarted / tick / onThreadStopping
+
+    // ---------------------------------------------------------------- 类型
+    enum class MarkSide { Target, Object };   // 20261005 ZJH 拍的是哪一侧
+    // 20261005 ZJH 候补模板区间的规则（03 §1.5「候补模板规则」表）
+    enum class CandidateRule {
+        Fixed0,                   // 20261005 ZJH 只用模板 0（单位置 FCNT）
+        SystemAndProduct,         // 20261005 ZJH FTGT / FOBJ / FCNO / FCNT 全部与集合版：系统与产品开关都开才走候补，可成对同步
+        SystemAndProductNoSync,   // 20261005 ZJH 单位置 FCNO：开关都开时 [0,4]，没有同步分支
+        ProductFromStart          // 20261005 ZJH FTGC / FOBC：只看产品开关，起点按规则 S（P2−1），可成对同步
+    };
+    // 20261005 ZJH 「对象拍照平台位置一致」时取哪个缓存轴位槽
+    enum class ObjectAxisCache {
+        FirstPosition,     // 20261005 ZJH 首个要拍的位置（FOBJ / FOBC / FCNT 单位置与集合版）
+        PositionZeroFullN  // 20261005 ZJH 位置 0，且要求缓存满 N 个（FCNT 全部位置版）
+    };
+
+    // 20261005 ZJH 一次「拍照 + 定位」的规格（BV 各 OnSerialCamera…/OnSingleCamera… 执行体的公共骨架）
+    struct SnapSpec {
+        BvCmd eCmd = BvCmd::Unknown;                            // 20261005 ZJH 哪条指令（日志）
+        MarkSide eSide = MarkSide::Target;                      // 20261005 ZJH 拍哪一侧
+        std::vector<int> vecPos;                                // 20261005 ZJH 要拍的位置
+        CandidateRule eRule = CandidateRule::SystemAndProduct;  // 20261005 ZJH 候补规则
+        int nStartRaw = 0;                                      // 20261005 ZJH FTGC / FOBC 的起始候补原值 P2−1（切曝光的参数校验用）
+        BvCandidateStart start;                                 // 20261005 ZJH 起始候补按规则 S 解码（9 = 用该位置上次成功的模板）
+        bool bExposureWithStart = false;                        // 20261005 ZJH 切曝光带起始候补（FTGC / FOBC）；否则候补 0
+        bool bRetryDelay2 = false;                              // 20261005 ZJH 重拍前再等延时 2（单位置 FCNT，S-SNP-05）
+        ObjectAxisCache eObjectCache = ObjectAxisCache::FirstPosition;   // 20261005 ZJH 对象「位置一致」取哪个缓存
+        bool bCheckTargetTool = true;                           // 20261005 ZJH 预检哪一侧的模板（FCNT 查对象、FCNO 查目标）
+    };
+    // 20261005 ZJH 一次「拍照 + 定位」的结局
+    struct SnapOutcome {
+        bool bPrecheckOk = false;     // 20261005 ZJH 预检通过（品种、位置、映射、相机）
+        bool bAxisOk = false;         // 20261005 ZJH 取到了轴位
+        Axis3 axis;                   // 20261005 ZJH 用的轴位
+        bool bSnapOk = false;         // 20261005 ZJH 每次采图都拿到了帧
+        bool bSearched = false;       // 20261005 ZJH 真的搜过（成对同步一个模板都没启用时为假）
+        bool bSearchOk = false;       // 20261005 ZJH 全部位置定位成功
+        QVector<PosResult> results;   // 20261005 ZJH 最后一次搜索的结果（与 vecPos 同序）
+    };
+    // 20261005 ZJH 一个品种在内存里、还没存盘的改动（BV FALL / FALC 只改内存的产品参数，FSSV 才落盘）
+    struct ProductOverlay {
+        bool bPrecision = false;      // 20261005 ZJH 改过精度
+        double dX = 0.0;              // 20261005 ZJH 精度 X
+        double dY = 0.0;              // 20261005 ZJH 精度 Y
+        double dD = 0.0;              // 20261005 ZJH 精度 D
+        bool bMaxTimes = false;       // 20261005 ZJH 改过最多对位次数
+        int nMaxTimes = 1;            // 20261005 ZJH 最多对位次数
+    };
+    // 20261005 ZJH 当前这条指令的执行记录（回复、错误，进状态快照）
+    struct CommandCtx {
+        BvCommand cmd;                // 20261005 ZJH 指令
+        bool bReplied = false;        // 20261005 ZJH 回复过
+        bool bReplyOk = false;        // 20261005 ZJH 回复的帧都写成功
+        int nResultCode = 0;          // 20261005 ZJH 回复的结果码 R
+        qint64 nStartUs = 0;          // 20261005 ZJH 开始时刻（单调时钟）
+    };
+
+    // ---------------------------------------------------------------- 线程（AlignEngine.cpp）
+    void onThreadStarted(Worker* pWorker);   // 20261005 ZJH 线程起来：记下线程对象、下发当前品种的相机参数
+    void onPollingStarted();                 // 20261005 ZJH 启动延时结束：心跳计时起点
+    void onThreadStopping();                 // 20261005 ZJH 线程收尾：写一次挂起 / 退出状态
+    int tick();                              // 20261005 ZJH 一拍；返回下一拍的延时（ms），−1 = 不再调度
+    bool stopRequested() const;              // 20261005 ZJH 停止标志
+    bool sleepSliced(int nMs);               // 20261005 ZJH 分片睡（≤50 ms 一片），被停止打断返回假
+    void feedWatchdog();                     // 20261005 ZJH 喂看门狗（长指令的等待里调）
+
+    // ---------------------------------------------------------------- 指令分派（AlignEngine.cpp）
+    void executeCommand(const BvCommand& cmd);       // 20261005 ZJH 一条指令：日志 → 分派 → 收尾复位 → 状态
+    void dispatchNormal(const BvCommand& cmd);       // 20261005 ZJH 表内 PLC 指令分派
+    void handleSilentClass(const BvCommand& cmd);    // 20261005 ZJH 未知 / 已注释 / 视觉主动 / 握手前：只清触发（已清）、按类报警
+    void handleNotImplemented(const BvCommand& cmd); // 20261005 ZJH 未实现的表内指令：按未知处理并注明
+
+    // ---------------------------------------------------------------- 管理族（AlignEngineManage.cpp）
+    // 20261005 ZJH 执行体签名一律 (const BvCommand&)：分派走成员函数指针表，不用写全 70 多个枚举值的 switch
+    void cmdFrst(const BvCommand& cmd);      // 20261005 ZJH FRST 复位（只写 [1]，不清缓存）
+    void cmdFchk(const BvCommand& cmd);      // 20261005 ZJH FCHK 握手
+    void cmdFspc(const BvCommand& cmd);      // 20261005 ZJH FSPC 切品种
+    void cmdFgsp(const BvCommand& cmd);      // 20261005 ZJH FGSP 取品种号
+    void cmdFssv(const BvCommand& cmd);      // 20261005 ZJH FSSV 存品种
+    void cmdFgal(const BvCommand& cmd);      // 20261005 ZJH FGAL 取精度
+    void cmdFall(const BvCommand& cmd);      // 20261005 ZJH FALL 设精度（读备用轴位，不落盘）
+    void cmdFgac(const BvCommand& cmd);      // 20261005 ZJH FGAC 取最多次数
+    void cmdFalc(const BvCommand& cmd);      // 20261005 ZJH FALC 设最多次数（不落盘）
+    void cmdFgof(const BvCommand& cmd);      // 20261005 ZJH FGOF 取补偿
+    void cmdFofs(const BvCommand& cmd);      // 20261005 ZJH FOFS 设补偿（读备用轴位，落盘）
+    void cmdFgpo(const BvCommand& cmd);      // 20261005 ZJH FGPO 取最近一次产品偏差
+    bool switchProduct(int nTarget, QString* pErr);           // 20261005 ZJH 切品种：存当前号、清 OK 再从 SearchData 恢复（C-04）
+    bool applyProductCameras(int nProduct, QString* pErr);    // 20261005 ZJH 下发品种级相机参数（S-CFG-13；没有就算成功）
+    bool persistProduct(int nProduct, const OffsetEntry* pOffset, int nOffsetGroup, QString* pErr);   // 20261005 ZJH 把内存改动（+ 一组补偿）落盘
+    int familyProductIndex(int nFamily, int nChild) const;    // 20261005 ZJH 大小品种：大品种 + 小品种 → 全局品种号（没有返回 −1）
+    bool familyOf(int nProduct, int* pnFamily, int* pnChild) const;   // 20261005 ZJH 大小品种：全局品种号 → 大品种 + 小品种
+
+    // ---------------------------------------------------------------- 拍照族（AlignEngineSnap.cpp）
+    void cmdFtgt(const BvCommand& cmd);      // 20261005 ZJH FTGT 目标拍照
+    void cmdFtgc(const BvCommand& cmd);      // 20261005 ZJH FTGC 目标候补拍照
+    void cmdFobj(const BvCommand& cmd);      // 20261005 ZJH FOBJ 对象拍照
+    void cmdFobc(const BvCommand& cmd);      // 20261005 ZJH FOBC 对象候补拍照
+    void cmdFcnt(const BvCommand& cmd);      // 20261005 ZJH FCNT 对象拍照、目标设为图像中心
+    void cmdFcno(const BvCommand& cmd);      // 20261005 ZJH FCNO 目标拍照、对象设为图像中心
+    // 20261005 ZJH 目标 / 对象拍照的公共流程（FTGT/FTGC 与 FOBJ/FOBC 只差侧别、候补规则与参数槽）
+    void snapCommand(const BvCommand& cmd, MarkSide eSide, bool bCandidate);
+    SnapOutcome captureAndSearch(const SnapSpec& spec);        // 20261005 ZJH 预检 → 切曝光 → 取轴位 → 写轴位槽 → 延时 → 采图搜索 → 重试 → 写结果槽
+    bool precheckSnap(const SnapSpec& spec);                   // 20261005 ZJH 预检（失败已记错误码）
+    // 20261005 ZJH 按（位置, 候补）切曝光，返回各位置这一轮的软件 Gamma；切成功的位置记进 *pSwitched（可空，「切后丢一帧」用）
+    QHash<int, double> switchExposure(const SnapSpec& spec, QSet<int>* pSwitched);
+    bool targetAxis(const SnapSpec& spec, Axis3* pOut);        // 20261005 ZJH 目标侧取轴位（03 §1.5 三档）
+    bool objectAxis(const SnapSpec& spec, Axis3* pOut);        // 20261005 ZJH 对象侧取轴位（03 §1.5 六档）
+    bool readPlcAxis(Axis3* pOut);                             // 20261005 ZJH 寄存器版 MNPS：读 B+14（不重试）
+    int objectDelayMs() const;                                 // 20261005 ZJH 对象拍照延时（延时 1 / 2 规则，S-SNP-03）
+    // 20261005 ZJH 一次「采图 + 搜索」：返回假 = 采图失败（错误码已记）；*pbAllOk = 全部定位成功
+    bool searchOnce(const SnapSpec& spec, const std::vector<std::pair<int, int>>& vecRanges, const QHash<int, double>& mapGamma,
+                    QVector<PosResult>* pResults, bool* pbAllOk);
+    // 20261005 ZJH 按候补规则搜一遍（成对同步逐个模板号搜，不同步每位置一个区间）；返回假 = 采图失败
+    bool searchWithRule(const SnapSpec& spec, const QHash<int, double>& mapGamma, SnapOutcome* pOut);
+    int resolveStart(const SnapSpec& spec, int nPos) const;    // 20261005 ZJH 规则 S：起始候补（9 = 该位置上次成功的模板）
+    void applyResults(const SnapSpec& spec, const QVector<PosResult>& vecResults, const std::vector<std::pair<int, int>>& vecRanges);
+    void setDefaultTargetSlots();            // 20261005 ZJH 分离时把非目标那一半填 (0,0,0)+OK、轴位清零（SetDefaultTargetSearchMarkPos）
+    void setDefaultObjectSlots();            // 20261005 ZJH 分离时把非对象那一半填 (0,0,0)+OK、轴位清零（SetDefaultObjectSearchMarkPos）
+    // 20261005 ZJH 当前品种的 SearchData 落盘：只换掉要存的那一侧（BV SaveTargetPosInfo / SaveObjectPosInfo 各存各的），
+    // 另一侧保留盘上的；失败只记日志（BV 不检查返回值）
+    void persistSearch(bool bTarget, bool bObject);
+    bool objectPersistAllowed() const;       // 20261005 ZJH 对象侧落盘规则：非自动对位或自动对位第 1 轮（S-SNP-10）
+    void setSideSucceed(MarkSide eSide, bool bOk);   // 20261005 ZJH 置「已拍好」旗
+    // 20261005 ZJH 一次 snapAndSearch 失败后按各位置的取图结局归类记错误码（掉线 3002 > 超时 3001 > 没在采集 3000 > 其它 3003；停止 9100）
+    void noteSnapFailure(const QVector<PosResult>& vecRes, const QString& strErr);
+
+    // ---------------------------------------------------------------- 对位族（AlignEngineAlign.cpp）
+    // 20261005 ZJH 闭环对位（FAAL / FAAC / FXYA）的差别（03 §2.17、§2.18、§2.20）
+    struct LoopSpec {
+        BvCmd eCmd = BvCmd::FAAL;            // 20261005 ZJH 哪条指令（回复码）
+        bool bCandidate = false;             // 20261005 ZJH 拍对象走 FOBC 的候补（FAAC / FXYA）；否则走 FOBJ 的规则（FAAL）
+        BvCandidateStart start;              // 20261005 ZJH 起始候补（规则 S，FAAC / FXYA 的 P2）
+        int nStartRaw = 0;                   // 20261005 ZJH 起始候补原值 P2−1（切曝光的参数校验用）
+        bool bAllowSendOffsetToPlc = true;   // 20261005 ZJH 目标补偿有「发 PLC」选项（FXYA 没有：总是叠进运动量）
+        bool bRecomputeTargetOk = true;      // 20261005 ZJH 入口按逐位置 OK 重算「目标已拍好」（FAAL 是；FAAC / FXYA 直接用旗）
+    };
+    void cmdFaco(const BvCommand& cmd);      // 20261005 ZJH FACO 只算偏差（S-CMD-01…03）
+    void cmdFalg(const BvCommand& cmd);      // 20261005 ZJH FALG 一次对位，回绝对位（S-CMD-04）
+    void cmdFaal(const BvCommand& cmd);      // 20261005 ZJH FAAL 视觉自驱闭环（S-CMD-05、S-ITR-01…06）
+    void cmdFaac(const BvCommand& cmd);      // 20261005 ZJH FAAC 候补闭环（S-CMD-06）
+    void cmdFxya(const BvCommand& cmd);      // 20261005 ZJH FXYA 对象候补闭环（S-CMD-06，XYPD 专属行为归 P6）
+    void loopAlignCommand(const BvCommand& cmd, const LoopSpec& spec);   // 20261005 ZJH 闭环对位的公共流程（拍对象 → 算 → 判 → 动）
+    // 20261005 ZJH 对位族的公共预检（CheckSysParamIsSafe / CheckObjectSearchToolValid / CheckAllCameraIsGrabing / CheckProductIsSafe），失败已记错误码
+    bool alignPrecheck(bool bToolCheckFirst);
+    bool objectToolsValid();                 // 20261005 ZJH 对象定位工具有效（对象位置都映射了工位与对象节点）
+    // 20261006 ZJH P1-7 按品种切模板（D-102）：原 P1-5b 的 templatesMissing（按导入登记拒拍）撤销——位置工位装了全部品种的模板、
+    // 请求带当前品种号，没有模板时由定位节点报未训练（noteUntrained 按 BV 的定位工具无效记码）
+    // 20261006 ZJH 拍照族与 FCLB 都不预查（D-103 / R-037 照 BV）：FCLB 照常走第 1 点、拍照，标定节点报未训练时由 calibSnap 记 2015
+    // 20261006 ZJH P1-7 结果里定位节点报未训练（posToolUntrained）的位置：记 eCode（2011 / 2010 / 2015）并点名品种、返回真；没有返回假
+    bool noteUntrained(const QVector<PosResult>& vecResults, AlignErrCode eCode);
+    bool camerasReady();                     // 20261005 ZJH 本工位映射的全部位置工位都能拍（X-16【修】一律检查）
+    // 20261005 ZJH 设三个补偿号（粘滞，S-CMD-08 / S-OFS-05）：补偿号与下料补偿号按 eOffsetIndexRule，目标固定补偿号只收 [0,25)
+    void applyOffsetIndices(int nOffset, int nBench, int nTarFix, bool bSetBench, bool bSetTarFix);
+    void recomputeSucceedFlags(bool bTarget, bool bObject);   // 20261005 ZJH 按逐位置 OK 重算「已拍好」旗（S-RT-07）
+    // 20261005 ZJH 对位计算（BV ExecuteAlign 的 Case1 / Case2，02 §2.5–§2.8）：像素→平台 → 对象重构 → 补偿 → 目标换算 → 目标轴修正 →
+    // 目标重构 → 目标补偿 → 求解 → 四个输出量。成功写 m_poseRaw* 与 m_lastOutputs；失败记 7100…7109 并返回假
+    bool runAlignment(int nAlnIndex);
+    bool alignFailed(AlignError eErr, const QString& strDetail);   // 20261005 ZJH 记对位错误号（「Err:%d 」+ 描述），恒返回假
+    // 20261005 ZJH 下发 MMVA 并等到位（S-MV-01…06）：每片 ≤50 ms、看停止标志、喂看门狗；失败已记错误码。pPrev 非空时发差值（P1 只有 FCLB 不用）
+    bool driveMmva(const Axis3& axisAbs, const Axis3* pPrev = nullptr);
+    // 20261005 ZJH 闭环内部拍对象（FOBJ / FOBC 的执行体，内部调用一律不回复，S-SNP-09）：成功写结果槽、按规则落盘、置「对象已拍好」
+    bool snapObjectsInternal(const std::vector<int>& vecPos, const LoopSpec& spec);
+    void consumeSnapState();                 // 20261005 ZJH FACO / FALG 成功后清非基准一侧的 OK 并落盘（S-CMD-09）
+    std::vector<int> objectPositions() const;   // 20261005 ZJH 对象侧位置：分离取前半 [0,N/2)，否则 [0,N)
+    std::vector<int> targetPositions() const;   // 20261005 ZJH 目标侧位置：分离取后半 [N/2,N)，否则 [0,N)
+    Vec2 targetOffset() const;               // 20261005 ZJH 本条指令用的目标补偿 (dx, dy)（产品「对位目标补偿」关闭时为 0）
+    // 20261005 ZJH 拍完即对位（S-REG-07、03 §2.15 末尾 FACOAfterSearch）：成功回轴位（绝对或相对），失败照样带轴（S-HSK-10）
+    bool executeAlignAfterSearch(BvCmd eCmd, const BvAlignAfterSearch& aas);
+
+    // ---------------------------------------------------------------- 标定族（AlignEngineCalib.cpp）
+    void cmdFclb(const BvCommand& cmd);      // 20261005 ZJH FCLB 标定（nMarkType=1：九点 + 正反旋转 + 回零 12 次 MMVA + 求精，S-CAL-02 / 08 / 10）
+    void cmdFcci(const BvCommand& cmd);      // 20261005 ZJH FCCI 复制标定（S-CAL-12）
+    // 20261005 ZJH 走位到位后拍一张标定 Mark（位置 nPos、模板区间 [0,0]）：成功写像点与图像尺寸；失败已记错误码（k 只进说明）
+    bool calibSnap(int nPos, int k, Vec2* pImg, Vec2* pImageSize);
+
+    // ---------------------------------------------------------------- 回复（AlignEngine.cpp）
+    void replyResult(BvCmd eCmd, BvResultKind eKind, const std::vector<BvFrame>& vecPre = {},
+                     const std::vector<std::int32_t>& vecExtras = {});                       // 20261005 ZJH 一般回复
+    void replyWithAxis(BvCmd eCmd, BvResultKind eKind, const Axis3& axis);                  // 20261005 ZJH 带轴回复
+    void replyCodeOnly(BvCmd eCmd);                                                          // 20261005 ZJH FRST 只写 [码]
+    void replyDesignSilence(BvCmd eCmd, const QString& strWhy);                              // 20261005 ZJH 设计内不回复（X-55 开关打开时回失败）
+    bool replyAllowed();                                                                      // 20261005 ZJH 停机中不回复
+    void noteReply(const BvIoReport& rep, int nResultCode);                                  // 20261005 ZJH 记回复结果
+    std::vector<BvFrame> backupFrame(const Axis3& v);                                        // 20261005 ZJH BK 区 [X,Y,D]（不排 YXD）
+
+    // ---------------------------------------------------------------- 运行数据与状态（AlignEngine.cpp）
+    bool loadRuntime(int nProduct, QString* pErr);       // 20261005 ZJH 从运行数据装当前品种的结果槽（先清再恢复）
+    // 20261006 ZJH 评审 F4：BV GetAlignPlatformMovementResults 的现算版——当前对象轴位 a0（最近一次拍对象写进的轴位）+ 对位工具里
+    // 残留的平台偏差（上一次求解的原始平台偏差；从没对过 / 切品种后为 0），按当前品种的输出反向开关换成绝对位 A。FALG 失败回复带它
+    Axis3 currentMovementAxis() const;
+    bool productAvailable(AlignProduct* pOut);            // 20261005 ZJH 当前品种（含未存盘改动）；不可用时记错误码（CheckProductIsSafe）
+    AlignProduct effectiveProduct(int nProduct, bool* pbOk) const;   // 20261005 ZJH 某品种 = 存档 + 内存改动
+    void setError(AlignErrCode eCode, const QVector<int>& vecPos = {}, const QString& strDetail = QString());   // 20261005 ZJH 记内部错误码（S-HSK-11）
+    void noteIoError(const BvIoReport& rep);              // 20261005 ZJH 记通信失败
+    static AlignErrCode ioErrorCode(BvIoError eError);    // 20261005 ZJH 读失败的分类 → BV 通信错误码（4001 / 4004 / 4005 / 4006）
+    void logProcess(const QString& strLine);              // 20261005 ZJH 过程日志（进日志文件 + 最近日志）
+    static QString signedText(qint64 n);                  // 20261005 ZJH 译文日志里的带号整数（"+5000" / "-5000" / "+0"，S-LOG-02）
+    void publishStatus();                                 // 20261005 ZJH 刷新状态快照并通知监听
+    QString positionStation(int nPos) const;              // 20261005 ZJH 位置 → Quartz 工位名（没映射为空）
+    QString positionNode(int nPos, MarkSide eSide) const; // 20261005 ZJH 位置 → 目标 / 对象节点名（没映射为空）
+    int positionNum() const { return m_ws.nPositionNum; } // 20261005 ZJH 位置数 N
+
+    // ---------------------------------------------------------------- 依赖与配置（构造后不变）
+    const AlignWorkstationConfig m_ws;     // 20261005 ZJH 结构配置
+    const AlignSystemConfig m_sys;         // 20261005 ZJH 系统级配置
+    IBvWordIo* m_pIo = nullptr;            // 20261005 ZJH PLC 字读写（借用）
+    IPositionPort* m_pPort = nullptr;      // 20261005 ZJH 位置端口（借用）
+    AlignDataStore* m_pStore = nullptr;    // 20261005 ZJH 运行数据（借用）
+    const AlignEngineOptions m_opts;       // 20261005 ZJH 节拍与超时
+
+    // ---------------------------------------------------------------- 线程
+    std::unique_ptr<BvLink> m_pLink;                     // 20261005 ZJH 协议语义层（每次 start 新建，运行期间只在引擎线程上用）
+    std::unique_ptr<foundation::WorkerHost> m_pHost;     // 20261005 ZJH 线程宿主（一次性，每次 start 新建）
+    Worker* m_pWorker = nullptr;                         // 20261005 ZJH 线程对象（只在引擎线程上用：喂看门狗）
+    std::atomic<bool> m_bStop{false};                    // 20261005 ZJH 停止标志：stop() 置，等待每片都看
+    std::atomic<bool> m_bExitOnStop{false};              // 20261005 ZJH 这次停止写「软件退出」而不是「挂起」
+    std::atomic<bool> m_bRunning{false};                 // 20261005 ZJH 线程在跑
+    std::atomic<bool> m_bPoisoned{false};                // 20261005 ZJH 上次停止被强杀：协议层状态不可信，拒绝再启动
+    std::atomic<bool> m_bInCommand{false};               // 20261006 ZJH P1-4D：引擎线程正在执行一条指令（轮询交出指令到 finishCommand，waitIdle 看它）
+    std::atomic<bool> m_bStartupDelayDone{false};        // 20261006 ZJH P1-4D：启动延时（S-HSK-02）已经等过一次：之后的重启 = BV 的恢复运行，不再等
+    std::atomic<bool> m_bHoldCommands{false};            // 20261006 ZJH 评审 F7：暂停接收新指令（holdCommands 置、start 清；tick 看它）
+
+    // ---------------------------------------------------------------- 运行状态（只在引擎线程上读写；线程不在时控制线程可读写）
+    int m_nProduct = 0;                      // 20261005 ZJH 当前品种号（品种与标定同号，S-CFG-16）
+    AlignSearchData m_search;                // 20261005 ZJH 目标 / 对象结果槽 + 轴位槽（SearchData 口径，落盘即它）
+    QVector<Axis3> m_vecObjectAxisAlign;     // 20261005 ZJH 对象「交给对位库」的轴位（每轮都写；SearchData 里的是首轮 / 手动才写的 Temp 槽）
+    QVector<bool> m_vecTargetAxisKnown;      // 20261005 ZJH 目标轴位槽有没有值（BV 槽为空 = 「位置一致」取缓存失败）
+    QVector<bool> m_vecObjectAxisKnown;      // 20261005 ZJH 对象轴位槽有没有值
+    bool m_bTargetSucceed = false;           // 20261005 ZJH 「目标已拍好」（m_bTargetMarkSearchSucceed）
+    bool m_bObjectSucceed = false;           // 20261005 ZJH 「对象已拍好」（m_bObjectMarkSearchSucceed）
+    int m_nOffsetIndex = 0;                  // 20261005 ZJH 粘滞：补偿号（S-CMD-08；当前品种的，见下面的按品种表）
+    int m_nBenchOffsetIndex = 0;             // 20261005 ZJH 粘滞：下料补偿号
+    int m_nTarFixOffsetIndex = 0;            // 20261005 ZJH 粘滞：目标固定补偿号
+    // 20261006 ZJH 评审 F2：三个粘滞号在 BV 里存在**每个品种**的 CAlignerParam 里（VA.cpp:34262-34287 同时写产品参数与工具），
+    // 切品种时 InitAlignTool 把目标品种的参数整份交给对位工具（VA.cpp:30674），工具里的当前号随之换成目标品种自己的（构造初值 0，
+    // vsAlignToolParam.cpp:3342 / 3346 / 3407）；不落盘（Job.xml 不存这三个号），重启后各品种都回到 0。
+    // 所以这里按品种记：applyOffsetIndices 写当前品种那一格，loadRuntime（启动、切品种）从目标品种那一格取回，没设过取 0
+    struct OffsetIndexSet {
+        int nOffset = 0;                     // 20261006 ZJH 补偿号
+        int nBench = 0;                      // 20261006 ZJH 下料补偿号
+        int nTarFix = 0;                     // 20261006 ZJH 目标固定补偿号
+    };
+    QHash<int, OffsetIndexSet> m_mapOffsetIndex;   // 20261006 ZJH 品种号 → 该品种的三个粘滞号（只在引擎线程上读写；跨启停保留 = BV 挂起 / 恢复）
+    int m_nExProductIndex = 0;               // 20261005 ZJH 粘滞：扩展号（P1 不支持多扩展，恒 0）
+    int m_nMultiTargetIndex = 0;             // 20261005 ZJH 粘滞：多目标号（P1 不支持多目标，恒 0）
+    bool m_bAutoAlign = false;               // 20261005 ZJH 自动对位中（顶层指令结束复位，QZ-33）
+    int m_nAlignTime = 1;                    // 20261005 ZJH 当前对位轮次（1 起；顶层指令结束复位，QZ-33）
+    int m_nLastAlignTime = 1;                // 20261005 ZJH 最近一次闭环对位的轮次（只供显示）
+    bool m_bHasCurPlatform = false;          // 20261005 ZJH 视觉记录的当前平台位是否有效
+    Axis3 m_axisCurPlatform;                 // 20261005 ZJH 视觉记录的当前平台位（MMVA 成功后 = 下发的绝对位，S-MV-07）
+    bool m_bHasOutputs = false;              // 20261005 ZJH 有没有算过对位
+    AlignOutputs m_lastOutputs;              // 20261005 ZJH 最近一次对位的 P / C / O / A（FGPO、拍完即对位失败时回的 A）
+    Pose m_poseRawProduct;                   // 20261005 ZJH 最近一次求解的原始产品偏差（未乘 s，迭代判定与一次对位精度用）
+    Pose m_poseRawPlatform;                  // 20261005 ZJH 最近一次求解的原始平台偏差
+    std::vector<CoordPos> m_vecObjectPlatCache;   // 20261005 ZJH 对象平台坐标（K-11：某位置换算失败时沿用这里的旧值，BV 成员 m_ObjectMarkPlatformPos）
+    quint64 m_nMmvaCount = 0;                // 20261005 ZJH 累计下发的 MMVA 次数（状态快照，用例数动作）
+    int m_nLastReportTimes = 0;              // 20261005 ZJH 最近一次对位记下的「次数」（过程信息口径）
+    int m_nCheckTargetDistanceIndex = 0;     // 20261005 ZJH 码 19 / 20 时置的目标距离索引（影响分离时的缺省填充）
+    QHash<int, ProductOverlay> m_mapOverlay; // 20261005 ZJH 品种在内存里还没存盘的改动（FALL / FALC）
+    CommandCtx m_cmd;                        // 20261005 ZJH 当前指令的执行记录
+    AlignProduct m_prodCmd;                  // 20261005 ZJH 本条指令开始时的当前品种（含未存盘改动；productAvailable 写）
+    QSet<int> m_setDropFrame;                // 20261005 ZJH 下一次采图要先丢一帧的位置（QZ-23 选项；searchOnce 用掉即清）
+
+    // ---------------------------------------------------------------- 状态快照（任意线程读）
+    mutable std::mutex m_mutexStatus;        // 20261005 ZJH 护 m_status 与 m_fnListener
+    AlignEngineStatus m_status;              // 20261005 ZJH 快照
+    AlignEngineStatusListener m_fnListener;  // 20261005 ZJH 监听
+    QStringList m_lstLog;                    // 20261005 ZJH 最近日志（引擎线程写，publishStatus 拷进快照）
+    AlignErrCode m_eLastError = AlignErrCode::Ok;   // 20261005 ZJH 最近的错误码（引擎线程写）
+    QVector<int> m_vecLastErrorPos;          // 20261005 ZJH 出错位置
+    QString m_strLastError;                  // 20261005 ZJH 错误说明
+    BvIoError m_eLastIoError = BvIoError::None;   // 20261005 ZJH 最近通信失败分类
+    QString m_strLastIoError;                // 20261005 ZJH 最近通信失败原文
+    quint64 m_nCommandCount = 0;             // 20261005 ZJH 处理完的指令数
+    double m_dLastCmdMs = 0.0;               // 20261005 ZJH 最近一条指令耗时
+};
+
+}  // namespace quartz::align

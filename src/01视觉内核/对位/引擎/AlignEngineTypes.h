@@ -1,0 +1,166 @@
+#pragma once
+// ============================================================================
+// 20261005 ZJH BetterVision 对位复刻 P1-4（B / C 阶段）：对位引擎的公共类型——内部错误码、引擎选项、对外状态快照。
+//
+// 内部错误码（S-HSK-11、04-G1）：BV 的 ErrType 原值（VisionAlignErrCode.h），**只进状态栏、报警与日志，绝不写 PLC 结果寄存器**；
+// PLC 看到的结果码只由各指令的回复决定（BvResultKind → R）。取值照抄 BV，现场对照 BV 的报警记录就能逐条认出来。
+// Quartz 补的码（BV 码表里没有的情形）取 9100 起，避开 BV 的 0…9001。
+// ============================================================================
+#include "AlignOffset.h"    // MinusOneOffsetIndexRule：补偿号写 0 的规则（引擎选项）
+#include "AlignTypes.h"     // Axis3、Pose、AlignOutputs、AlignError
+#include "BvLink.h"         // kBvCommWaitMs：MMVA 等到位上限的缺省
+#include "IBvWordIo.h"      // BvIoError
+#include <QString>          // 文本
+#include <QStringList>      // 最近日志
+#include <QVector>          // 槽摘要、位置列表
+#include <QtGlobal>         // qint64 / quint64
+#include <array>            // P1..P5
+#include <functional>       // 状态监听回调
+
+namespace quartz::align {
+
+// 20261005 ZJH 内部错误码（BV ErrType 原值；enum class 的 switch 不写 default，漏项由 /w44062 报）
+enum class AlignErrCode : int {
+    Ok = 0,                              // 20261005 ZJH eOK
+    ProductIndexOutOfRange = 2000,       // 20261005 ZJH eProductIndexIsOutRange：品种号越界
+    ProductDataNull = 2001,              // 20261005 ZJH eProductDataIsNull：品种为空
+    CalibDataNull = 2003,                // 20261005 ZJH eCalibDataIsNull：产品标定信息为空（FCLB / FCCI）
+    CalibParamNull = 2004,               // 20261005 ZJH eCalibParamIsNull：标定参数获取失败
+    CalibIndexErr = 2005,                // 20261005 ZJH eCalibIndexIsErr：标定槽号越界
+    ProductDataErr = 2006,               // 20261005 ZJH eProductDataErr：品种数据异常（Quartz：品种带 P1 不支持的功能）
+    SaveProductDataFail = 2007,          // 20261005 ZJH eSaveProductDataFail：品种保存失败
+    AlignOffsetIndexErr = 2008,          // 20261005 ZJH eAlignOffsetIndexIsErr：补偿号越界
+    ObjectSearchToolInvalid = 2010,      // 20261005 ZJH eObjectSearchToolInvalid：对象模板无效（Quartz：位置没映射对象节点）
+    TargetSearchToolInvalid = 2011,      // 20261005 ZJH eTargetSearchToolInvalid：目标模板无效
+    CalibSearchToolInvalid = 2015,       // 20261005 ZJH eCalibObjectSearchToolInvalid：标定模板无效（Quartz：位置没映射标定节点）
+    SearchToolSearchFailed = 2032,       // 20261005 ZJH eSearchToolSearchFailed：定位失败（附位置）
+    CalibSearchErr = 2033,               // 20261005 ZJH eCalibSearchErr：标定走位后定位失败
+    CameraNotGrab = 3000,                // 20261005 ZJH eCameraNotGrab：相机未在采集
+    CameraGrabTimeOut = 3001,            // 20261005 ZJH eCameraGrabTimeOut：采集超时（附未到图位置）
+    CameraOffline = 3002,                // 20261005 ZJH eCameraOffline：相机掉线
+    CameraGrabFailed = 3003,             // 20261005 ZJH eCameraGrabFailed：采集失败
+    CameraExposureSetParamErr = 3010,    // 20261005 ZJH eCameraExposureSetParamErr：曝光设置失败（只报警不中止）
+    CommGetAxisPosIsNull = 4000,         // 20261005 ZJH eCommGetAxisPosIsNull：取轴位失败（缓存为空）
+    CommSendDataErr = 4001,              // 20261005 ZJH eCommSendDataErr：通信发送失败（链路不通）
+    CommRecvDataTimeOut = 4004,          // 20261005 ZJH eCommRecvDataTimeOut：通信接收超时
+    CommProRegPackErr = 4005,            // 20261005 ZJH eCommProRegPackReadErr：寄存器打包失败（整数化越界等）
+    CommProRegAnalysizeReadDataErr = 4006,      // 20261005 ZJH 解析读取数据失败（PLC 拒绝 / 应答不对）
+    CommProRegAnalysizeWriteResultErr = 4008,   // 20261005 ZJH 解析写入结果失败（回复写不出去）
+    CmdParamIsError = 5000,              // 20261005 ZJH eCmdParamIsError：指令参数不正确
+    CmdCommCommandUnknow = 5001,         // 20261005 ZJH eCmdCommCommandUnknow：指令不存在 / 未实现 / 握手失败
+    CalibExecuteFailed = 6004,           // 20261005 ZJH eCalibExecuteFailed：标定计算失败
+    CalibPlatformRefineMovePosErr = 6005,   // 20261005 ZJH eCalibPlatformRefineMovePosErr：求精走位个数不是 3
+    GetCalibPlatformAxisMovePosFailed = 6011,   // 20261005 ZJH eGetCalibPlatformAxisMovePosFailed：标定走位生成失败 / 个数不对
+    ExecuteCalibrateForObjectBenchFailed = 6012,   // 20261005 ZJH eExecuteCalibrateForObjectBenchFailed：对象基准位计算失败
+    CalibCopyPosDataErr = 6013,          // 20261005 ZJH eCalibCopyPosDataErr：标定自动拷贝失败
+    TargetSearchErr = 7000,              // 20261005 ZJH eTargetSearchErr：目标未定位成功
+    ObjectSearchErr = 7001,              // 20261005 ZJH eObjectSearchErr：对象未定位成功
+    PlatformMoveOverFlow = 7002,         // 20261005 ZJH ePlatformMoveOverFlow：偏差超限（不发 MMVA，S-MV-05 / S-OUT-05）
+    // 20261005 ZJH 对位计算失败的细分（S-PIX-10：对位库错误码 −1…−10 ↔ 7100…7109，文本「Err:%d 」+ 描述）
+    AlignCalibEmpty = 7100,              // 20261005 ZJH eCalibEmpty：标定结果为空（−1）
+    AlignCalibInvalid = 7101,            // 20261005 ZJH eCalibErro：标定信息无效（−2）
+    AlignObjectImageNotOk = 7102,        // 20261005 ZJH eObjectImageSearchErr：对象图像定位未全 OK（−3）
+    AlignTargetImageNotOk = 7103,        // 20261005 ZJH eTargetImageSearchErr：目标图像定位未全 OK（−4）
+    AlignObjectPlatformFailed = 7104,    // 20261005 ZJH eObjectPlatformCalculationFailed：对象平台坐标计算失败（−5）
+    AlignObjectRestructFailed = 7105,    // 20261005 ZJH eObjectPlatformReconstructionFailed：对象重构点失败（−6）
+    AlignObjectOffsetFailed = 7106,      // 20261005 ZJH eObjectCompensationFailed：对象补偿失败（−7）
+    AlignTargetPlatformFailed = 7107,    // 20261005 ZJH eTargetPlatformCalculationFailed：目标平台坐标计算失败（−8）
+    AlignTargetRestructFailed = 7108,    // 20261005 ZJH eTargetPlatformReconstructionFailed：目标重构点失败（−9）
+    AlignDeviationFailed = 7109,         // 20261005 ZJH eDeviationCalculationFailed：平台偏差计算失败（−10）
+    AlignPrecisionIsNegative = 8002,     // 20261005 ZJH eAlignPrecisionIsNegative：精度有非正值
+    SetAlignerMaxTimeFail = 8003,        // 20261005 ZJH eSetAlignerMaxTimeFail：最多次数越界
+    BeyondAlignOffSetRange = 8005,       // 20261005 ZJH eBeyondAlignOffSetRange：补偿超上限
+    SetAlignOffSetFail = 8006,           // 20261005 ZJH eSetAlignOffSetFail：设置补偿 / 精度失败（读备用轴位失败也借用这一句）
+    MulAlignNumOver = 8016,              // 20261005 ZJH eMulAlignNumOver：限定次数内未达对位精度（闭环对位）
+    EngineStopped = 9100,                // 20261005 ZJH Quartz 补：停止运行打断了这条指令（S-RT-02 / S-MV-06）
+    AlignNotImplemented = 9101           // 20261005 ZJH Quartz 补：P1 不做的分支（FCLB 的 nMarkType 0 / 5 等，归 P6）
+};
+
+// 20261005 ZJH 对位库错误号（AlignError −1…−10）→ 内部错误码 7100…7109；None 与非法值给 AlignDeviationFailed（调用方只在失败时调）
+AlignErrCode alignErrCodeOf(AlignError eErr);
+
+// 20261005 ZJH 错误码的说明（已翻译，状态栏用）
+QString alignErrCodeText(AlignErrCode eCode);
+
+// 20261005 ZJH 引擎选项（缺省 = BV 口径；用例可以把节拍调短，生产不改）
+struct AlignEngineOptions {
+    int nStartupDelayMs = 2000;          // 20261005 ZJH 线程启动后先等多久再轮询（S-HSK-02：BV Sleep(2000)；20261006 ZJH 只在引擎对象第一次启动时等）
+    int nPollIdleMs = 80;                // 20261005 ZJH 没读到指令时的轮询间隔（PLC_QUERY_PERIOD_TIME）
+    int nAfterCommandMs = 5;             // 20261005 ZJH 每条指令处理完的间隔（VA.cpp:5687-5688）
+    int nSnapTimeoutMs = 1000;           // 20261005 ZJH 取图上限 T（S-RT-04：软触发、无 Gamma 时 1000 ms）
+    int nSnapTimeoutGammaMs = 5000;      // 20261005 ZJH 有位置开了软件 Gamma 时的取图上限（T1 = 5000 ms）
+    int nStopTimeoutMs = 5000;           // 20261005 ZJH 停止时等线程退出的上限（在途 I/O 一笔 ≤ 1.05 s + 状态写一笔，留足余量）
+    int nWatchdogPeriodMs = 3000;        // 20261005 ZJH 看门狗心跳周期（等待里每片都喂；0 = 不登记）
+    int nRecentLogLines = 60;            // 20261005 ZJH 状态快照里保留的最近过程日志行数
+    // 20261005 ZJH QZ-23：切曝光后的第一次采图先丢一帧（BV 五个 SwitchTo*SearchShutter 不冻结相机，切换后首帧可能仍是旧曝光，X-65）。
+    // 缺省假 = 同 BV（不丢帧，靠搜索延时）；只对这次真的切成功的位置、只在这条指令的第一次采图上生效
+    bool bDropFrameAfterExposureSwitch = false;
+    // ---- C 阶段：对位与标定 ----
+    int nMmvaTimeoutMs = kBvCommWaitMs;  // 20261005 ZJH MMVA 等到位上限（COMM_WAIT_TIME 30 s 常量，S-MV-03；用例调短，生产不改）
+    int nCalibMoveSettleMs = 100;        // 20261005 ZJH 标定走位到位后先等多久再加标定搜索延时（BV Sleep(100)，S-CAL-02）
+    int nCalibRefineSettleMs = 500;      // 20261005 ZJH 求精走位到位后先等多久（BV Sleep(500)，S-CAL-08）
+    // 20261005 ZJH 补偿号写 0（解码成 −1）时的规则（D-011）：缺省 BvSizeTCompare = 与 BV 一致（拒收、沿用上一次的号）；
+    // AcceptAsZeroGroup = 规格文字口径（该组为零补偿）。结构配置里还没有这一项，先作为引擎选项由组合根给
+    MinusOneOffsetIndexRule eOffsetIndexRule = MinusOneOffsetIndexRule::BvSizeTCompare;
+    // 20261005 ZJH X-23 / QU-05【开关·待定】：拍完即对位的补偿号。缺省假 = 照 BV 的实参错位——补偿号与下料补偿号都传 −1
+    //（按上面的规则：缺省拒收、沿用上一次对位指令留下的粘滞号；AcceptAsZeroGroup 时为零补偿）；
+    // 真 = 按意图用 P4 / P5 解出的补偿号（v−1 或 v−101）
+    bool bAlignAfterSearchUseOffsetIndex = false;
+};
+
+// 20261005 ZJH 一个结果槽的摘要（界面与用例看）
+struct AlignSlotBrief {
+    bool bValid = false;      // 20261005 ZJH 有没有有效结果
+    double dX = 0.0;          // 20261005 ZJH 主点 x（像素）
+    double dY = 0.0;          // 20261005 ZJH 主点 y（像素）
+    double dAngle = 0.0;      // 20261005 ZJH 角度（度）
+    int nCandidate = 0;       // 20261005 ZJH 成功的模板号（失败时 = 区间起点）
+    Axis3 axis;               // 20261005 ZJH 轴位槽（拍照时的平台轴位）
+};
+
+// 20261005 ZJH 引擎对外的状态快照（线程安全：status() 拷一份给调用方）
+struct AlignEngineStatus {
+    QString strWorkstation;                 // 20261005 ZJH BV 工位名
+    bool bRunning = false;                  // 20261005 ZJH 引擎线程在跑
+    bool bHandshakeDone = false;            // 20261005 ZJH FCHK 特殊握手已成功
+    int nCurrentProduct = 0;                // 20261005 ZJH 当前品种号（0 起）
+    quint64 nCommandCount = 0;              // 20261005 ZJH 处理完的指令条数（含不回复的）
+    // ---- 最近一条指令 ----
+    QString strLastCmd;                     // 20261005 ZJH 指令名（"FTGT"；表外为 "UNKNOWN"）
+    int nLastCode = 0;                      // 20261005 ZJH PLC 发来的原始码
+    std::array<int, 5> anLastP{};           // 20261005 ZJH P1..P5 原值
+    bool bLastReplied = false;              // 20261005 ZJH 回复了没有（设计内不回复 / 停机中为假）
+    bool bLastReplyOk = false;              // 20261005 ZJH 回复的帧都写成功了
+    int nLastResultCode = 0;                // 20261005 ZJH 回复的结果码 R（没回复时无意义）
+    double dLastCmdMs = 0.0;                // 20261005 ZJH 指令耗时（ms）
+    AlignErrCode eLastError = AlignErrCode::Ok;   // 20261005 ZJH 最近的内部错误码（S-HSK-11：只在这里，不进 PLC）
+    QVector<int> vecLastErrorPositions;     // 20261005 ZJH 出错的位置
+    QString strLastError;                   // 20261005 ZJH 错误说明（已翻译，附细节）
+    // ---- 拍照与对位状态 ----
+    bool bTargetSucceed = false;            // 20261005 ZJH 「目标已拍好」（BV m_bTargetMarkSearchSucceed）
+    bool bObjectSucceed = false;            // 20261005 ZJH 「对象已拍好」
+    QVector<AlignSlotBrief> vecTarget;      // 20261005 ZJH 目标结果槽（N 个）
+    QVector<AlignSlotBrief> vecObject;      // 20261005 ZJH 对象结果槽（N 个）
+    bool bHasCurrentPlatform = false;       // 20261005 ZJH 视觉记录的当前平台位是否有效（闭环对位里 MMVA 到位后才有）
+    Axis3 axisCurrentPlatform;              // 20261005 ZJH 视觉记录的当前平台位（S-MV-07）
+    int nAlignTime = 1;                     // 20261005 ZJH 最近一次闭环对位的轮次
+    int nLastReportTimes = 0;               // 20261005 ZJH 最近一次对位记下的「次数」（过程信息口径：闭环结束时 = i，其余 = i+1；FACO / FALG 记 1）
+    quint64 nMmvaCount = 0;                 // 20261005 ZJH 累计下发的 MMVA 次数（闭环对位与标定走位）
+    int nOffsetIndex = 0;                   // 20261005 ZJH 粘滞：补偿号
+    int nBenchOffsetIndex = 0;              // 20261005 ZJH 粘滞：下料补偿号
+    int nTarFixOffsetIndex = 0;             // 20261005 ZJH 粘滞：目标固定补偿号
+    int nExProductIndex = 0;                // 20261005 ZJH 粘滞：扩展号
+    int nMultiTargetIndex = 0;              // 20261005 ZJH 粘滞：多目标号
+    bool bHasOutputs = false;               // 20261005 ZJH 有没有算过对位
+    AlignOutputs lastOutputs;               // 20261005 ZJH 最近一次对位的 P / C / O / A
+    // ---- 通信 ----
+    BvIoError eLastIoError = BvIoError::None;   // 20261005 ZJH 最近一次读写失败的分类
+    QString strLastIoError;                 // 20261005 ZJH 最近一次读写失败的原文
+    QStringList lstRecentLog;               // 20261005 ZJH 最近的过程日志（+指令 / −指令 / 收 / 报警）
+};
+
+// 20261005 ZJH 状态监听：每条指令处理完、通信状态变化时在**引擎线程**上调；start() 起线程之前与 stop() 停完线程之后
+// 各在调 start / stop 的线程上调一次。不得阻塞、不得调引擎的 start / stop（引擎线程上调 stop 会自己 join 自己）
+using AlignEngineStatusListener = std::function<void(const AlignEngineStatus&)>;
+
+}  // namespace quartz::align

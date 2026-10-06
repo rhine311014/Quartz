@@ -173,4 +173,13 @@ bool SerialTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* p
     return true;
 }
 
+qint64 SerialTransport::discardInput() {
+    if (!isOpen()) return 0;   // 20261005 ZJH 没开就没有可丢的
+    const qint64 nDropped = m_pPort->bytesAvailable();   // 20261005 ZJH Qt 缓冲里躺着的字节数（驱动里的数不出来，只清不计）
+    // 20261005 ZJH clear(Input) 同时清 Qt 的读缓冲与驱动的接收缓冲（PurgeComm）：串口上「陈旧应答」比 TCP 更常见，
+    // BV 发送前清接收队列（BVA.cpp:1090-1094）正是为它
+    m_pPort->clear(QSerialPort::Input);
+    return nDropped;   // 返回丢弃的字节数
+}
+
 }   // namespace quartz::comm

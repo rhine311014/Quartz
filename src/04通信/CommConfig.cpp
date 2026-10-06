@@ -11,8 +11,10 @@ namespace {
 
 // 20260913 ZJH 这些键在 fromJson 里被显式消费；toJson 会重新写出它们，
 // 所以存进 extra 的只该是**它们之外**的键，否则往返一次会出现重复
+// 20261005 ZJH BV 复刻 P1-2：加 reconnectIntervalMs、keepLinkOnTimeout（通道级）
 const char* const kConsumedTop[] = {"name", "kind", "transport", "protocol",
-                                    "requestTimeoutMs", "addrPrefix", "registerSize"};
+                                    "requestTimeoutMs", "addrPrefix", "registerSize", "reconnectIntervalMs",
+                                    "keepLinkOnTimeout"};
 
 QByteArray byteArrayFromJson(const QJsonValue& v, const QByteArray& fallback) {
     if (!v.isString()) return fallback;
@@ -42,6 +44,29 @@ bool parseAscii(const QJsonObject& proto, AsciiTemplateOptions* pOut, QString* p
         return false;
     }
     return true;
+}
+
+// 20261005 ZJH BV 复刻 P1-2：pcLinkBv 方言的 protocol 段。键：
+//   terminator   "CR" | "CRLF"（大小写不论；BV 配置就是这两个字面量），缺省 "CR"
+//   maxWords     单帧最多几个字，缺省 200，钳到 [1, 1000]
+//   openLinkOnE1 读应答 E1 时先发 CR 开链路，缺省 false（只有串口 62 打开）
+bool parsePcLinkBv(const QJsonObject& proto, KeyencePcLinkBvOptions* pOut, QString* pErr, const QString& strName) {
+    const QString strTerm = proto.value(QStringLiteral("terminator")).toString(QStringLiteral("CR")).trimmed().toUpper();   // 结束符字面量
+    if (strTerm == QLatin1String("CR")) {          // 只有回车
+        pOut->bCrLf = false;
+    } else if (strTerm == QLatin1String("CRLF")) { // 回车换行
+        pOut->bCrLf = true;
+    } else {                                       // 20261005 ZJH 别的写法在装配期就拒：结束符错的现场表现是一直超时，比一句配置错难查
+        if (pErr) {
+            *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.terminator 不认识「%2」，只接受 CR / CRLF")
+                        .arg(strName, strTerm);
+        }
+        return false;
+    }
+    // 20261005 ZJH 上限钳位而不是拒绝：BV 自己也只是 max(值, 2)，导入的数超过 KV 硬上限 1000 时取 1000
+    pOut->nMaxWordsPerRequest = std::clamp(proto.value(QStringLiteral("maxWords")).toInt(200), 1, KeyencePcLinkBv::kMaxWordsHardLimit);
+    pOut->bOpenLinkOnE1 = proto.value(QStringLiteral("openLinkOnE1")).toBool(false);   // 开链路开关
+    return true;   // 解析成功
 }
 
 }   // namespace
@@ -99,11 +124,12 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         const QJsonObject tr = c.value(QStringLiteral("transport")).toObject();
         cc.strTransport = tr.value(QStringLiteral("type"))
                               .toString(cc.bSlave ? QStringLiteral("tcpServer") : QStringLiteral("tcpClient"));
+        // 20261005 ZJH BV 复刻 P1-2：白名单加 udp（BV 协议号 35 / 36）
         if (cc.strTransport != QLatin1String("tcpClient") && cc.strTransport != QLatin1String("tcpServer")
-            && cc.strTransport != QLatin1String("serial")) {
+            && cc.strTransport != QLatin1String("serial") && cc.strTransport != QLatin1String("udp")) {
             if (pErr) {
                 *pErr = QCoreApplication::translate("CommConfig", "通道 %1：transport.type 不认识「%2」，只接受 "
-                                       "tcpClient / tcpServer / serial").arg(cc.strName, cc.strTransport);
+                                       "tcpClient / tcpServer / serial / udp").arg(cc.strName, cc.strTransport);
             }
             return false;
         }
@@ -174,6 +200,11 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
                 if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：tcpClient 传输缺少 transport.host").arg(cc.strName);
                 return false;
             }
+            // 20261005 ZJH BV 复刻 P1-2：udp 与 tcpClient 一样是我方主动发往 PLC，必须给出对端主机
+            if (cc.strTransport == QLatin1String("udp") && cc.strHost.isEmpty()) {
+                if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：udp 传输缺少 transport.host").arg(cc.strName);
+                return false;
+            }
             const int nPort = tr.value(QStringLiteral("port")).toInt(-1);
             // 20260913 ZJH 从站允许 0（让 OS 挑端口，用例要用）；主站必须给出真实端口
             const int nPortMin = cc.bSlave ? 0 : 1;
@@ -193,12 +224,14 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         // ---- protocol ----
         const QJsonObject pr = c.value(QStringLiteral("protocol")).toObject();
         cc.strProtocol = pr.value(QStringLiteral("type")).toString(QStringLiteral("modbusTcp"));
+        // 20261005 ZJH BV 复刻 P1-2：白名单加 pcLinkBv（基恩士上位链路 BV 口径）
         if (cc.strProtocol != QLatin1String("modbusTcp") && cc.strProtocol != QLatin1String("modbusRtu")
             && cc.strProtocol != QLatin1String("mc3e")
-            && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("ascii")) {
+            && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("pcLinkBv")
+            && cc.strProtocol != QLatin1String("ascii")) {
             if (pErr) {
                 *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.type 不认识「%2」，只接受 "
-                                       "modbusTcp / modbusRtu / mc3e / pcLink / ascii").arg(cc.strName, cc.strProtocol);
+                                       "modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii").arg(cc.strName, cc.strProtocol);
             }
             return false;
         }
@@ -220,6 +253,10 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         if (cc.strProtocol == QLatin1String("ascii") && !parseAscii(pr, &cc.ascii, pErr, cc.strName)) {
             return false;
         }
+        // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 的三个显式键（结束符、单帧上限、E1 开链路）
+        if (cc.strProtocol == QLatin1String("pcLinkBv") && !parsePcLinkBv(pr, &cc.pcLinkBv, pErr, cc.strName)) {
+            return false;
+        }
 
         // ---- 通道级 ----
         // 20260913 ZJH 上限 2000：必须小于 WorkerHost::stop 的 3000 缺省，
@@ -227,6 +264,11 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         cc.nRequestTimeoutMs = std::clamp(c.value(QStringLiteral("requestTimeoutMs")).toInt(1000), 50, 2000);
         cc.strAddrPrefix = c.value(QStringLiteral("addrPrefix")).toString();
         cc.nRegisterSize = std::clamp(c.value(QStringLiteral("registerSize")).toInt(512), 1, 65536);
+        // 20261005 ZJH BV 复刻 S-FRM-05：固定重连间隔。缺省 / 0 / 负数 = 用退避表（记 0）；正数钳到 [100, 10000]
+        const int nReconnect = c.value(QStringLiteral("reconnectIntervalMs")).toInt(0);   // 配置原值
+        cc.nReconnectIntervalMs = nReconnect > 0 ? std::clamp(nReconnect, 100, 10000) : 0;
+        // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：超时不断链。缺省 false = 原行为（超时即断链重连）
+        cc.bKeepLinkOnTimeout = c.value(QStringLiteral("keepLinkOnTimeout")).toBool(false);
 
         // ---- 未知键留档 ----
         for (auto it = c.begin(); it != c.end(); ++it) {
@@ -277,6 +319,12 @@ QJsonObject CommConfig::toJson() const {
                                                                                           : "none";
             pr.insert(QStringLiteral("checksum"), QLatin1String(szSum));
         }
+        if (c.strProtocol == QLatin1String("pcLinkBv")) {
+            // 20261005 ZJH BV 复刻 P1-2：三个键都写出（与 fromJson 的缺省值无关，读的人一眼看得见实际生效值）
+            pr.insert(QStringLiteral("terminator"), c.pcLinkBv.bCrLf ? QStringLiteral("CRLF") : QStringLiteral("CR"));
+            pr.insert(QStringLiteral("maxWords"), c.pcLinkBv.nMaxWordsPerRequest);
+            pr.insert(QStringLiteral("openLinkOnE1"), c.pcLinkBv.bOpenLinkOnE1);
+        }
 
         o.insert(QStringLiteral("name"), c.strName);
         o.insert(QStringLiteral("kind"), c.bSlave ? QStringLiteral("slave") : QStringLiteral("master"));
@@ -285,6 +333,10 @@ QJsonObject CommConfig::toJson() const {
         o.insert(QStringLiteral("requestTimeoutMs"), c.nRequestTimeoutMs);
         if (!c.strAddrPrefix.isEmpty()) o.insert(QStringLiteral("addrPrefix"), c.strAddrPrefix);
         if (c.bSlave) o.insert(QStringLiteral("registerSize"), c.nRegisterSize);
+        // 20261005 ZJH BV 复刻 S-FRM-05：只在配了固定间隔时写出——没配的老方案往返一次，输出与原来一字不差
+        if (c.nReconnectIntervalMs > 0) o.insert(QStringLiteral("reconnectIntervalMs"), c.nReconnectIntervalMs);
+        // 20261005 ZJH 评审 R1/R2：只在打开时写出——老方案往返一次，输出一字不差
+        if (c.bKeepLinkOnTimeout) o.insert(QStringLiteral("keepLinkOnTimeout"), true);
         arr.append(o);
     }
     QJsonObject out;

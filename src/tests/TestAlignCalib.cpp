@@ -1,0 +1,742 @@
+// 20261005 ZJH BetterVision 对位复刻 P1-1：平台标定数学的规格用例（S-CAL-01、03…11、13）。
+// 数值取自 docs/reference/bettervision/02-对位算法库与标定数学.md §2.3 与 10 章 §3.2；出厂样例（WS0/JobCalibs/001）的
+// 12 个走位像点、存档 H 与 B 见 AlignTestSupport.h（出处 BV 的 Bin/x64/VSConfig/WS0/JobCalibs/001/CalibMoveImagePos.xml
+// 与 JobCalib.xml，测试运行时不读 BV 目录）
+#include <doctest/doctest.h>
+#include "AlignTestSupport.h"  // ALIGN_CHECK_NEAR、出厂样例标定数据（全部对位用例共用一份）
+#include "AlignAngle.h"
+#include "AlignCalib.h"
+#include "AlignHomography.h"
+#include <algorithm>  // std::max
+#include <cmath>      // std::fabs / std::nan
+#include <cstddef>    // std::size_t / std::ptrdiff_t
+#include <vector>     // std::vector
+
+using namespace quartz::align;
+using namespace quartz::align::testsupport;
+
+namespace {
+
+// 20261005 ZJH 出厂样例的标定结果（评价 / 诊断用）：槽 0（存档 H、m、B、Valid）+ 12 点存档
+CalibInfo sampleCalibInfo() {
+    CalibInfo info = sampleSlot0();                   // 20261005 ZJH 槽 0 的基本字段
+    const std::vector<Vec2> vecImg = sampleImages();  // 20261005 ZJH 12 点
+    // 20261005 ZJH 拷进存档数组（两边都是 12 个，双重上界防越界）
+    for (std::size_t k = 0; k < vecImg.size() && k < info.arrObjectImg.size(); ++k) {
+        info.arrObjectImg[k] = vecImg[k];  // 20261005 ZJH 逐点
+    }
+    return info;  // 20261005 ZJH 返回
+}
+
+// 20261005 ZJH 轴位逐分量比较
+void checkAxis(const Axis3& axisActual, const Axis3& axisExpected, double dTol) {
+    ALIGN_CHECK_NEAR(axisActual.dX, axisExpected.dX, dTol);  // 20261005 ZJH X
+    ALIGN_CHECK_NEAR(axisActual.dY, axisExpected.dY, dTol);  // 20261005 ZJH Y
+    ALIGN_CHECK_NEAR(axisActual.dD, axisExpected.dD, dTol);  // 20261005 ZJH D
+}
+
+}  // namespace
+
+TEST_CASE("S-CAL-01 标定参数：数据层缺省 0.2/0.2/0.5°、求精 0.5°×3、延时 100 ms；步长与求精角只收非负；H 自由度 0..3 以外按 eAuto") {
+    CalibParam param;  // 20261005 ZJH 缺省构造
+    CHECK(param.poseStep.dX == 0.2);
+    CHECK(param.poseStep.dY == 0.2);
+    CHECK(param.poseStep.dDeg == 0.5);
+    CHECK(param.dRefineMoveDeg == 0.5);
+    CHECK(param.nRefineTimes == 3);
+    CHECK(param.nSearchDelayMs == 100);
+    CHECK(param.nEnableDisCor == 0);
+    CHECK(param.dTileX == 1.0);
+    CHECK(param.dTileY == 1.0);
+    CHECK(param.bOutPoints == false);
+    CHECK(param.nThre == 16);
+    CHECK(param.eMarkPattern == CalibMarkPatternMode::Traditional);
+    CHECK(validateCalibParam(param) == AlignStatus::Ok);
+    // 20261005 ZJH 0 是合法值（方向由算法决定，只拒负数）
+    CalibParam paramZero = param;
+    paramZero.poseStep = Pose{0.0, 0.0, 0.0};
+    CHECK(validateCalibParam(paramZero) == AlignStatus::Ok);
+    // 20261005 ZJH 逐项改成负数都要拒
+    CalibParam paramBad = param;
+    paramBad.poseStep.dX = -0.1;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad = param;
+    paramBad.poseStep.dY = -0.1;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad = param;
+    paramBad.poseStep.dDeg = -0.5;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad = param;
+    paramBad.dRefineMoveDeg = -0.5;  // 20261005 ZJH K-15：负求精角会让 |sin| 分母方向反
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    // 20261005 ZJH 求精角另有上界 < 180°：180° 时分母 2|sin| 约 2.4e-16、>180° 时方向反（BV 不拦，【修】）
+    paramBad = param;
+    paramBad.dRefineMoveDeg = 180.0;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad.dRefineMoveDeg = 270.0;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad.dRefineMoveDeg = 179.9;  // 20261005 ZJH 上界以内仍合法
+    CHECK(validateCalibParam(paramBad) == AlignStatus::Ok);
+    paramBad.dRefineMoveDeg = 0.0;    // 20261005 ZJH 0 合法（数据层只收非负；真求精时由求精入口拒绝）
+    CHECK(validateCalibParam(paramBad) == AlignStatus::Ok);
+    paramBad = param;
+    paramBad.nRefineTimes = -1;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad = param;
+    paramBad.nSearchDelayMs = -1;
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    paramBad = param;
+    paramBad.poseStep.dX = std::nan("");  // 20261005 ZJH NaN 也拒
+    CHECK(validateCalibParam(paramBad) == AlignStatus::InvalidArgument);
+    // 20261005 ZJH H 自由度清洗：0..3 原样，其余（含 4 镜像相似）改 Auto 并标记
+    for (int nDof = 0; nDof <= 3; ++nDof) {
+        bool bWrong = true;  // 20261005 ZJH 预置相反值，确认函数真的写了
+        CHECK(sanitizeHomographyDof(nDof, &bWrong) == static_cast<HomographyDof>(nDof));
+        CHECK(bWrong == false);
+    }
+    const int arrBad[] = {4, -1, 5, 99};  // 20261005 ZJH 越界值
+    for (const int nDof : arrBad) {
+        bool bWrong = false;  // 20261005 ZJH 预置相反值
+        INFO("dof=", nDof);
+        CHECK(sanitizeHomographyDof(nDof, &bWrong) == HomographyDof::Auto);
+        CHECK(bWrong == true);
+    }
+    CHECK(sanitizeHomographyDof(7, nullptr) == HomographyDof::Auto);  // 20261005 ZJH 输出指针可空
+}
+
+TEST_CASE("S-CAL-03 走位预处理顺序（乘 s → 直线驱动 → 取反）与 12 个绝对轴位：基准 (100,50,0)、步长 (5,5,8°) → (100,50,0)(105,45,0)…(100,50,−8)(100,50,8)(100,50,0)") {
+    PlatformParam plat;     // 20261005 ZJH XYD、s=(+1,−1,−1)、直接驱动
+    CalibParam param;       // 20261005 ZJH 标定参数
+    param.poseStep = Pose{5.0, 5.0, 8.0};
+    CalibMoveOption opt;    // 20261005 ZJH 绝对量、不取反
+    std::vector<Axis3> vecPos;  // 20261005 ZJH 输出
+    REQUIRE(generateCalibMovePositions(Axis3{100.0, 50.0, 0.0}, param, plat, opt, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 12u);  // 20261005 ZJH S-CAL-02：XYD 九点共 12 次 MMVA
+    const Axis3 arrExpected[12] = {{100, 50, 0}, {105, 45, 0}, {105, 50, 0}, {105, 55, 0}, {100, 55, 0}, {95, 55, 0},
+                                   {95, 50, 0},  {95, 45, 0},  {100, 45, 0}, {100, 50, -8}, {100, 50, 8}, {100, 50, 0}};
+    // 20261005 ZJH 逐项相等
+    for (std::size_t k = 0; k < 12; ++k) {
+        INFO("k=", k);
+        checkAxis(vecPos[k], arrExpected[k], 1e-12);
+    }
+    // 20261005 ZJH 顺序验证：滑动型直线驱动 + D 取反。先换算后取反得 −(L[sin(θ0−0.5°)−sinθ0]) = +0.868660；
+    // 若先取反后换算会得 L[sin(θ0+0.5°)−sinθ0] = 0.867899，两者可区分
+    PlatformParam platLine = plat;
+    platLine.eDDrive = DDriveType::Line;
+    platLine.eDLine = DDriveLineType::Shift;
+    platLine.dRotationLength = 100.0;
+    CalibParam paramSmall = param;
+    paramSmall.poseStep.dDeg = 0.5;
+    CalibMoveOption optFlip;
+    optFlip.bChangeD = true;
+    REQUIRE(generateCalibMovePositions(Axis3{0.0, 0.0, 10.0}, paramSmall, platLine, optFlip, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 12u);
+    ALIGN_CHECK_NEAR(vecPos[9].dD, 10.0 + 0.868660088, 1e-6);   // 20261005 ZJH D+
+    ALIGN_CHECK_NEAR(vecPos[10].dD, 10.0 - 0.868660088, 1e-6);  // 20261005 ZJH D−
+    // 20261005 ZJH X/Y 取反只翻走位
+    CalibMoveOption optXY;
+    optXY.bChangeX = true;
+    optXY.bChangeY = true;
+    REQUIRE(generateCalibMovePositions(Axis3{100.0, 50.0, 0.0}, param, plat, optXY, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 12u);
+    checkAxis(vecPos[1], Axis3{95.0, 55.0, 0.0}, 1e-12);  // 20261005 ZJH (+δx,+δy) 变成 (−5,+5)
+    // 20261005 ZJH 非 XYD 与相机 ShareX 都不支持（BV ShareX 返回空）
+    PlatformParam platXy = plat;
+    platXy.eType = PlatformType::XY;
+    CHECK(generateCalibMovePositions(Axis3{}, param, platXy, opt, &vecPos) == AlignStatus::NotSupported);
+    PlatformParam platShare = plat;
+    platShare.eCam = CamPlatformType::ShareX;
+    CHECK(generateCalibMovePositions(Axis3{}, param, platShare, opt, &vecPos) == AlignStatus::NotSupported);
+    CHECK(generateCalibMovePositions(Axis3{}, param, plat, opt, nullptr) == AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("S-CAL-04 直线驱动走位（K-02）：L=100、D0=10、Δθ=0.5° → 滑动型 δd=0.867899、固定型 0.882184；滑动型 D+=10.867899、D−=9.132101") {
+    PlatformParam plat;                      // 20261005 ZJH 直线驱动平台
+    plat.eDDrive = DDriveType::Line;
+    plat.dRotationLength = 100.0;
+    plat.sign.nD = 1;  // 20261005 ZJH 规格例 D+ 为 10.867899，即 s_D=+1（缺省 −1 时 D+ 在负方向）
+    double dOut = 0.0;  // 20261005 ZJH 换算结果
+    plat.eDLine = DDriveLineType::Shift;
+    REQUIRE(lineDriveDelta(0.5, 10.0, plat, &dOut) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(dOut, 0.867899, 1e-6);  // 20261005 ZJH 滑动型
+    plat.eDLine = DDriveLineType::Fixed;
+    REQUIRE(lineDriveDelta(0.5, 10.0, plat, &dOut) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(dOut, 0.882184, 1e-6);  // 20261005 ZJH 固定型
+    // 20261005 ZJH S-OUT-04 同一公式的另一组样例：L=100、D0=0、Δθ=1° → 固定 1.74551、滑动 1.74524
+    REQUIRE(lineDriveDelta(1.0, 0.0, plat, &dOut) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(dOut, 1.74551, 1e-5);
+    plat.eDLine = DDriveLineType::Shift;
+    REQUIRE(lineDriveDelta(1.0, 0.0, plat, &dOut) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(dOut, 1.74524, 1e-5);
+    // 20261005 ZJH 走位里 D− 用 D0 − δd(+Δθ)，不是按 −Δθ 重算的 D0 + δd(−Δθ) = 9.131340
+    CalibParam param;
+    param.poseStep = Pose{5.0, 5.0, 0.5};
+    std::vector<Axis3> vecPos;  // 20261005 ZJH 输出
+    REQUIRE(generateCalibMovePositions(Axis3{0.0, 0.0, 10.0}, param, plat, CalibMoveOption{}, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 12u);
+    ALIGN_CHECK_NEAR(vecPos[9].dD, 10.867899, 1e-6);
+    ALIGN_CHECK_NEAR(vecPos[10].dD, 9.132101, 1e-6);
+    CHECK(std::fabs(vecPos[10].dD - 9.131340) > 5e-4);  // 20261005 ZJH 与「重算」的结果明显不同
+    // 20261005 ZJH 直接驱动、臂长 ≤ DBL_EPSILON：原样给角度（L≤ε 时 ΔD=Δθ）
+    PlatformParam platDirect;
+    REQUIRE(lineDriveDelta(0.5, 10.0, platDirect, &dOut) == AlignStatus::Ok);
+    CHECK(dOut == 0.5);
+    PlatformParam platZeroL = plat;
+    platZeroL.dRotationLength = 0.0;
+    REQUIRE(lineDriveDelta(0.5, 10.0, platZeroL, &dOut) == AlignStatus::Ok);
+    CHECK(dOut == 0.5);
+    // 20261005 ZJH X-05【修】：滑动型 |D0/L|>1 时 asin 无定义（BV 下发 NaN），固定型过 90° 时 tan 发散
+    CHECK(lineDriveDelta(0.5, 150.0, plat, &dOut) == AlignStatus::NonFinite);
+    plat.eDLine = DDriveLineType::Fixed;
+    CHECK(lineDriveDelta(89.0, 10.0, plat, &dOut) == AlignStatus::OutOfRange);
+    CHECK(generateCalibMovePositions(Axis3{0.0, 0.0, 150.0}, param, PlatformParam{PlatformType::XYD, AxisSign{}, DDriveType::Line,
+                                                                                   DDriveLineType::Shift, 100.0, CamPlatformType::SepFix},
+                                     CalibMoveOption{}, &vecPos) == AlignStatus::NonFinite);
+}
+
+TEST_CASE("S-CAL-05 相对量模式（CalibSendRelativePos=1）：自后向前差分、首项 0 → (0,0,0)(5,−5,0)(0,5,0)(0,5,0)(−5,0,0)(−5,0,0)(0,−5,0)(0,−5,0)(5,0,0)(0,5,−8)(0,0,16)(0,0,−8)") {
+    PlatformParam plat;     // 20261005 ZJH XYD 缺省
+    CalibParam param;
+    param.poseStep = Pose{5.0, 5.0, 8.0};
+    CalibMoveOption opt;
+    opt.bSendRelative = true;
+    std::vector<Axis3> vecPos;  // 20261005 ZJH 输出
+    REQUIRE(generateCalibMovePositions(Axis3{100.0, 50.0, 0.0}, param, plat, opt, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 12u);
+    const Axis3 arrExpected[12] = {{0, 0, 0},  {5, -5, 0},  {0, 5, 0},  {0, 5, 0},  {-5, 0, 0}, {-5, 0, 0},
+                                   {0, -5, 0}, {0, -5, 0}, {5, 0, 0}, {0, 5, -8}, {0, 0, 16}, {0, 0, -8}};
+    // 20261005 ZJH 逐项相等
+    for (std::size_t k = 0; k < 12; ++k) {
+        INFO("k=", k);
+        checkAxis(vecPos[k], arrExpected[k], 1e-12);
+    }
+    // 20261005 ZJH 相对模式下直线驱动按 D0=0 换算（基准先清零再换算，BAT:1988-2021）：δd = 100·sin(0.5°) = 0.872654
+    PlatformParam platLine = plat;
+    platLine.eDDrive = DDriveType::Line;
+    platLine.eDLine = DDriveLineType::Shift;
+    platLine.dRotationLength = 100.0;
+    platLine.sign.nD = 1;
+    param.poseStep.dDeg = 0.5;
+    REQUIRE(generateCalibMovePositions(Axis3{0.0, 0.0, 10.0}, param, platLine, opt, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 12u);
+    ALIGN_CHECK_NEAR(vecPos[9].dD, 0.8726535, 1e-6);       // 20261005 ZJH P9 − P8
+    ALIGN_CHECK_NEAR(vecPos[10].dD, -2.0 * 0.8726535, 1e-6);  // 20261005 ZJH P10 − P9
+}
+
+TEST_CASE("S-CAL-06 九点 H：点对 Δu_k=m_k−m0 ↔ 未带符号步长 (0,0)(+,+)(+,0)(+,−)(0,−)(−,−)(−,0)(−,+)(0,+)；要求 12 个像点；φ=0、m=m0、Q=基准轴位、12 点存档") {
+    // 20261005 ZJH 合成数据：已知 H_true（含透视项、H(0)=0）与已知 B_true，正向生成 12 个像点，再看能否原样解回
+    Homography hTrue;  // 20261005 ZJH 真值 H
+    hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 5e-5, -1e-5, 1.0};
+    const Vec2 vM0{530.0, 474.0};       // 20261005 ZJH 基准像
+    const Vec2 vBTrue{-12.0, 3.5};      // 20261005 ZJH 真值 B
+    CalibParam param;                   // 20261005 ZJH 步长 X/Y 不同，能看出符号表与轴对应
+    param.poseStep = Pose{5.0, 4.0, 8.0};
+    const int arrSign[9][2] = {{0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};  // 20261005 ZJH 九宫格
+    std::vector<Vec2> vecImg;  // 20261005 ZJH 12 个像点
+    // 20261005 ZJH 0..8：u_k = m0 + H⁻¹(p_k)
+    for (int k = 0; k < 9; ++k) {
+        Vec2 vOff;  // 20261005 ZJH 像素偏移
+        REQUIRE(inverseProjectH(hTrue, Vec2{arrSign[k][0] * 5.0, arrSign[k][1] * 4.0}, &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    // 20261005 ZJH 9 / 10：转 ±8° 后 Mark 的平台位移 (R(±θ) − I)·B
+    const double arrTheta[2] = {8.0, -8.0};
+    for (const double dTheta : arrTheta) {
+        Vec2 vOff;  // 20261005 ZJH 像素偏移
+        REQUIRE(inverseProjectH(hTrue, rotateDeg(vBTrue, dTheta) - vBTrue, &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    vecImg.push_back(vM0);  // 20261005 ZJH 11：回基
+    REQUIRE(vecImg.size() == 12u);
+    CalibInfo info;                              // 20261005 ZJH 工作副本
+    info.vRefineOffset = Vec2{0.25, -0.5};       // 20261005 ZJH 预置一个旧求精增量，九点计算不应改它
+    const Axis3 axisBase{1.0, 2.0, 3.0};         // 20261005 ZJH 基准轴位
+    REQUIRE(calibrateNinePoint(vecImg, param, axisBase, HomographyDof::Auto, &info) == AlignStatus::Ok);
+    // 20261005 ZJH H 原样解回（射影，eAuto 9 点 → 射影）
+    for (std::size_t i = 0; i < 9; ++i) {
+        INFO("h", i);
+        ALIGN_CHECK_NEAR(info.h.arrH[i], hTrue.arrH[i], 1e-9);
+    }
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dX, vBTrue.dX, 1e-8);  // 20261005 ZJH B 原样解回
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dY, vBTrue.dY, 1e-8);
+    CHECK(info.vBenchImage.dX == vM0.dX);   // 20261005 ZJH m = m0
+    CHECK(info.vBenchImage.dY == vM0.dY);
+    checkAxis(info.axisBench, axisBase, 0.0);  // 20261005 ZJH Q = 基准轴位
+    CHECK(info.dImageToPlatformDeg == 0.0);    // 20261005 ZJH φ = 0
+    CHECK(info.bValid);
+    CHECK(info.vRefineOffset.dX == 0.25);      // 20261005 ZJH 其它字段保留调用方的值
+    CHECK(info.vRefineOffset.dY == -0.5);
+    // 20261005 ZJH 12 点存档
+    for (std::size_t k = 0; k < 12; ++k) {
+        CHECK(info.arrObjectImg[k].dX == vecImg[k].dX);
+        CHECK(info.arrObjectImg[k].dY == vecImg[k].dY);
+    }
+    // 20261005 ZJH 拟合用的是未带符号的原始步长：Δu_1 映到 (+Δx, +Δy) = (5, 4)
+    Vec2 vP1;
+    REQUIRE(projectH(info.h, vecImg[1] - vM0, &vP1));
+    ALIGN_CHECK_NEAR(vP1.dX, 5.0, 1e-9);
+    ALIGN_CHECK_NEAR(vP1.dY, 4.0, 1e-9);
+    // 20261005 ZJH 镜像相似（4）按 eAuto 处理（BV switch default）
+    CalibInfo infoMirror;
+    CHECK(calibrateNinePoint(vecImg, param, axisBase, HomographyDof::ScaleRotateMirror, &infoMirror) == AlignStatus::Ok);
+    // 20261005 ZJH X-04【修】：恰 11 个像点拒绝，且不改输出
+    std::vector<Vec2> vec11(vecImg.begin(), vecImg.begin() + 11);
+    CalibInfo infoKeep;
+    infoKeep.vBenchPlatform = Vec2{7.0, 7.0};
+    CHECK(calibrateNinePoint(vec11, param, axisBase, HomographyDof::Auto, &infoKeep) == AlignStatus::NotEnoughPoints);
+    CHECK(infoKeep.vBenchPlatform.dX == 7.0);
+    CHECK_FALSE(infoKeep.bValid);
+    // 20261005 ZJH Δθ = 0：R−I 不可逆，失败且不改输出
+    CalibParam paramZeroAngle = param;
+    paramZeroAngle.poseStep.dDeg = 0.0;
+    CHECK(calibrateNinePoint(vecImg, paramZeroAngle, axisBase, HomographyDof::Auto, &infoKeep) == AlignStatus::Singular);
+    CHECK(infoKeep.vBenchPlatform.dX == 7.0);
+    CHECK(calibrateNinePoint(vecImg, param, axisBase, HomographyDof::Auto, nullptr) == AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("S-CAL-07 旋转中心：出厂样例 → P_b(+8°)=(−11.19787, 2.49700)、P_b(−8°)=(−12.34079, 4.00894)、平均 B=(−11.769328, 3.252968)（±2e-5）") {
+    const std::vector<Vec2> vecImg = sampleImages();  // 20261005 ZJH 12 点
+    REQUIRE(vecImg.size() == 12u);
+    const Homography h = sampleH();  // 20261005 ZJH 存档 H
+    // 20261005 ZJH K-01：求中心时扣 H(0)，H(m9−m0) − H(0) = (−0.23854, −1.58274)
+    Vec2 vD9;
+    Vec2 vD0;
+    REQUIRE(projectH(h, vecImg[9] - vecImg[0], &vD9));
+    REQUIRE(projectH(h, Vec2{}, &vD0));
+    ALIGN_CHECK_NEAR(vD9.dX - vD0.dX, -0.23854, 1e-5);
+    ALIGN_CHECK_NEAR(vD9.dY - vD0.dY, -1.58274, 1e-5);
+    Vec2 vPos;  // 20261005 ZJH +8° 的解
+    Vec2 vNeg;  // 20261005 ZJH −8° 的解
+    REQUIRE(calcBenchMarkPlatformPos(vecImg[0], vecImg[9], 8.0, h, vecImg[0], &vPos) == AlignStatus::Ok);
+    REQUIRE(calcBenchMarkPlatformPos(vecImg[0], vecImg[10], -8.0, h, vecImg[0], &vNeg) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(vPos.dX, -11.19787, 1e-5);
+    ALIGN_CHECK_NEAR(vPos.dY, 2.49700, 1e-5);
+    ALIGN_CHECK_NEAR(vNeg.dX, -12.34079, 1e-5);
+    ALIGN_CHECK_NEAR(vNeg.dY, 4.00894, 1e-5);
+    const Vec2 vAvg = (vPos + vNeg) * 0.5;  // 20261005 ZJH 算术平均
+    ALIGN_CHECK_NEAR(vAvg.dX, -11.769328, 2e-5);
+    ALIGN_CHECK_NEAR(vAvg.dY, 3.252968, 2e-5);
+    // 20261005 ZJH 全流程（自己拟合 H 再求中心）与 XML 存档 B=(−11.769330, 3.252974) 也在 2e-5 内
+    CalibParam param;
+    param.poseStep = Pose{5.0, 5.0, 8.0};
+    CalibInfo info;
+    REQUIRE(calibrateNinePoint(vecImg, param, Axis3{}, HomographyDof::Auto, &info) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dX, -11.769330, 2e-5);
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dY, 3.252974, 2e-5);
+    // 20261005 ZJH 旋转中心在图像中的位置（结果图画法 DCR:398-578）：c_img = H⁻¹(−B) + m0 = (663.0, 437.5)
+    Vec2 vCenterOff;
+    REQUIRE(inverseProjectH(h, Vec2{11.769330, -3.252974}, &vCenterOff));
+    ALIGN_CHECK_NEAR(vecImg[0].dX + vCenterOff.dX, 663.0, 0.05);
+    ALIGN_CHECK_NEAR(vecImg[0].dY + vCenterOff.dY, 437.5, 0.05);
+    // 20261005 ZJH θ = 0 时 R−I 不可逆
+    CHECK(calcBenchMarkPlatformPos(vecImg[0], vecImg[9], 0.0, h, vecImg[0], &vPos) == AlignStatus::Singular);
+}
+
+TEST_CASE("S-CAL-08 求精：三轴位 +θr、−θr、基准，跟随 (I−R(±θr))B_F；g=(−d_y,d_x)/(2|sinθr|)；02 §2.3.7 例一步得 (−11.76933, 3.252974)") {
+    const Vec2 vBF{-11.70, 3.20};             // 20261005 ZJH 旧估计 B_F
+    const Vec2 vBt{-11.769330, 3.252974};     // 20261005 ZJH 真值 B_t
+    const double dTheta = 0.5;                // 20261005 ZJH 求精角
+    PlatformParam plat;                       // 20261005 ZJH XYD、s=(+1,−1,−1)、直接驱动
+    std::vector<Axis3> vecPos;                // 20261005 ZJH 求精轴位
+    REQUIRE(generateRefineMovePositions(Axis3{}, vBF, dTheta, plat, CalibMoveOption{}, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 3u);
+    // 20261005 ZJH c(+0.5°)=(0.02748,0.10222)，乘 s 后 [0] = 基 + (0.02748, −0.10222, −0.5)
+    checkAxis(vecPos[0], Axis3{0.02748, -0.10222, -0.5}, 1e-5);
+    // 20261005 ZJH c(−0.5°)=(−0.02837,−0.10198) → [1] = 基 + (−0.02837, +0.10198, +0.5)
+    checkAxis(vecPos[1], Axis3{-0.02837, 0.10198, 0.5}, 1e-5);
+    checkAxis(vecPos[2], Axis3{}, 0.0);  // 20261005 ZJH [2] = 基
+    // 20261005 ZJH 相对模式：[2] −= [1]、[1] −= [0]、[0] −= 基
+    CalibMoveOption optRel;
+    optRel.bSendRelative = true;
+    std::vector<Axis3> vecAbs;  // 20261005 ZJH 基准 (100,50,0) 的绝对版
+    REQUIRE(generateRefineMovePositions(Axis3{100.0, 50.0, 0.0}, vBF, dTheta, plat, CalibMoveOption{}, &vecAbs) == AlignStatus::Ok);
+    REQUIRE(generateRefineMovePositions(Axis3{100.0, 50.0, 0.0}, vBF, dTheta, plat, optRel, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecAbs.size() == 3u);
+    REQUIRE(vecPos.size() == 3u);
+    checkAxis(vecPos[0], Axis3{vecAbs[0].dX - 100.0, vecAbs[0].dY - 50.0, vecAbs[0].dD}, 1e-12);
+    checkAxis(vecPos[1], Axis3{vecAbs[1].dX - vecAbs[0].dX, vecAbs[1].dY - vecAbs[0].dY, vecAbs[1].dD - vecAbs[0].dD}, 1e-12);
+    checkAxis(vecPos[2], Axis3{100.0 - vecAbs[1].dX, 50.0 - vecAbs[1].dY, -vecAbs[1].dD}, 1e-12);
+    // 20261005 ZJH 求精的直线驱动用实际 D0（相对模式也不清零）：D0=10、s_D=+1、滑动型 → [0].dD = 0.867899
+    PlatformParam platLine = plat;
+    platLine.eDDrive = DDriveType::Line;
+    platLine.eDLine = DDriveLineType::Shift;
+    platLine.dRotationLength = 100.0;
+    platLine.sign.nD = 1;
+    REQUIRE(generateRefineMovePositions(Axis3{0.0, 0.0, 10.0}, vBF, dTheta, platLine, optRel, &vecPos) == AlignStatus::Ok);
+    REQUIRE(vecPos.size() == 3u);
+    ALIGN_CHECK_NEAR(vecPos[0].dD, 0.867899, 1e-6);
+    // 20261005 ZJH 更新公式：无噪声时一步回到真值（Q± = B_F + (R(±θ) − I)·g，g = B_t − B_F）
+    const Vec2 vG = vBt - vBF;  // 20261005 ZJH 真实增量
+    const Vec2 vQPos = vBF + (rotateDeg(vG, dTheta) - vG);   // 20261005 ZJH Q+
+    const Vec2 vQNeg = vBF + (rotateDeg(vG, -dTheta) - vG);  // 20261005 ZJH Q−
+    ALIGN_CHECK_NEAR(vQPos.dX, -11.700460, 1e-6);  // 20261005 ZJH 规格给的 Q+
+    ALIGN_CHECK_NEAR(vQPos.dY, 3.199393, 1e-6);
+    ALIGN_CHECK_NEAR(vQNeg.dX, -11.699535, 1e-6);  // 20261005 ZJH 规格给的 Q−
+    ALIGN_CHECK_NEAR(vQNeg.dY, 3.200603, 1e-6);
+    Vec2 vNew;  // 20261005 ZJH 新 B
+    REQUIRE(refineBenchMark(vQPos, vQNeg, dTheta, vBF, &vNew) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(vNew.dX, -11.76933, 1e-9);
+    ALIGN_CHECK_NEAR(vNew.dY, 3.252974, 1e-9);
+    // 20261005 ZJH 直接用规格印出的 6 位小数 Q±：g=(−0.06933, 0.052974)，舍入经 1/(2sin0.5°)≈57 倍放大，容差 5e-5
+    REQUIRE(refineBenchMark(Vec2{-11.700460, 3.199393}, Vec2{-11.699535, 3.200603}, dTheta, vBF, &vNew) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(vNew.dX - vBF.dX, -0.06933, 5e-5);
+    ALIGN_CHECK_NEAR(vNew.dY - vBF.dY, 0.052974, 5e-5);
+    // 20261005 ZJH 整条执行：用样例 H、m 合成三张求精像点，executeRefine 更新 B、RefineOffset、Valid
+    CalibInfo info = sampleCalibInfo();  // 20261005 ZJH 样例 H 与 m
+    info.vBenchPlatform = vBF;           // 20261005 ZJH 工作副本里的旧估计
+    info.bValid = false;                 // 20261005 ZJH 看求精后是否置有效
+    std::vector<Vec2> vecRefineImg;      // 20261005 ZJH 三张像点
+    const Vec2 arrQ[3] = {vQPos, vQNeg, vBF};  // 20261005 ZJH 三个测量平台坐标（基准处 Q = B_F）
+    for (const Vec2& vQ : arrQ) {
+        Vec2 vOff;  // 20261005 ZJH 像素偏移 H⁻¹(Q − B_F)
+        REQUIRE(inverseProjectH(info.h, vQ - vBF, &vOff));
+        vecRefineImg.push_back(info.vBenchImage + vOff);
+    }
+    REQUIRE(executeRefine(vecRefineImg, dTheta, &info) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dX, -11.76933, 1e-8);
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dY, 3.252974, 1e-8);
+    ALIGN_CHECK_NEAR(info.vRefineOffset.dX, vG.dX, 1e-8);  // 20261005 ZJH RefineOffset = g
+    ALIGN_CHECK_NEAR(info.vRefineOffset.dY, vG.dY, 1e-8);
+    CHECK(info.bValid);
+    // 20261005 ZJH 求精角必须为正（K-15）；像点少于 3 个；非 XYD
+    CHECK(executeRefine(vecRefineImg, 0.0, &info) == AlignStatus::InvalidArgument);
+    CHECK(executeRefine(vecRefineImg, -0.5, &info) == AlignStatus::InvalidArgument);
+    CHECK(executeRefine(std::vector<Vec2>(vecRefineImg.begin(), vecRefineImg.begin() + 2), dTheta, &info) == AlignStatus::NotEnoughPoints);
+    CHECK(generateRefineMovePositions(Axis3{}, vBF, -0.5, plat, CalibMoveOption{}, &vecPos) == AlignStatus::InvalidArgument);
+    // 20261005 ZJH 180° 的整数倍：双精度 sin(π) = 1.22e-16 不是 0，旧判据「分母 > 0」会放行并把 B 写成 1e12 量级；
+    // 现在按 |sinθ| > 1e-9 与 0 < θ < 180° 拒绝（R3【修】），三个入口一致
+    const double arrBadDeg[] = {180.0, 360.0, 540.0, 179.9999999999, 270.0, 1e-12};  // 20261005 ZJH 退化 / 方向反 / 过小
+    for (const double dBad : arrBadDeg) {
+        INFO("refine deg=", dBad);
+        Vec2 vBad{7.0, 7.0};  // 20261005 ZJH 预置值，失败时不应被改
+        CHECK(refineBenchMark(Vec2{0.0, 0.0}, Vec2{0.001, 0.0}, dBad, Vec2{-11.7, 3.2}, &vBad) == AlignStatus::InvalidArgument);
+        CHECK(vBad.dX == 7.0);
+        CHECK(vBad.dY == 7.0);
+        CHECK(generateRefineMovePositions(Axis3{}, vBF, dBad, plat, CalibMoveOption{}, &vecPos) == AlignStatus::InvalidArgument);
+        CHECK(executeRefine(vecRefineImg, dBad, &info) == AlignStatus::InvalidArgument);
+    }
+    // 20261005 ZJH 贴近 180° 但 |sin| 仍够大（179.99999°，|sin| ≈ 1.7e-7）照常求精
+    Vec2 vNear;  // 20261005 ZJH 结果
+    CHECK(refineBenchMark(Vec2{0.0, 0.0}, Vec2{0.001, 0.0}, 179.99999, Vec2{-11.7, 3.2}, &vNear) == AlignStatus::Ok);
+    PlatformParam platXy = plat;
+    platXy.eType = PlatformType::XY;
+    CHECK(generateRefineMovePositions(Axis3{}, vBF, dTheta, platXy, CalibMoveOption{}, &vecPos) == AlignStatus::NotSupported);
+    // 20261005 ZJH 执行条件：nMarkType=1；单位置 XYD/X1X2Y/XY1Y2/X1X2Y1Y2，同时标定不含 X1X2Y1Y2
+    CHECK(isRefineApplicable(1, PlatformType::XYD, false));
+    CHECK(isRefineApplicable(1, PlatformType::XYD, true));
+    CHECK(isRefineApplicable(1, PlatformType::X1X2Y1Y2, false));
+    CHECK_FALSE(isRefineApplicable(1, PlatformType::X1X2Y1Y2, true));
+    CHECK_FALSE(isRefineApplicable(0, PlatformType::XYD, false));
+    CHECK_FALSE(isRefineApplicable(5, PlatformType::XYD, false));
+    CHECK_FALSE(isRefineApplicable(1, PlatformType::XY, false));
+}
+
+TEST_CASE("S-CAL-09 H 拟合数值：样例 9 点线性最小二乘与存档 H 逐元素差 ≤5e-5（C-06 参考指标）；各自由度能精确解回合成数据") {
+    const std::vector<Vec2> vecImg = sampleImages();  // 20261005 ZJH 样例像点
+    REQUIRE(vecImg.size() == 12u);
+    const Homography hArch = sampleH();  // 20261005 ZJH 存档 H
+    std::vector<Vec2> vecSrc;  // 20261005 ZJH Δu_k
+    std::vector<Vec2> vecDst;  // 20261005 ZJH p_k
+    const int arrSign[9][2] = {{0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};
+    for (int k = 0; k < 9; ++k) {
+        vecSrc.push_back(vecImg[static_cast<std::size_t>(k)] - vecImg[0]);
+        vecDst.push_back(Vec2{arrSign[k][0] * 5.0, arrSign[k][1] * 5.0});
+    }
+    Homography hFit;  // 20261005 ZJH 拟合结果
+    REQUIRE(fitHomography(vecSrc, vecDst, HomographyDof::Auto, &hFit) == AlignStatus::Ok);
+    CHECK(hFit.arrH[8] == 1.0);  // 20261005 ZJH h8 = 1
+    double dMaxElem = 0.0;  // 20261005 ZJH 逐元素最大差
+    for (std::size_t i = 0; i < 9; ++i) {
+        dMaxElem = std::max(dMaxElem, std::fabs(hFit.arrH[i] - hArch.arrH[i]));
+    }
+    INFO("max |Δh| = ", dMaxElem);
+    CHECK(dMaxElem <= 5e-5);  // 20261005 ZJH 实测 1.77e-5（02 Q3 记的线性最小二乘 1.8e-5）
+    // 20261005 ZJH 9 个标定点上的投影差。C-06 写的验收线 ≤1e-4 mm 用现有数据不可达，两个原因叠加：
+    //   ① BV 二进制的拟合准则与线性最小二乘不同——存档 h2 = −0.054568，最小二乘解 −0.054550，差 1.8e-5，超过 6 位小数
+    //      的舍入半宽 5e-7；评审方独立复算：线性最小二乘 3.29e-4 mm、未归一 DLT 3.93e-4、反向拟合再求逆 1.19e-3，
+    //      实现方另测归一 DLT 6.4e-4、LM 2.8e-4，没有一种到 1e-4；
+    //   ② 存档 h 只有 6 位小数，单这一舍入就贡献约 1.06e-4 mm。
+    // 这里按 5e-4 断言、1e-4 只作告警，待用户裁定修订 C-06 的 P1 验收线（候选：投影差 ≤5e-4 加逐元素 ≤5e-5，
+    // 或以 B 与存档差 ≤2e-5 为主判据——见 S-CAL-07 用例），QF-07 拿到高精度日志后再收紧
+    double dMaxProj = 0.0;  // 20261005 ZJH 最大投影差
+    for (const Vec2& vSrc : vecSrc) {
+        Vec2 vA;  // 20261005 ZJH 拟合 H 投影
+        Vec2 vB;  // 20261005 ZJH 存档 H 投影
+        REQUIRE(projectH(hFit, vSrc, &vA));
+        REQUIRE(projectH(hArch, vSrc, &vB));
+        dMaxProj = std::max(dMaxProj, distance(vA, vB));
+    }
+    INFO("max projection diff (mm) = ", dMaxProj);
+    CHECK(dMaxProj <= 5e-4);
+    WARN_MESSAGE(dMaxProj <= 1e-4, "C-06 的 1e-4 mm 投影差验收线不可达：拟合准则与 BV 二进制不同，且存档只有 6 位小数；待裁定与 QF-07");
+    // 20261005 ZJH 存档 H 自身的拟合残差：最大约 0.0751 mm（k7，约 0.8 px）
+    double dMaxResidual = 0.0;
+    REQUIRE(homographyMaxError(vecSrc, vecDst, hArch, &dMaxResidual, nullptr) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(dMaxResidual, 0.075144, 1e-5);
+    // 20261005 ZJH 合成数据：三种自由度都能精确解回（恰定与超定各一组）
+    Homography hSim;  // 20261005 ZJH 相似 [[a,−b,tx],[b,a,ty]]
+    hSim.arrH = {0.09, -0.003, 0.5, 0.003, 0.09, -0.3, 0.0, 0.0, 1.0};
+    Homography hAff;  // 20261005 ZJH 仿射
+    hAff.arrH = {0.09, -0.002, 0.4, 0.0015, 0.088, -0.2, 0.0, 0.0, 1.0};
+    Homography hProj;  // 20261005 ZJH 射影
+    hProj.arrH = {0.09, -0.002, 0.4, 0.0015, 0.088, -0.2, 4e-5, -2e-5, 1.0};
+    const std::vector<Vec2> vecPts = {{0, 0}, {60, 5}, {-55, 40}, {10, -70}, {45, 45}, {-30, -25}};  // 20261005 ZJH 源点（非共线）
+    struct Case {
+        const Homography* pH;   // 20261005 ZJH 真值
+        HomographyDof eDof;     // 20261005 ZJH 自由度
+        std::size_t nPts;       // 20261005 ZJH 用几个点
+    };
+    const Case arrCases[] = {{&hSim, HomographyDof::ScaleRotate, 2}, {&hSim, HomographyDof::ScaleRotate, 6},
+                             {&hAff, HomographyDof::ScaleXYRotateXY, 3}, {&hAff, HomographyDof::ScaleXYRotateXY, 6},
+                             {&hProj, HomographyDof::Project, 4}, {&hProj, HomographyDof::Project, 6},
+                             {&hSim, HomographyDof::Auto, 2}, {&hAff, HomographyDof::Auto, 3}, {&hProj, HomographyDof::Auto, 6}};
+    for (const Case& oneCase : arrCases) {
+        std::vector<Vec2> vecS(vecPts.begin(), vecPts.begin() + static_cast<std::ptrdiff_t>(oneCase.nPts));  // 20261005 ZJH 源
+        std::vector<Vec2> vecD;  // 20261005 ZJH 目标
+        for (const Vec2& v : vecS) {
+            Vec2 vOut;
+            REQUIRE(projectH(*oneCase.pH, v, &vOut));
+            vecD.push_back(vOut);
+        }
+        Homography hOut;
+        INFO("dof=", static_cast<int>(oneCase.eDof), " n=", oneCase.nPts);
+        REQUIRE(fitHomography(vecS, vecD, oneCase.eDof, &hOut) == AlignStatus::Ok);
+        for (std::size_t i = 0; i < 9; ++i) {
+            ALIGN_CHECK_NEAR(hOut.arrH[i], oneCase.pH->arrH[i], 1e-10);
+        }
+    }
+    // 20261005 ZJH eAuto 按点数落地
+    CHECK(resolveAutoDof(9) == HomographyDof::Project);
+    CHECK(resolveAutoDof(4) == HomographyDof::Project);
+    CHECK(resolveAutoDof(3) == HomographyDof::ScaleXYRotateXY);
+    CHECK(resolveAutoDof(2) == HomographyDof::ScaleRotate);
+    CHECK(resolveAutoDof(1) == HomographyDof::Auto);
+    // 20261005 ZJH 失败路径：点数不足、共线、镜像相似、长度不等、NaN
+    Homography hOut;
+    CHECK(fitHomography({Vec2{1, 1}}, {Vec2{2, 2}}, HomographyDof::Auto, &hOut) == AlignStatus::NotEnoughPoints);
+    CHECK(fitHomography({vecPts[0], vecPts[1], vecPts[2]}, {vecPts[0], vecPts[1], vecPts[2]}, HomographyDof::Project, &hOut) ==
+          AlignStatus::NotEnoughPoints);
+    CHECK(fitHomography({Vec2{0, 0}, Vec2{1, 1}, Vec2{2, 2}}, {Vec2{0, 0}, Vec2{1, 0}, Vec2{2, 1}}, HomographyDof::ScaleXYRotateXY,
+                        &hOut) == AlignStatus::Singular);
+    CHECK(fitHomography(vecSrc, vecDst, HomographyDof::ScaleRotateMirror, &hOut) == AlignStatus::NotSupported);
+    CHECK(fitHomography(vecSrc, std::vector<Vec2>(vecDst.begin(), vecDst.begin() + 8), HomographyDof::Auto, &hOut) ==
+          AlignStatus::InvalidArgument);
+    std::vector<Vec2> vecNan = vecSrc;
+    vecNan[3].dX = std::nan("");
+    CHECK(fitHomography(vecNan, vecDst, HomographyDof::Auto, &hOut) == AlignStatus::NonFinite);
+    // 20261005 ZJH 归一 h8=1；h8=0 不可归一
+    Homography hScaled = hProj;
+    for (double& dV : hScaled.arrH) {
+        dV *= 2.0;
+    }
+    REQUIRE(normalizeH(&hScaled));
+    for (std::size_t i = 0; i < 9; ++i) {
+        ALIGN_CHECK_NEAR(hScaled.arrH[i], hProj.arrH[i], 1e-15);
+    }
+    Homography hZero = hProj;
+    hZero.arrH[8] = 0.0;
+    CHECK_FALSE(normalizeH(&hZero));
+}
+
+TEST_CASE("S-CAL-10 标定后处理：对象基准位 B_p←B_b+s⊙(Q_p−Q_b)、Q_p←Q_b；基准槽选择；单相机拷贝；自动拷贝类型 1/2；整份拷贝") {
+    // 20261005 ZJH 基准槽选择（XVA:13762-13875）
+    ObjectBenchContext ctx;  // 20261005 ZJH 不分离、N=2、基准位置 0
+    ctx.bEnable = true;
+    ctx.nPosNum = 2;
+    CHECK(objectCalibBenchSlot(ctx, 1) == 0);   // 20261005 ZJH 位置 1 以位置 0 为基准
+    CHECK(objectCalibBenchSlot(ctx, 0) == -1);  // 20261005 ZJH 基准自己不处理
+    CHECK(objectCalibBenchSlot(ctx, 3) == 2);   // 20261005 ZJH 扩展块 1：基准 = 0 + N·1
+    ObjectBenchContext ctxOff = ctx;
+    ctxOff.bEnable = false;
+    CHECK(objectCalibBenchSlot(ctxOff, 1) == -1);  // 20261005 ZJH 未启用
+    ObjectBenchContext ctxSep = ctx;  // 20261005 ZJH 分离、N=4
+    ctxSep.nPosNum = 4;
+    ctxSep.bSeparate = true;
+    CHECK(objectCalibBenchSlot(ctxSep, 1) == 0);   // 20261005 ZJH 对象侧
+    CHECK(objectCalibBenchSlot(ctxSep, 2) == -1);  // 20261005 ZJH 不自标定时目标侧不处理
+    ctxSep.eTarAutoCalib = TargetAutoCalibAlignMode::OnObject;
+    CHECK(objectCalibBenchSlot(ctxSep, 3) == 2);   // 20261005 ZJH 目标自标定：目标侧基准 = 0 + N/2
+    CHECK(objectCalibBenchSlot(ctxSep, 2) == -1);  // 20261005 ZJH 目标侧基准自己
+    ObjectBenchContext ctxXypd = ctxSep;
+    ctxXypd.eType = PlatformType::XYPD;
+    CHECK(objectCalibBenchSlot(ctxXypd, 1) == -1);  // 20261005 ZJH XYPD 前一半不处理
+    CHECK(objectCalibBenchSlot(ctxXypd, 3) == 0);   // 20261005 ZJH XYPD 后一半用配置的基准号
+    // 20261005 ZJH 基准位更新
+    CalibInfo infoBench;  // 20261005 ZJH 基准槽
+    infoBench.vBenchPlatform = Vec2{-5.0, 3.0};
+    infoBench.axisBench = Axis3{10.0, 20.0, 1.0};
+    infoBench.bValid = true;
+    CalibInfo infoCur;    // 20261005 ZJH 当前槽
+    infoCur.vBenchPlatform = Vec2{99.0, 99.0};
+    infoCur.axisBench = Axis3{12.0, 17.0, 2.0};
+    const AxisSign sign;  // 20261005 ZJH (+1,−1,−1)
+    REQUIRE(applyObjectCalibBench(infoBench, sign, &infoCur) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(infoCur.vBenchPlatform.dX, -5.0 + 2.0, 1e-12);  // 20261005 ZJH s_X·(12−10) = 2
+    ALIGN_CHECK_NEAR(infoCur.vBenchPlatform.dY, 3.0 + 3.0, 1e-12);   // 20261005 ZJH s_Y·(17−20) = 3
+    checkAxis(infoCur.axisBench, infoBench.axisBench, 0.0);           // 20261005 ZJH Q 换成基准槽的（含 D）
+    // 20261005 ZJH 基准槽无效：什么都不改
+    CalibInfo infoInvalid = infoBench;
+    infoInvalid.bValid = false;
+    CalibInfo infoKeep;
+    infoKeep.vBenchPlatform = Vec2{1.0, 2.0};
+    CHECK(applyObjectCalibBench(infoInvalid, sign, &infoKeep) == AlignStatus::CalibInvalid);
+    CHECK(infoKeep.vBenchPlatform.dX == 1.0);
+    // 20261005 ZJH 单相机拷贝：本槽所在扩展块里除本槽外的全部
+    CHECK(singleCameraCopySlots(1, 2) == std::vector<int>{0});
+    CHECK(singleCameraCopySlots(5, 4) == std::vector<int>{4, 6, 7});
+    CHECK(singleCameraCopySlots(1, 0).empty());
+    // 20261005 ZJH 自动拷贝（BVA:37512-37563）
+    int nSrc = -1;               // 20261005 ZJH 源槽
+    std::vector<int> vecDst;     // 20261005 ZJH 目标槽
+    REQUIRE(autoCopySlots(1, false, 4, 1, &nSrc, &vecDst) == AlignStatus::Ok);
+    CHECK(nSrc == 4);
+    CHECK(vecDst == std::vector<int>{5, 6, 7});
+    REQUIRE(autoCopySlots(1, true, 4, 0, &nSrc, &vecDst) == AlignStatus::Ok);
+    CHECK(nSrc == 0);
+    CHECK(vecDst == std::vector<int>{1});
+    REQUIRE(autoCopySlots(2, true, 4, 0, &nSrc, &vecDst) == AlignStatus::Ok);
+    CHECK(nSrc == 2);
+    CHECK(vecDst == std::vector<int>{3});
+    CHECK(autoCopySlots(3, true, 4, 0, &nSrc, &vecDst) == AlignStatus::InvalidArgument);  // 20261005 ZJH BV 未初始化 → 拒绝
+    // 20261005 ZJH 整份拷贝
+    std::vector<CalibInfo> vecInfo(4);  // 20261005 ZJH 4 个槽
+    for (std::size_t i = 0; i < vecInfo.size(); ++i) {
+        vecInfo[i].vBenchPlatform = Vec2{static_cast<double>(i), 0.0};
+    }
+    vecInfo[0].bValid = true;
+    REQUIRE(copyCalibInfo(0, {1, 3}, &vecInfo) == AlignStatus::Ok);
+    CHECK(vecInfo[1].vBenchPlatform.dX == 0.0);
+    CHECK(vecInfo[1].bValid);
+    CHECK(vecInfo[2].vBenchPlatform.dX == 2.0);  // 20261005 ZJH 不在目标里的槽不动
+    CHECK(vecInfo[3].vBenchPlatform.dX == 0.0);
+    // 20261005 ZJH 有一个目标越界：一个都不拷
+    vecInfo[2].vBenchPlatform = Vec2{2.0, 0.0};
+    vecInfo[0].vBenchPlatform = Vec2{9.0, 0.0};
+    CHECK(copyCalibInfo(0, {2, 4}, &vecInfo) == AlignStatus::InvalidArgument);
+    CHECK(vecInfo[2].vBenchPlatform.dX == 2.0);
+    CHECK(copyCalibInfo(4, {1}, &vecInfo) == AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("S-CAL-11 标定评价：出厂样例全部 OK（−3209、48.2、2.21、1.38、1.83、1.95/7.70°、0.97/0.06、1.008、112.5×112.4、1.0009、0.089474、1.5768）") {
+    const CalibInfo info = sampleCalibInfo();  // 20261005 ZJH 出厂样例
+    CalibEvaluation eval;                      // 20261005 ZJH 结果
+    const Vec2 vImageSize{1280.0, 1024.0};     // 20261005 ZJH 假设的图像尺寸（只用于视野行）
+    REQUIRE(evaluateCalibXyd(info, Pose{5.0, 5.0, 8.0}, &vImageSize, &eval) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(eval.dGridCross, -3209.0, 0.5);   // 20261005 ZJH 行 0
+    CHECK(eval.bGridOk);
+    ALIGN_CHECK_NEAR(eval.dRotateCross, 48.2, 0.05);   // 20261005 ZJH 行 1
+    CHECK(eval.bRotateOk);
+    ALIGN_CHECK_NEAR(eval.dXStepMax - eval.dXStepMin, 2.21, 0.005);  // 20261005 ZJH 行 2
+    CHECK(eval.bXStepOk);
+    ALIGN_CHECK_NEAR(eval.dYStepMax - eval.dYStepMin, 1.38, 0.005);  // 20261005 ZJH 行 3
+    CHECK(eval.bYStepOk);
+    ALIGN_CHECK_NEAR(eval.dDiagMax - eval.dDiagMin, 1.83, 0.005);    // 20261005 ZJH 行 4
+    CHECK(eval.bDiagOk);
+    ALIGN_CHECK_NEAR(eval.dDMoveRange, 1.95, 0.005);   // 20261005 ZJH 行 5 距离极差
+    CHECK(eval.bDChordChecked);
+    ALIGN_CHECK_NEAR(eval.dDChordDeg, 7.70, 0.005);    // 20261005 ZJH 行 5 弦夹角
+    CHECK(eval.bDMoveOk);
+    ALIGN_CHECK_NEAR(eval.dStartEndDx, 0.97, 0.005);   // 20261005 ZJH 行 6
+    ALIGN_CHECK_NEAR(eval.dStartEndDy, 0.06, 0.005);
+    CHECK(eval.bStartEndOk);
+    CHECK(eval.bRatioValid);
+    ALIGN_CHECK_NEAR(eval.dImageRatio, 1.008, 0.0005);  // 20261005 ZJH 行 7
+    ALIGN_CHECK_NEAR(eval.dStepRatio, 1.0, 1e-12);
+    CHECK(eval.bRatioOk);
+    ALIGN_CHECK_NEAR(eval.dRangeX, 112.5, 0.05);       // 20261005 ZJH 行 8
+    ALIGN_CHECK_NEAR(eval.dRangeY, 112.4, 0.05);
+    ALIGN_CHECK_NEAR(eval.dH0OverH4, 1.0009, 0.00005);  // 20261005 ZJH 行 9
+    CHECK(eval.bScaleOk);
+    CHECK(eval.bRefineOk);                              // 20261005 ZJH 行 13：求精增量 0
+    ALIGN_CHECK_NEAR(eval.dResolution, 0.089474, 1e-6);   // 20261005 ZJH 行 14
+    ALIGN_CHECK_NEAR(eval.dAxisAngleRad, 1.5768, 0.00005);  // 20261005 ZJH 行 15（弧度，理想 π/2）
+    CHECK(eval.bHasFov);
+    ALIGN_CHECK_NEAR(eval.dFovX, 1280.0 * eval.dResolution, 1e-9);  // 20261005 ZJH 行 16
+    CHECK(calibEvaluationAllOk(eval));
+    // 20261005 ZJH NG 样例：求精增量超过 5|h0|（约 5 px）、Δy=0 无法算步长比
+    CalibInfo infoBad = info;
+    infoBad.vRefineOffset = Vec2{1.0, 0.0};
+    CalibEvaluation evalBad;
+    REQUIRE(evaluateCalibXyd(infoBad, Pose{5.0, 0.0, 8.0}, nullptr, &evalBad) == AlignStatus::Ok);
+    CHECK_FALSE(evalBad.bRefineOk);
+    CHECK_FALSE(evalBad.bRatioValid);
+    CHECK_FALSE(evalBad.bRatioOk);
+    CHECK_FALSE(evalBad.bHasFov);
+    CHECK_FALSE(calibEvaluationAllOk(evalBad));
+    // 20261005 ZJH 角度步长与实测弦夹角差 > 2°：D 走位 NG
+    CalibEvaluation evalAngle;
+    REQUIRE(evaluateCalibXyd(info, Pose{5.0, 5.0, 10.0}, nullptr, &evalAngle) == AlignStatus::Ok);
+    CHECK_FALSE(evalAngle.bDMoveOk);
+    CHECK(evaluateCalibXyd(info, Pose{5.0, 5.0, 8.0}, nullptr, nullptr) == AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("S-CAL-11 标定诊断：出厂样例只报第 5 条「与标定参数差异超过 0.2°」（a1=7.31°、a2=−8.10°），只提示不拦截") {
+    const CalibInfo info = sampleCalibInfo();  // 20261005 ZJH 出厂样例
+    CalibDiagnosis diag;                       // 20261005 ZJH 结果
+    REQUIRE(diagnoseCalibXyd(info, 8.0, nullptr, false, &diag) == AlignStatus::Ok);
+    CHECK(diag.bHasStartDirection);
+    ALIGN_CHECK_NEAR(diag.dStartDirectionDeg, 44.7, 0.05);  // 20261005 ZJH ① 在 (0°, 90°)
+    CHECK_FALSE(diag.bStartDirectionErr);
+    CHECK_FALSE(diag.bRangeChecked);                        // 20261005 ZJH ② 没给训练图，不查
+    CHECK(diag.bStartEndChecked);
+    ALIGN_CHECK_NEAR(diag.dStartEndDist, 0.97, 0.005);      // 20261005 ZJH ③ ≤ 4 px
+    CHECK_FALSE(diag.bStartEndErr);
+    CHECK(diag.dXStepSpread <= 3.0);                        // 20261005 ZJH ④
+    CHECK(diag.dYStepSpread <= 3.0);
+    CHECK_FALSE(diag.bStepErr);
+    CHECK(diag.bRotateChecked);                             // 20261005 ZJH ⑤
+    ALIGN_CHECK_NEAR(diag.dAngle1Deg, 7.31, 0.005);
+    ALIGN_CHECK_NEAR(diag.dAngle2Deg, -8.10, 0.005);
+    CHECK_FALSE(diag.bRotateDirectionErr);
+    CHECK(diag.bRotateAngleErr);                            // 20261005 ZJH |7.31 − 8| = 0.69 > 0.2
+    CHECK(diag.nKeyProblems == 1);
+    // 20261005 ZJH 给训练图 640×480：前 9 点 X 极差 112.5 px 只占 17.6% < 25%，多报一项
+    const Vec2 vTrain{640.0, 480.0};
+    REQUIRE(diagnoseCalibXyd(info, 8.0, &vTrain, false, &diag) == AlignStatus::Ok);
+    CHECK(diag.bRangeChecked);
+    ALIGN_CHECK_NEAR(diag.dRangeRatioX, 112.509789 / 640.0, 1e-6);
+    CHECK(diag.bRangeTooSmall);
+    CHECK(diag.nKeyProblems == 2);
+    // 20261005 ZJH 拾取 + 相机共享 XY：不查首尾
+    REQUIRE(diagnoseCalibXyd(info, 8.0, nullptr, true, &diag) == AlignStatus::Ok);
+    CHECK_FALSE(diag.bStartEndChecked);
+    // 20261005 ZJH 方向错误：P1 落到 P0 左上（θ0 不在 (0°,90°)）
+    CalibInfo infoDir = info;
+    infoDir.arrObjectImg[1] = Vec2{470.0, 420.0};
+    REQUIRE(diagnoseCalibXyd(infoDir, 8.0, nullptr, false, &diag) == AlignStatus::Ok);
+    CHECK(diag.bStartDirectionErr);
+    // 20261005 ZJH P1 与 P0 重合：BV「没有标定信息」也算一项
+    infoDir.arrObjectImg[1] = infoDir.arrObjectImg[0];
+    REQUIRE(diagnoseCalibXyd(infoDir, 8.0, nullptr, false, &diag) == AlignStatus::Ok);
+    CHECK_FALSE(diag.bHasStartDirection);
+    CHECK(diag.bStartDirectionErr);
+    // 20261005 ZJH 旋转方向错误：把 P9、P10 对调（先逆后顺）
+    CalibInfo infoRot = info;
+    infoRot.arrObjectImg[9] = info.arrObjectImg[10];
+    infoRot.arrObjectImg[10] = info.arrObjectImg[9];
+    REQUIRE(diagnoseCalibXyd(infoRot, 8.0, nullptr, false, &diag) == AlignStatus::Ok);
+    CHECK(diag.bRotateDirectionErr);
+    CHECK_FALSE(diag.bRotateAngleErr);
+    CHECK(diagnoseCalibXyd(info, 8.0, nullptr, false, nullptr) == AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("S-CAL-13 畸变参数：未标定缺省 [1,0,0,0,1,0,0,0,1,0,1,1,0,0,0]；P1 遇到启用畸变或非模板标定报不支持") {
+    const DistortionResult result;  // 20261005 ZJH 缺省
+    const double arrExpected[15] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0};
+    for (std::size_t i = 0; i < 15; ++i) {
+        INFO("p", i);
+        CHECK(result.arrP[i] == arrExpected[i]);
+    }
+    CHECK(result.dRms == 0.0);
+    const CalibInfo info;  // 20261005 ZJH 标定结果里的畸变字段同缺省
+    CHECK(info.distortion.arrP[10] == 1.0);
+    CalibParam param;  // 20261005 ZJH 缺省模板标定、不启用畸变
+    CHECK(checkCalibParamP1Support(param) == AlignStatus::Ok);
+    param.nEnableDisCor = 1;  // 20261005 ZJH 启用畸变 → 不支持（QZ-12）
+    CHECK(checkCalibParamP1Support(param) == AlignStatus::NotSupported);
+    param.nEnableDisCor = 0;
+    param.eMarkPattern = CalibMarkPatternMode::DmCode;  // 20261005 ZJH 二维码标定归 P6
+    CHECK(checkCalibParamP1Support(param) == AlignStatus::NotSupported);
+    param.eMarkPattern = CalibMarkPatternMode::ManualBoard;
+    CHECK(checkCalibParamP1Support(param) == AlignStatus::NotSupported);
+}

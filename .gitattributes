@@ -13,3 +13,8 @@
 *.bmp binary
 *.shm binary
 *.hdl binary
+
+# 20261006 ZJH BetterVision 导入用例的手写夹具：逐字节测试数据（有意混用 LF 与 CRLF 来测导入器容忍换行），不做任何换行转换；
+# core.autocrlf=true 的检出曾把 LF 转成 CRLF，让 TestBvConfigImporter 5 条用例假红
+tests_data/bv_import/**/*.xml -text
+tests_data/bv_import/**/*.md -text

@@ -133,6 +133,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
+    m_pAlignPanel = new AlignStatusPanel(this); // 20261005 ZJH BV 对位 P1-6a：对位面板，同样缺省不上屏（数据源由组合根 setAlignStatusFn 注入）
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
@@ -395,6 +396,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         if (!PermGuard::instance().require(Capability::EditDevice)) return;
         emit deviceRequested();
     });
+    // 20261005 ZJH BV 对位 P1-6a：「对位」入口——两道闸同设备（调机态 + 对位设置权限），过了让组合根开对位窗口
+    connect(m_pTopBar, &TopBar::alignClicked, this, [this] {
+        if (!guardSetupOnly(tr("改对位设置"))) return;                         // 20261005 ZJH 第一道闸：只在调机态
+        if (!PermGuard::instance().require(Capability::EditAlign)) return;   // 20261005 ZJH 第二道闸：对位设置权限（没有则弹登录框提权）
+        emit alignRequested();                                               // 20261005 ZJH 请组合根开窗
+    });
     // 20260930 ZJH P2：两态共用一份实现（requestNodeSetup），原先这里第一句是 guardSetupOnly——生产态已放开，见那里
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] { requestNodeSetup(effectiveStation(), effectiveNode()); });
 
@@ -442,7 +449,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     enforceModeForRole();
 }
 
-void RunWindow::rebuildForNewSolution() {
+void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 20260925 ZJH A8：离线名单里**不在新方案里**的相机删掉——它们不会再发恢复事件，留着顶栏就永远红；
     // 仍在新方案里的保留：换型不等于相机恢复了，它的新监视者还会接着报
     for (auto it = m_mapCamOffline.begin(); it != m_mapCamOffline.end();) {
@@ -451,7 +458,7 @@ void RunWindow::rebuildForNewSolution() {
     }
     // 20260922 ZJH 窗口收敛：换方案之后编辑区必须重读。**强制**——新旧方案的工位名很可能一模一样
     // （同一条产线换个配方），只比工位名会判成"没变"而留着旧流程，那是最难发现的一种错
-    syncFlowEditorStation(true);
+    syncFlowEditorStation(true, strDropHint);   // 20261006 ZJH 评审 m9：丢了草稿时说的话由调用方给（换型 / BV 导入各说各的）
     // 20260914 ZJH M1-T2：构造函数里"按方案铺工位"那一段抽成方法，换型成功后要原样再走一遍。
     // 抄两遍必然分叉——而分叉的那一半是换型路径，它跑得远比启动路径少，出了错很久才会被发现。
     // 20260914 ZJH 换型时旧方案的缓存与计数**必须清**：旧方案的工位名在新方案里多半根本不存在，
@@ -863,7 +870,16 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kAlarm))   return m_pAlarmPanel;   // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel; // 20260915 ZJH M3-T4
+    if (strId == QLatin1String(PanelId::kAlign))   return m_pAlignPanel;   // 20261005 ZJH BV 对位 P1-6a
     return nullptr;
+}
+
+void RunWindow::setAlignStatusFn(AlignStatusPanel::StatusFn fn) {
+    m_pAlignPanel->setSource(std::move(fn));   // 20261005 ZJH BV 对位 P1-6a：面板自己定时取（只在上屏时）
+}
+
+void RunWindow::setBeforeCloseSaveFn(std::function<void()> fn) {
+    m_fnBeforeCloseSave = std::move(fn);   // 20261006 ZJH 评审 M1：关窗存盘之前调（见头文件）
 }
 
 void RunWindow::setUserText(const QString& strName, const QString& strRole, bool bLoggedIn) {
@@ -970,8 +986,10 @@ QString RunWindow::effectiveNode() const {
     return m_pRail ? m_pRail->currentNode() : QString();
 }
 
-void RunWindow::syncFlowEditorStation(bool bForce) {
+void RunWindow::syncFlowEditorStation(bool bForce, const QString& strDropHint) {
     if (!m_pFlowEditor) return;
+    // 20261006 ZJH 评审 m9：强制要求带的那句话记下来（生产态欠着时也要记住；新的强制要求覆盖旧的，空 = 换型那句）
+    if (bForce) m_strFlowDropHint = strDropHint;
     // 20260922 ZJH 生产态早退：编辑区此刻不在屏上，喊了也白喊，还会平白弹出草稿三选一
     // 20260925 ZJH P1 复查 R1：早退可以，但**强制要求不能丢**——记下来，进调机态时兑现（理由见 m_bFlowReloadPending）
     // 20260922 ZJH 判据是纯函数（有单元用例）。同一个工位、没强制就一声不吭——
@@ -987,8 +1005,12 @@ void RunWindow::syncFlowEditorStation(bool bForce) {
     if (d.action == FlowSyncAction::ForceReload) {
         // 20260925 ZJH 方案换过之后**必须**重读，哪怕同一工位、哪怕草稿还脏——那份草稿属于旧方案。
         // openStation 在「同工位 + 草稿脏」时不重载，所以这里走专门的强制重载，并把"丢了一份草稿"说出来
+        // 20261006 ZJH 评审 m9：说的话按这次强制重读的来由（BV 导入不是换型），用完清掉
+        const QString strHint = m_strFlowDropHint.isEmpty() ? tr("编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读")
+                                                            : m_strFlowDropHint;
+        m_strFlowDropHint.clear();
         if (m_pFlowEditor->reloadStationForNewSolution(strStation)) {
-            m_pFooter->showHint(tr("编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读"), 8000);
+            m_pFooter->showHint(strHint, 8000);
         }
         return;
     }
@@ -1016,6 +1038,7 @@ void RunWindow::applyPanels() {
     const QVector<QWidget*> vecAll = {m_pRail, m_pNav, m_pGrid, m_pVerdict, m_pChecks,
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
+                                      m_pAlignPanel,   // 20261005 ZJH BV 对位 P1-6a：对位面板同样先摘下藏起（缺省不上屏；漏了它会作为子部件浮在窗口左上角）
                                       m_pFlowToolBox, m_pFlowCanvas,
                                       m_pFlowPreview, m_pFlowBar, m_pFlowProps};   // 20260922 ZJH 窗口收敛：只在调机态摆
     for (QWidget* w : vecAll) {
@@ -1741,6 +1764,12 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
     m_pFooter->showHint(tr("工位 %1 流程已更新").arg(strStation), 4000);
+}
+
+void RunWindow::reloadStations() {
+    // 20261006 ZJH BV 对位 P1-6b：与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
+    // 评审 m9：组合根在导入之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是导入不是换型
+    rebuildForNewSolution(tr("BV 导入整批换过了工位：编辑区里那份没生效的草稿已作废，画布已按导入后的方案重读"));
 }
 
 void RunWindow::refreshParams() {
@@ -2496,6 +2525,9 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
     // 修法不是加个 setter 再接 recipeChanged 信号：**抄一份就一定会有忘记同步的那一天**
     // （这次就是这么来的）。改成存盘时**现问** RecipeManager——它是唯一知道"现在跑的是哪一份"的人。
     // 判据本身抽成了 vision::solutionSavePath，在 TestRecipeManager.cpp 里按 RED→GREEN 钉死
+    // 20261006 ZJH 评审 M1：先让组合根把别处攒着、还没写进方案的改动当场写进来（对位窗口停手不到 1.5 s 的结构改动），
+    // 再按脏则存——closing() 发在存盘之后，app.exec() 返回后不再存盘，晚了就丢
+    if (m_fnBeforeCloseSave) m_fnBeforeCloseSave();
     const QString strCur = m_pRecipes ? m_pRecipes->currentPath() : QString();   // QPointer，管理器先死也只是空
     const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);
     const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;

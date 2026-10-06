@@ -31,6 +31,7 @@
 #include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
+#include "AlignStatusPanel.h" // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
@@ -130,6 +131,11 @@ public:
     void setAlarmCenter(AlarmCenter* pCenter);
     void setLogSnapshotFn(LogPanel::SnapshotFn fn);
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
+    // 20261005 ZJH BV 对位 P1-6a：对位面板的数据来源（组合根 P1-6b 接 AlignHooks::fnStatus；不接 = 面板只显示「没接上」）
+    void setAlignStatusFn(AlignStatusPanel::StatusFn fn);
+    // 20261006 ZJH 评审 M1：关窗存盘**之前**调一次（closeEvent 第一句）。组合根用它把对位窗口停手还没到 1.5 s 的结构改动当场写进方案——
+    // closing() 发在存盘之后、app.exec() 之后不再存盘，写晚了改动就只进了审计、没进方案文件。本窗口不认识对位窗口，只收一个函数
+    void setBeforeCloseSaveFn(std::function<void()> fn);
     void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
@@ -186,6 +192,8 @@ signals:
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
+    // 20261005 ZJH BV 对位 P1-6a：顶栏「对位」过了「调机态 + 对位设置权限」两道闸后发（不带数据），请组合根开对位窗口（P1-6b 接）
+    void alignRequested();
     // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
     // （各自独立开关，见 FlowEditController.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
@@ -214,6 +222,9 @@ public slots:
     // 20260907 ZJH U1-b Task 6：接 FlowEditController::paramCommitted（main.cpp 接线）——编辑器提交了一个参数（走
     // Solution::setParam 既有热更新链）之后调用。「参数」页签是只读镜像，重新从方案读一遍当前正显示的节点即可
     void refreshParams();
+    // 20261006 ZJH BV 对位 P1-6b：方案的工位整批换过（BV 导入生成 / 替换了位置工位，组合根在导入并重装之后调）——
+    // 按方案重铺工位网格、左栏与编辑区，旧缓存与计数作废（与换型成功后同一套 rebuildForNewSolution，不另写一份）
+    void reloadStations();
 
     // 20260922 ZJH **窗口最小尺寸的最后一道防线**（用户 09-22：「退出按钮不见了」）。
     // 判据在纯函数 clampWindowMinimum（有单元用例）：最小尺寸永远不许超过屏幕可用区。
@@ -265,7 +276,8 @@ private:
     // 顺手清掉撤销栈。所以走 shouldReloadFlow 的判据：同一个工位、没强制，就一声都不吭。
     //
     // 三个时机：切进调机态（applyPanels）、左栏换工位（onStationSelected）、换方案（rebuildForNewSolution）
-    void syncFlowEditorStation(bool bForce = false);
+    // 20261006 ZJH 评审 m9：strDropHint 只在 bForce 时有意义——强制重读丢了草稿时底栏说的话（空 = 换型那句）；生产态欠着时一并记下
+    void syncFlowEditorStation(bool bForce = false, const QString& strDropHint = QString());
     // 20260930 ZJH 调机界面改版（P1b）：**反方向**——用户在编辑区顶栏的工位下拉里换了工位，左栏跟过来。
     // 缺陷原貌：调机态里左栏的工位栏是藏着的，换工位只剩编辑区那个下拉一条路，而它从不回写左栏；
     // 判定块、五步导航、图集 / 上下限总表认的却都是左栏的工位——画布上是工位 2，判定块还在报工位 1 的 OK。
@@ -313,7 +325,8 @@ private:
     bool enterPreview(const QString& strStation, QString* pErr);
     bool leavePreview(QString* pErr);
 
-    void rebuildForNewSolution();
+    // 20261006 ZJH 评审 m9：strDropHint = 编辑区强制重读时若丢了一份没生效的草稿，底栏说的那句话（空 = 换型那句「属于换型前的配方」）
+    void rebuildForNewSolution(const QString& strDropHint = QString());
     void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
     // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
@@ -436,6 +449,10 @@ private:
     // 同名工位判"不用重载"，画布与草稿仍是旧方案的拓扑，工程师一点「应用」就写进新方案。
     // 现在生产态收到强制要求时记下来，进调机态那一刻兑现
     bool                           m_bFlowReloadPending = false;
+    // 20261006 ZJH 评审 m9：最近一次强制重读要求带的「丢了草稿时说的话」（空 = 换型那句）。生产态欠着时也要记住，进调机态兑现时用它
+    QString                        m_strFlowDropHint;
+    // 20261006 ZJH 评审 M1：关窗存盘之前调的钩子（组合根给：把对位窗口攒着的结构改动当场写进方案）
+    std::function<void()>          m_fnBeforeCloseSave;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对
@@ -525,6 +542,7 @@ private:
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
+    AlignStatusPanel* m_pAlignPanel = nullptr; // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
     LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
     QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计

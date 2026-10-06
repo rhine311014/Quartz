@@ -75,7 +75,8 @@ bool CommDryRun::liveCapable(const QString& strChannel, QString* pWhyNot) const 
         if (pWhyNot) *pWhyNot = QCoreApplication::translate("CommDryRun", "监听型主站通道：试跑不开监听（会与产线抢端口）");
         return false;
     }
-    return true;   // tcpClient / serial 主站：试跑自有池可以另开一条连接
+    // 20261005 ZJH BV 复刻 P1-2：udp 也是我方主动发往 PLC 的形态（与 tcpClient 同），试跑另开一个本地端口发即可，不抢产线的
+    return true;   // tcpClient / serial / udp 主站：试跑自有池可以另开一条连接
 }
 
 bool CommDryRun::checkWrite(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) {

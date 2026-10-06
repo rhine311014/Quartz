@@ -113,6 +113,13 @@ bool MitsubishiMc3e::parseDevice(const QString& strAddr, quint8* pCode, quint32*
     return true;
 }
 
+bool MitsubishiMc3e::isRejectFrame(const QByteArray& frame) const {
+    // 20261005 ZJH 头与结束代码都在（9 字节头 + 2 字节结束代码）、声明长度至少容得下结束代码，且结束代码非 0
+    if (frame.size() < kHeaderSize + 2) return false;     // 太短：连结束代码都没有，是格式坏不是拒绝
+    if (readLe16(frame, kLenOffset) < 2) return false;     // 声明长度连结束代码都放不下：格式坏
+    return readLe16(frame, kHeaderSize) != 0;              // 20261005 ZJH 结束代码非 0 = PLC 拒绝
+}
+
 int MitsubishiMc3e::frameLength(const QByteArray& buf, const Pending&) const {
     if (buf.size() < kHeaderSize) return -1;
     const int nTotal = kHeaderSize + readLe16(buf, kLenOffset);

@@ -85,6 +85,13 @@ QString ModbusTcp::exceptionText(quint8 nCode) {
     return QCoreApplication::translate("ModbusTcp", "未知异常码");
 }
 
+bool ModbusTcp::isRejectFrame(const QByteArray& frame) const {
+    QByteArray pdu;   // 20261005 ZJH 拆出的 PDU（功能码在第 0 字节）
+    // 20261005 ZJH MBAP 都拆不开就是格式坏，不是拒绝；不要文案，传空
+    if (!parseMbap(frame, nullptr, nullptr, &pdu, nullptr) || pdu.isEmpty()) return false;
+    return (static_cast<quint8>(pdu[0]) & kExceptionBit) != 0;   // 20261005 ZJH 功能码最高位置 1 = 异常应答
+}
+
 int ModbusTcp::frameLength(const QByteArray& buf, const Pending&) const {
     // 20260913 ZJH 不够读出长度字段就先不判。注意是 6 不是 7：长度字段自己不计入它声明的长度
     if (buf.size() < 6) return -1;

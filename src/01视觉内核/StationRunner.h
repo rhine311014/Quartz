@@ -9,11 +9,15 @@
 #include "Station.h"
 #include "ToolRegistry.h"
 #include "WorkerHost.h"
+#include <QHash>        // 20261005 ZJH BV 对位 P1-4A：RunReply 的标量表与基准表
 #include <QMutex>
+#include <QStringList>  // 20261005 ZJH BV 对位 P1-4A：RunRequest::lstCaptureNodes
 #include <QVariant>
+#include <QVector>      // 20261005 ZJH BV 对位 P1-4A：RunRequest::vecOverrides
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>     // 20261005 ZJH BV 对位 P1-4A：上膛中 / 正在跑的那一个请求
 
 namespace quartz::vision {
 
@@ -52,7 +56,63 @@ struct StationStats {
     qint64  nP95Us = 0;
     qint64  nP99Us = 0;
     qint64  nMaxUs = 0;
+    // 20261005 ZJH BV 对位 P1-4A：按请求运行时被判成陈帧丢掉的帧数（帧的时刻早于上膛时刻：上膛之前就已到达主机、还在队列 / 流水线里的帧）。
+    // 20261006 ZJH 评审 F4：真相机的帧时刻是回调到达主机的时刻，「上一轮超时之后、本次上膛之后才到的迟到帧」不会被计在这里、会被收下（同 BV，S-RT-03）。
+    // 现场「请求老是超时」时先看它：涨个不停说明相机出帧的时刻总在上膛之前（连续模式、或触发线被别人抢先按了）。尾部追加
+    quint64 nStaleDropped = 0;
 };
+
+// ======================= 20261005 ZJH BV 对位 P1-4A：按请求跑一轮 =======================
+// 对位引擎要「请这个位置工位拍一帧、跑一遍流程、把定位节点的原值给我」，而且要与请求一对一配对、
+// 不能拿到请求之前的旧帧、临时参数只对这一轮生效、能单轮取消、停机时有回复。softTrigger + publisher
+// 一样都做不到（记录不带请求号、结果表跑完即析构、单帧软触发不清队列、setParam 与触发之间有竞态、没有单轮取消、
+// 等帧时被停不发任何东西），所以加这一组：requestRun / fireTrigger / abortRequest。
+// 全是宿主内部结构，不进 abi（RunContext / ToolContext / ITool 一字不动，kAbiVersion 仍是 4）
+
+// 20261005 ZJH 一条临时改参：只对这一轮生效。跑前随请求在工位线程上应用（基于镜像值 + 覆盖键，照参数规格校验钳位），
+// 跑完用镜像值恢复——不写镜像、不进 setParam 的待应用队列、不碰 Solution（不置脏、不写审计、不进配方）
+struct RunOverride {
+    QString  strNode;   // 20261005 ZJH 节点名
+    QString  strKey;    // 20261005 ZJH 参数键（必须是该节点类型声明过的键）
+    QVariant value;     // 20261005 ZJH 这一轮用的值
+};
+
+// 20261005 ZJH 一次按请求运行的入参
+struct RunRequest {
+    quint64              nReqId = 0;          // 20261005 ZJH 调用方给的请求号（必须非 0），原样带回回复：请求与结果靠它一对一配对
+    quint64              nPartNo = 0;         // 20261005 ZJH 件号：帧上自带件号时以帧为准（同 softTrigger）；0 = 不挂号
+    QVector<RunOverride> vecOverrides;        // 20261005 ZJH 只对这一轮生效的临时参数（候补模板下标、软件 Gamma 之类）
+    QStringList          lstCaptureNodes;     // 20261005 ZJH 回传这些节点的全部标量与「节点.base」；空 = 不回传
+    int                  nTimeoutMs = 0;      // 20261005 ZJH 等帧上限；≤0 = 用工位的 nTriggerTimeoutMs（BV 软触发口径是 1000）
+    bool                 bFire = true;        // 20261005 ZJH 真 = 上膛后立刻调本工位的触发函数；假 = 只上膛，由调用方统一戳相机
+                                              //（共用相机一帧多站：SolutionAssembler::triggerCamera）或之后调 fireTrigger()
+    bool                 bKeepFrame = false;  // 20261005 ZJH 回复里的记录留不留帧：留着就占一块相机池（池块公式没把引擎算作持帧方），缺省放掉
+};
+
+// 20261005 ZJH 一次按请求运行的结局。switch 不写 default（/w44062 兜底漏项）
+enum class RunOutcome {
+    Done,       // 20261005 ZJH 跑完了（结果好坏看 rec 与回传的标量；NG 也是 Done）
+    Timeout,    // 20261005 ZJH 等帧超时（同时照常发布一条无帧的超时记录）
+    Aborted,    // 20261005 ZJH 被 abortRequest / stop 取消（等帧中被取消不发布记录；跑到一半被取消的那一轮照常发布、记录里 bAborted）
+    Rejected    // 20261005 ZJH 拿到帧了但临时参数应用不上（节点改不进去）：这一轮不跑、不发布，strErr 说明
+};
+
+// 20261005 ZJH 一次按请求运行的回复
+struct RunReply {
+    quint64                              nReqId = 0;                        // 20261005 ZJH 原样带回的请求号
+    RunOutcome                           outcome = RunOutcome::Rejected;    // 20261005 ZJH 结局
+    QString                              strErr;                            // 20261005 ZJH 非 Done 时的原因（界面可见，已翻译）
+    RunRecord                            rec;                               // 20261005 ZJH 与随后 publish 的是同一条（bKeepFrame 为假时 pFrame 已放掉）
+    QHash<QString, QVariantList>         scalars;                           // 20261005 ZJH 「节点.字段」→ 值（只含 lstCaptureNodes 里的节点）
+    QHash<QString, HalconCpp::HHomMat2D> bases;                             // 20261005 ZJH 「节点.base」→ 基准坐标系（节点没发基准就没有这一项）
+    qint64                               nArmTsUs = 0;                      // 20261005 ZJH 上膛时刻（主机单调时钟 nowUs），与 rec.nFrameTsUs 同一时钟
+};
+
+// 20261005 ZJH 回复回调。**通常在工位线程上调**；例外：abortRequest / stop 取消一个还在等帧的请求时，在调用 abortRequest / stop
+// 的那条线程上同步调。所以回调必须线程安全、不得阻塞、不得调本工位的 stop()（工位线程上调会自己 join 自己）、不得写 PLC 或做重活；
+// 调用 abortRequest / stop 的一方不得持着回调里要取的锁。拷完数据、唤醒等待方即返回
+using RunReplyFn = std::function<void(const RunReply&)>;
+// ========================================================================================
 
 // 20260903 ZJH 工位线程（spec §5.5）：组合一个 WorkerHost（不继承：宿主一次性，每次 start 新建）加一条有界帧队列；
 // 循环「等触发 → 取帧 → 跑 FlowEngine → 打包 RunRecord → 发布」。热更新在两轮之间应用：setParam 在调用线程同步校验回显，
@@ -107,6 +167,22 @@ public:
     // 必须整方案重载，不能在产线跑着的时候悄悄换掉（否则前后两批件的读数不可比，追溯时无从分辨）
     const abi::ICalibView* calibration() const;
 
+    // ---------------- 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（尾部追加，类型说明见上方 RunRequest 一组） ----------------
+    // 上膛一次请求。闸门同 softTrigger（中毒、没在跑、不是 Software / Io 工位一律拒），另外拒：多帧采集工位、请求号为 0、
+    // 回调为空、临时参数的节点或键不存在 / 值过不了规格、本工位已在等帧（上一个请求或一次软触发还没取到帧）。
+    // 成功时依次：清空本工位帧队列 → 记上膛时刻 → 存请求 →（bFire 时）调本工位触发函数。
+    // 契约：返回真 ⇒ 之后**恰好一次**回复（Done / Timeout / Aborted / Rejected）；返回假 ⇒ 不会有回复，pErr 说明。
+    // 工位线程只认时刻不早于上膛时刻的帧（早于的按陈帧丢掉、继续等，计 StationStats::nStaleDropped；帧时刻是到达主机的时刻，
+    // 上膛之后才到的上一轮迟到帧照收，见 claimFrame）；
+    // 跑完先回复、再照常 publish（运行画面、落盘、统计、IO 结果脉冲一样不少）
+    bool requestRun(const RunRequest& req, RunReplyFn fnReply, QString* pErr);
+    // 20261005 ZJH 只调本工位的触发函数（相机 softTrigger 或文件来源的节拍器 tick）。配 bFire=false 的 requestRun 用：
+    // 先给几个工位上膛、再逐个戳。没上膛（没在等帧）、没装触发函数、没在跑都返回假
+    bool fireTrigger();
+    // 20261005 ZJH 取消一个请求：还在等帧 → 当场（在调用线程上）回 Aborted、清本工位队列，不发布记录；
+    // 正在跑流程 → 置本轮中止标志（rc.pStop），算子协作退出后由工位线程回 Aborted；已回复过 / 不认识的号 → 什么都不做
+    void abortRequest(quint64 nReqId);
+
 private:
     class Worker;
     friend class Worker;
@@ -136,7 +212,7 @@ private:
     QMap<QString, abi::ParamSet>               m_mapParamMirror;    // 20260903 ZJH 每节点当前生效值的镜像：setParam 在调用线程校验用
     // 20260913 ZJH M4-P4：通信访问，由装配层注入。裸指针不持有所有权，见 setCommAccess 的注释
     abi::ICommAccess*                          m_pComm = nullptr;
-    std::atomic<bool>                          m_bStop{false};      // 20260903 ZJH 兼作 RunContext::pStop
+    std::atomic<bool>                          m_bStop{false};      // 20260903 ZJH 兼作 RunContext::pStop（20261005 ZJH P1-4A 起 rc.pStop 改指 m_bRunAbort，stop() 两个都置）
     std::atomic<bool>                          m_bRunning{false};
     std::atomic<bool>                          m_bPoisoned{false};  // 20260903 ZJH 工作线程被强杀过：m_mutex 可能永远拿不到，见类注释
     std::atomic<bool>                          m_bWaitingFrame{false};
@@ -156,6 +232,37 @@ private:
     foundation::LatencyHistogram               m_latency;
     // 20260929 ZJH 规范审查 P0-3：nAvgUs 的来源，受 m_mutex 保护（与 m_latency 同一段临界区里写）
     foundation::MeanAccumulator                m_meanUs;
+
+    // ---------------- 20261005 ZJH BV 对位 P1-4A：按请求跑一轮的内部状态（尾部追加） ----------------
+    // 一个已上膛 / 正在处理的请求：入参、回调、上膛时刻、等帧截止时刻（各请求自带截止，不与 softTrigger 共用 m_nWaitDeadlineUs——
+    // 一次撞上来的 softTrigger 抢位失败前会改写那个原子量，不能让它把请求的截止时间挪掉）
+    struct PendingRun {
+        RunRequest req;               // 20261005 ZJH 入参原样
+        RunReplyFn fnReply;           // 20261005 ZJH 回复回调
+        qint64     nArmTsUs = 0;      // 20261005 ZJH 上膛时刻：早于它的帧是陈帧
+        qint64     nDeadlineUs = 0;   // 20261005 ZJH 等帧截止时刻
+    };
+    // 20261005 ZJH 工作线程：认领刚弹出的一帧（软触发类工位：核对等帧位与陈帧、把上膛的请求挪成「正在跑」；所有工位：在请求锁里复位本轮中止标志）。
+    // 返回假 = 这一帧不跑（陈帧 / 等待已被取消），调用方丢掉它
+    bool claimFrame(const abi::FramePtr& pFrame, bool bSoftware);
+    void resetRunAbort();                                   // 20261005 ZJH 工作线程：请求锁里把本轮中止标志复位成「工位是否在停」
+    void finishRunningRequest();                            // 20261005 ZJH 工作线程：一轮（或一次超时）收尾，放掉「正在跑」的请求
+    // 20261005 ZJH 临时参数：按节点合并成「镜像值 + 覆盖键」整套，依次应用；pApplied 记下已经应用过的节点（失败时也要恢复它们）
+    bool applyOverrides(const QVector<RunOverride>& vecOverrides, QStringList* pApplied, QString* pErr);
+    void restoreOverrides(const QStringList& lstNodes);     // 20261005 ZJH 用镜像值把这些节点恢复回去
+    // 20261005 ZJH 调回复回调（锁外调、兜住异常）。pTable 非空时按 lstCaptureNodes 拷标量与基准
+    static void deliverReply(PendingRun& run, RunOutcome outcome, const QString& strErr, const RunRecord& rec, const abi::ResultTable* pTable);
+
+    // 20261005 ZJH 护 m_optArmed、m_nRunningReqId，以及「请求与工位线程之间」的等帧位转移、m_bRunAbort 的写入。
+    // 与 m_mutex 分开：工位线程每帧都要进一次，不该和 setParam / stats 抢同一把锁；两把锁从不嵌套
+    QMutex                                     m_reqMutex;
+    std::optional<PendingRun>                  m_optArmed;            // 20261005 ZJH 已上膛、还在等帧的请求（m_reqMutex）
+    quint64                                    m_nRunningReqId = 0;   // 20261005 ZJH 正在跑的请求号，0 = 当前一轮不属于任何请求（m_reqMutex）
+    std::optional<PendingRun>                  m_optRunning;          // 20261005 ZJH 正在跑的请求本体：只有工作线程碰（runOne / publishTimeout 读）
+    // 20261005 ZJH 本轮中止标志，就是 RunContext::pStop 指向的那个：stop() 与 abortRequest() 都置它，工作线程每轮开跑前在 m_reqMutex 里复位。
+    // 原来 rc.pStop 指向 m_bStop（整个工位的停止），没法只取消一轮
+    std::atomic<bool>                          m_bRunAbort{false};
+    std::atomic<quint64>                       m_nStaleDropped{0};    // 20261005 ZJH 陈帧丢弃计数（工作线程写、stats() 读进 StationStats::nStaleDropped）
 };
 
 }

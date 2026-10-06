@@ -34,6 +34,11 @@ QString KeyencePcLink::normalizeAddr(const QString& strAddr) {
     return s.toUpper();
 }
 
+bool KeyencePcLink::isRejectFrame(const QByteArray& frame) const {
+    // 20261005 ZJH 与解码同一个判据（isErrorLine）：E 后面全是数字。不要文案，传空
+    return isErrorLine(frame, nullptr);
+}
+
 int KeyencePcLink::frameLength(const QByteArray& buf, const Pending&) const {
     const qsizetype nIdx = buf.indexOf(kTerm);   // 20260929 ZJH 行尾符的位置，-1 = 还没收到
     // 20260929 ZJH 规范审查 P1-1：接口按 int 报帧长；接收缓冲只在一个请求的超时窗口内累积，显式转换不会越界

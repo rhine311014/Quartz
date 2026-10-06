@@ -37,7 +37,8 @@ public:
 
     // 通道在不在；不在时 pErr 写产线原文
     bool hasChannel(const QString& strChannel, QString* pErr) const;
-    // 试跑能不能真发：只有主动去连的主站（tcpClient / serial）；从站、监听型主站（tcpServer）不开监听——会与产线抢端口
+    // 试跑能不能真发：只有主动去连的主站（tcpClient / serial / udp）；从站、监听型主站（tcpServer）不开监听——会与产线抢端口
+    // 20261005 ZJH BV 复刻 P1-2：udp（协议号 35 / 36）归「主动去连」一类
     bool liveCapable(const QString& strChannel, QString* pWhyNot) const;
     // 写字：空字表直接成功（产线同）；主站编不出报文 / 从站映像越界时失败并写产线原文
     bool checkWrite(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr);

@@ -42,6 +42,12 @@ add_library(quartz_comm STATIC
     SerialTransport.cpp
     协议/ModbusRtu.h
     协议/ModbusRtu.cpp
+    # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：读写失败分类、基恩士上位链路 BV 口径方言（62 / 65）、UDP 传输（35 / 36）
+    CommErrorKind.h
+    协议/KeyencePcLinkBv.h
+    协议/KeyencePcLinkBv.cpp
+    UdpTransport.h
+    UdpTransport.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network Qt6::SerialPort)

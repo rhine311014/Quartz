@@ -50,6 +50,17 @@ public:
     // 放在协议层而不是发送结果算子里：这样换一种报文外壳不必改算子，
     // 也不必在每个算子里各实现一遍 BCC/CRC16
     virtual QByteArray wrapPayload(const QByteArray& payload) const { return payload; }
+
+    // 20261005 ZJH BV 复刻 P1-2（错误分类）：解码失败之后通道问一句「这一帧是不是 PLC 明确拒绝」。
+    // 是 = 报文完整、格式也认得，只是 PLC 回了错误码（基恩士 E 码、MC 结束码非 0、Modbus 异常应答）→ 分类 PlcNak；
+    // 否 = 报文本身不对（点数不符、非法数字）→ 分类 Decode。缺省一律「否」：不认识的协议宁可报格式错，不冒充 PLC 拒绝
+    virtual bool isRejectFrame(const QByteArray& /*frame*/) const { return false; }
+
+    // 20261005 ZJH BV 复刻 S-FRM-02（串口 62 开链路）：读事务被 PLC 拒绝之后，要不要先补发一条「开链路」报文。
+    // 返回非空 = 通道把它原样发出去、按本协议的分帧规则收一帧应答（内容只记流水不判，BV 收到 CC 与否都作废本轮，
+    // VA.cpp:6856-6883），然后这一笔读**仍按失败返回**（本轮作废，下一轮再读）。缺省返回空 = 不需要。
+    // 放在协议层而不是通道接口上：只有基恩士串口上位链路收到 E1 时才要它，别的协议、别的通道形态一概不受影响
+    virtual QByteArray linkOpenRequest(const QByteArray& /*rejectFrame*/) const { return QByteArray(); }
 };
 
 }   // namespace quartz::comm

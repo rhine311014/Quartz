@@ -35,6 +35,10 @@ public:
     // 20260929 ZJH M9 C6b：IO 与光源设备段 {"devices": {名: {brand, device}}, "tower": {device, green, yellow, red, buzzer}}；
     // 同 link：只在非空时写出（老方案存盘逐字不变）。解释它是装配层的事
     QJsonObject         io;
+    // 20261005 ZJH BetterVision 对位复刻 P1-3：对位结构配置段（BV 工位、平台、位置 ↔ 工位 / 节点映射、PLC 通道与寄存器形态）。
+    // 同 link / io：本类只原样存取、**只在非空时写出**（老方案存一次逐字不变）；解释它是 对位/配置/AlignConfig::fromJson 的事，
+    // 装配期点名报错。运行数据（品种表、标定、SearchData）不在这里，见 AlignDataStore（recipes/align/<BV工位>/）
+    QJsonObject         align;
     QStringList ioDeviceNames() const;   // 20260929 ZJH M9 C6b：io.devices 里的设备名（绑定校验、设备窗口下拉用）
     QJsonObject         extra;
 
