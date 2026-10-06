@@ -2,7 +2,7 @@
 #include "AlignImport.h"
 #include "AlignAssembler.h"     // 停引擎、按工位取运行数据重新 load
 #include "AlignConfig.h"        // align::AlignConfig：方案 align 段
-#include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a align::alignAuxMaskAll：要 aux1 及以上的品种（评审 m3 按位置的掩码）
+#include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a 品种的对位方式要哪些辅助点（20261007 ZJH P2-4a 改用按位置的 alignAuxMaskAt / alignAuxMaskText，与装配期同口径）
 #include "AlignProduct.h"       // align::AlignProduct：品种的求解方式（2v2 方式 7/8 的告警）
 #include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
 #include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
@@ -31,7 +31,7 @@ namespace quartz::app {
 
 namespace {
 
-namespace bv = quartz::tools::bv;                     // 20261006 ZJH BV 101 模板模型
+namespace bv = quartz::tools::bv;                     // 20261006 ZJH BV 粗定位模板模型（20261007 ZJH P2-4a 起含 102 / 103 / 104 / 105 / 302 的精定位段）
 constexpr const char* kLogTag = "AlignImport";        // 20261006 ZJH 日志模块名
 constexpr const char* kBvRoughType = "BvRoughLocate"; // 20261006 ZJH BV 粗定位节点类型名（插件 staticTypeName，定了不改）
 constexpr const char* kImageSourceType = "ImageSource";   // 20261006 ZJH 图像源节点类型名
@@ -70,7 +70,7 @@ struct KindSet {
 // 20261006 ZJH 一个模板读出来、校过之后的样子
 struct TplLoaded {
     align::BvTemplateRef ref;      // 20261006 ZJH 导入器的记录（工位、品种、类、位置、候补、相对路径）
-    bool bUsable = false;          // 20261006 ZJH 能装进节点（读得出、101、节点收参数）
+    bool bUsable = false;          // 20261006 ZJH 能装进节点（读得出、节点复刻的工具类型、节点收参数）
     QString strWhy;                // 20261006 ZJH 不可用 / 重训失败的原因
     bv::BvRoughTemplate tpl;       // 20261006 ZJH 模板（strRefImage 先是 BV 原图的绝对路径，装节点时换成资产相对路径）
     QString strAssetRel;           // 20261006 ZJH 资产相对路径（相对 recipes：<资产前缀>/<工位>/<节点>_M<j>.ref.bmp）
@@ -180,7 +180,7 @@ QByteArray fileDigest(const QString& strPath, QHash<QString, QByteArray>* pCache
 }
 
 // 20261006 ZJH 读一个模板并在一个新造的 BV 粗定位节点上校验（见文件头 ②）：
-//   ① bv::loadModelDir（缺键、非 101、掩模模板、缺 Model.bmp → 不可用）；
+//   ① bv::loadModelDir（缺键、节点不复刻的工具类型、掩模模板、缺 Model.bmp → 不可用）；
 //   ② 训练图置空交节点 applyParams（只校参数、不训练；节点拒收 = 不可用）；
 //   ③ 训练图换成 BV 原图、训练计数 +1 再 applyParams（强制训一遍；失败 = 照装、记警告）。
 // pNotes 收 loadModelDir 的「照导但要告知」事项
@@ -189,9 +189,10 @@ TplLoaded loadTemplate(const align::BvTemplateRef& ref, const QString& strRoot, 
     TplLoaded t;                // 20261006 ZJH 结果
     t.ref = ref;                // 20261006 ZJH 记录
     *pbTrainFailed = false;     // 20261006 ZJH 缺省没失败
-    // 20261006 ZJH 导入器已读出工具类型且不是 101：不必再读（301 组合粗定位等，本节点只复刻 101）
-    if (ref.nToolType >= 0 && ref.nToolType != bv::kBvToolType101) {
-        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "工具类型 %1：BV 粗定位节点只复刻 101（基础粗定位），P1 不导入").arg(ref.nToolType);
+    // 20261006 ZJH 导入器已读出工具类型且节点不复刻它：不必再读（20261007 ZJH P2-4a 起 101 之外还收 102 / 103 / 104 / 105 / 302 卡尺精定位；
+    // 301 组合粗定位、106、201 / 202、401、501 / 502 属 P3 以后）
+    if (ref.nToolType >= 0 && !bv::isSupportedToolType(ref.nToolType)) {
+        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "工具类型 %1：BV 粗定位节点复刻 101 / 102 / 103 / 104 / 105 / 302，这一种属 P3 以后，不导入").arg(ref.nToolType);   // 20261007 ZJH 原因
         return t;   // 20261006 ZJH 不可用
     }
     const QString strDir = QFileInfo(strRoot + QLatin1Char('/') + ref.strModelXml).absolutePath();   // 20261006 ZJH 模板目录
@@ -715,18 +716,57 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         }
         // 20261006 ZJH P1-7 撤销 P1-5b 的④（模板与来源品种不同的品种登记进品种 extra、新品种登记写品种表顶层，D-084 / D-098）：
         // 全部品种的模板都装进了位置工位，引擎按当前品种选用；没有模板的品种由定位节点在拍照时报未训练（BV 同样报模板无效）
-        // 20261006 ZJH 要 aux1 及以上的品种（2v2 方式 7/8；20261006 ZJH P2-2a 起还有 4v4 方式 1/3/8–11、5v5 方式 2/4；评审 m3 起还有 2v2 方式 3–6）：
-        // BV 粗定位只出 aux0，对位装配会点名拒绝（R-002 / D-058），导入时先说清
-        QStringList lstAux1;   // 20261006 ZJH 要 aux1 的品种（1 起）
-        for (int p = 0; p < data.products.vecProducts.size(); ++p) {
-            // 20261006 ZJH 与引擎拍照时的 nAuxMask 同一组函数：任一位置要 aux0 以外的辅助点
-            if ((align::alignAuxMaskAll(ws.layout(), data.products.vecProducts[p].solve) & ~align::kAlignAuxMask0) != 0) {
-                lstAux1 << QString::number(p + 1);
+        // 20261006 ZJH 要辅助点的品种（2v2 方式 7/8；20261006 ZJH P2-2a 起还有 4v4 方式 1/3/8–11、5v5 方式 2/4；评审 m3 起还有 2v2 方式 3–6）：
+        // 对位装配会按品种点名拒绝出不了的（R-002 / D-058），导入时先说清。
+        // 20261007 ZJH P2-4a：不再一律按「BV 粗定位只出 aux0」——按每个位置生成的节点、每个品种的模板实际能出的辅助点核
+        //（tools::bv::auxCapabilityOfNodeParams，与 AlignAssembler::checkAuxOutputs 同一函数、同一口径：101 只有 aux0，102 / 103 / 105 / 302 / 104 按输出模式）
+        QMap<QString, QStringList> mapAuxWarn;   // 20261007 ZJH 「位置|节点|要的|能出的|说明」→ 品种（1 起；同一句话的品种并起来说）
+        const int nPosNum = ws.nPositionNum;     // 20261007 ZJH 位置数
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {   // 20261007 ZJH 逐个位置
+            // 20261007 ZJH 这个位置生成的工位（上面刚建的）
+            const auto itDef = std::find_if(vecNewStations.cbegin(), vecNewStations.cend(), [&pos](const vision::StationDef& d) { return d.strName == pos.strStation; });
+            if (itDef == vecNewStations.cend()) {   // 20261007 ZJH 没找到：跳过
+                continue;   // 20261007 ZJH 防御
+            }
+            const bool bObjectSide = !ws.bTargetObjectSeparate || pos.nIndex < nPosNum / 2;    // 20261007 ZJH 这个位置拍对象（同 AlignAssembler）
+            const bool bTargetSide = !ws.bTargetObjectSeparate || pos.nIndex >= nPosNum / 2;   // 20261007 ZJH 这个位置拍目标
+            QStringList lstNodes;   // 20261007 ZJH 要核的定位节点
+            if (bObjectSide && !pos.object.strNode.isEmpty()) lstNodes << pos.object.strNode;   // 20261007 ZJH 对象节点
+            if (bTargetSide && !pos.target.strNode.isEmpty()) lstNodes << pos.target.strNode;   // 20261007 ZJH 目标节点
+            for (const QString& strNode : lstNodes) {   // 20261007 ZJH 逐个节点
+                const vision::FlowNode* pNode = itDef->flow.node(strNode);   // 20261007 ZJH 节点
+                if (pNode == nullptr) {   // 20261007 ZJH 没有：跳过
+                    continue;   // 20261007 ZJH 防御
+                }
+                const QVariantMap mParams = pNode->params.toMap();          // 20261007 ZJH 节点参数（含品种模板）
+                for (int p = 0; p < data.products.vecProducts.size(); ++p) {   // 20261007 ZJH 逐个品种
+                    const int nNeed = align::alignAuxMaskAt(ws.layout(), data.products.vecProducts[p].solve, pos.nIndex);   // 20261007 ZJH 与引擎拍照时的 nAuxMask 同一函数
+                    // 20261007 ZJH 这个品种在这个位置不要辅助点：不核
+                    if (nNeed == 0) {
+                        continue;   // 20261007 ZJH 不核
+                    }
+                    int nCap = 0;      // 20261007 ZJH 能出的
+                    QString strDesc;   // 20261007 ZJH 各模板的工具类型
+                    // 20261007 ZJH 这个品种在这个节点没有模板：不知道（拍照时报未训练，上面已有提示）
+                    if (!bv::auxCapabilityOfNodeParams(mParams, p, &nCap, &strDesc)) {
+                        continue;   // 20261007 ZJH 不知道：不告警
+                    }
+                    // 20261007 ZJH 出得了：不告警
+                    if ((nNeed & ~nCap) == 0) {
+                        continue;   // 20261007 ZJH 不告警
+                    }
+                    const QString strCap = nCap == 0 ? QCoreApplication::translate("quartz::app::AlignImport", "无辅助点") : align::alignAuxMaskText(nCap);   // 20261007 ZJH 能出的（文字）
+                    const QString strKey = QStringLiteral("%1|%2|%3|%4|%5").arg(pos.nIndex + 1).arg(strNode, align::alignAuxMaskText(nNeed), strCap, strDesc);   // 20261007 ZJH 一句话的要素
+                    mapAuxWarn[strKey] << QString::number(p + 1);   // 20261007 ZJH 收品种
+                }
             }
         }
-        if (!lstAux1.isEmpty()) {
-            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的对位方式要辅助点 aux1 以上（辅助点重构 / 辅助边 / 权重圆心）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了辅助点的定位节点")
-                                   .arg(lstAux1.join(QStringLiteral(", "))));
+        // 20261007 ZJH 逐句告警（品种并起来）
+        for (auto it = mapAuxWarn.cbegin(); it != mapAuxWarn.cend(); ++it) {
+            const QStringList lstPart = it.key().split(QLatin1Char('|'));   // 20261007 ZJH 位置、节点、要的、能出的、说明
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的对位方式在位置 %2 要辅助点 %3（辅助点重构 / 辅助边 / 权重圆心），"   // 20261007 ZJH 一句告警
+                                                                                    "「%4」的模板（%5）只出 %6：对位装配会点名拒绝，改求解方式或换成出得了这些辅助点的定位工具（102 / 103 / 105 / 302）")
+                                   .arg(it.value().join(QStringLiteral(", ")), lstPart.value(0), lstPart.value(2), lstPart.value(1), lstPart.value(4), lstPart.value(3)));
         }
         out.report.add(align::BvImportItemKind::Imported, ws.strName,
                        QCoreApplication::translate("quartz::app::AlignImport", "生成位置工位 %1 个（装了品种 %2 的模板，画布上的顶层模板取品种 %3）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入），"

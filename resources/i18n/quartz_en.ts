@@ -1740,6 +1740,300 @@
         </message>
     </context>
     <context>
+        <name>BvFineModel</name>
+        <message>
+            <source>精定位参数 %1.%2 不是有限数值</source>
+            <translation>Fine-stage parameter %1.%2 is not a finite number</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1.%2 不是整数</source>
+            <translation>Fine-stage parameter %1.%2 is not an integer</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1.%2 不是真假值</source>
+            <translation>Fine-stage parameter %1.%2 is not a boolean</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1.%2 不是 JSON 对象</source>
+            <translation>Fine-stage parameter %1.%2 is not a JSON object</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1.mask 不是 JSON 数组</source>
+            <translation>Fine-stage parameter %1.mask is not a JSON array</translation>
+        </message>
+        <message>
+            <source>精定位参数越界：%1 = %2，应在 [%3, %4]</source>
+            <translation>Fine-stage parameter out of range: %1 = %2, expected [%3, %4]</translation>
+        </message>
+        <message>
+            <source>精定位参数 fine.lines 应有 %1 条，给了 %2 条</source>
+            <translation>Fine-stage parameter fine.lines must have %1 entries, got %2</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1：起点与终点重合</source>
+            <translation>Fine-stage parameter %1: start and end points coincide</translation>
+        </message>
+        <message>
+            <source>精定位参数越界：%1 = %2，应为 1 / 2 / 4</source>
+            <translation>Fine-stage parameter out of range: %1 = %2, expected 1 / 2 / 4</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1.patternRect 太小：至少 4×4 像素</source>
+            <translation>Fine-stage parameter %1.patternRect is too small: at least 4×4 pixels</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1.quickRect 太小：至少 4×4 像素</source>
+            <translation>Fine-stage parameter %1.quickRect is too small: at least 4×4 pixels</translation>
+        </message>
+        <message>
+            <source>精定位参数 fine.lines 不是 JSON 数组</source>
+            <translation>Fine-stage parameter fine.lines is not a JSON array</translation>
+        </message>
+        <message>
+            <source>精定位参数 %1 不是 JSON 对象</source>
+            <translation>Fine-stage parameter %1 is not a JSON object</translation>
+        </message>
+        <message>
+            <source>精定位参数越界：%1 = %2，应在 [0, 2]</source>
+            <translation>Fine-stage parameter out of range: %1 = %2, expected [0, 2]</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>精定位参数 fine 不是 JSON 对象：%1</source>
+            <translation>Fine-stage parameter fine is not a JSON object: %1</translation>
+        </message>
+        <message>
+            <source>101 基础粗定位</source>
+            <translation>101 Base Rough Search</translation>
+        </message>
+        <message>
+            <source>102 基础线定位</source>
+            <translation>102 Base Line Search</translation>
+        </message>
+        <message>
+            <source>103 基础角定位</source>
+            <translation>103 Base Corner Search</translation>
+        </message>
+        <message>
+            <source>104 基础圆定位</source>
+            <translation>104 Base Circle Search</translation>
+        </message>
+        <message>
+            <source>105 基础矩形定位</source>
+            <translation>105 Base Rect Search</translation>
+        </message>
+        <message>
+            <source>302 基础角圆组合定位</source>
+            <translation>302 Base Corner-Circle Search</translation>
+        </message>
+        <message>
+            <source>模板 %1：%2</source>
+            <translation>Template %1: %2</translation>
+        </message>
+        <message>
+            <source>几何定位失败</source>
+            <translation>Quick Search failed</translation>
+        </message>
+        <message>
+            <source>几何训练未成功</source>
+            <translation>Quick Train is NG</translation>
+        </message>
+        <message>
+            <source>区域定位失败</source>
+            <translation>Pattern Search failed</translation>
+        </message>
+        <message>
+            <source>区域训练未成功</source>
+            <translation>Pattern Train is NG</translation>
+        </message>
+        <message>
+            <source>粗定位训练未成功</source>
+            <translation>Rough Train is NG</translation>
+        </message>
+        <message>
+            <source>求交点失败</source>
+            <translation>Find the intersection of line failed</translation>
+        </message>
+        <message>
+            <source>找线训练未成功</source>
+            <translation>Line Train is NG</translation>
+        </message>
+        <message>
+            <source>找圆%1失败</source>
+            <translation>Find Circle%1 failed</translation>
+        </message>
+        <message>
+            <source>找线%1失败</source>
+            <translation>Find line%1 failed</translation>
+        </message>
+        <message>
+            <source>两条线夹角超限</source>
+            <translation>Two Line Corner Failed</translation>
+        </message>
+        <message>
+            <source>检测工具训练未成功</source>
+            <translation>Inspect Tool Train is NG</translation>
+        </message>
+        <message>
+            <source>直方图计算失败</source>
+            <translation>Histogram Error</translation>
+        </message>
+        <message>
+            <source>亮度范围超限</source>
+            <translation>Mean Range Error</translation>
+        </message>
+        <message>
+            <source>均匀度范围超限</source>
+            <translation>Stddev Range Error</translation>
+        </message>
+        <message>
+            <source>其它错误</source>
+            <translation>UnKnow Error</translation>
+        </message>
+        <message>
+            <source>几何检查定位失败</source>
+            <translation>Quick Check Search failed</translation>
+        </message>
+        <message>
+            <source>几何检查训练未成功</source>
+            <translation>Quick Check Train is NG</translation>
+        </message>
+        <message>
+            <source>区域检查定位失败</source>
+            <translation>Pattern Check Search failed</translation>
+        </message>
+        <message>
+            <source>区域检查训练未成功</source>
+            <translation>Pattern Check Train is NG</translation>
+        </message>
+        <message>
+            <source>找圆训练未成功</source>
+            <translation>Circle Train is NG</translation>
+        </message>
+        <message>
+            <source>103 旧模板没有找线灰度管控键：按关闭导入（BV 读缺键时取到什么值未核实，06 §11-1）</source>
+            <translation>103 legacy template has no line gray-judge keys: imported as disabled (the value BV reads for missing keys is unverified, 06 §11-1)</translation>
+        </message>
+        <message>
+            <source>找线 %1 的局外点 %2 多于卡尺数 %3 − 2：照导，运行时最多剔到剩 2 点</source>
+            <translation>Line %1 outlier count %2 exceeds caliper count %3 − 2: imported as is; at run time at most down to 2 points are removed</translation>
+        </message>
+        <message>
+            <source>找圆的局外点 %1 多于卡尺数 %2 − 3：照导，运行时最多剔到剩 3 点</source>
+            <translation>Circle outlier count %1 exceeds caliper count %2 − 3: imported as is; at run time at most down to 3 points are removed</translation>
+        </message>
+        <message>
+            <source>103 的灰度参数缺 Para_00：BV 此时不读预处理三键，照 BV 按预处理关闭导入</source>
+            <translation>103 gray parameters lack Para_00: BV then skips the three pre-filter keys; imported with pre-filter disabled, like BV</translation>
+        </message>
+        <message>
+            <source>103 找线前预处理已开：Quartz 用正确的窗口最大 / 最小值（BV 每行前几列读未初始化数据，差异登记表 P2-4a），不写 VSLog 调试图</source>
+            <translation>103 pre-filter before line finding is on: Quartz computes the correct window max / min (BV reads uninitialized data in the first columns of each row, deviation register P2-4a) and writes no VSLog debug image</translation>
+        </message>
+        <message>
+            <source>104 半径检测开着但上下限都是 0：每次都判 NG（BV 同样，照导）</source>
+            <translation>104 radius inspection is on but both limits are 0: every run is NG (same as BV, imported as is)</translation>
+        </message>
+        <message>
+            <source>105 检查模板带掩模（MaskEnable1=1）暂不支持导入：Mask1.bmp 的取值语义待现场样例核实（QF-08）</source>
+            <translation>105 check template with mask (MaskEnable1=1) cannot be imported yet: the value semantics of Mask1.bmp await a field sample (QF-08)</translation>
+        </message>
+        <message>
+            <source>105 检查工具开着但检查方式是「无」：BV 每次都判检查失败（码 0），照导</source>
+            <translation>105 check tool is on but its mode is "None": BV fails the check every time (code 0); imported as is</translation>
+        </message>
+        <message>
+            <source>BV 配置值不合法：%1</source>
+            <translation>Invalid BV configuration value: %1</translation>
+        </message>
+        <message>
+            <source>%1 的卡尺找线 / 找圆按 Quartz 自写内核近似（卡尺布局、差分核、剔点算法闭源），须用现场图回归（S-TL-14）</source>
+            <translation>%1 caliper line / circle finding is approximated by the Quartz kernel (caliper layout, difference kernel and outlier removal are closed source); regress with field images (S-TL-14)</translation>
+        </message>
+    </context>
+    <context>
+        <name>BvFineStage</name>
+        <message>
+            <source>精定位只收 8 / 16 位单通道图，这张是 %1</source>
+            <translation>The fine stage accepts only 8 / 16-bit single-channel images; this one is %1</translation>
+        </message>
+        <message>
+            <source>找线 %1：拟合点不足 2 个（%2 个卡尺出点）</source>
+            <translation>Line %1: fewer than 2 fit points (%2 calipers found an edge)</translation>
+        </message>
+        <message>
+            <source>找线 %1：没有参与拟合的点，取不到辅助点</source>
+            <translation>Line %1: no point took part in the fit, the auxiliary point is unavailable</translation>
+        </message>
+        <message>
+            <source>找圆：拟合点不足 3 个（%1 个卡尺出点）</source>
+            <translation>Circle: fewer than 3 fit points (%1 calipers found an edge)</translation>
+        </message>
+        <message>
+            <source>没有找线工具</source>
+            <translation>No line tool</translation>
+        </message>
+        <message>
+            <source>角定位要 2 条找线</source>
+            <translation>Corner search needs 2 line tools</translation>
+        </message>
+        <message>
+            <source>灰度检测框落在图外</source>
+            <translation>The gray inspection box lies outside the image</translation>
+        </message>
+        <message>
+            <source>亮度 %1 不在 [%2, %3]</source>
+            <translation>Mean %1 is not within [%2, %3]</translation>
+        </message>
+        <message>
+            <source>均匀度 %1 不在 [%2, %3]</source>
+            <translation>Stddev %1 is not within [%2, %3]</translation>
+        </message>
+        <message>
+            <source>两线夹角 %1° 与真值 %2° 相差不小于 %3°</source>
+            <translation>Line angle %1° differs from the reference %2° by at least %3°</translation>
+        </message>
+        <message>
+            <source>两条线平行，求不出交点</source>
+            <translation>The two lines are parallel; no intersection</translation>
+        </message>
+        <message>
+            <source>圆心偏移的坐标系 / 偏移方式组合不认识</source>
+            <translation>Unknown coordinate / offset mode combination for the circle center offset</translation>
+        </message>
+        <message>
+            <source>半径 %1 不在 [%2, %3]</source>
+            <translation>Radius %1 is not within [%2, %3]</translation>
+        </message>
+        <message>
+            <source>矩形定位要 4 条找线</source>
+            <translation>Rect search needs 4 line tools</translation>
+        </message>
+        <message>
+            <source>找线 %1：拟合点不足 2 个</source>
+            <translation>Line %1: fewer than 2 fit points</translation>
+        </message>
+        <message>
+            <source>直线 %1 与直线 %2 平行，求不出交点</source>
+            <translation>Line %1 and line %2 are parallel; no intersection</translation>
+        </message>
+        <message>
+            <source>输出模式 %1 不认识</source>
+            <translation>Unknown output mode %1</translation>
+        </message>
+        <message>
+            <source>角圆组合要 2 条找线</source>
+            <translation>Corner-circle search needs 2 line tools</translation>
+        </message>
+        <message>
+            <source>工具类型 %1 没有精定位段</source>
+            <translation>Tool type %1 has no fine stage</translation>
+        </message>
+    </context>
+    <context>
         <name>BvImport</name>
         <message>
             <source>对换日志 %1 的 stamp「%2」不是合法的目录名</source>
@@ -2637,6 +2931,10 @@
             <translation>The geometry training box lies outside the training image (or is fully masked)</translation>
         </message>
         <message>
+            <source>检查模板训练失败：%1</source>
+            <translation>Check template training failed: %1</translation>
+        </message>
+        <message>
             <source>品种 %1 的候补 %2 没有配置</source>
             <translation>Candidate %2 of product %1 is not configured</translation>
         </message>
@@ -2683,6 +2981,18 @@
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>检查工具开着但检查方式是「无」</source>
+            <translation>The check tool is on but its mode is "None"</translation>
+        </message>
+        <message>
+            <source>检查模板没有训练</source>
+            <translation>The check template is not trained</translation>
+        </message>
+        <message>
+            <source>检查模板：%1</source>
+            <translation>Check template: %1</translation>
         </message>
         <message>
             <source>已急停</source>
@@ -2756,6 +3066,10 @@
             <translation>Unknown region accuracy: %1</translation>
         </message>
         <message>
+            <source>工具类型认不出：%1（只收 101 / 102 / 103 / 104 / 105 / 302）</source>
+            <translation>Unknown tool type: %1 (only 101 / 102 / 103 / 104 / 105 / 302)</translation>
+        </message>
+        <message>
             <source>训练角下限 %1° 大于上限 %2°</source>
             <translation>Training angle low %1° is greater than high %2°</translation>
         </message>
@@ -2808,8 +3122,8 @@
             <translation>Unsupported tool type 107 (second rough locate is dead code in BV; rejected per QZ-05)</translation>
         </message>
         <message>
-            <source>不支持的工具类型 %1：本节点只复刻 101（基础粗定位工具）</source>
-            <translation>Unsupported tool type %1: this node only replicates 101 (base rough locate tool)</translation>
+            <source>不支持的工具类型 %1：BV 粗定位节点复刻 101 / 102 / 103 / 104 / 105 / 302，301 / 106 / 201 / 202 / 401 / 501 / 502 属 P3 以后</source>
+            <translation>Unsupported tool type %1: the BV rough search node replicates 101 / 102 / 103 / 104 / 105 / 302; 301 / 106 / 201 / 202 / 401 / 501 / 502 come in P3 or later</translation>
         </message>
         <message>
             <source>BV 配置值越界：%1 = %2，应为 1 / 2 / 4</source>
@@ -7660,6 +7974,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %2 of alignment position station "%1" also feeds non-position station "%3": its triggers would compete with the alignment engine for the same camera and its frames would be taken as locating images - cameras of alignment position stations may only feed alignment position stations</translation>
         </message>
         <message>
+            <source>对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），但位置 %3 的定位节点「%5」（BV 粗定位：%6）只出 %7</source>
+            <translation>Product %2 of alignment workstation %1 needs auxiliary points %4 at position %3 (aux reconstruction / aux edge / weighted center), but the locate node "%5" at position %3 (BV rough search: %6) only outputs %7</translation>
+        </message>
+        <message>
+            <source>无辅助点</source>
+            <translation>no auxiliary points</translation>
+        </message>
+        <message>
             <source>对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），但位置 %3 的定位节点「%5」（%6）不输出「%7」</source>
             <translation>The alignment method of product %2 at alignment workstation %1 needs auxiliary points %4 at position %3 (auxiliary-point reconstruction / auxiliary edge / weighted circle center), but the locate node "%5" (%6) at position %3 does not output "%7"</translation>
         </message>
@@ -7678,10 +8000,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
     </context>
     <context>
         <name>quartz::app::AlignImport</name>
-        <message>
-            <source>工具类型 %1：BV 粗定位节点只复刻 101（基础粗定位），P1 不导入</source>
-            <translation>Tool type %1: the BV rough-locate node only replicates 101 (basic rough locate); not imported in P1</translation>
-        </message>
         <message>
             <source>没有加载 BV 粗定位插件</source>
             <translation>The BV rough-locate plugin is not loaded</translation>
@@ -7767,8 +8085,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position %1 has no target / object / calibration template: the position station only has an image source; the matching snap / calibration commands will report an invalid locating tool</translation>
         </message>
         <message>
-            <source>品种 %1 的对位方式要辅助点 aux1 以上（辅助点重构 / 辅助边 / 权重圆心）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了辅助点的定位节点</source>
-            <translation>The alignment method of product %1 needs auxiliary point aux1 or more (auxiliary-point reconstruction / auxiliary edge / weighted circle center): the BV coarse locate node only outputs aux0 and alignment assembly will reject it by name; change the solve method or use a locate node that outputs auxiliary points</translation>
+            <source>工具类型 %1：BV 粗定位节点复刻 101 / 102 / 103 / 104 / 105 / 302，这一种属 P3 以后，不导入</source>
+            <translation>Tool type %1: the BV rough search node replicates 101 / 102 / 103 / 104 / 105 / 302; this type comes in P3 or later and is not imported</translation>
         </message>
         <message>
             <source>无</source>
@@ -7793,6 +8111,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>位置 %1 的「%2」装了品种 %3 的模板（按当前品种选用；其余品种在这里没有模板，拍照 / 标定报未训练，BV 同样无效）</source>
             <translation>"%2" at position %1 holds the templates of products %3 (chosen by the current product; other products have no template here, so snap / calibration reports untrained, the same as BV)</translation>
+        </message>
+        <message>
+            <source>无辅助点</source>
+            <translation>no auxiliary points</translation>
+        </message>
+        <message>
+            <source>品种 %1 的对位方式在位置 %2 要辅助点 %3（辅助点重构 / 辅助边 / 权重圆心），「%4」的模板（%5）只出 %6：对位装配会点名拒绝，改求解方式或换成出得了这些辅助点的定位工具（102 / 103 / 105 / 302）</source>
+            <translation>Product %1 needs auxiliary points %3 at position %2 (aux reconstruction / aux edge / weighted center), but the templates of "%4" (%5) only output %6: alignment assembly will reject it; change the solve mode or use a locate tool that outputs these points (102 / 103 / 105 / 302)</translation>
         </message>
         <message>
             <source>生成位置工位 %1 个（装了品种 %2 的模板，画布上的顶层模板取品种 %3）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入），某个品种第一次被用到时才在节点里训练</source>
@@ -7987,6 +8313,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>等 %1 ms 仍没有回复</source>
             <translation>No reply after waiting %1 ms</translation>
+        </message>
+        <message>
+            <source>位置 %1 的定位节点「%2」这一拍只出了辅助点 %3，对位方式要 %4（品种模板的工具类型 / 输出模式出不了）</source>
+            <translation>The locate node "%2" at position %1 output only auxiliary points %3 this shot, but the solve mode needs %4 (the product template's tool type / output mode cannot provide them)</translation>
+        </message>
+        <message>
+            <source>（无）</source>
+            <translation>(none)</translation>
         </message>
         <message>
             <source>定位节点「%1」这一轮没有运行（被中止或上游失败）</source>

@@ -10,10 +10,12 @@
 #include "AlignEngineSimSupport.h"   // VirtualXydPlatform / AlignEngineRig / LockedBvIo / FakePositionPort
 #include "AlignImport.h"        // 20261006 ZJH 评审 m1：导入停对位的收尾
 #include "AssemblerPositionPort.h"
+#include "BvRoughModel.h"       // 20261007 ZJH P2-4a：BV 粗定位模板与精定位配置（生成 103 / 101 节点参数）
 #include "FakePlc.h"
 #include "HalconEngine.h"
 #include "MasterChannel.h"
 #include "PluginHost.h"
+#include "ResultTable.h"        // 20261007 ZJH P2-4a：直接跑一次节点取参考值
 #include "SimCamera.h"
 #include "Solution.h"
 #include "SolutionAssembler.h"
@@ -32,6 +34,8 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QThread>
+#include <HalconCpp.h>          // 20261007 ZJH P2-4a：生成场景图
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -134,10 +138,12 @@ QJsonObject slowNode(const QString& strName, int nDelayMs) {
 }
 
 // 20261006 ZJH 一个位置工位（软触发、等帧 1000 ms）
-StationDef posStation(const QString& strName, const QString& strCamera, const QJsonArray& nodes, const char* szMode = "Software") {
+// 20261007 ZJH P2-4a 加 edges（缺省空：原有用例的计算节点不需要连线）
+StationDef posStation(const QString& strName, const QString& strCamera, const QJsonArray& nodes, const char* szMode = "Software",
+                      const QJsonArray& edges = QJsonArray()) {
     QJsonObject flow;
     flow.insert(QStringLiteral("nodes"), nodes);
-    flow.insert(QStringLiteral("edges"), QJsonArray());
+    flow.insert(QStringLiteral("edges"), edges);
     QJsonObject trig;
     trig.insert(QStringLiteral("mode"), QString::fromLatin1(szMode));
     trig.insert(QStringLiteral("timeoutMs"), 1000);
@@ -1257,6 +1263,266 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     // 20261006 ZJH 不要辅助点的同一个请求照常
     req.nAuxMask = 0;
     CHECK_MESSAGE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 1000, &strErr), strErr.toStdString());
+    w.assembler.stopAll();
+}
+
+// ============================================================================
+// 20261007 ZJH P2-4a：卡尺精定位工具（103 角定位）当位置工位的定位节点——辅助点 aux0 / aux1 真由节点给出
+// ============================================================================
+
+namespace {
+
+// 20261007 ZJH 平滑纹理（格点伪随机值、6 像素一格、smoothstep 双线性插值），[−1, 1]
+double fineTexture(double u, double v, quint32 nSeed) {
+    const auto fnHash = [nSeed](int nX, int nY) {
+        quint32 h = static_cast<quint32>(nX) * 73856093u ^ static_cast<quint32>(nY) * 19349663u ^ nSeed * 83492791u;   // 20261007 ZJH 混合
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;                                                                    // 20261007 ZJH 打散
+        return static_cast<double>(h & 0xFFFFu) / 32767.5 - 1.0;                                                         // 20261007 ZJH 归一
+    };
+    const double gx = u / 6.0, gy = v / 6.0;                                                    // 20261007 ZJH 格坐标
+    const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy));     // 20261007 ZJH 左上格点
+    double tx = gx - ix, ty = gy - iy;                                                          // 20261007 ZJH 格内位置
+    tx = tx * tx * (3.0 - 2.0 * tx); ty = ty * ty * (3.0 - 2.0 * ty);                          // 20261007 ZJH smoothstep
+    return (fnHash(ix, iy) * (1.0 - tx) + fnHash(ix + 1, iy) * tx) * (1.0 - ty) + (fnHash(ix, iy + 1) * (1.0 - tx) + fnHash(ix + 1, iy + 1) * tx) * ty;
+}
+
+// 20261007 ZJH 一件产品：亮矩形 [x0, x0+w) × [y0, y0+h)（像素对齐），内部离边 16 px 起是平滑纹理
+struct FineProduct {
+    int nX0, nY0, nW, nH;   // 20261007 ZJH 外框
+    quint32 nSeed;          // 20261007 ZJH 纹理种子（目标、对象各用各的，模板互不认）
+};
+
+// 20261007 ZJH 640×480 的场景：背景 40、产品 200、纹理 150±80；写成 PNG（文件夹相机回放它）
+QString writeFineScene(const QString& strDir, const std::vector<FineProduct>& vec) {
+    constexpr int kW = 640, kH = 480;                                                           // 20261007 ZJH 图幅
+    std::vector<unsigned char> buf(static_cast<std::size_t>(kW) * kH, 40);                     // 20261007 ZJH 背景
+    for (const FineProduct& p : vec) {
+        for (int y = p.nY0; y < p.nY0 + p.nH; ++y) {
+            for (int x = p.nX0; x < p.nX0 + p.nW; ++x) {
+                const bool bTex = x >= p.nX0 + 16 && x < p.nX0 + p.nW - 16 && y >= p.nY0 + 16 && y < p.nY0 + p.nH - 16;   // 20261007 ZJH 纹理区
+                const double v = bTex ? 150.0 + 80.0 * fineTexture(x - p.nX0, y - p.nY0, p.nSeed) : 200.0;           // 20261007 ZJH 灰度
+                buf[static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)] = static_cast<unsigned char>(std::clamp(std::lround(v), 0L, 255L));
+            }
+        }
+    }
+    HalconCpp::HImage img;                                                                      // 20261007 ZJH 图
+    img.GenImage1("byte", kW, kH, buf.data());                                                  // 20261007 ZJH 拷贝缓冲
+    QDir().mkpath(strDir);                                                                      // 20261007 ZJH 回放目录
+    const QString strPath = strDir + QStringLiteral("/frame.png");                              // 20261007 ZJH 唯一一张图
+    img.WriteImage("png", 0, strPath.toUtf8().constData());                                     // 20261007 ZJH 写盘
+    return strPath;                                                                             // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH 一个 BV 粗定位节点：区域粗定位（训练框 = 产品外扩 4 px、参考点 = 左上角、只在 rcSearch 里搜）+ 工具类型 nToolType；
+// 103 时两条找线 = 上边（左→右）与左边（下→上），由外向内暗→亮——角点 = 左上角，aux0 = 上边中点、aux1 = 左边中点
+QJsonObject fineNode(const QString& strName, int nToolType, const QString& strRef, const FineProduct& p, const quartz::tools::bv::BvRect& rcSearch) {
+    namespace bv = quartz::tools::bv;
+    bv::BvRoughTemplate t;                                                                      // 20261007 ZJH 模板
+    t.mode = bv::BvRoughMode::Region;                                                           // 20261007 ZJH 区域
+    t.strRefImage = strRef;                                                                     // 20261007 ZJH 训练图 = 回放的那张
+    t.patternRect = bv::BvRect{p.nX0 - 4.0, p.nY0 - 4.0, p.nW + 8.0, p.nH + 8.0};             // 20261007 ZJH 训练框
+    t.bModelPointCustom = true;                                                                 // 20261007 ZJH 指定参考点
+    t.dModelX = p.nX0; t.dModelY = p.nY0;                                                       // 20261007 ZJH 左上角
+    t.dTrainAngleLow = -5.0; t.dTrainAngleHigh = 5.0;                                           // 20261007 ZJH 训练角
+    t.bSearchFull = false; t.searchRect = rcSearch;                                             // 20261007 ZJH 只在自己那半边搜
+    t.dAcceptScore = 0.6;                                                                       // 20261007 ZJH 相似度
+    t.nToolType = nToolType;                                                                    // 20261007 ZJH 工具类型
+    if (bv::isFineToolType(nToolType)) {
+        bv::BvFineConfig f = bv::defaultFine(nToolType);                                        // 20261007 ZJH 缺省起
+        // 20261007 ZJH 一条找线：起止、搜索 20、投影 5、对比度 20、不剔点、暗→亮
+        auto fnLine = [](double x1, double y1, double x2, double y2) {
+            bv::BvLineTool l;
+            l.dStartX = x1; l.dStartY = y1; l.dEndX = x2; l.dEndY = y2;
+            l.dSearchLen = 20.0; l.dProjectLen = 5.0; l.dContrast = 20.0; l.nOutPointNum = 0;
+            l.polarity = bv::BvEdgePolarity::DarkToLight;
+            return l;
+        };
+        f.vecLines[0] = fnLine(p.nX0 + 15.0, p.nY0, p.nX0 + p.nW - 15.0, p.nY0);              // 20261007 ZJH 上边
+        f.vecLines[1] = fnLine(p.nX0, p.nY0 + p.nH - 15.0, p.nX0, p.nY0 + 15.0);              // 20261007 ZJH 左边
+        bv::setFine(&t, f);                                                                     // 20261007 ZJH 写进模板
+    }
+    QJsonObject node;                                                                           // 20261007 ZJH 节点
+    node.insert(QStringLiteral("name"), strName);
+    node.insert(QStringLiteral("type"), QStringLiteral("BvRoughLocate"));
+    node.insert(QStringLiteral("params"), QJsonObject::fromVariantMap(bv::templateToParams(t)));
+    return node;                                                                                // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH 图像源节点（不转灰；BV 粗定位缺省 imageFrom = 图像源.image）
+QJsonObject imageSourceNode() {
+    QJsonObject params;
+    params.insert(QStringLiteral("toGray"), false);
+    QJsonObject node;
+    node.insert(QStringLiteral("name"), QStringLiteral("图像源"));
+    node.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+    node.insert(QStringLiteral("params"), params);
+    return node;
+}
+
+// 20261007 ZJH 直接跑一次节点（与位置工位里那次同参数、同图）：主点、角度、aux0、aux1、auxMask
+struct FineOut {
+    MarkPx m;          // 20261007 ZJH 主点与角度
+    Vec2 a0, a1;       // 20261007 ZJH 辅助点 0 / 1
+    int nAuxMask = 0;  // 20261007 ZJH 实际写了哪几个辅助点
+};
+FineOut runFineNode(const QJsonObject& node, const QString& strImage) {
+    std::unique_ptr<quartz::abi::ITool> pTool = asmRegistry().create(QStringLiteral("BvRoughLocate"));   // 20261007 ZJH 节点
+    REQUIRE(pTool);
+    quartz::abi::ParamSet ps;                                                                   // 20261007 ZJH 参数
+    const QJsonObject params = node.value(QStringLiteral("params")).toObject();
+    for (auto it = params.begin(); it != params.end(); ++it) ps.set(it.key(), it.value().toVariant());
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    HalconCpp::HImage img;                                                                      // 20261007 ZJH 同一张图
+    img.ReadImage(strImage.toUtf8().constData());
+    quartz::abi::ResultTable table;                                                             // 20261007 ZJH 结果表
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    std::atomic_bool bStop{false};                                                              // 20261007 ZJH 急停旗
+    quartz::abi::RunContext rc;                                                                 // 20261007 ZJH 运行上下文
+    auto pFrame = std::make_shared<quartz::abi::Frame>();                                       // 20261007 ZJH 帧
+    pFrame->hoImage = img;
+    rc.frame = pFrame;
+    rc.pTable = &table; rc.pStop = &bStop;
+    quartz::abi::ToolContext ctx(rc);                                                           // 20261007 ZJH 节点上下文
+    ctx.strNode = node.value(QStringLiteral("name")).toString();
+    REQUIRE_MESSAGE(pTool->run(ctx) == quartz::abi::ToolStatus::Ok, ctx.strError.toStdString());
+    const auto fnD = [&](const char* sz) {                                                      // 20261007 ZJH 取一个标量
+        const QVariantList l = table.scalar(ctx.strNode + QLatin1Char('.') + QLatin1String(sz));
+        REQUIRE(!l.isEmpty());
+        return l.first().toDouble();
+    };
+    REQUIRE(fnD("found") != 0.0);
+    FineOut o;                                                                                  // 20261007 ZJH 结果
+    o.m = MarkPx{fnD("x"), fnD("y"), fnD("angle")};
+    o.a0 = Vec2{fnD("aux0x"), fnD("aux0y")};
+    o.a1 = Vec2{fnD("aux1x"), fnD("aux1y")};
+    o.nAuxMask = static_cast<int>(fnD("auxMask"));
+    return o;                                                                                   // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH 两个位置工位（相机 CamA / CamB 各回放一张图）：流程 = 图像源 → 目标 / 对象（BV 粗定位，工具类型 nToolType）
+void makeFineSolution(E2E& w, int nToolType, const std::array<QString, 2>& arrImage, const std::array<FineProduct, 2>& arrTgt,
+                      const std::array<FineProduct, 2>& arrObj) {
+    w.solution = Solution::makeEmpty(QStringLiteral("P2-4a"));
+    for (int k = 0; k < 2; ++k) {
+        const std::size_t uk = static_cast<std::size_t>(k);                                     // 20261007 ZJH 下标
+        QJsonArray nodes;                                                                       // 20261007 ZJH 流程节点
+        nodes << imageSourceNode();
+        nodes << fineNode(QStringLiteral("目标"), nToolType, arrImage[uk], arrTgt[uk], quartz::tools::bv::BvRect{0.0, 0.0, 300.0, 480.0});
+        nodes << fineNode(QStringLiteral("对象"), nToolType, arrImage[uk], arrObj[uk], quartz::tools::bv::BvRect{300.0, 0.0, 340.0, 480.0});
+        QJsonArray edges;                                                                       // 20261007 ZJH 图像源 → 两个定位节点
+        for (const char* sz : {"目标", "对象"}) edges << QJsonObject{{QStringLiteral("from"), QStringLiteral("图像源")}, {QStringLiteral("to"), QString::fromUtf8(sz)}};
+        const QString strCam = k == 0 ? QStringLiteral("CamA") : QStringLiteral("CamB");       // 20261007 ZJH 相机
+        w.solution.stations.push_back(posStation(k == 0 ? QStringLiteral("位置1") : QStringLiteral("位置2"), strCam, nodes, "Software", edges));
+        w.solution.cameras.insert(strCam, QJsonObject{{QStringLiteral("folder"), QFileInfo(arrImage[uk]).absolutePath()}});   // 20261007 ZJH 文件夹回放
+    }
+    w.solution.comm = commOf(w.plc.port());
+    w.solution.align = alignConfigOf(false).toJson();
+}
+
+}  // namespace
+
+TEST_CASE("P2-4a R-002 D-058 端到端 2v2 方式 7：位置工位的定位节点是 BV 粗定位 103 角定位——aux0 / aux1 由节点真给出，FACO 与引擎直连逐值相同；"
+          "同一方案换成 101 装配期点名拒绝；品种模板里没有这个品种不拦、有且是 101 拒；运行期节点实际没出要的辅助点（auxMask）端口拒") {
+    E2E w;
+    // ---- 20261007 ZJH 场景：两个位置各一张图，目标在左半、对象在右半（对象在两个位置上下错开 → 有转角）----
+    const std::array<FineProduct, 2> arrTgt{FineProduct{60, 120, 150, 130, 101u}, FineProduct{60, 120, 150, 130, 101u}};
+    const std::array<FineProduct, 2> arrObj{FineProduct{360, 132, 150, 130, 202u}, FineProduct{360, 112, 150, 130, 202u}};
+    std::array<QString, 2> arrImage;                                                           // 20261007 ZJH 两张图
+    for (std::size_t k = 0; k < 2; ++k) arrImage[k] = writeFineScene(w.dir.path() + QStringLiteral("/cam%1").arg(k), {arrTgt[k], arrObj[k]});
+    // ---- 20261007 ZJH 参考值：直接跑节点得到主点 / aux0 / aux1，喂引擎直连假端口 ----
+    std::array<MarkPx, 2> arrT{}, arrO{};                                                      // 20261007 ZJH 主点
+    AuxSet aux;                                                                                // 20261007 ZJH 辅助点
+    for (std::size_t k = 0; k < 2; ++k) {
+        const FineOut t = runFineNode(fineNode(QStringLiteral("目标"), 103, arrImage[k], arrTgt[k], quartz::tools::bv::BvRect{0.0, 0.0, 300.0, 480.0}), arrImage[k]);
+        const FineOut o = runFineNode(fineNode(QStringLiteral("对象"), 103, arrImage[k], arrObj[k], quartz::tools::bv::BvRect{300.0, 0.0, 340.0, 480.0}), arrImage[k]);
+        CHECK(t.nAuxMask == 0x3);                                                               // 20261007 ZJH 103 出 aux0 | aux1
+        // 20261007 ZJH 角点 = 产品左上角（亮像素从 x0 起：像素中心口径边在 x0 − 0.5）
+        CHECK(std::abs(t.m.dX - (arrTgt[k].nX0 - 0.5)) < 0.05);
+        CHECK(std::abs(t.m.dY - (arrTgt[k].nY0 - 0.5)) < 0.05);
+        CHECK(std::abs(t.a1.dY - (arrTgt[k].nY0 + arrTgt[k].nH * 0.5)) < 0.5);                  // 20261007 ZJH aux1 = 左边中点（首末参与点的中点）
+        arrT[k] = t.m; arrO[k] = o.m;
+        aux.arrTar0[k] = t.a0; aux.arrTar1[k] = t.a1; aux.arrObj0[k] = o.a0; aux.arrObj1[k] = o.a1;
+    }
+    const std::vector<std::int32_t> vecRef7 = referenceRunAux(w.sim, arrT, arrO, aux, Align2v2Mode::AuxPosCenter);    // 20261007 ZJH 方式 7
+    const std::vector<std::int32_t> vecRef0 = referenceRunAux(w.sim, arrT, arrO, aux, Align2v2Mode::MainPosCenter);   // 20261007 ZJH 方式 0
+    REQUIRE(vecRef7.size() == 3);
+    CHECK(vecRef7 != vecRef0);                                                                 // 20261007 ZJH 辅助点真的参与了重构
+    // ---- 20261007 ZJH ① 方式 7 的品种 + 103 节点：装配过、FACO 与参考逐值相同 ----
+    makeFineSolution(w, 103, arrImage, arrTgt, arrObj);
+    w.seedStore();
+    setProductMode(w.dir.path(), Align2v2Mode::AuxPosCenter);
+    w.alignAsm.setPortOptions(AlignPortOptions());                                             // 20261007 ZJH 键名用缺省（= BV 粗定位节点的输出名）
+    w.assembleAndStart();
+    REQUIRE(plcCommand(w.plc, 20, {5}).nR == 0);                                               // 20261007 ZJH FTGT
+    REQUIRE(plcCommand(w.plc, 25, {5}).nR == 0);                                               // 20261007 ZJH FOBJ
+    const PlcSeen faco = plcCommand(w.plc, 30, {1});                                           // 20261007 ZJH FACO
+    REQUIRE(faco.bReplied);
+    INFO("FACO err: ", w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastError.toStdString());
+    CHECK(faco.nR == 0);
+    CHECK(faco.vecMove == vecRef7);                                                            // 20261007 ZJH 节点给的 aux 经端口原样进重构
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+    // ---- 20261007 ZJH ② 同一方案换成 101（只出 aux0）：装配期点名拒绝（D-058 保留）----
+    QString strErr;
+    makeFineSolution(w, 101, arrImage, arrTgt, arrObj);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));
+    CHECK(strErr.contains(QStringLiteral("101")));
+    CHECK(strErr.contains(QStringLiteral("对象")));
+    CHECK_FALSE(w.alignAsm.isActive());
+    // ---- 20261007 ZJH ③ 品种模板：顶层 101，但「品种模板」里只有品种 2（下标 1）的 103——品种 1（方式 7）在这个位置没有模板：不拦（拍照时节点报未训练）----
+    const auto fnProducts = [&](const QString& strKey, int nType) {
+        for (StationDef& st : w.solution.stations) {
+            for (quartz::vision::FlowNode& n : st.flow.nodes) {
+                if (n.strType != QStringLiteral("BvRoughLocate")) continue;
+                QJsonObject oTpl = QJsonObject::fromVariantMap(n.params.toMap());               // 20261007 ZJH 顶层模板参数
+                oTpl.insert(QStringLiteral("toolType"), QString::number(nType));                // 20261007 ZJH 这个品种的工具类型
+                // 20261007 ZJH 101 没有精定位段；其余换成该类型的缺省找线（这里只看能力，不跑）
+                oTpl.insert(QStringLiteral("fine"), nType == 101 ? QString() : quartz::tools::bv::fineToText(quartz::tools::bv::defaultFine(nType), nType));
+                QJsonObject oProducts{{strKey, oTpl}};                                          // 20261007 ZJH 只有这一个品种
+                n.params.set(QStringLiteral("products"), QString::fromUtf8(QJsonDocument(oProducts).toJson(QJsonDocument::Compact)));
+            }
+        }
+    };
+    fnProducts(QStringLiteral("1"), 103);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());   // 20261007 ZJH 不知道 = 不拦
+    w.alignAsm.discard();                                                                      // 20261007 ZJH 作废这次装配（放开运行数据目录）
+    // 20261007 ZJH 品种 1（下标 0）有模板且是 101：拒，并点名品种
+    makeFineSolution(w, 103, arrImage, arrTgt, arrObj);                                        // 20261007 ZJH 顶层 103（能出）
+    fnProducts(QStringLiteral("0"), 101);                                                      // 20261007 ZJH 品种 1 用 101（不能出）
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));
+    CHECK(strErr.contains(QStringLiteral("品种 1")));
+    // ---- 20261007 ZJH ④ 运行期：品种不用重构（装配过得去），这一拍却要 aux0 | aux1，而 101 节点实际只出 aux0（auxMask = 1）——端口拒（3003）----
+    makeFineSolution(w, 101, arrImage, arrTgt, arrObj);
+    setProductMode(w.dir.path(), Align2v2Mode::MainPosCenter);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    PosRequest req;                                                                            // 20261007 ZJH 要辅助点的请求
+    req.nPosition = 0;
+    req.strStation = QStringLiteral("位置1");
+    req.strMarkNode = QStringLiteral("对象");
+    req.nAuxMask = kAlignAuxMask0 | kAlignAuxMask1;
+    QVector<PosResult> vecRes;
+    CHECK_FALSE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 2000, &strErr));
+    REQUIRE(vecRes.size() == 1);
+    CHECK(vecRes[0].eSnap == PosSnapStatus::Rejected);
+    CHECK_FALSE(vecRes[0].bOk);
+    CHECK(vecRes[0].strErr.contains(QStringLiteral("aux0..aux1")));
+    CHECK(vecRes[0].strErr.contains(QStringLiteral("对象")));
+    // 20261007 ZJH 只要 aux0 的同一个请求照常
+    req.nAuxMask = kAlignAuxMask0;
+    CHECK_MESSAGE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 2000, &strErr), strErr.toStdString());
+    REQUIRE(vecRes.size() == 1);
+    CHECK(vecRes[0].bOk);
     w.assembler.stopAll();
 }
 

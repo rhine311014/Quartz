@@ -1,5 +1,6 @@
 // 20261005 ZJH 由 scripts/new_tool.ps1 从 00模板 生成（粗定位 / BvRoughLocate），对位 P1-5a 改写为 BV 粗定位节点
 #pragma once
+#include "BvFineStage.h"          // 20261007 ZJH P2-4a 精定位段（粗定位候选之后的卡尺找线 / 找圆）
 #include "BvRoughLocateParams.h"
 #include "ITool.h"
 #include "Overlay.h"
@@ -9,6 +10,7 @@
 #include <QString>
 #include <QVector>
 #include <array>
+#include <memory>      // 20261007 ZJH P2-4a 105 检查模板的训练状态挂在主模板上（shared_ptr）
 
 namespace quartz::tools {
 
@@ -26,6 +28,8 @@ struct BvSlotState {
     double                 dTrainSharp = 1.0;     // 20261005 ZJH 训练清晰度（算不出记 1，同 BV）
     QString                strGrayType;           // 20261005 ZJH 训练灰度图的像素类型（查找图必须同型）
     qint64                 nTrainSeq = 0;         // 20261005 ZJH 训练序号（诊断输出 trainSeq：同一份模型不变）
+    // 20261007 ZJH P2-4a 105 检查工具的模型（同一张训练图另训；检查关着或方式「无」时为空，训不成时 bTrained 为假并带原因）
+    std::shared_ptr<const BvSlotState> pCheck;
 };
 
 // 20261006 ZJH P1-7 一个品种的已训练状态（懒训练：这个品种的某个模板第一次被要用时才训练，按训练输入摘要判断要不要重训）
@@ -41,6 +45,9 @@ struct BvProductCache {
 // 20261006 ZJH P1-5b：候补循环在节点里做（BV 04 §4.3 线程层）——参数 candStart / candEnd / candMask 给出区间与启用表时，
 // 在同一帧上按模板号逐个试、首个成功即停，candidate 输出成功的模板号（全失败时 = 区间起点，04 §4.4）；candStart = −2 待命不搜；
 // 软件 Gamma（参数 gamma）在彩色转灰之前对整幅图查表
+// 20261007 ZJH P2-4a 粗定位 + 卡尺精定位（BV 102 / 103 / 104 / 105 / 302，06 §3.1–3.5）：模板的 toolType 不是 101 时，粗定位每个候选之后
+// 跑一段精定位（BvFineStage），主点 / 角度 / 分数换成精定位的结果，辅助点 aux0..aux3 照 06 §8 写出（aux1x … aux3angle、auxMask = 实际写了哪几个）。
+// 任一候选精定位失败 → 整次失败（S-TL-12）；103 开灰度检测时只取第 1 个候选；105 的检查模板在同一张训练图上另训一个模型
 // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：参数 products 给了各品种的模板集时，product ≥ 0 用该品种的那一套
 // （没有就报未训练 −12 / −2 / −22），product = −1 或 products 为空用顶层那一套。品种的模板**懒训练**：某个模板第一次在某一帧里要用时
 // 才训练（计入这一帧的单帧上限），之后留在缓存里，按训练输入摘要判断要不要重训（参数改了只让变了的模板失效；与已训好的模型摘要相同就
@@ -70,12 +77,16 @@ private:
         double dY = 0.0;          // 20261005 ZJH 主点 y（行）
         double dAngle = 0.0;      // 20261005 ZJH 角度（度，BV 正向）
         double dScore = 0.0;      // 20261005 ZJH 分数
-        double dAuxX = 0.0;       // 20261005 ZJH 第二点 x（开关关着时为 0，同 BV）
-        double dAuxY = 0.0;       // 20261005 ZJH 第二点 y
+        // 20261007 ZJH P2-4a 辅助点 0..3（101 只有 aux0 = 第二点，开关关着时为 0，同 BV）与辅助角；auxMask = 实际写了哪几个
+        std::array<QPointF, 4> arrAux{};
+        std::array<double, 4>  arrAuxAngle{};   // 20261007 ZJH P2-4a 辅助角 0..3（度）
+        int    nAuxMask = 0;   // 20261007 ZJH P2-4a 实际写了哪几个辅助点（位 k = aux k）
+        double dRoughAngle = 0.0; // 20261007 ZJH P2-4a 粗定位角（精定位会改写 dAngle；base 仍按粗定位的刚体建）
         double dCogX = 0.0;       // 20261005 ZJH HALCON 返回的训练域重心位置 x（建 base 用）
         double dCogY = 0.0;       // 20261005 ZJH 同上 y
         double dScale = 1.0;      // 20261005 ZJH 几何方式的缩放（区域 / 固定点恒 1）
         QVector<QPointF> vecBox;  // 20261005 ZJH 匹配框四角（当前图坐标，叠加与清晰度复核用）
+        QVector<abi::OverlayItem> ovFine;   // 20261007 ZJH P2-4a 精定位段的叠加（拟合线 / 圆、拟合点、灰度框、检查窗口）
     };
     // 20261006 ZJH P1-5b 一个模板在这一帧上找一遍的结局（候补循环逐个尝试，首个成功即停）
     struct Attempt {
@@ -86,12 +97,18 @@ private:
         abi::ToolStatus           status = abi::ToolStatus::Ok;         // 20261006 ZJH 失败时节点该报的状态（业务失败 Ok、未训练 ConfigError…）
         QVector<Hit>              vecHits;                              // 20261006 ZJH 成功时的结果（已排序、复核、第二点随动）
         QVector<abi::OverlayItem> ovSearch;                             // 20261006 ZJH 搜索框叠加（找不到也画）
+        int                       nToolType = bv::kBvToolType101;       // 20261007 ZJH P2-4a 这个模板的工具类型（错误文本按它选表）
+        QVector<abi::OverlayItem> ovFail;                               // 20261007 ZJH P2-4a 精定位失败时的叠加（拟合点、失败的灰度框 / 检查窗口）
     };
     // 20261006 ZJH P1-5b 用模板 j 在 hoInput（已做过软件 Gamma）上找一遍：原 run 的 ③–⑨ 步原样搬进来。
     // nBudgetMs = 这一帧剩下的查找时间（候补循环共用一个单帧上限，急停 3 s 内停下的保证不因候补数变差）。
     // 20261006 ZJH P1-7 配置与训练状态由调用方给（顶层或某个品种的那一套）
     Attempt searchSlot(int j, const bv::BvRoughTemplate& cfg, const BvSlotState& slot, const HalconCpp::HImage& hoInput, abi::ToolContext& ctx,
                        int nBudgetMs) const;
+    // 20261007 ZJH P2-4a 105 检查工具（ExeRoughToolCheck）：按推算窗口用检查模型找一遍，只看找没找到。失败交回 BV 错误号
+    // （几何 −41 / −42、区域 −51 / −52、方式「无」0）与状态（急停 Aborted，其余 Ok）；叠加窗口与匹配框
+    bool runCheck105(const bv::BvRoughTemplate& cfg, const BvSlotState& slot, const BvRoughPose& pose, const HalconCpp::HImage& hoInput,
+                     abi::ToolContext& ctx, int nBudgetMs, QVector<abi::OverlayItem>* pOv, int* pnErr, QString* pWhy, abi::ToolStatus* pStatus) const;
     // 20261006 ZJH P1-7 品种 nProduct 的模板 j 的训练状态：缓存里摘要相同就直接用；否则（第一次 / 参数改了）就地训练并记进缓存——
     // 与已训好的某个模型（顶层或别的品种）摘要相同时共用它、不另训；训练失败也记下（同一份输入不反复重试，点「训练」才重来）。
     // 新品种进缓存前先按 productCacheMax 淘汰最久没用的。返回拷贝（HALCON 句柄引用计数，拷贝便宜；缓存表之后可能重排）

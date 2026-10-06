@@ -34,6 +34,8 @@ using BvProductSets = QMap<int, BvTemplateSet>;
 //   · productCacheMax：已训练品种的缓存上限（节点里最近最少用的先淘汰）。
 // 品种模板的解析结果（每个品种五个模板逐项校验过）随参数对象共享：fromSet 给了 pReuse 且文本与它的相同就直接沿用——
 // 对位引擎每拍经临时参数改 product / candStart，applyParams 一拍两次，不能每次把几十个模板重新解析、校验一遍
+// 20261007 ZJH P2-4a 模板级再加 toolType（101 / 102 / 103 / 104 / 105 / 302）与 fine（精定位段的 JSON 文本，键表见 BvFineModel.h），
+// 两个都随模板走（顶层、候补、品种模板里的每一份都有）；节点级加三个照抄 BV 怪行为的修正开关 fix302Aux2 / fixCheckWindow / fix105AuxAngle
 class BvRoughLocateParams {
 public:
     BvRoughLocateParams();                                       // 20261005 ZJH 构造即是一份全缺省、校验过的参数
@@ -64,6 +66,10 @@ public:
     // 20261006 ZJH 品种 nProduct 的模板集（没有返回空指针）
     const BvTemplateSet* productSet(int nProduct) const;
     const QString& productsText() const { return m_strProductsText; }   // 20261006 ZJH 品种模板原文（已去首尾空白）
+    // ---- 20261007 ZJH P2-4a 照抄 BV 怪行为的修正开关（缺省假 = 与 BV 一致）----
+    bool fix302Aux2() const { return m_bFix302Aux2; }             // 20261007 ZJH X-72：302 区域 / 无粗定位版也写 aux2
+    bool fixCheckWindow() const { return m_bFixCheckWindow; }     // 20261007 ZJH X-70：105 检查窗口按意图推算
+    bool fix105AuxAngle() const { return m_bFix105AuxAngle; }     // 20261007 ZJH X-73：105 几何版模式 0 也写辅助角
 
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261005 ZJH 输入图键（缺省接图像源）
@@ -80,6 +86,9 @@ private:
     int     m_nProductCacheMax = bv::kBvProductCacheDefault;      // 20261006 ZJH P1-7 已训练品种的缓存上限
     QString m_strProductsText;                                    // 20261006 ZJH P1-7 品种模板原文（判「没变」用）
     std::shared_ptr<const BvProductSets> m_pProducts;             // 20261006 ZJH P1-7 品种模板的解析结果（参数对象之间共享，只读）
+    bool    m_bFix302Aux2 = false;                                // 20261007 ZJH P2-4a X-72 修正开关
+    bool    m_bFixCheckWindow = false;                            // 20261007 ZJH P2-4a X-70 修正开关
+    bool    m_bFix105AuxAngle = false;                            // 20261007 ZJH P2-4a X-73 修正开关
     abi::ParamSet m_setChecked;                                   // 20261005 ZJH 校验过的整份参数（toJson 照它写）
 };
 

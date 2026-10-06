@@ -64,6 +64,7 @@ using quartz::test::AlignEngineRig;
 using quartz::test::FakePlc;
 using quartz::test::PlcReply;
 using quartz::ui::AlignImportOutcome;
+namespace bv = quartz::tools::bv;   // 20261007 ZJH P2-4a：BV 粗定位模板与精定位配置
 using quartz::vision::FlowNode;
 using quartz::vision::Solution;
 using quartz::vision::StationDef;
@@ -791,6 +792,125 @@ TEST_CASE("P1-7 旧数据迁移：品种 extra 的 bvTemplatesNotLoaded 与品�
 // 20261006 ZJH 端到端：位置端口 ↔ 导入生成的位置工位 ↔ BV 粗定位节点
 // ============================================================================
 
+namespace {
+
+// 20261007 ZJH P2-4a 卡尺精定位工具的手写 Model.xml（tests_data/bv_import/tools/<类型>/Model.xml）
+QByteArray toolModelXml(int nToolType) {
+    QDir dir(QCoreApplication::applicationDirPath());                                   // 20261007 ZJH 从可执行文件目录往上找
+    for (int i = 0; i < 8; ++i) {
+        const QString strTry = dir.absoluteFilePath(QStringLiteral("tests_data/bv_import/tools/%1/Model.xml").arg(nToolType));   // 20261007 ZJH 候选
+        if (QFileInfo::exists(strTry)) return fileBytes(strTry);                        // 20261007 ZJH 找到
+        if (!dir.cdUp()) break;                                                         // 20261007 ZJH 到顶
+    }
+    FAIL("找不到 tests_data/bv_import/tools");
+    return QByteArray();
+}
+
+// 20261007 ZJH 矩形产品场景（tools 夹具的几何）：640×480、背景 40、产品 (200,150)-(440,330) 亮 200、内部离边 22 px 起是纹理（检查模板训练框在纹理里）
+HalconCpp::HImage toolScene() {
+    constexpr int kW = 640, kH = 480;                                                   // 20261007 ZJH 图幅
+    std::vector<unsigned char> vec(static_cast<size_t>(kW) * kH, 40);                  // 20261007 ZJH 背景
+    Lcg g{77u};                                                                         // 20261007 ZJH 纹理种子
+    for (int r = 150; r < 330; ++r) {
+        for (int c = 200; c < 440; ++c) {
+            const bool bTex = r >= 172 && r < 308 && c >= 222 && c < 418;               // 20261007 ZJH 纹理区
+            vec[static_cast<size_t>(r) * kW + static_cast<size_t>(c)] = static_cast<unsigned char>(bTex ? std::clamp(150 + g.noise(80), 0, 255) : 200);
+        }
+    }
+    HalconCpp::HImage img;                                                              // 20261007 ZJH 图
+    img.GenImage1("byte", kW, kH, vec.data());                                          // 20261007 ZJH 拷贝缓冲
+    return img;                                                                         // 20261007 ZJH 交回（不平滑：边缘像素对齐，导入只训练不搜）
+}
+
+// 20261007 ZJH 把夹具里一个模板目录换成 tools 夹具的某种工具（Model.xml 原样、Model.bmp 合成）
+void writeToolTemplate(const Fixture& fx, const QString& strRel, int nToolType) {
+    QDir().mkpath(fx.p(strRel));
+    toolScene().WriteImage("bmp", 0, (fx.p(strRel) + QStringLiteral("/Model.bmp")).toUtf8().constData());
+    writeBytes(fx.p(strRel + QStringLiteral("/Model.xml")), toolModelXml(nToolType));
+}
+
+}  // namespace
+
+TEST_CASE("P2-4a S-TL-03 导入 103 / 102 / 105：工具类型与精定位段进节点参数（顶层、候补、品种模板），训练图同 101 拷成资产并重训；"
+          "方式 7 的品种用 103 / 105 时不再告警、装配放行；位置换回 101 时告警并点名；301 仍不导入") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    // ---- 20261007 ZJH 目标位置 1：模板 0 = 103、候补 1 = 102；对象位置 2：模板 0 = 105（模式 1：四角 aux0..aux3）----
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0"), 103);
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M1"), 102);
+    writeToolTemplate(fx, QStringLiteral("WS0/Jobs/001/ObjectModels/Pos1_M0"), 105);
+    Solution sol = Solution::makeEmpty(QStringLiteral("P2-4a"));
+    QJsonObject camA;                                                                   // 20261007 ZJH 模拟相机（只为装配期有相机）
+    camA.insert(QStringLiteral("folder"), fx.strScene);
+    sol.cameras.insert(QStringLiteral("SimA"), camA);
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+    for (const QString& s : out.lstWarnings) INFO(s8(s));
+    CHECK_FALSE(warnHas(out, QStringLiteral("aux0..aux1")));                            // 20261007 ZJH 方式 7 要的 aux0 / aux1 这两种工具都出：不告警
+    CHECK_FALSE(warnHas(out, QStringLiteral("工具类型 103")));                          // 20261007 ZJH 不再按「只复刻 101」拒
+    CHECK(warnHas(out, QStringLiteral("工具类型 301")));                                // 20261007 ZJH 301 仍不导入（P3 以后）
+    // ---- 20261007 ZJH 节点参数：顶层 / 候补 / 品种模板都带工具类型与精定位段（与直接读 Model.xml 的结果逐字相同）----
+    const auto fnFine = [](int nType) {                                                 // 20261007 ZJH 夹具读出来的精定位文本
+        bv::BvRoughTemplate t;
+        QString strErr;
+        REQUIRE_MESSAGE(bv::parseModelXml(toolModelXml(nType), &t, nullptr, nullptr, &strErr), s8(strErr));
+        return t.strFine;
+    };
+    const FlowNode* pTgt = nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportTargetNode));
+    const FlowNode* pObj = nodeOf(sol, kStation1, QString::fromUtf8(quartz::app::kAlignImportObjectNode));
+    REQUIRE(pTgt != nullptr);
+    REQUIRE(pObj != nullptr);
+    CHECK(pTgt->params.value(QStringLiteral("toolType")).toString() == QStringLiteral("103"));
+    CHECK(pTgt->params.value(QStringLiteral("fine")).toString() == fnFine(103));
+    const QJsonArray arrCand = QJsonDocument::fromJson(pTgt->params.value(QStringLiteral("candidates")).toString().toUtf8()).array();
+    REQUIRE(!arrCand.isEmpty());
+    CHECK(arrCand.at(0).toObject().value(QStringLiteral("toolType")).toString() == QStringLiteral("102"));
+    CHECK(arrCand.at(0).toObject().value(QStringLiteral("fine")).toString() == fnFine(102));
+    const QJsonObject oProd0 = productsOf(*pTgt).value(QStringLiteral("0")).toObject();    // 20261007 ZJH 品种 1 的模板集
+    CHECK(oProd0.value(QStringLiteral("toolType")).toString() == QStringLiteral("103"));
+    CHECK(oProd0.value(QStringLiteral("fine")).toString() == fnFine(103));
+    CHECK(pObj->params.value(QStringLiteral("toolType")).toString() == QStringLiteral("105"));
+    CHECK(pObj->params.value(QStringLiteral("fine")).toString() == fnFine(105));
+    CHECK(pTgt->params.value(QStringLiteral("refImage")).toString().endsWith(QStringLiteral(".ref.bmp")));   // 20261007 ZJH 训练图同 101 拷成资产
+    // 20261007 ZJH 能力（装配期口径）：目标 = 103 ∩ 102 = aux0 | aux1；对象 = 105 模式 1 = aux0..aux3
+    int nMask = -1;
+    QString strDesc;
+    REQUIRE(bv::auxCapabilityOfNodeParams(pTgt->params.toMap(), 0, &nMask, &strDesc));
+    CHECK(nMask == 0x3);
+    REQUIRE(bv::auxCapabilityOfNodeParams(pObj->params.toMap(), 0, &nMask, &strDesc));
+    CHECK(nMask == 0xF);
+    // ---- 20261007 ZJH 装配：夹具品种 1 是 2v2 方式 7——103 / 105 出得了 aux0 / aux1，放行（101 时这里点名拒绝，见下一条用例）----
+    FakePlc plc{FakePlc::Dialect::PcLink, 1024};                                        // 20261007 ZJH 只为通道连得上
+    QString strErr;
+    REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));
+    QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();
+    REQUIRE(arr.size() == 1);
+    QJsonObject ch = arr.at(0).toObject();
+    QJsonObject tr = ch.value(QStringLiteral("transport")).toObject();
+    tr.insert(QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+    tr.insert(QStringLiteral("port"), static_cast<int>(plc.port()));
+    ch.insert(QStringLiteral("transport"), tr);
+    arr[0] = ch;
+    sol.comm.insert(QStringLiteral("channels"), arr);
+    quartz::vision::SimCameraConfig camTemplate;
+    camTemplate.nPoolBlocks = 16;
+    SolutionAssembler assembler{registry()};
+    AlignAssembler alignAsm;                                                            // 20261007 ZJH 声明在装配器之后：先析构
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
+    CHECK_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
+    alignAsm.discard();
+    // ---- 20261007 ZJH 目标位置 1 换回 101（候补 1 仍 102）：交集只剩 aux0——导入告警并点名位置、节点、工具类型 ----
+    fx.writeTemplate(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0"), kA, kAx, kAy);
+    AlignImportOutcome out2;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out2), s8(out2.strError));
+    CHECK(warnHas(out2, QStringLiteral("aux0..aux1")));
+    CHECK(warnHas(out2, QStringLiteral("101")));
+    CHECK(warnHas(out2, QString::fromUtf8(quartz::app::kAlignImportTargetNode)));
+}
+
 TEST_CASE("P1-5b S-TL-13 S-SNP-04 S-RT-09 端到端：真装配器 + 模拟相机 + 导入生成的位置工位；候补 0 失败、候补 1 成功（同一帧）；Mark ≤0.1 px；同工位没请求的节点待命") {
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));
     CHECK(quartz::app::kAlignPortCandIdle == quartz::tools::bv::kBvCandIdle);   // 20261006 ZJH 端口与节点两处写死的待命值对得上
@@ -827,7 +947,7 @@ TEST_CASE("P1-5b S-TL-13 S-SNP-04 S-RT-09 端到端：真装配器 + 模拟相�
     AlignAssembler alignAsm;   // 20261006 ZJH 声明在装配器之后：先析构（摘钩子）
     // ---- 20261006 ZJH ⓪ 夹具品种 1 用 2v2 方式 7：导入只警告；装配期点名拒绝（BV 粗定位只出 aux0，D-058 文案）----
     const AlignImportOutcome out78 = fnImport();
-    CHECK(warnHas(out78, QStringLiteral("要辅助点 aux1 以上")));   // 20261006 ZJH P2-2a 文案推广（不再只说 2v2 方式 7/8；评审 m3 起按位置掩码 alignAuxMaskAll 判）
+    CHECK(warnHas(out78, QStringLiteral("要辅助点 aux0..aux1")));   // 20261006 ZJH P2-2a 文案推广；20261007 ZJH P2-4a 改按位置、按品种模板的能力告警（101 只出 aux0）
     REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
     CHECK_FALSE(alignAsm.build(sol, assembler, &strErr));
     INFO("装配拒绝：", s8(strErr));

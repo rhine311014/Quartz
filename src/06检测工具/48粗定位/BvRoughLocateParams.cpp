@@ -48,6 +48,14 @@ QVector<abi::ParamSpec> buildTemplateSpecs() {
     const QVariantList lstGeometry{QStringLiteral("geometry")};            // 20261005 ZJH 只在几何方式显示
     const QVariantList lstFixed{QStringLiteral("fixed")};                  // 20261005 ZJH 只在固定点方式显示
     const QVariantList lstTrue{QStringLiteral("true")};                    // 20261005 ZJH 开关打开时显示
+    // ---- 20261007 ZJH P2-4a 工具类型（BV Model.xml 的 ToolType）：101 只有粗定位；其余在粗定位每个候选之后多跑一段卡尺精定位 ----
+    v.push_back(enumeration("toolType", "工具类型", T::Field, "模型", "101",
+                            {QStringLiteral("101"), QStringLiteral("102"), QStringLiteral("103"), QStringLiteral("104"), QStringLiteral("105"), QStringLiteral("302")},
+                            {QStringLiteral("101 基础粗定位"), QStringLiteral("102 线定位"), QStringLiteral("103 角定位"), QStringLiteral("104 圆定位"),
+                             QStringLiteral("105 矩形定位"), QStringLiteral("302 角圆组合定位")},
+                            "BV 的定位工具类型。101 = 只有粗定位（主点 = 参考点）；102 找 1 条线（主点 = 线上首末参与点的中点）；103 找 2 条线求交（角点）；"
+                            "104 找圆（圆心或直径端点）；105 找 4 条线（11 种角点 / 中点输出，可加检查模板）；302 两线交点 + 找圆。"
+                            "精定位的找线 / 找圆参数在「精定位参数」里（一般由 BV 配置导入生成）"));
     // ---- 20261005 ZJH 模型 ----
     v.push_back(enumeration("mode", "粗定位方式", T::Field, "模型", "region",
                             {QStringLiteral("region"), QStringLiteral("geometry"), QStringLiteral("fixed")},
@@ -170,6 +178,12 @@ QVector<abi::ParamSpec> buildTemplateSpecs() {
     v.push_back(when(enumeration("sortOrderY", "Y 方向", T::Expert, "排序", "desc", lstOrdVal, lstOrdText), "sortEnable", lstTrue));
     v.push_back(when(dbl("sortGap", "同行间隔", T::Expert, "排序", 64.0, 0.0, 100000.0, "像素：坐标差小于它算同一行 / 同一列"),
                      "sortEnable", lstTrue));
+    // ---- 20261007 ZJH P2-4a 精定位参数（工具类型 102 / 103 / 104 / 105 / 302 才用）----
+    abi::ParamSpec fn = spec("fine", "精定位参数", T::Expert, "精定位", P::Text, QString());   // 20261007 ZJH JSON 文本
+    fn.strTip = QStringLiteral("JSON 对象：找线 lines[]（起止点、卡尺数、搜索 / 投影长、搜索方向、对比度、半宽、局外点、极性、按分数排序、双边缘、拟合点序号、逐卡尺掩模）、"
+                               "找圆 circle、各工具的输出与检测参数（102 lineAngleType；103 corner / gray / filter；104 circleResult / centerOffset / radiusInspect；"
+                               "105 cornerResult / check）。坐标是训练图坐标，随粗定位结果刚体搬到当前图；空 = BV 新建缺省。一般由 BV 配置导入生成，不用手填");
+    v.push_back(when(fn, "toolType", {QStringLiteral("102"), QStringLiteral("103"), QStringLiteral("104"), QStringLiteral("105"), QStringLiteral("302")}));   // 20261007 ZJH 只在精定位工具类型下显示
     return v;                                                              // 20261005 ZJH 交回
 }
 
@@ -322,6 +336,17 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
         v.push_back(integer("timeoutMs", "单帧查找上限", T::Expert, "搜索", 2000, 100, 3000,
                             "毫秒。一次匹配最多跑这么久，超时按「定位失败」；上限 3000 保证急停后 3 秒内停下"));
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        // ---- 20261007 ZJH P2-4a 节点级：照抄 BV 怪行为的修正开关（缺省 = 与 BV 一致，10 章 §4.1 第 4 条【兼】）----
+        abi::ParamSpec f1 = spec("fix302Aux2", "302 圆心总进 aux2", T::Expert, "兼容", P::Bool, false);   // 20261007 ZJH X-72
+        f1.strTip = QStringLiteral("BV 的 302 只有几何粗定位时把圆心写进辅助点 2，区域粗定位与无粗定位不写（X-72）。打开后三种都写");
+        v.push_back(f1);   // 20261007 ZJH 收下
+        abi::ParamSpec f2 = spec("fixCheckWindow", "105 检查窗口按意图", T::Expert, "兼容", P::Bool, false);   // 20261007 ZJH X-70
+        f2.strTip = QStringLiteral("BV 的 105 检查工具推算窗口时把粗定位位置与模板原点传反了（窗口中心 = R(θ)(c−P)+O，X-70），产品偏离训练位置越远窗口偏得越远。"
+                                   "打开后按意图 R(θ)(c−O)+P");
+        v.push_back(f2);   // 20261007 ZJH 收下
+        abi::ParamSpec f3 = spec("fix105AuxAngle", "105 几何版写辅助角", T::Expert, "兼容", P::Bool, false);   // 20261007 ZJH X-73
+        f3.strTip = QStringLiteral("BV 的 105 在输出模式 0 下，区域粗定位把粗定位角写进辅助角 0、几何粗定位不写（恒 0，X-73）。打开后几何版也写");
+        v.push_back(f3);   // 20261007 ZJH 收下
         // ---- 20261006 ZJH P1-7 节点级：按品种切模板（用户 10-06 裁定，D-102）----
         v.push_back(integer("product", "品种", T::Expert, "品种", bv::kBvProductTop, bv::kBvProductTop, bv::kBvMaxProductIndex,
                             "这一次用哪个品种的模板：−1 = 用下面的模板参数（画布上编辑的那一套）；0 起 = 用「品种模板」里这个品种的模板集"
@@ -384,6 +409,9 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr, co
     m_nCandEnd = checked.value(QStringLiteral("candEnd")).toInt();                 // 20261006 ZJH 候补区间终点（已钳到 −1..4）
     m_nCandMask = checked.value(QStringLiteral("candMask")).toInt();               // 20261006 ZJH 候补启用位图（已钳到 0..31）
     m_dGamma = checked.value(QStringLiteral("gamma")).toDouble();                  // 20261006 ZJH 软件 Gamma（已钳到 0..10）
+    m_bFix302Aux2 = checked.value(QStringLiteral("fix302Aux2")).toBool();          // 20261007 ZJH P2-4a X-72 修正开关
+    m_bFixCheckWindow = checked.value(QStringLiteral("fixCheckWindow")).toBool();  // 20261007 ZJH P2-4a X-70 修正开关
+    m_bFix105AuxAngle = checked.value(QStringLiteral("fix105AuxAngle")).toBool();  // 20261007 ZJH P2-4a X-73 修正开关
     m_arrSlots = top.arrSlots;                                                      // 20261005 ZJH 五个模板
     m_arrConfigured = top.arrConfigured;                                            // 20261005 ZJH 五个是否配置
     m_nProduct = checked.value(QStringLiteral("product")).toInt();                 // 20261006 ZJH P1-7 这一拍的品种（已钳到 −1..9998）

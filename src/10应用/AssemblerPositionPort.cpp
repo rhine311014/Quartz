@@ -863,6 +863,24 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             // 20261006 ZJH P1-7 节点的 BV 错误号原样带回（未训练 −2 / −12 / −22 = 这个品种在这个位置没有可用模板，引擎按定位工具无效记码）。
             // 先在 double 上判范围再转整数（MSVC llround 超范围返回 0 的坑）
             res.nToolErr = (bHasErr && std::fabs(dErrNo) < 1e6) ? static_cast<int>(std::lround(dErrNo)) : 0;
+            // 20261007 ZJH P2-4a 运行期兜底：定位成功、请求要辅助点，节点又报了这一拍实际写了哪些（auxMask）而要的没写——
+            // 这个位置按「端口拒绝」报（与发请求前「节点类型不声明」同口径，引擎记 3003），不拿没写的 (0,0) 去重构
+            double dAuxMask = 0.0;   // 20261007 ZJH 节点报的辅助点掩码
+            if (res.bOk && rq.nAuxMask != 0 && fnNum(opts.keys.strAuxMask, &dAuxMask) && std::fabs(dAuxMask) < 1e6) {   // 20261007 ZJH 成功、要辅助点、节点报了掩码
+                const int nHave = static_cast<int>(std::lround(dAuxMask));   // 20261007 ZJH 实际写了的（先在 double 上判范围再转整数）
+                // 20261007 ZJH 要的没写全：拒
+                if ((rq.nAuxMask & ~nHave) != 0) {
+                    res.bOk = false;                                // 20261007 ZJH 不算定位成功
+                    res.eSnap = align::PosSnapStatus::Rejected;     // 20261007 ZJH 端口拒绝
+                    res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort",   // 20261007 ZJH 原因（点名位置、节点、只出与要的）
+                                                             "位置 %1 的定位节点「%2」这一拍只出了辅助点 %3，对位方式要 %4（品种模板的工具类型 / 输出模式出不了）")
+                                     .arg(rq.nPosition).arg(strNode)
+                                     .arg(nHave == 0 ? QCoreApplication::translate("quartz::app::AssemblerPositionPort", "（无）") : align::alignAuxMaskText(nHave))
+                                     .arg(align::alignAuxMaskText(rq.nAuxMask));
+                    bAllFrames = false;                             // 20261007 ZJH 这一遍按失败收场（引擎按端口拒绝归类）
+                    continue;                                       // 20261007 ZJH 不再写主点
+                }
+            }
             // 20261006 ZJH 成功：主点、角度、分数
             if (res.bOk) {
                 res.dX = dX;   // 20261006 ZJH 主点 x

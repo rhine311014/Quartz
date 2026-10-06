@@ -17,6 +17,7 @@
 //      另认 aux1x..aux3y 与 aux0angle..aux3angle）填进 PosResult；图像尺寸从回复里留着的帧上读（读完即放，不囤相机池块）。
 //      20261006 ZJH 评审 F1：请求要求辅助点（nAuxMask；20261006 ZJH P2-2a 评审 m3 由个数改为按位置的掩码）而定位节点类型没声明这些输出时，这个位置按「端口拒绝」报、不发请求。
 //      20261006 ZJH P1-7：请求的当前品种号随临时参数 product 下发（节点类型声明了才发）；节点的 BV 错误号带回 PosResult::nToolErr（引擎据此认未训练）。
+//      20261007 ZJH P2-4a：定位成功、节点又报了 auxMask 而请求要的辅助点它这一拍没写：这个位置按「端口拒绝」报（运行期兜底，装配期已按品种核过）。
 // 拆工位门（QReadWriteLock）：请求全程持读锁；SolutionAssembler 的拆工位钩子（stopAll / build 开头）经 AlignAssembler 调 close()：
 //   先置「正在关」旗、把登记在案的在途请求逐个 abortRequest（在途的读者 ≤50 ms 内看到旗、自行收场退出）→ 拿写锁（等读者都退出）→ 关门、
 //   放手装配器指针。门关着时没有任何线程能拿到 StationRunner*，build 之后换掉的整批工位对象不会被引擎碰到。
@@ -52,7 +53,9 @@ inline constexpr int kAlignPortCandIdle = -2;
 // 20261006 ZJH 定位节点的输出键与临时参数键（空串 = 不用这一项）。缺省值对应 P1-5 的 BV 粗定位节点
 // （20261006 ZJH P1-5b 核对：节点输出 x / y / angle / score / aux0x / aux0y / aux0angle / candidate / err / ok，
 //  声明参数 candStart / candEnd / candMask / gamma，与下面的缺省逐字相同；节点不出 aux1..aux3，2v2 方式 7/8 由装配期点名拒绝；
-//  20261006 ZJH P1-7 再加 product / products，同样逐字相同）
+//  20261006 ZJH P1-7 再加 product / products，同样逐字相同；
+//  20261007 ZJH P2-4a 节点改为声明 aux0..aux3 与 auxMask——102 / 103 / 104 / 105 / 302 的模板真给辅助点，101 仍只有 aux0，
+//  装配期按品种模板的能力核、运行期按 auxMask 核）
 struct AlignPortKeys {
     QString strX = QStringLiteral("x");                   // 20261006 ZJH 主点 x（列，像素）
     QString strY = QStringLiteral("y");                   // 20261006 ZJH 主点 y（行，像素）
@@ -63,6 +66,7 @@ struct AlignPortKeys {
     // 20261006 ZJH 评审 F1：辅助点 1..3 与四个辅助点的角度（BV CCoordPos 有 4 个辅助点）。2v2 方式 7/8 的重构要 aux0 与 aux1（R-002），
     // 只映射 aux0 时 aux1 恒为 (0,0)，侧边线变成从原点连到主点，交点算错。P1-5 的 BV 粗定位节点只出 aux0；用到方式 7/8 的品种要换出得了
     // aux1 的定位节点，或者在装配期被点名拒绝（AlignAssembler::build），运行期端口也按 PosRequest::nAuxMask 再拦一次
+    // 20261007 ZJH P2-4a：BV 粗定位节点的 102 / 103 / 104 / 105 / 302 模板出得了 aux1..aux3（见 strAuxMask）
     QString strAux1X = QStringLiteral("aux1x");           // 20261006 ZJH 辅助点 1 x
     QString strAux1Y = QStringLiteral("aux1y");           // 20261006 ZJH 辅助点 1 y
     QString strAux2X = QStringLiteral("aux2x");           // 20261006 ZJH 辅助点 2 x
@@ -73,6 +77,9 @@ struct AlignPortKeys {
     QString strAux1Angle = QStringLiteral("aux1angle");   // 20261006 ZJH 辅助点 1 角度
     QString strAux2Angle = QStringLiteral("aux2angle");   // 20261006 ZJH 辅助点 2 角度
     QString strAux3Angle = QStringLiteral("aux3angle");   // 20261006 ZJH 辅助点 3 角度
+    // 20261007 ZJH P2-4a 节点这一拍实际写了哪些辅助点（位 k = aux k；BV 粗定位节点按工具类型 / 输出模式给）。请求要辅助点（nAuxMask）而
+    // 这一位没置：端口按「端口拒绝」报（同装配期 / 发请求前的口径，不拿没写的 (0,0) 去重构）；节点没有这一项 = 不看
+    QString strAuxMask = QStringLiteral("auxMask");
     QString strCandidate = QStringLiteral("candidate");   // 20261006 ZJH 成功的模板号
     QString strErr = QStringLiteral("err");               // 20261006 ZJH BV 错误号（0 = 成功；非 0 = 没找到，文本「Err:%d」）
     QString strOk = QStringLiteral("ok");                 // 20261006 ZJH 节点自己的判定（有这一项且为假 = 没找到）

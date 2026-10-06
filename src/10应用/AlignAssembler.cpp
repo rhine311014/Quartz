@@ -2,6 +2,7 @@
 #include "AlignAssembler.h"
 #include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a align::alignAuxMaskAt / alignAuxMaskText：品种的对位方式在每个位置要哪些辅助点（评审 m3 按位置）
 #include "BvConfigImporter.h"   // align::BvConfigImporter::recoverInterruptedCommit：上次导入中断的整批回滚
+#include "BvRoughModel.h"       // 20261007 ZJH P2-4a tools::bv::auxCapabilityOfNodeParams：BV 粗定位节点按品种实际能出的辅助点（末尾带进 BvFineModel.h）
 #include "Clock.h"              // 20261006 ZJH foundation::nowUs：重装前共同截止（评审 F7）
 #include "StationFrameSource.h" // 20261006 ZJH vision::frameSourceOf：工位的图是不是相机来的（评审 F5 共用相机检查）
 #include <QThread>              // 20261006 ZJH QThread::msleep：共同截止内轮询（评审 F7）
@@ -22,6 +23,7 @@ namespace quartz::app {
 namespace {
 
 constexpr const char* kLogTag = "AlignAssembler";   // 20261006 ZJH 日志模块名
+constexpr const char* kBvRoughType = "BvRoughLocate";   // 20261007 ZJH P2-4a BV 粗定位节点类型名（辅助点按品种模板核）
 
 // 20261006 ZJH 写错误并返回假
 bool fail(QString* pErr, const QString& strMsg) {
@@ -586,8 +588,10 @@ bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, co
         }
         QStringList lstNeedy;   // 20261006 ZJH 在这个位置要辅助点的品种（1 起，点名用）
         int nMask = 0;          // 20261006 ZJH 这个位置要的辅助点（各品种按位或）
+        QVector<int> vecProductMask(pTable->vecProducts.size(), 0);   // 20261007 ZJH P2-4a 各品种在这个位置要的（BV 粗定位节点按品种核）
         for (int p = 0; p < pTable->vecProducts.size(); ++p) {
             const int nProductMask = align::alignAuxMaskAt(layout, pTable->vecProducts[p].solve, pos.nIndex);   // 20261006 ZJH 该品种在这个位置要的
+            vecProductMask[p] = nProductMask;   // 20261007 ZJH 记下
             // 20261006 ZJH 要：记品种、并进掩码
             if (nProductMask != 0) {
                 lstNeedy << QString::number(p + 1);
@@ -611,6 +615,34 @@ bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, co
             const vision::FlowNode* pNode = pRunner->def().flow.node(strNode);   // 20261006 ZJH 节点（引用检查已保证在）
             if (pNode == nullptr) {
                 continue;   // 20261006 ZJH 防御
+            }
+            // 20261007 ZJH P2-4a BV 粗定位节点：输出声明是静态的（aux0..aux3 恒声明），能不能真给出由每个品种的模板定——
+            // 101 只有 aux0（D-058 保留）、102 / 103 aux0..aux1、104 / 105 按输出模式、302 几何版另有 aux2。按品种逐个核，
+            // 品种模板里没有这个品种 = 不知道（拍照时节点报未训练，BV 同样无效），不拦
+            if (pNode->strType == QLatin1String(kBvRoughType)) {
+                const QVariantMap mParams = pNode->params.toMap();   // 20261007 ZJH 节点参数（顶层 / 候补 / 品种模板）
+                for (int p = 0; p < vecProductMask.size(); ++p) {   // 20261007 ZJH 逐个品种
+                    // 20261007 ZJH 这个品种在这个位置不要辅助点：不核
+                    if (vecProductMask[p] == 0) {
+                        continue;   // 20261007 ZJH 不核
+                    }
+                    int nCap = 0;        // 20261007 ZJH 这个品种的模板能出的辅助点
+                    QString strDesc;     // 20261007 ZJH 各模板的工具类型（点名用）
+                    // 20261007 ZJH 品种模板里没有这个品种：不知道，不拦
+                    if (!tools::bv::auxCapabilityOfNodeParams(mParams, p, &nCap, &strDesc)) {
+                        continue;   // 20261007 ZJH 不拦
+                    }
+                    const int nMiss = vecProductMask[p] & ~nCap;   // 20261007 ZJH 要而出不了的
+                    if (nMiss != 0) {   // 20261007 ZJH 有缺：点名拒绝
+                        return fail(pErr, QCoreApplication::translate("quartz::app::AlignAssembler",   // 20261007 ZJH 品种从 1 起点名
+                                                                      "对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），"
+                                                                      "但位置 %3 的定位节点「%5」（BV 粗定位：%6）只出 %7")
+                                              .arg(ws.strName).arg(p + 1).arg(pos.nIndex + 1)
+                                              .arg(align::alignAuxMaskText(vecProductMask[p]), strNode, strDesc,
+                                                   nCap == 0 ? QCoreApplication::translate("quartz::app::AlignAssembler", "无辅助点") : align::alignAuxMaskText(nCap)));
+                    }
+                }
+                continue;   // 20261007 ZJH 这个节点核完（不再走下面的声明口径）
             }
             QSet<QString> setFields;   // 20261006 ZJH 节点类型声明的输出字段
             for (const abi::FieldDesc& fd : assembler.registry().outputFields(pNode->strType)) {
