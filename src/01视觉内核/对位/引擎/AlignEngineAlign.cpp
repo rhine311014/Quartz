@@ -16,7 +16,8 @@
 //   目标固定补偿（S-OFS-08）、贴合轴（P6）、XYPD 专属分支（P6）、FACO 的 CSV（S-LOG-03，尚无存放目录配置）。
 // 20261006 ZJH P2-2a 接上：3v3 / 4v4 / 5v5 全部方式（最优化、权重、自选点）、4v4 / 5v5 重构、对角补偿（2v2）、八字、目标固定补偿、
 //   分区域补偿、居中基准与 Bench 区、多目标槽与多标定扩展槽、固定目标验证中 FACO 不回复（S-CMD-15）。
-// 20261006 ZJH P2-2b 接上：跨 PC 目标（S-CMD-16：FACO / FALG / FAAL / FAAC / FXYA / 拍完即对位从临时区读目标，模式 1 时 Case2 直接用读回的平台坐标）、
+// 20261006 ZJH P2-2b 接上：跨 PC 目标（S-CMD-16：FACO / FALG / FAAL / FAAC / 拍完即对位从临时区读目标，模式 1 时 Case2 直接用读回的平台坐标；
+//   20261006 ZJH 评审 M1：FXYA 不读，沿用对位工具里粘滞的读平台坐标旗与上一次读回的坐标）、
 //   对位阶段的尺寸复核（S-IN-04 / S-SNP-12：FACO 不看 CheckModeWhenAlign、按「对象距离 → 对象角度 → 对象两位置 → 目标距离 → 目标角度 → 目标两位置」；
 //   FALG 按「对象距离 → 目标距离 → 目标角度 → 对象两位置」；拍完即对位按「对象距离 → 目标距离 → 目标角度」；FAAC 跨 PC 读完查目标距离）。
 //   仍不做：虚拟位置 / 虚拟对象（P2-3）、AOI 在线补偿（P5）、贴合轴与 XYPD（P6）、FACO 的 CSV。
@@ -126,6 +127,18 @@ bool AlignEngine::objectToolsValid() {
         // 拍对象那一拍由定位节点报未训练、按对象模板无效 2010 记码（D-102）
     }
     return true;   // 20261005 ZJH 有效
+}
+
+bool AlignEngine::targetToolsValid() {
+    // 20261006 ZJH P2-2b 评审 m5：BV CheckTargetSearchToolValid（m_bValidTargetSearchTool，FOBG / FTGG 的预检）；Quartz = 目标位置映射了工位与目标节点
+    for (int p : targetPositions()) {
+        // 20261006 ZJH 没映射：目标模板无效
+        if (positionStation(p).isEmpty() || positionNode(p, MarkSide::Target).isEmpty()) {
+            setError(AlignErrCode::TargetSearchToolInvalid, {p}, QCoreApplication::translate("AlignEngine", "位置没有映射工位或目标定位节点"));
+            return false;   // 20261006 ZJH 无效
+        }
+    }
+    return true;   // 20261006 ZJH 有效
 }
 
 bool AlignEngine::camerasReady() {
@@ -398,12 +411,9 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
             }
             tp = in.vecTargetPlat[i];   // 20261006 ZJH 读回的
             vecTarRaw.push_back(tp);    // 20261006 ZJH 八字的目标距离用读回的（BV 成员 m_TargetMarkPlatformPos）
-            // 20261006 ZJH 先把重构时的轴偏移加回（BAT:34494-34516）：非随平台移动时 T += s⊙(A_tar[N−1] − A_tar,i)，XYPD 为 0
-            if (m_ws.eTargetMove != TargetMoveType::MoveByPlatform && plat.eType != PlatformType::XYPD) {
-                const Axis3& aLast = in.vecTarget[nN - 1].axisPlatform;   // 20261006 ZJH 最后一个目标位置的轴位
-                const Vec2 vBack{plat.sign.nX * (aLast.dX - slot.axisPlatform.dX), plat.sign.nY * (aLast.dY - slot.axisPlatform.dY)};   // 20261006 ZJH 加回量
-                tp = applyTargetAxisCorrection(tp, Vec2{-vBack.dX, -vBack.dY});   // 20261006 ZJH 平移 +加回量（函数平移的是 −Δ）
-            }
+            // 20261006 ZJH 先把重构时的轴偏移加回（BAT:34494-34516）：非随平台移动时 T += s⊙(A_tar[N−1] − A_tar,i)，XYPD 为 0。
+            // 20261006 ZJH 评审 M3：抽成 readTargetAddBack，FAFO 计算步共用（BAT:25835-25863 同一段）
+            tp = readTargetAddBack(in, i, tp);
         } else {
             eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, slot.coord, slot.axisPlatform, &tp);
             // 20261005 ZJH 换算失败：BV 照样置 OK、沿用旧坐标（BAT:18245）；Quartz 报 −8（【修】，差异登记）
@@ -473,11 +483,18 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
         vecTar = applyTargetFixOffset(vecTar, m_prodCmd.bTargetFixOffsetEnable, bInnerBench, fix);
     }
     // 20261005 ZJH ⑪ 求解（S-SOL-01…06）：20261006 ZJH P2-2a 起 1v1…5v5 全部方式（几何、最优化、权重、自选点）
+    // 20261006 ZJH P2-2b 评审 m9（R-067 细节）：BV 在求解之前把对位工具里的产品 / 平台偏差清 0（BAT:33914-33920 Case1、34901-34907 Case2），
+    // 求解失败就保持 0——FGPO 回的产品偏差、FALG 失败回复的 A（a0 + 残留平台偏差）都随之为 0；此前各步失败的不清（BV 在那之前就返回了）
+    m_poseRawProduct = Pose();    // 20261006 ZJH 产品偏差清 0
+    m_poseRawPlatform = Pose();   // 20261006 ZJH 平台偏差清 0
     AlignSolveResult res;   // 20261005 ZJH 结果
     eSt = solveAlign(vecObjComp, vecTar, layout, solve, plat.eType, bInnerBench, &res);
     if (eSt != AlignStatus::Ok) {
         return alignFailed(AlignError::PlatformOffsetCalcFailed, QString::fromLatin1(statusName(eSt)));
     }
+    // 20261006 ZJH 评审 m9：求解一成功就写进对位工具（BV GetAlginOffset 直接写成员），与下面的输出换算成没成无关（换算失败是 Quartz 独有的 D-002）
+    m_poseRawProduct = res.poseProduct;    // 20261006 ZJH 原始产品偏差（判定用）
+    m_poseRawPlatform = res.posePlatform;  // 20261006 ZJH 原始平台偏差
     // 20261005 ZJH ⑫ 四个输出量（S-OUT-01…04）：a0 = 对象最后一个拍照轴位（分离取前半最后一个，S-OUT-02；位置虚拟归 P2-3）
     AbsoluteBaseRule abr;               // 20261005 ZJH a0 规则
     abr.bSeparate = bSep;               // 20261005 ZJH 分离
@@ -497,9 +514,8 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
         return alignFailed(AlignError::PlatformOffsetCalcFailed,
                            QCoreApplication::translate("AlignEngine", "输出换算失败（%1）").arg(QString::fromLatin1(statusName(eSt))));
     }
-    m_poseRawProduct = res.poseProduct;   // 20261005 ZJH 原始产品偏差（判定用）
-    m_poseRawPlatform = res.posePlatform; // 20261005 ZJH 原始平台偏差
-    m_lastOutputs = out;                  // 20261005 ZJH 输出量（FGPO、拍完即对位、失败带轴；居中那一次也写，BV 对位工具同样被覆盖）
+    // 20261005 ZJH 原始产品 / 平台偏差已在求解成功时写过（20261006 ZJH 评审 m9 前移）
+    m_lastOutputs = out;                  // 20261005 ZJH 输出量（拍完即对位、失败带轴；居中那一次也写，BV 对位工具同样被覆盖）
     m_bHasOutputs = true;                 // 20261005 ZJH 算过
     // 20261005 ZJH 过程日志：轮次、产品偏差 P、平台偏差 C、运动版 O、绝对目标 A（BV 对位日志的同一组量）；
     // 20261006 ZJH 加求解分支号（SolveBranch 整数值）与「居中」标记
@@ -509,6 +525,23 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
                         bInnerBench ? QCoreApplication::translate("AlignEngine", "（居中基准）") : QString())
                    .arg(static_cast<int>(res.eBranch)));
     return true;   // 20261005 ZJH 成功
+}
+
+CoordPos AlignEngine::readTargetAddBack(const AlignInput& in, int nPos, const CoordPos& tp) const {
+    const PlatformParam& plat = m_ws.platform;   // 20261006 ZJH 平台（轴方向 s、平台类型）
+    const int nN = positionNum();                // 20261006 ZJH 位置数 N
+    // 20261006 ZJH 目标随平台移动（BV 偏移量 0）或 XYPD（BV 再清 0）：原样
+    if (m_ws.eTargetMove == TargetMoveType::MoveByPlatform || plat.eType == PlatformType::XYPD) {
+        return tp;
+    }
+    // 20261006 ZJH 防御：位置或最后一个目标位置不在对位输入里（形状由调用方保证）
+    if (nN <= 0 || nPos < 0 || nPos >= in.vecTarget.size() || nN - 1 >= in.vecTarget.size()) {
+        return tp;
+    }
+    const Axis3& aLast = in.vecTarget[nN - 1].axisPlatform;   // 20261006 ZJH 最后一个目标位置的轴位（BV m_pTargetPlatformAxisPos 末项）
+    const Axis3& aPos = in.vecTarget[nPos].axisPlatform;      // 20261006 ZJH 这个位置的轴位
+    const Vec2 vBack{plat.sign.nX * (aLast.dX - aPos.dX), plat.sign.nY * (aLast.dY - aPos.dY)};   // 20261006 ZJH 加回量（轴向为负时取反）
+    return applyTargetAxisCorrection(tp, Vec2{-vBack.dX, -vBack.dY});   // 20261006 ZJH 平移 +加回量（函数平移的是 −Δ），主点与辅助点一起
 }
 
 // ============================================================================
@@ -851,6 +884,9 @@ void AlignEngine::cmdFaac(const BvCommand& cmd) {
     spec.start = bvDecodeCandidateStart(cmd.anP[1]);         // 20261005 ZJH 规则 S
     spec.bAllowSendOffsetToPlc = true;                       // 20261005 ZJH 有「发 PLC」
     spec.bRecomputeTargetOk = false;                         // 20261005 ZJH 直接用「目标已拍好」旗（VA.cpp:6080）
+    // 20261006 ZJH P2-2b 评审 m6：跨 PC 位置号越界——模式 1 BV 不设码（VA:6003，只回失败），模式 2 记 ePlatformPosNumError 1004（VA:5947）
+    spec.eCrossPcErrPlatform = AlignErrCode::Ok;
+    spec.eCrossPcErrImage = AlignErrCode::PlatformPosNumError;
     loopAlignCommand(cmd, spec);
 }
 
@@ -862,6 +898,7 @@ void AlignEngine::cmdFxya(const BvCommand& cmd) {
     spec.start = bvDecodeCandidateStart(cmd.anP[1]);         // 20261005 ZJH 规则 S
     spec.bAllowSendOffsetToPlc = false;                      // 20261005 ZJH 没有「发 PLC」选项（03 §2.20）
     spec.bRecomputeTargetOk = false;                         // 20261005 ZJH 直接用旗
+    spec.bReadCrossPcTarget = false;                         // 20261006 ZJH P2-2b 评审 M1：不读跨 PC 目标、不改读平台坐标旗（VA:58887-60049）
     loopAlignCommand(cmd, spec);
 }
 
@@ -887,9 +924,16 @@ void AlignEngine::loopAlignCommand(const BvCommand& cmd, const LoopSpec& spec) {
     }
     // 20261005 ZJH 补偿号：FAAL / FAAC 三个都设，FXYA 只设对位补偿号（下料与目标固定号被丢弃，03 §2.20）
     applyOffsetIndices(fam.nOffsetIndex, fam.nBenchOffsetIndex, fam.nTarFixOffsetIndex, fam.bBenchAndTarFixUsed, fam.bBenchAndTarFixUsed);
-    // 20261006 ZJH P2-2b 目标来源（FAAL VA.cpp:57842-57857、FAAC 5925-6056）：位置号越界 FAAL 记 4021（模式 2 BV 不回复，X-57【修】回失败）、
-    // FAAC / FXYA 同记 4021
-    const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::GetTargetMarkPlatformPosIndexErr, AlignErrCode::GetTargetMarkPlatformPosIndexErr);
+    // 20261006 ZJH P2-2b 目标来源（FAAL VA.cpp:57842-57857、FAAC 5925-6056）：位置号越界 FAAL 记 4021（模式 2 BV 不回复，X-57【修】回失败）；
+    // 20261006 ZJH 评审 m6：FAAC 模式 1 不设码、模式 2 记 1004（码由 LoopSpec 给）。
+    // 20261006 ZJH 评审 M1：FXYA 不读跨 PC 目标（VA:58887-60049 没有 CommuciateGetTarget* / SetIsReadTargetPlatformPos）——对位工具里的读平台坐标旗
+    // 是上一条对位指令留下的（粘滞）：旗为真时 Case2 沿用上一次读回的目标平台坐标；入口无条件要求「目标已拍好」（VA:59159）
+    CrossPcResult eSrc = CrossPcResult::Local;   // 20261006 ZJH 目标来源（FXYA 恒按本机查旗）
+    if (spec.bReadCrossPcTarget) {
+        eSrc = loadCrossPcTarget(&in, spec.eCrossPcErrPlatform, spec.eCrossPcErrImage);
+    } else {
+        applyStickyTargetPlatform(&in);
+    }
     if (eSrc == CrossPcResult::Failed) {
         replyResult(eCmd, BvResultKind::Fail, vecZeroBench);
         return;

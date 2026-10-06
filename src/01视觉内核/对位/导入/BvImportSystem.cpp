@@ -66,14 +66,12 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
                               .arg(row.strWhere).arg(row.nExtNum));
     }
     row.raw = in.rest();   // 20261005 ZJH 其余键原样（共享通信、拾取相机、显示方式、单品种加载…）
-    // 20261005 ZJH P1 不支持的开关（非 0）：拾取 P3、点胶 P4、第二通信口与联得定制 P7、跨 PC 目标 / 对象 P2（10 章 §1.1）
+    // 20261005 ZJH P1 不支持的开关（非 0）：拾取 P3、点胶 P4、第二通信口与联得定制 P7（10 章 §1.1）
     static const UnsupportedSwitch s_arrSwitches[] = {
         {"PlatformPick", QT_TRANSLATE_NOOP("BvImport", "拾取工位（P3）")},
         {"EnableGlue", QT_TRANSLATE_NOOP("BvImport", "点胶工位（P4）")},
         {"EnableMultiComm", QT_TRANSLATE_NOOP("BvImport", "第二通信口（P7）")},
         {"EnableCommCustomization", QT_TRANSLATE_NOOP("BvImport", "联得定制通信流程（P7）")},
-        {"TargetInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "目标端在另一台电脑（跨 PC，P2）")},
-        {"ObjectInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "对象端在另一台电脑（跨 PC，P2）")},
     };
     for (const UnsupportedSwitch& sw : s_arrSwitches) {                        // 20261005 ZJH 逐个开关
         const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261005 ZJH 键名
@@ -81,6 +79,22 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
             flagUnsupported(ctx, in.where(strKey), strKey,
                             QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)),
                             &row.lstUnsupported);
+        }
+    }
+    // 20261006 ZJH P2-2b 评审 M7（主会话裁定放开）：系统级 TargetInDifferentComputer / ObjectInDifferentComputer 只在界面层用（分机靶标标定对话框的
+    // 发送 / 获取按钮），BV 运行时不读——跨 PC 目标走工位级的 TargetInfoCommunicationModeInDifferentPC（已执行）。这里只标记、原值照导（peekInt 不登记，
+    // 键原样留在平台表原值里），引擎照常起
+    static const UnsupportedSwitch s_arrMarkedSwitches[] = {
+        {"TargetInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "目标端在另一台电脑")},
+        {"ObjectInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "对象端在另一台电脑")},
+    };
+    for (const UnsupportedSwitch& sw : s_arrMarkedSwitches) {                  // 20261006 ZJH 逐个开关
+        const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261006 ZJH 键名
+        if (in.peekInt(strKey, 0) != 0) {                                      // 20261006 ZJH 开着才标记
+            flagMarked(ctx, in.where(strKey), strKey,
+                       QCoreApplication::translate("BvImport", "%1已启用：BV 运行时不读这个开关（只界面层的分机靶标标定用），原值照导；"
+                                                   "分机靶标标定的发送 / 获取按钮归 P2-5 / P3")
+                           .arg(QCoreApplication::translate("BvImport", sw.szWhat)));
         }
     }
     // 20261006 ZJH P2-2a：多标定扩展已接进引擎（S-SNP-13、S-PIX-04 扩展部分），不再报不支持；结果槽数按扩展数算（S-CFG-15）

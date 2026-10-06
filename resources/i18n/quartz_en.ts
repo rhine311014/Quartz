@@ -593,6 +593,14 @@
             <translation>Invalid FSPE parameters: type %1, candidate %2, position count %3</translation>
         </message>
         <message>
+            <source>FSPE 切曝光时相机不在线</source>
+            <translation>FSPE: camera offline while switching exposure</translation>
+        </message>
+        <message>
+            <source>FSPE 切曝光失败</source>
+            <translation>FSPE: failed to switch exposure</translation>
+        </message>
+        <message>
             <source>工位号 %1 超出 0..%2</source>
             <translation>Workstation number %1 is outside 0..%2</translation>
         </message>
@@ -731,6 +739,10 @@
         <message>
             <source>成功</source>
             <translation>Success</translation>
+        </message>
+        <message>
+            <source>平台位置数错误</source>
+            <translation>Platform position count error</translation>
         </message>
         <message>
             <source>品种号超出范围</source>
@@ -1067,6 +1079,10 @@
         <message>
             <source>目标位置 %1：%2</source>
             <translation>Target position %1: %2</translation>
+        </message>
+        <message>
+            <source>位置没有映射工位或目标定位节点</source>
+            <translation>Position has no mapped station or target locate node</translation>
         </message>
         <message>
             <source>目标位置 %1：跨 PC 读回的平台坐标缺失</source>
@@ -2032,12 +2048,16 @@
             <translation>Liande custom communication flow (P7)</translation>
         </message>
         <message>
-            <source>目标端在另一台电脑（跨 PC，P2）</source>
-            <translation>Target side on another computer (cross-PC, P2)</translation>
+            <source>目标端在另一台电脑</source>
+            <translation>Target side on another computer</translation>
         </message>
         <message>
-            <source>对象端在另一台电脑（跨 PC，P2）</source>
-            <translation>Object side on another computer (cross-PC, P2)</translation>
+            <source>对象端在另一台电脑</source>
+            <translation>Object side on another computer</translation>
+        </message>
+        <message>
+            <source>%1已启用：BV 运行时不读这个开关（只界面层的分机靶标标定用），原值照导；分机靶标标定的发送 / 获取按钮归 P2-5 / P3</source>
+            <translation>%1 enabled: BV does not read this switch at run time (only the remote-machine target calibration UI uses it); the original value is imported as is; the send / fetch buttons of remote-machine target calibration belong to P2-5 / P3</translation>
         </message>
         <message>
             <source>中间平台类型 %1 不是 XYD，P1 只支持 XYD（P6）</source>

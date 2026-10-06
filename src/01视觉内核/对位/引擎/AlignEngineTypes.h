@@ -22,6 +22,7 @@ namespace quartz::align {
 // 20261005 ZJH 内部错误码（BV ErrType 原值；enum class 的 switch 不写 default，漏项由 /w44062 报）
 enum class AlignErrCode : int {
     Ok = 0,                              // 20261005 ZJH eOK
+    PlatformPosNumError = 1004,          // 20261006 ZJH P2-2b 评审 m6 ePlatformPosNumError：平台位置数错误（BV FAAC 跨 PC 模式 2 位置号越界借用这个码）
     ProductIndexOutOfRange = 2000,       // 20261005 ZJH eProductIndexIsOutRange：品种号越界
     ProductDataNull = 2001,              // 20261005 ZJH eProductDataIsNull：品种为空
     CalibDataNull = 2003,                // 20261005 ZJH eCalibDataIsNull：产品标定信息为空（FCLB / FCCI）

@@ -179,6 +179,10 @@ bool AlignEngine::precheckSnap(const SnapSpec& spec) {
             return false;
         }
     }
+    // 20261006 ZJH P2-2b 评审 m2：FGTP 不查定位工具（VA:35207-35227）——节点没映射时由位置端口在采图时拒（3003），PLC 同样收到失败
+    if (!spec.bCheckTool) {
+        return true;
+    }
     // 20261005 ZJH 模板有效（BV Check*SearchToolValid）：要拍的位置都映射了工位与该侧的定位节点
     const MarkSide eToolSide = spec.bCheckTargetTool ? MarkSide::Target : MarkSide::Object;   // 20261005 ZJH 查哪一侧
     for (int p : spec.vecPos) {
@@ -212,8 +216,9 @@ int AlignEngine::resolveStart(const SnapSpec& spec, int nPos) const {
 
 QHash<int, double> AlignEngine::switchExposure(const SnapSpec& spec, QSet<int>* pSwitched) {
     QHash<int, double> mapGamma;   // 20261005 ZJH 这一轮各位置的软件 Gamma（开关开才有）
-    // 20261005 ZJH FTGC / FOBC 的起始候补原值 < 0（PLC 写 0）：BV CameraExposureSetting 参数校验不过报 3010、整次不切（B:40161），只报警
-    if (spec.bExposureWithStart && spec.nStartRaw < 0) {
+    // 20261005 ZJH FTGC / FOBC 的起始候补原值 < 0（PLC 写 0）：BV CameraExposureSetting 参数校验不过报 3010、整次不切（B:40161），只报警。
+    // 20261006 ZJH P2-2b 评审 M8：FGAP 用 P2−1 原值同样如此
+    if ((spec.bExposureWithStart || spec.bExposureRaw) && spec.nStartRaw < 0) {
         logProcess(QCoreApplication::translate("AlignEngine", "切曝光参数错误（起始候补 %1），本次不切曝光").arg(spec.nStartRaw + 1));
         return mapGamma;   // 20261005 ZJH 不切
     }
@@ -224,8 +229,9 @@ QHash<int, double> AlignEngine::switchExposure(const SnapSpec& spec, QSet<int>* 
             logProcess(QCoreApplication::translate("AlignEngine", "停止运行，切曝光中止"));
             break;   // 20261006 ZJH 后面的位置不再切（下一步取轴位 / 延时会看到停止标志收场）
         }
-        // 20261005 ZJH 候补：FTGC / FOBC 用起始候补（9 / ≥5 用解析后的起点，BV 原值越界是未定义），其余指令候补 0（缺省参数）
-        const int nCand = spec.bExposureWithStart ? resolveStart(spec, p) : 0;
+        // 20261005 ZJH 候补：FTGC / FOBC 用起始候补（9 / ≥5 用解析后的起点，BV 原值越界是未定义），其余指令候补 0（缺省参数）。
+        // 20261006 ZJH P2-2b 评审 M8：FGAP 用 P2−1 原值（≥5 时取表外 = 开关全关、回相机基准，与 BV GetEnable*SearchShutter 越界返回缺省一致）
+        const int nCand = spec.bExposureRaw ? spec.nStartRaw : (spec.bExposureWithStart ? resolveStart(spec, p) : 0);
         bool bGamma = false;   // 20261006 ZJH P2-2b 这个（位置, 候补）开着 Gamma
         // 20261005 ZJH 切换失败只报警、不中止（S-RT-05）；切成功的位置记下（「切后丢一帧」只对真切过的位置）
         if (applyTemplateExposure(spec.eSide, p, nCand, &bGamma) && pSwitched != nullptr) {
@@ -577,10 +583,10 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
         return out;
     }
     out.bPrecheckOk = true;   // 20261005 ZJH 通过
-    // 20261005 ZJH ② 切曝光：只在系统选项 EnableSearchShutter 打开时（S-RT-05）
+    // 20261005 ZJH ② 切曝光：只在系统选项 EnableSearchShutter 打开时（S-RT-05）。20261006 ZJH P2-2b 评审 m4：FGOW 一律不切
     QHash<int, double> mapGamma;   // 20261005 ZJH 各位置这一轮的软件 Gamma
     m_setDropFrame.clear();        // 20261005 ZJH 上一条指令没用掉的不留
-    if (m_ws.options.bSearchShutter) {
+    if (m_ws.options.bSearchShutter && spec.bSwitchExposure) {
         QSet<int> setSwitched;                           // 20261005 ZJH 真切成功的位置
         switchExposure(spec, &setSwitched);              // 20261005 ZJH 切（20261006 ZJH P2-2b：Gamma 记进 m_mapStickyGamma）
         // 20261005 ZJH QZ-23 选项（缺省关 = 同 BV 不丢帧）
@@ -941,8 +947,9 @@ void AlignEngine::cmdFcnt(const BvCommand& cmd) {
         replyResult(BvCmd::FCNT, BvResultKind::Fail);
         return;
     }
-    // 20261006 ZJH P2-2b 对象距离复核：全部位置版无条件（VA.cpp:28455，不看 CheckModeWhenAlign）、集合版看开关；单位置版不查
-    const bool bCheck = (eVariant == Variant::All) || (eVariant == Variant::Set && !m_ws.options.bExeObjectCheckWhenAlign);
+    // 20261006 ZJH P2-2b 对象距离复核：全部位置版无条件（VA.cpp:28455，不看 CheckModeWhenAlign）；单位置版不查。
+    // 20261006 ZJH 评审 M2：集合版同样无条件（VA:29368 直接 CheckObjectDistance，不看 ExeObjectCheckModeWhenAlign；修前按「看开关」推断）
+    const bool bCheck = (eVariant == Variant::All) || (eVariant == Variant::Set);
     if (bCheck && !checkSizeDistance(MarkSide::Object, workingInput())) {
         m_bObjectSucceed = false;
         m_bTargetSucceed = false;
@@ -1037,8 +1044,9 @@ void AlignEngine::cmdFcno(const BvCommand& cmd) {
         return;
     }
     persistSearch(true, false);   // 20261005 ZJH 目标结果落盘（SaveTargetPosInfo）
-    // 20261006 ZJH P2-2b 全部 / 集合版做目标距离与角度复核（VA.cpp:19158-19194、19843-19879；看 CheckModeWhenAlign），单位置版不查
-    if (!bSingle && !m_ws.options.bExeTargetCheckWhenAlign) {
+    // 20261006 ZJH P2-2b 全部 / 集合版做目标距离与角度复核（VA.cpp:19158-19194、19843-19879），单位置版不查。
+    // 20261006 ZJH 评审 M2：不看 ExeTargetCheckModeWhenAlign（BV 两处都直接 CheckTargetDistance / CheckTargetAngle；修前按「看开关」推断）
+    if (!bSingle) {
         const AlignInput in = workingInput();   // 20261006 ZJH 对位工具里的目标（刚写过）
         if (!checkSizeDistance(MarkSide::Target, in) || !checkSizeAngle(MarkSide::Target, in)) {
             m_bObjectSucceed = false;

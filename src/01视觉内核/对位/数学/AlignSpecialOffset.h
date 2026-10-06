@@ -63,10 +63,11 @@ CoordPos targetFixOffsetSourcePoint(const CoordPos& posTarget, const Axis3& axis
 //   ② ō = mean(对象主点)，t̄ = mean(R(−θp)·目标主点)；③ f = (ō − t̄, −θp)。
 //   应用时 R(f_D)T + f_XY 恰把标定时的目标点搬到对象点上（「目标坐标系 → 对象坐标系」的固定刚体变换）。
 //   只在分离工位有意义（BV 不分离直接 FALSE）；BV 内部基准时求解用目标前半、取平均用后半——FAFO 不在内部基准下执行，本函数不收该开关。
-// 参数: vecObject / vecTarget - 对象点 / 目标点（每侧下标 0 起，各 alignPairCount 个）；layout / solve / eType - 同 solveAlign；pFix - 输出 (X, Y, D)
+// 参数: vecObject / vecTarget - 对象点 / 目标点（每侧下标 0 起，各 alignPairCount 个）；layout / solve / eType - 同 solveAlign；pFix - 输出 (X, Y, D)；
+//       pSolve - 20261006 ZJH P2-2b 评审 m9：可空，求解成功时写这次求解的结果（BV 求取直接写对位工具的 m_ProductOffset / m_PlatformOffset，引擎据此覆盖）
 // 返回: Ok；InvalidArgument（输出空、不分离、点数不足）；以及 solveAlign 的失败原因（非 XYD → NotSupported 等）
 AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const std::vector<CoordPos>& vecTarget, const AlignLayout& layout,
-                                   const AlignSolveParam& solve, PlatformType eType, OffsetEntry* pFix);
+                                   const AlignSolveParam& solve, PlatformType eType, OffsetEntry* pFix, AlignSolveResult* pSolve = nullptr);
 
 // 20261006 ZJH 应用目标固定补偿（BAT:34738-34772）：开启 ∧ 非内部基准 ∧ 当前组任一分量非 0（精确比较）时，
 //   全部目标点（主点与 4 个辅助点）T' = R(f_D)T + (f_X, f_Y)（绕平台原点），角度不动；否则原样。

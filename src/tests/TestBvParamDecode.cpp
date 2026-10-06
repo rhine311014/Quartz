@@ -149,9 +149,14 @@ TEST_CASE("S-REG-06 位置码表逐码：0–3 单个、4 全部、9/10 → 2/3�
     CHECK(positions(BvCmd::FOBC, 20, withN(8), nullptr, &nDist) == std::vector<int>{0, 1});
     CHECK(nDist == 0);
     CHECK(positions(BvCmd::FTGT, 20, withN(2)).empty());   // 20261005 ZJH N=2 时 N/4=0：空集合（照 BV 的 for 循环）
+    // 20261006 ZJH P2-2b 评审 m7（R-093）：FTGC 码 19 同样取位置，但 BV 执行体只把距离索引清 0、从不置 19 / 20（VA:16030、16203-16224）
+    CHECK(positions(BvCmd::FTGC, 20, withN(8), nullptr, &nDist) == std::vector<int>{4, 5});
+    CHECK(nDist == 0);
     // 20261005 ZJH 20：目标 {N/2+N/4 … N−1}、对象 {N/4 …}
-    CHECK(positions(BvCmd::FTGC, 21, withN(8), nullptr, &nDist) == std::vector<int>{6, 7});
+    CHECK(positions(BvCmd::FTGT, 21, withN(8), nullptr, &nDist) == std::vector<int>{6, 7});
     CHECK(nDist == 20);
+    CHECK(positions(BvCmd::FTGC, 21, withN(8), nullptr, &nDist) == std::vector<int>{6, 7});
+    CHECK(nDist == 0);                                      // 20261006 ZJH P2-2b 评审 m7：FTGC 不置（原期望 20）
     CHECK(positions(BvCmd::FOBJ, 21, withN(8), nullptr, &nDist) == std::vector<int>{2, 3});
     CHECK(nDist == 20);
     // 20261005 ZJH FSPE 码 19：类型 0 后半、1 前半

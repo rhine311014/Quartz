@@ -9,6 +9,7 @@
 // 与规格文字的出入（按源码，裁定 R-009）：FALC 的范围 BV 源码是 1..50（VA.cpp:61645 `nAlignTime<1 || nAlignTime>50`），05 §4.1 表写的 1–10 是
 //   参数说明而非判定；S-CMD-12「FALC 的 P1∈1..10」按源码改读为 1..50。
 #include "AlignEngine.h"
+#include "AlignOutput.h"      // 20261006 ZJH P2-2b 评审 m9 productOffsetOutput：FGPO 现取产品偏差
 #include <QCoreApplication>   // QCoreApplication::translate：报错在产生处翻译
 #include <cmath>              // std::fabs：补偿上限比较
 
@@ -448,7 +449,10 @@ void AlignEngine::cmdFofs(const BvCommand& cmd) {
 // 20261005 ZJH FGPO（67/76）取最近一次产品偏差 P：无检查、恒成功（VA.cpp:62077-62095）；BK [X, Y, D] → [码, 0] → 触发
 // ============================================================================
 void AlignEngine::cmdFgpo(const BvCommand&) {
-    const Pose p = m_bHasOutputs ? m_lastOutputs.poseProduct : Pose();   // 20261005 ZJH 没对过位：对位工具里的初值 0
+    // 20261005 ZJH 没对过位：对位工具里的初值 0。
+    // 20261006 ZJH P2-2b 评审 m9：照 BV GetAlignProductOffset（BAT:31917-31940）现取对位工具里的产品偏差、按轴向取反——对位求解前它被清 0
+    //（求解失败就保持 0），FAFO 计算步用它的求解结果覆盖；不再取「最近一次成功对位的 P」（两者只在这两种情形下不同）
+    const Pose p = productOffsetOutput(m_poseRawProduct, m_ws.platform);
     const std::vector<BvFrame> vecBk = backupFrame(Axis3{p.dX, p.dY, p.dDeg});   // 20261005 ZJH BK 区
     // 20261005 ZJH 编不出（D-013）
     if (vecBk.empty()) {

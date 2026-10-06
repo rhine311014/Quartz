@@ -8,6 +8,7 @@ QString alignErrCodeText(AlignErrCode eCode) {
     // 20261005 ZJH 说明文字取 BV 状态栏 / 错误码注释的意思（VisionAlignErrCode.h），不追求逐字一致；枚举全覆盖、不写 default
     switch (eCode) {
         case AlignErrCode::Ok:                                return QCoreApplication::translate("AlignEngine", "成功");
+        case AlignErrCode::PlatformPosNumError:               return QCoreApplication::translate("AlignEngine", "平台位置数错误");   // 20261006 ZJH P2-2b 评审 m6
         case AlignErrCode::ProductIndexOutOfRange:            return QCoreApplication::translate("AlignEngine", "品种号超出范围");
         case AlignErrCode::ProductDataNull:                   return QCoreApplication::translate("AlignEngine", "品种数据为空");
         case AlignErrCode::ProductDataErr:                    return QCoreApplication::translate("AlignEngine", "品种数据异常");

@@ -267,7 +267,10 @@ QVector<AlignSearchSlot> AlignEngine::crossBenchTargets() const {
 bool AlignEngine::runBenchCenter(int nAlnIndex, const AlignInput& in, BenchOffsetSource eSource, Pose* pBench, Axis3* pBenchAxis) {
     AlignInput benchIn = in;                    // 20261006 ZJH 对象照旧
     benchIn.vecTarget = crossBenchTargets();    // 20261006 ZJH 目标换成图像中心十字（轴位 0）
-    benchIn.bReadTargetPlatform = false;        // 20261006 ZJH P2-2b 十字是像点：居中那一次不用跨 PC 读回的平台坐标
+    // 20261006 ZJH P2-2b 评审 M6（主会话裁定照 BV）：读平台坐标旗与读回的坐标保留——BV 只换目标像点与目标轴位（SetTargetMarkSearchResults /
+    // SetTargetPlatformPos 十字），读旗为真时 ExecuteAlign 不重算 m_TargetMarkPlatformPos（BAT:34436-34439），Case2 取 [N/2, N) 的读回坐标
+    //（BAT:34935-34941），目标轴位是十字的 0（加回量与轴修正都按 0 算，VA:34526-34560）。修前换成十字像点
+    benchIn.bReadTargetPlatform = in.bReadTargetPlatform;
     // 20261006 ZJH 内部基准对位：补偿走基准补偿表、不做目标补偿与目标固定补偿（SetInnerAlignBench(TRUE)）；失败时错误码已记
     if (!runAlignment(nAlnIndex, benchIn, true)) {
         logProcess(QCoreApplication::translate("AlignEngine", "居中基准对位失败"));
@@ -308,6 +311,7 @@ void AlignEngine::cmdFmco(const BvCommand& cmd) {
     }
     // 20261006 ZJH BV FMCO 不改扩展号、不灌扩展槽（沿用对位工具里的：最近拍照写的工作槽 + 粘滞扩展号），也不重算「已拍好」旗
     AlignInput in = workingInput();
+    m_bToolReadTargetPlat = false;   // 20261006 ZJH P2-2b 评审 M1：SetIsReadTargetPlatformPos(FALSE)（VA:67449，预检之后、无条件）
     const bool bMultiTarget = m_ws.options.bEnableMultiTarget;   // 20261006 ZJH 多目标开
     // 20261006 ZJH 没开多目标：目标必须已拍好（FMCO 不看跨 PC，SetIsReadTargetPlatformPos(FALSE)，VA.cpp:67449）
     if (!bMultiTarget && !m_bTargetSucceed) {
@@ -514,6 +518,9 @@ bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* p
                 return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1：跨 PC 读回的平台坐标缺失").arg(i + 1));
             }
             tp = in.vecTargetPlat[i];
+            // 20261006 ZJH P2-2b 评审 M3：先把读回的点平移回各自拍照轴位的口径（BAT:25835-25863：非随平台移动、非 XYPD 时 +s⊙(A[N−1] − A_i)），
+            // 再走下面的「退回目标标定轴位」——两段合起来 t' = t + s⊙(A[N−1] − Q_{N/2})，与各点自己的读回轴位无关（修前漏了这一段）
+            tp = readTargetAddBack(in, i, tp);
         } else {
             eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, in.vecTarget[i].coord, in.vecTarget[i].axisPlatform, &tp);
             // 20261006 ZJH 换算失败：求取失败
@@ -524,11 +531,18 @@ bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* p
         // 20261006 ZJH t' = t + s⊙(A_tar,i − Q_{N/2})（BAT:25856-25990 两段平移合起来；R-045 不重构、不补偿）
         vecTar.push_back(targetFixOffsetSourcePoint(tp, in.vecTarget[i].axisPlatform, axisTarCalibHalf, plat.sign));
     }
+    // 20261006 ZJH P2-2b 评审 m9：BV 求取前把对位工具里的产品 / 平台偏差清 0、再用这次求解的结果覆盖（BAT:26219-26304 GetAlginOffset 直接写
+    // m_ProductOffset / m_PlatformOffset）——之后 FGPO 回的、FALG 失败回复的 A 都跟着它；求解失败保持 0
+    m_poseRawProduct = Pose();    // 20261006 ZJH 产品偏差清 0
+    m_poseRawPlatform = Pose();   // 20261006 ZJH 平台偏差清 0
+    AlignSolveResult solveRes;    // 20261006 ZJH 这次求解的偏差
     // 20261006 ZJH 求取：用当前对位方式完整求解一次得 θp，f = (ō − t̄, −θp)
-    eSt = computeTargetFixOffset(vecObj, vecTar, layout, m_prodCmd.solve, plat.eType, pFix);
+    eSt = computeTargetFixOffset(vecObj, vecTar, layout, m_prodCmd.solve, plat.eType, pFix, &solveRes);
     if (eSt != AlignStatus::Ok) {
         return alignFailed(AlignError::PlatformOffsetCalcFailed, QStringLiteral("status=%1").arg(static_cast<int>(eSt)));
     }
+    m_poseRawProduct = solveRes.poseProduct;     // 20261006 ZJH 评审 m9：对位工具里的产品偏差 = 这次求解的
+    m_poseRawPlatform = solveRes.posePlatform;   // 20261006 ZJH 平台偏差同
     return true;   // 20261006 ZJH 成功
 }
 
@@ -604,8 +618,9 @@ void AlignEngine::cmdFafo(const BvCommand& cmd) {
             return;
         }
         AlignInput in = workingInput();   // 20261006 ZJH 对位工具里的数据（工作槽）
-        // 20261006 ZJH P2-2b 跨 PC 模式 1（VA.cpp:48323-48481）：读远端目标平台坐标；模式 2 在这里按本机处理（BV 只判模式 1）
-        const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::GetTargetMarkPlatformPosIndexErr, AlignErrCode::CmdParamIsError, true);
+        // 20261006 ZJH P2-2b 跨 PC 模式 1（VA.cpp:48323-48481）：读远端目标平台坐标；模式 2 在这里按本机处理（BV 只判模式 1）。
+        // 20261006 ZJH 评审 m6：位置号越界记 eCmdParamIsError 5000（VA:48380；修前记 4021）
+        const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::CmdParamIsError, AlignErrCode::CmdParamIsError, true);
         if (eSrc == CrossPcResult::Failed) {
             replyResult(BvCmd::FAFO, BvResultKind::Fail);
             return;

@@ -156,6 +156,10 @@ private:
         bool bRetryObjectDelay2 = false;     // 20261006 ZJH 重拍前再等对象延时 2（开着延时 2 时，FGAP / FGOW，S-SNP-05）
         int nFixedCand = 0;                  // 20261006 ZJH CandidateRule::FixedRange 的模板号（区间 [n, n]）
         bool bManualPick = true;             // 20261006 ZJH 定位仍失败时按平台选项弹手动选点（03 §1.5 第 8 步；FTGG 类不拍照的没有）
+        // ---- 20261006 ZJH P2-2b 评审 ----
+        bool bCheckTool = true;              // 20261006 ZJH 预检该侧定位工具（FGTP 不查，VA:35207-35227）
+        bool bSwitchExposure = true;         // 20261006 ZJH 按（位置, 候补）切曝光（FGOW 整条没有 CameraExposureSetting）
+        bool bExposureRaw = false;           // 20261006 ZJH 切曝光的候补号用 nStartRaw 原值（FGAP：P2−1，<0 参数错整次不切，≥5 表外回相机基准）
     };
     // 20261006 ZJH P2-2a：一次对位计算的输入（BV 对位工具里的目标 / 对象结果与轴位）。按指令从工作槽、扩展槽、多目标槽或居中十字拼出来
     struct AlignInput {
@@ -163,7 +167,9 @@ private:
         QVector<AlignSearchSlot> vecObject;   // 20261006 ZJH 对象（像点、OK），N 个
         QVector<Axis3> vecObjectAxis;         // 20261006 ZJH 对象「交给对位库」的轴位，N 个
         // 20261006 ZJH P2-2b 跨 PC 模式 1（BV SetIsReadTargetPlatformPos(TRUE)）：目标直接用 PLC 读回的平台坐标，不再按像点换算、不查目标标定与 OK、
-        // 不做目标重构，换算前先把读回的点平移回各自拍照轴位的口径（BAT:34494-34516）。只在分离工位（Case2）生效——BV Case1 不看这个旗
+        // 不做目标重构，换算前先把读回的点平移回各自拍照轴位的口径（BAT:34494-34516）。只在分离工位（Case2）生效——BV Case1 不看这个旗。
+        // 20261006 ZJH 评审 M6（主会话裁定照 BV）：居中基准那一次同样用读回的坐标（BAT:34436-34439 读旗为真时不重算 m_TargetMarkPlatformPos），
+        // 只是目标轴位换成十字的 0
         bool bReadTargetPlatform = false;
         QVector<CoordPos> vecTargetPlat;      // 20261006 ZJH 目标平台坐标，N 个（读回的位置 = PLC 值；其余 = 按工作槽现算的）
         QVector<bool> vecTargetPlatOk;        // 20261006 ZJH 上面各点有没有值（现算失败的位置为假，对位时报 −8）
@@ -282,6 +288,11 @@ private:
         int nStartRaw = 0;                   // 20261005 ZJH 起始候补原值 P2−1（切曝光的参数校验用）
         bool bAllowSendOffsetToPlc = true;   // 20261005 ZJH 目标补偿有「发 PLC」选项（FXYA 没有：总是叠进运动量）
         bool bRecomputeTargetOk = true;      // 20261005 ZJH 入口按逐位置 OK 重算「目标已拍好」（FAAL 是；FAAC / FXYA 直接用旗）
+        // 20261006 ZJH P2-2b 评审 M1：读跨 PC 目标（FAAL / FAAC 是；FXYA 不读、不改读平台坐标旗，入口无条件查「目标已拍好」，VA:58887-60049）
+        bool bReadCrossPcTarget = true;
+        // 20261006 ZJH P2-2b 评审 m6：跨 PC 读回的位置号越界时记的码（模式 1 / 模式 2）。FAAL 都 4021；FAAC 模式 1 不设码（Ok）、模式 2 记 1004
+        AlignErrCode eCrossPcErrPlatform = AlignErrCode::GetTargetMarkPlatformPosIndexErr;
+        AlignErrCode eCrossPcErrImage = AlignErrCode::GetTargetMarkPlatformPosIndexErr;
     };
     void cmdFaco(const BvCommand& cmd);      // 20261005 ZJH FACO 只算偏差（S-CMD-01…03）
     void cmdFalg(const BvCommand& cmd);      // 20261005 ZJH FALG 一次对位，回绝对位（S-CMD-04）
@@ -292,6 +303,7 @@ private:
     // 20261005 ZJH 对位族的公共预检（CheckSysParamIsSafe / CheckObjectSearchToolValid / CheckAllCameraIsGrabing / CheckProductIsSafe），失败已记错误码
     bool alignPrecheck(bool bToolCheckFirst);
     bool objectToolsValid();                 // 20261005 ZJH 对象定位工具有效（对象位置都映射了工位与对象节点）
+    bool targetToolsValid();                 // 20261006 ZJH P2-2b 评审 m5 目标定位工具有效（BV CheckTargetSearchToolValid：目标位置都映射了工位与目标节点，失败记 2011）
     // 20261006 ZJH P1-7 按品种切模板（D-102）：原 P1-5b 的 templatesMissing（按导入登记拒拍）撤销——位置工位装了全部品种的模板、
     // 请求带当前品种号，没有模板时由定位节点报未训练（noteUntrained 按 BV 的定位工具无效记码）
     // 20261006 ZJH 拍照族与 FCLB 都不预查（D-103 / R-037 照 BV）：FCLB 照常走第 1 点、拍照，标定节点报未训练时由 calibSnap 记 2015
@@ -307,6 +319,9 @@ private:
     //（补偿走基准补偿表、不做目标补偿与目标固定补偿）。顺序照 BV Case1 / Case2：对象 像素→平台 → 重构 → 补偿 → 八字；
     // 目标 像素→平台 → 轴修正（分离且开目标固定补偿时扣标定轴差）→ 重构 → 目标补偿 → 目标固定补偿（分离、非内部基准）→ 求解
     bool runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerBench = false);
+    // 20261006 ZJH P2-2b 评审 M3：读目标平台坐标时把读回的点平移回各自拍照轴位的口径（BAT:34494-34516 对位、25835-25863 FAFO 求取同一段）：
+    // 非随平台移动、非 XYPD 时 T += s⊙(A_tar[N−1] − A_tar,i)，否则原样（轴位取对位输入里的目标轴位）
+    CoordPos readTargetAddBack(const AlignInput& in, int nPos, const CoordPos& tp) const;
     // ---- 20261006 ZJH P2-2a：扩展槽、多目标槽、居中基准、分区域补偿（AlignEngineP2.cpp）----
     bool extensionEnabled() const { return m_ws.nCalibExtensionNum > 0; }   // 20261006 ZJH 开着多标定扩展
     int clampExIndex(int nEx) const;           // 20261006 ZJH 对位工具 SetAlignExProductIndex：越出 [0, 扩展数] 归 0（T:24896-24906）
@@ -340,7 +355,11 @@ private:
     // 模式 1 读 33 个双字（平台坐标 + 轴位），对位输入换成「读平台坐标」；位置号不在 [N/2, N) 记码返回 Failed——
     // 码按指令与模式不同（FACO 两种都 5000；FALG 模式 1 记 4021、模式 2 记 5000；FAAL 记 4021），由调用方给。
     // bPlatformModeOnly：只认模式 1（FAFO 计算步，模式 2 在那里按本机处理）
+    // 20261006 ZJH P2-2b 评审：码给 AlignErrCode::Ok 表示「BV 不设码」（FAAC 模式 1）。读平台坐标旗是对位工具状态（BV m_bReadTargetPlatformPos）：
+    // 这里按模式置（模式 1 真、其余假，读之前就置）；模式 1 读成功后读回的坐标记进对位工具（FXYA 不读也不改，沿用它们，评审 M1）
     CrossPcResult loadCrossPcTarget(AlignInput* pIn, AlignErrCode eErrPlatform, AlignErrCode eErrImage, bool bPlatformModeOnly = false);
+    // 20261006 ZJH P2-2b 评审 M1：把对位工具里的读平台坐标旗与上一次读回的目标平台坐标装进对位输入（FXYA 用：BV 不调 SetIsReadTargetPlatformPos）
+    void applyStickyTargetPlatform(AlignInput* pIn) const;
     // 20261006 ZJH 目标位置 nPos 按对位输入里的像点与轴位换算成平台坐标（BV GetTargetMarkPlatformPos 的一个位置，槽 c = nPos + N·e）
     bool targetPlatformOf(const AlignInput& in, int nPos, CoordPos* pOut) const;
     // 20261006 ZJH 对象位置 nPos 的平台坐标（BV GetObjectMarkPlatformPos：按工作槽换算全部位置、原地刷新 K-11 旧值表）；这个位置换算不出返回假
@@ -386,6 +405,8 @@ private:
     bool checkSizeDistance(MarkSide eSide, const AlignInput& in);
     bool checkSizeAngle(MarkSide eSide, const AlignInput& in);
     bool checkSizeAngleTwoPos(MarkSide eSide, const AlignInput& in);
+    // 20261006 ZJH P2-2b 评审 m10：本工位是拾取 / 点胶工位（平台表原值 PlatformPick / EnableGlue 非 0；导入写在工位 extra 的 bvPlatformTable 里）
+    bool platformPickOrGlue() const;
     // 20261006 ZJH 拍照阶段的复核（S-SNP-12、03-AC-19）：按指令规则（FTGT / FTGC / FOBJ / FOBC / FCNO / FCNT / FGTW）做；失败已记码
     bool snapSizeChecks(const SnapSpec& spec);
     // 20261006 ZJH 手动选点（04 §4.6）：对仍失败的位置逐个请界面选点，选成的写进结果槽；全部选成返回真。开着「通知 PLC」时前后写 B+56
@@ -511,6 +532,12 @@ private:
     // 20261006 ZJH 评审 m6：口径同 BV 成员——对位计算写的是**重构之后**的点（BV 在成员上原地重构，BAT:33295 / 34190），
     // FAFO 计算步也写它（换算成功的位置，不重构；BAT:25473 GetObjectMarkPlatformPos 同样写成员）
     std::vector<CoordPos> m_vecObjectPlatCache;
+    // 20261006 ZJH P2-2b 评审 M1：读目标平台坐标旗（BV m_pAlignerTool->m_bReadTargetPlatformPos）与上一次模式 1 读回后对位工具里的目标平台坐标
+    //（BV m_TargetMarkPlatformPos）。对位工具状态：只在构造时初始化，跨启停、跨切品种保留（R-067）。FACO / FALG / FAAL / FAAC / 拍完即对位 /
+    // FAFO 计算步按跨 PC 模式置（模式 1 真、其余假），FMCO 置假，FXYA 不碰——FXYA 在旗为真时沿用这里的坐标
+    bool m_bToolReadTargetPlat = false;
+    QVector<CoordPos> m_vecToolTargetPlat;    // 20261006 ZJH 目标平台坐标（N 个；读回的位置 = PLC 值，其余 = 读的那一次现算的）
+    QVector<bool> m_vecToolTargetPlatOk;      // 20261006 ZJH 各点有没有值
     quint64 m_nMmvaCount = 0;                // 20261005 ZJH 累计下发的 MMVA 次数（状态快照，用例数动作）
     int m_nLastReportTimes = 0;              // 20261005 ZJH 最近一次对位记下的「次数」（过程信息口径）
     int m_nCheckTargetDistanceIndex = 0;     // 20261005 ZJH 码 19 / 20 时置的目标距离索引（影响分离时的缺省填充）

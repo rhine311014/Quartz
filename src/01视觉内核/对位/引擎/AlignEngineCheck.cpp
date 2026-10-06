@@ -15,6 +15,8 @@
 // 已登记的偏离（差异登记表 P2-2b）：某个参与位置换算不出平台坐标时不复核（BV 沿用 K-11 旧值去比）；CheckModeOnly 强制的开关不写回品种
 //（BV 随 New*Dis 一起写进 Job.xml）；跨 PC 模式 1 的目标复核用读回的平台坐标（BV ForCheck 拿本机旧像点现算）。
 //
+// 20261006 ZJH P2-2b 评审修正：FGTW / FCNO / FCNT 集合版的复核不看 Exe*CheckModeWhenAlign（M2）；局部检查不含分离 10 位置（m7）；
+//   两位置角度不在拾取 / 点胶工位上查（m10）；手动选点整点（含辅助点）写进结果槽（m8）。
 // 手动选点（BV ExcuteManualSearch 是同步 SendMessage、没有超时、停止打断不了）：Quartz 经 IManualPickPort 发起 → 每 ≤20 ms 查一次 → 到点或停止就撤销，
 // 「通知 PLC」打开时弹框前写 B+56 = 1、全部结束写 0（单字 B+23）。任一位置取消 / 超时 / 界面不可用 → 整体失败（9102），后面的位置不再问。
 #include "AlignEngine.h"
@@ -23,6 +25,8 @@
 #include "AlignSolve.h"             // restructPoints：检查用平台坐标的辅助点重构
 #include <QCoreApplication>         // QCoreApplication::translate：报错在产生处翻译
 #include <QElapsedTimer>            // 手动选点的超时计时
+#include <QJsonObject>              // 20261006 ZJH P2-2b 评审 m10：平台表原值（拾取 / 点胶开关）
+#include <QJsonValue>               // 20261006 ZJH 原值的类型判别
 #include <algorithm>                // std::max：位置数取非负
 #include <cmath>                    // std::abs
 
@@ -326,10 +330,13 @@ bool AlignEngine::checkSizeDistance(MarkSide eSide, const AlignInput& in) {
     // 20261006 ZJH 检查模式：比对（位置码 19 / 20 的局部检查只在 4 边的矩形类判 d0 / d1，C:559-645）
     if (info.nCheckMode != 0) {
         const int nIndex = bTarget ? m_nCheckTargetDistanceIndex : m_nCheckObjectDistanceIndex;   // 20261006 ZJH 局部检查索引
+        // 20261006 ZJH P2-2b 评审 m7：BV 的局部检查只写在不分离 4 / 5 位置与分离 8 位置三个分支里（目标 C:560 / 864 / 1529、对象 2880 / 3189 / 3841），
+        // 分离 10 位置（5v5，去掉圆位置后同样是 4 条边）没有——照 BV 全判
+        const bool bLocalBranch = (edges.nCount == 4) && !(m_ws.bTargetObjectSeparate && positionNum() == 10);
         int nOnly = -1;   // 20261006 ZJH −1 = 全判
-        if (edges.nCount == 4 && nIndex == 19) {
+        if (bLocalBranch && nIndex == 19) {
             nOnly = 0;    // 20261006 ZJH 只判上边
-        } else if (edges.nCount == 4 && nIndex == 20) {
+        } else if (bLocalBranch && nIndex == 20) {
             nOnly = 1;    // 20261006 ZJH 只判下边
         }
         bPass = sizeCheckPass(edges, arrStd, dThr, nOnly);
@@ -426,8 +433,9 @@ bool AlignEngine::checkSizeAngleTwoPos(MarkSide eSide, const AlignInput& in) {
     }
     const int nN = positionNum();                         // 20261006 ZJH 位置数
     const bool bSep = m_ws.bTargetObjectSeparate;         // 20261006 ZJH 分离
-    // 20261006 ZJH 只在「不分离 N = 2」或「分离 N = 4」时生效（C:6335-6342）
-    if (!((nN == 2 && !bSep) || (nN == 4 && bSep))) {
+    // 20261006 ZJH 只在「不分离 N = 2」或「分离 N = 4」时生效（C:6335-6342）；20261006 ZJH P2-2b 评审 m10：而且不是拾取 / 点胶工位（同一条件里的
+    // m_bPlatformPick == FALSE && m_bPlatformGlue == FALSE，「仅支持上料应用」）
+    if (!((nN == 2 && !bSep) || (nN == 4 && bSep)) || platformPickOrGlue()) {
         return true;
     }
     const bool bTarget = (eSide == MarkSide::Target);   // 20261006 ZJH 侧
@@ -464,6 +472,26 @@ bool AlignEngine::checkSizeAngleTwoPos(MarkSide eSide, const AlignInput& in) {
     return true;   // 20261006 ZJH 通过
 }
 
+bool AlignEngine::platformPickOrGlue() const {
+    // 20261006 ZJH P2-2b 评审 m10：平台表的 PlatformPick / EnableGlue 没有类型化字段（拾取归 P3、点胶归 P4，导入时开着就报不支持），
+    // 原值在工位 extra 的 bvPlatformTable 里（叶子是文本，也兼容数值）
+    const QJsonObject oRaw = m_ws.extra.value(QStringLiteral("bvPlatformTable")).toObject();   // 20261006 ZJH 平台表原值
+    // 20261006 ZJH 一个开关非 0 即算开
+    auto isOn = [&oRaw](const char* szKey) {
+        const QJsonValue v = oRaw.value(QString::fromLatin1(szKey));   // 20261006 ZJH 原值
+        // 20261006 ZJH 文本按整数读（"1"），读不出按 0
+        if (v.isString()) {
+            return v.toString().trimmed().toInt() != 0;
+        }
+        // 20261006 ZJH 布尔
+        if (v.isBool()) {
+            return v.toBool();
+        }
+        return v.toDouble(0.0) != 0.0;   // 20261006 ZJH 数值；缺键 / 其它类型取 0
+    };
+    return isOn("PlatformPick") || isOn("EnableGlue");   // 20261006 ZJH 拾取或点胶
+}
+
 bool AlignEngine::snapSizeChecks(const SnapSpec& spec) {
     const AlignInput in = workingInput();   // 20261006 ZJH 拍照阶段对位工具里就是工作槽（SetTarget/ObjectMarkSearchResults 刚写过）
     const int nN = positionNum();           // 20261006 ZJH 位置数
@@ -488,9 +516,10 @@ bool AlignEngine::snapSizeChecks(const SnapSpec& spec) {
         return (uCount <= 1 || (checkSizeDistance(MarkSide::Object, in) && checkSizeAngle(MarkSide::Object, in))) &&
                (uCount != 2 || checkSizeAngleTwoPos(MarkSide::Object, in));
     }
-    // 20261006 ZJH FGTW（VA.cpp:33287-33328）：一次搜齐了全部目标位置才查距离与角度
+    // 20261006 ZJH FGTW（VA.cpp:33287-33328）：一次搜齐了全部目标位置才查距离与角度。
+    // 20261006 ZJH 评审 M2：不看 ExeTargetCheckModeWhenAlign（BV 这一段直接 CheckTargetDistance / CheckTargetAngle）
     if (spec.eCmd == BvCmd::FGTW) {
-        if (m_ws.options.bExeTargetCheckWhenAlign || spec.vecPos.size() != targetPositions().size()) {
+        if (spec.vecPos.size() != targetPositions().size()) {
             return true;
         }
         return checkSizeDistance(MarkSide::Target, in) && checkSizeAngle(MarkSide::Target, in);
@@ -587,17 +616,26 @@ bool AlignEngine::manualPickFailed(const SnapSpec& spec, SnapOutcome* pOut) {
             bAllPicked = false;
             break;
         }
-        // 20261006 ZJH 选成：写进结果槽并置 OK（BV 对话框直接改 m_mp*MarkImagePos），本次结果同步改（下游 FGAP / FGTC 用它）
+        // 20261006 ZJH 选成：写进结果槽并置 OK（BV 对话框直接改 m_mp*MarkImagePos），本次结果同步改（下游 FGAP / FGTC 用它）。
+        // 20261006 ZJH P2-2b 评审 m8：BV 把对话框的整个 CCoordPos 赋进结果槽（B:53729-53730 / 53771-53772）——主点、角度连同辅助点一起换掉；
+        // 对话框给不出辅助点就是 0，失败那一拍残留的辅助点不会被带进重构
         if (p >= 0 && p < vecSlots.size()) {
             AlignSearchSlot& slot = vecSlots[p];          // 20261006 ZJH 槽
             slot.bValid = true;                           // 20261006 ZJH OK
+            slot.coord = CoordPos();                      // 20261006 ZJH 整点换掉（先清）
             slot.coord.vPos = Vec2{res.dX, res.dY};       // 20261006 ZJH 主点
             slot.coord.dAngle = res.dAngleDeg;            // 20261006 ZJH 角度
+            // 20261006 ZJH 辅助点逐个拷（坐标与角度）
+            for (std::size_t a = 0; a < slot.coord.arrAux.size() && a < res.arrAux.size(); ++a) {
+                slot.coord.arrAux[a] = Vec2{res.arrAux[a].dX, res.arrAux[a].dY};   // 20261006 ZJH 坐标
+                slot.coord.arrAuxAngle[a] = res.arrAux[a].dAngle;                  // 20261006 ZJH 角度
+            }
         }
         r.bOk = true;                // 20261006 ZJH 本次结果：成功
         r.dX = res.dX;               // 20261006 ZJH 主点 x
         r.dY = res.dY;               // 20261006 ZJH 主点 y
         r.dAngleDeg = res.dAngleDeg; // 20261006 ZJH 角度
+        r.arrAux = res.arrAux;       // 20261006 ZJH 评审 m8：辅助点同步（对话框给的）
         logProcess(QCoreApplication::translate("AlignEngine", "[位置%1]手动选点 (%2, %3)").arg(p + 1).arg(res.dX, 0, 'f', 3).arg(res.dY, 0, 'f', 3));
     }
     // 20261006 ZJH 结束写 0（无论成败；停止运行时同样复位，PLC 不会一直以为视觉在等人）

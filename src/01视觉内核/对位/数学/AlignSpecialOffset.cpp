@@ -116,7 +116,7 @@ CoordPos targetFixOffsetSourcePoint(const CoordPos& posTarget, const Axis3& axis
 }
 
 AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const std::vector<CoordPos>& vecTarget, const AlignLayout& layout,
-                                   const AlignSolveParam& solve, PlatformType eType, OffsetEntry* pFix) {
+                                   const AlignSolveParam& solve, PlatformType eType, OffsetEntry* pFix, AlignSolveResult* pSolve) {
     // 20261006 ZJH 输出指针校验
     if (pFix == nullptr) {
         return AlignStatus::InvalidArgument;  // 20261006 ZJH 无处可写
@@ -135,6 +135,10 @@ AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const
     // 20261006 ZJH 求解失败：BV「计算目标固定补偿(失败)」返回 FALSE
     if (eSolve != AlignStatus::Ok) {
         return eSolve;  // 20261006 ZJH 透传
+    }
+    // 20261006 ZJH P2-2b 评审 m9：调用方要这次求解的偏差（写对位工具的产品 / 平台偏差）
+    if (pSolve != nullptr) {
+        *pSolve = result;
     }
     const double dThetaP = result.poseProduct.dDeg;  // 20261006 ZJH θp（已 SN，与 BV m_ProductOffset.m_dAngle 一致）
     double dObjX = 0.0;  // 20261006 ZJH 对象 X 累加

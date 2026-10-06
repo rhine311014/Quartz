@@ -10,6 +10,7 @@
 // 落盘失败不覆盖现有数据（S-RT-11）、CheckModeOnly（C-10）、品种与标定数量不等（S-CFG-16）、平台表回退（07 §4.5）。
 #include <doctest/doctest.h>
 #include "AlignDataStore.h"     // 落盘后回读
+#include "AlignEngineTestSupport.h"   // 20261006 ZJH P2-2b 评审 M7：导入的工位 extra 交给引擎台架起一次
 #include "AlignHomography.h"    // projectH：样例 H 投影核对（07-R-36）
 #include "AlignTestSupport.h"   // ALIGN_CHECK_NEAR、样例 H（与 02 章同一份数）
 #include "BvConfigImporter.h"   // 被测
@@ -970,6 +971,42 @@ TEST_CASE("P2-2b S-CFG-09 BV 导入：跨 PC 目标（TargetInfoCommunicationMod
     QString strErr2;
     CHECK_FALSE(runImport(fx2.strRoot, &res2, &strErr2, true));
     CHECK(strErr2.contains(QStringLiteral("TargetInfoCommunicationModeInDifferentPC")));
+}
+
+TEST_CASE("P2-2b 评审 M7 R-088 BV 导入：系统级 TargetInDifferentComputer / ObjectInDifferentComputer 只标记、原值照导（BV 运行时不读，只界面层用）；"
+          "引擎正常起，跨 PC 指令照常可用") {
+    Fixture fx;                                                                  // 20261006 ZJH 夹具副本
+    replaceFirst(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<EnableGlue>0</EnableGlue>"),
+                 QStringLiteral("<EnableGlue>0</EnableGlue><TargetInDifferentComputer>1</TargetInDifferentComputer>"
+                                "<ObjectInDifferentComputer>1</ObjectInDifferentComputer>"));   // 20261006 ZJH 平台表两个分机开关
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><TargetInfoCommunicationModeInDifferentPC>2</TargetInfoCommunicationModeInDifferentPC>"));
+    BvImportResult res;
+    QString strErr;
+    const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261006 ZJH 不放行不支持项：必须照样导得进（修前报不支持被拒）
+    INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+    REQUIRE(bOk);
+    CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("TargetInDifferentComputer")));
+    CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("ObjectInDifferentComputer")));
+    CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    const AlignWorkstationConfig& ws = res.config.vecWorkstations.at(0);
+    CHECK_FALSE(ws.extra.contains(QStringLiteral("bvUnsupported")));
+    const QJsonObject oRaw = ws.extra.value(QStringLiteral("bvPlatformTable")).toObject();   // 20261006 ZJH 平台表原值
+    CHECK(oRaw.value(QStringLiteral("TargetInDifferentComputer")).toString() == QStringLiteral("1"));
+    CHECK(oRaw.value(QStringLiteral("ObjectInDifferentComputer")).toString() == QStringLiteral("1"));
+    // 20261006 ZJH 引擎：带着导入写下的工位 extra 与跨 PC 模式起得来，FGTP（拍目标写临时区）照常回成功
+    quartz::test::AlignEngineRig rig;                                            // 20261006 ZJH 台架（不分离 2 位、假端口）
+    rig.ws.extra = ws.extra;
+    rig.ws.options.nTarInfoCommModeInDiffPc = ws.options.nTarInfoCommModeInDiffPc;
+    QString strStart;
+    const bool bStarted = rig.start(&strStart);
+    INFO("启动：", s(strStart));
+    REQUIRE(bStarted);
+    const quartz::test::PlcReply r = rig.runCommand(93, {5});                    // 20261006 ZJH FGTP 码 4：全部位置
+    REQUIRE(r.bDone);
+    CHECK(r.nCode == 93);
+    CHECK(r.nR == 0);
 }
 
 TEST_CASE("S-REG-01 S-REG-12 P2-2c BV 导入：单字模式（RegiterType=0）正常装配——照导为单字、不再记「P1 不执行」，也不算不支持") {

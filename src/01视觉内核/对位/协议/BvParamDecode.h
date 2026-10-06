@@ -84,7 +84,7 @@ struct BvPositionOptions {
 // 20261005 ZJH 展开结果
 struct BvPositionSet {
     std::vector<int> vecPos;     // 20261005 ZJH 位置下标（按 BV 生成顺序）；可能为空（如 N=2 时码 19 的 N/4=0 个）
-    int nDistanceIndex = 0;      // 20261005 ZJH 码 19 / 20 时置的距离检查索引（FTGT/FTGC 置目标侧、FOBJ 置对象侧）；0 = 不置
+    int nDistanceIndex = 0;      // 20261005 ZJH 码 19 / 20 时置的距离检查索引（FTGT 置目标侧、FOBJ 置对象侧；20261006 ZJH P2-2b 评审 m7：FTGC / FOBC 不置）；0 = 不置
 };
 
 // 20261005 ZJH 展开失败的原因

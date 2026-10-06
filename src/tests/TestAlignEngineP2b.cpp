@@ -9,7 +9,9 @@
 #include "AlignEngineSimSupport.h"
 #include <QElapsedTimer>  // 20261006 ZJH FCPI 等待与手动选点超时的计时
 #include <QThread>        // 20261006 ZJH 等待
+#include <QJsonObject>    // 20261006 ZJH P2-2b 评审 m10：平台表原值（拾取 / 点胶开关）
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -149,6 +151,8 @@ public:
     void setPoint(double dX, double dY) { std::lock_guard<std::mutex> l(m_mutex); m_dX = dX; m_dY = dY; }
     void setPollsBeforeAnswer(int n) { std::lock_guard<std::mutex> l(m_mutex); m_nPollsBefore = n; }
     void setUnavailable(bool b) { std::lock_guard<std::mutex> l(m_mutex); m_bUnavailable = b; }
+    // 20261006 ZJH P2-2b 评审 m8：对话框给出的辅助点 k（不设 = 0，同「对话框没给」）
+    void setAux(int k, double dX, double dY) { std::lock_guard<std::mutex> l(m_mutex); m_arrAux[static_cast<std::size_t>(k)] = PosAux{dX, dY, 0.0}; }
     std::vector<ManualPickRequest> requests() { std::lock_guard<std::mutex> l(m_mutex); return m_vecReq; }
     std::vector<quint64> cancels() { std::lock_guard<std::mutex> l(m_mutex); return m_vecCancel; }
 
@@ -170,6 +174,7 @@ public:
         pOut->dX = m_dX;
         pOut->dY = m_dY;
         pOut->dAngleDeg = 0.0;
+        pOut->arrAux = m_arrAux;   // 20261006 ZJH P2-2b 评审 m8：整个 CCoordPos（含辅助点）
         return ManualPickState::Picked;
     }
     void cancelPick(quint64 nRequestId) override {
@@ -185,6 +190,7 @@ private:
     int m_nPollsBefore = 0;
     int m_nPolls = 0;
     bool m_bUnavailable = false;
+    std::array<PosAux, 4> m_arrAux{};   // 20261006 ZJH P2-2b 评审 m8：对话框给出的辅助点
     std::vector<ManualPickRequest> m_vecReq;
     std::vector<quint64> m_vecCancel;
 };
@@ -629,6 +635,8 @@ TEST_CASE("S-CMD-16 跨 PC 模式 2：FACO 从 T 读 41 个双字（目标图像
     worldB(rigR, simR);
     REQUIRE(rigR.runCommand(93, {12}).nR == 0);         // 20261006 ZJH FGTP 后半
     const std::vector<std::int32_t> vecBlock = peekTB(rigR, 41);
+    // 20261006 ZJH P2-2b 评审 m3：FGTP 不做分离时的目标缺省填充（目标数组前半不 OK，BV 同），本机参照的 FACO 改由 FTGT 拍目标（同一处、同一轴位）
+    REQUIRE(rigR.runCommand(20, {12}).nR == 0);
     REQUIRE(rigR.runCommand(25, {12}).nR == 0);         // 20261006 ZJH FOBJ 前半
     const PlcReply rRef = rigR.runCommand(30, {1});     // 20261006 ZJH FACO（跨 300 mm 必超限，偏差照写，S-CMD-02）
     REQUIRE(rRef.bDone);
@@ -662,6 +670,7 @@ TEST_CASE("S-CMD-16 跨 PC 模式 1：FACO 从 T 读 33 个双字（目标平台
     worldB(rigR, simR);
     REQUIRE(rigR.runCommand(91, {12}).nR == 0);         // 20261006 ZJH FGTW 后半：T = 平台坐标块
     const std::vector<std::int32_t> vecBlock = peekTB(rigR, 33);
+    REQUIRE(rigR.runCommand(20, {12}).nR == 0);         // 20261006 ZJH P2-2b 评审 m3：本机参照的目标改由 FTGT 拍（FGTW 不做目标缺省填充）
     REQUIRE(rigR.runCommand(25, {12}).nR == 0);
     const PlcReply rRef = rigR.runCommand(30, {1});
     REQUIRE(rRef.bDone);
@@ -1289,4 +1298,549 @@ TEST_CASE("04 §4.6 开了手动选点但没接界面端口：按「没选成」
     REQUIRE(r.bDone);
     CHECK(r.nR == -1);
     CHECK(rig.status().eLastError == AlignErrCode::ManualPickFailed);
+}
+
+// ============================================================================
+// 20261006 ZJH P2-2b 评审修正（差异登记表「P2-2b 评审修正」：D-145 起、R-083 起）
+// ============================================================================
+
+namespace {
+
+// 20261006 ZJH 跨 PC 模式 1 平台坐标块的一组：位置号（0 起原样）、平台坐标 X / Y / D、拍照轴位 X / Y / D（mm / 度）
+struct PlatItem {
+    int nPos = 0;       // 20261006 ZJH 位置号
+    double dX = 0.0;    // 20261006 ZJH 平台 X
+    double dY = 0.0;    // 20261006 ZJH 平台 Y
+    double dD = 0.0;    // 20261006 ZJH 平台 D
+    double dAx = 0.0;   // 20261006 ZJH 轴 X
+    double dAy = 0.0;   // 20261006 ZJH 轴 Y
+    double dAd = 0.0;   // 20261006 ZJH 轴 D
+};
+
+// 20261006 ZJH 跨 PC 模式 1 的临时区块（33 个双字，05 §10.1）：[n, (位置, X, Y, D)×n, (位置, 轴X, 轴Y, 轴D)×n]，其余补 0
+std::vector<std::int32_t> platformBlock(const std::vector<PlatItem>& vecItems) {
+    std::vector<std::int32_t> vec{static_cast<std::int32_t>(vecItems.size())};   // 20261006 ZJH 组数
+    for (const PlatItem& it : vecItems) {
+        vec.push_back(it.nPos);
+        vec.push_back(ints(it.dX));
+        vec.push_back(ints(it.dY));
+        vec.push_back(ints(it.dD));
+    }
+    for (const PlatItem& it : vecItems) {
+        vec.push_back(it.nPos);
+        vec.push_back(ints(it.dAx));
+        vec.push_back(ints(it.dAy));
+        vec.push_back(ints(it.dAd));
+    }
+    vec.resize(33, 0);   // 20261006 ZJH 定长 33
+    return vec;
+}
+
+// 20261006 ZJH 防撞限位放到 ±1000（分离布景对象在取料位、目标在装配位，偏差三百来 mm）
+void wideMoveLimit(AlignEngineRig& rig) {
+    rig.ws.options.moveLimit.dMaxX = 1000.0;
+    rig.ws.options.moveLimit.dMaxY = 1000.0;
+    rig.ws.options.moveLimit.dMaxD = 1000.0;
+    rig.ws.options.moveLimit.dMinX = -1000.0;
+    rig.ws.options.moveLimit.dMinY = -1000.0;
+    rig.ws.options.moveLimit.dMinD = -1000.0;
+}
+
+// 20261006 ZJH 任意位置数的布景：位置 k 的目标 Mark 在 vecWorld[k]，对象 Mark 在它旁边 (+0.3, −0.2)，相机 k 对准 vecWorld[k]（不转、0.01 mm/px）
+void setupGridSim(VirtualXydPlatform& sim, const std::vector<Vec2>& vecWorld) {
+    sim.vecTarget = vecWorld;
+    sim.vecObject0.clear();
+    sim.vecCam.clear();
+    for (const Vec2& w : vecWorld) {
+        sim.vecObject0.push_back(w + Vec2{0.3, -0.2});
+        VirtualXydPlatform::Camera c;
+        c.vCenterWorld = w;
+        sim.vecCam.push_back(c);
+    }
+    sim.vRotCenter0 = Vec2{3.0, -4.0};
+    sim.dNoisePx = 0.0;
+}
+
+// 20261006 ZJH 品种 0 检查组 0 的目标距离：检查模式、阈值 0.01、标准 [100, 50, 50, 50]（4 边矩形只有上边对）
+void setTargetRectCheck(AlignEngineRig& rig) {
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
+        REQUIRE_FALSE(p.vecChecks.isEmpty());
+        AlignCheckInfo& c = p.vecChecks[0];
+        c.bCheckDistanceValid = true;
+        c.nCheckMode = 1;
+        c.bCheckTargetDis = true;
+        c.dTargetDisThreshold = 0.01;
+        c.arrTargetDis[0] = 100.0;
+        c.arrTargetDis[1] = 50.0;
+        c.arrTargetDis[2] = 50.0;
+        c.arrTargetDis[3] = 50.0;
+    }));
+}
+
+}  // namespace
+
+TEST_CASE("评审 M1 R-083 FXYA 不读跨 PC 目标（VA:58887-60049 不调 CommuciateGetTarget*）：开着模式 2、本机没拍目标 → 入口无条件查「目标已拍好」"
+          "（VA:59159），回 [37, −1]、记 7000，临时区一次都不读") {
+    AlignEngineRig rig(4, true);
+    rig.ws.options.nTarInfoCommModeInDiffPc = 2;
+    startPlain(rig);
+    pokeTB(rig, {1, 2, ints(100.0), ints(200.0), 0, 0, 0, 0, 2, 0, 0});   // 20261006 ZJH 一块合法的图像坐标块（位置 2）
+    const PlcReply r = rig.runCommand(37, {1, 1});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nCode == 37);
+    CHECK(r.nR == -1);
+    CHECK(rig.status().eLastError == AlignErrCode::TargetSearchErr);
+    CHECK(r.readsAt(kT) == 0);   // 20261006 ZJH 修前 FXYA 读临时区（按 FAAL 口径推断，R-068）
+}
+
+TEST_CASE("评审 M1 R-083 读平台坐标旗粘滞：FACO 开模式 1 读回目标平台坐标后，FXYA 不读也不重置——Case2 沿用上一次读回的坐标"
+          "（临时区随后被改写也不看），算出的绝对位与 FACO 逐值相同") {
+    VirtualXydPlatform sim;
+    setupSeparateB(sim, 1.2, -0.7, 0.8);
+    AlignEngineRig rig(4, true);
+    rig.ws.options.nTarInfoCommModeInDiffPc = 1;
+    wideMoveLimit(rig);
+    seedCalibB(rig, sim);
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) { p.precision.nMaxTimes = 0; }));   // 20261006 ZJH M = 0：动一次即回（X-49）
+    sim.attach(rig.io, rig.port);
+    sim.publishAxes(rig.io);
+    startB(rig);
+    REQUIRE(rig.runCommand(20, {12}).nR == 0);   // 20261006 ZJH FTGT 后半：本机目标（「目标已拍好」）
+    pokeTB(rig, platformBlock({{2, -47.0, 303.0, 0.0}, {3, 53.0, 302.5, 0.0}}));   // 20261006 ZJH 另一台工控机给的目标平台坐标（轴位 0）
+    REQUIRE(rig.runCommand(25, {12}).nR == 0);   // 20261006 ZJH FOBJ 前半
+    const PlcReply rFaco = rig.runCommand(30, {1});
+    REQUIRE(rFaco.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    REQUIRE(rFaco.nR == 0);
+    REQUIRE(rFaco.readsAt(kT) == 1);             // 20261006 ZJH FACO 读了临时区（SetIsReadTargetPlatformPos(TRUE)）
+    const Axis3 a1 = rig.status().lastOutputs.axisAbsolute;   // 20261006 ZJH 用读回坐标算出的 A
+    // 20261006 ZJH 临时区改写：FXYA 若读临时区，算出来就不同
+    pokeTB(rig, platformBlock({{2, -40.0, 290.0, 0.0}, {3, 60.0, 291.0, 0.0}}));
+    const PlcReply r = rig.runCommand(37, {1, 1}, {}, 10000);
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nCode == 37);
+    CHECK(r.nR == 0);
+    CHECK(r.readsAt(kT) == 0);
+    const Axis3 a2 = rig.status().lastOutputs.axisAbsolute;   // 20261006 ZJH FXYA 第 0 轮的 A
+    CHECK(a2.dX == doctest::Approx(a1.dX).epsilon(1e-12));
+    CHECK(a2.dY == doctest::Approx(a1.dY).epsilon(1e-12));
+    CHECK(a2.dD == doctest::Approx(a1.dD).epsilon(1e-12));
+}
+
+TEST_CASE("评审 M2 R-075 订正 尺寸复核不看 Exe*CheckModeWhenAlign 的三处（VA:33287-33328、19158 / 19194、19843 / 19879、29368）：FGTW、FCNO 全部 / 集合版、"
+          "FCNT 集合版开着「对位时检查」照样复核，超差回失败") {
+    SUBCASE("FGTW（分离 4 位，目标两 Mark 距离 100、标准 99）") {
+        VirtualXydPlatform sim;
+        setupSeparateB(sim, 1.2, -0.7, 0.8);
+        AlignEngineRig rig(4, true);
+        rig.ws.options.bExeTargetCheckWhenAlign = true;
+        setDistanceCheck(rig, true, false, 1, 99.0);
+        worldB(rig, sim);
+        const PlcReply r = rig.runCommand(91, {12});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 91);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::TargetProductSizeWarn);
+    }
+    SUBCASE("FCNO 全部（码 4）与集合版（掩码 259 → 位置 0、1）") {
+        VirtualXydPlatform sim;
+        sim.setupDefault(0.6, -0.4, 0.9, 0.0);
+        AlignEngineRig rig;
+        rig.ws.options.bExeTargetCheckWhenAlign = true;
+        setDistanceCheck(rig, true, false, 1, 99.0);
+        worldB(rig, sim);
+        PlcReply r = rig.runCommand(83, {5});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 83);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::TargetProductSizeWarn);
+        r = rig.runCommand(83, {259});
+        REQUIRE(r.bDone);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::TargetProductSizeWarn);
+    }
+    SUBCASE("FCNT 集合版（掩码 259 → 位置 0、1；对象两 Mark 距离 100、标准 1）") {
+        VirtualXydPlatform sim;
+        sim.setupDefault(0.6, -0.4, 0.9, 0.0);
+        AlignEngineRig rig;
+        rig.ws.options.bExeObjectCheckWhenAlign = true;
+        setDistanceCheck(rig, false, true, 1, 1.0);
+        worldB(rig, sim);
+        const PlcReply r = rig.runCommand(51, {259});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 51);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::ObjectProductSizeWarn);
+    }
+}
+
+TEST_CASE("评审 M3 R-085 FAFO 计算步模式 1：读回的目标点先加回 s⊙(A[N−1] − A_i)（BAT:25835-25863）再退回目标标定轴位——"
+          "同一组平台坐标、位置 2 的读回轴位不同，求出的目标固定补偿相同") {
+    VirtualXydPlatform sim;
+    setupSeparateB(sim, 1.2, -0.7, 0.8);
+    AlignEngineRig rig(4, true);
+    rig.ws.options.nTarInfoCommModeInDiffPc = 1;
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) { p.bTargetFixOffsetEnable = true; }));
+    worldB(rig, sim);
+    REQUIRE(rig.runCommand(25, {12}).nR == 0);   // 20261006 ZJH FOBJ 前半
+    pokeTB(rig, platformBlock({{2, -47.0, 303.0, 0.0}, {3, 53.0, 302.5, 0.0}}));
+    PlcReply r = rig.runCommand(92, {2, 12, 1});   // 20261006 ZJH FAFO 计算步 → 组 1
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    REQUIRE(r.nR == 0);
+    pokeTB(rig, platformBlock({{2, -47.0, 303.0, 0.0, 1.0, 0.5, 0.0}, {3, 53.0, 302.5, 0.0}}));   // 20261006 ZJH 位置 2 的轴位 (1, 0.5)
+    r = rig.runCommand(92, {2, 12, 2});            // 20261006 ZJH → 组 2
+    REQUIRE(r.bDone);
+    REQUIRE(r.nR == 0);
+    const AlignProduct* pP = rig.store->products()->product(0);
+    REQUIRE(pP != nullptr);
+    const OffsetEntry f1 = pP->arrTargetFixOffset[0];
+    const OffsetEntry f2 = pP->arrTargetFixOffset[1];
+    CHECK(f2.dX == doctest::Approx(f1.dX).epsilon(1e-9));   // 20261006 ZJH 修前位置 2 多平移 s⊙(1, 0.5)：组 2 的 X / Y 偏开
+    CHECK(f2.dY == doctest::Approx(f1.dY).epsilon(1e-9));
+    CHECK(f2.dD == doctest::Approx(f1.dD).epsilon(1e-9));
+}
+
+TEST_CASE("评审 M4 R-072 订正 D-145 FSPE 切曝光失败回失败（BV CameraExposureSetting 返回假回 FALSE，VA:50737-50744）：位置 2 的相机不收曝光 → "
+          "两个位置都下发过，回 [68, −1]、记 3010（相机在采集）") {
+    AlignEngineRig rig;
+    FakePositionPort::Station st;   // 20261006 ZJH 位置 2 的工位：曝光写不进去
+    st.bExposureOk = false;
+    rig.port.setStation(QStringLiteral("S1"), st);
+    startPlain(rig);
+    rig.port.clearRecords();
+    const PlcReply r = rig.runCommand(68, {0, 5, 1});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nCode == 68);
+    CHECK(r.nR == -1);
+    CHECK(rig.status().eLastError == AlignErrCode::CameraExposureSetParamErr);
+    CHECK(rig.port.exposures().size() == 2);   // 20261006 ZJH BV 各位置并行切，失败的不挡别的
+}
+
+TEST_CASE("评审 M5 R-069 订正 FGTW / FGTP 的扩展号照分发器（VA:4855-4875、4924-4952、5100-5130）：开着多标定扩展时一定设——"
+          "开 TargetSearchExProduct 且号合法用 nP4−1、越界设 0 不回失败；没开 TargetSearchExProduct 设 0") {
+    AlignEngineRig rig(4, true);
+    rig.ws.nCalibExtensionNum = 1;
+    rig.ws.options.bTargetSearchExProduct = true;
+    startPlain(rig);
+    PlcReply r = rig.runCommand(93, {12, 1, 0, 2});   // 20261006 ZJH nP4 = 2 → 扩展号 1
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nR == 0);
+    CHECK(rig.status().nExProductIndex == 1);
+    r = rig.runCommand(93, {12, 1, 0, 5});            // 20261006 ZJH nP4 = 5 → 4 > 扩展数 + 1：设 0、照常拍（修前回 5000）
+    REQUIRE(r.bDone);
+    CHECK(r.nR == 0);
+    CHECK(rig.status().nExProductIndex == 0);
+    rig.engine->stop();
+    rig.engine.reset();
+    rig.ws.options.bTargetSearchExProduct = false;
+    rig.ws.options.bObjectSearchExProduct = true;
+    startB(rig);
+    REQUIRE(rig.runCommand(25, {12, 0, 2}).nR == 0);   // 20261006 ZJH FOBJ nP3 = 2 → 扩展号 1
+    REQUIRE(rig.status().nExProductIndex == 1);
+    r = rig.runCommand(93, {12, 1, 0, 2});
+    REQUIRE(r.bDone);
+    CHECK(r.nR == 0);
+    CHECK(rig.status().nExProductIndex == 0);          // 20261006 ZJH 没开 TargetSearchExProduct：分发器设 0（修前粘滞为 1）
+}
+
+TEST_CASE("评审 M6 R-087 居中基准 + 跨 PC 模式 1（主会话裁定照 BV）：居中那一次目标仍取读回的平台坐标、目标轴位换成十字的 0"
+          "（BAT:34436-34439、34935-34941）——读回轴位为 0 且补偿全 0 时 Bench 区（居中 O）与 MOVE_POS（主对位 O）逐值相同") {
+    VirtualXydPlatform sim;
+    setupSeparateB(sim, 1.2, -0.7, 0.8);
+    AlignEngineRig rig(4, true);
+    rig.ws.options.nTarInfoCommModeInDiffPc = 1;
+    rig.ws.options.bEnableAlignBenchCenter = true;
+    wideMoveLimit(rig);
+    worldB(rig, sim);
+    pokeTB(rig, platformBlock({{2, -47.0, 303.0, 0.0}, {3, 53.0, 302.5, 0.0}}));
+    REQUIRE(rig.runCommand(25, {12}).nR == 0);   // 20261006 ZJH FOBJ 前半（目标位置从没取过图：十字像点无效）
+    const PlcReply r = rig.runCommand(30, {1});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nR == 0);   // 20261006 ZJH 修前居中那一次换成十字像点：目标位置没取过图 → −4（7103）
+    REQUIRE(r.vecBackup.size() == 3);
+    REQUIRE(r.vecMovePos.size() == 3);
+    CHECK(r.vecBackup == r.vecMovePos);
+}
+
+TEST_CASE("评审 M8 R-070 订正 FGAP 切曝光的候补号 = P2−1 原值（VA:26312）：P2 = 3 按候补 2 的对象曝光切；P2 = 0（−1）BV 参数错整次不切") {
+    AlignEngineRig rig;
+    rig.ws.options.bSearchShutter = true;
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
+        p.object.bCandidateEnable = true;
+        p.object.arrCandidateValid[2] = true;
+        for (auto& arr : p.object.vecShutters) {
+            arr[2].bShutterEnable = true;   // 20261006 ZJH 候补 2：曝光 7.5 ms
+            arr[2].dShutterMs = 7.5;
+        }
+    }));
+    startPlain(rig);
+    rig.port.clearRecords();
+    REQUIRE(rig.runCommand(24, {1, 3}).nR == 0);
+    QVector<PosExposure> vecExp = rig.port.exposures();
+    REQUIRE(vecExp.size() == 1);
+    CHECK(vecExp[0].bShutter);                  // 20261006 ZJH 修前按候补 0 切（曝光开关关）
+    CHECK(vecExp[0].dShutterMs == 7.5);
+    rig.port.clearRecords();
+    REQUIRE(rig.runCommand(24, {1, 0}).nR == 0);   // 20261006 ZJH 候补开、P2 = 0：搜模板 0，曝光不切
+    CHECK(rig.port.exposures().isEmpty());
+}
+
+TEST_CASE("评审 m1 R-090 FWDR 位置号 4（P2 = 5）在 N ≥ 5 时取全部 N 个位置的均值再算半径（VA:64301-64314，03 §2.28）") {
+    VirtualXydPlatform sim;
+    setupGridSim(sim, {Vec2{-100.0, 0.0}, Vec2{0.0, 0.0}, Vec2{100.0, 0.0}, Vec2{-100.0, 50.0}, Vec2{100.0, 60.0}});
+    AlignEngineRig rig(5, false);
+    worldB(rig, sim);
+    REQUIRE(rig.runCommand(20, {5}).nR == 0);   // 20261006 ZJH FTGT 全部 5 个位置
+    const PlcReply r = rig.runCommand(61, {0, 5});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nR == 0);
+    // 20261006 ZJH 均值 = (0, 22) − C0 (3, −4) = (−3, 26)；修前只取位置 4：(100 − 3, 60 + 4)
+    CHECK(std::abs(r.vecMovePos[0] - ints(std::hypot(3.0, 26.0))) <= 1);
+}
+
+TEST_CASE("评审 m2 / m3 R-086 FGTP 不查目标工具（VA:35207-35227）、FGTW / FGTP 入口不做分离时的目标缺省填充（只有 FTGT / FTGC / FCNO / FTOC / FCNT / FXYA 做）") {
+    AlignEngineRig rig(4, true);
+    rig.ws.vecPositions[2].target.strNode.clear();   // 20261006 ZJH 位置 3 没映射目标节点
+    startPlain(rig);
+    PlcReply r = rig.runCommand(93, {12});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nR == 0);                                // 20261006 ZJH 修前预检报 2011
+    const AlignEngineStatus s = rig.status();
+    REQUIRE(s.vecTarget.size() == 4);
+    CHECK_FALSE(s.vecTarget[0].bValid);              // 20261006 ZJH 修前入口把 [0, 2) 填成 (0,0,0) + OK
+    CHECK_FALSE(s.vecTarget[1].bValid);
+    r = rig.runCommand(91, {12});                    // 20261006 ZJH FGTW 照查目标工具
+    REQUIRE(r.bDone);
+    CHECK(r.nR == -1);
+    CHECK(rig.status().eLastError == AlignErrCode::TargetSearchToolInvalid);
+}
+
+TEST_CASE("评审 m4 R-089 FGOW 不切曝光（VA:64505-65220 没有 CameraExposureSetting）；只在成功且 SaveAlignPos、非自动或第 1 轮时落盘（VA:65083-65089）") {
+    SUBCASE("不切曝光；定位失败不落盘") {
+        AlignEngineRig rig;
+        rig.ws.options.bSearchShutter = true;
+        startPlain(rig);
+        REQUIRE(rig.runCommand(25, {5}).nR == 0);   // 20261006 ZJH FOBJ 两个位置：成功并落盘
+        REQUIRE(rig.store->searchData(0)->vecObject[0].bValid);
+        rig.port.clearRecords();
+        rig.port.setFailSearches(10);
+        const PlcReply r = rig.runCommand(62, {1, 1});
+        REQUIRE(r.bDone);
+        CHECK(r.nR == -1);
+        CHECK(rig.port.exposures().isEmpty());       // 20261006 ZJH 修前按候补切了一次
+        CHECK_FALSE(rig.status().vecObject[0].bValid);
+        CHECK(rig.store->searchData(0)->vecObject[0].bValid);   // 20261006 ZJH 修前失败结果也落盘
+    }
+    SUBCASE("SaveAlignPos 关：成功也不落盘") {
+        VirtualXydPlatform sim;
+        sim.setupDefault(0.6, -0.4, 0.0, 0.0);
+        AlignEngineRig rig;
+        rig.ws.options.bSaveAlignPos = false;
+        worldB(rig, sim);
+        const PlcReply r = rig.runCommand(62, {1, 1});
+        REQUIRE(r.bDone);
+        INFO(rig.status().strLastError.toStdString());
+        CHECK(r.nR == 0);
+        CHECK(rig.status().vecObject[0].bValid);
+        CHECK_FALSE(rig.store->searchData(0)->vecObject[0].bValid);
+    }
+}
+
+TEST_CASE("评审 m5 R-091 D-146 预检补齐：FOBG 查目标工具（VA:25967-25997）、FTGG 查相机（及目标工具，VA:17815-17880）、FCPI 查对象工具（VA:50762-50785）") {
+    SUBCASE("FOBG：目标工具无效 → 2011") {
+        AlignEngineRig rig;
+        rig.ws.vecPositions[0].target.strNode.clear();
+        startPlain(rig);
+        const PlcReply r = rig.runCommand(28, {2});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 28);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::TargetSearchToolInvalid);
+    }
+    SUBCASE("FTGG：相机没在采集 → 3000（BV 预检失败回「成功 + 像点」，X-22，【修】回失败）") {
+        AlignEngineRig rig;
+        FakePositionPort::Station st;
+        st.bReady = false;
+        rig.port.setStation(QStringLiteral("S1"), st);
+        startPlain(rig);
+        const PlcReply r = rig.runCommand(23, {1});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 23);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::CameraNotGrab);
+    }
+    SUBCASE("FTGG：目标工具无效 → 2011") {
+        AlignEngineRig rig;
+        rig.ws.vecPositions[1].target.strNode.clear();
+        startPlain(rig);
+        const PlcReply r = rig.runCommand(23, {1});
+        REQUIRE(r.bDone);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::TargetSearchToolInvalid);
+    }
+    SUBCASE("FCPI：对象工具无效 → 2010、不发事件") {
+        AlignEngineRig rig;
+        rig.opts.nFcpiSettleMs = 0;
+        rig.ws.vecPositions[0].object.strNode.clear();
+        startPlain(rig);
+        std::atomic<int> nEvents{0};
+        rig.engine->setDisplaySwitchListener([&](int) { ++nEvents; });
+        const PlcReply r = rig.runCommand(81, {1});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 81);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::ObjectSearchToolInvalid);
+        CHECK(nEvents.load() == 0);
+    }
+}
+
+TEST_CASE("评审 m6 R-092 跨 PC 位置号越界的错误码照 BV（PLC 只见 −1）：FAAC 模式 2 记 1004（VA:5947）、模式 1 不设码（VA:6003）；FAFO 计算步记 5000（VA:48380）") {
+    SUBCASE("FAAC 模式 2") {
+        AlignEngineRig rig(4, true);
+        rig.ws.options.nTarInfoCommModeInDiffPc = 2;
+        startPlain(rig);
+        pokeTB(rig, {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});   // 20261006 ZJH 位置号 0：对象那一半
+        const PlcReply r = rig.runCommand(33, {1, 1});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 33);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::PlatformPosNumError);
+    }
+    SUBCASE("FAAC 模式 1") {
+        AlignEngineRig rig(4, true);
+        rig.ws.options.nTarInfoCommModeInDiffPc = 1;
+        startPlain(rig);
+        pokeTB(rig, {1, 1, 0, 0, 0, 1, 0, 0, 0});          // 20261006 ZJH 位置号 1
+        const PlcReply r = rig.runCommand(33, {1, 1});
+        REQUIRE(r.bDone);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::Ok);
+    }
+    SUBCASE("FAFO 计算步（模式 1）") {
+        AlignEngineRig rig(4, true);
+        rig.ws.options.nTarInfoCommModeInDiffPc = 1;
+        REQUIRE(rig.editProduct(0, [](AlignProduct& p) { p.bTargetFixOffsetEnable = true; }));
+        startPlain(rig);
+        pokeTB(rig, {1, 1, 0, 0, 0, 1, 0, 0, 0});
+        const PlcReply r = rig.runCommand(92, {2, 12, 1});
+        REQUIRE(r.bDone);
+        CHECK(r.nCode == 92);
+        CHECK(r.nR == -1);
+        CHECK(rig.status().eLastError == AlignErrCode::CmdParamIsError);
+    }
+}
+
+TEST_CASE("评审 m7 R-093 码 19 / 20 的局部尺寸复核照 BV：FTGC 不置距离索引（VA:16030、16203-16224）→ 四条边全判；分离 N = 8 的 FTGT 只判上边") {
+    VirtualXydPlatform sim;
+    setupGridSim(sim, {Vec2{0.0, 0.0}, Vec2{100.0, 0.0}, Vec2{0.0, 100.0}, Vec2{100.0, 100.0},
+                       Vec2{0.0, 300.0}, Vec2{100.0, 300.0}, Vec2{0.0, 400.0}, Vec2{100.0, 400.0}});
+    AlignEngineRig rig(8, true);
+    setTargetRectCheck(rig);
+    worldB(rig, sim);
+    REQUIRE(rig.runCommand(21, {12, 1}).nR == -1);   // 20261006 ZJH FTGC 后半全部：下 / 左 / 右边不符，失败（结果槽照写）
+    PlcReply r = rig.runCommand(21, {20, 1});        // 20261006 ZJH FTGC 码 19（位置 4、5）
+    REQUIRE(r.bDone);
+    CHECK(r.nR == -1);                               // 20261006 ZJH 修前置了索引 19、只判上边 → 成功
+    CHECK(rig.status().eLastError == AlignErrCode::TargetProductSizeWarn);
+    r = rig.runCommand(20, {20});                    // 20261006 ZJH FTGT 码 19：BV 置索引、分离 N = 8 有局部检查
+    REQUIRE(r.bDone);
+    CHECK(r.nR == 0);
+}
+
+TEST_CASE("评审 m7 R-093 分离 N = 10 没有局部尺寸复核（VAC 局部检查只在不分离 4 / 5、分离 8）：FTGT 码 19 照样四条边全判") {
+    VirtualXydPlatform sim;
+    setupGridSim(sim, {Vec2{50.0, 50.0}, Vec2{0.0, 0.0}, Vec2{100.0, 0.0}, Vec2{0.0, 100.0}, Vec2{100.0, 100.0},
+                       Vec2{50.0, 350.0}, Vec2{0.0, 300.0}, Vec2{100.0, 300.0}, Vec2{0.0, 400.0}, Vec2{100.0, 400.0}});
+    AlignEngineRig rig(10, true);
+    setTargetRectCheck(rig);
+    worldB(rig, sim);
+    REQUIRE(rig.runCommand(20, {12}).nR == -1);   // 20261006 ZJH FTGT 后半全部：失败（结果槽照写）
+    const PlcReply r = rig.runCommand(20, {20});  // 20261006 ZJH FTGT 码 19（位置 5、6）
+    REQUIRE(r.bDone);
+    CHECK(r.nR == -1);                            // 20261006 ZJH 修前按 4 边局部检查只判上边 → 成功
+    CHECK(rig.status().eLastError == AlignErrCode::TargetProductSizeWarn);
+}
+
+TEST_CASE("评审 m8 R-094 手动选点把对话框给的整个点（含辅助点）写进结果槽（B:53729-53730 / 53771-53772）；对话框没给的辅助点清零，不带失败那一拍的辅助点") {
+    FakeManualPickPort pick;
+    pick.setPoint(321.5, 654.25);
+    pick.setAux(0, 330.0, 660.0);
+    AlignEngineRig rig;
+    rig.ws.options.bManualAfTarSearchFail = true;
+    FakePositionPort::Station st;   // 20261006 ZJH 定位结果带辅助点（失败也带，S-SNP-06）
+    for (FakePositionPort::Mark& mk : st.arrCand) {
+        mk.arrAux[0] = PosAux{5.0, 6.0, 0.0};
+        mk.arrAux[1] = PosAux{7.0, 8.0, 0.0};
+    }
+    rig.port.setStation(QStringLiteral("S0"), st);
+    rig.port.setStation(QStringLiteral("S1"), st);
+    startWithPick(rig, &pick);
+    rig.port.setFailSearches(10);
+    const PlcReply r = rig.runCommand(20, {5});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    REQUIRE(r.nR == 0);
+    const std::shared_ptr<const AlignSearchData> pSd = rig.store->searchData(0);
+    REQUIRE(pSd);
+    REQUIRE(pSd->vecTarget.size() == 2);
+    CHECK(pSd->vecTarget[0].coord.vPos.dX == 321.5);
+    CHECK(pSd->vecTarget[0].coord.arrAux[0].dX == 330.0);   // 20261006 ZJH 修前保留失败那一拍的 (5, 6)
+    CHECK(pSd->vecTarget[0].coord.arrAux[0].dY == 660.0);
+    CHECK(pSd->vecTarget[0].coord.arrAux[1].dX == 0.0);     // 20261006 ZJH 修前 (7, 8)
+    CHECK(pSd->vecTarget[0].coord.arrAux[1].dY == 0.0);
+}
+
+TEST_CASE("评审 m9 R-095 对位工具里的产品 / 平台偏差：FAFO 计算步用它的求解结果覆盖（BAT:26230-26304）——之后 FGPO 回的不再是上一次 FACO 的产品偏差") {
+    VirtualXydPlatform sim;
+    setupSeparateB(sim, 1.2, -0.7, 0.8);
+    AlignEngineRig rig(4, true);
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) { p.bTargetFixOffsetEnable = true; }));
+    worldB(rig, sim);
+    REQUIRE(rig.runCommand(20, {12}).nR == 0);            // 20261006 ZJH FTGT 后半（轴位 0）
+    sim.moveRelative(rig.io, Axis3{1.0, 0.5, 0.0});       // 20261006 ZJH 平台走开：对象在另一个轴位拍
+    REQUIRE(rig.runCommand(25, {12}).nR == 0);            // 20261006 ZJH FOBJ 前半
+    const PlcReply rFaco = rig.runCommand(30, {1});       // 20261006 ZJH 超限（跨 300 mm），偏差照算、不消耗拍照状态
+    REQUIRE(rFaco.bDone);
+    REQUIRE(rig.status().eLastError == AlignErrCode::PlatformMoveOverFlow);
+    PlcReply r = rig.runCommand(67);
+    REQUIRE(r.nR == 0);
+    const std::vector<std::int32_t> vecFaco = r.vecBackup;   // 20261006 ZJH FACO 的产品偏差
+    r = rig.runCommand(92, {2, 12, 1});                    // 20261006 ZJH FAFO 计算步
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    REQUIRE(r.nR == 0);
+    r = rig.runCommand(67);
+    REQUIRE(r.nR == 0);
+    CHECK(r.vecBackup != vecFaco);                         // 20261006 ZJH 修前 FGPO 仍回 FACO 那一次的
+}
+
+TEST_CASE("评审 m10 R-096 两位置角度复核不在拾取 / 点胶工位上做（VAC:6335-6342）：平台表 PlatformPick = 1 时标准错 30° 也通过") {
+    VirtualXydPlatform sim;
+    sim.setupDefault(0.6, -0.4, 0.9, 0.0);
+    AlignEngineRig rig;
+    rig.ws.options.bSizeCheckAngleEnable = true;
+    QJsonObject oRaw;   // 20261006 ZJH 导入写下的平台表原值（叶子都是文本）
+    oRaw.insert(QStringLiteral("PlatformPick"), QStringLiteral("1"));
+    rig.ws.extra.insert(QStringLiteral("bvPlatformTable"), oRaw);
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
+        AlignCheckInfo& c = p.vecChecks[0];
+        c.bCheckDistanceValid = true;
+        c.nCheckMode = 1;
+        c.bCheckTargetAngle = true;
+        c.dTargetAngleThreshold = 0.01;
+        c.arrTargetAngle[0] = 30.0;
+    }));
+    worldB(rig, sim);
+    const PlcReply r = rig.runCommand(20, {5});
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nR == 0);   // 20261006 ZJH 修前与上料工位同样查、回 2027
 }
