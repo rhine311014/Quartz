@@ -36,14 +36,12 @@ struct SwitchItem {
 
 // 20261005 ZJH 平台选项里 P1 不支持的开关（非 0 即不支持；10 章 §1.1 各期）
 // 20261006 ZJH P2-2a：多目标对位（EnableMutiTarget）与居中基准（EnableAlignBenchCenter）已接进引擎，移出本表、在 readOptions 里读成有类型字段
+// 20261006 ZJH P2-2b：跨 PC 目标（TargetInfoCommunicationModeInDifferentPC）与手动选点三项（ManualAfTarSearchFail / ManualAfObjSearchFail /
+// SetVisionManualSearchToPLC）已接进引擎，同样移出本表、读成有类型字段
 const SwitchItem kUnsupportedOptions[] = {
     {"EnableTargetAndObjectPositionVirtualMode", QT_TRANSLATE_NOOP("BvImport", "对象 / 目标虚拟点模式（虚拟模式，P2）")},
-    {"TargetInfoCommunicationModeInDifferentPC", QT_TRANSLATE_NOOP("BvImport", "跨 PC 交换目标坐标（P2）")},
     {"EnablePlatformFit", QT_TRANSLATE_NOOP("BvImport", "贴合轴（P6）")},
     {"SendMulAlignResult", QT_TRANSLATE_NOOP("BvImport", "对位一次发送多个结果（P2）")},
-    {"ManualAfTarSearchFail", QT_TRANSLATE_NOOP("BvImport", "目标定位失败后手动选点（P2）")},
-    {"ManualAfObjSearchFail", QT_TRANSLATE_NOOP("BvImport", "对象定位失败后手动选点（P2）")},
-    {"SetVisionManualSearchToPLC", QT_TRANSLATE_NOOP("BvImport", "定位失败通知 PLC 弹手动定位框（P2）")},
     {"AlignAccordingToPickEnable", QT_TRANSLATE_NOOP("BvImport", "拾取按上料对位（P3）")},
     {"EnableCimDataSend", QT_TRANSLATE_NOOP("BvImport", "CIM 数据上传（P7）")},
     {"TarObjCamSepNoAxisCalib", QT_TRANSLATE_NOOP("BvImport", "分离相机像素映射（P6）")},
@@ -395,6 +393,12 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     // 20261006 ZJH P2-2a 接线的两项（结构缺省 0；DEF:1137 起，「if (FindElem) 读」）
     if (!in.readBool(QStringLiteral("EnableMutiTarget"), BvKeyRule::Optional, &o.bEnableMultiTarget, pErr)) return false;            // 20261006 ZJH 多目标对位（原拼写）
     if (!in.readBool(QStringLiteral("EnableAlignBenchCenter"), BvKeyRule::Optional, &o.bEnableAlignBenchCenter, pErr)) return false;   // 20261006 ZJH 居中基准对位
+    // 20261006 ZJH P2-2b 接线的四项（结构缺省 0；VBA:3690-3695 等「if (FindElem) 读」）。跨 PC 模式 BV 不核范围（0 / 1 / 2 以外的值按 0 走），
+    // 这里按 A 阶段裁定越界拒绝并点名，免得导入后现场以为开着跨 PC 而实际按本机目标跑
+    if (!in.readInt(QStringLiteral("TargetInfoCommunicationModeInDifferentPC"), BvKeyRule::Optional, 0, 2, &o.nTarInfoCommModeInDiffPc, pErr)) return false;   // 20261006 ZJH 跨 PC 目标
+    if (!in.readBool(QStringLiteral("ManualAfTarSearchFail"), BvKeyRule::Optional, &o.bManualAfTarSearchFail, pErr)) return false;   // 20261006 ZJH 目标失败手动选点
+    if (!in.readBool(QStringLiteral("ManualAfObjSearchFail"), BvKeyRule::Optional, &o.bManualAfObjSearchFail, pErr)) return false;   // 20261006 ZJH 对象失败手动选点
+    if (!in.readBool(QStringLiteral("SetVisionManualSearchToPLC"), BvKeyRule::Optional, &o.bSetVisionManualSearchToPlc, pErr)) return false;   // 20261006 ZJH 手动选点通知 PLC
     // 20261005 ZJH 平台选项里的通信项（进 comm）
     if (!in.readBool(QStringLiteral("ReadWriteAxisPosWithCmd"), BvKeyRule::Optional, &pComm->bCombined, pErr)) return false;   // 20261005 ZJH 合帧
     if (!in.readBool(QStringLiteral("VisionOnLineStatus"), BvKeyRule::Optional, &pComm->bVisionOnlineStatus, pErr)) return false;   // 20261005 ZJH 视觉在线状态

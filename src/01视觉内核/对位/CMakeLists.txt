@@ -43,6 +43,9 @@ add_library(quartz_align_math STATIC
     # 20261006 ZJH P2-1：八字、目标固定补偿、分区域补偿、居中基准的数学部分（S-OFS-07/08/09、S-ITR-07）
     数学/AlignSpecialOffset.h
     数学/AlignSpecialOffset.cpp
+    # 20261006 ZJH P2-2b：尺寸复核（CheckMode）的边长 / 夹角与超差判定（S-IN-04、K-24、X-47）
+    数学/AlignSizeCheck.h
+    数学/AlignSizeCheck.cpp
 )
 # 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），所以把 数学/ 作为 PUBLIC include 目录
 target_include_directories(quartz_align_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/数学)
@@ -123,6 +126,11 @@ add_library(quartz_align STATIC
     引擎/AlignEngineAlign.cpp
     # 20261006 ZJH P2-2a：扩展槽 / 多目标槽、居中基准、分区域补偿与 FMCO / FAFO 执行体
     引擎/AlignEngineP2.cpp
+    # 20261006 ZJH P2-2b：跨 PC 目标与 FGTW / FGTP、FGAP / FGTC、FTGG / FOBG、FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN 执行体
+    引擎/AlignEngineP2b.cpp
+    # 20261006 ZJH P2-2b：尺寸复核（CheckMode）与手动选点的引擎侧；手动选点端口接口（界面实现在 P2-5，用例用替身）
+    引擎/AlignEngineCheck.cpp
+    引擎/IManualPickPort.h
     # 20261005 ZJH P1-4（C 阶段）：标定族执行体 FCLB（nMarkType=1 九点 + 求精）/ FCCI
     引擎/AlignEngineCalib.cpp
 )

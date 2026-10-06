@@ -33,6 +33,21 @@ enum class AlignErrCode : int {
     ObjectSearchToolInvalid = 2010,      // 20261005 ZJH eObjectSearchToolInvalid：对象模板无效（Quartz：位置没映射对象节点）
     TargetSearchToolInvalid = 2011,      // 20261005 ZJH eTargetSearchToolInvalid：目标模板无效
     CalibSearchToolInvalid = 2015,       // 20261005 ZJH eCalibObjectSearchToolInvalid：标定模板无效（Quartz：位置没映射标定节点）
+    ProductIndexFaOutOfRange = 2016,     // 20261006 ZJH P2-2b eProductIndexFaIsOutRange：大品种号越界（FPEP / FPCP / FPRN）
+    ProductIndexChdOutOfRange = 2017,    // 20261006 ZJH eProductIndexChdIsOutRange：小品种号越界
+    ProductIndexAllOutOfRange = 2018,    // 20261006 ZJH eProductIndexAllOutRange：全局品种号越界
+    ProductNewFailed = 2019,             // 20261006 ZJH eProductNewIsFailed：新建品种失败（FPCP 整族复制补小品种）
+    ProductEmptyFailed = 2020,           // 20261006 ZJH eProductEmptyIsFailed：大品种清空失败
+    ProductChdEmptyFailed = 2021,        // 20261006 ZJH eProductChdEmptyIsFailed：小品种清空失败（BV FPCP 小品种复制失败也借这个码）
+    ProductCopyFailed = 2022,            // 20261006 ZJH eProductCopyIsFailed：品种复制失败
+    ProductNameLengthOutOfRange = 2023,  // 20261006 ZJH eProductIndexNameLengthIsOutRange：品种名长度越界（FPRN 的 P3）
+    ObjectProductSizeWarn = 2024,        // 20261006 ZJH eObjectProductSizeWarn：对象尺寸复核超差（S-IN-04）
+    TargetProductSizeWarn = 2025,        // 20261006 ZJH eTargetProductSizeWarn：目标尺寸复核超差
+    ObjectProductAngleWarn = 2026,       // 20261006 ZJH eObjectProductAngleWarn：对象角度复核超差（X-47 修正开关打开时才可能）
+    TargetProductAngleWarn = 2027,       // 20261006 ZJH eTargetProductAngleWarn：目标角度复核超差
+    ObjectImageSizeWarn = 2028,          // 20261006 ZJH eObjectImageSizeWarn：对象相对图像中心的偏差超出图像（FGAP）
+    TargetImageSizeWarn = 2029,          // 20261006 ZJH eTargetImageSizeWarn：像点超出图像（FTGG / FOBG）
+    ImageCenterSizeWarn = 2030,          // 20261006 ZJH eImageCenterSizeWarn：目标相对图像中心的偏差超出图像（FGTC）
     SearchToolSearchFailed = 2032,       // 20261005 ZJH eSearchToolSearchFailed：定位失败（附位置）
     CalibSearchErr = 2033,               // 20261005 ZJH eCalibSearchErr：标定走位后定位失败
     CameraNotGrab = 3000,                // 20261005 ZJH eCameraNotGrab：相机未在采集
@@ -46,6 +61,7 @@ enum class AlignErrCode : int {
     CommProRegPackErr = 4005,            // 20261005 ZJH eCommProRegPackReadErr：寄存器打包失败（整数化越界等）
     CommProRegAnalysizeReadDataErr = 4006,      // 20261005 ZJH 解析读取数据失败（PLC 拒绝 / 应答不对）
     CommProRegAnalysizeWriteResultErr = 4008,   // 20261005 ZJH 解析写入结果失败（回复写不出去）
+    GetTargetMarkPlatformPosIndexErr = 4021,    // 20261006 ZJH P2-2b eGetTargetMarkPlatformPosIndexErr：跨 PC 读回的目标位置号不在 [N/2, N)
     CmdParamIsError = 5000,              // 20261005 ZJH eCmdParamIsError：指令参数不正确
     CmdCommCommandUnknow = 5001,         // 20261005 ZJH eCmdCommCommandUnknow：指令不存在 / 未实现 / 握手失败
     CalibWholeDmcodeFailed = 6000,       // 20261006 ZJH eCalibWholeDmcodeFailed：未开启全局靶标（二维码）标定（FAFO 目标步，关联标定归 P6）
@@ -74,9 +90,11 @@ enum class AlignErrCode : int {
     BeyondAlignOffSetRange = 8005,       // 20261005 ZJH eBeyondAlignOffSetRange：补偿超上限
     SetAlignOffSetFail = 8006,           // 20261005 ZJH eSetAlignOffSetFail：设置补偿 / 精度失败（读备用轴位失败也借用这一句）
     TargetFixOffsetError = 8014,         // 20261006 ZJH eTargetFixOffsetError：目标（固定）补偿功能未开启（FAFO 计算步）
+    GetIsMarkPlatformPosError = 8015,    // 20261006 ZJH P2-2b eGetIsMarkPlatformPosError：Mark 平台坐标无效（FGTW / FGOW / FWLD / FWDR 换算失败）
     MulAlignNumOver = 8016,              // 20261005 ZJH eMulAlignNumOver：限定次数内未达对位精度（闭环对位）
     EngineStopped = 9100,                // 20261005 ZJH Quartz 补：停止运行打断了这条指令（S-RT-02 / S-MV-06）
-    AlignNotImplemented = 9101           // 20261005 ZJH Quartz 补：P1 不做的分支（FCLB 的 nMarkType 0 / 5 等，归 P6）
+    AlignNotImplemented = 9101,          // 20261005 ZJH Quartz 补：P1 不做的分支（FCLB 的 nMarkType 0 / 5 等，归 P6）
+    ManualPickFailed = 9102              // 20261006 ZJH P2-2b Quartz 补：手动选点没选成（取消 / 超时 / 界面没接上；BV 没有超时，QU-10）
 };
 
 // 20261005 ZJH 对位库错误号（AlignError −1…−10）→ 内部错误码 7100…7109；None 与非法值给 AlignDeviationFailed（调用方只在失败时调）
@@ -124,7 +142,31 @@ struct AlignEngineOptions {
     //（按上面的规则：缺省拒收、沿用上一次对位指令留下的粘滞号；AcceptAsZeroGroup 时为零补偿）；
     // 真 = 按意图用 P4 / P5 解出的补偿号（v−1 或 v−101）
     bool bAlignAfterSearchUseOffsetIndex = false;
+    // ---- 20261006 ZJH P2-2b ----
+    int nFcpiSettleMs = 500;             // 20261006 ZJH FCPI 投递「切显示工位」后等多久再回复（BV Sleep(500)，S-CMD-17；用例调短）
+    // 20261006 ZJH FCPI 工位号的上限（BV GetPlatformNum：系统里的对位工位数）。组合根按 align 段的工位数给；
+    // QZ-20：参数 0..4 兼容，向上扩展到实际工位数（BV 只认 0..4）
+    int nSystemPlatformNum = 1;
 };
+
+// 20261006 ZJH P2-2b FCPI 切显示工位的事件（S-CMD-17、08-UI-14）：nIndex = PLC 的 P1 原值（0 = 全部工位，k = 第 k 个工位）。
+// 在**引擎线程**上调，不得阻塞（界面实现应投递到主线程，P2-5 接）；「同值不重复切换」由接收方判（BV 主窗口只在索引与上次不同时切，
+// VisionASMDLG.cpp:4064-4075）——引擎每条 FCPI 都发
+using AlignDisplaySwitchFn = std::function<void(int nIndex)>;
+
+// 20261006 ZJH P2-2b FPEP / FPCP 对模板的动作（BV ProductEmpty 清品种目录里的模板、ProductCopy 逐个复制各类模板库）。
+// 模板在 Quartz 里属位置工位的节点参数（P1-7 按品种切模板），引擎够不着方案，只发事件；组合根 / 界面接（P2-5），没接时只记日志
+enum class AlignProductOp {
+    Cleared,   // 20261006 ZJH 品种 nDst 被清空：它的定位模板（目标 / 对象 / 标定）应一并清掉
+    Copied     // 20261006 ZJH 品种 nSrc 复制到 nDst：nSrc 的定位模板应复制给 nDst
+};
+struct AlignProductOpEvent {
+    AlignProductOp eOp = AlignProductOp::Cleared;   // 20261006 ZJH 动作
+    int nSrc = -1;                                  // 20261006 ZJH 源品种（0 起；清空时为 −1）
+    int nDst = -1;                                  // 20261006 ZJH 目的品种（0 起）
+};
+// 20261006 ZJH 品种动作的监听：在引擎线程上调，不得阻塞
+using AlignProductOpListener = std::function<void(const AlignProductOpEvent&)>;
 
 // 20261005 ZJH 一个结果槽的摘要（界面与用例看）
 struct AlignSlotBrief {

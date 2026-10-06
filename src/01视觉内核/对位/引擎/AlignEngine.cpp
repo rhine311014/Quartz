@@ -109,6 +109,9 @@ AlignEngine::AlignEngine(const AlignWorkstationConfig& ws, const AlignSystemConf
         m_pLink = std::make_unique<BvLink>(m_pIo, lo);            // 20261005 ZJH 协议层
     }
     m_status.strWorkstation = m_ws.strName;   // 20261005 ZJH 快照里的工位名（构造时线程还没起，不用锁）
+    // 20261006 ZJH P2-2b R-066：对位工具状态只在构造时初始化（BV 对位工具构造），之后跨启停、跨切品种保留——
+    // 最近输出与残留偏差靠成员缺省值（全 0、m_bHasOutputs 假），K-11 旧值表按位置数建 N 个缺省点
+    m_vecObjectPlatCache.assign(static_cast<std::size_t>(std::max(0, m_ws.nPositionNum)), CoordPos());
 }
 
 AlignEngine::~AlignEngine() {
@@ -263,6 +266,16 @@ void AlignEngine::discardInternalState() {
         QZ_LOGI(kLogTag, QStringLiteral("对位工位 %1：作废未执行的内部指令 %2 条%3").arg(m_ws.strName).arg(nDropped)
                              .arg(bWasChecking ? QStringLiteral("，复位固定目标验证旗") : QString()));
     }
+}
+
+void AlignEngine::setDisplaySwitchListener(AlignDisplaySwitchFn fn) {
+    std::lock_guard<std::mutex> lock(m_mutexEvents);   // 20261006 ZJH P2-2b 与引擎线程取监听互斥
+    m_fnDisplaySwitch = std::move(fn);                  // 20261006 ZJH 换监听
+}
+
+void AlignEngine::setProductOpListener(AlignProductOpListener fn) {
+    std::lock_guard<std::mutex> lock(m_mutexEvents);   // 20261006 ZJH P2-2b 与引擎线程取监听互斥
+    m_fnProductOp = std::move(fn);                      // 20261006 ZJH 换监听
 }
 
 AlignEngineStatus AlignEngine::status() const {
@@ -445,6 +458,9 @@ void AlignEngine::executeCommand(const BvCommand& cmd) {
     // 之后独立的对象拍照会误用视觉记录的当前位与延时 2）
     m_bAutoAlign = false;   // 20261005 ZJH 复位
     m_nAlignTime = 1;       // 20261005 ZJH 复位
+    // 20261006 ZJH P2-2b 码 19 / 20 的局部尺寸复核索引：指令结束清（BV FTGT / FOBJ 结束时复位，03 §3.1）
+    m_nCheckTargetDistanceIndex = 0;
+    m_nCheckObjectDistanceIndex = 0;
     m_dLastCmdMs = static_cast<double>(foundation::nowUs() - m_cmd.nStartUs) / 1000.0;   // 20261005 ZJH 耗时
     logProcess(QStringLiteral("-指令[%1]:执行结束 耗时:%2ms").arg(strName).arg(m_dLastCmdMs, 0, 'f', 3));   // i18n: skip
     ++m_nCommandCount;      // 20261005 ZJH 处理完一条
@@ -473,6 +489,14 @@ void AlignEngine::dispatchNormal(const BvCommand& cmd) {
         {BvCmd::FXYA, &AlignEngine::cmdFxya},                                            // 20261005 ZJH 对象候补闭环
         {BvCmd::FCLB, &AlignEngine::cmdFclb}, {BvCmd::FCCI, &AlignEngine::cmdFcci},     // 20261005 ZJH 标定、复制标定
         {BvCmd::FMCO, &AlignEngine::cmdFmco}, {BvCmd::FAFO, &AlignEngine::cmdFafo},     // 20261006 ZJH P2-2a 多组补偿、目标固定补偿
+        {BvCmd::FGTW, &AlignEngine::cmdFgtw}, {BvCmd::FGTP, &AlignEngine::cmdFgtp},     // 20261006 ZJH P2-2b 跨 PC 目标：拍目标写临时区
+        {BvCmd::FGAP, &AlignEngine::cmdFgap}, {BvCmd::FGTC, &AlignEngine::cmdFgtc},     // 20261006 ZJH P2-2b 相对图像中心的偏差
+        {BvCmd::FTGG, &AlignEngine::cmdFtgg}, {BvCmd::FOBG, &AlignEngine::cmdFobg},     // 20261006 ZJH P2-2b 回读像点
+        {BvCmd::FWLD, &AlignEngine::cmdFwld}, {BvCmd::FWDR, &AlignEngine::cmdFwdr},     // 20261006 ZJH P2-2b 查平台坐标 / 半径
+        {BvCmd::FGOW, &AlignEngine::cmdFgow}, {BvCmd::FSPE, &AlignEngine::cmdFspe},     // 20261006 ZJH P2-2b 拍对象取平台坐标、预切曝光
+        {BvCmd::FCPI, &AlignEngine::cmdFcpi},                                            // 20261006 ZJH P2-2b 切显示工位
+        {BvCmd::FPEP, &AlignEngine::cmdFpep}, {BvCmd::FPCP, &AlignEngine::cmdFpcp},     // 20261006 ZJH P2-2b 清空 / 复制品种
+        {BvCmd::FPRN, &AlignEngine::cmdFprn},                                            // 20261006 ZJH P2-2b 品种改名
     };
     // 20261005 ZJH 查表执行
     for (const Entry& e : s_arrHandlers) {
@@ -659,13 +683,14 @@ bool AlignEngine::loadRuntime(int nProduct, QString* pErr) {
     m_bTargetSucceed = bTargetAll;   // 20261005 ZJH 目标已拍好
     m_bObjectSucceed = bObjectAll;   // 20261005 ZJH 对象已拍好
     m_nProduct = nProduct;           // 20261005 ZJH 当前品种
-    // 20261006 ZJH P2-2a 评审 M2 查明 BV 不重建对位工具（下面「对位工具重建」的前提不成立）：最近输出、残留偏差与 K-11 旧值表跨启停 / 切品种
-    // 该不该保留属行为变化（FGPO、FALG 失败回复的 A、拍完即对位失败带的轴位），本轮不动，待主会话裁定（差异登记表「P2-2a 评审修正」另发现一条）
-    m_bHasOutputs = false;           // 20261005 ZJH 对位工具重建：上一次的对位输出作废
-    m_lastOutputs = AlignOutputs();  // 20261005 ZJH 清零
-    m_poseRawProduct = Pose();       // 20261005 ZJH 原始产品偏差清零
-    m_poseRawPlatform = Pose();      // 20261005 ZJH 原始平台偏差清零
-    m_vecObjectPlatCache.assign(static_cast<std::size_t>(std::max(0, nN)), CoordPos());   // 20261005 ZJH 对象平台坐标旧值（新工具里是缺省构造的 0）
+    // 20261006 ZJH P2-2b R-066（主会话裁定：照 BV）：BV InitAlignTool 只在 m_pAlignerTool 为空时新建对位工具（VA.cpp:30607-30609），
+    // 切品种与挂起 / 恢复都沿用同一个工具，SetMarkNum 对已有成员只 resize（BAT:701-735）——工具里的最近输出（P / C / O / A）、
+    // 残留偏差与 K-11 旧值表（m_ObjectMarkPlatformPos）都跨启停、跨切品种保留。所以这里**不再清零**它们（只在构造时初始化）：
+    // FGPO 回的仍是上一次的 P，FALG 失败带的 A 仍含上一次的残留平台偏差，拍完即对位失败带的轴位仍是上一次的输出。
+    // 旧值表长度跟位置数（构造时已按 N 建好；位置数不会在引擎生命期里变，这里只兜底）
+    if (m_vecObjectPlatCache.size() != static_cast<std::size_t>(std::max(0, nN))) {
+        m_vecObjectPlatCache.assign(static_cast<std::size_t>(std::max(0, nN)), CoordPos());   // 20261006 ZJH 长度不对才重建（缺省构造的 0）
+    }
     // 20261006 ZJH 评审 F2：对位工具换成这个品种的参数（BV SetProductAlignerParam）——三个粘滞号取这个品种自己记下的，没设过的是 0
     const OffsetIndexSet idx = m_mapOffsetIndex.value(nProduct);   // 20261006 ZJH 没有这一格时值初始化 = 全 0（BV 构造初值）
     m_nOffsetIndex = idx.nOffset;          // 20261006 ZJH 补偿号
@@ -699,7 +724,8 @@ Axis3 AlignEngine::currentMovementAxis() const {
     const AlignProduct product = effectiveProduct(m_nProduct, &bOk);        // 20261006 ZJH 当前品种（工具里的产品参数：反向开关在这里）
     const OutputReverseFlags reverse = bOk ? product.outputReverse : OutputReverseFlags();   // 20261006 ZJH 取不到品种就不取反
     Axis3 axis;                                                             // 20261006 ZJH 结果 A
-    // 20261006 ZJH A = a0 + s⊙(残留平台偏差)（BAT:26581-26726；m_poseRawPlatform 只在求解成功时写、loadRuntime 清零 = 对位工具重建）。
+    // 20261006 ZJH A = a0 + s⊙(残留平台偏差)（BAT:26581-26726；m_poseRawPlatform 只在求解成功时写）。
+    // 20261006 ZJH P2-2b R-066：残留偏差跨启停、跨切品种保留（BV 对位工具不重建），只在引擎构造时为 0——没对过位才是 a0 本身。
     // 直线驱动越界（X-05）算不出来：按 a0 给（偏差那一份为 0）
     if (absoluteTargetAxis(m_poseRawPlatform, m_vecObjectAxisAlign[nBase], m_ws.platform, reverse, &axis) != AlignStatus::Ok) {
         return m_vecObjectAxisAlign[nBase];

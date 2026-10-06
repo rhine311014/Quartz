@@ -762,7 +762,7 @@ TEST_CASE("S-RT-05 P1-4D 切曝光：只写相机不进重连副本；第一次�
 // ============================================================================
 
 TEST_CASE("S-CFG-17 R-019 D-056 R-018 对位装配：没有 align 段什么都不建；引用对不上、位置工位不是软触发、通道帧太小、引擎选项写错、"
-          "位置工位的相机喂给非位置工位、运行数据读坏都在装配期点名失败；尺寸复核不执行点名告警") {
+          "位置工位的相机喂给非位置工位、运行数据读坏都在装配期点名失败；尺寸复核由引擎执行、不再告警（P2-2b）") {
     E2E w;
     QString strErr;
     // 20261006 ZJH ① 没有 align 段：成功、不活跃
@@ -868,7 +868,8 @@ TEST_CASE("S-CFG-17 R-019 D-056 R-018 对位装配：没有 align 段什么都�
         REQUIRE_MESSAGE(w.assembler.build(s2, w.camTemplate, &strErr), strErr.toStdString());
         CHECK_MESSAGE(w.alignAsm.build(s2, w.assembler, &strErr), strErr.toStdString());
     }
-    // 20261006 ZJH ⑨ 评审 F5：CheckModeOnly（BV 装载品种时强制尺寸复核）——P1 引擎不执行尺寸复核，装配成功但点名告警，不静默
+    // 20261006 ZJH ⑨ 评审 F5：CheckModeOnly（BV 装载品种时强制尺寸复核）。20261006 ZJH P2-2b：引擎已执行尺寸复核（S-IN-04），
+    // 装配成功且不再告警「不执行」（原 P1 口径作废）
     {
         AlignConfig cfg = alignConfigOf(false);
         cfg.system.bCheckModeOnly = true;   // 20261006 ZJH 导入时键在即真（C-10）
@@ -880,8 +881,8 @@ TEST_CASE("S-CFG-17 R-019 D-056 R-018 对位装配：没有 align 段什么都�
         for (const QString& strWarn : w.alignAsm.warnings()) {
             if (strWarn.contains(QStringLiteral("尺寸复核")) && strWarn.contains(QString::fromLatin1(kWs))) bWarned = true;
         }
-        CHECK(bWarned);
-        // 20261006 ZJH 没开就不告警
+        CHECK_FALSE(bWarned);   // 20261006 ZJH P2-2b：引擎执行复核，不再告警
+        // 20261006 ZJH 没开同样不告警
         REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
         REQUIRE_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
         for (const QString& strWarn : w.alignAsm.warnings()) {

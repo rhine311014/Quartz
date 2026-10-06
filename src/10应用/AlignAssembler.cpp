@@ -300,6 +300,8 @@ QString AlignAssembler::slotKey(const align::AlignSystemConfig& sys, const align
     oOpts.insert(QStringLiteral("calibRefineSettleMs"), opts.nCalibRefineSettleMs);
     oOpts.insert(QStringLiteral("offsetIndexRule"), static_cast<int>(opts.eOffsetIndexRule));
     oOpts.insert(QStringLiteral("aasOffsetIndex"), opts.bAlignAfterSearchUseOffsetIndex);
+    oOpts.insert(QStringLiteral("fcpiSettleMs"), opts.nFcpiSettleMs);              // 20261006 ZJH P2-2b FCPI 等待
+    oOpts.insert(QStringLiteral("systemPlatformNum"), opts.nSystemPlatformNum);    // 20261006 ZJH P2-2b 工位数变了不复用（FCPI 上限）
     o.insert(QStringLiteral("_engineOptions"), oOpts);   // 20261006 ZJH 并进判据
     o.insert(QStringLiteral("_dataRoot"), m_strDataRoot.isEmpty() ? foundation::Paths::recipes() : m_strDataRoot);   // 20261006 ZJH 数据根变了也不复用
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));   // 20261006 ZJH 规范化文本
@@ -436,6 +438,8 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
             clearAll();
             return fail(pErr, strErr);
         }
+        // 20261006 ZJH P2-2b FCPI 工位号上限 = 系统里的对位工位数（BV GetPlatformNum；QZ-20 向上扩展到实际工位数）
+        plan.opts.nSystemPlatformNum = static_cast<int>(cfg.vecWorkstations.size());
         plan.strKey = slotKey(cfg.system, plan.ws, plan.opts);   // 20261006 ZJH 复用判据
         vecPlan.push_back(plan);                                  // 20261006 ZJH 收进
     }
@@ -501,7 +505,6 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
             clearAll();
             return fail(pErr, strErr);   // 20261006 ZJH 原因已翻译、已点名
         }
-        noteSizeChecks(cfg.system, plan.ws, store);   // 20261006 ZJH 评审 F5：尺寸复核不执行，点名告警
     }
     m_vecSlots = std::move(vecNew);   // 20261006 ZJH 生效
     m_setStations = setStations;      // 20261006 ZJH 位置工位
@@ -635,43 +638,6 @@ bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, co
         }
     }
     return true;   // 20261006 ZJH 都输出
-}
-
-void AlignAssembler::noteSizeChecks(const align::AlignSystemConfig& sys, const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store) {
-    const std::shared_ptr<const align::AlignProductTable> pTable = store.products();   // 20261006 ZJH 品种表快照
-    // 20261006 ZJH 没有品种表：没东西可报
-    if (!pTable) {
-        return;
-    }
-    QStringList lstProducts;   // 20261006 ZJH 尺寸复核生效的品种（1 起）
-    double dMinThr = -1.0;     // 20261006 ZJH 生效的最小阈值（mm；−1 = 还没有）
-    for (int p = 0; p < pTable->vecProducts.size(); ++p) {
-        bool bOn = false;   // 20261006 ZJH 这个品种的距离检查生效
-        for (const align::AlignCheckInfo& c : pTable->vecProducts[p].vecChecks) {
-            // 20261006 ZJH CheckModeOnly：BV 装载品种时强制目标 / 对象距离检查 = 1（S-CFG-07、C-10）；否则看品种自己的开关
-            const bool bTar = sys.bCheckModeOnly || c.bCheckTargetDis;   // 20261006 ZJH 目标距离检查
-            const bool bObj = sys.bCheckModeOnly || c.bCheckObjectDis;   // 20261006 ZJH 对象距离检查
-            if (bTar) dMinThr = (dMinThr < 0.0) ? c.dTargetDisThreshold : std::min(dMinThr, c.dTargetDisThreshold);   // 20261006 ZJH 取最小阈值
-            if (bObj) dMinThr = (dMinThr < 0.0) ? c.dObjectDisThreshold : std::min(dMinThr, c.dObjectDisThreshold);
-            bOn = bOn || bTar || bObj;   // 20261006 ZJH 有一项就算
-        }
-        if (bOn) lstProducts << QString::number(p + 1);   // 20261006 ZJH 记下
-    }
-    // 20261006 ZJH 都没开：不报
-    if (lstProducts.isEmpty()) {
-        return;
-    }
-    // 20261006 ZJH 品种太多时只列前 10 个
-    const QString strList = lstProducts.size() > 10 ? (QStringList(lstProducts.mid(0, 10)).join(QStringLiteral(", ")) + QStringLiteral(" …"))
-                                                    : lstProducts.join(QStringLiteral(", "));
-    const QString strWarn = QCoreApplication::translate("quartz::app::AlignAssembler",
-                                                        "对位工位 %1：品种 %2 的尺寸复核生效%3（最小阈值 %4 mm），P1 引擎不执行尺寸复核（S-IN-04 归 P2）——"
-                                                        "BetterVision 在实测距离超出阈值时回失败的拍照 / 对位指令，这里照常成功")
-                                .arg(ws.strName, strList,
-                                     sys.bCheckModeOnly ? QCoreApplication::translate("quartz::app::AlignAssembler", "（CheckModeOnly 强制）") : QString())
-                                .arg(dMinThr);
-    m_lstWarnings << strWarn;     // 20261006 ZJH 进告警（组合根 / 界面可见）
-    QZ_LOGW(kLogTag, strWarn);    // 20261006 ZJH 进日志
 }
 
 bool AlignAssembler::start(QString* pErr) {

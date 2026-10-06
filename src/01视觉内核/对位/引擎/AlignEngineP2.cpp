@@ -267,6 +267,7 @@ QVector<AlignSearchSlot> AlignEngine::crossBenchTargets() const {
 bool AlignEngine::runBenchCenter(int nAlnIndex, const AlignInput& in, BenchOffsetSource eSource, Pose* pBench, Axis3* pBenchAxis) {
     AlignInput benchIn = in;                    // 20261006 ZJH 对象照旧
     benchIn.vecTarget = crossBenchTargets();    // 20261006 ZJH 目标换成图像中心十字（轴位 0）
+    benchIn.bReadTargetPlatform = false;        // 20261006 ZJH P2-2b 十字是像点：居中那一次不用跨 PC 读回的平台坐标
     // 20261006 ZJH 内部基准对位：补偿走基准补偿表、不做目标补偿与目标固定补偿（SetInnerAlignBench(TRUE)）；失败时错误码已记
     if (!runAlignment(nAlnIndex, benchIn, true)) {
         logProcess(QCoreApplication::translate("AlignEngine", "居中基准对位失败"));
@@ -308,15 +309,25 @@ void AlignEngine::cmdFmco(const BvCommand& cmd) {
     // 20261006 ZJH BV FMCO 不改扩展号、不灌扩展槽（沿用对位工具里的：最近拍照写的工作槽 + 粘滞扩展号），也不重算「已拍好」旗
     AlignInput in = workingInput();
     const bool bMultiTarget = m_ws.options.bEnableMultiTarget;   // 20261006 ZJH 多目标开
-    // 20261006 ZJH 没开多目标：目标必须已拍好（距离 / 角度复核归 P2-2b）
+    // 20261006 ZJH 没开多目标：目标必须已拍好（FMCO 不看跨 PC，SetIsReadTargetPlatformPos(FALSE)，VA.cpp:67449）
     if (!bMultiTarget && !m_bTargetSucceed) {
         setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "请先保证目标搜索成功"));
         replyResult(BvCmd::FMCO, BvResultKind::Fail);
         return;
     }
-    // 20261006 ZJH 对象必须已拍好（不查对象角度）
+    // 20261006 ZJH P2-2b 没开多目标：目标距离与角度复核（VA.cpp:67454-67502；不看 CheckModeWhenAlign）
+    if (!bMultiTarget && !(checkSizeDistance(MarkSide::Target, in) && checkSizeAngle(MarkSide::Target, in))) {
+        replyResult(BvCmd::FMCO, BvResultKind::Fail);
+        return;
+    }
+    // 20261006 ZJH 对象必须已拍好
     if (!m_bObjectSucceed) {
         setError(AlignErrCode::ObjectSearchErr, {}, QCoreApplication::translate("AlignEngine", "请确认对象搜索成功"));
+        replyResult(BvCmd::FMCO, BvResultKind::Fail);
+        return;
+    }
+    // 20261006 ZJH P2-2b 对象距离复核（VA.cpp:67507-67538；不查对象角度）
+    if (!checkSizeDistance(MarkSide::Object, in)) {
         replyResult(BvCmd::FMCO, BvResultKind::Fail);
         return;
     }
@@ -333,6 +344,11 @@ void AlignEngine::cmdFmco(const BvCommand& cmd) {
             applyMultiTargetOverride(&in);    // 20261006 ZJH 覆盖并置「目标已拍好」= 该组 OK
             if (!m_bTargetSucceed) {
                 setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "多目标第 %1 组目标没有定位成功").arg(i + 1));
+                replyResult(BvCmd::FMCO, BvResultKind::Fail);
+                return;
+            }
+            // 20261006 ZJH P2-2b 这一组目标的距离与角度复核（VA.cpp:67565-67579）
+            if (!(checkSizeDistance(MarkSide::Target, in) && checkSizeAngle(MarkSide::Target, in))) {
                 replyResult(BvCmd::FMCO, BvResultKind::Fail);
                 return;
             }
@@ -398,7 +414,7 @@ void AlignEngine::cmdFmco(const BvCommand& cmd) {
 // 20261006 ZJH FAFO（92/92）目标固定补偿（03 §2.42、S-OFS-08）
 // ============================================================================
 
-bool AlignEngine::computeTargetFixOffsetNow(OffsetEntry* pFix) {
+bool AlignEngine::computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* pFix) {
     const int nN = positionNum();                         // 20261006 ZJH 位置数
     const AlignLayout layout = m_ws.layout();             // 20261006 ZJH 形态
     const PlatformParam& plat = m_ws.platform;            // 20261006 ZJH 平台
@@ -424,9 +440,13 @@ bool AlignEngine::computeTargetFixOffsetNow(OffsetEntry* pFix) {
         return alignFailed(AlignError::CalibEmpty, QCoreApplication::translate("AlignEngine", "标定槽 %1 不存在").arg(nN / 2 + 1));
     }
     const Axis3 axisTarCalibHalf = vecCalib[static_cast<std::size_t>(nN / 2)].axisBench;   // 20261006 ZJH Q_{N/2}
-    const AlignInput in = workingInput();   // 20261006 ZJH 对位工具里的结果 = 最近拍照写的工作槽
+    const bool bReadTar = in.bReadTargetPlatform;   // 20261006 ZJH P2-2b 跨 PC 模式 1：目标用读回的平台坐标（不查目标槽、不查目标 OK、不换算）
     // 20261006 ZJH 用到的标定槽（c = i + N·e）都要存在且有效（−1 / −2，与对位计算同口径）
     for (int i = 0; i < nN; ++i) {
+        // 20261006 ZJH 读目标平台坐标时目标半不查
+        if (bReadTar && i >= nN / 2) {
+            continue;
+        }
         const int c = i + nN * m_nExProductIndex;   // 20261006 ZJH 槽号
         // 20261006 ZJH 槽不存在
         if (c < 0 || c >= static_cast<int>(vecCalib.size())) {
@@ -443,8 +463,8 @@ bool AlignEngine::computeTargetFixOffsetNow(OffsetEntry* pFix) {
         if (p < nN / 2 && !in.vecObject[p].bValid) {
             return alignFailed(AlignError::ObjectSearchNotAllOk, QCoreApplication::translate("AlignEngine", "对象位置 %1 没有定位成功").arg(p + 1));
         }
-        // 20261006 ZJH 目标半
-        if (p >= nN / 2 && !in.vecTarget[p].bValid) {
+        // 20261006 ZJH 目标半（读目标平台坐标时不查）
+        if (p >= nN / 2 && !bReadTar && !in.vecTarget[p].bValid) {
             return alignFailed(AlignError::TargetSearchNotAllOk, QCoreApplication::translate("AlignEngine", "目标位置 %1 没有定位成功").arg(p + 1));
         }
     }
@@ -454,6 +474,7 @@ bool AlignEngine::computeTargetFixOffsetNow(OffsetEntry* pFix) {
     sl.nExtensionMax = m_ws.nCalibExtensionNum;                 // 20261006 ZJH 扩展最大号
     sl.bSeparate = true;                                        // 20261006 ZJH 分离
     sl.eTarAutoCalib = m_ws.options.eTargetAutoCalib;           // 20261006 ZJH 目标自标定模式
+    sl.bReadTargetPlatformPos = bReadTar;                       // 20261006 ZJH P2-2b 读目标平台坐标时目标槽不要求有效
     const int nEx = m_nExProductIndex;                          // 20261006 ZJH 当前扩展号（槽 c = i + N·e）
     // 20261006 ZJH 对象像素 → 平台（全部 N 个照 BV 循环；换算失败的位置照 BV GetObjectMarkPlatformPos 的「全 OK」判定回失败）
     std::vector<CoordPos> vecObjImg;      // 20261006 ZJH 对象像点
@@ -487,10 +508,18 @@ bool AlignEngine::computeTargetFixOffsetNow(OffsetEntry* pFix) {
     for (int i = nN / 2; i < nN; ++i) {
         const int c = i + nN * nEx;   // 20261006 ZJH 槽号
         CoordPos tp;                  // 20261006 ZJH 目标平台坐标
-        eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, in.vecTarget[i].coord, in.vecTarget[i].axisPlatform, &tp);
-        // 20261006 ZJH 换算失败：求取失败
-        if (eSt != AlignStatus::Ok) {
-            return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1 换算失败").arg(i + 1));
+        if (bReadTar) {
+            // 20261006 ZJH P2-2b 读回的平台坐标（BV 先把目标 OK 全部置真再逐个写）；没有值：−8
+            if (i >= in.vecTargetPlat.size() || i >= in.vecTargetPlatOk.size() || !in.vecTargetPlatOk[i]) {
+                return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1：跨 PC 读回的平台坐标缺失").arg(i + 1));
+            }
+            tp = in.vecTargetPlat[i];
+        } else {
+            eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, in.vecTarget[i].coord, in.vecTarget[i].axisPlatform, &tp);
+            // 20261006 ZJH 换算失败：求取失败
+            if (eSt != AlignStatus::Ok) {
+                return alignFailed(AlignError::TargetPlatformCalcFailed, QCoreApplication::translate("AlignEngine", "目标位置 %1 换算失败").arg(i + 1));
+            }
         }
         // 20261006 ZJH t' = t + s⊙(A_tar,i − Q_{N/2})（BAT:25856-25990 两段平移合起来；R-045 不重构、不补偿）
         vecTar.push_back(targetFixOffsetSourcePoint(tp, in.vecTarget[i].axisPlatform, axisTarCalibHalf, plat.sign));
@@ -574,8 +603,15 @@ void AlignEngine::cmdFafo(const BvCommand& cmd) {
             replyResult(BvCmd::FAFO, BvResultKind::Fail);
             return;
         }
-        // 20261006 ZJH 目标来源 0：目标必须已拍好（跨 PC 模式 1 归 P2-2b）；不重算旗
-        if (!m_bTargetSucceed) {
+        AlignInput in = workingInput();   // 20261006 ZJH 对位工具里的数据（工作槽）
+        // 20261006 ZJH P2-2b 跨 PC 模式 1（VA.cpp:48323-48481）：读远端目标平台坐标；模式 2 在这里按本机处理（BV 只判模式 1）
+        const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::GetTargetMarkPlatformPosIndexErr, AlignErrCode::CmdParamIsError, true);
+        if (eSrc == CrossPcResult::Failed) {
+            replyResult(BvCmd::FAFO, BvResultKind::Fail);
+            return;
+        }
+        // 20261006 ZJH 目标来源 0：目标必须已拍好；不重算旗
+        if (eSrc == CrossPcResult::Local && !m_bTargetSucceed) {
             setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "请先保证目标搜索成功"));
             replyResult(BvCmd::FAFO, BvResultKind::Fail);
             return;
@@ -588,7 +624,7 @@ void AlignEngine::cmdFafo(const BvCommand& cmd) {
         }
         OffsetEntry fix;   // 20261006 ZJH 求出的目标固定补偿
         // 20261006 ZJH 求取失败（错误码已记）
-        if (!computeTargetFixOffsetNow(&fix)) {
+        if (!computeTargetFixOffsetNow(in, &fix)) {
             replyResult(BvCmd::FAFO, BvResultKind::Fail);
             return;
         }

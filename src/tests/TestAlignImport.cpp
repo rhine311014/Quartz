@@ -1199,6 +1199,12 @@ TEST_CASE("P1-7 S-CFG-13 端到端：真装配器 + 模拟相机出合成图 + �
     fx.writeTemplate(QStringLiteral("WS0/Jobs/002/ObjectModels/Pos1_M0"), kE, kEx, kEy);   // 20261006 ZJH 品种 2 的对象
     // 20261006 ZJH 夹具品种 1 用 2v2 方式 7（BV 粗定位只出 aux0，装配期点名拒）：换成方式 0，导入的方案才装得起来
     replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));
+    // 20261006 ZJH P2-2b：引擎起执行尺寸复核（S-IN-04）——夹具 Config.xml 有 CheckModeOnly 键（导入即强制检查，C-10），两个品种的检查组
+    // 也开着目标 / 对象距离检查（标准 30 / 40 mm、阈值 0.5 / 0.4），本例的合成图不按这个尺寸摆，切到品种 1 后两个目标点到齐就会按超差回失败。
+    // 本例只验按品种切模板：去掉这个键、关掉两个品种的检查组（尺寸复核的端到端在 TestAlignEngineP2b）
+    replaceFirst(fx.p(QStringLiteral("Config.xml")), QStringLiteral("<CheckModeOnly>0</CheckModeOnly>"), QString());
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<CheckTargetAndObjectDis>1"), QStringLiteral("<CheckTargetAndObjectDis>0"));
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/002/Job.xml")), QStringLiteral("<CheckTargetAndObjectDis>1"), QStringLiteral("<CheckTargetAndObjectDis>0"));
     // 20261006 ZJH 搜索图：A、C（品种 1）与 D、E（品种 2）都在原位
     const QString strScene = fx.tmp.path() + QStringLiteral("/scene_products");
     QDir().mkpath(strScene);

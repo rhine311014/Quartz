@@ -513,8 +513,132 @@
             <translation>Failed to get the current platform axis position: %1</translation>
         </message>
         <message>
+            <source>读跨 PC 目标（临时区 %1）失败：%2</source>
+            <translation>Failed to read the cross-PC target (temp area %1): %2</translation>
+        </message>
+        <message>
+            <source>跨 PC 目标块长度不对</source>
+            <translation>Cross-PC target block has the wrong length</translation>
+        </message>
+        <message>
+            <source>跨 PC 目标组数 %1 超出临时区（最多 %2 组）</source>
+            <translation>Cross-PC target count %1 exceeds the temp area (at most %2 groups)</translation>
+        </message>
+        <message>
+            <source>跨 PC 读回的目标位置号 %1 不在 [%2, %3)</source>
+            <translation>Cross-PC target position %1 read back is not in [%2, %3)</translation>
+        </message>
+        <message>
+            <source>跨 PC：从临时区读到 %1 组目标图像坐标</source>
+            <translation>Cross-PC: read %1 group(s) of target image coordinates from the temp area</translation>
+        </message>
+        <message>
+            <source>跨 PC：从临时区读到 %1 组目标平台坐标</source>
+            <translation>Cross-PC: read %1 group(s) of target platform coordinates from the temp area</translation>
+        </message>
+        <message>
             <source>扩展号 %1 超出扩展数 %2</source>
             <translation>Extension index %1 exceeds the extension count %2</translation>
+        </message>
+        <message>
+            <source>目标位置 %1 的平台坐标换算不出</source>
+            <translation>Platform coordinate of target position %1 cannot be computed</translation>
+        </message>
+        <message>
+            <source>数据超出整数化范围，编不出临时区</source>
+            <translation>Value out of integer range; cannot encode the temp area</translation>
+        </message>
+        <message>
+            <source>位置 P1 = %1 超出位置数</source>
+            <translation>Position P1 = %1 exceeds the position count</translation>
+        </message>
+        <message>
+            <source>候补没开时模板 P2 只能是 1（收到 %1）</source>
+            <translation>With candidates off the template P2 must be 1 (got %1)</translation>
+        </message>
+        <message>
+            <source>相对图像中心的偏差 (%1, %2) 超出图像</source>
+            <translation>Offset from the image center (%1, %2) is outside the image</translation>
+        </message>
+        <message>
+            <source>位置 %1 没有图像尺寸</source>
+            <translation>Position %1 has no image size</translation>
+        </message>
+        <message>
+            <source>像点 (%1, %2) 超出图像 %3 × %4</source>
+            <translation>Image point (%1, %2) is outside the %3 × %4 image</translation>
+        </message>
+        <message>
+            <source>类型 P1 = %1 或位置 P2 = %2 不对</source>
+            <translation>Type P1 = %1 or position P2 = %2 is invalid</translation>
+        </message>
+        <message>
+            <source>位置 %1 的平台坐标换算不出</source>
+            <translation>Platform coordinate of position %1 cannot be computed</translation>
+        </message>
+        <message>
+            <source>FGOW 的位置 P1 = %1 超出位置数</source>
+            <translation>FGOW position P1 = %1 exceeds the position count</translation>
+        </message>
+        <message>
+            <source>位置码 P2 = %1 不支持</source>
+            <translation>Position code P2 = %1 is not supported</translation>
+        </message>
+        <message>
+            <source>FSPE 的位置码 P2 = %1 不支持</source>
+            <translation>FSPE position code P2 = %1 is not supported</translation>
+        </message>
+        <message>
+            <source>FSPE 参数不对：类型 %1、候补 %2、位置数 %3</source>
+            <translation>Invalid FSPE parameters: type %1, candidate %2, position count %3</translation>
+        </message>
+        <message>
+            <source>工位号 %1 超出 0..%2</source>
+            <translation>Workstation number %1 is outside 0..%2</translation>
+        </message>
+        <message>
+            <source>FCPI：没有接显示切换的监听（工位 %1）</source>
+            <translation>FCPI: no display-switch listener attached (workstation %1)</translation>
+        </message>
+        <message>
+            <source>大品种号 %1 超出品种数 %2</source>
+            <translation>Family number %1 exceeds the product count %2</translation>
+        </message>
+        <message>
+            <source>小品种号 %1 超出范围（单层只有 1 个）</source>
+            <translation>Child number %1 is out of range (single layer has only 1)</translation>
+        </message>
+        <message>
+            <source>大品种号 %1 超出 %2</source>
+            <translation>Family number %1 exceeds %2</translation>
+        </message>
+        <message>
+            <source>小品种号 %1 超出 %2</source>
+            <translation>Child number %1 exceeds %2</translation>
+        </message>
+        <message>
+            <source>品种模板动作（%1 → %2）没有监听，定位模板未同步</source>
+            <translation>Product template action (%1 → %2) has no listener; locating templates not synchronized</translation>
+        </message>
+        <message>
+            <source>复制品种：源与目的一边是整个大品种、一边是单个小品种</source>
+            <translation>Copy product: one side is a whole family and the other a single child</translation>
+        </message>
+        <message>
+            <source>大品种号 %1 不存在</source>
+            <translation>Family number %1 does not exist</translation>
+        </message>
+        <message>
+            <source>品种名长度 %1 超出 0..%2</source>
+            <translation>Product name length %1 is outside 0..%2</translation>
+        </message>
+        <message>
+            <source>读品种名失败：%1</source>
+            <translation>Failed to read the product name: %1</translation>
+        </message>
+        <message>
+            <source>品种改名：%1</source>
+            <translation>Product renamed: %1</translation>
         </message>
         <message>
             <source>位置端口回的结果个数不对</source>
@@ -653,6 +777,66 @@
             <translation>Calibration locate tool is invalid</translation>
         </message>
         <message>
+            <source>大品种号超出范围</source>
+            <translation>Family product number out of range</translation>
+        </message>
+        <message>
+            <source>小品种号超出范围</source>
+            <translation>Child product number out of range</translation>
+        </message>
+        <message>
+            <source>全部品种号超出范围</source>
+            <translation>Global product number out of range</translation>
+        </message>
+        <message>
+            <source>新建品种失败</source>
+            <translation>Failed to create a product</translation>
+        </message>
+        <message>
+            <source>大品种清空失败</source>
+            <translation>Failed to clear the family product</translation>
+        </message>
+        <message>
+            <source>小品种清空失败</source>
+            <translation>Failed to clear the child product</translation>
+        </message>
+        <message>
+            <source>品种复制失败</source>
+            <translation>Failed to copy the product</translation>
+        </message>
+        <message>
+            <source>品种名长度超出范围</source>
+            <translation>Product name length out of range</translation>
+        </message>
+        <message>
+            <source>对象产品尺寸超差</source>
+            <translation>Object product size out of tolerance</translation>
+        </message>
+        <message>
+            <source>目标产品尺寸超差</source>
+            <translation>Target product size out of tolerance</translation>
+        </message>
+        <message>
+            <source>对象产品角度超差</source>
+            <translation>Object product angle out of tolerance</translation>
+        </message>
+        <message>
+            <source>目标产品角度超差</source>
+            <translation>Target product angle out of tolerance</translation>
+        </message>
+        <message>
+            <source>对象相对图像中心的偏差超出图像</source>
+            <translation>Object offset from the image center is outside the image</translation>
+        </message>
+        <message>
+            <source>像点超出图像</source>
+            <translation>Image point is outside the image</translation>
+        </message>
+        <message>
+            <source>目标相对图像中心的偏差超出图像</source>
+            <translation>Target offset from the image center is outside the image</translation>
+        </message>
+        <message>
             <source>定位失败</source>
             <translation>Locating failed</translation>
         </message>
@@ -703,6 +887,10 @@
         <message>
             <source>寄存器写入失败</source>
             <translation>Register write failed</translation>
+        </message>
+        <message>
+            <source>接收的远程目标位置号不正确</source>
+            <translation>Remote target position number received is invalid</translation>
         </message>
         <message>
             <source>指令参数错误</source>
@@ -813,6 +1001,10 @@
             <translation>Target offset function is not enabled</translation>
         </message>
         <message>
+            <source>Mark 平台坐标无效</source>
+            <translation>Mark platform coordinate is invalid</translation>
+        </message>
+        <message>
             <source>限定次数内未达到对位精度</source>
             <translation>Alignment precision not reached within the allowed count</translation>
         </message>
@@ -823,6 +1015,10 @@
         <message>
             <source>功能尚未实现</source>
             <translation>Feature not implemented yet</translation>
+        </message>
+        <message>
+            <source>手动选点没有完成</source>
+            <translation>Manual pick was not completed</translation>
         </message>
         <message>
             <source>位置没有映射工位或对象定位节点</source>
@@ -871,6 +1067,10 @@
         <message>
             <source>目标位置 %1：%2</source>
             <translation>Target position %1: %2</translation>
+        </message>
+        <message>
+            <source>目标位置 %1：跨 PC 读回的平台坐标缺失</source>
+            <translation>Target position %1: cross-PC platform coordinate is missing</translation>
         </message>
         <message>
             <source>八字补偿：%1</source>
@@ -1055,6 +1255,82 @@
         <message>
             <source>FAFO 的步骤 P1 = %1 不支持</source>
             <translation>FAFO step P1 = %1 is not supported</translation>
+        </message>
+        <message>
+            <source>尺寸复核结果落盘失败：%1</source>
+            <translation>Failed to save the size-check result: %1</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>%1尺寸复核：检查组 %2 不存在，不执行检查</source>
+            <translation>%1 size check: check group %2 does not exist; check skipped</translation>
+        </message>
+        <message>
+            <source>%1点未全部拍照完成，不执行尺寸检查</source>
+            <translation>%1 marks are not all captured; size check skipped</translation>
+        </message>
+        <message>
+            <source>%1尺寸复核：平台坐标换算不出，不执行检查</source>
+            <translation>%1 size check: platform coordinates cannot be computed; check skipped</translation>
+        </message>
+        <message>
+            <source>%1产品尺寸信息 模式:%2, 标准:[%3], 实测:[%4], 阈值:%5, 结果:%6</source>
+            <translation>%1 product size mode:%2, standard:[%3], measured:[%4], threshold:%5, result:%6</translation>
+        </message>
+        <message>
+            <source>%1尺寸超差：实测 [%2]，标准 [%3]，阈值 %4</source>
+            <translation>%1 size out of tolerance: measured [%2], standard [%3], threshold %4</translation>
+        </message>
+        <message>
+            <source>角度超差：实测 [%1]，标准 [%2]，阈值 %3</source>
+            <translation>Angle out of tolerance: measured [%1], standard [%2], threshold %3</translation>
+        </message>
+        <message>
+            <source>两位置角度超差：实测 %1°，标准 %2°，阈值 %3°</source>
+            <translation>Two-position angle out of tolerance: measured %1°, standard %2°, threshold %3°</translation>
+        </message>
+        <message>
+            <source>操作员取消</source>
+            <translation>cancelled by the operator</translation>
+        </message>
+        <message>
+            <source>等待超过 %1 ms</source>
+            <translation>waited more than %1 ms</translation>
+        </message>
+        <message>
+            <source>停止运行</source>
+            <translation>stopped</translation>
+        </message>
+        <message>
+            <source>写手动搜索标志失败：%1</source>
+            <translation>Failed to write the manual-search flag: %1</translation>
+        </message>
+        <message>
+            <source>手动选点界面没有接上</source>
+            <translation>Manual pick UI is not attached</translation>
+        </message>
+        <message>
+            <source>手动选点界面不可用：%1</source>
+            <translation>Manual pick UI is unavailable: %1</translation>
+        </message>
+        <message>
+            <source>[位置%1]定位失败，请求手动选点（请求号 %2）</source>
+            <translation>[Position %1] locating failed; requesting a manual pick (request %2)</translation>
+        </message>
+        <message>
+            <source>手动选点没选成：%1</source>
+            <translation>Manual pick not completed: %1</translation>
+        </message>
+        <message>
+            <source>[位置%1]手动选点 (%2, %3)</source>
+            <translation>[Position %1] manual pick (%2, %3)</translation>
         </message>
     </context>
     <context>
@@ -1784,8 +2060,8 @@
             <translation>%1: root element is %2, expected Config</translation>
         </message>
         <message>
-            <source>CheckModeOnly 键存在，按 BV 一律视为真（C-10）：BV 装载品种时强制尺寸复核；P1 引擎不执行尺寸复核（S-IN-04 归 P2），对位装配时点名告警</source>
-            <translation>CheckModeOnly key present, treated as true as in BV (C-10): BV forces the size check when loading a product; the P1 engine does not run size checks (S-IN-04 is P2), alignment assembly warns by name</translation>
+            <source>CheckModeOnly 键存在，按 BV 一律视为真（C-10）：引擎做尺寸复核时强制检查模式与目标 / 对象距离检查（S-IN-04）；注意现场阈值若是 200 mm 之类的大值，复核形同虚设，迁移时宜收紧并重新示教（QU-08）</source>
+            <translation>CheckModeOnly key present: treated as true like BV (C-10). The engine forces check mode and target / object distance checks when size-checking (S-IN-04); note that a large on-site threshold such as 200 mm makes the check meaningless — tighten it and re-teach during migration (QU-08)</translation>
         </message>
         <message>
             <source>CheckModeOnly 缺失，按 BV 视为假；注意 BV 首次启动补写 Config.xml 时会写成 1，下次启动即为真</source>
@@ -1820,28 +2096,12 @@
             <translation>Object / target virtual point mode (virtual mode, P2)</translation>
         </message>
         <message>
-            <source>跨 PC 交换目标坐标（P2）</source>
-            <translation>Exchange target coordinates across PCs (P2)</translation>
-        </message>
-        <message>
             <source>贴合轴（P6）</source>
             <translation>Fit axis (P6)</translation>
         </message>
         <message>
             <source>对位一次发送多个结果（P2）</source>
             <translation>Send several results per alignment (P2)</translation>
-        </message>
-        <message>
-            <source>目标定位失败后手动选点（P2）</source>
-            <translation>Manual point selection after target search failure (P2)</translation>
-        </message>
-        <message>
-            <source>对象定位失败后手动选点（P2）</source>
-            <translation>Manual point selection after object search failure (P2)</translation>
-        </message>
-        <message>
-            <source>定位失败通知 PLC 弹手动定位框（P2）</source>
-            <translation>Notify the PLC to pop up manual search after search failure (P2)</translation>
         </message>
         <message>
             <source>拾取按上料对位（P3）</source>
@@ -7186,14 +7446,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），但位置 %3 的定位节点「%5」（%6）不输出「%7」</source>
             <translation>The alignment method of product %2 at alignment workstation %1 needs auxiliary points %4 at position %3 (auxiliary-point reconstruction / auxiliary edge / weighted circle center), but the locate node "%5" (%6) at position %3 does not output "%7"</translation>
-        </message>
-        <message>
-            <source>对位工位 %1：品种 %2 的尺寸复核生效%3（最小阈值 %4 mm），P1 引擎不执行尺寸复核（S-IN-04 归 P2）——BetterVision 在实测距离超出阈值时回失败的拍照 / 对位指令，这里照常成功</source>
-            <translation>Alignment workstation %1: size check is active for product(s) %2%3 (smallest threshold %4 mm); the P1 engine does not run size checks (S-IN-04 is P2) - snap / align commands that BetterVision fails when the measured distance exceeds the threshold succeed here</translation>
-        </message>
-        <message>
-            <source>（CheckModeOnly 强制）</source>
-            <translation> (forced by CheckModeOnly)</translation>
         </message>
         <message>
             <source>对位没有按当前装配重建（上一次重装在对位接线之前失败），请修正方案后重新应用</source>

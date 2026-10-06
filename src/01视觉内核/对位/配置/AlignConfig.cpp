@@ -329,6 +329,13 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     if (!in.optBool("alignExProduct", &p.bAlignExProduct, pErr)) return false;               // 20261005 ZJH 对位指令序号当扩展号（缺省真）
     if (!in.optBool("multiTarget", &p.bEnableMultiTarget, pErr)) return false;               // 20261006 ZJH P2-2a 多目标对位
     if (!in.optBool("alignBenchCenter", &p.bEnableAlignBenchCenter, pErr)) return false;     // 20261006 ZJH P2-2a 居中基准对位
+    if (!in.optInt("tarInfoCommModeInDiffPc", &p.nTarInfoCommModeInDiffPc, 0, 2, pErr)) return false;   // 20261006 ZJH P2-2b 跨 PC 目标 0 / 1 / 2
+    if (!in.optBool("manualAfTarSearchFail", &p.bManualAfTarSearchFail, pErr)) return false;            // 20261006 ZJH P2-2b 目标失败手动选点
+    if (!in.optBool("manualAfObjSearchFail", &p.bManualAfObjSearchFail, pErr)) return false;            // 20261006 ZJH P2-2b 对象失败手动选点
+    if (!in.optBool("setVisionManualSearchToPlc", &p.bSetVisionManualSearchToPlc, pErr)) return false;  // 20261006 ZJH P2-2b 手动选点通知 PLC
+    // 20261006 ZJH P2-2b 手动选点上限：1 s .. 10 min（0 或负数会让选点一弹出就超时，过大等于没有上限，都是配错）
+    if (!in.optInt("manualPickTimeoutMs", &p.nManualPickTimeoutMs, 1000, 600000, pErr)) return false;
+    if (!in.optBool("sizeCheckAngleEnable", &p.bSizeCheckAngleEnable, pErr)) return false;             // 20261006 ZJH P2-2b 尺寸复核角度检查（X-47 修正开关）
     p.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = p;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -378,6 +385,12 @@ QJsonObject optionsJson(const AlignPlatformOptions& p) {
     o.insert(QStringLiteral("alignExProduct"), p.bAlignExProduct);                        // 20261005 ZJH 对位指令序号当扩展号
     o.insert(QStringLiteral("multiTarget"), p.bEnableMultiTarget);                        // 20261006 ZJH P2-2a 多目标对位
     o.insert(QStringLiteral("alignBenchCenter"), p.bEnableAlignBenchCenter);              // 20261006 ZJH P2-2a 居中基准对位
+    o.insert(QStringLiteral("tarInfoCommModeInDiffPc"), p.nTarInfoCommModeInDiffPc);      // 20261006 ZJH P2-2b 跨 PC 目标
+    o.insert(QStringLiteral("manualAfTarSearchFail"), p.bManualAfTarSearchFail);          // 20261006 ZJH P2-2b 目标失败手动选点
+    o.insert(QStringLiteral("manualAfObjSearchFail"), p.bManualAfObjSearchFail);          // 20261006 ZJH P2-2b 对象失败手动选点
+    o.insert(QStringLiteral("setVisionManualSearchToPlc"), p.bSetVisionManualSearchToPlc);   // 20261006 ZJH P2-2b 手动选点通知 PLC
+    o.insert(QStringLiteral("manualPickTimeoutMs"), p.nManualPickTimeoutMs);              // 20261006 ZJH P2-2b 手动选点上限
+    o.insert(QStringLiteral("sizeCheckAngleEnable"), p.bSizeCheckAngleEnable);            // 20261006 ZJH P2-2b 尺寸复核角度检查
     return o;   // 20261005 ZJH 返回
 }
 

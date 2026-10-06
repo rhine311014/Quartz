@@ -15,15 +15,18 @@
 //   虚拟位置模式、距离 / 角度复核（S-SNP-12）、分区域补偿（S-OFS-09）、居中基准对位与 Bench 区（S-ITR-07）、AOI 在线补偿、
 //   目标固定补偿（S-OFS-08）、贴合轴（P6）、XYPD 专属分支（P6）、FACO 的 CSV（S-LOG-03，尚无存放目录配置）。
 // 20261006 ZJH P2-2a 接上：3v3 / 4v4 / 5v5 全部方式（最优化、权重、自选点）、4v4 / 5v5 重构、对角补偿（2v2）、八字、目标固定补偿、
-//   分区域补偿、居中基准与 Bench 区、多目标槽与多标定扩展槽、固定目标验证中 FACO 不回复（S-CMD-15）。仍不做：跨 PC 目标与距离 / 角度复核
-//  （P2-2b）、虚拟位置 / 虚拟对象（P2-3）、AOI 在线补偿（P5）、贴合轴与 XYPD（P6）、FACO 的 CSV。
+//   分区域补偿、居中基准与 Bench 区、多目标槽与多标定扩展槽、固定目标验证中 FACO 不回复（S-CMD-15）。
+// 20261006 ZJH P2-2b 接上：跨 PC 目标（S-CMD-16：FACO / FALG / FAAL / FAAC / FXYA / 拍完即对位从临时区读目标，模式 1 时 Case2 直接用读回的平台坐标）、
+//   对位阶段的尺寸复核（S-IN-04 / S-SNP-12：FACO 不看 CheckModeWhenAlign、按「对象距离 → 对象角度 → 对象两位置 → 目标距离 → 目标角度 → 目标两位置」；
+//   FALG 按「对象距离 → 目标距离 → 目标角度 → 对象两位置」；拍完即对位按「对象距离 → 目标距离 → 目标角度」；FAAC 跨 PC 读完查目标距离）。
+//   仍不做：虚拟位置 / 虚拟对象（P2-3）、AOI 在线补偿（P5）、贴合轴与 XYPD（P6）、FACO 的 CSV。
 //   执行顺序与各步的取舍见 runAlignment 与各执行体的注释；差异登记表「P2-2a」节登记了全部偏离。
 //
 // 已登记的偏离（差异登记表 P1-4C）：
 //   · 目标平台坐标换算失败：BV 照样置 OK、沿用上一次的旧坐标（BAT:18245），Quartz 报 −8 回失败（对象侧 K-11 照抄）；
 //   · FAAL / FAAC / FXYA 的 M < 0：BV 循环一轮不跑就回成功（没对位报成功），Quartz 回失败（§4.1 第 2 条）；
 //   · FXYA 次数用尽：BV 只回失败不记 8016，Quartz 记 8016（只影响状态栏）；
-//   · 拍完即对位失败时带回的轴位：BV 现算 GetAlignPlatformMovementResults（a0 + 工具里残留的平台偏差），Quartz 带上一次对位的绝对位 / 相对偏差（没对过为 0）；
+//   · 拍完即对位失败时带回的轴位：BV 现算 GetAlignPlatformMovementResults（a0 + 工具里残留的平台偏差），Quartz 带上一次对位的绝对位 / 相对偏差（没对过为 0；20261006 ZJH P2-2b R-067：「上一次」跨停 / 起与 FSPC 保留）；
 //   · 拍完即对位的补偿号（X-23）做成开关 bAlignAfterSearchUseOffsetIndex，缺省照 BV 传 −1（D-011 规则下即沿用粘滞号）。
 // 照抄（看着像缺陷）：K-21 FACO 超限分支写「O + 原始补偿」；K-22 目标补偿叠加口径；拍完即对位回的轴位不含目标补偿
 //   （BV 叠完补偿后又重新取了一次 GetAlignPlatformMovementResults，成员缓冲被刷新）；X-49 M=0 动一次即回成功；X-60 MMVA 超时不清 B+0。
@@ -234,6 +237,9 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
     const std::vector<int> vecTarPos = targetPositions();          // 20261005 ZJH 目标位置
     const PlatformParam& plat = m_ws.platform;                     // 20261005 ZJH 平台本体（轴方向 s；QF-03 待真机核对 D 的方向）
     const AlignSolveParam& solve = m_prodCmd.solve;                // 20261006 ZJH P2-2a 求解参数（各 NvsN 方式、权重、圆位置、自选点、K-12 开关）
+    // 20261006 ZJH P2-2b 跨 PC 模式 1（SetIsReadTargetPlatformPos(TRUE)）：只在 Case2 生效（BV Case1 不看这个旗）——不查目标标定与目标 OK、
+    // 不换算、不重构目标，直接用读回的平台坐标（BAT:34085-34113、34494-34516）
+    const bool bReadTar = bSep && in.bReadTargetPlatform;
     // 20261005 ZJH N 与分离的组合没有对应的 NvsN（BV 分派 default 返回 FALSE）
     if (nPairs <= 0 || static_cast<int>(vecObjPos.size()) != nPairs || static_cast<int>(vecTarPos.size()) != nPairs) {
         return alignFailed(AlignError::PlatformOffsetCalcFailed,
@@ -274,8 +280,8 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
     for (int i : vecObjPos) {
         if (!checkSlot(i)) return false;
     }
-    // 20261005 ZJH Case2 另查目标位置的槽
-    if (bSep) {
+    // 20261005 ZJH Case2 另查目标位置的槽（20261006 ZJH P2-2b 读目标平台坐标时不查）
+    if (bSep && !bReadTar) {
         for (int i : vecTarPos) {
             if (!checkSlot(i)) return false;
         }
@@ -287,7 +293,8 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
         }
     }
     for (int i : vecTarPos) {
-        if (!in.vecTarget[i].bValid) {
+        // 20261006 ZJH P2-2b 读目标平台坐标时不查目标图像 OK（BAT:34102）
+        if (!bReadTar && !in.vecTarget[i].bValid) {
             return alignFailed(AlignError::TargetSearchNotAllOk, QCoreApplication::translate("AlignEngine", "目标位置 %1 没有定位成功").arg(i + 1));
         }
     }
@@ -298,6 +305,7 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
     sl.nExtensionMax = m_ws.nCalibExtensionNum;                 // 20261005 ZJH 扩展最大号
     sl.bSeparate = bSep;                                        // 20261005 ZJH 分离
     sl.eTarAutoCalib = m_ws.options.eTargetAutoCalib;           // 20261005 ZJH 目标自标定模式（eAlignOnObject 时目标槽用对象槽 Q）
+    sl.bReadTargetPlatformPos = bReadTar;                       // 20261006 ZJH P2-2b 读目标平台坐标时目标槽不要求有效（BAT:38152）
     // 20261005 ZJH ③ 对象像素 → 平台（BAT:21387-21535，BV 循环 [0,N)；K-11：换算失败也置 OK，旧值留在 m_vecObjectPlatCache）
     std::vector<CoordPos> vecObjImg;    // 20261005 ZJH 对象像点
     std::vector<Axis3> vecObjAxis;      // 20261005 ZJH 对象拍照轴位（交给对位库的那一份）
@@ -382,13 +390,29 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
         const int c = i + nN * nEx;                                     // 20261005 ZJH 槽号
         const AlignSearchSlot& slot = in.vecTarget[i];                  // 20261005 ZJH 目标结果槽（像点 + 轴位槽）
         CoordPos tp;                                                    // 20261005 ZJH 目标平台坐标
-        eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, slot.coord, slot.axisPlatform, &tp);
-        // 20261005 ZJH 换算失败：BV 照样置 OK、沿用旧坐标（BAT:18245）；Quartz 报 −8（【修】，差异登记）
-        if (eSt != AlignStatus::Ok) {
-            return alignFailed(AlignError::TargetPlatformCalcFailed,
-                               QCoreApplication::translate("AlignEngine", "目标位置 %1：%2").arg(i + 1).arg(QString::fromLatin1(statusName(eSt))));
+        if (bReadTar) {
+            // 20261006 ZJH P2-2b 读回的平台坐标；这个位置没有值（现算也算不出）：−8
+            if (i >= in.vecTargetPlat.size() || i >= in.vecTargetPlatOk.size() || !in.vecTargetPlatOk[i]) {
+                return alignFailed(AlignError::TargetPlatformCalcFailed,
+                                   QCoreApplication::translate("AlignEngine", "目标位置 %1：跨 PC 读回的平台坐标缺失").arg(i + 1));
+            }
+            tp = in.vecTargetPlat[i];   // 20261006 ZJH 读回的
+            vecTarRaw.push_back(tp);    // 20261006 ZJH 八字的目标距离用读回的（BV 成员 m_TargetMarkPlatformPos）
+            // 20261006 ZJH 先把重构时的轴偏移加回（BAT:34494-34516）：非随平台移动时 T += s⊙(A_tar[N−1] − A_tar,i)，XYPD 为 0
+            if (m_ws.eTargetMove != TargetMoveType::MoveByPlatform && plat.eType != PlatformType::XYPD) {
+                const Axis3& aLast = in.vecTarget[nN - 1].axisPlatform;   // 20261006 ZJH 最后一个目标位置的轴位
+                const Vec2 vBack{plat.sign.nX * (aLast.dX - slot.axisPlatform.dX), plat.sign.nY * (aLast.dY - slot.axisPlatform.dY)};   // 20261006 ZJH 加回量
+                tp = applyTargetAxisCorrection(tp, Vec2{-vBack.dX, -vBack.dY});   // 20261006 ZJH 平移 +加回量（函数平移的是 −Δ）
+            }
+        } else {
+            eSt = imageToPlatformSlot(vecCalib, vecParam, plat, sl, c, slot.coord, slot.axisPlatform, &tp);
+            // 20261005 ZJH 换算失败：BV 照样置 OK、沿用旧坐标（BAT:18245）；Quartz 报 −8（【修】，差异登记）
+            if (eSt != AlignStatus::Ok) {
+                return alignFailed(AlignError::TargetPlatformCalcFailed,
+                                   QCoreApplication::translate("AlignEngine", "目标位置 %1：%2").arg(i + 1).arg(QString::fromLatin1(statusName(eSt))));
+            }
+            vecTarRaw.push_back(tp);                                    // 20261006 ZJH 记下未修正的
         }
-        vecTarRaw.push_back(tp);                                        // 20261006 ZJH 记下未修正的
         const std::size_t uRem = static_cast<std::size_t>(i % nN);   // 20261005 ZJH 位置余数（标定参数按它取）
         const CalibMarkPatternMode eMode = (uRem < vecParam.size()) ? vecParam[uRem].eMarkPattern : CalibMarkPatternMode::Traditional;   // 20261005 ZJH 该位置标定方式
         rule.bManualCalibMode = (eMode == CalibMarkPatternMode::ManualDmCode || eMode == CalibMarkPatternMode::ManualBoard);   // 20261005 ZJH 手动标定不修
@@ -402,7 +426,8 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
     }
     // 20261005 ZJH ⑦ R-002 时点 2：目标在轴修正之后、目标补偿之前重构（BAT:33674 / 34606）；位置虚拟归 P2-3
     int nTarUnresolved = 0;   // 20261006 ZJH D-122：目标侧交点求不出、保持原主点的个数
-    eSt = restructPoints(&vecTar, layout, solve, -1, &nTarUnresolved);
+    // 20261006 ZJH P2-2b 读目标平台坐标时不重构目标（读回的点没有辅助点）
+    eSt = bReadTar ? AlignStatus::Ok : restructPoints(&vecTar, layout, solve, -1, &nTarUnresolved);
     if (eSt != AlignStatus::Ok) {
         return alignFailed(AlignError::TargetRestructFailed, QString::fromLatin1(statusName(eSt)));
     }
@@ -606,8 +631,14 @@ void AlignEngine::cmdFaco(const BvCommand& cmd) {
         return;
     }
     applyOffsetIndices(fam.nOffsetIndex, fam.nBenchOffsetIndex, fam.nTarFixOffsetIndex, true, true);   // 20261005 ZJH 三个号（粘滞）
-    // 20261005 ZJH 目标来源 0（本机）：目标必须已拍好（跨 PC 模式 1 / 2 归 P2-2b）；20261006 ZJH 固定目标验证中不查（VA.cpp:34384）
-    if (!bFixCheck && !m_bTargetSucceed) {
+    // 20261006 ZJH P2-2b 目标来源（S-CMD-16）：模式 1 / 2 从临时区读，位置号越界回失败（5000）
+    const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::CmdParamIsError, AlignErrCode::CmdParamIsError);
+    if (eSrc == CrossPcResult::Failed) {
+        replyFail(axisZero);
+        return;
+    }
+    // 20261005 ZJH 目标来源 0（本机）：目标必须已拍好；20261006 ZJH 固定目标验证中不查（VA.cpp:34384）
+    if (eSrc == CrossPcResult::Local && !bFixCheck && !m_bTargetSucceed) {
         setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "请先保证目标搜索成功"));
         replyFail(axisZero);
         return;
@@ -617,6 +648,16 @@ void AlignEngine::cmdFaco(const BvCommand& cmd) {
         setError(AlignErrCode::ObjectSearchErr, {}, QCoreApplication::translate("AlignEngine", "请确认对象搜索成功"));
         replyFail(axisZero);
         return;
+    }
+    // 20261006 ZJH P2-2b 尺寸复核（VA.cpp:34413-34476）：不看 CheckModeWhenAlign、只在非固定目标验证时；任一不过回 (0,0,0) + 失败
+    if (!bFixCheck) {
+        const bool bChecks = checkSizeDistance(MarkSide::Object, in) && checkSizeAngle(MarkSide::Object, in) &&
+                             checkSizeAngleTwoPos(MarkSide::Object, in) && checkSizeDistance(MarkSide::Target, in) &&
+                             checkSizeAngle(MarkSide::Target, in) && (positionNum() != 2 || checkSizeAngleTwoPos(MarkSide::Target, in));
+        if (!bChecks) {
+            replyFail(axisZero);
+            return;
+        }
     }
     // 20261006 ZJH 分区域补偿（S-OFS-09）：启用时补偿号与下料补偿号都换成区号（区号查不出已记码）
     if (!applyRegionOffset(fam.nOffsetIndex, fam.nTarFixOffsetIndex)) {
@@ -717,8 +758,14 @@ void AlignEngine::cmdFalg(const BvCommand& cmd) {
         return;
     }
     applyOffsetIndices(fam.nOffsetIndex, fam.nBenchOffsetIndex, fam.nTarFixOffsetIndex, true, true);   // 20261005 ZJH 三个号（粘滞）
-    // 20261005 ZJH 目标必须已拍好
-    if (!m_bTargetSucceed) {
+    // 20261006 ZJH P2-2b 目标来源（VA.cpp:55301-55398）：模式 1 位置号越界 4021、模式 2 越界 5000
+    const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::GetTargetMarkPlatformPosIndexErr, AlignErrCode::CmdParamIsError);
+    if (eSrc == CrossPcResult::Failed) {
+        replyWithAxis(BvCmd::FALG, BvResultKind::Fail, axisPrev, vecZeroBench);
+        return;
+    }
+    // 20261005 ZJH 目标来源 0：目标必须已拍好
+    if (eSrc == CrossPcResult::Local && !m_bTargetSucceed) {
         setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "请先保证目标搜索成功"));
         replyWithAxis(BvCmd::FALG, BvResultKind::Fail, axisPrev, vecZeroBench);
         return;
@@ -726,6 +773,12 @@ void AlignEngine::cmdFalg(const BvCommand& cmd) {
     // 20261005 ZJH 对象必须已拍好
     if (!m_bObjectSucceed) {
         setError(AlignErrCode::ObjectSearchErr, {}, QCoreApplication::translate("AlignEngine", "请确认对象搜索成功"));
+        replyWithAxis(BvCmd::FALG, BvResultKind::Fail, axisPrev, vecZeroBench);
+        return;
+    }
+    // 20261006 ZJH P2-2b 尺寸复核（VA.cpp:55400-55449）：对象距离 → 目标距离 → 目标角度 → 对象两位置角度（后两者 BV 报同一句「目标角度超限」）
+    if (!(checkSizeDistance(MarkSide::Object, in) && checkSizeDistance(MarkSide::Target, in) && checkSizeAngle(MarkSide::Target, in) &&
+          checkSizeAngleTwoPos(MarkSide::Object, in))) {
         replyWithAxis(BvCmd::FALG, BvResultKind::Fail, axisPrev, vecZeroBench);
         return;
     }
@@ -834,9 +887,21 @@ void AlignEngine::loopAlignCommand(const BvCommand& cmd, const LoopSpec& spec) {
     }
     // 20261005 ZJH 补偿号：FAAL / FAAC 三个都设，FXYA 只设对位补偿号（下料与目标固定号被丢弃，03 §2.20）
     applyOffsetIndices(fam.nOffsetIndex, fam.nBenchOffsetIndex, fam.nTarFixOffsetIndex, fam.bBenchAndTarFixUsed, fam.bBenchAndTarFixUsed);
+    // 20261006 ZJH P2-2b 目标来源（FAAL VA.cpp:57842-57857、FAAC 5925-6056）：位置号越界 FAAL 记 4021（模式 2 BV 不回复，X-57【修】回失败）、
+    // FAAC / FXYA 同记 4021
+    const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::GetTargetMarkPlatformPosIndexErr, AlignErrCode::GetTargetMarkPlatformPosIndexErr);
+    if (eSrc == CrossPcResult::Failed) {
+        replyResult(eCmd, BvResultKind::Fail, vecZeroBench);
+        return;
+    }
     // 20261005 ZJH 目标来源 0：目标必须已拍好（FAAL / FAAC / FXYA 不拍目标）
-    if (!m_bTargetSucceed) {
+    if (eSrc == CrossPcResult::Local && !m_bTargetSucceed) {
         setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "请先保证目标搜索成功"));
+        replyResult(eCmd, BvResultKind::Fail, vecZeroBench);
+        return;
+    }
+    // 20261006 ZJH P2-2b FAAC：跨 PC 读完目标后查目标距离（VA.cpp:5967 / 6026；固定目标验证只走 FACO，这里恒做）
+    if (eSrc == CrossPcResult::Loaded && eCmd == BvCmd::FAAC && !checkSizeDistance(MarkSide::Target, in)) {
         replyResult(eCmd, BvResultKind::Fail, vecZeroBench);
         return;
     }
@@ -984,14 +1049,20 @@ bool AlignEngine::executeAlignAfterSearch(BvCmd eCmd, const BvAlignAfterSearch& 
     applyMultiTargetOverride(&in);                       // 20261006 ZJH 多目标覆盖（VA.cpp:33524-33538）
     applyOffsetIndices(nIndex, nIndex, 0, true, true);
     bool bOk = true;         // 20261005 ZJH 结果
-    // 20261005 ZJH 目标必须已拍好
-    if (!m_bTargetSucceed) {
+    // 20261006 ZJH P2-2b 目标来源（同 FACO：位置号越界 5000）
+    const CrossPcResult eSrc = loadCrossPcTarget(&in, AlignErrCode::CmdParamIsError, AlignErrCode::CmdParamIsError);
+    // 20261005 ZJH 目标必须已拍好（跨 PC 读失败时错误码已记）
+    if (eSrc == CrossPcResult::Failed) {
+        bOk = false;
+    } else if (eSrc == CrossPcResult::Local && !m_bTargetSucceed) {
         setError(AlignErrCode::TargetSearchErr, {}, QCoreApplication::translate("AlignEngine", "请先保证目标搜索成功"));
         bOk = false;
     } else if (!m_bObjectSucceed) {
         // 20261005 ZJH 对象必须已拍好
         setError(AlignErrCode::ObjectSearchErr, {}, QCoreApplication::translate("AlignEngine", "请确认对象搜索成功"));
         bOk = false;
+    } else if (!(checkSizeDistance(MarkSide::Object, in) && checkSizeDistance(MarkSide::Target, in) && checkSizeAngle(MarkSide::Target, in))) {
+        bOk = false;   // 20261006 ZJH P2-2b 尺寸复核（VA.cpp:33813-33837：不查对象角度与两位置角度），错误码已记
     } else if (!applyRegionOffset(nIndex, 0)) {
         bOk = false;   // 20261006 ZJH 分区域补偿查不出区号（错误码已记）
     } else {
@@ -1019,7 +1090,7 @@ bool AlignEngine::executeAlignAfterSearch(BvCmd eCmd, const BvAlignAfterSearch& 
         }
     }
     // 20261005 ZJH 回的轴位：绝对（1..99）= A，相对（>100）= O；都**不含**目标补偿（BV 叠完补偿后又重新取了一次 A，成员缓冲被刷新，照抄）。
-    // 失败时同样带轴（S-HSK-10）：本次没算出来就带上一次对位的量（没对过为 0，差异登记）
+    // 失败时同样带轴（S-HSK-10）：本次没算出来就带上一次对位的量（没对过为 0，差异登记；20261006 ZJH P2-2b R-067：跨停 / 起与 FSPC 保留）
     Axis3 axisReply;   // 20261005 ZJH 带的轴位
     if (m_bHasOutputs) {
         axisReply = (aas.eType == BvAlignAfterSearchType::Relative) ? poseAsAxis(m_lastOutputs.posePlatformMotion) : m_lastOutputs.axisAbsolute;

@@ -169,6 +169,20 @@ struct AlignPlatformOptions {
     // 20261006 ZJH P2-2a 接线的两个平台选项（结构缺省都是 0）
     bool bEnableMultiTarget = false;            // 20261006 ZJH EnableMutiTarget（原拼写）：多目标对位，目标结果另存 8 个槽（S-SNP-13）
     bool bEnableAlignBenchCenter = false;       // 20261006 ZJH EnableAlignBenchCenter：居中基准对位，基准偏差随成功回复写 Bench 区 B+72（S-ITR-07）
+    // 20261006 ZJH P2-2b 接线的平台选项（结构缺省都是 0，DEF:1228-1382）
+    // 20261006 ZJH TargetInfoCommunicationModeInDifferentPC（BV m_nTarInfoCommModeInDiffPC，S-CMD-16）：对象与目标不在同一台工控机时目标信息的交换方式——
+    // 0 不交换（目标在本机拍）/ 1 经 PLC 临时区交换目标平台坐标 + 轴位（FGTW 写、FACO 等读 33 个双字）/ 2 交换目标图像坐标 + 轴位（FGTP 写、读 41 个双字）
+    int nTarInfoCommModeInDiffPc = 0;
+    bool bManualAfTarSearchFail = false;        // 20261006 ZJH ManualAfTarSearchFail：目标定位失败（重拍之后）弹手动选点（04 §4.6）
+    bool bManualAfObjSearchFail = false;        // 20261006 ZJH ManualAfObjSearchFail：对象定位失败弹手动选点
+    bool bSetVisionManualSearchToPlc = false;   // 20261006 ZJH SetVisionManualSearchToPLC：弹手动选点框前写 B+56 = 1（单字 B+23），结束写 0（S-HSK-12）
+    // 20261006 ZJH Quartz 自己的项（BV 没有，QU-10）：手动选点等界面的上限（ms）。BV 的手动选点是同步 SendMessage、没有超时，界面不点就把工作线程
+    // 永远挂住、PLC 收不到任何回复；Quartz 到点按「没选」失败（指令回失败）。缺省 60 s：操作员看清画面、找准 Mark、点下去通常十几秒，
+    // 留出 3–4 倍余量；又远短于 PLC 侧常见的 2–5 分钟节拍报警，PLC 先收到失败回复再决定是否停机
+    int nManualPickTimeoutMs = 60000;
+    // 20261006 ZJH Quartz 自己的项：尺寸复核的角度检查（X-47【兼】的修正开关）。BV 四个角度检查函数首行就 return TRUE（C:4634 等），角度从不检查；
+    // 缺省假 = 照 BV 不查，打开后按「相邻边夹角差」与品种的角度标准、阈值判（S-IN-04「角度检查缺省禁用」）
+    bool bSizeCheckAngleEnable = false;
     QJsonObject extra;                          // 20261005 ZJH 未知键（P2+ 平台选项原样保留）
 };
 

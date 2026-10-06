@@ -10,7 +10,7 @@
 // ③ 引用对不上在 build 当场失败并点名（工位 / 节点 / 通道不在、位置工位不是本机软触发工位、运行数据读坏）——
 //    「PLC 发了指令、对位那边什么都没发生」是现场最难查的一类故障。
 //    20261006 ZJH 评审补：位置工位的相机又喂给非位置工位（F5）、品种要做 2v2 方式 7/8 重构而定位节点不出 aux0 / aux1（F1）同样当场点名失败；
-//    尺寸复核（P1 不执行）点名告警（F5）。
+//    20261006 ZJH P2-2b：尺寸复核由引擎执行（S-IN-04），原来「P1 不执行、装配期点名告警」（F5）撤掉。
 // ④ 拆工位钩子（SolutionAssembler::setBeforeTeardownHook，build 时挂上）盖住全部重装路径（应用拓扑、编辑器重装、换型、标定重装、
 //    设备窗口重建、从机收推送、退出）：暂停接收新指令 → 关位置端口（在途拍照立刻回失败）→ 在**一个共同截止**内等全部引擎把手上这条指令的
 //    「失败」回给 PLC（最多 nTeardownSettleMs，与引擎个数无关）→ 停引擎（线程收尾写一次「挂起」状态）→ 解绑 PLC 适配器。
@@ -146,8 +146,6 @@ private:
     // 20261006 ZJH 评审 F1：品种要做 2v2 方式 7/8 的重构（R-002）时，该侧的定位节点类型必须输出 aux0 与 aux1（按端口选项的键名）；
     // 不输出就点名失败（工位、品种、位置、节点、缺的键），不让生产环境静默拿 (0,0) 去重构
     bool checkAuxOutputs(const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store, SolutionAssembler& assembler, QString* pErr) const;
-    // 20261006 ZJH 评审 F5：尺寸复核（CheckModeOnly 强制 / 品种距离检查开）P1 引擎不执行（S-IN-04 归 P2）——装配期点名告警，不静默
-    void noteSizeChecks(const align::AlignSystemConfig& sys, const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store);
     // 20261006 ZJH 一个工位的引擎选项：组合根的缺省 + 工位 extra.engineOptions 的覆盖（D-011 规则、X-23 开关、QZ-23 丢帧）；值不对返回假并点名
     bool engineOptionsFor(const align::AlignWorkstationConfig& ws, align::AlignEngineOptions* pOut, QString* pErr) const;
     // 20261006 ZJH 复用判据：两次装配这几样逐字相同才复用同一套对象

@@ -126,6 +126,39 @@ TEST_CASE("S-CFG-12 07-R-20: 补偿上限 Y / D 可为负（BV 界面允许、FO
     CHECK(strErr.contains(QStringLiteral("options.offsetMaxX")));
 }
 
+TEST_CASE("P2-2b S-CMD-16 S-HSK-12 QU-10 X-47: 跨 PC 目标、手动选点三项、手动选点上限与角度复核开关——缺省 0 / 关 / 60 s / 关，往返字节恒等；越界点名拒绝") {
+    // 20261006 ZJH 缺省（BV 结构缺省都是 0；Quartz 的上限 60 s、角度复核关 = 照 BV 不查）
+    const AlignConfig cfg0 = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
+    REQUIRE(cfg0.vecWorkstations.size() == 1);
+    const AlignPlatformOptions& o0 = cfg0.vecWorkstations.at(0).options;
+    CHECK(o0.nTarInfoCommModeInDiffPc == 0);
+    CHECK_FALSE(o0.bManualAfTarSearchFail);
+    CHECK_FALSE(o0.bManualAfObjSearchFail);
+    CHECK_FALSE(o0.bSetVisionManualSearchToPlc);
+    CHECK(o0.nManualPickTimeoutMs == 60000);
+    CHECK_FALSE(o0.bSizeCheckAngleEnable);
+    // 20261006 ZJH 写了的照用、是有类型字段（不落 extra），往返字节恒等
+    const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "options": { "tarInfoCommModeInDiffPc": 2,
+        "manualAfTarSearchFail": true, "manualAfObjSearchFail": true, "setVisionManualSearchToPlc": true, "manualPickTimeoutMs": 15000,
+        "sizeCheckAngleEnable": true } } ] })"));
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    const AlignPlatformOptions& o = cfg.vecWorkstations.at(0).options;
+    CHECK(o.nTarInfoCommModeInDiffPc == 2);
+    CHECK(o.bManualAfTarSearchFail);
+    CHECK(o.bManualAfObjSearchFail);
+    CHECK(o.bSetVisionManualSearchToPlc);
+    CHECK(o.nManualPickTimeoutMs == 15000);
+    CHECK(o.bSizeCheckAngleEnable);
+    CHECK(o.extra.isEmpty());
+    const QJsonObject j = cfg.toJson();
+    CHECK(bytesOf(parseOk(j).toJson()) == bytesOf(j));
+    // 20261006 ZJH 越界：跨 PC 只有 0 / 1 / 2；手动选点上限 1 s .. 10 min
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "options": { "tarInfoCommModeInDiffPc": 3 } } ] })"))
+              .contains(QStringLiteral("options.tarInfoCommModeInDiffPc")));
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "options": { "manualPickTimeoutMs": 0 } } ] })"))
+              .contains(QStringLiteral("options.manualPickTimeoutMs")));
+}
+
 TEST_CASE("S-CFG-12 07-R-20: 平台选项结构缺省（防撞 ±5、补偿上限 1/1/0.5、读轴位、保存对位位置、目标基准、重拍 1 次、RePick 10、标定验证 2.0、扩展三项 1）与 RePlcSymbol 2 / FTOC 0") {
     const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
     REQUIRE(cfg.vecWorkstations.size() == 1);

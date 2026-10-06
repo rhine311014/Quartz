@@ -600,6 +600,8 @@ add_executable(quartz_tests
     # S-ITR-07、S-NUM-09/10）的规格用例
     TestAlignSolveMulti.cpp
     TestAlignOffsetP2.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P2-2b：尺寸复核纯数学（边编号、判据、局部检查、K-24 不支持即通过、X-47 角度）
+    TestAlignSizeCheck.cpp
     # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：通信层扩展。基恩士上位链路 BV 口径方言的帧逐字节（G1 / G6）、
     # UDP 传输（协议号 36，G2 帧经 UDP 逐字节）、FakePlc 新能力自测（.H / CRLF / 开链路 / 原文记录 / 钩子 / 第 N 笔失败 / 回放 / UDP）、
     # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头
@@ -637,6 +639,9 @@ add_executable(quartz_tests
     # 20261006 ZJH P2-2a：引擎接线与对位族指令。同一套虚拟 XYD 平台 / 假端口：FMCO（03-AC-25）、FAFO 求取与落盘、固定目标验证中 FACO 不回复
     #（03-AC-23）、分区域补偿（03-AC-26）、居中基准 Bench 区、多目标槽与多标定扩展槽的写入与装载、八字 L3、3v3 / 4v4 / 5v5 L3 收敛
     TestAlignEngineP2.cpp
+    # 20261006 ZJH P2-2b：引擎侧 P2 指令扩展。R-066（对位工具状态跨启停 / 切品种保留）、跨 PC 目标（FGTW / FGTP 写临时区、FACO 等读临时区）、
+    # FGAP / FGTC / FTGG / FOBG / FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN、尺寸复核（CheckMode）、手动选点（替身界面）
+    TestAlignEngineP2b.cpp
     # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
     # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
     TestAlignAssembler.cpp

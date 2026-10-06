@@ -16,7 +16,9 @@
 //               对位族 FACO / FALG / FAAL / FAAC / FXYA 与拍完即对位（C 阶段，AlignEngineAlign.cpp）；
 //               标定族 FCLB（nMarkType=1 九点 + 求精）/ FCCI（C 阶段，AlignEngineCalib.cpp）；
 //               20261006 ZJH P2-2a：FMCO / FAFO（AlignEngineP2.cpp），对位族接上 3v3–5v5、对角 / 八字 / 目标固定 / 分区域补偿、居中基准、
-//               多目标槽与多标定扩展槽，FACO 固定目标验证中不回复（postInternalCommand + setFixTargetCheckActive）。
+//               多目标槽与多标定扩展槽，FACO 固定目标验证中不回复（postInternalCommand + setFixTargetCheckActive）；
+//               20261006 ZJH P2-2b：FGTW / FGTP 与跨 PC 目标、FGAP / FGTC、FTGG / FOBG、FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN
+//               （AlignEngineP2b.cpp），尺寸复核与手动选点（AlignEngineCheck.cpp）。
 //   其余指令按「未实现」处理：清触发、不回复、报警 5001 注明未实现（S-HSK-07、QZ-32）。
 //
 // 已登记的偏离 BV（差异登记表 P1-4B / P1-4C 两节）：测试旗改显式「顶层一律回复」（S-SNP-09）、FTGC / FCNT 集合版入口失败用本指令的回复（X-26）、
@@ -36,6 +38,7 @@
 #include "AlignSpecialOffset.h" // 20261006 ZJH P2-2a BenchOffsetSource：居中基准偏差取 C 还是 O
 #include "BvLink.h"             // 协议语义层
 #include "BvParamDecode.h"      // P 参数解码
+#include "IManualPickPort.h"    // 20261006 ZJH P2-2b 手动选点端口
 #include "IPositionPort.h"      // 位置端口
 #include <QHash>                // 品种的未存盘改动
 #include <QSet>                 // 切曝光后要丢一帧的位置
@@ -103,6 +106,14 @@ public:
     // 其余指令拒绝并在 *pErr 点名。20261006 ZJH 评审 M1：队列不跨启停——stop() 收尾与 start() 清空，停之前没取走的内部指令作废
     bool postInternalCommand(const BvCommand& cmd, QString* pErr);
 
+    // 20261006 ZJH P2-2b：手动选点端口（S-HSK-12、04 §4.6、QU-10）。只在引擎没运行时设（控制线程）；nullptr = 没接——
+    // 开着手动选点时一律按「没选成」失败（指令照定位失败回复）。端口由调用方持有、生命周期长于本对象
+    void setManualPickPort(IManualPickPort* pPort) { m_pManualPick = pPort; }
+    // 20261006 ZJH P2-2b：FCPI 切显示工位事件（S-CMD-17）；任意线程设，引擎线程调（不得阻塞）
+    void setDisplaySwitchListener(AlignDisplaySwitchFn fn);
+    // 20261006 ZJH P2-2b：FPEP / FPCP 对定位模板的动作事件；任意线程设，引擎线程调（不得阻塞）
+    void setProductOpListener(AlignProductOpListener fn);
+
 private:
     class Worker;          // 20261005 ZJH 线程对象（分拍调度）
     friend class Worker;   // 20261005 ZJH 它要调 onThreadStarted / tick / onThreadStopping
@@ -114,7 +125,9 @@ private:
         Fixed0,                   // 20261005 ZJH 只用模板 0（单位置 FCNT）
         SystemAndProduct,         // 20261005 ZJH FTGT / FOBJ / FCNO / FCNT 全部与集合版：系统与产品开关都开才走候补，可成对同步
         SystemAndProductNoSync,   // 20261005 ZJH 单位置 FCNO：开关都开时 [0,4]，没有同步分支
-        ProductFromStart          // 20261005 ZJH FTGC / FOBC：只看产品开关，起点按规则 S（P2−1），可成对同步
+        ProductFromStart,         // 20261005 ZJH FTGC / FOBC：只看产品开关，起点按规则 S（P2−1），可成对同步（20261006 ZJH P2-2b：FGTW / FGTP / FGTC 同）
+        ProductFromStartNoSync,   // 20261006 ZJH P2-2b FGOW：只看产品开关，开时 [S, 4]、没有同步分支（单位置）
+        FixedRange                // 20261006 ZJH P2-2b FGAP：区间由执行体按 P2 定好（SnapSpec::nFixedCand），不看任何开关
     };
     // 20261005 ZJH 「对象拍照平台位置一致」时取哪个缓存轴位槽
     enum class ObjectAxisCache {
@@ -136,12 +149,24 @@ private:
         bool bCheckTargetTool = true;                           // 20261005 ZJH 预检哪一侧的模板（FCNT 查对象、FCNO 查目标）
         // 20261006 ZJH P2-2a：同步写当前扩展号的扩展槽（BV FTGT / FTGC / FOBJ / FOBC 与闭环内部拍对象调 SetTemp*_MultiEx；FCNT / FCNO 不调）
         bool bWriteExSlots = false;
+        // ---- 20261006 ZJH P2-2b ----
+        bool bReadAxis = true;               // 20261006 ZJH 取轴位并写轴位槽（FGAP / FGTC 不读轴、不写轴位槽，03 §2.11 / §2.30）
+        bool bDeferExImages = false;         // 20261006 ZJH 工作槽整侧拷进扩展槽要等整次成功（FGTW / FGTP / FGTC：BV 失败时不调 SetTemp*_MultiEx）
+        bool bRetryTargetDelay = false;      // 20261006 ZJH 重拍前再等目标延时（FGTC，S-SNP-05）
+        bool bRetryObjectDelay2 = false;     // 20261006 ZJH 重拍前再等对象延时 2（开着延时 2 时，FGAP / FGOW，S-SNP-05）
+        int nFixedCand = 0;                  // 20261006 ZJH CandidateRule::FixedRange 的模板号（区间 [n, n]）
+        bool bManualPick = true;             // 20261006 ZJH 定位仍失败时按平台选项弹手动选点（03 §1.5 第 8 步；FTGG 类不拍照的没有）
     };
     // 20261006 ZJH P2-2a：一次对位计算的输入（BV 对位工具里的目标 / 对象结果与轴位）。按指令从工作槽、扩展槽、多目标槽或居中十字拼出来
     struct AlignInput {
         QVector<AlignSearchSlot> vecTarget;   // 20261006 ZJH 目标（像点、OK、拍照轴位），N 个
         QVector<AlignSearchSlot> vecObject;   // 20261006 ZJH 对象（像点、OK），N 个
         QVector<Axis3> vecObjectAxis;         // 20261006 ZJH 对象「交给对位库」的轴位，N 个
+        // 20261006 ZJH P2-2b 跨 PC 模式 1（BV SetIsReadTargetPlatformPos(TRUE)）：目标直接用 PLC 读回的平台坐标，不再按像点换算、不查目标标定与 OK、
+        // 不做目标重构，换算前先把读回的点平移回各自拍照轴位的口径（BAT:34494-34516）。只在分离工位（Case2）生效——BV Case1 不看这个旗
+        bool bReadTargetPlatform = false;
+        QVector<CoordPos> vecTargetPlat;      // 20261006 ZJH 目标平台坐标，N 个（读回的位置 = PLC 值；其余 = 按工作槽现算的）
+        QVector<bool> vecTargetPlatOk;        // 20261006 ZJH 上面各点有没有值（现算失败的位置为假，对位时报 −8）
     };
     // 20261005 ZJH 一次「拍照 + 定位」的结局
     struct SnapOutcome {
@@ -221,6 +246,9 @@ private:
     bool precheckSnap(const SnapSpec& spec);                   // 20261005 ZJH 预检（失败已记错误码）
     // 20261005 ZJH 按（位置, 候补）切曝光，返回各位置这一轮的软件 Gamma；切成功的位置记进 *pSwitched（可空，「切后丢一帧」用）
     QHash<int, double> switchExposure(const SnapSpec& spec, QSet<int>* pSwitched);
+    // 20261006 ZJH P2-2b：按该侧模板级曝光表切一个位置（BV CameraExposureSetting(位置, 类型, 候补)）并更新跨指令的软件 Gamma；
+    // 返回真 = 端口切成功（失败只报警）；*pbGamma（可空）= 这个（位置, 候补）开着 Gamma。切曝光与 FSPE 共用
+    bool applyTemplateExposure(MarkSide eSide, int nPos, int nCand, bool* pbGamma);
     bool targetAxis(const SnapSpec& spec, Axis3* pOut);        // 20261005 ZJH 目标侧取轴位（03 §1.5 三档）
     bool objectAxis(const SnapSpec& spec, Axis3* pOut);        // 20261005 ZJH 对象侧取轴位（03 §1.5 六档）
     bool readPlcAxis(Axis3* pOut);                             // 20261005 ZJH 寄存器版 MNPS：读 B+14（不重试）
@@ -302,7 +330,68 @@ private:
     void ensureP2Slots();                                       // 20261006 ZJH 扩展槽 / 多目标槽 / 十字 / 图像尺寸表按配置补齐形状
     void cmdFmco(const BvCommand& cmd);      // 20261006 ZJH FMCO 一次算 N 组补偿（S-CMD-14）
     void cmdFafo(const BvCommand& cmd);      // 20261006 ZJH FAFO 目标固定补偿（03 §2.42、S-OFS-08）
-    bool computeTargetFixOffsetNow(OffsetEntry* pFix);   // 20261006 ZJH FAFO 计算步：工作槽 → 对象 / 目标平台坐标 → 退回目标标定轴位 → 求取（R-045 不重构不补偿）
+    // 20261006 ZJH FAFO 计算步：对位输入 → 对象 / 目标平台坐标 → 退回目标标定轴位 → 求取（R-045 不重构不补偿）。
+    // 20261006 ZJH P2-2b：in 由调用方给（跨 PC 模式 1 时目标是读回的平台坐标）
+    bool computeTargetFixOffsetNow(const AlignInput& in, OffsetEntry* pFix);
+
+    // ---- 20261006 ZJH P2-2b：跨 PC 目标、FGTW / FGTP、FGAP / FGTC、回读类、FSPE / FCPI、品种管理（AlignEngineP2b.cpp）----
+    enum class CrossPcResult { Local, Loaded, Failed };   // 20261006 ZJH 目标来源：本机（模式 0）/ 已从临时区读好 / 失败（错误码已记）
+    // 20261006 ZJH 跨 PC 目标（S-CMD-16、03 §1.7「目标来源」）：模式 2 读 T 起 41 个双字（图像坐标 + 轴位）写进工作槽与对位输入；
+    // 模式 1 读 33 个双字（平台坐标 + 轴位），对位输入换成「读平台坐标」；位置号不在 [N/2, N) 记码返回 Failed——
+    // 码按指令与模式不同（FACO 两种都 5000；FALG 模式 1 记 4021、模式 2 记 5000；FAAL 记 4021），由调用方给。
+    // bPlatformModeOnly：只认模式 1（FAFO 计算步，模式 2 在那里按本机处理）
+    CrossPcResult loadCrossPcTarget(AlignInput* pIn, AlignErrCode eErrPlatform, AlignErrCode eErrImage, bool bPlatformModeOnly = false);
+    // 20261006 ZJH 目标位置 nPos 按对位输入里的像点与轴位换算成平台坐标（BV GetTargetMarkPlatformPos 的一个位置，槽 c = nPos + N·e）
+    bool targetPlatformOf(const AlignInput& in, int nPos, CoordPos* pOut) const;
+    // 20261006 ZJH 对象位置 nPos 的平台坐标（BV GetObjectMarkPlatformPos：按工作槽换算全部位置、原地刷新 K-11 旧值表）；这个位置换算不出返回假
+    bool objectPlatformOf(int nPos, CoordPos* pOut);
+    void cmdFgtw(const BvCommand& cmd);      // 20261006 ZJH FGTW 拍目标、平台坐标 + 轴位写临时区（03 §2.41）
+    void cmdFgtp(const BvCommand& cmd);      // 20261006 ZJH FGTP 拍目标、像素坐标 + 轴位写临时区（03 §2.43）
+    void crossPcTargetSnap(const BvCommand& cmd, bool bPixel);   // 20261006 ZJH FGTW / FGTP 的公共流程
+    void cmdFgap(const BvCommand& cmd);      // 20261006 ZJH FGAP 对象相对图像中心的偏差（03 §2.11、S-SNP-11）
+    void cmdFgtc(const BvCommand& cmd);      // 20261006 ZJH FGTC 目标相对图像中心的偏差（03 §2.30、S-SNP-11）
+    void imageCenterSnap(const BvCommand& cmd, MarkSide eSide);  // 20261006 ZJH FGAP / FGTC 的公共流程
+    void cmdFtgg(const BvCommand& cmd);      // 20261006 ZJH FTGG 回读目标像点（03 §2.10）
+    void cmdFobg(const BvCommand& cmd);      // 20261006 ZJH FOBG 回读对象像点（03 §2.14）
+    void readBackImage(const BvCommand& cmd, MarkSide eSide);    // 20261006 ZJH FTGG / FOBG 的公共流程
+    void cmdFwld(const BvCommand& cmd);      // 20261006 ZJH FWLD 查 Mark 平台坐标（03 §2.24）
+    void cmdFwdr(const BvCommand& cmd);      // 20261006 ZJH FWDR 查 Mark 到旋转中心的半径（03 §2.28）
+    void platformPosQuery(const BvCommand& cmd, bool bRadius);   // 20261006 ZJH FWLD / FWDR 的公共流程
+    void cmdFgow(const BvCommand& cmd);      // 20261006 ZJH FGOW 拍对象取平台坐标（03 §2.29）
+    void cmdFspe(const BvCommand& cmd);      // 20261006 ZJH FSPE 预切曝光（03 §2.34）
+    void cmdFcpi(const BvCommand& cmd);      // 20261006 ZJH FCPI 切显示工位（03 §2.35、S-CMD-17）
+    void cmdFpep(const BvCommand& cmd);      // 20261006 ZJH FPEP 清空品种（03 §2.39）
+    void cmdFpcp(const BvCommand& cmd);      // 20261006 ZJH FPCP 复制品种
+    void cmdFprn(const BvCommand& cmd);      // 20261006 ZJH FPRN 改品种名（名字从临时区读）
+    // 20261006 ZJH 位置 nPos 的图像宽高：优先最近一次取到的帧，没取过问端口；都没有返回假
+    bool positionImageSize(int nPos, int* pnWidth, int* pnHeight);
+    // 20261006 ZJH 品种管理的号换算（03 §2.39）：大品种 nFa、小品种 nChd（−1 = 整个大品种）→ 涉及的全局品种号；越界记码返回假
+    bool resolveProductSet(int nFa, int nChd, std::vector<int>* pvecProducts);
+    bool clearProduct(int nProduct, QString* pErr);              // 20261006 ZJH 清空一个品种（参数、标定、SearchData 回缺省，名字 "------"）
+    bool copyProduct(int nSrc, int nDst, QString* pErr);         // 20261006 ZJH 复制一个品种（参数含名字、标定、SearchData）
+    void emitProductOp(AlignProductOp eOp, int nSrc, int nDst);  // 20261006 ZJH 发模板动作事件（没接只记日志）
+
+    // ---- 20261006 ZJH P2-2b：尺寸复核与手动选点（AlignEngineCheck.cpp）----
+    // 20261006 ZJH 「检查用」平台坐标（BV GetTarget/ObjectMarkPlatformPosForCheck）：该侧每个位置按自己的轴位换算（对象写进 K-11 旧值表），
+    // 分离且目标随平台时目标归一到标定轴位，需要重构时重构；返回假 = 有位置换算不出（调用方跳过复核）
+    bool platformForCheck(MarkSide eSide, const AlignInput& in, std::vector<Vec2>* pvecPts);
+    // 20261006 ZJH 「检查用」目标平台坐标的全部 N 个位置（FGTW 回 PLC 的也是它）：*pvecOk 标出各位置换算成功与否；没有标定返回假
+    bool targetPlatformAll(const AlignInput& in, std::vector<CoordPos>* pvecOut, std::vector<bool>* pvecOk);
+    int checkInfoIndex(MarkSide eSide) const;                          // 20261006 ZJH 该侧用第几个检查组（按扩展号或 0）
+    bool sideMarksReady(MarkSide eSide, const AlignInput& in) const;   // 20261006 ZJH 该侧参与复核的位置是否全部 OK（K-24）
+    // 20261006 ZJH 改当前品种第 nIdx 个检查组并落盘（本条指令的品种副本同步改；失败只记日志）
+    void saveCheckInfo(int nIdx, const std::function<void(AlignCheckInfo&)>& fnEdit);
+    // 20261006 ZJH 尺寸复核：距离（S-IN-04；输入模式录入标准、检查模式超差记 2025 / 2024 返回假）、角度与两位置角度（X-47 修正开关打开才查）。
+    // 返回真 = 通过（含点未齐、位置数不支持、换算不出而跳过）
+    bool checkSizeDistance(MarkSide eSide, const AlignInput& in);
+    bool checkSizeAngle(MarkSide eSide, const AlignInput& in);
+    bool checkSizeAngleTwoPos(MarkSide eSide, const AlignInput& in);
+    // 20261006 ZJH 拍照阶段的复核（S-SNP-12、03-AC-19）：按指令规则（FTGT / FTGC / FOBJ / FOBC / FCNO / FCNT / FGTW）做；失败已记码
+    bool snapSizeChecks(const SnapSpec& spec);
+    // 20261006 ZJH 手动选点（04 §4.6）：对仍失败的位置逐个请界面选点，选成的写进结果槽；全部选成返回真。开着「通知 PLC」时前后写 B+56
+    bool manualPickFailed(const SnapSpec& spec, SnapOutcome* pOut);
+    // 20261006 ZJH 等一次手动选点（每 ≤20 ms 看停止标志与超时，喂看门狗）；超时 / 停止时撤销请求，*pWhy 写没选成的原因
+    ManualPickState waitManualPick(const ManualPickRequest& req, ManualPickResult* pOut, QString* pWhy);
     // 20261006 ZJH 品种落盘的通用版：叠上内存改动（FALL / FALC）再执行 fnEdit（FAFO 写目标固定补偿用）
     bool persistProductEdit(int nProduct, const std::function<void(AlignProduct&)>& fnEdit, QString* pErr);
     bool alignFailed(AlignError eErr, const QString& strDetail);   // 20261005 ZJH 记对位错误号（「Err:%d 」+ 描述），恒返回假
@@ -335,9 +424,11 @@ private:
     std::vector<BvFrame> backupFrame(const Axis3& v);                                        // 20261005 ZJH BK 区 [X,Y,D]（不排 YXD）
 
     // ---------------------------------------------------------------- 运行数据与状态（AlignEngine.cpp）
-    bool loadRuntime(int nProduct, QString* pErr);       // 20261005 ZJH 从运行数据装当前品种的结果槽（先清再恢复）
+    // 20261005 ZJH 从运行数据装当前品种的结果槽（先清再恢复）。20261006 ZJH P2-2b R-066：不碰对位工具状态（最近输出、残留偏差、K-11 旧值表）
+    bool loadRuntime(int nProduct, QString* pErr);
     // 20261006 ZJH 评审 F4：BV GetAlignPlatformMovementResults 的现算版——当前对象轴位 a0（最近一次拍对象写进的轴位）+ 对位工具里
-    // 残留的平台偏差（上一次求解的原始平台偏差；从没对过 / 切品种后为 0），按当前品种的输出反向开关换成绝对位 A。FALG 失败回复带它
+    // 残留的平台偏差（上一次求解的原始平台偏差；从没对过为 0），按当前品种的输出反向开关换成绝对位 A。FALG 失败回复带它。
+    // 20261006 ZJH P2-2b R-066 订正：原注「切品种后为 0」不成立——BV 对位工具不随切品种 / 挂起恢复重建，残留偏差跨启停、跨 FSPC 保留
     Axis3 currentMovementAxis() const;
     bool productAvailable(AlignProduct* pOut);            // 20261005 ZJH 当前品种（含未存盘改动）；不可用时记错误码（CheckProductIsSafe）
     AlignProduct effectiveProduct(int nProduct, bool* pbOk) const;   // 20261005 ZJH 某品种 = 存档 + 内存改动
@@ -411,6 +502,7 @@ private:
     int m_nLastAlignTime = 1;                // 20261005 ZJH 最近一次闭环对位的轮次（只供显示）
     bool m_bHasCurPlatform = false;          // 20261005 ZJH 视觉记录的当前平台位是否有效
     Axis3 m_axisCurPlatform;                 // 20261005 ZJH 视觉记录的当前平台位（MMVA 成功后 = 下发的绝对位，S-MV-07）
+    // 20261006 ZJH P2-2b R-066：下面四项与 K-11 旧值表是「对位工具」状态，只在构造时初始化，跨启停、跨切品种保留（BV 对位工具不重建）
     bool m_bHasOutputs = false;              // 20261005 ZJH 有没有算过对位
     AlignOutputs m_lastOutputs;              // 20261005 ZJH 最近一次对位的 P / C / O / A（FGPO、拍完即对位失败时回的 A）
     Pose m_poseRawProduct;                   // 20261005 ZJH 最近一次求解的原始产品偏差（未乘 s，迭代判定与一次对位精度用）
@@ -426,6 +518,15 @@ private:
     CommandCtx m_cmd;                        // 20261005 ZJH 当前指令的执行记录
     AlignProduct m_prodCmd;                  // 20261005 ZJH 本条指令开始时的当前品种（含未存盘改动；productAvailable 写）
     QSet<int> m_setDropFrame;                // 20261005 ZJH 下一次采图要先丢一帧的位置（QZ-23 选项；searchOnce 用掉即清）
+    // ---- 20261006 ZJH P2-2b ----
+    int m_nCheckObjectDistanceIndex = 0;     // 20261006 ZJH 对象侧码 19 / 20 的局部尺寸复核（FOBJ 置、指令结束清，03 §3.1）
+    // 20261006 ZJH 各位置当前的软件 Gamma（BV m_vImageTransfer[pos].SetGammaPara：切曝光与 FSPE 设、跨指令保持）；没有 = 用位置工位自己的
+    QHash<int, double> m_mapStickyGamma;
+    IManualPickPort* m_pManualPick = nullptr;  // 20261006 ZJH 手动选点端口（借用；只在没运行时改）
+    quint64 m_nManualPickSeq = 0;              // 20261006 ZJH 手动选点请求号（引擎线程）
+    mutable std::mutex m_mutexEvents;          // 20261006 ZJH 护下面两个监听（设在任意线程、调在引擎线程）
+    AlignDisplaySwitchFn m_fnDisplaySwitch;    // 20261006 ZJH FCPI 事件监听
+    AlignProductOpListener m_fnProductOp;      // 20261006 ZJH 品种模板动作监听
 
     // ---------------------------------------------------------------- 状态快照（任意线程读）
     mutable std::mutex m_mutexStatus;        // 20261005 ZJH 护 m_status 与 m_fnListener

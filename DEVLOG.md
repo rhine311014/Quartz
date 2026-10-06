@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 19:29 - P2-2b 跨 PC、尺寸复核、手动选点
+- **修改文件**: `src/01视觉内核/对位/引擎/AlignEngineP2b.cpp`（新增）、`AlignEngineCheck.cpp`（新增）、`IManualPickPort.h`（新增）、`AlignEngine.h/.cpp`、`AlignEngineSnap.cpp`、`AlignEngineAlign.cpp`、`AlignEngineP2.cpp`、`AlignEngineTypes.h/.cpp`, `src/01视觉内核/对位/数学/AlignSizeCheck.h/.cpp`（新增）, `src/01视觉内核/对位/协议/BvLink.h/.cpp`, `src/01视觉内核/对位/配置/AlignConfig.h/.cpp`, `src/01视觉内核/对位/导入/BvImportWorkstation.cpp`、`BvImportSystem.cpp`, `src/01视觉内核/对位/CMakeLists.txt`, `src/10应用/AlignAssembler.h/.cpp`, `src/tests/TestAlignEngineP2b.cpp`（新增）、`TestAlignSizeCheck.cpp`（新增）、`TestAlignConfig.cpp`、`TestBvConfigImporter.cpp`、`TestAlignAssembler.cpp`、`TestAlignImport.cpp`、`CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`、`03-工艺流程与指令执行.md`、`05-PLC通信协议与寄存器.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: BV 复刻 P2-2b（计划 2026-10-06-bv-align-p2.md）。① R-066 裁定照 BV：loadRuntime 不再清最近输出、残留偏差、K-11 旧值表（跨启停与 FSPC 保留），订正 P1-4 评审 F4 与 D-046；② 跨 PC 目标（S-CMD-16）：FGTW / FGTP 写临时区，FACO / FALG / FAAL / FAAC / FXYA / 拍完即对位 / FAFO 计算步按 TarInfoCommModeInDiffPC 读 41 / 33 个双字，模式 1 时 Case2 直接用读回的平台坐标；③ FGAP / FGTC（S-SNP-11）、FTGG / FOBG、FWLD / FWDR / FGOW（X-22 / X-31【修】）、FSPE（软件 Gamma 跨指令保持）、FCPI（事件 + 500 ms，QZ-20）、FPEP / FPCP / FPRN（模板动作发事件）；④ 尺寸复核 CheckMode（S-IN-04 / S-SNP-12 / K-24 / C-10）：输入模式录入标准、检查模式超差记 2025 / 2024，角度检查缺省禁用、平台选项 sizeCheckAngleEnable 打开才查（X-47），拍照阶段与对位阶段按 BV 放置；装配期「P1 不执行尺寸复核」告警撤掉；⑤ 手动选点引擎侧（S-HSK-12 / QU-10）：IManualPickPort 发起 → 轮询 → 超时（缺省 60 s）/ 停止撤销，通知 PLC 写 B+56；⑥ 配置与导入：跨 PC 模式、手动选点三项、手动选点上限、角度复核开关；差异登记 D-126…D-143、R-067…R-077，03 §2.41 / 05 §10.1 勘误（FGTW / FGTP 失败不写 T）；⑦ 旧用例跟新行为：P1-7 端到端用例的夹具开着 CheckModeOnly 与距离检查（合成图不按标准尺寸摆），关掉以只验按品种切模板
+- **关联功能**: BetterVision 复刻 P2-2b（对位增强：跨 PC、补全指令、尺寸复核、手动选点）
+
 ### 17:47 - P2-2a 引擎接线评审修正
 - **修改文件**: `src/01视觉内核/对位/引擎/AlignEngine.h/.cpp`、`AlignEngineAlign.cpp`、`AlignEngineP2.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`、`AlignEngineTypes.h/.cpp`、`IPositionPort.h`, `src/10应用/AlignAssembler.cpp`、`AlignImport.cpp`、`AssemblerPositionPort.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAlignEngineP2.cpp`、`TestAlignAssembler.cpp`、`TestAlignEngineAlign.cpp`、`TestAlignImport.cpp`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 修改

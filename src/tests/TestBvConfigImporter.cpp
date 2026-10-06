@@ -942,6 +942,36 @@ TEST_CASE("P2-2a S-CFG-09 BV 导入：多目标 / 居中基准 / 多标定扩展
     CHECK(strErr2.contains(QStringLiteral("AlignOffsetByArea")));
 }
 
+TEST_CASE("P2-2b S-CFG-09 BV 导入：跨 PC 目标（TargetInfoCommunicationModeInDifferentPC）与手动选点三项放行并读成有类型字段；跨 PC 模式越出 0..2 拒绝并点名") {
+    Fixture fx;                                                                  // 20261006 ZJH 夹具副本
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><TargetInfoCommunicationModeInDifferentPC>2</TargetInfoCommunicationModeInDifferentPC>"
+                                "<ManualAfTarSearchFail>1</ManualAfTarSearchFail><ManualAfObjSearchFail>1</ManualAfObjSearchFail>"
+                                "<SetVisionManualSearchToPLC>1</SetVisionManualSearchToPLC>"));
+    BvImportResult res;
+    QString strErr;
+    const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261006 ZJH 不放行不支持项：必须照样导得进
+    INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+    REQUIRE(bOk);
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    const AlignPlatformOptions& o = res.config.vecWorkstations.at(0).options;
+    CHECK(o.nTarInfoCommModeInDiffPc == 2);
+    CHECK(o.bManualAfTarSearchFail);
+    CHECK(o.bManualAfObjSearchFail);
+    CHECK(o.bSetVisionManualSearchToPlc);
+    CHECK(o.nManualPickTimeoutMs == 60000);                                      // 20261006 ZJH BV 没有这一项：取 Quartz 缺省
+    CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+    CHECK_FALSE(res.config.vecWorkstations.at(0).extra.contains(QStringLiteral("bvUnsupported")));
+    // 20261006 ZJH 越界值：拒绝并点名（BV 按 0 走，导入后会让现场误以为开着跨 PC）
+    Fixture fx2;
+    replaceFirst(fx2.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><TargetInfoCommunicationModeInDifferentPC>3</TargetInfoCommunicationModeInDifferentPC>"));
+    BvImportResult res2;
+    QString strErr2;
+    CHECK_FALSE(runImport(fx2.strRoot, &res2, &strErr2, true));
+    CHECK(strErr2.contains(QStringLiteral("TargetInfoCommunicationModeInDifferentPC")));
+}
+
 TEST_CASE("S-REG-01 P1b BV 导入：单字模式（RegiterType=0）照导并标记") {
     Fixture fx;                                                                  // 20261005 ZJH 夹具副本
     replaceAll(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<RegiterType>1</RegiterType>"),

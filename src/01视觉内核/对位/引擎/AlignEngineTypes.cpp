@@ -19,6 +19,21 @@ QString alignErrCodeText(AlignErrCode eCode) {
         case AlignErrCode::ObjectSearchToolInvalid:           return QCoreApplication::translate("AlignEngine", "对象定位工具无效");
         case AlignErrCode::TargetSearchToolInvalid:           return QCoreApplication::translate("AlignEngine", "目标定位工具无效");
         case AlignErrCode::CalibSearchToolInvalid:            return QCoreApplication::translate("AlignEngine", "标定定位工具无效");
+        case AlignErrCode::ProductIndexFaOutOfRange:          return QCoreApplication::translate("AlignEngine", "大品种号超出范围");
+        case AlignErrCode::ProductIndexChdOutOfRange:         return QCoreApplication::translate("AlignEngine", "小品种号超出范围");
+        case AlignErrCode::ProductIndexAllOutOfRange:         return QCoreApplication::translate("AlignEngine", "全部品种号超出范围");
+        case AlignErrCode::ProductNewFailed:                  return QCoreApplication::translate("AlignEngine", "新建品种失败");
+        case AlignErrCode::ProductEmptyFailed:                return QCoreApplication::translate("AlignEngine", "大品种清空失败");
+        case AlignErrCode::ProductChdEmptyFailed:             return QCoreApplication::translate("AlignEngine", "小品种清空失败");
+        case AlignErrCode::ProductCopyFailed:                 return QCoreApplication::translate("AlignEngine", "品种复制失败");
+        case AlignErrCode::ProductNameLengthOutOfRange:       return QCoreApplication::translate("AlignEngine", "品种名长度超出范围");
+        case AlignErrCode::ObjectProductSizeWarn:             return QCoreApplication::translate("AlignEngine", "对象产品尺寸超差");
+        case AlignErrCode::TargetProductSizeWarn:             return QCoreApplication::translate("AlignEngine", "目标产品尺寸超差");
+        case AlignErrCode::ObjectProductAngleWarn:            return QCoreApplication::translate("AlignEngine", "对象产品角度超差");
+        case AlignErrCode::TargetProductAngleWarn:            return QCoreApplication::translate("AlignEngine", "目标产品角度超差");
+        case AlignErrCode::ObjectImageSizeWarn:               return QCoreApplication::translate("AlignEngine", "对象相对图像中心的偏差超出图像");
+        case AlignErrCode::TargetImageSizeWarn:               return QCoreApplication::translate("AlignEngine", "像点超出图像");
+        case AlignErrCode::ImageCenterSizeWarn:               return QCoreApplication::translate("AlignEngine", "目标相对图像中心的偏差超出图像");
         case AlignErrCode::SearchToolSearchFailed:            return QCoreApplication::translate("AlignEngine", "定位失败");
         case AlignErrCode::CalibSearchErr:                    return QCoreApplication::translate("AlignEngine", "标定定位失败");
         case AlignErrCode::CameraNotGrab:                     return QCoreApplication::translate("AlignEngine", "相机未在采集");
@@ -32,6 +47,7 @@ QString alignErrCodeText(AlignErrCode eCode) {
         case AlignErrCode::CommProRegPackErr:                 return QCoreApplication::translate("AlignEngine", "寄存器数据打包失败");
         case AlignErrCode::CommProRegAnalysizeReadDataErr:    return QCoreApplication::translate("AlignEngine", "寄存器读取数据解析失败");
         case AlignErrCode::CommProRegAnalysizeWriteResultErr: return QCoreApplication::translate("AlignEngine", "寄存器写入失败");
+        case AlignErrCode::GetTargetMarkPlatformPosIndexErr:  return QCoreApplication::translate("AlignEngine", "接收的远程目标位置号不正确");
         case AlignErrCode::CmdParamIsError:                   return QCoreApplication::translate("AlignEngine", "指令参数错误");
         case AlignErrCode::CmdCommCommandUnknow:              return QCoreApplication::translate("AlignEngine", "通信指令不存在");
         case AlignErrCode::CalibWholeDmcodeFailed:            return QCoreApplication::translate("AlignEngine", "未开启全局靶标标定");
@@ -59,9 +75,11 @@ QString alignErrCodeText(AlignErrCode eCode) {
         case AlignErrCode::BeyondAlignOffSetRange:            return QCoreApplication::translate("AlignEngine", "补偿超出上限");
         case AlignErrCode::SetAlignOffSetFail:                return QCoreApplication::translate("AlignEngine", "设置补偿失败");
         case AlignErrCode::TargetFixOffsetError:              return QCoreApplication::translate("AlignEngine", "目标补偿功能未开启");
+        case AlignErrCode::GetIsMarkPlatformPosError:         return QCoreApplication::translate("AlignEngine", "Mark 平台坐标无效");
         case AlignErrCode::MulAlignNumOver:                   return QCoreApplication::translate("AlignEngine", "限定次数内未达到对位精度");
         case AlignErrCode::EngineStopped:                     return QCoreApplication::translate("AlignEngine", "停止运行，指令中断");
         case AlignErrCode::AlignNotImplemented:               return QCoreApplication::translate("AlignEngine", "功能尚未实现");
+        case AlignErrCode::ManualPickFailed:                  return QCoreApplication::translate("AlignEngine", "手动选点没有完成");
     }
     return QString();   // 20261005 ZJH 兜底（已全覆盖）
 }

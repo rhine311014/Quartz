@@ -574,6 +574,45 @@ bool BvLink::readAbsoluteDwords(int nAddr, int nCount, std::vector<std::int32_t>
     return true;   // 20261005 ZJH 成功
 }
 
+bool BvLink::readAbsoluteWords(int nAddr, int nCount, QVector<quint16>* pOut, BvIoReport* pReport) {
+    // 20261006 ZJH 数量非正或地址为负：编不出
+    if (nCount <= 0 || nAddr < 0) {
+        // 20261006 ZJH 回报
+        if (pReport != nullptr) {
+            *pReport = encodeFailure();   // 20261006 ZJH 编不出
+        }
+        return false;   // 20261006 ZJH 失败
+    }
+    QVector<quint16> vecWords;   // 20261006 ZJH 读回的字
+    // 20261006 ZJH 一次读 nCount 个字（不重试，同其它读）
+    if (!readOnce(nAddr, nCount, &vecWords, pReport, otherReadsOpenLink())) {
+        return false;   // 20261006 ZJH 读失败
+    }
+    // 20261006 ZJH 字数不对：按解析失败（AnalyzePlcNewName 的 AnalyzeAswReadReg 失败）
+    if (vecWords.size() != nCount) {
+        // 20261006 ZJH 回报
+        if (pReport != nullptr) {
+            pReport->bOk = false;                   // 20261006 ZJH 失败
+            pReport->eError = BvIoError::Decode;    // 20261006 ZJH 格式不对
+        }
+        return false;   // 20261006 ZJH 失败
+    }
+    // 20261006 ZJH 输出（可空）
+    if (pOut != nullptr) {
+        *pOut = vecWords;
+    }
+    return true;   // 20261006 ZJH 成功
+}
+
+BvIoReport BvLink::writeManualSearchFlag(bool bShow) {
+    BvFrame frame;   // 20261006 ZJH B+56（单字 B+23）一个整数值
+    // 20261006 ZJH 编帧：1 = 视觉弹出了手动选点框（PLC_CMD_VAL_TRIGGERED），0 = 关了
+    if (!frameScalars(BvReg::VisionP2, {bShow ? 1 : 0}, &frame)) {
+        return encodeFailure();   // 20261006 ZJH 编不出（地址表里没有，不会发生）
+    }
+    return writeFrames({frame});   // 20261006 ZJH 一帧，不补触发
+}
+
 BvIoReport BvLink::writeFrames(const std::vector<BvFrame>& vecFrames) {
     BvIoReport rep;   // 20261005 ZJH 报告（缺省成功）
     // 20261005 ZJH 逐帧写
