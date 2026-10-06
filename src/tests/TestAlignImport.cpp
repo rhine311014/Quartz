@@ -1191,7 +1191,7 @@ TEST_CASE("P1-7 多品种导入：品种 1 / 2 各一套模板 → 节点的品�
 }
 
 TEST_CASE("P1-7 S-CFG-13 端到端：真装配器 + 模拟相机出合成图 + 导入的位置工位 + 对位引擎经 PLC：当前品种 2 的 FTGT / FOBJ 用品种 2 的模板找到 D / E；"
-          "FSPC 切到品种 1 后用品种 1 的模板找到 A / C；切到没有模板的品种 3：FTGT 报目标模板无效 2011，FCLB 不走位报 2015") {
+          "FSPC 切到品种 1 后用品种 1 的模板找到 A / C；切到没有模板的品种 3：FTGT 报目标模板无效 2011，FCLB 照 BV 走第 1 点、到位后拍完报 2015") {
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));
     RootGuard root;
     Fixture fx;
@@ -1307,13 +1307,41 @@ TEST_CASE("P1-7 S-CFG-13 端到端：真装配器 + 模拟相机出合成图 + �
     st = pEngine->status();
     CHECK(st.eLastError == AlignErrCode::TargetSearchToolInvalid);
     CHECK(st.vecLastErrorPositions == QVector<int>{0});
-    // ---- 20261006 ZJH ⑤ 品种 3 标定（FCLB 对象、标定号 1）：位置端口查到标定节点没有品种 3 的模板 → 不走位、报 2015 ----
-    const quint64 nReqBefore = alignAsm.port().requestCount();
-    CHECK(fnCommand(10, {1, 1, 0, 0, 0}) != 0);
+    // ---- 20261006 ZJH ⑤ 品种 3 标定（FCLB 对象、标定号 1）：照 BV 不预查（D-103 / R-037，主会话 10-06 裁定）——发第 1 点 MMVA，
+    // PLC 回到位后拍标定 Mark，标定节点报未训练 → 内部码 2015、回失败。原先钉的是「走位前问端口、不走位直接报 2015」，已去掉 ----
+    // 20261006 ZJH 端口本身仍认得「标定节点没有品种 3 的模板」（接口与实现保留），只是引擎不再问它
+    CHECK_FALSE(alignAsm.port().hasProductTemplate(QString::fromUtf8(kStation0), QString::fromUtf8(quartz::app::kAlignImportCalibNode), 2, g_bNoStop, nullptr));
+    const quint64 nReqBefore = alignAsm.port().requestCount();     // 20261006 ZJH FCLB 之前端口收过几次拍照请求
+    const quint64 nMmvaBefore = pEngine->status().nMmvaCount;       // 20261006 ZJH FCLB 之前下发过几次 MMVA
+    const quint64 nCmdBefore = pEngine->status().nCommandCount;     // 20261006 ZJH FCLB 之前处理过几条指令
+    // 20261006 ZJH 等视觉触发 B+50 = 1（最多 8 s）；返回等没等到
+    const auto fnWaitVisionTrigger = [&plc]() {
+        QElapsedTimer tw;                                            // 20261006 ZJH 计时
+        tw.start();
+        // 20261006 ZJH 每 5 ms 看一次视觉触发
+        while (tw.elapsed() < 8000 && peekDword(plc, kFixtureB + 50) != 1) QThread::msleep(5);
+        return peekDword(plc, kFixtureB + 50) == 1;                 // 20261006 ZJH 等到了
+    };
+    pokeDwords(plc, kFixtureB + 50, {0, 0, 0, 0, 0});               // 20261006 ZJH PLC 清视觉触发与上次的结果
+    pokeDwords(plc, kFixtureB, {1, 10, 1, 1, 0, 0, 0});             // 20261006 ZJH PLC 发 FCLB（对象、标定号 1）
+    REQUIRE(fnWaitVisionTrigger());                                  // 20261006 ZJH 视觉有动作（第 1 点 MMVA 的触发）
+    CHECK(peekDword(plc, kFixtureB + 52) == 3);                      // 20261006 ZJH B+52 = MMVA 码 3：照 BV 先走第 1 点，不在走位前拦
+    pokeDwords(plc, kFixtureB + 50, {0, 0, 0, 0, 0});               // 20261006 ZJH PLC 收下走位请求、清视觉触发（好认出随后的指令回复）
+    pokeDwords(plc, kFixtureB, {1, 3, 0});                          // 20261006 ZJH PLC 回到位：[触发, MMVA 码, 成功 0]
+    REQUIRE(fnWaitVisionTrigger());                                  // 20261006 ZJH 等 FCLB 的回复
+    CHECK(peekDword(plc, kFixtureB + 52) == 10);                     // 20261006 ZJH 回显 FCLB
+    CHECK(peekDword(plc, kFixtureB + 54) != 0);                      // 20261006 ZJH 回失败（与 BV 相同）
+    QElapsedTimer tSnap;                                             // 20261006 ZJH 等快照跟上（回复先写给 PLC、快照随后发布）
+    tSnap.start();
+    // 20261006 ZJH 每 2 ms 看一次指令数，最多 2 s
+    while (pEngine->status().nCommandCount <= nCmdBefore && tSnap.elapsed() < 2000) QThread::msleep(2);
     st = pEngine->status();
-    CHECK(st.eLastError == AlignErrCode::CalibSearchToolInvalid);
-    CHECK(st.nMmvaCount == 0);                                      // 20261006 ZJH 没走位
-    CHECK(alignAsm.port().requestCount() == nReqBefore);            // 20261006 ZJH 没拍
+    INFO("FCLB：", s8(st.strLastError));                              // 20261006 ZJH 失败时看得到原因
+    CHECK(st.eLastError == AlignErrCode::CalibSearchToolInvalid);    // 20261006 ZJH 2015：标定节点报未训练（noteUntrained 映射）
+    CHECK(st.vecLastErrorPositions == QVector<int>{0});              // 20261006 ZJH 点名位置 1
+    CHECK(st.strLastError.contains(QStringLiteral("品种 3")));       // 20261006 ZJH 点名品种 3
+    CHECK(st.nMmvaCount == nMmvaBefore + 1);                         // 20261006 ZJH 只走了第 1 点
+    CHECK(alignAsm.port().requestCount() == nReqBefore + 1);         // 20261006 ZJH 到位后拍了一次
     CHECK(alignAsm.port().hasProductTemplate(QString::fromUtf8(kStation0), QString::fromUtf8(quartz::app::kAlignImportCalibNode), 0, g_bNoStop, nullptr));
     CHECK(alignAsm.port().hasProductTemplate(QString::fromUtf8(kStation0), QString::fromUtf8(quartz::app::kAlignImportTargetNode), 1, g_bNoStop, nullptr));
     alignAsm.stop();

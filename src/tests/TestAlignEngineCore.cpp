@@ -1056,8 +1056,9 @@ TEST_CASE("P1-7 S-CFG-13 拍照请求带当前品种号：FTGT 每个位置的�
     }
 }
 
-TEST_CASE("P1-7 节点报未训练（该品种在这个位置没有可用模板，Err:-2/-12/-22）：FTGT 报目标模板无效 2011、FOBJ 报 2010（点名位置与品种），回失败；"
-          "FCLB 走位前问位置端口、标定节点没有这个品种的模板 → 不走位、不拍、报 2015") {
+// 20261006 ZJH 原用例还钉着「FCLB 走位前问位置端口、没有模板就不走位不拍报 2015」——D-103 / R-037 已照 BV 去掉这道预查（主会话 10-06 裁定），
+// 那一段删掉；FCLB 照 BV 走第 1 点、拍完由节点报未训练记 2015 的新做法由 TestAlignEngineLoop 里「P1-7 D-103 R-037 照 BV」用例钉住（要脚本 PLC 回 MMVA，本夹具没有）
+TEST_CASE("P1-7 节点报未训练（该品种在这个位置没有可用模板，Err:-2/-12/-22）：FTGT 报目标模板无效 2011、FOBJ 报 2010（点名位置与品种），回失败") {
     AlignEngineRig rig;
     rig.plcCurrentAxis(1.0, 2.0, 0.0);
     // 20261006 ZJH 品种 2（下标 1）在目标位置 2、对象位置 1 没有模板：节点报 −12；其余照常找到
@@ -1093,26 +1094,7 @@ TEST_CASE("P1-7 节点报未训练（该品种在这个位置没有可用模板�
     st = rig.status();
     CHECK(st.eLastError == AlignErrCode::ObjectSearchToolInvalid);
     CHECK(st.vecLastErrorPositions == QVector<int>{0});
-    // 20261006 ZJH FCLB：工位 S0 的标定节点 C 没有品种 2 的模板 → 走位之前就拦下（BV CheckCalibrateSearchToolValid 同在走位前）
-    // 20261006 ZJH 更正（核 BV 源码）：BV 的 CheckCalibrateSearchToolValid 只看标定模板库整体加载成没成，单个位置缺模板照样走位、搜索失败；
-    // Quartz 走位前拦下是与 BV 不同的 PLC 可见行为（差异登记表 D-103 / R-037，待用户裁定保留还是照 BV），这里钉住的是现行做法
-    rig.port.setMissingTemplate(QStringLiteral("S0"), QStringLiteral("C"), 1);
-    const int nCallsBefore = static_cast<int>(rig.port.calls().size());
-    const int nQueriesBefore = rig.port.templateQueries();
-    r = rig.runCommand(10, {1, 1});             // 20261006 ZJH FCLB 对象、标定号 1（位置 1）
-    REQUIRE(r.bDone);
-    CHECK(r.nR != 0);
-    st = rig.status();
-    CHECK(st.eLastError == AlignErrCode::CalibSearchToolInvalid);
-    CHECK(st.vecLastErrorPositions == QVector<int>{0});
-    CHECK(st.strLastError.contains(QStringLiteral("品种 2")));
-    CHECK(rig.port.templateQueries() == nQueriesBefore + 1);
-    CHECK(static_cast<int>(rig.port.calls().size()) == nCallsBefore);   // 20261006 ZJH 没拍
-    bool bMmva = false;                                                  // 20261006 ZJH 有没有往 B+52 写走位码 3
-    for (const BvMemoryIo::Op& op : r.vecOps) {
-        if (op.bWrite && op.nAddr == kB + 52 && op.vecWords.size() >= 1 && op.vecWords[0] == 3) bMmva = true;
-    }
-    CHECK_FALSE(bMmva);                                                  // 20261006 ZJH 没走位
+    CHECK(st.strLastError.contains(QStringLiteral("品种 2")));   // 20261006 ZJH FOBJ 也点名品种（原 FCLB 段的品种断言挪到这里，覆盖不减）
 }
 
 // 20261006 ZJH 核 BV 源码后钉住拍照族的现行做法（差异登记表 D-103 更正）：BV 的 Check*SearchToolValid 只看「模板库整体加载成没成」

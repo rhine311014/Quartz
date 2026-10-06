@@ -234,7 +234,8 @@ private:
     bool alignPrecheck(bool bToolCheckFirst);
     bool objectToolsValid();                 // 20261005 ZJH 对象定位工具有效（对象位置都映射了工位与对象节点）
     // 20261006 ZJH P1-7 按品种切模板（D-102）：原 P1-5b 的 templatesMissing（按导入登记拒拍）撤销——位置工位装了全部品种的模板、
-    // 请求带当前品种号，没有模板时由定位节点报未训练（noteUntrained 按 BV 的定位工具无效记码）；FCLB 走位前经端口 hasProductTemplate 问一次
+    // 请求带当前品种号，没有模板时由定位节点报未训练（noteUntrained 按 BV 的定位工具无效记码）
+    // 20261006 ZJH 拍照族与 FCLB 都不预查（D-103 / R-037 照 BV）：FCLB 照常走第 1 点、拍照，标定节点报未训练时由 calibSnap 记 2015
     // 20261006 ZJH P1-7 结果里定位节点报未训练（posToolUntrained）的位置：记 eCode（2011 / 2010 / 2015）并点名品种、返回真；没有返回假
     bool noteUntrained(const QVector<PosResult>& vecResults, AlignErrCode eCode);
     bool camerasReady();                     // 20261005 ZJH 本工位映射的全部位置工位都能拍（X-16【修】一律检查）

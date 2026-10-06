@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 11:41 - FCLB 照 BV 去掉走位前预查
+- **修改文件**: `src/01视觉内核/对位/引擎/AlignEngineCalib.cpp`、`AlignEngine.h`、`IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`（注释）, `resources/i18n/quartz_en.ts`, `src/tests/TestAlignEngineLoop.cpp`、`TestAlignEngineCore.cpp`、`TestAlignImport.cpp`、`AlignEngineTestSupport.h`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
+- **修改类型**: 修改
+- **修改内容**: 主会话 10-06 裁定 D-103 / R-037 照 BV（10 章 §4.1 第 4 条「PLC 可见行为照抄 BV」）：FCLB 不再在读轴前经端口 `hasProductTemplate` 预查，当前品种在这个位置没有标定模板时照常读轴、发第 1 点 MMVA、到位后拍照，标定节点报未训练 → `calibSnap` 里 `noteUntrained` 记 2015（点名品种与位置）、回失败，不采纳不落盘不作废旧标定。`IPositionPort::hasProductTemplate` 接口与端口实现保留、注释写明当前无调用方；删掉随之无用的译文条目「品种 %1 在这个位置没有标定模板（%2）」。TDD：Loop 新增用例「P1-7 D-103 R-037 照 BV」（脚本 PLC + 虚拟平台，品种 2 位置 1 缺标定模板），旧代码下跑红（端口被问 1 次、没发 MMVA、载荷 0 个），去掉预查后转绿；Core 里钉旧做法的 FCLB 段删掉（FOBJ 补「点名品种」断言）；全量第一遍又照出 TestAlignImport 端到端 ⑤ 也钉着旧做法，改写为测试扮 PLC 回第 1 点到位、核 MMVA 1 次、拍 1 次、2015 点名品种 3，并核端口仍认得「没有品种 3 的标定模板」。差异登记表 D-103 / R-037、P1-收尾 B2 改为已照 BV。全目标 Debug 构建退出码 0、0 警告；全量 2185 例两遍全过（73630 / 73634 断言，4 例按设计跳过）；TestAlignEngineAlign / Loop / Core / TestAlignImport 用 -sf 各连跑 3 遍全过（16 / 27 / 38 / 12 例）
+- **关联功能**: BetterVision 复刻 P1-7（没有模板的品种）
+
 ### 11:20 - P1-7 复核与 D-103 更正
 - **修改文件**: `src/tests/TestAlignEngineCore.cpp`、`TestBvRoughLocate.cpp`, `src/06检测工具/00公共/BvRoughModel.h`, `src/06检测工具/48粗定位/BvRoughLocateParams.cpp`、`BvRoughLocateTool.cpp`, `src/06检测工具/README.md`, `src/01视觉内核/对位/引擎/IPositionPort.h`、`AlignEngine.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`, `resources/i18n/tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
 - **修改类型**: 修改

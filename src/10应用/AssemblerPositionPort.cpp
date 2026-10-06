@@ -919,7 +919,7 @@ bool AssemblerPositionPort::hasProductTemplate(const QString& strStation, const 
             const QString strText = pNode->params.value(opts.keys.strParamProducts).toString().trimmed();   // 20261006 ZJH 品种模板原文
             // 20261006 ZJH 空 = 不分品种：各品种都用顶层模板
             if (!strText.isEmpty()) {
-                const QJsonDocument doc = QJsonDocument::fromJson(strText.toUtf8());   // 20261006 ZJH 解析（FCLB 一条指令只问一次，不缓存）
+                const QJsonDocument doc = QJsonDocument::fromJson(strText.toUtf8());   // 20261006 ZJH 解析（不缓存；当前引擎无调用方，FCLB 照 BV 不预查）
                 // 20261006 ZJH 是对象且没有这个品种的键：确定没有（写坏了的文本节点自己会拒收，这里不判）
                 if (doc.isObject() && !doc.object().contains(QString::number(nProduct))) {
                     bHave = false;

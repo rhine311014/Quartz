@@ -129,20 +129,10 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }
-    // 20261006 ZJH P1-7 当前品种（= 标定号同号）在这个位置有没有标定模板：走位之前经位置端口问一次（BV CheckCalibrateSearchToolValid
-    // 在走位前，没有模板就不动平台）。撤销 P1-5b 按导入登记拒标定（D-084）；端口说不知道时照常走，拍照时节点报未训练再按 2015 记（D-102）
-    // 20261006 ZJH 更正（核 BV 源码，差异登记表 D-103 / R-037）：BV 的 CheckCalibrateSearchToolValid 只看标定模板库整体加载成没成，
-    // 单个位置缺标定模板时 BV 照样发 MMVA 走第 1 点、拍完搜索失败才回失败。这里走位前拦下是与 BV 不同的 PLC 可见行为，保留还是照 BV 去掉待用户裁定
-    {
-        QString strWhy;   // 20261006 ZJH 没有模板的原因（端口给，已翻译）
-        // 20261006 ZJH 确定没有：不走位、回失败
-        if (!m_pPort->hasProductTemplate(pPos->strStation, pPos->calib.strNode, m_nProduct, m_bStop, &strWhy)) {
-            setError(AlignErrCode::CalibSearchToolInvalid, {nRem},
-                     QCoreApplication::translate("AlignEngine", "品种 %1 在这个位置没有标定模板（%2）").arg(m_nProduct + 1).arg(strWhy));
-            replyResult(BvCmd::FCLB, BvResultKind::Fail);
-            return;
-        }
-    }
+    // 20261006 ZJH P1-7 当前品种（= 标定号同号）在这个位置没有标定模板时**不**预查、不拦（差异登记表 D-103 / R-037，主会话 10-06 裁定照 BV，
+    // 按 10 章 §4.1 第 4 条）：BV 的 CheckCalibrateSearchToolValid 只看标定模板库整体加载成没成，单个位置缺标定模板时照样发 MMVA 走第 1 点、
+    // 到位后拍照，ExecuteCalibTargetSearch 拿到空工具返回 FALSE 才回失败。Quartz 同样照常走位、拍照，由标定节点报未训练，
+    // calibSnap 里 noteUntrained 记 2015 并点名品种与位置（撤销 P1-5b 按导入登记拒标定 D-084，也去掉了 P1-7 曾加的走位前端口查询）
     // 20261005 ZJH 基准轴位 Q：指令带轴位用指令值（合帧），否则读 PLC B+14（VA.cpp:8155-8180）
     Axis3 axisBase;   // 20261005 ZJH Q
     if (m_cmd.cmd.bHasAxis) {

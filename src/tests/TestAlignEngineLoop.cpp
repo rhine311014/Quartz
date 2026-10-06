@@ -11,6 +11,8 @@
 #include <QThread>
 #include <cmath>
 #include <cstdint>
+#include <memory>   // 20261006 ZJH P1-7 D-103 用例：标定快照 shared_ptr
+#include <mutex>    // 20261006 ZJH P1-7 D-103 用例：护住计算函数里的拍照记录
 #include <vector>
 
 using namespace quartz::align;
@@ -46,10 +48,12 @@ void seedTrueCalib(AlignEngineRig& rig, VirtualXydPlatform& sim, int nProduct = 
     REQUIRE(rig.store->saveCalib(nProduct, rec, &e));
 }
 
-// 20261005 ZJH 改品种 0 的标定参数（每个位置同一组）：步长、求精角、求精次数；搜索延时 0
-void setCalibParams(AlignEngineRig& rig, const Pose& step, double dRefineDeg, int nRefineTimes) {
+// 20261005 ZJH 改品种 nProduct（缺省 0）的标定参数（每个位置同一组）：步长、求精角、求精次数；搜索延时 0
+// 20261006 ZJH 加 nProduct 参数（缺省 0，老调用不变）：P1-7 D-103 用例要改品种 2 的标定参数
+void setCalibParams(AlignEngineRig& rig, const Pose& step, double dRefineDeg, int nRefineTimes, int nProduct = 0) {
     REQUIRE(rig.prepareStore());
-    AlignCalibRecord rec = *rig.store->calib(0);
+    REQUIRE(rig.store->calib(nProduct));                 // 20261006 ZJH 防御：品种号越界时 calib 回空指针，先拦住再解引用
+    AlignCalibRecord rec = *rig.store->calib(nProduct);  // 20261006 ZJH 取该品种当前的标定记录做工作副本
     for (AlignCalibPosition& p : rec.vecPositions) {
         p.param.poseStep = step;
         p.param.dRefineMoveDeg = dRefineDeg;
@@ -57,7 +61,7 @@ void setCalibParams(AlignEngineRig& rig, const Pose& step, double dRefineDeg, in
         p.param.nSearchDelayMs = 0;
     }
     QString e;
-    REQUIRE(rig.store->saveCalib(0, rec, &e));
+    REQUIRE(rig.store->saveCalib(nProduct, rec, &e));   // 20261006 ZJH 写回同一个品种（原来写死 0）
 }
 
 // 20261005 ZJH 搭世界：挂脚本 PLC、写当前轴位、起引擎（标定由调用方先写好）
@@ -161,6 +165,102 @@ TEST_CASE("P1-7 S-CAL-02 FCLB 的标定拍照请求带当前品种号；走位�
     CHECK(r2.nR != 0);
     CHECK(rig.status().eLastError == AlignErrCode::CalibSearchToolInvalid);
     CHECK(rig.status().vecLastErrorPositions == QVector<int>{0});
+}
+
+// 20261006 ZJH P1-7 D-103 / R-037 照 BV（主会话 10-06 裁定，按 10 章 §4.1 第 4 条「PLC 可见行为照抄 BV」）：BV 的 CheckCalibrateSearchToolValid
+// 只看标定模板库整体加载成没成，单个位置缺标定模板时照样发 MMVA 走第 1 点、到位后拍照，ExecuteCalibTargetSearch 拿到空工具返回 FALSE 才回失败。
+// Quartz 的 FCLB 同样不在走位前问端口：走第 1 点 → 拍 → 标定节点报未训练 → 内部码按 noteUntrained 记 2015（点名品种与位置），回失败
+TEST_CASE("P1-7 D-103 R-037 照 BV：当前品种在这个位置没有标定模板，FCLB 不预查——照常读轴、发第 1 点 MMVA 走过去、到位后拍一次，"
+          "节点报未训练 → 内部码 2015 点名品种与位置、回失败；不采纳、不落盘、不作废旧标定与目标") {
+    VirtualXydPlatform sim;                                              // 20261006 ZJH 虚拟平台（真值几何 + 脚本 PLC）
+    std::mutex mtxSnap;                                                  // 20261006 ZJH 护住下面两个记录（引擎线程写、用例线程读）
+    std::vector<Axis3> vecSnapAxes;                                      // 20261006 ZJH 每次拍标定 Mark 时平台所在的轴位
+    std::vector<int> vecSnapMmva;                                        // 20261006 ZJH 每次拍标定 Mark 时脚本 PLC 已收到几次 MMVA
+    // 20261006 ZJH 上面三个是计算函数的写入目标，必须声明在 rig（引擎线程的宿主）之前：后建的先拆，引擎停了它们才析构
+    sim.setupDefault(0.0, 0.0, 0.0, 0.0);                                // 20261006 ZJH 缺省布景、无噪声
+    AlignEngineRig rig;                                                  // 20261006 ZJH 夹具：N=2 不分离、3 个品种
+    seedTrueCalib(rig, sim, 1);                                          // 20261006 ZJH 品种 2（下标 1）已有一份旧标定（真值、基准轴位 (0,0,0)、有效）
+    setCalibParams(rig, Pose{2.0, 2.0, 2.0}, 2.0, 0, 1);                 // 20261006 ZJH 品种 2 的标定参数：步长 2、求精 0 次、延时 0
+    const Axis3 base{1.0, -0.5, 0.3};                                    // 20261006 ZJH 基准轴位（FCLB 读 B+14 得到）
+    sim.setAxes(base);                                                   // 20261006 ZJH 平台停在基准轴位
+    // 20261006 ZJH 端口被问的话答「工位 S0 的标定节点 C 没有品种 2 的模板」：FCLB 若还在走位前问端口，就会被拦下、不发 MMVA（旧做法跑红）
+    rig.port.setMissingTemplate(QStringLiteral("S0"), QStringLiteral("C"), 1);
+    startWorld(rig, sim);                                                // 20261006 ZJH 挂脚本 PLC、写 B+14、起引擎
+    // 20261006 ZJH 换上计算函数：照常推进虚拟平台；品种 2 的标定节点报未训练（−12），并记下拍照时的轴位与 MMVA 数
+    rig.port.setComputeFn([&sim, &mtxSnap, &vecSnapAxes, &vecSnapMmva](const PosRequest& q) {
+        PosResult x = sim.compute(q);                                    // 20261006 ZJH 虚拟平台照常出结果、计数
+        // 20261006 ZJH 只有品种 2 的标定节点没有模板；目标 / 对象节点与别的品种照常
+        if (q.nProduct == 1 && q.strMarkNode == QStringLiteral("C")) {
+            {
+                std::lock_guard<std::mutex> l(mtxSnap);                  // 20261006 ZJH 锁住记录（锁序：端口锁 → 本锁 → 平台锁，从不反向）
+                vecSnapAxes.push_back(sim.axes());                       // 20261006 ZJH 拍照时平台所在
+                vecSnapMmva.push_back(sim.mmvaCount());                  // 20261006 ZJH 拍照时已到位过几个点
+            }
+            x.bOk = false;                                               // 20261006 ZJH 定位失败
+            x.nToolErr = -12;                                            // 20261006 ZJH 节点报未训练（区域工具训练未成功：这个品种没有标定模板）
+            x.strErr = QStringLiteral("Err:-12");                        // 20261006 ZJH BV 原样文本
+        }
+        return x;                                                        // 20261006 ZJH 交回
+    });
+    REQUIRE(rig.runCommand(5, {2}).nR == 0);                             // 20261006 ZJH FSPC 切到品种 2
+    REQUIRE(rig.runCommand(20, {5}).nR == 0);                            // 20261006 ZJH FTGT 全部位置：品种 2 的目标照常拍好（用来核「不作废目标」）
+    REQUIRE(rig.status().bTargetSucceed);                                // 20261006 ZJH 目标已拍好
+    const std::shared_ptr<const AlignCalibRecord> pOld = rig.store->calib(1);   // 20261006 ZJH FCLB 之前品种 2 的标定快照
+    REQUIRE(pOld);                                                       // 20261006 ZJH 有
+    REQUIRE(pOld->vecSlots.size() >= 1);                                 // 20261006 ZJH 槽 0 在（Debug 版 Qt 越界会弹断言框，先判长度）
+    REQUIRE(pOld->vecSlots[0].info.bValid);                              // 20261006 ZJH 旧标定有效
+    const int nQueriesBefore = rig.port.templateQueries();               // 20261006 ZJH 之前端口被问过几次
+    rig.port.clearRecords();                                             // 20261006 ZJH 清掉 FTGT 的取图记录
+    sim.clearCounters();                                                 // 20261006 ZJH 清掉虚拟平台的 MMVA / 拍照计数与载荷
+    const PlcReply r = rig.runCommand(10, {1, 1});                       // 20261006 ZJH FCLB 对象、标定号 1（位置 1）
+    REQUIRE(r.bDone);                                                    // 20261006 ZJH 回复了
+    CHECK(r.nCode == 10);                                                // 20261006 ZJH 回显 FCLB
+    CHECK(r.nR != 0);                                                    // 20261006 ZJH 回失败（与 BV 相同）
+    // 20261006 ZJH ① 不预查：端口一次都没被问
+    CHECK(rig.port.templateQueries() == nQueriesBefore);
+    // 20261006 ZJH ② 发了第 1 点的 MMVA（B+52 写 3），且只发了这一个（拍完失败就停）
+    CHECK(wroteMmva(r));
+    CHECK(sim.mmvaCount() == 1);
+    std::vector<Axis3> vecExpect;                                        // 20261006 ZJH 走位生成器的输出
+    CalibParam param;                                                    // 20261006 ZJH 与品种 2 相同的标定参数
+    param.poseStep = Pose{2.0, 2.0, 2.0};                                // 20261006 ZJH 步长
+    REQUIRE(generateCalibMovePositions(base, param, rig.ws.platform, rig.ws.options.calibMove, &vecExpect) == AlignStatus::Ok);
+    REQUIRE_FALSE(vecExpect.empty());                                    // 20261006 ZJH 至少有第 1 点
+    const std::vector<Axis3> vecPay = sim.payloads();                    // 20261006 ZJH 实际下发的载荷
+    REQUIRE(vecPay.size() == 1);                                         // 20261006 ZJH 恰好一个
+    CHECK(axisNear(vecPay[0], vecExpect[0], 0.0005));                    // 20261006 ZJH 载荷 = 第 1 点
+    CHECK(axisNear(sim.axes(), vecExpect[0], 0.0005));                   // 20261006 ZJH 平台走到了第 1 点
+    // 20261006 ZJH ③ 到位后拍了一次：请求是工位 S0 的标定节点 C、带品种 2；拍的时候平台已在第 1 点、MMVA 已到位
+    const QVector<quartz::test::FakePositionPort::Call> vecCalls = rig.port.calls();   // 20261006 ZJH 取图记录
+    REQUIRE(vecCalls.size() == 1);                                       // 20261006 ZJH 恰好一次
+    REQUIRE(vecCalls[0].vecReq.size() == 1);                             // 20261006 ZJH 一个位置
+    CHECK(vecCalls[0].vecReq[0].strStation == QStringLiteral("S0"));     // 20261006 ZJH 位置 1 的工位
+    CHECK(vecCalls[0].vecReq[0].strMarkNode == QStringLiteral("C"));     // 20261006 ZJH 标定节点
+    CHECK(vecCalls[0].vecReq[0].nProduct == 1);                          // 20261006 ZJH 当前品种 2（下标 1）
+    {
+        std::lock_guard<std::mutex> l(mtxSnap);                          // 20261006 ZJH 锁住读记录
+        REQUIRE(vecSnapAxes.size() == 1);                                // 20261006 ZJH 拍了一次标定 Mark
+        REQUIRE(vecSnapMmva.size() == 1);                                // 20261006 ZJH 与轴位记录同步
+        CHECK(axisNear(vecSnapAxes[0], vecExpect[0], 0.0005));           // 20261006 ZJH 拍的时候平台在第 1 点
+        CHECK(vecSnapMmva[0] == 1);                                      // 20261006 ZJH 拍在第 1 个 MMVA 到位之后
+    }
+    // 20261006 ZJH ④ 内部码按 noteUntrained 记 2015（标定模板无效），点名品种 2 与位置 1
+    const AlignEngineStatus st = rig.status();                           // 20261006 ZJH 引擎状态
+    CHECK(st.eLastError == AlignErrCode::CalibSearchToolInvalid);        // 20261006 ZJH 2015
+    CHECK(st.vecLastErrorPositions == QVector<int>{0});                  // 20261006 ZJH 位置 1（下标 0）
+    CHECK(st.strLastError.contains(QStringLiteral("品种 2")));           // 20261006 ZJH 点名品种
+    CHECK(st.strLastError.contains(QStringLiteral("[位置1]")));          // 20261006 ZJH 点名位置（BV 失败格式）
+    // 20261006 ZJH ⑤ 不采纳、不落盘：品种 2 的标定快照还是原来那一份（saveCalib 一定换指针），槽 0 内容未变
+    const std::shared_ptr<const AlignCalibRecord> pNow = rig.store->calib(1);   // 20261006 ZJH FCLB 之后的快照
+    REQUIRE(pNow);                                                       // 20261006 ZJH 有
+    CHECK(pNow.get() == pOld.get());                                     // 20261006 ZJH 同一份：没有采纳、没有落盘
+    REQUIRE(pNow->vecSlots.size() >= 1);                                 // 20261006 ZJH 槽 0 在
+    CHECK(pNow->vecSlots[0].info.bValid);                                // 20261006 ZJH ⑥ 旧标定没被作废
+    CHECK(axisNear(pNow->vecSlots[0].info.axisBench, Axis3(), 1e-12));   // 20261006 ZJH 仍是旧的基准轴位 (0,0,0)，不是这次读到的 base
+    // 20261006 ZJH ⑥ 目标也没被作废（只有标定成功才作废该位置目标）
+    CHECK(st.bTargetSucceed);                                            // 20261006 ZJH 「目标已拍好」旗还在
+    REQUIRE(st.vecTarget.size() == 2);                                   // 20261006 ZJH 两个位置（先判长度）
+    CHECK(st.vecTarget[0].bValid);                                       // 20261006 ZJH 位置 1 的目标仍有效
 }
 
 TEST_CASE("S-CAL-06 S-CAL-07 S-CAL-08 FCLB 回归：σ=0.05 px、求精 3 次，H 与真值逐元素吻合、旋转中心 B 与真值 ≤0.05 mm，12+9 次 MMVA，评价落盘") {

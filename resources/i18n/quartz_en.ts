@@ -529,10 +529,6 @@
             <translation>Position has no workstation or calibration locate node mapped</translation>
         </message>
         <message>
-            <source>品种 %1 在这个位置没有标定模板（%2）</source>
-            <translation>Product %1 has no calibration template at this position (%2)</translation>
-        </message>
-        <message>
             <source>标定参数含 P1 不支持的功能（畸变校正或非模板标定）</source>
             <translation>Calibration parameters use features not supported in P1 (distortion correction or non-template calibration)</translation>
         </message>

@@ -215,6 +215,7 @@ public:
     }
 
     // 20261006 ZJH P1-7 某工位某定位节点没有品种 nProduct 的模板（hasProductTemplate 回假）
+    // 20261006 ZJH D-103 / R-037 照 BV 后引擎不再调 hasProductTemplate：用例登记「没有」再核 templateQueries 不涨，钉住拍照族与 FCLB 都不预查
     void setMissingTemplate(const QString& strStation, const QString& strNode, int nProduct) {
         std::lock_guard<std::mutex> l(m_mutex);                 // 20261006 ZJH 锁
         m_setMissing.insert(strStation + QLatin1Char('|') + strNode + QLatin1Char('|') + QString::number(nProduct));   // 20261006 ZJH 登记
