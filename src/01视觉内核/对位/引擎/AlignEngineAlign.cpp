@@ -329,9 +329,15 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
     }
     // 20261005 ZJH ④ R-002 时点 1：对象在像素→平台之后、补偿之前重构（BAT:33295 / 34190）。
     // 20261006 ZJH P2-2a：2v2 方式 7/8、4v4 方式 1/3/9/11、5v5 方式 2/4 都在这里做；位置虚拟模式（第 4 参）归 P2-3，传 −1
-    eSt = restructPoints(&vecObj, layout, solve, -1);
+    int nObjUnresolved = 0;   // 20261006 ZJH D-122：对象侧交点求不出、保持原主点的个数
+    eSt = restructPoints(&vecObj, layout, solve, -1, &nObjUnresolved);
     if (eSt != AlignStatus::Ok) {
         return alignFailed(AlignError::ObjectRestructFailed, QString::fromLatin1(statusName(eSt)));
+    }
+    // 20261006 ZJH D-122：辅助线重合 / 平行时 BV 照样求交写垃圾值，Quartz 保持原主点——照常往下算，只记日志让现场看得见
+    if (nObjUnresolved > 0) {
+        logProcess(QCoreApplication::translate("AlignEngine", "对象辅助点重构：%1 个交点求不出（辅助线重合或平行），这些位置保持原主点")
+                       .arg(nObjUnresolved));
     }
     const std::vector<CoordPos> vecObjRestructed = vecObj;   // 20261006 ZJH 八字的对象距离用「重构之后、补偿之前」的点（BV 读成员 m_ObjectMarkPlatformPos）
     // 20261005 ZJH ⑤ 补偿（S-OFS-01…03）：当前组 + 基础补偿，方向开关，坐标系类型
@@ -386,9 +392,15 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
         vecTar.push_back(applyTargetAxisCorrection(tp, vDelta));   // 20261005 ZJH 主点与辅助点一起平移 −Δ
     }
     // 20261005 ZJH ⑦ R-002 时点 2：目标在轴修正之后、目标补偿之前重构（BAT:33674 / 34606）；位置虚拟归 P2-3
-    eSt = restructPoints(&vecTar, layout, solve, -1);
+    int nTarUnresolved = 0;   // 20261006 ZJH D-122：目标侧交点求不出、保持原主点的个数
+    eSt = restructPoints(&vecTar, layout, solve, -1, &nTarUnresolved);
     if (eSt != AlignStatus::Ok) {
         return alignFailed(AlignError::TargetRestructFailed, QString::fromLatin1(statusName(eSt)));
+    }
+    // 20261006 ZJH D-122：同对象侧，只记日志
+    if (nTarUnresolved > 0) {
+        logProcess(QCoreApplication::translate("AlignEngine", "目标辅助点重构：%1 个交点求不出（辅助线重合或平行），这些位置保持原主点")
+                       .arg(nTarUnresolved));
     }
     // 20261006 ZJH ⑧ P2-2a 八字（S-OFS-07；BAT:33684-33776 Case1、34617-34709 Case2）：ΔY 由两侧两 Mark 距离算出，补偿后的对象沿产品角平移 (0, −ΔY)。
     // BV 不看内部基准旗（居中那一次也做）；距离取不到（位置数组合不支持，BV 返回 FALSE 不设错误号）或 ΔY 非有限、位姿求不出：Quartz 记 −7

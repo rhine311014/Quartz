@@ -1,12 +1,14 @@
 // 20261006 ZJH BetterVision 对位复刻 P2-1：刚体最小二乘的实现（接口说明见 AlignRigid.h）
 #include "AlignRigid.h"
 #include "AlignAngle.h"  // radToDeg、rotateDeg
-#include <cmath>         // std::atan2、std::isfinite
+#include <cmath>         // std::atan2、std::isfinite、std::hypot、std::sqrt
 #include <cstddef>       // std::size_t
 
 namespace quartz::align {
 
 namespace {
+
+inline constexpr double kRigidDegenerateRel = 1e-12;  // 20261006 ZJH 旋转无定义判据：|Σ点积 + iΣ叉积| ≤ 此值 × √(Σ|s̃|²·Σ|d̃|²)（推断值）
 
 // 20261006 ZJH 点列质心（调用方已保证非空）
 Vec2 centroidOf(const std::vector<Vec2>& vecPts) {
@@ -45,6 +47,12 @@ AlignStatus rigidRotationDeg(const std::vector<Vec2>& vecSrc, const std::vector<
     // 20261006 ZJH 任一组点全部重合：没有方向信息，旋转无定义（BV 二进制行为未知，本库拒绝）
     if (!(dSrcSq > 0.0) || !(dDstSq > 0.0)) {
         return AlignStatus::Singular;  // 20261006 ZJH 退化
+    }
+    // 20261006 ZJH P2-1 评审 6：Σ点积与Σ叉积同时（相对）为 0——典型是 dst 为 src 的镜像且 Σs̃² = 0（复数意义），
+    // 任何转角的残差平方和都相同，旋转无定义；atan2(0,0) 会静默给 0°，本库判退化。阈值相对于 √(Σ|s̃|²·Σ|d̃|²)
+    // （Cauchy–Schwarz 上界）取 1e-12，与求交的平行判据同量级（D-121）
+    if (std::hypot(dDot, dCross) <= kRigidDegenerateRel * std::sqrt(dSrcSq * dDstSq)) {
+        return AlignStatus::Singular;  // 20261006 ZJH 镜像对称等退化
     }
     *pdDeg = radToDeg(std::atan2(dCross, dDot));  // 20261006 ZJH θ ∈ (−180°, 180°]
     return AlignStatus::Ok;                        // 20261006 ZJH 成功

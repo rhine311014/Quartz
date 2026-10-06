@@ -857,6 +857,14 @@
             <translation>[Position %1] object image-to-platform conversion failed (%2); keeping the old value as BetterVision does</translation>
         </message>
         <message>
+            <source>对象辅助点重构：%1 个交点求不出（辅助线重合或平行），这些位置保持原主点</source>
+            <translation>Object auxiliary-point reconstruction: %1 intersection(s) could not be found (auxiliary lines coincide or are parallel); those positions keep their original main points</translation>
+        </message>
+        <message>
+            <source>目标辅助点重构：%1 个交点求不出（辅助线重合或平行），这些位置保持原主点</source>
+            <translation>Target auxiliary-point reconstruction: %1 intersection(s) could not be found (auxiliary lines coincide or are parallel); those positions keep their original main points</translation>
+        </message>
+        <message>
             <source>目标位置 %1：%2</source>
             <translation>Target position %1: %2</translation>
         </message>

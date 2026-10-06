@@ -279,7 +279,8 @@ AlignStatus pose5v5(const std::vector<CoordPos>& vecPoints, const AlignSolvePara
 
 // 20261006 ZJH 矩形四边重构（4v4 BAT:20253-20373、5v5 BAT:20480-20530 等）：a b / c d 四点按 aux0（横边）/ aux1（竖边）建四条边，
 // 四个交点依次写进槽 0..3（4v4 时 a..d 就是 0..3）；交点求不出该槽保持原值。四条边都用改写前的辅助点（辅助点本身不改）
-void restructQuad(std::vector<CoordPos>* pvecPoints, std::size_t uA, std::size_t uB, std::size_t uC, std::size_t uD) {
+// 返回: 求不出、保持原值的槽数（0..4，D-122）
+int restructQuad(std::vector<CoordPos>* pvecPoints, std::size_t uA, std::size_t uB, std::size_t uC, std::size_t uD) {
     std::vector<CoordPos>& vec = *pvecPoints;                                              // 20261006 ZJH 别名
     const Vec2 vL0a = vec[uA].arrAux[0], vL0b = vec[uB].arrAux[0];                         // 20261006 ZJH 上边 L0
     const Vec2 vL1a = vec[uB].arrAux[1], vL1b = vec[uD].arrAux[1];                         // 20261006 ZJH 右边 L1
@@ -291,17 +292,22 @@ void restructQuad(std::vector<CoordPos>* pvecPoints, std::size_t uA, std::size_t
     const bool bOk2 = intersectLines(vL2a, vL2b, vL3a, vL3b, &arrNew[2]);                  // 20261006 ZJH 左下 = L2 ∩ L3
     const bool bOk3 = intersectLines(vL2a, vL2b, vL1a, vL1b, &arrNew[3]);                  // 20261006 ZJH 右下 = L2 ∩ L1
     const bool arrOk[4] = {bOk0, bOk1, bOk2, bOk3};                                        // 20261006 ZJH 逐槽是否求得
+    int nUnresolved = 0;                                                                   // 20261006 ZJH 保持原值的槽数
     // 20261006 ZJH 依次写槽 0..3（只改主点位置）
     for (std::size_t i = 0; i < 4u; ++i) {
-        // 20261006 ZJH 求得才覆盖，否则保持原值
+        // 20261006 ZJH 求得才覆盖，否则保持原值（BV 线退化时 SetFromStartEnd 失败、直线留缺省 x 轴照样求交写垃圾值，【修】D-122）
         if (arrOk[i]) {
             vec[i].vPos = arrNew[i];  // 20261006 ZJH 覆盖主点
+        } else {
+            ++nUnresolved;  // 20261006 ZJH 记一槽
         }
     }
+    return nUnresolved;  // 20261006 ZJH 返回保持原值的槽数
 }
 
 // 20261006 ZJH 4v4 位置虚拟的投影重构（BAT:20269-20340）：把两个辅助点投影到一条已知边上作主点；投影失败（边退化）保持原值
-AlignStatus restructQuadVirtual(std::vector<CoordPos>* pvecPoints, int nVirtualMode) {
+// 参数: pnUnresolved - 输出投影失败、保持原值的槽数（0..2）
+AlignStatus restructQuadVirtual(std::vector<CoordPos>* pvecPoints, int nVirtualMode, int* pnUnresolved) {
     std::vector<CoordPos>& vec = *pvecPoints;  // 20261006 ZJH 别名
     const Vec2 vL0a = vec[0].arrAux[0], vL0b = vec[1].arrAux[0];  // 20261006 ZJH 上边 L0
     const Vec2 vL1a = vec[1].arrAux[1], vL1b = vec[3].arrAux[1];  // 20261006 ZJH 右边 L1
@@ -336,7 +342,8 @@ AlignStatus restructQuadVirtual(std::vector<CoordPos>* pvecPoints, int nVirtualM
     if (bSecond) {
         vec[uSecond].vPos = vNewSecond;  // 20261006 ZJH 覆盖
     }
-    return AlignStatus::Ok;  // 20261006 ZJH 成功
+    *pnUnresolved = (bFirst ? 0 : 1) + (bSecond ? 0 : 1);  // 20261006 ZJH 保持原值的槽数
+    return AlignStatus::Ok;                                // 20261006 ZJH 成功
 }
 
 // 20261006 ZJH 权重合成（BAT:40437-40448 / 40537-40548 / 40678-40689）：角度只取基础解，XY 按 (1−w)·基础 + w·权重
@@ -462,7 +469,10 @@ bool isRestructRequired(const AlignLayout& layout, const AlignSolveParam& param)
 }
 
 AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout& layout, const AlignSolveParam& param,
-                           int nPositionVirtualMode) {
+                           int nPositionVirtualMode, int* pnUnresolved) {
+    int nUnresolvedLocal = 0;  // 20261006 ZJH 调用方不要时的落脚处
+    int* pnUnres = (pnUnresolved != nullptr) ? pnUnresolved : &nUnresolvedLocal;  // 20261006 ZJH 保持原值的槽数写到这里
+    *pnUnres = 0;  // 20261006 ZJH 先清 0（不需要重构、参数非法时都是 0）
     // 20261005 ZJH 输出指针校验
     if (pvecPoints == nullptr) {
         return AlignStatus::InvalidArgument;  // 20261005 ZJH 参数非法
@@ -480,10 +490,10 @@ AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout&
     if (nPairs == 4) {
         // 20261006 ZJH 位置虚拟：该侧虚拟开且 N=8（BAT:20269）
         if (nPositionVirtualMode >= 0 && layout.nMarkNum == 8) {
-            return restructQuadVirtual(pvecPoints, nPositionVirtualMode);  // 20261006 ZJH 投影版（模式非法返回 InvalidArgument）
+            return restructQuadVirtual(pvecPoints, nPositionVirtualMode, pnUnres);  // 20261006 ZJH 投影版（模式非法返回 InvalidArgument）
         }
-        restructQuad(pvecPoints, 0u, 1u, 2u, 3u);  // 20261006 ZJH 四边求交
-        return AlignStatus::Ok;                    // 20261006 ZJH BV 恒返回 TRUE
+        *pnUnres = restructQuad(pvecPoints, 0u, 1u, 2u, 3u);  // 20261006 ZJH 四边求交，记下求不出的槽数
+        return AlignStatus::Ok;                               // 20261006 ZJH BV 恒返回 TRUE
     }
     // 20261006 ZJH 5v5（BAT:20408-20837，只在分离 N=10 到这里）
     if (nPairs == 5) {
@@ -491,9 +501,9 @@ AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout&
         if (param.nCirclePos < 0 || param.nCirclePos >= k5v5PointCount) {
             return AlignStatus::Ok;  // 20261006 ZJH 照抄：不重构
         }
-        const std::array<std::size_t, 4> arrIdx = rectIndicesWithout(param.nCirclePos);  // 20261006 ZJH 其余四点
-        restructQuad(pvecPoints, arrIdx[0], arrIdx[1], arrIdx[2], arrIdx[3]);            // 20261006 ZJH 交点依次写槽 0..3
-        return AlignStatus::Ok;                                                          // 20261006 ZJH BV 恒返回 TRUE
+        const std::array<std::size_t, 4> arrIdx = rectIndicesWithout(param.nCirclePos);   // 20261006 ZJH 其余四点
+        *pnUnres = restructQuad(pvecPoints, arrIdx[0], arrIdx[1], arrIdx[2], arrIdx[3]);  // 20261006 ZJH 交点依次写槽 0..3
+        return AlignStatus::Ok;                                                           // 20261006 ZJH BV 恒返回 TRUE
     }
     CoordPos& pos0 = (*pvecPoints)[0];  // 20261005 ZJH 位置 0（改写其主点）
     CoordPos& pos1 = (*pvecPoints)[1];  // 20261005 ZJH 位置 1（改写其主点）
@@ -517,7 +527,8 @@ AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout&
     if (bNew1) {
         pos1.vPos = vNew1;  // 20261005 ZJH P1 ← L0 ∩ L2
     }
-    return AlignStatus::Ok;  // 20261005 ZJH BV 2v2 重构恒返回 TRUE
+    *pnUnres = (bNew0 ? 0 : 1) + (bNew1 ? 0 : 1);  // 20261006 ZJH 保持原值的点数（D-122）
+    return AlignStatus::Ok;                        // 20261005 ZJH BV 2v2 重构恒返回 TRUE
 }
 
 // ---------------------------------------------------------------------------

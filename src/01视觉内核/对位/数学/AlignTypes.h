@@ -420,8 +420,9 @@ struct AlignSolveParam {
     // 20261006 ZJH K-12 修正开关（10 §4.8「取错值类，照 BV，另给修正开关」，缺省关 = 与 BV 一致）：
     //   BV 5v5 补偿用位姿在权重 = 1 时把圆位置 4 写成了 bCH0（BAT:28216-28218），打开后按位置 4 取圆相机
     bool bFix5v5OffsetCirclePos4 = false;
-    //   BV 5v5 补偿用位姿的自选点分支缺 break、落进 default 返回 FALSE（BAT:28920-28930），打开后按自选点求位姿
-    bool bFix5v5OffsetCustom = false;
+    // 20261006 ZJH P2-1 评审勘误（D-112）：原有的第二个开关 bFix5v5OffsetCustom 已删——BV 5v5 自选点分支虽缺 break 落进
+    //   default 返回 FALSE，但位置与角在此之前已写好，补偿的 5 处调用方都不看返回值，BV 实际就是按自选点补偿；
+    //   这本来就是缺省行为，不需要开关（旧品种表里的键读到即丢，见 AlignProduct）
 };
 
 // 20261005 ZJH 精度参数（AlignPrecision/X,Y,D 缺省 0.01、AlignMaxTime 缺省 1、精度口径缺省产品偏差）

@@ -17,6 +17,8 @@
 //   平台坐标系补偿只在 2v2 方式 3/5/6 搬辅助点（BV 把方式 3 写了两遍、漏了方式 4），其余输出辅助点为 0。
 // 已登记的【修】：
 //   Mark 坐标系平移时位姿求不出（方式 5/6 辅助线平行），BV 沿用未初始化的角（UB）→ 本库返回 Singular。
+//   20261006 ZJH D-120（P2-1 评审 Major 2）：平台坐标系 / 混合补偿在每侧 4 点且 4v4 方式 8–11 时把 aux2（权重解的圆心）
+//   与主点一起搬——BV 清 0 后权重点变成 (0,0)、目标侧圆心是真值，平台偏差差出约 12 mm。其余辅助点仍照 BV 清 0。
 // 规格与 BV 源码不一致、做成规则开关的一处（待 QU-01 确认，进差异登记表）：
 //   S-OFS-05 / 03-AC-09 写「补偿号写 0 → −1 → 零补偿」，但 BV 的 SetCurAlignerOffsetIndex（AP:4362-4369）与
 //   SetCurAlignerBenchOffsetIndex（AP:4435-4443）判 `nIndex < -1 || nIndex > size() - 1`：int 与 size_t 比较时 −1
@@ -28,6 +30,8 @@
 // 20261006 ZJH P2-1 扩展：
 //   · 补偿用位姿 3v3 / 4v4 / 5v5（02 §2.6.2 表，GetProductPosAngle_3VS3…5VS5 BAT:27147-28936）的「1.1 倍取向规则」；
 //     K-12 两处「取错值」照 BV（5v5 权重 = 1 时圆位置 4 当成 0、5v5 自选点缺 break 落入失败），AlignSolveParam 里各给修正开关；
+//     20261006 ZJH 勘误（P2-1 评审 Major 1，D-112）：自选点那一处 BV 在漏 break 之前已写好位置与角、调用方不看返回值，
+//     实际按自选点补偿——缺省就按自选点求、开关删除；只剩「圆位置 4」一个开关；
 //   · 对角补偿类型 3 / 4（S-OFS-03 余下部分，ExecuteCoordinateCompensation BAT:32788-33005、AB:287-383）：只在 2v2 有定义；
 //     3v3 拒绝（X-03：旋转中心计算被注释、平移用未初始化变量）；1v1 / 4v4 / 5v5 拒绝（BV 两个对角原语对这些点数什么都不写，
 //     输出是缺省构造的零点，登记 D-106）；类型 4 的旋转与类型 3 相同（θ_diag + D），区别只在平移方向参考点
@@ -93,7 +97,8 @@ OffsetEntry composeOffset(const OffsetEntry& cur, const OffsetEntry& base, const
 //   5v5 方式 0–4：去掉圆相机 k 后四点按下标升序 a b / c d，θ = 𝓗(a,b ‖ a,c)；
 //     权重 == 1.0：v = 圆相机 k 的主点，k ∈ 0..3 照用、k = 4 按 0（K-12 照抄，bFix5v5OffsetCirclePos4 打开按 4）、其它失败；
 //     否则：v = a b / c d 的中线交点，k 越界按 0；
-//   5v5 方式 5：BV 缺 break 落入失败（K-12 照抄，bFix5v5OffsetCustom 打开按自选点求）。
+//   5v5 方式 5：自选点（对象表与下标）。20261006 ZJH 勘误：BV 缺 break 落入 default 返回 FALSE，但位姿已写好、调用方不查返回值，
+//     实际按自选点——这里直接返回自选点位姿（原「照抄失败 + 修正开关」删除，D-112）；只有自选点本身解码失败才失败。
 // 返回: Ok；InvalidArgument（输出空、形态无效、点数不足、方式值非法、圆位置非法、自选点解码失败）；Singular（求交失败）
 AlignStatus offsetProductPose(const std::vector<CoordPos>& vecObject, const AlignLayout& layout, const AlignSolveParam& param, Pose* pPose);
 
@@ -122,6 +127,7 @@ struct OffsetCompensationParam {
 //     0 Mark 坐标系：绕补偿用产品中心 c_p 转 D（位姿求不出时 BV 用缺省构造的 (0,0) 作中心）→ 在转后点上重算产品角 α'
 //       → 每点（含 4 个辅助点）沿 α' 平移 R(α')(dx,dy)；
 //     1 平台坐标系：绕平台原点转 D → 直接平移 (dx,dy)；辅助点只在 2v2 方式 3/5/6 搬（不看点数，BV 只判 2v2 方式），其余为 0；
+//       20261006 ZJH 例外（D-120【修】）：每侧 4 点且 4v4 方式 8–11 时 aux2（圆心）一起转、一起平移；
 //     2 混合：旋转同 0，平移同 1；
 //     3/4 对角（BAT:32788-33005）：尺寸任一 ≤ 0、模式不是 0/1、点数不是 2、2v2 方式 3/4/5/6 → InvalidArgument（对位报 −7）；
 //       θ_rot = θ_diag（diagonalAngleOffsetDeg，不折叠 K-04）+ D（D = 当前组 + 基础的角，D 取反开关作用），

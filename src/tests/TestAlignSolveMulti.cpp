@@ -110,6 +110,14 @@ TEST_CASE("S-SOL-04 刚体最小二乘：src 绕 O 转 +1° 再平移 (0.1,−0.
     CHECK(rigidTransformProduct(vecLine, vecLine, RigidMethod::AverageDistance, nullptr) == AlignStatus::InvalidArgument);
     CHECK(rigidTransform({{0.0, 0.0}, {std::nan(""), 0.0}}, {{0.0, 0.0}, {1.0, 0.0}}, Vec2{}, RigidMethod::AverageDistance, &pose) ==
           AlignStatus::NonFinite);
+    // 20261006 ZJH P2-1 评审 6：镜像对称（dst = src 关于 y=x 的镜像，Σ s̃·d̃ = Σ s̃×d̃ = 0）——任何转角的残差都一样，atan2(0,0) 不能静默给 0°
+    const std::vector<Vec2> vecCross = {{1.0, 0.0}, {-1.0, 0.0}, {0.0, 1.0}, {0.0, -1.0}};   // 20261006 ZJH 十字四点
+    const std::vector<Vec2> vecMirror = {{0.0, 1.0}, {0.0, -1.0}, {1.0, 0.0}, {-1.0, 0.0}};  // 20261006 ZJH 关于 y=x 镜像
+    CHECK(rigidTransform(vecCross, vecMirror, Vec2{}, RigidMethod::AverageDistance, &pose) == AlignStatus::Singular);
+    CHECK(rigidTransformProduct(vecCross, vecMirror, RigidMethod::MinDistance, &pose) == AlignStatus::Singular);
+    // 20261006 ZJH 平移过的镜像同样退化（去质心后判）
+    const std::vector<Vec2> vecMirrorShift = {{5.0, 4.0}, {5.0, 2.0}, {6.0, 3.0}, {4.0, 3.0}};  // 20261006 ZJH 镜像 + (5,3)
+    CHECK(rigidTransform(vecCross, vecMirrorShift, Vec2{}, RigidMethod::AverageDistance, &pose) == AlignStatus::Singular);
 }
 
 TEST_CASE("S-SOL-04 最优化法（02 §2.7.4 样例）：四角转 0.3° 平移 (0.2,−0.1) → 平台 (0.2,−0.1,0.3°)、产品 (0.197368,−0.094771,0.3°)；规格带噪声数差 <1e-3") {
@@ -356,12 +364,13 @@ TEST_CASE("S-SOL-05 权重（4v4 方式 8 分支 B）：角度只取基础解、
     // 20261006 ZJH 权重解的平台变换按平台类型（PlatformTransform）：XYPD 转目标、XY 类不转
     const Pose poseOw{1.0, 2.0, 0.0};   // 20261006 ZJH O_w
     const Pose poseTw{1.5, 2.5, 0.0};   // 20261006 ZJH T_w
+    // 20261006 ZJH 期望值用 bvlib 独立复算的常数（评审：不调被测库的 rotateDeg 算期望）
     const Vec2 vXyd = weightPlatformXY(poseOw, poseTw, 30.0, PlatformType::XYD);
-    const Vec2 vExpectXyd = Vec2{1.5, 2.5} - rotateDeg(Vec2{1.0, 2.0}, 30.0);
-    ALIGN_CHECK_NEAR(vXyd.dX, vExpectXyd.dX, 1e-12);
+    ALIGN_CHECK_NEAR(vXyd.dX, 1.6339745962155612, 1e-12);  // 20261006 ZJH T_w − R(30°)O_w
+    ALIGN_CHECK_NEAR(vXyd.dY, 0.2679491924311228, 1e-12);
     const Vec2 vXypd = weightPlatformXY(poseOw, poseTw, 30.0, PlatformType::XYPD);
-    const Vec2 vExpectXypd = rotateDeg(Vec2{1.5, 2.5}, 30.0) - Vec2{1.0, 2.0};
-    ALIGN_CHECK_NEAR(vXypd.dY, vExpectXypd.dY, 1e-12);
+    ALIGN_CHECK_NEAR(vXypd.dX, -0.9509618943233418, 1e-12);  // 20261006 ZJH R(30°)T_w − O_w
+    ALIGN_CHECK_NEAR(vXypd.dY, 0.9150635094610968, 1e-12);
     const Vec2 vXy = weightPlatformXY(poseOw, poseTw, 30.0, PlatformType::X);
     ALIGN_CHECK_NEAR(vXy.dX, 0.5, 1e-12);
     // 20261006 ZJH 权重非有限：拒绝
@@ -428,6 +437,54 @@ TEST_CASE("S-SOL-05 权重（5v5 方式 1 分支 C、方式 3 分支 D）：基�
     param.nCirclePos = -1;
     CHECK(solveAlign(mainPts(vecObjPts), mainPts(vecTarPts), AlignLayout{5, false}, param, PlatformType::XYD, false, &result) ==
           AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("S-SOL-05 K-06 权重分支 B / C / D 在移动类型 XY 下：基础解与权重解的角都清零，平台变换按 0° 做——平台偏差 = 产品偏差、两个角都是 0") {
+    // 20261006 ZJH 分支 B（4v4 方式 8）：数据同上面分支 B 用例
+    std::vector<CoordPos> vecObj = mainPts(skewQuad());                                 // 20261006 ZJH 对象四角
+    vecObj[0].arrAux[2] = Vec2{-15.0, -6.0};                                            // 20261006 ZJH 对象圆心
+    std::vector<CoordPos> vecTar = mainPts(rigidMap(skewQuad(), 0.4, Vec2{}, Vec2{0.25, -0.15}));  // 20261006 ZJH 目标四角
+    vecTar[0].arrAux[2] = rotateDeg(Vec2{-15.0, -6.0}, 0.4) + Vec2{0.25, -0.15} + Vec2{0.05, 0.03};  // 20261006 ZJH 目标圆心多偏 δ
+    AlignSolveParam param;  // 20261006 ZJH 4v4 方式 8、权重 0.8、移动类型 XY
+    param.e4v4 = Align4v4Mode::MainPosOptimizeWeight;
+    param.eMove = AlignMoveType::XY;
+    AlignSolveResult result;  // 20261006 ZJH 输出
+    REQUIRE(solveAlign(vecObj, vecTar, AlignLayout{4, false}, param, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::OptimizeWeight4);
+    CHECK(result.poseProduct.dDeg == 0.0);
+    CHECK(result.posePlatform.dDeg == 0.0);
+    // 20261006 ZJH bvlib 复算：0.2·(质心为中心的平移) + 0.8·(T_w − O_w)，平台与产品同值
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.32288882480309283, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, -0.2079160038952418, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.32288882480309283, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, -0.2079160038952418, 1e-9);
+    // 20261006 ZJH 分支 D（4v4 方式 10）：0.2·(中线交点之差) + 0.8·(T_w − O_w)
+    param.e4v4 = Align4v4Mode::MainPosGeometryWeight;
+    REQUIRE(solveAlign(vecObj, vecTar, AlignLayout{4, false}, param, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::GeometryWeight);
+    CHECK(result.poseProduct.dDeg == 0.0);
+    CHECK(result.posePlatform.dDeg == 0.0);
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.3228888248030929, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, -0.20791600389524129, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.3228888248030929, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, -0.20791600389524129, 1e-9);
+    // 20261006 ZJH 分支 C（5v5 方式 1，圆在 4）：数据同上面分支 C 用例
+    const std::vector<Vec2> vecObjPts = {{-20.0, -10.0}, {20.0, -9.6}, {-19.7, 10.2}, {20.4, 10.5}, {0.5, -4.0}};  // 20261006 ZJH 对象
+    std::vector<Vec2> vecTarPts = rigidMap(vecObjPts, -0.3, Vec2{}, Vec2{0.12, 0.2});  // 20261006 ZJH 目标
+    vecTarPts[4] = vecTarPts[4] + Vec2{-0.04, 0.02};                                   // 20261006 ZJH 圆相机多偏 δ
+    AlignSolveParam param5;  // 20261006 ZJH 5v5 方式 1、圆在 4、权重 0.8、移动类型 XY
+    param5.e5v5 = Align5v5Mode::MainPosOptimizeWeight;
+    param5.nCirclePos = 4;
+    param5.eMove = AlignMoveType::XY;
+    REQUIRE(solveAlign(mainPts(vecObjPts), mainPts(vecTarPts), AlignLayout{10, true}, param5, PlatformType::XYD, false, &result) ==
+            AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::OptimizeWeight5);
+    CHECK(result.poseProduct.dDeg == 0.0);
+    CHECK(result.posePlatform.dDeg == 0.0);
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.07152693087781604, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, 0.21376546661517554, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.07152693087781604, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, 0.21376546661517554, 1e-9);
 }
 
 // ---------------------------------------------------------------------------
@@ -606,12 +663,24 @@ TEST_CASE("S-PIX-09 4v4 辅助点重构（方式 1/3/9/11）：上 L0、右 L1�
     REQUIRE(restructPoints(&vec, AlignLayout{4, false}, param) == AlignStatus::Ok);
     ALIGN_CHECK_NEAR(vec[0].vPos.dX, -19.7, 1e-12);
     // 20261006 ZJH 一条边退化（左边两个 aux1 重合）：涉及左边的 P0、P2 保持原值，P1、P3 照常
+    // 20261006 ZJH D-122：BV 此时直线留缺省 x 轴、照样求交写垃圾值；本库保持原值并报出 2 个槽求不出（可识别）
     param.e4v4 = Align4v4Mode::AuxPosOptimizeWeight;
     vec = restructRect();
     vec[2].arrAux[1] = vec[0].arrAux[1];
-    REQUIRE(restructPoints(&vec, AlignLayout{4, false}, param) == AlignStatus::Ok);
+    int nUnresolved = -1;  // 20261006 ZJH 保持原值的槽数
+    REQUIRE(restructPoints(&vec, AlignLayout{4, false}, param, -1, &nUnresolved) == AlignStatus::Ok);
+    CHECK(nUnresolved == 2);
     ALIGN_CHECK_NEAR(vec[0].vPos.dX, -19.7, 1e-12);
+    ALIGN_CHECK_NEAR(vec[2].vPos.dY, restructRect()[2].vPos.dY, 1e-12);  // 20261006 ZJH P2 也保持原值
     ALIGN_CHECK_NEAR(vec[1].vPos.dX, arrCorner[1].dX, 1e-9);
+    // 20261006 ZJH 正常数据求得全部 4 个：报 0；不需要重构的方式也报 0
+    vec = restructRect();
+    REQUIRE(restructPoints(&vec, AlignLayout{4, false}, param, -1, &nUnresolved) == AlignStatus::Ok);
+    CHECK(nUnresolved == 0);
+    nUnresolved = -1;
+    AlignSolveParam paramNo;  // 20261006 ZJH 4v4 方式 0：不重构
+    REQUIRE(restructPoints(&vec, AlignLayout{4, false}, paramNo, -1, &nUnresolved) == AlignStatus::Ok);
+    CHECK(nUnresolved == 0);
     // 20261006 ZJH 点数不足
     std::vector<CoordPos> vec3(3);
     CHECK(restructPoints(&vec3, AlignLayout{4, false}, param) == AlignStatus::InvalidArgument);
@@ -636,6 +705,13 @@ TEST_CASE("S-PIX-09 4v4 位置虚拟（分离 N=8）：辅助点投影到已知�
     ALIGN_CHECK_NEAR(vecVirt2[2].vPos.dX, -20.755286263673845, 1e-9);
     std::vector<CoordPos> vecBad = vec;  // 20261006 ZJH 模式 4：BV default 返回 FALSE
     CHECK(restructPoints(&vecBad, AlignLayout{8, true}, param, 4) == AlignStatus::InvalidArgument);
+    // 20261006 ZJH D-122：投影目标边退化（上边两个 aux0 重合）→ P0、P1 都投不上、保持原值，报 2
+    std::vector<CoordPos> vecDegen = vec;  // 20261006 ZJH 输入输出
+    vecDegen[1].arrAux[0] = vecDegen[0].arrAux[0];
+    int nUnresolved = -1;  // 20261006 ZJH 保持原值的槽数
+    REQUIRE(restructPoints(&vecDegen, AlignLayout{8, true}, param, 0, &nUnresolved) == AlignStatus::Ok);
+    CHECK(nUnresolved == 2);
+    CHECK(vecDegen[0].vPos.dX == vec[0].vPos.dX);
     std::vector<CoordPos> vecN4 = vec;   // 20261006 ZJH 不分离 N=4：BV 条件 m_iMarkNum==8 不成立，照常求交
     REQUIRE(restructPoints(&vecN4, AlignLayout{4, false}, param, 0) == AlignStatus::Ok);
     ALIGN_CHECK_NEAR(vecN4[0].vPos.dX, -19.40142711466998, 1e-9);
@@ -669,8 +745,51 @@ TEST_CASE("S-PIX-09 5v5 辅助点重构（分离 N=10，方式 2/4）：四个�
     std::vector<CoordPos> vecBadK = vec5;
     param.nCirclePos = 9;
     vecBadK[0].vPos = Vec2{1.0, 1.0};
-    REQUIRE(restructPoints(&vecBadK, AlignLayout{10, true}, param) == AlignStatus::Ok);
+    int nUnresolved = -1;  // 20261006 ZJH 保持原值的槽数（不重构也报 0）
+    REQUIRE(restructPoints(&vecBadK, AlignLayout{10, true}, param, -1, &nUnresolved) == AlignStatus::Ok);
     CHECK(vecBadK[0].vPos.dX == 1.0);
+    CHECK(nUnresolved == 0);
+    // 20261006 ZJH D-122：圆在 4、下边两个 aux0 重合 → 左下、右下两槽求不出、保持原值，报 2
+    std::vector<CoordPos> vecDeg5 = vecRect;
+    vecDeg5.push_back(mainPt(0.5, 1.5));
+    vecDeg5[3].arrAux[0] = vecDeg5[2].arrAux[0];
+    param.nCirclePos = 4;
+    REQUIRE(restructPoints(&vecDeg5, AlignLayout{10, true}, param, -1, &nUnresolved) == AlignStatus::Ok);
+    CHECK(nUnresolved == 2);
+    CHECK(vecDeg5[2].vPos.dX == vecRect[2].vPos.dX);
     // 20261006 ZJH 不分离 5v5 不重构（BV 只在分离 N=10 判）
     CHECK_FALSE(isRestructRequired(AlignLayout{5, false}, param));
+}
+
+TEST_CASE("S-PIX-09 S-SOL-05 5v5 方式 2（分离 N=10、圆在 2）重构后接分支 C 端到端：槽 2 被写成左下角、权重点取的是它而不是圆——圆的 δ 整个丢掉（照抄）") {
+    AlignSolveParam param;                            // 20261006 ZJH 5v5 方式 2（辅助点最优化 + 权重），圆在 2，权重 0.8
+    param.e5v5 = Align5v5Mode::AuxPosOptimizeWeight;
+    param.nCirclePos = 2;
+    const std::vector<CoordPos> vecRect = restructRect();  // 20261006 ZJH 矩形四角（带 aux0 / aux1，主点偏离角点）
+    // 20261006 ZJH 槽：0 左上、1 右上、2 圆、3 左下相机、4 右下相机
+    std::vector<CoordPos> vecObj = {vecRect[0], vecRect[1], mainPt(0.5, 1.5), vecRect[2], vecRect[3]};
+    std::vector<CoordPos> vecTar;  // 20261006 ZJH 目标 = 对象（主点与辅助点）绕原点转 0.35° 再平移 (0.15, −0.08)
+    for (const CoordPos& pos : vecObj) {
+        CoordPos t = pos;                                                    // 20261006 ZJH 拷一份
+        t.vPos = rotateDeg(pos.vPos, 0.35) + Vec2{0.15, -0.08};              // 20261006 ZJH 主点（造输入）
+        t.arrAux[0] = rotateDeg(pos.arrAux[0], 0.35) + Vec2{0.15, -0.08};    // 20261006 ZJH aux0
+        t.arrAux[1] = rotateDeg(pos.arrAux[1], 0.35) + Vec2{0.15, -0.08};    // 20261006 ZJH aux1
+        vecTar.push_back(t);                                                 // 20261006 ZJH 收集
+    }
+    vecTar[2].vPos = vecTar[2].vPos + Vec2{0.06, -0.04};  // 20261006 ZJH 目标圆多偏 δ（若槽位语义正确，平台 XY 应为 t + 0.8δ = (0.198, −0.112)）
+    // 20261006 ZJH BV 管线：两侧先重构、再求解
+    REQUIRE(restructPoints(&vecObj, AlignLayout{10, true}, param) == AlignStatus::Ok);
+    REQUIRE(restructPoints(&vecTar, AlignLayout{10, true}, param) == AlignStatus::Ok);
+    REQUIRE(vecObj.size() == 5u);
+    ALIGN_CHECK_NEAR(vecObj[2].vPos.dX, -20.69798993405002, 1e-9);  // 20261006 ZJH 槽 2 = 左下角（bvlib 复算）
+    ALIGN_CHECK_NEAR(vecObj[4].vPos.dX, 19.577643146713807, 1e-9);  // 20261006 ZJH 槽 4 = 右下相机的原主点（没被改）
+    AlignSolveResult result;  // 20261006 ZJH 输出
+    REQUIRE(solveAlign(vecObj, vecTar, AlignLayout{10, true}, param, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::OptimizeWeight5);
+    // 20261006 ZJH 基础解取槽 0、1、3、4（左上、右上、右下角、右下原主点），权重点取槽 2（左下角）——都是刚体跟随，平台 XY 恰为 t
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.15, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, -0.08, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dDeg, 0.35, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.10025274485162043, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, -0.16944145347866568, 1e-9);
 }

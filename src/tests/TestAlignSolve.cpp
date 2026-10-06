@@ -276,7 +276,9 @@ TEST_CASE("S-PIX-09 2v2 辅助点重构（方式 7/8，提前到 P1）：公共�
     REQUIRE(vecDegen.size() == 2u);
     vecDegen[0].arrAux[1] = Vec2{-4.0, -3.0};  // 20261005 ZJH 恰在 L0（过原点、方向 (4,3)）上
     param.e2v2 = Align2v2Mode::AuxPosVerticalCenter;
-    REQUIRE(restructPoints(&vecDegen, AlignLayout{2, false}, param) == AlignStatus::Ok);
+    int nUnresolved = -1;  // 20261006 ZJH D-122：保持原值的点数（可识别）
+    REQUIRE(restructPoints(&vecDegen, AlignLayout{2, false}, param, -1, &nUnresolved) == AlignStatus::Ok);
+    CHECK(nUnresolved == 1);  // 20261006 ZJH 只有 P0 求不出
     REQUIRE(vecDegen.size() == 2u);
     CHECK(vecDegen[0].vPos.dX == -20.0);
     CHECK(vecDegen[0].vPos.dY == -14.0);

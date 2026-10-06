@@ -1,8 +1,9 @@
 // 20261005 ZJH BetterVision 对位复刻 P1-1（B 阶段）：对位补偿的实现（接口说明见 AlignOffset.h）
 // 20261006 ZJH P2-1：补偿用位姿 3v3 / 4v4 / 5v5、对角补偿类型 3/4
+// 20261006 ZJH P2-1 评审修正：5v5 方式 5 缺省按自选点（D-112 勘误）、平台坐标系补偿搬 4v4 方式 8–11 的 aux2（D-120）
 #include "AlignOffset.h"
 #include "AlignAngle.h"        // rotateDeg、rotateShiftDeg、shiftAlongAngleDeg、lineAngleDeg、angleBetweenDeg、distance、规范化
-#include "AlignCustomPoint.h"  // customCenterAndAngle：4v4 方式 12（及 K-12 修正开关下的 5v5 方式 5）
+#include "AlignCustomPoint.h"  // customCenterAndAngle：4v4 方式 12、5v5 方式 5
 #include <array>               // std::array：矩形四角下标
 #include <cmath>               // std::fabs
 #include <cstddef>             // std::size_t
@@ -26,6 +27,26 @@ bool isOffset2v2ModeValid(Align2v2Mode e2v2) {
 bool platformOffsetMovesAux(Align2v2Mode e2v2) {
     return e2v2 == Align2v2Mode::MainPosP1AuxL2 || e2v2 == Align2v2Mode::AuxL12L1 ||
            e2v2 == Align2v2Mode::AuxL12L2;  // 20261005 ZJH 返回是否搬辅助点
+}
+
+// 20261006 ZJH 平台坐标系补偿逐个辅助点要不要搬（平台旋转 / 平台平移共用）：
+//   ① BV 规则：2v2 方式 3/5/6 → 4 个全搬（不看点数，照抄）；
+//   ② D-120【修】（P2-1 评审 Major 2）：每侧 4 点且 4v4 方式 8–11 → aux2（权重解的圆心）与主点一起搬。
+//      BV 此时把 aux2 清 0，求解的权重点变成 (0,0) 而目标侧圆心是真值，平台偏差差出约 12 mm（PLC 可见）；
+//   其余辅助点照 BV 清 0（4v4 方式 1/3/9/11 的 aux0 / aux1 在补偿之前已用于重构，之后不再读）
+std::array<bool, kAuxPointCount> platformOffsetAuxMask(const AlignLayout& layout, const AlignSolveParam& solve) {
+    std::array<bool, kAuxPointCount> arrMove{};  // 20261006 ZJH 缺省全不搬（BV 清 0）
+    // 20261006 ZJH ① BV 原规则：全搬
+    if (platformOffsetMovesAux(solve.e2v2)) {
+        arrMove.fill(true);  // 20261006 ZJH 4 个都搬
+        return arrMove;      // 20261006 ZJH 返回
+    }
+    const int n4v4 = static_cast<int>(solve.e4v4);  // 20261006 ZJH 4v4 方式整数值
+    // 20261006 ZJH ② 4v4 权重方式：圆心 aux2 一起搬（【修】D-120）
+    if (alignPairCount(layout) == 4 && n4v4 >= 8 && n4v4 <= 11) {
+        arrMove[2] = true;  // 20261006 ZJH 只搬 aux2
+    }
+    return arrMove;  // 20261006 ZJH 返回逐点开关
 }
 
 // 20261005 ZJH 新建一个「只拷 XY、角度为 0」的点（BV 补偿里每点都是 new CCoordPos，只写位置，K-05）
@@ -204,14 +225,12 @@ AlignStatus offsetPose4v4(const std::vector<CoordPos>& vecObject, const AlignSol
 // 20261006 ZJH 5v5 补偿用位姿（GetProductPosAngle_5VS5，BAT:28160-28936）
 AlignStatus offsetPose5v5(const std::vector<CoordPos>& vecObject, const AlignSolveParam& solve, Pose* pPose) {
     const int nMode = static_cast<int>(solve.e5v5);  // 20261006 ZJH 方式整数值
-    // 20261006 ZJH 方式 5：BV 自选点分支缺 break、落进 default 返回 FALSE（K-12 照抄；修正开关打开才求）
+    // 20261006 ZJH 方式 5 自选点（BAT:28920-28929）：BV 缺 break 落进 default 返回 FALSE，但 GetCenterPointAndAngle 成功时
+    // 位置与角已写好，补偿的调用方都不看返回值——实际就是按自选点补偿（P2-1 评审勘误 D-112）。只有自选点本身解码失败才失败
+    // （BV 那时什么都不写：Mark 旋转中心留 (0,0)、平移角未初始化，由调用方按原规则处理）
     if (nMode == 5) {
-        // 20261006 ZJH 修正开关关：照 BV 失败
-        if (!solve.bFix5v5OffsetCustom) {
-            return AlignStatus::InvalidArgument;  // 20261006 ZJH K-12 照抄
-        }
         const std::vector<CoordPos> vecHead(vecObject.begin(), vecObject.begin() + k5v5Points);  // 20261006 ZJH 一侧恰 5 点
-        return customCenterAndAngle(vecHead, solve.posSet, false, pPose);                       // 20261006 ZJH 修正：按自选点
+        return customCenterAndAngle(vecHead, solve.posSet, false, pPose);                       // 20261006 ZJH 按自选点（补偿用位姿恒按对象表）
     }
     // 20261006 ZJH 越界方式值
     if (nMode < 0 || nMode > 4) {
@@ -303,21 +322,22 @@ AlignStatus markCoordShift(const std::vector<CoordPos>& vecIn, const AlignLayout
 }
 
 // 20261005 ZJH 平台坐标系旋转（PltfmCoordOffsetRotationObjectPltfmPt，BAT:31486-31555）：绕平台原点转 D，
-// 辅助点只在方式 3/5/6 时转，否则留 0
-std::vector<CoordPos> platformCoordRotate(const std::vector<CoordPos>& vecIn, Align2v2Mode e2v2, int nCount, double dRotDeg) {
-    const bool bMoveAux = platformOffsetMovesAux(e2v2);  // 20261005 ZJH 是否搬辅助点
+// 辅助点按 platformOffsetAuxMask 搬（BV 只在 2v2 方式 3/5/6 搬；20261006 ZJH D-120 另搬 4v4 方式 8–11 的 aux2），其余留 0
+std::vector<CoordPos> platformCoordRotate(const std::vector<CoordPos>& vecIn, const AlignLayout& layout, const AlignSolveParam& solve,
+                                          int nCount, double dRotDeg) {
+    const std::array<bool, kAuxPointCount> arrMove = platformOffsetAuxMask(layout, solve);  // 20261006 ZJH 逐个辅助点是否搬
     std::vector<CoordPos> vecOut;                        // 20261005 ZJH 输出
     vecOut.reserve(static_cast<std::size_t>(nCount));    // 20261005 ZJH 预留
     // 20261005 ZJH 逐点绕原点转 D
     for (int i = 0; i < nCount; ++i) {
         const CoordPos& src = vecIn[static_cast<std::size_t>(i)];        // 20261005 ZJH 源点
         CoordPos pos = makeZeroAnglePos(rotateDeg(src.vPos, dRotDeg));   // 20261005 ZJH 主点：p' = R(D)p
-        // 20261005 ZJH 方式 3/5/6 才搬辅助点
-        if (bMoveAux) {
-            // 20261005 ZJH 4 个辅助点绕原点转
-            for (int k = 0; k < kAuxPointCount; ++k) {
-                const std::size_t uK = static_cast<std::size_t>(k);       // 20261005 ZJH 下标
-                pos.arrAux[uK] = rotateDeg(src.arrAux[uK], dRotDeg);      // 20261005 ZJH 辅助点
+        // 20261006 ZJH 4 个辅助点逐个看开关
+        for (int k = 0; k < kAuxPointCount; ++k) {
+            const std::size_t uK = static_cast<std::size_t>(k);  // 20261005 ZJH 下标
+            // 20261006 ZJH 要搬的才绕原点转，否则保持新建点的 0
+            if (arrMove[uK]) {
+                pos.arrAux[uK] = rotateDeg(src.arrAux[uK], dRotDeg);  // 20261005 ZJH 辅助点
             }
         }
         vecOut.push_back(pos);  // 20261005 ZJH 收集
@@ -326,20 +346,21 @@ std::vector<CoordPos> platformCoordRotate(const std::vector<CoordPos>& vecIn, Al
 }
 
 // 20261005 ZJH 平台坐标系平移（PltfmCoordOffsetXYObjectPltfmPt，BAT:31558-31693）：直接加 (dx, dy)，辅助点规则同上
-std::vector<CoordPos> platformCoordShift(const std::vector<CoordPos>& vecIn, Align2v2Mode e2v2, int nCount, const Vec2& vShift) {
-    const bool bMoveAux = platformOffsetMovesAux(e2v2);  // 20261005 ZJH 是否搬辅助点
+std::vector<CoordPos> platformCoordShift(const std::vector<CoordPos>& vecIn, const AlignLayout& layout, const AlignSolveParam& solve,
+                                         int nCount, const Vec2& vShift) {
+    const std::array<bool, kAuxPointCount> arrMove = platformOffsetAuxMask(layout, solve);  // 20261006 ZJH 逐个辅助点是否搬
     std::vector<CoordPos> vecOut;                        // 20261005 ZJH 输出
     vecOut.reserve(static_cast<std::size_t>(nCount));    // 20261005 ZJH 预留
     // 20261005 ZJH 逐点平移
     for (int i = 0; i < nCount; ++i) {
         const CoordPos& src = vecIn[static_cast<std::size_t>(i)];   // 20261005 ZJH 源点
         CoordPos pos = makeZeroAnglePos(src.vPos + vShift);         // 20261005 ZJH 主点：p'' = p' + (dx, dy)
-        // 20261005 ZJH 方式 3/5/6 才搬辅助点
-        if (bMoveAux) {
-            // 20261005 ZJH 4 个辅助点平移
-            for (int k = 0; k < kAuxPointCount; ++k) {
-                const std::size_t uK = static_cast<std::size_t>(k);   // 20261005 ZJH 下标
-                pos.arrAux[uK] = src.arrAux[uK] + vShift;             // 20261005 ZJH 辅助点
+        // 20261006 ZJH 4 个辅助点逐个看开关
+        for (int k = 0; k < kAuxPointCount; ++k) {
+            const std::size_t uK = static_cast<std::size_t>(k);  // 20261005 ZJH 下标
+            // 20261006 ZJH 要搬的才平移，否则保持新建点的 0（类型 2 时 Mark 旋转转好的辅助点在这里按 BV 被清掉）
+            if (arrMove[uK]) {
+                pos.arrAux[uK] = src.arrAux[uK] + vShift;  // 20261005 ZJH 辅助点
             }
         }
         vecOut.push_back(pos);  // 20261005 ZJH 收集
@@ -626,8 +647,8 @@ AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, cons
         const Vec2 vShift{sum.dX, sum.dY};  // 20261005 ZJH 平移量 (dx, dy)
         // 20261005 ZJH 类型 1：平台坐标系——绕原点转、直接平移
         if (param.eCoord == OffsetCoordType::PlatformCoord) {
-            const std::vector<CoordPos> vecRot = platformCoordRotate(vecHead, solve.e2v2, nCount, sum.dD);  // 20261005 ZJH 旋转
-            vecOut = platformCoordShift(vecRot, solve.e2v2, nCount, vShift);                               // 20261005 ZJH 平移
+            const std::vector<CoordPos> vecRot = platformCoordRotate(vecHead, layout, solve, nCount, sum.dD);  // 20261005 ZJH 旋转
+            vecOut = platformCoordShift(vecRot, layout, solve, nCount, vShift);                               // 20261005 ZJH 平移
         } else {
             // 20261005 ZJH 类型 0 与 2 都先做 Mark 坐标系旋转
             const std::vector<CoordPos> vecRot = markCoordRotate(vecHead, layout, solve, nCount, sum.dD);
@@ -639,7 +660,7 @@ AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, cons
                     return eShift;  // 20261005 ZJH 透传
                 }
             } else {
-                vecOut = platformCoordShift(vecRot, solve.e2v2, nCount, vShift);  // 20261005 ZJH 类型 2：平台坐标系平移
+                vecOut = platformCoordShift(vecRot, layout, solve, nCount, vShift);  // 20261005 ZJH 类型 2：平台坐标系平移
             }
         }
     }

@@ -106,14 +106,17 @@ bool isRestructRequired(const AlignLayout& layout, const AlignSolveParam& param)
 // 只改主点位置（角度、辅助点不动）；交点 / 垂足求不出（平行、线退化）该点保持原值、不报错（BV 2v2 / 4v4 / 5v5 重构恒返回 TRUE，
 //   只有位置虚拟模式非法时 FALSE）。2v2 对象版判方向读的是成员 m_ObjectMarkPlatformPos 而不是入参（BAT:22833），
 //   但 BV 全部五处调用传的正是这个成员，二者等价。
+// 20261006 ZJH D-122【修】（P2-1 评审 3）：BV 线退化（两辅助点重合）时 scLine::SetFromStartEnd 返回 false、直线保持缺省
+//   （过原点沿 x 轴），照样求交写进垃圾值；本库保持原值，并经 pnUnresolved 报出保持原值的槽数（调用方据此记日志）。
 // 调用时机（BV Case1 / Case2）：对象侧在「像素→平台」之后、补偿之前（BAT:33295、34190）；目标侧在目标轴修正之后、
 // 目标补偿之前（BAT:33674、34606）。不需要重构时原样返回 Ok，引擎可以无条件调用。补偿之后不能再调：平台坐标系补偿
 // 会把方式 7/8 的辅助点清 0（AlignOffset 头注）。
 // 参数: pvecPoints - 输入输出：一侧的点（下标 0 起，对象或目标各自从 0 排）；layout - 形态；param - 取 2v2/4v4/5v5 方式与圆位置；
-//       nPositionVirtualMode - 该侧位置虚拟模式（−1 = 未启用；BV 条件「该侧位置虚拟开 ∧ 总开关开 ∧ N=8」由调用方折成这个值）
+//       nPositionVirtualMode - 该侧位置虚拟模式（−1 = 未启用；BV 条件「该侧位置虚拟开 ∧ 总开关开 ∧ N=8」由调用方折成这个值）；
+//       pnUnresolved - 可空，输出交点 / 垂足求不出、保持原值的槽数（20261006 ZJH D-122；不需要重构或失败时为 0）
 // 返回: Ok（含无需重构、交点求不出保持原值）；InvalidArgument（输出空、点数不足、位置虚拟模式非法）
 AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout& layout, const AlignSolveParam& param,
-                           int nPositionVirtualMode = -1);
+                           int nPositionVirtualMode = -1, int* pnUnresolved = nullptr);
 
 // ---------------------------------------------------------------------------
 // 20261005 ZJH 算法分支（02 §2.7.2 表，BAT:40335-40726）

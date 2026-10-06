@@ -311,7 +311,7 @@ TEST_CASE("P2-2a S-CFG-14 S-SNP-13: 品种的自选点 / 对角模式 / 产品�
             p.solve.posSet.arrEnableObject = {true, false, true, false, false, false, false, false, false, true};
             p.solve.posSet.nTargetAngle = -1;                  // 20261006 ZJH 组合框为空时存 −1
             p.solve.posSet.bOnlyUsedTarget = false;
-            p.solve.bFix5v5OffsetCustom = true;
+            p.solve.bFix5v5OffsetCirclePos4 = true;            // 20261006 ZJH K-12 余下的那个开关（自选点开关已删，D-112 勘误）
             p.nPositionMode = 1;
             p.size.dObjectL1 = 120.5;
             p.size.dTargetW2 = 0.1 + 0.2;
@@ -351,8 +351,7 @@ TEST_CASE("P2-2a S-CFG-14 S-SNP-13: 品种的自选点 / 对角模式 / 产品�
     CHECK(p->solve.posSet.arrEnableObject[9]);
     CHECK(p->solve.posSet.nTargetAngle == -1);
     CHECK_FALSE(p->solve.posSet.bOnlyUsedTarget);
-    CHECK(p->solve.bFix5v5OffsetCustom);
-    CHECK_FALSE(p->solve.bFix5v5OffsetCirclePos4);
+    CHECK(p->solve.bFix5v5OffsetCirclePos4);
     CHECK(p->nPositionMode == 1);
     CHECK(p->size.dObjectL1 == 120.5);
     CHECK(p->size.dTargetW2 == 0.1 + 0.2);                    // 20261006 ZJH 全精度
@@ -391,6 +390,33 @@ TEST_CASE("P2-2a S-CFG-14 S-SNP-13: 品种的自选点 / 对角模式 / 产品�
     strErr.clear();
     CHECK_FALSE(store3.load(&strErr));
     CHECK(strErr.contains(QStringLiteral("regionOffset")));
+}
+
+TEST_CASE("D-112 勘误：旧品种表里的 K-12 自选点开关 fix5v5OffsetCustom（已删）照常读进、读到即丢，不进未知键、写回不再出现；值类型不对仍点名拒读") {
+    AlignProductTable table;   // 20261006 ZJH 一个缺省品种
+    table.ensureCount(1, 5);
+    QJsonObject o = table.toJson();   // 20261006 ZJH 写出
+    QJsonArray arr = o.value(QStringLiteral("products")).toArray();
+    REQUIRE(arr.size() == 1);
+    QJsonObject prod = arr.at(0).toObject();
+    REQUIRE_FALSE(prod.contains(QStringLiteral("fix5v5OffsetCustom")));   // 20261006 ZJH 新版不再写这个键
+    prod.insert(QStringLiteral("fix5v5OffsetCustom"), true);               // 20261006 ZJH 模拟 P2-1 时写出的旧文件
+    arr[0] = prod;
+    o.insert(QStringLiteral("products"), arr);
+    AlignProductTable loaded;   // 20261006 ZJH 读回
+    QString strErr;
+    REQUIRE_MESSAGE(AlignProductTable::fromJson(o, &loaded, &strErr), strErr.toStdString());
+    REQUIRE(loaded.vecProducts.size() == 1);
+    CHECK_FALSE(loaded.vecProducts[0].extra.contains(QStringLiteral("fix5v5OffsetCustom")));   // 20261006 ZJH 不当未知键带着
+    const QJsonObject prodOut = loaded.toJson().value(QStringLiteral("products")).toArray().at(0).toObject();
+    CHECK_FALSE(prodOut.contains(QStringLiteral("fix5v5OffsetCustom")));   // 20261006 ZJH 写回清掉
+    // 20261006 ZJH 类型不对（不是布尔）：与其它键同样点名拒读
+    prod.insert(QStringLiteral("fix5v5OffsetCustom"), QStringLiteral("yes"));
+    arr[0] = prod;
+    o.insert(QStringLiteral("products"), arr);
+    strErr.clear();
+    CHECK_FALSE(AlignProductTable::fromJson(o, &loaded, &strErr));
+    CHECK(strErr.contains(QStringLiteral("fix5v5OffsetCustom")));
 }
 
 TEST_CASE("S-CFG-08 S-CFG-16 07-R-11 07-R-37: 品种只补不删（10→12 新增 011、012；改回 10 仍 12）；切品种只改当前号、标定同号") {

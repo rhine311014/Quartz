@@ -101,13 +101,13 @@ TEST_CASE("S-OFS-04 补偿用位姿 4v4：0–3 中线交点 + 𝓗(01‖02)；4
     param.posSet.arrEnableTarget = {true, true, false, false, false, false, false, false, false, false};  // 20261006 ZJH 目标表不参与
     REQUIRE(offsetProductPose(vec4, AlignLayout{4, false}, param, &pose) == AlignStatus::Ok);
     ALIGN_CHECK_NEAR(pose.dX, 4.7, 1e-12);
-    ALIGN_CHECK_NEAR(pose.dDeg, signedNormDeg(lineAngleDeg(Vec2{-0.4, 30.0}, Vec2{9.8, 30.5})), 1e-12);
+    ALIGN_CHECK_NEAR(pose.dDeg, 2.806370251788252, 1e-9);  // 20261006 ZJH SN(∠((−0.4,30)→(9.8,30.5)))，bvlib 独立复算（评审：不调被测库算期望）
     // 20261006 ZJH 方式越界
     param.e4v4 = static_cast<Align4v4Mode>(13);
     CHECK(offsetProductPose(vec4, AlignLayout{4, false}, param, &pose) == AlignStatus::InvalidArgument);
 }
 
-TEST_CASE("S-OFS-04 K-12 补偿用位姿 5v5：权重=1 且圆位置 4 时 BV 按 CH0（照抄）、修正开关按 CH4；方式 5 自选点缺 break 失败（照抄）、修正开关按自选点") {
+TEST_CASE("S-OFS-04 K-12 补偿用位姿 5v5：权重=1 且圆位置 4 时 BV 按 CH0（照抄）、修正开关按 CH4；方式 5 自选点缺 break 但位姿已写好、调用方不查返回值——缺省按自选点（D-112 勘误）") {
     const std::vector<CoordPos> vec5 = {ptAt(-20.0, -10.0), ptAt(20.0, -9.7), ptAt(-19.8, 10.1), ptAt(20.3, 10.4), ptAt(0.5, 30.0)};  // 20261006 ZJH 圆在 CH4
     AlignSolveParam param;                            // 20261006 ZJH 5v5 方式 1
     param.e5v5 = Align5v5Mode::MainPosOptimizeWeight;
@@ -132,22 +132,145 @@ TEST_CASE("S-OFS-04 K-12 补偿用位姿 5v5：权重=1 且圆位置 4 时 BV �
     param.dWeight = 1.0;
     param.nCirclePos = 6;
     CHECK(offsetProductPose(vec5, AlignLayout{5, false}, param, &pose) == AlignStatus::InvalidArgument);
-    // 20261006 ZJH 方式 5：K-12 照抄失败；修正开关按自选点（缺省启用 0、1，下标 0/0 → P0、线 01）
+    // 20261006 ZJH 方式 5：BV 自选点分支在 GetCenterPointAndAngle 成功时已写好位置与角，才漏 break 落进 default 返回 FALSE；
+    // 5 处调用方都不看返回值 → 实际按自选点补偿。缺省启用 0、1，下标 0/0 → 位置 P0、角 SN(∠P0P1)（bvlib 复算）
     param.e5v5 = Align5v5Mode::Custom;
-    CHECK(offsetProductPose(vec5, AlignLayout{5, false}, param, &pose) == AlignStatus::InvalidArgument);
-    param.bFix5v5OffsetCustom = true;
     REQUIRE(offsetProductPose(vec5, AlignLayout{5, false}, param, &pose) == AlignStatus::Ok);
     CHECK(pose.dX == -20.0);
-    // 20261006 ZJH K-12 照抄时 Mark 坐标系补偿会因平移角求不出而失败（BV 用未初始化角，【修】）
-    param.bFix5v5OffsetCustom = false;
-    OffsetCompensationParam ocp;                 // 20261006 ZJH Mark 坐标系补偿
-    ocp.cur = OffsetEntry{0.1, 0.0, 0.0};
+    CHECK(pose.dY == -10.0);
+    ALIGN_CHECK_NEAR(pose.dDeg, 0.4297102894010436, 1e-9);
+    // 20261006 ZJH 评审反例：补偿 (0.1, 0, 0.2°)。类型 0 Mark 坐标系：绕 P0 转 0.2°、在转后点上重算自选点角、沿它平移
+    OffsetCompensationParam ocp;                 // 20261006 ZJH 补偿参数
+    ocp.cur = OffsetEntry{0.1, 0.0, 0.2};
     std::vector<CoordPos> vecOut;                // 20261006 ZJH 输出
+    REQUIRE(applyOffsetCompensation(vec5, AlignLayout{5, false}, param, ocp, &vecOut) == AlignStatus::Ok);
+    REQUIRE(vecOut.size() == 5u);
+    ALIGN_CHECK_NEAR(vecOut[0].vPos.dX, -19.900006039513375, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[0].vPos.dY, -9.998900970337509, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[1].vPos.dX, 20.098703071373674, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[1].vPos.dY, -9.559276741431221, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[4].vPos.dY, 30.072413689986192, 1e-9);
+    // 20261006 ZJH 类型 2 混合：绕 P0 转、平台平移——BV P0' = (−19.9, −10.0)（旧实现退回绕原点转，得 (−19.86497, −10.06975)）
+    ocp.eCoord = OffsetCoordType::MarkPlatformCoord;
+    REQUIRE(applyOffsetCompensation(vec5, AlignLayout{5, false}, param, ocp, &vecOut) == AlignStatus::Ok);
+    REQUIRE(vecOut.size() == 5u);
+    ALIGN_CHECK_NEAR(vecOut[0].vPos.dX, -19.9, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[0].vPos.dY, -10.0, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[1].vPos.dX, 20.09870911088705, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[1].vPos.dY, -9.560375771093712, 1e-9);
+    ALIGN_CHECK_NEAR(vecOut[4].vPos.dX, 0.4602490503757529, 1e-9);
+    // 20261006 ZJH 自选点本身解码失败（位置下标越界）：BV GetCenterPointAndAngle 什么都不写就返回 FALSE——
+    // 位姿失败；Mark 坐标系平移角求不出 → Singular（BV 用未初始化角，【修】）；平台坐标系不需要位姿，照常
+    param.posSet.nObjectPos = 99;
+    CHECK(offsetProductPose(vec5, AlignLayout{5, false}, param, &pose) == AlignStatus::InvalidArgument);
+    ocp.eCoord = OffsetCoordType::MarkCoord;
     CHECK(applyOffsetCompensation(vec5, AlignLayout{5, false}, param, ocp, &vecOut) == AlignStatus::Singular);
-    ocp.eCoord = OffsetCoordType::PlatformCoord;  // 20261006 ZJH 平台坐标系不需要位姿：照常
+    ocp.cur = OffsetEntry{0.1, 0.0, 0.0};
+    ocp.eCoord = OffsetCoordType::PlatformCoord;
     REQUIRE(applyOffsetCompensation(vec5, AlignLayout{5, false}, param, ocp, &vecOut) == AlignStatus::Ok);
     REQUIRE(vecOut.size() == 5u);
     ALIGN_CHECK_NEAR(vecOut[4].vPos.dX, 0.6, 1e-12);
+}
+
+// ---------------------------------------------------------------------------
+// 20261006 ZJH D-120 平台坐标系 / 混合补偿搬 4v4 方式 8–11 的权重圆心 aux2（P2-1 评审 Major 2）
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// 20261006 ZJH 分支 B 用例的一般四边形（与 TestAlignSolveMulti 的 skewQuad 同数）：对象圆心在 CH0 aux2，目标 = 绕原点转 0.4° 平移 (0.25,−0.15)，
+// 目标圆心再多偏 δ = (0.05, 0.03)
+struct WeightCase {
+    std::vector<CoordPos> vecObj;  // 20261006 ZJH 对象四角（CH0 带圆心与一个非零 aux0）
+    std::vector<CoordPos> vecTar;  // 20261006 ZJH 目标四角（CH0 带圆心）
+};
+
+// 20261006 ZJH 造分支 B 的对象 / 目标
+WeightCase weightCase() {
+    const std::vector<Vec2> vecQuad = {{-19.0, -9.5}, {21.2, -9.1}, {-18.6, 10.4}, {21.4, 10.8}};  // 20261006 ZJH 对象四角
+    WeightCase wc;  // 20261006 ZJH 结果
+    // 20261006 ZJH 逐角建对象与目标
+    for (const Vec2& v : vecQuad) {
+        wc.vecObj.push_back(ptAt(v.dX, v.dY));                                // 20261006 ZJH 对象主点
+        const Vec2 vT = rotateDeg(v, 0.4) + Vec2{0.25, -0.15};                // 20261006 ZJH 目标主点（造输入，不是期望值）
+        wc.vecTar.push_back(ptAt(vT.dX, vT.dY));                              // 20261006 ZJH 目标主点
+    }
+    wc.vecObj[0].arrAux[2] = Vec2{-15.0, -6.0};                                               // 20261006 ZJH 对象圆心
+    wc.vecObj[0].arrAux[0] = Vec2{-18.0, -9.0};                                               // 20261006 ZJH 非零 aux0：平台补偿仍按 BV 清 0
+    wc.vecTar[0].arrAux[2] = rotateDeg(Vec2{-15.0, -6.0}, 0.4) + Vec2{0.25, -0.15} + Vec2{0.05, 0.03};  // 20261006 ZJH 目标圆心多偏 δ
+    return wc;  // 20261006 ZJH 返回
+}
+
+}  // namespace
+
+TEST_CASE("D-120 平台坐标系 / 混合补偿：4v4 方式 8–11 的圆心 aux2 随主点一起转、一起平移（BV 清 0 → 平台偏差约 12 mm 垃圾值，【修】）；分支 B 端到端") {
+    const WeightCase wc = weightCase();  // 20261006 ZJH 对象 / 目标
+    AlignSolveParam solve;               // 20261006 ZJH 4v4 方式 8，圆在 CH0，权重 0.8
+    solve.e4v4 = Align4v4Mode::MainPosOptimizeWeight;
+    solve.nCirclePos = 0;
+    // 20261006 ZJH ① 评审复算：类型 1、补偿 (0.001, 0, 0)——BV 平台偏差 (−11.676, −5.010)，搬圆心后 (0.289, −0.126)（bvlib）
+    OffsetCompensationParam ocp;                  // 20261006 ZJH 平台坐标系补偿
+    ocp.cur = OffsetEntry{0.001, 0.0, 0.0};
+    ocp.eCoord = OffsetCoordType::PlatformCoord;
+    std::vector<CoordPos> vecComp;                // 20261006 ZJH 补偿后的对象点
+    REQUIRE(applyOffsetCompensation(wc.vecObj, AlignLayout{4, false}, solve, ocp, &vecComp) == AlignStatus::Ok);
+    REQUIRE(vecComp.size() == 4u);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dX, -14.999, 1e-12);  // 20261006 ZJH 圆心跟着平移
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dY, -6.0, 1e-12);
+    CHECK(vecComp[0].arrAux[0].dX == 0.0);  // 20261006 ZJH 其余辅助点仍按 BV 规则（2v2 方式不是 3/5/6）清 0
+    AlignSolveResult result;                // 20261006 ZJH 求解输出
+    REQUIRE(solveAlign(vecComp, wc.vecTar, AlignLayout{4, false}, solve, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::OptimizeWeight4);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.28900002436929534, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, -0.12600698126029802, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dDeg, 0.4, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.3218888248030931, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, -0.2079160038952418, 1e-9);
+    // 20261006 ZJH ② 类型 1、补偿 (0.02, −0.01, 0.05°)：圆心与主点一起绕平台原点转 D 再平移
+    ocp.cur = OffsetEntry{0.02, -0.01, 0.05};
+    REQUIRE(applyOffsetCompensation(wc.vecObj, AlignLayout{4, false}, solve, ocp, &vecComp) == AlignStatus::Ok);
+    REQUIRE(vecComp.size() == 4u);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dX, -14.974758301332331, 1e-9);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dY, -6.023087683098024, 1e-9);
+    REQUIRE(solveAlign(vecComp, wc.vecTar, AlignLayout{4, false}, solve, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.2699392870112741, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, -0.11612235886540222, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dDeg, 0.35, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.2988090074488762, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, -0.18766397404530402, 1e-9);
+    // 20261006 ZJH ③ 类型 2 混合：绕补偿用位姿中心（权重 0.8 → 中线交点 (1.25, 0.65)）转 D，再平台平移——圆心同样搬
+    ocp.eCoord = OffsetCoordType::MarkPlatformCoord;
+    REQUIRE(applyOffsetCompensation(wc.vecObj, AlignLayout{4, false}, solve, ocp, &vecComp) == AlignStatus::Ok);
+    REQUIRE(vecComp.size() == 4u);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dX, -14.974190593432741, 1e-9);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dY, -6.02417826624043, 1e-9);
+    REQUIRE(solveAlign(vecComp, wc.vecTar, AlignLayout{4, false}, solve, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.26936492775196313, 1e-9);
+    ALIGN_CHECK_NEAR(result.posePlatform.dY, -0.11503526397948041, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dX, 0.29824129954928597, 1e-9);
+    ALIGN_CHECK_NEAR(result.poseProduct.dY, -0.18657339090289807, 1e-9);
+    // 20261006 ZJH ④ 方式 8–11 都搬（分离 N=8 同为 4v4）；方式 0 不搬（不用 aux2，照 BV 清 0）
+    ocp.eCoord = OffsetCoordType::PlatformCoord;
+    ocp.cur = OffsetEntry{0.001, 0.0, 0.0};
+    for (int nMode = 8; nMode <= 11; ++nMode) {
+        INFO("4v4 mode=", nMode);
+        solve.e4v4 = static_cast<Align4v4Mode>(nMode);
+        REQUIRE(applyOffsetCompensation(wc.vecObj, AlignLayout{8, true}, solve, ocp, &vecComp) == AlignStatus::Ok);
+        REQUIRE(vecComp.size() == 4u);
+        ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dX, -14.999, 1e-12);
+    }
+    solve.e4v4 = Align4v4Mode::MainPosOptimize;
+    REQUIRE(applyOffsetCompensation(wc.vecObj, AlignLayout{4, false}, solve, ocp, &vecComp) == AlignStatus::Ok);
+    REQUIRE(vecComp.size() == 4u);
+    CHECK(vecComp[0].arrAux[2].dX == 0.0);
+    // 20261006 ZJH ⑤ 2v2 方式 3：四个辅助点照 BV 全搬（原规则不变）
+    AlignSolveParam solve2;  // 20261006 ZJH 2v2 方式 3
+    solve2.e2v2 = Align2v2Mode::MainPosP1AuxL2;
+    const std::vector<CoordPos> vec2 = {wc.vecObj[0], wc.vecObj[1]};
+    REQUIRE(applyOffsetCompensation(vec2, AlignLayout{2, false}, solve2, ocp, &vecComp) == AlignStatus::Ok);
+    REQUIRE(vecComp.size() == 2u);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[0].dX, -17.999, 1e-12);
+    ALIGN_CHECK_NEAR(vecComp[0].arrAux[2].dX, -14.999, 1e-12);
 }
 
 // ---------------------------------------------------------------------------

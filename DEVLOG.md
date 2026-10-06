@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 16:57 - P2-1 数学库评审修正
+- **修改文件**: `src/01视觉内核/对位/数学/AlignTypes.h`、`AlignOffset.h/.cpp`、`AlignRigid.h/.cpp`、`AlignSolve.h/.cpp`, `src/01视觉内核/对位/配置/AlignProduct.cpp`, `src/01视觉内核/对位/引擎/AlignEngineAlign.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAlignOffsetP2.cpp`、`TestAlignSolveMulti.cpp`、`TestAlignSolve.cpp`、`TestAlignDataStore.cpp`、`TestAlignEngineP2.cpp`, `docs/reference/bettervision/差异登记表.md`、`02-对位算法库与标定数学.md`、`10-复刻规格与缺陷清单.md`
+- **修改类型**: 修改
+- **修改内容**: P2-1（b2774ed）评审 2 Major + 4 Minor。① Major 1（K-12 勘误）：BV 5v5 自选点分支漏 break 前已写好位姿、调用方不看返回值，实际按自选点补偿——补偿用位姿方式 5 缺省按自选点、只有自选点解码失败才失败；删 `bFix5v5OffsetCustom`，品种表键读到即丢、不再写出。② Major 2（D-120【修】）：平台坐标系 / 混合补偿在每侧 4 点且 4v4 方式 8–11 时把圆心 aux2 与主点一起转、一起平移（BV 清 0 → 分支 B 平台偏差 (−11.676, −5.010)，应为 (0.289, −0.126)）。③ 重构线退化（D-122【修】）：保持原主点并经 `restructPoints` 第 5 参报出槽数，引擎记过程日志（+2 条英文）；`alignAuxPointsNeeded` 核实覆盖 4v4 1/3/9/11、5v5 2/4、4v4 8–11 并加单测（另发现 2v2 方式 3–6 不在口径里，未改、登记待裁）。④ 刚体最小二乘 Σ点积与Σ叉积同时为 0（镜像）→ `Singular`（D-121）。⑤ 测试：`weightPlatformXY` 与 4v4 方式 12 期望改为 bvlib 独立常数；补 K-06 分支 B / C / D、5v5 方式 2 重构接分支 C 槽位错位端到端、D-120 数学层与引擎 L3。差异登记表 D-112 改写、新增「P2-1 评审修正」D-120…D-122、R-055…R-058；02 §2.6.2 / §2.6.3、10 章 K-12 加勘误注记。TDD：K-12、D-120（数学 + 引擎 L3）、镜像、旧键四组先跑红（如平台偏差实际 −11.6764 期望 0.289；L3 未收敛残差 2.85 mm），修后转绿；D-122 计数用编译型变异验证被 3 例抓到，改回内容（不恢复时间戳）。全目标 Debug 构建退出码 0、0 警告；全量 2232 例两遍全过（74912 断言，4 例按设计跳过）；-sf="*TestAlign*" 277 例连跑 3 遍全过
+- **关联功能**: BetterVision 复刻 P2-1 评审修正
+
 ### 16:21 - P2-2a 引擎接线与对位族指令
 - **修改文件**: `src/01视觉内核/对位/引擎/AlignEngineP2.cpp`（新增）、`AlignEngine.h/.cpp`、`AlignEngineAlign.cpp`、`AlignEngineSnap.cpp`、`AlignEngineManage.cpp`、`AlignEngineCalib.cpp`（注释）、`AlignEngineTypes.h/.cpp`, `src/01视觉内核/对位/配置/AlignProduct.h/.cpp`、`AlignConfig.h/.cpp`、`AlignSearchData.h/.cpp`, `src/01视觉内核/对位/导入/BvImportJobs.cpp`、`BvImportWorkstation.cpp`、`BvImportSystem.cpp`、`BvConfigImporter.h/.cpp`, `src/01视觉内核/对位/CMakeLists.txt`, `src/10应用/AlignAssembler.cpp`、`AlignImport.cpp`、`AssemblerPositionPort.cpp`、`README.md`, `src/tests/TestAlignEngineP2.cpp`（新增）、`AlignEngineSimSupport.h`、`CMakeLists.txt`、`TestAlignConfig.cpp`、`TestAlignDataStore.cpp`、`TestBvConfigImporter.cpp`、`TestAlignImport.cpp`、`TestAlignAssembler.cpp`、`TestAlignWindow.cpp`, `tests_data/bv_import/ok/WS0/Jobs/001/Job.xml`、`002/Job.xml`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 新增 / 修改

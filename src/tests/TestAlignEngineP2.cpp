@@ -766,3 +766,75 @@ TEST_CASE("S-SOL-03 S-SOL-04 S-SOL-05 L3 3v3 / 4v4 / 5v5（不分离）FAAL 自�
         CHECK(nAuxMax == v.nAuxExpect);
     }
 }
+
+// ============================================================================
+// 20261006 ZJH P2-1 评审修正：D-120 平台坐标系补偿搬圆心（引擎层）、R-053 辅助点个数口径
+// ============================================================================
+
+TEST_CASE("D-120 L3 4v4 方式 8（权重 0.8，圆心取 aux2）+ 平台坐标系补偿 (0.05, −0.03)：FAAL 收敛后每颗对象 Mark 停在「目标 − 补偿」（BV 把圆心清 0 → 约 12 mm 的错误移动量）") {
+    std::vector<Vec2> vecTargets;   // 20261006 ZJH 目标 Mark：与上面 L3 用例同一组不规则四边形
+    // 20261006 ZJH 4 颗目标 Mark
+    for (int k = 0; k < 4; ++k) {
+        const double dA = (2.0 * 3.14159265358979323846 * k) / 4 + 0.2 * k;   // 20261006 ZJH 极角
+        vecTargets.push_back(Vec2{60.0 * std::cos(dA), 45.0 * std::sin(dA)});   // 20261006 ZJH 椭圆上取点
+    }
+    VirtualXydPlatform sim;
+    setupMarks(sim, vecTargets, 1.2, -0.8, 1.5);
+    sim.bWithAux = true;   // 20261006 ZJH aux2 = 圆心 = 主点
+    AlignEngineRig rig(4, false);
+    REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
+        p.solve.e4v4 = Align4v4Mode::MainPosOptimizeWeight;   // 20261006 ZJH 分支 B
+        p.eOffsetCoord = OffsetCoordType::PlatformCoord;      // 20261006 ZJH 平台坐标系补偿
+        p.arrOffset[0] = OffsetEntry{0.05, -0.03, 0.0};       // 20261006 ZJH 第 1 组补偿
+        p.precision.dX = 0.002;
+        p.precision.dY = 0.002;
+        p.precision.dD = 0.002;
+        p.precision.nMaxTimes = 6;
+    }));
+    worldP(rig, sim);
+    REQUIRE(rig.runCommand(20, {5}).nR == 0);
+    const PlcReply r = rig.runCommand(32, {1}, {}, 15000);   // 20261006 ZJH FAAL，补偿号 1
+    REQUIRE(r.bDone);
+    INFO(rig.status().strLastError.toStdString());
+    CHECK(r.nR == 0);
+    std::vector<Vec2> vecGoal;   // 20261006 ZJH 对象虚拟地挪 +补偿后与目标重合 → 真实产品停在目标 − 补偿
+    // 20261006 ZJH 逐颗算期望
+    for (const Vec2& t : vecTargets) {
+        vecGoal.push_back(t - Vec2{0.05, -0.03});
+    }
+    const double dErr = markError(sim, vecGoal);   // 20261006 ZJH 最大偏离
+    MESSAGE("D-120 residual ", dErr, " rounds ", sim.rounds());
+    CHECK(dErr < 0.003);
+    // 20261006 ZJH 每次下发的移动量都在合理范围（BV 清 0 圆心时第一步就差约 12 mm）
+    for (const Axis3& a : sim.payloads()) {
+        CHECK(std::fabs(a.dX) < 5.0);
+        CHECK(std::fabs(a.dY) < 5.0);
+    }
+}
+
+TEST_CASE("R-053 alignAuxPointsNeeded 覆盖（P2-1 评审 3）：4v4 方式 1/3/9/11 与分离 5v5 方式 2/4 要 aux0/aux1，4v4 方式 8–11 要到 aux2；不分离 5v5 与其余方式 0") {
+    AlignSolveParam s;   // 20261006 ZJH 方式表
+    const int arr4v4[13] = {0, 2, 0, 2, 0, 0, 0, 0, 3, 3, 3, 3, 0};   // 20261006 ZJH 4v4 方式 0..12 期望个数（不分离 N=4、分离 N=8 同口径）
+    // 20261006 ZJH 逐个 4v4 方式
+    for (int nMode = 0; nMode <= 12; ++nMode) {
+        INFO("4v4 mode=", nMode);
+        s.e4v4 = static_cast<Align4v4Mode>(nMode);
+        CHECK(alignAuxPointsNeeded(AlignLayout{4, false}, s) == arr4v4[nMode]);
+        CHECK(alignAuxPointsNeeded(AlignLayout{8, true}, s) == arr4v4[nMode]);
+        CHECK(alignAuxPointsNeeded(AlignLayout{2, false}, s) == 0);   // 20261006 ZJH 4v4 方式只在每侧 4 点时生效
+    }
+    s.e4v4 = Align4v4Mode::MainPosOptimize;    // 20261006 ZJH 复位
+    const int arr5v5[6] = {0, 0, 2, 0, 2, 0};   // 20261006 ZJH 5v5 方式 0..5 期望个数（分离 N=10；权重点是圆相机主点，不要 aux2）
+    // 20261006 ZJH 逐个 5v5 方式
+    for (int nMode = 0; nMode <= 5; ++nMode) {
+        INFO("5v5 mode=", nMode);
+        s.e5v5 = static_cast<Align5v5Mode>(nMode);
+        CHECK(alignAuxPointsNeeded(AlignLayout{10, true}, s) == arr5v5[nMode]);
+        CHECK(alignAuxPointsNeeded(AlignLayout{5, false}, s) == 0);   // 20261006 ZJH BV 不分离 5v5 不重构
+    }
+    // 20261006 ZJH 2v2 方式 7/8 要 aux0/aux1
+    s.e2v2 = Align2v2Mode::AuxPosCenter;
+    CHECK(alignAuxPointsNeeded(AlignLayout{2, false}, s) == 2);
+    s.e2v2 = Align2v2Mode::AuxPosVerticalCenter;
+    CHECK(alignAuxPointsNeeded(AlignLayout{4, true}, s) == 2);
+}

@@ -504,7 +504,8 @@ bool readProduct(const QJsonObject& o, const QString& strPath, AlignProduct* pOu
     if (!in.optEnum("rigidMethod", &p.solve.eRigid, 0, 1, pErr)) return false;                         // 20261005 ZJH 刚体最小二乘方法
     if (!readPosSet(in, &p.solve.posSet, pErr)) return false;                                          // 20261006 ZJH P2-2a 自选点设置
     if (!in.optBool("fix5v5OffsetCirclePos4", &p.solve.bFix5v5OffsetCirclePos4, pErr)) return false;   // 20261006 ZJH K-12 修正开关：5v5 补偿位姿圆位置 4
-    if (!in.optBool("fix5v5OffsetCustom", &p.solve.bFix5v5OffsetCustom, pErr)) return false;           // 20261006 ZJH K-12 修正开关：5v5 补偿位姿自选点
+    bool bLegacyFix5v5Custom = false;                                                                  // 20261006 ZJH 已删的 K-12 自选点开关（D-112 勘误）：只为兼容旧文件
+    if (!in.optBool("fix5v5OffsetCustom", &bLegacyFix5v5Custom, pErr)) return false;                   // 20261006 ZJH 读到即丢（标记已读，不进 extra、写回不再出现）；类型不对照常点名拒读
     if (!in.optInt("positionMode", &p.nPositionMode, 0, 1, pErr)) return false;                        // 20261006 ZJH 对角补偿模式 0 / 1
     if (!readProductSize(in, &p.size, pErr)) return false;                                             // 20261006 ZJH 产品尺寸（对角补偿）
     if (!readEightShape(in, &p.eightShape, pErr)) return false;                                        // 20261006 ZJH 八字
@@ -596,7 +597,6 @@ QJsonObject productJson(const AlignProduct& p) {
     o.insert(QStringLiteral("rigidMethod"), static_cast<int>(p.solve.eRigid));                // 20261005 ZJH 刚体方法
     o.insert(QStringLiteral("posSet"), posSetJson(p.solve.posSet));                           // 20261006 ZJH P2-2a 自选点设置
     o.insert(QStringLiteral("fix5v5OffsetCirclePos4"), p.solve.bFix5v5OffsetCirclePos4);      // 20261006 ZJH K-12 修正开关
-    o.insert(QStringLiteral("fix5v5OffsetCustom"), p.solve.bFix5v5OffsetCustom);              // 20261006 ZJH K-12 修正开关
     o.insert(QStringLiteral("positionMode"), p.nPositionMode);                                // 20261006 ZJH 对角补偿模式
     o.insert(QStringLiteral("productSize"), productSizeJson(p.size));                         // 20261006 ZJH 产品尺寸
     o.insert(QStringLiteral("eightShape"), eightShapeJson(p.eightShape));                     // 20261006 ZJH 八字
