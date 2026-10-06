@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 14:36 - P2-1 对位数学库增强
+- **修改文件**: `src/01视觉内核/对位/数学/AlignTypes.h`、`AlignSolve.h/.cpp`、`AlignOffset.h/.cpp`、`AlignRigid.h/.cpp`（新增）、`AlignCustomPoint.h/.cpp`（新增）、`AlignAffineRect.h/.cpp`（新增）、`AlignSpecialOffset.h/.cpp`（新增）, `src/01视觉内核/对位/CMakeLists.txt`, `src/tests/TestAlignSolveMulti.cpp`（新增）、`TestAlignOffsetP2.cpp`（新增）、`TestAlignSolve.cpp`、`TestAlignOffset.cpp`、`CMakeLists.txt`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: BV 复刻 P2-1（计划 2026-10-06-bv-align-p2.md）。① 求解：3v3 / 4v4 / 5v5 全部方式按 BV 整数值分派——最优化（刚体最小二乘按二维 Procrustes 闭式解推断：产品以对象质心、平台以原点为中心；XYPD 两步法写好由平台闸门挡住）、权重合成（角度只取基础解、只混合 XY，权重平台 XY 先按基础角做平台变换）、自选点（组合框编码 07-R-29、运行时解码，K-14 位置下标在追加重构点之前检查）；多点求解用位姿（弧度相加除 2 不做圆周平均，K-03）。② 4v4 / 5v5 辅助点重构（含 4v4 位置虚拟的投影版；5v5 交点依次写槽 0..3 照抄）。③ 补偿：补偿用位姿 3v3+（1.1 倍取向规则，K-12 两处取错值照 BV + 修正开关）、对角类型 3/4（只 2v2，类型 4 按源码，3v3 X-03 / 其余点数 D-106 拒绝）、八字、目标固定补偿求取与应用、分区域补偿区号、居中基准十字与 C/O 取法。④ S-NUM-09 scRect 像素化、S-NUM-10 仿射矩形角点与位置虚拟补角点（skew 约定按 Cognex 推断，四模式互逆钉住）。P1 接口保留（2v2 重载委托完整重载），P1 用例里「3v3 / 4v4 重构 / 对角 → NotSupported」改为新行为。差异登记表新增「P2-1 数学增强」：D-106…D-113、R-039…R-047。新增 26 个用例（TestAlignSolveMulti 15、TestAlignOffsetP2 11），期望值按规格公式用 Python 独立复算；编译型变异 6 处（刚体平移中心、取向比 1.1、4v4 右边线、权重 (1−w)/w、K-14 检查次序、对角类型 3/4 方向参考点）均被用例抓到，改回内容（不恢复时间戳）后重建。全目标 Debug 构建退出码 0、0 警告；全量 2211 例两遍全过（74179 / 74213 断言，4 例按设计跳过）；-sf="*TestAlign*" 257 例
+- **关联功能**: BetterVision 复刻 P2-1（对位数学增强）
+
 ### 11:41 - FCLB 照 BV 去掉走位前预查
 - **修改文件**: `src/01视觉内核/对位/引擎/AlignEngineCalib.cpp`、`AlignEngine.h`、`IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`（注释）, `resources/i18n/quartz_en.ts`, `src/tests/TestAlignEngineLoop.cpp`、`TestAlignEngineCore.cpp`、`TestAlignImport.cpp`、`AlignEngineTestSupport.h`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
 - **修改类型**: 修改

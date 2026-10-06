@@ -31,6 +31,18 @@ add_library(quartz_align_math STATIC
     # 20261005 ZJH B 阶段：精度判定与迭代决策（S-ITR-01…05）
     数学/AlignIterate.h
     数学/AlignIterate.cpp
+    # 20261006 ZJH P2-1：刚体最小二乘（S-SOL-04 最优化法的内核）
+    数学/AlignRigid.h
+    数学/AlignRigid.cpp
+    # 20261006 ZJH P2-1：自选点编码与解码（S-SOL-06、K-14）
+    数学/AlignCustomPoint.h
+    数学/AlignCustomPoint.cpp
+    # 20261006 ZJH P2-1：scRect 像素化、仿射矩形角点、位置虚拟补角点（S-NUM-09、S-NUM-10）
+    数学/AlignAffineRect.h
+    数学/AlignAffineRect.cpp
+    # 20261006 ZJH P2-1：八字、目标固定补偿、分区域补偿、居中基准的数学部分（S-OFS-07/08/09、S-ITR-07）
+    数学/AlignSpecialOffset.h
+    数学/AlignSpecialOffset.cpp
 )
 # 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），所以把 数学/ 作为 PUBLIC include 目录
 target_include_directories(quartz_align_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/数学)

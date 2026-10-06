@@ -110,15 +110,21 @@ TEST_CASE("S-SOL-01 开放表回退（07-R-28）：被关闭的方式改选第�
     CHECK(resolveOpenAlignMode(2, vecAllClosed) == 2);
 }
 
-TEST_CASE("S-SOL-01 P1 范围：3v3 及以上、最优化 / 权重分支、非 XYD 平台返回 NotSupported；点数不足、形态无效、方式越界拒绝") {
+TEST_CASE("S-SOL-01 范围与校验：非 XYD 平台返回 NotSupported（P6）；3v3 起 P2-1 已实现；点数不足、形态无效、方式越界拒绝") {
     AlignSolveResult result;      // 20261005 ZJH 输出
     const AlignSolveParam param;  // 20261005 ZJH 缺省
     const std::vector<CoordPos> vec3 = {mainPoint(0, 0), mainPoint(1, 0), mainPoint(0, 1)};  // 20261005 ZJH 三点
-    // 20261005 ZJH 3v3 方式 0 = 最优化（P2）
-    CHECK(solveAlign(vec3, vec3, AlignLayout{3, false}, param, PlatformType::XYD, false, &result) == AlignStatus::NotSupported);
+    // 20261006 ZJH 3v3 方式 0 = 最优化（P2-1 起支持）：对象与目标相同 → 偏差全 0
+    REQUIRE(solveAlign(vec3, vec3, AlignLayout{3, false}, param, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::Optimize);
+    ALIGN_CHECK_NEAR(result.posePlatform.dX, 0.0, 1e-12);
+    ALIGN_CHECK_NEAR(result.posePlatform.dDeg, 0.0, 1e-12);
     AlignSolveParam p3 = param;
-    p3.e3v3 = Align3v3Mode::MainPos123C1;  // 20261005 ZJH 3v3 几何也归 P2（位姿是弧度平均）
-    CHECK(solveAlign(vec3, vec3, AlignLayout{3, false}, p3, PlatformType::XYD, false, &result) == AlignStatus::NotSupported);
+    p3.e3v3 = Align3v3Mode::MainPos123C1;  // 20261006 ZJH 3v3 几何（位姿是弧度平均）
+    REQUIRE(solveAlign(vec3, vec3, AlignLayout{3, false}, p3, PlatformType::XYD, false, &result) == AlignStatus::Ok);
+    CHECK(result.eBranch == SolveBranch::Geometry);
+    p3.e3v3 = static_cast<Align3v3Mode>(4);  // 20261006 ZJH 3v3 方式越界：分支表落几何、位姿 default 返回 FALSE
+    CHECK(solveAlign(vec3, vec3, AlignLayout{3, false}, p3, PlatformType::XYD, false, &result) == AlignStatus::InvalidArgument);
     // 20261005 ZJH 非 XYD 平台
     CHECK(solveAlign(sampleObjects(), sampleTargets(), AlignLayout{2, false}, param, PlatformType::XY, false, &result) ==
           AlignStatus::NotSupported);
@@ -336,10 +342,12 @@ TEST_CASE("S-PIX-09 2v2 辅助点重构（方式 7/8，提前到 P1）：公共�
         CHECK(isRestructRequired(AlignLayout{10, true}, paramTab) == (nMode == 2 || nMode == 4));
         CHECK_FALSE(isRestructRequired(AlignLayout{5, false}, paramTab));  // 20261005 ZJH 不分离 5v5 BV 不判
     }
-    // 20261005 ZJH 4v4 / 5v5 的重构归 P2 → NotSupported；参数非法
+    // 20261006 ZJH 4v4 / 5v5 的重构 P2-1 已实现（几何用例见 TestAlignSolveMulti）：辅助点全 0 时四条边都退化、主点保持原值；参数非法
     paramTab.e4v4 = Align4v4Mode::AuxPosOptimize;
     std::vector<CoordPos> vec4(4);  // 20261005 ZJH 4 个点
-    CHECK(restructPoints(&vec4, AlignLayout{4, false}, paramTab) == AlignStatus::NotSupported);
+    vec4[3].vPos = Vec2{7.0, 8.0};  // 20261006 ZJH 主点做个记号
+    CHECK(restructPoints(&vec4, AlignLayout{4, false}, paramTab) == AlignStatus::Ok);
+    CHECK(vec4[3].vPos.dX == 7.0);  // 20261006 ZJH 求交失败保持原值
     CHECK(restructPoints(nullptr, AlignLayout{2, false}, param) == AlignStatus::InvalidArgument);
     std::vector<CoordPos> vecOne = {auxPoint(0.0, 0.0, 1.0, 0.0, 0.0, 1.0)};  // 20261005 ZJH 只有 1 个点
     CHECK(restructPoints(&vecOne, AlignLayout{2, false}, param) == AlignStatus::InvalidArgument);
@@ -447,7 +455,7 @@ TEST_CASE("S-SOL-03 垂直模式：目标角 10° → 模式 0 得 −80°、1 �
             AlignStatus::Ok);
     ALIGN_CHECK_NEAR(result.poseTarget.dDeg, 3.012788, 1e-6);
     ALIGN_CHECK_NEAR(result.poseProduct.dDeg, 3.012787504183339 - 90.0 - 0.7161599454704085, 1e-9);
-    // 20261005 ZJH 最优化路径不应用垂直模式：P1 没有最优化（3v3+ 返回 NotSupported），由分支表保证几何之外不走这里
+    // 20261005 ZJH 最优化路径不应用垂直模式（P2-1 起有最优化，用例 S-SOL-03 最优化不用垂直模式 在 TestAlignSolveMulti）
     CHECK(selectSolveBranch(AlignLayout{3, false}, param) == SolveBranch::Optimize);
 }
 

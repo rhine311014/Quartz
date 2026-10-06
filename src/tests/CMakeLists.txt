@@ -595,6 +595,11 @@ add_executable(quartz_tests
     TestAlignSolve.cpp
     TestAlignOutput.cpp
     TestAlignIterate.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P2-1：3v3 / 4v4 / 5v5 求解（最优化、权重、自选点）、4v4 / 5v5 重构、
+    # 对角 / 八字 / 目标固定 / 分区域补偿、居中基准、scRect 与仿射矩形（S-SOL-04/05/06、S-PIX-09、S-OFS-03/07/08/09、
+    # S-ITR-07、S-NUM-09/10）的规格用例
+    TestAlignSolveMulti.cpp
+    TestAlignOffsetP2.cpp
     # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：通信层扩展。基恩士上位链路 BV 口径方言的帧逐字节（G1 / G6）、
     # UDP 传输（协议号 36，G2 帧经 UDP 逐字节）、FakePlc 新能力自测（.H / CRLF / 开链路 / 原文记录 / 钩子 / 第 N 笔失败 / 回放 / UDP）、
     # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头

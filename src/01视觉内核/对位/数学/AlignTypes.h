@@ -10,6 +10,9 @@
 //   · 所有枚举的整数值与 BV 原值一一对应（导入 BV 配置时直接 static_cast），不得重排；
 //   · 本库不写中文报错串：失败一律返回 AlignStatus 枚举，文字由调用方（引擎 / 界面）翻译。
 // 本文件同时把 B 阶段（补偿 / 求解 / 输出 / 迭代）要用的类型一并定义好，B 阶段只加函数不改类型。
+// 20261006 ZJH P2-1 追加（只加字段与类型、不改已有字段的含义与缺省值，P1 的调用方与配置往返不受影响）：
+//   kMaxPosNum、AlignPosSet（自选点）、ProductSizeInfo（产品尺寸，对角补偿与位置虚拟用）、
+//   AlignSolveParam 的 posSet 与 K-12 两个修正开关。
 // ============================================================================
 #include <array>    // std::array：定长数组（12 个走位像点、4 个辅助点、h0..h8）
 
@@ -27,6 +30,7 @@ inline constexpr int kOffsetGroupCount = 25;            // 20261005 ZJH 补偿�
 inline constexpr int kBenchOffsetGroupCount = 25;       // 20261005 ZJH 基准补偿表组数（BV ALIGNBENCHOFFSETNUM=25）
 inline constexpr int kDistortionParamCount = 15;        // 20261005 ZJH 畸变非线性投影参数个数 p0..p14
 inline constexpr int kAlignErrorUiBase = 7100;          // 20261005 ZJH 对位错误码 −1 对应的界面错误号（BVA:54079）
+inline constexpr int kMaxPosNum = 10;                   // 20261006 ZJH 位置数上限（BV MAXPOSNUM=10，vsAlignToolDef.h:21）：自选点启用表的长度
 
 // ---------------------------------------------------------------------------
 // 20261005 ZJH 基础几何量。POD 字段带类型前缀、不带 m_
@@ -374,6 +378,32 @@ struct OffsetDirectionFlags {
     bool bSwapXY = false;    // 20261005 ZJH m_bEnableProductOffsetXSetting：X、Y 对调
 };
 
+// 20261006 ZJH 自选点设置（BV tagAlignPosSet，ATP.h:1314-1347；07 §6.3 D 表 AlignPosSet 键）。
+// 四个 n* 存的是界面组合框的**下标**（编码见 AlignCustomPoint.h），运行时按同一规则解码（S-SOL-06）
+struct AlignPosSet {
+    // 20261006 ZJH 对象侧启用的位置（下标 = 该侧位置序号，缺省只启用 0、1）
+    std::array<bool, kMaxPosNum> arrEnableObject{true, true, false, false, false, false, false, false, false, false};
+    // 20261006 ZJH 目标侧启用的位置（同上；分离时目标侧的下标也从 0 起，界面显示号另加 N/2）
+    std::array<bool, kMaxPosNum> arrEnableTarget{true, true, false, false, false, false, false, false, false, false};
+    int nObjectPos = 0;            // 20261006 ZJH m_eObjectAlignPos：对象「对位位置」组合框下标
+    int nObjectAngle = 0;          // 20261006 ZJH m_eObjectAlignAngle：对象「对位角度」组合框下标
+    int nTargetPos = 0;            // 20261006 ZJH m_eTargetAlignPos：目标「对位位置」组合框下标
+    int nTargetAngle = 0;          // 20261006 ZJH m_eTargetAlignAngle：目标「对位角度」组合框下标
+    bool bOnlyUsedObject = true;   // 20261006 ZJH OnlyUsedObject：只在尺寸复核里用（vsXYDVisionAlignCheck.cpp:3721），数学库不读，只为导入往返
+    bool bOnlyUsedTarget = true;   // 20261006 ZJH OnlyUsedTarget：同上（vsXYDVisionAlignCheck.cpp:1402）
+};
+
+// 20261006 ZJH 产品尺寸（BV CProductSizeInfo，缺省全 0，ATP:15-21）：对角补偿（类型 3/4）与位置虚拟补角点用
+struct ProductSizeInfo {
+    double dObjectL1 = 0.0;          // 20261006 ZJH 对象长 L1（mm）
+    double dObjectW1 = 0.0;          // 20261006 ZJH 对象宽 W1（mm）
+    double dTargetL2 = 0.0;          // 20261006 ZJH 目标长 L2（mm）
+    double dTargetW2 = 0.0;          // 20261006 ZJH 目标宽 W2（mm）
+    double dF1 = 0.0;                // 20261006 ZJH 对角补偿 X 向边距 F1（mm，XYOffsetCalculate 用）
+    double dF2 = 0.0;                // 20261006 ZJH 对角补偿 Y 向边距 F2（mm）
+    bool bOffsetXYEnable = false;    // 20261006 ZJH m_bOffsetXYEnable：对角补偿是否叠加尺寸差平移
+};
+
 // 20261005 ZJH 求解参数（BV CAlignerParam 的求解子集，缺省值同 ATP:3305-3330）
 struct AlignSolveParam {
     Align2v2Mode e2v2 = Align2v2Mode::MainPosCenter;     // 20261005 ZJH 2v2 方式，缺省 0
@@ -386,6 +416,12 @@ struct AlignSolveParam {
     bool bAngleVertical = false;                          // 20261005 ZJH m_bAlignAngleVertical，缺省关
     VerticalMode eVertical = VerticalMode::None;          // 20261005 ZJH 垂直模式，缺省 2 不变
     RigidMethod eRigid = RigidMethod::AverageDistance;    // 20261005 ZJH 刚体最小二乘方法，缺省平均距离
+    AlignPosSet posSet;                                   // 20261006 ZJH 自选点设置（4v4 方式 12、5v5 方式 5）
+    // 20261006 ZJH K-12 修正开关（10 §4.8「取错值类，照 BV，另给修正开关」，缺省关 = 与 BV 一致）：
+    //   BV 5v5 补偿用位姿在权重 = 1 时把圆位置 4 写成了 bCH0（BAT:28216-28218），打开后按位置 4 取圆相机
+    bool bFix5v5OffsetCirclePos4 = false;
+    //   BV 5v5 补偿用位姿的自选点分支缺 break、落进 default 返回 FALSE（BAT:28920-28930），打开后按自选点求位姿
+    bool bFix5v5OffsetCustom = false;
 };
 
 // 20261005 ZJH 精度参数（AlignPrecision/X,Y,D 缺省 0.01、AlignMaxTime 缺省 1、精度口径缺省产品偏差）
