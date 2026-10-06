@@ -1144,6 +1144,342 @@ TEST_CASE("S-RT-03 S-RT-05 P1-5b 软件 Gamma：查表 out=round(255·(in/255)^�
     CHECK(rig.ctx.strError.contains(QStringLiteral("8 位")));
 }
 
+// ============================================================================
+// 20261006 ZJH 按品种切模板（用户 10-06 裁定：位置工位装全部品种的模板、按当前品种选用；差异登记表 D-102）
+// ============================================================================
+
+namespace {
+
+// 20261006 ZJH 一个区域模板的参数对象（「品种模板」/ 候补里的一项）：训练图、训练框（rect1）；给了参考点就指定，没给取训练框中心
+QJsonObject regionTpl(const QString& strRef, double r1, double c1, double r2, double c2, double dModelX = std::nan(""), double dModelY = std::nan("")) {
+    QJsonObject o;                                                                       // 20261006 ZJH 输出
+    o.insert("mode", "region");                                                          // 20261006 ZJH 区域方式
+    o.insert("refImage", strRef);                                                        // 20261006 ZJH 训练图
+    o.insert("modelRoi", QJsonObject{{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}});   // 20261006 ZJH 训练框
+    o.insert("acceptScore", 0.6);                                                        // 20261006 ZJH 相似度
+    // 20261006 ZJH 给了参考点：指定点
+    if (!std::isnan(dModelX)) {
+        o.insert("modelPointMode", "custom");
+        o.insert("modelPointX", dModelX);
+        o.insert("modelPointY", dModelY);
+    }
+    return o;                                                                            // 20261006 ZJH 交回
+}
+
+// 20261006 ZJH 「品种模板」参数的文本（紧凑 JSON）
+QString productsText(const QJsonObject& o) { return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)); }
+
+}   // namespace
+
+TEST_CASE("P1-7 S-CFG-13 按品种切模板：product 0 / 2 各用自己的模板找到各自的标记；首次请求才训练、再次命中缓存（训练序号不变）；"
+          "与顶层同内容的品种共用已训好的模型；没有该品种的模板报 -12；product -1 与「品种模板为空」都用顶层") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("product");
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref0 = mainScene();                                          // 20261006 ZJH 顶层与品种 2 的训练图（主纹理块）
+    const QString strRef0 = writePng(ref0, strDir, "ref0.png");
+    const HalconCpp::HImage ref1 = textureScene(kSceneW, kSceneH, {{60, 60, 120, 140, 555}});   // 20261006 ZJH 品种 0 的训练图（另一块纹理）
+    const QString strRef1 = writePng(ref1, strDir, "ref1.png");
+    ParamSet ps = regionParams(strRef0);                                                 // 20261006 ZJH 顶层：主纹理块、参考点 (300.3, 241.7)
+    // 20261006 ZJH 品种 0 = 另一块纹理（参考点 = 训练框中心 (130,120)）；品种 2 = 与顶层逐键相同（应共用顶层训好的模型）；品种 1 没有模板
+    QJsonObject oProducts;
+    oProducts.insert("0", regionTpl(strRef1, 58, 58, 182, 202));
+    oProducts.insert("2", QJsonObject::fromVariantMap(regionParams(strRef0).toMap()));
+    ps.set("products", productsText(oProducts));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig(ref0, "粗定位");
+    // 20261006 ZJH ① product −1（缺省）：顶层模板（装配时已训好）
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    CHECK(rig.n("product") == -1);
+    CHECK(std::abs(rig.d("x") - 300.3) <= kPosTol);
+    const qlonglong nSeqTop = rig.seq();                                                 // 20261006 ZJH 顶层模板 0 的训练序号
+    REQUIRE(nSeqTop > 0);
+    // 20261006 ZJH ② product 0：第一次请求在这一帧里训练（训练序号是新分配的），找到品种 0 的标记
+    ps.set("product", 0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    rig.setImage(ref1);
+    QElapsedTimer tm;
+    tm.start();
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    const qint64 nFirstUs = tm.nsecsElapsed() / 1000;                                    // 20261006 ZJH 首次请求（含训练）
+    CHECK(rig.b("found"));
+    CHECK(rig.n("product") == 0);
+    CHECK(std::abs(rig.d("x") - 130.0) <= kPosTol);
+    CHECK(std::abs(rig.d("y") - 120.0) <= kPosTol);
+    const qlonglong nSeqP0 = rig.seq();                                                  // 20261006 ZJH 品种 0 模板 0 的训练序号
+    CHECK(nSeqP0 > nSeqTop);
+    // 20261006 ZJH ③ 再请求一次：命中缓存（训练序号不变）
+    tm.restart();
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    const qint64 nAgainUs = tm.nsecsElapsed() / 1000;                                    // 20261006 ZJH 命中缓存
+    CHECK(rig.seq() == nSeqP0);
+    MESSAGE("品种 0 首次请求（含训练）" << nFirstUs << " us，再次 " << nAgainUs << " us");
+    // 20261006 ZJH ④ 切走再切回（只改 product：对位引擎每拍临时下发的样子）——仍命中缓存
+    ps.set("product", -1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ps.set("product", 0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.seq() == nSeqP0);
+    // 20261006 ZJH ⑤ product 2：与顶层逐键相同 → 共用顶层训好的模型，不另训（训练序号 = 顶层的）
+    ps.set("product", 2);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    rig.setImage(ref0);
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    CHECK(rig.n("product") == 2);
+    CHECK(std::abs(rig.d("x") - 300.3) <= kPosTol);
+    CHECK(rig.seq() == nSeqTop);
+    // 20261006 ZJH ⑥ product 1：没有这个品种的模板 → 未训练（区域方式 −12）、ConfigError、点名品种（界面口径 1 起）
+    ps.set("product", 1);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.n("err") == -12);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("product") == 1);
+    CHECK(rig.ctx.strError.contains(QStringLiteral("品种 2")));
+    // 20261006 ZJH ⑦ 「品种模板」为空：不分品种，各品种都用顶层（手工搭的位置工位照旧能用）
+    ps.set("products", QString());
+    ps.set("product", 5);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.n("product") == -1);
+    CHECK(std::abs(rig.d("x") - 300.3) <= kPosTol);
+    CHECK(rig.seq() == nSeqTop);                                                         // 20261006 ZJH 顶层没重训
+}
+
+TEST_CASE("P1-7 S-TL-13 候补区间作用于所选品种的模板集：品种 0 的模板 0 不在图里、候补 1 在 → 候补 1 找到；[0,0] 失败 -11；"
+          "候补 1 没启用 → 失败；同一区间换成顶层（只有模板 0）按顶层走") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("prodcand");
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref0 = mainScene();                                          // 20261006 ZJH 品种 0 模板 0 的训练图（不在搜索图里）
+    const QString strRef0 = writePng(ref0, strDir, "ref0.png");
+    const HalconCpp::HImage ref1 = textureScene(kSceneW, kSceneH, {{60, 60, 120, 140, 555}});   // 20261006 ZJH 搜索图 = 候补 1 / 顶层的纹理
+    const QString strRef1 = writePng(ref1, strDir, "ref1.png");
+    ParamSet ps;                                                                         // 20261006 ZJH 顶层：ref1 那块纹理、训练框中心 (130,120)、没有候补
+    const QJsonObject oTop = regionTpl(strRef1, 58, 58, 182, 202);                       // 20261006 ZJH 顶层模板的键
+    for (auto it = oTop.constBegin(); it != oTop.constEnd(); ++it) ps.set(it.key(), it.value().toVariant());
+    QJsonObject oP0 = QJsonObject::fromVariantMap(regionParams(strRef0).toMap());       // 20261006 ZJH 品种 0 模板 0 = 主纹理块
+    oP0.insert("candidates", QJsonArray{regionTpl(strRef1, 58, 58, 182, 202, 100.0, 100.0)});   // 20261006 ZJH 品种 0 候补 1 = ref1 那块、参考点 (100,100)
+    ps.set("products", productsText(QJsonObject{{"0", oP0}}));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig(ref1, "粗定位");
+    // 20261006 ZJH 设品种、区间并跑一次
+    auto runWith = [&](int nProduct, int nStart, int nEnd, int nMask) {
+        ps.set("product", nProduct); ps.set("candStart", nStart); ps.set("candEnd", nEnd); ps.set("candMask", nMask);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        return pTool->run(rig.ctx);
+    };
+    // 20261006 ZJH ① 品种 0、[0,4]：模板 0 找不到 → 候补 1 找到（主点 = 候补 1 的参考点）
+    REQUIRE_MESSAGE(runWith(0, 0, 4, 31) == ToolStatus::Ok, s8(rig.ctx.strError));
+    CHECK(rig.b("found"));
+    CHECK(rig.n("candidate") == 1);
+    CHECK(rig.n("product") == 0);
+    CHECK(std::abs(rig.d("x") - 100.0) <= kPosTol);
+    CHECK(std::abs(rig.d("y") - 100.0) <= kPosTol);
+    // 20261006 ZJH ② 品种 0、[0,0]：只用模板 0 → 定位失败 −11、候补号 = 起点
+    CHECK(runWith(0, 0, 0, 31) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("err") == -11);
+    CHECK(rig.n("candidate") == 0);
+    // 20261006 ZJH ③ 品种 0、[0,4] 但候补 1 没启用：跳过它（候补 2..4 是空槽也跳过）→ 失败
+    CHECK(runWith(0, 0, 4, 31 & ~(1 << 1)) == ToolStatus::Ok);
+    CHECK_FALSE(rig.b("found"));
+    CHECK(rig.n("err") == -11);
+    // 20261006 ZJH ④ 品种 0、[1,4]：从候补 1 起 → 找到
+    REQUIRE(runWith(0, 1, 4, 31) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 1);
+    // 20261006 ZJH ⑤ 顶层、[0,4]：顶层只有模板 0（就是搜索图上那块）→ 模板 0 找到、主点 = 训练框中心
+    REQUIRE(runWith(-1, 0, 4, 31) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 0);
+    CHECK(rig.n("product") == -1);
+    CHECK(std::abs(rig.d("x") - 130.0) <= kPosTol);
+    // 20261006 ZJH ⑥ 品种 0、不走区间、单选候补 1（画布试跑的口径）→ 找到
+    ps.set("candidate", 1);
+    REQUIRE(runWith(0, bv::kBvCandRangeOff, -1, 31) == ToolStatus::Ok);
+    CHECK(rig.n("candidate") == 1);
+    CHECK(std::abs(rig.d("x") - 100.0) <= kPosTol);
+}
+
+TEST_CASE("P1-7 已训练品种的缓存上限（productCacheMax，最近最少用的先淘汰）：上限 2 时请求 0、1、2 → 0 被淘汰；再请求 1 命中、"
+          "再请求 0 重训且结果正确；上限调小立即淘汰到上限") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("prodlru");
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref1 = textureScene(kSceneW, kSceneH, {{60, 60, 120, 140, 555}});   // 20261006 ZJH 三个品种同一张训练图、训练框各不同（模型不同）
+    const QString strRef1 = writePng(ref1, strDir, "ref1.png");
+    ParamSet ps = regionParams(writePng(mainScene(), strDir, "ref0.png"));               // 20261006 ZJH 顶层（不参与）
+    QJsonObject oProducts;
+    oProducts.insert("0", regionTpl(strRef1, 58, 58, 182, 202, 100.0, 100.0));           // 20261006 ZJH 品种 0：参考点 (100,100)
+    oProducts.insert("1", regionTpl(strRef1, 62, 62, 178, 198, 110.0, 110.0));           // 20261006 ZJH 品种 1：参考点 (110,110)
+    oProducts.insert("2", regionTpl(strRef1, 66, 66, 174, 194, 120.0, 120.0));           // 20261006 ZJH 品种 2：参考点 (120,120)
+    ps.set("products", productsText(oProducts));
+    ps.set("productCacheMax", 2);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig(ref1, "粗定位");
+    // 20261006 ZJH 请求一个品种，返回训练序号（并核主点 = 它的参考点）
+    auto request = [&](int nProduct) {
+        ps.set("product", nProduct);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        CHECK(std::abs(rig.d("x") - (100.0 + 10.0 * nProduct)) <= kPosTol);
+        CHECK(std::abs(rig.d("y") - (100.0 + 10.0 * nProduct)) <= kPosTol);
+        return rig.seq();
+    };
+    const qlonglong nSeq0 = request(0);                                                  // 20261006 ZJH 训练
+    const qlonglong nSeq1 = request(1);                                                  // 20261006 ZJH 训练
+    const qlonglong nSeq2 = request(2);                                                  // 20261006 ZJH 训练；上限 2 → 淘汰最久没用的品种 0
+    CHECK(nSeq1 > nSeq0);
+    CHECK(nSeq2 > nSeq1);
+    CHECK(request(1) == nSeq1);                                                          // 20261006 ZJH 品种 1 还在：命中
+    const qlonglong nSeq0b = request(0);                                                 // 20261006 ZJH 品种 0 被淘汰过：重训（序号新）、结果照样对
+    CHECK(nSeq0b > nSeq2);
+    const qlonglong nSeq2b = request(2);                                                 // 20261006 ZJH 加回品种 0 时淘汰的是最久没用的品种 2 → 重训
+    CHECK(nSeq2b > nSeq0b);
+    CHECK(request(2) == nSeq2b);                                                         // 20261006 ZJH 刚训的命中
+    // 20261006 ZJH 上限调成 1：立即淘汰到只剩最近用的（品种 2）→ 品种 0 再请求要重训
+    ps.set("productCacheMax", 1);
+    const qlonglong nSeq0c = request(0);
+    CHECK(nSeq0c > nSeq2b);
+    CHECK(request(0) == nSeq0c);
+}
+
+TEST_CASE("P1-7 品种模板改参数只让变了的模板失效：改搜索参数不重训、改候补 1 的训练框只重训候补 1；点「训练」清掉全部品种缓存（下次请求重训）；"
+          "品种从模板集里删掉后报 -12") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    const QString strDir = tempDir("prodinv");
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref1 = textureScene(kSceneW, kSceneH, {{60, 60, 120, 140, 555}});   // 20261006 ZJH 搜索图兼训练图
+    const QString strRef1 = writePng(ref1, strDir, "ref1.png");
+    ParamSet ps = regionParams(writePng(mainScene(), strDir, "ref0.png"));               // 20261006 ZJH 顶层（点「训练」时要有训练图）
+    QJsonObject oP0 = regionTpl(strRef1, 58, 58, 182, 202);                              // 20261006 ZJH 品种 0 模板 0：中心 (130,120)
+    oP0.insert("candidates", QJsonArray{regionTpl(strRef1, 62, 62, 178, 198, 100.0, 100.0)});   // 20261006 ZJH 候补 1：参考点 (100,100)
+    ps.set("products", productsText(QJsonObject{{"0", oP0}}));
+    ps.set("product", 0);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig(ref1, "粗定位");
+    // 20261006 ZJH 用模板 j 单独找一次（区间 [j,j]），返回训练序号
+    auto runSlot = [&](int j) {
+        ps.set("candStart", j); ps.set("candEnd", j);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        CHECK(rig.b("found"));
+        CHECK(rig.n("candidate") == j);
+        return rig.seq();
+    };
+    const qlonglong nSeqT0 = runSlot(0);                                                 // 20261006 ZJH 模板 0 训练
+    const qlonglong nSeqC1 = runSlot(1);                                                 // 20261006 ZJH 候补 1 训练
+    CHECK(nSeqC1 > nSeqT0);
+    // 20261006 ZJH ① 改模板 0 的相似度（搜索参数，不在训练输入里）：不重训
+    oP0.insert("acceptScore", 0.7);
+    ps.set("products", productsText(QJsonObject{{"0", oP0}}));
+    CHECK(runSlot(0) == nSeqT0);
+    CHECK(runSlot(1) == nSeqC1);
+    // 20261006 ZJH ② 改候补 1 的训练框：只有候补 1 重训，模板 0 原样
+    oP0.insert("candidates", QJsonArray{regionTpl(strRef1, 64, 64, 176, 196, 100.0, 100.0)});
+    ps.set("products", productsText(QJsonObject{{"0", oP0}}));
+    const qlonglong nSeqC1b = runSlot(1);
+    CHECK(nSeqC1b > nSeqC1);
+    CHECK(runSlot(0) == nSeqT0);
+    // 20261006 ZJH ③ 点「训练」（训练计数 +1）：顶层当场重训，品种缓存全部作废 → 下次请求重训
+    ps.set("trainRequest", 1);
+    const qlonglong nSeqT0b = runSlot(0);
+    CHECK(nSeqT0b > nSeqC1b);
+    // 20261006 ZJH ④ 品种 0 从模板集里删掉（只剩品种 3）：品种 0 报未训练 −12
+    ps.set("products", productsText(QJsonObject{{"3", regionTpl(strRef1, 58, 58, 182, 202)}}));
+    ps.set("candStart", 0); ps.set("candEnd", 4);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->run(rig.ctx) == ToolStatus::ConfigError);
+    CHECK(rig.n("err") == -12);
+}
+
+TEST_CASE("P1-7 品种模板参数：JSON 必须是对象、键是规范的品种下标（0..9998）、值是对象、模板与候补逐项校验并点名品种；load(save()) 恒等；"
+          "每拍只改 product 时不重新解析（对位临时参数）") {
+    ToolRegistry registry;
+    loadPlugins(registry);
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    QString strErr;
+    // 20261006 ZJH 交一份「品种模板」文本，返回收不收
+    auto accept = [&](const QString& strProducts) {
+        ParamSet ps;
+        ps.set("products", strProducts);
+        return pTool->applyParams(ps, &strErr);
+    };
+    CHECK_FALSE(accept(QStringLiteral("[]")));                                           // 20261006 ZJH 不是对象
+    CHECK(strErr.contains(QStringLiteral("品种模板")));
+    CHECK_FALSE(accept(QStringLiteral("{\"a\":{}}")));                                   // 20261006 ZJH 键不是数
+    CHECK_FALSE(accept(QStringLiteral("{\"-1\":{}}")));                                  // 20261006 ZJH 负数
+    CHECK_FALSE(accept(QStringLiteral("{\"01\":{}}")));                                  // 20261006 ZJH 不规范（与 "1" 撞）
+    CHECK_FALSE(accept(QStringLiteral("{\"9999\":{}}")));                                // 20261006 ZJH 超上限
+    CHECK_FALSE(accept(QStringLiteral("{\"0\":3}")));                                    // 20261006 ZJH 值不是对象
+    CHECK_FALSE(accept(QStringLiteral("{\"0\":{\"mode\":\"bogus\"}}")));                 // 20261006 ZJH 模板参数错
+    CHECK(strErr.contains(QStringLiteral("品种 1")));
+    CHECK_FALSE(accept(QStringLiteral("{\"0\":{\"candidates\":{}}}")));                  // 20261006 ZJH 候补不是数组
+    CHECK_FALSE(accept(QStringLiteral("{\"1\":{\"candidates\":[{\"mode\":\"bogus\"}]}}")));   // 20261006 ZJH 候补参数错：点名品种与候补
+    CHECK(strErr.contains(QStringLiteral("品种 2")));
+    CHECK(strErr.contains(QStringLiteral("候补 1")));
+    CHECK(accept(QStringLiteral("{\"0\":{},\"9998\":{\"candidates\":[null,{}]}}")));     // 20261006 ZJH 缺的键取缺省
+    // 20261006 ZJH load(save()) 恒等（带品种模板）
+    QJsonObject o1;
+    pTool->save(o1);
+    CHECK_FALSE(o1.value("products").toString().isEmpty());
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pOther);
+    pOther->load(o1);
+    QJsonObject o2;
+    pOther->save(o2);
+    CHECK(o2 == o1);
+    // 20261006 ZJH 每拍只改 product（模板集文本不变）：复用解析结果。对照：文本每次都变（A / B 交替）要整份重新解析与校验
+    QJsonObject oA;                                                                      // 20261006 ZJH 10 个品种、各带 4 个候补
+    for (int p = 0; p < 10; ++p) {
+        QJsonObject t = regionTpl(QString(), 10, 10, 60, 60);
+        t.insert("candidates", QJsonArray{regionTpl(QString(), 10, 10, 60, 60), regionTpl(QString(), 10, 10, 60, 60),
+                                          regionTpl(QString(), 10, 10, 60, 60), regionTpl(QString(), 10, 10, 60, 60)});
+        oA.insert(QString::number(p), t);
+    }
+    QJsonObject oB = oA;                                                                 // 20261006 ZJH 与 A 只差品种 9 的相似度
+    QJsonObject t9 = oB.value("9").toObject();
+    t9.insert("acceptScore", 0.7);
+    oB.insert("9", t9);
+    ParamSet ps;
+    ps.set("products", productsText(oA));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    QElapsedTimer tm;
+    tm.start();
+    for (int i = 0; i < 40; ++i) {                                                       // 20261006 ZJH 只改 product
+        ps.set("product", i % 10);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+    }
+    const qint64 nSameUs = tm.nsecsElapsed() / 1000;                                     // 20261006 ZJH 复用
+    const QString strA = productsText(oA);
+    const QString strB = productsText(oB);
+    tm.restart();
+    for (int i = 0; i < 40; ++i) {                                                       // 20261006 ZJH 文本交替变化
+        ps.set("products", (i % 2) ? strA : strB);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+    }
+    const qint64 nParseUs = tm.nsecsElapsed() / 1000;                                    // 20261006 ZJH 每次重新解析
+    MESSAGE("40 次 applyParams：只改 product " << nSameUs << " us，模板集文本交替 " << nParseUs << " us");
+    CHECK(nSameUs * 3 < nParseUs);
+}
+
 TEST_CASE("S-TL-09 参数：缺省参数 = BV 新建缺省模板；load(save()) 恒等；规格逐键往返（specs / fromSet / toJson 三处同步）；跨键拒绝") {
     ToolRegistry registry;
     loadPlugins(registry);
@@ -1177,6 +1513,10 @@ TEST_CASE("S-TL-09 参数：缺省参数 = BV 新建缺省模板；load(save()) 
     CHECK(o.value("candEnd").toInt() == -1);
     CHECK(o.value("candMask").toInt() == 31);
     CHECK(o.value("gamma").toDouble() == 1.0);
+    // 20261006 ZJH P1-7 按品种切模板的三个键的缺省：用顶层（−1）、品种模板为空、缓存上限 16 个品种
+    CHECK(o.value("product").toInt() == -1);
+    CHECK(o.value("products").toString().isEmpty());
+    CHECK(o.value("productCacheMax").toInt() == 16);
     // 20261005 ZJH 逐键改成非缺省值，存档里都在、读回恒等
     ParamSet ps;                                                                         // 20261005 ZJH 非缺省参数
     for (const ParamSpec& s : pTool->paramSpecs()) {

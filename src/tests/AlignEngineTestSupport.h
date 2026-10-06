@@ -17,6 +17,7 @@
 #include "IPositionPort.h"
 #include <QElapsedTimer>
 #include <QHash>
+#include <QSet>           // 20261006 ZJH P1-7 没有模板的「工位|节点|品种」
 #include <QTemporaryDir>
 #include <QThread>
 #include <array>
@@ -213,7 +214,24 @@ public:
         return true;
     }
 
+    // 20261006 ZJH P1-7 某工位某定位节点没有品种 nProduct 的模板（hasProductTemplate 回假）
+    void setMissingTemplate(const QString& strStation, const QString& strNode, int nProduct) {
+        std::lock_guard<std::mutex> l(m_mutex);                 // 20261006 ZJH 锁
+        m_setMissing.insert(strStation + QLatin1Char('|') + strNode + QLatin1Char('|') + QString::number(nProduct));   // 20261006 ZJH 登记
+    }
+    int templateQueries() { std::lock_guard<std::mutex> l(m_mutex); return m_nTemplateQueries; }   // 20261006 ZJH 被问过几次
+
+    bool hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>&, QString* pErr) override {
+        std::lock_guard<std::mutex> l(m_mutex);                 // 20261006 ZJH 锁
+        ++m_nTemplateQueries;                                   // 20261006 ZJH 计数
+        const bool bMissing = m_setMissing.contains(strStation + QLatin1Char('|') + strMarkNode + QLatin1Char('|') + QString::number(nProduct));
+        if (bMissing && pErr != nullptr) *pErr = QStringLiteral("no template");   // 20261006 ZJH 原因
+        return !bMissing;                                       // 20261006 ZJH 没登记 = 有
+    }
+
 private:
+    QSet<QString> m_setMissing;                  // 20261006 ZJH P1-7 「工位|节点|品种」没有模板
+    int m_nTemplateQueries = 0;                  // 20261006 ZJH P1-7 hasProductTemplate 被问过几次
     std::mutex m_mutex;                          // 20261005 ZJH 锁（引擎线程调接口、用例线程配置与观测）
     QHash<QString, Station> m_mapStations;       // 20261005 ZJH 工位设定（没配置的取缺省）
     QVector<Call> m_vecCalls;                    // 20261005 ZJH 调用记录

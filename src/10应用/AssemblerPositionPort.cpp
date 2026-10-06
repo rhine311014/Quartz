@@ -9,6 +9,8 @@
 #include "StationRunner.h"         // requestRun / fireTrigger / abortRequest
 #include <QCoreApplication>        // QCoreApplication::translate：报错在产生处翻译
 #include <QElapsedTimer>           // 控制锁分片重试的计时
+#include <QJsonDocument>           // 20261006 ZJH P1-7 hasProductTemplate 读定位节点的品种模板
+#include <QJsonObject>             // 20261006 ZJH 同上
 #include <QSet>                    // 请求号集合
 #include <QWaitCondition>          // 等回复
 #include <algorithm>               // std::max / std::min / std::clamp
@@ -856,6 +858,9 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             double dCand = 0.0;   // 20261006 ZJH 成功的模板号
             res.nCandidate = fnNum(opts.keys.strCandidate, &dCand) ? std::clamp(static_cast<int>(std::lround(dCand)), 0, align::kPosCandidateSlots - 1)
                                                                    : rq.nCandStart;   // 20261006 ZJH 节点没给：按区间起点（失败时引擎本来也改记起点）
+            // 20261006 ZJH P1-7 节点的 BV 错误号原样带回（未训练 −2 / −12 / −22 = 这个品种在这个位置没有可用模板，引擎按定位工具无效记码）。
+            // 先在 double 上判范围再转整数（MSVC llround 超范围返回 0 的坑）
+            res.nToolErr = (bHasErr && std::fabs(dErrNo) < 1e6) ? static_cast<int>(std::lround(dErrNo)) : 0;
             // 20261006 ZJH 成功：主点、角度、分数
             if (res.bOk) {
                 res.dX = dX;   // 20261006 ZJH 主点 x
@@ -885,6 +890,50 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         }
     }
     return bAllFrames;   // 20261006 ZJH 真 ⇔ 这一遍每个位置都拿到帧
+}
+
+bool AssemblerPositionPort::hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>& bStop,
+                                               QString* pErr) {
+    // 20261006 ZJH 不指定品种：不问（节点用顶层模板）
+    if (nProduct < 0) {
+        return true;
+    }
+    const AlignPortOptions opts = options();   // 20261006 ZJH 键名
+    // 20261006 ZJH 键名关掉了：不知道，不拦
+    if (opts.keys.strParamProducts.isEmpty()) {
+        return true;
+    }
+    const qint64 nDeadlineUs = foundation::nowUs() + static_cast<qint64>(kSliceMs) * 4 * 1000;   // 20261006 ZJH 最多等 200 ms 进门（同 isReady）
+    // 20261006 ZJH 进不了门（正在重装、停止运行、端口作废）：不知道，不拦——真拍照时端口会按门关着报
+    if (!enterGate(bStop, nDeadlineUs)) {
+        return true;
+    }
+    bool bHave = true;   // 20261006 ZJH 结论（缺省：有 / 不知道）
+    QString strWhy;      // 20261006 ZJH 没有的原因
+    // 20261006 ZJH 门开着才看工位定义
+    if (m_bOpen && m_pAssembler != nullptr && !m_bClosing.load()) {
+        vision::StationRunner* pRunner = m_pAssembler->runner(strStation);   // 20261006 ZJH 工位（读锁里有效）
+        const vision::FlowNode* pNode = (pRunner != nullptr && !strMarkNode.isEmpty()) ? pRunner->def().flow.node(strMarkNode) : nullptr;   // 20261006 ZJH 定位节点
+        // 20261006 ZJH 节点在、类型声明了品种模板参数：看它的值（隐藏参数，只有导入会改，改了就重装——工位定义里的就是生效值）
+        if (pNode != nullptr && nodeDeclaresParam(m_pAssembler, pNode->strType, opts.keys.strParamProducts)) {
+            const QString strText = pNode->params.value(opts.keys.strParamProducts).toString().trimmed();   // 20261006 ZJH 品种模板原文
+            // 20261006 ZJH 空 = 不分品种：各品种都用顶层模板
+            if (!strText.isEmpty()) {
+                const QJsonDocument doc = QJsonDocument::fromJson(strText.toUtf8());   // 20261006 ZJH 解析（FCLB 一条指令只问一次，不缓存）
+                // 20261006 ZJH 是对象且没有这个品种的键：确定没有（写坏了的文本节点自己会拒收，这里不判）
+                if (doc.isObject() && !doc.object().contains(QString::number(nProduct))) {
+                    bHave = false;
+                    strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」的品种模板里没有品种 %2").arg(strMarkNode).arg(nProduct + 1);
+                }
+            }
+        }
+    }
+    m_gate.unlock();   // 20261006 ZJH 出门
+    // 20261006 ZJH 没有：写原因
+    if (!bHave) {
+        setErr(pErr, strWhy);
+    }
+    return bHave;      // 20261006 ZJH 返回结论
 }
 
 bool AssemblerPositionPort::buildOverrides(const align::PosRequest& req, const QString& strNodeType, QVector<align::PosOverride>* pOut,
@@ -923,6 +972,11 @@ bool AssemblerPositionPort::buildOverrides(const align::PosRequest& req, const Q
         setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」不支持候补模板（没有参数 %2 / %3），这一拍要搜模板 %4..%5")
                          .arg(req.strMarkNode, opts.keys.strParamCandStart, opts.keys.strParamCandEnd).arg(req.nCandStart).arg(req.nCandEnd));
         return false;
+    }
+    // 20261006 ZJH P1-7 当前品种号（D-102）：节点类型声明了 product 才下发（一律发，含 −1 = 不指定：这一拍用哪套模板只由引擎定，
+    // 不受节点自己存着的值左右）；没声明 = 这个节点不分品种（别的算子、手工搭的位置工位），各品种共用它的模板，不拒
+    if (!opts.keys.strParamProduct.isEmpty() && setKeys.contains(opts.keys.strParamProduct)) {
+        pOut->push_back(align::PosOverride{req.strMarkNode, opts.keys.strParamProduct, req.nProduct});   // 20261006 ZJH 品种
     }
     // 20261006 ZJH 软件 Gamma（S-RT-05：Gamma 只改软件变换）
     if (req.optGamma.has_value()) {

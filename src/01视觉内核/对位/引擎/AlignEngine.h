@@ -233,9 +233,10 @@ private:
     // 20261005 ZJH 对位族的公共预检（CheckSysParamIsSafe / CheckObjectSearchToolValid / CheckAllCameraIsGrabing / CheckProductIsSafe），失败已记错误码
     bool alignPrecheck(bool bToolCheckFirst);
     bool objectToolsValid();                 // 20261005 ZJH 对象定位工具有效（对象位置都映射了工位与对象节点）
-    // 20261006 ZJH P1-5b 当前品种在位置 nPos 的这一类 Mark（kAlignTplKind*）模板没装进位置工位（BV 导入登记）：记 eCode 与说明、返回真。
-    // 位置工位只装来源品种的模板，别的品种拿它去搜会静默用错模板；BV 对没有模板的品种同样报定位工具无效
-    bool templatesMissing(const char* szKind, int nPos, AlignErrCode eCode);
+    // 20261006 ZJH P1-7 按品种切模板（D-102）：原 P1-5b 的 templatesMissing（按导入登记拒拍）撤销——位置工位装了全部品种的模板、
+    // 请求带当前品种号，没有模板时由定位节点报未训练（noteUntrained 按 BV 的定位工具无效记码）；FCLB 走位前经端口 hasProductTemplate 问一次
+    // 20261006 ZJH P1-7 结果里定位节点报未训练（posToolUntrained）的位置：记 eCode（2011 / 2010 / 2015）并点名品种、返回真；没有返回假
+    bool noteUntrained(const QVector<PosResult>& vecResults, AlignErrCode eCode);
     bool camerasReady();                     // 20261005 ZJH 本工位映射的全部位置工位都能拍（X-16【修】一律检查）
     // 20261005 ZJH 设三个补偿号（粘滞，S-CMD-08 / S-OFS-05）：补偿号与下料补偿号按 eOffsetIndexRule，目标固定补偿号只收 [0,25)
     void applyOffsetIndices(int nOffset, int nBench, int nTarFix, bool bSetBench, bool bSetTarFix);

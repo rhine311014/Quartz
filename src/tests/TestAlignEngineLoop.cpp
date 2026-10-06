@@ -132,6 +132,37 @@ TEST_CASE("S-CAL-02 S-CAL-03 FCLB（P1=1）：12 次 MMVA 依次是走位生成�
     CHECK(rig.status().nMmvaCount == 12);
 }
 
+TEST_CASE("P1-7 S-CAL-02 FCLB 的标定拍照请求带当前品种号；走位后标定节点报未训练（这个品种的标定模板训不成）→ 报标定模板无效 2015、回失败") {
+    VirtualXydPlatform sim;
+    sim.setupDefault(0.0, 0.0, 0.0, 0.0);
+    AlignEngineRig rig;
+    setCalibParams(rig, Pose{2.0, 2.0, 2.0}, 2.0, 0);
+    sim.setAxes(Axis3{1.0, -0.5, 0.3});
+    startWorld(rig, sim);
+    // 20261006 ZJH ① 品种 1 正常标定：12 次拍照的请求都带 nProduct = 0（当前品种下标）
+    const PlcReply r = rig.runCommand(10, {1, 1});
+    REQUIRE(r.bDone);
+    CHECK(r.nR == 0);
+    const QVector<quartz::test::FakePositionPort::Call> vecCalls = rig.port.calls();
+    REQUIRE(vecCalls.size() == 12);
+    for (const quartz::test::FakePositionPort::Call& c : vecCalls) {
+        for (const PosRequest& q : c.vecReq) CHECK(q.nProduct == 0);
+    }
+    // 20261006 ZJH ② 标定节点报未训练（−12）：第一次走位后拍照即失败 → 2015（不是「搜索失败」），回失败
+    rig.port.setComputeFn([&sim](const PosRequest& q) {
+        PosResult x = sim.compute(q);   // 20261006 ZJH 照常推进虚拟平台的计数
+        x.bOk = false;                  // 20261006 ZJH 节点报未训练
+        x.nToolErr = -12;
+        x.strErr = QStringLiteral("Err:-12");
+        return x;
+    });
+    const PlcReply r2 = rig.runCommand(10, {1, 1});
+    REQUIRE(r2.bDone);
+    CHECK(r2.nR != 0);
+    CHECK(rig.status().eLastError == AlignErrCode::CalibSearchToolInvalid);
+    CHECK(rig.status().vecLastErrorPositions == QVector<int>{0});
+}
+
 TEST_CASE("S-CAL-06 S-CAL-07 S-CAL-08 FCLB 回归：σ=0.05 px、求精 3 次，H 与真值逐元素吻合、旋转中心 B 与真值 ≤0.05 mm，12+9 次 MMVA，评价落盘") {
     VirtualXydPlatform sim;
     sim.setupDefault(1.2, -0.8, 1.5, 0.05);

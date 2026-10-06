@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>        // 20261006 ZJH P1-7 品种下标 → 模板集
 #include <QPointF>
 #include <QString>
 #include <QStringList>
@@ -57,6 +58,15 @@ inline constexpr double kBvRegionAcceptK   = 0.9;   // 20261005 ZJH 区域定位
 inline constexpr int    kBvCandRangeOff    = -1;
 inline constexpr int    kBvCandIdle        = -2;
 inline constexpr int    kBvCandMaskAll     = 31;    // 20261006 ZJH 候补启用位图「全启用」（位 0..4）
+// 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，差异登记表 D-102）：节点参数 product 的取值。
+// −1 = 用顶层模板（画布手动编辑的那一套）；0..kBvMaxProductIndex = 用「品种模板」（参数 products）里这个品种的模板集
+inline constexpr int    kBvProductTop      = -1;
+// 20261006 ZJH 品种下标上限 = 对位品种表的品种数上限 9999 − 1（插件不能含对位模块的头，两处写死；用例 TestAlignImport 钉住）
+inline constexpr int    kBvMaxProductIndex = 9998;
+// 20261006 ZJH 已训练品种的缓存上限（参数 productCacheMax）的缺省与界：缺省 16 = BV 样例最多品种数 10 之上留余量，
+// 现场来回切的品种全在缓存里、切换不重训；上界 64 防止配错把几百个品种的模型都留在内存里（依据见差异登记表 D-102）
+inline constexpr int    kBvProductCacheDefault = 16;
+inline constexpr int    kBvProductCacheMax     = 64;
 
 // 20261005 ZJH 错误号（BaseRoughSearchTool.cpp:3464-3547），数值原样复刻
 inline constexpr int kErrNone            = 0;     // 20261005 ZJH 无错
@@ -528,17 +538,41 @@ inline bool templateFromParams(const QVariantMap& m, BvRoughTemplate* pOut, QStr
     return true;                                                                                // 20261005 ZJH 成功
 }
 
-// 20261005 ZJH 一组模板（0..4，缺的槽给空）→ 完整的节点参数：模板 0 铺在顶层，候补 1..4 写进 candidates（JSON 数组，缺的为 null）。
-// BV 导入（P1-5b）与用例都走它；nCandidate 是运行时选第几个（缺省 0）
-inline QVariantMap templatesToNodeParams(const QVector<BvRoughTemplate>& vecTemplates, const QVector<bool>& vecPresent, int nCandidate = 0) {
-    QVariantMap m = vecTemplates.isEmpty() ? templateToParams(BvRoughTemplate()) : templateToParams(vecTemplates.first());   // 20261005 ZJH 模板 0 铺顶层
+// 20261006 ZJH P1-7 候补 1..4 → JSON 数组（第 k 项是候补 k+1：有就是整份模板参数对象，没有是 null——位置即候补号，不能挤掉空位）。
+// 顶层的 candidates 参数（文本）与「品种模板」里每个品种的 candidates（数组）共用这一份写法
+inline QJsonArray candidatesToJson(const QVector<BvRoughTemplate>& vecTemplates, const QVector<bool>& vecPresent) {
     QJsonArray arr;                                                                             // 20261005 ZJH 候补 1..4
-    // 20261005 ZJH 逐个候补：有就写对象，没有写 null（位置即候补号，不能挤掉空位）
+    // 20261005 ZJH 逐个候补：有就写对象，没有写 null
     for (int j = 1; j < kBvCandidateCount; ++j) {
         const bool bHave = j < vecTemplates.size() && j < vecPresent.size() && vecPresent[j];   // 20261005 ZJH 这个槽有没有模板
         if (bHave) arr.append(QJsonObject::fromVariantMap(templateToParams(vecTemplates[j])));   // 20261005 ZJH 有：整份参数
         else arr.append(QJsonValue());                                                          // 20261005 ZJH 没有：null 占位
     }
+    return arr;                                                                                 // 20261006 ZJH 交回
+}
+
+// 20261006 ZJH P1-7 一个品种的模板集（0..4，缺的槽给空）→「品种模板」（参数 products）里的一项：
+// 模板 0 的模板级键铺平 + "candidates"（JSON 数组，同 candidatesToJson）。模板 0 恒写（没有的槽按缺省模板、没有训练图 = 运行时报未训练）
+inline QJsonObject templateSetToJson(const QVector<BvRoughTemplate>& vecTemplates, const QVector<bool>& vecPresent) {
+    const bool bHave0 = !vecTemplates.isEmpty() && !vecPresent.isEmpty() && vecPresent.first();   // 20261006 ZJH 模板 0 有没有
+    QJsonObject o = QJsonObject::fromVariantMap(templateToParams(bHave0 ? vecTemplates.first() : BvRoughTemplate()));   // 20261006 ZJH 模板 0 铺平
+    o.insert(QStringLiteral("candidates"), candidatesToJson(vecTemplates, vecPresent));      // 20261006 ZJH 候补 1..4
+    return o;                                                                                   // 20261006 ZJH 交回
+}
+
+// 20261006 ZJH P1-7 品种下标 → 模板集（templateSetToJson 的结果）的整份「品种模板」参数文本（紧凑 JSON 对象，键 = 品种下标的十进制）
+inline QString productsToParamText(const QMap<int, QJsonObject>& mapSets) {
+    QJsonObject o;                                                                              // 20261006 ZJH 整份
+    // 20261006 ZJH 逐个品种：键用规范十进制（节点按「键 == QString::number(下标)」校验）
+    for (auto it = mapSets.cbegin(); it != mapSets.cend(); ++it) o.insert(QString::number(it.key()), it.value());
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));                // 20261006 ZJH 紧凑文本
+}
+
+// 20261005 ZJH 一组模板（0..4，缺的槽给空）→ 完整的节点参数：模板 0 铺在顶层，候补 1..4 写进 candidates（JSON 数组，缺的为 null）。
+// BV 导入（P1-5b）与用例都走它；nCandidate 是运行时选第几个（缺省 0）
+inline QVariantMap templatesToNodeParams(const QVector<BvRoughTemplate>& vecTemplates, const QVector<bool>& vecPresent, int nCandidate = 0) {
+    QVariantMap m = vecTemplates.isEmpty() ? templateToParams(BvRoughTemplate()) : templateToParams(vecTemplates.first());   // 20261005 ZJH 模板 0 铺顶层
+    const QJsonArray arr = candidatesToJson(vecTemplates, vecPresent);                        // 20261006 ZJH 候补 1..4（与品种模板同一写法）
     m.insert(QStringLiteral("candidates"), QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));   // 20261005 ZJH 紧凑 JSON 文本
     m.insert(QStringLiteral("candidate"), nCandidate);                                          // 20261005 ZJH 运行时选的下标
     return m;                                                                                   // 20261005 ZJH 交回

@@ -1372,3 +1372,8 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
   在同一帧上按区间逐个试、首个成功即停（模板 0 恒参与，没启用或空槽的候补跳过），`candidate` 输出成功的模板号，全失败按末模板报、候补号 = 区间起点；
   整帧共用一个单帧上限。`candStart` = −1（缺省）不走区间、按 `candidate` 单选（画布）；= −2 待命（同一位置工位里请求的是另一个定位节点，不搜、判通过）。
   `gamma`（Expert，缺省 1）= BV 软件 Gamma 的近似 out = round(255·(in/255)^γ)，在彩色转灰之前对整幅输入图查表，只对 8 位图（`00公共/BvRoughImage.h` 的 `applySoftGamma`）。
+- **P1-7 按品种切模板**（2026-10-06，用户裁定；差异登记表 D-102 / R-036）：`products`（Hidden，JSON 对象：键 = 品种下标的规范十进制、值 = 该品种的模板 0 铺平 +
+  `candidates` 数组；`bv::templateSetToJson` / `bv::productsToParamText` 生成）给各品种的模板集；`product`（Expert，缺省 −1）选用——≥0 且 `products` 非空时
+  用该品种的那一套（没有 → 未训练 −12、ConfigError），−1 或 `products` 为空用顶层；输出 `product` = 这一拍用的模板集。品种模板**懒训练**：某个模板第一次在某一帧里
+  要用时才训（计入单帧上限），按训练输入摘要缓存（摘要与已训好的模型相同就共用、不另训；改参数只让变了的失效；点「训练」全部作废）；缓存最多
+  `productCacheMax`（Expert，缺省 16，1..64）个品种，最近最少用的先淘汰。`products` 文本没变时 `fromSet` 沿用上一份的解析结果（对位每拍临时参数一拍两次 applyParams）。

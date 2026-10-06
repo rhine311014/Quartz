@@ -1033,3 +1033,82 @@ TEST_CASE("S-RT-02 S-RT-05 评审 F1 急停打断切曝光：位置端口卡在�
     QString strErr;
     CHECK_MESSAGE(rig.engine->start(&strErr), strErr.toStdString());   // 20261006 ZJH 没被强杀（没中毒）：能再起
 }
+
+// ============================================================================
+// 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，差异登记表 D-102）：引擎侧
+// ============================================================================
+
+TEST_CASE("P1-7 S-CFG-13 拍照请求带当前品种号：FTGT 每个位置的请求 nProduct = 当前品种下标；FSPC 切到品种 2 后变成 1；FOBJ 同样") {
+    AlignEngineRig rig;
+    startRig(rig);
+    REQUIRE(rig.runCommand(20, {5}).nR == 0);   // 20261006 ZJH FTGT 全部位置（品种 1）
+    QVector<FakePositionPort::Call> vecCalls = rig.port.calls();
+    REQUIRE_FALSE(vecCalls.isEmpty());
+    for (const PosRequest& req : vecCalls.last().vecReq) CHECK(req.nProduct == 0);
+    REQUIRE(rig.runCommand(5, {2}).nR == 0);    // 20261006 ZJH FSPC 切到品种 2
+    rig.port.clearRecords();
+    REQUIRE(rig.runCommand(20, {5}).nR == 0);   // 20261006 ZJH FTGT
+    REQUIRE(rig.runCommand(25, {5}).nR == 0);   // 20261006 ZJH FOBJ
+    vecCalls = rig.port.calls();
+    REQUIRE(vecCalls.size() >= 2);
+    for (const FakePositionPort::Call& c : vecCalls) {
+        for (const PosRequest& req : c.vecReq) CHECK(req.nProduct == 1);   // 20261006 ZJH 切品种后自然生效
+    }
+}
+
+TEST_CASE("P1-7 节点报未训练（该品种在这个位置没有可用模板，Err:-2/-12/-22）：FTGT 报目标模板无效 2011、FOBJ 报 2010（点名位置与品种），回失败；"
+          "FCLB 走位前问位置端口、标定节点没有这个品种的模板 → 不走位、不拍、报 2015") {
+    AlignEngineRig rig;
+    rig.plcCurrentAxis(1.0, 2.0, 0.0);
+    // 20261006 ZJH 品种 2（下标 1）在目标位置 2、对象位置 1 没有模板：节点报 −12；其余照常找到
+    rig.port.setComputeFn([](const PosRequest& req) {
+        PosResult r;                                                     // 20261006 ZJH 结果
+        r.nPosition = req.nPosition;
+        r.nCandidate = req.nCandStart;
+        const bool bUntrained = req.nProduct == 1 && ((req.strMarkNode == QStringLiteral("T") && req.nPosition == 1)
+                                                      || (req.strMarkNode == QStringLiteral("O") && req.nPosition == 0));
+        if (bUntrained) {
+            r.bOk = false;
+            r.nToolErr = -12;                                            // 20261006 ZJH 区域工具训练未成功
+            r.strErr = QStringLiteral("Err:-12");
+            return r;
+        }
+        r.bOk = true;
+        r.dX = 100.0;
+        r.dY = 200.0;
+        r.dScore = 0.9;
+        return r;
+    });
+    startRig(rig);
+    CHECK(rig.runCommand(20, {5}).nR == 0);     // 20261006 ZJH 品种 1：照常
+    REQUIRE(rig.runCommand(5, {2}).nR == 0);    // 20261006 ZJH FSPC 品种 2
+    PlcReply r = rig.runCommand(20, {5});       // 20261006 ZJH FTGT 全部位置
+    CHECK(r.nR != 0);
+    AlignEngineStatus st = rig.status();
+    CHECK(st.eLastError == AlignErrCode::TargetSearchToolInvalid);
+    CHECK(st.vecLastErrorPositions == QVector<int>{1});
+    CHECK(st.strLastError.contains(QStringLiteral("品种 2")));
+    r = rig.runCommand(25, {5});                // 20261006 ZJH FOBJ 全部位置
+    CHECK(r.nR != 0);
+    st = rig.status();
+    CHECK(st.eLastError == AlignErrCode::ObjectSearchToolInvalid);
+    CHECK(st.vecLastErrorPositions == QVector<int>{0});
+    // 20261006 ZJH FCLB：工位 S0 的标定节点 C 没有品种 2 的模板 → 走位之前就拦下（BV CheckCalibrateSearchToolValid 同在走位前）
+    rig.port.setMissingTemplate(QStringLiteral("S0"), QStringLiteral("C"), 1);
+    const int nCallsBefore = static_cast<int>(rig.port.calls().size());
+    const int nQueriesBefore = rig.port.templateQueries();
+    r = rig.runCommand(10, {1, 1});             // 20261006 ZJH FCLB 对象、标定号 1（位置 1）
+    REQUIRE(r.bDone);
+    CHECK(r.nR != 0);
+    st = rig.status();
+    CHECK(st.eLastError == AlignErrCode::CalibSearchToolInvalid);
+    CHECK(st.vecLastErrorPositions == QVector<int>{0});
+    CHECK(st.strLastError.contains(QStringLiteral("品种 2")));
+    CHECK(rig.port.templateQueries() == nQueriesBefore + 1);
+    CHECK(static_cast<int>(rig.port.calls().size()) == nCallsBefore);   // 20261006 ZJH 没拍
+    bool bMmva = false;                                                  // 20261006 ZJH 有没有往 B+52 写走位码 3
+    for (const BvMemoryIo::Op& op : r.vecOps) {
+        if (op.bWrite && op.nAddr == kB + 52 && op.vecWords.size() >= 1 && op.vecWords[0] == 3) bMmva = true;
+    }
+    CHECK_FALSE(bMmva);                                                  // 20261006 ZJH 没走位
+}

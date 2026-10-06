@@ -400,6 +400,7 @@ bool readProduct(const QJsonObject& o, const QString& strPath, AlignProduct* pOu
         p.vecCameras.push_back(c);                                                                     // 20261005 ZJH 收下
     }
     p.extra = in.extra();   // 20261005 ZJH 未知键（P2+ 字段原样保留）
+    p.extra.remove(QLatin1String(kAlignLegacyTplNotLoadedKey));   // 20261006 ZJH P1-7 迁移：P1-5b 的「模板没装进位置工位」登记作废，读到即丢（之后存盘不再写）
     *pOut = p;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
 }
@@ -512,22 +513,6 @@ QJsonObject familyJson(const AlignProductFamily& f) {
 
 }  // namespace
 
-bool alignTemplatesNotLoaded(const AlignProduct& p, const char* szKind, int nPos, int* pnSource) {
-    const QJsonObject o = p.extra.value(QLatin1String(kAlignTplNotLoadedKey)).toObject();   // 20261006 ZJH 登记（没有 = 空对象）
-    const QJsonArray arr = o.value(QLatin1String(szKind)).toArray();                     // 20261006 ZJH 这一类的位置号
-    // 20261006 ZJH 逐个位置号比对
-    for (const QJsonValue& v : arr) {
-        if (v.toInt(-1) == nPos) {
-            // 20261006 ZJH 调用方要来源品种才写
-            if (pnSource != nullptr) {
-                *pnSource = o.value(QStringLiteral("source")).toInt(-1);
-            }
-            return true;   // 20261006 ZJH 登记过：没装进位置工位
-        }
-    }
-    return false;   // 20261006 ZJH 没登记：位置工位里装的就是它的模板
-}
-
 QString alignDefaultProductName() {
     return QStringLiteral("------");   // 20261005 ZJH BV 缺省名（6 个减号），不是界面文字
 }
@@ -580,6 +565,7 @@ bool AlignProductTable::fromJson(const QJsonObject& o, AlignProductTable* pOut, 
         t.vecFamilies.push_back(f);                                         // 20261005 ZJH 收下
     }
     t.extra = in.extra();   // 20261005 ZJH 顶层未知键
+    t.extra.remove(QLatin1String(kAlignLegacyTplNotLoadedDefaultKey));   // 20261006 ZJH P1-7 迁移：P1-5b 的新品种登记作废，读到即丢
     *pOut = t;              // 20261005 ZJH 全部合法，整体输出
     return true;            // 20261005 ZJH 成功
 }
@@ -603,15 +589,9 @@ QJsonObject AlignProductTable::toJson() const {
 
 void AlignProductTable::ensureCount(int nCount, int nPositionNum) {
     const int nTarget = std::min(nCount, kAlignMaxProducts);          // 20261005 ZJH 防御：不超过上限
-    // 20261006 ZJH 评审 m11：BV 导入过的工位，新品种没有模板——带上导入写在表顶层的登记（没有这个键 = 不登记）
-    const QJsonObject oDefaultMark = extra.value(QLatin1String(kAlignTplNotLoadedDefaultKey)).toObject();
+    // 20261006 ZJH P1-7：新品种不再带「模板没装进位置工位」的登记（D-098 撤销）——它没有模板，拍照时定位节点自然报未训练（BV 同样无效）
     while (static_cast<int>(vecProducts.size()) < nTarget) {          // 20261005 ZJH 只补不删（S-CFG-08）：调小不处理
-        AlignProduct product = AlignProduct::makeDefault(nPositionNum);   // 20261006 ZJH 一个缺省品种
-        // 20261006 ZJH 有登记：抄进新品种（引擎拍 / 标定它的这些（位置, 类别）时报定位工具无效）
-        if (!oDefaultMark.isEmpty()) {
-            product.extra.insert(QLatin1String(kAlignTplNotLoadedKey), oDefaultMark);
-        }
-        vecProducts.push_back(product);                               // 20261005 ZJH 追加
+        vecProducts.push_back(AlignProduct::makeDefault(nPositionNum));   // 20261005 ZJH 追加一个缺省品种
     }
 }
 

@@ -16,6 +16,7 @@
 //   ⑥ 映射：回复里「节点.字段」标量按可配置的输出键名（缺省对应 P1-5 节点 x / y / angle / score / aux0x / aux0y / candidate / err，
 //      另认 aux1x..aux3y 与 aux0angle..aux3angle）填进 PosResult；图像尺寸从回复里留着的帧上读（读完即放，不囤相机池块）。
 //      20261006 ZJH 评审 F1：请求要求辅助点（nAuxNeeded，2v2 方式 7/8）而定位节点类型没声明这些输出时，这个位置按「端口拒绝」报、不发请求。
+//      20261006 ZJH P1-7：请求的当前品种号随临时参数 product 下发（节点类型声明了才发）；节点的 BV 错误号带回 PosResult::nToolErr（引擎据此认未训练）。
 // 拆工位门（QReadWriteLock）：请求全程持读锁；SolutionAssembler 的拆工位钩子（stopAll / build 开头）经 AlignAssembler 调 close()：
 //   先置「正在关」旗、把登记在案的在途请求逐个 abortRequest（在途的读者 ≤50 ms 内看到旗、自行收场退出）→ 拿写锁（等读者都退出）→ 关门、
 //   放手装配器指针。门关着时没有任何线程能拿到 StationRunner*，build 之后换掉的整批工位对象不会被引擎碰到。
@@ -50,7 +51,8 @@ inline constexpr int kAlignPortCandIdle = -2;
 
 // 20261006 ZJH 定位节点的输出键与临时参数键（空串 = 不用这一项）。缺省值对应 P1-5 的 BV 粗定位节点
 // （20261006 ZJH P1-5b 核对：节点输出 x / y / angle / score / aux0x / aux0y / aux0angle / candidate / err / ok，
-//  声明参数 candStart / candEnd / candMask / gamma，与下面的缺省逐字相同；节点不出 aux1..aux3，2v2 方式 7/8 由装配期点名拒绝）
+//  声明参数 candStart / candEnd / candMask / gamma，与下面的缺省逐字相同；节点不出 aux1..aux3，2v2 方式 7/8 由装配期点名拒绝；
+//  20261006 ZJH P1-7 再加 product / products，同样逐字相同）
 struct AlignPortKeys {
     QString strX = QStringLiteral("x");                   // 20261006 ZJH 主点 x（列，像素）
     QString strY = QStringLiteral("y");                   // 20261006 ZJH 主点 y（行，像素）
@@ -79,6 +81,10 @@ struct AlignPortKeys {
     QString strParamCandEnd = QStringLiteral("candEnd");       // 20261006 ZJH 候补区间终点
     QString strParamCandMask = QStringLiteral("candMask");     // 20261006 ZJH 候补启用位图（位 j = 模板 j；位 0 恒置）
     QString strParamGamma = QStringLiteral("gamma");           // 20261006 ZJH 软件 Gamma
+    // 20261006 ZJH P1-7 按品种切模板（D-102）：当前品种号（节点类型声明了才下发；没声明 = 节点不分品种，各品种共用它的模板，不拒）
+    QString strParamProduct = QStringLiteral("product");
+    // 20261006 ZJH P1-7 定位节点的品种模板参数（JSON 对象，键 = 品种下标）：hasProductTemplate 只看它有没有这个品种的键
+    QString strParamProducts = QStringLiteral("products");
 
     // 20261006 ZJH 辅助点 k（0..3）的 x / y / 角度键（越界给空串 = 不用）
     QString auxX(int k) const;
@@ -138,6 +144,8 @@ public:
                        int nTimeoutMs, QString* pErr) override;
     bool setExposure(const align::PosExposure& exp, const std::atomic<bool>& bStop, QString* pErr) override;
     bool imageSize(const QString& strStation, int* pnWidth, int* pnHeight, const std::atomic<bool>& bStop, QString* pErr) override;
+    // 20261006 ZJH P1-7 定位节点的品种模板（工位定义里的参数 products）非空且没有这个品种的键 → 假；其余（不分品种、节点不在、门关着）→ 真
+    bool hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>& bStop, QString* pErr) override;
 
 private:
     struct Waiter;   // 20261006 ZJH 一次 snapAndSearch 的共享等待状态（回复回调捕获它的 shared_ptr）

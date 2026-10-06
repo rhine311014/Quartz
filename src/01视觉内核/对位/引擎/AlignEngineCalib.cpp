@@ -54,6 +54,7 @@ bool AlignEngine::calibSnap(int nPos, int k, Vec2* pImg, Vec2* pImageSize) {
     req.strMarkNode = pPos ? pPos->calib.strNode : QString();   // 20261005 ZJH 标定 Mark 节点（eCalibSearch）
     req.nCandStart = 0;                                      // 20261005 ZJH 模板区间 [0,0]（VA.cpp:8432-8433）
     req.nCandEnd = 0;                                        // 20261005 ZJH 同上
+    req.nProduct = m_nProduct;                               // 20261006 ZJH P1-7 当前品种（= 标定号同号的品种）：用它自己的标定模板（BV JobCalibs/NNN）
     QVector<PosResult> vecRes;                               // 20261005 ZJH 结果
     QString strErr;                                          // 20261005 ZJH 端口给的原因
     const bool bSnap = m_pPort->snapAndSearch({req}, &vecRes, m_bStop, m_opts.nSnapTimeoutMs, &strErr);   // 20261005 ZJH 采图 + 搜索
@@ -69,6 +70,10 @@ bool AlignEngine::calibSnap(int nPos, int k, Vec2* pImg, Vec2* pImageSize) {
         return false;
     }
     const PosResult& r = vecRes.front();   // 20261005 ZJH 唯一的结果
+    // 20261006 ZJH P1-7 标定节点报未训练（这个品种的标定模板训不成）：照 BV 报标定模板无效 2015（不是搜索失败）
+    if (noteUntrained(vecRes, AlignErrCode::CalibSearchToolInvalid)) {
+        return false;
+    }
     // 20261005 ZJH 定位失败：「第 k 个移动 / 旋转位置搜索失败」（IDS_SB_MOVE_ROTATE_POS_SEARCH_FAILED）
     if (!r.bOk) {
         setError(AlignErrCode::CalibSearchErr, {nPos}, QCoreApplication::translate("AlignEngine", "第 %1 个移动 / 旋转位置搜索失败").arg(k));
@@ -124,10 +129,17 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }
-    // 20261006 ZJH P1-5b 当前品种（= 标定号同号）的标定模板没装进位置工位：同样按标定模板无效
-    if (templatesMissing(kAlignTplKindCalib, nRem, AlignErrCode::CalibSearchToolInvalid)) {
-        replyResult(BvCmd::FCLB, BvResultKind::Fail);
-        return;
+    // 20261006 ZJH P1-7 当前品种（= 标定号同号）在这个位置有没有标定模板：走位之前经位置端口问一次（BV CheckCalibrateSearchToolValid
+    // 在走位前，没有模板就不动平台）。撤销 P1-5b 按导入登记拒标定（D-084）；端口说不知道时照常走，拍照时节点报未训练再按 2015 记（D-102）
+    {
+        QString strWhy;   // 20261006 ZJH 没有模板的原因（端口给，已翻译）
+        // 20261006 ZJH 确定没有：不走位、回失败
+        if (!m_pPort->hasProductTemplate(pPos->strStation, pPos->calib.strNode, m_nProduct, m_bStop, &strWhy)) {
+            setError(AlignErrCode::CalibSearchToolInvalid, {nRem},
+                     QCoreApplication::translate("AlignEngine", "品种 %1 在这个位置没有标定模板（%2）").arg(m_nProduct + 1).arg(strWhy));
+            replyResult(BvCmd::FCLB, BvResultKind::Fail);
+            return;
+        }
     }
     // 20261005 ZJH 基准轴位 Q：指令带轴位用指令值（合帧），否则读 PLC B+14（VA.cpp:8155-8180）
     Axis3 axisBase;   // 20261005 ZJH Q

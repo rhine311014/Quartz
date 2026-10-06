@@ -115,10 +115,8 @@ bool AlignEngine::objectToolsValid() {
             setError(AlignErrCode::ObjectSearchToolInvalid, {p}, QCoreApplication::translate("AlignEngine", "位置没有映射工位或对象定位节点"));
             return false;   // 20261005 ZJH 无效
         }
-        // 20261006 ZJH P1-5b 当前品种的对象模板没装进位置工位：同样无效（已记错误码与说明）
-        if (templatesMissing(kAlignTplKindObject, p, AlignErrCode::ObjectSearchToolInvalid)) {
-            return false;
-        }
+        // 20261006 ZJH P1-7 撤销 P1-5b 的「对象模板没装进位置工位」拒对位（D-084 已撤销）：当前品种没有对象模板时，
+        // 拍对象那一拍由定位节点报未训练、按对象模板无效 2010 记码（D-102）
     }
     return true;   // 20261005 ZJH 有效
 }

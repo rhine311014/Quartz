@@ -168,22 +168,12 @@ struct AlignProductTable {
 };
 
 // ---------------------------------------------------------------------------
-// 20261006 ZJH P1-5b：「这个品种的定位模板没装进位置工位」的登记
+// 20261006 ZJH P1-7 旧数据迁移：P1-5b 的「这个品种的定位模板没装进位置工位」登记（D-084 / D-098，用户 10-06 裁定按品种切模板后撤销）
 // ---------------------------------------------------------------------------
-// BV 每个品种有自己的模板（Jobs/NNN/*Models、JobCalibs/NNN/CalibModels），P1 每个位置工位的定位节点只装一个品种（来源品种）的模板。
-// 组合根的 BV 导入把模板与来源品种不同（含「没有模板」）的品种、位置、类别登记在品种 extra 的这个键下；引擎查模板有效时读它，
-// 对这样的（品种, 位置, 类别）报定位工具无效（BV 对没有模板的品种同样报无效），不拿别的品种的模板去搜、静默算错。
-// 值：{"source": 来源品种下标, "target": [位置号…], "object": [位置号…], "calib": [位置号…]}
-inline constexpr const char* kAlignTplNotLoadedKey = "bvTemplatesNotLoaded";
-inline constexpr const char* kAlignTplKindTarget = "target";   // 20261006 ZJH 目标 Mark
-inline constexpr const char* kAlignTplKindObject = "object";   // 20261006 ZJH 对象 Mark
-inline constexpr const char* kAlignTplKindCalib = "calib";     // 20261006 ZJH 标定 Mark
-// 20261006 ZJH 评审 m11：品种表顶层 extra 里「新加的品种该带的登记」（导入写：来源品种有模板的（位置, 类别），值的形状同上）。
-// 之后无论哪条路加品种（结构页加大品种数、引擎 start 补齐），新品种都没有模板——AlignProductTable::ensureCount 把它原样抄进新品种的
-// kAlignTplNotLoadedKey，引擎对新品种同样报定位工具无效（与 D-084 一致），不拿来源品种的模板去搜。没有这个键 = 不登记（非导入的工位）
-inline constexpr const char* kAlignTplNotLoadedDefaultKey = "bvTemplatesNotLoadedDefault";
-
-// 20261006 ZJH 品种 p 在位置 nPos 的这一类 Mark（kAlignTplKind*）模板是否没装进位置工位。是则返回真，*pnSource（可空）给来源品种下标
-bool alignTemplatesNotLoaded(const AlignProduct& p, const char* szKind, int nPos, int* pnSource);
+// P1-5b 的 BV 导入把模板与来源品种不同的品种登记在品种 extra 的 kAlignLegacyTplNotLoadedKey 下、把新品种该带的登记写在品种表顶层 extra 的
+// kAlignLegacyTplNotLoadedDefaultKey 下，引擎据此拒拍。P1-7 起位置工位装全部品种的模板、按当前品种选用（D-102），这两个键不再有意义：
+// 读品种表时一律丢掉（之后存盘自然不再写），谁也不再读它们。只留键名给读入时清理与用例
+inline constexpr const char* kAlignLegacyTplNotLoadedKey = "bvTemplatesNotLoaded";                 // 20261006 ZJH 旧：品种 extra 的登记
+inline constexpr const char* kAlignLegacyTplNotLoadedDefaultKey = "bvTemplatesNotLoadedDefault";   // 20261006 ZJH 旧：品种表顶层的新品种登记
 
 }  // namespace quartz::align

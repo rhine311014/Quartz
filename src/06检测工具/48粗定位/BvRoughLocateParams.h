@@ -4,11 +4,21 @@
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
+#include <QMap>
 #include <QString>
 #include <QVector>
 #include <array>
+#include <memory>   // 20261006 ZJH P1-7 品种模板集解析结果共享（每拍临时参数不重复解析）
 
 namespace quartz::tools {
+
+// 20261006 ZJH P1-7 一套模板（模板 0 + 候补 1..4）的配置：顶层一套、「品种模板」里每个品种一套
+struct BvTemplateSet {
+    std::array<bv::BvRoughTemplate, bv::kBvCandidateCount> arrSlots;   // 20261006 ZJH 五个模板的配置
+    std::array<bool, bv::kBvCandidateCount> arrConfigured{};           // 20261006 ZJH 五个是否配置（模板 0 恒真）
+};
+// 20261006 ZJH P1-7 品种下标（0 起）→ 该品种的模板集
+using BvProductSets = QMap<int, BvTemplateSet>;
 
 // 20261005 ZJH BV 粗定位的参数：分两级——
 //   · 节点级：输入图键、运行时选第几个候补、候补 1..4 的 JSON、训练计数、单帧查找上限；
@@ -16,13 +26,21 @@ namespace quartz::tools {
 //   · 模板级：一个 101 工具的全部配置（方式、训练图、训练框、参考点、第二点、固定点模式、区域 / 几何训练参数、搜索参数）。
 // 模板 0（基准）的模板级参数铺在顶层（界面的建模页、框选编辑器直接认 refImage / modelRoi / searchRoi 这几个键）；
 // 候补 1..4 各是 candidates 数组里的一个对象（键与顶层模板级键逐字相同，缺的键取规格缺省，null = 该候补没配置）。
-// 全部参数先过 ParamSet::validate（单键钳位、缺键填缺省），再过 bv::templateFromParams（跨键校验）——任何一处不过，整份拒绝、一个字不落地
+// 全部参数先过 ParamSet::validate（单键钳位、缺键填缺省），再过 bv::templateFromParams（跨键校验）——任何一处不过，整份拒绝、一个字不落地。
+// 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：节点级再加
+//   · products（品种模板，JSON 对象文本）：键 = 品种下标（0 起，规范十进制），值 = 该品种的模板 0（键同顶层模板级键）+ candidates（JSON 数组，同候补 1–4）；
+//     空 = 不分品种（各品种都用顶层模板，手工搭的位置工位照旧）；一般由 BV 配置导入生成；
+//   · product：这一拍用哪个品种（−1 = 顶层；≥0 = 品种模板里这个品种，没有就报未训练），对位引擎每拍临时下发；
+//   · productCacheMax：已训练品种的缓存上限（节点里最近最少用的先淘汰）。
+// 品种模板的解析结果（每个品种五个模板逐项校验过）随参数对象共享：fromSet 给了 pReuse 且文本与它的相同就直接沿用——
+// 对位引擎每拍经临时参数改 product / candStart，applyParams 一拍两次，不能每次把几十个模板重新解析、校验一遍
 class BvRoughLocateParams {
 public:
     BvRoughLocateParams();                                       // 20261005 ZJH 构造即是一份全缺省、校验过的参数
     static const QVector<abi::ParamSpec>& specs();               // 20261005 ZJH 全部规格（节点级 + 模板级）
     static const QVector<abi::ParamSpec>& templateSpecs();       // 20261005 ZJH 模板级子集（候补 JSON 的每一项按它校验）
-    bool fromSet(const abi::ParamSet& params, QString* pErr);    // 20261005 ZJH 校验并落地；失败时本对象一个字不改
+    // 20261005 ZJH 校验并落地；失败时本对象一个字不改。20261006 ZJH P1-7 pReuse（可空）= 上一份生效的参数：品种模板文本与它相同就沿用它的解析结果
+    bool fromSet(const abi::ParamSet& params, QString* pErr, const BvRoughLocateParams* pReuse = nullptr);
     void toJson(QJsonObject& o) const;                           // 20261005 ZJH 按规格逐键写出（三处天然同步：写的就是校验过的那份）
     void fromJson(const QJsonObject& o);                         // 20261005 ZJH 读回（坏 JSON 保持原值）
     QString imageFrom() const { return m_strImageFrom; }         // 20261005 ZJH 输入图键
@@ -39,6 +57,13 @@ public:
     const bv::BvRoughTemplate& slot(int j) const { return m_arrSlots[static_cast<size_t>(j >= 0 && j < bv::kBvCandidateCount ? j : 0)]; }
     // 20261005 ZJH 第 j 个模板是否配置了（模板 0 恒真；候补看 JSON 里是不是对象）
     bool slotConfigured(int j) const { return j >= 0 && j < bv::kBvCandidateCount && m_arrConfigured[static_cast<size_t>(j)]; }
+    // ---- 20261006 ZJH P1-7 按品种切模板 ----
+    int product() const { return m_nProduct; }                   // 20261006 ZJH 这一拍用哪个品种（−1 = 顶层）
+    int productCacheMax() const { return m_nProductCacheMax; }   // 20261006 ZJH 已训练品种的缓存上限
+    bool hasProductSets() const { return m_pProducts && !m_pProducts->isEmpty(); }   // 20261006 ZJH 品种模板非空（分品种）
+    // 20261006 ZJH 品种 nProduct 的模板集（没有返回空指针）
+    const BvTemplateSet* productSet(int nProduct) const;
+    const QString& productsText() const { return m_strProductsText; }   // 20261006 ZJH 品种模板原文（已去首尾空白）
 
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261005 ZJH 输入图键（缺省接图像源）
@@ -51,6 +76,10 @@ private:
     double  m_dGamma = 1.0;                                       // 20261006 ZJH 软件 Gamma（缺省不变换）
     std::array<bv::BvRoughTemplate, bv::kBvCandidateCount> m_arrSlots;   // 20261005 ZJH 五个模板的配置
     std::array<bool, bv::kBvCandidateCount> m_arrConfigured{};           // 20261005 ZJH 五个模板是否配置
+    int     m_nProduct = bv::kBvProductTop;                       // 20261006 ZJH P1-7 这一拍用哪个品种（−1 = 顶层）
+    int     m_nProductCacheMax = bv::kBvProductCacheDefault;      // 20261006 ZJH P1-7 已训练品种的缓存上限
+    QString m_strProductsText;                                    // 20261006 ZJH P1-7 品种模板原文（判「没变」用）
+    std::shared_ptr<const BvProductSets> m_pProducts;             // 20261006 ZJH P1-7 品种模板的解析结果（参数对象之间共享，只读）
     abi::ParamSet m_setChecked;                                   // 20261005 ZJH 校验过的整份参数（toJson 照它写）
 };
 

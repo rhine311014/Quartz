@@ -17,6 +17,8 @@
 #include "BvRoughModel.h"             // bv::kBvCandIdle：与端口的待命值对账
 #include "FakePlc.h"
 #include "HalconEngine.h"
+#include "ITool.h"                    // 20261006 ZJH P1-7 样例：直接跑节点量首次切品种的训练耗时
+#include "ResultTable.h"              // 20261006 ZJH 同上
 #include "Logger.h"                   // 20261006 ZJH 评审 m7：抓审计行（组合根不重复记审计）
 #include "Paths.h"
 #include "PluginHost.h"
@@ -34,6 +36,8 @@
 #include <functional>      // 20261006 ZJH P1-6b：条件函数
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>                      // 20261006 ZJH P1-7 样例：工位 → 有模板的品种
+#include <QSet>                       // 20261006 ZJH 同上
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -45,6 +49,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>                    // 20261006 ZJH P1-7 PLC 双字
+#include <limits>                     // 20261006 ZJH P1-7 「没回复」的结果码
 #include <memory>                     // 20261006 ZJH 评审 m7：shared_ptr 收集器
 #include <vector>
 
@@ -203,6 +209,11 @@ QByteArray modelXml(const Block& b, double dModelX, double dModelY) {
 constexpr double kAx = 190.25, kAy = 160.5;   // 20261006 ZJH A
 constexpr double kBx = 445.0, kBy = 355.0;    // 20261006 ZJH B
 constexpr double kCx = 480.0, kCy = 110.0;    // 20261006 ZJH C
+// 20261006 ZJH P1-7 品种 2 的两个标记：D（目标位置 0 模板 0）、E（对象位置 1 模板 0）——与 A、C 互不重叠，四个可同在一张搜索图上
+const Block kD{300, 40, 110, 120, 41};
+const Block kE{380, 250, 100, 110, 53};
+constexpr double kDx = 100.0, kDy = 355.5;    // 20261006 ZJH D 的参考点
+constexpr double kEx = 300.5, kEy = 430.0;    // 20261006 ZJH E 的参考点
 
 // 20261006 ZJH 夹具副本 + 合成模板。目录里：
 //   TargetModels/Pos0_M0 = A、TargetModels/Pos0_M1 = B（新加）、ObjectModels/Pos1_M0 = C、
@@ -247,6 +258,11 @@ struct Fixture {
 const FlowNode* nodeOf(const Solution& sol, const char* szStation, const QString& strNode) {
     const StationDef* pSt = sol.station(QString::fromUtf8(szStation));
     return pSt ? pSt->flow.node(strNode) : nullptr;
+}
+
+// 20261006 ZJH P1-7 定位节点的品种模板（参数 products 解析成对象；没有 / 写坏了给空对象）
+QJsonObject productsOf(const FlowNode& node) {
+    return QJsonDocument::fromJson(node.params.value(QStringLiteral("products")).toString().toUtf8()).object();
 }
 
 // 20261006 ZJH 警告里有没有含某段文字的
@@ -340,13 +356,46 @@ const QString& sampleRoot() {
 }
 bool sampleMissing() { return !QDir(sampleRoot()).exists(); }
 
+// 20261006 ZJH P1-7 端到端：夹具 PLC 的寄存器基址（WorkStationConfig.xml 的 RegAddress）
+constexpr int kFixtureB = 500;
+
+// 20261006 ZJH PLC 一侧：双字（低字在前）写
+void pokeDwords(FakePlc& plc, int nAddr, const std::vector<std::int32_t>& vec) {
+    QVector<quint16> w;   // 20261006 ZJH 字
+    for (std::int32_t v : vec) {
+        const auto u = static_cast<std::uint32_t>(v);
+        w << static_cast<quint16>(u & 0xFFFFu) << static_cast<quint16>(u >> 16);
+    }
+    plc.poke(nAddr, w);
+}
+// 20261006 ZJH PLC 一侧：双字读
+std::int32_t peekDword(const FakePlc& plc, int nAddr) {
+    const QVector<quint16> w = plc.peek(nAddr, 2);
+    REQUIRE(w.size() == 2);
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(w[0]) | (static_cast<std::uint32_t>(w[1]) << 16));
+}
+// 20261006 ZJH PLC 发一条指令并等视觉回复：清视觉触发与结果区 → 写 [1, 码, P1..P5] → 等 B+50 = 1。返回 B+54 的结果码；等不到给 INT32_MIN
+std::int32_t plcCommand(FakePlc& plc, int nCode, std::array<int, 5> anP, int nMaxMs = 8000) {
+    pokeDwords(plc, kFixtureB + 50, {0, 0, 0, 0, 0});
+    pokeDwords(plc, kFixtureB, {1, nCode, anP[0], anP[1], anP[2], anP[3], anP[4]});
+    QElapsedTimer t;
+    t.start();
+    // 20261006 ZJH 等视觉触发
+    while (t.elapsed() < nMaxMs && peekDword(plc, kFixtureB + 50) != 1) {
+        QThread::msleep(5);
+    }
+    if (peekDword(plc, kFixtureB + 50) != 1) return std::numeric_limits<std::int32_t>::min();   // 20261006 ZJH 没回
+    CHECK(peekDword(plc, kFixtureB + 52) == nCode);   // 20261006 ZJH 回显码
+    return peekDword(plc, kFixtureB + 54);             // 20261006 ZJH 结果码
+}
+
 }  // namespace
 
 // ============================================================================
 // 20261006 ZJH 导入生成的东西
 // ============================================================================
 
-TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / 资产 / 位置映射 / 运行数据都对；重训失败与 301 只是警告；别的品种模板登记；重导不重复") {
+TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / 资产 / 位置映射 / 运行数据都对；重训失败与 301 只是警告；品种模板（P1-7）；重导不重复") {
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));
     RootGuard root;
     Fixture fx;
@@ -426,25 +475,27 @@ TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / �
     CHECK(pPos1->object.strNode == QString::fromUtf8(quartz::app::kAlignImportObjectNode));
     CHECK(pPos1->target.strNode.isEmpty());
     CHECK(sol.comm.value(QStringLiteral("channels")).toArray().size() == 1);   // 20261006 ZJH 一条 PLC 通道
-    // ---- 20261006 ZJH 运行数据落盘；当前品种 2 没有模板 → 来源品种 1；品种 2、3（补齐的）登记「模板没装进位置工位」----
+    // ---- 20261006 ZJH P1-7 品种模板：夹具只有品种 1 有模板 → 三个节点的品种模板都只有键 "0"，内容与顶层同（顶层取有模板的最小品种）----
+    for (const FlowNode* pNode : {pTgt, pCal, pObj1}) {
+        const QJsonObject oProducts = productsOf(*pNode);
+        CHECK(oProducts.keys() == QStringList{QStringLiteral("0")});
+        CHECK(oProducts.value(QStringLiteral("0")).toObject().value(QStringLiteral("refImage")).toString() == pNode->params.value(QStringLiteral("refImage")).toString());
+    }
+    CHECK(productsOf(*pTgt).value(QStringLiteral("0")).toObject().value(QStringLiteral("candidates")).toArray().at(0).toObject().value(QStringLiteral("refImage")).toString() == strRef1);
+    // ---- 20261006 ZJH 运行数据落盘；P1-7 起品种表里不再有「模板没装进位置工位」的登记（D-084 / D-098 撤销）----
     AlignDataStore store(AlignDataStore::dirFor(root.recipes(), QStringLiteral("WS0")), cfg.vecWorkstations[0].storeShape());
     REQUIRE_MESSAGE(store.load(&strErr), s8(strErr));
     const std::shared_ptr<const AlignProductTable> pTable = store.products();
     REQUIRE(pTable);
     REQUIRE(pTable->vecProducts.size() == 3);
-    int nSource = -9;
-    CHECK_FALSE(alignTemplatesNotLoaded(pTable->vecProducts[0], kAlignTplKindTarget, 0, &nSource));
-    CHECK(alignTemplatesNotLoaded(pTable->vecProducts[1], kAlignTplKindTarget, 0, &nSource));
-    CHECK(nSource == 0);
-    CHECK(alignTemplatesNotLoaded(pTable->vecProducts[1], kAlignTplKindObject, 1, nullptr));
-    CHECK(alignTemplatesNotLoaded(pTable->vecProducts[1], kAlignTplKindCalib, 0, nullptr));
-    CHECK_FALSE(alignTemplatesNotLoaded(pTable->vecProducts[1], kAlignTplKindObject, 0, nullptr));   // 20261006 ZJH 两边都没有 = 相同
-    CHECK(alignTemplatesNotLoaded(pTable->vecProducts[2], kAlignTplKindTarget, 0, nullptr));
-    // ---- 20261006 ZJH 警告（不算失败）：标定模板 1×1 重训失败、301 不可用、当前品种没模板、别的品种登记 ----
+    for (const AlignProduct& product : pTable->vecProducts) CHECK_FALSE(product.extra.contains(QLatin1String(kAlignLegacyTplNotLoadedKey)));
+    CHECK_FALSE(pTable->extra.contains(QLatin1String(kAlignLegacyTplNotLoadedDefaultKey)));
+    // ---- 20261006 ZJH 警告（不算失败）：标定模板 1×1 重训失败、301 不可用；P1-7 起不再有「与来源品种不同」「当前品种没模板」的告警 ----
     CHECK(warnHas(out, QStringLiteral("重训失败")));
     CHECK(warnHas(out, QStringLiteral("301")));
-    CHECK(warnHas(out, QStringLiteral("当前品种 2 没有定位模板")));
-    CHECK(warnHas(out, QStringLiteral("品种 2, 3 的定位模板")));
+    CHECK_FALSE(warnHas(out, QStringLiteral("不同或没有")));
+    CHECK_FALSE(warnHas(out, QStringLiteral("没有定位模板")));
+    CHECK(out.nTemplates == 4);   // 20261006 ZJH A、B、C、标定（1×1 照装）
     // ---- 20261006 ZJH 重导一次：工位不重复、同名工位整个换掉（记一条），资产照旧 ----
     const QMap<QString, QByteArray> assetsBefore = treeOf(root.recipes() + QStringLiteral("/assets"));   // 20261006 ZJH 评审 m8：内容相同 = 名字相同，一个文件都不该多
     AlignImportOutcome out2;
@@ -683,7 +734,8 @@ TEST_CASE("P1-5b 评审 m4 标定模板 0 不可用：标定类整类按不可�
     }
 }
 
-TEST_CASE("P1-5b 评审 m11 导入后加大品种数：新加的品种按「模板没装进位置工位」登记（来源品种有模板的位置、类别），来源品种不变") {
+TEST_CASE("P1-7 旧数据迁移：品种 extra 的 bvTemplatesNotLoaded 与品种表顶层的 bvTemplatesNotLoadedDefault 读到即丢、存盘不再写；"
+          "导入后加大品种数，新品种不带任何登记（D-098 撤销）") {
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));
     RootGuard root;
     Fixture fx;
@@ -696,25 +748,43 @@ TEST_CASE("P1-5b 评审 m11 导入后加大品种数：新加的品种按「模�
     QString strErr;
     REQUIRE_MESSAGE(AlignConfig::fromJson(sol.align, &cfg, &strErr), s8(strErr));
     REQUIRE(cfg.vecWorkstations.size() == 1);
-    // 20261006 ZJH 结构页把品种数调大 → AlignWiring::ensureProductCounts / 引擎 start 都走 AlignDataStore::ensureProductCount
-    AlignDataStore store(AlignDataStore::dirFor(root.recipes(), QStringLiteral("WS0")), cfg.vecWorkstations[0].storeShape());
+    const QString strDir = AlignDataStore::dirFor(root.recipes(), QStringLiteral("WS0"));   // 20261006 ZJH 运行数据目录
+    // ---- 20261006 ZJH ① 旧数据：把 P1-5b 写的两种登记塞进品种表（模拟老版本导入过的现场数据）----
+    {
+        AlignProductTable t;                                             // 20261006 ZJH 读盘上的品种表
+        {
+            AlignDataStore store(strDir, cfg.vecWorkstations[0].storeShape());
+            REQUIRE_MESSAGE(store.load(&strErr), s8(strErr));
+            REQUIRE(store.products());
+            t = *store.products();
+        }
+        QJsonObject oLegacy = t.toJson();                                // 20261006 ZJH 整份 JSON
+        QJsonArray arrProducts = oLegacy.value(QStringLiteral("products")).toArray();
+        REQUIRE(arrProducts.size() == 3);
+        QJsonObject p1 = arrProducts.at(1).toObject();
+        p1.insert(QLatin1String(kAlignLegacyTplNotLoadedKey), QJsonObject{{QStringLiteral("source"), 0}, {QStringLiteral("target"), QJsonArray{0}}});
+        arrProducts[1] = p1;
+        oLegacy.insert(QStringLiteral("products"), arrProducts);
+        oLegacy.insert(QLatin1String(kAlignLegacyTplNotLoadedDefaultKey), QJsonObject{{QStringLiteral("source"), 0}, {QStringLiteral("calib"), QJsonArray{0}}});
+        // 20261006 ZJH 读回：两个键都被丢掉
+        AlignProductTable tRead;
+        REQUIRE_MESSAGE(AlignProductTable::fromJson(oLegacy, &tRead, &strErr), s8(strErr));
+        CHECK_FALSE(tRead.vecProducts[1].extra.contains(QLatin1String(kAlignLegacyTplNotLoadedKey)));
+        CHECK_FALSE(tRead.extra.contains(QLatin1String(kAlignLegacyTplNotLoadedDefaultKey)));
+        // 20261006 ZJH 写出：也就不再有
+        const QJsonObject oWritten = tRead.toJson();
+        CHECK_FALSE(oWritten.contains(QLatin1String(kAlignLegacyTplNotLoadedDefaultKey)));
+        CHECK_FALSE(oWritten.value(QStringLiteral("products")).toArray().at(1).toObject().contains(QLatin1String(kAlignLegacyTplNotLoadedKey)));
+    }
+    // ---- 20261006 ZJH ② 导入后结构页把品种数调大（AlignWiring::ensureProductCounts / 引擎 start 都走 ensureProductCount）：新品种不带登记 ----
+    AlignDataStore store(strDir, cfg.vecWorkstations[0].storeShape());
     REQUIRE_MESSAGE(store.load(&strErr), s8(strErr));
     REQUIRE(store.productCount() == 3);
     REQUIRE_MESSAGE(store.ensureProductCount(5, &strErr), s8(strErr));
     const std::shared_ptr<const AlignProductTable> pTable = store.products();
     REQUIRE(pTable);
     REQUIRE(pTable->vecProducts.size() == 5);
-    // 20261006 ZJH 新品种 4、5：来源品种（品种 1）有模板的（位置, 类别）都登记——引擎拍它们报定位工具无效，不拿品种 1 的模板去搜
-    for (int p = 3; p < 5; ++p) {
-        INFO("品种下标 ", p);
-        int nSource = -9;
-        CHECK(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindTarget, 0, &nSource));
-        CHECK(nSource == 0);
-        CHECK(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindObject, 1, nullptr));
-        CHECK(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindCalib, 0, nullptr));
-        CHECK_FALSE(alignTemplatesNotLoaded(pTable->vecProducts[p], kAlignTplKindObject, 0, nullptr));   // 20261006 ZJH 来源品种这里也没有 = 相同
-    }
-    CHECK_FALSE(alignTemplatesNotLoaded(pTable->vecProducts[0], kAlignTplKindTarget, 0, nullptr));   // 20261006 ZJH 来源品种自己不登记
+    for (const AlignProduct& product : pTable->vecProducts) CHECK_FALSE(product.extra.contains(QLatin1String(kAlignLegacyTplNotLoadedKey)));
 }
 
 // ============================================================================
@@ -1034,35 +1104,220 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
 }
 
 // ============================================================================
-// 20261006 ZJH 引擎侧：模板没装进位置工位的品种报定位工具无效
+// 20261006 ZJH 引擎侧：P1-5b 的「模板没装进位置工位」登记已撤销（P1-7，D-084）
 // ============================================================================
 
-TEST_CASE("P1-5b 品种的模板没装进位置工位：拍这一侧报定位工具无效（不拿别的品种的模板去搜），另一侧照常") {
+TEST_CASE("P1-7 旧数据里的 bvTemplatesNotLoaded 登记被忽略：引擎照常拍（请求带当前品种号），不再按登记报定位工具无效") {
     AlignEngineRig rig;
     rig.plcCurrentAxis(1.0, 2.0, 0.0);
-    // 20261006 ZJH 品种 1：目标位置 2 与标定位置 1 的模板不是位置工位里装的那份（来源品种 2）
+    // 20261006 ZJH 品种 1 带一份 P1-5b 写的登记（目标位置 2、标定位置 1「没装进位置工位」）
     REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
         QJsonObject o;
         o.insert(QStringLiteral("source"), 1);
-        o.insert(QLatin1String(kAlignTplKindTarget), QJsonArray{1});
-        o.insert(QLatin1String(kAlignTplKindCalib), QJsonArray{0});
-        p.extra.insert(QLatin1String(kAlignTplNotLoadedKey), o);
+        o.insert(QStringLiteral("target"), QJsonArray{1});
+        o.insert(QStringLiteral("calib"), QJsonArray{0});
+        p.extra.insert(QLatin1String(kAlignLegacyTplNotLoadedKey), o);
     }));
     QString strErr;
     REQUIRE_MESSAGE(rig.start(&strErr), s8(strErr));
     const int nCallsBefore = static_cast<int>(rig.port.calls().size());
     const PlcReply tgt = rig.runCommand(20, {5});   // 20261006 ZJH FTGT 全部位置
     REQUIRE(tgt.bDone);
-    CHECK(tgt.nR != 0);                             // 20261006 ZJH 回失败
-    const AlignEngineStatus st = rig.engine->status();
-    CHECK(st.eLastError == AlignErrCode::TargetSearchToolInvalid);
-    CHECK(st.vecLastErrorPositions == QVector<int>{1});
-    CHECK(st.strLastError.contains(QStringLiteral("没装进位置工位")));
-    CHECK(static_cast<int>(rig.port.calls().size()) == nCallsBefore);   // 20261006 ZJH 没去拍
-    const PlcReply obj = rig.runCommand(25, {5});   // 20261006 ZJH FOBJ：对象侧没登记，照常
-    REQUIRE(obj.bDone);
-    CHECK(obj.nR == 0);
+    CHECK(tgt.nR == 0);                             // 20261006 ZJH 照常成功
+    const QVector<quartz::test::FakePositionPort::Call> vecCalls = rig.port.calls();
+    REQUIRE(static_cast<int>(vecCalls.size()) == nCallsBefore + 1);   // 20261006 ZJH 去拍了
+    for (const PosRequest& r : vecCalls.last().vecReq) CHECK(r.nProduct == 0);
+    CHECK(rig.engine->status().eLastError == AlignErrCode::Ok);
     rig.engine->stop(true);
+}
+
+// ============================================================================
+// 20261006 ZJH P1-7 按品种切模板：多品种导入与端到端（用户 10-06 裁定，差异登记表 D-102）
+// ============================================================================
+
+TEST_CASE("P1-7 多品种导入：品种 1 / 2 各一套模板 → 节点的品种模板含两个品种（各自的训练图资产、参考点），顶层 = 当前品种的；"
+          "内容相同的模板图只存一份；某品种某类模板不可用只告警，不再报「与来源品种不同」") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    // 20261006 ZJH 品种 2：目标位置 0 = D（与品种 1 不同）；对象位置 1 = 与品种 1 逐字节相同（BV「复制品种」的样子）；标定位置 0 的 Model.xml 坏了（不可用）
+    fx.writeTemplate(QStringLiteral("WS0/Jobs/002/TargetModels/Pos0_M0"), kD, kDx, kDy);
+    copyTree(fx.p(QStringLiteral("WS0/Jobs/001/ObjectModels/Pos1_M0")), fx.p(QStringLiteral("WS0/Jobs/002/ObjectModels/Pos1_M0")));
+    writeBytes(fx.p(QStringLiteral("WS0/JobCalibs/002/CalibModels/Pos0_M0/Model.xml")), QByteArrayLiteral("<Config><ToolType>101</ToolType></Config>"));
+    writeBytes(fx.p(QStringLiteral("WS0/JobCalibs/002/CalibModels/Pos0_M0/Model.bmp")), fileBytes(fx.p(QStringLiteral("WS0/JobCalibs/001/CalibModels/Pos0_M0/Model.bmp"))));
+    Solution sol = baseSolution();
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+    INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
+    const FlowNode* pTgt = nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportTargetNode));
+    const FlowNode* pCal = nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportCalibNode));
+    const FlowNode* pObj = nodeOf(sol, kStation1, QString::fromUtf8(quartz::app::kAlignImportObjectNode));
+    REQUIRE(pTgt != nullptr);
+    REQUIRE(pCal != nullptr);
+    REQUIRE(pObj != nullptr);
+    const QString strRefA = QStringLiteral("assets/WS0-位置1/目标Mark_M0_%1.ref.bmp").arg(md5Hex12(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0/Model.bmp"))));   // i18n: skip
+    const QString strRefD = QStringLiteral("assets/WS0-位置1/目标Mark_M0_%1.ref.bmp").arg(md5Hex12(fx.p(QStringLiteral("WS0/Jobs/002/TargetModels/Pos0_M0/Model.bmp"))));   // i18n: skip
+    // ---- 20261006 ZJH 目标：品种模板有品种 1（A + 候补 B）与品种 2（D）；顶层 = 当前品种（夹具当前品种是 2）的 D ----
+    const QJsonObject oTgt = productsOf(*pTgt);
+    CHECK(oTgt.keys() == QStringList{QStringLiteral("0"), QStringLiteral("1")});
+    CHECK(oTgt.value(QStringLiteral("0")).toObject().value(QStringLiteral("refImage")).toString() == strRefA);
+    CHECK(oTgt.value(QStringLiteral("0")).toObject().value(QStringLiteral("modelPointX")).toDouble() == doctest::Approx(kAx));
+    CHECK(oTgt.value(QStringLiteral("1")).toObject().value(QStringLiteral("refImage")).toString() == strRefD);
+    CHECK(oTgt.value(QStringLiteral("1")).toObject().value(QStringLiteral("modelPointX")).toDouble() == doctest::Approx(kDx));
+    CHECK(oTgt.value(QStringLiteral("1")).toObject().value(QStringLiteral("candidates")).toArray().at(0).isNull());
+    CHECK(pTgt->params.value(QStringLiteral("refImage")).toString() == strRefD);
+    CHECK(fileBytes(root.recipes() + QLatin1Char('/') + strRefD) == fileBytes(fx.p(QStringLiteral("WS0/Jobs/002/TargetModels/Pos0_M0/Model.bmp"))));
+    // ---- 20261006 ZJH 对象：两个品种内容相同 → 同一个资产名，盘上只有一份 ----
+    const QJsonObject oObj = productsOf(*pObj);
+    CHECK(oObj.keys() == QStringList{QStringLiteral("0"), QStringLiteral("1")});
+    CHECK(oObj.value(QStringLiteral("0")).toObject().value(QStringLiteral("refImage")).toString()
+          == oObj.value(QStringLiteral("1")).toObject().value(QStringLiteral("refImage")).toString());
+    CHECK(QDir(root.recipes() + QStringLiteral("/assets/WS0-位置2")).entryList({QStringLiteral("对象Mark_M0_*.ref.bmp")}, QDir::Files).size() == 1);   // i18n: skip
+    // ---- 20261006 ZJH 标定：品种 2 的标定模板不可用 → 只告警、品种模板里只有品种 1 ----
+    CHECK(productsOf(*pCal).keys() == QStringList{QStringLiteral("0")});
+    CHECK(warnHas(out, QStringLiteral("JobCalibs/002")));
+    CHECK(warnHas(out, QStringLiteral("模板不可用")));
+    // ---- 20261006 ZJH 不再有「与来源品种不同」「当前品种没有模板」一类的告警；模板份数是全部品种合计 ----
+    CHECK_FALSE(warnHas(out, QStringLiteral("不同或没有")));
+    CHECK_FALSE(warnHas(out, QStringLiteral("没有定位模板")));
+    CHECK(out.nTemplates == 6);   // 20261006 ZJH 品种 1：A、B、C、标定；品种 2：D、C'
+    // ---- 20261006 ZJH 生成的参数新节点收得下（装配时同一条路；顶层训练图是资产相对路径，按运行根解）----
+    std::unique_ptr<quartz::abi::ITool> pTool = registry().create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(pTgt->params, &strErr), s8(strErr));
+}
+
+TEST_CASE("P1-7 S-CFG-13 端到端：真装配器 + 模拟相机出合成图 + 导入的位置工位 + 对位引擎经 PLC：当前品种 2 的 FTGT / FOBJ 用品种 2 的模板找到 D / E；"
+          "FSPC 切到品种 1 后用品种 1 的模板找到 A / C；切到没有模板的品种 3：FTGT 报目标模板无效 2011，FCLB 不走位报 2015") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    fx.writeTemplate(QStringLiteral("WS0/Jobs/002/TargetModels/Pos0_M0"), kD, kDx, kDy);   // 20261006 ZJH 品种 2 的目标
+    fx.writeTemplate(QStringLiteral("WS0/Jobs/002/ObjectModels/Pos1_M0"), kE, kEx, kEy);   // 20261006 ZJH 品种 2 的对象
+    // 20261006 ZJH 夹具品种 1 用 2v2 方式 7（BV 粗定位只出 aux0，装配期点名拒）：换成方式 0，导入的方案才装得起来
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));
+    // 20261006 ZJH 搜索图：A、C（品种 1）与 D、E（品种 2）都在原位
+    const QString strScene = fx.tmp.path() + QStringLiteral("/scene_products");
+    QDir().mkpath(strScene);
+    scene({kA, kC, kD, kE}).WriteImage("png", 0, (strScene + QStringLiteral("/frame.png")).toUtf8().constData());
+    Solution sol = Solution::makeEmpty(QStringLiteral("P1-7"));
+    QJsonObject camA;
+    camA.insert(QStringLiteral("folder"), strScene);   // 20261006 ZJH 模拟相机回放搜索图（软触发一次出一帧）
+    camA.insert(QStringLiteral("loop"), true);
+    sol.cameras.insert(QStringLiteral("SimA"), camA);
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+    FakePlc plc{FakePlc::Dialect::PcLink, 1024};   // 20261006 ZJH PLC：导入生成的通道改接它
+    QString strErr;
+    REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));
+    {
+        QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();
+        REQUIRE(arr.size() == 1);
+        QJsonObject ch = arr.at(0).toObject();
+        QJsonObject tr = ch.value(QStringLiteral("transport")).toObject();
+        tr.insert(QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+        tr.insert(QStringLiteral("port"), static_cast<int>(plc.port()));
+        ch.insert(QStringLiteral("transport"), tr);
+        arr[0] = ch;
+        sol.comm.insert(QStringLiteral("channels"), arr);
+    }
+    quartz::vision::SimCameraConfig camTemplate;   // 20261006 ZJH 模拟相机模板（回放目录决定图幅）
+    camTemplate.nPoolBlocks = 16;
+    SolutionAssembler assembler{registry()};
+    AlignAssembler alignAsm;                       // 20261006 ZJH 声明在装配器之后：先析构（摘钩子）
+    AlignEngineOptions eo;                         // 20261006 ZJH 节拍调短（生产不改）
+    eo.nStartupDelayMs = 0;
+    eo.nPollIdleMs = 5;
+    eo.nAfterCommandMs = 1;
+    eo.nWatchdogPeriodMs = 0;
+    alignAsm.setEngineOptions(eo);
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), s8(strErr));
+    REQUIRE_MESSAGE(alignAsm.start(&strErr), s8(strErr));
+    quartz::align::AlignEngine* pEngine = alignAsm.engine(QStringLiteral("WS0"));
+    REQUIRE(pEngine != nullptr);
+    REQUIRE(pEngine->status().nCurrentProduct == 1);   // 20261006 ZJH 夹具当前品种 = 2
+    // 20261006 ZJH 发一条指令，等引擎把这条指令之后的状态快照发布出来（回复先写给 PLC、快照随后发布：直接读会读到上一条的）
+    QElapsedTimer tm;
+    const auto fnCommand = [&](int nCode, std::array<int, 5> anP) {
+        const quint64 nBefore = pEngine->status().nCommandCount;   // 20261006 ZJH 发之前的指令数
+        const std::int32_t nR = plcCommand(plc, nCode, anP);        // 20261006 ZJH 发并等回复
+        QElapsedTimer tw;
+        tw.start();
+        // 20261006 ZJH 等快照跟上（最多 2 s）
+        while (pEngine->status().nCommandCount <= nBefore && tw.elapsed() < 2000) QThread::msleep(2);
+        return nR;
+    };
+    // 20261006 ZJH 拍一次目标（位置 1）/ 对象（位置 2），交回结果码（与耗时）
+    const auto fnFtgt = [&](qint64* pMs) {
+        tm.restart();
+        const std::int32_t nR = fnCommand(20, {1, 0, 0, 0, 0});
+        if (pMs != nullptr) *pMs = tm.elapsed();
+        INFO("FTGT：", s8(pEngine->status().strLastError));
+        return nR;
+    };
+    const auto fnFobj = [&]() {
+        const std::int32_t nR = fnCommand(25, {2, 0, 0, 0, 0});
+        INFO("FOBJ：", s8(pEngine->status().strLastError));
+        return nR;
+    };
+    // ---- 20261006 ZJH ① 当前品种 2：第一次拍目标在那一帧里训练 D，找到 D；对象找到 E ----
+    qint64 nFirstMs = 0;
+    REQUIRE(fnFtgt(&nFirstMs) == 0);
+    AlignEngineStatus st = pEngine->status();
+    REQUIRE(st.vecTarget.size() == 2);
+    CHECK(st.vecTarget[0].bValid);
+    CHECK(std::abs(st.vecTarget[0].dX - kDx) <= kPosTol);
+    CHECK(std::abs(st.vecTarget[0].dY - kDy) <= kPosTol);
+    REQUIRE(fnFobj() == 0);
+    st = pEngine->status();
+    REQUIRE(st.vecObject.size() == 2);
+    CHECK(std::abs(st.vecObject[1].dX - kEx) <= kPosTol);
+    CHECK(std::abs(st.vecObject[1].dY - kEy) <= kPosTol);
+    qint64 nAgainMs = 0;
+    REQUIRE(fnFtgt(&nAgainMs) == 0);   // 20261006 ZJH 再拍一次：命中缓存
+    MESSAGE("品种 2 首次 FTGT（含训练 D）" << nFirstMs << " ms，再次 " << nAgainMs << " ms");
+    // ---- 20261006 ZJH ② FSPC 切到品种 1：目标用 A、对象用 C ----
+    REQUIRE(fnCommand(5, {1, 0, 0, 0, 0}) == 0);
+    REQUIRE(pEngine->status().nCurrentProduct == 0);
+    qint64 nSwitchMs = 0;
+    REQUIRE(fnFtgt(&nSwitchMs) == 0);
+    MESSAGE("切到品种 1 后首次 FTGT（含训练 A）" << nSwitchMs << " ms");
+    st = pEngine->status();
+    CHECK(std::abs(st.vecTarget[0].dX - kAx) <= kPosTol);
+    CHECK(std::abs(st.vecTarget[0].dY - kAy) <= kPosTol);
+    CHECK(st.vecTarget[0].nCandidate == 0);
+    REQUIRE(fnFobj() == 0);
+    st = pEngine->status();
+    CHECK(std::abs(st.vecObject[1].dX - kCx) <= kPosTol);
+    CHECK(std::abs(st.vecObject[1].dY - kCy) <= kPosTol);
+    // ---- 20261006 ZJH ③ 切回品种 2：不重训（缓存），照样找到 D ----
+    REQUIRE(fnCommand(5, {2, 0, 0, 0, 0}) == 0);
+    REQUIRE(fnFtgt(nullptr) == 0);
+    CHECK(std::abs(pEngine->status().vecTarget[0].dX - kDx) <= kPosTol);
+    // ---- 20261006 ZJH ④ 切到品种 3（没有模板）：FTGT 节点报未训练 → 目标模板无效 2011、回失败 ----
+    REQUIRE(fnCommand(5, {3, 0, 0, 0, 0}) == 0);
+    CHECK(fnFtgt(nullptr) != 0);
+    st = pEngine->status();
+    CHECK(st.eLastError == AlignErrCode::TargetSearchToolInvalid);
+    CHECK(st.vecLastErrorPositions == QVector<int>{0});
+    // ---- 20261006 ZJH ⑤ 品种 3 标定（FCLB 对象、标定号 1）：位置端口查到标定节点没有品种 3 的模板 → 不走位、报 2015 ----
+    const quint64 nReqBefore = alignAsm.port().requestCount();
+    CHECK(fnCommand(10, {1, 1, 0, 0, 0}) != 0);
+    st = pEngine->status();
+    CHECK(st.eLastError == AlignErrCode::CalibSearchToolInvalid);
+    CHECK(st.nMmvaCount == 0);                                      // 20261006 ZJH 没走位
+    CHECK(alignAsm.port().requestCount() == nReqBefore);            // 20261006 ZJH 没拍
+    CHECK(alignAsm.port().hasProductTemplate(QString::fromUtf8(kStation0), QString::fromUtf8(quartz::app::kAlignImportCalibNode), 0, g_bNoStop, nullptr));
+    CHECK(alignAsm.port().hasProductTemplate(QString::fromUtf8(kStation0), QString::fromUtf8(quartz::app::kAlignImportTargetNode), 1, g_bNoStop, nullptr));
+    alignAsm.stop();
+    assembler.stopAll();
 }
 
 // ============================================================================
@@ -1102,13 +1357,77 @@ TEST_CASE("P1-5b BV 样例（本机有 VSConfig 才跑）：整套导入成可�
     MESSAGE("BV 样例导入耗时：首次 ", nFirstMs, " ms，重导入 ", nAgainMs, " ms");
     CHECK(out.lstStations.size() == nPositions);
     CHECK(sol.stations.size() == nPositions);
+    // 20261006 ZJH P1-7 不再有「品种 2…10 的模板与位置工位里的不同」一类告警（D-084 撤销）
+    CHECK_FALSE(warnHas(out, QStringLiteral("不同或没有")));
+    CHECK_FALSE(warnHas(out, QStringLiteral("没有定位模板")));
+    // 20261006 ZJH P1-7 有模板的品种：样例每个工位只有品种 1（Jobs/001、JobCalibs/001）有模板——逐工位从导入结果里数
+    QHash<QString, QSet<QString>> mapTplProducts;   // 20261006 ZJH BV 工位 → 有 P1 模板（目标 / 对象 / 标定）的品种键
+    for (const BvTemplateRef& ref : res.vecTemplates) {
+        if (ref.strKind == QLatin1String("Target") || ref.strKind == QLatin1String("Object") || ref.strKind == QLatin1String("Calib")) {
+            mapTplProducts[ref.strWorkstation].insert(QString::number(ref.nProduct));
+        }
+    }
     int nBvNodes = 0;   // 20261006 ZJH BV 粗定位节点数
     for (const StationDef& st : sol.stations) {
+        const QString strWs = st.strName.section(QLatin1Char('-'), 0, 0);   // 20261006 ZJH 「WS0-位置1」→ WS0
         for (const FlowNode& n : st.flow.nodes) {
-            if (n.strType == QStringLiteral("BvRoughLocate")) ++nBvNodes;
+            if (n.strType != QStringLiteral("BvRoughLocate")) continue;
+            ++nBvNodes;
+            // 20261006 ZJH 节点的品种模板只含有模板的品种（都能被选用），且至少有一个
+            const QStringList lstKeys = productsOf(n).keys();
+            CAPTURE(s8(st.strName + QLatin1Char('/') + n.strName));
+            CHECK_FALSE(lstKeys.isEmpty());
+            for (const QString& strKey : lstKeys) CHECK(mapTplProducts.value(strWs).contains(strKey));
         }
     }
     CHECK(nBvNodes == 14);   // 20261006 ZJH 16 份 101 里目标 / 对象 / 标定 14 份（WS0 的 2 份虚拟对象归 P2 不装）
+    // 20261006 ZJH P1-7 首次切品种的训练耗时（现场模板）：顶层模板清空（不让它在装配时先训好、被品种共用），product = 0 第一次跑 = 在这一帧里训练，
+    // 再跑一次 = 命中缓存；没有模板的品种（下标 1）报 −12。图用该品种模板 0 的训练图本身（参考点应回到训练时的位置）
+    {
+        qint64 nFirstMax = 0, nAgainMax = 0;   // 20261006 ZJH 各节点里最长的一次
+        for (const StationDef& st : sol.stations) {
+            for (const FlowNode& n : st.flow.nodes) {
+                if (n.strType != QStringLiteral("BvRoughLocate")) continue;
+                CAPTURE(s8(st.strName + QLatin1Char('/') + n.strName));
+                std::unique_ptr<quartz::abi::ITool> pTool = registry().create(QStringLiteral("BvRoughLocate"));
+                REQUIRE(pTool);
+                quartz::abi::ParamSet ps = n.params;            // 20261006 ZJH 生成的参数
+                ps.set(QStringLiteral("refImage"), QString());  // 20261006 ZJH 顶层不训
+                ps.set(QStringLiteral("candidates"), QString());
+                ps.set(QStringLiteral("product"), 0);           // 20261006 ZJH 用品种 1 的模板集
+                REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+                const QString strRef = root.recipes() + QLatin1Char('/') + productsOf(n).value(QStringLiteral("0")).toObject().value(QStringLiteral("refImage")).toString();
+                HalconCpp::HImage img;                          // 20261006 ZJH 训练图本身当搜索图
+                img.ReadImage(strRef.toUtf8().constData());
+                quartz::abi::ResultTable table;                 // 20261006 ZJH 结果表
+                table.setImage(QString::fromUtf8(quartz::app::kAlignImportSourceNode), QStringLiteral("image"), img);
+                std::atomic_bool bStop{false};                  // 20261006 ZJH 急停旗
+                quartz::abi::RunContext rc;                     // 20261006 ZJH 运行上下文
+                auto pFrame = std::make_shared<quartz::abi::Frame>();
+                pFrame->hoImage = img;
+                rc.frame = pFrame;
+                rc.pTable = &table;
+                rc.pStop = &bStop;
+                quartz::abi::ToolContext ctx(rc);               // 20261006 ZJH 节点上下文
+                ctx.strNode = n.strName;
+                QElapsedTimer tmRun;
+                tmRun.start();
+                REQUIRE_MESSAGE(pTool->run(ctx) == quartz::abi::ToolStatus::Ok, s8(ctx.strError));   // 20261006 ZJH 首次：训练 + 找
+                const qint64 nRunFirstMs = tmRun.elapsed();
+                CHECK(table.scalar(n.strName + QStringLiteral(".found")).value(0).toBool());
+                tmRun.restart();
+                REQUIRE(pTool->run(ctx) == quartz::abi::ToolStatus::Ok);                              // 20261006 ZJH 再次：命中缓存
+                const qint64 nRunAgainMs = tmRun.elapsed();
+                nFirstMax = std::max(nFirstMax, nRunFirstMs);
+                nAgainMax = std::max(nAgainMax, nRunAgainMs);
+                ps.set(QStringLiteral("product"), 1);           // 20261006 ZJH 品种 2：样例里没有模板
+                REQUIRE(pTool->applyParams(ps, &strErr));
+                CHECK(pTool->run(ctx) == quartz::abi::ToolStatus::ConfigError);
+                CHECK(table.scalar(n.strName + QStringLiteral(".err")).value(0).toInt() == -12);
+            }
+        }
+        MESSAGE("BV 样例模板首次切品种（这一帧里训练 + 找）最长 " << nFirstMax << " ms，命中缓存后最长 " << nAgainMax << " ms");
+    }
     // 20261006 ZJH 装配：PLC 通道改接本机 FakePlc，相机是模拟相机
     FakePlc plc{FakePlc::Dialect::PcLink, 1024};
     REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));

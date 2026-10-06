@@ -169,13 +169,8 @@ bool AlignEngine::precheckSnap(const SnapSpec& spec) {
                      QCoreApplication::translate("AlignEngine", "位置没有映射工位或定位节点"));
             return false;
         }
-        // 20261006 ZJH P1-5b 映射了、但当前品种的这一侧模板没装进位置工位（导入只装来源品种的模板）：同样按该侧模板无效
-        const char* szTool = (eToolSide == MarkSide::Target) ? kAlignTplKindTarget : kAlignTplKindObject;      // 20261006 ZJH 查的一侧
-        const char* szSearch = (spec.eSide == MarkSide::Target) ? kAlignTplKindTarget : kAlignTplKindObject;   // 20261006 ZJH 搜的一侧
-        const AlignErrCode eCode = (eToolSide == MarkSide::Target) ? AlignErrCode::TargetSearchToolInvalid : AlignErrCode::ObjectSearchToolInvalid;   // 20261006 ZJH 报哪个码
-        if (templatesMissing(szTool, p, eCode) || (spec.eSide != eToolSide && templatesMissing(szSearch, p, eCode))) {
-            return false;   // 20261006 ZJH 已记错误码与说明
-        }
+        // 20261006 ZJH P1-7 撤销 P1-5b 的「模板没装进位置工位」拒拍（D-084 已撤销）：位置工位装了全部品种的模板，
+        // 当前品种在这个位置没有模板时由定位节点报未训练，searchOnce 按该侧模板无效记码（D-102）
     }
     return true;   // 20261005 ZJH 通过
 }
@@ -347,6 +342,7 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
         }
         req.bDropFirstFrame = m_setDropFrame.contains(p);   // 20261005 ZJH QZ-23：刚切过曝光的位置先丢一帧
         req.nAuxNeeded = nAuxNeeded;                        // 20261006 ZJH 这一拍要带回几个辅助点（评审 F1）
+        req.nProduct = m_nProduct;                          // 20261006 ZJH P1-7 当前品种：定位节点用它自己的模板（FSPC 切品种后自然生效）
         vecReq.push_back(req);   // 20261005 ZJH 收进
     }
     // 20261005 ZJH 取图上限 T（S-RT-04）：有位置开了 Gamma 取 5000 ms，否则 1000 ms（软触发，T2 不放宽）
@@ -371,9 +367,13 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
     for (const PosResult& r : vecRes) {
         if (!r.bOk) vecFailed << r.nPosition;
     }
-    // 20261005 ZJH SearchMark 有失败位置时报 2032 并附位置（B:39834-39855）
+    // 20261005 ZJH SearchMark 有失败位置时报 2032 并附位置（B:39834-39855）。
+    // 20261006 ZJH P1-7 其中有定位节点报未训练的（这个品种在该位置没有可用模板）：照 BV 报该侧模板无效（目标 2011 / 对象 2010），优先于 2032
     if (!vecFailed.isEmpty()) {
-        setError(AlignErrCode::SearchToolSearchFailed, vecFailed);
+        const AlignErrCode eToolCode = (spec.eSide == MarkSide::Target) ? AlignErrCode::TargetSearchToolInvalid : AlignErrCode::ObjectSearchToolInvalid;   // 20261006 ZJH 该侧的码
+        if (!noteUntrained(vecRes, eToolCode)) {
+            setError(AlignErrCode::SearchToolSearchFailed, vecFailed);   // 20261006 ZJH 普通的没找到
+        }
     }
     *pResults = vecRes;               // 20261005 ZJH 结果
     *pbAllOk = vecFailed.isEmpty();   // 20261005 ZJH 全部成功

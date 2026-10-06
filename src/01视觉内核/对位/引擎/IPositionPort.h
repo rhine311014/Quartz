@@ -13,6 +13,7 @@
 //     未启用的候补跳过、首个成功即停，S-TL-13 / 04-C1）。一次调用给若干位置同时上膛，共用相机由端口按相机去重、只戳一次（S-RT-09）。
 //   · setExposure = BV 五个 SwitchTo*SearchShutter（不冻结相机直接改参，04 §3.5）；按（位置, 候补）选值是引擎的事。
 //   · 软件 Gamma 不是相机参数（04 §3.3）：引擎把这一轮该用的 Gamma 放进 PosRequest，端口按位置工位的节点参数临时下发（P1-5）。
+//   · 20261006 ZJH P1-7 品种：引擎把当前品种号放进 PosRequest，端口临时下发给定位节点（参数 product），节点用该品种自己的模板（D-102）。
 // 线程：接口方法只在**对位引擎线程**上调用；实现自己保证与工位线程 / 主线程之间的同步。
 // 阻塞上界：snapAndSearch 最长阻塞 nTimeoutMs + 一次流程运行；期间至少每 50 ms 看一次 bStop，置位即尽快返回假（S-RT-02）。
 // 20261006 ZJH 评审 F1（急停挂死）：isReady / setExposure / imageSize 同样带停止标志——它们内部的等待（进拆工位门、等相机控制锁）
@@ -52,7 +53,16 @@ struct PosRequest {
     // 20261006 ZJH 评审 F1：这一拍至少要带回几个辅助点（aux0..aux(n−1)）。2v2 方式 7/8 的重构同时要 aux0 与 aux1（R-002），
     // 引擎此时给 2；端口发现定位节点根本不出这几个辅助点时按「端口拒绝」报（不拿 (0,0) 冒充辅助点去重构、静默算错）
     int nAuxNeeded = 0;
+    // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：当前品种下标（0 起）。端口作为临时参数 product 下发给定位节点（与候补区间同法，
+    // 只生效这一轮），节点用该品种的模板集（BV 每个品种 Jobs/NNN/*Models 各有自己的模板，FSPC 切品种即换模板）。−1 = 不指定（节点用顶层模板）
+    int nProduct = -1;
 };
+
+// 20261006 ZJH P1-7 BV 101 的「训练未成功」错误号（−2 几何 / −12 区域 / −22 固定点，06 §1.13）：定位节点报它 = 这个品种在这个位置
+// 没有可用的模板（没有、或训不成）。引擎据此按 BV 的「定位工具无效」（2011 / 2010 / 2015）报，而不是「定位失败」2032
+inline bool posToolUntrained(int nToolErr) {
+    return nToolErr == -2 || nToolErr == -12 || nToolErr == -22;   // 20261006 ZJH 三种方式的未训练码
+}
 
 // 20261005 ZJH 一个位置这一轮「取图 + 跑流程」的结局（与「定位成没成」分开：取图失败时根本没有定位结果）
 enum class PosSnapStatus {
@@ -86,6 +96,7 @@ struct PosResult {
     int nImageHeight = 0;                        // 20261005 ZJH 图像高
     qint64 nFrameTsUs = 0;                       // 20261005 ZJH 帧采集时刻（主机单调时钟，与 foundation::nowUs 同源）
     QString strErr;                              // 20261005 ZJH 失败原因（已翻译，只供显示与日志）
+    int nToolErr = 0;                            // 20261006 ZJH P1-7 定位节点的 BV 错误号（0 = 没有；未训练码见 posToolUntrained）
 };
 
 // 20261005 ZJH 一次切曝光 / 增益（BV SwitchTo*SearchShutter 或品种级相机参数 SetProductCameraShutter）
@@ -120,6 +131,12 @@ public:
     // 20261005 ZJH 位置工位的图像尺寸（最近一帧或相机配置的宽高）。FCNT 分离时目标侧没拍照，十字要用目标相机的图像中心。
     // 20261006 ZJH bStop 同上（评审 F1）
     virtual bool imageSize(const QString& strStation, int* pnWidth, int* pnHeight, const std::atomic<bool>& bStop, QString* pErr) = 0;
+
+    // 20261006 ZJH P1-7 定位节点有没有品种 nProduct 的模板（只看配置：不拍、不训练）。返回假 = 确定没有（*pErr 说明）；
+    // 节点不分品种、读不到配置、门关着一律返回真（不知道就不拦，真拍照时节点会报未训练）。
+    // 引擎在 FCLB 走位之前问一次（BV CheckCalibrateSearchToolValid 在走位前：没有标定模板就不动平台）。bStop 同 isReady（评审 F1）
+    virtual bool hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>& bStop,
+                                    QString* pErr) = 0;
 };
 
 }  // namespace quartz::align

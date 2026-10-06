@@ -181,6 +181,107 @@ QVariantMap templateMapOf(const abi::ParamSet& checked) {
     return m;                                                              // 20261005 ZJH 交回
 }
 
+// 20261006 ZJH P1-7 候补 1..4 的 JSON 数组读进模板集（原 fromSet 里的逐项循环搬出来：顶层与每个品种共用）。
+// 第 k 项是候补 k+1：null = 没配置；对象 = 一份模板参数（单键校验 + 跨键校验）；其它 = 写错。失败返回假，*pSet 可能改了一半（调用方丢弃）
+bool parseCandidates(const QJsonArray& arr, BvTemplateSet* pSet, QString* pErr) {
+    // 20261005 ZJH 最多 4 项（候补 1..4）
+    if (arr.size() > bv::kBvCandidateCount - 1) {
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 1–4 最多 4 项，给了 %1 项").arg(arr.size());
+        return false;                                                      // 20261005 ZJH 拒绝
+    }
+    // 20261005 ZJH 逐项：null = 没配置；对象 = 一份模板参数；其它 = 写错
+    for (int k = 0; k < static_cast<int>(arr.size()); ++k) {
+        const int j = k + 1;                                               // 20261005 ZJH 候补号
+        const QJsonValue jv = arr.at(k);                                   // 20261005 ZJH 这一项
+        if (jv.isNull()) continue;                                         // 20261005 ZJH 没配置：留空槽
+        // 20261005 ZJH 不是对象
+        if (!jv.isObject()) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 %1 既不是对象也不是 null").arg(j);
+            return false;                                                  // 20261005 ZJH 拒绝
+        }
+        abi::ParamSet ps = abi::ParamSet::fromJson(jv.toObject());         // 20261005 ZJH 这一项的参数
+        QString strItemErr;                                                // 20261005 ZJH 这一项的错误
+        // 20261005 ZJH 单键校验（与顶层同一套规格）
+        if (!validateParams(BvRoughLocateParams::templateSpecs(), ps, &strItemErr, "BvRoughLocate")) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 %1：%2").arg(j).arg(strItemErr);
+            return false;                                                  // 20261005 ZJH 拒绝
+        }
+        // 20261005 ZJH 跨键校验
+        if (!bv::templateFromParams(ps.toMap(), &pSet->arrSlots[static_cast<size_t>(j)], &strItemErr)) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 %1：%2").arg(j).arg(strItemErr);
+            return false;                                                  // 20261005 ZJH 拒绝
+        }
+        pSet->arrConfigured[static_cast<size_t>(j)] = true;                // 20261005 ZJH 这个候补配置了
+    }
+    return true;                                                           // 20261006 ZJH 全部通过
+}
+
+// 20261006 ZJH P1-7 一个品种的模板集对象读进 *pSet：除 candidates 外的键 = 模板 0（缺的取缺省，与顶层同一套规格与跨键校验）；
+// candidates = 候补 1..4 的 JSON 数组（缺 / null = 没有候补）
+bool parseProductSet(const QJsonObject& o, BvTemplateSet* pSet, QString* pErr) {
+    QJsonObject oTpl = o;                                                  // 20261006 ZJH 模板 0 的键
+    oTpl.remove(QStringLiteral("candidates"));                             // 20261006 ZJH 候补另读
+    abi::ParamSet ps = abi::ParamSet::fromJson(oTpl);                      // 20261006 ZJH 模板 0 的参数
+    // 20261006 ZJH 单键校验（钳位、缺键填缺省、枚举越表拒绝）
+    if (!validateParams(BvRoughLocateParams::templateSpecs(), ps, pErr, "BvRoughLocate")) return false;
+    // 20261006 ZJH 跨键校验
+    if (!bv::templateFromParams(ps.toMap(), &pSet->arrSlots[0], pErr)) return false;
+    pSet->arrConfigured[0] = true;                                         // 20261006 ZJH 模板 0 恒存在
+    const QJsonValue jc = o.value(QStringLiteral("candidates"));           // 20261006 ZJH 候补
+    // 20261006 ZJH 没写或 null：只有模板 0
+    if (jc.isUndefined() || jc.isNull()) return true;
+    // 20261006 ZJH 写了却不是数组
+    if (!jc.isArray()) {
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 1–4 不是 JSON 数组");
+        return false;                                                      // 20261006 ZJH 拒绝
+    }
+    return parseCandidates(jc.toArray(), pSet, pErr);                      // 20261006 ZJH 逐个候补
+}
+
+// 20261006 ZJH P1-7 解析整份品种模板文本（空串 = 不分品种 → 空表）。键必须是规范十进制的品种下标 0..kBvMaxProductIndex（"01" 与 "1" 会撞，拒绝），
+// 值必须是对象；任何一个品种不过就整份拒绝并点名品种（界面口径 1 起）
+bool parseProducts(const QString& strText, std::shared_ptr<const BvProductSets>* pOut, QString* pErr) {
+    auto pSets = std::make_shared<BvProductSets>();                        // 20261006 ZJH 输出（全部通过才交出）
+    // 20261006 ZJH 空：不分品种
+    if (strText.isEmpty()) {
+        *pOut = pSets;                                                     // 20261006 ZJH 空表
+        return true;                                                       // 20261006 ZJH 成功
+    }
+    QJsonParseError jerr;                                                  // 20261006 ZJH JSON 语法错误
+    const QJsonDocument doc = QJsonDocument::fromJson(strText.toUtf8(), &jerr);   // 20261006 ZJH 解析
+    // 20261006 ZJH 必须是对象
+    if (jerr.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种模板不是 JSON 对象：%1").arg(jerr.errorString());
+        return false;                                                      // 20261006 ZJH 拒绝
+    }
+    const QJsonObject o = doc.object();                                    // 20261006 ZJH 整份
+    // 20261006 ZJH 逐个品种
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+        bool bNum = false;                                                 // 20261006 ZJH 键是不是整数
+        const int nProduct = it.key().toInt(&bNum);                        // 20261006 ZJH 品种下标
+        // 20261006 ZJH 键不是规范的品种下标
+        if (!bNum || nProduct < 0 || nProduct > bv::kBvMaxProductIndex || it.key() != QString::number(nProduct)) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种模板的键「%1」不是 0..%2 的品种下标").arg(it.key()).arg(bv::kBvMaxProductIndex);
+            return false;                                                  // 20261006 ZJH 拒绝
+        }
+        // 20261006 ZJH 值不是对象
+        if (!it.value().isObject()) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种 %1 的模板集不是 JSON 对象").arg(nProduct + 1);
+            return false;                                                  // 20261006 ZJH 拒绝
+        }
+        BvTemplateSet set;                                                 // 20261006 ZJH 这个品种的模板集
+        QString strSetErr;                                                 // 20261006 ZJH 这个品种的错误
+        // 20261006 ZJH 模板 0 + 候补逐项校验
+        if (!parseProductSet(it.value().toObject(), &set, &strSetErr)) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种 %1：%2").arg(nProduct + 1).arg(strSetErr);
+            return false;                                                  // 20261006 ZJH 拒绝
+        }
+        pSets->insert(nProduct, set);                                      // 20261006 ZJH 收下
+    }
+    *pOut = pSets;                                                         // 20261006 ZJH 全部通过才交出
+    return true;                                                           // 20261006 ZJH 成功
+}
+
 }   // namespace
 
 BvRoughLocateParams::BvRoughLocateParams() {
@@ -221,6 +322,19 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
         v.push_back(integer("timeoutMs", "单帧查找上限", T::Expert, "搜索", 2000, 100, 3000,
                             "毫秒。一次匹配最多跑这么久，超时按「定位失败」；上限 3000 保证急停后 3 秒内停下"));
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        // ---- 20261006 ZJH P1-7 节点级：按品种切模板（用户 10-06 裁定，D-102）----
+        v.push_back(integer("product", "品种", T::Expert, "品种", bv::kBvProductTop, bv::kBvProductTop, bv::kBvMaxProductIndex,
+                            "这一次用哪个品种的模板：−1 = 用下面的模板参数（画布上编辑的那一套）；0 起 = 用「品种模板」里这个品种的模板集"
+                            "（没有这个品种的模板就报未训练）。「品种模板」为空时不分品种、一律用下面的模板参数。"
+                            "对位时不看它：对位引擎每拍按当前品种下发（FSPC 切品种后自然生效）；画布试跑可以手填"));
+        abi::ParamSpec pt = spec("products", "品种模板", T::Hidden, "品种", P::Text, QString());   // 20261006 ZJH 品种 → 模板集（JSON 对象）
+        pt.strTip = QStringLiteral("JSON 对象：键 = 品种下标（0 起），值 = 该品种的模板 0（键与模板参数相同，缺的取缺省）+ candidates（候补 1–4 的数组，"
+                                   "同「候补 1–4」）。由 BV 配置导入生成；某个品种第一次被用到时才训练它的模板，之后留在缓存里");
+        v.push_back(pt);
+        v.push_back(integer("productCacheMax", "已训练品种上限", T::Expert, "品种", bv::kBvProductCacheDefault, 1, bv::kBvProductCacheMax,
+                            "最多同时留几个品种的已训练模型（最近最少用的先淘汰，淘汰的品种再用到时在那一帧里重训一次）。"
+                            "缺省 16：常来回切的品种都留着、切换不重训。一个模型约几 MB（随训练框与训练角范围变，BV 样例尺寸实测 3–5 MB），"
+                            "品种多、候补多时调小"));
         // ---- 20261005 ZJH 模板级（模板 0 铺在顶层）----
         v += templateSpecs();
         return v;                                                          // 20261005 ZJH 交回
@@ -228,19 +342,18 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
     return s_vecSpecs;                                                     // 20261005 ZJH 交回
 }
 
-bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr) {
+bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr, const BvRoughLocateParams* pReuse) {
     abi::ParamSet checked = params;                                        // 20261005 ZJH 校验在副本上做
     // 20261005 ZJH 单键：钳位、缺键填缺省、枚举越表拒绝（修正记录落 WARN）
     if (!validateParams(specs(), checked, pErr, "BvRoughLocate")) return false;
-    std::array<bv::BvRoughTemplate, bv::kBvCandidateCount> arrSlots;       // 20261005 ZJH 五个模板（局部，全部通过才落地）
-    std::array<bool, bv::kBvCandidateCount> arrConfigured{};               // 20261005 ZJH 五个是否配置
+    BvTemplateSet top;                                                     // 20261006 ZJH 顶层五个模板（局部，全部通过才落地）
     QString strErr;                                                        // 20261005 ZJH 跨键校验错误
     // 20261005 ZJH 模板 0：顶层的模板级键
-    if (!bv::templateFromParams(templateMapOf(checked), &arrSlots[0], &strErr)) {
+    if (!bv::templateFromParams(templateMapOf(checked), &top.arrSlots[0], &strErr)) {
         if (pErr) *pErr = strErr;                                          // 20261005 ZJH 原样交回（点名了键）
         return false;                                                      // 20261005 ZJH 拒绝
     }
-    arrConfigured[0] = true;                                               // 20261005 ZJH 模板 0 恒存在
+    top.arrConfigured[0] = true;                                           // 20261005 ZJH 模板 0 恒存在
     const QString strCandidates = checked.value(QStringLiteral("candidates")).toString().trimmed();   // 20261005 ZJH 候补 JSON 原文
     // 20261005 ZJH 有候补才解析（空串 = 只有模板 0）
     if (!strCandidates.isEmpty()) {
@@ -251,36 +364,16 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr) {
             if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 1–4 不是 JSON 数组：%1").arg(jerr.errorString());
             return false;                                                  // 20261005 ZJH 拒绝
         }
-        const QJsonArray arr = doc.array();                                // 20261005 ZJH 数组
-        // 20261005 ZJH 最多 4 项（候补 1..4）
-        if (arr.size() > bv::kBvCandidateCount - 1) {
-            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 1–4 最多 4 项，给了 %1 项").arg(arr.size());
-            return false;                                                  // 20261005 ZJH 拒绝
-        }
-        // 20261005 ZJH 逐项：null = 没配置；对象 = 一份模板参数；其它 = 写错
-        for (int k = 0; k < static_cast<int>(arr.size()); ++k) {
-            const int j = k + 1;                                           // 20261005 ZJH 候补号
-            const QJsonValue jv = arr.at(k);                               // 20261005 ZJH 这一项
-            if (jv.isNull()) continue;                                     // 20261005 ZJH 没配置：留空槽
-            // 20261005 ZJH 不是对象
-            if (!jv.isObject()) {
-                if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 %1 既不是对象也不是 null").arg(j);
-                return false;                                              // 20261005 ZJH 拒绝
-            }
-            abi::ParamSet ps = abi::ParamSet::fromJson(jv.toObject());     // 20261005 ZJH 这一项的参数
-            QString strItemErr;                                            // 20261005 ZJH 这一项的错误
-            // 20261005 ZJH 单键校验（与顶层同一套规格）
-            if (!validateParams(templateSpecs(), ps, &strItemErr, "BvRoughLocate")) {
-                if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 %1：%2").arg(j).arg(strItemErr);
-                return false;                                              // 20261005 ZJH 拒绝
-            }
-            // 20261005 ZJH 跨键校验
-            if (!bv::templateFromParams(ps.toMap(), &arrSlots[static_cast<size_t>(j)], &strItemErr)) {
-                if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "候补 %1：%2").arg(j).arg(strItemErr);
-                return false;                                              // 20261005 ZJH 拒绝
-            }
-            arrConfigured[static_cast<size_t>(j)] = true;                  // 20261005 ZJH 这个候补配置了
-        }
+        // 20261006 ZJH P1-7 逐项读候补（与品种模板共用一份）
+        if (!parseCandidates(doc.array(), &top, pErr)) return false;
+    }
+    // ---- 20261006 ZJH P1-7 品种模板：文本与上一份生效的相同就沿用它的解析结果（每拍临时参数只改 product / candStart，不重新解析）----
+    const QString strProducts = checked.value(QStringLiteral("products")).toString().trimmed();   // 20261006 ZJH 品种模板原文
+    std::shared_ptr<const BvProductSets> pProducts;                        // 20261006 ZJH 解析结果
+    if (pReuse != nullptr && pReuse->m_pProducts && pReuse->m_strProductsText == strProducts) {
+        pProducts = pReuse->m_pProducts;                                   // 20261006 ZJH 没变：共享
+    } else if (!parseProducts(strProducts, &pProducts, pErr)) {
+        return false;                                                      // 20261006 ZJH 品种模板写错：整份拒绝（原因已点名品种）
     }
     // 20261005 ZJH 全部通过：落地
     m_strImageFrom = checked.value(QStringLiteral("imageFrom")).toString();        // 20261005 ZJH 输入图键
@@ -291,10 +384,21 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_nCandEnd = checked.value(QStringLiteral("candEnd")).toInt();                 // 20261006 ZJH 候补区间终点（已钳到 −1..4）
     m_nCandMask = checked.value(QStringLiteral("candMask")).toInt();               // 20261006 ZJH 候补启用位图（已钳到 0..31）
     m_dGamma = checked.value(QStringLiteral("gamma")).toDouble();                  // 20261006 ZJH 软件 Gamma（已钳到 0..10）
-    m_arrSlots = arrSlots;                                                          // 20261005 ZJH 五个模板
-    m_arrConfigured = arrConfigured;                                                // 20261005 ZJH 五个是否配置
+    m_arrSlots = top.arrSlots;                                                      // 20261005 ZJH 五个模板
+    m_arrConfigured = top.arrConfigured;                                            // 20261005 ZJH 五个是否配置
+    m_nProduct = checked.value(QStringLiteral("product")).toInt();                 // 20261006 ZJH P1-7 这一拍的品种（已钳到 −1..9998）
+    m_nProductCacheMax = checked.value(QStringLiteral("productCacheMax")).toInt(); // 20261006 ZJH P1-7 缓存上限（已钳到 1..64）
+    m_strProductsText = strProducts;                                                // 20261006 ZJH P1-7 品种模板原文
+    m_pProducts = pProducts;                                                        // 20261006 ZJH P1-7 品种模板解析结果
     m_setChecked = checked;                                                         // 20261005 ZJH 校验过的整份
     return true;                                                                    // 20261005 ZJH 成功
+}
+
+const BvTemplateSet* BvRoughLocateParams::productSet(int nProduct) const {
+    // 20261006 ZJH 没有品种模板：谁都没有
+    if (!m_pProducts) return nullptr;
+    const auto it = m_pProducts->constFind(nProduct);                                // 20261006 ZJH 找这个品种
+    return it == m_pProducts->constEnd() ? nullptr : &it.value();                    // 20261006 ZJH 交回（指向共享的只读表，随本对象存活）
 }
 
 void BvRoughLocateParams::toJson(QJsonObject& o) const {

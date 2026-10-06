@@ -4,6 +4,7 @@
 #include "ITool.h"
 #include "Overlay.h"
 #include <HalconCpp.h>   // 20261005 ZJH 插件私有头：HNCCModel / HShapeModel 成员（不进任何公共头）
+#include <QHash>
 #include <QPointF>
 #include <QString>
 #include <QVector>
@@ -27,6 +28,12 @@ struct BvSlotState {
     qint64                 nTrainSeq = 0;         // 20261005 ZJH 训练序号（诊断输出 trainSeq：同一份模型不变）
 };
 
+// 20261006 ZJH P1-7 一个品种的已训练状态（懒训练：这个品种的某个模板第一次被要用时才训练，按训练输入摘要判断要不要重训）
+struct BvProductCache {
+    std::array<BvSlotState, bv::kBvCandidateCount> arrSlots;   // 20261006 ZJH 五个模板的状态（摘要空 = 还没算过）
+    quint64 nLastUse = 0;                                      // 20261006 ZJH 最近一次被用的时刻（单调计数，LRU 淘汰用）
+};
+
 // 20261005 ZJH BetterVision「101 基础粗定位工具」复刻（规格 06-搜索工具.md §2.3、10 章 S-TL）：
 // 区域（HNCCModel）/ 几何（HShapeModel，近似）/ 固定点 三选一 + 第二参考点 + 候补模板 0..4（全部预训，按下标切换）。
 // 输出键（对位端口按名取，P1-5b）：x（=列）、y（=行）、angle（度，BV 正向 = −φ_HALCON）、score、aux0x、aux0y、aux0angle（恒 0）、
@@ -34,6 +41,10 @@ struct BvSlotState {
 // 20261006 ZJH P1-5b：候补循环在节点里做（BV 04 §4.3 线程层）——参数 candStart / candEnd / candMask 给出区间与启用表时，
 // 在同一帧上按模板号逐个试、首个成功即停，candidate 输出成功的模板号（全失败时 = 区间起点，04 §4.4）；candStart = −2 待命不搜；
 // 软件 Gamma（参数 gamma）在彩色转灰之前对整幅图查表
+// 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：参数 products 给了各品种的模板集时，product ≥ 0 用该品种的那一套
+// （没有就报未训练 −12 / −2 / −22），product = −1 或 products 为空用顶层那一套。品种的模板**懒训练**：某个模板第一次在某一帧里要用时
+// 才训练（计入这一帧的单帧上限），之后留在缓存里，按训练输入摘要判断要不要重训（参数改了只让变了的模板失效；与已训好的模型摘要相同就
+// 共用那份模型、不另训）；缓存最多留 productCacheMax 个品种，最近最少用的先淘汰。输出 product = 这一拍用的模板集（−1 = 顶层）
 class BvRoughLocateTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("BvRoughLocate"); }   // 20261005 ZJH 进方案与参数签名，定了不改
@@ -46,7 +57,11 @@ public:
     bool applyParams(const abi::ParamSet& params, QString* pErr) override;
     abi::ToolStatus run(abi::ToolContext& ctx) override;
     void save(QJsonObject& o) const override { m_params.toJson(o); }
-    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+    // 20261006 ZJH P1-7 读回参数时品种缓存一并作废（品种模板可能整份换了；下次用到时按需重训）
+    void load(const QJsonObject& o) override {
+        m_params.fromJson(o);        // 20261005 ZJH 读回参数
+        m_mapProductCache.clear();   // 20261006 ZJH 品种缓存作废
+    }
 
 private:
     // 20261005 ZJH 一个结果（BV 的 CSearchResult 子集）
@@ -73,8 +88,22 @@ private:
         QVector<abi::OverlayItem> ovSearch;                             // 20261006 ZJH 搜索框叠加（找不到也画）
     };
     // 20261006 ZJH P1-5b 用模板 j 在 hoInput（已做过软件 Gamma）上找一遍：原 run 的 ③–⑨ 步原样搬进来。
-    // nBudgetMs = 这一帧剩下的查找时间（候补循环共用一个单帧上限，急停 3 s 内停下的保证不因候补数变差）
-    Attempt searchSlot(int j, const HalconCpp::HImage& hoInput, abi::ToolContext& ctx, int nBudgetMs) const;
+    // nBudgetMs = 这一帧剩下的查找时间（候补循环共用一个单帧上限，急停 3 s 内停下的保证不因候补数变差）。
+    // 20261006 ZJH P1-7 配置与训练状态由调用方给（顶层或某个品种的那一套）
+    Attempt searchSlot(int j, const bv::BvRoughTemplate& cfg, const BvSlotState& slot, const HalconCpp::HImage& hoInput, abi::ToolContext& ctx,
+                       int nBudgetMs) const;
+    // 20261006 ZJH P1-7 品种 nProduct 的模板 j 的训练状态：缓存里摘要相同就直接用；否则（第一次 / 参数改了）就地训练并记进缓存——
+    // 与已训好的某个模型（顶层或别的品种）摘要相同时共用它、不另训；训练失败也记下（同一份输入不反复重试，点「训练」才重来）。
+    // 新品种进缓存前先按 productCacheMax 淘汰最久没用的。返回拷贝（HALCON 句柄引用计数，拷贝便宜；缓存表之后可能重排）
+    BvSlotState productSlot(int nProduct, int j, const BvTemplateSet& set);
+    // 20261006 ZJH P1-7 品种 nProduct 的模板 j 在缓存里已有、且摘要与当前配置相同的状态（不训练；没有返回空）
+    const BvSlotState* cachedProductSlot(int nProduct, int j, const BvTemplateSet& set) const;
+    // 20261006 ZJH P1-7 顶层与各品种缓存里摘要为 strDigest 且训练成功的模型（没有返回空）
+    const BvSlotState* findTrained(const QString& strDigest) const;
+    // 20261006 ZJH P1-7 淘汰到最多剩 nKeep 个品种（最近最少用的先走）
+    void evictProducts(int nKeep);
+    // 20261006 ZJH P1-7 新参数生效前：品种模板里没了的品种整个丢掉，摘要变了的模板复位成「没算过」（下次用到时重训，先放掉旧模型的内存）
+    void pruneProductCache(const BvRoughLocateParams& next);
     // 20261005 ZJH 训练一个模板；失败返回假并说明原因（pOut 只在成功时有效）
     bool trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* pOut, QString* pErr) const;
     // 20261005 ZJH 训练输入摘要（只含会改变模型的字段；参考点、第二点、搜索参数都不在里面——改它们不用重训）
@@ -86,6 +115,8 @@ private:
     std::array<BvSlotState, bv::kBvCandidateCount> m_arrSlots;           // 20261005 ZJH 五个模板的训练状态
     bool                                        m_bParamsEverSet = false;   // 20261005 ZJH 第一次 applyParams 不算一次「点击训练」
     qint64                                      m_nTrainSerial = 0;     // 20261005 ZJH 本实例累计训练次数（分配训练序号）
+    QHash<int, BvProductCache>                  m_mapProductCache;      // 20261006 ZJH P1-7 品种下标 → 已训练状态（最多 productCacheMax 个）
+    quint64                                     m_nUseTick = 0;         // 20261006 ZJH P1-7 LRU 的单调计数
 };
 
 }   // namespace quartz::tools

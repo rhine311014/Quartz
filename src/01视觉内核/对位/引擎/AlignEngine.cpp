@@ -661,22 +661,25 @@ bool AlignEngine::productAvailable(AlignProduct* pOut) {
     return true;   // 20261005 ZJH 可用
 }
 
-bool AlignEngine::templatesMissing(const char* szKind, int nPos, AlignErrCode eCode) {
-    bool bOk = false;                                                  // 20261006 ZJH 取到当前品种没有
-    const AlignProduct product = effectiveProduct(m_nProduct, &bOk);   // 20261006 ZJH 当前品种（存档 + 内存改动）
-    // 20261006 ZJH 品种不在：不在这里报（productAvailable 报 ProductDataNull）
-    if (!bOk) {
+bool AlignEngine::noteUntrained(const QVector<PosResult>& vecResults, AlignErrCode eCode) {
+    QVector<int> vecPos;   // 20261006 ZJH 定位节点报未训练的位置
+    int nErr = 0;          // 20261006 ZJH 第一个未训练码（说明里带上）
+    // 20261006 ZJH 逐个结果：失败且错误号是未训练码
+    for (const PosResult& r : vecResults) {
+        if (!r.bOk && posToolUntrained(r.nToolErr)) {
+            vecPos << r.nPosition;                  // 20261006 ZJH 记位置
+            nErr = (nErr == 0) ? r.nToolErr : nErr; // 20261006 ZJH 记第一个码
+        }
+    }
+    // 20261006 ZJH 没有：调用方照常按定位失败记
+    if (vecPos.isEmpty()) {
         return false;
     }
-    int nSource = -1;   // 20261006 ZJH 位置工位里装的是哪个品种的模板
-    // 20261006 ZJH 没登记：位置工位里装的就是它的模板
-    if (!alignTemplatesNotLoaded(product, szKind, nPos, &nSource)) {
-        return false;
-    }
-    setError(eCode, {nPos},
-             QCoreApplication::translate("AlignEngine", "品种 %1 位置 %2 的定位模板没装进位置工位（位置工位里是品种 %3 的模板；P1 一个位置工位只装一个品种的模板，重新导入时把这个品种设为当前品种）")
-                 .arg(m_nProduct + 1).arg(nPos + 1).arg(nSource + 1));
-    return true;   // 20261006 ZJH 模板缺：调用方按定位工具无效收场
+    // 20261006 ZJH BV 对没有（或训不成）模板的品种在拍照 / 标定前就报定位工具无效；Quartz 由节点在这一拍报出，码照 BV
+    setError(eCode, vecPos,
+             QCoreApplication::translate("AlignEngine", "品种 %1 在这个位置没有可用的定位模板（定位节点报 Err:%2：品种模板里没有这个品种，或它的模板训练没成功）")
+                 .arg(m_nProduct + 1).arg(nErr));
+    return true;   // 20261006 ZJH 记过了
 }
 
 void AlignEngine::setError(AlignErrCode eCode, const QVector<int>& vecPos, const QString& strDetail) {

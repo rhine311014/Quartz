@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 10:47 - BV 对位按品种切模板
+- **修改文件**: `src/06检测工具/48粗定位/BvRoughLocateParams.h/.cpp`、`BvRoughLocateTool.h/.cpp`, `src/06检测工具/00公共/BvRoughModel.h`、`src/06检测工具/README.md`, `src/01视觉内核/对位/引擎/IPositionPort.h`、`AlignEngine.h/.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`、`AlignEngineAlign.cpp`, `src/01视觉内核/对位/配置/AlignProduct.h/.cpp`, `src/10应用/AssemblerPositionPort.h/.cpp`、`AlignImport.h/.cpp`、`README.md`, `src/tests/TestBvRoughLocate.cpp`、`TestAlignImport.cpp`、`TestAlignEngineCore.cpp`、`TestAlignEngineLoop.cpp`、`AlignEngineTestSupport.h`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 10-06 裁定「位置工位装全部品种的模板、按当前品种选用」（撤销 D-084 / D-098 / R-027，新增 D-102…D-105、R-036 / R-037）。① BV 粗定位节点：参数 `products`（品种下标 → 模板 0 + 候补 1..4，Hidden）、`product`（−1 = 顶层；≥0 = 该品种，没有报 −12）、`productCacheMax`（缺省 16，LRU）；品种模板懒训练（第一次用到在那一帧训、计入单帧上限）+ 按训练输入摘要缓存（同摘要共用模型、改参数只让变了的失效、点「训练」全部作废）；`products` 文本没变时沿用上一份解析结果（每拍临时参数）；输出 `product`。② 端口：`PosRequest::nProduct` 作为临时参数 `product` 下发（节点类型声明了才发），节点 BV 错误号带回 `PosResult::nToolErr`；新 `hasProductTemplate`（只看节点 `products` 配置）。③ 引擎：拍照 / 标定请求填当前品种号；去掉按登记拒拍的 `templatesMissing`；节点报未训练 → 按 2011 / 2010 / 2015 记码；FCLB 走位前问端口，没有这个品种的标定模板就不走位。④ 导入：每个有模板的品种都装进品种模板（同内容只读校训一次、资产同内容只拷搬一份），顶层取当前品种的；「一个可用都没有」按位置、全部品种合计；去掉「来源品种」相关告警；旧登记键读到即丢。TDD：节点 5 例先跑红；引擎 / 导入用例写在实现之前（接口未改时编不过），实现后另做 4 处编译型变异验证用例会红。全目标 Debug 构建 0 警告；全量 2183 例两遍全过（73524 / 73527 断言）；相关 6 个用例文件各连跑 3 遍全过。BV 样例导入 1.9–2.8 s，样例模板首次切品种（训练 + 找）最长 9 ms、命中缓存 3 ms；单个 NCC 模型实测 3–5 MB
+- **关联功能**: BetterVision 复刻 P1-7（按品种切模板）
+
 ### 07:55 - BV 复刻 P1 收尾
 - **修改文件**: `docs/reference/bettervision/P1-收尾.md`（新增）, `HANDOFF.md`
 - **修改类型**: 新增

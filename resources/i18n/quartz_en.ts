@@ -409,8 +409,8 @@
             <translation>Current product %1 contains features not supported in P1: %2</translation>
         </message>
         <message>
-            <source>品种 %1 位置 %2 的定位模板没装进位置工位（位置工位里是品种 %3 的模板；P1 一个位置工位只装一个品种的模板，重新导入时把这个品种设为当前品种）</source>
-            <translation>Product %1 position %2: the locating templates are not loaded into the position station (it holds product %3's templates; in P1 a position station holds one product's templates only — make this product current and import again)</translation>
+            <source>品种 %1 在这个位置没有可用的定位模板（定位节点报 Err:%2：品种模板里没有这个品种，或它的模板训练没成功）</source>
+            <translation>Product %1 has no usable locating template at this position (the locating node reported Err:%2: the product templates do not include this product, or its template failed to train)</translation>
         </message>
         <message>
             <source>[位置%1]</source>
@@ -527,6 +527,10 @@
         <message>
             <source>位置没有映射工位或标定定位节点</source>
             <translation>Position has no workstation or calibration locate node mapped</translation>
+        </message>
+        <message>
+            <source>品种 %1 在这个位置没有标定模板（%2）</source>
+            <translation>Product %1 has no calibration template at this position (%2)</translation>
         </message>
         <message>
             <source>标定参数含 P1 不支持的功能（畸变校正或非模板标定）</source>
@@ -1977,6 +1981,26 @@
             <source>候补 %1：%2</source>
             <translation>Candidate %1: %2</translation>
         </message>
+        <message>
+            <source>候补 1–4 不是 JSON 数组</source>
+            <translation>Candidates 1–4 is not a JSON array</translation>
+        </message>
+        <message>
+            <source>品种模板不是 JSON 对象：%1</source>
+            <translation>Product templates is not a JSON object: %1</translation>
+        </message>
+        <message>
+            <source>品种模板的键「%1」不是 0..%2 的品种下标</source>
+            <translation>Product templates key "%1" is not a product index in 0..%2</translation>
+        </message>
+        <message>
+            <source>品种 %1 的模板集不是 JSON 对象</source>
+            <translation>The template set of product %1 is not a JSON object</translation>
+        </message>
+        <message>
+            <source>品种 %1：%2</source>
+            <translation>Product %1: %2</translation>
+        </message>
     </context>
     <context>
         <name>BvRoughLocateTool</name>
@@ -1991,6 +2015,18 @@
         <message>
             <source>几何训练框落在训练图外（或被掩模全部挡掉）</source>
             <translation>The geometry training box lies outside the training image (or is fully masked)</translation>
+        </message>
+        <message>
+            <source>品种 %1 的候补 %2 没有配置</source>
+            <translation>Candidate %2 of product %1 is not configured</translation>
+        </message>
+        <message>
+            <source>品种 %1 的模板 %2 没有训练图（refImage 为空）</source>
+            <translation>Template %2 of product %1 has no training image (refImage is empty)</translation>
+        </message>
+        <message>
+            <source>品种 %1 的模板 %2 训练失败：%3</source>
+            <translation>Template %2 of product %1 failed to train: %3</translation>
         </message>
         <message>
             <source>训练计数递增了但训练图为空，无法训练</source>
@@ -2013,8 +2049,16 @@
             <translation>%1 (%2)</translation>
         </message>
         <message>
+            <source>品种 %1 没有模板（「品种模板」里没有下标 %2）</source>
+            <translation>Product %1 has no template (index %2 is not in "Product templates")</translation>
+        </message>
+        <message>
             <source>模板 %1：%2</source>
             <translation>Template %1: %2</translation>
+        </message>
+        <message>
+            <source>超时（%1 ms）：训练品种 %2 的模板 %3 用完了这一帧的时间，模型已缓存，下一帧直接用</source>
+            <translation>Timed out (%1 ms): training template %3 of product %2 used up this frame's time; the model is cached and the next frame uses it directly</translation>
         </message>
         <message>
             <source>；</source>
@@ -7071,10 +7115,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>%1 templates (%2) were not loaded into position stations (virtual-object / calib-target / inspection locating is P2)</translation>
         </message>
         <message>
-            <source>当前品种 %1 没有定位模板：位置工位装的是品种 %2 的模板，当前品种的拍照 / 标定指令会报定位工具无效（BV 同样无效），切到品种 %2 即可</source>
-            <translation>Current product %1 has no locating templates: the position stations hold product %2's templates; snap / calibration commands for the current product will report an invalid locating tool (BV does the same) — switch to product %2</translation>
-        </message>
-        <message>
             <source>位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）</source>
             <translation>Position %1 software gamma "%2" is outside [0,10]; using 1 (no change)</translation>
         </message>
@@ -7103,18 +7143,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Could not copy the template training image into the staging folder: %1 → %2</translation>
         </message>
         <message>
-            <source>位置 %1 的标定模板 0 不可用：标定指令（FCLB）只用模板 0，候补模板帮不上——不建「%2」节点，这个位置标定时报标定模板无效</source>
-            <translation>Calibration template 0 of position %1 is unusable: the calibration command (FCLB) only uses template 0 and candidate templates cannot help - node "%2" is not created; calibrating this position reports an invalid calibration template</translation>
-        </message>
-        <message>
-            <source>标定模板 0 不可用（FCLB 只用模板 0）</source>
-            <translation>calibration template 0 is unusable (FCLB only uses template 0)</translation>
-        </message>
-        <message>
-            <source>位置 %1 的「%2」模板 0 不可用：只能靠候补模板定位</source>
-            <translation>Position %1 "%2" template 0 is unusable: locating relies on candidate templates only</translation>
-        </message>
-        <message>
             <source>工位 %1 位置 %2 的「%3」节点参数被拒：%4</source>
             <translation>Workstation %1 position %2: parameters of node "%3" were rejected: %4</translation>
         </message>
@@ -7131,20 +7159,32 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position %1 has no target / object / calibration template: the position station only has an image source; the matching snap / calibration commands will report an invalid locating tool</translation>
         </message>
         <message>
-            <source>品种 %1 的定位模板与位置工位里装的（品种 %2）不同或没有：P1 一个位置工位只装一个品种的模板，切到这些品种后对应的拍照 / 标定指令报定位工具无效；要用哪个品种，把它设为当前品种重新导入</source>
-            <translation>Products %1 have locating templates that differ from the ones loaded into the position stations (product %2) or have none: in P1 a position station holds one product's templates only; after switching to these products the matching snap / calibration commands report an invalid locating tool — make the product you need current and import again</translation>
-        </message>
-        <message>
             <source>品种 %1 用 2v2 方式 7/8（辅助点重构要 aux0 与 aux1）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了 aux1 的定位节点</source>
             <translation>Products %1 use 2v2 mode 7/8 (auxiliary-point reconstruction needs aux0 and aux1): the BV rough-locate node only outputs aux0, so alignment assembly will refuse it by name — change the solve mode or use a locating node that outputs aux1</translation>
         </message>
         <message>
-            <source>生成位置工位 %1 个（来源品种 %2）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入）</source>
-            <translation>Created %1 position stations (source product %2); templates retrained in HALCON from Model.bmp (Model.pts / Model.ptq not imported)</translation>
-        </message>
-        <message>
             <source>无</source>
             <translation>none</translation>
+        </message>
+        <message>
+            <source>品种 %1 位置 %2 的标定模板 0 不可用：标定指令（FCLB）只用模板 0，候补模板帮不上——这个品种不装标定模板，切到它标定这个位置时报标定模板无效</source>
+            <translation>Calibration template 0 of product %1 at position %2 is unusable: the calibration command (FCLB) only uses template 0 and candidates cannot help — no calibration template is loaded for this product; calibrating this position after switching to it reports an invalid calibration template</translation>
+        </message>
+        <message>
+            <source>品种 %1 的标定模板 0 不可用（FCLB 只用模板 0）</source>
+            <translation>Calibration template 0 of product %1 is unusable (FCLB only uses template 0)</translation>
+        </message>
+        <message>
+            <source>品种 %1 位置 %2 的「%3」模板 0 不可用：只能靠候补模板定位</source>
+            <translation>Template 0 of "%3" for product %1 at position %2 is unusable: locating relies on the candidate templates only</translation>
+        </message>
+        <message>
+            <source>位置 %1 的「%2」装了品种 %3 的模板（按当前品种选用；其余品种在这里没有模板，拍照 / 标定报未训练，BV 同样无效）</source>
+            <translation>"%2" at position %1 holds the templates of products %3 (chosen by the current product; other products have no template here, so snap / calibration reports untrained, the same as BV)</translation>
+        </message>
+        <message>
+            <source>生成位置工位 %1 个（装了品种 %2 的模板，画布上的顶层模板取品种 %3）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入），某个品种第一次被用到时才在节点里训练</source>
+            <translation>Generated %1 position station(s) (templates of products %2 loaded; the top-level template on the canvas is taken from product %3); templates are retrained in HALCON from Model.bmp (Model.pts / Model.ptq are not imported), and a product's templates are trained in the node the first time that product is used</translation>
         </message>
         <message>
             <source>方案里已有同名工位（上一次导入生成的），整个换成这次生成的位置工位</source>
@@ -7347,6 +7387,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>位置 %1：%2</source>
             <translation>Position %1: %2</translation>
+        </message>
+        <message>
+            <source>定位节点「%1」的品种模板里没有品种 %2</source>
+            <translation>The product templates of locating node "%1" do not include product %2</translation>
         </message>
         <message>
             <source>定位节点「%1」不支持候补模板（没有参数 %2 / %3），这一拍要搜模板 %4..%5</source>

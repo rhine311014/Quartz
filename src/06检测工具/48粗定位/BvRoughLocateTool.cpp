@@ -8,6 +8,8 @@
 //   → 结果为空即「定位失败」（−1 / −11），否则写主点、角度、分数、第二点、列表、基准
 // 20261006 ZJH P1-5b：③–⑨ 搬进 searchSlot（一个模板找一遍），run 在外面套候补循环——candStart ≥ 0 时按区间与启用表逐个试、
 // 首个成功即停（04 §4.3），全失败按最后一次尝试报、候补号写区间起点（04 §4.4）；转灰之前先做软件 Gamma；candStart = −2 待命不搜
+// 20261006 ZJH P1-7 按品种切模板（D-102）：product ≥ 0 且有品种模板时，候补循环作用于该品种的模板集，每个模板第一次用到时就地训练（计入单帧上限）、
+// 之后命中缓存；该品种不在品种模板里 = 没有模板 → 未训练 −12
 #include "BvRoughLocateTool.h"
 #include "BaseTransform.h"     // 20261005 ZJH abi::homToTuple（逐结果位姿）
 #include "BvRoughImage.h"      // 20261005 ZJH 彩色转灰、清晰度量（06检测工具/00公共）
@@ -117,6 +119,7 @@ QVector<abi::FieldDesc> BvRoughLocateTool::outputFields() const {
             field("err", "错误号", QMetaType::Int),
             field("errText", "错误说明", QMetaType::QString),
             field("trainSeq", "训练序号", QMetaType::LongLong),
+            field("product", "品种", QMetaType::Int),   // 20261006 ZJH P1-7 这一拍用的模板集：−1 = 顶层，0 起 = 该品种的（界面口径 +1）
             // 20261005 ZJH 多结果（同序、第 i 个是同一个结果：同一个轴名 result；不是三个匹配的 instance 轴——本节点不当逐个检测的源）
             listField("xs", "全部 X", QMetaType::Double, "px", "result"),
             listField("ys", "全部 Y", QMetaType::Double, "px", "result"),
@@ -258,9 +261,122 @@ bool BvRoughLocateTool::trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* p
     return true;                                                           // 20261005 ZJH 成功
 }
 
+// ============================================================================
+// 20261006 ZJH P1-7 品种模板的懒训练与缓存
+// ============================================================================
+
+const BvSlotState* BvRoughLocateTool::findTrained(const QString& strDigest) const {
+    // 20261006 ZJH 先看顶层（导入时顶层 = 来源品种那一套，常与某个品种的同内容）
+    for (const BvSlotState& s : m_arrSlots) {
+        if (s.bTrained && s.strDigest == strDigest) return &s;            // 20261006 ZJH 找到
+    }
+    // 20261006 ZJH 再看各品种的缓存（BV「复制品种」后两个品种的模板常逐字相同）
+    for (auto it = m_mapProductCache.cbegin(); it != m_mapProductCache.cend(); ++it) {
+        for (const BvSlotState& s : it->arrSlots) {
+            if (s.bTrained && s.strDigest == strDigest) return &s;        // 20261006 ZJH 找到
+        }
+    }
+    return nullptr;                                                        // 20261006 ZJH 没有
+}
+
+void BvRoughLocateTool::evictProducts(int nKeep) {
+    // 20261006 ZJH 多出来就逐个淘汰最久没用的（品种数 ≤ 64，线性找最小即可）
+    while (m_mapProductCache.size() > std::max(0, nKeep)) {
+        auto itOld = m_mapProductCache.begin();                            // 20261006 ZJH 最久没用的
+        for (auto it = m_mapProductCache.begin(); it != m_mapProductCache.end(); ++it) {
+            if (it->nLastUse < itOld->nLastUse) itOld = it;                // 20261006 ZJH 更久
+        }
+        m_mapProductCache.erase(itOld);                                    // 20261006 ZJH 淘汰（模型句柄引用计数，别处共用着的不会被放掉）
+    }
+}
+
+void BvRoughLocateTool::pruneProductCache(const BvRoughLocateParams& next) {
+    // 20261006 ZJH 逐个缓存着的品种看新参数
+    for (auto it = m_mapProductCache.begin(); it != m_mapProductCache.end();) {
+        const BvTemplateSet* pSet = next.productSet(it.key());             // 20261006 ZJH 新参数里这个品种的模板集
+        // 20261006 ZJH 品种模板里没了：整个丢掉
+        if (pSet == nullptr) {
+            it = m_mapProductCache.erase(it);
+            continue;
+        }
+        // 20261006 ZJH 逐个模板：摘要变了的复位成「没算过」（只让变了的失效）
+        for (int j = 0; j < bv::kBvCandidateCount; ++j) {
+            BvSlotState& s = it->arrSlots[static_cast<size_t>(j)];        // 20261006 ZJH 缓存的状态
+            if (s.strDigest.isEmpty()) continue;                           // 20261006 ZJH 还没算过：不用管
+            const QString strNew = pSet->arrConfigured[static_cast<size_t>(j)] ? digestOf(pSet->arrSlots[static_cast<size_t>(j)])
+                                                                               : QStringLiteral("<unconfigured>");   // 20261006 ZJH 新摘要
+            if (strNew != s.strDigest) s = BvSlotState();                  // 20261006 ZJH 变了：复位（放掉旧模型）
+        }
+        ++it;                                                              // 20261006 ZJH 下一个
+    }
+}
+
+const BvSlotState* BvRoughLocateTool::cachedProductSlot(int nProduct, int j, const BvTemplateSet& set) const {
+    const auto it = m_mapProductCache.constFind(nProduct);                // 20261006 ZJH 这个品种的缓存
+    if (it == m_mapProductCache.cend() || j < 0 || j >= bv::kBvCandidateCount) return nullptr;   // 20261006 ZJH 没有
+    const BvSlotState& cur = it->arrSlots[static_cast<size_t>(j)];        // 20261006 ZJH 缓存的状态
+    const QString strDigest = set.arrConfigured[static_cast<size_t>(j)] ? digestOf(set.arrSlots[static_cast<size_t>(j)])
+                                                                        : QStringLiteral("<unconfigured>");   // 20261006 ZJH 当前配置的摘要
+    return (!cur.strDigest.isEmpty() && cur.strDigest == strDigest) ? &cur : nullptr;   // 20261006 ZJH 对得上才算
+}
+
+BvSlotState BvRoughLocateTool::productSlot(int nProduct, int j, const BvTemplateSet& set) {
+    const size_t uj = static_cast<size_t>(std::clamp(j, 0, bv::kBvCandidateCount - 1));   // 20261006 ZJH 模板号（调用方已保证 0..4，再兜一次）
+    auto it = m_mapProductCache.find(nProduct);                            // 20261006 ZJH 这个品种的缓存
+    // 20261006 ZJH 新品种：先按上限腾出一个位置（淘汰最久没用的）再建
+    if (it == m_mapProductCache.end()) {
+        evictProducts(m_params.productCacheMax() - 1);                     // 20261006 ZJH 腾位置
+        it = m_mapProductCache.insert(nProduct, BvProductCache());         // 20261006 ZJH 建
+    }
+    it->nLastUse = ++m_nUseTick;                                           // 20261006 ZJH 记一次使用（LRU）
+    BvSlotState& cur = it->arrSlots[uj];                                   // 20261006 ZJH 缓存的状态
+    const bool bConf = set.arrConfigured[uj];                              // 20261006 ZJH 配置了没有
+    const bv::BvRoughTemplate& cfg = set.arrSlots[uj];                     // 20261006 ZJH 它的配置
+    const QString strDigest = bConf ? digestOf(cfg) : QStringLiteral("<unconfigured>");   // 20261006 ZJH 训练输入摘要
+    // 20261006 ZJH 命中：同一份输入算过（训成、训失败、没配置、没训练图都算——同一份输入不反复重试）
+    if (!cur.strDigest.isEmpty() && cur.strDigest == strDigest) return cur;
+    BvSlotState s;                                                         // 20261006 ZJH 新状态
+    s.bConfigured = bConf;                                                 // 20261006 ZJH 配置与否
+    s.strDigest = strDigest;                                               // 20261006 ZJH 摘要
+    s.mode = cfg.mode;                                                     // 20261006 ZJH 方式（未训练时错误号按它取）
+    // 20261006 ZJH 没配置的候补：空槽（选中它时报 −12）
+    if (!bConf) {
+        s.strNoModelReason = QCoreApplication::translate("BvRoughLocateTool", "品种 %1 的候补 %2 没有配置").arg(nProduct + 1).arg(j);
+        cur = s;                                                           // 20261006 ZJH 记下
+        return cur;                                                        // 20261006 ZJH 交回
+    }
+    // 20261006 ZJH 没有训练图：未训练
+    if (cfg.strRefImage.isEmpty()) {
+        s.strNoModelReason = QCoreApplication::translate("BvRoughLocateTool", "品种 %1 的模板 %2 没有训练图（refImage 为空）").arg(nProduct + 1).arg(j);
+        cur = s;                                                           // 20261006 ZJH 记下
+        return cur;                                                        // 20261006 ZJH 交回
+    }
+    // 20261006 ZJH 已有同一份输入训好的模型（顶层或别的品种）：共用，不另训（句柄引用计数）
+    if (const BvSlotState* pShared = findTrained(strDigest)) {
+        cur = *pShared;                                                    // 20261006 ZJH 共用（训练序号也同一个：是同一份模型）
+        return cur;                                                        // 20261006 ZJH 交回
+    }
+    QString strErr;                                                        // 20261006 ZJH 训练失败原因
+    // 20261006 ZJH 就地训练（调用方把耗时计入这一帧的单帧上限）
+    if (!trainSlot(cfg, &s, &strErr)) {
+        BvSlotState f;                                                     // 20261006 ZJH 失败槽
+        f.bConfigured = true;                                              // 20261006 ZJH 配置了
+        f.strDigest = strDigest;                                           // 20261006 ZJH 同一份输入不反复重试（点「训练」或改参数才重来）
+        f.mode = cfg.mode;                                                 // 20261006 ZJH 方式
+        f.strNoModelReason = QCoreApplication::translate("BvRoughLocateTool", "品种 %1 的模板 %2 训练失败：%3").arg(nProduct + 1).arg(j).arg(strErr);
+        QZ_LOGW("BvRoughLocate", f.strNoModelReason);                      // 20261006 ZJH 记一笔（帧循环里只在第一次失败时记：之后命中缓存）
+        cur = f;                                                           // 20261006 ZJH 记下
+        return cur;                                                        // 20261006 ZJH 交回
+    }
+    s.nTrainSeq = ++m_nTrainSerial;                                        // 20261006 ZJH 分配训练序号
+    cur = s;                                                               // 20261006 ZJH 记下
+    return cur;                                                            // 20261006 ZJH 交回
+}
+
 bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     BvRoughLocateParams next;                                              // 20261005 ZJH 新参数
-    if (!next.fromSet(params, pErr)) return false;                         // 20261005 ZJH 校验不过：什么都不变
+    // 20261005 ZJH 校验不过：什么都不变。20261006 ZJH P1-7 品种模板文本没变就沿用当前生效参数的解析结果（每拍临时参数一拍两次 applyParams）
+    if (!next.fromSet(params, pErr, m_bParamsEverSet ? &m_params : nullptr)) return false;
     const bool bFirst = !m_bParamsEverSet;                                 // 20261005 ZJH 第一次（装配方）不算一次点击
     const bool bForce = !bFirst && next.trainRequest() != m_params.trainRequest();   // 20261005 ZJH 点了「训练」：全部重训
     // 20261005 ZJH 点了训练却没有训练图：明确拒绝（与灰度匹配同一口径）
@@ -313,6 +429,13 @@ bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) 
         s.nTrainSeq = ++nSerial;                                           // 20261005 ZJH 分配训练序号
         cur = s;                                                           // 20261005 ZJH 换上
     }
+    // ---- 20261006 ZJH P1-7 品种缓存：点了「训练」全部作废（下次用到时重训）；品种模板改了只让变了的失效；上限调小立即淘汰 ----
+    if (bForce) {
+        m_mapProductCache.clear();                                         // 20261006 ZJH 全部重训（懒：用到时）
+    } else if (next.productsText() != m_params.productsText()) {
+        pruneProductCache(next);                                           // 20261006 ZJH 只让变了的失效
+    }
+    evictProducts(next.productCacheMax());                                 // 20261006 ZJH 按新上限淘汰
     // 20261005 ZJH 全部完成：落地
     m_params = next;                                                       // 20261005 ZJH 参数
     m_arrSlots = arrNew;                                                   // 20261005 ZJH 模型
@@ -325,12 +448,11 @@ bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) 
 // 20261005 ZJH 运行
 // ============================================================================
 
-BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const HalconCpp::HImage& hoInput, abi::ToolContext& ctx, int nBudgetMs) const {
+BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoughTemplate& cfg, const BvSlotState& slot, const HalconCpp::HImage& hoInput,
+                                                         abi::ToolContext& ctx, int nBudgetMs) const {
     Attempt at;                                                            // 20261006 ZJH 这一次尝试的结局
     at.nSlot = j;                                                          // 20261006 ZJH 记下模板号
-    const bv::BvRoughTemplate& cfg = m_params.slot(j);                     // 20261005 ZJH 它的配置
-    const BvSlotState& slot = m_arrSlots[static_cast<size_t>(j)];          // 20261005 ZJH 它的训练状态
-    // 20261005 ZJH 没配置的候补按区域方式报（缺省方式），配置了按它自己的方式
+    // 20261005 ZJH 没配置的候补按区域方式报（缺省方式），配置了按它自己的方式（20261006 ZJH P1-7 配置与状态由调用方按所选模板集给）
     const bv::BvRoughMode mode = slot.bConfigured ? cfg.mode : bv::BvRoughMode::Region;
     const int nErrLocate = bv::locateErrorOf(mode);                        // 20261005 ZJH 本方式的「定位失败」码
     // 20261006 ZJH 统一的失败出口：填好结局交回（输出由 run 按最后一次尝试写）
@@ -514,6 +636,21 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     const int nStart = m_params.candStart();                               // 20261006 ZJH 候补区间起点（−1 不走区间、−2 待命）
     const bool bIdle = nStart == bv::kBvCandIdle;                          // 20261006 ZJH 待命：这一拍不搜
     const bool bRange = nStart >= 0;                                       // 20261006 ZJH 走候补区间（对位引擎下发）
+    // ---- 20261006 ZJH P1-7 这一拍用哪一套模板：product ≥ 0 且有品种模板 → 该品种的那一套（没有 = pSet 空，下面报未训练）；否则顶层 ----
+    const int nProductReq = m_params.product();                            // 20261006 ZJH 请求的品种（−1 = 顶层）
+    const bool bByProduct = nProductReq >= 0 && m_params.hasProductSets(); // 20261006 ZJH 按品种取模板
+    const BvTemplateSet* pSet = bByProduct ? m_params.productSet(nProductReq) : nullptr;   // 20261006 ZJH 该品种的模板集
+    const int nSetOut = bByProduct ? nProductReq : bv::kBvProductTop;      // 20261006 ZJH 输出 product（这一拍用的模板集）
+    // 20261006 ZJH 模板 j 配置了没有（顶层看训练状态里的标记，与原来逐字相同；品种看它的模板集）
+    const auto fnConfigured = [&](int j) {
+        const size_t uj = static_cast<size_t>(std::clamp(j, 0, bv::kBvCandidateCount - 1));   // 20261006 ZJH 下标兜底
+        return bByProduct ? (pSet != nullptr && pSet->arrConfigured[uj]) : m_arrSlots[uj].bConfigured;
+    };
+    // 20261006 ZJH 模板 j 的配置（品种没有模板集时按顶层的给——只用来取报错的方式，不会拿去搜）
+    const auto fnCfg = [&](int j) -> const bv::BvRoughTemplate& {
+        const int jj = std::clamp(j, 0, bv::kBvCandidateCount - 1);       // 20261006 ZJH 下标兜底
+        return (bByProduct && pSet != nullptr) ? pSet->arrSlots[static_cast<size_t>(jj)] : m_params.slot(jj);
+    };
     // ---- 20261006 ZJH P1-5b 这一拍要试的模板（按顺序；BV 04 §4.3 线程层：区间闭合、模板 0 恒参与、未启用或空槽的候补跳过）----
     QVector<int> vecTry;                                                   // 20261006 ZJH 模板号序列
     if (bRange) {
@@ -521,7 +658,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
         // 20261006 ZJH 区间内逐个看启用位（参数已钳到 0..4，再用 kBvCandidateCount 兜一次）
         for (int j = nStart; j <= nEnd && j < bv::kBvCandidateCount; ++j) {
             if (j > 0 && (m_params.candMask() & (1 << j)) == 0) continue;  // 20261006 ZJH 候补没启用：跳过（模板 0 不看这一位）
-            if (j > 0 && !m_arrSlots[static_cast<size_t>(j)].bConfigured) continue;   // 20261006 ZJH 候补槽是空的：跳过（BV 候补循环同样跳过空槽，D-070）
+            if (j > 0 && !fnConfigured(j)) continue;                       // 20261006 ZJH 候补槽是空的：跳过（BV 候补循环同样跳过空槽，D-070；P1-7 按所选模板集）
             vecTry.push_back(j);                                           // 20261006 ZJH 要试
         }
     } else if (!bIdle) {
@@ -529,11 +666,18 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     }
     // 20261006 ZJH 失败时输出的候补号：区间模式 = 起点（BV 04 §4.4：失败的成功模板号 = Start）；单选 = 选中的那个；待命 = −1
     const int nCandOut = bRange ? nStart : (bIdle ? -1 : m_params.candidate());
-    const int nFirst = vecTry.isEmpty() ? std::max(0, nStart) : vecTry.first();   // 20261006 ZJH 报错码按第一个要试的模板的方式取
-    const BvSlotState& slotFirst = m_arrSlots[static_cast<size_t>(std::clamp(nFirst, 0, bv::kBvCandidateCount - 1))];   // 20261006 ZJH 它的训练状态
+    const int nFirst = std::clamp(vecTry.isEmpty() ? std::max(0, nStart) : vecTry.first(), 0, bv::kBvCandidateCount - 1);   // 20261006 ZJH 报错码按第一个要试的模板的方式取
     // 20261005 ZJH 没配置的候补按区域方式报（缺省方式），配置了按它自己的方式
-    const bv::BvRoughMode modeFirst = slotFirst.bConfigured ? m_params.slot(nFirst).mode : bv::BvRoughMode::Region;
+    const bv::BvRoughMode modeFirst = fnConfigured(nFirst) ? fnCfg(nFirst).mode : bv::BvRoughMode::Region;
     const int nErrLocate = bv::locateErrorOf(modeFirst);                   // 20261005 ZJH 本方式的「定位失败」码
+    // 20261006 ZJH 训练序号的初值：顶层取训练状态；品种取缓存里与当前配置对得上的（还没训过 = 0）
+    qint64 nSeqFirst = 0;                                                  // 20261006 ZJH 初值
+    if (!bByProduct) {
+        nSeqFirst = m_arrSlots[static_cast<size_t>(nFirst)].nTrainSeq;     // 20261006 ZJH 顶层
+    } else if (pSet != nullptr) {
+        const BvSlotState* pCached = cachedProductSlot(nProductReq, nFirst, *pSet);   // 20261006 ZJH 品种（不训练）
+        nSeqFirst = pCached != nullptr ? pCached->nTrainSeq : 0;
+    }
     // ---- 20261005 ZJH ① 每轮先把自己声明的输出清成缺省（检查清单第 12 条：失败路径不能留上一轮的值）----
     table.setScalar(strNode, QStringLiteral("found"), {false});
     table.setScalar(strNode, QStringLiteral("count"), {0});
@@ -541,7 +685,8 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     table.setScalar(strNode, QStringLiteral("candidate"), {nCandOut});
     table.setScalar(strNode, QStringLiteral("err"), {bv::kErrNone});
     table.setScalar(strNode, QStringLiteral("errText"), {QString()});
-    table.setScalar(strNode, QStringLiteral("trainSeq"), {static_cast<qlonglong>(slotFirst.nTrainSeq)});
+    table.setScalar(strNode, QStringLiteral("trainSeq"), {static_cast<qlonglong>(nSeqFirst)});
+    table.setScalar(strNode, QStringLiteral("product"), {nSetOut});        // 20261006 ZJH P1-7 这一拍用的模板集
     for (const char* szKey : {"xs", "ys", "angles", "scores", "aux0xs", "aux0ys", "bases"}) table.setScalar(strNode, QLatin1String(szKey), {});
     table.setScalar(strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(strNode, QLatin1String(abi::kFieldItems), {});
@@ -562,6 +707,11 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     // ---- 20261005 ZJH ② 急停与节拍预算（匹配前先看一眼：停了就不开始）----
     if (ctx.stopRequested()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
     if (ctx.deadlinePassed()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "节拍预算已用完"), abi::ToolStatus::Timeout);
+    // 20261006 ZJH P1-7 请求的品种在「品种模板」里没有：该品种在这个位置没有模板（BV 同样报模板无效）——按未训练报（区域方式 −12）
+    if (bByProduct && pSet == nullptr)
+        return fail(bv::untrainedErrorOf(bv::BvRoughMode::Region),
+                    QCoreApplication::translate("BvRoughLocateTool", "品种 %1 没有模板（「品种模板」里没有下标 %2）").arg(nProductReq + 1).arg(nProductReq),
+                    abi::ToolStatus::ConfigError);
     // 20261006 ZJH 区间里一个可试的模板都没有（区间内的候补全没启用或没配置，且区间不含模板 0）：BV 的循环一次不跑、搜索失败
     if (vecTry.isEmpty())
         return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "候补区间 [%1, %2] 里没有可试的模板（候补没启用或没配置）").arg(nStart).arg(std::max(nStart, m_params.candEnd())),
@@ -603,17 +753,26 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
             fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "节拍预算已用完"), abi::ToolStatus::Timeout);
             break;                                                         // 20261006 ZJH 不再试
         }
-        const int nLeftMs = nLimitMs - static_cast<int>(tmFrame.elapsed());   // 20261006 ZJH 剩下的时间
+        int nLeftMs = nLimitMs - static_cast<int>(tmFrame.elapsed());     // 20261006 ZJH 剩下的时间
         // 20261006 ZJH 单帧上限已用完：后面的候补不再试，按超时的定位失败收场（业务结果，Ok 状态）
         if (nLeftMs <= 0) {
             fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）").arg(nLimitMs), abi::ToolStatus::Ok);
             break;                                                         // 20261006 ZJH 不再试
         }
-        Attempt at = searchSlot(j, hoInput, ctx, nLeftMs);                 // 20261006 ZJH 用模板 j 找一遍
+        // 20261006 ZJH P1-7 这个模板的训练状态：顶层的装配时已训好；品种的按需训练（第一次用到时在这一帧里训，之后命中缓存）
+        const BvSlotState stUse = bByProduct ? productSlot(nProductReq, j, *pSet) : m_arrSlots[static_cast<size_t>(j)];
+        nLeftMs = nLimitMs - static_cast<int>(tmFrame.elapsed());          // 20261006 ZJH P1-7 训练耗时计入这一帧的单帧上限
+        // 20261006 ZJH 训练把这一帧的时间用完了：按超时的定位失败收场（模型已留在缓存里，下一帧直接用）
+        if (nLeftMs <= 0) {
+            fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）：训练品种 %2 的模板 %3 用完了这一帧的时间，模型已缓存，下一帧直接用")
+                         .arg(nLimitMs).arg(nProductReq + 1).arg(j), abi::ToolStatus::Ok);
+            break;                                                         // 20261006 ZJH 不再试
+        }
+        Attempt at = searchSlot(j, fnCfg(j), stUse, hoInput, ctx, nLeftMs);   // 20261006 ZJH 用模板 j 找一遍
         // 20261006 ZJH 找到了：写结果，后面的候补不再试（BV：第一个 Search 成功即停）
         if (at.bOk) {
-            const bv::BvRoughTemplate& cfg = m_params.slot(j);             // 20261006 ZJH 成功模板的配置
-            const BvSlotState& slot = m_arrSlots[static_cast<size_t>(j)];  // 20261006 ZJH 成功模板的训练状态
+            const bv::BvRoughTemplate& cfg = fnCfg(j);                     // 20261006 ZJH 成功模板的配置（P1-7 按所选模板集）
+            const BvSlotState& slot = stUse;                               // 20261006 ZJH 成功模板的训练状态
             const bv::BvRoughMode mode = cfg.mode;                         // 20261006 ZJH 成功的一定配置过：按它自己的方式
             const QPointF ptCogRef(slot.dCogCol, slot.dCogRow);            // 20261005 ZJH 训练域重心（x = 列、y = 行）
             // ---- 20261005 ZJH ⑩ 写结果：标量 = 第 1 个；列表 = 全部；基准 = 第 1 个的刚体 ----
