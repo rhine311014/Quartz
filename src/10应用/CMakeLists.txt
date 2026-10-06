@@ -41,6 +41,10 @@ add_executable(quartz
     # 从 main.cpp 抽出来好测（TestAlignAssembler / TestAlignImport / TestAlignWiring）
     AlignWiring.h
     AlignWiring.cpp
+    # 20261007 ZJH BetterVision 对位复刻 P2-5a：按品种编辑模板的组合根钩子（模板缺省 / 跨键校验 / 精定位规范化 / 取图变换，
+    # 用插件同一份 header-only 模型；界面层看不见 06检测工具/00公共，只拿 std::function）
+    BvTemplateWiring.h
+    BvTemplateWiring.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
     # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
     TrialCommAdapter.h

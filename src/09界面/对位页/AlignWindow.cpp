@@ -25,6 +25,7 @@
 #include <QLabel>           // 标签与状态行
 #include <QLineEdit>        // 文本字段、导入目录
 #include <QListWidget>      // 品种列表
+#include <QMenu>            // 20261007 ZJH P2-5a 位置映射表「改模板 ▾」
 #include <QMessageBox>      // 删除工位 / 导入前确认
 #include <QPlainTextEdit>   // 导入报告
 #include <QPushButton>      // 按钮
@@ -35,8 +36,10 @@
 #include <QTabWidget>       // 页签
 #include <QTableWidget>     // 位置映射、补偿、标定、运行表
 #include <QTimer>           // 推迟一拍、运行页定时刷新
+#include <QToolButton>      // 20261007 ZJH P2-5a「改模板 ▾」
 #include <QVBoxLayout>      // 竖排
 #include <algorithm>        // std::max
+#include <utility>          // 20261007 ZJH std::pair（四类 Mark 表）
 
 namespace quartz::ui {
 
@@ -467,6 +470,8 @@ void AlignWindow::rebuildPositionTable() {
     const QStringList lstStations = m_pModel->stationNames();   // 20261005 ZJH 方案里的 Quartz 工位
     QStringList lstHeaders{tr("位置")};                          // 20261005 ZJH 表头第一列
     for (int c = 0; c < static_cast<int>(AlignPosCol::Count); ++c) lstHeaders << alignPositionColumnTitle(static_cast<AlignPosCol>(c));   // 20261005 ZJH 各列表头
+    lstHeaders << tr("模板");                                    // 20261007 ZJH P2-5a 末列：「改模板 ▾」
+    const int nTplCol = static_cast<int>(lstHeaders.size()) - 1; // 20261007 ZJH 末列下标
     m_pPosTable->clearContents();                               // 20261005 ZJH 清掉旧格子（含格子里的控件）
     m_pPosTable->setColumnCount(static_cast<int>(lstHeaders.size()));   // 20261005 ZJH 列数
     m_pPosTable->setHorizontalHeaderLabels(lstHeaders);         // 20261005 ZJH 表头
@@ -536,6 +541,23 @@ void AlignWindow::rebuildPositionTable() {
             });
             m_pPosTable->setCellWidget(k, static_cast<int>(aeCand[r]) + 1, pCand);   // 20261005 ZJH 放进格子
         }
+        // 20261007 ZJH P2-5a「改模板 ▾」：这个位置映射的目标 / 对象 / 标定 / 虚拟对象节点各一项，点了跳到调机态编辑区就地改（不弹窗）
+        auto* pBtnTpl = new QToolButton(m_pPosTable);                                // 20261007 ZJH 按钮
+        pBtnTpl->setText(tr("改模板"));                                                             // 20261007 ZJH 按钮字
+        pBtnTpl->setPopupMode(QToolButton::InstantPopup);                            // 20261007 ZJH 点就出菜单
+        auto* pMenuTpl = new QMenu(pBtnTpl);                                         // 20261007 ZJH 菜单
+        const std::pair<const char*, const char*> arrKinds[] = {                     // 20261007 ZJH 类别名 → 映射里的路径
+            {QT_TR_NOOP("目标"), "target.node"}, {QT_TR_NOOP("对象"), "object.node"}, {QT_TR_NOOP("标定"), "calib.node"}, {QT_TR_NOOP("虚拟对象"), "virtualObject.node"}};  // 20261007 ZJH 四类 Mark
+        for (const auto& kind : arrKinds) {   // 20261007 ZJH 逐类
+            const QString strMarkNode = alignJsonGet(oPos, QLatin1String(kind.second)).toString();   // 20261007 ZJH 映射的节点
+            if (strMarkNode.isEmpty()) continue;                                     // 20261007 ZJH 这一类不做
+            QAction* pAct = pMenuTpl->addAction(tr("%1（%2）").arg(tr(kind.first), strMarkNode));   // 20261007 ZJH 一项：类别（节点名）
+            connect(pAct, &QAction::triggered, this, [this, strStation, strMarkNode] { emit templateEditRequested(strStation, strMarkNode); });  // 20261007 ZJH 点了交给组合根
+        }
+        pBtnTpl->setMenu(pMenuTpl);                                                                 // 20261007 ZJH 挂菜单
+        pBtnTpl->setEnabled(!strStation.isEmpty() && !pMenuTpl->actions().isEmpty());   // 20261007 ZJH 没映射工位 / 节点：灰
+        pBtnTpl->setToolTip(tr("切到调机态，编辑区跳到这个位置的定位节点，「BV 模板」条预选对位当前品种的模板 0（框选 / 训练 / 改参数即写回）"));  // 20261007 ZJH 悬停说明
+        m_pPosTable->setCellWidget(k, nTplCol, pBtnTpl);                             // 20261007 ZJH 放进末列
     }
     m_pPosTable->resizeColumnsToContents();   // 20261005 ZJH 填完量一次列宽
 }

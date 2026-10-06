@@ -41,6 +41,7 @@
 // 20260907 ZJH 生命周期：main.cpp 持它为单例，关闭 = 隐藏（WA_DeleteOnClose 显式关掉），openStation() 再次
 // 显示时按传入的工位/节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直连着），届时只更新画布配色与
 // 预览，代价可忽略，好处是重新显示时画面已经是最新的、不用等下一条记录。
+#include "BvTemplateEdit.h"  // 20261007 ZJH P2-5a 按品种编辑模板：逻辑层（成员 unique_ptr 要完整类型）与组合根钩子
 #include "DisplayPack.h"     // 20260914 ZJH M1-T7c：m_vecLastBriefs（向导视图的结果列）
 #include "FlowCanvasModel.h"
 #include "FlowListView.h"    // 20260914 ZJH M1-T7c：向导视图
@@ -56,7 +57,9 @@
 #include <QWidget>   // 20260922 ZJH 窗口收敛第③步：本类不再是窗口，见类头注释
 #include <QString>
 #include <QSet>      // 20260926 ZJH R16：m_setRunNames
+#include <QJsonValue>   // 20261007 ZJH P2-5a：精定位一格的值
 #include <functional>
+#include <memory>       // 20261007 ZJH P2-5a：m_pBvEdit
 
 class QCloseEvent;
 class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
@@ -65,6 +68,7 @@ class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 
 namespace quartz::ui {
 
+class BvTemplateBar;   // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 模板」条
 class EditorToolBar;
 class FlowCanvas;
 // 20260909 ZJH U1-d Task 6：Task 4 里本窗口还持着 NodeSetupController / PreviewStripSetupView 两个指针（图上
@@ -208,6 +212,20 @@ public:
     void settleRuntimeOnLeave();
     // 运行被别的路按当前方案整个重装过（换型）：欠的那次已经还了，「启动」时不必再装一遍
     void markRuntimeRebuilt();
+
+    // ---- 20261007 ZJH BV 对位复刻 P2-5a：按品种编辑模板（调机态主界面就地改，差异登记表 P2-5a 节）----
+    // 组合根注入：逻辑层钩子（模板缺省 / 跨键校验 / 精定位规范化 / 品种名与当前品种）与位置的取图变换（R-119：开了旋转 / 镜像等的位置，
+    // 框选与训练在变换后的图上做）。界面层看不见 06检测工具/00公共，只拿这几个 std::function；不注入 = 「BV 模板」条只读并说没接上
+    using BvTransferActiveFn = std::function<bool(const QVariantMap& nodeParams)>;
+    using BvTransferFn = std::function<bool(const QVariantMap& nodeParams, const HalconCpp::HImage& hoIn, HalconCpp::HImage* pOut, QString* pErr)>;
+    void setBvTemplateHooks(BvTemplateHooks hooks, BvTransferActiveFn fnActive, BvTransferFn fnTransfer);
+    // 20261007 ZJH 「改模板」（BV UI-24 视图右键改模板的 Quartz 形态；对位面板 / 对位窗口的入口经组合根调）：
+    // 切到这个工位、选中这个节点，「BV 模板」条预选对位当前品种的模板 0。调用方先切到调机态（编辑区只在调机态露面）
+    void openBvTemplate(const QString& strStation, const QString& strNode);
+    // 20261007 ZJH P1-收尾 B7：工位下拉按方案现算一遍（换型 / BV 导入 / 增删工位之后由运行画面调；本类的强制重载与开工位也会调）。
+    // 列表变了才重填；当前工位还在就留在它上面，没了才换到第一个并重载画布
+    void refreshStationList();
+    BvTemplateBar* bvTemplateBar() const { return m_pBvBar; }   // 20261007 ZJH 离屏驱动程序用（与用户点条上的控件同一条路）
 
 signals:
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
@@ -471,6 +489,30 @@ private:
         int     nTplIndex = -1;        // 多模板时是第几份；-1 = 单模板
     };
     RegionTarget m_regionTarget;
+
+    // ---- 20261007 ZJH P2-5a 按品种编辑模板 ----
+    std::unique_ptr<BvTemplateEditor> m_pBvEdit;   // 20261007 ZJH 逻辑层（不持界面状态：编辑哪一份记在节点的 editSlot 里）
+    BvTemplateBar* m_pBvBar = nullptr;             // 20261007 ZJH 「参数」页签顶上的条
+    BvTransferActiveFn m_fnBvActive;               // 20261007 ZJH 这个节点的取图变换改不改图像（组合根注入）
+    BvTransferFn m_fnBvTransfer;                   // 20261007 ZJH 原图 → 变换后的工作图（组合根注入）
+    bool m_bBvWorkImage = false;                   // 20261007 ZJH 此刻工作图换成了变换后的图（训练 / 框选期间）
+    bool m_bBvWorkShown = false;                   // 20261007 ZJH 而且大图上铺着它（框选时压在静态层上，收尾弹回）
+    bool m_bBvBusy = false;                        // 20261007 ZJH 正在写回 / 对齐（写方案会绕回刷新：挡重入）
+    // 20261007 ZJH 按面板此刻的节点重摆条；bSyncFlat = 先把缓冲对齐到它该属于的那一份（换了节点时做，只是刷新时不做）
+    void refreshBvBar(bool bSyncFlat);
+    void bvMirrorAfterEdit(const QString& strStation, const QString& strNode);   // 20261007 ZJH 缓冲改过之后写回品种模板；写不回去顶栏红字
+    void syncInlineEdits(const QString& strStation, const QString& strNode, int nTplIndex);   // 20261007 ZJH 就地改完：多模板镜像 + BV 写回
+    void afterBvWrite(const QString& strStation, const QString& strNode, const QString& strHint);   // 20261007 ZJH 条上的操作写过方案：面板 / 别处 / 条跟上
+    void onBvTargetChosen(int nProduct, int nSlot);                // 20261007 ZJH 条：换编辑目标
+    void onBvCreate(int nProduct, int nSlot, bool bCopy);          // 20261007 ZJH 条：新建
+    void onBvClearSlot(int nProduct, int nSlot);                   // 20261007 ZJH 条：清候补
+    void onBvRemoveProduct(int nProduct);                          // 20261007 ZJH 条：删品种模板
+    void onBvFineEdited(const QString& strPath, const QJsonValue& value);   // 20261007 ZJH 条：精定位一格
+    bool bvMayWrite();                                             // 20261007 ZJH 条上的写操作：面板可写 + 「改参数」权限；不行顶栏说
+    QVariantMap nodeParamsOf(const QString& strStation, const QString& strNode) const;   // 20261007 ZJH 节点参数有效值（写过的 + 规格缺省）
+    // 20261007 ZJH R-119：训练 / 框选前把工作图换成节点取图变换之后的图（bShow = 大图也铺它）。不是 BV 节点 / 不改动图像 / 没有图：什么都不做，返回假
+    bool beginBvWorkImage(const QString& strStation, const QString& strNode, bool bShow);
+    void endBvWorkImage();                                         // 20261007 ZJH 还原（没换过是 no-op）
 
     ApplyTopologyFn m_fnApplyTopology;   // 空 = 无头/测试场景，「应用到运行」只改方案不重建运行
 

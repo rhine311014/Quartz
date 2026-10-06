@@ -1614,3 +1614,68 @@ TEST_CASE("P2-4a 评审 M2 103 节点的找线灰度管控开 / 关：上边前�
     CHECK(rig.b("found"));
     CHECK(distOf(rig.pt("x", "y"), moved(3.5, 12.3, -7.6, QPointF(200, 150))) <= kPosTol);
 }
+
+namespace {
+// 20261007 ZJH P2-5a 叠加里的闭合四边形（折线 5 个顶点、首尾相同 = 卡尺框 / 匹配框）按颜色计数
+struct QuadCount {
+    int nAll = 0;   // 20261007 ZJH 全部闭合四边形
+    int nNg = 0;    // 20261007 ZJH 其中红色的（被掩模的卡尺）
+};
+QuadCount quadsOf(const QVariantList& lstOverlay) {
+    QuadCount qc;                                                                       // 20261007 ZJH 计数
+    for (const OverlayItem& it : overlaysFromList(lstOverlay)) {   // 20261007 ZJH 逐个图元
+        // 20261007 ZJH 只数闭合四边形：折线、5 个顶点、首尾重合
+        if (it.kind != OverlayKind::Polyline || it.pts.size() != 5) continue;
+        if (QLineF(it.pts.first(), it.pts.last()).length() > 1e-9) continue;
+        ++qc.nAll;                                                                      // 20261007 ZJH 全部
+        if (it.color == OverlayColor::Ng) ++qc.nNg;                                     // 20261007 ZJH 红色
+    }
+    return qc;                                                                          // 20261007 ZJH 交回
+}
+}   // namespace
+
+TEST_CASE("P2-5a 卡尺随动预览 showCalipers：开着时叠加里每把卡尺多一个闭合四边形（被掩模的红色），中心随粗定位刚体搬到当前图；关着（缺省）一个不多；101 开着也不画") {
+    std::unique_ptr<ITool> pTool = reg().create(QStringLiteral("BvRoughLocate"));      // 20261007 ZJH 建节点
+    REQUIRE(pTool);
+    const QString strDir = tempDir("tcal");                                             // 20261007 ZJH 临时目录
+    DirGuard guard{strDir};
+    const HalconCpp::HImage ref = render(rectScene(), 40.0, 0.0, 0.0, 0.0);             // 20261007 ZJH 训练图
+    const QString strRef = writePng(ref, strDir, "ref.png");
+    Rig rig(render(rectScene(), 40.0, 4.0, 10.0, -6.0), "线");                          // 20261007 ZJH 搜索图：转 4°、平移 (10, −6)
+    QString strErr;
+    bv::BvFineConfig f = bv::defaultFine(102);                                          // 20261007 ZJH 102 缺省
+    f.vecLines[0] = lineOf(kRectLines[0]);                                              // 20261007 ZJH 上边
+    f.vecLines[0].nCaliperNum = 12;                                                     // 20261007 ZJH 12 把卡尺
+    f.vecLines[0].vecMask = QVector<bool>(12, false);                                   // 20261007 ZJH 逐卡尺掩模表
+    f.vecLines[0].vecMask[3] = true;                                                    // 20261007 ZJH 掩掉第 4 把
+    // ---- 20261007 ZJH 关着（缺省）：记下基准四边形数 ----
+    ParamSet ps = fineParams(strRef, 102, f);                                           // 20261007 ZJH 参数
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    REQUIRE(rig.b("found"));
+    const QuadCount off = quadsOf(rig.lst("overlay"));                                  // 20261007 ZJH 关着的计数
+    // ---- 20261007 ZJH 开着：多 12 个，其中 1 个红 ----
+    ps.set("showCalipers", true);                                                       // 20261007 ZJH 打开
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    REQUIRE(rig.b("found"));
+    const QVariantList lstOn = rig.lst("overlay");                                      // 20261007 ZJH 开着的叠加
+    const QuadCount on = quadsOf(lstOn);                                                // 20261007 ZJH 开着的计数
+    CHECK(on.nAll - off.nAll == 12);                                                    // 20261007 ZJH 每把卡尺一个框
+    CHECK(on.nNg - off.nNg == 1);                                                       // 20261007 ZJH 被掩模的那把红色
+    // ---- 20261007 ZJH 随动：第 1 把卡尺的中心 = 训练图上的线起点 (220,150) 随粗定位搬过去（容差 0.6 px：粗定位误差）----
+    const QPointF ptExp = moved(4.0, 10.0, -6.0, QPointF(220.0, 150.0));                // 20261007 ZJH 期望中心
+    bool bNear = false;                                                                 // 20261007 ZJH 有没有中心落在期望点附近的卡尺框
+    for (const OverlayItem& it : overlaysFromList(lstOn)) {   // 20261007 ZJH 逐个图元
+        if (it.kind != OverlayKind::Polyline || it.pts.size() != 5) continue;           // 20261007 ZJH 只看四边形
+        const QPointF c = (it.pts[0] + it.pts[1] + it.pts[2] + it.pts[3]) / 4.0;        // 20261007 ZJH 四角中心
+        if (distOf(c, ptExp) <= 0.6) bNear = true;                                      // 20261007 ZJH 落在期望点
+    }
+    CHECK(bNear);
+    // ---- 20261007 ZJH 101（没有精定位段）开着也不画：没有卡尺 ----
+    ParamSet ps101 = fineParams(strRef, 101, f);                                        // 20261007 ZJH 101 参数
+    ps101.set("showCalipers", true);                                                    // 20261007 ZJH 打开
+    REQUIRE_MESSAGE(pTool->applyParams(ps101, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+    CHECK(quadsOf(rig.lst("overlay")).nAll == off.nAll);                                // 20261007 ZJH 与 102 关着时一样多（只有匹配框）
+}

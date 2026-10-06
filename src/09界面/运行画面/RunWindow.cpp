@@ -456,6 +456,9 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
         if (!m_solution.cameras.contains(it.key())) it = m_mapCamOffline.erase(it);
         else ++it;
     }
+    // 20261007 ZJH P1-收尾 B7：编辑区的工位下拉按新方案重填（导入新增的位置工位、换型换掉的工位）——原来只在编辑器构造时填过一次，
+    // 生产态下编辑区不在屏上也要做：进调机态时下拉就该是新的（强制重读那一路只装工位、不碰下拉的列表）
+    if (m_pFlowEditor) m_pFlowEditor->refreshStationList();                                         // 20261007 ZJH B7：编辑区下拉按新方案重填
     // 20260922 ZJH 窗口收敛：换方案之后编辑区必须重读。**强制**——新旧方案的工位名很可能一模一样
     // （同一条产线换个配方），只比工位名会判成"没变"而留着旧流程，那是最难发现的一种错
     syncFlowEditorStation(true, strDropHint);   // 20261006 ZJH 评审 m9：丢了草稿时说的话由调用方给（换型 / BV 导入各说各的）
@@ -876,6 +879,39 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
 
 void RunWindow::setAlignStatusFn(AlignStatusPanel::StatusFn fn) {
     m_pAlignPanel->setSource(std::move(fn));   // 20261005 ZJH BV 对位 P1-6a：面板自己定时取（只在上屏时）
+}
+
+void RunWindow::setAlignTemplateEntriesFn(AlignStatusPanel::EntriesFn fn) {
+    m_pAlignPanel->setTemplateEntriesFn(std::move(fn));   // 20261007 ZJH P2-5a：右键菜单的入口
+    // 20261007 ZJH 只接一次（重复注入不重复连）：面板的意图 → 本窗口切调机态并跳过去
+    static_cast<void>(connect(m_pAlignPanel, &AlignStatusPanel::templateEditRequested, this, &RunWindow::openBvTemplateEditor, Qt::UniqueConnection));  // 20261007 ZJH 面板意图 → 跳过去
+}
+
+void RunWindow::openBvTemplateEditor(const QString& strStation, const QString& strNode) {
+    if (!m_pFlowEditor) {   // 20261007 ZJH 无头 / 测试宿主：没有编辑区
+        m_pFooter->showHint(tr("这里没有编辑区，改不了模板"), 3000);                                // 20261007 ZJH 说一句
+        return;                                                                                     // 20261007 ZJH 不往下做
+    }
+    // 20261007 ZJH 两道权限：进调机（工程师 / 管理员）与改参数。操作员点了会弹登录框提权；取消就什么都不做
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) {                                       // 20261007 ZJH 还在生产态
+        if (!PermGuard::instance().require(Capability::EnterSetup)) {                               // 20261007 ZJH 进调机要工程师 / 管理员
+            m_pFooter->showHint(tr("改模板要进调机态：需要工程师或管理员登录"), 3000);              // 20261007 ZJH 说一句
+            return;                                                                                 // 20261007 ZJH 不往下做
+        }
+        // 20261007 ZJH 进出调机态一律留痕（与顶栏「调机」同一口径，写明是从「改模板」进来的）
+        foundation::Audit::record(QStringLiteral("调机态（改模板）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),  // 20261007 ZJH 审计：进出调机态一律留痕
+                                  QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));    // 20261007 ZJH 到调机态
+        AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261007 ZJH modeChanged → applyAppMode 把整套界面摆成调机态
+    }
+    if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20261007 ZJH 改参数
+    // 20261007 ZJH 左栏切到这个工位（调机态左栏跟编辑区；程序化选中不回发信号，自己补一次切工位逻辑）
+    if (m_pRail->currentStation() != strStation) {                                                  // 20261007 ZJH 左栏不在这个工位
+        m_pRail->selectStation(strStation);                                                         // 20261007 ZJH 程序化选中（不回发信号）
+        if (m_pRail->currentStation() == strStation) onStationSelected(strStation);                 // 20261007 ZJH 选中了：补一次切工位逻辑
+    }
+    m_pFlowEditor->openBvTemplate(strStation, strNode);   // 20261007 ZJH 编辑区：工位 / 节点 / 预选当前品种
+    raise();                                              // 20261007 ZJH 从对位窗口点过来的：主窗口提到前面
+    activateWindow();                                                                               // 20261007 ZJH 激活
 }
 
 void RunWindow::setBeforeCloseSaveFn(std::function<void()> fn) {

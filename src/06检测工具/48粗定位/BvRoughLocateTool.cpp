@@ -680,6 +680,7 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
     BvFineCompat compat;                                                   // 20261007 ZJH 照抄怪行为的修正开关
     compat.bFix302Aux2 = m_params.fix302Aux2();                            // 20261007 ZJH X-72
     compat.bFix105AuxAngle = m_params.fix105AuxAngle();                    // 20261007 ZJH X-73
+    compat.bShowCalipers = m_params.showCalipers();                        // 20261007 ZJH P2-5a 卡尺随动预览
     HalconCpp::HImage hoWork = hoGray;                                     // 20261007 ZJH 精定位的工作图（103 预处理就地改写，各候选串行叠加，同 BV）
     int nSharpDropped = 0;                                                 // 20261005 ZJH 被清晰度复核丢掉的个数
     for (int k = 0; k < vecOrder.size() && k < nCandCap; ++k) {   // 20261007 ZJH 逐个候选（103 灰度检测开着只取第 1 个）

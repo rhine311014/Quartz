@@ -39,6 +39,10 @@ using BvProductSets = QMap<int, BvTemplateSet>;
 //（BV CamDisp<k> 与相机 Bayer 排列，一个位置工位里的定位节点由导入写成同一组值）
 // 20261007 ZJH P2-4a 模板级再加 toolType（101 / 102 / 103 / 104 / 105 / 302）与 fine（精定位段的 JSON 文本，键表见 BvFineModel.h），
 // 两个都随模板走（顶层、候补、品种模板里的每一份都有）；节点级加三个照抄 BV 怪行为的修正开关 fix302Aux2 / fixCheckWindow / fix105AuxAngle
+// 20261007 ZJH P2-5a 按品种编辑模板（界面在调机态主界面就地改）：节点级再加
+//   · train / editMask（按钮）：属性面板上的「训练」「编辑掩模」，与形状匹配同键，主界面就地训练 / 画掩模的那条链按键名认它们；
+//   · showCalipers：叠加里画出随动后的卡尺框（界面本地试跑时临时打开，看卡尺落在哪；产线缺省不画，BV 运行画面也不画训练图元）；
+//   · editSlot：顶层这套模板参数（画布上编辑、试跑用的那份）此刻属于品种模板里的哪一份，形如 "品种下标/槽号"——界面的编辑缓冲记账用，运行不看
 class BvRoughLocateParams {
 public:
     BvRoughLocateParams();                                       // 20261005 ZJH 构造即是一份全缺省、校验过的参数
@@ -75,6 +79,9 @@ public:
     bool fix302Aux2() const { return m_bFix302Aux2; }             // 20261007 ZJH X-72：302 区域 / 无粗定位版也写 aux2
     bool fixCheckWindow() const { return m_bFixCheckWindow; }     // 20261007 ZJH X-70：105 检查窗口按意图推算
     bool fix105AuxAngle() const { return m_bFix105AuxAngle; }     // 20261007 ZJH X-73：105 几何版模式 0 也写辅助角
+    // ---- 20261007 ZJH P2-5a 按品种编辑模板 ----
+    bool showCalipers() const { return m_bShowCalipers; }         // 20261007 ZJH 叠加里画出随动后的卡尺框（界面试跑时打开，产线缺省不画）
+    const QString& editSlot() const { return m_strEditSlot; }     // 20261007 ZJH 画布这套顶层参数当前对应品种模板里的哪一份（界面记的，运行不看）
 
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261005 ZJH 输入图键（缺省接图像源）
@@ -95,7 +102,9 @@ private:
     bool    m_bFix302Aux2 = false;                                // 20261007 ZJH P2-4a X-72 修正开关
     bool    m_bFixCheckWindow = false;                            // 20261007 ZJH P2-4a X-70 修正开关
     bool    m_bFix105AuxAngle = false;                            // 20261007 ZJH P2-4a X-73 修正开关
-    abi::ParamSet m_setChecked;                                   // 20261005 ZJH 校验过的整份参数（toJson 照它写）
+    bool    m_bShowCalipers = false;                              // 20261007 ZJH P2-5a 画卡尺框（缺省不画）
+    QString m_strEditSlot;                                        // 20261007 ZJH P2-5a 编辑目标（"品种/槽"，空 = 界面还没选过）
+    abi::ParamSet m_setChecked;                                  // 20261005 ZJH 校验过的整份参数（toJson 照它写）
 };
 
 }   // namespace quartz::tools

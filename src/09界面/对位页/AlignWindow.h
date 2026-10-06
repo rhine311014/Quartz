@@ -55,6 +55,8 @@ public:
 signals:
     // 20261005 ZJH 方案的 align 段被改了（已置脏）：组合根据此让编辑器 / 运行画面跟着刷新
     void solutionEdited();
+    // 20261007 ZJH P2-5a「改模板」：位置映射表某行的「改模板 ▾」点了某个 Mark 节点——组合根切调机态、编辑区跳到它（BV UI-24 的 Quartz 形态）
+    void templateEditRequested(const QString& strStation, const QString& strNode);
 
 protected:
     void closeEvent(QCloseEvent* pEvent) override;   // 20261005 ZJH 关窗前把停手中的结构改动当场写掉

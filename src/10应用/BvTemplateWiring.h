@@ -1,0 +1,36 @@
+#pragma once
+// ============================================================================
+// 20261007 ZJH BetterVision 对位复刻 P2-5a：「按品种编辑模板」界面的组合根钩子。
+//
+// 界面层（09）不能包含 06检测工具/00公共（TestSourceRules），而模板级键的缺省、跨键校验（含精定位 validateFine）、精定位 JSON 的规范化、
+// 位置的取图变换（R-119）都在那几个 header-only 文件里（BvRoughModel.h / BvFineModel.h / BvImageTransfer.h）——插件用的就是它们。
+// 组合根两边都看得见：在这里把它们包成 std::function 交给界面（ui::BvTemplateHooks），界面与插件按同一份规则判，不各写一份。
+// 本文件编进 quartz 与 quartz_tests（同 AlignImport / AlignWiring）。
+// ============================================================================
+#include "BvTemplateEdit.h"   // ui::BvTemplateHooks（09界面/对位页）
+
+#include <QString>
+#include <QVariantMap>
+#include <functional>
+
+namespace HalconCpp {
+class HImage;   // 20261007 ZJH 只用引用 / 指针
+}
+namespace quartz::align {
+class AlignDataStore;   // 20261007 ZJH 只用指针
+}
+
+namespace quartz::app {
+
+// 20261007 ZJH 造界面要的钩子。fnStore：BV 工位名 → 运行数据（AlignWiring::store；可空 = 品种下拉只按节点里有模板的品种列）
+ui::BvTemplateHooks makeBvTemplateHooks(std::function<align::AlignDataStore*(const QString&)> fnStore);
+
+// 20261007 ZJH 节点参数里的取图变换会不会改动图像（软件 Gamma ≠ 1、Bayer、旋转 / 镜像、形态学任一开着）。
+// 改动 = 节点定位用的是变换后的图，框选与训练也得在变换后的图上做（R-119 ③）
+bool bvTransferActive(const QVariantMap& nodeParams);
+
+// 20261007 ZJH 把相机原图按节点参数做同一组取图变换（bv::applyImageTransfer：Gamma → Bayer → 旋转 → 镜像 → 形态学），交回**深拷贝**的变换后图
+// （不钉相机池块，可跨帧持有）。不改动图像时原样深拷贝；失败返回假并写原因
+bool bvTransferWorkImage(const QVariantMap& nodeParams, const HalconCpp::HImage& hoIn, HalconCpp::HImage* pOut, QString* pErr);
+
+}  // namespace quartz::app

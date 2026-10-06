@@ -1,6 +1,8 @@
 #include "NodeSetupController.h"
 
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层 P2：资产前缀的唯一出处 vision::assetPrefixOf
+#include "BvTemplateEdit.h"   // 20261007 ZJH P2-5a：BV 粗定位按品种节点的训练图文件名（editSlot → p1c2）
+#include <QDateTime>          // 20261007 ZJH P2-5a：没记过编辑目标时的一次性文件名
 
 #include "Logger.h"
 #include "Paths.h"
@@ -412,7 +414,19 @@ void NodeSetupController::commitRoi(const QString& strStation, const QString& st
 QString NodeSetupController::templateFilePart() const {
     // 20260920 ZJH（原在 saveWorkingImageAsReference 里，20260930 抽出来给掩模 / 负区域共用）
     // 单模板（空名）返回空串：文件名一个字都不变，现场已有的资产不失联
-    if (m_strCurTemplate.isEmpty()) return QString();
+    // 20261007 ZJH P2-5a：BV 粗定位按品种的节点例外——它的顶层模板参数只是某个品种某个槽的编辑缓冲，各品种各槽的训练图必须各存各的。
+    // 宿主没点名（模板设置窗口里直接训）时按节点的 editSlot 起名（p1c2）；连 editSlot 都没记过就每次一个新名字（时间戳）：
+    // 用老的单模板名会让两份模板共用一个文件，后训的那份原地盖掉先训的，而路径没变、节点的懒训练缓存还认不出它变了
+    if (m_strCurTemplate.isEmpty()) {                                                               // 20261007 ZJH 宿主没点名模板
+        const vision::StationDef* pDef = m_solution.station(m_strTargetStation);         // 20261007 ZJH 工位
+        const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strTargetNode) : nullptr;   // 20261007 ZJH 节点
+        const bool bBvPerProduct = pNode && pNode->strType == bvRoughLocateType()                   // 20261007 ZJH BV 且品种模板非空
+                                && !pNode->params.value(bvKeyProducts()).toString().trimmed().isEmpty();   // 20261007 ZJH BV 且按品种
+        if (!bBvPerProduct) return QString();                                           // 20261007 ZJH 别的节点：老规矩
+        BvSlotRef r;                                                                     // 20261007 ZJH 记的编辑目标
+        if (bvSlotFromText(pNode->params.value(bvKeyEditSlot()).toString(), &r) && r.nProduct >= 0) return QStringLiteral(".") + bvSlotFileTag(r);  // 20261007 ZJH 记过：按它起名
+        return QStringLiteral(".t") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMddHHmmsszzz"));   // 20261007 ZJH 不知道是哪一份：一次一个新名字
+    }
     // 模板名来自用户输入，直接拼进路径不行：'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
     // 非字母数字（中日韩汉字算字母）与 '-'、'_' 以外的一律换成 '_'，长度截到 40（路径总长有上限）
     QString strSafe;   // 能进文件名的模板名

@@ -162,6 +162,22 @@ QString EditorToolBar::currentStation() const {
     return m_pStations->currentText();
 }
 
+void EditorToolBar::replaceStations(const QStringList& lstStations, const QString& strSelect) {
+    const QSignalBlocker blocker(m_pStations);                                   // 20261007 ZJH 程序化重建，不当"用户选择"
+    m_pStations->clear();                                                                           // 20261007 ZJH 清空
+    m_pStations->addItems(lstStations);                                                             // 20261007 ZJH 新表
+    // 20261007 ZJH 可用性同 setStations：外部意愿与「工位数 > 1」取与
+    m_pStations->setEnabled(m_bStationUserEnabled && lstStations.size() > 1);                       // 20261007 ZJH 可用性同 setStations
+    const int nIdx = m_pStations->findText(strSelect);                           // 20261007 ZJH 要选的那个
+    if (nIdx >= 0) m_pStations->setCurrentIndex(nIdx);                           // 20261007 ZJH 有就选它（没有：留在首项，宿主会重载）
+}
+
+QStringList EditorToolBar::stations() const {
+    QStringList lst;                                                             // 20261007 ZJH 输出
+    for (int i = 0; i < m_pStations->count(); ++i) lst << m_pStations->itemText(i);   // 20261007 ZJH 逐项
+    return lst;                                                                  // 20261007 ZJH 交回
+}
+
 void EditorToolBar::setCurrentStation(const QString& strStation) {
     const int nIdx = m_pStations->findText(strStation);
     if (nIdx < 0) return;   // 表里没有这个工位（从机工位 / 名字打错）：什么都不改

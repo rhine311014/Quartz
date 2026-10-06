@@ -20,6 +20,7 @@
 #include <QImage>   // 20260917 ZJH 画区域即训练：读回参考图像素判"这次到底有没有重写"
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QThread>   // 20261007 ZJH P2-5a：两次训练之间错开毫秒时间戳
 #include <QVariantMap>
 #include <QVector>
 
@@ -482,4 +483,45 @@ TEST_CASE("NodeSetupController 09-30: 掩模文件名跟当前模板走——单
           == QStringLiteral("assets/工位1/形状匹配.模板2.mask.hobj"));
     CHECK(QFile::exists(foundation::Paths::recipes() + QStringLiteral("/assets/工位1/形状匹配.模板2.mask.hobj")));
     CHECK(QFile::exists(foundation::Paths::recipes() + QStringLiteral("/assets/工位1/形状匹配.mask.hobj")));   // 第一份那个还在
+}
+
+TEST_CASE("NodeSetupController P2-5a: BV 粗定位按品种的节点，训练图文件名按 editSlot 带「品种 + 槽」（p1c2）；没记过 editSlot 每次一个新名字"
+          "（绝不与别的槽共用一个文件）；不分品种的 BV 节点与宿主点名了模板的照旧") {
+    RootGuard guard;
+    Solution sol;                                                                        // 20261007 ZJH 内存方案
+    StationDef st;                                                                       // 20261007 ZJH 工位1
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;                                                                       // 20261007 ZJH BV 粗定位节点
+    node.strName = QStringLiteral("粗定位");
+    node.strType = QStringLiteral("BvRoughLocate");
+    node.params.set(QStringLiteral("products"), QStringLiteral("{\"0\":{\"mode\":\"region\"},\"1\":{\"mode\":\"region\"}}"));   // 20261007 ZJH 按品种
+    node.params.set(QStringLiteral("editSlot"), QStringLiteral("1/2"));                  // 20261007 ZJH 正在编辑品种下标 1 的候补 2
+    st.flow.nodes.push_back(node);
+    sol.stations.push_back(st);
+    FakeSetupView view;                                                                  // 20261007 ZJH 假视图（64×48 工作图）
+    NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
+    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
+    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());
+    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString() == QStringLiteral("assets/工位1/粗定位.p1c2.ref.png"));
+    // 20261007 ZJH 没记过 editSlot（模板设置窗口里直接训）：两次训练两个不同的文件名，都不是老的单模板名
+    REQUIRE(sol.setParam(QStringLiteral("工位1"), QStringLiteral("粗定位"), QStringLiteral("editSlot"), QString(), reg(), &strErr));
+    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
+    const QString strA = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 第一次
+    QThread::msleep(5);                                                                  // 20261007 ZJH 时间戳到毫秒：错开
+    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
+    const QString strB = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 第二次
+    CHECK(strA != QStringLiteral("assets/工位1/粗定位.ref.png"));
+    CHECK(strA != strB);
+    CHECK(strA.startsWith(QStringLiteral("assets/工位1/粗定位.")));
+    // 20261007 ZJH 宿主点名了模板（主界面「BV 模板」条就这样做）：按宿主给的
+    ctl.setCurrentTemplate(QStringLiteral("p0c0"));
+    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
+    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString() == QStringLiteral("assets/工位1/粗定位.p0c0.ref.png"));
+    // 20261007 ZJH 不分品种的 BV 节点：老文件名一字不变
+    ctl.setCurrentTemplate(QString());
+    REQUIRE(sol.setParam(QStringLiteral("工位1"), QStringLiteral("粗定位"), QStringLiteral("products"), QString(), reg(), &strErr));
+    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
+    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString() == QStringLiteral("assets/工位1/粗定位.ref.png"));
 }

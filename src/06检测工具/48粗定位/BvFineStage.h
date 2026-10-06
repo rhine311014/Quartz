@@ -26,6 +26,7 @@ struct BvRoughPose {
 struct BvFineCompat {
     bool bFix302Aux2 = false;       // 20261007 ZJH X-72：302 区域版 / 无粗定位版也写 aux2（圆心）
     bool bFix105AuxAngle = false;   // 20261007 ZJH X-73：105 几何版模式 0 也写辅助角 0（= 粗定位角）
+    bool bShowCalipers = false;     // 20261007 ZJH P2-5a 叠加里画随动后的卡尺框（节点参数 showCalipers；不是 BV 怪行为，只影响显示）
 };
 
 // 20261007 ZJH 精定位段的结局

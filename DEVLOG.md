@@ -2,6 +2,12 @@
 
 ## [2026-10-07]
 
+### 07:14 - P2-5a 按品种编辑模板
+- **修改文件**: `src/09界面/对位页/BvTemplateEdit.h/.cpp`（新增）、`BvTemplateBar.h/.cpp`（新增）、`AlignStatusPanel.h/.cpp`、`AlignWindow.h/.cpp`, `src/09界面/编辑器/EditorStationList.h/.cpp`（新增）、`FlowEditController.h/.cpp`、`EditorToolBar.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`、`RunWindow.h/.cpp`, `src/09界面/节点设置/NodeSetupController.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/BvTemplateWiring.h/.cpp`（新增）、`main.cpp`、`CMakeLists.txt`, `src/06检测工具/48粗定位/BvRoughLocateParams.h/.cpp`、`BvFineStage.h/.cpp`、`BvRoughLocateTool.cpp`, `src/tests/TestBvTemplateEdit.cpp`（新增）、`TestEditorStationList.cpp`（新增）、`TestBvFineLocate.cpp`、`TestNodeSetupController.cpp`、`CMakeLists.txt`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: BV 复刻 P2-5a（P2 计划 P2-5 第 1、4 条，P1-收尾 B7）。① 按品种编辑模板（R-120）：BV 粗定位节点的顶层模板参数当编辑缓冲，新增隐藏参数 `editSlot` 记它属于品种模板里的哪一份；调机态右栏「参数」页签顶上加「BV 模板」条（品种 / 模板槽下拉、新建 ▾、清掉 ▾（就地点两次确认）、预览卡尺、精定位参数表），框选条 / 就地训练 / 掩模会话 / 属性面板原样复用，每次改动写回 `products` 那一份（别的品种逐字不变，节点只让变了的那一份懒训练缓存失效），对不上按品种模板重载缓冲、绝不反向；缺省目标 = 对位当前品种的模板 0。逻辑层 `BvTemplateEditor` 纯 QtCore、有用例。② 提交闸（R-121）：`PropertyPanel::setCommitGuard`，BV 模板级键按插件同一个 `templateFromParams`（含 `validateFine`）先核，坏值不写、点名（如 `fine.lines[0].caliperNum`）；组合根 `BvTemplateWiring` 把 header-only 模型包成钩子注入（界面层看不见 06/00公共）。③ R-119 落实（R-122）：开了取图变换的位置，框选在变换后的图上做、训练图存变换后的图；按品种节点的训练图 / 掩模文件名带 `p<品种>c<槽>`（模板设置窗口按 editSlot，没记过一次一个时间戳名）。④ 卡尺随动预览（R-123）：节点参数 `showCalipers`（产线缺省关），编辑器本地试跑时打开，叠加画每把卡尺随粗定位搬过去之后的框。⑤ 「改模板」入口（UI-24，D-190）：对位面板右键工位 →「改模板」列出各位置的 Mark 节点、对位窗口位置表末列「改模板 ▾」，切调机态（要进入调机 + 改参数能力）、编辑区跳到该节点并预选当前品种模板 0。⑥ B7 根因与修（R-124）：编辑器工位下拉只在构造时填过一次、强制重读时 setCurrentStation 找不到新工位静默不动；改为换型 / 导入 / 开工位时按方案现算（`syncEditorStations` 纯逻辑有用例）。⑦ 差异登记表加「P2-5a 按品种编辑模板」节（D-188…D-194、R-120…R-125）；i18n 补 150 + 6 条英文。
+- **关联功能**: BetterVision 复刻 P2-5a（按品种编辑模板 + 编辑器工位下拉刷新）
+
 ### 05:48 - P2-4b 位置级取图变换
 - **修改文件**: `src/06检测工具/00公共/BvImageTransfer.h`（新增）、`BvRoughImage.h`（注释）, `src/06检测工具/48粗定位/BvRoughLocateParams.h/.cpp`、`BvRoughLocateTool.h/.cpp`, `src/10应用/AlignImport.h/.cpp`、`AssemblerPositionPort.h/.cpp`, `src/01视觉内核/对位/导入/BvImportWorkstation.cpp`, `src/tests/TestBvImageTransfer.cpp`（新增）、`TestAlignImport.cpp`、`TestAlignAssembler.cpp`、`TestBvConfigImporter.cpp`、`CMakeLists.txt`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`04-视觉对位基类与运行时.md`、`10-复刻规格与缺陷清单.md`、`P1-收尾.md`
 - **修改类型**: 新增 / 修改

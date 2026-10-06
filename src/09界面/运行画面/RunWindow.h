@@ -133,6 +133,8 @@ public:
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
     // 20261005 ZJH BV 对位 P1-6a：对位面板的数据来源（组合根 P1-6b 接 AlignHooks::fnStatus；不接 = 面板只显示「没接上」）
     void setAlignStatusFn(AlignStatusPanel::StatusFn fn);
+    // 20261007 ZJH P2-5a「改模板」：对位面板右键菜单列哪些入口（组合根按方案 align 段算，见 bvTemplateEntries）；点了走 openBvTemplateEditor
+    void setAlignTemplateEntriesFn(AlignStatusPanel::EntriesFn fn);
     // 20261006 ZJH 评审 M1：关窗存盘**之前**调一次（closeEvent 第一句）。组合根用它把对位窗口停手还没到 1.5 s 的结构改动当场写进方案——
     // closing() 发在存盘之后、app.exec() 之后不再存盘，写晚了改动就只进了审计、没进方案文件。本窗口不认识对位窗口，只收一个函数
     void setBeforeCloseSaveFn(std::function<void()> fn);
@@ -225,6 +227,10 @@ public slots:
     // 20261006 ZJH BV 对位 P1-6b：方案的工位整批换过（BV 导入生成 / 替换了位置工位，组合根在导入并重装之后调）——
     // 按方案重铺工位网格、左栏与编辑区，旧缓存与计数作废（与换型成功后同一套 rebuildForNewSolution，不另写一份）
     void reloadStations();
+    // 20261007 ZJH P2-5a「改模板」（BV UI-24 视图右键改模板的 Quartz 形态）：对位面板右键 / 对位窗口位置表点了某个 Mark 节点——
+    // 要「进入调机」与「改参数」两个能力（操作员会弹登录框提权，取消就什么都不做；BV 这一步不要登录，差异登记表 P2-5a 节），
+    // 切到调机态、左栏与编辑区切到这个工位，编辑区选中这个节点、「BV 模板」条预选对位当前品种的模板 0
+    void openBvTemplateEditor(const QString& strStation, const QString& strNode);
 
     // 20260922 ZJH **窗口最小尺寸的最后一道防线**（用户 09-22：「退出按钮不见了」）。
     // 判据在纯函数 clampWindowMinimum（有单元用例）：最小尺寸永远不许超过屏幕可用区。

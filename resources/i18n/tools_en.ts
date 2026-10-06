@@ -1968,6 +1968,10 @@
             <translation>Max overlay contours</translation>
         </message>
         <message>
+            <source>叠加里画出每把卡尺随粗定位结果搬过来之后的位置（青色，被掩模的卡尺红色）。编辑器本地试跑时自动打开；产线缺省不画（BV 运行画面只画拟合点与拟合线）</source>
+            <translation>Draws every caliper in the overlay after it follows the coarse-locate result (cyan; masked calipers red). Turned on automatically for local trial runs in the editor; off by default in production (the BV run view only draws fit points and fitted lines)</translation>
+        </message>
+        <message>
             <source>只保留最长的几条</source>
             <translation>Keep longest N</translation>
         </message>
@@ -2306,6 +2310,10 @@
         <message>
             <source>在当前图坐标里把基准原点再挪一点；示教之后微调用</source>
             <translation>Shifts the base origin a little in current-image coordinates; for fine-tuning after teaching.</translation>
+        </message>
+        <message>
+            <source>在训练图上画要忽略的区域（BV 的「设置掩模」），画完点编辑条上的「完成」保存并重训</source>
+            <translation>Draw the area to ignore on the training image (BV "Set mask"); click "Done" on the edit bar to save and retrain</translation>
         </message>
         <message>
             <source>均值</source>
@@ -3054,6 +3062,10 @@
         <message>
             <source>找顶点</source>
             <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>把大图此刻这一帧（开了旋转 / 镜像等取图变换时是变换后的那张）存成训练图，再把这个节点的全部模板重训一遍。按品种编辑时存的是当前选中的那一份模板的训练图</source>
+            <translation>Saves the frame now shown in the main image (the transferred one when rotation / mirror etc. are on) as the training image, then retrains all templates of this node. When editing per product, the training image of the selected template is saved</translation>
         </message>
         <message>
             <source>把当前工作图存成参考图并重新建模。画模型区域时若参考图未设 / 文件不在 / 图幅与工作图不同，会自动先做这一步</source>
@@ -4444,8 +4456,16 @@
             <translation>Use polarity</translation>
         </message>
         <message>
+            <source>画卡尺框</source>
+            <translation>Draw calipers</translation>
+        </message>
+        <message>
             <source>画在**标准件**图上。开着「按基准摆正」时比对在摆正后的图上做，框自动跟着零件走。框整个在图外判配置错误——不会悄悄全判合格</source>
             <translation>Draw it on the **golden sample** image. With "Align by base" on, the comparison runs on the aligned image and the region follows the part automatically. A region entirely outside the image is a configuration error — it never silently passes everything</translation>
+        </message>
+        <message>
+            <source>画布上这套模板参数（顶层）此刻属于「品种模板」里的哪一份："品种下标/槽号"（槽 0 = 模板 0，1..4 = 候补）。界面「按品种编辑模板」记的，运行不看</source>
+            <translation>Which template in "Product templates" the top-level template parameters on the canvas currently belong to: "product index/slot" (slot 0 = template 0, 1..4 = candidates). Kept by the per-product template editor; not used at run time</translation>
         </message>
         <message>
             <source>留空 = 不校验。与「比对文本」是两件事：比对文本判「是不是这一个」，正则判「是不是这一类」——换型时料号会变而格式不变。**整串匹配**，不是找子串</source>
@@ -5002,6 +5022,10 @@
         <message>
             <source>维纳滤波靠它估噪声强度。噪声大的图放大这个值，否则反卷积会把噪点放大成麻点</source>
             <translation>Wiener filtering uses it to estimate the noise strength. Increase it for noisy images, otherwise deconvolution amplifies the noise into speckles</translation>
+        </message>
+        <message>
+            <source>编辑中的模板</source>
+            <translation>Template being edited</translation>
         </message>
         <message>
             <source>编辑掩模</source>

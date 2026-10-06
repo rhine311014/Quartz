@@ -505,6 +505,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
     # 20261006 ZJH P1-6b：对位界面钩子的组合根实现（重装 / 导入后重装 / 状态映射 / 起停），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignWiring.cpp
+    # 20261007 ZJH P2-5a：按品种编辑模板的组合根钩子，同理编进测试目标（TestBvTemplateEdit 用真钩子驱动逻辑层）
+    ${CMAKE_SOURCE_DIR}/src/10应用/BvTemplateWiring.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -666,6 +668,10 @@ add_executable(quartz_tests
     # 以及纯函数：字段表路径对得上 P1-3 的 JSON、JSON 路径读写、标定页的行（含 NaN）、运行页 / 对位面板的状态行
     TestAlignWindow.cpp
     TestAlignViews.cpp
+    # 20261007 ZJH P2-5a：按品种编辑模板的逻辑层（选品种 / 槽 → 缓冲载入 → 写回 products、对不上按品种模板重载、提交闸与 validateFine 点名、
+    # 新建 / 清候补 / 删品种、精定位编辑、缺省 = 对位当前品种）与端到端缓存失效；B7 编辑器工位下拉随方案刷新的纯逻辑
+    TestBvTemplateEdit.cpp
+    TestEditorStationList.cpp
     # 20261006 ZJH P1-6b：对位界面接线。AlignBridge 的跨线程投递与合并（用例线程扮引擎线程、QCoreApplication 事件循环推进）、
     # 运行数据改动经桥转到界面模型；组合根钩子的端到端在 TestAlignAssembler（重装停起顺序、起停、状态映射与开销）与 TestAlignImport（导入 → 重装 → 引擎在跑）
     TestAlignWiring.cpp

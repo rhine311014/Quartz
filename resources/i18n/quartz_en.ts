@@ -8447,6 +8447,17 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::BvTemplateWiring</name>
+        <message>
+            <source>精定位参数解析不出结果</source>
+            <translation>Fine-locate parameters could not be parsed</translation>
+        </message>
+        <message>
+            <source>取图变换失败：%1</source>
+            <translation>Image transfer failed: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::DeviceIoHooks</name>
         <message>
             <source>装配层里没有这台设备（方案改了还没重建，或设备打不开）</source>
@@ -10772,6 +10783,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
     <context>
         <name>quartz::ui::AlignStatusPanel</name>
         <message>
+            <source>右键某个工位：改它某个位置的模板（切到调机态、跳到那个位置的定位节点、预选当前品种）</source>
+            <translation>Right-click a workstation: edit the template of one of its positions (switches to setup mode, jumps to that position's locate node, preselects the current product)</translation>
+        </message>
+        <message>
             <source>对位没有接上（方案里没有对位工位，或组合根还没接）</source>
             <translation>Alignment not connected (no alignment stations in the recipe, or the composition root is not wired yet)</translation>
         </message>
@@ -10782,6 +10797,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>，PLC 断开 %1 个</source>
             <translation>, PLC disconnected: %1</translation>
+        </message>
+        <message>
+            <source>改模板</source>
+            <translation>Edit template</translation>
+        </message>
+        <message>
+            <source>这个工位没有映射定位节点</source>
+            <translation>This workstation has no locate nodes mapped</translation>
         </message>
     </context>
     <context>
@@ -10954,6 +10977,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position</translation>
         </message>
         <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+        <message>
             <source>位置 %1</source>
             <translation>Position %1</translation>
         </message>
@@ -10976,6 +11003,30 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>%1（工位里没有）</source>
             <translation>%1 (not in station)</translation>
+        </message>
+        <message>
+            <source>改模板</source>
+            <translation>Edit template</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>虚拟对象</source>
+            <translation>virtual object</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>切到调机态，编辑区跳到这个位置的定位节点，「BV 模板」条预选对位当前品种的模板 0（框选 / 训练 / 改参数即写回）</source>
+            <translation>Switch to setup mode, jump to this position's locate node in the editor; the "BV template" bar preselects template 0 of the current alignment product (framing / training / parameter edits are written back)</translation>
         </message>
         <message>
             <source>删除对位工位</source>
@@ -11191,6 +11242,600 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>（未绑定动作）</source>
             <translation>(no action bound)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::BvTemplateBar</name>
+        <message>
+            <source>品种</source>
+            <translation>Product</translation>
+        </message>
+        <message>
+            <source>编辑哪个品种的模板（缺省 = 对位当前品种）。这个位置没有模板的品种也列着，选它再点「新建」</source>
+            <translation>Which product's template to edit (default = current alignment product). Products without a template at this position are listed too: pick one, then click "New"</translation>
+        </message>
+        <message>
+            <source>模板槽</source>
+            <translation>Template slot</translation>
+        </message>
+        <message>
+            <source>模板 0 = 基准，候补 1–4 = 模板 0 找不到时依次试的候补（BV 候选 0–4）</source>
+            <translation>Template 0 = base; candidates 1–4 = tried in turn when template 0 is not found (BV candidates 0–4)</translation>
+        </message>
+        <message>
+            <source>新建</source>
+            <translation>New</translation>
+        </message>
+        <message>
+            <source>拷当前这份</source>
+            <translation>Copy the current one</translation>
+        </message>
+        <message>
+            <source>BV 新建缺省（没有训练图）</source>
+            <translation>BV default (no training image)</translation>
+        </message>
+        <message>
+            <source>下拉选中的那一份还没有模板时建它：新品种拷当前品种的整套、新候补拷本品种的模板 0；或从 BV 新建缺省起</source>
+            <translation>Create the slot selected in the drop-downs when it has no template yet: a new product copies the whole set of the current product, a new candidate copies template 0 of its product; or start from the BV defaults</translation>
+        </message>
+        <message>
+            <source>清掉</source>
+            <translation>Clear</translation>
+        </message>
+        <message>
+            <source>清掉这个候补</source>
+            <translation>Clear this candidate</translation>
+        </message>
+        <message>
+            <source>删除本品种在这里的模板</source>
+            <translation>Delete this product's templates here</translation>
+        </message>
+        <message>
+            <source>预览卡尺</source>
+            <translation>Preview calipers</translation>
+        </message>
+        <message>
+            <source>本地运行到这个节点：大图上画出每把卡尺随粗定位结果搬过去之后的位置（产线画面不画）</source>
+            <translation>Run locally up to this node: the main image shows where every caliper lands after following the coarse-locate result (the production view does not draw them)</translation>
+        </message>
+        <message>
+            <source>精定位参数（改一格校验一格，改了即写回）</source>
+            <translation>Fine-locate parameters (each cell is validated on edit and written back immediately)</translation>
+        </message>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>再点一次「清掉这个候补」确认清掉品种 %1 的候补 %2</source>
+            <translation>Click "Clear this candidate" again to confirm clearing candidate %2 of product %1</translation>
+        </message>
+        <message>
+            <source>再点一次「删除本品种在这里的模板」确认删掉品种 %1 在这个位置的整套模板（拍照会报未训练）</source>
+            <translation>Click "Delete this product's templates here" again to confirm deleting the whole template set of product %1 at this position (shots will report untrained)</translation>
+        </message>
+        <message>
+            <source>不分品种（顶层模板）</source>
+            <translation>Not per product (top-level template)</translation>
+        </message>
+        <message>
+            <source>读不出</source>
+            <translation>Unreadable</translation>
+        </message>
+        <message>
+            <source>（空）</source>
+            <translation> (empty)</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>是</source>
+            <translation>Yes</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::BvTemplateEdit</name>
+        <message>
+            <source>模板 0</source>
+            <translation>Template 0</translation>
+        </message>
+        <message>
+            <source>候补 %1</source>
+            <translation>Candidate %1</translation>
+        </message>
+        <message>
+            <source>品种模板不是 JSON 对象：%1</source>
+            <translation>Product templates is not a JSON object: %1</translation>
+        </message>
+        <message>
+            <source>品种模板的键「%1」不是品种下标</source>
+            <translation>Key "%1" of the product templates is not a product index</translation>
+        </message>
+        <message>
+            <source>品种 %1 的模板集不是 JSON 对象</source>
+            <translation>The template set of product %1 is not a JSON object</translation>
+        </message>
+        <message>
+            <source>没有这一份模板：品种 %1 · 槽 %2</source>
+            <translation>No such template: product %1 · slot %2</translation>
+        </message>
+        <message>
+            <source>品种 %1 还没有模板 0，先建它再建候补</source>
+            <translation>Product %1 has no template 0 yet: create it before its candidates</translation>
+        </message>
+        <message>
+            <source>模板 0 不能清掉：要去掉这个品种在这里的模板，用「删除本品种模板」</source>
+            <translation>Template 0 cannot be cleared: to remove this product's templates here, use "Delete this product's templates"</translation>
+        </message>
+        <message>
+            <source>品种 %1 的%2本来就没有模板</source>
+            <translation>%2 of product %1 has no template anyway</translation>
+        </message>
+        <message>
+            <source>找线</source>
+            <translation>find line</translation>
+        </message>
+        <message>
+            <source>找圆</source>
+            <translation>Find Circle</translation>
+        </message>
+        <message>
+            <source>卡尺数</source>
+            <translation>Calipers</translation>
+        </message>
+        <message>
+            <source>起点 X</source>
+            <translation>Start X</translation>
+        </message>
+        <message>
+            <source>起点 Y</source>
+            <translation>Start Y</translation>
+        </message>
+        <message>
+            <source>终点 X</source>
+            <translation>End X</translation>
+        </message>
+        <message>
+            <source>终点 Y</source>
+            <translation>End Y</translation>
+        </message>
+        <message>
+            <source>搜索长</source>
+            <translation>Search length</translation>
+        </message>
+        <message>
+            <source>投影长</source>
+            <translation>Projection length</translation>
+        </message>
+        <message>
+            <source>搜索方向（弧度）</source>
+            <translation>Search direction (rad)</translation>
+        </message>
+        <message>
+            <source>对比度</source>
+            <translation>contrast</translation>
+        </message>
+        <message>
+            <source>滤波半宽</source>
+            <translation>Filter half width</translation>
+        </message>
+        <message>
+            <source>剔除点数</source>
+            <translation>Outliers removed</translation>
+        </message>
+        <message>
+            <source>极性（0 暗→亮 / 1 亮→暗 / 2 不关心）</source>
+            <translation>Polarity (0 dark→light / 1 light→dark / 2 any)</translation>
+        </message>
+        <message>
+            <source>按分数排序</source>
+            <translation>Sort by score</translation>
+        </message>
+        <message>
+            <source>双边缘</source>
+            <translation>Dual edge</translation>
+        </message>
+        <message>
+            <source>拟合点序号</source>
+            <translation>Fit point index</translation>
+        </message>
+        <message>
+            <source>逐卡尺掩模（1 = 不用）</source>
+            <translation>Per-caliper mask (1 = unused)</translation>
+        </message>
+        <message>
+            <source>灰度管控</source>
+            <translation>Gray judgement</translation>
+        </message>
+        <message>
+            <source>启用</source>
+            <translation>enabled</translation>
+        </message>
+        <message>
+            <source>下限</source>
+            <translation>Min</translation>
+        </message>
+        <message>
+            <source>上限</source>
+            <translation>Max</translation>
+        </message>
+        <message>
+            <source>起始</source>
+            <translation>Start</translation>
+        </message>
+        <message>
+            <source>跨度</source>
+            <translation>Span</translation>
+        </message>
+        <message>
+            <source>中心 X</source>
+            <translation>Center X</translation>
+        </message>
+        <message>
+            <source>中心 Y</source>
+            <translation>Center Y</translation>
+        </message>
+        <message>
+            <source>半径</source>
+            <translation>radius</translation>
+        </message>
+        <message>
+            <source>起始角（弧度）</source>
+            <translation>Arc start (rad)</translation>
+        </message>
+        <message>
+            <source>张角（弧度）</source>
+            <translation>Arc span (rad)</translation>
+        </message>
+        <message>
+            <source>离心搜索</source>
+            <translation>Outward search</translation>
+        </message>
+        <message>
+            <source>角度类型（0 任意 / 1 水平 / 2 垂直）</source>
+            <translation>Angle type (0 any / 1 horizontal / 2 vertical)</translation>
+        </message>
+        <message>
+            <source>夹角与返回角</source>
+            <translation>Corner angle and returned angle</translation>
+        </message>
+        <message>
+            <source>夹角检测</source>
+            <translation>Corner angle check</translation>
+        </message>
+        <message>
+            <source>夹角真值（度）</source>
+            <translation>Corner angle nominal (deg)</translation>
+        </message>
+        <message>
+            <source>波动范围（度）</source>
+            <translation>Tolerance (deg)</translation>
+        </message>
+        <message>
+            <source>夹角处理（0 判定 / 1 修正线 1 / 2 修正线 2）</source>
+            <translation>Corner angle handling (0 judge / 1 correct line 1 / 2 correct line 2)</translation>
+        </message>
+        <message>
+            <source>返回角（0 粗定位 / 1 线 1 / 2 线 2）</source>
+            <translation>Returned angle (0 coarse locate / 1 line 1 / 2 line 2)</translation>
+        </message>
+        <message>
+            <source>灰度检测</source>
+            <translation>Gray inspection</translation>
+        </message>
+        <message>
+            <source>X 长</source>
+            <translation>X length</translation>
+        </message>
+        <message>
+            <source>Y 长</source>
+            <translation>Y length</translation>
+        </message>
+        <message>
+            <source>旋转（弧度）</source>
+            <translation>Rotation (rad)</translation>
+        </message>
+        <message>
+            <source>斜切（弧度）</source>
+            <translation>Skew (rad)</translation>
+        </message>
+        <message>
+            <source>均值上下限</source>
+            <translation>Mean range</translation>
+        </message>
+        <message>
+            <source>均值下限</source>
+            <translation>Mean min</translation>
+        </message>
+        <message>
+            <source>均值上限</source>
+            <translation>Mean max</translation>
+        </message>
+        <message>
+            <source>标准差上下限</source>
+            <translation>Std-dev range</translation>
+        </message>
+        <message>
+            <source>标准差下限</source>
+            <translation>Std-dev min</translation>
+        </message>
+        <message>
+            <source>标准差上限</source>
+            <translation>Std-dev max</translation>
+        </message>
+        <message>
+            <source>找线预处理</source>
+            <translation>Line pre-filter</translation>
+        </message>
+        <message>
+            <source>方式</source>
+            <translation>Mode</translation>
+        </message>
+        <message>
+            <source>半宽</source>
+            <translation>Half width</translation>
+        </message>
+        <message>
+            <source>输出模式（0 圆心 / 1 水平直径 / 2 竖直直径）</source>
+            <translation>Output mode (0 center / 1 horizontal diameter / 2 vertical diameter)</translation>
+        </message>
+        <message>
+            <source>圆心偏移</source>
+            <translation>Center offset</translation>
+        </message>
+        <message>
+            <source>坐标系（0 直角 / 1 极坐标）</source>
+            <translation>Coordinates (0 Cartesian / 1 polar)</translation>
+        </message>
+        <message>
+            <source>偏移方式（0 像素 / 1 半径倍）</source>
+            <translation>Offset mode (0 pixels / 1 radius multiples)</translation>
+        </message>
+        <message>
+            <source>偏移 X（像素）</source>
+            <translation>Offset X (px)</translation>
+        </message>
+        <message>
+            <source>偏移 Y（像素）</source>
+            <translation>Offset Y (px)</translation>
+        </message>
+        <message>
+            <source>偏移 X（半径倍）</source>
+            <translation>Offset X (radius multiples)</translation>
+        </message>
+        <message>
+            <source>偏移 Y（半径倍）</source>
+            <translation>Offset Y (radius multiples)</translation>
+        </message>
+        <message>
+            <source>极角（度）</source>
+            <translation>Polar angle (deg)</translation>
+        </message>
+        <message>
+            <source>半径检测</source>
+            <translation>Radius inspection</translation>
+        </message>
+        <message>
+            <source>输出模式（0..10）</source>
+            <translation>Output mode (0..10)</translation>
+        </message>
+        <message>
+            <source>检查模板</source>
+            <translation>Check template</translation>
+        </message>
+        <message>
+            <source>区域训练框</source>
+            <translation>Region training box</translation>
+        </message>
+        <message>
+            <source>几何训练框</source>
+            <translation>Geometric training box</translation>
+        </message>
+        <message>
+            <source>左</source>
+            <translation>Left</translation>
+        </message>
+        <message>
+            <source>上</source>
+            <translation>Top</translation>
+        </message>
+        <message>
+            <source>宽</source>
+            <translation>Width</translation>
+        </message>
+        <message>
+            <source>高</source>
+            <translation>Height</translation>
+        </message>
+        <message>
+            <source>参考点 X</source>
+            <translation>Reference point X</translation>
+        </message>
+        <message>
+            <source>参考点 Y</source>
+            <translation>Reference point Y</translation>
+        </message>
+        <message>
+            <source>最粗金字塔层</source>
+            <translation>Coarsest pyramid level</translation>
+        </message>
+        <message>
+            <source>精度（1 / 2 / 4）</source>
+            <translation>Accuracy (1 / 2 / 4)</translation>
+        </message>
+        <message>
+            <source>训练角下限</source>
+            <translation>Training angle min</translation>
+        </message>
+        <message>
+            <source>训练角上限</source>
+            <translation>Training angle max</translation>
+        </message>
+        <message>
+            <source>对称周期</source>
+            <translation>Symmetry period</translation>
+        </message>
+        <message>
+            <source>颗粒度</source>
+            <translation>Granularity</translation>
+        </message>
+        <message>
+            <source>对比度阈值</source>
+            <translation>Contrast threshold</translation>
+        </message>
+        <message>
+            <source>最短轮廓</source>
+            <translation>Minimum contour length</translation>
+        </message>
+        <message>
+            <source>个数</source>
+            <translation>count</translation>
+        </message>
+        <message>
+            <source>相似度</source>
+            <translation>Similarity</translation>
+        </message>
+        <message>
+            <source>搜索角下限</source>
+            <translation>Search angle min</translation>
+        </message>
+        <message>
+            <source>搜索角上限</source>
+            <translation>Search angle max</translation>
+        </message>
+        <message>
+            <source>缩放下限</source>
+            <translation>Scale min</translation>
+        </message>
+        <message>
+            <source>缩放上限</source>
+            <translation>Scale max</translation>
+        </message>
+        <message>
+            <source>清晰度复核</source>
+            <translation>Sharpness check</translation>
+        </message>
+        <message>
+            <source>清晰度阈值</source>
+            <translation>Sharpness threshold</translation>
+        </message>
+        <message>
+            <source>「%1」不是 是 / 否（也认 1 / 0）</source>
+            <translation>"%1" is not yes / no (1 / 0 also accepted)</translation>
+        </message>
+        <message>
+            <source>「%1」不是数</source>
+            <translation>"%1" is not a number</translation>
+        </message>
+        <message>
+            <source>掩模只收 1 / 0，「%1」认不出</source>
+            <translation>The mask only accepts 1 / 0; "%1" is not recognized</translation>
+        </message>
+        <message>
+            <source>这一格不能直接改</source>
+            <translation>This cell cannot be edited directly</translation>
+        </message>
+        <message>
+            <source>是</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>否</source>
+            <translation>No</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>calibration</translation>
+        </message>
+        <message>
+            <source>虚拟对象</source>
+            <translation>virtual object</translation>
+        </message>
+        <message>
+            <source>位置 %1 · %2（%3）</source>
+            <translation>Position %1 · %2 (%3)</translation>
+        </message>
+        <message>
+            <source>品种 %1</source>
+            <translation>Product %1</translation>
+        </message>
+        <message>
+            <source>（%1）</source>
+            <translation> (%1)</translation>
+        </message>
+        <message>
+            <source> · 当前</source>
+            <translation> · current</translation>
+        </message>
+        <message>
+            <source> · 无模板</source>
+            <translation> · no template</translation>
+        </message>
+        <message>
+            <source>按品种编辑模板没有接上（组合根没注入钩子）</source>
+            <translation>Per-product template editing is not wired (the composition root did not inject the hooks)</translation>
+        </message>
+        <message>
+            <source>顶层模板 0</source>
+            <translation>Top-level template 0</translation>
+        </message>
+        <message>
+            <source>品种 %1 · %2</source>
+            <translation>Product %1 · %2</translation>
+        </message>
+        <message>
+            <source>%1 还没有模板：先新建</source>
+            <translation>%1 has no template yet: create it first</translation>
+        </message>
+        <message>
+            <source>%1 没有写回：%2</source>
+            <translation>%1 was not written back: %2</translation>
+        </message>
+        <message>
+            <source>这个节点不分品种（品种模板为空）：先「新建品种模板」</source>
+            <translation>This node is not per product (product templates are empty): use "New product template" first</translation>
+        </message>
+        <message>
+            <source>没写回的改动已丢弃：%1</source>
+            <translation>Unwritten changes were discarded: %1</translation>
+        </message>
+        <message>
+            <source>%1 已经有模板了</source>
+            <translation>%1 already has a template</translation>
+        </message>
+        <message>
+            <source>%1 没有建成：%2</source>
+            <translation>%1 was not created: %2</translation>
+        </message>
+        <message>
+            <source>这个节点不分品种（品种模板为空）</source>
+            <translation>This node is not per product (product templates are empty)</translation>
+        </message>
+        <message>
+            <source>品种 %1 在这里本来就没有模板</source>
+            <translation>Product %1 has no template here anyway</translation>
+        </message>
+        <message>
+            <source>工具类型 %1 没有精定位段</source>
+            <translation>Tool type %1 has no fine stage</translation>
+        </message>
+        <message>
+            <source>精定位参数里没有 %1</source>
+            <translation>The fine-locate parameters have no %1</translation>
         </message>
     </context>
     <context>
@@ -13770,6 +14415,82 @@ Turn it on?</translation>
         <message>
             <source>程序退出</source>
             <translation>program exit</translation>
+        </message>
+        <message>
+            <source>找不到「%1/%2」：方案里没有这个节点，或者正在框选 / 编辑掩模（先收尾）</source>
+            <translation>Cannot find "%1/%2": the node is not in the solution, or framing / mask editing is in progress (finish it first)</translation>
+        </message>
+        <message>
+            <source>「%1」不是 BV 粗定位节点：参数在右侧</source>
+            <translation>"%1" is not a BV coarse-locate node: its parameters are on the right</translation>
+        </message>
+        <message>
+            <source>「%1」：在右侧「BV 模板」条上选品种与模板槽，框选 / 训练 / 改参数即写回</source>
+            <translation>"%1": pick the product and template slot on the "BV template" bar at the right; framing / training / parameter edits are written back</translation>
+        </message>
+        <message>
+            <source>取图变换失败（%1）：这次按相机原图做，坐标会对不上</source>
+            <translation>Image transfer failed (%1): this time the raw camera image is used and the coordinates will not match</translation>
+        </message>
+        <message>
+            <source>改动只进了画布这套参数，没写回品种模板：%1</source>
+            <translation>The change only reached the canvas parameters and was not written back to the product templates: %1</translation>
+        </message>
+        <message>
+            <source>当前身份不能改模板</source>
+            <translation>The current user cannot edit templates</translation>
+        </message>
+        <message>
+            <source>正在编辑掩模：先点编辑条上的「完成」或「取消」</source>
+            <translation>Editing the mask: click "Done" or "Cancel" on the edit bar first</translation>
+        </message>
+        <message>
+            <source>按品种编辑模板没有接上（组合根没注入钩子）：只能改下面这套顶层参数</source>
+            <translation>Per-product template editing is not wired (the composition root did not inject the hooks): only the top-level parameters below can be edited</translation>
+        </message>
+        <message>
+            <source>正在编辑 品种 %1 · %2：下面的模板参数、框选、训练、掩模都改这一份，改了即写回，产线下一拍生效</source>
+            <translation>Editing product %1 · %2: the template parameters below, framing, training and masks all change this one; changes are written back and take effect on the next shot</translation>
+        </message>
+        <message>
+            <source>不分品种：下面的模板参数就是产线在用的那一份（要按品种管，点「新建」建品种模板）</source>
+            <translation>Not per product: the template parameters below are the ones production uses (to manage them per product, click "New" to create product templates)</translation>
+        </message>
+        <message>
+            <source>；这个位置开了取图变换（旋转 / 镜像 / Gamma / 形态学），框选与训练在变换后的图上做</source>
+            <translation>; this position has an image transfer (rotation / mirror / gamma / morphology): framing and training happen on the transferred image</translation>
+        </message>
+        <message>
+            <source>品种 %1 在这个位置还没有模板：点「新建」建它（拷当前品种的整套 / BV 新建缺省）</source>
+            <translation>Product %1 has no template at this position yet: click "New" to create it (copy the whole set of the current product / BV defaults)</translation>
+        </message>
+        <message>
+            <source>品种 %1 的%2还没有模板：点「新建」建它（拷本品种的模板 0 / BV 新建缺省）</source>
+            <translation>%2 of product %1 has no template yet: click "New" to create it (copy template 0 of the product / BV defaults)</translation>
+        </message>
+        <message>
+            <source>正在编辑 品种 %1 · %2</source>
+            <translation>Editing product %1 · %2</translation>
+        </message>
+        <message>
+            <source>已新建 品种 %1 · %2（拷的当前这份）</source>
+            <translation>Created product %1 · %2 (copied from the current one)</translation>
+        </message>
+        <message>
+            <source>已新建 品种 %1 · %2（BV 新建缺省，还没有训练图：框训练框或点「训练」）</source>
+            <translation>Created product %1 · %2 (BV defaults, no training image yet: frame the training box or click "Train")</translation>
+        </message>
+        <message>
+            <source>已清掉 品种 %1 的%2</source>
+            <translation>Cleared %2 of product %1</translation>
+        </message>
+        <message>
+            <source>已删除品种 %1 在这个位置的模板（切到它拍照会报未训练）</source>
+            <translation>Deleted the templates of product %1 at this position (shots of that product will report untrained)</translation>
+        </message>
+        <message>
+            <source>已改精定位 %1（点「预览卡尺」看卡尺落在哪）</source>
+            <translation>Fine-locate %1 changed (click "Preview calipers" to see where the calipers land)</translation>
         </message>
     </context>
     <context>
@@ -16791,6 +17512,10 @@ Reference warning: %1</translation>
             <translation>Edit on Image</translation>
         </message>
         <message>
+            <source>没有写入：%1</source>
+            <translation>Not written: %1</translation>
+        </message>
+        <message>
             <source>没有写入——这样填会让运行中的方案读不到：
 %1
 确认无误可点「仍然写入」</source>
@@ -17652,6 +18377,14 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>切换失败</source>
             <translation>Switch Failed</translation>
+        </message>
+        <message>
+            <source>这里没有编辑区，改不了模板</source>
+            <translation>There is no editor here; templates cannot be edited</translation>
+        </message>
+        <message>
+            <source>改模板要进调机态：需要工程师或管理员登录</source>
+            <translation>Editing templates requires setup mode: an engineer or administrator must log in</translation>
         </message>
         <message>
             <source>报警：%1 — %2</source>

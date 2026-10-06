@@ -65,6 +65,18 @@ void appendFitPoints(QVector<abi::OverlayItem>* pOv, const std::vector<bv::BvFit
     }
 }
 
+// 20261007 ZJH P2-5a 卡尺随动预览（节点参数 showCalipers）：每把卡尺一个闭合四边形——参与的青色、被掩模的红色。
+// 卡尺已经随粗定位刚体搬过（followedLineSpec / followedCircleSpec），画的就是这一拍真正去找边的位置
+void appendCalipers(QVector<abi::OverlayItem>* pOv, const std::vector<bv::BvCaliperRect>& vecCal, const std::vector<bool>& vecMask) {
+    for (size_t k = 0; k < vecCal.size(); ++k) {   // 20261007 ZJH 逐把卡尺，边界 = 卡尺数
+        QVector<QPointF> vecPts;                                                          // 20261007 ZJH 四角 + 回到起点
+        for (const bv::BvPt& p : bv::caliperCorners(vecCal[k])) vecPts.push_back(bv::toQPoint(p));   // 20261007 ZJH 四角
+        vecPts.push_back(vecPts.first());                                                 // 20261007 ZJH 闭合
+        const bool bMasked = bv::caliperMasked(vecMask, static_cast<int>(k));             // 20261007 ZJH 这把被掩模了吗
+        pOv->push_back(polyline(vecPts, bMasked ? abi::OverlayColor::Ng : abi::OverlayColor::Info));   // 20261007 ZJH 收下
+    }
+}
+
 // 20261007 ZJH 一条拟合线（两端点）
 struct FitLine {
     QPointF ptP1;   // 20261007 ZJH 端点 1
@@ -174,8 +186,10 @@ bool preFilter(const bv::BvLineSpec& spec, const bv::BvPreFilter& flt, HalconCpp
 }
 
 // 20261007 ZJH 找一条线：成功交出拟合线与参与点中点（S / E / M），失败写原因。叠加拟合线与拟合点
+// 20261007 ZJH P2-5a bShowCalipers：先把这条线的卡尺框画上（失败也画：看得出卡尺落在哪）
 bool runLine(const bv::BvGrayView& view, const bv::BvLineSpec& spec, int j, FitLine* pLine, bv::BvPt* pMid, bv::BvPt* pS, bv::BvPt* pE,
-             QVector<abi::OverlayItem>* pOv, QString* pWhy) {
+             QVector<abi::OverlayItem>* pOv, QString* pWhy, bool bShowCalipers) {
+    if (bShowCalipers) appendCalipers(pOv, bv::lineCalipers(spec), spec.vecMask);         // 20261007 ZJH 卡尺随动预览
     const bv::BvLineResult res = bv::findLine(view, spec);                                // 20261007 ZJH 找线
     appendFitPoints(pOv, res.vecPts);                                                     // 20261007 ZJH 拟合点（失败也画：看得出卡尺在找什么）
     if (!res.bOk) {   // 20261007 ZJH 拟合失败
@@ -194,7 +208,10 @@ bool runLine(const bv::BvGrayView& view, const bv::BvLineSpec& spec, int j, FitL
 }
 
 // 20261007 ZJH 找圆：成功交出圆心与半径。叠加拟合圆与拟合点
-bool runCircle(const bv::BvGrayView& view, const bv::BvCircleSpec& spec, QPointF* pCenter, double* pRadius, QVector<abi::OverlayItem>* pOv, QString* pWhy) {
+// 20261007 ZJH P2-5a bShowCalipers：先把找圆的卡尺框画上
+bool runCircle(const bv::BvGrayView& view, const bv::BvCircleSpec& spec, QPointF* pCenter, double* pRadius, QVector<abi::OverlayItem>* pOv, QString* pWhy,
+               bool bShowCalipers) {
+    if (bShowCalipers) appendCalipers(pOv, bv::circleCalipers(spec), spec.vecMask);       // 20261007 ZJH 卡尺随动预览
     const bv::BvCircleResult res = bv::findCircle(view, spec);                            // 20261007 ZJH 找圆
     appendFitPoints(pOv, res.vecPts);                                                     // 20261007 ZJH 拟合点
     if (!res.bOk) {   // 20261007 ZJH 拟合失败
@@ -240,7 +257,7 @@ BvFineOut runFineStage(int nToolType, const bv::BvFineConfig& f, const BvRoughPo
         const bv::BvLineSpec spec = bv::followedLineSpec(f.vecLines[0], ptP, dTheta, pose.ptO, false);   // 20261007 ZJH 随动
         FitLine line;                                                                     // 20261007 ZJH 拟合线
         bv::BvPt m, s, e;                                                                 // 20261007 ZJH 中点、首、末
-        if (!runLine(view, spec, 0, &line, &m, &s, &e, &out.ov, &strWhy)) return failOut(out, -31, strWhy);   // 20261007 ZJH 失败 −31
+        if (!runLine(view, spec, 0, &line, &m, &s, &e, &out.ov, &strWhy, compat.bShowCalipers)) return failOut(out, -31, strWhy);   // 20261007 ZJH 失败 −31
         const double dRot = line.rotDeg();                                                // 20261007 ZJH 线方向（度）
         out.dX = m.dX; out.dY = m.dY;                                                     // 20261007 ZJH 主点 = 中点
         out.dScore = dScore;                                                              // 20261007 ZJH 粗定位分数（无粗定位 1.0）
@@ -313,7 +330,7 @@ BvFineOut runFineStage(int nToolType, const bv::BvFineConfig& f, const BvRoughPo
             if (!preFilter(spec, f.filter, pWork, &strWhy)) return failOut(out, -31 - j, strWhy);
             if (!grayViewOf(*pWork, &view, &strWhy)) return failOut(out, -31 - j, strWhy);   // 20261007 ZJH 滤后图的视图
             bv::BvPt s, e;                                                                // 20261007 ZJH 首末点（不用）
-            if (!runLine(view, spec, j, &lines[j], &aux[j], &s, &e, &out.ov, &strWhy)) return failOut(out, -31 - j, strWhy);   // 20261007 ZJH 失败 −31−j
+            if (!runLine(view, spec, j, &lines[j], &aux[j], &s, &e, &out.ov, &strWhy, compat.bShowCalipers)) return failOut(out, -31 - j, strWhy);   // 20261007 ZJH 失败 −31−j
         }
         // 20261007 ZJH 夹角判定 / 修正（LineCornerInspect）：In = 线 0 → 线 1 的有向角（sfAngleLine2Line，值域按 (−π, π] 推断，近似）
         if (f.corner.bAngleCheck) {
@@ -354,7 +371,7 @@ BvFineOut runFineStage(int nToolType, const bv::BvFineConfig& f, const BvRoughPo
         const bv::BvCircleSpec spec = bv::followedCircleSpec(f.circle, ptP, dTheta, pose.ptO);   // 20261007 ZJH 圆心与起始角随动
         QPointF ptC;                                                                      // 20261007 ZJH 圆心
         double dR = 0.0;                                                                  // 20261007 ZJH 半径
-        if (!runCircle(view, spec, &ptC, &dR, &out.ov, &strWhy)) return failOut(out, -31, strWhy);   // 20261007 ZJH 找圆 1 失败 −31
+        if (!runCircle(view, spec, &ptC, &dR, &out.ov, &strWhy, compat.bShowCalipers)) return failOut(out, -31, strWhy);   // 20261007 ZJH 找圆 1 失败 −31
         const bv::BvCircleOpt& o = f.circleOpt;                                           // 20261007 ZJH 选项
         // 20261007 ZJH 圆心偏移（CircleCoordInspect）：直角 + 像素 / 直角 + 半径倍 / 极坐标；其它组合失败且 BV 不置码
         if (o.bOffset) {
@@ -457,7 +474,7 @@ BvFineOut runFineStage(int nToolType, const bv::BvFineConfig& f, const BvRoughPo
         for (int j = 0; j < 2; ++j) {   // 20261007 ZJH 两条线逐条找
             const bv::BvLineSpec spec = bv::followedLineSpec(f.vecLines[j], ptP, dTheta, pose.ptO, false);   // 20261007 ZJH 随动
             bv::BvPt s, e;                                                                // 20261007 ZJH 首末点（不用）
-            if (!runLine(view, spec, j, &lines[j], &aux[j], &s, &e, &out.ov, &strWhy)) return failOut(out, -31 - j, strWhy);   // 20261007 ZJH −31−j
+            if (!runLine(view, spec, j, &lines[j], &aux[j], &s, &e, &out.ov, &strWhy, compat.bShowCalipers)) return failOut(out, -31 - j, strWhy);   // 20261007 ZJH −31−j
         }
         QPointF ptX;                                                                      // 20261007 ZJH 交点
         if (!crossOf(lines[0], lines[1], &ptX)) return failOut(out, -35, QCoreApplication::translate("BvFineStage", "两条线平行，求不出交点"));   // 20261007 ZJH −35（不查 bIntersect）
@@ -465,7 +482,7 @@ BvFineOut runFineStage(int nToolType, const bv::BvFineConfig& f, const BvRoughPo
         QPointF ptC;                                                                      // 20261007 ZJH 圆心
         double dR = 0.0;                                                                  // 20261007 ZJH 半径
         // 20261007 ZJH 找圆失败一律 −41（BV 几何版 −41−j；区域版 / 无粗定位版误报 −31−j，X-72 错误码【修】）
-        if (!runCircle(view, spec, &ptC, &dR, &out.ov, &strWhy)) return failOut(out, -41, strWhy);
+        if (!runCircle(view, spec, &ptC, &dR, &out.ov, &strWhy, compat.bShowCalipers)) return failOut(out, -41, strWhy);  // 20261007 ZJH 找圆失败 −41
         out.dX = ptX.x(); out.dY = ptX.y();                                               // 20261007 ZJH 主点 = 交点
         out.dAngle = dTheta;                                                              // 20261007 ZJH 粗定位角（无粗定位 0）
         out.dScore = dScore;                                                              // 20261007 ZJH 粗定位分数（无粗定位 1.0）

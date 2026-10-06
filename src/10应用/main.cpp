@@ -79,6 +79,7 @@
 #include "AlignWindow.h"     // 20261006 ZJH BV 对位 P1-6b：对位窗口（栈上单例，照设备窗口）
 #include "AlignPageModel.h"  // 20261006 ZJH BV 对位 P1-6b：窗口的逻辑层（运行数据改动的落点、Debug 夹具走「导入」同一条路）
 #include "BvConfigImporter.h" // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_CAMERA 只读预读 BV 目录列出（工位, 相机号）
+#include "BvTemplateWiring.h" // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的组合根钩子（模板缺省 / 跨键校验 / 精定位规范化 / 取图变换）
 #include <QTabWidget>        // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_TAB 切对位窗口页签
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
@@ -550,6 +551,10 @@ int main(int argc, char* argv[]) {
     // 20260909 ZJH U1-d Task 3（注释订正）：上一行原文写的是"两个注入回调（fnApplyTopology/fnSoftTrigger）"，
     // 软触发注入随本任务删除，现在只剩一个
     quartz::ui::FlowEditController editor(solution, registry, strSolutionPath);
+    // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的钩子——界面层看不见插件那几个 header-only 模型，组合根把它们包成函数交进去；
+    // 品种名与当前品种取对位接线持有的运行数据（alignWiring 声明在 editor 之前，活得比它久）
+    editor.setBvTemplateHooks(quartz::app::makeBvTemplateHooks([&alignWiring](const QString& strWs) { return alignWiring.store(strWs); }),  // 20261007 ZJH 逻辑层钩子 + 品种名 / 当前品种
+                              &quartz::app::bvTransferActive, &quartz::app::bvTransferWorkImage);   // 20261007 ZJH 取图变换两个钩子
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口单例，第三个窗口。声明在 editor 之后（析构逆序 ⇒
     // 它先死），同样只持 solution/registry 的引用、构造期不碰任何运行期对象（版面 + 控制器 + 本地执行器）。
     // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/FlowEditController 的
@@ -1533,6 +1538,9 @@ int main(int argc, char* argv[]) {
     });
     // 20261006 ZJH 运行画面的对位面板（PanelId::kAlign，缺省不上屏）：上屏时每秒取一次状态，与对位窗口运行页同一个钩子（只读桥缓存，便宜）
     window.setAlignStatusFn([&alignWiring] { return alignWiring.status(); });
+    // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处
+    window.setAlignTemplateEntriesFn([&solution](const QString& strWs) { return quartz::ui::bvTemplateEntries(solution.align, strWs); });  // 20261007 ZJH 对位面板右键菜单的入口
+    QObject::connect(&alignWin, &quartz::ui::AlignWindow::templateEditRequested, &window, &quartz::ui::RunWindow::openBvTemplateEditor);  // 20261007 ZJH 对位窗口位置表的入口
     // 20261006 ZJH 引擎线程改了运行数据（FOFS 补偿、FSPC 切品种、FSSV 存品种、FCLB / FCCI 标定）：桥已投回主线程，窗口开着才刷新品种页与标定页
     //（不重读方案、不冲掉攒着的结构改动）。界面绝不在引擎线程上被碰
     QObject::connect(&alignBridge, &quartz::ui::AlignBridge::runtimeDataChanged, &alignWin, [&alignWin](const QString& strWs) {

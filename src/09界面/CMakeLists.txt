@@ -25,6 +25,11 @@ add_library(quartz_ui STATIC
     对位页/AlignWindow.cpp
     对位页/AlignStatusPanel.h
     对位页/AlignStatusPanel.cpp
+    # 20261007 ZJH BetterVision 对位复刻 P2-5a：按品种编辑模板——逻辑层（纯 QtCore，见 TestBvTemplateEdit.cpp）与调机态属性页签里的「BV 模板」条（部件）
+    对位页/BvTemplateEdit.h
+    对位页/BvTemplateEdit.cpp
+    对位页/BvTemplateBar.h
+    对位页/BvTemplateBar.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
@@ -176,6 +181,9 @@ add_library(quartz_ui STATIC
     编辑器/ToolBox.cpp
     编辑器/EditorToolBar.h
     编辑器/EditorToolBar.cpp
+    # 20261007 ZJH P1-收尾 B7：编辑器工位下拉随方案刷新的纯逻辑（见 TestEditorStationList.cpp）
+    编辑器/EditorStationList.h
+    编辑器/EditorStationList.cpp
     编辑器/PreviewStrip.h
     编辑器/PreviewStrip.cpp
     # 20260907 ZJH SM Task 8：区域编辑会话纯状态机

@@ -400,6 +400,22 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
         abi::ParamSpec f3 = spec("fix105AuxAngle", "105 几何版写辅助角", T::Expert, "兼容", P::Bool, false);   // 20261007 ZJH X-73
         f3.strTip = QStringLiteral("BV 的 105 在输出模式 0 下，区域粗定位把粗定位角写进辅助角 0、几何粗定位不写（恒 0，X-73）。打开后几何版也写");
         v.push_back(f3);   // 20261007 ZJH 收下
+        // ---- 20261007 ZJH P2-5a 节点级：按品种编辑模板（调机态主界面就地框选 / 训练 / 掩模，差异登记表 P2-5a 节）----
+        abi::ParamSpec bt = spec("train", "训练", T::Field, "模型", P::Button, QVariant());   // 20261007 ZJH 与形状匹配同键：主界面就地训练按键名认它
+        bt.strTip = QStringLiteral("把大图此刻这一帧（开了旋转 / 镜像等取图变换时是变换后的那张）存成训练图，再把这个节点的全部模板重训一遍。"  // 20261007 ZJH 悬停说明
+                                   "按品种编辑时存的是当前选中的那一份模板的训练图");
+        v.push_back(bt);   // 20261007 ZJH 收下
+        abi::ParamSpec bm = spec("editMask", "编辑掩模", T::Field, "模型", P::Button, QVariant());   // 20261007 ZJH 与形状匹配同键：主界面就地画掩模
+        bm.strTip = QStringLiteral("在训练图上画要忽略的区域（BV 的「设置掩模」），画完点编辑条上的「完成」保存并重训");  // 20261007 ZJH 悬停说明
+        v.push_back(bm);   // 20261007 ZJH 收下
+        abi::ParamSpec sc = spec("showCalipers", "画卡尺框", T::Expert, "精定位", P::Bool, false);   // 20261007 ZJH 卡尺随动预览
+        sc.strTip = QStringLiteral("叠加里画出每把卡尺随粗定位结果搬过来之后的位置（青色，被掩模的卡尺红色）。编辑器本地试跑时自动打开；"  // 20261007 ZJH 悬停说明
+                                   "产线缺省不画（BV 运行画面只画拟合点与拟合线）");
+        v.push_back(sc);   // 20261007 ZJH 收下
+        abi::ParamSpec es = spec("editSlot", "编辑中的模板", T::Hidden, "品种", P::Text, QString());   // 20261007 ZJH 编辑缓冲记账
+        es.strTip = QStringLiteral("画布上这套模板参数（顶层）此刻属于「品种模板」里的哪一份：\"品种下标/槽号\"（槽 0 = 模板 0，1..4 = 候补）。"  // 20261007 ZJH 悬停说明
+                                   "界面「按品种编辑模板」记的，运行不看");
+        v.push_back(es);   // 20261007 ZJH 收下
         // ---- 20261006 ZJH P1-7 节点级：按品种切模板（用户 10-06 裁定，D-102）----
         v.push_back(integer("product", "品种", T::Expert, "品种", bv::kBvProductTop, bv::kBvProductTop, bv::kBvMaxProductIndex,
                             "这一次用哪个品种的模板：−1 = 用下面的模板参数（画布上编辑的那一套）；0 起 = 用「品种模板」里这个品种的模板集"
@@ -466,7 +482,9 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr, co
     m_bFix302Aux2 = checked.value(QStringLiteral("fix302Aux2")).toBool();          // 20261007 ZJH P2-4a X-72 修正开关
     m_bFixCheckWindow = checked.value(QStringLiteral("fixCheckWindow")).toBool();  // 20261007 ZJH P2-4a X-70 修正开关
     m_bFix105AuxAngle = checked.value(QStringLiteral("fix105AuxAngle")).toBool();  // 20261007 ZJH P2-4a X-73 修正开关
-    m_arrSlots = top.arrSlots;                                                      // 20261005 ZJH 五个模板
+    m_bShowCalipers = checked.value(QStringLiteral("showCalipers")).toBool();      // 20261007 ZJH P2-5a 画卡尺框
+    m_strEditSlot = checked.value(QStringLiteral("editSlot")).toString();          // 20261007 ZJH P2-5a 编辑目标（运行不看，原样留着）
+    m_arrSlots = top.arrSlots;                                                     // 20261005 ZJH 五个模板
     m_arrConfigured = top.arrConfigured;                                            // 20261005 ZJH 五个是否配置
     m_nProduct = checked.value(QStringLiteral("product")).toInt();                 // 20261006 ZJH P1-7 这一拍的品种（已钳到 −1..9998）
     m_nProductCacheMax = checked.value(QStringLiteral("productCacheMax")).toInt(); // 20261006 ZJH P1-7 缓存上限（已钳到 1..64）

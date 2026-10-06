@@ -747,6 +747,22 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
         // 比较规则本身在 PropertyModel.h/.cpp（纯逻辑，被 TestPropertyModel 的用例钉住）
         if (sameAsRowValue(*pRowBefore, value)) return;
     }
+    // 20261007 ZJH P2-5a 提交闸：宿主说这样改不合法（BV 模板的跨键规则等）就不写——编辑器退回旧值、提示条点名原因。
+    // 排在引用闸之前：不合法的值连「仍然写入」都不该给
+    if (m_fnCommitGuard) {                                                                          // 20261007 ZJH 宿主注入了闸
+        const QString strWhy = m_fnCommitGuard(m_model.station(), m_model.node(), strKey, value);   // 20261007 ZJH 宿主的结论
+        if (!strWhy.isEmpty()) {                                                                    // 20261007 ZJH 不合法：不写
+            if (QWidget* pEditor = m_mapEditors.value(strKey, nullptr)) {   // 20261007 ZJH 编辑器退回方案里的值
+                if (const PropertyRow* pRow = findRow(vecBefore, strKey)) writeBack(pEditor, *pRow, m_model.value(strKey));  // 20261007 ZJH 退回方案里的值
+            }
+            m_pForceWrite->hide();                                       // 20261007 ZJH 不给「仍然写入」
+            m_pendingForce = PendingForce();                                                        // 20261007 ZJH 作废被引用闸拦下的那次
+            m_hintKind = HintKind::Rejected;                             // 20261007 ZJH 红字
+            m_pHint->setText(tr("没有写入：%1").arg(strWhy));                                       // 20261007 ZJH 说原因
+            applyHintColor();                                                                       // 20261007 ZJH 上色
+            return;                                                      // 20261007 ZJH 方案一个字不动
+        }
+    }
     // 20260927 ZJH ②：引用闸。面板提交**直接热更新到在跑的产线**（不经「应用」），是引用写入的主路径——
     // 这一下若新引入了引用错误（原有的不算），先不写：编辑器回到旧值，提示条说原因，摆一颗「仍然写入」。
     // **不弹模态框**：这里常在失焦 / 切窗触发的嵌套事件循环里（PropertyModel::commit 与节点设置窗口都为此不弹框）

@@ -28,6 +28,10 @@ public:
     // 对首项的处理一致：调用方须先连好 stationChanged 再调本方法，否则这一次补发会被错过
     void setStations(const QStringList& lstStations);
     QString currentStation() const;
+    // 20261007 ZJH P1-收尾 B7：方案换过（换型 / BV 导入 / 增删工位）之后重填工位表并定位到 strSelect，**不**发 stationChanged——
+    // 与 setStations 的差别就在这：那个是构造时用的，重建完补发一次首项；这里是宿主已经决定好看哪个工位，只把下拉掰过去
+    void replaceStations(const QStringList& lstStations, const QString& strSelect);
+    QStringList stations() const;   // 20261007 ZJH B7：下拉此刻列着的工位（按顺序）
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：工位下拉的可用性，供 FlowEditController 在 ROI 编辑期禁掉
     // 「换工位」这个入口（换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了）。原先 FlowEditController
     // 靠 findChild<QComboBox*> 从外面摸这个下拉，是绕过公开接口的脆弱做法，改成正式方法。
