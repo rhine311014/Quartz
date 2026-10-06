@@ -92,11 +92,15 @@ public:
 
     // 20261006 ZJH P2-2a：固定目标验证（BV m_bIsExecuteFixTargetCheck，界面在 P2-5；S-CMD-15）。任意线程调。
     // 置位期间引擎不轮询 PLC、不写心跳（BV 工作线程见到它直接 continue，VA.cpp:1165），只执行 postInternalCommand 投进来的内部指令；
-    // 其间 FACO 不查「目标 / 对象已拍好」、不回复（VA.cpp:34384 / 34400、44876 / 44987）
+    // 其间**内部** FACO 不查「目标 / 对象已拍好」、不回复（VA.cpp:34384 / 34400、44876 / 44987）。
+    // 20261006 ZJH 评审 m5：只管内部指令——旗在 PLC 的 FACO 收下之后才置上时，那条 PLC FACO 照常检查、照常回复（BV 按全局旗判，同样的竞态会让 PLC 干等，【修】）。
+    // 20261006 ZJH 评审 M1：不跨启停——stop() 收尾与 start() 都把它复位（界面要接着验证就在启动后重新置位）
     void setFixTargetCheckActive(bool bActive) { m_bFixTargetCheck.store(bActive); }
     bool fixTargetCheckActive() const { return m_bFixTargetCheck.load(); }   // 20261006 ZJH 当前是否在固定目标验证中
     // 20261006 ZJH P2-2a：投递一条内部指令（任意线程调）：引擎线程下一拍、先于 PLC 轮询执行；内部指令一律不回复 PLC（S-SNP-09），
-    // 结果看状态快照（指令计数、最近输出、错误码）。没在跑返回假并写 *pErr（已翻译）；排队上限 16 条，满了同样返回假
+    // 结果看状态快照（指令计数、最近输出、错误码）。没在跑返回假并写 *pErr（已翻译）；排队上限 16 条，满了同样返回假。
+    // 20261006 ZJH 评审 m4：白名单只放 FACO（BV 固定目标验证对话框直接调的就是 OnlineAlignExFACO），类别强制按表内指令（Normal）执行；
+    // 其余指令拒绝并在 *pErr 点名。20261006 ZJH 评审 M1：队列不跨启停——stop() 收尾与 start() 清空，停之前没取走的内部指令作废
     bool postInternalCommand(const BvCommand& cmd, QString* pErr);
 
 private:
@@ -171,6 +175,8 @@ private:
     void onThreadStarted(Worker* pWorker);   // 20261005 ZJH 线程起来：记下线程对象、下发当前品种的相机参数
     void onPollingStarted();                 // 20261005 ZJH 启动延时结束：心跳计时起点
     void onThreadStopping();                 // 20261005 ZJH 线程收尾：写一次挂起 / 退出状态
+    // 20261006 ZJH 评审 M1：作废上一轮运行的内部指令队列与固定目标验证旗（start() 起线程之前、stop() 收完线程之后调；控制线程）
+    void discardInternalState();
     int tick();                              // 20261005 ZJH 一拍；返回下一拍的延时（ms），−1 = 不再调度
     bool stopRequested() const;              // 20261005 ZJH 停止标志
     bool sleepSliced(int nMs);               // 20261005 ZJH 分片睡（≤50 ms 一片），被停止打断返回假
@@ -235,6 +241,9 @@ private:
     void setSideSucceed(MarkSide eSide, bool bOk);   // 20261005 ZJH 置「已拍好」旗
     // 20261005 ZJH 一次 snapAndSearch 失败后按各位置的取图结局归类记错误码（掉线 3002 > 超时 3001 > 没在采集 3000 > 其它 3003；停止 9100）
     void noteSnapFailure(const QVector<PosResult>& vecRes, const QString& strErr);
+    // 20261006 ZJH 评审 m7：记下位置 nPos 这一次取到的图像宽高（BV m_vImageSearch：任何采图拿到帧都更新——拍照族、FCLB、FAFO）；
+    // 宽高非正或位置越界不记。分离工位的居中十字按它生成
+    void noteImageSize(int nPos, int nWidth, int nHeight);
 
     // ---------------------------------------------------------------- 对位族（AlignEngineAlign.cpp）
     // 20261005 ZJH 闭环对位（FAAL / FAAC / FXYA）的差别（03 §2.17、§2.18、§2.20）
@@ -386,7 +395,10 @@ private:
         int nTarFix = 0;                     // 20261006 ZJH 目标固定补偿号
     };
     QHash<int, OffsetIndexSet> m_mapOffsetIndex;   // 20261006 ZJH 品种号 → 该品种的三个粘滞号（只在引擎线程上读写；跨启停保留 = BV 挂起 / 恢复）
-    int m_nExProductIndex = 0;               // 20261005 ZJH 粘滞：扩展号（20261006 ZJH P2-2a 起按指令设，越出 [0, 扩展数] 归 0）
+    // 20261005 ZJH 粘滞：扩展号（20261006 ZJH P2-2a 起按指令设，越出 [0, 扩展数] 归 0）。
+    // 20261006 ZJH 评审 M2：只在构造时为 0、只由指令改——跨停止 / 运行、跨切品种保留（BV m_nAlignnExProductIndex 只在对位工具构造 BAT:341
+    // 与 SetAlignExProductIndex BAT:24902-24908 赋值，对位工具只在 m_pAlignerTool 为空时新建 VA.cpp:30607、析构才释放 B:853）
+    int m_nExProductIndex = 0;
     int m_nMultiTargetIndex = 0;             // 20261005 ZJH 粘滞：多目标号（20261006 ZJH P2-2a 起按指令设，[0,8)）
     // 20261006 ZJH P2-2a：扩展槽（1 + 扩展数 组；没开扩展为空）与多目标槽（8 组；没开多目标为空），落盘进 SearchData（S-SNP-13）
     QVector<AlignSearchExSlots> m_vecEx;              // 20261006 ZJH 扩展槽（对象槽 axisPlatform = 每轮交给对位库的轴位）
@@ -403,7 +415,10 @@ private:
     AlignOutputs m_lastOutputs;              // 20261005 ZJH 最近一次对位的 P / C / O / A（FGPO、拍完即对位失败时回的 A）
     Pose m_poseRawProduct;                   // 20261005 ZJH 最近一次求解的原始产品偏差（未乘 s，迭代判定与一次对位精度用）
     Pose m_poseRawPlatform;                  // 20261005 ZJH 最近一次求解的原始平台偏差
-    std::vector<CoordPos> m_vecObjectPlatCache;   // 20261005 ZJH 对象平台坐标（K-11：某位置换算失败时沿用这里的旧值，BV 成员 m_ObjectMarkPlatformPos）
+    // 20261005 ZJH 对象平台坐标（K-11：某位置换算失败时沿用这里的旧值，BV 成员 m_ObjectMarkPlatformPos）。
+    // 20261006 ZJH 评审 m6：口径同 BV 成员——对位计算写的是**重构之后**的点（BV 在成员上原地重构，BAT:33295 / 34190），
+    // FAFO 计算步也写它（换算成功的位置，不重构；BAT:25473 GetObjectMarkPlatformPos 同样写成员）
+    std::vector<CoordPos> m_vecObjectPlatCache;
     quint64 m_nMmvaCount = 0;                // 20261005 ZJH 累计下发的 MMVA 次数（状态快照，用例数动作）
     int m_nLastReportTimes = 0;              // 20261005 ZJH 最近一次对位记下的「次数」（过程信息口径）
     int m_nCheckTargetDistanceIndex = 0;     // 20261005 ZJH 码 19 / 20 时置的目标距离索引（影响分离时的缺省填充）

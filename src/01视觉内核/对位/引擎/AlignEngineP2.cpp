@@ -109,7 +109,11 @@ void AlignEngine::applyMultiTargetOverride(AlignInput* pIn) {
     pIn->vecTarget = mt.vecTarget;   // 20261006 ZJH 对位输入的目标换成第 k 组（SetTargetMarkSearchResults / SetTargetPlatformPos）
     // 20261006 ZJH 副作用照抄：工作槽目标也被第 k 组覆盖（m_mpTargetMarkImagePos = …、SetTempTargetPlatformAxisPos），之后的拍照与落盘都看到它
     for (int p = 0; p < m_search.vecTarget.size() && p < mt.vecTarget.size(); ++p) {
+        // 20261006 ZJH 评审 m2：「上次成功的模板号」不跟着覆盖——BV 存在独立数组 m_vnTargetSearchSuccessPatIndex（VA.cpp:34201-34211 不碰它），
+        // FTGC / FOBC 的 P2 = 10 取的是最近一次真拍目标时成功的模板号，而不是第 k 组拍照时的
+        const int nKeepCandidate = m_search.vecTarget[p].nCandidate;   // 20261006 ZJH 工作槽原有的模板号
         m_search.vecTarget[p] = mt.vecTarget[p];   // 20261006 ZJH 像点、OK、轴位
+        m_search.vecTarget[p].nCandidate = nKeepCandidate;   // 20261006 ZJH 模板号保留工作槽自己的
         if (p < m_vecTargetAxisKnown.size()) {
             m_vecTargetAxisKnown[p] = true;        // 20261006 ZJH 轴位槽有值了
         }
@@ -145,6 +149,15 @@ void AlignEngine::ensureP2Slots() {
     if (m_vecLastImageSize.size() != nN) {
         m_vecLastImageSize = QVector<Vec2>(nN);
     }
+}
+
+void AlignEngine::noteImageSize(int nPos, int nWidth, int nHeight) {
+    ensureP2Slots();   // 20261006 ZJH 尺寸表按位置数补齐
+    // 20261006 ZJH 位置越界或宽高非正（端口没给出尺寸）：不记（BV m_vImageSearch 只在真拿到帧时更新）
+    if (nPos < 0 || nPos >= m_vecLastImageSize.size() || nWidth <= 0 || nHeight <= 0) {
+        return;
+    }
+    m_vecLastImageSize[nPos] = Vec2{static_cast<double>(nWidth), static_cast<double>(nHeight)};   // 20261006 ZJH 宽、高
 }
 
 void AlignEngine::syncExAxis(const SnapSpec& spec, const Axis3& axis) {
@@ -449,10 +462,15 @@ bool AlignEngine::computeTargetFixOffsetNow(OffsetEntry* pFix) {
         vecObjImg.push_back(in.vecObject[i].coord);
         vecObjAxis.push_back(in.vecObjectAxis[i]);
     }
-    std::vector<CoordPos> vecObjPlat(static_cast<std::size_t>(nN));   // 20261006 ZJH 平台坐标（求取不动对位用的旧值表）
+    // 20261006 ZJH P2-2a 评审 m6：换算结果写进 K-11 旧值表本身（BV 求取里 m_ObjectMarkPlatformPos = GetObjectMarkPlatformPos()，BAT:25473，
+    // 同样原地写成员：换算成功的位置被刷新、失败的保留旧值）——之后对位遇到换算失败沿用的就是这里刷新过的点。不重构（R-045）
+    if (m_vecObjectPlatCache.size() != static_cast<std::size_t>(nN)) {
+        m_vecObjectPlatCache.assign(static_cast<std::size_t>(nN), CoordPos());   // 20261006 ZJH 表长不对（位置数变过）：按缺省 0 重建
+    }
     std::vector<bool> vecOk;                                          // 20261006 ZJH 逐位置 OK
     std::vector<AlignStatus> vecStatus;                               // 20261006 ZJH 逐位置换算结果
-    AlignStatus eSt = objectPlatformPosForAlign(vecCalib, vecParam, plat, sl, nEx, vecObjImg, vecObjAxis, &vecObjPlat, &vecOk, &vecStatus);
+    AlignStatus eSt = objectPlatformPosForAlign(vecCalib, vecParam, plat, sl, nEx, vecObjImg, vecObjAxis, &m_vecObjectPlatCache, &vecOk, &vecStatus);
+    const std::vector<CoordPos>& vecObjPlat = m_vecObjectPlatCache;   // 20261006 ZJH 下面取对象点用的别名
     // 20261006 ZJH 整体失败
     if (eSt != AlignStatus::Ok) {
         return alignFailed(AlignError::ObjectPlatformCalcFailed, QStringLiteral("status=%1").arg(static_cast<int>(eSt)));
@@ -526,6 +544,20 @@ void AlignEngine::cmdFafo(const BvCommand& cmd) {
                 m_vecObjectAxisAlign[p] = axis;              // 20261006 ZJH 交给对位库的
                 m_search.vecObject[p].axisPlatform = axis;   // 20261006 ZJH Temp 槽
                 m_vecObjectAxisKnown[p] = true;              // 20261006 ZJH 有值了
+            }
+        }
+        // 20261006 ZJH P2-2a 评审 m7：BV 写完轴位就 SnapSearchImage（VA.cpp:47723），拿到帧即刷新 m_vImageSearch；Quartz 这一步不采图（R-050），
+        // 按端口报告的这个位置工位的图像宽高记下（端口优先给最近一帧的尺寸，没拍过才问相机）——分离工位的居中十字因此与 BV 同样可用。
+        // 问不到只记日志（BV 采不到图时 m_vImageSearch 同样不更新；回复不受影响）
+        for (int p : vecPos) {
+            int nW = 0;          // 20261006 ZJH 宽
+            int nH = 0;          // 20261006 ZJH 高
+            QString strSizeErr;  // 20261006 ZJH 问不到的原因
+            // 20261006 ZJH 带停止标志（端口里的等待片间看它）
+            if (m_pPort->imageSize(positionStation(p), &nW, &nH, m_bStop, &strSizeErr)) {
+                noteImageSize(p, nW, nH);   // 20261006 ZJH 记下
+            } else {
+                logProcess(QCoreApplication::translate("AlignEngine", "[位置%1]取不到图像尺寸：%2").arg(p + 1).arg(strSizeErr));
             }
         }
         // 20261006 ZJH 关联标定没开：目标步 eCalibWholeDmcodeFailed（6000）、对象步 eCalibTargetMarkEnable（6008），回失败

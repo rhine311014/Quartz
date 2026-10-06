@@ -339,6 +339,15 @@ bool AlignEngine::runAlignment(int nAlnIndex, const AlignInput& in, bool bInnerB
         logProcess(QCoreApplication::translate("AlignEngine", "对象辅助点重构：%1 个交点求不出（辅助线重合或平行），这些位置保持原主点")
                        .arg(nObjUnresolved));
     }
+    // 20261006 ZJH P2-2a 评审 m6：重构后的点写回 K-11 旧值表——BV 在成员 m_ObjectMarkPlatformPos 上原地重构（BAT:33295 / 34190），
+    // 下一次某位置换算失败时沿用的旧值是**重构之后**的点（2v2 方式 7/8 的公共边方向由主点连线判，旧值是否重构过会改变判定）
+    for (std::size_t k = 0; k < vecObjPos.size() && k < vecObj.size(); ++k) {
+        const int i = vecObjPos[k];   // 20261006 ZJH 第 k 个对象点对应的位置
+        // 20261006 ZJH 位置在旧值表范围内才写（表长 = N，上面已按 N 建好；防御）
+        if (i >= 0 && static_cast<std::size_t>(i) < m_vecObjectPlatCache.size()) {
+            m_vecObjectPlatCache[static_cast<std::size_t>(i)] = vecObj[k];   // 20261006 ZJH 重构后的主点（辅助点不变）
+        }
+    }
     const std::vector<CoordPos> vecObjRestructed = vecObj;   // 20261006 ZJH 八字的对象距离用「重构之后、补偿之前」的点（BV 读成员 m_ObjectMarkPlatformPos）
     // 20261005 ZJH ⑤ 补偿（S-OFS-01…03）：当前组 + 基础补偿，方向开关，坐标系类型
     OffsetCompensationParam ocp;                                                         // 20261005 ZJH 补偿参数
@@ -570,7 +579,9 @@ bool AlignEngine::snapObjectsInternal(const std::vector<int>& vecPos, const Loop
 // ============================================================================
 
 void AlignEngine::cmdFaco(const BvCommand& cmd) {
-    const bool bFixCheck = m_bFixTargetCheck.load();             // 20261006 ZJH 固定目标验证中（BV m_bIsExecuteFixTargetCheck）
+    // 20261006 ZJH 固定目标验证中（BV m_bIsExecuteFixTargetCheck）。评审 m5【修】：只认内部指令——BV 按全局旗判，旗在 PLC 的 FACO 收下之后、
+    // 执行之前被界面置上时，那条 PLC FACO 也不查、不回复，PLC 只能干等自己的超时；Quartz 只对界面投进来的内部 FACO 生效
+    const bool bFixCheck = m_bInternalCmd && m_bFixTargetCheck.load();
     BvAlignFamilyParams fam;                                     // 20261005 ZJH P1−1 补偿号、nP2 / nP3（03 §1.3.5）
     bvDecodeAlignFamily(BvCmd::FACO, cmd.anP, familyOptions(), &fam);
     m_nMultiTargetIndex = fam.nMultiTargetIndex;                 // 20261006 ZJH 分发器：多目标开时改成 nP2−1（钳 [0,8)），否则沿用
@@ -687,7 +698,10 @@ void AlignEngine::cmdFalg(const BvCommand& cmd) {
     // 20261006 ZJH 评审 F4：照 BV 入口现算 GetAlignPlatformMovementResults（VA.cpp:55239-55240 → BAT:26581）——当前对象轴位 a0（最近一次
     // FOBJ 写进的）+ 工具里残留的平台偏差；不是「上一次对位存下的 A」。从没对过位时残留偏差为 0，于是 A_prev = a0 = 平台当前位
     //（原来带 (0,0,0)，PLC 不按 R 门控时会把平台开回原点）
-    const Axis3 axisPrev = currentMovementAxis();
+    // 20261006 ZJH P2-2a 评审 m1：BV 入口取到的是指向成员缓冲 m_AlignPlatformMovementAxisPos 的指针（B:39386-39396），之后每调一次
+    // GetAlignPlatformMovementResults 它就被刷新——居中基准算成后刷成居中的 A（VA.cpp:55518），所以主对位失败的回复（55529-55531）带的是居中的 A。
+    // 这里用一个变量跟着这块缓冲走：入口现算 → 居中成功后 = 居中的 A → 主对位成功后 = 本次 A；失败回复一律带它
+    Axis3 axisPrev = currentMovementAxis();
     BvAlignFamilyParams fam;                                     // 20261005 ZJH 同 FACO
     bvDecodeAlignFamily(BvCmd::FALG, cmd.anP, familyOptions(), &fam);
     m_nMultiTargetIndex = fam.nMultiTargetIndex;                 // 20261006 ZJH 多目标号
@@ -722,19 +736,21 @@ void AlignEngine::cmdFalg(const BvCommand& cmd) {
     }
     Pose poseBench;     // 20261006 ZJH 居中基准偏差（O）
     Axis3 axisBench;    // 20261006 ZJH 居中基准绝对位
-    // 20261006 ZJH 居中基准对位：失败回失败（带 A_prev），成功后目标换回工作槽
+    // 20261006 ZJH 居中基准对位：失败回失败（带 A_prev：居中失败时 BV 没刷新成员缓冲），成功后目标换回工作槽
     if (m_ws.options.bEnableAlignBenchCenter) {
         if (!runBenchCenter(0, in, BenchOffsetSource::PlatformMotion, &poseBench, &axisBench)) {
             replyWithAxis(BvCmd::FALG, BvResultKind::Fail, axisPrev, vecZeroBench);
             return;
         }
+        axisPrev = axisBench;              // 20261006 ZJH 评审 m1：成员缓冲被刷成居中的 A（benchPlatformXYDAxisPos = *GetAlignPlatformMovementResults()）
         in.vecTarget = workingTargets();   // 20261006 ZJH 设置实时的目标
     }
-    // 20261005 ZJH 对位计算（失败带 A_prev：BV 的成员缓冲没被刷新——入口那一次现算的值）
+    // 20261005 ZJH 对位计算（失败带成员缓冲：没开居中 = 入口现算的值；开着居中 = 居中的 A，评审 m1）
     if (!runAlignment(0, in)) {
         replyWithAxis(BvCmd::FALG, BvResultKind::Fail, axisPrev, vecZeroBench);
         return;
     }
+    axisPrev = m_lastOutputs.axisAbsolute;   // 20261006 ZJH 评审 m1：主对位成功后 BV 再取一次，成员缓冲 = 本次 A（下面 Bench 区编不出时的失败回复带它）
     m_nLastReportTimes = 1;                                   // 20261005 ZJH 过程信息次数记 1
     const Vec2 vOff = targetOffset();                         // 20261005 ZJH 目标补偿
     const AxisSign& sign = m_ws.platform.sign;                // 20261005 ZJH 轴方向

@@ -163,6 +163,9 @@ bool AlignEngine::start(QString* pErr) {
     m_bAutoAlign = false;                // 20261005 ZJH 新一轮运行从非自动对位开始
     m_nAlignTime = 1;                    // 20261005 ZJH 轮次从 1 起
     m_bHoldCommands.store(false);        // 20261006 ZJH 评审 F7：上次重装前暂停的接收随新一轮运行放开
+    // 20261006 ZJH P2-2a 评审 M1：上一轮留下的内部指令与验证旗作废（stop() 收尾已清过一次；这里再清，兜住停着时迟到的投递与置位）——
+    // 否则停之前没取走的内部 FACO 会在新一轮里被执行（不回 PLC 却清掉 OK 并落盘），验证旗留着则新一轮不轮询不心跳
+    discardInternalState();
     m_bStop.store(false);                // 20261005 ZJH 清停止标志
     m_bExitOnStop.store(false);          // 20261005 ZJH 缺省按「挂起」停
     publishStatus();                     // 20261005 ZJH 线程起来之前先发一份快照（此时只有本线程碰运行状态）
@@ -205,6 +208,7 @@ void AlignEngine::stop(bool bExit) {
     m_pHost.reset();          // 20261005 ZJH 宿主作废（一次性）
     m_pWorker = nullptr;      // 20261005 ZJH 线程对象已随线程收尾释放
     m_bInCommand.store(false);   // 20261006 ZJH P1-4D：线程已退（或被强杀在指令中途）：不再有在执行的指令
+    discardInternalState();   // 20261006 ZJH P2-2a 评审 M1：线程已退，没取走的内部指令与验证旗作废（不带进下一轮运行）
     m_bRunning.store(false);  // 20261005 ZJH 不在跑
     publishStatus();          // 20261005 ZJH 线程已停，控制线程刷一份快照
     QZ_LOGI(kLogTag, QStringLiteral("对位工位 %1 引擎%2").arg(m_ws.strName, bExit ? QStringLiteral("退出") : QStringLiteral("停止")));
@@ -224,18 +228,41 @@ bool AlignEngine::waitIdle(int nMaxMs) const {
 }
 
 bool AlignEngine::postInternalCommand(const BvCommand& cmd, QString* pErr) {
+    // 20261006 ZJH P2-2a 评审 m4：白名单只放 FACO——BV 固定目标验证由界面直接调 OnlineAlignExFACO；别的指令经这个口执行会绕过 PLC 的握手与回复约定
+    //（拍照族不回复却落盘、标定族走位、管理族改品种），一律拒绝并点名
+    if (cmd.eCmd != BvCmd::FACO) {
+        return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的内部指令只收 FACO，不收 %2")
+                              .arg(m_ws.strName, QString::fromLatin1(bvCommandName(cmd.eCmd))));
+    }
     // 20261006 ZJH 没在跑：没人取
     if (!m_bRunning.load()) {
         return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的引擎没在运行，不能执行内部指令").arg(m_ws.strName));
     }
+    BvCommand cmdQueued = cmd;                        // 20261006 ZJH 入队的副本
+    cmdQueued.eClass = BvCommandClass::Normal;        // 20261006 ZJH 评审 m4：类别强制为表内指令（调用方给成未知 / 已注释时不走只清触发的分支）
     std::lock_guard<std::mutex> lock(m_mutexInternal);   // 20261006 ZJH 与引擎线程互斥
     constexpr std::size_t kMaxInternal = 16;             // 20261006 ZJH 排队上限（界面一次投一条，满了说明引擎卡住了）
     // 20261006 ZJH 满了：拒绝
     if (m_queInternal.size() >= kMaxInternal) {
         return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的内部指令排队已满").arg(m_ws.strName));
     }
-    m_queInternal.push_back(cmd);   // 20261006 ZJH 入队（引擎线程下一拍取）
-    return true;                    // 20261006 ZJH 投好
+    m_queInternal.push_back(cmdQueued);   // 20261006 ZJH 入队（引擎线程下一拍取）
+    return true;                          // 20261006 ZJH 投好
+}
+
+void AlignEngine::discardInternalState() {
+    std::size_t nDropped = 0;   // 20261006 ZJH 作废的内部指令条数（日志）
+    {
+        std::lock_guard<std::mutex> lock(m_mutexInternal);   // 20261006 ZJH 与投递方互斥（引擎线程此时不在跑）
+        nDropped = m_queInternal.size();                     // 20261006 ZJH 记下条数
+        m_queInternal.clear();                               // 20261006 ZJH 清空
+    }
+    const bool bWasChecking = m_bFixTargetCheck.exchange(false);   // 20261006 ZJH 复位验证旗，记下原值
+    // 20261006 ZJH 真有东西作废：记一笔（现场能看出「停之前投的内部指令没执行」）
+    if (nDropped > 0 || bWasChecking) {
+        QZ_LOGI(kLogTag, QStringLiteral("对位工位 %1：作废未执行的内部指令 %2 条%3").arg(m_ws.strName).arg(nDropped)
+                             .arg(bWasChecking ? QStringLiteral("，复位固定目标验证旗") : QString()));
+    }
 }
 
 AlignEngineStatus AlignEngine::status() const {
@@ -632,6 +659,8 @@ bool AlignEngine::loadRuntime(int nProduct, QString* pErr) {
     m_bTargetSucceed = bTargetAll;   // 20261005 ZJH 目标已拍好
     m_bObjectSucceed = bObjectAll;   // 20261005 ZJH 对象已拍好
     m_nProduct = nProduct;           // 20261005 ZJH 当前品种
+    // 20261006 ZJH P2-2a 评审 M2 查明 BV 不重建对位工具（下面「对位工具重建」的前提不成立）：最近输出、残留偏差与 K-11 旧值表跨启停 / 切品种
+    // 该不该保留属行为变化（FGPO、FALG 失败回复的 A、拍完即对位失败带的轴位），本轮不动，待主会话裁定（差异登记表「P2-2a 评审修正」另发现一条）
     m_bHasOutputs = false;           // 20261005 ZJH 对位工具重建：上一次的对位输出作废
     m_lastOutputs = AlignOutputs();  // 20261005 ZJH 清零
     m_poseRawProduct = Pose();       // 20261005 ZJH 原始产品偏差清零
@@ -642,8 +671,9 @@ bool AlignEngine::loadRuntime(int nProduct, QString* pErr) {
     m_nOffsetIndex = idx.nOffset;          // 20261006 ZJH 补偿号
     m_nBenchOffsetIndex = idx.nBench;      // 20261006 ZJH 下料补偿号
     m_nTarFixOffsetIndex = idx.nTarFix;    // 20261006 ZJH 目标固定补偿号
-    // 20261006 ZJH P2-2a：对位工具重建，扩展号回到构造初值 0（BV InitAlignTool 新建对位工具；推断，R-048）
-    m_nExProductIndex = 0;
+    // 20261006 ZJH P2-2a 评审 M2：扩展号**不**在这里归 0（原 R-048 的推断不成立，已订正）——BV InitAlignTool 只在 m_pAlignerTool 为空时新建
+    // 对位工具（VA.cpp:30607-30609），切品种与挂起 / 恢复都沿用同一个工具，m_nAlignnExProductIndex 只在构造与 SetAlignExProductIndex 赋值；
+    // 所以启动与 FSPC 都保留上一条指令设的扩展号（构造时为 0，越界已由 clampExIndex 归 0，扩展数随配置不变）
     // 20261006 ZJH P2-2a：扩展槽与多目标槽从这个品种的 SearchData 恢复（BV LoadTarget/ObjectPosInfo 读 ProducetMultiEx* / MutiTargetResult*）；
     // 组数与配置不符（扩展数 / 多目标开关改过）就按空槽起
     m_vecEx.clear();             // 20261006 ZJH 先清

@@ -2,6 +2,12 @@
 
 ## [2026-10-06]
 
+### 17:47 - P2-2a 引擎接线评审修正
+- **修改文件**: `src/01视觉内核/对位/引擎/AlignEngine.h/.cpp`、`AlignEngineAlign.cpp`、`AlignEngineP2.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCalib.cpp`、`AlignEngineTypes.h/.cpp`、`IPositionPort.h`, `src/10应用/AlignAssembler.cpp`、`AlignImport.cpp`、`AssemblerPositionPort.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAlignEngineP2.cpp`、`TestAlignAssembler.cpp`、`TestAlignEngineAlign.cpp`、`TestAlignImport.cpp`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 修改
+- **修改内容**: P2-2a（dc16351）评审 2 Major + 8 Minor。① M1：内部指令队列与固定目标验证旗不跨启停——`stop()` 收尾与 `start()` 都调 `discardInternalState` 清队列、复位旗（D-123）。② M2：扩展号只在构造时为 0，`loadRuntime` 不再归 0，跨停起 / FSPC 粘滞（R-048 订正、R-065）。③ m1：FALG 失败回复跟着 BV 成员缓冲走——居中算成后主对位失败带居中的 A（R-061）。④ m2：多目标覆盖保留工作槽的模板号（R-062）。⑤ m3：辅助点要求改为按位置的掩码 `alignAuxMaskAt`（`PosRequest::nAuxNeeded` → `nAuxMask`，删 `alignAuxPointsNeeded`）：4v4 方式 8–11 只在圆位置要 aux2、aux0 / aux1 只在用得到的位置要；主会话裁定 2v2 方式 3/4/5/6 纳入口径，节点不出 aux1 时装配期点名拒绝（D-125、R-060）。⑥ m4：`postInternalCommand` 只收 FACO、类别强制表内指令（R-059）。⑦ m5：FACO「验证中不查不回复」改为只认内部指令（D-124）。⑧ m6：K-11 旧值表存重构后的点，FAFO 计算步换算成功的位置也写进去（R-063）。⑨ m7：图像尺寸记录在整次采图判失败之前按位置记，FCLB 每点拿到帧就记，FAFO 目标 / 对象步按端口报告的尺寸记（R-064、R-050 订正）。⑩ m8：D-118、R-046 订正；R-051 / R-052 / R-053 / R-058 与 P1-4 评审 FALG 一条加订正注记；另发现 loadRuntime 在启停 / 切品种时清零的其余工具状态（K-11 旧值表、残留偏差、最近输出）与 BV 不符，未改、登记 R-066 待裁定。i18n 新增 / 改写 5 条英文（合计已译 4761、未译 0，check 0 处）。TDD：新增 11 个用例（TestAlignEngineP2 10 个、TestAlignAssembler 方式 3 一段）修前全部跑红（如重启后扩展号 0 == 1 不成立、FMCO 回 −1、白名单外指令被收下、PLC FACO 不回复、K-11 旧值换算 24128 ≠ 0、居中十字仍卡位置 3），修后转绿；R-053 单测改写为逐位置掩码表。全目标 Debug 构建退出码 0、0 警告；全量 2243 例两遍全过（终版二进制 75419 / 75413 断言，4 例按设计跳过；补注释前那版另跑两遍同样全过）；TestAlignEngineP2 / Align / Loop / Core / TestAlignAssembler / TestAlignImport 用 -sf 各连跑 3 遍全过（26 / 16 / 27 / 38 / 16 / 12 例）
+- **关联功能**: BetterVision 复刻 P2-2a 评审修正
+
 ### 16:57 - P2-1 数学库评审修正
 - **修改文件**: `src/01视觉内核/对位/数学/AlignTypes.h`、`AlignOffset.h/.cpp`、`AlignRigid.h/.cpp`、`AlignSolve.h/.cpp`, `src/01视觉内核/对位/配置/AlignProduct.cpp`, `src/01视觉内核/对位/引擎/AlignEngineAlign.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAlignOffsetP2.cpp`、`TestAlignSolveMulti.cpp`、`TestAlignSolve.cpp`、`TestAlignDataStore.cpp`、`TestAlignEngineP2.cpp`, `docs/reference/bettervision/差异登记表.md`、`02-对位算法库与标定数学.md`、`10-复刻规格与缺陷清单.md`
 - **修改类型**: 修改

@@ -85,10 +85,20 @@ AlignErrCode alignErrCodeOf(AlignError eErr);
 // 20261005 ZJH 错误码的说明（已翻译，状态栏用）
 QString alignErrCodeText(AlignErrCode eCode);
 
-// 20261006 ZJH P2-2a：一个品种的对位方式要定位节点带回几个辅助点（aux0..aux(n−1)），拍照请求与装配期检查共用：
-//   要做辅助点重构（2v2 方式 7/8、4v4 方式 1/3/9/11、5v5 方式 2/4，isRestructRequired）→ 至少 2（aux0 公共边、aux1 侧边）；
-//   4v4 方式 8–11（权重解用圆相机的 aux2 圆心）→ 3；其余 0（2v2 方式 3–6 的辅助线沿用 P1 口径，不在这里要求）
-int alignAuxPointsNeeded(const AlignLayout& layout, const AlignSolveParam& solve);
+// 20261006 ZJH P2-2a 评审 m3：辅助点要求改成**按位置的掩码**（原 alignAuxPointsNeeded 按品种给一个个数，每个位置两侧都要 aux0..aux(n−1)，过严）。
+// 第 k 位 = 要 aux k（x / y 两个输出）；拍照请求（PosRequest::nAuxMask）、装配期节点输出核对、导入告警三处共用这一组函数
+inline constexpr int kAlignAuxMask0 = 0x1;   // 20261006 ZJH aux0（重构的公共边 / 横边；2v2 方式 3–6 辅助边的起点）
+inline constexpr int kAlignAuxMask1 = 0x2;   // 20261006 ZJH aux1（重构的侧边 / 竖边；2v2 方式 3–6 辅助边的终点）
+inline constexpr int kAlignAuxMask2 = 0x4;   // 20261006 ZJH aux2（4v4 方式 8–11 权重解的圆心）
+// 20261006 ZJH 位置 nPos（0..N−1）上的定位节点要带回哪些辅助点（每侧下标 k = nPos mod 每侧点数，对象与目标同口径）：
+//   2v2：方式 3 在 k=1、方式 4 在 k=0、方式 5/6 在两侧下标都要 aux0|aux1（位姿直接读辅助边，主会话裁定纳入口径）；方式 7/8 重构两点都要 aux0|aux1；
+//   4v4：方式 1/3/9/11 重构四点都要 aux0|aux1；方式 8–11 只在圆位置（nCirclePos 越出 0..3 按 0）要 aux2；
+//   5v5（只分离 N=10，方式 2/4）：圆位置以外的四点要 aux0|aux1（圆位置不在 0..4 时 BV 不重构，都不要）；其余 0
+int alignAuxMaskAt(const AlignLayout& layout, const AlignSolveParam& solve, int nPos);
+// 20261006 ZJH 全部位置的掩码按位或（导入告警「要 aux1 以上」用）
+int alignAuxMaskAll(const AlignLayout& layout, const AlignSolveParam& solve);
+// 20261006 ZJH 掩码的文字（报错点名用，英文标识符不翻译）：从 aux0 起连续两个以上写 "aux0..auxN"，否则逐个列出（"aux2" / "aux0, aux2"）；0 为空
+QString alignAuxMaskText(int nMask);
 
 // 20261005 ZJH 引擎选项（缺省 = BV 口径；用例可以把节拍调短，生产不改）
 struct AlignEngineOptions {

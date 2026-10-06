@@ -343,8 +343,9 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
     arrEnabled[0] = true;   // 20261005 ZJH 模板 0 恒参与
     // 20261006 ZJH 评审 F1：当前品种要做 2v2 方式 7/8 的重构（R-002，对象与目标两侧都做）时，这一拍必须带回 aux0 与 aux1——
     // 告诉端口，定位节点不出这两个辅助点就当场拒（3003 点名），不拿 (0,0) 去重构
-    // 20261006 ZJH P2-2a：4v4 / 5v5 重构同样要 aux0 / aux1，4v4 方式 8–11 的权重解还要 aux2（圆心）——统一按 alignAuxPointsNeeded 算
-    const int nAuxNeeded = alignAuxPointsNeeded(m_ws.layout(), m_prodCmd.solve);
+    // 20261006 ZJH P2-2a：4v4 / 5v5 重构同样要 aux0 / aux1，4v4 方式 8–11 的权重解还要 aux2（圆心）。
+    // 20261006 ZJH 评审 m3：按位置给（alignAuxMaskAt）——aux2 只在圆位置要、aux0 / aux1 只在用得到它们的位置要（含 2v2 方式 3–6 的辅助边）
+    const AlignLayout layout = m_ws.layout();   // 20261006 ZJH 对位形态
     QVector<PosRequest> vecReq;   // 20261005 ZJH 一组请求（一次上膛、按相机去重各戳一次）
     // 20261005 ZJH 逐位置建请求
     for (std::size_t i = 0; i < spec.vecPos.size(); ++i) {
@@ -361,7 +362,7 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
             req.optGamma = mapGamma.value(p);
         }
         req.bDropFirstFrame = m_setDropFrame.contains(p);   // 20261005 ZJH QZ-23：刚切过曝光的位置先丢一帧
-        req.nAuxNeeded = nAuxNeeded;                        // 20261006 ZJH 这一拍要带回几个辅助点（评审 F1）
+        req.nAuxMask = alignAuxMaskAt(layout, m_prodCmd.solve, p);   // 20261006 ZJH 这个位置这一拍要带回哪些辅助点（评审 F1；评审 m3 按位置）
         req.nProduct = m_nProduct;                          // 20261006 ZJH P1-7 当前品种：定位节点用它自己的模板（FSPC 切品种后自然生效）
         vecReq.push_back(req);   // 20261005 ZJH 收进
     }
@@ -377,21 +378,28 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
         setError(AlignErrCode::CameraGrabFailed, {}, QCoreApplication::translate("AlignEngine", "位置端口回的结果个数不对"));
         return false;
     }
+    // 20261006 ZJH P2-2a：记下各位置这一帧的图像尺寸（BV m_vImageSearch，居中十字用）。评审 m7：BV 在相机线程里逐个位置「拿到帧就更新」，
+    // 与这一次整体采图成没成无关——所以放在采图失败判断之前，只看该位置拿到了帧
+    for (const PosResult& r : vecRes) {
+        // 20261006 ZJH 拿到帧的位置才记（宽高非正、位置越界由 noteImageSize 挡掉）
+        if (r.eSnap == PosSnapStatus::Ok) {
+            noteImageSize(r.nPosition, r.nImageWidth, r.nImageHeight);
+        }
+    }
     // 20261005 ZJH 采图失败（BV SnapSearchImage 失败：不搜、不写结果槽，回失败）
     if (!bSnap) {
         noteSnapFailure(vecRes, strErr);   // 20261005 ZJH 按结局归类记错误码
         return false;                      // 20261005 ZJH 采图失败
     }
     applyResults(spec, vecRes, vecRanges);   // 20261005 ZJH 写结果槽（成败都写，S-SNP-06）
-    // 20261006 ZJH P2-2a：记下各位置这一帧的图像尺寸（BV m_vImageSearch，居中十字用）；对象侧顺带生成图像中心十字（BV 对象搜索附带
-    // ExecuteAlnCrossBenchSearch 写 m_mpCrossBenchMarkImagePos，B:45457）——不分离工位的居中基准就用这一份
+    // 20261006 ZJH P2-2a：对象侧顺带生成图像中心十字（BV 对象搜索附带 ExecuteAlnCrossBenchSearch 写 m_mpCrossBenchMarkImagePos，B:45457）——
+    // 不分离工位的居中基准就用这一份（只在真的搜过时生成：采图失败时 BV 不进搜索，十字缓存不动）
     ensureP2Slots();
     for (const PosResult& r : vecRes) {
         // 20261006 ZJH 只认拿到帧的位置、位置号合法
-        if (r.eSnap != PosSnapStatus::Ok || r.nPosition < 0 || r.nPosition >= m_vecLastImageSize.size()) {
+        if (r.eSnap != PosSnapStatus::Ok || r.nPosition < 0 || r.nPosition >= m_vecCrossBench.size()) {
             continue;
         }
-        m_vecLastImageSize[r.nPosition] = Vec2{static_cast<double>(r.nImageWidth), static_cast<double>(r.nImageHeight)};   // 20261006 ZJH 宽、高
         // 20261006 ZJH 对象侧：十字 = (W/2, H/2)、角 0、OK（BV 浮点除）
         if (spec.eSide == MarkSide::Object && r.nImageWidth > 0 && r.nImageHeight > 0) {
             AlignSearchSlot& cross = m_vecCrossBench[r.nPosition];               // 20261006 ZJH 该位置的十字

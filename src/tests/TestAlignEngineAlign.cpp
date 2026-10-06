@@ -397,7 +397,7 @@ TEST_CASE("R-002 S-SOL-01 2v2 方式 7（辅助点中心）：对象在像素→
     REQUIRE(rig.runCommand(25, {5}).nR == 0);
     // 20261006 ZJH 评审 F1：不重构的品种，请求不要辅助点
     for (const auto& c : rig.port.calls()) {
-        for (const PosRequest& req : c.vecReq) CHECK(req.nAuxNeeded == 0);
+        for (const PosRequest& req : c.vecReq) CHECK(req.nAuxMask == 0);
     }
     PlcReply r = rig.runCommand(30, {1});   // 20261005 ZJH 方式 0：不重构
     REQUIRE(r.nR == 0);
@@ -408,7 +408,7 @@ TEST_CASE("R-002 S-SOL-01 2v2 方式 7（辅助点中心）：对象在像素→
     // 20261006 ZJH 评审 F1：方式 7 的品种，每一拍都要求端口带回 aux0 与 aux1（端口不出就拒，不拿 (0,0) 去重构）
     REQUIRE_FALSE(rig.port.calls().isEmpty());
     for (const auto& c : rig.port.calls()) {
-        for (const PosRequest& req : c.vecReq) CHECK(req.nAuxNeeded == 2);
+        for (const PosRequest& req : c.vecReq) CHECK(req.nAuxMask == (kAlignAuxMask0 | kAlignAuxMask1));   // 20261006 ZJH P2-2a 评审 m3：个数改掩码
     }
     r = rig.runCommand(30, {1});            // 20261005 ZJH 方式 7：两侧都重构
     INFO(rig.status().strLastError.toStdString());

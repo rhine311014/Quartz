@@ -1121,7 +1121,7 @@ bool plcWaitAt(const FakePlc& plc, int nBase, int nMaxMs, std::int32_t* pnR) {
 }  // namespace
 
 TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 aux0 / aux1，经真装配器的 FACO 与引擎直连逐值相同；"
-          "定位节点不出 aux1 时装配期点名失败，运行期端口按 nAuxNeeded 拒") {
+          "定位节点不出 aux1 时装配期点名失败，运行期端口按 nAuxMask 拒") {
     E2E w;
     const AuxSet aux = auxSetOf(w.arrTarget, w.arrObject);   // 20261006 ZJH 辅助点
     const std::vector<std::int32_t> vecRef7 = referenceRunAux(w.sim, w.arrTarget, w.arrObject, aux, Align2v2Mode::AuxPosCenter);   // 20261006 ZJH 方式 7 参考值
@@ -1166,9 +1166,18 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     strErr.clear();
     CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
     CHECK(strErr.contains(QStringLiteral("nope1x")));
-    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));   // 20261006 ZJH P2-2a 文案按 alignAuxPointsNeeded 点名要几个辅助点
+    CHECK(strErr.contains(QStringLiteral("aux0..aux1")));   // 20261006 ZJH P2-2a 文案点名要哪些辅助点（评审 m3 起按位置的掩码 alignAuxMaskText）
     CHECK_FALSE(w.alignAsm.isActive());
-    // 20261006 ZJH ③ 运行期：品种不用重构（装配过得去），但这一拍要辅助点（nAuxNeeded = 2）而节点不出——端口拒（3003），不发请求
+    // 20261006 ZJH P2-2a 评审 m3（主会话裁定）：2v2 方式 3 的位姿直接读位置 2 的 aux0 / aux1（辅助边角）——节点不出 aux1 同样装配期点名拒绝，
+    // 且只点位置 2（位置 1 的辅助点用不到，不要求）；原来不在口径里，按 (0,0) 像素静默算出无意义的角
+    setProductMode(w.dir.path(), Align2v2Mode::MainPosP1AuxL2);
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(strErr.contains(QStringLiteral("nope1x")));
+    CHECK(strErr.contains(QStringLiteral("位置 2")));
+    CHECK_FALSE(w.alignAsm.isActive());
+    // 20261006 ZJH ③ 运行期：品种不用重构（装配过得去），但这一拍要辅助点（nAuxMask = aux0|aux1）而节点不出——端口拒（3003），不发请求
     setProductMode(w.dir.path(), Align2v2Mode::MainPosCenter);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     REQUIRE_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
@@ -1177,7 +1186,7 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     req.nPosition = 0;
     req.strStation = QStringLiteral("位置1");
     req.strMarkNode = QStringLiteral("对象");
-    req.nAuxNeeded = 2;
+    req.nAuxMask = kAlignAuxMask0 | kAlignAuxMask1;   // 20261006 ZJH P2-2a 评审 m3：个数改掩码
     const quint64 nReqBefore = w.alignAsm.port().requestCount();   // 20261006 ZJH 发出过的请求数
     QVector<PosResult> vecRes;
     CHECK_FALSE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 1000, &strErr));
@@ -1186,7 +1195,7 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     CHECK(vecRes[0].strErr.contains(QStringLiteral("nope1x")));
     CHECK(w.alignAsm.port().requestCount() == nReqBefore);   // 20261006 ZJH 没发请求
     // 20261006 ZJH 不要辅助点的同一个请求照常
-    req.nAuxNeeded = 0;
+    req.nAuxMask = 0;
     CHECK_MESSAGE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 1000, &strErr), strErr.toStdString());
     w.assembler.stopAll();
 }

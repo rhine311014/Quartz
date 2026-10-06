@@ -64,6 +64,11 @@ bool AlignEngine::calibSnap(int nPos, int k, Vec2* pImg, Vec2* pImageSize) {
         setError(AlignErrCode::CameraGrabFailed, {nPos}, QCoreApplication::translate("AlignEngine", "位置端口回的结果个数不对"));
         return false;
     }
+    // 20261006 ZJH P2-2a 评审 m7：拿到帧就记下图像尺寸（BV m_vImageSearch 任何采图都更新，标定走位的拍照也算；定位成不成都记）——
+    // 分离工位目标自标定时，目标位置的居中十字靠它生成
+    if (vecRes.front().eSnap == PosSnapStatus::Ok) {
+        noteImageSize(nPos, vecRes.front().nImageWidth, vecRes.front().nImageHeight);
+    }
     // 20261005 ZJH 采图失败（IDS_SB_GRAB_FAILED）：按结局归类
     if (!bSnap) {
         noteSnapFailure(vecRes, strErr);

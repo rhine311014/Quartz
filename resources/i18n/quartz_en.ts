@@ -345,6 +345,10 @@
             <translation>Failed to start the engine thread of alignment workstation %1</translation>
         </message>
         <message>
+            <source>对位工位 %1 的内部指令只收 FACO，不收 %2</source>
+            <translation>Alignment workstation %1 only accepts FACO as an internal command, not %2</translation>
+        </message>
+        <message>
             <source>对位工位 %1 的引擎没在运行，不能执行内部指令</source>
             <translation>The engine of alignment workstation %1 is not running; internal commands cannot be executed</translation>
         </message>
@@ -1027,6 +1031,10 @@
         <message>
             <source>目标位置 %1 换算失败</source>
             <translation>Conversion of target position %1 failed</translation>
+        </message>
+        <message>
+            <source>[位置%1]取不到图像尺寸：%2</source>
+            <translation>[Position %1] Image size unavailable: %2</translation>
         </message>
         <message>
             <source>请开启二维码关联标定（关联标定归 P6）</source>
@@ -7176,8 +7184,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %2 of alignment position station "%1" also feeds non-position station "%3": its triggers would compete with the alignment engine for the same camera and its frames would be taken as locating images - cameras of alignment position stations may only feed alignment position stations</translation>
         </message>
         <message>
-            <source>对位工位 %1 的品种 %2 的对位方式要辅助点 aux0..aux%3（辅助点重构 / 权重圆心），但位置 %4 的定位节点「%5」（%6）不输出「%7」</source>
-            <translation>The alignment method of product %2 at alignment workstation %1 needs auxiliary points aux0..aux%3 (auxiliary-point reconstruction / weighted circle center), but the locate node "%5" (%6) at position %4 does not output "%7"</translation>
+            <source>对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），但位置 %3 的定位节点「%5」（%6）不输出「%7」</source>
+            <translation>The alignment method of product %2 at alignment workstation %1 needs auxiliary points %4 at position %3 (auxiliary-point reconstruction / auxiliary edge / weighted circle center), but the locate node "%5" (%6) at position %3 does not output "%7"</translation>
         </message>
         <message>
             <source>对位工位 %1：品种 %2 的尺寸复核生效%3（最小阈值 %4 mm），P1 引擎不执行尺寸复核（S-IN-04 归 P2）——BetterVision 在实测距离超出阈值时回失败的拍照 / 对位指令，这里照常成功</source>
@@ -7295,6 +7303,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position %1 has no target / object / calibration template: the position station only has an image source; the matching snap / calibration commands will report an invalid locating tool</translation>
         </message>
         <message>
+            <source>品种 %1 的对位方式要辅助点 aux1 以上（辅助点重构 / 辅助边 / 权重圆心）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了辅助点的定位节点</source>
+            <translation>The alignment method of product %1 needs auxiliary point aux1 or more (auxiliary-point reconstruction / auxiliary edge / weighted circle center): the BV coarse locate node only outputs aux0 and alignment assembly will reject it by name; change the solve method or use a locate node that outputs auxiliary points</translation>
+        </message>
+        <message>
             <source>无</source>
             <translation>none</translation>
         </message>
@@ -7313,10 +7325,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>位置 %1 的「%2」装了品种 %3 的模板（按当前品种选用；其余品种在这里没有模板，拍照 / 标定报未训练，BV 同样无效）</source>
             <translation>"%2" at position %1 holds the templates of products %3 (chosen by the current product; other products have no template here, so snap / calibration reports untrained, the same as BV)</translation>
-        </message>
-        <message>
-            <source>品种 %1 的对位方式要辅助点 aux1 以上（辅助点重构 / 权重圆心）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了辅助点的定位节点</source>
-            <translation>The alignment method of product %1 needs auxiliary point aux1 or more (auxiliary-point reconstruction / weighted circle center): the BV coarse locate node only outputs aux0 and alignment assembly will reject it by name; change the solve method or use a locate node that outputs auxiliary points</translation>
         </message>
         <message>
             <source>生成位置工位 %1 个（装了品种 %2 的模板，画布上的顶层模板取品种 %3）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入），某个品种第一次被用到时才在节点里训练</source>
@@ -7537,8 +7545,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Locating node "%1" does not support software gamma (no parameter %2)</translation>
         </message>
         <message>
-            <source>对位方式要辅助点 aux0..aux%1（辅助点重构 / 权重圆心），节点类型 %2 不输出「%3」</source>
-            <translation>The alignment method needs auxiliary points aux0..aux%1 (auxiliary-point reconstruction / weighted circle center); node type %2 does not output "%3"</translation>
+            <source>对位方式要辅助点 %1（辅助点重构 / 辅助边 / 权重圆心），节点类型 %2 不输出「%3」</source>
+            <translation>The alignment method needs auxiliary points %1 (auxiliary-point reconstruction / auxiliary edge / weighted circle center); node type %2 does not output "%3"</translation>
         </message>
         <message>
             <source>位置工位正在重装，没有切曝光</source>

@@ -15,7 +15,7 @@
 //      abortRequest 掉、按 Aborted / Timeout 收场，不再等（晚到的回复落进共享的等待状态，没人看也不会悬空）；
 //   ⑥ 映射：回复里「节点.字段」标量按可配置的输出键名（缺省对应 P1-5 节点 x / y / angle / score / aux0x / aux0y / candidate / err，
 //      另认 aux1x..aux3y 与 aux0angle..aux3angle）填进 PosResult；图像尺寸从回复里留着的帧上读（读完即放，不囤相机池块）。
-//      20261006 ZJH 评审 F1：请求要求辅助点（nAuxNeeded，2v2 方式 7/8）而定位节点类型没声明这些输出时，这个位置按「端口拒绝」报、不发请求。
+//      20261006 ZJH 评审 F1：请求要求辅助点（nAuxMask；20261006 ZJH P2-2a 评审 m3 由个数改为按位置的掩码）而定位节点类型没声明这些输出时，这个位置按「端口拒绝」报、不发请求。
 //      20261006 ZJH P1-7：请求的当前品种号随临时参数 product 下发（节点类型声明了才发）；节点的 BV 错误号带回 PosResult::nToolErr（引擎据此认未训练）。
 // 拆工位门（QReadWriteLock）：请求全程持读锁；SolutionAssembler 的拆工位钩子（stopAll / build 开头）经 AlignAssembler 调 close()：
 //   先置「正在关」旗、把登记在案的在途请求逐个 abortRequest（在途的读者 ≤50 ms 内看到旗、自行收场退出）→ 拿写锁（等读者都退出）→ 关门、
@@ -62,7 +62,7 @@ struct AlignPortKeys {
     QString strAux0Y = QStringLiteral("aux0y");           // 20261006 ZJH 第二参考点 y
     // 20261006 ZJH 评审 F1：辅助点 1..3 与四个辅助点的角度（BV CCoordPos 有 4 个辅助点）。2v2 方式 7/8 的重构要 aux0 与 aux1（R-002），
     // 只映射 aux0 时 aux1 恒为 (0,0)，侧边线变成从原点连到主点，交点算错。P1-5 的 BV 粗定位节点只出 aux0；用到方式 7/8 的品种要换出得了
-    // aux1 的定位节点，或者在装配期被点名拒绝（AlignAssembler::build），运行期端口也按 PosRequest::nAuxNeeded 再拦一次
+    // aux1 的定位节点，或者在装配期被点名拒绝（AlignAssembler::build），运行期端口也按 PosRequest::nAuxMask 再拦一次
     QString strAux1X = QStringLiteral("aux1x");           // 20261006 ZJH 辅助点 1 x
     QString strAux1Y = QStringLiteral("aux1y");           // 20261006 ZJH 辅助点 1 y
     QString strAux2X = QStringLiteral("aux2x");           // 20261006 ZJH 辅助点 2 x
@@ -167,8 +167,9 @@ private:
     // 20261006 ZJH 一台相机的一个参数切到 dValue（bBaseline = 品种级：同时换基准）或回到基准（bUse 为假）
     bool switchFeature(const QString& strCamera, const QString& strKey, bool bUse, double dValue, bool bBaseline, const std::atomic<bool>& bStop,
                        QString* pErr);
-    // 20261006 ZJH 评审 F1：定位节点类型声明了这几个辅助点输出没有（aux0..aux(n−1) 的 x / y 键都要声明）；不全时写原因（点名缺哪个键）
-    bool auxOutputsDeclared(const QString& strNodeType, int nAuxNeeded, const AlignPortKeys& keys, QString* pErr) const;
+    // 20261006 ZJH 评审 F1：定位节点类型声明了这几个辅助点输出没有（要的每个 aux k 的 x / y 键都要声明）；不全时写原因（点名缺哪个键）。
+    // 20261006 ZJH P2-2a 评审 m3：nAuxMask 第 k 位 = 要 aux k（PosRequest::nAuxMask）
+    bool auxOutputsDeclared(const QString& strNodeType, int nAuxMask, const AlignPortKeys& keys, QString* pErr) const;
     // 20261006 ZJH 位置工位的触发相机（相机来源取第一台相机；文件 / 文件夹来源返回空 = 用 fireTrigger）
     static QString triggerCameraOf(const vision::StationRunner* pRunner);
 

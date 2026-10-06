@@ -1,5 +1,6 @@
 // 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
+#include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
 #include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
 #include "Clock.h"                 // foundation::nowUs：单调时钟
 #include "Logger.h"                // QZ_LOG*
@@ -453,7 +454,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         }
         QString strAuxErr;   // 20261006 ZJH 辅助点输出不全的原因
         // 20261006 ZJH 评审 F1：这一拍要辅助点（2v2 方式 7/8 的重构）而定位节点类型不出：拒（不拿 (0,0) 去重构、静默算错）
-        if (rq.nAuxNeeded > 0 && !auxOutputsDeclared(pNode->strType, rq.nAuxNeeded, opts.keys, &strAuxErr)) {
+        // 20261006 ZJH P2-2a 评审 m3：按这个位置的掩码核（只核要的那几个）
+        if (rq.nAuxMask != 0 && !auxOutputsDeclared(pNode->strType, rq.nAuxMask, opts.keys, &strAuxErr)) {
             fnFail(i, align::PosSnapStatus::Rejected,
                    QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的定位节点「%2」：%3").arg(rq.nPosition).arg(rq.strMarkNode, strAuxErr));
             vecFailedIdx << i;   // 20261006 ZJH 这个位置不发请求
@@ -990,7 +992,7 @@ bool AssemblerPositionPort::buildOverrides(const align::PosRequest& req, const Q
     return true;   // 20261006 ZJH 全部能下发
 }
 
-bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int nAuxNeeded, const AlignPortKeys& keys, QString* pErr) const {
+bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int nAuxMask, const AlignPortKeys& keys, QString* pErr) const {
     QSet<QString> setFields;   // 20261006 ZJH 定位节点类型声明的输出字段名
     // 20261006 ZJH 输出声明从装配器的注册表取（按类型缓存、自带锁）；读锁里调，装配器在
     if (m_pAssembler != nullptr) {
@@ -998,14 +1000,18 @@ bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int n
             setFields.insert(fd.strName);   // 20261006 ZJH 收下字段名
         }
     }
-    // 20261006 ZJH 逐个要求的辅助点核 x / y 两个键：键名空（选项里关掉了）或类型没声明都算不出
-    for (int k = 0; k < nAuxNeeded && k < kPortAuxCount; ++k) {
+    // 20261006 ZJH 逐个要求的辅助点核 x / y 两个键：键名空（选项里关掉了）或类型没声明都算不出（20261006 ZJH P2-2a 评审 m3：按掩码只核要的几个）
+    for (int k = 0; k < kPortAuxCount; ++k) {
+        // 20261006 ZJH 这个辅助点不要：跳过
+        if ((nAuxMask & (1 << k)) == 0) {
+            continue;
+        }
         for (const QString& strKey : {keys.auxX(k), keys.auxY(k)}) {
             // 20261006 ZJH 缺这个键：点名
             if (strKey.isEmpty() || !setFields.contains(strKey)) {
                 setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort",
-                                                         "对位方式要辅助点 aux0..aux%1（辅助点重构 / 权重圆心），节点类型 %2 不输出「%3」")
-                                 .arg(nAuxNeeded - 1).arg(strNodeType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
+                                                         "对位方式要辅助点 %1（辅助点重构 / 辅助边 / 权重圆心），节点类型 %2 不输出「%3」")
+                                 .arg(align::alignAuxMaskText(nAuxMask), strNodeType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
                 return false;   // 20261006 ZJH 不全
             }
         }

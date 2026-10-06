@@ -84,17 +84,88 @@ AlignErrCode alignErrCodeOf(AlignError eErr) {
     return AlignErrCode::AlignDeviationFailed;   // 20261005 ZJH 兜底（已全覆盖）
 }
 
-int alignAuxPointsNeeded(const AlignLayout& layout, const AlignSolveParam& solve) {
-    int nNeed = 0;   // 20261006 ZJH 要的辅助点个数（aux0..aux(n−1)）
-    // 20261006 ZJH 要做辅助点重构（2v2 方式 7/8、4v4 方式 1/3/9/11、5v5 方式 2/4）：公共边用 aux0、侧边用 aux1（02 §2.5.4）
-    if (isRestructRequired(layout, solve)) {
-        nNeed = 2;
+int alignAuxMaskAt(const AlignLayout& layout, const AlignSolveParam& solve, int nPos) {
+    const int nPairs = alignPairCount(layout);   // 20261006 ZJH 每侧点数（形态无效为 0）
+    // 20261006 ZJH 形态无效或位置越界：什么都不要
+    if (nPairs <= 0 || nPos < 0 || nPos >= layout.nMarkNum) {
+        return 0;
     }
-    // 20261006 ZJH 4v4 方式 8–11：权重解的位姿取圆相机的 aux2（圆心，02 §2.7.1 表）——只在每侧 4 个点时生效
-    if (alignPairCount(layout) == 4 && solve.e4v4 >= Align4v4Mode::MainPosOptimizeWeight && solve.e4v4 <= Align4v4Mode::AuxPosGeometryWeight) {
-        nNeed = 3;
+    const int k = nPos % nPairs;                         // 20261006 ZJH 每侧下标（分离时对象 [0,n)、目标 [n,2n) 都映射到 0..n−1；不分离 N = n）
+    const bool bRestruct = isRestructRequired(layout, solve);   // 20261006 ZJH 这个方式要做辅助点重构（与对位计算同一判定）
+    constexpr int kAux01 = kAlignAuxMask0 | kAlignAuxMask1;     // 20261006 ZJH 重构 / 辅助边要的一对
+    int nMask = 0;                                       // 20261006 ZJH 结果
+    // 20261006 ZJH 2v2（N=2 不分离 / N=4 分离）
+    if (nPairs == 2) {
+        // 20261006 ZJH 方式 7/8：两点都重构，公共边 + 侧边各用一个辅助点（02 §2.5.4）
+        if (bRestruct) {
+            nMask |= kAux01;
+        }
+        // 20261006 ZJH 方式 3：位置取 P0、角取下标 1 的辅助边 aux0→aux1；方式 4：位置取 P1、角取下标 0 的辅助边（位姿与补偿用位姿同口径）
+        if (solve.e2v2 == Align2v2Mode::MainPosP1AuxL2 && k == 1) {
+            nMask |= kAux01;
+        }
+        if (solve.e2v2 == Align2v2Mode::AuxL1MainPosP2 && k == 0) {
+            nMask |= kAux01;
+        }
+        // 20261006 ZJH 方式 5/6：两条辅助边求交作位置，两个下标都要
+        if (solve.e2v2 == Align2v2Mode::AuxL12L1 || solve.e2v2 == Align2v2Mode::AuxL12L2) {
+            nMask |= kAux01;
+        }
+        return nMask;   // 20261006 ZJH 返回
     }
-    return nNeed;   // 20261006 ZJH 返回
+    // 20261006 ZJH 4v4（N=4 不分离 / N=8 分离）
+    if (nPairs == 4) {
+        // 20261006 ZJH 方式 1/3/9/11：四边重构，每个角都用 aux0（横边）与 aux1（竖边）
+        if (bRestruct) {
+            nMask |= kAux01;
+        }
+        const int nMode = static_cast<int>(solve.e4v4);   // 20261006 ZJH 方式整数值
+        // 20261006 ZJH 方式 8–11：权重解（与补偿用位姿）只取圆相机的 aux2，圆位置越出 0..3 按 0（BAT:39163-39165、27537 一带）
+        if (nMode >= static_cast<int>(Align4v4Mode::MainPosOptimizeWeight) && nMode <= static_cast<int>(Align4v4Mode::AuxPosGeometryWeight)) {
+            constexpr int k4v4CircleMax = 3;   // 20261006 ZJH 4v4 圆位置上限
+            const int nCircle = (solve.nCirclePos >= 0 && solve.nCirclePos <= k4v4CircleMax) ? solve.nCirclePos : 0;   // 20261006 ZJH 圆所在下标
+            if (k == nCircle) {
+                nMask |= kAlignAuxMask2;   // 20261006 ZJH 只有圆位置要圆心
+            }
+        }
+        return nMask;   // 20261006 ZJH 返回
+    }
+    // 20261006 ZJH 5v5：只有分离 N=10 的方式 2/4 重构（isRestructRequired 已判），四个非圆位置建四条边；圆位置不在 0..4 时 BV 什么都不做
+    if (nPairs == 5 && bRestruct) {
+        constexpr int k5v5Points = 5;   // 20261006 ZJH 5v5 每侧点数
+        // 20261006 ZJH 圆位置合法且不是本下标：要
+        if (solve.nCirclePos >= 0 && solve.nCirclePos < k5v5Points && k != solve.nCirclePos) {
+            nMask |= kAux01;
+        }
+    }
+    return nMask;   // 20261006 ZJH 1v1、3v3 与其余：0
+}
+
+int alignAuxMaskAll(const AlignLayout& layout, const AlignSolveParam& solve) {
+    int nMask = 0;   // 20261006 ZJH 按位或的结果
+    // 20261006 ZJH 逐个位置合起来
+    for (int p = 0; p < layout.nMarkNum; ++p) {
+        nMask |= alignAuxMaskAt(layout, solve, p);
+    }
+    return nMask;   // 20261006 ZJH 返回
+}
+
+QString alignAuxMaskText(int nMask) {
+    constexpr int kAuxBits = 4;   // 20261006 ZJH 端口最多映射 aux0..aux3
+    int nTop = -1;                // 20261006 ZJH 置位的最高位
+    QStringList lst;              // 20261006 ZJH 逐个列出的名字
+    // 20261006 ZJH 逐位看
+    for (int k = 0; k < kAuxBits; ++k) {
+        if ((nMask & (1 << k)) != 0) {
+            nTop = k;                                  // 20261006 ZJH 记最高位
+            lst << QStringLiteral("aux%1").arg(k);     // 20261006 ZJH 收名字
+        }
+    }
+    // 20261006 ZJH 从 aux0 起连续两个以上：写成区间（与原来的文案一致）
+    if (nTop >= 1 && nMask == ((1 << (nTop + 1)) - 1)) {
+        return QStringLiteral("aux0..aux%1").arg(nTop);
+    }
+    return lst.join(QStringLiteral(", "));   // 20261006 ZJH 否则逐个列出（0 为空串）
 }
 
 }  // namespace quartz::align
