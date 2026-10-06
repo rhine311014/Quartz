@@ -153,6 +153,7 @@ add_executable(quartz_tests
     TestTemplatePlugin.cpp
     TestBvRoughLocate.cpp
     TestBvFineLocate.cpp           # 20261007 ZJH BV 对位 P2-4a：粗定位节点的卡尺精定位段（102 / 103 / 104 / 105 / 302）
+    TestBvImageTransfer.cpp        # 20261007 ZJH BV 对位 P2-4b：位置级取图变换（旋转 / 镜像 / Bayer / 形态学）与端到端标定对位
     TestTrendEdge.cpp
     TestDlSegment.cpp
     TestDlAnomaly.cpp

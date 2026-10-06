@@ -12,9 +12,13 @@
 // 之后命中缓存；该品种不在品种模板里 = 没有模板 → 未训练 −12
 // 20261007 ZJH P2-4a 粗定位 + 卡尺精定位（102 / 103 / 104 / 105 / 302）：⑨ 的候选循环里，101 照旧随动第二点，其余每个候选跑一段精定位
 // （BvFineStage，失败即整次失败，S-TL-12）、105 再跑检查模板；输出多了 aux1..aux3、auxMask、toolType
+// 20261007 ZJH P2-4b 位置的取图变换（BV 每位置的 vcDisplayModule，R-117 的顺序）：④' 由 applySoftGamma 扩成整条管线
+// Gamma → Bayer → 旋转 → 镜像 → 形态学，候补循环在变换后的图上找；结果坐标、base 都是变换后图像上的（BV 的标定就在这个坐标系），
+// 新输出 imageWidth / imageHeight = 变换后的图幅（对位库的图像尺寸）；叠加按 abi 契约回映到相机原图坐标再写出
 #include "BvRoughLocateTool.h"
 #include "BaseTransform.h"     // 20261005 ZJH abi::homToTuple（逐结果位姿）
 #include "BvRoughImage.h"      // 20261005 ZJH 彩色转灰、清晰度量（06检测工具/00公共）
+#include "BvImageTransfer.h"   // 20261007 ZJH P2-4b 位置的取图变换（Gamma → Bayer → 旋转镜像 → 形态学）与叠加回映
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PathExpand.h"        // 20261005 ZJH abi::resolveRecipePath：训练图 / 掩模的相对路径按配方目录解
@@ -146,6 +150,8 @@ QVector<abi::FieldDesc> BvRoughLocateTool::outputFields() const {
             field("errText", "错误说明", QMetaType::QString),
             field("trainSeq", "训练序号", QMetaType::LongLong),
             field("product", "品种", QMetaType::Int),   // 20261006 ZJH P1-7 这一拍用的模板集：−1 = 顶层，0 起 = 该品种的（界面口径 +1）
+            field("imageWidth", "定位图宽", QMetaType::Int, "px"),    // 20261007 ZJH P2-4b 取图变换之后的图宽（90° / 270° 与原图宽高互换；坐标都在这张图上）
+            field("imageHeight", "定位图高", QMetaType::Int, "px"),   // 20261007 ZJH P2-4b 取图变换之后的图高
             // 20261005 ZJH 多结果（同序、第 i 个是同一个结果：同一个轴名 result；不是三个匹配的 instance 轴——本节点不当逐个检测的源）
             listField("xs", "全部 X", QMetaType::Double, "px", "result"),
             listField("ys", "全部 Y", QMetaType::Double, "px", "result"),
@@ -809,6 +815,8 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     table.setScalar(strNode, QStringLiteral("errText"), {QString()});
     table.setScalar(strNode, QStringLiteral("trainSeq"), {static_cast<qlonglong>(nSeqFirst)});
     table.setScalar(strNode, QStringLiteral("product"), {nSetOut});        // 20261006 ZJH P1-7 这一拍用的模板集
+    table.setScalar(strNode, QStringLiteral("imageWidth"), {0});           // 20261007 ZJH P2-4b 定位图图幅：没取到图前为 0
+    table.setScalar(strNode, QStringLiteral("imageHeight"), {0});          // 20261007 ZJH P2-4b 同上
     for (const char* szKey : {"xs", "ys", "angles", "scores", "aux0xs", "aux0ys", "aux1xs", "aux1ys", "aux2xs", "aux2ys", "aux3xs", "aux3ys", "bases"})   // 20261007 ZJH 列表输出先清空
         table.setScalar(strNode, QLatin1String(szKey), {});   // 20261007 ZJH 清空
     table.setScalar(strNode, QLatin1String(abi::kFieldOk), {false});
@@ -843,11 +851,22 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     // ---- 20261005 ZJH ④ 输入图 ----
     if (!table.hasImage(m_params.imageFrom()))
         return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "没有输入图：%1").arg(m_params.imageFrom()), abi::ToolStatus::BadInput);
-    const HalconCpp::HImage hoIn = table.image(m_params.imageFrom());     // 20261005 ZJH 输入图
-    HalconCpp::HImage hoInput;                                             // 20261006 ZJH 做过软件 Gamma 的输入图（各候补共用）
-    QString strGammaErr;                                                   // 20261006 ZJH Gamma 失败原因
+    const HalconCpp::HImage hoIn = table.image(m_params.imageFrom());     // 20261005 ZJH 输入图（相机原图）
+    HalconCpp::HImage hoInput;                                             // 20261006 ZJH 做过取图变换的定位图（各候补共用）
+    QString strTransferErr;                                                // 20261006 ZJH 变换失败原因
+    QSize szSrc;                                                           // 20261007 ZJH P2-4b 相机原图图幅（叠加回映用）
     // ---- 20261006 ZJH P1-5b ④' 软件 Gamma（BV 取图变换里、在彩色转灰之前，S-RT-03）：失败按定位失败码 + BadInput ----
-    if (!bv::applySoftGamma(hoIn, m_params.gamma(), &hoInput, &strGammaErr)) return fail(nErrLocate, strGammaErr, abi::ToolStatus::BadInput);
+    // 20261007 ZJH P2-4b 扩成整条取图变换：Gamma → Bayer → 旋转 → 镜像 → 形态学（R-117）；Gamma 非 8 位 / Bayer 非 8 位 / 读不出图幅失败同上
+    if (!bv::applyImageTransfer(hoIn, m_params.transfer(), m_params.gamma(), &hoInput, &szSrc, &strTransferErr))
+        return fail(nErrLocate, strTransferErr, abi::ToolStatus::BadInput);
+    const QSize szWork = bv::transferredSize(m_params.transfer(), szSrc.width(), szSrc.height());   // 20261007 ZJH 定位图图幅
+    table.setScalar(strNode, QStringLiteral("imageWidth"), {szWork.width()});    // 20261007 ZJH P2-4b 定位图宽（对位库的图像尺寸）
+    table.setScalar(strNode, QStringLiteral("imageHeight"), {szWork.height()});  // 20261007 ZJH P2-4b 定位图高
+    // 20261007 ZJH P2-4b 叠加写出前回映到相机原图坐标（abi::OverlayItem 契约：原图像素坐标；运行画面把它画在相机原图上）
+    const auto fnOverlayList = [&](QVector<abi::OverlayItem> vec) {
+        bv::untransferOverlays(&vec, m_params.transfer(), szSrc.width(), szSrc.height());   // 20261007 ZJH 几何恒等时不动
+        return abi::overlaysToList(vec);                                                     // 20261007 ZJH 交回列表
+    };
     // ---- 20261006 ZJH P1-5b ⑤–⑨ 候补循环：逐个模板找，首个成功即停；整帧共用一个单帧上限 ----
     const int nLimitMs = static_cast<int>(effectiveTimeoutMs(m_params.timeoutMs()));   // 20261006 ZJH 这一帧的查找上限
     QElapsedTimer tmFrame;                                                 // 20261006 ZJH 这一帧已用的时间
@@ -984,7 +1003,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
             itScore.bOk = true;                                            // 20261005 ZJH 找到的都过了门槛
             table.setScalar(strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({itScore}));
             ov += at.ovSearch;                                             // 20261005 ZJH 搜索框追加在最后
-            table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
+            table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), fnOverlayList(ov));   // 20261007 ZJH P2-4b 回映到原图坐标
             table.setScalar(strNode, QLatin1String(abi::kFieldOk), {true});    // 20261005 ZJH 节点结论
             return abi::ToolStatus::Ok;                                    // 20261005 ZJH 成功
         }
@@ -997,7 +1016,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     // ---- 20261006 ZJH 全部失败：按最后一次尝试报（BV 04 §4.4 带末模板的状态），候补号已在 ① 写成区间起点 ----
     // 20261005 ZJH 搜索框叠加：找不到也画（框画偏是最常见的现场原因）；20261007 ZJH P2-4a 精定位失败时的拟合点 / 灰度框 / 检查窗口一并画
     const QVector<abi::OverlayItem> ovLast = last.ovFail + last.ovSearch;  // 20261007 ZJH 失败叠加
-    if (!ovLast.isEmpty()) table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ovLast));   // 20261007 ZJH 有就画
+    if (!ovLast.isEmpty()) table.setScalar(strNode, QLatin1String(abi::kFieldOverlay), fnOverlayList(ovLast));   // 20261007 ZJH 有就画（P2-4b 回映到原图坐标）
     // 20261006 ZJH 原因：只试了一个就是它自己的原因（与单选同口径）；试了几个就逐个列出
     const QString strWhy = lstTried.size() <= 1 ? last.strWhy : lstTried.join(QCoreApplication::translate("BvRoughLocateTool", "；"));
     nFailType = last.nToolType;                                            // 20261007 ZJH P2-4a 报错文本按末模板的工具类型

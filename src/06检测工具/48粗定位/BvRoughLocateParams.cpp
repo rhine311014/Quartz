@@ -296,6 +296,20 @@ bool parseProducts(const QString& strText, std::shared_ptr<const BvProductSets>*
     return true;                                                           // 20261006 ZJH 成功
 }
 
+// 20261007 ZJH P2-4b 从校验过的参数里取位置的取图变换（枚举顺序与 bv 枚举的数值一一对应）
+bv::BvImageTransfer transferOf(const abi::ParamSet& checked) {
+    bv::BvImageTransfer t;                                                 // 20261007 ZJH 输出
+    t.rotation = static_cast<bv::BvRotation>(bv::paramIndexOf(bv::rotationParamValues(), checked.value(QStringLiteral("rotation")).toString()));   // 20261007 ZJH 0..3
+    t.mirror = static_cast<bv::BvMirror>(bv::paramIndexOf(bv::mirrorParamValues(), checked.value(QStringLiteral("mirror")).toString()));           // 20261007 ZJH 0..3
+    t.bayer = static_cast<bv::BvBayer>(bv::paramIndexOf(bv::bayerParamValues(), checked.value(QStringLiteral("bayer")).toString()));               // 20261007 ZJH 0..4
+    t.bPreProcess = checked.value(QStringLiteral("preProcess")).toBool();  // 20261007 ZJH 预处理开关
+    t.morphType = static_cast<bv::BvMorphType>(bv::paramIndexOf(bv::morphTypeParamValues(), checked.value(QStringLiteral("morphType")).toString()));         // 20261007 ZJH 0..7
+    t.morphStruct = static_cast<bv::BvMorphStruct>(bv::paramIndexOf(bv::morphStructParamValues(), checked.value(QStringLiteral("morphStruct")).toString()));   // 20261007 ZJH 0..6
+    t.nCoreWidth = checked.value(QStringLiteral("customCoreWidth")).toInt();     // 20261007 ZJH 已钳到 [1, 999]
+    t.nCoreHeight = checked.value(QStringLiteral("customCoreHeight")).toInt();   // 20261007 ZJH 已钳到 [1, 999]
+    return t;                                                              // 20261007 ZJH 交回
+}
+
 }   // namespace
 
 BvRoughLocateParams::BvRoughLocateParams() {
@@ -331,6 +345,45 @@ const QVector<abi::ParamSpec>& BvRoughLocateParams::specs() {
         v.push_back(dbl("gamma", "软件 Gamma", T::Expert, "输入", 1.0, 0.0, 10.0,
                         "BV 的软件 Gamma（取图后、定位前对整幅图做灰度查表）：out = 255·(in/255)^γ，γ<1 提亮、γ>1 压暗；"
                         "1 与 ≤0 不变换。BV 的公式闭源，这是近似（只对 8 位图）。对位引擎按（位置, 候补）开了 Gamma 时每拍临时下发"));
+        // ---- 20261007 ZJH P2-4b 节点级：位置的取图变换（BV CamDisp<k> 的 R / MH / MV / UsePreProcessParam / MorphType / MorphStructType /
+        // CustomCoreWidth / CustomCoreHeight，与相机的 Bayer 排列）。管线顺序照 BV 源码：Gamma → Bayer → 旋转 → 镜像 → 形态学（R-117）；
+        // 结果坐标是变换后图像上的坐标（BV 的标定就在这个坐标系里），叠加回映到相机原图。一般由 BV 配置导入生成 ----
+        v.push_back(enumeration("rotation", "图像旋转", T::Expert, "取图变换", "0",
+                                bv::rotationParamValues(),
+                                {QStringLiteral("不转"), QStringLiteral("90°（逆时针）"), QStringLiteral("180°"), QStringLiteral("270°（逆时针）")},
+                                "BV 位置的图像旋转（CamDisp 的 R：0/1/2/3）。90° = 图像逆时针转 90°，转后宽高互换。"
+                                "定位结果、标定都在转后的图上——导入的标定只在同一变换下可用"));   // 20261007 ZJH 旋转（CamDisp R）
+        v.push_back(enumeration("mirror", "图像镜像", T::Expert, "取图变换", "none",
+                                bv::mirrorParamValues(),
+                                {QStringLiteral("不镜像"), QStringLiteral("水平（左右）"), QStringLiteral("垂直（上下）"), QStringLiteral("水平 + 垂直")},
+                                "BV 位置的图像镜像（CamDisp 的 MH / MV），在旋转之后、按转后的图幅翻"));   // 20261007 ZJH 镜像（CamDisp MH / MV）
+        v.push_back(enumeration("bayer", "Bayer 排列", T::Expert, "取图变换", "none",
+                                bv::bayerParamValues(),
+                                {QStringLiteral("不解"), QStringLiteral("RG"), QStringLiteral("GB"), QStringLiteral("GR"), QStringLiteral("BG")},
+                                "相机送来的是未解的 Bayer 原始图（8 位单通道）时，按相机的像素格式（首行前两个像素）选排列，在旋转之前解成彩色"
+                                "（双线性，近似 BV）。相机层已出彩色时不起作用；黑白相机选「不解」"));   // 20261007 ZJH Bayer（BV 按相机像素格式自动定）
+        abi::ParamSpec pp = spec("preProcess", "形态学预处理", T::Expert, "取图变换", P::Bool, false);   // 20261007 ZJH UsePreProcessParam
+        pp.strTip = QStringLiteral("BV 位置的图像预处理（CamDisp 的 UsePreProcessParam）：在旋转镜像之后、定位之前对整幅图做一次灰度形态学。"
+                                   "只对 8 位黑白图，彩色图与 16 位图跳过");
+        v.push_back(pp);   // 20261007 ZJH 收下
+        v.push_back(when(enumeration("morphType", "处理方式", T::Expert, "取图变换", "erode",
+                                     bv::morphTypeParamValues(),
+                                     {QStringLiteral("腐蚀"), QStringLiteral("膨胀"), QStringLiteral("开运算"), QStringLiteral("闭运算"),
+                                      QStringLiteral("白顶帽"), QStringLiteral("黑顶帽"), QStringLiteral("形态梯度"), QStringLiteral("中值滤波")},
+                                     "BV MorphType（按代码 0 = 腐蚀 … 7 = 中值）。中值滤波固定 3×3、不看结构元"),
+                         "preProcess", {QStringLiteral("true")}));   // 20261007 ZJH 形态学类型（预处理开着才显示）
+        v.push_back(when(enumeration("morphStruct", "结构元", T::Expert, "取图变换", "hline",
+                                     bv::morphStructParamValues(),
+                                     {QStringLiteral("1×3 横线"), QStringLiteral("1×3 竖线"), QStringLiteral("45° 对角线"), QStringLiteral("135° 对角线"),
+                                      QStringLiteral("3×3 菱形"), QStringLiteral("3×3 正方形"), QStringLiteral("自定义宽高")},
+                                     "BV MorphStructType。自定义宽高只对腐蚀 / 膨胀生效，其余方式按 1×3 横线（与 BV 相同）"),
+                         "preProcess", {QStringLiteral("true")}));   // 20261007 ZJH 结构元（预处理开着才显示）
+        v.push_back(when(integer("customCoreWidth", "自定义核宽", T::Expert, "取图变换", 1, bv::kBvCoreSizeMin, bv::kBvCoreSizeMax,
+                                 "像素。结构元选「自定义宽高」且方式是腐蚀 / 膨胀时用（BV CustomCoreWidth）"),
+                         "morphStruct", {QStringLiteral("custom")}));   // 20261007 ZJH 自定义核宽（选自定义结构元才显示）
+        v.push_back(when(integer("customCoreHeight", "自定义核高", T::Expert, "取图变换", 1, bv::kBvCoreSizeMin, bv::kBvCoreSizeMax,
+                                 "像素（BV CustomCoreHeight）"),
+                         "morphStruct", {QStringLiteral("custom")}));   // 20261007 ZJH 自定义核高（同上）
         v.push_back(integer("trainRequest", "训练计数", T::Hidden, "模型", 0, 0, 1000000000,
                             "递增一次 = 用训练图把全部模板重训一次。界面的「训练」按钮改的就是它"));
         v.push_back(integer("timeoutMs", "单帧查找上限", T::Expert, "搜索", 2000, 100, 3000,
@@ -409,6 +462,7 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr, co
     m_nCandEnd = checked.value(QStringLiteral("candEnd")).toInt();                 // 20261006 ZJH 候补区间终点（已钳到 −1..4）
     m_nCandMask = checked.value(QStringLiteral("candMask")).toInt();               // 20261006 ZJH 候补启用位图（已钳到 0..31）
     m_dGamma = checked.value(QStringLiteral("gamma")).toDouble();                  // 20261006 ZJH 软件 Gamma（已钳到 0..10）
+    m_transfer = transferOf(checked);                                               // 20261007 ZJH P2-4b 位置的取图变换
     m_bFix302Aux2 = checked.value(QStringLiteral("fix302Aux2")).toBool();          // 20261007 ZJH P2-4a X-72 修正开关
     m_bFixCheckWindow = checked.value(QStringLiteral("fixCheckWindow")).toBool();  // 20261007 ZJH P2-4a X-70 修正开关
     m_bFix105AuxAngle = checked.value(QStringLiteral("fix105AuxAngle")).toBool();  // 20261007 ZJH P2-4a X-73 修正开关

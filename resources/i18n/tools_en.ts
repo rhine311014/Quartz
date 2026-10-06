@@ -132,12 +132,28 @@
             <translation>105 Rect search</translation>
         </message>
         <message>
+            <source>135° 对角线</source>
+            <translation>135° diagonal</translation>
+        </message>
+        <message>
+            <source>1×3 横线</source>
+            <translation>1×3 horizontal line</translation>
+        </message>
+        <message>
+            <source>1×3 竖线</source>
+            <translation>1×3 vertical line</translation>
+        </message>
+        <message>
             <source>2/5 交叉</source>
             <translation>2/5 Interleaved</translation>
         </message>
         <message>
             <source>2/5 工业</source>
             <translation>2/5 Industrial</translation>
+        </message>
+        <message>
+            <source>270°（逆时针）</source>
+            <translation>270° (counterclockwise)</translation>
         </message>
         <message>
             <source>302 圆心总进 aux2</source>
@@ -150,6 +166,22 @@
         <message>
             <source>32 位浮点</source>
             <translation>32-bit float</translation>
+        </message>
+        <message>
+            <source>3×3 正方形</source>
+            <translation>3×3 square</translation>
+        </message>
+        <message>
+            <source>3×3 菱形</source>
+            <translation>3×3 diamond</translation>
+        </message>
+        <message>
+            <source>45° 对角线</source>
+            <translation>45° diagonal</translation>
+        </message>
+        <message>
+            <source>90°（逆时针）</source>
+            <translation>90° (counterclockwise)</translation>
         </message>
         <message>
             <source>A 权重</source>
@@ -184,12 +216,32 @@
             <translation>BV LengthThre (pixels) → min_size, the third element of HALCON Contrast (approximate mapping)</translation>
         </message>
         <message>
+            <source>BV MorphStructType。自定义宽高只对腐蚀 / 膨胀生效，其余方式按 1×3 横线（与 BV 相同）</source>
+            <translation>BV MorphStructType. The custom size applies only to erosion / dilation; other operations use a 1×3 horizontal line (same as BV)</translation>
+        </message>
+        <message>
+            <source>BV MorphType（按代码 0 = 腐蚀 … 7 = 中值）。中值滤波固定 3×3、不看结构元</source>
+            <translation>BV MorphType (by code: 0 = erosion … 7 = median). The median filter is always 3×3 and ignores the structuring element</translation>
+        </message>
+        <message>
             <source>BV NoiseThre（灰度级）→ HALCON Contrast；MinContrast 取它的一半（近似映射）</source>
             <translation>BV NoiseThre (gray levels) → HALCON Contrast; MinContrast takes half of it (approximate mapping)</translation>
         </message>
         <message>
             <source>BV 仿射框的斜切（弧度）。P1 按 0 近似，只原样保存</source>
             <translation>Skew of the BV affine box (radians). Approximated as 0 in P1; only kept as is</translation>
+        </message>
+        <message>
+            <source>BV 位置的图像旋转（CamDisp 的 R：0/1/2/3）。90° = 图像逆时针转 90°，转后宽高互换。定位结果、标定都在转后的图上——导入的标定只在同一变换下可用</source>
+            <translation>Image rotation of the BV position (CamDisp R: 0/1/2/3). 90° = the image is rotated 90° counterclockwise and width / height swap. Locating results and calibration are in the rotated image, so an imported calibration is valid only under the same transform</translation>
+        </message>
+        <message>
+            <source>BV 位置的图像镜像（CamDisp 的 MH / MV），在旋转之后、按转后的图幅翻</source>
+            <translation>Image mirroring of the BV position (CamDisp MH / MV), applied after rotation on the rotated image size</translation>
+        </message>
+        <message>
+            <source>BV 位置的图像预处理（CamDisp 的 UsePreProcessParam）：在旋转镜像之后、定位之前对整幅图做一次灰度形态学。只对 8 位黑白图，彩色图与 16 位图跳过</source>
+            <translation>Image preprocessing of the BV position (CamDisp UsePreProcessParam): one gray-value morphology on the whole image after rotation / mirroring and before locating. Only for 8-bit monochrome images; color and 16-bit images are skipped</translation>
         </message>
         <message>
             <source>BV 的 105 在输出模式 0 下，区域粗定位把粗定位角写进辅助角 0、几何粗定位不写（恒 0，X-73）。打开后几何版也写</source>
@@ -222,6 +274,10 @@
         <message>
             <source>BV 速度档：1 = 原图 … 6 = 1/32。映射为 HALCON NCC 的金字塔层数（模板太小时 HALCON 自动减层）</source>
             <translation>BV speed level: 1 = full resolution … 6 = 1/32. Mapped to the HALCON NCC pyramid levels (HALCON reduces levels automatically for small templates)</translation>
+        </message>
+        <message>
+            <source>Bayer 排列</source>
+            <translation>Bayer pattern</translation>
         </message>
         <message>
             <source>Canny 低阈</source>
@@ -760,6 +816,14 @@
             <translation>No scaling</translation>
         </message>
         <message>
+            <source>不解</source>
+            <translation>Do not demosaic</translation>
+        </message>
+        <message>
+            <source>不转</source>
+            <translation>No rotation</translation>
+        </message>
+        <message>
             <source>不镜像</source>
             <translation>Not mirrored</translation>
         </message>
@@ -866,6 +930,10 @@
         <message>
             <source>中值</source>
             <translation>Median</translation>
+        </message>
+        <message>
+            <source>中值滤波</source>
+            <translation>Median filter</translation>
         </message>
         <message>
             <source>中心列</source>
@@ -1108,8 +1176,16 @@
             <translation>Max shift</translation>
         </message>
         <message>
+            <source>像素。结构元选「自定义宽高」且方式是腐蚀 / 膨胀时用（BV CustomCoreWidth）</source>
+            <translation>Pixels. Used when the structuring element is "Custom size" and the operation is erosion / dilation (BV CustomCoreWidth)</translation>
+        </message>
+        <message>
             <source>像素转物理</source>
             <translation>Pixel to Physical</translation>
+        </message>
+        <message>
+            <source>像素（BV CustomCoreHeight）</source>
+            <translation>Pixels (BV CustomCoreHeight)</translation>
         </message>
         <message>
             <source>像素：坐标差小于它算同一行 / 同一列</source>
@@ -1848,6 +1924,10 @@
             <translation>Layer selection</translation>
         </message>
         <message>
+            <source>取图变换</source>
+            <translation>Image transform</translation>
+        </message>
+        <message>
             <source>取它的 row/col 当基准点。找圆、几何运算（交点）、形状匹配都输出这两个字段</source>
             <translation>Its row/col is used as the base point. Find Circle, Geometry Calc (intersection) and Shape Match all output these two fields.</translation>
         </message>
@@ -2108,6 +2188,10 @@
             <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
         </message>
         <message>
+            <source>图像旋转</source>
+            <translation>Image rotation</translation>
+        </message>
+        <message>
             <source>图像来源</source>
             <translation>Source</translation>
         </message>
@@ -2118,6 +2202,10 @@
         <message>
             <source>图像运算</source>
             <translation>Image Math</translation>
+        </message>
+        <message>
+            <source>图像镜像</source>
+            <translation>Image mirroring</translation>
         </message>
         <message>
             <source>图宽</source>
@@ -2248,6 +2336,10 @@
             <translation>Perpendicularity</translation>
         </message>
         <message>
+            <source>垂直（上下）</source>
+            <translation>Vertical (top-bottom)</translation>
+        </message>
+        <message>
             <source>垂线</source>
             <translation>Perpendicular line</translation>
         </message>
@@ -2278,6 +2370,10 @@
         <message>
             <source>增强方式</source>
             <translation>Enhancement method</translation>
+        </message>
+        <message>
+            <source>处理方式</source>
+            <translation>Operation</translation>
         </message>
         <message>
             <source>外</source>
@@ -2446,6 +2542,14 @@
         <message>
             <source>定位</source>
             <translation>Locate</translation>
+        </message>
+        <message>
+            <source>定位图宽</source>
+            <translation>Locating image width</translation>
+        </message>
+        <message>
+            <source>定位图高</source>
+            <translation>Locating image height</translation>
         </message>
         <message>
             <source>实际用了几层</source>
@@ -2798,6 +2902,14 @@
         <message>
             <source>形态学</source>
             <translation>Morphology</translation>
+        </message>
+        <message>
+            <source>形态学预处理</source>
+            <translation>Morphological preprocessing</translation>
+        </message>
+        <message>
+            <source>形态梯度</source>
+            <translation>Morphological gradient</translation>
         </message>
         <message>
             <source>彩色转灰通道</source>
@@ -4036,6 +4148,14 @@
             <translation>Millimeter mm</translation>
         </message>
         <message>
+            <source>水平 + 垂直</source>
+            <translation>Horizontal + vertical</translation>
+        </message>
+        <message>
+            <source>水平（左右）</source>
+            <translation>Horizontal (left-right)</translation>
+        </message>
+        <message>
             <source>汇总</source>
             <translation>Aggregate</translation>
         </message>
@@ -4344,6 +4464,10 @@
             <translation>White reference reflectance</translation>
         </message>
         <message>
+            <source>白顶帽</source>
+            <translation>White top-hat</translation>
+        </message>
+        <message>
             <source>目标</source>
             <translation>Target</translation>
         </message>
@@ -4466,6 +4590,10 @@
         <message>
             <source>相机装在反射镜后面、或从工件背面拍时，图是左右颠倒的，选「左右翻转」</source>
             <translation>When the camera sits behind a mirror or shoots the part from the back, the image is reversed left to right; choose "Flip left-right"</translation>
+        </message>
+        <message>
+            <source>相机送来的是未解的 Bayer 原始图（8 位单通道）时，按相机的像素格式（首行前两个像素）选排列，在旋转之前解成彩色（双线性，近似 BV）。相机层已出彩色时不起作用；黑白相机选「不解」</source>
+            <translation>When the camera delivers raw Bayer images (8-bit single channel), choose the pattern from the camera pixel format (the first two pixels of the first row); the image is demosaiced to color before rotation (bilinear, approximates BV). No effect when the camera layer already delivers color; choose "Do not demosaic" for monochrome cameras</translation>
         </message>
         <message>
             <source>相机采集</source>
@@ -4788,6 +4916,10 @@
             <translation>Terminator</translation>
         </message>
         <message>
+            <source>结构元</source>
+            <translation>Structuring element</translation>
+        </message>
+        <message>
             <source>结构元尺寸</source>
             <translation>Structuring element size</translation>
         </message>
@@ -5034,6 +5166,18 @@
         <message>
             <source>自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；关 = 纯 HALCON 行为</source>
             <translation>Auto: when the model has far more points than the region perimeter (textured/dot-matrix part surface), the reference image is smoothed automatically, thresholds are set from gradient quantiles, fragments are filtered out and the model is retrained so only the outline remains; Off = plain HALCON behavior</translation>
+        </message>
+        <message>
+            <source>自定义宽高</source>
+            <translation>Custom size</translation>
+        </message>
+        <message>
+            <source>自定义核宽</source>
+            <translation>Custom kernel width</translation>
+        </message>
+        <message>
+            <source>自定义核高</source>
+            <translation>Custom kernel height</translation>
         </message>
         <message>
             <source>落空也算合格</source>
@@ -6200,6 +6344,10 @@
         <message>
             <source>高（抗反光）</source>
             <translation>High (glare-resistant)</translation>
+        </message>
+        <message>
+            <source>黑顶帽</source>
+            <translation>Black top-hat</translation>
         </message>
         <message>
             <source>默认 1：没识别到任何字符判 NG，与一维码/二维码一致；可选文字（如可能缺失的标签）设 0</source>

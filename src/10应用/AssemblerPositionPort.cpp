@@ -18,6 +18,7 @@
 #include <cmath>                   // std::isfinite / std::lround
 #include <optional>                // 截断原因
 #include <tuple>                   // 20261006 ZJH std::tuple_size_v：辅助点个数
+#include <utility>                 // 20261007 ZJH P2-4b std::swap：没拍过时 90° / 270° 宽高互换
 
 namespace quartz::app {
 
@@ -806,10 +807,25 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             res.nFrameTsUs = rep.nFrameTsUs;           // 20261006 ZJH 帧时刻
             res.nImageWidth = rep.nWidth;              // 20261006 ZJH 图像宽
             res.nImageHeight = rep.nHeight;            // 20261006 ZJH 图像高
-            // 20261006 ZJH 宽高读到了：记进缓存（imageSize 用）
-            if (rep.nWidth > 0 && rep.nHeight > 0) {
+            // 20261007 ZJH P2-4b 定位节点报了变换后的图幅（BV 粗定位节点做完位置的取图变换后的宽高）：用它——BV 交给对位库的是变换后的图幅
+            //（B:35186-35192），90° / 270° 与相机原图宽高互换；没报（别的节点类型、或这一拍没取到图）按帧的宽高
+            {
+                const QVariantList lstW = opts.keys.strImageWidth.isEmpty() ? QVariantList()
+                                                                            : rep.scalars.value(abi::ResultTable::keyOf(rq.strMarkNode, opts.keys.strImageWidth));   // 20261007 ZJH 节点报的宽
+                const QVariantList lstH = opts.keys.strImageHeight.isEmpty() ? QVariantList()
+                                                                             : rep.scalars.value(abi::ResultTable::keyOf(rq.strMarkNode, opts.keys.strImageHeight));   // 20261007 ZJH 节点报的高
+                const int nNodeW = lstW.isEmpty() ? 0 : lstW.first().toInt();   // 20261007 ZJH 没报 = 0
+                const int nNodeH = lstH.isEmpty() ? 0 : lstH.first().toInt();   // 20261007 ZJH 没报 = 0
+                // 20261007 ZJH 两个都报了才用
+                if (nNodeW > 0 && nNodeH > 0) {
+                    res.nImageWidth = nNodeW;                                    // 20261007 ZJH 变换后的宽
+                    res.nImageHeight = nNodeH;                                   // 20261007 ZJH 变换后的高
+                }
+            }
+            // 20261006 ZJH 宽高读到了：记进缓存（imageSize 用）。20261007 ZJH P2-4b 记的是上面定下的（节点报的变换后图幅优先）
+            if (res.nImageWidth > 0 && res.nImageHeight > 0) {
                 QMutexLocker lock(&m_mutexSize);
-                m_mapSize.insert(grp.strStation, QSize(rep.nWidth, rep.nHeight));
+                m_mapSize.insert(grp.strStation, QSize(res.nImageWidth, res.nImageHeight));
             }
             // 20261006 ZJH 丢帧遍只要「拿到帧」这一件事
             if (!bKeepResult) {
@@ -1210,6 +1226,15 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
             && dW > 0.0 && dH > 0.0) {
             *pnWidth = static_cast<int>(std::lround(dW));    // 20261006 ZJH 宽
             *pnHeight = static_cast<int>(std::lround(dH));   // 20261006 ZJH 高
+            // 20261007 ZJH P2-4b 相机报的是原图宽高；登记的定位节点转了 90° / 270° 时定位图宽高互换（BV 交给对位库的是变换后的图幅）
+            QStringList lstMarks;                                       // 20261007 ZJH 这个工位登记的定位节点
+            {
+                QMutexLocker lockMarks(&m_mutexOpts);                   // 20261007 ZJH 登记表与选项同一把锁
+                lstMarks = m_mapMarkNodes.value(strStation);
+            }
+            if (quarterTurned(pRunner->def(), lstMarks, options().keys.strParamRotation)) {
+                std::swap(*pnWidth, *pnHeight);                         // 20261007 ZJH 互换
+            }
             bOk = true;
         }
     }
@@ -1219,6 +1244,24 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
         setErr(pErr, strWhy);
     }
     return bOk;   // 20261006 ZJH 返回结论
+}
+
+bool AssemblerPositionPort::quarterTurned(const vision::StationDef& def, const QStringList& lstMarkNodes, const QString& strRotationKey) {
+    // 20261007 ZJH 键名关掉：不看
+    if (strRotationKey.isEmpty()) {
+        return false;
+    }
+    // 20261007 ZJH 按登记顺序找第一个在流程里的定位节点（一个位置工位里的定位节点由导入写成同一组变换，取哪个都一样）
+    for (const QString& strNode : lstMarkNodes) {
+        const vision::FlowNode* pNode = def.flow.node(strNode);   // 20261007 ZJH 节点
+        // 20261007 ZJH 不在：看下一个
+        if (pNode == nullptr) {
+            continue;
+        }
+        const QString strRot = pNode->params.value(strRotationKey).toString();   // 20261007 ZJH 旋转参数（没写 = 缺省 0°）
+        return strRot == QLatin1String("90") || strRot == QLatin1String("270");  // 20261007 ZJH 90° / 270° 宽高互换
+    }
+    return false;   // 20261007 ZJH 一个都不在：不换
 }
 
 QString AssemblerPositionPort::triggerCameraOf(const vision::StationRunner* pRunner) {

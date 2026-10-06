@@ -427,7 +427,8 @@ TEST_CASE("S-CFG-01 BV 导入：手写夹具整套导入（工位结构、品种
     }
     CHECK(bPadded);
     CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("Pos1_M2")));    // 20261005 ZJH 没有 Model.bmp
-    CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp1")));   // 20261005 ZJH 位置 1 开了镜像
+    // 20261007 ZJH P2-4b（D-087 订正）：镜像 / 旋转改为支持（组合根把 bvCamDisp 写成定位节点的取图变换参数），导入器不再告警；原值照样进 bvCamDisp
+    CHECK_FALSE(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp1")));
     CHECK_FALSE(res.report.toText().isEmpty());
     CHECK(res.report.toJson().value(QStringLiteral("counts")).toObject().value(QStringLiteral("unsupported")).toInt() == 0);
     // 20261005 ZJH ---- 结构配置能被 A 阶段原样读回（方案 align 段）----
@@ -624,8 +625,9 @@ TEST_CASE("X-97 BV 导入：PosInfo<k>.CamIndex 与 CamDisp<k> 的镜像 / 旋�
         CHECK(ws.vecPositions.at(1).nCamIndex == 1);                             // 20261005 ZJH 沿用位置 0 的相机 1（不是结构缺省 0）
         CHECK(ws.vecPositions.at(1).extra.value(QStringLiteral("bvCamDisp")).toObject().value(QStringLiteral("MH")).toString() == QStringLiteral("1"));   // 20261005 ZJH 补上生效值
         CHECK(hasItemAt(res.report, BvImportItemKind::Defaulted, QStringLiteral("CamDisp/CamDisp1")));    // 20261005 ZJH 沿用记报告
-        CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp0")));      // 20261005 ZJH 两个位置都按生效值告警镜像
-        CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp1")));
+        // 20261007 ZJH P2-4b（D-087 订正）：镜像 / 旋转已支持，不再告警；生效值（含沿用来的）就是组合根写进节点的取图变换
+        CHECK_FALSE(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp0")));
+        CHECK_FALSE(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp1")));
     }
     {
         Fixture fx;                                                              // 20261005 ZJH PosInfo1 整段缺：结构缺省相机 0，不沿用

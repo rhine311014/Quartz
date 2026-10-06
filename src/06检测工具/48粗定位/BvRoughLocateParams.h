@@ -1,6 +1,7 @@
 // 20261005 ZJH 由 scripts/new_tool.ps1 从 00模板 生成（粗定位 / BvRoughLocate），对位 P1-5a 改写为 BV 粗定位的参数类
 #pragma once
 #include "BvRoughModel.h"   // 20261005 ZJH 模板数据模型与参数互转（06检测工具/00公共）
+#include "BvImageTransfer.h" // 20261007 ZJH P2-4b 位置的取图变换参数（06检测工具/00公共）
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
@@ -34,6 +35,8 @@ using BvProductSets = QMap<int, BvTemplateSet>;
 //   · productCacheMax：已训练品种的缓存上限（节点里最近最少用的先淘汰）。
 // 品种模板的解析结果（每个品种五个模板逐项校验过）随参数对象共享：fromSet 给了 pReuse 且文本与它的相同就直接沿用——
 // 对位引擎每拍经临时参数改 product / candStart，applyParams 一拍两次，不能每次把几十个模板重新解析、校验一遍
+// 20261007 ZJH P2-4b 节点级再加位置的取图变换：rotation / mirror / bayer / preProcess / morphType / morphStruct / customCoreWidth / customCoreHeight
+//（BV CamDisp<k> 与相机 Bayer 排列，一个位置工位里的定位节点由导入写成同一组值）
 // 20261007 ZJH P2-4a 模板级再加 toolType（101 / 102 / 103 / 104 / 105 / 302）与 fine（精定位段的 JSON 文本，键表见 BvFineModel.h），
 // 两个都随模板走（顶层、候补、品种模板里的每一份都有）；节点级加三个照抄 BV 怪行为的修正开关 fix302Aux2 / fixCheckWindow / fix105AuxAngle
 class BvRoughLocateParams {
@@ -55,6 +58,8 @@ public:
     int     candEnd() const { return m_nCandEnd; }               // 20261006 ZJH 区间终点（闭区间；小于起点按起点）
     int     candMask() const { return m_nCandMask; }             // 20261006 ZJH 候补启用位图（位 j = 模板 j；模板 0 恒参与，不看位 0）
     double  gamma() const { return m_dGamma; }                   // 20261006 ZJH 软件 Gamma（1 = 不变换；≤0 也按不变换）
+    // 20261007 ZJH P2-4b 位置的取图变换（旋转 / 镜像 / Bayer / 形态学，节点级参数 rotation … customCoreHeight）
+    const bv::BvImageTransfer& transfer() const { return m_transfer; }
     // 20261005 ZJH 第 j 个模板的配置（j 越界按 0）
     const bv::BvRoughTemplate& slot(int j) const { return m_arrSlots[static_cast<size_t>(j >= 0 && j < bv::kBvCandidateCount ? j : 0)]; }
     // 20261005 ZJH 第 j 个模板是否配置了（模板 0 恒真；候补看 JSON 里是不是对象）
@@ -80,6 +85,7 @@ private:
     int     m_nCandEnd = -1;                                      // 20261006 ZJH 候补区间终点
     int     m_nCandMask = 31;                                     // 20261006 ZJH 候补启用位图（缺省五个全启用）
     double  m_dGamma = 1.0;                                       // 20261006 ZJH 软件 Gamma（缺省不变换）
+    bv::BvImageTransfer m_transfer;                               // 20261007 ZJH P2-4b 位置的取图变换（缺省不变换）
     std::array<bv::BvRoughTemplate, bv::kBvCandidateCount> m_arrSlots;   // 20261005 ZJH 五个模板的配置
     std::array<bool, bv::kBvCandidateCount> m_arrConfigured{};           // 20261005 ZJH 五个模板是否配置
     int     m_nProduct = bv::kBvProductTop;                       // 20261006 ZJH P1-7 这一拍用哪个品种（−1 = 顶层）

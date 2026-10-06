@@ -2042,6 +2042,29 @@
         </message>
     </context>
     <context>
+        <name>BvImageTransfer</name>
+        <message>
+            <source>图像旋转 / 镜像失败：%1</source>
+            <translation>Image rotation / mirroring failed: %1</translation>
+        </message>
+        <message>
+            <source>Bayer 去马赛克只收 8 位单通道图，这张是 %1</source>
+            <translation>Bayer demosaicing accepts only 8-bit single-channel images; this one is %1</translation>
+        </message>
+        <message>
+            <source>Bayer 去马赛克失败：%1</source>
+            <translation>Bayer demosaicing failed: %1</translation>
+        </message>
+        <message>
+            <source>形态学预处理失败：%1</source>
+            <translation>Morphological preprocessing failed: %1</translation>
+        </message>
+        <message>
+            <source>输入图读不出图幅：%1</source>
+            <translation>Cannot read the size of the input image: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>BvImport</name>
         <message>
             <source>对换日志 %1 的 stamp「%2」不是合法的目录名</source>
@@ -2772,10 +2795,6 @@
         <message>
             <source>缺 %1：沿用上一位置的值（BV 读 CamDisp 时 imageROI 跨位置复用），已补进 bvCamDisp</source>
             <translation>%1 missing: carried over from the previous position (BV reuses imageROI across positions when reading CamDisp), filled into bvCamDisp</translation>
-        </message>
-        <message>
-            <source>位置 %1 开了图像镜像 / 旋转（原样保留在位置 extra 的 bvCamDisp）：定位前的图像变换须由工位 / 引擎实现，导入后核对</source>
-            <translation>Position %1 has image mirroring / rotation enabled (kept as is in bvCamDisp of the position extra): the image transform before search must be done by the station / engine; check after import</translation>
         </message>
         <message>
             <source>生效的发送延时 %1 ms：P1 未实现发送前延时（R-008）</source>
@@ -8065,10 +8084,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position %1 software gamma "%2" is outside [0,10]; using 1 (no change)</translation>
         </message>
         <message>
-            <source>位置 %1 开了形态学预处理：P1 位置工位不做这一步，定位用的是原图，导入后核对</source>
-            <translation>Position %1 has morphological pre-processing on: P1 position stations skip this step and locate on the raw image — check after import</translation>
-        </message>
-        <message>
             <source>模板不可用，不装进位置工位：%1</source>
             <translation>Template unusable, not loaded into the position station: %1</translation>
         </message>
@@ -8109,12 +8124,40 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Tool type %1: the BV rough search node replicates 101 / 102 / 103 / 104 / 105 / 302; this type comes in P3 or later and is not imported</translation>
         </message>
         <message>
+            <source>位置 %1 的 CamDisp %2「%3」不是整数</source>
+            <translation>Position %1: CamDisp %2 "%3" is not an integer</translation>
+        </message>
+        <message>
+            <source>位置 %1 的 CamDisp R「%2」不是 0..3：照 BV 按 0°（不旋转）</source>
+            <translation>Position %1: CamDisp R "%2" is not in 0..3; treated as 0 degrees (no rotation), as BV does</translation>
+        </message>
+        <message>
+            <source>位置 %1 的 CamDisp MorphType「%2」不是 0..7：BV 不做任何预处理，按关导入</source>
+            <translation>Position %1: CamDisp MorphType "%2" is not in 0..7; BV applies no preprocessing, imported as off</translation>
+        </message>
+        <message>
+            <source>位置 %1 的 CamDisp MorphStructType「%2」是负数：BV 把非法结构元传进闭源库（行为未定义），按 1×3 横线导入</source>
+            <translation>Position %1: CamDisp MorphStructType "%2" is negative; BV passes the invalid structuring element to its closed-source library (undefined behavior), imported as a 1x3 horizontal line</translation>
+        </message>
+        <message>
+            <source>位置 %1 的 CamDisp %2「%3」超出 [%4, %5]（自定义核开着：预处理 + 腐蚀 / 膨胀 + 结构元 6）</source>
+            <translation>Position %1: CamDisp %2 "%3" is outside [%4, %5] (custom kernel in use: preprocessing + erosion / dilation + structuring element 6)</translation>
+        </message>
+        <message>
             <source>无</source>
             <translation>none</translation>
         </message>
         <message>
             <source>%1 模板 %2 份没装进位置工位（关联标定归 P6、检测归 P5）</source>
             <translation>%1 templates: %2 not installed into position workstations (calibration association is P6, inspection is P5)</translation>
+        </message>
+        <message>
+            <source>工位 %1：%2</source>
+            <translation>Workstation %1: %2</translation>
+        </message>
+        <message>
+            <source>位置 %1 与位置 %2 共用相机 %3 而取图变换（旋转 / 镜像 / 预处理 / Gamma）不同：BV 两个位置同一拍取图时后者沿用前者变换好的图，Quartz 各按各的参数变换（差异登记表 D-183），导入后核对</source>
+            <translation>Positions %1 and %2 share camera %3 but their image transforms (rotation / mirroring / preprocessing / Gamma) differ: when BV grabs both positions in the same shot, the later one reuses the image already transformed for the earlier one, while Quartz transforms each with its own parameters (deviation register D-183). Please verify after import</translation>
         </message>
         <message>
             <source>品种 %1 位置 %2 的标定模板 0 不可用：标定指令（FCLB）只用模板 0，候补模板帮不上——这个品种不装标定模板，切到它标定这个位置时报标定模板无效</source>

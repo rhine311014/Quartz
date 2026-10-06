@@ -1637,6 +1637,32 @@ TEST_CASE("P2-4a 评审 M1 R-110 订正：装配期辅助点能力只算引擎�
     w.alignAsm.discard();
 }
 
+// 20261007 ZJH P2-4b：没拍过时图像尺寸问相机（原图宽高），位置的取图变换转了 90 / 270 度要互换——看登记的定位节点的 rotation 参数
+TEST_CASE("P2-4b S-RT-03 位置端口：没拍过时按相机宽高、登记的定位节点转 90 / 270 度则宽高互换；0 / 180、没写、键名关掉、节点不在都不换") {
+    StationDef def;                                                     // 20261007 ZJH 位置工位（只用流程）
+    quartz::vision::FlowNode nT;                                        // 20261007 ZJH 目标节点
+    nT.strName = QStringLiteral("目标Mark");   // i18n: skip
+    nT.strType = QStringLiteral("BvRoughLocate");
+    nT.params.set(QStringLiteral("rotation"), QStringLiteral("90"));
+    def.flow.nodes.push_back(nT);
+    const QStringList lst{QStringLiteral("目标Mark")};                   // i18n: skip
+    CHECK(AssemblerPositionPort::quarterTurned(def, lst, QStringLiteral("rotation")));
+    def.flow.nodes[0].params.set(QStringLiteral("rotation"), QStringLiteral("270"));
+    CHECK(AssemblerPositionPort::quarterTurned(def, lst, QStringLiteral("rotation")));
+    def.flow.nodes[0].params.set(QStringLiteral("rotation"), QStringLiteral("180"));
+    CHECK_FALSE(AssemblerPositionPort::quarterTurned(def, lst, QStringLiteral("rotation")));
+    def.flow.nodes[0].params.set(QStringLiteral("rotation"), QStringLiteral("0"));
+    CHECK_FALSE(AssemblerPositionPort::quarterTurned(def, lst, QStringLiteral("rotation")));
+    def.flow.nodes[0].params = quartz::abi::ParamSet();                  // 20261007 ZJH 没写（稀疏参数 = 缺省 0°）
+    CHECK_FALSE(AssemblerPositionPort::quarterTurned(def, lst, QStringLiteral("rotation")));
+    def.flow.nodes[0].params.set(QStringLiteral("rotation"), QStringLiteral("90"));
+    CHECK_FALSE(AssemblerPositionPort::quarterTurned(def, lst, QString()));   // 20261007 ZJH 键名关掉：不看
+    CHECK_FALSE(AssemblerPositionPort::quarterTurned(def, QStringList{QStringLiteral("别的")}, QStringLiteral("rotation")));   // 20261007 ZJH 节点不在  // i18n: skip
+    CHECK(AlignPortOptions().keys.strImageWidth == QStringLiteral("imageWidth"));    // 20261007 ZJH 缺省键名 = BV 粗定位节点的输出名
+    CHECK(AlignPortOptions().keys.strImageHeight == QStringLiteral("imageHeight"));
+    CHECK(AlignPortOptions().keys.strParamRotation == QStringLiteral("rotation"));
+}
+
 TEST_CASE("R-017 D-052 评审 F2 装配器换了一代、对位接线没跟着重建：启动被拒（不碰已析构的通道）；按当前一代重建后照常；作废后不留已装好的对位") {
     E2E w;
     w.makeSolution(false, 0, false);

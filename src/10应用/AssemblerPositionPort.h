@@ -40,6 +40,7 @@
 
 namespace quartz::vision {
 class StationRunner;   // 20261006 ZJH 前置声明：头文件不拖进 StationRunner.h（HALCON 头）
+struct StationDef;     // 20261007 ZJH P2-4b 前置声明：quarterTurned 只读它的流程（定义在 Station.h）
 }
 
 namespace quartz::app {
@@ -81,6 +82,10 @@ struct AlignPortKeys {
     // 这一位没置：端口按「端口拒绝」报（同装配期 / 发请求前的口径，不拿没写的 (0,0) 去重构）；节点没有这一项 = 不看
     QString strAuxMask = QStringLiteral("auxMask");
     QString strCandidate = QStringLiteral("candidate");   // 20261006 ZJH 成功的模板号
+    // 20261007 ZJH P2-4b 定位图的图幅（BV 粗定位节点做完位置的取图变换后的宽高；90° / 270° 与相机原图宽高互换）。节点给了（>0）就用它当
+    // PosResult 的图像尺寸并记进缓存（BV 把变换后的图幅交给对位库，B:35186-35192），没给按帧的宽高（原图，变换恒等时两者相同）
+    QString strImageWidth = QStringLiteral("imageWidth");
+    QString strImageHeight = QStringLiteral("imageHeight");
     QString strErr = QStringLiteral("err");               // 20261006 ZJH BV 错误号（0 = 成功；非 0 = 没找到，文本「Err:%d」）
     QString strOk = QStringLiteral("ok");                 // 20261006 ZJH 节点自己的判定（有这一项且为假 = 没找到）
     // ---- 临时参数（PosRequest → 定位节点参数，只对这一轮生效；节点类型没声明这个键就不下发）----
@@ -92,6 +97,9 @@ struct AlignPortKeys {
     QString strParamProduct = QStringLiteral("product");
     // 20261006 ZJH P1-7 定位节点的品种模板参数（JSON 对象，键 = 品种下标）：hasProductTemplate 只看它有没有这个品种的键
     QString strParamProducts = QStringLiteral("products");
+    // 20261007 ZJH P2-4b 定位节点的旋转参数（"0" / "90" / "180" / "270"）：工位还没拍过、图像尺寸只能问相机（原图宽高）时，
+    // 登记的定位节点转了 90° / 270° 就把宽高互换（quarterTurned）；空串 = 不看
+    QString strParamRotation = QStringLiteral("rotation");
 
     // 20261006 ZJH 辅助点 k（0..3）的 x / y / 角度键（越界给空串 = 不用）
     QString auxX(int k) const;
@@ -136,6 +144,9 @@ public:
     void beginClose();
     bool isOpen() const;                               // 20261006 ZJH 门开着（任意线程，读锁里读）
     bool isPoisoned() const { return m_bPoisoned.load(); }   // 20261006 ZJH 评审 F1：关门等读者超限过，端口已作废（需重启程序）
+    // 20261007 ZJH P2-4b 工位定义 def 里、lstMarkNodes 中第一个在流程里的定位节点的旋转参数（键 strRotationKey）是不是 90° / 270°
+    //（是 = 定位图与相机原图宽高互换）。键名空、节点都不在、参数没写（缺省 0°）都返回假。纯函数，任意线程
+    static bool quarterTurned(const vision::StationDef& def, const QStringList& lstMarkNodes, const QString& strRotationKey);
     // 20261006 ZJH 重装之后清掉记下的曝光 / 增益基准与图像尺寸缓存（相机对象整批重建，回到方案值；控制线程）
     void resetBaselines();
     // 20261006 ZJH 设备窗口在线改了某台相机的曝光 / 增益（进了重连回放副本）：记下的基准跟着换，免得下一次「回到基准」把工程师改的值盖回去

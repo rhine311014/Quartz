@@ -537,16 +537,8 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
                                              .arg(lstFilled.join(QStringLiteral(", "))));
                 }
                 pos.extra.insert(QStringLiteral("bvCamDisp"), oDisp);                // 20261005 ZJH 原文 + 沿用补上的生效值
-                // 20261005 ZJH 镜像 / 旋转按生效值（含沿用来的）判断
-                const auto fnOn = [&oDisp](const char* szKey) {                     // 20261005 ZJH 某键是否非 0（与 peekInt 同口径）
-                    bool bOk = false;                                                // 20261005 ZJH 解析成功没有
-                    const int nValue = oDisp.value(QString::fromLatin1(szKey)).toString().trimmed().toInt(&bOk);   // 20261005 ZJH 原文转整数
-                    return bOk && nValue != 0;                                       // 20261005 ZJH 返回是否开着
-                };
-                if (fnOn("MH") || fnOn("MV") || fnOn("R")) {
-                    ctx.pReport->add(BvImportItemKind::Warning, strDispWhere,
-                                     QCoreApplication::translate("BvImport", "位置 %1 开了图像镜像 / 旋转（原样保留在位置 extra 的 bvCamDisp）：定位前的图像变换须由工位 / 引擎实现，导入后核对").arg(k));
-                }
+                // 20261007 ZJH P2-4b（D-087 订正）：镜像 / 旋转 / 预处理改为支持——组合根导入把 bvCamDisp 的生效值（含沿用来的）写成
+                // 位置工位里定位节点的取图变换参数（值的校验与越界告警也在那里，R-118），这里不再告警
             }
             ws.vecPositions.push_back(pos);                                          // 20261005 ZJH 收下
         }

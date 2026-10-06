@@ -45,6 +45,9 @@ struct BvProductCache {
 // 20261006 ZJH P1-5b：候补循环在节点里做（BV 04 §4.3 线程层）——参数 candStart / candEnd / candMask 给出区间与启用表时，
 // 在同一帧上按模板号逐个试、首个成功即停，candidate 输出成功的模板号（全失败时 = 区间起点，04 §4.4）；candStart = −2 待命不搜；
 // 软件 Gamma（参数 gamma）在彩色转灰之前对整幅图查表
+// 20261007 ZJH P2-4b 位置的取图变换（BV CamDisp<k>，节点级参数 rotation / mirror / bayer / preProcess / morphType / morphStruct / customCore*）：
+// 输入图先走 Gamma → Bayer → 旋转 → 镜像 → 形态学（顺序照 BV 源码，差异登记表 R-117），候补循环在变换后的图上找；输出坐标与 base 都在变换后的图上，
+// imageWidth / imageHeight = 变换后的图幅；叠加回映到相机原图坐标（训练图 refImage 本身就是变换后的图，BV Model.bmp 口径，不再变换）
 // 20261007 ZJH P2-4a 粗定位 + 卡尺精定位（BV 102 / 103 / 104 / 105 / 302，06 §3.1–3.5）：模板的 toolType 不是 101 时，粗定位每个候选之后
 // 跑一段精定位（BvFineStage），主点 / 角度 / 分数换成精定位的结果，辅助点 aux0..aux3 照 06 §8 写出（aux1x … aux3angle、auxMask = 实际写了哪几个）。
 // 任一候选精定位失败 → 整次失败（S-TL-12）；103 开灰度检测时只取第 1 个候选；105 的检查模板在同一张训练图上另训一个模型

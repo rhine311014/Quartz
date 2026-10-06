@@ -23,6 +23,9 @@
 //      extra 带 bvGenerated = 真）：相机按 BV 位置 ↔ 相机号
 //      （选项可指定方案里的相机；不指定按 BV 的 DeviceID 序列号生成 / 复用海康相机）、触发一律 Software、等帧 1000 ms（BV 软触发口径）；
 //      工位名 / 节点名写回 AlignConfig 的位置映射；软件 Gamma 取 BV 位置的 CamDisp（GammaCorrectionEnable / Gamma）；
+//      20261007 ZJH P2-4b：位置的取图变换（CamDisp 的 R / MH / MV / UsePreProcessParam / MorphType / MorphStructType / CustomCore*）写成
+//      这个位置工位里每个定位节点的节点级参数（rotation / mirror / preProcess / morphType / morphStruct / customCore*；bayer 一律「不解」）；
+//      值不是整数、自定义核真要用到而宽高越界 = 失败；R 越界、预处理类型越界、负结构元按 BV 处置并告警；共用相机而变换不同告警（D-183）；
 //   ④ 20261006 ZJH P1-7 撤销（原：模板与来源品种不同的品种登记进品种 extra、引擎拒拍，D-084 / D-098）：全部品种的模板都装进了节点，
 //      引擎每拍按当前品种选用；没有模板的品种由定位节点报未训练（BV 同样报模板无效）。资产按内容命名，同内容的模板图只存一份；
 //   ⑤ 新方案（align / comm / cameras / stations）在内存副本上组好并自检（结构往返、流程合法、位置引用、位置工位的相机不喂别的工位）；
