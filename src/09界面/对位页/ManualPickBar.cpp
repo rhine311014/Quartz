@@ -75,8 +75,8 @@ void ManualPickBar::setRemaining(int nRemainMs) {
     m_pRemain->setChipText(alignManualPickRemainText(nRemainMs));   // 20261007 ZJH 「剩 N s」
 }
 
-void ManualPickBar::setPicked(bool bPicked, const QPointF& pt) {
-    m_pBtnOk->setEnabled(bPicked);   // 20261007 ZJH 点过才能确认
+void ManualPickBar::setPicked(bool bPicked, const QPointF& pt, bool bCanConfirm) {
+    m_pBtnOk->setEnabled(bPicked && bCanConfirm);   // 20261007 ZJH 点过才能确认；20261007 ZJH 评审 M1：画面不是失败那一帧时不能确认
     // 20261007 ZJH 点过：说明换成坐标（原图像素），提醒可再点改；没点：回到「在哪一格点」
     m_pHint->setChipText(bPicked ? tr("已点：列 %1 · 行 %2（可再点改，点「确认」交出）").arg(pt.x(), 0, 'f', 1).arg(pt.y(), 0, 'f', 1) : m_strWhere);
 }
@@ -89,6 +89,7 @@ void ManualPickBar::setNote(const QString& strNote) {
 QString ManualPickBar::titleText() const { return m_pTitle->chipText(); }     // 20261007 ZJH 标题全文
 QString ManualPickBar::remainText() const { return m_pRemain->chipText(); }   // 20261007 ZJH 倒计时全文
 QString ManualPickBar::hintText() const { return m_pHint->chipText(); }       // 20261007 ZJH 说明全文
+QString ManualPickBar::noteText() const { return m_pNote->chipText(); }       // 20261007 ZJH P2-5b 评审 M1：附加提醒全文
 bool ManualPickBar::confirmEnabled() const { return m_pBtnOk->isEnabled(); }  // 20261007 ZJH 确认亮没亮
 
 }  // namespace quartz::ui

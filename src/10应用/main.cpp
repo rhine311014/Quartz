@@ -1753,7 +1753,7 @@ int main(int argc, char* argv[]) {
                 p.strWorkstation = QStringLiteral("WS0");                        // 20261007 ZJH 标题用
                 p.nPosition = 0;                                                 // 20261007 ZJH 位置 1
                 p.strStation = strDevPick;                                       // 20261007 ZJH 那一格
-                const quartz::vision::StationDef* pSt = solution.station(strDevPick);   // 20261007 ZJH 取它第一个节点名点名
+                const quartz::vision::StationDef* pSt = solution.station(strDevPick);   // 20261007 ZJH 取它最后一个节点名点名（定位节点一般排在流程末尾；P2-5b 评审 m9 订正注释）
                 p.strNode = (pSt && !pSt->flow.nodes.isEmpty()) ? pSt->flow.nodes.last().strName : QString();
                 p.nProduct = 1;                                                  // 20261007 ZJH 品种 2
                 p.nTimeoutMs = 60000;                                            // 20261007 ZJH 缺省上限

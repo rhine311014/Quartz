@@ -575,6 +575,14 @@ private:
     void onManualPickClicked(const QString& strStation, double dX, double dY);   // 20261007 ZJH 点了图（原图像素）
     void onManualPickTick();                                           // 20261007 ZJH 250 ms 一次：到期出队并回答放弃、刷倒计时
     void answerManualPick(const quartz::ui::AlignManualPickAnswer& a); // 20261007 ZJH 交给组合根
+    // 20261007 ZJH P2-5b 评审 M1：这条记录是不是正在点的那一格等着的「定位失败那一帧」（请求带了帧时刻且相等）——是就穿透冻结摆上
+    bool isManualPickFrame(const QString& strStation, const RecordView& v) const;
+    // 20261007 ZJH P2-5b 评审 M1：失败那一帧摆上了——落在别的帧上的点作废（十字去掉、「确认」灰）、提醒收起
+    void onManualPickFrameArrived(const QString& strStation);
+    // 20261007 ZJH P2-5b 评审 M1：那一格画面此刻是不是失败那一帧（请求不知道帧时刻 = 0 时一律算是）
+    bool manualPickFrameShown(const quartz::ui::AlignManualPickPrompt& prompt, const QString& strStation) const;
+    // 20261007 ZJH P2-5b 评审 m5：把 FCPI 的过滤真正摆到网格上（同值判定已在 AlignDisplaySwitch 里做过）
+    void applyDisplayFilterNow(const QStringList& lstOnly, const QString& strTitle, int nIndex);
     AlignManualPickQueue m_pickQueue;                                  // 20261007 ZJH 手动选点队列
     ManualPickBar* m_pPickBar = nullptr;                               // 20261007 ZJH 提示条（挂在网格上方）
     QTimer* m_pPickTimer = nullptr;                                    // 20261007 ZJH 倒计时定时器（有请求才跑）
@@ -584,6 +592,11 @@ private:
     quint64 m_nPickShownId = 0;                                        // 20261007 ZJH 提示条此刻摆的是哪一次（0 = 没摆）
     std::function<void(const quartz::ui::AlignManualPickAnswer&)> m_fnPickAnswer;   // 20261007 ZJH 回答交给谁
     AlignDisplaySwitch m_displaySwitch;                                // 20261007 ZJH FCPI 切显示（同值不重复切）
+    // 20261007 ZJH P2-5b 评审 m5：手动选点进行中收到的 FCPI 会把正在点的那一格滤掉——暂缓，选点收场（队空）后补切
+    bool m_bDisplayDeferred = false;                                   // 20261007 ZJH 有没有暂缓着的切换
+    QStringList m_lstDisplayDeferred;                                  // 20261007 ZJH 暂缓的那次只看哪些工位
+    QString m_strDisplayDeferredTitle;                                 // 20261007 ZJH 暂缓的那次的标题
+    int m_nDisplayDeferredIndex = 0;                                   // 20261007 ZJH 暂缓的那次的索引
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
     LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
     QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计

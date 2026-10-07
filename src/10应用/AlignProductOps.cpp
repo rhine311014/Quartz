@@ -45,10 +45,17 @@ bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignS
         }
         // 20261007 ZJH 清空（或复制一个没有模板的品种 = BV 拷空目录）：目的品种的模板删掉
         if (!sets.contains(nDst)) continue;                                          // 20261007 ZJH 本来就没有：不用动
-        // 20261007 ZJH 它是唯一的品种模板：删光会让节点退回「不分品种」、所有品种共用顶层那一套——被清的品种反而找得到 Mark，不删
+        // 20261007 ZJH 它是唯一的品种模板：删光会让节点退回「不分品种」、所有品种共用顶层那一套——被清的品种反而找得到 Mark。
+        // 20261007 ZJH P2-5b 评审 m6：改成写一份没训练的占位（节点仍按品种，这个品种报未训练，与 BV 删模板后搜索失败一致）
         if (sets.size() == 1) {
-            out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 是这个节点唯一的品种模板，删掉节点会变成不分品种（所有品种共用这一套），"
-                                                                                       "所以没删；要让这个品种找不到 Mark，请在调机态「BV 模板」条上处理").arg(strName).arg(nDst + 1);
+            if (!editor.resetProductUntrained(e.strStation, e.strNode, nDst, &strErr)) {
+                bAllOk = false;                                                      // 20261007 ZJH 记失败
+                out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 的模板没清成：%3").arg(strName).arg(nDst + 1).arg(strErr);
+                continue;
+            }
+            ++out.nNodesChanged;                                                     // 20261007 ZJH 改了一个
+            out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 是这个节点唯一的品种模板，换成了一份没有训练图的占位"
+                                                                                       "（节点仍按品种；这个品种之后报未训练，同 BV 删模板）").arg(strName).arg(nDst + 1);
             continue;
         }
         if (!editor.removeProduct(e.strStation, e.strNode, nDst, &strErr)) {

@@ -9,6 +9,12 @@
 //   teach          虚拟对象页：前置校验（没搜对象就算 → 拦下、点名位置）；搜对象 → 投给引擎、等 nSeq 涨 1 → 完成；计算 → 偏移进表、「保存」亮；保存 → 带着那组偏移投出去
 //   um             μm 显示：change2um 开着时补偿表 X / Y 显示 = mm × 1000（2 位）、表头 μm、θ 4 位；改一格 500 μm → 存 0.5 mm；1500 μm 超 1.0 mm 上限被拒
 //   import-check   导入页「共用相机各位置用自己的取图变换」缺省不勾
+//   pick-frame     评审 M1：提示条先到、格子还是上一件——「确认」灰、提醒等失败那一帧；失败那一帧穿透冻结摆上、旧点清掉；之后的新帧不刷；回答带帧时刻
+//   pick-display   评审 m5：选点进行中 FCPI 切走——正在点的那一格保持可见，收场后补切
+//   teach-ws       评审 M2：等 WS0 的一步时切到 WS1——不认 WS1 的状态与偏移；工位下拉等待中灰着；切回按 WS0 的结果收场
+//   teach-late     评审 m3：超时那一步迟到的完成不被下一步认领（按请求号对）
+//   teach-flags    评审 m2：前置校验用本页自己的「已搜到」标志（引擎槽早就 OK 也要先搜）；换品种清零
+//   teach-audit    评审 m1：「保存」引擎回失败不记审计，回成功记一条
 #include <doctest/doctest.h>
 
 #include "AlignConfig.h"         // 造 align 段
@@ -19,6 +25,7 @@
 #include "AlignProduct.h"        // 品种
 #include "AlignWindow.h"         // 被测：对位窗口
 #include "ManualPickBar.h"       // 被测：提示条
+#include "ImageViewPort.h"       // 20261007 ZJH 评审 M1：格子画面那一帧
 #include "Paths.h"               // 子进程根目录
 #include "PermGuard.h"           // 工程师登录
 #include "RunWindow.h"           // 被测：运行画面
@@ -137,6 +144,14 @@ struct RunRig {
         }
         pump(100);
     }
+    // 20261007 ZJH 评审 M1：给一格喂一条记录（采集时刻 nTs），走节流器交来的同一条路
+    void feed(const QString& strStation, qint64 nTs) {
+        RecordView rv;
+        rv.strStation = strStation;
+        rv.bHasFrame = true;
+        rv.pFrame = makeFrame(nTs);
+        pWin->onFlushed(strStation, rv, StationCounters());
+    }
     AlignManualPickPrompt prompt(quint64 nId, const QString& strStation, int nTimeoutMs) const {
         AlignManualPickPrompt p;
         p.nId = nId;
@@ -214,6 +229,60 @@ int scenarioPickExpire() {
     return g_nFails;
 }
 
+// 20261007 ZJH 评审 M1：提示条先到、格子还是上一件的帧——「确认」灰、提醒等失败那一帧；失败那一帧到了穿透冻结摆上去、提醒消失、旧帧上的点清掉；
+// 之后的新帧不再刷它；在失败那一帧上点了才能确认，回答带着这一帧的时刻
+int scenarioPickFrame() {
+    RunRig rig;
+    ManualPickBar* pBar = rig.pWin->manualPickBar();
+    StationGrid* pGrid = rig.pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr && pGrid->view(QStringLiteral("S1")) != nullptr, "grid and S1 view found");
+    if (!pGrid || !pGrid->view(QStringLiteral("S1"))) return g_nFails;
+    ImageViewPort* pView = pGrid->view(QStringLiteral("S1"));
+    AlignManualPickPrompt p = rig.prompt(11, QStringLiteral("S1"), 60000);
+    p.nFrameTsUs = 5000;                                                   // 20261007 ZJH 失败那一帧还没到（格子上是时刻 1000 的上一件）
+    rig.pWin->beginManualPick(p);
+    pump(50);
+    expect(!pBar->confirmEnabled(), "confirm disabled before a point");
+    expect(pBar->noteText().contains(QStringLiteral("等待失败那一帧")), "note says waiting for the failed frame");
+    expect(rig.pWin->manualPickAt(10.0, 20.0), "click on the old frame is recorded");
+    expect(!pBar->confirmEnabled(), "confirm stays disabled while the tile shows another frame");
+    rig.feed(QStringLiteral("S1"), 5000);                                  // 20261007 ZJH 失败那一帧到了（经 100 ms 节流）
+    pump(100);
+    expect(pView->currentFrame() && pView->currentFrame()->nTsUs == 5000, "the failed frame passes the freeze");
+    expect(pBar->noteText().isEmpty(), "note cleared once the failed frame is shown");
+    expect(!pBar->hintText().contains(QStringLiteral("已点")), "point placed on the old frame is cleared");
+    expect(!pBar->confirmEnabled(), "confirm disabled until a point on the failed frame");
+    rig.feed(QStringLiteral("S1"), 6000);                                  // 20261007 ZJH 之后的新帧
+    pump(100);
+    expect(pView->currentFrame() && pView->currentFrame()->nTsUs == 5000, "later frames do not replace the failed frame");
+    expect(rig.pWin->manualPickAt(12.0, 22.0), "click on the failed frame");
+    expect(pBar->confirmEnabled(), "confirm enabled on the failed frame");
+    QPushButton* pOk = pBar->findChild<QPushButton*>(QStringLiteral("manualPickOk"));
+    if (pOk) pOk->click();
+    pump(50);
+    expect(!rig.vecAnswers.empty() && rig.vecAnswers.back().bPicked && rig.vecAnswers.back().dX == 12.0 && rig.vecAnswers.back().nFrameTsUs == 5000,
+           "answer picked on the failed frame carries its timestamp");
+    return g_nFails;
+}
+
+// 20261007 ZJH 评审 m5：选点进行中 PLC 切显示（FCPI）——正在点的那一格保持可见；收场后补切
+int scenarioPickDisplay() {
+    RunRig rig;
+    StationGrid* pGrid = rig.pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return g_nFails;
+    rig.pWin->beginManualPick(rig.prompt(21, QStringLiteral("S1"), 60000));
+    pump(50);
+    rig.pWin->applyAlignDisplaySwitch(2);                                  // 20261007 ZJH 切到 WS1（只有 S3）
+    pump(50);
+    expect(pGrid->currentPageStations().contains(QStringLiteral("S1")), "tile being picked stays visible");
+    QPushButton* pAbandon = rig.pWin->manualPickBar()->findChild<QPushButton*>(QStringLiteral("manualPickAbandon"));
+    if (pAbandon) pAbandon->click();
+    pump(50);
+    expect(pGrid->currentPageStations() == QStringList{QStringLiteral("S3")}, "deferred FCPI applied after the pick ends");
+    return g_nFails;
+}
+
 int scenarioDisplay() {
     RunRig rig;
     StationGrid* pGrid = rig.pWin->findChild<StationGrid*>();
@@ -247,21 +316,55 @@ int scenarioDisplay() {
     return g_nFails;
 }
 
-// 20261007 ZJH 对位窗口台架：WS0 不分离 2 位置、位置都映射对象 + 虚拟对象节点；当前品种 0 开虚拟对象；offsetMax X = 1.0 mm
+// 20261007 ZJH 假引擎（示教）：每个 BV 工位一份状态、各自的请求号；bAuto 真 = 投进来当场做完，假 = 排队等 completeNext()
+struct FakeTeachEngine {
+    // 20261007 ZJH 排着的一步
+    struct Pending {
+        QString strWs;          // 20261007 ZJH 工位
+        AlignTeachRequest req;  // 20261007 ZJH 这一步
+        quint64 nId = 0;        // 20261007 ZJH 请求号
+    };
+    QHash<QString, AlignTeachState> mapState;   // 20261007 ZJH 工位 → 示教状态
+    QHash<QString, quint64> mapNextId;          // 20261007 ZJH 工位 → 已分配的最大请求号
+    QHash<QString, QVector<QPointF>> mapOffsets;   // 20261007 ZJH 工位 → 「计算」算出的偏移
+    bool bAuto = true;                          // 20261007 ZJH 当场做完
+    bool bFailSave = false;                     // 20261007 ZJH 「保存」回失败
+    std::vector<Pending> vecPending;            // 20261007 ZJH 排着的
+    std::vector<AlignTeachRequest> vecPosted;   // 20261007 ZJH 投进来的（全部工位）
+    // 20261007 ZJH 做完一步：nSeq 涨 1、回显请求号、按步骤改结果
+    void complete(const Pending& p) {
+        AlignTeachState& st = mapState[p.strWs];
+        ++st.nSeq;
+        st.nLastRequestId = p.nId;
+        st.bLastOk = !(bFailSave && p.req.eStep == AlignTeachStep::Save);
+        st.strLastError = st.bLastOk ? QString() : QStringLiteral("落盘失败");
+        if (p.req.eStep == AlignTeachStep::SnapObject && p.req.nPos < st.vecObjectOk.size()) st.vecObjectOk[p.req.nPos] = true;
+        if (p.req.eStep == AlignTeachStep::SnapVirtual && p.req.nPos < st.vecVirtualOk.size()) st.vecVirtualOk[p.req.nPos] = true;
+        if (p.req.eStep == AlignTeachStep::Compute) st.vecOffsets = mapOffsets.value(p.strWs);
+    }
+    // 20261007 ZJH 做完排在最前的一步；没有返回假
+    bool completeNext() {
+        if (vecPending.empty()) return false;
+        const Pending p = vecPending.front();
+        vecPending.erase(vecPending.begin());
+        complete(p);
+        return true;
+    }
+};
+
+// 20261007 ZJH 对位窗口台架：WS0 不分离 2 位置、位置都映射对象 + 虚拟对象节点；当前品种 0 开虚拟对象；offsetMax X = 1.0 mm。
+// bTwoWs：再加一个同样的 WS1（示教状态 nSeq 起步 5、自带一组偏移——评审 M2 用它核「等 WS0 时切到 WS1 不能认错」）
 struct WinRig {
     qv::Solution sol;
     std::unique_ptr<qa::AlignDataStore> pStore;
+    std::unique_ptr<qa::AlignDataStore> pStore1;
     std::unique_ptr<AlignWindow> pWin;
-    std::vector<AlignTeachRequest> vecTeach;   // 20261007 ZJH 投给引擎的示教步
-    AlignTeachState teach;                     // 20261007 ZJH 假引擎的示教状态
+    FakeTeachEngine fake;                      // 20261007 ZJH 假引擎
+    QStringList lstAudit;                      // 20261007 ZJH 审计
     bool bUm = false;
-    bool setUp(const QString& strRoot, bool bChange2um) {
-        bUm = bChange2um;
-        sol = qv::Solution::makeDefault();
-        qa::AlignConfig cfg;
-        cfg.system.bChange2um = bChange2um;
+    static qa::AlignWorkstationConfig wsConfig(const QString& strName) {
         qa::AlignWorkstationConfig ws;
-        ws.strName = QStringLiteral("WS0");
+        ws.strName = strName;
         ws.nPositionNum = 2;
         ws.options.offsetMax = qa::OffsetEntry{1.0, 1.0, 0.5};
         for (int k = 0; k < 2; ++k) {
@@ -272,42 +375,93 @@ struct WinRig {
             p.virtualObject.strNode = QStringLiteral("模板");
             ws.vecPositions.push_back(p);
         }
-        cfg.vecWorkstations.push_back(ws);
-        sol.align = cfg.toJson();
+        return ws;
+    }
+    static std::unique_ptr<qa::AlignDataStore> makeStore(const QString& strRoot, const qa::AlignWorkstationConfig& ws) {
         QString strErr;
-        pStore = std::make_unique<qa::AlignDataStore>(qa::AlignDataStore::dirFor(strRoot + QStringLiteral("/align"), QStringLiteral("WS0")), ws.storeShape());
-        if (!pStore->load(&strErr) || !pStore->ensureProductCount(2, &strErr)) return false;
-        if (!pStore->editProducts([](qa::AlignProductTable* pT, QString*) {
+        auto p = std::make_unique<qa::AlignDataStore>(qa::AlignDataStore::dirFor(strRoot + QStringLiteral("/align"), ws.strName), ws.storeShape());
+        if (!p->load(&strErr) || !p->ensureProductCount(2, &strErr)) return nullptr;
+        if (!p->editProducts([](qa::AlignProductTable* pT, QString*) {
                 pT->vecProducts[0].bVirtualObjectEnable = true;
+                pT->vecProducts[1].bVirtualObjectEnable = true;
                 pT->vecProducts[0].arrOffset[3] = qa::OffsetEntry{0.0125, -0.25, 0.123456};
                 return true;
-            }, &strErr)) return false;
-        teach.vecObjectOk = {false, false};
-        teach.vecVirtualOk = {false, false};
+            }, &strErr)) return nullptr;
+        return p;
+    }
+    bool setUp(const QString& strRoot, bool bChange2um, bool bTwoWs = false) {
+        bUm = bChange2um;
+        sol = qv::Solution::makeDefault();
+        qa::AlignConfig cfg;
+        cfg.system.bChange2um = bChange2um;
+        cfg.vecWorkstations.push_back(wsConfig(QStringLiteral("WS0")));
+        if (bTwoWs) {
+            qa::AlignWorkstationConfig ws1 = wsConfig(QStringLiteral("WS1"));
+            ws1.nBvIndex = 1;
+            cfg.vecWorkstations.push_back(ws1);
+        }
+        sol.align = cfg.toJson();
+        pStore = makeStore(strRoot, cfg.vecWorkstations.at(0));
+        if (!pStore) return false;
+        if (bTwoWs) {
+            pStore1 = makeStore(strRoot, cfg.vecWorkstations.at(1));
+            if (!pStore1) return false;
+        }
+        AlignTeachState st0;
+        st0.vecObjectOk = {false, false};
+        st0.vecVirtualOk = {false, false};
+        fake.mapState.insert(QStringLiteral("WS0"), st0);
+        fake.mapOffsets.insert(QStringLiteral("WS0"), {QPointF(-8.2015, -8.3179), QPointF(1.25, 0.5)});
+        AlignTeachState st1 = st0;   // 20261007 ZJH WS1：步数起步 5、上一步成功、带着一组别的偏移
+        st1.nSeq = 5;
+        st1.bLastOk = true;
+        st1.vecOffsets = {QPointF(7.0, 7.0), QPointF(7.0, 7.0)};
+        fake.mapState.insert(QStringLiteral("WS1"), st1);
+        fake.mapOffsets.insert(QStringLiteral("WS1"), st1.vecOffsets);
         AlignHooks h;
         h.fnSolution = [this] { return &sol; };
-        h.fnStore = [this](const QString& strWs) -> qa::AlignDataStore* { return strWs == QStringLiteral("WS0") ? pStore.get() : nullptr; };
+        h.fnStore = [this](const QString& strWs) -> qa::AlignDataStore* {
+            if (strWs == QStringLiteral("WS0")) return pStore.get();
+            if (strWs == QStringLiteral("WS1")) return pStore1.get();
+            return nullptr;
+        };
         h.fnRunning = [] { return true; };
         h.fnStatus = [] { return QVector<AlignStationStatus>(); };
-        h.fnVirtualTeach = [this](const QString&, const AlignTeachRequest& req, QString*) {
-            vecTeach.push_back(req);
-            // 20261007 ZJH 假引擎：下一拍做完（这里直接做）
-            ++teach.nSeq;
-            teach.bLastOk = true;
-            if (req.eStep == AlignTeachStep::SnapObject && req.nPos < teach.vecObjectOk.size()) teach.vecObjectOk[req.nPos] = true;
-            if (req.eStep == AlignTeachStep::SnapVirtual && req.nPos < teach.vecVirtualOk.size()) teach.vecVirtualOk[req.nPos] = true;
-            if (req.eStep == AlignTeachStep::Compute) teach.vecOffsets = {QPointF(-8.2015, -8.3179), QPointF(1.25, 0.5)};
+        h.fnVirtualTeach = [this](const QString& strWs, const AlignTeachRequest& req, quint64* pnId, QString*) {
+            fake.vecPosted.push_back(req);
+            FakeTeachEngine::Pending p;
+            p.strWs = strWs;
+            p.req = req;
+            p.nId = ++fake.mapNextId[strWs];
+            if (pnId) *pnId = p.nId;
+            if (fake.bAuto) fake.complete(p);   // 20261007 ZJH 当场做完
+            else fake.vecPending.push_back(p);  // 20261007 ZJH 排队
             return true;
         };
-        h.fnVirtualTeachState = [this](const QString&, AlignTeachState* pOut) {
-            *pOut = teach;
+        h.fnVirtualTeachState = [this](const QString& strWs, AlignTeachState* pOut) {
+            if (!fake.mapState.contains(strWs)) return false;
+            *pOut = fake.mapState.value(strWs);
             return true;
         };
         pWin = std::make_unique<AlignWindow>(h);
-        pWin->model()->setAuditFn([](const QString&, const QString&, const QString&) {});
+        pWin->model()->setAuditFn([this](const QString& w, const QString&, const QString& t) { lstAudit << (w + QLatin1Char('|') + t); });
         pWin->refresh();
         pump(100);
         return true;
+    }
+    // 20261007 ZJH 本页把四步搜索都做一遍（自动做完）
+    void snapAll() {
+        for (int k = 0; k < 2; ++k) {
+            pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), k);
+            pump(300);
+            pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapVirtual), k);
+            pump(300);
+        }
+    }
+    int teachAudits() const {
+        int n = 0;
+        for (const QString& s : lstAudit) if (s.contains(QStringLiteral("虚拟对象偏移"))) ++n;
+        return n;
     }
 };
 
@@ -319,7 +473,7 @@ int scenarioTeach(const QString& strRoot) {
     // 20261007 ZJH 没搜对象就算：拦下、点名位置 1
     const QString strBlocked = rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0);
     expect(strBlocked.contains(QStringLiteral("对象位置 1")), "compute blocked until objects found");
-    expect(rig.vecTeach.empty(), "nothing posted when blocked");
+    expect(rig.fake.vecPosted.empty(), "nothing posted when blocked");
     // 20261007 ZJH 搜对象 1、2，搜虚拟对象 1、2
     for (int k = 0; k < 2; ++k) {
         expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), k).isEmpty(), "snap object posted");
@@ -328,19 +482,128 @@ int scenarioTeach(const QString& strRoot) {
         expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapVirtual), k).isEmpty(), "snap virtual posted");
         pump(400);
     }
-    expect(rig.vecTeach.size() == 4, "four snaps posted");
+    expect(rig.fake.vecPosted.size() == 4, "four snaps posted");
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).isEmpty(), "compute posted");
     pump(400);
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("偏移算好了")), "offsets computed");
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted");
     pump(400);
-    expect(!rig.vecTeach.empty() && rig.vecTeach.back().eStep == AlignTeachStep::Save && rig.vecTeach.back().vecOffsets.size() == 2
-               && rig.vecTeach.back().vecOffsets.at(0) == QPointF(-8.2015, -8.3179), "save carries the computed offsets");
+    expect(!rig.fake.vecPosted.empty() && rig.fake.vecPosted.back().eStep == AlignTeachStep::Save && rig.fake.vecPosted.back().vecOffsets.size() == 2
+               && rig.fake.vecPosted.back().vecOffsets.at(0) == QPointF(-8.2015, -8.3179), "save carries the computed offsets");
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("已写进当前品种")), "save finished");
+    expect(rig.teachAudits() == 1, "one audit after a successful save");
     // 20261007 ZJH 品种没开虚拟对象：拦下
     QString strErr;
     rig.pStore->editProducts([](qa::AlignProductTable* pT, QString*) { pT->vecProducts[0].bVirtualObjectEnable = false; return true; }, &strErr);
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), 0).contains(QStringLiteral("没有开启虚拟对象")), "blocked when product has no virtual object");
+    return g_nFails;
+}
+
+// 20261007 ZJH 评审 M2：等 WS0 的一步时切到 WS1——不认 WS1 的状态、不把 WS1 的偏移当算好；WS0 的结果在 WS1 页上不收场；切回 WS0 按 WS0 的结果收场
+int scenarioTeachWs(const QString& strRoot) {
+    WinRig rig;
+    if (!rig.setUp(strRoot, false, true)) { expect(false, "setup"); return g_nFails; }
+    rig.pWin->showPage(5);
+    pump(50);
+    rig.snapAll();
+    rig.fake.bAuto = false;                                                             // 20261007 ZJH 之后的步排队
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).isEmpty(), "compute on WS0 posted");
+    pump(50);
+    expect(!rig.pWin->workstationComboEnabled(), "workstation combo disabled while a step is pending");
+    rig.pWin->selectWorkstationForTest(1);                                              // 20261007 ZJH 硬换到 WS1
+    pump(400);
+    expect(!rig.pWin->teachStatusText().contains(QStringLiteral("偏移算好了")), "WS1 state is not taken as the WS0 compute result");
+    expect(!rig.pWin->teachSaveEnabled(), "no offsets taken from WS1");
+    rig.fake.completeNext();                                                            // 20261007 ZJH WS0 的计算做完（页上是 WS1）
+    pump(400);
+    expect(!rig.pWin->teachSaveEnabled(), "WS0 result not applied while WS1 is shown");
+    rig.pWin->selectWorkstationForTest(0);                                              // 20261007 ZJH 切回 WS0
+    pump(400);
+    expect(rig.pWin->teachStatusText().contains(QStringLiteral("偏移算好了")), "settled with the WS0 result after switching back");
+    expect(rig.pWin->teachSaveEnabled(), "save enabled with WS0 offsets");
+    expect(rig.pWin->workstationComboEnabled(), "combo enabled again");
+    rig.fake.bAuto = true;
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted");
+    pump(400);
+    expect(!rig.fake.vecPosted.empty() && rig.fake.vecPosted.back().eStep == AlignTeachStep::Save && rig.fake.vecPosted.back().vecOffsets.size() == 2
+               && rig.fake.vecPosted.back().vecOffsets.at(0) == QPointF(-8.2015, -8.3179), "save carries the WS0 offsets, not WS1's");
+    return g_nFails;
+}
+
+// 20261007 ZJH 评审 m3：一步超时后，它迟到的完成不被下一步认领；下一步按自己的请求号收场
+int scenarioTeachLate(const QString& strRoot) {
+    WinRig rig;
+    if (!rig.setUp(strRoot, false)) { expect(false, "setup"); return g_nFails; }
+    rig.pWin->showPage(5);
+    pump(50);
+    rig.fake.bAuto = false;
+    rig.pWin->setTeachWaitLimitForTest(300);                                            // 20261007 ZJH 0.3 s 没回应按超时
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), 0).isEmpty(), "first step posted");
+    pump(800);
+    expect(rig.pWin->teachStatusText().contains(QStringLiteral("没有回应")), "first step timed out");
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), 1).isEmpty(), "second step posted");
+    rig.fake.completeNext();                                                            // 20261007 ZJH 第一步迟到的完成
+    pump(200);
+    expect(!rig.pWin->teachStatusText().contains(QStringLiteral("完成")), "late completion of the timed-out step is not claimed");
+    expect(rig.pWin->teachStatusText().contains(QStringLiteral("正在")), "still waiting for the second step");
+    rig.fake.completeNext();                                                            // 20261007 ZJH 第二步做完
+    pump(400);
+    expect(rig.pWin->teachStatusText().contains(QStringLiteral("搜对象位置 2 完成")), "second step settles with its own id");
+    return g_nFails;
+}
+
+// 20261007 ZJH 评审 m2：前置校验用本页本次会话自己的「已搜到」标志（BV vbPosIndex / vbVirtualPosIndex），不看引擎结果槽；换品种清零
+int scenarioTeachFlags(const QString& strRoot) {
+    WinRig rig;
+    if (!rig.setUp(strRoot, false)) { expect(false, "setup"); return g_nFails; }
+    AlignTeachState& st = rig.fake.mapState[QStringLiteral("WS0")];
+    st.vecObjectOk = {true, true};                                                      // 20261007 ZJH 引擎结果槽早就 OK（别处搜过的）
+    st.vecVirtualOk = {true, true};
+    rig.pWin->showPage(5);
+    pump(50);
+    const QString strWhy = rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0);
+    expect(strWhy.contains(QStringLiteral("先「搜对象」")), "compute blocked: this page has not searched the objects");
+    expect(rig.fake.vecPosted.empty(), "nothing posted");
+    for (int k = 0; k < 2; ++k) {                                                       // 20261007 ZJH 本页搜两个对象
+        rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), k);
+        pump(300);
+    }
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).contains(QStringLiteral("先「搜虚拟对象」")),
+           "compute blocked: this page has not searched the virtual objects");
+    for (int k = 0; k < 2; ++k) {
+        rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapVirtual), k);
+        pump(300);
+    }
+    // 20261007 ZJH 换当前品种：本页的标志清零
+    QString strErr;
+    rig.pStore->editProducts([](qa::AlignProductTable* pT, QString*) { pT->nCurrentIndex = 1; return true; }, &strErr);
+    rig.pWin->refresh();
+    pump(200);
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).contains(QStringLiteral("先「搜对象」")),
+           "flags cleared after the current product changed");
+    rig.snapAll();
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).isEmpty(), "compute allowed after this page searched all");
+    return g_nFails;
+}
+
+// 20261007 ZJH 评审 m1：「保存」引擎回失败不记审计；回成功才记一条
+int scenarioTeachAudit(const QString& strRoot) {
+    WinRig rig;
+    if (!rig.setUp(strRoot, false)) { expect(false, "setup"); return g_nFails; }
+    rig.pWin->showPage(5);
+    pump(50);
+    rig.snapAll();
+    rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0);
+    pump(300);
+    rig.fake.bFailSave = true;                                                          // 20261007 ZJH 保存回失败
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted");
+    pump(400);
+    expect(rig.pWin->teachStatusText().contains(QStringLiteral("失败")), "save failure shown");
+    expect(rig.teachAudits() == 0, "no audit when the engine failed to save");
+    rig.fake.bFailSave = false;
+    expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted again");
+    pump(400);
+    expect(rig.teachAudits() == 1, "one audit after the engine saved");
     return g_nFails;
 }
 
@@ -419,7 +682,13 @@ int runAlignUiChild(int argc, char** argv) {
     int nRc = 91;
     if (strScenario == QStringLiteral("pick-confirm")) nRc = scenarioPickConfirm();
     else if (strScenario == QStringLiteral("pick-expire")) nRc = scenarioPickExpire();
+    else if (strScenario == QStringLiteral("pick-frame")) nRc = scenarioPickFrame();
+    else if (strScenario == QStringLiteral("pick-display")) nRc = scenarioPickDisplay();
     else if (strScenario == QStringLiteral("display")) nRc = scenarioDisplay();
+    else if (strScenario == QStringLiteral("teach-ws")) nRc = scenarioTeachWs(strRoot);
+    else if (strScenario == QStringLiteral("teach-late")) nRc = scenarioTeachLate(strRoot);
+    else if (strScenario == QStringLiteral("teach-flags")) nRc = scenarioTeachFlags(strRoot);
+    else if (strScenario == QStringLiteral("teach-audit")) nRc = scenarioTeachAudit(strRoot);
     else if (strScenario == QStringLiteral("teach")) nRc = scenarioTeach(strRoot);
     else if (strScenario == QStringLiteral("um")) nRc = scenarioUm(strRoot);
     else if (strScenario == QStringLiteral("import-check")) nRc = scenarioImportCheck(strRoot);
@@ -475,4 +744,52 @@ TEST_CASE("P2-5b R-127 导入页「共用相机各位置用自己的取图变换
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS import-check")));
+}
+
+TEST_CASE("P2-5b 评审 M1 就地手动选点只在定位失败那一帧上点：先到的提示条确认灰着、失败那一帧穿透冻结、旧帧上的点清掉、之后的新帧不刷、回答带帧时刻") {
+    QString strOut;
+    const int nRc = runAlignUiChildProcess(QStringLiteral("pick-frame"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS pick-frame")));
+}
+
+TEST_CASE("P2-5b 评审 m5 选点进行中 FCPI 切显示：正在点的那一格保持可见，收场后补切") {
+    QString strOut;
+    const int nRc = runAlignUiChildProcess(QStringLiteral("pick-display"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS pick-display")));
+}
+
+TEST_CASE("P2-5b 评审 M2 示教等待中切工位：不认另一工位的状态与偏移、等待中工位下拉灰着、切回按原工位的结果收场") {
+    QString strOut;
+    const int nRc = runAlignUiChildProcess(QStringLiteral("teach-ws"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS teach-ws")));
+}
+
+TEST_CASE("P2-5b 评审 m3 示教按请求号收场：超时那一步迟到的完成不被下一步认领") {
+    QString strOut;
+    const int nRc = runAlignUiChildProcess(QStringLiteral("teach-late"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS teach-late")));
+}
+
+TEST_CASE("P2-5b 评审 m2 示教前置校验用本页自己的已搜到标志（BV vbPosIndex）：引擎槽早已 OK 也要先在本页搜；换品种清零") {
+    QString strOut;
+    const int nRc = runAlignUiChildProcess(QStringLiteral("teach-flags"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS teach-flags")));
+}
+
+TEST_CASE("P2-5b 评审 m1 示教「保存」的审计在引擎回成功之后记：回失败不记") {
+    QString strOut;
+    const int nRc = runAlignUiChildProcess(QStringLiteral("teach-audit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS teach-audit")));
 }

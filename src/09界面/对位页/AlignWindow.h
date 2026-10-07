@@ -60,6 +60,12 @@ public:
     // 20261007 ZJH P2-5b 用例与截图夹具：虚拟对象页点一步（与点按钮同一条路）；返回被前置校验拦下的原因（空 = 投出去了或钩子失败，看状态行）
     QString teachStepForTest(int nStep, int nPos);
     QString teachStatusText() const { return m_strTeachText; }   // 20261007 ZJH 虚拟对象页状态行
+    // 20261007 ZJH P2-5b 评审 M2 / m3 用例：换顶上的工位下拉（与用户选一项同一条路，下拉灰着也照换——核的是换了之后的收场）、下拉亮没亮、
+    // 「保存」亮没亮（= 本页算过偏移）、示教一步最多等多久（缺省按该工位手动选点上限 + 30 s）
+    void selectWorkstationForTest(int nIndex);
+    bool workstationComboEnabled() const;
+    bool teachSaveEnabled() const;
+    void setTeachWaitLimitForTest(qint64 nMs) { m_nTeachWaitLimitForTestMs = nMs; }
     QString productCellText(int nRow, int nCol) const;           // 20261007 ZJH 补偿表一格的显示文字（μm 显示用例）
     QStringList offsetHeaders() const;                            // 20261007 ZJH 补偿表表头（μm 显示用例）
     bool importOwnTransferChecked() const;                        // 20261007 ZJH 导入页「各位置用自己的取图变换」勾没勾（缺省不勾）
@@ -129,6 +135,10 @@ private:
     QString onTeachStep(int nStep, int nPos);        // 20261007 ZJH 点了一步：前置校验 → 投给引擎 → 等结果（返回拦下的原因）
     void pollTeach();                                // 20261007 ZJH 等一步的结果（引擎示教状态的 nSeq 涨 1）
     void setTeachStatus(const QString& strText, AlignTone eTone);   // 20261007 ZJH 状态行
+    // 20261007 ZJH P2-5b 评审 m2：本页本次会话的「已搜到」标志与算过的偏移一并作废（换工位 / 换品种 / 换扩展号 / 引擎起停）
+    void clearTeachSession();
+    // 20261007 ZJH P2-5b 评审 M2：进入 / 结束「等一步」——等待期间顶上工位下拉灰着（页等的是投递时那个工位）
+    void setTeachWaiting(bool bWaiting);
     AlignPageModel* m_pModel = nullptr;      // 20261005 ZJH 逻辑层（子对象）
     QComboBox* m_pWsCombo = nullptr;         // 20261005 ZJH 顶上的 BV 工位下拉（data = 工位下标）
     QTabWidget* m_pTabs = nullptr;           // 20261005 ZJH 五个页签
@@ -193,14 +203,24 @@ private:
     QString m_strTeachText;                  // 20261007 ZJH 状态行文字
     AlignTone m_eTeachTone = AlignTone::Normal;   // 20261007 ZJH 状态行语气
     QTimer* m_pTeachTimer = nullptr;         // 20261007 ZJH 等结果的轮询（150 ms，只在等时跑）
-    QElapsedTimer m_teachWait;               // 20261007 ZJH 这一步等了多久（30 s 没结果按没回应）
+    QElapsedTimer m_teachWait;               // 20261007 ZJH 这一步等了多久（超过上限按没回应）
     bool m_bTeachWaiting = false;            // 20261007 ZJH 正在等一步
-    quint64 m_nTeachSeq0 = 0;                // 20261007 ZJH 投之前的步数（涨 1 = 做完）
+    // 20261007 ZJH P2-5b 评审 m3：按请求号认自己那一步（原来按 nSeq 涨 1 认——超时后迟到的完成会被下一步认领）
+    quint64 m_nTeachPendingReq = 0;          // 20261007 ZJH 在等的那一步的请求号（引擎分配）
+    // 20261007 ZJH P2-5b 评审 M2：投递时的工位名——轮询按它取状态（原来按当前下拉取，等待中切工位就认了别的工位的步数与偏移）
+    QString m_strTeachPendingWs;
+    AlignTeachRequest m_teachPendingReq;     // 20261007 ZJH 在等的那一步（「保存」成功后按它记审计，评审 m1）
+    qint64 m_nTeachWaitLimitMs = 0;          // 20261007 ZJH 这一步最多等多久（评审 m3：该工位手动选点上限 + 30 s）
     int m_nTeachPendingStep = 0;             // 20261007 ZJH 在等的是哪一步（AlignTeachStep 的整数值）
     int m_nTeachPendingPos = 0;              // 20261007 ZJH 在等的位置
     AlignTeachState m_teachState;            // 20261007 ZJH 最近一次取到的引擎示教状态
     QVector<QPointF> m_vecTeachOffsets;      // 20261007 ZJH 算出来的偏移（N 个，存的就是它）
     bool m_bTeachHasOffsets = false;         // 20261007 ZJH 算过没有
+    // 20261007 ZJH P2-5b 评审 m2：本页本次会话搜成功过的位置（BV vbPosIndex / vbVirtualPosIndex：搜成功置真、搜失败置假）
+    QVector<bool> m_vecTeachObjFound;        // 20261007 ZJH 对象
+    QVector<bool> m_vecTeachVirFound;        // 20261007 ZJH 虚拟对象
+    int m_nTeachProduct = -2;                // 20261007 ZJH 这些标志属于哪个当前品种（−2 = 还没看过；换了就作废）
+    qint64 m_nTeachWaitLimitForTestMs = 0;   // 20261007 ZJH P2-5b 评审 m3 用例：等一步的上限（0 = 按工位配置算）
 };
 
 }  // namespace quartz::ui

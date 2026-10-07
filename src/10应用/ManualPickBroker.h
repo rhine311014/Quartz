@@ -43,7 +43,8 @@ public:
     void setPointMapper(PointMapFn fn) { m_fnMap = std::move(fn); }
     // 20261007 ZJH 控制线程：BV 工位 strWorkstation 的端口（第一次要时建，之后同一个；本对象持有）。AlignAssembler::setManualPickPortProvider 用
     align::IManualPickPort* portFor(const QString& strWorkstation);
-    // 20261007 ZJH 主线程：界面回答了一次请求（确认 / 放弃 / 倒计时到期）。不认识的号（已撤销、已回答）忽略。确认时按换算后的点交给引擎
+    // 20261007 ZJH 主线程：界面回答了一次请求（确认 / 放弃 / 倒计时到期）。不认识的号（已撤销、已回答）忽略。确认时按换算后的点交给引擎。
+    // 20261007 ZJH P2-5b 评审 M1：确认的点不在定位失败那一帧上（回答的帧时刻 ≠ 请求的，请求带了时刻才核）→ 拒收、按没选成
     void answer(const ui::AlignManualPickAnswer& a);
     int pendingCount() const;   // 20261007 ZJH 还在等界面的请求数（用例与诊断）
 
@@ -57,6 +58,7 @@ private:
         quint64 nEngineId = 0;                                         // 20261007 ZJH 引擎给的请求号
         QString strStation;                                            // 20261007 ZJH 位置工位（换算坐标用）
         QString strNode;                                               // 20261007 ZJH 定位节点（换算坐标用）
+        qint64 nFrameTsUs = 0;                                         // 20261007 ZJH P2-5b 评审 M1：定位失败那一帧的采集时刻（回答要点在这一帧上；0 = 引擎没给，不核）
         align::ManualPickState eState = align::ManualPickState::Pending;   // 20261007 ZJH 状态
         align::ManualPickResult result;                                // 20261007 ZJH 点好时的结果（定位节点坐标系）
     };

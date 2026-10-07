@@ -193,6 +193,9 @@ struct AlignVirtualTeachRequest {
     int nEx = 0;                  // 20261006 ZJH 扩展号（Compute / ComputeManual / Save；越出 [0, 扩展数] 按 0）
     QVector<Vec2> vecManual;      // 20261006 ZJH 手输偏移（ComputeManual，Mark 坐标系 mm，N 个）
     QVector<Vec2> vecOffsets;     // 20261006 ZJH 要存的偏移（Save，N 个）
+    // 20261007 ZJH P2-5b 评审 m3：请求号（postVirtualTeach 投递时分配、调用方填的值被覆盖；本引擎对象内单调递增、从 1 起）。
+    // 引擎做完这一步把它回显到 AlignVirtualTeachState::nLastRequestId——界面按号对，超时后迟到的完成不会被下一步认领
+    quint64 nRequestId = 0;
 };
 // 20261006 ZJH P2-3 虚拟对象示教的状态（状态快照里带着；只在引擎线程上改）
 struct AlignVirtualTeachState {
@@ -202,6 +205,7 @@ struct AlignVirtualTeachState {
     QVector<bool> vecObjectOk;    // 20261006 ZJH 各位置对象结果槽有没有有效结果（N 个）
     QVector<bool> vecVirtualOk;   // 20261006 ZJH 各位置虚拟对象结果槽有没有有效结果（N 个）
     QVector<Vec2> vecOffsets;     // 20261006 ZJH 最近一次 Compute / ComputeManual 算出的偏移（N 个；分离时后半为 0）
+    quint64 nLastRequestId = 0;   // 20261007 ZJH P2-5b 评审 m3：最近处理完的那一步的请求号（0 = 还没处理过；界面按它认自己那一步）
 };
 
 // 20261005 ZJH 一个结果槽的摘要（界面与用例看）

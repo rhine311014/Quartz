@@ -59,7 +59,7 @@ ui::AlignHooks AlignWiring::makeHooks() {
     hooks.fnStartStop = [this](bool bStart, QString* pErr) { return startStop(bStart, pErr); };  // 20261006 ZJH 起停
     hooks.fnRunning = [this] { return running(); };                                              // 20261006 ZJH 在不在跑
     hooks.fnReloadToolParams = [this](const QString& strWs) { reloadToolParams(strWs); };        // 20261007 ZJH P2-3 评审 M1 对位工具重载
-    hooks.fnVirtualTeach = [this](const QString& strWs, const ui::AlignTeachRequest& req, QString* pErr) { return virtualTeach(strWs, req, pErr); };   // 20261007 ZJH P2-5b 示教一步
+    hooks.fnVirtualTeach = [this](const QString& strWs, const ui::AlignTeachRequest& req, quint64* pnId, QString* pErr) { return virtualTeach(strWs, req, pnId, pErr); };   // 20261007 ZJH P2-5b 示教一步（评审 m3 带回请求号）
     hooks.fnVirtualTeachState = [this](const QString& strWs, ui::AlignTeachState* pOut) { return virtualTeachState(strWs, pOut); };                   // 20261007 ZJH P2-5b 示教状态
     return hooks;   // 20261006 ZJH 交给窗口
 }
@@ -102,17 +102,18 @@ ui::AlignTeachState AlignWiring::fromEngineTeach(const align::AlignVirtualTeachS
     s.vecObjectOk = st.vecObjectOk;      // 20261007 ZJH 对象结果
     s.vecVirtualOk = st.vecVirtualOk;    // 20261007 ZJH 虚拟对象结果
     for (const align::Vec2& v : st.vecOffsets) s.vecOffsets.push_back(QPointF(v.dX, v.dY));   // 20261007 ZJH 偏移
+    s.nLastRequestId = st.nLastRequestId;   // 20261007 ZJH P2-5b 评审 m3：最近处理完的请求号
     return s;   // 20261007 ZJH 交回
 }
 
-bool AlignWiring::virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, QString* pErr) {
+bool AlignWiring::virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, quint64* pnRequestId, QString* pErr) {
     align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎
     // 20261007 ZJH 没装配好：说原因
     if (pEngine == nullptr) {
         if (pErr != nullptr) *pErr = QCoreApplication::translate("quartz::app::AlignWiring", "对位工位 %1 没有装配好（方案里没有它，或装配失败）").arg(strWorkstation);
         return false;
     }
-    return pEngine->postVirtualTeach(toEngineTeach(req), pErr);   // 20261007 ZJH 投（没在跑 / 排队满引擎自己说原因）
+    return pEngine->postVirtualTeach(toEngineTeach(req), pErr, pnRequestId);   // 20261007 ZJH 投（没在跑 / 排队满引擎自己说原因；评审 m3 交回请求号）
 }
 
 bool AlignWiring::virtualTeachState(const QString& strWorkstation, ui::AlignTeachState* pOut) const {

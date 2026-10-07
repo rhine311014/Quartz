@@ -26,11 +26,13 @@ public:
     void showPrompt(const AlignManualPickPrompt& prompt, const QString& strWhere, int nQueued);
     void setRemaining(int nRemainMs);                 // 20261007 ZJH 倒计时（毫秒）
     void setQueued(int nQueued);                      // 20261007 ZJH 后面还排着几个（0 = 不显示）
-    void setPicked(bool bPicked, const QPointF& pt);  // 20261007 ZJH 点过没有（点过「确认」才亮）与点在哪（原图列、行）
+    // 20261007 ZJH 点过没有与点在哪（原图列、行）。「确认」亮 = 点过且 bCanConfirm（P2-5b 评审 M1：画面不是定位失败那一帧时灰着）
+    void setPicked(bool bPicked, const QPointF& pt, bool bCanConfirm = true);
     void setNote(const QString& strNote);             // 20261007 ZJH 附加提醒（空 = 没有；琥珀色）
     QString titleText() const;                        // 20261007 ZJH 标题全文（用例与截图核对）
     QString remainText() const;                       // 20261007 ZJH 倒计时全文
     QString hintText() const;                         // 20261007 ZJH 说明全文
+    QString noteText() const;                         // 20261007 ZJH P2-5b 评审 M1：附加提醒全文（空 = 没有；用例核对）
     bool confirmEnabled() const;                      // 20261007 ZJH 「确认」亮没亮
 
 signals:

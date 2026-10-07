@@ -184,7 +184,15 @@ AlignWindow::AlignWindow(AlignHooks hooks, QWidget* pParent) : QWidget(pParent, 
     m_pTeachTimer->setInterval(150);                                            // 20261007 ZJH 150 ms
     connect(m_pTeachTimer, &QTimer::timeout, this, [this] { pollTeach(); });    // 20261007 ZJH 到点看一次
     // 20261007 ZJH P2-5b 示教页跟着：引擎起停、品种表变了（当前品种 / 虚拟对象使能）、草稿重读
-    connect(m_pModel, &AlignPageModel::engineStateChanged, this, [this] { refreshTeachPage(); });
+    // 20261007 ZJH P2-5b 评审 m2：引擎起停了——引擎的结果槽重来，本页搜过的标志作废；在等的那一步随停机被引擎丢弃，不再等（评审 m3）
+    connect(m_pModel, &AlignPageModel::engineStateChanged, this, [this] {
+        if (m_bTeachWaiting) {                                                    // 20261007 ZJH 有一步在等
+            setTeachWaiting(false);                                               // 20261007 ZJH 不等了
+            setTeachStatus(tr("对位引擎起停了：%1 作废，请重做").arg(alignTeachStepText(static_cast<AlignTeachStep>(m_nTeachPendingStep), m_nTeachPendingPos)), AlignTone::Warn);
+        }
+        clearTeachSession();                                                      // 20261007 ZJH 本页标志与偏移作废
+        refreshTeachPage();                                                       // 20261007 ZJH 重摆
+    });
     connect(m_pModel, &AlignPageModel::productsChanged, this, [this](int) { QTimer::singleShot(0, this, [this] { refreshTeachPage(); }); });
     connect(m_pModel, &AlignPageModel::structureReloaded, this, [this] { QTimer::singleShot(0, this, [this] { refreshTeachPage(); }); });
     // 20261005 ZJH 换主题：局部样式的状态行与表格判定色要重新上色
@@ -258,8 +266,7 @@ void AlignWindow::onWsChanged() {
     scheduleStructureRebuild();   // 20261005 ZJH 结构页换成这个工位
     refreshProductPage();         // 20261005 ZJH 品种页
     refreshCalibProducts();       // 20261005 ZJH 标定页
-    m_vecTeachOffsets.clear();    // 20261007 ZJH P2-5b 换了工位：示教页算过的偏移作废
-    m_bTeachHasOffsets = false;   // 20261007 ZJH 没算过
+    clearTeachSession();          // 20261007 ZJH P2-5b 换了工位：示教页算过的偏移与本页搜过的标志作废（评审 m2）
     m_teachState = AlignTeachState();   // 20261007 ZJH 引擎状态重取
     refreshTeachPage();           // 20261007 ZJH P2-5b 虚拟对象页
 }
@@ -1174,7 +1181,8 @@ constexpr int kTeachColManX = 5;       // 20261007 ZJH 手输偏移 X（mm）
 constexpr int kTeachColManY = 6;       // 20261007 ZJH 手输偏移 Y（mm）
 constexpr int kTeachColOffset = 7;     // 20261007 ZJH 算出的偏移
 constexpr int kTeachCols = 8;          // 20261007 ZJH 列数
-constexpr qint64 kTeachWaitMaxMs = 30000;   // 20261007 ZJH 一步最多等多久（拍照 + 读轴位通常 < 2 s；30 s 没回应按引擎没回应）
+// 20261007 ZJH P2-5b 评审 m3：一步最多等「该工位手动选点上限 + 这么多」（拍照 + 读轴位通常 < 2 s；原来固定 30 s，比手动选点上限 60 s 还短）
+constexpr qint64 kTeachWaitMarginMs = 30000;
 
 }  // namespace
 
@@ -1225,10 +1233,10 @@ QWidget* AlignWindow::buildTeachPage() {
     connect(m_pBtnTeachSave, &QPushButton::clicked, this, [this] { onTeachStep(static_cast<int>(AlignTeachStep::Save), 0); });   // 20261007 ZJH 保存
     connect(m_pTeachManual, &QRadioButton::toggled, this, [this] { refreshTeachPage(); });   // 20261007 ZJH 换模式：手输框与「搜虚拟对象」可用状态跟着变
     // 20261007 ZJH 换扩展号：BV 切扩展号清空搜索标志、重载轴位——这里作废算过的偏移（偏移按扩展号存）
+    // 20261007 ZJH P2-5b 评审 m2：BV 切扩展号同样清搜索标志（vbPosIndex / vbVirtualPosIndex），本页照做
     connect(m_pTeachEx, &QComboBox::activated, this, [this] {
-        m_vecTeachOffsets.clear();
-        m_bTeachHasOffsets = false;
-        refreshTeachPage();
+        clearTeachSession();      // 20261007 ZJH 偏移与搜索标志作废
+        refreshTeachPage();       // 20261007 ZJH 重摆
     });
     return pPage;                             // 20261007 ZJH 返回页
 }
@@ -1239,14 +1247,37 @@ void AlignWindow::setTeachStatus(const QString& strText, AlignTone eTone) {
     setStatus(m_pLblTeach, strText, eTone);   // 20261007 ZJH 显示
 }
 
+void AlignWindow::clearTeachSession() {
+    m_vecTeachOffsets.clear();                // 20261007 ZJH 算过的偏移作废
+    m_bTeachHasOffsets = false;               // 20261007 ZJH 没算过
+    m_vecTeachObjFound.clear();               // 20261007 ZJH 对象：都没搜过
+    m_vecTeachVirFound.clear();               // 20261007 ZJH 虚拟对象：都没搜过
+}
+
+void AlignWindow::setTeachWaiting(bool bWaiting) {
+    m_bTeachWaiting = bWaiting;               // 20261007 ZJH 记下
+    // 20261007 ZJH 等待中工位下拉灰着（评审 M2）；不等了亮（原来一直亮着）
+    m_pWsCombo->setEnabled(!bWaiting);
+    if (bWaiting) {
+        m_pTeachTimer->start();               // 20261007 ZJH 开始轮询
+    } else {
+        m_pTeachTimer->stop();                // 20261007 ZJH 不再轮询
+    }
+}
+
 void AlignWindow::refreshTeachPage() {
     if (!m_pTeachTable) return;                                   // 20261007 ZJH 还没建好
     const int nWs = currentWs();                                  // 20261007 ZJH 工位
     AlignTeachContext ctx = m_pModel->teachContext(nWs);          // 20261007 ZJH 前置校验的上下文
     AlignTeachState st;                                           // 20261007 ZJH 引擎里的示教状态
     if (!m_bTeachWaiting && m_pModel->teachState(nWs, &st)) m_teachState = st;   // 20261007 ZJH 不在等的时候才取（等的时候 pollTeach 取）
-    ctx.vecObjectOk = m_teachState.vecObjectOk;                   // 20261007 ZJH 对象结果
-    ctx.vecVirtualOk = m_teachState.vecVirtualOk;                 // 20261007 ZJH 虚拟对象结果
+    // 20261007 ZJH P2-5b 评审 m2：当前品种换了（PLC 切品种、品种页切）——本页搜过的标志与算过的偏移作废（偏移按当前品种存，算的是旧品种的）
+    if (ctx.nProduct != m_nTeachProduct) {
+        if (m_nTeachProduct != -2) clearTeachSession();           // 20261007 ZJH 第一次看不算「换了」
+        m_nTeachProduct = ctx.nProduct;                           // 20261007 ZJH 记下
+    }
+    ctx.vecObjectOk = m_vecTeachObjFound;                         // 20261007 ZJH 评审 m2：本页搜成功过的对象位置
+    ctx.vecVirtualOk = m_vecTeachVirFound;                        // 20261007 ZJH 评审 m2：本页搜成功过的虚拟对象位置
     ctx.bHasOffsets = m_bTeachHasOffsets;                         // 20261007 ZJH 算过没有
     const int nTeach = alignTeachPositionCount(ctx.nPositionNum, ctx.bSeparate);   // 20261007 ZJH 示教用的位置个数
     const bool bManualOk = alignTeachManualAllowed(ctx.nPositionNum, ctx.bSeparate); // 20261007 ZJH 能不能手输
@@ -1294,8 +1325,8 @@ void AlignWindow::refreshTeachPage() {
     }
     const bool bCan = m_pModel->canEdit() && !m_bTeachWaiting;      // 20261007 ZJH 能不能点（没权限 / 正在等一步都不能）
     for (int k = 0; k < nTeach; ++k) {
-        const bool bObjOk = k < m_teachState.vecObjectOk.size() && m_teachState.vecObjectOk.at(k);    // 20261007 ZJH 对象搜到没有
-        const bool bVirOk = k < m_teachState.vecVirtualOk.size() && m_teachState.vecVirtualOk.at(k);  // 20261007 ZJH 虚拟对象搜到没有
+        const bool bObjOk = k < m_vecTeachObjFound.size() && m_vecTeachObjFound.at(k);    // 20261007 ZJH 对象本页搜到没有（评审 m2）
+        const bool bVirOk = k < m_vecTeachVirFound.size() && m_vecTeachVirFound.at(k);    // 20261007 ZJH 虚拟对象本页搜到没有（评审 m2）
         m_pTeachTable->item(k, kTeachColObj)->setText(bObjOk ? QStringLiteral("OK") : QStringLiteral("—"));   // 20261007 ZJH 对象结果
         applyToneToItem(m_pTeachTable->item(k, kTeachColObj), bObjOk ? AlignTone::Ok : AlignTone::Dim);
         m_pTeachTable->item(k, kTeachColVir)->setText(bManual ? tr("（手输）") : (bVirOk ? QStringLiteral("OK") : QStringLiteral("—")));   // 20261007 ZJH 虚拟对象结果
@@ -1314,6 +1345,18 @@ void AlignWindow::refreshTeachPage() {
     m_pBtnTeachSave->setEnabled(bCan && m_bTeachHasOffsets);       // 20261007 ZJH 算过才能存
 }
 
+void AlignWindow::selectWorkstationForTest(int nIndex) {
+    if (nIndex >= 0 && nIndex < m_pWsCombo->count()) m_pWsCombo->setCurrentIndex(nIndex);   // 20261007 ZJH 与用户选一项同一条路（发 currentIndexChanged）
+}
+
+bool AlignWindow::workstationComboEnabled() const {
+    return m_pWsCombo->isEnabled();   // 20261007 ZJH 顶上工位下拉亮没亮
+}
+
+bool AlignWindow::teachSaveEnabled() const {
+    return m_pBtnTeachSave != nullptr && m_pBtnTeachSave->isEnabled();   // 20261007 ZJH 「保存」亮没亮
+}
+
 QString AlignWindow::teachStepForTest(int nStep, int nPos) {
     return onTeachStep(nStep, nPos);   // 20261007 ZJH 与点按钮同一条路
 }
@@ -1324,10 +1367,14 @@ QString AlignWindow::onTeachStep(int nStep, int nPos) {
     if (m_bTeachWaiting) return tr("上一步还没做完");                  // 20261007 ZJH 防重入（按钮这时是灰的）
     AlignTeachContext ctx = m_pModel->teachContext(nWs);               // 20261007 ZJH 前置校验的上下文
     AlignTeachState st;                                                // 20261007 ZJH 引擎里现在的示教状态
-    const bool bHasState = m_pModel->teachState(nWs, &st);             // 20261007 ZJH 取到没有
-    if (bHasState) m_teachState = st;                                  // 20261007 ZJH 用最新的
-    ctx.vecObjectOk = m_teachState.vecObjectOk;                        // 20261007 ZJH 对象结果
-    ctx.vecVirtualOk = m_teachState.vecVirtualOk;                      // 20261007 ZJH 虚拟对象结果
+    if (m_pModel->teachState(nWs, &st)) m_teachState = st;             // 20261007 ZJH 取到就用最新的
+    // 20261007 ZJH P2-5b 评审 m2：当前品种换了还没刷新到页上——标志与偏移先作废，再校验
+    if (ctx.nProduct != m_nTeachProduct) {
+        if (m_nTeachProduct != -2) clearTeachSession();                // 20261007 ZJH 第一次看不算「换了」
+        m_nTeachProduct = ctx.nProduct;                                // 20261007 ZJH 记下
+    }
+    ctx.vecObjectOk = m_vecTeachObjFound;                              // 20261007 ZJH 评审 m2：本页搜成功过的对象位置（不看引擎结果槽）
+    ctx.vecVirtualOk = m_vecTeachVirFound;                             // 20261007 ZJH 评审 m2：本页搜成功过的虚拟对象位置
     ctx.bHasOffsets = m_bTeachHasOffsets;                              // 20261007 ZJH 算过没有
     const bool bManual = m_pTeachManual->isChecked();                  // 20261007 ZJH 模式
     // 20261007 ZJH BV 对话框的前置校验：不过就说原因、不投
@@ -1350,17 +1397,21 @@ QString AlignWindow::onTeachStep(int nStep, int nPos) {
     }
     if (eStep == AlignTeachStep::Save) req.vecOffsets = m_vecTeachOffsets;   // 20261007 ZJH 存的就是算出来的那组
     QString strErr;                                                    // 20261007 ZJH 投不进去的原因
-    const quint64 nSeq0 = bHasState ? m_teachState.nSeq : 0;           // 20261007 ZJH 投之前的步数
-    if (!m_pModel->postTeach(nWs, req, &strErr)) {
+    quint64 nReqId = 0;                                                // 20261007 ZJH 评审 m3：引擎分配的请求号
+    if (!m_pModel->postTeach(nWs, req, &strErr, &nReqId)) {
         setTeachStatus(tr("%1 没做：%2").arg(alignTeachStepText(eStep, nPos), strErr), AlignTone::Ng);   // 20261007 ZJH 红
         return QString();                                              // 20261007 ZJH 前置校验过了（钩子失败看状态行）
     }
-    m_bTeachWaiting = true;                                            // 20261007 ZJH 开始等
-    m_nTeachSeq0 = nSeq0;                                              // 20261007 ZJH 记下
+    m_nTeachPendingReq = nReqId;                                       // 20261007 ZJH 评审 m3：按号认自己那一步
+    m_strTeachPendingWs = m_pModel->workstationName(nWs);              // 20261007 ZJH 评审 M2：投给的是哪个工位
+    m_teachPendingReq = req;                                           // 20261007 ZJH 评审 m1：保存成功后按它记审计
+    // 20261007 ZJH 评审 m3：等待上限比这个工位的手动选点上限长 30 s（引擎可能正卡在一条等人点的指令上，示教排在它后面）
+    m_nTeachWaitLimitMs = m_nTeachWaitLimitForTestMs > 0 ? m_nTeachWaitLimitForTestMs
+                                                         : static_cast<qint64>(std::max(0, ctx.nManualPickTimeoutMs)) + kTeachWaitMarginMs;
     m_nTeachPendingStep = nStep;                                       // 20261007 ZJH 等的是哪一步
     m_nTeachPendingPos = nPos;                                         // 20261007 ZJH 位置
     m_teachWait.start();                                               // 20261007 ZJH 计时
-    m_pTeachTimer->start();                                            // 20261007 ZJH 轮询
+    setTeachWaiting(true);                                             // 20261007 ZJH 开始等（下拉灰、轮询起）
     setTeachStatus(tr("正在%1…").arg(alignTeachStepText(eStep, nPos)), AlignTone::Warn);   // 20261007 ZJH 琥珀：在等
     refreshTeachPage();                                                // 20261007 ZJH 按钮变灰
     return QString();                                                  // 20261007 ZJH 投出去了
@@ -1368,35 +1419,54 @@ QString AlignWindow::onTeachStep(int nStep, int nPos) {
 
 void AlignWindow::pollTeach() {
     if (!m_bTeachWaiting) {                                            // 20261007 ZJH 不在等（防御）
-        m_pTeachTimer->stop();
-        return;
+        m_pTeachTimer->stop();                                         // 20261007 ZJH 停表
+        return;                                                        // 20261007 ZJH 什么都不做
     }
     const AlignTeachStep eStep = static_cast<AlignTeachStep>(m_nTeachPendingStep);   // 20261007 ZJH 在等的那一步
+    const QString strStep = alignTeachStepText(eStep, m_nTeachPendingPos);           // 20261007 ZJH 它的名字
     AlignTeachState st;                                                // 20261007 ZJH 引擎状态
-    const bool bOk = m_pModel->teachState(currentWs(), &st);           // 20261007 ZJH 取
+    // 20261007 ZJH P2-5b 评审 M2：按**投递时的工位**取（不是此刻下拉选中的工位）
+    const bool bOk = m_pModel->teachStateOf(m_strTeachPendingWs, &st);
+    // 20261007 ZJH P2-5b 评审 m3：按请求号认自己那一步（超时作废的那一步迟到做完，号对不上，不会被这一步认领）
+    const bool bDone = bOk && m_nTeachPendingReq != 0 && st.nLastRequestId == m_nTeachPendingReq;
     // 20261007 ZJH 还没做完：等（超过上限按没回应收场，按钮放开）
-    if (!bOk || st.nSeq <= m_nTeachSeq0) {
-        if (m_teachWait.elapsed() > kTeachWaitMaxMs) {
-            m_bTeachWaiting = false;
-            m_pTeachTimer->stop();
-            setTeachStatus(tr("%1：对位引擎 %2 s 没有回应（引擎停了或卡在别的指令上）").arg(alignTeachStepText(eStep, m_nTeachPendingPos)).arg(kTeachWaitMaxMs / 1000), AlignTone::Ng);
-            refreshTeachPage();
+    if (!bDone) {
+        if (m_teachWait.elapsed() > m_nTeachWaitLimitMs) {             // 20261007 ZJH 超过上限
+            setTeachWaiting(false);                                    // 20261007 ZJH 不等了（下拉亮、停表）
+            setTeachStatus(tr("%1：对位引擎 %2 s 没有回应（引擎停了或卡在别的指令上）；它之后若迟到做完，结果不算进下一步")
+                               .arg(strStep).arg(m_nTeachWaitLimitMs / 1000), AlignTone::Ng);   // 20261007 ZJH 红
+            refreshTeachPage();                                        // 20261007 ZJH 按钮放开
         }
-        return;
+        return;                                                        // 20261007 ZJH 接着等
     }
-    m_bTeachWaiting = false;                                           // 20261007 ZJH 做完了
-    m_pTeachTimer->stop();                                             // 20261007 ZJH 不再轮询
+    // 20261007 ZJH P2-5b 评审 M2：做完了，但页上此刻是别的工位（下拉被程序换过：重读结构 / 导入）——不在别的工位页上收场，
+    // 等切回投递时那个工位再按它的结果收场；下拉放开好让人切回去
+    if (m_pModel->workstationName(currentWs()) != m_strTeachPendingWs) {
+        m_pWsCombo->setEnabled(true);                                  // 20261007 ZJH 让人切回去
+        setTeachStatus(tr("工位 %1 的「%2」已做完：切回 %1 看结果").arg(m_strTeachPendingWs, strStep), AlignTone::Warn);   // 20261007 ZJH 琥珀
+        return;                                                        // 20261007 ZJH 先不收场
+    }
+    setTeachWaiting(false);                                            // 20261007 ZJH 做完了（下拉亮、停表）
     m_teachState = st;                                                 // 20261007 ZJH 用最新的
+    const QString strEx = QString::number(m_teachPendingReq.nEx + 1);  // 20261007 ZJH 扩展号（投递时的，1 起）
+    const bool bSnap = eStep == AlignTeachStep::SnapObject || eStep == AlignTeachStep::SnapVirtual;   // 20261007 ZJH 两步搜索
+    // 20261007 ZJH P2-5b 评审 m2：搜索的成败记进本页标志（BV：成功置真、失败置假）
+    if (bSnap && m_nTeachPendingPos >= 0) {
+        QVector<bool>& vec = eStep == AlignTeachStep::SnapObject ? m_vecTeachObjFound : m_vecTeachVirFound;   // 20261007 ZJH 哪一张
+        if (vec.size() <= m_nTeachPendingPos) vec.resize(m_nTeachPendingPos + 1, false);                       // 20261007 ZJH 不够长补假
+        vec[m_nTeachPendingPos] = st.bLastOk;                                                                  // 20261007 ZJH 记成败
+    }
     if (!st.bLastOk) {                                                 // 20261007 ZJH 这一步失败：照引擎的原因说（BV 弹框的那句）
-        setTeachStatus(tr("%1 失败：%2").arg(alignTeachStepText(eStep, m_nTeachPendingPos), st.strLastError), AlignTone::Ng);
+        setTeachStatus(tr("%1 失败：%2").arg(strStep, st.strLastError), AlignTone::Ng);
     } else if (eStep == AlignTeachStep::Compute || eStep == AlignTeachStep::ComputeManual) {   // 20261007 ZJH 算出来了：记下等保存
-        m_vecTeachOffsets = st.vecOffsets;
-        m_bTeachHasOffsets = true;
-        setTeachStatus(tr("偏移算好了：核对后点「保存」（扩展号 %1）").arg(m_pTeachEx->currentText()), AlignTone::Ok);
+        m_vecTeachOffsets = st.vecOffsets;                             // 20261007 ZJH 偏移
+        m_bTeachHasOffsets = true;                                     // 20261007 ZJH 算过了
+        setTeachStatus(tr("偏移算好了：核对后点「保存」（扩展号 %1）").arg(strEx), AlignTone::Ok);
     } else if (eStep == AlignTeachStep::Save) {                        // 20261007 ZJH 存了
-        setTeachStatus(tr("虚拟对象偏移已写进当前品种（扩展号 %1）并落盘，对位下一条指令起按它算").arg(m_pTeachEx->currentText()), AlignTone::Ok);
+        m_pModel->auditTeachSaved(m_strTeachPendingWs, m_teachPendingReq);   // 20261007 ZJH P2-5b 评审 m1：引擎回成功才记审计
+        setTeachStatus(tr("虚拟对象偏移已写进当前品种（扩展号 %1）并落盘，对位下一条指令起按它算").arg(strEx), AlignTone::Ok);
     } else {                                                           // 20261007 ZJH 搜到了
-        setTeachStatus(tr("%1 完成").arg(alignTeachStepText(eStep, m_nTeachPendingPos)), AlignTone::Ok);
+        setTeachStatus(tr("%1 完成").arg(strStep), AlignTone::Ok);
     }
     refreshTeachPage();                                                // 20261007 ZJH 结果与按钮
 }

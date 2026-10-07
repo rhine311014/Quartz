@@ -116,25 +116,33 @@ void AlignPageModel::reload() {
 AlignTeachContext AlignPageModel::teachContext(int nWs) const {
     AlignTeachContext c;                                                         // 20261007 ZJH 输出
     c.bEngineRunning = engineRunning();                                          // 20261007 ZJH 引擎在不在跑
-    const QJsonObject oWs = draftWorkstation(nWs);                               // 20261007 ZJH 工位（草稿）
-    c.nPositionNum = workstationPosNum(nWs);                                     // 20261007 ZJH 位置数
+    // 20261007 ZJH P2-5b 评审 m4：工位按名在**已写进方案**的工位表里找（草稿里停手中的结构改动引擎还没装，示教按引擎的口径）
+    QJsonObject oWs;                                                             // 20261007 ZJH 已写入的这个工位（没写入过 = 空对象）
+    const QString strWsName = workstationName(nWs);                              // 20261007 ZJH 工位名（下拉按草稿列，名字不变）
+    for (const QJsonValue& vWs : m_joApplied.value(QStringLiteral("workstations")).toArray()) {   // 20261007 ZJH 逐个已写入的工位
+        if (vWs.toObject().value(QStringLiteral("name")).toString() == strWsName) {   // 20261007 ZJH 命中
+            oWs = vWs.toObject();                                                // 20261007 ZJH 记下
+            break;                                                               // 20261007 ZJH 不再找
+        }
+    }
+    c.nPositionNum = oWs.value(QStringLiteral("posNum")).toInt(0);               // 20261007 ZJH 位置数（没写入过 0：整页没有示教位置）
     c.bSeparate = oWs.value(QStringLiteral("targetObjectSeparate")).toBool();    // 20261007 ZJH 分离
     c.nExtensionNum = oWs.value(QStringLiteral("calibExtensionNum")).toInt(0);   // 20261007 ZJH 扩展数
-    // 20261007 ZJH 当前品种开没开虚拟对象（运行数据；不能用 = 不知道）
+    c.nManualPickTimeoutMs = alignJsonGet(oWs, QStringLiteral("options.manualPickTimeoutMs")).toInt(60000);   // 20261007 ZJH 手动选点上限（缺省 60 s，QU-10）
+    // 20261007 ZJH 当前品种与它开没开虚拟对象（运行数据；不能用 = 不知道）
     if (const auto pTable = products(nWs)) {
         const int nCur = pTable->nCurrentIndex;                                  // 20261007 ZJH 当前品种
         if (nCur >= 0 && nCur < pTable->vecProducts.size()) {
             c.bProductKnown = true;                                              // 20261007 ZJH 知道
+            c.nProduct = nCur;                                                   // 20261007 ZJH P2-5b 评审 m2：当前品种
             c.bProductVirtual = pTable->vecProducts.at(nCur).bVirtualObjectEnable;   // 20261007 ZJH 开没开
         }
     }
     // 20261007 ZJH 各位置映射的对象 / 虚拟对象节点：按**已写进方案**的映射（引擎按它装的）
     c.vecObjectNode = QVector<bool>(std::max(0, c.nPositionNum), false);
     c.vecVirtualNode = QVector<bool>(std::max(0, c.nPositionNum), false);
-    const QJsonArray arrWs = m_joApplied.value(QStringLiteral("workstations")).toArray();   // 20261007 ZJH 已写入的工位表
-    for (const QJsonValue& vWs : arrWs) {
-        const QJsonObject o = vWs.toObject();
-        if (o.value(QStringLiteral("name")).toString() != workstationName(nWs)) continue;   // 20261007 ZJH 按名找这个工位
+    {
+        const QJsonObject& o = oWs;                                              // 20261007 ZJH 上面找到的已写入工位
         for (const QJsonValue& vPos : o.value(QStringLiteral("positions")).toArray()) {
             const QJsonObject oPos = vPos.toObject();                                        // 20261007 ZJH 一个位置
             const int k = oPos.value(QStringLiteral("index")).toInt(-1);                     // 20261007 ZJH 位置号
@@ -146,7 +154,7 @@ AlignTeachContext AlignPageModel::teachContext(int nWs) const {
     return c;   // 20261007 ZJH 交回
 }
 
-bool AlignPageModel::postTeach(int nWs, const AlignTeachRequest& req, QString* pErr) {
+bool AlignPageModel::postTeach(int nWs, const AlignTeachRequest& req, QString* pErr, quint64* pnRequestId) {
     const auto fnFail = [pErr](const QString& strWhy) {   // 20261007 ZJH 统一的失败出口
         if (pErr) *pErr = strWhy;
         return false;
@@ -156,14 +164,23 @@ bool AlignPageModel::postTeach(int nWs, const AlignTeachRequest& req, QString* p
     const QString strWs = workstationName(nWs);                                       // 20261007 ZJH 工位名
     if (strWs.isEmpty()) return fnFail(tr("没有这个对位工位"));                        // 20261007 ZJH 越界
     QString strErr;                                                                   // 20261007 ZJH 钩子给的原因
-    if (!m_hooks.fnVirtualTeach(strWs, req, &strErr)) return fnFail(strErr);          // 20261007 ZJH 投不进去（没在跑 / 排队满）
-    // 20261007 ZJH 保存：偏移写进品种并落盘——记审计（扩展号与 N 个偏移，mm）
-    if (req.eStep == AlignTeachStep::Save) {
-        QStringList lst;                                                              // 20261007 ZJH 偏移文字
-        for (const QPointF& pt : req.vecOffsets) lst << QStringLiteral("(%1, %2)").arg(pt.x(), 0, 'f', 6).arg(pt.y(), 0, 'f', 6);
-        audit(QStringLiteral("对位 %1 虚拟对象偏移（扩展 %2）").arg(strWs).arg(req.nEx + 1), QString(), lst.join(QStringLiteral(" ")));   // i18n: skip
-    }
-    return true;   // 20261007 ZJH 投进去了（结果看示教状态的 nSeq）
+    quint64 nId = 0;                                                                  // 20261007 ZJH 评审 m3：引擎分配的请求号
+    if (!m_hooks.fnVirtualTeach(strWs, req, &nId, &strErr)) return fnFail(strErr);    // 20261007 ZJH 投不进去（没在跑 / 排队满）
+    if (pnRequestId) *pnRequestId = nId;                                              // 20261007 ZJH 交给页（按号等自己那一步）
+    // 20261007 ZJH P2-5b 评审 m1：「保存」的审计不在这里记——投进去不等于存成；页等到引擎回成功再调 auditTeachSaved
+    return true;   // 20261007 ZJH 投进去了（结果看示教状态：按请求号认）
+}
+
+void AlignPageModel::auditTeachSaved(const QString& strWorkstation, const AlignTeachRequest& req) {
+    QStringList lst;                                                              // 20261007 ZJH 偏移文字
+    // 20261007 ZJH 逐个偏移写成「(x, y)」（mm，6 位小数）
+    for (const QPointF& pt : req.vecOffsets) lst << QStringLiteral("(%1, %2)").arg(pt.x(), 0, 'f', 6).arg(pt.y(), 0, 'f', 6);
+    audit(QStringLiteral("对位 %1 虚拟对象偏移（扩展 %2）").arg(strWorkstation).arg(req.nEx + 1), QString(), lst.join(QStringLiteral(" ")));   // i18n: skip
+}
+
+bool AlignPageModel::teachStateOf(const QString& strWorkstation, AlignTeachState* pOut) const {
+    if (!m_hooks.fnVirtualTeachState || strWorkstation.isEmpty()) return false;   // 20261007 ZJH 没接 / 没有工位名
+    return m_hooks.fnVirtualTeachState(strWorkstation, pOut);                      // 20261007 ZJH 引擎那一份
 }
 
 bool AlignPageModel::teachState(int nWs, AlignTeachState* pOut) const {

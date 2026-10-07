@@ -25,9 +25,13 @@ struct AlignTeachContext {
     bool bProductVirtual = false;     // 20261007 ZJH 当前品种开了虚拟对象 Mark
     QVector<bool> vecObjectNode;      // 20261007 ZJH 各位置映射了对象 Mark 节点（N 个）
     QVector<bool> vecVirtualNode;     // 20261007 ZJH 各位置映射了虚拟对象 Mark 节点（N 个）
-    QVector<bool> vecObjectOk;        // 20261007 ZJH 引擎里各位置对象结果有没有（N 个；没取到为空）
-    QVector<bool> vecVirtualOk;       // 20261007 ZJH 引擎里各位置虚拟对象结果有没有（N 个）
+    // 20261007 ZJH P2-5b 评审 m2：下面两项是**本页本次会话**搜成功过的位置（BV 对话框 vbPosIndex / vbVirtualPosIndex，DlgCalcuVirtualObject 构造时全假、
+    // 本页搜成功置真、搜失败置假）——不是引擎结果槽（别处的指令可能早把槽填 OK 了，那不算本次示教搜过）
+    QVector<bool> vecObjectOk;        // 20261007 ZJH 各位置对象本页搜成功过（N 个；越界按没有）
+    QVector<bool> vecVirtualOk;       // 20261007 ZJH 各位置虚拟对象本页搜成功过（N 个）
     bool bHasOffsets = false;         // 20261007 ZJH 本页算过偏移（保存要先算）
+    int nProduct = -1;                // 20261007 ZJH P2-5b 评审 m2：当前品种（0 起；不知道 −1）——换了品种本页的搜索标志与偏移作废
+    int nManualPickTimeoutMs = 60000; // 20261007 ZJH P2-5b 评审 m3：这个工位的手动选点上限（已写进方案的；示教一步的等待上限要比它长）
 };
 
 // 20261007 ZJH 示教用到的位置个数：分离时只用对象侧（前 N/2 个），否则 N 个（BV 2 位版就是位置 1、2）

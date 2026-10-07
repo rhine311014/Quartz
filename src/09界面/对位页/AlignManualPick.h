@@ -8,6 +8,7 @@
 // 几个 BV 工位同时要人点时排队，一次只摆一个（队头）；每个请求的倒计时从**到达**算起（引擎从发起就开始计时，排在后面的也在走表）。
 // 三种收场都回到「没选成」：放弃、倒计时到期（本层出队并回答放弃，不留悬空的提示条）、引擎撤销（超时 / 停止运行：直接出队，不回答）。
 // 点的坐标是画面那一帧的原图像素（x 列、y 行），连同那一帧的宽高交出——换算到定位节点坐标系（取图变换之后，R-119）在组合根做。
+// 20261007 ZJH P2-5b 评审 M1：还交出那一帧的采集时刻——只有点在定位失败那一帧上才算数（运行画面「确认」按它亮灭，组合根再核一遍）。
 // ============================================================================
 #include "AlignHooks.h"   // AlignManualPickPrompt / AlignManualPickAnswer
 
@@ -35,10 +36,13 @@ public:
     int remainingMs(qint64 nNowMs) const;
     // 20261007 ZJH 到期的（剩余 ≤0，不只是队头）全部出队，交回对它们的「放弃」回答（调用方转给组合根）
     QVector<AlignManualPickAnswer> expire(qint64 nNowMs);
-    // 20261007 ZJH 队头落点（原图像素 + 那一帧的宽高）。没有队头返回假
-    bool setPoint(double dX, double dY, int nFrameWidth, int nFrameHeight);
+    // 20261007 ZJH 队头落点（原图像素 + 那一帧的宽高与采集时刻）。没有队头返回假
+    bool setPoint(double dX, double dY, int nFrameWidth, int nFrameHeight, qint64 nFrameTsUs = 0);
+    // 20261007 ZJH P2-5b 评审 M1：去掉队头的点（定位失败那一帧刚到、旧帧上点的不算了）。没有队头 / 没点过什么都不做
+    void clearPoint();
     bool hasPoint() const;                                      // 20261007 ZJH 队头点过没有
     QPointF point() const;                                      // 20261007 ZJH 队头的点（没点过 (0,0)）
+    qint64 pointFrameTsUs() const;                              // 20261007 ZJH P2-5b 评审 M1：队头的点落在哪一帧上（采集时刻；没点过 0）
     // 20261007 ZJH 确认：队头点过 → 交出「点好」并出队；没点过返回假（确认按钮此时是灰的）
     bool confirm(AlignManualPickAnswer* pOut);
     // 20261007 ZJH 放弃：队头 → 交出「放弃」并出队；没有队头返回假
@@ -56,6 +60,7 @@ private:
         double dY = 0.0;                // 20261007 ZJH 点（原图行）
         int nFrameWidth = 0;            // 20261007 ZJH 点时那一帧的宽
         int nFrameHeight = 0;           // 20261007 ZJH 点时那一帧的高
+        qint64 nFrameTsUs = 0;          // 20261007 ZJH P2-5b 评审 M1：点时那一帧的采集时刻（回答带着，组合根核对）
     };
     static int remainOf(const Item& it, qint64 nNowMs);   // 20261007 ZJH 一项的剩余毫秒（可为负）
     QVector<Item> m_vecItems;                             // 20261007 ZJH 先到先摆

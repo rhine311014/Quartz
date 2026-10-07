@@ -669,7 +669,7 @@ TEST_CASE("AlignPageModel 评审 m3 换了配方：攒着的结构改动属于�
 }
 
 TEST_CASE("P2-5b UI-34 AlignPageModel 虚拟对象示教：上下文按已写进方案的映射（对象 / 虚拟对象节点）与当前品种的虚拟对象使能；没权限 / 没接钩子不投；"
-          "投步经钩子带工位名；「保存」记一条审计（扩展号与偏移）；μm 显示读草稿系统级 change2um") {
+          "投步经钩子带工位名、交回请求号；「保存」投递时不记审计（评审 m1：引擎回成功后由页调 auditTeachSaved 记一条）；μm 显示读草稿系统级 change2um") {
     Rig rig;   // 20261007 ZJH 替身（位置 0 映射目标、位置 1 映射对象；都没有虚拟对象节点）
     std::vector<std::pair<QString, AlignTeachRequest>> vecPosted;   // 20261007 ZJH 投出去的
     {
@@ -684,7 +684,11 @@ TEST_CASE("P2-5b UI-34 AlignPageModel 虚拟对象示教：上下文按已写进
     h.fnSolution = [&rig] { return &rig.sol; };
     h.fnStore = [&rig](const QString& strWs) -> qa::AlignDataStore* { return strWs == QStringLiteral("WS0") ? rig.pStore.get() : nullptr; };
     h.fnRunning = [] { return true; };
-    h.fnVirtualTeach = [&vecPosted](const QString& strWs, const AlignTeachRequest& req, QString*) { vecPosted.push_back({strWs, req}); return true; };
+    h.fnVirtualTeach = [&vecPosted](const QString& strWs, const AlignTeachRequest& req, quint64* pnId, QString*) {
+        vecPosted.push_back({strWs, req});
+        if (pnId) *pnId = 41;   // 20261007 ZJH 评审 m3：引擎分配的请求号
+        return true;
+    };
     h.fnVirtualTeachState = [](const QString&, AlignTeachState* pOut) { pOut->nSeq = 7; return true; };
     AlignPageModel model(h);
     QStringList lstAudit;
@@ -713,18 +717,29 @@ TEST_CASE("P2-5b UI-34 AlignPageModel 虚拟对象示教：上下文按已写进
     req.vecOffsets = {QPointF(-8.2, -8.3), QPointF(0.0, 0.0)};
     CHECK_FALSE(model.postTeach(0, req, &strErr));
     CHECK(vecPosted.empty());
-    // 20261007 ZJH 工程师：投出去、带工位名；保存记审计
+    // 20261007 ZJH 工程师：投出去、带工位名、交回请求号；投递时不记审计（评审 m1）
     EngineerSession eng;
-    REQUIRE(model.postTeach(0, req, &strErr));
+    quint64 nId = 0;
+    REQUIRE(model.postTeach(0, req, &strErr, &nId));
     REQUIRE(vecPosted.size() == 1);
     CHECK(vecPosted[0].first == QStringLiteral("WS0"));
     CHECK(vecPosted[0].second.nEx == 1);
+    CHECK(nId == 41);
+    CHECK(lstAudit.isEmpty());
+    model.auditTeachSaved(QStringLiteral("WS0"), req);   // 20261007 ZJH 引擎回成功之后页调它
     REQUIRE(lstAudit.size() == 1);
     CHECK(lstAudit[0].startsWith(QStringLiteral("对位 WS0 虚拟对象偏移（扩展 2）|")));
     CHECK(lstAudit[0].contains(QStringLiteral("-8.200000")));
     AlignTeachState st;
     REQUIRE(model.teachState(0, &st));
     CHECK(st.nSeq == 7);
+    // 20261007 ZJH 评审 m4：位置数 / 扩展数取已写进方案的那份——停手中的草稿改动不算（引擎按方案装）
+    REQUIRE(model.setWorkstationValue(0, QStringLiteral("calibExtensionNum"), QJsonValue(3)));
+    REQUIRE(model.setWorkstationValue(0, QStringLiteral("targetObjectSeparate"), QJsonValue(true)));
+    const AlignTeachContext cDraft = model.teachContext(0);
+    CHECK(cDraft.nPositionNum == 2);
+    CHECK(cDraft.nExtensionNum == 0);
+    CHECK_FALSE(cDraft.bSeparate);
     // 20261007 ZJH μm 显示：草稿系统级开关
     CHECK_FALSE(model.umDisplay());
     REQUIRE(model.setSystemValue(QStringLiteral("change2um"), QJsonValue(true)));

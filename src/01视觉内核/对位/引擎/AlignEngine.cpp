@@ -255,7 +255,7 @@ bool AlignEngine::postInternalCommand(const BvCommand& cmd, QString* pErr) {
     return true;                          // 20261006 ZJH 投好
 }
 
-bool AlignEngine::postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr) {
+bool AlignEngine::postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr, quint64* pnRequestId) {
     // 20261006 ZJH 没在跑：没人取
     if (!m_bRunning.load()) {
         return fail(pErr, QCoreApplication::translate("AlignEngine", "对位工位 %1 的引擎没在运行，不能做虚拟对象示教").arg(m_ws.strName));
@@ -269,6 +269,8 @@ bool AlignEngine::postVirtualTeach(const AlignVirtualTeachRequest& req, QString*
     InternalItem item;          // 20261006 ZJH 队列项（示教）
     item.bTeach = true;         // 20261006 ZJH 示教
     item.teach = req;           // 20261006 ZJH 这一步
+    item.teach.nRequestId = ++m_nTeachRequestSeq;   // 20261007 ZJH P2-5b 评审 m3：分配请求号（锁内，投递方可能不止一个线程）
+    if (pnRequestId != nullptr) *pnRequestId = item.teach.nRequestId;   // 20261007 ZJH 交给调用方（界面按它等自己那一步）
     m_queInternal.push_back(item);   // 20261006 ZJH 入队
     return true;                     // 20261006 ZJH 投好
 }

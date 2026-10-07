@@ -967,6 +967,26 @@ bool BvTemplateEditor::removeProduct(const QString& strStation, const QString& s
     return loadTarget(strStation, strNode, defaultTarget(strStation, strNode), pErr);   // 20261007 ZJH 退回缺省目标
 }
 
+bool BvTemplateEditor::resetProductUntrained(const QString& strStation, const QString& strNode, int nProduct, QString* pErr) {
+    BvProductSets sets = productSets(strStation, strNode);                       // 20261007 ZJH 品种模板
+    if (!sets.contains(nProduct)) {   // 20261007 ZJH 本来就没有
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种 %1 在这里本来就没有模板").arg(nProduct + 1);  // 20261007 ZJH 交出原因（给人看的话）
+        return false;                                                                               // 20261007 ZJH 失败
+    }
+    BvSlotRef rec;                                                               // 20261007 ZJH 缓冲载入的那一份
+    const bool bRecorded = writeTarget(strStation, strNode, &rec);               // 20261007 ZJH 记过账没有
+    const bool bEditing = bRecorded && rec.nProduct == nProduct;                 // 20261007 ZJH 正在编辑它吗
+    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false; // 20261007 ZJH 手上的改动先写回（编辑的就是它：要作废的，不写）
+    sets = productSets(strStation, strNode);                                     // 20261007 ZJH 写回之后重读
+    QJsonObject oTpl = bvSlotTemplate(sets, BvSlotRef{nProduct, 0});             // 20261007 ZJH 模板 0 的参数（不含 candidates）
+    oTpl.insert(QStringLiteral("refImage"), QString());                          // 20261007 ZJH 训练图清空 = 未训练（BV 删的就是模板目录里的训练产物）
+    oTpl.insert(QStringLiteral("maskFile"), QString());                          // 20261007 ZJH 掩模文件一并清空
+    sets.insert(nProduct, oTpl);                                                 // 20261007 ZJH 整套换成占位（候补随之没有）
+    if (!writeProducts(strStation, strNode, sets, pErr)) return false;           // 20261007 ZJH 写进节点（节点只让这个品种的懒训练缓存失效）
+    if (!bEditing) return true;                                                  // 20261007 ZJH 不是正在编辑的：缓冲不动
+    return loadTarget(strStation, strNode, BvSlotRef{nProduct, 0}, pErr);        // 20261007 ZJH 按占位重载缓冲
+}
+
 bool BvTemplateEditor::copyProduct(const QString& strStation, const QString& strNode, int nSrc, int nDst, QString* pErr) {
     // 20261007 ZJH 源品种没有模板：没有可拷的（调用方按 BV「拷空目录」另行处理）
     if (!productSets(strStation, strNode).contains(nSrc)) {

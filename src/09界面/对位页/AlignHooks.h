@@ -115,6 +115,9 @@ struct AlignManualPickAnswer {
     double dY = 0.0;            // 20261007 ZJH 行
     int nFrameWidth = 0;        // 20261007 ZJH 画面那一帧的宽（原图图幅，换算用）
     int nFrameHeight = 0;       // 20261007 ZJH 高
+    // 20261007 ZJH P2-5b 评审 M1：点的是哪一帧（画面那一帧的采集时刻）。组合根核对它等于请求的 nFrameTsUs（请求不知道帧时刻 = 0 时不核）——
+    // 不等 = 点在别的帧上（比如上一件的图），按没选成处理，绝不按成功回 PLC
+    qint64 nFrameTsUs = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -141,6 +144,7 @@ struct AlignTeachState {
     QVector<bool> vecObjectOk;      // 20261007 ZJH 各位置对象结果有没有（N 个）
     QVector<bool> vecVirtualOk;     // 20261007 ZJH 各位置虚拟对象结果有没有（N 个）
     QVector<QPointF> vecOffsets;    // 20261007 ZJH 最近一次计算出的偏移（N 个）
+    quint64 nLastRequestId = 0;     // 20261007 ZJH P2-5b 评审 m3：引擎最近处理完的那一步的请求号（界面按投递时拿到的号认自己那一步）
 };
 
 // 20261007 ZJH P2-5b 导入的选择（导入页的两个勾选）
@@ -178,8 +182,9 @@ struct AlignHooks {
     // BV 界面改产品参数一定伴随一次工具重载（D-149 订正），只有 PLC 的 FVAS / FVPC 不重载。没接：品种照写，这两项要等停起才生效
     std::function<void(const QString& strWorkstation)> fnReloadToolParams;
     // 20261007 ZJH P2-5b 虚拟对象示教：投一步给这个 BV 工位的对位引擎（不阻塞；引擎线程下一拍执行，一律不回复 PLC）。没装配 / 没在跑 / 排队满
-    // 返回假并写原因。没接：示教页整页说「没接上」
-    std::function<bool(const QString& strWorkstation, const AlignTeachRequest& req, QString* pErr)> fnVirtualTeach;
+    // 返回假并写原因。没接：示教页整页说「没接上」。
+    // 20261007 ZJH P2-5b 评审 m3：投进去时 *pnRequestId 交回引擎分配的请求号（做完回显在 AlignTeachState::nLastRequestId）
+    std::function<bool(const QString& strWorkstation, const AlignTeachRequest& req, quint64* pnRequestId, QString* pErr)> fnVirtualTeach;
     // 20261007 ZJH P2-5b 虚拟对象示教的状态（引擎状态快照里那一份；没装配返回假）。示教页只在等一步的结果时取（每 150 ms）
     std::function<bool(const QString& strWorkstation, AlignTeachState* pOut)> fnVirtualTeachState;
 };

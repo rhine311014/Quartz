@@ -113,12 +113,19 @@ public:
     void noteRuntimeDataChanged(const QString& strWorkstation);
 
     // ---------------- 20261007 ZJH P2-5b 虚拟对象示教（08 §4.4.2、UI-34）----------------
-    // 示教页此刻知道的事：引擎在不在跑、位置数 / 分离 / 扩展数（草稿）、当前品种开没开虚拟对象（运行数据）、各位置映射了哪些节点（已写进方案的）。
-    // 引擎结果（vecObjectOk / vecVirtualOk）与「算过偏移」由页自己填
+    // 示教页此刻知道的事：引擎在不在跑、位置数 / 分离 / 扩展数 / 手动选点上限、当前品种与它开没开虚拟对象（运行数据）、各位置映射了哪些节点。
+    // 20261007 ZJH P2-5b 评审 m4：结构项一律取**已写进方案**的那份（引擎按它装；停手中的草稿改动不算）。
+    // 本页搜到没有（vecObjectOk / vecVirtualOk）与「算过偏移」由页自己填
     AlignTeachContext teachContext(int nWs) const;
     // 20261007 ZJH 投一步给引擎（不阻塞）：要「对位设置」权限、钩子接着；失败 *pErr 说原因。「保存」记一条审计（偏移写进品种并落盘）
-    bool postTeach(int nWs, const AlignTeachRequest& req, QString* pErr);
+    // 20261007 ZJH P2-5b 评审 m3：*pnRequestId（可空）交回引擎分配的请求号
+    bool postTeach(int nWs, const AlignTeachRequest& req, QString* pErr, quint64* pnRequestId = nullptr);
     bool teachState(int nWs, AlignTeachState* pOut) const;   // 20261007 ZJH 引擎里那一份示教状态（没接 / 没装配返回假）
+    // 20261007 ZJH P2-5b 评审 m1：「保存」这一步引擎回了成功（偏移已写进品种并落盘）之后记一条审计——投递时不记（投进去不等于存成）。
+    // strWorkstation 是投递时的工位名（等待期间下拉可能换过）
+    void auditTeachSaved(const QString& strWorkstation, const AlignTeachRequest& req);
+    // 20261007 ZJH P2-5b 评审 M2：按工位名取引擎里的示教状态（页等的是投递时那个工位，等待期间下拉可能换过）。没接 / 没装配返回假
+    bool teachStateOf(const QString& strWorkstation, AlignTeachState* pOut) const;
     // 20261007 ZJH P2-5b μm 显示（系统级 change2um，草稿里的值：勾了立刻按 μm 显示，存储仍是 mm）
     bool umDisplay() const;
 

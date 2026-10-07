@@ -343,6 +343,7 @@ void AlignEngine::executeVirtualTeach(const AlignVirtualTeachRequest& req) {
     m_teach.bLastOk = bOk;                              // 20261006 ZJH 结果
     m_teach.strLastError = bOk ? QString() : strWhy;    // 20261006 ZJH 失败原因
     ++m_teach.nSeq;                                     // 20261006 ZJH 做完一步（界面等它涨）
+    m_teach.nLastRequestId = req.nRequestId;            // 20261007 ZJH P2-5b 评审 m3：回显这一步的请求号（与 nSeq 同一次快照发布）
     logProcess(QStringLiteral("-示教[%1]:%2").arg(QString::fromLatin1(teachOpName(req.eOp)), bOk ? QStringLiteral("OK") : QStringLiteral("NG")));   // i18n: skip
     publishStatus();                                    // 20261006 ZJH 刷快照（里面抄两张结果槽的 OK）
 }

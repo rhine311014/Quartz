@@ -75,7 +75,7 @@ QVector<AlignManualPickAnswer> AlignManualPickQueue::expire(qint64 nNowMs) {
     return vec;   // 20261007 ZJH 交回
 }
 
-bool AlignManualPickQueue::setPoint(double dX, double dY, int nFrameWidth, int nFrameHeight) {
+bool AlignManualPickQueue::setPoint(double dX, double dY, int nFrameWidth, int nFrameHeight, qint64 nFrameTsUs) {
     if (m_vecItems.isEmpty()) return false;   // 20261007 ZJH 没有队头
     Item& it = m_vecItems.first();            // 20261007 ZJH 队头
     it.bPoint = true;                         // 20261007 ZJH 点过了
@@ -83,7 +83,19 @@ bool AlignManualPickQueue::setPoint(double dX, double dY, int nFrameWidth, int n
     it.dY = dY;                               // 20261007 ZJH 行
     it.nFrameWidth = nFrameWidth;             // 20261007 ZJH 那一帧的宽
     it.nFrameHeight = nFrameHeight;           // 20261007 ZJH 那一帧的高
+    it.nFrameTsUs = nFrameTsUs;               // 20261007 ZJH P2-5b 评审 M1：那一帧的采集时刻
     return true;                              // 20261007 ZJH 成功
+}
+
+void AlignManualPickQueue::clearPoint() {
+    if (m_vecItems.isEmpty()) return;         // 20261007 ZJH 没有队头
+    Item& it = m_vecItems.first();            // 20261007 ZJH 队头
+    it.bPoint = false;                        // 20261007 ZJH 没点过了
+    it.dX = 0.0;                              // 20261007 ZJH 清列
+    it.dY = 0.0;                              // 20261007 ZJH 清行
+    it.nFrameWidth = 0;                       // 20261007 ZJH 清宽
+    it.nFrameHeight = 0;                      // 20261007 ZJH 清高
+    it.nFrameTsUs = 0;                        // 20261007 ZJH 清帧时刻
 }
 
 bool AlignManualPickQueue::hasPoint() const {
@@ -93,6 +105,11 @@ bool AlignManualPickQueue::hasPoint() const {
 QPointF AlignManualPickQueue::point() const {
     if (!hasPoint()) return QPointF();                                       // 20261007 ZJH 没点过
     return QPointF(m_vecItems.first().dX, m_vecItems.first().dY);            // 20261007 ZJH 队头的点
+}
+
+qint64 AlignManualPickQueue::pointFrameTsUs() const {
+    if (!hasPoint()) return 0;                                               // 20261007 ZJH 没点过
+    return m_vecItems.first().nFrameTsUs;                                    // 20261007 ZJH 队头的点落在的那一帧
 }
 
 bool AlignManualPickQueue::confirm(AlignManualPickAnswer* pOut) {
@@ -105,6 +122,7 @@ bool AlignManualPickQueue::confirm(AlignManualPickAnswer* pOut) {
     a.dY = it.dY;                                  // 20261007 ZJH 行
     a.nFrameWidth = it.nFrameWidth;                // 20261007 ZJH 那一帧的宽
     a.nFrameHeight = it.nFrameHeight;              // 20261007 ZJH 那一帧的高
+    a.nFrameTsUs = it.nFrameTsUs;                  // 20261007 ZJH P2-5b 评审 M1：点在哪一帧上（组合根核对）
     if (pOut) *pOut = a;                           // 20261007 ZJH 交出
     return true;                                   // 20261007 ZJH 成功
 }

@@ -8319,8 +8319,12 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>%1: templates of product %2 → %3 not copied: %4</translation>
         </message>
         <message>
-            <source>%1：品种 %2 是这个节点唯一的品种模板，删掉节点会变成不分品种（所有品种共用这一套），所以没删；要让这个品种找不到 Mark，请在调机态「BV 模板」条上处理</source>
-            <translation>%1: product %2 is the only per-product template of this node; deleting it would make the node product-independent (all products sharing this set), so it was not deleted. To make this product find no Mark, handle it in the "BV template" bar in setup mode</translation>
+            <source>%1：品种 %2 的模板没清成：%3</source>
+            <translation>%1: templates of product %2 were not cleared: %3</translation>
+        </message>
+        <message>
+            <source>%1：品种 %2 是这个节点唯一的品种模板，换成了一份没有训练图的占位（节点仍按品种；这个品种之后报未训练，同 BV 删模板）</source>
+            <translation>%1: product %2 was the only per-product template of this node; replaced it with a placeholder that has no training image (the node stays per-product; this product now reports untrained, as BV does after deleting its templates)</translation>
         </message>
         <message>
             <source>%1：品种 %2 的模板没删成：%3</source>
@@ -11185,6 +11189,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>virtual object</translation>
         </message>
         <message>
+            <source>对位引擎起停了：%1 作废，请重做</source>
+            <translation>The alignment engine was started or stopped: %1 was discarded, please redo it</translation>
+        </message>
+        <message>
             <source>其它（%1）</source>
             <translation>Other (%1)</translation>
         </message>
@@ -11539,8 +11547,12 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Running %1…</translation>
         </message>
         <message>
-            <source>%1：对位引擎 %2 s 没有回应（引擎停了或卡在别的指令上）</source>
-            <translation>%1: the alignment engine did not respond within %2 s (engine stopped or stuck in another command)</translation>
+            <source>%1：对位引擎 %2 s 没有回应（引擎停了或卡在别的指令上）；它之后若迟到做完，结果不算进下一步</source>
+            <translation>%1: no response from the alignment engine within %2 s (engine stopped or busy with another command); if it finishes late, its result is not taken for the next step</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」已做完：切回 %1 看结果</source>
+            <translation>"%2" on workstation %1 has finished: switch back to %1 to see the result</translation>
         </message>
         <message>
             <source>%1 失败：%2</source>
@@ -19166,12 +19178,12 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Manual pick withdrawn (alignment engine timed out or stopped): the command replied search failure to the PLC</translation>
         </message>
         <message>
-            <source>这一格还没有画面：等一帧或放弃</source>
-            <translation>This tile has no image yet: wait for a frame or give up</translation>
+            <source>这一格还没有画面：等待失败那一帧或放弃</source>
+            <translation>This tile has no image yet: wait for the failed frame or abandon</translation>
         </message>
         <message>
-            <source>画面不是定位失败的那一帧（被新帧刷过），点之前核对</source>
-            <translation>The image is not the frame that failed (refreshed by a newer frame); check before clicking</translation>
+            <source>等待失败那一帧：画面上还是别的帧（点了也不能确认），那一帧到了自动换上</source>
+            <translation>Waiting for the failed frame: the tile still shows another frame (a point there cannot be confirmed); it is swapped in automatically when it arrives</translation>
         </message>
         <message>
             <source>工位「%1」不在本机画面上：请放弃或等超时</source>
@@ -19184,6 +19196,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>手动选点到时没有确认：按定位失败回复了 PLC</source>
             <translation>Manual pick was not confirmed in time: replied search failure to the PLC</translation>
+        </message>
+        <message>
+            <source>PLC 切换显示：%1——手动选点进行中，点完再切</source>
+            <translation>PLC display switch: %1 — a manual pick is in progress, switching after it ends</translation>
         </message>
         <message>
             <source>PLC 切换显示：全部工位</source>

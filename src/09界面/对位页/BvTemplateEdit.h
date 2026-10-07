@@ -190,6 +190,10 @@ public:
     bool clearSlot(const QString& strStation, const QString& strNode, const BvSlotRef& r, QString* pErr);
     // 20261007 ZJH 删掉一个品种的整套模板（这个位置在该品种下就没有模板了：拍照报未训练，BV 同样无效）。正在编辑它就退回缺省目标
     bool removeProduct(const QString& strStation, const QString& strNode, int nProduct, QString* pErr);
+    // 20261007 ZJH P2-5b 评审 m6：把一个品种的整套模板换成一份**没训练**的占位（模板 0 沿用原来的参数、训练图与掩模文件清空、候补全清）——
+    // 节点仍按品种（品种模板非空），该品种拍照报未训练。PLC 的 FPEP 清掉节点里唯一的品种模板时用它（删光会让节点退回不分品种、被清的品种反而找得到 Mark）。
+    // 正在编辑它就按占位重载缓冲（品种 nProduct 的模板 0）
+    bool resetProductUntrained(const QString& strStation, const QString& strNode, int nProduct, QString* pErr);
     // 20261007 ZJH P2-5b PLC 的 FPCP 复制品种（BV ProductCopy 逐个复制模板库）：品种 nDst 的整套模板换成 nSrc 的（模板 0 + 候补，训练图同一份文件）。
     // 先把手上的缓冲改动写回；缓冲正载着 nDst 的某一份时按新内容重载（那一份没了退回 nDst 的模板 0）。nSrc 没有模板返回假；nSrc == nDst 直接成功
     bool copyProduct(const QString& strStation, const QString& strNode, int nSrc, int nDst, QString* pErr);

@@ -175,14 +175,18 @@ std::set<int> requestedPositions(AlignEngineRig& rig) {
     return set;
 }
 
-// 20261006 ZJH 投一步虚拟对象示教并等它做完；返回这一步成没成
+// 20261006 ZJH 投一步虚拟对象示教并等它做完；返回这一步成没成。
+// 20261007 ZJH P2-5b 评审 m3：投递交回请求号（从 1 起逐步加 1），做完状态快照回显它——按号等，同时核步数恰好涨 1
 bool teach(AlignEngineRig& rig, const AlignVirtualTeachRequest& req) {
-    const quint64 nBefore = rig.status().virtualTeach.nSeq;   // 20261006 ZJH 投之前的步数
+    const AlignVirtualTeachState before = rig.status().virtualTeach;   // 20261006 ZJH 投之前的状态
     QString strErr;                                            // 20261006 ZJH 投递失败原因
-    const bool bPosted = rig.engine->postVirtualTeach(req, &strErr);
+    quint64 nId = 0;                                           // 20261007 ZJH 引擎分配的请求号
+    const bool bPosted = rig.engine->postVirtualTeach(req, &strErr, &nId);
     INFO("post: ", strErr.toStdString());
     REQUIRE(bPosted);
-    REQUIRE(AlignEngineRig::waitUntil([&] { return rig.status().virtualTeach.nSeq > nBefore; }, 8000));
+    CHECK(nId == before.nLastRequestId + 1);                   // 20261007 ZJH 逐步加 1（本台架每步都等做完才投下一步）
+    REQUIRE(AlignEngineRig::waitUntil([&] { return rig.status().virtualTeach.nLastRequestId == nId; }, 8000));
+    CHECK(rig.status().virtualTeach.nSeq == before.nSeq + 1);   // 20261007 ZJH 回显与步数同一次发布
     return rig.status().virtualTeach.bLastOk;
 }
 

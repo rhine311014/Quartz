@@ -2,7 +2,8 @@
 //
 //   · 手动选点端口 ManualPickBroker：每个 BV 工位一个端口、界面号全进程唯一（两个引擎请求号相同不撞）、点在原图上按定位节点的取图变换换算（R-119 ④）、
 //     引擎撤销收起提示条、迟到的回答被忽略、界面不在直接失败、没接界面当场放弃；经**真引擎**（FTGT 定位全失败 → 手动选点 → 回成功、点写进结果槽）；
-//   · 品种动作（FPEP / FPCP）→ 定位模板跟着清 / 拷（applyAlignProductOp）：只动映射了的节点、同一节点只动一次、唯一的品种模板不删、缓冲正载着目的品种就重载；
+//   · 品种动作（FPEP / FPCP）→ 定位模板跟着清 / 拷（applyAlignProductOp）：只动映射了的节点、同一节点只动一次、唯一的品种模板改写成没训练的占位（评审 m6）、缓冲正载着目的品种就重载；
+//   · 评审 M1：手动选点的回答点在别的帧上（帧时刻对不上）拒收、按没选成；评审 m8：Gamma 容差不可传递（只借本帧自己变换过的位置）；
 //   · 状态桥：FCPI / 品种动作投递到主线程、按到达顺序；FPEP / FPCP / FPRN 算「改了运行数据」（对位窗口品种页刷新）；
 //   · 共用一台相机的三个以上位置：BV GetSameTransferPosIndex 在「本帧已自己变换过的任一位置」里找相同的（P2-4b 评审交来的待办，R-127）。
 #include <doctest/doctest.h>
@@ -232,6 +233,44 @@ TEST_CASE("P2-5b S-HSK-12 QU-10 手动选点端口：请求投到界面（全进
     REQUIRE(pumpUntil([&] { return pBare->pollPick(1, &res) != qa::ManualPickState::Pending; }));
 }
 
+TEST_CASE("P2-5b 评审 M1 手动选点端口核对帧时刻：回答点在别的帧上（时刻与请求的失败那一帧不同）→ 拒收、按没选成；同一帧照收；请求不知道帧时刻不核") {
+    ManualPickBroker broker;
+    UiSpy ui;
+    ui.attach(broker);
+    broker.setAvailable(true);
+    qa::IManualPickPort* p0 = broker.portFor(QStringLiteral("WS0"));
+    QString strErr;
+    qa::ManualPickRequest r1 = pickReq(1, QStringLiteral("S0"), QStringLiteral("T"));
+    r1.nFrameTsUs = 777;                                       // 20261007 ZJH 失败那一帧
+    qa::ManualPickRequest r2 = pickReq(2, QStringLiteral("S0"), QStringLiteral("T"));
+    r2.nFrameTsUs = 777;
+    qa::ManualPickRequest r3 = pickReq(3, QStringLiteral("S0"), QStringLiteral("T"));   // 20261007 ZJH 不知道帧时刻（0）
+    REQUIRE(p0->beginPick(r1, &strErr));
+    REQUIRE(p0->beginPick(r2, &strErr));
+    REQUIRE(p0->beginPick(r3, &strErr));
+    REQUIRE(pumpUntil([&] { return ui.vecPrompts.size() == 3; }));
+    CHECK(ui.vecPrompts[0].nFrameTsUs == 777);                 // 20261007 ZJH 提示条拿得到失败那一帧
+    AlignManualPickAnswer a;
+    a.bPicked = true;
+    a.dX = 10.0;
+    a.dY = 20.0;
+    a.nFrameWidth = 64;
+    a.nFrameHeight = 48;
+    a.nId = ui.vecPrompts[0].nId;
+    a.nFrameTsUs = 778;                                        // 20261007 ZJH 点在别的帧上（上一件 / 下一件）
+    broker.answer(a);
+    qa::ManualPickResult res;
+    CHECK(p0->pollPick(1, &res) == qa::ManualPickState::Cancelled);   // 20261007 ZJH 拒收：按没选成，绝不按成功回 PLC
+    a.nId = ui.vecPrompts[1].nId;
+    a.nFrameTsUs = 777;                                        // 20261007 ZJH 点在失败那一帧上
+    broker.answer(a);
+    CHECK(p0->pollPick(2, &res) == qa::ManualPickState::Picked);
+    a.nId = ui.vecPrompts[2].nId;
+    a.nFrameTsUs = 123;                                        // 20261007 ZJH 请求不知道帧时刻：不核
+    broker.answer(a);
+    CHECK(p0->pollPick(3, &res) == qa::ManualPickState::Picked);
+}
+
 TEST_CASE("P2-5b S-HSK-12 04 §4.6 手动选点经真引擎：FTGT 两个位置都定位失败 → 逐个请界面点（界面号与工位、节点对得上）→ 点在原图上、按节点转 90° 换算后写进结果槽，"
           "按成功回 [20, 0]") {
     ManualPickBroker broker;                     // 20261007 ZJH 先建后毁（台架先析构、先停引擎）
@@ -269,6 +308,7 @@ TEST_CASE("P2-5b S-HSK-12 04 §4.6 手动选点经真引擎：FTGT 两个位置�
         a.dY = 200.0 + k;
         a.nFrameWidth = 2448;
         a.nFrameHeight = 2048;
+        a.nFrameTsUs = p.nFrameTsUs;   // 20261007 ZJH 评审 M1：点在定位失败的那一帧上（运行画面按这一帧放行确认）
         broker.answer(a);
     }
     REQUIRE(pumpUntil([&] { return rig.engine->status().nCommandCount > nBefore; }, 8000));
@@ -305,7 +345,7 @@ TEST_CASE("P2-5b 03 §2.39 FPCP 复制品种：映射了的按品种 BV 节点�
     CHECK(rig.sets().value(1) == rig.oP1);
 }
 
-TEST_CASE("P2-5b 03 §2.39 FPEP 清空品种：删掉该品种的整套模板；它是唯一的品种模板时不删（删光节点会退回不分品种、被清的品种反而找得到 Mark）并说明") {
+TEST_CASE("P2-5b 03 §2.39 FPEP 清空品种：删掉该品种的整套模板；它是唯一的品种模板时写一份没训练的占位（评审 m6：节点仍按品种、该品种报未训练，同 BV）并说明") {
     {
         OpRig rig;
         AlignProductOpOutcome out;
@@ -319,9 +359,13 @@ TEST_CASE("P2-5b 03 §2.39 FPEP 清空品种：删掉该品种的整套模板；
         AlignProductOpOutcome out;
         REQUIRE(applyAlignProductOp(*rig.pEd, rig.sol.align, QStringLiteral("WS0"), 0, -1, 0, &out));
         INFO(s8(out.lstNotes.join(QLatin1Char('\n'))));
-        CHECK(out.nNodesChanged == 0);
-        CHECK(rig.sets().contains(0));                           // 20261007 ZJH 没删
-        CHECK(out.lstNotes.join(QLatin1Char('\n')).contains(QStringLiteral("唯一")));
+        CHECK(out.nNodesChanged == 1);                           // 20261007 ZJH 评审 m6：改了（写了占位）
+        CHECK(rig.pEd->perProduct(QStringLiteral("S1"), QStringLiteral("目标")));   // 20261007 ZJH 节点仍按品种（没退回不分品种）
+        REQUIRE(rig.sets().contains(0));                         // 20261007 ZJH 品种 0 有条目……
+        CHECK(rig.sets().value(0).value(QStringLiteral("refImage")).toString().isEmpty());   // 20261007 ZJH ……但没有训练图 = 未训练
+        CHECK_FALSE(rig.sets().value(0).contains(QStringLiteral("candidates")));             // 20261007 ZJH 候补一并清掉
+        CHECK(rig.sets().value(0).value(QStringLiteral("mode")).toString() == QStringLiteral("region"));   // 20261007 ZJH 定位方式沿用（这个位置用的是什么工具）
+        CHECK(out.lstNotes.join(QLatin1Char('\n')).contains(QStringLiteral("未训练")));
     }
     {
         // 20261007 ZJH 复制一个没有模板的品种（BV 拷空目录）→ 目的品种的模板也删掉
@@ -413,4 +457,26 @@ TEST_CASE("P2-5b R-127 GetSameTransferPosIndex：三个以上位置共用一台�
     b = AlignPosTransferKey();
     b.bGammaOn = true;                 // 20261007 ZJH 一开一关：不同
     CHECK_FALSE(alignCamTransferSame(a, b));
+}
+
+TEST_CASE("P2-5b 评审 m8 R-127 Gamma 容差不可传递：同相机 γ 0.8 / 0.8009 / 0.8018——位置 1 用位置 0 的（差 0.0009）；位置 2 与位置 0 差 0.0018、"
+          "与位置 1 差 0.0009 但位置 1 本帧没自己变换过（BV 只在 vbPosIndexUpdateImage 里找）→ 自己变换") {
+    QVector<AlignPosTransferKey> vec(3);
+    const double arrGamma[3] = {0.8, 0.8009, 0.8018};   // 20261007 ZJH 相邻差 0.0009（≤ 0.001），首尾差 0.0018
+    for (int k = 0; k < 3; ++k) {
+        vec[k].nPos = k;
+        vec[k].nCam = 0;               // 20261007 ZJH 同一台相机
+        vec[k].bGammaOn = true;
+        vec[k].dGamma = arrGamma[k];
+    }
+    CHECK(alignCamTransferSame(vec[0], vec[1]));          // 20261007 ZJH 0 ≈ 1
+    CHECK(alignCamTransferSame(vec[1], vec[2]));          // 20261007 ZJH 1 ≈ 2
+    CHECK_FALSE(alignCamTransferSame(vec[0], vec[2]));    // 20261007 ZJH 0 ≉ 2（容差不可传递）
+    const QHash<int, AlignTransferSource> on = alignTransferSources(vec, true);
+    REQUIRE(on.size() == 3);
+    CHECK(on.value(0).nSource == 0);                      // 20261007 ZJH 第一个自己变换
+    CHECK(on.value(1).nSource == 0);                      // 20261007 ZJH 用位置 0 的
+    CHECK(on.value(1).bByShutter);
+    CHECK(on.value(2).nSource == 2);                      // 20261007 ZJH 不借位置 1（它自己是借来的）→ 自己变换
+    CHECK_FALSE(on.value(2).bByShutter);
 }

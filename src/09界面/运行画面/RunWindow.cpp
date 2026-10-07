@@ -306,6 +306,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20261007 ZJH 「确认」：点过才亮；交出点好的回答、换下一个
     connect(m_pPickBar, &ManualPickBar::confirmClicked, this, [this] {
         AlignManualPickAnswer a;
+        // 20261007 ZJH P2-5b 评审 M1 防御：点不在失败那一帧上不交（按钮此时本该是灰的）
+        const AlignManualPickPrompt* pPrompt = m_pickQueue.current();   // 20261007 ZJH 队头
+        if (pPrompt != nullptr && pPrompt->nFrameTsUs != 0 && m_pickQueue.pointFrameTsUs() != pPrompt->nFrameTsUs) return;   // 20261007 ZJH 不在那一帧上：不交
         if (!m_pickQueue.confirm(&a)) return;
         answerManualPick(a);
         m_pFooter->showHint(tr("手动选点已确认：列 %1 · 行 %2").arg(a.dX, 0, 'f', 1).arg(a.dY, 0, 'f', 1), 3000);
@@ -522,6 +525,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     m_nPickShownId = 0;
     m_pGrid->setDisplayFilter({}, QString());
     m_displaySwitch.noteShowAll();
+    m_bDisplayDeferred = false;   // 20261007 ZJH P2-5b 评审 m5：暂缓着的切换是旧方案的工位名，作废
     m_pGrid->setStations(lstStations, lstTriggerText);
     m_pRail->setStations(lstStations);
     if (m_pickQueue.hasCurrent()) refreshManualPick();   // 20261007 ZJH 还有在等的：在新格子上重新摆
@@ -2061,7 +2065,11 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 件号）。这是从"图像区只画当前选中工位"到"九宫格同时看全部工位"的核心改动——非选中工位的格子不再是
     // 摆着好看的占位，它必须实时反映各自工位的实况，否则多工位网格这个功能本身就不成立。冻结的格由 feedTile
     // 内部整条跳过（bThroughFreeze=false），只有下面第 ③ 步的单帧放行才有资格穿透冻结
-    feedTile(strStation, latest, false);
+    // 20261007 ZJH P2-5b 评审 M1：例外——正在手动选点的那一格等的「定位失败那一帧」（记录节流 100 ms 才到，提示条往往先到、格子已冻在上一件）
+    // 穿透冻结摆上去，之后的新帧照样被冻结挡住；摆上后旧帧上的点作废
+    const bool bPickFrame = isManualPickFrame(strStation, latest);   // 20261007 ZJH 是不是失败那一帧
+    feedTile(strStation, latest, bPickFrame);
+    if (bPickFrame) onManualPickFrameArrived(strStation);            // 20261007 ZJH 旧点作废、提醒收起
 
     // 20260907 ZJH U1-a Task 4：判定块/检查项表/图像/底栏计数四个"这个工位当前长什么样"的展示，只对当前选中
     // 工位更新——非当前工位此刻没人看，往这四处推数据也白推（下次真选中它时 onStationSelected 会从 m_mapLatest/
@@ -2618,6 +2626,12 @@ void RunWindow::refreshManualPick() {
         m_nPickShownId = 0;
         m_pPickBar->hide();
         m_pPickTimer->stop();
+        // 20261007 ZJH P2-5b 评审 m5：选点期间暂缓的 FCPI 切换，收场后补切
+        if (m_bDisplayDeferred) {
+            m_bDisplayDeferred = false;                                                            // 20261007 ZJH 只补一次
+            applyDisplayFilterNow(m_lstDisplayDeferred, m_strDisplayDeferredTitle, m_nDisplayDeferredIndex);   // 20261007 ZJH 补切
+            m_displaySwitch.noteShown(m_nDisplayDeferredIndex);                                    // 20261007 ZJH 当前索引 = 补切的那个
+        }
         return;
     }
     // 20261007 ZJH 队头没变：只刷倒计时与排队数（别把已点的十字清掉）
@@ -2654,9 +2668,10 @@ void RunWindow::refreshManualPick() {
         pView->setPickMarker(false, 0.0, 0.0);          // 20261007 ZJH 清掉上一次的十字
         const abi::FramePtr pFrame = pView->currentFrame();   // 20261007 ZJH 画面那一帧
         if (!pFrame) {
-            strNote = tr("这一格还没有画面：等一帧或放弃");
-        } else if (prompt.nFrameTsUs != 0 && pFrame->nTsUs != prompt.nFrameTsUs) {
-            strNote = tr("画面不是定位失败的那一帧（被新帧刷过），点之前核对");
+            strNote = tr("这一格还没有画面：等待失败那一帧或放弃");
+        } else if (!manualPickFrameShown(prompt, strStation)) {
+            // 20261007 ZJH P2-5b 评审 M1：画面还是别的帧（多半是上一件：失败那一帧的记录节流 100 ms 才到）——点了也不能确认，那一帧到了自动摆上
+            strNote = tr("等待失败那一帧：画面上还是别的帧（点了也不能确认），那一帧到了自动换上");
         }
     } else {
         strNote = tr("工位「%1」不在本机画面上：请放弃或等超时").arg(strStation);
@@ -2695,9 +2710,11 @@ void RunWindow::onManualPickClicked(const QString& strStation, double dX, double
         return;                                                              // 20261007 ZJH 读不出：不算
     }
     if (dX < 0.0 || dY < 0.0 || dX > static_cast<double>(nW - 1) || dY > static_cast<double>(nH - 1)) return;   // 20261007 ZJH 点在图外：不算
-    m_pickQueue.setPoint(dX, dY, static_cast<int>(nW), static_cast<int>(nH));   // 20261007 ZJH 记点（可再点改）
+    m_pickQueue.setPoint(dX, dY, static_cast<int>(nW), static_cast<int>(nH), pFrame->nTsUs);   // 20261007 ZJH 记点（可再点改；带上这一帧的时刻）
     pView->setPickMarker(true, dX, dY);                                      // 20261007 ZJH 落十字
-    m_pPickBar->setPicked(true, QPointF(dX, dY));                            // 20261007 ZJH 「确认」亮
+    const AlignManualPickPrompt* pPrompt = m_pickQueue.current();            // 20261007 ZJH 队头（上面判过非空）
+    // 20261007 ZJH P2-5b 评审 M1：点在失败那一帧上「确认」才亮；点在别的帧上记着十字、确认灰着（那一帧到了这个点作废）
+    m_pPickBar->setPicked(true, QPointF(dX, dY), pPrompt != nullptr && manualPickFrameShown(*pPrompt, strStation));
 }
 
 void RunWindow::onManualPickTick() {
@@ -2711,11 +2728,53 @@ void RunWindow::answerManualPick(const AlignManualPickAnswer& a) {
     if (m_fnPickAnswer) m_fnPickAnswer(a);   // 20261007 ZJH 交给组合根（没接就丢：引擎到点按超时失败）
 }
 
+bool RunWindow::isManualPickFrame(const QString& strStation, const RecordView& v) const {
+    const AlignManualPickPrompt* p = m_pickQueue.current();               // 20261007 ZJH 队头
+    if (p == nullptr || m_strPickArmed.isEmpty() || strStation != m_strPickArmed) return false;   // 20261007 ZJH 不是正在点的那一格
+    if (p->nFrameTsUs == 0 || !v.pFrame) return false;                    // 20261007 ZJH 请求不知道帧时刻 / 这条没有帧：不特殊对待
+    return v.pFrame->nTsUs == p->nFrameTsUs;                              // 20261007 ZJH 就是失败那一帧
+}
+
+bool RunWindow::manualPickFrameShown(const AlignManualPickPrompt& prompt, const QString& strStation) const {
+    if (prompt.nFrameTsUs == 0) return true;                              // 20261007 ZJH 请求不知道帧时刻（夹具 / 老引擎）：不核
+    ImageViewPort* pView = m_pGrid->view(strStation);                     // 20261007 ZJH 那一格
+    const abi::FramePtr pFrame = pView ? pView->currentFrame() : abi::FramePtr();   // 20261007 ZJH 画面那一帧
+    return pFrame && pFrame->nTsUs == prompt.nFrameTsUs;                  // 20261007 ZJH 是不是失败那一帧
+}
+
+void RunWindow::onManualPickFrameArrived(const QString& strStation) {
+    const AlignManualPickPrompt* p = m_pickQueue.current();               // 20261007 ZJH 队头
+    if (p == nullptr) return;                                             // 20261007 ZJH 防御
+    // 20261007 ZJH 点过、但点在别的帧上：作废（十字去掉、说明回到「在哪一格点」、确认灰）
+    if (m_pickQueue.hasPoint() && m_pickQueue.pointFrameTsUs() != p->nFrameTsUs) {
+        m_pickQueue.clearPoint();                                         // 20261007 ZJH 点作废
+        if (ImageViewPort* pView = m_pGrid->view(strStation)) pView->setPickMarker(false, 0.0, 0.0);   // 20261007 ZJH 去掉十字
+        m_pPickBar->setPicked(false, QPointF());                          // 20261007 ZJH 确认灰、说明复原
+    }
+    m_pPickBar->setNote(QString());                                       // 20261007 ZJH 提醒收起（画面就是失败那一帧了）
+}
+
 void RunWindow::applyAlignDisplaySwitch(int nIndex) {
     QStringList lstOnly;   // 20261007 ZJH 只显示的工位（空 = 全部）
     QString strTitle;      // 20261007 ZJH BV 工位标题
     // 20261007 ZJH 同值不重复切 / 越界 / 那个 BV 工位没有位置工位：不切
     if (!m_displaySwitch.decide(m_solution.align, nIndex, &lstOnly, &strTitle)) return;
+    m_bDisplayDeferred = false;   // 20261007 ZJH P2-5b 评审 m5：新的一次切换盖掉暂缓着的那次
+    // 20261007 ZJH P2-5b 评审 m5：正在手动选点、新过滤会把那一格滤掉——暂缓（人正盯着那一格点），选点收场后补切
+    const AlignManualPickPrompt* pPick = m_pickQueue.current();   // 20261007 ZJH 正摆着的那一次（没有为空）
+    // 20261007 ZJH 有人在点、这次是「只看某些工位」、且那一格不在里面：暂缓
+    if (pPick != nullptr && !lstOnly.isEmpty() && !lstOnly.contains(pPick->strStation)) {
+        m_bDisplayDeferred = true;                 // 20261007 ZJH 记下
+        m_lstDisplayDeferred = lstOnly;            // 20261007 ZJH 只看哪些
+        m_strDisplayDeferredTitle = strTitle;      // 20261007 ZJH 标题
+        m_nDisplayDeferredIndex = nIndex;          // 20261007 ZJH 索引
+        m_pFooter->showHint(tr("PLC 切换显示：%1——手动选点进行中，点完再切").arg(strTitle), 4000);   // 20261007 ZJH 说一句
+        return;                                    // 20261007 ZJH 这次先不切
+    }
+    applyDisplayFilterNow(lstOnly, strTitle, nIndex);   // 20261007 ZJH 当场切
+}
+
+void RunWindow::applyDisplayFilterNow(const QStringList& lstOnly, const QString& strTitle, int nIndex) {
     m_pGrid->setDisplayFilter(lstOnly, strTitle);   // 20261007 ZJH 网格只铺这些（格子不销毁）
     m_pFooter->showHint(nIndex == 0 ? tr("PLC 切换显示：全部工位") : tr("PLC 切换显示：%1").arg(strTitle), 3000);   // 20261007 ZJH 说一句
     // 20261007 ZJH 选中的工位被滤掉了：选中这一组的第一个（右栏跟着它走）

@@ -1,6 +1,8 @@
 // 20261007 ZJH BetterVision 对位复刻 P2-5b：手动选点端口的组合根实现（设计见头文件）
 #include "ManualPickBroker.h"
 
+#include "Logger.h"            // 20261007 ZJH P2-5b 评审 M1：QZ_LOGW（拒收点在别的帧上的回答留痕）
+
 #include <QCoreApplication>   // QCoreApplication::translate：失败原因在产生处翻译
 #include <QMetaObject>        // invokeMethod：投递到主线程
 
@@ -59,6 +61,7 @@ bool ManualPickBroker::begin(const QString& strWs, const align::ManualPickReques
         e.nEngineId = req.nRequestId;                // 20261007 ZJH 引擎号
         e.strStation = req.strStation;               // 20261007 ZJH 位置工位
         e.strNode = req.strMarkNode;                 // 20261007 ZJH 定位节点
+        e.nFrameTsUs = req.nFrameTsUs;               // 20261007 ZJH P2-5b 评审 M1：失败那一帧（回答时核对）
         m_mapEntries.insert(nId, e);                 // 20261007 ZJH 收下
         m_mapByEngine.insert(key(strWs, req.nRequestId), nId);   // 20261007 ZJH 端口侧对号
         prompt.nId = nId;                            // 20261007 ZJH 界面号
@@ -137,6 +140,7 @@ void ManualPickBroker::cancel(const QString& strWs, quint64 nEngineId) {
 void ManualPickBroker::answer(const ui::AlignManualPickAnswer& a) {
     QString strStation;   // 20261007 ZJH 换算用：位置工位
     QString strNode;      // 20261007 ZJH 换算用：定位节点
+    bool bPicked = a.bPicked;   // 20261007 ZJH P2-5b 评审 M1：核对帧时刻之后的「点好了」
     {
         std::lock_guard<std::mutex> lock(m_mutex);      // 20261007 ZJH 查记录
         const auto it = m_mapEntries.constFind(a.nId);
@@ -146,10 +150,16 @@ void ManualPickBroker::answer(const ui::AlignManualPickAnswer& a) {
         }
         strStation = it->strStation;                    // 20261007 ZJH 记下（锁外换算：换算读方案，不能拿着锁）
         strNode = it->strNode;
+        // 20261007 ZJH P2-5b 评审 M1：点在别的帧上（上一件 / 下一件的图）——拒收、按没选成（绝不按成功回 PLC）。引擎没给帧时刻（0）不核
+        if (bPicked && it->nFrameTsUs != 0 && a.nFrameTsUs != it->nFrameTsUs) {
+            bPicked = false;   // 20261007 ZJH 当作没选成
+            QZ_LOGW("ManualPickBroker", QStringLiteral("手动选点回答被拒收：%1 位置工位 %2 点在帧 %3 上，定位失败的是帧 %4（按没选成回复）")
+                                            .arg(it->strWorkstation, it->strStation).arg(a.nFrameTsUs).arg(it->nFrameTsUs));   // i18n: skip
+        }
     }
     align::ManualPickResult res;   // 20261007 ZJH 结果（角度、辅助点界面给不出：保持 0，引擎照写进结果槽，B:53729-53730）
     // 20261007 ZJH 确认：原图上的点按定位节点的取图变换换算（R-119 ④）
-    if (a.bPicked) {
+    if (bPicked) {
         const QPointF ptRaw(a.dX, a.dY);   // 20261007 ZJH 原图上的点
         const QPointF pt = m_fnMap ? m_fnMap(strStation, strNode, a.nFrameWidth, a.nFrameHeight, ptRaw) : ptRaw;   // 20261007 ZJH 换算（没给换算原样）
         res.dX = pt.x();                    // 20261007 ZJH 主点 x
@@ -161,7 +171,7 @@ void ManualPickBroker::answer(const ui::AlignManualPickAnswer& a) {
     if (it == m_mapEntries.end() || it->eState != align::ManualPickState::Pending) {
         return;
     }
-    it->eState = a.bPicked ? align::ManualPickState::Picked : align::ManualPickState::Cancelled;   // 20261007 ZJH 终态
+    it->eState = bPicked ? align::ManualPickState::Picked : align::ManualPickState::Cancelled;   // 20261007 ZJH 终态（帧对不上按没选成）
     it->result = res;                                                                               // 20261007 ZJH 结果
 }
 

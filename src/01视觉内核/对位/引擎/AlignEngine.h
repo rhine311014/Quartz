@@ -109,7 +109,8 @@ public:
     bool postInternalCommand(const BvCommand& cmd, QString* pErr);
     // 20261006 ZJH P2-3：投递一步虚拟对象示教（BV「计算虚拟对象位置」对话框，08 §4.4.2；界面在 P2-5）。任意线程调：与内部指令同一条队列，
     // 引擎线程下一拍、先于 PLC 轮询执行，一律不回复 PLC；结果看状态快照的 virtualTeach（nSeq 涨 1）。没在跑 / 排队已满返回假并写 *pErr
-    bool postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr);
+    // 20261007 ZJH P2-5b 评审 m3：投进去时分配请求号（*pnRequestId 可空；投不进去时不写），做完回显到状态快照 virtualTeach.nLastRequestId
+    bool postVirtualTeach(const AlignVirtualTeachRequest& req, QString* pErr, quint64* pnRequestId = nullptr);
     // 20261007 ZJH P2-3 评审 M1（D-149 订正）：请求一次「对位工具重载」——界面（对位品种页）写了品种参数之后调。BV 界面改产品参数一定伴随一次
     // 工具重载（单平台产品设置 StopNow 挂起 → 弹窗 → UpdateCurVisionASMTool → InitAlignTool → SetProductAlignerParam → 恢复，VisionASMDLG:2527-2640；
     // 运行中主界面的「产品设置」按钮禁用，VisionASMDLG:3759），只有 PLC 指令 FVAS / FVPC 改的不重载。任意线程调、不阻塞、多次合并成一次：
@@ -546,6 +547,7 @@ private:
     std::atomic<bool> m_bFixTargetCheck{false};          // 20261006 ZJH P2-2a：固定目标验证中（setFixTargetCheckActive 置；tick 与 FACO 看它）
     mutable std::mutex m_mutexInternal;                  // 20261006 ZJH P2-2a：护内部指令队列（投递在任意线程、取出在引擎线程）
     std::deque<InternalItem> m_queInternal;              // 20261006 ZJH P2-2a：内部指令队列（postInternalCommand 投、tick 取）；20261006 ZJH P2-3 也装虚拟对象示教
+    quint64 m_nTeachRequestSeq = 0;                      // 20261007 ZJH P2-5b 评审 m3：示教请求号计数（m_mutexInternal 护；本对象内单调、不随启停清零）
     // 20261007 ZJH 评审 M1：界面请求的对位工具重载还没做（reloadToolParams 任意线程置、consumeToolReload 引擎线程取并清；loadRuntime 锁存前清）。
     // 不进内部队列：一来多次改参合并成一次、不占 16 条的排队上限；二来队列只在每拍开头取，取完到读 PLC 指令之间投进来的重载会被下一条指令越过，
     // 旗在取品种时看，写品种（界面线程）先于置旗，下一条指令一定读到新值

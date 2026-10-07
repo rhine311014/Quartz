@@ -109,7 +109,8 @@ public:
     // 20261007 ZJH P2-5a 评审 m9：这个 BV 工位的对位引擎此刻在执行一条指令（在跑且 inCommand；任意线程读原子量）。没装配 / 没在跑 = 假
     bool engineBusy(const QString& strWorkstation) const;
     // 20261007 ZJH P2-5b fnVirtualTeach：投一步虚拟对象示教给这个工位的引擎（AlignEngine::postVirtualTeach；不阻塞）。没装配 / 没在跑 / 排队满返回假并写原因
-    bool virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, QString* pErr);
+    // 20261007 ZJH P2-5b 评审 m3：*pnRequestId（可空）交回引擎分配的请求号
+    bool virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, quint64* pnRequestId, QString* pErr);
     // 20261007 ZJH P2-5b fnVirtualTeachState：引擎状态快照里的示教状态（取一次快照，碰引擎的状态锁：只在示教页等结果时调）。没装配返回假
     bool virtualTeachState(const QString& strWorkstation, ui::AlignTeachState* pOut) const;
     // 20261007 ZJH P2-5b 两份 POD 的互换（纯函数，用例直接核）
