@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QScrollBar>       // 20261007 ZJH 评审 m7：重建精定位表时留住滚动位置
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
@@ -70,7 +71,10 @@ BvTemplateBar::BvTemplateBar(QWidget* pParent) : QWidget(pParent) {             
     pLayout->addLayout(pRowBtn);                                                 // 20261007 ZJH 摆上
     m_pStatus = new ElidedChip(this);                                            // 20261007 ZJH 状态行
     pLayout->addWidget(m_pStatus);                                                                  // 20261007 ZJH 摆上
-    m_pFineTitle = new QLabel(tr("精定位参数（改一格校验一格，改了即写回）"), this);   // 20261007 ZJH 表标题
+    // 20261007 ZJH 表标题。评审 m10：换省略标签——不省略的 QLabel 最小宽度 = 整段文字宽，会把右栏乃至无边框全屏主窗口撑出屏幕
+    //（memory qt-fullscreen-window-outgrows-screen）；省略了悬停看全文
+    m_pFineTitle = new ElidedChip(this);                                         // 20261007 ZJH 表标题
+    m_pFineTitle->setChipText(tr("精定位参数（改一格校验一格，改了即写回）"));                      // 20261007 ZJH 标题文字（悬停提示同全文）
     pLayout->addWidget(m_pFineTitle);                                                               // 20261007 ZJH 摆上
     m_pFine = new QTreeWidget(this);                                             // 20261007 ZJH 精定位表
     m_pFine->setColumnCount(2);                                                  // 20261007 ZJH 名称 | 值
@@ -95,24 +99,10 @@ BvTemplateBar::BvTemplateBar(QWidget* pParent) : QWidget(pParent) {             
         emit targetChosen(m_pProduct->currentData().toInt(), 0);                                    // 20261007 ZJH 新品种的模板 0
     });                                                                                             // 20261007 ZJH 品种下拉的连接收尾
     connect(m_pSlot, &QComboBox::activated, this, [this](int) { onComboActivated(); });      // 20261007 ZJH 亲手选槽
-    connect(pNewCopy, &QAction::triggered, this, [this] {   // 20261007 ZJH 新建：拷当前
-        const BvSlotRef r = chosenTarget();                                                         // 20261007 ZJH 下拉选中的那一份
-        emit createRequested(r.nProduct, r.nSlot, true);                                            // 20261007 ZJH 拷当前这份
-    });                                                                                             // 20261007 ZJH 新建（拷）的连接收尾
-    connect(pNewDefault, &QAction::triggered, this, [this] {   // 20261007 ZJH 新建：缺省
-        const BvSlotRef r = chosenTarget();                                                         // 20261007 ZJH 下拉选中的那一份
-        emit createRequested(r.nProduct, r.nSlot, false);                                           // 20261007 ZJH BV 新建缺省
-    });                                                                                             // 20261007 ZJH 新建（缺省）的连接收尾
-    connect(pClearSlot, &QAction::triggered, this, [this] {   // 20261007 ZJH 清候补：就地二次确认（不弹框，用户 09-30 规矩）
-        const BvSlotRef r = chosenTarget();                                                         // 20261007 ZJH 下拉选中的那一份
-        armOrFire(QStringLiteral("clear"), tr("再点一次「清掉这个候补」确认清掉品种 %1 的候补 %2").arg(r.nProduct + 1).arg(r.nSlot),  // 20261007 ZJH 第一下只说后果
-                  [this, r] { emit clearSlotRequested(r.nProduct, r.nSlot); });                     // 20261007 ZJH 第二下才真发
-    });                                                                                             // 20261007 ZJH 清候补的连接收尾
-    connect(pRemoveProduct, &QAction::triggered, this, [this] {   // 20261007 ZJH 删品种：同上
-        const BvSlotRef r = chosenTarget();                                                         // 20261007 ZJH 下拉选中的那一份
-        armOrFire(QStringLiteral("remove"), tr("再点一次「删除本品种在这里的模板」确认删掉品种 %1 在这个位置的整套模板（拍照会报未训练）").arg(r.nProduct + 1),  // 20261007 ZJH 第一下只说后果
-                  [this, r] { emit removeProductRequested(r.nProduct); });                          // 20261007 ZJH 第二下才真发
-    });                                                                                             // 20261007 ZJH 删品种的连接收尾
+    connect(pNewCopy, &QAction::triggered, this, [this] { onCreateClicked(true); });               // 20261007 ZJH 新建：拷当前
+    connect(pNewDefault, &QAction::triggered, this, [this] { onCreateClicked(false); });           // 20261007 ZJH 新建：缺省
+    connect(pClearSlot, &QAction::triggered, this, [this] { onClearSlotClicked(); });              // 20261007 ZJH 清候补：就地二次确认（不弹框，用户 09-30 规矩）
+    connect(pRemoveProduct, &QAction::triggered, this, [this] { onRemoveProductClicked(); });      // 20261007 ZJH 删品种：同上
     connect(m_pBtnPreview, &QPushButton::clicked, this, &BvTemplateBar::previewRequested);       // 20261007 ZJH 预览卡尺
     connect(m_pFine, &QTreeWidget::itemChanged, this, &BvTemplateBar::onFineItemChanged);        // 20261007 ZJH 表里一格改了
     connect(&Theme::instance(), &Theme::changed, this, [this] { applyStatusColor(); });          // 20261007 ZJH 换主题重新上色
@@ -142,7 +132,7 @@ void BvTemplateBar::setState(const BvBarState& state) {                         
     m_pBtnPreview->setEnabled(state.bFine);                                      // 20261007 ZJH 有卡尺才有得预览
     m_strArmed.clear();                                                          // 20261007 ZJH 换了事实：等确认的作废
     m_pArmTimer->stop();                                                                            // 20261007 ZJH 时窗停掉
-    m_bStatusError = false;                                                      // 20261007 ZJH 状态行回到事实
+    m_bStatusError = state.bStatusError;                                         // 20261007 ZJH 状态行回到事实（评审 m1：缺辅助点标红）
     m_bStatusWarn = state.bStatusWarn;                                                              // 20261007 ZJH 琥珀色与否
     m_pStatus->setChipText(state.strStatus);                                                        // 20261007 ZJH 状态行文字
     m_pStatus->setToolTip(state.strStatus);                                      // 20261007 ZJH 省略了也看得到全文
@@ -150,47 +140,107 @@ void BvTemplateBar::setState(const BvBarState& state) {                         
     // ---- 20261007 ZJH 精定位表 ----
     m_pFineTitle->setVisible(state.bFine || !state.strFineError.isEmpty());      // 20261007 ZJH 101 不显示
     m_pFine->setVisible(state.bFine || !state.strFineError.isEmpty());                              // 20261007 ZJH 表同上
-    {
-        const QSignalBlocker blockF(m_pFine);                                    // 20261007 ZJH 填表不当用户改动
-        m_pFine->clear();                                                                           // 20261007 ZJH 清空重填
-        if (!state.strFineError.isEmpty()) {   // 20261007 ZJH 读不出来：一行说原因
-            auto* pItem = new QTreeWidgetItem(m_pFine);                                             // 20261007 ZJH 一行
-            pItem->setText(0, tr("读不出"));                                                        // 20261007 ZJH 名称
-            pItem->setText(1, state.strFineError);                                                  // 20261007 ZJH 原因
-            pItem->setToolTip(1, state.strFineError);                                               // 20261007 ZJH 悬停看全文
-        }
-        QVector<QTreeWidgetItem*> vecParents;                                    // 20261007 ZJH 每一层最近的组行（下标 = 深度）
-        for (int i = 0; i < state.vecFineRows.size(); ++i) {   // 20261007 ZJH 逐行
-            const BvFineRow& row = state.vecFineRows.at(i);                      // 20261007 ZJH 这一行
-            QTreeWidgetItem* pParent = (row.nDepth > 0 && row.nDepth - 1 < vecParents.size()) ? vecParents.at(row.nDepth - 1) : nullptr;   // 20261007 ZJH 挂在上一层的组下
-            auto* pItem = pParent ? new QTreeWidgetItem(pParent) : new QTreeWidgetItem(m_pFine);   // 20261007 ZJH 新行
-            pItem->setText(0, row.strLabel);                                     // 20261007 ZJH 名称
-            pItem->setToolTip(0, row.strPath);                                   // 20261007 ZJH 悬停看路径（报错点名用的就是它）
-            pItem->setData(0, kRolePath, row.strPath);                           // 20261007 ZJH 路径
-            pItem->setData(0, kRoleRow, i);                                      // 20261007 ZJH 下标
-            if (row.bGroup) {   // 20261007 ZJH 组行：加粗、不能改
-                QFont f = pItem->font(0);                                                           // 20261007 ZJH 取字体
-                f.setBold(true);                                                                    // 20261007 ZJH 加粗
-                pItem->setFont(0, f);                                                               // 20261007 ZJH 换上
-                pItem->setFlags(Qt::ItemIsEnabled);                                                 // 20261007 ZJH 只读
-                vecParents.resize(row.nDepth + 1);                               // 20261007 ZJH 这一层的组
-                vecParents[row.nDepth] = pItem;                                                     // 20261007 ZJH 记下这一层的组
-                continue;                                                                           // 20261007 ZJH 组行没有值
-            }
-            Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;      // 20261007 ZJH 叶子
-            if (row.value.isBool()) {   // 20261007 ZJH 布尔：勾选框
-                if (bEdit) flags |= Qt::ItemIsUserCheckable;                                        // 20261007 ZJH 能改才可勾
-                pItem->setFlags(flags);                                                             // 20261007 ZJH 布尔格的标志
-                pItem->setCheckState(1, row.value.toBool() ? Qt::Checked : Qt::Unchecked);          // 20261007 ZJH 勾选态 = 值
-            } else {   // 20261007 ZJH 数 / 掩模：文字
-                if (bEdit) flags |= Qt::ItemIsEditable;                                             // 20261007 ZJH 能改才可编辑
-                pItem->setFlags(flags);                                                             // 20261007 ZJH 文字格的标志
-                pItem->setText(1, bvFineCellText(row.value));                                       // 20261007 ZJH 值的文字
-            }
-        }
-        m_pFine->expandAll();                                                    // 20261007 ZJH 全展开（一眼看全）
-    }
+    // 20261007 ZJH 评审 m7：原来每次刷新整表 clear() 重建——改一格表就跳回顶上、折起来的组又全展开、当前格丢了；
+    // 形状没变（同一个工具类型的同一套键）就原地改值，变了才重建（重建也留住展开 / 滚动 / 当前格）
+    if (fineShapeSame(state)) updateFineValues(state);                           // 20261007 ZJH 原地改值
+    else rebuildFine(state);                                                     // 20261007 ZJH 重建
     m_bFilling = false;                                                          // 20261007 ZJH 重摆结束
+}
+
+bool BvTemplateBar::fineShapeSame(const BvBarState& state) const {                                  // 20261007 ZJH 评审 m7：行的形状变没变
+    if (state.bEditable != m_bShownEditable || state.strFineError != m_strShownFineError) return false;   // 20261007 ZJH 可编辑性 / 错误行变了
+    if (state.vecFineRows.size() != m_vecShownRows.size()) return false;         // 20261007 ZJH 行数变了
+    for (int i = 0; i < state.vecFineRows.size(); ++i) {                         // 20261007 ZJH 逐行比形状
+        const BvFineRow& a = state.vecFineRows.at(i);                            // 20261007 ZJH 新
+        const BvFineRow& b = m_vecShownRows.at(i);                               // 20261007 ZJH 摆着的
+        // 20261007 ZJH 路径、组与否、值的类型（布尔格是勾选框、别的是文字格）都要相同
+        if (a.strPath != b.strPath || a.bGroup != b.bGroup || a.value.isBool() != b.value.isBool() || a.strLabel != b.strLabel) return false;
+    }
+    return !state.vecFineRows.isEmpty();                                         // 20261007 ZJH 空表照常重建（清掉残留）
+}
+
+void BvTemplateBar::updateFineValues(const BvBarState& state) {                                    // 20261007 ZJH 评审 m7：原地改值
+    const QSignalBlocker blockF(m_pFine);                                        // 20261007 ZJH 改值不当用户改动
+    for (int i = 0; i < state.vecFineRows.size(); ++i) {                         // 20261007 ZJH 逐行
+        const BvFineRow& row = state.vecFineRows.at(i);                          // 20261007 ZJH 这一行
+        if (row.bGroup) continue;                                                // 20261007 ZJH 组行没有值
+        QTreeWidgetItem* pItem = fineItem(row.strPath);                          // 20261007 ZJH 摆着的那一项（同形状必在）
+        if (!pItem) continue;                                                    // 20261007 ZJH 防御
+        if (row.value.isBool()) {   // 20261007 ZJH 勾选框：不同才改（不白发一次数据变化）
+            const Qt::CheckState cs = row.value.toBool() ? Qt::Checked : Qt::Unchecked;   // 20261007 ZJH 应有的勾选态
+            if (pItem->checkState(1) != cs) pItem->setCheckState(1, cs);         // 20261007 ZJH 改
+        } else {                    // 20261007 ZJH 文字格
+            const QString strText = bvFineCellText(row.value);                   // 20261007 ZJH 应有的文字
+            if (pItem->text(1) != strText) pItem->setText(1, strText);           // 20261007 ZJH 改
+        }
+    }
+    m_vecShownRows = state.vecFineRows;                                          // 20261007 ZJH 记下摆着的值（行下标不变）
+}
+
+void BvTemplateBar::rebuildFine(const BvBarState& state) {                                          // 20261007 ZJH 整表重建（留住展开 / 滚动 / 当前格）
+    const QSignalBlocker blockF(m_pFine);                                        // 20261007 ZJH 填表不当用户改动
+    // 20261007 ZJH 评审 m7：重建前记下用户的视角——折起来的组、竖向滚动位置、当前格
+    QStringList lstCollapsed;                                                    // 20261007 ZJH 折起来的组的路径
+    for (QTreeWidgetItemIterator it(m_pFine); *it; ++it) {                       // 20261007 ZJH 逐项
+        if ((*it)->childCount() > 0 && !(*it)->isExpanded()) lstCollapsed << (*it)->data(0, kRolePath).toString();   // 20261007 ZJH 折着的组
+    }
+    const int nScroll = m_pFine->verticalScrollBar() ? m_pFine->verticalScrollBar()->value() : 0;   // 20261007 ZJH 竖向滚动位置
+    const QString strCurrent = m_pFine->currentItem() ? m_pFine->currentItem()->data(0, kRolePath).toString() : QString();   // 20261007 ZJH 当前格
+    m_pFine->clear();                                                                               // 20261007 ZJH 清空重填
+    if (!state.strFineError.isEmpty()) {   // 20261007 ZJH 读不出来：一行说原因
+        auto* pItem = new QTreeWidgetItem(m_pFine);                                                 // 20261007 ZJH 一行
+        pItem->setText(0, tr("读不出"));                                                            // 20261007 ZJH 名称
+        pItem->setText(1, state.strFineError);                                                      // 20261007 ZJH 原因
+        pItem->setToolTip(1, state.strFineError);                                                   // 20261007 ZJH 悬停看全文
+    }
+    const bool bEdit = state.bEditable;                                          // 20261007 ZJH 能不能改
+    QVector<QTreeWidgetItem*> vecParents;                                        // 20261007 ZJH 每一层最近的组行（下标 = 深度）
+    for (int i = 0; i < state.vecFineRows.size(); ++i) {   // 20261007 ZJH 逐行
+        const BvFineRow& row = state.vecFineRows.at(i);                          // 20261007 ZJH 这一行
+        QTreeWidgetItem* pParent = (row.nDepth > 0 && row.nDepth - 1 < vecParents.size()) ? vecParents.at(row.nDepth - 1) : nullptr;   // 20261007 ZJH 挂在上一层的组下
+        auto* pItem = pParent ? new QTreeWidgetItem(pParent) : new QTreeWidgetItem(m_pFine);       // 20261007 ZJH 新行
+        pItem->setText(0, row.strLabel);                                         // 20261007 ZJH 名称
+        pItem->setToolTip(0, row.strPath);                                       // 20261007 ZJH 悬停看路径（报错点名用的就是它）
+        pItem->setData(0, kRolePath, row.strPath);                               // 20261007 ZJH 路径
+        pItem->setData(0, kRoleRow, i);                                          // 20261007 ZJH 下标
+        if (row.bGroup) {   // 20261007 ZJH 组行：加粗、不能改
+            QFont f = pItem->font(0);                                                               // 20261007 ZJH 取字体
+            f.setBold(true);                                                                        // 20261007 ZJH 加粗
+            pItem->setFont(0, f);                                                                   // 20261007 ZJH 换上
+            pItem->setFlags(Qt::ItemIsEnabled);                                                     // 20261007 ZJH 只读
+            vecParents.resize(row.nDepth + 1);                                   // 20261007 ZJH 这一层的组
+            vecParents[row.nDepth] = pItem;                                                         // 20261007 ZJH 记下这一层的组
+            continue;                                                                               // 20261007 ZJH 组行没有值
+        }
+        Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;          // 20261007 ZJH 叶子
+        if (row.value.isBool()) {   // 20261007 ZJH 布尔：勾选框
+            if (bEdit) flags |= Qt::ItemIsUserCheckable;                                            // 20261007 ZJH 能改才可勾
+            pItem->setFlags(flags);                                                                 // 20261007 ZJH 布尔格的标志
+            pItem->setCheckState(1, row.value.toBool() ? Qt::Checked : Qt::Unchecked);              // 20261007 ZJH 勾选态 = 值
+        } else {   // 20261007 ZJH 数 / 掩模：文字
+            if (bEdit) flags |= Qt::ItemIsEditable;                                                 // 20261007 ZJH 能改才可编辑
+            pItem->setFlags(flags);                                                                 // 20261007 ZJH 文字格的标志
+            pItem->setText(1, bvFineCellText(row.value));                                           // 20261007 ZJH 值的文字
+        }
+    }
+    m_pFine->expandAll();                                                        // 20261007 ZJH 全展开（一眼看全）
+    for (const QString& strPath : lstCollapsed) {                                // 20261007 ZJH 评审 m7：用户折起来的组照旧折着
+        if (QTreeWidgetItem* p = fineItem(strPath)) p->setExpanded(false);       // 20261007 ZJH 还在就折回去
+    }
+    if (!strCurrent.isEmpty()) {                                                 // 20261007 ZJH 当前格还在就选回它
+        if (QTreeWidgetItem* p = fineItem(strCurrent)) m_pFine->setCurrentItem(p);   // 20261007 ZJH 选回
+    }
+    if (m_pFine->verticalScrollBar()) m_pFine->verticalScrollBar()->setValue(nScroll);   // 20261007 ZJH 滚回原处（超出范围 Qt 自己钳）
+    m_vecShownRows = state.vecFineRows;                                          // 20261007 ZJH 记下摆着的行
+    m_bShownEditable = state.bEditable;                                          // 20261007 ZJH 记下可编辑性
+    m_strShownFineError = state.strFineError;                                    // 20261007 ZJH 记下错误行
+}
+
+QTreeWidgetItem* BvTemplateBar::fineItem(const QString& strPath) const {                            // 20261007 ZJH 路径 → 摆着的那一项
+    for (QTreeWidgetItemIterator it(m_pFine); *it; ++it) {                       // 20261007 ZJH 逐项找
+        if ((*it)->data(0, kRolePath).toString() == strPath) return *it;         // 20261007 ZJH 找到
+    }
+    return nullptr;                                                              // 20261007 ZJH 没有
 }
 
 void BvTemplateBar::refillSlotCombo(int nSlot) {                                                    // 20261007 ZJH 槽下拉：模板 0、候补 1..4
@@ -216,7 +266,36 @@ void BvTemplateBar::onComboActivated() {                                        
     emit targetChosen(r.nProduct, r.nSlot);                                      // 20261007 ZJH 宿主判有没有模板
 }
 
-void BvTemplateBar::chooseTarget(int nProduct, int nSlot) {                                         // 20261007 ZJH 离屏驱动程序用：等于用户选
+void BvTemplateBar::onCreateClicked(bool bCopy) {                                                  // 20261007 ZJH 「新建 ▾」的一项
+    const BvSlotRef r = chosenTarget();                                          // 20261007 ZJH 下拉选中的那一份
+    // 20261007 ZJH 评审 M4：不分品种的节点点「新建」= 转成按品种、给品种表里的全部品种各生成一份——就地二次确认、点名哪些品种
+    if (!m_state.bPerProduct && !m_state.vecConvertProducts.isEmpty()) {
+        armOrFire(bCopy ? QStringLiteral("newcopy") : QStringLiteral("newdefault"), bvConvertAsk(m_state.vecConvertProducts),   // 20261007 ZJH 第一下只说后果
+                  [this, r, bCopy] { emit createRequested(r.nProduct, r.nSlot, bCopy); });          // 20261007 ZJH 第二下才真发
+        return;                                                                                     // 20261007 ZJH 等第二下
+    }
+    emit createRequested(r.nProduct, r.nSlot, bCopy);                            // 20261007 ZJH 按品种的节点新建一份：直接发（不影响别的品种）
+}
+
+void BvTemplateBar::onClearSlotClicked() {                                                          // 20261007 ZJH 「清掉这个候补」
+    const BvSlotRef r = chosenTarget();                                          // 20261007 ZJH 下拉选中的那一份
+    armOrFire(QStringLiteral("clear"), bvClearSlotAsk(r.nProduct, r.nSlot),      // 20261007 ZJH 第一下只说后果（评审 m11：「品种 N」放句首）
+              [this, r] { emit clearSlotRequested(r.nProduct, r.nSlot); });                         // 20261007 ZJH 第二下才真发
+}
+
+void BvTemplateBar::onRemoveProductClicked() {                                                      // 20261007 ZJH 「删除本品种模板」
+    const BvSlotRef r = chosenTarget();                                          // 20261007 ZJH 下拉选中的那一份
+    int nWithTemplates = 0;                                                      // 20261007 ZJH 这个节点里有模板的品种数
+    for (const BvTemplateEditor::ProductChoice& c : m_state.vecProducts) nWithTemplates += c.bHasTemplates ? 1 : 0;   // 20261007 ZJH 数
+    const bool bLast = nWithTemplates == 1;                                      // 20261007 ZJH 评审 m6：这是最后一个品种模板（删掉后节点不分品种）
+    armOrFire(QStringLiteral("remove"), bvRemoveProductAsk(r.nProduct, bLast),   // 20261007 ZJH 第一下只说后果（如实说最后一个的后果）
+              [this, r] { emit removeProductRequested(r.nProduct); });                              // 20261007 ZJH 第二下才真发
+}
+
+void BvTemplateBar::triggerCreate(bool bCopy) { onCreateClicked(bCopy); }        // 20261007 ZJH 驱动程序用：等于点了菜单项
+void BvTemplateBar::triggerRemoveProduct() { onRemoveProductClicked(); }         // 20261007 ZJH 驱动程序用：等于点了菜单项
+
+void BvTemplateBar::chooseTarget(int nProduct, int nSlot) {                                      // 20261007 ZJH 离屏驱动程序用：等于用户选
     {
         const QSignalBlocker bp(m_pProduct);                                     // 20261007 ZJH 程序化定位
         const QSignalBlocker bs(m_pSlot);                                                           // 20261007 ZJH 槽下拉同样不发信号
@@ -246,7 +325,12 @@ void BvTemplateBar::onFineItemChanged(QTreeWidgetItem* pItem, int nColumn) {    
         }
         if (bvFineCellText(value) == bvFineCellText(row.value)) return;          // 20261007 ZJH 没变（焦点穿越）
     }
-    emit fineValueEdited(row.strPath, value);                                    // 20261007 ZJH 交给宿主校验并写
+    // 20261007 ZJH 评审 C2：**排队**交给宿主，不在这个回调里同步发。宿主写完会重摆本条（setState → 精定位表重建 / 改值），
+    // 同步发的话就在 itemChanged 回调里删掉了正在改的这一项——Qt 的 QTreeWidgetItem::setData 在发完数据变化之后对勾选态
+    // 还要读这一项的父指针去通知父项，读的是已释放的内存（Debug 堆下必崩，Release 下读到什么算什么）。
+    // 路径与值都拷出来（row 是 m_state 里的引用，重摆后悬空）；接收方按这两个值做事，不再回头看这一项
+    const QString strPath = row.strPath;                                         // 20261007 ZJH 拷路径
+    QTimer::singleShot(0, this, [this, strPath, value] { emit fineValueEdited(strPath, value); });   // 20261007 ZJH 回到事件循环再发（本条先析构则自动作废）
 }
 
 bool BvTemplateBar::editFineCell(const QString& strPath, const QString& strText) {                  // 20261007 ZJH 离屏驱动程序用：等于用户在这一格敲字

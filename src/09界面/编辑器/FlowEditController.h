@@ -126,6 +126,9 @@ public:
     bool trialSendOn() const { return m_pLive != nullptr; }   // 「试跑真发」此刻开着没有
 
     FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strSolutionPath, QWidget* pParent = nullptr);
+    // 20261007 ZJH P2-5a 评审 m8：析构时先把交给子部件（属性面板、「BV 模板」条）的、捕获本对象的钩子与连接清掉——
+    // 本类的成员（m_pBvEdit 等）先于子部件析构（子部件在 ~QWidget 里才删），子部件析构途中若再回调（提交闸、名字探针……）就是释放后使用
+    ~FlowEditController() override;
     using ApplyTopologyFn = std::function<bool(const QString& strStation, QString* pErr)>;   // main.cpp：stopAll → build → … → startAll
     // 20260909 ZJH U1-d Task 3：原来这里还有 `using SoftTriggerFn` 与 setSoftTrigger——「试跑一帧」曾经是"给
     // 软触发工位发一次软触发，等产线把结果送回来"。整条已删除：试跑改成本地执行（LocalFlowRunner 在工作线程
@@ -223,7 +226,9 @@ public:
     // 切到这个工位、选中这个节点，「BV 模板」条预选对位当前品种的模板 0。调用方先切到调机态（编辑区只在调机态露面）
     void openBvTemplate(const QString& strStation, const QString& strNode);
     // 20261007 ZJH P1-收尾 B7：工位下拉按方案现算一遍（换型 / BV 导入 / 增删工位之后由运行画面调；本类的强制重载与开工位也会调）。
-    // 列表变了才重填；当前工位还在就留在它上面，没了才换到第一个并重载画布
+    // 列表变了才重填；当前工位还在就留在它上面。
+    // 20261007 ZJH 评审 m2：只重填下拉——不重载画布、不发 stationSwitched（原来当前工位没了就地重载并发信号，宿主路径上不该发）；
+    // 画布载哪个工位由调用方定（reloadStationForNewSolution / openStation 自己载；运行画面在左栏重铺之后统一强制重读）
     void refreshStationList();
     BvTemplateBar* bvTemplateBar() const { return m_pBvBar; }   // 20261007 ZJH 离屏驱动程序用（与用户点条上的控件同一条路）
 
@@ -508,8 +513,16 @@ private:
     void onBvClearSlot(int nProduct, int nSlot);                   // 20261007 ZJH 条：清候补
     void onBvRemoveProduct(int nProduct);                          // 20261007 ZJH 条：删品种模板
     void onBvFineEdited(const QString& strPath, const QJsonValue& value);   // 20261007 ZJH 条：精定位一格
-    bool bvMayWrite();                                             // 20261007 ZJH 条上的写操作：面板可写 + 「改参数」权限；不行顶栏说
-    QVariantMap nodeParamsOf(const QString& strStation, const QString& strNode) const;   // 20261007 ZJH 节点参数有效值（写过的 + 规格缺省）
+    // 20261007 ZJH 条上的写操作：面板可写 + 「改参数」权限；不行条上说。bBufferOnly = 只改缓冲（精定位一格）：
+    // 推迟写回期间照常改（评审 m9），换目标 / 新建 / 清掉要等推迟的那次写回完
+    bool bvMayWrite(bool bBufferOnly = false);
+    // 20261007 ZJH 评审 m9：写回品种模板（bvMirrorAfterEdit 不忙时 / 推迟到点时调）；写不回去顶栏红字
+    void bvMirrorNow(const QString& strStation, const QString& strNode);
+    void onBvMirrorTimer();                                        // 20261007 ZJH 评审 m9：推迟的写回每 100 ms 看一次引擎
+    QTimer* m_pBvMirrorTimer = nullptr;                            // 20261007 ZJH 评审 m9：推迟写回的轮询（100 ms，引擎不忙了就写）
+    bool m_bBvMirrorPending = false;                               // 20261007 ZJH 评审 m9：欠着一次推迟的写回
+    QString m_strBvPendingStation;                                 // 20261007 ZJH 评审 m9：推迟写回的工位
+    QString m_strBvPendingNode;                                    // 20261007 ZJH 评审 m9：推迟写回的节点
     // 20261007 ZJH R-119：训练 / 框选前把工作图换成节点取图变换之后的图（bShow = 大图也铺它）。不是 BV 节点 / 不改动图像 / 没有图：什么都不做，返回假
     bool beginBvWorkImage(const QString& strStation, const QString& strNode, bool bShow);
     void endBvWorkImage();                                         // 20261007 ZJH 还原（没换过是 no-op）

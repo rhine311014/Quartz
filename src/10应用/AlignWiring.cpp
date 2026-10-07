@@ -71,6 +71,11 @@ void AlignWiring::reloadToolParams(const QString& strWorkstation) {
     pEngine->reloadToolParams();   // 20261007 ZJH 只置旗：引擎下一条指令前按当前品种重新锁存（没在跑时等下次启动）
 }
 
+bool AlignWiring::engineBusy(const QString& strWorkstation) const {
+    const align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);       // 20261007 ZJH 这个工位装配好的引擎（没有为空）
+    return pEngine != nullptr && pEngine->isRunning() && pEngine->inCommand();   // 20261007 ZJH 在跑且手上有一条指令
+}
+
 align::AlignDataStore* AlignWiring::store(const QString& strWorkstation) {
     return m_alignAsm.store(strWorkstation);   // 20261006 ZJH 对位接线持有、已 load 的那份（没装配好的工位为空）
 }

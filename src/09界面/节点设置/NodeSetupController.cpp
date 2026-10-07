@@ -2,7 +2,8 @@
 
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层 P2：资产前缀的唯一出处 vision::assetPrefixOf
 #include "BvTemplateEdit.h"   // 20261007 ZJH P2-5a：BV 粗定位按品种节点的训练图文件名（editSlot → p1c2）
-#include <QDateTime>          // 20261007 ZJH P2-5a：没记过编辑目标时的一次性文件名
+#include <QCryptographicHash> // 20261007 ZJH P2-5a 评审 M2：资产按内容命名（MD5 前 12 位）
+#include <QUuid>              // 20261007 ZJH P2-5a 评审 M2：临时文件名里的随机串
 
 #include "Logger.h"
 #include "Paths.h"
@@ -89,6 +90,12 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
     // 设置窗口传它自己那一个节点），本类不认识属性面板
     const QString strStation = m_strTargetStation;
     const QString strNode    = m_strTargetNode;
+    // 20261007 ZJH P2-5a 评审 M3：宿主的写闸（模板设置窗口里按品种的 BV 节点不让训练）
+    const QString strDeny = writeGuard(QStringLiteral("train"));
+    if (!strDeny.isEmpty()) {                                                    // 20261007 ZJH 不让写
+        if (pErr) *pErr = strDeny;                                               // 20261007 ZJH 交出原因
+        return false;                                                            // 20261007 ZJH 什么都不写
+    }
 
     // 20260917 ZJH 「画区域即训练」（用户 09-17）：写参考图 + 提交 refImage 抽成 saveWorkingImageAsReference，
     // onRoiEdited 提交模型区域前也走这半段；本函数 = 那半段 + 递增训练计数
@@ -96,7 +103,9 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
 
     // 20260907 ZJH SM Task 8：读旧计数 +1 提交这一段抽成 bumpTrainRequest——区域会话「完成」（onRegionFinish）
     // 写完 .hobj/setParam 之后也要提交同一个 trainRequest 计数，让形状匹配的 applyParams 按新的掩模/负区域重建模型
-    if (!bumpTrainRequest(strStation, strNode, pErr)) return false;
+    // 20261007 ZJH P2-5a 评审 M1：按品种的 BV 粗定位节点**不递增**——节点见到训练计数变了就把全部品种的缓存作废、各品种下一次用到时在产线帧里重训；
+    // 训练图按内容命名（评审 M2），内容变了文件名就变，写回品种模板时节点按训练输入摘要只让这一份失效，用不着计数
+    if (!bvContentNamed() && !bumpTrainRequest(strStation, strNode, pErr)) return false;
 
     // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
     // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
@@ -134,8 +143,8 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
     // 要么根本建不出文件。非字母数字与中日韩汉字一律换成 '_'，长度也截断（路径总长有上限）
     // 20260930 ZJH 这段换算抽成 templateFilePart()：掩模 / 负区域文件名也要同一口径（见 onRegionFinish）
     const QString strTplPart = templateFilePart();
-    const QString strRelPath  = QStringLiteral("%1/%2/%3%4.ref.png").arg(strAssetPrefix, strStation, strNode, strTplPart);
-    const QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
+    QString strRelPath  = QStringLiteral("%1/%2/%3%4.ref.png").arg(strAssetPrefix, strStation, strNode, strTplPart);   // 20261007 ZJH 按内容命名时下面改写
+    QString strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;
 
     QString strDirErr;
     // 20260904 ZJH Paths::ensureDir 内部就是 QDir().mkpath()，比裸 mkpath 多一条错误文本可以往下传——
@@ -145,7 +154,18 @@ bool NodeSetupController::saveWorkingImageAsReference(const QString& strStation,
         return false;
     }
 
-    try {
+    // 20261007 ZJH P2-5a 评审 M2：按品种的 BV 粗定位节点按内容命名（<节点>.p<k>c<j>_<MD5 前 12>.ref.png，同导入口径 R-033）——
+    // 原来按「品种 + 槽」固定名原地覆盖：拷品种得来的副本引用同一个文件，重训源品种就把副本的训练图换掉了（副本的摘要还认不出）。
+    // 内容寻址之后文件不可变：重训生成新文件名，副本仍指着原来那份
+    if (bvContentNamed()) {
+        QString strFileName;                                                     // 20261007 ZJH 正式文件名
+        const bool bOk = writeContentNamed(strAssetDir, strNode + strTplPart, QStringLiteral(".ref.png"),
+                                           [&hoWork](const QString& strTmp) { hoWork.WriteImage("png", 0, strTmp.toStdString().c_str()); },   // 20261007 ZJH 写临时文件
+                                           &strFileName, pErr);
+        if (!bOk) return false;                                                  // 20261007 ZJH 写不成：原因已交出
+        strRelPath = QStringLiteral("%1/%2/%3").arg(strAssetPrefix, strStation, strFileName);   // 20261007 ZJH 方案里存相对路径
+        strFullPath = foundation::Paths::recipes() + QStringLiteral("/") + strRelPath;   // 20261007 ZJH 绝对路径（回传给调用方）
+    } else try {
         // 20260904 ZJH WriteImage("png", 0, path)：PNG 无损格式，第二个参数（压缩质量）对 PNG 无意义，HALCON
         // 接口要求给一个值，0 是文档示例里的写法；toStdString() 产生的临时对象在这一整条表达式求值期间存活，
         // c_str() 拿到的指针不会悬空
@@ -388,6 +408,12 @@ void NodeSetupController::onRoiEdited(const QVariantMap& roi) {
 // 走的必须是同一条路（参考图那道核查不能漏）
 void NodeSetupController::commitRoi(const QString& strStation, const QString& strNode, const QString& strKey, const QVariantMap& roi) {
     if (strKey.isEmpty() || roi.isEmpty()) return;   // 没有目标 / 空框：不写（空框写进去就是把区域清空，见 HalconView 终审 I4）
+    // 20261007 ZJH P2-5a 评审 M3：宿主的写闸（模板设置窗口里按品种 BV 节点的模板框只读）
+    const QString strDeny = m_fnWriteGuard ? m_fnWriteGuard(strStation, strNode, strKey) : QString();
+    if (!strDeny.isEmpty()) {                                                    // 20261007 ZJH 不让写
+        hint(strDeny, true);                                                     // 20261007 ZJH 提示区红字
+        return;                                                                  // 20261007 ZJH 什么都不写
+    }
     // 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓，没有"先点训练"这一步）。#3111 的现场就是
     // 这条路：参考图还是 640×512 的示例图，用户在 20 MP 工作图上画区域，属性表一提交算子按旧参考图重训、区域整个出界。
     // 模板类节点（规格里有 refImage）提交模型区域前先核参考图：未设 / 文件不在 / 图幅与当前工作图不同，先把当前工作图存成
@@ -418,14 +444,13 @@ QString NodeSetupController::templateFilePart() const {
     // 宿主没点名（模板设置窗口里直接训）时按节点的 editSlot 起名（p1c2）；连 editSlot 都没记过就每次一个新名字（时间戳）：
     // 用老的单模板名会让两份模板共用一个文件，后训的那份原地盖掉先训的，而路径没变、节点的懒训练缓存还认不出它变了
     if (m_strCurTemplate.isEmpty()) {                                                               // 20261007 ZJH 宿主没点名模板
+        if (!bvContentNamed()) return QString();                                        // 20261007 ZJH 别的节点：老规矩
         const vision::StationDef* pDef = m_solution.station(m_strTargetStation);         // 20261007 ZJH 工位
-        const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strTargetNode) : nullptr;   // 20261007 ZJH 节点
-        const bool bBvPerProduct = pNode && pNode->strType == bvRoughLocateType()                   // 20261007 ZJH BV 且品种模板非空
-                                && !pNode->params.value(bvKeyProducts()).toString().trimmed().isEmpty();   // 20261007 ZJH BV 且按品种
-        if (!bBvPerProduct) return QString();                                           // 20261007 ZJH 别的节点：老规矩
+        const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strTargetNode) : nullptr;   // 20261007 ZJH 节点（bvContentNamed 已保证在）
         BvSlotRef r;                                                                     // 20261007 ZJH 记的编辑目标
-        if (bvSlotFromText(pNode->params.value(bvKeyEditSlot()).toString(), &r) && r.nProduct >= 0) return QStringLiteral(".") + bvSlotFileTag(r);  // 20261007 ZJH 记过：按它起名
-        return QStringLiteral(".t") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMddHHmmsszzz"));   // 20261007 ZJH 不知道是哪一份：一次一个新名字
+        if (pNode && bvSlotFromText(pNode->params.value(bvKeyEditSlot()).toString(), &r) && r.nProduct >= 0) return QStringLiteral(".") + bvSlotFileTag(r);  // 20261007 ZJH 记过：按它起名
+        // 20261007 ZJH 不知道是哪一份：不带片段——文件名后面还要接内容摘要（评审 M2），不同内容不会撞名，同内容共用一份正是要的
+        return QString();
     }
     // 模板名来自用户输入，直接拼进路径不行：'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
     // 非字母数字（中日韩汉字算字母）与 '-'、'_' 以外的一律换成 '_'，长度截到 40（路径总长有上限）
@@ -434,6 +459,62 @@ QString NodeSetupController::templateFilePart() const {
         strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
     }
     return QStringLiteral(".") + strSafe.left(40);   // 形如 ".模板2"，接在节点名后面
+}
+
+bool NodeSetupController::bvContentNamed() const {
+    const vision::StationDef* pDef = m_solution.station(m_strTargetStation);             // 20261007 ZJH 工位
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(m_strTargetNode) : nullptr;   // 20261007 ZJH 节点
+    return pNode && pNode->strType == bvRoughLocateType()                                // 20261007 ZJH BV 粗定位
+           && !pNode->params.value(bvKeyProducts()).toString().trimmed().isEmpty();      // 20261007 ZJH 且按品种
+}
+
+bool NodeSetupController::writeContentNamed(const QString& strDir, const QString& strStem, const QString& strSuffix,
+                                            const std::function<void(const QString& strTmpPath)>& fnWrite, QString* pFileName, QString* pErr) const {
+    // 20261007 ZJH 临时文件与正式文件同目录（改名是同卷原子操作）；名字带随机串，并发 / 残留都不撞
+    const QString strTmp = strDir + QLatin1Char('/') + strStem + QStringLiteral(".tmp-")
+                         + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8) + strSuffix;   // 20261007 ZJH 临时文件（后缀照正式的：HALCON 按扩展名认格式）
+    try {
+        fnWrite(strTmp);                                                         // 20261007 ZJH 写临时文件
+    } catch (HalconCpp::HException& e) {                                         // 20261007 ZJH HALCON 写盘失败
+        QFile::remove(strTmp);                                                   // 20261007 ZJH 半截文件删掉
+        if (pErr) *pErr = tr("写资产文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));   // 20261007 ZJH 交出原因
+        return false;                                                            // 20261007 ZJH 失败
+    } catch (...) {                                                              // 20261007 ZJH 不明异常也不许穿出界面槽
+        QFile::remove(strTmp);                                                   // 20261007 ZJH 半截文件删掉
+        if (pErr) *pErr = tr("写资产文件失败：未知异常");                        // 20261007 ZJH 交出原因
+        return false;                                                            // 20261007 ZJH 失败
+    }
+    QFile fTmp(strTmp);                                                          // 20261007 ZJH 读回算摘要
+    if (!fTmp.open(QIODevice::ReadOnly)) {                                       // 20261007 ZJH 读不回来
+        QFile::remove(strTmp);                                                   // 20261007 ZJH 删掉
+        if (pErr) *pErr = tr("读回刚写的资产文件失败：%1").arg(fTmp.errorString());   // 20261007 ZJH 交出原因
+        return false;                                                            // 20261007 ZJH 失败
+    }
+    const QByteArray baMd5 = QCryptographicHash::hash(fTmp.readAll(), QCryptographicHash::Md5);   // 20261007 ZJH 内容摘要
+    fTmp.close();                                                                // 20261007 ZJH 关掉（Windows 下开着改不了名）
+    const QString strHex = QString::fromLatin1(baMd5.toHex()).left(12);          // 20261007 ZJH 前 12 位（同导入口径 R-033）
+    const QString strName = strStem + QLatin1Char('_') + strHex + strSuffix;     // 20261007 ZJH 正式文件名
+    const QString strFinal = strDir + QLatin1Char('/') + strName;                // 20261007 ZJH 正式路径
+    if (QFile::exists(strFinal)) {   // 20261007 ZJH 同名已在：同内容就直接用（从不覆盖）
+        QFile fOld(strFinal);                                                    // 20261007 ZJH 已有的那份
+        const bool bSame = fOld.open(QIODevice::ReadOnly) && QCryptographicHash::hash(fOld.readAll(), QCryptographicHash::Md5) == baMd5;   // 20261007 ZJH 内容相同
+        fOld.close();                                                            // 20261007 ZJH 关掉
+        QFile::remove(strTmp);                                                   // 20261007 ZJH 临时文件不要了
+        if (!bSame) {                                                            // 20261007 ZJH 同名不同内容（被手工改过）：不覆盖，失败
+            if (pErr) *pErr = tr("资产文件 %1 已存在但内容不同（被改过？），没有覆盖").arg(strName);   // 20261007 ZJH 交出原因
+            return false;                                                        // 20261007 ZJH 失败
+        }
+    } else if (!QFile::rename(strTmp, strFinal)) {                               // 20261007 ZJH 改名失败
+        QFile::remove(strTmp);                                                   // 20261007 ZJH 删掉
+        if (pErr) *pErr = tr("资产文件改名失败：%1").arg(strFinal);              // 20261007 ZJH 交出原因
+        return false;                                                            // 20261007 ZJH 失败
+    }
+    if (pFileName) *pFileName = strName;                                         // 20261007 ZJH 交出正式文件名
+    return true;                                                                 // 20261007 ZJH 成功
+}
+
+QString NodeSetupController::writeGuard(const QString& strKey) const {
+    return m_fnWriteGuard ? m_fnWriteGuard(m_strTargetStation, m_strTargetNode, strKey) : QString();   // 20261007 ZJH 没设 = 放行
 }
 
 bool NodeSetupController::nodeHasReferenceImage(const QString& strStation, const QString& strNode) const {
@@ -474,6 +555,12 @@ void NodeSetupController::onRoiEditCancelled() {
 
 bool NodeSetupController::beginRegionSession(RegionEditSession::Kind kind) {
     const QString strStation = m_strTargetStation, strNode = m_strTargetNode;
+    // 20261007 ZJH P2-5a 评审 M3：宿主的写闸（模板设置窗口里按品种 BV 节点的掩模只读）
+    const QString strDeny = writeGuard(RegionEditSession::paramKey(kind));
+    if (!strDeny.isEmpty()) {                                                    // 20261007 ZJH 不让写
+        hint(strDeny, true);                                                     // 20261007 ZJH 提示区红字
+        return false;                                                            // 20261007 ZJH 不进会话
+    }
     QString strErr;
     if (!loadRefImage(strStation, strNode, &m_hoSessionRef, &strErr)) {
         QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), tr("请先点「训练」保存参考图（%1）").arg(strErr));
@@ -688,8 +775,9 @@ void NodeSetupController::onRegionFinish() {
     const QString strAssetPrefix = vision::assetPrefixOf(m_solution);
     // 20260930 ZJH 文件名带上当前模板名（templateFilePart，单模板为空串 = 逐字老名字）。原来不带：多模板时两份模板的
     // 掩模写进同一个 `<节点>.mask.hobj`，改第二份把第一份的文件盖掉，第一份在清单里仍指着它，下一轮按别人的掩模建模
-    const QString strRel = QStringLiteral("%1/%2/%3%4%5").arg(strAssetPrefix, strStation, strNode, templateFilePart(), RegionEditSession::fileSuffix(kind));
+    QString strRel = QStringLiteral("%1/%2/%3%4%5").arg(strAssetPrefix, strStation, strNode, templateFilePart(), RegionEditSession::fileSuffix(kind));   // 20261007 ZJH 按内容命名时下面改写
     const QString strFull = foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    const bool bContent = bvContentNamed();   // 20261007 ZJH P2-5a 评审 M2：按品种的 BV 节点掩模按内容命名（不原地覆盖、不递增训练计数）
     QString strErr;
     QStringList lstFixes;   // 20260908 ZJH 与 trainCurrentNode/bumpTrainRequest 同款：setParam 第 7 参是 QStringList*，传局部变量的地址，不传 nullptr
     if (bEmptyAfterClip) {
@@ -702,7 +790,8 @@ void NodeSetupController::onRegionFinish() {
             QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
         }
-        if (!QFile::remove(strFull) && QFile::exists(strFull)) {
+        // 20261007 ZJH P2-5a 评审 M2：按内容命名的不删——别的品种 / 槽可能引用同一个文件（拷来的副本），留着无害（并入 B12 残留清理）
+        if (!bContent && !QFile::remove(strFull) && QFile::exists(strFull)) {
             // 20260908 ZJH 删不掉不阻断——键已经置空，算子不会再读这个文件，删除只是清理磁盘空间；常见失败
             // 原因是文件被资源管理器/杀毒软件临时占用，记一条日志留痕，不弹框打断用户
             QZ_LOGW("NodeSetup", QStringLiteral("删除旧%1文件失败（不影响本次提交）：%2").arg(strKindLabel, strFull));
@@ -712,12 +801,24 @@ void NodeSetupController::onRegionFinish() {
             QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
         }
+        if (bContent) {   // 20261007 ZJH P2-5a 评审 M2：按内容命名（先写临时文件、按 MD5 起名、改名过去）
+            QString strFileName;                                                 // 20261007 ZJH 正式文件名
+            const QString strStem = strNode + templateFilePart();                // 20261007 ZJH 文件名主干
+            const QString strSuffix = RegionEditSession::fileSuffix(kind);       // 20261007 ZJH 后缀（.mask.hobj / …）
+            if (!writeContentNamed(foundation::Paths::recipes() + QLatin1Char('/') + strAssetPrefix + QLatin1Char('/') + strStation, strStem, strSuffix,
+                                   [&hoOut](const QString& strTmp) { hoOut.WriteRegion(strTmp.toStdString().c_str()); }, &strFileName, &strErr)) {   // 20261007 ZJH 写不成
+                QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);   // 20261007 ZJH 同原来的失败口径
+                return;                                                          // 20261007 ZJH 不往下做
+            }
+            strRel = QStringLiteral("%1/%2/%3").arg(strAssetPrefix, strStation, strFileName);   // 20261007 ZJH 方案里存相对路径
+        } else {
         try {
             hoOut.WriteRegion(strFull.toStdString().c_str());   // 20260908 ZJH 写裁剪后的 hoOut，不是 m_session.accumulated() 原值
         } catch (HalconCpp::HException& e) {
             QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), tr("写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
             return;
         }
+        }   // 20261007 ZJH 老口径（固定名）收尾
         if (!m_solution.setParam(strStation, strNode, RegionEditSession::paramKey(kind), strRel, m_registry, &strErr, &lstFixes)) {
             QMessageBox::warning(dialogParent(), QStringLiteral("Quartz"), strErr);
             return;
@@ -727,7 +828,8 @@ void NodeSetupController::onRegionFinish() {
     // 在工位线程的 applyParams 里异步执行，这里只提交计数、不等结果——bumpTrainRequest 失败是"半成功"（区域文件
     // /参数已经落盘），提示但不回滚，用户可以再点一次「完成」重试（此时会话已重新读回刚写的文件当初始区域）
     QString strBumpErr;
-    const bool bBumped = bumpTrainRequest(strStation, strNode, &strBumpErr);
+    // 20261007 ZJH P2-5a 评审 M1：按品种的 BV 节点不递增训练计数（掩模文件名按内容变，写回品种模板时节点只让那一份失效）
+    const bool bBumped = bContent || bumpTrainRequest(strStation, strNode, &strBumpErr);
     endRegionSession();
     emit paramsChanged();   // 20260909 ZJH U1-d Task 4：原 m_pProps->refresh()，本类不认识属性面板
     if (!bBumped) {

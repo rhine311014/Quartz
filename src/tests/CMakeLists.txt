@@ -672,6 +672,8 @@ add_executable(quartz_tests
     # 新建 / 清候补 / 删品种、精定位编辑、缺省 = 对位当前品种）与端到端缓存失效；B7 编辑器工位下拉随方案刷新的纯逻辑
     TestBvTemplateEdit.cpp
     TestEditorStationList.cpp
+    # 20261007 ZJH P2-5a 评审修正：「BV 模板」条与编辑器的界面冒烟（起自己这个 exe 的 --ui-child 子进程：QApplication + offscreen + 真编辑器）
+    TestBvTemplateUi.cpp
     # 20261006 ZJH P1-6b：对位界面接线。AlignBridge 的跨线程投递与合并（用例线程扮引擎线程、QCoreApplication 事件循环推进）、
     # 运行数据改动经桥转到界面模型；组合根钩子的端到端在 TestAlignAssembler（重装停起顺序、起停、状态映射与开销）与 TestAlignImport（导入 → 重装 → 引擎在跑）
     TestAlignWiring.cpp

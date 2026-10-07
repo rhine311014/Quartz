@@ -14,6 +14,7 @@
 #include "BvTemplateEdit.h"      // 被测：逻辑层
 #include "BvTemplateWiring.h"    // 被测：组合根钩子
 #include "Frame.h"
+#include "ParamSnapshots.h"      // 20261007 ZJH P2-5a 评审 M3：模板设置窗口的「撤回」
 #include "PluginHost.h"
 #include "ResultTable.h"
 #include "RunContext.h"
@@ -223,12 +224,19 @@ TEST_CASE("P2-5a 06-F1 选品种 / 槽 → 缓冲载入（只写不同的键）�
     QString strErr;                                                                      // 20261007 ZJH 原因
     CHECK(rig.pEd->isBvNode(rig.strSt, rig.strNd));
     CHECK(rig.pEd->perProduct(rig.strSt, rig.strNd));
-    // 20261007 ZJH 没记过、没有对位运行数据：缺省目标 = 下标最小的品种的模板 0；缓冲本来就是它（导入口径），对齐不写
+    // 20261007 ZJH 没记过、没有对位运行数据：缺省目标 = 下标最小的品种的模板 0；缓冲本来就是它（导入口径），对齐不改缓冲
     CHECK(rig.pEd->currentTarget(rig.strSt, rig.strNd) == BvSlotRef{0, 0});
-    bool bReloaded = true;                                                               // 20261007 ZJH 先置真，看被改回假
-    REQUIRE_MESSAGE(rig.pEd->syncFlat(rig.strSt, rig.strNd, &bReloaded, &strErr), s8(strErr));
-    CHECK_FALSE(bReloaded);
-    CHECK(rig.param("editSlot").toString().isEmpty());                                   // 20261007 ZJH 只是看看：一个字不写
+    CHECK_FALSE(rig.pEd->writeTarget(rig.strSt, rig.strNd, nullptr));                   // 20261007 ZJH 评审 C1：没记过账 = 没有写回目标
+    bool bReloaded = false;                                                              // 20261007 ZJH 写过没有
+    QStringList lstDropped{QStringLiteral("x")};                                         // 20261007 ZJH 被盖掉的缓冲键（先放一个，看被清空）
+    REQUIRE_MESSAGE(rig.pEd->syncFlat(rig.strSt, rig.strNd, &bReloaded, &strErr, &lstDropped), s8(strErr));
+    // 20261007 ZJH 订正（评审 C1）：原来「只是看看：一个字不写」——现在对齐即记账（editSlot = 载入的那一份），缓冲的键一个没动
+    CHECK(bReloaded);
+    CHECK(lstDropped.isEmpty());
+    CHECK(rig.param("editSlot").toString() == QStringLiteral("0/0"));
+    BvSlotRef rWrite;                                                                    // 20261007 ZJH 写回目标
+    CHECK(rig.pEd->writeTarget(rig.strSt, rig.strNd, &rWrite));
+    CHECK(rWrite == BvSlotRef{0, 0});
     const QString strP0Before = compact(rig.sets().value(0));                            // 20261007 ZJH 品种 0 的原文（之后核对不动）
     // 20261007 ZJH 选品种 1 模板 0：缓冲换成它，editSlot 记下
     REQUIRE_MESSAGE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{1, 0}, &strErr), s8(strErr));
@@ -641,4 +649,299 @@ TEST_CASE("P2-5a R-119 取图变换的工作图：旋转 90° 的节点参数 �
     CHECK(quartz::app::bvTransferActive(QVariantMap{{"mirror", QStringLiteral("h")}}));  // 20261007 ZJH 镜像
     CHECK(quartz::app::bvTransferActive(QVariantMap{{"preProcess", true}}));             // 20261007 ZJH 形态学
     CHECK_FALSE(quartz::app::bvTransferActive(QVariantMap()));                           // 20261007 ZJH 缺键 = 不变换
+}
+
+// ============================================================================
+// 20261007 ZJH P2-5a 评审修正（C1 / M1 / M4 …）：先对 HEAD 4b35aa1 跑红、再改绿的用例
+// ============================================================================
+namespace {
+
+// 20261007 ZJH 把 rig 的节点映射到 BV 工位 WS0 的位置 0（目标侧），并给一份装好的运行数据（nProducts 个品种、当前品种 nCurrent）
+struct AlignRig {
+    QTemporaryDir tmp;                                   // 20261007 ZJH 运行数据目录（用例结束即删）
+    std::unique_ptr<qa::AlignDataStore> pStore;          // 20261007 ZJH 真读写方
+    qa::AlignWorkstationConfig ws;                       // 20261007 ZJH BV 工位配置
+    // 20261007 ZJH 建：工位 WS0（2 位置、目标侧位置 0 = rig 的节点）、品种 nProducts 个、当前 nCurrent；钩子装进 rig 的编辑器
+    bool setUp(Rig& rig, int nProducts, int nCurrent, bool bSearchShutter = false) {
+        if (!tmp.isValid()) return false;                                                // 20261007 ZJH 临时目录建不出来
+        ws.strName = QStringLiteral("WS0");                                              // 20261007 ZJH 工位名
+        ws.nPositionNum = 2;                                                             // 20261007 ZJH 两个位置
+        ws.comm.strChannel = QStringLiteral("plc");                                      // 20261007 ZJH 通道名（解析要求非空）
+        ws.options.bSearchShutter = bSearchShutter;                                      // 20261007 ZJH 按模板切曝光（M6 用）
+        qa::AlignPositionConfig p0;                                                      // 20261007 ZJH 位置 0
+        p0.nIndex = 0;                                                                   // 20261007 ZJH 位置号
+        p0.strStation = rig.strSt;                                                       // 20261007 ZJH Quartz 工位
+        p0.target.strNode = rig.strNd;                                                   // 20261007 ZJH 目标 = 本节点
+        ws.vecPositions = {p0};                                                          // 20261007 ZJH 只映射位置 0
+        qa::AlignConfig cfg;                                                             // 20261007 ZJH align 段
+        cfg.vecWorkstations.push_back(ws);                                               // 20261007 ZJH 一个工位
+        rig.sol.align = cfg.toJson();                                                    // 20261007 ZJH 写进方案
+        QString strErr;                                                                  // 20261007 ZJH 原因（失败时用例自己报）
+        pStore = std::make_unique<qa::AlignDataStore>(qa::AlignDataStore::dirFor(tmp.path(), QStringLiteral("WS0")), ws.storeShape());   // 20261007 ZJH 运行数据
+        if (!pStore->load(&strErr)) return false;                                        // 20261007 ZJH 装
+        if (!pStore->ensureProductCount(nProducts, &strErr)) return false;               // 20261007 ZJH 品种数
+        if (!pStore->setCurrentIndex(nCurrent, &strErr)) return false;                   // 20261007 ZJH 当前品种
+        qa::AlignDataStore* pRaw = pStore.get();                                         // 20261007 ZJH 钩子里用的裸指针（store 活得比编辑器的这次使用久）
+        rig.pEd->setHooks(quartz::app::makeBvTemplateHooks([pRaw](const QString& strWs) -> qa::AlignDataStore* {
+            return strWs == QStringLiteral("WS0") ? pRaw : nullptr;                      // 20261007 ZJH 只有 WS0
+        }));
+        return true;                                                                     // 20261007 ZJH 成功
+    }
+};
+
+}  // namespace
+
+TEST_CASE("P2-5a 评审 C1 写回目标不随「对位当前品种」漂移：缓冲按品种 0 对齐之后 PLC 切到品种 1，再改缓冲写回——品种 1 逐字不变、品种 0 拿到改动") {
+    Rig rig;                                                                             // 20261007 ZJH 方案（品种 0 / 1）
+    AlignRig ar;                                                                         // 20261007 ZJH 对位运行数据
+    REQUIRE(ar.setUp(rig, 2, 0));                                                        // 20261007 ZJH 两个品种、当前品种 0
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    bool bReloaded = false;                                                              // 20261007 ZJH 对齐写过没有
+    REQUIRE_MESSAGE(rig.pEd->syncFlat(rig.strSt, rig.strNd, &bReloaded, &strErr), s8(strErr));   // 20261007 ZJH 选中节点：缓冲对齐到品种 0
+    CHECK(rig.param("refImage").toString() == QStringLiteral("a.png"));                  // 20261007 ZJH 缓冲 = 品种 0 模板 0
+    const QString strP1Before = compact(rig.sets().value(1));                            // 20261007 ZJH 品种 1 的原文
+    REQUIRE(ar.pStore->setCurrentIndex(1, &strErr));                                     // 20261007 ZJH PLC FSPC 切到品种 1
+    REQUIRE(rig.set("modelRoi", roiOf(11, 12, 111, 112)));                               // 20261007 ZJH 用户在大图上拖了训练框（改的是缓冲）
+    bool bWrote = false;                                                                 // 20261007 ZJH 写了没有
+    const bool bOk = rig.pEd->mirror(rig.strSt, rig.strNd, &bWrote, &strErr);            // 20261007 ZJH 写回
+    INFO(s8(strErr));
+    CHECK(compact(rig.sets().value(1)) == strP1Before);                                  // 20261007 ZJH 品种 1 一个字不动（原来被「品种 0 模板 + 改动」整套盖掉）
+    // 20261007 ZJH 品种 0 拿到改动（写回目标是缓冲载入的那一份）
+    CHECK(bOk);
+    CHECK(bWrote);
+    CHECK(sameRoi(rig.sets().value(0).value("modelRoi").toObject().toVariantMap(), roiOf(11, 12, 111, 112)));
+    CHECK(rig.pEd->currentTarget(rig.strSt, rig.strNd) == BvSlotRef{0, 0});              // 20261007 ZJH 条上显示的 = 真正的写回目标
+}
+
+TEST_CASE("P2-5a 评审 M4 不分品种的节点「新建」：给对位运行数据品种表里的全部品种都拷一份顶层模板集（当前品种按所选方式），其余品种不变成未训练") {
+    Rig rig;                                                                             // 20261007 ZJH 方案
+    REQUIRE(rig.set("products", QString()));                                             // 20261007 ZJH 改成不分品种（顶层 = 原品种 0 模板 0）
+    // 20261007 ZJH 顶层候补 1
+    REQUIRE(rig.set("candidates", QStringLiteral("[{\"mode\":\"region\",\"refImage\":\"top1.png\",\"modelRoi\":{\"r1\":5,\"c1\":5,\"r2\":60,\"c2\":60}}]")));
+    AlignRig ar;                                                                         // 20261007 ZJH 对位运行数据
+    REQUIRE(ar.setUp(rig, 3, 1));                                                        // 20261007 ZJH 三个品种、当前品种 1
+    REQUIRE_FALSE(rig.pEd->perProduct(rig.strSt, rig.strNd));
+    const QVariantMap flatBefore = rig.pEd->flatTemplate(rig.strSt, rig.strNd);          // 20261007 ZJH 顶层模板 0（新建前）
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    REQUIRE_MESSAGE(rig.pEd->createSlot(rig.strSt, rig.strNd, BvSlotRef{1, 0}, BvTemplateEditor::NewFrom::CopyCurrent, &strErr), s8(strErr));
+    const BvProductSets sets = rig.sets();                                               // 20261007 ZJH 新建之后
+    REQUIRE(sets.size() == 3);                                                           // 20261007 ZJH 品种 1..3 都有了（原来只建了当前品种）
+    for (int k = 0; k < 3; ++k) {   // 20261007 ZJH 逐个品种：模板 0 与顶层一致、候补 1 也拷了
+        INFO(k);
+        REQUIRE(sets.contains(k));
+        CHECK(bvSameTemplate(bvSlotTemplate(sets, BvSlotRef{k, 0}).toVariantMap(), flatBefore,
+                             {QStringLiteral("refImage"), QStringLiteral("modelRoi"), QStringLiteral("acceptScore")}));
+        CHECK(bvSlotTemplate(sets, BvSlotRef{k, 1}).value("refImage").toString() == QStringLiteral("top1.png"));
+    }
+    CHECK(rig.pEd->currentTarget(rig.strSt, rig.strNd) == BvSlotRef{1, 0});              // 20261007 ZJH 建好选中当前品种
+}
+
+TEST_CASE("P2-5a 评审 M1 插件：有品种模板时顶层五个槽懒训练——applyParams 只改顶层训练框 / 训练图若干次不训练（训练图不在也不拒），"
+          "只在画布试跑（product = −1）时训一次；品种的缓存不动") {
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_bvlazy_") + QUuid::createUuid().toString(QUuid::WithoutBraces);   // 20261007 ZJH 临时目录
+    QDir().mkpath(strDir);
+    struct Guard { QString s; ~Guard() { QDir(s).removeRecursively(); } } guard{strDir};   // 20261007 ZJH 用完即删
+    const HalconCpp::HImage img = textureScene(480, 360, {{40, 40, 110, 130, 7}, {200, 260, 110, 150, 99}});   // 20261007 ZJH 两块纹理
+    const QString strRef = strDir + QStringLiteral("/ref.png");                          // 20261007 ZJH 训练图
+    img.WriteImage("png", 0, strRef.toUtf8().constData());
+    const QJsonObject oTpl = tplOf(strRef, 36, 36, 154, 174);                            // 20261007 ZJH 一份模板
+    qabi::ParamSet ps;                                                                   // 20261007 ZJH 节点参数
+    const QVariantMap mTop = oTpl.toVariantMap();                                        // 20261007 ZJH 顶层 = 品种 0 模板 0
+    for (auto it = mTop.cbegin(); it != mTop.cend(); ++it) ps.set(it.key(), it.value());
+    ps.set("products", compact(QJsonObject{{"0", oTpl}}));                               // 20261007 ZJH 品种模板
+    std::unique_ptr<qabi::ITool> pTool = reg().create(bvRoughLocateType());              // 20261007 ZJH 一个运行实例
+    REQUIRE(pTool);
+    auto fnApply = [&](int nProduct) {   // 20261007 ZJH 按这一拍的品种下发
+        qabi::ParamSet p = ps;                                                           // 20261007 ZJH 拷一份
+        p.set("product", nProduct);                                                      // 20261007 ZJH 品种
+        QString strE;                                                                    // 20261007 ZJH 原因
+        const bool bOk = pTool->applyParams(p, &strE);                                   // 20261007 ZJH 下发
+        INFO(s8(strE));
+        return bOk;
+    };
+    bool bFound = false;                                                                 // 20261007 ZJH 找到没有
+    REQUIRE(fnApply(0));                                                                 // 20261007 ZJH 装配方
+    const qlonglong nSeq0 = runSeq(pTool.get(), img, &bFound);                           // 20261007 ZJH 品种 0 懒训练
+    CHECK(bFound);
+    REQUIRE(nSeq0 > 0);
+    // 20261007 ZJH 界面改缓冲（顶层）三次：每次一份新参数下到工位
+    for (int i = 0; i < 3; ++i) {
+        ps.set("modelRoi", roiOf(36 + i, 36, 154, 174));                                 // 20261007 ZJH 训练框挪一点
+        REQUIRE(fnApply(0));
+    }
+    ps.set("refImage", strDir + QStringLiteral("/not_there.png"));                       // 20261007 ZJH 缓冲的训练图指到一张不在的图
+    CHECK(fnApply(0));                                                                   // 20261007 ZJH 不训练就不会因此拒收整份参数
+    CHECK(runSeq(pTool.get(), img, &bFound) == nSeq0);                                   // 20261007 ZJH 品种 0 的缓存不动
+    ps.set("refImage", strRef);                                                          // 20261007 ZJH 训练图换回来
+    REQUIRE(fnApply(-1));                                                                // 20261007 ZJH 画布试跑：顶层
+    CHECK(runSeq(pTool.get(), img, &bFound) == nSeq0 + 1);                               // 20261007 ZJH 顶层只在这时训一次（原来每改一次训一次）
+    CHECK(bFound);
+}
+
+TEST_CASE("P2-5a 评审 M1 换编辑目标 = 一次批量写：缓冲载入的十几个键与记账走 Solution::setParams，工位那边只收到一份参数（批量回调一次、逐键回调零次）") {
+    Rig rig;                                                                             // 20261007 ZJH 方案
+    int nBatch = 0, nPerKey = 0;                                                         // 20261007 ZJH 两种回调各被调了几次
+    QVariantMap mapLast;                                                                 // 20261007 ZJH 最近一次批量交出的键
+    rig.sol.setParamsChanged([&](const QString&, const QString&, const QVariantMap& m) { ++nBatch; mapLast = m; });   // 20261007 ZJH 批量回调（装配器接的那一跳）
+    rig.sol.setParamChanged([&](const QString&, const QString&, const QString&, const QVariant&) { ++nPerKey; });       // 20261007 ZJH 逐键回调
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    REQUIRE_MESSAGE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{1, 0}, &strErr), s8(strErr));   // 20261007 ZJH 换到品种 1（refImage / modelRoi / acceptScore 都不同）
+    CHECK(nBatch == 1);                                                                  // 20261007 ZJH 一次
+    CHECK(nPerKey == 0);                                                                 // 20261007 ZJH 原来每个键一次
+    CHECK(mapLast.contains(QStringLiteral("refImage")));                                 // 20261007 ZJH 载入的键在这一批里
+    CHECK(mapLast.contains(QStringLiteral("modelRoi")));
+    CHECK(mapLast.value(bvKeyEditSlot()).toString() == QStringLiteral("1/0"));           // 20261007 ZJH 记账也在同一批
+    CHECK(rig.param("refImage").toString() == QStringLiteral("b.png"));                  // 20261007 ZJH 方案里确实写了
+    // 20261007 ZJH 整批校验：一个键不认识就整批不写
+    CHECK_FALSE(rig.sol.setParams(rig.strSt, rig.strNd, QVariantMap{{"acceptScore", 0.5}, {"noSuchKey", 1}}, reg(), &strErr));
+    CHECK(rig.param("acceptScore").toDouble() == doctest::Approx(0.75));                 // 20261007 ZJH 合法的那个也没写
+}
+
+TEST_CASE("P2-5a 评审 M5 品种模板的审计摘要：改一个键只记那一处差异（精定位按 fine.lines[0].caliperNum 点名），差异多时报总数、长度有上界；坏文本只报字数") {
+    QJsonObject p0 = tplOf(QStringLiteral("a.png"), 50, 60, 150, 200);                   // 20261007 ZJH 品种 0
+    p0.insert("fine", QStringLiteral("{\"lines\":[{\"caliperNum\":20}]}"));             // 20261007 ZJH 精定位文本
+    QJsonObject p1 = tplOf(QStringLiteral("b.png"), 70, 80, 170, 220);                   // 20261007 ZJH 品种 1
+    p1.insert("candidates", QJsonArray{tplOf(QStringLiteral("b1.png"), 1, 1, 30, 30)});   // 20261007 ZJH 候补 1
+    const QString strOld = compact(QJsonObject{{"0", p0}, {"1", p1}});                   // 20261007 ZJH 改前
+    QJsonObject p1b = p1;                                                                // 20261007 ZJH 品种 1 候补 1 的相似度改了
+    QJsonArray arr = p1b.value("candidates").toArray();
+    QJsonObject c1 = arr.at(0).toObject();
+    c1.insert("acceptScore", 0.42);
+    arr[0] = c1;
+    p1b.insert("candidates", arr);
+    QJsonObject p0b = p0;                                                                // 20261007 ZJH 品种 0 的卡尺数改了
+    p0b.insert("fine", QStringLiteral("{\"lines\":[{\"caliperNum\":30}]}"));
+    const quartz::vision::ProductsChange chg = quartz::vision::productsChangeSummary(strOld, compact(QJsonObject{{"0", p0b}, {"1", p1b}}));   // 20261007 ZJH 摘要
+    INFO(s8(chg.strTo));
+    CHECK(chg.strFrom == QStringLiteral("2 个品种的模板"));
+    CHECK(chg.strTo.contains(QStringLiteral("品种 1·模板 0：fine.lines[0].caliperNum 20→30")));
+    CHECK(chg.strTo.contains(QStringLiteral("品种 2·候补 1：acceptScore 0.6→0.42")));
+    CHECK_FALSE(chg.strTo.contains(QStringLiteral("modelRoi")));                         // 20261007 ZJH 没改的键不提
+    CHECK(chg.strTo.size() < 200);                                                       // 20261007 ZJH 短
+    // 20261007 ZJH 差异很多：只列前 6 处、报总数，长度有上界（不再把整段 JSON 前后各记一次）
+    QJsonObject oMany;                                                                   // 20261007 ZJH 30 个品种全换训练图
+    for (int k = 0; k < 30; ++k) oMany.insert(QString::number(k), tplOf(QStringLiteral("x%1.png").arg(k), 1, 1, 9, 9));
+    QJsonObject oMany2;
+    for (int k = 0; k < 30; ++k) oMany2.insert(QString::number(k), tplOf(QStringLiteral("y%1_%2.png").arg(k).arg(QString(200, QLatin1Char('z'))), 1, 1, 9, 9));
+    const quartz::vision::ProductsChange chgMany = quartz::vision::productsChangeSummary(compact(oMany), compact(oMany2));
+    CHECK(chgMany.strTo.contains(QStringLiteral("等共 30 处")));
+    CHECK(chgMany.strTo.size() < 1000);                                                  // 20261007 ZJH 上界（原文是几千字）
+    // 20261007 ZJH 新建 / 删除品种
+    const quartz::vision::ProductsChange chgAdd = quartz::vision::productsChangeSummary(QString(), strOld);
+    CHECK(chgAdd.strTo.contains(QStringLiteral("新建品种 1 的模板")));
+    CHECK(quartz::vision::productsChangeSummary(QStringLiteral("{oops"), strOld).strTo.contains(QStringLiteral("不是 JSON 对象")));
+}
+
+TEST_CASE("P2-5a 评审 M6 训练某槽用该槽自己的相机参数：工位按模板切曝光、品种 1 候补 1 开 Gamma 0.5 → 编辑候补 1 时调机态工作图的 Gamma = 0.5、"
+          "训练图经 Gamma 0.5 变换；模板 0 没开照节点；开了模板级曝光就提醒") {
+    Rig rig;                                                                             // 20261007 ZJH 方案（品种 0 有候补 1）
+    AlignRig ar;                                                                         // 20261007 ZJH 对位运行数据
+    REQUIRE(ar.setUp(rig, 2, 0, true));                                                  // 20261007 ZJH 按模板切曝光开着
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    REQUIRE(ar.pStore->editProducts([](qa::AlignProductTable* pT, QString*) {            // 20261007 ZJH 品种 0 目标侧位置 0 候补 1：Gamma 0.5、曝光 3 ms
+        auto& vec = pT->vecProducts[0].target.vecShutters;
+        if (vec.isEmpty()) vec.resize(2);                                                // 20261007 ZJH 防御：表按位置数建
+        vec[0][1].bGammaEnable = true;
+        vec[0][1].dGamma = 0.5;
+        vec[0][1].bShutterEnable = true;
+        vec[0][1].dShutterMs = 3.0;
+        return true;
+    }, &strErr));
+    REQUIRE_MESSAGE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{0, 1}, &strErr), s8(strErr));   // 20261007 ZJH 编辑品种 0 候补 1
+    const BvSlotCamera cam = rig.pEd->slotCamera(rig.strSt, rig.strNd, BvSlotRef{0, 1});
+    CHECK(cam.bKnown);
+    CHECK(cam.bSearchShutter);
+    CHECK(cam.bGamma);
+    const QVariantMap mWork = rig.pEd->workImageParams(rig.strSt, rig.strNd);            // 20261007 ZJH 调机态工作图的取图变换参数
+    CHECK(mWork.value("gamma").toDouble() == doctest::Approx(0.5));                      // 20261007 ZJH 用这一份的 Gamma（原来用节点的 1）
+    CHECK(quartz::app::bvTransferActive(mWork));                                         // 20261007 ZJH 会改动图像：训练前要变换
+    // 20261007 ZJH 训练图经 Gamma 0.5 变换：与直接按 Gamma 0.5 变换的结果逐像素相同，且与原图不同
+    std::vector<unsigned char> vec(40 * 30);                                             // 20261007 ZJH 一张渐变图
+    for (size_t i = 0; i < vec.size(); ++i) vec[i] = static_cast<unsigned char>((i * 7) % 256);
+    HalconCpp::HImage img;                                                               // 20261007 ZJH 原图
+    img.GenImage1("byte", 40, 30, vec.data());
+    HalconCpp::HImage out, ref;                                                          // 20261007 ZJH 变换后 / 对照
+    REQUIRE(quartz::app::bvTransferWorkImage(mWork, img, &out, &strErr));
+    REQUIRE(quartz::app::bvTransferWorkImage(QVariantMap{{"gamma", 0.5}}, img, &ref, &strErr));
+    CHECK(out.GetGrayval(10, 10).L() == ref.GetGrayval(10, 10).L());
+    CHECK(out.GetGrayval(20, 33).L() == ref.GetGrayval(20, 33).L());
+    CHECK(out.GetGrayval(10, 10).L() != img.GetGrayval(10, 10).L());
+    CHECK(rig.pEd->cameraHint(rig.strSt, rig.strNd).contains(QStringLiteral("曝光 3 ms")));   // 20261007 ZJH 模板级曝光：提醒（不切相机）
+    // 20261007 ZJH 模板 0 没开：照节点（Gamma 缺省 1，不变换）
+    REQUIRE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{0, 0}, &strErr));
+    CHECK(rig.pEd->workImageParams(rig.strSt, rig.strNd).value("gamma").toDouble() == doctest::Approx(1.0));
+    CHECK(rig.pEd->cameraHint(rig.strSt, rig.strNd).isEmpty());
+}
+
+TEST_CASE("P2-5a 评审 m1 改工具类型后辅助点能力就地提示：品种 1 对位方式 2v2 方式 4（位置 1 要 aux0..aux1），模板 101 只出 aux0 → 提示点名；改成 102 → 不再提示") {
+    Rig rig;                                                                             // 20261007 ZJH 方案（品种 0 / 1，工具类型缺省 101）
+    AlignRig ar;                                                                         // 20261007 ZJH 对位运行数据
+    REQUIRE(ar.setUp(rig, 2, 0));
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    REQUIRE(ar.pStore->editProducts([](qa::AlignProductTable* pT, QString*) {            // 20261007 ZJH 品种 0：2v2 方式 4（辅助点边 1 + 定位点 2）
+        pT->vecProducts[0].solve.e2v2 = qa::Align2v2Mode::AuxL1MainPosP2;
+        return true;
+    }, &strErr));
+    REQUIRE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{0, 0}, &strErr));
+    const QString strWarn = rig.pEd->auxWarning(rig.strSt, rig.strNd);                   // 20261007 ZJH 101 只出 aux0
+    INFO(s8(strWarn));
+    CHECK(strWarn.contains(QStringLiteral("aux0..aux1")));
+    CHECK(strWarn.contains(QStringLiteral("品种 1")));
+    REQUIRE(rig.set("toolType", QStringLiteral("102")));                                 // 20261007 ZJH 改成线定位（出 aux0 | aux1）
+    REQUIRE(rig.pEd->mirror(rig.strSt, rig.strNd, nullptr, &strErr));                   // 20261007 ZJH 写回（照写）
+    CHECK(rig.pEd->auxWarning(rig.strSt, rig.strNd).isEmpty());                          // 20261007 ZJH 不缺了
+    REQUIRE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{1, 0}, &strErr));      // 20261007 ZJH 品种 1 的对位方式缺省：不要辅助点
+    CHECK(rig.pEd->auxWarning(rig.strSt, rig.strNd).isEmpty());
+}
+
+TEST_CASE("P2-5a 评审 M3 模板设置窗口：按品种 BV 节点的模板级键 / 品种模板 / 记账 / 训练按钮只读、节点级键照常；「撤回」不退这几类键（不把别的目标的值写进当前目标）") {
+    Rig rig;                                                                             // 20261007 ZJH 方案（按品种）
+    CHECK_FALSE(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, QStringLiteral("modelRoi")).isEmpty());   // 20261007 ZJH 模板级键：锁
+    CHECK_FALSE(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, bvKeyProducts()).isEmpty());             // 20261007 ZJH 品种模板：锁
+    CHECK_FALSE(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, QStringLiteral("train")).isEmpty());     // 20261007 ZJH 训练：锁
+    CHECK_FALSE(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, QStringLiteral("maskFile")).isEmpty());  // 20261007 ZJH 掩模：锁
+    CHECK(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, QStringLiteral("rotation")).isEmpty());        // 20261007 ZJH 取图变换（节点级）：照常
+    CHECK(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, QStringLiteral("fix302Aux2")).isEmpty());      // 20261007 ZJH 兼容开关：照常
+    // 20261007 ZJH 开窗记快照 → 主界面「BV 模板」条换到品种 1、改训练框并写回 → 窗口「撤回」（按窗口的锁跳过）
+    quartz::ui::ParamSnapshots snaps;                                                    // 20261007 ZJH 窗口的快照
+    REQUIRE(snaps.take(rig.sol, rig.strSt, rig.strNd));
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    REQUIRE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{1, 0}, &strErr));
+    REQUIRE(rig.set("modelRoi", roiOf(71, 81, 171, 221)));
+    REQUIRE(rig.pEd->mirror(rig.strSt, rig.strNd, nullptr, &strErr));
+    REQUIRE(rig.set("rotation", QStringLiteral("90")));                                  // 20261007 ZJH 窗口里改的节点级键
+    const QString strProducts = rig.param("products").toString();                        // 20261007 ZJH 撤回前的品种模板
+    const int nBack = snaps.rollback(rig.sol, reg(), nullptr, [&rig](const QString& s, const QString& n, const QString& k) {
+        return !rig.pEd->setupWindowLockReason(s, n, k).isEmpty();                       // 20261007 ZJH 同窗口的跳过规则
+    });
+    CHECK(nBack == 1);                                                                   // 20261007 ZJH 只退了 rotation
+    CHECK(rig.param("rotation").toString() == QStringLiteral("0"));                      // 20261007 ZJH 节点级键退回
+    CHECK(rig.param("products").toString() == strProducts);                              // 20261007 ZJH 品种模板不退（条上写回的保住）
+    CHECK(rig.param("editSlot").toString() == QStringLiteral("1/0"));                    // 20261007 ZJH 记账不退
+    CHECK(rig.param("refImage").toString() == QStringLiteral("b.png"));                  // 20261007 ZJH 缓冲还是品种 1 的（没被退成品种 0 的）
+    // 20261007 ZJH 不分品种的 BV 节点：窗口照常改（缓冲就是本体）
+    REQUIRE(rig.set("products", QString()));
+    CHECK(rig.pEd->setupWindowLockReason(rig.strSt, rig.strNd, QStringLiteral("modelRoi")).isEmpty());
+}
+
+TEST_CASE("P2-5a 评审 m5 / m6 / m11 「改模板」入口两道权限都过才切调机态；删除 / 清候补的确认话「品种 N」放句首，删最后一个如实说后果；转按品种点名品种") {
+    int nAskSetup = 0, nAskParams = 0;                                                   // 20261007 ZJH 两道各被问了几次
+    // 20261007 ZJH 生产态：进调机过了、改参数没过（取消登录）→ 不放行（调用方不切调机态）
+    CHECK_FALSE(bvTemplateEditGate(false, [&] { ++nAskSetup; return true; }, [&] { ++nAskParams; return false; }));
+    CHECK(nAskSetup == 1);
+    CHECK(nAskParams == 1);
+    // 20261007 ZJH 生产态：进调机没过 → 不问改参数
+    CHECK_FALSE(bvTemplateEditGate(false, [&] { ++nAskSetup; return false; }, [&] { ++nAskParams; return true; }));
+    CHECK(nAskParams == 1);
+    // 20261007 ZJH 已在调机态：不问进调机
+    CHECK(bvTemplateEditGate(true, [&] { ++nAskSetup; return false; }, [&] { return true; }));
+    CHECK(nAskSetup == 2);
+    // 20261007 ZJH 话术
+    CHECK(bvRemoveProductAsk(2, false).startsWith(QStringLiteral("品种 3")));
+    CHECK(bvRemoveProductAsk(0, true).startsWith(QStringLiteral("品种 1")));
+    CHECK(bvRemoveProductAsk(0, true).contains(QStringLiteral("不分品种")));
+    CHECK(bvRemoveProductAsk(0, true).contains(QStringLiteral("所有品种共用")));
+    CHECK(bvClearSlotAsk(1, 2).startsWith(QStringLiteral("品种 2 的候补 2")));
+    CHECK(bvConvertAsk({0, 1, 2}).contains(QStringLiteral("品种 1、2、3")));
+    CHECK(bvConvertAsk({0, 1, 2, 3, 4, 5}).contains(QStringLiteral("品种 1…6")));
 }

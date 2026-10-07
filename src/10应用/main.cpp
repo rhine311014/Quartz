@@ -553,13 +553,17 @@ int main(int argc, char* argv[]) {
     quartz::ui::FlowEditController editor(solution, registry, strSolutionPath);
     // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的钩子——界面层看不见插件那几个 header-only 模型，组合根把它们包成函数交进去；
     // 品种名与当前品种取对位接线持有的运行数据（alignWiring 声明在 editor 之前，活得比它久）
-    editor.setBvTemplateHooks(quartz::app::makeBvTemplateHooks([&alignWiring](const QString& strWs) { return alignWiring.store(strWs); }),  // 20261007 ZJH 逻辑层钩子 + 品种名 / 当前品种
-                              &quartz::app::bvTransferActive, &quartz::app::bvTransferWorkImage);   // 20261007 ZJH 取图变换两个钩子
+    quartz::ui::BvTemplateHooks bvHooks = quartz::app::makeBvTemplateHooks([&alignWiring](const QString& strWs) { return alignWiring.store(strWs); });  // 20261007 ZJH 逻辑层钩子 + 品种名 / 当前品种
+    // 20261007 ZJH P2-5a 评审 m9：对位引擎在执行指令时，「BV 模板」条的写回推迟到这条指令结束
+    bvHooks.fnEngineBusy = [&alignWiring](const QString& strWs) { return alignWiring.engineBusy(strWs); };
+    editor.setBvTemplateHooks(bvHooks, &quartz::app::bvTransferActive, &quartz::app::bvTransferWorkImage);   // 20261007 ZJH 取图变换两个钩子
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口单例，第三个窗口。声明在 editor 之后（析构逆序 ⇒
     // 它先死），同样只持 solution/registry 的引用、构造期不碰任何运行期对象（版面 + 控制器 + 本地执行器）。
     // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/FlowEditController 的
     // 「脏则存」在退出路径统一处理，见 NodeSetupWindow::closeEvent 的注释）
     quartz::ui::NodeSetupWindow setup(solution, registry);
+    // 20261007 ZJH P2-5a 评审 M3：模板设置窗口用同一份钩子判「按品种 BV 节点的模板级键只读」与提交闸
+    setup.setBvTemplateHooks(bvHooks);
     // 20260927 ZJH ③ P3（试跑真发）：每一次**真的**启动产线之前，先收掉试跑自有的真通道池。开机、运行画面启动、换型启动、
     // 应用到运行、标定重装、从机收推送流程全都经 startAll，挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用与标定两条路：
     // 试跑池会与产线池对同一台 PLC 各连一条，串口主站则被试跑池占着 COM 口、产线那条一直重连）。

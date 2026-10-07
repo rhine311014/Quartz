@@ -9,6 +9,8 @@
 // 调机态的变换后工作图要跑插件同一条 HALCON 管线，所以本文件的 .cpp 是组合根里唯一包含 BvImageTransfer.h（带 HalconCpp.h）的地方
 // （TestSourceRules「组合根只包含 06/00公共 里不带 HALCON 的头」的例外清单）。
 // 本文件编进 quartz 与 quartz_tests（同 AlignImport / AlignWiring）。
+// 20261007 ZJH P2-5a 评审 m1：钩子再加 fnAuxShortfall——改了模板之后这个位置在这个品种下还出不出得了对位方式要的辅助点
+//（align::alignAuxMaskAt × bv::auxCapabilityOfNodeParams，与装配期核对同一套），「BV 模板」条当场红字提示（照写）。
 // ============================================================================
 #include "BvTemplateEdit.h"   // ui::BvTemplateHooks（09界面/对位页）
 

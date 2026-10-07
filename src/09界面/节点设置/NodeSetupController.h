@@ -62,6 +62,11 @@ public:
     // 替它做的事"，弹框父窗口是"宿主的身份"，两类东西分开设，宿主不需要弹框归属时也不必写一个空的占位实参。
     // 不设 = 保持原行为（父窗口 nullptr，顶层窗口），单元测试与无宿主场景照常
     void setParentWidgetFn(ParentWidgetFn fn);
+    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：写闸——训练、框选提交、掩模 / 负区域会话动手之前问宿主这个键能不能写（strKey：训练 = "train"、
+    // 框选 = 区域参数键、区域会话 = 它写的文件键）。交回非空 = 不能写的原因（提示区红字、什么都不写）。模板设置窗口对按品种的 BV 节点装它：
+    // 那里没有 R-119 取图变换、也不知道缓冲属于哪个品种的哪一份，按品种的模板只在主界面「BV 模板」条上改。不设 = 一律放行（编辑器）
+    using WriteGuardFn = std::function<QString(const QString& strStation, const QString& strNode, const QString& strKey)>;
+    void setWriteGuard(WriteGuardFn fn) { m_fnWriteGuard = std::move(fn); }
     // 20260909 ZJH 当前作用的工位/节点（编辑器：属性面板此刻显示的那个）。会话进行中换目标会先把进行中的
     // 一切取消（cancelAll）——否则会话按旧节点收尾、界面却已经指着新节点，两边说的不是同一件事
     void setTarget(const QString& strStation, const QString& strNode);
@@ -147,6 +152,13 @@ private:
     void hint(const QString& strText, bool bError);   // m_fnHint 的空指针守卫，四条链里到处要写提示区
     bool nodeHasReferenceImage(const QString& strStation, const QString& strNode) const;   // 20260917 ZJH 规格里有 refImage 的模板类节点（形状/灰度/形变匹配）
     QString templateFilePart() const;   // 20260930 ZJH 资产文件名里的模板名片段（".模板2"；单模板为空串）——参考图与掩模 / 负区域共用
+    // 20261007 ZJH P2-5a 评审 M2：目标节点是按品种的 BV 粗定位——训练图 / 掩模按内容命名（<节点>.p<k>c<j>_<MD5 前 12>.ref.png），不原地覆盖、不递增训练计数
+    bool bvContentNamed() const;
+    // 20261007 ZJH P2-5a 评审 M2：按内容命名写一份资产：fnWrite 先写到同目录的临时文件，按文件内容的 MD5 前 12 位起正式名、改名过去；
+    // 同名文件已在且内容相同就直接用（内容寻址：引用它的副本永远拿到同一份内容）。*pFileName 交回正式文件名（不含目录）。失败说原因
+    bool writeContentNamed(const QString& strDir, const QString& strStem, const QString& strSuffix,
+                           const std::function<void(const QString& strTmpPath)>& fnWrite, QString* pFileName, QString* pErr) const;
+    QString writeGuard(const QString& strKey) const;  // 20261007 ZJH P2-5a 评审 M3：问写闸（没设 = 放行，空串）
     QWidget* dialogParent() const;                    // 20260909 ZJH 修复轮 1（I2）：九处 QMessageBox 的父窗口，钩子没设就是 nullptr
 
     vision::Solution&           m_solution;
@@ -157,6 +169,7 @@ private:
     ApplyRoiFn     m_fnApplyRoi;
     HintFn         m_fnHint;
     ParentWidgetFn m_fnParentWidget;   // 20260909 ZJH 修复轮 1（I2）：空 = 弹框仍走顶层窗口（原行为）
+    WriteGuardFn   m_fnWriteGuard;     // 20261007 ZJH P2-5a 评审 M3：写闸（空 = 放行）
 
     QString m_strCurTemplate;   // 20260920 ZJH 多模板：当前选中的模板名；空串 = 单模板 = 参考图文件名逐字不变
 

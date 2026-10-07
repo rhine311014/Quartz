@@ -113,6 +113,10 @@ void AlignPageModel::reload() {
     }
 }
 
+QJsonObject AlignPageModel::appliedAlign() const {
+    return m_joApplied;   // 20261007 ZJH P2-5a 评审 m4：上次重读 / 写入方案时的那份
+}
+
 bool AlignPageModel::hasSolution() const {
     return m_hooks.fnSolution && m_hooks.fnSolution() != nullptr;   // 20261005 ZJH 钩子接了且给了方案
 }

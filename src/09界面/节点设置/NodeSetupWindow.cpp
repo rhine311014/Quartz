@@ -409,6 +409,18 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 那块屏、任务栏不多一项）；正在隐去时退回 nullptr 让它作为顶层窗口摆到最前面，否则弹框会跟着一起被藏
     // 起来、用户看不见却又被模态挡住（与 FlowEditController 的既有口径逐字一致）
     m_pSetup->setParentWidgetFn([this]() -> QWidget* { return isVisible() ? this : nullptr; });
+    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：按品种的 BV 粗定位节点，模板级键 / 品种模板 / 训练 / 掩模在本窗口里只读——
+    // 本窗口改的是画布那套顶层参数（编辑缓冲），既没有 R-119 取图变换、也不知道它属于哪个品种的哪一份；原来改了经键名为空的整体刷新
+    // 被编辑器写回「对位当前品种」那一份（评审 C1 同源）。节点级键照常改，提交前同样过插件同一套跨键规则（提交闸）
+    m_pBvEdit = std::make_unique<BvTemplateEditor>(m_solution, m_registry);                         // 20261007 ZJH 逻辑层（钩子由组合根注入）
+    m_pProps->setCommitGuard([this](const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value) {   // 20261007 ZJH 提交闸
+        const QString strLock = bvLockReason(strStation, strNode, strKey);                          // 20261007 ZJH 先看锁
+        if (!strLock.isEmpty()) return strLock;                                                     // 20261007 ZJH 锁着：不写、说去哪改
+        return m_pBvEdit->checkFlatEdit(strStation, strNode, strKey, value);                        // 20261007 ZJH 再按插件同一套跨键规则核
+    });
+    m_pSetup->setWriteGuard([this](const QString& strStation, const QString& strNode, const QString& strKey) {   // 20261007 ZJH 训练 / 框选 / 掩模的写闸
+        return bvLockReason(strStation, strNode, strKey);                                           // 20261007 ZJH 锁着：控制器不写、提示区说去哪改
+    });
     connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &NodeSetupWindow::onSessionStateChanged);
     // 20260909 ZJH 控制器改过方案里的参数（训练两连击 / 区域会话写盘）：面板要重读方案，外面两个窗口也要
     // 知道（它们各自的参数面板还停在旧值上）。键名给空串 = "整体刷新"，理由见头文件 paramCommitted 处注释
@@ -551,6 +563,9 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     m_pBar->setTitle(strStation, strNode, strType, pNode->bEnabled);   // 20260922 ZJH 停用态要写进标题，见那里的注释
     // 20260909 ZJH 窗口标题也带工位与节点：任务栏/Alt-Tab 上一眼能认出这是哪个节点的设置窗口
     setWindowTitle(tr("Quartz 节点设置 · %1 · %2").arg(strStation, strNode));
+    // 20261007 ZJH P2-5a 评审 M3：按品种的 BV 节点——就地说清楚模板在哪改（模板级键在这里改会被提交闸拦下并说同一句）
+    if (m_pBvEdit && m_pBvEdit->perProduct(strStation, strNode))
+        hint(tr("这个节点按品种管模板：训练框 / 搜索框 / 训练 / 掩模 / 精定位请在主界面调机态「BV 模板」条上改（这里只读），节点级参数照常改"), false);
 }
 
 // 20260921 ZJH 按新目标重喂各页与模板窗格。**要求窗口已显示**——里头 refreshTemplatePane 与预览条
@@ -2095,6 +2110,9 @@ void NodeSetupWindow::onExportTemplate() {
 }
 
 void NodeSetupWindow::onImportTemplate() {
+    // 20261007 ZJH P2-5a 评审 M3：按品种 BV 节点的训练图 / 训练框在本窗口里只读（装模板会直写 refImage / modelRoi）
+    const QString strLock = bvLockReason(m_strStation, m_strNode, QStringLiteral("refImage"));
+    if (!strLock.isEmpty()) { hint(strLock, true); return; }                    // 20261007 ZJH 锁着：说去哪改
     const QString strStart = foundation::Paths::recipes() + QStringLiteral("/templates");
     const QString strDir = QFileDialog::getExistingDirectory(this, tr("选一个模板文件夹"), strStart);
     if (strDir.isEmpty()) return;
@@ -2127,6 +2145,9 @@ void NodeSetupWindow::onImportTemplate() {
 }
 
 void NodeSetupWindow::onStandardShape() {
+    // 20261007 ZJH P2-5a 评审 M3：按品种 BV 节点的训练框 / 训练图在本窗口里只读（标准形状建模会直写 modelRoi）
+    const QString strLock = bvLockReason(m_strStation, m_strNode, QStringLiteral("modelRoi"));
+    if (!strLock.isEmpty()) { hint(strLock, true); return; }                    // 20261007 ZJH 锁着：说去哪改
     // 20260919 ZJH 一个就地拼的小对话框：形状 + 尺寸 + 极性 + （按形状显隐的）一个比例。
     // 不做成独立的 .ui/.cpp 一对文件——它只有四个控件、只被这一处用，拆出去反而要多读两个文件才看得懂
     QDialog dlg(this);
@@ -2319,12 +2340,37 @@ void NodeSetupWindow::refreshHintColor() {
     m_pHint->setStyleSheet(m_bHintError ? QStringLiteral("color: %1;").arg(t.colorNgText.name()) : QString());
 }
 
+// ================= 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：按品种 BV 节点在本窗口里的锁 =================
+void NodeSetupWindow::setBvTemplateHooks(BvTemplateHooks hooks) {
+    m_pBvEdit->setHooks(std::move(hooks));                                       // 20261007 ZJH 与编辑器同一份钩子（模板级键表、跨键校验）
+    if (isVisible()) m_pProps->refresh();                                        // 20261007 ZJH 开着就按接上之后的样子重读
+}
+
+NodeSetupWindow::~NodeSetupWindow() {
+    // 20261007 ZJH 评审 m8 同款：本类成员（m_pBvEdit、m_mapLastScalars …）先于子部件析构，交给属性面板 / 控制器的钩子捕获的是 this——先清
+    if (m_pProps) {                                                              // 20261007 ZJH 属性面板还在
+        m_pProps->setCommitGuard({});                                            // 20261007 ZJH 提交闸（捕获 this → m_pBvEdit）
+        m_pProps->setFieldValueProvider({});                                     // 20261007 ZJH 试跑值（捕获 this）
+    }
+    if (m_pSetup) m_pSetup->setWriteGuard({});                                   // 20261007 ZJH 写闸（捕获 this → m_pBvEdit）
+}
+
+QString NodeSetupWindow::bvLockReason(const QString& strStation, const QString& strNode, const QString& strKey) const {
+    if (!m_pBvEdit) return QString();                                            // 20261007 ZJH 构造途中（防御）
+    return m_pBvEdit->setupWindowLockReason(strStation, strNode, strKey);         // 20261007 ZJH 逻辑层判（按品种 BV 节点的模板级键等）
+}
+
 // 20260922 ZJH 把参数退回开窗那一刻。见头文件那段理由
 int NodeSetupWindow::rollbackParams() {
     // 20260925 ZJH P1 复查 R3：逐节点各退各的（原先一份快照对"当前节点"求差，换过节点就写串）。
     // 只写真的变过的键、走 setParam、单键失败不中断——这些原有的讲究原样搬进了 ParamSnapshots::rollback
     QVector<QPair<QString, QString>> vecTouched;   // 20260927 ZJH ② 复查 R2（K17）：真的退回过的 (工位, 节点)，可能跨工位
-    const int nDone = m_snapshots.rollback(m_solution, m_registry, &vecTouched);
+    // 20261007 ZJH P2-5a 评审 M3：按品种 BV 节点锁着的键（模板级键、品种模板、记账）不退——这几类本窗口没改过（锁着），
+    // 开窗以来改动它们的是主界面「BV 模板」条（换品种 / 槽、写回）；退回去等于把别的目标的值写进当前目标、把条上写回的品种模板退掉
+    const int nDone = m_snapshots.rollback(m_solution, m_registry, &vecTouched,
+                                           [this](const QString& strStation, const QString& strNode, const QString& strKey) {   // 20261007 ZJH 跳过哪些键
+                                               return !bvLockReason(strStation, strNode, strKey).isEmpty();                      // 20261007 ZJH 锁着的不退
+                                           });
     if (nDone > 0) {
         refreshParams();      // 属性面板重读，否则它还显示着被退掉的那些值
         refreshRegionPage();

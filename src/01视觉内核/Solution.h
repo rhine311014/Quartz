@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QVariantMap>   // 20261007 ZJH P2-5a 评审 M1：setParams 一批键
 #include <QVector>
 #include <functional>
 
@@ -52,6 +53,14 @@ public:
     bool setParam(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value,
                   const ToolRegistry& registry, QString* pErr, QStringList* pCorrections = nullptr);
     void setParamChanged(ParamChangedFn fn) { m_paramChanged = std::move(fn); }
+    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次写一个节点的多个键——整批校验（一个不过一个字不写）、置脏、审计、**一次**回调。
+    // 为什么要它：按品种编辑模板换编辑目标时要把十几个模板级键载入编辑缓冲，逐键 setParam 等于往工位线程入队十几份整套参数、
+    // 工位两拍之间逐份 applyParams；批量写只入队一份。strAuditTo 非空 = 整批记一条审计（strAuditFrom → strAuditTo，如「编辑目标切到 品种 2·候补 1」），
+    // 空 = 逐键记（同 setParam）。批量回调没接时退回逐键调 ParamChangedFn（老接法照样工作）
+    using ParamsChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QVariantMap& values)>;
+    bool setParams(const QString& strStation, const QString& strNode, const QVariantMap& values, const ToolRegistry& registry, QString* pErr,
+                   const QString& strAuditFrom = QString(), const QString& strAuditTo = QString());
+    void setParamsChanged(ParamsChangedFn fn) { m_paramsChanged = std::move(fn); }
     // 20260907 ZJH U1-b（设计 §7）：整段替换某工位的流程——编辑器改的是本地草稿，「应用到运行」时整体提交。
     // 只查结构与类型（Flow::validate 带注册表），通过才替换、置脏、回调；参数值不在这里校验（节点参数
     // 仍走 setParam 的逐键校验，草稿里新节点带的是规格缺省值，本就合法）。回调与 ParamChangedFn 同款：
@@ -111,6 +120,7 @@ public:
 
 private:
     ParamChangedFn m_paramChanged;
+    ParamsChangedFn m_paramsChanged;   // 20261007 ZJH P2-5a 评审 M1：批量写的回调（见 setParams）
     FlowChangedFn  m_flowChanged;
     bool           m_bDirty = false;
 };
@@ -119,5 +129,14 @@ private:
 // （ROI、多边形顶点表……）返回**空串**——「在图上框」一次改动在审计里前后两栏都是空的，事后查不出框挪到了哪。
 // 复合值转成紧凑 JSON（键序固定、可比对）；标量照旧 toString
 QString auditValueText(const QVariant& value);
+
+// 20261007 ZJH BV 对位复刻 P2-5a 评审 M5：BV 粗定位品种模板（参数 products，一整段 JSON）改动的审计摘要（同穴位 cavityChangeSummary 的做法）。
+// strFrom = 改前的规模（「3 个品种的模板」），strTo = 逐处差异「品种 2·候补 1：modelRoi.r1 50→52；fine.lines[0].caliperNum 20→30」，
+// 最多列 6 处、其余报「等共 N 处」，单个值最多 48 字——一条审计长度有上界；有一边不是 JSON 对象只报字数
+struct ProductsChange {
+    QString strFrom;   // 20261007 ZJH 改前一栏
+    QString strTo;     // 20261007 ZJH 改后一栏（差异）
+};
+ProductsChange productsChangeSummary(const QString& strOldJson, const QString& strNewJson);
 
 }

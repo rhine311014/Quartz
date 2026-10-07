@@ -69,6 +69,9 @@ public:
     QJsonObject draftSystem() const;               // 20261005 ZJH 草稿的 system 对象
     QJsonObject draftWorkstation(int nWs) const;   // 20261005 ZJH 草稿的工位对象（越界空对象）
     QJsonObject draftPosition(int nWs, int nPos) const;   // 20261005 ZJH 位置 nPos 的映射对象（没映射返回空对象）
+    // 20261007 ZJH P2-5a 评审 m4：已经写进方案的 align 段（不是草稿）——「改模板 ▾」按它列入口：草稿里刚改、还没停手生效的映射，
+    // 编辑区里未必有那个节点、产线也还没按它装
+    QJsonObject appliedAlign() const;
     // 20261005 ZJH 改草稿（值没变返回真、什么都不做；改了就重新计时）。路径见 AlignFieldSpec；工位名 / BV 序号不让改
     bool setSystemValue(const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
     bool setWorkstationValue(int nWs, const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);

@@ -8489,6 +8489,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Fine-locate parameters could not be parsed</translation>
         </message>
         <message>
+            <source>品种 %1 的对位方式在位置 %2 要辅助点 %3，这个节点的模板（%4）只出 %5——产线拍照会报缺辅助点</source>
+            <translation>Product %1's alignment mode needs auxiliary points %3 at position %2, but this node's templates (%4) only output %5 - the line will report missing auxiliary points</translation>
+        </message>
+        <message>
+            <source>无辅助点</source>
+            <translation>no auxiliary points</translation>
+        </message>
+        <message>
             <source>取图变换失败：%1</source>
             <translation>Image transfer failed: %1</translation>
         </message>
@@ -11045,20 +11053,12 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Edit template</translation>
         </message>
         <message>
-            <source>目标</source>
-            <translation>target</translation>
-        </message>
-        <message>
-            <source>对象</source>
-            <translation>object</translation>
-        </message>
-        <message>
-            <source>虚拟对象</source>
-            <translation>virtual object</translation>
-        </message>
-        <message>
             <source>%1（%2）</source>
             <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>这个位置的映射还没写进方案（停手片刻生效）：生效之后才能改模板</source>
+            <translation>This position's mapping is not in the solution yet (takes effect after a short pause): edit the template once it takes effect</translation>
         </message>
         <message>
             <source>切到调机态，编辑区跳到这个位置的定位节点，「BV 模板」条预选对位当前品种的模板 0（框选 / 训练 / 改参数即写回）</source>
@@ -11345,14 +11345,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>值</source>
             <translation>Value</translation>
-        </message>
-        <message>
-            <source>再点一次「清掉这个候补」确认清掉品种 %1 的候补 %2</source>
-            <translation>Click "Clear this candidate" again to confirm clearing candidate %2 of product %1</translation>
-        </message>
-        <message>
-            <source>再点一次「删除本品种在这里的模板」确认删掉品种 %1 在这个位置的整套模板（拍照会报未训练）</source>
-            <translation>Click "Delete this product's templates here" again to confirm deleting the whole template set of product %1 at this position (shots will report untrained)</translation>
         </message>
         <message>
             <source>不分品种（顶层模板）</source>
@@ -11838,6 +11830,18 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>%1 has no template yet: create it first</translation>
         </message>
         <message>
+            <source>（没记过编辑目标）</source>
+            <translation>(no edit target recorded)</translation>
+        </message>
+        <message>
+            <source>编辑目标切到 %1（载入 %2 个模板参数）</source>
+            <translation>Edit target switched to %1 (%2 template parameters loaded)</translation>
+        </message>
+        <message>
+            <source>还不知道下面这套参数属于哪个品种的哪一份：先在「BV 模板」条上选品种 / 模板槽（这次改动没写回）</source>
+            <translation>Not known which product/slot the parameters below belong to: pick a product / template slot on the "BV template" bar first (this change was not written back)</translation>
+        </message>
+        <message>
             <source>%1 没有写回：%2</source>
             <translation>%1 was not written back: %2</translation>
         </message>
@@ -11872,6 +11876,42 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>精定位参数里没有 %1</source>
             <translation>The fine-locate parameters have no %1</translation>
+        </message>
+        <message>
+            <source>曝光 %1 ms</source>
+            <translation>exposure %1 ms</translation>
+        </message>
+        <message>
+            <source>增益 %1</source>
+            <translation>gain %1</translation>
+        </message>
+        <message>
+            <source>该模板在产线按 %1 取图，当前预览帧没有切换，训练前请确认图像一致</source>
+            <translation>On the line this template is grabbed with %1; the current preview frame was not switched - make sure the image matches before training</translation>
+        </message>
+        <message>
+            <source> / </source>
+            <translation> / </translation>
+        </message>
+        <message>
+            <source>这个节点按品种管模板：按品种的模板请在主界面调机态「BV 模板」条上改（这里只读）</source>
+            <translation>This node keeps templates per product: edit per-product templates on the "BV template" bar of the main window in setup mode (read-only here)</translation>
+        </message>
+        <message>
+            <source>品种 %1：再点一次「删除本品种在这里的模板」确认——这是最后一个品种模板，删掉后这个节点不分品种，下面这套参数成为所有品种共用的模板</source>
+            <translation>Product %1: click "Delete this product's template here" again to confirm - this is the last product template; after deletion the node no longer keeps templates per product and the parameters below become the template shared by all products</translation>
+        </message>
+        <message>
+            <source>品种 %1：再点一次「删除本品种在这里的模板」确认删掉它在这个位置的整套模板（拍照会报未训练）</source>
+            <translation>Product %1: click "Delete this product's template here" again to confirm deleting its whole template set at this position (grabbing will report untrained)</translation>
+        </message>
+        <message>
+            <source>品种 %1 的%2：再点一次「清掉这个候补」确认清掉</source>
+            <translation>Product %1 %2: click "Clear this candidate" again to confirm</translation>
+        </message>
+        <message>
+            <source>再点一次「新建」确认：这个节点改成按品种管模板，将为品种 %1 生成按品种模板（各拷一份现在这套）</source>
+            <translation>Click "New" again to confirm: this node will keep templates per product and per-product templates will be generated for products %1 (each a copy of the current set)</translation>
         </message>
     </context>
     <context>
@@ -14481,12 +14521,28 @@ Turn it on?</translation>
             <translation>Editing the mask: click "Done" or "Cancel" on the edit bar first</translation>
         </message>
         <message>
+            <source>对位指令进行中：上一处改动等它结束写回之后，再换品种 / 槽或新建</source>
+            <translation>Alignment command in progress: switch product / slot or create only after the previous change has been written back when it ends</translation>
+        </message>
+        <message>
             <source>按品种编辑模板没有接上（组合根没注入钩子）：只能改下面这套顶层参数</source>
             <translation>Per-product template editing is not wired (the composition root did not inject the hooks): only the top-level parameters below can be edited</translation>
         </message>
         <message>
+            <source>…共 %1 个</source>
+            <translation>... %1 in total</translation>
+        </message>
+        <message>
+            <source>下面这套参数与它记的那一份品种模板对不上，已按品种模板重载（没写回的改动丢了：%1）</source>
+            <translation>The parameters below did not match the product template they belong to and were reloaded from it (changes not written back were lost: %1)</translation>
+        </message>
+        <message>
             <source>正在编辑 品种 %1 · %2：下面的模板参数、框选、训练、掩模都改这一份，改了即写回，产线下一拍生效</source>
             <translation>Editing product %1 · %2: the template parameters below, framing, training and masks all change this one; changes are written back and take effect on the next shot</translation>
+        </message>
+        <message>
+            <source>还没选编辑目标（下拉停在对位当前品种）：在条上选一下品种 / 模板槽才开始写回，现在改的不会写进任何品种</source>
+            <translation>No edit target chosen yet (the dropdown shows the current alignment product): pick a product / template slot on the bar to start writing back; changes made now go into no product</translation>
         </message>
         <message>
             <source>不分品种：下面的模板参数就是产线在用的那一份（要按品种管，点「新建」建品种模板）</source>
@@ -14495,6 +14551,10 @@ Turn it on?</translation>
         <message>
             <source>；这个位置开了取图变换（旋转 / 镜像 / Gamma / 形态学），框选与训练在变换后的图上做</source>
             <translation>; this position has an image transfer (rotation / mirror / gamma / morphology): framing and training happen on the transferred image</translation>
+        </message>
+        <message>
+            <source>对位指令进行中，改动将在本指令结束后写回；</source>
+            <translation>Alignment command in progress; changes will be written back when this command ends; </translation>
         </message>
         <message>
             <source>品种 %1 在这个位置还没有模板：点「新建」建它（拷当前品种的整套 / BV 新建缺省）</source>
@@ -14523,6 +14583,10 @@ Turn it on?</translation>
         <message>
             <source>已删除品种 %1 在这个位置的模板（切到它拍照会报未训练）</source>
             <translation>Deleted the templates of product %1 at this position (shots of that product will report untrained)</translation>
+        </message>
+        <message>
+            <source>已删除品种 %1 在这个位置的模板：这是最后一个，节点不分品种了，下面这套参数是所有品种共用的模板</source>
+            <translation>Deleted product %1's template at this position: it was the last one, the node no longer keeps templates per product and the parameters below are the template shared by all products</translation>
         </message>
         <message>
             <source>已改精定位 %1（点「预览卡尺」看卡尺落在哪）</source>
@@ -16417,6 +16481,26 @@ Reference warning: %1</translation>
             <translation>%1; saving the reference image failed: %2</translation>
         </message>
         <message>
+            <source>写资产文件失败：%1</source>
+            <translation>Failed to write asset file: %1</translation>
+        </message>
+        <message>
+            <source>写资产文件失败：未知异常</source>
+            <translation>Failed to write asset file: unknown exception</translation>
+        </message>
+        <message>
+            <source>读回刚写的资产文件失败：%1</source>
+            <translation>Failed to read back the asset file just written: %1</translation>
+        </message>
+        <message>
+            <source>资产文件 %1 已存在但内容不同（被改过？），没有覆盖</source>
+            <translation>Asset file %1 already exists with different content (modified?) - not overwritten</translation>
+        </message>
+        <message>
+            <source>资产文件改名失败：%1</source>
+            <translation>Failed to rename asset file: %1</translation>
+        </message>
+        <message>
             <source>请先点「训练」保存参考图（%1）</source>
             <translation>First click "Train" to save the reference image (%1)</translation>
         </message>
@@ -16566,6 +16650,10 @@ Reference warning: %1</translation>
         <message>
             <source>Quartz 节点设置 · %1 · %2</source>
             <translation>Quartz Node Setup · %1 · %2</translation>
+        </message>
+        <message>
+            <source>这个节点按品种管模板：训练框 / 搜索框 / 训练 / 掩模 / 精定位请在主界面调机态「BV 模板」条上改（这里只读），节点级参数照常改</source>
+            <translation>This node keeps templates per product: edit the training box / search box / training / mask / fine location on the "BV template" bar of the main window in setup mode (read-only here); node-level parameters can be edited as usual</translation>
         </message>
         <message>
             <source>请先完成或取消当前的区域编辑，再切换节点</source>
@@ -18213,6 +18301,10 @@ Reason: </translation>
             <translation>change device settings</translation>
         </message>
         <message>
+            <source>改模板要进调机态并能改参数：需要工程师或管理员登录</source>
+            <translation>Editing templates requires setup mode and parameter editing: log in as engineer or administrator</translation>
+        </message>
+        <message>
             <source>先在画布上点一个节点，再点「模板设置」</source>
             <translation>First click a node on the canvas, then click "Template Setup"</translation>
         </message>
@@ -18417,10 +18509,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>这里没有编辑区，改不了模板</source>
             <translation>There is no editor here; templates cannot be edited</translation>
-        </message>
-        <message>
-            <source>改模板要进调机态：需要工程师或管理员登录</source>
-            <translation>Editing templates requires setup mode: an engineer or administrator must log in</translation>
         </message>
         <message>
             <source>报警：%1 — %2</source>

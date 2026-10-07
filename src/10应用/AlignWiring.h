@@ -105,6 +105,8 @@ public:
     bool startStop(bool bStart, QString* pErr);                          // 20261006 ZJH fnStartStop
     bool running() const;                                                // 20261006 ZJH fnRunning
     void reloadToolParams(const QString& strWorkstation);                // 20261007 ZJH P2-3 评审 M1 fnReloadToolParams（见文件头）
+    // 20261007 ZJH P2-5a 评审 m9：这个 BV 工位的对位引擎此刻在执行一条指令（在跑且 inCommand；任意线程读原子量）。没装配 / 没在跑 = 假
+    bool engineBusy(const QString& strWorkstation) const;
 
 private:
     // 20261006 ZJH 状态表按哪份结构配置列工位：装配好的那份；没装配好时解析方案的 align 段（文本没变不重新解析）；都没有返回空指针

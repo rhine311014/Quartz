@@ -160,7 +160,10 @@ public:
     // 缺省 0 = 不挂号，既有调用方一个字不用改
     bool softTrigger(quint64 nPartNo = 0);            // 20260903 ZJH 非 Software 模式或未运行返回 false
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
-    StationStats stats() const;                       // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
+    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次改一个节点的多个键（Solution::setParams 的下一跳）——同一把锁里改镜像、整批校验，
+    // **只入队一份**整套参数（逐键 setParam 会入队 N 份、工作线程两拍之间逐份 applyParams）。一个键不认识 / 校验不过：镜像不动、什么都不入队
+    bool setParams(const QString& strNode, const QVariantMap& values, QString* pErr);
+    StationStats stats() const;                      // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
     const StationDef& def() const { return m_def; }
     // 20260913 ZJH M5：本工位的标定（`RunContext::pCalib` 的生产来源）。没有标定时返回 nullptr。
     // 构造时按 StationDef::calibration 一次性加载，之后只读——标定不是热更新对象：换标定等于换测量口径，

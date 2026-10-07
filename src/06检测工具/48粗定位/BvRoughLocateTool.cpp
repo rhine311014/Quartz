@@ -435,6 +435,35 @@ BvSlotState BvRoughLocateTool::productSlot(int nProduct, int j, const BvTemplate
     return cur;                                                            // 20261006 ZJH 交回
 }
 
+BvSlotState BvRoughLocateTool::topSlot(int j) {
+    BvSlotState& cur = m_arrSlots[static_cast<size_t>(std::clamp(j, 0, bv::kBvCandidateCount - 1))];   // 20261007 ZJH 顶层的这个槽（下标兜底）
+    // 20261007 ZJH 算过（训成 / 训失败 / 没配置 / 没训练图都记了摘要）或根本没配置：原样交回
+    if (!cur.strDigest.isEmpty() || !cur.bConfigured) return cur;
+    const bv::BvRoughTemplate& cfg = m_params.slot(j);                     // 20261007 ZJH 它的配置
+    const QString strDigest = digestOf(cfg);                               // 20261007 ZJH 训练输入摘要
+    // 20261007 ZJH 已有同一份输入训好的模型（某个品种的缓存，导入时顶层常与某个品种同内容）：共用，不另训
+    if (const BvSlotState* pShared = findTrained(strDigest)) {
+        cur = *pShared;                                                    // 20261007 ZJH 共用（训练序号也同一个）
+        return cur;                                                        // 20261007 ZJH 交回
+    }
+    BvSlotState s;                                                         // 20261007 ZJH 新状态
+    QString strErr;                                                        // 20261007 ZJH 训练失败原因
+    // 20261007 ZJH 就地训练（调用方把耗时计入这一帧的单帧上限，同品种的懒训练）
+    if (!trainSlot(cfg, &s, &strErr)) {
+        BvSlotState f;                                                     // 20261007 ZJH 失败槽
+        f.bConfigured = true;                                              // 20261007 ZJH 配置了
+        f.strDigest = strDigest;                                           // 20261007 ZJH 同一份输入不反复重试（改参数才重来）
+        f.mode = cfg.mode;                                                 // 20261007 ZJH 方式
+        f.strNoModelReason = QCoreApplication::translate("BvRoughLocateTool", "模板 %1 训练失败：%2").arg(j).arg(strErr);   // 20261007 ZJH 原因
+        QZ_LOGW("BvRoughLocate", f.strNoModelReason);                      // 20261007 ZJH 记一笔（之后命中摘要不再记）
+        cur = f;                                                           // 20261007 ZJH 记下
+        return cur;                                                        // 20261007 ZJH 交回
+    }
+    s.nTrainSeq = ++m_nTrainSerial;                                        // 20261007 ZJH 分配训练序号
+    cur = s;                                                               // 20261007 ZJH 记下
+    return cur;                                                            // 20261007 ZJH 交回
+}
+
 bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     BvRoughLocateParams next;                                              // 20261005 ZJH 新参数
     // 20261005 ZJH 校验不过：什么都不变。20261006 ZJH P1-7 品种模板文本没变就沿用当前生效参数的解析结果（每拍临时参数一拍两次 applyParams）
@@ -448,6 +477,11 @@ bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) 
     }
     std::array<BvSlotState, bv::kBvCandidateCount> arrNew = m_arrSlots;   // 20261005 ZJH 在副本上训，全部成功才换上
     qint64 nSerial = m_nTrainSerial;                                       // 20261005 ZJH 训练序号计数（副本）
+    // 20261007 ZJH P2-5a 评审 M1：分品种的节点（品种模板非空）顶层五个槽**懒训练**——顶层只是调机态画布的编辑缓冲（R-120），
+    // 产线每拍按品种取模板（product ≥ 0）根本不用它；界面每改一个键就在工位线程里把顶层重训一遍，白白占着产线的两拍间隙。
+    // 改成：这里只记「待训练」（摘要留空、配置与方式照记），只在画布试跑（product = −1）用到时才训（topSlot）。
+    // 代价：顶层训练图坏了不再在 applyParams 当场拒收整份参数，改在试跑那一拍报未训练（品种的那一套本来就是这个口径）
+    const bool bLazyTop = next.hasProductSets();                           // 20261007 ZJH 顶层懒训练
     // 20261005 ZJH 五个模板逐个看：输入没变就原样留着——这就是「候补全部预训、切换只改下标」：切 candidate 不进任何一个分支
     for (int j = 0; j < bv::kBvCandidateCount; ++j) {
         const bool bConf = next.slotConfigured(j);                         // 20261005 ZJH 这个候补配置了没有
@@ -455,6 +489,15 @@ bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) 
         const QString strDigest = bConf ? digestOf(cfg) : QStringLiteral("<unconfigured>");   // 20261005 ZJH 输入摘要
         BvSlotState& cur = arrNew[static_cast<size_t>(j)];                // 20261005 ZJH 槽
         if (!bForce && strDigest == cur.strDigest) continue;               // 20261005 ZJH 输入没变：不重训
+        // 20261007 ZJH P2-5a 评审 M1：懒训练的顶层——配置了、有训练图的槽只记「待训练」（摘要空 = 还没算过，topSlot 用到时再训）；
+        // 没配置 / 没训练图的照下面原样记（不训练，代价为零）
+        if (bLazyTop && bConf && !cfg.strRefImage.isEmpty()) {
+            BvSlotState p;                                                 // 20261007 ZJH 待训练状态
+            p.bConfigured = true;                                          // 20261007 ZJH 配置了（候补循环据此不跳过）
+            p.mode = cfg.mode;                                             // 20261007 ZJH 方式（未训练时错误号按它取）
+            cur = p;                                                       // 20261007 ZJH 换上（旧模型放掉；摘要空 = 待训练）
+            continue;                                                      // 20261007 ZJH 下一个
+        }
         BvSlotState s;                                                     // 20261005 ZJH 这个槽的新状态
         s.bConfigured = bConf;                                             // 20261005 ZJH 配置与否
         s.strDigest = strDigest;                                           // 20261005 ZJH 摘要
@@ -920,7 +963,8 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
             break;                                                         // 20261006 ZJH 不再试
         }
         // 20261006 ZJH P1-7 这个模板的训练状态：顶层的装配时已训好；品种的按需训练（第一次用到时在这一帧里训，之后命中缓存）
-        const BvSlotState stUse = bByProduct ? productSlot(nProductReq, j, *pSet) : m_arrSlots[static_cast<size_t>(j)];
+        // 20261007 ZJH P2-5a 评审 M1：顶层在分品种的节点里也是懒训练（topSlot：待训练的这时才训）
+        const BvSlotState stUse = bByProduct ? productSlot(nProductReq, j, *pSet) : topSlot(j);
         nLeftMs = nLimitMs - static_cast<int>(tmFrame.elapsed());          // 20261006 ZJH P1-7 训练耗时计入这一帧的单帧上限
         // 20261006 ZJH 训练把这一帧的时间用完了：按超时的定位失败收场（模型已留在缓存里，下一帧直接用）
         if (nLeftMs <= 0) {

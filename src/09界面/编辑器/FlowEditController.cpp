@@ -569,6 +569,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         const QString strRun = m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode;   // 20261007 ZJH 草稿名
         if (!strRun.isEmpty()) onRunToNode(strRun);                                                 // 20261007 ZJH 运行到此（试跑会打开 showCalipers）
     });
+    // 20261007 ZJH P2-5a 评审 m9：对位指令进行中推迟的写回——每 100 ms 看一次引擎，不忙了就写
+    m_pBvMirrorTimer = new QTimer(this);                                                            // 20261007 ZJH 轮询计时器
+    m_pBvMirrorTimer->setInterval(100);                                                             // 20261007 ZJH 100 ms（指令结束到写回的延迟上限）
+    connect(m_pBvMirrorTimer, &QTimer::timeout, this, &FlowEditController::onBvMirrorTimer);       // 20261007 ZJH 到点看一次
     // 20260925 ZJH A8：改参自动重跑的去抖。300 ms 与节点设置窗口同一个数（总体计划 M1-T4）：
     // 拖一个数字框会连发几十次提交，停手 0.3 秒才跑，手感上就是"松手即刷新"
     // 20261004 ZJH 改了就生效：画布同步（0 ms，合并同一轮事件里的几次改动）与运行跟上（产线在跑时停手 1.5 s）两个单发计时器
@@ -701,9 +705,10 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
         if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strNode);
         m_pCanvas->refreshNodeBadges();   // 改参会撤掉方案里的「尚未设定」标记
     }
-    // 20261007 ZJH P2-5a：别处（模板设置窗口、运行画面）改了 BV 粗定位节点的缓冲（模板级键；训练等一次写多个键时键为空），
-    // 同样写回品种模板——不写回的话那边的改动只进了画布这套参数，产线按品种用的那份没变，下次对齐还会被按品种模板盖掉
-    if ((strKey.isEmpty() || m_pBvEdit->isTemplateKey(strKey)) && m_pBvEdit->perProduct(strStation, strNode)) bvMirrorAfterEdit(strStation, strNode);  // 20261007 ZJH 别处改的缓冲也写回
+    // 20261007 ZJH P2-5a：别处改了 BV 粗定位节点缓冲的模板级键，同样写回品种模板（写回目标 = 缓冲载入的那一份）。
+    // 20261007 ZJH 评审 C1：**键名为空的提交不写回**——那是模板设置窗口训练 / 撤回 / 区域会话这类「一次改了好几个键」的整体刷新，
+    // 不知道改的是什么、更不知道改的是哪一份（窗口里没有品种 / 槽的概念；按品种节点的模板级键在那里已只读，评审 M3）
+    if (!strKey.isEmpty() && m_pBvEdit->isTemplateKey(strKey) && m_pBvEdit->perProduct(strStation, strNode)) bvMirrorAfterEdit(strStation, strNode);  // 20261007 ZJH 带键的才写回
     refreshParams();
 }
 
@@ -1010,7 +1015,11 @@ bool FlowEditController::resolveInlineTemplate(const QString& strStation, const 
     m_pSetup->setCurrentTemplate(target.strName);
     // 20261007 ZJH P2-5a：按品种的 BV 粗定位节点，训练图 / 掩模文件名带上「品种 + 槽」（p2c1）——各品种各槽各存各的，
     // 不然训品种 2 的候补 1 会把品种 1 模板 0 的训练图原地盖掉（文件名相同、路径没变，节点的懒训练缓存还认不出它变了）
-    if (m_pBvEdit->perProduct(strStation, strNode)) m_pSetup->setCurrentTemplate(bvSlotFileTag(m_pBvEdit->currentTarget(strStation, strNode)));  // 20261007 ZJH BV 按品种：文件名带品种槽
+    // 20261007 ZJH 评审 C1：按写回目标（缓冲载入的那一份）起名；没记过账给空（控制器按内容命名，评审 M2）
+    if (m_pBvEdit->perProduct(strStation, strNode)) {                                               // 20261007 ZJH BV 按品种
+        BvSlotRef rTag;                                                                             // 20261007 ZJH 写回目标
+        m_pSetup->setCurrentTemplate(m_pBvEdit->writeTarget(strStation, strNode, &rTag) ? bvSlotFileTag(rTag) : QString());   // 20261007 ZJH 文件名带品种槽
+    }
     if (pIndex) *pIndex = target.nIndex;
     return true;   // 可以动手
 }
@@ -2356,6 +2365,19 @@ void FlowEditController::shutdownTrialSend(int nWaitMs) {
 // editSlot 记它属于哪一份，每次改动写回品种模板（products），节点只让变了的那一份懒训练缓存失效
 // ============================================================================
 
+FlowEditController::~FlowEditController() {
+    // 20261007 ZJH P2-5a 评审 m8：本类的成员（m_pBvEdit、m_model …）在这个函数体之后、子部件（属性面板、「BV 模板」条）之前析构——
+    // 子部件要到 ~QWidget 才删。交给它们的钩子捕获的是本对象的 this：子部件析构途中若再回调（编辑器失焦提交 → 提交闸 → m_pBvEdit）
+    // 就是释放后使用。QPointer 守不住这一段（它在 ~QObject 才置空），所以在这里先清（memory qt-child-destruction-order：别赌顺序）
+    if (m_pProps) {                                                                                 // 20261007 ZJH 属性面板还在
+        m_pProps->setCommitGuard({});                                                               // 20261007 ZJH 提交闸（捕获 this → m_pBvEdit）
+        m_pProps->setDraftNameProbe({});                                                            // 20261007 ZJH 名字探针（捕获 this → m_model），同款一并清
+        m_pProps->setFieldValueProvider({});                                                        // 20261007 ZJH 试跑值（捕获 this → m_mapLastScalars），同款一并清
+    }
+    if (m_pBvBar) m_pBvBar->disconnect(this);                                                       // 20261007 ZJH 「BV 模板」条发给本对象的意图一律断开
+    if (m_pBvMirrorTimer) m_pBvMirrorTimer->stop();                                                 // 20261007 ZJH 推迟写回的轮询停掉
+}
+
 void FlowEditController::setBvTemplateHooks(BvTemplateHooks hooks, BvTransferActiveFn fnActive, BvTransferFn fnTransfer) {
     m_pBvEdit->setHooks(std::move(hooks));   // 20261007 ZJH 逻辑层钩子
     m_fnBvActive = std::move(fnActive);      // 20261007 ZJH 取图变换会不会改动图像
@@ -2367,10 +2389,11 @@ void FlowEditController::refreshStationList() {
     // 20261007 ZJH P1-收尾 B7：按方案现算该列的工位，与下拉此刻列的比（纯逻辑 + 用例在 EditorStationList）
     const EditorStationSync s = syncEditorStations(m_pToolBar->stations(), m_strStation, editorStationNames(m_solution));  // 20261007 ZJH 该列哪些、选哪个（纯逻辑）
     if (s.bChanged) m_pToolBar->replaceStations(s.lstStations, s.bReload ? s.strSelect : m_strStation);   // 20261007 ZJH 重填（不发 stationChanged）
-    if (!s.bReload) return;                                                      // 20261007 ZJH 当前工位还在：画布不动
-    QZ_LOGI("FlowEditController", QStringLiteral("工位下拉随方案刷新：编辑区原来的工位「%1」已不在方案里，换到「%2」").arg(m_strStation, s.strSelect));  // 20261007 ZJH 留痕
-    loadStation(s.strSelect);                                                    // 20261007 ZJH 原工位没了：按新的第一个重载（空 = 空流程）
-    if (m_strStation == s.strSelect && !s.strSelect.isEmpty()) emit stationSwitched(s.strSelect);   // 20261007 ZJH 宿主的左栏跟过来
+    // 20261007 ZJH 评审 m2：这里**只重填下拉**，不重载画布、不发 stationSwitched。原来当前工位没了就地 loadStation + emit stationSwitched——
+    // 运行画面换型时在左栏重铺**之前**调到这里：宿主路径上发了信号（违反「宿主路径不发」）、草稿被静默换掉（随后那句「草稿已作废」再也说不出来），
+    // 紧接着的强制重读又拿左栏里的旧工位载了一份空流程。画布该载哪个工位由调用方定：运行画面在左栏重铺之后统一强制重读一次
+    //（reloadStationForNewSolution / openStation 都在这之后自己载工位）
+    if (s.bReload) QZ_LOGI("FlowEditController", QStringLiteral("工位下拉随方案刷新：编辑区载着的工位「%1」已不在方案里，等宿主按新方案重载").arg(m_strStation));  // 20261007 ZJH 留痕
 }
 
 void FlowEditController::openBvTemplate(const QString& strStation, const QString& strNode) {
@@ -2392,21 +2415,12 @@ void FlowEditController::openBvTemplate(const QString& strStation, const QString
     }
 }
 
-QVariantMap FlowEditController::nodeParamsOf(const QString& strStation, const QString& strNode) const {
-    QVariantMap m;                                                               // 20261007 ZJH 输出
-    const vision::StationDef* pDef = m_solution.station(strStation);             // 20261007 ZJH 工位
-    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;   // 20261007 ZJH 节点
-    if (!pNode) return m;                                                        // 20261007 ZJH 不在方案里
-    for (const abi::ParamSpec& s : m_registry.paramSpecs(pNode->strType)) m.insert(s.strKey, s.varDefault);   // 20261007 ZJH 规格缺省打底
-    const QVariantMap mWritten = pNode->params.toMap();                          // 20261007 ZJH 写过的
-    for (auto it = mWritten.cbegin(); it != mWritten.cend(); ++it) m.insert(it.key(), it.value());   // 20261007 ZJH 覆盖
-    return m;                                                                    // 20261007 ZJH 交回
-}
 
 bool FlowEditController::beginBvWorkImage(const QString& strStation, const QString& strNode, bool bShow) {
     if (m_bBvWorkImage) return true;                                             // 20261007 ZJH 已经换过（同一次操作里重复调）
     if (!m_fnBvActive || !m_fnBvTransfer || !m_pBvEdit->isBvNode(strStation, strNode)) return false;   // 20261007 ZJH 没接 / 不是 BV
-    const QVariantMap mParams = nodeParamsOf(strStation, strNode);               // 20261007 ZJH 节点参数
+    // 20261007 ZJH 节点参数（评审 M6：写回目标那一份开了模板级 Gamma 且工位按模板切曝光时，Gamma 用那一份的——产线拍它时就这么变换）
+    const QVariantMap mParams = m_pBvEdit->workImageParams(strStation, strNode);
     if (!m_fnBvActive(mParams)) return false;                                    // 20261007 ZJH 不改动图像：原图就是工作图
     const abi::FramePtr pFrame = m_pPreview->view()->currentFrame();             // 20261007 ZJH 大图此刻这一帧（相机原图）
     if (!pFrame) return false;                                                   // 20261007 ZJH 没有图：照旧（训练那边会报「没有可用的图」）
@@ -2440,6 +2454,30 @@ void FlowEditController::syncInlineEdits(const QString& strStation, const QStrin
 void FlowEditController::bvMirrorAfterEdit(const QString& strStation, const QString& strNode) {
     if (m_bBvBusy) return;                                                       // 20261007 ZJH 正在写回 / 对齐（绕回来的）
     if (!m_pBvEdit->perProduct(strStation, strNode)) { refreshBvBar(false); return; }   // 20261007 ZJH 不分品种：没有可写回的
+    // 20261007 ZJH 评审 m9：这个工位的对位引擎正在执行指令（FAAL 多轮、FCLB 一步……）——写回推迟到这条指令结束，
+    // 不在一条指令的两轮 / 两步之间换掉它在用的模板；缓冲的改动已在，条上琥珀色说一句
+    if (m_pBvEdit->engineBusy(strStation, strNode)) {
+        m_strBvPendingStation = strStation;                                      // 20261007 ZJH 记下推迟的是谁
+        m_strBvPendingNode = strNode;                                            // 20261007 ZJH 记下推迟的是谁
+        m_bBvMirrorPending = true;                                               // 20261007 ZJH 欠一次写回
+        if (!m_pBvMirrorTimer->isActive()) m_pBvMirrorTimer->start();            // 20261007 ZJH 每 100 ms 看一次引擎
+        refreshBvBar(false);                                                     // 20261007 ZJH 条上说「对位指令进行中」
+        return;                                                                  // 20261007 ZJH 先不写
+    }
+    bvMirrorNow(strStation, strNode);                                            // 20261007 ZJH 不忙：当场写回
+}
+
+void FlowEditController::onBvMirrorTimer() {
+    if (!m_bBvMirrorPending) { m_pBvMirrorTimer->stop(); return; }               // 20261007 ZJH 没有欠的（被别的写回还掉了）
+    if (m_pBvEdit->engineBusy(m_strBvPendingStation, m_strBvPendingNode)) return;   // 20261007 ZJH 还在忙：下一次再看
+    m_pBvMirrorTimer->stop();                                                    // 20261007 ZJH 不忙了：停表
+    m_bBvMirrorPending = false;                                                  // 20261007 ZJH 还掉
+    bvMirrorNow(m_strBvPendingStation, m_strBvPendingNode);                      // 20261007 ZJH 写回
+}
+
+void FlowEditController::bvMirrorNow(const QString& strStation, const QString& strNode) {
+    if (m_bBvBusy) return;                                                       // 20261007 ZJH 正在写回 / 对齐（绕回来的）
+    m_bBvMirrorPending = false;                                                  // 20261007 ZJH 写了就不欠了
     bool bWrote = false;                                                         // 20261007 ZJH 写了没有
     QString strErr;                                                              // 20261007 ZJH 写不回去的原因
     m_bBvBusy = true;                                                                               // 20261007 ZJH 挡重入
@@ -2463,7 +2501,7 @@ void FlowEditController::afterBvWrite(const QString& strStation, const QString& 
     scheduleAutoRun(m_strPreviewNode.isEmpty() ? strNode : m_strPreviewNode);    // 20261007 ZJH 本地结果态下自动重跑看效果（草稿名）
 }
 
-bool FlowEditController::bvMayWrite() {
+bool FlowEditController::bvMayWrite(bool bBufferOnly) {
     if (m_pProps->readOnly() || !PermGuard::instance().can(Capability::EditParams)) {   // 20261007 ZJH 只读 / 没权限
         m_pBvBar->showMessage(tr("当前身份不能改模板"), true);                                      // 20261007 ZJH 条上说原因
         return false;                                                                               // 20261007 ZJH 失败
@@ -2471,6 +2509,12 @@ bool FlowEditController::bvMayWrite() {
     if (m_pSetup->regionSessionActive()) {                                       // 20261007 ZJH 掩模会话占着缓冲的掩模键
         m_pBvBar->showMessage(tr("正在编辑掩模：先点编辑条上的「完成」或「取消」"), true);          // 20261007 ZJH 条上说原因
         return false;                                                                               // 20261007 ZJH 失败
+    }
+    // 20261007 ZJH 评审 m9：还欠着一次推迟的写回（对位指令进行中）——换目标 / 新建 / 清掉会先换掉缓冲，等写回之后再做；
+    // 只改缓冲的（精定位一格）照常改，等指令结束一并写回
+    if (m_bBvMirrorPending && !bBufferOnly) {
+        m_pBvBar->showMessage(tr("对位指令进行中：上一处改动等它结束写回之后，再换品种 / 槽或新建"), true);   // 20261007 ZJH 条上说原因
+        return false;                                                                               // 20261007 ZJH 失败（不在写回之前换掉缓冲）
     }
     wrapUpActiveRoi();                                                           // 20261007 ZJH 正在框：按「完成」收掉（已写进当前这一份并写回）
     return true;                                                                 // 20261007 ZJH 可以动
@@ -2495,13 +2539,22 @@ void FlowEditController::refreshBvBar(bool bSyncFlat) {
     QString strNote;                                                             // 20261007 ZJH 对齐时的话
     // 20261007 ZJH 换了节点：缓冲对齐到它该属于的那一份（对上了一个键都不写；对不上按品种模板重载，绝不反向）。
     // 图上正在编辑（框着 / 画掩模）时不动缓冲——手底下改的就是它
-    if (bSyncFlat && s.bEditable && !m_bBvBusy && !imageBusy()) {                                   // 20261007 ZJH 换了节点、能改、没在重入、图上没在编辑
+    if (bSyncFlat && s.bEditable && !m_bBvBusy && !imageBusy() && !m_bBvMirrorPending) {            // 20261007 ZJH 换了节点、能改、没在重入、图上没在编辑、没欠推迟的写回
         bool bReloaded = false;                                                  // 20261007 ZJH 写过没有
         QString strErr;                                                          // 20261007 ZJH 原因
+        QStringList lstDropped;                                                  // 20261007 ZJH 评审 m3：被重载盖掉的缓冲键
+        // 20261007 ZJH 对齐之前记过账（缓冲本该就是那一份）：这时对不上才是「别处改了没写回」；没记过账的第一次对齐只是换成要编辑的那一份
+        const bool bRecordedBefore = m_pBvEdit->writeTarget(strStation, strNode, nullptr) && m_pBvEdit->perProduct(strStation, strNode);
         m_bBvBusy = true;                                                                           // 20261007 ZJH 挡重入
-        const bool bOk = m_pBvEdit->syncFlat(strStation, strNode, &bReloaded, &strErr);             // 20261007 ZJH 对齐（只写不同的键）
+        const bool bOk = m_pBvEdit->syncFlat(strStation, strNode, &bReloaded, &strErr, &lstDropped);   // 20261007 ZJH 对齐 + 记账（一次批量写）
         m_bBvBusy = false;                                                                          // 20261007 ZJH 放开
         if (!bOk) strNote = strErr;                                              // 20261007 ZJH 品种模板坏了等
+        // 20261007 ZJH 评审 m3（R-120 ③）：缓冲里有别处改了却没写回的改动，被按品种模板重载盖掉了——说一句，不静默
+        if (bOk && bRecordedBefore && !lstDropped.isEmpty()) {
+            QStringList lstShow = lstDropped.mid(0, 4);                                             // 20261007 ZJH 只列前几个键
+            if (lstDropped.size() > 4) lstShow << tr("…共 %1 个").arg(lstDropped.size());          // 20261007 ZJH 多的报个数
+            strNote = tr("下面这套参数与它记的那一份品种模板对不上，已按品种模板重载（没写回的改动丢了：%1）").arg(lstShow.join(QStringLiteral("、")));   // 20261007 ZJH 说一句 i18n: skip
+        }
         if (bReloaded) {   // 20261007 ZJH 缓冲换过：面板与别处跟上
             m_pProps->refresh();                                                                    // 20261007 ZJH 面板跟上
             refreshRoiTools();                                                                      // 20261007 ZJH 框选条跟上
@@ -2509,20 +2562,46 @@ void FlowEditController::refreshBvBar(bool bSyncFlat) {
         }
     }
     s.bPerProduct = m_pBvEdit->perProduct(strStation, strNode);                  // 20261007 ZJH 按品种
-    s.current = m_pBvEdit->currentTarget(strStation, strNode);                   // 20261007 ZJH 正在编辑的
+    BvSlotRef rWrite;                                                            // 20261007 ZJH 评审 C1：写回目标（缓冲载入的那一份）
+    const bool bRecorded = m_pBvEdit->writeTarget(strStation, strNode, &rWrite); // 20261007 ZJH 记过账没有
+    s.current = bRecorded ? rWrite : m_pBvEdit->currentTarget(strStation, strNode);   // 20261007 ZJH 下拉停在写回目标上（没记过账停在缺省目标）
     if (s.bPerProduct) {   // 20261007 ZJH 品种下拉与这个品种的槽
         s.vecProducts = m_pBvEdit->productChoices(strStation, strNode);                             // 20261007 ZJH 品种下拉
         const BvProductSets sets = m_pBvEdit->productSets(strStation, strNode);                     // 20261007 ZJH 品种模板
         for (int j = 0; j < 5; ++j) s.arrSlotConfigured[static_cast<size_t>(j)] = bvSlotConfigured(sets, BvSlotRef{s.current.nProduct, j});  // 20261007 ZJH 当前品种的五个槽有没有模板
-        s.strStatus = tr("正在编辑 品种 %1 · %2：下面的模板参数、框选、训练、掩模都改这一份，改了即写回，产线下一拍生效")  // 20261007 ZJH 状态行：正在编辑哪一份
-                          .arg(s.current.nProduct + 1).arg(bvSlotLabel(s.current.nSlot));           // 20261007 ZJH 品种 1 起编号
+        // 20261007 ZJH 评审 C1：状态行始终说**真正的写回目标**；没记过账就如实说改动不会写回
+        if (bRecorded) {
+            s.strStatus = tr("正在编辑 品种 %1 · %2：下面的模板参数、框选、训练、掩模都改这一份，改了即写回，产线下一拍生效")  // 20261007 ZJH 状态行：写回哪一份
+                              .arg(rWrite.nProduct + 1).arg(bvSlotLabel(rWrite.nSlot));             // 20261007 ZJH 品种 1 起编号
+        } else {
+            s.strStatus = tr("还没选编辑目标（下拉停在对位当前品种）：在条上选一下品种 / 模板槽才开始写回，现在改的不会写进任何品种");   // 20261007 ZJH 状态行
+            s.bStatusWarn = true;                                                                   // 20261007 ZJH 琥珀色
+        }
     } else {                                                                                        // 20261007 ZJH 不分品种
         s.strStatus = tr("不分品种：下面的模板参数就是产线在用的那一份（要按品种管，点「新建」建品种模板）");  // 20261007 ZJH 状态行
+        s.vecConvertProducts = m_pBvEdit->productsForConvert(strStation, strNode, std::max(0, m_pBvEdit->alignCurrentProduct(strStation, strNode)));   // 20261007 ZJH 评审 M4：「新建」会为哪些品种生成
     }
-    // 20261007 ZJH R-119 提醒：这个位置开了取图变换，框选与训练在变换后的图上做
-    if (m_fnBvActive && m_fnBvActive(nodeParamsOf(strStation, strNode))) {                          // 20261007 ZJH 节点开了取图变换
+    // 20261007 ZJH R-119 提醒：这个位置开了取图变换，框选与训练在变换后的图上做（评审 M6：按写回目标那一份的模板级 Gamma 算）
+    if (m_fnBvActive && m_fnBvActive(m_pBvEdit->workImageParams(strStation, strNode))) {           // 20261007 ZJH 节点开了取图变换
         s.strStatus += tr("；这个位置开了取图变换（旋转 / 镜像 / Gamma / 形态学），框选与训练在变换后的图上做");  // 20261007 ZJH 提醒
         s.bStatusWarn = true;                                                                       // 20261007 ZJH 琥珀色
+    }
+    // 20261007 ZJH 评审 M6：这一份在产线按模板级曝光 / 增益取图，预览帧没切——提醒训练前确认图像一致（编辑时不切相机，不与产线争相机）
+    const QString strCam = m_pBvEdit->cameraHint(strStation, strNode);          // 20261007 ZJH 相机提醒
+    if (!strCam.isEmpty()) {                                                                        // 20261007 ZJH 有提醒
+        s.strStatus = strCam + tr("；") + s.strStatus;                          // 20261007 ZJH 放句首（省略号吃句尾）
+        s.bStatusWarn = true;                                                                       // 20261007 ZJH 琥珀色
+    }
+    // 20261007 ZJH 评审 m9：欠着一次推迟的写回
+    if (m_bBvMirrorPending && m_strBvPendingStation == strStation && m_strBvPendingNode == strNode) {
+        s.strStatus = tr("对位指令进行中，改动将在本指令结束后写回；") + s.strStatus;               // 20261007 ZJH 放句首
+        s.bStatusWarn = true;                                                                       // 20261007 ZJH 琥珀色
+    }
+    // 20261007 ZJH 评审 m1：改完这一份之后，这个位置在这个品种下缺对位方式要的辅助点——照写，但红字当场说
+    const QString strAux = m_pBvEdit->auxWarning(strStation, strNode);          // 20261007 ZJH 辅助点提示
+    if (!strAux.isEmpty()) {                                                                        // 20261007 ZJH 缺
+        s.strStatus = strAux + tr("；") + s.strStatus;                          // 20261007 ZJH 放句首
+        s.bStatusError = true;                                                                      // 20261007 ZJH 红
     }
     if (!strNote.isEmpty()) {   // 20261007 ZJH 对齐出了问题：说出来
         s.strStatus = strNote;                                                                      // 20261007 ZJH 对齐出的问题优先说
@@ -2546,7 +2625,11 @@ void FlowEditController::onBvTargetChosen(int nProduct, int nSlot) {
     const QString strNode = m_pProps->node();                                                       // 20261007 ZJH 面板此刻的节点
     if (!m_pBvEdit->perProduct(strStation, strNode)) return;                     // 20261007 ZJH 不分品种：没得选
     const BvSlotRef r{nProduct, nSlot};                                          // 20261007 ZJH 选的
-    if (r == m_pBvEdit->currentTarget(strStation, strNode)) { refreshBvBar(false); return; }   // 20261007 ZJH 就是它（从「还没有模板」那一份选回来：条按事实重摆）
+    // 20261007 ZJH 就是写回目标（从「还没有模板」那一份选回来：条按事实重摆）。
+    // 20261007 ZJH 评审 C1：比的是**记过账的**写回目标——原来比 currentTarget（没记过账时 = 缺省目标），选中缺省那一份就直接返回、不记账，
+    // 之后写回仍跟着「对位当前品种」漂
+    BvSlotRef rRec;                                                              // 20261007 ZJH 记过的那一份
+    if (m_pBvEdit->writeTarget(strStation, strNode, &rRec) && r == rRec) { refreshBvBar(false); return; }   // 20261007 ZJH 就是它
     const BvProductSets sets = m_pBvEdit->productSets(strStation, strNode);      // 20261007 ZJH 品种模板
     if (!bvSlotConfigured(sets, r)) {   // 20261007 ZJH 那一份还没有模板：下拉留在那里，说怎么建（不切缓冲）
         std::array<bool, 5> arr{};                                               // 20261007 ZJH 那个品种的槽配置（重摆槽下拉用）
@@ -2617,22 +2700,27 @@ void FlowEditController::onBvRemoveProduct(int nProduct) {
         m_pBvBar->showMessage(strErr, true);                                                        // 20261007 ZJH 条上点名原因
         return;                                                                                     // 20261007 ZJH 不往下做
     }
-    afterBvWrite(strStation, strNode, tr("已删除品种 %1 在这个位置的模板（切到它拍照会报未训练）").arg(nProduct + 1));  // 20261007 ZJH 说后果
+    // 20261007 ZJH 评审 m6：删的是最后一个品种模板 → 节点不分品种，缓冲成了所有品种共用的模板——如实说
+    afterBvWrite(strStation, strNode, m_pBvEdit->perProduct(strStation, strNode)
+                                          ? tr("已删除品种 %1 在这个位置的模板（切到它拍照会报未训练）").arg(nProduct + 1)   // 20261007 ZJH 说后果
+                                          : tr("已删除品种 %1 在这个位置的模板：这是最后一个，节点不分品种了，下面这套参数是所有品种共用的模板").arg(nProduct + 1));  // 20261007 ZJH 最后一个
 }
 
 void FlowEditController::onBvFineEdited(const QString& strPath, const QJsonValue& value) {
     const QString strStation = m_pProps->station();                              // 20261007 ZJH 面板此刻的节点
     const QString strNode = m_pProps->node();                                                       // 20261007 ZJH 面板此刻的节点
-    if (!bvMayWrite()) { refreshBvBar(false); return; }                          // 20261007 ZJH 不能动：表退回
+    if (!bvMayWrite(true)) { refreshBvBar(false); return; }                      // 20261007 ZJH 不能动：表退回（只改缓冲：推迟写回期间照常改）
     QString strErr;                                                              // 20261007 ZJH 原因
     m_bBvBusy = true;                                                                               // 20261007 ZJH 挡重入
-    const bool bOk = m_pBvEdit->setFineValue(strStation, strNode, strPath, value, &strErr);   // 20261007 ZJH 校验 → 写 fine → 写回
+    // 20261007 ZJH 校验 → 写 fine（缓冲）；写回品种模板交给 bvMirrorAfterEdit（评审 m9：对位指令进行中推迟）
+    const bool bOk = m_pBvEdit->setFineValue(strStation, strNode, strPath, value, &strErr, false);
     m_bBvBusy = false;                                                                              // 20261007 ZJH 放开
     if (!bOk) {   // 20261007 ZJH 拒：表退回原值、条上点名
         refreshBvBar(false);                                                                        // 20261007 ZJH 表退回原值
         m_pBvBar->showMessage(strErr, true);                                                        // 20261007 ZJH 条上点名原因
         return;                                                                                     // 20261007 ZJH 不往下做
     }
+    bvMirrorAfterEdit(strStation, strNode);                                      // 20261007 ZJH 写回（或推迟到指令结束）；写不回去顶栏红字
     afterBvWrite(strStation, strNode, tr("已改精定位 %1（点「预览卡尺」看卡尺落在哪）").arg(strPath));  // 20261007 ZJH 说一句、提醒看卡尺
 }
 

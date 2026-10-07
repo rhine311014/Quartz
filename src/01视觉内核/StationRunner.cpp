@@ -234,6 +234,28 @@ bool StationRunner::setParam(const QString& strNode, const QString& strKey, cons
     return true;
 }
 
+bool StationRunner::setParams(const QString& strNode, const QVariantMap& values, QString* pErr) {
+    if (values.isEmpty()) return true;                                                   // 20261007 ZJH 没有要改的
+    // 20261007 ZJH 中毒的工位取不到锁（同 setParam）
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程"); return false; }
+    const FlowNode* pNode = m_def.flow.node(strNode);                                    // 20261007 ZJH 构造后只读的副本，不用锁
+    if (!pNode) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点不存在：%1").arg(strNode); return false; }   // 20261007 ZJH 不在：拒
+    const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);       // 20261007 ZJH 规格（锁外查）
+    for (auto it = values.cbegin(); it != values.cend(); ++it) {                         // 20261007 ZJH 每个键都得认识
+        bool bKnownKey = false;                                                          // 20261007 ZJH 认不认识
+        for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == it.key()) { bKnownKey = true; break; }   // 20261007 ZJH 查规格
+        if (!bKnownKey) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 没有参数 %2").arg(strNode, it.key()); return false; }   // 20261007 ZJH 拒
+    }
+    // 20261007 ZJH 读镜像—改—校验—写镜像并入队在同一把锁里（理由同 setParam 的终审 I3）
+    QMutexLocker locker(&m_mutex);
+    abi::ParamSet params = m_mapParamMirror.value(strNode, pNode->params);               // 20261007 ZJH 当前镜像
+    for (auto it = values.cbegin(); it != values.cend(); ++it) params.set(it.key(), it.value());   // 20261007 ZJH 逐键改
+    if (!abi::ParamSet::validate(vecSpecs, params, pErr, nullptr)) return false;         // 20261007 ZJH 整批校验
+    m_mapParamMirror.insert(strNode, params);                                            // 20261007 ZJH 写镜像
+    m_vecPending.push_back({strNode, params});                                           // 20261007 ZJH 只入队一份
+    return true;                                                                         // 20261007 ZJH 成功
+}
+
 StationStats StationRunner::stats() const {
     // 20260903 ZJH 终审建议 4：中毒后**不取锁**——被强杀的工作线程可能正持着 m_mutex，这里一取就是永久挂起，
     // 而 stats() 的调用方是界面刷新与无头统计行，挂住主线程比读到一行零值糟糕得多

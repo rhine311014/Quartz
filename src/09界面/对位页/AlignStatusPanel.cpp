@@ -136,7 +136,11 @@ void AlignStatusPanel::onContextMenu(const QPoint& pt) {
     QMenu* pSub = menu.addMenu(tr("改模板"));                                     // 20261007 ZJH 一个子菜单装全部入口
     for (int i = 0; i < vec.size(); ++i) {   // 20261007 ZJH 逐个入口
         QAction* pAct = pSub->addAction(bvTemplateEntryLabel(vec.at(i)));                           // 20261007 ZJH 一个入口一项
-        connect(pAct, &QAction::triggered, this, [this, nRow, i] { requestTemplateEdit(nRow, i); });   // 20261007 ZJH 与驱动程序同一条路
+        // 20261007 ZJH P2-5a 评审 m4：建菜单时就把工位名与节点名拷下来——原来按（行号, 下标）到点击时现查，菜单开着的这段时间
+        // 面板每秒刷新一次，行序或映射变了点到的就是别的工位 / 节点
+        const QString strStation = vec.at(i).strStation;                                            // 20261007 ZJH 拷工位名
+        const QString strNode = vec.at(i).strNode;                                                  // 20261007 ZJH 拷节点名
+        connect(pAct, &QAction::triggered, this, [this, strStation, strNode] { emit templateEditRequested(strStation, strNode); });   // 20261007 ZJH 点的就是看到的那一项
     }
     if (vec.isEmpty()) pSub->addAction(tr("这个工位没有映射定位节点"))->setEnabled(false);   // 20261007 ZJH 说清为什么空
     menu.exec(m_pTable->viewport()->mapToGlobal(pt));                             // 20261007 ZJH 弹出（右键菜单不是对话框）

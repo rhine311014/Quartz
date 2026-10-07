@@ -1,11 +1,16 @@
 // 20261007 ZJH BV 对位复刻 P2-5a：按品种编辑模板的组合根钩子（说明见 BvTemplateWiring.h）
 #include "BvTemplateWiring.h"
 
+#include "AlignConfig.h"       // 20261007 ZJH P2-5a 评审 m1：BV 工位的对位形态（几 v 几）
+#include "AlignDataStore.h"    // 20261007 ZJH P2-5a 评审 m1：品种表（对位方式、候补开关）
+#include "AlignEngineTypes.h"  // 20261007 ZJH P2-5a 评审 m1：align::alignAuxMaskAt / alignAuxMaskText（与装配期、拍照请求同一函数）
+#include "AlignProduct.h"      // 20261007 ZJH P2-5a 评审 m1：align::alignCandidateTryMask
 #include "BvImageTransfer.h"   // 20261007 ZJH bv::applyImageTransfer（HALCON 管线；组合根里唯一包含它的地方，TestSourceRules 例外清单）与 transferFromParams
-#include "BvRoughModel.h"      // 20261007 ZJH 模板模型（末尾带进 BvFineModel.h：parseFineText / fineToJson）
+#include "BvRoughModel.h"      // 20261007 ZJH 模板模型（末尾带进 BvFineModel.h：parseFineText / fineToJson / auxCapabilityOfNodeParams）
 
 #include <QCoreApplication>
 #include <HalconCpp.h>
+#include <memory>              // 20261007 ZJH 品种表快照（shared_ptr）
 
 namespace quartz::app {
 
@@ -41,6 +46,33 @@ ui::BvTemplateHooks makeBvTemplateHooks(std::function<align::AlignDataStore*(con
         }
         if (pOut) *pOut = bv::fineToJson(*pFine, nToolType);                               // 20261007 ZJH 全键
         return true;                                                                       // 20261007 ZJH 成功
+    };
+    // 20261007 ZJH P2-5a 评审 m1：改了模板之后这个位置在这个品种下还出不出得了对位方式要的辅助点——与装配期核对
+    //（AlignAssembler 辅助点检查）同一套：要的 = align::alignAuxMaskAt，能出的 = bv::auxCapabilityOfNodeParams（只算引擎可能试到的候补）
+    h.fnAuxShortfall = [fnStore](const QJsonObject& alignSegment, const QString& strWs, int nPos, bool bObjectSide, int nProduct,
+                                 const QVariantMap& nodeParams) -> QString {
+        if (!fnStore) return QString();                                                    // 20261007 ZJH 没接运行数据：不知道
+        align::AlignConfig cfg;                                                            // 20261007 ZJH 结构配置
+        QString strErr;                                                                    // 20261007 ZJH 解析原因（不报）
+        if (!align::AlignConfig::fromJson(alignSegment, &cfg, &strErr)) return QString();  // 20261007 ZJH 段坏了：不知道
+        const align::AlignWorkstationConfig* pWs = cfg.workstation(strWs);                 // 20261007 ZJH 这个 BV 工位
+        if (!pWs) return QString();                                                        // 20261007 ZJH 没有：不知道
+        align::AlignDataStore* pStore = fnStore(strWs);                                    // 20261007 ZJH 运行数据
+        if (!pStore || !pStore->isLoaded()) return QString();                              // 20261007 ZJH 没装好：不知道
+        const std::shared_ptr<const align::AlignProductTable> pTable = pStore->products();  // 20261007 ZJH 品种表快照
+        if (!pTable || nProduct < 0 || nProduct >= pTable->vecProducts.size()) return QString();   // 20261007 ZJH 品种表里没有：不知道
+        const align::AlignProduct& prod = pTable->vecProducts.at(nProduct);                // 20261007 ZJH 这个品种
+        const int nNeed = align::alignAuxMaskAt(pWs->layout(), prod.solve, nPos);          // 20261007 ZJH 对位方式在这个位置要的辅助点
+        if (nNeed == 0) return QString();                                                  // 20261007 ZJH 不要：不缺
+        const int nCandMask = align::alignCandidateTryMask(bObjectSide ? prod.object : prod.target);   // 20261007 ZJH 这一侧引擎可能试到的候补
+        int nCap = 0;                                                                      // 20261007 ZJH 能出的
+        QString strDesc;                                                                   // 20261007 ZJH 各模板的工具类型
+        if (!bv::auxCapabilityOfNodeParams(nodeParams, nProduct, nCandMask, &nCap, &strDesc)) return QString();   // 20261007 ZJH 不知道（没有能成功的模板）
+        const int nMiss = nNeed & ~nCap;                                                   // 20261007 ZJH 要而出不了的
+        if (nMiss == 0) return QString();                                                  // 20261007 ZJH 不缺
+        return QCoreApplication::translate("quartz::app::BvTemplateWiring", "品种 %1 的对位方式在位置 %2 要辅助点 %3，这个节点的模板（%4）只出 %5——产线拍照会报缺辅助点")
+            .arg(nProduct + 1).arg(nPos + 1).arg(align::alignAuxMaskText(nNeed), strDesc,
+                 nCap == 0 ? QCoreApplication::translate("quartz::app::BvTemplateWiring", "无辅助点") : align::alignAuxMaskText(nCap));   // 20261007 ZJH 点名
     };
     h.fnStore = std::move(fnStore);                                                        // 20261007 ZJH 品种名与当前品种
     return h;                                                                              // 20261007 ZJH 交回

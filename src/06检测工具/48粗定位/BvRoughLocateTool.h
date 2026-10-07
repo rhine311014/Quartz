@@ -55,6 +55,8 @@ struct BvProductCache {
 // （没有就报未训练 −12 / −2 / −22），product = −1 或 products 为空用顶层那一套。品种的模板**懒训练**：某个模板第一次在某一帧里要用时
 // 才训练（计入这一帧的单帧上限），之后留在缓存里，按训练输入摘要判断要不要重训（参数改了只让变了的模板失效；与已训好的模型摘要相同就
 // 共用那份模型、不另训）；缓存最多留 productCacheMax 个品种，最近最少用的先淘汰。输出 product = 这一拍用的模板集（−1 = 顶层）
+// 20261007 ZJH P2-5a 评审 M1：分品种的节点里顶层那一套同样懒训练（它只是调机态画布的编辑缓冲，产线按品种取模板不用它）——
+// applyParams 只记「待训练」，画布试跑（product = −1）第一次用到时才训（topSlot）；不分品种的节点照旧在 applyParams 里训好
 class BvRoughLocateTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("BvRoughLocate"); }   // 20261005 ZJH 进方案与参数签名，定了不改
@@ -117,6 +119,9 @@ private:
     // 与已训好的某个模型（顶层或别的品种）摘要相同时共用它、不另训；训练失败也记下（同一份输入不反复重试，点「训练」才重来）。
     // 新品种进缓存前先按 productCacheMax 淘汰最久没用的。返回拷贝（HALCON 句柄引用计数，拷贝便宜；缓存表之后可能重排）
     BvSlotState productSlot(int nProduct, int j, const BvTemplateSet& set);
+    // 20261007 ZJH P2-5a 评审 M1：顶层模板 j 的训练状态。分品种的节点里顶层是懒训练的（applyParams 只记「待训练」）——待训练的这时才训
+    //（与已训好的某个模型摘要相同就共用），训成 / 训失败都记下；不分品种的节点 applyParams 已训好，原样交回
+    BvSlotState topSlot(int j);
     // 20261006 ZJH P1-7 品种 nProduct 的模板 j 在缓存里已有、且摘要与当前配置相同的状态（不训练；没有返回空）
     const BvSlotState* cachedProductSlot(int nProduct, int j, const BvTemplateSet& set) const;
     // 20261006 ZJH P1-7 顶层与各品种缓存里摘要为 strDigest 且训练成功的模型（没有返回空）

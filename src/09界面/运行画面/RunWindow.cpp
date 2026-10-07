@@ -456,12 +456,14 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
         if (!m_solution.cameras.contains(it.key())) it = m_mapCamOffline.erase(it);
         else ++it;
     }
-    // 20261007 ZJH P1-收尾 B7：编辑区的工位下拉按新方案重填（导入新增的位置工位、换型换掉的工位）——原来只在编辑器构造时填过一次，
-    // 生产态下编辑区不在屏上也要做：进调机态时下拉就该是新的（强制重读那一路只装工位、不碰下拉的列表）
-    if (m_pFlowEditor) m_pFlowEditor->refreshStationList();                                         // 20261007 ZJH B7：编辑区下拉按新方案重填
     // 20260922 ZJH 窗口收敛：换方案之后编辑区必须重读。**强制**——新旧方案的工位名很可能一模一样
     // （同一条产线换个配方），只比工位名会判成"没变"而留着旧流程，那是最难发现的一种错
-    syncFlowEditorStation(true, strDropHint);   // 20261006 ZJH 评审 m9：丢了草稿时说的话由调用方给（换型 / BV 导入各说各的）
+    // 20261007 ZJH P2-5a 评审 m2：强制重读挪到**左栏按新方案重铺之后**——原来排在这里，拿的是左栏里的旧工位（新方案里可能没了）载出一份空流程；
+    // 前面还先调了编辑器的工位下拉刷新，当前工位没了时它就地换工位、发 stationSwitched（宿主路径不该发），草稿被静默换掉、
+    // 「草稿已作废」那句再也说不出来。现在这里只记下「欠一次强制重读」与要说的话，左栏重铺时发的 stationSelected 那一路兑现
+    //（调机态：按左栏的新当前工位强制重读，下拉在重读里按新方案重填；生产态：记账，进调机态时兑现）
+    m_bFlowReloadPending = true;                                                                    // 20261007 ZJH 欠一次强制重读
+    m_strFlowDropHint = strDropHint;                                                                // 20261006 ZJH 评审 m9：丢了草稿时说的话由调用方给（换型 / BV 导入各说各的）
     // 20260914 ZJH M1-T2：构造函数里"按方案铺工位"那一段抽成方法，换型成功后要原样再走一遍。
     // 抄两遍必然分叉——而分叉的那一半是换型路径，它跑得远比启动路径少，出了错很久才会被发现。
     // 20260914 ZJH 换型时旧方案的缓存与计数**必须清**：旧方案的工位名在新方案里多半根本不存在，
@@ -492,6 +494,10 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 第一个工位的外框与初始画面就都落空了，要等用户手动点一次才补上
     m_pGrid->setStations(lstStations, lstTriggerText);
     m_pRail->setStations(lstStations);
+    // 20261007 ZJH P2-5a 评审 m2：左栏重铺之后统一兑现一次（左栏非空时 setStations 已经同步发过 stationSelected → syncFlowEditorStation，
+    // 那一次按新当前工位强制重读并清了账，这里就什么都不做；空方案左栏不发信号，这里兜底把编辑区重读成空、下拉清空）
+    syncFlowEditorStation(false);                                                                   // 20261007 ZJH 欠着就兑现（不欠是空操作）
+    if (m_pFlowEditor) m_pFlowEditor->refreshStationList();                                         // 20261007 ZJH B7：下拉按新方案重填（只重填，不重载不发信号）
 
     m_pTopBar->setSolutionName(m_solution.strName, m_strPluginSummary);
     // 20260914 ZJH 调机态下工位/节点数变了，五步导航的状态跟着变。构造期这一句也会跑到，那时 m_pNav
@@ -892,18 +898,22 @@ void RunWindow::openBvTemplateEditor(const QString& strStation, const QString& s
         m_pFooter->showHint(tr("这里没有编辑区，改不了模板"), 3000);                                // 20261007 ZJH 说一句
         return;                                                                                     // 20261007 ZJH 不往下做
     }
-    // 20261007 ZJH 两道权限：进调机（工程师 / 管理员）与改参数。操作员点了会弹登录框提权；取消就什么都不做
-    if (AppMode::instance().mode() != AppMode::Mode::Setup) {                                       // 20261007 ZJH 还在生产态
-        if (!PermGuard::instance().require(Capability::EnterSetup)) {                               // 20261007 ZJH 进调机要工程师 / 管理员
-            m_pFooter->showHint(tr("改模板要进调机态：需要工程师或管理员登录"), 3000);              // 20261007 ZJH 说一句
-            return;                                                                                 // 20261007 ZJH 不往下做
-        }
+    // 20261007 ZJH 两道权限：进调机（工程师 / 管理员）与改参数。操作员点了会弹登录框提权；取消就什么都不做。
+    // 20261007 ZJH P2-5a 评审 m5：**两道都过了才切调机态**——原来先切调机态再问「改参数」，取消登录就停在调机态
+    const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;                       // 20261007 ZJH 已在调机态
+    const bool bAllowed = bvTemplateEditGate(bInSetup,                                              // 20261007 ZJH 两道权限按顺序问（纯函数有用例）
+                                             [] { return PermGuard::instance().require(Capability::EnterSetup); },   // 20261007 ZJH 进调机要工程师 / 管理员
+                                             [] { return PermGuard::instance().require(Capability::EditParams); });  // 20261007 ZJH 改参数
+    if (!bAllowed) {                                                                                // 20261007 ZJH 有一道没过
+        m_pFooter->showHint(tr("改模板要进调机态并能改参数：需要工程师或管理员登录"), 3000);        // 20261007 ZJH 说一句
+        return;                                                                                     // 20261007 ZJH 不往下做（没切调机态）
+    }
+    if (!bInSetup) {                                                                                // 20261007 ZJH 还在生产态：这时才切
         // 20261007 ZJH 进出调机态一律留痕（与顶栏「调机」同一口径，写明是从「改模板」进来的）
         foundation::Audit::record(QStringLiteral("调机态（改模板）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),  // 20261007 ZJH 审计：进出调机态一律留痕
                                   QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));    // 20261007 ZJH 到调机态
         AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261007 ZJH modeChanged → applyAppMode 把整套界面摆成调机态
     }
-    if (!PermGuard::instance().require(Capability::EditParams)) return;   // 20261007 ZJH 改参数
     // 20261007 ZJH 左栏切到这个工位（调机态左栏跟编辑区；程序化选中不回发信号，自己补一次切工位逻辑）
     if (m_pRail->currentStation() != strStation) {                                                  // 20261007 ZJH 左栏不在这个工位
         m_pRail->selectStation(strStation);                                                         // 20261007 ZJH 程序化选中（不回发信号）

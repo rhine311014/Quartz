@@ -44,10 +44,15 @@ static int runCrashChild(int argc, char** argv) {
     return 99;   // 20260902 ZJH 不该到这里
 }
 
+// 20261007 ZJH P2-5a 评审修正：界面冒烟子进程入口（TestBvTemplateUi.cpp）。--ui-child <场景> <根目录>：造 QApplication（offscreen）驱动真编辑器，
+// 结论打到标准输出、std::_Exit 退出；同 --crash-child 一样在 doctest 之前拦下
+int runUiChild(int argc, char** argv);
+
 // 20260902 ZJH 先起一个不跑事件循环的 QCoreApplication：Paths 要用 applicationDirPath()，
 // WorkerHost 测试要用信号槽队列投递
 int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--crash-child") == 0) return runCrashChild(argc, argv);
+    if (argc >= 4 && std::strcmp(argv[1], "--ui-child") == 0) return runUiChild(argc, argv);   // 20261007 ZJH 界面冒烟子进程（不进 doctest）
     QCoreApplication app(argc, argv);
     doctest::Context context(argc, argv);
     const int nFailed = context.run();
