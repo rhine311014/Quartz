@@ -836,6 +836,21 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
         table.setScalar(strNode, QLatin1String(abi::kFieldOk), {true});    // 20261006 ZJH 通过（没有结论可下，不拖累记录）
         return abi::ToolStatus::Ok;                                        // 20261006 ZJH 正常结束
     }
+    // ---- 20261007 ZJH P2-4b 评审 M1：图幅先报——有输入图就按变换后的图幅写 imageWidth / imageHeight，再做急停 / 节拍预算 / 品种 / 候补检查。
+    // BV 采集回调里交给对位库的图幅（SetImageSize）一律是变换后的，与工具有效与否、这一拍搜不搜无关（B:35183-35192）；原来在取图变换之前就收场的
+    // 几条路（品种没有模板、候补区间没有可试的、急停、节拍预算用完）把 0 留在输出里，端口退回帧的原始宽高（90° / 270° 没互换）写进缓存 ----
+    if (table.hasImage(m_params.imageFrom())) {
+        try {
+            Hlong nRawW = 0;                                               // 20261007 ZJH 相机原图宽
+            Hlong nRawH = 0;                                               // 20261007 ZJH 相机原图高
+            table.image(m_params.imageFrom()).GetImageSize(&nRawW, &nRawH);   // 20261007 ZJH 只读图幅（不碰像素）
+            const QSize szEarly = bv::transferredSize(m_params.transfer(), static_cast<int>(nRawW), static_cast<int>(nRawH));   // 20261007 ZJH 变换后的图幅（图幅远小于 2^31，收窄安全）
+            table.setScalar(strNode, QStringLiteral("imageWidth"), {szEarly.width()});     // 20261007 ZJH 定位图宽
+            table.setScalar(strNode, QStringLiteral("imageHeight"), {szEarly.height()});   // 20261007 ZJH 定位图高
+        } catch (HalconCpp::HException&) {
+            // 20261007 ZJH 读不出图幅（没有像素的图）：留 0，后面的取图变换按输入不对（BadInput）报
+        }
+    }
     // ---- 20261005 ZJH ② 急停与节拍预算（匹配前先看一眼：停了就不开始）----
     if (ctx.stopRequested()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "已急停"), abi::ToolStatus::Aborted);
     if (ctx.deadlinePassed()) return fail(nErrLocate, QCoreApplication::translate("BvRoughLocateTool", "节拍预算已用完"), abi::ToolStatus::Timeout);

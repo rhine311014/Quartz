@@ -83,7 +83,8 @@ struct AlignPortKeys {
     QString strAuxMask = QStringLiteral("auxMask");
     QString strCandidate = QStringLiteral("candidate");   // 20261006 ZJH 成功的模板号
     // 20261007 ZJH P2-4b 定位图的图幅（BV 粗定位节点做完位置的取图变换后的宽高；90° / 270° 与相机原图宽高互换）。节点给了（>0）就用它当
-    // PosResult 的图像尺寸并记进缓存（BV 把变换后的图幅交给对位库，B:35186-35192），没给按帧的宽高（原图，变换恒等时两者相同）
+    // PosResult 的图像尺寸并记进缓存（BV 把变换后的图幅交给对位库，B:35186-35192），没给按帧的宽高（原图，变换恒等时两者相同；
+    // 20261007 ZJH 评审 M1：定位节点的旋转参数是 90 / 270 时互换后再用，同 imageSize() 没拍过时的规则）
     QString strImageWidth = QStringLiteral("imageWidth");
     QString strImageHeight = QStringLiteral("imageHeight");
     QString strErr = QStringLiteral("err");               // 20261006 ZJH BV 错误号（0 = 成功；非 0 = 没找到，文本「Err:%d」）
@@ -98,7 +99,8 @@ struct AlignPortKeys {
     // 20261006 ZJH P1-7 定位节点的品种模板参数（JSON 对象，键 = 品种下标）：hasProductTemplate 只看它有没有这个品种的键
     QString strParamProducts = QStringLiteral("products");
     // 20261007 ZJH P2-4b 定位节点的旋转参数（"0" / "90" / "180" / "270"）：工位还没拍过、图像尺寸只能问相机（原图宽高）时，
-    // 登记的定位节点转了 90° / 270° 就把宽高互换（quarterTurned）；空串 = 不看
+    // 以及拍了而节点没报图幅（评审 M1）时，登记的定位节点转了 90° / 270° 就把宽高互换（quarterTurned）；空串 = 不看。
+    // 取值与 BV 粗定位节点的取值表（bv::rotationParamValues）一致，用例钉住
     QString strParamRotation = QStringLiteral("rotation");
 
     // 20261006 ZJH 辅助点 k（0..3）的 x / y / 角度键（越界给空串 = 不用）

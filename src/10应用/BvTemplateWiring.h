@@ -3,8 +3,11 @@
 // 20261007 ZJH BetterVision 对位复刻 P2-5a：「按品种编辑模板」界面的组合根钩子。
 //
 // 界面层（09）不能包含 06检测工具/00公共（TestSourceRules），而模板级键的缺省、跨键校验（含精定位 validateFine）、精定位 JSON 的规范化、
-// 位置的取图变换（R-119）都在那几个 header-only 文件里（BvRoughModel.h / BvFineModel.h / BvImageTransfer.h）——插件用的就是它们。
+// 位置的取图变换（R-119）都在那几个 header-only 文件里（BvRoughModel.h / BvFineModel.h / BvImageTransferModel.h / BvImageTransfer.h）——插件用的就是它们。
 // 组合根两边都看得见：在这里把它们包成 std::function 交给界面（ui::BvTemplateHooks），界面与插件按同一份规则判，不各写一份。
+// 20261007 ZJH P2-4b 评审 Minor 6：节点参数 → 变换用与插件同一个 bv::transferFromParams（BvImageTransferModel.h，只用 QtCore）；
+// 调机态的变换后工作图要跑插件同一条 HALCON 管线，所以本文件的 .cpp 是组合根里唯一包含 BvImageTransfer.h（带 HalconCpp.h）的地方
+// （TestSourceRules「组合根只包含 06/00公共 里不带 HALCON 的头」的例外清单）。
 // 本文件编进 quartz 与 quartz_tests（同 AlignImport / AlignWiring）。
 // ============================================================================
 #include "BvTemplateEdit.h"   // ui::BvTemplateHooks（09界面/对位页）

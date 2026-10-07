@@ -296,20 +296,6 @@ bool parseProducts(const QString& strText, std::shared_ptr<const BvProductSets>*
     return true;                                                           // 20261006 ZJH 成功
 }
 
-// 20261007 ZJH P2-4b 从校验过的参数里取位置的取图变换（枚举顺序与 bv 枚举的数值一一对应）
-bv::BvImageTransfer transferOf(const abi::ParamSet& checked) {
-    bv::BvImageTransfer t;                                                 // 20261007 ZJH 输出
-    t.rotation = static_cast<bv::BvRotation>(bv::paramIndexOf(bv::rotationParamValues(), checked.value(QStringLiteral("rotation")).toString()));   // 20261007 ZJH 0..3
-    t.mirror = static_cast<bv::BvMirror>(bv::paramIndexOf(bv::mirrorParamValues(), checked.value(QStringLiteral("mirror")).toString()));           // 20261007 ZJH 0..3
-    t.bayer = static_cast<bv::BvBayer>(bv::paramIndexOf(bv::bayerParamValues(), checked.value(QStringLiteral("bayer")).toString()));               // 20261007 ZJH 0..4
-    t.bPreProcess = checked.value(QStringLiteral("preProcess")).toBool();  // 20261007 ZJH 预处理开关
-    t.morphType = static_cast<bv::BvMorphType>(bv::paramIndexOf(bv::morphTypeParamValues(), checked.value(QStringLiteral("morphType")).toString()));         // 20261007 ZJH 0..7
-    t.morphStruct = static_cast<bv::BvMorphStruct>(bv::paramIndexOf(bv::morphStructParamValues(), checked.value(QStringLiteral("morphStruct")).toString()));   // 20261007 ZJH 0..6
-    t.nCoreWidth = checked.value(QStringLiteral("customCoreWidth")).toInt();     // 20261007 ZJH 已钳到 [1, 999]
-    t.nCoreHeight = checked.value(QStringLiteral("customCoreHeight")).toInt();   // 20261007 ZJH 已钳到 [1, 999]
-    return t;                                                              // 20261007 ZJH 交回
-}
-
 }   // namespace
 
 BvRoughLocateParams::BvRoughLocateParams() {
@@ -478,7 +464,7 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr, co
     m_nCandEnd = checked.value(QStringLiteral("candEnd")).toInt();                 // 20261006 ZJH 候补区间终点（已钳到 −1..4）
     m_nCandMask = checked.value(QStringLiteral("candMask")).toInt();               // 20261006 ZJH 候补启用位图（已钳到 0..31）
     m_dGamma = checked.value(QStringLiteral("gamma")).toDouble();                  // 20261006 ZJH 软件 Gamma（已钳到 0..10）
-    m_transfer = transferOf(checked);                                               // 20261007 ZJH P2-4b 位置的取图变换
+    m_transfer = bv::transferFromParams(checked.toMap());                           // 20261007 ZJH P2-4b 位置的取图变换（评审 Minor 6：与组合根共用一份解析）
     m_bFix302Aux2 = checked.value(QStringLiteral("fix302Aux2")).toBool();          // 20261007 ZJH P2-4a X-72 修正开关
     m_bFixCheckWindow = checked.value(QStringLiteral("fixCheckWindow")).toBool();  // 20261007 ZJH P2-4a X-70 修正开关
     m_bFix105AuxAngle = checked.value(QStringLiteral("fix105AuxAngle")).toBool();  // 20261007 ZJH P2-4a X-73 修正开关

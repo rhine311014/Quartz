@@ -15,6 +15,7 @@
 #include "AssemblerPositionPort.h"
 #include "BvConfigImporter.h"
 #include "BvRoughModel.h"             // bv::kBvCandIdle：与端口的待命值对账
+#include "BvImageTransfer.h"          // 20261007 ZJH P2-4b 评审：转 90° 的训练图（applyRotateMirror）、旋转取值表
 #include "FakePlc.h"
 #include "HalconEngine.h"
 #include "ITool.h"                    // 20261006 ZJH P1-7 样例：直接跑节点量首次切品种的训练耗时
@@ -180,8 +181,9 @@ const Block kB{300, 380, 110, 130, 23};
 const Block kC{60, 420, 100, 120, 37};
 constexpr int kShiftRow = 8, kShiftCol = 15;   // 20261006 ZJH 搜索图里 B 的平移（整像素：期望值精确）
 
-// 20261006 ZJH 一份键齐全的 101 Model.xml：区域方式、训练框 = 块外扩 2 像素、参考点 = 指定点（TrainResult 与界面点相同）、整幅搜索
-QByteArray modelXml(const Block& b, double dModelX, double dModelY) {
+// 20261006 ZJH 一份键齐全的 101 Model.xml：区域方式、训练框 = 块外扩 2 像素、参考点 = 指定点（TrainResult 与界面点相同）、整幅搜索。
+// 20261007 ZJH P2-4b 评审：图幅可指定（转 90° 的位置训练图是 kSceneH × kSceneW）
+QByteArray modelXmlSized(const Block& b, double dModelX, double dModelY, int nImgW, int nImgH) {
     const double dX = b.nCol - 2, dY = b.nRow - 2, dW = b.nW + 4, dH = b.nH + 4;   // 20261006 ZJH 训练框
     const QString f = QStringLiteral(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Config>\n<ToolType>101</ToolType>\n"
@@ -202,9 +204,11 @@ QByteArray modelXml(const Block& b, double dModelX, double dModelY) {
         "<CoordSortGap>64.000000</CoordSortGap></SearchDataParam>\n<SearchGuiParam></SearchGuiParam>\n"
         "<TrainResult><ModelX>%7</ModelX><ModelY>%8</ModelY><SecondModelX>0.000000</SecondModelX><SecondModelY>0.000000</SecondModelY>"
         "<Sharpness>500.000000</Sharpness></TrainResult>\n</Config>\n");
-    return f.arg(kSceneH).arg(kSceneW).arg(dX, 0, 'f', 6).arg(dY, 0, 'f', 6).arg(dW, 0, 'f', 6).arg(dH, 0, 'f', 6)
+    return f.arg(nImgH).arg(nImgW).arg(dX, 0, 'f', 6).arg(dY, 0, 'f', 6).arg(dW, 0, 'f', 6).arg(dH, 0, 'f', 6)
         .arg(dModelX, 0, 'f', 6).arg(dModelY, 0, 'f', 6).toUtf8();
 }
+// 20261007 ZJH 场景图幅的那一份（原来的签名）
+QByteArray modelXml(const Block& b, double dModelX, double dModelY) { return modelXmlSized(b, dModelX, dModelY, kSceneW, kSceneH); }
 
 // 20261006 ZJH 三个标记的参考点（训练图坐标）
 constexpr double kAx = 190.25, kAy = 160.5;   // 20261006 ZJH A
@@ -457,7 +461,10 @@ TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / �
     CHECK(arrCand.at(0).toObject().value(QStringLiteral("modelPointX")).toDouble() == doctest::Approx(kBx));
     CHECK(arrCand.at(1).isNull());
     CHECK(pTgt->params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(1.0));
-    CHECK(pObj1->params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(0.9));   // 20261006 ZJH CamDisp1 开了 Gamma 0.9
+    // 20261006 ZJH CamDisp1 开了 Gamma 0.9。20261007 ZJH P2-4b 评审 M2（D-183 订正）：夹具两个位置共用相机 0、没开「搜索切曝光」——BV 里位置 2
+    // 直接拿位置 1 变换好的图，位置 2 自己的 Gamma 不起作用：按位置 1 的（关 = 1）导入并点名（各位置用自己的 Gamma 见 M2 的用例与修正开关）
+    CHECK(pObj1->params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(1.0));
+    CHECK(warnHas(out, QStringLiteral("Gamma 0.9")));
     // ---- 20261006 ZJH 资产：拷进 <recipes>/assets/<工位>/，与 BV 的 Model.bmp 逐字节相同；旁路目录不留 ----
     CHECK(fileBytes(root.recipes() + QLatin1Char('/') + strRef0) == fileBytes(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M0/Model.bmp"))));
     CHECK(fileBytes(root.recipes() + QLatin1Char('/') + strRef1) == fileBytes(fx.p(QStringLiteral("WS0/Jobs/001/TargetModels/Pos0_M1/Model.bmp"))));
@@ -520,8 +527,8 @@ TEST_CASE("P1-5b S-TL-04 导入到可运行：位置工位 / 节点 / 参数 / �
 // 20261007 ZJH P2-4b：CamDisp 的取图变换导入成定位节点的节点级参数；端口的图像尺寸是变换后的
 // ============================================================================
 
-TEST_CASE("P2-4b S-RT-03 D-087 导入 CamDisp：R / MH / MV / 预处理映射到位置工位里每个定位节点（镜像旋转与预处理不再告警）；R 越界按 0 度、"
-          "预处理类型越界按不做、结构元 >=7 按横线并提示；共用相机而变换不同告警；端口的图像尺寸是变换后的") {
+TEST_CASE("P2-4b S-RT-03 D-087 导入 CamDisp：R / MH / MV / 预处理映射到位置工位里每个定位节点（镜像旋转与预处理不再告警）；R 越界、预处理类型越界照 BV 告警；"
+          "共用相机而没开搜索切曝光：后一位置整套沿用第一个位置的变换并点名被忽略的值（D-183 订正）；端口的图像尺寸是变换后的") {
     REQUIRE(quartz::vision::HalconEngine::init(nullptr));
     RootGuard root;
     Fixture fx;
@@ -557,19 +564,51 @@ TEST_CASE("P2-4b S-RT-03 D-087 导入 CamDisp：R / MH / MV / 预处理映射到
         CHECK(pNode->params.value(QStringLiteral("customCoreHeight")).toInt() == 5);
         CHECK(pNode->params.value(QStringLiteral("bayer")).toString() == QStringLiteral("none"));   // 20261007 ZJH BV 的 Bayer 按相机像素格式定、配置里没有
     }
-    // ---- 20261007 ZJH 位置 2：R = 7 按 0°、垂直镜像、预处理类型 9 按不做、结构元 8 按横线 ----
+    // ---- 20261007 ZJH 位置 2：与位置 1 共用相机 0、夹具没开「搜索切曝光」——BV 里位置 2 直接拿位置 1 变换好的图（B:35173-35175 / 35401-35404），
+    // 它自己的 R = 7、垂直镜像、预处理类型 9 / 结构元 8、Gamma 0.9 一概不起作用：节点整套带位置 1 的变换（P2-4b 评审 M2，D-183 订正）----
     const FlowNode* pObj1 = nodeOf(sol, kStation1, QString::fromUtf8(quartz::app::kAlignImportObjectNode));
     REQUIRE(pObj1 != nullptr);
-    CHECK(pObj1->params.value(QStringLiteral("rotation")).toString() == QStringLiteral("0"));
-    CHECK(pObj1->params.value(QStringLiteral("mirror")).toString() == QStringLiteral("v"));
-    CHECK_FALSE(pObj1->params.value(QStringLiteral("preProcess")).toBool());
-    CHECK(pObj1->params.value(QStringLiteral("morphStruct")).toString() == QStringLiteral("hline"));
-    // ---- 20261007 ZJH 告警：D-087 的两条（镜像旋转「须由工位 / 引擎实现」、预处理「P1 位置工位不做」）没了；越界值与共用相机变换不同各一条 ----
+    CHECK(pObj1->params.value(QStringLiteral("rotation")).toString() == QStringLiteral("90"));
+    CHECK(pObj1->params.value(QStringLiteral("mirror")).toString() == QStringLiteral("h"));
+    CHECK(pObj1->params.value(QStringLiteral("preProcess")).toBool());
+    CHECK(pObj1->params.value(QStringLiteral("morphType")).toString() == QStringLiteral("close"));
+    CHECK(pObj1->params.value(QStringLiteral("morphStruct")).toString() == QStringLiteral("diamond"));
+    CHECK(pObj1->params.value(QStringLiteral("customCoreWidth")).toInt() == 3);
+    CHECK(pObj1->params.value(QStringLiteral("customCoreHeight")).toInt() == 5);
+    CHECK(pObj1->params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(1.0));
+    // ---- 20261007 ZJH 告警：D-087 的两条（镜像旋转「须由工位 / 引擎实现」、预处理「P1 位置工位不做」）没了；越界值照 BV 各一条；
+    // 共用相机一条，点名位置 2 被忽略的值与原因 ----
     CHECK_FALSE(out.report.toText().contains(QStringLiteral("须由工位 / 引擎实现")));   // 20261007 ZJH 导入器那条进的是报告（不进单列告警）
     CHECK_FALSE(warnHas(out, QStringLiteral("P1 位置工位不做")));
     CHECK(warnHas(out, QStringLiteral("R「7」")));
     CHECK(warnHas(out, QStringLiteral("MorphType「9」")));
-    CHECK(warnHas(out, QStringLiteral("共用相机")));
+    CHECK_FALSE(warnHas(out, QStringLiteral("MorphStructType「8」")));   // 20261007 ZJH 结构元 ≥7 按横线与 BV 等价，不告警（D-187）
+    const auto itShare = std::find_if(out.lstWarnings.cbegin(), out.lstWarnings.cend(), [](const QString& s) { return s.contains(QStringLiteral("共用相机")); });
+    REQUIRE(itShare != out.lstWarnings.cend());
+    CHECK(itShare->contains(QStringLiteral("位置 2")));
+    CHECK(itShare->contains(QStringLiteral("被忽略")));
+    CHECK(itShare->contains(QStringLiteral("搜索切曝光")));
+    CHECK(itShare->contains(QStringLiteral("D-183")));
+    // ---- 20261007 ZJH 修正开关打开：位置 2 用自己的 CamDisp——R = 7 按 0°、垂直镜像、预处理类型 9 按不做、结构元 8 按横线、Gamma 0.9 ----
+    {
+        Solution solOwn = Solution::makeEmpty(QStringLiteral("P2-4b own"));
+        solOwn.cameras.insert(QStringLiteral("SimA"), camA);
+        AlignImportOptions optOwn = opt;
+        optOwn.bOwnPosTransfer = true;                                    // 20261007 ZJH 修正开关
+        AlignImportOutcome outOwn;
+        REQUIRE_MESSAGE(importBvAlign(fx.strRoot, optOwn, registry(), &solOwn, nullptr, &outOwn), s8(outOwn.strError));
+        const FlowNode* pOwn = nodeOf(solOwn, kStation1, QString::fromUtf8(quartz::app::kAlignImportObjectNode));
+        REQUIRE(pOwn != nullptr);
+        CHECK(pOwn->params.value(QStringLiteral("rotation")).toString() == QStringLiteral("0"));
+        CHECK(pOwn->params.value(QStringLiteral("mirror")).toString() == QStringLiteral("v"));
+        CHECK_FALSE(pOwn->params.value(QStringLiteral("preProcess")).toBool());
+        CHECK(pOwn->params.value(QStringLiteral("morphStruct")).toString() == QStringLiteral("hline"));
+        CHECK(pOwn->params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(0.9));
+        CHECK(warnHas(outOwn, QStringLiteral("重做标定")));
+        const FlowNode* pOwnTgt = nodeOf(solOwn, kStation0, QString::fromUtf8(quartz::app::kAlignImportTargetNode));   // 20261007 ZJH 位置 1 不受影响
+        REQUIRE(pOwnTgt != nullptr);
+        CHECK(pOwnTgt->params.value(QStringLiteral("rotation")).toString() == QStringLiteral("90"));
+    }
     // 20261007 ZJH 往返：位置 extra 里的 bvCamDisp 原文一字不改（BV 的值原样留着）；结构配置存读恒等
     AlignConfig cfg;
     QString strErr;
@@ -580,7 +619,7 @@ TEST_CASE("P2-4b S-RT-03 D-087 导入 CamDisp：R / MH / MV / 预处理映射到
     AlignConfig cfg2;
     REQUIRE(AlignConfig::fromJson(cfg.toJson(), &cfg2, &strErr));
     CHECK(cfg2.toJson() == cfg.toJson());
-    // ---- 20261007 ZJH 端口：拍过取节点报的变换后图幅（位置 1 转了 90°：宽高互换；位置 2 只镜像：原样）----
+    // ---- 20261007 ZJH 端口：拍过取节点报的变换后图幅（位置 1 转了 90°：宽高互换；位置 2 沿用位置 1 的变换：同样互换）----
     FakePlc plc{FakePlc::Dialect::PcLink, 1024};
     REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));
     replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));   // 20261007 ZJH 方式 7 要 aux1，装配期会拒
@@ -609,14 +648,124 @@ TEST_CASE("P2-4b S-RT-03 D-087 导入 CamDisp：R / MH / MV / 预处理映射到
     CHECK(vecRes[0].eSnap == PosSnapStatus::Ok);
     CHECK(vecRes[0].nImageWidth == kSceneH);    // 20261007 ZJH 位置 1 转了 90°：宽高互换
     CHECK(vecRes[0].nImageHeight == kSceneW);
-    CHECK(vecRes[1].nImageWidth == kSceneW);    // 20261007 ZJH 位置 2 只镜像：原样
-    CHECK(vecRes[1].nImageHeight == kSceneH);
+    CHECK(vecRes[1].nImageWidth == kSceneH);    // 20261007 ZJH 位置 2 沿用位置 1 的 90°（D-183 订正）：同样互换
+    CHECK(vecRes[1].nImageHeight == kSceneW);
     int nW = 0, nH = 0;
     REQUIRE(port.imageSize(QString::fromUtf8(kStation0), &nW, &nH, g_bNoStop, &strErr));
     CHECK(nW == kSceneH);
     CHECK(nH == kSceneW);
     alignAsm.stop();
     assembler.stopAll();
+}
+
+// 20261007 ZJH P2-4b 评审 M2：共用相机的几个位置——导入按 BV 的实际规则算每个位置的有效变换（缺省照 BV），修正开关打开时各用各的。
+// 夹具两个位置共用相机 0。位置 1（CamDisp0）：90° + 水平镜像，没开预处理与 Gamma；位置 2（CamDisp1）：270°、Gamma 0.9（夹具），各情形再改
+namespace {
+
+// 20261007 ZJH 一个 M2 情形：在夹具上改 CamDisp / 平台选项，导入，交回位置 2 的对象节点参数与告警
+struct ShareCase {
+    QVariantMap params;      // 20261007 ZJH 位置 2 对象节点的参数
+    QStringList lstWarn;     // 20261007 ZJH 告警
+};
+ShareCase importShareCase(bool bSearchShutter, const QString& strDisp1Extra, bool bGamma2On, bool bOwnSwitch) {
+    ShareCase sc;                                                                         // 20261007 ZJH 输出
+    Fixture fx;
+    const QString strWs = fx.p(QStringLiteral("WS0/WorkStationConfig.xml"));
+    replaceFirst(strWs, QStringLiteral("<CamDisp0>\n<MH>0</MH>\n<MV>0</MV>\n<R>0</R>"), QStringLiteral("<CamDisp0>\n<MH>1</MH>\n<MV>0</MV>\n<R>1</R>"));   // 20261007 ZJH 位置 1：90° + 水平镜像
+    replaceFirst(strWs, QStringLiteral("<MV>0</MV>\n<R>0</R>\n<Gamma>0.900000</Gamma>\n</CamDisp1>"),
+                 QStringLiteral("<MV>0</MV>\n<R>3</R>\n") + strDisp1Extra + QStringLiteral("<Gamma>0.900000</Gamma>\n</CamDisp1>"));   // 20261007 ZJH 位置 2：270° + 附加键
+    // 20261007 ZJH 位置 2 的 Gamma：夹具开着 0.9；要「相同」时关掉
+    if (!bGamma2On) replaceFirst(strWs, QStringLiteral("<GammaCorrectionEnable>1</GammaCorrectionEnable>"), QStringLiteral("<GammaCorrectionEnable>0</GammaCorrectionEnable>"));
+    // 20261007 ZJH 平台选项「搜索切曝光」（EnableSearchShutter）
+    if (bSearchShutter) replaceFirst(strWs, QStringLiteral("<PlatformOptionInfo>"), QStringLiteral("<PlatformOptionInfo>\n<EnableSearchShutter>1</EnableSearchShutter>"));
+    Solution sol = baseSolution();
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    opt.bOwnPosTransfer = bOwnSwitch;                                                     // 20261007 ZJH 修正开关
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+    const FlowNode* pObj = nodeOf(sol, kStation1, QString::fromUtf8(quartz::app::kAlignImportObjectNode));
+    REQUIRE(pObj != nullptr);
+    sc.params = pObj->params.toMap();                                                     // 20261007 ZJH 参数
+    sc.lstWarn = out.lstWarnings;                                                         // 20261007 ZJH 告警
+    return sc;                                                                            // 20261007 ZJH 交回
+}
+// 20261007 ZJH 告警里有没有「共用相机」那一条
+bool shareWarned(const ShareCase& sc) {
+    return std::any_of(sc.lstWarn.cbegin(), sc.lstWarn.cend(), [](const QString& s) { return s.contains(QStringLiteral("共用相机")); });
+}
+
+}  // namespace
+
+TEST_CASE("P2-4b 评审 M2 D-183 共用相机（搜索切曝光关）：后一位置整套用第一个位置的变换（旋转 / 镜像 / 预处理 / Gamma），告警点名被忽略的值与原因") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    // 20261007 ZJH 位置 2 自己还开了预处理（白顶帽）：BV 不比、直接拷位置 1 的图
+    const ShareCase sc = importShareCase(false, QStringLiteral("<UsePreProcessParam>1</UsePreProcessParam>\n<MorphType>4</MorphType>\n"), true, false);
+    INFO("告警：", s8(sc.lstWarn.join(QLatin1Char('\n'))));
+    CHECK(sc.params.value(QStringLiteral("rotation")).toString() == QStringLiteral("90"));
+    CHECK(sc.params.value(QStringLiteral("mirror")).toString() == QStringLiteral("h"));
+    CHECK_FALSE(sc.params.value(QStringLiteral("preProcess")).toBool());
+    CHECK(sc.params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(1.0));
+    const auto it = std::find_if(sc.lstWarn.cbegin(), sc.lstWarn.cend(), [](const QString& s) { return s.contains(QStringLiteral("共用相机")); });
+    REQUIRE(it != sc.lstWarn.cend());
+    CHECK(it->contains(QStringLiteral("位置 2")));
+    CHECK(it->contains(QStringLiteral("位置 1")));
+    CHECK(it->contains(QStringLiteral("270")));           // 20261007 ZJH 被忽略的值点名
+    CHECK(it->contains(QStringLiteral("Gamma 0.9")));
+    CHECK(it->contains(QStringLiteral("搜索切曝光")));    // 20261007 ZJH 原因
+}
+
+TEST_CASE("P2-4b 评审 M2 D-183 共用相机（搜索切曝光开）：Gamma 与预处理都与第一个位置相同 → 用第一个位置的变换（含旋转镜像）并告警；"
+          "Gamma 不同、或预处理原值不同（哪怕只是没开时的处理方式）→ 各用各的、不告警") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    {
+        // 20261007 ZJH 相同：位置 2 的 Gamma 关掉、不写预处理（与位置 1 一样都是结构缺省）→ 拿位置 1 的图（BV IsCamTransferSame 不比旋转镜像）
+        const ShareCase sc = importShareCase(true, QString(), false, false);
+        INFO("告警：", s8(sc.lstWarn.join(QLatin1Char('\n'))));
+        CHECK(sc.params.value(QStringLiteral("rotation")).toString() == QStringLiteral("90"));
+        CHECK(sc.params.value(QStringLiteral("mirror")).toString() == QStringLiteral("h"));
+        CHECK(shareWarned(sc));
+    }
+    {
+        // 20261007 ZJH Gamma 不同（位置 2 开着 0.9）→ 自己变换（270°、Gamma 0.9），BV 同样各用各的：不告警
+        const ShareCase sc = importShareCase(true, QString(), true, false);
+        INFO("告警：", s8(sc.lstWarn.join(QLatin1Char('\n'))));
+        CHECK(sc.params.value(QStringLiteral("rotation")).toString() == QStringLiteral("270"));
+        CHECK(sc.params.value(QStringLiteral("mirror")).toString() == QStringLiteral("none"));
+        CHECK(sc.params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(0.9));
+        CHECK_FALSE(shareWarned(sc));
+    }
+    {
+        // 20261007 ZJH 预处理原值不同：两边都没开预处理，只是位置 2 的处理方式写了 5——BV 的 ImgPreProcessParam != 逐项比原值，判不同 → 自己变换
+        const ShareCase sc = importShareCase(true, QStringLiteral("<MorphType>5</MorphType>\n"), false, false);
+        INFO("告警：", s8(sc.lstWarn.join(QLatin1Char('\n'))));
+        CHECK(sc.params.value(QStringLiteral("rotation")).toString() == QStringLiteral("270"));
+        CHECK_FALSE(shareWarned(sc));
+    }
+}
+
+TEST_CASE("P2-4b 评审 M2 D-183 修正开关（导入选项 bOwnPosTransfer，缺省关 = 照 BV）：打开时共用相机的各位置用自己 CamDisp 的变换，并告警须重训模板、重做标定") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    CHECK_FALSE(AlignImportOptions().bOwnPosTransfer);                    // 20261007 ZJH 缺省关
+    // 20261007 ZJH 没开搜索切曝光（照 BV 会整套沿用位置 1 的）：开关打开 → 位置 2 用自己的 270°、Gamma 0.9
+    const ShareCase sc = importShareCase(false, QString(), true, true);
+    INFO("告警：", s8(sc.lstWarn.join(QLatin1Char('\n'))));
+    CHECK(sc.params.value(QStringLiteral("rotation")).toString() == QStringLiteral("270"));
+    CHECK(sc.params.value(QStringLiteral("mirror")).toString() == QStringLiteral("none"));
+    CHECK(sc.params.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(0.9));
+    const auto it = std::find_if(sc.lstWarn.cbegin(), sc.lstWarn.cend(), [](const QString& s) { return s.contains(QStringLiteral("共用相机")); });
+    REQUIRE(it != sc.lstWarn.cend());
+    CHECK(it->contains(QStringLiteral("修正开关打开")));
+    CHECK(it->contains(QStringLiteral("重训")));
+    CHECK(it->contains(QStringLiteral("重做标定")));
+    CHECK_FALSE(it->contains(QStringLiteral("被忽略")));
+    // 20261007 ZJH 开着切曝光且 Gamma 不同（BV 本来就各用各的）：开关打开也不告警
+    const ShareCase sc2 = importShareCase(true, QString(), true, true);
+    CHECK(sc2.params.value(QStringLiteral("rotation")).toString() == QStringLiteral("270"));
+    CHECK_FALSE(shareWarned(sc2));
 }
 
 TEST_CASE("P2-4b 导入 CamDisp 越界拒绝：自定义核开着（腐蚀 + 结构元 6）而宽 0 —— 点名位置与键、方案不动；MH 不是整数同样拒") {
@@ -649,6 +798,250 @@ TEST_CASE("P2-4b 导入 CamDisp 越界拒绝：自定义核开着（腐蚀 + 结
         INFO("原因：", s8(out.strError));
         CHECK(out.strError.contains(QStringLiteral("MH")));
     }
+}
+
+TEST_CASE("P2-4b 评审 Minor 4 导入 CamDisp 的几条 BV 口径：GammaCorrectionEnable = 2 按开（BOOL 非 0 即真）；预处理开着而结构元是负数按横线并告警（没开不告警）；"
+          "自定义核用不到时越界的宽高钳进范围、不拒；处理方式合法而结构元 >=7 按横线、不告警（D-187）") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    // 20261007 ZJH 在位置 1 的 CamDisp0 开头插入几个键（再可选地把它的 Gamma 改成 0.8），导入，交回目标节点参数与告警
+    const auto fnImport = [](const QString& strHead, bool bGamma08, QVariantMap* pParams, QStringList* pWarn) {
+        Fixture fx;
+        const QString strWs = fx.p(QStringLiteral("WS0/WorkStationConfig.xml"));
+        replaceFirst(strWs, QStringLiteral("<CamDisp0>\n<MH>0</MH>"), QStringLiteral("<CamDisp0>\n") + strHead + QStringLiteral("<MH>0</MH>"));
+        // 20261007 ZJH 第一处 Gamma 1.0 就是 CamDisp0 的（CamDisp1 的夹具已改成 0.9）
+        if (bGamma08) replaceFirst(strWs, QStringLiteral("<Gamma>1.000000</Gamma>"), QStringLiteral("<Gamma>0.800000</Gamma>"));
+        Solution sol = baseSolution();
+        AlignImportOptions opt;
+        opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+        AlignImportOutcome out;
+        REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+        const FlowNode* pTgt = nodeOf(sol, kStation0, QString::fromUtf8(quartz::app::kAlignImportTargetNode));
+        REQUIRE(pTgt != nullptr);
+        *pParams = pTgt->params.toMap();
+        *pWarn = out.lstWarnings;
+    };
+    QVariantMap p;
+    QStringList lstWarn;
+    const auto fnWarned = [&lstWarn](const QString& s) { return std::any_of(lstWarn.cbegin(), lstWarn.cend(), [&](const QString& w) { return w.contains(s); }); };
+    // ---- 20261007 ZJH GammaCorrectionEnable = 2：BV 读成 BOOL，非 0 即开 ----
+    fnImport(QStringLiteral("<GammaCorrectionEnable>2</GammaCorrectionEnable>\n"), true, &p, &lstWarn);
+    CHECK(p.value(QStringLiteral("gamma")).toDouble() == doctest::Approx(0.8));
+    // ---- 20261007 ZJH 预处理开着（腐蚀）而结构元 −2：BV 把非法枚举传进闭源库（未定义）→ 按横线并告警 ----
+    fnImport(QStringLiteral("<UsePreProcessParam>1</UsePreProcessParam>\n<MorphType>0</MorphType>\n<MorphStructType>-2</MorphStructType>\n"), false, &p, &lstWarn);
+    CHECK(p.value(QStringLiteral("preProcess")).toBool());
+    CHECK(p.value(QStringLiteral("morphStruct")).toString() == QStringLiteral("hline"));
+    CHECK(fnWarned(QStringLiteral("MorphStructType「-2」")));
+    // ---- 20261007 ZJH 预处理没开：负结构元用不到，不告警 ----
+    fnImport(QStringLiteral("<MorphStructType>-1</MorphStructType>\n"), false, &p, &lstWarn);
+    CHECK_FALSE(p.value(QStringLiteral("preProcess")).toBool());
+    CHECK_FALSE(fnWarned(QStringLiteral("MorphStructType")));
+    // ---- 20261007 ZJH 自定义核用不到（开运算 + 结构元 6 → BV 退横线）：宽 0、高 5000 钳进 [1, 999]，不拒 ----
+    fnImport(QStringLiteral("<UsePreProcessParam>1</UsePreProcessParam>\n<MorphType>2</MorphType>\n<MorphStructType>6</MorphStructType>\n"
+                            "<CustomCoreWidth>0</CustomCoreWidth>\n<CustomCoreHeight>5000</CustomCoreHeight>\n"), false, &p, &lstWarn);
+    CHECK(p.value(QStringLiteral("morphType")).toString() == QStringLiteral("open"));
+    CHECK(p.value(QStringLiteral("morphStruct")).toString() == QStringLiteral("custom"));   // 20261007 ZJH 原值照带（运行时按 BV 规则退横线）
+    CHECK(p.value(QStringLiteral("customCoreWidth")).toInt() == 1);
+    CHECK(p.value(QStringLiteral("customCoreHeight")).toInt() == 999);
+    // ---- 20261007 ZJH 处理方式合法（开运算）而结构元 8：BV ≥6 非自定义退横线——与 BV 等价，不告警 ----
+    fnImport(QStringLiteral("<UsePreProcessParam>1</UsePreProcessParam>\n<MorphType>2</MorphType>\n<MorphStructType>8</MorphStructType>\n"), false, &p, &lstWarn);
+    CHECK(p.value(QStringLiteral("preProcess")).toBool());
+    CHECK(p.value(QStringLiteral("morphType")).toString() == QStringLiteral("open"));
+    CHECK(p.value(QStringLiteral("morphStruct")).toString() == QStringLiteral("hline"));
+    CHECK_FALSE(fnWarned(QStringLiteral("MorphStructType")));
+}
+
+TEST_CASE("P2-4b 评审 M1 S-RT-03 节点在取图变换之前收场（这个品种在位置 1 没有模板）：端口按变换后的图幅报 PosResult 并记缓存；"
+          "引擎记下的图幅随之正确——FTGG 回读一个转 90 度后才在图内的像点（y 在原图高之外、转后图高之内）成功") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    const QString strWs = fx.p(QStringLiteral("WS0/WorkStationConfig.xml"));
+    // 20261007 ZJH 位置 1（CamDisp0）转 90°；位置 2 共用相机，按 BV 沿用（D-183），本例不请求它
+    replaceFirst(strWs, QStringLiteral("<CamDisp0>\n<MH>0</MH>\n<MV>0</MV>\n<R>0</R>"), QStringLiteral("<CamDisp0>\n<MH>0</MH>\n<MV>0</MV>\n<R>1</R>"));
+    // 20261007 ZJH 品种 1 位置 1 的目标模板 = 转 90° 之后的 D（训练图是变换后的图，BV Model.bmp 口径）：D 的参考点 (100, 355.5)
+    // 转后在 (355.5, 539)——y = 539 在原图高 520 之外、转后图高 640 之内。位置 1 的对象模板只给品种 2：品种 1 拍位置 1 的对象时节点在变换之前
+    // 就报「这个品种没有模板」（同一品种里制造「变换前失败」，不切品种——切品种会按该品种的 SearchData 重载结果槽）
+    HalconCpp::HImage hoRotD;
+    QString strErr;
+    REQUIRE(bv::applyRotateMirror(scene({kD}), bv::BvRotation::R90, bv::BvMirror::None, &hoRotD, &strErr));
+    const Block kRotD{kSceneW - (kD.nCol + kD.nW), kD.nRow, kD.nW, kD.nH, kD.nSeed};   // 20261007 ZJH 转后的块（行 = W−1−原列末、列 = 原行；宽高互换）
+    const double dRotX = kDy;                                                         // 20261007 ZJH 转后参考点 x = 原 y
+    const double dRotY = (kSceneW - 1) - kDx;                                         // 20261007 ZJH 转后参考点 y = W−1−原 x
+    for (const char* szDir : {"WS0/Jobs/001/TargetModels/Pos0_M0", "WS0/Jobs/002/ObjectModels/Pos0_M0"}) {
+        const QString strDir = fx.p(QString::fromUtf8(szDir));
+        QDir().mkpath(strDir);
+        hoRotD.WriteImage("bmp", 0, (strDir + QStringLiteral("/Model.bmp")).toUtf8().constData());
+        writeBytes(strDir + QStringLiteral("/Model.xml"), modelXmlSized(kRotD, dRotX, dRotY, kSceneH, kSceneW));
+    }
+    // 20261007 ZJH 位置 2 的目标模板（只为让「目标工具有效」：FTGG 预检要每个目标位置都映射了目标节点；本例不拍它）
+    fx.writeTemplate(QStringLiteral("WS0/Jobs/001/TargetModels/Pos1_M0"), kC, kCx, kCy);
+    // 20261007 ZJH 同 P1-7 端到端：方式 7 装配期会拒、尺寸复核会按合成图拒——关掉
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));
+    replaceFirst(fx.p(QStringLiteral("Config.xml")), QStringLiteral("<CheckModeOnly>0</CheckModeOnly>"), QString());
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<CheckTargetAndObjectDis>1"), QStringLiteral("<CheckTargetAndObjectDis>0"));
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/002/Job.xml")), QStringLiteral("<CheckTargetAndObjectDis>1"), QStringLiteral("<CheckTargetAndObjectDis>0"));
+    const QString strScene = fx.tmp.path() + QStringLiteral("/scene_m1");
+    QDir().mkpath(strScene);
+    scene({kD, kC}).WriteImage("png", 0, (strScene + QStringLiteral("/frame.png")).toUtf8().constData());   // 20261007 ZJH 相机原图 640×520
+    Solution sol = Solution::makeEmpty(QStringLiteral("P2-4b M1"));
+    QJsonObject camA;
+    camA.insert(QStringLiteral("folder"), strScene);
+    camA.insert(QStringLiteral("loop"), true);
+    sol.cameras.insert(QStringLiteral("SimA"), camA);
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("SimA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+    FakePlc plc{FakePlc::Dialect::PcLink, 1024};
+    REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));
+    {
+        QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();   // 20261007 ZJH PLC 通道改接本机 FakePlc
+        REQUIRE(arr.size() == 1);
+        QJsonObject ch = arr.at(0).toObject();
+        QJsonObject tr = ch.value(QStringLiteral("transport")).toObject();
+        tr.insert(QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+        tr.insert(QStringLiteral("port"), static_cast<int>(plc.port()));
+        ch.insert(QStringLiteral("transport"), tr);
+        arr[0] = ch;
+        sol.comm.insert(QStringLiteral("channels"), arr);
+    }
+    quartz::vision::SimCameraConfig camTemplate;
+    camTemplate.nPoolBlocks = 16;
+    SolutionAssembler assembler{registry()};
+    AlignAssembler alignAsm;                       // 20261007 ZJH 声明在装配器之后：先析构（摘钩子）
+    AlignEngineOptions eo;                         // 20261007 ZJH 节拍调短（生产不改）
+    eo.nStartupDelayMs = 0;
+    eo.nPollIdleMs = 5;
+    eo.nAfterCommandMs = 1;
+    eo.nWatchdogPeriodMs = 0;
+    alignAsm.setEngineOptions(eo);
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), s8(strErr));
+    // ---- 20261007 ZJH ① 端口：请求品种 2（下标 1，位置 1 没有它的模板）——节点在变换之前就报未训练，图幅仍是变换后的 ----
+    AssemblerPositionPort& port = alignAsm.port();
+    {
+        PosRequest rq = req(0, kStation0, quartz::app::kAlignImportTargetNode, 0, 0);
+        rq.nProduct = 1;                                                          // 20261007 ZJH 品种 2：没有模板
+        QVector<PosResult> vecRes;
+        port.snapAndSearch({rq}, &vecRes, g_bNoStop, 3000, &strErr);              // 20261007 ZJH 定位失败（返回值看拿没拿到帧）
+        REQUIRE(vecRes.size() == 1);
+        CHECK(vecRes[0].eSnap == PosSnapStatus::Ok);
+        CHECK_FALSE(vecRes[0].bOk);
+        CHECK(vecRes[0].nImageWidth == kSceneH);                                  // 20261007 ZJH 转 90°：宽高互换
+        CHECK(vecRes[0].nImageHeight == kSceneW);
+        int nW = 0, nH = 0;
+        REQUIRE(port.imageSize(QString::fromUtf8(kStation0), &nW, &nH, g_bNoStop, &strErr));
+        CHECK(nW == kSceneH);                                                     // 20261007 ZJH 缓存记的也是互换后的
+        CHECK(nH == kSceneW);
+        // 20261007 ZJH 端口兜底：节点不报图幅（这里把图幅键名关掉 = 端口不看节点报的）时，按定位节点的旋转参数对帧宽高互换后再用、再记缓存
+        const quartz::app::AlignPortOptions optsBefore = port.options();                       // 20261007 ZJH 原选项（用完恢复）
+        quartz::app::AlignPortOptions optsNoSize = optsBefore;
+        optsNoSize.keys.strImageWidth.clear();                                    // 20261007 ZJH 不看节点报的宽
+        optsNoSize.keys.strImageHeight.clear();                                   // 20261007 ZJH 不看节点报的高
+        port.setOptions(optsNoSize);
+        QVector<PosResult> vecRes2;
+        port.snapAndSearch({rq}, &vecRes2, g_bNoStop, 3000, &strErr);
+        REQUIRE(vecRes2.size() == 1);
+        CHECK(vecRes2[0].eSnap == PosSnapStatus::Ok);
+        CHECK(vecRes2[0].nImageWidth == kSceneH);                                 // 20261007 ZJH 帧是 640×520，转 90°：互换
+        CHECK(vecRes2[0].nImageHeight == kSceneW);
+        port.setOptions(optsBefore);                                              // 20261007 ZJH 恢复
+    }
+    // ---- 20261007 ZJH ② 引擎：品种 1 拍目标找到转后的 D → 同一品种拍位置 1 的对象（节点变换前失败）→ FTGG 回读目标像点 ----
+    REQUIRE_MESSAGE(alignAsm.start(&strErr), s8(strErr));
+    quartz::align::AlignEngine* pEngine = alignAsm.engine(QStringLiteral("WS0"));
+    REQUIRE(pEngine != nullptr);
+    const auto fnCommand = [&](int nCode, std::array<int, 5> anP) {
+        const quint64 nBefore = pEngine->status().nCommandCount;   // 20261007 ZJH 发之前的指令数
+        const std::int32_t nR = plcCommand(plc, nCode, anP);        // 20261007 ZJH 发并等回复
+        QElapsedTimer tw;
+        tw.start();
+        // 20261007 ZJH 等快照跟上（最多 2 s）
+        while (pEngine->status().nCommandCount <= nBefore && tw.elapsed() < 2000) QThread::msleep(2);
+        return nR;
+    };
+    REQUIRE(fnCommand(5, {1, 0, 0, 0, 0}) == 0);                   // 20261007 ZJH FSPC 切到品种 1
+    {
+        const std::int32_t nR = fnCommand(20, {1, 0, 0, 0, 0});     // 20261007 ZJH FTGT 位置 1
+        INFO("FTGT：", s8(pEngine->status().strLastError));
+        REQUIRE(nR == 0);
+    }
+    AlignEngineStatus st = pEngine->status();
+    REQUIRE(st.vecTarget.size() == 2);
+    CHECK(std::abs(st.vecTarget[0].dX - dRotX) <= kPosTol);         // 20261007 ZJH 转后坐标
+    CHECK(std::abs(st.vecTarget[0].dY - dRotY) <= kPosTol);
+    CHECK(fnCommand(25, {1, 0, 0, 0, 0}) != 0);                    // 20261007 ZJH FOBJ 位置 1：品种 1 没有对象模板，节点变换前报未训练（拿到了帧，引擎记下这一帧的图幅）
+    CHECK(pEngine->status().eLastError == AlignErrCode::ObjectSearchToolInvalid);
+    // 20261007 ZJH FTGG 位置 1：像点 y = 539 > 原图高 520——引擎记的若是原图图幅就判「超出图像」；变换后的图幅 520×640 则在图内
+    {
+        const std::int32_t nR = fnCommand(23, {1, 0, 0, 0, 0});
+        st = pEngine->status();
+        INFO("FTGG：", s8(st.strLastError));
+        CHECK(nR == 0);
+        CHECK(st.eLastError != AlignErrCode::TargetImageSizeWarn);
+    }
+    alignAsm.stop();
+    assembler.stopAll();
+}
+
+TEST_CASE("P2-4b 评审 Minor 3 位置端口还没拍过：图像尺寸问相机的 Width / Height（假相机插件 96×72），登记的定位节点转了 90 度就互换；"
+          "quarterTurned 认的 90 / 270 与 BV 粗定位节点的取值表一致") {
+    // 20261007 ZJH 端口按字面 "90" / "270" 认（10应用 不依赖插件的取值表），这里钉住两边一致
+    CHECK(bv::rotationParamValues().at(1) == QStringLiteral("90"));
+    CHECK(bv::rotationParamValues().at(3) == QStringLiteral("270"));
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    RootGuard root;
+    Fixture fx;
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<CamDisp0>\n<MH>0</MH>\n<MV>0</MV>\n<R>0</R>"),
+                 QStringLiteral("<CamDisp0>\n<MH>0</MH>\n<MV>0</MV>\n<R>1</R>"));   // 20261007 ZJH 位置 1 转 90°（位置 2 共用相机，按 BV 沿用）
+    replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));   // 20261007 ZJH 方式 7 装配期会拒
+    quartz::vision::CameraPluginHost camHost;                                       // 20261007 ZJH 假相机插件（答得出 Width / Height）
+    REQUIRE(camHost.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")) >= 1);
+    REQUIRE(camHost.brands().contains(QStringLiteral("Fake")));
+    Solution sol = Solution::makeEmpty(QStringLiteral("P2-4b Minor 3"));
+    QJsonObject feat;
+    feat.insert(QStringLiteral("Width"), 96);                                        // 20261007 ZJH 非方图
+    feat.insert(QStringLiteral("Height"), 72);
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+    cam.insert(QStringLiteral("features"), feat);
+    sol.cameras.insert(QStringLiteral("FakeA"), cam);
+    AlignImportOptions opt;
+    opt.mapCameras.insert(QStringLiteral("WS0#0"), QStringLiteral("FakeA"));
+    AlignImportOutcome out;
+    REQUIRE_MESSAGE(importBvAlign(fx.strRoot, opt, registry(), &sol, nullptr, &out), s8(out.strError));
+    QString strErr;
+    FakePlc plc{FakePlc::Dialect::PcLink, 1024};
+    REQUIRE_MESSAGE(plc.listen(&strErr), s8(strErr));
+    {
+        QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();   // 20261007 ZJH PLC 通道改接本机 FakePlc（装配期要连得上）
+        REQUIRE(arr.size() == 1);
+        QJsonObject ch = arr.at(0).toObject();
+        QJsonObject tr = ch.value(QStringLiteral("transport")).toObject();
+        tr.insert(QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+        tr.insert(QStringLiteral("port"), static_cast<int>(plc.port()));
+        ch.insert(QStringLiteral("transport"), tr);
+        arr[0] = ch;
+        sol.comm.insert(QStringLiteral("channels"), arr);
+    }
+    quartz::vision::SimCameraConfig camTemplate;                                    // 20261007 ZJH 插件相机用不到，满足签名
+    SolutionAssembler assembler(registry(), &camHost);
+    AlignAssembler alignAsm;                                                        // 20261007 ZJH 声明在装配器之后：先析构
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), s8(strErr));
+    AssemblerPositionPort& port = alignAsm.port();
+    for (const char* szStation : {kStation0, kStation1}) {
+        CAPTURE(szStation);
+        int nW = 0, nH = 0;
+        REQUIRE_MESSAGE(port.imageSize(QString::fromUtf8(szStation), &nW, &nH, g_bNoStop, &strErr), s8(strErr));   // 20261007 ZJH 没拍过：问相机
+        CHECK(nW == 72);                                                            // 20261007 ZJH 互换
+        CHECK(nH == 96);
+    }
+    alignAsm.stop();
+    assembler.stopAll();
 }
 
 TEST_CASE("P1-5b 失败什么都不动：位置的模板全不可用、运行数据落盘失败、目录不对——方案、运行数据、资产都与导入前一样") {

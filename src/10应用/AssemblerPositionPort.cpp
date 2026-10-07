@@ -766,6 +766,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     }
     // ------------------------------------------------------------------ ⑥ 映射结果
     bool bAllFrames = vecFailedIdx.isEmpty();   // 20261006 ZJH 每个位置都拿到帧（预检失败的已经不算）
+    const QHash<QString, QStringList> mapMarkNodes = stationMarkNodes();   // 20261007 ZJH P2-4b 评审 M1：工位登记的定位节点（拷一份锁外用；节点没报图幅时看旋转）
     for (const Group& grp : vecGroups) {
         const quint64 nId = grp.req.nReqId;   // 20261006 ZJH 请求号
         for (int i : grp.vecIdx) {
@@ -820,6 +821,15 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 if (nNodeW > 0 && nNodeH > 0) {
                     res.nImageWidth = nNodeW;                                    // 20261007 ZJH 变换后的宽
                     res.nImageHeight = nNodeH;                                   // 20261007 ZJH 变换后的高
+                } else if (res.nImageWidth > 0 && res.nImageHeight > 0) {
+                    // 20261007 ZJH P2-4b 评审 M1：节点没报（键名关掉、别的节点类型、节点读不出图幅）——帧的宽高是相机原图的，按定位节点的旋转参数
+                    // 互换后再用、再记缓存（与 imageSize() 没拍过时同一规则：先看这一拍请求的节点，再看工位登记的定位节点）。
+                    // 修前直接拿原图宽高：90° / 270° 的位置把未互换的图幅交给引擎（FCNT 十字、FTGG / FOBG 越界检查、手动选点都跟着错）
+                    QStringList lstMarks{rq.strMarkNode};                        // 20261007 ZJH 先看请求的节点
+                    lstMarks += mapMarkNodes.value(grp.strStation);              // 20261007 ZJH 再看工位登记的
+                    if (quarterTurned(grp.pRunner->def(), lstMarks, opts.keys.strParamRotation)) {
+                        std::swap(res.nImageWidth, res.nImageHeight);           // 20261007 ZJH 宽高互换
+                    }
                 }
             }
             // 20261006 ZJH 宽高读到了：记进缓存（imageSize 用）。20261007 ZJH P2-4b 记的是上面定下的（节点报的变换后图幅优先）

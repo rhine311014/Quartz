@@ -1,6 +1,6 @@
 #pragma once
-// 20261007 ZJH 对位 P2-4b：BetterVision 位置级取图变换（每位置一个 vcDisplayModule，m_vImageTransfer[pos]）的复刻。
-// 规格：docs/reference/bettervision/04 §3.3、10 章 S-RT-03（P2-4b 订正）、09 §9.10 J 类；差异登记表「P2-4b 取图变换」节。
+// 20261007 ZJH 对位 P2-4b：BetterVision 位置级取图变换（每位置一个 vcDisplayModule，m_vImageTransfer[pos]）的复刻——**图像部分**（HALCON）。
+// 规格：docs/reference/bettervision/04 §3.3、10 章 S-RT-03（P2-4b 订正）、09 §9.10 J 类；差异登记表「P2-4b 取图变换」节与「P2-4b 评审修正」节。
 //
 // 管线顺序按 BV 源码（vsDisplayModule.cpp:162-266，灰度 / cpImage 通道，差异登记表 R-117 裁定）：
 //   ① 软件 Gamma（BV 就地改写源图，:174-177）→ ② Bayer 去马赛克成 RGB24（只在相机像素格式是 Bayer 时，:179-194）
@@ -8,183 +8,24 @@
 // 原规格写的「旋转 → 镜像 → Bayer → Gamma → 预处理」与源码不符：Bayer 相位与旋转不可交换（转了再解 Bayer 相位就错了），
 // Gamma 与形态学的顶帽 / 梯度不可交换——所以顺序必须照源码。
 //
-// 几何约定（与 BvRoughModel.h 同一套）：x = HALCON 列、y = HALCON 行，像素中心在整数坐标上。
-// BV 90° = 图像**逆时针**转 90°：旋转后像素 (X, Y) = 原图像素 (W−1−Y, X)（vsDisplayModule.cpp:477-489 / 581-594 手写版，
-// sfRotateMirror2 闭源、方向与手写版一致）。于是原图上 (x, y) 的点落到：
-//   0°：(x, y)，图幅 W×H；   90°：(y, W−1−x)，图幅 H×W；   180°：(W−1−x, H−1−y)，图幅 W×H；   270°：(H−1−y, x)，图幅 H×W；
-// 然后镜像在**旋转后**的图幅 W′×H′ 上：水平 x → W′−1−x、垂直 y → H′−1−y、双向两者都做。
-// （GetProcessPt 的 (y, W−x) 是像素边缘口径、且全工程无调用方——像素中心口径下等于上式，见 R-117。）
-//
-// 只被插件（06检测工具/48粗定位）与用例包含；HALCON 头不进任何公共头
-#include "BvRoughImage.h"   // 20261007 ZJH applySoftGamma（① 软件 Gamma）
-#include "Overlay.h"        // 20261007 ZJH abi::OverlayItem（叠加回映到原图坐标）
+// 20261007 ZJH P2-4b 评审 Minor 6：参数、取值表与几何（点的正逆映射、图幅）拆到 BvImageTransferModel.h（只用 QtCore），本文件包含它。
+// 包含本文件（带进 HalconCpp.h）的只有插件（06检测工具/48粗定位）、用例，以及组合根里唯一的例外 10应用/BvTemplateWiring.cpp
+// （P2-5a 调机态的变换后工作图要跑同一条管线）；组合根别处只许包含 BvImageTransferModel.h（TestSourceRules 钉住）。HALCON 头不进任何公共头
+#include "BvImageTransferModel.h"   // 20261007 ZJH 参数、取值表、D4 分解、点的正逆映射、图幅（只用 QtCore）
+#include "BvRoughImage.h"           // 20261007 ZJH applySoftGamma（① 软件 Gamma）
+#include "Overlay.h"                // 20261007 ZJH abi::OverlayItem（叠加回映到原图坐标）
 #include <HalconCpp.h>
-#include <QCoreApplication>   // 20261007 ZJH 报错文字走 translate（06 是 ERROR_DIRS）
+#include <QCoreApplication>         // 20261007 ZJH 报错文字走 translate（06 是 ERROR_DIRS）
 #include <QPointF>
 #include <QSize>
 #include <QString>
-#include <QStringList>
-#include <QVariantMap>
 #include <QVector>
-#include <utility>            // 20261007 ZJH std::swap
 
 namespace quartz::tools::bv {
 
 // ============================================================================
-// 20261007 ZJH 一、参数（枚举数值一律与 BV 原值相同，导入直接对应）
+// 20261007 ZJH 一、叠加回映（参数与几何在 BvImageTransferModel.h）
 // ============================================================================
-
-// 20261007 ZJH 旋转 = BV RotateType / CamDisp<k>.R：0/1/2/3 → 0°/90°/180°/270°（逆时针），其它值 BV 按 0°（B:29928-29956）
-enum class BvRotation { R0 = 0, R90 = 1, R180 = 2, R270 = 3 };
-// 20261007 ZJH 镜像 = BV MirrorType（svDef.h:253-259）：无 / 水平 / 垂直 / 水平垂直
-enum class BvMirror { None = 0, H = 1, V = 2, HV = 3 };
-// 20261007 ZJH Bayer 排列 = BV epBayerType（vpImage.h:19-25，1..4，0 = 不解）。名字 = 首行前两个像素（GenICam BayerRG8 = 首行 R G）
-enum class BvBayer { None = 0, RG = 1, GB = 2, GR = 3, BG = 4 };
-// 20261007 ZJH 形态学类型 = BV ImgPreProcessParam::m_eMorphType 的**代码**编号（vsDisplayModule.cpp:236-262：0 腐蚀、1 膨胀…7 中值；
-// vsVisionAlignDef.h:631 的注释写反了，以代码为准，ui-search-04.md §4）
-enum class BvMorphType { Erode = 0, Dilate = 1, Open = 2, Close = 3, WhiteTophat = 4, BlackTophat = 5, Gradient = 6, Median = 7 };
-// 20261007 ZJH 结构元 = BV m_eMorphStructType（svDef.h:242-250）：0 1×3 横线、1 竖线、2 45° 对角线、3 135° 对角线、4 3×3 菱形、5 3×3 正方形、6 自定义 W×H
-enum class BvMorphStruct { HLine = 0, VLine = 1, Diag45 = 2, Diag135 = 3, Diamond = 4, Square = 5, Custom = 6 };
-
-inline constexpr int kBvCoreSizeMin = 1;     // 20261007 ZJH 自定义核宽高下限（BV 界面 :160 / :196）
-inline constexpr int kBvCoreSizeMax = 999;   // 20261007 ZJH 自定义核宽高上限（BV 无上限；Quartz 给一个防误填的界，导入越界点名）
-
-// 20261007 ZJH 一个位置的取图变换参数（= BV CamDisp<k> 的 R / MH / MV / UsePreProcessParam / MorphType / MorphStructType / CustomCore* + 相机的 Bayer）
-struct BvImageTransfer {
-    BvRotation    rotation = BvRotation::R0;           // 20261007 ZJH 旋转
-    BvMirror      mirror = BvMirror::None;             // 20261007 ZJH 镜像
-    BvBayer       bayer = BvBayer::None;               // 20261007 ZJH Bayer 排列（BV 按相机像素格式自动定；Quartz 由节点参数给）
-    bool          bPreProcess = false;                 // 20261007 ZJH 形态学预处理开关（UsePreProcessParam）
-    BvMorphType   morphType = BvMorphType::Erode;      // 20261007 ZJH 形态学类型（缺省 0 = 腐蚀，BV 结构缺省）
-    BvMorphStruct morphStruct = BvMorphStruct::HLine;  // 20261007 ZJH 结构元（缺省 0 = 横线）
-    int           nCoreWidth = 1;                      // 20261007 ZJH 自定义核宽（缺省 1）
-    int           nCoreHeight = 1;                     // 20261007 ZJH 自定义核高（缺省 1）
-    // 20261007 ZJH 几何部分是不是恒等（不旋转、不镜像）：叠加回映与坐标换算可整段跳过
-    bool geometryIdentity() const { return rotation == BvRotation::R0 && mirror == BvMirror::None; }
-};
-
-// 20261007 ZJH BV CamDisp<k>.R（整数）→ 旋转：0..3 原样，其它值按 0°（B:29928-29956 的 switch default，照抄、不算差异）
-inline BvRotation rotationFromBv(int nR) {
-    switch (nR) {
-    case 1: return BvRotation::R90;    // 20261007 ZJH 90°
-    case 2: return BvRotation::R180;   // 20261007 ZJH 180°
-    case 3: return BvRotation::R270;   // 20261007 ZJH 270°
-    default: break;                    // 20261007 ZJH 0 与其它值：往下按 0°
-    }
-    return BvRotation::R0;             // 20261007 ZJH 0°
-}
-
-// 20261007 ZJH BV CamDisp<k>.MH / MV（BOOL，非 0 即真）→ 镜像：两个都开 = 双向；只开垂直 = 垂直；只开水平 = 水平；都关 = 不镜像（B:29963-29983）。
-// 两个布尔只能组合出 0..3，BV 的「非法镜像值」在生产路径上走不到（构造缺省 −1 在初始化循环开头就被 SetMirrorType() 改成 0，R-117）
-inline BvMirror mirrorFromBv(bool bHoriz, bool bVert) {
-    if (bHoriz && bVert) return BvMirror::HV;   // 20261007 ZJH 双向
-    if (bVert) return BvMirror::V;              // 20261007 ZJH 只垂直
-    if (bHoriz) return BvMirror::H;             // 20261007 ZJH 只水平
-    return BvMirror::None;                      // 20261007 ZJH 不镜像
-}
-
-// 20261007 ZJH 节点参数（BV 粗定位节点的节点级键）的取值表：下标 = 上面各枚举的数值。参数规格、参数解析、导入三处共用这一份，不会各写各的
-inline const QStringList& rotationParamValues() {
-    static const QStringList s_lst{QStringLiteral("0"), QStringLiteral("90"), QStringLiteral("180"), QStringLiteral("270")};   // 20261007 ZJH 旋转
-    return s_lst;   // 20261007 ZJH 交回
-}
-inline const QStringList& mirrorParamValues() {
-    static const QStringList s_lst{QStringLiteral("none"), QStringLiteral("h"), QStringLiteral("v"), QStringLiteral("hv")};   // 20261007 ZJH 镜像
-    return s_lst;   // 20261007 ZJH 交回
-}
-inline const QStringList& bayerParamValues() {
-    static const QStringList s_lst{QStringLiteral("none"), QStringLiteral("rg"), QStringLiteral("gb"), QStringLiteral("gr"), QStringLiteral("bg")};   // 20261007 ZJH Bayer
-    return s_lst;   // 20261007 ZJH 交回
-}
-inline const QStringList& morphTypeParamValues() {
-    static const QStringList s_lst{QStringLiteral("erode"), QStringLiteral("dilate"), QStringLiteral("open"), QStringLiteral("close"),
-                                   QStringLiteral("whiteTophat"), QStringLiteral("blackTophat"), QStringLiteral("gradient"), QStringLiteral("median")};   // 20261007 ZJH 形态学类型
-    return s_lst;   // 20261007 ZJH 交回
-}
-inline const QStringList& morphStructParamValues() {
-    static const QStringList s_lst{QStringLiteral("hline"), QStringLiteral("vline"), QStringLiteral("diag45"), QStringLiteral("diag135"),
-                                   QStringLiteral("diamond"), QStringLiteral("square"), QStringLiteral("custom")};   // 20261007 ZJH 结构元
-    return s_lst;   // 20261007 ZJH 交回
-}
-
-// 20261007 ZJH 取值表里的下标（查不到按 0：参数已按规格校过，不会查不到）
-inline int paramIndexOf(const QStringList& lstValues, const QString& strValue) {
-    const qsizetype n = lstValues.indexOf(strValue);   // 20261007 ZJH 下标
-    return n < 0 ? 0 : static_cast<int>(n);             // 20261007 ZJH 交回（表很短，收窄安全）
-}
-
-// 20261007 ZJH 变换 → 节点级参数（8 个键；导入写进位置工位里每个定位节点）
-inline QVariantMap transferToParams(const BvImageTransfer& t) {
-    QVariantMap m;                                                                                           // 20261007 ZJH 输出
-    m.insert(QStringLiteral("rotation"), rotationParamValues().at(static_cast<int>(t.rotation)));            // 20261007 ZJH 旋转
-    m.insert(QStringLiteral("mirror"), mirrorParamValues().at(static_cast<int>(t.mirror)));                  // 20261007 ZJH 镜像
-    m.insert(QStringLiteral("bayer"), bayerParamValues().at(static_cast<int>(t.bayer)));                     // 20261007 ZJH Bayer
-    m.insert(QStringLiteral("preProcess"), t.bPreProcess);                                                   // 20261007 ZJH 预处理开关
-    m.insert(QStringLiteral("morphType"), morphTypeParamValues().at(static_cast<int>(t.morphType)));         // 20261007 ZJH 形态学类型
-    m.insert(QStringLiteral("morphStruct"), morphStructParamValues().at(static_cast<int>(t.morphStruct)));   // 20261007 ZJH 结构元
-    m.insert(QStringLiteral("customCoreWidth"), t.nCoreWidth);                                               // 20261007 ZJH 自定义核宽
-    m.insert(QStringLiteral("customCoreHeight"), t.nCoreHeight);                                             // 20261007 ZJH 自定义核高
-    return m;                                                                                                // 20261007 ZJH 交回
-}
-
-// ============================================================================
-// 20261007 ZJH 二、几何：旋转 + 镜像 = 二面体群 D4 的一个元素，拆成「可选转置 → 可选上下翻 → 可选左右翻」
-// ============================================================================
-
-// 20261007 ZJH D4 分解：先转置（行列互换），再上下翻（行倒序），再左右翻（列倒序）。两种翻转可交换
-struct BvD4 {
-    bool bTranspose = false;   // 20261007 ZJH 转置
-    bool bFlipRows = false;    // 20261007 ZJH 上下翻（y → H′−1−y）
-    bool bFlipCols = false;    // 20261007 ZJH 左右翻（x → W′−1−x）
-};
-
-// 20261007 ZJH 旋转 + 镜像的分解：90° = 转置 + 上下翻；180° = 上下翻 + 左右翻；270° = 转置 + 左右翻；
-// 镜像在旋转后的图上：水平镜像再切换一次左右翻、垂直镜像再切换一次上下翻
-inline BvD4 d4Of(BvRotation rotation, BvMirror mirror) {
-    BvD4 d;                                                                                   // 20261007 ZJH 输出
-    d.bTranspose = rotation == BvRotation::R90 || rotation == BvRotation::R270;               // 20261007 ZJH 90 / 270 要转置
-    d.bFlipRows = rotation == BvRotation::R90 || rotation == BvRotation::R180;                // 20261007 ZJH 90 / 180 上下翻
-    d.bFlipCols = rotation == BvRotation::R180 || rotation == BvRotation::R270;               // 20261007 ZJH 180 / 270 左右翻
-    if (mirror == BvMirror::V || mirror == BvMirror::HV) d.bFlipRows = !d.bFlipRows;          // 20261007 ZJH 垂直镜像：再上下翻一次
-    if (mirror == BvMirror::H || mirror == BvMirror::HV) d.bFlipCols = !d.bFlipCols;          // 20261007 ZJH 水平镜像：再左右翻一次
-    return d;                                                                                 // 20261007 ZJH 交回
-}
-
-// 20261007 ZJH 变换后的图幅：90 / 270 宽高互换
-inline QSize transferredSize(const BvImageTransfer& t, int nSrcWidth, int nSrcHeight) {
-    const bool bSwap = d4Of(t.rotation, t.mirror).bTranspose;                                 // 20261007 ZJH 要不要互换
-    return bSwap ? QSize(nSrcHeight, nSrcWidth) : QSize(nSrcWidth, nSrcHeight);               // 20261007 ZJH 交回
-}
-
-// 20261007 ZJH 原图（W×H）上的点 → 变换后图像上的点（像素中心口径，见文件头的公式）
-inline QPointF transferPoint(const BvImageTransfer& t, int nSrcWidth, int nSrcHeight, const QPointF& pt) {
-    const BvD4 d = d4Of(t.rotation, t.mirror);   // 20261007 ZJH 分解
-    double dX = pt.x();                          // 20261007 ZJH 工作坐标 x
-    double dY = pt.y();                          // 20261007 ZJH 工作坐标 y
-    int nW = nSrcWidth;                          // 20261007 ZJH 当前图幅宽
-    int nH = nSrcHeight;                         // 20261007 ZJH 当前图幅高
-    // 20261007 ZJH 转置：坐标与图幅都互换
-    if (d.bTranspose) {
-        std::swap(dX, dY);                       // 20261007 ZJH (x, y) → (y, x)
-        std::swap(nW, nH);                       // 20261007 ZJH 图幅互换
-    }
-    if (d.bFlipRows) dY = static_cast<double>(nH - 1) - dY;   // 20261007 ZJH 上下翻
-    if (d.bFlipCols) dX = static_cast<double>(nW - 1) - dX;   // 20261007 ZJH 左右翻
-    return QPointF(dX, dY);                      // 20261007 ZJH 交回
-}
-
-// 20261007 ZJH 变换后图像上的点 → 原图（W×H 是**原图**图幅）上的点：transferPoint 的逆（叠加回映、P2-5 的界面框选换算用）
-inline QPointF untransferPoint(const BvImageTransfer& t, int nSrcWidth, int nSrcHeight, const QPointF& pt) {
-    const BvD4 d = d4Of(t.rotation, t.mirror);                    // 20261007 ZJH 分解
-    const QSize sz = transferredSize(t, nSrcWidth, nSrcHeight);   // 20261007 ZJH 变换后的图幅
-    double dX = pt.x();                                           // 20261007 ZJH 工作坐标 x
-    double dY = pt.y();                                           // 20261007 ZJH 工作坐标 y
-    // 20261007 ZJH 倒着撤：先撤左右翻、上下翻（在变换后的图幅上），再撤转置
-    if (d.bFlipCols) dX = static_cast<double>(sz.width() - 1) - dX;    // 20261007 ZJH 撤左右翻
-    if (d.bFlipRows) dY = static_cast<double>(sz.height() - 1) - dY;   // 20261007 ZJH 撤上下翻
-    if (d.bTranspose) std::swap(dX, dY);                               // 20261007 ZJH 撤转置
-    return QPointF(dX, dY);                                            // 20261007 ZJH 交回
-}
 
 // 20261007 ZJH 叠加图元（变换后图像坐标）就地回映到原图坐标——abi::OverlayItem 的契约是「坐标是原图像素坐标」，
 // 运行画面把它们画在相机原图上；数值标签的文字不改（写的是交给对位的变换后坐标，与 BV 一致）
@@ -204,11 +45,20 @@ inline void untransferOverlays(QVector<abi::OverlayItem>* pVec, const BvImageTra
 }
 
 // ============================================================================
-// 20261007 ZJH 三、图像（HALCON）。失败一律返回假并写原因（HALCON 异常不外抛），调用方记「定位失败」码 + BadInput
+// 20261007 ZJH 二、图像（HALCON）。失败一律返回假并写原因（HALCON 异常不外抛），调用方记「定位失败」码 + BadInput
 // ============================================================================
 
-// 20261007 ZJH ③ 旋转 + 镜像：纯像素重排（mirror_image 的 diagonal / row / column，无插值、灰度逐字节保持），
-// 等价于 BV sfRotateMirror2（vpRotateMirror.h:19，闭源；方向按手写版逆时针）。多通道逐通道同样重排
+// 20261007 ZJH 评审 Minor 5：自定义满矩形核走 gray_erosion_rect / gray_dilation_rect 的宽高上限（含）。实测 20 MP 上到 101 都比通用算子快，
+// 255 起不再快（见 applyMorph 里的数字与差异登记表 R-128）
+inline constexpr int kBvRectCoreMax = 101;
+
+// 20261007 ZJH ③ 旋转 + 镜像：纯像素重排（无插值、灰度逐字节保持），等价于 BV sfRotateMirror2（vpRotateMirror.h:19，闭源；方向按手写版逆时针）。
+// 多通道逐通道同样重排。20261007 ZJH 评审 Minor 5：D4 的 8 个元素各用一遍到两遍整图——rotate_image 转 90 / 180 / 270 度不插值
+// （HALCON 文档：90 的倍数忽略插值参数、宽高互换），实测 20 MP 8 位图 rotate_image 90 约 4.4 ms，而 mirror_image 'diagonal' 约 9.8 ms、
+// 原来「转置 → 上下翻 → 左右翻」最多三遍约 13.5 ms（差异登记表 P2-4b 评审修正节有整表）：
+//   (T, F_r, F_c) = (否, 否, 否) 原样；(否, 是, 否) 上下翻；(否, 否, 是) 左右翻；(否, 是, 是) 转 180；
+//   (是, 否, 否) 转 90 再上下翻（= 转置，比 diagonal 快）；(是, 是, 否) 转 90；(是, 否, 是) 转 270；(是, 是, 是) 转 90 再左右翻。
+// 结果与逐项照 D4 分解做的三遍逐像素相同（用例「16 种组合：图像是纯像素置换」按 BV 公式逐像素核）
 inline bool applyRotateMirror(const HalconCpp::HImage& hoIn, BvRotation rotation, BvMirror mirror, HalconCpp::HImage* pOut, QString* pErr) {
     const BvD4 d = d4Of(rotation, mirror);   // 20261007 ZJH 分解
     // 20261007 ZJH 恒等：原样（不拷像素）
@@ -217,12 +67,24 @@ inline bool applyRotateMirror(const HalconCpp::HImage& hoIn, BvRotation rotation
         return true;                         // 20261007 ZJH 成功
     }
     try {
-        HalconCpp::HImage ho = hoIn;                         // 20261007 ZJH 工作图（共享句柄，各步产生新图）
-        if (d.bTranspose) ho = ho.MirrorImage("diagonal");   // 20261007 ZJH 转置：dst(r,c) = src(c,r)
-        if (d.bFlipRows) ho = ho.MirrorImage("row");         // 20261007 ZJH 上下翻：dst(r,c) = src(H−1−r, c)
-        if (d.bFlipCols) ho = ho.MirrorImage("column");      // 20261007 ZJH 左右翻：dst(r,c) = src(r, W−1−c)
-        *pOut = ho;                                          // 20261007 ZJH 交出
-        return true;                                         // 20261007 ZJH 成功
+        // 20261007 ZJH 不转置：只有翻转（两种都翻 = 转 180）
+        if (!d.bTranspose) {
+            if (d.bFlipRows && d.bFlipCols) *pOut = hoIn.RotateImage(180.0, "constant");   // 20261007 ZJH 上下 + 左右 = 转 180（一遍）
+            else if (d.bFlipRows) *pOut = hoIn.MirrorImage("row");                        // 20261007 ZJH 上下翻：dst(r,c) = src(H−1−r, c)
+            else *pOut = hoIn.MirrorImage("column");                                      // 20261007 ZJH 左右翻：dst(r,c) = src(r, W−1−c)
+            return true;                                                                  // 20261007 ZJH 成功
+        }
+        // 20261007 ZJH 转置之后上下翻 = 逆时针转 90（BV 90°）；转置之后左右翻 = 转 270
+        if (d.bFlipRows && !d.bFlipCols) {
+            *pOut = hoIn.RotateImage(90.0, "constant");                                   // 20261007 ZJH 转 90（一遍）
+        } else if (!d.bFlipRows && d.bFlipCols) {
+            *pOut = hoIn.RotateImage(270.0, "constant");                                  // 20261007 ZJH 转 270（一遍）
+        } else if (d.bFlipRows && d.bFlipCols) {
+            *pOut = hoIn.RotateImage(90.0, "constant").MirrorImage("column");             // 20261007 ZJH 反转置 = 转 90 再左右翻（两遍）
+        } else {
+            *pOut = hoIn.RotateImage(90.0, "constant").MirrorImage("row");                // 20261007 ZJH 纯转置 = 转 90 再上下翻（两遍，比 diagonal 快）
+        }
+        return true;                                                                      // 20261007 ZJH 成功
     } catch (HalconCpp::HException& e) {
         // 20261007 ZJH HALCON 异常不外抛：转成说明
         if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "图像旋转 / 镜像失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
@@ -275,14 +137,6 @@ inline bool applyBayer(const HalconCpp::HImage& hoIn, BvBayer bayer, HalconCpp::
         if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "Bayer 去马赛克失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;                                          // 20261007 ZJH 失败
     }
-}
-
-// 20261007 ZJH 实际生效的结构元：BV 规则（vsDisplayModule.cpp:217-234）——自定义核（6）只对腐蚀 / 膨胀（类型 0 / 1）生效；
-// 其余类型遇到 ≥6 一律退回横线。中值不看结构元（由调用方忽略）
-inline BvMorphStruct effectiveMorphStruct(BvMorphType type, BvMorphStruct st) {
-    if (st != BvMorphStruct::Custom) return st;                                         // 20261007 ZJH 非自定义：原样
-    const bool bErodeDilate = type == BvMorphType::Erode || type == BvMorphType::Dilate;   // 20261007 ZJH 腐蚀 / 膨胀
-    return bErodeDilate ? BvMorphStruct::Custom : BvMorphStruct::HLine;                 // 20261007 ZJH 其余退回横线
 }
 
 // 20261007 ZJH 平直结构元（灰度 0、形状 = 定义域）。HALCON 的原点在「宽高各取一半、偶数向左上取整」= (⌊(H−1)/2⌋, ⌊(W−1)/2⌋)，
@@ -354,6 +208,25 @@ inline bool applyMorph(const HalconCpp::HImage& hoIn, const BvImageTransfer& t, 
             return true;                                                                   // 20261007 ZJH 成功
         }
         const BvMorphStruct st = effectiveMorphStruct(t.morphType, t.morphStruct);       // 20261007 ZJH 实际结构元
+        // 20261007 ZJH 评审 Minor 5：自定义核（只对腐蚀 / 膨胀生效）是满矩形——宽高都是 3..101 的奇数、且小于图幅的两倍（HALCON 的限制）时
+        // 用 gray_erosion_rect / gray_dilation_rect：原点在中心、图边镜像，与通用 gray_erosion / gray_dilation 逐像素相同（用例「8 类型 x 7 结构元」
+        // 按暴算核各种宽高；20 MP 上实测 3..511 的方核两者逐像素相同）。只到 101：20 MP 实测 3..101 快 1.1–2.5 倍（101：9.8 ms 对 13.9 ms），
+        // 255 两者持平（39 / 36 ms）、511 反而慢一倍多（139 / 62 ms），见差异登记表 R-128。偶数（HALCON 会改成下一个奇数，原点就不同了）、1、超过 101 走通用算子
+        if (st == BvMorphStruct::Custom) {
+            Hlong nImgW = 0;                                                               // 20261007 ZJH 图宽
+            Hlong nImgH = 0;                                                               // 20261007 ZJH 图高
+            hoIn.GetImageSize(&nImgW, &nImgH);                                             // 20261007 ZJH 读图幅（rect 算子要求核小于图幅两倍）
+            // 20261007 ZJH 一条边能不能用 rect 算子：3..101 的奇数、小于图幅两倍
+            const auto fnRectOk = [](int nCore, Hlong nImg) { return nCore >= 3 && nCore <= kBvRectCoreMax && (nCore % 2) == 1 && static_cast<Hlong>(nCore) < 2 * nImg; };
+            // 20261007 ZJH 两条边都行：走快速矩形算子（腐蚀 / 膨胀是这里唯二可能的类型）
+            if (fnRectOk(t.nCoreWidth, nImgW) && fnRectOk(t.nCoreHeight, nImgH)) {
+                const Hlong nMaskH = static_cast<Hlong>(t.nCoreHeight);                    // 20261007 ZJH 核高（行数）
+                const Hlong nMaskW = static_cast<Hlong>(t.nCoreWidth);                     // 20261007 ZJH 核宽（列数）
+                *pOut = t.morphType == BvMorphType::Erode ? hoIn.GrayErosionRect(nMaskH, nMaskW) : hoIn.GrayDilationRect(nMaskH, nMaskW);   // 20261007 ZJH 最小 / 最大
+                if (pbApplied) *pbApplied = true;                                          // 20261007 ZJH 做了
+                return true;                                                               // 20261007 ZJH 成功
+            }
+        }
         const HalconCpp::HImage hoSe = structElementOf(st, t.nCoreWidth, t.nCoreHeight);   // 20261007 ZJH 结构元图
         // 20261007 ZJH 组合运算一律由腐蚀 / 膨胀逐步搭（不用 gray_opening 等合成算子）：每一步各自按镜像取图外，语义可写清、可逐像素对拍——
         // HALCON 的合成算子在图边按另一种口径处理（对角线结构元的开 / 闭在边上与逐步搭的不同，实测），BV 闭源，两者都只是近似，取能写清的这一种。

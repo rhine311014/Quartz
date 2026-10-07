@@ -2,6 +2,12 @@
 
 ## [2026-10-07]
 
+### 08:11 - P2-4b 评审修正
+- **修改文件**: `src/06检测工具/00公共/BvImageTransferModel.h`（新增）、`BvImageTransfer.h`, `src/06检测工具/48粗定位/BvRoughLocateParams.h/.cpp`、`BvRoughLocateTool.cpp`, `src/10应用/AlignImport.h/.cpp`、`AssemblerPositionPort.h/.cpp`、`BvTemplateWiring.h/.cpp`、`CMakeLists.txt`, `src/tests/TestBvImageTransfer.cpp`、`TestAlignImport.cpp`、`TestSourceRules.cpp`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: P2-4b（a28c2bf）评审 2 Major + 7 Minor，按主会话裁定逐条核 BV 源码再改（叠在 P2-5a b07e091 上）。**M1** 节点在取图变换之前收场（品种没有模板 / 候补区间没有可试的 / 急停 / 节拍预算）也先按变换后的图幅写 `imageWidth` / `imageHeight`；端口在节点没报图幅时按 `quarterTurned` 互换帧宽高再用再记缓存（R-126）。**M2** D-183 订正为【兼】+ 修正开关：导入按 BV 采集回调的实际规则算共用相机各位置的有效变换写进节点（没开搜索切曝光：后面的位置整套用第一个位置的；开了：预处理五项原值与 Gamma 都与前面某个自己变换的位置相同就用它的，含旋转镜像），被忽略的值点名告警、不再误报；修正开关 `AlignImportOptions::bOwnPosTransfer`（缺省关，界面勾选框留 P2-5b，R-127）；静态判定的近似登记 D-195。**Minor 1–4** 补判别力用例（形态学节点用例换形态梯度、预置 H 不跑 FCLB 的端到端、假相机插件没拍过时的图幅互换、Gamma 开关 = 2 / 负结构元 / 用不到的越界核宽高 / 圆分支 / 失败路径叠加回映），各配一处编译型变异实测会红（旋转改顺时针时原 FCLB 端到端仍绿，新用例红）。**Minor 5** 旋转镜像最多两遍整图（rotate_image），自定义满矩形核 3..101 奇数改 gray_erosion_rect / gray_dilation_rect；20 MP 实测：16 种组合最慢由 12.8 ms 降到 5.1 ms，核 101 由 13.9 降到 9.8 ms（255 起 rect 反而慢，留通用算子），整条管线 18.8–32.1 ms，最坏（999×999 核）约 0.25 s，急停 3 s 保证不受影响（R-128，D-184 订正）。**Minor 6** 拆出只用 QtCore 的 `BvImageTransferModel.h`，`AlignImport.cpp` 不再带进 HalconCpp.h，`BvTemplateWiring` 改用插件同一个 `transferFromParams`；源码规则新增「组合根只包含 06/00公共 里不带 HALCON 的头」，例外只有 BvTemplateWiring.cpp（R-129）。m7 由 P2-5a R-122 覆盖。i18n 补 8 条英文
+- **关联功能**: BetterVision 复刻 P2-4b 评审修正（位置级取图变换）
+
 ### 07:14 - P2-5a 按品种编辑模板
 - **修改文件**: `src/09界面/对位页/BvTemplateEdit.h/.cpp`（新增）、`BvTemplateBar.h/.cpp`（新增）、`AlignStatusPanel.h/.cpp`、`AlignWindow.h/.cpp`, `src/09界面/编辑器/EditorStationList.h/.cpp`（新增）、`FlowEditController.h/.cpp`、`EditorToolBar.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`、`RunWindow.h/.cpp`, `src/09界面/节点设置/NodeSetupController.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/BvTemplateWiring.h/.cpp`（新增）、`main.cpp`、`CMakeLists.txt`, `src/06检测工具/48粗定位/BvRoughLocateParams.h/.cpp`、`BvFineStage.h/.cpp`、`BvRoughLocateTool.cpp`, `src/tests/TestBvTemplateEdit.cpp`（新增）、`TestEditorStationList.cpp`（新增）、`TestBvFineLocate.cpp`、`TestNodeSetupController.cpp`、`CMakeLists.txt`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `docs/reference/bettervision/差异登记表.md`、`P1-收尾.md`
 - **修改类型**: 新增 / 修改

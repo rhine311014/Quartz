@@ -6,7 +6,7 @@
 #include "AlignProduct.h"       // align::AlignProduct：品种的求解方式（2v2 方式 7/8 的告警）
 #include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
 #include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
-#include "BvImageTransfer.h"    // 20261007 ZJH P2-4b tools::bv：位置的取图变换（CamDisp → 定位节点的节点级参数）
+#include "BvImageTransferModel.h" // 20261007 ZJH P2-4b tools::bv：位置的取图变换参数（CamDisp → 定位节点的节点级参数；评审 Minor 6：只用 QtCore 的那一半）
 #include "ITool.h"              // abi::ITool：造节点做重训校验
 #include "Logger.h"             // QZ_LOG*
 #include "Paths.h"              // foundation::Paths::recipes：运行数据与资产的缺省根
@@ -26,6 +26,7 @@
 #include <QUuid>                // 旁路目录的随机后缀
 #include <QHash>                // 20261007 ZJH P2-4b 位置号 → 取图变换
 #include <algorithm>            // std::sort / std::clamp
+#include <array>                // 20261007 ZJH P2-4b 评审 M2：预处理五项原值
 #include <cmath>                // 20261007 ZJH P2-4b std::fabs（比 γ）
 #include <memory>               // unique_ptr
 #include <utility>              // 20261007 ZJH P2-4a 评审 M1 std::pair：定位节点带上它是哪一侧
@@ -302,11 +303,15 @@ void rollbackAssets(std::vector<AssetMove>* pMoves, QStringList* pWarn) {
 }
 
 
-// 20261007 ZJH P2-4b 一个位置的取图变换（BV CamDisp<k> 的生效值；Gamma 一并记下，比「共用相机的位置变换是否相同」用）
+// 20261007 ZJH P2-4b 一个位置的取图变换（BV CamDisp<k> 的生效值；Gamma 与预处理原值一并记下，算「共用相机的位置实际用谁的变换」用）
 struct PosTransfer {
     bv::BvImageTransfer t;   // 20261007 ZJH 旋转 / 镜像 / 预处理（Bayer 配置里没有：BV 按相机像素格式定，导入一律「不解」）
     bool bGammaOn = false;   // 20261007 ZJH GammaCorrectionEnable 非 0
-    double dGamma = 1.0;     // 20261007 ZJH Gamma 原值（开着才比）
+    double dGamma = 1.0;     // 20261007 ZJH Gamma 原值（读不出按 1；BV 比 |Δγ| 用）
+    double dNodeGamma = 1.0; // 20261007 ZJH P2-4b 评审 M2：写进节点参数 gamma 的值（关 = 1；开着而越出 [0, 10] 按 1 并已告警）
+    // 20261007 ZJH P2-4b 评审 M2：预处理五项原值（UsePreProcessParam / MorphType / MorphStructType / CustomCoreWidth / CustomCoreHeight）——
+    // BV ImgPreProcessParam::operator!=（vsVisionAlignDef.h:665-674）逐项比原值，没开预处理时处理方式不同也算不同
+    std::array<int, 5> arrPreRaw{0, 0, 0, 1, 1};
 };
 
 // 20261007 ZJH P2-4b 读 CamDisp 里一个整数键（BV GetElemData(int&)）：缺了取 nDefault（BV ImageRoi / ImgPreProcessParam 的结构缺省；
@@ -385,24 +390,56 @@ bool camDispTransferOf(const QJsonObject& oDisp, int nPos, PosTransfer* pOut, QS
     }
     pt.t.nCoreWidth = std::clamp(nCoreW, bv::kBvCoreSizeMin, bv::kBvCoreSizeMax);            // 20261007 ZJH 用不到时钳进范围（原值照样在 bvCamDisp 里）
     pt.t.nCoreHeight = std::clamp(nCoreH, bv::kBvCoreSizeMin, bv::kBvCoreSizeMax);           // 20261007 ZJH 同上
-    pt.bGammaOn = nGammaOn != 0;                                                             // 20261007 ZJH Gamma 开关
+    pt.arrPreRaw = {nUse, nType, nStruct, nCoreW, nCoreH};                                   // 20261007 ZJH 评审 M2：预处理原值（BV 判「预处理相同」逐项比它）
+    pt.bGammaOn = nGammaOn != 0;                                                             // 20261007 ZJH Gamma 开关（BV BOOL：非 0 即开）
     bool bNum = false;                                                                       // 20261007 ZJH γ 能不能读
-    const double dGamma = oDisp.value(QStringLiteral("Gamma")).toString().trimmed().toDouble(&bNum);   // 20261007 ZJH γ 原值
-    pt.dGamma = bNum ? dGamma : 1.0;                                                         // 20261007 ZJH 读不出按 1（比较用；节点的 Gamma 另有校验）
+    const QString strGamma = oDisp.value(QStringLiteral("Gamma")).toString();               // 20261007 ZJH γ 原文
+    const double dGamma = strGamma.trimmed().toDouble(&bNum);                                // 20261007 ZJH γ 原值
+    pt.dGamma = bNum ? dGamma : 1.0;                                                         // 20261007 ZJH 读不出按 1（比较用）
+    // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）。
+    // 20261007 ZJH 评审 M2：从建节点处挪到这里（每个位置各算一次、各告一次；节点用的是有效变换那个位置的值）
+    if (pt.bGammaOn) {
+        const bool bInRange = bNum && dGamma >= 0.0 && dGamma <= 10.0;                       // 20261006 ZJH 节点规格 [0,10]
+        pt.dNodeGamma = bInRange ? dGamma : 1.0;                                             // 20261006 ZJH 越界按不变换
+        // 20261006 ZJH 值不合法：说一声
+        if (!bInRange) {
+            pWarn->append(QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）").arg(nPos + 1).arg(strGamma));
+        }
+    }
     *pOut = pt;                                                                              // 20261007 ZJH 交出
     return true;                                                                             // 20261007 ZJH 成功
 }
 
-// 20261007 ZJH P2-4b 两个位置的取图变换是否等效（BV IsShareCamTransferSame 的口径：镜像、旋转、预处理、Gamma 开关与 |Δγ| ≤ 0.001；
-// 两边 Gamma 都关时不看 γ）
-bool sameTransfer(const PosTransfer& a, const PosTransfer& b) {
-    const bv::BvImageTransfer& x = a.t;   // 20261007 ZJH 左
-    const bv::BvImageTransfer& y = b.t;   // 20261007 ZJH 右
-    if (x.rotation != y.rotation || x.mirror != y.mirror) return false;   // 20261007 ZJH 几何不同
-    if (x.bPreProcess != y.bPreProcess || x.morphType != y.morphType || x.morphStruct != y.morphStruct || x.nCoreWidth != y.nCoreWidth
-        || x.nCoreHeight != y.nCoreHeight) return false;                  // 20261007 ZJH 预处理不同（BV 按原值逐项比）
-    if (!a.bGammaOn && !b.bGammaOn) return true;                          // 20261007 ZJH Gamma 都关：相同
+// 20261007 ZJH P2-4b 评审 M2：BV vcBaseVisionAlign::IsCamTransferSame（B:35600-35640）——开了「搜索切曝光」时，同一台相机的后一个位置能不能
+// 直接拿前面某个位置变换好的图：预处理五项原值逐项相同（ImgPreProcessParam::operator!=）且 Gamma 相同（两边都关；或都开且 |Δγ| ≤ 0.001）。
+// **不比旋转 / 镜像**——两个位置旋转镜像不同也会拿过来（这正是后一位置的模板图与标定落在前一位置的变换坐标系里的原因，D-183）
+bool bvCamTransferSame(const PosTransfer& a, const PosTransfer& b) {
+    if (a.arrPreRaw != b.arrPreRaw) return false;                          // 20261007 ZJH 预处理原值有一项不同
+    if (!a.bGammaOn && !b.bGammaOn) return true;                           // 20261007 ZJH Gamma 都关：相同（BV「两者使用的环境 Gamma 转换一致」）
     return a.bGammaOn == b.bGammaOn && std::fabs(a.dGamma - b.dGamma) <= 0.001;   // 20261007 ZJH 开关相同且 γ 相差 ≤0.001
+}
+
+// 20261007 ZJH P2-4b 评审 M2：一个位置的取图变换写成人看的一句（告警点名用）：「旋转 90° / 镜像 水平 / 预处理 close·diamond / Gamma 0.9」
+QString describeTransfer(const PosTransfer& pt) {
+    static const char* const s_aszMirror[] = {QT_TRANSLATE_NOOP("quartz::app::AlignImport", "无"), QT_TRANSLATE_NOOP("quartz::app::AlignImport", "水平"),
+                                              QT_TRANSLATE_NOOP("quartz::app::AlignImport", "垂直"), QT_TRANSLATE_NOOP("quartz::app::AlignImport", "水平 + 垂直")};   // 20261007 ZJH 镜像名（下标 = 枚举值）
+    const QString strRot = bv::rotationParamValues().at(static_cast<int>(pt.t.rotation));                                 // 20261007 ZJH 旋转度数
+    const QString strMirror = QCoreApplication::translate("quartz::app::AlignImport", s_aszMirror[static_cast<int>(pt.t.mirror)]);   // 20261007 ZJH 镜像
+    QString strPre = QCoreApplication::translate("quartz::app::AlignImport", "关");                                      // 20261007 ZJH 预处理：缺省关
+    // 20261007 ZJH 开着：处理方式·结构元（自定义核带宽高）
+    if (pt.t.bPreProcess) {
+        strPre = bv::morphTypeParamValues().at(static_cast<int>(pt.t.morphType)) + QStringLiteral("·")
+                 + bv::morphStructParamValues().at(static_cast<int>(pt.t.morphStruct));                                 // 20261007 ZJH 处理方式·结构元
+        if (pt.t.morphStruct == bv::BvMorphStruct::Custom) strPre += QStringLiteral(" %1×%2").arg(pt.t.nCoreWidth).arg(pt.t.nCoreHeight);   // 20261007 ZJH 自定义核宽高
+    }
+    const QString strGamma = pt.bGammaOn ? QStringLiteral("Gamma %1").arg(pt.dGamma)                                  // 20261007 ZJH 开着：Gamma 值
+                                         : QCoreApplication::translate("quartz::app::AlignImport", "Gamma 关");      // 20261007 ZJH 关着
+    return QCoreApplication::translate("quartz::app::AlignImport", "旋转 %1° / 镜像 %2 / 预处理 %3 / %4").arg(strRot, strMirror, strPre, strGamma);   // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH P2-4b 评审 M2：两个位置写进节点的东西是否相同（节点级变换参数 + 节点 gamma）——相同时「沿用谁的」不影响节点，不必告警
+bool sameNodeTransfer(const PosTransfer& a, const PosTransfer& b) {
+    return bv::transferToParams(a.t) == bv::transferToParams(b.t) && a.dNodeGamma == b.dNodeGamma;   // 20261007 ZJH 逐键相同
 }
 
 }  // namespace
@@ -620,9 +657,9 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         } else if (!lstTplProducts.isEmpty()) {
             nSource = lstTplProducts.first();   // 20261006 ZJH 下标最小的
         }
-        // ---- 20261007 ZJH P2-4b 先读全部位置的取图变换（CamDisp）：值不对整次失败（什么都还没动）；共用一台相机的位置变换不同时告警——
-        // BV 同一拍里同一台相机的后几个位置直接拿第一个位置变换好的图（B:35136-35170，不比旋转 / 镜像），Quartz 各按各的参数变换（D-183）----
-        QHash<int, PosTransfer> mapTransfer;   // 20261007 ZJH 位置号 → 取图变换
+        // ---- 20261007 ZJH P2-4b 先读全部位置的取图变换（CamDisp）：值不对整次失败（什么都还没动）----
+        QHash<int, PosTransfer> mapTransfer;   // 20261007 ZJH 位置号 → 这个位置自己的取图变换
+        QMap<int, QVector<int>> mapCamPositions;   // 20261007 ZJH P2-4b 评审 M2：相机号 → 用它的位置号（升序，BV 采集回调按位置号顺序处理）
         for (const align::AlignPositionConfig& pos : ws.vecPositions) {
             PosTransfer pt;                    // 20261007 ZJH 这个位置的
             QStringList lstWarn;               // 20261007 ZJH 它的告警
@@ -632,18 +669,83 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "工位 %1：%2").arg(ws.strName, strTransferErr));
             }
             for (const QString& strW : lstWarn) fnWarn(ws.strName, strW);   // 20261007 ZJH 告警逐条
-            mapTransfer.insert(pos.nIndex, pt);   // 20261007 ZJH 记下
+            mapTransfer.insert(pos.nIndex, pt);                               // 20261007 ZJH 记下
+            mapCamPositions[pos.nCamIndex].push_back(pos.nIndex);             // 20261007 ZJH 评审 M2：归到它的相机
         }
-        for (int a = 0; a < ws.vecPositions.size(); ++a) {
-            for (int b = a + 1; b < ws.vecPositions.size(); ++b) {
-                const align::AlignPositionConfig& pa = ws.vecPositions[a];   // 20261007 ZJH 前一个位置
-                const align::AlignPositionConfig& pb = ws.vecPositions[b];   // 20261007 ZJH 后一个位置
-                // 20261007 ZJH 同一台相机、变换不同：告警（每对一条）
-                if (pa.nCamIndex == pb.nCamIndex && !sameTransfer(mapTransfer.value(pa.nIndex), mapTransfer.value(pb.nIndex))) {
-                    fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 与位置 %2 共用相机 %3 而取图变换（旋转 / 镜像 / 预处理 / Gamma）不同："
-                                                                                         "BV 两个位置同一拍取图时后者沿用前者变换好的图，Quartz 各按各的参数变换（差异登记表 D-183），导入后核对")
-                                               .arg(pa.nIndex + 1).arg(pb.nIndex + 1).arg(pa.nCamIndex));
+        // ---- 20261007 ZJH P2-4b 评审 M2（D-183 订正，§4.1 第 4 条【兼】）：共用一台相机的几个位置，BV 实际用谁变换好的图（采集回调 ImageProcess，
+        // 搜索分支 B:35024-35176、显示分支 B:35247-35424；同一相机各位置帧计数同步递增 B:35004-35009，位置号小的先处理）：
+        //   · 第一个位置（位置号最小）自己变换；
+        //   · 没开「搜索切曝光」：后面的位置无条件拷第一个位置的图（B:35173-35175 / 35401-35404）——整套用第一个位置的变换；
+        //   · 开了：在本帧已经自己变换过的位置里（位置号升序）找预处理与 Gamma 都相同的那个，拷它的图（B:35123-35129 / 35357-35364，
+        //     IsCamTransferSame 不比旋转 / 镜像）；找不到才自己变换（并成为后面位置可拷的对象）。
+        // 于是 BV 里后一位置的 Model.bmp（从显示图取）与 FCLB 求出的 H 都落在那个位置的变换坐标系里——导入按这条规则算出每个位置的**有效变换**
+        // 写进节点（缺省照 BV），并点名被忽略的值；修正开关 bOwnPosTransfer 打开时各位置用自己的（BV 训的模板与标定须重做，告警说明）。
+        // 静态近似（差异登记表 D-195）：BV 只请求后一位置、而第一个位置这一拍不是显示帧时，后一位置按自己的参数变换；引擎按（位置, 候补）每拍
+        // 下发的 Gamma（D-082）也可能让「Gamma 是否相同」随候补变——导入期按 CamDisp 静态判定 ----
+        QHash<int, int> mapSource;             // 20261007 ZJH 位置号 → BV 里它实际用哪个位置的变换（自己 = 自己）
+        QHash<int, bool> mapByShutter;         // 20261007 ZJH 位置号 → 沿用是不是因为「搜索切曝光」开着且预处理与 Gamma 相同（假 = 因为没开）
+        for (auto itCam = mapCamPositions.begin(); itCam != mapCamPositions.end(); ++itCam) {
+            QVector<int>& vecPos = itCam.value();                       // 20261007 ZJH 这台相机的位置
+            std::sort(vecPos.begin(), vecPos.end());                    // 20261007 ZJH 位置号升序（BV 按位置号顺序处理）
+            QVector<int> vecSelf;                                       // 20261007 ZJH 本帧自己变换过的位置（开了切曝光时后面的位置在这里面找）
+            // 20261007 ZJH 逐个位置定它的来源
+            for (int i = 0; i < vecPos.size(); ++i) {
+                const int k = vecPos[i];                                // 20261007 ZJH 位置号
+                // 20261007 ZJH 第一个位置：自己变换
+                if (i == 0) {
+                    mapSource.insert(k, k);                             // 20261007 ZJH 来源是自己
+                    vecSelf.push_back(k);                               // 20261007 ZJH 后面的位置可拷它
+                    continue;                                           // 20261007 ZJH 下一个
                 }
+                // 20261007 ZJH 没开搜索切曝光：无条件拷第一个位置的图
+                if (!ws.options.bSearchShutter) {
+                    mapSource.insert(k, vecPos.first());                // 20261007 ZJH 来源 = 第一个位置
+                    mapByShutter.insert(k, false);                      // 20261007 ZJH 原因：没开切曝光
+                    continue;                                           // 20261007 ZJH 下一个
+                }
+                int nSame = -1;                                         // 20261007 ZJH 找到的可拷位置（−1 = 没有）
+                // 20261007 ZJH 开了：按位置号升序找预处理与 Gamma 都相同的（BV GetSameTransferPosIndex，B:35642-35660）
+                for (int s : vecSelf) {
+                    // 20261007 ZJH 相同：拷它的
+                    if (bvCamTransferSame(mapTransfer.value(s), mapTransfer.value(k))) {
+                        nSame = s;                                      // 20261007 ZJH 记下
+                        break;                                          // 20261007 ZJH 取第一个（位置号最小）
+                    }
+                }
+                // 20261007 ZJH 找到：沿用；找不到：自己变换，并成为后面位置可拷的对象
+                if (nSame >= 0) {
+                    mapSource.insert(k, nSame);                         // 20261007 ZJH 来源 = 它
+                    mapByShutter.insert(k, true);                       // 20261007 ZJH 原因：切曝光开且相同
+                } else {
+                    mapSource.insert(k, k);                             // 20261007 ZJH 自己变换
+                    vecSelf.push_back(k);                               // 20261007 ZJH 后面的位置可拷它
+                }
+            }
+        }
+        QHash<int, PosTransfer> mapEffective;  // 20261007 ZJH 位置号 → 写进节点的变换（缺省 = BV 有效变换；修正开关开 = 自己的）
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            const int k = pos.nIndex;                                   // 20261007 ZJH 位置号
+            const int s = mapSource.value(k, k);                        // 20261007 ZJH BV 里的来源
+            const PosTransfer ptOwn = mapTransfer.value(k);             // 20261007 ZJH 自己的
+            const PosTransfer ptSrc = mapTransfer.value(s);             // 20261007 ZJH 来源的
+            mapEffective.insert(k, opt.bOwnPosTransfer ? ptOwn : ptSrc);   // 20261007 ZJH 写进节点的
+            // 20261007 ZJH 自己就是来源，或沿用与否节点上看不出差别：不告警
+            if (s == k || sameNodeTransfer(ptOwn, ptSrc)) {
+                continue;
+            }
+            // 20261007 ZJH 沿用的原因（点名给人看）
+            const QString strWhy = mapByShutter.value(k)
+                                       ? QCoreApplication::translate("quartz::app::AlignImport", "开了「搜索切曝光」且预处理与 Gamma 都与位置 %1 相同（BV 不比旋转 / 镜像）").arg(s + 1)
+                                       : QCoreApplication::translate("quartz::app::AlignImport", "没开「搜索切曝光」");
+            // 20261007 ZJH 缺省（照 BV）：点名被忽略的值；修正开关开：点名须重训重标
+            if (!opt.bOwnPosTransfer) {
+                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 与位置 %2 共用相机 %3，%4：BV 里位置 %1 直接用位置 %2 变换好的图——位置 %1 自己的取图变换（%5）被忽略，"
+                                                                                     "按位置 %2 的（%6）导入（差异登记表 D-183）；要各用各的，导入时打开修正开关「共用相机的位置各用自己的取图变换」，并重训模板、重做标定")
+                                       .arg(k + 1).arg(s + 1).arg(pos.nCamIndex).arg(strWhy, describeTransfer(ptOwn), describeTransfer(ptSrc)));
+            } else {
+                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 与位置 %2 共用相机 %3，%4：修正开关打开，位置 %1 按自己的取图变换（%5）导入；BV 里它沿用位置 %2 的（%6）——"
+                                                                                     "从 BV 导入的模板图与标定都在位置 %2 的变换坐标系里，须重训模板、重做标定（差异登记表 D-183）")
+                                       .arg(k + 1).arg(s + 1).arg(pos.nCamIndex).arg(strWhy, describeTransfer(ptOwn), describeTransfer(ptSrc)));
             }
         }
         // 20261006 ZJH 逐个位置：读模板、生成位置工位
@@ -663,21 +765,12 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             src.dPosX = kNodeLeftX;                                                       // 20261006 ZJH 画布摆放
             src.dPosY = kNodeTopY;
             def.flow.nodes.push_back(src);                                                // 20261006 ZJH 收进
-            // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）
-            const QJsonObject oDisp = pos.extra.value(QStringLiteral("bvCamDisp")).toObject();   // 20261006 ZJH 原文（导入器已补沿用值）
-            double dGamma = 1.0;   // 20261006 ZJH 缺省不变换
-            // 20261007 ZJH P2-4b 开关按 BV 的 BOOL 口径（非 0 即开，与取图变换同一次解析；原来只认 "1"）
-            if (mapTransfer.value(pos.nIndex).bGammaOn) {
-                bool bNum = false;   // 20261006 ZJH 数值合法
-                const double dValue = oDisp.value(QStringLiteral("Gamma")).toString().trimmed().toDouble(&bNum);   // 20261006 ZJH γ
-                dGamma = (bNum && dValue >= 0.0 && dValue <= 10.0) ? dValue : 1.0;   // 20261006 ZJH 越界按不变换（节点规格 [0,10]）
-                // 20261006 ZJH 值不合法：说一声
-                if (!bNum || dValue < 0.0 || dValue > 10.0) {
-                    fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）").arg(pos.nIndex + 1).arg(oDisp.value(QStringLiteral("Gamma")).toString()));
-                }
-            }
+            // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）。
+            // 20261007 ZJH P2-4b 开关按 BV 的 BOOL 口径（非 0 即开）；评审 M2：取有效变换那个位置的（共用相机沿用时是来源位置的），越界告警已在读 CamDisp 时逐位置给过
+            const PosTransfer ptEff = mapEffective.value(pos.nIndex);   // 20261007 ZJH 这个位置写进节点的变换
+            const double dGamma = ptEff.dNodeGamma;                     // 20261006 ZJH 节点的软件 Gamma（关 = 1）
             // 20261007 ZJH P2-4b（D-087 订正）：旋转 / 镜像 / 形态学预处理改为支持——写进这个位置工位里每个定位节点的节点级参数（下面建节点处）
-            const QVariantMap mTransfer = bv::transferToParams(mapTransfer.value(pos.nIndex).t);   // 20261007 ZJH 这个位置的取图变换参数
+            const QVariantMap mTransfer = bv::transferToParams(ptEff.t);   // 20261007 ZJH 这个位置的取图变换参数（评审 M2：有效变换）
             int nHave = 0;          // 20261006 ZJH 这个位置的 P1 模板份数（P1-7：按位置、全部品种合计）
             int nUsable = 0;        // 20261006 ZJH 其中可用的（同上，全部品种合计）
             QStringList lstWhy;     // 20261006 ZJH 不可用的原因（失败时点名）

@@ -8056,6 +8056,30 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Rollback could not delete the new asset %1</translation>
         </message>
         <message>
+            <source>水平</source>
+            <translation>horizontal</translation>
+        </message>
+        <message>
+            <source>垂直</source>
+            <translation>perpendicular</translation>
+        </message>
+        <message>
+            <source>水平 + 垂直</source>
+            <translation>horizontal + vertical</translation>
+        </message>
+        <message>
+            <source>关</source>
+            <translation>off</translation>
+        </message>
+        <message>
+            <source>Gamma 关</source>
+            <translation>Gamma off</translation>
+        </message>
+        <message>
+            <source>旋转 %1° / 镜像 %2 / 预处理 %3 / %4</source>
+            <translation>rotation %1° / mirror %2 / preprocessing %3 / %4</translation>
+        </message>
+        <message>
             <source>%1：%2</source>
             <translation>%1: %2</translation>
         </message>
@@ -8082,6 +8106,22 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）</source>
             <translation>Position %1 software gamma "%2" is outside [0,10]; using 1 (no change)</translation>
+        </message>
+        <message>
+            <source>开了「搜索切曝光」且预处理与 Gamma 都与位置 %1 相同（BV 不比旋转 / 镜像）</source>
+            <translation>"Search shutter" is on and preprocessing and Gamma both match position %1 (BV does not compare rotation / mirror)</translation>
+        </message>
+        <message>
+            <source>没开「搜索切曝光」</source>
+            <translation>"Search shutter" is off</translation>
+        </message>
+        <message>
+            <source>位置 %1 与位置 %2 共用相机 %3，%4：BV 里位置 %1 直接用位置 %2 变换好的图——位置 %1 自己的取图变换（%5）被忽略，按位置 %2 的（%6）导入（差异登记表 D-183）；要各用各的，导入时打开修正开关「共用相机的位置各用自己的取图变换」，并重训模板、重做标定</source>
+            <translation>Positions %1 and %2 share camera %3; %4: in BV, position %1 takes the image already transformed for position %2 — position %1's own image transfer (%5) is ignored and position %2's (%6) is imported instead (deviation register D-183). To give each position its own, turn on the import correction switch "shared-camera positions use their own image transfer", then retrain the templates and redo the calibration</translation>
+        </message>
+        <message>
+            <source>位置 %1 与位置 %2 共用相机 %3，%4：修正开关打开，位置 %1 按自己的取图变换（%5）导入；BV 里它沿用位置 %2 的（%6）——从 BV 导入的模板图与标定都在位置 %2 的变换坐标系里，须重训模板、重做标定（差异登记表 D-183）</source>
+            <translation>Positions %1 and %2 share camera %3; %4: the correction switch is on, so position %1 is imported with its own image transfer (%5); in BV it uses position %2's (%6) — the template images and calibration imported from BV are in position %2's transformed coordinates, so retrain the templates and redo the calibration (deviation register D-183)</translation>
         </message>
         <message>
             <source>模板不可用，不装进位置工位：%1</source>
@@ -8154,10 +8194,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位 %1：%2</source>
             <translation>Workstation %1: %2</translation>
-        </message>
-        <message>
-            <source>位置 %1 与位置 %2 共用相机 %3 而取图变换（旋转 / 镜像 / 预处理 / Gamma）不同：BV 两个位置同一拍取图时后者沿用前者变换好的图，Quartz 各按各的参数变换（差异登记表 D-183），导入后核对</source>
-            <translation>Positions %1 and %2 share camera %3 but their image transforms (rotation / mirroring / preprocessing / Gamma) differ: when BV grabs both positions in the same shot, the later one reuses the image already transformed for the earlier one, while Quartz transforms each with its own parameters (deviation register D-183). Please verify after import</translation>
         </message>
         <message>
             <source>品种 %1 位置 %2 的标定模板 0 不可用：标定指令（FCLB）只用模板 0，候补模板帮不上——这个品种不装标定模板，切到它标定这个位置时报标定模板无效</source>

@@ -1,32 +1,17 @@
 // 20261007 ZJH BV 对位复刻 P2-5a：按品种编辑模板的组合根钩子（说明见 BvTemplateWiring.h）
 #include "BvTemplateWiring.h"
 
-#include "BvImageTransfer.h"   // 20261007 ZJH bv::applyImageTransfer 与取值表（06检测工具/00公共，header-only）
+#include "BvImageTransfer.h"   // 20261007 ZJH bv::applyImageTransfer（HALCON 管线；组合根里唯一包含它的地方，TestSourceRules 例外清单）与 transferFromParams
 #include "BvRoughModel.h"      // 20261007 ZJH 模板模型（末尾带进 BvFineModel.h：parseFineText / fineToJson）
 
 #include <QCoreApplication>
 #include <HalconCpp.h>
-#include <algorithm>           // 20261007 ZJH std::clamp
 
 namespace quartz::app {
 
 namespace bv = quartz::tools::bv;   // 20261007 ZJH 简写
 
 namespace {
-
-// 20261007 ZJH 节点参数 → 位置的取图变换（键与 BvRoughLocateParams 的节点级键逐字相同；缺键 / 认不出按表首项 = 不变换，同插件 paramIndexOf 口径）
-bv::BvImageTransfer transferOfParams(const QVariantMap& p) {
-    bv::BvImageTransfer t;                                                                 // 20261007 ZJH 输出（缺省不变换）
-    t.rotation = static_cast<bv::BvRotation>(bv::paramIndexOf(bv::rotationParamValues(), p.value(QStringLiteral("rotation")).toString()));   // 20261007 ZJH 旋转
-    t.mirror = static_cast<bv::BvMirror>(bv::paramIndexOf(bv::mirrorParamValues(), p.value(QStringLiteral("mirror")).toString()));           // 20261007 ZJH 镜像
-    t.bayer = static_cast<bv::BvBayer>(bv::paramIndexOf(bv::bayerParamValues(), p.value(QStringLiteral("bayer")).toString()));               // 20261007 ZJH Bayer
-    t.bPreProcess = p.value(QStringLiteral("preProcess")).toBool();                        // 20261007 ZJH 形态学开关
-    t.morphType = static_cast<bv::BvMorphType>(bv::paramIndexOf(bv::morphTypeParamValues(), p.value(QStringLiteral("morphType")).toString()));         // 20261007 ZJH 形态学类型
-    t.morphStruct = static_cast<bv::BvMorphStruct>(bv::paramIndexOf(bv::morphStructParamValues(), p.value(QStringLiteral("morphStruct")).toString()));   // 20261007 ZJH 结构元
-    t.nCoreWidth = std::clamp(p.value(QStringLiteral("customCoreWidth"), 1).toInt(), bv::kBvCoreSizeMin, bv::kBvCoreSizeMax);     // 20261007 ZJH 自定义核宽（钳进范围）
-    t.nCoreHeight = std::clamp(p.value(QStringLiteral("customCoreHeight"), 1).toInt(), bv::kBvCoreSizeMin, bv::kBvCoreSizeMax);   // 20261007 ZJH 自定义核高
-    return t;                                                                              // 20261007 ZJH 交回
-}
 
 // 20261007 ZJH 节点参数里的软件 Gamma（缺键 1 = 不变换）
 double gammaOfParams(const QVariantMap& p) { return p.value(QStringLiteral("gamma"), 1.0).toDouble(); }
@@ -62,7 +47,7 @@ ui::BvTemplateHooks makeBvTemplateHooks(std::function<align::AlignDataStore*(con
 }
 
 bool bvTransferActive(const QVariantMap& nodeParams) {
-    const bv::BvImageTransfer t = transferOfParams(nodeParams);                            // 20261007 ZJH 变换
+    const bv::BvImageTransfer t = bv::transferFromParams(nodeParams);                            // 20261007 ZJH 变换
     const double dGamma = gammaOfParams(nodeParams);                                       // 20261007 ZJH Gamma
     // 20261007 ZJH 任一步会改动像素：几何非恒等、解 Bayer、形态学、Gamma ≠ 1（≤0 按不变换，同 applySoftGamma）
     return !t.geometryIdentity() || t.bayer != bv::BvBayer::None || t.bPreProcess || (dGamma > 0.0 && dGamma != 1.0);  // 20261007 ZJH 有一步改动就算
@@ -77,7 +62,7 @@ bool bvTransferWorkImage(const QVariantMap& nodeParams, const HalconCpp::HImage&
         }
         HalconCpp::HImage hoT;                                                             // 20261007 ZJH 变换后
         // 20261007 ZJH 与节点 run 里同一条管线（Gamma → Bayer → 旋转 → 镜像 → 形态学，R-117）
-        if (!bv::applyImageTransfer(hoIn, transferOfParams(nodeParams), gammaOfParams(nodeParams), &hoT, nullptr, pErr)) return false;  // 20261007 ZJH 失败：原因已写
+        if (!bv::applyImageTransfer(hoIn, bv::transferFromParams(nodeParams), gammaOfParams(nodeParams), &hoT, nullptr, pErr)) return false;  // 20261007 ZJH 失败：原因已写
         *pOut = hoT.CopyImage();                                                           // 20261007 ZJH 深拷贝（形态学跳过时 hoT 可能就是原图句柄）
         return true;                                                                       // 20261007 ZJH 成功
     } catch (HalconCpp::HException& e) {                                                            // 20261007 ZJH HALCON 异常

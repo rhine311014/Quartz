@@ -70,6 +70,16 @@ QPointF bvMap(int nRot, int nMirror, int nW, int nH, QPointF p, QSize* pSize = n
     return QPointF(dX, dY);
 }
 
+// 20261007 ZJH 评审 Minor 2 / 4：独立实现的逆映射——bvMap 是仿射的（q = A·p + b，A 的元素只有 0 / ±1、正交），
+// 由 bvMap 量出 b 与 A 的两列，逆 = Aᵀ·(q − b)。不调被测的 untransferPoint
+QPointF bvUnmap(int nRot, int nMirror, int nW, int nH, QPointF q) {
+    const QPointF b = bvMap(nRot, nMirror, nW, nH, QPointF(0, 0));          // 20261007 ZJH 平移部分
+    const QPointF ax = bvMap(nRot, nMirror, nW, nH, QPointF(1, 0)) - b;     // 20261007 ZJH A 的第一列（x 轴的像）
+    const QPointF ay = bvMap(nRot, nMirror, nW, nH, QPointF(0, 1)) - b;     // 20261007 ZJH A 的第二列（y 轴的像）
+    const QPointF d = q - b;                                                // 20261007 ZJH q − b
+    return QPointF(ax.x() * d.x() + ax.y() * d.y(), ay.x() * d.x() + ay.y() * d.y());   // 20261007 ZJH Aᵀ·(q − b)
+}
+
 // 20261007 ZJH 一张 8 位图的像素（行主序拷出来）
 std::vector<int> pixelsOf(const HalconCpp::HImage& img, int* pnW = nullptr, int* pnH = nullptr) {
     HalconCpp::HString hsType;   // 20261007 ZJH 类型
@@ -87,6 +97,24 @@ HalconCpp::HImage byteImage(int nW, int nH, const std::vector<int>& vec) {
     HalconCpp::HImage img;                        // 20261007 ZJH 图
     img.GenImage1("byte", nW, nH, buf.data());    // 20261007 ZJH 拷贝缓冲
     return img;
+}
+
+// 20261007 ZJH 评审 Minor 2：独立实现的 BV 旋转镜像（逐像素按 bvMap 搬到变换后的位置，不调被测的 applyRotateMirror）
+HalconCpp::HImage bvTransformImage(const HalconCpp::HImage& src, int nRot, int nMirror) {
+    int nW = 0, nH = 0;                                            // 20261007 ZJH 原图图幅
+    const std::vector<int> vecSrc = pixelsOf(src, &nW, &nH);       // 20261007 ZJH 原图像素
+    QSize sz;                                                      // 20261007 ZJH 变换后的图幅
+    bvMap(nRot, nMirror, nW, nH, QPointF(), &sz);                  // 20261007 ZJH 只要图幅
+    std::vector<int> vecDst(static_cast<size_t>(sz.width()) * static_cast<size_t>(sz.height()), 0);   // 20261007 ZJH 输出
+    // 20261007 ZJH 逐个原像素：放到独立公式算出的位置
+    for (int y = 0; y < nH; ++y) {
+        for (int x = 0; x < nW; ++x) {
+            const QPointF q = bvMap(nRot, nMirror, nW, nH, QPointF(x, y));   // 20261007 ZJH 变换后的位置（整数）
+            const size_t nAt = static_cast<size_t>(std::lround(q.y())) * static_cast<size_t>(sz.width()) + static_cast<size_t>(std::lround(q.x()));
+            vecDst[nAt] = vecSrc[static_cast<size_t>(y) * static_cast<size_t>(nW) + static_cast<size_t>(x)];   // 20261007 ZJH 搬过去
+        }
+    }
+    return byteImage(sz.width(), sz.height(), vecDst);             // 20261007 ZJH 交回
 }
 
 // 20261007 ZJH 固定种子的线性同余发生器（结果逐次相同）
@@ -452,6 +480,29 @@ TEST_CASE("S-RT-03 P2-4b 形态学 8 类型 x 7 结构元与暴算逐像素相�
             }
         }
     }
+    // 20261007 ZJH 评审 Minor 5：自定义核（满矩形）的各种宽高——奇 / 偶 / 1 / 方 / 扁，腐蚀与膨胀都与暴算逐像素相同（含图边、偶数核的原点）。
+    // 20261007 ZJH 这是满矩形核走快速算子（3..101 的奇数用 gray_erosion_rect / gray_dilation_rect）之后的守门：哪一种宽高换错了原点或图边口径都会红
+    for (const std::pair<int, int>& wh : std::vector<std::pair<int, int>>{{3, 3}, {5, 3}, {3, 5}, {5, 5}, {7, 3}, {1, 3}, {3, 1}, {1, 1}, {4, 5}, {2, 2}, {6, 3}}) {
+        for (int nType = 0; nType < 2; ++nType) {
+            CAPTURE(wh.first); CAPTURE(wh.second); CAPTURE(nType);
+            bv::BvImageTransfer t;                                 // 20261007 ZJH 自定义核的腐蚀 / 膨胀
+            t.bPreProcess = true;
+            t.morphType = static_cast<bv::BvMorphType>(nType);
+            t.morphStruct = bv::BvMorphStruct::Custom;
+            t.nCoreWidth = wh.first;
+            t.nCoreHeight = wh.second;
+            HalconCpp::HImage out;
+            QString strErr;
+            REQUIRE_MESSAGE(bv::applyMorph(img, t, &out, nullptr, &strErr), s8(strErr));
+            const std::vector<int> got = pixelsOf(out);
+            const std::vector<int> want = morphReference(vec, nW, nH, nType, 6, wh.first, wh.second);
+            REQUIRE(got.size() == want.size());
+            for (size_t i = 0; i < got.size(); ++i) {
+                CAPTURE(i);
+                CHECK(got[i] == want[i]);
+            }
+        }
+    }
     // 20261007 ZJH BV 规则单看：开运算 + 自定义核 = 开运算 + 横线；中值 + 正方形 = 中值 + 横线
     const auto fnRun = [&](int nType, int nStruct) {
         bv::BvImageTransfer t;
@@ -605,7 +656,8 @@ TEST_CASE("S-RT-03 P2-4b 节点参数：缺省不变换（0 / none / none / 关 
     ParamSet bad2;
     bad2.set("mirror", QStringLiteral("x"));
     CHECK_FALSE(pTool->applyParams(bad2, &strErr));
-    // 20261007 ZJH 预处理：闭运算 + 菱形，旋转 180°；训练图 = 整条管线处理过的参考图
+    // 20261007 ZJH 预处理：形态梯度 + 菱形，旋转 180°；训练图 = 整条管线处理过的参考图（评审 Minor 1：原来用闭运算，平滑纹理上闭运算几乎不改图，
+    // 关掉预处理分数照样 0.99999，判别不出；梯度把纹理换成边缘强度，不做形态学就对不上）
     DirGuard dir;
     const int nW = 320, nH = 240;
     const Block blk{80, 90, 60, 80, 11};
@@ -613,7 +665,7 @@ TEST_CASE("S-RT-03 P2-4b 节点参数：缺省不变换（0 / none / none / 关 
     bv::BvImageTransfer t;
     t.rotation = bv::BvRotation::R180;
     t.bPreProcess = true;
-    t.morphType = bv::BvMorphType::Close;
+    t.morphType = bv::BvMorphType::Gradient;
     t.morphStruct = bv::BvMorphStruct::Diamond;
     HalconCpp::HImage ref;
     REQUIRE(bv::applyImageTransfer(rawRef, t, 1.0, &ref, nullptr, &strErr));
@@ -632,17 +684,34 @@ TEST_CASE("S-RT-03 P2-4b 节点参数：缺省不变换（0 / none / none / 关 
     ps.set("acceptScore", 0.6);
     ps.set("rotation", QStringLiteral("180"));
     ps.set("preProcess", true);
-    ps.set("morphType", QStringLiteral("close"));
+    ps.set("morphType", QStringLiteral("gradient"));
     ps.set("morphStruct", QStringLiteral("diamond"));
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    const HalconCpp::HImage live = textureScene(nW, nH, {{blk.nRow + 5, blk.nCol - 9, blk.nH, blk.nW, blk.nSeed}});   // 20261007 ZJH 平移 (−9, +5)
     Rig rig("BV粗定位");
-    rig.setImage(textureScene(nW, nH, {{blk.nRow + 5, blk.nCol - 9, blk.nH, blk.nW, blk.nSeed}}));   // 20261007 ZJH 平移 (−9, +5)
+    rig.setImage(live);
     REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
     REQUIRE(rig.b("found"));
     const QPointF want = bvMap(2, 0, nW, nH, QPointF(ptRaw.x() - 9, ptRaw.y() + 5));
     CHECK(std::abs(rig.d("x") - want.x()) <= kPosTol);
     CHECK(std::abs(rig.d("y") - want.y()) <= kPosTol);
-    CHECK(rig.d("score") > 0.95);
+    // 20261007 ZJH 评审 Minor 1：判别力——训练图与运行时同一条管线，纹理块内部逐像素相同，分数几乎是 1（原来 >0.95 关掉预处理也过）
+    const double dScoreOn = rig.d("score");                               // 20261007 ZJH 预处理开着的分数
+    CHECK(dScoreOn > 0.999);
+    // 20261007 ZJH 反证：同一张训练图（做过形态梯度的），节点关掉预处理——运行时的图没做梯度，分数明显降（或找不到）
+    {
+        ParamSet psOff = ps;                                              // 20261007 ZJH 只改预处理开关
+        psOff.set("preProcess", false);
+        std::unique_ptr<ITool> pOff = registry().create(QStringLiteral("BvRoughLocate"));
+        REQUIRE(pOff);
+        REQUIRE_MESSAGE(pOff->applyParams(psOff, &strErr), s8(strErr));
+        Rig rigOff("BV粗定位");
+        rigOff.setImage(live);
+        REQUIRE_MESSAGE(pOff->run(rigOff.ctx) == ToolStatus::Ok, s8(rigOff.ctx.strError));
+        const double dScoreOff = rigOff.b("found") ? rigOff.d("score") : 0.0;   // 20261007 ZJH 找不到按 0
+        MESSAGE("P2-4b 形态学节点判别力：预处理开 score=" << dScoreOn << "，关 score=" << dScoreOff);
+        CHECK(dScoreOff < dScoreOn - 0.01);
+    }
     // 20261007 ZJH 参数读回：变换参数在存档里、load(save()) 恒等
     QJsonObject o1;
     pTool->save(o1);
@@ -653,6 +722,139 @@ TEST_CASE("S-RT-03 P2-4b 节点参数：缺省不变换（0 / none / none / 关 
     QJsonObject o2;
     pOther->save(o2);
     CHECK(o2 == o1);
+}
+
+TEST_CASE("P2-4b 评审 M1 节点在取图变换之前收场（候补区间没有可试的模板 / 已急停）：有输入图就按变换后的图幅报 imageWidth / imageHeight"
+          "（BV 采集回调里交给对位库的图幅一律是变换后的，与工具有效与否无关）；没有输入图仍为 0") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    const int nW = 64, nH = 48;                                           // 20261007 ZJH 非方图（看得出互换）
+    const HalconCpp::HImage raw = textureScene(nW, nH, {});               // 20261007 ZJH 相机原图（内容无所谓）
+    QString strErr;
+    // 20261007 ZJH 转 90°、候补区间 [2, 3] 而只有模板 0 启用：一个可试的模板都没有，在变换之前就收场
+    std::unique_ptr<ITool> pTool = registry().create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("rotation", QStringLiteral("90"));
+    ps.set("candStart", 2);
+    ps.set("candEnd", 3);
+    ps.set("candMask", 1);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    {
+        Rig rig("BV粗定位");
+        rig.setImage(raw);
+        CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);                     // 20261007 ZJH 业务失败
+        CHECK_FALSE(rig.b("found"));
+        CHECK(rig.n("imageWidth") == nH);                                 // 20261007 ZJH 转 90°：宽高互换
+        CHECK(rig.n("imageHeight") == nW);
+    }
+    // 20261007 ZJH 已急停：同样在变换之前收场
+    {
+        Rig rig("BV粗定位");
+        rig.setImage(raw);
+        rig.bStop = true;
+        CHECK(pTool->run(rig.ctx) == ToolStatus::Aborted);
+        CHECK(rig.n("imageWidth") == nH);
+        CHECK(rig.n("imageHeight") == nW);
+    }
+    // 20261007 ZJH 不转（0° + 水平镜像）：原样
+    ParamSet ps0 = ps;
+    ps0.set("rotation", QStringLiteral("0"));
+    ps0.set("mirror", QStringLiteral("h"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps0, &strErr), s8(strErr));
+    {
+        Rig rig("BV粗定位");
+        rig.setImage(raw);
+        CHECK(pTool->run(rig.ctx) == ToolStatus::Ok);
+        CHECK(rig.n("imageWidth") == nW);
+        CHECK(rig.n("imageHeight") == nH);
+    }
+    // 20261007 ZJH 没有输入图：0（没取到图）
+    std::unique_ptr<ITool> pPlain = registry().create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pPlain);
+    ParamSet psPlain;
+    psPlain.set("rotation", QStringLiteral("270"));
+    REQUIRE_MESSAGE(pPlain->applyParams(psPlain, &strErr), s8(strErr));
+    {
+        Rig rig("BV粗定位");                                              // 20261007 ZJH 不放图
+        CHECK(pPlain->run(rig.ctx) == ToolStatus::BadInput);
+        CHECK(rig.n("imageWidth") == 0);
+        CHECK(rig.n("imageHeight") == 0);
+    }
+}
+
+TEST_CASE("P2-4b 评审 Minor 4 叠加回映：圆的圆心按逆变换、半径不变；几何恒等不动；节点找不到时的搜索框（失败路径）同样回映到相机原图坐标") {
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    // ---- 20261007 ZJH 圆：90° + 水平镜像，7×4 原图；变换后图上的 (2, 3) 回到原图的哪一点由独立逆映射给 ----
+    {
+        const int nW = 7, nH = 4;
+        bv::BvImageTransfer t;
+        t.rotation = bv::BvRotation::R90;
+        t.mirror = bv::BvMirror::H;
+        QVector<OverlayItem> vec;
+        OverlayItem c;                                                    // 20261007 ZJH 圆（变换后图像坐标）
+        c.kind = OverlayKind::Circle;
+        c.dCol = 2.0;
+        c.dRow = 3.0;
+        c.dRadius = 1.5;
+        vec.push_back(c);
+        bv::untransferOverlays(&vec, t, nW, nH);
+        const QPointF want = bvUnmap(1, 1, nW, nH, QPointF(2.0, 3.0));    // 20261007 ZJH 原图坐标
+        CHECK(vec[0].dCol == doctest::Approx(want.x()));
+        CHECK(vec[0].dRow == doctest::Approx(want.y()));
+        CHECK(vec[0].dRadius == doctest::Approx(1.5));                    // 20261007 ZJH D4 保距：半径不变
+        CHECK(vec[0].pts.isEmpty());
+        CHECK(bvMap(1, 1, nW, nH, QPointF(vec[0].dCol, vec[0].dRow)) == QPointF(2.0, 3.0));   // 20261007 ZJH 正向再映射回来
+        // 20261007 ZJH 几何恒等（只开预处理）：不动
+        bv::BvImageTransfer tId;
+        tId.bPreProcess = true;
+        QVector<OverlayItem> vecId{c};
+        bv::untransferOverlays(&vecId, tId, nW, nH);
+        CHECK(vecId[0].dCol == doctest::Approx(2.0));
+        CHECK(vecId[0].dRow == doctest::Approx(3.0));
+    }
+    // ---- 20261007 ZJH 节点失败路径：转 90°，只在搜索框里找、图里没有纹理 → 找不到；画出来的搜索框四角正向映射回去 = 变换后图上的那个框 ----
+    std::unique_ptr<ITool> pTool = registry().create(QStringLiteral("BvRoughLocate"));
+    REQUIRE(pTool);
+    DirGuard dir;
+    const int nW = 200, nH = 150;                                         // 20261007 ZJH 原图（转后 150×200）
+    const Block blk{40, 60, 50, 60, 5};
+    HalconCpp::HImage ref;
+    QString strErr;
+    REQUIRE(bv::applyRotateMirror(textureScene(nW, nH, {blk}), bv::BvRotation::R90, bv::BvMirror::None, &ref, &strErr));
+    const QString strRef = dir.strDir + QStringLiteral("/ref.png");
+    ref.WriteImage("png", 0, strRef.toUtf8().constData());
+    ParamSet ps;
+    ps.set("mode", QStringLiteral("region"));
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", QVariantMap{{"r1", 5.0}, {"c1", 5.0}, {"r2", 140.0}, {"c2", 140.0}});
+    ps.set("searchMode", QStringLiteral("roi"));
+    const double dR1 = 20.0, dC1 = 30.0, dR2 = 170.0, dC2 = 120.0;        // 20261007 ZJH 变换后图上的搜索框
+    ps.set("searchRoi", QVariantMap{{"r1", dR1}, {"c1", dC1}, {"r2", dR2}, {"c2", dC2}});
+    ps.set("acceptScore", 0.9);
+    ps.set("rotation", QStringLiteral("90"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+    Rig rig("BV粗定位");
+    rig.setImage(textureScene(nW, nH, {}));                               // 20261007 ZJH 没有纹理：找不到
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    REQUIRE_FALSE(rig.b("found"));
+    const QVector<OverlayItem> ov = overlaysFromList(rig.lst("overlay"));
+    const auto it = std::find_if(ov.cbegin(), ov.cend(), [](const OverlayItem& o) { return o.kind == OverlayKind::Rect; });
+    REQUIRE(it != ov.cend());                                             // 20261007 ZJH 搜索框画了
+    REQUIRE(it->pts.size() == 4);
+    double dMinX = 1e9, dMinY = 1e9, dMaxX = -1e9, dMaxY = -1e9;          // 20261007 ZJH 四角正向映射回变换后的图
+    for (const QPointF& p : it->pts) {
+        CHECK(p.x() >= -1.0);                                             // 20261007 ZJH 原图坐标：落在原图里
+        CHECK(p.x() <= nW);
+        CHECK(p.y() >= -1.0);
+        CHECK(p.y() <= nH);
+        const QPointF q = bvMap(1, 0, nW, nH, p);                         // 20261007 ZJH 独立公式正向
+        dMinX = std::min(dMinX, q.x()); dMaxX = std::max(dMaxX, q.x());
+        dMinY = std::min(dMinY, q.y()); dMaxY = std::max(dMaxY, q.y());
+    }
+    CHECK(std::abs(dMinX - dC1) <= 1.0);                                  // 20261007 ZJH 像素化取整差在 1 px 内
+    CHECK(std::abs(dMaxX - dC2) <= 1.0);
+    CHECK(std::abs(dMinY - dR1) <= 1.0);
+    CHECK(std::abs(dMaxY - dR2) <= 1.0);
 }
 
 // ============================================================================
@@ -804,3 +1006,132 @@ TEST_CASE("S-RT-03 S-CAL-02 S-CMD-01 P2-4b 端到端：位置 1 相机旋转 90 
     CHECK(nSizeMismatch.load() == 0);      // 20261007 ZJH 图幅一直是变换后的
     rig.engine->stop(true);
 }
+
+TEST_CASE("S-RT-03 S-CMD-01 P2-4b 评审 Minor 2 端到端方向判别：不跑 FCLB，预置按 BV 公式（独立实现）把真值标定换到变换后图像坐标系的 H 与基准像点，"
+          "训练图也由独立公式变换；FTGT → FOBJ / FACO 3 次内收敛到真值残差 <0.002 mm / 0.002 度（节点的旋转方向或镜像次序错一点就找不到或算偏）") {
+    using namespace quartz::align;
+    using quartz::test::AlignEngineRig;
+    using quartz::test::VirtualXydPlatform;
+    REQUIRE(quartz::vision::HalconEngine::init(nullptr));
+    DirGuard dir;
+    VirtualXydPlatform sim;
+    sim.setupDefault(0.4, -0.3, 0.8, 0.0);                 // 20261007 ZJH 初始错位小（相机视野有限）
+    const int nRawW = 1000, nRawH = 800;                   // 20261007 ZJH 相机原图图幅（非方）
+    for (auto& c : sim.vecCam) { c.nWidth = nRawW; c.nHeight = nRawH; }
+    std::array<PosCam, 2> cams;
+    cams[0].t.rotation = bv::BvRotation::R90;              // 20261007 ZJH 位置 1：90° 逆时针 + 水平镜像（含反射）
+    cams[0].t.mirror = bv::BvMirror::H;
+    cams[1].t.rotation = bv::BvRotation::R270;             // 20261007 ZJH 位置 2：270°（纯旋转）
+    for (int k = 0; k < 2; ++k) {
+        PosCam& pc = cams[static_cast<size_t>(k)];
+        const int nRot = static_cast<int>(pc.t.rotation);  // 20261007 ZJH 旋转码
+        const int nMir = static_cast<int>(pc.t.mirror);    // 20261007 ZJH 镜像码
+        const Block blk{nRawH / 2 - 45, nRawW / 2 - 45, 90, 90, static_cast<quint32>(41 + k)};   // 20261007 ZJH 纹理块在原图中心
+        pc.hoBase = textureScene(nRawW, nRawH, {blk});
+        pc.ptBase = QPointF(nRawW / 2.0, nRawH / 2.0);      // 20261007 ZJH 参考点 = 原图中心
+        // 20261007 ZJH 训练图 = 独立公式逐像素变换的参考图（不经被测的 applyRotateMirror）
+        const HalconCpp::HImage ref = bvTransformImage(pc.hoBase, nRot, nMir);
+        const QString strRef = dir.strDir + QStringLiteral("/ref%1.png").arg(k);
+        ref.WriteImage("png", 0, strRef.toUtf8().constData());
+        const QPointF ptModel = bvMap(nRot, nMir, nRawW, nRawH, pc.ptBase);   // 20261007 ZJH 训练图上的参考点
+        pc.pTool = registry().create(QStringLiteral("BvRoughLocate"));
+        REQUIRE(pc.pTool);
+        ParamSet ps;
+        ps.set("mode", QStringLiteral("region"));
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", QVariantMap{{"r1", ptModel.y() - 47}, {"c1", ptModel.x() - 47}, {"r2", ptModel.y() + 48}, {"c2", ptModel.x() + 48}});
+        ps.set("modelPointMode", QStringLiteral("custom"));
+        ps.set("modelPointX", ptModel.x());
+        ps.set("modelPointY", ptModel.y());
+        ps.set("trainAngleLow", -6.0);
+        ps.set("trainAngleHigh", 6.0);
+        ps.set("acceptScore", 0.6);
+        ps.set("rotation", QString::fromLatin1(rotationText(nRot)));
+        ps.set("mirror", QString::fromLatin1(mirrorText(nMir)));
+        QString strErr;
+        REQUIRE_MESSAGE(pc.pTool->applyParams(ps, &strErr), s8(strErr));
+    }
+    std::mutex mutexRun;                                    // 20261007 ZJH 节点运行串行（声明在台架之前：引擎线程先停）
+    std::atomic<int> nNodeRuns{0};                          // 20261007 ZJH 节点跑了几次
+    AlignEngineRig rig;
+    // 20261007 ZJH 预置标定：真值标定（相机原图像素 → 平台）按 BV 公式换到变换后的图像坐标系——u′ = A·u + b ⇒ H′ = H·A⁻¹、m′ = A·m + b
+    REQUIRE(rig.prepareStore());
+    {
+        AlignCalibRecord rec = AlignCalibRecord::makeDefault(rig.ws.storeShape());
+        for (int k = 0; k < 2; ++k) {
+            const PosCam& pc = cams[static_cast<size_t>(k)];
+            const int nRot = static_cast<int>(pc.t.rotation);
+            const int nMir = static_cast<int>(pc.t.mirror);
+            CalibInfo info = sim.trueCalib(k, Axis3());     // 20261007 ZJH 原图坐标系里的真值
+            const QPointF b = bvMap(nRot, nMir, nRawW, nRawH, QPointF(0, 0));          // 20261007 ZJH 平移
+            const QPointF ax = bvMap(nRot, nMir, nRawW, nRawH, QPointF(1, 0)) - b;     // 20261007 ZJH A 第一列
+            const QPointF ay = bvMap(nRot, nMir, nRawW, nRawH, QPointF(0, 1)) - b;     // 20261007 ZJH A 第二列
+            // 20261007 ZJH A⁻¹ = Aᵀ（正交）：Aᵀ 的行 = A 的列
+            const std::array<double, 9> h = info.h.arrH;    // 20261007 ZJH 原 H（行主序 3×3，线性部分在 [0][1] / [3][4]）
+            info.h.arrH = {h[0] * ax.x() + h[1] * ay.x(), h[0] * ax.y() + h[1] * ay.y(), 0.0,
+                           h[3] * ax.x() + h[4] * ay.x(), h[3] * ax.y() + h[4] * ay.y(), 0.0, 0.0, 0.0, 1.0};   // 20261007 ZJH H′ = H·Aᵀ
+            const QPointF m2 = bvMap(nRot, nMir, nRawW, nRawH, QPointF(info.vBenchImage.dX, info.vBenchImage.dY));   // 20261007 ZJH m′
+            info.vBenchImage = Vec2{m2.x(), m2.y()};
+            rec.vecSlots[k].info = info;                    // 20261007 ZJH 基础槽 k
+        }
+        QString e;
+        REQUIRE(rig.store->saveCalib(0, rec, &e));
+    }
+    sim.attach(rig.io, rig.port);                          // 20261007 ZJH 脚本 PLC（端口计算函数下面换成真节点）
+    rig.port.setComputeFn([&](const PosRequest& req) {
+        std::lock_guard<std::mutex> l(mutexRun);
+        PosResult r;
+        r.nPosition = req.nPosition;
+        r.eSnap = PosSnapStatus::Ok;
+        r.nCandidate = req.nCandStart;
+        const int k = req.nPosition;
+        PosCam& pc = cams[static_cast<size_t>(k)];
+        const Axis3 a = sim.axes();                        // 20261007 ZJH 当前轴位
+        const bool bTarget = req.strMarkNode == QStringLiteral("T");
+        const Vec2 w = bTarget ? sim.vecTarget[static_cast<size_t>(k)] : sim.objectWorld(k, a);   // 20261007 ZJH Mark 的世界坐标
+        const Vec2 u = sim.worldToPixel(k, w);              // 20261007 ZJH 相机原图上的像素
+        const double dAng = (bTarget ? 0.0 : sim.sign.nD * a.dD) - sim.vecCam[static_cast<size_t>(k)].dRotDeg;   // 20261007 ZJH 原图上的转角
+        Rig run("M");
+        run.setImage(moved(pc.hoBase, pc.ptBase, dAng, u.dX - pc.ptBase.x(), u.dY - pc.ptBase.y()));   // 20261007 ZJH 渲染原图
+        const ToolStatus st = pc.pTool->run(run.ctx);       // 20261007 ZJH 真节点：变换 + 定位
+        ++nNodeRuns;
+        r.nImageWidth = run.n("imageWidth");
+        r.nImageHeight = run.n("imageHeight");
+        r.bOk = st == ToolStatus::Ok && run.b("found");
+        if (r.bOk) {
+            r.dX = run.d("x");
+            r.dY = run.d("y");
+            r.dAngleDeg = run.d("angle");
+            r.dScore = run.d("score");
+        }
+        return r;
+    });
+    sim.publishAxes(rig.io);
+    QString strErr;
+    REQUIRE_MESSAGE(rig.start(&strErr), s8(strErr));
+    // 20261007 ZJH FTGT（BenchTarget=1：目标一直复用）→ FOBJ / FACO 迭代；不跑 FCLB
+    {
+        const quartz::test::PlcReply r = rig.runCommand(20, {5}, {}, 20000);
+        INFO("FTGT ", s8(rig.status().strLastError));
+        REQUIRE(r.nR == 0);
+    }
+    bool bConverged = false;
+    for (int nIter = 1; nIter <= 3 && !bConverged; ++nIter) {
+        const quartz::test::PlcReply rObj = rig.runCommand(25, {5}, {}, 20000);
+        INFO("FOBJ iter ", nIter, " ", s8(rig.status().strLastError));
+        REQUIRE(rObj.nR == 0);
+        const quartz::test::PlcReply r = rig.runCommand(30, {1}, {}, 20000);
+        REQUIRE(r.bDone);
+        INFO("FACO iter ", nIter, " ", s8(rig.status().strLastError));
+        REQUIRE(r.nR == 0);
+        REQUIRE(r.vecMovePos.size() == 3);
+        sim.moveRelative(rig.io, Axis3{r.vecMovePos[0] / 1000.0, r.vecMovePos[1] / 1000.0, r.vecMovePos[2] / 1000.0});   // 20261007 ZJH PLC 按 O 走
+        const Pose res = sim.trueResidual();
+        MESSAGE("P2-4b 预置 H iter ", nIter, " residual ", res.dX, " ", res.dY, " ", res.dDeg);
+        bConverged = std::fabs(res.dX) < 0.002 && std::fabs(res.dY) < 0.002 && std::fabs(res.dDeg) < 0.002;
+    }
+    CHECK(bConverged);
+    CHECK(nNodeRuns.load() >= 4);                           // 20261007 ZJH 真节点确实跑了
+    rig.engine->stop(true);
+}
+

@@ -97,6 +97,8 @@ target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Co
 # 只链进 quartz 与 quartz_tests；quartz_host 编了 SolutionAssembler.cpp 但不需要对位（装配器只认拆工位钩子这个 std::function）
 target_link_libraries(quartz PRIVATE quartz_align)
 # 20261006 ZJH P1-5b：AlignImport.cpp 要读 BV 101 模板（06检测工具/00公共/BvRoughModel.h，header-only、只用 QtCore）
+# 20261007 ZJH P2-4b 评审 Minor 6：组合根只许包含这里只用 QtCore 的头（BvRoughModel.h、取图变换的参数与几何 BvImageTransferModel.h）；
+# 唯一例外是 BvTemplateWiring.cpp 包含 BvImageTransfer.h（调机态的变换后工作图跑插件同一条 HALCON 管线）——TestSourceRules 按例外清单钉住
 target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts）——lrelease 成 .qm、嵌进程序的 :/i18n/（i18n::install 装它；切换重启生效）
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
