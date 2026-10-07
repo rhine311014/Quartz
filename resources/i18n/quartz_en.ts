@@ -2401,8 +2401,8 @@
             <translation>%1: regional offset is enabled, but rows %2 × columns %3 is not within 1..25 (rows and columns at least 1, S-OFS-09); not imported</translation>
         </message>
         <message>
-            <source>虚拟对象 Mark 已启用，但平台选项 ShowVirtualObjectTemplate（显示虚拟对象模板）关着：BV 运行页一刷新就把当前品种内存里的虚拟对象使能改成 0，之后存品种落盘 0、对位工具重载后按没开跑；Quartz 照原值导入（这道门控待 P2-5 定），导入后核对</source>
-            <translation>Virtual object Mark is enabled, but platform option ShowVirtualObjectTemplate (show virtual object template) is off: BV clears the current product's in-memory virtual object enable to 0 as soon as the run page refreshes, later writes 0 when the product is saved, and runs without it after the align tool reloads; Quartz imports the original value (this gate is to be decided in P2-5) - verify after import</translation>
+            <source>虚拟对象 Mark 已启用，但平台选项 ShowVirtualObjectTemplate（显示虚拟对象模板）关着：BV 运行页一刷新就把当前品种内存里的虚拟对象使能改成 0、之后存品种落盘 0，对位按没开跑——Quartz 按这个稳态导成 0（差异登记表 D-175）；要用虚拟对象，导入后在对位窗口品种页打开</source>
+            <translation>Virtual object Mark is enabled, but platform option ShowVirtualObjectTemplate (show virtual object template) is off: BV's run page clears the current product's virtual object enable to 0 on refresh, then saves 0 with the product and aligns as if it were off. Quartz imports this steady state as 0 (deviation register D-175); to use the virtual object, enable it on the Products page of the Alignment window after import</translation>
         </message>
         <message>
             <source>虚拟对象 Mark 已启用，但位置数 %1（%2）的组合 BV 求不出 Mark 坐标系、每次对位都失败（只认分离 4 位 / 不分离 2–6 位）；照导</source>
@@ -8293,7 +8293,38 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::AlignProductOps</name>
+        <message>
+            <source>%1 / %2</source>
+            <translation>%1 / %2</translation>
+        </message>
+        <message>
+            <source>%1 不是 BV 粗定位节点，模板不分品种，没动</source>
+            <translation>%1 is not a BV rough locate node; its template is not per product, left unchanged</translation>
+        </message>
+        <message>
+            <source>%1 不分品种（各品种共用一套模板），没动</source>
+            <translation>%1 is not per product (all products share one template set), left unchanged</translation>
+        </message>
+        <message>
+            <source>%1：品种 %2 → %3 的模板没拷成：%4</source>
+            <translation>%1: templates of product %2 → %3 not copied: %4</translation>
+        </message>
+        <message>
+            <source>%1：品种 %2 是这个节点唯一的品种模板，删掉节点会变成不分品种（所有品种共用这一套），所以没删；要让这个品种找不到 Mark，请在调机态「BV 模板」条上处理</source>
+            <translation>%1: product %2 is the only per-product template of this node; deleting it would make the node product-independent (all products sharing this set), so it was not deleted. To make this product find no Mark, handle it in the "BV template" bar in setup mode</translation>
+        </message>
+        <message>
+            <source>%1：品种 %2 的模板没删成：%3</source>
+            <translation>%1: templates of product %2 not deleted: %3</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::AlignWiring</name>
+        <message>
+            <source>对位工位 %1 没有装配好（方案里没有它，或装配失败）</source>
+            <translation>Alignment workstation %1 is not assembled (not in the solution, or assembly failed)</translation>
+        </message>
         <message>
             <source>对位工位 %1 补齐品种到 %2 个失败：%3</source>
             <translation>Alignment workstation %1: failed to extend the product table to %2 products: %3</translation>
@@ -8592,6 +8623,13 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>件号源线程启动失败</source>
             <translation>The part-number source thread failed to start</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::ManualPickBroker</name>
+        <message>
+            <source>运行画面不在（没有主窗口或正在退出）</source>
+            <translation>The run screen is not available (no main window, or exiting)</translation>
         </message>
     </context>
     <context>
@@ -9101,6 +9139,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>BV 导入</source>
             <translation>BV import</translation>
+        </message>
+        <message>
+            <source>复制品种 %1 → %2</source>
+            <translation>Copy product %1 → %2</translation>
+        </message>
+        <message>
+            <source>清空品种 %1</source>
+            <translation>Clear product %1</translation>
+        </message>
+        <message>
+            <source>PLC %1（%2）：定位模板已同步 %3 个节点</source>
+            <translation>PLC %1 (%2): locate templates synchronized on %3 node(s)</translation>
         </message>
         <message>
             <source>产线正在运行：先停线</source>
@@ -9805,6 +9855,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>CheckModeOnly: forces check mode when loading a product (BV forces it to true on read and write)</translation>
         </message>
         <message>
+            <source>精度与补偿按 μm 显示</source>
+            <translation>Show precision and offsets in μm</translation>
+        </message>
+        <message>
+            <source>Change2um：品种页的精度、基础补偿、补偿 1..25 的 X / Y 以 μm 显示（2 位小数），θ 仍为度；存储始终是 mm，补偿上限按 mm 判（修正 BV 拿 μm 比 mm 的缺陷）</source>
+            <translation>Change2um: precision, base offset and offsets 1..25 X / Y on the Products page are shown in μm (2 decimals), θ stays in degrees; storage is always mm and the offset limit is checked in mm (fixes BV comparing μm against mm)</translation>
+        </message>
+        <message>
             <source>工位</source>
             <translation>Station</translation>
         </message>
@@ -10289,6 +10347,42 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Keep object result after alignment</translation>
         </message>
         <message>
+            <source>目标定位失败手动选点</source>
+            <translation>Manual pick on target search failure</translation>
+        </message>
+        <message>
+            <source>ManualAfTarSearchFail：目标重拍之后仍找不到时，运行画面在该位置的图上提示人点 Mark（不弹窗）</source>
+            <translation>ManualAfTarSearchFail: when the target still cannot be found after retries, the run screen prompts to click the Mark on that position's image (no dialog)</translation>
+        </message>
+        <message>
+            <source>对象定位失败手动选点</source>
+            <translation>Manual pick on object search failure</translation>
+        </message>
+        <message>
+            <source>手动选点通知 PLC</source>
+            <translation>Notify PLC during manual pick</translation>
+        </message>
+        <message>
+            <source>SetVisionManualSearchToPLC：等人点之前写 B+56 = 1（单字 B+23），结束写 0</source>
+            <translation>SetVisionManualSearchToPLC: write B+56 = 1 (single-word B+23) before waiting for the click, write 0 when done</translation>
+        </message>
+        <message>
+            <source>手动选点等多久</source>
+            <translation>Manual pick timeout</translation>
+        </message>
+        <message>
+            <source>Quartz 加的上限（QU-10；BV 没有超时、不点就一直挂着）：到点按「没选」失败回复 PLC。缺省 60000 ms</source>
+            <translation>Limit added by Quartz (QU-10; BV has no timeout and hangs until clicked): when it expires the command fails as "not picked" and replies to the PLC. Default 60000 ms</translation>
+        </message>
+        <message>
+            <source>FVAS / FVPC 改了立刻生效（修正）</source>
+            <translation>FVAS / FVPC take effect immediately (fix)</translation>
+        </message>
+        <message>
+            <source>D-149 修正开关（BV 没有）：PLC 的 FVAS 改的虚拟对象使能、FVPC 读入的产品尺寸，下一条指令就进对位计算。不勾 = 照 BV：要到切品种 / 重启 / 界面改品种参数才生效</source>
+            <translation>D-149 fix switch (not in BV): the virtual object enable changed by PLC FVAS and the product size read by FVPC enter the alignment from the next command. Unchecked = as BV: they take effect only after a product switch / restart / editing product parameters in the UI</translation>
+        </message>
+        <message>
             <source>品种</source>
             <translation>Product</translation>
         </message>
@@ -10650,6 +10744,29 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::ui::AlignManualPick</name>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>手动选点 · %1 位置 %2 %3</source>
+            <translation>Manual pick · %1 position %2 %3</translation>
+        </message>
+        <message>
+            <source>（品种 %1）</source>
+            <translation> (product %1)</translation>
+        </message>
+        <message>
+            <source>剩 %1 s</source>
+            <translation>%1 s left</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AlignPageModel</name>
         <message>
             <source>方案的 align 段解析失败，结构配置只读（先修方案文件或重新导入）：%1</source>
@@ -10678,6 +10795,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>需要「对位设置」权限</source>
             <translation>Requires the "Alignment Settings" permission</translation>
+        </message>
+        <message>
+            <source>虚拟对象示教没接上（组合根还没接）</source>
+            <translation>Virtual object teaching is not connected (the composition root did not wire it)</translation>
+        </message>
+        <message>
+            <source>没有这个对位工位</source>
+            <translation>No such alignment workstation</translation>
         </message>
         <message>
             <source>停手片刻就写进方案并重装…</source>
@@ -10955,6 +11080,69 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::ui::AlignTeachFlow</name>
+        <message>
+            <source>这个工位的对位引擎没在运行：示教要拍照、读轴位，先在「运行」页启动对位（产线要在跑）</source>
+            <translation>The alignment engine of this workstation is not running: teaching takes images and reads the axis position — start alignment on the Run page first (the line must be running)</translation>
+        </message>
+        <message>
+            <source>当前品种没有开启虚拟对象 Mark：在「品种」页打开后再示教</source>
+            <translation>The current product has no virtual object Mark enabled: enable it on the Products page, then teach</translation>
+        </message>
+        <message>
+            <source>示教位置 %1 不在 1..%2</source>
+            <translation>Teach position %1 is not in 1..%2</translation>
+        </message>
+        <message>
+            <source>位置 %1 没有映射对象 Mark 节点（「工位」页位置映射表）</source>
+            <translation>Position %1 has no object Mark node mapped (position map on the Workstation page)</translation>
+        </message>
+        <message>
+            <source>手动输入偏移模式下不搜虚拟对象（切回「在线搜索」）</source>
+            <translation>No virtual object search in manual offset mode (switch back to "online search")</translation>
+        </message>
+        <message>
+            <source>位置 %1 没有映射虚拟对象 Mark 节点（「工位」页位置映射表）</source>
+            <translation>Position %1 has no virtual object Mark node mapped (position map on the Workstation page)</translation>
+        </message>
+        <message>
+            <source>手动输入偏移只支持不分离的 2 位置工位</source>
+            <translation>Manual offset input only supports non-separated 2-position workstations</translation>
+        </message>
+        <message>
+            <source>对象位置 %1 还没有搜索成功：先「搜对象」</source>
+            <translation>Object position %1 has not been found yet: run "Search object" first</translation>
+        </message>
+        <message>
+            <source>虚拟对象位置 %1 还没有搜索成功：先「搜虚拟对象」</source>
+            <translation>Virtual object position %1 has not been found yet: run "Search virtual object" first</translation>
+        </message>
+        <message>
+            <source>先计算偏移再保存</source>
+            <translation>Compute the offsets before saving</translation>
+        </message>
+        <message>
+            <source>搜对象位置 %1</source>
+            <translation>search object position %1</translation>
+        </message>
+        <message>
+            <source>搜虚拟对象位置 %1</source>
+            <translation>search virtual object position %1</translation>
+        </message>
+        <message>
+            <source>计算偏移</source>
+            <translation>compute offsets</translation>
+        </message>
+        <message>
+            <source>按手输偏移计算</source>
+            <translation>compute from manual offsets</translation>
+        </message>
+        <message>
+            <source>保存偏移</source>
+            <translation>save offsets</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AlignWindow</name>
         <message>
             <source>对位</source>
@@ -10985,6 +11173,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Run</translation>
         </message>
         <message>
+            <source>虚拟对象</source>
+            <translation>virtual object</translation>
+        </message>
+        <message>
             <source>其它（%1）</source>
             <translation>Other (%1)</translation>
         </message>
@@ -11007,6 +11199,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>删除工位</source>
             <translation>Delete station</translation>
+        </message>
+        <message>
+            <source>显示专家项</source>
+            <translation>Show expert items</translation>
+        </message>
+        <message>
+            <source>Quartz 自己加的修正开关（BV 没有、缺省照 BV）：勾上才摆出来</source>
+            <translation>Fix switches added by Quartz (not in BV, default as BV): shown only when checked</translation>
         </message>
         <message>
             <source>还没有对位工位：在「导入」页导入 BetterVision 配置，或点「添加工位」。</source>
@@ -11183,6 +11383,14 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Import anyway when P1-unsupported features are present, only marking them (migration rehearsal; the engine still refuses at assembly)</translation>
         </message>
         <message>
+            <source>共用一台相机的各位置用自己的取图变换（须重训模板、重做标定；不勾 = 照 BetterVision：后面的位置沿用前面位置变换好的图）</source>
+            <translation>Positions sharing one camera use their own image transfer (templates must be retrained and calibration redone; unchecked = as BetterVision: later positions reuse the image transformed for an earlier position)</translation>
+        </message>
+        <message>
+            <source>BetterVision 里同一台相机的后一个位置直接拿前一个位置旋转 / 镜像 / 预处理过的图（没开「搜索切曝光」时整套沿用第一个位置的），它的模板图与标定都在那个坐标系里。勾上则各位置按自己 CamDisp 的变换导入，从 BV 带来的模板与标定要重做（导入报告逐个点名）</source>
+            <translation>In BetterVision a later position of the same camera directly takes the image already rotated / mirrored / preprocessed for an earlier position (without "switch exposure per search" it always uses the first position's), so its template image and calibration live in that coordinate system. When checked, each position is imported with its own CamDisp transfer, and the templates and calibration brought from BV must be redone (the import report names each one)</translation>
+        </message>
+        <message>
             <source>选择 BetterVision 的 VSConfig 目录</source>
             <translation>Select the BetterVision VSConfig folder</translation>
         </message>
@@ -11241,6 +11449,106 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>对位引擎已停止</source>
             <translation>Alignment engine stopped</translation>
+        </message>
+        <message>
+            <source>扩展号</source>
+            <translation>Extension</translation>
+        </message>
+        <message>
+            <source>在线搜索虚拟对象</source>
+            <translation>Online virtual object search</translation>
+        </message>
+        <message>
+            <source>手动输入偏移</source>
+            <translation>Manual offset input</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>对象结果</source>
+            <translation>Object result</translation>
+        </message>
+        <message>
+            <source>虚拟对象结果</source>
+            <translation>Virtual object result</translation>
+        </message>
+        <message>
+            <source>手输偏移 X mm</source>
+            <translation>Manual offset X mm</translation>
+        </message>
+        <message>
+            <source>手输偏移 Y mm</source>
+            <translation>Manual offset Y mm</translation>
+        </message>
+        <message>
+            <source>算出的偏移 X / Y mm</source>
+            <translation>Computed offset X / Y mm</translation>
+        </message>
+        <message>
+            <source>计算偏移</source>
+            <translation>Compute offsets</translation>
+        </message>
+        <message>
+            <source>保存</source>
+            <translation>Save</translation>
+        </message>
+        <message>
+            <source>先「搜对象」各位置，再「搜虚拟对象」各位置（或选「手动输入偏移」填偏移），点「计算偏移」，核对后「保存」——偏移按扩展号写进当前品种并落盘。每一步都由对位引擎执行（拍照、读 PLC 当前轴位），不回复 PLC。</source>
+            <translation>Search the object at each position first, then the virtual object at each position (or choose "Manual offset input" and enter offsets), click "Compute offsets", check and "Save" — the offsets are written into the current product by extension and saved. Every step is executed by the alignment engine (takes an image, reads the PLC's current axis position) and does not reply to the PLC.</translation>
+        </message>
+        <message>
+            <source>当前品种没有开启虚拟对象 Mark：在「品种」页打开后才能示教（BV 运行页同样不显示这个入口）。</source>
+            <translation>The current product has no virtual object Mark enabled: teaching is possible only after enabling it on the Products page (BV's run page likewise hides this entry).</translation>
+        </message>
+        <message>
+            <source>这个工位的运行数据不能用，示教不了。</source>
+            <translation>The runtime data of this workstation is unusable; cannot teach.</translation>
+        </message>
+        <message>
+            <source>搜对象</source>
+            <translation>Search object</translation>
+        </message>
+        <message>
+            <source>搜虚拟对象</source>
+            <translation>Search virtual object</translation>
+        </message>
+        <message>
+            <source>（手输）</source>
+            <translation>(manual)</translation>
+        </message>
+        <message>
+            <source>上一步还没做完</source>
+            <translation>The previous step is not finished yet</translation>
+        </message>
+        <message>
+            <source>%1 没做：%2</source>
+            <translation>%1 not done: %2</translation>
+        </message>
+        <message>
+            <source>正在%1…</source>
+            <translation>Running %1…</translation>
+        </message>
+        <message>
+            <source>%1：对位引擎 %2 s 没有回应（引擎停了或卡在别的指令上）</source>
+            <translation>%1: the alignment engine did not respond within %2 s (engine stopped or stuck in another command)</translation>
+        </message>
+        <message>
+            <source>%1 失败：%2</source>
+            <translation>%1 failed: %2</translation>
+        </message>
+        <message>
+            <source>偏移算好了：核对后点「保存」（扩展号 %1）</source>
+            <translation>Offsets computed: check and click "Save" (extension %1)</translation>
+        </message>
+        <message>
+            <source>虚拟对象偏移已写进当前品种（扩展号 %1）并落盘，对位下一条指令起按它算</source>
+            <translation>Virtual object offsets written into the current product (extension %1) and saved; alignment uses them from the next command</translation>
+        </message>
+        <message>
+            <source>%1 完成</source>
+            <translation>%1 done</translation>
         </message>
     </context>
     <context>
@@ -11868,6 +12176,14 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>品种 %1 在这里本来就没有模板</source>
             <translation>Product %1 has no template here anyway</translation>
+        </message>
+        <message>
+            <source>品种 %1 在这里没有模板</source>
+            <translation>Product %1 has no templates here</translation>
+        </message>
+        <message>
+            <source>目的品种号 %1 不对</source>
+            <translation>Destination product %1 is invalid</translation>
         </message>
         <message>
             <source>工具类型 %1 没有精定位段</source>
@@ -15958,6 +16274,33 @@ This is not a fault and usually needs no action</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ManualPickBar</name>
+        <message>
+            <source>确认</source>
+            <translation>Acknowledge</translation>
+        </message>
+        <message>
+            <source>放弃</source>
+            <translation>Give up</translation>
+        </message>
+        <message>
+            <source>用这个点作为该位置的 Mark（按成功回复 PLC，BV 手动选点同样按成功回报）</source>
+            <translation>Use this point as the position's Mark (replies success to the PLC; BV manual pick also reports success)</translation>
+        </message>
+        <message>
+            <source>不选了：这条指令整体按定位失败回复 PLC（BV 对话框点取消同样整体失败）</source>
+            <translation>Give up: the command fails as a search failure and replies to the PLC (cancelling the BV dialog fails as a whole too)</translation>
+        </message>
+        <message>
+            <source>还有 %1 个排队</source>
+            <translation>%1 more queued</translation>
+        </message>
+        <message>
+            <source>已点：列 %1 · 行 %2（可再点改，点「确认」交出）</source>
+            <translation>Picked: column %1 · row %2 (click again to change, then "Confirm")</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ModelHealth</name>
         <message>
             <source>还没有工作图，量不了</source>
@@ -18317,6 +18660,10 @@ Reason: </translation>
             <translation>Plugins: %1 loaded, %2 skipped</translation>
         </message>
         <message>
+            <source>手动选点已确认：列 %1 · 行 %2</source>
+            <translation>Manual pick confirmed: column %1 · row %2</translation>
+        </message>
+        <message>
             <source>改对位设置</source>
             <translation>change alignment settings</translation>
         </message>
@@ -18725,6 +19072,38 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>工位画面第 %1 / %2 页</source>
             <translation>Station views page %1 / %2</translation>
+        </message>
+        <message>
+            <source>手动选点已撤销（对位引擎超时或停止）：这条指令按定位失败回复了 PLC</source>
+            <translation>Manual pick withdrawn (alignment engine timed out or stopped): the command replied search failure to the PLC</translation>
+        </message>
+        <message>
+            <source>这一格还没有画面：等一帧或放弃</source>
+            <translation>This tile has no image yet: wait for a frame or give up</translation>
+        </message>
+        <message>
+            <source>画面不是定位失败的那一帧（被新帧刷过），点之前核对</source>
+            <translation>The image is not the frame that failed (refreshed by a newer frame); check before clicking</translation>
+        </message>
+        <message>
+            <source>工位「%1」不在本机画面上：请放弃或等超时</source>
+            <translation>Station "%1" is not on this machine's screen: give up or wait for the timeout</translation>
+        </message>
+        <message>
+            <source>在工位「%1」那一格的图上点 Mark 中心（节点 %2）</source>
+            <translation>Click the Mark center on the image of station "%1" (node %2)</translation>
+        </message>
+        <message>
+            <source>手动选点到时没有确认：按定位失败回复了 PLC</source>
+            <translation>Manual pick was not confirmed in time: replied search failure to the PLC</translation>
+        </message>
+        <message>
+            <source>PLC 切换显示：全部工位</source>
+            <translation>PLC display switch: all stations</translation>
+        </message>
+        <message>
+            <source>PLC 切换显示：%1</source>
+            <translation>PLC display switch: %1</translation>
         </message>
         <message>
             <source>方案保存失败：%1</source>
@@ -19177,12 +19556,24 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
     <context>
         <name>quartz::ui::StationGrid</name>
         <message>
+            <source>显示全部</source>
+            <translation>Show all</translation>
+        </message>
+        <message>
             <source>◀ 上一页</source>
             <translation>◀ Previous</translation>
         </message>
         <message>
             <source>下一页 ▶</source>
             <translation>Next ▶</translation>
+        </message>
+        <message>
+            <source>只显示 %1（PLC 切换显示）</source>
+            <translation>Showing only %1 (PLC display switch)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
     </context>
     <context>

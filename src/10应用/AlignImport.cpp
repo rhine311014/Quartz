@@ -410,14 +410,8 @@ bool camDispTransferOf(const QJsonObject& oDisp, int nPos, PosTransfer* pOut, QS
     return true;                                                                             // 20261007 ZJH 成功
 }
 
-// 20261007 ZJH P2-4b 评审 M2：BV vcBaseVisionAlign::IsCamTransferSame（B:35600-35640）——开了「搜索切曝光」时，同一台相机的后一个位置能不能
-// 直接拿前面某个位置变换好的图：预处理五项原值逐项相同（ImgPreProcessParam::operator!=）且 Gamma 相同（两边都关；或都开且 |Δγ| ≤ 0.001）。
-// **不比旋转 / 镜像**——两个位置旋转镜像不同也会拿过来（这正是后一位置的模板图与标定落在前一位置的变换坐标系里的原因，D-183）
-bool bvCamTransferSame(const PosTransfer& a, const PosTransfer& b) {
-    if (a.arrPreRaw != b.arrPreRaw) return false;                          // 20261007 ZJH 预处理原值有一项不同
-    if (!a.bGammaOn && !b.bGammaOn) return true;                           // 20261007 ZJH Gamma 都关：相同（BV「两者使用的环境 Gamma 转换一致」）
-    return a.bGammaOn == b.bGammaOn && std::fabs(a.dGamma - b.dGamma) <= 0.001;   // 20261007 ZJH 开关相同且 γ 相差 ≤0.001
-}
+// 20261007 ZJH P2-4b 评审 M2：BV vcBaseVisionAlign::IsCamTransferSame（B:35600-35640）的判定——20261007 ZJH P2-5b 起抽成 alignCamTransferSame
+//（AlignImport.h，纯函数，与 alignTransferSources 一起有用例）。**不比旋转 / 镜像**（D-183）
 
 // 20261007 ZJH P2-4b 评审 M2：一个位置的取图变换写成人看的一句（告警点名用）：「旋转 90° / 镜像 水平 / 预处理 close·diamond / Gamma 0.9」
 QString describeTransfer(const PosTransfer& pt) {
@@ -446,6 +440,54 @@ bool sameNodeTransfer(const PosTransfer& a, const PosTransfer& b) {
 
 QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex) {
     return strWorkstation + QLatin1Char('#') + QString::number(nCamIndex);   // 20261006 ZJH "WS0#0"
+}
+
+bool alignCamTransferSame(const AlignPosTransferKey& a, const AlignPosTransferKey& b) {
+    if (a.arrPreRaw != b.arrPreRaw) return false;                          // 20261007 ZJH 预处理原值有一项不同（ImgPreProcessParam::operator!=）
+    if (!a.bGammaOn && !b.bGammaOn) return true;                           // 20261007 ZJH Gamma 都关：相同（BV「两者使用的环境 Gamma 转换一致」）
+    return a.bGammaOn == b.bGammaOn && std::fabs(a.dGamma - b.dGamma) <= 0.001;   // 20261007 ZJH 开关相同且 γ 相差 ≤0.001
+}
+
+QHash<int, AlignTransferSource> alignTransferSources(const QVector<AlignPosTransferKey>& vecPos, bool bSearchShutter) {
+    QHash<int, AlignTransferSource> mapOut;            // 20261007 ZJH 位置号 → 来源
+    QMap<int, QVector<int>> mapCamIdx;                 // 20261007 ZJH 相机号 → 用它的位置在 vecPos 里的下标
+    for (int i = 0; i < vecPos.size(); ++i) mapCamIdx[vecPos.at(i).nCam].push_back(i);   // 20261007 ZJH 按相机归组
+    for (auto itCam = mapCamIdx.begin(); itCam != mapCamIdx.end(); ++itCam) {
+        QVector<int>& vecIdx = itCam.value();          // 20261007 ZJH 这台相机的位置（下标）
+        // 20261007 ZJH 位置号升序（BV 采集回调按位置号顺序处理）
+        std::sort(vecIdx.begin(), vecIdx.end(), [&vecPos](int a, int b) { return vecPos.at(a).nPos < vecPos.at(b).nPos; });
+        QVector<int> vecSelf;                          // 20261007 ZJH 本帧自己变换过的位置（下标）：开了切曝光时后面的位置在这里面找
+        for (int n = 0; n < vecIdx.size(); ++n) {
+            const AlignPosTransferKey& k = vecPos.at(vecIdx.at(n));   // 20261007 ZJH 这个位置
+            // 20261007 ZJH 第一个位置：自己变换
+            if (n == 0) {
+                mapOut.insert(k.nPos, AlignTransferSource{k.nPos, false});
+                vecSelf.push_back(vecIdx.at(n));
+                continue;
+            }
+            // 20261007 ZJH 没开搜索切曝光：无条件拷第一个位置的图（B:35173-35175 / 35401-35404）
+            if (!bSearchShutter) {
+                mapOut.insert(k.nPos, AlignTransferSource{vecPos.at(vecIdx.first()).nPos, false});
+                continue;
+            }
+            int nSame = -1;                            // 20261007 ZJH 找到的可拷位置（−1 = 没有）
+            // 20261007 ZJH 开了：在本帧已自己变换过的位置里按位置号升序找第一个相同的（GetSameTransferPosIndex，B:35642-35660）
+            for (int s : vecSelf) {
+                if (alignCamTransferSame(vecPos.at(s), k)) {
+                    nSame = vecPos.at(s).nPos;         // 20261007 ZJH 记下它的位置号
+                    break;                             // 20261007 ZJH 取第一个
+                }
+            }
+            // 20261007 ZJH 找到：沿用；找不到：自己变换，并成为后面位置可拷的对象
+            if (nSame >= 0) {
+                mapOut.insert(k.nPos, AlignTransferSource{nSame, true});
+            } else {
+                mapOut.insert(k.nPos, AlignTransferSource{k.nPos, false});
+                vecSelf.push_back(vecIdx.at(n));
+            }
+        }
+    }
+    return mapOut;   // 20261007 ZJH 交回
 }
 
 QString alignImportStationName(const QString& strWorkstation, int nPosition) {
@@ -659,7 +701,6 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         }
         // ---- 20261007 ZJH P2-4b 先读全部位置的取图变换（CamDisp）：值不对整次失败（什么都还没动）----
         QHash<int, PosTransfer> mapTransfer;   // 20261007 ZJH 位置号 → 这个位置自己的取图变换
-        QMap<int, QVector<int>> mapCamPositions;   // 20261007 ZJH P2-4b 评审 M2：相机号 → 用它的位置号（升序，BV 采集回调按位置号顺序处理）
         for (const align::AlignPositionConfig& pos : ws.vecPositions) {
             PosTransfer pt;                    // 20261007 ZJH 这个位置的
             QStringList lstWarn;               // 20261007 ZJH 它的告警
@@ -670,7 +711,6 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             }
             for (const QString& strW : lstWarn) fnWarn(ws.strName, strW);   // 20261007 ZJH 告警逐条
             mapTransfer.insert(pos.nIndex, pt);                               // 20261007 ZJH 记下
-            mapCamPositions[pos.nCamIndex].push_back(pos.nIndex);             // 20261007 ZJH 评审 M2：归到它的相机
         }
         // ---- 20261007 ZJH P2-4b 评审 M2（D-183 订正，§4.1 第 4 条【兼】）：共用一台相机的几个位置，BV 实际用谁变换好的图（采集回调 ImageProcess，
         // 搜索分支 B:35024-35176、显示分支 B:35247-35424；同一相机各位置帧计数同步递增 B:35004-35009，位置号小的先处理）：
@@ -682,45 +722,24 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         // 写进节点（缺省照 BV），并点名被忽略的值；修正开关 bOwnPosTransfer 打开时各位置用自己的（BV 训的模板与标定须重做，告警说明）。
         // 静态近似（差异登记表 D-195）：BV 只请求后一位置、而第一个位置这一拍不是显示帧时，后一位置按自己的参数变换；引擎按（位置, 候补）每拍
         // 下发的 Gamma（D-082）也可能让「Gamma 是否相同」随候补变——导入期按 CamDisp 静态判定 ----
+        // 20261007 ZJH P2-5b：规则抽成纯函数 alignTransferSources（三个以上位置共用一台相机那一支有用例），这里只把每个位置的比对键交给它
+        QVector<AlignPosTransferKey> vecKeys;   // 20261007 ZJH 每个位置的相机号、预处理原值、Gamma
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            const PosTransfer pt = mapTransfer.value(pos.nIndex);   // 20261007 ZJH 这个位置自己的
+            AlignPosTransferKey key;                                // 20261007 ZJH 比对键
+            key.nPos = pos.nIndex;                                  // 20261007 ZJH 位置号
+            key.nCam = pos.nCamIndex;                               // 20261007 ZJH 相机号
+            key.arrPreRaw = pt.arrPreRaw;                           // 20261007 ZJH 预处理五项原值
+            key.bGammaOn = pt.bGammaOn;                             // 20261007 ZJH Gamma 开关
+            key.dGamma = pt.dGamma;                                 // 20261007 ZJH Gamma 原值
+            vecKeys.push_back(key);                                 // 20261007 ZJH 收下
+        }
+        const QHash<int, AlignTransferSource> mapSrc = alignTransferSources(vecKeys, ws.options.bSearchShutter);   // 20261007 ZJH 每个位置的来源
         QHash<int, int> mapSource;             // 20261007 ZJH 位置号 → BV 里它实际用哪个位置的变换（自己 = 自己）
         QHash<int, bool> mapByShutter;         // 20261007 ZJH 位置号 → 沿用是不是因为「搜索切曝光」开着且预处理与 Gamma 相同（假 = 因为没开）
-        for (auto itCam = mapCamPositions.begin(); itCam != mapCamPositions.end(); ++itCam) {
-            QVector<int>& vecPos = itCam.value();                       // 20261007 ZJH 这台相机的位置
-            std::sort(vecPos.begin(), vecPos.end());                    // 20261007 ZJH 位置号升序（BV 按位置号顺序处理）
-            QVector<int> vecSelf;                                       // 20261007 ZJH 本帧自己变换过的位置（开了切曝光时后面的位置在这里面找）
-            // 20261007 ZJH 逐个位置定它的来源
-            for (int i = 0; i < vecPos.size(); ++i) {
-                const int k = vecPos[i];                                // 20261007 ZJH 位置号
-                // 20261007 ZJH 第一个位置：自己变换
-                if (i == 0) {
-                    mapSource.insert(k, k);                             // 20261007 ZJH 来源是自己
-                    vecSelf.push_back(k);                               // 20261007 ZJH 后面的位置可拷它
-                    continue;                                           // 20261007 ZJH 下一个
-                }
-                // 20261007 ZJH 没开搜索切曝光：无条件拷第一个位置的图
-                if (!ws.options.bSearchShutter) {
-                    mapSource.insert(k, vecPos.first());                // 20261007 ZJH 来源 = 第一个位置
-                    mapByShutter.insert(k, false);                      // 20261007 ZJH 原因：没开切曝光
-                    continue;                                           // 20261007 ZJH 下一个
-                }
-                int nSame = -1;                                         // 20261007 ZJH 找到的可拷位置（−1 = 没有）
-                // 20261007 ZJH 开了：按位置号升序找预处理与 Gamma 都相同的（BV GetSameTransferPosIndex，B:35642-35660）
-                for (int s : vecSelf) {
-                    // 20261007 ZJH 相同：拷它的
-                    if (bvCamTransferSame(mapTransfer.value(s), mapTransfer.value(k))) {
-                        nSame = s;                                      // 20261007 ZJH 记下
-                        break;                                          // 20261007 ZJH 取第一个（位置号最小）
-                    }
-                }
-                // 20261007 ZJH 找到：沿用；找不到：自己变换，并成为后面位置可拷的对象
-                if (nSame >= 0) {
-                    mapSource.insert(k, nSame);                         // 20261007 ZJH 来源 = 它
-                    mapByShutter.insert(k, true);                       // 20261007 ZJH 原因：切曝光开且相同
-                } else {
-                    mapSource.insert(k, k);                             // 20261007 ZJH 自己变换
-                    vecSelf.push_back(k);                               // 20261007 ZJH 后面的位置可拷它
-                }
-            }
+        for (auto it = mapSrc.cbegin(); it != mapSrc.cend(); ++it) {
+            mapSource.insert(it.key(), it->nSource);                // 20261007 ZJH 来源
+            mapByShutter.insert(it.key(), it->bByShutter);          // 20261007 ZJH 原因
         }
         QHash<int, PosTransfer> mapEffective;  // 20261007 ZJH 位置号 → 写进节点的变换（缺省 = BV 有效变换；修正开关开 = 自己的）
         for (const align::AlignPositionConfig& pos : ws.vecPositions) {

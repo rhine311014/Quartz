@@ -30,6 +30,16 @@ add_library(quartz_ui STATIC
     对位页/BvTemplateEdit.cpp
     对位页/BvTemplateBar.h
     对位页/BvTemplateBar.cpp
+    # 20261007 ZJH BetterVision 对位复刻 P2-5b：就地手动选点的队列（纯 QtCore）与提示条部件、虚拟对象示教页的前置校验、FCPI 切显示工位（纯 QtCore），
+    # 见 TestAlignRunAssist.cpp 与 TestAlignUi.cpp
+    对位页/AlignManualPick.h
+    对位页/AlignManualPick.cpp
+    对位页/ManualPickBar.h
+    对位页/ManualPickBar.cpp
+    对位页/AlignTeachFlow.h
+    对位页/AlignTeachFlow.cpp
+    对位页/AlignDisplaySwitch.h
+    对位页/AlignDisplaySwitch.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

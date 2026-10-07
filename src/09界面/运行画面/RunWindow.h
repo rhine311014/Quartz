@@ -32,6 +32,8 @@
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
 #include "AlignStatusPanel.h" // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
+#include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
+#include "AlignDisplaySwitch.h" // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
@@ -62,6 +64,7 @@ class FlowEditController;
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
 class LimitSheetPanel;   // 20260925 ZJH B8：「④ 判定」上下限总表，只在 .cpp 里 new
+class ManualPickBar;     // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条，只在 .cpp 里 new
 
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
 // HalconView），顶栏「冻结」单按钮换成「实时/单帧 + 下一帧」，逐帧步进由 StepGate 这个纯状态机裁决。三条
@@ -231,6 +234,23 @@ public slots:
     // 要「进入调机」与「改参数」两个能力（操作员会弹登录框提权，取消就什么都不做；BV 这一步不要登录，差异登记表 P2-5a 节），
     // 切到调机态、左栏与编辑区切到这个工位，编辑区选中这个节点、「BV 模板」条预选对位当前品种的模板 0
     void openBvTemplateEditor(const QString& strStation, const QString& strNode);
+
+public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，不当槽（moc 处理不了），单列 public 段
+    // ---- 20261007 ZJH BV 对位 P2-5b：就地手动选点（S-HSK-12、04 §4.6、UI-36、QU-10）----
+    // 引擎定位失败、开了手动选点时，组合根（ManualPickBroker）在主线程调它：网格上方出提示条（标题 / 在哪一格点 / 倒计时 / 确认 / 放弃），
+    // 该位置那一格冻住、选中，左键点图落十字（可再点改），「确认」交出点好的回答。几个请求排队、一次摆一个；倒计时到期本窗口自己按放弃回答
+    //（不留悬空的提示条），引擎撤销（超时 / 停止）走 withdrawManualPick（不回答）。不弹窗（用户 09-30「主界面就地做」）
+    void beginManualPick(const quartz::ui::AlignManualPickPrompt& prompt);
+    void withdrawManualPick(quint64 nId);
+    // 20261007 ZJH 回答交给谁（组合根接 ManualPickBroker::answer）。不给 = 回答丢掉（引擎到点按超时失败）
+    void setManualPickAnswerFn(std::function<void(const quartz::ui::AlignManualPickAnswer&)> fn) { m_fnPickAnswer = std::move(fn); }
+    // 20261007 ZJH 与左键点图同一条路（用例与截图夹具用：offscreen 下合成不了原生视图的点击）。没有在等的请求 / 那一格没有画面返回假
+    bool manualPickAt(double dX, double dY);
+    ManualPickBar* manualPickBar() const { return m_pPickBar; }   // 20261007 ZJH 提示条（用例与截图核对）
+    // 20261007 ZJH P2-5b PLC 的 FCPI 切显示工位（UI-14、S-CMD-17）：nIndex = P1 原值（0 全部、k 第 k 个 BV 工位）；同值不重复切（AlignDisplaySwitch）
+    void applyAlignDisplaySwitch(int nIndex);
+
+public slots:   // 20261007 ZJH 回到原来的槽段
 
     // 20260922 ZJH **窗口最小尺寸的最后一道防线**（用户 09-22：「退出按钮不见了」）。
     // 判据在纯函数 clampWindowMinimum（有单元用例）：最小尺寸永远不许超过屏幕可用区。
@@ -549,6 +569,21 @@ private:
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
     AlignStatusPanel* m_pAlignPanel = nullptr; // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
+    // ---- 20261007 ZJH BV 对位 P2-5b ----
+    void refreshManualPick();                                          // 20261007 ZJH 按队头摆提示条、选中并冻住那一格、接上点选（队头没变只刷倒计时与排队数）
+    void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格
+    void onManualPickClicked(const QString& strStation, double dX, double dY);   // 20261007 ZJH 点了图（原图像素）
+    void onManualPickTick();                                           // 20261007 ZJH 250 ms 一次：到期出队并回答放弃、刷倒计时
+    void answerManualPick(const quartz::ui::AlignManualPickAnswer& a); // 20261007 ZJH 交给组合根
+    AlignManualPickQueue m_pickQueue;                                  // 20261007 ZJH 手动选点队列
+    ManualPickBar* m_pPickBar = nullptr;                               // 20261007 ZJH 提示条（挂在网格上方）
+    QTimer* m_pPickTimer = nullptr;                                    // 20261007 ZJH 倒计时定时器（有请求才跑）
+    QElapsedTimer m_pickClock;                                         // 20261007 ZJH 单调时钟（请求的到达时刻、剩余时间）
+    QString m_strPickArmed;                                            // 20261007 ZJH 接着点选回调的那一格（空 = 没接）
+    bool m_bPickFroze = false;                                         // 20261007 ZJH 那一格是不是本窗口为选点冻住的（收起时解冻）
+    quint64 m_nPickShownId = 0;                                        // 20261007 ZJH 提示条此刻摆的是哪一次（0 = 没摆）
+    std::function<void(const quartz::ui::AlignManualPickAnswer&)> m_fnPickAnswer;   // 20261007 ZJH 回答交给谁
+    AlignDisplaySwitch m_displaySwitch;                                // 20261007 ZJH FCPI 切显示（同值不重复切）
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
     LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
     QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计

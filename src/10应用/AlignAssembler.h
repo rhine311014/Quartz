@@ -32,6 +32,7 @@
 #include <QString>                   // 名字与报错
 #include <QStringList>               // 告警
 #include <atomic>                    // 适配器的通道指针
+#include <functional>                // 20261007 ZJH P2-5b 手动选点端口来源与事件监听
 #include <memory>                    // unique_ptr
 #include <vector>                    // 工位槽
 
@@ -94,6 +95,16 @@ public:
     void setTeardownSettleMs(int nMs) { m_nTeardownSettleMs = nMs < 0 ? 0 : nMs; }      // 20261006 ZJH 重装前等在途指令回复的上限（缺省 2000 ms）
     // 20261006 ZJH 状态监听：挂到现有与之后新建的每个引擎上（引擎线程上调，不得阻塞；P1-6 的 AlignBridge 投回主线程）
     void setStatusListener(align::AlignEngineStatusListener fn);
+    // 20261007 ZJH P2-5b 手动选点端口的来源（S-HSK-12、QU-10）：按 BV 工位名给一个端口（组合根的 ManualPickBroker::portFor；端口由它持有、长于引擎）。
+    // 每次 build 给全部引擎重设（引擎此时都停着）；不给 = 不接（开着手动选点时按「界面没接上」失败）
+    using ManualPickPortFn = std::function<align::IManualPickPort*(const QString& strWorkstation)>;
+    void setManualPickPortProvider(ManualPickPortFn fn);
+    // 20261007 ZJH P2-5b FCPI 切显示工位的监听（S-CMD-17 / UI-14）：参数 = BV 工位名、P1 原值。挂到现有与之后新建的每个引擎上（引擎线程上调，不得阻塞）
+    using DisplaySwitchFn = std::function<void(const QString& strWorkstation, int nIndex)>;
+    void setDisplaySwitchListener(DisplaySwitchFn fn);
+    // 20261007 ZJH P2-5b FPEP / FPCP 品种动作的监听：参数 = BV 工位名、事件。挂法同上（引擎线程上调，不得阻塞）
+    using ProductOpFn = std::function<void(const QString& strWorkstation, const align::AlignProductOpEvent& ev)>;
+    void setProductOpListener(ProductOpFn fn);
 
     // 20261006 ZJH 按方案的 align 段装配。装配器必须**已经 build 过**（位置工位与 PLC 通道要从它那里取）。
     // 第一次调时把拆工位钩子挂到装配器上。失败时内部回到「什么都没建」，与 SolutionAssembler / LinkAssembler 的回滚同款
@@ -137,6 +148,8 @@ private:
     };
 
     void clearAll();      // 20261006 ZJH 停并拆掉全部工位（回到「什么都没建」）
+    // 20261007 ZJH P2-5b 给一个工位的引擎挂上状态监听、FCPI / 品种动作监听与手动选点端口（build 收尾与各 set* 共用）
+    void wireEngine(Slot& slot) const;
     void detachHook();    // 20261006 ZJH 把挂在装配器上的钩子摘掉
     // 20261006 ZJH 评审 F7：停全部在跑的引擎——先全部置停止标志、再逐个收线程（总耗时 ≈ 最慢的一个，不逐个相加）
     void stopEngines(bool bExit);
@@ -159,6 +172,9 @@ private:
     align::AlignEngineOptions m_engineOpts;         // 20261006 ZJH 引擎选项缺省
     int m_nTeardownSettleMs = 2000;                 // 20261006 ZJH 重装前等在途指令回复的上限
     align::AlignEngineStatusListener m_fnListener;  // 20261006 ZJH 状态监听
+    ManualPickPortFn m_fnPickPort;                  // 20261007 ZJH P2-5b 手动选点端口的来源
+    DisplaySwitchFn m_fnDisplaySwitch;              // 20261007 ZJH P2-5b FCPI 监听
+    ProductOpFn m_fnProductOp;                      // 20261007 ZJH P2-5b 品种动作监听
     SolutionAssembler* m_pAssembler = nullptr;      // 20261006 ZJH 挂了钩子的装配器（借用）
     quint64 m_nBuiltGeneration = 0;                 // 20261006 ZJH 评审 F2：最近一次成功 build 时装配器的代次（start 前核对）
     AssemblerPositionPort m_port;                   // 20261006 ZJH 位置端口：**声明在 m_vecSlots 之前**——引擎借用它，逆序析构时引擎先死

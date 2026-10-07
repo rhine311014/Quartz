@@ -952,6 +952,28 @@ bool BvTemplateEditor::removeProduct(const QString& strStation, const QString& s
     return loadTarget(strStation, strNode, defaultTarget(strStation, strNode), pErr);   // 20261007 ZJH 退回缺省目标
 }
 
+bool BvTemplateEditor::copyProduct(const QString& strStation, const QString& strNode, int nSrc, int nDst, QString* pErr) {
+    // 20261007 ZJH 源品种没有模板：没有可拷的（调用方按 BV「拷空目录」另行处理）
+    if (!productSets(strStation, strNode).contains(nSrc)) {
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种 %1 在这里没有模板").arg(nSrc + 1);   // 20261007 ZJH 交出原因（给人看的话）
+        return false;                                                                // 20261007 ZJH 失败
+    }
+    if (nSrc == nDst) return true;                                                   // 20261007 ZJH 拷给自己：什么都不用做
+    if (nDst < 0) {                                                                  // 20261007 ZJH 目的品种号非法
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "目的品种号 %1 不对").arg(nDst + 1);   // 20261007 ZJH 交出原因
+        return false;                                                                // 20261007 ZJH 失败
+    }
+    if (!mirrorIfRecorded(strStation, strNode, pErr)) return false;                  // 20261007 ZJH 手上的改动先写回（写进它记的那一份）
+    BvProductSets sets = productSets(strStation, strNode);                           // 20261007 ZJH 写回之后的品种模板
+    sets.insert(nDst, sets.value(nSrc));                                             // 20261007 ZJH 整套换成源的（模板 0 + candidates）
+    if (!writeProducts(strStation, strNode, sets, pErr)) return false;               // 20261007 ZJH 写进节点（节点只让 nDst 的懒训练缓存失效）
+    const BvSlotRef rec = recordedTarget(strStation, strNode);                       // 20261007 ZJH 缓冲记的那一份
+    if (rec.nProduct != nDst) return true;                                           // 20261007 ZJH 缓冲不属于目的品种：不动
+    // 20261007 ZJH 缓冲正载着目的品种的某一份：按新内容重载（那个候补拷过来以后没配置了就退回模板 0）
+    const BvSlotRef target = bvSlotConfigured(sets, rec) ? rec : BvSlotRef{nDst, 0};
+    return loadTarget(strStation, strNode, target, pErr);                            // 20261007 ZJH 重载并记账
+}
+
 QString BvTemplateEditor::checkFlatEdit(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value) const {
     if (!isBvNode(strStation, strNode) || !hooksReady() || !isTemplateKey(strKey)) return QString();   // 20261007 ZJH 不归这道闸：放行
     QVariantMap flat = flatTemplate(strStation, strNode);                        // 20261007 ZJH 缓冲

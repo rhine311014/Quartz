@@ -4,6 +4,7 @@
 #include "Logger.h"      // 20260907 ZJH 评审修复轮 1 M1：重复工位名警告用 QZ_LOGW，写法同 HalconView.cpp 各处
 #include "StationPager.h"   // 20260915 ZJH M8-T3 第二刀：分页判据
 #include "StationTile.h"
+#include "ElidedChip.h"   // 20261007 ZJH P2-5b 过滤条的文字
 #include <QGridLayout>
 #include <QHBoxLayout>   // 20260915 ZJH 翻页条
 #include <QLabel>
@@ -18,8 +19,24 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     // 20260915 ZJH M8-T3 第二刀（U-15）：外层竖排 = 翻页条（>1 页才显示）+ 格子宿主。网格布局挂在宿主上，仍只 new 一次
     // （QWidget::setLayout 只能调一次，再调 Qt 会警告 "already has a layout"），翻页/重建只清空、重填它的内容
     auto* pOuter = new QVBoxLayout(this);
+    m_pOuter = pOuter;   // 20261007 ZJH P2-5b 记下：挂提示条时插到最上面
     pOuter->setContentsMargins(0, 0, 0, 0);
     pOuter->setSpacing(2);
+    // 20261007 ZJH P2-5b FCPI 过滤条：「只显示 WS1（PLC 切换显示）」+「显示全部」（滤着才显示）
+    m_pFilterBar = new QWidget(this);
+    auto* pFilterLay = new QHBoxLayout(m_pFilterBar);
+    pFilterLay->setContentsMargins(4, 0, 4, 0);
+    m_pLblFilter = new ElidedChip(m_pFilterBar);
+    auto* pBtnShowAll = new QPushButton(tr("显示全部"), m_pFilterBar);
+    pFilterLay->addWidget(m_pLblFilter, 1);
+    pFilterLay->addWidget(pBtnShowAll);
+    m_pFilterBar->hide();
+    pOuter->addWidget(m_pFilterBar);
+    // 20261007 ZJH 点「显示全部」：清过滤并告诉外层（FCPI 的当前索引回 0）
+    connect(pBtnShowAll, &QPushButton::clicked, this, [this] {
+        setDisplayFilter({}, QString());
+        emit showAllRequested();
+    });
     m_pPagerBar = new QWidget(this);
     auto* pPagerLay = new QHBoxLayout(m_pPagerBar);
     pPagerLay->setContentsMargins(4, 0, 4, 0);
@@ -85,7 +102,7 @@ void StationGrid::layoutPage() {
         m_pGridLayout->removeWidget(it.value());
         it.value()->hide();
     }
-    const QStringList lstPage = stationsOnPage(m_lstStations, m_nPage);
+    const QStringList lstPage = stationsOnPage(visibleStations(), m_nPage);   // 20261007 ZJH P2-5b 按过滤之后的工位分页
     // 20260915 ZJH 行列按**这一页**的工位数算：最后一页只剩 3 个就排 2×2，不留 6 个空格
     const GridShape shape = gridShape(static_cast<int>(lstPage.size()));
     int nSlot = 0;
@@ -106,29 +123,52 @@ void StationGrid::layoutPage() {
     emit pageChanged(m_nPage, nPages);
 }
 
+QStringList StationGrid::visibleStations() const {
+    if (m_lstFilter.isEmpty()) return m_lstStations;   // 20261007 ZJH 没过滤：全部
+    QStringList lst;                                   // 20261007 ZJH 按原顺序留下过滤里的
+    for (const QString& s : m_lstStations) {
+        if (m_lstFilter.contains(s)) lst << s;
+    }
+    return lst;                                        // 20261007 ZJH 交回
+}
+
+void StationGrid::setTopStrip(QWidget* pStrip) {
+    if (!pStrip || !m_pOuter) return;     // 20261007 ZJH 防御
+    pStrip->setParent(this);              // 20261007 ZJH 归本类
+    m_pOuter->insertWidget(0, pStrip);    // 20261007 ZJH 最上面
+}
+
+void StationGrid::setDisplayFilter(const QStringList& lstOnly, const QString& strTitle) {
+    m_lstFilter = lstOnly;                                                               // 20261007 ZJH 记下
+    m_pFilterBar->setVisible(!lstOnly.isEmpty());                                         // 20261007 ZJH 滤着才显示过滤条
+    m_pLblFilter->setChipText(tr("只显示 %1（PLC 切换显示）").arg(strTitle.isEmpty() ? lstOnly.join(tr("、")) : strTitle));   // 20261007 ZJH 说明
+    m_nPage = 0;                                                                         // 20261007 ZJH 从第一页铺
+    layoutPage();                                                                        // 20261007 ZJH 重排（格子不销毁）
+}
+
 bool StationGrid::onCurrentPage(const QString& strStation) const {
-    const int nIdx = static_cast<int>(m_lstStations.indexOf(strStation));
+    const int nIdx = static_cast<int>(visibleStations().indexOf(strStation));   // 20261007 ZJH P2-5b 过滤之后的下标（被滤掉的 −1 = 不在本页）
     return nIdx >= 0 && pageOfIndex(nIdx) == m_nPage;
 }
 
 void StationGrid::setPage(int nPage) {
-    const int nClamped = clampPage(nPage, static_cast<int>(m_lstStations.size()));
+    const int nClamped = clampPage(nPage, static_cast<int>(visibleStations().size()));   // 20261007 ZJH P2-5b 按过滤之后的工位数
     if (nClamped == m_nPage) return;
     m_nPage = nClamped;
     layoutPage();
 }
 
 int StationGrid::pageCount() const {
-    return pageCountFor(static_cast<int>(m_lstStations.size()));
+    return pageCountFor(static_cast<int>(visibleStations().size()));   // 20261007 ZJH P2-5b 按过滤之后的工位数
 }
 
 int StationGrid::pageOfStation(const QString& strStation) const {
-    const int nIdx = static_cast<int>(m_lstStations.indexOf(strStation));
+    const int nIdx = static_cast<int>(visibleStations().indexOf(strStation));   // 20261007 ZJH P2-5b 被滤掉的 −1
     return nIdx < 0 ? -1 : pageOfIndex(nIdx);
 }
 
 QStringList StationGrid::currentPageStations() const {
-    return stationsOnPage(m_lstStations, m_nPage);
+    return stationsOnPage(visibleStations(), m_nPage);   // 20261007 ZJH P2-5b 按过滤之后的工位
 }
 
 void StationGrid::showRecord(const QString& strStation, const RecordView& v) {

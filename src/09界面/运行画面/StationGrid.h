@@ -7,12 +7,14 @@
 #include <QWidget>
 
 class QGridLayout;
+class QVBoxLayout;   // 20261007 ZJH P2-5b 外层竖排
 class QLabel;        // 20260915 ZJH M8-T3 第二刀：翻页条
 class QPushButton;
 
 namespace quartz::ui {
 
 class StationTile;
+class ElidedChip;   // 20261007 ZJH P2-5b 过滤条的文字
 // 20260913 ZJH H1 P3：格内视图改由窄接口 ImageViewPort 暴露（背后可能是 HalconView 也可能是 GlImageView，
 // 由 AppSettings 的 view/engine 决定）。本头文件只需要前置声明
 class ImageViewPort;
@@ -55,6 +57,12 @@ public:
     void setZoomed(bool bZoomed);                          // 放大态：只显示选中格（其余格 setVisible(false)，不 delete）
     bool zoomed() const { return m_bZoomed; }
     ImageViewPort* view(const QString& strStation);          // 无该工位返回 nullptr
+    // 20261007 ZJH P2-5b 网格上方挂一条横条（BV 对位「就地手动选点」的提示条）：插在最上面、翻页条之上；部件的父对象改成本类。只挂一次
+    void setTopStrip(QWidget* pStrip);
+    // 20261007 ZJH P2-5b PLC 的 FCPI 切显示工位（08 UI-14）：只铺这些工位（空 = 全部）。格子不销毁（同翻页），被滤掉的隐藏；
+    // 滤着的时候网格上方出一条「只显示 …（PLC 切换）」+「显示全部」。选中被滤掉的工位不显示它（调用方要显示就先清过滤）
+    void setDisplayFilter(const QStringList& lstOnly, const QString& strTitle);
+    QStringList displayFilter() const { return m_lstFilter; }   // 20261007 ZJH 当前过滤（空 = 全部）
 
 signals:
     void tileClicked(const QString& strStation);
@@ -63,6 +71,7 @@ signals:
     // 原来的 overflow（超过 9 个只铺前 9 个）随分页一起删了
     void pageChanged(int nPage, int nPageCount);
     void tilePopOutRequested(const QString& strStation);   // 20260915 ZJH 某格右键「弹出到独立窗口」，原样转发
+    void showAllRequested();   // 20261007 ZJH P2-5b 用户点了过滤条上的「显示全部」（过滤已清；外层据此把 FCPI 的当前索引回 0）
 
 private:
     // 20260907 ZJH 按 (m_bZoomed, m_strSelected) 重新计算每格可见性 + 行列 stretch，setSelected/setZoomed/
@@ -73,6 +82,7 @@ private:
     void layoutPage();           // 20260915 ZJH M8-T3 第二刀：按 m_nPage 把这一页的格子摆进网格、其余摘出并隐藏（不销毁）
     bool onCurrentPage(const QString& strStation) const;
     void applyEqualStretch();   // 非放大态（或放大但暂无合法选中）：按 gridShape 等分行列 stretch，setStations 与 applyZoomVisibility 共用
+    QStringList visibleStations() const;   // 20261007 ZJH P2-5b 过滤之后要铺的工位（保持原顺序；没过滤 = 全部）
 
     QGridLayout*                 m_pGridLayout = nullptr;
     QMap<QString, StationTile*>  m_mapTiles;
@@ -85,6 +95,10 @@ private:
     QLabel*                      m_pLblPage = nullptr;
     QPushButton*                 m_pBtnPrev = nullptr;
     QPushButton*                 m_pBtnNext = nullptr;
+    QStringList                  m_lstFilter;              // 20261007 ZJH P2-5b 只显示这些（空 = 全部）
+    QWidget*                     m_pFilterBar = nullptr;   // 20261007 ZJH P2-5b 过滤条（滤着才显示）
+    ElidedChip*                  m_pLblFilter = nullptr;   // 20261007 ZJH P2-5b 「只显示 …」（运行时文字：会让路的标签，不撑宽窗口）
+    QVBoxLayout*                 m_pOuter = nullptr;       // 20261007 ZJH P2-5b 外层竖排（挂提示条用）
 };
 
 }

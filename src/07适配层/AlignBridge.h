@@ -41,6 +41,12 @@ public:
 
     // 20261006 ZJH 任意线程（引擎的状态监听里调）：值拷贝 + 合并 + 需要时投递一次。只在一把短锁里做几次哈希表操作，不阻塞引擎
     void postStatus(const align::AlignEngineStatus& status);
+    // 20261007 ZJH P2-5b 任意线程（引擎的 FCPI 监听里调，S-CMD-17 / UI-14）：投递到主线程发 displaySwitchRequested。每条都投、不合并——
+    // 「同值不重复切」由界面判（AlignDisplaySwitch），引擎每条 FCPI 都发
+    void postDisplaySwitch(const QString& strWorkstation, int nIndex);
+    // 20261007 ZJH P2-5b 任意线程（引擎的 FPEP / FPCP 监听里调）：投递到主线程发 productOpRequested。按到达顺序逐条投递（清空 / 复制的先后有意义）。
+    // nOp 是 align::AlignProductOp 的整数值（信号只带内建类型，不必注册元类型）
+    void postProductOp(const QString& strWorkstation, int nOp, int nSrc, int nDst);
 
     // ---- 以下只在主线程 ----
     // 20261006 ZJH 某工位的缓存（没收到过返回空指针）。指针在回到事件循环之前有效（下一批到达或 retain 会改表）
@@ -58,6 +64,10 @@ signals:
     void statusUpdated(const QString& strWorkstation);
     // 20261006 ZJH 主线程：引擎改了这个工位的运行数据（见类头）。开着的对位窗口据此刷新品种页与标定页
     void runtimeDataChanged(const QString& strWorkstation);
+    // 20261007 ZJH P2-5b 主线程：PLC 的 FCPI 要切显示工位（nIndex = P1 原值：0 全部，k 第 k 个工位）
+    void displaySwitchRequested(const QString& strWorkstation, int nIndex);
+    // 20261007 ZJH P2-5b 主线程：PLC 的 FPEP / FPCP 清空 / 复制了品种，定位模板要跟着（nOp = AlignProductOp 整数值）
+    void productOpRequested(const QString& strWorkstation, int nOp, int nSrc, int nDst);
 
 private:
     // 20261006 ZJH 合并区里一个工位攒着的东西

@@ -19,6 +19,7 @@
 // 线程：只在界面线程用。AlignDataStore::editProducts 的回调在写锁里执行，回调里只改副本、不调 store 的任何写接口。
 // ============================================================================
 #include "AlignHooks.h"   // AlignHooks、AlignTone、AlignStationStatus、AlignImportOutcome
+#include "AlignTeachFlow.h" // 20261007 ZJH P2-5b AlignTeachContext（虚拟对象示教页的前置校验上下文）
 
 #include <QJsonObject>    // 草稿与已写入的 align 段
 #include <QObject>        // 信号
@@ -102,7 +103,7 @@ public:
 
     // ---------------- 导入 ----------------
     // 20261005 ZJH 调导入钩子。成功：重读方案、发 solutionEdited、记审计；失败：方案与数据都不动（钩子的约定），*pOut 带报告
-    bool runImport(const QString& strDir, bool bAllowUnsupported, AlignImportOutcome* pOut);
+    bool runImport(const QString& strDir, const AlignImportChoice& choice, AlignImportOutcome* pOut);   // 20261007 ZJH P2-5b 选项改成结构（R-127 勾选）
 
     // ---------------- 运行 ----------------
     QVector<AlignStationStatus> status() const;               // 20261005 ZJH 各工位运行状态（没接钩子空表）
@@ -110,6 +111,16 @@ public:
     // 20261006 ZJH P1-6b：引擎改了某工位的运行数据（FOFS 补偿、FSPC 切品种、FSSV 存品种、FCLB / FCCI 标定；组合根经 AlignBridge 投回主线程后调）。
     // 只发 productsChanged(该工位下标)，窗口据此刷新品种页与标定页——不重读方案、不碰攒着的结构改动。草稿里没有这个工位：什么都不做
     void noteRuntimeDataChanged(const QString& strWorkstation);
+
+    // ---------------- 20261007 ZJH P2-5b 虚拟对象示教（08 §4.4.2、UI-34）----------------
+    // 示教页此刻知道的事：引擎在不在跑、位置数 / 分离 / 扩展数（草稿）、当前品种开没开虚拟对象（运行数据）、各位置映射了哪些节点（已写进方案的）。
+    // 引擎结果（vecObjectOk / vecVirtualOk）与「算过偏移」由页自己填
+    AlignTeachContext teachContext(int nWs) const;
+    // 20261007 ZJH 投一步给引擎（不阻塞）：要「对位设置」权限、钩子接着；失败 *pErr 说原因。「保存」记一条审计（偏移写进品种并落盘）
+    bool postTeach(int nWs, const AlignTeachRequest& req, QString* pErr);
+    bool teachState(int nWs, AlignTeachState* pOut) const;   // 20261007 ZJH 引擎里那一份示教状态（没接 / 没装配返回假）
+    // 20261007 ZJH P2-5b μm 显示（系统级 change2um，草稿里的值：勾了立刻按 μm 显示，存储仍是 mm）
+    bool umDisplay() const;
 
 signals:
     // 20261005 ZJH 结构页状态行要换一句话（eTone：Ng 红 = 退回 / 重装失败；Warn 琥珀 = 写了但有告警；Ok 绿 = 写入并重装生效）

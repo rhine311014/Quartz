@@ -507,6 +507,9 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignWiring.cpp
     # 20261007 ZJH P2-5a：按品种编辑模板的组合根钩子，同理编进测试目标（TestBvTemplateEdit 用真钩子驱动逻辑层）
     ${CMAKE_SOURCE_DIR}/src/10应用/BvTemplateWiring.cpp
+    # 20261007 ZJH P2-5b：手动选点端口与品种动作同步的组合根源文件，同理编进测试目标（TestAlignP25bWiring）
+    ${CMAKE_SOURCE_DIR}/src/10应用/ManualPickBroker.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/AlignProductOps.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -677,6 +680,12 @@ add_executable(quartz_tests
     # 20261006 ZJH P1-6b：对位界面接线。AlignBridge 的跨线程投递与合并（用例线程扮引擎线程、QCoreApplication 事件循环推进）、
     # 运行数据改动经桥转到界面模型；组合根钩子的端到端在 TestAlignAssembler（重装停起顺序、起停、状态映射与开销）与 TestAlignImport（导入 → 重装 → 引擎在跑）
     TestAlignWiring.cpp
+    # 20261007 ZJH P2-5b：对位界面其余 P2 条目。纯逻辑（就地手动选点队列、虚拟对象示教前置校验、FCPI 切显示、μm 显示换算与字段表）；
+    # 组合根（手动选点端口经真引擎 + 取图变换换算、品种动作同步定位模板、桥投递、共用相机三个以上位置的变换来源、配置项）；
+    # 界面冒烟（自身 exe 的 --align-ui-child 子进程：就地选点提示条、虚拟对象示教页、μm 显示、导入勾选）
+    TestAlignRunAssist.cpp
+    TestAlignP25bWiring.cpp
+    TestAlignUi.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

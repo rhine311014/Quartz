@@ -14,6 +14,7 @@
 // ============================================================================
 #include "BvTemplateEdit.h"   // ui::BvTemplateHooks（09界面/对位页）
 
+#include <QPointF>       // 20261007 ZJH P2-5b 手动选点的点
 #include <QString>
 #include <QVariantMap>
 #include <functional>
@@ -37,5 +38,9 @@ bool bvTransferActive(const QVariantMap& nodeParams);
 // 20261007 ZJH 把相机原图按节点参数做同一组取图变换（bv::applyImageTransfer：Gamma → Bayer → 旋转 → 镜像 → 形态学），交回**深拷贝**的变换后图
 // （不钉相机池块，可跨帧持有）。不改动图像时原样深拷贝；失败返回假并写原因
 bool bvTransferWorkImage(const QVariantMap& nodeParams, const HalconCpp::HImage& hoIn, HalconCpp::HImage* pOut, QString* pErr);
+
+// 20261007 ZJH P2-5b 手动选点（R-119 ④）：运行画面那一格显示的是相机原图（nWidth × nHeight），操作员点在原图上；定位节点（与引擎）要的是
+// 取图变换之后的坐标——按节点参数的旋转 / 镜像（bv::transferPoint，像素中心口径）换过去。不旋转不镜像原样交回
+QPointF bvPickToNodePoint(const QVariantMap& nodeParams, int nWidth, int nHeight, const QPointF& ptRaw);
 
 }  // namespace quartz::app

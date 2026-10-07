@@ -80,6 +80,8 @@
 #include "AlignPageModel.h"  // 20261006 ZJH BV 对位 P1-6b：窗口的逻辑层（运行数据改动的落点、Debug 夹具走「导入」同一条路）
 #include "BvConfigImporter.h" // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_CAMERA 只读预读 BV 目录列出（工位, 相机号）
 #include "BvTemplateWiring.h" // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的组合根钩子（模板缺省 / 跨键校验 / 精定位规范化 / 取图变换）
+#include "ManualPickBroker.h" // 20261007 ZJH BV 对位 P2-5b：手动选点端口（引擎线程 ↔ 运行画面就地点选）
+#include "AlignProductOps.h"  // 20261007 ZJH BV 对位 P2-5b：PLC 品种动作（FPEP / FPCP）→ 定位模板跟着清 / 拷
 #include <QTabWidget>        // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_TAB 切对位窗口页签
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()
 #include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
@@ -493,6 +495,8 @@ int main(int argc, char* argv[]) {
     // 20261006 ZJH BV 对位 P1-6b：引擎状态桥。**声明在 alignAsm 之前**——引擎的状态监听裸持它的指针，alignAsm 析构时停引擎还会再报一次状态，
     // 逆序析构要求桥比 alignAsm 活得久（同 linkBridge 与 linkAsm 的既有顺序契约）
     quartz::ui::AlignBridge alignBridge;
+    // 20261007 ZJH BV 对位 P2-5b：手动选点端口。**声明在 alignAsm 之前**——引擎借用它给的端口，逆序析构时引擎先停、端口后死
+    quartz::app::ManualPickBroker manualPick;
     // 20261006 ZJH BV 对位 P1-4D：对位接线。**声明在装配器之后**——逆序析构时它先死：先停引擎、关位置端口、摘掉挂在装配器上的拆工位钩子，
     // 装配器析构时调 stopAll 就不会回调到已死的对象。引擎借用装配器的通道与工位，顺序反了就是悬空
     quartz::app::AlignAssembler alignAsm;
@@ -532,6 +536,18 @@ int main(int argc, char* argv[]) {
     // 开机装配建出来的引擎就带着监听（之后每次重装新建的引擎由 AlignAssembler 自动挂）
     quartz::app::AlignWiring alignWiring(solution, registry, assembler, alignAsm, alignBridge);
     alignWiring.attachStatusListener();
+    // 20261007 ZJH BV 对位 P2-5b：引擎的手动选点端口（按工位名一个）、FCPI 与品种动作监听（引擎线程上调，只投递到主线程）
+    alignAsm.setManualPickPortProvider([&manualPick](const QString& strWs) { return manualPick.portFor(strWs); });
+    alignAsm.setDisplaySwitchListener([&alignBridge](const QString& strWs, int nIndex) { alignBridge.postDisplaySwitch(strWs, nIndex); });
+    alignAsm.setProductOpListener([&alignBridge](const QString& strWs, const quartz::align::AlignProductOpEvent& ev) {
+        alignBridge.postProductOp(strWs, static_cast<int>(ev.eOp), ev.nSrc, ev.nDst);
+    });
+    // 20261007 ZJH 手动选点的点：画面那一格是相机原图，引擎要定位节点坐标系（取图变换之后，R-119 ④）——按节点参数换算（主线程，读方案）
+    manualPick.setPointMapper([&solution](const QString& strStation, const QString& strNode, int nW, int nH, const QPointF& pt) {
+        const quartz::vision::StationDef* pSt = solution.station(strStation);                    // 20261007 ZJH 位置工位
+        const quartz::vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;          // 20261007 ZJH 定位节点
+        return pNode ? quartz::app::bvPickToNodePoint(pNode->params.toMap(), nW, nH, pt) : pt;     // 20261007 ZJH 换算（找不到节点原样）
+    });
     // 20260904 ZJH S1-b Task 6：构造签名是 (Solution&, ToolRegistry&, records)，不传 registry.typeNames() 与
     // assembler.stationNames()——窗口自己持 solution/registry 的引用，工位名从 solution.stations 按
     // strExecutor=="local" 现取；两份原来在这里算好再拷进去的 QStringList 快照就不需要了。
@@ -1550,6 +1566,39 @@ int main(int argc, char* argv[]) {
     QObject::connect(&alignBridge, &quartz::ui::AlignBridge::runtimeDataChanged, &alignWin, [&alignWin](const QString& strWs) {
         if (alignWin.isVisible()) alignWin.model()->noteRuntimeDataChanged(strWs);
     });
+    // 20261007 ZJH BV 对位 P2-5b：就地手动选点——经纪人把请求 / 撤销交给运行画面，运行画面的回答交回经纪人；主窗口在才接请求
+    manualPick.setUiSink([&window](const quartz::ui::AlignManualPickPrompt& p) { window.beginManualPick(p); },
+                         [&window](quint64 nId) { window.withdrawManualPick(nId); });
+    window.setManualPickAnswerFn([&manualPick](const quartz::ui::AlignManualPickAnswer& a) { manualPick.answer(a); });
+    manualPick.setAvailable(true);
+    // 20261007 ZJH 主窗口要关了：不再接新请求、入口摘掉（关窗时还在等的已按放弃回答，见 RunWindow::closeEvent）
+    QObject::connect(&window, &quartz::ui::RunWindow::closing, &window, [&manualPick] {
+        manualPick.setAvailable(false);
+        manualPick.setUiSink({}, {});
+    });
+    // 20261007 ZJH BV 对位 P2-5b：PLC 的 FCPI 切显示工位（UI-14）——运行画面只铺那个 BV 工位的位置工位（同值不重复切）
+    QObject::connect(&alignBridge, &quartz::ui::AlignBridge::displaySwitchRequested, &window, [&window](const QString&, int nIndex) {
+        window.applyAlignDisplaySwitch(nIndex);
+    });
+    // 20261007 ZJH BV 对位 P2-5b：PLC 的 FPEP / FPCP 清空 / 复制了品种——定位模板（位置工位 BV 粗定位节点的品种模板）跟着清 / 拷，
+    // 编辑区、运行画面、模板设置窗口重读（对位窗口的品种页由 runtimeDataChanged 刷新：这几条指令改了品种表）
+    QObject::connect(&alignBridge, &quartz::ui::AlignBridge::productOpRequested, &window,
+                     [&solution, &registry, &bvHooks, &editor, &window, &setup](const QString& strWs, int nOp, int nSrc, int nDst) {
+        quartz::ui::BvTemplateEditor ed(solution, registry);    // 20261007 ZJH 无状态的编辑器（状态在节点参数里）
+        ed.setHooks(bvHooks);                                   // 20261007 ZJH 同编辑区那一套钩子
+        quartz::app::AlignProductOpOutcome out;                 // 20261007 ZJH 结果
+        const bool bOk = quartz::app::applyAlignProductOp(ed, solution.align, strWs, nOp, nSrc, nDst, &out);   // 20261007 ZJH 清 / 拷
+        for (const QString& strNote : out.lstNotes) QZ_LOGI("main", QStringLiteral("品种动作 %1：%2").arg(strWs, strNote));   // 20261007 ZJH 逐条留痕
+        if (!bOk) QZ_LOGW("main", QStringLiteral("品种动作 %1 有节点没同步成（见上一条）").arg(strWs));
+        if (out.nNodesChanged > 0) {                            // 20261007 ZJH 改了节点：几处界面重读
+            editor.refreshParams();
+            window.refreshParams();
+            setup.refreshParams();
+        }
+        const QString strWhat = nOp == 1 ? QCoreApplication::translate("quartz::app::main", "复制品种 %1 → %2").arg(nSrc + 1).arg(nDst + 1)
+                                         : QCoreApplication::translate("quartz::app::main", "清空品种 %1").arg(nDst + 1);   // 20261007 ZJH 动作
+        window.footerHint(QCoreApplication::translate("quartz::app::main", "PLC %1（%2）：定位模板已同步 %3 个节点").arg(strWhat, strWs).arg(out.nNodesChanged), 5000);   // 20261007 ZJH 底栏说一句
+    });
     // 20261006 ZJH 主窗口关了对位窗口一起关（互不为父子，quitOnLastWindowClosed 会等它）。停手中的结构改动已在主窗口存盘前写掉（见上面
     // setBeforeCloseSaveFn），这里的 closeEvent 不会再写、也不会再重装
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &alignWin, [&alignWin] { alignWin.close(); });
@@ -1617,7 +1666,9 @@ int main(int argc, char* argv[]) {
                 }
                 quartz::ui::AlignImportOutcome out;   // 20261006 ZJH 导入结果
                 // 20261006 ZJH 与「导入」按钮同一条路（权限再核一次、先写掉攒着的结构改动、成功后重读 / 审计 / 发信号）
-                const bool bOk = alignWin.model()->runImport(strDevImport, bAllow, &out);
+                quartz::ui::AlignImportChoice choice;   // 20261007 ZJH P2-5b 导入的两个勾选（夹具只给「不支持的项只标记」，取图变换照 BV）
+                choice.bAllowUnsupported = bAllow;      // 20261007 ZJH 同环境变量
+                const bool bOk = alignWin.model()->runImport(strDevImport, choice, &out);
                 alignWiring.setImportOptions(optBefore);   // 20261006 ZJH 恢复原映射
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ALIGN_IMPORT：%1；BV 工位 %2；位置工位 %3；原因 %4；告警 %5 条")
                                     .arg(bOk ? QStringLiteral("成功") : QStringLiteral("失败"), out.lstWorkstations.join(QStringLiteral(", ")),
@@ -1660,6 +1711,69 @@ int main(int argc, char* argv[]) {
                 }
                 QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ALIGN_TAB：对位窗口里没有页签「%1」").arg(strText));
             });
+        }
+        // 20261007 ZJH BV 对位 P2-5b：QUARTZ_DEV_MANUAL_PICK=<工位>[@毫秒]（缺省 10 s）—— 在运行画面摆一次就地手动选点（截图核对提示条用；
+        // 请求号 990001 是夹具自造的，经纪人不认识，确认 / 放弃的回答会被忽略，不碰任何引擎）。
+        // QUARTZ_DEV_MANUAL_PICK_AT=<列>,<行>[@毫秒]（缺省再晚 1.5 s）—— 与左键点图同一条路落一个点（十字、「确认」亮）
+        // 20261007 ZJH BV 对位 P2-5b：QUARTZ_DEV_BV_TEMPLATE=<工位>/<节点>[@毫秒]（缺省 14 s）—— 走「改模板」同一条路（RunWindow::openBvTemplateEditor：
+        // 两道权限、切调机态、编辑区跳到节点、「BV 模板」条预选对位当前品种），截图核对「BV 模板」条用
+        QString strDevBvTpl = qEnvironmentVariable("QUARTZ_DEV_BV_TEMPLATE");   // 20261007 ZJH 工位/节点（可带 @毫秒）
+        if (!strDevBvTpl.isEmpty()) {
+            int nTplAtMs = 14000;                                                 // 20261007 ZJH 缺省 14 s（排在导入之后）
+            const qsizetype nTplAt = strDevBvTpl.lastIndexOf(QLatin1Char('@'));   // 20261007 ZJH 最后一个 @
+            if (nTplAt > 0) {                                                     // 20261007 ZJH 带了 @毫秒：拆开
+                bool bOk = false;
+                const int nMs = strDevBvTpl.mid(nTplAt + 1).toInt(&bOk);
+                if (bOk && nMs > 0) { nTplAtMs = nMs; strDevBvTpl = strDevBvTpl.left(nTplAt); }
+            }
+            const qsizetype nSlash = strDevBvTpl.indexOf(QLatin1Char('/'));       // 20261007 ZJH 工位 / 节点分隔
+            if (nSlash > 0) {
+                const QString strSt = strDevBvTpl.left(nSlash);                   // 20261007 ZJH 工位
+                const QString strNd = strDevBvTpl.mid(nSlash + 1);                // 20261007 ZJH 节点
+                QTimer::singleShot(nTplAtMs, &window, [&window, strSt, strNd] {
+                    QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_BV_TEMPLATE：改模板 %1/%2").arg(strSt, strNd));
+                    window.openBvTemplateEditor(strSt, strNd);
+                });
+            }
+        }
+        QString strDevPick = qEnvironmentVariable("QUARTZ_DEV_MANUAL_PICK");   // 20261007 ZJH 工位名（可带 @毫秒）
+        if (!strDevPick.isEmpty()) {
+            int nPickAtMs = 10000;                                               // 20261007 ZJH 缺省 10 s（工位先出几帧画面）
+            const qsizetype nPickAt = strDevPick.lastIndexOf(QLatin1Char('@'));  // 20261007 ZJH 最后一个 @
+            if (nPickAt > 0) {                                                   // 20261007 ZJH 带了 @毫秒：拆开
+                bool bOk = false;
+                const int nMs = strDevPick.mid(nPickAt + 1).toInt(&bOk);
+                if (bOk && nMs > 0) { nPickAtMs = nMs; strDevPick = strDevPick.left(nPickAt); }
+            }
+            QTimer::singleShot(nPickAtMs, &window, [&window, &solution, strDevPick] {
+                quartz::ui::AlignManualPickPrompt p;                             // 20261007 ZJH 夹具自造的请求
+                p.nId = 990001;                                                  // 20261007 ZJH 经纪人不认识的号
+                p.strWorkstation = QStringLiteral("WS0");                        // 20261007 ZJH 标题用
+                p.nPosition = 0;                                                 // 20261007 ZJH 位置 1
+                p.strStation = strDevPick;                                       // 20261007 ZJH 那一格
+                const quartz::vision::StationDef* pSt = solution.station(strDevPick);   // 20261007 ZJH 取它第一个节点名点名
+                p.strNode = (pSt && !pSt->flow.nodes.isEmpty()) ? pSt->flow.nodes.last().strName : QString();
+                p.nProduct = 1;                                                  // 20261007 ZJH 品种 2
+                p.nTimeoutMs = 60000;                                            // 20261007 ZJH 缺省上限
+                QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_MANUAL_PICK：在工位「%1」摆一次就地手动选点").arg(strDevPick));
+                window.beginManualPick(p);
+            });
+            QString strDevPickAt = qEnvironmentVariable("QUARTZ_DEV_MANUAL_PICK_AT");   // 20261007 ZJH 落点（列,行[@毫秒]）
+            if (!strDevPickAt.isEmpty()) {
+                int nAtMs = nPickAtMs + 1500;                                    // 20261007 ZJH 缺省提示条出来之后 1.5 s
+                const qsizetype nAtAt = strDevPickAt.lastIndexOf(QLatin1Char('@'));
+                if (nAtAt > 0) {
+                    bool bOk = false;
+                    const int nMs = strDevPickAt.mid(nAtAt + 1).toInt(&bOk);
+                    if (bOk && nMs > 0) { nAtMs = nMs; strDevPickAt = strDevPickAt.left(nAtAt); }
+                }
+                const QStringList lstXY = strDevPickAt.split(QLatin1Char(','));   // 20261007 ZJH 列、行
+                const double dX = lstXY.value(0).toDouble();
+                const double dY = lstXY.value(1).toDouble();
+                QTimer::singleShot(nAtMs, &window, [&window, dX, dY] {
+                    QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_MANUAL_PICK_AT：点 (%1, %2) → %3").arg(dX).arg(dY).arg(window.manualPickAt(dX, dY) ? QStringLiteral("落点") : QStringLiteral("没点上")));
+                });
+            }
         }
     }
 #endif

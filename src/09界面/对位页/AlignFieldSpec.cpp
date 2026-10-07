@@ -225,6 +225,11 @@ QVector<AlignFieldSpec> alignSystemFieldSpecs() {
     vec.push_back(plainField("checkModeOnly", strGroup, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "只用检查模式"),   // 20261005 ZJH 字段 checkModeOnly
                              AlignFieldKind::Bool,
                              QCoreApplication::translate("quartz::ui::AlignFieldSpec", "CheckModeOnly：装载品种时强制检查模式（BV 读写都强制为真）")));
+    // 20261007 ZJH P2-5b μm 显示（BV Change2um，S-CFG-19 / UI-17）
+    vec.push_back(plainField("change2um", strGroup, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "精度与补偿按 μm 显示"),   // 20261007 ZJH 字段 change2um
+                             AlignFieldKind::Bool,
+                             QCoreApplication::translate("quartz::ui::AlignFieldSpec", "Change2um：品种页的精度、基础补偿、补偿 1..25 的 X / Y 以 μm 显示（2 位小数），θ 仍为度；"
+                                                         "存储始终是 mm，补偿上限按 mm 判（修正 BV 拿 μm 比 mm 的缺陷）")));
     return vec;   // 20261005 ZJH 返回
 }
 
@@ -381,6 +386,25 @@ QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
                              QStringLiteral("BenchTarget")));
     vec.push_back(plainField("options.benchObject", strGrpOpt, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "对位后保留对象结果"), AlignFieldKind::Bool,   // 20261005 ZJH 字段 options.benchObject
                              QStringLiteral("BenchObject")));
+    // 20261007 ZJH P2-5b 手动选点（S-HSK-12、04 §4.6、QU-10）：定位重拍之后仍失败时在运行画面该位置的图上就地点选
+    vec.push_back(plainField("options.manualAfTarSearchFail", strGrpOpt, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "目标定位失败手动选点"),   // 20261007 ZJH 字段
+                             AlignFieldKind::Bool,
+                             QCoreApplication::translate("quartz::ui::AlignFieldSpec", "ManualAfTarSearchFail：目标重拍之后仍找不到时，运行画面在该位置的图上提示人点 Mark（不弹窗）")));
+    vec.push_back(plainField("options.manualAfObjSearchFail", strGrpOpt, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "对象定位失败手动选点"),   // 20261007 ZJH 字段
+                             AlignFieldKind::Bool, QStringLiteral("ManualAfObjSearchFail")));
+    vec.push_back(plainField("options.setVisionManualSearchToPlc", strGrpOpt, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "手动选点通知 PLC"),   // 20261007 ZJH 字段
+                             AlignFieldKind::Bool,
+                             QCoreApplication::translate("quartz::ui::AlignFieldSpec", "SetVisionManualSearchToPLC：等人点之前写 B+56 = 1（单字 B+23），结束写 0")));
+    vec.push_back(numField("options.manualPickTimeoutMs", strGrpOpt, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "手动选点等多久"), AlignFieldKind::Int,   // 20261007 ZJH 字段
+                           1000, 600000, 0, QStringLiteral("ms"),
+                           QCoreApplication::translate("quartz::ui::AlignFieldSpec", "Quartz 加的上限（QU-10；BV 没有超时、不点就一直挂着）：到点按「没选」失败回复 PLC。缺省 60000 ms")));
+    // 20261007 ZJH P2-5b D-149 修正开关（专家级，缺省假 = 照 BV）
+    AlignFieldSpec specNow = plainField("options.applyVirtualParamsNow", strGrpOpt,   // 20261007 ZJH 字段
+                                        QCoreApplication::translate("quartz::ui::AlignFieldSpec", "FVAS / FVPC 改了立刻生效（修正）"), AlignFieldKind::Bool,
+                                        QCoreApplication::translate("quartz::ui::AlignFieldSpec", "D-149 修正开关（BV 没有）：PLC 的 FVAS 改的虚拟对象使能、FVPC 读入的产品尺寸，"
+                                                                    "下一条指令就进对位计算。不勾 = 照 BV：要到切品种 / 重启 / 界面改品种参数才生效"));
+    specNow.bExpert = true;   // 20261007 ZJH 专家级：勾「显示专家项」才摆
+    vec.push_back(specNow);
     return vec;   // 20261005 ZJH 返回
 }
 
@@ -559,6 +583,51 @@ bool alignIsLimitedOffsetPath(const QString& strPath, int* pnAxis) {
     }
     if (pnAxis) *pnAxis = nAxis;   // 20261005 ZJH 调用方要轴号才给
     return true;                   // 20261005 ZJH 是受约束的补偿值
+}
+
+// ---------------------------------------------------------------------------
+// 20261007 ZJH P2-5b μm 显示
+// ---------------------------------------------------------------------------
+
+bool alignUmScaledPath(const QString& strPath) {
+    // 20261007 ZJH 精度 X / Y（BV 对位参数页精度框；θ 不换）
+    if (strPath == QStringLiteral("precision[0]") || strPath == QStringLiteral("precision[1]")) {
+        return true;
+    }
+    int nAxis = -1;   // 20261007 ZJH 补偿的轴号
+    // 20261007 ZJH 基础补偿与补偿 1..25（受补偿上限约束的那几张）的 X / Y；下料 / 目标固定补偿不换（07 §8.4）
+    return alignIsLimitedOffsetPath(strPath, &nAxis) && nAxis <= 1;
+}
+
+double alignToDisplay(const QString& strPath, double dStore, bool bUm) {
+    return (bUm && alignUmScaledPath(strPath)) ? dStore * 1000.0 : dStore;   // 20261007 ZJH mm → μm（PRECISIONXYUNIT = 1000）
+}
+
+double alignFromDisplay(const QString& strPath, double dDisplay, bool bUm) {
+    return (bUm && alignUmScaledPath(strPath)) ? dDisplay / 1000.0 : dDisplay;   // 20261007 ZJH μm → mm
+}
+
+int alignDisplayDecimals(const QString& strPath, bool bUm, int nDefault) {
+    if (!bUm) return nDefault;                    // 20261007 ZJH mm 模式：照原来的
+    if (alignUmScaledPath(strPath)) return 2;     // 20261007 ZJH μm：%.2f（BV PRECISIONXYUNIT 显示）
+    int nAxis = -1;                               // 20261007 ZJH 补偿的轴号
+    // 20261007 ZJH 精度 θ 与补偿 θ：μm 模式下 BV 按 %.4f 显示（07 §8.4）
+    if (strPath == QStringLiteral("precision[2]") || (alignIsLimitedOffsetPath(strPath, &nAxis) && nAxis == 2)) return 4;
+    return nDefault;                              // 20261007 ZJH 其余（下料 / 目标固定补偿…）不变
+}
+
+AlignFieldSpec alignFieldForDisplay(const AlignFieldSpec& spec, bool bUm) {
+    AlignFieldSpec s = spec;                                       // 20261007 ZJH 拷一份改
+    if (!bUm) return s;                                            // 20261007 ZJH mm 模式：原样
+    if (alignUmScaledPath(s.strPath)) {                            // 20261007 ZJH 要换算的
+        s.dMin = alignToDisplay(s.strPath, s.dMin, true);          // 20261007 ZJH 下限 × 1000
+        s.dMax = alignToDisplay(s.strPath, s.dMax, true);          // 20261007 ZJH 上限 × 1000
+        s.nDecimals = 2;                                           // 20261007 ZJH 2 位
+        s.strUnit = QStringLiteral("μm");                          // 20261007 ZJH 单位
+        return s;                                                  // 20261007 ZJH 交回
+    }
+    s.nDecimals = alignDisplayDecimals(s.strPath, true, s.nDecimals);   // 20261007 ZJH θ 4 位，其余不变
+    return s;                                                      // 20261007 ZJH 交回
 }
 
 // ---------------------------------------------------------------------------

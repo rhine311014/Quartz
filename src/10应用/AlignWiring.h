@@ -32,6 +32,7 @@
 // 本对象必须比拿着钩子的窗口活得久（main.cpp 里声明在方案之后、运行画面与对位窗口之前）。
 // ============================================================================
 #include "AlignConfig.h"   // align::AlignConfig：没装配好时解析方案 align 段的缓存
+#include "AlignEngineTypes.h"   // 20261007 ZJH P2-5b align::AlignVirtualTeachRequest / AlignVirtualTeachState（示教两份 POD 的互换）
 #include "AlignHooks.h"    // ui::AlignHooks、ui::AlignStationStatus、ui::AlignImportOutcome
 #include "AlignImport.h"   // AlignImportOptions、importBvAlign
 
@@ -96,7 +97,7 @@ public:
     vision::Solution* solution() { return &m_solution; }                 // 20261006 ZJH fnSolution
     align::AlignDataStore* store(const QString& strWorkstation);         // 20261006 ZJH fnStore（没有给空指针）
     bool rebuild(bool bRunAfter, QString* pErr);                         // 20261006 ZJH fnRebuild（见文件头）
-    bool importDir(const QString& strDir, bool bAllowUnsupported, ui::AlignImportOutcome* pOut);   // 20261006 ZJH fnImport（见文件头）
+    bool importDir(const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut);   // 20261006 ZJH fnImport（见文件头；20261007 ZJH P2-5b 选项结构）
     QVector<ui::AlignStationStatus> status() const;                      // 20261006 ZJH fnStatus（见文件头：不碰引擎的状态锁）
     // 20261006 ZJH 状态表的一行（纯函数，用例直接驱动）：ws 结构配置；pEntry 状态桥的主线程缓存（可空 = 引擎从没报过）；
     // bAssembled 对位接线里有这个工位；bRunning 引擎在跑；pChannel 这一代通道池里它的 PLC 通道（可空 = 不在当前装配里）
@@ -107,6 +108,13 @@ public:
     void reloadToolParams(const QString& strWorkstation);                // 20261007 ZJH P2-3 评审 M1 fnReloadToolParams（见文件头）
     // 20261007 ZJH P2-5a 评审 m9：这个 BV 工位的对位引擎此刻在执行一条指令（在跑且 inCommand；任意线程读原子量）。没装配 / 没在跑 = 假
     bool engineBusy(const QString& strWorkstation) const;
+    // 20261007 ZJH P2-5b fnVirtualTeach：投一步虚拟对象示教给这个工位的引擎（AlignEngine::postVirtualTeach；不阻塞）。没装配 / 没在跑 / 排队满返回假并写原因
+    bool virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, QString* pErr);
+    // 20261007 ZJH P2-5b fnVirtualTeachState：引擎状态快照里的示教状态（取一次快照，碰引擎的状态锁：只在示教页等结果时调）。没装配返回假
+    bool virtualTeachState(const QString& strWorkstation, ui::AlignTeachState* pOut) const;
+    // 20261007 ZJH P2-5b 两份 POD 的互换（纯函数，用例直接核）
+    static align::AlignVirtualTeachRequest toEngineTeach(const ui::AlignTeachRequest& req);
+    static ui::AlignTeachState fromEngineTeach(const align::AlignVirtualTeachState& st);
 
 private:
     // 20261006 ZJH 状态表按哪份结构配置列工位：装配好的那份；没装配好时解析方案的 align 段（文本没变不重新解析）；都没有返回空指针

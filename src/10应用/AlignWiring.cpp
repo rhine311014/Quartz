@@ -52,13 +52,15 @@ ui::AlignHooks AlignWiring::makeHooks() {
     hooks.fnSolution = [this] { return solution(); };                                            // 20261006 ZJH 方案
     hooks.fnStore = [this](const QString& strWs) { return store(strWs); };                       // 20261006 ZJH 运行数据
     hooks.fnRebuild = [this](bool bRunAfter, QString* pErr) { return rebuild(bRunAfter, pErr); }; // 20261006 ZJH 只重装对位
-    hooks.fnImport = [this](const QString& strDir, bool bAllow, ui::AlignImportOutcome* pOut) {   // 20261006 ZJH BV 导入
-        return importDir(strDir, bAllow, pOut);   // 20261006 ZJH 转给本体
+    hooks.fnImport = [this](const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut) {   // 20261006 ZJH BV 导入
+        return importDir(strDir, choice, pOut);   // 20261006 ZJH 转给本体
     };
     hooks.fnStatus = [this] { return status(); };                                                // 20261006 ZJH 状态表
     hooks.fnStartStop = [this](bool bStart, QString* pErr) { return startStop(bStart, pErr); };  // 20261006 ZJH 起停
     hooks.fnRunning = [this] { return running(); };                                              // 20261006 ZJH 在不在跑
     hooks.fnReloadToolParams = [this](const QString& strWs) { reloadToolParams(strWs); };        // 20261007 ZJH P2-3 评审 M1 对位工具重载
+    hooks.fnVirtualTeach = [this](const QString& strWs, const ui::AlignTeachRequest& req, QString* pErr) { return virtualTeach(strWs, req, pErr); };   // 20261007 ZJH P2-5b 示教一步
+    hooks.fnVirtualTeachState = [this](const QString& strWs, ui::AlignTeachState* pOut) { return virtualTeachState(strWs, pOut); };                   // 20261007 ZJH P2-5b 示教状态
     return hooks;   // 20261006 ZJH 交给窗口
 }
 
@@ -74,6 +76,50 @@ void AlignWiring::reloadToolParams(const QString& strWorkstation) {
 bool AlignWiring::engineBusy(const QString& strWorkstation) const {
     const align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);       // 20261007 ZJH 这个工位装配好的引擎（没有为空）
     return pEngine != nullptr && pEngine->isRunning() && pEngine->inCommand();   // 20261007 ZJH 在跑且手上有一条指令
+}
+
+align::AlignVirtualTeachRequest AlignWiring::toEngineTeach(const ui::AlignTeachRequest& req) {
+    align::AlignVirtualTeachRequest r;   // 20261007 ZJH 引擎那一份
+    switch (req.eStep) {                 // 20261007 ZJH 五步逐个对应（枚举全覆盖、不写 default）
+        case ui::AlignTeachStep::SnapObject: r.eOp = align::AlignVirtualTeachOp::SnapObject; break;         // 20261007 ZJH 搜对象
+        case ui::AlignTeachStep::SnapVirtual: r.eOp = align::AlignVirtualTeachOp::SnapVirtual; break;       // 20261007 ZJH 搜虚拟对象
+        case ui::AlignTeachStep::Compute: r.eOp = align::AlignVirtualTeachOp::Compute; break;               // 20261007 ZJH 计算
+        case ui::AlignTeachStep::ComputeManual: r.eOp = align::AlignVirtualTeachOp::ComputeManual; break;   // 20261007 ZJH 手输计算
+        case ui::AlignTeachStep::Save: r.eOp = align::AlignVirtualTeachOp::Save; break;                     // 20261007 ZJH 保存
+    }
+    r.nPos = req.nPos;                                                     // 20261007 ZJH 位置
+    r.nEx = req.nEx;                                                       // 20261007 ZJH 扩展号
+    for (const QPointF& pt : req.vecManual) r.vecManual.push_back(align::Vec2{pt.x(), pt.y()});    // 20261007 ZJH 手输偏移
+    for (const QPointF& pt : req.vecOffsets) r.vecOffsets.push_back(align::Vec2{pt.x(), pt.y()});  // 20261007 ZJH 要存的偏移
+    return r;   // 20261007 ZJH 交回
+}
+
+ui::AlignTeachState AlignWiring::fromEngineTeach(const align::AlignVirtualTeachState& st) {
+    ui::AlignTeachState s;               // 20261007 ZJH 界面那一份
+    s.nSeq = st.nSeq;                    // 20261007 ZJH 步数
+    s.bLastOk = st.bLastOk;              // 20261007 ZJH 最近一步成没成
+    s.strLastError = st.strLastError;    // 20261007 ZJH 失败原因
+    s.vecObjectOk = st.vecObjectOk;      // 20261007 ZJH 对象结果
+    s.vecVirtualOk = st.vecVirtualOk;    // 20261007 ZJH 虚拟对象结果
+    for (const align::Vec2& v : st.vecOffsets) s.vecOffsets.push_back(QPointF(v.dX, v.dY));   // 20261007 ZJH 偏移
+    return s;   // 20261007 ZJH 交回
+}
+
+bool AlignWiring::virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, QString* pErr) {
+    align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎
+    // 20261007 ZJH 没装配好：说原因
+    if (pEngine == nullptr) {
+        if (pErr != nullptr) *pErr = QCoreApplication::translate("quartz::app::AlignWiring", "对位工位 %1 没有装配好（方案里没有它，或装配失败）").arg(strWorkstation);
+        return false;
+    }
+    return pEngine->postVirtualTeach(toEngineTeach(req), pErr);   // 20261007 ZJH 投（没在跑 / 排队满引擎自己说原因）
+}
+
+bool AlignWiring::virtualTeachState(const QString& strWorkstation, ui::AlignTeachState* pOut) const {
+    const align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎
+    if (pEngine == nullptr || pOut == nullptr) return false;                 // 20261007 ZJH 没有
+    *pOut = fromEngineTeach(pEngine->status().virtualTeach);                 // 20261007 ZJH 快照里的那一份
+    return true;                                                             // 20261007 ZJH 取到了
 }
 
 align::AlignDataStore* AlignWiring::store(const QString& strWorkstation) {
@@ -142,12 +188,13 @@ bool AlignWiring::rebuild(bool bRunAfter, QString* pErr) {
     return true;   // 20261006 ZJH 重装并起好
 }
 
-bool AlignWiring::importDir(const QString& strDir, bool bAllowUnsupported, ui::AlignImportOutcome* pOut) {
+bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut) {
     ui::AlignImportOutcome out;                                // 20261006 ZJH 结果（失败也带报告）
     const bool bLineWasRunning = m_assembler.started();        // 20261006 ZJH 导入前产线在不在跑（导入完按它决定起不起产线）
     const bool bAlignWasRunning = m_alignAsm.isRunning();      // 20261006 ZJH 导入前对位在不在跑（importBvAlign 会把它停掉）
     AlignImportOptions opt = m_importBase;                     // 20261006 ZJH 基础选项（数据根、相机映射）
-    opt.bAllowUnsupported = bAllowUnsupported;                 // 20261006 ZJH 界面勾的「不支持的项只标记」
+    opt.bAllowUnsupported = choice.bAllowUnsupported;          // 20261006 ZJH 界面勾的「不支持的项只标记」
+    opt.bOwnPosTransfer = choice.bOwnPosTransfer;              // 20261007 ZJH P2-5b 界面勾的「共用相机各位置用自己的取图变换」（R-127，缺省关 = 照 BV）
     // 20261006 ZJH ⓪ 评审 m9：导入会整批换工位、强制重读编辑区——别处没了断的草稿先问一声（应用 / 丢弃 / 取消），取消就不导入、什么都不动
     if (m_fnBeforeImport) {
         QString strWhy;   // 20261006 ZJH 不导入的原因

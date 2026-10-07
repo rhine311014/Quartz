@@ -413,13 +413,15 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
     if (!in.readBool(QStringLiteral("VObjectEnable"), BvKeyRule::Required, &p.bVirtualObjectEnable, pErr)) return false;   // 20261006 ZJH 虚拟对象使能
     // 20261007 ZJH P2-3 评审 m6：BV vcBaseVisionAlign::GetVirtualObjectMarkEnable（vsBaseVisionAlign.cpp:59197-59214）在平台选项
     // ShowVirtualObjectTemplate 关着（缺键按 0，结构缺省 FALSE）时把当前品种内存里的使能改成 FALSE；运行页刷新按钮时就调它
-    //（DlgVisionRunAlignInfo.cpp:1114 / 1312），之后任一次存品种落盘 0、对位工具下次重载按没开跑。这道门控 Quartz 暂不做（P2-5 定），
-    // 导入照原值、告警点名
+    //（DlgVisionRunAlignInfo.cpp:1114 / 1312），之后任一次存品种落盘 0、对位工具下次重载按没开跑。
+    // 20261007 ZJH P2-5b D-175 主会话裁定：导入时有效值 = VObjectEnable ∧ ShowVirtualObjectTemplate（与 BV 稳态一致：运行页一刷新就关掉），
+    // 告警点名；不做运行期门控（Quartz 没有这个平台选项）
     if (p.bVirtualObjectEnable && platformOptionSwitch(ws, "ShowVirtualObjectTemplate") == 0) {
+        p.bVirtualObjectEnable = false;   // 20261007 ZJH 按 BV 稳态导成 0
         ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("VObjectEnable")),
                          QCoreApplication::translate("BvImport", "虚拟对象 Mark 已启用，但平台选项 ShowVirtualObjectTemplate（显示虚拟对象模板）关着：BV 运行页一刷新就把"
-                                                                 "当前品种内存里的虚拟对象使能改成 0，之后存品种落盘 0、对位工具重载后按没开跑；Quartz 照原值导入"
-                                                                 "（这道门控待 P2-5 定），导入后核对"),
+                                                                 "当前品种内存里的虚拟对象使能改成 0、之后存品种落盘 0，对位按没开跑——Quartz 按这个稳态导成 0"
+                                                                 "（差异登记表 D-175）；要用虚拟对象，导入后在对位窗口品种页打开"),
                          QStringLiteral("ShowVirtualObjectTemplate"));
     }
     {

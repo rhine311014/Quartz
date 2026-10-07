@@ -36,6 +36,16 @@ void HalconViewPort::setReadoutSink(std::function<void(const QString&)> fnSink) 
     if (fnSink) m_connReadout = QObject::connect(m_pView, &HalconView::cursorReadout, m_pView, std::move(fnSink));
 }
 
+void HalconViewPort::setPickSink(std::function<void(double, double)> fnSink) {
+    QObject::disconnect(m_connPick);   // 20261007 ZJH P2-5b 换回调：先断开上一条（替换不叠加）
+    // 20261007 ZJH HalconView 报（行、列），点选回调要（列、行）——在这里转置；上下文用视图本身（视图一死连接自动断）
+    if (fnSink) {
+        m_connPick = QObject::connect(m_pView, &HalconView::pixelClicked, m_pView, [fn = std::move(fnSink)](double dRow, double dCol) { fn(dCol, dRow); });
+    }
+}
+
+void HalconViewPort::setPickMarker(bool bShow, double dX, double dY) { m_pView->setPickMarker(bShow, dY, dX); }   // 20261007 ZJH P2-5b 视图按（行、列）存
+
 // ---------------- GlImageView ----------------
 
 GlViewPort::GlViewPort(QWidget* pParent) : m_pView(new GlImageView(pParent)) {}
@@ -52,6 +62,15 @@ void GlViewPort::setReadoutSink(std::function<void(const QString&)> fnSink) {
     QObject::disconnect(m_connReadout);   // 20260929 ZJH 同 HalconViewPort：替换不叠加
     if (fnSink) m_connReadout = QObject::connect(m_pView, &GlImageView::cursorReadout, m_pView, std::move(fnSink));
 }
+
+void GlViewPort::setPickSink(std::function<void(double, double)> fnSink) {
+    QObject::disconnect(m_connPick);   // 20261007 ZJH P2-5b 同 HalconViewPort：替换不叠加
+    if (fnSink) {
+        m_connPick = QObject::connect(m_pView, &GlImageView::pixelClicked, m_pView, [fn = std::move(fnSink)](double dRow, double dCol) { fn(dCol, dRow); });
+    }
+}
+
+void GlViewPort::setPickMarker(bool bShow, double dX, double dY) { m_pView->setPickMarker(bShow, dY, dX); }   // 20261007 ZJH P2-5b 视图按（行、列）存
 
 std::unique_ptr<ImageViewPort> makeImageViewPort(ViewEngine engine, QWidget* pParent) {
     // 20260913 ZJH 每个进程记一条「现在用的是哪个引擎」。工位格有 1–9 个，用静态标志只记第一次——

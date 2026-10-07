@@ -45,6 +45,8 @@
 #include <QHash>          // 相机映射
 #include <QString>        // 路径与名字
 #include <QStringList>    // 告警
+#include <QVector>        // 20261007 ZJH P2-5b 共用相机位置表
+#include <array>          // 20261007 ZJH P2-5b 预处理五项原值
 
 namespace quartz::vision {
 class Solution;       // 20261006 ZJH 前置声明：只改它的几段
@@ -84,6 +86,25 @@ struct AlignImportOptions {
 
 // 20261006 ZJH 相机映射的键（"WS0#0"）
 QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex);
+
+// 20261007 ZJH P2-5b（P2-4b 评审修正交来）：共用一台相机的几个位置在 BV 里实际用谁变换好的图（采集回调 ImageProcess，B:35024-35176；
+// GetSameTransferPosIndex，B:35642-35660；规则见差异登记表 R-127）。从 importBvAlign 里拆出的纯函数，三个以上位置共用一台相机那一支有用例
+struct AlignPosTransferKey {
+    int nPos = 0;                                  // 20261007 ZJH 位置号（0 起）
+    int nCam = 0;                                  // 20261007 ZJH 相机号
+    std::array<int, 5> arrPreRaw{0, 0, 0, 1, 1};   // 20261007 ZJH 预处理五项原值（UsePreProcessParam / MorphType / MorphStructType / CustomCoreWidth / CustomCoreHeight）
+    bool bGammaOn = false;                         // 20261007 ZJH GammaCorrectionEnable 非 0
+    double dGamma = 1.0;                           // 20261007 ZJH Gamma 原值
+};
+struct AlignTransferSource {
+    int nSource = 0;            // 20261007 ZJH BV 里这个位置实际用哪个位置的变换（自己变换 = 自己）
+    bool bByShutter = false;    // 20261007 ZJH 沿用的原因：真 = 开了「搜索切曝光」且预处理与 Gamma 相同；假 = 没开切曝光（自己变换时无意义）
+};
+// 20261007 ZJH 两个位置在 BV IsCamTransferSame 的口径下相同：预处理五项原值逐项相同，且 Gamma 都关、或都开且 |Δγ| ≤ 0.001（不比旋转 / 镜像）
+bool alignCamTransferSame(const AlignPosTransferKey& a, const AlignPosTransferKey& b);
+// 20261007 ZJH 每个位置号 → 它的来源。规则：同一台相机的位置按位置号升序；第一个自己变换；没开切曝光的后面位置一律用第一个的；开了的在**本帧已自己变换过的**
+// 位置里按位置号升序找第一个相同的，找到用它的、找不到自己变换（并成为后面位置可复用的对象）
+QHash<int, AlignTransferSource> alignTransferSources(const QVector<AlignPosTransferKey>& vecPos, bool bSearchShutter);
 // 20261006 ZJH 位置工位名（"WS0-位置1"：位置号 k 从 0 起，名字里 +1 与 BV 界面的「位置1」一致）
 QString alignImportStationName(const QString& strWorkstation, int nPosition);
 

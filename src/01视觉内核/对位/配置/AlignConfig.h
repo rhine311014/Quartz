@@ -74,6 +74,9 @@ struct AlignSystemConfig {
     int nMaxFaJobNums = 10;      // 20261005 ZJH nMaxFAJobNums：每工位大品种数（单层模式下就是品种数）
     int nMaxChildJobNums = 5;    // 20261005 ZJH MaxChildJobNums：每个大品种的小品种数（只在大小品种模式生效）
     bool bCheckModeOnly = false; // 20261005 ZJH CheckModeOnly：导入时 BV 文件里有这个键即视为真（C-10，S-CFG-07）
+    // 20261007 ZJH P2-5b Change2um（SystemOptionConfig 第 21 项，结构缺省 0）：品种界面的精度、基础补偿、补偿 1..25 的 X / Y 以 μm 显示（2 位小数），
+    // θ 仍为度 4 位小数；存储始终是 mm（07 §8.4、R-39、UI-17）。只影响界面显示与输入换算，引擎不读
+    bool bChange2um = false;
     QJsonObject extra;           // 20261005 ZJH 未知键（如导入时原样带过来的 P2 系统选项）
 };
 
@@ -187,6 +190,9 @@ struct AlignPlatformOptions {
     // 20261006 ZJH P2-3 EnableTargetAndObjectPositionVirtualMode（结构缺省 0）：系统级「目标与对象位置虚拟模式」总开关。开着时品种的位置虚拟才生效
     //（分离 8 位置走 Case3）；不分离工位开着它 BV 每次对位都失败（02 §2.5.1 分派没有对应情形），FVPC 也据它决定改模式还是只读尺寸
     bool bPositionVirtualMode = false;
+    // 20261007 ZJH P2-5b Quartz 自己的项（D-149 修正开关，BV 没有）：FVAS 改的虚拟对象使能与 FVPC 读入的产品尺寸立刻进对位计算。
+    // 缺省假 = 照 BV（启动 / 切品种 / 界面改品种参数时才锁存，FVAS / FVPC 只落盘）；组合根装配时转成 AlignEngineOptions::bApplyVirtualParamsNow
+    bool bApplyVirtualParamsNow = false;
     QJsonObject extra;                          // 20261005 ZJH 未知键（P2+ 平台选项原样保留）
 };
 

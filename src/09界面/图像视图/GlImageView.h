@@ -112,6 +112,8 @@ public:
     void setNodeFilter(const QString& strNode);     // 空串 = 画全部节点的图元（与 HalconView 同语义）
 
     void setCrosshairVisible(bool bVisible);        // 十字线跟随鼠标
+    // 20261007 ZJH P2-5b 手动选点的落点标记（图像坐标：行、列）；bShow 假 = 去掉。画在叠加之上（与 HalconView::setPickMarker 同形）
+    void setPickMarker(bool bShow, double dRow, double dCol);
     bool crosshairVisible() const { return m_bCrosshair; }
     // 20260913 ZJH 两点测距（U-02）：开着时左键点两下量距离，右键清除。结果是**图像像素**；
     // M5 标定落地后这里会多一个 mm 读数，那时再改（现在给 mm 等于凭空捏一个比例）
@@ -146,6 +148,9 @@ signals:
     // 鼠标移动（在图上报坐标与原值，图外只报尺寸）；离开控件只报尺寸；换帧时鼠标还停在图上就按光标位置重读；无图发空串。
     // 同样的字不重发（鼠标在同一像素里挪、实况同值换帧都不白刷标签）；没人接这个信号时换帧不做重读
     void cursorReadout(const QString& strText);
+    // 20261007 ZJH P2-5b 左键在图上点了一下（按下松开位移 < 3 px、不在测距模式），带图像坐标（行、列）。与 HalconView::pixelClicked 同名同形，
+    // 工位格经窄接口 ImageViewPort::setPickSink 接它（BV 对位「就地手动选点」）
+    void pixelClicked(double dRow, double dCol);
     void zoomChanged(double dImagePixelsPerScreenPixel);           // 缩放比变化
     void measureChanged(double dPixels);                           // 两点测距结果（图像像素），清除时发 -1
     void glUnavailable(const QString& strReason);                  // 拿不到 3.3 Core：调用方应回落 HalconView
@@ -227,6 +232,9 @@ private:
     // 存成 x/y 早晚会有人按 (x=row) 用错。列 < 0 表示光标不在图上
     QPointF m_ptCursorImage{-1.0, -1.0};
     QVector<QPointF> m_vecMeasurePts;                 // 测距的两个端点（图像坐标，行在前），最多 2 个
+    QPoint  m_ptPressPos;                             // 20261007 ZJH P2-5b 左键按下的位置（松手时判「点了一下」还是拖动）
+    bool    m_bPickMarker = false;                    // 20261007 ZJH P2-5b 画不画手动选点的落点标记
+    QPointF m_ptPickMarker;                           // 20261007 ZJH P2-5b 落点（行、列）
     QString m_strLastReadout;                         // 20260929 ZJH 最近一次发出的 cursorReadout 文字（去重用）
 };
 

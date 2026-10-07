@@ -98,6 +98,8 @@ public:
     // 开始 ROI 编辑——这些动作都要求画面上就是底图（在替身上画 ROI，坐标会落在另一张图上）。
     // beginStaticImage **不**撤：宿主换底图时自己决定替身留不留（试跑回填时先留着旧的、紧接着换新的，免得闪一下底图）
     void setDisplayOverride(const HalconCpp::HImage& hoImage, bool bDrawOverlays, const QString& strReadoutLabel);
+    // 20261007 ZJH P2-5b BV 对位「就地手动选点」的落点标记（图像坐标：行、列）；bShow 假 = 去掉。画在叠加之上，冻结时也立刻重画
+    void setPickMarker(bool bShow, double dRow, double dCol);
     void clearDisplayOverride();                                   // 撤掉替身，回到底图（宿主主动撤，不发信号）
     bool hasDisplayOverride() const { return m_hoOverride.IsInitialized(); }
 
@@ -231,6 +233,9 @@ private:
     void pollRoiLive(bool bForceSettle);            // 读一次手柄：变了报「在动」，停住 / 强制时报「停住」
     void reportZoomIfChanged();                     // 倍率变了才发 zoomChanged
     bool                                       m_bPartValid = false;
+    bool                                       m_bPickMarker = false;   // 20261007 ZJH P2-5b 画不画手动选点的落点标记
+    double                                     m_dPickRow = 0.0;        // 20261007 ZJH 落点行
+    double                                     m_dPickCol = 0.0;        // 20261007 ZJH 落点列
     // 20260907 ZJH SM P2 Task 6：静态底图会话 + 编辑区域叠显（beginStaticImage/setEditRegion 等公开接口用，
     // 见上方声明处的注释）
     HalconCpp::HImage          m_hoStatic;

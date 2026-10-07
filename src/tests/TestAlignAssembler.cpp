@@ -2013,3 +2013,67 @@ TEST_CASE("P1-5b 评审 m1 BV 导入停对位走拆工位同款收尾：在途�
     w.alignAsm.stop();
     w.assembler.stopAll();
 }
+
+// 20261007 ZJH P2-5b：对位接线把手动选点端口、FCPI / 品种动作监听接到每个引擎，D-149 修正开关从对位配置项进引擎选项
+namespace {
+// 20261007 ZJH 什么都不做的手动选点端口（只核接线）
+class NullPickPort final : public IManualPickPort {
+public:
+    bool beginPick(const ManualPickRequest&, QString*) override { return false; }
+    ManualPickState pollPick(quint64, ManualPickResult*) override { return ManualPickState::Cancelled; }
+    void cancelPick(quint64) override {}
+};
+}  // namespace
+
+TEST_CASE("P2-5b D-149 S-HSK-12 UI-14 对位接线：applyVirtualParamsNow（对位配置项，缺省假）进引擎选项；手动选点端口按工位名接到引擎；"
+          "PLC 的 FCPI / FPCP 经监听带着工位名交出（P1 原值、源 / 目的品种）") {
+    E2E w;
+    w.makeSolution(false, 0, false);
+    w.seedStore();
+    NullPickPort pick;                                   // 20261007 ZJH 端口（活得比接线久：先建）
+    QStringList lstAsked;                                // 20261007 ZJH 端口来源被问过的工位名
+    std::mutex mtx;                                      // 20261007 ZJH 护事件表（引擎线程上写）
+    std::vector<QString> vecEvents;                      // 20261007 ZJH 收到的事件
+    w.alignAsm.setManualPickPortProvider([&](const QString& strWs) -> IManualPickPort* { lstAsked << strWs; return &pick; });
+    w.alignAsm.setDisplaySwitchListener([&](const QString& strWs, int n) {
+        std::lock_guard<std::mutex> l(mtx);
+        vecEvents.push_back(QStringLiteral("D %1 %2").arg(strWs).arg(n));
+    });
+    w.alignAsm.setProductOpListener([&](const QString& strWs, const AlignProductOpEvent& ev) {
+        std::lock_guard<std::mutex> l(mtx);
+        vecEvents.push_back(QStringLiteral("P %1 %2 %3 %4").arg(strWs).arg(static_cast<int>(ev.eOp)).arg(ev.nSrc).arg(ev.nDst));
+    });
+    // 20261007 ZJH 缺省：修正开关关
+    w.assembleAndStart();
+    AlignEngine* pEngine = w.alignAsm.engine(QStringLiteral("WS0"));
+    REQUIRE(pEngine != nullptr);
+    CHECK_FALSE(pEngine->options().bApplyVirtualParamsNow);
+    CHECK(pEngine->manualPickPort() == &pick);
+    CHECK(lstAsked.contains(QStringLiteral("WS0")));
+    // 20261007 ZJH FCPI P1 = 1（系统里 1 个对位工位）、FPCP 品种 1 → 2
+    const PlcSeen r81 = plcCommand(w.plc, 81, {1, 0, 0, 0, 0});
+    CHECK(r81.nCode == 81);
+    CHECK(r81.nR == 0);
+    const PlcSeen r88 = plcCommand(w.plc, 88, {1, 1, 2, 1, 0});
+    CHECK(r88.nCode == 88);
+    CHECK(r88.nR == 0);
+    {
+        std::lock_guard<std::mutex> l(mtx);
+        REQUIRE(vecEvents.size() == 2);
+        CHECK(vecEvents[0] == QStringLiteral("D WS0 1"));
+        CHECK(vecEvents[1] == QStringLiteral("P WS0 1 0 1"));   // 20261007 ZJH Copied（1）、源 0、目的 1（0 起）
+    }
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+    // 20261007 ZJH 打开修正开关：结构配置变了 → 新引擎带着它，端口照样接上
+    AlignConfig cfg = alignConfigOf(false);
+    cfg.vecWorkstations[0].options.bApplyVirtualParamsNow = true;
+    w.solution.align = cfg.toJson();
+    w.assembleAndStart();
+    pEngine = w.alignAsm.engine(QStringLiteral("WS0"));
+    REQUIRE(pEngine != nullptr);
+    CHECK(pEngine->options().bApplyVirtualParamsNow);
+    CHECK(pEngine->manualPickPort() == &pick);
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}

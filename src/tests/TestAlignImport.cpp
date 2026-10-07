@@ -1739,7 +1739,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     // ---- 20261006 ZJH ① 失败：目录不对 → 返回假、原因带回、方案一个字不动、不重装、不通知 ----
     {
         AlignImportOutcome outBad;
-        CHECK_FALSE(wiring.importDir(root.tmp.path() + QStringLiteral("/nope"), false, &outBad));
+        CHECK_FALSE(wiring.importDir(root.tmp.path() + QStringLiteral("/nope"), quartz::ui::AlignImportChoice{}, &outBad));
         CHECK_FALSE(outBad.bOk);
         CHECK_FALSE(outBad.strError.isEmpty());
         CHECK(sol.stations.isEmpty());
@@ -1753,7 +1753,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
         strRefuseImport = QStringLiteral("编辑区的改动还没了断");   // i18n: skip
         const int nBeforeCalls = nBeforeImport;   // 20261006 ZJH 之前调过几次
         AlignImportOutcome outCancel;
-        CHECK_FALSE(wiring.importDir(fx.strRoot, false, &outCancel));
+        CHECK_FALSE(wiring.importDir(fx.strRoot, quartz::ui::AlignImportChoice{}, &outCancel));
         CHECK(nBeforeImport == nBeforeCalls + 1);
         CHECK(outCancel.strError.contains(strRefuseImport));
         CHECK(sol.stations.isEmpty());
@@ -1765,7 +1765,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     }
     // ---- 20261006 ZJH ② 成功：对位原来停着 → 全量重装起产线、不起对位；运行画面得到通知 ----
     AlignImportOutcome out;
-    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, false, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
+    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, quartz::ui::AlignImportChoice{}, &out), s8(out.strError + QStringLiteral("\n") + out.report.toText()));
     INFO("告警：", s8(out.lstWarnings.join(QLatin1Char('\n'))));
     CHECK(out.bOk);
     CHECK(out.lstStations == QStringList{QString::fromUtf8(kStation0), QString::fromUtf8(kStation1)});
@@ -1806,7 +1806,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     }, 5000));
     // ---- 20261006 ZJH ④ 再导一次：对位原来在跑 → 导入后照起；工位不重复 ----
     AlignImportOutcome out2;
-    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, false, &out2), s8(out2.strError));
+    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, quartz::ui::AlignImportChoice{}, &out2), s8(out2.strError));
     CHECK(nReassemble == 2);
     CHECK(bLastLine);
     CHECK_FALSE(bLastAlign);   // 20261006 ZJH 评审 m2：全量重装不起对位，导入路径在产线起来之后自己起（起不来只告警、不回滚产线）
@@ -1823,7 +1823,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
                  QStringLiteral("<EnableCimDataSend>1</EnableCimDataSend>"));
     REQUIRE(wiring.running());
     AlignImportOutcome out3;
-    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, true, &out3), s8(out3.strError));
+    REQUIRE_MESSAGE(wiring.importDir(fx.strRoot, quartz::ui::AlignImportChoice{true, false}, &out3), s8(out3.strError));
     INFO("告警：", s8(out3.lstWarnings.join(QLatin1Char('\n'))));
     CHECK(out3.bOk);
     CHECK(nReassemble == 3);

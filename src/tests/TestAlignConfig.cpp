@@ -159,6 +159,24 @@ TEST_CASE("P2-2b S-CMD-16 S-HSK-12 QU-10 X-47: 跨 PC 目标、手动选点三�
               .contains(QStringLiteral("options.manualPickTimeoutMs")));
 }
 
+TEST_CASE("P2-5b UI-17 D-149: 系统级 change2um（μm 显示）与平台选项 applyVirtualParamsNow（D-149 修正开关）缺省关、是有类型字段（不落 extra），往返字节恒等；类型不对点名") {
+    const AlignConfig cfg0 = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
+    CHECK_FALSE(cfg0.system.bChange2um);                                       // 20261007 ZJH 缺省 0（BV 结构缺省）
+    REQUIRE(cfg0.vecWorkstations.size() == 1);
+    CHECK_FALSE(cfg0.vecWorkstations.at(0).options.bApplyVirtualParamsNow);   // 20261007 ZJH 缺省假 = 照 BV
+    const AlignConfig cfg = parseOk(obj(R"({ "system": { "change2um": true }, "workstations": [ { "name": "WS0", "options": { "applyVirtualParamsNow": true } } ] })"));
+    CHECK(cfg.system.bChange2um);
+    CHECK(cfg.system.extra.isEmpty());
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    CHECK(cfg.vecWorkstations.at(0).options.bApplyVirtualParamsNow);
+    CHECK(cfg.vecWorkstations.at(0).options.extra.isEmpty());
+    const QJsonObject j = cfg.toJson();
+    CHECK(bytesOf(parseOk(j).toJson()) == bytesOf(j));
+    CHECK(parseErr(obj(R"({ "system": { "change2um": 3 }, "workstations": [ { "name": "WS0" } ] })")).contains(QStringLiteral("change2um")));
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "options": { "applyVirtualParamsNow": "yes" } } ] })"))
+              .contains(QStringLiteral("options.applyVirtualParamsNow")));
+}
+
 TEST_CASE("P2-3 07 §5 S-PIX-09: 位置虚拟总开关 positionVirtualMode（缺省关）与位置的虚拟对象节点 virtualObject 往返字节恒等；没配虚拟对象节点的位置不写这个键；"
           "配了虚拟对象节点却没有工位点名拒绝；引用检查覆盖虚拟对象节点") {
     // 20261006 ZJH 缺省：关、没有虚拟对象节点

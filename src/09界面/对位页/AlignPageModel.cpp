@@ -113,6 +113,70 @@ void AlignPageModel::reload() {
     }
 }
 
+AlignTeachContext AlignPageModel::teachContext(int nWs) const {
+    AlignTeachContext c;                                                         // 20261007 ZJH 输出
+    c.bEngineRunning = engineRunning();                                          // 20261007 ZJH 引擎在不在跑
+    const QJsonObject oWs = draftWorkstation(nWs);                               // 20261007 ZJH 工位（草稿）
+    c.nPositionNum = workstationPosNum(nWs);                                     // 20261007 ZJH 位置数
+    c.bSeparate = oWs.value(QStringLiteral("targetObjectSeparate")).toBool();    // 20261007 ZJH 分离
+    c.nExtensionNum = oWs.value(QStringLiteral("calibExtensionNum")).toInt(0);   // 20261007 ZJH 扩展数
+    // 20261007 ZJH 当前品种开没开虚拟对象（运行数据；不能用 = 不知道）
+    if (const auto pTable = products(nWs)) {
+        const int nCur = pTable->nCurrentIndex;                                  // 20261007 ZJH 当前品种
+        if (nCur >= 0 && nCur < pTable->vecProducts.size()) {
+            c.bProductKnown = true;                                              // 20261007 ZJH 知道
+            c.bProductVirtual = pTable->vecProducts.at(nCur).bVirtualObjectEnable;   // 20261007 ZJH 开没开
+        }
+    }
+    // 20261007 ZJH 各位置映射的对象 / 虚拟对象节点：按**已写进方案**的映射（引擎按它装的）
+    c.vecObjectNode = QVector<bool>(std::max(0, c.nPositionNum), false);
+    c.vecVirtualNode = QVector<bool>(std::max(0, c.nPositionNum), false);
+    const QJsonArray arrWs = m_joApplied.value(QStringLiteral("workstations")).toArray();   // 20261007 ZJH 已写入的工位表
+    for (const QJsonValue& vWs : arrWs) {
+        const QJsonObject o = vWs.toObject();
+        if (o.value(QStringLiteral("name")).toString() != workstationName(nWs)) continue;   // 20261007 ZJH 按名找这个工位
+        for (const QJsonValue& vPos : o.value(QStringLiteral("positions")).toArray()) {
+            const QJsonObject oPos = vPos.toObject();                                        // 20261007 ZJH 一个位置
+            const int k = oPos.value(QStringLiteral("index")).toInt(-1);                     // 20261007 ZJH 位置号
+            if (k < 0 || k >= c.nPositionNum || oPos.value(QStringLiteral("station")).toString().isEmpty()) continue;   // 20261007 ZJH 越界 / 没映射工位
+            c.vecObjectNode[k] = !alignJsonGet(oPos, QStringLiteral("object.node")).toString().isEmpty();          // 20261007 ZJH 对象节点
+            c.vecVirtualNode[k] = !alignJsonGet(oPos, QStringLiteral("virtualObject.node")).toString().isEmpty();  // 20261007 ZJH 虚拟对象节点
+        }
+    }
+    return c;   // 20261007 ZJH 交回
+}
+
+bool AlignPageModel::postTeach(int nWs, const AlignTeachRequest& req, QString* pErr) {
+    const auto fnFail = [pErr](const QString& strWhy) {   // 20261007 ZJH 统一的失败出口
+        if (pErr) *pErr = strWhy;
+        return false;
+    };
+    if (!canEdit()) return fnFail(tr("需要「对位设置」权限"));                         // 20261007 ZJH 权限（示教改品种数据）
+    if (!m_hooks.fnVirtualTeach) return fnFail(tr("虚拟对象示教没接上（组合根还没接）"));   // 20261007 ZJH 没接钩子
+    const QString strWs = workstationName(nWs);                                       // 20261007 ZJH 工位名
+    if (strWs.isEmpty()) return fnFail(tr("没有这个对位工位"));                        // 20261007 ZJH 越界
+    QString strErr;                                                                   // 20261007 ZJH 钩子给的原因
+    if (!m_hooks.fnVirtualTeach(strWs, req, &strErr)) return fnFail(strErr);          // 20261007 ZJH 投不进去（没在跑 / 排队满）
+    // 20261007 ZJH 保存：偏移写进品种并落盘——记审计（扩展号与 N 个偏移，mm）
+    if (req.eStep == AlignTeachStep::Save) {
+        QStringList lst;                                                              // 20261007 ZJH 偏移文字
+        for (const QPointF& pt : req.vecOffsets) lst << QStringLiteral("(%1, %2)").arg(pt.x(), 0, 'f', 6).arg(pt.y(), 0, 'f', 6);
+        audit(QStringLiteral("对位 %1 虚拟对象偏移（扩展 %2）").arg(strWs).arg(req.nEx + 1), QString(), lst.join(QStringLiteral(" ")));   // i18n: skip
+    }
+    return true;   // 20261007 ZJH 投进去了（结果看示教状态的 nSeq）
+}
+
+bool AlignPageModel::teachState(int nWs, AlignTeachState* pOut) const {
+    if (!m_hooks.fnVirtualTeachState) return false;                // 20261007 ZJH 没接
+    const QString strWs = workstationName(nWs);                    // 20261007 ZJH 工位名
+    if (strWs.isEmpty()) return false;                             // 20261007 ZJH 越界
+    return m_hooks.fnVirtualTeachState(strWs, pOut);               // 20261007 ZJH 引擎那一份
+}
+
+bool AlignPageModel::umDisplay() const {
+    return m_joDraft.value(QStringLiteral("system")).toObject().value(QStringLiteral("change2um")).toBool();   // 20261007 ZJH 草稿里的开关
+}
+
 QJsonObject AlignPageModel::appliedAlign() const {
     return m_joApplied;   // 20261007 ZJH P2-5a 评审 m4：上次重读 / 写入方案时的那份
 }
@@ -747,7 +811,7 @@ std::shared_ptr<const quartz::align::AlignCalibRecord> AlignPageModel::calib(int
 // 20261005 ZJH 导入
 // ============================================================================
 
-bool AlignPageModel::runImport(const QString& strDir, bool bAllowUnsupported, AlignImportOutcome* pOut) {
+bool AlignPageModel::runImport(const QString& strDir, const AlignImportChoice& choice, AlignImportOutcome* pOut) {
     AlignImportOutcome out;   // 20261005 ZJH 结果
     const auto fnFail = [&](const QString& strWhy) {   // 20261005 ZJH 统一的失败出口（钩子没调到时）
         out.bOk = false;   // 20261005 ZJH 失败
@@ -763,7 +827,7 @@ bool AlignPageModel::runImport(const QString& strDir, bool bAllowUnsupported, Al
         return fnFail(tr("目录不存在：%1").arg(strDir));   // 20261005 ZJH 拒绝并说明
     }
     flushStructure();   // 20261005 ZJH 攒着的结构改动先写掉（导入会整段换掉 align，别让停手计时器之后把旧草稿写回去）
-    const bool bOk = m_hooks.fnImport(strDir, bAllowUnsupported, &out);   // 20261005 ZJH 导入（钩子的约定：失败什么都不动）
+    const bool bOk = m_hooks.fnImport(strDir, choice, &out);   // 20261005 ZJH 导入（钩子的约定：失败什么都不动；20261007 ZJH P2-5b 两个勾选一并带上）
     out.bOk = bOk;      // 20261005 ZJH 以返回值为准
     if (!bOk) {         // 20261005 ZJH 失败
         if (out.strError.isEmpty()) out.strError = tr("导入失败");   // 20261005 ZJH 钩子没给原因：给个兜底

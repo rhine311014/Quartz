@@ -85,6 +85,15 @@ bool bvTransferActive(const QVariantMap& nodeParams) {
     return !t.geometryIdentity() || t.bayer != bv::BvBayer::None || t.bPreProcess || (dGamma > 0.0 && dGamma != 1.0);  // 20261007 ZJH 有一步改动就算
 }
 
+QPointF bvPickToNodePoint(const QVariantMap& nodeParams, int nWidth, int nHeight, const QPointF& ptRaw) {
+    const bv::BvImageTransfer t = bv::transferFromParams(nodeParams);   // 20261007 ZJH 节点的取图变换（与插件同一个解析）
+    // 20261007 ZJH 不旋转不镜像（或图幅不明）：坐标不变（Gamma / Bayer / 形态学不动几何）
+    if (t.geometryIdentity() || nWidth <= 0 || nHeight <= 0) {
+        return ptRaw;
+    }
+    return bv::transferPoint(t, nWidth, nHeight, ptRaw);   // 20261007 ZJH 原图 → 变换后（与插件、导入同一个函数）
+}
+
 bool bvTransferWorkImage(const QVariantMap& nodeParams, const HalconCpp::HImage& hoIn, HalconCpp::HImage* pOut, QString* pErr) {
     try {                                                                                           // 20261007 ZJH HALCON 异常不外抛
         // 20261007 ZJH 不改动图像：原样深拷贝（调用方会跨帧持有，不能钉着相机池块）

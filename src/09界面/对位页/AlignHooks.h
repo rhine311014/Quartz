@@ -10,6 +10,7 @@
 // 线程：全部钩子只在界面线程上调。
 // ============================================================================
 #include <QDateTime>   // 最近指令的时间
+#include <QPointF>     // 20261007 ZJH P2-5b 示教偏移（Mark 坐标系 mm）
 #include <QString>     // 名字与说明
 #include <QStringList> // 工位名表、告警表
 #include <QVector>     // 状态表
@@ -89,6 +90,66 @@ struct AlignImportOutcome {
     int nTemplates = 0;                   // 20261006 ZJH 评审 m7：装进定位节点的模板份数（组合根填；界面模型记审计时带上，组合根不另记）
 };
 
+// ---------------------------------------------------------------------------
+// 20261007 ZJH P2-5b 手动选点（S-HSK-12、04 §4.6、UI-36、QU-10）：组合根的 ManualPickBroker 把引擎的 ManualPickRequest 翻成下面这份
+//（界面层不包含引擎头），交给运行画面在该位置的图上就地点选；界面的回答经 AlignManualPickAnswer 交回，组合根换算成定位节点坐标系再给引擎
+// ---------------------------------------------------------------------------
+struct AlignManualPickPrompt {
+    quint64 nId = 0;            // 20261007 ZJH 界面侧请求号（全进程唯一；回答与撤销都按它对号）
+    QString strWorkstation;     // 20261007 ZJH BV 工位名（提示条标题）
+    int nMarkType = 0;          // 20261007 ZJH 0 目标 / 1 对象（BV WM_OBJ_TAR_MANUAL_SELECT_MARK 的 wParam）
+    int nPosition = -1;         // 20261007 ZJH BV 位置号（0 起）
+    QString strStation;         // 20261007 ZJH 这个位置的 Quartz 工位（取它那一格的画面当底图）
+    QString strNode;            // 20261007 ZJH 定位节点（提示条点名）
+    int nProduct = -1;          // 20261007 ZJH 当前品种（0 起）
+    qint64 nFrameTsUs = 0;      // 20261007 ZJH 定位失败那一帧的采集时刻（界面据此核对底图是不是这一帧）
+    int nImageWidth = 0;        // 20261007 ZJH 定位节点坐标系的图幅（取图变换之后，R-119）
+    int nImageHeight = 0;       // 20261007 ZJH 同上
+    int nTimeoutMs = 0;         // 20261007 ZJH 引擎等多久（倒计时；到点引擎会撤销）
+};
+// 20261007 ZJH P2-5b 界面对一次手动选点的回答
+struct AlignManualPickAnswer {
+    quint64 nId = 0;            // 20261007 ZJH 回答哪一次（AlignManualPickPrompt::nId）
+    bool bPicked = false;       // 20261007 ZJH 真 = 点好并确认；假 = 放弃（超时到期也按放弃）
+    double dX = 0.0;            // 20261007 ZJH 点在画面那一帧上的列（相机原图像素；组合根按定位节点的取图变换换算，R-119）
+    double dY = 0.0;            // 20261007 ZJH 行
+    int nFrameWidth = 0;        // 20261007 ZJH 画面那一帧的宽（原图图幅，换算用）
+    int nFrameHeight = 0;       // 20261007 ZJH 高
+};
+
+// ---------------------------------------------------------------------------
+// 20261007 ZJH P2-5b 虚拟对象示教（08 §4.4.2、UI-34）：对位窗口「虚拟对象」页 ↔ 组合根 ↔ AlignEngine::postVirtualTeach。界面层自己的 POD
+// ---------------------------------------------------------------------------
+enum class AlignTeachStep {
+    SnapObject,      // 20261007 ZJH 搜对象位置 k（BV SingleCameraAlignerObjectSearchExFOBJ）
+    SnapVirtual,     // 20261007 ZJH 搜虚拟对象位置 k（BV FVOJ）
+    Compute,         // 20261007 ZJH 按两张结果槽求偏移（在线搜索模式）
+    ComputeManual,   // 20261007 ZJH 手输偏移求（手动输入模式，只不分离 2 位置）
+    Save,            // 20261007 ZJH 存偏移（按扩展号写进品种并落盘）
+};
+struct AlignTeachRequest {
+    AlignTeachStep eStep = AlignTeachStep::SnapObject;   // 20261007 ZJH 哪一步
+    int nPos = 0;                                        // 20261007 ZJH 位置（0 起；两步搜索用）
+    int nEx = 0;                                         // 20261007 ZJH 扩展号（计算 / 存用）
+    QVector<QPointF> vecManual;                          // 20261007 ZJH 手输偏移（Mark 坐标系 mm，N 个）
+    QVector<QPointF> vecOffsets;                         // 20261007 ZJH 要存的偏移（N 个）
+};
+struct AlignTeachState {
+    quint64 nSeq = 0;               // 20261007 ZJH 引擎处理完的示教步数（投一步、等它涨 1）
+    bool bLastOk = false;           // 20261007 ZJH 最近一步成没成
+    QString strLastError;           // 20261007 ZJH 最近一步失败的原因（已翻译）
+    QVector<bool> vecObjectOk;      // 20261007 ZJH 各位置对象结果有没有（N 个）
+    QVector<bool> vecVirtualOk;     // 20261007 ZJH 各位置虚拟对象结果有没有（N 个）
+    QVector<QPointF> vecOffsets;    // 20261007 ZJH 最近一次计算出的偏移（N 个）
+};
+
+// 20261007 ZJH P2-5b 导入的选择（导入页的两个勾选）
+struct AlignImportChoice {
+    bool bAllowUnsupported = false;   // 20261007 ZJH 有不支持的项照样导入、只标记（迁移预演）
+    // 20261007 ZJH P2-4b 评审修正交来（D-183 / R-127）：共用相机的各位置用自己的取图变换（缺省关 = 照 BV；开了须重训模板、重做标定）
+    bool bOwnPosTransfer = false;
+};
+
 // 20261005 ZJH 组合根给对位界面的钩子。任何一个为空：对应功能如实提示「做不了」，不崩
 struct AlignHooks {
     // 20261005 ZJH 方案（取 / 改 Solution::align）。界面只改 align 段并置脏（markDirty），存盘走方案的「脏则存」三条路；
@@ -104,7 +165,8 @@ struct AlignHooks {
     // 失败返回假：方案与运行数据都不动，pOut->report 照样列出原因。
     // 20261006 ZJH P1-5b：导入本体是组合根的 app::importBvAlign（读 → 生成位置工位与节点参数 → 重训校验 → 落盘 → 换方案段 → 重新 load），
     // 它不重装；钩子实现（P1-6b）在它成功之后按自己的重装路径装配一次，原来在跑才起引擎
-    std::function<bool(const QString& strDir, bool bAllowUnsupported, AlignImportOutcome* pOut)> fnImport;
+    // 20261007 ZJH P2-5b：第二个参数由 bAllowUnsupported 改成 AlignImportChoice（加「共用相机各位置用自己的取图变换」，R-127）
+    std::function<bool(const QString& strDir, const AlignImportChoice& choice, AlignImportOutcome* pOut)> fnImport;
     // 20261005 ZJH 每个 BV 工位此刻的运行状态（运行页与运行画面的对位面板定时取）
     std::function<QVector<AlignStationStatus>()> fnStatus;
     // 20261005 ZJH 起 / 停对位引擎（bStart 真 = 起）。失败返回假并写原因
@@ -115,6 +177,11 @@ struct AlignHooks {
     // 按当前品种重新取虚拟对象使能与产品尺寸；引擎没在跑 / 没装配好什么都不做，下次启动自然按品种装）。品种页每写成功一项就调一次——
     // BV 界面改产品参数一定伴随一次工具重载（D-149 订正），只有 PLC 的 FVAS / FVPC 不重载。没接：品种照写，这两项要等停起才生效
     std::function<void(const QString& strWorkstation)> fnReloadToolParams;
+    // 20261007 ZJH P2-5b 虚拟对象示教：投一步给这个 BV 工位的对位引擎（不阻塞；引擎线程下一拍执行，一律不回复 PLC）。没装配 / 没在跑 / 排队满
+    // 返回假并写原因。没接：示教页整页说「没接上」
+    std::function<bool(const QString& strWorkstation, const AlignTeachRequest& req, QString* pErr)> fnVirtualTeach;
+    // 20261007 ZJH P2-5b 虚拟对象示教的状态（引擎状态快照里那一份；没装配返回假）。示教页只在等一步的结果时取（每 150 ms）
+    std::function<bool(const QString& strWorkstation, AlignTeachState* pOut)> fnVirtualTeachState;
 };
 
 }  // namespace quartz::ui

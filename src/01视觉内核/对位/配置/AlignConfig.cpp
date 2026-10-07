@@ -343,6 +343,7 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     if (!in.optInt("manualPickTimeoutMs", &p.nManualPickTimeoutMs, 1000, 600000, pErr)) return false;
     if (!in.optBool("sizeCheckAngleEnable", &p.bSizeCheckAngleEnable, pErr)) return false;             // 20261006 ZJH P2-2b 尺寸复核角度检查（X-47 修正开关）
     if (!in.optBool("positionVirtualMode", &p.bPositionVirtualMode, pErr)) return false;               // 20261006 ZJH P2-3 目标与对象位置虚拟模式总开关
+    if (!in.optBool("applyVirtualParamsNow", &p.bApplyVirtualParamsNow, pErr)) return false;           // 20261007 ZJH P2-5b D-149 修正开关
     p.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = p;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -399,6 +400,7 @@ QJsonObject optionsJson(const AlignPlatformOptions& p) {
     o.insert(QStringLiteral("manualPickTimeoutMs"), p.nManualPickTimeoutMs);              // 20261006 ZJH P2-2b 手动选点上限
     o.insert(QStringLiteral("sizeCheckAngleEnable"), p.bSizeCheckAngleEnable);            // 20261006 ZJH P2-2b 尺寸复核角度检查
     o.insert(QStringLiteral("positionVirtualMode"), p.bPositionVirtualMode);              // 20261006 ZJH P2-3 位置虚拟总开关
+    o.insert(QStringLiteral("applyVirtualParamsNow"), p.bApplyVirtualParamsNow);          // 20261007 ZJH P2-5b D-149 修正开关
     return o;   // 20261005 ZJH 返回
 }
 
@@ -518,6 +520,7 @@ bool readSystem(const QJsonObject& o, AlignSystemConfig* pOut, QString* pErr) {
     if (!in.optInt("maxFaJobNums", &s.nMaxFaJobNums, 0, 9999, pErr)) return false;                              // 20261005 ZJH 大品种数（0 按 1 计）
     if (!in.optInt("maxChildJobNums", &s.nMaxChildJobNums, 0, 9999, pErr)) return false;                        // 20261005 ZJH 小品种数
     if (!in.optBool("checkModeOnly", &s.bCheckModeOnly, pErr)) return false;                                    // 20261005 ZJH 强制检查模式
+    if (!in.optBool("change2um", &s.bChange2um, pErr)) return false;                                            // 20261007 ZJH P2-5b μm 显示
     s.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = s;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -532,6 +535,7 @@ QJsonObject systemJson(const AlignSystemConfig& s) {
     o.insert(QStringLiteral("maxFaJobNums"), s.nMaxFaJobNums);     // 20261005 ZJH 大品种数
     o.insert(QStringLiteral("maxChildJobNums"), s.nMaxChildJobNums);   // 20261005 ZJH 小品种数
     o.insert(QStringLiteral("checkModeOnly"), s.bCheckModeOnly);   // 20261005 ZJH 强制检查模式
+    o.insert(QStringLiteral("change2um"), s.bChange2um);           // 20261007 ZJH P2-5b μm 显示
     return o;   // 20261005 ZJH 返回
 }
 

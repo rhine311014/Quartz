@@ -993,6 +993,9 @@ TEST_CASE("P2-3 S-PIX-09 07 §6 BV 导入：VObjectEnable / VObjectOffset / Prod
                                     "<VObjectOffset><Offset1><X>-8.201499</X><Y>-8.317946</Y><D>0.000000</D><Extra>7</Extra></Offset1></VObjectOffset>"));
         replaceFirst(fx.p(strJob), QStringLiteral("<ObjectPositionVirtualMode>0</ObjectPositionVirtualMode><TargetPositionVirtualMode>0</TargetPositionVirtualMode>"),
                      QStringLiteral("<ObjectPositionVirtualMode>2</ObjectPositionVirtualMode><TargetPositionVirtualMode>3</TargetPositionVirtualMode>"));
+        // 20261007 ZJH P2-5b D-175：平台选项 ShowVirtualObjectTemplate 关着时使能按 BV 稳态导成 0——这条用例看的是字段读取，把平台选项打开
+        replaceFirst(fx.p(strWs), QStringLiteral("<ShowBend>0</ShowBend>"),
+                     QStringLiteral("<ShowBend>0</ShowBend>\n<ShowVirtualObjectTemplate>1</ShowVirtualObjectTemplate>"));
         BvImportResult res;
         QString strErr;
         INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
@@ -1050,8 +1053,8 @@ TEST_CASE("P2-3 S-PIX-09 07 §6 BV 导入：VObjectEnable / VObjectOffset / Prod
     }
 }
 
-TEST_CASE("P2-3 评审 m6 BV 导入：品种开了虚拟对象（VObjectEnable = 1）而平台选项 ShowVirtualObjectTemplate 关着（缺键按 0）——告警点名"
-          "（BV GetVirtualObjectMarkEnable 会把内存里的使能改成 0、之后存品种落盘 0；门控本身留 P2-5）；平台选项开着、或品种没开虚拟对象都不告警") {
+TEST_CASE("P2-3 评审 m6 / P2-5b D-175 BV 导入：品种开了虚拟对象（VObjectEnable = 1）而平台选项 ShowVirtualObjectTemplate 关着（缺键按 0）——"
+          "按 BV 稳态导成 0（BV GetVirtualObjectMarkEnable 把内存里的使能改成 0、之后存品种落盘 0）并告警点名；平台选项开着照 1 导、品种没开都不告警") {
     const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261007 ZJH 品种 001
     const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261007 ZJH 平台选项
     struct Case {
@@ -1080,7 +1083,8 @@ TEST_CASE("P2-3 评审 m6 BV 导入：品种开了虚拟对象（VObjectEnable =
         CHECK(res.report.hasCode(BvImportItemKind::Warning, QStringLiteral("ShowVirtualObjectTemplate"), QStringLiteral("WS0/Jobs/001")) == c.bWarn);   // 20261007 ZJH 告警点名在品种 001
         REQUIRE(res.vecData.size() == 1);
         REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
-        CHECK(res.vecData.at(0).products.vecProducts.at(0).bVirtualObjectEnable == c.bVirtual);   // 20261007 ZJH 使能原值照导（门控归 P2-5）
+        // 20261007 ZJH P2-5b D-175 主会话裁定：有效值 = VObjectEnable ∧ ShowVirtualObjectTemplate（BV 运行页刷新即关掉，与 BV 稳态一致）
+        CHECK(res.vecData.at(0).products.vecProducts.at(0).bVirtualObjectEnable == (c.bVirtual && c.bShow));
     }
 }
 
@@ -1648,6 +1652,26 @@ TEST_CASE("S-CFG-07 / C-10 BV 导入：CheckModeOnly 键在即真（值 0 也算
     REQUIRE(runImport(fx.strRoot, &res, &strErr));
     CHECK_FALSE(res.config.system.bCheckModeOnly);                               // 20261005 ZJH 缺键：假
     CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("Config/CheckModeOnly")));
+}
+
+TEST_CASE("P2-5b S-CFG-19 UI-17 BV 导入：Config.xml 的 Change2um 读成系统级 change2um（μm 显示，非 0 即真）；缺键为假；读过的键不再留在 bvConfig 原文里") {
+    {
+        Fixture fx;                                                              // 20261007 ZJH 夹具没有 Change2um
+        BvImportResult res;
+        QString strErr;
+        INFO("报错：", s(strErr));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));
+        CHECK_FALSE(res.config.system.bChange2um);                               // 20261007 ZJH 缺键：结构缺省 0
+    }
+    Fixture fx;                                                                  // 20261007 ZJH 加上 Change2um = 1
+    replaceAll(fx.p(QStringLiteral("Config.xml")), QStringLiteral("<CheckModeOnly>0</CheckModeOnly>\n"),
+               QStringLiteral("<CheckModeOnly>0</CheckModeOnly>\n<Change2um>1</Change2um>\n"));
+    BvImportResult res;
+    QString strErr;
+    INFO("报错：", s(strErr));
+    REQUIRE(runImport(fx.strRoot, &res, &strErr));
+    CHECK(res.config.system.bChange2um);                                         // 20261007 ZJH 读成有类型字段
+    CHECK_FALSE(res.config.system.extra.value(QStringLiteral("bvConfig")).toObject().contains(QStringLiteral("Change2um")));   // 20261007 ZJH 不再留在原文里
 }
 
 TEST_CASE("S-CFG-16 BV 导入：品种与标定方案数量不等时告警、按品种号对齐、不补齐品种数") {

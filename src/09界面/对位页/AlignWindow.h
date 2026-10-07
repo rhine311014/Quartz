@@ -15,6 +15,9 @@
 // 改动要「对位设置」权限（入口已过调机态与权限两道闸，提交时 AlignPageModel 再查一次）。
 // ============================================================================
 #include "AlignHooks.h"   // AlignHooks、AlignTone
+#include <QElapsedTimer>  // 20261007 ZJH P2-5b 示教一步等了多久
+#include <QPointF>        // 20261007 ZJH P2-5b 示教偏移
+#include <QVector>        // 20261007 ZJH P2-5b 示教偏移表
 
 #include <QJsonObject>    // 字段编辑器的取值来源
 #include <QString>        // 文字
@@ -28,6 +31,7 @@ class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QRadioButton;   // 20261007 ZJH P2-5b 示教页的模式
 class QScrollArea;
 class QTabWidget;
 class QTableWidget;
@@ -51,6 +55,14 @@ public:
     // 20261006 ZJH 评审 m3：换了方案（换型）之后的刷新——攒着的结构改动属于旧方案，作废不写（AlignPageModel::reloadForNewSolution），再按新方案重读
     void refreshForNewSolution();
     AlignPageModel* model() const;   // 20261005 ZJH 逻辑层（组合根接信号、截图夹具用）
+    // 20261007 ZJH P2-5b 用例与截图夹具：切到某一页（0 工位 / 1 品种 / 2 标定 / 3 导入 / 4 运行 / 5 虚拟对象）
+    void showPage(int nIndex);
+    // 20261007 ZJH P2-5b 用例与截图夹具：虚拟对象页点一步（与点按钮同一条路）；返回被前置校验拦下的原因（空 = 投出去了或钩子失败，看状态行）
+    QString teachStepForTest(int nStep, int nPos);
+    QString teachStatusText() const { return m_strTeachText; }   // 20261007 ZJH 虚拟对象页状态行
+    QString productCellText(int nRow, int nCol) const;           // 20261007 ZJH 补偿表一格的显示文字（μm 显示用例）
+    QStringList offsetHeaders() const;                            // 20261007 ZJH 补偿表表头（μm 显示用例）
+    bool importOwnTransferChecked() const;                        // 20261007 ZJH 导入页「各位置用自己的取图变换」勾没勾（缺省不勾）
 
 signals:
     // 20261005 ZJH 方案的 align 段被改了（已置脏）：组合根据此让编辑器 / 运行画面跟着刷新
@@ -111,6 +123,12 @@ private:
     QWidget* buildRunPage();
     void refreshRunPage();                           // 20261005 ZJH 起停按钮与状态表（定时）
 
+    // ---- 20261007 ZJH P2-5b 虚拟对象页（虚拟对象示教，08 §4.4.2、UI-34；BV CDlgCalcuVirtualObject 的 Quartz 形态：对位窗口里一页，不弹窗）----
+    QWidget* buildTeachPage();
+    void refreshTeachPage();                         // 20261007 ZJH 按工位重摆位置行、扩展号、按钮可用与提示
+    QString onTeachStep(int nStep, int nPos);        // 20261007 ZJH 点了一步：前置校验 → 投给引擎 → 等结果（返回拦下的原因）
+    void pollTeach();                                // 20261007 ZJH 等一步的结果（引擎示教状态的 nSeq 涨 1）
+    void setTeachStatus(const QString& strText, AlignTone eTone);   // 20261007 ZJH 状态行
     AlignPageModel* m_pModel = nullptr;      // 20261005 ZJH 逻辑层（子对象）
     QComboBox* m_pWsCombo = nullptr;         // 20261005 ZJH 顶上的 BV 工位下拉（data = 工位下标）
     QTabWidget* m_pTabs = nullptr;           // 20261005 ZJH 五个页签
@@ -147,6 +165,7 @@ private:
     // 20261005 ZJH 导入页
     QLineEdit* m_pImportDir = nullptr;       // 20261005 ZJH VSConfig 目录
     QCheckBox* m_pImportAllow = nullptr;     // 20261005 ZJH 不支持的项只标记、照样导入（预演）
+    QCheckBox* m_pImportOwnTransfer = nullptr;   // 20261007 ZJH P2-5b 共用相机各位置用自己的取图变换（R-127，缺省不勾 = 照 BV）
     QPushButton* m_pBtnImport = nullptr;     // 20261005 ZJH 导入
     QLabel* m_pLblImport = nullptr;          // 20261005 ZJH 导入结论
     QString m_strImportText;                 // 20261005 ZJH 结论文字
@@ -160,6 +179,28 @@ private:
     AlignTone m_eEngineTone = AlignTone::Normal;   // 20261005 ZJH 状态语气
     QTableWidget* m_pRunTable = nullptr;     // 20261005 ZJH 各工位状态
     QTimer* m_pRunTimer = nullptr;           // 20261005 ZJH 窗口可见时 500 ms 一次刷新运行页
+    // 20261007 ZJH P2-5b 工位页「显示专家项」（Quartz 自己加的修正开关这类）
+    QCheckBox* m_pShowExpert = nullptr;      // 20261007 ZJH 勾选框
+    // 20261007 ZJH P2-5b 虚拟对象页
+    QComboBox* m_pTeachEx = nullptr;         // 20261007 ZJH 扩展号（1..扩展数+1）
+    QRadioButton* m_pTeachOnline = nullptr;  // 20261007 ZJH 在线搜索
+    QRadioButton* m_pTeachManual = nullptr;  // 20261007 ZJH 手动输入偏移
+    QTableWidget* m_pTeachTable = nullptr;   // 20261007 ZJH 每个示教位置一行
+    QPushButton* m_pBtnTeachCompute = nullptr;   // 20261007 ZJH 计算偏移
+    QPushButton* m_pBtnTeachSave = nullptr;      // 20261007 ZJH 保存
+    QLabel* m_pLblTeach = nullptr;           // 20261007 ZJH 状态行
+    QLabel* m_pLblTeachHint = nullptr;       // 20261007 ZJH 页说明（品种没开虚拟对象时的提示）
+    QString m_strTeachText;                  // 20261007 ZJH 状态行文字
+    AlignTone m_eTeachTone = AlignTone::Normal;   // 20261007 ZJH 状态行语气
+    QTimer* m_pTeachTimer = nullptr;         // 20261007 ZJH 等结果的轮询（150 ms，只在等时跑）
+    QElapsedTimer m_teachWait;               // 20261007 ZJH 这一步等了多久（30 s 没结果按没回应）
+    bool m_bTeachWaiting = false;            // 20261007 ZJH 正在等一步
+    quint64 m_nTeachSeq0 = 0;                // 20261007 ZJH 投之前的步数（涨 1 = 做完）
+    int m_nTeachPendingStep = 0;             // 20261007 ZJH 在等的是哪一步（AlignTeachStep 的整数值）
+    int m_nTeachPendingPos = 0;              // 20261007 ZJH 在等的位置
+    AlignTeachState m_teachState;            // 20261007 ZJH 最近一次取到的引擎示教状态
+    QVector<QPointF> m_vecTeachOffsets;      // 20261007 ZJH 算出来的偏移（N 个，存的就是它）
+    bool m_bTeachHasOffsets = false;         // 20261007 ZJH 算过没有
 };
 
 }  // namespace quartz::ui

@@ -119,6 +119,8 @@ public:
     // 20261006 ZJH P2-2b：手动选点端口（S-HSK-12、04 §4.6、QU-10）。只在引擎没运行时设（控制线程）；nullptr = 没接——
     // 开着手动选点时一律按「没选成」失败（指令照定位失败回复）。端口由调用方持有、生命周期长于本对象
     void setManualPickPort(IManualPickPort* pPort) { m_pManualPick = pPort; }
+    IManualPickPort* manualPickPort() const { return m_pManualPick; }   // 20261007 ZJH P2-5b 接的是哪个端口（组合根与用例核对接线）
+    const AlignEngineOptions& options() const { return m_opts; }        // 20261007 ZJH P2-5b 引擎选项（组合根按结构配置给的值，用例核对 D-149 修正开关）
     // 20261006 ZJH P2-2b：FCPI 切显示工位事件（S-CMD-17）；任意线程设，引擎线程调（不得阻塞）
     void setDisplaySwitchListener(AlignDisplaySwitchFn fn);
     // 20261006 ZJH P2-2b：FPEP / FPCP 对定位模板的动作事件；任意线程设，引擎线程调（不得阻塞）

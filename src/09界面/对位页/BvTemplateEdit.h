@@ -188,6 +188,9 @@ public:
     bool clearSlot(const QString& strStation, const QString& strNode, const BvSlotRef& r, QString* pErr);
     // 20261007 ZJH 删掉一个品种的整套模板（这个位置在该品种下就没有模板了：拍照报未训练，BV 同样无效）。正在编辑它就退回缺省目标
     bool removeProduct(const QString& strStation, const QString& strNode, int nProduct, QString* pErr);
+    // 20261007 ZJH P2-5b PLC 的 FPCP 复制品种（BV ProductCopy 逐个复制模板库）：品种 nDst 的整套模板换成 nSrc 的（模板 0 + 候补，训练图同一份文件）。
+    // 先把手上的缓冲改动写回；缓冲正载着 nDst 的某一份时按新内容重载（那一份没了退回 nDst 的模板 0）。nSrc 没有模板返回假；nSrc == nDst 直接成功
+    bool copyProduct(const QString& strStation, const QString& strNode, int nSrc, int nDst, QString* pErr);
     // 20261007 ZJH 提交闸：把顶层模板级键 strKey 改成 value 之后这份模板还合不合法（单键枚举 + 跨键）。空串 = 放行；不是模板级键一律放行
     QString checkFlatEdit(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value) const;
 

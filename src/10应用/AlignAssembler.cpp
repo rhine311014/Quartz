@@ -149,6 +149,53 @@ void AlignAssembler::setStatusListener(align::AlignEngineStatusListener fn) {
     }
 }
 
+void AlignAssembler::setManualPickPortProvider(ManualPickPortFn fn) {
+    m_fnPickPort = std::move(fn);   // 20261007 ZJH P2-5b 记下：每次 build 给全部引擎重设
+    // 20261007 ZJH 现有的引擎：停着的才换（端口只能在引擎没运行时设，AlignEngine::setManualPickPort 的约定）
+    for (const auto& pSlot : m_vecSlots) {
+        if (!pSlot->pEngine->isRunning()) wireEngine(*pSlot);
+    }
+}
+
+void AlignAssembler::setDisplaySwitchListener(DisplaySwitchFn fn) {
+    m_fnDisplaySwitch = std::move(fn);   // 20261007 ZJH P2-5b 记下：之后新建的引擎也挂
+    // 20261007 ZJH 现有的引擎逐个挂上（监听本身任意线程可设）
+    for (const auto& pSlot : m_vecSlots) {
+        const QString strWs = pSlot->strName;   // 20261007 ZJH 闭包按值捕获工位名
+        const DisplaySwitchFn fnCopy = m_fnDisplaySwitch;   // 20261007 ZJH 拷一份（引擎线程上调，不碰本对象）
+        pSlot->pEngine->setDisplaySwitchListener(fnCopy ? align::AlignDisplaySwitchFn([fnCopy, strWs](int n) { fnCopy(strWs, n); }) : align::AlignDisplaySwitchFn());
+    }
+}
+
+void AlignAssembler::setProductOpListener(ProductOpFn fn) {
+    m_fnProductOp = std::move(fn);   // 20261007 ZJH P2-5b 记下：之后新建的引擎也挂
+    // 20261007 ZJH 现有的引擎逐个挂上
+    for (const auto& pSlot : m_vecSlots) {
+        const QString strWs = pSlot->strName;   // 20261007 ZJH 闭包按值捕获工位名
+        const ProductOpFn fnCopy = m_fnProductOp;   // 20261007 ZJH 拷一份
+        pSlot->pEngine->setProductOpListener(fnCopy ? align::AlignProductOpListener([fnCopy, strWs](const align::AlignProductOpEvent& ev) { fnCopy(strWs, ev); })
+                                                    : align::AlignProductOpListener());
+    }
+}
+
+void AlignAssembler::wireEngine(Slot& slot) const {
+    // 20261007 ZJH 状态监听（P1-6b）
+    if (m_fnListener) slot.pEngine->setStatusListener(m_fnListener);
+    const QString strWs = slot.strName;   // 20261007 ZJH 工位名（闭包按值捕获：引擎线程上调，不碰本对象）
+    // 20261007 ZJH P2-5b FCPI：带上工位名转给组合根
+    if (m_fnDisplaySwitch) {
+        const DisplaySwitchFn fnCopy = m_fnDisplaySwitch;   // 20261007 ZJH 拷一份
+        slot.pEngine->setDisplaySwitchListener([fnCopy, strWs](int n) { fnCopy(strWs, n); });
+    }
+    // 20261007 ZJH P2-5b 品种动作：同上
+    if (m_fnProductOp) {
+        const ProductOpFn fnCopy = m_fnProductOp;   // 20261007 ZJH 拷一份
+        slot.pEngine->setProductOpListener([fnCopy, strWs](const align::AlignProductOpEvent& ev) { fnCopy(strWs, ev); });
+    }
+    // 20261007 ZJH P2-5b 手动选点端口（引擎停着时才设：build 收尾时全部停着）
+    if (!slot.pEngine->isRunning()) slot.pEngine->setManualPickPort(m_fnPickPort ? m_fnPickPort(strWs) : nullptr);
+}
+
 void AlignAssembler::detachHook() {
     // 20261006 ZJH 挂过才摘
     if (m_pAssembler != nullptr) {
@@ -235,6 +282,9 @@ void AlignAssembler::noteCameraFeature(const QString& strCamera, const QString& 
 
 bool AlignAssembler::engineOptionsFor(const align::AlignWorkstationConfig& ws, align::AlignEngineOptions* pOut, QString* pErr) const {
     *pOut = m_engineOpts;   // 20261006 ZJH 从组合根的缺省起
+    // 20261007 ZJH P2-5b D-149 修正开关：对位配置项（工位平台选项 applyVirtualParamsNow，缺省假 = 照 BV）→ 引擎选项。
+    // 结构配置变了引擎就重建（复用判据含整份工位配置），开关改了下一次装配生效
+    pOut->bApplyVirtualParamsNow = ws.options.bApplyVirtualParamsNow;
     // 20261006 ZJH 工位 extra 里的 engineOptions：结构配置还没有这几项的正式字段（P1-6 界面落地前的过渡），未知键原样往返，不影响老程序
     const QJsonValue v = ws.extra.value(QStringLiteral("engineOptions"));
     // 20261006 ZJH 没有：全用缺省（与 BV 一致）
@@ -490,10 +540,8 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
         }
         // 20261006 ZJH 引擎：借用适配器、端口、运行数据（三者都比它活得久：Slot 成员逆序析构、端口声明在槽表之前）
         pSlot->pEngine = std::make_unique<align::AlignEngine>(plan.ws, cfg.system, pSlot->pIo.get(), &m_port, pSlot->pStore.get(), plan.opts);
-        // 20261006 ZJH 挂了监听就给新引擎也挂上
-        if (m_fnListener) {
-            pSlot->pEngine->setStatusListener(m_fnListener);
-        }
+        // 20261006 ZJH 挂了监听就给新引擎也挂上（20261007 ZJH P2-5b：连同 FCPI / 品种动作监听与手动选点端口，见 wireEngine；复用的槽在生效时一并重挂）
+        wireEngine(*pSlot);
         QZ_LOGI(kLogTag, QStringLiteral("对位工位 %1 装配：通道 %2，位置 %3，数据 %4").arg(plan.ws.strName, plan.ws.comm.strChannel)
                              .arg(plan.ws.nPositionNum).arg(pSlot->pStore->rootDir()));
         vecNew.push_back(std::move(pSlot));   // 20261006 ZJH 收进
@@ -510,6 +558,8 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
         }
     }
     m_vecSlots = std::move(vecNew);   // 20261006 ZJH 生效
+    // 20261007 ZJH P2-5b 沿用的引擎也按当前的监听与端口重挂一次（端口来源可能在两次装配之间换过；此刻引擎全停着）
+    for (const auto& pSlot : m_vecSlots) wireEngine(*pSlot);
     m_setStations = setStations;      // 20261006 ZJH 位置工位
     // 20261006 ZJH P1-5b 位置工位 → 配置里登记的全部定位节点（目标 / 对象 / 标定）：端口据此给这一拍没请求的节点发待命
     QHash<QString, QStringList> mapMarkNodes;   // 20261006 ZJH 工位名 → 节点名

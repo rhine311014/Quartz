@@ -45,6 +45,11 @@ add_executable(quartz
     # 用插件同一份 header-only 模型；界面层看不见 06检测工具/00公共，只拿 std::function）
     BvTemplateWiring.h
     BvTemplateWiring.cpp
+    # 20261007 ZJH BetterVision 对位复刻 P2-5b：手动选点端口（引擎线程 ↔ 运行画面就地点选，坐标按取图变换换算）与 PLC 品种动作 → 定位模板跟着清 / 拷
+    ManualPickBroker.h
+    ManualPickBroker.cpp
+    AlignProductOps.h
+    AlignProductOps.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
     # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
     TrialCommAdapter.h

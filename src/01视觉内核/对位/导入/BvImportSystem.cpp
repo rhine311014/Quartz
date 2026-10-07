@@ -181,6 +181,8 @@ bool readSystemConfig(Ctx& ctx, SystemInfo* pOut, QString* pErr) {
         ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("CheckModeOnly")),
                          QCoreApplication::translate("BvImport", "CheckModeOnly 缺失，按 BV 视为假；注意 BV 首次启动补写 Config.xml 时会写成 1，下次启动即为真"));
     }
+    // 20261007 ZJH P2-5b Change2um（SystemOptionConfig 第 21 项，结构缺省 0；BOOL 非 0 即真）：品种界面精度与补偿按 μm 显示（07 §8.4、UI-17）
+    if (!in.readBool(QStringLiteral("Change2um"), BvKeyRule::Quiet, &s.sys.bChange2um, pErr)) return false;
     // 20261005 ZJH 工位显示名：启用自定义名时取 PlatformCustomName<j+1>（缺省「工位 n」）
     if (!in.readBool(QStringLiteral("PlatformCustomNameEnable"), BvKeyRule::Quiet, &s.bCustomNameEnable, pErr)) return false;
     for (int i = 0; i < kMaxCustomNames; ++i) {                                  // 20261005 ZJH 6 个自定义名，边界 = 每系统工位上限
