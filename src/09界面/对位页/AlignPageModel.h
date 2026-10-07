@@ -13,10 +13,13 @@
 //   · 品种项（recipes/align/<工位>/products.json：补偿、精度、次数、求解、候补、延时、曝光）：**即时**写 AlignDataStore
 //     （写时复制 + 原子落盘，引擎下一条指令就读到新值），写审计。值没变什么都不做。补偿值受平台选项「补偿上限」约束（07 §8.4）；
 //     写补偿值**不切当前补偿号**（QU-15 建议，X-99 不保留）。切当前品种只在对位引擎停着时放行（S-UI-06）。
+//     20261007 ZJH P2-3 评审 M1：每写成功一项再经钩子 fnReloadToolParams 请求一次对位工具重载——引擎锁存的虚拟对象使能与产品尺寸（D-149）
+//     同样在下一条指令换成新值（BV 界面改参必伴随一次工具重载）。
 // 权限：一切改动要「对位设置」（Capability::EditAlign）；入口已经过调机态与权限两道闸，这里提交时再查一次。
 // 线程：只在界面线程用。AlignDataStore::editProducts 的回调在写锁里执行，回调里只改副本、不调 store 的任何写接口。
 // ============================================================================
 #include "AlignHooks.h"   // AlignHooks、AlignTone、AlignStationStatus、AlignImportOutcome
+#include "AlignTeachFlow.h" // 20261007 ZJH P2-5b AlignTeachContext（虚拟对象示教页的前置校验上下文）
 
 #include <QJsonObject>    // 草稿与已写入的 align 段
 #include <QObject>        // 信号
@@ -67,6 +70,9 @@ public:
     QJsonObject draftSystem() const;               // 20261005 ZJH 草稿的 system 对象
     QJsonObject draftWorkstation(int nWs) const;   // 20261005 ZJH 草稿的工位对象（越界空对象）
     QJsonObject draftPosition(int nWs, int nPos) const;   // 20261005 ZJH 位置 nPos 的映射对象（没映射返回空对象）
+    // 20261007 ZJH P2-5a 评审 m4：已经写进方案的 align 段（不是草稿）——「改模板 ▾」按它列入口：草稿里刚改、还没停手生效的映射，
+    // 编辑区里未必有那个节点、产线也还没按它装
+    QJsonObject appliedAlign() const;
     // 20261005 ZJH 改草稿（值没变返回真、什么都不做；改了就重新计时）。路径见 AlignFieldSpec；工位名 / BV 序号不让改
     bool setSystemValue(const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
     bool setWorkstationValue(int nWs, const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
@@ -97,7 +103,7 @@ public:
 
     // ---------------- 导入 ----------------
     // 20261005 ZJH 调导入钩子。成功：重读方案、发 solutionEdited、记审计；失败：方案与数据都不动（钩子的约定），*pOut 带报告
-    bool runImport(const QString& strDir, bool bAllowUnsupported, AlignImportOutcome* pOut);
+    bool runImport(const QString& strDir, const AlignImportChoice& choice, AlignImportOutcome* pOut);   // 20261007 ZJH P2-5b 选项改成结构（R-127 勾选）
 
     // ---------------- 运行 ----------------
     QVector<AlignStationStatus> status() const;               // 20261005 ZJH 各工位运行状态（没接钩子空表）
@@ -105,6 +111,23 @@ public:
     // 20261006 ZJH P1-6b：引擎改了某工位的运行数据（FOFS 补偿、FSPC 切品种、FSSV 存品种、FCLB / FCCI 标定；组合根经 AlignBridge 投回主线程后调）。
     // 只发 productsChanged(该工位下标)，窗口据此刷新品种页与标定页——不重读方案、不碰攒着的结构改动。草稿里没有这个工位：什么都不做
     void noteRuntimeDataChanged(const QString& strWorkstation);
+
+    // ---------------- 20261007 ZJH P2-5b 虚拟对象示教（08 §4.4.2、UI-34）----------------
+    // 示教页此刻知道的事：引擎在不在跑、位置数 / 分离 / 扩展数 / 手动选点上限、当前品种与它开没开虚拟对象（运行数据）、各位置映射了哪些节点。
+    // 20261007 ZJH P2-5b 评审 m4：结构项一律取**已写进方案**的那份（引擎按它装；停手中的草稿改动不算）。
+    // 本页搜到没有（vecObjectOk / vecVirtualOk）与「算过偏移」由页自己填
+    AlignTeachContext teachContext(int nWs) const;
+    // 20261007 ZJH 投一步给引擎（不阻塞）：要「对位设置」权限、钩子接着；失败 *pErr 说原因。「保存」记一条审计（偏移写进品种并落盘）
+    // 20261007 ZJH P2-5b 评审 m3：*pnRequestId（可空）交回引擎分配的请求号
+    bool postTeach(int nWs, const AlignTeachRequest& req, QString* pErr, quint64* pnRequestId = nullptr);
+    bool teachState(int nWs, AlignTeachState* pOut) const;   // 20261007 ZJH 引擎里那一份示教状态（没接 / 没装配返回假）
+    // 20261007 ZJH P2-5b 评审 m1：「保存」这一步引擎回了成功（偏移已写进品种并落盘）之后记一条审计——投递时不记（投进去不等于存成）。
+    // strWorkstation 是投递时的工位名（等待期间下拉可能换过）
+    void auditTeachSaved(const QString& strWorkstation, const AlignTeachRequest& req);
+    // 20261007 ZJH P2-5b 评审 M2：按工位名取引擎里的示教状态（页等的是投递时那个工位，等待期间下拉可能换过）。没接 / 没装配返回假
+    bool teachStateOf(const QString& strWorkstation, AlignTeachState* pOut) const;
+    // 20261007 ZJH P2-5b μm 显示（系统级 change2um，草稿里的值：勾了立刻按 μm 显示，存储仍是 mm）
+    bool umDisplay() const;
 
 signals:
     // 20261005 ZJH 结构页状态行要换一句话（eTone：Ng 红 = 退回 / 重装失败；Warn 琥珀 = 写了但有告警；Ok 绿 = 写入并重装生效）

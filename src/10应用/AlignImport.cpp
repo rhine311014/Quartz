@@ -2,10 +2,11 @@
 #include "AlignImport.h"
 #include "AlignAssembler.h"     // 停引擎、按工位取运行数据重新 load
 #include "AlignConfig.h"        // align::AlignConfig：方案 align 段
+#include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a 品种的对位方式要哪些辅助点（20261007 ZJH P2-4a 改用按位置的 alignAuxMaskAt / alignAuxMaskText，与装配期同口径）
 #include "AlignProduct.h"       // align::AlignProduct：品种的求解方式（2v2 方式 7/8 的告警）
-#include "AlignSolve.h"         // align::isRestructRequired / alignPairCount：2v2 方式 7/8 要 aux1
 #include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
 #include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
+#include "BvImageTransferModel.h" // 20261007 ZJH P2-4b tools::bv：位置的取图变换参数（CamDisp → 定位节点的节点级参数；评审 Minor 6：只用 QtCore 的那一半）
 #include "ITool.h"              // abi::ITool：造节点做重训校验
 #include "Logger.h"             // QZ_LOG*
 #include "Paths.h"              // foundation::Paths::recipes：运行数据与资产的缺省根
@@ -23,15 +24,19 @@
 #include <QRegularExpression>   // DeviceID「型号(序列号)」
 #include <QSet>                 // 名字集合
 #include <QUuid>                // 旁路目录的随机后缀
-#include <algorithm>            // std::sort
+#include <QHash>                // 20261007 ZJH P2-4b 位置号 → 取图变换
+#include <algorithm>            // std::sort / std::clamp
+#include <array>                // 20261007 ZJH P2-4b 评审 M2：预处理五项原值
+#include <cmath>                // 20261007 ZJH P2-4b std::fabs（比 γ）
 #include <memory>               // unique_ptr
+#include <utility>              // 20261007 ZJH P2-4a 评审 M1 std::pair：定位节点带上它是哪一侧
 #include <vector>               // 资产搬运记录
 
 namespace quartz::app {
 
 namespace {
 
-namespace bv = quartz::tools::bv;                     // 20261006 ZJH BV 101 模板模型
+namespace bv = quartz::tools::bv;                     // 20261006 ZJH BV 粗定位模板模型（20261007 ZJH P2-4a 起含 102 / 103 / 104 / 105 / 302 的精定位段）
 constexpr const char* kLogTag = "AlignImport";        // 20261006 ZJH 日志模块名
 constexpr const char* kBvRoughType = "BvRoughLocate"; // 20261006 ZJH BV 粗定位节点类型名（插件 staticTypeName，定了不改）
 constexpr const char* kImageSourceType = "ImageSource";   // 20261006 ZJH 图像源节点类型名
@@ -45,6 +50,7 @@ constexpr double kNodeRowDy = 140.0;    // 20261006 ZJH 行距
 constexpr const char* kTplKindTarget = "target";   // 20261006 ZJH 目标 Mark
 constexpr const char* kTplKindObject = "object";   // 20261006 ZJH 对象 Mark
 constexpr const char* kTplKindCalib = "calib";     // 20261006 ZJH 标定 Mark
+constexpr const char* kTplKindVirtual = "virtualObject";   // 20261006 ZJH P2-3 虚拟对象 Mark
 
 // 20261006 ZJH 一类 Mark：BV 模板类名 ↔ 内部标识 ↔ 生成的节点名
 struct MarkKind {
@@ -52,11 +58,12 @@ struct MarkKind {
     const char* szTplKind;   // 20261006 ZJH kTplKind*（写回位置映射时按它分）
     const char* szNode;      // 20261006 ZJH 生成的节点名
 };
-// 20261006 ZJH P1 用到的三类（虚拟对象 / 关联 / 检测模板归 P2，不装）
+// 20261006 ZJH 装进位置工位的四类：P1 的目标 / 对象 / 标定，P2-3 加虚拟对象（BV VirtualObjectModels/Pos<k>_M0，只有模板 0）；关联 / 检测模板仍不装
 const MarkKind kMarkKinds[] = {
     {"Target", kTplKindTarget, kAlignImportTargetNode},
     {"Object", kTplKindObject, kAlignImportObjectNode},
     {"Calib", kTplKindCalib, kAlignImportCalibNode},
+    {"VirtualObject", kTplKindVirtual, kAlignImportVirtualObjectNode},
 };
 
 // 20261006 ZJH P1-7 一个品种在一个位置、一类 Mark 上的模板集（模板 0 + 候补 1..4；没有的槽 vecPresent 为假）
@@ -68,7 +75,7 @@ struct KindSet {
 // 20261006 ZJH 一个模板读出来、校过之后的样子
 struct TplLoaded {
     align::BvTemplateRef ref;      // 20261006 ZJH 导入器的记录（工位、品种、类、位置、候补、相对路径）
-    bool bUsable = false;          // 20261006 ZJH 能装进节点（读得出、101、节点收参数）
+    bool bUsable = false;          // 20261006 ZJH 能装进节点（读得出、节点复刻的工具类型、节点收参数）
     QString strWhy;                // 20261006 ZJH 不可用 / 重训失败的原因
     bv::BvRoughTemplate tpl;       // 20261006 ZJH 模板（strRefImage 先是 BV 原图的绝对路径，装节点时换成资产相对路径）
     QString strAssetRel;           // 20261006 ZJH 资产相对路径（相对 recipes：<资产前缀>/<工位>/<节点>_M<j>.ref.bmp）
@@ -178,7 +185,7 @@ QByteArray fileDigest(const QString& strPath, QHash<QString, QByteArray>* pCache
 }
 
 // 20261006 ZJH 读一个模板并在一个新造的 BV 粗定位节点上校验（见文件头 ②）：
-//   ① bv::loadModelDir（缺键、非 101、掩模模板、缺 Model.bmp → 不可用）；
+//   ① bv::loadModelDir（缺键、节点不复刻的工具类型、掩模模板、缺 Model.bmp → 不可用）；
 //   ② 训练图置空交节点 applyParams（只校参数、不训练；节点拒收 = 不可用）；
 //   ③ 训练图换成 BV 原图、训练计数 +1 再 applyParams（强制训一遍；失败 = 照装、记警告）。
 // pNotes 收 loadModelDir 的「照导但要告知」事项
@@ -187,9 +194,10 @@ TplLoaded loadTemplate(const align::BvTemplateRef& ref, const QString& strRoot, 
     TplLoaded t;                // 20261006 ZJH 结果
     t.ref = ref;                // 20261006 ZJH 记录
     *pbTrainFailed = false;     // 20261006 ZJH 缺省没失败
-    // 20261006 ZJH 导入器已读出工具类型且不是 101：不必再读（301 组合粗定位等，本节点只复刻 101）
-    if (ref.nToolType >= 0 && ref.nToolType != bv::kBvToolType101) {
-        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "工具类型 %1：BV 粗定位节点只复刻 101（基础粗定位），P1 不导入").arg(ref.nToolType);
+    // 20261006 ZJH 导入器已读出工具类型且节点不复刻它：不必再读（20261007 ZJH P2-4a 起 101 之外还收 102 / 103 / 104 / 105 / 302 卡尺精定位；
+    // 301 组合粗定位、106、201 / 202、401、501 / 502 属 P3 以后）
+    if (ref.nToolType >= 0 && !bv::isSupportedToolType(ref.nToolType)) {
+        t.strWhy = QCoreApplication::translate("quartz::app::AlignImport", "工具类型 %1：BV 粗定位节点复刻 101 / 102 / 103 / 104 / 105 / 302，这一种属 P3 以后，不导入").arg(ref.nToolType);   // 20261007 ZJH 原因
         return t;   // 20261006 ZJH 不可用
     }
     const QString strDir = QFileInfo(strRoot + QLatin1Char('/') + ref.strModelXml).absolutePath();   // 20261006 ZJH 模板目录
@@ -294,10 +302,192 @@ void rollbackAssets(std::vector<AssetMove>* pMoves, QStringList* pWarn) {
     }
 }
 
+
+// 20261007 ZJH P2-4b 一个位置的取图变换（BV CamDisp<k> 的生效值；Gamma 与预处理原值一并记下，算「共用相机的位置实际用谁的变换」用）
+struct PosTransfer {
+    bv::BvImageTransfer t;   // 20261007 ZJH 旋转 / 镜像 / 预处理（Bayer 配置里没有：BV 按相机像素格式定，导入一律「不解」）
+    bool bGammaOn = false;   // 20261007 ZJH GammaCorrectionEnable 非 0
+    double dGamma = 1.0;     // 20261007 ZJH Gamma 原值（读不出按 1；BV 比 |Δγ| 用）
+    double dNodeGamma = 1.0; // 20261007 ZJH P2-4b 评审 M2：写进节点参数 gamma 的值（关 = 1；开着而越出 [0, 10] 按 1 并已告警）
+    // 20261007 ZJH P2-4b 评审 M2：预处理五项原值（UsePreProcessParam / MorphType / MorphStructType / CustomCoreWidth / CustomCoreHeight）——
+    // BV ImgPreProcessParam::operator!=（vsVisionAlignDef.h:665-674）逐项比原值，没开预处理时处理方式不同也算不同
+    std::array<int, 5> arrPreRaw{0, 0, 0, 1, 1};
+};
+
+// 20261007 ZJH P2-4b 读 CamDisp 里一个整数键（BV GetElemData(int&)）：缺了取 nDefault（BV ImageRoi / ImgPreProcessParam 的结构缺省；
+// 「段在而键缺」的沿用值导入器已补进 bvCamDisp）；不是整数 → 失败并点名（导入器的口径：值格式不对就拒，BV 的 _ttoi 会把 "abc" 读成 0）
+bool camDispInt(const QJsonObject& oDisp, const char* szKey, int nDefault, int nPos, int* pnOut, QString* pErr) {
+    const QJsonValue v = oDisp.value(QLatin1String(szKey));   // 20261007 ZJH 原文（导入器存的是叶子文本）
+    // 20261007 ZJH 缺键：结构缺省
+    if (v.isUndefined() || v.isNull()) {
+        *pnOut = nDefault;                                     // 20261007 ZJH 缺省
+        return true;                                           // 20261007 ZJH 成功
+    }
+    bool bOk = false;                                          // 20261007 ZJH 解析成功没有
+    const int n = v.toString().trimmed().toInt(&bOk);          // 20261007 ZJH 原文转整数
+    // 20261007 ZJH 不是整数：拒绝导入
+    if (!bOk) {
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的 CamDisp %2「%3」不是整数").arg(nPos + 1).arg(QLatin1String(szKey)).arg(v.toString());
+        return false;                                          // 20261007 ZJH 失败
+    }
+    *pnOut = n;                                                // 20261007 ZJH 写出
+    return true;                                               // 20261007 ZJH 成功
+}
+
+// 20261007 ZJH P2-4b 一个位置的 CamDisp → 取图变换（规则照 BV，差异登记表 R-118）：
+//   · R：0..3 → 0° / 90° / 180° / 270°，其它值按 0°（BV switch default）并告警；MH / MV 非 0 即开（BOOL），组合成 4 种镜像；
+//   · UsePreProcessParam 非 0 即开；MorphType 不在 0..7 而预处理开着：BV 的 switch 没有这一支 = 什么都不做 → 按关并告警；
+//   · MorphStructType：0..6 原样，≥7 按横线（BV ≥6 退横线，与 6 = 自定义只对腐蚀 / 膨胀同一条规则）；负数而真要用到结构元时 BV 把非法枚举传进闭源库
+//     （未定义）→ 按横线并告警；
+//   · 自定义核真要用到（预处理开、结构元 6、腐蚀 / 膨胀）时宽高必须在 [1, 999]，否则拒绝导入（BV 建 W×H 掩模，≤0 无定义）；用不到时原值钳进范围照带着。
+// 失败返回假并写原因；告警追加进 *pWarn
+bool camDispTransferOf(const QJsonObject& oDisp, int nPos, PosTransfer* pOut, QStringList* pWarn, QString* pErr) {
+    int nMh = 0, nMv = 0, nR = 0, nUse = 0, nType = 0, nStruct = 0, nCoreW = 1, nCoreH = 1, nGammaOn = 0;   // 20261007 ZJH 原值（BV 结构缺省）
+    if (!camDispInt(oDisp, "MH", 0, nPos, &nMh, pErr)) return false;                        // 20261007 ZJH 水平镜像
+    if (!camDispInt(oDisp, "MV", 0, nPos, &nMv, pErr)) return false;                        // 20261007 ZJH 垂直镜像
+    if (!camDispInt(oDisp, "R", 0, nPos, &nR, pErr)) return false;                          // 20261007 ZJH 旋转码
+    if (!camDispInt(oDisp, "UsePreProcessParam", 0, nPos, &nUse, pErr)) return false;       // 20261007 ZJH 预处理开关
+    if (!camDispInt(oDisp, "MorphType", 0, nPos, &nType, pErr)) return false;               // 20261007 ZJH 形态学类型
+    if (!camDispInt(oDisp, "MorphStructType", 0, nPos, &nStruct, pErr)) return false;       // 20261007 ZJH 结构元
+    if (!camDispInt(oDisp, "CustomCoreWidth", 1, nPos, &nCoreW, pErr)) return false;        // 20261007 ZJH 自定义核宽
+    if (!camDispInt(oDisp, "CustomCoreHeight", 1, nPos, &nCoreH, pErr)) return false;       // 20261007 ZJH 自定义核高
+    if (!camDispInt(oDisp, "GammaCorrectionEnable", 0, nPos, &nGammaOn, pErr)) return false;   // 20261007 ZJH Gamma 开关
+    PosTransfer pt;                                                                          // 20261007 ZJH 输出
+    pt.t.rotation = bv::rotationFromBv(nR);                                                  // 20261007 ZJH 0..3 原样、其它按 0°
+    // 20261007 ZJH R 越界：BV 按 0°，照抄并提示（多半是手改坏的配置）
+    if (nR < 0 || nR > 3) {
+        pWarn->append(QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的 CamDisp R「%2」不是 0..3：照 BV 按 0°（不旋转）").arg(nPos + 1).arg(nR));
+    }
+    pt.t.mirror = bv::mirrorFromBv(nMh != 0, nMv != 0);                                      // 20261007 ZJH 两个布尔组合
+    pt.t.bPreProcess = nUse != 0;                                                            // 20261007 ZJH 预处理开关
+    // 20261007 ZJH 形态学类型：0..7 原样
+    if (nType >= 0 && nType <= 7) {
+        pt.t.morphType = static_cast<bv::BvMorphType>(nType);
+    } else if (pt.t.bPreProcess) {
+        // 20261007 ZJH 开着却不是 0..7：BV 什么都不做——按关，提示
+        pt.t.bPreProcess = false;
+        pWarn->append(QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的 CamDisp MorphType「%2」不是 0..7：BV 不做任何预处理，按关导入").arg(nPos + 1).arg(nType));
+    }
+    const bool bErodeDilate = pt.t.morphType == bv::BvMorphType::Erode || pt.t.morphType == bv::BvMorphType::Dilate;   // 20261007 ZJH 自定义核能生效的两种
+    const bool bUsesStruct = pt.t.bPreProcess && pt.t.morphType != bv::BvMorphType::Median;   // 20261007 ZJH 结构元真会被用到
+    // 20261007 ZJH 结构元：0..6 原样，≥7 横线（与 BV 等价），负数横线（用到时提示：BV 未定义）
+    if (nStruct >= 0 && nStruct <= 6) {
+        pt.t.morphStruct = static_cast<bv::BvMorphStruct>(nStruct);
+    } else {
+        pt.t.morphStruct = bv::BvMorphStruct::HLine;
+        if (nStruct < 0 && bUsesStruct) {
+            pWarn->append(QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的 CamDisp MorphStructType「%2」是负数：BV 把非法结构元传进闭源库（行为未定义），按 1×3 横线导入").arg(nPos + 1).arg(nStruct));
+        }
+    }
+    // 20261007 ZJH 自定义核真会被用到：宽高必须在 [1, 999]
+    const bool bCustomUsed = bUsesStruct && pt.t.morphStruct == bv::BvMorphStruct::Custom && bErodeDilate;
+    for (const auto& kv : {std::pair<const char*, int>{"CustomCoreWidth", nCoreW}, std::pair<const char*, int>{"CustomCoreHeight", nCoreH}}) {
+        if (bCustomUsed && (kv.second < bv::kBvCoreSizeMin || kv.second > bv::kBvCoreSizeMax)) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的 CamDisp %2「%3」超出 [%4, %5]（自定义核开着：预处理 + 腐蚀 / 膨胀 + 结构元 6）")
+                                  .arg(nPos + 1).arg(QLatin1String(kv.first)).arg(kv.second).arg(bv::kBvCoreSizeMin).arg(bv::kBvCoreSizeMax);
+            return false;                                                                    // 20261007 ZJH 拒绝导入
+        }
+    }
+    pt.t.nCoreWidth = std::clamp(nCoreW, bv::kBvCoreSizeMin, bv::kBvCoreSizeMax);            // 20261007 ZJH 用不到时钳进范围（原值照样在 bvCamDisp 里）
+    pt.t.nCoreHeight = std::clamp(nCoreH, bv::kBvCoreSizeMin, bv::kBvCoreSizeMax);           // 20261007 ZJH 同上
+    pt.arrPreRaw = {nUse, nType, nStruct, nCoreW, nCoreH};                                   // 20261007 ZJH 评审 M2：预处理原值（BV 判「预处理相同」逐项比它）
+    pt.bGammaOn = nGammaOn != 0;                                                             // 20261007 ZJH Gamma 开关（BV BOOL：非 0 即开）
+    bool bNum = false;                                                                       // 20261007 ZJH γ 能不能读
+    const QString strGamma = oDisp.value(QStringLiteral("Gamma")).toString();               // 20261007 ZJH γ 原文
+    const double dGamma = strGamma.trimmed().toDouble(&bNum);                                // 20261007 ZJH γ 原值
+    pt.dGamma = bNum ? dGamma : 1.0;                                                         // 20261007 ZJH 读不出按 1（比较用）
+    // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）。
+    // 20261007 ZJH 评审 M2：从建节点处挪到这里（每个位置各算一次、各告一次；节点用的是有效变换那个位置的值）
+    if (pt.bGammaOn) {
+        const bool bInRange = bNum && dGamma >= 0.0 && dGamma <= 10.0;                       // 20261006 ZJH 节点规格 [0,10]
+        pt.dNodeGamma = bInRange ? dGamma : 1.0;                                             // 20261006 ZJH 越界按不变换
+        // 20261006 ZJH 值不合法：说一声
+        if (!bInRange) {
+            pWarn->append(QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）").arg(nPos + 1).arg(strGamma));
+        }
+    }
+    *pOut = pt;                                                                              // 20261007 ZJH 交出
+    return true;                                                                             // 20261007 ZJH 成功
+}
+
+// 20261007 ZJH P2-4b 评审 M2：BV vcBaseVisionAlign::IsCamTransferSame（B:35600-35640）的判定——20261007 ZJH P2-5b 起抽成 alignCamTransferSame
+//（AlignImport.h，纯函数，与 alignTransferSources 一起有用例）。**不比旋转 / 镜像**（D-183）
+
+// 20261007 ZJH P2-4b 评审 M2：一个位置的取图变换写成人看的一句（告警点名用）：「旋转 90° / 镜像 水平 / 预处理 close·diamond / Gamma 0.9」
+QString describeTransfer(const PosTransfer& pt) {
+    static const char* const s_aszMirror[] = {QT_TRANSLATE_NOOP("quartz::app::AlignImport", "无"), QT_TRANSLATE_NOOP("quartz::app::AlignImport", "水平"),
+                                              QT_TRANSLATE_NOOP("quartz::app::AlignImport", "垂直"), QT_TRANSLATE_NOOP("quartz::app::AlignImport", "水平 + 垂直")};   // 20261007 ZJH 镜像名（下标 = 枚举值）
+    const QString strRot = bv::rotationParamValues().at(static_cast<int>(pt.t.rotation));                                 // 20261007 ZJH 旋转度数
+    const QString strMirror = QCoreApplication::translate("quartz::app::AlignImport", s_aszMirror[static_cast<int>(pt.t.mirror)]);   // 20261007 ZJH 镜像
+    QString strPre = QCoreApplication::translate("quartz::app::AlignImport", "关");                                      // 20261007 ZJH 预处理：缺省关
+    // 20261007 ZJH 开着：处理方式·结构元（自定义核带宽高）
+    if (pt.t.bPreProcess) {
+        strPre = bv::morphTypeParamValues().at(static_cast<int>(pt.t.morphType)) + QStringLiteral("·")
+                 + bv::morphStructParamValues().at(static_cast<int>(pt.t.morphStruct));                                 // 20261007 ZJH 处理方式·结构元
+        if (pt.t.morphStruct == bv::BvMorphStruct::Custom) strPre += QStringLiteral(" %1×%2").arg(pt.t.nCoreWidth).arg(pt.t.nCoreHeight);   // 20261007 ZJH 自定义核宽高
+    }
+    const QString strGamma = pt.bGammaOn ? QStringLiteral("Gamma %1").arg(pt.dGamma)                                  // 20261007 ZJH 开着：Gamma 值
+                                         : QCoreApplication::translate("quartz::app::AlignImport", "Gamma 关");      // 20261007 ZJH 关着
+    return QCoreApplication::translate("quartz::app::AlignImport", "旋转 %1° / 镜像 %2 / 预处理 %3 / %4").arg(strRot, strMirror, strPre, strGamma);   // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH P2-4b 评审 M2：两个位置写进节点的东西是否相同（节点级变换参数 + 节点 gamma）——相同时「沿用谁的」不影响节点，不必告警
+bool sameNodeTransfer(const PosTransfer& a, const PosTransfer& b) {
+    return bv::transferToParams(a.t) == bv::transferToParams(b.t) && a.dNodeGamma == b.dNodeGamma;   // 20261007 ZJH 逐键相同
+}
+
 }  // namespace
 
 QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex) {
     return strWorkstation + QLatin1Char('#') + QString::number(nCamIndex);   // 20261006 ZJH "WS0#0"
+}
+
+bool alignCamTransferSame(const AlignPosTransferKey& a, const AlignPosTransferKey& b) {
+    if (a.arrPreRaw != b.arrPreRaw) return false;                          // 20261007 ZJH 预处理原值有一项不同（ImgPreProcessParam::operator!=）
+    if (!a.bGammaOn && !b.bGammaOn) return true;                           // 20261007 ZJH Gamma 都关：相同（BV「两者使用的环境 Gamma 转换一致」）
+    return a.bGammaOn == b.bGammaOn && std::fabs(a.dGamma - b.dGamma) <= 0.001;   // 20261007 ZJH 开关相同且 γ 相差 ≤0.001
+}
+
+QHash<int, AlignTransferSource> alignTransferSources(const QVector<AlignPosTransferKey>& vecPos, bool bSearchShutter) {
+    QHash<int, AlignTransferSource> mapOut;            // 20261007 ZJH 位置号 → 来源
+    QMap<int, QVector<int>> mapCamIdx;                 // 20261007 ZJH 相机号 → 用它的位置在 vecPos 里的下标
+    for (int i = 0; i < vecPos.size(); ++i) mapCamIdx[vecPos.at(i).nCam].push_back(i);   // 20261007 ZJH 按相机归组
+    for (auto itCam = mapCamIdx.begin(); itCam != mapCamIdx.end(); ++itCam) {
+        QVector<int>& vecIdx = itCam.value();          // 20261007 ZJH 这台相机的位置（下标）
+        // 20261007 ZJH 位置号升序（BV 采集回调按位置号顺序处理）
+        std::sort(vecIdx.begin(), vecIdx.end(), [&vecPos](int a, int b) { return vecPos.at(a).nPos < vecPos.at(b).nPos; });
+        QVector<int> vecSelf;                          // 20261007 ZJH 本帧自己变换过的位置（下标）：开了切曝光时后面的位置在这里面找
+        for (int n = 0; n < vecIdx.size(); ++n) {
+            const AlignPosTransferKey& k = vecPos.at(vecIdx.at(n));   // 20261007 ZJH 这个位置
+            // 20261007 ZJH 第一个位置：自己变换
+            if (n == 0) {
+                mapOut.insert(k.nPos, AlignTransferSource{k.nPos, false});
+                vecSelf.push_back(vecIdx.at(n));
+                continue;
+            }
+            // 20261007 ZJH 没开搜索切曝光：无条件拷第一个位置的图（B:35173-35175 / 35401-35404）
+            if (!bSearchShutter) {
+                mapOut.insert(k.nPos, AlignTransferSource{vecPos.at(vecIdx.first()).nPos, false});
+                continue;
+            }
+            int nSame = -1;                            // 20261007 ZJH 找到的可拷位置（−1 = 没有）
+            // 20261007 ZJH 开了：在本帧已自己变换过的位置里按位置号升序找第一个相同的（GetSameTransferPosIndex，B:35642-35660）
+            for (int s : vecSelf) {
+                if (alignCamTransferSame(vecPos.at(s), k)) {
+                    nSame = vecPos.at(s).nPos;         // 20261007 ZJH 记下它的位置号
+                    break;                             // 20261007 ZJH 取第一个
+                }
+            }
+            // 20261007 ZJH 找到：沿用；找不到：自己变换，并成为后面位置可拷的对象
+            if (nSame >= 0) {
+                mapOut.insert(k.nPos, AlignTransferSource{nSame, true});
+            } else {
+                mapOut.insert(k.nPos, AlignTransferSource{k.nPos, false});
+                vecSelf.push_back(vecIdx.at(n));
+            }
+        }
+    }
+    return mapOut;   // 20261007 ZJH 交回
 }
 
 QString alignImportStationName(const QString& strWorkstation, int nPosition) {
@@ -477,11 +667,11 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             if (ref.strWorkstation != ws.strName) {
                 continue;
             }
-            bool bP1 = false;   // 20261006 ZJH 是不是 P1 用的三类之一
+            bool bP1 = false;   // 20261006 ZJH 是不是装进位置工位的四类之一（20261006 ZJH P2-3 加虚拟对象）
             for (const MarkKind& k : kMarkKinds) {
                 bP1 = bP1 || ref.strKind == QLatin1String(k.szBvKind);
             }
-            // 20261006 ZJH 虚拟对象 / 关联 / 检测：P2，不装
+            // 20261006 ZJH 关联 / 检测：不装（P2-3 起虚拟对象装进位置工位）
             if (!bP1) {
                 mapOtherKinds[ref.strKind] += 1;
                 continue;
@@ -495,7 +685,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         // 20261006 ZJH P1 不用的模板类：一类一条说明
         for (auto it = mapOtherKinds.cbegin(); it != mapOtherKinds.cend(); ++it) {
             out.report.add(align::BvImportItemKind::Marked, ws.strName,
-                           QCoreApplication::translate("quartz::app::AlignImport", "%1 模板 %2 份没装进位置工位（虚拟对象 / 关联 / 检测定位归 P2）").arg(it.key()).arg(it.value()));
+                           QCoreApplication::translate("quartz::app::AlignImport", "%1 模板 %2 份没装进位置工位（关联标定归 P6、检测归 P5）").arg(it.key()).arg(it.value()));
         }
         // 20261006 ZJH P1-7 有模板的品种（升序）：每个都装进位置工位的节点（品种模板），引擎按当前品种选用（D-102，撤销 D-084 的「只装来源品种」）
         QList<int> lstTplProducts(setTplProducts.cbegin(), setTplProducts.cend());   // 20261006 ZJH 有模板的品种
@@ -508,6 +698,74 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             nSource = nCurrent;   // 20261006 ZJH 当前品种
         } else if (!lstTplProducts.isEmpty()) {
             nSource = lstTplProducts.first();   // 20261006 ZJH 下标最小的
+        }
+        // ---- 20261007 ZJH P2-4b 先读全部位置的取图变换（CamDisp）：值不对整次失败（什么都还没动）----
+        QHash<int, PosTransfer> mapTransfer;   // 20261007 ZJH 位置号 → 这个位置自己的取图变换
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            PosTransfer pt;                    // 20261007 ZJH 这个位置的
+            QStringList lstWarn;               // 20261007 ZJH 它的告警
+            QString strTransferErr;            // 20261007 ZJH 失败原因
+            // 20261007 ZJH 读不了：整次失败
+            if (!camDispTransferOf(pos.extra.value(QStringLiteral("bvCamDisp")).toObject(), pos.nIndex, &pt, &lstWarn, &strTransferErr)) {
+                return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "工位 %1：%2").arg(ws.strName, strTransferErr));
+            }
+            for (const QString& strW : lstWarn) fnWarn(ws.strName, strW);   // 20261007 ZJH 告警逐条
+            mapTransfer.insert(pos.nIndex, pt);                               // 20261007 ZJH 记下
+        }
+        // ---- 20261007 ZJH P2-4b 评审 M2（D-183 订正，§4.1 第 4 条【兼】）：共用一台相机的几个位置，BV 实际用谁变换好的图（采集回调 ImageProcess，
+        // 搜索分支 B:35024-35176、显示分支 B:35247-35424；同一相机各位置帧计数同步递增 B:35004-35009，位置号小的先处理）：
+        //   · 第一个位置（位置号最小）自己变换；
+        //   · 没开「搜索切曝光」：后面的位置无条件拷第一个位置的图（B:35173-35175 / 35401-35404）——整套用第一个位置的变换；
+        //   · 开了：在本帧已经自己变换过的位置里（位置号升序）找预处理与 Gamma 都相同的那个，拷它的图（B:35123-35129 / 35357-35364，
+        //     IsCamTransferSame 不比旋转 / 镜像）；找不到才自己变换（并成为后面位置可拷的对象）。
+        // 于是 BV 里后一位置的 Model.bmp（从显示图取）与 FCLB 求出的 H 都落在那个位置的变换坐标系里——导入按这条规则算出每个位置的**有效变换**
+        // 写进节点（缺省照 BV），并点名被忽略的值；修正开关 bOwnPosTransfer 打开时各位置用自己的（BV 训的模板与标定须重做，告警说明）。
+        // 静态近似（差异登记表 D-195）：BV 只请求后一位置、而第一个位置这一拍不是显示帧时，后一位置按自己的参数变换；引擎按（位置, 候补）每拍
+        // 下发的 Gamma（D-082）也可能让「Gamma 是否相同」随候补变——导入期按 CamDisp 静态判定 ----
+        // 20261007 ZJH P2-5b：规则抽成纯函数 alignTransferSources（三个以上位置共用一台相机那一支有用例），这里只把每个位置的比对键交给它
+        QVector<AlignPosTransferKey> vecKeys;   // 20261007 ZJH 每个位置的相机号、预处理原值、Gamma
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            const PosTransfer pt = mapTransfer.value(pos.nIndex);   // 20261007 ZJH 这个位置自己的
+            AlignPosTransferKey key;                                // 20261007 ZJH 比对键
+            key.nPos = pos.nIndex;                                  // 20261007 ZJH 位置号
+            key.nCam = pos.nCamIndex;                               // 20261007 ZJH 相机号
+            key.arrPreRaw = pt.arrPreRaw;                           // 20261007 ZJH 预处理五项原值
+            key.bGammaOn = pt.bGammaOn;                             // 20261007 ZJH Gamma 开关
+            key.dGamma = pt.dGamma;                                 // 20261007 ZJH Gamma 原值
+            vecKeys.push_back(key);                                 // 20261007 ZJH 收下
+        }
+        const QHash<int, AlignTransferSource> mapSrc = alignTransferSources(vecKeys, ws.options.bSearchShutter);   // 20261007 ZJH 每个位置的来源
+        QHash<int, int> mapSource;             // 20261007 ZJH 位置号 → BV 里它实际用哪个位置的变换（自己 = 自己）
+        QHash<int, bool> mapByShutter;         // 20261007 ZJH 位置号 → 沿用是不是因为「搜索切曝光」开着且预处理与 Gamma 相同（假 = 因为没开）
+        for (auto it = mapSrc.cbegin(); it != mapSrc.cend(); ++it) {
+            mapSource.insert(it.key(), it->nSource);                // 20261007 ZJH 来源
+            mapByShutter.insert(it.key(), it->bByShutter);          // 20261007 ZJH 原因
+        }
+        QHash<int, PosTransfer> mapEffective;  // 20261007 ZJH 位置号 → 写进节点的变换（缺省 = BV 有效变换；修正开关开 = 自己的）
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+            const int k = pos.nIndex;                                   // 20261007 ZJH 位置号
+            const int s = mapSource.value(k, k);                        // 20261007 ZJH BV 里的来源
+            const PosTransfer ptOwn = mapTransfer.value(k);             // 20261007 ZJH 自己的
+            const PosTransfer ptSrc = mapTransfer.value(s);             // 20261007 ZJH 来源的
+            mapEffective.insert(k, opt.bOwnPosTransfer ? ptOwn : ptSrc);   // 20261007 ZJH 写进节点的
+            // 20261007 ZJH 自己就是来源，或沿用与否节点上看不出差别：不告警
+            if (s == k || sameNodeTransfer(ptOwn, ptSrc)) {
+                continue;
+            }
+            // 20261007 ZJH 沿用的原因（点名给人看）
+            const QString strWhy = mapByShutter.value(k)
+                                       ? QCoreApplication::translate("quartz::app::AlignImport", "开了「搜索切曝光」且预处理与 Gamma 都与位置 %1 相同（BV 不比旋转 / 镜像）").arg(s + 1)
+                                       : QCoreApplication::translate("quartz::app::AlignImport", "没开「搜索切曝光」");
+            // 20261007 ZJH 缺省（照 BV）：点名被忽略的值；修正开关开：点名须重训重标
+            if (!opt.bOwnPosTransfer) {
+                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 与位置 %2 共用相机 %3，%4：BV 里位置 %1 直接用位置 %2 变换好的图——位置 %1 自己的取图变换（%5）被忽略，"
+                                                                                     "按位置 %2 的（%6）导入（差异登记表 D-183）；要各用各的，导入时打开修正开关「共用相机的位置各用自己的取图变换」，并重训模板、重做标定")
+                                       .arg(k + 1).arg(s + 1).arg(pos.nCamIndex).arg(strWhy, describeTransfer(ptOwn), describeTransfer(ptSrc)));
+            } else {
+                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 与位置 %2 共用相机 %3，%4：修正开关打开，位置 %1 按自己的取图变换（%5）导入；BV 里它沿用位置 %2 的（%6）——"
+                                                                                     "从 BV 导入的模板图与标定都在位置 %2 的变换坐标系里，须重训模板、重做标定（差异登记表 D-183）")
+                                       .arg(k + 1).arg(s + 1).arg(pos.nCamIndex).arg(strWhy, describeTransfer(ptOwn), describeTransfer(ptSrc)));
+            }
         }
         // 20261006 ZJH 逐个位置：读模板、生成位置工位
         for (align::AlignPositionConfig& pos : ws.vecPositions) {
@@ -526,22 +784,12 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             src.dPosX = kNodeLeftX;                                                       // 20261006 ZJH 画布摆放
             src.dPosY = kNodeTopY;
             def.flow.nodes.push_back(src);                                                // 20261006 ZJH 收进
-            // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）
-            const QJsonObject oDisp = pos.extra.value(QStringLiteral("bvCamDisp")).toObject();   // 20261006 ZJH 原文（导入器已补沿用值）
-            double dGamma = 1.0;   // 20261006 ZJH 缺省不变换
-            if (oDisp.value(QStringLiteral("GammaCorrectionEnable")).toString().trimmed() == QLatin1String("1")) {
-                bool bNum = false;   // 20261006 ZJH 数值合法
-                const double dValue = oDisp.value(QStringLiteral("Gamma")).toString().trimmed().toDouble(&bNum);   // 20261006 ZJH γ
-                dGamma = (bNum && dValue >= 0.0 && dValue <= 10.0) ? dValue : 1.0;   // 20261006 ZJH 越界按不变换（节点规格 [0,10]）
-                // 20261006 ZJH 值不合法：说一声
-                if (!bNum || dValue < 0.0 || dValue > 10.0) {
-                    fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 的软件 Gamma「%2」不在 [0,10]，按 1（不变换）").arg(pos.nIndex + 1).arg(oDisp.value(QStringLiteral("Gamma")).toString()));
-                }
-            }
-            // 20261006 ZJH 形态学预处理：P1 位置工位不做（BV 取图变换的最后一步），照实提示
-            if (oDisp.value(QStringLiteral("UsePreProcessParam")).toString().trimmed() == QLatin1String("1")) {
-                fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "位置 %1 开了形态学预处理：P1 位置工位不做这一步，定位用的是原图，导入后核对").arg(pos.nIndex + 1));
-            }
+            // 20261006 ZJH 位置的软件 Gamma：BV CamDisp<k>（GammaCorrectionEnable / Gamma）= 位置工位自己的设置（引擎按模板切 Gamma 时临时盖掉）。
+            // 20261007 ZJH P2-4b 开关按 BV 的 BOOL 口径（非 0 即开）；评审 M2：取有效变换那个位置的（共用相机沿用时是来源位置的），越界告警已在读 CamDisp 时逐位置给过
+            const PosTransfer ptEff = mapEffective.value(pos.nIndex);   // 20261007 ZJH 这个位置写进节点的变换
+            const double dGamma = ptEff.dNodeGamma;                     // 20261006 ZJH 节点的软件 Gamma（关 = 1）
+            // 20261007 ZJH P2-4b（D-087 订正）：旋转 / 镜像 / 形态学预处理改为支持——写进这个位置工位里每个定位节点的节点级参数（下面建节点处）
+            const QVariantMap mTransfer = bv::transferToParams(ptEff.t);   // 20261007 ZJH 这个位置的取图变换参数（评审 M2：有效变换）
             int nHave = 0;          // 20261006 ZJH 这个位置的 P1 模板份数（P1-7：按位置、全部品种合计）
             int nUsable = 0;        // 20261006 ZJH 其中可用的（同上，全部品种合计）
             QStringList lstWhy;     // 20261006 ZJH 不可用的原因（失败时点名）
@@ -549,6 +797,8 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
             for (const MarkKind& k : kMarkKinds) {
                 const QString strNode = QString::fromUtf8(k.szNode);   // 20261006 ZJH 这一类的节点名（中文名：按 UTF-8 解，不能用 Latin1）
                 const bool bCalibKind = QLatin1String(k.szTplKind) == QLatin1String(kTplKindCalib);   // 20261006 ZJH 是不是标定类
+                // 20261007 ZJH P2-3 评审 m8：是不是虚拟对象类——虚拟对象示教拍照只用模板 0（候补区间 [0,0]），与标定类同口径
+                const bool bVirtualKind = QLatin1String(k.szTplKind) == QLatin1String(kTplKindVirtual);
                 QMap<int, KindSet> mapSets;                            // 20261006 ZJH P1-7 品种 → 这一类在这个位置的模板集（只收有可用模板的品种）
                 // 20261006 ZJH P1-7 逐个有模板的品种（升序）：每个品种各读各的模板（BV 每个品种 Jobs/NNN/*Models、JobCalibs/NNN/CalibModels 各一套）
                 for (int p : lstTplProducts) {
@@ -623,6 +873,15 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                             lstWhy << QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的标定模板 0 不可用（FCLB 只用模板 0）").arg(p + 1);   // 20261006 ZJH 失败时点名
                             continue;   // 20261006 ZJH 本品种的资产不搬、份数不计
                         }
+                        // 20261007 ZJH P2-3 评审 m8：虚拟对象类——示教拍虚拟对象只用模板 0（BV ExecuteAlnVirtualObjectSearch(nPos, 0)），候补帮不上：
+                        // 同标定类，这个品种的虚拟对象模板整类不收、点名（修前按目标 / 对象口径留空槽靠候补，示教永远拍不成）
+                        if (bVirtualKind) {
+                            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 位置 %2 的虚拟对象模板 0 不可用：虚拟对象示教只用模板 0，候补模板帮不上——"
+                                                                                                 "这个品种不装虚拟对象模板，切到它拍虚拟对象时报虚拟对象定位工具无效")
+                                                   .arg(p + 1).arg(pos.nIndex + 1));
+                            lstWhy << QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的虚拟对象模板 0 不可用（示教只用模板 0）").arg(p + 1);   // 20261007 ZJH 失败时点名
+                            continue;   // 20261007 ZJH 本品种的资产不搬、份数不计
+                        }
                         // 20261006 ZJH 目标 / 对象：模板 0 留空槽（节点报未训练、照样试候补；BV 模板 0 加载失败同样只能靠候补）
                         fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 位置 %2 的「%3」模板 0 不可用：只能靠候补模板定位")
                                                .arg(p + 1).arg(pos.nIndex + 1).arg(strNode));
@@ -665,6 +924,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 }
                 node.params.set(QStringLiteral("products"), bv::productsToParamText(mapJson));   // 20261006 ZJH 品种模板
                 node.params.set(QStringLiteral("gamma"), dGamma);   // 20261006 ZJH 位置的软件 Gamma
+                for (auto it = mTransfer.cbegin(); it != mTransfer.cend(); ++it) node.params.set(it.key(), it.value());   // 20261007 ZJH P2-4b 位置的取图变换
                 node.dPosX = kNodeRightX;                            // 20261006 ZJH 画布摆放
                 node.dPosY = kNodeTopY + kNodeRowDy * nRow;
                 ++nRow;                                              // 20261006 ZJH 下一行
@@ -681,6 +941,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 }
                 psCheck.set(QStringLiteral("products"), bv::productsToParamText(mapJsonCheck));   // 20261006 ZJH P1-7 品种模板同样要校
                 psCheck.set(QStringLiteral("gamma"), dGamma);        // 20261006 ZJH 软件 Gamma 同样要校
+                for (auto it = mTransfer.cbegin(); it != mTransfer.cend(); ++it) psCheck.set(it.key(), it.value());   // 20261007 ZJH P2-4b 取图变换同样要校
                 std::unique_ptr<abi::ITool> pCheck = registry.create(QLatin1String(kBvRoughType));   // 20261006 ZJH 校验节点
                 if (!pCheck || !pCheck->applyParams(psCheck, &strErr)) {
                     return fnFail(QCoreApplication::translate("quartz::app::AlignImport", "工位 %1 位置 %2 的「%3」节点参数被拒：%4").arg(ws.strName).arg(pos.nIndex + 1).arg(strNode, strErr));
@@ -690,6 +951,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 // 20261006 ZJH 节点名写回位置映射
                 if (QLatin1String(k.szTplKind) == QLatin1String(kTplKindTarget)) pos.target.strNode = strNode;
                 else if (QLatin1String(k.szTplKind) == QLatin1String(kTplKindObject)) pos.object.strNode = strNode;
+                else if (QLatin1String(k.szTplKind) == QLatin1String(kTplKindVirtual)) pos.virtualObject.strNode = strNode;   // 20261006 ZJH P2-3 虚拟对象
                 else pos.calib.strNode = strNode;
                 // 20261006 ZJH P1-7 报告：这一类装了哪些品种（1 起）
                 QStringList lstProd;   // 20261006 ZJH 品种号
@@ -712,16 +974,61 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
         }
         // 20261006 ZJH P1-7 撤销 P1-5b 的④（模板与来源品种不同的品种登记进品种 extra、新品种登记写品种表顶层，D-084 / D-098）：
         // 全部品种的模板都装进了位置工位，引擎按当前品种选用；没有模板的品种由定位节点在拍照时报未训练（BV 同样报模板无效）
-        // 20261006 ZJH 2v2 方式 7/8 的品种：BV 粗定位只出 aux0，对位装配会点名拒绝（R-002 / D-058），导入时先说清
-        QStringList lstAux1;   // 20261006 ZJH 要 aux1 的品种（1 起）
-        for (int p = 0; p < data.products.vecProducts.size(); ++p) {
-            if (align::alignPairCount(ws.layout()) == 2 && align::isRestructRequired(ws.layout(), data.products.vecProducts[p].solve)) {
-                lstAux1 << QString::number(p + 1);
+        // 20261006 ZJH 要辅助点的品种（2v2 方式 7/8；20261006 ZJH P2-2a 起还有 4v4 方式 1/3/8–11、5v5 方式 2/4；评审 m3 起还有 2v2 方式 3–6）：
+        // 对位装配会按品种点名拒绝出不了的（R-002 / D-058），导入时先说清。
+        // 20261007 ZJH P2-4a：不再一律按「BV 粗定位只出 aux0」——按每个位置生成的节点、每个品种的模板实际能出的辅助点核
+        //（tools::bv::auxCapabilityOfNodeParams，与 AlignAssembler::checkAuxOutputs 同一函数、同一口径：101 只有 aux0，102 / 103 / 105 / 302 / 104 按输出模式）。
+        // 20261007 ZJH 评审 M1：交集只算引擎可能试到的模板——模板 0（上面补的占位除外）+ 该侧品种开了候补且有效的候补（导入把 M0..M4 全装进节点、不看开关）
+        QMap<QString, QStringList> mapAuxWarn;   // 20261007 ZJH 「位置|节点|要的|能出的|说明」→ 品种（1 起；同一句话的品种并起来说）
+        const int nPosNum = ws.nPositionNum;     // 20261007 ZJH 位置数
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {   // 20261007 ZJH 逐个位置
+            // 20261007 ZJH 这个位置生成的工位（上面刚建的）
+            const auto itDef = std::find_if(vecNewStations.cbegin(), vecNewStations.cend(), [&pos](const vision::StationDef& d) { return d.strName == pos.strStation; });
+            if (itDef == vecNewStations.cend()) {   // 20261007 ZJH 没找到：跳过
+                continue;   // 20261007 ZJH 防御
+            }
+            const bool bObjectSide = !ws.bTargetObjectSeparate || pos.nIndex < nPosNum / 2;    // 20261007 ZJH 这个位置拍对象（同 AlignAssembler）
+            const bool bTargetSide = !ws.bTargetObjectSeparate || pos.nIndex >= nPosNum / 2;   // 20261007 ZJH 这个位置拍目标
+            // 20261007 ZJH P2-4a 评审 M1：要核的定位节点带上它是哪一侧（候补开关与有效位按侧取，同装配期）
+            QVector<std::pair<QString, bool>> vecNodes;   // 20261007 ZJH （节点名, 是对象侧）
+            if (bObjectSide && !pos.object.strNode.isEmpty()) vecNodes.push_back({pos.object.strNode, true});    // 20261007 ZJH 对象节点
+            if (bTargetSide && !pos.target.strNode.isEmpty()) vecNodes.push_back({pos.target.strNode, false});   // 20261007 ZJH 目标节点
+            for (const auto& [strNode, bObjectNode] : vecNodes) {   // 20261007 ZJH 逐个节点
+                const vision::FlowNode* pNode = itDef->flow.node(strNode);   // 20261007 ZJH 节点
+                if (pNode == nullptr) {   // 20261007 ZJH 没有：跳过
+                    continue;   // 20261007 ZJH 防御
+                }
+                const QVariantMap mParams = pNode->params.toMap();          // 20261007 ZJH 节点参数（含品种模板）
+                for (int p = 0; p < data.products.vecProducts.size(); ++p) {   // 20261007 ZJH 逐个品种
+                    const align::AlignProduct& prod = data.products.vecProducts[p];                                  // 20261007 ZJH 这个品种
+                    const int nNeed = align::alignAuxMaskAt(ws.layout(), prod.solve, pos.nIndex);   // 20261007 ZJH 与引擎拍照时的 nAuxMask 同一函数
+                    // 20261007 ZJH 这个品种在这个位置不要辅助点：不核
+                    if (nNeed == 0) {
+                        continue;   // 20261007 ZJH 不核
+                    }
+                    const int nCandMask = align::alignCandidateTryMask(bObjectNode ? prod.object : prod.target);   // 20261007 ZJH 评审 M1：该侧引擎可能试到的候补
+                    int nCap = 0;      // 20261007 ZJH 能出的
+                    QString strDesc;   // 20261007 ZJH 各模板的工具类型
+                    // 20261007 ZJH 这个品种在这个节点没有模板 / 一个能成功的模板都没有：不知道（拍照时报未训练，上面已有提示）
+                    if (!bv::auxCapabilityOfNodeParams(mParams, p, nCandMask, &nCap, &strDesc)) {
+                        continue;   // 20261007 ZJH 不知道：不告警
+                    }
+                    // 20261007 ZJH 出得了：不告警
+                    if ((nNeed & ~nCap) == 0) {
+                        continue;   // 20261007 ZJH 不告警
+                    }
+                    const QString strCap = nCap == 0 ? QCoreApplication::translate("quartz::app::AlignImport", "无辅助点") : align::alignAuxMaskText(nCap);   // 20261007 ZJH 能出的（文字）
+                    const QString strKey = QStringLiteral("%1|%2|%3|%4|%5").arg(pos.nIndex + 1).arg(strNode, align::alignAuxMaskText(nNeed), strCap, strDesc);   // 20261007 ZJH 一句话的要素
+                    mapAuxWarn[strKey] << QString::number(p + 1);   // 20261007 ZJH 收品种
+                }
             }
         }
-        if (!lstAux1.isEmpty()) {
-            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 用 2v2 方式 7/8（辅助点重构要 aux0 与 aux1）：BV 粗定位节点只输出 aux0，对位装配会点名拒绝，改求解方式或换出得了 aux1 的定位节点")
-                                   .arg(lstAux1.join(QStringLiteral(", "))));
+        // 20261007 ZJH 逐句告警（品种并起来）
+        for (auto it = mapAuxWarn.cbegin(); it != mapAuxWarn.cend(); ++it) {
+            const QStringList lstPart = it.key().split(QLatin1Char('|'));   // 20261007 ZJH 位置、节点、要的、能出的、说明
+            fnWarn(ws.strName, QCoreApplication::translate("quartz::app::AlignImport", "品种 %1 的对位方式在位置 %2 要辅助点 %3（辅助点重构 / 辅助边 / 权重圆心），"   // 20261007 ZJH 一句告警
+                                                                                    "「%4」的模板（%5）只出 %6：对位装配会点名拒绝，改求解方式或换成出得了这些辅助点的定位工具（102 / 103 / 105 / 302）")
+                                   .arg(it.value().join(QStringLiteral(", ")), lstPart.value(0), lstPart.value(2), lstPart.value(1), lstPart.value(4), lstPart.value(3)));
         }
         out.report.add(align::BvImportItemKind::Imported, ws.strName,
                        QCoreApplication::translate("quartz::app::AlignImport", "生成位置工位 %1 个（装了品种 %2 的模板，画布上的顶层模板取品种 %3）；模板由 Model.bmp 在 HALCON 重训（Model.pts / Model.ptq 不导入），"

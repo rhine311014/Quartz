@@ -22,7 +22,8 @@ bool ParamSnapshots::take(const vision::Solution& sol, const QString& strStation
     return true;   // 记下了
 }
 
-int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched) const {
+int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched,
+                             const SkipKeyFn& fnSkipKey) const {
     int nDone = 0;   // 写回成功的键数
     // 20260925 ZJH 每份快照只退它自己那个节点——这正是修掉的缺陷（原先拿一份快照去退"当前节点"）
     for (const Snap& s : m_vecSnaps) {
@@ -59,6 +60,7 @@ int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& 
         const QVariantMap mapBack = abi::paramsToRollback(snapNorm, curNorm);
         const int nBefore = nDone;   // 本节点写回前的计数（写回过至少一个键才算碰过它）
         for (auto it = mapBack.constBegin(); it != mapBack.constEnd(); ++it) {
+            if (fnSkipKey && fnSkipKey(s.strStation, s.strNode, it.key())) continue;   // 20261007 ZJH P2-5a 评审 M3：调用方说这个键不退
             QString strErr;
             QStringList lstFixes;
             if (sol.setParam(s.strStation, s.strNode, it.key(), it.value(), registry, &strErr, &lstFixes)) {

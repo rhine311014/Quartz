@@ -9,6 +9,7 @@
 //   记录每次调用（请求、上限、时刻）、每次切曝光，可注入：采图结局、接下来 n 次全部找不到、阻塞到停止。
 // · AlignEngineRig：临时目录里的运行数据 + 一个 BV 工位的结构配置（缺省双字分体、B=100、指数 3/3/3、N=2 不分离）+ 引擎；
 //   runCommand 模拟 PLC：清视觉触发 → 写指令块 → 等引擎处理完（指令计数涨）→ 读回结果区。
+//   20261006 ZJH P2-2c：ws.comm.eRegMode 置成单字时按单字地址表收发（05 §3.2），见 runCommand 的注释。
 // ============================================================================
 #include "AlignDataStore.h"
 #include "AlignEngine.h"
@@ -360,34 +361,57 @@ struct AlignEngineRig {
         return fn();
     }
 
-    // 20261005 ZJH PLC 写备用轴位 B+22（mm / 度，指数 3）
+    // 20261006 ZJH P2-2c：本台架是不是单字模式（按结构配置的 RegiterType；缺省双字，老用例不变）
+    bool singleWord() const { return ws.comm.eRegMode == quartz::align::BvRegMode::SingleWord; }
+    // 20261006 ZJH P2-2c：按模式的 PLC 侧地址（05 §3.1 / §3.2）——当前轴位 B+14 / 单字 B+6，备用轴位 B+22 / 单字 B+14
+    int addrCurrentAxis() const { return kB + (singleWord() ? 6 : 14); }
+    int addrBackupAxis() const { return kB + (singleWord() ? 14 : 22); }
+
+    // 20261005 ZJH PLC 写备用轴位 B+22（mm / 度，指数 3）；20261006 ZJH P2-2c 单字模式写 B+14（同样 3 个 32 位值）
     void plcBackupAxis(double dX, double dY, double dD) {
         io.with([&](BvMemoryIo& m) {
-            m.pokeDwords(kB + 22, {static_cast<std::int32_t>(std::lround(dX * 1000)), static_cast<std::int32_t>(std::lround(dY * 1000)),
-                                   static_cast<std::int32_t>(std::lround(dD * 1000))});
+            m.pokeDwords(addrBackupAxis(), {static_cast<std::int32_t>(std::lround(dX * 1000)), static_cast<std::int32_t>(std::lround(dY * 1000)),
+                                            static_cast<std::int32_t>(std::lround(dD * 1000))});
             return 0;
         });
     }
-    // 20261005 ZJH PLC 写当前轴位 B+14（mm / 度，指数 3）
+    // 20261005 ZJH PLC 写当前轴位 B+14（mm / 度，指数 3）；20261006 ZJH P2-2c 单字模式写 B+6（合帧时就是指令块尾）
     void plcCurrentAxis(double dX, double dY, double dD) {
         io.with([&](BvMemoryIo& m) {
-            m.pokeDwords(kB + 14, {static_cast<std::int32_t>(std::lround(dX * 1000)), static_cast<std::int32_t>(std::lround(dY * 1000)),
-                                   static_cast<std::int32_t>(std::lround(dD * 1000))});
+            m.pokeDwords(addrCurrentAxis(), {static_cast<std::int32_t>(std::lround(dX * 1000)), static_cast<std::int32_t>(std::lround(dY * 1000)),
+                                             static_cast<std::int32_t>(std::lround(dD * 1000))});
             return 0;
         });
     }
 
     // 20261005 ZJH 模拟 PLC 发一条指令并等引擎处理完：清 B+50 → 清操作日志与故障 →（fnPrep 注故障）→ 写 [1, 码, P1..P5]（合帧另写块尾轴位）
-    // → 等指令计数涨。fnPrep 与写指令块在同一把锁里：引擎的下一笔读一定是读到这条指令的那次轮询（操作下标 0），清零写是 1，之后依次
+    // → 等指令计数涨。fnPrep 与写指令块在同一把锁里：引擎的下一笔读一定是读到这条指令的那次轮询（操作下标 0），清零写是 1，之后依次。
+    // 20261006 ZJH P2-2c 单字模式（ws.comm.eRegMode = SingleWord）：nCode 按线上原值写（调用方给单字码）；块是 16 位的 [1, 码, P1..P4]
+    //（没有 P5，anP[4] 不写），块尾轴位是 B+6 起 3 个 32 位值；回复从 B+20 起按字读（触发 / 码 / R / 附加值各 1 个字、按 int16 符号扩展），
+    // MOVE_POS 读 B+26、备份区读 B+34（都是 32 位）
     PlcReply runCommand(int nCode, std::array<int, 5> anP = {}, const std::vector<std::int32_t>& vecAxisTail = {}, int nMaxMs = 5000,
                         const std::function<void(BvMemoryIo&)>& fnPrep = {}) {
         PlcReply rep;
         const quint64 nBefore = engine->status().nCommandCount;   // 20261005 ZJH 发之前的计数
+        const bool bWord = singleWord();                           // 20261006 ZJH P2-2c 单字模式
         io.with([&](BvMemoryIo& m) {
-            m.pokeDwords(kB + 50, {0, 0, 0, 0, 0});                // 20261005 ZJH PLC 清视觉触发与上次的结果
+            // 20261006 ZJH P2-2c 按模式清视觉触发与上次的结果：双字 B+50 起 5 个双字，单字 B+20 起 5 个字
+            if (bWord) {
+                m.pokeWords(kB + 20, {0, 0, 0, 0, 0});              // 20261006 ZJH 单字：B+20..B+24 五个字
+            } else {
+                m.pokeDwords(kB + 50, {0, 0, 0, 0, 0});            // 20261005 ZJH PLC 清视觉触发与上次的结果
+            }
             m.clearOps();
             m.clearFaults();
             if (fnPrep) fnPrep(m);
+            // 20261006 ZJH P2-2c 单字：触发 / 码 / P1..P4 各一个 16 位字（低 16 位原样），块尾轴位 B+6 起 32 位
+            if (bWord) {
+                QVector<quint16> vecW;   // 20261006 ZJH 指令块的前 6 个字
+                for (int n : {1, nCode, anP[0], anP[1], anP[2], anP[3]}) vecW.push_back(static_cast<quint16>(n & 0xFFFF));   // 20261006 ZJH 低 16 位
+                m.pokeWords(kB, vecW);                                         // 20261006 ZJH 写指令块
+                if (!vecAxisTail.empty()) m.pokeDwords(kB + 6, vecAxisTail);   // 20261006 ZJH 合帧块尾（与当前轴位同址）
+                return 0;                                                      // 20261006 ZJH 锁内 lambda 的返回值（无意义）
+            }
             std::vector<std::int32_t> vec = {1, nCode, anP[0], anP[1], anP[2], anP[3], anP[4]};
             for (std::int32_t v : vecAxisTail) vec.push_back(v);   // 20261005 ZJH 合帧块尾
             m.pokeDwords(kB, vec);
@@ -395,6 +419,18 @@ struct AlignEngineRig {
         });
         rep.bDone = waitUntil([&] { return engine->status().nCommandCount > nBefore; }, nMaxMs);
         io.with([&](BvMemoryIo& m) {
+            // 20261006 ZJH P2-2c 单字：B+20..B+24 五个字（触发、码、R、附加值 P2 / P3），按 int16 符号扩展；数据区仍是 32 位
+            if (bWord) {
+                const QVector<quint16> w = m.peekWords(kB + 20, 5);                                       // 20261006 ZJH B+20..B+24
+                rep.bTriggered = (w[0] == 1);                                                             // 20261006 ZJH 视觉触发 B+20
+                rep.nCode = static_cast<std::int16_t>(w[1]);                                              // 20261006 ZJH 回显码 B+21
+                rep.nR = static_cast<std::int16_t>(w[2]);                                                 // 20261006 ZJH 结果码 B+22
+                rep.vecExtra = {static_cast<std::int16_t>(w[3]), static_cast<std::int16_t>(w[4])};        // 20261006 ZJH 附加值 B+23 / B+24
+                rep.vecMovePos = m.peekDwords(kB + 26, 3);                                                // 20261006 ZJH MOVE_POS（32 位）
+                rep.vecBackup = m.peekDwords(kB + 34, 3);                                                 // 20261006 ZJH 备份区（32 位）
+                rep.vecOps = m.ops();                                                                     // 20261006 ZJH 读写日志
+                return 0;                                                                                 // 20261006 ZJH 锁内 lambda 的返回值（无意义）
+            }
             const std::vector<std::int32_t> res = m.peekDwords(kB + 50, 5);
             rep.bTriggered = (res[0] == 1);
             rep.nCode = res[1];

@@ -152,6 +152,8 @@ add_executable(quartz_tests
     TestSolution.cpp
     TestTemplatePlugin.cpp
     TestBvRoughLocate.cpp
+    TestBvFineLocate.cpp           # 20261007 ZJH BV 对位 P2-4a：粗定位节点的卡尺精定位段（102 / 103 / 104 / 105 / 302）
+    TestBvImageTransfer.cpp        # 20261007 ZJH BV 对位 P2-4b：位置级取图变换（旋转 / 镜像 / Bayer / 形态学）与端到端标定对位
     TestTrendEdge.cpp
     TestDlSegment.cpp
     TestDlAnomaly.cpp
@@ -503,6 +505,11 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
     # 20261006 ZJH P1-6b：对位界面钩子的组合根实现（重装 / 导入后重装 / 状态映射 / 起停），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignWiring.cpp
+    # 20261007 ZJH P2-5a：按品种编辑模板的组合根钩子，同理编进测试目标（TestBvTemplateEdit 用真钩子驱动逻辑层）
+    ${CMAKE_SOURCE_DIR}/src/10应用/BvTemplateWiring.cpp
+    # 20261007 ZJH P2-5b：手动选点端口与品种动作同步的组合根源文件，同理编进测试目标（TestAlignP25bWiring）
+    ${CMAKE_SOURCE_DIR}/src/10应用/ManualPickBroker.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/AlignProductOps.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -595,6 +602,16 @@ add_executable(quartz_tests
     TestAlignSolve.cpp
     TestAlignOutput.cpp
     TestAlignIterate.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P2-1：3v3 / 4v4 / 5v5 求解（最优化、权重、自选点）、4v4 / 5v5 重构、
+    # 对角 / 八字 / 目标固定 / 分区域补偿、居中基准、scRect 与仿射矩形（S-SOL-04/05/06、S-PIX-09、S-OFS-03/07/08/09、
+    # S-ITR-07、S-NUM-09/10）的规格用例
+    TestAlignSolveMulti.cpp
+    TestAlignOffsetP2.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P2-2b：尺寸复核纯数学（边编号、判据、局部检查、K-24 不支持即通过、X-47 角度）
+    TestAlignSizeCheck.cpp
+    # 20261006 ZJH BetterVision 对位复刻 P2-3：虚拟对象 Mark（求偏移 / 回放 / 两个照抄怪行为）、位置虚拟（实拍子集、轴位、补角点、
+    # 标定虚拟拷贝）、Case3 目标轴修正（S-PIX-09、S-PIX-06）
+    TestAlignVirtual.cpp
     # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：通信层扩展。基恩士上位链路 BV 口径方言的帧逐字节（G1 / G6）、
     # UDP 传输（协议号 36，G2 帧经 UDP 逐字节）、FakePlc 新能力自测（.H / CRLF / 开链路 / 原文记录 / 钩子 / 第 N 笔失败 / 回放 / UDP）、
     # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头
@@ -629,6 +646,18 @@ add_executable(quartz_tests
     AlignEngineSimSupport.h
     TestAlignEngineAlign.cpp
     TestAlignEngineLoop.cpp
+    # 20261006 ZJH P2-2a：引擎接线与对位族指令。同一套虚拟 XYD 平台 / 假端口：FMCO（03-AC-25）、FAFO 求取与落盘、固定目标验证中 FACO 不回复
+    #（03-AC-23）、分区域补偿（03-AC-26）、居中基准 Bench 区、多目标槽与多标定扩展槽的写入与装载、八字 L3、3v3 / 4v4 / 5v5 L3 收敛
+    TestAlignEngineP2.cpp
+    # 20261006 ZJH P2-2b：引擎侧 P2 指令扩展。R-066（对位工具状态跨启停 / 切品种保留）、跨 PC 目标（FGTW / FGTP 写临时区、FACO 等读临时区）、
+    # FGAP / FGTC / FTGG / FOBG / FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN、尺寸复核（CheckMode）、手动选点（替身界面）
+    TestAlignEngineP2b.cpp
+    # 20261006 ZJH P2-2c：单字寄存器模式（RegiterType=0）的引擎端到端。同一组场景双字 / 单字各跑一遍、按 05 §3.2 / §4.1 / §7 换算逐笔比对
+    #（P1 / P2 已实现的全部指令，分体与合帧）；05 §4.1 单字列手写期望；单字 L3 闭环（FCLB + FAAL）；X-39、视觉状态、FRST / FCHK 状态码
+    TestAlignEngineWord.cpp
+    # 20261006 ZJH P2-3：虚拟对象 Mark 与位置虚拟的引擎端到端。FVAS / FVPC（参数例外、越界归 0、读尺寸、X-26）、码 11 的虚拟子集、
+    # X-33 闭环拍对象、分派与拒绝、标定虚拟拷贝；L3：位置虚拟 8 相机 FAAL / FACO 收敛、FAFO 自洽，虚拟对象示教 → FAAL 收敛
+    TestAlignEngineVirtual.cpp
     # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
     # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
     TestAlignAssembler.cpp
@@ -642,9 +671,21 @@ add_executable(quartz_tests
     # 以及纯函数：字段表路径对得上 P1-3 的 JSON、JSON 路径读写、标定页的行（含 NaN）、运行页 / 对位面板的状态行
     TestAlignWindow.cpp
     TestAlignViews.cpp
+    # 20261007 ZJH P2-5a：按品种编辑模板的逻辑层（选品种 / 槽 → 缓冲载入 → 写回 products、对不上按品种模板重载、提交闸与 validateFine 点名、
+    # 新建 / 清候补 / 删品种、精定位编辑、缺省 = 对位当前品种）与端到端缓存失效；B7 编辑器工位下拉随方案刷新的纯逻辑
+    TestBvTemplateEdit.cpp
+    TestEditorStationList.cpp
+    # 20261007 ZJH P2-5a 评审修正：「BV 模板」条与编辑器的界面冒烟（起自己这个 exe 的 --ui-child 子进程：QApplication + offscreen + 真编辑器）
+    TestBvTemplateUi.cpp
     # 20261006 ZJH P1-6b：对位界面接线。AlignBridge 的跨线程投递与合并（用例线程扮引擎线程、QCoreApplication 事件循环推进）、
     # 运行数据改动经桥转到界面模型；组合根钩子的端到端在 TestAlignAssembler（重装停起顺序、起停、状态映射与开销）与 TestAlignImport（导入 → 重装 → 引擎在跑）
     TestAlignWiring.cpp
+    # 20261007 ZJH P2-5b：对位界面其余 P2 条目。纯逻辑（就地手动选点队列、虚拟对象示教前置校验、FCPI 切显示、μm 显示换算与字段表）；
+    # 组合根（手动选点端口经真引擎 + 取图变换换算、品种动作同步定位模板、桥投递、共用相机三个以上位置的变换来源、配置项）；
+    # 界面冒烟（自身 exe 的 --align-ui-child 子进程：就地选点提示条、虚拟对象示教页、μm 显示、导入勾选）
+    TestAlignRunAssist.cpp
+    TestAlignP25bWiring.cpp
+    TestAlignUi.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

@@ -9,6 +9,7 @@
 // 一次性临时目录用 QTemporaryDir（用例结束自动删），不碰现场 recipes/。
 #include <doctest/doctest.h>
 #include "AlignDataStore.h"   // 被测：AlignDataStore 与三类数据模型
+#include "BvParamDecode.h"    // 20261006 ZJH kBvMultiTargetMax：多目标槽组数
 #include <QDir>               // 目录检查
 #include <QDirIterator>       // 递归列文件（查临时文件残留）
 #include <QFile>              // 读写原始字节
@@ -292,6 +293,202 @@ TEST_CASE("S-SNP-10 07-R-33: SearchData 往返——重启后 Valid、轴位槽�
     REQUIRE(pEmpty != nullptr);
     REQUIRE(pEmpty->vecTarget.size() == 2);
     CHECK_FALSE(pEmpty->vecTarget.at(0).bValid);
+}
+
+TEST_CASE("P2-2a S-CFG-14 S-SNP-13: 品种的自选点 / 对角模式 / 产品尺寸 / 八字 / 分区域补偿 / K-12 开关与 SearchData 的扩展槽、多目标槽 load(save()) 恒等；"
+          "分区域补偿开着而行列非法时品种表读不进（不静默除零）") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const AlignStoreShape shape{2, 1};                         // 20261006 ZJH 2 个位置、1 个扩展
+    const QString strRoot = AlignDataStore::dirFor(tmp.path(), QStringLiteral("WS0"));
+    {
+        AlignDataStore store(strRoot, shape);
+        QString strErr;
+        REQUIRE(store.load(&strErr));
+        REQUIRE(store.ensureProductCount(2, &strErr));
+        REQUIRE(store.editProducts([](AlignProductTable* pTable, QString*) {
+            AlignProduct& p = pTable->vecProducts[1];          // 20261006 ZJH 品种 1 的 P2-2a 字段全不是缺省
+            p.solve.posSet.arrEnableObject = {true, false, true, false, false, false, false, false, false, true};
+            p.solve.posSet.nTargetAngle = -1;                  // 20261006 ZJH 组合框为空时存 −1
+            p.solve.posSet.bOnlyUsedTarget = false;
+            p.solve.bFix5v5OffsetCirclePos4 = true;            // 20261006 ZJH K-12 余下的那个开关（自选点开关已删，D-112 勘误）
+            p.nPositionMode = 1;
+            p.size.dObjectL1 = 120.5;
+            p.size.dTargetW2 = 0.1 + 0.2;
+            p.size.bOffsetXYEnable = true;
+            p.eightShape.bEnable = true;
+            p.eightShape.nMode = 1;
+            p.eightShape.dAngleDeg = 12.345678901;
+            p.regionOffset.bEnable = true;
+            p.regionOffset.nRows = 5;
+            p.regionOffset.nCols = 5;
+            p.regionOffset.dStartX = -3.5;
+            p.regionOffset.nSearchType = 1;
+            return true;
+        }, &strErr));
+        AlignSearchData d = AlignSearchData::makeDefault(shape);   // 20261006 ZJH 扩展 2 组 + 多目标 8 组
+        AlignSearchExSlots ex;
+        ex.vecTarget.resize(2);
+        ex.vecObject.resize(2);
+        d.vecEx = QVector<AlignSearchExSlots>(2, ex);
+        d.vecEx[1].vecTarget[0].bValid = true;
+        d.vecEx[1].vecTarget[0].coord.vPos = Vec2{321.5, 654.25};
+        d.vecEx[1].vecObject[1].axisPlatform = Axis3{1.5, -2.5, 0.125};
+        AlignSearchMultiTarget mt;
+        mt.vecTarget.resize(2);
+        d.vecMultiTarget = QVector<AlignSearchMultiTarget>(kBvMultiTargetMax, mt);
+        d.vecMultiTarget[3].bOk = true;
+        d.vecMultiTarget[3].vecTarget[1].coord.vPos = Vec2{900.5, 210.75};
+        REQUIRE_MESSAGE(store.saveSearchData(1, d, &strErr), strErr.toStdString());
+    }
+    AlignDataStore store2(strRoot, shape);                     // 20261006 ZJH 「重启」
+    QString strErr;
+    REQUIRE_MESSAGE(store2.load(&strErr), strErr.toStdString());
+    const AlignProduct* p = store2.products()->product(1);
+    REQUIRE(p != nullptr);
+    CHECK(p->solve.posSet.arrEnableObject[2]);
+    CHECK_FALSE(p->solve.posSet.arrEnableObject[1]);
+    CHECK(p->solve.posSet.arrEnableObject[9]);
+    CHECK(p->solve.posSet.nTargetAngle == -1);
+    CHECK_FALSE(p->solve.posSet.bOnlyUsedTarget);
+    CHECK(p->solve.bFix5v5OffsetCirclePos4);
+    CHECK(p->nPositionMode == 1);
+    CHECK(p->size.dObjectL1 == 120.5);
+    CHECK(p->size.dTargetW2 == 0.1 + 0.2);                    // 20261006 ZJH 全精度
+    CHECK(p->size.bOffsetXYEnable);
+    CHECK(p->eightShape.bEnable);
+    CHECK(p->eightShape.nMode == 1);
+    CHECK(p->eightShape.dAngleDeg == 12.345678901);
+    CHECK(p->regionOffset.bEnable);
+    CHECK(p->regionOffset.nRows == 5);
+    CHECK(p->regionOffset.dStartX == -3.5);
+    CHECK(p->regionOffset.nSearchType == 1);
+    CHECK(QJsonDocument(store2.products()->toJson()).toJson(QJsonDocument::Indented) == fileBytes(strRoot + QStringLiteral("/products.json")));
+    const auto pData = store2.searchData(1);
+    REQUIRE(pData != nullptr);
+    REQUIRE(pData->vecEx.size() == 2);
+    REQUIRE(pData->vecEx[1].vecTarget.size() == 2);
+    CHECK(pData->vecEx[1].vecTarget[0].bValid);
+    CHECK(pData->vecEx[1].vecTarget[0].coord.vPos.dY == 654.25);
+    CHECK(pData->vecEx[1].vecObject[1].axisPlatform.dD == 0.125);
+    REQUIRE(pData->vecMultiTarget.size() == kBvMultiTargetMax);
+    CHECK(pData->vecMultiTarget[3].bOk);
+    CHECK_FALSE(pData->vecMultiTarget[2].bOk);
+    CHECK(pData->vecMultiTarget[3].vecTarget[1].coord.vPos.dX == 900.5);
+    CHECK(QJsonDocument(pData->toJson()).toJson(QJsonDocument::Indented) == fileBytes(store2.searchPath(1)));
+    // 20261006 ZJH 没开扩展 / 多目标的数据不写这两个键（P1 文件格式不变）
+    const auto pEmpty = store2.searchData(0);
+    REQUIRE(pEmpty != nullptr);
+    CHECK_FALSE(pEmpty->toJson().contains(QStringLiteral("multiTarget")));
+    CHECK_FALSE(pEmpty->toJson().contains(QStringLiteral("ex")));
+    // 20261006 ZJH 分区域补偿开着、行 × 列 = 30 > 25：load 报错点名，不当缺省
+    QByteArray ba = fileBytes(strRoot + QStringLiteral("/products.json"));
+    REQUIRE(ba.contains("\"rows\": 5"));
+    ba.replace("\"rows\": 5", "\"rows\": 6");
+    writeBytes(strRoot + QStringLiteral("/products.json"), ba);
+    AlignDataStore store3(strRoot, shape);
+    strErr.clear();
+    CHECK_FALSE(store3.load(&strErr));
+    CHECK(strErr.contains(QStringLiteral("regionOffset")));
+}
+
+TEST_CASE("P2-3 S-CFG-14 07 §6: 品种的虚拟对象使能 / 偏移表（变长、全精度）/ 位置虚拟四项 load(save()) 恒等、不再进未知键；"
+          "缺省全关、偏移表空；位置虚拟模式越出 0..3、偏移表超过 64 项读不进（点名）") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const AlignStoreShape shape{2, 1};                         // 20261006 ZJH 2 个位置、1 个扩展（偏移表 4 项）
+    const QString strRoot = AlignDataStore::dirFor(tmp.path(), QStringLiteral("WS0"));
+    {
+        AlignDataStore store(strRoot, shape);
+        QString strErr;
+        REQUIRE(store.load(&strErr));
+        REQUIRE(store.ensureProductCount(2, &strErr));
+        const AlignProduct* p0 = store.products()->product(0);   // 20261006 ZJH 新建品种：缺省
+        REQUIRE(p0 != nullptr);
+        CHECK_FALSE(p0->bVirtualObjectEnable);
+        CHECK(p0->vecVirtualObjectOffset.isEmpty());
+        CHECK_FALSE(p0->positionVirtual.bObjectEnable);
+        CHECK(p0->positionVirtual.nTargetMode == 0);
+        REQUIRE(store.editProducts([](AlignProductTable* pTable, QString*) {
+            AlignProduct& p = pTable->vecProducts[1];          // 20261006 ZJH 品种 1 的虚拟字段全不是缺省
+            p.bVirtualObjectEnable = true;
+            p.vecVirtualObjectOffset = {OffsetEntry{8.473808, -8.310079, 0.0}, OffsetEntry{-8.201499, -8.317946, 0.0},
+                                        OffsetEntry{0.1 + 0.2, 0.0, 0.25}};
+            p.positionVirtual.bObjectEnable = true;
+            p.positionVirtual.bTargetEnable = true;
+            p.positionVirtual.nObjectMode = 2;
+            p.positionVirtual.nTargetMode = 3;
+            return true;
+        }, &strErr));
+    }
+    AlignDataStore store2(strRoot, shape);                     // 20261006 ZJH 「重启」
+    QString strErr;
+    REQUIRE_MESSAGE(store2.load(&strErr), strErr.toStdString());
+    const AlignProduct* p = store2.products()->product(1);
+    REQUIRE(p != nullptr);
+    CHECK(p->bVirtualObjectEnable);
+    REQUIRE(p->vecVirtualObjectOffset.size() == 3);
+    CHECK(p->vecVirtualObjectOffset[0].dX == 8.473808);
+    CHECK(p->vecVirtualObjectOffset[1].dY == -8.317946);
+    CHECK(p->vecVirtualObjectOffset[2].dX == 0.1 + 0.2);       // 20261006 ZJH 全精度
+    CHECK(p->vecVirtualObjectOffset[2].dD == 0.25);
+    CHECK(p->positionVirtual.bObjectEnable);
+    CHECK(p->positionVirtual.bTargetEnable);
+    CHECK(p->positionVirtual.nObjectMode == 2);
+    CHECK(p->positionVirtual.nTargetMode == 3);
+    CHECK_FALSE(p->extra.contains(QStringLiteral("virtualObjectEnable")));   // 20261006 ZJH 有类型成员，不进未知键
+    CHECK(QJsonDocument(store2.products()->toJson()).toJson(QJsonDocument::Indented) == fileBytes(strRoot + QStringLiteral("/products.json")));
+    // 20261006 ZJH 位置虚拟模式 4：读不进、点名
+    QByteArray ba = fileBytes(strRoot + QStringLiteral("/products.json"));
+    REQUIRE(ba.contains("\"targetMode\": 3"));
+    QByteArray baBad = ba;
+    baBad.replace("\"targetMode\": 3", "\"targetMode\": 4");
+    writeBytes(strRoot + QStringLiteral("/products.json"), baBad);
+    AlignDataStore store3(strRoot, shape);
+    strErr.clear();
+    CHECK_FALSE(store3.load(&strErr));
+    CHECK(strErr.contains(QStringLiteral("targetMode")));
+    // 20261006 ZJH 偏移表 65 项：读不进、点名
+    QJsonObject oTable = QJsonDocument::fromJson(ba).object();
+    QJsonArray arrProducts = oTable.value(QStringLiteral("products")).toArray();
+    QJsonObject oP1 = arrProducts.at(1).toObject();
+    QJsonArray arrMany;
+    for (int i = 0; i < 65; ++i) arrMany.append(QJsonArray{0.0, 0.0, 0.0});
+    oP1.insert(QStringLiteral("virtualObjectOffsets"), arrMany);
+    arrProducts.replace(1, oP1);
+    oTable.insert(QStringLiteral("products"), arrProducts);
+    writeBytes(strRoot + QStringLiteral("/products.json"), QJsonDocument(oTable).toJson(QJsonDocument::Indented));
+    AlignDataStore store4(strRoot, shape);
+    strErr.clear();
+    CHECK_FALSE(store4.load(&strErr));
+    CHECK(strErr.contains(QStringLiteral("virtualObjectOffsets")));
+}
+
+TEST_CASE("D-112 勘误：旧品种表里的 K-12 自选点开关 fix5v5OffsetCustom（已删）照常读进、读到即丢，不进未知键、写回不再出现；值类型不对仍点名拒读") {
+    AlignProductTable table;   // 20261006 ZJH 一个缺省品种
+    table.ensureCount(1, 5);
+    QJsonObject o = table.toJson();   // 20261006 ZJH 写出
+    QJsonArray arr = o.value(QStringLiteral("products")).toArray();
+    REQUIRE(arr.size() == 1);
+    QJsonObject prod = arr.at(0).toObject();
+    REQUIRE_FALSE(prod.contains(QStringLiteral("fix5v5OffsetCustom")));   // 20261006 ZJH 新版不再写这个键
+    prod.insert(QStringLiteral("fix5v5OffsetCustom"), true);               // 20261006 ZJH 模拟 P2-1 时写出的旧文件
+    arr[0] = prod;
+    o.insert(QStringLiteral("products"), arr);
+    AlignProductTable loaded;   // 20261006 ZJH 读回
+    QString strErr;
+    REQUIRE_MESSAGE(AlignProductTable::fromJson(o, &loaded, &strErr), strErr.toStdString());
+    REQUIRE(loaded.vecProducts.size() == 1);
+    CHECK_FALSE(loaded.vecProducts[0].extra.contains(QStringLiteral("fix5v5OffsetCustom")));   // 20261006 ZJH 不当未知键带着
+    const QJsonObject prodOut = loaded.toJson().value(QStringLiteral("products")).toArray().at(0).toObject();
+    CHECK_FALSE(prodOut.contains(QStringLiteral("fix5v5OffsetCustom")));   // 20261006 ZJH 写回清掉
+    // 20261006 ZJH 类型不对（不是布尔）：与其它键同样点名拒读
+    prod.insert(QStringLiteral("fix5v5OffsetCustom"), QStringLiteral("yes"));
+    arr[0] = prod;
+    o.insert(QStringLiteral("products"), arr);
+    strErr.clear();
+    CHECK_FALSE(AlignProductTable::fromJson(o, &loaded, &strErr));
+    CHECK(strErr.contains(QStringLiteral("fix5v5OffsetCustom")));
 }
 
 TEST_CASE("S-CFG-08 S-CFG-16 07-R-11 07-R-37: 品种只补不删（10→12 新增 011、012；改回 10 仍 12）；切品种只改当前号、标定同号") {

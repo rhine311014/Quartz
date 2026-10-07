@@ -10,9 +10,11 @@
 // 落盘失败不覆盖现有数据（S-RT-11）、CheckModeOnly（C-10）、品种与标定数量不等（S-CFG-16）、平台表回退（07 §4.5）。
 #include <doctest/doctest.h>
 #include "AlignDataStore.h"     // 落盘后回读
+#include "AlignEngineTestSupport.h"   // 20261006 ZJH P2-2b 评审 M7：导入的工位 extra 交给引擎台架起一次
 #include "AlignHomography.h"    // projectH：样例 H 投影核对（07-R-36）
 #include "AlignTestSupport.h"   // ALIGN_CHECK_NEAR、样例 H（与 02 章同一份数）
 #include "BvConfigImporter.h"   // 被测
+#include "BvParamDecode.h"      // 20261006 ZJH kBvMultiTargetMax：多目标槽组数
 #include "BvXmlTree.h"          // 用例里把 XML 改写成「倒序 + CRLF + BOM」
 #include "CommConfig.h"         // 导入器产出的 comm 段要能被 04 通信接受
 #include <QCoreApplication>     // 可执行文件目录（找夹具）
@@ -317,7 +319,20 @@ TEST_CASE("S-CFG-01 BV 导入：手写夹具整套导入（工位结构、品种
     CHECK(p0.vecCameras.at(0).extra.value(QStringLiteral("DeviceID")).toString() == QStringLiteral("FIXTURE-CAM(SN000)"));
     CHECK(data.products.vecProducts.at(1).vecCameras.isEmpty());   // 20261005 ZJH 002 没有 Camera.xml：切品种不改相机
     const QJsonObject oBv = p0.extra.value(QStringLiteral("bvAlignParam")).toObject();   // 20261005 ZJH P2 字段原样（10 章 §1.3）
-    CHECK(oBv.contains(QStringLiteral("AlignPosSet")));
+    // 20261006 ZJH P2-2a：AlignPosSet 接进 solve.posSet（键全部读掉，不再留在 extra），四组 P2-2a 字段落进品种
+    CHECK_FALSE(oBv.contains(QStringLiteral("AlignPosSet")));
+    CHECK(p0.solve.posSet.arrEnableObject[0]);                     // 20261006 ZJH 夹具 Pos0 = 1
+    CHECK(p0.solve.posSet.arrEnableObject[1]);                     // 20261006 ZJH 夹具 Pos1 = 1
+    CHECK(p0.solve.posSet.nObjectPos == 0);                        // 20261006 ZJH eObjectAlignPos = 0
+    CHECK(p0.nPositionMode == 0);                                  // 20261006 ZJH PositionModeInfo
+    CHECK_FALSE(p0.size.bOffsetXYEnable);                          // 20261006 ZJH ProductSizeInfo
+    CHECK_FALSE(p0.eightShape.bEnable);                            // 20261006 ZJH EnableEightShapeAlign
+    CHECK_FALSE(p0.regionOffset.bEnable);                          // 20261006 ZJH AlignOffsetByArea（关着也照读）
+    CHECK(p0.regionOffset.nRows == 1);
+    CHECK(p0.regionOffset.dStartX == 10.0);
+    CHECK(p0.regionOffset.dWidth == 300.0);
+    CHECK_FALSE(oBv.contains(QStringLiteral("AlignOffsetByArea")));
+    CHECK_FALSE(oBv.contains(QStringLiteral("ProductSizeInfo")));
     CHECK(oBv.contains(QStringLiteral("WeldInfo")));
     CHECK(oBv.value(QStringLiteral("ProductOffsetInfo")).toObject().value(QStringLiteral("EnableProductOffsetDSetting")).toString() == QStringLiteral("1"));
     CHECK(p0.extra.value(QStringLiteral("bvJobConfig")).toObject().contains(QStringLiteral("CalibDMcodeParam")));
@@ -412,7 +427,8 @@ TEST_CASE("S-CFG-01 BV 导入：手写夹具整套导入（工位结构、品种
     }
     CHECK(bPadded);
     CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("Pos1_M2")));    // 20261005 ZJH 没有 Model.bmp
-    CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp1")));   // 20261005 ZJH 位置 1 开了镜像
+    // 20261007 ZJH P2-4b（D-087 订正）：镜像 / 旋转改为支持（组合根把 bvCamDisp 写成定位节点的取图变换参数），导入器不再告警；原值照样进 bvCamDisp
+    CHECK_FALSE(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp1")));
     CHECK_FALSE(res.report.toText().isEmpty());
     CHECK(res.report.toJson().value(QStringLiteral("counts")).toObject().value(QStringLiteral("unsupported")).toInt() == 0);
     // 20261005 ZJH ---- 结构配置能被 A 阶段原样读回（方案 align 段）----
@@ -609,8 +625,9 @@ TEST_CASE("X-97 BV 导入：PosInfo<k>.CamIndex 与 CamDisp<k> 的镜像 / 旋�
         CHECK(ws.vecPositions.at(1).nCamIndex == 1);                             // 20261005 ZJH 沿用位置 0 的相机 1（不是结构缺省 0）
         CHECK(ws.vecPositions.at(1).extra.value(QStringLiteral("bvCamDisp")).toObject().value(QStringLiteral("MH")).toString() == QStringLiteral("1"));   // 20261005 ZJH 补上生效值
         CHECK(hasItemAt(res.report, BvImportItemKind::Defaulted, QStringLiteral("CamDisp/CamDisp1")));    // 20261005 ZJH 沿用记报告
-        CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp0")));      // 20261005 ZJH 两个位置都按生效值告警镜像
-        CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp1")));
+        // 20261007 ZJH P2-4b（D-087 订正）：镜像 / 旋转已支持，不再告警；生效值（含沿用来的）就是组合根写进节点的取图变换
+        CHECK_FALSE(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp0")));
+        CHECK_FALSE(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("CamDisp/CamDisp1")));
     }
     {
         Fixture fx;                                                              // 20261005 ZJH PosInfo1 整段缺：结构缺省相机 0，不沿用
@@ -629,7 +646,8 @@ TEST_CASE("X-97 BV 导入：PosInfo<k>.CamIndex 与 CamDisp<k> 的镜像 / 旋�
     }
 }
 
-TEST_CASE("S-CFG-09 / 10 §1.3 BV 导入：品种级在线补偿 / 位置虚拟模式受平台级总开关管——平台关时只标记照导，平台开时判不支持") {
+TEST_CASE("S-CFG-09 / 10 §1.3 BV 导入：品种级在线补偿 / 位置虚拟模式受平台级总开关管——平台关时只标记照导；在线补偿平台开时判不支持；"
+          "P2-3 起位置虚拟平台开时照导（不分离工位告警：BV 每次对位都失败）") {
     const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261005 ZJH 品种 001
     const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261005 ZJH 平台选项
     {
@@ -667,17 +685,58 @@ TEST_CASE("S-CFG-09 / 10 §1.3 BV 导入：品种级在线补偿 / 位置虚拟�
         CHECK(resAllowed.vecData.at(0).products.vecProducts.at(0).extra.value(QStringLiteral("bvUnsupported")).toArray().contains(QStringLiteral("OnlineOffsetInfo")));
     }
     {
-        Fixture fx;                                                              // 20261005 ZJH 位置虚拟：品种开、平台总开关也开 → 品种与工位都判不支持
+        Fixture fx;                                                              // 20261006 ZJH P2-3 位置虚拟：品种开、平台总开关也开 → 照导（不再判不支持）
         replaceFirst(fx.p(strJob), QStringLiteral("<EnableTargetPositionVirtualMode>0</EnableTargetPositionVirtualMode>"),
                      QStringLiteral("<EnableTargetPositionVirtualMode>1</EnableTargetPositionVirtualMode>"));
         replaceFirst(fx.p(strWs), QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>"),
                      QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>1</EnableTargetAndObjectPositionVirtualMode>"));
         BvImportResult res;
         QString strErr;
-        CHECK_FALSE(runImport(fx.strRoot, &res, &strErr));
-        CHECK(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("ProductPositionVirtualInfo"), QStringLiteral("WS0/Jobs/001")));
-        CHECK(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableTargetAndObjectPositionVirtualMode")));
+        INFO("报错：", s(strErr));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));
+        CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+        CHECK_FALSE(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("ProductPositionVirtualInfo"), QStringLiteral("WS0/Jobs/001")));
+        REQUIRE(res.config.vecWorkstations.size() == 1);
+        CHECK(res.config.vecWorkstations.at(0).options.bPositionVirtualMode);
+        REQUIRE(res.vecData.size() == 1);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        CHECK(res.vecData.at(0).products.vecProducts.at(0).positionVirtual.bTargetEnable);
+        CHECK(res.report.toText().contains(QStringLiteral("不是目标对象分离")));   // 20261006 ZJH 夹具是不分离 2 位：告警
     }
+}
+
+TEST_CASE("P2 收口 m2 D-216 BV 导入：分区域补偿的平台选项开关（EnableAlignOffsetMarkByAera）BV 只控制界面按钮——照导、说清楚不影响运行（不再说「P1 不执行」）；"
+          "没做的项按实际期次标、报告不带过时期次") {
+    const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261007 ZJH 平台选项
+    Fixture fx;
+    // 20261007 ZJH 平台选项打开分区域补偿按钮开关与「对位一次发送多个结果」（拾取多结果，P3）
+    replaceFirst(fx.p(strWs), QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>"),
+                 QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>\n<EnableAlignOffsetMarkByAera>1</EnableAlignOffsetMarkByAera>"
+                                "\n<SendMulAlignResult>1</SendMulAlignResult>"));
+    BvImportResult res;
+    QString strErr;
+    REQUIRE(runImport(fx.strRoot, &res, &strErr, true));                         // 20261007 ZJH 放行（SendMulAlignResult 不支持）
+    INFO("报告：", s(res.report.toText()));
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    CHECK(res.config.vecWorkstations.at(0).options.extra.value(QStringLiteral("EnableAlignOffsetMarkByAera")).toString() == QStringLiteral("1"));   // 20261007 ZJH 原样保留
+    bool bMarked = false;   // 20261007 ZJH 找到分区域补偿开关那一条
+    for (const BvImportItem& it : res.report.items(BvImportItemKind::Marked)) {
+        if (it.strCode != QStringLiteral("EnableAlignOffsetMarkByAera")) continue;
+        bMarked = true;
+        CHECK(it.strMessage.contains(QStringLiteral("只控制")));                  // 20261007 ZJH 如实说：只管界面按钮
+        CHECK_FALSE(it.strMessage.contains(QStringLiteral("P1")));                // 20261007 ZJH 不带过时期次
+        CHECK_FALSE(it.strMessage.contains(QStringLiteral("不执行")));            // 20261007 ZJH 修前「原样保留，P1 不执行」
+    }
+    CHECK(bMarked);
+    bool bUnsupported = false;   // 20261007 ZJH 找到 SendMulAlignResult 那一条
+    for (const BvImportItem& it : res.report.items(BvImportItemKind::Unsupported)) {
+        if (it.strCode != QStringLiteral("SendMulAlignResult")) continue;
+        bUnsupported = true;
+        CHECK(it.strMessage.contains(QStringLiteral("P3")));                      // 20261007 ZJH 实际期次（修前标「P2」）
+        CHECK(it.strMessage.contains(QStringLiteral("暂不支持")));                // 20261007 ZJH 修前「P1 不支持」
+    }
+    CHECK(bUnsupported);
+    CHECK_FALSE(res.report.toText().contains(QStringLiteral("P1 不")));          // 20261007 ZJH 报告里不再有「P1 不支持 / P1 不执行」
 }
 
 TEST_CASE("S-CFG-12 / 07-R-20 BV 导入：补偿上限 Y / D 可为负（BV 界面允许、FOFS 恒失败）照导并告警；X 为负拒绝") {
@@ -764,15 +823,14 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
                  QStringLiteral("<IsEnableDisCor>1</IsEnableDisCor>"));          // 20261005 ZJH 畸变校正启用（S-CAL-13）
     replaceAll(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<MidPlatformType>0</MidPlatformType>"),
                QStringLiteral("<MidPlatformType>1</MidPlatformType>"));         // 20261005 ZJH 非 XYD 中间平台
-    replaceAll(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")),
-               QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>"),
-               QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>1</EnableTargetAndObjectPositionVirtualMode>"));   // 20261005 ZJH 虚拟模式
-    replaceAll(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<VObjectEnable>0</VObjectEnable>"),
-               QStringLiteral("<VObjectEnable>1</VObjectEnable>"));             // 20261005 ZJH 虚拟对象 Mark
+    // 20261006 ZJH P2-3：虚拟模式 / 虚拟对象 Mark 已支持，不再在这张「不支持」清单里（见 P2-3 的导入用例）
+    // 20261007 ZJH P2-3 评审 m7：品种层的不支持项换成目标多标记点模式（BV 不分离工位根本不读 CalibTargetMarkEnable，夹具是不分离，原来那项是误报）
+    replaceAll(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<TargetMultiMarkMode><nMultiMarkMode>0</nMultiMarkMode>"),
+               QStringLiteral("<TargetMultiMarkMode><nMultiMarkMode>1</nMultiMarkMode>"));   // 20261007 ZJH 目标多标记点模式（P2 未做）：品种层仍有一个不支持项
     replaceAll(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<ProtocolType>65</ProtocolType>"),
                QStringLiteral("<ProtocolType>13</ProtocolType>"));              // 20261005 ZJH Modbus TCP（P7）
-    const QStringList lstCodes = {QStringLiteral("IsEnableDisCor"), QStringLiteral("MidPlatformType"), QStringLiteral("EnableTargetAndObjectPositionVirtualMode"),
-                                  QStringLiteral("VObjectEnable"), QStringLiteral("ProtocolType")};   // 20261005 ZJH 应点名的标识
+    const QStringList lstCodes = {QStringLiteral("IsEnableDisCor"), QStringLiteral("MidPlatformType"), QStringLiteral("TargetMultiMarkMode"),
+                                  QStringLiteral("ProtocolType")};   // 20261005 ZJH 应点名的标识（20261006 ZJH P2-3 虚拟两项移出；20261007 ZJH 评审 m7 换成目标多标记点模式）
     {
         BvImportResult res;                                                      // 20261005 ZJH 缺省：拒绝
         QString strErr;
@@ -783,7 +841,7 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
             CHECK(res.report.hasCode(BvImportItemKind::Unsupported, strCode));
         }
         CHECK(strErr.contains(QStringLiteral("IsEnableDisCor")));               // 20261005 ZJH 报错正文里也列了
-        CHECK(strErr.contains(QStringLiteral("VObjectEnable")));
+        CHECK(strErr.contains(QStringLiteral("TargetMultiMarkMode")));         // 20261007 ZJH 评审 m7 换项
         CHECK(res.config.vecWorkstations.isEmpty());                             // 20261005 ZJH 没导入
     }
     BvImportResult res;                                                          // 20261005 ZJH 放行：照导、只标记
@@ -794,7 +852,7 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
     const AlignWorkstationConfig& ws = res.config.vecWorkstations.at(0);
     const QJsonArray arrWs = ws.extra.value(QStringLiteral("bvUnsupported")).toArray();   // 20261005 ZJH 工位层
     CHECK(arrWs.contains(QStringLiteral("MidPlatformType")));
-    CHECK(arrWs.contains(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")));
+    CHECK_FALSE(arrWs.contains(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")));   // 20261006 ZJH P2-3 起支持
     CHECK(arrWs.contains(QStringLiteral("ProtocolType")));
     CHECK(ws.midPlatform.eType == PlatformType::X1X2Y);
     CHECK_FALSE(ws.unsupportedReasons().isEmpty());                              // 20261005 ZJH 装配期 A 阶段同样会拒
@@ -805,25 +863,351 @@ TEST_CASE("S-CFG-09 / S-CAL-13 / 10 §1.3 BV 导入：P1 不支持的开关一�
     REQUIRE(res.vecData.at(0).vecCalib.size() >= 1);
     const QJsonArray arrProd = res.vecData.at(0).products.vecProducts.at(0).extra.value(QStringLiteral("bvUnsupported")).toArray();   // 20261005 ZJH 品种层
     CHECK(arrProd.size() == 1);
-    CHECK(arrProd.contains(QStringLiteral("VObjectEnable")));
+    CHECK(arrProd.contains(QStringLiteral("TargetMultiMarkMode")));            // 20261007 ZJH 评审 m7 换项
     const QJsonArray arrCalib = res.vecData.at(0).vecCalib.at(0).extra.value(QStringLiteral("bvUnsupported")).toArray();   // 20261005 ZJH 标定层
     CHECK(arrCalib.contains(QStringLiteral("IsEnableDisCor")));
     REQUIRE(res.vecData.at(0).vecCalib.at(0).vecPositions.size() >= 1);
     CHECK(res.vecData.at(0).vecCalib.at(0).vecPositions.at(0).param.nEnableDisCor == 1);   // 20261005 ZJH 原值照导
 }
 
-TEST_CASE("S-REG-01 P1b BV 导入：单字模式（RegiterType=0）照导并标记") {
+TEST_CASE("P2-2a S-CFG-09 BV 导入：多目标 / 居中基准 / 多标定扩展放行；AlignPosSet、PositionModeInfo、ProductSizeInfo、八字、AlignOffsetByArea 逐字段进品种；"
+          "SearchData 的 ProducetMultiEx* 与 MutiTargetResult* 读进扩展槽 / 多目标槽；分区域补偿开着而行列非法拒绝导入") {
+    Fixture fx;                                                                  // 20261006 ZJH 夹具副本
+    replaceFirst(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<EnableMultiCalibExtension>0</EnableMultiCalibExtension>"),
+                 QStringLiteral("<EnableMultiCalibExtension>1</EnableMultiCalibExtension>"));   // 20261006 ZJH 多标定扩展
+    replaceFirst(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<MultiCalibExtensionMaxNum>0</MultiCalibExtensionMaxNum>"),
+                 QStringLiteral("<MultiCalibExtensionMaxNum>1</MultiCalibExtensionMaxNum>"));   // 20261006 ZJH 扩展数 1
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><EnableMutiTarget>1</EnableMutiTarget><EnableAlignBenchCenter>1</EnableAlignBenchCenter>"));
+    // 20261006 ZJH 扩展数 1：标定结果槽要 N ×（1 + 1）= 4 个（BV 必需）——把槽 0 / 1 复制成槽 2 / 3
+    for (const QString& strCalib : {QStringLiteral("WS0/JobCalibs/001/JobCalib.xml"), QStringLiteral("WS0/JobCalibs/002/JobCalib.xml")}) {
+        const QString strText = readText(fx.p(strCalib));   // 20261006 ZJH 原文
+        QString strExtra;                                     // 20261006 ZJH 要补的两个槽
+        for (int c = 0; c < 2; ++c) {
+            const QString strOpen = QStringLiteral("<CalibedResult%1>").arg(c);    // 20261006 ZJH 开标签
+            const QString strClose = QStringLiteral("</CalibedResult%1>").arg(c);  // 20261006 ZJH 闭标签
+            const qsizetype nBeg = strText.indexOf(strOpen);
+            const qsizetype nEnd = strText.indexOf(strClose);
+            REQUIRE(nBeg >= 0);
+            REQUIRE(nEnd > nBeg);
+            QString strSlot = strText.mid(nBeg, nEnd - nBeg + strClose.size());   // 20261006 ZJH 整个槽
+            strSlot.replace(strOpen, QStringLiteral("<CalibedResult%1>").arg(c + 2));
+            strSlot.replace(strClose, QStringLiteral("</CalibedResult%1>").arg(c + 2));
+            strExtra += strSlot;
+        }
+        replaceFirst(fx.p(strCalib), QStringLiteral("</CalibedResult>"), strExtra + QStringLiteral("</CalibedResult>"));
+    }
+    const QString strJob = fx.p(QStringLiteral("WS0/Jobs/001/Job.xml"));         // 20261006 ZJH 品种 001
+    replaceFirst(strJob, QStringLiteral("<eObjectAlignPos>0</eObjectAlignPos></AlignPosSet>"),
+                 QStringLiteral("<eObjectAlignPos>0</eObjectAlignPos><List_EnableTargetPos><Pos3>1</Pos3></List_EnableTargetPos>"
+                                "<eTargetAlignAngle>-1</eTargetAlignAngle><OnlyUsedObject>0</OnlyUsedObject></AlignPosSet>"));
+    replaceFirst(strJob, QStringLiteral("<PositionModeInfo>0</PositionModeInfo>"), QStringLiteral("<PositionModeInfo>1</PositionModeInfo>"));
+    replaceFirst(strJob, QStringLiteral("<ObjectL1>0.000000</ObjectL1>"), QStringLiteral("<ObjectL1>120.500000</ObjectL1>"));
+    replaceFirst(strJob, QStringLiteral("<OffsetXYEnable>0</OffsetXYEnable>"), QStringLiteral("<OffsetXYEnable>1</OffsetXYEnable>"));
+    replaceFirst(strJob, QStringLiteral("<EnableEightShapeAlign>0</EnableEightShapeAlign><EightShapeAlignMode>0</EightShapeAlignMode><EightShapeAngle>0.000000</EightShapeAngle>"),
+                 QStringLiteral("<EnableEightShapeAlign>1</EnableEightShapeAlign><EightShapeAlignMode>3</EightShapeAlignMode><EightShapeAngle>12.500000</EightShapeAngle>"));
+    replaceFirst(strJob, QStringLiteral("<AlignOffsetByArea><Enable>0</Enable><AreaRowNum>1</AreaRowNum><AreaColNum>1</AreaColNum><SearchStartX>10.000000</SearchStartX>"),
+                 QStringLiteral("<AlignOffsetByArea><Enable>1</Enable><AreaRowNum>2</AreaRowNum><AreaColNum>3</AreaColNum><SearchStartX>5.500000</SearchStartX>"));
+    replaceFirst(strJob, QStringLiteral("<SearchType>0</SearchType></AlignOffsetByArea>"), QStringLiteral("<SearchType>1</SearchType></AlignOffsetByArea>"));
+    // 20261006 ZJH SearchData：扩展 1 的目标槽 0（像点 X 改成 321.5）、多目标第 3 组的目标槽 1 + OK
+    const QString strSd = fx.p(QStringLiteral("WS0/Jobs/001/SearchData.xml"));
+    const QString strSdText = readText(strSd);
+    const qsizetype nT0 = strSdText.indexOf(QStringLiteral("<TargetResult0>"));
+    const qsizetype nT0End = strSdText.indexOf(QStringLiteral("</TargetResult0>"));
+    const qsizetype nT1 = strSdText.indexOf(QStringLiteral("<TargetResult1>"));
+    const qsizetype nT1End = strSdText.indexOf(QStringLiteral("</TargetResult1>"));
+    REQUIRE(nT0 >= 0);
+    REQUIRE(nT0End > nT0);
+    REQUIRE(nT1 >= 0);
+    REQUIRE(nT1End > nT1);
+    QString strTar0 = strSdText.mid(nT0, nT0End - nT0 + QStringLiteral("</TargetResult0>").size());   // 20261006 ZJH 原样的目标槽 0
+    strTar0.replace(QStringLiteral("<ImageX>100.500000</ImageX>"), QStringLiteral("<ImageX>321.500000</ImageX>"));
+    const QString strTar1 = strSdText.mid(nT1, nT1End - nT1 + QStringLiteral("</TargetResult1>").size());   // 20261006 ZJH 原样的目标槽 1
+    replaceFirst(strSd, QStringLiteral("<ProducetMultiExTarget0><Note>keep</Note></ProducetMultiExTarget0>"),
+                 QStringLiteral("<ProducetMultiExTarget1>") + strTar0 + QStringLiteral("</ProducetMultiExTarget1>") +
+                 QStringLiteral("<MutiTargetResult2>") + strTar1 + QStringLiteral("<TargetResultOK>1</TargetResultOK></MutiTargetResult2>"));
+    BvImportResult res;
+    QString strErr;
+    const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261006 ZJH 不放行不支持项：必须照样导得进
+    INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+    REQUIRE(bOk);
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    const AlignWorkstationConfig& ws = res.config.vecWorkstations.at(0);
+    CHECK(ws.options.bEnableMultiTarget);
+    CHECK(ws.options.bEnableAlignBenchCenter);
+    CHECK(ws.nCalibExtensionNum == 1);
+    CHECK(ws.unsupportedReasons().isEmpty());
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableMutiTarget")));
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableAlignBenchCenter")));
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("EnableMultiCalibExtension")));
+    REQUIRE(res.vecData.size() == 1);
+    const AlignStoreData& data = res.vecData.at(0);
+    REQUIRE(data.products.vecProducts.size() >= 1);
+    const AlignProduct& p0 = data.products.vecProducts.at(0);
+    CHECK(p0.solve.posSet.arrEnableObject[1]);                     // 20261006 ZJH 夹具原有
+    CHECK(p0.solve.posSet.arrEnableTarget[3]);                     // 20261006 ZJH 新加的 Pos3
+    CHECK(p0.solve.posSet.nTargetAngle == -1);
+    CHECK_FALSE(p0.solve.posSet.bOnlyUsedObject);
+    CHECK(p0.nPositionMode == 1);
+    CHECK(p0.size.dObjectL1 == 120.5);
+    CHECK(p0.size.bOffsetXYEnable);
+    CHECK(p0.eightShape.bEnable);
+    CHECK(p0.eightShape.nMode == 1);                               // 20261006 ZJH 非 0 一律逆八字（BV 只判 == 0）
+    CHECK(p0.eightShape.dAngleDeg == 12.5);
+    CHECK(p0.regionOffset.bEnable);
+    CHECK(p0.regionOffset.nRows == 2);
+    CHECK(p0.regionOffset.nCols == 3);
+    CHECK(p0.regionOffset.dStartX == 5.5);
+    CHECK(p0.regionOffset.nSearchType == 1);
+    REQUIRE(data.vecCalib.size() >= 1);
+    CHECK(data.vecCalib.at(0).vecSlots.size() == 4);              // 20261006 ZJH N ×（1 + 1）
+    REQUIRE(data.vecSearch.size() >= 1);
+    const AlignSearchData& sd = data.vecSearch.at(0);
+    REQUIRE(sd.vecEx.size() == 2);                                 // 20261006 ZJH 1 + 扩展数
+    REQUIRE(sd.vecEx[1].vecTarget.size() == 2);
+    CHECK(sd.vecEx[1].vecTarget[0].bValid);
+    CHECK(sd.vecEx[1].vecTarget[0].coord.vPos.dX == 321.5);
+    CHECK(sd.vecEx[1].vecTarget[0].axisPlatform.dY == -2.25);
+    CHECK_FALSE(sd.vecEx[0].vecTarget[0].bValid);                  // 20261006 ZJH 文件里没有的组保持空
+    REQUIRE(sd.vecMultiTarget.size() == kBvMultiTargetMax);
+    CHECK(sd.vecMultiTarget[2].bOk);
+    CHECK_FALSE(sd.vecMultiTarget[0].bOk);
+    REQUIRE(sd.vecMultiTarget[2].vecTarget.size() == 2);
+    CHECK(sd.vecMultiTarget[2].vecTarget[1].coord.vPos.dX == 900.5);
+    CHECK_FALSE(sd.extra.contains(QStringLiteral("ProducetMultiExTarget1")));   // 20261006 ZJH 读掉了，不再原样留着
+    CHECK_FALSE(sd.extra.contains(QStringLiteral("MutiTargetResult2")));
+    // 20261006 ZJH 分区域补偿开着、行数 0（BV 运行时除零）：拒绝导入并点名
+    Fixture fx2;
+    replaceFirst(fx2.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<AlignOffsetByArea><Enable>0</Enable><AreaRowNum>1</AreaRowNum>"),
+                 QStringLiteral("<AlignOffsetByArea><Enable>1</Enable><AreaRowNum>0</AreaRowNum>"));
+    BvImportResult res2;
+    QString strErr2;
+    CHECK_FALSE(runImport(fx2.strRoot, &res2, &strErr2, true));
+    CHECK(strErr2.contains(QStringLiteral("AlignOffsetByArea")));
+}
+
+TEST_CASE("P2-2b S-CFG-09 BV 导入：跨 PC 目标（TargetInfoCommunicationModeInDifferentPC）与手动选点三项放行并读成有类型字段；跨 PC 模式越出 0..2 拒绝并点名") {
+    Fixture fx;                                                                  // 20261006 ZJH 夹具副本
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><TargetInfoCommunicationModeInDifferentPC>2</TargetInfoCommunicationModeInDifferentPC>"
+                                "<ManualAfTarSearchFail>1</ManualAfTarSearchFail><ManualAfObjSearchFail>1</ManualAfObjSearchFail>"
+                                "<SetVisionManualSearchToPLC>1</SetVisionManualSearchToPLC>"));
+    BvImportResult res;
+    QString strErr;
+    const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261006 ZJH 不放行不支持项：必须照样导得进
+    INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+    REQUIRE(bOk);
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    const AlignPlatformOptions& o = res.config.vecWorkstations.at(0).options;
+    CHECK(o.nTarInfoCommModeInDiffPc == 2);
+    CHECK(o.bManualAfTarSearchFail);
+    CHECK(o.bManualAfObjSearchFail);
+    CHECK(o.bSetVisionManualSearchToPlc);
+    CHECK(o.nManualPickTimeoutMs == 60000);                                      // 20261006 ZJH BV 没有这一项：取 Quartz 缺省
+    CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+    CHECK_FALSE(res.config.vecWorkstations.at(0).extra.contains(QStringLiteral("bvUnsupported")));
+    // 20261006 ZJH 越界值：拒绝并点名（BV 按 0 走，导入后会让现场误以为开着跨 PC）
+    Fixture fx2;
+    replaceFirst(fx2.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><TargetInfoCommunicationModeInDifferentPC>3</TargetInfoCommunicationModeInDifferentPC>"));
+    BvImportResult res2;
+    QString strErr2;
+    CHECK_FALSE(runImport(fx2.strRoot, &res2, &strErr2, true));
+    CHECK(strErr2.contains(QStringLiteral("TargetInfoCommunicationModeInDifferentPC")));
+}
+
+TEST_CASE("P2-3 S-PIX-09 07 §6 BV 导入：VObjectEnable / VObjectOffset / ProductPositionVirtualInfo 读成有类型字段（偏移表按 N·(1+扩展数) 补零、"
+          "缺的项为 0）；位置虚拟总开关读成 positionVirtualMode；虚拟对象开着不再判不支持；位置虚拟模式越出 0..3、缺键拒绝并点名") {
+    const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261006 ZJH 品种 001
+    const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261006 ZJH 平台选项
+    {
+        Fixture fx;   // 20261006 ZJH 虚拟对象开、只写 Offset1（Offset0 缺：按 0）、位置虚拟品种开（平台关：只标记）
+        replaceFirst(fx.p(strJob), QStringLiteral("<VObjectEnable>0</VObjectEnable><VObjectPatNum>2</VObjectPatNum>"),
+                     QStringLiteral("<VObjectEnable>1</VObjectEnable><VObjectPatNum>2</VObjectPatNum>"
+                                    "<VObjectOffset><Offset1><X>-8.201499</X><Y>-8.317946</Y><D>0.000000</D><Extra>7</Extra></Offset1></VObjectOffset>"));
+        replaceFirst(fx.p(strJob), QStringLiteral("<ObjectPositionVirtualMode>0</ObjectPositionVirtualMode><TargetPositionVirtualMode>0</TargetPositionVirtualMode>"),
+                     QStringLiteral("<ObjectPositionVirtualMode>2</ObjectPositionVirtualMode><TargetPositionVirtualMode>3</TargetPositionVirtualMode>"));
+        // 20261007 ZJH P2-5b D-175：平台选项 ShowVirtualObjectTemplate 关着时使能按 BV 稳态导成 0——这条用例看的是字段读取，把平台选项打开
+        replaceFirst(fx.p(strWs), QStringLiteral("<ShowBend>0</ShowBend>"),
+                     QStringLiteral("<ShowBend>0</ShowBend>\n<ShowVirtualObjectTemplate>1</ShowVirtualObjectTemplate>"));
+        BvImportResult res;
+        QString strErr;
+        INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));                           // 20261006 ZJH 缺省（不放行）也能导
+        CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+        REQUIRE(res.vecData.size() == 1);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        const AlignProduct& p = res.vecData.at(0).products.vecProducts.at(0);
+        CHECK(p.bVirtualObjectEnable);
+        REQUIRE(p.vecVirtualObjectOffset.size() == 2);                           // 20261006 ZJH N = 2、没开扩展：2 项
+        CHECK(p.vecVirtualObjectOffset.at(0).dX == 0.0);                         // 20261006 ZJH 缺的 Offset0 按 0
+        CHECK(p.vecVirtualObjectOffset.at(1).dX == -8.201499);
+        CHECK(p.vecVirtualObjectOffset.at(1).dY == -8.317946);
+        CHECK(p.positionVirtual.nObjectMode == 2);
+        CHECK(p.positionVirtual.nTargetMode == 3);
+        CHECK_FALSE(p.positionVirtual.bObjectEnable);
+        CHECK_FALSE(p.extra.contains(QStringLiteral("bvUnsupported")));
+        const QJsonObject oBv = p.extra.value(QStringLiteral("bvAlignParam")).toObject();   // 20261006 ZJH 原样部分
+        CHECK_FALSE(oBv.contains(QStringLiteral("VObjectEnable")));             // 20261006 ZJH 有类型成员，不再原样留
+        CHECK_FALSE(oBv.contains(QStringLiteral("ProductPositionVirtualInfo")));
+        CHECK(oBv.value(QStringLiteral("VObjectOffset")).toObject().value(QStringLiteral("Offset1")).toObject().contains(QStringLiteral("Extra")));   // 20261006 ZJH 多出来的键原样
+        CHECK_FALSE(res.config.vecWorkstations.at(0).options.bPositionVirtualMode);
+    }
+    {
+        Fixture fx;   // 20261006 ZJH 位置虚拟模式 4：越界拒绝并点名
+        replaceFirst(fx.p(strJob), QStringLiteral("<TargetPositionVirtualMode>0</TargetPositionVirtualMode>"),
+                     QStringLiteral("<TargetPositionVirtualMode>4</TargetPositionVirtualMode>"));
+        BvImportResult res;
+        QString strErr;
+        CHECK_FALSE(runImport(fx.strRoot, &res, &strErr));
+        INFO("报错：", s(strErr));
+        CHECK(strErr.contains(QStringLiteral("TargetPositionVirtualMode")));
+    }
+    {
+        Fixture fx;   // 20261006 ZJH 缺 ObjectPositionVirtualMode：BV goto LoadFailed，拒绝并点名
+        replaceFirst(fx.p(strJob), QStringLiteral("<ObjectPositionVirtualMode>0</ObjectPositionVirtualMode>"), QString());
+        BvImportResult res;
+        QString strErr;
+        CHECK_FALSE(runImport(fx.strRoot, &res, &strErr));
+        INFO("报错：", s(strErr));
+        CHECK(strErr.contains(QStringLiteral("ObjectPositionVirtualMode")));
+    }
+    {
+        Fixture fx;   // 20261006 ZJH 位置虚拟总开关：读成有类型字段（不分离工位告警）
+        replaceFirst(fx.p(strWs), QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>"),
+                     QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>1</EnableTargetAndObjectPositionVirtualMode>"));
+        BvImportResult res;
+        QString strErr;
+        INFO("报错：", s(strErr));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));
+        REQUIRE(res.config.vecWorkstations.size() == 1);
+        CHECK(res.config.vecWorkstations.at(0).options.bPositionVirtualMode);
+        CHECK_FALSE(res.config.vecWorkstations.at(0).options.extra.contains(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")));
+        CHECK(res.config.vecWorkstations.at(0).unsupportedReasons().isEmpty());
+    }
+}
+
+TEST_CASE("P2-3 评审 m6 / P2-5b D-175 BV 导入：品种开了虚拟对象（VObjectEnable = 1）而平台选项 ShowVirtualObjectTemplate 关着（缺键按 0）——"
+          "按 BV 稳态导成 0（BV GetVirtualObjectMarkEnable 把内存里的使能改成 0、之后存品种落盘 0）并告警点名；平台选项开着照 1 导、品种没开都不告警") {
+    const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261007 ZJH 品种 001
+    const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261007 ZJH 平台选项
+    struct Case {
+        bool bVirtual;   // 20261007 ZJH 品种开虚拟对象
+        bool bShow;      // 20261007 ZJH 平台选项 ShowVirtualObjectTemplate = 1
+        bool bWarn;      // 20261007 ZJH 应告警
+    };
+    const Case aCases[] = {{true, false, true}, {true, true, false}, {false, false, false}};   // 20261007 ZJH 开 + 关 告警；开 + 开、不开 + 关 不告警
+    // 20261007 ZJH 逐个组合
+    for (const Case& c : aCases) {
+        INFO("VObjectEnable=", c.bVirtual, " ShowVirtualObjectTemplate=", c.bShow);
+        Fixture fx;                                                              // 20261007 ZJH 夹具副本（平台选项里没有 ShowVirtualObjectTemplate 键）
+        // 20261007 ZJH 品种开虚拟对象
+        if (c.bVirtual) {
+            replaceFirst(fx.p(strJob), QStringLiteral("<VObjectEnable>0</VObjectEnable>"), QStringLiteral("<VObjectEnable>1</VObjectEnable>"));
+        }
+        // 20261007 ZJH 平台选项加 ShowVirtualObjectTemplate = 1
+        if (c.bShow) {
+            replaceFirst(fx.p(strWs), QStringLiteral("<ShowBend>0</ShowBend>"),
+                         QStringLiteral("<ShowBend>0</ShowBend>\n<ShowVirtualObjectTemplate>1</ShowVirtualObjectTemplate>"));
+        }
+        BvImportResult res;                                                      // 20261007 ZJH 导入结果
+        QString strErr;                                                          // 20261007 ZJH 失败原因
+        INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));                           // 20261007 ZJH 只告警，照导
+        CHECK(res.report.hasCode(BvImportItemKind::Warning, QStringLiteral("ShowVirtualObjectTemplate"), QStringLiteral("WS0/Jobs/001")) == c.bWarn);   // 20261007 ZJH 告警点名在品种 001
+        REQUIRE(res.vecData.size() == 1);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        // 20261007 ZJH P2-5b D-175 主会话裁定：有效值 = VObjectEnable ∧ ShowVirtualObjectTemplate（BV 运行页刷新即关掉，与 BV 稳态一致）
+        CHECK(res.vecData.at(0).products.vecProducts.at(0).bVirtualObjectEnable == (c.bVirtual && c.bShow));
+    }
+}
+
+TEST_CASE("P2-3 评审 m7 BV 导入：CalibTargetMark* 四键只在目标对象分离工位读（BV LoadProductDataInfo 关联模板段只在 m_bTargetObjectCamSeparate 时读）——"
+          "不分离工位开着关联标定不判不支持（原值原样留着）、四键缺了也照导") {
+    const QString strJob = QStringLiteral("WS0/Jobs/001/Job.xml");               // 20261007 ZJH 品种 001
+    {
+        Fixture fx;   // 20261007 ZJH 不分离 + 关联标定开着：BV 不读，照导（修前误报不支持）
+        replaceAll(fx.p(strJob), QStringLiteral("<CalibTargetMarkEnable>0</CalibTargetMarkEnable>"), QStringLiteral("<CalibTargetMarkEnable>1</CalibTargetMarkEnable>"));
+        BvImportResult res;                                                      // 20261007 ZJH 导入结果
+        QString strErr;                                                          // 20261007 ZJH 失败原因
+        INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));                           // 20261007 ZJH 不放行不支持项也导得进
+        CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);             // 20261007 ZJH 没有不支持项
+        REQUIRE(res.vecData.size() == 1);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        CHECK_FALSE(res.vecData.at(0).products.vecProducts.at(0).extra.contains(QStringLiteral("bvUnsupported")));
+        const QJsonObject oBv = res.vecData.at(0).products.vecProducts.at(0).extra.value(QStringLiteral("bvAlignParam")).toObject();   // 20261007 ZJH 原样部分
+        CHECK(oBv.value(QStringLiteral("CalibTargetMarkEnable")).toString().trimmed() == QStringLiteral("1"));   // 20261007 ZJH 原值留着（存回 BV 不丢）
+    }
+    {
+        Fixture fx;   // 20261007 ZJH 不分离 + 四键全缺：BV 不找，照导（修前按必需段拒绝）
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetMarkEnable>0</CalibTargetMarkEnable>"), QString());
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetMarkPatternMode>0</CalibTargetMarkPatternMode>"), QString());
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetDMCodeOutLineEnable>0</CalibTargetDMCodeOutLineEnable>"), QString());
+        replaceFirst(fx.p(strJob), QStringLiteral("<CalibTargetDMCodeOutLinePercent>0.050000</CalibTargetDMCodeOutLinePercent>"), QString());
+        BvImportResult res;                                                      // 20261007 ZJH 导入结果
+        QString strErr;                                                          // 20261007 ZJH 失败原因
+        INFO("报错：", s(strErr));
+        CHECK(runImport(fx.strRoot, &res, &strErr));                             // 20261007 ZJH 照导（修前报 CalibTargetMarkEnable 缺失）
+    }
+    // 20261007 ZJH 分离工位那一支（开着判不支持、缺键拒绝）照旧，夹具只有不分离 2 位（分离要 ≥ 4 位、≥ 2 台相机，各文件按位置数成套改），这里不另造
+}
+
+TEST_CASE("P2-2b 评审 M7 R-088 BV 导入：系统级 TargetInDifferentComputer / ObjectInDifferentComputer 只标记、原值照导（BV 运行时不读，只界面层用）；"
+          "引擎正常起，跨 PC 指令照常可用") {
+    Fixture fx;                                                                  // 20261006 ZJH 夹具副本
+    replaceFirst(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<EnableGlue>0</EnableGlue>"),
+                 QStringLiteral("<EnableGlue>0</EnableGlue><TargetInDifferentComputer>1</TargetInDifferentComputer>"
+                                "<ObjectInDifferentComputer>1</ObjectInDifferentComputer>"));   // 20261006 ZJH 平台表两个分机开关
+    replaceFirst(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<BenchTarget>1</BenchTarget>"),
+                 QStringLiteral("<BenchTarget>1</BenchTarget><TargetInfoCommunicationModeInDifferentPC>2</TargetInfoCommunicationModeInDifferentPC>"));
+    BvImportResult res;
+    QString strErr;
+    const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261006 ZJH 不放行不支持项：必须照样导得进（修前报不支持被拒）
+    INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+    REQUIRE(bOk);
+    CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("TargetInDifferentComputer")));
+    CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("ObjectInDifferentComputer")));
+    CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    const AlignWorkstationConfig& ws = res.config.vecWorkstations.at(0);
+    CHECK_FALSE(ws.extra.contains(QStringLiteral("bvUnsupported")));
+    const QJsonObject oRaw = ws.extra.value(QStringLiteral("bvPlatformTable")).toObject();   // 20261006 ZJH 平台表原值
+    CHECK(oRaw.value(QStringLiteral("TargetInDifferentComputer")).toString() == QStringLiteral("1"));
+    CHECK(oRaw.value(QStringLiteral("ObjectInDifferentComputer")).toString() == QStringLiteral("1"));
+    // 20261006 ZJH 引擎：带着导入写下的工位 extra 与跨 PC 模式起得来，FGTP（拍目标写临时区）照常回成功
+    quartz::test::AlignEngineRig rig;                                            // 20261006 ZJH 台架（不分离 2 位、假端口）
+    rig.ws.extra = ws.extra;
+    rig.ws.options.nTarInfoCommModeInDiffPc = ws.options.nTarInfoCommModeInDiffPc;
+    QString strStart;
+    const bool bStarted = rig.start(&strStart);
+    INFO("启动：", s(strStart));
+    REQUIRE(bStarted);
+    const quartz::test::PlcReply r = rig.runCommand(93, {5});                    // 20261006 ZJH FGTP 码 4：全部位置
+    REQUIRE(r.bDone);
+    CHECK(r.nCode == 93);
+    CHECK(r.nR == 0);
+}
+
+TEST_CASE("S-REG-01 S-REG-12 P2-2c BV 导入：单字模式（RegiterType=0）正常装配——照导为单字、不再记「P1 不执行」，也不算不支持") {
     Fixture fx;                                                                  // 20261005 ZJH 夹具副本
     replaceAll(fx.p(QStringLiteral("WS0/WorkStationConfig.xml")), QStringLiteral("<RegiterType>1</RegiterType>"),
                QStringLiteral("<RegiterType>0</RegiterType>"));
     BvImportResult res;
     QString strErr;
     INFO("报错：", s(strErr));
-    REQUIRE(runImport(fx.strRoot, &res, &strErr));                              // 20261005 ZJH 不放行也能导（只是标记）
+    REQUIRE(runImport(fx.strRoot, &res, &strErr));                              // 20261005 ZJH 不放行也能导
     REQUIRE(res.config.vecWorkstations.size() == 1);
     CHECK(res.config.vecWorkstations.at(0).comm.eRegMode == BvRegMode::SingleWord);
-    CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("RegiterType")));
+    CHECK_FALSE(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("RegiterType")));   // 20261006 ZJH P2-2c：单字已执行，不再标记
     CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+    // 20261006 ZJH 导入的单字工位写成方案 align 段再读回，字宽不丢（regType = 0）
+    AlignConfig cfgBack;      // 20261006 ZJH 读回的
+    QString strBackErr;       // 20261006 ZJH 读回的报错
+    INFO("读回：", s(strBackErr));
+    REQUIRE(AlignConfig::fromJson(res.config.toJson(), &cfgBack, &strBackErr));
+    REQUIRE(cfgBack.vecWorkstations.size() == 1);
+    CHECK(cfgBack.vecWorkstations.at(0).comm.eRegMode == BvRegMode::SingleWord);
 }
 
 TEST_CASE("PLAN-P1-3-3 BV 导入：协议号映射（65/62/34/64/36 与 EM 区）与通道 BV 口径；其余协议、ZF/ZR 区、发送延时、服务端套接字报不支持") {
@@ -1304,6 +1688,26 @@ TEST_CASE("S-CFG-07 / C-10 BV 导入：CheckModeOnly 键在即真（值 0 也算
     CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("Config/CheckModeOnly")));
 }
 
+TEST_CASE("P2-5b S-CFG-19 UI-17 BV 导入：Config.xml 的 Change2um 读成系统级 change2um（μm 显示，非 0 即真）；缺键为假；读过的键不再留在 bvConfig 原文里") {
+    {
+        Fixture fx;                                                              // 20261007 ZJH 夹具没有 Change2um
+        BvImportResult res;
+        QString strErr;
+        INFO("报错：", s(strErr));
+        REQUIRE(runImport(fx.strRoot, &res, &strErr));
+        CHECK_FALSE(res.config.system.bChange2um);                               // 20261007 ZJH 缺键：结构缺省 0
+    }
+    Fixture fx;                                                                  // 20261007 ZJH 加上 Change2um = 1
+    replaceAll(fx.p(QStringLiteral("Config.xml")), QStringLiteral("<CheckModeOnly>0</CheckModeOnly>\n"),
+               QStringLiteral("<CheckModeOnly>0</CheckModeOnly>\n<Change2um>1</Change2um>\n"));
+    BvImportResult res;
+    QString strErr;
+    INFO("报错：", s(strErr));
+    REQUIRE(runImport(fx.strRoot, &res, &strErr));
+    CHECK(res.config.system.bChange2um);                                         // 20261007 ZJH 读成有类型字段
+    CHECK_FALSE(res.config.system.extra.value(QStringLiteral("bvConfig")).toObject().contains(QStringLiteral("Change2um")));   // 20261007 ZJH 不再留在原文里
+}
+
 TEST_CASE("S-CFG-16 BV 导入：品种与标定方案数量不等时告警、按品种号对齐、不补齐品种数") {
     Fixture fx;                                                                  // 20261005 ZJH 标定总表只留 1 个方案
     const QString strCalibs = fx.p(QStringLiteral("WS0/JobCalibs/JobCalibs.xml"));
@@ -1363,11 +1767,23 @@ TEST_CASE("S-CFG-09 / 07 §4.5 BV 导入：平台表回退——没有 UserCusto
 
 TEST_CASE("S-CFG-01 / 07 §10 BV 导入：真实 BV 样例整套导入（本机有 BV 样例目录才跑）" * doctest::skip(sampleMissing())) {
     {
-        BvImportResult res;                                                      // 20261005 ZJH 缺省（不放行）：WS0/001 开了虚拟对象 Mark，必须被拒并点名
+        // 20261006 ZJH P2-3：WS0/001 开着虚拟对象 Mark——缺省（不放行）也能导入，偏移按原值进品种（07 §10：两个约 ±8 mm 的偏移）
+        BvImportResult res;
         QString strErr;
-        CHECK_FALSE(runImport(kSampleDir, &res, &strErr));
-        INFO("报错：", s(strErr));
-        CHECK(res.report.hasCode(BvImportItemKind::Unsupported, QStringLiteral("VObjectEnable"), QStringLiteral("WS0/Jobs/001")));
+        const bool bOkDefault = runImport(kSampleDir, &res, &strErr);
+        INFO("报错：", s(strErr), "\n报告：\n", s(res.report.toText()));
+        REQUIRE(bOkDefault);
+        CHECK(res.report.count(BvImportItemKind::Unsupported) == 0);
+        REQUIRE(res.vecData.size() == 3);
+        REQUIRE(res.vecData.at(0).products.vecProducts.size() >= 1);
+        const AlignProduct& p0 = res.vecData.at(0).products.vecProducts.at(0);
+        CHECK(p0.bVirtualObjectEnable);
+        REQUIRE(p0.vecVirtualObjectOffset.size() >= 2);
+        CHECK(p0.vecVirtualObjectOffset.at(0).dX == 8.473808);
+        CHECK(p0.vecVirtualObjectOffset.at(0).dY == -8.310079);
+        CHECK(p0.vecVirtualObjectOffset.at(1).dX == -8.201499);
+        CHECK(p0.vecVirtualObjectOffset.at(1).dY == -8.317946);
+        CHECK_FALSE(p0.extra.contains(QStringLiteral("bvUnsupported")));
     }
     BvImportResult res;                                                          // 20261005 ZJH 放行：照导、只标记
     QString strErr;
@@ -1410,15 +1826,16 @@ TEST_CASE("S-CFG-01 / 07 §10 BV 导入：真实 BV 样例整套导入（本机�
     CHECK_FALSE(res.config.vecWorkstations.at(1).options.bAutoCopyCalibData);
     CHECK(res.config.vecWorkstations.at(1).options.extra.value(QStringLiteral("FVALOnlineGrab")).toString() == QStringLiteral("1"));   // 20261005 ZJH WS1 FVALOnlineGrab=1 原样保留
     CHECK(res.report.hasCode(BvImportItemKind::Marked, QStringLiteral("FVALOnlineGrab"), QStringLiteral("WS1/")));   // 20261005 ZJH 记「P1 不执行」
-    // 20261005 ZJH §10.2 品种：WS0/001 检查模式 1、距离阈值 200、虚拟对象偏移约 ±8 mm（原样留在 bvAlignParam）
+    // 20261005 ZJH §10.2 品种：WS0/001 检查模式 1、距离阈值 200、虚拟对象偏移约 ±8 mm（20261006 ZJH P2-3 起读成有类型成员，不再原样留在 bvAlignParam）
     const AlignProduct& p00 = res.vecData.at(0).products.vecProducts.at(0);
     REQUIRE(p00.vecChecks.size() >= 1);
     CHECK(p00.vecChecks.at(0).nCheckMode == 1);
     CHECK(p00.vecChecks.at(0).dTargetDisThreshold == 200.0);
     CHECK(p00.vecChecks.at(0).dObjectDisThreshold == 200.0);
-    const QJsonObject oVObj = p00.extra.value(QStringLiteral("bvAlignParam")).toObject().value(QStringLiteral("VObjectOffset")).toObject();
-    CHECK(oVObj.value(QStringLiteral("Offset0")).toObject().value(QStringLiteral("X")).toString() == QStringLiteral("8.473808"));
-    CHECK(oVObj.value(QStringLiteral("Offset1")).toObject().value(QStringLiteral("X")).toString() == QStringLiteral("-8.201499"));
+    REQUIRE(p00.vecVirtualObjectOffset.size() >= 2);
+    CHECK(p00.vecVirtualObjectOffset.at(0).dX == 8.473808);
+    CHECK(p00.vecVirtualObjectOffset.at(1).dX == -8.201499);
+    CHECK_FALSE(p00.extra.value(QStringLiteral("bvAlignParam")).toObject().contains(QStringLiteral("VObjectOffset")));
     // 20261005 ZJH WS1/001：最多对位次数 10、精度 0.5、对象延时 200 + 200 ms
     const AlignProduct& p10 = res.vecData.at(1).products.vecProducts.at(0);
     CHECK(p10.precision.nMaxTimes == 10);

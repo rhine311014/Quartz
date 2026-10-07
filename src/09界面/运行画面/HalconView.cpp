@@ -13,6 +13,7 @@
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QWheelEvent>
+#include <algorithm>   // 20261007 ZJH P2-5b std::max（选点标记按缩放换算）
 #include <cmath>
 #include <vector>
 
@@ -1130,6 +1131,13 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
     QWidget::mouseReleaseEvent(pEvent);
 }
 
+void HalconView::setPickMarker(bool bShow, double dRow, double dCol) {
+    m_bPickMarker = bShow;   // 20261007 ZJH P2-5b 开关
+    m_dPickRow = dRow;       // 20261007 ZJH 行
+    m_dPickCol = dCol;       // 20261007 ZJH 列
+    redraw();                // 20261007 ZJH 立刻画上 / 去掉（冻结着的画面也要更新标记）
+}
+
 void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
     fitToWindow();
     QWidget::mouseDoubleClickEvent(pEvent);
@@ -1337,6 +1345,25 @@ void HalconView::redraw() {
         // 20260925 ZJH B5：替身是输出图时一律不画叠加——算子的叠加坐标在它的输入坐标系里
         if (!bOverride || m_bOverrideOverlays) {
             if (m_bStatic) drawOverlayItems(m_vecStaticOverlays, false); else drawOverlays();
+        }
+        // 20261007 ZJH P2-5b 就地手动选点的落点标记（十字 + 小圈，盖在叠加之上）。大小按屏幕像素定（缩放多少都一样大），
+        // 先黑色宽线垫一道衬边再画本色细线（亮图暗图、两套主题都看得见，同画笔预览的做法）
+        if (m_bPickMarker) {
+            try {
+                const double dZoom = std::max(1e-6, currentZoom());   // 20261007 ZJH 屏幕像素 / 图像像素
+                const double dCross = 36.0 / dZoom;                   // 20261007 ZJH 十字臂长：屏幕 36 px
+                const double dRadius = 10.0 / dZoom;                  // 20261007 ZJH 小圈半径：屏幕 10 px
+                m_pWindow->SetDraw("margin");
+                for (const bool bHalo : {true, false}) {              // 20261007 ZJH 先衬边后本色
+                    m_pWindow->SetColor(bHalo ? "black" : "magenta");
+                    m_pWindow->SetLineWidth(bHalo ? 4 : 2);
+                    m_pWindow->DispCross(m_dPickRow, m_dPickCol, dCross, 0.0);
+                    m_pWindow->DispCircle(m_dPickRow, m_dPickCol, dRadius);
+                }
+            } catch (HalconCpp::HException& e) {
+                QZ_LOGW("HalconView", QStringLiteral("手动选点标记画不出来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20261007 ZJH 不拖累这一帧
+            }
+            m_pWindow->SetLineWidth(2);   // 20261007 ZJH 还回缺省线宽
         }
         if (m_bEditRegion) {
             // 20260907 ZJH 累计区域半透明填充：HALCON set_color 接受 '#rrggbbaa'；老驱动不认 alpha 时退回实心边框，不让会话画不出来

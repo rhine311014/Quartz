@@ -7,7 +7,9 @@
 // 没上屏不取（布局里缺省隐藏）。摘要用 ElidedChip：运行画面是无边框全屏窗口，装运行时文字的标签不能把窗口撑出屏幕。
 // ============================================================================
 #include "AlignHooks.h"   // AlignStationStatus
+#include "BvTemplateEdit.h"   // 20261007 ZJH P2-5a：BvTemplateEntry（「改模板」入口）
 
+#include <QStringList>    // 各行的 BV 工位名
 #include <QWidget>        // 面板
 #include <functional>     // 状态函数
 
@@ -28,6 +30,16 @@ public:
     explicit AlignStatusPanel(QWidget* pParent = nullptr);
     void setSource(StatusFn fn);   // 20261005 ZJH 组合根注入状态函数（空 = 没接对位：面板只显示一句说明）
     void refreshNow();             // 20261005 ZJH 立刻取一次并重摆
+    // ---- 20261007 ZJH P2-5a「改模板」（BV UI-24 视图右键改模板的 Quartz 形态）：右键某个工位行 → 菜单列出它每个位置的目标 / 对象 / 标定 / 虚拟对象节点 ----
+    using EntriesFn = std::function<QVector<BvTemplateEntry>(const QString& strWorkstation)>;
+    void setTemplateEntriesFn(EntriesFn fn) { m_fnEntries = std::move(fn); }   // 20261007 ZJH 组合根注入（空 = 右键没有菜单）
+    // 20261007 ZJH 第 nRow 行（BV 工位）的第 nEntry 个入口：等于用户在右键菜单里点了它（离屏驱动程序也走这里——合成右键事件会挂死）。越界返回假
+    bool requestTemplateEdit(int nRow, int nEntry);
+    QStringList rowWorkstations() const { return m_lstRowWs; }   // 20261007 ZJH 各行的 BV 工位名
+
+signals:
+    // 20261007 ZJH 用户要改某个位置的模板：组合根切调机态、编辑区跳到这个工位的这个节点并预选对位当前品种
+    void templateEditRequested(const QString& strStation, const QString& strNode);
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261005 ZJH 上屏：立刻刷一次并开始定时
@@ -38,6 +50,9 @@ private:
     ElidedChip* m_pSummary = nullptr;     // 20261005 ZJH 摘要一行
     QTableWidget* m_pTable = nullptr;     // 20261005 ZJH 简表
     QTimer* m_pTimer = nullptr;           // 20261005 ZJH 上屏时每秒刷新
+    EntriesFn m_fnEntries;                // 20261007 ZJH P2-5a「改模板」入口（组合根注入）
+    QStringList m_lstRowWs;               // 20261007 ZJH 各行对应的 BV 工位名（右键时按行认工位）
+    void onContextMenu(const QPoint& pt); // 20261007 ZJH 右键菜单
 };
 
 }  // namespace quartz::ui

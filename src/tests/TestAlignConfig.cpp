@@ -126,6 +126,94 @@ TEST_CASE("S-CFG-12 07-R-20: 补偿上限 Y / D 可为负（BV 界面允许、FO
     CHECK(strErr.contains(QStringLiteral("options.offsetMaxX")));
 }
 
+TEST_CASE("P2-2b S-CMD-16 S-HSK-12 QU-10 X-47: 跨 PC 目标、手动选点三项、手动选点上限与角度复核开关——缺省 0 / 关 / 60 s / 关，往返字节恒等；越界点名拒绝") {
+    // 20261006 ZJH 缺省（BV 结构缺省都是 0；Quartz 的上限 60 s、角度复核关 = 照 BV 不查）
+    const AlignConfig cfg0 = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
+    REQUIRE(cfg0.vecWorkstations.size() == 1);
+    const AlignPlatformOptions& o0 = cfg0.vecWorkstations.at(0).options;
+    CHECK(o0.nTarInfoCommModeInDiffPc == 0);
+    CHECK_FALSE(o0.bManualAfTarSearchFail);
+    CHECK_FALSE(o0.bManualAfObjSearchFail);
+    CHECK_FALSE(o0.bSetVisionManualSearchToPlc);
+    CHECK(o0.nManualPickTimeoutMs == 60000);
+    CHECK_FALSE(o0.bSizeCheckAngleEnable);
+    // 20261006 ZJH 写了的照用、是有类型字段（不落 extra），往返字节恒等
+    const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "options": { "tarInfoCommModeInDiffPc": 2,
+        "manualAfTarSearchFail": true, "manualAfObjSearchFail": true, "setVisionManualSearchToPlc": true, "manualPickTimeoutMs": 15000,
+        "sizeCheckAngleEnable": true } } ] })"));
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    const AlignPlatformOptions& o = cfg.vecWorkstations.at(0).options;
+    CHECK(o.nTarInfoCommModeInDiffPc == 2);
+    CHECK(o.bManualAfTarSearchFail);
+    CHECK(o.bManualAfObjSearchFail);
+    CHECK(o.bSetVisionManualSearchToPlc);
+    CHECK(o.nManualPickTimeoutMs == 15000);
+    CHECK(o.bSizeCheckAngleEnable);
+    CHECK(o.extra.isEmpty());
+    const QJsonObject j = cfg.toJson();
+    CHECK(bytesOf(parseOk(j).toJson()) == bytesOf(j));
+    // 20261006 ZJH 越界：跨 PC 只有 0 / 1 / 2；手动选点上限 1 s .. 10 min
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "options": { "tarInfoCommModeInDiffPc": 3 } } ] })"))
+              .contains(QStringLiteral("options.tarInfoCommModeInDiffPc")));
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "options": { "manualPickTimeoutMs": 0 } } ] })"))
+              .contains(QStringLiteral("options.manualPickTimeoutMs")));
+}
+
+TEST_CASE("P2-5b UI-17 D-149: 系统级 change2um（μm 显示）与平台选项 applyVirtualParamsNow（D-149 修正开关）缺省关、是有类型字段（不落 extra），往返字节恒等；类型不对点名") {
+    const AlignConfig cfg0 = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
+    CHECK_FALSE(cfg0.system.bChange2um);                                       // 20261007 ZJH 缺省 0（BV 结构缺省）
+    REQUIRE(cfg0.vecWorkstations.size() == 1);
+    CHECK_FALSE(cfg0.vecWorkstations.at(0).options.bApplyVirtualParamsNow);   // 20261007 ZJH 缺省假 = 照 BV
+    const AlignConfig cfg = parseOk(obj(R"({ "system": { "change2um": true }, "workstations": [ { "name": "WS0", "options": { "applyVirtualParamsNow": true } } ] })"));
+    CHECK(cfg.system.bChange2um);
+    CHECK(cfg.system.extra.isEmpty());
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    CHECK(cfg.vecWorkstations.at(0).options.bApplyVirtualParamsNow);
+    CHECK(cfg.vecWorkstations.at(0).options.extra.isEmpty());
+    const QJsonObject j = cfg.toJson();
+    CHECK(bytesOf(parseOk(j).toJson()) == bytesOf(j));
+    CHECK(parseErr(obj(R"({ "system": { "change2um": 3 }, "workstations": [ { "name": "WS0" } ] })")).contains(QStringLiteral("change2um")));
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "options": { "applyVirtualParamsNow": "yes" } } ] })"))
+              .contains(QStringLiteral("options.applyVirtualParamsNow")));
+}
+
+TEST_CASE("P2-3 07 §5 S-PIX-09: 位置虚拟总开关 positionVirtualMode（缺省关）与位置的虚拟对象节点 virtualObject 往返字节恒等；没配虚拟对象节点的位置不写这个键；"
+          "配了虚拟对象节点却没有工位点名拒绝；引用检查覆盖虚拟对象节点") {
+    // 20261006 ZJH 缺省：关、没有虚拟对象节点
+    const AlignConfig cfg0 = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "positions": [ { "index": 0, "station": "S0" } ] } ] })"));
+    REQUIRE(cfg0.vecWorkstations.size() == 1);
+    CHECK_FALSE(cfg0.vecWorkstations.at(0).options.bPositionVirtualMode);
+    REQUIRE(cfg0.vecWorkstations.at(0).vecPositions.size() == 1);
+    CHECK(cfg0.vecWorkstations.at(0).vecPositions.at(0).virtualObject.strNode.isEmpty());
+    const QJsonObject j0 = cfg0.toJson();
+    const QJsonObject oPos0 = j0.value(QStringLiteral("workstations")).toArray().at(0).toObject().value(QStringLiteral("positions")).toArray().at(0).toObject();
+    CHECK_FALSE(oPos0.contains(QStringLiteral("virtualObject")));   // 20261006 ZJH 没配不写
+    // 20261006 ZJH 写了的照用、有类型字段（不落 extra），往返字节恒等
+    const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "options": { "positionVirtualMode": true },
+        "positions": [ { "index": 0, "station": "S0", "object": { "node": "对象Mark" }, "virtualObject": { "node": "虚拟对象Mark" } } ] } ] })"));
+    REQUIRE(cfg.vecWorkstations.size() == 1);
+    CHECK(cfg.vecWorkstations.at(0).options.bPositionVirtualMode);
+    CHECK(cfg.vecWorkstations.at(0).options.extra.isEmpty());
+    REQUIRE(cfg.vecWorkstations.at(0).vecPositions.size() == 1);
+    CHECK(cfg.vecWorkstations.at(0).vecPositions.at(0).virtualObject.strNode == QStringLiteral("虚拟对象Mark"));
+    CHECK(cfg.vecWorkstations.at(0).vecPositions.at(0).extra.isEmpty());
+    const QJsonObject j = cfg.toJson();
+    CHECK(bytesOf(parseOk(j).toJson()) == bytesOf(j));
+    // 20261006 ZJH 只配了虚拟对象节点、没有工位：拒绝
+    CHECK(parseErr(obj(R"({ "workstations": [ { "name": "WS0", "positions": [ { "index": 0, "virtualObject": { "node": "V" } } ] } ] })"))
+              .contains(QStringLiteral("station")));
+    // 20261006 ZJH 引用检查：虚拟对象节点不在工位里
+    QHash<QString, QSet<QString>> mapNodes;   // 20261006 ZJH 工位 → 节点（缺虚拟对象节点）
+    mapNodes.insert(QStringLiteral("S0"), {QStringLiteral("对象Mark")});
+    AlignConfig cfgRef = cfg;    // 20261006 ZJH 补上通道
+    cfgRef.vecWorkstations[0].comm.strChannel = QStringLiteral("plc");
+    QString strErr;   // 20261006 ZJH 原因
+    CHECK_FALSE(cfgRef.checkReferences(mapNodes, QSet<QString>{QStringLiteral("plc")}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("虚拟对象Mark")));
+    mapNodes[QStringLiteral("S0")].insert(QStringLiteral("虚拟对象Mark"));
+    CHECK(cfgRef.checkReferences(mapNodes, QSet<QString>{QStringLiteral("plc")}, &strErr));
+}
+
 TEST_CASE("S-CFG-12 07-R-20: 平台选项结构缺省（防撞 ±5、补偿上限 1/1/0.5、读轴位、保存对位位置、目标基准、重拍 1 次、RePick 10、标定验证 2.0、扩展三项 1）与 RePlcSymbol 2 / FTOC 0") {
     const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
     REQUIRE(cfg.vecWorkstations.size() == 1);
@@ -186,19 +274,20 @@ TEST_CASE("S-CFG-09 07-R-15: 组合约束（位置 ≥ 相机；分离时相机 
     CHECK(strErr.contains(QStringLiteral("6")));
 }
 
-TEST_CASE("S-CFG-09 10-§1.3: P1 不支持的功能一律报「不支持」不静默（非 XYD、中间平台非 XYD、相机随轴、多标定扩展、3v3、协议号）") {
+TEST_CASE("S-CFG-09 10-§1.3: 不支持的功能一律报「不支持」不静默（非 XYD、中间平台非 XYD、相机随轴、位置数没有对应的对位方式、协议号）；P2-2a 起多标定扩展与 3v3–5v5 放行") {
     // 20261005 ZJH 全部支持的缺省工位：没有原因
     const AlignConfig cfgOk = parseOk(obj(R"({ "workstations": [ { "name": "WS0", "comm": { "protocol": 34 } } ] })"));
     REQUIRE(cfgOk.vecWorkstations.size() == 1);
     CHECK(cfgOk.vecWorkstations.at(0).unsupportedReasons().isEmpty());
-    // 20261005 ZJH 六项不支持叠在一个工位上：一次说全（不让人改一条再撞下一条）
+    // 20261005 ZJH 五项不支持叠在一个工位上：一次说全（不让人改一条再撞下一条）
+    // 20261006 ZJH P2-2a：多标定扩展（calibExtensionNum 1）不再算不支持；位置数换成不分离 6 位（没有 6v6，BV 分派 default）
     const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0",
         "platform": { "type": 1, "camPlatformType": 2 }, "midPlatform": { "type": 2 },
-        "posNum": 3, "camNum": 1, "calibExtensionNum": 1, "comm": { "protocol": 0 } } ] })"));
+        "posNum": 6, "camNum": 1, "calibExtensionNum": 1, "comm": { "protocol": 0 } } ] })"));
     REQUIRE(cfg.vecWorkstations.size() == 1);
     const QStringList lst = cfg.vecWorkstations.at(0).unsupportedReasons();   // 20261005 ZJH 原因表
     INFO("reasons=", lst.join(QStringLiteral(" | ")).toStdString());
-    CHECK(lst.size() == 6);   // 20261005 ZJH 平台、中间平台、相机安装、扩展、3v3、协议号
+    CHECK(lst.size() == 5);   // 20261006 ZJH 平台、中间平台、相机安装、位置数、协议号（扩展放行）
     for (const QString& strOne : lst) {
         CHECK(strOne.contains(QStringLiteral("WS0")));   // 20261005 ZJH 每条都点名工位
     }
@@ -210,15 +299,34 @@ TEST_CASE("S-CFG-09 10-§1.3: P1 不支持的功能一律报「不支持」不�
         INFO("protocol=", nProto);
         CHECK(ws.unsupportedReasons().isEmpty());
     }
-    // 20261005 ZJH 分离 4 位（2v2）放行、分离 6 位（3v3）不放行
+    // 20261005 ZJH 分离 4 位（2v2）放行；20261006 ZJH P2-2a：分离 6 / 8 / 10 位（3v3–5v5）也放行，分离奇数位不放行
     AlignWorkstationConfig ws;
     ws.strName = QStringLiteral("WS0");
     ws.bTargetObjectSeparate = true;
     ws.nCameraNum = 2;
-    ws.nPositionNum = 4;
-    CHECK(ws.unsupportedReasons().isEmpty());
+    for (const int nPos : {4, 6, 8, 10}) {
+        ws.nPositionNum = nPos;   // 20261006 ZJH 2v2…5v5
+        INFO("separate posNum=", nPos);
+        CHECK(ws.unsupportedReasons().isEmpty());
+    }
+    ws.nPositionNum = 5;          // 20261006 ZJH 分离奇数：没有对应的对位方式
+    CHECK(ws.unsupportedReasons().size() == 1);
+    // 20261006 ZJH 不分离 1..5 位（1v1…5v5）放行、6 位不放行
+    ws.bTargetObjectSeparate = false;
+    for (const int nPos : {1, 2, 3, 4, 5}) {
+        ws.nPositionNum = nPos;
+        INFO("posNum=", nPos);
+        CHECK(ws.unsupportedReasons().isEmpty());
+    }
     ws.nPositionNum = 6;
     CHECK(ws.unsupportedReasons().size() == 1);
+    // 20261006 ZJH 多标定扩展 1..3 放行（S-PIX-04 扩展部分）
+    ws.nPositionNum = 2;
+    for (const int nEx : {1, 2, 3}) {
+        ws.nCalibExtensionNum = nEx;
+        INFO("calibExtensionNum=", nEx);
+        CHECK(ws.unsupportedReasons().isEmpty());
+    }
 }
 
 TEST_CASE("S-CFG-11 07-R-19: 寄存器基址 / 临时区 / RWObj 按工位独立（样例 100 / 200 / 300）；QZ-14 重叠只告警") {

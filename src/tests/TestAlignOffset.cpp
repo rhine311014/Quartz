@@ -142,19 +142,23 @@ TEST_CASE("S-OFS-03 平台坐标系（类型 1）与混合（类型 2）；辅�
     REQUIRE(vecOut.size() == 2u);
     CHECK(vecOut[0].arrAux[0].dX == 0.0);
     CHECK(vecOut[0].arrAux[1].dY == 0.0);
-    // 20261005 ZJH 对角类型 3/4 归 P2；类型非法（且需要补偿时）报错；类型非法但无需补偿时 BV 不进总控、不报错
+    // 20261006 ZJH 对角类型 3/4（P2-1 起实现，数值用例在 TestAlignOffsetP2）：产品尺寸缺省全 0 → BV 返回 FALSE；
+    // 类型非法（且需要补偿时）报错；类型非法但无需补偿时 BV 不进总控、不报错
     CHECK(applyOffsetCompensation(sampleObjects(), AlignLayout{2, false}, Align2v2Mode::MainPosCenter,
-                                  sampleParam(OffsetCoordType::MarkCoordDiagonal), &vecOut) == AlignStatus::NotSupported);
+                                  sampleParam(OffsetCoordType::MarkCoordDiagonal), &vecOut) == AlignStatus::InvalidArgument);
     CHECK(applyOffsetCompensation(sampleObjects(), AlignLayout{2, false}, Align2v2Mode::MainPosCenter,
                                   sampleParam(static_cast<OffsetCoordType>(7)), &vecOut) == AlignStatus::InvalidArgument);
     OffsetCompensationParam paramZeroBad;  // 20261005 ZJH 补偿全零 + 非法类型
     paramZeroBad.eCoord = static_cast<OffsetCoordType>(7);
     CHECK(applyOffsetCompensation(sampleObjects(), AlignLayout{2, false}, Align2v2Mode::MainPosCenter, paramZeroBad, &vecOut) ==
           AlignStatus::Ok);
-    // 20261005 ZJH X-03：对角补偿 + 3v3（不分离 N=3 / 分离 N=6）配置期拒绝；其余对角组合 P2
+    // 20261005 ZJH X-03：对角补偿 + 3v3（不分离 N=3 / 分离 N=6）配置期拒绝；20261006 ZJH 2v2 放行、其余点数 D-106 拒绝
     CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal, AlignLayout{3, false}) == AlignStatus::InvalidArgument);
     CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal2, AlignLayout{6, true}) == AlignStatus::InvalidArgument);
-    CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal, AlignLayout{4, true}) == AlignStatus::NotSupported);
+    CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal, AlignLayout{4, true}) == AlignStatus::Ok);
+    CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal2, AlignLayout{2, false}) == AlignStatus::Ok);
+    CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal, AlignLayout{4, false}) == AlignStatus::InvalidArgument);
+    CHECK(validateOffsetCoordConfig(OffsetCoordType::MarkCoordDiagonal2, AlignLayout{1, false}) == AlignStatus::InvalidArgument);
     CHECK(validateOffsetCoordConfig(OffsetCoordType::PlatformCoord, AlignLayout{3, false}) == AlignStatus::Ok);
     CHECK(validateOffsetCoordConfig(static_cast<OffsetCoordType>(-1), AlignLayout{2, false}) == AlignStatus::InvalidArgument);
 }
@@ -204,7 +208,7 @@ TEST_CASE("S-OFS-03 分离时只补前半（对象）；内部基准对位不看
                                   sampleParam(OffsetCoordType::MarkCoord), &vecOut) == AlignStatus::InvalidArgument);
 }
 
-TEST_CASE("S-OFS-04 补偿用位姿与求解用位姿分开实现（K-03）：1v1 / 2v2 九种方式结果一致，3v3 起两套各归 P2") {
+TEST_CASE("S-OFS-04 补偿用位姿与求解用位姿分开实现（K-03）：1v1 / 2v2 九种方式结果一致，3v3 起两套规则不同（1.1 倍取向 vs 弧度平均）") {
     // 20261005 ZJH 带辅助点的两点（方式 3–6 要用）
     std::vector<CoordPos> vecObj = sampleObjects();
     vecObj[0].arrAux[1] = Vec2{-20.05, 7.0};  // 20261005 ZJH 让两条辅助边不平行
@@ -223,9 +227,20 @@ TEST_CASE("S-OFS-04 补偿用位姿与求解用位姿分开实现（K-03）：1v
     Pose pose;  // 20261005 ZJH 输出
     REQUIRE(offsetProductPose(vecObj, AlignLayout{1, false}, Align2v2Mode::MainPosCenter, &pose) == AlignStatus::Ok);
     CHECK(pose.dDeg == 0.0);  // 20261005 ZJH 1v1 角恒 0
-    const std::vector<CoordPos> vec3(3);
-    CHECK(offsetProductPose(vec3, AlignLayout{3, false}, Align2v2Mode::MainPosCenter, &pose) == AlignStatus::NotSupported);
-    CHECK(alignProductPose(vec3, AlignLayout{3, false}, Align2v2Mode::MainPosCenter, &pose) == AlignStatus::NotSupported);
+    // 20261006 ZJH 3v3 方式 0：两套位置都是质心，角度规则不同——补偿用 𝓗(01‖02)：|P0P2|=8.0156 不大于 1.1·|P0P1|=11.055 → SN90(∠01)=5.710593°；
+    // 求解用 avg(∠01, ∠02) = (5.710593 + 86.423666)/2 = 46.067129°（Python 双精度独立复算）
+    std::vector<CoordPos> vec3(3);
+    vec3[0].vPos = Vec2{0.0, 0.0};   // 20261006 ZJH P0
+    vec3[1].vPos = Vec2{10.0, 1.0};  // 20261006 ZJH P1
+    vec3[2].vPos = Vec2{0.5, 8.0};   // 20261006 ZJH P2
+    Pose poseOff3;    // 20261006 ZJH 补偿用
+    Pose poseSolve3;  // 20261006 ZJH 求解用
+    REQUIRE(offsetProductPose(vec3, AlignLayout{3, false}, Align2v2Mode::MainPosCenter, &poseOff3) == AlignStatus::Ok);
+    REQUIRE(alignProductPose(vec3, AlignLayout{3, false}, Align2v2Mode::MainPosCenter, &poseSolve3) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(poseOff3.dX, 3.5, 1e-12);
+    ALIGN_CHECK_NEAR(poseSolve3.dY, 3.0, 1e-12);
+    ALIGN_CHECK_NEAR(poseOff3.dDeg, 5.710593137499642, 1e-9);
+    ALIGN_CHECK_NEAR(poseSolve3.dDeg, 46.06712938125115, 1e-9);
     CHECK(offsetProductPose(vecObj, AlignLayout{2, false}, static_cast<Align2v2Mode>(9), &pose) == AlignStatus::InvalidArgument);
 }
 

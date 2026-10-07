@@ -66,34 +66,45 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
                               .arg(row.strWhere).arg(row.nExtNum));
     }
     row.raw = in.rest();   // 20261005 ZJH 其余键原样（共享通信、拾取相机、显示方式、单品种加载…）
-    // 20261005 ZJH P1 不支持的开关（非 0）：拾取 P3、点胶 P4、第二通信口与联得定制 P7、跨 PC 目标 / 对象 P2（10 章 §1.1）
+    // 20261005 ZJH P1 不支持的开关（非 0）：拾取 P3、点胶 P4、第二通信口与联得定制 P7（10 章 §1.1）
     static const UnsupportedSwitch s_arrSwitches[] = {
         {"PlatformPick", QT_TRANSLATE_NOOP("BvImport", "拾取工位（P3）")},
         {"EnableGlue", QT_TRANSLATE_NOOP("BvImport", "点胶工位（P4）")},
         {"EnableMultiComm", QT_TRANSLATE_NOOP("BvImport", "第二通信口（P7）")},
         {"EnableCommCustomization", QT_TRANSLATE_NOOP("BvImport", "联得定制通信流程（P7）")},
-        {"TargetInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "目标端在另一台电脑（跨 PC，P2）")},
-        {"ObjectInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "对象端在另一台电脑（跨 PC，P2）")},
     };
     for (const UnsupportedSwitch& sw : s_arrSwitches) {                        // 20261005 ZJH 逐个开关
         const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261005 ZJH 键名
         if (in.peekInt(strKey, 0) != 0) {                                      // 20261005 ZJH 开着
             flagUnsupported(ctx, in.where(strKey), strKey,
-                            QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)),
+                            QCoreApplication::translate("BvImport", "%1已启用，暂不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)),
                             &row.lstUnsupported);
         }
     }
-    if (row.bExtEnable) {   // 20261005 ZJH 多标定扩展（P2；S-CFG-15 的结果槽数仍按扩展数算，数据原样导入）
-        flagUnsupported(ctx, in.where(QStringLiteral("EnableMultiCalibExtension")), QStringLiteral("EnableMultiCalibExtension"),
-                        QCoreApplication::translate("BvImport", "单产品多标定扩展（%1 个）已启用，P1 不支持（P2）").arg(row.nExtNum), &row.lstUnsupported);
+    // 20261006 ZJH P2-2b 评审 M7（主会话裁定放开）：系统级 TargetInDifferentComputer / ObjectInDifferentComputer 只在界面层用（分机靶标标定对话框的
+    // 发送 / 获取按钮），BV 运行时不读——跨 PC 目标走工位级的 TargetInfoCommunicationModeInDifferentPC（已执行）。这里只标记、原值照导（peekInt 不登记，
+    // 键原样留在平台表原值里），引擎照常起
+    static const UnsupportedSwitch s_arrMarkedSwitches[] = {
+        {"TargetInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "目标端在另一台电脑")},
+        {"ObjectInDifferentComputer", QT_TRANSLATE_NOOP("BvImport", "对象端在另一台电脑")},
+    };
+    for (const UnsupportedSwitch& sw : s_arrMarkedSwitches) {                  // 20261006 ZJH 逐个开关
+        const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261006 ZJH 键名
+        if (in.peekInt(strKey, 0) != 0) {                                      // 20261006 ZJH 开着才标记
+            flagMarked(ctx, in.where(strKey), strKey,
+                       QCoreApplication::translate("BvImport", "%1已启用：BV 运行时不读这个开关（只界面层的分机靶标标定用），原值照导；"
+                                                   "分机靶标标定的发送 / 获取按钮归 P2-5 / P3")
+                           .arg(QCoreApplication::translate("BvImport", sw.szWhat)));
+        }
     }
+    // 20261006 ZJH P2-2a：多标定扩展已接进引擎（S-SNP-13、S-PIX-04 扩展部分），不再报不支持；结果槽数按扩展数算（S-CFG-15）
     if (row.nMidType != 0) {   // 20261005 ZJH 中间平台不是 XYD（UVW 等归 P6）
         flagUnsupported(ctx, in.where(QStringLiteral("MidPlatformType")), QStringLiteral("MidPlatformType"),
-                        QCoreApplication::translate("BvImport", "中间平台类型 %1 不是 XYD，P1 只支持 XYD（P6）").arg(row.nMidType), &row.lstUnsupported);
+                        QCoreApplication::translate("BvImport", "中间平台类型 %1 不是 XYD，Quartz 现只支持 XYD（P6）").arg(row.nMidType), &row.lstUnsupported);
     }
     if (row.nCamPlatType != 0) {   // 20261005 ZJH 相机随轴（SepX / SepXY / ShareX 归 P6）
         flagUnsupported(ctx, in.where(QStringLiteral("CamPlatformType")), QStringLiteral("CamPlatformType"),
-                        QCoreApplication::translate("BvImport", "相机安装方式 %1 不是独立固定，P1 只支持独立固定（P6）").arg(row.nCamPlatType), &row.lstUnsupported);
+                        QCoreApplication::translate("BvImport", "相机安装方式 %1 不是独立固定，Quartz 现只支持独立固定（P6）").arg(row.nCamPlatType), &row.lstUnsupported);
     }
     if (row.bFaChd) {   // 20261005 ZJH 大小品种：数据结构照导，按 nMaxFAJobNums 补齐留给引擎启动（导入不补）
         flagMarked(ctx, in.where(QStringLiteral("EnableProductFaChd")), QStringLiteral("EnableProductFaChd"),
@@ -164,11 +175,14 @@ bool readSystemConfig(Ctx& ctx, SystemInfo* pOut, QString* pErr) {
     if (in.find(QStringLiteral("CheckModeOnly")) != nullptr) {   // 20261005 ZJH 键在（值是多少都不看）
         s.sys.bCheckModeOnly = true;                             // 20261005 ZJH 强制为真
         ctx.pReport->add(BvImportItemKind::Imported, in.where(QStringLiteral("CheckModeOnly")),
-                         QCoreApplication::translate("BvImport", "CheckModeOnly 键存在，按 BV 一律视为真（C-10）：BV 装载品种时强制尺寸复核；P1 引擎不执行尺寸复核（S-IN-04 归 P2），对位装配时点名告警"));   // 20261006 ZJH 评审 F5：原文说「由引擎执行」不实，改如实说明
+                         QCoreApplication::translate("BvImport", "CheckModeOnly 键存在，按 BV 一律视为真（C-10）：引擎做尺寸复核时强制检查模式与目标 / 对象距离检查（S-IN-04）；"
+                                                     "注意现场阈值若是 200 mm 之类的大值，复核形同虚设，迁移时宜收紧并重新示教（QU-08）"));   // 20261006 ZJH P2-2b：引擎已执行尺寸复核，改说明
     } else {                                                     // 20261005 ZJH 缺键：保持假
         ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("CheckModeOnly")),
                          QCoreApplication::translate("BvImport", "CheckModeOnly 缺失，按 BV 视为假；注意 BV 首次启动补写 Config.xml 时会写成 1，下次启动即为真"));
     }
+    // 20261007 ZJH P2-5b Change2um（SystemOptionConfig 第 21 项，结构缺省 0；BOOL 非 0 即真）：品种界面精度与补偿按 μm 显示（07 §8.4、UI-17）
+    if (!in.readBool(QStringLiteral("Change2um"), BvKeyRule::Quiet, &s.sys.bChange2um, pErr)) return false;
     // 20261005 ZJH 工位显示名：启用自定义名时取 PlatformCustomName<j+1>（缺省「工位 n」）
     if (!in.readBool(QStringLiteral("PlatformCustomNameEnable"), BvKeyRule::Quiet, &s.bCustomNameEnable, pErr)) return false;
     for (int i = 0; i < kMaxCustomNames; ++i) {                                  // 20261005 ZJH 6 个自定义名，边界 = 每系统工位上限

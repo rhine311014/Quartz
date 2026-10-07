@@ -7,6 +7,8 @@
 #include "AlignPageModel.h"     // 逻辑层
 #include "AlignProduct.h"       // quartz::align::AlignProductTable：品种列表
 #include "AlignStatusRows.h"    // alignStatusHeaders / alignStatusRows：运行页
+#include "AlignTeachFlow.h"     // 20261007 ZJH P2-5b 虚拟对象示教页的前置校验
+#include "BvTemplateEdit.h"     // 20261007 ZJH P2-5a 评审 m4：bvTemplateEntries（「改模板 ▾」按方案里的映射列入口）
 #include "ButtonTone.h"         // setButtonTone：主色按钮
 #include "PermGuard.h"          // 换人后刷新可编辑状态
 #include "Theme.h"              // 主题令牌取色
@@ -25,9 +27,12 @@
 #include <QLabel>           // 标签与状态行
 #include <QLineEdit>        // 文本字段、导入目录
 #include <QListWidget>      // 品种列表
+#include <QMenu>            // 20261007 ZJH P2-5a 位置映射表「改模板 ▾」
 #include <QMessageBox>      // 删除工位 / 导入前确认
 #include <QPlainTextEdit>   // 导入报告
 #include <QPushButton>      // 按钮
+#include <QRadioButton>     // 20261007 ZJH P2-5b 示教页的模式（在线搜索 / 手动输入偏移）
+#include <QButtonGroup>     // 20261007 ZJH P2-5b 两个模式互斥
 #include <QScrollArea>      // 字段区滚动
 #include <QSignalBlocker>   // 重填控件时屏蔽信号
 #include <QSpinBox>         // 整数字段
@@ -35,8 +40,10 @@
 #include <QTabWidget>       // 页签
 #include <QTableWidget>     // 位置映射、补偿、标定、运行表
 #include <QTimer>           // 推迟一拍、运行页定时刷新
+#include <QToolButton>      // 20261007 ZJH P2-5a「改模板 ▾」
 #include <QVBoxLayout>      // 竖排
 #include <algorithm>        // std::max
+#include <utility>          // 20261007 ZJH std::pair（四类 Mark 表）
 
 namespace quartz::ui {
 
@@ -125,6 +132,7 @@ AlignWindow::AlignWindow(AlignHooks hooks, QWidget* pParent) : QWidget(pParent, 
     m_pTabs->addTab(buildCalibPage(), tr("标定"));           // 20261005 ZJH 2 标定
     m_pTabs->addTab(buildImportPage(), tr("导入"));          // 20261005 ZJH 3 导入（kTabImport）
     m_pTabs->addTab(buildRunPage(), tr("运行"));             // 20261005 ZJH 4 运行
+    m_pTabs->addTab(buildTeachPage(), tr("虚拟对象"));       // 20261007 ZJH P2-5b 5 虚拟对象示教（BV「计算虚拟对象位置」对话框的 Quartz 形态，不弹窗）
     pLayout->addWidget(m_pTabs, 1);                          // 20261005 ZJH 页签吃满剩余高度
 
     // 20261005 ZJH 换工位：结构 / 品种 / 标定三页跟着换（下拉在滚动区外，不会被重建删掉）
@@ -172,6 +180,21 @@ AlignWindow::AlignWindow(AlignHooks hooks, QWidget* pParent) : QWidget(pParent, 
     m_pRunTimer = new QTimer(this);                                             // 20261005 ZJH 运行页定时刷新（窗口可见才跑）
     m_pRunTimer->setInterval(kRunRefreshMs);                                    // 20261005 ZJH 500 ms
     connect(m_pRunTimer, &QTimer::timeout, this, [this] { refreshRunPage(); }); // 20261005 ZJH 到点刷一次
+    m_pTeachTimer = new QTimer(this);                                           // 20261007 ZJH P2-5b 示教等结果的轮询（只在等时跑）
+    m_pTeachTimer->setInterval(150);                                            // 20261007 ZJH 150 ms
+    connect(m_pTeachTimer, &QTimer::timeout, this, [this] { pollTeach(); });    // 20261007 ZJH 到点看一次
+    // 20261007 ZJH P2-5b 示教页跟着：引擎起停、品种表变了（当前品种 / 虚拟对象使能）、草稿重读
+    // 20261007 ZJH P2-5b 评审 m2：引擎起停了——引擎的结果槽重来，本页搜过的标志作废；在等的那一步随停机被引擎丢弃，不再等（评审 m3）
+    connect(m_pModel, &AlignPageModel::engineStateChanged, this, [this] {
+        if (m_bTeachWaiting) {                                                    // 20261007 ZJH 有一步在等
+            setTeachWaiting(false);                                               // 20261007 ZJH 不等了
+            setTeachStatus(tr("对位引擎起停了：%1 作废，请重做").arg(alignTeachStepText(static_cast<AlignTeachStep>(m_nTeachPendingStep), m_nTeachPendingPos)), AlignTone::Warn);
+        }
+        clearTeachSession();                                                      // 20261007 ZJH 本页标志与偏移作废
+        refreshTeachPage();                                                       // 20261007 ZJH 重摆
+    });
+    connect(m_pModel, &AlignPageModel::productsChanged, this, [this](int) { QTimer::singleShot(0, this, [this] { refreshTeachPage(); }); });
+    connect(m_pModel, &AlignPageModel::structureReloaded, this, [this] { QTimer::singleShot(0, this, [this] { refreshTeachPage(); }); });
     // 20261005 ZJH 换主题：局部样式的状态行与表格判定色要重新上色
     connect(&Theme::instance(), &Theme::changed, this, [this] { reapplyTones(); });
     // 20261005 ZJH 换人：可编辑状态要跟（没权限的人组合根会直接关窗；这里只管窗口还开着的情形）
@@ -243,6 +266,32 @@ void AlignWindow::onWsChanged() {
     scheduleStructureRebuild();   // 20261005 ZJH 结构页换成这个工位
     refreshProductPage();         // 20261005 ZJH 品种页
     refreshCalibProducts();       // 20261005 ZJH 标定页
+    clearTeachSession();          // 20261007 ZJH P2-5b 换了工位：示教页算过的偏移与本页搜过的标志作废（评审 m2）
+    m_teachState = AlignTeachState();   // 20261007 ZJH 引擎状态重取
+    refreshTeachPage();           // 20261007 ZJH P2-5b 虚拟对象页
+}
+
+void AlignWindow::showPage(int nIndex) {
+    if (nIndex >= 0 && nIndex < m_pTabs->count()) m_pTabs->setCurrentIndex(nIndex);   // 20261007 ZJH P2-5b 用例与截图夹具：切页
+}
+
+QString AlignWindow::productCellText(int nRow, int nCol) const {
+    const QTableWidgetItem* pItem = m_pOffsetTable ? m_pOffsetTable->item(nRow, nCol) : nullptr;   // 20261007 ZJH 补偿表一格
+    return pItem ? pItem->text() : QString();                                                     // 20261007 ZJH 显示文字
+}
+
+QStringList AlignWindow::offsetHeaders() const {
+    QStringList lst;   // 20261007 ZJH 补偿表表头
+    // 20261007 ZJH 逐列取表头文字
+    for (int c = 0; m_pOffsetTable && c < m_pOffsetTable->columnCount(); ++c) {
+        const QTableWidgetItem* pHead = m_pOffsetTable->horizontalHeaderItem(c);   // 20261007 ZJH 这一列的表头
+        lst << (pHead ? pHead->text() : QString());                                // 20261007 ZJH 收下
+    }
+    return lst;   // 20261007 ZJH 交回
+}
+
+bool AlignWindow::importOwnTransferChecked() const {
+    return m_pImportOwnTransfer && m_pImportOwnTransfer->isChecked();   // 20261007 ZJH 导入页勾选
 }
 
 void AlignWindow::setStatus(QLabel* pLabel, const QString& strText, AlignTone eTone) {
@@ -267,6 +316,7 @@ void AlignWindow::reapplyTones() {
     setStatus(m_pLblProduct, m_strProductText, m_eProductTone);  // 20261005 ZJH 品种页状态行
     setStatus(m_pLblImport, m_strImportText, m_eImportTone);     // 20261005 ZJH 导入结论
     setStatus(m_pLblEngine, m_strEngineText, m_eEngineTone);     // 20261005 ZJH 引擎状态
+    setStatus(m_pLblTeach, m_strTeachText, m_eTeachTone);       // 20261007 ZJH P2-5b 虚拟对象页状态行
     refreshCalibView();                                          // 20261005 ZJH 标定表判定色
     refreshRunPage();                                            // 20261005 ZJH 运行表
 }
@@ -383,6 +433,11 @@ QWidget* AlignWindow::buildStructurePage() {
     pBtns->addWidget(m_pBtnAddWs);            // 20261005 ZJH 摆上
     pBtns->addWidget(m_pBtnRemoveWs);         // 20261005 ZJH 摆上
     pBtns->addStretch(1);                     // 20261005 ZJH 右边留空
+    // 20261007 ZJH P2-5b 专家项（Quartz 自己加的修正开关，如 D-149 FVAS / FVPC 立刻生效）缺省不摆
+    m_pShowExpert = new QCheckBox(tr("显示专家项"), pPage);                                         // 20261007 ZJH 勾选框
+    m_pShowExpert->setToolTip(tr("Quartz 自己加的修正开关（BV 没有、缺省照 BV）：勾上才摆出来"));   // 20261007 ZJH 悬停说明
+    pBtns->addWidget(m_pShowExpert);                                                                 // 20261007 ZJH 摆上
+    connect(m_pShowExpert, &QCheckBox::toggled, this, [this] { scheduleStructureRebuild(); });       // 20261007 ZJH 勾了重摆
     pLay->addLayout(pBtns);                   // 20261005 ZJH 进页
     connect(m_pBtnAddWs, &QPushButton::clicked, this, [this] { onAddWorkstation(); });        // 20261005 ZJH 点了加
     connect(m_pBtnRemoveWs, &QPushButton::clicked, this, [this] { onRemoveWorkstation(); });  // 20261005 ZJH 点了删
@@ -425,7 +480,11 @@ void AlignWindow::rebuildStructureEditors() {
         pV->addWidget(pEmpty);     // 20261005 ZJH 摆上
     } else {                       // 20261005 ZJH ---- 工位字段 ----
         const QJsonObject joWs = m_pModel->draftWorkstation(nWs);   // 20261005 ZJH 草稿里的工位
-        for (const auto& group : groupSpecs(alignWorkstationFieldSpecs())) {   // 20261005 ZJH 逐组
+        QVector<AlignFieldSpec> vecWsSpecs;                                   // 20261007 ZJH P2-5b 专家项按勾选过滤
+        for (const AlignFieldSpec& s : alignWorkstationFieldSpecs()) {
+            if (!s.bExpert || (m_pShowExpert && m_pShowExpert->isChecked())) vecWsSpecs.push_back(s);   // 20261007 ZJH 不是专家项、或勾了显示
+        }
+        for (const auto& group : groupSpecs(vecWsSpecs)) {   // 20261005 ZJH 逐组
             auto* pBox = new QGroupBox(group.first, pInner);         // 20261005 ZJH 分组框
             auto* pGrid = new QGridLayout(pBox);                     // 20261005 ZJH 网格
             int nRow = 0;                                            // 20261005 ZJH 行号
@@ -467,6 +526,8 @@ void AlignWindow::rebuildPositionTable() {
     const QStringList lstStations = m_pModel->stationNames();   // 20261005 ZJH 方案里的 Quartz 工位
     QStringList lstHeaders{tr("位置")};                          // 20261005 ZJH 表头第一列
     for (int c = 0; c < static_cast<int>(AlignPosCol::Count); ++c) lstHeaders << alignPositionColumnTitle(static_cast<AlignPosCol>(c));   // 20261005 ZJH 各列表头
+    lstHeaders << tr("模板");                                    // 20261007 ZJH P2-5a 末列：「改模板 ▾」
+    const int nTplCol = static_cast<int>(lstHeaders.size()) - 1; // 20261007 ZJH 末列下标
     m_pPosTable->clearContents();                               // 20261005 ZJH 清掉旧格子（含格子里的控件）
     m_pPosTable->setColumnCount(static_cast<int>(lstHeaders.size()));   // 20261005 ZJH 列数
     m_pPosTable->setHorizontalHeaderLabels(lstHeaders);         // 20261005 ZJH 表头
@@ -536,6 +597,26 @@ void AlignWindow::rebuildPositionTable() {
             });
             m_pPosTable->setCellWidget(k, static_cast<int>(aeCand[r]) + 1, pCand);   // 20261005 ZJH 放进格子
         }
+        // 20261007 ZJH P2-5a「改模板 ▾」：这个位置映射的目标 / 对象 / 标定 / 虚拟对象节点各一项，点了跳到调机态编辑区就地改（不弹窗）
+        auto* pBtnTpl = new QToolButton(m_pPosTable);                                // 20261007 ZJH 按钮
+        pBtnTpl->setText(tr("改模板"));                                                             // 20261007 ZJH 按钮字
+        pBtnTpl->setPopupMode(QToolButton::InstantPopup);                            // 20261007 ZJH 点就出菜单
+        auto* pMenuTpl = new QMenu(pBtnTpl);                                         // 20261007 ZJH 菜单
+        // 20261007 ZJH P2-5a 评审 m4：入口取**已经写进方案**的映射（与对位面板右键同一个 bvTemplateEntries），不取草稿——
+        // 草稿里刚改、还没停手生效的映射，编辑区里未必有那个节点、产线也还没按它装
+        for (const BvTemplateEntry& e : bvTemplateEntries(m_pModel->appliedAlign(), m_pModel->workstationName(nWs))) {   // 20261007 ZJH 这个 BV 工位的全部入口
+            if (e.nPosition != k) continue;                                          // 20261007 ZJH 只列这个位置的
+            const QString strEntStation = e.strStation;                              // 20261007 ZJH 拷工位名（建菜单时定下，不到点现查）
+            const QString strEntNode = e.strNode;                                    // 20261007 ZJH 拷节点名
+            QAction* pAct = pMenuTpl->addAction(tr("%1（%2）").arg(e.strKind, strEntNode));       // 20261007 ZJH 一项：类别（节点名）
+            connect(pAct, &QAction::triggered, this, [this, strEntStation, strEntNode] { emit templateEditRequested(strEntStation, strEntNode); });  // 20261007 ZJH 点了交给组合根
+        }
+        pBtnTpl->setMenu(pMenuTpl);                                                                 // 20261007 ZJH 挂菜单
+        pBtnTpl->setEnabled(!pMenuTpl->actions().isEmpty());                         // 20261007 ZJH 方案里这个位置没映射节点：灰
+        pBtnTpl->setToolTip(pMenuTpl->actions().isEmpty() && !strStation.isEmpty()                  // 20261007 ZJH 草稿里映射了、方案里还没有
+                                ? tr("这个位置的映射还没写进方案（停手片刻生效）：生效之后才能改模板")
+                                : tr("切到调机态，编辑区跳到这个位置的定位节点，「BV 模板」条预选对位当前品种的模板 0（框选 / 训练 / 改参数即写回）"));  // 20261007 ZJH 悬停说明
+        m_pPosTable->setCellWidget(k, nTplCol, pBtnTpl);                             // 20261007 ZJH 放进末列
     }
     m_pPosTable->resizeColumnsToContents();   // 20261005 ZJH 填完量一次列宽
 }
@@ -544,8 +625,13 @@ void AlignWindow::onStructureCommit(const QString& strPath, const QJsonValue& va
     if (m_bRebuilding) return;   // 20261005 ZJH 建编辑器期间的信号不算
     const int nWs = currentWs(); // 20261005 ZJH 选中的工位
     if (bSystem) {               // 20261005 ZJH 系统级
-        if (!m_pModel->setSystemValue(strPath, value)) scheduleStructureRebuild();   // 20261005 ZJH 被拒：编辑器退回原值
-        return;                  // 20261005 ZJH 系统级没有连带
+        if (!m_pModel->setSystemValue(strPath, value)) {   // 20261005 ZJH 被拒：编辑器退回原值
+            scheduleStructureRebuild();
+            return;
+        }
+        // 20261007 ZJH P2-5b μm 显示开关：品种页按新单位重摆（存储不动）
+        if (strPath == QStringLiteral("change2um")) QTimer::singleShot(0, this, [this] { rebuildProductEditors(); });
+        return;                  // 20261005 ZJH 系统级没有别的连带
     }
     if (!m_pModel->setWorkstationValue(nWs, strPath, value)) {   // 20261005 ZJH 被拒（没权限等）
         scheduleStructureRebuild();                               // 20261005 ZJH 编辑器退回原值
@@ -686,11 +772,24 @@ void AlignWindow::rebuildProductEditors() {
     if (joProduct.isEmpty()) {                                     // 20261005 ZJH 没有品种可显示
         pV->addWidget(new QLabel(tr("没有可显示的品种。"), pInner));   // 20261005 ZJH 一句说明
     } else {                                                       // 20261005 ZJH 有品种：按字段表摆
-        for (const auto& group : groupSpecs(alignProductFieldSpecs())) {   // 20261005 ZJH 逐组
+        // 20261007 ZJH P2-5b μm 显示（Change2um，UI-17 / R-39）：要换算的字段按 μm 摆（范围 × 1000、2 位小数），显示值 = 存储 × 1000；
+        // 提交时 ÷ 1000 再写（存储与补偿上限判定始终是 mm，修正 BV Q9 的单位错配）
+        const bool bUm = m_pModel->umDisplay();   // 20261007 ZJH 显示单位
+        QJsonObject joShown = joProduct;          // 20261007 ZJH 显示用的一份
+        QVector<AlignFieldSpec> vecSpecs;         // 20261007 ZJH 按显示单位改写过的字段表
+        for (const AlignFieldSpec& s : alignProductFieldSpecs()) {
+            vecSpecs.push_back(alignFieldForDisplay(s, bUm));               // 20261007 ZJH 范围 / 小数位 / 单位
+            const QJsonValue v = alignJsonGet(joProduct, s.strPath);        // 20261007 ZJH 存储值
+            // 20261007 ZJH 要换算的：显示值 × 1000
+            if (bUm && alignUmScaledPath(s.strPath) && v.isDouble()) alignJsonSet(&joShown, s.strPath, QJsonValue(alignToDisplay(s.strPath, v.toDouble(), true)), nullptr);
+        }
+        for (const auto& group : groupSpecs(vecSpecs)) {   // 20261005 ZJH 逐组
             auto* pBox = new QGroupBox(group.first, pInner);              // 20261005 ZJH 分组框
             auto* pGrid = new QGridLayout(pBox);                          // 20261005 ZJH 网格
             int nRow = 0;                                                 // 20261005 ZJH 行号
-            addFieldEditors(pGrid, &nRow, group.second, joProduct, bEditable, [this, nWs, nProduct](const QString& strPath, const QJsonValue& v) {
+            addFieldEditors(pGrid, &nRow, group.second, joShown, bEditable, [this, nWs, nProduct, bUm](const QString& strPath, const QJsonValue& vShown) {
+                // 20261007 ZJH P2-5b 显示值换回存储值（μm → mm；不换算的原样）
+                const QJsonValue v = vShown.isDouble() ? QJsonValue(alignFromDisplay(strPath, vShown.toDouble(), bUm)) : vShown;
                 m_bOwnProductEdit = true;                                       // 20261005 ZJH 接下来的 productsChanged 是本页自己引起的
                 const bool bOk = m_pModel->setProductValue(nWs, nProduct, strPath, v);   // 20261005 ZJH 写
                 m_bOwnProductEdit = false;                                      // 20261005 ZJH 复位
@@ -708,9 +807,15 @@ void AlignWindow::rebuildProductEditors() {
 
 void AlignWindow::fillOffsetTables(const QJsonObject& joProduct, bool bEditable) {
     m_bFillingTables = true;   // 20261005 ZJH 填表期间 itemChanged 不算用户改动
+    const bool bUm = m_pModel->umDisplay();   // 20261007 ZJH P2-5b μm 显示（补偿 0..25 的 X / Y；下料 / 目标固定补偿不换算）
+    // 20261007 ZJH P2-5b 补偿表头跟着单位换（下料 / 目标固定补偿两张表不换）
+    m_pOffsetTable->setHorizontalHeaderLabels({tr("组"), bUm ? QStringLiteral("X μm") : QStringLiteral("X mm"), bUm ? QStringLiteral("Y μm") : QStringLiteral("Y mm"),
+                                               QStringLiteral("θ °"), tr("备注")});
     // 20261005 ZJH 一格数值：路径存进角色，能改才可编辑
-    const auto fnNumItem = [bEditable](const QJsonObject& jo, const QString& strPath) {
-        auto* pItem = new QTableWidgetItem(QString::number(alignJsonGet(jo, strPath).toDouble(), 'f', kOffsetDecimals));   // 20261005 ZJH 6 位小数
+    const auto fnNumItem = [bEditable, bUm](const QJsonObject& jo, const QString& strPath) {
+        // 20261005 ZJH 6 位小数；20261007 ZJH P2-5b μm 模式下 X / Y 显示 × 1000、2 位，θ 4 位（07 §8.4）
+        const double dShown = alignToDisplay(strPath, alignJsonGet(jo, strPath).toDouble(), bUm);
+        auto* pItem = new QTableWidgetItem(QString::number(dShown, 'f', alignDisplayDecimals(strPath, bUm, kOffsetDecimals)));
         pItem->setData(kRolePath, strPath);                                       // 20261005 ZJH 路径
         if (!bEditable) pItem->setFlags(pItem->flags() & ~Qt::ItemIsEditable);    // 20261005 ZJH 不能改
         return pItem;                                                             // 20261005 ZJH 返回
@@ -779,7 +884,7 @@ void AlignWindow::onOffsetItemChanged(QTableWidgetItem* pItem) {
             fnRefill();                                      // 20261005 ZJH 退回原值
             return;                                          // 20261005 ZJH 不写
         }
-        value = QJsonValue(d);                               // 20261005 ZJH 数值
+        value = QJsonValue(alignFromDisplay(strPath, d, m_pModel->umDisplay()));   // 20261005 ZJH 数值（20261007 ZJH P2-5b μm 显示时换回 mm 再写：上限按 mm 判）
     }
     m_bOwnProductEdit = true;                                // 20261005 ZJH 接下来的 productsChanged 是本页自己引起的
     m_pModel->setProductValue(nWs, nProduct, strPath, value);   // 20261005 ZJH 写（成败都已在状态行说了）
@@ -921,8 +1026,13 @@ QWidget* AlignWindow::buildImportPage() {
     pRow->addWidget(m_pImportDir, 1);             // 20261005 ZJH 目录框吃宽
     pRow->addWidget(pBtnBrowse);                  // 20261005 ZJH 按钮
     pLay->addLayout(pRow);                        // 20261005 ZJH 进页
-    m_pImportAllow = new QCheckBox(tr("有 P1 不支持的功能时照样导入、只标记（迁移预演；引擎装配时仍会拒绝）"), pPage);   // 20261005 ZJH 预演开关
+    m_pImportAllow = new QCheckBox(tr("有暂不支持的功能时照样导入、只标记（迁移预演；引擎装配时仍会拒绝）"), pPage);   // 20261005 ZJH 预演开关
     pLay->addWidget(m_pImportAllow);              // 20261005 ZJH 摆上
+    // 20261007 ZJH P2-5b（P2-4b 评审交来，D-183 / R-127）：修正开关「共用相机的位置各用自己的取图变换」，缺省关 = 照 BV
+    m_pImportOwnTransfer = new QCheckBox(tr("共用一台相机的各位置用自己的取图变换（须重训模板、重做标定；不勾 = 照 BetterVision：后面的位置沿用前面位置变换好的图）"), pPage);
+    m_pImportOwnTransfer->setToolTip(tr("BetterVision 里同一台相机的后一个位置直接拿前一个位置旋转 / 镜像 / 预处理过的图（没开「搜索切曝光」时整套沿用第一个位置的），"
+                                        "它的模板图与标定都在那个坐标系里。勾上则各位置按自己 CamDisp 的变换导入，从 BV 带来的模板与标定要重做（导入报告逐个点名）"));   // 20261007 ZJH 悬停说明
+    pLay->addWidget(m_pImportOwnTransfer);        // 20261007 ZJH 摆上
     m_pBtnImport = new QPushButton(tr("导入"), pPage);   // 20261005 ZJH 导入按钮
     setButtonTone(m_pBtnImport, ButtonTone::Primary);    // 20261005 ZJH 这一页要做的那件事：主色
     auto* pBtnRow = new QHBoxLayout();            // 20261005 ZJH 按钮一行
@@ -960,7 +1070,10 @@ void AlignWindow::onRunImport() {
         if (box.clickedButton() != pYes) return;   // 20261005 ZJH 没点导入
     }
     AlignImportOutcome out;   // 20261005 ZJH 结果
-    const bool bOk = m_pModel->runImport(strDir, m_pImportAllow->isChecked(), &out);   // 20261005 ZJH 导入
+    AlignImportChoice choice;                                         // 20261007 ZJH P2-5b 导入页的两个勾选
+    choice.bAllowUnsupported = m_pImportAllow->isChecked();           // 20261007 ZJH 不支持的项只标记
+    choice.bOwnPosTransfer = m_pImportOwnTransfer->isChecked();       // 20261007 ZJH 共用相机各位置用自己的取图变换（R-127）
+    const bool bOk = m_pModel->runImport(strDir, choice, &out);       // 20261005 ZJH 导入
     QStringList lstHead;      // 20261005 ZJH 报告开头的摘要
     if (bOk) {                // 20261005 ZJH 成功
         lstHead << tr("导入成功：%1").arg(out.lstWorkstations.join(QStringLiteral(", ")));                      // 20261005 ZJH 导入了哪些工位
@@ -1050,6 +1163,312 @@ void AlignWindow::refreshRunPage() {
         }
     }
     if (bRowsChanged) m_pRunTable->resizeColumnsToContents();   // 20261005 ZJH 行数变了量一次
+}
+
+// ============================================================================
+// 20261007 ZJH P2-5b 虚拟对象页（虚拟对象示教，08 §4.4.2、UI-34；BV CDlgCalcuVirtualObject 2 位版的 Quartz 形态）
+// ============================================================================
+
+namespace {
+
+// 20261007 ZJH 示教表的列
+constexpr int kTeachColPos = 0;        // 20261007 ZJH 位置名
+constexpr int kTeachColSnapObj = 1;    // 20261007 ZJH 「搜对象」按钮
+constexpr int kTeachColObj = 2;        // 20261007 ZJH 对象结果
+constexpr int kTeachColSnapVir = 3;    // 20261007 ZJH 「搜虚拟对象」按钮
+constexpr int kTeachColVir = 4;        // 20261007 ZJH 虚拟对象结果
+constexpr int kTeachColManX = 5;       // 20261007 ZJH 手输偏移 X（mm）
+constexpr int kTeachColManY = 6;       // 20261007 ZJH 手输偏移 Y（mm）
+constexpr int kTeachColOffset = 7;     // 20261007 ZJH 算出的偏移
+constexpr int kTeachCols = 8;          // 20261007 ZJH 列数
+// 20261007 ZJH P2-5b 评审 m3：一步最多等「该工位手动选点上限 + 这么多」（拍照 + 读轴位通常 < 2 s；原来固定 30 s，比手动选点上限 60 s 还短）
+constexpr qint64 kTeachWaitMarginMs = 30000;
+
+}  // namespace
+
+QWidget* AlignWindow::buildTeachPage() {
+    auto* pPage = new QWidget(this);          // 20261007 ZJH 页
+    auto* pLay = new QVBoxLayout(pPage);      // 20261007 ZJH 竖排
+    m_pLblTeachHint = new QLabel(pPage);      // 20261007 ZJH 页说明
+    m_pLblTeachHint->setWordWrap(true);       // 20261007 ZJH 折行
+    pLay->addWidget(m_pLblTeachHint);         // 20261007 ZJH 摆上
+    auto* pBar = new QHBoxLayout();           // 20261007 ZJH 顶上一行：扩展号与模式
+    pBar->addWidget(new QLabel(tr("扩展号"), pPage));   // 20261007 ZJH 标签
+    m_pTeachEx = new QComboBox(pPage);        // 20261007 ZJH 扩展号下拉
+    pBar->addWidget(m_pTeachEx);              // 20261007 ZJH 摆上
+    pBar->addSpacing(24);                     // 20261007 ZJH 隔开
+    m_pTeachOnline = new QRadioButton(tr("在线搜索虚拟对象"), pPage);   // 20261007 ZJH 模式 0
+    m_pTeachManual = new QRadioButton(tr("手动输入偏移"), pPage);       // 20261007 ZJH 模式 1（BV 20260209 新增）
+    m_pTeachOnline->setChecked(true);         // 20261007 ZJH 缺省在线搜索
+    auto* pGroup = new QButtonGroup(pPage);   // 20261007 ZJH 互斥
+    pGroup->addButton(m_pTeachOnline);
+    pGroup->addButton(m_pTeachManual);
+    pBar->addWidget(m_pTeachOnline);          // 20261007 ZJH 摆上
+    pBar->addWidget(m_pTeachManual);          // 20261007 ZJH 摆上
+    pBar->addStretch(1);                      // 20261007 ZJH 右边留空
+    pLay->addLayout(pBar);                    // 20261007 ZJH 进页
+    m_pTeachTable = new QTableWidget(0, kTeachCols, pPage);   // 20261007 ZJH 每个示教位置一行
+    m_pTeachTable->setHorizontalHeaderLabels({tr("位置"), tr("对象"), tr("对象结果"), tr("虚拟对象"), tr("虚拟对象结果"),
+                                              tr("手输偏移 X mm"), tr("手输偏移 Y mm"), tr("算出的偏移 X / Y mm")});   // 20261007 ZJH 表头
+    m_pTeachTable->verticalHeader()->setVisible(false);                                    // 20261007 ZJH 不要行号
+    m_pTeachTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);     // 20261007 ZJH 填完量一次
+    m_pTeachTable->horizontalHeader()->setStretchLastSection(true);                       // 20261007 ZJH 最后一列吃剩余
+    m_pTeachTable->setSelectionMode(QAbstractItemView::NoSelection);                      // 20261007 ZJH 不选中
+    pLay->addWidget(m_pTeachTable, 1);        // 20261007 ZJH 吃满
+    auto* pBtns = new QHBoxLayout();          // 20261007 ZJH 计算 / 保存一行
+    m_pBtnTeachCompute = new QPushButton(tr("计算偏移"), pPage);   // 20261007 ZJH 计算
+    m_pBtnTeachSave = new QPushButton(tr("保存"), pPage);          // 20261007 ZJH 保存
+    setButtonTone(m_pBtnTeachSave, ButtonTone::Primary);          // 20261007 ZJH 主色
+    pBtns->addWidget(m_pBtnTeachCompute);     // 20261007 ZJH 摆上
+    pBtns->addWidget(m_pBtnTeachSave);        // 20261007 ZJH 摆上
+    pBtns->addStretch(1);                     // 20261007 ZJH 右边留空
+    pLay->addLayout(pBtns);                   // 20261007 ZJH 进页
+    m_pLblTeach = new QLabel(pPage);          // 20261007 ZJH 状态行
+    m_pLblTeach->setWordWrap(true);           // 20261007 ZJH 折行
+    pLay->addWidget(m_pLblTeach);             // 20261007 ZJH 摆上
+    // 20261007 ZJH 计算：按模式走在线 / 手输
+    connect(m_pBtnTeachCompute, &QPushButton::clicked, this, [this] {
+        onTeachStep(static_cast<int>(m_pTeachManual->isChecked() ? AlignTeachStep::ComputeManual : AlignTeachStep::Compute), 0);
+    });
+    connect(m_pBtnTeachSave, &QPushButton::clicked, this, [this] { onTeachStep(static_cast<int>(AlignTeachStep::Save), 0); });   // 20261007 ZJH 保存
+    connect(m_pTeachManual, &QRadioButton::toggled, this, [this] { refreshTeachPage(); });   // 20261007 ZJH 换模式：手输框与「搜虚拟对象」可用状态跟着变
+    // 20261007 ZJH 换扩展号：BV 切扩展号清空搜索标志、重载轴位——这里作废算过的偏移（偏移按扩展号存）
+    // 20261007 ZJH P2-5b 评审 m2：BV 切扩展号同样清搜索标志（vbPosIndex / vbVirtualPosIndex），本页照做
+    connect(m_pTeachEx, &QComboBox::activated, this, [this] {
+        clearTeachSession();      // 20261007 ZJH 偏移与搜索标志作废
+        refreshTeachPage();       // 20261007 ZJH 重摆
+    });
+    return pPage;                             // 20261007 ZJH 返回页
+}
+
+void AlignWindow::setTeachStatus(const QString& strText, AlignTone eTone) {
+    m_strTeachText = strText;                 // 20261007 ZJH 记下（换主题重新上色、用例读）
+    m_eTeachTone = eTone;                     // 20261007 ZJH 语气
+    setStatus(m_pLblTeach, strText, eTone);   // 20261007 ZJH 显示
+}
+
+void AlignWindow::clearTeachSession() {
+    m_vecTeachOffsets.clear();                // 20261007 ZJH 算过的偏移作废
+    m_bTeachHasOffsets = false;               // 20261007 ZJH 没算过
+    m_vecTeachObjFound.clear();               // 20261007 ZJH 对象：都没搜过
+    m_vecTeachVirFound.clear();               // 20261007 ZJH 虚拟对象：都没搜过
+}
+
+void AlignWindow::setTeachWaiting(bool bWaiting) {
+    m_bTeachWaiting = bWaiting;               // 20261007 ZJH 记下
+    // 20261007 ZJH 等待中工位下拉灰着（评审 M2）；不等了亮（原来一直亮着）
+    m_pWsCombo->setEnabled(!bWaiting);
+    if (bWaiting) {
+        m_pTeachTimer->start();               // 20261007 ZJH 开始轮询
+    } else {
+        m_pTeachTimer->stop();                // 20261007 ZJH 不再轮询
+    }
+}
+
+void AlignWindow::refreshTeachPage() {
+    if (!m_pTeachTable) return;                                   // 20261007 ZJH 还没建好
+    const int nWs = currentWs();                                  // 20261007 ZJH 工位
+    AlignTeachContext ctx = m_pModel->teachContext(nWs);          // 20261007 ZJH 前置校验的上下文
+    AlignTeachState st;                                           // 20261007 ZJH 引擎里的示教状态
+    if (!m_bTeachWaiting && m_pModel->teachState(nWs, &st)) m_teachState = st;   // 20261007 ZJH 不在等的时候才取（等的时候 pollTeach 取）
+    // 20261007 ZJH P2-5b 评审 m2：当前品种换了（PLC 切品种、品种页切）——本页搜过的标志与算过的偏移作废（偏移按当前品种存，算的是旧品种的）
+    if (ctx.nProduct != m_nTeachProduct) {
+        if (m_nTeachProduct != -2) clearTeachSession();           // 20261007 ZJH 第一次看不算「换了」
+        m_nTeachProduct = ctx.nProduct;                           // 20261007 ZJH 记下
+    }
+    ctx.vecObjectOk = m_vecTeachObjFound;                         // 20261007 ZJH 评审 m2：本页搜成功过的对象位置
+    ctx.vecVirtualOk = m_vecTeachVirFound;                        // 20261007 ZJH 评审 m2：本页搜成功过的虚拟对象位置
+    ctx.bHasOffsets = m_bTeachHasOffsets;                         // 20261007 ZJH 算过没有
+    const int nTeach = alignTeachPositionCount(ctx.nPositionNum, ctx.bSeparate);   // 20261007 ZJH 示教用的位置个数
+    const bool bManualOk = alignTeachManualAllowed(ctx.nPositionNum, ctx.bSeparate); // 20261007 ZJH 能不能手输
+    if (!bManualOk && m_pTeachManual->isChecked()) m_pTeachOnline->setChecked(true);   // 20261007 ZJH 不能手输：退回在线
+    m_pTeachManual->setEnabled(bManualOk);                        // 20261007 ZJH 只不分离 2 位置能手输
+    const bool bManual = m_pTeachManual->isChecked();             // 20261007 ZJH 当前模式
+    // 20261007 ZJH 页说明：品种没开虚拟对象时照 BV 说明为什么用不了（BV 干脆不显示入口按钮）
+    QString strHint = tr("先「搜对象」各位置，再「搜虚拟对象」各位置（或选「手动输入偏移」填偏移），点「计算偏移」，核对后「保存」——偏移按扩展号写进当前品种并落盘。"
+                         "每一步都由对位引擎执行（拍照、读 PLC 当前轴位），不回复 PLC。");
+    if (ctx.bProductKnown && !ctx.bProductVirtual) strHint = tr("当前品种没有开启虚拟对象 Mark：在「品种」页打开后才能示教（BV 运行页同样不显示这个入口）。");
+    if (!ctx.bProductKnown) strHint = tr("这个工位的运行数据不能用，示教不了。");
+    m_pLblTeachHint->setText(strHint);                            // 20261007 ZJH 显示
+    // 20261007 ZJH 扩展号下拉（1..扩展数+1）
+    {
+        const QSignalBlocker blocker(m_pTeachEx);                 // 20261007 ZJH 重填不触发
+        const int nOld = std::max(0, m_pTeachEx->currentIndex()); // 20261007 ZJH 原来选的
+        m_pTeachEx->clear();
+        for (int e = 0; e <= std::max(0, ctx.nExtensionNum); ++e) m_pTeachEx->addItem(QString::number(e + 1), e);   // 20261007 ZJH 一项
+        m_pTeachEx->setCurrentIndex(std::min(nOld, m_pTeachEx->count() - 1));   // 20261007 ZJH 选回
+    }
+    // 20261007 ZJH 位置行：行数变了才重建（别冲掉手输框里正在输的数）
+    if (m_pTeachTable->rowCount() != nTeach) {
+        m_pTeachTable->clearContents();
+        m_pTeachTable->setRowCount(nTeach);
+        for (int k = 0; k < nTeach; ++k) {                        // 20261007 ZJH 逐个示教位置
+            m_pTeachTable->setItem(k, kTeachColPos, readOnlyItem(tr("位置 %1").arg(k + 1)));   // 20261007 ZJH 位置名（1 起）
+            auto* pBtnObj = new QPushButton(tr("搜对象"), m_pTeachTable);       // 20261007 ZJH 搜对象
+            auto* pBtnVir = new QPushButton(tr("搜虚拟对象"), m_pTeachTable);   // 20261007 ZJH 搜虚拟对象
+            connect(pBtnObj, &QPushButton::clicked, this, [this, k] { onTeachStep(static_cast<int>(AlignTeachStep::SnapObject), k); });
+            connect(pBtnVir, &QPushButton::clicked, this, [this, k] { onTeachStep(static_cast<int>(AlignTeachStep::SnapVirtual), k); });
+            m_pTeachTable->setCellWidget(k, kTeachColSnapObj, pBtnObj);   // 20261007 ZJH 放进格子
+            m_pTeachTable->setCellWidget(k, kTeachColSnapVir, pBtnVir);   // 20261007 ZJH 放进格子
+            for (int c : {kTeachColManX, kTeachColManY}) {            // 20261007 ZJH 手输偏移 X / Y（BV 缺省 0.0000 mm）
+                auto* pSpin = new QDoubleSpinBox(m_pTeachTable);
+                pSpin->setDecimals(4);
+                pSpin->setRange(-1.0e4, 1.0e4);
+                pSpin->setValue(0.0);
+                m_pTeachTable->setCellWidget(k, c, pSpin);
+            }
+            m_pTeachTable->setItem(k, kTeachColObj, readOnlyItem(QString()));      // 20261007 ZJH 对象结果
+            m_pTeachTable->setItem(k, kTeachColVir, readOnlyItem(QString()));      // 20261007 ZJH 虚拟对象结果
+            m_pTeachTable->setItem(k, kTeachColOffset, readOnlyItem(QString()));   // 20261007 ZJH 算出的偏移
+        }
+        m_pTeachTable->resizeColumnsToContents();                  // 20261007 ZJH 量一次列宽
+    }
+    const bool bCan = m_pModel->canEdit() && !m_bTeachWaiting;      // 20261007 ZJH 能不能点（没权限 / 正在等一步都不能）
+    for (int k = 0; k < nTeach; ++k) {
+        const bool bObjOk = k < m_vecTeachObjFound.size() && m_vecTeachObjFound.at(k);    // 20261007 ZJH 对象本页搜到没有（评审 m2）
+        const bool bVirOk = k < m_vecTeachVirFound.size() && m_vecTeachVirFound.at(k);    // 20261007 ZJH 虚拟对象本页搜到没有（评审 m2）
+        m_pTeachTable->item(k, kTeachColObj)->setText(bObjOk ? QStringLiteral("OK") : QStringLiteral("—"));   // 20261007 ZJH 对象结果
+        applyToneToItem(m_pTeachTable->item(k, kTeachColObj), bObjOk ? AlignTone::Ok : AlignTone::Dim);
+        m_pTeachTable->item(k, kTeachColVir)->setText(bManual ? tr("（手输）") : (bVirOk ? QStringLiteral("OK") : QStringLiteral("—")));   // 20261007 ZJH 虚拟对象结果
+        applyToneToItem(m_pTeachTable->item(k, kTeachColVir), (!bManual && bVirOk) ? AlignTone::Ok : AlignTone::Dim);
+        const QString strOff = (m_bTeachHasOffsets && k < m_vecTeachOffsets.size())
+                                   ? QStringLiteral("%1 / %2").arg(m_vecTeachOffsets.at(k).x(), 0, 'f', 4).arg(m_vecTeachOffsets.at(k).y(), 0, 'f', 4)
+                                   : QStringLiteral("—");                    // 20261007 ZJH 算出的偏移（%.4f）
+        m_pTeachTable->item(k, kTeachColOffset)->setText(strOff);
+        if (QWidget* p = m_pTeachTable->cellWidget(k, kTeachColSnapObj)) p->setEnabled(bCan);              // 20261007 ZJH 搜对象
+        if (QWidget* p = m_pTeachTable->cellWidget(k, kTeachColSnapVir)) p->setEnabled(bCan && !bManual);  // 20261007 ZJH 手输时禁用（同 BV）
+        for (int c : {kTeachColManX, kTeachColManY}) {
+            if (QWidget* p = m_pTeachTable->cellWidget(k, c)) p->setEnabled(bCan && bManual);              // 20261007 ZJH 只手输时可写
+        }
+    }
+    m_pBtnTeachCompute->setEnabled(bCan);                          // 20261007 ZJH 计算（前置条件点了再查，查不过说原因）
+    m_pBtnTeachSave->setEnabled(bCan && m_bTeachHasOffsets);       // 20261007 ZJH 算过才能存
+}
+
+void AlignWindow::selectWorkstationForTest(int nIndex) {
+    if (nIndex >= 0 && nIndex < m_pWsCombo->count()) m_pWsCombo->setCurrentIndex(nIndex);   // 20261007 ZJH 与用户选一项同一条路（发 currentIndexChanged）
+}
+
+bool AlignWindow::workstationComboEnabled() const {
+    return m_pWsCombo->isEnabled();   // 20261007 ZJH 顶上工位下拉亮没亮
+}
+
+bool AlignWindow::teachSaveEnabled() const {
+    return m_pBtnTeachSave != nullptr && m_pBtnTeachSave->isEnabled();   // 20261007 ZJH 「保存」亮没亮
+}
+
+QString AlignWindow::teachStepForTest(int nStep, int nPos) {
+    return onTeachStep(nStep, nPos);   // 20261007 ZJH 与点按钮同一条路
+}
+
+QString AlignWindow::onTeachStep(int nStep, int nPos) {
+    const AlignTeachStep eStep = static_cast<AlignTeachStep>(nStep);   // 20261007 ZJH 哪一步
+    const int nWs = currentWs();                                       // 20261007 ZJH 工位
+    if (m_bTeachWaiting) return tr("上一步还没做完");                  // 20261007 ZJH 防重入（按钮这时是灰的）
+    AlignTeachContext ctx = m_pModel->teachContext(nWs);               // 20261007 ZJH 前置校验的上下文
+    AlignTeachState st;                                                // 20261007 ZJH 引擎里现在的示教状态
+    if (m_pModel->teachState(nWs, &st)) m_teachState = st;             // 20261007 ZJH 取到就用最新的
+    // 20261007 ZJH P2-5b 评审 m2：当前品种换了还没刷新到页上——标志与偏移先作废，再校验
+    if (ctx.nProduct != m_nTeachProduct) {
+        if (m_nTeachProduct != -2) clearTeachSession();                // 20261007 ZJH 第一次看不算「换了」
+        m_nTeachProduct = ctx.nProduct;                                // 20261007 ZJH 记下
+    }
+    ctx.vecObjectOk = m_vecTeachObjFound;                              // 20261007 ZJH 评审 m2：本页搜成功过的对象位置（不看引擎结果槽）
+    ctx.vecVirtualOk = m_vecTeachVirFound;                             // 20261007 ZJH 评审 m2：本页搜成功过的虚拟对象位置
+    ctx.bHasOffsets = m_bTeachHasOffsets;                              // 20261007 ZJH 算过没有
+    const bool bManual = m_pTeachManual->isChecked();                  // 20261007 ZJH 模式
+    // 20261007 ZJH BV 对话框的前置校验：不过就说原因、不投
+    const QString strWhy = alignTeachBlockReason(ctx, eStep, nPos, bManual);
+    if (!strWhy.isEmpty()) {
+        setTeachStatus(strWhy, AlignTone::Ng);
+        return strWhy;
+    }
+    AlignTeachRequest req;                                             // 20261007 ZJH 请求
+    req.eStep = eStep;                                                 // 20261007 ZJH 哪一步
+    req.nPos = nPos;                                                   // 20261007 ZJH 位置
+    req.nEx = m_pTeachEx->currentData().toInt();                       // 20261007 ZJH 扩展号（0 起）
+    // 20261007 ZJH 手输偏移：示教位置的 X / Y（N 个，分离时后半补 0；引擎只认不分离 2 位置）
+    if (eStep == AlignTeachStep::ComputeManual) {
+        for (int k = 0; k < std::max(0, ctx.nPositionNum); ++k) {
+            const auto* pX = (k < m_pTeachTable->rowCount()) ? qobject_cast<QDoubleSpinBox*>(m_pTeachTable->cellWidget(k, kTeachColManX)) : nullptr;
+            const auto* pY = (k < m_pTeachTable->rowCount()) ? qobject_cast<QDoubleSpinBox*>(m_pTeachTable->cellWidget(k, kTeachColManY)) : nullptr;
+            req.vecManual.push_back(QPointF(pX ? pX->value() : 0.0, pY ? pY->value() : 0.0));
+        }
+    }
+    if (eStep == AlignTeachStep::Save) req.vecOffsets = m_vecTeachOffsets;   // 20261007 ZJH 存的就是算出来的那组
+    QString strErr;                                                    // 20261007 ZJH 投不进去的原因
+    quint64 nReqId = 0;                                                // 20261007 ZJH 评审 m3：引擎分配的请求号
+    if (!m_pModel->postTeach(nWs, req, &strErr, &nReqId)) {
+        setTeachStatus(tr("%1 没做：%2").arg(alignTeachStepText(eStep, nPos), strErr), AlignTone::Ng);   // 20261007 ZJH 红
+        return QString();                                              // 20261007 ZJH 前置校验过了（钩子失败看状态行）
+    }
+    m_nTeachPendingReq = nReqId;                                       // 20261007 ZJH 评审 m3：按号认自己那一步
+    m_strTeachPendingWs = m_pModel->workstationName(nWs);              // 20261007 ZJH 评审 M2：投给的是哪个工位
+    m_teachPendingReq = req;                                           // 20261007 ZJH 评审 m1：保存成功后按它记审计
+    // 20261007 ZJH 评审 m3：等待上限比这个工位的手动选点上限长 30 s（引擎可能正卡在一条等人点的指令上，示教排在它后面）
+    m_nTeachWaitLimitMs = m_nTeachWaitLimitForTestMs > 0 ? m_nTeachWaitLimitForTestMs
+                                                         : static_cast<qint64>(std::max(0, ctx.nManualPickTimeoutMs)) + kTeachWaitMarginMs;
+    m_nTeachPendingStep = nStep;                                       // 20261007 ZJH 等的是哪一步
+    m_nTeachPendingPos = nPos;                                         // 20261007 ZJH 位置
+    m_teachWait.start();                                               // 20261007 ZJH 计时
+    setTeachWaiting(true);                                             // 20261007 ZJH 开始等（下拉灰、轮询起）
+    setTeachStatus(tr("正在%1…").arg(alignTeachStepText(eStep, nPos)), AlignTone::Warn);   // 20261007 ZJH 琥珀：在等
+    refreshTeachPage();                                                // 20261007 ZJH 按钮变灰
+    return QString();                                                  // 20261007 ZJH 投出去了
+}
+
+void AlignWindow::pollTeach() {
+    if (!m_bTeachWaiting) {                                            // 20261007 ZJH 不在等（防御）
+        m_pTeachTimer->stop();                                         // 20261007 ZJH 停表
+        return;                                                        // 20261007 ZJH 什么都不做
+    }
+    const AlignTeachStep eStep = static_cast<AlignTeachStep>(m_nTeachPendingStep);   // 20261007 ZJH 在等的那一步
+    const QString strStep = alignTeachStepText(eStep, m_nTeachPendingPos);           // 20261007 ZJH 它的名字
+    AlignTeachState st;                                                // 20261007 ZJH 引擎状态
+    // 20261007 ZJH P2-5b 评审 M2：按**投递时的工位**取（不是此刻下拉选中的工位）
+    const bool bOk = m_pModel->teachStateOf(m_strTeachPendingWs, &st);
+    // 20261007 ZJH P2-5b 评审 m3：按请求号认自己那一步（超时作废的那一步迟到做完，号对不上，不会被这一步认领）
+    const bool bDone = bOk && m_nTeachPendingReq != 0 && st.nLastRequestId == m_nTeachPendingReq;
+    // 20261007 ZJH 还没做完：等（超过上限按没回应收场，按钮放开）
+    if (!bDone) {
+        if (m_teachWait.elapsed() > m_nTeachWaitLimitMs) {             // 20261007 ZJH 超过上限
+            setTeachWaiting(false);                                    // 20261007 ZJH 不等了（下拉亮、停表）
+            setTeachStatus(tr("%1：对位引擎 %2 s 没有回应（引擎停了或卡在别的指令上）；它之后若迟到做完，结果不算进下一步")
+                               .arg(strStep).arg(m_nTeachWaitLimitMs / 1000), AlignTone::Ng);   // 20261007 ZJH 红
+            refreshTeachPage();                                        // 20261007 ZJH 按钮放开
+        }
+        return;                                                        // 20261007 ZJH 接着等
+    }
+    // 20261007 ZJH P2-5b 评审 M2：做完了，但页上此刻是别的工位（下拉被程序换过：重读结构 / 导入）——不在别的工位页上收场，
+    // 等切回投递时那个工位再按它的结果收场；下拉放开好让人切回去
+    if (m_pModel->workstationName(currentWs()) != m_strTeachPendingWs) {
+        m_pWsCombo->setEnabled(true);                                  // 20261007 ZJH 让人切回去
+        setTeachStatus(tr("工位 %1 的「%2」已做完：切回 %1 看结果").arg(m_strTeachPendingWs, strStep), AlignTone::Warn);   // 20261007 ZJH 琥珀
+        return;                                                        // 20261007 ZJH 先不收场
+    }
+    setTeachWaiting(false);                                            // 20261007 ZJH 做完了（下拉亮、停表）
+    m_teachState = st;                                                 // 20261007 ZJH 用最新的
+    const QString strEx = QString::number(m_teachPendingReq.nEx + 1);  // 20261007 ZJH 扩展号（投递时的，1 起）
+    const bool bSnap = eStep == AlignTeachStep::SnapObject || eStep == AlignTeachStep::SnapVirtual;   // 20261007 ZJH 两步搜索
+    // 20261007 ZJH P2-5b 评审 m2：搜索的成败记进本页标志（BV：成功置真、失败置假）
+    if (bSnap && m_nTeachPendingPos >= 0) {
+        QVector<bool>& vec = eStep == AlignTeachStep::SnapObject ? m_vecTeachObjFound : m_vecTeachVirFound;   // 20261007 ZJH 哪一张
+        if (vec.size() <= m_nTeachPendingPos) vec.resize(m_nTeachPendingPos + 1, false);                       // 20261007 ZJH 不够长补假
+        vec[m_nTeachPendingPos] = st.bLastOk;                                                                  // 20261007 ZJH 记成败
+    }
+    if (!st.bLastOk) {                                                 // 20261007 ZJH 这一步失败：照引擎的原因说（BV 弹框的那句）
+        setTeachStatus(tr("%1 失败：%2").arg(strStep, st.strLastError), AlignTone::Ng);
+    } else if (eStep == AlignTeachStep::Compute || eStep == AlignTeachStep::ComputeManual) {   // 20261007 ZJH 算出来了：记下等保存
+        m_vecTeachOffsets = st.vecOffsets;                             // 20261007 ZJH 偏移
+        m_bTeachHasOffsets = true;                                     // 20261007 ZJH 算过了
+        setTeachStatus(tr("偏移算好了：核对后点「保存」（扩展号 %1）").arg(strEx), AlignTone::Ok);
+    } else if (eStep == AlignTeachStep::Save) {                        // 20261007 ZJH 存了
+        m_pModel->auditTeachSaved(m_strTeachPendingWs, m_teachPendingReq);   // 20261007 ZJH P2-5b 评审 m1：引擎回成功才记审计
+        setTeachStatus(tr("虚拟对象偏移已写进当前品种（扩展号 %1）并落盘，对位下一条指令起按它算").arg(strEx), AlignTone::Ok);
+    } else {                                                           // 20261007 ZJH 搜到了
+        setTeachStatus(tr("%1 完成").arg(strStep), AlignTone::Ok);
+    }
+    refreshTeachPage();                                                // 20261007 ZJH 结果与按钮
 }
 
 }  // namespace quartz::ui

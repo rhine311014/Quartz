@@ -1235,3 +1235,196 @@ TEST_CASE("S-HSK-08 评审 R8：指令进行中（含 MMVA 等待）心跳与挂
     CHECK(io2.reopenCalls() == 1);
     CHECK(io2.ops().empty());
 }
+
+// ============================================================================
+// 20261006 ZJH P2-2c 单字模式（RegiterType=0）：读块解析、读轴位、各回复的单字形状、16 位越界拒发、MMVA 单字判定
+// ============================================================================
+
+TEST_CASE("P2-2c S-REG-12 05 §5.1 单字分体读块：B+0 起 6 个字 [触发, 码, P1..P4]，每个值按 int16 符号扩展；没有 P5（nParamCount = 4、anP[4] = 0）；清触发写 1 个字") {
+    BvMemoryIo io;
+    io.pokeWords(100, {14, 6, 1, 0xFFFF, 3, 0x8000});   // 20261006 ZJH 触发 14（≠0 即触发）、FTGT 单字码 6、P1=1、P2=−1、P3=3、P4=−32768
+    io.pokeWords(106, {0x1234});                        // 20261006 ZJH 块外的字：分体不读
+    BvLink link(&io, swOpts());
+    BvCommand cmd;
+    REQUIRE(link.pollCommand(&cmd) == BvPollStatus::Command);
+    CHECK(opsStr(io) == std::vector<std::string>{"R100#6", "W100:0000"});   // 20261006 ZJH 读 6 个字 → 先清触发（1 个字）
+    CHECK(io.ops()[0].bOpenLink);                                           // 20261006 ZJH 轮询读指令块允许 E1 开链路
+    CHECK(cmd.eCmd == BvCmd::FTGT);
+    CHECK(cmd.eClass == BvCommandClass::Normal);
+    CHECK(cmd.nTrigger == 14);
+    CHECK(cmd.nCode == 6);
+    CHECK(cmd.nParamCount == 4);
+    CHECK(cmd.anP == std::array<int, 5>{1, -1, 3, -32768, 0});
+    CHECK(cmd.vecBlock.size() == 6);
+    CHECK_FALSE(cmd.bHasAxis);                                              // 20261006 ZJH 分体不带轴位
+    CHECK(io.peekWords(100, 2) == QVector<quint16>({0, 6}));                // 20261006 ZJH 只清了触发那一个字
+}
+
+TEST_CASE("P2-2c S-REG-11 S-REG-12 05 §5.1 单字合帧读块：12 个字，块尾 6 个字两两拼成 32 位（低字在前）当轴位；YXD 交换前两槽；不带轴的指令不取") {
+    BvMemoryIo io;
+    // 20261006 ZJH G4 的 PLC 块：FTGT、P4 = 1，轴位 12.3456 / −1.5 / 0.12345（指数 4/4/5）= E240 0001 / C568 FFFF / 3039 0000
+    io.pokeWords(100, {1, 6, 1, 0, 0, 1, 0xE240, 0x0001, 0xC568, 0xFFFF, 0x3039, 0x0000});
+    BvLinkOptions o = swOpts(true);
+    o.exp = BvUnitExp{4, 4, 5, 0};
+    BvLink link(&io, o);
+    BvCommand cmd;
+    REQUIRE(link.pollCommand(&cmd) == BvPollStatus::Command);
+    CHECK(opsStr(io) == std::vector<std::string>{"R100#12", "W100:0000"});
+    REQUIRE(cmd.bHasAxis);
+    CHECK(cmd.anAxisRaw == std::array<std::int32_t, 3>{123456, -15000, 12345});
+    CHECK(cmd.axis.dX == doctest::Approx(12.3456));
+    CHECK(cmd.axis.dY == doctest::Approx(-1.5));
+    CHECK(cmd.axis.dD == doctest::Approx(0.12345));
+    CHECK(cmd.anP[3] == 1);                                                 // 20261006 ZJH P4 = 拍完即对位码
+    // 20261006 ZJH YXD：块尾 [a, b, c] 解为 X = b、Y = a
+    BvMemoryIo io2;
+    io2.pokeWords(100, {1, 6, 1, 0, 0, 0, 0xE240, 0x0001, 0xC568, 0xFFFF, 0x3039, 0x0000});
+    o.bYxd = true;
+    BvLink yxd(&io2, o);
+    REQUIRE(yxd.pollCommand(&cmd) == BvPollStatus::Command);
+    CHECK(cmd.axis.dX == doctest::Approx(-1.5));
+    CHECK(cmd.axis.dY == doctest::Approx(12.3456));
+    // 20261006 ZJH FGSP（单字 20）不带轴：合帧也不取块尾
+    BvMemoryIo io3;
+    io3.pokeWords(100, {1, 20, 0, 0, 0, 0, 0xE240, 0x0001, 0, 0, 0, 0});
+    BvLink fgsp(&io3, swOpts(true));
+    REQUIRE(fgsp.pollCommand(&cmd) == BvPollStatus::Command);
+    CHECK(cmd.eCmd == BvCmd::FGSP);
+    CHECK_FALSE(cmd.bHasAxis);
+}
+
+TEST_CASE("P2-2c 05 §7.5 单字读轴位：当前轴位 B+6、备用轴位 B+14，都是 3 个 32 位（6 个字）；当前轴位按 YXD 定槽、备用不交换（K-19）") {
+    BvMemoryIo io;
+    io.pokeDwords(106, {1000, -2000, 3000});   // 20261006 ZJH 当前轴位（指数 3）
+    io.pokeDwords(114, {4000, 5000, -6000});   // 20261006 ZJH 备用轴位
+    BvLinkOptions o = swOpts();
+    o.bYxd = true;
+    BvLink link(&io, o);
+    Axis3 cur;
+    Axis3 bak;
+    REQUIRE(link.readCurrentAxis(&cur));
+    REQUIRE(link.readBackupAxis(&bak));
+    CHECK(opsStr(io) == std::vector<std::string>{"R106#6", "R114#6"});
+    CHECK(cur.dX == doctest::Approx(-2.0));    // 20261006 ZJH YXD：X 取第 2 个
+    CHECK(cur.dY == doctest::Approx(1.0));
+    CHECK(cur.dD == doctest::Approx(3.0));
+    CHECK(bak.dX == doctest::Approx(4.0));     // 20261006 ZJH 备用不交换
+    CHECK(bak.dY == doctest::Approx(5.0));
+    CHECK(bak.dD == doctest::Approx(-6.0));
+}
+
+TEST_CASE("P2-2c S-HSK-03 S-HSK-04 05 §4.1 单字回复形状：分体 [码,R] 写 B+21 再补 B+20；合帧有合帧分支的 B+20 一帧 [1,码,R]；带轴分体 B+26 → B+21 → B+20；"
+          "BK 区 B+34；FCNT 不看合帧；原码回复") {
+    BvMemoryIo io;
+    BvLink sw(&io, swOpts());
+    CHECK(sw.replyResult(BvCmd::FTGT, BvResultKind::Ok).bOk);                              // 20261006 ZJH FTGT 成功
+    CHECK(sw.replyResult(BvCmd::FCLB, BvResultKind::Fail).bOk);                            // 20261006 ZJH FCLB 失败
+    CHECK(sw.replyResultWithAxis(BvCmd::FALG, BvResultKind::Ok, Axis3{1, -2, 3}).bOk);     // 20261006 ZJH FALG 绝对位
+    BvFrame bk;
+    REQUIRE(sw.frameBackup(Axis3{0.003, 0.004, 0.005}, false, &bk));
+    CHECK(bk.nAddr == 134);
+    CHECK(sw.replyResult(BvCmd::FGPO, BvResultKind::Ok, {bk}).bOk);                        // 20261006 ZJH FGPO：BK → [76, 1] → 触发
+    CHECK(sw.replyRawResult(230, BvResultKind::Fail).bOk);                                 // 20261006 ZJH X-55 开关用的原码回复
+    CHECK(opsStr(io) == std::vector<std::string>{
+        "W121:0006 0001", "W120:0001",
+        "W121:0005 0002", "W120:0001",
+        "W126:03E8 0000 F830 FFFF 0BB8 0000", "W121:000E 0001", "W120:0001",
+        "W134:0003 0000 0004 0000 0005 0000", "W121:004C 0001", "W120:0001",
+        "W121:00E6 0002", "W120:0001"});
+    BvMemoryIo io2;
+    BvLink swc(&io2, swOpts(true));
+    CHECK(swc.replyResult(BvCmd::FTGT, BvResultKind::Ok).bOk);                             // 20261006 ZJH 合帧：B+20 [1, 6, 1]
+    CHECK(swc.replyResult(BvCmd::FCLB, BvResultKind::Fail).bOk);                           // 20261006 ZJH 合帧：B+20 [1, 5, 2]
+    CHECK(swc.replyResult(BvCmd::FCNT, BvResultKind::Ok).bOk);                             // 20261006 ZJH FCNT 不看合帧：B+21 [15, 1] → 触发
+    CHECK(swc.replyResult(BvCmd::FGAC, BvResultKind::Ok, {}, {5}).bOk);                    // 20261006 ZJH FGAC 没有合帧分支：[41, 1, 5] → 触发
+    CHECK(swc.replyResultWithAxis(BvCmd::FALG, BvResultKind::Fail, Axis3{1, -2, 3}).bOk);  // 20261006 ZJH 带轴合帧一帧 12 个字，失败照样带轴
+    CHECK(opsStr(io2) == std::vector<std::string>{
+        "W120:0001 0006 0001",
+        "W120:0001 0005 0002",
+        "W121:000F 0001", "W120:0001",
+        "W121:0029 0001 0005", "W120:0001",
+        "W120:0001 000E 0002 0000 0000 0000 03E8 0000 F830 FFFF 0BB8 0000"});
+}
+
+TEST_CASE("P2-2c D-013 单字 16 位字段越界拒发：原码 / 附加值 / 结果块超出 int16 一帧都不写（Encode）；32 位数据区不受限；T 区分包与双字模式相同") {
+    BvMemoryIo io;
+    BvLink sw(&io, swOpts());
+    BvFrame mp;
+    REQUIRE(sw.frameMovePos(Axis3{100.0, -100.0, 50.0}, true, &mp));   // 20261006 ZJH 100000 超 int16，但轴位是 32 位：照编
+    CHECK(mp.nAddr == 126);
+    CHECK(hexWords(mp.vecWords) == "86A0 0001 7960 FFFE C350 0000");
+    BvIoReport rep = sw.replyRawResult(40000, BvResultKind::Fail, {mp});   // 20261006 ZJH 原码超 int16
+    CHECK_FALSE(rep.bOk);
+    CHECK(rep.eError == BvIoError::Encode);
+    CHECK(rep.nFailedFrame == -1);                                       // 20261006 ZJH 编帧阶段就失败：数据块也没写
+    rep = sw.replyResult(BvCmd::FGAC, BvResultKind::Ok, {mp}, {-40000});  // 20261006 ZJH 附加值超 int16
+    CHECK(rep.eError == BvIoError::Encode);
+    CHECK(io.ops().empty());
+    // 20261006 ZJH T 区（绝对地址、32 位）：分包口径与双字模式一致
+    BvLinkOptions o = swOpts();
+    o.nMaxWriteRegAddrNum = 6;                                           // 20261006 ZJH 每包 3 个双字
+    BvLink small(&io, o);
+    BvLinkOptions od = dwOpts();
+    od.nMaxWriteRegAddrNum = 6;
+    BvLink dsmall(&io, od);
+    const std::vector<std::int32_t> vecVals = {7, -1, 100000, 4, 5};
+    const std::vector<BvFrame> vecSw = small.splitAbsoluteDwords(200, vecVals);
+    const std::vector<BvFrame> vecDw = dsmall.splitAbsoluteDwords(200, vecVals);
+    REQUIRE(vecSw.size() == 2);
+    REQUIRE(vecDw.size() == 2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK(vecSw[i].nAddr == vecDw[i].nAddr);
+        CHECK(vecSw[i].vecWords == vecDw[i].vecWords);
+    }
+    CHECK(vecSw[1].nAddr == 206);
+}
+
+TEST_CASE("P2-2c S-HSK-08 S-HSK-12 单字状态与手动选点标志：B+48 / B+23 各写 1 个字（双字 B+48 / B+56 各 2 个字）") {
+    BvMemoryIo io;
+    BvLinkOptions o = swOpts();
+    o.bVisionOnlineStatus = true;
+    BvLink sw(&io, o);
+    sw.resetHeartbeatClock(0);
+    CHECK(sw.heartbeat(1501) == BvStatusWrite::Written);
+    CHECK(sw.writeSuspended() == BvStatusWrite::Written);
+    CHECK(sw.writeExit() == BvStatusWrite::Written);
+    CHECK(sw.writeManualSearchFlag(true).bOk);
+    CHECK(sw.writeManualSearchFlag(false).bOk);
+    CHECK(opsStr(io) == std::vector<std::string>{"W148:0001", "W148:0002", "W148:0003", "W123:0001", "W123:0000"});
+    BvMemoryIo io2;
+    BvLink dw(&io2, dwOpts());
+    CHECK(dw.writeManualSearchFlag(true).bOk);
+    CHECK(opsStr(io2) == std::vector<std::string>{"W156:0001 0000"});
+}
+
+TEST_CASE("P2-2c S-MV-02 单字等到位：v1 ≠ 10 判失败（如 PLC 回 FTGT 6）、v2 == 1 到位、v2 为 2 / 0 / −1 都判失败；合帧等到位读 12 个字；结束清 B+0 写 1 个字") {
+    struct Case { std::int32_t nCode; std::int32_t nResult; BvMmvaState eExpect; };
+    const std::vector<Case> vecCases = {
+        {10, 1, BvMmvaState::Arrived},
+        {10, 2, BvMmvaState::Rejected},
+        {10, -1, BvMmvaState::Rejected},
+        {6, 1, BvMmvaState::Rejected},   // 20261006 ZJH PLC 回了别的指令：判失败，这条新指令丢失（X-61）
+        {3, 1, BvMmvaState::Rejected},   // 20261006 ZJH 双字的 MMVA 码 3 在单字下不认
+    };
+    for (bool bCombined : {false, true}) {
+        for (const Case& c : vecCases) {
+            INFO(std::string(bCombined ? "combined" : "split"), " code ", c.nCode, " result ", c.nResult);
+            BvMemoryIo io;
+            MmvaPlc plc;
+            plc.nAfterReads = 2;
+            plc.nReplyCode = c.nCode;
+            plc.nResult = c.nResult;
+            attachMmvaPlc(io, plc, 100, false);
+            BvLink link(&io, swOpts(bCombined));
+            BvMmvaWait w;
+            REQUIRE(link.startMmva(Axis3{1, 2, 3}, nullptr, &w));
+            while (link.waitMmva(&w, nullptr) == BvMmvaState::Waiting) {}
+            CHECK(w.eState == c.eExpect);
+            CHECK(w.nPolls == 2);
+            const std::vector<std::string> vecOps = opsStr(io);
+            REQUIRE(vecOps.size() >= 3);
+            CHECK(vecOps[vecOps.size() - 2] == (bCombined ? "R100#12" : "R100#6"));
+            CHECK(vecOps.back() == "W100:0000");
+        }
+    }
+}

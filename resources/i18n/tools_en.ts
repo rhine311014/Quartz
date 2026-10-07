@@ -104,6 +104,46 @@
             <translation>1 = off. At ≥2, frames are accumulated until this many are collected and one averaged image is output; noise drops by about √N (A2 tests: repeatability worsens linearly with noise, so this step buys precision directly). Two preconditions: the scene must be **static** (anything moving is smeared into a trail), and the output **lags the input by up to N frames** (a new image comes only once a full batch is collected). It is of no use on lines with one trigger, one frame, one part — there each run has only one frame</translation>
         </message>
         <message>
+            <source>101 基础粗定位</source>
+            <translation>101 Base rough search</translation>
+        </message>
+        <message>
+            <source>102 线定位</source>
+            <translation>102 Line search</translation>
+        </message>
+        <message>
+            <source>103 角定位</source>
+            <translation>103 Corner search</translation>
+        </message>
+        <message>
+            <source>104 圆定位</source>
+            <translation>104 Circle search</translation>
+        </message>
+        <message>
+            <source>105 几何版写辅助角</source>
+            <translation>105 aux angle in geometry mode</translation>
+        </message>
+        <message>
+            <source>105 检查窗口按意图</source>
+            <translation>105 check window as intended</translation>
+        </message>
+        <message>
+            <source>105 矩形定位</source>
+            <translation>105 Rect search</translation>
+        </message>
+        <message>
+            <source>135° 对角线</source>
+            <translation>135° diagonal</translation>
+        </message>
+        <message>
+            <source>1×3 横线</source>
+            <translation>1×3 horizontal line</translation>
+        </message>
+        <message>
+            <source>1×3 竖线</source>
+            <translation>1×3 vertical line</translation>
+        </message>
+        <message>
             <source>2/5 交叉</source>
             <translation>2/5 Interleaved</translation>
         </message>
@@ -112,8 +152,36 @@
             <translation>2/5 Industrial</translation>
         </message>
         <message>
+            <source>270°（逆时针）</source>
+            <translation>270° (counterclockwise)</translation>
+        </message>
+        <message>
+            <source>302 圆心总进 aux2</source>
+            <translation>302 circle center always to aux2</translation>
+        </message>
+        <message>
+            <source>302 角圆组合定位</source>
+            <translation>302 Corner-circle search</translation>
+        </message>
+        <message>
             <source>32 位浮点</source>
             <translation>32-bit float</translation>
+        </message>
+        <message>
+            <source>3×3 正方形</source>
+            <translation>3×3 square</translation>
+        </message>
+        <message>
+            <source>3×3 菱形</source>
+            <translation>3×3 diamond</translation>
+        </message>
+        <message>
+            <source>45° 对角线</source>
+            <translation>45° diagonal</translation>
+        </message>
+        <message>
+            <source>90°（逆时针）</source>
+            <translation>90° (counterclockwise)</translation>
         </message>
         <message>
             <source>A 权重</source>
@@ -148,6 +216,14 @@
             <translation>BV LengthThre (pixels) → min_size, the third element of HALCON Contrast (approximate mapping)</translation>
         </message>
         <message>
+            <source>BV MorphStructType。自定义宽高只对腐蚀 / 膨胀生效，其余方式按 1×3 横线（与 BV 相同）</source>
+            <translation>BV MorphStructType. The custom size applies only to erosion / dilation; other operations use a 1×3 horizontal line (same as BV)</translation>
+        </message>
+        <message>
+            <source>BV MorphType（按代码 0 = 腐蚀 … 7 = 中值）。中值滤波固定 3×3、不看结构元</source>
+            <translation>BV MorphType (by code: 0 = erosion … 7 = median). The median filter is always 3×3 and ignores the structuring element</translation>
+        </message>
+        <message>
             <source>BV NoiseThre（灰度级）→ HALCON Contrast；MinContrast 取它的一半（近似映射）</source>
             <translation>BV NoiseThre (gray levels) → HALCON Contrast; MinContrast takes half of it (approximate mapping)</translation>
         </message>
@@ -156,8 +232,36 @@
             <translation>Skew of the BV affine box (radians). Approximated as 0 in P1; only kept as is</translation>
         </message>
         <message>
+            <source>BV 位置的图像旋转（CamDisp 的 R：0/1/2/3）。90° = 图像逆时针转 90°，转后宽高互换。定位结果、标定都在转后的图上——导入的标定只在同一变换下可用</source>
+            <translation>Image rotation of the BV position (CamDisp R: 0/1/2/3). 90° = the image is rotated 90° counterclockwise and width / height swap. Locating results and calibration are in the rotated image, so an imported calibration is valid only under the same transform</translation>
+        </message>
+        <message>
+            <source>BV 位置的图像镜像（CamDisp 的 MH / MV），在旋转之后、按转后的图幅翻</source>
+            <translation>Image mirroring of the BV position (CamDisp MH / MV), applied after rotation on the rotated image size</translation>
+        </message>
+        <message>
+            <source>BV 位置的图像预处理（CamDisp 的 UsePreProcessParam）：在旋转镜像之后、定位之前对整幅图做一次灰度形态学。只对 8 位黑白图，彩色图与 16 位图跳过</source>
+            <translation>Image preprocessing of the BV position (CamDisp UsePreProcessParam): one gray-value morphology on the whole image after rotation / mirroring and before locating. Only for 8-bit monochrome images; color and 16-bit images are skipped</translation>
+        </message>
+        <message>
+            <source>BV 的 105 在输出模式 0 下，区域粗定位把粗定位角写进辅助角 0、几何粗定位不写（恒 0，X-73）。打开后几何版也写</source>
+            <translation>In output mode 0, BV 105 writes the rough angle into aux angle 0 for pattern rough search but not for geometry rough search (always 0, X-73). When on, the geometry version writes it too</translation>
+        </message>
+        <message>
+            <source>BV 的 105 检查工具推算窗口时把粗定位位置与模板原点传反了（窗口中心 = R(θ)(c−P)+O，X-70），产品偏离训练位置越远窗口偏得越远。打开后按意图 R(θ)(c−O)+P</source>
+            <translation>BV 105 swaps the rough position and the template origin when deriving the check window (window center = R(θ)(c−P)+O, X-70), so the window drifts further the more the product moves away from the training position. When on, the intended R(θ)(c−O)+P is used</translation>
+        </message>
+        <message>
+            <source>BV 的 302 只有几何粗定位时把圆心写进辅助点 2，区域粗定位与无粗定位不写（X-72）。打开后三种都写</source>
+            <translation>BV 302 writes the circle center into aux point 2 only with geometry rough search, not with pattern or no rough search (X-72). When on, all three write it</translation>
+        </message>
+        <message>
             <source>BV 的 SearchRect。指定区域时只在框内找（判据是训练框的重心落在框内；BV 的判据闭源，框要留余量）</source>
             <translation>BV SearchRect. With a specified region, only matches whose training-box center of gravity lies inside the box are found (BV's criterion is closed source; leave a margin)</translation>
+        </message>
+        <message>
+            <source>BV 的定位工具类型。101 = 只有粗定位（主点 = 参考点）；102 找 1 条线（主点 = 线上首末参与点的中点）；103 找 2 条线求交（角点）；104 找圆（圆心或直径端点）；105 找 4 条线（11 种角点 / 中点输出，可加检查模板）；302 两线交点 + 找圆。精定位的找线 / 找圆参数在「精定位参数」里（一般由 BV 配置导入生成）</source>
+            <translation>BV locate tool type. 101 = rough search only (main point = reference point); 102 finds 1 line (main point = midpoint of the first and last fitted points); 103 intersects 2 lines (corner); 104 finds a circle (center or diameter end points); 105 finds 4 lines (11 corner / midpoint outputs, optional check template); 302 line intersection + circle. Line / circle parameters live in "Fine-stage parameters" (usually generated by the BV import)</translation>
         </message>
         <message>
             <source>BV 的软件 Gamma（取图后、定位前对整幅图做灰度查表）：out = 255·(in/255)^γ，γ&lt;1 提亮、γ&gt;1 压暗；1 与 ≤0 不变换。BV 的公式闭源，这是近似（只对 8 位图）。对位引擎按（位置, 候补）开了 Gamma 时每拍临时下发</source>
@@ -170,6 +274,10 @@
         <message>
             <source>BV 速度档：1 = 原图 … 6 = 1/32。映射为 HALCON NCC 的金字塔层数（模板太小时 HALCON 自动减层）</source>
             <translation>BV speed level: 1 = full resolution … 6 = 1/32. Mapped to the HALCON NCC pyramid levels (HALCON reduces levels automatically for small templates)</translation>
+        </message>
+        <message>
+            <source>Bayer 排列</source>
+            <translation>Bayer pattern</translation>
         </message>
         <message>
             <source>Canny 低阈</source>
@@ -338,6 +446,10 @@
         <message>
             <source>ISO 15416 总评的下限（0–4）。多个码时取**最差**的那个来判——「这个件上每一个码都得能读」才是现场要的保证。分级没打开时这一条不出现</source>
             <translation>Lower limit of the overall ISO 15416 grade (0–4). With several codes, the **worst** one is judged — "every code on this part must be readable" is the guarantee the line actually needs. This item does not appear when grading is off</translation>
+        </message>
+        <message>
+            <source>JSON 对象：找线 lines[]（起止点、卡尺数、搜索 / 投影长、搜索方向、对比度、半宽、局外点、极性、按分数排序、双边缘、拟合点序号、逐卡尺掩模）、找圆 circle、各工具的输出与检测参数（102 lineAngleType；103 corner / gray / filter；104 circleResult / centerOffset / radiusInspect；105 cornerResult / check）。坐标是训练图坐标，随粗定位结果刚体搬到当前图；空 = BV 新建缺省。一般由 BV 配置导入生成，不用手填</source>
+            <translation>JSON object: line tools lines[] (start / end, caliper count, search / projection length, search direction, contrast, half width, outliers, polarity, sort by score, dual edge, fit point index, per-caliper mask), circle tool circle, and per-tool output / inspection parameters (102 lineAngleType; 103 corner / gray / filter; 104 circleResult / centerOffset / radiusInspect; 105 cornerResult / check). Coordinates are in the training image and follow the rough search result rigidly; empty = BV defaults. Usually generated by the BV import, not typed by hand</translation>
         </message>
         <message>
             <source>JSON 对象：键 = 品种下标（0 起），值 = 该品种的模板 0（键与模板参数相同，缺的取缺省）+ candidates（候补 1–4 的数组，同「候补 1–4」）。由 BV 配置导入生成；某个品种第一次被用到时才训练它的模板，之后留在缓存里</source>
@@ -704,6 +816,14 @@
             <translation>No scaling</translation>
         </message>
         <message>
+            <source>不解</source>
+            <translation>Do not demosaic</translation>
+        </message>
+        <message>
+            <source>不转</source>
+            <translation>No rotation</translation>
+        </message>
+        <message>
             <source>不镜像</source>
             <translation>Not mirrored</translation>
         </message>
@@ -810,6 +930,10 @@
         <message>
             <source>中值</source>
             <translation>Median</translation>
+        </message>
+        <message>
+            <source>中值滤波</source>
+            <translation>Median filter</translation>
         </message>
         <message>
             <source>中心列</source>
@@ -1052,8 +1176,16 @@
             <translation>Max shift</translation>
         </message>
         <message>
+            <source>像素。结构元选「自定义宽高」且方式是腐蚀 / 膨胀时用（BV CustomCoreWidth）</source>
+            <translation>Pixels. Used when the structuring element is "Custom size" and the operation is erosion / dilation (BV CustomCoreWidth)</translation>
+        </message>
+        <message>
             <source>像素转物理</source>
             <translation>Pixel to Physical</translation>
+        </message>
+        <message>
+            <source>像素（BV CustomCoreHeight）</source>
+            <translation>Pixels (BV CustomCoreHeight)</translation>
         </message>
         <message>
             <source>像素：坐标差小于它算同一行 / 同一列</source>
@@ -1176,14 +1308,6 @@
             <translation>All code texts</translation>
         </message>
         <message>
-            <source>全部第二点 X</source>
-            <translation>All second point X</translation>
-        </message>
-        <message>
-            <source>全部第二点 Y</source>
-            <translation>All second point Y</translation>
-        </message>
-        <message>
             <source>全部等级</source>
             <translation>All grades</translation>
         </message>
@@ -1194,6 +1318,38 @@
         <message>
             <source>全部角度</source>
             <translation>All angles</translation>
+        </message>
+        <message>
+            <source>全部辅助点 0 X</source>
+            <translation>All aux point 0 X</translation>
+        </message>
+        <message>
+            <source>全部辅助点 0 Y</source>
+            <translation>All aux point 0 Y</translation>
+        </message>
+        <message>
+            <source>全部辅助点 1 X</source>
+            <translation>All aux point 1 X</translation>
+        </message>
+        <message>
+            <source>全部辅助点 1 Y</source>
+            <translation>All aux point 1 Y</translation>
+        </message>
+        <message>
+            <source>全部辅助点 2 X</source>
+            <translation>All aux point 2 X</translation>
+        </message>
+        <message>
+            <source>全部辅助点 2 Y</source>
+            <translation>All aux point 2 Y</translation>
+        </message>
+        <message>
+            <source>全部辅助点 3 X</source>
+            <translation>All aux point 3 X</translation>
+        </message>
+        <message>
+            <source>全部辅助点 3 Y</source>
+            <translation>All aux point 3 Y</translation>
         </message>
         <message>
             <source>全部边对宽度</source>
@@ -1226,6 +1382,10 @@
         <message>
             <source>关：输出距离图（越像参考色越暗），适合人眼调容差；开：输出 0/255 的选中区域图，适合直接接斑点数团、接图像运算当掩模</source>
             <translation>Off: outputs a distance image (the closer to the reference color, the darker), suited to tuning the tolerance by eye; on: outputs a 0/255 selected-region image, suited to feeding Blob directly to count clusters or Image Math as a mask</translation>
+        </message>
+        <message>
+            <source>兼容</source>
+            <translation>Compatibility</translation>
         </message>
         <message>
             <source>内半径</source>
@@ -1764,6 +1924,10 @@
             <translation>Layer selection</translation>
         </message>
         <message>
+            <source>取图变换</source>
+            <translation>Image transform</translation>
+        </message>
+        <message>
             <source>取它的 row/col 当基准点。找圆、几何运算（交点）、形状匹配都输出这两个字段</source>
             <translation>Its row/col is used as the base point. Find Circle, Geometry Calc (intersection) and Shape Match all output these two fields.</translation>
         </message>
@@ -1802,6 +1966,10 @@
         <message>
             <source>叠加轮廓上限</source>
             <translation>Max overlay contours</translation>
+        </message>
+        <message>
+            <source>叠加里画出每把卡尺随粗定位结果搬过来之后的位置（青色，被掩模的卡尺红色）。编辑器本地试跑时自动打开；产线缺省不画（BV 运行画面只画拟合点与拟合线）</source>
+            <translation>Draws every caliper in the overlay after it follows the coarse-locate result (cyan; masked calipers red). Turned on automatically for local trial runs in the editor; off by default in production (the BV run view only draws fit points and fitted lines)</translation>
         </message>
         <message>
             <source>只保留最长的几条</source>
@@ -2024,6 +2192,10 @@
             <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
         </message>
         <message>
+            <source>图像旋转</source>
+            <translation>Image rotation</translation>
+        </message>
+        <message>
             <source>图像来源</source>
             <translation>Source</translation>
         </message>
@@ -2034,6 +2206,10 @@
         <message>
             <source>图像运算</source>
             <translation>Image Math</translation>
+        </message>
+        <message>
+            <source>图像镜像</source>
+            <translation>Image mirroring</translation>
         </message>
         <message>
             <source>图宽</source>
@@ -2136,6 +2312,10 @@
             <translation>Shifts the base origin a little in current-image coordinates; for fine-tuning after teaching.</translation>
         </message>
         <message>
+            <source>在训练图上画要忽略的区域（BV 的「设置掩模」），画完点编辑条上的「完成」保存并重训</source>
+            <translation>Draw the area to ignore on the training image (BV "Set mask"); click "Done" on the edit bar to save and retrain</translation>
+        </message>
+        <message>
             <source>均值</source>
             <translation>Mean</translation>
         </message>
@@ -2162,6 +2342,10 @@
         <message>
             <source>垂直度</source>
             <translation>Perpendicularity</translation>
+        </message>
+        <message>
+            <source>垂直（上下）</source>
+            <translation>Vertical (top-bottom)</translation>
         </message>
         <message>
             <source>垂线</source>
@@ -2194,6 +2378,10 @@
         <message>
             <source>增强方式</source>
             <translation>Enhancement method</translation>
+        </message>
+        <message>
+            <source>处理方式</source>
+            <translation>Operation</translation>
         </message>
         <message>
             <source>外</source>
@@ -2364,6 +2552,14 @@
             <translation>Locate</translation>
         </message>
         <message>
+            <source>定位图宽</source>
+            <translation>Locating image width</translation>
+        </message>
+        <message>
+            <source>定位图高</source>
+            <translation>Locating image height</translation>
+        </message>
+        <message>
             <source>实际用了几层</source>
             <translation>Layers used</translation>
         </message>
@@ -2458,6 +2654,10 @@
         <message>
             <source>工业 数字+大写</source>
             <translation>Industrial digits + uppercase</translation>
+        </message>
+        <message>
+            <source>工具类型</source>
+            <translation>Tool type</translation>
         </message>
         <message>
             <source>左右翻转</source>
@@ -2712,6 +2912,14 @@
             <translation>Morphology</translation>
         </message>
         <message>
+            <source>形态学预处理</source>
+            <translation>Morphological preprocessing</translation>
+        </message>
+        <message>
+            <source>形态梯度</source>
+            <translation>Morphological gradient</translation>
+        </message>
+        <message>
             <source>彩色转灰通道</source>
             <translation>Color-to-gray channel</translation>
         </message>
@@ -2854,6 +3062,10 @@
         <message>
             <source>找顶点</source>
             <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>把大图此刻这一帧（开了旋转 / 镜像等取图变换时是变换后的那张）存成训练图，再把这个节点的全部模板重训一遍。按品种编辑时存的是当前选中的那一份模板的训练图</source>
+            <translation>Saves the frame now shown in the main image (the transferred one when rotation / mirror etc. are on) as the training image, then retrains all templates of this node. When editing per product, the training image of the selected template is saved</translation>
         </message>
         <message>
             <source>把当前工作图存成参考图并重新建模。画模型区域时若参考图未设 / 文件不在 / 图幅与工作图不同，会自动先做这一步</source>
@@ -3948,6 +4160,14 @@
             <translation>Millimeter mm</translation>
         </message>
         <message>
+            <source>水平 + 垂直</source>
+            <translation>Horizontal + vertical</translation>
+        </message>
+        <message>
+            <source>水平（左右）</source>
+            <translation>Horizontal (left-right)</translation>
+        </message>
+        <message>
             <source>汇总</source>
             <translation>Aggregate</translation>
         </message>
@@ -4236,8 +4456,16 @@
             <translation>Use polarity</translation>
         </message>
         <message>
+            <source>画卡尺框</source>
+            <translation>Draw calipers</translation>
+        </message>
+        <message>
             <source>画在**标准件**图上。开着「按基准摆正」时比对在摆正后的图上做，框自动跟着零件走。框整个在图外判配置错误——不会悄悄全判合格</source>
             <translation>Draw it on the **golden sample** image. With "Align by base" on, the comparison runs on the aligned image and the region follows the part automatically. A region entirely outside the image is a configuration error — it never silently passes everything</translation>
+        </message>
+        <message>
+            <source>画布上这套模板参数（顶层）此刻属于「品种模板」里的哪一份："品种下标/槽号"（槽 0 = 模板 0，1..4 = 候补）。界面「按品种编辑模板」记的，运行不看</source>
+            <translation>Which template in "Product templates" the top-level template parameters on the canvas currently belong to: "product index/slot" (slot 0 = template 0, 1..4 = candidates). Kept by the per-product template editor; not used at run time</translation>
         </message>
         <message>
             <source>留空 = 不校验。与「比对文本」是两件事：比对文本判「是不是这一个」，正则判「是不是这一类」——换型时料号会变而格式不变。**整串匹配**，不是找子串</source>
@@ -4254,6 +4482,10 @@
         <message>
             <source>白参考反射率</source>
             <translation>White reference reflectance</translation>
+        </message>
+        <message>
+            <source>白顶帽</source>
+            <translation>White top-hat</translation>
         </message>
         <message>
             <source>目标</source>
@@ -4378,6 +4610,10 @@
         <message>
             <source>相机装在反射镜后面、或从工件背面拍时，图是左右颠倒的，选「左右翻转」</source>
             <translation>When the camera sits behind a mirror or shoots the part from the back, the image is reversed left to right; choose "Flip left-right"</translation>
+        </message>
+        <message>
+            <source>相机送来的是未解的 Bayer 原始图（8 位单通道）时，按相机的像素格式（首行前两个像素）选排列，在旋转之前解成彩色（双线性，近似 BV）。相机层已出彩色时不起作用；黑白相机选「不解」</source>
+            <translation>When the camera delivers raw Bayer images (8-bit single channel), choose the pattern from the camera pixel format (the first two pixels of the first row); the image is demosaiced to color before rotation (bilinear, approximates BV). No effect when the camera layer already delivers color; choose "Do not demosaic" for monochrome cameras</translation>
         </message>
         <message>
             <source>相机采集</source>
@@ -4600,10 +4836,6 @@
             <translation>Second-point fixed mode</translation>
         </message>
         <message>
-            <source>第二点角度</source>
-            <translation>Second point angle</translation>
-        </message>
-        <message>
             <source>第二节点</source>
             <translation>Second node</translation>
         </message>
@@ -4634,6 +4866,14 @@
         <message>
             <source>粗略</source>
             <translation>Coarse</translation>
+        </message>
+        <message>
+            <source>精定位</source>
+            <translation>Fine stage</translation>
+        </message>
+        <message>
+            <source>精定位参数</source>
+            <translation>Fine-stage parameters</translation>
         </message>
         <message>
             <source>精度</source>
@@ -4694,6 +4934,10 @@
         <message>
             <source>结束符</source>
             <translation>Terminator</translation>
+        </message>
+        <message>
+            <source>结构元</source>
+            <translation>Structuring element</translation>
         </message>
         <message>
             <source>结构元尺寸</source>
@@ -4778,6 +5022,10 @@
         <message>
             <source>维纳滤波靠它估噪声强度。噪声大的图放大这个值，否则反卷积会把噪点放大成麻点</source>
             <translation>Wiener filtering uses it to estimate the noise strength. Increase it for noisy images, otherwise deconvolution amplifies the noise into speckles</translation>
+        </message>
+        <message>
+            <source>编辑中的模板</source>
+            <translation>Template being edited</translation>
         </message>
         <message>
             <source>编辑掩模</source>
@@ -4942,6 +5190,18 @@
         <message>
             <source>自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；关 = 纯 HALCON 行为</source>
             <translation>Auto: when the model has far more points than the region perimeter (textured/dot-matrix part surface), the reference image is smoothed automatically, thresholds are set from gradient quantiles, fragments are filtered out and the model is retrained so only the outline remains; Off = plain HALCON behavior</translation>
+        </message>
+        <message>
+            <source>自定义宽高</source>
+            <translation>Custom size</translation>
+        </message>
+        <message>
+            <source>自定义核宽</source>
+            <translation>Custom kernel width</translation>
+        </message>
+        <message>
+            <source>自定义核高</source>
+            <translation>Custom kernel height</translation>
         </message>
         <message>
             <source>落空也算合格</source>
@@ -5314,6 +5574,58 @@
         <message>
             <source>软件 Gamma</source>
             <translation>Software gamma</translation>
+        </message>
+        <message>
+            <source>辅助点 0 X</source>
+            <translation>Aux point 0 X</translation>
+        </message>
+        <message>
+            <source>辅助点 0 Y</source>
+            <translation>Aux point 0 Y</translation>
+        </message>
+        <message>
+            <source>辅助点 0 角度</source>
+            <translation>Aux point 0 angle</translation>
+        </message>
+        <message>
+            <source>辅助点 1 X</source>
+            <translation>Aux point 1 X</translation>
+        </message>
+        <message>
+            <source>辅助点 1 Y</source>
+            <translation>Aux point 1 Y</translation>
+        </message>
+        <message>
+            <source>辅助点 1 角度</source>
+            <translation>Aux point 1 angle</translation>
+        </message>
+        <message>
+            <source>辅助点 2 X</source>
+            <translation>Aux point 2 X</translation>
+        </message>
+        <message>
+            <source>辅助点 2 Y</source>
+            <translation>Aux point 2 Y</translation>
+        </message>
+        <message>
+            <source>辅助点 2 角度</source>
+            <translation>Aux point 2 angle</translation>
+        </message>
+        <message>
+            <source>辅助点 3 X</source>
+            <translation>Aux point 3 X</translation>
+        </message>
+        <message>
+            <source>辅助点 3 Y</source>
+            <translation>Aux point 3 Y</translation>
+        </message>
+        <message>
+            <source>辅助点 3 角度</source>
+            <translation>Aux point 3 angle</translation>
+        </message>
+        <message>
+            <source>辅助点掩码</source>
+            <translation>Aux point mask</translation>
         </message>
         <message>
             <source>输入</source>
@@ -6056,6 +6368,10 @@
         <message>
             <source>高（抗反光）</source>
             <translation>High (glare-resistant)</translation>
+        </message>
+        <message>
+            <source>黑顶帽</source>
+            <translation>Black top-hat</translation>
         </message>
         <message>
             <source>默认 1：没识别到任何字符判 NG，与一维码/二维码一致；可选文字（如可能缺失的标签）设 0</source>

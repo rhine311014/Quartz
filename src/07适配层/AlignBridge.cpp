@@ -13,8 +13,10 @@ AlignBridge::~AlignBridge() = default;   // 20261006 ZJH 成员自行析构；�
 bool AlignBridge::isDataCommand(const QString& strCmd) {
     // 20261006 ZJH 会写本工位运行数据（AlignDataStore）的五条指令：FOFS 设补偿并落盘、FSPC 存当前品种号、FSSV 把内存改动落盘、
     // FCLB 采纳标定落盘、FCCI 复制标定落盘。FALL / FALC 只改内存里的品种参数（FSSV 才落盘），界面显示的是盘上那份，不算
+    // 20261007 ZJH P2-5b：再加 FPEP / FPCP / FPRN（清空 / 复制 / 改名品种都写品种表并落盘）——对位窗口品种页要跟着刷新（改名后列表里的名字）
     return strCmd == QLatin1String("FOFS") || strCmd == QLatin1String("FSPC") || strCmd == QLatin1String("FSSV")
-           || strCmd == QLatin1String("FCLB") || strCmd == QLatin1String("FCCI");   // 20261006 ZJH 返回是否属于这五条
+           || strCmd == QLatin1String("FCLB") || strCmd == QLatin1String("FCCI") || strCmd == QLatin1String("FPEP")
+           || strCmd == QLatin1String("FPCP") || strCmd == QLatin1String("FPRN");   // 20261006 ZJH 返回是否属于这几条
 }
 
 void AlignBridge::postStatus(const align::AlignEngineStatus& status) {
@@ -49,6 +51,38 @@ void AlignBridge::postStatus(const align::AlignEngineStatus& status) {
     if (bQueue) {
         QMetaObject::invokeMethod(this, [this] { drain(); }, Qt::QueuedConnection);
     }
+}
+
+void AlignBridge::postDisplaySwitch(const QString& strWorkstation, int nIndex) {
+    // 20261007 ZJH P2-5b 任意线程：值拷贝进闭包、投递到主线程（本对象所在线程）再发信号；不合并（每条 FCPI 都是一次请求）
+    QMetaObject::invokeMethod(this, [this, strWorkstation, nIndex] { emit displaySwitchRequested(strWorkstation, nIndex); }, Qt::QueuedConnection);
+}
+
+void AlignBridge::postProductOp(const QString& strWorkstation, int nOp, int nSrc, int nDst) {
+    // 20261007 ZJH P2-5b 任意线程：逐条投递（Qt 的投递队列先进先出，清空与复制的先后不乱）；没有回执，票号 0
+    QMetaObject::invokeMethod(this, [this, strWorkstation, nOp, nSrc, nDst] { emit productOpRequested(strWorkstation, nOp, nSrc, nDst, 0); },
+                              Qt::QueuedConnection);
+}
+
+void AlignBridge::postProductOp(const QString& strWorkstation, const align::AlignProductOpEvent& ev) {
+    quint64 nTicket = 0;   // 20261007 ZJH P2 收口 M2：回执票号（没有回执为 0）
+    // 20261007 ZJH 有回执：存进票号表（锁里），主线程按票号取
+    if (ev.pReceipt) {
+        std::lock_guard<std::mutex> lock(m_mutexPending);   // 20261007 ZJH 与 takeProductOpReceipt 互斥
+        nTicket = ++m_nTicketSeq;                           // 20261007 ZJH 分配票号
+        m_mapReceipts.insert(nTicket, ev.pReceipt);         // 20261007 ZJH 存
+    }
+    const int nOp = static_cast<int>(ev.eOp);   // 20261007 ZJH 信号只带内建类型
+    const int nSrc = ev.nSrc;                   // 20261007 ZJH 源
+    const int nDst = ev.nDst;                   // 20261007 ZJH 目的
+    // 20261007 ZJH 逐条投递（先进先出）
+    QMetaObject::invokeMethod(this, [this, strWorkstation, nOp, nSrc, nDst, nTicket] { emit productOpRequested(strWorkstation, nOp, nSrc, nDst, nTicket); },
+                              Qt::QueuedConnection);
+}
+
+std::shared_ptr<align::AlignProductOpReceipt> AlignBridge::takeProductOpReceipt(quint64 nTicket) {
+    std::lock_guard<std::mutex> lock(m_mutexPending);   // 20261007 ZJH 与投递互斥
+    return m_mapReceipts.take(nTicket);                 // 20261007 ZJH 取走（不认识的交回空）
 }
 
 void AlignBridge::drain() {

@@ -331,11 +331,12 @@ BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOption
     }
     // 20261005 ZJH 码 19：目标 {N/2 … N/2+N/4−1}；对象 [0, N/4)；FSPE 按类型取半
     if (nCode == 19) {
-        // 20261005 ZJH 目标侧（FTGT / FTGC）：置目标距离索引 19
+        // 20261005 ZJH 目标侧（FTGT / FTGC）：FTGT 置目标距离索引 19。
+        // 20261006 ZJH P2-2b 评审 m7：FTGC 不置——BV FTGC 执行体只把 m_nCheckTargetDistanceIndex 清 0（VA:16030 / 16269），码 19 分支不赋值（16203-16224）
         if (eCmd == BvCmd::FTGT || eCmd == BvCmd::FTGC) {
-            appendRange(&pOut->vecPos, nHalf, nQuarter);   // 20261005 ZJH 后半的前四分之一
-            pOut->nDistanceIndex = 19;                     // 20261005 ZJH m_nCheckTargetDistanceIndex = 19
-            return BvPositionError::Ok;                    // 20261005 ZJH 成功
+            appendRange(&pOut->vecPos, nHalf, nQuarter);                // 20261005 ZJH 后半的前四分之一
+            pOut->nDistanceIndex = (eCmd == BvCmd::FTGT) ? 19 : 0;      // 20261005 ZJH m_nCheckTargetDistanceIndex = 19（只有 FTGT）
+            return BvPositionError::Ok;                                 // 20261005 ZJH 成功
         }
         // 20261005 ZJH 对象侧（FOBJ / FOBC）：FOBJ 置对象距离索引 19，FOBC 不置
         if (bObjectFamily) {
@@ -360,10 +361,10 @@ BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOption
     }
     // 20261005 ZJH 码 20：目标 {N/2+N/4 … N−1}；对象 {N/4 … N/4+N/4−1}（VA.cpp 14300-14311、20193-20203）
     if (nCode == 20) {
-        // 20261005 ZJH 目标侧：置目标距离索引 20
+        // 20261005 ZJH 目标侧：FTGT 置目标距离索引 20（20261006 ZJH P2-2b 评审 m7：FTGC 不置，同码 19）
         if (eCmd == BvCmd::FTGT || eCmd == BvCmd::FTGC) {
             appendRange(&pOut->vecPos, nHalf + nQuarter, nQuarter);   // 20261005 ZJH 后半的后四分之一
-            pOut->nDistanceIndex = 20;                                // 20261005 ZJH 目标距离索引
+            pOut->nDistanceIndex = (eCmd == BvCmd::FTGT) ? 20 : 0;    // 20261005 ZJH 目标距离索引（只有 FTGT）
             return BvPositionError::Ok;                               // 20261005 ZJH 成功
         }
         // 20261005 ZJH 对象侧：FOBJ 置对象距离索引 20

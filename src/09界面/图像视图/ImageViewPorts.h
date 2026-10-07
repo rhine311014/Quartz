@@ -34,10 +34,13 @@ public:
     void fitToWindow() override;
     abi::FramePtr currentFrame() const override;
     void setReadoutSink(std::function<void(const QString&)> fnSink) override;   // 20260929 ZJH 转发 HalconView::cursorReadout
+    void setPickSink(std::function<void(double, double)> fnSink) override;      // 20261007 ZJH P2-5b 转发 HalconView::pixelClicked（行、列 → 列、行）
+    void setPickMarker(bool bShow, double dX, double dY) override;              // 20261007 ZJH P2-5b 转发 HalconView::setPickMarker
     HalconView* view() { return m_pView; }      // 20260913 ZJH 只给还需要 HalconView 独有能力的老路径用
 private:
     HalconView* m_pView = nullptr;              // 由父部件持有所有权（Qt 父子树），本类不 delete
     QMetaObject::Connection m_connReadout;      // 20260929 ZJH 当前读数回调的那条连接（换回调时先断开，不叠加）
+    QMetaObject::Connection m_connPick;         // 20261007 ZJH P2-5b 当前点选回调的那条连接（同上）
 };
 
 // 20260913 ZJH GlImageView 的适配器
@@ -54,10 +57,13 @@ public:
     void fitToWindow() override;
     abi::FramePtr currentFrame() const override;
     void setReadoutSink(std::function<void(const QString&)> fnSink) override;   // 20260929 ZJH 转发 GlImageView::cursorReadout
+    void setPickSink(std::function<void(double, double)> fnSink) override;      // 20261007 ZJH P2-5b 转发 GlImageView::pixelClicked
+    void setPickMarker(bool bShow, double dX, double dY) override;              // 20261007 ZJH P2-5b 转发 GlImageView::setPickMarker
     GlImageView* view() { return m_pView; }
 private:
     GlImageView* m_pView = nullptr;
     QMetaObject::Connection m_connReadout;      // 20260929 ZJH 同 HalconViewPort
+    QMetaObject::Connection m_connPick;         // 20261007 ZJH P2-5b 同 HalconViewPort
 };
 
 // 20260913 ZJH 按引擎建一个端口，父部件同时是它的 Qt 父对象

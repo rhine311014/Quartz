@@ -16,6 +16,7 @@
 #include "Solution.h"
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，与界面那条路同款
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线，与界面那条路同款
+#include "AlignProductOps.h" // 20261007 ZJH P2 收口 M2：无头的品种动作同步器
 #include "SolutionAssembler.h"
 #include "PersistService.h"   // 20260927 ZJH ① 结果落库与按条件存图：无头与界面同一个出口（产线无人值守跑的就是这一路）
 #include "ToolPluginAbi.h"
@@ -233,7 +234,14 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     if (!linkAsm.build(solution, assembler, &strErr)) { out << "link failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     // 20261006 ZJH BV 对位 P1-4D：对位接线，与界面那条路逐字同款（装配器 build 之后、链路之后；方案没有 align 段时什么都不建）。
     // 声明在装配器与 linkAsm 之后：函数返回时它先析构（停引擎、摘掉挂在装配器上的拆工位钩子）
+    // 20261007 ZJH P2 收口 M2（D-213）：PLC 的 FPEP / FPCP 同步定位模板——无头没有界面线程，方案只有这里会写：监听在引擎线程上直接改节点参数
+    //（热更新到位置工位）、交回带应用探针的回执，引擎等它应用到节点再回复 PLC。修前无头不接监听，模板不跟着清 / 拷（D-142 订正）。
+    // 同步器声明在对位接线**之前**：逆序析构时对位接线先停引擎，之后再没有监听调它；它要的运行数据经指针间接取（构造时对位接线还没建）
+    AlignAssembler* pAlignAsm = nullptr;   // 20261007 ZJH 对位接线（下一行之后才有）
+    AlignProductOpSyncer productOps(solution, registry, assembler, [&pAlignAsm](const QString& strWs) { return pAlignAsm ? pAlignAsm->store(strWs) : nullptr; });
     AlignAssembler alignAsm;
+    pAlignAsm = &alignAsm;                 // 20261007 ZJH 接上
+    alignAsm.setProductOpListener([&productOps](const QString& strWs, const quartz::align::AlignProductOpEvent& ev) { productOps.apply(strWs, ev); });   // 20261007 ZJH 引擎线程上同步并交回执
     if (!alignAsm.build(solution, assembler, &strErr)) { out << "align failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     if (alignAsm.isActive()) out << "align: workstations=" << alignAsm.workstationNames().join(QLatin1Char(',')) << "\n";
     // 20261006 ZJH 位置工位只许对位引擎驱动（同界面）：主从件号源也驱动它就装配期失败

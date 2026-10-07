@@ -6,6 +6,9 @@
 // 规格 07 §6；P1 用到的字段逐个成了有类型的成员（补偿 25 组 + 基础 + 下料 + 目标补偿 / 目标固定补偿、精度与次数、求解方式与参数、
 // 候补开关、延时、曝光 / 增益、检查模式、模板级曝光…）；**P2 才用的字段（自选点、八字、焊接、折弯、实时补偿、分区补偿、
 // 虚拟对象、多标记点…）原样留在各层的 extra 里往返**，免得后续期次再导一次（10 章 §1.3）。
+// 20261006 ZJH P2-2a：自选点、对角补偿尺寸与模式、八字、分区域补偿改成有类型成员（引擎接线要用）；焊接、折弯、实时补偿、虚拟对象、
+// 多标记点仍原样留在 extra（各自期次接手）。
+// 20261006 ZJH P2-3：虚拟对象（VObjectEnable / VObjectOffset）与位置虚拟（ProductPositionVirtualInfo）改成有类型成员。
 //
 // 为什么不放进方案（Solution）：PLC 指令（FOFS 写补偿、FSPC 切品种）在引擎线程上改这些数，要「改了即落盘、重启可恢复」（S-RT-11）；
 // 方案无锁、只在关窗 / 换型 / 编辑器保存时落盘，为一次补偿去整份存方案还会把工程师别的未存改动一起写盘。读写与线程契约见 AlignDataStore。
@@ -13,7 +16,8 @@
 // 品种下标从 0 起（BV CurIndex 同口径），文件主名 NNN = 下标 + 1（alignProductFileStem）。品种与标定同号（S-CFG-16）。
 // 单位一律按存储值：mm / 度 / ms。数值全精度保存（S-CFG-04：导入时按 BV 的 6 位小数原样进来，之后不再截断）。
 // ============================================================================
-#include "AlignTypes.h"   // AlignPrecision、AlignSolveParam、OffsetEntry、OffsetDirectionFlags、OutputReverseFlags、Vec2
+#include "AlignSpecialOffset.h"   // 20261006 ZJH P2-2a：EightShapeParam（八字）、AlignOffsetByArea（分区域补偿）
+#include "AlignTypes.h"   // AlignPrecision、AlignSolveParam、OffsetEntry、OffsetDirectionFlags、OutputReverseFlags、Vec2、ProductSizeInfo
 #include <QJsonObject>    // extra 与 JSON 读写
 #include <QString>        // 名字、补偿备注、报错
 #include <QStringList>    // 小品种名
@@ -80,6 +84,26 @@ struct AlignTemplateSet {
     QJsonObject extra;                                            // 20261005 ZJH 未知键（多标记点模式等 P2 键）
 };
 
+// 20261007 ZJH P2-4a 评审 M1：这一侧引擎可能试到的候补（位 j = 候补 j，j = 1..4；位 0 不用——模板 0 恒参与）。
+// 口径同引擎拍照（AlignEngine::searchWithRule / searchOnce）：品种候补开关关着时每个位置只用模板 0（区间 [0,0]）；
+// 开着时只试候补有效位为真的候补（无效的线程层跳过，04 §4.3）。系统开关只对部分指令起作用（FTGC / FGOW / FGAP 只看品种开关），
+// 这里取「任一指令可能试到」的并集，所以只看品种开关
+inline int alignCandidateTryMask(const AlignTemplateSet& ts) {
+    // 20261007 ZJH 品种没开候补：一个候补都试不到
+    if (!ts.bCandidateEnable) {
+        return 0;   // 20261007 ZJH 只有模板 0
+    }
+    int nMask = 0;   // 20261007 ZJH 候补掩码
+    // 20261007 ZJH 逐个候补看有效位（j = 1..4）
+    for (int j = 1; j < kAlignTemplateSlotCount; ++j) {
+        // 20261007 ZJH 有效：可能试到
+        if (ts.arrCandidateValid[static_cast<std::size_t>(j)]) {
+            nMask |= (1 << j);   // 20261007 ZJH 置位
+        }
+    }
+    return nMask;   // 20261007 ZJH 交回
+}
+
 // ---------------------------------------------------------------------------
 // 20261005 ZJH 品种级相机参数（Jobs\NNN\Camera.xml 的 CamParam<i>；S-CFG-13）。
 // 曝光、增益是 BV 的必需键；其余可选——文件里没有就不改相机的那一项，所以用 optional 表达「没写」
@@ -124,7 +148,19 @@ struct AlignProduct {
     std::array<OffsetEntry, kOffsetGroupCount> arrTargetFixOffset{};    // 20261005 ZJH AlnTargetFixOffset0..24
     OutputReverseFlags outputReverse;   // 20261005 ZJH AlnOffsetReverseX / Y / D：发 PLC 的运动量按轴取反
     // --- D 求解 ---
+    // 20261006 ZJH P2-2a：solve.posSet = AlignPosSet（自选点，4v4 方式 12 / 5v5 方式 5）；solve 的两个 K-12 修正开关是 Quartz 自己的键（BV 没有）
     AlignSolveParam solve;              // 20261005 ZJH Aligner2Vs2Type..5Vs5Type、AlignerWeight、AlignerCirclePos、AlignerMoveType、AlignAngleVecticalMode
+    // --- E 补偿与工艺参数（P2-2a 起有类型；P1 时原样留在 extra 的 bvAlignParam 里）---
+    int nPositionMode = 0;              // 20261006 ZJH PositionModeInfo：对角补偿（坐标系类型 3/4）的对角线模式 0 / 1
+    ProductSizeInfo size;               // 20261006 ZJH ProductSizeInfo{ObjectL1, ObjectW1, TargetL2, TargetW2, OffsetXYEnable, OffsetF1, OffsetF2}（对角补偿）
+    EightShapeParam eightShape;         // 20261006 ZJH EnableEightShapeAlign / EightShapeAlignMode / EightShapeAngle（八字补偿，S-OFS-07）
+    AlignOffsetByArea regionOffset;     // 20261006 ZJH AlignOffsetByArea（分区域补偿，S-OFS-09）
+    // --- G 虚拟（P2-3 起有类型；之前原样留在 extra 的 bvAlignParam 里）---
+    bool bVirtualObjectEnable = false;  // 20261006 ZJH VObjectEnable：对象平台坐标改用虚拟对象 Mark（02 §2.5.6；FVAS 改它）
+    // 20261006 ZJH VObjectOffset/Offset<k>{X,Y,D}：虚拟对象偏移（Mark 坐标系下，mm；D 恒 0、只为往返）。下标 = 位置 + N·扩展号；
+    // 表短于 N·(1+扩展数) 时缺的项按 0（BV 加载时按 N·(1+扩展数) 补零，07 §6）
+    QVector<OffsetEntry> vecVirtualObjectOffset;
+    PositionVirtualInfo positionVirtual;   // 20261006 ZJH ProductPositionVirtualInfo（位置虚拟，02 §2.5.5；FVPC 改它）
     // --- C 检查模式（每个扩展序号一组，至少一组）---
     QVector<AlignCheckInfo> vecChecks{AlignCheckInfo()};   // 20261005 ZJH CheckInfo_0..Max
     // --- F 模板 ---

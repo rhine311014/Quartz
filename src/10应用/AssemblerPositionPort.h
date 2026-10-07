@@ -15,8 +15,9 @@
 //      abortRequest 掉、按 Aborted / Timeout 收场，不再等（晚到的回复落进共享的等待状态，没人看也不会悬空）；
 //   ⑥ 映射：回复里「节点.字段」标量按可配置的输出键名（缺省对应 P1-5 节点 x / y / angle / score / aux0x / aux0y / candidate / err，
 //      另认 aux1x..aux3y 与 aux0angle..aux3angle）填进 PosResult；图像尺寸从回复里留着的帧上读（读完即放，不囤相机池块）。
-//      20261006 ZJH 评审 F1：请求要求辅助点（nAuxNeeded，2v2 方式 7/8）而定位节点类型没声明这些输出时，这个位置按「端口拒绝」报、不发请求。
+//      20261006 ZJH 评审 F1：请求要求辅助点（nAuxMask；20261006 ZJH P2-2a 评审 m3 由个数改为按位置的掩码）而定位节点类型没声明这些输出时，这个位置按「端口拒绝」报、不发请求。
 //      20261006 ZJH P1-7：请求的当前品种号随临时参数 product 下发（节点类型声明了才发）；节点的 BV 错误号带回 PosResult::nToolErr（引擎据此认未训练）。
+//      20261007 ZJH P2-4a：定位成功、节点又报了 auxMask 而请求要的辅助点它这一拍没写：这个位置按「端口拒绝」报（运行期兜底，装配期已按品种核过）。
 // 拆工位门（QReadWriteLock）：请求全程持读锁；SolutionAssembler 的拆工位钩子（stopAll / build 开头）经 AlignAssembler 调 close()：
 //   先置「正在关」旗、把登记在案的在途请求逐个 abortRequest（在途的读者 ≤50 ms 内看到旗、自行收场退出）→ 拿写锁（等读者都退出）→ 关门、
 //   放手装配器指针。门关着时没有任何线程能拿到 StationRunner*，build 之后换掉的整批工位对象不会被引擎碰到。
@@ -39,6 +40,7 @@
 
 namespace quartz::vision {
 class StationRunner;   // 20261006 ZJH 前置声明：头文件不拖进 StationRunner.h（HALCON 头）
+struct StationDef;     // 20261007 ZJH P2-4b 前置声明：quarterTurned 只读它的流程（定义在 Station.h）
 }
 
 namespace quartz::app {
@@ -52,7 +54,9 @@ inline constexpr int kAlignPortCandIdle = -2;
 // 20261006 ZJH 定位节点的输出键与临时参数键（空串 = 不用这一项）。缺省值对应 P1-5 的 BV 粗定位节点
 // （20261006 ZJH P1-5b 核对：节点输出 x / y / angle / score / aux0x / aux0y / aux0angle / candidate / err / ok，
 //  声明参数 candStart / candEnd / candMask / gamma，与下面的缺省逐字相同；节点不出 aux1..aux3，2v2 方式 7/8 由装配期点名拒绝；
-//  20261006 ZJH P1-7 再加 product / products，同样逐字相同）
+//  20261006 ZJH P1-7 再加 product / products，同样逐字相同；
+//  20261007 ZJH P2-4a 节点改为声明 aux0..aux3 与 auxMask——102 / 103 / 104 / 105 / 302 的模板真给辅助点，101 仍只有 aux0，
+//  装配期按品种模板的能力核、运行期按 auxMask 核）
 struct AlignPortKeys {
     QString strX = QStringLiteral("x");                   // 20261006 ZJH 主点 x（列，像素）
     QString strY = QStringLiteral("y");                   // 20261006 ZJH 主点 y（行，像素）
@@ -62,7 +66,8 @@ struct AlignPortKeys {
     QString strAux0Y = QStringLiteral("aux0y");           // 20261006 ZJH 第二参考点 y
     // 20261006 ZJH 评审 F1：辅助点 1..3 与四个辅助点的角度（BV CCoordPos 有 4 个辅助点）。2v2 方式 7/8 的重构要 aux0 与 aux1（R-002），
     // 只映射 aux0 时 aux1 恒为 (0,0)，侧边线变成从原点连到主点，交点算错。P1-5 的 BV 粗定位节点只出 aux0；用到方式 7/8 的品种要换出得了
-    // aux1 的定位节点，或者在装配期被点名拒绝（AlignAssembler::build），运行期端口也按 PosRequest::nAuxNeeded 再拦一次
+    // aux1 的定位节点，或者在装配期被点名拒绝（AlignAssembler::build），运行期端口也按 PosRequest::nAuxMask 再拦一次
+    // 20261007 ZJH P2-4a：BV 粗定位节点的 102 / 103 / 104 / 105 / 302 模板出得了 aux1..aux3（见 strAuxMask）
     QString strAux1X = QStringLiteral("aux1x");           // 20261006 ZJH 辅助点 1 x
     QString strAux1Y = QStringLiteral("aux1y");           // 20261006 ZJH 辅助点 1 y
     QString strAux2X = QStringLiteral("aux2x");           // 20261006 ZJH 辅助点 2 x
@@ -73,7 +78,15 @@ struct AlignPortKeys {
     QString strAux1Angle = QStringLiteral("aux1angle");   // 20261006 ZJH 辅助点 1 角度
     QString strAux2Angle = QStringLiteral("aux2angle");   // 20261006 ZJH 辅助点 2 角度
     QString strAux3Angle = QStringLiteral("aux3angle");   // 20261006 ZJH 辅助点 3 角度
+    // 20261007 ZJH P2-4a 节点这一拍实际写了哪些辅助点（位 k = aux k；BV 粗定位节点按工具类型 / 输出模式给）。请求要辅助点（nAuxMask）而
+    // 这一位没置：端口按「端口拒绝」报（同装配期 / 发请求前的口径，不拿没写的 (0,0) 去重构）；节点没有这一项 = 不看
+    QString strAuxMask = QStringLiteral("auxMask");
     QString strCandidate = QStringLiteral("candidate");   // 20261006 ZJH 成功的模板号
+    // 20261007 ZJH P2-4b 定位图的图幅（BV 粗定位节点做完位置的取图变换后的宽高；90° / 270° 与相机原图宽高互换）。节点给了（>0）就用它当
+    // PosResult 的图像尺寸并记进缓存（BV 把变换后的图幅交给对位库，B:35186-35192），没给按帧的宽高（原图，变换恒等时两者相同；
+    // 20261007 ZJH 评审 M1：定位节点的旋转参数是 90 / 270 时互换后再用，同 imageSize() 没拍过时的规则）
+    QString strImageWidth = QStringLiteral("imageWidth");
+    QString strImageHeight = QStringLiteral("imageHeight");
     QString strErr = QStringLiteral("err");               // 20261006 ZJH BV 错误号（0 = 成功；非 0 = 没找到，文本「Err:%d」）
     QString strOk = QStringLiteral("ok");                 // 20261006 ZJH 节点自己的判定（有这一项且为假 = 没找到）
     // ---- 临时参数（PosRequest → 定位节点参数，只对这一轮生效；节点类型没声明这个键就不下发）----
@@ -85,6 +98,10 @@ struct AlignPortKeys {
     QString strParamProduct = QStringLiteral("product");
     // 20261006 ZJH P1-7 定位节点的品种模板参数（JSON 对象，键 = 品种下标）：hasProductTemplate 只看它有没有这个品种的键
     QString strParamProducts = QStringLiteral("products");
+    // 20261007 ZJH P2-4b 定位节点的旋转参数（"0" / "90" / "180" / "270"）：工位还没拍过、图像尺寸只能问相机（原图宽高）时，
+    // 以及拍了而节点没报图幅（评审 M1）时，登记的定位节点转了 90° / 270° 就把宽高互换（quarterTurned）；空串 = 不看。
+    // 取值与 BV 粗定位节点的取值表（bv::rotationParamValues）一致，用例钉住
+    QString strParamRotation = QStringLiteral("rotation");
 
     // 20261006 ZJH 辅助点 k（0..3）的 x / y / 角度键（越界给空串 = 不用）
     QString auxX(int k) const;
@@ -129,6 +146,9 @@ public:
     void beginClose();
     bool isOpen() const;                               // 20261006 ZJH 门开着（任意线程，读锁里读）
     bool isPoisoned() const { return m_bPoisoned.load(); }   // 20261006 ZJH 评审 F1：关门等读者超限过，端口已作废（需重启程序）
+    // 20261007 ZJH P2-4b 工位定义 def 里、lstMarkNodes 中第一个在流程里的定位节点的旋转参数（键 strRotationKey）是不是 90° / 270°
+    //（是 = 定位图与相机原图宽高互换）。键名空、节点都不在、参数没写（缺省 0°）都返回假。纯函数，任意线程
+    static bool quarterTurned(const vision::StationDef& def, const QStringList& lstMarkNodes, const QString& strRotationKey);
     // 20261006 ZJH 重装之后清掉记下的曝光 / 增益基准与图像尺寸缓存（相机对象整批重建，回到方案值；控制线程）
     void resetBaselines();
     // 20261006 ZJH 设备窗口在线改了某台相机的曝光 / 增益（进了重连回放副本）：记下的基准跟着换，免得下一次「回到基准」把工程师改的值盖回去
@@ -167,8 +187,9 @@ private:
     // 20261006 ZJH 一台相机的一个参数切到 dValue（bBaseline = 品种级：同时换基准）或回到基准（bUse 为假）
     bool switchFeature(const QString& strCamera, const QString& strKey, bool bUse, double dValue, bool bBaseline, const std::atomic<bool>& bStop,
                        QString* pErr);
-    // 20261006 ZJH 评审 F1：定位节点类型声明了这几个辅助点输出没有（aux0..aux(n−1) 的 x / y 键都要声明）；不全时写原因（点名缺哪个键）
-    bool auxOutputsDeclared(const QString& strNodeType, int nAuxNeeded, const AlignPortKeys& keys, QString* pErr) const;
+    // 20261006 ZJH 评审 F1：定位节点类型声明了这几个辅助点输出没有（要的每个 aux k 的 x / y 键都要声明）；不全时写原因（点名缺哪个键）。
+    // 20261006 ZJH P2-2a 评审 m3：nAuxMask 第 k 位 = 要 aux k（PosRequest::nAuxMask）
+    bool auxOutputsDeclared(const QString& strNodeType, int nAuxMask, const AlignPortKeys& keys, QString* pErr) const;
     // 20261006 ZJH 位置工位的触发相机（相机来源取第一台相机；文件 / 文件夹来源返回空 = 用 fireTrigger）
     static QString triggerCameraOf(const vision::StationRunner* pRunner);
 

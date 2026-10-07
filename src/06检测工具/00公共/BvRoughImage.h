@@ -79,7 +79,8 @@ inline bool gammaIsIdentity(double dGamma) {
 
 // 20261006 ZJH P1-5b 软件 Gamma（BV vpGammaCorrection：参数 0~10、查 256 项表，公式闭源，09 §J、09-Q15）。
 // Quartz 取 out = round(255·(in/255)^γ)（OpenCV 常见口径：γ<1 提亮、γ>1 压暗），差异登记表 P1-5b 记为近似、待现场图对拍。
-// 在彩色转灰之前对整幅图做（BV 取图变换顺序：旋转 → 镜像 → Bayer → Gamma → 预处理，S-RT-03），多通道逐通道同一张表。
+// 在彩色转灰之前对整幅图做，多通道逐通道同一张表。20261007 ZJH P2-4b 订正：BV 取图变换的顺序按源码是 Gamma（就地改源图）→ Bayer →
+// 旋转 → 镜像 → 形态学（vsDisplayModule.cpp:162-264，S-RT-03 订正、R-117），Gamma 在最前；整条管线见 BvImageTransfer.h 的 applyImageTransfer。
 // 规则：γ 不变换 → 原样返回（不拷像素）；非 8 位图 → 失败（256 项表只对 8 位有定义），调用方记该方式的「定位失败」码
 inline bool applySoftGamma(const HalconCpp::HImage& hoIn, double dGamma, HalconCpp::HImage* pOut, QString* pErr) {
     // 20261006 ZJH 不变换：原样（最常见的情形，零开销）

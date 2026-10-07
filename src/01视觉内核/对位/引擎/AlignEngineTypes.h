@@ -16,12 +16,15 @@
 #include <QtGlobal>         // qint64 / quint64
 #include <array>            // P1..P5
 #include <functional>       // 状态监听回调
+#include <memory>           // 20261007 ZJH P2 收口 M2：品种动作回执（shared_ptr）
+#include <mutex>            // 20261007 ZJH 回执的锁
 
 namespace quartz::align {
 
 // 20261005 ZJH 内部错误码（BV ErrType 原值；enum class 的 switch 不写 default，漏项由 /w44062 报）
 enum class AlignErrCode : int {
     Ok = 0,                              // 20261005 ZJH eOK
+    PlatformPosNumError = 1004,          // 20261006 ZJH P2-2b 评审 m6 ePlatformPosNumError：平台位置数错误（BV FAAC 跨 PC 模式 2 位置号越界借用这个码）
     ProductIndexOutOfRange = 2000,       // 20261005 ZJH eProductIndexIsOutRange：品种号越界
     ProductDataNull = 2001,              // 20261005 ZJH eProductDataIsNull：品种为空
     CalibDataNull = 2003,                // 20261005 ZJH eCalibDataIsNull：产品标定信息为空（FCLB / FCCI）
@@ -30,11 +33,28 @@ enum class AlignErrCode : int {
     ProductDataErr = 2006,               // 20261005 ZJH eProductDataErr：品种数据异常（Quartz：品种带 P1 不支持的功能）
     SaveProductDataFail = 2007,          // 20261005 ZJH eSaveProductDataFail：品种保存失败
     AlignOffsetIndexErr = 2008,          // 20261005 ZJH eAlignOffsetIndexIsErr：补偿号越界
+    ProductSizeNull = 2009,              // 20261006 ZJH P2-3 eProductsizeIsNull：产品尺寸为空（FVPC 读尺寸）
     ObjectSearchToolInvalid = 2010,      // 20261005 ZJH eObjectSearchToolInvalid：对象模板无效（Quartz：位置没映射对象节点）
     TargetSearchToolInvalid = 2011,      // 20261005 ZJH eTargetSearchToolInvalid：目标模板无效
     CalibSearchToolInvalid = 2015,       // 20261005 ZJH eCalibObjectSearchToolInvalid：标定模板无效（Quartz：位置没映射标定节点）
+    ProductIndexFaOutOfRange = 2016,     // 20261006 ZJH P2-2b eProductIndexFaIsOutRange：大品种号越界（FPEP / FPCP / FPRN）
+    ProductIndexChdOutOfRange = 2017,    // 20261006 ZJH eProductIndexChdIsOutRange：小品种号越界
+    ProductIndexAllOutOfRange = 2018,    // 20261006 ZJH eProductIndexAllOutRange：全局品种号越界
+    ProductNewFailed = 2019,             // 20261006 ZJH eProductNewIsFailed：新建品种失败（FPCP 整族复制补小品种）
+    ProductEmptyFailed = 2020,           // 20261006 ZJH eProductEmptyIsFailed：大品种清空失败
+    ProductChdEmptyFailed = 2021,        // 20261006 ZJH eProductChdEmptyIsFailed：小品种清空失败（BV FPCP 小品种复制失败也借这个码）
+    ProductCopyFailed = 2022,            // 20261006 ZJH eProductCopyIsFailed：品种复制失败
+    ProductNameLengthOutOfRange = 2023,  // 20261006 ZJH eProductIndexNameLengthIsOutRange：品种名长度越界（FPRN 的 P3）
+    ObjectProductSizeWarn = 2024,        // 20261006 ZJH eObjectProductSizeWarn：对象尺寸复核超差（S-IN-04）
+    TargetProductSizeWarn = 2025,        // 20261006 ZJH eTargetProductSizeWarn：目标尺寸复核超差
+    ObjectProductAngleWarn = 2026,       // 20261006 ZJH eObjectProductAngleWarn：对象角度复核超差（X-47 修正开关打开时才可能）
+    TargetProductAngleWarn = 2027,       // 20261006 ZJH eTargetProductAngleWarn：目标角度复核超差
+    ObjectImageSizeWarn = 2028,          // 20261006 ZJH eObjectImageSizeWarn：对象相对图像中心的偏差超出图像（FGAP）
+    TargetImageSizeWarn = 2029,          // 20261006 ZJH eTargetImageSizeWarn：像点超出图像（FTGG / FOBG）
+    ImageCenterSizeWarn = 2030,          // 20261006 ZJH eImageCenterSizeWarn：目标相对图像中心的偏差超出图像（FGTC）
     SearchToolSearchFailed = 2032,       // 20261005 ZJH eSearchToolSearchFailed：定位失败（附位置）
     CalibSearchErr = 2033,               // 20261005 ZJH eCalibSearchErr：标定走位后定位失败
+    SetVirtualAlnFail = 2036,            // 20261006 ZJH P2-3 eSetVirtualAlnFail：设置虚拟 Mark 失败（虚拟对象示教：没开虚拟对象、D 轴不一致、偏移求不出）
     CameraNotGrab = 3000,                // 20261005 ZJH eCameraNotGrab：相机未在采集
     CameraGrabTimeOut = 3001,            // 20261005 ZJH eCameraGrabTimeOut：采集超时（附未到图位置）
     CameraOffline = 3002,                // 20261005 ZJH eCameraOffline：相机掉线
@@ -46,9 +66,12 @@ enum class AlignErrCode : int {
     CommProRegPackErr = 4005,            // 20261005 ZJH eCommProRegPackReadErr：寄存器打包失败（整数化越界等）
     CommProRegAnalysizeReadDataErr = 4006,      // 20261005 ZJH 解析读取数据失败（PLC 拒绝 / 应答不对）
     CommProRegAnalysizeWriteResultErr = 4008,   // 20261005 ZJH 解析写入结果失败（回复写不出去）
+    GetTargetMarkPlatformPosIndexErr = 4021,    // 20261006 ZJH P2-2b eGetTargetMarkPlatformPosIndexErr：跨 PC 读回的目标位置号不在 [N/2, N)
     CmdParamIsError = 5000,              // 20261005 ZJH eCmdParamIsError：指令参数不正确
     CmdCommCommandUnknow = 5001,         // 20261005 ZJH eCmdCommCommandUnknow：指令不存在 / 未实现 / 握手失败
+    CalibWholeDmcodeFailed = 6000,       // 20261006 ZJH eCalibWholeDmcodeFailed：未开启全局靶标（二维码）标定（FAFO 目标步，关联标定归 P6）
     CalibExecuteFailed = 6004,           // 20261005 ZJH eCalibExecuteFailed：标定计算失败
+    CalibTargetMarkEnable = 6008,        // 20261006 ZJH eCalibTargetMarkEnable：关联模板未开启（FAFO 对象步，关联标定归 P6）
     CalibPlatformRefineMovePosErr = 6005,   // 20261005 ZJH eCalibPlatformRefineMovePosErr：求精走位个数不是 3
     GetCalibPlatformAxisMovePosFailed = 6011,   // 20261005 ZJH eGetCalibPlatformAxisMovePosFailed：标定走位生成失败 / 个数不对
     ExecuteCalibrateForObjectBenchFailed = 6012,   // 20261005 ZJH eExecuteCalibrateForObjectBenchFailed：对象基准位计算失败
@@ -71,9 +94,12 @@ enum class AlignErrCode : int {
     SetAlignerMaxTimeFail = 8003,        // 20261005 ZJH eSetAlignerMaxTimeFail：最多次数越界
     BeyondAlignOffSetRange = 8005,       // 20261005 ZJH eBeyondAlignOffSetRange：补偿超上限
     SetAlignOffSetFail = 8006,           // 20261005 ZJH eSetAlignOffSetFail：设置补偿 / 精度失败（读备用轴位失败也借用这一句）
+    TargetFixOffsetError = 8014,         // 20261006 ZJH eTargetFixOffsetError：目标（固定）补偿功能未开启（FAFO 计算步）
+    GetIsMarkPlatformPosError = 8015,    // 20261006 ZJH P2-2b eGetIsMarkPlatformPosError：Mark 平台坐标无效（FGTW / FGOW / FWLD / FWDR 换算失败）
     MulAlignNumOver = 8016,              // 20261005 ZJH eMulAlignNumOver：限定次数内未达对位精度（闭环对位）
     EngineStopped = 9100,                // 20261005 ZJH Quartz 补：停止运行打断了这条指令（S-RT-02 / S-MV-06）
-    AlignNotImplemented = 9101           // 20261005 ZJH Quartz 补：P1 不做的分支（FCLB 的 nMarkType 0 / 5 等，归 P6）
+    AlignNotImplemented = 9101,          // 20261005 ZJH Quartz 补：P1 不做的分支（FCLB 的 nMarkType 0 / 5 等，归 P6）
+    ManualPickFailed = 9102              // 20261006 ZJH P2-2b Quartz 补：手动选点没选成（取消 / 超时 / 界面没接上；BV 没有超时，QU-10）
 };
 
 // 20261005 ZJH 对位库错误号（AlignError −1…−10）→ 内部错误码 7100…7109；None 与非法值给 AlignDeviationFailed（调用方只在失败时调）
@@ -81,6 +107,21 @@ AlignErrCode alignErrCodeOf(AlignError eErr);
 
 // 20261005 ZJH 错误码的说明（已翻译，状态栏用）
 QString alignErrCodeText(AlignErrCode eCode);
+
+// 20261006 ZJH P2-2a 评审 m3：辅助点要求改成**按位置的掩码**（原 alignAuxPointsNeeded 按品种给一个个数，每个位置两侧都要 aux0..aux(n−1)，过严）。
+// 第 k 位 = 要 aux k（x / y 两个输出）；拍照请求（PosRequest::nAuxMask）、装配期节点输出核对、导入告警三处共用这一组函数
+inline constexpr int kAlignAuxMask0 = 0x1;   // 20261006 ZJH aux0（重构的公共边 / 横边；2v2 方式 3–6 辅助边的起点）
+inline constexpr int kAlignAuxMask1 = 0x2;   // 20261006 ZJH aux1（重构的侧边 / 竖边；2v2 方式 3–6 辅助边的终点）
+inline constexpr int kAlignAuxMask2 = 0x4;   // 20261006 ZJH aux2（4v4 方式 8–11 权重解的圆心）
+// 20261006 ZJH 位置 nPos（0..N−1）上的定位节点要带回哪些辅助点（每侧下标 k = nPos mod 每侧点数，对象与目标同口径）：
+//   2v2：方式 3 在 k=1、方式 4 在 k=0、方式 5/6 在两侧下标都要 aux0|aux1（位姿直接读辅助边，主会话裁定纳入口径）；方式 7/8 重构两点都要 aux0|aux1；
+//   4v4：方式 1/3/9/11 重构四点都要 aux0|aux1；方式 8–11 只在圆位置（nCirclePos 越出 0..3 按 0）要 aux2；
+//   5v5（只分离 N=10，方式 2/4）：圆位置以外的四点要 aux0|aux1（圆位置不在 0..4 时 BV 不重构，都不要）；其余 0
+int alignAuxMaskAt(const AlignLayout& layout, const AlignSolveParam& solve, int nPos);
+// 20261006 ZJH 全部位置的掩码按位或（导入告警「要 aux1 以上」用）
+int alignAuxMaskAll(const AlignLayout& layout, const AlignSolveParam& solve);
+// 20261006 ZJH 掩码的文字（报错点名用，英文标识符不翻译）：从 aux0 起连续两个以上写 "aux0..auxN"，否则逐个列出（"aux2" / "aux0, aux2"）；0 为空
+QString alignAuxMaskText(int nMask);
 
 // 20261005 ZJH 引擎选项（缺省 = BV 口径；用例可以把节拍调短，生产不改）
 struct AlignEngineOptions {
@@ -106,6 +147,116 @@ struct AlignEngineOptions {
     //（按上面的规则：缺省拒收、沿用上一次对位指令留下的粘滞号；AcceptAsZeroGroup 时为零补偿）；
     // 真 = 按意图用 P4 / P5 解出的补偿号（v−1 或 v−101）
     bool bAlignAfterSearchUseOffsetIndex = false;
+    // ---- 20261006 ZJH P2-2b ----
+    int nFcpiSettleMs = 500;             // 20261006 ZJH FCPI 投递「切显示工位」后等多久再回复（BV Sleep(500)，S-CMD-17；用例调短）
+    // 20261006 ZJH FCPI 工位号的上限（BV GetPlatformNum：系统里的对位工位数）。组合根按 align 段的工位数给；
+    // QZ-20：参数 0..4 兼容，向上扩展到实际工位数（BV 只认 0..4）
+    int nSystemPlatformNum = 1;
+    // ---- 20261006 ZJH P2-3 ----
+    // 20261006 ZJH D-149【兼·修正开关】FVAS 改的「虚拟对象使能」与 FVPC 读入的「产品尺寸」何时进对位计算。BV 两者都只写品种数据并落盘，
+    // 不写对位工具里的那份参数（SetCurProductVirtualAln B:40445-40470；FVPC 只把位置虚拟模式同时写进工具，尺寸不写，VA:30117-30184），
+    // 对位工具要到下一次重载（切到别的品种 / 程序启动）才换成新值。缺省假 = 照 BV：引擎在启动与切品种时锁存这两项，之后的 FVAS / FVPC
+    // 只落盘、对位仍用锁存值；真 = 修正：改了即在下一条指令生效。
+    // 20261007 ZJH P2-3 评审 M1：界面（对位品种页）改品种参数同 BV 的产品设置窗——请求一次重载（AlignEngine::reloadToolParams），下一条指令就换
+    bool bApplyVirtualParamsNow = false;
+    // ---- 20261007 ZJH P2 收口 M2 ----
+    // 20261007 ZJH FPEP / FPCP 回复 PLC 之前等「定位模板已同步到运行实例」回执的上限（BV 在指令里同步删 / 拷模板目录，Quartz 由监听方在
+    // 方案写线程上改节点参数、热更新到位置工位）。超时按失败回、记品种动作的失败码；0 = 不等（只看监听方当场给的结论）
+    int nProductOpAckTimeoutMs = 5000;
+};
+
+// 20261006 ZJH P2-2b FCPI 切显示工位的事件（S-CMD-17、08-UI-14）：nIndex = PLC 的 P1 原值（0 = 全部工位，k = 第 k 个工位）。
+// 在**引擎线程**上调，不得阻塞（界面实现应投递到主线程，P2-5 接）；「同值不重复切换」由接收方判（BV 主窗口只在索引与上次不同时切，
+// VisionASMDLG.cpp:4064-4075）——引擎每条 FCPI 都发
+using AlignDisplaySwitchFn = std::function<void(int nIndex)>;
+
+// 20261006 ZJH P2-2b FPEP / FPCP 对模板的动作（BV ProductEmpty 清品种目录里的模板、ProductCopy 逐个复制各类模板库）。
+// 模板在 Quartz 里属位置工位的节点参数（P1-7 按品种切模板），引擎够不着方案，只发事件；组合根 / 界面接（P2-5），没接时只记日志。
+// 20261007 ZJH P2 收口 M2：事件带回执，引擎等「已应用到运行实例」再回复 PLC（上限 nProductOpAckTimeoutMs）；没接监听仍只记日志（D-142 订正）
+enum class AlignProductOp {
+    Cleared,   // 20261006 ZJH 品种 nDst 被清空：它的定位模板（目标 / 对象 / 标定）应一并清掉
+    Copied     // 20261006 ZJH 品种 nSrc 复制到 nDst：nSrc 的定位模板应复制给 nDst
+};
+// 20261007 ZJH P2 收口 M2：品种动作的回执（D-142 订正、D-213）。引擎发事件时附一份，监听方（界面主线程 / 无头的引擎线程）把定位模板改完后
+// complete；引擎在回复 PLC 之前分片轮询 poll（照手动选点「发起 → 轮询」：看停止标志、有上限）。fnApplied 是「改动已应用到运行实例」的探针——
+// 写进方案只是第一步，位置工位要在下一拍之前把参数应用到节点，回执才算数（探针在引擎线程上调：1 应用了、0 还没、−1 失败并写原因）
+class AlignProductOpReceipt {
+public:
+    enum class State { Pending, Applied, Failed };   // 20261007 ZJH 还在等 / 已应用 / 失败
+    // 20261007 ZJH 监听方：同步做完了。bOk 假 = 没同步成（strWhy 说原因）；fnApplied 空 = 不必再等运行实例
+    void complete(bool bOk, const QString& strWhy, std::function<int(QString*)> fnApplied = {}) {
+        std::lock_guard<std::mutex> lock(m_mutex);   // 20261007 ZJH 与 poll 互斥
+        m_bDone = true;                              // 20261007 ZJH 有结论了
+        m_bOk = bOk;                                 // 20261007 ZJH 成败
+        m_strWhy = strWhy;                           // 20261007 ZJH 原因
+        m_fnApplied = std::move(fnApplied);          // 20261007 ZJH 应用探针
+    }
+    // 20261007 ZJH 引擎线程：查状态（不阻塞）。失败时 *pWhy 写原因
+    State poll(QString* pWhy) {
+        std::function<int(QString*)> fn;             // 20261007 ZJH 探针副本（锁外调）
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (!m_bDone) return State::Pending;     // 20261007 ZJH 监听方还没处理
+            if (!m_bOk) {                            // 20261007 ZJH 同步失败
+                if (pWhy != nullptr) *pWhy = m_strWhy;
+                return State::Failed;
+            }
+            fn = m_fnApplied;                        // 20261007 ZJH 拷探针
+        }
+        if (!fn) return State::Applied;              // 20261007 ZJH 不必再等运行实例
+        QString strWhy;                              // 20261007 ZJH 探针给的原因
+        const int n = fn(&strWhy);                   // 20261007 ZJH 问一次
+        if (n > 0) return State::Applied;            // 20261007 ZJH 应用了
+        if (n == 0) return State::Pending;           // 20261007 ZJH 还在队里
+        if (pWhy != nullptr) *pWhy = strWhy;         // 20261007 ZJH 应用失败
+        return State::Failed;
+    }
+
+private:
+    std::mutex m_mutex;                          // 20261007 ZJH 护下面四项
+    bool m_bDone = false;                        // 20261007 ZJH 监听方给过结论
+    bool m_bOk = false;                          // 20261007 ZJH 结论
+    QString m_strWhy;                            // 20261007 ZJH 失败原因
+    std::function<int(QString*)> m_fnApplied;    // 20261007 ZJH 应用探针
+};
+
+struct AlignProductOpEvent {
+    AlignProductOp eOp = AlignProductOp::Cleared;   // 20261006 ZJH 动作
+    int nSrc = -1;                                  // 20261006 ZJH 源品种（0 起；清空时为 −1）
+    int nDst = -1;                                  // 20261006 ZJH 目的品种（0 起）
+    std::shared_ptr<AlignProductOpReceipt> pReceipt;   // 20261007 ZJH P2 收口 M2：回执（引擎发事件时恒给；监听方处理完 complete）
+};
+// 20261006 ZJH 品种动作的监听：在引擎线程上调，不得阻塞（20261007 ZJH P2 收口 M2：处理完在回执上 complete，引擎回复 PLC 之前等它）
+using AlignProductOpListener = std::function<void(const AlignProductOpEvent&)>;
+
+// 20261006 ZJH P2-3 虚拟对象示教的一步（BV「计算虚拟对象位置」对话框 CDlgCalcuVirtualObject 的按钮，08 §4.4.2；界面在 P2-5）。
+// 界面经 AlignEngine::postVirtualTeach 投进引擎线程执行，一律不回复 PLC；结果看状态快照的 virtualTeach
+enum class AlignVirtualTeachOp {
+    SnapObject,      // 20261006 ZJH 拍对象位置 nPos（BV SingleCameraAlignerObjectSearchExFOBJ：同 FOBJ 单位置，写对象结果槽与轴位槽、按规则落盘）
+    SnapVirtual,     // 20261006 ZJH 拍虚拟对象位置 nPos（BV FVOJ：读 PLC 当前轴位、虚拟对象模板只用模板 0，写虚拟对象结果槽，不落盘）
+    Compute,         // 20261006 ZJH 按两张结果槽求偏移（BV CalculateObjectToVirtualMarkOffset，扩展号 nEx）
+    ComputeManual,   // 20261006 ZJH 手输偏移（BV CalculateObjectToVirtualMarkOffset_NoVirtualSearch，只不分离 N=2；vecManual N 个）
+    Save             // 20261006 ZJH 存偏移（BV SetAndSaveVirtualMarkOffset：vecOffsets N 个写进第 k + N·nEx 项并落盘；品种没开虚拟对象时什么都不改）
+};
+struct AlignVirtualTeachRequest {
+    AlignVirtualTeachOp eOp = AlignVirtualTeachOp::SnapObject;   // 20261006 ZJH 哪一步
+    int nPos = 0;                 // 20261006 ZJH 拍照的位置（0 起；SnapObject / SnapVirtual）
+    int nEx = 0;                  // 20261006 ZJH 扩展号（Compute / ComputeManual / Save；越出 [0, 扩展数] 按 0）
+    QVector<Vec2> vecManual;      // 20261006 ZJH 手输偏移（ComputeManual，Mark 坐标系 mm，N 个）
+    QVector<Vec2> vecOffsets;     // 20261006 ZJH 要存的偏移（Save，N 个）
+    // 20261007 ZJH P2-5b 评审 m3：请求号（postVirtualTeach 投递时分配、调用方填的值被覆盖；本引擎对象内单调递增、从 1 起）。
+    // 引擎做完这一步把它回显到 AlignVirtualTeachState::nLastRequestId——界面按号对，超时后迟到的完成不会被下一步认领
+    quint64 nRequestId = 0;
+};
+// 20261006 ZJH P2-3 虚拟对象示教的状态（状态快照里带着；只在引擎线程上改）
+struct AlignVirtualTeachState {
+    quint64 nSeq = 0;             // 20261006 ZJH 处理完的示教步数（投一步、等它涨）
+    bool bLastOk = false;         // 20261006 ZJH 最近一步成没成
+    QString strLastError;         // 20261006 ZJH 最近一步失败的原因（已翻译）
+    QVector<bool> vecObjectOk;    // 20261006 ZJH 各位置对象结果槽有没有有效结果（N 个）
+    QVector<bool> vecVirtualOk;   // 20261006 ZJH 各位置虚拟对象结果槽有没有有效结果（N 个）
+    QVector<Vec2> vecOffsets;     // 20261006 ZJH 最近一次 Compute / ComputeManual 算出的偏移（N 个；分离时后半为 0）
+    quint64 nLastRequestId = 0;   // 20261007 ZJH P2-5b 评审 m3：最近处理完的那一步的请求号（0 = 还没处理过；界面按它认自己那一步）
 };
 
 // 20261005 ZJH 一个结果槽的摘要（界面与用例看）
@@ -153,6 +304,7 @@ struct AlignEngineStatus {
     int nMultiTargetIndex = 0;              // 20261005 ZJH 粘滞：多目标号
     bool bHasOutputs = false;               // 20261005 ZJH 有没有算过对位
     AlignOutputs lastOutputs;               // 20261005 ZJH 最近一次对位的 P / C / O / A
+    AlignVirtualTeachState virtualTeach;    // 20261006 ZJH P2-3 虚拟对象示教的状态
     // ---- 通信 ----
     BvIoError eLastIoError = BvIoError::None;   // 20261005 ZJH 最近一次读写失败的分类
     QString strLastIoError;                 // 20261005 ZJH 最近一次读写失败的原文

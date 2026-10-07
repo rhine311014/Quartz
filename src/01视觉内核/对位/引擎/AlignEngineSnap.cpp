@@ -5,7 +5,10 @@
 //     21496-22511（FOBC）、26891-29567（FCNT）、31379-31626（SetDefault*SearchMarkPos）；vsBaseVisionAlign.cpp（下称 B）33754-34198（切曝光）。
 //
 // 每个执行体的骨架（S-SNP-01）：预检 →［切曝光］→ 取轴位 → 写轴位槽 → 延时 → 采图 + 设候补区间搜索 → 重试 → 写结果槽（失败也覆盖）
-// → 落盘（规则见 S-SNP-10）→ 回复。P1 不做的步骤：多标记点展开、手动选点、距离 / 角度复核（S-SNP-12 归 P2）、多目标槽与扩展槽（S-SNP-13 归 P2）、
+// → 落盘（规则见 S-SNP-10）→ 回复。20261006 ZJH P2-2b 接上：手动选点（重试之后，manualPickFailed）、拍照阶段的尺寸复核（snapSizeChecks，S-SNP-12）、
+// FGAP / FGTC 不读轴的分支（SnapSpec::bReadAxis）与各自的重拍延时、软件 Gamma 跨指令保持（m_mapStickyGamma）。
+// P1 不做的步骤：多标记点展开、距离 / 角度复核（S-SNP-12 归 P2，20261006 ZJH P2-2b 已接上）、多目标槽与扩展槽（S-SNP-13 归 P2，
+// 20261006 ZJH P2-2a 已接上：拍照写当前扩展槽与多目标槽，见 snapCommand / captureAndSearch / applyResults）、
 // 分离时把目标点投影到对象相机（只影响显示）、VDB 存图。
 //
 // 已登记的偏离（差异登记表 P1-4B）：
@@ -106,6 +109,22 @@ void AlignEngine::persistSearch(bool bTarget, bool bObject) {
     if (bObject) {
         data.vecObject = m_search.vecObject;
     }
+    // 20261006 ZJH P2-2a 扩展槽：组数按当前配置（盘上组数不同就按当前的重排），同样只换要存的一侧（目标 ProducetMultiExTarget、对象 ProducetMultiExObject）
+    if (data.vecEx.size() != m_vecEx.size()) {
+        AlignSearchExSlots exDefault;                              // 20261006 ZJH 一组空槽
+        exDefault.vecTarget.resize(shape.nPositionNum);            // 20261006 ZJH 目标 N 个
+        exDefault.vecObject.resize(shape.nPositionNum);            // 20261006 ZJH 对象 N 个
+        data.vecEx = QVector<AlignSearchExSlots>(m_vecEx.size(), exDefault);   // 20261006 ZJH 重排
+    }
+    // 20261006 ZJH 逐组换要存的一侧
+    for (int e = 0; e < m_vecEx.size(); ++e) {
+        if (bTarget) data.vecEx[e].vecTarget = m_vecEx[e].vecTarget;   // 20261006 ZJH 目标扩展槽
+        if (bObject) data.vecEx[e].vecObject = m_vecEx[e].vecObject;   // 20261006 ZJH 对象扩展槽
+    }
+    // 20261006 ZJH P2-2a 多目标槽随目标一起存（BV SaveTargetPosInfo 写 MutiTargetResult*）；没开多目标为空表、不写出
+    if (bTarget) {
+        data.vecMultiTarget = m_vecMultiTarget;
+    }
     QString strErr;   // 20261005 ZJH 落盘失败原因
     // 20261005 ZJH 原子写；失败只记（BV 不检查 Save*PosInfo 的返回值），内存照用
     if (!m_pStore->saveSearchData(m_nProduct, data, &strErr)) {
@@ -160,6 +179,10 @@ bool AlignEngine::precheckSnap(const SnapSpec& spec) {
             return false;
         }
     }
+    // 20261006 ZJH P2-2b 评审 m2：FGTP 不查定位工具（VA:35207-35227）——节点没映射时由位置端口在采图时拒（3003），PLC 同样收到失败
+    if (!spec.bCheckTool) {
+        return true;
+    }
     // 20261005 ZJH 模板有效（BV Check*SearchToolValid）：要拍的位置都映射了工位与该侧的定位节点
     const MarkSide eToolSide = spec.bCheckTargetTool ? MarkSide::Target : MarkSide::Object;   // 20261005 ZJH 查哪一侧
     for (int p : spec.vecPos) {
@@ -193,12 +216,12 @@ int AlignEngine::resolveStart(const SnapSpec& spec, int nPos) const {
 
 QHash<int, double> AlignEngine::switchExposure(const SnapSpec& spec, QSet<int>* pSwitched) {
     QHash<int, double> mapGamma;   // 20261005 ZJH 这一轮各位置的软件 Gamma（开关开才有）
-    // 20261005 ZJH FTGC / FOBC 的起始候补原值 < 0（PLC 写 0）：BV CameraExposureSetting 参数校验不过报 3010、整次不切（B:40161），只报警
-    if (spec.bExposureWithStart && spec.nStartRaw < 0) {
+    // 20261005 ZJH FTGC / FOBC 的起始候补原值 < 0（PLC 写 0）：BV CameraExposureSetting 参数校验不过报 3010、整次不切（B:40161），只报警。
+    // 20261006 ZJH P2-2b 评审 M8：FGAP 用 P2−1 原值同样如此
+    if ((spec.bExposureWithStart || spec.bExposureRaw) && spec.nStartRaw < 0) {
         logProcess(QCoreApplication::translate("AlignEngine", "切曝光参数错误（起始候补 %1），本次不切曝光").arg(spec.nStartRaw + 1));
         return mapGamma;   // 20261005 ZJH 不切
     }
-    const AlignTemplateSet& ts = (spec.eSide == MarkSide::Target) ? m_prodCmd.target : m_prodCmd.object;   // 20261005 ZJH 该侧的模板级曝光表
     // 20261005 ZJH 逐位置按（位置, 候补）取曝光、增益、Gamma（S-RT-05）；开关关的项回到相机基准（端口负责）
     for (int p : spec.vecPos) {
         // 20261006 ZJH 评审 F1：位置之间看停止标志——每个位置在控制锁忙时最多等两份锁（曝光、增益），4 个位置累加就会越过强杀时限
@@ -206,33 +229,54 @@ QHash<int, double> AlignEngine::switchExposure(const SnapSpec& spec, QSet<int>* 
             logProcess(QCoreApplication::translate("AlignEngine", "停止运行，切曝光中止"));
             break;   // 20261006 ZJH 后面的位置不再切（下一步取轴位 / 延时会看到停止标志收场）
         }
-        // 20261005 ZJH 候补：FTGC / FOBC 用起始候补（9 / ≥5 用解析后的起点，BV 原值越界是未定义），其余指令候补 0（缺省参数）
-        const int nCand = spec.bExposureWithStart ? resolveStart(spec, p) : 0;
-        AlignSearchShutter sh;   // 20261005 ZJH 该（位置, 候补）的设置；表里没有这个位置就全关
-        // 20261005 ZJH 表里有这个位置
-        if (p >= 0 && p < ts.vecShutters.size()) {
-            sh = ts.vecShutters[p][static_cast<std::size_t>(nCand)];
-        }
-        PosExposure exp;                     // 20261005 ZJH 下发内容
-        exp.nPosition = p;                   // 20261005 ZJH 位置
-        exp.strStation = positionStation(p); // 20261005 ZJH 工位
-        exp.bShutter = sh.bShutterEnable;    // 20261005 ZJH 开 = 表值；关 = 相机基准
-        exp.dShutterMs = sh.dShutterMs;      // 20261005 ZJH 曝光（ms）
-        exp.bGain = sh.bGainEnable;          // 20261005 ZJH 开 = 表值；关 = 相机基准
-        exp.dGain = sh.dGain;                // 20261005 ZJH 增益
-        QString strErr;                      // 20261005 ZJH 失败原因
-        // 20261005 ZJH 切换失败只报警、不中止（S-RT-05）；切成功的位置记下（「切后丢一帧」只对真切过的位置）。20261006 ZJH 带停止标志（评审 F1）
-        if (!m_pPort->setExposure(exp, m_bStop, &strErr)) {
-            logProcess(QCoreApplication::translate("AlignEngine", "[位置%1]相机曝光设置失败：%2").arg(p + 1).arg(strErr));
-        } else if (pSwitched != nullptr) {
+        // 20261005 ZJH 候补：FTGC / FOBC 用起始候补（9 / ≥5 用解析后的起点，BV 原值越界是未定义），其余指令候补 0（缺省参数）。
+        // 20261006 ZJH P2-2b 评审 M8：FGAP 用 P2−1 原值（≥5 时取表外 = 开关全关、回相机基准，与 BV GetEnable*SearchShutter 越界返回缺省一致）
+        const int nCand = spec.bExposureRaw ? spec.nStartRaw : (spec.bExposureWithStart ? resolveStart(spec, p) : 0);
+        bool bGamma = false;   // 20261006 ZJH P2-2b 这个（位置, 候补）开着 Gamma
+        // 20261005 ZJH 切换失败只报警、不中止（S-RT-05）；切成功的位置记下（「切后丢一帧」只对真切过的位置）
+        if (applyTemplateExposure(spec.eSide, p, nCand, &bGamma) && pSwitched != nullptr) {
             pSwitched->insert(p);
         }
         // 20261005 ZJH Gamma 开：这一轮用表值（软件变换，随定位请求下发）；关：用位置工位自己的（ImageRoi 的 Gamma）
-        if (sh.bGammaEnable) {
-            mapGamma.insert(p, sh.dGamma);
+        if (bGamma) {
+            mapGamma.insert(p, m_mapStickyGamma.value(p));
         }
     }
     return mapGamma;   // 20261005 ZJH 返回
+}
+
+bool AlignEngine::applyTemplateExposure(MarkSide eSide, int nPos, int nCand, bool* pbGamma) {
+    const AlignTemplateSet& ts = (eSide == MarkSide::Target) ? m_prodCmd.target : m_prodCmd.object;   // 20261005 ZJH 该侧的模板级曝光表
+    AlignSearchShutter sh;   // 20261005 ZJH 该（位置, 候补）的设置；表里没有这个位置就全关
+    // 20261005 ZJH 表里有这个位置、候补号合法
+    if (nPos >= 0 && nPos < ts.vecShutters.size() && nCand >= 0 && nCand < kPosCandidateSlots) {
+        sh = ts.vecShutters[nPos][static_cast<std::size_t>(nCand)];
+    }
+    PosExposure exp;                        // 20261005 ZJH 下发内容
+    exp.nPosition = nPos;                   // 20261005 ZJH 位置
+    exp.strStation = positionStation(nPos); // 20261005 ZJH 工位
+    exp.bShutter = sh.bShutterEnable;       // 20261005 ZJH 开 = 表值；关 = 相机基准
+    exp.dShutterMs = sh.dShutterMs;         // 20261005 ZJH 曝光（ms）
+    exp.bGain = sh.bGainEnable;             // 20261005 ZJH 开 = 表值；关 = 相机基准
+    exp.dGain = sh.dGain;                   // 20261005 ZJH 增益
+    QString strErr;                         // 20261005 ZJH 失败原因
+    // 20261005 ZJH 切换失败只报警（S-RT-05）。20261006 ZJH 带停止标志（评审 F1）
+    const bool bOk = m_pPort->setExposure(exp, m_bStop, &strErr);
+    if (!bOk) {
+        logProcess(QCoreApplication::translate("AlignEngine", "[位置%1]相机曝光设置失败：%2").arg(nPos + 1).arg(strErr));
+    }
+    // 20261006 ZJH P2-2b：BV 的 Gamma 是图像变换器的状态（m_vImageTransfer[pos].SetGammaPara），切过就一直保持到下一次切——
+    // 记进 m_mapStickyGamma，之后不切曝光的拍照（EnableSearchShutter 关、FSPE 之后）同样用它；关 = 撤回到位置工位自己的
+    if (sh.bGammaEnable) {
+        m_mapStickyGamma.insert(nPos, sh.dGamma);
+    } else {
+        m_mapStickyGamma.remove(nPos);
+    }
+    // 20261006 ZJH 输出 Gamma 开关（可空）
+    if (pbGamma != nullptr) {
+        *pbGamma = sh.bGammaEnable;
+    }
+    return bOk;   // 20261006 ZJH 端口切成功与否
 }
 
 bool AlignEngine::readPlcAxis(Axis3* pOut) {
@@ -326,7 +370,9 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
     arrEnabled[0] = true;   // 20261005 ZJH 模板 0 恒参与
     // 20261006 ZJH 评审 F1：当前品种要做 2v2 方式 7/8 的重构（R-002，对象与目标两侧都做）时，这一拍必须带回 aux0 与 aux1——
     // 告诉端口，定位节点不出这两个辅助点就当场拒（3003 点名），不拿 (0,0) 去重构
-    const int nAuxNeeded = isRestructRequired(m_ws.layout(), m_prodCmd.solve) ? 2 : 0;
+    // 20261006 ZJH P2-2a：4v4 / 5v5 重构同样要 aux0 / aux1，4v4 方式 8–11 的权重解还要 aux2（圆心）。
+    // 20261006 ZJH 评审 m3：按位置给（alignAuxMaskAt）——aux2 只在圆位置要、aux0 / aux1 只在用得到它们的位置要（含 2v2 方式 3–6 的辅助边）
+    const AlignLayout layout = m_ws.layout();   // 20261006 ZJH 对位形态
     QVector<PosRequest> vecReq;   // 20261005 ZJH 一组请求（一次上膛、按相机去重各戳一次）
     // 20261005 ZJH 逐位置建请求
     for (std::size_t i = 0; i < spec.vecPos.size(); ++i) {
@@ -338,12 +384,12 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
         req.nCandStart = vecRanges[i].first;          // 20261005 ZJH 候补区间起点
         req.nCandEnd = vecRanges[i].second;           // 20261005 ZJH 候补区间终点
         req.arrCandEnabled = arrEnabled;              // 20261005 ZJH 启用表
-        // 20261005 ZJH 这一轮的软件 Gamma
+        // 20261005 ZJH 这一轮的软件 Gamma（20261006 ZJH P2-2b：调用方给的是切曝光之后、跨指令保持的那份）
         if (mapGamma.contains(p)) {
             req.optGamma = mapGamma.value(p);
         }
         req.bDropFirstFrame = m_setDropFrame.contains(p);   // 20261005 ZJH QZ-23：刚切过曝光的位置先丢一帧
-        req.nAuxNeeded = nAuxNeeded;                        // 20261006 ZJH 这一拍要带回几个辅助点（评审 F1）
+        req.nAuxMask = alignAuxMaskAt(layout, m_prodCmd.solve, p);   // 20261006 ZJH 这个位置这一拍要带回哪些辅助点（评审 F1；评审 m3 按位置）
         req.nProduct = m_nProduct;                          // 20261006 ZJH P1-7 当前品种：定位节点用它自己的模板（FSPC 切品种后自然生效）
         vecReq.push_back(req);   // 20261005 ZJH 收进
     }
@@ -359,12 +405,35 @@ bool AlignEngine::searchOnce(const SnapSpec& spec, const std::vector<std::pair<i
         setError(AlignErrCode::CameraGrabFailed, {}, QCoreApplication::translate("AlignEngine", "位置端口回的结果个数不对"));
         return false;
     }
+    // 20261006 ZJH P2-2a：记下各位置这一帧的图像尺寸（BV m_vImageSearch，居中十字用）。评审 m7：BV 在相机线程里逐个位置「拿到帧就更新」，
+    // 与这一次整体采图成没成无关——所以放在采图失败判断之前，只看该位置拿到了帧
+    for (const PosResult& r : vecRes) {
+        // 20261006 ZJH 拿到帧的位置才记（宽高非正、位置越界由 noteImageSize 挡掉）
+        if (r.eSnap == PosSnapStatus::Ok) {
+            noteImageSize(r.nPosition, r.nImageWidth, r.nImageHeight);
+        }
+    }
     // 20261005 ZJH 采图失败（BV SnapSearchImage 失败：不搜、不写结果槽，回失败）
     if (!bSnap) {
         noteSnapFailure(vecRes, strErr);   // 20261005 ZJH 按结局归类记错误码
         return false;                      // 20261005 ZJH 采图失败
     }
     applyResults(spec, vecRes, vecRanges);   // 20261005 ZJH 写结果槽（成败都写，S-SNP-06）
+    // 20261006 ZJH P2-2a：对象侧顺带生成图像中心十字（BV 对象搜索附带 ExecuteAlnCrossBenchSearch 写 m_mpCrossBenchMarkImagePos，B:45457）——
+    // 不分离工位的居中基准就用这一份（只在真的搜过时生成：采图失败时 BV 不进搜索，十字缓存不动）
+    ensureP2Slots();
+    for (const PosResult& r : vecRes) {
+        // 20261006 ZJH 只认拿到帧的位置、位置号合法
+        if (r.eSnap != PosSnapStatus::Ok || r.nPosition < 0 || r.nPosition >= m_vecCrossBench.size()) {
+            continue;
+        }
+        // 20261006 ZJH 对象侧：十字 = (W/2, H/2)、角 0、OK（BV 浮点除）
+        if (spec.eSide == MarkSide::Object && r.nImageWidth > 0 && r.nImageHeight > 0) {
+            AlignSearchSlot& cross = m_vecCrossBench[r.nPosition];               // 20261006 ZJH 该位置的十字
+            cross.bValid = true;                                                // 20261006 ZJH OK
+            cross.coord = crossBenchImagePoint(r.nImageWidth, r.nImageHeight);  // 20261006 ZJH 图像中心、角 0、辅助点 0
+        }
+    }
     QVector<int> vecFailed;                  // 20261005 ZJH 定位失败的位置
     for (const PosResult& r : vecRes) {
         if (!r.bOk) vecFailed << r.nPosition;
@@ -408,6 +477,11 @@ void AlignEngine::applyResults(const SnapSpec& spec, const QVector<PosResult>& v
             slot.nCandidate = vecRanges[static_cast<std::size_t>(i)].first;             // 20261005 ZJH 区间起点
         }
     }
+    // 20261006 ZJH P2-2a：工作槽整侧拷进当前扩展号的扩展槽（BV SetTemp*MarkSearchResults_MultiEx，成败都拷）。
+    // 20261006 ZJH P2-2b：FGTW / FGTP / FGTC 只在整次成功后拷（BV 失败时直接返回、不调它），由执行体自己调
+    if (spec.bWriteExSlots && !spec.bDeferExImages) {
+        syncExImages(spec.eSide);
+    }
 }
 
 bool AlignEngine::searchWithRule(const SnapSpec& spec, const QHash<int, double>& mapGamma, SnapOutcome* pOut) {
@@ -430,6 +504,24 @@ bool AlignEngine::searchWithRule(const SnapSpec& spec, const QHash<int, double>&
             bCandidate = ts.bCandidateEnable;               // 20261005 ZJH 只看产品开关
             bSync = bCandidate && ts.bCandidateSync;        // 20261005 ZJH 成对同步
             break;
+        case CandidateRule::ProductFromStartNoSync:
+            bCandidate = ts.bCandidateEnable;               // 20261006 ZJH P2-2b FGOW：只看产品开关，没有同步分支
+            break;
+        case CandidateRule::FixedRange:
+            break;                                          // 20261006 ZJH P2-2b FGAP：区间由执行体定好（下面单独处理）
+    }
+    // 20261006 ZJH P2-2b FGAP：每位置 [n, n]，n 由执行体按 P2 与产品候补开关定好（26490-26531），不看任何开关
+    if (spec.eRule == CandidateRule::FixedRange) {
+        const int nCand = std::clamp(spec.nFixedCand, 0, kPosCandidateSlots - 1);                 // 20261006 ZJH 防御钳位
+        const std::vector<std::pair<int, int>> vecRanges(spec.vecPos.size(), {nCand, nCand});   // 20261006 ZJH 区间
+        bool bAllOkFixed = false;   // 20261006 ZJH 全成功
+        // 20261006 ZJH 采图失败
+        if (!searchOnce(spec, vecRanges, mapGamma, &pOut->results, &bAllOkFixed)) {
+            return false;
+        }
+        pOut->bSearched = true;           // 20261006 ZJH 搜过
+        pOut->bSearchOk = bAllOkFixed;    // 20261006 ZJH 结果
+        return true;                      // 20261006 ZJH 采图成功
     }
     const std::size_t nCount = spec.vecPos.size();   // 20261005 ZJH 位置个数
     // 20261005 ZJH 不走候补：每位置 [0, 0]
@@ -491,20 +583,26 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
         return out;
     }
     out.bPrecheckOk = true;   // 20261005 ZJH 通过
-    // 20261005 ZJH ② 切曝光：只在系统选项 EnableSearchShutter 打开时（S-RT-05）
+    // 20261005 ZJH ② 切曝光：只在系统选项 EnableSearchShutter 打开时（S-RT-05）。20261006 ZJH P2-2b 评审 m4：FGOW 一律不切
     QHash<int, double> mapGamma;   // 20261005 ZJH 各位置这一轮的软件 Gamma
     m_setDropFrame.clear();        // 20261005 ZJH 上一条指令没用掉的不留
-    if (m_ws.options.bSearchShutter) {
+    if (m_ws.options.bSearchShutter && spec.bSwitchExposure) {
         QSet<int> setSwitched;                           // 20261005 ZJH 真切成功的位置
-        mapGamma = switchExposure(spec, &setSwitched);   // 20261005 ZJH 切
+        switchExposure(spec, &setSwitched);              // 20261005 ZJH 切（20261006 ZJH P2-2b：Gamma 记进 m_mapStickyGamma）
         // 20261005 ZJH QZ-23 选项（缺省关 = 同 BV 不丢帧）
         if (m_opts.bDropFrameAfterExposureSwitch) {
             m_setDropFrame = setSwitched;
         }
     }
-    // 20261005 ZJH ③ 取轴位（目标三档 / 对象六档）
+    // 20261006 ZJH P2-2b：这一轮各位置的软件 Gamma = 图像变换器当前的状态（刚切过的，或之前切曝光 / FSPE 留下的）
+    for (int p : spec.vecPos) {
+        if (m_mapStickyGamma.contains(p)) {
+            mapGamma.insert(p, m_mapStickyGamma.value(p));
+        }
+    }
+    // 20261005 ZJH ③ 取轴位（目标三档 / 对象六档）。20261006 ZJH P2-2b：FGAP / FGTC 不读轴、不写轴位槽（03 §2.11 / §2.30）
     Axis3 axis;   // 20261005 ZJH 拍照时的平台轴位
-    const bool bAxis = (spec.eSide == MarkSide::Target) ? targetAxis(spec, &axis) : objectAxis(spec, &axis);
+    const bool bAxis = !spec.bReadAxis || ((spec.eSide == MarkSide::Target) ? targetAxis(spec, &axis) : objectAxis(spec, &axis));
     // 20261005 ZJH 取不到：BV 报「获取平台当前轴位失败」并回失败
     if (!bAxis) {
         return out;
@@ -513,6 +611,10 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
     out.axis = axis;      // 20261005 ZJH 记下
     // 20261005 ZJH ④ 写轴位槽：目标侧每个位置都写；对象侧对位用的每轮都写、Temp 槽只在非自动或第 1 轮写（VA.cpp:20419-20437）
     for (int p : spec.vecPos) {
+        // 20261006 ZJH P2-2b 不读轴的指令：轴位槽不动
+        if (!spec.bReadAxis) {
+            break;
+        }
         if (spec.eSide == MarkSide::Target) {
             m_search.vecTarget[p].axisPlatform = axis;   // 20261005 ZJH 目标轴位槽
             m_vecTargetAxisKnown[p] = true;              // 20261005 ZJH 有值了
@@ -524,6 +626,10 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
                 m_vecObjectAxisKnown[p] = true;
             }
         }
+    }
+    // 20261006 ZJH P2-2a：轴位同步写当前扩展槽（SetTemp*PlatformAxisPos_MultiEx）与多目标槽（SetTempMutiTargetPlatformPos，只目标侧）
+    if (spec.bReadAxis) {
+        syncExAxis(spec, axis);
     }
     // 20261005 ZJH ⑤ 延时：在读轴之后、采图之前（S-SNP-03）；分片睡，停止即打断
     const int nDelay = (spec.eSide == MarkSide::Target) ? m_prodCmd.nTargetSearchDelayMs : objectDelayMs();
@@ -539,10 +645,18 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
     // 20261005 ZJH ⑦ 重试：SearchTimes 开时最多再试 n 次，每次重新采图 + 同规则重搜（S-SNP-05）
     if (!out.bSearchOk && m_ws.options.bSearchRetry) {
         for (int k = 0; k < m_ws.options.nSearchTimes; ++k) {
-            // 20261005 ZJH 单位置 FCNT：重采前再等延时 2（VA.cpp:27310-27313，启用延时 2 时）
-            if (spec.bRetryDelay2 && m_prodCmd.bObjectSearchDelay2Enable && !sleepSliced(m_prodCmd.nObjectSearchDelay2Ms)) {
+            // 20261005 ZJH 单位置 FCNT：重采前再等延时 2（VA.cpp:27310-27313，启用延时 2 时）。
+            // 20261006 ZJH P2-2b：FGAP / FGOW 同样（26561-26564、64920-64923：开着延时 2 才等）
+            if ((spec.bRetryDelay2 || spec.bRetryObjectDelay2) && m_prodCmd.bObjectSearchDelay2Enable &&
+                !sleepSliced(m_prodCmd.nObjectSearchDelay2Ms)) {
                 setError(AlignErrCode::EngineStopped);
                 out.bSnapOk = false;   // 20261005 ZJH 当采图失败处理（不回成功）
+                return out;
+            }
+            // 20261006 ZJH P2-2b FGTC：重采前再等目标延时（17470 起每次重拍先 Sleep(nDelayTime)）
+            if (spec.bRetryTargetDelay && !sleepSliced(m_prodCmd.nTargetSearchDelayMs)) {
+                setError(AlignErrCode::EngineStopped);
+                out.bSnapOk = false;   // 20261006 ZJH 当采图失败处理
                 return out;
             }
             // 20261005 ZJH 重拍失败：整次按采图失败
@@ -554,6 +668,14 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
             if (out.bSearchOk) {
                 break;
             }
+        }
+    }
+    // 20261006 ZJH P2-2b ⑧ 手动选点（03 §1.5 第 8 步、04 §4.6）：重试之后仍失败、对应侧开了手动选点时，逐个请界面选点；选成按成功处理
+    if (out.bSnapOk && !out.bSearchOk && spec.bManualPick) {
+        const bool bEnabled = (spec.eSide == MarkSide::Target) ? m_ws.options.bManualAfTarSearchFail : m_ws.options.bManualAfObjSearchFail;   // 20261006 ZJH 该侧开关
+        // 20261006 ZJH 开着才弹
+        if (bEnabled) {
+            out.bSearchOk = manualPickFailed(spec, &out);
         }
     }
     return out;   // 20261005 ZJH 结局（成功时清掉中途记下的 2032 由调用方做）
@@ -601,13 +723,43 @@ void AlignEngine::noteSnapFailure(const QVector<PosResult>& vecRes, const QStrin
 // ============================================================================
 void AlignEngine::snapCommand(const BvCommand& cmd, MarkSide eSide, bool bCandidate) {
     const BvCmd eCmd = cmd.eCmd;   // 20261005 ZJH 指令
+    // 20261006 ZJH P2-2a 多目标号（分发器）：开着多目标时 FTGT 取 nP2−1、FTGC 取 nP3−1，越出 [0,8) 归 0（VA.cpp:1914-1958 / 2253-2302）
+    if (eSide == MarkSide::Target && m_ws.options.bEnableMultiTarget) {
+        m_nMultiTargetIndex = bvClampMultiTarget(bvParamIndex(bCandidate ? cmd.anP[2] : cmd.anP[1]));
+    }
     // 20261005 ZJH 入口预检：品种可用（BV 入口 CheckSysParamIsSafe + CheckProductIsSafe，失败回复失败；旗不动）
     if (!productAvailable(nullptr)) {
         replyResult(eCmd, BvResultKind::Fail);
         return;
     }
+    // 20261006 ZJH P2-2a 目标侧扩展号（执行体，VA.cpp:14077-14093 / 15988-16008）：开着多标定扩展且 TargetSearchExProduct 时，扩展号必须在
+    // [0, 扩展数 + 1]（BV 多放了一个，交给对位工具时再越界归 0），否则回失败。扩展号来源（寄存器协议）：FTGT 取 nP3−1；FTGC 只在
+    // ExProtocolType = 1（Reserved1）时取 nP4−1，否则是 −1——PLC 写 0 或 FTGC 没配 Reserved1 时都会回失败（照抄）
+    if (eSide == MarkSide::Target && extensionEnabled() && m_ws.options.bTargetSearchExProduct) {
+        int nExArg = -1;   // 20261006 ZJH 分发器给执行体的扩展号（缺省 −1）
+        // 20261006 ZJH FTGT：nP3−1
+        if (!bCandidate) {
+            nExArg = bvParamIndex(cmd.anP[2]);
+        } else if (m_ws.comm.nExProtocolType == 1) {
+            nExArg = bvParamIndex(cmd.anP[3]);   // 20261006 ZJH FTGC：nP4−1（要 Reserved1）
+        }
+        // 20261006 ZJH 越界：eCmdParamIsError「扩展号超出扩展数」，回失败
+        if (nExArg < 0 || nExArg > m_ws.nCalibExtensionNum + 1) {
+            setError(AlignErrCode::CmdParamIsError, {},
+                     QCoreApplication::translate("AlignEngine", "扩展号 %1 超出扩展数 %2").arg(nExArg + 1).arg(m_ws.nCalibExtensionNum));
+            replyResult(eCmd, BvResultKind::Fail);
+            return;
+        }
+        m_nExProductIndex = clampExIndex(nExArg);   // 20261006 ZJH SetAlignExProductIndex（= 扩展数 + 1 时归 0）
+    }
     BvPositionOptions po;              // 20261005 ZJH 位置码展开选项
-    po.nPositionNum = positionNum();   // 20261005 ZJH N（P1 不支持虚拟模式，虚拟模式值保持 −1）
+    po.nPositionNum = positionNum();   // 20261005 ZJH N
+    // 20261006 ZJH P2-3 码 11 的虚拟子集（03 §1.4、§1.7；FTGT VA:14185-14250、FTGC 16100-16170、FOBJ 20090-20150、FOBC 21570-21640）：
+    // 系统总开关开且当前品种该侧开着位置虚拟时，码 11 只拍实拍的两个位置。只有这四条指令看（FCNO / FGTW / FGTP 不看，R-098）；
+    // D-152：实拍子集越出位置数时按没开处理（positionVirtualPair 已挡）
+    std::array<int, 2> arrPair{};   // 20261006 ZJH 实拍的两个位置（只用来判能不能用）
+    po.nTargetVirtualMode = positionVirtualPair(MarkSide::Target, &arrPair) ? positionVirtualMode(MarkSide::Target) : -1;   // 20261006 ZJH 目标模式
+    po.nObjectVirtualMode = positionVirtualPair(MarkSide::Object, &arrPair) ? positionVirtualMode(MarkSide::Object) : -1;   // 20261006 ZJH 对象模式
     BvPositionSet set;                 // 20261005 ZJH 展开结果
     // 20261005 ZJH 位置码（S-REG-06）：不支持的码 BV 只设错误码、不回复（X-55【兼】，修正开关打开时回失败）；「已拍好」旗不动
     if (bvDecodePositionCode(eCmd, cmd.anP[0], po, &set) != BvPositionError::Ok) {
@@ -623,6 +775,7 @@ void AlignEngine::snapCommand(const BvCommand& cmd, MarkSide eSide, bool bCandid
         m_nCheckTargetDistanceIndex = set.nDistanceIndex;   // 20261005 ZJH 码 19 / 20 影响填哪一段
         setDefaultTargetSlots();
     } else {
+        m_nCheckObjectDistanceIndex = set.nDistanceIndex;   // 20261006 ZJH P2-2b FOBJ 码 19 / 20 的局部尺寸复核（FOBC 不置，解码器已给 0）
         setDefaultObjectSlots();
     }
     SnapSpec spec;                                        // 20261005 ZJH 拍照规格
@@ -634,8 +787,22 @@ void AlignEngine::snapCommand(const BvCommand& cmd, MarkSide eSide, bool bCandid
     spec.start = bCandidate ? bvDecodeCandidateStart(cmd.anP[1]) : BvCandidateStart();               // 20261005 ZJH 规则 S
     spec.bExposureWithStart = bCandidate;                 // 20261005 ZJH 候补指令切曝光带起始候补
     spec.bCheckTargetTool = (eSide == MarkSide::Target);  // 20261005 ZJH 查该侧模板
+    spec.bWriteExSlots = true;                            // 20261006 ZJH P2-2a FTGT / FTGC / FOBJ / FOBC 写扩展槽
     const SnapOutcome out = captureAndSearch(spec);       // 20261005 ZJH 拍照 + 定位
-    m_nCheckTargetDistanceIndex = 0;                      // 20261005 ZJH 指令结束清（03 §3.1）
+    // 20261006 ZJH P2-2b：距离索引留到指令结束再清（executeCommand 收尾，03 §3.1）——尺寸复核的局部检查还要用它
+    // 20261006 ZJH P2-2a 多目标槽（S-SNP-13）：结果写进工作槽之后，第 k 槽 = 工作槽目标整份拷贝；OK = 这次全部定位成功
+    //（BV FTGT 失败时反把 OK 置真，X-31【修】为置假，与 FTGC 一致）。采图前就失败的不动（BV 在写结果之前返回）
+    if (eSide == MarkSide::Target && m_ws.options.bEnableMultiTarget && out.bPrecheckOk && out.bAxisOk && out.bSnapOk) {
+        ensureP2Slots();
+        AlignSearchMultiTarget& mt = m_vecMultiTarget[m_nMultiTargetIndex];   // 20261006 ZJH 当前多目标槽
+        // 20261006 ZJH 逐位置拷（槽数与工作槽相同，ensureP2Slots 保证）
+        for (int p = 0; p < m_search.vecTarget.size() && p < mt.vecTarget.size(); ++p) {
+            const Axis3 axisKeep = mt.vecTarget[p].axisPlatform;   // 20261006 ZJH 槽自己的轴位（拍照时已同步写过）
+            mt.vecTarget[p] = m_search.vecTarget[p];               // 20261006 ZJH 像点、OK、模板号
+            mt.vecTarget[p].axisPlatform = axisKeep;               // 20261006 ZJH 轴位保留槽里的
+        }
+        mt.bOk = out.bSearchOk;   // 20261006 ZJH m_vbMutiTargetMarkOK[k]
+    }
     // 20261005 ZJH 预检 / 取轴 / 采图失败：BV 在写结果槽之前返回——不落盘，回失败，「已拍好」= 假
     if (!out.bPrecheckOk || !out.bAxisOk || !out.bSnapOk) {
         setSideSucceed(eSide, false);
@@ -651,6 +818,12 @@ void AlignEngine::snapCommand(const BvCommand& cmd, MarkSide eSide, bool bCandid
         return;
     }
     setError(AlignErrCode::Ok);       // 20261005 ZJH 成功：清掉同步 / 重试途中记下的 2032
+    // 20261006 ZJH P2-2b 尺寸复核（S-IN-04、S-SNP-12）：存完结果之后、回复之前；不过回失败、「已拍好」= 假（FTGT 距离 NG 无条件回失败）
+    if (!snapSizeChecks(spec)) {
+        setSideSucceed(eSide, false);
+        replyResult(eCmd, BvResultKind::Fail);
+        return;
+    }
     setSideSucceed(eSide, true);      // 20261005 ZJH 已拍好（S-SNP-07）
     // 20261005 ZJH 拍完即对位：由它负责回复（返回值赋给「已拍好」旗）
     if (aas.eType != BvAlignAfterSearchType::None) {
@@ -673,12 +846,29 @@ void AlignEngine::cmdFtgc(const BvCommand& cmd) {
 
 void AlignEngine::cmdFobj(const BvCommand& cmd) {
     // 20261005 ZJH FOBJ（25/7）：P1 位置码、P2 已无作用、P3 扩展号、P4 拍完即对位；不做角度检查
-    m_nExProductIndex = 0;   // 20261005 ZJH 分发器先 SetAlignExProductIndex(0)（P1 不支持多扩展，恒 0）
+    m_nExProductIndex = 0;   // 20261005 ZJH 分发器先 SetAlignExProductIndex(0)
+    // 20261006 ZJH P2-2a：开着多扩展且 ObjectSearchExProduct 时，nP3−1 ∈ [0, 扩展数 + 1] 才设成它（再交对位工具越界归 0），否则仍是 0（VA.cpp:2692-2710）
+    if (extensionEnabled() && m_ws.options.bObjectSearchExProduct) {
+        const int nEx = bvParamIndex(cmd.anP[2]);   // 20261006 ZJH nP3−1
+        // 20261006 ZJH 合法才设
+        if (nEx >= 0 && nEx <= m_ws.nCalibExtensionNum + 1) {
+            m_nExProductIndex = clampExIndex(nEx);
+        }
+    }
     snapCommand(cmd, MarkSide::Object, false);
 }
 
 void AlignEngine::cmdFobc(const BvCommand& cmd) {
     // 20261005 ZJH FOBC（26/18）：P1 位置码、P2 起始候补、P3 / P4 同 FTGC、P5 拍完即对位
+    m_nExProductIndex = 0;   // 20261006 ZJH P2-2a 分发器先 SetAlignExProductIndex(0)（VA.cpp:2792）
+    // 20261006 ZJH P2-2a：开着多扩展且 ObjectSearchExProduct 时取 nP4−1（寄存器协议不要 Reserved1，与 FTGC 不同），合法才设
+    if (extensionEnabled() && m_ws.options.bObjectSearchExProduct) {
+        const int nEx = bvParamIndex(cmd.anP[3]);   // 20261006 ZJH nP4−1
+        // 20261006 ZJH 合法才设
+        if (nEx >= 0 && nEx <= m_ws.nCalibExtensionNum + 1) {
+            m_nExProductIndex = clampExIndex(nEx);
+        }
+    }
     snapCommand(cmd, MarkSide::Object, true);
 }
 
@@ -758,6 +948,15 @@ void AlignEngine::cmdFcnt(const BvCommand& cmd) {
     }
     // 20261005 ZJH 定位失败：回失败、不落盘（BV 在写结果之前返回）
     if (!out.bSearchOk) {
+        m_bObjectSucceed = false;
+        m_bTargetSucceed = false;
+        replyResult(BvCmd::FCNT, BvResultKind::Fail);
+        return;
+    }
+    // 20261006 ZJH P2-2b 对象距离复核：全部位置版无条件（VA.cpp:28455，不看 CheckModeWhenAlign）；单位置版不查。
+    // 20261006 ZJH 评审 M2：集合版同样无条件（VA:29368 直接 CheckObjectDistance，不看 ExeObjectCheckModeWhenAlign；修前按「看开关」推断）
+    const bool bCheck = (eVariant == Variant::All) || (eVariant == Variant::Set);
+    if (bCheck && !checkSizeDistance(MarkSide::Object, workingInput())) {
         m_bObjectSucceed = false;
         m_bTargetSucceed = false;
         replyResult(BvCmd::FCNT, BvResultKind::Fail);
@@ -851,6 +1050,17 @@ void AlignEngine::cmdFcno(const BvCommand& cmd) {
         return;
     }
     persistSearch(true, false);   // 20261005 ZJH 目标结果落盘（SaveTargetPosInfo）
+    // 20261006 ZJH P2-2b 全部 / 集合版做目标距离与角度复核（VA.cpp:19158-19194、19843-19879），单位置版不查。
+    // 20261006 ZJH 评审 M2：不看 ExeTargetCheckModeWhenAlign（BV 两处都直接 CheckTargetDistance / CheckTargetAngle；修前按「看开关」推断）
+    if (!bSingle) {
+        const AlignInput in = workingInput();   // 20261006 ZJH 对位工具里的目标（刚写过）
+        if (!checkSizeDistance(MarkSide::Target, in) || !checkSizeAngle(MarkSide::Target, in)) {
+            m_bObjectSucceed = false;
+            m_bTargetSucceed = false;
+            replyResult(BvCmd::FCNO, BvResultKind::Fail);
+            return;
+        }
+    }
     // 20261005 ZJH 对象 = 同号位置的图像中心 (⌊W/2⌋, ⌊H/2⌋, 0)、OK（S-SNP-08）
     for (std::size_t i = 0; i < vecPos.size(); ++i) {
         const int p = vecPos[i];                                       // 20261005 ZJH 位置

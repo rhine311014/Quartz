@@ -74,6 +74,9 @@ struct AlignSystemConfig {
     int nMaxFaJobNums = 10;      // 20261005 ZJH nMaxFAJobNums：每工位大品种数（单层模式下就是品种数）
     int nMaxChildJobNums = 5;    // 20261005 ZJH MaxChildJobNums：每个大品种的小品种数（只在大小品种模式生效）
     bool bCheckModeOnly = false; // 20261005 ZJH CheckModeOnly：导入时 BV 文件里有这个键即视为真（C-10，S-CFG-07）
+    // 20261007 ZJH P2-5b Change2um（SystemOptionConfig 第 21 项，结构缺省 0）：品种界面的精度、基础补偿、补偿 1..25 的 X / Y 以 μm 显示（2 位小数），
+    // θ 仍为度 4 位小数；存储始终是 mm（07 §8.4、R-39、UI-17）。只影响界面显示与输入换算，引擎不读
+    bool bChange2um = false;
     QJsonObject extra;           // 20261005 ZJH 未知键（如导入时原样带过来的 P2 系统选项）
 };
 
@@ -97,6 +100,7 @@ struct AlignPositionConfig {
     AlignMarkRef target;      // 20261005 ZJH 目标 Mark（TargetModels/Pos<k>_M<j>）
     AlignMarkRef object;      // 20261005 ZJH 对象 Mark（ObjectModels/Pos<k>_M<j>）
     AlignMarkRef calib;       // 20261005 ZJH 标定 Mark（JobCalibs/NNN/CalibModels/Pos<k>_M0）
+    AlignMarkRef virtualObject;   // 20261006 ZJH P2-3 虚拟对象 Mark（Jobs/NNN/VirtualObjectModels/Pos<k>_M0，只有模板 0；虚拟对象示教拍它）
     QJsonObject extra;        // 20261005 ZJH 未知键
 };
 
@@ -107,7 +111,7 @@ struct AlignCommConfig {
     QString strChannel;                         // 20261005 ZJH 方案 comm 段里的通道名（传输与帧在那里定义）
     int nProtocol = 65;                         // 20261005 ZJH BV ProtocolType（记录来源）。BV 结构缺省 0 是文本协议（P7），
                                                 //              Quartz 新建工位取 65（基恩士上位链路，P1 首期协议）
-    BvRegMode eRegMode = BvRegMode::DoubleWord; // 20261005 ZJH RegiterType：1 双字（缺省）/ 0 单字（P1b）
+    BvRegMode eRegMode = BvRegMode::DoubleWord; // 20261005 ZJH RegiterType：1 双字（缺省）/ 0 单字（20261006 ZJH P2-2c 起执行）
     bool bCombined = false;                     // 20261005 ZJH 平台选项 ReadWriteAxisPosWithCmd：合帧
     bool bOrderYxd = false;                     // 20261005 ZJH CmdParamOrderType=1：参数槽 YXD 顺序
     int nRegAddress = 0;                        // 20261005 ZJH 基址 B（SocketCommInfo / SerialCommInfo 的 RegAddress）
@@ -129,6 +133,9 @@ struct AlignCommConfig {
     bool bCompatSingleFgtcDwordCode = false;    // 20261005 ZJH X-39 兼容开关（缺省关 = 单字 FGTC 收 69）
     bool bOpenLinkOnAnyRead = false;            // 20261005 ZJH E1 开链路扩到所有读（缺省关 = 照 BV 只在轮询读指令块时）
     bool bReplyFailInsteadOfSilence = false;    // 20261005 ZJH X-55 修正开关：设计内的不回复改为回失败（缺省关）
+    // 20261006 ZJH P2-2a：CommParamInfo.ExProtocolType（扩展通信协议类型，缺省 0 = eExProDefault）。寄存器协议下 FTGC 只在它为 1
+    //（eExProReserved1）且多标定扩展开时才把 nP4 当扩展号（VA.cpp:2262），否则扩展号 = −1，开着 TargetSearchExProduct 时 FTGC 回失败（照抄）
+    int nExProtocolType = 0;
     QJsonObject extra;                          // 20261005 ZJH 未知键（如 CIM 使能、文本协议参数）
 };
 
@@ -163,6 +170,29 @@ struct AlignPlatformOptions {
     bool bObjectSearchExProduct = true;         // 20261005 ZJH ObjectSearchExProduct：对象拍照指令的产品序号当扩展序号（P2，缺省 1）
     bool bTargetSearchExProduct = true;         // 20261005 ZJH TargetSearchExProduct：目标拍照指令同上（P2，缺省 1）
     bool bAlignExProduct = true;                // 20261005 ZJH AlignExProduct：对位指令同上（P2，缺省 1）
+    // 20261006 ZJH P2-2a 接线的两个平台选项（结构缺省都是 0）
+    bool bEnableMultiTarget = false;            // 20261006 ZJH EnableMutiTarget（原拼写）：多目标对位，目标结果另存 8 个槽（S-SNP-13）
+    bool bEnableAlignBenchCenter = false;       // 20261006 ZJH EnableAlignBenchCenter：居中基准对位，基准偏差随成功回复写 Bench 区 B+72（S-ITR-07）
+    // 20261006 ZJH P2-2b 接线的平台选项（结构缺省都是 0，DEF:1228-1382）
+    // 20261006 ZJH TargetInfoCommunicationModeInDifferentPC（BV m_nTarInfoCommModeInDiffPC，S-CMD-16）：对象与目标不在同一台工控机时目标信息的交换方式——
+    // 0 不交换（目标在本机拍）/ 1 经 PLC 临时区交换目标平台坐标 + 轴位（FGTW 写、FACO 等读 33 个双字）/ 2 交换目标图像坐标 + 轴位（FGTP 写、读 41 个双字）
+    int nTarInfoCommModeInDiffPc = 0;
+    bool bManualAfTarSearchFail = false;        // 20261006 ZJH ManualAfTarSearchFail：目标定位失败（重拍之后）弹手动选点（04 §4.6）
+    bool bManualAfObjSearchFail = false;        // 20261006 ZJH ManualAfObjSearchFail：对象定位失败弹手动选点
+    bool bSetVisionManualSearchToPlc = false;   // 20261006 ZJH SetVisionManualSearchToPLC：弹手动选点框前写 B+56 = 1（单字 B+23），结束写 0（S-HSK-12）
+    // 20261006 ZJH Quartz 自己的项（BV 没有，QU-10）：手动选点等界面的上限（ms）。BV 的手动选点是同步 SendMessage、没有超时，界面不点就把工作线程
+    // 永远挂住、PLC 收不到任何回复；Quartz 到点按「没选」失败（指令回失败）。缺省 60 s：操作员看清画面、找准 Mark、点下去通常十几秒，
+    // 留出 3–4 倍余量；又远短于 PLC 侧常见的 2–5 分钟节拍报警，PLC 先收到失败回复再决定是否停机
+    int nManualPickTimeoutMs = 60000;
+    // 20261006 ZJH Quartz 自己的项：尺寸复核的角度检查（X-47【兼】的修正开关）。BV 四个角度检查函数首行就 return TRUE（C:4634 等），角度从不检查；
+    // 缺省假 = 照 BV 不查，打开后按「相邻边夹角差」与品种的角度标准、阈值判（S-IN-04「角度检查缺省禁用」）
+    bool bSizeCheckAngleEnable = false;
+    // 20261006 ZJH P2-3 EnableTargetAndObjectPositionVirtualMode（结构缺省 0）：系统级「目标与对象位置虚拟模式」总开关。开着时品种的位置虚拟才生效
+    //（分离 8 位置走 Case3）；不分离工位开着它 BV 每次对位都失败（02 §2.5.1 分派没有对应情形），FVPC 也据它决定改模式还是只读尺寸
+    bool bPositionVirtualMode = false;
+    // 20261007 ZJH P2-5b Quartz 自己的项（D-149 修正开关，BV 没有）：FVAS 改的虚拟对象使能与 FVPC 读入的产品尺寸立刻进对位计算。
+    // 缺省假 = 照 BV（启动 / 切品种 / 界面改品种参数时才锁存，FVAS / FVPC 只落盘）；组合根装配时转成 AlignEngineOptions::bApplyVirtualParamsNow
+    bool bApplyVirtualParamsNow = false;
     QJsonObject extra;                          // 20261005 ZJH 未知键（P2+ 平台选项原样保留）
 };
 
@@ -199,7 +229,8 @@ struct AlignWorkstationConfig {
     BvLinkOptions linkOptions(const AlignSystemConfig& sys) const;
     // 20261005 ZJH 品种数（S-CFG-08）：nMaxFAJobNums ×（大小品种 ? MaxChildJobNums : 1），两项都至少按 1 计
     int productCount(const AlignSystemConfig& sys) const;
-    // 20261005 ZJH P1 不支持的功能（导入与装配时报「不支持」，不静默忽略：10 章 §1.3、S-CFG-09）；全部支持返回空表
+    // 20261005 ZJH P1 不支持的功能（导入与装配时报「不支持」，不静默忽略：10 章 §1.3、S-CFG-09）；全部支持返回空表。
+    // 20261006 ZJH P2-2a 起放开多标定扩展与 3v3 / 4v4 / 5v5；剩下非 XYD 平台 / 中间平台、相机随轴（P6）、没有对应 NvsN 的位置数、P1 之外的协议号
     QStringList unsupportedReasons() const;
 };
 

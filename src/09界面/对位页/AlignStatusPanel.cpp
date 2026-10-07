@@ -7,6 +7,7 @@
 
 #include <QHeaderView>
 #include <QHideEvent>
+#include <QMenu>          // 20261007 ZJH P2-5a 右键「改模板」
 #include <QShowEvent>
 #include <QTableWidget>
 #include <QTimer>
@@ -50,6 +51,10 @@ AlignStatusPanel::AlignStatusPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setSelectionMode(QAbstractItemView::NoSelection);                   // 20261005 ZJH 不选中（选中行盖掉结果色）
     m_pTable->setWordWrap(false);                                                 // 20261005 ZJH 不折行
     m_pTable->setTextElideMode(Qt::ElideRight);                                   // 20261005 ZJH 窄了省略
+    // 20261007 ZJH P2-5a「改模板」：右键某个工位行出菜单（BV 视图右键改模板，UI-24）
+    m_pTable->setContextMenuPolicy(Qt::CustomContextMenu);                                          // 20261007 ZJH 右键出自定义菜单
+    m_pTable->setToolTip(tr("右键某个工位：改它某个位置的模板（切到调机态、跳到那个位置的定位节点、预选当前品种）"));  // 20261007 ZJH 悬停说明
+    connect(m_pTable, &QTableWidget::customContextMenuRequested, this, &AlignStatusPanel::onContextMenu);  // 20261007 ZJH 右键 → 菜单
     pLayout->addWidget(m_pTable, 1);   // 20261005 ZJH 表吃满
     m_pTimer = new QTimer(this);                 // 20261005 ZJH 定时刷新（上屏才开）
     m_pTimer->setInterval(kPanelRefreshMs);   // 20261005 ZJH 每秒一次
@@ -92,6 +97,8 @@ void AlignStatusPanel::refreshNow() {
     m_pSummary->setChipText(strSummary);   // 20261005 ZJH 显示摘要
     const QColor colSummary = panelToneColor(nOffline > 0 ? AlignTone::Ng : AlignTone::Normal);   // 20261005 ZJH 有断开标红
     m_pSummary->setStyleSheet(colSummary.isValid() ? QStringLiteral("color: %1;").arg(colSummary.name()) : QString());   // 20261005 ZJH 有色才上，否则跟主题
+    m_lstRowWs.clear();                                                           // 20261007 ZJH P2-5a 各行的 BV 工位名（与行一一对应）
+    for (const AlignStationStatus& s : vecStatus) m_lstRowWs << s.strWorkstation;                   // 20261007 ZJH 逐行记工位名
     const QVector<AlignStatusRow> vecRows = alignStatusRows(vecStatus, true);   // 20261005 ZJH 简表行
     const bool bRowsChanged = m_pTable->rowCount() != vecRows.size();           // 20261005 ZJH 行数变了才重量列宽
     m_pTable->setRowCount(static_cast<int>(vecRows.size()));   // 20261005 ZJH 行数
@@ -111,6 +118,32 @@ void AlignStatusPanel::refreshNow() {
         }
     }
     if (bRowsChanged) m_pTable->resizeColumnsToContents();   // 20261005 ZJH 行数变了量一次
+}
+
+bool AlignStatusPanel::requestTemplateEdit(int nRow, int nEntry) {
+    if (!m_fnEntries || nRow < 0 || nRow >= m_lstRowWs.size()) return false;    // 20261007 ZJH 没接 / 行越界
+    const QVector<BvTemplateEntry> vec = m_fnEntries(m_lstRowWs.at(nRow));        // 20261007 ZJH 这个工位的入口
+    if (nEntry < 0 || nEntry >= vec.size()) return false;                         // 20261007 ZJH 入口越界
+    emit templateEditRequested(vec.at(nEntry).strStation, vec.at(nEntry).strNode);   // 20261007 ZJH 交给组合根
+    return true;                                                                                    // 20261007 ZJH 成功
+}
+
+void AlignStatusPanel::onContextMenu(const QPoint& pt) {
+    const int nRow = m_pTable->rowAt(pt.y());                                     // 20261007 ZJH 点在哪一行
+    if (!m_fnEntries || nRow < 0 || nRow >= m_lstRowWs.size()) return;            // 20261007 ZJH 没接 / 空白处
+    const QVector<BvTemplateEntry> vec = m_fnEntries(m_lstRowWs.at(nRow));        // 20261007 ZJH 这个工位的入口
+    QMenu menu(this);                                                             // 20261007 ZJH 右键菜单
+    QMenu* pSub = menu.addMenu(tr("改模板"));                                     // 20261007 ZJH 一个子菜单装全部入口
+    for (int i = 0; i < vec.size(); ++i) {   // 20261007 ZJH 逐个入口
+        QAction* pAct = pSub->addAction(bvTemplateEntryLabel(vec.at(i)));                           // 20261007 ZJH 一个入口一项
+        // 20261007 ZJH P2-5a 评审 m4：建菜单时就把工位名与节点名拷下来——原来按（行号, 下标）到点击时现查，菜单开着的这段时间
+        // 面板每秒刷新一次，行序或映射变了点到的就是别的工位 / 节点
+        const QString strStation = vec.at(i).strStation;                                            // 20261007 ZJH 拷工位名
+        const QString strNode = vec.at(i).strNode;                                                  // 20261007 ZJH 拷节点名
+        connect(pAct, &QAction::triggered, this, [this, strStation, strNode] { emit templateEditRequested(strStation, strNode); });   // 20261007 ZJH 点的就是看到的那一项
+    }
+    if (vec.isEmpty()) pSub->addAction(tr("这个工位没有映射定位节点"))->setEnabled(false);   // 20261007 ZJH 说清为什么空
+    menu.exec(m_pTable->viewport()->mapToGlobal(pt));                             // 20261007 ZJH 弹出（右键菜单不是对话框）
 }
 
 }  // namespace quartz::ui

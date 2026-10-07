@@ -8,7 +8,7 @@
 //（main.cpp 进不了测试目标）。main.cpp 只负责造它、给它「全量重装」这一条路（与设备窗口重建同一套 assembleOnly / assembleAndStart）、
 // 把 makeHooks() 交给 AlignWindow 与运行画面。
 //
-// ======================= 七个钩子的做法 =======================
+// ======================= 八个钩子的做法（20261007 ZJH P2-3 评审 M1 加 fnReloadToolParams）=======================
 // fnSolution   方案本身（界面只改 align 段并置脏）。
 // fnStore      对位接线持有的运行数据（AlignAssembler::store；没装配好的工位给空指针，界面如实说「运行数据不能用」）。
 // fnRebuild    只重装对位（结构改动不必停产线）：拆工位钩子同款收尾（暂停接收 → 关位置端口 → 共同截止内等在途指令把失败回给 PLC
@@ -24,6 +24,7 @@
 // fnStartStop  停：AlignAssembler::stop（写一次挂起 2）。起：没有装配好的对位工位、或产线没在跑都拒绝并说明——
 //              对位引擎随产线起停（位置工位与 PLC 通道是产线的一部分），这里不替人把产线拉起来。
 // fnRunning    AlignAssembler::isRunning。
+// fnReloadToolParams  20261007 ZJH P2-3 评审 M1：按工位名找装配好的引擎、调 AlignEngine::reloadToolParams（只置旗，不阻塞）；没有这个工位的引擎什么都不做。
 // 审计不在这里记：界面模型（AlignPageModel）已经记了，组合根不重复。
 // =============================================================
 // 线程：钩子与 attachStatusListener 只在界面线程（主线程）上调；状态监听在引擎线程上只调 AlignBridge::postStatus（值拷贝 + 投递）。
@@ -31,6 +32,7 @@
 // 本对象必须比拿着钩子的窗口活得久（main.cpp 里声明在方案之后、运行画面与对位窗口之前）。
 // ============================================================================
 #include "AlignConfig.h"   // align::AlignConfig：没装配好时解析方案 align 段的缓存
+#include "AlignEngineTypes.h"   // 20261007 ZJH P2-5b align::AlignVirtualTeachRequest / AlignVirtualTeachState（示教两份 POD 的互换）
 #include "AlignHooks.h"    // ui::AlignHooks、ui::AlignStationStatus、ui::AlignImportOutcome
 #include "AlignImport.h"   // AlignImportOptions、importBvAlign
 
@@ -95,7 +97,7 @@ public:
     vision::Solution* solution() { return &m_solution; }                 // 20261006 ZJH fnSolution
     align::AlignDataStore* store(const QString& strWorkstation);         // 20261006 ZJH fnStore（没有给空指针）
     bool rebuild(bool bRunAfter, QString* pErr);                         // 20261006 ZJH fnRebuild（见文件头）
-    bool importDir(const QString& strDir, bool bAllowUnsupported, ui::AlignImportOutcome* pOut);   // 20261006 ZJH fnImport（见文件头）
+    bool importDir(const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut);   // 20261006 ZJH fnImport（见文件头；20261007 ZJH P2-5b 选项结构）
     QVector<ui::AlignStationStatus> status() const;                      // 20261006 ZJH fnStatus（见文件头：不碰引擎的状态锁）
     // 20261006 ZJH 状态表的一行（纯函数，用例直接驱动）：ws 结构配置；pEntry 状态桥的主线程缓存（可空 = 引擎从没报过）；
     // bAssembled 对位接线里有这个工位；bRunning 引擎在跑；pChannel 这一代通道池里它的 PLC 通道（可空 = 不在当前装配里）
@@ -103,6 +105,17 @@ public:
                                                   bool bAssembled, bool bRunning, const comm::ICommChannel* pChannel);
     bool startStop(bool bStart, QString* pErr);                          // 20261006 ZJH fnStartStop
     bool running() const;                                                // 20261006 ZJH fnRunning
+    void reloadToolParams(const QString& strWorkstation);                // 20261007 ZJH P2-3 评审 M1 fnReloadToolParams（见文件头）
+    // 20261007 ZJH P2-5a 评审 m9：这个 BV 工位的对位引擎此刻在执行一条指令（在跑且 inCommand；任意线程读原子量）。没装配 / 没在跑 = 假
+    bool engineBusy(const QString& strWorkstation) const;
+    // 20261007 ZJH P2-5b fnVirtualTeach：投一步虚拟对象示教给这个工位的引擎（AlignEngine::postVirtualTeach；不阻塞）。没装配 / 没在跑 / 排队满返回假并写原因
+    // 20261007 ZJH P2-5b 评审 m3：*pnRequestId（可空）交回引擎分配的请求号
+    bool virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, quint64* pnRequestId, QString* pErr);
+    // 20261007 ZJH P2-5b fnVirtualTeachState：引擎状态快照里的示教状态（取一次快照，碰引擎的状态锁：只在示教页等结果时调）。没装配返回假
+    bool virtualTeachState(const QString& strWorkstation, ui::AlignTeachState* pOut) const;
+    // 20261007 ZJH P2-5b 两份 POD 的互换（纯函数，用例直接核）
+    static align::AlignVirtualTeachRequest toEngineTeach(const ui::AlignTeachRequest& req);
+    static ui::AlignTeachState fromEngineTeach(const align::AlignVirtualTeachState& st);
 
 private:
     // 20261006 ZJH 状态表按哪份结构配置列工位：装配好的那份；没装配好时解析方案的 align 段（文本没变不重新解析）；都没有返回空指针

@@ -345,4 +345,8 @@ TEST_CASE("P1-6b AlignWiring::status：没装配好时按方案列工位并说�
     CHECK(static_cast<bool>(hooks.fnRebuild));
     CHECK(static_cast<bool>(hooks.fnImport));
     CHECK(static_cast<bool>(hooks.fnStartStop));
+    REQUIRE(hooks.fnReloadToolParams);                          // 20261007 ZJH P2-3 评审 M1：对位工具重载钩子接上了
+    hooks.fnReloadToolParams(QStringLiteral("WS0"));            // 20261007 ZJH 没装配好的工位：什么都不做、不崩
+    hooks.fnReloadToolParams(QStringLiteral("NoSuchWs"));       // 20261007 ZJH 不认识的工位：同上
+    CHECK_FALSE(hooks.fnRunning());                             // 20261007 ZJH 不会因此起引擎
 }

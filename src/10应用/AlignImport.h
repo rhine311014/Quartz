@@ -13,12 +13,21 @@
 //      每个位置的目标 / 对象 / 标定模板（M0..M4）逐个 bv::loadModelDir → 造一个 BV 粗定位节点校参数 → 在训练图上重训一遍
 //      （同一份内容——Model.xml 与 Model.bmp 都相同——只读、校、训一次）。
 //      读不了 / 301 / 掩模模板 / 参数被节点拒绝 = 不可用（警告、不装：该品种这个槽运行时报未训练）；重训失败 = 警告、照装（节点运行时按未训练报 −12）；
+//      20261007 ZJH P2-4a：工具类型 102 / 103 / 104 / 105 / 302（卡尺精定位）同 101 一样装进 BV 粗定位节点（参数 toolType + fine，训练图同样拷成资产、重训），
+//      301 / 106 / 201 / 202 / 401 / 501 / 502 仍不可用（P3 以后）；品种的对位方式要辅助点而该位置节点的模板出不了时告警（同装配期的按品种口径）；
 //      标定类的模板 0 不可用 = 这个品种的标定模板整类不可用（FCLB 只用模板 0，候补帮不上；评审 m4）；
+//      20261007 ZJH P2-3 评审 m8：虚拟对象类同此口径（虚拟对象示教只用模板 0）；
 //      某个位置有目标 / 对象 / 标定模板、却**全部品种合计**一个都不可用 = 失败（这个位置在 P1 什么都拍不了）；
 //      节点参数：品种模板（products）= 每个有可用模板的品种一套；顶层模板（画布上编辑的那一套）取当前品种的（没有就取有模板的下标最小的品种）；
-//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」，extra 带 bvGenerated = 真）：相机按 BV 位置 ↔ 相机号
+//   ③ 生成位置工位（名「<BV工位>-位置<k+1>」，节点「图像源」+「目标Mark」/「对象Mark」/「标定Mark」（20261006 ZJH P2-3 加「虚拟对象Mark」），
+//      extra 带 bvGenerated = 真）：相机按 BV 位置 ↔ 相机号
 //      （选项可指定方案里的相机；不指定按 BV 的 DeviceID 序列号生成 / 复用海康相机）、触发一律 Software、等帧 1000 ms（BV 软触发口径）；
 //      工位名 / 节点名写回 AlignConfig 的位置映射；软件 Gamma 取 BV 位置的 CamDisp（GammaCorrectionEnable / Gamma）；
+//      20261007 ZJH P2-4b：位置的取图变换（CamDisp 的 R / MH / MV / UsePreProcessParam / MorphType / MorphStructType / CustomCore*）写成
+//      这个位置工位里每个定位节点的节点级参数（rotation / mirror / preProcess / morphType / morphStruct / customCore*；bayer 一律「不解」）；
+//      值不是整数、自定义核真要用到而宽高越界 = 失败；R 越界、预处理类型越界、负结构元按 BV 处置并告警；
+//      20261007 ZJH P2-4b 评审 M2（D-183 订正）：共用一台相机的位置按 BV 的实际规则算**有效变换**写进节点（没开搜索切曝光：后面的位置整套用第一个位置的；
+//      开了：预处理与 Gamma 都与前面某个自己变换的位置相同就用它的，含旋转镜像），被忽略的值逐条告警；修正开关 bOwnPosTransfer 打开时各用各的（告警须重训重标）；
 //   ④ 20261006 ZJH P1-7 撤销（原：模板与来源品种不同的品种登记进品种 extra、引擎拒拍，D-084 / D-098）：全部品种的模板都装进了节点，
 //      引擎每拍按当前品种选用；没有模板的品种由定位节点报未训练（BV 同样报模板无效）。资产按内容命名，同内容的模板图只存一份；
 //   ⑤ 新方案（align / comm / cameras / stations）在内存副本上组好并自检（结构往返、流程合法、位置引用、位置工位的相机不喂别的工位）；
@@ -36,6 +45,8 @@
 #include <QHash>          // 相机映射
 #include <QString>        // 路径与名字
 #include <QStringList>    // 告警
+#include <QVector>        // 20261007 ZJH P2-5b 共用相机位置表
+#include <array>          // 20261007 ZJH P2-5b 预处理五项原值
 
 namespace quartz::vision {
 class Solution;       // 20261006 ZJH 前置声明：只改它的几段
@@ -51,6 +62,7 @@ inline constexpr const char* kAlignImportSourceNode = "图像源";    // 2026100
 inline constexpr const char* kAlignImportTargetNode = "目标Mark";  // 20261006 ZJH 目标 Mark 节点  // i18n: skip
 inline constexpr const char* kAlignImportObjectNode = "对象Mark";  // 20261006 ZJH 对象 Mark 节点  // i18n: skip
 inline constexpr const char* kAlignImportCalibNode = "标定Mark";   // 20261006 ZJH 标定 Mark 节点  // i18n: skip
+inline constexpr const char* kAlignImportVirtualObjectNode = "虚拟对象Mark";   // 20261006 ZJH P2-3 虚拟对象 Mark 节点（虚拟对象示教拍它）  // i18n: skip
 inline constexpr int kAlignImportTriggerTimeoutMs = 1000;          // 20261006 ZJH 位置工位等帧上限（BV 软触发 T = 1000 ms，S-RT-04）
 // 20261006 ZJH 评审 M2：生成的位置工位在 StationDef::extra 里带这个键（值 = 真）。重导入只删带它的旧位置工位；
 // 旧 align 段引用的、不带它的工位（用户自建、或标记之前的版本导入的）保留并点名（数据：进方案文件，定了不改）
@@ -66,10 +78,33 @@ struct AlignImportOptions {
     // 20261006 ZJH BV 相机 → 方案里的相机名：键「<BV工位名>#<相机号>」（如 "WS0#0"）。给了就用它（不建相机条目，模拟相机可以不在 cameras 段里）；
     // 没给的按 BV 工位 CamParam<i>/DeviceID（「型号(序列号)」）生成海康相机条目，序列号与方案里已有的相机相同就复用那一台
     QHash<QString, QString> mapCameras;
+    // 20261007 ZJH P2-4b 评审 M2（D-183【兼】，10 章 §4.1 第 4 条）：修正开关「共用相机的位置各用自己的取图变换」。缺省关 = 照 BV：同一台相机的
+    // 后一个位置按 BV 采集回调的实际规则沿用前面某个位置的变换（没开搜索切曝光：整套用第一个位置的；开了：预处理与 Gamma 都相同时用那个位置的，
+    // 含旋转镜像），被忽略的值逐条告警。打开 = 各位置写自己 CamDisp 的变换——从 BV 导入的模板图与标定是在沿用的那个变换坐标系里做的，须重训重标（告警点名）
+    bool bOwnPosTransfer = false;
 };
 
 // 20261006 ZJH 相机映射的键（"WS0#0"）
 QString alignImportCameraKey(const QString& strWorkstation, int nCamIndex);
+
+// 20261007 ZJH P2-5b（P2-4b 评审修正交来）：共用一台相机的几个位置在 BV 里实际用谁变换好的图（采集回调 ImageProcess，B:35024-35176；
+// GetSameTransferPosIndex，B:35642-35660；规则见差异登记表 R-127）。从 importBvAlign 里拆出的纯函数，三个以上位置共用一台相机那一支有用例
+struct AlignPosTransferKey {
+    int nPos = 0;                                  // 20261007 ZJH 位置号（0 起）
+    int nCam = 0;                                  // 20261007 ZJH 相机号
+    std::array<int, 5> arrPreRaw{0, 0, 0, 1, 1};   // 20261007 ZJH 预处理五项原值（UsePreProcessParam / MorphType / MorphStructType / CustomCoreWidth / CustomCoreHeight）
+    bool bGammaOn = false;                         // 20261007 ZJH GammaCorrectionEnable 非 0
+    double dGamma = 1.0;                           // 20261007 ZJH Gamma 原值
+};
+struct AlignTransferSource {
+    int nSource = 0;            // 20261007 ZJH BV 里这个位置实际用哪个位置的变换（自己变换 = 自己）
+    bool bByShutter = false;    // 20261007 ZJH 沿用的原因：真 = 开了「搜索切曝光」且预处理与 Gamma 相同；假 = 没开切曝光（自己变换时无意义）
+};
+// 20261007 ZJH 两个位置在 BV IsCamTransferSame 的口径下相同：预处理五项原值逐项相同，且 Gamma 都关、或都开且 |Δγ| ≤ 0.001（不比旋转 / 镜像）
+bool alignCamTransferSame(const AlignPosTransferKey& a, const AlignPosTransferKey& b);
+// 20261007 ZJH 每个位置号 → 它的来源。规则：同一台相机的位置按位置号升序；第一个自己变换；没开切曝光的后面位置一律用第一个的；开了的在**本帧已自己变换过的**
+// 位置里按位置号升序找第一个相同的，找到用它的、找不到自己变换（并成为后面位置可复用的对象）
+QHash<int, AlignTransferSource> alignTransferSources(const QVector<AlignPosTransferKey>& vecPos, bool bSearchShutter);
 // 20261006 ZJH 位置工位名（"WS0-位置1"：位置号 k 从 0 起，名字里 +1 与 BV 界面的「位置1」一致）
 QString alignImportStationName(const QString& strWorkstation, int nPosition);
 

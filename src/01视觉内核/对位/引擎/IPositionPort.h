@@ -50,9 +50,10 @@ struct PosRequest {
     std::optional<double> optGamma;  // 20261005 ZJH 这一轮的软件 Gamma（按位置 × 候补切换得来）；空 = 用位置工位自己的设置
     bool bDropFirstFrame = false;    // 20261005 ZJH 刚切过曝光：先丢掉一帧再取（QZ-23 / X-65 的选项；缺省假 = 同 BV 取请求之后的第一帧）
     QVector<PosOverride> vecOverrides;   // 20261005 ZJH 额外的临时参数（端口原样带上）
-    // 20261006 ZJH 评审 F1：这一拍至少要带回几个辅助点（aux0..aux(n−1)）。2v2 方式 7/8 的重构同时要 aux0 与 aux1（R-002），
-    // 引擎此时给 2；端口发现定位节点根本不出这几个辅助点时按「端口拒绝」报（不拿 (0,0) 冒充辅助点去重构、静默算错）
-    int nAuxNeeded = 0;
+    // 20261006 ZJH 评审 F1：这一拍要带回哪些辅助点；端口发现定位节点根本不出这些辅助点时按「端口拒绝」报（不拿 (0,0) 冒充辅助点去重构、静默算错）。
+    // 20261006 ZJH P2-2a 评审 m3：由「个数 n（aux0..aux(n−1)）」改成**这个位置**的掩码，第 k 位 = 要 aux k（kAlignAuxMask0/1/2，
+    // 引擎按 alignAuxMaskAt 逐位置给）——4v4 方式 8 只在圆位置要 aux2、其余位置什么都不要；0 = 不要辅助点
+    int nAuxMask = 0;
     // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：当前品种下标（0 起）。端口作为临时参数 product 下发给定位节点（与候补区间同法，
     // 只生效这一轮），节点用该品种的模板集（BV 每个品种 Jobs/NNN/*Models 各有自己的模板，FSPC 切品种即换模板）。−1 = 不指定（节点用顶层模板）
     int nProduct = -1;

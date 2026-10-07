@@ -31,6 +31,24 @@ add_library(quartz_align_math STATIC
     # 20261005 ZJH B 阶段：精度判定与迭代决策（S-ITR-01…05）
     数学/AlignIterate.h
     数学/AlignIterate.cpp
+    # 20261006 ZJH P2-1：刚体最小二乘（S-SOL-04 最优化法的内核）
+    数学/AlignRigid.h
+    数学/AlignRigid.cpp
+    # 20261006 ZJH P2-1：自选点编码与解码（S-SOL-06、K-14）
+    数学/AlignCustomPoint.h
+    数学/AlignCustomPoint.cpp
+    # 20261006 ZJH P2-1：scRect 像素化、仿射矩形角点、位置虚拟补角点（S-NUM-09、S-NUM-10）
+    数学/AlignAffineRect.h
+    数学/AlignAffineRect.cpp
+    # 20261006 ZJH P2-1：八字、目标固定补偿、分区域补偿、居中基准的数学部分（S-OFS-07/08/09、S-ITR-07）
+    数学/AlignSpecialOffset.h
+    数学/AlignSpecialOffset.cpp
+    # 20261006 ZJH P2-2b：尺寸复核（CheckMode）的边长 / 夹角与超差判定（S-IN-04、K-24、X-47）
+    数学/AlignSizeCheck.h
+    数学/AlignSizeCheck.cpp
+    # 20261006 ZJH P2-3：虚拟对象 Mark（求偏移 / 回放）与位置虚拟（实拍子集、补角点、标定虚拟拷贝）的几何（S-PIX-09）
+    数学/AlignVirtual.h
+    数学/AlignVirtual.cpp
 )
 # 20261005 ZJH 头文件按文件名直接包含（全仓头文件名唯一），所以把 数学/ 作为 PUBLIC include 目录
 target_include_directories(quartz_align_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/数学)
@@ -109,6 +127,15 @@ add_library(quartz_align STATIC
     引擎/AlignEngineSnap.cpp
     # 20261005 ZJH P1-4（C 阶段）：对位族执行体 FACO / FALG / FAAL / FAAC / FXYA 与拍完即对位（对位计算、MMVA 驱动、迭代闭环）
     引擎/AlignEngineAlign.cpp
+    # 20261006 ZJH P2-2a：扩展槽 / 多目标槽、居中基准、分区域补偿与 FMCO / FAFO 执行体
+    引擎/AlignEngineP2.cpp
+    # 20261006 ZJH P2-2b：跨 PC 目标与 FGTW / FGTP、FGAP / FGTC、FTGG / FOBG、FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN 执行体
+    引擎/AlignEngineP2b.cpp
+    # 20261006 ZJH P2-2b：尺寸复核（CheckMode）与手动选点的引擎侧；手动选点端口接口（界面实现在 P2-5，用例用替身）
+    引擎/AlignEngineCheck.cpp
+    # 20261006 ZJH P2-3：FVAS / FVPC、虚拟对象示教、虚拟对象 Mark 回放与位置虚拟补角点的引擎接线
+    引擎/AlignEngineVirtual.cpp
+    引擎/IManualPickPort.h
     # 20261005 ZJH P1-4（C 阶段）：标定族执行体 FCLB（nMarkType=1 九点 + 求精）/ FCCI
     引擎/AlignEngineCalib.cpp
 )

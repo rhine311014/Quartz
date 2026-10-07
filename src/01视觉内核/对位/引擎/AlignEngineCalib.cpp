@@ -17,6 +17,7 @@
 // 照抄：自动拷贝的源是扩展块首槽（不是刚标定的槽，B:37527-37539）；BV 不检查自动拷贝的结果，Quartz 槽号必然合法、失败不会发生。
 #include "AlignEngine.h"
 #include "AlignCalib.h"       // 走位生成、九点、求精、评价、后处理
+#include "AlignVirtual.h"     // 20261006 ZJH P2-3 positionVirtualCalibCopyDest：标定后的虚拟位置拷贝
 #include <QCoreApplication>   // QCoreApplication::translate：报错在产生处翻译
 #include <QJsonValue>         // 工位 extra 里的对象基准位键
 #include <vector>             // 走位与像点
@@ -64,6 +65,11 @@ bool AlignEngine::calibSnap(int nPos, int k, Vec2* pImg, Vec2* pImageSize) {
         setError(AlignErrCode::CameraGrabFailed, {nPos}, QCoreApplication::translate("AlignEngine", "位置端口回的结果个数不对"));
         return false;
     }
+    // 20261006 ZJH P2-2a 评审 m7：拿到帧就记下图像尺寸（BV m_vImageSearch 任何采图都更新，标定走位的拍照也算；定位成不成都记）——
+    // 分离工位目标自标定时，目标位置的居中十字靠它生成
+    if (vecRes.front().eSnap == PosSnapStatus::Ok) {
+        noteImageSize(nPos, vecRes.front().nImageWidth, vecRes.front().nImageHeight);
+    }
     // 20261005 ZJH 采图失败（IDS_SB_GRAB_FAILED）：按结局归类
     if (!bSnap) {
         noteSnapFailure(vecRes, strErr);
@@ -109,7 +115,7 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }
-    // 20261005 ZJH 标定号越界（非扩展 < N；P1 不支持多扩展）：eCmdParamIsError
+    // 20261005 ZJH 标定号越界：eCmdParamIsError（20261006 ZJH P2-2a 多标定扩展已放行：上界 N ×（1 + 扩展数），扩展槽 c = i + N·e）
     if (nCalibPos < 0 || nCalibPos >= nN * (1 + m_ws.nCalibExtensionNum)) {
         setError(AlignErrCode::CmdParamIsError, {}, QCoreApplication::translate("AlignEngine", "标定号 %1 超出范围").arg(cmd.anP[1]));
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
@@ -164,7 +170,7 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
     AlignStatus eSt = checkCalibParamP1Support(param);       // 20261005 ZJH 畸变 / 二维码 / 棋盘格标定归 P6（S-CAL-13）
     // 20261005 ZJH P1 不支持：不静默跳过
     if (eSt != AlignStatus::Ok) {
-        setError(AlignErrCode::AlignNotImplemented, {nRem}, QCoreApplication::translate("AlignEngine", "标定参数含 P1 不支持的功能（畸变校正或非模板标定）"));
+        setError(AlignErrCode::AlignNotImplemented, {nRem}, QCoreApplication::translate("AlignEngine", "标定参数含暂不支持的功能（畸变校正或非模板标定）"));
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }
@@ -294,8 +300,44 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
             return;
         }
     }
-    // 20261005 ZJH 后处理 ②：自动拷贝（AutoCopyCalibData，虚拟模式归 P2）：ExecuteCopyCalibrateData(1, ex)——源是扩展块首槽（照抄）
-    if (m_ws.options.bAutoCopyCalibData) {
+    // 20261006 ZJH P2-3 后处理 ①'：虚拟位置拷贝（02 §2.3.12；XVA:13920-14047 ExecuteCalibrate_CopyInfo_VirtualMode，FCLB 在对象基准位之后调，
+    // XVA:8776）。系统总开关开且当前品种对象侧开着位置虚拟时，按模式把刚标定的槽拷给配对的虚拟位置（0：0→2、1→3；1：2→0、3→1；
+    // 2：0→1、2→3；3：1→0、3→2，都加 N·e）。只拷对象侧（R-103，照抄）；模式非法时 BV 回失败（Quartz 模式只收 0..3，不可达）。
+    // 20261007 ZJH 评审 m5（R-103 订正）：BV 不看位置数，分离 4 位开对象侧时把对象槽 0 / 1 盖到目标标定槽 2 / 3 并落盘；Quartz 位置虚拟只在 8 位生效
+    //（positionVirtualMode 已含这一条），其余位置数按没开、不拷
+    if (m_ws.options.bPositionVirtualMode) {
+        const int nObjMode = positionVirtualMode(MarkSide::Object);   // 20261006 ZJH BV 读 pCurProductData（品种数据，现取）；−1 = 没开（20261007 ZJH 含位置数不是 8）
+        // 20261006 ZJH 品种对象侧开着位置虚拟才拷
+        if (nObjMode >= 0) {
+            const int nDst = positionVirtualCalibCopyDest(nObjMode, nCalibPos, nN);   // 20261006 ZJH 目的槽（−1 不拷、−2 模式非法）
+            // 20261006 ZJH 模式非法：BV return FALSE → ReportCalibResult(FALSE)
+            if (nDst == -2) {
+                setError(AlignErrCode::CalibCopyPosDataErr, {nRem}, QCoreApplication::translate("AlignEngine", "对象位置虚拟模式 %1 非法").arg(nObjMode));
+                replyResult(BvCmd::FCLB, BvResultKind::Fail);
+                return;
+            }
+            // 20261006 ZJH 有目的槽：SetSameCalibrateInfo（目的槽越出表时 copyCalibInfo 拒，按拷贝失败回失败）
+            if (nDst >= 0) {
+                std::vector<CalibInfo> vecInfo;   // 20261006 ZJH 全部槽（拷贝在它上面做）
+                for (const AlignCalibSlot& s : rec.vecSlots) {
+                    vecInfo.push_back(s.info);
+                }
+                // 20261006 ZJH 拷不了（目的槽越界，防御）：BV 不检查，Quartz 记 6013 回失败（同自动拷贝）
+                if (copyCalibInfo(nCalibPos, {nDst}, &vecInfo) != AlignStatus::Ok) {
+                    setError(AlignErrCode::CalibCopyPosDataErr, {nRem}, QCoreApplication::translate("AlignEngine", "虚拟位置拷贝的目的槽 %1 不存在").arg(nDst + 1));
+                    replyResult(BvCmd::FCLB, BvResultKind::Fail);
+                    return;
+                }
+                rec.vecSlots[nDst].info = vecInfo[static_cast<std::size_t>(nDst)];                // 20261006 ZJH 写回
+                rec.vecSlots[nDst].bHasEvaluation = rec.vecSlots[nCalibPos].bHasEvaluation;     // 20261006 ZJH 评价跟着源槽走
+                rec.vecSlots[nDst].evaluation = rec.vecSlots[nCalibPos].evaluation;
+                logProcess(QCoreApplication::translate("AlignEngine", "标定虚拟位置拷贝：槽 %1 → 槽 %2").arg(nCalibPos + 1).arg(nDst + 1));
+            }
+        }
+    }
+    // 20261005 ZJH 后处理 ②：自动拷贝（AutoCopyCalibData）：ExecuteCopyCalibrateData(1, ex)——源是扩展块首槽（照抄）。
+    // 20261006 ZJH P2-3：系统开着位置虚拟总开关时不做（XVA:8789「m_bAutoCopyCalibData && !m_bEnableTargetAndObjectPositionVirtualMode」）
+    if (m_ws.options.bAutoCopyCalibData && !m_ws.options.bPositionVirtualMode) {
         int nSrc = 0;                 // 20261005 ZJH 源槽
         std::vector<int> vecDst;      // 20261005 ZJH 目标槽
         std::vector<CalibInfo> vecInfo;   // 20261005 ZJH 全部槽（拷贝在它上面做，失败一个都不改）

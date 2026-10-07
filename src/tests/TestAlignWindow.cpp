@@ -27,6 +27,8 @@
 #include <functional>         // 替身钩子
 #include <memory>             // unique_ptr
 #include <string>             // INFO 打印 QString（doctest 把 const char* 打成地址）
+#include <utility>            // 20261007 ZJH P2-5b std::pair（投出去的示教步）
+#include <vector>             // 20261007 ZJH P2-5b 收集
 
 using namespace quartz::ui;
 namespace qa = quartz::align;
@@ -68,8 +70,9 @@ struct Rig {
     bool bRunning = false;                             // 20261005 ZJH 对位引擎在不在跑
     int nStartStop = 0;                                // 20261005 ZJH 起停钩子被调次数
     int nImport = 0;                                   // 20261005 ZJH 导入钩子被调次数
+    QStringList lstReload;                             // 20261007 ZJH P2-3 评审 M1：对位工具重载钩子收到的工位名（按调用顺序）
     QVector<AlignStationStatus> vecStatus;             // 20261005 ZJH 状态钩子给的数据
-    std::function<bool(const QString&, bool, AlignImportOutcome*)> fnImport;   // 20261005 ZJH 导入替身（用例自定）
+    std::function<bool(const QString&, const AlignImportChoice&, AlignImportOutcome*)> fnImport;   // 20261007 ZJH P2-5b 选项改成结构   // 20261005 ZJH 导入替身（用例自定）
     QStringList lstAudit;                              // 20261005 ZJH 收集的审计「what|from|to」
     QVector<QPair<QString, AlignTone>> vecStructStatus;   // 20261005 ZJH 结构页状态行历史
     QVector<QPair<QString, AlignTone>> vecProductStatus;  // 20261005 ZJH 品种页状态行历史
@@ -118,7 +121,7 @@ struct Rig {
             if (!bRebuildOk && pErr) *pErr = QStringLiteral("替身：装配被拒");   // 20261005 ZJH 失败原因
             return bRebuildOk;   // 20261005 ZJH 按用例要求成败
         };
-        h.fnImport = [this](const QString& strDir, bool bAllow, AlignImportOutcome* pOut) {   // 20261005 ZJH 导入替身
+        h.fnImport = [this](const QString& strDir, const AlignImportChoice& bAllow, AlignImportOutcome* pOut) {   // 20261005 ZJH 导入替身
             ++nImport;                                       // 20261005 ZJH 计数
             return fnImport ? fnImport(strDir, bAllow, pOut) : false;   // 20261005 ZJH 用例自定，没定就失败
         };
@@ -129,6 +132,7 @@ struct Rig {
             return true;   // 20261005 ZJH 总成功
         };
         h.fnRunning = [this] { return bRunning; };   // 20261005 ZJH 在不在跑
+        h.fnReloadToolParams = [this](const QString& strWs) { lstReload << strWs; };   // 20261007 ZJH P2-3 评审 M1：记下每次重载请求
         pModel = std::make_unique<AlignPageModel>(h);        // 20261005 ZJH 被测
         pModel->setAuditFn([this](const QString& w, const QString& f, const QString& t) {   // 20261005 ZJH 审计收集器（不写真 audit.log）
             lstAudit << QStringLiteral("%1|%2|%3").arg(w, f, t);   // 20261005 ZJH 收集审计
@@ -283,10 +287,10 @@ TEST_CASE("AlignPageModel P1-6a 结构项：P1 不支持 / 引用对不上只告
         CHECK(rig.lastStructText().contains(QStringLiteral("不存在的节点")));
         CHECK_FALSE(rig.pModel->structureWarnings().isEmpty());
     }
-    SUBCASE("位置数 4 不分离（每侧 4 点，P1 只做 1v1 / 2v2）：照写、告警") {
-        REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("posNum"), QJsonValue(4)));
+    SUBCASE("位置数 6 不分离（每侧 6 点，没有 6v6；20261006 ZJH P2-2a 起 3v3–5v5 放行，改用 6）：照写、告警") {
+        REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("posNum"), QJsonValue(6)));
         rig.pModel->flushStructure();
-        CHECK(alignAt(rig.sol, 0, QStringLiteral("posNum")).toInt() == 4);
+        CHECK(alignAt(rig.sol, 0, QStringLiteral("posNum")).toInt() == 6);
         CHECK(rig.lastStructTone() == AlignTone::Warn);
     }
     SUBCASE("重装失败：方案已改、标红带原因") {
@@ -335,7 +339,7 @@ TEST_CASE("AlignPageModel P1-6a 权限：没有「对位设置」一切改动被
         CHECK_FALSE(rig.pModel->startStop(true));
         CHECK(rig.nStartStop == 0);
         AlignImportOutcome out;
-        CHECK_FALSE(rig.pModel->runImport(rig.tmp.path(), false, &out));
+        CHECK_FALSE(rig.pModel->runImport(rig.tmp.path(), AlignImportChoice{}, &out));
         CHECK(rig.nImport == 0);
         CHECK_FALSE(rig.pModel->hasPendingStructure());
         CHECK(rig.lstAudit.isEmpty());
@@ -389,6 +393,33 @@ TEST_CASE("AlignPageModel P1-6a 品种项：即时写运行数据并落盘、审
     REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(7)));
     CHECK(rig.lstAudit.size() == nAuditBefore);
     CHECK(spyChanged.count() == nChangedBefore);
+}
+
+TEST_CASE("AlignPageModel P2-3 评审 M1 品种项写成功一次就请求一次对位工具重载（钩子收到工位名，在审计之后、刷新信号之前）；"
+          "值没变、被拒、没权限都不请求；不是当前品种也请求（重载按当前品种取）") {
+    EngineerSession eng;   // 20261007 ZJH 工程师
+    Rig rig;               // 20261007 ZJH 替身
+    rig.bRunning = true;   // 20261007 ZJH 引擎在跑（品种项照样即时写）
+    QStringList lstAtSignal;   // 20261007 ZJH productsChanged 发出时重载请求已有几条（验先后）
+    QObject::connect(rig.pModel.get(), &AlignPageModel::productsChanged, [&](int) { lstAtSignal << QString::number(rig.lstReload.size()); });   // 20261007 ZJH 记下发信号那一刻
+    REQUIRE(rig.pModel->setProductValue(0, 0, QStringLiteral("productSize.f1"), QJsonValue(2.0)));   // 20261007 ZJH 产品尺寸 F1（引擎锁存的那一项）
+    CHECK(rig.lstReload == QStringList{QStringLiteral("WS0")});                         // 20261007 ZJH 请求一次、带工位名
+    CHECK(rig.pStore->products()->vecProducts.at(0).size.dF1 == doctest::Approx(2.0));  // 20261007 ZJH 先写进了运行数据
+    REQUIRE(lstAtSignal.size() == 1);                                                   // 20261007 ZJH 刷新信号一次
+    CHECK(lstAtSignal.at(0) == QStringLiteral("1"));   // 20261007 ZJH 请求在刷新信号之前
+    REQUIRE(rig.pModel->setProductValue(0, 0, QStringLiteral("virtualObjectEnable"), QJsonValue(true)));   // 20261007 ZJH 虚拟对象使能
+    CHECK(rig.lstReload.size() == 2);                                                   // 20261007 ZJH 又一次
+    REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(9)));   // 20261007 ZJH 别的品种、别的项也请求
+    CHECK(rig.lstReload.size() == 3);                                                   // 20261007 ZJH 又一次
+    // 20261007 ZJH 值没变 / 被拒：不请求
+    REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(9)));          // 20261007 ZJH 值没变
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("maxTimes"), QJsonValue(0)));      // 20261007 ZJH 界面口径拒
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("noSuchKey"), QJsonValue(1)));     // 20261007 ZJH 路径写错
+    CHECK(rig.lstReload.size() == 3);                                                   // 20261007 ZJH 都没请求
+    // 20261007 ZJH 没权限：拒绝、不请求
+    PermGuard::instance().logout();                                                     // 20261007 ZJH 注销回操作员
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("productSize.f2"), QJsonValue(1.0)));   // 20261007 ZJH 拒
+    CHECK(rig.lstReload.size() == 3);                                                   // 20261007 ZJH 没请求
 }
 
 TEST_CASE("AlignPageModel P1-6a 品种项：补偿超上限、次数 0、品种名空、精度为负、路径写错一律拒绝且运行数据不动") {
@@ -458,14 +489,14 @@ TEST_CASE("AlignPageModel P1-6a 导入：钩子失败时方案与运行数据都
     const QJsonObject joBefore = rig.sol.align;   // 20261005 ZJH 原样
     const QJsonObject joProductsBefore = rig.pStore->products()->toJson();
     SUBCASE("钩子失败（P1 不支持被拒）") {
-        rig.fnImport = [](const QString&, bool, AlignImportOutcome* pOut) {
+        rig.fnImport = [](const QString&, const AlignImportChoice&, AlignImportOutcome* pOut) {
             pOut->strError = QStringLiteral("有 1 项 P1 不支持");
             pOut->report.add(qa::BvImportItemKind::Unsupported, QStringLiteral("WS0/WorkStationConfig.xml#PlatformInfo/PlatformType"),
                              QStringLiteral("平台类型 1 不在 P1 范围"), QStringLiteral("PlatformType"));
             return false;
         };
         AlignImportOutcome out;
-        CHECK_FALSE(rig.pModel->runImport(rig.tmp.path(), false, &out));
+        CHECK_FALSE(rig.pModel->runImport(rig.tmp.path(), AlignImportChoice{}, &out));
         CHECK(rig.nImport == 1);
         CHECK_FALSE(out.bOk);
         CHECK(out.strError == QStringLiteral("有 1 项 P1 不支持"));
@@ -480,7 +511,7 @@ TEST_CASE("AlignPageModel P1-6a 导入：钩子失败时方案与运行数据都
     }
     SUBCASE("目录不存在：钩子都不调") {
         AlignImportOutcome out;
-        CHECK_FALSE(rig.pModel->runImport(rig.tmp.path() + QStringLiteral("/nope"), false, &out));
+        CHECK_FALSE(rig.pModel->runImport(rig.tmp.path() + QStringLiteral("/nope"), AlignImportChoice{}, &out));
         CHECK(rig.nImport == 0);
         CHECK_FALSE(out.strError.isEmpty());
         CHECK(rig.sol.align == joBefore);
@@ -488,9 +519,10 @@ TEST_CASE("AlignPageModel P1-6a 导入：钩子失败时方案与运行数据都
     SUBCASE("成功：攒着的结构改动先写掉，再重读导入后的方案") {
         REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(150)));   // 20261005 ZJH 攒着一项
         bool bSawPendingWritten = false;   // 20261005 ZJH 钩子被调时攒着的改动已经写进方案了没有
-        rig.fnImport = [&rig, &bSawPendingWritten](const QString&, bool bAllow, AlignImportOutcome* pOut) {
+        rig.fnImport = [&rig, &bSawPendingWritten](const QString&, const AlignImportChoice& choice, AlignImportOutcome* pOut) {
             bSawPendingWritten = alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 150;
-            CHECK(bAllow);                                 // 20261005 ZJH 预演开关透传
+            CHECK(choice.bAllowUnsupported);               // 20261005 ZJH 预演开关透传
+            CHECK(choice.bOwnPosTransfer);                 // 20261007 ZJH P2-5b 取图变换修正开关透传（R-127）
             qa::AlignConfig cfg;                           // 20261005 ZJH 导入产物：两个工位
             qa::AlignWorkstationConfig ws0;
             ws0.strName = QStringLiteral("WS0");
@@ -509,7 +541,7 @@ TEST_CASE("AlignPageModel P1-6a 导入：钩子失败时方案与运行数据都
             return true;
         };
         AlignImportOutcome out;
-        REQUIRE(rig.pModel->runImport(rig.tmp.path(), true, &out));
+        REQUIRE(rig.pModel->runImport(rig.tmp.path(), AlignImportChoice{true, true}, &out));   // 20261007 ZJH P2-5b 两个勾选都勾
         CHECK(bSawPendingWritten);
         CHECK(out.bOk);
         CHECK(rig.pModel->workstationCount() == 2);   // 20261005 ZJH 重读了
@@ -634,4 +666,82 @@ TEST_CASE("AlignPageModel 评审 m3 换了配方：攒着的结构改动属于�
     REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(400)));
     rig.pModel->reload();
     CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 400);
+}
+
+TEST_CASE("P2-5b UI-34 AlignPageModel 虚拟对象示教：上下文按已写进方案的映射（对象 / 虚拟对象节点）与当前品种的虚拟对象使能；没权限 / 没接钩子不投；"
+          "投步经钩子带工位名、交回请求号；「保存」投递时不记审计（评审 m1：引擎回成功后由页调 auditTeachSaved 记一条）；μm 显示读草稿系统级 change2um") {
+    Rig rig;   // 20261007 ZJH 替身（位置 0 映射目标、位置 1 映射对象；都没有虚拟对象节点）
+    std::vector<std::pair<QString, AlignTeachRequest>> vecPosted;   // 20261007 ZJH 投出去的
+    {
+        // 20261007 ZJH 没接示教钩子：说没接上
+        EngineerSession eng;
+        QString strErr;
+        CHECK_FALSE(rig.pModel->postTeach(0, AlignTeachRequest(), &strErr));
+        CHECK(strErr.contains(QStringLiteral("没接上")));
+    }
+    // 20261007 ZJH 换一个带示教钩子的模型（同一份方案与运行数据）
+    AlignHooks h;
+    h.fnSolution = [&rig] { return &rig.sol; };
+    h.fnStore = [&rig](const QString& strWs) -> qa::AlignDataStore* { return strWs == QStringLiteral("WS0") ? rig.pStore.get() : nullptr; };
+    h.fnRunning = [] { return true; };
+    h.fnVirtualTeach = [&vecPosted](const QString& strWs, const AlignTeachRequest& req, quint64* pnId, QString*) {
+        vecPosted.push_back({strWs, req});
+        if (pnId) *pnId = 41;   // 20261007 ZJH 评审 m3：引擎分配的请求号
+        return true;
+    };
+    h.fnVirtualTeachState = [](const QString&, AlignTeachState* pOut) { pOut->nSeq = 7; return true; };
+    AlignPageModel model(h);
+    QStringList lstAudit;
+    model.setAuditFn([&lstAudit](const QString& w, const QString& f, const QString& t) { lstAudit << QStringLiteral("%1|%2|%3").arg(w, f, t); });
+    model.reload();
+    // 20261007 ZJH 上下文：2 位置不分离；位置 1 映射了对象节点、位置 0 没有；都没有虚拟对象节点；品种 0 没开虚拟对象
+    AlignTeachContext c = model.teachContext(0);
+    CHECK(c.bEngineRunning);
+    CHECK(c.nPositionNum == 2);
+    CHECK_FALSE(c.bSeparate);
+    REQUIRE(c.vecObjectNode.size() == 2);
+    CHECK_FALSE(c.vecObjectNode.at(0));
+    CHECK(c.vecObjectNode.at(1));
+    CHECK_FALSE(c.vecVirtualNode.at(1));
+    CHECK(c.bProductKnown);
+    CHECK_FALSE(c.bProductVirtual);
+    // 20261007 ZJH 品种 0 开虚拟对象 → 上下文跟着
+    QString strErr;
+    REQUIRE(rig.pStore->editProducts([](qa::AlignProductTable* pT, QString*) { pT->vecProducts[0].bVirtualObjectEnable = true; return true; }, &strErr));
+    CHECK(model.teachContext(0).bProductVirtual);
+    // 20261007 ZJH 没权限：不投
+    PermGuard::instance().logout();
+    AlignTeachRequest req;
+    req.eStep = AlignTeachStep::Save;
+    req.nEx = 1;
+    req.vecOffsets = {QPointF(-8.2, -8.3), QPointF(0.0, 0.0)};
+    CHECK_FALSE(model.postTeach(0, req, &strErr));
+    CHECK(vecPosted.empty());
+    // 20261007 ZJH 工程师：投出去、带工位名、交回请求号；投递时不记审计（评审 m1）
+    EngineerSession eng;
+    quint64 nId = 0;
+    REQUIRE(model.postTeach(0, req, &strErr, &nId));
+    REQUIRE(vecPosted.size() == 1);
+    CHECK(vecPosted[0].first == QStringLiteral("WS0"));
+    CHECK(vecPosted[0].second.nEx == 1);
+    CHECK(nId == 41);
+    CHECK(lstAudit.isEmpty());
+    model.auditTeachSaved(QStringLiteral("WS0"), req);   // 20261007 ZJH 引擎回成功之后页调它
+    REQUIRE(lstAudit.size() == 1);
+    CHECK(lstAudit[0].startsWith(QStringLiteral("对位 WS0 虚拟对象偏移（扩展 2）|")));
+    CHECK(lstAudit[0].contains(QStringLiteral("-8.200000")));
+    AlignTeachState st;
+    REQUIRE(model.teachState(0, &st));
+    CHECK(st.nSeq == 7);
+    // 20261007 ZJH 评审 m4：位置数 / 扩展数取已写进方案的那份——停手中的草稿改动不算（引擎按方案装）
+    REQUIRE(model.setWorkstationValue(0, QStringLiteral("calibExtensionNum"), QJsonValue(3)));
+    REQUIRE(model.setWorkstationValue(0, QStringLiteral("targetObjectSeparate"), QJsonValue(true)));
+    const AlignTeachContext cDraft = model.teachContext(0);
+    CHECK(cDraft.nPositionNum == 2);
+    CHECK(cDraft.nExtensionNum == 0);
+    CHECK_FALSE(cDraft.bSeparate);
+    // 20261007 ZJH μm 显示：草稿系统级开关
+    CHECK_FALSE(model.umDisplay());
+    REQUIRE(model.setSystemValue(QStringLiteral("change2um"), QJsonValue(true)));
+    CHECK(model.umDisplay());
 }

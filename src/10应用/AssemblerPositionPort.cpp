@@ -1,5 +1,7 @@
 // 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
+#include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：bv::transferFromParams / transferredSize（与插件同一个图幅判定）
+#include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
 #include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
 #include "Clock.h"                 // foundation::nowUs：单调时钟
 #include "Logger.h"                // QZ_LOG*
@@ -17,6 +19,7 @@
 #include <cmath>                   // std::isfinite / std::lround
 #include <optional>                // 截断原因
 #include <tuple>                   // 20261006 ZJH std::tuple_size_v：辅助点个数
+#include <utility>                 // 20261007 ZJH P2-4b std::swap：没拍过时 90° / 270° 宽高互换
 
 namespace quartz::app {
 
@@ -453,7 +456,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         }
         QString strAuxErr;   // 20261006 ZJH 辅助点输出不全的原因
         // 20261006 ZJH 评审 F1：这一拍要辅助点（2v2 方式 7/8 的重构）而定位节点类型不出：拒（不拿 (0,0) 去重构、静默算错）
-        if (rq.nAuxNeeded > 0 && !auxOutputsDeclared(pNode->strType, rq.nAuxNeeded, opts.keys, &strAuxErr)) {
+        // 20261006 ZJH P2-2a 评审 m3：按这个位置的掩码核（只核要的那几个）
+        if (rq.nAuxMask != 0 && !auxOutputsDeclared(pNode->strType, rq.nAuxMask, opts.keys, &strAuxErr)) {
             fnFail(i, align::PosSnapStatus::Rejected,
                    QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的定位节点「%2」：%3").arg(rq.nPosition).arg(rq.strMarkNode, strAuxErr));
             vecFailedIdx << i;   // 20261006 ZJH 这个位置不发请求
@@ -763,6 +767,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     }
     // ------------------------------------------------------------------ ⑥ 映射结果
     bool bAllFrames = vecFailedIdx.isEmpty();   // 20261006 ZJH 每个位置都拿到帧（预检失败的已经不算）
+    const QHash<QString, QStringList> mapMarkNodes = stationMarkNodes();   // 20261007 ZJH P2-4b 评审 M1：工位登记的定位节点（拷一份锁外用；节点没报图幅时看旋转）
     for (const Group& grp : vecGroups) {
         const quint64 nId = grp.req.nReqId;   // 20261006 ZJH 请求号
         for (int i : grp.vecIdx) {
@@ -804,10 +809,34 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             res.nFrameTsUs = rep.nFrameTsUs;           // 20261006 ZJH 帧时刻
             res.nImageWidth = rep.nWidth;              // 20261006 ZJH 图像宽
             res.nImageHeight = rep.nHeight;            // 20261006 ZJH 图像高
-            // 20261006 ZJH 宽高读到了：记进缓存（imageSize 用）
-            if (rep.nWidth > 0 && rep.nHeight > 0) {
+            // 20261007 ZJH P2-4b 定位节点报了变换后的图幅（BV 粗定位节点做完位置的取图变换后的宽高）：用它——BV 交给对位库的是变换后的图幅
+            //（B:35186-35192），90° / 270° 与相机原图宽高互换；没报（别的节点类型、或这一拍没取到图）按帧的宽高
+            {
+                const QVariantList lstW = opts.keys.strImageWidth.isEmpty() ? QVariantList()
+                                                                            : rep.scalars.value(abi::ResultTable::keyOf(rq.strMarkNode, opts.keys.strImageWidth));   // 20261007 ZJH 节点报的宽
+                const QVariantList lstH = opts.keys.strImageHeight.isEmpty() ? QVariantList()
+                                                                             : rep.scalars.value(abi::ResultTable::keyOf(rq.strMarkNode, opts.keys.strImageHeight));   // 20261007 ZJH 节点报的高
+                const int nNodeW = lstW.isEmpty() ? 0 : lstW.first().toInt();   // 20261007 ZJH 没报 = 0
+                const int nNodeH = lstH.isEmpty() ? 0 : lstH.first().toInt();   // 20261007 ZJH 没报 = 0
+                // 20261007 ZJH 两个都报了才用
+                if (nNodeW > 0 && nNodeH > 0) {
+                    res.nImageWidth = nNodeW;                                    // 20261007 ZJH 变换后的宽
+                    res.nImageHeight = nNodeH;                                   // 20261007 ZJH 变换后的高
+                } else if (res.nImageWidth > 0 && res.nImageHeight > 0) {
+                    // 20261007 ZJH P2-4b 评审 M1：节点没报（键名关掉、别的节点类型、节点读不出图幅）——帧的宽高是相机原图的，按定位节点的旋转参数
+                    // 互换后再用、再记缓存（与 imageSize() 没拍过时同一规则：先看这一拍请求的节点，再看工位登记的定位节点）。
+                    // 修前直接拿原图宽高：90° / 270° 的位置把未互换的图幅交给引擎（FCNT 十字、FTGG / FOBG 越界检查、手动选点都跟着错）
+                    QStringList lstMarks{rq.strMarkNode};                        // 20261007 ZJH 先看请求的节点
+                    lstMarks += mapMarkNodes.value(grp.strStation);              // 20261007 ZJH 再看工位登记的
+                    if (quarterTurned(grp.pRunner->def(), lstMarks, opts.keys.strParamRotation)) {
+                        std::swap(res.nImageWidth, res.nImageHeight);           // 20261007 ZJH 宽高互换
+                    }
+                }
+            }
+            // 20261006 ZJH 宽高读到了：记进缓存（imageSize 用）。20261007 ZJH P2-4b 记的是上面定下的（节点报的变换后图幅优先）
+            if (res.nImageWidth > 0 && res.nImageHeight > 0) {
                 QMutexLocker lock(&m_mutexSize);
-                m_mapSize.insert(grp.strStation, QSize(rep.nWidth, rep.nHeight));
+                m_mapSize.insert(grp.strStation, QSize(res.nImageWidth, res.nImageHeight));
             }
             // 20261006 ZJH 丢帧遍只要「拿到帧」这一件事
             if (!bKeepResult) {
@@ -861,6 +890,24 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             // 20261006 ZJH P1-7 节点的 BV 错误号原样带回（未训练 −2 / −12 / −22 = 这个品种在这个位置没有可用模板，引擎按定位工具无效记码）。
             // 先在 double 上判范围再转整数（MSVC llround 超范围返回 0 的坑）
             res.nToolErr = (bHasErr && std::fabs(dErrNo) < 1e6) ? static_cast<int>(std::lround(dErrNo)) : 0;
+            // 20261007 ZJH P2-4a 运行期兜底：定位成功、请求要辅助点，节点又报了这一拍实际写了哪些（auxMask）而要的没写——
+            // 这个位置按「端口拒绝」报（与发请求前「节点类型不声明」同口径，引擎记 3003），不拿没写的 (0,0) 去重构
+            double dAuxMask = 0.0;   // 20261007 ZJH 节点报的辅助点掩码
+            if (res.bOk && rq.nAuxMask != 0 && fnNum(opts.keys.strAuxMask, &dAuxMask) && std::fabs(dAuxMask) < 1e6) {   // 20261007 ZJH 成功、要辅助点、节点报了掩码
+                const int nHave = static_cast<int>(std::lround(dAuxMask));   // 20261007 ZJH 实际写了的（先在 double 上判范围再转整数）
+                // 20261007 ZJH 要的没写全：拒
+                if ((rq.nAuxMask & ~nHave) != 0) {
+                    res.bOk = false;                                // 20261007 ZJH 不算定位成功
+                    res.eSnap = align::PosSnapStatus::Rejected;     // 20261007 ZJH 端口拒绝
+                    res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort",   // 20261007 ZJH 原因（点名位置、节点、只出与要的）
+                                                             "位置 %1 的定位节点「%2」这一拍只出了辅助点 %3，对位方式要 %4（品种模板的工具类型 / 输出模式出不了）")
+                                     .arg(rq.nPosition).arg(strNode)
+                                     .arg(nHave == 0 ? QCoreApplication::translate("quartz::app::AssemblerPositionPort", "（无）") : align::alignAuxMaskText(nHave))
+                                     .arg(align::alignAuxMaskText(rq.nAuxMask));
+                    bAllFrames = false;                             // 20261007 ZJH 这一遍按失败收场（引擎按端口拒绝归类）
+                    continue;                                       // 20261007 ZJH 不再写主点
+                }
+            }
             // 20261006 ZJH 成功：主点、角度、分数
             if (res.bOk) {
                 res.dX = dX;   // 20261006 ZJH 主点 x
@@ -990,7 +1037,7 @@ bool AssemblerPositionPort::buildOverrides(const align::PosRequest& req, const Q
     return true;   // 20261006 ZJH 全部能下发
 }
 
-bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int nAuxNeeded, const AlignPortKeys& keys, QString* pErr) const {
+bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int nAuxMask, const AlignPortKeys& keys, QString* pErr) const {
     QSet<QString> setFields;   // 20261006 ZJH 定位节点类型声明的输出字段名
     // 20261006 ZJH 输出声明从装配器的注册表取（按类型缓存、自带锁）；读锁里调，装配器在
     if (m_pAssembler != nullptr) {
@@ -998,14 +1045,18 @@ bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int n
             setFields.insert(fd.strName);   // 20261006 ZJH 收下字段名
         }
     }
-    // 20261006 ZJH 逐个要求的辅助点核 x / y 两个键：键名空（选项里关掉了）或类型没声明都算不出
-    for (int k = 0; k < nAuxNeeded && k < kPortAuxCount; ++k) {
+    // 20261006 ZJH 逐个要求的辅助点核 x / y 两个键：键名空（选项里关掉了）或类型没声明都算不出（20261006 ZJH P2-2a 评审 m3：按掩码只核要的几个）
+    for (int k = 0; k < kPortAuxCount; ++k) {
+        // 20261006 ZJH 这个辅助点不要：跳过
+        if ((nAuxMask & (1 << k)) == 0) {
+            continue;
+        }
         for (const QString& strKey : {keys.auxX(k), keys.auxY(k)}) {
             // 20261006 ZJH 缺这个键：点名
             if (strKey.isEmpty() || !setFields.contains(strKey)) {
                 setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort",
-                                                         "2v2 方式 7/8 的重构要辅助点 aux0..aux%1，节点类型 %2 不输出「%3」")
-                                 .arg(nAuxNeeded - 1).arg(strNodeType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
+                                                         "对位方式要辅助点 %1（辅助点重构 / 辅助边 / 权重圆心），节点类型 %2 不输出「%3」")
+                                 .arg(align::alignAuxMaskText(nAuxMask), strNodeType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
                 return false;   // 20261006 ZJH 不全
             }
         }
@@ -1186,6 +1237,15 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
             && dW > 0.0 && dH > 0.0) {
             *pnWidth = static_cast<int>(std::lround(dW));    // 20261006 ZJH 宽
             *pnHeight = static_cast<int>(std::lround(dH));   // 20261006 ZJH 高
+            // 20261007 ZJH P2-4b 相机报的是原图宽高；登记的定位节点转了 90° / 270° 时定位图宽高互换（BV 交给对位库的是变换后的图幅）
+            QStringList lstMarks;                                       // 20261007 ZJH 这个工位登记的定位节点
+            {
+                QMutexLocker lockMarks(&m_mutexOpts);                   // 20261007 ZJH 登记表与选项同一把锁
+                lstMarks = m_mapMarkNodes.value(strStation);
+            }
+            if (quarterTurned(pRunner->def(), lstMarks, options().keys.strParamRotation)) {
+                std::swap(*pnWidth, *pnHeight);                         // 20261007 ZJH 互换
+            }
             bOk = true;
         }
     }
@@ -1195,6 +1255,32 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
         setErr(pErr, strWhy);
     }
     return bOk;   // 20261006 ZJH 返回结论
+}
+
+bool AssemblerPositionPort::quarterTurned(const vision::StationDef& def, const QStringList& lstMarkNodes, const QString& strRotationKey) {
+    // 20261007 ZJH 键名关掉：不看
+    if (strRotationKey.isEmpty()) {
+        return false;
+    }
+    // 20261007 ZJH 按登记顺序找第一个在流程里的定位节点（一个位置工位里的定位节点由导入写成同一组变换，取哪个都一样）
+    for (const QString& strNode : lstMarkNodes) {
+        const vision::FlowNode* pNode = def.flow.node(strNode);   // 20261007 ZJH 节点
+        // 20261007 ZJH 不在：看下一个
+        if (pNode == nullptr) {
+            continue;
+        }
+        // 20261007 ZJH P2 收口 M4：与插件同一个解析判图幅（bv::transferFromParams + bv::transferredSize），不再自己比 "90" / "270"——
+        // 取值表、缺键缺省、以后加的几何步骤都跟插件走同一份。端口的旋转键名可配：键名不是 "rotation" 时把它的值挪到 "rotation" 上再解析
+        QVariantMap mapParams = pNode->params.toMap();                           // 20261007 ZJH 节点参数（没写的键 = 缺省）
+        const QString strStdKey = QStringLiteral("rotation");                    // 20261007 ZJH 插件的旋转键名
+        if (strRotationKey != strStdKey) {
+            mapParams.remove(strStdKey);                                         // 20261007 ZJH 只认端口配的那个键
+            if (mapParams.contains(strRotationKey)) mapParams.insert(strStdKey, mapParams.value(strRotationKey));   // 20261007 ZJH 挪过去
+        }
+        const QSize szOut = tools::bv::transferredSize(tools::bv::transferFromParams(mapParams), 1, 2);   // 20261007 ZJH 1×2 的图变换后的图幅
+        return szOut.width() != 1;                                               // 20261007 ZJH 宽高互换（90° / 270°）
+    }
+    return false;   // 20261007 ZJH 一个都不在：不换
 }
 
 QString AssemblerPositionPort::triggerCameraOf(const vision::StationRunner* pRunner) {

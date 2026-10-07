@@ -9,6 +9,7 @@
 // 与规格文字的出入（按源码，裁定 R-009）：FALC 的范围 BV 源码是 1..50（VA.cpp:61645 `nAlignTime<1 || nAlignTime>50`），05 §4.1 表写的 1–10 是
 //   参数说明而非判定；S-CMD-12「FALC 的 P1∈1..10」按源码改读为 1..50。
 #include "AlignEngine.h"
+#include "AlignOutput.h"      // 20261006 ZJH P2-2b 评审 m9 productOffsetOutput：FGPO 现取产品偏差
 #include <QCoreApplication>   // QCoreApplication::translate：报错在产生处翻译
 #include <cmath>              // std::fabs：补偿上限比较
 
@@ -32,9 +33,9 @@ void AlignEngine::cmdFchk(const BvCommand& cmd) {
     }
     bool bReplied = false;                                        // 20261005 ZJH 回了没有
     const BvIoReport rep = m_pLink->handleFchk(cmd, &bReplied);   // 20261005 ZJH 判 P1、置握手旗、回复
-    // 20261005 ZJH 回了：记
+    // 20261005 ZJH 回了：记。20261006 ZJH P2-2c D-144：P1 == 10 回的是 [码]（没有 R），状态按本模式的成功码记（双字 0、单字 1）
     if (bReplied) {
-        noteReply(rep, cmd.anP[0] == kBvFchkHandshakeP1 ? 0 : m_pLink->resultCode(BvResultKind::Fail));
+        noteReply(rep, m_pLink->resultCode(cmd.anP[0] == kBvFchkHandshakeP1 ? BvResultKind::Ok : BvResultKind::Fail));
     } else {
         logProcess(QCoreApplication::translate("AlignEngine", "FCHK 的 P1 = %1（不是 10）：按 BetterVision 不回复").arg(cmd.anP[0]));
     }
@@ -92,7 +93,7 @@ bool AlignEngine::switchProduct(int nTarget, QString* pErr) {
     }
     // 20261005 ZJH 目标品种带 P1 不支持的功能（导入时放行的标记）：拒绝切过去
     if (!pProduct->extra.value(QStringLiteral("bvUnsupported")).toArray().isEmpty()) {
-        setError(AlignErrCode::ProductDataErr, {}, QCoreApplication::translate("AlignEngine", "品种 %1 含 P1 不支持的功能，不能切换").arg(nTarget + 1));
+        setError(AlignErrCode::ProductDataErr, {}, QCoreApplication::translate("AlignEngine", "品种 %1 含暂不支持的功能，不能切换").arg(nTarget + 1));
         return false;   // 20261005 ZJH 失败
     }
     // 20261005 ZJH 存当前号（品种与标定同号，S-CFG-16）
@@ -207,10 +208,24 @@ void AlignEngine::cmdFgsp(const BvCommand&) {
 // 20261005 ZJH 把内存里的改动（FALL / FALC）连同一组补偿落盘（BV SaveProductDataInfo 整份写 Job.xml）
 // ============================================================================
 bool AlignEngine::persistProduct(int nProduct, const OffsetEntry* pOffset, int nOffsetGroup, QString* pErr) {
-    const ProductOverlay overlay = m_mapOverlay.value(nProduct);   // 20261005 ZJH 该品种未存盘的改动（没有就是空改动）
     const OffsetEntry entry = pOffset ? *pOffset : OffsetEntry();  // 20261005 ZJH 要写的补偿（拷进回调）
     const bool bOffset = (pOffset != nullptr);                     // 20261005 ZJH 要不要写补偿
-    // 20261005 ZJH 在品种表副本上改：叠上未存盘改动 + 补偿；越界拒绝（写锁里，原子落盘，失败内存与盘都不变）
+    // 20261006 ZJH P2-2a：叠内存改动、原子落盘的部分抽到 persistProductEdit（FAFO 写目标固定补偿共用），这里只给「补偿」这一项改法
+    return persistProductEdit(nProduct, [&](AlignProduct& product) {
+        // 20261005 ZJH 补偿：−1 = 基础补偿，0..24 = 补偿表
+        if (bOffset) {
+            if (nOffsetGroup == -1) {
+                product.baseOffset = entry;   // 20261005 ZJH 基础补偿
+            } else {
+                product.arrOffset[static_cast<std::size_t>(nOffsetGroup)] = entry;   // 20261005 ZJH 第 n 组（调用方已校验范围）
+            }
+        }
+    }, pErr);
+}
+
+bool AlignEngine::persistProductEdit(int nProduct, const std::function<void(AlignProduct&)>& fnEdit, QString* pErr) {
+    const ProductOverlay overlay = m_mapOverlay.value(nProduct);   // 20261005 ZJH 该品种未存盘的改动（没有就是空改动）
+    // 20261005 ZJH 在品种表副本上改：叠上未存盘改动 + 调用方的改法；越界拒绝（写锁里，原子落盘，失败内存与盘都不变）
     const bool bOk = m_pStore->editProducts([&](AlignProductTable* pTable, QString* pEditErr) {
         // 20261005 ZJH 品种号越界
         if (nProduct < 0 || nProduct >= pTable->vecProducts.size()) {
@@ -228,13 +243,9 @@ bool AlignEngine::persistProduct(int nProduct, const OffsetEntry* pOffset, int n
         if (overlay.bMaxTimes) {
             product.precision.nMaxTimes = overlay.nMaxTimes;
         }
-        // 20261005 ZJH 补偿：−1 = 基础补偿，0..24 = 补偿表
-        if (bOffset) {
-            if (nOffsetGroup == -1) {
-                product.baseOffset = entry;   // 20261005 ZJH 基础补偿
-            } else {
-                product.arrOffset[static_cast<std::size_t>(nOffsetGroup)] = entry;   // 20261005 ZJH 第 n 组（调用方已校验范围）
-            }
+        // 20261006 ZJH 调用方的改法（可空）
+        if (fnEdit) {
+            fnEdit(product);
         }
         return true;   // 20261005 ZJH 接受
     }, pErr);
@@ -438,7 +449,10 @@ void AlignEngine::cmdFofs(const BvCommand& cmd) {
 // 20261005 ZJH FGPO（67/76）取最近一次产品偏差 P：无检查、恒成功（VA.cpp:62077-62095）；BK [X, Y, D] → [码, 0] → 触发
 // ============================================================================
 void AlignEngine::cmdFgpo(const BvCommand&) {
-    const Pose p = m_bHasOutputs ? m_lastOutputs.poseProduct : Pose();   // 20261005 ZJH 没对过位：对位工具里的初值 0
+    // 20261005 ZJH 没对过位：对位工具里的初值 0。
+    // 20261006 ZJH P2-2b 评审 m9：照 BV GetAlignProductOffset（BAT:31917-31940）现取对位工具里的产品偏差、按轴向取反——对位求解前它被清 0
+    //（求解失败就保持 0），FAFO 计算步用它的求解结果覆盖；不再取「最近一次成功对位的 P」（两者只在这两种情形下不同）
+    const Pose p = productOffsetOutput(m_poseRawProduct, m_ws.platform);
     const std::vector<BvFrame> vecBk = backupFrame(Axis3{p.dX, p.dY, p.dDeg});   // 20261005 ZJH BK 区
     // 20261005 ZJH 编不出（D-013）
     if (vecBk.empty()) {

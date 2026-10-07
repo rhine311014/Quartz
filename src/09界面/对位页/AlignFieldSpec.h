@@ -41,6 +41,8 @@ struct AlignFieldSpec {
     QVector<QPair<int, QString>> vecEnum;  // 20261005 ZJH 枚举项（Enum：存进 JSON 的整数值 → 显示名）
     QString strUnit;                       // 20261005 ZJH 单位（显示在数值框后缀；空 = 无）
     QString strHint;                       // 20261005 ZJH 说明（悬停提示：取值含义、BV 原键名、P1 支持范围）
+    // 20261007 ZJH P2-5b 专家级：Quartz 自己加的修正开关这类（如 D-149 applyVirtualParamsNow）缺省不摆，工位页勾「显示专家项」才出来
+    bool bExpert = false;
 };
 
 // 20261005 ZJH 系统级字段（align.system：通信倍率、发送延时、品种数、强制检查模式）
@@ -81,6 +83,22 @@ QString alignBaseOffsetPath(int nAxis);
 // 20261005 ZJH 这个路径是不是「受补偿上限约束」的补偿值（基础补偿与补偿值 1..25；下料 / 目标固定补偿不受，07 §8.4）；
 // 是则 *pnAxis（可空）给出轴号 0 X / 1 Y / 2 D
 bool alignIsLimitedOffsetPath(const QString& strPath, int* pnAxis);
+
+// ---------------------------------------------------------------------------
+// 20261007 ZJH P2-5b μm 显示（系统级 Change2um，07 §8.4、R-39、08 UI-17）：精度、基础补偿、补偿 1..25 的 X / Y 以 μm 显示（= mm × 1000，2 位小数），
+// θ 仍为度、4 位小数；下料补偿、目标固定补偿等不换算。**存储始终是 mm**：界面显示时乘、提交时除，模型（含补偿上限判定）只见 mm——
+// BV 的三个已知缺陷（08 §9 Q9：+X/+Y/+θ 未换算、上限拿 μm 比 mm、产品信息页角度 ×1000）在这一口径下不会出现（差异登记表 P2-5b 节）
+// ---------------------------------------------------------------------------
+// 20261007 ZJH 这个路径在 μm 模式下要不要换算（precision[0/1]、baseOffset[0/1]、offsets[g][0/1]；θ 轴与别的表一律不换）
+bool alignUmScaledPath(const QString& strPath);
+// 20261007 ZJH 存储值（mm）→ 显示值：μm 模式且要换算的路径 × 1000，否则原样
+double alignToDisplay(const QString& strPath, double dStore, bool bUm);
+// 20261007 ZJH 显示值 → 存储值（mm）：μm 模式且要换算的路径 ÷ 1000，否则原样
+double alignFromDisplay(const QString& strPath, double dDisplay, bool bUm);
+// 20261007 ZJH 显示的小数位：μm 模式下要换算的 2 位、精度 / 补偿的 θ 4 位（BV %.4f）；其余 nDefault
+int alignDisplayDecimals(const QString& strPath, bool bUm, int nDefault);
+// 20261007 ZJH 字段表的一项按显示模式改写：μm 模式下要换算的范围 × 1000、2 位小数、单位 μm；精度 θ 4 位小数。不换算的原样
+AlignFieldSpec alignFieldForDisplay(const AlignFieldSpec& spec, bool bUm);
 
 // ---------------------------------------------------------------------------
 // 20261005 ZJH JSON 路径读写

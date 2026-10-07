@@ -148,8 +148,10 @@ bool readPosition(const QJsonObject& o, const QString& strPath, const AlignWorks
     if (!readMarkRef(in, "target", &pos.target, pErr)) return false;                      // 20261005 ZJH 目标 Mark
     if (!readMarkRef(in, "object", &pos.object, pErr)) return false;                      // 20261005 ZJH 对象 Mark
     if (!readMarkRef(in, "calib", &pos.calib, pErr)) return false;                        // 20261005 ZJH 标定 Mark
+    if (!readMarkRef(in, "virtualObject", &pos.virtualObject, pErr)) return false;        // 20261006 ZJH P2-3 虚拟对象 Mark（缺键 = 不做）
     // 20261005 ZJH 配了节点却没说在哪个工位：装配期就拒（否则运行时这一位置静默不拍）
-    const bool bAnyNode = !pos.target.strNode.isEmpty() || !pos.object.strNode.isEmpty() || !pos.calib.strNode.isEmpty();
+    const bool bAnyNode = !pos.target.strNode.isEmpty() || !pos.object.strNode.isEmpty() || !pos.calib.strNode.isEmpty()
+                          || !pos.virtualObject.strNode.isEmpty();   // 20261006 ZJH P2-3 虚拟对象节点同样要有工位
     if (bAnyNode && pos.strStation.isEmpty()) {
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1 配了定位节点但缺 station（Quartz 工位名）").arg(strPath));
     }
@@ -168,6 +170,10 @@ QJsonObject positionJson(const AlignPositionConfig& pos) {
     o.insert(QStringLiteral("target"), markRefJson(pos.target));     // 20261005 ZJH 目标 Mark
     o.insert(QStringLiteral("object"), markRefJson(pos.object));     // 20261005 ZJH 对象 Mark
     o.insert(QStringLiteral("calib"), markRefJson(pos.calib));       // 20261005 ZJH 标定 Mark
+    // 20261006 ZJH P2-3 虚拟对象 Mark：配了才写（没配的位置不多出一个空键，P2-3 之前的方案存一次逐字不变）
+    if (!pos.virtualObject.strNode.isEmpty() || pos.virtualObject.nCandidateCount != 0 || !pos.virtualObject.extra.isEmpty()) {
+        o.insert(QStringLiteral("virtualObject"), markRefJson(pos.virtualObject));
+    }
     return o;   // 20261005 ZJH 返回
 }
 
@@ -216,6 +222,7 @@ bool readComm(const QJsonObject& o, const QString& strPath, AlignCommConfig* pOu
     if (!in.optBool("compatSingleFgtcDwordCode", &c.bCompatSingleFgtcDwordCode, pErr)) return false;   // 20261005 ZJH X-39 兼容开关
     if (!in.optBool("openLinkOnAnyRead", &c.bOpenLinkOnAnyRead, pErr)) return false;              // 20261005 ZJH E1 开链路修正开关
     if (!in.optBool("replyFailInsteadOfSilence", &c.bReplyFailInsteadOfSilence, pErr)) return false;   // 20261005 ZJH X-55 修正开关
+    if (!in.optInt("exProtocolType", &c.nExProtocolType, 0, 100, pErr)) return false;             // 20261006 ZJH P2-2a 扩展通信协议类型（1 = Reserved1）
     c.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = c;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -263,6 +270,7 @@ QJsonObject commJson(const AlignCommConfig& c) {
     o.insert(QStringLiteral("compatSingleFgtcDwordCode"), c.bCompatSingleFgtcDwordCode);  // 20261005 ZJH X-39 兼容开关
     o.insert(QStringLiteral("openLinkOnAnyRead"), c.bOpenLinkOnAnyRead);                  // 20261005 ZJH E1 开链路修正开关
     o.insert(QStringLiteral("replyFailInsteadOfSilence"), c.bReplyFailInsteadOfSilence);  // 20261005 ZJH X-55 修正开关
+    o.insert(QStringLiteral("exProtocolType"), c.nExProtocolType);                        // 20261006 ZJH P2-2a 扩展通信协议类型
     return o;   // 20261005 ZJH 返回
 }
 
@@ -325,6 +333,17 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     if (!in.optBool("objectSearchExProduct", &p.bObjectSearchExProduct, pErr)) return false; // 20261005 ZJH 对象拍照序号当扩展号（缺省真）
     if (!in.optBool("targetSearchExProduct", &p.bTargetSearchExProduct, pErr)) return false; // 20261005 ZJH 目标拍照序号当扩展号（缺省真）
     if (!in.optBool("alignExProduct", &p.bAlignExProduct, pErr)) return false;               // 20261005 ZJH 对位指令序号当扩展号（缺省真）
+    if (!in.optBool("multiTarget", &p.bEnableMultiTarget, pErr)) return false;               // 20261006 ZJH P2-2a 多目标对位
+    if (!in.optBool("alignBenchCenter", &p.bEnableAlignBenchCenter, pErr)) return false;     // 20261006 ZJH P2-2a 居中基准对位
+    if (!in.optInt("tarInfoCommModeInDiffPc", &p.nTarInfoCommModeInDiffPc, 0, 2, pErr)) return false;   // 20261006 ZJH P2-2b 跨 PC 目标 0 / 1 / 2
+    if (!in.optBool("manualAfTarSearchFail", &p.bManualAfTarSearchFail, pErr)) return false;            // 20261006 ZJH P2-2b 目标失败手动选点
+    if (!in.optBool("manualAfObjSearchFail", &p.bManualAfObjSearchFail, pErr)) return false;            // 20261006 ZJH P2-2b 对象失败手动选点
+    if (!in.optBool("setVisionManualSearchToPlc", &p.bSetVisionManualSearchToPlc, pErr)) return false;  // 20261006 ZJH P2-2b 手动选点通知 PLC
+    // 20261006 ZJH P2-2b 手动选点上限：1 s .. 10 min（0 或负数会让选点一弹出就超时，过大等于没有上限，都是配错）
+    if (!in.optInt("manualPickTimeoutMs", &p.nManualPickTimeoutMs, 1000, 600000, pErr)) return false;
+    if (!in.optBool("sizeCheckAngleEnable", &p.bSizeCheckAngleEnable, pErr)) return false;             // 20261006 ZJH P2-2b 尺寸复核角度检查（X-47 修正开关）
+    if (!in.optBool("positionVirtualMode", &p.bPositionVirtualMode, pErr)) return false;               // 20261006 ZJH P2-3 目标与对象位置虚拟模式总开关
+    if (!in.optBool("applyVirtualParamsNow", &p.bApplyVirtualParamsNow, pErr)) return false;           // 20261007 ZJH P2-5b D-149 修正开关
     p.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = p;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -372,6 +391,16 @@ QJsonObject optionsJson(const AlignPlatformOptions& p) {
     o.insert(QStringLiteral("objectSearchExProduct"), p.bObjectSearchExProduct);          // 20261005 ZJH 对象拍照序号当扩展号
     o.insert(QStringLiteral("targetSearchExProduct"), p.bTargetSearchExProduct);          // 20261005 ZJH 目标拍照序号当扩展号
     o.insert(QStringLiteral("alignExProduct"), p.bAlignExProduct);                        // 20261005 ZJH 对位指令序号当扩展号
+    o.insert(QStringLiteral("multiTarget"), p.bEnableMultiTarget);                        // 20261006 ZJH P2-2a 多目标对位
+    o.insert(QStringLiteral("alignBenchCenter"), p.bEnableAlignBenchCenter);              // 20261006 ZJH P2-2a 居中基准对位
+    o.insert(QStringLiteral("tarInfoCommModeInDiffPc"), p.nTarInfoCommModeInDiffPc);      // 20261006 ZJH P2-2b 跨 PC 目标
+    o.insert(QStringLiteral("manualAfTarSearchFail"), p.bManualAfTarSearchFail);          // 20261006 ZJH P2-2b 目标失败手动选点
+    o.insert(QStringLiteral("manualAfObjSearchFail"), p.bManualAfObjSearchFail);          // 20261006 ZJH P2-2b 对象失败手动选点
+    o.insert(QStringLiteral("setVisionManualSearchToPlc"), p.bSetVisionManualSearchToPlc);   // 20261006 ZJH P2-2b 手动选点通知 PLC
+    o.insert(QStringLiteral("manualPickTimeoutMs"), p.nManualPickTimeoutMs);              // 20261006 ZJH P2-2b 手动选点上限
+    o.insert(QStringLiteral("sizeCheckAngleEnable"), p.bSizeCheckAngleEnable);            // 20261006 ZJH P2-2b 尺寸复核角度检查
+    o.insert(QStringLiteral("positionVirtualMode"), p.bPositionVirtualMode);              // 20261006 ZJH P2-3 位置虚拟总开关
+    o.insert(QStringLiteral("applyVirtualParamsNow"), p.bApplyVirtualParamsNow);          // 20261007 ZJH P2-5b D-149 修正开关
     return o;   // 20261005 ZJH 返回
 }
 
@@ -491,6 +520,7 @@ bool readSystem(const QJsonObject& o, AlignSystemConfig* pOut, QString* pErr) {
     if (!in.optInt("maxFaJobNums", &s.nMaxFaJobNums, 0, 9999, pErr)) return false;                              // 20261005 ZJH 大品种数（0 按 1 计）
     if (!in.optInt("maxChildJobNums", &s.nMaxChildJobNums, 0, 9999, pErr)) return false;                        // 20261005 ZJH 小品种数
     if (!in.optBool("checkModeOnly", &s.bCheckModeOnly, pErr)) return false;                                    // 20261005 ZJH 强制检查模式
+    if (!in.optBool("change2um", &s.bChange2um, pErr)) return false;                                            // 20261007 ZJH P2-5b μm 显示
     s.extra = in.extra();   // 20261005 ZJH 未知键
     *pOut = s;              // 20261005 ZJH 输出
     return true;            // 20261005 ZJH 成功
@@ -505,14 +535,16 @@ QJsonObject systemJson(const AlignSystemConfig& s) {
     o.insert(QStringLiteral("maxFaJobNums"), s.nMaxFaJobNums);     // 20261005 ZJH 大品种数
     o.insert(QStringLiteral("maxChildJobNums"), s.nMaxChildJobNums);   // 20261005 ZJH 小品种数
     o.insert(QStringLiteral("checkModeOnly"), s.bCheckModeOnly);   // 20261005 ZJH 强制检查模式
+    o.insert(QStringLiteral("change2um"), s.bChange2um);           // 20261007 ZJH P2-5b μm 显示
     return o;   // 20261005 ZJH 返回
 }
 
 // 20261005 ZJH 角色名（报错用）：目标 / 对象 / 标定
 QString roleName(int nRole) {
-    switch (nRole) {   // 20261005 ZJH 0 目标 / 1 对象 / 其余 标定
+    switch (nRole) {   // 20261005 ZJH 0 目标 / 1 对象 / 3 虚拟对象 / 其余 标定
         case 0: return QCoreApplication::translate("AlignConfig", "目标");   // 20261005 ZJH 目标 Mark
         case 1: return QCoreApplication::translate("AlignConfig", "对象");   // 20261005 ZJH 对象 Mark
+        case 3: return QCoreApplication::translate("AlignConfig", "虚拟对象");   // 20261006 ZJH P2-3 虚拟对象 Mark
         default: break;                                                       // 20261005 ZJH 其余落到标定
     }
     return QCoreApplication::translate("AlignConfig", "标定");   // 20261005 ZJH 标定 Mark
@@ -574,16 +606,15 @@ QStringList AlignWorkstationConfig::unsupportedReasons() const {
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：相机安装方式 %2 不在 P1 范围（只支持 0 = 独立固定）")
                    .arg(strName).arg(static_cast<int>(platform.eCam));
     }
-    if (nCalibExtensionNum > 0) {   // 20261005 ZJH 多标定扩展归 P2
-        lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：多标定扩展（%2 个）不在 P1 范围").arg(strName).arg(nCalibExtensionNum);
-    }
+    // 20261006 ZJH P2-2a：多标定扩展（S-SNP-13、S-PIX-04 扩展部分）已接进引擎，不再列为不支持
     const int nPairs = alignPairCount(layout());   // 20261005 ZJH 每侧点数（几 v 几）
-    if (nPairs < 1 || nPairs > 2) {                // 20261005 ZJH P1 求解只做 1v1 与 2v2（3v3 起归 P2，QU-13）
-        lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：位置数 %2（%3）每侧 %4 个点，不在 P1 范围（只做 1v1 / 2v2）")
+    // 20261006 ZJH P2-2a：3v3 / 4v4 / 5v5 已接进引擎；只剩「位置数与分离的组合没有对应的 NvsN」（BV 分派 default 返回 FALSE，
+    // 如不分离 6..8 位、分离 12..16 位）仍不支持——BV 在这种工位上每次对位都失败
+    if (nPairs < 1) {
+        lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：位置数 %2（%3）没有对应的对位方式（只有每侧 1..5 个点的 1v1…5v5）")
                    .arg(strName).arg(nPositionNum)
                    .arg(bTargetObjectSeparate ? QCoreApplication::translate("AlignConfig", "目标对象分离")
-                                              : QCoreApplication::translate("AlignConfig", "不分离"))
-                   .arg(nPairs);
+                                              : QCoreApplication::translate("AlignConfig", "不分离"));
     }
     // 20261005 ZJH P1 的 PLC 协议：基恩士上位链路 65（网口）/ 62（串口）、三菱 MC 3E 二进制 34（网口）/ 36（UDP）/ 64（基恩士走 MC）
     const int nProto = comm.nProtocol;   // 20261005 ZJH 协议号
@@ -684,8 +715,8 @@ bool AlignConfig::checkReferences(const QHash<QString, QSet<QString>>& mapStatio
                                   .arg(ws.strName, ws.comm.strChannel));
         }
         for (const AlignPositionConfig& pos : ws.vecPositions) {                       // 20261005 ZJH 逐个位置
-            const AlignMarkRef* apRef[3] = {&pos.target, &pos.object, &pos.calib};     // 20261005 ZJH 三类 Mark
-            for (int nRole = 0; nRole < 3; ++nRole) {                                  // 20261005 ZJH 0 目标 / 1 对象 / 2 标定
+            const AlignMarkRef* apRef[4] = {&pos.target, &pos.object, &pos.calib, &pos.virtualObject};   // 20261005 ZJH 四类 Mark（20261006 ZJH P2-3 加虚拟对象）
+            for (int nRole = 0; nRole < 4; ++nRole) {                                  // 20261005 ZJH 0 目标 / 1 对象 / 2 标定 / 3 虚拟对象
                 const QString& strNode = apRef[nRole]->strNode;                        // 20261005 ZJH 节点名
                 if (strNode.isEmpty()) {                                               // 20261005 ZJH 这一类不做：不查
                     continue;                                                          // 20261005 ZJH 下一类

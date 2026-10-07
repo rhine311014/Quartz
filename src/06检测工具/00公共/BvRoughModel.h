@@ -10,6 +10,7 @@
 //
 // 坐标约定（06 §0 记号约定、09 §9.x scRect 行）：BV 的 x = HALCON 的列、y = HALCON 的行，像素中心在整数坐标上，
 // 两套坐标数值上直接相等，不差半个像素；角度 θ 为度、屏幕顺时针为正（θ_BV = −φ_HALCON，S-NUM-04）。
+#include "BvProductTable.h"   // 20261007 ZJH P2 收口 m4：「品种模板」外层的解析 / 写出与下标上限（abi 唯一实现）
 #include <QByteArray>
 #include <QCoreApplication>   // 20261005 ZJH 报错文字走 QCoreApplication::translate（06 是 ERROR_DIRS）
 #include <QDir>
@@ -26,6 +27,7 @@
 #include <QVector>
 #include <QXmlStreamReader>
 #include <algorithm>   // 20261005 ZJH std::stable_sort
+#include <memory>      // 20261007 ZJH P2-4a 精定位配置的解析结果随模板共享（std::shared_ptr）
 #include <cmath>       // 20261005 ZJH std::floor / std::cos / std::sin
 #include <numeric>     // 20261005 ZJH std::iota
 
@@ -48,6 +50,12 @@ enum class BvSortOrder { Descending = 0, Ascending = 1 };
 
 inline constexpr int    kBvToolType101     = 101;   // 20261005 ZJH 本工具在 Model.xml 里的 ToolType
 inline constexpr int    kBvToolType107     = 107;   // 20261005 ZJH 二次粗定位（死代码，QZ-05：拒绝加载）
+// 20261007 ZJH P2-4a 粗定位 + 卡尺精定位的五种工具（06 §3.1–3.5）：同一个 BV 粗定位节点按模板的工具类型多走一段精定位
+inline constexpr int    kBvToolType102     = 102;   // 20261007 ZJH 基础线定位工具（1 条找线）
+inline constexpr int    kBvToolType103     = 103;   // 20261007 ZJH 基础角定位工具（2 条找线求交）
+inline constexpr int    kBvToolType104     = 104;   // 20261007 ZJH 基础圆定位工具（1 个找圆）
+inline constexpr int    kBvToolType105     = 105;   // 20261007 ZJH 基础矩形定位工具（4 条找线 + 可选检查模板）
+inline constexpr int    kBvToolType302     = 302;   // 20261007 ZJH 基础角圆组合定位工具（2 条找线 + 1 个找圆）
 inline constexpr int    kBvMaxResults      = 50;    // 20261005 ZJH BV MAXRESNUM：每个工具最多 50 个结果（BaseSearchTool.h:45）
 inline constexpr int    kBvCandidateCount  = 5;     // 20261005 ZJH 候补模板 0..4（0 = 基准，1..4 = 候补）
 inline constexpr double kBvPi              = 3.14159265358979323846;   // 20261005 ZJH 圆周率
@@ -61,8 +69,9 @@ inline constexpr int    kBvCandMaskAll     = 31;    // 20261006 ZJH 候补启用
 // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，差异登记表 D-102）：节点参数 product 的取值。
 // −1 = 用顶层模板（画布手动编辑的那一套）；0..kBvMaxProductIndex = 用「品种模板」（参数 products）里这个品种的模板集
 inline constexpr int    kBvProductTop      = -1;
-// 20261006 ZJH 品种下标上限 = 对位品种表的品种数上限 9999 − 1（插件不能含对位模块的头，两处写死；用例 TestAlignImport 钉住）
-inline constexpr int    kBvMaxProductIndex = 9998;
+// 20261006 ZJH 品种下标上限 = 对位品种表的品种数上限 9999 − 1（插件不能含对位模块的头；用例 TestAlignImport 钉住）。
+// 20261007 ZJH P2 收口 m4：收成一处定义——取 abi 里「品种模板」契约的那一个（界面、插件、导入共用）
+inline constexpr int    kBvMaxProductIndex = abi::bvproducts::kMaxProductIndex;
 // 20261006 ZJH 已训练品种的缓存上限（参数 productCacheMax）的缺省与界：缺省 16 = BV 样例最多品种数 10 之上留余量，
 // 现场来回切的品种全在缓存里、切换不重训；上界 64 防止配错把几百个品种的模型都留在内存里（依据见差异登记表 D-102）
 // 20261006 ZJH P1-7 复核：缺省改 8。上面的估算只算了一个节点——一个位置工位最多三个本节点（目标 / 对象 / 标定），N 个位置合计 3N 份缓存，
@@ -118,6 +127,26 @@ inline QString errorTextOf(int nErr) {
 // 20261005 ZJH BV 的 GetResultErrInfo()：「Err:%d」直接拼说明文字，中间无分隔符（06 §1.12），如「Err:-12区域工具训练未成功」
 inline QString errorInfoOf(int nErr) {
     return QStringLiteral("Err:%1").arg(nErr) + errorTextOf(nErr);   // 20261005 ZJH 前缀 + 说明
+}
+
+// 20261007 ZJH P2-4a 这个工具类型要不要精定位段（102 / 103 / 104 / 105 / 302）
+inline bool isFineToolType(int nToolType) {
+    return nToolType == kBvToolType102 || nToolType == kBvToolType103 || nToolType == kBvToolType104   // 20261007 ZJH 五种之一
+        || nToolType == kBvToolType105 || nToolType == kBvToolType302;   // 20261007 ZJH 五种之一
+}
+// 20261007 ZJH P2-4a BV 粗定位节点能复刻的工具类型：101 + 上面五种（301 / 106 / 201 / 202 / 401 / 501 / 502 属 P3 以后）
+inline bool isSupportedToolType(int nToolType) {
+    return nToolType == kBvToolType101 || isFineToolType(nToolType);   // 20261007 ZJH 101 或精定位五种
+}
+// 20261007 ZJH P2-4a 工具类型 ↔ 节点参数 toolType 的字符串值（枚举参数用字符串最稳，同 modeText 的理由）
+inline QString toolTypeText(int nToolType) { return QString::number(nToolType); }
+// 20261007 ZJH 字符串 → 工具类型；不是支持的类型返回假
+inline bool toolTypeFromText(const QString& s, int* pOut) {
+    bool bNum = false;                                                     // 20261007 ZJH 是不是整数
+    const int n = s.trimmed().toInt(&bNum);                                // 20261007 ZJH 解析
+    if (!bNum || !isSupportedToolType(n)) return false;                    // 20261007 ZJH 认不出
+    *pOut = n;                                                             // 20261007 ZJH 交出
+    return true;                                                           // 20261007 ZJH 成功
 }
 
 // ============================================================================
@@ -185,6 +214,9 @@ inline QPointF followPoint(const QPointF& ptP, double dThetaDeg, const QPointF& 
 // 20261005 ZJH 三、一个模板（= BV 一个候补的一个 101 工具）的全部配置
 // ============================================================================
 
+// 20261007 ZJH P2-4a 精定位段的配置（找线 / 找圆 / 各工具的输出与检测参数），定义在 BvFineModel.h（本头文件末尾包含它）
+struct BvFineConfig;
+
 // 20261005 ZJH 缺省值 = BV「经界面新建 + 搜索等级 1」的事实缺省（06 §9 裁定 7、S-TL-09）：Grau 4、CoarseScale 5、Accuracy 2、
 // 训练角 ±5、AcceptScore 0.8、排序 关/X/降/降/64、FixedPosMode 1/1。唯一例外：缺省方式取「区域」而不是 BV 的「几何」
 // （Quartz 的几何是 HShapeModel 近似实现，区域才是与现场 16 份模板同法的那一种；差异登记表 D-062）
@@ -229,7 +261,15 @@ struct BvRoughTemplate {
     BvSortOrder    sortOrderX = BvSortOrder::Descending;       // 20261005 ZJH X 序
     BvSortOrder    sortOrderY = BvSortOrder::Descending;       // 20261005 ZJH Y 序
     double         dSortGap = 64.0;                  // 20261005 ZJH 同行 / 同列容差（像素）
+    // ---- 20261007 ZJH P2-4a 工具类型与精定位段（101 没有精定位段）----
+    int            nToolType = kBvToolType101;       // 20261007 ZJH BV ToolType：101 / 102 / 103 / 104 / 105 / 302
+    QString        strFine;                          // 20261007 ZJH 精定位配置的 JSON 文本（节点参数 fine 原文；空 = 该工具类型的新建缺省）
+    std::shared_ptr<const BvFineConfig> pFine;       // 20261007 ZJH 解析校验过的精定位配置（101 为空；用 fineOf() 取，空时给缺省）
 };
+
+// 20261007 ZJH P2-4a 精定位配置文本 → 解析校验过的配置（101 给空指针、忽略文本；空文本 = 该工具类型的新建缺省）。
+// 定义在 BvFineModel.h：本头文件末尾包含它，凡包含本头文件的编译单元都看得到定义（inline 函数先声明后定义，ODR 安全）
+inline bool parseFineText(int nToolType, const QString& strText, std::shared_ptr<const BvFineConfig>* pOut, QString* pErr);
 
 // 20261005 ZJH 生效的参考点（= BV 的 ModelPoint / 训练结果 ModelX、ModelY）：指定了就用指定点，否则取训练框中心——
 // 几何方式取仿射框中心，区域与固定点取轴对齐框中心
@@ -448,6 +488,8 @@ inline QVariantMap templateToParams(const BvRoughTemplate& t) {
     m.insert(QStringLiteral("sortOrderX"), sortOrderText(t.sortOrderX));                        // 20261005 ZJH X 序
     m.insert(QStringLiteral("sortOrderY"), sortOrderText(t.sortOrderY));                        // 20261005 ZJH Y 序
     m.insert(QStringLiteral("sortGap"), t.dSortGap);                                            // 20261005 ZJH 容差
+    m.insert(QStringLiteral("toolType"), toolTypeText(t.nToolType));                            // 20261007 ZJH P2-4a 工具类型
+    m.insert(QStringLiteral("fine"), t.strFine);                                                // 20261007 ZJH P2-4a 精定位配置（JSON 文本）
     return m;                                                                                   // 20261005 ZJH 交回
 }
 
@@ -509,6 +551,15 @@ inline bool templateFromParams(const QVariantMap& m, BvRoughTemplate* pOut, QStr
     t.sortOrderX = m.value(QStringLiteral("sortOrderX")).toString() == QLatin1String("asc") ? BvSortOrder::Ascending : BvSortOrder::Descending;   // 20261005 ZJH X 序
     t.sortOrderY = m.value(QStringLiteral("sortOrderY")).toString() == QLatin1String("asc") ? BvSortOrder::Ascending : BvSortOrder::Descending;   // 20261005 ZJH Y 序
     t.dSortGap = m.value(QStringLiteral("sortGap")).toDouble();                                 // 20261005 ZJH 容差
+    // ---- 20261007 ZJH P2-4a 工具类型与精定位配置：缺键（P2-4a 之前的参数）按 101；精定位文本逐项校验，坏了点名拒绝 ----
+    const QString strTool = m.value(QStringLiteral("toolType")).toString().trimmed();           // 20261007 ZJH 工具类型原文
+    if (!strTool.isEmpty() && !toolTypeFromText(strTool, &t.nToolType)) {   // 20261007 ZJH 写了但认不出
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "工具类型认不出：%1（只收 101 / 102 / 103 / 104 / 105 / 302）").arg(strTool);   // 20261007 ZJH 点名
+        return false;                                                                           // 20261007 ZJH 拒绝
+    }
+    t.strFine = m.value(QStringLiteral("fine")).toString().trimmed();                           // 20261007 ZJH 精定位配置原文
+    // 20261007 ZJH 解析并校验（101 不看文本，给空指针）
+    if (!parseFineText(t.nToolType, t.strFine, &t.pFine, pErr)) return false;
     // ---- 20261005 ZJH 跨键校验（单键范围交给规格的 varMin/varMax 钳位；这里只拦组合不合法的）----
     // 20261005 ZJH 训练角：BV 界面「low>high → ±5」；Quartz 不静默改，直接拒绝并点名（F4：导入越界旧值要提示）
     if (t.dTrainAngleLow > t.dTrainAngleHigh) {
@@ -563,12 +614,10 @@ inline QJsonObject templateSetToJson(const QVector<BvRoughTemplate>& vecTemplate
     return o;                                                                                   // 20261006 ZJH 交回
 }
 
-// 20261006 ZJH P1-7 品种下标 → 模板集（templateSetToJson 的结果）的整份「品种模板」参数文本（紧凑 JSON 对象，键 = 品种下标的十进制）
+// 20261006 ZJH P1-7 品种下标 → 模板集（templateSetToJson 的结果）的整份「品种模板」参数文本（紧凑 JSON 对象，键 = 品种下标的十进制）。
+// 20261007 ZJH P2 收口 m4：转给 abi 的唯一实现（界面写回、插件解析同一份；空表写空串 = 不分品种）
 inline QString productsToParamText(const QMap<int, QJsonObject>& mapSets) {
-    QJsonObject o;                                                                              // 20261006 ZJH 整份
-    // 20261006 ZJH 逐个品种：键用规范十进制（节点按「键 == QString::number(下标)」校验）
-    for (auto it = mapSets.cbegin(); it != mapSets.cend(); ++it) o.insert(QString::number(it.key()), it.value());
-    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));                // 20261006 ZJH 紧凑文本
+    return abi::bvproducts::toText(mapSets);                                                    // 20261007 ZJH 唯一实现
 }
 
 // 20261005 ZJH 一组模板（0..4，缺的槽给空）→ 完整的节点参数：模板 0 铺在顶层，候补 1..4 写进 candidates（JSON 数组，缺的为 null）。
@@ -694,9 +743,21 @@ public:
     }
 };
 
+// 20261007 ZJH P2-4a 读 102 / 103 / 104 / 105 / 302 的精定位段（找线 / 找圆 / 各工具的输出与检测参数）进 *pT（strFine 与 pFine），
+// 缺键 / 非数值 / 越界一律记进 rd.lstErr（与粗定位段一起报）。定义在 BvFineModel.h（本头文件末尾包含它）
+inline void parseFineSections(const BvXmlNode& root, int nToolType, BvXmlReader& rd, BvRoughTemplate* pT, QStringList* pNotes);
+
+// 20261007 ZJH P2-4a 评审 A5：这份模板在 BV 里加载时还必须读得成的检查模型文件名（105 检查工具开着且方式几何 → "Model1.ptq"、
+// 区域 → "Model1.pts"；其余 / 方式「无」→ 空 = 不要）。定义在 BvFineModel.h（本头文件末尾包含它）
+inline QString requiredCheckModelFile(const BvRoughTemplate& t);
+
 // 20261005 ZJH 解析一份 101 的 Model.xml（字节）→ 模板（不含训练图路径）。键表与必需性照 BaseRoughSearchTool.cpp:14-655、2704-2824：
 // 除 SearchGuiParam（空元素）外每个键都必需。ToolType 107 拒绝（QZ-05），其余非 101 也拒绝（本节点只复刻 101）；
 // MaskEnable=1 拒绝（Mask.bmp 的掩模语义未核实、现场无样例，差异登记表 D-066）。pNotes 收「照导但要告知」的事项
+// 20261007 ZJH P2-4a 推广到 102 / 103 / 104 / 105 / 302：粗定位段的键与 101 相同，只是没有第二参考点（SecondModelPoint / SecondModelX/Y）
+// 与固定点模式（FixedPosMode / FixedPosMode2）；SearchGuiParam 不再是空元素；各工具自己的段由 parseFineSections 读（键表照
+// BaseRoughLineSearchTool.cpp:16-1073、BaseRoughCornerSearchTool.cpp:16-1400、BaseRoughCircleSearchTool.cpp:15-1140、
+// BaseRoughRectSearchTool.cpp:15-1593、BaseRoughCornerCircleSearchTool.cpp:16-1505）。301 / 106 / 201 / 202 / 401 / 501 / 502 仍拒绝（P3 以后）
 inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvModelXmlInfo* pInfo, QStringList* pNotes, QString* pErr) {
     BvXmlNode root;                                                            // 20261005 ZJH 整棵树
     if (!parseXmlTree(baXml, &root, pErr)) return false;                       // 20261005 ZJH XML 本身坏了
@@ -711,14 +772,17 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     const QString strCfg = QStringLiteral("Config");                           // 20261005 ZJH 路径前缀
     info.nToolType = rd.integer(&root, "ToolType", strCfg);                    // 20261005 ZJH 工具类型
     // 20261005 ZJH 类型不对就别往下读了：键表各工具不同，读下去只会报一串无关的缺键
-    if (rd.lstErr.isEmpty() && info.nToolType != kBvToolType101) {
+    // 20261007 ZJH P2-4a 支持的类型从 101 扩到 101 / 102 / 103 / 104 / 105 / 302
+    if (rd.lstErr.isEmpty() && !isSupportedToolType(info.nToolType)) {
         if (pErr) {
             *pErr = info.nToolType == kBvToolType107
                 ? QCoreApplication::translate("BvRoughModel", "不支持的工具类型 107（二次粗定位，BV 里是死代码，QZ-05 拒绝加载）")
-                : QCoreApplication::translate("BvRoughModel", "不支持的工具类型 %1：本节点只复刻 101（基础粗定位工具）").arg(info.nToolType);
+                : QCoreApplication::translate("BvRoughModel", "不支持的工具类型 %1：BV 粗定位节点复刻 101 / 102 / 103 / 104 / 105 / 302，"
+                                                              "301 / 106 / 201 / 202 / 401 / 501 / 502 属 P3 以后").arg(info.nToolType);   // 20261007 ZJH 其余：P3 以后
         }
         return false;                                                          // 20261005 ZJH 失败
     }
+    const bool b101 = info.nToolType == kBvToolType101;                        // 20261007 ZJH P2-4a 是不是 101（第二点与固定点模式只有 101 有）
     // ---- 20261005 ZJH CamParam（Base 工具必需，06 §9 裁定 8）----
     const QString strCam = strCfg + QStringLiteral("/CamParam");               // 20261005 ZJH 路径
     const BvXmlNode* pCam = rd.need(&root, "CamParam", strCfg);                // 20261005 ZJH 段
@@ -766,13 +830,21 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     const double dGuiModelX = rd.real(pMp, "CenterX", strMp);                  // 20261005 ZJH 界面参考点 x
     const double dGuiModelY = rd.real(pMp, "CenterY", strMp);                  // 20261005 ZJH 界面参考点 y
     rd.integer(pMp, "ModelPointVisible", strMp);                               // 20261005 ZJH 显示开关：必需键，读了不用
-    const QString strSp = strTg + QStringLiteral("/SecondModelPoint");         // 20261005 ZJH 第二点路径
-    const BvXmlNode* pSp = rd.need(pTg, "SecondModelPoint", strTg);            // 20261005 ZJH 第二点
-    const double dGuiSecondX = rd.real(pSp, "CenterX", strSp);                 // 20261005 ZJH 界面第二点 x
-    const double dGuiSecondY = rd.real(pSp, "CenterY", strSp);                 // 20261005 ZJH 界面第二点 y
-    const int nSecondVisible = rd.integer(pSp, "SecondModelPointVisible", strSp);   // 20261005 ZJH 第二点开关
-    const int nFixed = rd.integer(pTg, "FixedPosMode", strTg);                 // 20261005 ZJH 固定点主点模式
-    const int nFixed2 = rd.integer(pTg, "FixedPosMode2", strTg);               // 20261005 ZJH 固定点第二点模式
+    double dGuiSecondX = 0.0;                                                  // 20261005 ZJH 界面第二点 x（20261007 ZJH 只有 101 有）
+    double dGuiSecondY = 0.0;                                                  // 20261005 ZJH 界面第二点 y
+    int nSecondVisible = 0;                                                    // 20261005 ZJH 第二点开关
+    int nFixed = 1;                                                            // 20261005 ZJH 固定点主点模式（非 101 不读，取缺省任意点）
+    int nFixed2 = 1;                                                           // 20261005 ZJH 固定点第二点模式
+    // 20261007 ZJH P2-4a 第二参考点与固定点模式只在 101 的 TrainGuiParam 里（其余工具没有这几个键）
+    if (b101) {
+        const QString strSp = strTg + QStringLiteral("/SecondModelPoint");     // 20261005 ZJH 第二点路径
+        const BvXmlNode* pSp = rd.need(pTg, "SecondModelPoint", strTg);        // 20261005 ZJH 第二点
+        dGuiSecondX = rd.real(pSp, "CenterX", strSp);                          // 20261005 ZJH 界面第二点 x
+        dGuiSecondY = rd.real(pSp, "CenterY", strSp);                          // 20261005 ZJH 界面第二点 y
+        nSecondVisible = rd.integer(pSp, "SecondModelPointVisible", strSp);    // 20261005 ZJH 第二点开关
+        nFixed = rd.integer(pTg, "FixedPosMode", strTg);                       // 20261005 ZJH 固定点主点模式
+        nFixed2 = rd.integer(pTg, "FixedPosMode2", strTg);                     // 20261005 ZJH 固定点第二点模式
+    }
     // ---- 20261005 ZJH SearchDataParam ----
     const QString strSd = strCfg + QStringLiteral("/SearchDataParam");         // 20261005 ZJH 路径
     const BvXmlNode* pSd = rd.need(&root, "SearchDataParam", strCfg);          // 20261005 ZJH 段
@@ -789,15 +861,22 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     const int nSortX = rd.integer(pSd, "CoordSortOrderX", strSd);              // 20261005 ZJH X 序
     const int nSortY = rd.integer(pSd, "CoordSortOrderY", strSd);              // 20261005 ZJH Y 序
     t.dSortGap = rd.real(pSd, "CoordSortGap", strSd);                          // 20261005 ZJH 容差
-    rd.need(&root, "SearchGuiParam", strCfg);                                  // 20261005 ZJH 空元素，但必须在（BaseRoughSearchTool.cpp:2797-2801）
+    rd.need(&root, "SearchGuiParam", strCfg);                                  // 20261005 ZJH 空元素，但必须在（BaseRoughSearchTool.cpp:2797-2801）；20261007 ZJH 其余工具里装找线 / 找圆的显示参数
     // ---- 20261005 ZJH TrainResult ----
     const QString strTr = strCfg + QStringLiteral("/TrainResult");             // 20261005 ZJH 路径
     const BvXmlNode* pTr = rd.need(&root, "TrainResult", strCfg);              // 20261005 ZJH 段
     const double dResModelX = rd.real(pTr, "ModelX", strTr);                   // 20261005 ZJH 训练时的模型原点 x
     const double dResModelY = rd.real(pTr, "ModelY", strTr);                   // 20261005 ZJH 训练时的模型原点 y
-    const double dResSecondX = rd.real(pTr, "SecondModelX", strTr);            // 20261005 ZJH 训练时存的第二点 x
-    const double dResSecondY = rd.real(pTr, "SecondModelY", strTr);            // 20261005 ZJH 训练时存的第二点 y
+    double dResSecondX = 0.0;                                                  // 20261005 ZJH 训练时存的第二点 x（20261007 ZJH 只有 101 有）
+    double dResSecondY = 0.0;                                                  // 20261005 ZJH 训练时存的第二点 y
+    // 20261007 ZJH P2-4a 只有 101 的 TrainResult 有第二点
+    if (b101) {
+        dResSecondX = rd.real(pTr, "SecondModelX", strTr);                     // 20261005 ZJH 训练时存的第二点 x
+        dResSecondY = rd.real(pTr, "SecondModelY", strTr);                     // 20261005 ZJH 训练时存的第二点 y
+    }
     info.dBvSharpness = rd.real(pTr, "Sharpness", strTr);                      // 20261005 ZJH BV 训练清晰度（只存档）
+    // ---- 20261007 ZJH P2-4a 各工具自己的段（找线 / 找圆 / 输出模式 / 检测 / 检查模板），错误同样攒进 rd ----
+    if (!b101) parseFineSections(root, info.nToolType, rd, &t, pNotes);
     // ---- 20261005 ZJH 范围与枚举（BV 界面校验不生效，现场文件可能越界：一律报出、不静默改，X-80 / F4）----
     rd.range(nChannel, 0, 3, strTd + QStringLiteral("/ImageChannel"));                    // 20261005 ZJH 通道 0..3
     rd.range(nMode, 0, 2, strTd + QStringLiteral("/BaseRoughSearchToolIndex"));           // 20261005 ZJH 方式 0..2
@@ -814,8 +893,11 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     rd.range(t.dGrau, 1.0, 19.0, strTd + QStringLiteral("/Grau"));                        // 20261005 ZJH 颗粒度 1..19
     rd.range(t.nNoiseThre, 1, 255, strTd + QStringLiteral("/NoiseThre"));                 // 20261005 ZJH 噪声 1..255
     rd.range(t.nLengthThre, 0, 10000, strTd + QStringLiteral("/LengthThre"));             // 20261005 ZJH 链长 ≥ 0
-    rd.range(nFixed, 0, 1, strTg + QStringLiteral("/FixedPosMode"));                      // 20261005 ZJH 固定点模式 0/1
-    rd.range(nFixed2, 0, 1, strTg + QStringLiteral("/FixedPosMode2"));                    // 20261005 ZJH 第二点模式 0/1
+    // 20261007 ZJH 固定点两个模式只有 101 读了
+    if (b101) {
+        rd.range(nFixed, 0, 1, strTg + QStringLiteral("/FixedPosMode"));                  // 20261005 ZJH 固定点模式 0/1
+        rd.range(nFixed2, 0, 1, strTg + QStringLiteral("/FixedPosMode2"));                // 20261005 ZJH 第二点模式 0/1
+    }
     rd.range(t.nSearchNum, 1, 1000, strSd + QStringLiteral("/SearchNum"));                // 20261005 ZJH 个数 ≥ 1
     rd.range(t.dAcceptScore, 0.0, 1.0, strSd + QStringLiteral("/AcceptScore"));           // 20261005 ZJH 相似度 0..1
     rd.range(t.dSharpThre, 0.0, 1.0, strSd + QStringLiteral("/SharpThre"));               // 20261005 ZJH 清晰度阈值 0..1
@@ -860,7 +942,8 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
         t.dModelX = dResModelX; t.dModelY = dResModelY;                        // 20261005 ZJH 匹配：训练结果原点
         t.dSecondX = dResSecondX; t.dSecondY = dResSecondY;                    // 20261005 ZJH 匹配：训练时存的第二点
     }
-    t.bSecondVisible = nSecondVisible != 0;                                    // 20261005 ZJH 第二点开关（正式界面参数）
+    t.bSecondVisible = b101 && nSecondVisible != 0;                            // 20261005 ZJH 第二点开关（正式界面参数；20261007 ZJH 只有 101 有第二点）
+    t.nToolType = info.nToolType;                                              // 20261007 ZJH P2-4a 工具类型（精定位段已由 parseFineSections 填好）
     // 20261005 ZJH 界面点与训练结果不一致 = 拖过点却没重训：BV 运行用训练结果，照导并提示
     if (pNotes && t.mode != BvRoughMode::Fixed
         && (std::abs(dGuiModelX - dResModelX) > 1e-6 || std::abs(dGuiModelY - dResModelY) > 1e-6
@@ -888,6 +971,7 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
 
 // 20261005 ZJH 读一个 BV 模板目录（…\Pos{i}_M{j}\）：Model.xml + Model.bmp（整幅训练图）。Model.pts / Model.ptq 丢弃——
 // 那是 sv 库私有格式，Quartz 用 Model.bmp + XML 里的训练框、参考点、训练参数在 HALCON 重训（S-TL-04、06-A6）。
+// 20261007 ZJH P2-4a 评审 A5：105 检查工具开着时照 BV 要求 Model1.ptq / Model1.pts 在（不读内容，缺了整份模板不可用，D-181）。
 // 训练图路径填 Model.bmp 的绝对路径；导入方若要把图拷进配方目录，拷完改 strRefImage 即可
 inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXmlInfo* pInfo, QStringList* pNotes, QString* pErr) {
     const QDir dir(strDir);                                                    // 20261005 ZJH 模板目录
@@ -915,6 +999,15 @@ inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXm
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "%1：%2").arg(QDir::toNativeSeparators(fXml.fileName()), strErr);
         return false;                                                          // 20261005 ZJH 失败
     }
+    // 20261007 ZJH P2-4a 评审 A5：105 检查工具开着时 BV 的 LoadModelFromFile 还要读 Model1.ptq（几何）/ Model1.pts（区域），读不成整份模板加载失败
+    //（BaseRoughRectSearchTool.cpp:9236-9265，检查训练标志只在这里置真）。内容是 sv 私有格式，Quartz 不读——检查模型照样由 Model.bmp 重训
+    //（BV 训检查模型用的也是这张训练图，没有 Model1.bmp，同文件 3382 / 3530 行）；这里只照 BV 要求它在，缺了按不可用、点名（差异登记表 D-181）
+    const QString strCheckFile = requiredCheckModelFile(t);                    // 20261007 ZJH 要不要检查模型文件
+    if (!strCheckFile.isEmpty() && !QFileInfo::exists(dir.filePath(strCheckFile))) {
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "105 检查工具开着而缺 %1（BV 加载此模板会失败）：%2")
+                              .arg(strCheckFile, QDir::toNativeSeparators(dir.filePath(strCheckFile)));   // 20261007 ZJH 点名文件
+        return false;                                                          // 20261007 ZJH 失败
+    }
     t.strRefImage = QFileInfo(strBmp).absoluteFilePath();                      // 20261005 ZJH 训练图 = Model.bmp
     // 20261005 ZJH 记一条「已重训」的来由（S-TL-04：导入时记录已重训）
     if (pNotes) *pNotes << QCoreApplication::translate("BvRoughModel", "Model.pts / Model.ptq 不导入，由 Model.bmp 在 HALCON 重训");
@@ -923,3 +1016,8 @@ inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXm
 }
 
 }   // namespace quartz::tools::bv
+
+// 20261007 ZJH P2-4a 精定位段（102 / 103 / 104 / 105 / 302）的配置模型、JSON 互转、校验、辅助点能力、错误文本与 Model.xml 读取。
+// 放在本头文件**末尾**包含：上面的 templateFromParams / parseModelXml 先声明后调用 parseFineText / parseFineSections，
+// 定义在它里面——凡包含本头文件的编译单元都会拿到定义；它自己也先包含本头文件（#pragma once 保证两种包含顺序都只展开一次）
+#include "BvFineModel.h"

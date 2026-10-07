@@ -1,11 +1,12 @@
 // 20260929 ZJH 规范审查 P1-3 / P1-4：源码规则扫描（与 TestFieldDecl 同一路数：用例直接读源码树，跑全量就一起跑）。
 // 设计文档（docs/superpowers/specs/2026-09-02-quartz-architecture-design.md §3）写了分层，可原来没有任何构建或测试检查，
 // 而且已经被违反（审查 A1：01↔03 目录成环、插件编别的插件的源文件、界面直读主从内部件）。用户 09-29 裁定以设计文档为准，
-// 本文件只拦四类：
+// 本文件只拦五类（20261007 ZJH P2-4b 评审加第 ⑤ 类）：
 //   ① 模块依赖方向不合 §3（含：界面直接包含 02 引擎 / 05 主从的头、03 反向包含 01）；
 //   ② 检测工具插件之间互相依赖（包含对方的头，或 CMake 里编对方的源文件）；
 //   ③ 界面层（07 / 08 / 09）在白名单之外直接调 HALCON 绘图算子（§3「adapter + ui 禁止直接调 HALCON 绘图算子」）；
-//   ④ 注释里写本项目文件的「文件:行号」——行号随增删漂移，审查逐条核过 64 处里 31 处已指错（P1-4 已全部改成引用符号名）。
+//   ④ 注释里写本项目文件的「文件:行号」——行号随增删漂移，审查逐条核过 64 处里 31 处已指错（P1-4 已全部改成引用符号名）；
+//   ⑤ 20261007 ZJH P2-4b 评审 Minor 6：组合根（10 / 11）包含了带 HALCON 的 06/00公共 头（10应用/CMakeLists.txt 约定这条包含路径只用 QtCore 的头）。
 // 现有违例逐条列在例外清单里；**例外一旦消掉，用例要求同时从清单删掉**——清单只会越收越短，不会悄悄变成白名单
 #include <doctest/doctest.h>
 #include <QDir>
@@ -16,6 +17,7 @@
 #include <QSet>
 #include <QStringList>
 #include <algorithm>   // std::remove_if
+#include <functional>  // 20261007 ZJH std::function（P2-4b 评审 Minor 6 的传递包含查找）
 #include <string>
 
 namespace {
@@ -219,6 +221,57 @@ TEST_CASE("源码规则 规范审查 P1-3: 模块依赖按设计文档 §3 的�
         QStringLiteral("09界面/运行画面/AboutInfo.cpp|HalconEngine.h"),
     };
     checkAgainstExceptions(setFound, setAllowed, "依赖方向");
+}
+
+// 20261007 ZJH P2-4b 评审 Minor 6：组合根（10 / 11）只许包含 06/00公共 里不带 HALCON 的头——10应用/CMakeLists.txt 对这条包含路径的约定是
+// 「header-only、只用 QtCore」（BV 模板模型、取图变换的参数与几何）。带 HALCON 的头（自己或经 06/00公共 里别的头间接包含 <HalconCpp.h>）
+// 是插件与用例用的；例外逐条列在下面（消掉一条删一条）
+TEST_CASE("源码规则 P2-4b 评审 Minor 6: 组合根只包含 06/00公共 里不带 HALCON 的头（例外逐条列）") {
+    const QVector<SrcFile> vecSrc = loadSources(false);   // 20261007 ZJH 不含用例（用例本来就可以包含 HALCON 头）
+    REQUIRE(vecSrc.size() > 500);   // 读到了整棵源码树
+    // 20261007 ZJH 引号包含（项目内的头）与 <HalconCpp.h>；扫的是剥掉注释、保留字符串的代码
+    static const QRegularExpression reInclude(QStringLiteral(R"re(^[ \t]*#[ \t]*include[ \t]*"([^"]+)")re"), QRegularExpression::MultilineOption);
+    static const QRegularExpression reHalcon(QStringLiteral(R"re(^[ \t]*#[ \t]*include[ \t]*<HalconCpp\.h>)re"), QRegularExpression::MultilineOption);
+    const QString strCommon = QStringLiteral("06检测工具/00公共/");   // 20261007 ZJH 公共件目录（相对 src）
+    QSet<QString> setCommon;                   // 20261007 ZJH 06/00公共 的全部头文件名
+    QHash<QString, QStringList> mapIncludes;   // 20261007 ZJH 06/00公共 的头文件名 → 它用引号包含的头文件名
+    QSet<QString> setDirect;                   // 20261007 ZJH 06/00公共 里直接包含 <HalconCpp.h> 的头文件名
+    // 20261007 ZJH 逐个公共件头文件：记名字、引号包含、是否直接含 HALCON
+    for (const SrcFile& f : vecSrc) {
+        if (!f.strRel.startsWith(strCommon) || f.strRel.endsWith(QStringLiteral(".cpp"))) continue;   // 20261007 ZJH 只看公共件的头
+        const QString strBase = f.strRel.section(QLatin1Char('/'), -1);   // 20261007 ZJH 文件名（全仓唯一）
+        setCommon.insert(strBase);                                        // 20261007 ZJH 记名字
+        for (auto it = reInclude.globalMatch(f.lexed.codeKeepStrings); it.hasNext();) mapIncludes[strBase] << it.next().captured(1).section(QLatin1Char('/'), -1);
+        if (reHalcon.match(f.lexed.codeKeepStrings).hasMatch()) setDirect.insert(strBase);   // 20261007 ZJH 直接含 HALCON
+    }
+    // 20261007 ZJH 间接：在 06/00公共 里沿引号包含往下找，碰到直接包含 HALCON 的就算（深度优先，setSeen 防环）
+    std::function<bool(const QString&, QSet<QString>&)> fnPulls = [&](const QString& strBase, QSet<QString>& setSeen) -> bool {
+        if (setDirect.contains(strBase)) return true;    // 20261007 ZJH 直接含
+        if (setSeen.contains(strBase)) return false;     // 20261007 ZJH 走过了（环）
+        setSeen.insert(strBase);                         // 20261007 ZJH 记下
+        // 20261007 ZJH 往它包含的公共件头里找
+        for (const QString& strInc : mapIncludes.value(strBase)) {
+            if (setCommon.contains(strInc) && fnPulls(strInc, setSeen)) return true;   // 20261007 ZJH 间接含
+        }
+        return false;                                    // 20261007 ZJH 不含
+    };
+    QSet<QString> setFound;   // 「组合根文件|被包含的头」
+    // 20261007 ZJH 逐个组合根源文件：它包含的公共件头带不带进 HALCON
+    for (const SrcFile& f : vecSrc) {
+        const QString strMod = moduleOf(f.strRel);       // 20261007 ZJH 所在模块
+        if (strMod != QStringLiteral("10") && strMod != QStringLiteral("11")) continue;   // 只管组合根
+        for (auto it = reInclude.globalMatch(f.lexed.codeKeepStrings); it.hasNext();) {
+            const QString strInc = it.next().captured(1).section(QLatin1Char('/'), -1);   // 20261007 ZJH 被包含的文件名
+            if (!setCommon.contains(strInc)) continue;   // 不是 06/00公共 的头
+            QSet<QString> setSeen;                       // 20261007 ZJH 这一次查找走过的头
+            if (fnPulls(strInc, setSeen)) setFound.insert(f.strRel + QLatin1Char('|') + strInc);   // 20261007 ZJH 带进了 HALCON
+        }
+    }
+    // 20261007 ZJH 例外：P2-5a 的调机态工作图要跑插件同一条 HALCON 管线（bv::applyImageTransfer），只有组合根同时看得见插件的头与界面钩子
+    const QSet<QString> setAllowed = {
+        QStringLiteral("10应用/BvTemplateWiring.cpp|BvImageTransfer.h"),
+    };
+    checkAgainstExceptions(setFound, setAllowed, "组合根带进 HALCON 的 06/00公共 头");
 }
 
 // 20260929 ZJH 规范审查 P1-3 ②：插件的 CMakeLists 不许编别的插件的源文件（每个插件只依赖 abi 与 06/00公共）
