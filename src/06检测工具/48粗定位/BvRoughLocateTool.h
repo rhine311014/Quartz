@@ -130,6 +130,9 @@ private:
     void evictProducts(int nKeep);
     // 20261006 ZJH P1-7 新参数生效前：品种模板里没了的品种整个丢掉，摘要变了的模板复位成「没算过」（下次用到时重训，先放掉旧模型的内存）
     void pruneProductCache(const BvRoughLocateParams& next);
+    // 20261007 ZJH P2-5a 复审 Minor 5（D-210）：分品种的节点点了「训练」——只把 editSlot 记的那一份「算过而没训成」的缓存复位（下次用到时重试），
+    // 训好的模型与别的品种一概不动
+    void retryFailedEditSlot(const BvRoughLocateParams& next);
     // 20261005 ZJH 训练一个模板；失败返回假并说明原因（pOut 只在成功时有效）
     bool trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* pOut, QString* pErr) const;
     // 20261005 ZJH 训练输入摘要（只含会改变模型的字段；参考点、第二点、搜索参数都不在里面——改它们不用重训）

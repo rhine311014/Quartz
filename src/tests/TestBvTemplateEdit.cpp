@@ -14,6 +14,7 @@
 #include "BvTemplateEdit.h"      // 被测：逻辑层
 #include "BvTemplateWiring.h"    // 被测：组合根钩子
 #include "Frame.h"
+#include "Logger.h"              // 20261007 ZJH P2-5a 复审 Minor 2：收审计行
 #include "ParamSnapshots.h"      // 20261007 ZJH P2-5a 评审 M3：模板设置窗口的「撤回」
 #include "PluginHost.h"
 #include "ResultTable.h"
@@ -27,6 +28,8 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QFile>                 // 20261007 ZJH P2-5a 复审 Minor 5：补训练图
+#include <QMutex>                // 20261007 ZJH P2-5a 复审 Minor 2：审计收集器的锁
 #include <QSet>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -944,4 +947,146 @@ TEST_CASE("P2-5a 评审 m5 / m6 / m11 「改模板」入口两道权限都过才
     CHECK(bvClearSlotAsk(1, 2).startsWith(QStringLiteral("品种 2 的候补 2")));
     CHECK(bvConvertAsk({0, 1, 2}).contains(QStringLiteral("品种 1、2、3")));
     CHECK(bvConvertAsk({0, 1, 2, 3, 4, 5}).contains(QStringLiteral("品种 1…6")));
+}
+
+// ============================================================================
+// 20261007 ZJH P2-5a 第二轮修正（复审）
+// ============================================================================
+
+namespace {
+
+// 20261007 ZJH 把日志接到内存里收审计行（同 TestAlignImport 的 AuditCapture；结束时复位日志单例并删目录）
+struct BvAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {   // 20261007 ZJH 写线程送来的行收进列表
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }   // 20261007 ZJH 拷一份
+        mutable QMutex mutex;   // 20261007 ZJH 护 lines
+        QStringList lines;      // 20261007 ZJH 收到的行
+    };
+    BvAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_bvtpl_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);                                        // 20261007 ZJH 日志目录
+        quartz::foundation::Logger::instance().resetForTests();       // 20261007 ZJH 从干净的单例起
+        pMem = std::make_shared<MemorySink>();                        // 20261007 ZJH 收集器
+        quartz::foundation::Logger::instance().addSink(pMem);         // 20261007 ZJH 接上
+        quartz::foundation::LoggerConfig c;                           // 20261007 ZJH 配置
+        c.strDir = strDir;                                            // 20261007 ZJH 写临时目录（不碰真 audit.log）
+        REQUIRE(quartz::foundation::Logger::instance().start(c));     // 20261007 ZJH 启动
+    }
+    ~BvAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();       // 20261007 ZJH 复位
+        QDir(strDir).removeRecursively();                             // 20261007 ZJH 删目录
+    }
+    // 20261007 ZJH 收到的审计行（只要 audit 那一类）
+    QStringList auditLines() {
+        REQUIRE(quartz::foundation::Logger::instance().flush());      // 20261007 ZJH 等写线程排空
+        QStringList lst;                                              // 20261007 ZJH 输出
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit"))) lst << s;        // 20261007 ZJH 审计行
+        }
+        return lst;                                                   // 20261007 ZJH 交回
+    }
+    QString strDir;                       // 20261007 ZJH 日志目录
+    std::shared_ptr<MemorySink> pMem;     // 20261007 ZJH 收集器
+};
+
+}  // namespace
+
+TEST_CASE("P2-5a 复审 Minor 2 只记账（缓冲与那一份已经一致、只写 editSlot）时，审计写「记录编辑目标 品种 k · 槽 j」，不写「载入 0 个模板参数」；真载入照旧报键数") {
+    BvAuditCapture cap;                                                                  // 20261007 ZJH 收审计
+    Rig rig;                                                                             // 20261007 ZJH 缓冲 = 品种 0 模板 0、没记过账
+    bool bReloaded = false;                                                              // 20261007 ZJH 写过没有
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    REQUIRE_MESSAGE(rig.pEd->syncFlat(rig.strSt, rig.strNd, &bReloaded, &strErr), s8(strErr));   // 20261007 ZJH 对齐：只补记账
+    CHECK(rig.param("editSlot").toString() == QStringLiteral("0/0"));                    // 20261007 ZJH 记上了
+    const QString strAll = cap.auditLines().join(QLatin1Char('\n'));                    // 20261007 ZJH 全部审计
+    INFO(s8(strAll));
+    CHECK(strAll.contains(QStringLiteral("记录编辑目标 品种 1 · 模板 0")));            // 20261007 ZJH 说清是记账
+    CHECK_FALSE(strAll.contains(QStringLiteral("载入 0 个")));                           // 20261007 ZJH 原来：「载入 0 个模板参数」
+    // 20261007 ZJH 真载入（换到品种 1：训练图 / 训练框 / 相似度都不同）照旧报「载入 n 个模板参数」
+    REQUIRE_MESSAGE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{1, 0}, &strErr), s8(strErr));
+    CHECK(cap.auditLines().join(QLatin1Char('\n')).contains(QStringLiteral("编辑目标切到 品种 2 · 模板 0（载入 3 个模板参数）")));
+}
+
+TEST_CASE("P2-5a 复审 Minor 3 / 7 / 8：换目标盖掉没写回的缓冲改动时交出键名；「新建」转按品种的确认话区分拷当前与 BV 缺省；模板级 Gamma 的口径差异条上说") {
+    Rig rig;                                                                             // 20261007 ZJH 方案（没记过账）
+    QString strErr, strNote;                                                             // 20261007 ZJH 原因 / 附言
+    QStringList lstDropped;                                                              // 20261007 ZJH 被盖掉的键
+    // 20261007 ZJH 记过账、写回被拒（训练角下限大于上限，跨键不合法）的改动：换目标时被盖掉——点名
+    REQUIRE_MESSAGE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{0, 0}, &strErr), s8(strErr));
+    REQUIRE(rig.set("trainAngleLow", 30.0));                                             // 20261007 ZJH 下限 30
+    REQUIRE(rig.set("trainAngleHigh", 10.0));                                            // 20261007 ZJH 上限 10（不合法：写回被拒）
+    REQUIRE_MESSAGE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{1, 0}, &strErr, &strNote, &lstDropped), s8(strErr));
+    INFO(s8(lstDropped.join(QLatin1Char(','))));
+    CHECK(lstDropped.contains(QStringLiteral("trainAngleLow")));                         // 20261007 ZJH 点名
+    CHECK(lstDropped.contains(QStringLiteral("trainAngleHigh")));
+    CHECK_FALSE(strNote.isEmpty());                                                      // 20261007 ZJH 附言说丢了
+    // 20261007 ZJH 写回成功的正常换目标：没有被盖掉的
+    REQUIRE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{0, 0}, &strErr, &strNote, &lstDropped));
+    CHECK(lstDropped.isEmpty());
+    // 20261007 ZJH Minor 7：拷当前 / BV 缺省两种话
+    CHECK(bvConvertAsk({0, 1, 2}, true, 1).contains(QStringLiteral("各拷一份现在这套")));
+    const QString strDef = bvConvertAsk({0, 1, 2}, false, 1);                            // 20261007 ZJH 缺省
+    CHECK(strDef.startsWith(QStringLiteral("品种 2 改用 BV 缺省")));                   // 20261007 ZJH 句首点名
+    CHECK(strDef.contains(QStringLiteral("报未训练")));
+    CHECK(strDef.contains(QStringLiteral("品种 1、2、3")));
+    // 20261007 ZJH Minor 8：模板级 Gamma 开着时条上说口径差异（训练按这一份自己的、产线按指令起始候补的并跨指令沿用）
+    AlignRig ar;                                                                         // 20261007 ZJH 对位运行数据
+    REQUIRE(ar.setUp(rig, 2, 0, true));                                                  // 20261007 ZJH 按模板切曝光开着
+    REQUIRE(ar.pStore->editProducts([](qa::AlignProductTable* pT, QString*) {            // 20261007 ZJH 品种 1 目标侧位置 0 模板 0：Gamma 0.7
+        auto& vec = pT->vecProducts[0].target.vecShutters;
+        if (vec.isEmpty()) vec.resize(2);                                                // 20261007 ZJH 防御：表按位置数建
+        vec[0][0].bGammaEnable = true;
+        vec[0][0].dGamma = 0.7;
+        return true;
+    }, &strErr));
+    const QString strHint = rig.pEd->cameraHint(rig.strSt, rig.strNd);                   // 20261007 ZJH 编辑品种 1 模板 0
+    INFO(s8(strHint));
+    CHECK(strHint.contains(QStringLiteral("Gamma 0.7")));
+    CHECK(strHint.contains(QStringLiteral("指令起始候补")));
+}
+
+TEST_CASE("P2-5a 复审 Minor 5 插件：按品种的节点递增 trainRequest 只让 editSlot 记的那一份「训练失败」的缓存作废重试——别的品种训好的模型原样留着（原来全部品种作废、各自在产线帧里重训）") {
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_bvretry_") + QUuid::createUuid().toString(QUuid::WithoutBraces);   // 20261007 ZJH 临时目录
+    QDir().mkpath(strDir);
+    struct Guard { QString s; ~Guard() { QDir(s).removeRecursively(); } } guard{strDir};   // 20261007 ZJH 用完即删
+    const HalconCpp::HImage img = textureScene(480, 360, {{40, 40, 110, 130, 7}, {200, 260, 110, 150, 99}});   // 20261007 ZJH 两块纹理
+    const QString strRef = strDir + QStringLiteral("/ref.png");                          // 20261007 ZJH 品种 1 的训练图（在）
+    img.WriteImage("png", 0, strRef.toUtf8().constData());
+    const QString strLate = strDir + QStringLiteral("/late.png");                        // 20261007 ZJH 品种 0 的训练图（先不在：训练失败被缓存）
+    const QJsonObject o0 = tplOf(strLate, 36, 36, 154, 174);                             // 20261007 ZJH 品种 0 模板 0
+    const QJsonObject o1 = tplOf(strRef, 196, 256, 314, 414);                            // 20261007 ZJH 品种 1 模板 0
+    qabi::ParamSet ps;                                                                   // 20261007 ZJH 节点参数
+    const QVariantMap mTop = o0.toVariantMap();                                          // 20261007 ZJH 顶层 = 品种 0 模板 0
+    for (auto it = mTop.cbegin(); it != mTop.cend(); ++it) ps.set(it.key(), it.value());
+    ps.set("products", compact(QJsonObject{{"0", o0}, {"1", o1}}));                      // 20261007 ZJH 品种模板
+    ps.set("editSlot", QStringLiteral("0/0"));                                           // 20261007 ZJH 界面正在编辑品种 0 模板 0
+    std::unique_ptr<qabi::ITool> pTool = reg().create(bvRoughLocateType());              // 20261007 ZJH 产线那份的替身
+    REQUIRE(pTool);
+    auto fnApply = [&](int nProduct) {   // 20261007 ZJH 按这一拍的品种下发
+        qabi::ParamSet p = ps;                                                           // 20261007 ZJH 拷一份
+        p.set("product", nProduct);                                                      // 20261007 ZJH 品种
+        QString strE;                                                                    // 20261007 ZJH 原因
+        const bool bOk = pTool->applyParams(p, &strE);                                   // 20261007 ZJH 下发
+        INFO(s8(strE));
+        return bOk;
+    };
+    bool bFound = false;                                                                 // 20261007 ZJH 找到没有
+    REQUIRE(fnApply(0));                                                                 // 20261007 ZJH 装配方
+    runSeq(pTool.get(), img, &bFound);                                                   // 20261007 ZJH 品种 0：训练图不在 → 训练失败（缓存住）
+    CHECK_FALSE(bFound);
+    REQUIRE(fnApply(1));
+    const qlonglong nSeq1 = runSeq(pTool.get(), img, &bFound);                           // 20261007 ZJH 品种 1：训好
+    CHECK(bFound);
+    REQUIRE(nSeq1 > 0);
+    REQUIRE(QFile::copy(strRef, strLate));                                               // 20261007 ZJH 训练图补上了（路径不变 = 摘要不变）
+    REQUIRE(fnApply(0));
+    runSeq(pTool.get(), img, &bFound);                                                   // 20261007 ZJH 同一份输入：命中失败缓存，不重试
+    CHECK_FALSE(bFound);
+    ps.set("trainRequest", 1);                                                           // 20261007 ZJH 界面「训练」而输入没变：递增一次
+    REQUIRE(fnApply(0));
+    runSeq(pTool.get(), img, &bFound);                                                   // 20261007 ZJH 品种 0 那一份重试：这次训成
+    CHECK(bFound);
+    REQUIRE(fnApply(1));
+    CHECK(runSeq(pTool.get(), img, &bFound) == nSeq1);                                   // 20261007 ZJH 品种 1 的模型没被作废（原来全部作废重训，序号会变）
+    CHECK(bFound);
 }

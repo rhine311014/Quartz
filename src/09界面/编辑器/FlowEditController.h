@@ -58,6 +58,8 @@
 #include <QString>
 #include <QSet>      // 20260926 ZJH R16：m_setRunNames
 #include <QJsonValue>   // 20261007 ZJH P2-5a：精定位一格的值
+#include <QMap>         // 20261007 ZJH P2-5a 复审 M-A：按（工位, 节点）记的推迟写回欠账
+#include <QPair>        // 20261007 ZJH P2-5a 复审 M-A：欠账的键
 #include <functional>
 #include <memory>       // 20261007 ZJH P2-5a：m_pBvEdit
 
@@ -188,12 +190,14 @@ public:
     // 应用（失败则不换）/ 丢弃（退回已应用的那一份）/ 取消（不换）。
     // 为什么要有：换型后同名工位不会重载画布，A 配方没应用的草稿会原样留在 B 配方上——
     // 用户以为在调 B，一点「应用」就把 A 的拓扑写进了 B
+    // 20261007 ZJH P2-5a 复审 M-A：放行之后再了断按品种模板的推迟写回（引擎不忙当场写回，仍忙的审计记「未写回」作废）——换型后不按同名节点写进新方案
     bool settleDraftBeforeRecipeSwitch();
 
     // 20260925 ZJH P1 复查 R1：**换过方案之后的强制重载**。与 openStation 的差别只在一处：
     // openStation 在「同一工位 + 草稿还脏」时不重载（用户点「编辑流程」是想回来接着改）；
     // 而方案换过之后，那份草稿属于**旧方案**——留着它，工程师一点「应用」就把旧方案的拓扑写进新方案。
     // 所以这里无条件把本工位从新方案重读一遍，旧草稿作废。返回真 = 确实丢掉了一份没应用的草稿（调用方据此告知用户）
+    // 20261007 ZJH P2-5a 复审 M-A：还欠着的按品种模板写回属于旧方案——一律作废（审计记「未写回」、顶栏说），不按同名节点写进新方案
     bool reloadStationForNewSolution(const QString& strStation);
 
     // 20260922 ZJH **退出前的草稿收尾**（窗口收敛第③步）：草稿脏了问三选一、欠重建说一句、脏了存盘。
@@ -201,6 +205,7 @@ public:
     // 为什么做成显式方法而不是继续挂 closeEvent：本类第②步之后从不显示自己，
     // 而隐藏部件调 close() 到底发不发 closeEvent 依赖 Qt 内部语义——赌错的代价是
     // 用户关程序时那句「有未应用的改动」悄悄消失、草稿直接蒸发且不报错
+    // 20261007 ZJH P2-5a 复审 M-A：存盘之前了断按品种模板的推迟写回（引擎不忙当场写回、一并存下；仍忙的不写，审计记「未写回」）
     bool requestClose();
 
     // 20260930 ZJH 收掉正在大图上进行的框选（按「取消」语义：不写进参数）。宿主在编辑区要离开用户视线时调——
@@ -231,6 +236,10 @@ public:
     // 画布载哪个工位由调用方定（reloadStationForNewSolution / openStation 自己载；运行画面在左栏重铺之后统一强制重读）
     void refreshStationList();
     BvTemplateBar* bvTemplateBar() const { return m_pBvBar; }   // 20261007 ZJH 离屏驱动程序用（与用户点条上的控件同一条路）
+    // 20261007 ZJH P2-5a 复审 Minor 10：PLC 品种动作（FPEP / FPCP，组合根在主线程收到 AlignBridge::productOpRequested 时调）。品种动作是 PLC 指令、优先：
+    // ① 这个 BV 工位映射的节点上推迟着的写回一律作废（缓冲按它记的那一份重载、审计记「未写回」——不让品种动作里「先写回手上的改动」把它写进品种模板再拷走）；
+    // ② fnApply 改品种模板（组合根调 applyAlignProductOp）；③ 面板此刻的节点若归这个 BV 工位，强制把缓冲对齐到品种模板（重载），条上说「品种动作已改模板，未写回的改动作废」
+    void runBvProductOp(const QString& strWorkstation, const std::function<void()>& fnApply);
 
 signals:
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
@@ -514,15 +523,37 @@ private:
     void onBvRemoveProduct(int nProduct);                          // 20261007 ZJH 条：删品种模板
     void onBvFineEdited(const QString& strPath, const QJsonValue& value);   // 20261007 ZJH 条：精定位一格
     // 20261007 ZJH 条上的写操作：面板可写 + 「改参数」权限；不行条上说。bBufferOnly = 只改缓冲（精定位一格）：
-    // 推迟写回期间照常改（评审 m9），换目标 / 新建 / 清掉要等推迟的那次写回完
-    bool bvMayWrite(bool bBufferOnly = false);
-    // 20261007 ZJH 评审 m9：写回品种模板（bvMirrorAfterEdit 不忙时 / 推迟到点时调）；写不回去顶栏红字
+    // 推迟写回期间照常改（评审 m9），换目标 / 新建 / 清掉要等推迟的那次写回完。
+    // 20261007 ZJH P2-5a 复审 Minor 1：先收尾框选（wrapUpActiveRoi：可能当场写回或记一笔欠账）再判；结构性操作（bBufferOnly 假）在这个节点的对位引擎
+    // 忙（或还欠着写回）时一律拒绝并说「对位指令进行中，请稍后」。bRevertBar = 拒绝时先把条按事实重摆（下拉 / 表退回）再说原因（原来重摆把原因盖掉）
+    bool bvMayWrite(bool bBufferOnly = false, bool bRevertBar = false);
+    // 20261007 ZJH 评审 m9：写回品种模板（bvMirrorAfterEdit 不忙时 / 推迟到点时调）；写不回去顶栏红字。
+    // 20261007 ZJH P2-5a 复审 M-A：只销**这个节点**那一笔欠账（原来一进来就清全局唯一的欠账标志，别的节点欠着的写回就此丢了）
     void bvMirrorNow(const QString& strStation, const QString& strNode);
-    void onBvMirrorTimer();                                        // 20261007 ZJH 评审 m9：推迟的写回每 100 ms 看一次引擎
+    void onBvMirrorTimer();                                        // 20261007 ZJH 评审 m9：推迟的写回每 100 ms 看一次引擎（复审 M-A：逐笔看各自工位的引擎）
     QTimer* m_pBvMirrorTimer = nullptr;                            // 20261007 ZJH 评审 m9：推迟写回的轮询（100 ms，引擎不忙了就写）
-    bool m_bBvMirrorPending = false;                               // 20261007 ZJH 评审 m9：欠着一次推迟的写回
-    QString m_strBvPendingStation;                                 // 20261007 ZJH 评审 m9：推迟写回的工位
-    QString m_strBvPendingNode;                                    // 20261007 ZJH 评审 m9：推迟写回的节点
+    // 20261007 ZJH P2-5a 复审 M-A：推迟写回的欠账**按（工位, 节点）各记一笔**（原来全局只有一个槽：改 A 推迟、再改 B 就把 A 的欠账清掉或盖掉，
+    // A 的改动永远进不了品种模板）。一笔 = 写回目标 + 缓冲快照 + 欠下时的方案；到点写回前核对三样都没变，变了就作废（审计记「未写回」）
+    struct BvDebt {
+        BvSlotRef   target;      // 20261007 ZJH 欠下时缓冲记的写回目标（editSlot）
+        QVariantMap snapshot;    // 20261007 ZJH 最后一次改动之后的缓冲（模板级键）：到点时缓冲被别处换掉了就不写
+        QString     strRecipe;   // 20261007 ZJH 欠下时的方案（换型后不按同名节点写进新方案）
+    };
+    using BvDebtKey = QPair<QString, QString>;                     // 20261007 ZJH （工位, 节点）
+    QMap<BvDebtKey, BvDebt> m_mapBvDebts;                          // 20261007 ZJH 复审 M-A：全部欠账
+    bool hasBvDebt(const QString& strStation, const QString& strNode) const;   // 20261007 ZJH 这个节点欠着写回
+    QString bvRecipeTag() const;                                   // 20261007 ZJH 此刻的方案（换型能力注入了就问它，否则构造时的路径）
+    QString bvDebtAuditLabel(const BvDebtKey& key, const BvDebt& debt) const;   // 20261007 ZJH 审计用的点名「工位 / 节点 / 品种 k·模板 j」（中文）
+    QString bvDebtLabel(const BvDebtKey& key, const BvDebt& debt) const;        // 20261007 ZJH 界面用的点名（界面语言）
+    // 20261007 ZJH 一笔欠账到点还能不能写：方案没换、节点还按品种、写回目标没变、缓冲还是最后一次改动之后那一份。不能写时 *pWhyAudit / *pWhyShown 说原因
+    bool bvDebtStillValid(const BvDebtKey& key, const BvDebt& debt, QString* pWhyAudit, QString* pWhyShown) const;
+    // 20261007 ZJH 作废一笔欠账：审计记「未写回：工位 / 节点 / 品种·槽 → 作废（原因）」、日志一条，从表里删掉（不碰界面：析构期也调）
+    void voidBvDebt(const BvDebtKey& key, const QString& strWhyAudit);
+    // 20261007 ZJH 关编辑器 / 程序退出 / 换型前：引擎不忙的当场写回（核对过还能写），仍忙的不写、审计记「未写回」并在顶栏点名；做完欠账清空
+    void settleBvDebts(const QString& strOccasionAudit, const QString& strOccasionShown);
+    // 20261007 ZJH P2-5a 复审 Minor 3：按品种的节点没记过账（不知道缓冲属于哪一份）时，就地框选 / 训练 / 掩模直接拦下并说先在条上选目标。放行返回真
+    bool bvInlineAllowed(const QString& strStation, const QString& strNode);
+    bool settleDraftChoice();   // 20261007 ZJH 复审 M-A：settleDraftBeforeRecipeSwitch 原来的正文（草稿三选一），拆出来好在放行之后再了断欠账
     // 20261007 ZJH R-119：训练 / 框选前把工作图换成节点取图变换之后的图（bShow = 大图也铺它）。不是 BV 节点 / 不改动图像 / 没有图：什么都不做，返回假
     bool beginBvWorkImage(const QString& strStation, const QString& strNode, bool bShow);
     void endBvWorkImage();                                         // 20261007 ZJH 还原（没换过是 no-op）

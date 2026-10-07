@@ -31,6 +31,9 @@ public:
     // 20261007 ZJH P1-收尾 B7：方案换过（换型 / BV 导入 / 增删工位）之后重填工位表并定位到 strSelect，**不**发 stationChanged——
     // 与 setStations 的差别就在这：那个是构造时用的，重建完补发一次首项；这里是宿主已经决定好看哪个工位，只把下拉掰过去
     void replaceStations(const QStringList& lstStations, const QString& strSelect);
+    // 20261007 ZJH P2-5a 复审 Minor 11：按最长的工位名给下拉定宽（有上限，再长中间省略、悬停看全名）；每次重填后调。
+    // 原来交给 QComboBox 缺省的「第一次露面时按内容定宽」，之后导入出长名下拉还是那么窄（截图只剩「WS0-」）
+    void fitStationWidth();
     QStringList stations() const;   // 20261007 ZJH B7：下拉此刻列着的工位（按顺序）
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：工位下拉的可用性，供 FlowEditController 在 ROI 编辑期禁掉
     // 「换工位」这个入口（换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了）。原先 FlowEditController

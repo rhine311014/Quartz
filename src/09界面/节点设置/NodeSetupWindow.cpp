@@ -126,6 +126,12 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 设定页把 Judge 档藏起来——同一个数在两处都能改，用户改了一处看另一处没变，就会以为软件坏了
     m_pJudge = new JudgePage(this);
     m_pJudge->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
+        // 20261007 ZJH P2-5a 复审 Minor 9：判定页的写入同样过写闸（按品种 BV 节点的模板级键只读）与插件同一套跨键规则——原来只有设定页的提交闸拦着
+        const QString strDeny = bvWriteDenied(strKey, value);                    // 20261007 ZJH 锁 / 跨键
+        if (!strDeny.isEmpty()) {                                                // 20261007 ZJH 拦下
+            if (pErr) *pErr = strDeny;                                           // 20261007 ZJH 交出原因
+            return false;                                                        // 20261007 ZJH 不写
+        }
         QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
         return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
     });
@@ -209,6 +215,12 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 本页只是把"看哪里"从几十行参数里单独拎出来。改形状写回经 Solution::setParam（与判定页同一个注入）
     m_pRegion = new RegionPage(this);
     m_pRegion->setSetParamFn([this](const QString& strKey, const QVariant& value, QString* pErr) {
+        // 20261007 ZJH P2-5a 复审 Minor 9：区域页改形状等同样过写闸与跨键规则（同判定页）
+        const QString strDeny = bvWriteDenied(strKey, value);                    // 20261007 ZJH 锁 / 跨键
+        if (!strDeny.isEmpty()) {                                                // 20261007 ZJH 拦下
+            if (pErr) *pErr = strDeny;                                           // 20261007 ZJH 交出原因
+            return false;                                                        // 20261007 ZJH 不写
+        }
         QStringList lstFixes;
         return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
     });
@@ -767,6 +779,10 @@ void NodeSetupWindow::runAction(const QString& strAction, const QString& strKey)
         // m_model.value(strKey).toMap())`）。面板不对外借模型，这里现建一份同样的模型问同一个问题——
         // PropertyModel 是纯数据（不含任何 QWidget），建一份只是把方案里这个节点的参数读一遍，代价可忽略
         if (strKey.isEmpty()) { hint(tr("没有指定要编辑的 ROI 参数"), true); return; }
+        // 20261007 ZJH P2-5a 复审 Minor 9：按品种 BV 节点的模板级区域（训练框 / 搜索框）在本窗口只读——**开始编辑时**就拦下、说去哪改；
+        // 原来照样挂上手柄，让人拖完到提交那一下才被写闸拒（白拖一场）
+        const QString strLock = bvLockReason(m_strStation, m_strNode, strKey);  // 20261007 ZJH 锁着吗
+        if (!strLock.isEmpty()) { hint(strLock, true); return; }                 // 20261007 ZJH 锁着：不开始
         PropertyModel model;
         model.setNode(m_solution, m_registry, m_strStation, m_strNode);
         QString strShape;
@@ -2353,11 +2369,21 @@ NodeSetupWindow::~NodeSetupWindow() {
         m_pProps->setFieldValueProvider({});                                     // 20261007 ZJH 试跑值（捕获 this）
     }
     if (m_pSetup) m_pSetup->setWriteGuard({});                                   // 20261007 ZJH 写闸（捕获 this → m_pBvEdit）
+    if (m_pJudge) m_pJudge->setSetParamFn({});                                   // 20261007 ZJH P2-5a 复审 Minor 9：判定页的写入（现在也捕获 this → m_pBvEdit）
+    if (m_pRegion) m_pRegion->setSetParamFn({});                                 // 20261007 ZJH P2-5a 复审 Minor 9：区域页的写入（同上）
 }
 
 QString NodeSetupWindow::bvLockReason(const QString& strStation, const QString& strNode, const QString& strKey) const {
     if (!m_pBvEdit) return QString();                                            // 20261007 ZJH 构造途中（防御）
     return m_pBvEdit->setupWindowLockReason(strStation, strNode, strKey);         // 20261007 ZJH 逻辑层判（按品种 BV 节点的模板级键等）
+}
+
+QString NodeSetupWindow::bvWriteDenied(const QString& strKey, const QVariant& value) const {
+    if (!m_pBvEdit) return QString();                                            // 20261007 ZJH 构造途中（防御）
+    // 20261007 ZJH P2-5a 复审 Minor 9：与设定页提交闸同一套——先看锁（按品种 BV 节点的模板级键只读），再按插件同一套跨键规则核
+    const QString strLock = bvLockReason(m_strStation, m_strNode, strKey);      // 20261007 ZJH 锁着吗
+    if (!strLock.isEmpty()) return strLock;                                      // 20261007 ZJH 锁着：说去哪改
+    return m_pBvEdit->checkFlatEdit(m_strStation, m_strNode, strKey, value);     // 20261007 ZJH 跨键（不是 BV 节点 / 不是模板级键一律放行）
 }
 
 // 20260922 ZJH 把参数退回开窗那一刻。见头文件那段理由

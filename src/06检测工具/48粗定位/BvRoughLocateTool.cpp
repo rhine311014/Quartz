@@ -373,6 +373,21 @@ void BvRoughLocateTool::pruneProductCache(const BvRoughLocateParams& next) {
     }
 }
 
+void BvRoughLocateTool::retryFailedEditSlot(const BvRoughLocateParams& next) {
+    // 20261007 ZJH P2-5a 复审 Minor 5：editSlot 形如 "品种下标/槽号"（界面的编辑缓冲记账，运行不看）；认不出 / 顶层（−1）就什么都不做
+    const QStringList lst = next.editSlot().trimmed().split(QLatin1Char('/'));   // 20261007 ZJH 两段
+    if (lst.size() != 2) return;                                           // 20261007 ZJH 没记账 / 格式不对
+    bool bOk1 = false, bOk2 = false;                                       // 20261007 ZJH 是不是整数
+    const int nProduct = lst.at(0).toInt(&bOk1);                           // 20261007 ZJH 品种下标
+    const int j = lst.at(1).toInt(&bOk2);                                  // 20261007 ZJH 槽号
+    if (!bOk1 || !bOk2 || nProduct < 0 || j < 0 || j >= bv::kBvCandidateCount) return;   // 20261007 ZJH 越界：不动
+    const auto it = m_mapProductCache.find(nProduct);                     // 20261007 ZJH 这个品种的缓存
+    if (it == m_mapProductCache.end()) return;                             // 20261007 ZJH 还没缓存过：下次用到本来就会训
+    BvSlotState& s = it->arrSlots[static_cast<size_t>(j)];                // 20261007 ZJH 那一份的状态
+    // 20261007 ZJH 只作废「算过而没训成」的（训练失败 / 没训练图 / 没配置）：训好的模型原样留着——输入没变，重训也是同一个模型
+    if (!s.strDigest.isEmpty() && !s.bTrained) s = BvSlotState();         // 20261007 ZJH 复位成「没算过」：下次用到时按同一输入重试
+}
+
 const BvSlotState* BvRoughLocateTool::cachedProductSlot(int nProduct, int j, const BvTemplateSet& set) const {
     const auto it = m_mapProductCache.constFind(nProduct);                // 20261006 ZJH 这个品种的缓存
     if (it == m_mapProductCache.cend() || j < 0 || j >= bv::kBvCandidateCount) return nullptr;   // 20261006 ZJH 没有
@@ -535,7 +550,12 @@ bool BvRoughLocateTool::applyParams(const abi::ParamSet& params, QString* pErr) 
         cur = s;                                                           // 20261005 ZJH 换上
     }
     // ---- 20261006 ZJH P1-7 品种缓存：点了「训练」全部作废（下次用到时重训）；品种模板改了只让变了的失效；上限调小立即淘汰 ----
-    if (bForce) {
+    // 20261007 ZJH P2-5a 复审 Minor 5（D-210）：分品种的节点点「训练」（界面只在训练输入没变时才递增，评审 M1）——只把 editSlot 记的那一份
+    // **没训成**的缓存作废重试；训好的模型、别的品种一概不动（原来全部品种作废、各自在产线帧里重训）
+    if (bForce && next.hasProductSets()) {
+        retryFailedEditSlot(next);                                         // 20261007 ZJH 只重试写回目标那一份
+        if (next.productsText() != m_params.productsText()) pruneProductCache(next);   // 20261007 ZJH 同一批里品种模板也改了：照常只让变了的失效
+    } else if (bForce) {
         m_mapProductCache.clear();                                         // 20261006 ZJH 全部重训（懒：用到时）
     } else if (next.productsText() != m_params.productsText()) {
         pruneProductCache(next);                                           // 20261006 ZJH 只让变了的失效
@@ -840,9 +860,11 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     const int nErrLocate = locateCodeOf(nTypeFirst, modeFirst);            // 20261005 ZJH 本方式的「定位失败」码（20261007 ZJH 精定位无粗定位 −36）
     int nFailType = nTypeFirst;                                            // 20261007 ZJH P2-4a 报错文本按哪个工具类型的表（全失败时换成末模板的）
     // 20261006 ZJH 训练序号的初值：顶层取训练状态；品种取缓存里与当前配置对得上的（还没训过 = 0）
+    // 20261007 ZJH P2-5a 复审 Minor 4：核过口径——分品种的节点里顶层是懒训练，待训练的槽（applyParams 只记了配置与方式，摘要空）
+    // nTrainSeq 是缺省 0，与品种「还没训过 = 0」同一口径；这一拍真训了，成功时下面按训成的模型改写 trainSeq，失败 / 超时收场就留 0
     qint64 nSeqFirst = 0;                                                  // 20261006 ZJH 初值
     if (!bByProduct) {
-        nSeqFirst = m_arrSlots[static_cast<size_t>(nFirst)].nTrainSeq;     // 20261006 ZJH 顶层
+        nSeqFirst = m_arrSlots[static_cast<size_t>(nFirst)].nTrainSeq;     // 20261006 ZJH 顶层（待训练 = 0）
     } else if (pSet != nullptr) {
         const BvSlotState* pCached = cachedProductSlot(nProductReq, nFirst, *pSet);   // 20261006 ZJH 品种（不训练）
         nSeqFirst = pCached != nullptr ? pCached->nTrainSeq : 0;
@@ -968,8 +990,12 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
         nLeftMs = nLimitMs - static_cast<int>(tmFrame.elapsed());          // 20261006 ZJH P1-7 训练耗时计入这一帧的单帧上限
         // 20261006 ZJH 训练把这一帧的时间用完了：按超时的定位失败收场（模型已留在缓存里，下一帧直接用）
         if (nLeftMs <= 0) {
-            fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）：训练品种 %2 的模板 %3 用完了这一帧的时间，模型已缓存，下一帧直接用")
-                         .arg(nLimitMs).arg(nProductReq + 1).arg(j), abi::ToolStatus::Ok);
+            // 20261007 ZJH P2-5a 复审 Minor 4：顶层（画布试跑，product = −1 或节点不分品种）另说「训练顶层模板 j」——原来一律写「品种 nProductReq + 1」，
+            // 顶层时成了「品种 0」，现场以为是哪个品种的模板出了问题
+            const QString strWhat = bByProduct ? QCoreApplication::translate("BvRoughLocateTool", "训练品种 %1 的模板 %2").arg(nProductReq + 1).arg(j)
+                                               : QCoreApplication::translate("BvRoughLocateTool", "训练顶层模板 %1").arg(j);   // 20261007 ZJH 训的是哪一份
+            fnCut(j, QCoreApplication::translate("BvRoughLocateTool", "超时（%1 ms）：%2 用完了这一帧的时间，模型已缓存，下一帧直接用")
+                         .arg(nLimitMs).arg(strWhat), abi::ToolStatus::Ok);
             break;                                                         // 20261006 ZJH 不再试
         }
         Attempt at = searchSlot(j, fnCfg(j), stUse, hoInput, ctx, nLeftMs);   // 20261006 ZJH 用模板 j 找一遍

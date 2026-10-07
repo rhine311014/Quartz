@@ -270,7 +270,8 @@ void BvTemplateBar::onCreateClicked(bool bCopy) {                               
     const BvSlotRef r = chosenTarget();                                          // 20261007 ZJH 下拉选中的那一份
     // 20261007 ZJH 评审 M4：不分品种的节点点「新建」= 转成按品种、给品种表里的全部品种各生成一份——就地二次确认、点名哪些品种
     if (!m_state.bPerProduct && !m_state.vecConvertProducts.isEmpty()) {
-        armOrFire(bCopy ? QStringLiteral("newcopy") : QStringLiteral("newdefault"), bvConvertAsk(m_state.vecConvertProducts),   // 20261007 ZJH 第一下只说后果
+        // 20261007 ZJH P2-5a 复审 Minor 7：「拷当前」与「BV 缺省」说的后果不同（缺省那个品种产线拍它会报未训练）
+        armOrFire(bCopy ? QStringLiteral("newcopy") : QStringLiteral("newdefault"), bvConvertAsk(m_state.vecConvertProducts, bCopy, m_state.nConvertRequested),   // 20261007 ZJH 第一下只说后果
                   [this, r, bCopy] { emit createRequested(r.nProduct, r.nSlot, bCopy); });          // 20261007 ZJH 第二下才真发
         return;                                                                                     // 20261007 ZJH 等第二下
     }

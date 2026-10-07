@@ -1356,7 +1356,7 @@ TEST_CASE("P1-7 已训练品种的缓存上限（productCacheMax，最近最少�
     CHECK(request(0) == nSeq0c);
 }
 
-TEST_CASE("P1-7 品种模板改参数只让变了的模板失效：改搜索参数不重训、改候补 1 的训练框只重训候补 1；点「训练」清掉全部品种缓存（下次请求重训）；"
+TEST_CASE("P1-7 品种模板改参数只让变了的模板失效：改搜索参数不重训、改候补 1 的训练框只重训候补 1；点「训练」不动训好的品种缓存（复审 Minor 5 订正：只重试 editSlot 那一份没训成的）；"
           "品种从模板集里删掉后报 -12") {
     ToolRegistry registry;
     loadPlugins(registry);
@@ -1398,9 +1398,12 @@ TEST_CASE("P1-7 品种模板改参数只让变了的模板失效：改搜索参�
     CHECK(nSeqC1b > nSeqC1);
     CHECK(runSlot(0) == nSeqT0);
     // 20261006 ZJH ③ 点「训练」（训练计数 +1）：顶层当场重训，品种缓存全部作废 → 下次请求重训
+    // 20261007 ZJH P2-5a 复审 Minor 5 订正（D-210）：有品种模板时「训练」只让 editSlot 记的那一份**没训成**的缓存作废重试——
+    // 训好的模型原样留着（输入没变，重训也是同一个模型；原来全部品种作废、各自在产线帧里重训）。这里没记 editSlot、两份都训好了：一个都不重训
     ps.set("trainRequest", 1);
     const qlonglong nSeqT0b = runSlot(0);
-    CHECK(nSeqT0b > nSeqC1b);
+    CHECK(nSeqT0b == nSeqT0);                                                            // 20261007 ZJH 模板 0 命中缓存（原来 > nSeqC1b：重训）
+    CHECK(runSlot(1) == nSeqC1b);                                                        // 20261007 ZJH 候补 1 同样不动
     // 20261006 ZJH ④ 品种 0 从模板集里删掉（只剩品种 3）：品种 0 报未训练 −12
     ps.set("products", productsText(QJsonObject{{"3", regionTpl(strRef1, 58, 58, 182, 202)}}));
     ps.set("candStart", 0); ps.set("candEnd", 4);

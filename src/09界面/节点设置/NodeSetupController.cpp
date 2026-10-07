@@ -11,8 +11,16 @@
 #include "TemplateArtifacts.h"   // 20260909 ZJH U1-e B：模板资产读取的唯一实现（nodeParamOf/loadNodeRefImage/loadTemplateArtifacts）
 #include "ViewGeometry.h"  // 20260909 ZJH U1-d Task 4：regularPolygonRoi——「新图形」选 polygon 时算初始顶点
 
+#include <QDir>        // 20261007 ZJH P2-5a 复审 Minor 6：本地路径分隔符（MoveFileExW 要反斜杠路径）
 #include <QFile>
 #include <QMessageBox>
+#ifdef _WIN32
+#include <windows.h>   // 20261007 ZJH P2-5a 复审 Minor 6：MoveFileExW（坏资产文件原子替换；NOMINMAX / WIN32_LEAN_AND_MEAN 由顶层统一定义）
+#else
+#include <cerrno>      // 20261007 ZJH errno
+#include <cstdio>      // 20261007 ZJH std::rename
+#include <cstring>     // 20261007 ZJH std::strerror
+#endif
 #include <QWidget>   // 20260909 ZJH 修复轮 1（I2）：dialogParent() 返回 QWidget*，实现文件里要完整类型
 #include <algorithm>       // 20260907 ZJH SM Task 8：onRegionNewShape 用 std::min 算初始候选图形半径
 
@@ -83,7 +91,8 @@ void NodeSetupController::hint(const QString& strText, bool bError) {
 // 训练链（原 FlowEditController::trainCurrentNode / bumpTrainRequest / nodeParam / loadRefImage，逐字搬）
 // ============================================================================
 
-bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
+bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath, bool* pUnchanged) {
+    if (pUnchanged) *pUnchanged = false;                                         // 20261007 ZJH P2-5a 复审 Minor 5：先当输入变了
     // 20260904 ZJH 训练链只对"面板当前正看着的节点"生效——训练按钮就长在这个节点的参数树里，天然对应
     // 面板此刻的 station()/node()，不需要另外记一份"正在训练哪个节点"
     // 20260909 ZJH U1-d Task 4：面板此刻是谁由宿主经 setTarget 告知（编辑器传 PropertyPanel 的 station()/node()，
@@ -97,21 +106,33 @@ bool NodeSetupController::trainCurrentNode(QString* pErr, QString* pRefPath) {
         return false;                                                            // 20261007 ZJH 什么都不写
     }
 
+    // 20261007 ZJH P2-5a 复审 Minor 5：按品种的 BV 粗定位节点记下训练前的 refImage（内容命名：同一张图训两次得同一个文件名）
+    const bool bContent = bvContentNamed();                                      // 20261007 ZJH 按品种的 BV 节点
+    const QString strRefBefore = bContent ? nodeParam(strStation, strNode, QStringLiteral("refImage")) : QString();   // 20261007 ZJH 训练前的训练图
+
     // 20260917 ZJH 「画区域即训练」（用户 09-17）：写参考图 + 提交 refImage 抽成 saveWorkingImageAsReference，
     // onRoiEdited 提交模型区域前也走这半段；本函数 = 那半段 + 递增训练计数
     if (!saveWorkingImageAsReference(strStation, strNode, pErr, pRefPath)) return false;
+
+    // 20261007 ZJH P2-5a 复审 Minor 5：输入没变（refImage 一字没变 = 同内容同摘要）——节点那边什么都不会变：训好的就是训好的，
+    // 训失败的「同一份输入不反复重试」会一直报失败。递增一次 trainRequest：节点（按品种时）只把 editSlot 记的那一份**失败**的缓存作废、下一次用到时重试
+    const bool bUnchanged = bContent && !strRefBefore.isEmpty() && nodeParam(strStation, strNode, QStringLiteral("refImage")) == strRefBefore;
+    if (pUnchanged) *pUnchanged = bUnchanged;                                    // 20261007 ZJH 交出
 
     // 20260907 ZJH SM Task 8：读旧计数 +1 提交这一段抽成 bumpTrainRequest——区域会话「完成」（onRegionFinish）
     // 写完 .hobj/setParam 之后也要提交同一个 trainRequest 计数，让形状匹配的 applyParams 按新的掩模/负区域重建模型
     // 20261007 ZJH P2-5a 评审 M1：按品种的 BV 粗定位节点**不递增**——节点见到训练计数变了就把全部品种的缓存作废、各品种下一次用到时在产线帧里重训；
     // 训练图按内容命名（评审 M2），内容变了文件名就变，写回品种模板时节点按训练输入摘要只让这一份失效，用不着计数
-    if (!bvContentNamed() && !bumpTrainRequest(strStation, strNode, pErr)) return false;
+    // 20261007 ZJH P2-5a 复审 Minor 5 订正：输入没变时递增一次——节点那边按品种时只重试失败的那一份（D-210），不再作废全部品种
+    if ((!bContent || bUnchanged) && !bumpTrainRequest(strStation, strNode, pErr)) return false;
 
     // 20260904 ZJH 两次提交都成功：面板里显示的 refImage/trainRequest 两行此刻还停在提交前的旧值
     // （PropertyModel 不会自己感知外部对 m_solution 的改动），refresh() 让它重新从方案读一遍
     // 20260909 ZJH U1-d Task 4：本类不认识属性面板，改发 paramsChanged 让宿主去 refresh()
     emit paramsChanged();
-    hint(tr("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
+    // 20261007 ZJH P2-5a 复审 Minor 5：输入没变如实说（原来照样说「已提交训练请求」，用户以为重训了）
+    if (bUnchanged) hint(tr("%1/%2 的训练图与参数都没变：没有重训（这一份上次若训练失败，下一轮按同一输入重试一次）").arg(strStation, strNode), false);
+    else hint(tr("已提交训练请求 %1/%2，下一轮生效").arg(strStation, strNode), false);
     return true;
 }
 
@@ -498,11 +519,28 @@ bool NodeSetupController::writeContentNamed(const QString& strDir, const QString
     if (QFile::exists(strFinal)) {   // 20261007 ZJH 同名已在：同内容就直接用（从不覆盖）
         QFile fOld(strFinal);                                                    // 20261007 ZJH 已有的那份
         const bool bSame = fOld.open(QIODevice::ReadOnly) && QCryptographicHash::hash(fOld.readAll(), QCryptographicHash::Md5) == baMd5;   // 20261007 ZJH 内容相同
-        fOld.close();                                                            // 20261007 ZJH 关掉
-        QFile::remove(strTmp);                                                   // 20261007 ZJH 临时文件不要了
-        if (!bSame) {                                                            // 20261007 ZJH 同名不同内容（被手工改过）：不覆盖，失败
-            if (pErr) *pErr = tr("资产文件 %1 已存在但内容不同（被改过？），没有覆盖").arg(strName);   // 20261007 ZJH 交出原因
-            return false;                                                        // 20261007 ZJH 失败
+        fOld.close();                                                            // 20261007 ZJH 关掉（Windows 下开着换不了）
+        if (bSame) {                                                             // 20261007 ZJH 同内容：直接用
+            QFile::remove(strTmp);                                               // 20261007 ZJH 临时文件不要了
+        } else {
+            // 20261007 ZJH P2-5a 复审 Minor 6：文件名就是内容摘要，名字对得上而内容对不上 = 这份文件坏了（半截拷贝 / 被手工改过）——
+            // 引用它的每一份模板都会按坏文件训。用刚写好的临时文件**原子替换**它（同卷改名，替换中途断电也只会是旧的或新的一份）；
+            // 不走 Qt 的「先删再拷」退路（那一段窗口里文件不存在，产线正好读它就是读不到）。替换失败如实报错
+#ifdef _WIN32
+            const bool bReplaced = ::MoveFileExW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(strTmp).utf16()),
+                                                 reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(strFinal).utf16()),
+                                                 MOVEFILE_REPLACE_EXISTING) != 0;   // 20261007 ZJH 同卷原子替换
+            const QString strWhyNot = bReplaced ? QString() : QStringLiteral("Win32 错误 %1").arg(::GetLastError());   // 20261007 ZJH 失败原因（i18n: skip）
+#else
+            const bool bReplaced = std::rename(QFile::encodeName(strTmp).constData(), QFile::encodeName(strFinal).constData()) == 0;   // 20261007 ZJH POSIX rename 本就原子替换
+            const QString strWhyNot = bReplaced ? QString() : QString::fromLocal8Bit(std::strerror(errno));   // 20261007 ZJH 失败原因
+#endif
+            if (!bReplaced) {                                                    // 20261007 ZJH 替换失败（文件被占用 / 没有权限）
+                QFile::remove(strTmp);                                           // 20261007 ZJH 临时文件删掉
+                if (pErr) *pErr = tr("资产文件 %1 内容已损坏，替换失败：%2").arg(strName, strWhyNot);   // 20261007 ZJH 交出原因
+                return false;                                                    // 20261007 ZJH 失败
+            }
+            QZ_LOGW("NodeSetup", QStringLiteral("资产文件 %1 内容与文件名里的摘要不符（坏文件），已原子替换成正确内容").arg(strFinal));   // 20261007 ZJH 留痕
         }
     } else if (!QFile::rename(strTmp, strFinal)) {                               // 20261007 ZJH 改名失败
         QFile::remove(strTmp);                                                   // 20261007 ZJH 删掉

@@ -1587,11 +1587,13 @@ int main(int argc, char* argv[]) {
         quartz::ui::BvTemplateEditor ed(solution, registry);    // 20261007 ZJH 无状态的编辑器（状态在节点参数里）
         ed.setHooks(bvHooks);                                   // 20261007 ZJH 同编辑区那一套钩子
         quartz::app::AlignProductOpOutcome out;                 // 20261007 ZJH 结果
-        const bool bOk = quartz::app::applyAlignProductOp(ed, solution.align, strWs, nOp, nSrc, nDst, &out);   // 20261007 ZJH 清 / 拷
+        bool bOk = true;                                        // 20261007 ZJH 全部节点同步成没有
+        // 20261007 ZJH P2-5a 复审 Minor 10：经编辑区做——品种动作优先：这个 BV 工位映射节点上推迟着的写回先作废（缓冲按品种模板重载，
+        // 不让「先写回手上的改动」把它写进品种模板再拷走），改完面板节点强制重载、条上与审计说明；编辑区自己的面板 / 条在里面刷新
+        editor.runBvProductOp(strWs, [&] { bOk = quartz::app::applyAlignProductOp(ed, solution.align, strWs, nOp, nSrc, nDst, &out); });   // 20261007 ZJH 清 / 拷
         for (const QString& strNote : out.lstNotes) QZ_LOGI("main", QStringLiteral("品种动作 %1：%2").arg(strWs, strNote));   // 20261007 ZJH 逐条留痕
         if (!bOk) QZ_LOGW("main", QStringLiteral("品种动作 %1 有节点没同步成（见上一条）").arg(strWs));
-        if (out.nNodesChanged > 0) {                            // 20261007 ZJH 改了节点：几处界面重读
-            editor.refreshParams();
+        if (out.nNodesChanged > 0) {                            // 20261007 ZJH 改了节点：别处界面重读（编辑区已在 runBvProductOp 里刷过，再刷会盖掉条上那句说明）
             window.refreshParams();
             setup.refreshParams();
         }

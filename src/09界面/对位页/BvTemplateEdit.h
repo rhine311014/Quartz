@@ -169,8 +169,10 @@ public:
     // pDropped（可空）交回被重载盖掉的缓冲键（别处改了缓冲却没写回的改动，评审 m3：条上要说一句）
     bool syncFlat(const QString& strStation, const QString& strNode, bool* pReloaded, QString* pErr, QStringList* pDropped = nullptr);
     // 20261007 ZJH 换编辑目标：先把缓冲写回原目标（记过账才写），再载入新目标（没配置的槽拒绝，先 createSlot），记 editSlot。
-    // 缓冲里有写不回去的坏值（别处直改的、跨键不合法）时照样换过去——坏值从没进过产线，丢掉它；*pNote 说一句丢了什么
-    bool selectTarget(const QString& strStation, const QString& strNode, const BvSlotRef& r, QString* pErr, QString* pNote = nullptr);
+    // 缓冲里有写不回去的坏值（别处直改的、跨键不合法）时照样换过去——坏值从没进过产线，丢掉它；*pNote 说一句丢了什么。
+    // 20261007 ZJH P2-5a 复审 Minor 3：pDropped（可空）交回被这次换目标盖掉的、没写回的缓冲键（写回被拒的坏值、没记账时改的），条上点名
+    bool selectTarget(const QString& strStation, const QString& strNode, const BvSlotRef& r, QString* pErr, QString* pNote = nullptr,
+                      QStringList* pDropped = nullptr);
     // 20261007 ZJH 缓冲写回写回目标（writeTarget）：没变不写（*pWrote 假）；不合法不写、点名（产线那份不被坏值盖掉）；
     // 按品种的节点没记过账（不知道缓冲属于哪一份）拒写、*pErr 说「先在条上选品种 / 槽」
     bool mirror(const QString& strStation, const QString& strNode, bool* pWrote, QString* pErr);
@@ -205,7 +207,8 @@ public:
     // 20261007 ZJH 调机态把相机原图变换成工作图用的节点参数（写过的 + 规格缺省）：写回目标那一份开了模板级 Gamma、且工位开了按模板切曝光时，
     // gamma 换成那一份的值（产线拍这一份时用的就是它，训练图要与之同口径）；其余照节点
     QVariantMap workImageParams(const QString& strStation, const QString& strNode) const;
-    // 20261007 ZJH 写回目标那一份开了模板级曝光 / 增益时的提醒（「该模板在产线按曝光 X / 增益 Y 取图……」）；没开空串
+    // 20261007 ZJH 写回目标那一份开了模板级曝光 / 增益时的提醒（「该模板在产线按曝光 X / 增益 Y 取图……」）；没开空串。
+    // 20261007 ZJH P2-5a 复审 Minor 8：开了模板级 Gamma 时再说一句口径差异（训练按这一份自己的 Gamma、产线按指令起始候补的 Gamma 并跨指令沿用，D-209）
     QString cameraHint(const QString& strStation, const QString& strNode) const;
     // 20261007 ZJH P2-5a 评审 m1：写回目标那一份的品种在这个位置还缺不缺对位方式要的辅助点（钩子没接 / 不缺空串）
     QString auxWarning(const QString& strStation, const QString& strNode) const;
@@ -259,7 +262,9 @@ bool bvTemplateEditGate(bool bInSetup, const std::function<bool()>& fnRequireEnt
 QString bvRemoveProductAsk(int nProduct, bool bLast);
 // 20261007 ZJH m11：「清掉这个候补」第一下的确认话（「品种 N」放句首）
 QString bvClearSlotAsk(int nProduct, int nSlot);
-// 20261007 ZJH 评审 M4：不分品种的节点点「新建」第一下的确认话——点名「将为品种 1…N 生成按品种模板」
-QString bvConvertAsk(const QVector<int>& vecProducts);
+// 20261007 ZJH 评审 M4：不分品种的节点点「新建」第一下的确认话——点名「将为品种 1…N 生成按品种模板」。
+// 20261007 ZJH P2-5a 复审 Minor 7：区分「拷当前」（bCopy 真：全部品种各拷一份现在这套）与「BV 缺省」（bCopy 假：nRequested 那个品种改用 BV 新建缺省、
+// 没有训练图，句首点名「品种 k 改用 BV 缺省、产线拍它会报未训练」）。nRequested < 0 按拷当前说
+QString bvConvertAsk(const QVector<int>& vecProducts, bool bCopy = true, int nRequested = -1);
 
 }  // namespace quartz::ui

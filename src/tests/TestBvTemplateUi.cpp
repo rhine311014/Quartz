@@ -20,19 +20,24 @@
 
 #include "AlignConfig.h"         // quartz::align::AlignConfig：节点 → BV 工位
 #include "AlignDataStore.h"      // quartz::align::AlignDataStore：当前品种
+#include "AlignProductOps.h"     // 20261007 ZJH 复审 Minor 10：PLC 品种动作（组合根那一跳）
 #include "BvTemplateBar.h"       // 被测：「BV 模板」条
 #include "BvTemplateEdit.h"      // 被测：逻辑层（品种模板读写）
 #include "BvTemplateWiring.h"    // 组合根钩子
 #include "EditorToolBar.h"       // 编辑器顶栏（场景 m2 看工位下拉）
 #include "FlowEditController.h"  // 被测：编辑器
+#include "Logger.h"              // 20261007 ZJH 复审：子进程里收审计行
 #include "Paths.h"               // 子进程根目录
 #include "PermGuard.h"           // 工程师登录（改模板要「改参数」能力）
 #include "PluginHost.h"          // 插件注册表
+#include "PropertyPanel.h"       // 20261007 ZJH 复审 Minor 3：属性面板（点「训练」）
 #include "Solution.h"            // 内存方案
 #include "ToolRegistry.h"        // 注册表
 
 #include <QApplication>
+#include <QComboBox>         // 20261007 ZJH 复审 Minor 11：编辑器顶栏的工位下拉
 #include <QCoreApplication>
+#include <QMutex>            // 20261007 ZJH 复审：审计收集器的锁
 #include <QDir>
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -65,10 +70,33 @@ namespace {
 // ============================================================================
 
 constexpr const char* kSt = "S1";   // 20261007 ZJH 工位名（ASCII：命令行与日志里好认）
-bool g_bEngineBusy = false;         // 20261007 ZJH 场景 m9：对位引擎「在执行指令」的开关（钩子读它）
+bool g_bEngineBusy = false;         // 20261007 ZJH 场景 m9：对位引擎「在执行指令」的开关（钩子读它）；20261007 ZJH 复审：专指 BV 工位 WS0
+bool g_bBusyWs1 = false;            // 20261007 ZJH 复审 M-A：BV 工位 WS1（第二个节点所在）的引擎忙不忙
 
 // 20261007 ZJH 节点名（中文：与产线一致；只在进程内用，不过命令行）
 QString nodeName() { return QStringLiteral("目标"); }
+// 20261007 ZJH 复审 M-A：第二个 BV 粗定位节点（映射在另一个 BV 工位 WS1，引擎忙不忙各管各的）
+QString nodeB() { return QStringLiteral("第二目标"); }
+
+// 20261007 ZJH 复审：子进程里收审计行（日志单例接一个内存收集器；子进程 _Exit 退出，不复位）
+struct ChildAuditSink : quartz::foundation::ILogSink {
+    void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+    QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }   // 20261007 ZJH 拷一份
+    mutable QMutex mutex;   // 20261007 ZJH 护 lines
+    QStringList lines;      // 20261007 ZJH 收到的行
+};
+std::shared_ptr<ChildAuditSink> g_pAudit;   // 20261007 ZJH 收集器（setUp 时接上）
+
+// 20261007 ZJH 审计行里同时含这两段文字的条数
+int auditCount(const QString& strA, const QString& strB = QString()) {
+    quartz::foundation::Logger::instance().flush();                                      // 20261007 ZJH 等写线程排空
+    int n = 0;                                                                           // 20261007 ZJH 计数
+    if (!g_pAudit) return 0;                                                             // 20261007 ZJH 没接上
+    for (const QString& s : g_pAudit->snapshot()) {                                      // 20261007 ZJH 逐行
+        if (s.contains(QStringLiteral("audit")) && s.contains(strA) && (strB.isEmpty() || s.contains(strB))) ++n;   // 20261007 ZJH 命中
+    }
+    return n;                                                                            // 20261007 ZJH 交回
+}
 
 // 20261007 ZJH 一份区域模板（工具类型 102：精定位表里有布尔格 dualEdge）
 QJsonObject uiTpl(const QString& strRef, double r1, double c1, double r2, double c2) {
@@ -90,25 +118,40 @@ struct UiRig {
     std::unique_ptr<qa::AlignDataStore> pStore;        // 20261007 ZJH 对位运行数据（品种 0 / 1）
     std::unique_ptr<FlowEditController> pEditor;       // 20261007 ZJH 编辑器（堆上：_Exit 前不析构）
     QJsonObject oP0, oP1;                              // 20261007 ZJH 两个品种的模板 0（初值）
+    QJsonObject oB0, oB1;                              // 20261007 ZJH 复审 M-A：第二个节点两个品种的模板 0（初值）
+    BvTemplateHooks hooks;                             // 20261007 ZJH 复审 Minor 10：编辑器那一套钩子（品种动作另起的无状态编辑器也用它）
 
     // 20261007 ZJH 建环境；失败 *pErr 说原因
     bool setUp(const QString& strRoot, QString* pErr) {
+        // 20261007 ZJH 复审：日志单例接上内存收集器（审计行「未写回」要核），日志落临时根目录
+        g_pAudit = std::make_shared<ChildAuditSink>();                                   // 20261007 ZJH 收集器
+        quartz::foundation::Logger::instance().addSink(g_pAudit);                        // 20261007 ZJH 接上（启动前）
+        quartz::foundation::LoggerConfig logCfg;                                         // 20261007 ZJH 日志配置
+        logCfg.strDir = strRoot + QStringLiteral("/logs");                               // 20261007 ZJH 临时目录（不碰用户现场的 audit.log）
+        quartz::foundation::Logger::instance().start(logCfg);                            // 20261007 ZJH 启动（失败也不挡：只是收不到审计，相应用例会红）
         qv::PluginHost host;                                                             // 20261007 ZJH 插件宿主
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);   // 20261007 ZJH 真插件
         oP0 = uiTpl(QStringLiteral("a.png"), 50, 60, 150, 200);                          // 20261007 ZJH 品种 0
         oP1 = uiTpl(QStringLiteral("b.png"), 70, 80, 170, 220);                          // 20261007 ZJH 品种 1
+        oB0 = uiTpl(QStringLiteral("c.png"), 30, 40, 130, 180);                          // 20261007 ZJH 复审 M-A：第二个节点的品种 0
+        oB1 = uiTpl(QStringLiteral("d.png"), 35, 45, 135, 185);                          // 20261007 ZJH 复审 M-A：第二个节点的品种 1
         qv::StationDef st;                                                               // 20261007 ZJH 工位
         st.strName = QString::fromLatin1(kSt);
         st.strExecutor = QStringLiteral("local");                                        // 20261007 ZJH 本机执行（编辑器只编本机工位）
-        qv::FlowNode node;                                                               // 20261007 ZJH BV 粗定位节点
-        node.strName = nodeName();
-        node.strType = bvRoughLocateType();
-        const QVariantMap mTop = oP0.toVariantMap();                                     // 20261007 ZJH 顶层 = 品种 0 模板 0（导入口径）
-        for (auto it = mTop.cbegin(); it != mTop.cend(); ++it) node.params.set(it.key(), it.value());   // 20261007 ZJH 逐键铺顶层
-        node.params.set(bvKeyProducts(), uiCompact(QJsonObject{{"0", oP0}, {"1", oP1}}));   // 20261007 ZJH 品种模板
-        st.flow.nodes.push_back(node);
+        // 20261007 ZJH 一个 BV 粗定位节点：顶层 = 品种 0 模板 0（导入口径），品种模板两份
+        auto fnNode = [](const QString& strName, const QJsonObject& o0, const QJsonObject& o1) {
+            qv::FlowNode node;                                                           // 20261007 ZJH 节点
+            node.strName = strName;
+            node.strType = bvRoughLocateType();
+            const QVariantMap mTop = o0.toVariantMap();                                  // 20261007 ZJH 顶层 = 品种 0 模板 0
+            for (auto it = mTop.cbegin(); it != mTop.cend(); ++it) node.params.set(it.key(), it.value());   // 20261007 ZJH 逐键铺顶层
+            node.params.set(bvKeyProducts(), uiCompact(QJsonObject{{"0", o0}, {"1", o1}}));   // 20261007 ZJH 品种模板
+            return node;                                                                 // 20261007 ZJH 交回
+        };
+        st.flow.nodes.push_back(fnNode(nodeName(), oP0, oP1));                           // 20261007 ZJH 节点 A（WS0）
+        st.flow.nodes.push_back(fnNode(nodeB(), oB0, oB1));                              // 20261007 ZJH 复审 M-A：节点 B（WS1）
         sol.stations.push_back(st);
-        // 20261007 ZJH 对位：BV 工位 WS0 的位置 0 目标 = 本节点
+        // 20261007 ZJH 对位：BV 工位 WS0 的位置 0 目标 = 节点 A；WS1 的位置 0 目标 = 节点 B（两个引擎，忙不忙各管各的）
         qa::AlignWorkstationConfig ws;                                                   // 20261007 ZJH BV 工位
         ws.strName = QStringLiteral("WS0");
         ws.nPositionNum = 2;
@@ -118,28 +161,46 @@ struct UiRig {
         p0.strStation = QString::fromLatin1(kSt);
         p0.target.strNode = nodeName();
         ws.vecPositions = {p0};
+        qa::AlignWorkstationConfig ws1 = ws;                                             // 20261007 ZJH 复审 M-A：第二个 BV 工位
+        ws1.strName = QStringLiteral("WS1");
+        ws1.nBvIndex = ws.nBvIndex + 1;                                                  // 20261007 ZJH 序号不能重
+        ws1.comm.nRegAddress = ws.comm.nRegAddress + 1000;                               // 20261007 ZJH 基址块错开
+        ws1.vecPositions[0].target.strNode = nodeB();                                    // 20261007 ZJH 映射节点 B
         qa::AlignConfig cfg;                                                             // 20261007 ZJH align 段
         cfg.vecWorkstations.push_back(ws);
+        cfg.vecWorkstations.push_back(ws1);
         sol.align = cfg.toJson();
         pStore = std::make_unique<qa::AlignDataStore>(qa::AlignDataStore::dirFor(strRoot + QStringLiteral("/align"), QStringLiteral("WS0")), ws.storeShape());   // 20261007 ZJH 运行数据
         if (!pStore->load(pErr) || !pStore->ensureProductCount(2, pErr) || !pStore->setCurrentIndex(0, pErr)) return false;   // 20261007 ZJH 两个品种、当前 0
         PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);          // 20261007 ZJH 工程师（有「改参数」）
         pEditor = std::make_unique<FlowEditController>(sol, registry, strRoot + QStringLiteral("/sol.json"));   // 20261007 ZJH 真编辑器
         qa::AlignDataStore* pRaw = pStore.get();                                         // 20261007 ZJH 钩子用
-        BvTemplateHooks hooks = quartz::app::makeBvTemplateHooks([pRaw](const QString& strWs) -> qa::AlignDataStore* {
+        hooks = quartz::app::makeBvTemplateHooks([pRaw](const QString& strWs) -> qa::AlignDataStore* {
             return strWs == QStringLiteral("WS0") ? pRaw : nullptr;                      // 20261007 ZJH 只有 WS0
         });
-        hooks.fnEngineBusy = [](const QString&) { return g_bEngineBusy; };               // 20261007 ZJH 场景 m9 控制引擎忙不忙
+        // 20261007 ZJH 场景 m9 / 复审 M-A：两个 BV 工位的引擎忙不忙各由一个开关控制
+        hooks.fnEngineBusy = [](const QString& strWs) { return strWs == QStringLiteral("WS1") ? g_bBusyWs1 : g_bEngineBusy; };
         pEditor->setBvTemplateHooks(hooks, &quartz::app::bvTransferActive, &quartz::app::bvTransferWorkImage);   // 20261007 ZJH 组合根钩子
         pEditor->openStation(QString::fromLatin1(kSt), nodeName());                      // 20261007 ZJH 切工位、选中节点（缓冲对齐）
         return true;                                                                     // 20261007 ZJH 成功
     }
-    // 20261007 ZJH 品种 k 模板 0 的原文（紧凑 JSON；没有空串）
-    QString productText(int k) const {
+    // 20261007 ZJH 节点（没有空指针）
+    const qv::FlowNode* node(const QString& strNode) const {
+        const qv::StationDef* pDef = sol.station(QString::fromLatin1(kSt));             // 20261007 ZJH 工位
+        return pDef ? pDef->flow.node(strNode) : nullptr;                                // 20261007 ZJH 节点
+    }
+    // 20261007 ZJH 品种 k 模板 0 的原文（紧凑 JSON；没有空串）。复审：可指定节点（缺省节点 A）
+    QString productText(int k, const QString& strNode = nodeName()) const {
         BvProductSets sets;                                                              // 20261007 ZJH 解析结果
-        const qv::FlowNode* pNode = sol.station(QString::fromLatin1(kSt))->flow.node(nodeName());   // 20261007 ZJH 节点
+        const qv::FlowNode* pNode = node(strNode);                                       // 20261007 ZJH 节点
+        if (!pNode) return QString();                                                    // 20261007 ZJH 防御
         bvParseProducts(pNode->params.value(bvKeyProducts()).toString(), &sets, nullptr);   // 20261007 ZJH 解析
         return sets.contains(k) ? uiCompact(sets.value(k)) : QString();                  // 20261007 ZJH 原文
+    }
+    // 20261007 ZJH 复审：节点一个参数的原值（写过的；没写过空）
+    QVariant param(const QString& strNode, const QString& strKey) const {
+        const qv::FlowNode* pNode = node(strNode);                                       // 20261007 ZJH 节点
+        return pNode ? pNode->params.value(strKey) : QVariant();                         // 20261007 ZJH 原值
     }
     // 20261007 ZJH 处理事件 nMs 毫秒（排队的信号、单发定时器都跑掉；deleteLater 也执行）
     static void pump(int nMs) {
@@ -277,6 +338,216 @@ int scenarioM10(UiRig& rig) {
     return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
 }
 
+// ============================================================================
+// 20261007 ZJH P2-5a 第二轮修正（复审）的场景
+// ============================================================================
+
+// 20261007 ZJH 一份模板 JSON → 节点参数集（逐键）
+quartz::abi::ParamSet qabiParamsOf(const QJsonObject& o) {
+    quartz::abi::ParamSet ps;                                                            // 20261007 ZJH 输出
+    const QVariantMap m = o.toVariantMap();                                              // 20261007 ZJH 逐键
+    for (auto it = m.cbegin(); it != m.cend(); ++it) ps.set(it.key(), it.value());       // 20261007 ZJH 放进去
+    return ps;                                                                           // 20261007 ZJH 交回
+}
+
+// 20261007 ZJH 节点缓冲（顶层 fine 文本）里有没有这一段
+bool flatFineHas(const UiRig& rig, const QString& strNode, const QString& strPiece) {
+    return rig.param(strNode, bvKeyFine()).toString().contains(strPiece);               // 20261007 ZJH 缓冲的精定位文本
+}
+
+// 20261007 ZJH 复审 Minor 10：PLC 品种动作（FPEP / FPCP）在主线程的那一跳——与 main.cpp 的接法同一条路
+//（修前 main.cpp 直接 applyAlignProductOp + 编辑区 refreshParams，用例照那个接法跑红；修后经编辑区的 runBvProductOp）
+void applyProductOpLikeMain(UiRig& rig, const QString& strWs, int nOp, int nSrc, int nDst) {
+    BvTemplateEditor ed(rig.sol, rig.registry);                                          // 20261007 ZJH 无状态的编辑器（状态在节点参数里）
+    ed.setHooks(rig.hooks);                                                              // 20261007 ZJH 同编辑区那一套钩子
+    quartz::app::AlignProductOpOutcome out;                                              // 20261007 ZJH 结果
+    rig.pEditor->runBvProductOp(strWs, [&] { quartz::app::applyAlignProductOp(ed, rig.sol.align, strWs, nOp, nSrc, nDst, &out); });   // 20261007 ZJH 清 / 拷
+}
+
+// 20261007 ZJH 复审 M-A：A 推迟、B 当场写回之后 A 仍欠着；选回 A 不重载丢改动；指令结束 A 写进它自己的目标
+int scenarioMaTwoNodes(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    const QString strSt = QString::fromLatin1(kSt);                                      // 20261007 ZJH 工位
+    const QString strA0 = rig.productText(0);                                            // 20261007 ZJH A 品种 0 原文
+    g_bEngineBusy = true;                                                                // 20261007 ZJH WS0 在执行指令（WS1 不忙）
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("27")), "A cell found");   // 20261007 ZJH 改 A
+    UiRig::pump(300);
+    v.check(rig.productText(0) == strA0, "A deferred: product 0 not written yet");      // 20261007 ZJH 推迟
+    rig.pEditor->openStation(strSt, nodeB());                                            // 20261007 ZJH 选 B
+    UiRig::pump(200);
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("33")), "B cell found");   // 20261007 ZJH 改 B
+    UiRig::pump(300);
+    v.check(rig.productText(0, nodeB()).contains(QStringLiteral("\\\"caliperNum\\\":33")), "B written at once (WS1 idle)");   // 20261007 ZJH B 当场写回
+    v.check(rig.productText(0) == strA0, "A still owed after B wrote");                  // 20261007 ZJH A 没被顺手写、也没被清账
+    rig.pEditor->openStation(strSt, nodeName());                                         // 20261007 ZJH 选回 A
+    UiRig::pump(200);
+    v.check(flatFineHas(rig, nodeName(), QStringLiteral("\"caliperNum\":27")), "A buffer kept its edit when selected again");   // 20261007 ZJH 没被 syncFlat 重载丢掉
+    v.check(pBar->statusText().contains(QStringLiteral("对位指令进行中")), "A bar still says deferred");   // 20261007 ZJH 条上还说
+    g_bEngineBusy = false;                                                               // 20261007 ZJH 指令结束
+    UiRig::pump(500);
+    v.check(rig.productText(0).contains(QStringLiteral("\\\"caliperNum\\\":27")), "A finally written into its own target");   // 20261007 ZJH 写进 A 的品种 0
+    v.check(rig.productText(1) == uiCompact(rig.oP1), "A product 1 untouched");          // 20261007 ZJH 别的品种不动
+    v.check(rig.productText(0, nodeB()).contains(QStringLiteral("\\\"caliperNum\\\":33")), "B keeps its write");   // 20261007 ZJH B 不受影响
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 M-A：推迟中关编辑器（程序退出那一路），引擎这时已经不忙——当场写回
+int scenarioMaCloseIdle(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    const QString strA0 = rig.productText(0);                                            // 20261007 ZJH 原文
+    g_bEngineBusy = true;                                                                // 20261007 ZJH 指令进行中
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("27")), "cell found");
+    UiRig::pump(300);
+    v.check(rig.productText(0) == strA0, "deferred");                                    // 20261007 ZJH 推迟
+    g_bEngineBusy = false;                                                               // 20261007 ZJH 指令刚结束、轮询还没看到（不跑事件）
+    (void)rig.pEditor->requestClose();                                                   // 20261007 ZJH 关编辑器（程序退出）
+    v.check(rig.productText(0).contains(QStringLiteral("\\\"caliperNum\\\":27")), "idle at close: written back");   // 20261007 ZJH 当场写回（原来欠账随退出丢掉）
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 M-A：推迟中关编辑器、引擎仍忙——不写，审计记一条「未写回」；之后指令结束也不再写（程序在退出）
+int scenarioMaCloseBusy(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    const QString strA0 = rig.productText(0);                                            // 20261007 ZJH 原文
+    g_bEngineBusy = true;                                                                // 20261007 ZJH 指令进行中
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("27")), "cell found");
+    UiRig::pump(300);
+    (void)rig.pEditor->requestClose();                                                   // 20261007 ZJH 关编辑器（程序退出）
+    v.check(rig.productText(0) == strA0, "busy at close: not written");                  // 20261007 ZJH 不在指令中途换模板
+    const int nAudit = auditCount(QStringLiteral("未写回"), nodeName());                 // 20261007 ZJH 审计
+    std::printf("audit lines about unwritten: %d\n", nAudit);
+    v.check(nAudit >= 1, "busy at close: audit records the unwritten edit");             // 20261007 ZJH 原来什么都不记
+    g_bEngineBusy = false;                                                               // 20261007 ZJH 指令结束
+    UiRig::pump(400);
+    v.check(rig.productText(0) == strA0, "after close: owed edit dropped, not written later");   // 20261007 ZJH 退出路上不再写
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 M-A：推迟中换型——欠账作废，不按同名节点写进新方案
+int scenarioMaSwitch(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    g_bEngineBusy = true;                                                                // 20261007 ZJH 指令进行中
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("27")), "cell found");
+    UiRig::pump(300);
+    // 20261007 ZJH 换型：同名节点换成新配方的内容（品种模板 N0 / N1，记账在品种 2 · 模板 0，缓冲 = N0——存盘时它正编辑品种 2 之前的状态）
+    const QJsonObject oN0 = uiTpl(QStringLiteral("n0.png"), 20, 20, 120, 140);          // 20261007 ZJH 新配方品种 0
+    const QJsonObject oN1 = uiTpl(QStringLiteral("n1.png"), 25, 25, 125, 145);          // 20261007 ZJH 新配方品种 1
+    for (qv::FlowNode& n : rig.sol.stations[0].flow.nodes) {                             // 20261007 ZJH 找节点 A
+        if (n.strName != nodeName()) continue;
+        n.params = qabiParamsOf(oN0);                                                    // 20261007 ZJH 顶层 = N0
+        n.params.set(bvKeyProducts(), uiCompact(QJsonObject{{"0", oN0}, {"1", oN1}}));   // 20261007 ZJH 新品种模板
+        n.params.set(bvKeyEditSlot(), QStringLiteral("1/0"));                            // 20261007 ZJH 新配方记的账
+    }
+    (void)rig.pEditor->reloadStationForNewSolution(QString::fromLatin1(kSt));            // 20261007 ZJH 宿主按新方案重读
+    UiRig::pump(100);
+    g_bEngineBusy = false;                                                               // 20261007 ZJH 旧指令结束
+    UiRig::pump(500);
+    v.check(rig.productText(1) == uiCompact(oN1), "new recipe product 1 not overwritten by the old owed edit");   // 20261007 ZJH 原来：缓冲 N0 写进品种 2
+    v.check(rig.productText(0) == uiCompact(oN0), "new recipe product 0 untouched");     // 20261007 ZJH 不动
+    v.check(auditCount(QStringLiteral("未写回"), nodeName()) >= 1, "audit records the voided edit");   // 20261007 ZJH 作废也留痕
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 Minor 1：引擎忙（没有欠账）时结构性操作（换目标）一律拒绝并说明
+int scenarioM1Structural(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    g_bEngineBusy = true;                                                                // 20261007 ZJH 指令进行中（没改过任何东西：没有欠账）
+    pBar->chooseTarget(1, 0);                                                            // 20261007 ZJH 换到品种 2 · 模板 0
+    UiRig::pump(200);
+    v.check(rig.param(nodeName(), bvKeyEditSlot()).toString() == QStringLiteral("0/0"), "busy: edit target not switched");   // 20261007 ZJH 原来照换
+    std::printf("status: %s\n", pBar->statusText().toLocal8Bit().constData());
+    v.check(pBar->statusText().contains(QStringLiteral("请稍后")), "busy: bar says why");   // 20261007 ZJH 说原因
+    g_bEngineBusy = false;                                                               // 20261007 ZJH 指令结束
+    pBar->chooseTarget(1, 0);                                                            // 20261007 ZJH 再换
+    UiRig::pump(200);
+    v.check(rig.param(nodeName(), bvKeyEditSlot()).toString() == QStringLiteral("1/0"), "idle: switched");   // 20261007 ZJH 不忙照换
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 Minor 3：按品种节点没记账时，就地「训练」直接拦下并说先在条上选目标（训练图一个字不写）
+int scenarioM3Unrecorded(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    QString strErr;                                                                      // 20261007 ZJH 原因
+    QStringList lstFixes;                                                                // 20261007 ZJH 钳位说明（不用）
+    v.check(rig.sol.setParam(QString::fromLatin1(kSt), nodeName(), bvKeyEditSlot(), QString(), rig.registry, &strErr, &lstFixes), "edit slot cleared");   // 20261007 ZJH 没记账
+    rig.pEditor->refreshParams();                                                        // 20261007 ZJH 只刷新（不对齐）
+    UiRig::pump(100);
+    PropertyPanel* pProps = rig.pEditor->findChild<PropertyPanel*>();                    // 20261007 ZJH 属性面板
+    v.check(pProps != nullptr, "property panel found");
+    if (!pProps) return 1;                                                               // 20261007 ZJH 前提不成立
+    emit pProps->buttonPressed(QStringLiteral("train"));                                 // 20261007 ZJH 等于用户点了「训练」
+    UiRig::pump(300);
+    std::printf("status: %s\n", pBar->statusText().toLocal8Bit().constData());
+    v.check(pBar->statusText().contains(QStringLiteral("不动手")), "unrecorded: train blocked, bar says pick a target first");   // 20261007 ZJH 原来往下走
+    v.check(rig.param(nodeName(), QStringLiteral("refImage")).toString() == QStringLiteral("a.png"), "unrecorded: refImage untouched");   // 20261007 ZJH 没写
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 Minor 10：推迟中来了 PLC 品种动作（FPCP 品种 1 → 2）——品种动作优先：欠账作废（不被提前写进品种 1 再拷走）、缓冲按品种模板重载、条上说
+int scenarioP10ProductOp(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261007 ZJH 条
+    const QString strA0 = rig.productText(0);                                            // 20261007 ZJH 品种 0 原文（已写回的那份）
+    g_bEngineBusy = true;                                                                // 20261007 ZJH 指令进行中
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("27")), "cell found");
+    UiRig::pump(300);
+    v.check(rig.productText(0) == strA0, "deferred");                                    // 20261007 ZJH 推迟
+    applyProductOpLikeMain(rig, QStringLiteral("WS0"), 1, 0, 1);                         // 20261007 ZJH FPCP：品种 1 → 品种 2
+    UiRig::pump(100);
+    v.check(rig.productText(0) == strA0, "product op: owed edit not pushed into product 0");   // 20261007 ZJH 原来先写回再拷
+    v.check(rig.productText(1) == strA0, "product op: product 1 = product 0's committed content");   // 20261007 ZJH 拷的是已写回的那份
+    v.check(!flatFineHas(rig, nodeName(), QStringLiteral("\"caliperNum\":27")), "product op: buffer reloaded");   // 20261007 ZJH 缓冲重载
+    std::printf("status: %s\n", pBar->statusText().toLocal8Bit().constData());
+    v.check(pBar->statusText().contains(QStringLiteral("品种动作已改模板")), "product op: bar says the owed edit was voided");   // 20261007 ZJH 条上说
+    v.check(auditCount(QStringLiteral("未写回"), nodeName()) >= 1, "product op: audit records the voided edit");   // 20261007 ZJH 审计
+    g_bEngineBusy = false;                                                               // 20261007 ZJH 指令结束
+    UiRig::pump(500);
+    v.check(rig.productText(0) == strA0, "after command: voided edit not written");      // 20261007 ZJH 作废了就不再写
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261007 ZJH 复审 Minor 11：编辑器顶栏工位下拉按内容定最小宽度（先按短名摆过一次、之后导入出长名也跟上），超长名不撑屏
+int scenarioM11StationWidth(UiRig& rig) {
+    Verdict v;                                                                           // 20261007 ZJH 结论
+    EditorToolBar* pTb = rig.pEditor->findChild<EditorToolBar*>();                       // 20261007 ZJH 编辑器顶栏
+    QComboBox* pCombo = pTb ? pTb->findChild<QComboBox*>() : nullptr;                    // 20261007 ZJH 工位下拉
+    v.check(pCombo != nullptr, "station combo found");
+    if (!pCombo) return 1;                                                               // 20261007 ZJH 前提不成立
+    (void)pCombo->minimumSizeHint();                                                     // 20261007 ZJH 按短名（S1）摆过一次（开机时的样子）
+    (void)rig.pEditor->minimumSizeHint();
+    const QString strLong = QStringLiteral("WS0-位置 0-目标相机");                       // 20261007 ZJH 导入生成的位置工位名
+    qv::StationDef st2;                                                                  // 20261007 ZJH 新工位
+    st2.strName = strLong;
+    st2.strExecutor = QStringLiteral("local");
+    rig.sol.stations.push_back(st2);
+    rig.pEditor->refreshStationList();                                                   // 20261007 ZJH 导入之后宿主调
+    UiRig::pump(100);
+    const int nNeed = pCombo->fontMetrics().horizontalAdvance(strLong);                  // 20261007 ZJH 名字本身的宽
+    const int nHave = std::max(pCombo->minimumWidth(), pCombo->minimumSizeHint().width());   // 20261007 ZJH 下拉至少有多宽
+    std::printf("station name width %d, combo min width %d\n", nNeed, nHave);
+    v.check(nHave >= nNeed, "combo wide enough for the long station name");              // 20261007 ZJH 原来停在「WS0-」
+    // 20261007 ZJH 超长名：下拉省略（有上限）、整个编辑区不撑出逻辑屏宽
+    qv::StationDef st3;                                                                  // 20261007 ZJH 超长名工位
+    st3.strName = QString(200, QChar(0x5DE5));
+    st3.strExecutor = QStringLiteral("local");
+    rig.sol.stations.push_back(st3);
+    rig.pEditor->refreshStationList();
+    UiRig::pump(100);
+    const int nCombo = std::max(pCombo->minimumWidth(), pCombo->minimumSizeHint().width());   // 20261007 ZJH 下拉最小宽
+    const int nEditor = rig.pEditor->minimumSizeHint().width();                          // 20261007 ZJH 编辑区最小宽
+    std::printf("combo min width with 200-char name %d, editor minimumSizeHint %d (screen 1707)\n", nCombo, nEditor);
+    v.check(nCombo < 400, "combo min width capped");                                     // 20261007 ZJH 有上限
+    v.check(nEditor < 1707, "editor min width < logical screen width 1707");             // 20261007 ZJH 不撑屏
+    v.check(pCombo->itemData(pCombo->findText(st3.strName), Qt::ToolTipRole).toString() == st3.strName, "long name has a tooltip");   // 20261007 ZJH 悬停看全名
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
 // 20261007 ZJH 场景表
 using ScenarioFn = std::function<int(UiRig&)>;
 const QHash<QString, ScenarioFn>& scenarios() {
@@ -286,7 +557,15 @@ const QHash<QString, ScenarioFn>& scenarios() {
         {QStringLiteral("m7-inplace"), scenarioM7},                                      // 20261007 ZJH m7
         {QStringLiteral("m9-busy"), scenarioM9},                                         // 20261007 ZJH m9
         {QStringLiteral("m2-stations"), scenarioM2},                                     // 20261007 ZJH m2
-        {QStringLiteral("m10-width"), scenarioM10}};                                     // 20261007 ZJH m10
+        {QStringLiteral("m10-width"), scenarioM10},                                      // 20261007 ZJH m10
+        {QStringLiteral("ma-two-nodes"), scenarioMaTwoNodes},                            // 20261007 ZJH 复审 M-A：两个节点各自欠账
+        {QStringLiteral("ma-close-idle"), scenarioMaCloseIdle},                          // 20261007 ZJH 复审 M-A：关编辑器时不忙 → 写回
+        {QStringLiteral("ma-close-busy"), scenarioMaCloseBusy},                          // 20261007 ZJH 复审 M-A：关编辑器时仍忙 → 审计未写回
+        {QStringLiteral("ma-switch"), scenarioMaSwitch},                                 // 20261007 ZJH 复审 M-A：换型后欠账作废
+        {QStringLiteral("m1-structural"), scenarioM1Structural},                         // 20261007 ZJH 复审 Minor 1：引擎忙拒结构性操作
+        {QStringLiteral("m3-unrecorded"), scenarioM3Unrecorded},                         // 20261007 ZJH 复审 Minor 3：没记账拦就地编辑
+        {QStringLiteral("p10-productop"), scenarioP10ProductOp},                         // 20261007 ZJH 复审 Minor 10：品种动作作废欠账
+        {QStringLiteral("m11-station-width"), scenarioM11StationWidth}};                 // 20261007 ZJH 复审 Minor 11：工位下拉宽度
     return s_map;                                                                        // 20261007 ZJH 交回
 }
 
@@ -401,4 +680,47 @@ TEST_CASE("P2-5a 评审 m10 「BV 模板」条与编辑区的最小宽度不被�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS m10-width")));
+}
+
+// ---- 20261007 ZJH P2-5a 第二轮修正（复审）----
+
+// 20261007 ZJH 一个场景跑一遍、核退出码与总结论
+void checkUiScenario(const char* szScenario) {
+    QString strOut;                                                                      // 20261007 ZJH 子进程输出
+    const int nRc = runUiChildProcess(QString::fromLatin1(szScenario), &strOut);         // 20261007 ZJH 起子进程
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);                                                                     // 20261007 ZJH 正常退出且全过
+    CHECK(strOut.contains(QStringLiteral("PASS %1").arg(QString::fromLatin1(szScenario))));
+}
+
+TEST_CASE("P2-5a 复审 M-A 推迟写回按（工位, 节点）各记一笔：A 推迟、B 当场写回之后 A 仍欠着，选回 A 不被重载丢改动，指令结束 A 写进它自己的目标") {
+    checkUiScenario("ma-two-nodes");
+}
+
+TEST_CASE("P2-5a 复审 M-A 推迟中关编辑器（程序退出）：引擎已不忙就当场写回") {
+    checkUiScenario("ma-close-idle");
+}
+
+TEST_CASE("P2-5a 复审 M-A 推迟中关编辑器（程序退出）：引擎仍忙不写，审计记一条「未写回」，之后也不再写") {
+    checkUiScenario("ma-close-busy");
+}
+
+TEST_CASE("P2-5a 复审 M-A 推迟中换型：欠账作废，不按同名节点写进新方案，审计留痕") {
+    checkUiScenario("ma-switch");
+}
+
+TEST_CASE("P2-5a 复审 Minor 1 对位指令进行中（没有欠账也算）换品种 / 槽一律拒绝并说「请稍后」，指令结束照换") {
+    checkUiScenario("m1-structural");
+}
+
+TEST_CASE("P2-5a 复审 Minor 3 按品种节点没记账时就地「训练」直接拦下、条上说先选目标，训练图不写") {
+    checkUiScenario("m3-unrecorded");
+}
+
+TEST_CASE("P2-5a 复审 Minor 10 推迟中来了 PLC 品种动作（FPCP）：品种动作优先，未写回的改动作废（不被提前写回再拷走）、缓冲重载、条上与审计说明") {
+    checkUiScenario("p10-productop");
+}
+
+TEST_CASE("P2-5a 复审 Minor 11 编辑器顶栏工位下拉按内容定宽（导入出长名后跟上）、超长名有上限带悬停提示、编辑区不撑屏") {
+    checkUiScenario("m11-station-width");
 }

@@ -2990,6 +2990,18 @@
             <translation>No training image (refImage is empty)</translation>
         </message>
         <message>
+            <source>训练品种 %1 的模板 %2</source>
+            <translation>training product %1 template %2</translation>
+        </message>
+        <message>
+            <source>训练顶层模板 %1</source>
+            <translation>training top-level template %1</translation>
+        </message>
+        <message>
+            <source>超时（%1 ms）：%2 用完了这一帧的时间，模型已缓存，下一帧直接用</source>
+            <translation>Timeout (%1 ms): %2 used up this frame's time; the model is cached and will be used from the next frame</translation>
+        </message>
+        <message>
             <source>模板 %1 训练失败：%2</source>
             <translation>Training template %1 failed: %2</translation>
         </message>
@@ -3004,10 +3016,6 @@
         <message>
             <source>模板 %1：%2</source>
             <translation>Template %1: %2</translation>
-        </message>
-        <message>
-            <source>超时（%1 ms）：训练品种 %2 的模板 %3 用完了这一帧的时间，模型已缓存，下一帧直接用</source>
-            <translation>Timed out (%1 ms): training template %3 of product %2 used up this frame's time; the model is cached and the next frame uses it directly</translation>
         </message>
         <message>
             <source>；</source>
@@ -12146,6 +12154,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Edit target switched to %1 (%2 template parameters loaded)</translation>
         </message>
         <message>
+            <source>记录编辑目标 %1（缓冲与它一致，没有载入参数）</source>
+            <translation>Recorded edit target %1 (the buffer already matches it; no parameters loaded)</translation>
+        </message>
+        <message>
             <source>还不知道下面这套参数属于哪个品种的哪一份：先在「BV 模板」条上选品种 / 模板槽（这次改动没写回）</source>
             <translation>Not known which product/slot the parameters below belong to: pick a product / template slot on the "BV template" bar first (this change was not written back)</translation>
         </message>
@@ -12210,6 +12222,14 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation> / </translation>
         </message>
         <message>
+            <source>训练图按这一份自己的 Gamma %1 变换；产线按指令起始候补的 Gamma 取图并跨指令沿用，两者不同时以产线为准核对图像</source>
+            <translation>The training image is transformed with this slot's own Gamma %1; production grabs with the Gamma of the command's starting candidate and keeps it across commands. When they differ, check the image against production</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
             <source>这个节点按品种管模板：按品种的模板请在主界面调机态「BV 模板」条上改（这里只读）</source>
             <translation>This node keeps templates per product: edit per-product templates on the "BV template" bar of the main window in setup mode (read-only here)</translation>
         </message>
@@ -12228,6 +12248,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>再点一次「新建」确认：这个节点改成按品种管模板，将为品种 %1 生成按品种模板（各拷一份现在这套）</source>
             <translation>Click "New" again to confirm: this node will keep templates per product and per-product templates will be generated for products %1 (each a copy of the current set)</translation>
+        </message>
+        <message>
+            <source>品种 %1 改用 BV 缺省、产线拍它会报未训练；再点一次「新建」确认：这个节点改成按品种管模板，将为品种 %2 生成按品种模板（其余各拷一份现在这套）</source>
+            <translation>Product %1 will use the BV defaults and production will report it as untrained; click "New" again to confirm: this node switches to per-product templates, generating per-product templates for products %2 (the others each copy the current set)</translation>
         </message>
     </context>
     <context>
@@ -14573,6 +14597,10 @@ Rename anyway?</translation>
             <translation>"%1": parameters are on the right; to rebuild the model click "Train", or click "ROI" above the image to redraw the model region</translation>
         </message>
         <message>
+            <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
+            <translation>Training image and parameters unchanged; not retrained (if this slot failed to train last time, the node retries once with the same input); </translation>
+        </message>
+        <message>
             <source>「%1」：参数在右侧；要框区域点图像上方的「ROI」</source>
             <translation>"%1": parameters are on the right; to draw a region click "ROI" above the image</translation>
         </message>
@@ -14673,6 +14701,14 @@ Rename anyway?</translation>
             <translation>Editing an ROI on the image: click "OK" or "Cancel" first, then switch stations</translation>
         </message>
         <message>
+            <source>方案已换：推迟着的按品种模板改动作废（没写进新方案，已记审计）：%1</source>
+            <translation>Solution changed: deferred per-product template edits were discarded (not written into the new solution; recorded in the audit log): %1</translation>
+        </message>
+        <message>
+            <source>换型 / 导入前</source>
+            <translation>Before recipe switch / import</translation>
+        </message>
+        <message>
             <source>丢弃</source>
             <translation>Discard</translation>
         </message>
@@ -14735,6 +14771,10 @@ Rename anyway?</translation>
         <message>
             <source>已保存 %1</source>
             <translation>Saved %1</translation>
+        </message>
+        <message>
+            <source>关编辑器</source>
+            <translation>Closing the editor</translation>
         </message>
         <message>
             <source>从机不做试跑真发：它的流程由主机推送</source>
@@ -14825,6 +14865,46 @@ Turn it on?</translation>
             <translation>Image transfer failed (%1): this time the raw camera image is used and the coordinates will not match</translation>
         </message>
         <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>对位指令结束了，但这几处改动没能写回、已作废：%1</source>
+            <translation>The alignment command has finished, but these edits could not be written back and were discarded: %1</translation>
+        </message>
+        <message>
+            <source>%1 / %2 / 品种 %3 · %4</source>
+            <translation>%1 / %2 / product %3 · %4</translation>
+        </message>
+        <message>
+            <source>方案已换</source>
+            <translation>solution changed</translation>
+        </message>
+        <message>
+            <source>节点已不在或不再按品种</source>
+            <translation>node is gone or no longer per-product</translation>
+        </message>
+        <message>
+            <source>编辑目标已变</source>
+            <translation>edit target changed</translation>
+        </message>
+        <message>
+            <source>缓冲已被别处换掉</source>
+            <translation>buffer was replaced elsewhere</translation>
+        </message>
+        <message>
+            <source>%1：这几处按品种模板的改动没写回（已记审计）：%2</source>
+            <translation>%1: these per-product template edits were not written back (recorded in the audit log): %2</translation>
+        </message>
+        <message>
+            <source>先在「BV 模板」条上选品种 / 模板槽：还不知道这套参数属于哪一份，框选 / 训练 / 掩模不动手</source>
+            <translation>First choose a product / template slot on the "BV Template" bar: it is not known which template these parameters belong to, so ROI drawing / training / masking will not start</translation>
+        </message>
+        <message>
+            <source>品种动作已改模板，未写回的改动作废：%1</source>
+            <translation>A product action changed the templates; unwritten edits were discarded: %1</translation>
+        </message>
+        <message>
             <source>改动只进了画布这套参数，没写回品种模板：%1</source>
             <translation>The change only reached the canvas parameters and was not written back to the product templates: %1</translation>
         </message>
@@ -14837,8 +14917,8 @@ Turn it on?</translation>
             <translation>Editing the mask: click "Done" or "Cancel" on the edit bar first</translation>
         </message>
         <message>
-            <source>对位指令进行中：上一处改动等它结束写回之后，再换品种 / 槽或新建</source>
-            <translation>Alignment command in progress: switch product / slot or create only after the previous change has been written back when it ends</translation>
+            <source>对位指令进行中，请稍后：换品种 / 槽、新建、清掉、删品种都等这条指令结束再做</source>
+            <translation>Alignment command in progress, please wait: switching product / slot, creating, clearing and deleting products all wait until this command finishes</translation>
         </message>
         <message>
             <source>按品种编辑模板没有接上（组合根没注入钩子）：只能改下面这套顶层参数</source>
@@ -14883,6 +14963,10 @@ Turn it on?</translation>
         <message>
             <source>正在编辑 品种 %1 · %2</source>
             <translation>Editing product %1 · %2</translation>
+        </message>
+        <message>
+            <source>已换到 品种 %1 · %2；下面这套参数里没写回的改动被换掉了：%3</source>
+            <translation>Switched to product %1 · %2; unwritten edits in the parameters below were replaced: %3</translation>
         </message>
         <message>
             <source>已新建 品种 %1 · %2（拷的当前这份）</source>
@@ -16836,8 +16920,12 @@ Reference warning: %1</translation>
             <translation>Failed to read back the asset file just written: %1</translation>
         </message>
         <message>
-            <source>资产文件 %1 已存在但内容不同（被改过？），没有覆盖</source>
-            <translation>Asset file %1 already exists with different content (modified?) - not overwritten</translation>
+            <source>%1/%2 的训练图与参数都没变：没有重训（这一份上次若训练失败，下一轮按同一输入重试一次）</source>
+            <translation>Training image and parameters of %1/%2 unchanged: not retrained (if this slot failed to train last time, it retries once with the same input next cycle)</translation>
+        </message>
+        <message>
+            <source>资产文件 %1 内容已损坏，替换失败：%2</source>
+            <translation>Asset file %1 is corrupted and could not be replaced: %2</translation>
         </message>
         <message>
             <source>资产文件改名失败：%1</source>

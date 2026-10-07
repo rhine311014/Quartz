@@ -768,7 +768,11 @@ bool BvTemplateEditor::loadTarget(const QString& strStation, const QString& strN
     const QString strFrom = bvSlotFromText(strOldRec, &recOld) ? slotName(recOld)
                                                                : QCoreApplication::translate("quartz::ui::BvTemplateEdit", "（没记过编辑目标）");   // 20261007 ZJH 改前一栏
     const int nKeys = static_cast<int>(mapBatch.size()) - (mapBatch.contains(bvKeyEditSlot()) ? 1 : 0);   // 20261007 ZJH 载入的模板级键数
-    const QString strTo = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "编辑目标切到 %1（载入 %2 个模板参数）").arg(slotName(r)).arg(nKeys);   // 20261007 ZJH 改后一栏
+    // 20261007 ZJH P2-5a 复审 Minor 2：一个模板参数都没载（缓冲本来就与那一份一致，只补记账）——审计如实写「记录编辑目标」，
+    // 与真正的载入分开（原来写「载入 0 个模板参数」，读审计的人会以为载入出了问题）
+    const QString strTo = nKeys > 0
+                              ? QCoreApplication::translate("quartz::ui::BvTemplateEdit", "编辑目标切到 %1（载入 %2 个模板参数）").arg(slotName(r)).arg(nKeys)   // 20261007 ZJH 真载入
+                              : QCoreApplication::translate("quartz::ui::BvTemplateEdit", "记录编辑目标 %1（缓冲与它一致，没有载入参数）").arg(slotName(r));    // 20261007 ZJH 只记账
     if (!m_solution.setParams(strStation, strNode, mapBatch, m_registry, pErr, strFrom, strTo)) return false;   // 20261007 ZJH 一次批量写（工位只入队一份参数）
     if (pWrote) *pWrote = true;                                                  // 20261007 ZJH 写过
     return true;                                                                 // 20261007 ZJH 成功
@@ -829,8 +833,10 @@ bool BvTemplateEditor::mirror(const QString& strStation, const QString& strNode,
     return true;                                                                 // 20261007 ZJH 成功
 }
 
-bool BvTemplateEditor::selectTarget(const QString& strStation, const QString& strNode, const BvSlotRef& r, QString* pErr, QString* pNote) {
+bool BvTemplateEditor::selectTarget(const QString& strStation, const QString& strNode, const BvSlotRef& r, QString* pErr, QString* pNote,
+                                    QStringList* pDropped) {
     if (pNote) pNote->clear();                                                   // 20261007 ZJH 先清
+    if (pDropped) pDropped->clear();                                             // 20261007 ZJH P2-5a 复审 Minor 3：先清
     if (!perProduct(strStation, strNode)) {   // 20261007 ZJH 不分品种：只有顶层模板 0
         if (r == BvSlotRef{-1, 0}) return true;                                  // 20261007 ZJH 就是它
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "这个节点不分品种（品种模板为空）：先「新建品种模板」");  // 20261007 ZJH 交出原因（给人看的话）
@@ -841,8 +847,17 @@ bool BvTemplateEditor::selectTarget(const QString& strStation, const QString& st
         return false;                                                                               // 20261007 ZJH 失败
     }
     QString strMirrorErr;                                                        // 20261007 ZJH 写回原目标的问题
+    // 20261007 ZJH P2-5a 复审 Minor 3：缓冲「本该属于」的那一份——记过账就是它，没记过账是条上显示的那一份（缺省目标）
+    BvSlotRef rOwn;                                                              // 20261007 ZJH 缓冲本该属于的那一份
+    if (!writeTarget(strStation, strNode, &rOwn)) rOwn = currentTarget(strStation, strNode);   // 20261007 ZJH 没记过账：显示的那一份
     // 20261007 ZJH 先把缓冲写回原目标（每次改动之后本来就写回过，这里兜底；评审 C1：记过账才写）；写不回去的坏值从没进过产线，换走即丢弃、说一句
     if (!mirrorIfRecorded(strStation, strNode, &strMirrorErr) && pNote) *pNote = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "没写回的改动已丢弃：%1").arg(strMirrorErr);  // 20261007 ZJH 写回原目标（失败只说一句）
+    // 20261007 ZJH P2-5a 复审 Minor 3：写回之后缓冲与它本该属于的那一份还有不同的键 = 没写回的改动（写回被拒的坏值、没记账时改的），
+    // 下面载入新目标会把它们盖掉——交出键名让条上点名（原来静默盖掉）
+    if (pDropped) {
+        QVariantMap mapDiff;                                                     // 20261007 ZJH 缓冲与那一份不同的键
+        if (flatDiff(strStation, strNode, bvSlotTemplate(productSets(strStation, strNode), rOwn).toVariantMap(), &mapDiff, nullptr)) *pDropped = mapDiff.keys();   // 20261007 ZJH 交出键名
+    }
     return loadTarget(strStation, strNode, r, pErr);                             // 20261007 ZJH 载入新目标并记账（一次批量写）
 }
 
@@ -1071,13 +1086,23 @@ QString BvTemplateEditor::cameraHint(const QString& strStation, const QString& s
     BvSlotRef r;                                                                 // 20261007 ZJH 写回目标
     if (!perProduct(strStation, strNode) || !writeTarget(strStation, strNode, &r)) return QString();   // 20261007 ZJH 不分品种 / 没记过账
     const BvSlotCamera cam = slotCamera(strStation, strNode, r);                 // 20261007 ZJH 这一份的相机参数
-    if (!cam.bKnown || !cam.bSearchShutter || (!cam.bShutter && !cam.bGain)) return QString();   // 20261007 ZJH 产线不按这一份切曝光 / 增益：不提醒
-    QStringList lst;                                                             // 20261007 ZJH 开着的几项
-    if (cam.bShutter) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "曝光 %1 ms").arg(cam.dShutterMs);   // 20261007 ZJH 曝光
-    if (cam.bGain) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "增益 %1").arg(cam.dGain);              // 20261007 ZJH 增益
-    // 20261007 ZJH 不在编辑时切相机（不与产线争相机，差异登记表 P2-5a 评审修正节）：只提醒
-    return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "该模板在产线按 %1 取图，当前预览帧没有切换，训练前请确认图像一致")
-        .arg(lst.join(QCoreApplication::translate("quartz::ui::BvTemplateEdit", " / ")));   // 20261007 ZJH 提醒
+    if (!cam.bKnown || !cam.bSearchShutter) return QString();                    // 20261007 ZJH 产线不按模板切曝光：不提醒
+    QStringList lstParts;                                                        // 20261007 ZJH 提醒的几句
+    if (cam.bShutter || cam.bGain) {   // 20261007 ZJH 模板级曝光 / 增益：编辑时不切相机，只提醒
+        QStringList lst;                                                         // 20261007 ZJH 开着的几项
+        if (cam.bShutter) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "曝光 %1 ms").arg(cam.dShutterMs);   // 20261007 ZJH 曝光
+        if (cam.bGain) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "增益 %1").arg(cam.dGain);              // 20261007 ZJH 增益
+        // 20261007 ZJH 不在编辑时切相机（不与产线争相机，差异登记表 P2-5a 评审修正节）：只提醒
+        lstParts << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "该模板在产线按 %1 取图，当前预览帧没有切换，训练前请确认图像一致")
+                        .arg(lst.join(QCoreApplication::translate("quartz::ui::BvTemplateEdit", " / ")));   // 20261007 ZJH 曝光 / 增益提醒
+    }
+    // 20261007 ZJH P2-5a 复审 Minor 8（差异登记表 D-209）：训练图按这一份**自己的** Gamma 变换（workImageParams）；产线的引擎按**指令起始候补**取
+    // Gamma 并跨指令沿用（m_mapStickyGamma）——搜到这一份时用的未必是它自己的 Gamma。两者口径不同，条上说清
+    if (cam.bGamma) {
+        lstParts << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "训练图按这一份自己的 Gamma %1 变换；产线按指令起始候补的 Gamma 取图并跨指令沿用，"
+                                                                              "两者不同时以产线为准核对图像").arg(cam.dGamma);   // 20261007 ZJH Gamma 口径
+    }
+    return lstParts.join(QCoreApplication::translate("quartz::ui::BvTemplateEdit", "；"));   // 20261007 ZJH 没开任何一项是空串
 }
 
 QString BvTemplateEditor::auxWarning(const QString& strStation, const QString& strNode) const {
@@ -1129,13 +1154,21 @@ QString bvClearSlotAsk(int nProduct, int nSlot) {
     return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种 %1 的%2：再点一次「清掉这个候补」确认清掉").arg(nProduct + 1).arg(bvSlotLabel(nSlot));
 }
 
-QString bvConvertAsk(const QVector<int>& vecProducts) {
+QString bvConvertAsk(const QVector<int>& vecProducts, bool bCopy, int nRequested) {
     QStringList lst;                                                             // 20261007 ZJH 品种号（1 起）
     for (int k : vecProducts) lst << QString::number(k + 1);                     // 20261007 ZJH 逐个
     // 20261007 ZJH 多的时候只写首尾（状态行窄）
     const QString strList = lst.size() > 4 ? QStringLiteral("%1…%2").arg(lst.first(), lst.last()) : lst.join(QStringLiteral("、"));   // 20261007 ZJH 品种表文字 i18n: skip
-    return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "再点一次「新建」确认：这个节点改成按品种管模板，将为品种 %1 生成按品种模板（各拷一份现在这套）")
-        .arg(strList);
+    // 20261007 ZJH 拷当前：全部品种各拷一份现在这套
+    if (bCopy || nRequested < 0) {
+        return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "再点一次「新建」确认：这个节点改成按品种管模板，将为品种 %1 生成按品种模板（各拷一份现在这套）")
+            .arg(strList);
+    }
+    // 20261007 ZJH P2-5a 复审 Minor 7：BV 缺省——点名的那个品种拿到的是 BV 新建缺省（没有训练图），产线拍它会报未训练；别的品种照拷现在这套。
+    // 「品种 k」放句首（状态行窄，省略号吃句尾，评审 m11 同一口径）
+    return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种 %1 改用 BV 缺省、产线拍它会报未训练；再点一次「新建」确认：这个节点改成按品种管模板，"
+                                                                     "将为品种 %2 生成按品种模板（其余各拷一份现在这套）")
+        .arg(nRequested + 1).arg(strList);
 }
 
 }  // namespace quartz::ui

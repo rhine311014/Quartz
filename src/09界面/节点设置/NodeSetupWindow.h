@@ -311,6 +311,8 @@ private:
     ApplyDraftFn m_fnApplyDraft;   // 20260919 ZJH 空 = 撞上「尚未应用到运行」时照旧只拒绝
     std::unique_ptr<BvTemplateEditor> m_pBvEdit;   // 20261007 ZJH P2-5a 评审 M3：按品种 BV 节点的锁与提交闸（逻辑层，不持界面状态）
     QString bvLockReason(const QString& strStation, const QString& strNode, const QString& strKey) const;   // 20261007 ZJH 本窗口里这个键锁不锁（空 = 不锁）
+    // 20261007 ZJH P2-5a 复审 Minor 9：判定页 / 区域页写当前节点的一个键前过的闸（锁 + 插件同一套跨键规则）；空 = 放行
+    QString bvWriteDenied(const QString& strKey, const QVariant& value) const;
     QString m_strStation;   // 当前目标工位……
     QString m_strNode;      // …………与节点；两者空 = 还没 open 过
     // 20260922 ZJH **开窗那一刻这个节点的参数快照**（用户 09-22：「参数调整要实时生效，

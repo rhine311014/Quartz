@@ -50,6 +50,8 @@ struct BvBarState {
     QString strFineError;                                     // 20261007 ZJH 精定位读不出来的原因（显示在表的位置）
     // 20261007 ZJH P2-5a 评审 M4：不分品种的节点点「新建」会转成按品种，为这些品种生成模板（就地二次确认点名；按品种的节点为空）
     QVector<int> vecConvertProducts;
+    // 20261007 ZJH P2-5a 复审 Minor 7：转按品种时点名建的那个品种（对位当前品种，不知道 = 0）；选「BV 缺省」时确认话点名它会报未训练
+    int nConvertRequested = -1;
 };
 
 class BvTemplateBar : public QWidget {

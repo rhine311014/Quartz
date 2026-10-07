@@ -83,7 +83,9 @@ public:
     bool regionSessionActive() const { return m_session.active(); }
 
     // ---- 训练链 ----
-    bool trainCurrentNode(QString* pErr, QString* pRefPath);
+    // 20261007 ZJH P2-5a 复审 Minor 5：pUnchanged（可空）——按品种的 BV 粗定位节点这次训练的输入没变（内容命名下同一张图得同一个文件名、refImage 没变）。
+    // 这时不白递增一次就完：递增一次 trainRequest，节点只让 editSlot 记的那一份「上次训练失败」的缓存作废重试（训好的模型不动，D-210），提示如实说没有重训
+    bool trainCurrentNode(QString* pErr, QString* pRefPath, bool* pUnchanged = nullptr);
     // 20260917 ZJH 「画区域即训练」（用户 09-17）：trainCurrentNode 的前半段——把当前工作图写成 <recipes>/assets/<工位>/<节点>.ref.png
     // 并提交 refImage，**不**递增训练计数。模板类算子见到 refImage 变了会按"建模输入已改"自行重训（ShapeMatchTool::applyParams），
     // 紧接着提交的模型区域再训一次——两次都在工位线程，这里只负责把图存下来
@@ -155,7 +157,8 @@ private:
     // 20261007 ZJH P2-5a 评审 M2：目标节点是按品种的 BV 粗定位——训练图 / 掩模按内容命名（<节点>.p<k>c<j>_<MD5 前 12>.ref.png），不原地覆盖、不递增训练计数
     bool bvContentNamed() const;
     // 20261007 ZJH P2-5a 评审 M2：按内容命名写一份资产：fnWrite 先写到同目录的临时文件，按文件内容的 MD5 前 12 位起正式名、改名过去；
-    // 同名文件已在且内容相同就直接用（内容寻址：引用它的副本永远拿到同一份内容）。*pFileName 交回正式文件名（不含目录）。失败说原因
+    // 同名文件已在且内容相同就直接用（内容寻址：引用它的副本永远拿到同一份内容）。*pFileName 交回正式文件名（不含目录）。失败说原因。
+    // 20261007 ZJH P2-5a 复审 Minor 6：同名而内容不同 = 坏文件，用临时文件原子替换它（MoveFileExW + MOVEFILE_REPLACE_EXISTING，不走先删再拷），替换失败如实报错
     bool writeContentNamed(const QString& strDir, const QString& strStem, const QString& strSuffix,
                            const std::function<void(const QString& strTmpPath)>& fnWrite, QString* pFileName, QString* pErr) const;
     QString writeGuard(const QString& strKey) const;  // 20261007 ZJH P2-5a 评审 M3：问写闸（没设 = 放行，空串）

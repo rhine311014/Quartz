@@ -4,19 +4,44 @@
 #include "EditorKeys.h"   // 20260925 ZJH A4：快捷键与提示里的按键都从这张表取
 #include "ElidedChip.h"   // 20260927 ZJH ③ P3：「真发已开」芯片（文字会变长，要能省略）
 
+#include <QAbstractItemView>  // 20261007 ZJH P2-5a 复审 Minor 11：下拉列表里长名省略
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStyle>
+#include <QStyleOptionComboBox>   // 20261007 ZJH P2-5a 复审 Minor 11：按内容算下拉宽度 / 画省略的当前项
+#include <QStylePainter>          // 20261007 ZJH P2-5a 复审 Minor 11：同上
 #include <QTimer>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
+#include <algorithm>          // 20261007 ZJH P2-5a 复审 Minor 11：std::max / std::min
 
 namespace quartz::ui {
 
 namespace {
 constexpr int kHintTimeoutMs = 5000;   // 20260907 ZJH 简报：提示区 5 秒自清
+constexpr int kStationTextMinPx = 48;   // 20261007 ZJH P2-5a 复审 Minor 11：工位下拉文字区的下限（单字工位名也别窄成一条缝）
+constexpr int kStationTextMaxPx = 240;  // 20261007 ZJH P2-5a 复审 Minor 11：上限（再长省略、悬停看全名，不把全屏主窗口撑出屏幕）
+
+// 20261007 ZJH P2-5a 复审 Minor 11：当前项放不下时中间省略（「WS0-位…目标」两头都看得到）。QComboBox 自己画当前项不省略、只截断，
+// 截图里只剩「WS0-」就是它；这里只换画的文字，itemText / currentText / findText 都还是全名（宿主按名字找工位不受影响）
+class ElidedStationCombo : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QStylePainter painter(this);                                             // 20261007 ZJH 与 QComboBox::paintEvent 同一套画法
+        QStyleOptionComboBox opt;                                                // 20261007 ZJH 样式选项
+        initStyleOption(&opt);                                                   // 20261007 ZJH 按当前状态填
+        painter.drawComplexControl(QStyle::CC_ComboBox, opt);                    // 20261007 ZJH 框与箭头
+        // 20261007 ZJH 文字区宽度（扣掉箭头与边框）：放不下就中间省略
+        const QRect rText = style()->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
+        opt.currentText = fontMetrics().elidedText(opt.currentText, Qt::ElideMiddle, rText.width());   // 20261007 ZJH 省略
+        painter.drawControl(QStyle::CE_ComboBoxLabel, opt);                      // 20261007 ZJH 当前项
+    }
+};
 
 // 20260927 ZJH ③ P3：「试跑真发」开关可用时的提示（构造与恢复可用两处共用，一处写）
 QString liveSwitchTip() {
@@ -44,11 +69,19 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pSolutionChip->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
 
-    m_pStations = new QComboBox(this);
+    m_pStations = new ElidedStationCombo(this);
+    // 20261007 ZJH P2-5a 复审 Minor 11：宽度不再交给 QComboBox 的缺省策略（AdjustToContentsOnFirstShow：第一次露面时按当时的项定宽、之后不再变——
+    // 开机时只有短名，导入出「WS0-位置 0…」这类长名后下拉还是那么窄，截图只剩「WS0-」）。改成每次重填后按最长的名字定宽（fitStationWidth，有上限），
+    // 最小尺寸提示压到几个字（不随长名撑宽工具条），长名中间省略、悬停看全名
+    m_pStations->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261007 ZJH 尺寸提示不跟内容走
+    m_pStations->setMinimumContentsLength(4);                                    // 20261007 ZJH 提示只按 4 个字符算（真宽度由 fitStationWidth 定）
+    m_pStations->view()->setTextElideMode(Qt::ElideMiddle);                      // 20261007 ZJH 展开的列表里长名也中间省略
     // 20260907 ZJH currentTextChanged 直连转发：setStations() 内部用 QSignalBlocker 包住 clear()/addItems()/
     // setCurrentIndex()，重建过程中的这些程序化变化不会被这条连接误当成"用户选择"转发出去；用户真的手动
     // 切换下拉项时才会经这条连接变成 stationChanged
     connect(m_pStations, &QComboBox::currentTextChanged, this, &EditorToolBar::stationChanged);
+    // 20261007 ZJH P2-5a 复审 Minor 11：悬停提示跟着当前项（省略了也看得到全名）
+    connect(m_pStations, &QComboBox::currentTextChanged, this, [this](const QString& strText) { m_pStations->setToolTip(strText); });
     pLayout->addWidget(m_pStations, 0, Qt::AlignVCenter);
 
     // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
@@ -153,9 +186,30 @@ void EditorToolBar::setStations(const QStringList& lstStations) {
     // 20260907 ZJH 简报：单工位时下拉禁用。修复轮 1（I3）起与外部意愿取与——外部（ROI 编辑期）说不许点，
     // 这里重建工位表时也不能把它又打开；反过来单工位方案里外部说可以点，也仍然该禁用
     m_pStations->setEnabled(m_bStationUserEnabled && lstStations.size() > 1);
+    if (!lstStations.isEmpty()) m_pStations->setCurrentIndex(0);   // 20261007 ZJH 先定位首项（宽度与悬停提示按它摆）
+    fitStationWidth();                                  // 20261007 ZJH P2-5a 复审 Minor 11：按最长的名字定宽
     if (lstStations.isEmpty()) return;                  // 没有工位可选：不发 stationChanged，同 RailBar::setStations 的既有约定
-    m_pStations->setCurrentIndex(0);
     emit stationChanged(lstStations.first());           // 显式补发：blocker 挡住了 setCurrentIndex 触发的那一次
+}
+
+void EditorToolBar::fitStationWidth() {
+    const QFontMetrics fm = m_pStations->fontMetrics();                          // 20261007 ZJH 下拉的字体
+    int nText = kStationTextMinPx;                                               // 20261007 ZJH 文字区宽度（从下限起）
+    for (int i = 0; i < m_pStations->count(); ++i) {                             // 20261007 ZJH 逐项：量宽、挂悬停提示
+        const QString strName = m_pStations->itemText(i);                        // 20261007 ZJH 工位名
+        nText = std::max(nText, fm.horizontalAdvance(strName));                  // 20261007 ZJH 最长的
+        m_pStations->setItemData(i, strName, Qt::ToolTipRole);                   // 20261007 ZJH 列表里悬停看全名
+    }
+    const int nLongest = nText;                                                  // 20261007 ZJH 最长名字的真实宽度（展开的列表用）
+    nText = std::min(nText, kStationTextMaxPx);                                  // 20261007 ZJH 上限（再长省略）
+    // 20261007 ZJH 文字区 → 整个下拉的宽度（加上边框、箭头，按当前样式算，主题 / DPI 变了也对）
+    QStyleOptionComboBox opt;                                                    // 20261007 ZJH 样式选项
+    opt.initFrom(m_pStations);                                                   // 20261007 ZJH 按下拉现状
+    const QSize szBox = m_pStations->style()->sizeFromContents(QStyle::CT_ComboBox, &opt, QSize(nText, fm.height()), m_pStations);   // 20261007 ZJH 整体尺寸
+    m_pStations->setFixedWidth(szBox.width());                                   // 20261007 ZJH 定宽（最小 = 最大，布局不再按缺省策略撑或缩）
+    // 20261007 ZJH 展开的列表可以比框宽一些、尽量摆下全名（再长也只多出一个上限的宽度，剩下的省略）
+    m_pStations->view()->setMinimumWidth(std::min(nLongest + fm.horizontalAdvance(QStringLiteral("MM")), szBox.width() + kStationTextMaxPx));
+    m_pStations->setToolTip(m_pStations->currentText());                         // 20261007 ZJH 当前项的全名（程序化重填时信号挡住了，这里补）
 }
 
 QString EditorToolBar::currentStation() const {
@@ -170,6 +224,7 @@ void EditorToolBar::replaceStations(const QStringList& lstStations, const QStrin
     m_pStations->setEnabled(m_bStationUserEnabled && lstStations.size() > 1);                       // 20261007 ZJH 可用性同 setStations
     const int nIdx = m_pStations->findText(strSelect);                           // 20261007 ZJH 要选的那个
     if (nIdx >= 0) m_pStations->setCurrentIndex(nIdx);                           // 20261007 ZJH 有就选它（没有：留在首项，宿主会重载）
+    fitStationWidth();                                                           // 20261007 ZJH P2-5a 复审 Minor 11：导入 / 换型出了长名，宽度跟上
 }
 
 QStringList EditorToolBar::stations() const {
@@ -185,6 +240,7 @@ void EditorToolBar::setCurrentStation(const QString& strStation) {
     // 这条调用链是"外部已经决定看哪个工位，只是把下拉掰过去"，不是一次用户选择
     const QSignalBlocker blocker(m_pStations);
     m_pStations->setCurrentIndex(nIdx);
+    m_pStations->setToolTip(m_pStations->currentText());   // 20261007 ZJH P2-5a 复审 Minor 11：信号挡住了，悬停提示在这里跟上
 }
 
 void EditorToolBar::setStationEnabled(bool bEnabled) {

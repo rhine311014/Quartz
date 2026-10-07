@@ -20,6 +20,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>   // 20261007 ZJH P2-5a 评审 M2：训练图文件内容的摘要
 #include <QFile>
+#include <QFileInfo>            // 20261007 ZJH P2-5a 复审 Minor 6：资产目录
 #include <QJsonDocument>        // 20261007 ZJH P2-5a 评审 M2：品种模板文本
 #include <QJsonObject>          // 20261007 ZJH P2-5a 评审 M2：品种模板
 #include <QImage>   // 20260917 ZJH 画区域即训练：读回参考图像素判"这次到底有没有重写"
@@ -616,4 +617,51 @@ TEST_CASE("NodeSetupController P2-5a 评审 M2：训练图按内容命名、不�
     CHECK(bvSlotTemplate(sets, BvSlotRef{1, 0}).value(QStringLiteral("refImage")).toString() == strRelA);   // 20261007 ZJH 副本仍引用 A
     CHECK(fileMd5(strFullA) == strMd5A);                                                 // 20261007 ZJH A 的内容没被盖掉（原来同名原地覆盖）
     CHECK(fileMd5(foundation::Paths::recipes() + QLatin1Char('/') + strRelB) != strMd5A);   // 20261007 ZJH B 是新内容
+}
+
+TEST_CASE("NodeSetupController P2-5a 复审 Minor 6：内容命名的位置上已有一份内容不同的文件 = 坏文件——训练照样成功，原子替换成正确内容（不再报「已存在但内容不同」拒训）") {
+    RootGuard guard;
+    Solution sol;                                                                        // 20261007 ZJH 内存方案
+    addBvPerProductNode(&sol);                                                           // 20261007 ZJH 按品种的 BV 节点
+    FakeSetupView view;                                                                  // 20261007 ZJH 假视图
+    NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
+    view.m_dGrayOffset = 61.0;                                                           // 20261007 ZJH 本用例专用的一张图（与别的用例的文件名不撞）
+    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
+    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 第一次：正常落盘
+    const QString strGood = fileMd5(strRefPath);                                         // 20261007 ZJH 正确内容的摘要
+    REQUIRE_FALSE(strGood.isEmpty());
+    {
+        QFile f(strRefPath);                                                             // 20261007 ZJH 同名文件被写坏（半截拷贝 / 手工改过）
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));                     // 20261007 ZJH 截断重写
+        f.write("corrupted");                                                            // 20261007 ZJH 写进垃圾
+    }
+    REQUIRE(fileMd5(strRefPath) != strGood);                                             // 20261007 ZJH 确实坏了
+    const bool bOk = ctl.trainCurrentNode(&strErr, &strRefPath);                         // 20261007 ZJH 同一张图再训一次
+    INFO(strErr.toStdString());
+    CHECK(bOk);                                                                          // 20261007 ZJH 原来：拒训「已存在但内容不同」
+    CHECK(fileMd5(strRefPath) == strGood);                                               // 20261007 ZJH 坏文件被替换成正确内容
+    CHECK(QDir(QFileInfo(strRefPath).absolutePath()).entryList({QStringLiteral("*.tmp-*")}, QDir::Files).isEmpty());   // 20261007 ZJH 不留临时文件
+    view.m_dGrayOffset = 0.0;                                                            // 20261007 ZJH 复原
+}
+
+TEST_CASE("NodeSetupController P2-5a 复审 Minor 5：按品种节点点「训练」而输入没变（同一张图、同摘要）——不重训也如实说；递增一次 trainRequest，"
+          "让节点只把写回目标那一份「上次训练失败」的缓存作废重试（节点那一侧见 TestBvTemplateEdit）") {
+    RootGuard guard;
+    Solution sol;                                                                        // 20261007 ZJH 内存方案
+    addBvPerProductNode(&sol);                                                           // 20261007 ZJH 按品种的 BV 节点
+    FakeSetupView view;                                                                  // 20261007 ZJH 假视图
+    NodeSetupController ctl(sol, reg(), view);
+    view.setController(&ctl);
+    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
+    view.m_dGrayOffset = 62.0;                                                           // 20261007 ZJH 本用例专用的一张图
+    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
+    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 第一次：训练图变了
+    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("trainRequest")).toLongLong() == 0);   // 20261007 ZJH 评审 M1：变了不递增
+    const QString strRel = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 第一次的训练图
+    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 同一张图再训
+    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString() == strRel);   // 20261007 ZJH 训练图没变（内容寻址同名）
+    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("trainRequest")).toLongLong() == 1);  // 20261007 ZJH 输入没变：递增一次（节点只重试失败的那一份）
+    view.m_dGrayOffset = 0.0;                                                            // 20261007 ZJH 复原
 }
