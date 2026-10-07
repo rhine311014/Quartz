@@ -1026,7 +1026,7 @@ QWidget* AlignWindow::buildImportPage() {
     pRow->addWidget(m_pImportDir, 1);             // 20261005 ZJH 目录框吃宽
     pRow->addWidget(pBtnBrowse);                  // 20261005 ZJH 按钮
     pLay->addLayout(pRow);                        // 20261005 ZJH 进页
-    m_pImportAllow = new QCheckBox(tr("有 P1 不支持的功能时照样导入、只标记（迁移预演；引擎装配时仍会拒绝）"), pPage);   // 20261005 ZJH 预演开关
+    m_pImportAllow = new QCheckBox(tr("有暂不支持的功能时照样导入、只标记（迁移预演；引擎装配时仍会拒绝）"), pPage);   // 20261005 ZJH 预演开关
     pLay->addWidget(m_pImportAllow);              // 20261005 ZJH 摆上
     // 20261007 ZJH P2-5b（P2-4b 评审交来，D-183 / R-127）：修正开关「共用相机的位置各用自己的取图变换」，缺省关 = 照 BV
     m_pImportOwnTransfer = new QCheckBox(tr("共用一台相机的各位置用自己的取图变换（须重训模板、重做标定；不勾 = 照 BetterVision：后面的位置沿用前面位置变换好的图）"), pPage);

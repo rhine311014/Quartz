@@ -167,6 +167,17 @@ bool AlignWiring::rebuild(bool bRunAfter, QString* pErr) {
         return fail(pErr, strErr);   // 20261006 ZJH 对位此刻什么都没装（build 失败内部回到「什么都没建」）
     }
     m_bridge.retain(m_alignAsm.workstationNames());   // 20261006 ZJH 删掉的工位不再显示旧状态
+    // 20261007 ZJH P2 收口 M3：只拒了某几个 BV 工位（别的照常装好）——照常往下走（起别的），最后如实回失败并点名，界面标红
+    QStringList lstRejected;   // 20261007 ZJH 被拒的工位与原因
+    for (const align::AlignWorkstationConfig& ws : m_alignAsm.config().vecWorkstations) {
+        const QString strReject = m_alignAsm.rejectionOf(ws.strName);   // 20261007 ZJH 原因
+        if (!strReject.isEmpty()) lstRejected << QCoreApplication::translate("quartz::app::AlignWiring", "对位工位 %1 没有装配：%2").arg(ws.strName, strReject);   // 20261007 ZJH 被拒才收
+    }
+    const auto fnDone = [&](QString* pE) {   // 20261007 ZJH 收尾：有被拒的就回失败（原因点名），否则成功
+        if (lstRejected.isEmpty()) return true;   // 20261007 ZJH 没有被拒的：成功
+        QZ_LOGW(kLogTag, lstRejected.join(QStringLiteral("；")));   // 20261007 ZJH 留痕
+        return fail(pE, lstRejected.join(QStringLiteral("；")));   // 20261007 ZJH 全角分号是分隔符（i18n: skip）
+    };
     // 20261006 ZJH ③ 品种数补齐：结构配置改了品种数时，引擎停着界面也立刻看到新品种（引擎 start 时同样会补，这里不必等它）
     if (!ensureProductCounts(&strErr)) {
         QZ_LOGW(kLogTag, strErr);    // 20261006 ZJH 留痕
@@ -174,19 +185,19 @@ bool AlignWiring::rebuild(bool bRunAfter, QString* pErr) {
     }
     // 20261006 ZJH ④ 原来在跑才起（界面传的是重装前的运行态）
     if (!bRunAfter) {
-        return true;   // 20261006 ZJH 停着的只装配，不替人把对位拉起来
+        return fnDone(pErr);   // 20261006 ZJH 停着的只装配，不替人把对位拉起来（20261007 ZJH 有被拒的工位如实说）
     }
     // 20261006 ZJH 产线停着：对位引擎随产线起停，这里不起（位置工位与 PLC 通道都没在跑，起了也拍不了照、收不到指令）
     if (!m_assembler.started()) {
         QZ_LOGI(kLogTag, QStringLiteral("对位重装完成；产线没在运行，对位引擎随产线启动时一起起"));   // 20261006 ZJH 留痕
-        return true;
+        return fnDone(pErr);
     }
     // 20261006 ZJH 起（start 会把 PLC 适配器按当前一代通道池重新绑上、开位置端口）
     if (!m_alignAsm.start(&strErr)) {
         QZ_LOGW(kLogTag, QStringLiteral("对位重装后启动失败：%1").arg(strErr));   // 20261006 ZJH 留痕
         return fail(pErr, strErr);   // 20261006 ZJH 已起的在 start 内部停掉了
     }
-    return true;   // 20261006 ZJH 重装并起好
+    return fnDone(pErr);   // 20261006 ZJH 重装并起好（20261007 ZJH 有被拒的工位如实回失败）
 }
 
 bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut) {
@@ -248,6 +259,10 @@ bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& 
         }
     }
     m_bridge.retain(m_alignAsm.workstationNames());   // 20261006 ZJH 被导入替换掉的工位不再显示旧状态
+    // 20261007 ZJH P2 收口 M3：按新方案装配时的告警（辅助点不足：该位置拍照会回失败 3003；被拒的工位与原因）进导入报告
+    if (bRebuilt) {
+        for (const QString& strWarn : m_alignAsm.warnings()) out.lstWarnings << strWarn;   // 20261007 ZJH 逐条进报告
+    }
     // 20261006 ZJH 方案的工位整批换过：通知组合根（运行画面重铺工位网格与左栏、作废别处的旧快照；重装成功了编辑器欠的那次重装也作废）
     if (m_fnAfterImport) {
         m_fnAfterImport(bRebuilt);
@@ -370,8 +385,15 @@ QVector<ui::AlignStationStatus> AlignWiring::status() const {
     // 20261006 ZJH 逐个工位一行：只读三样不加锁的东西——引擎在不在跑（原子量）、通道状态（原子量）、桥的主线程缓存
     for (const align::AlignWorkstationConfig& ws : pCfg->vecWorkstations) {
         const align::AlignEngine* pEngine = m_alignAsm.engine(ws.strName);   // 20261006 ZJH 这个工位的引擎（没装配好为空）
-        vec.push_back(stationStatusOf(ws, m_bridge.find(ws.strName), pEngine != nullptr, pEngine != nullptr && pEngine->isRunning(),
-                                      pool.channel(ws.comm.strChannel)));   // 20261006 ZJH 映射一行
+        ui::AlignStationStatus s = stationStatusOf(ws, m_bridge.find(ws.strName), pEngine != nullptr, pEngine != nullptr && pEngine->isRunning(),
+                                                   pool.channel(ws.comm.strChannel));   // 20261006 ZJH 映射一行
+        // 20261007 ZJH P2 收口 M3：只拒了这个工位（别的照常）——「没有装配」后面跟上被拒的原因；装配期告警进悬停说明
+        const QString strReject = m_alignAsm.rejectionOf(ws.strName);       // 20261007 ZJH 被拒的原因（空 = 没被拒）
+        if (pEngine == nullptr && !strReject.isEmpty()) {
+            s.strError = QCoreApplication::translate("quartz::app::AlignWiring", "没有装配（配置错误，别的工位照常）：%1").arg(strReject);   // 20261007 ZJH 压过「没有装配」的笼统说法
+        }
+        s.lstConfigWarnings = m_alignAsm.warningsOf(ws.strName);           // 20261007 ZJH 告警
+        vec.push_back(s);                                                   // 20261007 ZJH 收进
     }
     return vec;   // 20261006 ZJH 返回
 }

@@ -75,6 +75,10 @@ ui::BvTemplateHooks makeBvTemplateHooks(std::function<align::AlignDataStore*(con
                  nCap == 0 ? QCoreApplication::translate("quartz::app::BvTemplateWiring", "无辅助点") : align::alignAuxMaskText(nCap));   // 20261007 ZJH 点名
     };
     h.fnStore = std::move(fnStore);                                                        // 20261007 ZJH 品种名与当前品种
+    // 20261007 ZJH P2 收口 M4：位置级取图变换的八个键（与插件、导入同一个 transferToParams）
+    h.fnTransferKeys = [] { return bv::transferToParams(bv::BvImageTransfer()).keys(); };
+    // 20261007 ZJH P2 收口 m1：取图变换会不会改动图像（模板设置窗口据此锁训练 / 掩模）
+    h.fnTransferActive = [](const QVariantMap& nodeParams) { return bvTransferActive(nodeParams); };
     return h;                                                                              // 20261007 ZJH 交回
 }
 

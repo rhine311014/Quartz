@@ -4,6 +4,7 @@
 #include "AlignConfig.h"      // 20261007 ZJH 节点 → BV 工位（位置映射）
 #include "AlignDataStore.h"   // 20261007 ZJH 品种名与当前品种
 #include "AlignProduct.h"     // 20261007 ZJH 品种表结构与缺省品种名
+#include "BvProductTable.h"   // 20261007 ZJH P2 收口 m4：「品种模板」外层解析 / 写出与下标上限（abi 唯一实现）
 #include "ParamSet.h"         // 20261007 ZJH 单键校验（与 Solution::setParam、插件同一个 validate）
 #include "Solution.h"         // 20261007 ZJH 读节点参数、setParam 写回
 #include "ToolRegistry.h"     // 20261007 ZJH 参数规格
@@ -24,7 +25,7 @@ namespace quartz::ui {
 namespace {
 
 constexpr int kMaxSlot = 4;               // 20261007 ZJH 候补最多 4 个（模板 0 + 候补 1..4，bv::kBvCandidateCount − 1）
-constexpr int kMaxProductIndex = 9998;    // 20261007 ZJH 品种下标上限（同插件 bv::kBvMaxProductIndex）
+constexpr int kMaxProductIndex = abi::bvproducts::kMaxProductIndex;   // 20261007 ZJH 品种下标上限（P2 收口 m4：取 abi 的唯一定义，插件同一个）
 constexpr int kNoRecord = -2;             // 20261007 ZJH recordedTarget 的「没记过 / 记坏了」
 
 // 20261007 ZJH 两个 JSON 值相同：数按值（805 与 805.0 同）、对象按键逐个、数组按项逐个、其余照 QJsonValue 的相等
@@ -219,42 +220,29 @@ QString bvSlotFileTag(const BvSlotRef& r) {
 QString bvSlotLabel(int nSlot) { return nSlot <= 0 ? QCoreApplication::translate("quartz::ui::BvTemplateEdit", "模板 0") : QCoreApplication::translate("quartz::ui::BvTemplateEdit", "候补 %1").arg(nSlot); }   // 20261007 ZJH 给人看的槽名
 
 bool bvParseProducts(const QString& strText, BvProductSets* pOut, QString* pErr) {
+    // 20261007 ZJH P2 收口 m4：交给 abi 的唯一实现（与插件 parseProducts 外层、导入 productsToParamText 逐字同一口径），这里只出界面文案
     BvProductSets sets;                                                          // 20261007 ZJH 输出（全部通过才交出）
-    const QString strT = strText.trimmed();                                      // 20261007 ZJH 去空白
-    if (strT.isEmpty()) {   // 20261007 ZJH 空 = 不分品种
-        if (pOut) *pOut = sets;                                                  // 20261007 ZJH 空表
-        return true;                                                             // 20261007 ZJH 成功
-    }
-    QJsonParseError jerr;                                                        // 20261007 ZJH 语法错误
-    const QJsonDocument doc = QJsonDocument::fromJson(strT.toUtf8(), &jerr);     // 20261007 ZJH 解析
-    if (jerr.error != QJsonParseError::NoError || !doc.isObject()) {   // 20261007 ZJH 必须是对象
-        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种模板不是 JSON 对象：%1").arg(jerr.errorString());  // 20261007 ZJH 交出原因（给人看的话）
-        return false;                                                            // 20261007 ZJH 拒绝
-    }
-    const QJsonObject o = doc.object();                                          // 20261007 ZJH 整份
-    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {   // 20261007 ZJH 逐个品种（与插件 parseProducts 同一口径）
-        bool bNum = false;                                                       // 20261007 ZJH 键是不是整数
-        const int nProduct = it.key().toInt(&bNum);                              // 20261007 ZJH 品种下标
-        // 20261007 ZJH 键必须是规范十进制的下标（"01" 与 "1" 会撞）
-        if (!bNum || nProduct < 0 || nProduct > kMaxProductIndex || it.key() != QString::number(nProduct)) {  // 20261007 ZJH 键不是规范下标
-            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种模板的键「%1」不是品种下标").arg(it.key());  // 20261007 ZJH 交出原因（给人看的话）
+    QString strDetail;                                                           // 20261007 ZJH 出错处（语法原文 / 键）
+    int nBad = -1;                                                               // 20261007 ZJH 值不是对象的那个品种
+    switch (abi::bvproducts::parse(strText, &sets, &strDetail, &nBad)) {
+        case abi::bvproducts::ParseError::None:
+            if (pOut) *pOut = sets;                                              // 20261007 ZJH 交出
+            return true;                                                         // 20261007 ZJH 成功
+        case abi::bvproducts::ParseError::NotObject:
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种模板不是 JSON 对象：%1").arg(strDetail);  // 20261007 ZJH 交出原因（给人看的话）
             return false;                                                        // 20261007 ZJH 拒绝
-        }
-        if (!it.value().isObject()) {   // 20261007 ZJH 值必须是对象
-            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种 %1 的模板集不是 JSON 对象").arg(nProduct + 1);  // 20261007 ZJH 交出原因（给人看的话）
+        case abi::bvproducts::ParseError::BadKey:
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种模板的键「%1」不是品种下标").arg(strDetail);  // 20261007 ZJH 交出原因（给人看的话）
             return false;                                                        // 20261007 ZJH 拒绝
-        }
-        sets.insert(nProduct, it.value().toObject());                            // 20261007 ZJH 收下
+        case abi::bvproducts::ParseError::BadValue:
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "品种 %1 的模板集不是 JSON 对象").arg(nBad + 1);  // 20261007 ZJH 交出原因（给人看的话）
+            return false;                                                        // 20261007 ZJH 拒绝
     }
-    if (pOut) *pOut = sets;                                                      // 20261007 ZJH 交出
-    return true;                                                                 // 20261007 ZJH 成功
+    return false;   // 20261007 ZJH 不可达（枚举全覆盖）
 }
 
 QString bvProductsText(const BvProductSets& sets) {
-    if (sets.isEmpty()) return QString();                                        // 20261007 ZJH 空表 = 空串（节点按「不分品种」）
-    QJsonObject o;                                                               // 20261007 ZJH 整份
-    for (auto it = sets.cbegin(); it != sets.cend(); ++it) o.insert(QString::number(it.key()), it.value());   // 20261007 ZJH 规范十进制键
-    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));   // 20261007 ZJH 紧凑（与导入写法相同：插件按原文判「没变」）
+    return abi::bvproducts::toText(sets);   // 20261007 ZJH P2 收口 m4：唯一实现（空表 = 空串，节点按「不分品种」；紧凑、插件按原文判「没变」）
 }
 
 bool bvSlotConfigured(const BvProductSets& sets, const BvSlotRef& r) {
@@ -1145,12 +1133,65 @@ bool BvTemplateEditor::engineBusy(const QString& strStation, const QString& strN
 }
 
 QString BvTemplateEditor::setupWindowLockReason(const QString& strStation, const QString& strNode, const QString& strKey) const {
+    // 20261007 ZJH P2 收口 m1：取图变换生效的 BV 节点——这个窗口按相机原图训练 / 画掩模（没有 R-119 取图变换），训练图与掩模的坐标都会错；
+    // 不分品种也锁，去主界面「BV 模板」条（它在变换后的工作图上做）
+    const bool bTrainKey = strKey == QLatin1String("train") || strKey == QLatin1String("editMask") || strKey == QLatin1String("trainRequest")
+                           || strKey == QLatin1String("maskFile");                // 20261007 ZJH 训练 / 掩模（掩模会话写 maskFile）
+    if (bTrainKey && isBvNode(strStation, strNode) && m_hooks.fnTransferActive) {
+        const vision::FlowNode* pNode = nodeOf(m_solution, strStation, strNode);   // 20261007 ZJH 节点（isBvNode 已保证在）
+        if (pNode != nullptr && m_hooks.fnTransferActive(pNode->params.toMap())) {
+            return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "这个节点开了取图变换（旋转 / 镜像 / Bayer / 形态学 / Gamma）：训练与掩模要在变换后的图上做，"
+                                                                             "请在主界面调机态「BV 模板」条上训练 / 画掩模（这里只读）");
+        }
+    }
     if (!perProduct(strStation, strNode)) return QString();                      // 20261007 ZJH 不分品种（或不是 BV）：窗口照常改
     // 20261007 ZJH 模板级键、品种模板本身、记账键，以及会写训练图 / 掩模的两个按钮
     const bool bLocked = isTemplateKey(strKey) || strKey == bvKeyProducts() || strKey == bvKeyEditSlot() || strKey == bvKeyCandidates()
                          || strKey == QLatin1String("train") || strKey == QLatin1String("editMask") || strKey == QLatin1String("trainRequest");
     if (!bLocked) return QString();                                              // 20261007 ZJH 节点级键：照常（仍过提交闸）
     return QCoreApplication::translate("quartz::ui::BvTemplateEdit", "这个节点按品种管模板：按品种的模板请在主界面调机态「BV 模板」条上改（这里只读）");   // 20261007 ZJH 原因
+}
+
+bool BvTemplateEditor::syncTransfer(const QString& strStation, const QString& strNode, const QString& strKey, QStringList* pSynced, QString* pErr) {
+    if (pSynced) pSynced->clear();                                               // 20261007 ZJH 先清
+    if (!m_hooks.fnTransferKeys) return true;                                    // 20261007 ZJH 钩子没接：不同步
+    const QStringList lstAll = m_hooks.fnTransferKeys();                         // 20261007 ZJH 八个变换键
+    // 20261007 ZJH 这次要同步的键：给了键只同步它（不是变换键什么都不做）；空 = 八个都看（整体刷新、撤回）
+    const QStringList lstKeys = strKey.isEmpty() ? lstAll : (lstAll.contains(strKey) ? QStringList{strKey} : QStringList());
+    if (lstKeys.isEmpty() || !isBvNode(strStation, strNode)) return true;        // 20261007 ZJH 不是变换键 / 不是 BV 节点
+    if (!positionOf(strStation, strNode, nullptr, nullptr, nullptr)) return true;   // 20261007 ZJH 没映射在对位配置里：不是位置的定位节点
+    align::AlignConfig cfg;                                                      // 20261007 ZJH 对位配置
+    QString strCfgErr;                                                           // 20261007 ZJH 解析原因（positionOf 已解析过，这里不会失败）
+    if (!align::AlignConfig::fromJson(m_solution.align, &cfg, &strCfgErr)) return true;
+    QStringList lstPeers;                                                        // 20261007 ZJH 同一位置工位里登记的其余 BV 节点
+    for (const align::AlignWorkstationConfig& ws : cfg.vecWorkstations) {       // 20261007 ZJH 逐个 BV 工位
+        for (const align::AlignPositionConfig& pos : ws.vecPositions) {          // 20261007 ZJH 逐个位置
+            if (pos.strStation != strStation) continue;                          // 20261007 ZJH 不是这个 Quartz 工位
+            for (const QString& strPeer : {pos.target.strNode, pos.object.strNode, pos.calib.strNode, pos.virtualObject.strNode}) {   // 20261007 ZJH 四类
+                if (strPeer.isEmpty() || strPeer == strNode || lstPeers.contains(strPeer)) continue;   // 20261007 ZJH 空 / 自己 / 重复
+                if (isBvNode(strStation, strPeer)) lstPeers << strPeer;          // 20261007 ZJH 只同步 BV 粗定位节点
+            }
+        }
+    }
+    QStringList lstFailed;   // 20261007 ZJH 写失败的（点名）
+    for (const QString& strPeer : lstPeers) {
+        QVariantMap mapDiff;   // 20261007 ZJH 与源节点不同的键（源节点的有效值）
+        for (const QString& k : lstKeys) {
+            const QVariant vSrc = effectiveParam(strStation, strNode, k);        // 20261007 ZJH 源节点（写过的或规格缺省）
+            if (effectiveParam(strStation, strPeer, k).toString() != vSrc.toString()) mapDiff.insert(k, vSrc);   // 20261007 ZJH 不同才写
+        }
+        if (mapDiff.isEmpty()) continue;                                         // 20261007 ZJH 已经一样
+        QString strErr;                                                          // 20261007 ZJH 写失败的原因
+        // 20261007 ZJH 一次批量写（校验 / 热更新 / 审计同 setParam 一条路，逐键记审计）
+        if (!m_solution.setParams(strStation, strPeer, mapDiff, m_registry, &strErr)) {
+            lstFailed << QStringLiteral("%1：%2").arg(strPeer, strErr);          // i18n: skip（节点名 + 原因）
+            continue;
+        }
+        if (pSynced) *pSynced << strPeer;                                        // 20261007 ZJH 记下
+    }
+    if (lstFailed.isEmpty()) return true;                                        // 20261007 ZJH 都写成
+    if (pErr) *pErr = QCoreApplication::translate("quartz::ui::BvTemplateEdit", "取图变换没同步到同一位置的：%1").arg(lstFailed.join(QStringLiteral("；")));   // 20261007 ZJH 点名（分隔符；i18n: skip）
+    return false;                                                                // 20261007 ZJH 有失败
 }
 
 // ============================================================================

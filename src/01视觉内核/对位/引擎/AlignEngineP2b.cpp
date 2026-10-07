@@ -27,6 +27,8 @@
 #include "AlignPixelToPlatform.h"   // imageToPlatformSlot、objectPlatformPosForAlign：平台坐标
 #include "BvNumeric.h"              // bvPackDouble、bvUnpack：数值整数化与还原
 #include <QCoreApplication>         // QCoreApplication::translate：报错在产生处翻译
+#include <QElapsedTimer>            // 20261007 ZJH P2 收口 M2：等品种动作回执的计时
+#include <algorithm>                // 20261007 ZJH std::max
 #include <cmath>                    // std::abs、std::hypot
 
 namespace quartz::align {
@@ -37,6 +39,7 @@ constexpr int kCrossPcImageBlock = 41;      // 20261006 ZJH 跨 PC 模式 2 读�
 constexpr int kCrossPcPlatformBlock = 33;   // 20261006 ZJH 跨 PC 模式 1 读的双字数（目标平台坐标 + 轴位，P:15581）
 constexpr int kCrossPcMaxCount = 4;         // 20261006 ZJH 两种块都只放得下 4 组（N ≤ 4 设计）
 constexpr int kProductNameMax = 20;         // 20261006 ZJH FPRN 名字最长 20 个字符（P3 = 0 视为 20）
+constexpr int kProductOpPollMs = 20;        // 20261007 ZJH P2 收口 M2：等品种动作回执的查询间隔（同手动选点；也是停止标志的最长响应时间）
 
 // 20261006 ZJH 一个物理量按指数整数化（失败 = 越界 / 非有限）
 bool packValue(double dValue, int nExp, std::vector<std::int32_t>* pvec) {
@@ -920,18 +923,48 @@ bool AlignEngine::resolveProductSet(int nFa, int nChd, std::vector<int>* pvecPro
     return true;
 }
 
-void AlignEngine::emitProductOp(AlignProductOp eOp, int nSrc, int nDst) {
+bool AlignEngine::emitProductOp(AlignProductOp eOp, int nSrc, int nDst, QString* pErr) {
     AlignProductOpListener fn;   // 20261006 ZJH 监听副本
     {
         std::lock_guard<std::mutex> lock(m_mutexEvents);
         fn = m_fnProductOp;
     }
-    // 20261006 ZJH 没接：只记日志（模板没跟着清 / 拷，界面接上之前由人处理）
+    // 20261006 ZJH 没接：只记日志（模板没跟着清 / 拷，界面接上之前由人处理）。20261007 ZJH P2 收口 M2：组合根界面与无头两条路都接了监听，
+    // 走到这里只有单独驱动引擎的台架；照旧成功（品种数据已经改了），D-142 订正登记
     if (!fn) {
-        logProcess(QCoreApplication::translate("AlignEngine", "品种模板动作（%1 → %2）没有监听，定位模板未同步").arg(nSrc + 1).arg(nDst + 1));
-        return;
+        logProcess(QCoreApplication::translate("AlignEngine", "品种模板动作（%1 → %2）没有监听，定位模板未同步").arg(nSrc + 1).arg(nDst + 1));   // 20261006 ZJH 留痕
+        return true;   // 20261007 ZJH 照旧成功
     }
-    fn(AlignProductOpEvent{eOp, nSrc, nDst});   // 20261006 ZJH 发
+    auto pReceipt = std::make_shared<AlignProductOpReceipt>();   // 20261007 ZJH P2 收口 M2：回执（监听方处理完 complete）
+    fn(AlignProductOpEvent{eOp, nSrc, nDst, pReceipt});           // 20261006 ZJH 发
+    // ---- 20261007 ZJH P2 收口 M2：回复 PLC 之前等「定位模板已同步到运行实例」（BV 在指令里同步删 / 拷模板目录，回复时模板已经换好）----
+    const int nLimitMs = std::max(0, m_opts.nProductOpAckTimeoutMs);   // 20261007 ZJH 上限（负数按 0）
+    QElapsedTimer timer;                                               // 20261007 ZJH 计时
+    timer.start();                                                     // 20261007 ZJH 从发出事件起算
+    // 20261007 ZJH 轮询回执，直到应用 / 失败 / 超时 / 停止
+    while (true) {
+        QString strWhy;                                                // 20261007 ZJH 失败原因
+        const AlignProductOpReceipt::State eState = pReceipt->poll(&strWhy);   // 20261007 ZJH 查一次（不阻塞）
+        // 20261007 ZJH 已应用到运行实例：可以回复
+        if (eState == AlignProductOpReceipt::State::Applied) {
+            return true;   // 20261007 ZJH 模板已换好
+        }
+        // 20261007 ZJH 监听方说同步失败 / 应用失败：如实回失败
+        if (eState == AlignProductOpReceipt::State::Failed) {
+            if (pErr != nullptr) *pErr = QCoreApplication::translate("AlignEngine", "品种 %1 → %2 的定位模板没同步成：%3").arg(nSrc + 1).arg(nDst + 1).arg(strWhy);   // 20261007 ZJH 点名
+            return false;   // 20261007 ZJH 失败
+        }
+        // 20261007 ZJH 超过上限：按失败回（不让 PLC 以为模板已经换好）
+        if (timer.elapsed() >= nLimitMs) {
+            if (pErr != nullptr) *pErr = QCoreApplication::translate("AlignEngine", "等品种 %1 → %2 的定位模板同步超过 %3 ms").arg(nSrc + 1).arg(nDst + 1).arg(nLimitMs);   // 20261007 ZJH 点名上限
+            return false;   // 20261007 ZJH 超时按失败
+        }
+        // 20261007 ZJH 分片睡（喂看门狗、看停止标志）；停止运行：按停机收场（回复由 replyAllowed 拦下）
+        if (!sleepSliced(kProductOpPollMs)) {
+            if (pErr != nullptr) *pErr = QCoreApplication::translate("AlignEngine", "停止运行");   // 20261007 ZJH 原因
+            return false;   // 20261007 ZJH 停机收场
+        }
+    }
 }
 
 bool AlignEngine::clearProduct(int nProduct, QString* pErr) {
@@ -967,8 +1000,8 @@ bool AlignEngine::clearProduct(int nProduct, QString* pErr) {
     if (nProduct == m_nProduct && !loadRuntime(m_nProduct, pErr)) {
         return false;
     }
-    emitProductOp(AlignProductOp::Cleared, -1, nProduct);   // 20261006 ZJH 模板一并清（事件）
-    return true;
+    // 20261006 ZJH 模板一并清（事件）；20261007 ZJH P2 收口 M2：等它同步到运行实例，没同步成按清空失败
+    return emitProductOp(AlignProductOp::Cleared, -1, nProduct, pErr);
 }
 
 bool AlignEngine::copyProduct(int nSrc, int nDst, QString* pErr) {
@@ -1003,8 +1036,8 @@ bool AlignEngine::copyProduct(int nSrc, int nDst, QString* pErr) {
     if (nDst == m_nProduct && !loadRuntime(m_nProduct, pErr)) {
         return false;
     }
-    emitProductOp(AlignProductOp::Copied, nSrc, nDst);   // 20261006 ZJH 模板一并拷（事件）
-    return true;
+    // 20261006 ZJH 模板一并拷（事件）；20261007 ZJH P2 收口 M2：等它同步到运行实例，没同步成按复制失败
+    return emitProductOp(AlignProductOp::Copied, nSrc, nDst, pErr);
 }
 
 void AlignEngine::cmdFpep(const BvCommand& cmd) {
@@ -1020,7 +1053,8 @@ void AlignEngine::cmdFpep(const BvCommand& cmd) {
         QString strErr;   // 20261006 ZJH 失败原因
         // 20261006 ZJH 清空失败：大品种 2020 / 小品种 2021，回失败（BV 门控不回复且返回 TRUE，X-56【修】）
         if (!clearProduct(n, &strErr)) {
-            setError(nChd == -1 ? AlignErrCode::ProductEmptyFailed : AlignErrCode::ProductChdEmptyFailed, {}, strErr);
+            // 20261007 ZJH P2 收口 M2：等模板同步时停止运行按停机记（回复由 replyAllowed 拦下）
+            setError(stopRequested() ? AlignErrCode::EngineStopped : (nChd == -1 ? AlignErrCode::ProductEmptyFailed : AlignErrCode::ProductChdEmptyFailed), {}, strErr);
             replyResult(BvCmd::FPEP, BvResultKind::Fail);
             return;
         }
@@ -1098,7 +1132,7 @@ void AlignEngine::cmdFpcp(const BvCommand& cmd) {
     for (std::size_t k = 0; k < vecSrc.size() && k < vecDst.size(); ++k) {
         QString strErr;   // 20261006 ZJH 失败原因
         if (!copyProduct(vecSrc[k], vecDst[k], &strErr)) {
-            setError(AlignErrCode::ProductCopyFailed, {}, strErr);
+            setError(stopRequested() ? AlignErrCode::EngineStopped : AlignErrCode::ProductCopyFailed, {}, strErr);   // 20261007 ZJH P2 收口 M2：停止按停机记
             replyResult(BvCmd::FPCP, BvResultKind::Fail);   // 20261006 ZJH BV 小品种复制失败回两次（42844 / 42850），Quartz 回一次
             return;
         }
@@ -1107,7 +1141,7 @@ void AlignEngine::cmdFpcp(const BvCommand& cmd) {
     for (std::size_t k = vecSrc.size(); k < vecDst.size(); ++k) {
         QString strErr;   // 20261006 ZJH 失败原因
         if (!clearProduct(vecDst[k], &strErr)) {
-            setError(AlignErrCode::ProductChdEmptyFailed, {}, strErr);
+            setError(stopRequested() ? AlignErrCode::EngineStopped : AlignErrCode::ProductChdEmptyFailed, {}, strErr);   // 20261007 ZJH P2 收口 M2：停止按停机记
             replyResult(BvCmd::FPCP, BvResultKind::Fail);
             return;
         }

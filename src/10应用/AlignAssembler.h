@@ -11,6 +11,8 @@
 //    「PLC 发了指令、对位那边什么都没发生」是现场最难查的一类故障。
 //    20261006 ZJH 评审补：位置工位的相机又喂给非位置工位（F5）、品种要做 2v2 方式 7/8 重构而定位节点不出 aux0 / aux1（F1）同样当场点名失败；
 //    20261006 ZJH P2-2b：尺寸复核由引擎执行（S-IN-04），原来「P1 不执行、装配期点名告警」（F5）撤掉。
+//    20261007 ZJH P2 收口 M3 / M4：按运行数据核的两件（辅助点、取图变换一致）不通过时**只拒该 BV 工位**（不建它的引擎、点名进告警），别的工位照常；
+//    BV 粗定位节点的辅助点不足只告警（运行期该位置回失败 3003）。
 // ④ 拆工位钩子（SolutionAssembler::setBeforeTeardownHook，build 时挂上）盖住全部重装路径（应用拓扑、编辑器重装、换型、标定重装、
 //    设备窗口重建、从机收推送、退出）：暂停接收新指令 → 关位置端口（在途拍照立刻回失败）→ 在**一个共同截止**内等全部引擎把手上这条指令的
 //    「失败」回给 PLC（最多 nTeardownSettleMs，与引擎个数无关）→ 停引擎（线程收尾写一次「挂起」状态）→ 解绑 PLC 适配器。
@@ -28,6 +30,7 @@
 #include "AssemblerPositionPort.h"   // 位置端口（生产实现）
 #include "CommErrorKind.h"           // comm::CommErrorKind：04 的失败分类（组合根两边都看得见）
 #include "IBvWordIo.h"               // align::IBvWordIo：引擎访问 PLC 的接口
+#include <QHash>                     // 20261007 ZJH P2 收口 M3：逐工位的拒绝原因与告警
 #include <QSet>                      // 位置工位名集合
 #include <QString>                   // 名字与报错
 #include <QStringList>               // 告警
@@ -132,7 +135,11 @@ public:
     align::AlignDataStore* store(const QString& strWorkstation);     // 20261006 ZJH 按名找运行数据
     AssemblerPositionPort& port() { return m_port; }         // 20261006 ZJH 位置端口（用例与诊断）
     const align::AlignConfig& config() const { return m_cfg; }   // 20261006 ZJH 最近一次装配的 align 段
-    const QStringList& warnings() const { return m_lstWarnings; }   // 20261006 ZJH 装配告警（寄存器区重叠 QZ-14、导入恢复）
+    const QStringList& warnings() const { return m_lstWarnings; }   // 20261006 ZJH 装配告警（寄存器区重叠 QZ-14、导入恢复；20261007 ZJH 加辅助点不足、被拒的工位）
+    // 20261007 ZJH P2 收口 M3：这个 BV 工位在最近一次装配里被拒的原因（配置错误：不出辅助点的别的节点类型、取图变换不一致…；空 = 没被拒）
+    QString rejectionOf(const QString& strWorkstation) const;
+    // 20261007 ZJH P2 收口 M3：这个 BV 工位最近一次装配的告警（BV 粗定位节点辅助点不足：该位置拍照会回失败 3003）
+    QStringList warningsOf(const QString& strWorkstation) const;
 
     // 20261006 ZJH 设备窗口在线改了相机参数（setCameraFeature 成功之后调）：曝光 / 增益的「基准」跟着换（见 AssemblerPositionPort::noteBaselineFeature）
     void noteCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue);
@@ -162,7 +169,13 @@ private:
     //（tools::bv::auxCapabilityOfNodeParams；品种模板里没有这个品种 = 不知道、不拦）；101 仍只有 aux0（D-058）。
     // 20261007 ZJH P2-4a 评审 M1（R-110 订正）：交集只算引擎可能试到的模板——模板 0（导入补的占位除外）+ 该侧品种开了候补且有效的候补
     //（align::alignCandidateTryMask）；评审 m4：BV 粗定位节点同样先核端口键名（aux x / y 键、auxMask 键），配错装配期点名
-    bool checkAuxOutputs(const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store, SolutionAssembler& assembler, QString* pErr) const;
+    // 20261007 ZJH P2 收口 M3（D-058 订正）：BV 粗定位节点的能力不足不再拒——写进 *pWarnings（点名工位 / 品种 / 位置 / 节点 / 缺的键：该位置拍照会回失败 3003），
+    // 装配照常（运行期 auxMask 兜底，R-111）；别的节点类型不出、端口键名配错仍返回假，由 build 只拒这个 BV 工位
+    bool checkAuxOutputs(const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store, SolutionAssembler& assembler, QString* pErr,
+                         QStringList* pWarnings) const;
+    // 20261007 ZJH P2 收口 M4：取图变换是位置级的——同一位置映射的 BV 粗定位节点（目标 / 对象 / 标定 / 虚拟对象）的八个变换键规范化后必须一样，
+    // 不一样返回假并点名（位置、工位、节点、键与两边的值），由 build 只拒这个 BV 工位
+    bool checkTransferConsistency(const align::AlignWorkstationConfig& ws, SolutionAssembler& assembler, QString* pErr) const;
     // 20261006 ZJH 一个工位的引擎选项：组合根的缺省 + 工位 extra.engineOptions 的覆盖（D-011 规则、X-23 开关、QZ-23 丢帧）；值不对返回假并点名
     bool engineOptionsFor(const align::AlignWorkstationConfig& ws, align::AlignEngineOptions* pOut, QString* pErr) const;
     // 20261006 ZJH 复用判据：两次装配这几样逐字相同才复用同一套对象
@@ -182,6 +195,8 @@ private:
     align::AlignConfig m_cfg;                       // 20261006 ZJH 最近一次装配的 align 段
     QSet<QString> m_setStations;                    // 20261006 ZJH 被对位用作位置的工位名
     QStringList m_lstWarnings;                      // 20261006 ZJH 装配告警
+    QHash<QString, QString> m_mapRejected;          // 20261007 ZJH P2 收口 M3：被拒的 BV 工位 → 原因
+    QHash<QString, QStringList> m_mapWsWarnings;    // 20261007 ZJH P2 收口 M3：BV 工位 → 它的告警
 };
 
 }  // namespace quartz::app

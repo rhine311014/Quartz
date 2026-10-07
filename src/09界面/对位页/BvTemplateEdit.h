@@ -69,6 +69,11 @@ struct BvTemplateHooks {
                           const QVariantMap& nodeParams)> fnAuxShortfall;
     // 20261007 ZJH P2-5a 评审 m9：BV 工位的对位引擎此刻在不在执行一条指令（FAAL 多轮、FCLB 一步……）。可空 = 按不忙
     std::function<bool(const QString& strWorkstation)> fnEngineBusy;
+    // 20261007 ZJH P2 收口 M4：位置级取图变换的八个节点键（rotation / mirror / bayer / preProcess / morphType / morphStruct / customCoreWidth /
+    // customCoreHeight，= bv::transferToParams 的键）。可空 = 不同步
+    std::function<QStringList()> fnTransferKeys;
+    // 20261007 ZJH P2 收口 m1：节点参数里的取图变换会不会改动图像（组合根 bvTransferActive）。可空 = 按不改动
+    std::function<bool(const QVariantMap& nodeParams)> fnTransferActive;
 };
 
 // 20261007 ZJH P2-5a 评审 M6：一份模板（品种 k 的槽 j）在产线取图时的相机参数（BV 模板级曝光，Job.xml All{Target,Object}SearchShutter）。
@@ -219,8 +224,13 @@ public:
     // 20261007 ZJH P2-5a 评审 m9：这个节点所在 BV 工位的对位引擎在执行指令
     bool engineBusy(const QString& strStation, const QString& strNode) const;
     // 20261007 ZJH P2-5a 评审 M3：模板设置窗口（不是主界面「BV 模板」条）里这个键能不能改：按品种的 BV 节点，模板级键与 products / editSlot
-    // 以及训练 / 掩模按钮一律只读——那个窗口没有 R-119 取图变换、也不知道缓冲属于哪一份。交回不能改的原因（空 = 能改）
+    // 以及训练 / 掩模按钮一律只读——那个窗口没有 R-119 取图变换、也不知道缓冲属于哪一份。交回不能改的原因（空 = 能改）。
+    // 20261007 ZJH P2 收口 m1：取图变换生效（fnTransferActive）的 BV 节点，不分品种也锁训练 / 掩模（训练图要在变换后的图上做）
     QString setupWindowLockReason(const QString& strStation, const QString& strNode, const QString& strKey) const;
+    // 20261007 ZJH P2 收口 M4（D-214）：取图变换是位置级的——节点 strNode 的变换键 strKey（空 = 八个都看）改了之后，把它的有效值同步到同一位置工位里
+    // 对位配置登记的其余 BV 粗定位节点（目标 / 对象 / 标定 / 虚拟对象；每个节点一次批量 setParams，只写不同的键）。
+    // 不是变换键、节点没映射在对位配置里、钩子没接：什么都不做返回真。*pSynced 交回同步了的节点名；写失败返回假并点名
+    bool syncTransfer(const QString& strStation, const QString& strNode, const QString& strKey, QStringList* pSynced, QString* pErr);
 
 private:
     QVariant effectiveParam(const QString& strStation, const QString& strNode, const QString& strKey) const;   // 20261007 ZJH 写过 / 缺省

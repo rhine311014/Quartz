@@ -9,7 +9,11 @@
 #include "AlignWiring.h"        // 20261006 ZJH P1-6b：对位界面钩子的组合根实现
 #include "AlignEngineSimSupport.h"   // VirtualXydPlatform / AlignEngineRig / LockedBvIo / FakePositionPort
 #include "AlignImport.h"        // 20261006 ZJH 评审 m1：导入停对位的收尾
+#include "AlignProductOps.h"    // 20261007 ZJH P2 收口 M2：品种动作同步（定位模板跟着清 / 拷）
 #include "AssemblerPositionPort.h"
+#include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：取图变换键
+#include "BvTemplateEdit.h"     // 20261007 ZJH P2 收口 M2：按品种模板的编辑器（品种动作经它改节点参数）
+#include "BvTemplateWiring.h"   // 20261007 ZJH P2 收口 M2：组合根钩子
 #include "BvRoughModel.h"       // 20261007 ZJH P2-4a：BV 粗定位模板与精定位配置（生成 103 / 101 节点参数）
 #include "FakePlc.h"
 #include "HalconEngine.h"
@@ -34,7 +38,10 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>               // 20261007 ZJH P2 收口 M2：主线程晚一会儿才处理品种动作
 #include <HalconCpp.h>          // 20261007 ZJH P2-4a：生成场景图
+#include <mutex>                // 20261007 ZJH 事件表的锁
+#include <thread>               // 20261007 ZJH P2 收口 M2：扮引擎线程投递
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1224,13 +1231,15 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     CHECK(faco.vecMove == vecRef7);   // 20261006 ZJH 生产端口带回了 aux1：重构与引擎直连逐值相同（原来 aux1 恒 (0,0)，不同）
     w.alignAsm.stop();
     w.assembler.stopAll();
-    // 20261006 ZJH ② 装配期：节点不出 aux1（键名对不上节点类型的输出声明）——点名失败，不留到运行期静默算错
+    // 20261006 ZJH ② 装配期：节点不出 aux1（键名对不上节点类型的输出声明）——点名失败，不留到运行期静默算错。
+    // 20261007 ZJH P2 收口 M3（D-058 订正）：只拒这个 BV 工位（build 照常返回真、别的工位不连坐），原因进告警
     QString strErr;
     po.keys.strAux1X = QStringLiteral("nope1x");
     w.alignAsm.setPortOptions(po);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    strErr = w.alignAsm.rejectionOf(QString::fromLatin1(kWs));   // 20261007 ZJH 被拒的原因
     CHECK(strErr.contains(QStringLiteral("nope1x")));
     CHECK(strErr.contains(QStringLiteral("aux0..aux1")));   // 20261006 ZJH P2-2a 文案点名要哪些辅助点（评审 m3 起按位置的掩码 alignAuxMaskText）
     CHECK_FALSE(w.alignAsm.isActive());
@@ -1239,7 +1248,8 @@ TEST_CASE("R-002 S-SOL-01 评审 F1 端到端 2v2 方式 7：位置端口映射 
     setProductMode(w.dir.path(), Align2v2Mode::MainPosP1AuxL2);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));   // 20261007 ZJH P2 收口 M3：只拒这个工位
+    strErr = w.alignAsm.rejectionOf(QString::fromLatin1(kWs));
     CHECK(strErr.contains(QStringLiteral("nope1x")));
     CHECK(strErr.contains(QStringLiteral("位置 2")));
     CHECK_FALSE(w.alignAsm.isActive());
@@ -1401,8 +1411,9 @@ FineOut runFineNode(const QJsonObject& node, const QString& strImage) {
 }
 
 // 20261007 ZJH 两个位置工位（相机 CamA / CamB 各回放一张图）：流程 = 图像源 → 目标 / 对象（BV 粗定位，工具类型 nToolType）
+// 20261007 ZJH P2 收口 M1：bVirtual 真时每个位置工位再加一个没训练的 BV 粗定位节点「虚拟」，映射成该位置的虚拟对象 Mark 节点
 void makeFineSolution(E2E& w, int nToolType, const std::array<QString, 2>& arrImage, const std::array<FineProduct, 2>& arrTgt,
-                      const std::array<FineProduct, 2>& arrObj) {
+                      const std::array<FineProduct, 2>& arrObj, bool bVirtual = false) {
     w.solution = Solution::makeEmpty(QStringLiteral("P2-4a"));
     for (int k = 0; k < 2; ++k) {
         const std::size_t uk = static_cast<std::size_t>(k);                                     // 20261007 ZJH 下标
@@ -1412,12 +1423,26 @@ void makeFineSolution(E2E& w, int nToolType, const std::array<QString, 2>& arrIm
         nodes << fineNode(QStringLiteral("对象"), nToolType, arrImage[uk], arrObj[uk], quartz::tools::bv::BvRect{300.0, 0.0, 340.0, 480.0});
         QJsonArray edges;                                                                       // 20261007 ZJH 图像源 → 两个定位节点
         for (const char* sz : {"目标", "对象"}) edges << QJsonObject{{QStringLiteral("from"), QStringLiteral("图像源")}, {QStringLiteral("to"), QString::fromUtf8(sz)}};
+        // 20261007 ZJH P2 收口 M1：虚拟对象 Mark 节点（BV 新建缺省模板、没有训练图——真跑一次就报未训练）
+        if (bVirtual) {
+            QJsonObject nodeV;                                                                  // 20261007 ZJH 节点
+            nodeV.insert(QStringLiteral("name"), QStringLiteral("虚拟"));
+            nodeV.insert(QStringLiteral("type"), QStringLiteral("BvRoughLocate"));
+            nodeV.insert(QStringLiteral("params"), QJsonObject::fromVariantMap(quartz::tools::bv::templateToParams(quartz::tools::bv::BvRoughTemplate())));
+            nodes << nodeV;                                                                     // 20261007 ZJH 收进流程
+            edges << QJsonObject{{QStringLiteral("from"), QStringLiteral("图像源")}, {QStringLiteral("to"), QStringLiteral("虚拟")}};   // 20261007 ZJH 图像源 → 虚拟
+        }
         const QString strCam = k == 0 ? QStringLiteral("CamA") : QStringLiteral("CamB");       // 20261007 ZJH 相机
         w.solution.stations.push_back(posStation(k == 0 ? QStringLiteral("位置1") : QStringLiteral("位置2"), strCam, nodes, "Software", edges));
         w.solution.cameras.insert(strCam, QJsonObject{{QStringLiteral("folder"), QFileInfo(arrImage[uk]).absolutePath()}});   // 20261007 ZJH 文件夹回放
     }
     w.solution.comm = commOf(w.plc.port());
-    w.solution.align = alignConfigOf(false).toJson();
+    AlignConfig cfg = alignConfigOf(false);                                                     // 20261007 ZJH 对位结构配置
+    // 20261007 ZJH P2 收口 M1：两个位置的虚拟对象 Mark 都映射到「虚拟」
+    if (bVirtual) {
+        for (AlignPositionConfig& pos : cfg.vecWorkstations[0].vecPositions) pos.virtualObject.strNode = QStringLiteral("虚拟");
+    }
+    w.solution.align = cfg.toJson();
 }
 
 }  // namespace
@@ -1463,16 +1488,19 @@ TEST_CASE("P2-4a R-002 D-058 端到端 2v2 方式 7：位置工位的定位节�
     CHECK(faco.vecMove == vecRef7);                                                            // 20261007 ZJH 节点给的 aux 经端口原样进重构
     w.alignAsm.stop();
     w.assembler.stopAll();
-    // ---- 20261007 ZJH ② 同一方案换成 101（只出 aux0）：装配期点名拒绝（D-058 保留）----
+    // ---- 20261007 ZJH ② 同一方案换成 101（只出 aux0）：装配期点名（D-058 保留）。20261007 ZJH P2 收口 M3：BV 粗定位节点不足降级为告警，装配照常 ----
     QString strErr;
     makeFineSolution(w, 101, arrImage, arrTgt, arrObj);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    strErr = w.alignAsm.warningsOf(QString::fromLatin1(kWs)).join(QLatin1Char('\n'));   // 20261007 ZJH 告警
     CHECK(strErr.contains(QStringLiteral("aux0..aux1")));
     CHECK(strErr.contains(QStringLiteral("101")));
     CHECK(strErr.contains(QStringLiteral("对象")));
-    CHECK_FALSE(w.alignAsm.isActive());
+    CHECK(strErr.contains(QStringLiteral("3003")));
+    CHECK(w.alignAsm.isActive());
+    w.alignAsm.discard();                                                                      // 20261007 ZJH 放开运行数据目录
     // ---- 20261007 ZJH ③ 品种模板：顶层 101，但「品种模板」里只有品种 2（下标 1）的 103——品种 1（方式 7）在这个位置没有模板：不拦（拍照时节点报未训练）----
     const auto fnProducts = [&](const QString& strKey, int nType) {
         for (StationDef& st : w.solution.stations) {
@@ -1492,14 +1520,16 @@ TEST_CASE("P2-4a R-002 D-058 端到端 2v2 方式 7：位置工位的定位节�
     strErr.clear();
     CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());   // 20261007 ZJH 不知道 = 不拦
     w.alignAsm.discard();                                                                      // 20261007 ZJH 作废这次装配（放开运行数据目录）
-    // 20261007 ZJH 品种 1（下标 0）有模板且是 101：拒，并点名品种
+    // 20261007 ZJH 品种 1（下标 0）有模板且是 101：点名品种（P2 收口 M3：告警、装配照常）
     makeFineSolution(w, 103, arrImage, arrTgt, arrObj);                                        // 20261007 ZJH 顶层 103（能出）
     fnProducts(QStringLiteral("0"), 101);                                                      // 20261007 ZJH 品种 1 用 101（不能出）
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    strErr = w.alignAsm.warningsOf(QString::fromLatin1(kWs)).join(QLatin1Char('\n'));
     CHECK(strErr.contains(QStringLiteral("aux0..aux1")));
     CHECK(strErr.contains(QStringLiteral("品种 1")));
+    w.alignAsm.discard();                                                                      // 20261007 ZJH 放开运行数据目录
     // ---- 20261007 ZJH ④ 运行期：品种不用重构（装配过得去），这一拍却要 aux0 | aux1，而 101 节点实际只出 aux0（auxMask = 1）——端口拒（3003）----
     makeFineSolution(w, 101, arrImage, arrTgt, arrObj);
     setProductMode(w.dir.path(), Align2v2Mode::MainPosCenter);
@@ -1594,15 +1624,18 @@ TEST_CASE("P2-4a 评审 M1 R-110 订正：装配期辅助点能力只算引擎�
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
     CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    CHECK(w.alignAsm.warningsOf(QString::fromLatin1(kWs)).isEmpty());                          // 20261007 ZJH P2 收口 M3：不缺 = 不告警
     w.alignAsm.discard();                                                                      // 20261007 ZJH 放开运行数据目录
-    // ---- 20261007 ZJH ② 品种候补开着、候补 1 有效：101 可能是成功的那个——拒，点名 101 ----
+    // ---- 20261007 ZJH ② 品种候补开着、候补 1 有效：101 可能是成功的那个——点名 101（P2 收口 M3：告警、装配照常）----
     setProductCandidates(w.dir.path(), true);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    strErr = w.alignAsm.warningsOf(QString::fromLatin1(kWs)).join(QLatin1Char('\n'));
     CHECK(strErr.contains(QStringLiteral("aux0..aux1")));
     CHECK(strErr.contains(QStringLiteral("101")));
-    CHECK_FALSE(w.alignAsm.isActive());
+    CHECK(w.alignAsm.isActive());
+    w.alignAsm.discard();                                                                      // 20261007 ZJH 放开运行数据目录
     // ---- 20261007 ZJH ③ 候补开着，模板 0 是导入补的占位（101、训练图为空，永远不会成功）、候补 1 = 103——放行（修前占位把能力拉成 aux0、误拒）----
     makeFineSolution(w, 103, arrImage, arrTgt, arrObj);
     setFineTemplates(w, arrImage, arrTgt, arrObj, 101, true, 103);
@@ -1617,7 +1650,9 @@ TEST_CASE("P2-4a 评审 M1 R-110 订正：装配期辅助点能力只算引擎�
     w.alignAsm.setPortOptions(po);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));                                 // 20261007 ZJH P2 收口 M3：只拒这个工位
+    CHECK_FALSE(w.alignAsm.isActive());
+    strErr = w.alignAsm.rejectionOf(QString::fromLatin1(kWs));
     CHECK(strErr.contains(QStringLiteral("nope1x")));
     CHECK(strErr.contains(QStringLiteral("BvRoughLocate")));
     // 20261007 ZJH auxMask 键配错：运行期兜底会静默失效，同样装配期点名
@@ -1626,7 +1661,9 @@ TEST_CASE("P2-4a 评审 M1 R-110 订正：装配期辅助点能力只算引擎�
     w.alignAsm.setPortOptions(po);
     REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
     strErr.clear();
-    CHECK_FALSE(w.alignAsm.build(w.solution, w.assembler, &strErr));
+    CHECK(w.alignAsm.build(w.solution, w.assembler, &strErr));                                 // 20261007 ZJH P2 收口 M3：只拒这个工位
+    CHECK_FALSE(w.alignAsm.isActive());
+    strErr = w.alignAsm.rejectionOf(QString::fromLatin1(kWs));
     CHECK(strErr.contains(QStringLiteral("nopeMask")));
     // 20261007 ZJH auxMask 键留空 = 不用这一项（AlignPortKeys 约定）：放行
     po.keys.strAuxMask.clear();
@@ -2042,6 +2079,7 @@ TEST_CASE("P2-5b D-149 S-HSK-12 UI-14 对位接线：applyVirtualParamsNow（对
     w.alignAsm.setProductOpListener([&](const QString& strWs, const AlignProductOpEvent& ev) {
         std::lock_guard<std::mutex> l(mtx);
         vecEvents.push_back(QStringLiteral("P %1 %2 %3 %4").arg(strWs).arg(static_cast<int>(ev.eOp)).arg(ev.nSrc).arg(ev.nDst));
+        if (ev.pReceipt) ev.pReceipt->complete(true, QString());   // 20261007 ZJH P2 收口 M2：回执（不交引擎等满上限回失败）
     });
     // 20261007 ZJH 缺省：修正开关关
     w.assembleAndStart();
@@ -2076,4 +2114,380 @@ TEST_CASE("P2-5b D-149 S-HSK-12 UI-14 对位接线：applyVirtualParamsNow（对
     CHECK(pEngine->manualPickPort() == &pick);
     w.alignAsm.stop();
     w.assembler.stopAll();
+}
+
+// ============================================================================
+// 20261007 ZJH P2 收口评审（M1 / M2 / M3 / M4）
+// ============================================================================
+
+namespace {
+
+// 20261007 ZJH 装配告警拼成一段（用例按片段核）
+QString warnText(const AlignAssembler& a) { return a.warnings().join(QLatin1Char('\n')); }
+
+// 20261007 ZJH 等 WS0 引擎状态快照里的最近错误码变成 eCode——快照在回复 PLC 之后才发布，PLC 一看到回复就读有竞态（全量第二遍实测一次读到 0）
+bool lastErrorBecomes(AlignAssembler& a, AlignErrCode eCode, int nMaxMs = 3000) {
+    return waitFor([&] {
+        AlignEngine* p = a.engine(QString::fromLatin1(kWs));   // 20261007 ZJH 引擎（没装配为空）
+        return p != nullptr && p->status().eLastError == eCode;   // 20261007 ZJH 到了没有
+    }, nMaxMs);
+}
+
+// 20261007 ZJH 两个位置的场景图（目标在左半、对象在右半；对象在两个位置上下错开）——P2-4a 用例同一套
+struct FineScene {
+    std::array<FineProduct, 2> arrTgt{FineProduct{60, 120, 150, 130, 101u}, FineProduct{60, 120, 150, 130, 101u}};    // 20261007 ZJH 目标
+    std::array<FineProduct, 2> arrObj{FineProduct{360, 132, 150, 130, 202u}, FineProduct{360, 112, 150, 130, 202u}};   // 20261007 ZJH 对象
+    std::array<QString, 2> arrImage;                                                                                     // 20261007 ZJH 两张图
+    explicit FineScene(const QString& strDir) {
+        for (std::size_t k = 0; k < 2; ++k) arrImage[k] = writeFineScene(strDir + QStringLiteral("/cam%1").arg(k), {arrTgt[k], arrObj[k]});
+    }
+};
+
+// 20261007 ZJH 运行数据里品种 0..2 都写真值标定（切品种后拍照不因缺标定失败）
+void seedAllCalib(E2E& w) {
+    const AlignConfig cfg = alignConfigOf(false);                                              // 20261007 ZJH 形状
+    const AlignWorkstationConfig& ws = cfg.vecWorkstations.front();
+    AlignDataStore store(AlignDataStore::dirFor(w.dir.path(), ws.strName), ws.storeShape());
+    QString strErr;
+    REQUIRE_MESSAGE(store.load(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(store.ensureProductCount(ws.productCount(cfg.system), &strErr), strErr.toStdString());
+    AlignCalibRecord rec = AlignCalibRecord::makeDefault(ws.storeShape());
+    for (int k = 0; k < 2; ++k) rec.vecSlots[k].info = w.sim.trueCalib(k, Axis3());
+    for (int p = 0; p < 3; ++p) REQUIRE_MESSAGE(store.saveCalib(p, rec, &strErr), strErr.toStdString());
+}
+
+// 20261007 ZJH 目标节点分品种：品种 0 = 认得目标的模板，品种 1 = 认不出目标的模板（训练在对象纹理上、只在左半边搜）
+void setTargetProducts(E2E& w, const FineScene& sc) {
+    namespace bv = quartz::tools::bv;
+    for (StationDef& st : w.solution.stations) {
+        const std::size_t uk = st.strName == QStringLiteral("位置1") ? 0 : 1;                  // 20261007 ZJH 第几个位置
+        for (quartz::vision::FlowNode& n : st.flow.nodes) {
+            if (n.strName != QStringLiteral("目标")) continue;                                  // 20261007 ZJH 只改目标节点
+            const bv::BvRect rcLeft{0.0, 0.0, 300.0, 480.0};                                    // 20261007 ZJH 左半边
+            const QJsonObject oGood = fineNode(n.strName, 101, sc.arrImage[uk], sc.arrTgt[uk], rcLeft).value(QStringLiteral("params")).toObject();   // 20261007 ZJH 认得
+            // 20261007 ZJH 认不出：训练框只框对象内部的纹理（不带亮边——亮边两边一样，框进去就认得目标），只在左半边搜
+            const FineProduct pInner{sc.arrObj[uk].nX0 + 24, sc.arrObj[uk].nY0 + 24, 100, 80, 0u};   // 20261007 ZJH 对象纹理区里的一块
+            const QJsonObject oBad = fineNode(n.strName, 101, sc.arrImage[uk], pInner, rcLeft).value(QStringLiteral("params")).toObject();
+            QMap<int, QJsonObject> mapSets;                                                     // 20261007 ZJH 品种模板
+            mapSets.insert(0, oGood);
+            mapSets.insert(1, oBad);
+            n.params.set(QStringLiteral("products"), bv::productsToParamText(mapSets));
+        }
+    }
+}
+
+// 20261007 ZJH 发一条、推着主线程事件循环等回复（界面路径的品种动作要主线程处理）
+PlcSeen plcCommandPumped(FakePlc& plc, int nCode, std::array<int, 5> anP, int nMaxMs = 10000) {
+    plcSend(plc, nCode, anP);
+    PlcSeen s;
+    s.bReplied = pumpUntil([&] { return peekDwords(plc, kB + 50, 1)[0] == 1; }, nMaxMs);
+    s.nR = peekDwords(plc, kB + 54, 1)[0];
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("P2 收口 M1 虚拟对象 Mark 节点登记待命：拍目标时没训练的虚拟对象节点收到待命——工位引擎口径失败轮次不涨、不训练；示教拍它时照常请求（报未训练）") {
+    E2E w;
+    const FineScene sc(w.dir.path());
+    makeFineSolution(w, 101, sc.arrImage, sc.arrTgt, sc.arrObj, true);                         // 20261007 ZJH 带「虚拟」节点
+    w.seedStore();
+    w.alignAsm.setPortOptions(AlignPortOptions());                                             // 20261007 ZJH 键名用缺省（BV 粗定位节点的输出名）
+    QString strErr;
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    // 20261007 ZJH 端口登记了虚拟对象节点（待命名单）
+    CHECK(w.alignAsm.port().stationMarkNodes().value(QStringLiteral("位置1")).contains(QStringLiteral("虚拟")));
+    quartz::vision::StationRunner* pRun = w.assembler.runner(QStringLiteral("位置1"));
+    REQUIRE(pRun != nullptr);
+    const quint64 nNotOkBefore = pRun->stats().nNotOk;                                         // 20261007 ZJH 引擎口径的失败轮次
+    PosRequest req;                                                                            // 20261007 ZJH 拍目标
+    req.nPosition = 0;
+    req.strStation = QStringLiteral("位置1");
+    req.strMarkNode = QStringLiteral("目标");
+    QVector<PosResult> vecRes;
+    for (int i = 0; i < 3; ++i) {                                                              // 20261007 ZJH 拍三次
+        REQUIRE_MESSAGE(w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 3000, &strErr), strErr.toStdString());
+        REQUIRE(vecRes.size() == 1);
+        CHECK(vecRes[0].bOk);
+    }
+    CHECK(pRun->stats().nNotOk == nNotOkBefore);                                               // 20261007 ZJH 修前虚拟节点每拍都跑、报未训练，这里涨 3
+    // 20261007 ZJH 示教拍虚拟对象：照常请求它（不待命）——没训练就如实报未训练
+    req.strMarkNode = QStringLiteral("虚拟");
+    w.alignAsm.port().snapAndSearch({req}, &vecRes, g_bNoStop, 3000, &strErr);
+    REQUIRE(vecRes.size() == 1);
+    CHECK(vecRes[0].eSnap == PosSnapStatus::Ok);
+    CHECK_FALSE(vecRes[0].bOk);
+    CHECK(vecRes[0].strErr.contains(QStringLiteral("Err:")));
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P2 收口 M3 D-058 订正：方式 7 的品种、BV 粗定位节点是 101（只出 aux0）——装配成功并告警点名（工位 / 品种 / 位置 / 节点 / 缺的键 / 3003）；"
+          "运行期该位置拍照按端口拒绝记 3003 回失败") {
+    E2E w;
+    const FineScene sc(w.dir.path());
+    makeFineSolution(w, 101, sc.arrImage, sc.arrTgt, sc.arrObj);
+    w.seedStore();
+    setProductMode(w.dir.path(), Align2v2Mode::AuxPosCenter);                                  // 20261007 ZJH 品种 0 方式 7（两侧都要 aux0 | aux1）
+    w.alignAsm.setPortOptions(AlignPortOptions());
+    QString strErr;
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());   // 20261007 ZJH 修前整份拒装
+    CHECK(w.alignAsm.isActive());
+    const QString strWarn = warnText(w.alignAsm);                                              // 20261007 ZJH 告警
+    INFO("告警：", strWarn.toStdString());
+    CHECK(strWarn.contains(QStringLiteral("WS0")));
+    CHECK(strWarn.contains(QStringLiteral("品种 1")));
+    CHECK(strWarn.contains(QStringLiteral("位置 1")));
+    CHECK(strWarn.contains(QStringLiteral("对象")));
+    CHECK(strWarn.contains(QStringLiteral("101")));
+    CHECK(strWarn.contains(QStringLiteral("aux1x")));                                          // 20261007 ZJH 缺的键
+    CHECK(strWarn.contains(QStringLiteral("3003")));                                           // 20261007 ZJH 如实后果
+    if (!w.alignAsm.isActive()) return;                                                        // 20261007 ZJH 修前到这里为止
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.alignAsm.start(&strErr), strErr.toStdString());
+    const PlcSeen ftgt = plcCommand(w.plc, 20, {5});                                           // 20261007 ZJH FTGT：要 aux0 | aux1，101 不出 aux1
+    REQUIRE(ftgt.bReplied);
+    CHECK(ftgt.nR != 0);
+    CHECK(lastErrorBecomes(w.alignAsm, AlignErrCode::CameraGrabFailed));                     // 20261007 ZJH 3003
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P2 收口 M3 D-058 不出辅助点的别的节点类型仍硬拒，但只拒该 BV 工位：WS0（计算节点、方式 7）不装配并点名，WS1（方式 0）照常装配、FTGT 照回") {
+    E2E w;
+    w.makeSolution(false, 0, false);                                                           // 20261007 ZJH 位置1 / 位置2（WS0）
+    // 20261007 ZJH 再加两个位置工位给 WS1（同一组 Mark）
+    for (int k = 0; k < 2; ++k) {
+        QJsonArray nodes;
+        nodes << calcNode(QStringLiteral("目标"), w.arrTarget[static_cast<std::size_t>(k)]);
+        nodes << calcNode(QStringLiteral("对象"), w.arrObject[static_cast<std::size_t>(k)]);
+        w.solution.stations.push_back(posStation(k == 0 ? QStringLiteral("位置3") : QStringLiteral("位置4"), k == 0 ? QStringLiteral("CamC") : QStringLiteral("CamD"), nodes));
+    }
+    AlignConfig cfg = alignConfigOf(false);                                                    // 20261007 ZJH WS0
+    AlignWorkstationConfig ws1 = cfg.vecWorkstations.front();                                  // 20261007 ZJH WS1：同形、基址 300、位置 3 / 4
+    ws1.strName = QStringLiteral("WS1");
+    ws1.nBvIndex = 1;                                                                          // 20261007 ZJH BV 全局平台序号不能重
+    ws1.comm.nRegAddress = 300;
+    ws1.vecPositions[0].strStation = QStringLiteral("位置3");
+    ws1.vecPositions[1].strStation = QStringLiteral("位置4");
+    cfg.vecWorkstations.push_back(ws1);
+    w.solution.align = cfg.toJson();
+    w.seedStore();
+    setProductMode(w.dir.path(), Align2v2Mode::AuxPosCenter);                                  // 20261007 ZJH WS0 品种 0 方式 7
+    {
+        AlignDataStore store(AlignDataStore::dirFor(w.dir.path(), QStringLiteral("WS1")), ws1.storeShape());   // 20261007 ZJH WS1 的运行数据
+        QString e;
+        REQUIRE_MESSAGE(store.load(&e), e.toStdString());
+        REQUIRE_MESSAGE(store.ensureProductCount(ws1.productCount(cfg.system), &e), e.toStdString());
+        AlignCalibRecord rec = AlignCalibRecord::makeDefault(ws1.storeShape());
+        for (int k = 0; k < 2; ++k) rec.vecSlots[k].info = w.sim.trueCalib(k, Axis3());
+        REQUIRE_MESSAGE(store.saveCalib(0, rec, &e), e.toStdString());
+    }
+    QString strErr;
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());   // 20261007 ZJH 修前 WS0 一拒、整份清空
+    CHECK(w.alignAsm.engine(QStringLiteral("WS0")) == nullptr);                                // 20261007 ZJH WS0 没装
+    CHECK(w.alignAsm.engine(QStringLiteral("WS1")) != nullptr);                                // 20261007 ZJH WS1 照装
+    const QString strWarn = warnText(w.alignAsm);
+    INFO("告警：", strWarn.toStdString());
+    CHECK(strWarn.contains(QStringLiteral("WS0")));
+    CHECK(strWarn.contains(QStringLiteral("aux0..aux1")));
+    if (w.alignAsm.engine(QStringLiteral("WS1")) == nullptr) return;                           // 20261007 ZJH 修前到这里为止
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.alignAsm.start(&strErr), strErr.toStdString());
+    plcSendAt(w.plc, 300, 20, {5, 0, 0, 0, 0});                                                // 20261007 ZJH WS1 的 FTGT
+    std::int32_t nR = -99;
+    REQUIRE(plcWaitAt(w.plc, 300, 8000, &nR));
+    CHECK(nR == 0);
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P2 收口 M4 取图变换是位置级的：同一位置工位里各定位节点的变换不一致——装配点名拒绝该 BV 工位（配置错误）；一致时照装") {
+    E2E w;
+    const FineScene sc(w.dir.path());
+    makeFineSolution(w, 101, sc.arrImage, sc.arrTgt, sc.arrObj);
+    w.seedStore();
+    w.alignAsm.setPortOptions(AlignPortOptions());
+    // 20261007 ZJH 手改 JSON：位置1 的目标节点转 90°、对象节点没转
+    const auto fnRotate = [&](const QString& strNode) {
+        for (StationDef& st : w.solution.stations) {
+            if (st.strName != QStringLiteral("位置1")) continue;                                // 20261007 ZJH 只改位置1
+            for (quartz::vision::FlowNode& n : st.flow.nodes) {
+                if (n.strName == strNode) n.params.set(QStringLiteral("rotation"), QStringLiteral("90"));
+            }
+        }
+    };
+    fnRotate(QStringLiteral("目标"));
+    QString strErr;
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    w.alignAsm.build(w.solution, w.assembler, &strErr);
+    CHECK(w.alignAsm.engine(QString::fromLatin1(kWs)) == nullptr);                             // 20261007 ZJH 修前照装
+    const QString strWarn = warnText(w.alignAsm) + strErr;
+    INFO("告警：", strWarn.toStdString());
+    CHECK(strWarn.contains(QStringLiteral("位置1")));
+    CHECK(strWarn.contains(QStringLiteral("rotation")));
+    CHECK(strWarn.contains(QStringLiteral("目标")));
+    CHECK(strWarn.contains(QStringLiteral("对象")));
+    w.alignAsm.discard();
+    // 20261007 ZJH 对象节点也转 90°：一致，照装
+    fnRotate(QStringLiteral("对象"));
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    strErr.clear();
+    CHECK_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    CHECK(w.alignAsm.engine(QString::fromLatin1(kWs)) != nullptr);
+    w.alignAsm.discard();
+}
+
+TEST_CASE("P2 收口 M2 FPCP / FPEP 等定位模板同步（界面路径：主线程晚 200 ms 才处理品种动作）——FPCP 品种 1 → 2 后紧接 FSPC 2 + FTGT 用的是新模板；"
+          "FPEP 清当前品种后紧接 FTGT 报未训练（2011）") {
+    E2E w;
+    const FineScene sc(w.dir.path());
+    makeFineSolution(w, 101, sc.arrImage, sc.arrTgt, sc.arrObj);
+    setTargetProducts(w, sc);                                                                  // 20261007 ZJH 目标节点分品种：0 认得、1 认不出
+    seedAllCalib(w);
+    w.alignAsm.setPortOptions(AlignPortOptions());
+    QObject ctx;                                                                               // 20261007 ZJH 主线程上下文（投递目标）
+    std::atomic<int> nApplied{0};                                                              // 20261007 ZJH 主线程处理完几次
+    // 20261007 ZJH 同步器（主线程上用：改节点参数 → 热更新到工位 → 回执带应用探针）
+    quartz::app::AlignProductOpSyncer syncer(w.solution, asmRegistry(), w.assembler, [&w](const QString& s) { return w.alignAsm.store(s); });
+    // 20261007 ZJH 组合根同款：监听只投递到主线程；主线程忙 200 ms 才处理（品种动作 → 编辑器改节点参数 → 热更新到工位 → 回执）
+    w.alignAsm.setProductOpListener([&](const QString& strWs, const AlignProductOpEvent& ev) {
+        QMetaObject::invokeMethod(&ctx, [&, strWs, ev] {
+            QTimer::singleShot(200, &ctx, [&, strWs, ev] {
+                syncer.apply(strWs, ev);                                                       // 20261007 ZJH 同步 + 回执
+                ++nApplied;
+            });
+        }, Qt::QueuedConnection);
+    });
+    w.assembleAndStart();
+    w.assembler.bindSolution(w.solution);                                                      // 20261007 ZJH 方案改参热更新到工位（组合根同款）
+    REQUIRE(plcCommandPumped(w.plc, 20, {5, 0, 0, 0, 0}).nR == 0);                             // 20261007 ZJH 品种 1（下标 0）认得
+    REQUIRE(plcCommandPumped(w.plc, 5, {2, 0, 0, 0, 0}).nR == 0);                              // 20261007 ZJH FSPC 品种 2
+    CHECK(plcCommandPumped(w.plc, 20, {5, 0, 0, 0, 0}).nR != 0);                               // 20261007 ZJH 品种 2 认不出（场景确实分得开）
+    REQUIRE(plcCommandPumped(w.plc, 5, {1, 0, 0, 0, 0}).nR == 0);                              // 20261007 ZJH 回品种 1
+    // ---- 20261007 ZJH ① FPCP 品种 1 → 2，紧接 FSPC 2 + FTGT ----
+    const PlcSeen fpcp = plcCommandPumped(w.plc, 88, {1, 0, 2, 0, 0});
+    REQUIRE(fpcp.bReplied);
+    CHECK(fpcp.nR == 0);
+    REQUIRE(plcCommandPumped(w.plc, 5, {2, 0, 0, 0, 0}).nR == 0);
+    const PlcSeen ftgt2 = plcCommandPumped(w.plc, 20, {5, 0, 0, 0, 0});
+    INFO("FTGT err: ", w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastError.toStdString());
+    CHECK(ftgt2.nR == 0);                                                                      // 20261007 ZJH 修前模板还没拷过来
+    // ---- 20261007 ZJH ② 回品种 1，FPEP 清品种 1（当前）后紧接 FTGT：报未训练 ----
+    REQUIRE(plcCommandPumped(w.plc, 5, {1, 0, 0, 0, 0}).nR == 0);
+    REQUIRE(plcCommandPumped(w.plc, 87, {1, 0, 0, 0, 0}).bReplied);
+    const PlcSeen ftgt1 = plcCommandPumped(w.plc, 20, {5, 0, 0, 0, 0});
+    CHECK(ftgt1.nR != 0);
+    CHECK(lastErrorBecomes(w.alignAsm, AlignErrCode::TargetSearchToolInvalid));              // 20261007 ZJH 2011
+    pumpUntil([&] { return nApplied.load() >= 2; }, 3000);                                     // 20261007 ZJH 收尾：等挂着的处理跑完
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P2 收口 M2 FPCP 等回执超时 / 同步失败：监听收了不处理——超过上限按失败回 PLC、记 2022；监听说同步失败同样回失败并点名；"
+          "状态桥带回执投递、主线程按票号取") {
+    E2E w;
+    w.makeSolution(false, 0, false);
+    w.seedStore();
+    AlignEngineOptions eo;                                                                     // 20261007 ZJH 节拍调短 + 回执上限 300 ms
+    eo.nStartupDelayMs = 0;
+    eo.nPollIdleMs = 5;
+    eo.nAfterCommandMs = 1;
+    eo.nWatchdogPeriodMs = 0;
+    eo.nProductOpAckTimeoutMs = 300;
+    w.alignAsm.setEngineOptions(eo);
+    std::atomic<int> nMode{0};                                                                 // 20261007 ZJH 0 = 收了不处理；1 = 说同步失败
+    w.alignAsm.setProductOpListener([&](const QString&, const AlignProductOpEvent& ev) {
+        if (nMode.load() == 1 && ev.pReceipt) ev.pReceipt->complete(false, QStringLiteral("nodeX broken"));   // 20261007 ZJH 同步失败
+    });
+    w.assembleAndStart();
+    QElapsedTimer t;
+    t.start();
+    const PlcSeen r1 = plcCommand(w.plc, 88, {1, 0, 2, 0, 0});                                // 20261007 ZJH FPCP 品种 1 → 2
+    REQUIRE(r1.bReplied);
+    CHECK(r1.nR != 0);                                                                         // 20261007 ZJH 修前恒回成功
+    CHECK(t.elapsed() >= 300);                                                                 // 20261007 ZJH 等满上限才回
+    CHECK(lastErrorBecomes(w.alignAsm, AlignErrCode::ProductCopyFailed));                    // 20261007 ZJH 2022
+    CHECK(w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastError.contains(QStringLiteral("300")));
+    nMode = 1;
+    const PlcSeen r2 = plcCommand(w.plc, 87, {2, 0, 0, 0, 0});                                // 20261007 ZJH FPEP 品种 2
+    REQUIRE(r2.bReplied);
+    CHECK(r2.nR != 0);
+    CHECK(lastErrorBecomes(w.alignAsm, AlignErrCode::ProductEmptyFailed));                   // 20261007 ZJH 2020
+    CHECK(w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastError.contains(QStringLiteral("nodeX broken")));
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+    // 20261007 ZJH 状态桥：带回执的投递按票号存、信号带票号，主线程取一次（再取为空）
+    quartz::ui::AlignBridge bridge;
+    quint64 nTicketSeen = 0;                                                                   // 20261007 ZJH 主线程收到的票号
+    QObject::connect(&bridge, &quartz::ui::AlignBridge::productOpRequested, [&](const QString&, int, int, int, quint64 n) { nTicketSeen = n; });
+    AlignProductOpEvent ev;
+    ev.eOp = AlignProductOp::Copied;
+    ev.nSrc = 0;
+    ev.nDst = 1;
+    ev.pReceipt = std::make_shared<AlignProductOpReceipt>();
+    std::thread th([&] { bridge.postProductOp(QStringLiteral("WS0"), ev); });                 // 20261007 ZJH 扮引擎线程
+    th.join();
+    REQUIRE(pumpUntil([&] { return nTicketSeen != 0; }, 2000));
+    const auto pGot = bridge.takeProductOpReceipt(nTicketSeen);                                // 20261007 ZJH 取
+    CHECK(pGot == ev.pReceipt);
+    CHECK(bridge.takeProductOpReceipt(nTicketSeen) == nullptr);                                // 20261007 ZJH 取过了
+}
+
+TEST_CASE("P2 收口 M2 无头模式同步品种动作（D-213，订正 D-142）：监听在引擎线程上直接改节点参数并交回执——FPCP 品种 1 → 2 后紧接 FSPC 2 + FTGT 用新模板；"
+          "没接监听（修前无头）模板不跟着拷") {
+    E2E w;
+    const FineScene sc(w.dir.path());
+    makeFineSolution(w, 101, sc.arrImage, sc.arrTgt, sc.arrObj);
+    setTargetProducts(w, sc);                                                                  // 20261007 ZJH 目标节点分品种：0 认得、1 认不出
+    seedAllCalib(w);
+    w.alignAsm.setPortOptions(AlignPortOptions());
+    w.assembleAndStart();
+    w.assembler.bindSolution(w.solution);                                                      // 20261007 ZJH 方案改参热更新到工位（无头同款）
+    // ---- 20261007 ZJH ① 没接监听：FPCP 回成功，但品种 2 的模板没拷过来（修前无头的样子）----
+    REQUIRE(plcCommand(w.plc, 88, {1, 0, 2, 0, 0}).nR == 0);
+    REQUIRE(plcCommand(w.plc, 5, {2, 0, 0, 0, 0}).nR == 0);
+    CHECK(plcCommand(w.plc, 20, {5, 0, 0, 0, 0}).nR != 0);                                    // 20261007 ZJH 还是认不出的那份
+    REQUIRE(plcCommand(w.plc, 5, {1, 0, 0, 0, 0}).nR == 0);
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+    // ---- 20261007 ZJH ② 无头接法：同步器直接挂在监听上（引擎线程上改方案、回执带应用探针）----
+    quartz::app::AlignProductOpSyncer syncer(w.solution, asmRegistry(), w.assembler, [&w](const QString& s) { return w.alignAsm.store(s); });
+    w.alignAsm.setProductOpListener([&syncer](const QString& strWs, const AlignProductOpEvent& ev) { syncer.apply(strWs, ev); });
+    w.assembleAndStart();
+    w.assembler.bindSolution(w.solution);
+    REQUIRE(plcCommand(w.plc, 88, {1, 0, 2, 0, 0}).nR == 0);                                  // 20261007 ZJH FPCP 品种 1 → 2
+    REQUIRE(plcCommand(w.plc, 5, {2, 0, 0, 0, 0}).nR == 0);                                   // 20261007 ZJH FSPC 2
+    const PlcSeen ftgt = plcCommand(w.plc, 20, {5, 0, 0, 0, 0});                               // 20261007 ZJH FTGT
+    INFO("FTGT err: ", w.alignAsm.engine(QString::fromLatin1(kWs))->status().strLastError.toStdString());
+    CHECK(ftgt.nR == 0);                                                                       // 20261007 ZJH 用的是拷过来的模板
+    w.alignAsm.stop();
+    w.assembler.stopAll();
+}
+
+TEST_CASE("P2 收口 m4「品种模板」外层三处实现统一到 abi：界面写出 / 导入写出逐字相同、空表写空串、空白当空表、上限一处定义") {
+    QMap<int, QJsonObject> mapSets;                                                            // 20261007 ZJH 两个品种（下标 10 与 2：键按字符串序写出）
+    mapSets.insert(10, QJsonObject{{QStringLiteral("mode"), QStringLiteral("region")}});
+    mapSets.insert(2, QJsonObject{{QStringLiteral("mode"), QStringLiteral("shape")}});
+    const QString strUi = quartz::ui::bvProductsText(mapSets);                                 // 20261007 ZJH 界面写出
+    const QString strImport = quartz::tools::bv::productsToParamText(mapSets);                 // 20261007 ZJH 导入写出
+    CHECK(strUi == strImport);                                                                 // 20261007 ZJH 逐字相同（插件按原文判「没变」）
+    quartz::ui::BvProductSets back;                                                            // 20261007 ZJH 读回
+    QString strErr;
+    REQUIRE(quartz::ui::bvParseProducts(strUi, &back, &strErr));
+    CHECK(back == mapSets);                                                                    // 20261007 ZJH 往返不变
+    CHECK(quartz::ui::bvProductsText({}).isEmpty());                                           // 20261007 ZJH 空表 = 空串
+    CHECK(quartz::tools::bv::productsToParamText({}).isEmpty());                               // 20261007 ZJH 导入同口径（修前写 "{}"）
+    REQUIRE(quartz::ui::bvParseProducts(QStringLiteral("  "), &back, &strErr));                // 20261007 ZJH 空白 = 空表
+    CHECK(back.isEmpty());
+    CHECK_FALSE(quartz::ui::bvParseProducts(QStringLiteral("{\"01\":{}}"), &back, &strErr));   // 20261007 ZJH 不规范的键拒
+    CHECK_FALSE(quartz::ui::bvParseProducts(QStringLiteral("{\"9999\":{}}"), &back, &strErr)); // 20261007 ZJH 越上限拒
+    CHECK(quartz::tools::bv::kBvMaxProductIndex == quartz::abi::bvproducts::kMaxProductIndex); // 20261007 ZJH 一处定义
+    CHECK(quartz::abi::bvproducts::kMaxProductIndex == 9998);
 }

@@ -384,7 +384,7 @@ bool BvConfigImporter::importDir(const QString& strVsConfigDir, const BvImportOp
         for (const BvImportItem& item : vecUnsupported) {                 // 20261005 ZJH 逐条
             lstLines << QStringLiteral("%1: %2").arg(item.strWhere, item.strMessage);
         }
-        return fnFail(QCoreApplication::translate("BvImport", "有 %1 项 P1 不支持的功能，未导入（不静默忽略；确需预演迁移可选「仍然导入并标记」）：\n%2")
+        return fnFail(QCoreApplication::translate("BvImport", "有 %1 项暂不支持的功能，未导入（不静默忽略；确需预演迁移可选「仍然导入并标记」）：\n%2")
                           .arg(vecUnsupported.size()).arg(lstLines.join(QLatin1Char('\n'))));
     }
     res.config = cfg;   // 20261005 ZJH 结构配置

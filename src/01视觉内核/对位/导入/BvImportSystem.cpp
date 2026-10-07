@@ -77,7 +77,7 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
         const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261005 ZJH 键名
         if (in.peekInt(strKey, 0) != 0) {                                      // 20261005 ZJH 开着
             flagUnsupported(ctx, in.where(strKey), strKey,
-                            QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)),
+                            QCoreApplication::translate("BvImport", "%1已启用，暂不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)),
                             &row.lstUnsupported);
         }
     }
@@ -100,11 +100,11 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
     // 20261006 ZJH P2-2a：多标定扩展已接进引擎（S-SNP-13、S-PIX-04 扩展部分），不再报不支持；结果槽数按扩展数算（S-CFG-15）
     if (row.nMidType != 0) {   // 20261005 ZJH 中间平台不是 XYD（UVW 等归 P6）
         flagUnsupported(ctx, in.where(QStringLiteral("MidPlatformType")), QStringLiteral("MidPlatformType"),
-                        QCoreApplication::translate("BvImport", "中间平台类型 %1 不是 XYD，P1 只支持 XYD（P6）").arg(row.nMidType), &row.lstUnsupported);
+                        QCoreApplication::translate("BvImport", "中间平台类型 %1 不是 XYD，Quartz 现只支持 XYD（P6）").arg(row.nMidType), &row.lstUnsupported);
     }
     if (row.nCamPlatType != 0) {   // 20261005 ZJH 相机随轴（SepX / SepXY / ShareX 归 P6）
         flagUnsupported(ctx, in.where(QStringLiteral("CamPlatformType")), QStringLiteral("CamPlatformType"),
-                        QCoreApplication::translate("BvImport", "相机安装方式 %1 不是独立固定，P1 只支持独立固定（P6）").arg(row.nCamPlatType), &row.lstUnsupported);
+                        QCoreApplication::translate("BvImport", "相机安装方式 %1 不是独立固定，Quartz 现只支持独立固定（P6）").arg(row.nCamPlatType), &row.lstUnsupported);
     }
     if (row.bFaChd) {   // 20261005 ZJH 大小品种：数据结构照导，按 nMaxFAJobNums 补齐留给引擎启动（导入不补）
         flagMarked(ctx, in.where(QStringLiteral("EnableProductFaChd")), QStringLiteral("EnableProductFaChd"),

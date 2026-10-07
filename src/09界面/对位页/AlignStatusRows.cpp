@@ -58,6 +58,10 @@ QString toolTipOf(const AlignStationStatus& s) {
     if (!s.strError.isEmpty()) {   // 20261005 ZJH 内部错误（S-HSK-11：PLC 只拿到成功 / 失败，详细原因在这里）
         lst << QCoreApplication::translate("quartz::ui::AlignStatusRows", "错误：%1").arg(s.strError);   // 20261005 ZJH 收一条
     }
+    // 20261007 ZJH P2 收口 M3：装配期告警（配置能装、但某个位置拍照会回失败）逐条列出
+    for (const QString& strWarn : s.lstConfigWarnings) {
+        lst << QCoreApplication::translate("quartz::ui::AlignStatusRows", "配置告警：%1").arg(strWarn);   // 20261007 ZJH 收一条
+    }
     if (!s.strLinkText.isEmpty()) {   // 20261005 ZJH 通信细节
         lst << QCoreApplication::translate("quartz::ui::AlignStatusRows", "通信：%1").arg(s.strLinkText);   // 20261005 ZJH 收一条
     }

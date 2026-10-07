@@ -1562,15 +1562,19 @@ TEST_CASE("P1-5b S-TL-13 S-SNP-04 S-RT-09 端到端：真装配器 + 模拟相�
     camTemplate.nPoolBlocks = 16;
     SolutionAssembler assembler{registry()};
     AlignAssembler alignAsm;   // 20261006 ZJH 声明在装配器之后：先析构（摘钩子）
-    // ---- 20261006 ZJH ⓪ 夹具品种 1 用 2v2 方式 7：导入只警告；装配期点名拒绝（BV 粗定位只出 aux0，D-058 文案）----
+    // ---- 20261006 ZJH ⓪ 夹具品种 1 用 2v2 方式 7：导入只警告；装配期点名（BV 粗定位只出 aux0，D-058 文案）。
+    // 20261007 ZJH P2 收口 M3：BV 粗定位节点不足降级为装配告警（运行期该位置回失败 3003），装配照常 ----
     const AlignImportOutcome out78 = fnImport();
     CHECK(warnHas(out78, QStringLiteral("要辅助点 aux0..aux1")));   // 20261006 ZJH P2-2a 文案推广；20261007 ZJH P2-4a 改按位置、按品种模板的能力告警（101 只出 aux0）
     REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), s8(strErr));
-    CHECK_FALSE(alignAsm.build(sol, assembler, &strErr));
-    INFO("装配拒绝：", s8(strErr));
+    CHECK_MESSAGE(alignAsm.build(sol, assembler, &strErr), s8(strErr));
+    strErr = alignAsm.warnings().join(QLatin1Char('\n'));   // 20261007 ZJH 装配告警
+    INFO("装配告警：", s8(strErr));
     CHECK(strErr.contains(QStringLiteral("aux0..aux1")));   // 20261006 ZJH P2-2a 点名要几个辅助点（2v2 方式 7 要 2 个）
     CHECK(strErr.contains(QStringLiteral("aux1")));
     CHECK(strErr.contains(QString::fromUtf8(quartz::app::kAlignImportTargetNode)));   // 20261006 ZJH 点名定位节点
+    CHECK(strErr.contains(QStringLiteral("3003")));         // 20261007 ZJH 如实后果
+    alignAsm.discard();                                     // 20261007 ZJH 放开运行数据目录（下面重导要整套替换）
     // 20261006 ZJH 换成方式 0 重导（同名位置工位整个换掉、运行数据整套替换），再装配
     replaceFirst(fx.p(QStringLiteral("WS0/Jobs/001/Job.xml")), QStringLiteral("<Aligner2Vs2Type>7"), QStringLiteral("<Aligner2Vs2Type>0"));
     fnImport();

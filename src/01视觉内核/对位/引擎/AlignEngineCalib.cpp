@@ -170,7 +170,7 @@ void AlignEngine::cmdFclb(const BvCommand& cmd) {
     AlignStatus eSt = checkCalibParamP1Support(param);       // 20261005 ZJH 畸变 / 二维码 / 棋盘格标定归 P6（S-CAL-13）
     // 20261005 ZJH P1 不支持：不静默跳过
     if (eSt != AlignStatus::Ok) {
-        setError(AlignErrCode::AlignNotImplemented, {nRem}, QCoreApplication::translate("AlignEngine", "标定参数含 P1 不支持的功能（畸变校正或非模板标定）"));
+        setError(AlignErrCode::AlignNotImplemented, {nRem}, QCoreApplication::translate("AlignEngine", "标定参数含暂不支持的功能（畸变校正或非模板标定）"));
         replyResult(BvCmd::FCLB, BvResultKind::Fail);
         return;
     }

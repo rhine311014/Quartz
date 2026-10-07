@@ -3,6 +3,7 @@
 #include "AlignEngineTypes.h"   // 20261006 ZJH P2-2a align::alignAuxMaskAt / alignAuxMaskText：品种的对位方式在每个位置要哪些辅助点（评审 m3 按位置）
 #include "BvConfigImporter.h"   // align::BvConfigImporter::recoverInterruptedCommit：上次导入中断的整批回滚
 #include "BvRoughModel.h"       // 20261007 ZJH P2-4a tools::bv::auxCapabilityOfNodeParams：BV 粗定位节点按品种实际能出的辅助点（末尾带进 BvFineModel.h）
+#include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4 tools::bv::transferFromParams / transferToParams：位置级取图变换一致性
 #include "Clock.h"              // 20261006 ZJH foundation::nowUs：重装前共同截止（评审 F7）
 #include "StationFrameSource.h" // 20261006 ZJH vision::frameSourceOf：工位的图是不是相机来的（评审 F5 共用相机检查）
 #include <QThread>              // 20261006 ZJH QThread::msleep：共同截止内轮询（评审 F7）
@@ -222,6 +223,24 @@ void AlignAssembler::clearAll() {
     m_setStations.clear();    // 20261006 ZJH 没有位置工位了
     m_port.setStationMarkNodes({});   // 20261006 ZJH P1-5b 没有登记的定位节点了（端口不再给谁发待命）
     m_cfg = align::AlignConfig();   // 20261006 ZJH 回到「没有对位」
+    m_mapRejected.clear();          // 20261007 ZJH P2 收口 M3：没有被拒的 BV 工位了
+    m_mapWsWarnings.clear();        // 20261007 ZJH 逐工位告警清空
+}
+
+QString AlignAssembler::rejectionOf(const QString& strWorkstation) const {
+    // 20261007 ZJH P2 收口 M3：按名找（不分大小写，同 engine）
+    for (auto it = m_mapRejected.cbegin(); it != m_mapRejected.cend(); ++it) {
+        if (it.key().compare(strWorkstation, Qt::CaseInsensitive) == 0) return it.value();   // 20261007 ZJH 被拒的原因
+    }
+    return QString();   // 20261007 ZJH 没被拒
+}
+
+QStringList AlignAssembler::warningsOf(const QString& strWorkstation) const {
+    // 20261007 ZJH P2 收口 M3：按名找（不分大小写）
+    for (auto it = m_mapWsWarnings.cbegin(); it != m_mapWsWarnings.cend(); ++it) {
+        if (it.key().compare(strWorkstation, Qt::CaseInsensitive) == 0) return it.value();   // 20261007 ZJH 这个工位的告警
+    }
+    return QStringList();   // 20261007 ZJH 没有
 }
 
 void AlignAssembler::discard() {
@@ -376,6 +395,8 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
         return fail(pErr, QCoreApplication::translate("quartz::app::AlignAssembler", "对位位置端口已作废（上次停机时有对位线程卡死或被强制终止），需重启程序"));
     }
     m_lstWarnings.clear();      // 20261006 ZJH 本次装配的告警重新收
+    m_mapRejected.clear();      // 20261007 ZJH P2 收口 M3：被拒的 BV 工位重新判
+    m_mapWsWarnings.clear();    // 20261007 ZJH 逐工位告警重新收
     // 20261006 ZJH ② 解析 align 段：空段 = 没有对位（合法）
     align::AlignConfig cfg;     // 20261006 ZJH 结构配置
     QString strErr;             // 20261006 ZJH 原因
@@ -546,22 +567,45 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
                              .arg(plan.ws.nPositionNum).arg(pSlot->pStore->rootDir()));
         vecNew.push_back(std::move(pSlot));   // 20261006 ZJH 收进
     }
-    // 20261006 ZJH ⑧ 按运行数据里的品种再核两件事（复用的槽也核：品种可能在两次装配之间被导入 / 改过）
-    for (std::size_t i = 0; i < vecNew.size(); ++i) {
+    // 20261006 ZJH ⑧ 按运行数据里的品种再核两件事（复用的槽也核：品种可能在两次装配之间被导入 / 改过）。
+    // 20261007 ZJH P2 收口 M3（D-058 订正）：这一步的拒绝**只拒该 BV 工位**、不连坐别的工位——被拒的工位不建引擎、点名进告警（对位面板
+    // 那一行「没有装配：原因」、导入报告），别的工位照常装配；BV 粗定位节点的辅助点不足只告警（运行期 auxMask / 3003 兜底，R-111）。
+    // M4：同一位置工位里各定位节点的取图变换不一致同样按该工位的配置错误拒
+    const std::size_t nPlanned = vecNew.size();   // 20261007 ZJH 计划装配的工位数
+    for (std::size_t i = 0; i < nPlanned; ++i) {
         const Plan& plan = vecPlan[i];             // 20261006 ZJH 与 vecNew 同序
         const align::AlignDataStore& store = *vecNew[i]->pStore;   // 20261006 ZJH 这个工位的运行数据（已加载）
-        // 20261006 ZJH 评审 F1：2v2 方式 7/8 的品种，定位节点必须出 aux0 / aux1
-        if (!checkAuxOutputs(plan.ws, store, assembler, &strErr)) {
-            vecNew.clear();   // 20261006 ZJH 回滚这一次已建的
-            clearAll();
-            return fail(pErr, strErr);   // 20261006 ZJH 原因已翻译、已点名
+        QStringList lstWsWarn;                     // 20261007 ZJH 这个工位的告警（BV 粗定位节点辅助点不足）
+        QString strWsErr;                          // 20261007 ZJH 这个工位被拒的原因
+        // 20261006 ZJH 评审 F1：要辅助点的品种，定位节点必须出（BV 粗定位节点不足只告警）；20261007 ZJH M4 再核取图变换一致
+        const bool bOk = checkAuxOutputs(plan.ws, store, assembler, &strWsErr, &lstWsWarn) && checkTransferConsistency(plan.ws, assembler, &strWsErr);
+        // 20261007 ZJH 告警逐条进总表、日志与这个工位的名下
+        for (const QString& strWarn : lstWsWarn) {
+            m_lstWarnings << strWarn;                          // 20261007 ZJH 总表
+            m_mapWsWarnings[plan.ws.strName] << strWarn;       // 20261007 ZJH 该工位
+            QZ_LOGW(kLogTag, strWarn);                         // 20261007 ZJH 日志
         }
+        // 20261007 ZJH 通过：保留
+        if (bOk) {
+            continue;
+        }
+        // 20261007 ZJH 不通过：只拒这个工位——停（复用来的槽此刻本就停着）并拆掉，原因点名进告警与日志
+        const QString strReject = QCoreApplication::translate("quartz::app::AlignAssembler", "对位工位 %1 没有装配（配置错误，别的工位照常）：%2").arg(plan.ws.strName, strWsErr);
+        m_mapRejected.insert(plan.ws.strName, strWsErr);       // 20261007 ZJH 记原因（对位面板那一行用）
+        m_lstWarnings << strReject;                            // 20261007 ZJH 总表
+        QZ_LOGE(kLogTag, strReject);                           // 20261007 ZJH ERROR：这个工位收不到指令
+        vecNew[i]->pEngine->stop(false);                       // 20261007 ZJH 没在跑是空操作
+        vecNew[i].reset();                                     // 20261007 ZJH 拆：引擎 → 运行数据 → 适配器
     }
+    // 20261007 ZJH 收掉被拒工位留下的空位（按装配顺序）
+    vecNew.erase(std::remove(vecNew.begin(), vecNew.end(), nullptr), vecNew.end());
     m_vecSlots = std::move(vecNew);   // 20261006 ZJH 生效
     // 20261007 ZJH P2-5b 沿用的引擎也按当前的监听与端口重挂一次（端口来源可能在两次装配之间换过；此刻引擎全停着）
     for (const auto& pSlot : m_vecSlots) wireEngine(*pSlot);
     m_setStations = setStations;      // 20261006 ZJH 位置工位
-    // 20261006 ZJH P1-5b 位置工位 → 配置里登记的全部定位节点（目标 / 对象 / 标定）：端口据此给这一拍没请求的节点发待命
+    // 20261006 ZJH P1-5b 位置工位 → 配置里登记的全部定位节点（目标 / 对象 / 标定）：端口据此给这一拍没请求的节点发待命。
+    // 20261007 ZJH P2 收口 M1：虚拟对象 Mark 节点一并登记——它只在虚拟对象示教时被请求，产线每一拍不待命就整图搜一遍
+    //（顶层模板、品种号 −1 → 产线线程懒训练，失败还让工位 NG 计数上涨）；示教拍它时照常请求（请求了就不待命）
     QHash<QString, QStringList> mapMarkNodes;   // 20261006 ZJH 工位名 → 节点名
     for (const align::AlignWorkstationConfig& ws : cfg.vecWorkstations) {
         for (const align::AlignPositionConfig& pos : ws.vecPositions) {
@@ -570,8 +614,8 @@ bool AlignAssembler::build(const vision::Solution& solution, SolutionAssembler& 
                 continue;
             }
             QStringList& lst = mapMarkNodes[pos.strStation];   // 20261006 ZJH 这个工位的登记（几个 BV 工位共用一个工位时合并）
-            // 20261006 ZJH 三类 Mark 的节点逐个登记（空名 = 这个位置不做这一类定位；去重）
-            for (const QString& strNode : {pos.target.strNode, pos.object.strNode, pos.calib.strNode}) {
+            // 20261006 ZJH 四类 Mark 的节点逐个登记（空名 = 这个位置不做这一类定位；去重）。20261007 ZJH P2 收口 M1 加虚拟对象
+            for (const QString& strNode : {pos.target.strNode, pos.object.strNode, pos.calib.strNode, pos.virtualObject.strNode}) {
                 if (!strNode.isEmpty() && !lst.contains(strNode)) {
                     lst << strNode;
                 }
@@ -620,7 +664,7 @@ bool AlignAssembler::checkSharedCameras(const QSet<QString>& setStations, Soluti
 }
 
 bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, const align::AlignDataStore& store, SolutionAssembler& assembler,
-                                     QString* pErr) const {
+                                     QString* pErr, QStringList* pWarnings) const {
     const std::shared_ptr<const align::AlignProductTable> pTable = store.products();   // 20261006 ZJH 品种表快照
     // 20261006 ZJH 没有品种表：没东西可核
     if (!pTable) {
@@ -726,18 +770,66 @@ bool AlignAssembler::checkAuxOutputs(const align::AlignWorkstationConfig& ws, co
                     continue;   // 20261007 ZJH 不拦
                 }
                 const int nMiss = vecProductMask[p] & ~nCap;   // 20261007 ZJH 要而出不了的
-                if (nMiss != 0) {   // 20261007 ZJH 有缺：点名拒绝
-                    return fail(pErr, QCoreApplication::translate("quartz::app::AlignAssembler",   // 20261007 ZJH 品种从 1 起点名
-                                                                  "对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），"
-                                                                  "但位置 %3 的定位节点「%5」（BV 粗定位：%6）只出 %7")
-                                          .arg(ws.strName).arg(p + 1).arg(pos.nIndex + 1)
-                                          .arg(align::alignAuxMaskText(vecProductMask[p]), strNode, strDesc,
-                                               nCap == 0 ? QCoreApplication::translate("quartz::app::AlignAssembler", "无辅助点") : align::alignAuxMaskText(nCap)));
+                // 20261007 ZJH 有缺：P2 收口 M3（D-058 订正）——装配照常、告警点名如实后果（运行期端口按 auxMask 拒、该位置拍照回失败 3003，R-111）。
+                // 修前点名拒装且清掉全部工位：改一个品种模板的工具类型（品种页 / 「BV 模板」条）下一次装配就整条对位起不来
+                if (nMiss != 0 && pWarnings != nullptr) {
+                    QStringList lstKeys;   // 20261007 ZJH 缺的键（端口键名）
+                    // 20261007 ZJH 逐个辅助点：缺的那几个点名端口键
+                    for (int k = 0; k < align::kAuxPointCount; ++k) {
+                        if ((nMiss & (1 << k)) != 0) lstKeys << keys.auxX(k) << keys.auxY(k);   // 20261007 ZJH 这个辅助点的 x / y 键
+                    }
+                    *pWarnings << QCoreApplication::translate("quartz::app::AlignAssembler",   // 20261007 ZJH 品种从 1 起点名
+                                                              "对位工位 %1 的品种 %2 的对位方式在位置 %3 要辅助点 %4（辅助点重构 / 辅助边 / 权重圆心），"
+                                                              "但位置 %3 的定位节点「%5」（BV 粗定位：%6）只出 %7，缺 %8——该位置拍照会回失败 3003（采集失败，端口按辅助点掩码拦下）")
+                                      .arg(ws.strName).arg(p + 1).arg(pos.nIndex + 1)
+                                      .arg(align::alignAuxMaskText(vecProductMask[p]), strNode, strDesc,
+                                           nCap == 0 ? QCoreApplication::translate("quartz::app::AlignAssembler", "无辅助点") : align::alignAuxMaskText(nCap),
+                                           lstKeys.join(QStringLiteral(" / ")));
                 }
             }
         }
     }
     return true;   // 20261006 ZJH 都输出
+}
+
+bool AlignAssembler::checkTransferConsistency(const align::AlignWorkstationConfig& ws, SolutionAssembler& assembler, QString* pErr) const {
+    const QVariantMap mapKeys = tools::bv::transferToParams(tools::bv::BvImageTransfer());   // 20261007 ZJH 取图变换的八个键（值不用）
+    // 20261007 ZJH 逐位置：这个位置映射的四类 Mark 节点里的 BV 粗定位节点，取图变换（规范化后）必须一样
+    for (const align::AlignPositionConfig& pos : ws.vecPositions) {
+        if (pos.strStation.isEmpty()) continue;                                    // 20261007 ZJH 没映射工位：拍它时引擎自己报
+        const vision::StationRunner* pRunner = assembler.runner(pos.strStation);   // 20261007 ZJH 位置工位（上面已核过在本机）
+        if (pRunner == nullptr) continue;                                          // 20261007 ZJH 防御
+        QString strFirstNode;      // 20261007 ZJH 第一个参与比较的节点
+        QVariantMap mapFirst;      // 20261007 ZJH 它的变换（规范化）
+        QStringList lstSeen;       // 20261007 ZJH 比过的节点（去重）
+        for (const QString& strNode : {pos.target.strNode, pos.object.strNode, pos.calib.strNode, pos.virtualObject.strNode}) {
+            if (strNode.isEmpty() || lstSeen.contains(strNode)) continue;          // 20261007 ZJH 不做这一类 / 比过了
+            lstSeen << strNode;                                                    // 20261007 ZJH 记下
+            const vision::FlowNode* pNode = pRunner->def().flow.node(strNode);     // 20261007 ZJH 节点（引用检查已保证在）
+            if (pNode == nullptr || pNode->strType != QLatin1String(kBvRoughType)) continue;   // 20261007 ZJH 别的节点类型没有位置级变换
+            // 20261007 ZJH 规范化：缺键按缺省、认不出的取值按表首项（与插件同一个解析）
+            const QVariantMap mapNow = tools::bv::transferToParams(tools::bv::transferFromParams(pNode->params.toMap()));
+            if (strFirstNode.isEmpty()) {                                          // 20261007 ZJH 第一个：当基准
+                strFirstNode = strNode;                                            // 20261007 ZJH 记名字
+                mapFirst = mapNow;                                                 // 20261007 ZJH 记变换
+                continue;                                                          // 20261007 ZJH 看下一个
+            }
+            QStringList lstDiff;   // 20261007 ZJH 不一样的键：「键：基准节点=值，本节点=值」
+            for (auto it = mapKeys.cbegin(); it != mapKeys.cend(); ++it) {
+                const QString strA = mapFirst.value(it.key()).toString();          // 20261007 ZJH 基准节点的值
+                const QString strB = mapNow.value(it.key()).toString();            // 20261007 ZJH 本节点的值
+                if (strA != strB) lstDiff << QStringLiteral("%1：%2=%3，%4=%5").arg(it.key(), strFirstNode, strA, strNode, strB);   // i18n: skip（键名 / 节点名 / 取值拼接）
+            }
+            // 20261007 ZJH 不一致：点名位置、工位、节点与键
+            if (!lstDiff.isEmpty()) {
+                return fail(pErr, QCoreApplication::translate("quartz::app::AlignAssembler",
+                                                              "位置 %1 的工位「%2」里各定位节点的取图变换不一致（%3）——取图变换是位置级的，"
+                                                              "同一位置的目标 / 对象 / 标定 / 虚拟对象节点要一样（编辑区改一个会同步其余）")
+                                      .arg(pos.nIndex + 1).arg(pos.strStation, lstDiff.join(QStringLiteral("；"))));   // 20261007 ZJH 全角分号是分隔符（i18n: skip）
+            }
+        }
+    }
+    return true;   // 20261007 ZJH 都一致
 }
 
 bool AlignAssembler::start(QString* pErr) {

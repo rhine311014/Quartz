@@ -22,6 +22,7 @@
 #include <QObject>     // 信号
 #include <QString>     // 工位名
 #include <QStringList> // 工位名表
+#include <memory>      // 20261007 ZJH P2 收口 M2：品种动作回执
 #include <mutex>       // 合并区的锁（只护几次哈希表操作）
 
 namespace quartz::ui {
@@ -47,6 +48,11 @@ public:
     // 20261007 ZJH P2-5b 任意线程（引擎的 FPEP / FPCP 监听里调）：投递到主线程发 productOpRequested。按到达顺序逐条投递（清空 / 复制的先后有意义）。
     // nOp 是 align::AlignProductOp 的整数值（信号只带内建类型，不必注册元类型）
     void postProductOp(const QString& strWorkstation, int nOp, int nSrc, int nDst);
+    // 20261007 ZJH P2 收口 M2：带回执的那一版（引擎监听里调）——回执按票号存进本对象，信号带票号；主线程处理完用 takeProductOpReceipt 取出并 complete。
+    // 没人处理（主线程卡住 / 本对象先析构）时引擎按上限超时回失败
+    void postProductOp(const QString& strWorkstation, const align::AlignProductOpEvent& ev);
+    // 20261007 ZJH P2 收口 M2：主线程按票号取走回执（取过、票号 0 或不认识交回空指针）
+    std::shared_ptr<align::AlignProductOpReceipt> takeProductOpReceipt(quint64 nTicket);
 
     // ---- 以下只在主线程 ----
     // 20261006 ZJH 某工位的缓存（没收到过返回空指针）。指针在回到事件循环之前有效（下一批到达或 retain 会改表）
@@ -66,8 +72,9 @@ signals:
     void runtimeDataChanged(const QString& strWorkstation);
     // 20261007 ZJH P2-5b 主线程：PLC 的 FCPI 要切显示工位（nIndex = P1 原值：0 全部，k 第 k 个工位）
     void displaySwitchRequested(const QString& strWorkstation, int nIndex);
-    // 20261007 ZJH P2-5b 主线程：PLC 的 FPEP / FPCP 清空 / 复制了品种，定位模板要跟着（nOp = AlignProductOp 整数值）
-    void productOpRequested(const QString& strWorkstation, int nOp, int nSrc, int nDst);
+    // 20261007 ZJH P2-5b 主线程：PLC 的 FPEP / FPCP 清空 / 复制了品种，定位模板要跟着（nOp = AlignProductOp 整数值）。
+    // 20261007 ZJH P2 收口 M2：nTicket = 回执票号（0 = 没有回执），槽处理完用 takeProductOpReceipt(nTicket) 取回执并 complete
+    void productOpRequested(const QString& strWorkstation, int nOp, int nSrc, int nDst, quint64 nTicket);
 
 private:
     // 20261006 ZJH 合并区里一个工位攒着的东西
@@ -85,6 +92,9 @@ private:
     QHash<QString, quint64> m_mapSeenCount;         // 20261006 ZJH 每个工位上一次看到的指令计数（判「有没有处理完新指令」）
     bool m_bDrainQueued = false;                    // 20261006 ZJH 已经投递过一次 drain、还没执行（再来的只并进合并区）
     QHash<QString, AlignBridgeEntry> m_mapLatest;   // 20261006 ZJH 主线程缓存：工位名 → 最近状态（只在主线程读写，不加锁）
+    // 20261007 ZJH P2 收口 M2：品种动作回执（票号 → 回执；引擎线程存、主线程取，护在 m_mutexPending 下）
+    QHash<quint64, std::shared_ptr<align::AlignProductOpReceipt>> m_mapReceipts;
+    quint64 m_nTicketSeq = 0;                       // 20261007 ZJH 票号（单调递增，m_mutexPending 下）
 };
 
 }  // namespace quartz::ui

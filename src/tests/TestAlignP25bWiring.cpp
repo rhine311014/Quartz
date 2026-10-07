@@ -394,6 +394,49 @@ TEST_CASE("P2-5b FPCP 复制到缓冲正载着的品种：先写回缓冲手上�
 // 20261007 ZJH 状态桥
 // ============================================================================
 
+TEST_CASE("P2 收口 M4 D-214 取图变换是位置级的：改一个定位节点的变换键同步到同一位置工位里登记的其余 BV 节点（批量写）；不是变换键、没映射的节点不动；"
+          "m1：取图变换生效时模板设置窗口锁训练 / 掩模（不分品种也锁）") {
+    OpRig rig;                                                                       // 20261007 ZJH S1：目标（分品种）、对象（不分品种），WS0 两个位置都映射
+    qv::FlowNode lone;                                                               // 20261007 ZJH 没映射在对位配置里的 BV 节点
+    lone.strName = QStringLiteral("闲置");
+    lone.strType = bvRoughLocateType();
+    rig.sol.stations[0].flow.nodes.push_back(lone);
+    const QString strSt = QStringLiteral("S1");
+    QString strErr;
+    // 20261007 ZJH 改前：取图变换不生效，不分品种的「对象」节点训练不锁
+    CHECK(rig.pEd->setupWindowLockReason(strSt, QStringLiteral("对象"), QStringLiteral("train")).isEmpty());
+    // ---- 20261007 ZJH ① 目标节点转 90°：同步到对象节点（闲置节点没映射，不动）----
+    REQUIRE_MESSAGE(rig.sol.setParam(strSt, QStringLiteral("目标"), QStringLiteral("rotation"), QStringLiteral("90"), reg(), &strErr), s8(strErr));
+    QStringList lstSynced;
+    REQUIRE_MESSAGE(rig.pEd->syncTransfer(strSt, QStringLiteral("目标"), QStringLiteral("rotation"), &lstSynced, &strErr), s8(strErr));
+    CHECK(lstSynced == QStringList{QStringLiteral("对象")});
+    const qv::FlowNode* pObj = rig.sol.station(strSt)->flow.node(QStringLiteral("对象"));
+    REQUIRE(pObj != nullptr);
+    CHECK(pObj->params.value(QStringLiteral("rotation")).toString() == QStringLiteral("90"));
+    CHECK_FALSE(rig.sol.station(strSt)->flow.node(QStringLiteral("闲置"))->params.contains(QStringLiteral("rotation")));
+    // 20261007 ZJH 再同步一次：已经一样，不写
+    REQUIRE(rig.pEd->syncTransfer(strSt, QStringLiteral("目标"), QStringLiteral("rotation"), &lstSynced, &strErr));
+    CHECK(lstSynced.isEmpty());
+    // ---- 20261007 ZJH ② 键给空（整体刷新）：八个键都看——对象节点改了镜像，目标节点跟上 ----
+    REQUIRE(rig.sol.setParam(strSt, QStringLiteral("对象"), QStringLiteral("mirror"), QStringLiteral("h"), reg(), &strErr));
+    REQUIRE(rig.pEd->syncTransfer(strSt, QStringLiteral("对象"), QString(), &lstSynced, &strErr));
+    CHECK(lstSynced == QStringList{QStringLiteral("目标")});
+    CHECK(rig.sol.station(strSt)->flow.node(QStringLiteral("目标"))->params.value(QStringLiteral("mirror")).toString() == QStringLiteral("h"));
+    // ---- 20261007 ZJH ③ 不是变换键 / 没映射的节点：什么都不做 ----
+    REQUIRE(rig.pEd->syncTransfer(strSt, QStringLiteral("目标"), QStringLiteral("acceptScore"), &lstSynced, &strErr));
+    CHECK(lstSynced.isEmpty());
+    REQUIRE(rig.sol.setParam(strSt, QStringLiteral("闲置"), QStringLiteral("rotation"), QStringLiteral("270"), reg(), &strErr));
+    REQUIRE(rig.pEd->syncTransfer(strSt, QStringLiteral("闲置"), QStringLiteral("rotation"), &lstSynced, &strErr));
+    CHECK(lstSynced.isEmpty());
+    CHECK(pObj->params.value(QStringLiteral("rotation")).toString() == QStringLiteral("90"));
+    // ---- 20261007 ZJH ④ m1：变换生效后不分品种的节点训练 / 掩模也锁，提示去「BV 模板」条；别的键照常 ----
+    const QString strLock = rig.pEd->setupWindowLockReason(strSt, QStringLiteral("对象"), QStringLiteral("train"));
+    CHECK(strLock.contains(QStringLiteral("BV 模板")));
+    CHECK_FALSE(rig.pEd->setupWindowLockReason(strSt, QStringLiteral("对象"), QStringLiteral("editMask")).isEmpty());
+    CHECK_FALSE(rig.pEd->setupWindowLockReason(strSt, QStringLiteral("对象"), QStringLiteral("maskFile")).isEmpty());
+    CHECK(rig.pEd->setupWindowLockReason(strSt, QStringLiteral("对象"), QStringLiteral("acceptScore")).isEmpty());
+}
+
 TEST_CASE("P2-5b 状态桥：FCPI 与品种动作从引擎线程投递到主线程、按到达顺序发信号；FPEP / FPCP / FPRN 算改了运行数据") {
     AlignBridge bridge;
     std::vector<QString> vecSeen;   // 20261007 ZJH 主线程收到的（按顺序）

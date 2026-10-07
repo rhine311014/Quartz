@@ -539,8 +539,9 @@ int main(int argc, char* argv[]) {
     // 20261007 ZJH BV 对位 P2-5b：引擎的手动选点端口（按工位名一个）、FCPI 与品种动作监听（引擎线程上调，只投递到主线程）
     alignAsm.setManualPickPortProvider([&manualPick](const QString& strWs) { return manualPick.portFor(strWs); });
     alignAsm.setDisplaySwitchListener([&alignBridge](const QString& strWs, int nIndex) { alignBridge.postDisplaySwitch(strWs, nIndex); });
+    // 20261007 ZJH P2 收口 M2：带回执投递（引擎回复 PLC 之前等主线程把定位模板同步到位置工位，见下面 productOpRequested 的槽）
     alignAsm.setProductOpListener([&alignBridge](const QString& strWs, const quartz::align::AlignProductOpEvent& ev) {
-        alignBridge.postProductOp(strWs, static_cast<int>(ev.eOp), ev.nSrc, ev.nDst);
+        alignBridge.postProductOp(strWs, ev);   // 20261007 ZJH 只投递（回执存进桥，主线程按票号取）
     });
     // 20261007 ZJH 手动选点的点：画面那一格是相机原图，引擎要定位节点坐标系（取图变换之后，R-119 ④）——按节点参数换算（主线程，读方案）
     manualPick.setPointMapper([&solution](const QString& strStation, const QString& strNode, int nW, int nH, const QPointF& pt) {
@@ -1583,16 +1584,24 @@ int main(int argc, char* argv[]) {
     // 20261007 ZJH BV 对位 P2-5b：PLC 的 FPEP / FPCP 清空 / 复制了品种——定位模板（位置工位 BV 粗定位节点的品种模板）跟着清 / 拷，
     // 编辑区、运行画面、模板设置窗口重读（对位窗口的品种页由 runtimeDataChanged 刷新：这几条指令改了品种表）
     QObject::connect(&alignBridge, &quartz::ui::AlignBridge::productOpRequested, &window,
-                     [&solution, &registry, &bvHooks, &editor, &window, &setup](const QString& strWs, int nOp, int nSrc, int nDst) {
+                     [&solution, &registry, &bvHooks, &editor, &window, &setup, &assembler, &alignBridge](const QString& strWs, int nOp, int nSrc, int nDst,
+                                                                                                         quint64 nTicket) {
         quartz::ui::BvTemplateEditor ed(solution, registry);    // 20261007 ZJH 无状态的编辑器（状态在节点参数里）
         ed.setHooks(bvHooks);                                   // 20261007 ZJH 同编辑区那一套钩子
         quartz::app::AlignProductOpOutcome out;                 // 20261007 ZJH 结果
         bool bOk = true;                                        // 20261007 ZJH 全部节点同步成没有
+        // 20261007 ZJH P2 收口 M2：同步之前记下各位置工位的参数入队水位（之后给引擎「应用到节点没有」的探针）
+        const quartz::app::AlignRunnerMarks marks = quartz::app::markAlignRunners(assembler, solution.align, strWs);
         // 20261007 ZJH P2-5a 复审 Minor 10：经编辑区做——品种动作优先：这个 BV 工位映射节点上推迟着的写回先作废（缓冲按品种模板重载，
         // 不让「先写回手上的改动」把它写进品种模板再拷走），改完面板节点强制重载、条上与审计说明；编辑区自己的面板 / 条在里面刷新
         editor.runBvProductOp(strWs, [&] { bOk = quartz::app::applyAlignProductOp(ed, solution.align, strWs, nOp, nSrc, nDst, &out); });   // 20261007 ZJH 清 / 拷
         for (const QString& strNote : out.lstNotes) QZ_LOGI("main", QStringLiteral("品种动作 %1：%2").arg(strWs, strNote));   // 20261007 ZJH 逐条留痕
         if (!bOk) QZ_LOGW("main", QStringLiteral("品种动作 %1 有节点没同步成（见上一条）").arg(strWs));
+        // 20261007 ZJH P2 收口 M2：回执——成功带应用探针（引擎等位置工位把参数应用到节点再回复 PLC）；有节点没改成按失败
+        if (const auto pReceipt = alignBridge.takeProductOpReceipt(nTicket)) {
+            if (bOk) pReceipt->complete(true, QString(), quartz::app::alignAppliedProbe(marks));   // 20261007 ZJH 成功：带应用探针
+            else pReceipt->complete(false, out.lstNotes.join(QStringLiteral("；")));   // 20261007 ZJH 全角分号是分隔符（i18n: skip）
+        }
         if (out.nNodesChanged > 0) {                            // 20261007 ZJH 改了节点：别处界面重读（编辑区已在 runBvProductOp 里刷过，再刷会盖掉条上那句说明）
             window.refreshParams();
             setup.refreshParams();

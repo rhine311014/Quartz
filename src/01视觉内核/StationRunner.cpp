@@ -90,6 +90,7 @@ bool StationRunner::start(QString* pErr) {
         m_mapParamMirror.clear();
         for (const FlowNode& n : pFlow->flow.nodes) m_mapParamMirror.insert(n.strName, n.params);   // 实例化后的生效值（已含上面回放的热更新值）
         m_vecPending.clear();
+        m_nParamAppliedSeq.store(m_nParamQueuedSeq);   // 20261007 ZJH P2 收口 M2：清掉的那些已随镜像回放进新实例，算应用过
     }
     m_pFlow = std::move(pFlow);
     m_bStop.store(false);
@@ -230,7 +231,7 @@ bool StationRunner::setParam(const QString& strNode, const QString& strKey, cons
     params.set(strKey, value);
     if (!abi::ParamSet::validate(vecSpecs, params, pErr, pCorrections)) return false;   // 在调用线程同步校验回显（§2 原则 4）
     m_mapParamMirror.insert(strNode, params);
-    m_vecPending.push_back({strNode, params});   // 校验过的整套值入队，工作线程两轮之间应用
+    m_vecPending.push_back({strNode, params, ++m_nParamQueuedSeq});   // 校验过的整套值入队，工作线程两轮之间应用（20261007 ZJH 带入队序号）
     return true;
 }
 
@@ -252,7 +253,7 @@ bool StationRunner::setParams(const QString& strNode, const QVariantMap& values,
     for (auto it = values.cbegin(); it != values.cend(); ++it) params.set(it.key(), it.value());   // 20261007 ZJH 逐键改
     if (!abi::ParamSet::validate(vecSpecs, params, pErr, nullptr)) return false;         // 20261007 ZJH 整批校验
     m_mapParamMirror.insert(strNode, params);                                            // 20261007 ZJH 写镜像
-    m_vecPending.push_back({strNode, params});                                           // 20261007 ZJH 只入队一份
+    m_vecPending.push_back({strNode, params, ++m_nParamQueuedSeq});                      // 20261007 ZJH 只入队一份（带入队序号）
     return true;                                                                         // 20261007 ZJH 成功
 }
 
@@ -274,12 +275,44 @@ StationStats StationRunner::stats() const {
     return out;
 }
 
+quint64 StationRunner::paramsQueuedSeq() const {
+    if (m_bPoisoned.load()) return 0;   // 20261007 ZJH 中毒不取锁（同 stats）
+    QMutexLocker locker(&m_mutex);      // 20261007 ZJH 与入队互斥
+    return m_nParamQueuedSeq;           // 20261007 ZJH 交回水位
+}
+
+int StationRunner::paramsAppliedState(quint64 nSince, quint64 nUpTo, QString* pErr) const {
+    // 20261007 ZJH 中毒：工作线程被强杀过，永远应用不了
+    if (m_bPoisoned.load()) {
+        if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程");   // 20261007 ZJH 原因
+        return -1;   // 20261007 ZJH 失败
+    }
+    QMutexLocker locker(&m_mutex);   // 20261007 ZJH 失败记录与入队同一把锁
+    // 20261007 ZJH 这一段里有应用失败的一份：如实交回原因
+    if (m_nParamFailedSeq > nSince && m_nParamFailedSeq <= nUpTo) {
+        if (pErr) *pErr = m_strParamFailed;   // 20261007 ZJH 那一份失败的原因
+        return -1;                            // 20261007 ZJH 失败
+    }
+    // 20261007 ZJH 没在跑：镜像已含这些值，下次 start 整套回放后才出帧——按已应用
+    if (!m_bRunning.load()) return 1;
+    return m_nParamAppliedSeq.load() >= nUpTo ? 1 : 0;   // 20261007 ZJH 工作线程应用到哪一份了
+}
+
 void StationRunner::applyPendingParams() {
-    QVector<QPair<QString, abi::ParamSet>> vecPending;
-    { QMutexLocker locker(&m_mutex); vecPending.swap(m_vecPending); }
-    for (const auto& [strNode, params] : vecPending) {
-        QString strErr;
-        if (!FlowEngine::applyParams(*m_pFlow, strNode, params, &strErr)) QZ_LOGE("StationRunner", QStringLiteral("%1 applyParams %2: %3").arg(m_def.strName, strNode, strErr));
+    QVector<PendingParams> vecPending;   // 20261007 ZJH 这一拍要应用的（带入队序号）
+    { QMutexLocker locker(&m_mutex); vecPending.swap(m_vecPending); }   // 20261007 ZJH 锁里整队换出来（锁外应用）
+    // 20261007 ZJH 按入队顺序逐份应用
+    for (const PendingParams& pend : vecPending) {
+        QString strErr;   // 20261007 ZJH 应用失败的原因
+        // 20261007 ZJH 应用到流程实例（校验 / 重训在里面）；失败只记日志，这一份不生效
+        if (!FlowEngine::applyParams(*m_pFlow, pend.strNode, pend.params, &strErr)) {
+            QZ_LOGE("StationRunner", QStringLiteral("%1 applyParams %2: %3").arg(m_def.strName, pend.strNode, strErr));
+            // 20261007 ZJH P2 收口 M2：记下哪一份没应用成（品种动作的回执据此回失败，不把「没生效」当成同步好了）
+            QMutexLocker locker(&m_mutex);   // 20261007 ZJH 失败记录与查询同一把锁
+            m_nParamFailedSeq = pend.nSeq;   // 20261007 ZJH 失败的那一份
+            m_strParamFailed = QStringLiteral("%1/%2：%3").arg(m_def.strName, pend.strNode, strErr);   // i18n: skip（工位名 / 节点名 / 原文拼接）
+        }
+        m_nParamAppliedSeq.store(pend.nSeq);   // 20261007 ZJH 应用到这一份了（成败都算处理过）
     }
 }
 

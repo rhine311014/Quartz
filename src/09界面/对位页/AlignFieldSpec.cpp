@@ -167,7 +167,7 @@ void appendPlatformFields(QVector<AlignFieldSpec>* pVec, const char* szPrefix, c
     const auto fnPath = [&strPrefix](const char* szKey) { return (strPrefix + QLatin1Char('.') + QString::fromLatin1(szKey)).toLatin1(); };
     pVec->push_back(enumField(fnPath("type").constData(), strGroup,   // 20261005 ZJH 字段 <平台>.type
                               QCoreApplication::translate("quartz::ui::AlignFieldSpec", "平台类型"), platformTypeItems(),
-                              QCoreApplication::translate("quartz::ui::AlignFieldSpec", "PlatformType。P1 只支持 0 = XYD，其余类型引擎拒绝装配")));
+                              QCoreApplication::translate("quartz::ui::AlignFieldSpec", "PlatformType。Quartz 现只支持 0 = XYD，其余类型引擎拒绝装配")));
     pVec->push_back(enumField(fnPath("dirX").constData(), strGroup,   // 20261005 ZJH 字段 <平台>.dirX
                               QCoreApplication::translate("quartz::ui::AlignFieldSpec", "X 轴方向"), dirItems(),
                               QCoreApplication::translate("quartz::ui::AlignFieldSpec", "XCType：PLC 轴正向与平台坐标正向相同取 +1，相反取 −1")));
@@ -194,7 +194,7 @@ void appendPlatformFields(QVector<AlignFieldSpec>* pVec, const char* szPrefix, c
                                    {1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "独立 X 轴")},
                                    {2, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "独立 XY 轴")},
                                    {3, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "共享平台 X 轴")}},
-                                  QCoreApplication::translate("quartz::ui::AlignFieldSpec", "CamPlatformType。P1 只支持独立固定")));
+                                  QCoreApplication::translate("quartz::ui::AlignFieldSpec", "CamPlatformType。Quartz 现只支持独立固定")));
     }
 }
 
@@ -215,7 +215,7 @@ QVector<AlignFieldSpec> alignSystemFieldSpecs() {
                            QCoreApplication::translate("quartz::ui::AlignFieldSpec", "CommDUnitExp：角度的整数化指数")));
     vec.push_back(numField("commDelayMs", strGroup, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "发送延时"),   // 20261005 ZJH 字段 commDelayMs
                            AlignFieldKind::Int, 0, 600000, 0, QStringLiteral("ms"),
-                           QCoreApplication::translate("quartz::ui::AlignFieldSpec", "CommDelay。P1 不执行发送延时（导入报告里列为不支持）")));
+                           QCoreApplication::translate("quartz::ui::AlignFieldSpec", "CommDelay。暂不执行发送延时（导入报告里列为不支持）")));
     vec.push_back(numField("maxFaJobNums", strGroup, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "品种数（大品种数）"),   // 20261005 ZJH 字段 maxFaJobNums
                            AlignFieldKind::Int, 0, 9999, 0, QString(),
                            QCoreApplication::translate("quartz::ui::AlignFieldSpec", "nMaxFAJobNums。品种只补不删：调大会在下次装配时补缺省品种，调小不删")));
@@ -263,7 +263,7 @@ QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
     vec.push_back(plainField("productFaChd", strGrpPos, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "大小品种"), AlignFieldKind::Bool,   // 20261005 ZJH 字段 productFaChd
                              QCoreApplication::translate("quartz::ui::AlignFieldSpec", "EnableProductFaChd：品种数 = 大品种数 × 小品种数")));
     vec.push_back(numField("calibExtensionNum", strGrpPos, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "多标定扩展数"), AlignFieldKind::Int, 0, 3, 0, QString(),   // 20261005 ZJH 字段 calibExtensionNum
-                           QCoreApplication::translate("quartz::ui::AlignFieldSpec", "0 = 不启用。P1 不支持多标定扩展（大于 0 引擎拒绝装配）")));
+                           QCoreApplication::translate("quartz::ui::AlignFieldSpec", "0 = 不启用；1..3 = 每个位置另有几组多标定扩展槽（P2 起执行）")));
     // 20261005 ZJH ---- PLC 通信 ----
     const QString strGrpComm = QCoreApplication::translate("quartz::ui::AlignFieldSpec", "PLC 通信");   // 20261005 ZJH 分组
     vec.push_back(plainField("comm.channel", strGrpComm, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "PLC 通道"), AlignFieldKind::Channel,   // 20261005 ZJH 字段 comm.channel
@@ -274,7 +274,7 @@ QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
                              {34, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "34 三菱 MC 3E 二进制（网口）")},
                              {36, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "36 三菱 MC 3E 二进制（UDP）")},
                              {64, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "64 基恩士走 MC 3E")}},
-                            QCoreApplication::translate("quartz::ui::AlignFieldSpec", "BV ProtocolType（记录来源）。P1 只支持这五种")));
+                            QCoreApplication::translate("quartz::ui::AlignFieldSpec", "BV ProtocolType（记录来源）。Quartz 现只支持这五种")));
     vec.push_back(enumField("comm.regType", strGrpComm, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "寄存器形态"),   // 20261005 ZJH 字段 comm.regType
                             {{1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "双字")},
                              {0, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "单字")}},   // 20261006 ZJH P2-2c：单字已执行，去掉「P1 末段」

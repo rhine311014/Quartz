@@ -14,16 +14,35 @@
 //   · 复制：源品种有模板 → 目的品种整套换成源的（训练图按内容命名、两份共用同一个文件，R-133）；源没有 → 目的品种的也删掉（BV 拷的是空目录），
 //     是唯一的那一份时同样改写占位。
 // 线程：只在主线程调（改方案）。
+// 20261007 ZJH P2 收口 M2（D-213，订正 D-142 / D-204「PLC 可见」）：引擎在回复 PLC 之前等回执——改方案只是第一步，位置工位要把参数
+// 应用到节点才算数。markAlignRunners 在同步之前记下各位置工位运行实例的「参数入队水位」，alignAppliedProbe 据此给引擎一个「应用了没有」的探针；
+// AlignProductOpSyncer 把「编辑器改节点参数 + 回执」打成一包：无头模式没有界面线程，监听里直接在引擎线程上调（方案只有它会写，几个引擎用锁串行）；
+// 界面模式由主线程的槽调（main.cpp：先过编辑区的欠账了断）。
 // ============================================================================
+#include "AlignEngineTypes.h"   // align::AlignProductOpEvent / AlignProductOpReceipt：事件与回执
+
 #include <QJsonObject>   // 方案 align 段
 #include <QString>       // 工位名
 #include <QStringList>   // 说明
+#include <QVector>       // 水位表
+#include <functional>    // 探针、运行数据来源
+#include <mutex>         // 无头同步器的串行锁
 
 namespace quartz::ui {
 class BvTemplateEditor;   // 20261007 ZJH 只用引用
 }
+namespace quartz::vision {
+class Solution;        // 20261007 ZJH 方案（同步器改它）
+class StationRunner;   // 20261007 ZJH 位置工位运行实例（水位）
+class ToolRegistry;    // 20261007 ZJH 注册表（编辑器要规格）
+}
+namespace quartz::align {
+class AlignDataStore;  // 20261007 ZJH 运行数据（品种表）
+}
 
 namespace quartz::app {
+
+class SolutionAssembler;   // 20261007 ZJH 装配器（按工位名找运行实例）
 
 // 20261007 ZJH 一次品种动作同步的结果
 struct AlignProductOpOutcome {
@@ -35,5 +54,37 @@ struct AlignProductOpOutcome {
 // 原因进 lstNotes（别的节点照常处理）
 bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignSegment, const QString& strWorkstation,
                          int nOp, int nSrc, int nDst, AlignProductOpOutcome* pOut);
+
+// 20261007 ZJH P2 收口 M2：一个 BV 工位映射的位置工位在同步之前的参数入队水位
+struct AlignRunnerMarks {
+    struct Item {
+        vision::StationRunner* pRunner = nullptr;   // 20261007 ZJH 运行实例（借用：引擎停之前装配器不拆它，见 alignAppliedProbe）
+        QString strStation;                         // 20261007 ZJH 工位名（报错点名）
+        quint64 nBefore = 0;                        // 20261007 ZJH 同步之前的入队水位
+    };
+    QVector<Item> vecItems;                         // 20261007 ZJH 逐个位置工位（去重）
+};
+// 20261007 ZJH 同步之前调（方案写线程）：这个 BV 工位各位置映射的本机工位此刻的入队水位
+AlignRunnerMarks markAlignRunners(SolutionAssembler& assembler, const QJsonObject& alignSegment, const QString& strWorkstation);
+// 20261007 ZJH 同步之后调：交回给引擎轮询的探针——同步期间新入队的参数都已应用到节点交回 1，还在队里 0，有应用失败的 −1 并写原因。
+// 探针捕获运行实例裸指针：引擎在等回执，拆工位钩子先停引擎（等待随停止标志收场）、再拆工位，探针不会在工位析构之后被调
+std::function<int(QString*)> alignAppliedProbe(const AlignRunnerMarks& marks);
+
+// 20261007 ZJH P2 收口 M2：同步器——品种动作 → 按品种模板改节点参数（热更新到位置工位）→ 在回执上 complete（带应用探针）。
+// 线程：apply 只在「方案写线程」上调（界面 = 主线程；无头 = 引擎线程，见 HeadlessRunner）；内部一把锁让几个引擎的事件串行
+class AlignProductOpSyncer {
+public:
+    using StoreFn = std::function<align::AlignDataStore*(const QString& strWorkstation)>;   // 20261007 ZJH BV 工位 → 运行数据
+    AlignProductOpSyncer(vision::Solution& solution, const vision::ToolRegistry& registry, SolutionAssembler& assembler, StoreFn fnStore);
+    // 20261007 ZJH 处理一个事件：改节点参数、记日志、回执 complete（成功带应用探针；有节点没改成按失败、原因点名）。pOut 可空
+    void apply(const QString& strWorkstation, const align::AlignProductOpEvent& ev, AlignProductOpOutcome* pOut = nullptr);
+
+private:
+    std::mutex m_mutex;                     // 20261007 ZJH 几个引擎的事件串行
+    vision::Solution& m_solution;           // 20261007 ZJH 方案（借用）
+    const vision::ToolRegistry& m_registry; // 20261007 ZJH 注册表（借用）
+    SolutionAssembler& m_assembler;         // 20261007 ZJH 装配器（借用）
+    StoreFn m_fnStore;                      // 20261007 ZJH 运行数据来源
+};
 
 }  // namespace quartz::app

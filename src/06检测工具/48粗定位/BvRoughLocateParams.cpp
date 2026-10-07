@@ -256,41 +256,32 @@ bool parseProductSet(const QJsonObject& o, BvTemplateSet* pSet, QString* pErr) {
 // 值必须是对象；任何一个品种不过就整份拒绝并点名品种（界面口径 1 起）
 bool parseProducts(const QString& strText, std::shared_ptr<const BvProductSets>* pOut, QString* pErr) {
     auto pSets = std::make_shared<BvProductSets>();                        // 20261006 ZJH 输出（全部通过才交出）
-    // 20261006 ZJH 空：不分品种
-    if (strText.isEmpty()) {
-        *pOut = pSets;                                                     // 20261006 ZJH 空表
-        return true;                                                       // 20261006 ZJH 成功
-    }
-    QJsonParseError jerr;                                                  // 20261006 ZJH JSON 语法错误
-    const QJsonDocument doc = QJsonDocument::fromJson(strText.toUtf8(), &jerr);   // 20261006 ZJH 解析
-    // 20261006 ZJH 必须是对象
-    if (jerr.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种模板不是 JSON 对象：%1").arg(jerr.errorString());
-        return false;                                                      // 20261006 ZJH 拒绝
-    }
-    const QJsonObject o = doc.object();                                    // 20261006 ZJH 整份
-    // 20261006 ZJH 逐个品种
-    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
-        bool bNum = false;                                                 // 20261006 ZJH 键是不是整数
-        const int nProduct = it.key().toInt(&bNum);                        // 20261006 ZJH 品种下标
-        // 20261006 ZJH 键不是规范的品种下标
-        if (!bNum || nProduct < 0 || nProduct > bv::kBvMaxProductIndex || it.key() != QString::number(nProduct)) {
-            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种模板的键「%1」不是 0..%2 的品种下标").arg(it.key()).arg(bv::kBvMaxProductIndex);
+    // 20261007 ZJH P2 收口 m4：外层（空串 / 对象 / 键 / 值）交给 abi 的唯一实现，与界面、导入逐字同一口径；这里只出文案、再逐个品种深校验
+    QMap<int, QJsonObject> mapSets;                                        // 20261007 ZJH 外层结果
+    QString strDetail;                                                     // 20261007 ZJH 出错处（语法原文 / 键）
+    int nBad = -1;                                                         // 20261007 ZJH 值不是对象的那个品种
+    switch (abi::bvproducts::parse(strText, &mapSets, &strDetail, &nBad)) {
+        case abi::bvproducts::ParseError::None:
+            break;                                                         // 20261007 ZJH 通过：往下深校验
+        case abi::bvproducts::ParseError::NotObject:
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种模板不是 JSON 对象：%1").arg(strDetail);
             return false;                                                  // 20261006 ZJH 拒绝
-        }
-        // 20261006 ZJH 值不是对象
-        if (!it.value().isObject()) {
-            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种 %1 的模板集不是 JSON 对象").arg(nProduct + 1);
+        case abi::bvproducts::ParseError::BadKey:
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种模板的键「%1」不是 0..%2 的品种下标").arg(strDetail).arg(bv::kBvMaxProductIndex);
             return false;                                                  // 20261006 ZJH 拒绝
-        }
+        case abi::bvproducts::ParseError::BadValue:
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种 %1 的模板集不是 JSON 对象").arg(nBad + 1);
+            return false;                                                  // 20261006 ZJH 拒绝
+    }
+    // 20261006 ZJH 逐个品种：模板 0 + 候补逐项校验
+    for (auto it = mapSets.cbegin(); it != mapSets.cend(); ++it) {
         BvTemplateSet set;                                                 // 20261006 ZJH 这个品种的模板集
         QString strSetErr;                                                 // 20261006 ZJH 这个品种的错误
-        // 20261006 ZJH 模板 0 + 候补逐项校验
-        if (!parseProductSet(it.value().toObject(), &set, &strSetErr)) {
-            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种 %1：%2").arg(nProduct + 1).arg(strSetErr);
+        if (!parseProductSet(it.value(), &set, &strSetErr)) {
+            if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateParams", "品种 %1：%2").arg(it.key() + 1).arg(strSetErr);
             return false;                                                  // 20261006 ZJH 拒绝
         }
-        pSets->insert(nProduct, set);                                      // 20261006 ZJH 收下
+        pSets->insert(it.key(), set);                                      // 20261006 ZJH 收下
     }
     *pOut = pSets;                                                         // 20261006 ZJH 全部通过才交出
     return true;                                                           // 20261006 ZJH 成功

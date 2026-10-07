@@ -450,7 +450,9 @@ private:
     bool resolveProductSet(int nFa, int nChd, std::vector<int>* pvecProducts);
     bool clearProduct(int nProduct, QString* pErr);              // 20261006 ZJH 清空一个品种（参数、标定、SearchData 回缺省，名字 "------"）
     bool copyProduct(int nSrc, int nDst, QString* pErr);         // 20261006 ZJH 复制一个品种（参数含名字、标定、SearchData）
-    void emitProductOp(AlignProductOp eOp, int nSrc, int nDst);  // 20261006 ZJH 发模板动作事件（没接只记日志）
+    // 20261006 ZJH 发模板动作事件（没接只记日志）。20261007 ZJH P2 收口 M2：带回执、分片等监听方把定位模板同步到运行实例
+    //（上限 nProductOpAckTimeoutMs、看停止标志）；超时 / 同步失败 / 停止返回假并写原因，调用方按品种动作失败回 PLC
+    bool emitProductOp(AlignProductOp eOp, int nSrc, int nDst, QString* pErr);
 
     // ---- 20261006 ZJH P2-2b：尺寸复核与手动选点（AlignEngineCheck.cpp）----
     // 20261006 ZJH 「检查用」平台坐标（BV GetTarget/ObjectMarkPlatformPosForCheck）：该侧每个位置按自己的轴位换算（对象写进 K-11 旧值表），

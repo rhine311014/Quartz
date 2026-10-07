@@ -1,5 +1,6 @@
 // 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
+#include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：bv::transferFromParams / transferredSize（与插件同一个图幅判定）
 #include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
 #include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
 #include "Clock.h"                 // foundation::nowUs：单调时钟
@@ -1268,8 +1269,16 @@ bool AssemblerPositionPort::quarterTurned(const vision::StationDef& def, const Q
         if (pNode == nullptr) {
             continue;
         }
-        const QString strRot = pNode->params.value(strRotationKey).toString();   // 20261007 ZJH 旋转参数（没写 = 缺省 0°）
-        return strRot == QLatin1String("90") || strRot == QLatin1String("270");  // 20261007 ZJH 90° / 270° 宽高互换
+        // 20261007 ZJH P2 收口 M4：与插件同一个解析判图幅（bv::transferFromParams + bv::transferredSize），不再自己比 "90" / "270"——
+        // 取值表、缺键缺省、以后加的几何步骤都跟插件走同一份。端口的旋转键名可配：键名不是 "rotation" 时把它的值挪到 "rotation" 上再解析
+        QVariantMap mapParams = pNode->params.toMap();                           // 20261007 ZJH 节点参数（没写的键 = 缺省）
+        const QString strStdKey = QStringLiteral("rotation");                    // 20261007 ZJH 插件的旋转键名
+        if (strRotationKey != strStdKey) {
+            mapParams.remove(strStdKey);                                         // 20261007 ZJH 只认端口配的那个键
+            if (mapParams.contains(strRotationKey)) mapParams.insert(strStdKey, mapParams.value(strRotationKey));   // 20261007 ZJH 挪过去
+        }
+        const QSize szOut = tools::bv::transferredSize(tools::bv::transferFromParams(mapParams), 1, 2);   // 20261007 ZJH 1×2 的图变换后的图幅
+        return szOut.width() != 1;                                               // 20261007 ZJH 宽高互换（90° / 270°）
     }
     return false;   // 20261007 ZJH 一个都不在：不换
 }

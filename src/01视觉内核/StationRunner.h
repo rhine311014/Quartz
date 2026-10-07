@@ -163,6 +163,12 @@ public:
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次改一个节点的多个键（Solution::setParams 的下一跳）——同一把锁里改镜像、整批校验，
     // **只入队一份**整套参数（逐键 setParam 会入队 N 份、工作线程两拍之间逐份 applyParams）。一个键不认识 / 校验不过：镜像不动、什么都不入队
     bool setParams(const QString& strNode, const QVariantMap& values, QString* pErr);
+    // 20261007 ZJH BV 对位复刻 P2 收口 M2：参数入队水位——setParam / setParams 每成功入队一份，序号 +1（0 = 从没入过）。
+    // PLC 品种动作同步定位模板之前记下水位，之后用 paramsAppliedState 判断改动是不是已经应用到节点（不是只写进方案）
+    quint64 paramsQueuedSeq() const;
+    // 20261007 ZJH 序号落在 (nSince, nUpTo] 的入队参数是不是都已应用到节点：1 = 都应用了；0 = 还有在队里的；−1 = 其中有应用失败的（*pErr 写原因）。
+    // 没在跑的工位按 1——镜像已经含这些值，下次 start 整套回放之后才会出帧
+    int paramsAppliedState(quint64 nSince, quint64 nUpTo, QString* pErr) const;
     StationStats stats() const;                      // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
     const StationDef& def() const { return m_def; }
     // 20260913 ZJH M5：本工位的标定（`RunContext::pCalib` 的生产来源）。没有标定时返回 nullptr。
@@ -211,7 +217,17 @@ private:
     TriggerFn                                  m_triggerFn;
     CaptureStepFn                              m_captureStepFn;   // 20260929 ZJH M9 C6c：受 m_mutex 保护（同 m_triggerFn）
     StationStats                               m_stats;
-    QVector<QPair<QString, abi::ParamSet>>     m_vecPending;        // 待应用的（节点，已校验值集）
+    // 20261007 ZJH P2 收口 M2：一份待应用的参数（节点、已校验值集、入队序号）
+    struct PendingParams {
+        QString       strNode;    // 20261007 ZJH 节点
+        abi::ParamSet params;     // 20261007 ZJH 已校验的整套值
+        quint64       nSeq = 0;   // 20261007 ZJH 入队序号
+    };
+    QVector<PendingParams>                     m_vecPending;        // 待应用的（节点，已校验值集，20261007 ZJH 加入队序号）
+    quint64                                    m_nParamQueuedSeq = 0;   // 20261007 ZJH P2 收口 M2：最近一份入队的序号（m_mutex）
+    quint64                                    m_nParamFailedSeq = 0;   // 20261007 ZJH 最近一份应用失败的序号（m_mutex；0 = 没失败过）
+    QString                                    m_strParamFailed;        // 20261007 ZJH 那一份失败的原因（m_mutex）
+    std::atomic<quint64>                       m_nParamAppliedSeq{0};   // 20261007 ZJH 工作线程已应用到的序号
     QMap<QString, abi::ParamSet>               m_mapParamMirror;    // 20260903 ZJH 每节点当前生效值的镜像：setParam 在调用线程校验用
     // 20260913 ZJH M4-P4：通信访问，由装配层注入。裸指针不持有所有权，见 setCommAccess 的注释
     abi::ICommAccess*                          m_pComm = nullptr;

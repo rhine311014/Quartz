@@ -819,7 +819,7 @@ bool AlignEngine::productAvailable(AlignProduct* pOut) {
     if (!arrMarks.isEmpty()) {
         QStringList lst;   // 20261005 ZJH 标识
         for (const QJsonValue& v : arrMarks) lst << v.toString();
-        setError(AlignErrCode::ProductDataErr, {}, QCoreApplication::translate("AlignEngine", "当前品种 %1 含 P1 不支持的功能：%2").arg(m_nProduct + 1).arg(lst.join(QStringLiteral(", "))));
+        setError(AlignErrCode::ProductDataErr, {}, QCoreApplication::translate("AlignEngine", "当前品种 %1 含暂不支持的功能：%2").arg(m_nProduct + 1).arg(lst.join(QStringLiteral(", "))));
         return false;   // 20261005 ZJH 不可用
     }
     m_prodCmd = product;   // 20261005 ZJH 本条指令用的品种（拍照的延时、候补、曝光表都从这里取）

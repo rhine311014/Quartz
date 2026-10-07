@@ -240,6 +240,9 @@ public:
     // ① 这个 BV 工位映射的节点上推迟着的写回一律作废（缓冲按它记的那一份重载、审计记「未写回」——不让品种动作里「先写回手上的改动」把它写进品种模板再拷走）；
     // ② fnApply 改品种模板（组合根调 applyAlignProductOp）；③ 面板此刻的节点若归这个 BV 工位，强制把缓冲对齐到品种模板（重载），条上说「品种动作已改模板，未写回的改动作废」
     void runBvProductOp(const QString& strWorkstation, const std::function<void()>& fnApply);
+    // 20261007 ZJH P2 收口 M4：节点的取图变换键（rotation / mirror / …）改了之后同步到同一位置工位里登记的其余定位节点（BvTemplateEditor::syncTransfer），
+    // 同步了就让别处重读那几个节点、工具条说一句；不是变换键 / 节点没映射在对位配置里什么都不做
+    void bvSyncTransfer(const QString& strStation, const QString& strNode, const QString& strKey);
 
 signals:
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。

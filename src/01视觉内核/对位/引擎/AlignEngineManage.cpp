@@ -93,7 +93,7 @@ bool AlignEngine::switchProduct(int nTarget, QString* pErr) {
     }
     // 20261005 ZJH 目标品种带 P1 不支持的功能（导入时放行的标记）：拒绝切过去
     if (!pProduct->extra.value(QStringLiteral("bvUnsupported")).toArray().isEmpty()) {
-        setError(AlignErrCode::ProductDataErr, {}, QCoreApplication::translate("AlignEngine", "品种 %1 含 P1 不支持的功能，不能切换").arg(nTarget + 1));
+        setError(AlignErrCode::ProductDataErr, {}, QCoreApplication::translate("AlignEngine", "品种 %1 含暂不支持的功能，不能切换").arg(nTarget + 1));
         return false;   // 20261005 ZJH 失败
     }
     // 20261005 ZJH 存当前号（品种与标定同号，S-CFG-16）

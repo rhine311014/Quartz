@@ -66,6 +66,7 @@ struct AlignStationStatus {
     int nResultCode = 0;                           // 20261005 ZJH 回给 PLC 的结果码
     bool bResultOk = false;                        // 20261005 ZJH 结果码是不是成功（OK / Retry 由引擎判）
     QString strError;                              // 20261005 ZJH 内部错误描述（S-HSK-11：只进状态与日志，PLC 只拿到成功 / 失败）
+    QStringList lstConfigWarnings;                 // 20261007 ZJH P2 收口 M3：装配期对这个工位的告警（BV 粗定位节点辅助点不足：该位置拍照会回失败 3003）
     bool bHasOutputs = false;                      // 20261005 ZJH 最近一次对位有没有算出偏差（P / C / O / A）
     AlignAxisTriple product;                       // 20261005 ZJH P：产品偏差
     AlignAxisTriple platformDisplay;               // 20261005 ZJH C：平台偏差（显示版）

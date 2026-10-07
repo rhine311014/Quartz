@@ -481,6 +481,15 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
                                                    QStringLiteral("maskFile"), QStringLiteral("clutterFile")};
         if (s_lstTemplateKeys.contains(strKey)) refreshTemplatePane();
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+        // 20261007 ZJH P2 收口 M4：取图变换是位置级的——变换键改了同步到同一位置工位里登记的其余定位节点（不是变换键 / 没映射什么都不做）
+        {
+            QStringList lstSynced;   // 20261007 ZJH 同步了的节点
+            QString strSyncErr;      // 20261007 ZJH 写失败的原因
+            const bool bSyncOk = m_pBvEdit->syncTransfer(m_pProps->station(), m_pProps->node(), strKey, &lstSynced, &strSyncErr);
+            for (const QString& strPeer : lstSynced) emit paramCommitted(m_pProps->station(), strPeer, QString());   // 20261007 ZJH 别处重读
+            if (!bSyncOk) hint(strSyncErr, true);                                                                   // 20261007 ZJH 标红点名
+            else if (!lstSynced.isEmpty()) hint(tr("取图变换是位置级的：已同步到同一位置的 %1").arg(lstSynced.join(tr("、"))), false);   // 20261007 ZJH 说一句
+        }
         // 20260914 ZJH M1-T4（D3）：改参 → 去抖 → 自动运行到此。模板资产那四个键**不**自动跑：
         // 它们改完要走训练（bumpTrainRequest 那条链），训练完那条链自己会跑一次
         if (!s_lstTemplateKeys.contains(strKey)) scheduleAutoRun();

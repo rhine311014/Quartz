@@ -103,7 +103,7 @@ bool readCalibParam(Ctx& ctx, BvXmlIn& in, int nPos, CalibParam* pParam, QString
         if (!inDis.readInt(QStringLiteral("IsEnableDisCor"), BvKeyRule::Quiet, 0, 1, &p.nEnableDisCor, pErr)) return false;   // 20261005 ZJH 启用
         if (p.nEnableDisCor != 0) {   // 20261005 ZJH 畸变校正启用：P1 不支持（S-CAL-13、QZ-12）
             flagUnsupported(ctx, inDis.where(QStringLiteral("IsEnableDisCor")), QStringLiteral("IsEnableDisCor"),
-                            QCoreApplication::translate("BvImport", "位置 %1 启用了畸变校正，P1 不支持（S-CAL-13，P6）").arg(nPos), pUnsupported);
+                            QCoreApplication::translate("BvImport", "位置 %1 启用了畸变校正，暂不支持（S-CAL-13，P6）").arg(nPos), pUnsupported);
         }
     }
     // 20261005 ZJH 标定方式：BV 缺键时走 else 分支显式置 eTraditionalCalib（VBA:19662-19670），**不**沿用上一位置
@@ -117,7 +117,7 @@ bool readCalibParam(Ctx& ctx, BvXmlIn& in, int nPos, CalibParam* pParam, QString
     p.eMarkPattern = static_cast<CalibMarkPatternMode>(nMark);   // 20261005 ZJH 范围已核
     if (nMark != 0) {   // 20261005 ZJH 二维码 / 靶标 / 手动：P6
         flagUnsupported(ctx, in.where(QStringLiteral("CalibMarkPatternMode")), QStringLiteral("CalibMarkPatternMode"),
-                        QCoreApplication::translate("BvImport", "位置 %1 的标定方式 %2 不是模板标定，P1 不支持（P6）").arg(nPos).arg(nMark), pUnsupported);
+                        QCoreApplication::translate("BvImport", "位置 %1 的标定方式 %2 不是模板标定，暂不支持（P6）").arg(nPos).arg(nMark), pUnsupported);
     }
     // 20261005 ZJH 重新标定时会被数学库拒绝的参数（不影响已有标定结果，只提示）：负步长、求精角不在 (0, 180)（D-003、QZ-04）
     const bool bBadStep = p.poseStep.dX < 0.0 || p.poseStep.dY < 0.0 || p.poseStep.dDeg < 0.0;   // 20261005 ZJH 步长为负
@@ -368,7 +368,7 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
     rec.eMarkPattern = static_cast<CalibMarkPatternMode>(nMark);                                            // 20261005 ZJH 范围已核
     if (nMark != 0) {                                                                                       // 20261005 ZJH 二维码 / 靶标 / 手动：P6
         flagUnsupported(ctx, in.where(QStringLiteral("CalibMarkPatternMode")), QStringLiteral("CalibMarkPatternMode"),
-                        QCoreApplication::translate("BvImport", "标定方式 %1 不是模板标定，P1 不支持（P6）").arg(nMark), &lstUnsupported);
+                        QCoreApplication::translate("BvImport", "标定方式 %1 不是模板标定，暂不支持（P6）").arg(nMark), &lstUnsupported);
     }
     int nDofRaw = 0;                                                                                        // 20261005 ZJH H 自由度原值
     if (!in.readInt(QStringLiteral("CalibHomographyDOF"), BvKeyRule::Required, INT_MIN, INT_MAX, &nDofRaw, pErr)) return false;   // 20261005 ZJH 必需
@@ -382,7 +382,7 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
     if (!in.readBool(QStringLiteral("WholeCalibCacuPosEnable"), BvKeyRule::Required, &rec.bWholeCalibPosEnable, pErr)) return false;     // 20261005 ZJH 必需
     if (rec.bWholeCalibPosEnable) {                                                                         // 20261005 ZJH 全局靶标旋转中心（P6）
         flagMarked(ctx, in.where(QStringLiteral("WholeCalibCacuPosEnable")), QStringLiteral("WholeCalibCacuPosEnable"),
-                   QCoreApplication::translate("BvImport", "全局靶标旋转中心位置已启用：原样保留，P1 不执行（P6）"));
+                   QCoreApplication::translate("BvImport", "全局靶标旋转中心位置已启用：原样保留，暂不执行（P6）"));
     }
     // 20261005 ZJH 标定参数：每个位置一组（必需），参数对象跨位置复用（X-97）
     {

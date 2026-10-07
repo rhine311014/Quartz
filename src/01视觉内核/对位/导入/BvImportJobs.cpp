@@ -145,8 +145,8 @@ struct ProductSwitch {
 // 20261006 ZJH P2-2a：目标固定补偿（FAFO / 应用）、分区域补偿、八字对位已接进引擎，移出本表（对角补偿另按 2v2 判，见 readProduct）
 // 20261006 ZJH P2-3：虚拟对象 Mark（VObjectEnable）已接进引擎，移出本表、在 readProduct 里读成有类型字段
 const ProductSwitch kUnsupportedProductSwitches[] = {
-    {"TargetMultiMarkMode/nMultiMarkMode", "TargetMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "目标多标记点模式（P2）")},
-    {"ObjectMultiMarkMode/nMultiMarkMode", "ObjectMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "对象多标记点模式（P2）")},
+    {"TargetMultiMarkMode/nMultiMarkMode", "TargetMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "目标多标记点模式（P3+，未排期）")},   // 20261007 ZJH P2 收口 m2：期次订正
+    {"ObjectMultiMarkMode/nMultiMarkMode", "ObjectMultiMarkMode", QT_TRANSLATE_NOOP("BvImport", "对象多标记点模式（P3+，未排期）")},
 };
 // 20261007 ZJH P2-3 评审 m7：关联标定开关（CalibTargetMarkEnable）移出上表——BV 只在目标对象分离工位读它（见 kSeparateOnlySections），
 // 不分离工位开着也不执行，原来一律判不支持是误报。分离工位开着照旧判不支持（P6）
@@ -497,7 +497,7 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
         const QString strPath = QString::fromLatin1(sw.szPath);                       // 20261005 ZJH 键路径
         if (in.peekInt(strPath, 0) != 0) {                                            // 20261005 ZJH 开着
             flagUnsupported(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
-                            QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
+                            QCoreApplication::translate("BvImport", "%1已启用，暂不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
         }
     }
     // 20261007 ZJH P2-3 评审 m7：关联标定开关只在分离工位判（BV 只在分离时读；不分离工位开着也不执行，原值原样留在 extra）
@@ -506,14 +506,14 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
         const QString strPath = QString::fromLatin1(sw.szPath);                       // 20261007 ZJH 键路径
         if (in.peekInt(strPath, 0) != 0) {                                            // 20261007 ZJH 开着
             flagUnsupported(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
-                            QCoreApplication::translate("BvImport", "%1已启用，P1 不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
+                            QCoreApplication::translate("BvImport", "%1已启用，暂不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
         }
     }
     for (const ProductSwitch& sw : kMarkedProductSwitches) {                          // 20261005 ZJH 标记表
         const QString strPath = QString::fromLatin1(sw.szPath);                       // 20261005 ZJH 键路径
         if (in.peekInt(strPath, 0) != 0) {                                            // 20261005 ZJH 开着
             flagMarked(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
-                       QCoreApplication::translate("BvImport", "%1已启用：原样保留，P1 不执行").arg(QCoreApplication::translate("BvImport", sw.szWhat)));
+                       QCoreApplication::translate("BvImport", "%1已启用：原样保留，暂不执行").arg(QCoreApplication::translate("BvImport", sw.szWhat)));
         }
     }
     for (const GatedProductSwitch& sw : kGatedProductSwitches) {                      // 20261005 ZJH 受平台级总开关管的品种开关
@@ -525,10 +525,10 @@ bool readProduct(Ctx& ctx, const AlignWorkstationConfig& ws, const QString& strR
         const QString strGate = QString::fromLatin1(sw.szGate);                       // 20261005 ZJH 总开关键名
         if (platformOptionSwitch(ws, sw.szGate) != 0) {                               // 20261005 ZJH 平台级也开着：BV 真的会执行
             flagUnsupported(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
-                            QCoreApplication::translate("BvImport", "%1已启用（平台选项 %2 也开着，BV 会执行），P1 不支持").arg(strWhat, strGate), pUnsupported);
+                            QCoreApplication::translate("BvImport", "%1已启用（平台选项 %2 也开着，BV 会执行），暂不支持").arg(strWhat, strGate), pUnsupported);
         } else {                                                                      // 20261005 ZJH 平台级关着：品种标志在 BV 里不起作用
             flagMarked(ctx, in.where(strPath), QString::fromLatin1(sw.szCode),
-                       QCoreApplication::translate("BvImport", "%1的品种标志开着，但平台选项 %2 关着：BV 不执行，原样保留，P1 不执行").arg(strWhat, strGate));
+                       QCoreApplication::translate("BvImport", "%1的品种标志开着，但平台选项 %2 关着：BV 不执行，原样保留，暂不执行").arg(strWhat, strGate));
         }
     }
     // 20261005 ZJH 其余段原样（自选点、焊接、八字、折弯、实时补偿、分区、虚拟对象、关联、检测、多标记点、模板曝光其余类…）

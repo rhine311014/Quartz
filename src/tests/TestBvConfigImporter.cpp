@@ -705,6 +705,40 @@ TEST_CASE("S-CFG-09 / 10 §1.3 BV 导入：品种级在线补偿 / 位置虚拟�
     }
 }
 
+TEST_CASE("P2 收口 m2 D-216 BV 导入：分区域补偿的平台选项开关（EnableAlignOffsetMarkByAera）BV 只控制界面按钮——照导、说清楚不影响运行（不再说「P1 不执行」）；"
+          "没做的项按实际期次标、报告不带过时期次") {
+    const QString strWs = QStringLiteral("WS0/WorkStationConfig.xml");           // 20261007 ZJH 平台选项
+    Fixture fx;
+    // 20261007 ZJH 平台选项打开分区域补偿按钮开关与「对位一次发送多个结果」（拾取多结果，P3）
+    replaceFirst(fx.p(strWs), QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>"),
+                 QStringLiteral("<EnableTargetAndObjectPositionVirtualMode>0</EnableTargetAndObjectPositionVirtualMode>\n<EnableAlignOffsetMarkByAera>1</EnableAlignOffsetMarkByAera>"
+                                "\n<SendMulAlignResult>1</SendMulAlignResult>"));
+    BvImportResult res;
+    QString strErr;
+    REQUIRE(runImport(fx.strRoot, &res, &strErr, true));                         // 20261007 ZJH 放行（SendMulAlignResult 不支持）
+    INFO("报告：", s(res.report.toText()));
+    REQUIRE(res.config.vecWorkstations.size() == 1);
+    CHECK(res.config.vecWorkstations.at(0).options.extra.value(QStringLiteral("EnableAlignOffsetMarkByAera")).toString() == QStringLiteral("1"));   // 20261007 ZJH 原样保留
+    bool bMarked = false;   // 20261007 ZJH 找到分区域补偿开关那一条
+    for (const BvImportItem& it : res.report.items(BvImportItemKind::Marked)) {
+        if (it.strCode != QStringLiteral("EnableAlignOffsetMarkByAera")) continue;
+        bMarked = true;
+        CHECK(it.strMessage.contains(QStringLiteral("只控制")));                  // 20261007 ZJH 如实说：只管界面按钮
+        CHECK_FALSE(it.strMessage.contains(QStringLiteral("P1")));                // 20261007 ZJH 不带过时期次
+        CHECK_FALSE(it.strMessage.contains(QStringLiteral("不执行")));            // 20261007 ZJH 修前「原样保留，P1 不执行」
+    }
+    CHECK(bMarked);
+    bool bUnsupported = false;   // 20261007 ZJH 找到 SendMulAlignResult 那一条
+    for (const BvImportItem& it : res.report.items(BvImportItemKind::Unsupported)) {
+        if (it.strCode != QStringLiteral("SendMulAlignResult")) continue;
+        bUnsupported = true;
+        CHECK(it.strMessage.contains(QStringLiteral("P3")));                      // 20261007 ZJH 实际期次（修前标「P2」）
+        CHECK(it.strMessage.contains(QStringLiteral("暂不支持")));                // 20261007 ZJH 修前「P1 不支持」
+    }
+    CHECK(bUnsupported);
+    CHECK_FALSE(res.report.toText().contains(QStringLiteral("P1 不")));          // 20261007 ZJH 报告里不再有「P1 不支持 / P1 不执行」
+}
+
 TEST_CASE("S-CFG-12 / 07-R-20 BV 导入：补偿上限 Y / D 可为负（BV 界面允许、FOFS 恒失败）照导并告警；X 为负拒绝") {
     {
         Fixture fx;                                                              // 20261005 ZJH Y、D 写负数

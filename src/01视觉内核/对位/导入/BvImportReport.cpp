@@ -77,8 +77,8 @@ QString BvImportReport::kindTitle(BvImportItemKind eKind) {
         case BvImportItemKind::Imported: return QCoreApplication::translate("BvImport", "导入了什么");
         case BvImportItemKind::Defaulted: return QCoreApplication::translate("BvImport", "缺键取缺省（与 BV 同口径）");
         case BvImportItemKind::FakeDefault: return QCoreApplication::translate("BvImport", "假缺省（BV 实际值未定义，请对照 BV 核对）");
-        case BvImportItemKind::Marked: return QCoreApplication::translate("BvImport", "已原样保留、P1 不执行");
-        case BvImportItemKind::Unsupported: return QCoreApplication::translate("BvImport", "P1 不支持");
+        case BvImportItemKind::Marked: return QCoreApplication::translate("BvImport", "已原样保留、暂不执行");
+        case BvImportItemKind::Unsupported: return QCoreApplication::translate("BvImport", "暂不支持");
         case BvImportItemKind::Warning: return QCoreApplication::translate("BvImport", "告警（请核对）");
     }
     return QString();   // 20261005 ZJH 越界的枚举值：空标题

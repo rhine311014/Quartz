@@ -887,7 +887,8 @@ TEST_CASE("03 §2.39 FPEP（单层，P1 = 2）：清空品种 2——参数回�
     startPlain(rig);
     std::mutex mtx;
     std::vector<AlignProductOpEvent> vecOps;
-    rig.engine->setProductOpListener([&](const AlignProductOpEvent& ev) { std::lock_guard<std::mutex> l(mtx); vecOps.push_back(ev); });
+    // 20261007 ZJH P2 收口 M2：监听处理完要在回执上 complete（不交引擎等满上限回失败）
+    rig.engine->setProductOpListener([&](const AlignProductOpEvent& ev) { std::lock_guard<std::mutex> l(mtx); vecOps.push_back(ev); if (ev.pReceipt) ev.pReceipt->complete(true, QString()); });
     const PlcReply r = rig.runCommand(87, {2, 0});
     REQUIRE(r.bDone);
     INFO(rig.status().strLastError.toStdString());
@@ -936,7 +937,8 @@ TEST_CASE("03 §2.39 FPCP（单层，1 → 3）：参数（含名字）、标定
     REQUIRE(rig.runCommand(20, {5}).nR == 0);           // 20261006 ZJH 品种 1 的 SearchData 有目标
     std::mutex mtx;
     std::vector<AlignProductOpEvent> vecOps;
-    rig.engine->setProductOpListener([&](const AlignProductOpEvent& ev) { std::lock_guard<std::mutex> l(mtx); vecOps.push_back(ev); });
+    // 20261007 ZJH P2 收口 M2：监听处理完要在回执上 complete（不交引擎等满上限回失败）
+    rig.engine->setProductOpListener([&](const AlignProductOpEvent& ev) { std::lock_guard<std::mutex> l(mtx); vecOps.push_back(ev); if (ev.pReceipt) ev.pReceipt->complete(true, QString()); });
     PlcReply r = rig.runCommand(88, {1, 1, 3, 1});
     REQUIRE(r.bDone);
     INFO(rig.status().strLastError.toStdString());

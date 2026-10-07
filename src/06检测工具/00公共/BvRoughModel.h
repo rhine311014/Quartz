@@ -10,6 +10,7 @@
 //
 // 坐标约定（06 §0 记号约定、09 §9.x scRect 行）：BV 的 x = HALCON 的列、y = HALCON 的行，像素中心在整数坐标上，
 // 两套坐标数值上直接相等，不差半个像素；角度 θ 为度、屏幕顺时针为正（θ_BV = −φ_HALCON，S-NUM-04）。
+#include "BvProductTable.h"   // 20261007 ZJH P2 收口 m4：「品种模板」外层的解析 / 写出与下标上限（abi 唯一实现）
 #include <QByteArray>
 #include <QCoreApplication>   // 20261005 ZJH 报错文字走 QCoreApplication::translate（06 是 ERROR_DIRS）
 #include <QDir>
@@ -68,8 +69,9 @@ inline constexpr int    kBvCandMaskAll     = 31;    // 20261006 ZJH 候补启用
 // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，差异登记表 D-102）：节点参数 product 的取值。
 // −1 = 用顶层模板（画布手动编辑的那一套）；0..kBvMaxProductIndex = 用「品种模板」（参数 products）里这个品种的模板集
 inline constexpr int    kBvProductTop      = -1;
-// 20261006 ZJH 品种下标上限 = 对位品种表的品种数上限 9999 − 1（插件不能含对位模块的头，两处写死；用例 TestAlignImport 钉住）
-inline constexpr int    kBvMaxProductIndex = 9998;
+// 20261006 ZJH 品种下标上限 = 对位品种表的品种数上限 9999 − 1（插件不能含对位模块的头；用例 TestAlignImport 钉住）。
+// 20261007 ZJH P2 收口 m4：收成一处定义——取 abi 里「品种模板」契约的那一个（界面、插件、导入共用）
+inline constexpr int    kBvMaxProductIndex = abi::bvproducts::kMaxProductIndex;
 // 20261006 ZJH 已训练品种的缓存上限（参数 productCacheMax）的缺省与界：缺省 16 = BV 样例最多品种数 10 之上留余量，
 // 现场来回切的品种全在缓存里、切换不重训；上界 64 防止配错把几百个品种的模型都留在内存里（依据见差异登记表 D-102）
 // 20261006 ZJH P1-7 复核：缺省改 8。上面的估算只算了一个节点——一个位置工位最多三个本节点（目标 / 对象 / 标定），N 个位置合计 3N 份缓存，
@@ -612,12 +614,10 @@ inline QJsonObject templateSetToJson(const QVector<BvRoughTemplate>& vecTemplate
     return o;                                                                                   // 20261006 ZJH 交回
 }
 
-// 20261006 ZJH P1-7 品种下标 → 模板集（templateSetToJson 的结果）的整份「品种模板」参数文本（紧凑 JSON 对象，键 = 品种下标的十进制）
+// 20261006 ZJH P1-7 品种下标 → 模板集（templateSetToJson 的结果）的整份「品种模板」参数文本（紧凑 JSON 对象，键 = 品种下标的十进制）。
+// 20261007 ZJH P2 收口 m4：转给 abi 的唯一实现（界面写回、插件解析同一份；空表写空串 = 不分品种）
 inline QString productsToParamText(const QMap<int, QJsonObject>& mapSets) {
-    QJsonObject o;                                                                              // 20261006 ZJH 整份
-    // 20261006 ZJH 逐个品种：键用规范十进制（节点按「键 == QString::number(下标)」校验）
-    for (auto it = mapSets.cbegin(); it != mapSets.cend(); ++it) o.insert(QString::number(it.key()), it.value());
-    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));                // 20261006 ZJH 紧凑文本
+    return abi::bvproducts::toText(mapSets);                                                    // 20261007 ZJH 唯一实现
 }
 
 // 20261005 ZJH 一组模板（0..4，缺的槽给空）→ 完整的节点参数：模板 0 铺在顶层，候补 1..4 写进 candidates（JSON 数组，缺的为 null）。

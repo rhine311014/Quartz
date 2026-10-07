@@ -545,6 +545,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(m_pProps->node());
         m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
+        bvSyncTransfer(m_pProps->station(), m_pProps->node(), strKey);   // 20261007 ZJH P2 收口 M4：取图变换键同步到同一位置的其余定位节点
         refreshRoiTools();   // 20260930 ZJH 改的若是形状枚举这类开关，哪几个区域参数可框跟着变
         // 20261007 ZJH P2-5a：BV 粗定位节点的模板级键改了 = 改的是编辑缓冲，写回品种模板里的那一份（改了就生效，用户 10-04）；
         // 别的键（取图变换、修正开关…）只让条重摆（工具类型变了精定位表要换）
@@ -1203,6 +1204,7 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
         if (!m_solution.setParam(m_strStation, strL, strKey, value, m_registry, pErr)) return false;   // 校验 / 钳位 / 热更新 / 审计
         m_pProps->refresh();                              // 与面板提交同一套后续：刷新面板与另外两个窗口（引用键从不经这里写）
         emit paramCommitted(m_strStation, strL, strKey);
+        bvSyncTransfer(m_strStation, strL, strKey);       // 20261007 ZJH P2 收口 M4：粘贴的取图变换键同样同步到同一位置的其余定位节点
         return true;
     };
     auto* pCmd = new LiveParamsCommand(strCur, plan.params, fnRead, fnWrite);
@@ -2640,6 +2642,22 @@ bool FlowEditController::bvInlineAllowed(const QString& strStation, const QStrin
     m_pBvBar->showMessage(strWhy, true);                                         // 20261007 ZJH 条上说
     m_pToolBar->setHint(strWhy, true);                                           // 20261007 ZJH 顶栏也说（按钮在大图 / 属性面板上）
     return false;                                                                // 20261007 ZJH 拦下
+}
+
+void FlowEditController::bvSyncTransfer(const QString& strStation, const QString& strNode, const QString& strKey) {
+    QStringList lstSynced;   // 20261007 ZJH 同步了的节点
+    QString strErr;          // 20261007 ZJH 写失败的原因
+    const bool bOk = m_pBvEdit->syncTransfer(strStation, strNode, strKey, &lstSynced, &strErr);   // 20261007 ZJH 不是变换键 / 没映射：什么都不做
+    for (const QString& strPeer : lstSynced) emit paramCommitted(strStation, strPeer, QString());  // 20261007 ZJH 运行画面 / 设置窗口重读那几个节点
+    // 20261007 ZJH 写失败：标红点名
+    if (!bOk) {
+        m_pToolBar->setHint(strErr, true);
+        return;
+    }
+    // 20261007 ZJH 同步了：说一句（取图变换是位置级的，同一位置的定位节点一起改）
+    if (!lstSynced.isEmpty()) {
+        m_pToolBar->setHint(tr("取图变换是位置级的：已同步到同一位置的 %1").arg(lstSynced.join(tr("、"))), false);
+    }
 }
 
 void FlowEditController::runBvProductOp(const QString& strWorkstation, const std::function<void()>& fnApply) {

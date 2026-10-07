@@ -16,6 +16,8 @@
 #include <QtGlobal>         // qint64 / quint64
 #include <array>            // P1..P5
 #include <functional>       // 状态监听回调
+#include <memory>           // 20261007 ZJH P2 收口 M2：品种动作回执（shared_ptr）
+#include <mutex>            // 20261007 ZJH 回执的锁
 
 namespace quartz::align {
 
@@ -157,6 +159,10 @@ struct AlignEngineOptions {
     // 只落盘、对位仍用锁存值；真 = 修正：改了即在下一条指令生效。
     // 20261007 ZJH P2-3 评审 M1：界面（对位品种页）改品种参数同 BV 的产品设置窗——请求一次重载（AlignEngine::reloadToolParams），下一条指令就换
     bool bApplyVirtualParamsNow = false;
+    // ---- 20261007 ZJH P2 收口 M2 ----
+    // 20261007 ZJH FPEP / FPCP 回复 PLC 之前等「定位模板已同步到运行实例」回执的上限（BV 在指令里同步删 / 拷模板目录，Quartz 由监听方在
+    // 方案写线程上改节点参数、热更新到位置工位）。超时按失败回、记品种动作的失败码；0 = 不等（只看监听方当场给的结论）
+    int nProductOpAckTimeoutMs = 5000;
 };
 
 // 20261006 ZJH P2-2b FCPI 切显示工位的事件（S-CMD-17、08-UI-14）：nIndex = PLC 的 P1 原值（0 = 全部工位，k = 第 k 个工位）。
@@ -165,17 +171,62 @@ struct AlignEngineOptions {
 using AlignDisplaySwitchFn = std::function<void(int nIndex)>;
 
 // 20261006 ZJH P2-2b FPEP / FPCP 对模板的动作（BV ProductEmpty 清品种目录里的模板、ProductCopy 逐个复制各类模板库）。
-// 模板在 Quartz 里属位置工位的节点参数（P1-7 按品种切模板），引擎够不着方案，只发事件；组合根 / 界面接（P2-5），没接时只记日志
+// 模板在 Quartz 里属位置工位的节点参数（P1-7 按品种切模板），引擎够不着方案，只发事件；组合根 / 界面接（P2-5），没接时只记日志。
+// 20261007 ZJH P2 收口 M2：事件带回执，引擎等「已应用到运行实例」再回复 PLC（上限 nProductOpAckTimeoutMs）；没接监听仍只记日志（D-142 订正）
 enum class AlignProductOp {
     Cleared,   // 20261006 ZJH 品种 nDst 被清空：它的定位模板（目标 / 对象 / 标定）应一并清掉
     Copied     // 20261006 ZJH 品种 nSrc 复制到 nDst：nSrc 的定位模板应复制给 nDst
 };
+// 20261007 ZJH P2 收口 M2：品种动作的回执（D-142 订正、D-213）。引擎发事件时附一份，监听方（界面主线程 / 无头的引擎线程）把定位模板改完后
+// complete；引擎在回复 PLC 之前分片轮询 poll（照手动选点「发起 → 轮询」：看停止标志、有上限）。fnApplied 是「改动已应用到运行实例」的探针——
+// 写进方案只是第一步，位置工位要在下一拍之前把参数应用到节点，回执才算数（探针在引擎线程上调：1 应用了、0 还没、−1 失败并写原因）
+class AlignProductOpReceipt {
+public:
+    enum class State { Pending, Applied, Failed };   // 20261007 ZJH 还在等 / 已应用 / 失败
+    // 20261007 ZJH 监听方：同步做完了。bOk 假 = 没同步成（strWhy 说原因）；fnApplied 空 = 不必再等运行实例
+    void complete(bool bOk, const QString& strWhy, std::function<int(QString*)> fnApplied = {}) {
+        std::lock_guard<std::mutex> lock(m_mutex);   // 20261007 ZJH 与 poll 互斥
+        m_bDone = true;                              // 20261007 ZJH 有结论了
+        m_bOk = bOk;                                 // 20261007 ZJH 成败
+        m_strWhy = strWhy;                           // 20261007 ZJH 原因
+        m_fnApplied = std::move(fnApplied);          // 20261007 ZJH 应用探针
+    }
+    // 20261007 ZJH 引擎线程：查状态（不阻塞）。失败时 *pWhy 写原因
+    State poll(QString* pWhy) {
+        std::function<int(QString*)> fn;             // 20261007 ZJH 探针副本（锁外调）
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (!m_bDone) return State::Pending;     // 20261007 ZJH 监听方还没处理
+            if (!m_bOk) {                            // 20261007 ZJH 同步失败
+                if (pWhy != nullptr) *pWhy = m_strWhy;
+                return State::Failed;
+            }
+            fn = m_fnApplied;                        // 20261007 ZJH 拷探针
+        }
+        if (!fn) return State::Applied;              // 20261007 ZJH 不必再等运行实例
+        QString strWhy;                              // 20261007 ZJH 探针给的原因
+        const int n = fn(&strWhy);                   // 20261007 ZJH 问一次
+        if (n > 0) return State::Applied;            // 20261007 ZJH 应用了
+        if (n == 0) return State::Pending;           // 20261007 ZJH 还在队里
+        if (pWhy != nullptr) *pWhy = strWhy;         // 20261007 ZJH 应用失败
+        return State::Failed;
+    }
+
+private:
+    std::mutex m_mutex;                          // 20261007 ZJH 护下面四项
+    bool m_bDone = false;                        // 20261007 ZJH 监听方给过结论
+    bool m_bOk = false;                          // 20261007 ZJH 结论
+    QString m_strWhy;                            // 20261007 ZJH 失败原因
+    std::function<int(QString*)> m_fnApplied;    // 20261007 ZJH 应用探针
+};
+
 struct AlignProductOpEvent {
     AlignProductOp eOp = AlignProductOp::Cleared;   // 20261006 ZJH 动作
     int nSrc = -1;                                  // 20261006 ZJH 源品种（0 起；清空时为 −1）
     int nDst = -1;                                  // 20261006 ZJH 目的品种（0 起）
+    std::shared_ptr<AlignProductOpReceipt> pReceipt;   // 20261007 ZJH P2 收口 M2：回执（引擎发事件时恒给；监听方处理完 complete）
 };
-// 20261006 ZJH 品种动作的监听：在引擎线程上调，不得阻塞
+// 20261006 ZJH 品种动作的监听：在引擎线程上调，不得阻塞（20261007 ZJH P2 收口 M2：处理完在回执上 complete，引擎回复 PLC 之前等它）
 using AlignProductOpListener = std::function<void(const AlignProductOpEvent&)>;
 
 // 20261006 ZJH P2-3 虚拟对象示教的一步（BV「计算虚拟对象位置」对话框 CDlgCalcuVirtualObject 的按钮，08 §4.4.2；界面在 P2-5）。
