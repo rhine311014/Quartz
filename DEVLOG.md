@@ -2,6 +2,14 @@
 
 ## [2026-10-10]
 
+### 20:19 - Q1-6 运动输出适配器
+- **修改文件**: `src/01视觉内核/装配/AsmPlcCodec.h/.cpp`、`AsmSimStage.h/.cpp`、`AsmPlcMotion.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/AsmTestSupport.h`（新建，内存寄存器夹具）、`src/tests/TestAsmMotion.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: PLC 通用映射的地址表（命令字 B+0、状态字 B+10、结果 B+20..32、运动 B+40..47）与数值编解码（× 1000、`std::round` 半数远离零、判 int32 范围在 double 上做、低字在前）；
+  仿真平台 `AsmSimStage`（走到率、耗时、停止旗分片退出、超时、到位后锁外调「已移动」回调供虚拟场景重画）；PLC 运动 `AsmPlcMotion` 四相握手（写目标 → 请求 1 → 等到位 1 → 请求 0 → 等到位清 0，
+  失败也把请求撤回 0；已在停时一个字都不写）。用例 `TestAsmMotion` 6 例全过（「已在停不写」先加断言见红再修）。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 运动输出
+
 ### 20:00 - Q1-5 装配运行时、工步追踪与动作门控
 - **修改文件**: `src/01视觉内核/装配/AsmTrace.h/.cpp`、`AsmMotion.h`、`AsmRuntime.h/.cpp`、`AsmToolsAction.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmEngine.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增
