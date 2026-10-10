@@ -1717,6 +1717,57 @@
         </message>
     </context>
     <context>
+        <name>AsmCompute</name>
+        <message>
+            <source>目标 %1 个、对象 %2 个，对不上（每个点要一个目标、一个对象）</source>
+            <translation>%1 targets and %2 objects do not match (each point needs one target and one object)</translation>
+        </message>
+        <message>
+            <source>点数 %1 超过 %2</source>
+            <translation>Point count %1 exceeds %2</translation>
+        </message>
+        <message>
+            <source>平台类型不是 XYD（其它构型在 Q4）</source>
+            <translation>Platform type is not XYD (other kinematics come in Q4)</translation>
+        </message>
+        <message>
+            <source>第 %1 个点的目标点号 %2 与对象点号 %3 对不上</source>
+            <translation>Point %1: target point number %2 does not match object point number %3</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」（点 %2）没有有效标定</source>
+            <translation>Photo position "%1" (point %2) has no valid calibration</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」（点 %2）没有定位成功的 Mark</source>
+            <translation>Photo position "%1" (point %2) has no successfully located mark</translation>
+        </message>
+        <message>
+            <source>补偿偏置只支持 2–5 个点（现在 %1 个点）</source>
+            <translation>Compensation offsets support 2–5 points only (now %1 points)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」像素换平台失败（%2）</source>
+            <translation>Photo position "%1": pixel to platform conversion failed (%2)</translation>
+        </message>
+        <message>
+            <source>补偿失败（%1）</source>
+            <translation>Compensation failed (%1)</translation>
+        </message>
+        <message>
+            <source>目标轴修正失败（%1）</source>
+            <translation>Target axis correction failed (%1)</translation>
+        </message>
+        <message>
+            <source>求解失败（%1）</source>
+            <translation>Solving failed (%1)</translation>
+        </message>
+        <message>
+            <source>输出换算失败（%1）</source>
+            <translation>Output conversion failed (%1)</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmPlcCodec</name>
         <message>
             <source>值 %1 放大 1000 倍后超出 32 位整数，写不进 PLC</source>
@@ -1784,6 +1835,33 @@
         </message>
     </context>
     <context>
+        <name>AsmStepCore</name>
+        <message>
+            <source>拍照位置表里没有%1位置</source>
+            <translation>The photo position table has no %1 position</translation>
+        </message>
+        <message>
+            <source>装配工位没有接位置端口（没有经装配器装配）</source>
+            <translation>The assembly station has no position port (it was not assembled)</translation>
+        </message>
+        <message>
+            <source>读当前轴位失败：%1</source>
+            <translation>Reading the current axis position failed: %1</translation>
+        </message>
+        <message>
+            <source>%1没有定位成功</source>
+            <translation>%1 not located</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>点 %1 缺%2位置</source>
+            <translation>Point %1 has no %2 position</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmToolsAction</name>
         <message>
             <source>装配工位「%1」没有运行时（没有经装配器装配）</source>
@@ -1792,6 +1870,45 @@
         <message>
             <source>本轮没有动作（动作号 %1），五段都不跑</source>
             <translation>No action this cycle (action %1); no section runs</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmToolsSteps</name>
+        <message>
+            <source>装配工位「%1」没有运行时（没有经装配器装配）</source>
+            <translation>Assembly station "%1" has no runtime (it was not assembled)</translation>
+        </message>
+        <message>
+            <source>平台偏差 %1 超出限位，不下发</source>
+            <translation>Platform deviation %1 exceeds the travel limits; not sent</translation>
+        </message>
+        <message>
+            <source>装配工位没有运动输出，闭环对位动不了平台</source>
+            <translation>The assembly station has no motion output; closed-loop alignment cannot move the stage</translation>
+        </message>
+        <message>
+            <source>闭环对位被中止</source>
+            <translation>Closed-loop alignment aborted</translation>
+        </message>
+        <message>
+            <source>拍对象</source>
+            <translation>Snap object</translation>
+        </message>
+        <message>
+            <source>计算</source>
+            <translation>Calculate</translation>
+        </message>
+        <message>
+            <source>下发 %1 次仍没达标（偏差 %2）</source>
+            <translation>Still out of precision after %1 moves (deviation %2)</translation>
+        </message>
+        <message>
+            <source>下发并等到位</source>
+            <translation>Move and wait in position</translation>
+        </message>
+        <message>
+            <source>残差 %1 超出容差</source>
+            <translation>Residual %1 is out of tolerance</translation>
         </message>
     </context>
     <context>
