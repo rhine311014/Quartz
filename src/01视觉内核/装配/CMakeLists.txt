@@ -16,6 +16,14 @@ add_library(quartz_assembly STATIC
     AsmVars.cpp
     AsmCalibStore.h
     AsmCalibStore.cpp
+    # 20261010 ZJH Q1-5 工步追踪环、运动输出接口、装配运行时与目录、主干头节点「动作」
+    AsmTrace.h
+    AsmTrace.cpp
+    AsmMotion.h
+    AsmRuntime.h
+    AsmRuntime.cpp
+    AsmToolsAction.h
+    AsmToolsAction.cpp
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

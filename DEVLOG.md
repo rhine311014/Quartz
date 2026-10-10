@@ -2,6 +2,15 @@
 
 ## [2026-10-10]
 
+### 20:00 - Q1-5 装配运行时、工步追踪与动作门控
+- **修改文件**: `src/01视觉内核/装配/AsmTrace.h/.cpp`、`AsmMotion.h`、`AsmRuntime.h/.cpp`、`AsmToolsAction.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmEngine.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 装配运行时 `AsmRuntime`（一个装配工位一个：定义、当前品种的引擎变量、标定、位置端口、运动输出、追踪环；切品种先落当前品种再换）与运行时目录（工位名 → 运行时，工步按 `RunContext::strStation` 取服务，ADR 0002）；
+  工步追踪：运行器钩子喂节点开始时刻、动作节点报动作与来源、复合节点报子步，一轮结束成条（节点按执行顺序、开始偏移从本轮第一个开跑的节点起算、没跑的为 −1、第一个出错节点作一句话结论），环 50 条满丢最旧；
+  运动输出接口 `IAsmMotion`（下发并等到位、读当前轴位）。主干头节点「动作」：参数 action 是 0–5 枚举（越界在校验层就拒，坏命令不会被钳成全流程），输出五个段布尔给五个门；目录里没有本工位 → 配置错点名。
+  用例 `TestAsmEngine` 8 例 224 断言全过：真条件插件做门，动作 1–5 只跑本动作那几段、其余记不适用不判落空，动作 0 全关。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
 ### 19:54 - Q1-4 运行器钩子与装配节拍帧源
 - **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`、`StationFrameSource.h/.cpp`、`FrameClock.h/.cpp`、`src/10应用/SolutionAssembler.cpp`、`src/10应用/存储/PersistService.cpp`、`src/tests/TestAsmRunnerHooks.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改
