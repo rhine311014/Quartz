@@ -59,6 +59,8 @@ public:
     // 20261010 ZJH 评审 C1：这一次调用是不是装配工位的运行器跑的（运行器的「节点开始」钩子刚在本线程上为这个节点、这一轮登记过）。
     // 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）
     bool isProductionCall(quint64 nRunSeq, const QString& strNode) const;
+    // 20261011 ZJH Q2a-T8 卡片逐段亮起（Q1 M5）：最新一轮还没收尾时已开跑的节点（开跑顺序）；没有在跑的轮次 = 空。界面线程上轮询
+    QStringList liveNodes() const;
     void noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub);  // 复合节点调：一个子步（nStartUs 为绝对 nowUs，成条时换算成偏移）
     void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环；引擎变量这一轮改过就落一次盘（裁定 Q1-h）
     void setPersist(bool bOn);                                                     // 一轮结束落不落盘（缺省落；性能评测关掉，只量框架开销）
@@ -83,6 +85,7 @@ private:
         AsmAction                              eAction = AsmAction::None;      // 动作
         AsmSource                              eSource = AsmSource::Unknown;   // 来源
         QHash<QString, qint64>                 mapStartUs;                     // 节点 → 开始时刻（绝对 nowUs）
+        QStringList                            lstStarted;                     // 20261011 ZJH Q2a-T8 开跑顺序（同一微秒开跑也不乱）
         QHash<QString, QVector<AsmTraceSub>>   mapSubs;                        // 节点 → 子步（开始为绝对 nowUs）
         qint64                                 nFirstUs = -1;                  // 本轮第一个开跑节点的时刻
     };

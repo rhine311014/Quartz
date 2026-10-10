@@ -150,7 +150,18 @@ void AsmRuntime::noteNodeStart(quint64 nRunSeq, const QString& strNode) {
     QMutexLocker lock(&m_mutex);               // 20261010 ZJH 锁
     Pending& p = pendingOf(nRunSeq);           // 20261010 ZJH 这一轮
     p.mapStartUs.insert(strNode, nNow);        // 20261010 ZJH 记下
+    if (!p.lstStarted.contains(strNode)) p.lstStarted << strNode;   // 20261011 ZJH Q2a-T8 开跑顺序（卡片逐段亮起用）
     if (p.nFirstUs < 0 || nNow < p.nFirstUs) p.nFirstUs = nNow;   // 20261010 ZJH 本轮最早开跑的时刻
+}
+
+QStringList AsmRuntime::liveNodes() const {
+    QMutexLocker lock(&m_mutex);   // 20261011 ZJH 锁
+    // 20261011 ZJH 最新一轮（轮次号最大）里已开跑的节点；一轮收尾（finishRun）时它从攒着的表里取走，自然就空了
+    for (auto it = m_mapPending.cend(); it != m_mapPending.cbegin();) {
+        --it;
+        if (!it.value().lstStarted.isEmpty()) return it.value().lstStarted;
+    }
+    return QStringList();   // 20261011 ZJH 没有在跑的轮次
 }
 
 void AsmRuntime::noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub) {

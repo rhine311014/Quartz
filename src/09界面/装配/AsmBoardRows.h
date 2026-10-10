@@ -49,6 +49,9 @@ struct AsmCardState {
 };
 // 20261010 ZJH pLast = 最近一次触发（空 = 还没有）
 AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast);
+// 20261011 ZJH Q2a-T8 卡片逐段亮起（Q1 M5）：lstLive = 本轮还没收尾时已开跑的节点（开跑顺序）。最后一个「进行中」、前面的「本轮已跑」；
+// 不在里面的照上一轮（pLast）的结果；lstLive 空 = 没有在跑的轮次，同上一个重载
+AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast, const QStringList& lstLive);
 
 // 20261010 ZJH 卡片里逐行的细节：拍照 = 逐位置 Mark（没找到写明）；计算 = 目标轴位 A 与产品偏差 P；闭环 = 逐轮子步；复检 = 残差；动作 = 本轮动作与来源
 QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, const assembly::AsmTraceEntry* pLast);

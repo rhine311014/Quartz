@@ -2,6 +2,15 @@
 
 ## [2026-10-11]
 
+### 02:19 - Q2a-T8a 检查器文字与卡片逐段亮起
+- **修改文件**: 新建 `src/09界面/装配/AsmInspectorRows.h/.cpp`；修改 `AsmBoardRows.h/.cpp`（卡片按本轮开跑节点着色）、`src/01视觉内核/装配/AsmRuntime.h/.cpp`（liveNodes：
+  本轮开跑顺序）、`src/09界面/CMakeLists.txt`；用例 `TestAsmBoardRows`（6 条）、`TestAsmEngine`（1 条）
+- **修改类型**: 新增
+- **修改内容**: 检查器各段文字的纯函数：值文字（浮点四位、是 / 否）、字段表（变了的标出来）、参数表（上次用的 vs 现在，改过写「旧 → 新」）、
+  每个主干工步的实现说明、最近改动（从审计行挑「参数 工位/节点」，「补偿」不吃「补偿组」，最新在前）、附加内容（判定列超限值、拍照逐位置）、胶囊抬头。
+  卡片逐段亮起（Q1 M5）：运行时记本轮开跑顺序，最后一个「进行中」、前面的「本轮已跑」，收尾后按结果着色。用例先红后绿。
+- **关联功能**: Q2a 装配侧 · 检查器
+
 ### 02:11 - Q2a-T7 工步胶囊与重放
 - **修改文件**: 新建 `src/01视觉内核/装配/AsmCapsule.h`、`AsmReplay.h/.cpp`、`src/tests/TestAsmReplay.cpp`；修改 `AsmRuntime.h/.cpp`（胶囊存取）、`AsmToolsCompute.cpp`（字段改由共用函数出、交胶囊）、
   `AsmToolsSteps.cpp` / `AsmToolsCalib.cpp`（拍照、闭环、复检、标定三节点交胶囊）、两处 CMakeLists

@@ -192,6 +192,21 @@ TEST_CASE("Q1-5 动作节点: 输出本轮动作、名字、五个段布尔；�
     CHECK(table0.scalar(QStringLiteral("动作.err")).value(0).toInt() == static_cast<int>(AsmErr::UnknownCommand));
 }
 
+TEST_CASE("Q2a-T8 卡片逐段亮起的数据源：一轮还没收尾时 liveNodes 按开跑顺序给出本轮已开跑的节点（同一微秒开跑也不乱序）；收尾后为空") {
+    EngineRig rig;
+    CHECK(rig.pRt->liveNodes().isEmpty());   // 20261011 ZJH 没有在跑的轮次
+    rig.pRt->noteNodeStart(5, trunk::kAction);
+    rig.pRt->noteNodeStart(5, trunk::kGateTarget);
+    rig.pRt->noteNodeStart(5, trunk::kCapTarget);
+    CHECK(rig.pRt->liveNodes() == QStringList{trunk::kAction, trunk::kGateTarget, trunk::kCapTarget});
+    RunRecord rec;   // 20261011 ZJH 一轮收尾
+    rec.strStation = QStringLiteral("装配1");
+    rec.nRunSeq = 5;
+    rec.bHasFrame = true;
+    rig.pRt->finishRun(rec);
+    CHECK(rig.pRt->liveNodes().isEmpty());
+}
+
 TEST_CASE("Q1-5 工步追踪: 一次触发一条——动作、来源、件号、节点按顺序，真跑的有单调开始偏移、没跑的没有") {
     EngineRig rig;
     rig.runAction(static_cast<int>(AsmAction::Full), 7, static_cast<int>(AsmSource::Plc));

@@ -108,6 +108,20 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
     return cols;   // 20261010 ZJH 交回
 }
 
+AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast, const QStringList& lstLive) {
+    const qsizetype n = lstLive.indexOf(strNode);   // 20261011 ZJH 这一轮开跑了没有
+    if (n < 0) return asmCardState(strNode, pLast);   // 20261011 ZJH 没开跑：照上一轮
+    AsmCardState s;                                   // 20261011 ZJH 本轮的
+    if (n == lstLive.size() - 1) {
+        s.strStatus = QCoreApplication::translate("AsmBoardRows", "进行中");   // 20261011 ZJH 最后一个开跑的：正在跑
+        s.eTone = ResultTone::Warn;
+    } else {
+        s.strStatus = QCoreApplication::translate("AsmBoardRows", "本轮已跑");   // 20261011 ZJH 前面的：跑完了，结论等这一轮收尾
+        s.eTone = ResultTone::Dim;
+    }
+    return s;   // 20261011 ZJH 交回（耗时与原因等这一轮收尾再给）
+}
+
 bool asmIsGate(const QString& strNode) {
     // 20261010 ZJH 按主干清单认（不另抄一份门名单，模板改了这里自动跟上）
     for (const assembly::AsmTrunkStep& st : assembly::trunkSteps(assembly::AssemblyDef())) {
