@@ -127,10 +127,10 @@ int main(int argc, char* argv[]) {
             d.mapObjects.insert(i + 1, AsmMark{true, po.dX, po.dY, 0.8, 0.9, a0, 0, QStringLiteral("O%1").arg(i + 1)});        // 20261010 ZJH 对象 Mark
         }
     });
-    // 20261010 ZJH 标定：四个位置各一份（同一点的目标与对象共用一台相机，标定相同）
+    // 20261010 ZJH 标定：同一点的目标与对象共用一台相机，标定相同；20261011 ZJH Q2a-T4 按「相机/用途」存
     for (int i = 0; i < 2; ++i) {
-        pRt->calib().setCalib(QStringLiteral("T%1").arg(i + 1), sc.calib(i));   // 20261010 ZJH 目标位置
-        pRt->calib().setCalib(QStringLiteral("O%1").arg(i + 1), sc.calib(i));   // 20261010 ZJH 对象位置
+        pRt->calib().setCalibFor(QStringLiteral("C%1").arg(i + 1), AsmRole::Target, sc.calib(i));   // 20261010 ZJH 目标
+        pRt->calib().setCalibFor(QStringLiteral("C%1").arg(i + 1), AsmRole::Object, sc.calib(i));   // 20261010 ZJH 对象
     }
     pDir->add(pRt);   // 20261010 ZJH 进目录：工步按工位名「装配1」找到它
     // 20261010 ZJH 基线的输入：与对位计算工步从引擎变量 + 标定拼出来的完全一样

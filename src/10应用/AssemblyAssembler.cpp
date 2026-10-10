@@ -70,9 +70,13 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
             assembly::AsmCalibStore calib(dataDirOf(st.strName) + QStringLiteral("/calib.json"));
             QString strWarn;
             calib.load(&strWarn);
+            QStringList lstMigrate;                   // 20261011 ZJH Q2a-T4 旧文件先迁（不迁的话落盘写 v2 时旧条目就丢了）
+            calib.migrateLegacy(def, &lstMigrate);
+            for (const QString& s : lstMigrate) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(st.strName, s));   // i18n: skip（日志）
+            // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份
             for (const assembly::AsmPosition& p : def.vecPositions) {
                 align::CalibInfo info;
-                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalib(p.strName, info);
+                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalibFor(p.strCamera, p.eRole, info);
             }
             if (!calib.save(&strErr)) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」写标定失败：%2").arg(st.strName, strErr));
         }

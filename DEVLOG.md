@@ -2,6 +2,15 @@
 
 ## [2026-10-11]
 
+### 01:18 - Q2a-T4 标定按相机与用途存
+- **修改文件**: `src/01视觉内核/装配/AsmCalibStore.h/.cpp`（version 2）、`AsmRuntime.cpp`（打开时迁移并落盘）、`AsmStepCore.cpp`（计算输入按位置的相机与用途取标定）、
+  `src/10应用/AssemblyAssembler.cpp`（自动标定先迁再按新键写）、`src/10应用/评测/AsmBench.cpp`；用例 `src/tests/TestAsmVars.cpp`（6 条新、1 条改）、`AsmTestSupport.h`、`TestAsmUi.cpp`、`TestAsmVsAlignEngine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 标定键由位置名改成「相机/用途」（一台相机同一用途的几个位置共用一份，位置改名、两个位置互换名字不丢不串，收 Q1 M4）；每份另存走位像点、求精增量、走位轴位、逐点残差、
+  最大残差、时刻、来源位置。读 Q1 的 version 1 先放旧条目，运行时打开时按拍照位置表迁移（同一键几份不一样留位置表里靠前的、不在表里的丢掉，都告警）并立即落盘 version 2，
+  原文件另存 .v1；版本认不得、v2 里有一份字段不全按坏文件（按空起、另存 .bad）。用例先红后绿，装配 131 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 标定
+
 ### 01:05 - Q2a-T3 计算段五个工步与参数镜像
 - **修改文件**: 新建 `src/01视觉内核/装配/AsmToolsCompute.h/.cpp`（像素转世界 / 补偿 / 对位求解 / 超限与精度判定 / 运动输出）、`AsmToolHelpers.h`（内置工具共用的字段与参数造法）；
   修改 `AsmTrunk.h/.cpp`（主干 v2：计算段五个工步）、`AsmToolsSteps.h/.cpp`（删「对位计算」、闭环精度改取判定节点）、`AsmRuntime.h/.cpp`（主干节点参数镜像、本轮上下文）、

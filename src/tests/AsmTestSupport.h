@@ -284,7 +284,7 @@ struct AsmStepRig {
         pRt = std::make_shared<quartz::assembly::AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
-        for (const quartz::assembly::AsmPosition& pos : def.vecPositions) pRt->calib().setCalib(pos.strName, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        for (const quartz::assembly::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
         pRt->setPositionPort(pPort.get());
         if (bMotion) pRt->setMotion(pStage);
         pDir->add(pRt);

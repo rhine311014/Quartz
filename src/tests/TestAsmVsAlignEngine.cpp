@@ -160,7 +160,7 @@ TEST_CASE("Q1-10 与 AlignEngine FACO 逐位相同：N = 2 / 4，平台在拍目
             }
         });
         for (const quartz::assembly::AsmPosition& pos : asmRig.pRt->def().vecPositions) {
-            asmRig.pRt->calib().setCalib(pos.strName, sim.trueCalib(pos.nPoint - 1, Axis3()));   // 20261011 ZJH 点 k 用相机 k 的真标定
+            asmRig.pRt->calib().setCalibFor(pos.strCamera, pos.eRole, sim.trueCalib(pos.nPoint - 1, Axis3()));   // 20261011 ZJH 点 k 用相机 k 的真标定
         }
         const quartz::abi::ResultTable t = asmRig.compute(1);
         INFO("像素转世界：", t.scalar(QStringLiteral("像素转世界.ok")).value(0).toBool());

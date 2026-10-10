@@ -167,7 +167,7 @@ struct AsmUiRig {
         pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
-        for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalib(pos.strName, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
         pRt->setPositionPort(pPort.get());
         pRt->setMotion(pStage);
         pDir->add(pRt);

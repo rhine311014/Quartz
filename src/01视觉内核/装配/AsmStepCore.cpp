@@ -196,7 +196,8 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
                 pt.img.dAngle = it.value().dAngle;
                 pt.axis = it.value().axis;
             }
-            if (!rt.calib().calib(pPos->strName, &pt.calib)) pt.calib.bValid = false;   // 20261010 ZJH 没标定：计算核心报「没有有效标定」
+            // 20261010 ZJH 没标定：计算核心报「没有有效标定」；20261011 ZJH Q2a-T4 按这个位置的相机与用途取（位置改名 / 互换名字不丢不串）
+            if (!rt.calib().calibFor(pPos->strCamera, pPos->eRole, &pt.calib)) pt.calib.bValid = false;
             (eRole == AsmRole::Target ? in.vecTargets : in.vecObjects).push_back(pt);
         }
     }

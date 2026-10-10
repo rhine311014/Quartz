@@ -37,6 +37,15 @@ bool AsmRuntime::open(QStringList* pWarnings) {
     strWarn.clear();
     m_calib.load(&strWarn);                       // 20261010 ZJH 标定
     if (!strWarn.isEmpty()) lstWarn << strWarn;
+    // 20261011 ZJH Q2a-T4 Q1 的旧标定（按位置名）按当前拍照位置表迁成「相机/用途」，迁完立即落盘 version 2（原文件另存 .v1）：
+    // 拖到下一次标定才存的话，这期间位置一改名，下次启动旧条目就按新名字对不上了——Q1 M4 要防的正是这个
+    if (m_calib.legacyCount() > 0) {
+        m_calib.migrateLegacy(def(), &lstWarn);   // 20261011 ZJH 迁（丢掉 / 冲突的告警追加进来）
+        QString strErr;                           // 20261011 ZJH 落盘失败的原因
+        if (!m_calib.save(&strErr)) {
+            lstWarn << QCoreApplication::translate("AsmRuntime", "旧标定迁成新格式后落盘失败（%1）：这次照常用，下次启动再迁一次").arg(strErr);
+        }
+    }
     for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 刚读进来：与盘上一致，不必再写
     if (pWarnings) *pWarnings = lstWarn;   // 20261010 ZJH 交回告警
