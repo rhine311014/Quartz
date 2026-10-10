@@ -73,6 +73,7 @@ namespace quartz::ui {
 class BvTemplateBar;   // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 模板」条
 class EditorToolBar;
 class FlowCanvas;
+class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
 // 20260909 ZJH U1-d Task 6：Task 4 里本窗口还持着 NodeSetupController / PreviewStripSetupView 两个指针（图上
 // 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
 // 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
@@ -189,6 +190,17 @@ public:
     // 调机态里真正的选中在**画布/流程清单**上（两者双向同步），所以由本控制器来回答。
     QString currentStation() const { return m_strStation; }
     QString currentNode() const;
+
+    // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（设计 §3、§4.3）：名字一律是草稿名；每个都是一步撤销的宏、经现有守卫
+    // （结构锁、节点锁、参数锁、权限）；失败返回假 / 空并在 *pWhy 说原因（同时写顶栏提示），草稿与方案原样
+    QString insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy);   // 插到 strAnchor 下方（空 = 最后），自动连图与基准；返回新节点名
+    bool connectParam(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField, QString* pWhy);   // 参数接到 源.字段（不在上游先加边）
+    bool disconnectParam(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);   // 参数不再读这个源；因此不带数据的边一起删
+    bool addTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);      // 加一条只定先后的边
+    bool removeTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);   // 删一条不带数据的边
+    const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
+    void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
+    const vision::ToolRegistry& toolRegistry() const { return m_registry; }            // 注册表（候选、连线分类要它）
 
     // 20260925 ZJH A1：**换型前先给草稿一个了断**。返回真 = 可以接着换型。
     // 草稿不脏（或还没载过工位）直接放行；脏了走与切工位完全相同的三选一（askDraft）：
@@ -354,6 +366,9 @@ private:
     // 20260926 ZJH D1-A2：画布把参数粘到**已应用**的节点上：逐键直写方案（与属性面板同一口径：热更新、审计），
     // 进画布撤销栈（LiveParamsCommand）。文件 / 目录 / 区域 / 按钮 / 模板类的键不粘（与 B7 推参数同一规则）
     void pasteParamsToLive(const QString& strCur, const abi::ParamSet& params);
+    // 20261011 ZJH Q2b-T3：写一个已应用节点的一个参数的撤销命令（读写每次按草稿名现找方案节点，与粘贴参数同一套；不 push）
+    LiveParamsCommand* makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value);
+    bool failEdit(const QString& strWhy, QString* pWhy);   // 20261011 ZJH Q2b-T3：写顶栏提示（红）、填 *pWhy、返回假
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
     // 20261004 ZJH noticeRebuildPending（离开 / 关窗时说一句「运行尚未重建」）删了：运行欠的那次重装由「启动」/ 切回生产态还

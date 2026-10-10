@@ -1626,6 +1626,45 @@ bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
     return true;
 }
 
+bool FlowCanvas::connectPlain(const QString& strFrom, const QString& strTo) {
+    if (!m_pModel) return false;   // 20261011 ZJH 防御
+    // 20261011 ZJH 连进锁着的节点（卡槽、阶段门、定位节点）一律拒（同 connectWithBind）
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return false;
+    }
+    QString strErr;   // 20261011 ZJH 成环 / 重复 / 不存在的原因
+    if (!m_pModel->connect(strFrom, strTo, &strErr)) {
+        emit rejected(strErr);
+        return false;
+    }
+    m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 20261011 ZJH 已经连上：第一次 redo 跳过（边加在末尾，不改目标已有的第一个前驱）
+    rebuildScene();          // 20261011 ZJH 图元跟上（藏着的画布也要对：它是选中来源）
+    emit modelChanged();     // 20261011 ZJH 改了就生效：排同步
+    return true;
+}
+
+bool FlowCanvas::disconnectEdge(const QString& strFrom, const QString& strTo) {
+    if (!m_pModel) return false;   // 20261011 ZJH 防御
+    if (m_pModel->edgeIndex(strFrom, strTo) < 0) {
+        emit rejected(tr("「%1」与「%2」之间没有连线").arg(strFrom, strTo));
+        return false;
+    }
+    if (m_bSelectionLocked) {
+        emit rejected(tr("正在编辑 ROI，已锁定，无法删除"));
+        return false;
+    }
+    // 20261011 ZJH 连进锁着节点的线是结构（同 deleteWire）
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return false;
+    }
+    disconnectWithRebind(strFrom, strTo);   // 20261011 ZJH 与右键删线同一条路：经命令断、连带改绑下游输入图
+    rebuildScene();                         // 20261011 ZJH 图元跟上
+    emit modelChanged();
+    return true;
+}
+
 // ---------------------------------------------------------------- 背景
 
 void FlowCanvas::drawBackground(QPainter* pPainter, const QRectF& rcExposed) {

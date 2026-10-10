@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 05:33 - Q2b-T3 编辑器的插入与连接写入口
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（insertTool / connectParam / disconnectParam / addTrigger / removeTrigger、undoRedo 抽成成员、makeLiveParamCommand）、
+  `src/09界面/编辑器/FlowCanvas.h/.cpp`（connectPlain：只连线不改绑图；disconnectEdge：与右键删线同一条路；nodeLockReasonOf）、新建 `src/tests/TestToolFlowUi.cpp`（子进程场景 edit）、`src/tests/TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工具流程与工具工作区的唯一写入口，一律一步撤销的宏、经现有守卫：插入接在锚点下并自动连图；连接参数时源不在上游先加边（加在末尾不改第一前驱）、
+  先同步拓扑再经 LiveParamsCommand 写方案；断开只删因此不再带数据的边；触发增删（带数据的边不许当触发删）。五处变异核验全部转红。
+- **关联功能**: Q2b 检测工位编辑
+
 ### 05:21 - Q2b-T2 插入计划与连接候选
 - **修改文件**: 新建 `src/09界面/工具流程/ToolConnect.h/.cpp`、`src/tests/TestToolConnect.cpp`；修改 `src/09界面/编辑器/FieldPicker.h/.cpp`（fieldCandidatesFrom：候选工具由调用方给）、两处 CMakeLists
 - **修改类型**: 新增 / 修改

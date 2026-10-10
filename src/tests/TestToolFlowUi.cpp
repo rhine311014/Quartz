@@ -1,0 +1,258 @@
+// 20261011 ZJH Q2b 检测工位 MERLIC 两栏编辑的界面用例（设计 docs/superpowers/specs/2026-10-11-quartz-q2b-inspection-editor-design.md）。
+// 同 TestAsmUi / TestBvTemplateUi 的做法：本测试进程只有 QCoreApplication，界面在子进程里跑（自己这个 exe 带 --toolflow-ui-child <场景> <根目录>，
+// TestMain 拦下、不进 doctest）；子进程 offscreen、设置与日志一律写临时根目录、工程师登录、std::_Exit 收尾；父进程只看退出码与输出。
+//
+// 场景：
+//   edit   Q2b-T3 编辑器的写入口：插入工具（接在锚点下、自动连图、进方案、一步撤销）、连接参数（在上游 / 要先加边）、断开（边的去留）、触发增删
+#include <doctest/doctest.h>
+
+#include "FlowCanvasModel.h"     // 草稿
+#include "FlowEditController.h"  // 被测：编辑器
+#include "Logger.h"              // 子进程日志写临时目录
+#include "Paths.h"               // 子进程根目录
+#include "PermGuard.h"           // 工程师登录
+#include "PluginHost.h"          // 插件注册表
+#include "Solution.h"            // 内存方案
+#include "ToolFlowGeometry.h"    // 连线分类
+#include "ToolRegistry.h"        // 注册表
+
+#include <QApplication>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+#ifdef _WIN32
+#include <crtdbg.h>    // Debug CRT 的报告方式（断言不弹框）
+#include <windows.h>   // SetErrorMode：崩溃不弹 WER 对话框
+#endif
+
+using namespace quartz::ui;
+namespace qv = quartz::vision;
+
+namespace {
+
+// ============================================================================
+// 20261011 ZJH 子进程一侧
+// ============================================================================
+
+constexpr const char* kSt = "S1";   // 20261011 ZJH 工位名（ASCII：命令行与日志里好认）
+int g_nFails = 0;                   // 20261011 ZJH 本场景失败条数
+
+// 20261011 ZJH 断言：不过就打一行 FAIL 并计数（不中断场景，后面的照样跑）
+void expect(bool bOk, const char* szWhat, const QString& strDetail = QString()) {
+    if (bOk) return;
+    ++g_nFails;
+    std::printf("FAIL %s %s\n", szWhat, qPrintable(strDetail));
+    std::fflush(stdout);
+}
+
+// 20261011 ZJH 处理事件若干毫秒（0 ms 同步计时器、排队的信号）
+void pump(int nMs) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+}
+
+// 20261011 ZJH 节点
+qv::FlowNode mk(const QString& strName, const QString& strType) {
+    qv::FlowNode n;
+    n.strName = strName;
+    n.strType = strType;
+    return n;
+}
+
+// 20261011 ZJH 子进程的被测环境：注册表、方案（一个检测工位）、编辑器
+struct ToolUiRig {
+    qv::ToolRegistry registry;                     // 20261011 ZJH 插件注册表
+    qv::Solution sol;                              // 20261011 ZJH 内存方案
+    std::unique_ptr<FlowEditController> pEditor;   // 20261011 ZJH 编辑器（堆上：_Exit 前不析构）
+
+    bool setUp(const QString& strRoot) {
+        qv::PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);   // 20261011 ZJH 真插件
+        qv::StationDef st;                         // 20261011 ZJH 检测工位：图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
+        st.strName = QString::fromLatin1(kSt);
+        st.strExecutor = QStringLiteral("local");  // 20261011 ZJH 本机执行（编辑器只编本机工位）
+        st.flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"))
+                      << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+                      << mk(QStringLiteral("斑点"), QStringLiteral("Blob")) << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+        st.flow.nodes[2].params.set(QStringLiteral("nodeA"), QStringLiteral("形状匹配"));   // 20261011 ZJH 位置修正读形状匹配
+        auto fnLink = [&st](const char* a, const char* b) { st.flow.edges << qv::FlowEdge{QString::fromUtf8(a), QString::fromUtf8(b)}; };
+        fnLink("图像源", "形状匹配");
+        fnLink("形状匹配", "位置修正");
+        fnLink("位置修正", "卡尺");
+        fnLink("位置修正", "斑点");
+        fnLink("卡尺", "判定");
+        fnLink("斑点", "判定");
+        sol.stations.push_back(st);
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261011 ZJH 工程师（改结构、改参数）
+        pEditor = std::make_unique<FlowEditController>(sol, registry, strRoot + QStringLiteral("/sol.json"));
+        pEditor->openStation(QString::fromLatin1(kSt));
+        pump(50);
+        return pEditor->currentStation() == QString::fromLatin1(kSt);
+    }
+    // 20261011 ZJH 方案里的流程
+    const qv::Flow& live() const { return sol.station(QString::fromLatin1(kSt))->flow; }
+    // 20261011 ZJH 方案里某节点某参数（没写 = 空）
+    QString liveParam(const QString& strNode, const QString& strKey) const {
+        const qv::FlowNode* p = live().node(strNode);
+        return p ? p->params.value(strKey).toString() : QStringLiteral("<no node>");
+    }
+    // 20261011 ZJH 方案里有没有这条边
+    bool liveEdge(const QString& a, const QString& b) const {
+        for (const qv::FlowEdge& e : live().edges) {
+            if (e.strFrom == a && e.strTo == b) return true;
+        }
+        return false;
+    }
+    // 20261011 ZJH 草稿里有没有这条边
+    bool draftEdge(const QString& a, const QString& b) const { return pEditor->draftModel().edgeIndex(a, b) >= 0; }
+};
+
+// 20261011 ZJH 场景 edit（Q2b-T3）
+int scenarioEdit(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    QString strWhy;
+    // 20261011 ZJH ① 插入：接在位置修正下面、自动连图、选中、进方案
+    const QString strNew = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("位置修正"), &strWhy);
+    pump(100);
+    expect(!strNew.isEmpty(), "insert returns the new name", strWhy);
+    std::printf("info inserted=%s\n", qPrintable(strNew));
+    expect(pEd->draftModel().flow().predecessors(strNew) == QStringList{QStringLiteral("位置修正")}, "new tool hangs below the anchor");
+    expect(pEd->draftModel().imageInputOf(strNew) == QStringLiteral("图像源.image"), "image auto-wired to the nearest upstream image",
+           pEd->draftModel().imageInputOf(strNew));
+    expect(pEd->currentNode() == strNew, "new tool selected", pEd->currentNode());
+    expect(pRig->live().node(strNew) != nullptr && pRig->liveEdge(QStringLiteral("位置修正"), strNew), "insert applied into the solution");
+    // 20261011 ZJH ② 一步撤销 / 重做
+    pEd->undoRedo(true);
+    pump(100);
+    expect(pEd->draftModel().flow().node(strNew) == nullptr && pRig->live().node(strNew) == nullptr, "one undo removes the inserted tool");
+    pEd->undoRedo(false);
+    pump(100);
+    expect(pRig->live().node(strNew) != nullptr && pRig->liveEdge(QStringLiteral("位置修正"), strNew), "redo re-inserts it");
+    // 20261011 ZJH ③ 连接：判定的规则 1 ← 卡尺.value（卡尺已在上游：不加边）
+    const qsizetype nEdges0 = pRig->live().edges.size();
+    expect(pEd->connectParam(QStringLiteral("判定"), QStringLiteral("rule1Left"), QStringLiteral("卡尺"), QStringLiteral("value"), &strWhy), "connect upstream field", strWhy);
+    pump(100);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule1Left")) == QStringLiteral("卡尺.value"), "param written to the solution",
+           pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule1Left")));
+    expect(pRig->live().edges.size() == nEdges0, "no edge added for an upstream source");
+    // 20261011 ZJH ④ 连接：判定的规则 2 ← 新卡尺.value（新卡尺不在判定上游：先加边再写参数），一步撤销两样都回去
+    expect(pEd->connectParam(QStringLiteral("判定"), QStringLiteral("rule2Left"), strNew, QStringLiteral("value"), &strWhy), "connect a parallel tool", strWhy);
+    pump(100);
+    expect(pRig->liveEdge(strNew, QStringLiteral("判定")) && pRig->draftEdge(strNew, QStringLiteral("判定")), "edge added for a non-upstream source");
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")) == strNew + QStringLiteral(".value"), "param written after the edge");
+    expect(pEd->draftModel().flow().predecessors(QStringLiteral("判定")).first() == QStringLiteral("卡尺"), "first predecessor unchanged (edge appended)");
+    pEd->undoRedo(true);
+    pump(100);
+    expect(!pRig->liveEdge(strNew, QStringLiteral("判定")) && !pRig->draftEdge(strNew, QStringLiteral("判定")), "one undo removes the edge");
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")) != strNew + QStringLiteral(".value"), "one undo restores the param",
+           pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")));
+    pEd->undoRedo(false);
+    pump(100);
+    expect(pRig->liveEdge(strNew, QStringLiteral("判定")) && pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")) == strNew + QStringLiteral(".value"),
+           "redo restores edge and param");
+    // 20261011 ZJH ⑤ 断开规则 2：这条边只为它连的 → 一起删
+    expect(pEd->disconnectParam(QStringLiteral("判定"), QStringLiteral("rule2Left"), strNew, &strWhy), "disconnect the parallel tool", strWhy);
+    pump(100);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")).isEmpty(), "param cleared");
+    expect(!pRig->liveEdge(strNew, QStringLiteral("判定")) && !pRig->draftEdge(strNew, QStringLiteral("判定")), "edge dropped with the data");
+    // 20261011 ZJH ⑥ 断开规则 1 的卡尺：判定点名里还有卡尺 → 边留
+    expect(pEd->connectParam(QStringLiteral("判定"), QStringLiteral("useNodes"), QStringLiteral("卡尺"), QStringLiteral("ok"), &strWhy), "connect useNodes", strWhy);
+    pump(100);
+    expect(pEd->disconnectParam(QStringLiteral("判定"), QStringLiteral("rule1Left"), QStringLiteral("卡尺"), &strWhy), "disconnect rule1", strWhy);
+    pump(100);
+    expect(pRig->liveEdge(QStringLiteral("卡尺"), QStringLiteral("判定")), "edge kept while another param still reads it");
+    // 20261011 ZJH ⑦ 输入图不给断开
+    expect(!pEd->disconnectParam(QStringLiteral("卡尺"), QStringLiteral("imageFrom"), QStringLiteral("图像源"), &strWhy) && !strWhy.isEmpty(), "image input cannot be disconnected");
+    // 20261011 ZJH ⑧ 触发：斑点 → 新卡尺（并行支路，只定先后）；带数据的边不许当触发删
+    expect(pEd->addTrigger(QStringLiteral("斑点"), strNew, &strWhy), "add trigger", strWhy);
+    pump(100);
+    expect(pRig->liveEdge(QStringLiteral("斑点"), strNew), "trigger edge applied");
+    expect(quartz::ui::toolEdgeKind(pEd->draftModel().effectiveFlow(), &pRig->registry, QStringLiteral("斑点"), strNew) == ToolEdgeKind::Trigger, "trigger edge is a trigger");
+    expect(!pEd->addTrigger(QStringLiteral("斑点"), strNew, &strWhy), "duplicate trigger refused");
+    expect(!pEd->removeTrigger(QStringLiteral("位置修正"), QStringLiteral("卡尺"), &strWhy), "data edge not removable as a trigger");
+    expect(pEd->removeTrigger(QStringLiteral("斑点"), strNew, &strWhy), "remove trigger", strWhy);
+    pump(100);
+    expect(!pRig->liveEdge(QStringLiteral("斑点"), strNew), "trigger edge removed from the solution");
+    // 20261011 ZJH ⑨ 拒绝不留半截：没装的工具、成环的触发
+    const qsizetype nNodes = pRig->live().nodes.size();
+    expect(pEd->insertTool(QStringLiteral("NoSuchTool"), QStringLiteral("没有"), QString(), &strWhy).isEmpty() && pRig->live().nodes.size() == nNodes, "unknown tool refused, nothing changed");
+    expect(!pEd->addTrigger(QStringLiteral("判定"), QStringLiteral("卡尺"), &strWhy), "cycle-making trigger refused");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 20261011 ZJH 父进程一侧
+// ============================================================================
+
+int runToolUiChildProcess(const QString& strScenario, QString* pOut) {
+    QTemporaryDir root;
+    if (!root.isValid()) return -100;
+    QProcess proc;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));   // 20261011 ZJH offscreen 要它才有中文字形
+    proc.setProcessEnvironment(env);
+    proc.setProcessChannelMode(QProcess::MergedChannels);
+    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--toolflow-ui-child"), strScenario, root.path()});
+    if (!proc.waitForStarted(10000)) return -101;
+    if (!proc.waitForFinished(120000)) {
+        proc.kill();
+        proc.waitForFinished(5000);
+        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");
+        return -102;
+    }
+    *pOut = QString::fromLocal8Bit(proc.readAll());
+    if (proc.exitStatus() != QProcess::NormalExit) return -103;
+    return proc.exitCode();
+}
+
+}  // namespace
+
+// 20261011 ZJH 子进程入口（TestMain 见到 --toolflow-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
+int runToolFlowUiChild(int argc, char** argv) {
+#ifdef _WIN32
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
+    if (argc < 4) return 90;
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("QuartzToolUiChildTest"));   // 20261011 ZJH 设置写到别处
+    QCoreApplication::setApplicationName(QStringLiteral("QuartzToolUiChildTest"));
+    const QString strScenario = QString::fromLocal8Bit(argv[2]);
+    const QString strRoot = QString::fromLocal8Bit(argv[3]);
+    QSettings::setDefaultFormat(QSettings::IniFormat);                                 // 20261011 ZJH 设置一律写临时目录（不碰用户注册表）
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, strRoot + QStringLiteral("/settings"));
+    quartz::foundation::Paths::setRoot(strRoot);                                       // 20261011 ZJH 日志 / 审计落临时根
+    quartz::foundation::LoggerConfig logCfg;
+    logCfg.strDir = strRoot + QStringLiteral("/logs");
+    quartz::foundation::Logger::instance().start(logCfg);
+    int nRc = 91;
+    if (strScenario == QStringLiteral("edit")) nRc = scenarioEdit(strRoot);
+    else std::printf("FAIL unknown scenario\n");
+    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
+    std::fflush(stdout);
+    std::_Exit(nRc);
+}
+
+TEST_CASE("Q2b-T3 编辑器写入口：插入接在锚点下并自动连图、一步撤销；连接参数先拓扑后参数、一步撤销；断开只删不再带数据的边；触发增删；拒绝不留半截") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("edit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
