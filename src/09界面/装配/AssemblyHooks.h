@@ -61,6 +61,9 @@ struct AssemblyHooks {
     // 20261011 ZJH Q2a-T11 改卡槽表（设计 §6：挂 / 摘 / 改挂法）。与改位置表同一套：忙时拒（方案不动）→ 改卡槽表、挂进位置工位 / 记录工位、记审计 → 全量重装 → 重铺。
     // 返回真 = 卡槽表已进方案（*pErr 非空时是附带告警，例如重装没成）
     std::function<bool(const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots, QString* pErr)> fnApplySlots;
+    // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：改当前品种的一个补偿量（行 = 组号 0–24 / 基础 / 目标，轴 0 X / 1 Y / 2 D）：改引擎变量、落盘、记审计；
+    // 当前值从 fnStatus 的引擎变量快照取
+    std::function<bool(const QString& strStation, int nRow, int nAxis, double dValue, QString* pErr)> fnSetOffset;
 };
 
 }  // namespace quartz::ui

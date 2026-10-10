@@ -41,6 +41,7 @@
 #include "AppMode.h"             // 调机态
 #include "AppSettings.h"         // 设置作用域（子进程写临时目录）
 #include "EditorToolBar.h"       // 编辑器顶栏（锁定的说明）
+#include "FlowCanvas.h"          // 20261011 ZJH Q2a 评审：往锁定节点连线被拒
 #include "FlowEditController.h"  // 真编辑器
 #include "FlowListView.h"        // 流程清单（锁定场景发它的请求信号）
 #include "FrameClock.h"          // 节拍器
@@ -274,6 +275,11 @@ struct AsmUiRig {
         hooks.fnNodeParams = [pRtCopy](const QString& strSt, const QString& strNode) {
             return strSt == kAsm ? pRtCopy->nodeParams(strNode) : quartz::abi::ParamSet();
         };
+        // 20261011 ZJH Q2a 评审 I3：改补偿量（与组合根同一个运行时函数：改引擎变量、落盘、记审计）
+        hooks.fnSetOffset = [pRtCopy](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+            if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
+            return pRtCopy->setOffset(nRow, nAxis, dValue, pErr);
+        };
         hooks.fnAudit = [](const QString&, const QString&) {
             quartz::foundation::Logger::instance().flush();   // 20261011 ZJH 等写线程排空
             return g_pAudit ? g_pAudit->snapshot() : QStringList();
@@ -437,6 +443,13 @@ int scenarioInspector() {
     std::printf("info changed=%s params=%s\n", qPrintable(pInsp->changedKeys().join(QLatin1Char(','))), qPrintable(pInsp->changedParamKeys().join(QLatin1Char(','))));
     expect(pInsp->replayOk() && pInsp->changedKeys().contains(QStringLiteral("offX")), "replay after param change shows the diff");
     expect(pInsp->changedParamKeys().contains(QStringLiteral("group")), "param table marks the changed key");
+    // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：补偿节点页有补偿量表（基础 / 目标 / 25 组），改一格就写进引擎变量、落盘、记审计
+    std::printf("info offsetRows=%d\n", pInsp->offsetRowCount());
+    expect(pInsp->offsetRowCount() == 2 + qa::kAsmOffsetGroups, "compensation page lists base, target and 25 groups");
+    expect(pInsp->setOffsetCell(2 + 4, 0, 0.125), "edit group 4 X");   // 20261011 ZJH 行：0 基础、1 目标、2 起组 0
+    expect(pumpUntil([pRig] { return pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125; }, 2000), "group 4 X written to engine variables");
+    expect(auditCount(QStringLiteral("补偿量")) >= 1, "offset edit audited");
+    expect(!pInsp->setOffsetCell(1, 2, 1.0), "target offset has no angle cell");
     // 20261011 ZJH Q1 M8：真鼠标点卡片——节点激活排到鼠标事件处理完之后（激活里可能重建卡片，处理函数里不能再碰卡片）
     QSignalSpy spy(pBoard, &AsmStageBoard::nodeActivated);
     expect(pBoard->pressCard(qa::trunk::kJudge), "mouse press delivered to the judge card");
@@ -605,6 +618,9 @@ int scenarioSlot() {
     pBoard->setAvailableTools({QStringLiteral("Blob")});
     expect(!pBoard->addSlot(1, QStringLiteral("DataCode")), "a tool missing from the registry is not offered");
     pBoard->setAvailableTools(pRig->registry.typeNames());
+    // 20261011 ZJH 评审 I5：贴后质检的位置下拉只列对象位置（复检只拍对象，挂到目标上永远不跑）
+    expect(!pBoard->addSlot(4, QStringLiteral("Blob"), QStringLiteral("目标1")), "stage 4 does not offer target positions");
+    pBoard->setAvailableTools(pRig->registry.typeNames() + QStringList{QStringLiteral("_")});   // 20261011 ZJH 换一份候选：卡槽区重建，收起刚才展开的编辑行
     // 20261011 ZJH ① 阶段 1 挂二维码：缺省位置对象1、缺省影响回复
     expect(pBoard->addSlot(1, QStringLiteral("DataCode")), "add a code reader to stage 1");
     expect(pumpUntil([&] { return pRig->nAppliedSlots == 1; }, 3000), "slot applied through the hook");
@@ -686,6 +702,14 @@ int scenarioSlot() {
     auto* pBar = qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget());
     std::printf("info lockHint=%s\n", qPrintable(pBar ? pBar->hintText() : QString()));
     expect(pBar && pBar->hintText().contains(QStringLiteral("阶段板")), "toolbar says slots are managed on the stage board");
+    // 20261011 ZJH 评审（次要 10 升重要）：往锁定的卡槽拉一根线也要拒——多一个前驱会让阶段门失效（「或」汇合）
+    auto* pCanvas = qobject_cast<FlowCanvas*>(pRig->pEditor->canvasWidget());
+    expect(pCanvas != nullptr, "canvas exists");
+    if (!pCanvas) return 1;
+    expect(!pCanvas->connectWithBind(QStringLiteral("Mark"), strBlob), "a new wire into a locked slot is refused");
+    pump(2200);
+    pObj1 = pRig->sol.station(kAsm + QStringLiteral("·对象1"));
+    expect(pObj1 && pObj1->flow.predecessors(strBlob).size() == 1, "slot keeps the gate as its only predecessor");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -706,8 +730,10 @@ int scenarioTableM10() {
     expect(!pTable->applyNow(), "apply refused while busy");
     std::printf("info busy=%s\n", qPrintable(pTable->statusText()));
     expect(pTable->pending() && pTable->statusText().contains(QStringLiteral("动作进行中")), "edit kept, status says busy");
+    const int nRebuilds = pTable->rebuildCount();   // 20261011 ZJH 评审（次要 9 升重要）：等忙期间不许整表重摆（会关掉正在输入的格子）
     pump(1200);
     expect(pRig->nApplied == 0 && pTable->pending(), "still waiting while busy");
+    expect(pTable->rebuildCount() == nRebuilds, "no table rebuild while waiting for the busy action");
     pRig->bForceBusy = false;
     expect(pumpUntil([&] { return pRig->nApplied == 1; }, 4000), "applied by itself once idle");
     pump(300);

@@ -5,6 +5,7 @@
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
 #include "Station.h"          // vision::StationDef、isAssemblyStation
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
+#include <QHash>              // 20261011 ZJH Q2a 评审 C1：位置工位 → 新位置名
 #include <QJsonArray>         // 20261010 ZJH 评审 C2：锁定参数清单
 #include <QSet>               // 连线 / 节点集合比对
 
@@ -315,12 +316,25 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     for (AsmPosition& p : d.vecPositions) {
         if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);
     }
-    // 20261011 ZJH Q2a-T9 ①b 位置删掉了：挂在它上面的卡槽跟着去掉（不因此拒绝改表；记进改动与审计）
+    // 20261011 ZJH Q2a-T9 ①b 卡槽跟着位置工位走（评审 C1 修正：原来按位置名认，改名 / 互换名字会把卡槽丢掉或串到别的位置）：
+    // 改表前的「位置名 → 位置工位」与新表的「位置工位 → 位置名」对上——位置改名、互换名字时卡槽改挂新名字（卡槽节点与参数在位置工位里，原样不动）；
+    // 位置工位没了（真删了位置）才去掉，记进改动并作为告警交回界面（不因此拒绝改表）
+    AssemblyDef defOld;                         // 20261011 ZJH 改表前的定义（读不出按空）
+    assemblyDefOf(*pAsm, &defOld, nullptr);
+    QHash<QString, QString> mapStationToName;   // 20261011 ZJH 新表：位置工位 → 位置名
+    for (const AsmPosition& p : d.vecPositions) mapStationToName.insert(p.strStation, p.strName);
     QStringList lstDropped;   // 20261011 ZJH 去掉的卡槽名
     for (qsizetype i = d.vecSlots.size() - 1; i >= 0; --i) {
-        if (!d.positionNamed(d.vecSlots.at(i).strPosition)) {
-            lstDropped.prepend(d.vecSlots.at(i).strName);   // 20261011 ZJH 记下（保持卡槽表顺序）
+        AsmSlot& s = d.vecSlots[i];                                   // 20261011 ZJH 这个卡槽
+        const AsmPosition* pOld = defOld.positionNamed(s.strPosition);   // 20261011 ZJH 改表前这个名字是哪个位置
+        QString strNewName;                                           // 20261011 ZJH 它在新表里叫什么
+        if (pOld) strNewName = mapStationToName.value(pOld->strStation);              // 20261011 ZJH 同一个位置工位的新名字
+        else if (d.positionNamed(s.strPosition)) strNewName = s.strPosition;          // 20261011 ZJH 改表前没这个名字（调用方已按新名字给）：新表里有就留
+        if (strNewName.isEmpty()) {
+            lstDropped.prepend(s.strName);   // 20261011 ZJH 位置真删了：记下（保持卡槽表顺序）
             d.vecSlots.removeAt(i);
+        } else {
+            s.strPosition = strNewName;      // 20261011 ZJH 跟上新名字
         }
     }
     // 20261010 ZJH ② 定义本身的规则

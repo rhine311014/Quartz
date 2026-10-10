@@ -79,6 +79,11 @@ public:
     void noteCapsule(const AsmCapsule& cap);                          // 工位线程上调
     bool capsule(const QString& strNode, AsmCapsule* pOut) const;     // 任意线程取（没有返回 false）
 
+    // 20261011 ZJH Q2a 评审 I3（设计 §3.2：补偿量在检查器里改、记审计）：改当前品种的一个补偿量并立即落盘。
+    // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
+    // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
+    bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
+
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
     struct Pending {

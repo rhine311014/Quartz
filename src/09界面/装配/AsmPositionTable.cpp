@@ -126,6 +126,7 @@ void AsmPositionTable::setDef(const QString& strStation, const assembly::Assembl
 
 void AsmPositionTable::rebuildRows() {
     setRemoveArmed(-1);  // 20261011 ZJH Q2a-T11 行重摆了：待确认的行号作废（不能让第二下删到换了位置的别的行）
+    ++m_nRebuilds;       // 20261011 ZJH Q2a 评审：计数（用例核等忙期间不重摆）
     m_bFilling = true;   // 20261010 ZJH 下面的程序化改动不当成编辑
     m_pTable->setRowCount(0);
     m_pTable->setRowCount(static_cast<int>(m_vecRows.size()));
@@ -253,17 +254,19 @@ bool AsmPositionTable::applyNow() {
     m_bPending = false;   // 20261010 ZJH 先放下：应用途中宿主按新方案调 setDef 时照新的重摆
     QString strWhy;       // 20261010 ZJH 没改成的原因 / 改成了但附带的告警
     if (!m_fnApply(d, &strWhy)) {
-        // 20261010 ZJH 没改成：方案原样不动，用户的改动留着（应用途中若被重摆过，摆回来）
+        // 20261010 ZJH 没改成：方案原样不动，用户的改动留着
         m_bPending = true;
         m_vecRows = vecWant;
-        rebuildRows();
-        // 20261011 ZJH Q2a-T11（Q1 M10）中枢忙被拒：改动留着、停手定时器重启——动作一结束自己生效，不用再改一格去「碰」它
+        // 20261011 ZJH Q2a-T11（Q1 M10）中枢忙被拒：改动留着、停手定时器重启——动作一结束自己生效，不用再改一格去「碰」它。
+        // 20261011 ZJH Q2a 评审（次要 9 升重要）：忙时不重摆——组合根在改方案之前就拒了、宿主没重铺，表上就是 vecWant；
+        // 每 0.8 s 重摆一次会把正在输入的格子、弹开的下拉一次次关掉（长动作如标定走位可达数十秒）
         if (m_fnBusy && m_fnBusy()) {
             setStatus(tr("动作进行中：改动先留着，动作一结束自动生效…"), false);
             m_pDebounce->start();
             refreshButtons();
             return false;
         }
+        rebuildRows();   // 20261010 ZJH 别的原因没改成：应用途中若被重摆过，摆回来
         setStatus(tr("没改成：%1").arg(strWhy), true);
         return false;
     }

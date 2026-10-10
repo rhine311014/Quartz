@@ -2233,6 +2233,22 @@
             <source>等帧超时，这一轮没有跑</source>
             <translation>Timed out waiting for a frame; this cycle did not run</translation>
         </message>
+        <message>
+            <source>补偿行 %1 越界（组 0–%2、基础、目标）</source>
+            <translation>Offset row %1 is out of range (groups 0–%2, base, target)</translation>
+        </message>
+        <message>
+            <source>补偿轴 %1 不对（X / Y / D；目标补偿只有 X / Y）</source>
+            <translation>Offset axis %1 is invalid (X / Y / D; the target offset has only X / Y)</translation>
+        </message>
+        <message>
+            <source>补偿量必须是有限数</source>
+            <translation>The offset must be a finite number</translation>
+        </message>
+        <message>
+            <source>补偿量已改，但落盘失败（%1）：下一轮收尾再落</source>
+            <translation>The offset was changed, but saving it failed (%1): it will be saved when the next cycle finishes</translation>
+        </message>
     </context>
     <context>
         <name>AsmSceneRenderer</name>
@@ -2852,8 +2868,20 @@
             <translation>An action is running; edit the capture position table after it finishes</translation>
         </message>
         <message>
+            <source>删掉的位置上挂着的卡槽跟着去掉了：%1</source>
+            <translation>Slots mounted on the deleted positions were removed with them: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
             <source>运行没重装成：%1</source>
             <translation>The runtime was not rebuilt: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>动作进行中，跑完再改卡槽</source>
@@ -3045,6 +3073,10 @@
         <message>
             <source>卡槽「%1」挂的拍照位置「%2」不在位置表里</source>
             <translation>Slot "%1" is mounted on photo position "%2", which is not in the position table</translation>
+        </message>
+        <message>
+            <source>卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）</source>
+            <translation>Slot "%1" is mounted on target position "%2": post-placement inspection runs only during recheck, and recheck captures only object positions (mount it on an object position)</translation>
         </message>
         <message>
             <source>卡槽「%1」没有选工具</source>
@@ -13020,6 +13052,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
     <context>
         <name>quartz::ui::AsmInspector</name>
         <message>
+            <source>补偿量（当前品种；改了就生效）</source>
+            <translation>Offsets (current product; changes take effect immediately)</translation>
+        </message>
+        <message>
             <source>上次用的参数（在「参数」页改，改了就生效）</source>
             <translation>Parameters used last time (edit on the "Parameters" tab; changes take effect immediately)</translation>
         </message>
@@ -13074,6 +13110,38 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>与上次在线相比：变了 %1 项（标色的行）</source>
             <translation>Compared with the last online run: %1 item(s) changed (highlighted rows)</translation>
+        </message>
+        <message>
+            <source>基础补偿</source>
+            <translation>Base offset</translation>
+        </message>
+        <message>
+            <source>目标补偿</source>
+            <translation>Target offset</translation>
+        </message>
+        <message>
+            <source>组 %1</source>
+            <translation>Group %1</translation>
+        </message>
+        <message>
+            <source>改补偿量没接上（无头或测试宿主）</source>
+            <translation>Offset editing is not connected (headless or test host)</translation>
+        </message>
+        <message>
+            <source>装配工位没装配上：补偿量改不了（启动一次或重装之后再试）</source>
+            <translation>The assembly station is not assembled: offsets cannot be changed (start once or rebuild, then try again)</translation>
+        </message>
+        <message>
+            <source>「%1」不是数</source>
+            <translation>"%1" is not a number</translation>
+        </message>
+        <message>
+            <source>%1 %2 已改为 %3（已存盘、记审计）</source>
+            <translation>%1 %2 changed to %3 (saved and audited)</translation>
+        </message>
+        <message>
+            <source>%1 %2 没改成：%3</source>
+            <translation>%1 %2 was not changed: %3</translation>
         </message>
     </context>
     <context>

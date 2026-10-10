@@ -5,6 +5,7 @@
 //   抬头（第几轮、时刻、结论）→ 名称与锁定 → 实现说明 → 上次用的参数（现在改过的标出来）→ 上次输入 → 上次输出 → 附加内容
 //   →「用上次输入重放」与差异（变了的行标色）→ 最近改动（审计里这个节点的参数改动，最近 10 条）。
 // 参数照旧在「参数」页改（改了就生效），这里只看「上次用的」与「现在的」差在哪。
+// 20261011 ZJH Q2a 评审 I3：选中「补偿」时多一张补偿量表（基础 / 目标 / 25 组，当前品种），改一格就经 fnSetOffset 写进引擎变量、落盘、记审计。
 // 数据全经组合根的钩子取（胶囊 / 重放 / 参数镜像 / 审计）；上屏时每秒看一次胶囊轮次变没变，变了才重画（不闪）。各段文字由 AsmInspectorRows 出
 // ============================================================================
 #include "AsmInspectorRows.h"   // 各段文字
@@ -17,6 +18,7 @@
 class QLabel;
 class QPushButton;
 class QTableWidget;
+class QTableWidgetItem;
 class QTimer;
 
 namespace quartz::ui {
@@ -39,6 +41,9 @@ public:
     int inputRowCount() const;                           // 上次输入的行数
     int outputRowCount() const;                          // 上次输出的行数
     QString headText() const;                            // 抬头全文
+    // 20261011 ZJH Q2a 评审 I3：补偿节点页的补偿量表（行 0 基础补偿、1 目标补偿、2 起组 0–24；列 0 X / 1 Y / 2 D）
+    int offsetRowCount() const;                          // 补偿量表的行数（不是补偿节点 = 0）
+    bool setOffsetCell(int nRow, int nCol, double dValue);   // 改一格（与用户在格子里敲数同一条路）；格子不可改返回假
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 上屏：立刻取一次、开始定时
@@ -49,6 +54,10 @@ private:
     void pollCapsule();                                                             // 定时看胶囊变没变
     void refreshParams();                                                           // 只重算参数表（重放前调：镜像可能刚改过）
     static void fillTable(QTableWidget* pTable, const QVector<AsmFieldRow>& rows);  // 填一张「键 · 值」表（变了的行标色）
+    // 20261011 ZJH Q2a 评审 I3：补偿量表
+    void refreshOffsets();                          // 按引擎变量快照重填（只在补偿节点页上屏；格子正在编辑时不填，不冲掉正在敲的数；同值不重画）
+    void onOffsetEdited(QTableWidgetItem* pItem);   // 用户改了一格：经钩子写引擎变量；成没成都按引擎现值重填，说明写在表下
+    static QString offsetRowName(int nRow);         // 补偿量表第 nRow 行的名称（基础补偿 / 目标补偿 / 组 n）
 
     AssemblyHooks m_hooks;                 // 组合根的钩子
     QString m_strStation;                  // 当前装配工位
@@ -74,6 +83,13 @@ private:
     QTableWidget* m_pReplay = nullptr;     // 重放的新输出（变了的行标色）
     QLabel* m_pAudit = nullptr;            // 最近改动
     QTimer* m_pPoll = nullptr;             // 上屏时每秒看一次胶囊
+    QLabel* m_pOffsetHead = nullptr;       // 补偿量段的标题（只在补偿节点页上屏）
+    QTableWidget* m_pOffsets = nullptr;    // 补偿量表（行 0 基础、1 目标、2 起组 0–24；列 0 名称、1–3 X / Y / D）
+    QLabel* m_pOffsetNote = nullptr;       // 最近一次改格子的结论 / 改不了的原因
+    bool m_bFillingOffsets = false;        // 正在由程序填格子（itemChanged 不当用户改动）
+    bool m_bLastOffsetOk = false;          // 最近一次改格子成没成（用例读）
+    bool m_bOffsetsSized = false;          // 名称列宽量过了（只量一次）
+    bool m_bOffsetBlockedNote = false;     // 表下现在写的是「改不了」的原因（改得了之后要清掉）
 };
 
 }  // namespace quartz::ui

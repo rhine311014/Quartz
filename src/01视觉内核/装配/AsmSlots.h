@@ -8,6 +8,7 @@
 // 卡槽区的节点（拍照阶段、阶段门、卡槽）在节点 extra 里打 asmSlot 标记；摘除只动带标记的节点与连它们的线，别的一个字节不动
 #include "AssemblyDef.h"
 #include "Flow.h"
+#include <QHash>     // 20261011 ZJH 评审 I2：卡槽节点的种子
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -32,11 +33,15 @@ bool isSlotAreaNode(const vision::FlowNode& node);
 // 不要的带标记节点连同连它们的线摘掉；要的已在且类型相同就留着（参数、启用、画布位置照留），类型变了换新节点；缺的新建；
 // 拍照阶段与阶段门按用到的阶段增减，参数一律按生成的写；入边不对的整组重接。vecSlots 为空 = 全摘（流程回到挂之前的样子）。
 // 卡槽区已经对齐时流程一个字节不变。流程里没有定位节点、或有不带标记的同名节点（现场自己加的）时拒绝并点名，流程不动
-bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<AsmSlot>& vecSlots, QString* pErr);
+// 20261011 ZJH 评审 I2：pSeeds = 别的挂载处现有的卡槽节点（卡槽名 → 节点）——这里要新建的卡槽节点若有同名同类型的种子，参数、启用照搬（挂法改了、节点搬家时调好的不丢）
+bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<AsmSlot>& vecSlots, QString* pErr,
+                const QHash<QString, vision::FlowNode>* pSeeds = nullptr);
 
 // 20261011 ZJH Q2a-T10 记录工位（只记录的卡槽挂在这里）：归属键与它跟的拍照位置（与位置工位的 assemblyOwner 分开——改拍照位置表只删位置工位）
 inline constexpr const char* kRecordOwnerKey = "assemblyRecordOwner";
 inline constexpr const char* kRecordPositionKey = "assemblyRecordPosition";
+// 20261011 ZJH 评审 C1：记录工位跟的位置工位名（身份：按它认记录工位，位置改名、互换名字时记录工位跟着原来的位置工位走、改名）
+inline constexpr const char* kRecordForKey = "assemblyRecordFor";
 // 20261011 ZJH Q2a-T10 记录工位名：「<装配工位>·<位置名>·记录」
 QString recordStationName(const QString& strAsm, const QString& strPosition);
 

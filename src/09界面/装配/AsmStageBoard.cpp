@@ -255,7 +255,11 @@ public:
         m_pPos = new QComboBox(this);                    // 20261011 ZJH 位置
         m_pPos->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         m_pPos->setMinimumContentsLength(6);
-        for (const assembly::AsmPosition& p : def.vecPositions) m_pPos->addItem(QStringLiteral("%1（%2）").arg(p.strName, assembly::roleText(p.eRole)), p.strName);   // i18n: skip（数据 + 已译用途）
+        for (const assembly::AsmPosition& p : def.vecPositions) {
+            // 20261011 ZJH Q2a 评审 I5：贴后质检只在复检时跑、复检只拍对象——阶段 4 只列对象位置
+            if (nStage == 4 && p.eRole != assembly::AsmRole::Object) continue;
+            m_pPos->addItem(QStringLiteral("%1（%2）").arg(p.strName, assembly::roleText(p.eRole)), p.strName);   // i18n: skip（数据 + 已译用途）
+        }
         m_pPos->setCurrentIndex(std::max(0, m_pPos->findData(asmSlotDefaultPosition(def))));   // 20261011 ZJH 缺省：第一个对象位置
         pLayout->addWidget(m_pPos);
         m_pAffect = new QCheckBox(QCoreApplication::translate("AsmStageBoard", "影响回复（判 NG 时拍照定位失败）"), this);

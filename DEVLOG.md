@@ -2,6 +2,20 @@
 
 ## [2026-10-11]
 
+### 04:51 - Q2a 整分支评审修正
+- **修改文件**: `src/01视觉内核/装配/AsmTrunk.cpp`（改表时卡槽按位置工位跟名字）、`AsmSlots.h/.cpp`（记录工位按「跟的位置工位」认、两步改名；改挂法搬参数）、
+  `AssemblyDef.cpp`（阶段 4 不许挂目标位置）、`AsmStepCore.cpp`（只记录卡槽按这一拍的阶段上膛）、`AsmToolsSteps.cpp` + `AsmPlcPoller.cpp`（卡槽 NG 回 3 / 15）、
+  `AsmRuntime.h/.cpp` + `AsmVars.h`（setOffset：改补偿量、落盘、审计）、`src/09界面/装配/AsmInspector.h/.cpp`（补偿节点页的补偿量表）、`AssemblyHooks.h`（fnSetOffset）、
+  `AsmPositionTable.h/.cpp`（等忙时不整表重摆）、`AsmStageBoard.cpp`（贴后质检只列对象位置）、`src/09界面/编辑器/FlowCanvas.cpp`（连进锁定节点的线拒绝）、
+  `src/10应用/AssemblyAssembler.cpp`（真删位置去掉的卡槽作为告警交回）、`src/10应用/main.cpp`（接 fnSetOffset）、`docs/adr/0008-calib-per-camera-and-role.md`、
+  `resources/i18n/quartz_en.ts`（新译 13 条）、`src/tests/TestAsmSlots.cpp`、`TestAsmDef.cpp`、`TestAsmTrigger.cpp`、`TestAsmVars.cpp`、`TestAsmUi.cpp`；
+  新建 `docs/superpowers/research/2026-10-11-q2b-editor-code-map.md`（Q2b 编辑器代码地图）
+- **修改类型**: 修改
+- **修改内容**: 评审「修完再合」的 1 严重 + 7 重要全部修掉，每条先写用例看它红再修绿：位置改名 / 互换名字时卡槽与记录工位跟着原来的位置工位走（真删位置的卡槽作为告警交回界面）；
+  改挂法时卡槽调好的参数跟过去；检查器选中「补偿」可直接改基础 / 目标 / 25 组补偿量（改了就生效、落盘、记审计）；卡槽判 NG 回 PLC 3 / 15（工件不合格）；
+  贴后质检只能挂对象位置；只记录卡槽按阶段上膛；位置表等忙时不重摆；往锁定卡槽拉线被拒。全量两遍 2712/2712、0 警告、节点健康 PASS。
+- **关联功能**: Q2a 装配侧对位节点库
+
 ### 03:48 - Q2a-T12 译文、术语与收尾
 - **修改文件**: `resources/i18n/quartz_en.ts`（Q2a 新增界面串 151 条 + 改 3 条已有译文）、`resources/i18n/tools_en.ts`（装配内置工步显示串 179 条，Q1 M6）、
   `src/tests/TestI18n.cpp`（显示串导出用例加装配内置工具）、`CONTEXT.md`（记录工位、卡槽挂法、拍照阶段、标定、标定走位、补偿组、检查器、重放、胶囊）、

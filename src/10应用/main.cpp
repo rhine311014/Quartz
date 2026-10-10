@@ -1736,6 +1736,16 @@ int main(int argc, char* argv[]) {
             };
             return quartz::app::applyAssemblySlots(&solution, strSt, vecSlots, s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr, slotHooks, pErr);
         };
+        // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：检查器补偿节点页改一个补偿量——改当前品种的引擎变量、落盘、记审计都在运行时里做；
+        // 现取运行时（换型 / 重装之后是新的），没装配上就说清楚
+        asmHooks.fnSetOffset = [](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;   // 20261011 ZJH 没装配上：改不了
+            }
+            return pRt->setOffset(nRow, nAxis, dValue, pErr);   // 20261011 ZJH 行 / 轴 / 有限数 / 落盘由运行时判
+        };
         window.setAssemblyHooks(asmHooks);
     }
     // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处

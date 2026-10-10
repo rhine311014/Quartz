@@ -47,6 +47,7 @@ public:
     bool pressRemove(int nRow);                        // 20261011 ZJH Q2a-T11（Q1 M10）选中第 nRow 行按一下「删这一行」：第一下待确认（按钮变字变色 3 s），同一行 3 s 内再按才删
     bool removeArmed() const;                          // 20261011 ZJH 「删这一行」正待确认
     QString removeButtonText() const;                  // 20261011 ZJH 「删这一行」按钮上此刻的字
+    int rebuildCount() const { return m_nRebuilds; }   // 20261011 ZJH Q2a 评审：整表重摆了几次（用例核「等忙期间不重摆」）
     bool setName(int nRow, const QString& strName);    // 改位置名
     bool setCamera(int nRow, const QString& strCam);   // 选相机
     bool setRole(int nRow, assembly::AsmRole eRole);   // 选用途
@@ -92,6 +93,7 @@ private:
     QTimer* m_pDebounce = nullptr;         // 20261010 ZJH 停手定时器
     std::function<bool()> m_fnBusy;        // 20261011 ZJH Q2a-T11 中枢忙不忙
     int m_nArmedRow = -1;                  // 20261011 ZJH Q2a-T11 「删这一行」待确认的行（−1 = 没有）
+    int m_nRebuilds = 0;                   // 20261011 ZJH Q2a 评审：整表重摆计数
     QTimer* m_pArm = nullptr;              // 20261011 ZJH Q2a-T11 待确认 3 s 自清
 };
 

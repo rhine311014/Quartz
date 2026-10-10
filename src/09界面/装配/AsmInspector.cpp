@@ -3,6 +3,7 @@
 #include "AsmTrunk.h"       // trunkSteps：认主干节点（锁定标记）
 #include "Theme.h"          // 主题令牌：语气色
 
+#include <QApplication>       // focusWidget：补偿量表正在编辑时不重填
 #include <QCoreApplication>   // translate：自由函数里的表头
 #include <QFont>
 #include <QHeaderView>
@@ -88,6 +89,22 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     pV->addWidget(m_pTitle);
     m_pDesc = makeWrapLabel(pInner);      // 20261011 ZJH 实现说明
     pV->addWidget(m_pDesc);
+    // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：补偿节点页的补偿量表——随品种存；改一格就写进引擎变量、落盘、记审计（改了就生效，没有「应用」）
+    m_pOffsetHead = makeSection(tr("补偿量（当前品种；改了就生效）"), pInner);
+    pV->addWidget(m_pOffsetHead);
+    m_pOffsets = new QTableWidget(0, 4, pInner);   // 20261011 ZJH 列：名称、X、Y、D
+    m_pOffsets->setHorizontalHeaderLabels({QCoreApplication::translate("AsmInspector", "项"), QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"),
+                                           QStringLiteral("D (°)")});   // i18n: skip（轴名与单位）
+    m_pOffsets->verticalHeader()->hide();
+    m_pOffsets->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261011 ZJH 列宽填完量一次（别用 ResizeToContents）
+    m_pOffsets->horizontalHeader()->setStretchLastSection(true);
+    m_pOffsets->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);   // 20261011 ZJH 双击 / F2 / 直接敲数
+    m_pOffsets->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_pOffsets->setWordWrap(false);
+    connect(m_pOffsets, &QTableWidget::itemChanged, this, &AsmInspector::onOffsetEdited);   // 20261011 ZJH 格子改了（程序填的由 m_bFillingOffsets 挡掉）
+    pV->addWidget(m_pOffsets);
+    m_pOffsetNote = makeWrapLabel(pInner);   // 20261011 ZJH 最近一次改格子的结论 / 改不了的原因
+    pV->addWidget(m_pOffsetNote);
     pV->addWidget(makeSection(tr("上次用的参数（在「参数」页改，改了就生效）"), pInner));
     m_pParams = makeTable(pInner);
     pV->addWidget(m_pParams);
@@ -125,7 +142,10 @@ void AsmInspector::setHooks(const AssemblyHooks& hooks) {
 }
 
 void AsmInspector::setStation(const QString& strStation, const assembly::AssemblyDef& def) {
-    if (strStation != m_strStation) m_strNode.clear();   // 20261011 ZJH 换工位：上一个工位的工步作废
+    if (strStation != m_strStation) {
+        m_strNode.clear();          // 20261011 ZJH 换工位：上一个工位的工步作废
+        m_pOffsetNote->clear();     // 20261011 ZJH 上一个工位的补偿量改动结论也作废
+    }
     m_strStation = strStation;
     m_def = def;
     refresh();
@@ -134,6 +154,7 @@ void AsmInspector::setStation(const QString& strStation, const assembly::Assembl
 void AsmInspector::setNode(const QString& strNode) {
     if (strNode == m_strNode) return;   // 20261011 ZJH 没变（编辑器选中信号可能重复发）
     m_strNode = strNode;
+    m_pOffsetNote->clear();             // 20261011 ZJH 换工步：补偿量改动结论作废
     refresh();
 }
 
@@ -175,6 +196,7 @@ void AsmInspector::refresh() {
         m_pHead->setText(asmCapsuleHead(m_cap, &eTone));
         m_pHead->setStyleSheet(colorCss(toneColor(eTone)));
     }
+    refreshOffsets();   // 20261011 ZJH Q2a 评审 I3：补偿量表（不是补偿节点就藏起来）
     refreshParams();
     fillTable(m_pInputs, asmFieldRows(m_cap.inputs));
     fillTable(m_pOutputs, asmFieldRows(m_cap.outputs));
@@ -221,7 +243,9 @@ void AsmInspector::onReplay() {
 }
 
 void AsmInspector::pollCapsule() {
-    if (m_strNode.isEmpty() || !m_hooks.fnCapsule) return;   // 20261011 ZJH 没选 / 没接上
+    if (m_strNode.isEmpty()) return;                          // 20261011 ZJH 没选
+    refreshOffsets();                                         // 20261011 ZJH 补偿量可能被 PLC / 别的界面改了：每秒跟一次（同值不重画）
+    if (!m_hooks.fnCapsule) return;                           // 20261011 ZJH 胶囊没接上
     assembly::AsmCapsule cap;                                 // 20261011 ZJH 现在的
     const bool bHave = m_hooks.fnCapsule(m_strStation, m_strNode, &cap);
     // 20261011 ZJH 轮次与时刻都没变：不重画（重放结果也留着）
@@ -272,6 +296,122 @@ QStringList AsmInspector::changedParamKeys() const {
 int AsmInspector::inputRowCount() const { return m_pInputs->rowCount(); }     // 20261011 ZJH 上次输入行数
 int AsmInspector::outputRowCount() const { return m_pOutputs->rowCount(); }   // 20261011 ZJH 上次输出行数
 QString AsmInspector::headText() const { return m_pHead->text(); }            // 20261011 ZJH 抬头全文
+
+int AsmInspector::offsetRowCount() const {
+    return m_pOffsets->isHidden() ? 0 : m_pOffsets->rowCount();   // 20261011 ZJH 不是补偿节点（表藏着）= 0
+}
+
+bool AsmInspector::setOffsetCell(int nRow, int nCol, double dValue) {
+    if (m_pOffsets->isHidden()) return false;                                   // 20261011 ZJH 不是补偿节点
+    QTableWidgetItem* pItem = m_pOffsets->item(nRow, nCol + 1);                 // 20261011 ZJH 列 0 是名称：轴 nCol 在第 nCol+1 列
+    if (!pItem || !(pItem->flags() & Qt::ItemIsEditable)) return false;         // 20261011 ZJH 越界 / 不可改（目标补偿的角度、没装配上）
+    m_bLastOffsetOk = false;
+    pItem->setText(QString::number(dValue, 'g', 12));                           // 20261011 ZJH 与用户敲完回车同一条路：itemChanged → onOffsetEdited
+    return m_bLastOffsetOk;                                                     // 20261011 ZJH 写进引擎变量了没有
+}
+
+QString AsmInspector::offsetRowName(int nRow) {
+    if (nRow == 0) return tr("基础补偿");   // 20261011 ZJH 与组号无关，叠加
+    if (nRow == 1) return tr("目标补偿");   // 20261011 ZJH 平台坐标系平移（没有角度）
+    return tr("组 %1").arg(nRow - 2);       // 20261011 ZJH 补偿组（组号由补偿节点的 group 参数选）
+}
+
+void AsmInspector::refreshOffsets() {
+    const bool bShow = m_strNode == assembly::trunk::kCompensate;   // 20261011 ZJH 只在补偿节点页上屏
+    m_pOffsetHead->setVisible(bShow);
+    m_pOffsets->setVisible(bShow);
+    m_pOffsetNote->setVisible(bShow);
+    if (!bShow) return;
+    // 20261011 ZJH 用户正在敲数（编辑器是表视口里的子控件、拿着焦点）：不冲掉。QAbstractItemView::state() 是保护成员，改看焦点
+    const QWidget* pFocus = QApplication::focusWidget();
+    if (pFocus && pFocus != m_pOffsets && m_pOffsets->isAncestorOf(pFocus)) return;
+    const ThemeTokens& t = Theme::instance().tokens();                   // 20261011 ZJH 主题
+    const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261011 ZJH 引擎变量快照（没装配 = 全零）
+    const bool bCan = st.bHasRuntime && static_cast<bool>(m_hooks.fnSetOffset);                    // 20261011 ZJH 改得了
+    // 20261011 ZJH 当前组：补偿节点此刻的 group 参数（读不出 = 不标）
+    int nGroup = -1;
+    if (m_hooks.fnNodeParams) {
+        bool bInt = false;   // 20261011 ZJH 读出来是不是整数
+        const int n = m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate).value(QStringLiteral("group")).toInt(&bInt);
+        if (bInt) nGroup = n;
+    }
+    const int nRows = 2 + assembly::kAsmOffsetGroups;   // 20261011 ZJH 基础、目标、25 组
+    m_bFillingOffsets = true;                            // 20261011 ZJH 下面的 setText / setFlags 都会发 itemChanged：不当用户改动
+    m_pOffsets->setRowCount(nRows);                      // 20261011 ZJH 行数不变时是空操作
+    for (int i = 0; i < nRows; ++i) {
+        // 20261011 ZJH 这一行的补偿量
+        const align::OffsetEntry e = i == 0 ? st.vars.baseOffset : (i == 1 ? st.vars.targetOffset : st.vars.offsetGroup(i - 2));
+        const double arrValue[3] = {e.dX, e.dY, e.dD};
+        const bool bCurrent = i >= 2 && i - 2 == nGroup;   // 20261011 ZJH 补偿节点现在用的组：名称前加「▶」、整行加粗（选中态盖不掉）
+        for (int c = 0; c < 4; ++c) {
+            QTableWidgetItem* pItem = m_pOffsets->item(i, c);
+            if (!pItem) {
+                pItem = new QTableWidgetItem();   // 20261011 ZJH 第一次填：建格子
+                m_pOffsets->setItem(i, c, pItem);
+            }
+            const bool bCell = c > 0 && !(i == 1 && c == 3);   // 20261011 ZJH 数值格（目标补偿没有角度格）
+            QString strText;                                    // 20261011 ZJH 显示
+            if (c == 0) strText = bCurrent ? QStringLiteral("▶ ") + offsetRowName(i) : offsetRowName(i);   // i18n: skip（图标 + 行名）
+            else strText = bCell ? QString::number(arrValue[c - 1], 'g', 8) : QStringLiteral("—");         // i18n: skip（数值 / 占位）
+            pItem->setText(strText);   // 20261011 ZJH 同值不发信号、不重画
+            Qt::ItemFlags fl = Qt::ItemIsEnabled | Qt::ItemIsSelectable;   // 20261011 ZJH 名称格与占位格只可选
+            if (bCell && bCan) fl |= Qt::ItemIsEditable;                   // 20261011 ZJH 数值格且改得了：可改
+            if (pItem->flags() != fl) pItem->setFlags(fl);                 // 20261011 ZJH setFlags 必发 itemChanged：变了才设
+            QFont f = m_pOffsets->font();
+            f.setBold(bCurrent);
+            pItem->setFont(f);         // 20261011 ZJH 同值不发信号
+            if (!bCell && c > 0) pItem->setForeground(t.colorTextDim);   // 20261011 ZJH 占位格灰
+        }
+    }
+    m_bFillingOffsets = false;
+    if (!m_bOffsetsSized) {
+        m_pOffsets->resizeColumnToContents(0);   // 20261011 ZJH 名称列填完量一次（不逐项重摆）
+        m_bOffsetsSized = true;
+    }
+    // 20261011 ZJH 表高按行数定（整页在滚动区里滚，表自己不出滚动条）
+    const int nRowH = m_pOffsets->verticalHeader()->defaultSectionSize();
+    m_pOffsets->setFixedHeight(m_pOffsets->horizontalHeader()->height() + nRowH * nRows + 4);
+    if (!bCan) {
+        // 20261011 ZJH 改不了：说原因（灰）
+        m_pOffsetNote->setText(!m_hooks.fnSetOffset ? tr("改补偿量没接上（无头或测试宿主）")
+                                                    : tr("装配工位没装配上：补偿量改不了（启动一次或重装之后再试）"));
+        m_pOffsetNote->setStyleSheet(colorCss(t.colorTextDim));
+        m_bOffsetBlockedNote = true;
+    } else if (m_bOffsetBlockedNote) {
+        m_pOffsetNote->clear();          // 20261011 ZJH 现在改得了（例如刚装配上）：「改不了」的原因作废
+        m_bOffsetBlockedNote = false;
+    }
+}
+
+void AsmInspector::onOffsetEdited(QTableWidgetItem* pItem) {
+    if (m_bFillingOffsets || !pItem) return;   // 20261011 ZJH 程序填的 / 防御
+    const int nRow = pItem->row();             // 20261011 ZJH 表行（0 基础、1 目标、2 起组）
+    const int nAxis = pItem->column() - 1;     // 20261011 ZJH 列 1–3 → 轴 0–2
+    if (nAxis < 0 || nAxis > 2) return;        // 20261011 ZJH 名称列（不可改，防御）
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
+    const QString strTyped = pItem->text().trimmed();    // 20261011 ZJH 敲进来的
+    bool bNum = false;                                    // 20261011 ZJH 是不是数
+    const double dValue = strTyped.toDouble(&bNum);
+    // 20261011 ZJH 表行 → 运行时行号：行 0 基础、行 1 目标、行 2 起组号
+    const int nEngineRow = nRow == 0 ? assembly::kAsmOffsetRowBase : (nRow == 1 ? assembly::kAsmOffsetRowTarget : nRow - 2);
+    QString strErr;   // 20261011 ZJH 没改成的原因
+    m_bLastOffsetOk = false;
+    if (!bNum) strErr = tr("「%1」不是数").arg(strTyped);
+    else if (!m_hooks.fnSetOffset) strErr = tr("改补偿量没接上（无头或测试宿主）");
+    else m_bLastOffsetOk = m_hooks.fnSetOffset(m_strStation, nEngineRow, nAxis, dValue, &strErr);   // 20261011 ZJH 改引擎变量、落盘、记审计
+    const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（轴名）
+    m_bOffsetBlockedNote = false;   // 20261011 ZJH 下面写的是这次改动的结论
+    if (m_bLastOffsetOk) {
+        m_pOffsetNote->setText(tr("%1 %2 已改为 %3（已存盘、记审计）").arg(offsetRowName(nRow), strAxis, QString::number(dValue, 'g', 8)));
+        m_pOffsetNote->setStyleSheet(colorCss(t.colorOkText));
+    } else {
+        m_pOffsetNote->setText(tr("%1 %2 没改成：%3").arg(offsetRowName(nRow), strAxis, strErr));
+        m_pOffsetNote->setStyleSheet(colorCss(t.colorNgText));
+    }
+    // 20261011 ZJH 按引擎现值重填（没改成的格子回到原值；落盘失败时改动留在内存里，格子显示新值）。
+    // 排到事件循环里：用户回车提交时编辑器还开着（EditingState），这里直接填会被跳过
+    QMetaObject::invokeMethod(this, [this] { refreshOffsets(); }, Qt::QueuedConnection);
+}
 
 void AsmInspector::showEvent(QShowEvent* pEvent) {
     QWidget::showEvent(pEvent);

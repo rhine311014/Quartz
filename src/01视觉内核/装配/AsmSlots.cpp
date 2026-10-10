@@ -108,7 +108,7 @@ vision::FlowNode newNode(const WantNode& w) {
 
 // 20261011 ZJH Q2a-T10 新建记录工位：软触发、位置的相机、流程 = 图像源 → 定位节点（类型与参数抄位置工位的）；卡槽区由调用方挂
 vision::StationDef makeRecordStation(const QString& strName, const QString& strCamera, const QString& strOwner, const QString& strPosition,
-                                     const vision::FlowNode& mark) {
+                                     const QString& strPositionStation, const vision::FlowNode& mark) {
     vision::StationDef st;                                   // 20261011 ZJH 新记录工位
     st.strName = strName;                                    // 20261011 ZJH 名字
     st.lstCameras = QStringList{strCamera};                  // 20261011 ZJH 与位置工位同一台相机（同一帧）
@@ -127,6 +127,7 @@ vision::StationDef makeRecordStation(const QString& strName, const QString& strC
     st.flow.edges = {vision::FlowEdge{src.strName, m.strName}};   // 20261011 ZJH 图像源 → 定位
     st.extra.insert(QLatin1String(kRecordOwnerKey), strOwner);        // 20261011 ZJH 归属（对齐时只删自己的）
     st.extra.insert(QLatin1String(kRecordPositionKey), strPosition);  // 20261011 ZJH 跟哪个拍照位置
+    st.extra.insert(QLatin1String(kRecordForKey), strPositionStation);   // 20261011 ZJH 评审 C1：跟的位置工位（身份：位置改名、互换名字都跟得上）
     return st;   // 20261011 ZJH 返回
 }
 
@@ -163,7 +164,8 @@ bool isSlotAreaNode(const vision::FlowNode& node) {
     return !tagOf(node).isEmpty();   // 20261011 ZJH 带标记 = 卡槽区的
 }
 
-bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<AsmSlot>& vecSlots, QString* pErr) {
+bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<AsmSlot>& vecSlots, QString* pErr,
+                const QHash<QString, vision::FlowNode>* pSeeds) {
     if (!pFlow) return fail(pErr, QCoreApplication::translate("AsmSlots", "没有流程"));   // 20261011 ZJH 防御
     vision::Flow f = *pFlow;   // 20261011 ZJH 工作副本：任何一步失败原流程不动
     const QVector<WantNode> vecWant = wantedNodes(strMarkNode, vecSlots);   // 20261011 ZJH 要有的卡槽区节点
@@ -201,7 +203,17 @@ bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<A
             fresh.dPosY = p->dPosY;
             *p = fresh;
         } else if (!p) {
-            f.nodes.push_back(newNode(w));         // 20261011 ZJH 新建
+            vision::FlowNode fresh = newNode(w);   // 20261011 ZJH 新建
+            // 20261011 ZJH 评审 I2：别的挂载处有同名同类型的卡槽节点（挂法改了、节点搬家）——参数、启用、extra 照搬，调好的不丢
+            if (!w.bFixed && pSeeds) {
+                const auto it = pSeeds->constFind(w.strName);   // 20261011 ZJH 种子
+                if (it != pSeeds->cend() && it->strType == w.strType) {
+                    fresh.params = it->params;
+                    fresh.bEnabled = it->bEnabled;
+                    fresh.extra = it->extra;   // 20261011 ZJH 标记下面统一重写
+                }
+            }
+            f.nodes.push_back(fresh);
             p = &f.nodes.last();
         }
         // 20261011 ZJH 固定节点：参数按生成的写、整体锁定、一律启用（停用的门 = 那个阶段的卡槽永远不跑或永远跑）
@@ -238,65 +250,131 @@ bool syncSlotStations(vision::Solution* pSol, const QString& strAsm, const Assem
         }
         return nullptr;
     };
+    // 20261011 ZJH 是不是本装配工位的记录工位
+    auto ownedRecord = [&strAsm](const vision::StationDef& st) { return st.extra.value(QLatin1String(kRecordOwnerKey)).toString() == strAsm; };
+    // 20261011 ZJH 评审 I2 修正：卡槽节点的「种子」——本装配工位各挂载处（位置工位、记录工位）里现有的卡槽节点。
+    // 挂法改了、节点要搬到另一个挂载处时，参数、启用照搬过去（两处是同一台相机、同一帧、同一个 Mark 位姿，ROI 可以原样用）
+    QHash<QString, vision::FlowNode> mapSeeds;   // 20261011 ZJH 卡槽名 → 现有节点
+    auto collectSeeds = [&mapSeeds](const vision::StationDef& st) {
+        for (const vision::FlowNode& n : st.flow.nodes) {
+            const QString strTag = tagOf(n);   // 20261011 ZJH 标记
+            if (!strTag.isEmpty() && strTag != kFixedTag) mapSeeds.insert(strTag, n);   // 20261011 ZJH 只收卡槽节点（固定节点按生成的写）
+        }
+    };
+    for (const AsmPosition& p : def.vecPositions) {
+        if (const vision::StationDef* pSt = findStation(p.strStation)) collectSeeds(*pSt);
+    }
+    for (const vision::StationDef& st : vecWork) {
+        if (ownedRecord(st)) collectSeeds(st);
+    }
+    // 20261011 ZJH ① 位置工位：挂影响回复的卡槽（只记录的在记录工位里，T10）
     for (const AsmPosition& p : def.vecPositions) {
         vision::StationDef* pSt = findStation(p.strStation);   // 20261011 ZJH 这个位置的位置工位
         if (!pSt) return fail(pErr, QCoreApplication::translate("AsmSlots", "位置工位「%1」不在方案里").arg(p.strStation));
         const QByteArray before = flowBytes(pSt->flow);        // 20261011 ZJH 改前
         QString strWhy;                                        // 20261011 ZJH 挂不上的原因
-        // 20261011 ZJH 位置工位只挂影响回复的卡槽（只记录的在记录工位里，T10）
-        if (!mountSlots(&pSt->flow, p.strMarkNode, slotsAt(def, p.strName, AsmSlotMode::Affect), &strWhy)) {
+        if (!mountSlots(&pSt->flow, p.strMarkNode, slotsAt(def, p.strName, AsmSlotMode::Affect), &strWhy, &mapSeeds)) {
             return fail(pErr, QCoreApplication::translate("AsmSlots", "位置工位「%1」：%2").arg(p.strStation, strWhy));
         }
         if (flowBytes(pSt->flow) != before) chg.lstMounted << p.strStation;   // 20261011 ZJH 卡槽区变了
     }
-    // 20261011 ZJH Q2a-T10 记录工位：有只记录卡槽的位置建 / 留它的记录工位（相机跟位置、定位节点抄位置工位的、卡槽区对齐）
-    QSet<QString> setWantedRec;   // 20261011 ZJH 要有的记录工位
+    // 20261011 ZJH ② 记录工位按「它跟的位置工位」认（评审 C1 修正：原来按「<装配>·<位置名>·记录」认，位置改名时记录工位被删重建、
+    // 互换名字时两个记录工位互相串——相机、定位参数改成另一个位置的，卡槽参数却还是原来的）
+    QHash<QString, QString> mapRecOf;   // 20261011 ZJH 位置工位 → 现有记录工位名
+    for (const vision::StationDef& st : vecWork) {
+        if (!ownedRecord(st)) continue;
+        QString strFor = st.extra.value(QLatin1String(kRecordForKey)).toString();   // 20261011 ZJH 它跟的位置工位
+        // 20261011 ZJH 早先建的没记：按它记的位置名在当前定义里换算一次（之后会补上这个键）
+        if (strFor.isEmpty()) {
+            const AsmPosition* pPos = def.positionNamed(st.extra.value(QLatin1String(kRecordPositionKey)).toString());
+            if (pPos) strFor = pPos->strStation;
+        }
+        if (!strFor.isEmpty() && !mapRecOf.contains(strFor)) mapRecOf.insert(strFor, st.strName);
+    }
+    // 20261011 ZJH 计划：每个有只记录卡槽的位置一个记录工位——最终名、现有的是谁、改前的字节
+    struct RecPlan {
+        AsmPosition      pos;       // 位置
+        QVector<AsmSlot> vecRec;    // 它的只记录卡槽
+        QString          strFinal;  // 最终名「<装配>·<位置名>·记录」
+        QString          strCur;    // 现有记录工位此刻的名字（空 = 要新建）
+        QByteArray       before;    // 现有的改前字节（判变没变）
+        bool             bTmp = false;   // 正顶着临时名（改名第一步换上的）
+    };
+    QVector<RecPlan> vecPlan;   // 20261011 ZJH 计划
+    QSet<QString> setKeep;      // 20261011 ZJH 留下的现有记录工位（原名）
     for (const AsmPosition& p : def.vecPositions) {
         const QVector<AsmSlot> vecRec = slotsAt(def, p.strName, AsmSlotMode::Record);   // 20261011 ZJH 这个位置的只记录卡槽
         if (vecRec.isEmpty()) continue;                                                 // 20261011 ZJH 没有：不要记录工位
-        const QString strRec = recordStationName(strAsm, p.strName);                    // 20261011 ZJH 记录工位名
-        setWantedRec.insert(strRec);
+        RecPlan plan{p, vecRec, recordStationName(strAsm, p.strName), mapRecOf.value(p.strStation), QByteArray(), false};
+        if (!plan.strCur.isEmpty()) {
+            setKeep.insert(plan.strCur);
+            plan.before = stationBytes(*findStation(plan.strCur));
+        }
+        vecPlan << plan;
+    }
+    // 20261011 ZJH ②a 删：本装配工位的、不再要的记录工位（先删，腾出名字——别的位置改名后可能正要用这个名字）
+    for (qsizetype i = vecWork.size() - 1; i >= 0; --i) {
+        const vision::StationDef& st = vecWork.at(i);   // 20261011 ZJH 第 i 个工位
+        if (ownedRecord(st) && !setKeep.contains(st.strName)) {
+            chg.lstRemoved.prepend(st.strName);   // 20261011 ZJH 记下（保持方案里的顺序）
+            vecWork.removeAt(i);
+        }
+    }
+    // 20261011 ZJH ②b 最终名被别的工位（不是本装配工位的记录工位）占着：不顶掉它
+    for (const RecPlan& plan : vecPlan) {
+        const vision::StationDef* pOther = findStation(plan.strFinal);
+        if (pOther && !ownedRecord(*pOther)) {
+            return fail(pErr, QCoreApplication::translate("AsmSlots", "记录工位名「%1」已是方案里的别的工位，位置「%2」的只记录卡槽挂不进去").arg(plan.strFinal, plan.pos.strName));
+        }
+    }
+    // 20261011 ZJH ②c 改名分两步：先都换成临时名、再换成最终名（两个位置互换名字时，两个记录工位不撞名）
+    int nTmp = 0;   // 20261011 ZJH 临时名序号
+    for (RecPlan& plan : vecPlan) {
+        if (plan.strCur.isEmpty() || plan.strCur == plan.strFinal) continue;   // 20261011 ZJH 新建 / 不用改名
+        vision::StationDef* pSt = findStation(plan.strCur);
+        // 20261011 ZJH 临时名：控制字符开头，撞不上任何真工位名。别写成字面量 "\x01asm…"——\x 会把后面的十六进制字母 a 一起吞掉（变成 0x1A）
+        const QString strTmp = QChar(0x01) + QStringLiteral("asm-record-%1").arg(nTmp++);   // i18n: skip（只在这一步里用的临时名）
+        pSt->strName = strTmp;
+        plan.strCur = strTmp;
+        plan.bTmp = true;   // 20261011 ZJH 第二步按这个认（不靠名字前缀）
+    }
+    for (RecPlan& plan : vecPlan) {
+        if (!plan.bTmp) continue;   // 20261011 ZJH 没改名的
+        findStation(plan.strCur)->strName = plan.strFinal;
+        plan.strCur = plan.strFinal;
+        plan.bTmp = false;
+    }
+    // 20261011 ZJH ②d 建 / 对齐：相机跟位置、定位节点抄位置工位的、卡槽区对齐
+    for (RecPlan& plan : vecPlan) {
+        const AsmPosition& p = plan.pos;                                                // 20261011 ZJH 位置
         const vision::StationDef* pPos = findStation(p.strStation);                     // 20261011 ZJH 位置工位（上面已确认在）
         const vision::FlowNode* pMark = pPos ? pPos->flow.node(p.strMarkNode) : nullptr;   // 20261011 ZJH 它的定位节点
         if (!pMark) {
             return fail(pErr, QCoreApplication::translate("AsmSlots", "位置工位「%1」里没有定位节点「%2」，记录工位抄不了定位参数").arg(p.strStation, p.strMarkNode));
         }
         const vision::FlowNode markCopy = *pMark;   // 20261011 ZJH 拷一份（下面可能往 vecWork 里追加，指针会失效）
-        vision::StationDef* pRec = findStation(strRec);   // 20261011 ZJH 已有的记录工位
-        // 20261011 ZJH 同名的是别的工位（不是本装配工位的记录工位）：不顶掉它
-        if (pRec && pRec->extra.value(QLatin1String(kRecordOwnerKey)).toString() != strAsm) {
-            return fail(pErr, QCoreApplication::translate("AsmSlots", "记录工位名「%1」已是方案里的别的工位，位置「%2」的只记录卡槽挂不进去").arg(strRec, p.strName));
-        }
-        QByteArray before;   // 20261011 ZJH 改前（新建的不比）
+        vision::StationDef* pRec = plan.strCur.isEmpty() ? nullptr : findStation(plan.strCur);   // 20261011 ZJH 现有的记录工位
         if (!pRec) {
-            vecWork.push_back(makeRecordStation(strRec, p.strCamera, strAsm, p.strName, markCopy));   // 20261011 ZJH 新建
+            vecWork.push_back(makeRecordStation(plan.strFinal, p.strCamera, strAsm, p.strName, p.strStation, markCopy));   // 20261011 ZJH 新建
             pRec = &vecWork.last();
-            chg.lstAdded << strRec;
+            chg.lstAdded << plan.strFinal;
         } else {
-            before = stationBytes(*pRec);
             pRec->lstCameras = QStringList{p.strCamera};                                   // 20261011 ZJH 相机跟位置
-            pRec->extra.insert(QLatin1String(kRecordPositionKey), p.strName);
+            pRec->extra.insert(QLatin1String(kRecordPositionKey), p.strName);              // 20261011 ZJH 跟的位置名
+            pRec->extra.insert(QLatin1String(kRecordForKey), p.strStation);                // 20261011 ZJH 跟的位置工位（身份）
             vision::FlowNode* pRecMark = pRec->flow.node(markCopy.strName);                // 20261011 ZJH 记录工位里的定位节点
             if (!pRecMark || isSlotAreaNode(*pRecMark)) {
                 return fail(pErr, QCoreApplication::translate("AsmSlots", "记录工位「%1」里没有定位节点「%2」（被删了？删掉这个记录工位再改一次卡槽即可重建）")
-                                      .arg(strRec, markCopy.strName));
+                                      .arg(plan.strFinal, markCopy.strName));
             }
             pRecMark->strType = markCopy.strType;   // 20261011 ZJH 抄类型与参数（位置工位里重训了模板、调了参数都跟过来）
             pRecMark->params = markCopy.params;
         }
         QString strWhy;   // 20261011 ZJH 挂不上的原因
-        if (!mountSlots(&pRec->flow, markCopy.strName, vecRec, &strWhy)) {
-            return fail(pErr, QCoreApplication::translate("AsmSlots", "记录工位「%1」：%2").arg(strRec, strWhy));
+        if (!mountSlots(&pRec->flow, markCopy.strName, plan.vecRec, &strWhy, &mapSeeds)) {
+            return fail(pErr, QCoreApplication::translate("AsmSlots", "记录工位「%1」：%2").arg(plan.strFinal, strWhy));
         }
-        if (!before.isEmpty() && stationBytes(*pRec) != before) chg.lstMounted << strRec;   // 20261011 ZJH 已有的变了
-    }
-    // 20261011 ZJH Q2a-T10 删：本装配工位的、不再要的记录工位（倒着删，下标不乱）
-    for (qsizetype i = vecWork.size() - 1; i >= 0; --i) {
-        const vision::StationDef& st = vecWork.at(i);   // 20261011 ZJH 第 i 个工位
-        if (st.extra.value(QLatin1String(kRecordOwnerKey)).toString() == strAsm && !setWantedRec.contains(st.strName)) {
-            chg.lstRemoved.prepend(st.strName);   // 20261011 ZJH 记下（保持方案里的顺序）
-            vecWork.removeAt(i);
-        }
+        if (!plan.before.isEmpty() && stationBytes(*pRec) != plan.before) chg.lstMounted << plan.strFinal;   // 20261011 ZJH 已有的变了（含改名）
     }
     pSol->stations = vecWork;   // 20261011 ZJH 全成：落回方案
     if (pChange) *pChange = chg;

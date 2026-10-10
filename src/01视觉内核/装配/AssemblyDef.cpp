@@ -459,6 +459,11 @@ bool AssemblyDef::validate(QString* pErr) const {
         if (!pPos) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂的拍照位置「%2」不在位置表里").arg(s.strName, s.strPosition));
         }
+        // 20261011 ZJH Q2a 评审 I5：贴后质检（阶段 4）只在复检时跑，复检只拍对象位置——挂在目标位置上永远不跑，直接拒并说清
+        if (s.nStage == 4 && pPos->eRole == AsmRole::Target) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）")
+                                  .arg(s.strName, s.strPosition));
+        }
         if (s.strToolType.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」没有选工具").arg(s.strName));
         // 20261011 ZJH 卡槽名就是挂载处的节点名：与图像源、定位节点、拍照阶段、两个阶段门重名会顶掉它们
         const QStringList lstFixed = {slotnode::kImage, pPos->strMarkNode, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck};

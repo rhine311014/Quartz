@@ -338,6 +338,14 @@ TEST_CASE("Q2a-T9 装配定义：卡槽校验点名——阶段只收 1 / 4、�
     d = slottedDef();
     d.vecSlots[0].strName = QStringLiteral("  ");     // 20261011 ZJH 空名
     CHECK_FALSE(why(d).isEmpty());
+    // 20261011 ZJH 评审 I5：贴后质检（阶段 4）只在复检时跑，复检只拍对象位置——挂在目标位置上永远不跑，校验就拒并点名
+    d = slottedDef();
+    d.vecSlots[1].strPosition = QStringLiteral("位置2");   // 20261011 ZJH 位置2 是目标
+    CHECK(why(d).contains(QStringLiteral("缺陷")));
+    CHECK(why(d).contains(QStringLiteral("位置2")));
+    d = slottedDef();
+    d.vecSlots[0].strPosition = QStringLiteral("位置1");   // 20261011 ZJH 阶段 1 挂目标位置可以（拍目标时跑）
+    CHECK(why(d).isEmpty());
     // 20261011 ZJH 卡槽名就是挂载处的节点名：与位置工位的固定节点（图像源、定位节点、拍照阶段、两个阶段门）重名会顶掉它们
     for (const QString& strReserved : {QStringLiteral("Mark"), slotnode::kImage, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck}) {
         INFO("保留名：", strReserved.toStdString());

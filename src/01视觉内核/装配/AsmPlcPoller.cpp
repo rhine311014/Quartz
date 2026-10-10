@@ -9,9 +9,10 @@
 namespace quartz::assembly {
 
 namespace {
-// 20261010 ZJH 判 NG 的错误码（状态 3）：工艺上的不合格；其余错误码是出错（状态 4）
+// 20261010 ZJH 判 NG 的错误码（状态 3）：工艺上的不合格；其余错误码是出错（状态 4）。
+// 20261011 ZJH Q2a 评审 I4：卡槽判 NG（15）是工件不合格，也回 3——PLC 据此剔料，而不是当视觉故障去重拍 / 报警
 bool isNgError(AsmErr e) {
-    return e == AsmErr::OverRun || e == AsmErr::NotConverged || e == AsmErr::RecheckOutOfTol;
+    return e == AsmErr::OverRun || e == AsmErr::NotConverged || e == AsmErr::RecheckOutOfTol || e == AsmErr::SlotNg;
 }
 }   // namespace
 

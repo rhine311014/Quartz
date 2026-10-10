@@ -1,10 +1,12 @@
 // 20261010 ZJH Q1-5 装配运行时与运行时目录（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§5.8）
 #include "AsmRuntime.h"
+#include "Audit.h"            // 20261011 ZJH Q2a 评审 I3：改补偿量记审计
 #include "Clock.h"            // foundation::nowUs：节点开始时刻
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
 #include <atomic>             // 20261010 ZJH 评审 C1：实例编号计数
+#include <cmath>              // 20261011 ZJH Q2a 评审 I3：std::isfinite
 
 namespace quartz::assembly {
 
@@ -265,6 +267,44 @@ bool AsmRuntime::capsule(const QString& strNode, AsmCapsule* pOut) const {
     if (it == m_mapCapsules.cend()) return false;         // 20261011 ZJH 没跑过
     if (pOut) *pOut = it.value();                         // 20261011 ZJH 拷出
     return true;                                          // 20261011 ZJH 有
+}
+
+bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {
+    // 20261011 ZJH 行：组 0–24 / 基础补偿 / 目标补偿；目标补偿只有 X / Y（平台坐标系平移，角度不用）
+    const bool bGroup = nRow >= 0 && nRow < kAsmOffsetGroups;   // 20261011 ZJH 是不是一个补偿组
+    if (!bGroup && nRow != kAsmOffsetRowBase && nRow != kAsmOffsetRowTarget) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿行 %1 越界（组 0–%2、基础、目标）").arg(nRow).arg(kAsmOffsetGroups - 1);
+        return false;
+    }
+    if (nAxis < 0 || nAxis > 2 || (nRow == kAsmOffsetRowTarget && nAxis == 2)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿轴 %1 不对（X / Y / D；目标补偿只有 X / Y）").arg(nAxis);
+        return false;
+    }
+    if (!std::isfinite(dValue)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿量必须是有限数");
+        return false;
+    }
+    double dOld = 0.0;   // 20261011 ZJH 改前（审计用）
+    m_vars.update([&](AsmVarsData& d) {
+        // 20261011 ZJH 取要改的那一份（组号越界前面已拒；旧文件只有几组时补足到 25 组）
+        if (d.vecOffsetGroups.size() < kAsmOffsetGroups) d.vecOffsetGroups.resize(kAsmOffsetGroups);
+        align::OffsetEntry& e = bGroup ? d.vecOffsetGroups[nRow] : (nRow == kAsmOffsetRowBase ? d.baseOffset : d.targetOffset);
+        double& dRef = nAxis == 0 ? e.dX : (nAxis == 1 ? e.dY : e.dD);   // 20261011 ZJH 那一个轴
+        dOld = dRef;
+        dRef = dValue;
+    });
+    // 20261011 ZJH 记审计（照旧中文）：哪一行哪一轴、改前 → 改后
+    const QString strRow = bGroup ? QStringLiteral("组%1").arg(nRow) : (nRow == kAsmOffsetRowBase ? QStringLiteral("基础补偿") : QStringLiteral("目标补偿"));   // i18n: skip（审计）
+    const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（审计）
+    foundation::Audit::record(QStringLiteral("补偿量 %1/%2/%3.%4").arg(m_strStation, m_vars.product(), strRow, strAxis),   // i18n: skip（审计）
+                              QString::number(dOld, 'g', 12), QString::number(dValue, 'g', 12));
+    // 20261011 ZJH 立即落盘（不等一轮收尾：调机时改了就要留下）；落盘失败改动保留，说明交回
+    QString strSaveErr;
+    if (!m_vars.save(&strSaveErr)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿量已改，但落盘失败（%1）：下一轮收尾再落").arg(strSaveErr);
+        return false;
+    }
+    return true;   // 20261011 ZJH 成功
 }
 
 void AsmRuntimeDirectory::add(std::shared_ptr<AsmRuntime> pRuntime) {

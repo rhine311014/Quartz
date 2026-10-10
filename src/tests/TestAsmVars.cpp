@@ -591,6 +591,39 @@ TEST_CASE("Q2a-T4 标定: 运行时打开时把 v1 迁成 v2 并立即落盘（�
     CHECK(oV1.value(QStringLiteral("positions")).toObject().contains(QStringLiteral("旧位置")));
 }
 
+TEST_CASE("Q2a 评审 I3 改补偿量（设计 §3.2：在检查器里改、记审计）：组 / 基础 / 目标三种行逐轴写进引擎变量并立即落盘；行 / 轴越界、非有限数、目标补偿的角度拒绝且不动") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    AssemblyDef def;
+    def.vecPositions = {position(QStringLiteral("目标1"), QStringLiteral("相机1"), AsmRole::Target, 1),
+                        position(QStringLiteral("对象1"), QStringLiteral("相机1"), AsmRole::Object, 1)};
+    const QString strData = dir.path() + QStringLiteral("/装配1");
+    AsmRuntime rt(QStringLiteral("装配1"), def, strData);
+    QStringList lstWarn;
+    REQUIRE(rt.open(&lstWarn));
+    QString strErr;
+    REQUIRE_MESSAGE(rt.setOffset(3, 1, 0.25, &strErr), strErr.toStdString());                      // 20261011 ZJH 组 3 的 Y
+    REQUIRE_MESSAGE(rt.setOffset(kAsmOffsetRowBase, 2, -0.5, &strErr), strErr.toStdString());     // 20261011 ZJH 基础补偿的 D
+    REQUIRE_MESSAGE(rt.setOffset(kAsmOffsetRowTarget, 0, 0.125, &strErr), strErr.toStdString());  // 20261011 ZJH 目标补偿的 X
+    const AsmVarsData v = rt.vars().snapshot();
+    CHECK(v.offsetGroup(3).dY == 0.25);
+    CHECK(v.baseOffset.dD == -0.5);
+    CHECK(v.targetOffset.dX == 0.125);
+    // 20261011 ZJH 已落盘：另起一份存取读同一个品种文件，值都在
+    AsmVarsStore again(strData);
+    QString strWarn;
+    REQUIRE(again.load(rt.vars().product(), &strWarn));
+    CHECK(again.snapshot().offsetGroup(3).dY == 0.25);
+    CHECK(again.snapshot().baseOffset.dD == -0.5);
+    // 20261011 ZJH 拒绝的几种：组号越界、轴越界、非有限数、目标补偿没有角度——都不改
+    const quint64 nRev = rt.vars().revision();
+    CHECK_FALSE(rt.setOffset(kAsmOffsetGroups, 0, 1.0, &strErr));
+    CHECK_FALSE(rt.setOffset(0, 3, 1.0, &strErr));
+    CHECK_FALSE(rt.setOffset(0, 0, std::numeric_limits<double>::quiet_NaN(), &strErr));
+    CHECK_FALSE(rt.setOffset(kAsmOffsetRowTarget, 2, 1.0, &strErr));
+    CHECK(rt.vars().revision() == nRev);
+}
+
 TEST_CASE("Q1-3 标定: 坏文件按空起并告警，原文件另存 .bad") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());

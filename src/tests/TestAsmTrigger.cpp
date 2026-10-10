@@ -346,6 +346,27 @@ TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中�
     CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Busy));
 }
 
+TEST_CASE("Q2a 评审 I4 PLC 握手：卡槽判 NG 回 3 / 15（工件不合格，不是出错）；同拍还有位置没定位上回 4 / 4") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();   // 20261011 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {2});   // 20261011 ZJH 拍对象
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·对象.ok"), v(false)}, {QStringLiteral("拍照定位·对象.err"), v(static_cast<int>(AsmErr::SlotNg))}}, false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusNg);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::SlotNg));
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {2});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·对象.ok"), v(false)}, {QStringLiteral("拍照定位·对象.err"), v(static_cast<int>(AsmErr::CaptureFailed))}}, false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::CaptureFailed));
+}
+
 TEST_CASE("Q2a-T5 PLC 握手: 命令 6 = 标定——忙 1、回显 6、临时参数动作 6；三个标定工步都成回 2；标定求解失败回 4 / 14（标定失败，不是 NG）") {
     HubRig rig;
     AsmMemoryIo io;

@@ -16,6 +16,9 @@ namespace quartz::assembly {
 
 // 20261011 ZJH Q2a-T2 补偿表组数（BV 口径 25 组；补偿节点的参数 group 选其中一组）
 inline constexpr int kAsmOffsetGroups = 25;
+// 20261011 ZJH Q2a 评审 I3：改补偿量时的特殊行号（组号 0–24 之外）：基础补偿、目标补偿
+inline constexpr int kAsmOffsetRowBase = -1;
+inline constexpr int kAsmOffsetRowTarget = -2;
 
 // 20261010 ZJH 一个点在一次拍照里的 Mark
 struct AsmMark {

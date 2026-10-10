@@ -270,11 +270,18 @@ bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const
     if (!assembly::applyPositionRows(pSol, strStation, vecRows, &chg, &strErr)) return fail(pErr, strErr);
     QZ_LOGI("Assembly", QStringLiteral("拍照位置表 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位")   // i18n: skip（日志）
                             .arg(strStation).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
+    QStringList lstWarn;   // 20261011 ZJH Q2a 评审 C1：表进了方案但要让人知道的事
+    // 20261011 ZJH Q2a 评审 C1：位置真删了，挂在上面的卡槽跟着去掉——说出来（原来只记审计，界面上看不出检测少了）
+    if (!chg.lstSlotsDropped.isEmpty()) {
+        lstWarn << QCoreApplication::translate("AssemblyAssembler", "删掉的位置上挂着的卡槽跟着去掉了：%1")
+                       .arg(chg.lstSlotsDropped.join(QCoreApplication::translate("AssemblyAssembler", "、")));
+    }
     // 20261010 ZJH ③ 全量重装：位置工位增删了，运行器、相机、触发中枢都要换一套。没成表照样留在方案里（返回真），告警交出去
     if (hooks.fnReassemble) {
         QString strRe;   // 20261010 ZJH 重装失败原因
-        if (!hooks.fnReassemble(&strRe) && pErr) *pErr = QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+        if (!hooks.fnReassemble(&strRe)) lstWarn << QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
     }
+    if (pErr) *pErr = lstWarn.join(QCoreApplication::translate("AssemblyAssembler", "；"));   // 20261011 ZJH 告警交出去（空 = 没有）
     // 20261010 ZJH ④ 收尾：运行画面重铺、留在这个装配工位上
     if (hooks.fnAfter) hooks.fnAfter();
     return true;   // 20261010 ZJH 表已进方案

@@ -448,7 +448,7 @@ TEST_CASE("Q2a-T9 拍照请求带拍照阶段与要核的卡槽：拍目标 0、
     CHECK(phaseOf(vecReq.at(0)) == static_cast<int>(AsmShot::Calib));
 }
 
-TEST_CASE("Q2a-T9 卡槽判 NG：拍对象工步 Failed、错误码「卡槽判 NG」、原因点名位置与卡槽、该位置记无效；同一拍还有位置没定位上时报拍照失败、两样都点名") {
+TEST_CASE("Q2a-T9 卡槽判 NG（20261011 ZJH 评审 I4：判 NG 不是失败）：拍对象工步跑成、ok 假、错误码「卡槽判 NG」、原因点名位置与卡槽、该位置记无效；同一拍还有位置没定位上时报拍照失败、两样都点名") {
     AsmStepRig rig(2);
     AssemblyDef d = rig.pRt->def();
     d.vecSlots = {slot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), AsmSlotMode::Affect)};
@@ -458,7 +458,8 @@ TEST_CASE("Q2a-T9 卡槽判 NG：拍对象工步 Failed、错误码「卡槽判 
     const auto rep = rig.run(AsmAction::Object, &t);
     const auto* pNr = asmNodeOf(rep, trunk::kCapObject);
     REQUIRE(pNr != nullptr);
-    CHECK(pNr->status == ToolStatus::Failed);
+    CHECK(pNr->status == ToolStatus::Ok);   // 20261011 ZJH 评审 I4：干成了、判不合格（同超限、复检超差的口径），不是「失败」
+    CHECK_FALSE(t.scalar(QStringLiteral("拍照定位·对象.ok")).value(0).toBool());
     CHECK(t.scalar(QStringLiteral("拍照定位·对象.err")).value(0).toInt() == static_cast<int>(AsmErr::SlotNg));
     INFO("原因：", pNr->strErr.toStdString());
     CHECK(pNr->strErr.contains(QStringLiteral("对象1")));
@@ -710,6 +711,148 @@ TEST_CASE("Q2a-T10 图像级：一台相机两个位置各有记录工位——�
     CHECK(sink.of(strRecT).at(0).nFrameTsUs == sink.of(QStringLiteral("装配1·目标1")).at(0).nFrameTsUs);
     CHECK(sink.of(strRecO).at(0).nFrameTsUs == sink.of(QStringLiteral("装配1·对象1")).at(0).nFrameTsUs);
     CHECK(sink.of(strRecT).at(0).nFrameTsUs != sink.of(strRecO).at(0).nFrameTsUs);
+}
+
+// ============================================================================
+// Q2a 整分支评审修正
+// ============================================================================
+
+namespace {
+
+// 20261011 ZJH 评审修正：位置表里某个位置改名（位置工位名不变：已有行只改名字）
+QVector<AsmPosition> renamedRows(const Solution& sol, const QHash<QString, QString>& mapRename) {
+    AssemblyDef d;
+    assemblyDefOf(*sol.station(QStringLiteral("装配1")), &d, nullptr);
+    QVector<AsmPosition> rows = d.vecPositions;
+    for (AsmPosition& p : rows) p.strName = mapRename.value(p.strName, p.strName);   // 20261011 ZJH 改名（工位名不动）
+    return rows;
+}
+
+}   // namespace
+
+TEST_CASE("Q2a 评审 C1 拍照位置改名：卡槽跟着新名字，位置工位里的卡槽节点与参数逐字不变，记录工位跟着改名、参数照留；不报丢卡槽") {
+    Solution sol = twoPointSolution();
+    QString strErr;
+    AsmSlotChange sc;
+    REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"),
+                           {slot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), AsmSlotMode::Affect),
+                            slot(QStringLiteral("记"), 1, QStringLiteral("对象1"), QStringLiteral("Blob"), AsmSlotMode::Record)},
+                           &sc, &strErr));
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码"))->params.set(QStringLiteral("codeType"), QStringLiteral("QR Code"));
+    sol.station(QStringLiteral("装配1·对象1·记录"))->flow.node(QStringLiteral("记"))->params.set(QStringLiteral("minArea"), 77);
+    const QByteArray bPosFlow = bytesOf(sol.station(QStringLiteral("装配1·对象1"))->flow.toJson());
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyPositionRows(&sol, QStringLiteral("装配1"), renamedRows(sol, {{QStringLiteral("对象1"), QStringLiteral("左Mark")}}), &chg, &strErr),
+                    strErr.toStdString());
+    CHECK(chg.lstSlotsDropped.isEmpty());
+    AssemblyDef d;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &d, &strErr));
+    REQUIRE(d.vecSlots.size() == 2);
+    CHECK(d.vecSlots.at(0).strPosition == QStringLiteral("左Mark"));
+    CHECK(d.vecSlots.at(1).strPosition == QStringLiteral("左Mark"));
+    CHECK(bytesOf(sol.station(QStringLiteral("装配1·对象1"))->flow.toJson()) == bPosFlow);   // 20261011 ZJH 位置工位一个字节不动
+    CHECK(sol.station(QStringLiteral("装配1·对象1·记录")) == nullptr);
+    const StationDef* pRec = sol.station(QStringLiteral("装配1·左Mark·记录"));
+    REQUIRE(pRec != nullptr);
+    REQUIRE(pRec->flow.node(QStringLiteral("记")) != nullptr);
+    CHECK(pRec->flow.node(QStringLiteral("记"))->params.value(QStringLiteral("minArea")).toInt() == 77);
+}
+
+TEST_CASE("Q2a 评审 C1 两个位置互换名字：卡槽、记录工位（相机、定位参数、卡槽参数）各自跟着原来的位置工位，不串") {
+    Solution sol = twoPointSolution();
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.71);
+    sol.station(QStringLiteral("装配1·对象2"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.72);
+    QString strErr;
+    AsmSlotChange sc;
+    REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"),
+                           {slot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), AsmSlotMode::Affect),
+                            slot(QStringLiteral("记一"), 1, QStringLiteral("对象1"), QStringLiteral("Blob"), AsmSlotMode::Record),
+                            slot(QStringLiteral("记二"), 1, QStringLiteral("对象2"), QStringLiteral("Blob"), AsmSlotMode::Record)},
+                           &sc, &strErr));
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码"))->params.set(QStringLiteral("codeType"), QStringLiteral("QR Code"));
+    sol.station(QStringLiteral("装配1·对象1·记录"))->flow.node(QStringLiteral("记一"))->params.set(QStringLiteral("minArea"), 11);
+    sol.station(QStringLiteral("装配1·对象2·记录"))->flow.node(QStringLiteral("记二"))->params.set(QStringLiteral("minArea"), 22);
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyPositionRows(&sol, QStringLiteral("装配1"),
+                                      renamedRows(sol, {{QStringLiteral("对象1"), QStringLiteral("对象2")}, {QStringLiteral("对象2"), QStringLiteral("对象1")}}), &chg, &strErr),
+                    strErr.toStdString());
+    CHECK(chg.lstSlotsDropped.isEmpty());
+    AssemblyDef d;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &d, &strErr));
+    REQUIRE(d.vecSlots.size() == 3);
+    CHECK(d.vecSlots.at(0).strPosition == QStringLiteral("对象2"));   // 20261011 ZJH 跟着工位「装配1·对象1」（它现在叫对象2）
+    CHECK(d.vecSlots.at(1).strPosition == QStringLiteral("对象2"));
+    CHECK(d.vecSlots.at(2).strPosition == QStringLiteral("对象1"));
+    const FlowNode* pCode = sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码"));   // 20261011 ZJH 影响回复卡槽留在原位置工位
+    REQUIRE(pCode != nullptr);
+    CHECK(pCode->params.value(QStringLiteral("codeType")).toString() == QStringLiteral("QR Code"));
+    // 20261011 ZJH 工位「装配1·对象1」（相机1）的记录工位现在叫「装配1·对象2·记录」：相机、定位、卡槽参数都是它自己的
+    const StationDef* pRecA = sol.station(QStringLiteral("装配1·对象2·记录"));
+    REQUIRE(pRecA != nullptr);
+    CHECK(pRecA->lstCameras == QStringList{QStringLiteral("相机1")});
+    CHECK(pRecA->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.71));
+    REQUIRE(pRecA->flow.node(QStringLiteral("记一")) != nullptr);
+    CHECK(pRecA->flow.node(QStringLiteral("记一"))->params.value(QStringLiteral("minArea")).toInt() == 11);
+    const StationDef* pRecB = sol.station(QStringLiteral("装配1·对象1·记录"));
+    REQUIRE(pRecB != nullptr);
+    CHECK(pRecB->lstCameras == QStringList{QStringLiteral("相机2")});
+    CHECK(pRecB->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.72));
+    REQUIRE(pRecB->flow.node(QStringLiteral("记二")) != nullptr);
+    CHECK(pRecB->flow.node(QStringLiteral("记二"))->params.value(QStringLiteral("minArea")).toInt() == 22);
+}
+
+TEST_CASE("Q2a 评审 C1 真删位置：挂在上面的卡槽去掉，组合根改表那一跳把它作为告警交回界面（表照样生效）") {
+    Solution sol = twoPointSolution();
+    QString strErr;
+    AsmSlotChange sc;
+    REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"), {slot(QStringLiteral("缺陷"), 4, QStringLiteral("对象2"), QStringLiteral("Blob"), AsmSlotMode::Affect)}, &sc, &strErr));
+    AssemblyDef d;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &d, &strErr));
+    QVector<AsmPosition> vecRows;   // 20261011 ZJH 只留第 1 点
+    for (const AsmPosition& p : d.vecPositions) {
+        if (p.nPoint == 1) vecRows << p;
+    }
+    QString strWarn;
+    REQUIRE(quartz::app::applyAssemblyTable(&sol, QStringLiteral("装配1"), vecRows, nullptr, quartz::app::AsmTableApplyHooks(), &strWarn));
+    INFO("告警：", strWarn.toStdString());
+    CHECK(strWarn.contains(QStringLiteral("缺陷")));
+}
+
+TEST_CASE("Q2a 评审 I2 改挂法：卡槽调好的参数跟着搬到新的挂载处（影响回复 ⇄ 只记录来回都不丢）") {
+    Solution sol = twoPointSolution();
+    QString strErr;
+    AsmSlotChange sc;
+    REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"), {slot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), AsmSlotMode::Affect)}, &sc, &strErr));
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码"))->params.set(QStringLiteral("codeType"), QStringLiteral("QR Code"));
+    REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"), {slot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), AsmSlotMode::Record)}, &sc, &strErr));
+    CHECK(sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码")) == nullptr);
+    const StationDef* pRec = sol.station(QStringLiteral("装配1·对象1·记录"));
+    REQUIRE(pRec != nullptr);
+    REQUIRE(pRec->flow.node(QStringLiteral("读码")) != nullptr);
+    CHECK(pRec->flow.node(QStringLiteral("读码"))->params.value(QStringLiteral("codeType")).toString() == QStringLiteral("QR Code"));
+    REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"), {slot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), AsmSlotMode::Affect)}, &sc, &strErr));
+    REQUIRE(sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码")) != nullptr);
+    CHECK(sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("读码"))->params.value(QStringLiteral("codeType")).toString() == QStringLiteral("QR Code"));
+}
+
+TEST_CASE("Q2a 评审 I6 只记录卡槽按这一拍的阶段上膛：只挂阶段 4 时拍目标 / 拍对象不上膛、复检才上；只挂阶段 1 时复检不上膛") {
+    AsmStepRig rig(1);
+    AssemblyDef d = rig.pRt->def();
+    d.vecSlots = {slot(QStringLiteral("质检记"), 4, QStringLiteral("对象1"), QStringLiteral("Blob"), AsmSlotMode::Record),
+                  slot(QStringLiteral("来料记"), 1, QStringLiteral("目标1"), QStringLiteral("Blob"), AsmSlotMode::Record)};
+    rig.pRt->setDef(d);
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    QVector<quartz::align::PosRequest> vecReq = rig.pPort->lastRequests();
+    REQUIRE(vecReq.size() == 1);
+    CHECK(vecReq.at(0).vecSideRuns.size() == 1);   // 20261011 ZJH 目标1 有阶段 1 的只记录卡槽：拍目标上膛
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    vecReq = rig.pPort->lastRequests();
+    REQUIRE(vecReq.size() == 1);
+    CHECK(vecReq.at(0).vecSideRuns.isEmpty());     // 20261011 ZJH 对象1 只有阶段 4 的：拍对象不上膛
+    rig.run(AsmAction::Recheck);
+    vecReq = rig.pPort->lastRequests();
+    REQUIRE(vecReq.size() == 1);
+    CHECK(vecReq.at(0).vecSideRuns.size() == 1);   // 20261011 ZJH 复检才上膛
 }
 
 TEST_CASE("Q2a-T10 装配前对齐（组合根 upgradeTrunks）：位置工位里重调了定位参数，记录工位跟着抄、方案置脏；本来就对齐时不置脏") {

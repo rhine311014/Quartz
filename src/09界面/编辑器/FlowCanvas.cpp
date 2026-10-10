@@ -1194,6 +1194,11 @@ void FlowCanvas::finishTempWire(const QPoint& ptView) {
 
     const QString strFrom = pFromPort->nodeItem()->nodeName();
     const QString strTo = pToNode->nodeName();
+    // 20261011 ZJH Q2a 评审（次要 10 升重要）：手拖连线连进锁着的节点同样拒（同 connectWithBind）
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return;
+    }
     QString     strErr;
     QStringList lstCycle;
     if (!m_pModel->connect(strFrom, strTo, &strErr, &lstCycle)) {
@@ -1602,6 +1607,11 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
 
 bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
     if (!m_pModel) return false;
+    // 20261011 ZJH Q2a 评审（次要 10 升重要）：连进锁着的节点（卡槽、阶段门、定位节点）多一个前驱——「或」汇合下门就管不住它了
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return false;
+    }
     // 20260927 ZJH P4：与手拖连线（onPortReleased 那段）同一条路：先试连，被拒就提示、草稿不变；连上再「先做后记」进撤销栈，
     // 输入图绑定在连线之后算（imageKeyForUpstream 要沿含这条新边的链上溯），两者一个宏
     QString strErr;

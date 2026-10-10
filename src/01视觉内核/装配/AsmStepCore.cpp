@@ -77,8 +77,14 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
             q.vecOverrides.push_back(align::PosOverride{slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(eShot)});
             for (const AsmSlot& s : vecAffect) q.lstVerdictNodes << s.strName;
         }
-        // 20261011 ZJH Q2a-T10 有只记录卡槽的位置：顺带上膛它的记录工位（同一帧、不等结果）。标定走位不记录（不是生产，十几拍全是噪声）
-        if (eShot != AsmShot::Calib && !slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Record).isEmpty()) {
+        // 20261011 ZJH Q2a-T10 有只记录卡槽的位置：顺带上膛它的记录工位（同一帧、不等结果）。标定走位不记录（不是生产，十几拍全是噪声）。
+        // 20261011 ZJH 评审 I6：只在这一拍真有卡槽要跑时上膛——阶段 1 跟拍目标 / 拍对象、阶段 4 跟复检；否则记录工位只空跑一遍定位、记一条什么都没检的 OK
+        bool bRecordRuns = false;   // 20261011 ZJH 这一拍有没有只记录卡槽要跑
+        for (const AsmSlot& s : slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Record)) {
+            const bool bStageRuns = s.nStage == 4 ? eShot == AsmShot::Recheck : (eShot == AsmShot::Target || eShot == AsmShot::Object);
+            if (bStageRuns) bRecordRuns = true;
+        }
+        if (bRecordRuns) {
             align::PosSideRun side;
             side.strStation = recordStationName(rt.station(), vecPos.at(i).strName);   // 20261011 ZJH 记录工位名
             side.vecOverrides.push_back(align::PosOverride{slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(eShot)});   // 20261011 ZJH 它的阶段门同样按这一拍放行
