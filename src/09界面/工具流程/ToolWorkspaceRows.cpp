@@ -11,9 +11,6 @@ namespace quartz::ui {
 
 namespace {
 
-// 20261011 ZJH 卡片上的固定字（界面语言）
-QString wsText(const char* sz) { return QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", sz); }
-
 // 20261011 ZJH 某类型某输出字段的显示名（插件原文；没有 = 字段名）
 QString fieldLabel(const vision::ToolRegistry& registry, const QString& strType, const QString& strField) {
     for (const abi::FieldDesc& fd : registry.outputFields(strType)) {
@@ -150,7 +147,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         c.strType = pSrc->strType;
         c.strTabKey = hit.strKey;
         if (hit.format == vision::NodeRefFormat::NameList) c.strLabel = fieldLabel(registry, pSrc->strType, QLatin1String(abi::kFieldOk));   // 20261011 ZJH 点名：读它的「通过」
-        else if (hit.target.strField.isEmpty()) c.strLabel = wsText("整个工具");                                                            // 20261011 ZJH 整节点引用
+        else if (hit.target.strField.isEmpty()) c.strLabel = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "整个工具");                                                            // 20261011 ZJH 整节点引用
         else c.strLabel = fieldLabel(registry, pSrc->strType, hit.target.strField);
         c.strOtherKey = hit.target.strField;   // 20261011 ZJH 源的字段
         m.vecPred.push_back(c);
@@ -158,7 +155,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
     const QStringList lstPred = flowEff.predecessors(strNode);   // 20261011 ZJH 前驱（边的顺序）
     if (!lstPred.isEmpty() && vision::followsBase(pNode->strType, pNode->params, &registry)) {
         if (const vision::FlowNode* pFirst = flowEff.node(lstPred.first())) {
-            m.vecPred.push_back(WsCard{pFirst->strName, pFirst->strType, wsText("基准"), QString(), ToolEdgeKind::Data});   // 20261011 ZJH 基准沿第一个前驱
+            m.vecPred.push_back(WsCard{pFirst->strName, pFirst->strType, QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准"), QString(), ToolEdgeKind::Data});   // 20261011 ZJH 基准沿第一个前驱
         }
     }
     // 20261011 ZJH ⑤ 输入触发：不带数据的入边
@@ -167,7 +164,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (eKind == ToolEdgeKind::Data) continue;
         const vision::FlowNode* pP = flowEff.node(strP);
         if (!pP) continue;
-        m.vecTrigIn.push_back(WsCard{strP, pP->strType, eKind == ToolEdgeKind::Gate ? wsText("条件") : wsText("触发"), QString(), eKind});
+        m.vecTrigIn.push_back(WsCard{strP, pP->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
     }
     // 20261011 ZJH ⑥ 后续卡片：谁读它（按拓扑序、槽位顺序），外加以它为第一前驱、跟随基准的
     QString strErr;   // 20261011 ZJH 成环说明（不用）
@@ -189,7 +186,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         }
         const QStringList lstPredN = flowEff.predecessors(strN);
         if (!lstPredN.isEmpty() && lstPredN.first() == strNode && vision::followsBase(pN->strType, pN->params, &registry)) {
-            m.vecSucc.push_back(WsCard{strN, pN->strType, wsText("基准"), QString(), ToolEdgeKind::Data});
+            m.vecSucc.push_back(WsCard{strN, pN->strType, QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准"), QString(), ToolEdgeKind::Data});
         }
     }
     // 20261011 ZJH ⑦ 输出触发：不带数据的出边（按边的顺序）
@@ -199,7 +196,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (eKind == ToolEdgeKind::Data) continue;
         const vision::FlowNode* pS = flowEff.node(e.strTo);
         if (!pS) continue;
-        m.vecTrigOut.push_back(WsCard{e.strTo, pS->strType, eKind == ToolEdgeKind::Gate ? wsText("条件") : wsText("触发"), QString(), eKind});
+        m.vecTrigOut.push_back(WsCard{e.strTo, pS->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
     }
     return m;   // 20261011 ZJH 返回
 }

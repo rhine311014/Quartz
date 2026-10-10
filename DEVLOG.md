@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 06:42 - Q2b-T7 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`（Q2b 新串 86 条）、`CONTEXT.md`（工具流程、工具工作区、连接器、触发连接）、`src/09界面/工具流程/ToolWorkspaceRows.cpp`（卡片固定字改成 lupdate 认得的 translate 写法）
+- **修改类型**: 修改
+- **修改内容**: 两份 .ts 零未完成、漏包 0；术语表补四个词。
+- **关联功能**: Q2b 收尾
+
 ### 06:42 - 修 PLC 握手用例的回复竞态
 - **修改文件**: `src/tests/TestAsmTrigger.cpp`
 - **修改类型**: 修改
