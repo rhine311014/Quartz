@@ -51,6 +51,9 @@ add_library(quartz_ui STATIC
     装配/AsmStageBoard.cpp
     装配/AsmTracePanel.h
     装配/AsmTracePanel.cpp
+    # 20261010 ZJH Q1-14：拍照位置表（阶段板下方可折叠；增删行 1–16、随动灰（Q10）、停手即生效经 fnApplyTable 重生成主干与位置工位）
+    装配/AsmPositionTable.h
+    装配/AsmPositionTable.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

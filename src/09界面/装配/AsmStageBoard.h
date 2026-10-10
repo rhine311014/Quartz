@@ -24,8 +24,9 @@ class QTimer;
 
 namespace quartz::ui {
 
-class AsmCardFrame;    // 卡片（cpp 里定义）
-class AsmTracePanel;   // 工步追踪面板
+class AsmCardFrame;       // 卡片（cpp 里定义）
+class AsmPositionTable;   // 拍照位置表（Q1-14，摆在滚动区下面）
+class AsmTracePanel;      // 工步追踪面板
 class ElidedChip;      // 会让路的 chip
 
 class AsmStageBoard : public QWidget {
@@ -44,6 +45,9 @@ public:
     QString selectedNode() const { return m_strSelected; }
     // 20261010 ZJH 立刻取一次状态（上屏时每 200 ms 自己取）
     void refreshNow();
+    // 20261010 ZJH Q1-14：拍照位置表的相机候选（方案 cameras 段的名字；宿主在换工位时给）
+    void setCameraNames(const QStringList& lstCameras);
+    AsmPositionTable* positionTable() const { return m_pTable; }   // 20261010 ZJH 拍照位置表（用例与截图核对）
 
     // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假
@@ -91,6 +95,9 @@ private:
     QTimer* m_pHintTimer = nullptr;                // 20261010 ZJH 提示 5 秒自清
     QTimer* m_pPoll = nullptr;                     // 20261010 ZJH 上屏时 200 ms 取一次状态
     QScrollArea* m_pScroll = nullptr;              // 20261010 ZJH 头节点 + 四列都放在这个滚动区里（窄了出滚动条，不撑窗口）
+    // 20261010 ZJH Q1-14：拍照位置表。摆在滚动区**外面**——滚动区的内容每次换定义整块重建（setWidget 删旧的），
+    // 表若在里面，它自己的应用回调还在栈上时就被删了（释放后使用）
+    AsmPositionTable* m_pTable = nullptr;
     QHash<QString, AsmCardFrame*> m_mapCards;      // 20261010 ZJH 节点名 → 卡片
     QStringList m_lstCardOrder;                    // 20261010 ZJH 卡片顺序（cardNodes 用）
     QList<QLabel*> m_lstGates;                     // 20261010 ZJH 门段标题

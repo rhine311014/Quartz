@@ -1555,6 +1555,7 @@ void RunWindow::placeSetupCenter(bool bForce) {
     const vision::StationDef* pDef = m_solution.station(strStation);                     // 20261010 ZJH 它的定义
     assembly::AssemblyDef def;                                                           // 20261010 ZJH 装配定义（读坏了按普通工位摆：画布上看得到它的流程）
     const bool bAsm = pDef && vision::isAssemblyStation(*pDef) && assembly::assemblyDefOf(*pDef, &def, nullptr);
+    if (bAsm) m_pAsmBoard->setCameraNames(m_solution.cameras.keys());   // 20261010 ZJH Q1-14：拍照位置表的相机候选 = 方案里的相机
     // 20261010 ZJH 不强制、而且摆法没变（同为普通工位，或同一个装配工位）：不动
     if (!bForce && bAsm == m_bAsmPlaced && (!bAsm || strStation == m_strAsmPlaced)) {
         if (bAsm) m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 定义可能改过（拍照位置表）：阶段板跟上

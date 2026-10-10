@@ -8,10 +8,15 @@
 #include <doctest/doctest.h>
 #include "AsmTrunk.h"      // 被测：generateTrunk / trunkMatches / trunkSteps / applyPositionTable
 #include "AssemblyDef.h"   // 装配定义
+#include "Logger.h"        // 20261010 ZJH Q1-14：审计行收进内存（改拍照位置表要记审计）
 #include "Solution.h"      // 方案（位置工位增删的作用对象）
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMutex>
 #include <QSet>
+#include <QUuid>
+#include <memory>
 #include <string>
 
 using namespace quartz::assembly;
@@ -72,7 +77,65 @@ QByteArray solBytes(const Solution& sol) {
     return QJsonDocument(sol.toJson()).toJson(QJsonDocument::Compact);   // 20261010 ZJH 紧凑
 }
 
+// 20261010 ZJH Q1-14：把日志接到内存里收审计行（同 TestBvTemplateEdit 的 BvAuditCapture；结束时复位日志单例并删目录）
+struct AsmAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {   // 20261010 ZJH 写线程送来的行收进列表
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }   // 20261010 ZJH 拷一份
+        mutable QMutex mutex;   // 20261010 ZJH 护 lines
+        QStringList lines;      // 20261010 ZJH 收到的行
+    };
+    AsmAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_asmtrunk_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);                                        // 20261010 ZJH 日志目录
+        quartz::foundation::Logger::instance().resetForTests();       // 20261010 ZJH 从干净的单例起
+        pMem = std::make_shared<MemorySink>();                        // 20261010 ZJH 收集器
+        quartz::foundation::Logger::instance().addSink(pMem);         // 20261010 ZJH 接上
+        quartz::foundation::LoggerConfig c;                           // 20261010 ZJH 配置
+        c.strDir = strDir;                                            // 20261010 ZJH 写临时目录（不碰真 audit.log）
+        REQUIRE(quartz::foundation::Logger::instance().start(c));     // 20261010 ZJH 启动
+    }
+    ~AsmAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();       // 20261010 ZJH 复位
+        QDir(strDir).removeRecursively();                             // 20261010 ZJH 删目录
+    }
+    // 20261010 ZJH 收到的审计行里含 strKey 的那些
+    QStringList auditLines(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());      // 20261010 ZJH 等写线程排空
+        QStringList lst;                                              // 20261010 ZJH 输出
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) lst << s;   // 20261010 ZJH 审计行且含关键字
+        }
+        return lst;                                                   // 20261010 ZJH 交回
+    }
+    QString strDir;                       // 20261010 ZJH 日志目录
+    std::shared_ptr<MemorySink> pMem;     // 20261010 ZJH 收集器
+};
+
 }   // namespace
+
+TEST_CASE("Q1-14 改拍照位置表记一条审计「拍照位置表」：改前、改后两份表都在（位置名、相机、用途、点号）；没改成不记") {
+    AsmAuditCapture cap;
+    Solution sol = baseSolution();
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), defOfPoints(1), nullptr, &strErr), strErr.toStdString());
+    AssemblyDef d2 = defOfPoints(1);
+    d2.vecPositions[1].strCamera = QStringLiteral("相机3");   // 20261010 ZJH 对象1 换到相机3
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    QStringList lst = cap.auditLines(QStringLiteral("拍照位置表"));
+    REQUIRE(lst.size() == 2);   // 20261010 ZJH 改了两次，各一条
+    const QString& strLast = lst.last();
+    INFO(strLast.toStdString());
+    CHECK(strLast.contains(QStringLiteral("装配1")));
+    CHECK(strLast.contains(QStringLiteral("对象1")));
+    CHECK(strLast.contains(QStringLiteral("相机1")));   // 20261010 ZJH 改前
+    CHECK(strLast.contains(QStringLiteral("相机3")));   // 20261010 ZJH 改后
+    CHECK(strLast.contains(QStringLiteral("目标")));
+    // 20261010 ZJH 没改成（相机不在方案里）：不记
+    AssemblyDef bad = defOfPoints(1);
+    bad.vecPositions[0].strCamera = QStringLiteral("相机9");
+    CHECK_FALSE(applyPositionTable(&sol, QStringLiteral("装配1"), bad, nullptr, &strErr));
+    CHECK(cap.auditLines(QStringLiteral("拍照位置表")).size() == 2);
+}
 
 TEST_CASE("Q1-2 主干: 引导贴装 11 个节点按顺序、类型对，全部带主干标记与阶段号") {
     const Flow flow = generateTrunk(defOfPoints(2), nullptr);

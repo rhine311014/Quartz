@@ -9966,6 +9966,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>An action is running; change the product after it finishes</translation>
         </message>
         <message>
+            <source>动作进行中，跑完再改拍照位置表</source>
+            <translation>An action is running; edit the capture position table after it finishes</translation>
+        </message>
+        <message>
+            <source>运行没重装成：%1</source>
+            <translation>The runtime was not rebuilt: %1</translation>
+        </message>
+        <message>
             <source>复制品种 %1 → %2</source>
             <translation>Copy product %1 → %2</translation>
         </message>
@@ -12389,6 +12397,109 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         </message>
     </context>
     <context>
+        <name>quartz::ui::AsmPositionTable</name>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>用途</source>
+            <translation>Role</translation>
+        </message>
+        <message>
+            <source>点号</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>安装</source>
+            <translation>Mount</translation>
+        </message>
+        <message>
+            <source>位置工位</source>
+            <translation>Position station</translation>
+        </message>
+        <message>
+            <source>加一行</source>
+            <translation>Add Row</translation>
+        </message>
+        <message>
+            <source>加一个拍照位置（最多 16 个）；有点号只配了目标或对象时，新行补上缺的那一个</source>
+            <translation>Add a capture position (up to 16); if a point has only a target or only an object, the new row fills in the missing one</translation>
+        </message>
+        <message>
+            <source>删这一行</source>
+            <translation>Delete row</translation>
+        </message>
+        <message>
+            <source>删选中的那一行（没选中删最后一行；至少留 1 行）</source>
+            <translation>Delete the selected row (the last row if none is selected; at least 1 row stays)</translation>
+        </message>
+        <message>
+            <source>%1（不在方案里）</source>
+            <translation>%1 (not in the solution)</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>固定</source>
+            <translation>Fixed</translation>
+        </message>
+        <message>
+            <source>随动</source>
+            <translation>Follow</translation>
+        </message>
+        <message>
+            <source>随动安装（相机装在运动轴上）在 Q10 做</source>
+            <translation>Follow mounting (camera on a motion axis) comes in Q10</translation>
+        </message>
+        <message>
+            <source>改动停手后生效…</source>
+            <translation>Changes take effect once you stop editing…</translation>
+        </message>
+        <message>
+            <source>与方案里的表一样，没有要生效的改动</source>
+            <translation>Same as the table in the solution; nothing to apply</translation>
+        </message>
+        <message>
+            <source>还不能生效：%1</source>
+            <translation>Cannot take effect yet: %1</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给改表入口</source>
+            <translation>Not connected: the composition root provided no table-edit entry</translation>
+        </message>
+        <message>
+            <source>没改成：%1</source>
+            <translation>Not changed: %1</translation>
+        </message>
+        <message>
+            <source>已生效：主干与位置工位已按新表重生成</source>
+            <translation>Applied: the trunk and position stations were regenerated from the new table</translation>
+        </message>
+        <message>
+            <source>表已生效，但：%1</source>
+            <translation>The table was applied, but: %1</translation>
+        </message>
+        <message>
+            <source>拍照位置表 · %1 个位置 · %2 点 · %3 台相机</source>
+            <translation>Capture position table · %1 position(s) · %2 point(s) · %3 camera(s)</translation>
+        </message>
+        <message>
+            <source>有改动未生效</source>
+            <translation>Changes not yet applied</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AsmStageBoard</name>
         <message>
             <source>手动触发「%1」（与 PLC 命令字同一条路：触发中枢 → 装配工位）</source>
@@ -12405,6 +12516,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>品种</source>
             <translation>Product</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给改表入口</source>
+            <translation>Not connected: the composition root provided no table-edit entry</translation>
         </message>
         <message>
             <source>主干由工艺模板「引导贴装」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效</source>

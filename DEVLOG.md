@@ -2,6 +2,16 @@
 
 ## [2026-10-10]
 
+### 22:21 - Q1-14 拍照位置表编辑
+- **修改文件**: 新建 `src/09界面/装配/AsmPositionTable.h/.cpp`；修改 `src/09界面/装配/AsmStageBoard.h/.cpp`（表摆在滚动区外面、接 fnApplyTable、相机候选）、
+  `src/09界面/运行画面/RunWindow.cpp`（相机候选 = 方案 cameras 段）、`src/01视觉内核/装配/AsmTrunk.cpp`（改表成功记审计「拍照位置表/工位」，改前改后两份表）、
+  `src/10应用/main.cpp`（改表钩子：忙时拒 → 改表 → 全量重装、原来在跑的再起 → 运行画面重铺）、`src/tests/TestAsmTrunk.cpp`、`src/tests/TestAsmUi.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`（23 条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 阶段板下方可折叠的拍照位置表：位置名 / 相机 / 用途 / 点号 / 安装（随动灰、提示 Q10）/ 位置工位（只读，新行按「装配工位·位置名」起名）；
+  增删行 1–16（边界按钮灰；加行时有点号缺目标或对象就补上缺的那个）。改了就生效：停手 0.8 s 校验，合法经钩子改表并重装，不合法标红说原因等接着改，改回与方案一致不重复应用；
+  只改位置行，品种等字段取方案那一份（不写回旧值）；表格回调里不重摆自己。用例：审计 1 例（先红）、子进程界面场景 table（先红）。
+- **关联功能**: Q1 装配工艺引擎底座 · 界面
+
 ### 22:07 - Q1-13 阶段板、动作条与工步追踪
 - **修改文件**: 新建 `src/09界面/装配/AssemblyHooks.h`、`AsmBoardRows.h/.cpp`、`AsmStageBoard.h/.cpp`、`AsmTracePanel.h/.cpp`、`src/tests/TestAsmBoardRows.cpp`、`src/tests/TestAsmUi.cpp`；
   修改 `src/09界面/运行画面/RunWindow.h/.cpp`（调机态中央两格按工位摆：装配工位 = 阶段板 + 工步追踪；装配工位的相机格写「装配节拍」）、

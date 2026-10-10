@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
 #include "AsmTrunk.h"
+#include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
 #include "Station.h"          // vision::StationDef、isAssemblyStation
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
@@ -11,6 +12,16 @@ namespace {
 
 // 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位）
 const QString kOwnerKey = QStringLiteral("assemblyOwner");
+
+// 20261010 ZJH Q1-14：拍照位置表的一句话（审计用，照旧中文：裁定 P6-g）——「目标1(相机1,目标,点1)；对象1(相机1,对象,点1)」
+QString tableText(const AssemblyDef& def) {
+    QStringList lst;   // 20261010 ZJH 每行一段
+    for (const AsmPosition& p : def.vecPositions) {
+        const QString strRole = p.eRole == AsmRole::Target ? QStringLiteral("目标") : QStringLiteral("对象");   // i18n: skip（审计照旧中文）
+        lst << QStringLiteral("%1(%2,%3,点%4)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint);          // i18n: skip（审计照旧中文）
+    }
+    return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
+}
 // 20261010 ZJH 主干节点的标记键（界面据此认出锁定的工步）与阶段号键
 const QString kTrunkKey = QStringLiteral("asmTrunk");
 const QString kStageKey = QStringLiteral("asmStage");
@@ -267,6 +278,8 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
         }
     }
     // 20261010 ZJH 以下不会再失败：开始改方案
+    AssemblyDef defBefore;                         // 20261010 ZJH Q1-14：改前的表（审计用；读不进来按空表记）
+    assemblyDefOf(*pAsm, &defBefore, nullptr);
     AsmTableChange chg;   // 20261010 ZJH 改动记录
     QSet<QString> setWanted;   // 20261010 ZJH 新表要的位置工位
     for (const AsmPosition& p : d.vecPositions) setWanted.insert(p.strStation);
@@ -295,6 +308,8 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     pAsmNow->flow = generateTrunk(d, &pAsmNow->flow);       // 20261010 ZJH 主干（同名节点参数保留）
     pAsmNow->lstCameras.clear();                            // 20261010 ZJH 装配工位自己不取图
     pSol->markDirty();                                      // 20261010 ZJH 方案改过
+    // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）
+    foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), tableText(defBefore), tableText(d));   // i18n: skip（审计照旧中文）
     if (pChange) *pChange = chg;                            // 20261010 ZJH 交回改动
     return true;   // 20261010 ZJH 成功
 }

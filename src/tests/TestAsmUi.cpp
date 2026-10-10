@@ -11,9 +11,13 @@
 //            卡片状态与逐行细节、最近结果 OK
 //   switch   调机态在装配工位与普通工位之间来回切：阶段板 / 画布按工位换，切回来照样在
 //   lock     装配工位的主干锁定：流程清单删 / 改名 / 移动 / 停用都不改方案，编辑器顶栏说明原因
+//   table    拍照位置表（Q1-14）：四行、随动不可选并提示 Q10；换相机 → 停手应用（经 fnApplyTable：方案里的表、主干、审计跟上）；
+//            改成不合法（点 1 两个对象）→ 不应用、说原因；改回与方案一致 → 不重复应用；加到 16 行「加一行」灰、删到 1 行「删这一行」灰
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
+#include "AsmPositionTable.h"    // 被测：拍照位置表（Q1-14）
+#include "Logger.h"              // 子进程里收审计行
 #include "AsmRuntime.h"          // 运行时
 #include "AsmSimStage.h"         // 仿真平台
 #include "AsmStageBoard.h"       // 被测：阶段板
@@ -40,6 +44,8 @@
 #include "ToolRegistry.h"        // 注册表
 
 #include <QApplication>
+#include <QJsonObject>
+#include <QMutex>
 #include <QSettings>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -96,6 +102,26 @@ bool pumpUntil(const std::function<bool()>& fn, int nTimeoutMs) {
 const QString kAsm = QStringLiteral("装配1");      // 20261010 ZJH 装配工位名
 const QString kPlain = QStringLiteral("检测1");    // 20261010 ZJH 普通工位名（切换场景）
 
+// 20261010 ZJH Q1-14：子进程里收审计行（日志单例接一个内存收集器；子进程 _Exit 退出，不复位）——同 TestBvTemplateUi 的 ChildAuditSink
+struct AsmChildAuditSink : quartz::foundation::ILogSink {
+    void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+    QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }   // 20261010 ZJH 拷一份
+    mutable QMutex mutex;   // 20261010 ZJH 护 lines
+    QStringList lines;      // 20261010 ZJH 收到的行
+};
+std::shared_ptr<AsmChildAuditSink> g_pAudit;   // 20261010 ZJH 收集器（子进程入口接上）
+
+// 20261010 ZJH 审计行里含 strKey 的条数
+int auditCount(const QString& strKey) {
+    quartz::foundation::Logger::instance().flush();   // 20261010 ZJH 等写线程排空
+    int n = 0;
+    if (!g_pAudit) return 0;
+    for (const QString& s : g_pAudit->snapshot()) {
+        if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) ++n;
+    }
+    return n;
+}
+
 // 20261010 ZJH 台架：真后端 + 真界面
 struct AsmUiRig {
     QTemporaryDir tmp;                                                   // 20261010 ZJH 引擎变量与标定的临时根
@@ -114,6 +140,7 @@ struct AsmUiRig {
     std::unique_ptr<qa::AsmTriggerHub> pHub;                             // 20261010 ZJH 触发中枢
     std::unique_ptr<FlowEditController> pEditor;                         // 20261010 ZJH 真编辑器
     std::unique_ptr<RunWindow> pWin;                                     // 20261010 ZJH 运行画面
+    int nApplied = 0;                                                    // 20261010 ZJH Q1-14：改表钩子真改成的次数
     bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
 
     AsmUiRig() {
@@ -145,7 +172,8 @@ struct AsmUiRig {
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
         QString strErr;
         if (!qa::registerAssemblyTools(registry, pDir, &strErr)) { std::printf("FAIL register: %s\n", qPrintable(strErr)); return; }
-        // 20261010 ZJH 方案：装配工位 + 一个普通工位
+        // 20261010 ZJH 方案：三台相机（拍照位置表的相机候选；改表要求相机在方案里）、装配工位 + 一个普通工位
+        for (int k = 1; k <= 3; ++k) sol.cameras.insert(QStringLiteral("相机%1").arg(k), QJsonObject());
         qv::StationDef st;
         st.strName = kAsm;
         st.strExecutor = QStringLiteral("local");
@@ -200,6 +228,14 @@ struct AsmUiRig {
         };
         hooks.fnTrace = [pRtCopy](const QString& strSt) {
             return strSt == kAsm ? pRtCopy->trace().snapshot() : QVector<qa::AsmTraceEntry>();
+        };
+        // 20261010 ZJH Q1-14：改表——与组合根同一个改表函数（重生成主干、增删位置工位、记审计），之后运行画面重铺；不重装运行（台架没有装配器）
+        hooks.fnApplyTable = [this](const QString& strSt, const qa::AssemblyDef& d, QString* pErr) {
+            qa::AsmTableChange chg;
+            if (!qa::applyPositionTable(&sol, strSt, d, &chg, pErr)) return false;
+            ++nApplied;
+            pWin->reloadStations();
+            return true;
         };
         pWin->setAssemblyHooks(hooks);
         pWin->resize(1600, 900);
@@ -335,6 +371,60 @@ int scenarioLock() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+int scenarioTable() {
+    auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    expect(pTable->rowCount() == 4, "four rows from the definition");
+    expect(pTable->canAddRow() && pTable->canRemoveRow(), "add and remove enabled in the middle of 1-16");
+    expect(!pTable->followSelectable(0), "follow mount is not selectable");
+    expect(pTable->followTip(0).contains(QStringLiteral("Q10")), "follow mount tip names Q10");
+    // 20261010 ZJH 换相机 → 停手应用：方案里的表、主干、审计跟上
+    expect(pTable->setCamera(1, QStringLiteral("相机3")), "set camera of row 2");
+    expect(pTable->pending(), "edit is pending");
+    expect(pTable->applyNow(), "valid table applied");
+    std::printf("info status=%s\n", qPrintable(pTable->statusText()));
+    expect(pRig->nApplied == 1, "apply hook called once");
+    qa::AssemblyDef dSol;
+    const qv::StationDef* pSt = pRig->sol.station(kAsm);
+    expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == 4 && dSol.vecPositions[1].strCamera == QStringLiteral("相机3"),
+           "solution table has the new camera");
+    QString strWhy;
+    expect(pSt && qa::trunkMatches(pSt->flow, dSol, &strWhy), "trunk regenerated and matches");
+    expect(auditCount(QStringLiteral("拍照位置表")) == 1, "one audit line for the position table");
+    expect(!pTable->pending(), "nothing pending after apply");
+    // 20261010 ZJH 改成不合法（点 1 两个对象）：不应用、说原因、方案不动
+    expect(pTable->setRole(0, qa::AsmRole::Object), "set role of row 1 to object");
+    expect(!pTable->applyNow(), "invalid table not applied");
+    std::printf("info invalid=%s\n", qPrintable(pTable->statusText()));
+    expect(!pTable->statusText().isEmpty() && pTable->pending(), "reason shown, edit still pending");
+    expect(pRig->nApplied == 1, "hook not called for an invalid table");
+    // 20261010 ZJH 改回与方案一致：不重复应用
+    expect(pTable->setRole(0, qa::AsmRole::Target), "set role back to target");
+    expect(pTable->applyNow(), "table equal to the solution counts as applied");
+    expect(pRig->nApplied == 1 && !pTable->pending(), "no second apply for an unchanged table");
+    // 20261010 ZJH 边界：加到 16 行「加一行」灰；新行的位置工位按「装配工位·位置名」起名
+    expect(pTable->addRow(), "add a row");
+    std::printf("info newStation=%s\n", qPrintable(pTable->stationOf(4)));
+    expect(pTable->stationOf(4).startsWith(kAsm + QStringLiteral("·")), "new row gets a position station name");
+    while (pTable->rowCount() < 16 && pTable->addRow()) {}
+    expect(pTable->rowCount() == 16, "sixteen rows");
+    expect(!pTable->canAddRow() && !pTable->addRow(), "add disabled at 16 rows");
+    // 20261010 ZJH 删到 1 行「删这一行」灰；1 行不是合法的表，不应用
+    while (pTable->rowCount() > 1 && pTable->removeRow(pTable->rowCount() - 1)) {}
+    expect(pTable->rowCount() == 1, "one row left");
+    expect(!pTable->canRemoveRow() && !pTable->removeRow(0), "remove disabled at 1 row");
+    expect(!pTable->applyNow(), "a single row is not a valid table");
+    expect(pRig->nApplied == 1, "solution untouched by the boundary edits");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -384,11 +474,18 @@ int runAsmUiChild(int argc, char** argv) {
     AppSettings::setSettingsScope(QStringLiteral("QuartzAsmUiChildTest"), QStringLiteral("QuartzAsmUiChildTest"));
     Theme::setSettingsScope(QStringLiteral("QuartzAsmUiChildTest"), QStringLiteral("QuartzAsmUiChildTest"));
     quartz::foundation::Paths::setRoot(strRoot);
+    // 20261010 ZJH Q1-14：日志接内存收集器、写临时目录（改表要记审计）
+    g_pAudit = std::make_shared<AsmChildAuditSink>();
+    quartz::foundation::Logger::instance().addSink(g_pAudit);
+    quartz::foundation::LoggerConfig logCfg;
+    logCfg.strDir = strRoot + QStringLiteral("/logs");
+    quartz::foundation::Logger::instance().start(logCfg);
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
     int nRc = 91;
     if (strScenario == QStringLiteral("board")) nRc = scenarioBoard();
     else if (strScenario == QStringLiteral("switch")) nRc = scenarioSwitch();
     else if (strScenario == QStringLiteral("lock")) nRc = scenarioLock();
+    else if (strScenario == QStringLiteral("table")) nRc = scenarioTable();
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -409,6 +506,14 @@ TEST_CASE("Q1-13 调机态在装配工位与普通工位之间切换：阶段板
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS switch")));
+}
+
+TEST_CASE("Q1-14 拍照位置表：随动不可选（Q10）；换相机停手即生效（方案的表、主干、审计跟上）；不合法不应用并说原因；改回一致不重复应用；1–16 行边界按钮灰") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("table"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS table")));
 }
 
 TEST_CASE("Q1-13 装配工位主干锁定：流程清单删除 / 移动 / 停用都不改方案，编辑器顶栏说明原因") {

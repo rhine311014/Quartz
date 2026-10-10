@@ -75,6 +75,7 @@
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线（引擎 + 位置端口 + PLC 适配器），组合根是唯一认识它的地方
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
+#include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
 #include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "AlignBridge.h"     // 20261006 ZJH BV 对位 P1-6b：引擎状态投递主线程的桥（监听在引擎线程上调）
 #include "AlignWiring.h"     // 20261006 ZJH BV 对位 P1-6b：对位界面钩子的组合根实现
@@ -1655,6 +1656,29 @@ int main(int argc, char* argv[]) {
             }
             quartz::foundation::Audit::record(QStringLiteral("装配/%1/品种").arg(strSt), strOld, pRt->def().productName());
             return true;
+        };
+        // 20261010 ZJH Q1-14 改拍照位置表：忙时拒；改表（重生成主干、增删位置工位、记审计——方案原样不动或整份改成）→
+        // 结构变了，全量重装（与设备窗口 fnRebuild 同一套：停链路 → 停装配器 → 装配，原来在跑的再起）→ 运行画面重铺。
+        // 返回真 = 表已进方案；重装没成时 *pErr 带告警（表照样生效，界面标出来）
+        asmHooks.fnApplyTable = [&](const QString& strSt, const quartz::assembly::AssemblyDef& def, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261010 ZJH 这个工位的中枢（没装配上 = 空）
+            if (pHub && pHub->busy()) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "动作进行中，跑完再改拍照位置表");
+                return false;
+            }
+            const bool bWasRunning = assembler.started();   // 20261010 ZJH 重装之后起不起按改表之前的运行态
+            quartz::assembly::AsmTableChange chg;           // 20261010 ZJH 增删了哪些位置工位（日志）
+            if (!quartz::assembly::applyPositionTable(&solution, strSt, def, &chg, pErr)) return false;   // 20261010 ZJH 没改成：方案原样
+            QZ_LOGI("main", QStringLiteral("拍照位置表 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位").arg(strSt).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
+            linkAsm.stop();         // 20261010 ZJH 链路先停：重装会把执行器指向的工位整批换掉
+            assembler.stopAll();    // 20261010 ZJH 拆工位钩子先停装配轮询与中枢、关位置端口，再停工位与通道
+            QString strRb;          // 20261010 ZJH 重装失败的原因
+            const bool bRebuilt = bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strRb)
+                                              : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strRb);
+            if (bRebuilt) editor.markRuntimeRebuilt();   // 20261010 ZJH 运行已按新方案整个装过：「启动」时不必再装
+            window.reloadStations();                     // 20261010 ZJH 运行画面重铺（新的位置工位上网格、阶段板按新表重排）
+            if (!bRebuilt && pErr) *pErr = QCoreApplication::translate("quartz::app::main", "运行没重装成：%1").arg(strRb);
+            return true;   // 20261010 ZJH 表已进方案
         };
         window.setAssemblyHooks(asmHooks);
     }

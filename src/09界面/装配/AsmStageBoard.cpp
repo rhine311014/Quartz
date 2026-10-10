@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-13 阶段板（见头文件）
 #include "AsmStageBoard.h"
+#include "AsmPositionTable.h"   // 20261010 ZJH Q1-14：拍照位置表
 #include "AsmTracePanel.h"   // 喂追踪
 #include "AsmTrunk.h"        // trunk::kAction：头节点
 #include "ButtonTone.h"      // 「全流程」用主色实心
@@ -188,6 +189,17 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pScroll->setWidgetResizable(true);
     m_pScroll->setFrameShape(QFrame::NoFrame);
     pLayout->addWidget(m_pScroll, 1);
+    // 20261010 ZJH Q1-14：拍照位置表（可折叠），改表经组合根的 fnApplyTable 生效
+    m_pTable = new AsmPositionTable(this);
+    m_pTable->setApplyFn([this](const assembly::AssemblyDef& def, QString* pErr) {
+        // 20261010 ZJH 没接改表入口：说清楚
+        if (!m_hooks.fnApplyTable) {
+            if (pErr) *pErr = tr("没接上：组合根没给改表入口");
+            return false;
+        }
+        return m_hooks.fnApplyTable(m_strStation, def, pErr);
+    });
+    pLayout->addWidget(m_pTable);
     m_pPoll = new QTimer(this);                                            // 20261010 ZJH 上屏时取状态
     m_pPoll->setInterval(kPollMs);
     connect(m_pPoll, &QTimer::timeout, this, &AsmStageBoard::refreshNow);
@@ -224,7 +236,12 @@ void AsmStageBoard::setStation(const QString& strStation, const assembly::Assemb
         if (m_pTrace) m_pTrace->clear();
     }
     rebuildColumns();   // 20261010 ZJH 按（新）定义重排卡片
+    m_pTable->setDef(strStation, def);   // 20261010 ZJH Q1-14：拍照位置表跟上（同一工位正在改时它自己不覆盖用户的改动）
     refreshNow();       // 20261010 ZJH 取一次状态
+}
+
+void AsmStageBoard::setCameraNames(const QStringList& lstCameras) {
+    m_pTable->setCameras(lstCameras);   // 20261010 ZJH 转给拍照位置表
 }
 
 void AsmStageBoard::rebuildColumns() {
