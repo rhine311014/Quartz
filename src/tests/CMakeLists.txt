@@ -703,6 +703,10 @@ add_executable(quartz_tests
     TestAsmTrigger.cpp
     # 20261010 ZJH Q1-8 计算核心（N = 1 / 2 / 4 / 6 按 A 摆平台后与目标重合、目标轴修正、点名的失败、补偿偏置的点数限制、超限判 C）
     TestAsmCompute.cpp
+    # 20261010 ZJH Q1-9 拍照定位（逐位置多行、部分失败记无效、端口超时）、对位计算（读引擎变量、超限是判定）、注册；
+    # 闭环与复检（全流程 N = 1 / 2 / 4 收敛且复检残差 < 0.005、欠冲、没收敛、超限不动、停止、无运动输出、追踪子步）
+    TestAsmTools.cpp
+    TestAsmLoop.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

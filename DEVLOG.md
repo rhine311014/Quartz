@@ -2,6 +2,18 @@
 
 ## [2026-10-10]
 
+### 20:54 - Q1-9 拍照、计算、闭环与复检工步
+- **修改文件**: `src/01视觉内核/装配/AsmStepCore.h/.cpp`、`AsmToolsSteps.h/.cpp`、`AsmToolRegistry.h/.cpp`（新建）、`AsmRuntime.h/.cpp`（加 setDef）、`src/01视觉内核/装配/CMakeLists.txt`、
+  `src/tests/AsmTestSupport.h`（场景位置端口、工步夹具）、`src/tests/TestAsmTools.cpp`、`src/tests/TestAsmLoop.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 工步共用两步：`captureRole`（读当前轴位 → 一个用途的全部位置一次 `snapAndSearch` 并行拍 → 进引擎变量，没定位成功的点记无效、旧的有效值不留 → 落盘）与
+  `computeFromVars`（按点号拼目标 / 对象 Mark 与各位置标定 → `computeAssembly` → 输出写回引擎变量）。四个内置工步：拍照定位（逐位置多行输出）、对位计算（P / C / O / A、超限判 NG 不下发）、
+  闭环对位（复合节点：拍对象 → 计算 → 第一轮必动、之后达标收尾 → 次数用完判没收敛 → 超限不动 → 下发并等到位；每轮子步进工步追踪；停止旗协作退出记中止）、
+  复检（拍对象 → 产品偏差即残差 → 容差判定）。结论写法：干不成 = Failed + ok 假 + err，干成不合格 = Ok + ok 假 + err。`registerAssemblyTools` 注册五个内置工具。
+  用例 `TestAsmTools` 6 例、`TestAsmLoop` 6 例全过：像素级虚拟场景 + 仿真平台上全流程 N = 1 / 2 / 4（每点一台相机管目标与对象两个位置）放偏 (0.3, −0.2, 0.8°)、噪声 0.05 px，
+  三轮内收敛、复检残差 < 0.005 mm / 0.005°、平台真到位；欠冲收敛、没收敛、超限不动、停止、无运动输出、追踪子步。装配用例合计 78 例全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 主干工步
+
 ### 20:45 - Q1-8 装配计算核心
 - **修改文件**: `src/01视觉内核/装配/AsmCompute.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/AsmTestSupport.h`（加像素级虚拟场景）、`src/tests/TestAsmCompute.cpp`、`src/tests/CMakeLists.txt`、设计 §5.2 / Q1-e 订正
 - **修改类型**: 新增

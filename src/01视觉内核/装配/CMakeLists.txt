@@ -39,6 +39,13 @@ add_library(quartz_assembly STATIC
     # 20261010 ZJH Q1-8 计算核心（按 AlignEngine FACO 顺序：像素 → 平台、补偿、目标轴修正、按点数求解、四个输出量、超限）
     AsmCompute.h
     AsmCompute.cpp
+    # 20261010 ZJH Q1-9 工步共用的拍照与按引擎变量计算、四个工步（拍照定位 / 对位计算 / 闭环对位 / 复检）、五个内置工具的注册
+    AsmStepCore.h
+    AsmStepCore.cpp
+    AsmToolsSteps.h
+    AsmToolsSteps.cpp
+    AsmToolRegistry.h
+    AsmToolRegistry.cpp
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

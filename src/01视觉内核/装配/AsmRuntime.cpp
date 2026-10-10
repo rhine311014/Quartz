@@ -32,6 +32,11 @@ AssemblyDef AsmRuntime::def() const {
     return m_def;                  // 20261010 ZJH 拷贝
 }
 
+void AsmRuntime::setDef(const AssemblyDef& def) {
+    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+    m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
+}
+
 bool AsmRuntime::selectProduct(int nIndex, QString* pErr) {
     QString strName;   // 20261010 ZJH 新品种名
     {

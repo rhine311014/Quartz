@@ -32,6 +32,7 @@ public:
 
     const QString& station() const { return m_strStation; }
     AssemblyDef def() const;                                  // 定义（拷贝）
+    void setDef(const AssemblyDef& def);                      // 换定义（超限、平台等非结构改动即时生效；拍照位置表改了要重装，组合根负责）
     bool selectProduct(int nIndex, QString* pErr);            // 切品种：换一份引擎变量；越界拒绝、不改
     AsmVarsStore& vars() { return m_vars; }
     AsmCalibStore& calib() { return m_calib; }

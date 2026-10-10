@@ -4,7 +4,21 @@
 // 用例用一块内存扮 PLC 的寄存器，写钩子扮 PLC 程序（收到请求就走、到了置到位……），不必起 TCP
 #include "AlignAngle.h"       // align::rotateDeg：世界模型里的旋转
 #include "AlignTypes.h"       // align::Vec2 / Axis3 / CalibInfo / AxisSign
+#include "AsmRuntime.h"       // 工步夹具：运行时
+#include "AsmSimStage.h"      // 仿真平台（场景端口按它的当前轴位出 Mark）
+#include "AsmToolRegistry.h"  // 工步夹具：注册五个内置工具
+#include "AsmTrunk.h"         // 工步夹具：生成主干
+#include "FlowEngine.h"       // 工步夹具：跑主干
 #include "IBvWordIo.h"
+#include "IPositionPort.h"    // 场景端口实现的接口
+#include "PluginHost.h"       // 工步夹具：载入条件插件
+#include <doctest/doctest.h>  // 工步夹具里的 REQUIRE
+#include <QCoreApplication>
+#include <QHash>
+#include <QTemporaryDir>
+#include <QVariantMap>
+#include <atomic>
+#include <memory>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QString>
@@ -166,16 +180,161 @@ struct AsmVirtualScene {
         *pDeg = dWorldDeg - vecCam.at(static_cast<std::size_t>(nCam - 1)).dRotDeg;   // 20261010 ZJH 图里的角度 = 世界角 − 相机转角
     }
     // 20261010 ZJH 对象与目标的最大残差（mm）与角差（度）
-    void residual(const quartz::align::Axis3& a, double* pMaxMm, double* pMaxDeg) const {
-        double dMm = 0.0, dDeg = 0.0;
-        for (std::size_t i = 0; i < vecTarget.size(); ++i) {
-            const quartz::align::Vec2 d = objectWorld(static_cast<int>(i) + 1, a) - vecTarget.at(i);
-            dMm = std::max(dMm, std::hypot(d.dX, d.dY));
-            dDeg = std::max(dDeg, std::fabs(objectDeg(static_cast<int>(i) + 1, a) - vecTargetDeg.at(i)));
+    void residual(const quartz::align::Axis3& a, double* pMaxMm, double* pMaxDeg) const;
+};
+
+// 20261010 ZJH 场景位置端口：位置工位名 → （相机, 点, 目标 / 对象）；按仿真平台的当前轴位从场景算 Mark 像素（替真的位置工位取图定位）
+class AsmScenePort final : public quartz::align::IPositionPort {
+public:
+    AsmScenePort(AsmVirtualScene* pScene, std::shared_ptr<quartz::assembly::AsmSimStage> pStage) : m_pScene(pScene), m_pStage(std::move(pStage)) {}
+    void bind(const QString& strStation, int nCam, int nPoint, bool bTarget) { QMutexLocker l(&m_mutex); m_map.insert(strStation, Bind{nCam, nPoint, bTarget}); }
+    void setLost(const QString& strStation, bool bLost) { QMutexLocker l(&m_mutex); m_mapLost.insert(strStation, bLost); }
+    void setFailAll(bool b) { QMutexLocker l(&m_mutex); m_bFailAll = b; }
+    int snaps() { QMutexLocker l(&m_mutex); return m_nSnaps; }
+
+    bool isReady(const QString&, const std::atomic<bool>&, QString*) override { return true; }
+    bool setExposure(const quartz::align::PosExposure&, const std::atomic<bool>&, QString*) override { return true; }
+    bool imageSize(const QString& strStation, int* pnW, int* pnH, const std::atomic<bool>&, QString*) override {
+        QMutexLocker l(&m_mutex);
+        const Bind b = m_map.value(strStation);
+        if (pnW) *pnW = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nWidth;
+        if (pnH) *pnH = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
+        return true;
+    }
+    bool hasProductTemplate(const QString&, const QString&, int, const std::atomic<bool>&, QString*) override { return true; }
+    bool snapAndSearch(const QVector<quartz::align::PosRequest>& vecReq, QVector<quartz::align::PosResult>* pOut, const std::atomic<bool>& bStop,
+                       int nTimeoutMs, QString* pErr) override {
+        Q_UNUSED(nTimeoutMs);
+        QMutexLocker l(&m_mutex);
+        pOut->clear();
+        const quartz::align::Axis3 a = m_pStage ? m_pStage->axis() : quartz::align::Axis3{};   // 20261010 ZJH 平台此刻的轴位
+        bool bAll = true;
+        for (const quartz::align::PosRequest& q : vecReq) {
+            quartz::align::PosResult r;
+            r.nPosition = q.nPosition;
+            if (bStop.load()) { r.eSnap = quartz::align::PosSnapStatus::Aborted; bAll = false; pOut->push_back(r); continue; }
+            if (m_bFailAll || !m_map.contains(q.strStation)) { r.eSnap = quartz::align::PosSnapStatus::Timeout; bAll = false; pOut->push_back(r); continue; }
+            const Bind b = m_map.value(q.strStation);
+            r.eSnap = quartz::align::PosSnapStatus::Ok;
+            r.bOk = !m_mapLost.value(q.strStation);
+            m_pScene->markPixel(b.nCam, b.nPoint, b.bTarget, a, &r.dX, &r.dY, &r.dAngleDeg);
+            r.dScore = 0.95;
+            r.nImageWidth = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nWidth;
+            r.nImageHeight = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
+            pOut->push_back(r);
         }
-        *pMaxMm = dMm;
-        *pMaxDeg = dDeg;
+        ++m_nSnaps;
+        if (!bAll && pErr) *pErr = QStringLiteral("场景端口：有位置没拍到");
+        return bAll;
+    }
+
+private:
+    struct Bind { int nCam = 1; int nPoint = 1; bool bTarget = true; };
+    QMutex m_mutex;
+    AsmVirtualScene* m_pScene;
+    std::shared_ptr<quartz::assembly::AsmSimStage> m_pStage;
+    QHash<QString, Bind> m_map;
+    QHash<QString, bool> m_mapLost;
+    bool m_bFailAll = false;
+    int m_nSnaps = 0;
+};
+
+inline void AsmVirtualScene::residual(const quartz::align::Axis3& a, double* pMaxMm, double* pMaxDeg) const {
+    double dMm = 0.0, dDeg = 0.0;   // 20261010 ZJH 各点里最大的
+    for (std::size_t i = 0; i < vecTarget.size(); ++i) {
+        const quartz::align::Vec2 d = objectWorld(static_cast<int>(i) + 1, a) - vecTarget.at(i);
+        dMm = std::max(dMm, std::hypot(d.dX, d.dY));
+        dDeg = std::max(dDeg, std::fabs(objectDeg(static_cast<int>(i) + 1, a) - vecTargetDeg.at(i)));
+    }
+    *pMaxMm = dMm;
+    *pMaxDeg = dDeg;
+}
+
+// 20261010 ZJH 工步夹具（Q1-9 起）：N 点、每点一台相机管「目标 + 对象」两个位置；仿真平台 + 场景端口 + 真标定；注册表 = 插件（要条件节点）+ 五个内置工具；
+// 主干由生成器出。run(动作) 走一遍 FlowEngine（节点开始喂运行时、一轮结束交运行时成条），扮演装配工位线程上的一轮
+struct AsmStepRig {
+    QTemporaryDir tmp;                                                     // 引擎变量与标定的临时根
+    AsmVirtualScene scene;                                                 // 世界
+    std::shared_ptr<quartz::assembly::AsmSimStage> pStage;                 // 仿真平台
+    std::unique_ptr<AsmScenePort> pPort;                                   // 场景端口
+    std::shared_ptr<quartz::assembly::AsmRuntimeDirectory> pDir = std::make_shared<quartz::assembly::AsmRuntimeDirectory>();
+    quartz::vision::ToolRegistry registry;                                 // 注册表
+    quartz::assembly::AssemblyDef def;                                     // 装配定义
+    std::shared_ptr<quartz::assembly::AsmRuntime> pRt;                     // 运行时
+    quartz::vision::FlowInstance inst;                                     // 主干实例
+    std::atomic_bool bStop{false};                                         // 本轮停止旗
+    quint64 nSeq = 0;                                                      // 轮次号
+
+    explicit AsmStepRig(int nPoints, double dDx = 0.3, double dDy = -0.2, double dDeg = 0.8, bool bMotion = true) {
+        scene.setupPoints(nPoints, dDx, dDy, dDeg);
+        pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef());
+        pPort = std::make_unique<AsmScenePort>(&scene, pStage);
+        for (int p = 1; p <= nPoints; ++p) {
+            for (bool bTarget : {true, false}) {
+                quartz::assembly::AsmPosition pos;
+                pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+                pos.strCamera = QStringLiteral("相机%1").arg(p);
+                pos.eRole = bTarget ? quartz::assembly::AsmRole::Target : quartz::assembly::AsmRole::Object;
+                pos.nPoint = p;
+                pos.strStation = QStringLiteral("装配1·") + pos.strName;
+                def.vecPositions.push_back(pos);
+                pPort->bind(pos.strStation, p, p, bTarget);
+            }
+        }
+        pRt = std::make_shared<quartz::assembly::AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
+        QStringList lstWarn;
+        pRt->open(&lstWarn);
+        for (const quartz::assembly::AsmPosition& pos : def.vecPositions) pRt->calib().setCalib(pos.strName, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        pRt->setPositionPort(pPort.get());
+        if (bMotion) pRt->setMotion(pStage);
+        pDir->add(pRt);
+        quartz::vision::PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+        QString strErr;
+        REQUIRE_MESSAGE(quartz::assembly::registerAssemblyTools(registry, pDir, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(quartz::vision::FlowEngine::instantiate(quartz::assembly::generateTrunk(def, nullptr), registry, inst, &strErr), strErr.toStdString());
+    }
+
+    // 20261010 ZJH 改一个工步的参数（整套交给它：没给的键回缺省）
+    void setParams(const QString& strNode, const QVariantMap& map) {
+        quartz::abi::ParamSet ps;
+        for (auto it = map.cbegin(); it != map.cend(); ++it) ps.set(it.key(), it.value());
+        QString strErr;
+        REQUIRE_MESSAGE(quartz::vision::FlowEngine::applyParams(inst, strNode, ps, &strErr), strErr.toStdString());
+    }
+
+    // 20261010 ZJH 跑一轮动作；pTable 给了就把结果表交回
+    quartz::vision::RunReport run(quartz::assembly::AsmAction eAction, quartz::abi::ResultTable* pTable = nullptr) {
+        setParams(quartz::assembly::trunk::kAction, {{QStringLiteral("action"), static_cast<int>(eAction)}, {QStringLiteral("source"), 1}});
+        quartz::abi::ResultTable local;
+        quartz::abi::ResultTable& t = pTable ? *pTable : local;
+        quartz::abi::RunContext rc;
+        rc.pTable = &t;
+        rc.pStop = &bStop;
+        rc.strStation = QStringLiteral("装配1");
+        rc.nRunSeq = ++nSeq;
+        auto pRtCopy = pRt;
+        const quint64 nThis = rc.nRunSeq;
+        const quartz::vision::RunReport rep = quartz::vision::FlowEngine::run(inst, rc, QString(), QString(), [pRtCopy, nThis](const QString& strNode) {
+            pRtCopy->noteNodeStart(nThis, strNode);
+        });
+        quartz::vision::RunRecord rec;
+        rec.strStation = rc.strStation;
+        rec.nRunSeq = nThis;
+        rec.bHasFrame = true;
+        rec.report = rep;
+        rec.bOk = rep.bOk;
+        pRt->finishRun(rec);
+        return rep;
     }
 };
+
+// 20261010 ZJH 报告里某个节点
+inline const quartz::vision::NodeReport* asmNodeOf(const quartz::vision::RunReport& rep, const QString& strNode) {
+    for (const quartz::vision::NodeReport& nr : rep.nodes) {
+        if (nr.strName == strNode) return &nr;
+    }
+    return nullptr;
+}
 
 }   // namespace quartz::test
