@@ -139,7 +139,8 @@ abi::ToolStatus AsmCaptureTool::run(abi::ToolContext& ctx) {
     AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
     const AsmRole eRole = m_params.value(QStringLiteral("role")).toInt() == 1 ? AsmRole::Object : AsmRole::Target;   // 20261010 ZJH 用途
     AsmCaptureResult r;   // 20261010 ZJH 结果
-    const bool bOk = captureRole(*pRt, eRole, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
+    const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : AsmShot::Target;   // 20261011 ZJH Q2a-T9 拍照阶段跟着用途
+    const bool bOk = captureRole(*pRt, eRole, eShot, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
     putCapture(ctx, r);   // 20261010 ZJH 逐位置多行（失败也写：界面看得见是哪一个没找到）
     if (!bOk) return fail(ctx, r.eErr, r.strErr);
     return done(ctx, AsmErr::None, QString());
@@ -210,7 +211,7 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         // 20261010 ZJH ① 拍对象
         qint64 nT0 = foundation::nowUs();
         AsmCaptureResult cap;
-        const bool bCap = captureRole(*pRt, AsmRole::Object, nCapMs, bStop, &cap);
+        const bool bCap = captureRole(*pRt, AsmRole::Object, AsmShot::Object, nCapMs, bStop, &cap);   // 20261011 ZJH Q2a-T9 闭环里每轮重拍也是「拍对象」
         note(nRound, QCoreApplication::translate("AsmToolsSteps", "拍对象"), nT0, bCap, cap.strErr);
         if (!bCap) {
             bFailed = true;
@@ -312,7 +313,8 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
     // 20261010 ZJH ① 拍对象
     AsmCaptureResult cap;
-    if (!captureRole(*pRt, AsmRole::Object, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) return fail(ctx, cap.eErr, cap.strErr);
+    // 20261011 ZJH Q2a-T9 复检这一拍的阶段是「复检」：贴后质检的卡槽只在这里跑
+    if (!captureRole(*pRt, AsmRole::Object, AsmShot::Recheck, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) return fail(ctx, cap.eErr, cap.strErr);
     // 20261010 ZJH ② 计算：产品偏差即残差（对象相对目标还差多少）
     AsmComputeOut out;
     QString strWhy;

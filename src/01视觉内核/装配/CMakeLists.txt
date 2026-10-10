@@ -56,6 +56,11 @@ add_library(quartz_assembly STATIC
     AsmCapsule.h
     AsmReplay.h
     AsmReplay.cpp
+    # 20261011 ZJH Q2a-T9 阶段卡槽：挂载 / 摘除 / 按卡槽表对齐位置工位，卡槽区的内置节点「拍照阶段」
+    AsmSlots.h
+    AsmSlots.cpp
+    AsmToolsSlot.h
+    AsmToolsSlot.cpp
     AsmToolRegistry.h
     AsmToolRegistry.cpp
     # 20261010 ZJH Q1-11 虚拟场景：按平台位姿画各相机的图（目标方框固定、对象方块随平台），模拟相机回放它

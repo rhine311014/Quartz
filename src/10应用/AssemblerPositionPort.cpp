@@ -3,6 +3,7 @@
 #include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：bv::transferFromParams / transferredSize（与插件同一个图幅判定）
 #include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
 #include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
+#include "CheckItem.h"             // 20261011 ZJH Q2a-T9 abi::kFieldOk：核卡槽的判定
 #include "Clock.h"                 // foundation::nowUs：单调时钟
 #include "Logger.h"                // QZ_LOG*
 #include "ResultTable.h"           // abi::ResultTable::keyOf：「节点.字段」键
@@ -440,6 +441,20 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             vecFailedIdx << i;
             continue;
         }
+        // 20261011 ZJH Q2a-T9 要核判定的节点（装配的影响回复卡槽）不在：拒（不静默放过——那会让 NG 的工件照样往下装）
+        QString strMissingVerdict;   // 20261011 ZJH 第一个不在的
+        for (const QString& strV : rq.lstVerdictNodes) {
+            if (pRunner->def().flow.node(strV) == nullptr) {
+                strMissingVerdict = strV;
+                break;
+            }
+        }
+        if (!strMissingVerdict.isEmpty()) {
+            fnFail(i, align::PosSnapStatus::Rejected, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的工位「%2」里没有卡槽节点「%3」")
+                                                          .arg(rq.nPosition).arg(rq.strStation, strMissingVerdict));
+            vecFailedIdx << i;
+            continue;
+        }
         // 20261006 ZJH 工位没在跑（BV 3000 相机未在采集）
         if (!pRunner->isRunning()) {
             fnFail(i, align::PosSnapStatus::NotReady, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的工位「%2」没在运行").arg(rq.nPosition).arg(rq.strStation));
@@ -506,6 +521,10 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         // 20261006 ZJH 回传节点取并集
         if (!grp.req.lstCaptureNodes.contains(rq.strMarkNode)) {
             grp.req.lstCaptureNodes << rq.strMarkNode;
+        }
+        // 20261011 ZJH Q2a-T9 要核判定的节点也回传（它们的状态与 ok）
+        for (const QString& strV : rq.lstVerdictNodes) {
+            if (!grp.req.lstCaptureNodes.contains(strV)) grp.req.lstCaptureNodes << strV;
         }
         grp.vecIdx << i;   // 20261006 ZJH 这个位置归这一组
     }
@@ -915,6 +934,22 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 double dValue = 0.0;   // 20261006 ZJH 临时
                 res.dAngleDeg = fnNum(opts.keys.strAngle, &dValue) ? dValue : 0.0;   // 20261006 ZJH 角度（没给按 0）
                 res.dScore = fnNum(opts.keys.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
+                // 20261011 ZJH Q2a-T9 定位成了：再核要核判定的节点（装配的影响回复卡槽）。跑了且判 NG（状态不是 Ok，或自己的 ok 为假）→
+                // 这个位置按失败报、点名第一个；跳过的（阶段门关着）与没跑到的（不在报告里）不算。主点照留（定位本身是成的）
+                for (const QString& strV : rq.lstVerdictNodes) {
+                    if (!rep.mapStatus.contains(strV)) continue;                      // 20261011 ZJH 没跑到
+                    const abi::ToolStatus eV = rep.mapStatus.value(strV);             // 20261011 ZJH 它的状态
+                    if (eV == abi::ToolStatus::Skipped) continue;                     // 20261011 ZJH 门关着：跳过的不算
+                    const QVariantList lstOk = rep.scalars.value(abi::ResultTable::keyOf(strV, QLatin1String(abi::kFieldOk)));   // 20261011 ZJH 自己的判定
+                    const bool bVerdictOk = eV == abi::ToolStatus::Ok && (lstOk.isEmpty() || lstOk.first().toBool());          // 20261011 ZJH 没写 ok 按过
+                    if (bVerdictOk) continue;
+                    res.bOk = false;                                                   // 20261011 ZJH 这个位置失败
+                    res.strNgNode = strV;                                              // 20261011 ZJH 点名
+                    const QString strNodeErr = rep.mapNodeErr.value(strV);             // 20261011 ZJH 节点自己写的原因
+                    res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "卡槽「%1」判 NG").arg(strV)
+                                 + (strNodeErr.isEmpty() ? QString() : QCoreApplication::translate("quartz::app::AssemblerPositionPort", "：") + strNodeErr);
+                    break;                                                             // 20261011 ZJH 第一个就够
+                }
             } else if (bHasErr && dErrNo != 0.0) {
                 res.strErr = QStringLiteral("Err:%1").arg(static_cast<int>(std::lround(dErrNo)));   // 20261006 ZJH BV 原样的错误文本（S-TL：「Err:%d」）  // i18n: skip
             } else if (!bRan) {

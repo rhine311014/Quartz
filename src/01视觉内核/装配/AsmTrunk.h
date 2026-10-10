@@ -98,6 +98,7 @@ struct AsmTableChange {
     QStringList lstAdded;     // 新建的位置工位
     QStringList lstRemoved;   // 删掉的位置工位（只删本装配工位拥有的）
     QStringList lstKept;      // 保留的位置工位（流程原样，相机按新表）
+    QStringList lstSlotsDropped;   // 20261011 ZJH Q2a-T9 位置删掉了、跟着去掉的卡槽名
 };
 // 20261010 ZJH 改拍照位置表：补位置工位名 → 校验 → 增删位置工位 → 写回定义 → 重生成主干；任何一步失败方案原样不动
 bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& defNew, AsmTableChange* pChange, QString* pErr);

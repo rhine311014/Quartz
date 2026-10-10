@@ -2,7 +2,18 @@
 
 ## [2026-10-11]
 
-### 02:27 - Q2a-T8b 检查器界面与阶段板加固
+### 02:57 - Q2a-T9 拍照阶段与影响回复卡槽
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmSlots.h/.cpp`（挂载 / 摘除 / 按卡槽表对齐位置工位 / 改卡槽表）、`AsmToolsSlot.h/.cpp`（内置节点「拍照阶段」）；
+  修改 `AssemblyDef.h/.cpp`（卡槽表 slots[] 读写与校验、位置按名取）、`AsmTypes.h/.cpp`（拍照阶段枚举、错误码 15「卡槽判 NG」）、`AsmTrunk.h/.cpp`
+  （改位置表时去掉删掉位置上的卡槽、对齐卡槽，挂不上整表还原）、`AsmStepCore.h/.cpp`（请求带拍照阶段与要核的卡槽、卡槽判 NG 的错误码与点名）、
+  `AsmToolsSteps.cpp` / `AsmToolsCalib.cpp`（拍目标 / 拍对象 / 闭环 / 复检 / 标定各传自己的阶段）、`AsmToolRegistry.cpp`、`对位/引擎/IPositionPort.h`
+  （请求加 lstVerdictNodes、结果加 strNgNode）、`src/10应用/AssemblerPositionPort.cpp`（核卡槽判定）、CMake；设计 §7 补错误码 15；
+  用例 新建 `TestAsmSlots.cpp`、`AsmImageRig.h`（图像级场景夹具从 TestAsmAssembler 抽出共用）、`TestAsmDef`（卡槽表 3 条）、`AsmTestSupport.h`（场景端口记请求、模拟卡槽 NG）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 来料预检（阶段 1）/ 贴后质检（阶段 4）可挂检测工具。影响回复的卡槽挂进位置工位：图像源 → Mark → 阶段门 → 卡槽（卡槽唯一入边是门——
+  流程引擎「或」汇合，门不在唯一入边上管不住；门的首前驱是 Mark，卡槽经门继承 Mark 的基准 = 跟随定位位姿），门的条件源是「拍照阶段」节点，端口每次拍照
+  临时下发 0 拍目标 / 1 拍对象 / 2 复检 / 3 标定。卡槽判 NG → 这个位置记无效、拍照工步回「卡槽判 NG」并点名位置与卡槽；摘除后位置工位逐字恢复、重挂逐字不变。
+  装配与端口相关 212 条全绿、零警告。
 - **修改文件**: 新建 `src/09界面/装配/AsmInspector.h/.cpp`；修改 `AssemblyHooks.h`（四个新钩子、告警与本轮开跑节点）、`AsmStageBoard.h/.cpp`（告警行、卡片逐段亮起、
   点击排队）、`src/09界面/运行画面/RunWindow.h/.cpp`（右栏「检查器」页按工位加 / 摘、选中跟上）、`src/10应用/AssemblyAssembler.h/.cpp`（告警按工位）、`main.cpp`（钩子接线）、
   `src/09界面/CMakeLists.txt`；用例 `TestAsmUi`（inspector 场景）

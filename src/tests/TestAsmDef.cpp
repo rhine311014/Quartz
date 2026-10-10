@@ -58,6 +58,25 @@ QString why(const AssemblyDef& d) {
     return bOk ? QString() : strErr;        // 20261010 ZJH 合法 → 空串
 }
 
+// 20261011 ZJH Q2a-T9 造一个卡槽（五个字段一次给齐）
+AsmSlot slot(const QString& strName, int nStage, const QString& strPosition, const QString& strToolType, AsmSlotMode eMode) {
+    AsmSlot s;                         // 20261011 ZJH 新卡槽
+    s.strName = strName;               // 20261011 ZJH 卡槽名（= 挂载处的节点名）
+    s.nStage = nStage;                 // 20261011 ZJH 阶段 1 / 4
+    s.strPosition = strPosition;       // 20261011 ZJH 挂在哪个拍照位置
+    s.strToolType = strToolType;       // 20261011 ZJH 工具类型
+    s.eMode = eMode;                   // 20261011 ZJH 挂法
+    return s;                          // 20261011 ZJH 返回
+}
+
+// 20261011 ZJH Q2a-T9 两点四位置 + 两个卡槽（对象位置 3 挂一个影响回复的读码、对象位置 4 挂一个只记录的缺陷检测）
+AssemblyDef slottedDef() {
+    AssemblyDef d = twoPointDef();   // 20261011 ZJH 合法的位置表
+    d.vecSlots = {slot(QStringLiteral("读码"), 1, QStringLiteral("位置3"), QStringLiteral("DataCode"), AsmSlotMode::Affect),
+                  slot(QStringLiteral("缺陷"), 4, QStringLiteral("位置4"), QStringLiteral("Blob"), AsmSlotMode::Record)};
+    return d;                        // 20261011 ZJH 返回
+}
+
 }   // namespace
 
 TEST_CASE("Q1-1 装配定义: 缺键取缺省——模板引导贴装、一个品种、平台 XYD 轴向 (1,−1,−1)、超限 ±5、运动无、PLC 关") {
@@ -253,6 +272,79 @@ TEST_CASE("Q2a-T6 装配定义（Q1 M11）：PLC 基址上界——映射占的�
     CHECK(why(d).isEmpty());
     d.plc.nBase += 1;
     CHECK(why(d).contains(QStringLiteral("PLC 命令字")));
+}
+
+TEST_CASE("Q2a-T9 装配定义：卡槽表往返——名字、阶段、位置、工具类型、挂法逐字带回；没有卡槽时不写 slots 键（老方案存一次不多一个键）") {
+    AssemblyDef d0;   // 20261011 ZJH 空对象读：没有卡槽
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(QJsonObject(), &d0, &strErr));
+    CHECK(d0.vecSlots.isEmpty());
+    CHECK_FALSE(d0.toJson().contains(QStringLiteral("slots")));
+    const QJsonObject o = obj(R"({"slots": [
+        {"name": "读码", "stage": 1, "position": "位置3", "toolType": "DataCode", "mode": "affect"},
+        {"name": "缺陷", "stage": 4, "position": "位置4", "toolType": "Blob", "mode": "record"}]})");
+    AssemblyDef d;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(o, &d, &strErr), strErr.toStdString());
+    REQUIRE(d.vecSlots.size() == 2);   // 20261011 ZJH 先判长度再取值
+    CHECK(d.vecSlots.at(0).strName == QStringLiteral("读码"));
+    CHECK(d.vecSlots.at(0).nStage == 1);
+    CHECK(d.vecSlots.at(0).strPosition == QStringLiteral("位置3"));
+    CHECK(d.vecSlots.at(0).strToolType == QStringLiteral("DataCode"));
+    CHECK(d.vecSlots.at(0).eMode == AsmSlotMode::Affect);
+    CHECK(d.vecSlots.at(1).nStage == 4);
+    CHECK(d.vecSlots.at(1).eMode == AsmSlotMode::Record);
+    // 20261011 ZJH 缺「挂法」「阶段」时取缺省：只记录、阶段 1（只记录不改回复，缺省走不影响生产的那一边）
+    AssemblyDef d1;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"slots": [{"name": "A", "position": "位置3", "toolType": "Blob"}]})"), &d1, &strErr));
+    REQUIRE(d1.vecSlots.size() == 1);
+    CHECK(d1.vecSlots.at(0).nStage == 1);
+    CHECK(d1.vecSlots.at(0).eMode == AsmSlotMode::Record);
+    // 20261011 ZJH 存回去再读再存：两次字节相同
+    const QJsonObject o2 = d.toJson();
+    CHECK(o2.value(QStringLiteral("slots")).toArray().size() == 2);
+    AssemblyDef d2;
+    REQUIRE(AssemblyDef::fromJson(o2, &d2, &strErr));
+    CHECK(bytesOf(d2.toJson()) == bytesOf(o2));
+}
+
+TEST_CASE("Q2a-T9 装配定义：读入时卡槽写法不对点名——slots 不是数组、某一项不是对象、挂法认不出、阶段不是整数") {
+    AssemblyDef d;
+    QString strErr;
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"slots": {}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("slots")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"slots": [3]})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("slots[0]")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"slots": [{"name": "A", "mode": "maybe"}]})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("maybe")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"slots": [{"name": "A", "stage": "一"}]})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("slots[0].stage")));
+}
+
+TEST_CASE("Q2a-T9 装配定义：卡槽校验点名——阶段只收 1 / 4、位置要在表里、要选工具、名字非空不重复、不能与位置工位里的固定节点重名") {
+    CHECK(why(slottedDef()).isEmpty());   // 20261011 ZJH 合法
+    AssemblyDef d = slottedDef();
+    d.vecSlots[0].nStage = 2;             // 20261011 ZJH 阶段 2 是主干的核心装配引导，不能挂卡槽
+    CHECK(why(d).contains(QStringLiteral("读码")));
+    d = slottedDef();
+    d.vecSlots[1].strPosition = QStringLiteral("位置9");   // 20261011 ZJH 位置表里没有
+    CHECK(why(d).contains(QStringLiteral("位置9")));
+    CHECK(why(d).contains(QStringLiteral("缺陷")));
+    d = slottedDef();
+    d.vecSlots[0].strToolType.clear();    // 20261011 ZJH 没选工具
+    CHECK(why(d).contains(QStringLiteral("读码")));
+    d = slottedDef();
+    d.vecSlots[1].strName = QStringLiteral("读码");   // 20261011 ZJH 重名
+    CHECK(why(d).contains(QStringLiteral("读码")));
+    d = slottedDef();
+    d.vecSlots[0].strName = QStringLiteral("  ");     // 20261011 ZJH 空名
+    CHECK_FALSE(why(d).isEmpty());
+    // 20261011 ZJH 卡槽名就是挂载处的节点名：与位置工位的固定节点（图像源、定位节点、拍照阶段、两个阶段门）重名会顶掉它们
+    for (const QString& strReserved : {QStringLiteral("Mark"), slotnode::kImage, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck}) {
+        INFO("保留名：", strReserved.toStdString());
+        d = slottedDef();
+        d.vecSlots[0].strName = strReserved;
+        CHECK(why(d).contains(strReserved));
+    }
 }
 
 TEST_CASE("Q1-1 装配定义: 工位 extra 里有 assembly 段才是装配工位；存进去再取出来逐字相同") {

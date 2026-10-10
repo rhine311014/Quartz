@@ -211,7 +211,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             noteStep(false, *pstrErr);
             return false;
         }
-        if (!capturePositions(*pRt, vecShoot, s.nCaptureMs, bStop, pCap)) {
+        if (!capturePositions(*pRt, vecShoot, AsmShot::Calib, s.nCaptureMs, bStop, pCap)) {   // 20261011 ZJH Q2a-T9 标定走位：卡槽一个都不跑
             *peErr = pCap->eErr;
             *pstrErr = pCap->strErr;
             noteStep(false, *pstrErr);

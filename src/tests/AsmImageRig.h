@@ -1,0 +1,168 @@
+#pragma once
+// 20261011 ZJH Q2a-T9 图像级装配场景夹具（原在 TestAsmAssembler.cpp 里，卡槽用例也要用，抽成共享头文件；只改了 Mark 节点按名字取）。
+// 整条链和真机一样走图像：虚拟场景按平台位姿画 PNG → 模拟相机文件夹回放 → 位置工位里的粗定位节点（参考图训练的模板）定位 →
+// 装配工位主干（触发中枢下发动作）→ 闭环对位驱动仿真平台 → 平台到位后场景重画 → 复检
+#include <doctest/doctest.h>
+#include "AsmToolRegistry.h"      // 注册内置工具
+#include "AsmTrunk.h"             // 主干生成、位置工位
+#include "AssemblyAssembler.h"    // 组合根
+#include "BvRoughModel.h"         // 粗定位模板参数（位置工位的 Mark 节点）
+#include "PluginHost.h"           // 插件（图像源、粗定位、条件）
+#include "SimCamera.h"            // SimCameraConfig
+#include "SolutionAssembler.h"    // 装配器
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QMutex>
+#include <QTemporaryDir>
+#include <QThread>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace quartz::test {
+
+// 20261010 ZJH 等条件成立
+inline bool asmWaitFor(const std::function<bool()>& fn, int nMaxMs) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMaxMs) {
+        if (fn()) return true;
+        QThread::msleep(10);
+    }
+    return fn();
+}
+
+// 20261010 ZJH 一套图像级装配场景：方案（装配工位 + 位置工位 + 模拟相机）、注册表、组合根
+struct AsmImageRig {
+    QTemporaryDir tmp;                                   // 20261010 ZJH 一次性根（场景图、引擎变量、标定都在里面）
+    QString strRoot;                                     // 20261010 ZJH 配方根
+    std::shared_ptr<quartz::assembly::AsmRuntimeDirectory> pDir = std::make_shared<quartz::assembly::AsmRuntimeDirectory>();
+    quartz::vision::ToolRegistry registry;               // 20261010 ZJH 插件 + 内置工具
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("图像级装配"));
+    quartz::assembly::AssemblyDef def;                   // 20261010 ZJH 装配定义
+    std::unique_ptr<quartz::app::SolutionAssembler> pSa; // 20261010 ZJH 装配器（先建后拆：组合根在它之后析构）
+    std::unique_ptr<quartz::app::AssemblyAssembler> pAsm;   // 20261010 ZJH 组合根
+
+    // 20261010 ZJH 评审 I1 / I3：nSimDelayMs = 仿真平台每次运动的耗时（造「动作进行中」用）
+    explicit AsmImageRig(int nPoints, bool bPlc = false, quint16 nPlcPort = 0, int nSimDelayMs = 0) {
+        using namespace quartz::assembly;
+        REQUIRE(tmp.isValid());
+        strRoot = tmp.path() + QStringLiteral("/recipes");
+        quartz::vision::PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+        QString strErr;
+        REQUIRE(registerAssemblyTools(registry, pDir, &strErr));
+        // 20261010 ZJH 场景：点 p 的目标在矩形四角，相机 p 对着它（640 × 480、0.02 mm/px、各装歪一点）
+        static const double s_arr[4][2] = {{-30, -20}, {30, -20}, {30, 20}, {-30, 20}};
+        QJsonArray arrCam, arrPt;
+        for (int p = 1; p <= nPoints; ++p) {
+            const QString strCam = QStringLiteral("相机%1").arg(p);
+            arrCam.append(QJsonObject{{QStringLiteral("name"), strCam}, {QStringLiteral("folder"), strRoot + QStringLiteral("/scene/") + strCam},
+                                      {QStringLiteral("width"), 640}, {QStringLiteral("height"), 480}, {QStringLiteral("scale"), 0.02},
+                                      {QStringLiteral("rotDeg"), 0.3 * p - 0.5}, {QStringLiteral("centerX"), s_arr[p - 1][0]}, {QStringLiteral("centerY"), s_arr[p - 1][1]}});
+            arrPt.append(QJsonObject{{QStringLiteral("point"), p}, {QStringLiteral("camera"), strCam}, {QStringLiteral("x"), s_arr[p - 1][0]}, {QStringLiteral("y"), s_arr[p - 1][1]}});
+            sol.cameras.insert(strCam, QJsonObject{{QStringLiteral("folder"), strRoot + QStringLiteral("/scene/") + strCam}, {QStringLiteral("loop"), true}});
+            for (bool bTarget : {true, false}) {
+                AsmPosition pos;
+                pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+                pos.strCamera = strCam;
+                pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
+                pos.nPoint = p;
+                def.vecPositions.push_back(pos);
+            }
+        }
+        QJsonObject scene{{QStringLiteral("cameras"), arrCam}, {QStringLiteral("points"), arrPt},
+                          {QStringLiteral("partError"), QJsonObject{{QStringLiteral("x"), 0.2}, {QStringLiteral("y"), -0.15}, {QStringLiteral("d"), 0.5}}},
+                          {QStringLiteral("refDir"), QStringLiteral("scene/ref")}, {QStringLiteral("autoCalib"), true}};
+        def.motion.eKind = AsmMotionKind::Sim;
+        def.motion.sim.scene = scene;
+        def.motion.sim.nDelayMs = nSimDelayMs;                                   // 20261010 ZJH 评审 I1 / I3：运动耗时
+        def.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};   // 20261010 ZJH 评审 I2：两个品种（换品种的用例）
+        if (bPlc) {
+            def.plc.bEnabled = true;
+            def.plc.strChannel = QStringLiteral("PLC1");
+            def.plc.nBase = 100;
+            def.plc.nPollMs = 5;
+            sol.comm = QJsonObject{{QStringLiteral("channels"), QJsonArray{QJsonObject{
+                {QStringLiteral("name"), QStringLiteral("PLC1")},
+                {QStringLiteral("kind"), QStringLiteral("master")},
+                {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpClient")}, {QStringLiteral("host"), QStringLiteral("127.0.0.1")},
+                                                          {QStringLiteral("port"), static_cast<int>(nPlcPort)}, {QStringLiteral("connectTimeoutMs"), 1000}}},
+                {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}, {QStringLiteral("unitId"), 1}}},
+                {QStringLiteral("requestTimeoutMs"), 800}, {QStringLiteral("reconnectIntervalMs"), 200}}}}};
+        }
+        // 20261010 ZJH 装配工位 + 位置工位（主干、位置工位都由生成器出）
+        quartz::vision::StationDef st;
+        st.strName = QStringLiteral("装配1");
+        st.trigger = quartz::vision::TriggerMode::Software;
+        storeAssemblyDef(&st, AssemblyDef());
+        sol.stations.push_back(st);
+        AsmTableChange chg;
+        REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), def, &chg, &strErr), strErr.toStdString());
+        REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &def, &strErr));
+        // 20261010 ZJH 先把场景读出来，按参考图的几何给每个位置工位的 Mark 节点配粗定位模板
+        AsmSceneRenderer sc;
+        REQUIRE_MESSAGE(AsmSceneRenderer::fromJson(scene, strRoot, def.platform.sign, &sc, &strErr), strErr.toStdString());
+        for (const AsmPosition& pos : def.vecPositions) {
+            namespace bv = quartz::tools::bv;
+            const bool bTarget = pos.eRole == AsmRole::Target;
+            const QRectF r = sc.markRect(pos.nPoint, bTarget);
+            const quartz::align::Vec2 c = sc.markCenterPx(pos.nPoint, bTarget);
+            bv::BvRoughTemplate t;
+            t.mode = bv::BvRoughMode::Region;
+            t.strRefImage = sc.refImagePath(pos.nPoint, bTarget);
+            t.patternRect = bv::BvRect{r.x(), r.y(), r.width(), r.height()};
+            t.bModelPointCustom = true;
+            t.dModelX = c.dX;
+            t.dModelY = c.dY;
+            t.dAcceptScore = 0.6;
+            quartz::vision::StationDef* pPos = sol.station(pos.strStation);
+            REQUIRE(pPos != nullptr);
+            quartz::vision::FlowNode* pMark = pPos->flow.node(pos.strMarkNode);   // 20261011 ZJH 按名字取（卡槽挂进来之后下标不一定是 1）
+            REQUIRE(pMark != nullptr);
+            pMark->params = quartz::abi::ParamSet::fromJson(QJsonObject::fromVariantMap(bv::templateToParams(t)));
+        }
+    }
+
+    // 20261010 ZJH 装起来、跑起来
+    void start() {
+        pSa = std::make_unique<quartz::app::SolutionAssembler>(registry);
+        pAsm = std::make_unique<quartz::app::AssemblyAssembler>(pDir);
+        pAsm->setDataRoot(strRoot);
+        QString strErr;
+        REQUIRE_MESSAGE(pAsm->prepare(sol, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pSa->build(sol, quartz::vision::SimCameraConfig(), &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pAsm->build(sol, *pSa, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pSa->startAll(&strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pAsm->start(&strErr), strErr.toStdString());
+    }
+
+    ~AsmImageRig() {
+        if (pAsm) pAsm->beforeTeardown();
+        if (pSa) pSa->stopAll();
+        pAsm.reset();
+        pSa.reset();
+    }
+
+    // 20261010 ZJH 发一个动作并等完成
+    quartz::assembly::AsmCompletion fire(quartz::assembly::AsmAction eAction, int nMaxMs = 60000) {
+        using namespace quartz::assembly;
+        AsmTriggerHub* pHub = pAsm->hub(QStringLiteral("装配1"));
+        REQUIRE(pHub != nullptr);
+        QMutex m;
+        bool bDone = false;
+        AsmCompletion got;
+        const int nId = pHub->addListener([&](const AsmCompletion& c) { QMutexLocker l(&m); got = c; bDone = true; });
+        quint64 nReq = 0;
+        AsmErr eErr = AsmErr::None;
+        QString strMsg;
+        REQUIRE_MESSAGE(pHub->fire(AsmRequest{eAction, AsmSource::Manual, -1, 7}, &nReq, &eErr, &strMsg), strMsg.toStdString());
+        REQUIRE(asmWaitFor([&] { QMutexLocker l(&m); return bDone; }, nMaxMs));
+        pHub->removeListener(nId);
+        QMutexLocker l(&m);
+        return got;
+    }
+};
+
+}   // namespace quartz::test

@@ -710,6 +710,10 @@ add_executable(quartz_tests
     TestAsmCalib.cpp
     # 20261011 ZJH Q2a-T7 胶囊与重放（参数不变重放 == 在线、改补偿组 / 精度后按新值、不能重放的点名、字段逐位比对）
     TestAsmReplay.cpp
+    # 20261011 ZJH Q2a-T9 阶段卡槽（拍照阶段节点、挂载结构 / 摘除逐字恢复 / 重挂不变、改卡槽表与位置表、拍照请求带阶段与卡槽核验、
+    # 卡槽判 NG 点名、图像级：阶段 1 卡槽 NG → 拍对象回 NG、阶段 4 只在复检时跑）；AsmImageRig.h 是图像级场景夹具（与 TestAsmAssembler 共用）
+    TestAsmSlots.cpp
+    AsmImageRig.h
     # 20261010 ZJH Q1-9 拍照定位（逐位置多行、部分失败记无效、端口超时）、对位计算（读引擎变量、超限是判定）、注册；
     # 闭环与复检（全流程 N = 1 / 2 / 4 收敛且复检残差 < 0.005、欠冲、没收敛、超限不动、停止、无运动输出、追踪子步）
     TestAsmTools.cpp

@@ -1,0 +1,245 @@
+// 20261011 ZJH Q2a-T9 阶段卡槽的挂载与对齐（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6、裁定 Q2a-6 / Q2a-7）
+#include "AsmSlots.h"
+#include "Audit.h"            // 改卡槽表记审计（与改拍照位置表同在改方案的地方记）
+#include "Solution.h"         // vision::Solution
+#include "Station.h"          // vision::StationDef
+#include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
+#include <QJsonArray>         // 锁定参数清单
+#include <QJsonDocument>      // 流程逐字比对
+#include <QSet>
+#include <algorithm>          // std::remove_if
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261011 ZJH 报错：写进 pErr
+bool fail(QString* pErr, const QString& strWhy) {
+    if (pErr) *pErr = strWhy;   // 20261011 ZJH 写出原因
+    return false;               // 20261011 ZJH 统一返回失败
+}
+
+// 20261011 ZJH 固定节点（拍照阶段、阶段门）的标记值
+const QString kFixedTag = QStringLiteral("*");
+
+// 20261011 ZJH 节点的卡槽区标记（没有 = 空串）
+QString tagOf(const vision::FlowNode& node) {
+    return node.extra.value(QLatin1String(kSlotTagKey)).toString();   // 20261011 ZJH 不是字符串时也给空串
+}
+
+// 20261011 ZJH 流程的紧凑字节（判断卡槽区变没变）
+QByteArray flowBytes(const vision::Flow& flow) {
+    return QJsonDocument(flow.toJson()).toJson(QJsonDocument::Compact);   // 20261011 ZJH QJsonObject 键有序：同内容同字节
+}
+
+// 20261011 ZJH 卡槽区里一个要有的节点
+struct WantNode {
+    QString       strName;          // 节点名
+    QString       strType;          // 类型
+    QString       strTag;           // 标记（"*" 或卡槽名）
+    QStringList   lstPreds;         // 入边（按顺序：首前驱定基准）
+    bool          bFixed = false;   // 固定节点：参数一律按生成的写、整体锁定、一律启用
+    abi::ParamSet params;           // 固定节点的参数
+    double        dPosX = 0.0;      // 新建时的画布位置
+    double        dPosY = 0.0;
+};
+
+// 20261011 ZJH 阶段门：条件源是拍照阶段的一个布尔、允许落空（关着不判 NG）
+WantNode gateNode(const QString& strName, const QString& strField, const QString& strMark, double dPosY) {
+    WantNode g;                                                                          // 20261011 ZJH 新门
+    g.strName = strName;                                                                 // 20261011 ZJH 名字
+    g.strType = QStringLiteral("Condition");                                             // 20261011 ZJH 条件插件
+    g.strTag = kFixedTag;                                                                // 20261011 ZJH 固定节点
+    g.lstPreds = QStringList{strMark, slotnode::kShotPhase};                             // 20261011 ZJH 首前驱 Mark（基准原样传下去），再排在拍照阶段之后
+    g.bFixed = true;
+    g.params.set(QStringLiteral("op"), QStringLiteral("isTrue"));                        // 20261011 ZJH 条件源为真才放行
+    g.params.set(QStringLiteral("source"), slotnode::kShotPhase + QLatin1Char('.') + strField);   // 20261011 ZJH 拍照阶段的布尔
+    g.params.set(QStringLiteral("allowNone"), true);                                     // 20261011 ZJH 不放行不算落空（门关着那一拍工位不判 NG）
+    g.dPosX = 220.0;                                                                     // 20261011 ZJH 画布：Mark 右边一列
+    g.dPosY = dPosY;
+    return g;                                                                            // 20261011 ZJH 返回
+}
+
+// 20261011 ZJH 卡槽区要有的节点（按挂载顺序：拍照阶段 → 用到的门 → 各卡槽）；没有卡槽 = 一个都不要
+QVector<WantNode> wantedNodes(const QString& strMark, const QVector<AsmSlot>& vecSlots) {
+    QVector<WantNode> vec;   // 20261011 ZJH 结果
+    if (vecSlots.isEmpty()) return vec;   // 20261011 ZJH 全摘
+    bool bIncoming = false;   // 20261011 ZJH 有阶段 1 的
+    bool bRecheck = false;    // 20261011 ZJH 有阶段 4 的
+    for (const AsmSlot& s : vecSlots) {
+        if (s.nStage == 4) bRecheck = true;   // 20261011 ZJH 贴后质检
+        else bIncoming = true;                // 20261011 ZJH 来料预检（定义校验只放 1 / 4）
+    }
+    WantNode phase;                                                         // 20261011 ZJH 拍照阶段：根节点，没有入边
+    phase.strName = slotnode::kShotPhase;
+    phase.strType = QLatin1String(kTypeShotPhase);
+    phase.strTag = kFixedTag;
+    phase.bFixed = true;
+    phase.params.set(QStringLiteral("phase"), static_cast<int>(AsmShot::Target));   // 20261011 ZJH 存着的值（端口每次临时改）
+    phase.dPosX = 220.0;
+    phase.dPosY = 0.0;
+    vec << phase;
+    if (bIncoming) vec << gateNode(slotnode::kGateIncoming, QStringLiteral("incoming"), strMark, 120.0);   // 20261011 ZJH 来料预检门
+    if (bRecheck) vec << gateNode(slotnode::kGateRecheck, QStringLiteral("recheck"), strMark, 240.0);      // 20261011 ZJH 贴后质检门
+    int nRow = 0;   // 20261011 ZJH 卡槽在画布上的行
+    for (const AsmSlot& s : vecSlots) {
+        WantNode w;                                                                         // 20261011 ZJH 卡槽节点
+        w.strName = s.strName;
+        w.strType = s.strToolType;
+        w.strTag = s.strName;                                                               // 20261011 ZJH 标记 = 卡槽名
+        w.lstPreds = QStringList{s.nStage == 4 ? slotnode::kGateRecheck : slotnode::kGateIncoming};   // 20261011 ZJH 唯一入边是本阶段的门
+        w.dPosX = 440.0;
+        w.dPosY = 120.0 + 90.0 * nRow++;
+        vec << w;
+    }
+    return vec;   // 20261011 ZJH 返回
+}
+
+// 20261011 ZJH 按规格新建一个节点（参数：固定节点按生成的写；卡槽空着，实例化时补规格缺省——输入图缺省就是「图像源.image」）
+vision::FlowNode newNode(const WantNode& w) {
+    vision::FlowNode n;          // 20261011 ZJH 新节点
+    n.strName = w.strName;
+    n.strType = w.strType;
+    n.dPosX = w.dPosX;
+    n.dPosY = w.dPosY;
+    if (w.bFixed) n.params = w.params;   // 20261011 ZJH 固定节点的参数
+    return n;                    // 20261011 ZJH 返回（标记与锁由调用方统一写）
+}
+
+// 20261011 ZJH 卡槽表的一句话（审计用，照旧中文：裁定 P6-g）——「读码(阶段1,对象1,DataCode,影响回复)；……」
+QString slotTableText(const AssemblyDef& def) {
+    QStringList lst;   // 20261011 ZJH 每个卡槽一段
+    for (const AsmSlot& s : def.vecSlots) {
+        const QString strMode = s.eMode == AsmSlotMode::Affect ? QStringLiteral("影响回复") : QStringLiteral("只记录");   // i18n: skip（审计照旧中文）
+        lst << QStringLiteral("%1(阶段%2,%3,%4,%5)").arg(s.strName).arg(s.nStage).arg(s.strPosition, s.strToolType, strMode);   // i18n: skip（审计照旧中文）
+    }
+    return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
+}
+
+}   // namespace
+
+QVector<AsmSlot> slotsAt(const AssemblyDef& def, const QString& strPosition, AsmSlotMode eMode) {
+    QVector<AsmSlot> vec;   // 20261011 ZJH 结果（按卡槽表顺序）
+    for (const AsmSlot& s : def.vecSlots) {
+        if (s.strPosition == strPosition && s.eMode == eMode) vec << s;   // 20261011 ZJH 这个位置、这种挂法
+    }
+    return vec;   // 20261011 ZJH 返回
+}
+
+bool isSlotAreaNode(const vision::FlowNode& node) {
+    return !tagOf(node).isEmpty();   // 20261011 ZJH 带标记 = 卡槽区的
+}
+
+bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<AsmSlot>& vecSlots, QString* pErr) {
+    if (!pFlow) return fail(pErr, QCoreApplication::translate("AsmSlots", "没有流程"));   // 20261011 ZJH 防御
+    vision::Flow f = *pFlow;   // 20261011 ZJH 工作副本：任何一步失败原流程不动
+    const QVector<WantNode> vecWant = wantedNodes(strMarkNode, vecSlots);   // 20261011 ZJH 要有的卡槽区节点
+    QSet<QString> setWant;   // 20261011 ZJH 要有的名字
+    for (const WantNode& w : vecWant) setWant.insert(w.strName);
+    // 20261011 ZJH ① 有卡槽时定位节点必须在（门要接在它后面）；全摘不需要它
+    if (!vecWant.isEmpty() && !f.node(strMarkNode)) {
+        return fail(pErr, QCoreApplication::translate("AsmSlots", "流程里没有定位节点「%1」，卡槽接不上").arg(strMarkNode));
+    }
+    // 20261011 ZJH ② 撞名：要的名字被现场自己加的节点（不带标记）占着——不顶掉它
+    for (const WantNode& w : vecWant) {
+        const vision::FlowNode* pHave = f.node(w.strName);   // 20261011 ZJH 同名节点
+        if (pHave && !isSlotAreaNode(*pHave)) {
+            return fail(pErr, QCoreApplication::translate("AsmSlots", "流程里已有节点「%1」（不是卡槽区的），卡槽区的「%1」挂不进去：给卡槽换个名字或删掉那个节点")
+                                  .arg(w.strName));
+        }
+    }
+    // 20261011 ZJH ③ 摘掉不要的带标记节点与连它们的线（别的节点、别的线不动）
+    QSet<QString> setDrop;   // 20261011 ZJH 要摘的
+    for (const vision::FlowNode& n : f.nodes) {
+        if (isSlotAreaNode(n) && !setWant.contains(n.strName)) setDrop.insert(n.strName);
+    }
+    if (!setDrop.isEmpty()) {
+        f.nodes.erase(std::remove_if(f.nodes.begin(), f.nodes.end(), [&](const vision::FlowNode& n) { return setDrop.contains(n.strName); }), f.nodes.end());
+        f.edges.erase(std::remove_if(f.edges.begin(), f.edges.end(),
+                                     [&](const vision::FlowEdge& e) { return setDrop.contains(e.strFrom) || setDrop.contains(e.strTo); }),
+                      f.edges.end());
+    }
+    // 20261011 ZJH ④ 要的节点：在且类型相同就留（卡槽的参数、启用、位置照留）；类型变了原地换新（位置留着，参数不带过去）；缺的追加
+    for (const WantNode& w : vecWant) {
+        vision::FlowNode* p = f.node(w.strName);   // 20261011 ZJH 已有的（上面已确认带标记）
+        if (p && p->strType != w.strType) {
+            vision::FlowNode fresh = newNode(w);   // 20261011 ZJH 换新
+            fresh.dPosX = p->dPosX;                // 20261011 ZJH 画布位置照留
+            fresh.dPosY = p->dPosY;
+            *p = fresh;
+        } else if (!p) {
+            f.nodes.push_back(newNode(w));         // 20261011 ZJH 新建
+            p = &f.nodes.last();
+        }
+        // 20261011 ZJH 固定节点：参数按生成的写、整体锁定、一律启用（停用的门 = 那个阶段的卡槽永远不跑或永远跑）
+        if (w.bFixed) {
+            for (const QString& strKey : w.params.keys()) p->params.set(strKey, w.params.value(strKey));
+            p->extra.insert(QLatin1String(vision::kLockedParamsKey), QJsonArray{QStringLiteral("*")});
+            p->bEnabled = true;
+        }
+        p->extra.insert(QLatin1String(kSlotTagKey), w.strTag);   // 20261011 ZJH 标记（摘除只认它）
+    }
+    // 20261011 ZJH ⑤ 入边：与规格（按顺序）不一致就整组重接；一致不动（重挂同一份逐字不变）
+    for (const WantNode& w : vecWant) {
+        if (f.predecessors(w.strName) == w.lstPreds) continue;   // 20261011 ZJH 已对齐
+        f.edges.erase(std::remove_if(f.edges.begin(), f.edges.end(), [&](const vision::FlowEdge& e) { return e.strTo == w.strName; }), f.edges.end());
+        for (const QString& strPred : w.lstPreds) f.edges.push_back(vision::FlowEdge{strPred, w.strName});   // 20261011 ZJH 按顺序接
+    }
+    // 20261011 ZJH ⑥ 结构自检（现场接的线可能让卡槽区成环）：不过就拒，原流程不动
+    QString strWhy;   // 20261011 ZJH 不合法的原因
+    if (!vision::Flow::validate(f, nullptr, &strWhy)) {
+        return fail(pErr, QCoreApplication::translate("AsmSlots", "挂卡槽之后流程不合法：%1").arg(strWhy));
+    }
+    *pFlow = f;    // 20261011 ZJH 落回
+    return true;   // 20261011 ZJH 成功
+}
+
+bool syncSlotStations(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& def, AsmSlotChange* pChange, QString* pErr) {
+    if (!pSol) return fail(pErr, QCoreApplication::translate("AsmSlots", "没有方案"));   // 20261011 ZJH 防御
+    Q_UNUSED(strAsm);   // 20261011 ZJH 位置工位名已在定义里（T10 的记录工位按它起名）
+    QVector<vision::StationDef> vecWork = pSol->stations;   // 20261011 ZJH 工位副本：全部算好再落回
+    AsmSlotChange chg;   // 20261011 ZJH 改动记录
+    // 20261011 ZJH 按名字在副本里找工位
+    auto findStation = [&vecWork](const QString& strName) -> vision::StationDef* {
+        for (vision::StationDef& st : vecWork) {
+            if (st.strName == strName) return &st;
+        }
+        return nullptr;
+    };
+    for (const AsmPosition& p : def.vecPositions) {
+        vision::StationDef* pSt = findStation(p.strStation);   // 20261011 ZJH 这个位置的位置工位
+        if (!pSt) return fail(pErr, QCoreApplication::translate("AsmSlots", "位置工位「%1」不在方案里").arg(p.strStation));
+        const QByteArray before = flowBytes(pSt->flow);        // 20261011 ZJH 改前
+        QString strWhy;                                        // 20261011 ZJH 挂不上的原因
+        // 20261011 ZJH 位置工位只挂影响回复的卡槽（只记录的在记录工位里，T10）
+        if (!mountSlots(&pSt->flow, p.strMarkNode, slotsAt(def, p.strName, AsmSlotMode::Affect), &strWhy)) {
+            return fail(pErr, QCoreApplication::translate("AsmSlots", "位置工位「%1」：%2").arg(p.strStation, strWhy));
+        }
+        if (flowBytes(pSt->flow) != before) chg.lstMounted << p.strStation;   // 20261011 ZJH 卡槽区变了
+    }
+    pSol->stations = vecWork;   // 20261011 ZJH 全成：落回方案
+    if (pChange) *pChange = chg;
+    return true;   // 20261011 ZJH 成功
+}
+
+bool applySlotTable(vision::Solution* pSol, const QString& strAsm, const QVector<AsmSlot>& vecSlots, AsmSlotChange* pChange, QString* pErr) {
+    if (!pSol) return fail(pErr, QCoreApplication::translate("AsmSlots", "没有方案"));   // 20261011 ZJH 防御
+    const vision::StationDef* pAsm = pSol->station(strAsm);   // 20261011 ZJH 装配工位
+    if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmSlots", "方案里没有工位「%1」").arg(strAsm));
+    AssemblyDef def;   // 20261011 ZJH 方案现行那份（别的字段一律以它为准）
+    if (!assemblyDefOf(*pAsm, &def, pErr)) return false;   // 20261011 ZJH 不是装配工位 / 读不出
+    const AssemblyDef defBefore = def;   // 20261011 ZJH 改前（审计、判断变没变）
+    def.vecSlots = vecSlots;             // 20261011 ZJH 只换卡槽表
+    if (!def.validate(pErr)) return false;   // 20261011 ZJH 卡槽不合法：方案不动
+    AsmSlotChange chg;   // 20261011 ZJH 改动
+    if (!syncSlotStations(pSol, strAsm, def, &chg, pErr)) return false;   // 20261011 ZJH 挂不上：方案不动（同步是先算后落）
+    if (pChange) *pChange = chg;
+    // 20261011 ZJH 什么都没变（同一份卡槽表、位置工位本来就对齐）：不置脏、不记审计
+    if (defBefore.toJson() == def.toJson() && chg.lstMounted.isEmpty()) return true;
+    storeAssemblyDef(pSol->station(strAsm), def);   // 20261011 ZJH 写回定义（上面换过 stations，指针重取）
+    pSol->markDirty();                              // 20261011 ZJH 方案改过
+    foundation::Audit::record(QStringLiteral("卡槽表/%1").arg(strAsm), slotTableText(defBefore), slotTableText(def));   // i18n: skip（审计照旧中文）
+    return true;   // 20261011 ZJH 成功
+}
+
+}   // namespace quartz::assembly

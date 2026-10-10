@@ -191,6 +191,10 @@ public:
     void setLost(const QString& strStation, bool bLost) { QMutexLocker l(&m_mutex); m_mapLost.insert(strStation, bLost); }
     void setFailAll(bool b) { QMutexLocker l(&m_mutex); m_bFailAll = b; }
     int snaps() { QMutexLocker l(&m_mutex); return m_nSnaps; }
+    // 20261011 ZJH Q2a-T9 某个位置工位里的某个卡槽节点判 NG（请求要核它时，像真端口一样把这个位置按失败报、点名节点）
+    void setSlotNg(const QString& strStation, const QString& strNode) { QMutexLocker l(&m_mutex); m_mapSlotNg.insert(strStation, strNode); }
+    // 20261011 ZJH Q2a-T9 最近一次拍照收到的请求（看拍照阶段与要核的卡槽）
+    QVector<quartz::align::PosRequest> lastRequests() { QMutexLocker l(&m_mutex); return m_vecLast; }
 
     bool isReady(const QString&, const std::atomic<bool>&, QString*) override { return true; }
     bool setExposure(const quartz::align::PosExposure&, const std::atomic<bool>&, QString*) override { return true; }
@@ -207,6 +211,7 @@ public:
         Q_UNUSED(nTimeoutMs);
         QMutexLocker l(&m_mutex);
         pOut->clear();
+        m_vecLast = vecReq;   // 20261011 ZJH Q2a-T9 记下这一次的请求
         const quartz::align::Axis3 a = m_pStage ? m_pStage->axis() : quartz::align::Axis3{};   // 20261010 ZJH 平台此刻的轴位
         bool bAll = true;
         for (const quartz::align::PosRequest& q : vecReq) {
@@ -221,6 +226,13 @@ public:
             r.dScore = 0.95;
             r.nImageWidth = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nWidth;
             r.nImageHeight = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
+            // 20261011 ZJH Q2a-T9 定位成了、要核的卡槽里有判 NG 的：同真端口，这个位置按失败报并点名
+            const QString strNg = m_mapSlotNg.value(q.strStation);
+            if (r.bOk && !strNg.isEmpty() && q.lstVerdictNodes.contains(strNg)) {
+                r.bOk = false;
+                r.strNgNode = strNg;
+                r.strErr = QStringLiteral("卡槽「%1」判 NG").arg(strNg);
+            }
             pOut->push_back(r);
         }
         ++m_nSnaps;
@@ -235,6 +247,8 @@ private:
     std::shared_ptr<quartz::assembly::AsmSimStage> m_pStage;
     QHash<QString, Bind> m_map;
     QHash<QString, bool> m_mapLost;
+    QHash<QString, QString> m_mapSlotNg;                 // 20261011 ZJH Q2a-T9 位置工位 → 判 NG 的卡槽节点
+    QVector<quartz::align::PosRequest> m_vecLast;        // 20261011 ZJH Q2a-T9 最近一次的请求
     bool m_bFailAll = false;
     int m_nSnaps = 0;
 };

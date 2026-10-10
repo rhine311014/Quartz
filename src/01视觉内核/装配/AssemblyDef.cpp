@@ -130,6 +130,40 @@ QJsonObject writePosition(const AsmPosition& p) {
     return o;                                                   // 20261010 ZJH 返回
 }
 
+// 20261011 ZJH Q2a-T9 挂法写法 ↔ 枚举（方案文件里写英文键）
+QString slotModeKey(AsmSlotMode e) { return e == AsmSlotMode::Affect ? QStringLiteral("affect") : QStringLiteral("record"); }
+
+// 20261011 ZJH Q2a-T9 读一个卡槽
+bool readSlot(const QJsonValue& v, int nIndex, AsmSlot* pOut, QString* pErr) {
+    const QString strPath = QStringLiteral("slots[%1]").arg(nIndex);   // 20261011 ZJH 报错路径
+    if (!v.isObject()) return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "对象")));   // 20261011 ZJH 不是对象
+    const QJsonObject o = v.toObject();   // 20261011 ZJH 这一项
+    AsmSlot s;                            // 20261011 ZJH 缺省值起（阶段 1、只记录）
+    if (!readString(o, QStringLiteral("name"), strPath + QStringLiteral(".name"), &s.strName, pErr)) return false;
+    if (!readInt(o, QStringLiteral("stage"), strPath + QStringLiteral(".stage"), &s.nStage, pErr)) return false;
+    if (!readString(o, QStringLiteral("position"), strPath + QStringLiteral(".position"), &s.strPosition, pErr)) return false;
+    if (!readString(o, QStringLiteral("toolType"), strPath + QStringLiteral(".toolType"), &s.strToolType, pErr)) return false;
+    QString strMode = slotModeKey(s.eMode);   // 20261011 ZJH 挂法写法（缺省 record）
+    if (!readString(o, QStringLiteral("mode"), strPath + QStringLiteral(".mode"), &strMode, pErr)) return false;
+    // 20261011 ZJH 挂法只认 affect / record：写错不猜，点名原文
+    if (strMode == QStringLiteral("affect")) s.eMode = AsmSlotMode::Affect;
+    else if (strMode == QStringLiteral("record")) s.eMode = AsmSlotMode::Record;
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的挂法「%2」不认识（affect / record）").arg(strPath, strMode));
+    *pOut = s;     // 20261011 ZJH 写出
+    return true;   // 20261011 ZJH 成功
+}
+
+// 20261011 ZJH Q2a-T9 写一个卡槽（键全写：存一次之后逐字稳定）
+QJsonObject writeSlot(const AsmSlot& s) {
+    QJsonObject o;                                              // 20261011 ZJH 这一项
+    o.insert(QStringLiteral("name"), s.strName);                // 20261011 ZJH 卡槽名
+    o.insert(QStringLiteral("stage"), s.nStage);                // 20261011 ZJH 阶段
+    o.insert(QStringLiteral("position"), s.strPosition);        // 20261011 ZJH 位置
+    o.insert(QStringLiteral("toolType"), s.strToolType);        // 20261011 ZJH 工具类型
+    o.insert(QStringLiteral("mode"), slotModeKey(s.eMode));     // 20261011 ZJH 挂法
+    return o;                                                   // 20261011 ZJH 返回
+}
+
 // 20261010 ZJH 读运动输出段（含仿真平台）
 bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     AsmMotionDef m;   // 20261010 ZJH 缺省值起
@@ -162,9 +196,11 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
 bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pErr) {
     AssemblyDef d;   // 20261010 ZJH 缺省值起：缺键一律取缺省
     // 20261010 ZJH 顶层认识的键；其余原样放进 extra（往返不丢）
+    // 20261011 ZJH Q2a-T9 加 slots（卡槽表）
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("template"), QStringLiteral("products"),
                                            QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
-                                           QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc")};
+                                           QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
+                                           QStringLiteral("slots")};
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -225,6 +261,17 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readString(oPlc, QStringLiteral("channel"), QStringLiteral("plc.channel"), &d.plc.strChannel, pErr)) return false;
     if (!readInt(oPlc, QStringLiteral("base"), QStringLiteral("plc.base"), &d.plc.nBase, pErr)) return false;
     if (!readInt(oPlc, QStringLiteral("pollMs"), QStringLiteral("plc.pollMs"), &d.plc.nPollMs, pErr)) return false;
+    // 20261011 ZJH Q2a-T9 卡槽表：有就必须是对象数组
+    if (o.contains(QStringLiteral("slots"))) {
+        const QJsonValue v = o.value(QStringLiteral("slots"));   // 20261011 ZJH 原值
+        if (!v.isArray()) return fail(pErr, wrongType(QStringLiteral("slots"), QCoreApplication::translate("AssemblyDef", "数组")));
+        const QJsonArray arr = v.toArray();   // 20261011 ZJH 各项
+        for (int i = 0; i < arr.size(); ++i) {
+            AsmSlot s;   // 20261011 ZJH 这一项
+            if (!readSlot(arr.at(i), i, &s, pErr)) return false;
+            d.vecSlots.push_back(s);   // 20261011 ZJH 收下
+        }
+    }
     *pOut = d;     // 20261010 ZJH 全部读成才写出（失败不改输出）
     return true;   // 20261010 ZJH 成功
 }
@@ -274,6 +321,12 @@ QJsonObject AssemblyDef::toJson() const {
     oPlc.insert(QStringLiteral("base"), plc.nBase);
     oPlc.insert(QStringLiteral("pollMs"), plc.nPollMs);
     o.insert(QStringLiteral("plc"), oPlc);
+    // 20261011 ZJH Q2a-T9 卡槽表：有才写（没挂卡槽的老方案存一次不多一个键）；extra 里不会有 slots（认识的键不进 extra）
+    if (!vecSlots.isEmpty()) {
+        QJsonArray arrSlots;   // 20261011 ZJH 各项
+        for (const AsmSlot& s : vecSlots) arrSlots.append(writeSlot(s));   // 20261011 ZJH 逐项写
+        o.insert(QStringLiteral("slots"), arrSlots);
+    }
     return o;   // 20261010 ZJH 返回
 }
 
@@ -390,6 +443,30 @@ bool AssemblyDef::validate(QString* pErr) const {
     if (plc.nPollMs < 1 || plc.nPollMs > 1000) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
     }
+    // 20261011 ZJH ⑩ Q2a-T9 卡槽：名字非空且唯一、不与挂载处的固定节点重名、阶段 1 / 4、位置在表里、选了工具
+    QSet<QString> setSlots;   // 20261011 ZJH 已见过的卡槽名
+    for (int i = 0; i < vecSlots.size(); ++i) {
+        const AsmSlot& s = vecSlots.at(i);   // 20261011 ZJH 第 i 个卡槽
+        if (s.strName.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "第 %1 个卡槽没有名字").arg(i + 1));
+        if (setSlots.contains(s.strName)) return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽名「%1」重复").arg(s.strName));
+        setSlots.insert(s.strName);   // 20261011 ZJH 记下
+        // 20261011 ZJH 阶段 2 / 3 是主干的核心装配引导与机构动作，卡槽只挂在来料预检（1）与贴后质检（4）
+        if (s.nStage != 1 && s.nStage != 4) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」的阶段 %2 不对：只能挂在阶段 1（来料预检）或阶段 4（贴后质检）")
+                                  .arg(s.strName).arg(s.nStage));
+        }
+        const AsmPosition* pPos = positionNamed(s.strPosition);   // 20261011 ZJH 挂在哪个位置
+        if (!pPos) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂的拍照位置「%2」不在位置表里").arg(s.strName, s.strPosition));
+        }
+        if (s.strToolType.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」没有选工具").arg(s.strName));
+        // 20261011 ZJH 卡槽名就是挂载处的节点名：与图像源、定位节点、拍照阶段、两个阶段门重名会顶掉它们
+        const QStringList lstFixed = {slotnode::kImage, pPos->strMarkNode, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck};
+        if (lstFixed.contains(s.strName)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽名「%1」与位置工位里的固定节点重名（%2 不能用作卡槽名）")
+                                  .arg(s.strName, lstFixed.join(QCoreApplication::translate("AssemblyDef", "、"))));
+        }
+    }
     return true;   // 20261010 ZJH 全部规则通过
 }
 
@@ -411,6 +488,14 @@ const AsmPosition* AssemblyDef::position(AsmRole eRole, int nPoint) const {
 
 QString AssemblyDef::productName() const {
     return lstProducts.value(nProduct);   // 20261010 ZJH 越界时 QStringList::value 给空串
+}
+
+const AsmPosition* AssemblyDef::positionNamed(const QString& strName) const {
+    // 20261011 ZJH 线性找（最多 16 行）
+    for (const AsmPosition& p : vecPositions) {
+        if (p.strName == strName) return &p;   // 20261011 ZJH 找到
+    }
+    return nullptr;   // 20261011 ZJH 没有
 }
 
 bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pErr) {

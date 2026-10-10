@@ -61,6 +61,16 @@ enum class AsmErr : int {
     Aborted = 12,            // 20261010 ZJH 被中止
     Config = 13,             // 20261010 ZJH 配置错（运行时缺失、参数不合法等）
     CalibFailed = 14,        // 20261011 ZJH Q2a-T5 标定失败（九点求不出、求精失败、H 退化）
+    SlotNg = 15,             // 20261011 ZJH Q2a-T9 卡槽判 NG（影响回复的卡槽在拍照时判 NG：是工件不合格，不是拍照失败——PLC 据此分流剔料与重拍）
+};
+
+// 20261011 ZJH Q2a-T9 拍照阶段（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）：
+// 端口每次拍照临时下发给位置工位 / 记录工位里「拍照阶段」节点的 phase，阶段门据此放行卡槽；整数值进方案，只能在末尾追加
+enum class AsmShot : int {
+    Target = 0,    // 20261011 ZJH 拍目标
+    Object = 1,    // 20261011 ZJH 拍对象（含闭环里每轮的重拍）
+    Recheck = 2,   // 20261011 ZJH 复检
+    Calib = 3,     // 20261011 ZJH 标定走位（卡槽一个都不跑：标定不是生产，走位时工件不在正常位置）
 };
 
 // 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）
@@ -72,6 +82,7 @@ QString actionText(AsmAction eAction);
 QString sourceText(AsmSource eSource);
 QString errText(AsmErr eErr);
 QString roleText(AsmRole eRole);
+QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
 
 // 20261010 ZJH 整数 → 动作：只认 1–6（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定）
 bool actionFromInt(int nValue, AsmAction* pOut);

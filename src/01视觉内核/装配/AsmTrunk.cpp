@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
 #include "AsmTrunk.h"
+#include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
 #include "Station.h"          // vision::StationDef、isAssemblyStation
@@ -314,6 +315,14 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     for (AsmPosition& p : d.vecPositions) {
         if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);
     }
+    // 20261011 ZJH Q2a-T9 ①b 位置删掉了：挂在它上面的卡槽跟着去掉（不因此拒绝改表；记进改动与审计）
+    QStringList lstDropped;   // 20261011 ZJH 去掉的卡槽名
+    for (qsizetype i = d.vecSlots.size() - 1; i >= 0; --i) {
+        if (!d.positionNamed(d.vecSlots.at(i).strPosition)) {
+            lstDropped.prepend(d.vecSlots.at(i).strName);   // 20261011 ZJH 记下（保持卡槽表顺序）
+            d.vecSlots.removeAt(i);
+        }
+    }
     // 20261010 ZJH ② 定义本身的规则
     if (!d.validate(pErr)) return false;
     // 20261010 ZJH ③ 方案层面的规则：相机要在方案里、位置工位名不能撞别的工位
@@ -328,10 +337,12 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
             return fail(pErr, QCoreApplication::translate("AsmTrunk", "位置工位「%1」已是方案里的别的工位，不属于装配工位「%2」").arg(p.strStation, strAsm));
         }
     }
-    // 20261010 ZJH 以下不会再失败：开始改方案
+    // 20261010 ZJH 以下开始改方案（20261011 ZJH Q2a-T9：只有最后挂卡槽可能失败——失败就把工位整表还原，方案原样）
     AssemblyDef defBefore;                         // 20261010 ZJH Q1-14：改前的表（审计用；读不进来按空表记）
     assemblyDefOf(*pAsm, &defBefore, nullptr);
+    const QVector<vision::StationDef> vecBackup = pSol->stations;   // 20261011 ZJH Q2a-T9 还原用
     AsmTableChange chg;   // 20261010 ZJH 改动记录
+    chg.lstSlotsDropped = lstDropped;   // 20261011 ZJH Q2a-T9 跟着去掉的卡槽
     QSet<QString> setWanted;   // 20261010 ZJH 新表要的位置工位
     for (const AsmPosition& p : d.vecPositions) setWanted.insert(p.strStation);
     // 20261010 ZJH ④ 删：本装配工位拥有、新表不要的（倒着删，下标不乱）
@@ -358,9 +369,20 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     storeAssemblyDef(pAsmNow, d);                           // 20261010 ZJH 定义
     pAsmNow->flow = generateTrunk(d, &pAsmNow->flow);       // 20261010 ZJH 主干（同名节点参数保留）
     pAsmNow->lstCameras.clear();                            // 20261010 ZJH 装配工位自己不取图
+    // 20261011 ZJH Q2a-T9 ⑦ 卡槽对齐：新建的位置工位挂上、去掉的卡槽摘掉（保留的位置工位卡槽区本来就对齐，不动）
+    QString strSlotErr;   // 20261011 ZJH 挂不上的原因
+    if (!syncSlotStations(pSol, strAsm, d, nullptr, &strSlotErr)) {
+        pSol->stations = vecBackup;   // 20261011 ZJH 还原：方案原样
+        return fail(pErr, strSlotErr);
+    }
     pSol->markDirty();                                      // 20261010 ZJH 方案改过
     // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）
     foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), tableText(defBefore), tableText(d));   // i18n: skip（审计照旧中文）
+    // 20261011 ZJH Q2a-T9 卡槽跟着位置去掉了：另记一条
+    if (!lstDropped.isEmpty()) {
+        foundation::Audit::record(QStringLiteral("卡槽表/%1").arg(strAsm), QStringLiteral("位置删除，去掉卡槽：%1").arg(lstDropped.join(QStringLiteral("、"))),   // i18n: skip（审计照旧中文）
+                                  QStringLiteral("剩 %1 个卡槽").arg(d.vecSlots.size()));   // i18n: skip（审计照旧中文）
+    }
     if (pChange) *pChange = chg;                            // 20261010 ZJH 交回改动
     return true;   // 20261010 ZJH 成功
 }
