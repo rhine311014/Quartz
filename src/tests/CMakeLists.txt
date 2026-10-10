@@ -713,6 +713,10 @@ add_executable(quartz_tests
     TestAsmVsAlignEngine.cpp
     # 20261010 ZJH Q1-11 图像级端到端（虚拟场景 → 模拟相机 → 粗定位 → 主干闭环，N = 1 / 2 / 4）、组合根拒装点名、PLC 命令字经 FakePlc 一轮
     TestAsmAssembler.cpp
+    # 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（四列与门标题、卡片状态与逐行细节、最近结果、追踪列表与时间轴）
+    TestAsmBoardRows.cpp
+    # 20261010 ZJH Q1-13 装配界面冒烟（子进程 --asm-ui-child：调机态换格、点卡片选中节点、全流程追踪、忙时按钮灰、工位切换、主干锁定）
+    TestAsmUi.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

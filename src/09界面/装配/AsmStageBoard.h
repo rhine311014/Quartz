@@ -1,0 +1,100 @@
+#pragma once
+// ============================================================================
+// 20261010 ZJH Q1-13 阶段板（设计 §6）：装配工位在调机态时，编辑器的图像那一格换成它（画布那一格换成工步追踪面板）。
+//
+// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程五个手动按钮、机器人按钮灰（Q9）、当前品种、忙 / 空闲、最近结果；
+// 下面头节点「动作」一张卡片，再下面四列阶段：列里是主干工步卡片（锁定标记、本轮状态与耗时、逐行细节），
+// 门不画成卡片、画成列内的段标题；没有工步的列（来料预检）只摆卡槽占位（Q2）。
+// 点卡片 = 选中节点：发 nodeActivated，宿主让编辑器选中它，右栏属性面板照旧改参数（改了就生效）。
+// 数据：上屏时每 200 ms 经钩子取一次状态；追踪的改动计数变了才取追踪，同一份快照也喂给工步追踪面板（两处说法一致）。
+// 运行时文字一律放进会让路的部件（ElidedChip、折行标签放在滚动区里），不把无边框全屏窗口撑出屏幕。
+// ============================================================================
+#include "AsmBoardRows.h"   // 卡片 / 门 / 最近结果的文字
+
+#include <QHash>        // 节点名 → 卡片
+#include <QStringList>  // 卡片与门的名单
+#include <QVector>      // 追踪快照
+#include <QWidget>      // 阶段板
+
+class QComboBox;
+class QLabel;
+class QPushButton;
+class QScrollArea;
+class QTimer;
+
+namespace quartz::ui {
+
+class AsmCardFrame;    // 卡片（cpp 里定义）
+class AsmTracePanel;   // 工步追踪面板
+class ElidedChip;      // 会让路的 chip
+
+class AsmStageBoard : public QWidget {
+    Q_OBJECT
+public:
+    explicit AsmStageBoard(QWidget* pParent = nullptr);
+    // 20261010 ZJH 组合根的钩子（为空的功能如实说「没接上」）
+    void setHooks(AssemblyHooks hooks);
+    // 20261010 ZJH 喂追踪的面板（不拥有；空 = 不喂）
+    void setTracePanel(AsmTracePanel* pPanel);
+    // 20261010 ZJH 换工位 / 定义：重排卡片，清掉上一个工位的追踪与选中
+    void setStation(const QString& strStation, const assembly::AssemblyDef& def);
+    QString station() const { return m_strStation; }
+    // 20261010 ZJH 高亮卡片（编辑器的选中变了时宿主调；空 = 不高亮）
+    void setSelectedNode(const QString& strNode);
+    QString selectedNode() const { return m_strSelected; }
+    // 20261010 ZJH 立刻取一次状态（上屏时每 200 ms 自己取）
+    void refreshNow();
+
+    // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
+    bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假
+    bool clickAction(assembly::AsmAction eAction);              // 按一个动作按钮；按钮灰着 / 没有返回假
+    bool actionEnabled(assembly::AsmAction eAction) const;      // 动作按钮此刻能不能按
+    QStringList cardNodes() const;                               // 卡片的节点名（头节点在前，之后按列、按执行顺序）
+    QStringList gateTitles() const;                              // 门段标题的全文
+    QString cardStatus(const QString& strNode) const;            // 卡片上的状态词
+    QStringList cardLines(const QString& strNode) const;         // 卡片上的逐行细节
+    QString lastText() const;                                    // 动作条「最近结果」的全文
+    QString hintText() const;                                    // 动作条下面那一行提示的全文
+
+signals:
+    // 20261010 ZJH 用户点了一张卡片：宿主让编辑器选中这个节点（属性面板随之显示它）
+    void nodeActivated(const QString& strStation, const QString& strNode);
+
+protected:
+    void showEvent(QShowEvent* pEvent) override;   // 20261010 ZJH 上屏：立刻取一次并开始定时
+    void hideEvent(QHideEvent* pEvent) override;   // 20261010 ZJH 下屏：停定时
+
+private:
+    void rebuildColumns();                         // 20261010 ZJH 按定义重建四列与卡片
+    void applyStatus(const AsmStatusView& v);      // 20261010 ZJH 摆一次状态（动作条 + 卡片）
+    void refreshCards();                           // 20261010 ZJH 按最近的状态与追踪重写卡片
+    void onAction(assembly::AsmAction eAction);    // 20261010 ZJH 按了动作按钮
+    void onProductActivated(int nIndex);           // 20261010 ZJH 用户在品种下拉里选了一项
+    void onCardClicked(const QString& strNode);    // 20261010 ZJH 点了卡片
+    void setHint(const QString& strText, bool bError);   // 20261010 ZJH 动作条下面一行提示（5 秒后清）
+
+    AssemblyHooks m_hooks;                         // 20261010 ZJH 组合根的钩子
+    AsmTracePanel* m_pTrace = nullptr;             // 20261010 ZJH 追踪面板（不拥有）
+    QString m_strStation;                          // 20261010 ZJH 当前装配工位
+    assembly::AssemblyDef m_def;                   // 20261010 ZJH 它的定义（排卡片用）
+    QString m_strSelected;                         // 20261010 ZJH 高亮的节点
+    AsmStatusView m_view;                          // 20261010 ZJH 最近一次取到的状态
+    QVector<assembly::AsmTraceEntry> m_vecTrace;   // 20261010 ZJH 最近一次取到的追踪
+    quint64 m_nTraceRev = ~0ULL;                   // 20261010 ZJH 已取的追踪改动计数（初值不可能等于真值：第一次必取）
+
+    QHash<int, QPushButton*> m_mapAction;          // 20261010 ZJH 动作（1–5）→ 按钮
+    QPushButton* m_pBtnRobot = nullptr;            // 20261010 ZJH 机器人请求（Q9，灰）
+    QComboBox* m_pProduct = nullptr;               // 20261010 ZJH 品种下拉
+    QLabel* m_pState = nullptr;                    // 20261010 ZJH 忙 / 空闲 / 没装配
+    ElidedChip* m_pLast = nullptr;                 // 20261010 ZJH 最近结果
+    ElidedChip* m_pHint = nullptr;                 // 20261010 ZJH 提示行
+    QTimer* m_pHintTimer = nullptr;                // 20261010 ZJH 提示 5 秒自清
+    QTimer* m_pPoll = nullptr;                     // 20261010 ZJH 上屏时 200 ms 取一次状态
+    QScrollArea* m_pScroll = nullptr;              // 20261010 ZJH 头节点 + 四列都放在这个滚动区里（窄了出滚动条，不撑窗口）
+    QHash<QString, AsmCardFrame*> m_mapCards;      // 20261010 ZJH 节点名 → 卡片
+    QStringList m_lstCardOrder;                    // 20261010 ZJH 卡片顺序（cardNodes 用）
+    QList<QLabel*> m_lstGates;                     // 20261010 ZJH 门段标题
+    bool m_bFillingProducts = false;               // 20261010 ZJH 程序化填品种下拉（不当成用户选择）
+};
+
+}  // namespace quartz::ui

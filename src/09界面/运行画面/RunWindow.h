@@ -34,6 +34,7 @@
 #include "AlignStatusPanel.h" // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
 #include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
 #include "AlignDisplaySwitch.h" // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
+#include "AssemblyHooks.h"      // 20261010 ZJH Q1-13：装配界面的钩子（按值持有，setAssemblyHooks 的参数类型）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
@@ -60,6 +61,8 @@ namespace quartz::ui {
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来（setFlowEditor）。
 // 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
 class FlowEditController;
+class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
+class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
@@ -249,6 +252,12 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     ManualPickBar* manualPickBar() const { return m_pPickBar; }   // 20261007 ZJH 提示条（用例与截图核对）
     // 20261007 ZJH P2-5b PLC 的 FCPI 切显示工位（UI-14、S-CMD-17）：nIndex = P1 原值（0 全部、k 第 k 个 BV 工位）；同值不重复切（AlignDisplaySwitch）
     void applyAlignDisplaySwitch(int nIndex);
+    // ---- 20261010 ZJH Q1-13 装配工位（设计 §6）----
+    // 组合根注入钩子（手动发动作、状态、追踪、换品种、改拍照位置表）。调机态当前工位是装配工位（方案里的定义说了算）时，
+    // 编辑器的图像格换成阶段板、画布格换成工步追踪面板；不注入 = 阶段板照样摆出来、动作条说「没接上」
+    void setAssemblyHooks(AssemblyHooks hooks);
+    AsmStageBoard* asmBoard() const { return m_pAsmBoard; }          // 20261010 ZJH 阶段板（用例与截图核对）
+    AsmTracePanel* asmTracePanel() const { return m_pAsmTrace; }     // 20261010 ZJH 工步追踪面板（同上）
 
 public slots:   // 20261007 ZJH 回到原来的槽段
 
@@ -569,6 +578,10 @@ private:
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
     AlignStatusPanel* m_pAlignPanel = nullptr; // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
+    // ---- 20261010 ZJH Q1-13 装配工位 ----
+    AsmStageBoard* m_pAsmBoard = nullptr;      // 20261010 ZJH 阶段板（只在调机态 + 装配工位时摆，占编辑器图像那一格）
+    AsmTracePanel* m_pAsmTrace = nullptr;      // 20261010 ZJH 工步追踪面板（同上，占画布那一格）
+    AssemblyHooks m_asmHooks;                  // 20261010 ZJH 组合根注入的钩子
     // ---- 20261007 ZJH BV 对位 P2-5b ----
     void refreshManualPick();                                          // 20261007 ZJH 按队头摆提示条、选中并冻住那一格、接上点选（队头没变只刷倒计时与排队数）
     void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格
@@ -609,6 +622,10 @@ private:
     // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到
     // 20260930 ZJH 调机界面改版：判定块挪去左上，右栏不再分上下，两种面板都摆通高（0–7 行）
     void placeSetupRightColumn();
+    // 20261010 ZJH Q1-13：调机态中央两格按当前工位摆（装配工位 = 阶段板 + 工步追踪；其余 = 预览条 + 画布）。bForce 见实现
+    void placeSetupCenter(bool bForce);
+    bool m_bAsmPlaced = false;   // 20261010 ZJH 中央两格此刻摆的是不是阶段板
+    QString m_strAsmPlaced;      // 20261010 ZJH 阶段板此刻显示的装配工位（没摆为空）
 };
 
 }

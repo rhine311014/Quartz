@@ -1,0 +1,48 @@
+#pragma once
+// ============================================================================
+// 20261010 ZJH Q1-13 装配工位界面（阶段板 / 动作条 / 工步追踪）与组合根之间的钩子和界面层数据（设计 §6）。
+//
+// 分层（TestSourceRules）：09 可以包含 01——本头只含装配库的数据头（触发中枢的完成、工步追踪、引擎变量、装配定义），
+// 不含组合根（10应用）的任何东西。钩子由组合根（main.cpp）注入；任何一个为空，界面对应的功能如实说「没接上」，不崩（同 AlignHooks）。
+// 线程：全部钩子只在界面线程上调（组合根在里面只读快照、经触发中枢发动作，不阻塞）。
+// 「这个工位是不是装配工位」不问组合根：看方案里的工位定义（vision::isAssemblyStation）——没装配上的装配工位照样出阶段板，动作条说没装配。
+// ============================================================================
+#include "AssemblyDef.h"     // assembly::AssemblyDef：拍照位置表（Task 14 改表）
+#include "AsmTrace.h"        // assembly::AsmTraceEntry：工步追踪
+#include "AsmTriggerHub.h"   // assembly::AsmCompletion：最近一次完成
+#include "AsmVars.h"         // assembly::AsmVarsData：引擎变量快照（拍照卡片逐行显示）
+
+#include <QString>       // 工位名、品种名
+#include <QStringList>   // 品种表
+#include <QVector>       // 追踪快照
+#include <functional>    // std::function：钩子
+
+namespace quartz::ui {
+
+// 20261010 ZJH 一个装配工位此刻的状态（阶段板动作条与卡片显示它；组合根经 fnStatus 给）
+struct AsmStatusView {
+    bool bHasRuntime = false;          // 组合根有这个工位的运行时（假 = 还没装配上：动作条整条灰、说明原因）
+    bool bBusy = false;                // 有动作在跑（动作按钮灰）
+    QString strProduct;                // 当前品种名
+    QStringList lstProducts;           // 品种表（品种下拉）
+    int nProduct = -1;                 // 当前品种下标（0 起；−1 = 不知道）
+    assembly::AsmCompletion last;      // 最近一次完成（nReqId == 0 = 开机后还没有动作）
+    quint64 nTraceRev = 0;             // 工步追踪的改动计数（变了才重取追踪）
+    assembly::AsmVarsData vars;        // 引擎变量快照（目标 / 对象 Mark、最近输出、残差）
+};
+
+// 20261010 ZJH 组合根给装配界面的钩子。任何一个为空：对应功能如实提示「没接上」，不崩
+struct AssemblyHooks {
+    // 20261010 ZJH 手动发一个动作（来源 = 手动）。忙 / 没装配 / 动作非法返回假并写原因（界面标红，不弹框）
+    std::function<bool(const QString& strStation, assembly::AsmAction eAction, QString* pErr)> fnFire;
+    // 20261010 ZJH 这个装配工位此刻的状态（阶段板上屏时每 200 ms 取一次；只读快照，便宜）
+    std::function<AsmStatusView(const QString& strStation)> fnStatus;
+    // 20261010 ZJH 最近 50 次触发的工步追踪（最旧在前；fnStatus 给的改动计数变了才取）
+    std::function<QVector<assembly::AsmTraceEntry>(const QString& strStation)> fnTrace;
+    // 20261010 ZJH 换当前品种（0 起）。忙时拒绝；成功后组合根把品种写回方案（随方案存）
+    std::function<bool(const QString& strStation, int nProduct, QString* pErr)> fnSelectProduct;
+    // 20261010 ZJH 改拍照位置表（Task 14）：重生成主干、增删位置工位、记审计。失败方案原样不动
+    std::function<bool(const QString& strStation, const assembly::AssemblyDef& def, QString* pErr)> fnApplyTable;
+};
+
+}  // namespace quartz::ui

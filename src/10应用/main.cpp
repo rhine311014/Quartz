@@ -1594,6 +1594,70 @@ int main(int argc, char* argv[]) {
     });
     // 20261006 ZJH 运行画面的对位面板（PanelId::kAlign，缺省不上屏）：上屏时每秒取一次状态，与对位窗口运行页同一个钩子（只读桥缓存，便宜）
     window.setAlignStatusFn([&alignWiring] { return alignWiring.status(); });
+    // 20261010 ZJH Q1-13 装配界面（阶段板 / 动作条 / 工步追踪）的钩子。每次现取装配器手上的中枢与运行时——换型 / 重装之后它们都是新的，
+    // 不能在这里捕获某一个实例。全部只在界面线程上调：中枢的忙与最近完成、运行时的定义 / 引擎变量 / 追踪都是加锁的快照
+    {
+        quartz::ui::AssemblyHooks asmHooks;   // 20261010 ZJH 钩子
+        // 20261010 ZJH 手动发动作（来源 = 手动）：没装配上就说清楚；忙 / 非法由中枢回原因
+        asmHooks.fnFire = [](const QString& strSt, quartz::assembly::AsmAction eAction, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261010 ZJH 这个工位的中枢
+            if (!pHub) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;
+            }
+            quint64 nReq = 0;                                         // 20261010 ZJH 请求号（界面不用）
+            quartz::assembly::AsmErr eErr = quartz::assembly::AsmErr::None;   // 20261010 ZJH 拒绝时的错误码（原因在 pErr 里）
+            return pHub->fire(quartz::assembly::AsmRequest{eAction, quartz::assembly::AsmSource::Manual, -1, 0}, &nReq, &eErr, pErr);
+        };
+        // 20261010 ZJH 状态快照
+        asmHooks.fnStatus = [](const QString& strSt) {
+            quartz::ui::AsmStatusView v;   // 20261010 ZJH 缺省 = 没装配
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pHub || !pRt) return v;   // 20261010 ZJH 没装配上
+            v.bHasRuntime = true;
+            v.bBusy = pHub->busy();
+            const quartz::assembly::AssemblyDef def = pRt->def();   // 20261010 ZJH 当前定义（品种表与当前品种）
+            v.lstProducts = def.lstProducts;
+            v.nProduct = def.nProduct;
+            v.strProduct = def.productName();
+            v.last = pHub->last();
+            v.nTraceRev = pRt->trace().revision();
+            v.vars = pRt->vars().snapshot();
+            return v;
+        };
+        // 20261010 ZJH 工步追踪快照（最旧在前）
+        asmHooks.fnTrace = [](const QString& strSt) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            return pRt ? pRt->trace().snapshot() : QVector<quartz::assembly::AsmTraceEntry>();
+        };
+        // 20261010 ZJH 换品种：忙时拒；运行时换上（先落当前品种的变量、再读新品种的）；写回方案（随方案存）、记审计
+        asmHooks.fnSelectProduct = [&solution](const QString& strSt, int nProduct, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pHub || !pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;
+            }
+            if (pHub->busy()) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "动作进行中，跑完再换品种");
+                return false;
+            }
+            const QString strOld = pRt->def().productName();     // 20261010 ZJH 审计用：换之前的品种
+            if (!pRt->selectProduct(nProduct, pErr)) return false;   // 20261010 ZJH 越界等：运行时说原因
+            // 20261010 ZJH 当前品种随方案存（下次开机还是它）
+            quartz::vision::StationDef* pSt = solution.station(strSt);
+            quartz::assembly::AssemblyDef def;
+            if (pSt && quartz::assembly::assemblyDefOf(*pSt, &def, nullptr)) {
+                def.nProduct = nProduct;
+                quartz::assembly::storeAssemblyDef(pSt, def);
+                solution.markDirty();
+            }
+            quartz::foundation::Audit::record(QStringLiteral("装配/%1/品种").arg(strSt), strOld, pRt->def().productName());
+            return true;
+        };
+        window.setAssemblyHooks(asmHooks);
+    }
     // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处
     window.setAlignTemplateEntriesFn([&solution](const QString& strWs) { return quartz::ui::bvTemplateEntries(solution.align, strWs); });  // 20261007 ZJH 对位面板右键菜单的入口
     QObject::connect(&alignWin, &quartz::ui::AlignWindow::templateEditRequested, &window, &quartz::ui::RunWindow::openBvTemplateEditor);  // 20261007 ZJH 对位窗口位置表的入口

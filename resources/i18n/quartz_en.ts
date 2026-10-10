@@ -1702,6 +1702,93 @@
         </message>
     </context>
     <context>
+        <name>AsmBoardRows</name>
+        <message>
+            <source>来料预检</source>
+            <translation>Incoming inspection</translation>
+        </message>
+        <message>
+            <source>核心装配引导</source>
+            <translation>Core assembly guidance</translation>
+        </message>
+        <message>
+            <source>机构动作与安全互锁</source>
+            <translation>Motion and safety interlock</translation>
+        </message>
+        <message>
+            <source>贴后质检与自补偿</source>
+            <translation>Post-placement inspection and self-compensation</translation>
+        </message>
+        <message>
+            <source>点 %1 · %2</source>
+            <translation>Point %1 · %2</translation>
+        </message>
+        <message>
+            <source>%1  没找到</source>
+            <translation>%1  not found</translation>
+        </message>
+        <message>
+            <source>%1  (%2, %3)  %4°  分 %5</source>
+            <translation>%1  (%2, %3)  %4°  score %5</translation>
+        </message>
+        <message>
+            <source>卡槽：来料检测工具放这里（Q2 开放）</source>
+            <translation>Slot: incoming inspection tools go here (opens in Q2)</translation>
+        </message>
+        <message>
+            <source>目标轴位 A %1</source>
+            <translation>Target axes A %1</translation>
+        </message>
+        <message>
+            <source>产品偏差 P %1</source>
+            <translation>Product deviation P %1</translation>
+        </message>
+        <message>
+            <source>第 %1 轮  %2</source>
+            <translation>Round %1  %2</translation>
+        </message>
+        <message>
+            <source>残差 %1</source>
+            <translation>Residual %1</translation>
+        </message>
+        <message>
+            <source>本轮：%1（%2）</source>
+            <translation>This run: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>没装配：启动一次或重装之后才能触发</source>
+            <translation>Not assembled: start or rebuild once before triggering</translation>
+        </message>
+        <message>
+            <source>开机后还没有动作</source>
+            <translation>No action since startup</translation>
+        </message>
+        <message>
+            <source>闭环 %1 次</source>
+            <translation>%1 closed-loop round(s)</translation>
+        </message>
+        <message>
+            <source>产品偏差</source>
+            <translation>Product deviation</translation>
+        </message>
+        <message>
+            <source>残差</source>
+            <translation>Residual</translation>
+        </message>
+        <message>
+            <source>没跑</source>
+            <translation>Not run</translation>
+        </message>
+        <message>
+            <source>被中止</source>
+            <translation>Aborted</translation>
+        </message>
+        <message>
+            <source>第 %1 轮 · %2</source>
+            <translation>Round %1 · %2</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmCalibStore</name>
         <message>
             <source>位置「%1」的标定字段不全或类型不对</source>
@@ -1855,6 +1942,13 @@
         <message>
             <source>运动被中止</source>
             <translation>Motion aborted</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmStageBoard</name>
+        <message>
+            <source>主干工步：锁定（结构由拍照位置表生成，只能改参数）</source>
+            <translation>Trunk step: locked (the structure is generated from the capture position table; only parameters can be changed)</translation>
         </message>
     </context>
     <context>
@@ -9864,6 +9958,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>BV import</translation>
         </message>
         <message>
+            <source>装配工位「%1」没装配上（启动一次或重装之后再试）</source>
+            <translation>Assembly station "%1" is not assembled (start or rebuild once, then try again)</translation>
+        </message>
+        <message>
+            <source>动作进行中，跑完再换品种</source>
+            <translation>An action is running; change the product after it finishes</translation>
+        </message>
+        <message>
             <source>复制品种 %1 → %2</source>
             <translation>Copy product %1 → %2</translation>
         </message>
@@ -12284,6 +12386,116 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>%1 完成</source>
             <translation>%1 done</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmStageBoard</name>
+        <message>
+            <source>手动触发「%1」（与 PLC 命令字同一条路：触发中枢 → 装配工位）</source>
+            <translation>Trigger "%1" manually (same path as the PLC command word: trigger hub → assembly station)</translation>
+        </message>
+        <message>
+            <source>机器人</source>
+            <translation>Robot</translation>
+        </message>
+        <message>
+            <source>机器人请求在 Q9 接入</source>
+            <translation>Robot requests arrive in Q9</translation>
+        </message>
+        <message>
+            <source>品种</source>
+            <translation>Product</translation>
+        </message>
+        <message>
+            <source>主干由工艺模板「引导贴装」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效</source>
+            <translation>The trunk is generated from the "guide and place" process template and locked: its structure follows the capture position table and only node parameters can be changed. Click a card and edit it in the right column; changes apply immediately</translation>
+        </message>
+        <message>
+            <source>门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）</source>
+            <translation>Gate: lets this section run when the current action is one of those listed (a condition node whose parameters are generated with the trunk)</translation>
+        </message>
+        <message>
+            <source>没接上</source>
+            <translation>Not connected</translation>
+        </message>
+        <message>
+            <source>没装配</source>
+            <translation>Not assembled</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>空闲</source>
+            <translation>Idle</translation>
+        </message>
+        <message>
+            <source>装配界面没接上组合根（无头或测试宿主）</source>
+            <translation>The assembly view is not connected to the composition root (headless or test host)</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给触发入口</source>
+            <translation>Not connected: the composition root provided no trigger entry</translation>
+        </message>
+        <message>
+            <source>已触发「%1」</source>
+            <translation>Triggered "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」没发出去：%2</source>
+            <translation>"%1" was not sent: %2</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给换品种入口</source>
+            <translation>Not connected: the composition root provided no product-change entry</translation>
+        </message>
+        <message>
+            <source>当前品种：%1</source>
+            <translation>Current product: %1</translation>
+        </message>
+        <message>
+            <source>换品种没成：%1</source>
+            <translation>Product change failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmTracePanel</name>
+        <message>
+            <source>选中左边一次触发，这里画它走过的工步</source>
+            <translation>Select a trigger on the left to draw the steps it went through</translation>
+        </message>
+        <message>
+            <source>时刻</source>
+            <translation>Time</translation>
+        </message>
+        <message>
+            <source>动作</source>
+            <translation>Action</translation>
+        </message>
+        <message>
+            <source>来源</source>
+            <translation>Source</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Results</translation>
+        </message>
+        <message>
+            <source>耗时</source>
+            <translation>Time</translation>
+        </message>
+        <message>
+            <source>还没有触发：在阶段板上按一个动作，这里记下它走过的工步</source>
+            <translation>No triggers yet: press an action on the stage board and its steps are recorded here</translation>
+        </message>
+        <message>
+            <source>选中左边一次触发看它的时间轴</source>
+            <translation>Select a trigger on the left to see its timeline</translation>
+        </message>
+        <message>
+            <source>#%1 %2（%3）· %4 · %5</source>
+            <translation>#%1 %2 (%3) · %4 · %5</translation>
         </message>
     </context>
     <context>
@@ -15430,6 +15642,10 @@ Rename anyway?</translation>
         <message>
             <source>切工位</source>
             <translation>station switch</translation>
+        </message>
+        <message>
+            <source>装配主干是锁定的：结构由拍照位置表生成，这里只能改参数（点阶段板上的卡片）</source>
+            <translation>The assembly trunk is locked: its structure is generated from the capture position table, so only parameters can be changed here (click a card on the stage board)</translation>
         </message>
         <message>
             <source>正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位</source>
@@ -19855,6 +20071,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>工位 %1 软触发超时（累计 %2）</source>
             <translation>Station %1 software trigger timeout (total %2)</translation>
+        </message>
+        <message>
+            <source>装配节拍（不开相机）</source>
+            <translation>Assembly tick (no camera)</translation>
         </message>
         <message>
             <source>文件回放（不开相机）</source>

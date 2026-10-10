@@ -2,6 +2,17 @@
 
 ## [2026-10-10]
 
+### 22:07 - Q1-13 阶段板、动作条与工步追踪
+- **修改文件**: 新建 `src/09界面/装配/AssemblyHooks.h`、`AsmBoardRows.h/.cpp`、`AsmStageBoard.h/.cpp`、`AsmTracePanel.h/.cpp`、`src/tests/TestAsmBoardRows.cpp`、`src/tests/TestAsmUi.cpp`；
+  修改 `src/09界面/运行画面/RunWindow.h/.cpp`（调机态中央两格按工位摆：装配工位 = 阶段板 + 工步追踪；装配工位的相机格写「装配节拍」）、
+  `src/09界面/编辑器/FlowEditController.h/.cpp`（focusNode 只选中不重载；装配主干结构锁：加节点 / 删 / 改名 / 移动 / 停用都拦下并说原因）、
+  `src/09界面/编辑器/EditorToolBar.h/.cpp`（hintText 只读访问）、`src/10应用/main.cpp`（装配钩子：手动发动作、状态、追踪、换品种写回方案并记审计）、各 CMakeLists、`src/tests/TestMain.cpp`、`resources/i18n/quartz_en.ts`（44 条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 阶段板 = 动作条（五个手动动作、机器人灰、品种、忙闲、最近结果）+ 头节点卡片 + 四列阶段（门画成段标题并写明放行哪些动作，工步卡片带锁、状态、耗时、逐行细节，来料预检只摆卡槽占位）；
+  点卡片 → 编辑器选中该节点、右栏属性面板显示它。工步追踪 = 最近 50 次列表 + 选中那次的时间轴（门不上轴，闭环子步缩进）。显示文字抽成纯函数 AsmBoardRows（5 例 113 断言）；
+  子进程界面用例 3 例（真中枢 + 真运行器 + 真主干：调机态换格、点卡片、全流程忙时按钮灰、追踪一条 9 条横条、工位切换、主干锁定），子进程设置写临时目录（运行窗口构造按「启动态」切态会读写用户注册表）。
+- **关联功能**: Q1 装配工艺引擎底座 · 界面
+
 ### 21:36 - Q1 P5 收尾：译文与交接
 - **修改文件**: `resources/i18n/quartz_en.ts`、`HANDOFF.md`
 - **修改类型**: 修改

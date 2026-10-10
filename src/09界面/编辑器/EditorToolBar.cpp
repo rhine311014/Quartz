@@ -295,6 +295,10 @@ void EditorToolBar::setHint(const QString& strText, bool bError) {
     setHint(strText, bError, false);   // 20260909 ZJH 终审修复波（I3）：默认非 sticky，行为与修复前逐字一致
 }
 
+QString EditorToolBar::hintText() const {
+    return m_pHint ? m_pHint->chipText() : QString();   // 20261010 ZJH 全文（chip 记着没省略的原文）
+}
+
 void EditorToolBar::setHint(const QString& strText, bool bError, bool bSticky) {
     m_bHintError = bError;
     m_bHintSticky = bSticky;   // 20260926 ZJH R16：任何一次 setHint 都会换掉上一条，sticky 与否以最后这次为准
