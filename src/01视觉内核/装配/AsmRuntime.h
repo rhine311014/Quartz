@@ -5,6 +5,7 @@
 // 线程：工位线程跑工步、调追踪钩子；界面线程读快照、切品种；组合根在装配期设端口与运动输出（工位启动之前）
 #include "AsmMotion.h"
 #include "AsmCalibStore.h"
+#include "AsmCapsule.h"       // 20261011 ZJH Q2a-T7：工步胶囊
 #include "AsmPipeline.h"      // 20261011 ZJH Q2a-T3：本轮上下文 AsmRound
 #include "ParamSet.h"         // 20261011 ZJH Q2a-T3：主干节点参数镜像
 #include "AsmTrace.h"
@@ -72,6 +73,10 @@ public:
     AsmRound round(quint64 nRunSeq) const;                                  // 拷贝（没有 = 全空）
     void updateRound(quint64 nRunSeq, const std::function<void(AsmRound&)>& fn);   // 改（锁内调 fn，fn 不许回调本对象）
 
+    // 20261011 ZJH Q2a-T7 工步胶囊（设计 §5）：工步在生产轮里跑完交一份，每节点留最近一份（检查器显示、重放重算用）
+    void noteCapsule(const AsmCapsule& cap);                          // 工位线程上调
+    bool capsule(const QString& strNode, AsmCapsule* pOut) const;     // 任意线程取（没有返回 false）
+
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
     struct Pending {
@@ -96,6 +101,7 @@ private:
     ProductChangedFn                   m_fnProductChanged;      // 20261010 ZJH 评审 I2：品种出口（m_mutex 保护）
     QHash<QString, abi::ParamSet>      m_mapNodeParams;         // 20261011 ZJH Q2a-T3 主干节点参数镜像（m_mutex 保护）
     QMap<quint64, AsmRound>            m_mapRound;              // 20261011 ZJH Q2a-T3 本轮上下文（m_mutex 保护）
+    QHash<QString, AsmCapsule>         m_mapCapsules;           // 20261011 ZJH Q2a-T7 节点 → 最近一份胶囊（m_mutex 保护）
     const quint64                      m_nInstance;             // 20261010 ZJH 评审 C1：实例编号（进程内唯一；线程标记认它不认地址——地址会被下一个对象复用）
     std::atomic<quint64>               m_nSavedRevision{0};     // 上次落盘（或读入）时引擎变量的改动计数
 };

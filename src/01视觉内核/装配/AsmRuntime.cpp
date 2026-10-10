@@ -243,6 +243,19 @@ void AsmRuntime::updateRound(quint64 nRunSeq, const std::function<void(AsmRound&
     if (fn) fn(m_mapRound[nRunSeq]);                             // 20261011 ZJH 改这一轮
 }
 
+void AsmRuntime::noteCapsule(const AsmCapsule& cap) {
+    QMutexLocker lock(&m_mutex);              // 20261011 ZJH 锁
+    m_mapCapsules.insert(cap.strNode, cap);   // 20261011 ZJH 每节点留最近一份（同名覆盖）
+}
+
+bool AsmRuntime::capsule(const QString& strNode, AsmCapsule* pOut) const {
+    QMutexLocker lock(&m_mutex);                          // 20261011 ZJH 锁
+    const auto it = m_mapCapsules.constFind(strNode);     // 20261011 ZJH 找
+    if (it == m_mapCapsules.cend()) return false;         // 20261011 ZJH 没跑过
+    if (pOut) *pOut = it.value();                         // 20261011 ZJH 拷出
+    return true;                                          // 20261011 ZJH 有
+}
+
 void AsmRuntimeDirectory::add(std::shared_ptr<AsmRuntime> pRuntime) {
     if (!pRuntime) return;            // 20261010 ZJH 防御
     QMutexLocker lock(&m_mutex);      // 20261010 ZJH 锁

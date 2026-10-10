@@ -52,6 +52,10 @@ add_library(quartz_assembly STATIC
     # 20261011 ZJH Q2a-T5 标定段三个工步（标定走位 / 标定求解 / 存标定）
     AsmToolsCalib.h
     AsmToolsCalib.cpp
+    # 20261011 ZJH Q2a-T7 工步胶囊与重放（计算段五个工步、标定求解能重放；字段在线与重放同一套）
+    AsmCapsule.h
+    AsmReplay.h
+    AsmReplay.cpp
     AsmToolRegistry.h
     AsmToolRegistry.cpp
     # 20261010 ZJH Q1-11 虚拟场景：按平台位姿画各相机的图（目标方框固定、对象方块随平台），模拟相机回放它

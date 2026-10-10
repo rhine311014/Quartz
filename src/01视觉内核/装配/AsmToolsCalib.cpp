@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2a-T5 主干标定段的三个工步（见头文件；设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §4.2）
 #include "AsmToolsCalib.h"
 #include "AsmCalibCore.h"     // 走位序列、九点求解、按相机分组
+#include "AsmReplay.h"        // 20261011 ZJH Q2a-T7 胶囊作用域、标定求解的字段
 #include "AsmStepCore.h"      // capturePositions：一次并行拍指定的位置
 #include "AsmToolHelpers.h"   // 字段 / 参数造法
 #include "AsmTrunk.h"         // 类型名、节点名
@@ -115,6 +116,8 @@ bool AsmCalibWalkTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务（只认生产轮次）
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（相机、位置、基准轴位照结果表抄；每步在工步追踪的子步里）；要动平台、拍照，不能重放
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsCalib", "要动平台、拍照"));
     const quint64 nSeq = ctx.pRun->nRunSeq;                   // 20261011 ZJH 轮次号（子步挂到这一轮的追踪上）
     pRt->updateRound(nSeq, [](AsmRound& r) { r = AsmRound(); });   // 20261011 ZJH 本轮从头算：清掉同轮次号的残留
     IAsmMotion* pMotion = pRt->motion();                      // 20261011 ZJH 运动输出
@@ -292,22 +295,13 @@ abi::ToolStatus AsmCalibSolveTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
     const quint64 nSeq = ctx.pRun->nRunSeq;                   // 20261011 ZJH 轮次号
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields());   // 20261011 ZJH Q2a-T7 收尾时交胶囊（算成了能重放）
     const AsmRound r = pRt->round(nSeq);                      // 20261011 ZJH 本轮上下文
     if (!r.bCalibWalked) return fail(ctx, AsmErr::CalibFailed, upstreamMissing(trunk::kCalibWalk));
+    capScope.setInputs(asmCalibWalkFields(r.calibWalk));           // 20261011 ZJH 输入：各相机走了几点、求精几次、基准轴位
     const auto eDof = static_cast<align::HomographyDof>(m_params.value(QStringLiteral("dof")).toInt());   // 20261011 ZJH H 自由度
     const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261011 ZJH 标定时刻（同一次标定各相机同一刻）
     QVector<AsmCalibCamResult> vec;                              // 20261011 ZJH 各相机的解
-    QVariantList lstCam, lstRes, lstPhi, lstMax, lstBx, lstBy, lstEval, lstMirror;   // 20261011 ZJH 输出：逐相机平行列表
-    auto putLists = [&] {
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("camera"), lstCam);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("resolution"), lstRes);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("phi"), lstPhi);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("maxResidual"), lstMax);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("benchX"), lstBx);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("benchY"), lstBy);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("evalOk"), lstEval);
-        ctx.table().setScalar(ctx.strNode, QStringLiteral("mirror"), lstMirror);
-    };
     int nRound = 0;   // 20261011 ZJH 子步序号（一台相机一个）
     for (const AsmCalibCamWalk& cw : r.calibWalk.vecCams) {
         const qint64 nT0 = foundation::nowUs();   // 20261011 ZJH 子步开始
@@ -317,20 +311,13 @@ abi::ToolStatus AsmCalibSolveTool::run(abi::ToolContext& ctx) {
         // 20261011 ZJH 子步：相机名 + 一句话（阶段板卡片逐行显示它）
         pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{++nRound, cw.strCamera, nT0, foundation::nowUs() - nT0, e == AsmErr::None, e == AsmErr::None ? calibSummary(res) : strWhy});
         if (e != AsmErr::None) {
-            putLists();   // 20261011 ZJH 已算出的几台照样给
+            asmPutFields(ctx, asmCalibSolveFields(vec));   // 20261011 ZJH 已算出的几台照样给
             return fail(ctx, e, strWhy);
         }
         vec.push_back(res);
-        lstCam << res.strCamera;
-        lstRes << res.eval.dResolution;
-        lstPhi << res.info.dImageToPlatformDeg;
-        lstMax << res.extra.dMaxResidual;
-        lstBx << res.info.vBenchPlatform.dX;
-        lstBy << res.info.vBenchPlatform.dY;
-        lstEval << res.bEvalOk;
-        lstMirror << res.bMirror;
     }
-    putLists();
+    asmPutFields(ctx, asmCalibSolveFields(vec));   // 20261011 ZJH 输出（与胶囊、重放同一套字段）
+    capScope.setReplay(r);                               // 20261011 ZJH 重放从走位记录起算
     // 20261011 ZJH 交给「存标定」（评价 NG 只提示不拦：BV 同样不拦 PLC 回复）
     pRt->updateRound(nSeq, [&vec](AsmRound& rr) {
         rr.bCalibSolved = true;
@@ -369,8 +356,11 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
     const quint64 nSeq = ctx.pRun->nRunSeq;                   // 20261011 ZJH 轮次号
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（存了哪些键、作废了几个目标 Mark）；会改标定库，不能重放
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsCalib", "会改标定库"));
     const AsmRound r = pRt->round(nSeq);                      // 20261011 ZJH 本轮上下文
     if (!r.bCalibSolved) return fail(ctx, AsmErr::CalibFailed, upstreamMissing(trunk::kCalibSolve));
+    capScope.setInputs(asmCalibSolveFields(r.vecCalib));           // 20261011 ZJH 输入：各相机的解
     const bool bFollow = m_params.value(QStringLiteral("targetFollowsObject"), true).toBool();   // 20261011 ZJH 目标沿用对象
     const AssemblyDef def = pRt->def();                       // 20261011 ZJH 定义（哪台相机管目标位置）
     QStringList lstBefore, lstAfter;                          // 20261011 ZJH 审计：改前、改后

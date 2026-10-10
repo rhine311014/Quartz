@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-9 主干的四个工步（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.2–5.4）
 #include "AsmToolsSteps.h"
+#include "AsmReplay.h"        // 20261011 ZJH Q2a-T7 胶囊作用域
 #include "AsmStepCore.h"      // captureRole / computeFromVars
 #include "AsmToolHelpers.h"   // 20261011 ZJH Q2a-T3：共用的字段 / 参数造法
 #include "AsmTrunk.h"         // 类型名
@@ -134,6 +135,8 @@ bool AsmCaptureTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 abi::ToolStatus AsmCaptureTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（各位置结果与拍照轴位照结果表抄）；要拍照，不能离线重算
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
     const AsmRole eRole = m_params.value(QStringLiteral("role")).toInt() == 1 ? AsmRole::Object : AsmRole::Target;   // 20261010 ZJH 用途
     AsmCaptureResult r;   // 20261010 ZJH 结果
     const bool bOk = captureRole(*pRt, eRole, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
@@ -175,6 +178,8 @@ bool AsmClosedLoopTool::applyParams(const abi::ParamSet& params, QString* pErr) 
 abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（次数、收敛、最后偏差与轴位；每轮摘要在工步追踪的子步里）；要动平台、拍照，不能重放
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要动平台、拍照"));
     IAsmMotion* pMotion = pRt->motion();                      // 20261010 ZJH 运动输出
     if (!pMotion) return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsSteps", "装配工位没有运动输出，闭环对位动不了平台"));
     const int nMaxTimes = m_params.value(QStringLiteral("maxTimes")).toInt();               // 20261010 ZJH 最多下发次数
@@ -303,6 +308,8 @@ bool AsmRecheckTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（残差与判定）；要拍照，不能重放
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
     // 20261010 ZJH ① 拍对象
     AsmCaptureResult cap;
     if (!captureRole(*pRt, AsmRole::Object, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) return fail(ctx, cap.eErr, cap.strErr);

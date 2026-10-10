@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2a-T3 计算段五个工步（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §3.3）
 #include "AsmToolsCompute.h"
+#include "AsmReplay.h"        // 20261011 ZJH Q2a-T7 字段函数与胶囊作用域（在线、胶囊、重放同一套字段）
 #include "AsmStepCore.h"      // pipelineSettingsOf / computeInputOf / noteComputeOutput
 #include "AsmToolHelpers.h"   // 字段 / 参数造法、三元组、位姿文字
 #include "AsmTrunk.h"         // 类型名
@@ -30,23 +31,6 @@ QVector<abi::FieldDesc> withOkErr(QVector<abi::FieldDesc> vec) {
 // 20261011 ZJH 上游没算成：报计算失败并点名上游工步（中枢按执行顺序取第一个 NG，报出来的是上游自己的原因）
 QString upstreamMissing(const QString& strUpstream) {
     return QCoreApplication::translate("AsmToolsCompute", "上游「%1」没算成，这一步算不了").arg(strUpstream);
-}
-
-// 20261011 ZJH 一组点写成逐点平行列表（点号、X、Y、角）
-void putPoints(abi::ToolContext& ctx, const QVector<int>& vecPoints, const std::vector<align::CoordPos>& vec, const char* szX, const char* szY,
-               const char* szD) {
-    QVariantList lstX, lstY, lstD;   // 20261011 ZJH 平行列表
-    for (const align::CoordPos& c : vec) {
-        lstX << c.vPos.dX;
-        lstY << c.vPos.dY;
-        lstD << c.dAngle;
-    }
-    QVariantList lstPoint;   // 20261011 ZJH 点号
-    for (int n : vecPoints) lstPoint << n;
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("point"), lstPoint);
-    ctx.table().setScalar(ctx.strNode, QLatin1String(szX), lstX);
-    ctx.table().setScalar(ctx.strNode, QLatin1String(szY), lstY);
-    ctx.table().setScalar(ctx.strNode, QLatin1String(szD), lstD);
 }
 
 // 20261011 ZJH 取计算段参数（镜像）；失败时写原因
@@ -85,24 +69,17 @@ bool AsmPixelToWorldTool::applyParams(const abi::ParamSet& params, QString* pErr
 abi::ToolStatus AsmPixelToWorldTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务（只认生产轮次）
     if (!pRt) return abi::ToolStatus::ConfigError;
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields());   // 20261011 ZJH Q2a-T7 收尾时交胶囊（各出口都交）
     AsmComputeIn in;   // 20261011 ZJH 引擎变量里的 Mark + 标定
     QString strWhy;
     AsmErr e = computeInputOf(*pRt, pRt->vars().snapshot(), &in, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
+    capScope.setInputs(asmComputeInFields(in));   // 20261011 ZJH 给人看的输入：逐点像素、角度、拍照轴位
     AsmWorldPoints w;   // 20261011 ZJH 世界点
     e = asmPixelToWorld(in, &w, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    putPoints(ctx, w.vecPoints, w.vecObj, "objX", "objY", "objD");                // 20261011 ZJH 对象（含点号列）
-    QVariantList lstTX, lstTY, lstTD;   // 20261011 ZJH 目标（同点号顺序）
-    for (const align::CoordPos& c : w.vecTar) {
-        lstTX << c.vPos.dX;
-        lstTY << c.vPos.dY;
-        lstTD << c.dAngle;
-    }
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("tarX"), lstTX);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("tarY"), lstTY);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("tarD"), lstTD);
-    putTriple(ctx, "a0X", "a0Y", "a0D", w.a0.dX, w.a0.dY, w.a0.dD);
+    asmPutFields(ctx, asmWorldFields(w));   // 20261011 ZJH 输出（与胶囊、重放同一套字段）
+    capScope.setReplay(AsmRound(), &in);         // 20261011 ZJH 重放从 Mark 与标定起算
     pRt->updateRound(ctx.pRun->nRunSeq, [&w](AsmRound& r) {
         r = AsmRound();   // 20261011 ZJH 本轮从头算：清掉同轮次号的残留
         r.bWorld = true;
@@ -164,17 +141,18 @@ bool AsmCompensateTool::applyParams(const abi::ParamSet& params, QString* pErr) 
 abi::ToolStatus AsmCompensateTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields());   // 20261011 ZJH Q2a-T7 收尾时交胶囊
     const AsmRound r = pRt->round(ctx.pRun->nRunSeq);         // 20261011 ZJH 本轮上下文
     if (!r.bWorld) return fail(ctx, AsmErr::ComputeFailed, upstreamMissing(trunk::kPixelToWorld));
+    capScope.setInputs(asmWorldFields(r.world));   // 20261011 ZJH 输入：补偿前的世界点
     AsmPipelineSettings set;   // 20261011 ZJH 参数（镜像）
     QString strWhy;
     if (!settingsOf(*pRt, &set, &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
     AsmCompensated c;   // 20261011 ZJH 补偿后的点
     const AsmErr e = asmCompensate(r.world, set.comp, &c, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    putPoints(ctx, r.world.vecPoints, c.vecObj, "objX", "objY", "objD");
-    putTriple(ctx, "offX", "offY", "offD", c.used.dX, c.used.dY, c.used.dD);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("group"), {set.nGroup});
+    asmPutFields(ctx, asmCompFields(r.world, c, set.nGroup));   // 20261011 ZJH 输出
+    capScope.setReplay(r);                                            // 20261011 ZJH 重放从世界点起算
     pRt->updateRound(ctx.pRun->nRunSeq, [&c](AsmRound& rr) {
         rr.bComp = true;
         rr.comp = c;
@@ -209,18 +187,18 @@ bool AsmAlignSolveTool::applyParams(const abi::ParamSet& params, QString* pErr) 
 abi::ToolStatus AsmAlignSolveTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields());   // 20261011 ZJH Q2a-T7 收尾时交胶囊
     const AsmRound r = pRt->round(ctx.pRun->nRunSeq);         // 20261011 ZJH 本轮上下文
     if (!r.bComp) return fail(ctx, AsmErr::ComputeFailed, upstreamMissing(trunk::kCompensate));
+    capScope.setInputs(asmCompInFields(r.world, r.comp));   // 20261011 ZJH 输入：补偿后的对象点与目标点
     AsmPipelineSettings set;   // 20261011 ZJH 参数（镜像）
     QString strWhy;
     if (!settingsOf(*pRt, &set, &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
     AsmSolved sv;   // 20261011 ZJH 求解结果
     const AsmErr e = asmSolve(r.world, r.comp, set.solve, &sv, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    putTriple(ctx, "rawX", "rawY", "rawD", sv.poseProduct.dX, sv.poseProduct.dY, sv.poseProduct.dDeg);
-    putTriple(ctx, "platX", "platY", "platD", sv.posePlatform.dX, sv.posePlatform.dY, sv.posePlatform.dDeg);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("branch"), {sv.nBranch});
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("n"), {sv.nPoints});
+    asmPutFields(ctx, asmSolveFields(sv));   // 20261011 ZJH 输出
+    capScope.setReplay(r);                         // 20261011 ZJH 重放从补偿后的点起算
     pRt->updateRound(ctx.pRun->nRunSeq, [&sv](AsmRound& rr) {
         rr.bSolved = true;
         rr.solved = sv;
@@ -254,8 +232,10 @@ bool AsmJudgeTool::applyParams(const abi::ParamSet& params, QString* pErr) { ret
 abi::ToolStatus AsmJudgeTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields());   // 20261011 ZJH Q2a-T7 收尾时交胶囊
     const AsmRound r = pRt->round(ctx.pRun->nRunSeq);         // 20261011 ZJH 本轮上下文
     if (!r.bSolved) return fail(ctx, AsmErr::ComputeFailed, upstreamMissing(trunk::kAlignSolve));
+    capScope.setInputs(asmSolveFields(r.solved));   // 20261011 ZJH 输入：求解的原始量
     AsmPipelineSettings set;   // 20261011 ZJH 参数（镜像）
     QString strWhy;
     if (!settingsOf(*pRt, &set, &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
@@ -263,10 +243,8 @@ abi::ToolStatus AsmJudgeTool::run(abi::ToolContext& ctx) {
     const AsmErr e = asmJudge(r.world, r.solved, set.judge, &j, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
     const align::AlignOutputs& o = j.out;   // 20261011 ZJH P / C
-    putTriple(ctx, "dX", "dY", "dD", o.poseProduct.dX, o.poseProduct.dY, o.poseProduct.dDeg);
-    putTriple(ctx, "cX", "cY", "cD", o.posePlatformDisplay.dX, o.posePlatformDisplay.dY, o.posePlatformDisplay.dDeg);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("overrun"), {j.bOverrun});
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("precOk"), {j.bPrecOk});
+    asmPutFields(ctx, asmJudgeFields(j));   // 20261011 ZJH 输出
+    capScope.setReplay(r);                        // 20261011 ZJH 重放从求解结果起算（超限也算成：只是不该下发）
     pRt->updateRound(ctx.pRun->nRunSeq, [&j](AsmRound& rr) {
         rr.bJudged = true;
         rr.judged = j;
@@ -306,18 +284,20 @@ bool AsmMotionOutTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 abi::ToolStatus AsmMotionOutTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261011 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields());   // 20261011 ZJH Q2a-T7 收尾时交胶囊
     const AsmRound r = pRt->round(ctx.pRun->nRunSeq);         // 20261011 ZJH 本轮上下文
     if (!r.bSolved) return fail(ctx, AsmErr::ComputeFailed, upstreamMissing(trunk::kAlignSolve));
+    AsmFields inputs = asmSolveFields(r.solved);   // 20261011 ZJH 输入：求解的原始量 + 基准轴位
+    inputs.insert(QStringLiteral("a0X"), QVariantList{r.world.a0.dX});
+    inputs.insert(QStringLiteral("a0Y"), QVariantList{r.world.a0.dY});
+    inputs.insert(QStringLiteral("a0D"), QVariantList{r.world.a0.dD});
+    capScope.setInputs(inputs);
     align::AlignOutputs o;   // 20261011 ZJH P / C / O / A
     QString strWhy;
     const AsmErr e = asmMotionOut(r.world, r.solved, &o, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    putTriple(ctx, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
-    putTriple(ctx, "moveX", "moveY", "moveD", o.posePlatformMotion.dX, o.posePlatformMotion.dY, o.posePlatformMotion.dDeg);
-    putTriple(ctx, "incX", "incY", "incD", o.axisAbsolute.dX - r.world.a0.dX, o.axisAbsolute.dY - r.world.a0.dY, o.axisAbsolute.dD - r.world.a0.dD);
-    // 20261011 ZJH D 轴单位：直线驱动（臂长 > 0）时 A 的 D 是 mm，否则是度
-    const bool bLine = r.world.plat.eDDrive == align::DDriveType::Line && r.world.plat.dRotationLength > 1e-9;
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("unitD"), {bLine ? QStringLiteral("mm") : QStringLiteral("°")});
+    asmPutFields(ctx, asmMotionFields(r.world, o));   // 20261011 ZJH 输出（D 轴单位按驱动方式）
+    capScope.setReplay(r);                                  // 20261011 ZJH 重放从求解结果起算
     noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（PLC 计算回复、界面都取它）
     return done(ctx, AsmErr::None, QString());
 }

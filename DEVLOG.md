@@ -2,6 +2,16 @@
 
 ## [2026-10-11]
 
+### 02:11 - Q2a-T7 工步胶囊与重放
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmCapsule.h`、`AsmReplay.h/.cpp`、`src/tests/TestAsmReplay.cpp`；修改 `AsmRuntime.h/.cpp`（胶囊存取）、`AsmToolsCompute.cpp`（字段改由共用函数出、交胶囊）、
+  `AsmToolsSteps.cpp` / `AsmToolsCalib.cpp`（拍照、闭环、复检、标定三节点交胶囊）、两处 CMakeLists
+- **修改类型**: 新增 / 重构
+- **修改内容**: 每个主干工步在生产轮里收尾时交一份胶囊（输入、生效参数、输出、结论、重放上下文），运行时每节点留最近一份；胶囊作用域在 run 的每个出口都交，
+  算不成也交（不能重放，原因「上次没算成」）。计算段五个工步与标定求解能重放：用胶囊里的类型化输入、此刻的参数镜像与补偿表重算，不写引擎变量、不动平台，
+  交回新输出与逐字段差异；拍照、闭环、复检、标定走位、存标定说明不能重放的原因。工步写结果表与重放出字段用同一套函数，比对逐位（double 按位、NaN 同、类型也比）。
+  用例先红后绿：参数不变重放差异为空、改补偿组 / 精度后按新值且与在线逐位相同、不能重放点名、算不成的胶囊；装配 156 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 检查器底座
+
 ### 02:00 - Q2a-T6 运动握手第 0 相与加固
 - **修改文件**: `src/01视觉内核/装配/AsmPlcMotion.h/.cpp`（第 0 相）、`AssemblyDef.cpp`（PLC 基址上界）、`AsmTriggerHub.cpp`（回复核请求号）、`AsmVars.h/.cpp`（asmSafeDirName）、
   `src/10应用/AssemblyAssembler.cpp`（数据目录用过滤后的工位名）；用例 `TestAsmMotion` / `TestAsmDef` / `TestAsmTrigger` / `TestAsmVars` 各 1 条
