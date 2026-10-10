@@ -68,6 +68,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T4 工具流程面板（自绘方框与直角箭头、斜纹、角标、搜索、缩放、右键插入；只读，写动作发信号给编辑器）
     工具流程/ToolFlowView.h
     工具流程/ToolFlowView.cpp
+    # 20261011 ZJH Q2b-T5 工具工作区：显示模型（纯函数，见 TestToolWorkspaceRows.cpp）
+    工具流程/ToolWorkspaceRows.h
+    工具流程/ToolWorkspaceRows.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
