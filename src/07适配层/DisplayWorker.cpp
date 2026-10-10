@@ -139,6 +139,11 @@ void DisplayWorker::submit(const RecordView& view) {
         if (m_mapPending.contains(view.strStation)) ++m_stats.nDropped;
         m_mapPending.insert(view.strStation, view);
     }
+    // 20260929 ZJH 下面「读 m_pImpl + 投递 drain」在锁外，只在本函数与 start()/stop()（含析构）不并发时成立。
+    // 09-29 核实今天走不到：组合根没建本类（main.cpp 是桥 → 节流器 → 窗口直连）；按设计接上后上游的桥与节流器也都在主线程发信号，
+    // 与 stop 同线程串行；两份用例都在测试主线程上顺序调用。将来若从工位 / 记录线程直接调，会撞两处：m_pImpl 的数据竞争（读到的指针可能已被 deleteLater 释放，投递落在死对象上）；
+    // stop 让显示线程退出、删掉事件分发器时，本线程可能正卡在 Qt postEvent 的尾部（入队解锁之后才 wakeUp，同 09-29 WorkerHost::stop 那次崩溃）。
+    // 改法：start/stop 在 m_mutex 里写 m_pImpl，本函数在同一把锁里读它并投递，stop 清空指针之后再 quit
     // 20260913 ZJH 线程没起来时就地放行，保证「没 start 也能用」——测试与未接入出口的部署都靠这条
     if (!m_pImpl) {
         { QMutexLocker locker(&m_mutex); m_mapPending.remove(view.strStation); ++m_stats.nPassThrough; ++m_stats.nOut; }

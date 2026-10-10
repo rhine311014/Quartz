@@ -852,6 +852,23 @@
   闸门：先红 2 例 8 处；变异 10 条全红（控件着色没有单元测试——测试程序是 QCoreApplication）；全目标构建 0 错误 0 警告；全量 1639 例 0 失败（36204 断言，3 例按环境跳过）；节点健康 PASS
 - **关联功能**: P5 表达式判定 / 提示级 / 运行画面绑定控件 / 节点设置判定页
 
+### 22:49 - 显示出口投递竞态核实不可达
+- **修改文件**: `src/07适配层/DisplayWorker.h`（`submit` 契约补一行例外）、`src/07适配层/DisplayWorker.cpp`（`submit()` 锁外那段前补说明）、`DEVLOG.md`
+- **修改类型**: 修改（仅注释，行为不变）
+- **修改内容**: 核实 09-29 记下的「同形状残留」：`DisplayWorker::submit()` 锁外读 `m_pImpl` 并投递 `drain`，若与 `stop()` 并发，会撞 `m_pImpl` 数据竞争，
+  以及 Qt `postEvent` 尾部（入队解锁之后才调目标分发器 `wakeUp`）读到已删的分发器——同 `WorkerHost::stop` 那次全量崩溃。**结论：今天走不到**，证据链：
+  ① 生产代码**零实例**：组合根 `src/10应用/main.cpp` 是 `SignalBridge::recordReady → DisplayThrottle::onRecord`、`flushed → RunWindow / FlowEditController / NodeSetupWindow` 直连，
+  中间没有本类；`SolutionAssembler::setDisplayOutlet` 只喂池预算标志且无调用方；`docs/验收记录-HC2.md` 遗留项 1–2 本就写明「出口尚未接进组合根」。
+  ② 按设计接上（`桥 → 节流器 → DisplayWorker → 界面`）也走不到：桥经 queued lambda 在主线程发 `recordReady`、节流器住主线程靠 `QTimer` 发 `flushed`，
+  `submit` 与 `stop`（析构）同在主线程串行。③ 用例 `TestDisplayWorker` ①–⑤、`TestDisplayOutletGain` 的 start / submit / stop 全在测试主线程上顺序调用。
+  ④ 显示线程只由 `stop()` 直接调 `QThread::quit()` 退出（持线程互斥锁，安全），不存在 WorkerHost 那种「投递退出请求」；工作线程回投 `onImplDone` 的目标是不退出的主线程。
+  证据范围：origin/main `8ddea32`（本工作树与之同步）+ 全部本地 / 远程分支 + 7 个工作树的未提交改动，`DisplayWorker` 自 09-13 `4467c15` 起未动、无人在接。
+  头文件的「任意线程可调」比实际安全范围宽，故补一行例外；`.cpp` 写明走不到的原因和将来从工位线程直接调时的改法（start/stop 锁内写指针、submit 同锁读指针并投递、stop 清指针后再 quit）。
+  注：09-29 的 WorkerHost 投递闸修复目前只在 `bold-cray-60d8f5` 工作树里、**尚未提交**，本条注释不依赖它的新名字。
+  验证：全新 `cmake --preset vs2026` → 全目标构建 0 error / 0 warning（40 个算子插件 + 2 个相机插件）；改注释后增量只重编 `DisplayWorker.cpp`；
+  全量 **1575 例 0 失败**（2 跳过，断言 36620，用时 2 分 16 秒）。未提交。
+- **关联功能**: 07 适配层 / 显示出口（HC2）/ 线程安全
+
 ### 22:39 - 检查项表的提示一态（P5d-2）
 - **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h/.cpp`, `src/tests/TestCheckItemRows.cpp`
 - **修改类型**: 新增 / 修改（先红后绿）
