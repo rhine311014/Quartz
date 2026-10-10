@@ -68,6 +68,7 @@ public:
 public slots:
     // 20260913 ZJH 任意线程可调。每工位一槽：同一工位的新记录**覆盖**还没轮到处理的旧记录并计一次丢弃。
     // 显示只关心最新一帧，给显示排队毫无意义——排出来的都是过时画面
+    // 20260929 ZJH 「任意线程」有一个例外：不得与 start()/stop()（含析构）并发——m_pImpl 在锁外读写。今天走不到，原因与改法见 .cpp 的 submit()
     void submit(const quartz::ui::RecordView& view);
 
 signals:

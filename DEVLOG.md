@@ -1,5 +1,21 @@
 # 开发记录
 
+## [2026-10-10]
+
+### 10:41 - 遗留修复移到新分支提交
+- **修改文件**: `src/00工程底座/WorkerHost.h/.cpp`、`src/tests/TestWorkerHost.cpp`、`src/tests/TestLinkWorker.cpp`、`src/07适配层/DisplayWorker.h/.cpp`、`src/tests/TestCameraPluginHost.cpp`、`DEVLOG.md`
+- **修改类型**: 修改（移植三处做完但没提交的修复）
+- **修改内容**: 用户 10-10「该提交的提交，该删的工作树删掉」，选「移到最新 main 的新分支」并推送合并。三个旧工作树各有一处做完未提交的修复：
+  `bold-cray-60d8f5`（09-29 WorkerHost::stop 投递闸 + 用例，原记录见 09-29 22:04）、`great-banach-1eb83b`（09-29 DisplayWorker 线程安全说明，只有注释，见 09-29 22:49）、
+  `hopeful-dhawan-ed0e6f`（10-05 相机插件用例临时目录，见 10-05 21:10）。从 origin/main `ff7a41b` 开 `fix-carry-over`，三份补丁带上下文三向应用全部干净，
+  改动行与原工作树逐行一致（只差行号）；期间 main 只有 `e5e07b81` 碰过 WorkerHost.cpp（HostThread::run 的异常分支）与 DisplayWorker.cpp（start() 装崩溃守卫），与本次改动不重叠。
+  三条原记录按原日期时间插回。`friendly-jang-f5e7d2` 唯一的提交 `76d66d6`（shot_setup.ps1 不再用 New-Item -Force 清空注册表键）已被 main 09-30 的重做覆盖，工作树与分支删除。
+  闸门：全新工作树 `cmake --preset vs2026` → 全目标构建 0 错误 0 警告 → 全量 **2517 例 / 92247 断言 0 失败**（4 例按环境跳过；比 P2 收尾多出的 1 例就是 WorkerHost 投递窗口用例）
+  → 节点健康 PASS（8 节点）。全量前后 %TEMP% 的 `quartz_tests-*` 目录数 2693 → 2693，本次 0 新增（修前每跑一次全量 +2）。
+  **节点健康注意**：缺省方案 `recipes/aa_corner.json` 的图像源指向 `C:/Users/XL/Desktop/红外同轴光 AA区(1)(1)/21`，该目录现在只剩 `21.rar`，直接跑报「图像源 notOk=20/20」，与代码无关。
+  本次把 21.rar 解到会话临时目录（Windows 自带 tar 解到第 17 个文件报 CRC 错停下，用前 15 张完整图），复制一份方案改指向它，跑出 PASS。要恢复缺省闸门，得把 21.rar 重新解压回原位置。
+- **关联功能**: 00 工程底座 / 工作线程宿主；07 适配层 / 显示出口；测试套件 / 相机插件宿主
+
 ## [2026-10-07]
 
 ### 14:42 - P2 全分支收口修正
@@ -209,6 +225,12 @@
 - **修改类型**: 新增
 - **修改内容**: BetterVision 复刻 P1-4 的 B 阶段（编进 quartz_align，模块 01、不含 04 头）。① 位置端口接口 `IPositionPort`（isReady / snapAndSearch / setExposure / imageSize；PosRequest 带位置、工位、Mark 节点、候补区间与启用表、软件 Gamma、切曝光后丢一帧、临时参数；PosResult 带取图结局、主点 / 角度 / 分数 / 4 个辅助点、成功模板号、图像宽高、帧时刻）。② `AlignEngine`：每个 BV 工位一条线程（WorkerHost + 链式 QTimer::singleShot 分拍，启动延时 2 s、空闲 80 ms、指令后 5 ms），一拍 = 心跳 → BvLink 轮询（先清 B+0）→ 成员函数指针表分派 → 执行体 → 回复；所有等待 ≤50 ms 一片看停止标志并喂看门狗；停止 = 急停（打断等待、停机中不回复、线程收尾写一次挂起 2 / 退出 3）；运行状态（目标 / 对象结果槽与轴位槽、两个「已拍好」旗、粘滞号、当前平台位、轮次、上次成功候补号即槽里的模板号）只在引擎线程上；SearchData 经 AlignDataStore 按 S-SNP-10 落盘（目标成败都存、对象只在非自动或第 1 轮、只换要存的那一侧）；内部错误码取 BV ErrType 原值，只进状态与日志（S-HSK-11）；线程安全的状态快照 + 监听。③ 管理族 FRST / FCHK / FSPC / FGSP / FSSV / FGAL / FALL / FGAC / FALC / FGOF / FOFS / FGPO（FALL / FALC 只改内存、FSSV / FOFS 整份落盘；FSPC 同号切标定、已是目标直接成功、先清再从目标品种 SearchData 恢复、下发品种相机参数作基准）。④ 拍照族 FTGT / FTGC / FOBJ / FOBC / FCNT / FCNO：预检链（品种、位置、映射、相机一律检查）→ 切曝光（按位置 × 候补，失败只报警；可选切后丢一帧）→ 取轴位（目标三档、对象六档）→ 写轴位槽 → 延时 → 采图 + 候补（系统 / 产品开关、规则 S、成对同步、不同步 [S,4]）→ 重试 → 失败也覆盖 → 回复；FCNT / FCNO 图像中心十字（N=2 单相机的 (W, ⌊H/2⌋) 基线、分离时取目标相机）；拍完即对位码解码后对位计算留桩（回失败并带上一次绝对位，C 阶段补）；其余指令按「未实现」处理。32 条新用例（S-HSK / S-CMD / S-SNP / S-REG / S-RT 与 03-AC）；15 处编译型变异（失败不清 XYθ、失败不落盘、对象位置一致不取缓存、规则 S、成对同步不停、切品种不重装、FALL 读错区、停机照回、切曝光候补恒 0、FCNT 第二点、延时挪到读轴前、FALC 写盘、切后不丢帧；成对同步与延时两条初版变异漏网后加强用例 / 改正变异重跑）全部跑红后还原。差异登记表 D-030…042、裁定 R-009…012；i18n 新增 81 条英文（合计未译 0）。全目标零警告；全量 2050 通过（两遍）；新用例 16 路满载连跑 20 轮 0 失败
 - **关联功能**: BetterVision 复刻 P1-4（B 阶段：引擎骨架 + 管理族 + 拍照族）
+
+### 21:10 - 相机插件用例临时目录不再残留
+- **修改文件**: `src/tests/TestCameraPluginHost.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户报每次全量在 %TEMP% 留两个 `quartz_tests-*`（装 quartz_cam_fake.dll / quartz_cam_bogus.dll），已累积约 2500 个；方案 A 确认。根因：「非插件 DLL 被拒绝」「清单缺失」两例把 DLL 拷进 QTemporaryDir 让 CameraPluginHost 加载，宿主按设计绝不 FreeLibrary（海康陷阱 #1），Windows 不许删仍映射的映像文件，QTemporaryDir 析构删不掉又不报错。TDD：两例出作用域后加 `CHECK_FALSE(QFileInfo::exists(strRoot))`，先红 2 条（隔离 TEMP 下复现同样两份残留）；新增测试内 RAII 类 `ScopedPluginDir`（声明在宿主之前；析构按本目录全路径 GetModuleHandleW → FreeLibrary 到找不到为止、上限 8 次，再删目录、最多重试约 1 s），只可能命中临时副本，原件 / 海康 / MVS 不受影响；bogus 顶替品由链 Qt 的 quartz_abi.dll 改为只链标准库的假 IO 插件 `plugins/io/quartz_io_fake.dll`，并补断言原因点名 `quartzCameraAbiVersion`。生产代码未动。全目标构建 0 警告；全量两遍各 1771 通过、0 失败，%TEMP% 新增 `quartz_tests-*` 均为 0（按文件哈希归属核对，期间无其它 quartz_tests 进程）。既有约 2497 个旧目录未删，待用户决定
+- **关联功能**: 测试套件 / 相机插件宿主
 
 ### 21:05 - P1-4A 运行时按请求跑一轮
 - **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/tests/TestStationRunnerRequest.cpp`（新增）、`src/tests/TestSolutionAssemblerAlign.cpp`（新增）、`src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/reference/bettervision/差异登记表.md`
@@ -852,6 +874,23 @@
   闸门：先红 2 例 8 处；变异 10 条全红（控件着色没有单元测试——测试程序是 QCoreApplication）；全目标构建 0 错误 0 警告；全量 1639 例 0 失败（36204 断言，3 例按环境跳过）；节点健康 PASS
 - **关联功能**: P5 表达式判定 / 提示级 / 运行画面绑定控件 / 节点设置判定页
 
+### 22:49 - 显示出口投递竞态核实不可达
+- **修改文件**: `src/07适配层/DisplayWorker.h`（`submit` 契约补一行例外）、`src/07适配层/DisplayWorker.cpp`（`submit()` 锁外那段前补说明）、`DEVLOG.md`
+- **修改类型**: 修改（仅注释，行为不变）
+- **修改内容**: 核实 09-29 记下的「同形状残留」：`DisplayWorker::submit()` 锁外读 `m_pImpl` 并投递 `drain`，若与 `stop()` 并发，会撞 `m_pImpl` 数据竞争，
+  以及 Qt `postEvent` 尾部（入队解锁之后才调目标分发器 `wakeUp`）读到已删的分发器——同 `WorkerHost::stop` 那次全量崩溃。**结论：今天走不到**，证据链：
+  ① 生产代码**零实例**：组合根 `src/10应用/main.cpp` 是 `SignalBridge::recordReady → DisplayThrottle::onRecord`、`flushed → RunWindow / FlowEditController / NodeSetupWindow` 直连，
+  中间没有本类；`SolutionAssembler::setDisplayOutlet` 只喂池预算标志且无调用方；`docs/验收记录-HC2.md` 遗留项 1–2 本就写明「出口尚未接进组合根」。
+  ② 按设计接上（`桥 → 节流器 → DisplayWorker → 界面`）也走不到：桥经 queued lambda 在主线程发 `recordReady`、节流器住主线程靠 `QTimer` 发 `flushed`，
+  `submit` 与 `stop`（析构）同在主线程串行。③ 用例 `TestDisplayWorker` ①–⑤、`TestDisplayOutletGain` 的 start / submit / stop 全在测试主线程上顺序调用。
+  ④ 显示线程只由 `stop()` 直接调 `QThread::quit()` 退出（持线程互斥锁，安全），不存在 WorkerHost 那种「投递退出请求」；工作线程回投 `onImplDone` 的目标是不退出的主线程。
+  证据范围：origin/main `8ddea32`（本工作树与之同步）+ 全部本地 / 远程分支 + 7 个工作树的未提交改动，`DisplayWorker` 自 09-13 `4467c15` 起未动、无人在接。
+  头文件的「任意线程可调」比实际安全范围宽，故补一行例外；`.cpp` 写明走不到的原因和将来从工位线程直接调时的改法（start/stop 锁内写指针、submit 同锁读指针并投递、stop 清指针后再 quit）。
+  注：09-29 的 WorkerHost 投递闸修复目前只在 `bold-cray-60d8f5` 工作树里、**尚未提交**，本条注释不依赖它的新名字。
+  验证：全新 `cmake --preset vs2026` → 全目标构建 0 error / 0 warning（40 个算子插件 + 2 个相机插件）；改注释后增量只重编 `DisplayWorker.cpp`；
+  全量 **1575 例 0 失败**（2 跳过，断言 36620，用时 2 分 16 秒）。未提交。
+- **关联功能**: 07 适配层 / 显示出口（HC2）/ 线程安全
+
 ### 22:39 - 检查项表的提示一态（P5d-2）
 - **修改文件**: `src/09界面/运行画面/CheckItemRows.h/.cpp`, `src/09界面/运行画面/CheckItemTable.h/.cpp`, `src/tests/TestCheckItemRows.cpp`
 - **修改类型**: 新增 / 修改（先红后绿）
@@ -894,6 +933,25 @@
   与本阶段改动无关（未触及无头模式与工位线程），断言对停机延迟敏感，另记待办；节点健康 8 节点 PASS。
   **跨线提醒**：本阶段改了 `03相机` 三个文件与 `abi/Frame.h` 的注释（行号引用），设备线也在改这几个文件，合并时可能有纯注释冲突
 - **关联功能**: 规范审查整改 P1（编译告警 / 分层规则 / 注释规范 / PLC 通信）
+
+### 22:04 - 修工作线程停机投递竞态
+- **修改文件**: `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/tests/TestWorkerHost.cpp`, `src/tests/TestLinkWorker.cpp`
+- **修改类型**: 修改（缺陷修复 + 用例）
+- **修改内容**: 界面线 09-29 18:23 全量（a385fa7 提交前）偶发 `TestLinkWorker ④ CRASHED: SIGSEGV`：804 例 / 19666 断言**全过**之后崩，
+  单跑与小组合都不复现。排查：单跑 ④ 所在文件 3500 次（最高 40 路并发）、挂调试器跑全量 18 轮、「前 807 例 + 同进程连跑 ④ 3000 遍」×12 进程
+  均 0 崩；④ 开始时线程清单里没有前面用例遗留的业务线程。在 16 路满载 CPU 下同样放大跑 8 进程 → 崩 1 次，落在 TestLinkAssembler ㉑
+  （件号源宿主停机），进程内向量化异常处理器抓到的栈（Qt 帧用 Qt6Cored.pdb 符号化）：`QEventDispatcherWin32::wakeUp`
+  (qeventdispatcher_win.cpp:836，读地址 0xFFFF…＝Debug 堆 0xDD 填充) ← `QCoreApplication::postEvent`(qcoreapplication.cpp:1681)
+  ← `WorkerHost::stop` 投递 quit 那一行。**根因**：Qt 的 postEvent 先把事件入队、解锁，之后才调目标线程事件分发器的 wakeUp()；
+  stop() 投递的正是让线程退出的请求，醒着的工作线程能在这个窗口里 quit、走进 `QThreadPrivate::finish()` 删掉分发器，被抢占的投递方回来
+  即读已释放内存。LinkWorker 用同一个 WorkerHost，④ 的崩溃窗口（按断言数反推在 `REQUIRE(bothOnline)` 之后，TestFrameClock 断言数随时序
+  浮动 ±2，定不到具体哪一次）里正好有三次 stop。**修法**：取指针、清空、两次投递都在同一段 `m_ptrMutex` 里做完（与 invoke() 同一纪律），
+  quit lambda 先过这把锁再 quit——投递方没走完 postEvent，工作线程就退不了；onStopping 仍先于 quit、超时强杀路径不变、类布局不变。
+  新增仅供用例的静态钩子 `setStopPostedHookForTest`（缺省空）与用例「stop 投递退出请求的窗口里，工作线程不得抢先收尾」：钩子模拟投递方被抢占
+  200 ms，改前 3/3 红（窗口里线程已进 finish）、改后 3/3 绿。附带（用户 09-29 选）：TestLinkWorker 的 `Pair` 加析构兜底，REQUIRE 中途
+  失败时先停链路线程再析构 frameSink 写的容器与锁（与 AlignRig / SpecRig 同款）。
+  闸门：全目标构建 0 错误 0 警告；全量 3 遍各 1568 例 / 36515 断言全过（2 例按环境跳过）；LinkWorker + WorkerHost 用例 40 路并发 2000 轮 0 失败
+- **关联功能**: 00 工程底座 / 工作线程宿主；05 主从链路线程
 
 ### 21:46 - 检查项加提示标志（P5d-1）
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/06检测工具/18计算/CalcTool.cpp`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`,

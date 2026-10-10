@@ -8,6 +8,14 @@
 
 namespace quartz::foundation {
 
+namespace {
+// 20260929 ZJH 仅供用例的 stop 投递钩子（见 WorkerHost.h）。用原子量存：stop() 可能在任意线程上读它
+std::atomic<WorkerHost::StopPostedHook> s_pfnStopPostedHook{nullptr};
+}
+
+// 20260929 ZJH 设或清测试钩子；传 nullptr 即清除
+void WorkerHost::setStopPostedHookForTest(StopPostedHook pfnHook) { s_pfnStopPostedHook.store(pfnHook); }
+
 WorkerBase::WorkerBase(const QString& strName) : m_strName(strName) { setObjectName(strName); }
 
 void WorkerHost::HostThread::run() {
@@ -80,23 +88,41 @@ StopResult WorkerHost::stop(int nTimeoutMs) {
     // 20260902 ZJH 一进来就把指针取走并清空（终审 I5）：此后 invoke/worker 一律看不到它，不会有人在我们
     // wait/terminate 的这段时间里往一个正在收尾的对象上投递。取到局部量用，锁绝不跨下面的 wait()——
     // 工作线程收尾时可能回调宿主，持锁 wait 就是死锁
+    // 20260929 ZJH 取指针、清空、两次投递、用例钩子都在**同一段** m_ptrMutex 里做完（与 invoke() 同一纪律）。
+    // 原因：退出请求一进队列，醒着的工作线程就可能执行它；而 Qt 的 postEvent 是在事件入队、解锁**之后**才去调目标线程
+    // 事件分发器的 wakeUp()。工作线程若抢先 quit、走进 QThreadPrivate::finish() 把分发器删了，被抢占的投递方回来
+    // wakeUp 就读到已释放的内存（09-29 全量偶发 SIGSEGV：TestLinkWorker ④、TestLinkAssembler ㉑，栈顶
+    // QEventDispatcherWin32::wakeUp ← postEvent ← 本函数投递 quit 那一行）。所以退出那一拍要先过这把锁：投递方没走完
+    // 投递，工作线程就退不了。锁里只有非阻塞的投递，仍然绝不跨下面的 wait() 持有，与 m_lifeMutex 之间也不成环
     WorkerBase* pWorker = nullptr;
-    { QMutexLocker ptr(&m_ptrMutex); pWorker = m_pWorker.data(); m_pWorker.clear(); }
-    if (pWorker) {
-        pWorker->requestStop();
-        // 20260902 ZJH onStopping 必须在工作线程里跑（关 timer、关设备），走队列投递
-        QMetaObject::invokeMethod(pWorker, &WorkerBase::onStopping, Qt::QueuedConnection);
-        // 20260902 ZJH 这里不能紧接着在调用线程直接写 m_thread.quit()：实测 quit() 会立刻置工作线程
-        // 事件循环的 interrupt 标志并唤醒它，循环醒来先查这个标志就直接退出，根本不会去派发排在
-        // 后面、已经投递但还没处理的 onStopping 事件——onStopping 永远不会跑（TestWorkerHost.cpp
-        // "stop 先在工作线程跑 onStopping" 用例实测复现：pStoppingThread 始终是 nullptr）。
-        // 改成把 quit 也投进同一个 worker 对象的队列：两次投递都发生在本（调用）线程，Qt 对同一
-        // receiver 的排队任务按投递顺序派发，onStopping 一定先跑完；quit 这次是工作线程在处理自己
-        // 队列时调用自己身上的 quit，不再有别的线程跟它抢 interrupt 时机。线程卡死时这两个排队任务
-        // 都不会被派发，交给下面的超时兜底
-        QThread* pThread = &m_thread;
-        QMetaObject::invokeMethod(pWorker, [pThread] { pThread->quit(); }, Qt::QueuedConnection);
-    } else {
+    {
+        QMutexLocker ptr(&m_ptrMutex);
+        pWorker = m_pWorker.data();
+        m_pWorker.clear();
+        if (pWorker) {
+            pWorker->requestStop();
+            // 20260902 ZJH onStopping 必须在工作线程里跑（关 timer、关设备），走队列投递
+            QMetaObject::invokeMethod(pWorker, &WorkerBase::onStopping, Qt::QueuedConnection);
+            // 20260902 ZJH 这里不能紧接着在调用线程直接写 m_thread.quit()：实测 quit() 会立刻置工作线程
+            // 事件循环的 interrupt 标志并唤醒它，循环醒来先查这个标志就直接退出，根本不会去派发排在
+            // 后面、已经投递但还没处理的 onStopping 事件——onStopping 永远不会跑（TestWorkerHost.cpp
+            // "stop 先在工作线程跑 onStopping" 用例实测复现：pStoppingThread 始终是 nullptr）。
+            // 改成把 quit 也投进同一个 worker 对象的队列：两次投递都发生在本（调用）线程，Qt 对同一
+            // receiver 的排队任务按投递顺序派发，onStopping 一定先跑完；quit 这次是工作线程在处理自己
+            // 队列时调用自己身上的 quit，不再有别的线程跟它抢 interrupt 时机。线程卡死时这两个排队任务
+            // 都不会被派发，交给下面的超时兜底
+            QThread* pThread = &m_thread;        // 20260929 ZJH 宿主活得比工作线程久（下面 wait / terminate 之后才返回），裸指针可捕获
+            QMutex* pPostGate = &m_ptrMutex;     // 20260929 ZJH 投递闸：就是此刻本线程持着的这把锁
+            QMetaObject::invokeMethod(pWorker, [pThread, pPostGate] {
+                // 20260929 ZJH 先等投递方把 postEvent 走完再退出；拿到即放，不持锁进 quit，线程被强杀也不会留下锁死的闸
+                { QMutexLocker waitPoster(pPostGate); }
+                pThread->quit();
+            }, Qt::QueuedConnection);
+            // 20260929 ZJH 用例钩子：模拟投递方刚把退出请求放进队列、还没走完 postEvent 就被抢占（此时仍持着闸）
+            if (const StopPostedHook pfnHook = s_pfnStopPostedHook.load()) pfnHook(this);
+        }
+    }
+    if (!pWorker) {
         m_thread.quit();   // 20260902 ZJH worker 理论上不会在此为空，防御性兜底：没有 onStopping 要等，直接退出线程
     }
     StopResult result = StopResult::Clean;
