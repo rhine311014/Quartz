@@ -34,12 +34,21 @@ bool isSlotAreaNode(const vision::FlowNode& node);
 // 卡槽区已经对齐时流程一个字节不变。流程里没有定位节点、或有不带标记的同名节点（现场自己加的）时拒绝并点名，流程不动
 bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<AsmSlot>& vecSlots, QString* pErr);
 
+// 20261011 ZJH Q2a-T10 记录工位（只记录的卡槽挂在这里）：归属键与它跟的拍照位置（与位置工位的 assemblyOwner 分开——改拍照位置表只删位置工位）
+inline constexpr const char* kRecordOwnerKey = "assemblyRecordOwner";
+inline constexpr const char* kRecordPositionKey = "assemblyRecordPosition";
+// 20261011 ZJH Q2a-T10 记录工位名：「<装配工位>·<位置名>·记录」
+QString recordStationName(const QString& strAsm, const QString& strPosition);
+
 // 20261011 ZJH 卡槽对齐改了哪些工位
 struct AsmSlotChange {
-    QStringList lstMounted;   // 卡槽区变了的位置工位
+    QStringList lstMounted;   // 卡槽区变了的位置工位 / 记录工位（20261011 ZJH Q2a-T10 记录工位重抄了定位参数也算）
+    QStringList lstAdded;     // 20261011 ZJH Q2a-T10 新建的记录工位
+    QStringList lstRemoved;   // 20261011 ZJH Q2a-T10 删掉的记录工位
 };
 
 // 20261011 ZJH 按装配定义的卡槽表对齐这个装配工位的全部位置工位（影响回复的挂进去，没有的摘掉）。
+// 20261011 ZJH Q2a-T10 只记录的进记录工位：有只记录卡槽的位置建 / 留它的记录工位（相机跟位置、定位节点抄位置工位的），没有的删掉。
 // 先在工位副本上全部算好再落回方案：任何一处失败方案原样不动。不置脏、不记审计（调用方做）
 bool syncSlotStations(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& def, AsmSlotChange* pChange, QString* pErr);
 

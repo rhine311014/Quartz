@@ -2,7 +2,9 @@
 #include "AssemblyAssembler.h"
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
+#include "AsmSlots.h"             // 20261011 ZJH Q2a-T10 装配前对齐卡槽（记录工位重抄定位参数）
 #include "AsmTrunk.h"             // trunkMatches
+#include "Audit.h"                // 20261011 ZJH Q2a-T10 卡槽对齐记审计
 #include "AsmVars.h"              // 20261011 ZJH Q2a-T6 asmSafeDirName：工位名做目录名
 #include "AssemblyDef.h"          // assemblyDefOf
 #include "CommPool.h"             // comm::CommPool：通道池
@@ -59,6 +61,29 @@ int AssemblyAssembler::upgradeTrunks(vision::Solution* pSol) {
     const int n = assembly::upgradeAssemblyTrunks(pSol, &lstUpgraded);
     // 20261011 ZJH 记日志（审计已在升级函数里记）：现场看日志能知道「为什么方案一打开就是改过的」
     for (const QString& s : lstUpgraded) QZ_LOGI("Assembly", QStringLiteral("装配工位 %1 的主干是旧版本结构，已按生成器重生成（参数照留）").arg(s));   // i18n: skip（日志）
+    // 20261011 ZJH Q2a-T10 卡槽对齐：记录工位的定位节点重抄位置工位的（位置工位里重训了模板、调了参数都跟过来）、卡槽区与卡槽表对齐。
+    // 有变化才置脏、记审计；对不齐（方案被手改过）只记日志——拍照时端口会点名缺的卡槽节点
+    if (!pSol) return n;
+    QStringList lstAsm;   // 20261011 ZJH 装配工位名（先拷出来：对齐会整表换 stations）
+    for (const vision::StationDef& st : pSol->stations) {
+        if (vision::isAssemblyStation(st)) lstAsm << st.strName;
+    }
+    for (const QString& strAsm : lstAsm) {
+        const vision::StationDef* pSt = pSol->station(strAsm);   // 20261011 ZJH 装配工位
+        assembly::AssemblyDef def;
+        QString strErr;
+        if (!pSt || !assembly::assemblyDefOf(*pSt, &def, &strErr) || !def.validate(&strErr) || def.vecSlots.isEmpty()) continue;   // 20261011 ZJH 读不出 / 不合法 / 没卡槽：不碰
+        assembly::AsmSlotChange chg;   // 20261011 ZJH 改动
+        if (!assembly::syncSlotStations(pSol, strAsm, def, &chg, &strErr)) {
+            QZ_LOGW("Assembly", QStringLiteral("装配工位 %1 的卡槽对不齐：%2").arg(strAsm, strErr));   // i18n: skip（日志）
+            continue;
+        }
+        if (chg.lstMounted.isEmpty() && chg.lstAdded.isEmpty() && chg.lstRemoved.isEmpty()) continue;   // 20261011 ZJH 本来就对齐
+        pSol->markDirty();   // 20261011 ZJH 方案改过
+        const QString strWhat = (chg.lstMounted + chg.lstAdded + chg.lstRemoved).join(QStringLiteral("、"));   // 20261011 ZJH 动过的工位  // i18n: skip（审计与日志）
+        foundation::Audit::record(QStringLiteral("卡槽同步/%1").arg(strAsm), strWhat, QStringLiteral("与卡槽表、位置工位的定位参数对齐"));   // i18n: skip（审计照旧中文）
+        QZ_LOGI("Assembly", QStringLiteral("装配工位 %1 的卡槽已对齐：%2").arg(strAsm, strWhat));   // i18n: skip（日志）
+    }
     return n;
 }
 

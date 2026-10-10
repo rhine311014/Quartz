@@ -40,6 +40,12 @@ struct PosOverride {
     QVariant value;    // 20261005 ZJH 这一轮用的值
 };
 
+// 20261011 ZJH Q2a-T10 顺带上膛的工位（装配的记录工位）：与这个位置的工位用同一台相机、吃同一帧，端口不等它的结果（结果只进记录库与 NG 图）
+struct PosSideRun {
+    QString strStation;                // 20261011 ZJH 工位名
+    QVector<PosOverride> vecOverrides; // 20261011 ZJH 它这一轮的临时参数（拍照阶段）
+};
+
 // 20261005 ZJH 一个位置的一次「拍照 + 定位」请求
 struct PosRequest {
     int nPosition = -1;              // 20261005 ZJH BV 位置号 k（0 起；日志与结果对账用）
@@ -61,6 +67,9 @@ struct PosRequest {
     // 20261011 ZJH Q2a-T9 装配的影响回复卡槽：这一拍还要核哪些节点的判定。定位成功之后逐个看——跑了且判 NG（状态既不是 Ok 也不是跳过，
     // 或自己的 ok 为假）就把这个位置按失败报、点名该节点（PosResult::strNgNode）；跳过的（阶段门关着）不算。空 = 只看定位节点（BV 对位一律空）
     QStringList lstVerdictNodes;
+    // 20261011 ZJH Q2a-T10 顺带上膛的工位：这个位置的工位上膛之后、戳相机之前给它们上膛（同一台相机才上；不同相机的记日志跳过），
+    // 不等回复；相机没戳出去 / 这一拍被截断时撤掉它们的膛（免得等帧超时记一条假 NG）。BV 对位一律空
+    QVector<PosSideRun> vecSideRuns;
 };
 
 // 20261006 ZJH P1-7 BV 101 的「训练未成功」错误号（−2 几何 / −12 区域 / −22 固定点，06 §1.13）：定位节点报它 = 这个品种在这个位置

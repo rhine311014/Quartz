@@ -77,6 +77,13 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
             q.vecOverrides.push_back(align::PosOverride{slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(eShot)});
             for (const AsmSlot& s : vecAffect) q.lstVerdictNodes << s.strName;
         }
+        // 20261011 ZJH Q2a-T10 有只记录卡槽的位置：顺带上膛它的记录工位（同一帧、不等结果）。标定走位不记录（不是生产，十几拍全是噪声）
+        if (eShot != AsmShot::Calib && !slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Record).isEmpty()) {
+            align::PosSideRun side;
+            side.strStation = recordStationName(rt.station(), vecPos.at(i).strName);   // 20261011 ZJH 记录工位名
+            side.vecOverrides.push_back(align::PosOverride{slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(eShot)});   // 20261011 ZJH 它的阶段门同样按这一拍放行
+            q.vecSideRuns.push_back(side);
+        }
         vecReq.push_back(q);
     }
     QVector<align::PosResult> vecRes;   // 20261010 ZJH 结果（同序）
