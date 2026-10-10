@@ -28,6 +28,7 @@
 #include "ImageBinding.h"      // 20261011 ZJH Q2b-T3：imageInputIsMultiKey / effectiveImageFrom（工作区改接输入图）
 #include "ToolConnect.h"       // 20261011 ZJH Q2b-T3：插入计划、连接候选、引用值改写、断开后边的去留
 #include "ToolFlowGeometry.h"  // 20261011 ZJH Q2b-T3：连线分类（删触发连接只删不带数据的边）
+#include "ToolFlowView.h"      // 20261011 ZJH Q2b-T4：工具流程视图
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
 #include "EditorToolBar.h"
@@ -309,6 +310,31 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, true); });     // 20261010 ZJH Q1-13：过锁
     connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, false); });  // 20261010 ZJH Q1-13：过锁
+
+    // 20261011 ZJH Q2b-T4 工具流程视图（检测工位调机态替画布露面；画布藏着，仍是选中来源与业务逻辑的持有者）。
+    // 写动作一律走与流程清单同一条带锁的路；选中双向同步：视图点了 → 画布选中 → nodeSelected → 视图高亮跟上（不回发）
+    m_pToolFlow = new ToolFlowView(this);
+    m_pToolFlow->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
+    m_pToolFlow->setRegistry(&m_registry);
+    m_pToolFlow->setNodeLockFn([this](const QString& strNode) { return m_pCanvas->nodeLockReasonOf(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
+    connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
+        insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
+    });
+    connect(m_pToolFlow, &ToolFlowView::renameRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->renameNodeInteractive(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::enableRequested, this, [this](const QString& strNode, bool bEnable) {
+        if (!refuseIfStructLocked()) m_pCanvas->setNodeEnabledInteractive(strNode, bEnable);
+    });
+    connect(m_pToolFlow, &ToolFlowView::moveRequested, this, [this](const QString& strNode, bool bUp) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, bUp); });
+    connect(m_pToolFlow, &ToolFlowView::runToRequested, this, &FlowEditController::onRunToNode);
+    connect(m_pToolFlow, &ToolFlowView::runOnlyRequested, this, &FlowEditController::onRunOnlyNode);
+    connect(m_pToolFlow, &ToolFlowView::undoRedoRequested, this, &FlowEditController::undoRedo);
+    // 20261011 ZJH Q2b-T4 工具库：双击 / 回车 / 空格 = 插到选中工具下方（没选中插到最后）
+    connect(m_pToolBox, &ToolBox::toolActivated, this, [this](const QString& strType, const QString& strDisplay) {
+        insertTool(strType, strDisplay, currentNode(), nullptr);
+    });
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -638,6 +664,7 @@ QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
 // 20260925 ZJH B2：交出页签容器（参数｜结果）。20260930 ZJH 调机界面改版：交出去之后还多一页「流程」（见 setPanelsDetached）
 QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
+QWidget* FlowEditController::toolFlowWidget() const { return m_pToolFlow; }   // 20261011 ZJH Q2b-T4
 
 QString FlowEditController::currentNode() const {
     // 20260923 ZJH 画布的单选就是答案；多选或没选一律返回空串（FlowCanvas::selectedNode 的既有约定）
@@ -1923,6 +1950,12 @@ void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBrie
     if (pBriefs) m_vecLastBriefs = *pBriefs;
     m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));
     m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());
+    // 20261011 ZJH Q2b-T4：工具流程视图同一时机跟上（流程按有效值画：连线分类要看方案里的参数）
+    if (m_pToolFlow) {
+        m_pToolFlow->setFlow(m_model.effectiveFlow());
+        m_pToolFlow->setBriefs(m_vecLastBriefs, !m_vecLastBriefs.isEmpty());
+        m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
+    }
 }
 
 void FlowEditController::scheduleSync() {

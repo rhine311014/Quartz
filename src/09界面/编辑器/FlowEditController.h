@@ -87,6 +87,7 @@ class PreviewStripSetupView;
 class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
+class ToolFlowView;   // 20261011 ZJH Q2b-T4：工具流程视图
 
 // 20260922 ZJH **窗口收敛第③步：本类不再是 QMainWindow**（D1：三窗口收敛为一主窗口）。
 //
@@ -172,6 +173,8 @@ public:
     QWidget* previewWidget()  const;
     QWidget* propsWidget()    const;
     QWidget* toolBarWidget()  const;
+    QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
+    ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
@@ -471,6 +474,7 @@ private:
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
     // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached
     QTabWidget*      m_pPropsTabs = nullptr;
+    ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;

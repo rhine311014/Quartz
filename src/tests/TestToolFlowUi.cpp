@@ -4,6 +4,7 @@
 //
 // 场景：
 //   edit   Q2b-T3 编辑器的写入口：插入工具（接在锚点下、自动连图、进方案、一步撤销）、连接参数（在上游 / 要先加边）、断开（边的去留）、触发增删
+//   flow   Q2b-T4 工具流程视图：列全工具、选中双向同步不回声、工具库双击插入、拖放、搜索、缩放、斜纹、Del 与撤销快捷键
 #include <doctest/doctest.h>
 
 #include "FlowCanvasModel.h"     // 草稿
@@ -13,7 +14,10 @@
 #include "PermGuard.h"           // 工程师登录
 #include "PluginHost.h"          // 插件注册表
 #include "Solution.h"            // 内存方案
+#include "EditorKeys.h"          // 撤销快捷键（找视图上的 QShortcut）
+#include "ToolBox.h"             // 工具库（双击插入）
 #include "ToolFlowGeometry.h"    // 连线分类
+#include "ToolFlowView.h"        // 被测：工具流程视图
 #include "ToolRegistry.h"        // 注册表
 
 #include <QApplication>
@@ -21,8 +25,13 @@
 #include <QElapsedTimer>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QKeyEvent>
+#include <QScrollArea>
+#include <QShortcut>
+#include <QSignalSpy>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -191,6 +200,92 @@ int scenarioEdit(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH 场景 flow（Q2b-T4）
+int scenarioFlow(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolFlowView* pView = pEd->toolFlowView();
+    expect(pView != nullptr, "editor owns a tool flow view");
+    if (!pView) return 1;
+    // 20261011 ZJH ① 列全工具，顺序 = 排布
+    const ToolFlowLayout lay = toolFlowLayout(pEd->draftModel().effectiveFlow());
+    expect(pView->shownNodes() == lay.lstOrder && pView->shownNodes().size() == 6, "view shows every tool in layout order", pView->shownNodes().join(QLatin1Char(',')));
+    // 20261011 ZJH ② 点视图 → 编辑器选中跟上；编辑器选中 → 视图跟上且不回发
+    expect(pView->clickNode(QStringLiteral("卡尺")), "click a tool");
+    pump(50);
+    expect(pEd->currentNode() == QStringLiteral("卡尺"), "editor selection follows the view", pEd->currentNode());
+    QSignalSpy spy(pView, &ToolFlowView::nodeClicked);
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    pump(50);
+    expect(pView->selectedNode() == QStringLiteral("斑点"), "view follows the editor selection", pView->selectedNode());
+    expect(spy.count() == 0, "programmatic selection does not echo back");
+    // 20261011 ZJH ③ 工具库双击：插到选中的斑点下方、自动连图、视图里看得到、选中新的
+    auto* pBox = qobject_cast<ToolBox*>(pEd->toolBoxWidget());
+    expect(pBox != nullptr && pBox->activateTool(QStringLiteral("Blob")), "double-click a library tool");
+    pump(100);
+    const QString strNew1 = pEd->currentNode();
+    std::printf("info lib-insert=%s\n", qPrintable(strNew1));
+    expect(pEd->draftModel().flow().predecessors(strNew1) == QStringList{QStringLiteral("斑点")}, "library tool inserted below the selected tool");
+    expect(pView->shownNodes().contains(strNew1) && pView->selectedNode() == strNew1, "view shows and selects the inserted tool");
+    // 20261011 ZJH ④ 拖放：落在形状匹配上 = 插到它下方；落在空白 = 插到最后
+    pView->dropTool(QStringLiteral("Caliper"), QStringLiteral("形状匹配"));
+    pump(100);
+    const QString strNew2 = pEd->currentNode();
+    expect(pEd->draftModel().flow().predecessors(strNew2) == QStringList{QStringLiteral("形状匹配")}, "drop on a tool inserts below it", strNew2);
+    QString strErr;
+    const QStringList lstTopo = qv::Flow::topoOrder(pEd->draftModel().flow(), &strErr);
+    pView->dropTool(QStringLiteral("Caliper"), QString());
+    pump(100);
+    const QString strNew3 = pEd->currentNode();
+    expect(!lstTopo.isEmpty() && pEd->draftModel().flow().predecessors(strNew3) == QStringList{lstTopo.last()}, "drop on empty space appends after the last tool");
+    // 20261011 ZJH ⑤ 搜索：「斑」命中斑点与新斑点；选第一个；↓ 到第二个；计数「n/m」
+    expect(pView->search(QStringLiteral("斑")), "search finds tools");
+    std::printf("info search=%s sel=%s\n", qPrintable(pView->searchCountText()), qPrintable(pView->selectedNode()));
+    expect(pView->searchCountText().startsWith(QStringLiteral("1/")), "search count shows the first hit", pView->searchCountText());
+    const QString strHit1 = pView->selectedNode();
+    expect(pView->searchStep(1) && pView->selectedNode() != strHit1, "search step moves to the next hit");
+    pump(50);
+    expect(pEd->currentNode() == pView->selectedNode(), "search selection drives the editor selection");
+    // 20261011 ZJH ⑥ 缩放：设置、钳位、1:1
+    pView->setZoom(1.5);
+    expect(std::abs(pView->zoom() - 1.5) < 1e-9, "zoom 150%");
+    pView->setZoom(9.0);
+    expect(std::abs(pView->zoom() - 2.0) < 1e-9, "zoom clamps to 200%");
+    pView->resetZoom();
+    expect(std::abs(pView->zoom() - 1.0) < 1e-9, "1:1 resets the zoom");
+    // 20261011 ZJH ⑦ 斜纹：跑过之后没结果的打、有结果的不打；没跑过一律不打
+    qv::NodeBrief b;
+    b.strNode = QStringLiteral("图像源");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = true;
+    pView->setBriefs({b}, true);
+    expect(pView->notExecuted(QStringLiteral("卡尺")) && !pView->notExecuted(QStringLiteral("图像源")), "hatch tools that did not run");
+    pView->setBriefs({}, false);
+    expect(!pView->notExecuted(QStringLiteral("卡尺")), "no hatch before any run");
+    // 20261011 ZJH ⑧ Del 键删除选中的工具（走编辑器带锁的删除），撤销快捷键挂在视图上
+    expect(pView->clickNode(strNew3), "select the appended tool");
+    pump(50);
+    QScrollArea* pScroll = pView->findChild<QScrollArea*>();
+    QWidget* pCanvas = pScroll ? pScroll->widget() : nullptr;
+    expect(pCanvas != nullptr, "view has a canvas");
+    if (pCanvas) {
+        QKeyEvent ev(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+        QCoreApplication::sendEvent(pCanvas, &ev);
+    }
+    pump(100);
+    expect(pEd->draftModel().flow().node(strNew3) == nullptr, "Del removes the selected tool");
+    QShortcut* pUndo = nullptr;
+    for (QShortcut* pSc : pView->findChildren<QShortcut*>()) {
+        if (pSc->key() == quartz::ui::keys::undo()) pUndo = pSc;
+    }
+    expect(pUndo != nullptr, "undo shortcut lives on the view");
+    if (pUndo) emit pUndo->activated();
+    pump(100);
+    expect(pEd->draftModel().flow().node(strNew3) != nullptr, "undo shortcut on the view restores it");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -244,6 +339,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     quartz::foundation::Logger::instance().start(logCfg);
     int nRc = 91;
     if (strScenario == QStringLiteral("edit")) nRc = scenarioEdit(strRoot);
+    else if (strScenario == QStringLiteral("flow")) nRc = scenarioFlow(strRoot);   // 20261011 ZJH Q2b-T4
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -253,6 +349,13 @@ int runToolFlowUiChild(int argc, char** argv) {
 TEST_CASE("Q2b-T3 编辑器写入口：插入接在锚点下并自动连图、一步撤销；连接参数先拓扑后参数、一步撤销；断开只删不再带数据的边；触发增删；拒绝不留半截") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("edit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2b-T4 工具流程视图：列全工具、选中双向同步不回声；工具库双击插到选中工具下方；拖放到工具上 / 空白；搜索与计数；缩放与 1:1；斜纹；Del 删除、撤销快捷键在视图上") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("flow"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -1,0 +1,542 @@
+// 20261011 ZJH Q2b-T4 工具流程面板（见头文件）
+#include "ToolFlowView.h"
+#include "EditorKeys.h"    // keys::undo / redo：撤销快捷键（画布藏着，挂在这里）
+#include "FlowCanvas.h"    // FlowCanvas::kMimeToolType：工具库的拖拽负载（两边只共享这一个常量）
+#include "I18n.h"          // trTool：工具显示名按界面语言
+#include "Theme.h"         // 主题令牌
+#include "ToolCatalog.h"   // 类别、显示名、类别色
+#include "ToolRegistry.h"
+
+#include <QContextMenuEvent>
+#include <QDragEnterEvent>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMap>
+#include <QMenu>
+#include <QMimeData>
+#include <QPainter>
+#include <QPainterPath>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QShortcut>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+#include <algorithm>
+#include <cmath>
+
+namespace quartz::ui {
+
+namespace {
+
+constexpr int kZoomMin = 50;    // 20261011 ZJH 缩放下限（%）
+constexpr int kZoomMax = 200;   // 20261011 ZJH 缩放上限（%）
+
+// 20261011 ZJH 条件节点画六边形（左右带尖角，MERLIC 的条件分支画法）
+QPainterPath hexagonPath(const QRectF& rc) {
+    const double dTip = std::min(12.0, rc.height() / 2.0);   // 20261011 ZJH 尖角的横向深度
+    QPainterPath path;
+    path.moveTo(rc.left(), rc.center().y());
+    path.lineTo(rc.left() + dTip, rc.top());
+    path.lineTo(rc.right() - dTip, rc.top());
+    path.lineTo(rc.right(), rc.center().y());
+    path.lineTo(rc.right() - dTip, rc.bottom());
+    path.lineTo(rc.left() + dTip, rc.bottom());
+    path.closeSubpath();
+    return path;
+}
+
+// 20261011 ZJH 状态角标：0 = 不画、1 = 通过、2 = 不通过、3 = 出错 / 超时
+int badgeOf(const vision::NodeBrief& b) {
+    switch (b.status) {
+    case abi::ToolStatus::Ok: return b.bOk ? 1 : 2;   // 20261011 ZJH 跑完了：看判定
+    case abi::ToolStatus::NotFound: return 2;          // 20261011 ZJH 没找到 = 不通过
+    case abi::ToolStatus::Skipped: return 0;           // 20261011 ZJH 跳过：斜纹表达，不画角标
+    default: return 3;                                 // 20261011 ZJH 输入坏 / 配置错 / 失败 / 超时 / 停止
+    }
+}
+
+}  // namespace
+
+// ============================================================================
+// 20261011 ZJH 画布：只管画与把鼠标 / 键盘 / 拖放翻成对视图的调用
+// ============================================================================
+class ToolFlowCanvas : public QWidget {
+public:
+    explicit ToolFlowCanvas(ToolFlowView* pView) : QWidget(pView), m_pView(pView) {
+        setFocusPolicy(Qt::StrongFocus);   // 20261011 ZJH F2 / Del 要焦点
+        setAcceptDrops(true);              // 20261011 ZJH 接工具库拖来的工具
+        setMouseTracking(false);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent* pEvent) override {
+        setFocus(Qt::MouseFocusReason);
+        if (pEvent->button() != Qt::LeftButton) return;
+        const QString strNode = m_pView->nodeAt(pEvent->position());   // 20261011 ZJH 点中的工具（空白 = 空）
+        m_pView->m_strSelected = strNode;
+        update();
+        emit m_pView->nodeClicked(strNode);
+    }
+    void contextMenuEvent(QContextMenuEvent* pEvent) override {
+        const QString strNode = m_pView->nodeAt(pEvent->pos());
+        if (!strNode.isEmpty() && strNode != m_pView->m_strSelected) {
+            m_pView->m_strSelected = strNode;   // 20261011 ZJH 右键先选中（同画布）
+            update();
+            emit m_pView->nodeClicked(strNode);
+        }
+        m_pView->showContextMenu(strNode, pEvent->globalPos());
+    }
+    void keyPressEvent(QKeyEvent* pEvent) override {
+        const QString& strSel = m_pView->m_strSelected;
+        if (!strSel.isEmpty() && pEvent->key() == Qt::Key_F2) {
+            emit m_pView->renameRequested(strSel);   // 20261011 ZJH F2 改名
+            return;
+        }
+        if (!strSel.isEmpty() && pEvent->key() == Qt::Key_Delete) {
+            emit m_pView->deleteRequested(strSel);   // 20261011 ZJH Del 删除
+            return;
+        }
+        QWidget::keyPressEvent(pEvent);
+    }
+    void wheelEvent(QWheelEvent* pEvent) override {
+        if (pEvent->modifiers() & Qt::ControlModifier) {
+            const int nStep = pEvent->angleDelta().y() > 0 ? 10 : -10;   // 20261011 ZJH Ctrl+滚轮：每格 10%
+            m_pView->setZoom(m_pView->zoom() + nStep / 100.0);
+            pEvent->accept();
+            return;
+        }
+        pEvent->ignore();   // 20261011 ZJH 交给滚动区滚
+    }
+    void dragEnterEvent(QDragEnterEvent* pEvent) override {
+        if (pEvent->mimeData() && pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) pEvent->acceptProposedAction();
+    }
+    void dragMoveEvent(QDragMoveEvent* pEvent) override {
+        if (pEvent->mimeData() && pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) pEvent->acceptProposedAction();
+    }
+    void dropEvent(QDropEvent* pEvent) override {
+        if (!pEvent->mimeData() || !pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) return;
+        const QString strType = QString::fromUtf8(pEvent->mimeData()->data(QLatin1String(FlowCanvas::kMimeToolType)));
+        if (strType.isEmpty()) return;   // 20261011 ZJH 负载坏了：安静忽略
+        m_pView->dropTool(strType, m_pView->nodeAt(pEvent->position()));   // 20261011 ZJH 落在工具上 = 插到它下方；空白 = 最后
+        pEvent->acceptProposedAction();
+    }
+
+private:
+    void drawBox(QPainter& p, const QString& strNode, const ThemeTokens& t);
+    ToolFlowView* m_pView = nullptr;   // 20261011 ZJH 所属视图（父对象）
+};
+
+void ToolFlowCanvas::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 当前主题
+    p.fillRect(rect(), t.colorCanvasBg);
+    if (!m_pView->m_layout.bValid) {
+        // 20261011 ZJH 空流程 / 成环：说一句怎么开始（成环的流程方案里存不下，只可能是空）
+        p.setPen(t.colorTextDim);
+        p.drawText(rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap,
+                   ToolFlowView::tr("流程是空的：在下面的工具库里双击一个工具，或把它拖到这里"));
+        return;
+    }
+    p.scale(m_pView->m_dZoom, m_pView->m_dZoom);           // 20261011 ZJH 缩放
+    p.translate(-m_pView->m_rcBounds.topLeft());           // 20261011 ZJH 场景原点
+    const QString& strSel = m_pView->m_strSelected;
+    // 20261011 ZJH 先画线（方框盖在线上面）
+    for (const RoutedEdge& e : m_pView->m_vecEdges) {
+        if (e.poly.size() < 2) continue;
+        const bool bSel = !strSel.isEmpty() && (e.strFrom == strSel || e.strTo == strSel);   // 20261011 ZJH 选中工具的入线出线
+        QColor c = e.eKind == ToolEdgeKind::Gate ? t.colorWarnText : t.colorTextDim;          // 20261011 ZJH 条件门橙、其余灰
+        if (bSel) c = t.colorPrimary;                                                         // 20261011 ZJH 选中的变蓝
+        QPen pen(c, bSel ? 2.0 : 1.3);
+        if (e.eKind != ToolEdgeKind::Data) pen.setStyle(Qt::DashLine);                        // 20261011 ZJH 触发 / 条件门：虚线
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        p.drawPolyline(e.poly);
+        // 20261011 ZJH 箭头：朝下的小三角，尖在目标框顶边
+        const QPointF ptEnd = e.poly.last();
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawPolygon(QPolygonF{ptEnd, ptEnd + QPointF(-4.0, -7.0), ptEnd + QPointF(4.0, -7.0)});
+        // 20261011 ZJH 触发 / 条件门：源端小圆点（条件门实心、触发空心）；条件门旁写「条件」
+        if (e.eKind != ToolEdgeKind::Data) {
+            p.setPen(QPen(c, 1.3));
+            p.setBrush(e.eKind == ToolEdgeKind::Gate ? QBrush(c) : QBrush(t.colorCanvasBg));
+            p.drawEllipse(e.poly.first() + QPointF(0.0, 3.0), 3.0, 3.0);
+            if (e.eKind == ToolEdgeKind::Gate) {
+                QFont f = font();
+                f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.85));
+                p.setFont(f);
+                p.setPen(c);
+                p.drawText(e.poly.first() + QPointF(6.0, 14.0), ToolFlowView::tr("条件"));
+            }
+        }
+    }
+    // 20261011 ZJH 再画方框
+    for (const QString& strNode : m_pView->m_layout.lstOrder) drawBox(p, strNode, t);
+}
+
+void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTokens& t) {
+    const vision::FlowNode* pNode = m_pView->m_flow.node(strNode);   // 20261011 ZJH 这个工具
+    if (!pNode) return;
+    const QRectF rc = toolBoxRect(m_pView->m_layout, strNode, m_pView->m_metrics);
+    const ToolInfo info = ToolCatalog::info(pNode->strType);                      // 20261011 ZJH 类别与显示名
+    const bool bSel = strNode == m_pView->m_strSelected;                           // 20261011 ZJH 选中
+    const bool bHatch = toolNotExecuted(strNode, m_pView->m_mapBriefs, m_pView->m_bHaveRun);   // 20261011 ZJH 本轮没执行
+    const bool bDim = bHatch || !pNode->bEnabled;                                  // 20261011 ZJH 字发灰
+    const QPainterPath path = pNode->strType == QLatin1String("Condition") ? hexagonPath(rc) : [&rc] {   // i18n: skip（类型名）
+        QPainterPath pp;
+        pp.addRoundedRect(rc, 6.0, 6.0);
+        return pp;
+    }();
+    p.fillPath(path, bSel ? t.colorSelected : t.colorPanel);                       // 20261011 ZJH 底色（选中浅蓝）
+    if (bHatch) {
+        QColor cHatch = t.colorTextDim;
+        cHatch.setAlpha(110);
+        p.fillPath(path, QBrush(cHatch, Qt::BDiagPattern));                        // 20261011 ZJH 斜纹
+    }
+    p.setPen(QPen(bSel ? t.colorPrimary : t.colorBorder, bSel ? 2.0 : 1.0));      // 20261011 ZJH 边框（选中蓝边）
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+    // 20261011 ZJH 类别色小圆点
+    p.setPen(Qt::NoPen);
+    p.setBrush(ToolCatalog::categoryColor(info.category, t));
+    p.drawEllipse(QPointF(rc.left() + 14.0, rc.top() + 14.0), 4.0, 4.0);
+    // 20261011 ZJH 两行字：类型显示名（粗）/ 实例名（与显示名相同时不写）
+    const QString strDisplay = trTool(info.strDisplay);                            // 20261011 ZJH 界面语言
+    const bool bTwoLines = strNode != info.strDisplay && strNode != strDisplay;
+    QString strLine2 = bTwoLines ? strNode : QString();
+    if (!pNode->bEnabled) strLine2 = strLine2.isEmpty() ? ToolFlowView::tr("已停用") : strLine2 + ToolFlowView::tr(" · 已停用");
+    QFont fBold = font();
+    fBold.setBold(true);
+    p.setFont(fBold);
+    p.setPen(bDim ? t.colorTextDim : t.colorText);
+    const QFontMetricsF fmBold(fBold);
+    const QRectF rcLine1(rc.left() + 24.0, rc.top() + 4.0, rc.width() - 30.0, strLine2.isEmpty() ? rc.height() - 8.0 : rc.height() / 2.0 - 2.0);
+    p.drawText(rcLine1, Qt::AlignLeft | (strLine2.isEmpty() ? Qt::AlignVCenter : Qt::AlignBottom),
+               fmBold.elidedText(strDisplay, Qt::ElideRight, rcLine1.width()));
+    if (!strLine2.isEmpty()) {
+        QFont fNorm = font();
+        p.setFont(fNorm);
+        p.setPen(t.colorTextDim);
+        const QFontMetricsF fm(fNorm);
+        const QRectF rcLine2(rc.left() + 24.0, rc.center().y() + 2.0, rc.width() - 40.0, rc.height() / 2.0 - 6.0);
+        p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
+    }
+    // 20261011 ZJH 右下角状态角标
+    if (m_pView->m_bHaveRun) {
+        const auto it = m_pView->m_mapBriefs.constFind(strNode);
+        const int nBadge = it == m_pView->m_mapBriefs.cend() ? 0 : badgeOf(*it);
+        if (nBadge != 0) {
+            const QColor c = nBadge == 1 ? t.colorOkText : (nBadge == 2 ? t.colorNgText : t.colorWarnText);
+            const QPointF ptC(rc.right() - 9.0, rc.bottom() - 9.0);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c);
+            p.drawEllipse(ptC, 6.0, 6.0);
+            p.setPen(t.colorOnAccent);
+            QFont fB = font();
+            fB.setBold(true);
+            fB.setPointSizeF(std::max(6.0, fB.pointSizeF() * 0.8));
+            p.setFont(fB);
+            const QString strGlyph = nBadge == 1 ? QStringLiteral("✓") : (nBadge == 2 ? QStringLiteral("✕") : QStringLiteral("!"));   // i18n: skip（图标字）
+            p.drawText(QRectF(ptC.x() - 6.0, ptC.y() - 6.0, 12.0, 12.0), Qt::AlignCenter, strGlyph);
+        }
+    }
+}
+
+// ============================================================================
+// 20261011 ZJH 视图
+// ============================================================================
+
+ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
+    auto* pV = new QVBoxLayout(this);
+    pV->setContentsMargins(0, 0, 0, 0);
+    pV->setSpacing(0);
+    // 20261011 ZJH 顶上：页签 + 右上放大镜
+    auto* pHead = new QWidget(this);
+    auto* pHeadL = new QHBoxLayout(pHead);
+    pHeadL->setContentsMargins(4, 2, 4, 0);
+    m_pTabs = new QTabBar(pHead);
+    m_pTabs->setDrawBase(false);
+    m_pTabs->addTab(tr("工具流程"));
+    pHeadL->addWidget(m_pTabs);
+    pHeadL->addStretch(1);
+    m_pBtnFind = new QToolButton(pHead);
+    m_pBtnFind->setText(QStringLiteral("🔍"));   // i18n: skip（图标字）
+    m_pBtnFind->setToolTip(tr("在工具流程里搜索工具"));
+    m_pBtnFind->setAutoRaise(true);
+    pHeadL->addWidget(m_pBtnFind);
+    pV->addWidget(pHead);
+    // 20261011 ZJH 搜索条：↑ ↓ 输入框 n/m ×
+    m_pFindBar = new QWidget(this);
+    auto* pFindL = new QHBoxLayout(m_pFindBar);
+    pFindL->setContentsMargins(4, 2, 4, 2);
+    auto* pUp = new QToolButton(m_pFindBar);
+    pUp->setText(QStringLiteral("↑"));       // i18n: skip（图标字）
+    pUp->setToolTip(tr("上一个"));
+    auto* pDown = new QToolButton(m_pFindBar);
+    pDown->setText(QStringLiteral("↓"));     // i18n: skip（图标字）
+    pDown->setToolTip(tr("下一个"));
+    m_pFindEdit = new QLineEdit(m_pFindBar);
+    m_pFindEdit->setPlaceholderText(tr("搜索工具"));
+    m_pFindCount = new QLabel(QStringLiteral("0/0"), m_pFindBar);   // i18n: skip（计数）
+    auto* pClose = new QToolButton(m_pFindBar);
+    pClose->setText(QStringLiteral("×"));    // i18n: skip（图标字）
+    pClose->setToolTip(tr("关闭搜索"));
+    pFindL->addWidget(pUp);
+    pFindL->addWidget(pDown);
+    pFindL->addWidget(m_pFindEdit, 1);
+    pFindL->addWidget(m_pFindCount);
+    pFindL->addWidget(pClose);
+    m_pFindBar->hide();
+    pV->addWidget(m_pFindBar);
+    // 20261011 ZJH 中间：页签内容（工具流程 = 滚动区里的画布）
+    m_pStack = new QStackedWidget(this);
+    m_pScroll = new QScrollArea(m_pStack);
+    m_pScroll->setWidgetResizable(false);
+    m_pScroll->setFrameShape(QFrame::NoFrame);
+    m_pScroll->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+    m_pCanvas = new ToolFlowCanvas(this);
+    m_pScroll->setWidget(m_pCanvas);
+    m_pStack->addWidget(m_pScroll);
+    pV->addWidget(m_pStack, 1);
+    // 20261011 ZJH 底下：缩放条（滑块、读数、1:1）
+    m_pZoomBar = new QWidget(this);
+    auto* pZoomL = new QHBoxLayout(m_pZoomBar);
+    pZoomL->setContentsMargins(6, 2, 6, 2);
+    pZoomL->addStretch(1);
+    pZoomL->addWidget(new QLabel(tr("缩放"), m_pZoomBar));
+    m_pZoomSlider = new QSlider(Qt::Horizontal, m_pZoomBar);
+    m_pZoomSlider->setRange(kZoomMin, kZoomMax);
+    m_pZoomSlider->setSingleStep(10);
+    m_pZoomSlider->setPageStep(10);
+    m_pZoomSlider->setValue(100);
+    m_pZoomSlider->setFixedWidth(110);
+    pZoomL->addWidget(m_pZoomSlider);
+    m_pZoomLabel = new QLabel(QStringLiteral("100%"), m_pZoomBar);   // i18n: skip（读数）
+    m_pZoomLabel->setMinimumWidth(m_pZoomLabel->fontMetrics().horizontalAdvance(QStringLiteral("200%")) + 4);   // i18n: skip（量宽）
+    pZoomL->addWidget(m_pZoomLabel);
+    auto* pOne = new QToolButton(m_pZoomBar);
+    pOne->setText(QStringLiteral("1:1"));   // i18n: skip（读数）
+    pOne->setToolTip(tr("缩放复位到 100%"));
+    pZoomL->addWidget(pOne);
+    pV->addWidget(m_pZoomBar);
+    // 20261011 ZJH 接线
+    connect(m_pTabs, &QTabBar::currentChanged, this, [this](int nIdx) {
+        m_pStack->setCurrentIndex(nIdx);
+        m_pZoomBar->setVisible(nIdx == 0);   // 20261011 ZJH 缩放条只属于工具流程页
+        m_pBtnFind->setVisible(nIdx == 0);
+        if (nIdx != 0) openFindBar(false);
+    });
+    connect(m_pBtnFind, &QToolButton::clicked, this, [this] { openFindBar(!m_pFindBar->isVisible()); });
+    connect(pClose, &QToolButton::clicked, this, [this] { openFindBar(false); });
+    connect(pUp, &QToolButton::clicked, this, [this] { searchStep(-1); });
+    connect(pDown, &QToolButton::clicked, this, [this] { searchStep(1); });
+    connect(m_pFindEdit, &QLineEdit::textChanged, this, [this] { runSearch(); });
+    connect(m_pFindEdit, &QLineEdit::returnPressed, this, [this] { searchStep(1); });
+    connect(m_pZoomSlider, &QSlider::valueChanged, this, [this](int nValue) {
+        m_dZoom = nValue / 100.0;
+        applyZoom();
+    });
+    connect(pOne, &QToolButton::clicked, this, &ToolFlowView::resetZoom);
+    // 20261011 ZJH 撤销 / 重做：画布在检测工位上藏着，它身上的快捷键失灵——这里挂同一组键
+    auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {
+        auto* pSc = new QShortcut(seq, this);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, this, [this, bUndo] { emit undoRedoRequested(bUndo); });
+    };
+    fnShortcut(keys::undo(), true);
+    fnShortcut(keys::redo(), false);
+    fnShortcut(keys::redoAlt(), false);
+    connect(&Theme::instance(), &Theme::changed, m_pCanvas, qOverload<>(&QWidget::update));   // 20261011 ZJH 换主题重画
+    relayout();
+}
+
+void ToolFlowView::setRegistry(const vision::ToolRegistry* pRegistry) {
+    m_pRegistry = pRegistry;   // 20261011 ZJH 换上（连线分类要它）
+    relayout();
+}
+
+void ToolFlowView::setFlow(const vision::Flow& flow) {
+    m_flow = flow;   // 20261011 ZJH 换流程
+    relayout();
+    if (m_pFindBar->isVisible()) runSearch();   // 20261011 ZJH 搜索开着：命中跟上
+}
+
+void ToolFlowView::setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun) {
+    m_mapBriefs.clear();
+    for (const vision::NodeBrief& b : vecBriefs) m_mapBriefs.insert(b.strNode, b);   // 20261011 ZJH 按节点名
+    m_bHaveRun = bHaveRun;
+    m_pCanvas->update();
+}
+
+void ToolFlowView::setSelectedNode(const QString& strNode) {
+    if (strNode == m_strSelected) return;   // 20261011 ZJH 没变（不重画）
+    m_strSelected = strNode;
+    m_pCanvas->update();
+    if (!strNode.isEmpty()) ensureVisible(strNode);   // 20261011 ZJH 别处选中的：滚到看得见
+}
+
+void ToolFlowView::setNodeLockFn(std::function<QString(const QString& strNode)> fn) { m_fnLock = std::move(fn); }
+
+void ToolFlowView::addPage(QWidget* pPage, const QString& strTitle) {
+    if (!pPage) return;
+    m_pStack->addWidget(pPage);   // 20261011 ZJH 页签内容
+    m_pTabs->addTab(strTitle);    // 20261011 ZJH 页签
+}
+
+QStringList ToolFlowView::shownNodes() const { return m_layout.lstOrder; }
+
+QRectF ToolFlowView::boxOf(const QString& strNode) const { return toolBoxRect(m_layout, strNode, m_metrics); }
+
+bool ToolFlowView::notExecuted(const QString& strNode) const { return toolNotExecuted(strNode, m_mapBriefs, m_bHaveRun); }
+
+bool ToolFlowView::clickNode(const QString& strNode) {
+    if (!m_layout.mapCell.contains(strNode)) return false;   // 20261011 ZJH 不在画面里
+    m_strSelected = strNode;
+    m_pCanvas->update();
+    emit nodeClicked(strNode);   // 20261011 ZJH 与鼠标点同一个信号
+    return true;
+}
+
+void ToolFlowView::dropTool(const QString& strType, const QString& strAnchor) {
+    emit insertRequested(strType, ToolCatalog::info(strType).strDisplay, strAnchor);   // 20261011 ZJH 显示名从目录取（同画布的拖放）
+}
+
+bool ToolFlowView::search(const QString& strQuery) {
+    openFindBar(true);
+    m_pFindEdit->setText(strQuery);   // 20261011 ZJH textChanged → runSearch
+    runSearch();                      // 20261011 ZJH 同词再搜一次也要重算（setText 同值不发信号）
+    return !m_lstHits.isEmpty();
+}
+
+bool ToolFlowView::searchStep(int nDelta) {
+    if (m_lstHits.isEmpty()) return false;   // 20261011 ZJH 没命中
+    const int nCount = static_cast<int>(m_lstHits.size());
+    m_nHit = ((m_nHit + nDelta) % nCount + nCount) % nCount;   // 20261011 ZJH 循环
+    selectHit();
+    return true;
+}
+
+QString ToolFlowView::searchCountText() const { return m_pFindCount->text(); }
+
+void ToolFlowView::setZoom(double dZoom) {
+    const int nPct = std::clamp(static_cast<int>(std::lround(dZoom * 100.0)), kZoomMin, kZoomMax);   // 20261011 ZJH 钳到 50%–200%
+    m_pZoomSlider->setValue(nPct);   // 20261011 ZJH valueChanged → applyZoom（同值不发：这里补一次）
+    m_dZoom = nPct / 100.0;
+    applyZoom();
+}
+
+void ToolFlowView::resetZoom() { setZoom(1.0); }
+
+void ToolFlowView::relayout() {
+    m_layout = toolFlowLayout(m_flow);                                       // 20261011 ZJH 排布
+    m_vecEdges = routeToolFlow(m_flow, m_pRegistry, m_layout, m_metrics);    // 20261011 ZJH 连线
+    m_rcBounds = toolFlowBounds(m_layout, m_vecEdges, m_metrics);            // 20261011 ZJH 外接矩形
+    applyZoom();
+}
+
+void ToolFlowView::applyZoom() {
+    m_pZoomLabel->setText(QStringLiteral("%1%").arg(std::lround(m_dZoom * 100.0)));   // i18n: skip（读数）
+    // 20261011 ZJH 画布尺寸 = 外接矩形 × 缩放（空流程给一个能写提示的大小）
+    const QSize sz = m_layout.bValid ? QSize(static_cast<int>(std::ceil(m_rcBounds.width() * m_dZoom)), static_cast<int>(std::ceil(m_rcBounds.height() * m_dZoom)))
+                                     : QSize(260, 140);
+    m_pCanvas->resize(sz);
+    m_pCanvas->update();
+}
+
+void ToolFlowView::openFindBar(bool bOpen) {
+    m_pFindBar->setVisible(bOpen);
+    if (bOpen) {
+        m_pFindEdit->setFocus(Qt::OtherFocusReason);
+    } else {
+        m_lstHits.clear();
+        m_nHit = -1;
+    }
+}
+
+void ToolFlowView::runSearch() {
+    // 20261011 ZJH 按排布顺序找（类型显示名按界面语言）
+    m_lstHits = toolFlowSearch(m_layout, m_flow, m_pFindEdit->text(), [](const QString& strType) { return trTool(ToolCatalog::info(strType).strDisplay); });
+    m_nHit = m_lstHits.isEmpty() ? -1 : 0;
+    if (m_nHit >= 0) {
+        selectHit();
+    } else {
+        m_pFindCount->setText(QStringLiteral("0/0"));   // i18n: skip（计数）
+    }
+}
+
+void ToolFlowView::selectHit() {
+    if (m_nHit < 0 || m_nHit >= m_lstHits.size()) return;
+    m_pFindCount->setText(QStringLiteral("%1/%2").arg(m_nHit + 1).arg(m_lstHits.size()));   // i18n: skip（计数）
+    const QString strNode = m_lstHits.at(m_nHit);
+    m_strSelected = strNode;
+    m_pCanvas->update();
+    ensureVisible(strNode);
+    emit nodeClicked(strNode);   // 20261011 ZJH 搜到的就是选中的（属性面板与工作区跟上）
+}
+
+void ToolFlowView::ensureVisible(const QString& strNode) {
+    const QRectF rc = toolBoxRect(m_layout, strNode, m_metrics);
+    if (rc.isEmpty()) return;
+    const QPointF ptC = (rc.center() - m_rcBounds.topLeft()) * m_dZoom;   // 20261011 ZJH 画布坐标
+    m_pScroll->ensureVisible(static_cast<int>(ptC.x()), static_cast<int>(ptC.y()), static_cast<int>(rc.width() * m_dZoom / 2.0 + 8.0),
+                             static_cast<int>(rc.height() * m_dZoom / 2.0 + 8.0));
+}
+
+QString ToolFlowView::nodeAt(const QPointF& ptWidget) const {
+    if (!m_layout.bValid || m_dZoom <= 0.0) return QString();
+    const QPointF ptScene = ptWidget / m_dZoom + m_rcBounds.topLeft();   // 20261011 ZJH 画布坐标 → 场景坐标
+    for (const QString& n : m_layout.lstOrder) {
+        if (toolBoxRect(m_layout, n, m_metrics).contains(ptScene)) return n;
+    }
+    return QString();
+}
+
+void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGlobal) {
+    QMenu menu(this);
+    // 20261011 ZJH 「插入工具 ▸ 类别 ▸ 工具」：只列这台机器装了的、缺省不藏的；插到右键的那个工具下方（空白 = 最后）
+    QMenu* pIns = menu.addMenu(tr("插入工具"));
+    QMap<int, QMenu*> mapCat;   // 20261011 ZJH 类别 → 子菜单（按类别枚举顺序）
+    for (const ToolInfo& info : ToolCatalog::all()) {
+        if (info.bHiddenByDefault) continue;
+        if (m_pRegistry && !m_pRegistry->has(info.strType)) continue;
+        QMenu*& pCat = mapCat[static_cast<int>(info.category)];
+        if (!pCat) pCat = new QMenu(ToolCatalog::categoryName(info.category), pIns);
+        const QString strType = info.strType;
+        const QString strDisplay = info.strDisplay;
+        pCat->addAction(trTool(info.strDisplay), this, [this, strType, strDisplay, strNode] { emit insertRequested(strType, strDisplay, strNode); });
+    }
+    for (QMenu* pCat : mapCat) pIns->addMenu(pCat);
+    pIns->setEnabled(!mapCat.isEmpty());
+    if (!strNode.isEmpty()) {
+        const vision::FlowNode* pNode = m_flow.node(strNode);
+        const bool bLocked = !lockOf(strNode).isEmpty();   // 20261011 ZJH 锁着：结构动作灰掉（参数照改）
+        menu.addSeparator();
+        QAction* pRename = menu.addAction(tr("重命名"), this, [this, strNode] { emit renameRequested(strNode); });
+        pRename->setShortcut(keys::rename());
+        pRename->setEnabled(!bLocked);
+        QAction* pDel = menu.addAction(tr("删除"), this, [this, strNode] { emit deleteRequested(strNode); });
+        pDel->setShortcut(keys::remove());
+        pDel->setEnabled(!bLocked);
+        const bool bEnabled = pNode ? pNode->bEnabled : true;
+        QAction* pEn = menu.addAction(bEnabled ? tr("停用") : tr("启用"), this, [this, strNode, bEnabled] { emit enableRequested(strNode, !bEnabled); });
+        pEn->setEnabled(!bLocked);
+        menu.addSeparator();
+        menu.addAction(tr("上移"), this, [this, strNode] { emit moveRequested(strNode, true); })->setEnabled(!bLocked);
+        menu.addAction(tr("下移"), this, [this, strNode] { emit moveRequested(strNode, false); })->setEnabled(!bLocked);
+        menu.addSeparator();
+        menu.addAction(tr("运行到此"), this, [this, strNode] { emit runToRequested(strNode); })->setShortcut(keys::runTo());
+        menu.addAction(tr("只跑这一个"), this, [this, strNode] { emit runOnlyRequested(strNode); })->setShortcut(keys::runOnly());
+        if (bLocked) menu.setToolTip(lockOf(strNode));
+    }
+    menu.exec(ptGlobal);
+}
+
+}  // namespace quartz::ui

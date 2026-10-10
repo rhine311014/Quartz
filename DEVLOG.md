@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 05:47 - Q2b-T4 工具流程视图与工具库插入
+- **修改文件**: 新建 `src/09界面/工具流程/ToolFlowView.h/.cpp`；修改 `src/09界面/编辑器/ToolBox.h/.cpp`（toolActivated：双击 / 回车 / 空格；activateTool 用例入口）、
+  `src/09界面/编辑器/FlowEditController.h/.cpp`（持有视图、选中双向同步、右键与键盘走带锁的路、工具库插入）、`src/09界面/CMakeLists.txt`、`src/tests/TestToolFlowUi.cpp`（场景 flow）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 照 MERLIC 的工具流程面板：自动排布的方框（类别色点 + 类型名 / 实例名，条件画六边形）、系统画的直角箭头（数据实线、触发灰虚线、条件门橙虚线，选中的入线出线变蓝）、
+  本轮没执行打斜纹、右下状态角标、搜索（↑ ↓ n/m）、缩放条与 1:1、Ctrl+滚轮、右键「插入工具 ▸ 类别 ▸ 工具」等、F2 / Del、撤销快捷键挂在视图上；工具库双击插到选中工具下方，拖到工具上插到它下方。六处变异核验全红。
+- **关联功能**: Q2b 检测工位工具流程
+
 ### 05:33 - Q2b-T3 编辑器的插入与连接写入口
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（insertTool / connectParam / disconnectParam / addTrigger / removeTrigger、undoRedo 抽成成员、makeLiveParamCommand）、
   `src/09界面/编辑器/FlowCanvas.h/.cpp`（connectPlain：只连线不改绑图；disconnectEdge：与右键删线同一条路；nodeLockReasonOf）、新建 `src/tests/TestToolFlowUi.cpp`（子进程场景 edit）、`src/tests/TestMain.cpp`、`src/tests/CMakeLists.txt`
