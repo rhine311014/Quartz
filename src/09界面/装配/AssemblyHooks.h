@@ -22,6 +22,7 @@ namespace quartz::ui {
 // 20261010 ZJH 一个装配工位此刻的状态（阶段板动作条与卡片显示它；组合根经 fnStatus 给）
 struct AsmStatusView {
     bool bHasRuntime = false;          // 组合根有这个工位的运行时（假 = 还没装配上：动作条整条灰、说明原因）
+    bool bLineRunning = false;         // 20261010 ZJH Q1-15：产线在跑（假 = 装配上了但没启动：动作发不出去，按钮灰、提示先按顶栏「启动」）
     bool bBusy = false;                // 有动作在跑（动作按钮灰）
     QString strProduct;                // 当前品种名
     QStringList lstProducts;           // 品种表（品种下拉）

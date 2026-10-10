@@ -2,6 +2,17 @@
 
 ## [2026-10-10]
 
+### 22:32 - Q1-15 演示方案与产线停着提示
+- **修改文件**: 新建 `recipes/demo_assembly.json`、`src/tests/TestAsmDemo.cpp`；修改 `src/09界面/装配/AssemblyHooks.h`（状态加 bLineRunning）、`AsmBoardRows.h/.cpp`（asmStateText / asmCanFire）、
+  `AsmStageBoard.cpp`（状态词与按钮可用性改用纯函数）、`src/10应用/main.cpp`（状态带产线在不在跑）、`src/tests/TestAsmBoardRows.cpp`、`src/tests/TestAsmUi.cpp`、
+  `src/tests/TestNodeRefCheck.cpp`（注册表补装配内置工具，与 main 一致）、`src/tests/CMakeLists.txt`、`resources/i18n/quartz_en.ts`（4 条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 演示方案「装配演示」：装配工位「演示装配」+ 两台模拟相机 + 四个位置 + 仿真平台（走到率 0.95、每次 300 ms）+ 虚拟场景（起始偏差 0.3 / −0.2 / 0.8°），
+  路径一律相对配方根；文件由生成器用例写出（QUARTZ_WRITE_DEMO=1），平时用例逐字比对。演示一轮全流程：闭环 2 次、真实残差 0.0014 mm / 0.0012°。
+  动作条状态加「产线停着（先按顶栏「启动」）」：装配上了但产线没起时动作发不出去，按钮灰掉并说清楚（截图时发现）。
+  实机截图两张（阶段板 + 全流程追踪、拍照位置表展开）核过；节点健康（演示方案无头 20 帧）19 个节点全过。
+- **关联功能**: Q1 装配工艺引擎底座 · 演示
+
 ### 22:21 - Q1-14 拍照位置表编辑
 - **修改文件**: 新建 `src/09界面/装配/AsmPositionTable.h/.cpp`；修改 `src/09界面/装配/AsmStageBoard.h/.cpp`（表摆在滚动区外面、接 fnApplyTable、相机候选）、
   `src/09界面/运行画面/RunWindow.cpp`（相机候选 = 方案 cameras 段）、`src/01视觉内核/装配/AsmTrunk.cpp`（改表成功记审计「拍照位置表/工位」，改前改后两份表）、

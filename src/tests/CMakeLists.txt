@@ -717,6 +717,8 @@ add_executable(quartz_tests
     TestAsmBoardRows.cpp
     # 20261010 ZJH Q1-13 装配界面冒烟（子进程 --asm-ui-child：调机态换格、点卡片选中节点、全流程追踪、忙时按钮灰、工位切换、主干锁定）
     TestAsmUi.cpp
+    # 20261010 ZJH Q1-15 演示方案 recipes/demo_assembly.json（与生成器一致、能装、一轮全流程收敛）
+    TestAsmDemo.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

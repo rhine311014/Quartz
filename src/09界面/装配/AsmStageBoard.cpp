@@ -335,23 +335,12 @@ void AsmStageBoard::refreshNow() {
 
 void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     m_view = v;                                          // 20261010 ZJH 记下
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261010 ZJH 主题
-    // 20261010 ZJH 忙闲：没接上 / 没装配 / 忙 / 空闲
-    if (!m_hooks.fnStatus) {
-        m_pState->setText(tr("没接上"));
-        m_pState->setStyleSheet(colorCss(t.colorWarnText));
-    } else if (!v.bHasRuntime) {
-        m_pState->setText(tr("没装配"));
-        m_pState->setStyleSheet(colorCss(t.colorWarnText));
-    } else if (v.bBusy) {
-        m_pState->setText(tr("忙"));
-        m_pState->setStyleSheet(colorCss(t.colorWarnText));
-    } else {
-        m_pState->setText(tr("空闲"));
-        m_pState->setStyleSheet(colorCss(t.colorOkText));
-    }
-    // 20261010 ZJH 动作按钮：装配上了、不忙、有触发入口才能按
-    const bool bCanFire = v.bHasRuntime && !v.bBusy && static_cast<bool>(m_hooks.fnFire);
+    // 20261010 ZJH 状态词：没接上 / 没装配 / 产线停着 / 忙 / 空闲（与纯函数同一份，见 AsmBoardRows）
+    ResultTone eStateTone = ResultTone::Warn;
+    m_pState->setText(asmStateText(v, static_cast<bool>(m_hooks.fnStatus), &eStateTone));
+    m_pState->setStyleSheet(colorCss(toneColor(eStateTone)));
+    // 20261010 ZJH 动作按钮：装配上了、产线在跑、不忙、有触发入口才能按
+    const bool bCanFire = asmCanFire(v) && static_cast<bool>(m_hooks.fnFire);
     for (QPushButton* pBtn : std::as_const(m_mapAction)) pBtn->setEnabled(bCanFire);
     // 20261010 ZJH 品种下拉：表变了才重填；当前项跟上
     QStringList lstNow;   // 20261010 ZJH 下拉里现在的表

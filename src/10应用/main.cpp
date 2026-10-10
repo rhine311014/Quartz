@@ -1611,12 +1611,13 @@ int main(int argc, char* argv[]) {
             return pHub->fire(quartz::assembly::AsmRequest{eAction, quartz::assembly::AsmSource::Manual, -1, 0}, &nReq, &eErr, pErr);
         };
         // 20261010 ZJH 状态快照
-        asmHooks.fnStatus = [](const QString& strSt) {
+        asmHooks.fnStatus = [&assembler](const QString& strSt) {
             quartz::ui::AsmStatusView v;   // 20261010 ZJH 缺省 = 没装配
             quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pHub || !pRt) return v;   // 20261010 ZJH 没装配上
             v.bHasRuntime = true;
+            v.bLineRunning = assembler.started();   // 20261010 ZJH Q1-15：产线没起时动作发不出去（工位没在运行），界面提示先按「启动」
             v.bBusy = pHub->busy();
             const quartz::assembly::AssemblyDef def = pRt->def();   // 20261010 ZJH 当前定义（品种表与当前品种）
             v.lstProducts = def.lstProducts;

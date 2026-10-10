@@ -234,6 +234,30 @@ TEST_CASE("Q1-13 动作条最近结果：没装配 / 还没有动作 / 全流程
     CHECK(tone == ResultTone::Ng);
 }
 
+TEST_CASE("Q1-15 动作条状态：没接上 / 没装配 / 产线停着（先按顶栏启动）/ 忙 / 空闲；只有装配上、产线在跑、不忙才能发动作") {
+    AsmStatusView v;
+    ResultTone tone = ResultTone::Ok;
+    CHECK(asmStateText(v, false, &tone) == QStringLiteral("没接上"));
+    CHECK(tone == ResultTone::Warn);
+    CHECK(asmStateText(v, true, &tone) == QStringLiteral("没装配"));
+    CHECK(tone == ResultTone::Warn);
+    CHECK_FALSE(asmCanFire(v));
+    v.bHasRuntime = true;   // 20261010 ZJH 装配上了，但产线停着
+    CHECK(asmStateText(v, true, &tone).contains(QStringLiteral("产线停着")));
+    CHECK(asmStateText(v, true, &tone).contains(QStringLiteral("启动")));
+    CHECK(tone == ResultTone::Warn);
+    CHECK_FALSE(asmCanFire(v));
+    v.bLineRunning = true;
+    v.bBusy = true;
+    CHECK(asmStateText(v, true, &tone) == QStringLiteral("忙"));
+    CHECK(tone == ResultTone::Warn);
+    CHECK_FALSE(asmCanFire(v));
+    v.bBusy = false;
+    CHECK(asmStateText(v, true, &tone) == QStringLiteral("空闲"));
+    CHECK(tone == ResultTone::Ok);
+    CHECK(asmCanFire(v));
+}
+
 TEST_CASE("Q1-13 工步追踪：列表一行（动作 / 来源 / 结果 / 耗时）；时间轴门不上轴、没跑的不上、子步缩进跟在复合节点后、跨度取最晚结束") {
     qa::AsmTraceEntry e = fullEntry();
     const AsmTraceListRow row = asmTraceListRow(e);

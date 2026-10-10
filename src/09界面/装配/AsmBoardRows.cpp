@@ -211,6 +211,30 @@ QString asmLastText(const AsmStatusView& view, ResultTone* pTone) {
     return str;                  // 20261010 ZJH 交回文字
 }
 
+QString asmStateText(const AsmStatusView& view, bool bHooked, ResultTone* pTone) {
+    ResultTone eTone = ResultTone::Warn;   // 20261010 ZJH 除了「空闲」都是要人留意的
+    QString str;                           // 20261010 ZJH 状态词
+    // 20261010 ZJH 按先后：没接上 → 没装配 → 产线停着 → 忙 → 空闲
+    if (!bHooked) {
+        str = QCoreApplication::translate("AsmBoardRows", "没接上");                         // 20261010 ZJH 无头 / 测试宿主
+    } else if (!view.bHasRuntime) {
+        str = QCoreApplication::translate("AsmBoardRows", "没装配");                         // 20261010 ZJH 装配失败或还没装
+    } else if (!view.bLineRunning) {
+        str = QCoreApplication::translate("AsmBoardRows", "产线停着（先按顶栏「启动」）");   // 20261010 ZJH 装上了没起：动作发不出去
+    } else if (view.bBusy) {
+        str = QCoreApplication::translate("AsmBoardRows", "忙");                             // 20261010 ZJH 有动作在跑
+    } else {
+        str = QCoreApplication::translate("AsmBoardRows", "空闲");                           // 20261010 ZJH 可以发
+        eTone = ResultTone::Ok;
+    }
+    if (pTone) *pTone = eTone;   // 20261010 ZJH 交回语气
+    return str;                  // 20261010 ZJH 交回
+}
+
+bool asmCanFire(const AsmStatusView& view) {
+    return view.bHasRuntime && view.bLineRunning && !view.bBusy;   // 20261010 ZJH 装配上、产线在跑、不忙
+}
+
 AsmTraceListRow asmTraceListRow(const assembly::AsmTraceEntry& e) {
     AsmTraceListRow r;   // 20261010 ZJH 结果
     r.strTime = e.nWallMs > 0 ? QDateTime::fromMSecsSinceEpoch(e.nWallMs).toString(QStringLiteral("HH:mm:ss")) : QStringLiteral("—");   // i18n: skip（时刻格式）

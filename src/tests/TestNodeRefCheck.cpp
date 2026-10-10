@@ -4,6 +4,7 @@
 // 正常在跑的方案标红，用户会立刻学会无视它，那比不做还糟。用真实插件的规格与输出字段（PluginHost 装 build 下的 DLL）
 #include <doctest/doctest.h>
 
+#include "AsmToolRegistry.h"   // 20261010 ZJH Q1-15：装配主干的内置工具（注册表与 main 一致：插件 + 内置）
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：cavityModelFingerprint
 #include "NodeRefCheck.h"
 #include "NodeRefs.h"
@@ -26,6 +27,8 @@ ToolRegistry& reg() {
     if (!bLoaded) {
         PluginHost host;
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        // 20261010 ZJH Q1-15：随仓库发的演示方案带装配工位，主干节点是进程内内置工具（main 在插件之后注册）——不注册的话它们一律「未登记」
+        quartz::assembly::registerAssemblyTools(s, std::make_shared<quartz::assembly::AsmRuntimeDirectory>(), nullptr);
         bLoaded = true;
     }
     return s;

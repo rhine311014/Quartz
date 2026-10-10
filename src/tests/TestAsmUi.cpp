@@ -216,6 +216,7 @@ struct AsmUiRig {
             AsmStatusView v;
             if (strSt != kAsm) return v;
             v.bHasRuntime = true;
+            v.bLineRunning = true;   // 20261010 ZJH 台架的运行器起着
             v.bBusy = pH->busy();
             const qa::AssemblyDef d = pRtCopy->def();
             v.lstProducts = d.lstProducts;

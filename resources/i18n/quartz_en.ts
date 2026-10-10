@@ -1776,6 +1776,26 @@
             <translation>Residual</translation>
         </message>
         <message>
+            <source>没接上</source>
+            <translation>Not connected</translation>
+        </message>
+        <message>
+            <source>没装配</source>
+            <translation>Not assembled</translation>
+        </message>
+        <message>
+            <source>产线停着（先按顶栏「启动」）</source>
+            <translation>Line stopped (press "Start" in the top bar first)</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>空闲</source>
+            <translation>Idle</translation>
+        </message>
+        <message>
             <source>没跑</source>
             <translation>Not run</translation>
         </message>
@@ -12528,22 +12548,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）</source>
             <translation>Gate: lets this section run when the current action is one of those listed (a condition node whose parameters are generated with the trunk)</translation>
-        </message>
-        <message>
-            <source>没接上</source>
-            <translation>Not connected</translation>
-        </message>
-        <message>
-            <source>没装配</source>
-            <translation>Not assembled</translation>
-        </message>
-        <message>
-            <source>忙</source>
-            <translation>Busy</translation>
-        </message>
-        <message>
-            <source>空闲</source>
-            <translation>Idle</translation>
         </message>
         <message>
             <source>装配界面没接上组合根（无头或测试宿主）</source>

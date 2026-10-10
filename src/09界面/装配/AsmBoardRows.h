@@ -52,6 +52,10 @@ QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, cons
 
 // 20261010 ZJH 动作条右边「最近结果」一句；*pTone 交回语气（可空）
 QString asmLastText(const AsmStatusView& view, ResultTone* pTone);
+// 20261010 ZJH Q1-15 动作条的状态词：没接上（bHooked 假）/ 没装配 / 产线停着（先按顶栏「启动」）/ 忙 / 空闲；*pTone 交回语气（可空）
+QString asmStateText(const AsmStatusView& view, bool bHooked, ResultTone* pTone);
+// 20261010 ZJH Q1-15 能不能发动作：装配上了、产线在跑、不忙（按钮的可用性按它）
+bool asmCanFire(const AsmStatusView& view);
 
 // 20261010 ZJH 工步追踪列表的一行
 struct AsmTraceListRow {

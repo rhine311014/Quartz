@@ -1,0 +1,803 @@
+{
+    "assets": {
+    },
+    "cameras": {
+        "相机1": {
+            "folder": "demo_assembly/scene/相机1",
+            "loop": true
+        },
+        "相机2": {
+            "folder": "demo_assembly/scene/相机2",
+            "loop": true
+        }
+    },
+    "comm": {
+    },
+    "name": "装配演示",
+    "stations": [
+        {
+            "assembly": {
+                "limits": {
+                    "maxD": 5,
+                    "maxX": 5,
+                    "maxY": 5,
+                    "minD": -5,
+                    "minX": -5,
+                    "minY": -5
+                },
+                "motion": {
+                    "base": 100,
+                    "channel": "",
+                    "kind": "sim",
+                    "sim": {
+                        "delayMs": 300,
+                        "gain": 0.95,
+                        "scene": {
+                            "autoCalib": true,
+                            "cameras": [
+                                {
+                                    "centerX": -30,
+                                    "centerY": -20,
+                                    "folder": "demo_assembly/scene/相机1",
+                                    "height": 480,
+                                    "name": "相机1",
+                                    "rotDeg": -0.2,
+                                    "scale": 0.02,
+                                    "width": 640
+                                },
+                                {
+                                    "centerX": 30,
+                                    "centerY": -20,
+                                    "folder": "demo_assembly/scene/相机2",
+                                    "height": 480,
+                                    "name": "相机2",
+                                    "rotDeg": 0.09999999999999998,
+                                    "scale": 0.02,
+                                    "width": 640
+                                }
+                            ],
+                            "partError": {
+                                "d": 0.8,
+                                "x": 0.3,
+                                "y": -0.2
+                            },
+                            "points": [
+                                {
+                                    "camera": "相机1",
+                                    "point": 1,
+                                    "x": -30,
+                                    "y": -20
+                                },
+                                {
+                                    "camera": "相机2",
+                                    "point": 2,
+                                    "x": 30,
+                                    "y": -20
+                                }
+                            ],
+                            "refDir": "demo_assembly/scene/ref"
+                        },
+                        "start": {
+                            "d": 0,
+                            "x": 0,
+                            "y": 0
+                        }
+                    },
+                    "timeoutMs": 10000
+                },
+                "platform": {
+                    "signD": -1,
+                    "signX": 1,
+                    "signY": -1,
+                    "type": "XYD"
+                },
+                "plc": {
+                    "base": 100,
+                    "channel": "",
+                    "enabled": false,
+                    "pollMs": 20
+                },
+                "positions": [
+                    {
+                        "camera": "相机1",
+                        "markNode": "Mark",
+                        "mount": "fixed",
+                        "name": "目标1",
+                        "point": 1,
+                        "role": "target",
+                        "station": "演示装配·目标1"
+                    },
+                    {
+                        "camera": "相机1",
+                        "markNode": "Mark",
+                        "mount": "fixed",
+                        "name": "对象1",
+                        "point": 1,
+                        "role": "object",
+                        "station": "演示装配·对象1"
+                    },
+                    {
+                        "camera": "相机2",
+                        "markNode": "Mark",
+                        "mount": "fixed",
+                        "name": "目标2",
+                        "point": 2,
+                        "role": "target",
+                        "station": "演示装配·目标2"
+                    },
+                    {
+                        "camera": "相机2",
+                        "markNode": "Mark",
+                        "mount": "fixed",
+                        "name": "对象2",
+                        "point": 2,
+                        "role": "object",
+                        "station": "演示装配·对象2"
+                    }
+                ],
+                "product": 0,
+                "products": [
+                    "品种1"
+                ],
+                "template": "guidePlace",
+                "version": 1
+            },
+            "budgetMs": 0,
+            "calibration": "",
+            "cameras": [
+            ],
+            "executor": "local",
+            "flow": {
+                "edges": [
+                    {
+                        "from": "动作",
+                        "to": "门·拍目标"
+                    },
+                    {
+                        "from": "门·拍目标",
+                        "to": "拍照定位·目标"
+                    },
+                    {
+                        "from": "动作",
+                        "to": "门·拍对象"
+                    },
+                    {
+                        "from": "拍照定位·目标",
+                        "to": "门·拍对象"
+                    },
+                    {
+                        "from": "门·拍对象",
+                        "to": "拍照定位·对象"
+                    },
+                    {
+                        "from": "动作",
+                        "to": "门·计算"
+                    },
+                    {
+                        "from": "拍照定位·对象",
+                        "to": "门·计算"
+                    },
+                    {
+                        "from": "门·计算",
+                        "to": "对位计算"
+                    },
+                    {
+                        "from": "动作",
+                        "to": "门·闭环"
+                    },
+                    {
+                        "from": "对位计算",
+                        "to": "门·闭环"
+                    },
+                    {
+                        "from": "门·闭环",
+                        "to": "闭环对位"
+                    },
+                    {
+                        "from": "动作",
+                        "to": "门·复检"
+                    },
+                    {
+                        "from": "闭环对位",
+                        "to": "门·复检"
+                    },
+                    {
+                        "from": "门·复检",
+                        "to": "复检"
+                    }
+                ],
+                "nodes": [
+                    {
+                        "asmStage": 0,
+                        "asmTrunk": true,
+                        "name": "动作",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "type": "AsmAction"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "门·拍目标",
+                        "params": {
+                            "allowNone": true,
+                            "op": "isTrue",
+                            "source": "动作.doTarget"
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 90
+                        },
+                        "type": "Condition"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "拍照定位·目标",
+                        "params": {
+                            "role": 0
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 180
+                        },
+                        "type": "AsmCapture"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "门·拍对象",
+                        "params": {
+                            "allowNone": true,
+                            "op": "isTrue",
+                            "source": "动作.doObject"
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 270
+                        },
+                        "type": "Condition"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "拍照定位·对象",
+                        "params": {
+                            "role": 1
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 360
+                        },
+                        "type": "AsmCapture"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "门·计算",
+                        "params": {
+                            "allowNone": true,
+                            "op": "isTrue",
+                            "source": "动作.doCompute"
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 450
+                        },
+                        "type": "Condition"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "对位计算",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 540
+                        },
+                        "type": "AsmSolve"
+                    },
+                    {
+                        "asmStage": 3,
+                        "asmTrunk": true,
+                        "name": "门·闭环",
+                        "params": {
+                            "allowNone": true,
+                            "op": "isTrue",
+                            "source": "动作.doLoop"
+                        },
+                        "pos": {
+                            "x": 660,
+                            "y": 630
+                        },
+                        "type": "Condition"
+                    },
+                    {
+                        "asmStage": 3,
+                        "asmTrunk": true,
+                        "name": "闭环对位",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 660,
+                            "y": 720
+                        },
+                        "type": "AsmClosedLoop"
+                    },
+                    {
+                        "asmStage": 4,
+                        "asmTrunk": true,
+                        "name": "门·复检",
+                        "params": {
+                            "allowNone": true,
+                            "op": "isTrue",
+                            "source": "动作.doRecheck"
+                        },
+                        "pos": {
+                            "x": 880,
+                            "y": 810
+                        },
+                        "type": "Condition"
+                    },
+                    {
+                        "asmStage": 4,
+                        "asmTrunk": true,
+                        "name": "复检",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 880,
+                            "y": 900
+                        },
+                        "type": "AsmRecheck"
+                    }
+                ]
+            },
+            "heartbeatMs": 2000,
+            "name": "演示装配",
+            "queue": {
+                "capacity": 4,
+                "maxAgeMs": 500,
+                "policy": "DropOldest"
+            },
+            "trigger": {
+                "mode": "Software",
+                "timeoutMs": 500
+            }
+        },
+        {
+            "assemblyOwner": "演示装配",
+            "budgetMs": 0,
+            "calibration": "",
+            "cameras": [
+                "相机1"
+            ],
+            "executor": "local",
+            "flow": {
+                "edges": [
+                    {
+                        "from": "图像源",
+                        "to": "Mark"
+                    }
+                ],
+                "nodes": [
+                    {
+                        "name": "图像源",
+                        "params": {
+                            "toGray": false
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "type": "ImageSource"
+                    },
+                    {
+                        "name": "Mark",
+                        "params": {
+                            "acceptScore": 0.6,
+                            "accuracy": "fine",
+                            "coarseScale": 5,
+                            "cycleNumber": 1,
+                            "fine": "",
+                            "fixedPosMode": "point",
+                            "fixedPosMode2": "point",
+                            "geoRoi": {
+                                "col": 50,
+                                "len1": 50,
+                                "len2": 50,
+                                "phi": 0,
+                                "row": 50
+                            },
+                            "geoSkew": 0,
+                            "grau": 4,
+                            "imageChannel": "gray",
+                            "lengthThre": 20,
+                            "maskFile": "",
+                            "mode": "region",
+                            "modelPointMode": "custom",
+                            "modelPointX": 320,
+                            "modelPointY": 240,
+                            "modelRoi": {
+                                "c1": 195.5818529112383,
+                                "c2": 444.41814708876166,
+                                "r1": 115.5818529112383,
+                                "r2": 364.4181470887617
+                            },
+                            "noiseThre": 10,
+                            "refImage": "demo_assembly/scene/ref/ref_target_1.png",
+                            "searchAngleHigh": 5,
+                            "searchAngleLow": -5,
+                            "searchMode": "full",
+                            "searchNum": 1,
+                            "searchRoi": {
+                                "c1": 0,
+                                "c2": 100,
+                                "r1": 0,
+                                "r2": 100
+                            },
+                            "secondPoint": false,
+                            "secondPointX": 0,
+                            "secondPointY": 0,
+                            "sharpEnable": false,
+                            "sharpThre": 0.5,
+                            "sizeHigh": 1,
+                            "sizeLow": 1,
+                            "sortEnable": false,
+                            "sortGap": 64,
+                            "sortMethod": "x",
+                            "sortOrderX": "desc",
+                            "sortOrderY": "desc",
+                            "toolType": "101",
+                            "trainAngleHigh": 5,
+                            "trainAngleLow": -5
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 120
+                        },
+                        "type": "BvRoughLocate"
+                    }
+                ]
+            },
+            "heartbeatMs": 2000,
+            "name": "演示装配·目标1",
+            "queue": {
+                "capacity": 4,
+                "maxAgeMs": 500,
+                "policy": "DropOldest"
+            },
+            "trigger": {
+                "mode": "Software",
+                "timeoutMs": 1000
+            }
+        },
+        {
+            "assemblyOwner": "演示装配",
+            "budgetMs": 0,
+            "calibration": "",
+            "cameras": [
+                "相机1"
+            ],
+            "executor": "local",
+            "flow": {
+                "edges": [
+                    {
+                        "from": "图像源",
+                        "to": "Mark"
+                    }
+                ],
+                "nodes": [
+                    {
+                        "name": "图像源",
+                        "params": {
+                            "toGray": false
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "type": "ImageSource"
+                    },
+                    {
+                        "name": "Mark",
+                        "params": {
+                            "acceptScore": 0.6,
+                            "accuracy": "fine",
+                            "coarseScale": 5,
+                            "cycleNumber": 1,
+                            "fine": "",
+                            "fixedPosMode": "point",
+                            "fixedPosMode2": "point",
+                            "geoRoi": {
+                                "col": 50,
+                                "len1": 50,
+                                "len2": 50,
+                                "phi": 0,
+                                "row": 50
+                            },
+                            "geoSkew": 0,
+                            "grau": 4,
+                            "imageChannel": "gray",
+                            "lengthThre": 20,
+                            "maskFile": "",
+                            "mode": "region",
+                            "modelPointMode": "custom",
+                            "modelPointX": 320,
+                            "modelPointY": 240,
+                            "modelRoi": {
+                                "c1": 285.89546322780956,
+                                "c2": 354.1045367721904,
+                                "r1": 205.89546322780956,
+                                "r2": 274.1045367721904
+                            },
+                            "noiseThre": 10,
+                            "refImage": "demo_assembly/scene/ref/ref_object_1.png",
+                            "searchAngleHigh": 5,
+                            "searchAngleLow": -5,
+                            "searchMode": "full",
+                            "searchNum": 1,
+                            "searchRoi": {
+                                "c1": 0,
+                                "c2": 100,
+                                "r1": 0,
+                                "r2": 100
+                            },
+                            "secondPoint": false,
+                            "secondPointX": 0,
+                            "secondPointY": 0,
+                            "sharpEnable": false,
+                            "sharpThre": 0.5,
+                            "sizeHigh": 1,
+                            "sizeLow": 1,
+                            "sortEnable": false,
+                            "sortGap": 64,
+                            "sortMethod": "x",
+                            "sortOrderX": "desc",
+                            "sortOrderY": "desc",
+                            "toolType": "101",
+                            "trainAngleHigh": 5,
+                            "trainAngleLow": -5
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 120
+                        },
+                        "type": "BvRoughLocate"
+                    }
+                ]
+            },
+            "heartbeatMs": 2000,
+            "name": "演示装配·对象1",
+            "queue": {
+                "capacity": 4,
+                "maxAgeMs": 500,
+                "policy": "DropOldest"
+            },
+            "trigger": {
+                "mode": "Software",
+                "timeoutMs": 1000
+            }
+        },
+        {
+            "assemblyOwner": "演示装配",
+            "budgetMs": 0,
+            "calibration": "",
+            "cameras": [
+                "相机2"
+            ],
+            "executor": "local",
+            "flow": {
+                "edges": [
+                    {
+                        "from": "图像源",
+                        "to": "Mark"
+                    }
+                ],
+                "nodes": [
+                    {
+                        "name": "图像源",
+                        "params": {
+                            "toGray": false
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "type": "ImageSource"
+                    },
+                    {
+                        "name": "Mark",
+                        "params": {
+                            "acceptScore": 0.6,
+                            "accuracy": "fine",
+                            "coarseScale": 5,
+                            "cycleNumber": 1,
+                            "fine": "",
+                            "fixedPosMode": "point",
+                            "fixedPosMode2": "point",
+                            "geoRoi": {
+                                "col": 50,
+                                "len1": 50,
+                                "len2": 50,
+                                "phi": 0,
+                                "row": 50
+                            },
+                            "geoSkew": 0,
+                            "grau": 4,
+                            "imageChannel": "gray",
+                            "lengthThre": 20,
+                            "maskFile": "",
+                            "mode": "region",
+                            "modelPointMode": "custom",
+                            "modelPointX": 320,
+                            "modelPointY": 240,
+                            "modelRoi": {
+                                "c1": 195.79074336649768,
+                                "c2": 444.2092566335023,
+                                "r1": 115.79074336649768,
+                                "r2": 364.2092566335023
+                            },
+                            "noiseThre": 10,
+                            "refImage": "demo_assembly/scene/ref/ref_target_2.png",
+                            "searchAngleHigh": 5,
+                            "searchAngleLow": -5,
+                            "searchMode": "full",
+                            "searchNum": 1,
+                            "searchRoi": {
+                                "c1": 0,
+                                "c2": 100,
+                                "r1": 0,
+                                "r2": 100
+                            },
+                            "secondPoint": false,
+                            "secondPointX": 0,
+                            "secondPointY": 0,
+                            "sharpEnable": false,
+                            "sharpThre": 0.5,
+                            "sizeHigh": 1,
+                            "sizeLow": 1,
+                            "sortEnable": false,
+                            "sortGap": 64,
+                            "sortMethod": "x",
+                            "sortOrderX": "desc",
+                            "sortOrderY": "desc",
+                            "toolType": "101",
+                            "trainAngleHigh": 5,
+                            "trainAngleLow": -5
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 120
+                        },
+                        "type": "BvRoughLocate"
+                    }
+                ]
+            },
+            "heartbeatMs": 2000,
+            "name": "演示装配·目标2",
+            "queue": {
+                "capacity": 4,
+                "maxAgeMs": 500,
+                "policy": "DropOldest"
+            },
+            "trigger": {
+                "mode": "Software",
+                "timeoutMs": 1000
+            }
+        },
+        {
+            "assemblyOwner": "演示装配",
+            "budgetMs": 0,
+            "calibration": "",
+            "cameras": [
+                "相机2"
+            ],
+            "executor": "local",
+            "flow": {
+                "edges": [
+                    {
+                        "from": "图像源",
+                        "to": "Mark"
+                    }
+                ],
+                "nodes": [
+                    {
+                        "name": "图像源",
+                        "params": {
+                            "toGray": false
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "type": "ImageSource"
+                    },
+                    {
+                        "name": "Mark",
+                        "params": {
+                            "acceptScore": 0.6,
+                            "accuracy": "fine",
+                            "coarseScale": 5,
+                            "cycleNumber": 1,
+                            "fine": "",
+                            "fixedPosMode": "point",
+                            "fixedPosMode2": "point",
+                            "geoRoi": {
+                                "col": 50,
+                                "len1": 50,
+                                "len2": 50,
+                                "phi": 0,
+                                "row": 50
+                            },
+                            "geoSkew": 0,
+                            "grau": 4,
+                            "imageChannel": "gray",
+                            "lengthThre": 20,
+                            "maskFile": "",
+                            "mode": "region",
+                            "modelPointMode": "custom",
+                            "modelPointX": 320,
+                            "modelPointY": 240,
+                            "modelRoi": {
+                                "c1": 285.94768584162443,
+                                "c2": 354.05231415837557,
+                                "r1": 205.94768584162443,
+                                "r2": 274.05231415837557
+                            },
+                            "noiseThre": 10,
+                            "refImage": "demo_assembly/scene/ref/ref_object_2.png",
+                            "searchAngleHigh": 5,
+                            "searchAngleLow": -5,
+                            "searchMode": "full",
+                            "searchNum": 1,
+                            "searchRoi": {
+                                "c1": 0,
+                                "c2": 100,
+                                "r1": 0,
+                                "r2": 100
+                            },
+                            "secondPoint": false,
+                            "secondPointX": 0,
+                            "secondPointY": 0,
+                            "sharpEnable": false,
+                            "sharpThre": 0.5,
+                            "sizeHigh": 1,
+                            "sizeLow": 1,
+                            "sortEnable": false,
+                            "sortGap": 64,
+                            "sortMethod": "x",
+                            "sortOrderX": "desc",
+                            "sortOrderY": "desc",
+                            "toolType": "101",
+                            "trainAngleHigh": 5,
+                            "trainAngleLow": -5
+                        },
+                        "pos": {
+                            "x": 0,
+                            "y": 120
+                        },
+                        "type": "BvRoughLocate"
+                    }
+                ]
+            },
+            "heartbeatMs": 2000,
+            "name": "演示装配·对象2",
+            "queue": {
+                "capacity": 4,
+                "maxAgeMs": 500,
+                "policy": "DropOldest"
+            },
+            "trigger": {
+                "mode": "Software",
+                "timeoutMs": 1000
+            }
+        }
+    ],
+    "version": 1
+}
