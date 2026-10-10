@@ -195,7 +195,12 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
         pp.addRoundedRect(rc, 6.0, 6.0);
         return pp;
     }();
-    p.fillPath(path, bSel ? t.colorSelected : t.colorPanel);                       // 20261011 ZJH 底色（选中浅蓝）
+    p.fillPath(path, t.colorPanel);                                                // 20261011 ZJH 底色
+    if (bSel) {
+        QColor cSel = t.colorPrimary;                                              // 20261011 ZJH 选中：主色半透明盖一层（MERLIC 的浅蓝底；不用 colorSelected——那是琥珀色）
+        cSel.setAlpha(90);
+        p.fillPath(path, cSel);
+    }
     if (bHatch) {
         QColor cHatch = t.colorTextDim;
         cHatch.setAlpha(110);
@@ -354,7 +359,16 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     fnShortcut(keys::undo(), true);
     fnShortcut(keys::redo(), false);
     fnShortcut(keys::redoAlt(), false);
-    connect(&Theme::instance(), &Theme::changed, m_pCanvas, qOverload<>(&QWidget::update));   // 20261011 ZJH 换主题重画
+    // 20261011 ZJH 滚动区底色与画布一致（画布比视口小时四周不露出别的颜色）；换主题重画
+    auto fnBg = [this] {
+        QPalette pal = m_pScroll->viewport()->palette();
+        pal.setColor(QPalette::Window, Theme::instance().tokens().colorCanvasBg);
+        m_pScroll->viewport()->setPalette(pal);
+        m_pScroll->viewport()->setAutoFillBackground(true);
+        m_pCanvas->update();
+    };
+    fnBg();
+    connect(&Theme::instance(), &Theme::changed, this, fnBg);
     relayout();
 }
 

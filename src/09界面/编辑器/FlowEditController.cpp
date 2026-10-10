@@ -30,6 +30,7 @@
 #include "ToolFlowGeometry.h"  // 20261011 ZJH Q2b-T3：连线分类（删触发连接只删不带数据的边）
 #include "ToolFlowView.h"      // 20261011 ZJH Q2b-T4：工具流程视图
 #include "ToolWorkspace.h"     // 20261011 ZJH Q2b-T5：工具工作区
+#include <QLabel>              // 20261011 ZJH Q2b-T6：「图像源」页
 #include "ToolWorkspaceRows.h" // 20261011 ZJH Q2b-T5：工作区显示模型
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
@@ -333,6 +334,13 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pToolFlow, &ToolFlowView::runToRequested, this, &FlowEditController::onRunToNode);
     connect(m_pToolFlow, &ToolFlowView::runOnlyRequested, this, &FlowEditController::onRunOnlyNode);
     connect(m_pToolFlow, &ToolFlowView::undoRedoRequested, this, &FlowEditController::undoRedo);
+    // 20261011 ZJH Q2b-T6：工具流程面板第二个页签「图像源」（照 MERLIC 的图像源配置页；这里只读，改在设备窗口）
+    m_pSourcePage = new QLabel(m_pToolFlow);
+    m_pSourcePage->setWordWrap(true);
+    m_pSourcePage->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_pSourcePage->setMargin(10);
+    m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_pToolFlow->addPage(m_pSourcePage, tr("图像源"));
     // 20261011 ZJH Q2b-T4 工具库：双击 / 回车 / 空格 = 插到选中工具下方（没选中插到最后）
     connect(m_pToolBox, &ToolBox::toolActivated, this, [this](const QString& strType, const QString& strDisplay) {
         insertTool(strType, strDisplay, currentNode(), nullptr);
@@ -1768,6 +1776,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     }
     m_pCanvas->rebuildScene();
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
+    refreshSourcePage();          // 20261011 ZJH Q2b-T6：「图像源」页换成这个工位
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
     refreshFlowList();
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
@@ -1992,10 +2001,37 @@ void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBrie
     refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区同一时机跟上
 }
 
+void FlowEditController::refreshSourcePage() {
+    if (!m_pSourcePage) return;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261011 ZJH 当前工位
+    if (!pDef) {
+        m_pSourcePage->setText(tr("没有打开工位"));
+        return;
+    }
+    QString strTrigger;   // 20261011 ZJH 触发方式（界面语言）
+    switch (pDef->trigger) {
+    case vision::TriggerMode::Continuous: strTrigger = tr("连续采集"); break;
+    case vision::TriggerMode::Hardware: strTrigger = tr("硬触发"); break;
+    case vision::TriggerMode::Software: strTrigger = tr("软触发"); break;
+    case vision::TriggerMode::Comm: strTrigger = tr("通讯触发"); break;
+    case vision::TriggerMode::Io: strTrigger = tr("IO 触发"); break;
+    }
+    QStringList lst;   // 20261011 ZJH 逐行
+    lst << tr("工位：%1").arg(pDef->strName);
+    lst << tr("相机：%1").arg(pDef->lstCameras.isEmpty() ? tr("（没绑相机）") : pDef->lstCameras.join(tr("、")));
+    lst << tr("触发：%1").arg(strTrigger);
+    lst << tr("等帧超时：%1 毫秒").arg(pDef->nTriggerTimeoutMs);
+    lst << QString();
+    lst << tr("相机、触发与超时在顶栏「设备」里改（改了就生效）");
+    m_pSourcePage->setText(lst.join(QLatin1Char('\n')));
+}
+
 void FlowEditController::refreshWorkspace() {
     if (!m_pWorkspace) return;
     const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
     const vision::Flow flowEff = m_model.effectiveFlow();
+    // 20261011 ZJH 只改了参数（连接 / 断开 / 步进 / 面板改参）不经画布的 modelChanged，可连线种类跟着参数变（读没读源）：工具流程一起重排
+    if (m_pToolFlow) m_pToolFlow->setFlow(flowEff);
     // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
     auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
     const WsModel model = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue);

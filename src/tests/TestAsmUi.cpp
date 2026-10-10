@@ -51,12 +51,16 @@
 #include "PropertyPanel.h"       // 属性面板（点卡片后显示的节点）
 #include "RailBar.h"             // 左栏（切工位）
 #include "RunWindow.h"           // 被测：运行画面
+#include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
+#include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
+#include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
 #include "Solution.h"            // 内存方案
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
 #include "ToolRegistry.h"        // 注册表
 
 #include <QApplication>
+#include <QGridLayout>   // 20261011 ZJH Q2b-T6：查部件在网格里的位置
 #include <QJsonObject>
 #include <QMutex>
 #include <QPushButton>
@@ -91,6 +95,13 @@ int g_nFails = 0;   // 20261010 ZJH 子进程里失败的检查数
 // 20261010 ZJH 子进程里的检查：打一行、记失败
 void expect(bool bOk, const char* szWhat) {
     std::printf("%s %s\n", bOk ? "ok  " : "FAIL", szWhat);
+    std::fflush(stdout);
+    if (!bOk) ++g_nFails;
+}
+
+// 20261011 ZJH Q2b-T6：带一句实测值的断言（不过时把值一起打出来）
+void expect(bool bOk, const char* szWhat, const QString& strDetail) {
+    std::printf("%s %s %s\n", bOk ? "ok  " : "FAIL", szWhat, bOk ? "" : qPrintable(strDetail));
     std::fflush(stdout);
     if (!bOk) ++g_nFails;
 }
@@ -470,11 +481,16 @@ int scenarioSwitch() {
     expect(pBoard && pBoard->isVisible(), "board visible on assembly station");
     pRig->selectStation(kPlain);
     expect(pBoard && !pBoard->isVisible(), "board hidden on plain station");
-    expect(pRig->pEditor->canvasWidget()->isVisible(), "canvas back on plain station");
-    expect(pRig->pEditor->previewWidget()->isVisible(), "preview back on plain station");
+    // 20261011 ZJH Q2b：普通（检测）工位调机态 = MERLIC 两栏——工具流程与工作区露面，自由画布藏着，预览条住在工作区里
+    expect(pRig->pEditor->toolFlowWidget()->isVisible(), "tool flow shown on plain station");
+    expect(pRig->pEditor->workspaceWidget()->isVisible(), "workspace shown on plain station");
+    expect(!pRig->pEditor->canvasWidget()->isVisible(), "free canvas hidden on plain station");
+    expect(pRig->pEditor->previewWidget()->isVisible() && pRig->pEditor->workspaceWidget()->isAncestorOf(pRig->pEditor->previewWidget()),
+           "preview shown inside the workspace on plain station");
     pRig->selectStation(kAsm);
     expect(pBoard && pBoard->isVisible(), "board visible again after switching back");
     expect(!pRig->pEditor->canvasWidget()->isVisible(), "canvas hidden again after switching back");
+    expect(!pRig->pEditor->toolFlowWidget()->isVisible() && !pRig->pEditor->workspaceWidget()->isVisible(), "two columns hidden on assembly station");
     // 20261010 ZJH 回生产态：阶段板下屏
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(300);
@@ -753,6 +769,90 @@ int scenarioTableM10() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q2b-T6：检测工位调机态的 MERLIC 两栏——格子位置、紧凑五步、反复摆不叠、切装配工位回原样再切回来
+int scenarioLayout2b() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QWidget* pFlow = pRig->pEditor->toolFlowWidget();
+    QWidget* pWs = pRig->pEditor->workspaceWidget();
+    auto* pGrid = qobject_cast<QGridLayout*>(pFlow->parentWidget() ? pFlow->parentWidget()->layout() : nullptr);
+    expect(pGrid != nullptr, "panel grid found");
+    if (!pGrid) return 1;
+    // 20261011 ZJH 某部件在网格里的（行, 列, 跨行, 跨列）；不在 = 全 -1
+    auto fnPos = [pGrid](QWidget* w) {
+        const int nIdx = w ? pGrid->indexOf(w) : -1;
+        int r = -1, c = -1, rs = -1, cs = -1;
+        if (nIdx >= 0) pGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);
+        return QString::number(r) + QLatin1Char(',') + QString::number(c) + QLatin1Char(',') + QString::number(rs) + QLatin1Char(',') + QString::number(cs);
+    };
+    auto* pNav = pRig->pWin->findChild<SetupNavigator*>();
+    auto* pVerdict = pRig->pWin->findChild<VerdictBlock*>();
+    auto fnCheckInspection = [&](const char* szWhen) {
+        std::printf("info %s flow=%s lib=%s ws=%s bar=%s nav=%s verdict=%s props=%s\n", szWhen, qPrintable(fnPos(pFlow)), qPrintable(fnPos(pRig->pEditor->toolBoxWidget())),
+                    qPrintable(fnPos(pWs)), qPrintable(fnPos(pRig->pEditor->toolBarWidget())), qPrintable(fnPos(pNav)), qPrintable(fnPos(pVerdict)),
+                    qPrintable(fnPos(pRig->pEditor->propsWidget())));
+        expect(fnPos(pFlow) == QStringLiteral("0,0,5,3"), "tool flow at left top (3 cols, rows 0-4)", fnPos(pFlow));
+        expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("5,0,3,3"), "tool library at left bottom");
+        expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,3,1,6"), "editor bar on top of the workspace");
+        expect(fnPos(pWs) == QStringLiteral("1,3,7,6"), "workspace in the middle (6 cols, rows 1-7)", fnPos(pWs));
+        expect(fnPos(pNav) == QStringLiteral("0,9,1,3"), "compact steps at right top", fnPos(pNav));
+        expect(fnPos(pVerdict) == QStringLiteral("1,9,2,3"), "verdict below the steps", fnPos(pVerdict));
+        expect(fnPos(pRig->pEditor->propsWidget()) == QStringLiteral("3,9,5,3"), "props tabs below the verdict", fnPos(pRig->pEditor->propsWidget()));
+        expect(pNav && pNav->compact() && pNav->height() <= 44, "steps are compact (44 px)");
+        expect(pFlow->isVisible() && pWs->isVisible() && !pRig->pEditor->canvasWidget()->isVisible(), "two columns shown, free canvas hidden");
+    };
+    fnCheckInspection("first");
+    const int nItems = pGrid->count();   // 20261011 ZJH 网格项数（反复摆不许叠出多余项）
+    // 20261011 ZJH 生产 ⇄ 调机来回两趟：位置不变、项数不变
+    for (int i = 0; i < 2; ++i) {
+        AppMode::instance().setMode(AppMode::Mode::Run);
+        pump(200);
+        expect(!pFlow->isVisible() && !pWs->isVisible(), "two columns hidden in run mode");
+        pRig->enterSetup();
+    }
+    fnCheckInspection("after-toggle");
+    expect(pGrid->count() == nItems, "no duplicated grid items after re-layout", QString::number(pGrid->count()) + QStringLiteral(" vs ") + QString::number(nItems));
+    // 20261011 ZJH 切到装配工位：回原样（五步竖排在左、阶段板在中）；再切回来又是两栏
+    pRig->selectStation(kAsm);
+    expect(fnPos(pNav) == QStringLiteral("2,0,3,2") && pNav && !pNav->compact(), "steps back to the left column on assembly station", fnPos(pNav));
+    expect(pRig->pWin->asmBoard() && pRig->pWin->asmBoard()->isVisible(), "stage board on assembly station");
+    expect(fnPos(pRig->pEditor->propsWidget()) == QStringLiteral("0,9,8,3"), "props tabs full height on assembly station");
+    pRig->selectStation(kPlain);
+    fnCheckInspection("back");
+    // 20261011 ZJH 预览条一直住在工作区里（只在启动时换父那一次）
+    expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "preview never leaves the workspace");
+    // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就存一张调机态截图（选中第一个工具；文档 / 人工看效果用，用例本身不依赖）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        // 20261011 ZJH 空工位：用插入入口搭一条「图像源 → 形状匹配 → {卡尺, 斑点} → 判定」再截（与工具库双击同一条路）
+        auto* pView = pRig->pEditor->toolFlowView();
+        if (pView && pView->shownNodes().size() <= 1) {
+            QString strWhy;
+            const QString strSrc = pView->shownNodes().isEmpty() ? pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy)
+                                                                 : pView->shownNodes().first();
+            const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+            const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strShape, &strWhy);
+            const QString strBlob = pRig->pEditor->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strShape, &strWhy);
+            const QString strJudge = pRig->pEditor->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strCal, &strWhy);
+            pump(200);
+            pRig->pEditor->connectParam(strJudge, QStringLiteral("useNodes"), strCal, QStringLiteral("ok"), &strWhy);
+            pRig->pEditor->connectParam(strJudge, QStringLiteral("rule1Left"), strCal, QStringLiteral("value"), &strWhy);
+            pRig->pEditor->connectParam(strJudge, QStringLiteral("useNodes"), strBlob, QStringLiteral("ok"), &strWhy);
+            pump(200);
+            pView->clickNode(strCal);
+        } else if (pView && !pView->shownNodes().isEmpty()) {
+            pView->clickNode(pView->shownNodes().size() > 1 ? pView->shownNodes().at(1) : pView->shownNodes().first());
+        }
+        pump(300);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q2b-inspection-setup.png"));
+        std::printf("info shot saved\n");
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -817,6 +917,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("inspector")) nRc = scenarioInspector();   // 20261011 ZJH Q2a-T8
     else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
+    else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -877,4 +978,11 @@ TEST_CASE("Q2a-T11 拍照位置表（Q1 M10）：中枢忙被拒后改动留着�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tablem10")));
+}
+
+TEST_CASE("Q2b-T6 检测工位调机态照 MERLIC 两栏：工具流程 + 工具库在左、工作区在中、五步紧凑条 + 判定块 + 页签在右；生产调机来回不叠；切装配工位回原样再切回来") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("layout2b"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
 }

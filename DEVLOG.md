@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 06:25 - Q2b-T6 调机态检测工位改 MERLIC 两栏
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`（placeSetupLayout：检测工位左 3 列工具流程 + 工具库、中 6 列顶栏 + 工作区、右 3 列紧凑五步 + 判定块 + 页签；装配工位原样；预览条启动时放进工作区）、
+  `src/09界面/设置导航/SetupNavigator.h/.cpp`（紧凑模式）、`src/09界面/编辑器/FlowEditController.h/.cpp`（「图像源」页、参数改动后工具流程重排）、`src/09界面/工具流程/ToolFlowView.cpp`（选中蓝底、滚动区底色）、
+  `src/tests/TestAsmUi.cpp`（切工位场景改新版面、场景 layout2b、截图）、新建 `docs/superpowers/screenshots/2026-10-11-q2b-inspection-setup.png`
+- **修改类型**: 修改
+- **修改内容**: 调机态按工位切版面：检测工位照 MERLIC 两栏（原型第 7 版），装配工位不变；生产 ⇄ 调机来回、检测 ⇄ 装配切换都整套重摆不叠；五处变异核验全红。
+- **关联功能**: Q2b 调机界面
+
 ### 06:06 - Q2b-T5 工具工作区
 - **修改文件**: 新建 `src/09界面/工具流程/ToolWorkspace.h/.cpp`；修改 `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`（卡片带另一头的键）、`src/09界面/编辑器/FlowEditController.h/.cpp`（持有工作区、refreshWorkspace、setParamValue）、
   `src/09界面/CMakeLists.txt`、`src/tests/TestToolFlowUi.cpp`（场景 workspace）

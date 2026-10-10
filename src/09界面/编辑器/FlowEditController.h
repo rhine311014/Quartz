@@ -64,6 +64,7 @@
 #include <memory>       // 20261007 ZJH P2-5a：m_pBvEdit
 
 class QCloseEvent;
+class QLabel;       // 20261011 ZJH Q2b-T6：「图像源」页
 class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
 class QSplitter;
 class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
@@ -483,6 +484,8 @@ private:
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
+    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）
+    void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;
