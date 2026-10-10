@@ -31,6 +31,11 @@ add_library(quartz_assembly STATIC
     AsmSimStage.cpp
     AsmPlcMotion.h
     AsmPlcMotion.cpp
+    # 20261010 ZJH Q1-7 触发中枢（动作校验、忙、品种、临时参数下发、完成整理）与 PLC 命令字轮询（握手状态机）
+    AsmTriggerHub.h
+    AsmTriggerHub.cpp
+    AsmPlcPoller.h
+    AsmPlcPoller.cpp
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

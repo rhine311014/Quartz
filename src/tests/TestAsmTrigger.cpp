@@ -1,0 +1,324 @@
+// 20261010 ZJH Q1-7 触发中枢与 PLC 通用映射（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.5、§5.6）的规格用例。
+//
+// 压舱的四条：
+//   ① 中枢：只认动作 1–5；同一时刻只跑一个动作（忙拒、回复后才放）；品种号先换再跑、越界拒；回复的四种结局各自映射错误码；
+//      动作与来源经 requestRun 的临时参数下发（跑完自动恢复），件号随请求走；
+//   ② 结果：计算取对位计算的目标轴位与产品偏差，全流程取闭环的目标轴位、复检的残差与闭环次数；第一个判 NG 的工步定错误码；
+//   ③ PLC 握手：命令字 0 → 非 0 才接；状态 0 → 1 → 2 / 3 / 4；结果字先于状态字写；PLC 清命令字后状态回 0；忙时来的命令回 4 / 忙；
+//   ④ 轮询线程起停干净，读失败不乱写。
+#include <doctest/doctest.h>
+#include "AsmPlcCodec.h"      // 地址表
+#include "AsmPlcPoller.h"     // 被测：PLC 命令字轮询
+#include "AsmTestSupport.h"   // 内存寄存器
+#include "AsmTriggerHub.h"    // 被测：触发中枢
+#include "AsmTrunk.h"         // 主干节点名
+#include <QElapsedTimer>
+#include <QMutex>
+#include <QTemporaryDir>
+#include <QThread>
+#include <functional>
+#include <memory>
+#include <string>
+
+using namespace quartz::assembly;
+using quartz::align::Axis3;
+using quartz::test::AsmMemoryIo;
+using quartz::vision::RunOutcome;
+using quartz::vision::RunReply;
+using quartz::vision::RunReplyFn;
+using quartz::vision::RunRequest;
+
+namespace {
+
+constexpr int kB = 100;   // 20261010 ZJH 用例基址
+
+// 20261010 ZJH 假运行口：记下请求与回调，用例手动回复（确定性地造忙、造各种结局）
+class FakeRunPort : public IAsmRunPort {
+public:
+    bool requestRun(const RunRequest& req, RunReplyFn fn, QString* pErr) override {
+        QMutexLocker lock(&m_mutex);
+        if (m_bReject) { if (pErr) *pErr = QStringLiteral("工位没在跑"); return false; }
+        m_vecReq.push_back(req);
+        m_fnPending = std::move(fn);
+        return true;
+    }
+    void abortRequest(quint64 nReqId) override { QMutexLocker lock(&m_mutex); m_vecAborted.push_back(nReqId); }
+    // 20261010 ZJH 回复最近一个请求
+    void reply(RunOutcome outcome, const QHash<QString, QVariantList>& scalars = {}, bool bOk = true) {
+        RunReplyFn fn;
+        RunReply r;
+        {
+            QMutexLocker lock(&m_mutex);
+            fn = std::move(m_fnPending);
+            m_fnPending = nullptr;
+            r.nReqId = m_vecReq.isEmpty() ? 0 : m_vecReq.last().nReqId;
+        }
+        r.outcome = outcome;
+        r.scalars = scalars;
+        r.rec.bOk = bOk;
+        r.rec.nRunSeq = 42;
+        if (fn) fn(r);
+    }
+    int requests() { QMutexLocker lock(&m_mutex); return static_cast<int>(m_vecReq.size()); }
+    RunRequest lastRequest() { QMutexLocker lock(&m_mutex); return m_vecReq.last(); }
+    QVector<quint64> aborted() { QMutexLocker lock(&m_mutex); return m_vecAborted; }
+    void setReject(bool b) { QMutexLocker lock(&m_mutex); m_bReject = b; }
+private:
+    QMutex m_mutex;
+    QVector<RunRequest> m_vecReq;
+    QVector<quint64> m_vecAborted;
+    RunReplyFn m_fnPending;
+    bool m_bReject = false;
+};
+
+// 20261010 ZJH 中枢夹具：两个品种的运行时 + 假运行口
+struct HubRig {
+    QTemporaryDir tmp;
+    std::shared_ptr<AsmRuntime> pRt;
+    FakeRunPort port;
+    std::unique_ptr<AsmTriggerHub> pHub;
+    HubRig() {
+        AssemblyDef def;
+        def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+        pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
+        QStringList lstWarn;
+        pRt->open(&lstWarn);
+        pHub = std::make_unique<AsmTriggerHub>(pRt, &port);
+    }
+};
+
+// 20261010 ZJH 临时参数里某个键的值（没有返回无效）
+QVariant overrideOf(const RunRequest& req, const QString& strNode, const QString& strKey) {
+    for (const quartz::vision::RunOverride& ov : req.vecOverrides) {
+        if (ov.strNode == strNode && ov.strKey == strKey) return ov.value;
+    }
+    return QVariant();
+}
+
+// 20261010 ZJH 一个标量
+QVariantList v(const QVariant& x) { return QVariantList{x}; }
+
+bool waitUntil(const std::function<bool()>& fn, int nMaxMs = 3000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMaxMs) {
+        if (fn()) return true;
+        QThread::msleep(2);
+    }
+    return fn();
+}
+
+}   // namespace
+
+TEST_CASE("Q1-7 中枢: 合法动作经临时参数下发（动作、来源、件号、回传节点），忙时拒，回复后放") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, -1, 77}, &nReq, &eErr, &strMsg));
+    CHECK(nReq != 0);
+    CHECK(rig.pHub->busy());
+    REQUIRE(rig.port.requests() == 1);
+    const RunRequest req = rig.port.lastRequest();
+    CHECK(req.nReqId == nReq);
+    CHECK(req.nPartNo == 77);
+    CHECK(req.bFire);
+    CHECK(overrideOf(req, trunk::kAction, QStringLiteral("action")).toInt() == 3);
+    CHECK(overrideOf(req, trunk::kAction, QStringLiteral("source")).toInt() == static_cast<int>(AsmSource::Plc));
+    CHECK(req.lstCaptureNodes.contains(trunk::kSolve));
+    CHECK(req.lstCaptureNodes.contains(trunk::kLoop));
+    CHECK(req.lstCaptureNodes.contains(trunk::kRecheck));
+    // 20261010 ZJH 忙：再来一个被拒
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::Busy);
+    CHECK(rig.port.requests() == 1);
+    // 20261010 ZJH 回复：放开，完成记录与监听都拿到
+    AsmCompletion got;
+    int nCalls = 0;
+    rig.pHub->addListener([&](const AsmCompletion& c) { got = c; ++nCalls; });
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("对位计算.ok"), v(true)}, {QStringLiteral("对位计算.axisX"), v(1.5)},
+                                      {QStringLiteral("对位计算.axisY"), v(-2.0)}, {QStringLiteral("对位计算.axisD"), v(0.25)},
+                                      {QStringLiteral("对位计算.dX"), v(0.1)}, {QStringLiteral("对位计算.dY"), v(0.2)}, {QStringLiteral("对位计算.dD"), v(0.3)}});
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK(nCalls == 1);
+    CHECK(got.bOk);
+    CHECK(got.eErr == AsmErr::None);
+    CHECK(got.bHasAxis);
+    CHECK(got.axisOut.dX == doctest::Approx(1.5));
+    CHECK(got.axisOut.dD == doctest::Approx(0.25));
+    CHECK(got.bHasDev);
+    CHECK(got.poseDev.dY == doctest::Approx(0.2));
+    CHECK(rig.pHub->last().nReqId == nReq);
+    CHECK(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));   // 20261010 ZJH 放开后能再触发
+}
+
+TEST_CASE("Q1-7 中枢: 动作 0 / 6 回未知命令、不下发") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::None, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::UnknownCommand);
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(6), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::UnknownCommand);
+    CHECK(rig.port.requests() == 0);
+    CHECK_FALSE(rig.pHub->busy());
+}
+
+TEST_CASE("Q1-7 中枢: 品种号先换再跑；越界回品种号越界、不下发、不忙") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(rig.pRt->def().nProduct == 1);
+    CHECK(rig.pRt->vars().product() == QStringLiteral("B"));
+    rig.port.reply(RunOutcome::Done);
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 5, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::ProductOutOfRange);
+    CHECK(rig.port.requests() == 1);
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK(rig.pRt->def().nProduct == 1);
+}
+
+TEST_CASE("Q1-7 中枢: 回复结局映射——超时 / 被拒为配置错、中止为被中止；工位拒绝上膛时不忙") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Timeout);
+    CHECK(rig.pHub->last().eErr == AsmErr::Config);
+    CHECK_FALSE(rig.pHub->last().bOk);
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Aborted);
+    CHECK(rig.pHub->last().eErr == AsmErr::Aborted);
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Rejected);
+    CHECK(rig.pHub->last().eErr == AsmErr::Config);
+    rig.port.setReject(true);
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::Config);
+    CHECK_FALSE(rig.pHub->busy());
+}
+
+TEST_CASE("Q1-7 中枢: 全流程取闭环的轴位与次数、复检的残差；第一个判 NG 的工步定错误码；中止转给工位") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.pHub->abort();
+    CHECK(rig.port.aborted() == QVector<quint64>{nReq});
+    rig.port.reply(RunOutcome::Done,
+                   {{QStringLiteral("拍照定位·目标.ok"), v(true)},
+                    {QStringLiteral("闭环对位.ok"), v(true)}, {QStringLiteral("闭环对位.loops"), v(3)},
+                    {QStringLiteral("闭环对位.axisX"), v(10.0)}, {QStringLiteral("闭环对位.axisY"), v(20.0)}, {QStringLiteral("闭环对位.axisD"), v(0.5)},
+                    {QStringLiteral("复检.ok"), v(false)}, {QStringLiteral("复检.err"), v(static_cast<int>(AsmErr::RecheckOutOfTol))},
+                    {QStringLiteral("复检.dX"), v(0.007)}, {QStringLiteral("复检.dY"), v(-0.001)}, {QStringLiteral("复检.dD"), v(0.0)}},
+                   false);
+    const AsmCompletion c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.eErr == AsmErr::RecheckOutOfTol);
+    CHECK(c.nLoops == 3);
+    CHECK(c.bHasAxis);
+    CHECK(c.axisOut.dY == doctest::Approx(20.0));
+    CHECK(c.bHasDev);
+    CHECK(c.poseDev.dX == doctest::Approx(0.007));
+}
+
+TEST_CASE("Q1-7 PLC 握手: 命令 3 → 忙 1、回显 3、件号 / 品种带进中枢；完成后先写结果再写状态 2；清命令字后状态回 0") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    io.poke(kB + plcmap::kProduct, {2});           // 20261010 ZJH 品种 2（1 起）= 下标 1
+    io.poke(kB + plcmap::kPartNo, {77, 0});        // 20261010 ZJH 件号 77
+    io.poke(kB + plcmap::kCmd, {3});               // 20261010 ZJH 计算
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+    CHECK(io.peek(kB + plcmap::kEcho) == 3);
+    REQUIRE(rig.port.requests() == 1);
+    CHECK(rig.port.lastRequest().nPartNo == 77);
+    CHECK(rig.pRt->def().nProduct == 1);
+    poller.pollOnce();   // 20261010 ZJH 还没完成：不动
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+    io.clearWriteLog();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("对位计算.ok"), v(true)}, {QStringLiteral("对位计算.axisX"), v(1.234)},
+                                      {QStringLiteral("对位计算.axisY"), v(0.0)}, {QStringLiteral("对位计算.axisD"), v(-0.5)},
+                                      {QStringLiteral("对位计算.dX"), v(0.0)}, {QStringLiteral("对位计算.dY"), v(0.0)}, {QStringLiteral("对位计算.dD"), v(0.0)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    CHECK(io.peek(kB + plcmap::kErr) == 0);
+    Axis3 out;
+    REQUIRE(decodeAxis(io.peek(kB + plcmap::kAxisOut, 6), 0, &out));
+    CHECK(out.dX == doctest::Approx(1.234));
+    CHECK(out.dD == doctest::Approx(-0.5));
+    // 20261010 ZJH 写序：结果块（B+20）在状态字（B+10）之前
+    const auto log = io.writeLog();
+    int nResultAt = -1, nStatusAt = -1;
+    for (int i = 0; i < log.size(); ++i) {
+        if (log.at(i).first == kB + plcmap::kAxisOut && nResultAt < 0) nResultAt = i;
+        if (log.at(i).first == kB + plcmap::kStatus && nStatusAt < 0) nStatusAt = i;   // 20261010 ZJH 第一次写状态字（提前写一次也算错）
+    }
+    CHECK(nResultAt >= 0);
+    CHECK(nStatusAt > nResultAt);
+    // 20261010 ZJH 命令字没清：保持 2；清了：回 0
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
+    CHECK(rig.port.requests() == 1);   // 20261010 ZJH 同一个命令只接一次
+}
+
+TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中枢忙时回 4 / 1") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    io.poke(kB + plcmap::kCmd, {9});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::UnknownCommand));
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
+    // 20261010 ZJH NG：超限
+    io.poke(kB + plcmap::kCmd, {3});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("对位计算.ok"), v(false)}, {QStringLiteral("对位计算.err"), v(static_cast<int>(AsmErr::OverRun))}}, false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusNg);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::OverRun));
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    // 20261010 ZJH 中枢被手动动作占着：PLC 命令回 4 / 忙
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    io.poke(kB + plcmap::kCmd, {1});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Busy));
+}
+
+TEST_CASE("Q1-7 PLC 握手: 读失败这一拍什么都不写；轮询线程起停干净、自己走完一次握手") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 2);
+    io.poke(kB + plcmap::kCmd, {1});
+    io.setFailRead(true);
+    io.clearWriteLog();
+    poller.pollOnce();
+    CHECK(io.writeLog().isEmpty());
+    io.setFailRead(false);
+    QString strErr;
+    REQUIRE(poller.start(&strErr));
+    REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy; }));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});
+    REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk; }));
+    io.poke(kB + plcmap::kCmd, {0});
+    REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle; }));
+    poller.stop();
+    poller.stop();   // 20261010 ZJH 幂等
+}

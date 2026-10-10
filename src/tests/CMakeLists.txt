@@ -699,6 +699,8 @@ add_executable(quartz_tests
     TestAsmEngine.cpp
     # 20261010 ZJH Q1-6 运动输出适配器（编解码 × 1000 远离零 / 低字在前 / 超范围拒、仿真平台走到率 / 超时 / 停止、PLC 四相握手 / 超时 / 停止 / 通道故障）
     TestAsmMotion.cpp
+    # 20261010 ZJH Q1-7 触发中枢（动作校验、忙、品种、结局映射、结果取法、中止）与 PLC 命令字握手（状态 0→1→2/3/4→0、结果先于状态、忙 / 未知命令、轮询线程）
+    TestAsmTrigger.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

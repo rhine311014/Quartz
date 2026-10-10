@@ -2,6 +2,16 @@
 
 ## [2026-10-10]
 
+### 20:26 - Q1-7 触发中枢与 PLC 通用映射
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`、`AsmPlcPoller.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrigger.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 触发中枢 `AsmTriggerHub`：只认动作 1–5、原子抢占「同一时刻只跑一个」、要换品种先换、动作与来源经 `requestRun` 临时参数下发（件号随请求）、回传主干各工步标量；
+  回复整理成「完成」（计算取对位计算的轴位与产品偏差，全流程取闭环轴位与次数、复检残差；第一个自报 ok = 假的工步定错误码；超时 / 被拒为配置错、中止为被中止），先放开忙再通知监听者；
+  `AsmRunnerPort` 把 StationRunner 包成运行口。PLC 命令字轮询 `AsmPlcPoller`：自己一条线程，空闲时命令字 0 → 非 0 才接（先报忙 1 + 回显），完成后先写结果块 B+20..32、再写错误码与回显、最后写状态 2 / 3 / 4，
+  PLC 清命令字后回 0；未知命令 4 / 2、中枢忙 4 / 1、超限 / 没收敛 / 复检超差判 3；中枢回调只记下完成，写 PLC 都在轮询线程上（回复回调不许写 PLC）。
+  用例 `TestAsmTrigger` 8 例全过；这次没先跑出红灯，补做三处变异（去掉忙检查、状态字提前写、不等清命令字）——第二处原写序断言抓不到，改成「第一次写状态字在结果块之后」后三处全红、还原后全绿。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 触发源
+
 ### 20:19 - Q1-6 运动输出适配器
 - **修改文件**: `src/01视觉内核/装配/AsmPlcCodec.h/.cpp`、`AsmSimStage.h/.cpp`、`AsmPlcMotion.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/AsmTestSupport.h`（新建，内存寄存器夹具）、`src/tests/TestAsmMotion.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增

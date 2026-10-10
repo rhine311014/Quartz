@@ -1,0 +1,202 @@
+// 20261010 ZJH Q1-7 触发中枢（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.6）
+#include "AsmTriggerHub.h"
+#include "AsmTrunk.h"         // 主干节点名
+#include <QCoreApplication>   // QCoreApplication::translate
+#include <QMutexLocker>
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261010 ZJH 回传节点里某个标量（没有返回无效 QVariant）
+QVariant scalarOf(const QHash<QString, QVariantList>& map, const QString& strNode, const char* szKey) {
+    const QVariantList lst = map.value(strNode + QLatin1Char('.') + QLatin1String(szKey));   // 20261010 ZJH 「节点.字段」
+    return lst.isEmpty() ? QVariant() : lst.first();
+}
+
+// 20261010 ZJH 节点的三个数（axisX/Y/D 或 dX/dY/dD）都在才算有
+bool tripleOf(const QHash<QString, QVariantList>& map, const QString& strNode, const char* szX, const char* szY, const char* szD,
+              double* pX, double* pY, double* pD) {
+    const QVariant vX = scalarOf(map, strNode, szX), vY = scalarOf(map, strNode, szY), vD = scalarOf(map, strNode, szD);
+    if (!vX.isValid() || !vY.isValid() || !vD.isValid()) return false;   // 20261010 ZJH 缺一个都不算
+    *pX = vX.toDouble();
+    *pY = vY.toDouble();
+    *pD = vD.toDouble();
+    return true;
+}
+
+}   // namespace
+
+AsmTriggerHub::AsmTriggerHub(std::shared_ptr<AsmRuntime> pRuntime, IAsmRunPort* pPort) : m_pRuntime(std::move(pRuntime)), m_pPort(pPort) {}
+
+bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, QString* pMsg) {
+    // 20261010 ZJH 统一的失败出口
+    auto fail = [pErr, pMsg](AsmErr e, const QString& strMsg) {
+        if (pErr) *pErr = e;
+        if (pMsg) *pMsg = strMsg;
+        return false;
+    };
+    // 20261010 ZJH ① 动作只认 1–5（0 / 越界：PLC 写错了或界面传错了，不下发——动作参数是枚举，越界值在工位那边也上不了膛）
+    AsmAction eAction = AsmAction::None;   // 20261010 ZJH 校验过的动作
+    if (!actionFromInt(static_cast<int>(req.eAction), &eAction)) {
+        return fail(AsmErr::UnknownCommand, QCoreApplication::translate("AsmTriggerHub", "未知动作 %1").arg(static_cast<int>(req.eAction)));
+    }
+    if (!m_pRuntime || !m_pPort) return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "触发中枢没有接上装配工位"));
+    // 20261010 ZJH ② 同一时刻只跑一个动作：原子抢占
+    bool bExpected = false;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
+        return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行上一个动作").arg(m_pRuntime->station()));
+    }
+    // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份；位置工位的模板按品种号随请求下发）
+    if (req.nProduct >= 0 && req.nProduct != m_pRuntime->def().nProduct) {
+        QString strErr;   // 20261010 ZJH 换不了的原因
+        if (!m_pRuntime->selectProduct(req.nProduct, &strErr)) {
+            m_bBusy.store(false);   // 20261010 ZJH 放开
+            return fail(AsmErr::ProductOutOfRange, strErr);
+        }
+    }
+    // 20261010 ZJH ④ 组请求：动作与来源走临时参数（跑完运行器按镜像恢复），回传主干各工步的标量
+    vision::RunRequest rr;
+    rr.nReqId = m_nNextReq.fetch_add(1) + 1;   // 20261010 ZJH 请求号从 1 起
+    rr.nPartNo = req.nPartNo;                  // 20261010 ZJH 件号随请求（节拍帧不打号）
+    rr.vecOverrides = {vision::RunOverride{trunk::kAction, QStringLiteral("action"), static_cast<int>(eAction)},
+                       vision::RunOverride{trunk::kAction, QStringLiteral("source"), static_cast<int>(req.eSource)}};
+    rr.lstCaptureNodes = {trunk::kAction, trunk::kCapTarget, trunk::kCapObject, trunk::kSolve, trunk::kLoop, trunk::kRecheck};
+    rr.nTimeoutMs = 2000;   // 20261010 ZJH 等节拍帧（节拍器当场出帧，2 s 只防工位卡死）
+    rr.bFire = true;        // 20261010 ZJH 上膛即触发
+    {
+        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 记下在跑的请求（回复时配对）
+        m_reqRunning = req;
+        m_reqRunning.eAction = eAction;
+        m_nReqRunning = rr.nReqId;
+    }
+    QString strErr;   // 20261010 ZJH 上膛失败的原因
+    if (!m_pPort->requestRun(rr, [this](const vision::RunReply& r) { onReply(r); }, &strErr)) {
+        { QMutexLocker lock(&m_mutex); m_nReqRunning = 0; }
+        m_bBusy.store(false);   // 20261010 ZJH 放开
+        return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "装配工位没接这一下：%1").arg(strErr));
+    }
+    if (pReqId) *pReqId = rr.nReqId;   // 20261010 ZJH 交回请求号
+    if (pErr) *pErr = AsmErr::None;
+    return true;   // 20261010 ZJH 已下发
+}
+
+bool AsmTriggerHub::busy() const {
+    return m_bBusy.load();   // 20261010 ZJH 忙
+}
+
+void AsmTriggerHub::abort() {
+    quint64 nReq = 0;   // 20261010 ZJH 在跑的请求号
+    { QMutexLocker lock(&m_mutex); nReq = m_nReqRunning; }
+    // 20261010 ZJH 锁外调：abortRequest 可能当场在本线程上回复（回复要取 m_mutex），持锁调会自锁
+    if (nReq != 0 && m_pPort) m_pPort->abortRequest(nReq);
+}
+
+int AsmTriggerHub::addListener(CompletionFn fn) {
+    QMutexLocker lock(&m_mutex);          // 20261010 ZJH 锁
+    const int nId = ++m_nNextListener;    // 20261010 ZJH 登记号
+    m_mapListeners.insert(nId, std::move(fn));
+    return nId;
+}
+
+void AsmTriggerHub::removeListener(int nId) {
+    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+    m_mapListeners.remove(nId);
+}
+
+AsmCompletion AsmTriggerHub::last() const {
+    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+    return m_last;                 // 20261010 ZJH 拷贝
+}
+
+void AsmTriggerHub::onReply(const vision::RunReply& reply) {
+    AsmCompletion c;   // 20261010 ZJH 这一次的完成
+    {
+        QMutexLocker lock(&m_mutex);
+        c.req = m_reqRunning;   // 20261010 ZJH 原请求
+    }
+    c.nReqId = reply.nReqId;
+    c.outcome = reply.outcome;
+    c.nRunSeq = reply.rec.nRunSeq;
+    switch (reply.outcome) {
+    case vision::RunOutcome::Done: {
+        c.bOk = reply.rec.bOk;   // 20261010 ZJH 先按工位的判定
+        // 20261010 ZJH 第一个判 NG 的工步（按执行顺序）定错误码与原因
+        const QStringList lstOrder = {trunk::kAction, trunk::kCapTarget, trunk::kCapObject, trunk::kSolve, trunk::kLoop, trunk::kRecheck};
+        for (const QString& strNode : lstOrder) {
+            const QVariant vOk = scalarOf(reply.scalars, strNode, "ok");   // 20261010 ZJH 这一步的 ok（没跑的没有）
+            if (!vOk.isValid() || vOk.toBool()) continue;                   // 20261010 ZJH 没跑或通过
+            c.bOk = false;
+            const int nErr = scalarOf(reply.scalars, strNode, "err").toInt();   // 20261010 ZJH 工步自报的错误码
+            c.eErr = nErr > 0 ? static_cast<AsmErr>(nErr) : AsmErr::ComputeFailed;
+            for (const vision::NodeReport& nr : reply.rec.report.nodes) {
+                if (nr.strName == strNode) { c.strErr = nr.strErr; break; }   // 20261010 ZJH 原因取节点报告
+            }
+            if (c.strErr.isEmpty()) c.strErr = strNode + QStringLiteral("：") + errText(c.eErr);   // i18n: skip（节点名与错误名拼接）
+            break;
+        }
+        // 20261010 ZJH 工位判 NG 却没有哪个工步自报 ok = 假：有节点出错（异常、配置错）
+        if (!c.bOk && c.eErr == AsmErr::None) {
+            c.eErr = AsmErr::Config;
+            for (const vision::NodeReport& nr : reply.rec.report.nodes) {
+                if (nr.status != abi::ToolStatus::Ok && nr.status != abi::ToolStatus::Skipped) {
+                    c.strErr = nr.strName + QStringLiteral("：") + nr.strErr;   // i18n: skip（节点名与原因拼接）
+                    break;
+                }
+            }
+        }
+        // 20261010 ZJH 结果：按动作取对应工步的输出
+        double dX = 0.0, dY = 0.0, dD = 0.0;   // 20261010 ZJH 临时
+        const AsmAction eAct = c.req.eAction;   // 20261010 ZJH 动作
+        if (eAct == AsmAction::Compute) {
+            if (tripleOf(reply.scalars, trunk::kSolve, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            if (tripleOf(reply.scalars, trunk::kSolve, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
+        }
+        if (eAct == AsmAction::Full) {
+            if (tripleOf(reply.scalars, trunk::kLoop, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.nLoops = scalarOf(reply.scalars, trunk::kLoop, "loops").toInt();
+        }
+        if (eAct == AsmAction::Recheck || eAct == AsmAction::Full) {
+            if (tripleOf(reply.scalars, trunk::kRecheck, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
+        }
+        if (c.bOk) c.eErr = AsmErr::None;   // 20261010 ZJH 通过：没有错误码
+        break;
+    }
+    case vision::RunOutcome::Aborted:
+        c.bOk = false;
+        c.eErr = AsmErr::Aborted;    // 20261010 ZJH 被中止
+        c.strErr = reply.strErr;
+        break;
+    case vision::RunOutcome::Timeout:
+    case vision::RunOutcome::Rejected:
+        c.bOk = false;
+        c.eErr = AsmErr::Config;     // 20261010 ZJH 节拍帧都没等到 / 临时参数上不去：工位本身的问题
+        c.strErr = reply.strErr;
+        break;
+    }
+    QList<CompletionFn> lstFns;   // 20261010 ZJH 监听者（锁外调）
+    {
+        QMutexLocker lock(&m_mutex);
+        m_last = c;              // 20261010 ZJH 最近一次完成
+        m_nReqRunning = 0;       // 20261010 ZJH 没有在跑的了
+        lstFns = m_mapListeners.values();
+    }
+    m_bBusy.store(false);   // 20261010 ZJH 先放开、再通知（监听者看到完成时，中枢已经能接下一个）
+    for (const CompletionFn& fn : lstFns) {
+        if (fn) fn(c);      // 20261010 ZJH 监听者只拷数据、唤醒自己的线程
+    }
+}
+
+bool AsmRunnerPort::requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) {
+    if (!m_pRunner) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmTriggerHub", "没有工位运行器");
+        return false;
+    }
+    return m_pRunner->requestRun(req, std::move(fn), pErr);   // 20261010 ZJH 原样转
+}
+
+void AsmRunnerPort::abortRequest(quint64 nReqId) {
+    if (m_pRunner) m_pRunner->abortRequest(nReqId);   // 20261010 ZJH 原样转
+}
+
+}   // namespace quartz::assembly
