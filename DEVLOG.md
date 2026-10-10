@@ -2,6 +2,15 @@
 
 ## [2026-10-11]
 
+### 00:34 - Q2a-T1 计算链拆成五步
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmPipeline.h/.cpp`、`src/tests/TestAsmPipeline.cpp`、`docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md`、
+  `docs/superpowers/plans/2026-10-11-q2a-align-node-library.md`、`docs/superpowers/research/2026-10-11-q2-survey-*.md`（四份调研原文）；修改 `src/01视觉内核/装配/AsmCompute.cpp`、两处 CMakeLists
+- **修改类型**: 新增 / 重构
+- **修改内容**: Q2 开工（用户 10-11「直接从Q2开始开发到Q16」，拆 Q2a / Q2b / Q2c 三段）。Q2a 设计：对位节点库、标定、检查器与重放、阶段卡槽。
+  T1：Q1 的整块计算 computeAssembly 切成五个纯函数——像素→世界、补偿、对位求解、超限与精度判定、运动输出；a0 显式放进世界点；computeAssembly 改成五步组合。
+  用例 4 条先红后绿（五步组合与原实现逐位相同 N = 1 / 2 / 4 / 6、像素→世界对照对位库、判定、点名失败同码），装配用例 113 条全绿。
+- **关联功能**: Q2a 装配侧 · 节点库
+
 ### 00:04 - Q1 本地合并进 main
 - **修改文件**: 合并分支 `worktree-q1-assembly-engine`（22 个提交）进 `main`，合并提交 `85dd8b1`；`HANDOFF.md`、`DEVLOG.md`（记合并）
 - **修改类型**: 合并
