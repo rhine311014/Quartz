@@ -152,6 +152,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (hit.format == vision::NodeRefFormat::NameList) c.strLabel = fieldLabel(registry, pSrc->strType, QLatin1String(abi::kFieldOk));   // 20261011 ZJH 点名：读它的「通过」
         else if (hit.target.strField.isEmpty()) c.strLabel = wsText("整个工具");                                                            // 20261011 ZJH 整节点引用
         else c.strLabel = fieldLabel(registry, pSrc->strType, hit.target.strField);
+        c.strOtherKey = hit.target.strField;   // 20261011 ZJH 源的字段
         m.vecPred.push_back(c);
     }
     const QStringList lstPred = flowEff.predecessors(strNode);   // 20261011 ZJH 前驱（边的顺序）
@@ -184,7 +185,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
             if (hit.target.strNode != strNode) continue;
             QString strTab = hit.target.strField;                                                        // 20261011 ZJH 出自哪个结果页签
             if (hit.format == vision::NodeRefFormat::NameList) strTab = QLatin1String(abi::kFieldOk);    // 20261011 ZJH 点名读「通过」
-            m.vecSucc.push_back(WsCard{strN, pN->strType, paramLabel(vecSpecsN, hit.strKey), strTab, ToolEdgeKind::Data});
+            m.vecSucc.push_back(WsCard{strN, pN->strType, paramLabel(vecSpecsN, hit.strKey), strTab, ToolEdgeKind::Data, hit.strKey});   // 20261011 ZJH 带上读它的参数键（断开用）
         }
         const QStringList lstPredN = flowEff.predecessors(strN);
         if (!lstPredN.isEmpty() && lstPredN.first() == strNode && vision::followsBase(pN->strType, pN->params, &registry)) {

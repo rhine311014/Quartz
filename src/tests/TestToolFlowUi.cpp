@@ -5,6 +5,7 @@
 // 场景：
 //   edit   Q2b-T3 编辑器的写入口：插入工具（接在锚点下、自动连图、进方案、一步撤销）、连接参数（在上游 / 要先加边）、断开（边的去留）、触发增删
 //   flow   Q2b-T4 工具流程视图：列全工具、选中双向同步不回声、工具库双击插入、拖放、搜索、缩放、斜纹、Del 与撤销快捷键
+//   workspace  Q2b-T5 工具工作区：没选时说一句；页签与卡片跟着选中；连接自 / 连接至 / 放置区 / 断开都写进方案；数值步进；触发增删；双击卡片切换
 #include <doctest/doctest.h>
 
 #include "FlowCanvasModel.h"     // 草稿
@@ -18,6 +19,7 @@
 #include "ToolBox.h"             // 工具库（双击插入）
 #include "ToolFlowGeometry.h"    // 连线分类
 #include "ToolFlowView.h"        // 被测：工具流程视图
+#include "ToolWorkspace.h"       // 被测：工具工作区
 #include "ToolRegistry.h"        // 注册表
 
 #include <QApplication>
@@ -286,6 +288,96 @@ int scenarioFlow(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH 场景 workspace（Q2b-T5）
+int scenarioWorkspace(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    expect(pWs != nullptr, "editor owns a workspace");
+    if (!pWs) return 1;
+    // 20261011 ZJH ① 没选工具：模型无效（工作区说一句怎么开始）
+    expect(!pWs->model().bValid, "nothing selected: empty workspace");
+    // 20261011 ZJH ② 选判定：参数页签里有点名与规则；在「连接自…」里选卡尺的「通过」→ 方案里 useNodes = 卡尺，前序卡片出现卡尺
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(50);
+    expect(pWs->model().bValid && pWs->model().strNode == QStringLiteral("判定"), "workspace follows the selection");
+    expect(pWs->paramTabKeys().contains(QStringLiteral("useNodes")) && pWs->paramTabKeys().contains(QStringLiteral("rule1Left")), "judge tabs listed",
+           pWs->paramTabKeys().join(QLatin1Char(',')));
+    expect(pWs->chooseSource(QStringLiteral("useNodes"), QStringLiteral("卡尺"), QStringLiteral("ok")), "choose a source from the menu");
+    pump(100);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes")) == QStringLiteral("卡尺"), "useNodes written",
+           pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes")));
+    expect(pWs->cardNodes(0).contains(QStringLiteral("卡尺")), "pred card for the new source", pWs->cardNodes(0).join(QLatin1Char(',')));
+    expect(!pWs->chooseSource(QStringLiteral("useNodes"), QStringLiteral("判定"), QStringLiteral("ok")), "self is not a candidate");
+    // 20261011 ZJH ③ 选卡尺：结果页签里有量测值；「连接至…」判定的规则 1 → 方案里 rule1Left = 卡尺.value，后续卡片出现判定
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    expect(pWs->resultTabFields().contains(QStringLiteral("value")), "caliper result tabs listed", pWs->resultTabFields().join(QLatin1Char(',')));
+    expect(pWs->chooseTarget(QStringLiteral("value"), QStringLiteral("判定"), QStringLiteral("rule1Left")), "choose a target from the menu");
+    pump(100);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule1Left")) == QStringLiteral("卡尺.value"), "rule1Left written");
+    expect(pWs->cardNodes(1).contains(QStringLiteral("判定")), "succ card for the reader");
+    expect(!pWs->chooseTarget(QStringLiteral("value"), QStringLiteral("位置修正"), QStringLiteral("nodeA")), "upstream tool is not a target");
+    // 20261011 ZJH ④ 放置区：拖量测值进来再选判定的规则 2
+    expect(pWs->dropResult(QStringLiteral("value"), QStringLiteral("判定"), QStringLiteral("rule2Left")), "drop a result on the drop zone");
+    pump(100);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")) == QStringLiteral("卡尺.value"), "rule2Left written by drop");
+    // 20261011 ZJH ⑤ 断开：在判定的规则 2 上断开卡尺
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(50);
+    expect(pWs->chooseDisconnect(QStringLiteral("rule2Left"), QStringLiteral("卡尺")), "disconnect from the menu");
+    pump(100);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("rule2Left")).isEmpty(), "rule2Left cleared");
+    expect(pRig->liveEdge(QStringLiteral("卡尺"), QStringLiteral("判定")), "edge kept: other params still read the caliper");
+    // 20261011 ZJH ⑥ 数值步进：卡尺第一个数值页签点 ›，方案里的值按步长涨（或钳到上限）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    QString strNumKey;
+    double dBefore = 0.0, dStep = 0.0, dMax = 0.0;
+    bool bRange = false;
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind == WsTabKind::Number && strNumKey.isEmpty()) {
+            strNumKey = t.strKey;
+            dBefore = t.dValue;
+            dStep = t.dStep;
+            bRange = t.bHasRange;
+            dMax = t.dMax;
+        }
+    }
+    expect(!strNumKey.isEmpty(), "caliper has a number tab");
+    if (!strNumKey.isEmpty()) {
+        expect(pWs->stepNumber(strNumKey, 1), "step a number up");
+        pump(100);
+        const qv::FlowNode* pCal = pRig->live().node(QStringLiteral("卡尺"));
+        const double dAfter = pCal ? pCal->params.value(strNumKey).toDouble() : -1e9;
+        const double dWant = bRange ? std::min(dBefore + dStep, dMax) : dBefore + dStep;
+        std::printf("info number %s %.4f -> %.4f (want %.4f)\n", qPrintable(strNumKey), dBefore, dAfter, dWant);
+        expect(std::abs(dAfter - dWant) < 1e-6, "number written to the solution");
+        // 20261011 ZJH 一步撤销回去
+        pEd->undoRedo(true);
+        pump(100);
+        const double dUndone = pRig->live().node(QStringLiteral("卡尺"))->params.value(strNumKey).toDouble();
+        expect(std::abs(dUndone - dBefore) < 1e-6, "one undo restores the number");
+    }
+    // 20261011 ZJH ⑦ 触发器：斑点加一条「等形状匹配跑完」，再断开
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    pump(50);
+    expect(pWs->addTriggerFrom(QStringLiteral("形状匹配")), "add a trigger from the menu");
+    pump(100);
+    expect(pRig->liveEdge(QStringLiteral("形状匹配"), QStringLiteral("斑点")) && pWs->cardNodes(2).contains(QStringLiteral("形状匹配")), "trigger edge and card");
+    expect(pWs->removeTriggerFrom(QStringLiteral("形状匹配")), "remove the trigger from the menu");
+    pump(100);
+    expect(!pRig->liveEdge(QStringLiteral("形状匹配"), QStringLiteral("斑点")), "trigger edge removed");
+    // 20261011 ZJH ⑧ 双击卡片切到那个工具
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(50);
+    expect(pWs->activateCard(QStringLiteral("卡尺")), "double-click a card");
+    pump(50);
+    expect(pEd->currentNode() == QStringLiteral("卡尺"), "card activation selects that tool", pEd->currentNode());
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -340,6 +432,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     int nRc = 91;
     if (strScenario == QStringLiteral("edit")) nRc = scenarioEdit(strRoot);
     else if (strScenario == QStringLiteral("flow")) nRc = scenarioFlow(strRoot);   // 20261011 ZJH Q2b-T4
+    else if (strScenario == QStringLiteral("workspace")) nRc = scenarioWorkspace(strRoot);   // 20261011 ZJH Q2b-T5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -356,6 +449,13 @@ TEST_CASE("Q2b-T3 编辑器写入口：插入接在锚点下并自动连图、�
 TEST_CASE("Q2b-T4 工具流程视图：列全工具、选中双向同步不回声；工具库双击插到选中工具下方；拖放到工具上 / 空白；搜索与计数；缩放与 1:1；斜纹；Del 删除、撤销快捷键在视图上") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("flow"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2b-T5 工具工作区：没选时为空；页签与卡片跟着选中；连接自 / 连接至 / 放置区 / 断开都写进方案；数值步进可撤销；触发增删；双击卡片切换") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("workspace"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

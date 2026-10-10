@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 06:06 - Q2b-T5 工具工作区
+- **修改文件**: 新建 `src/09界面/工具流程/ToolWorkspace.h/.cpp`；修改 `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`（卡片带另一头的键）、`src/09界面/编辑器/FlowEditController.h/.cpp`（持有工作区、refreshWorkspace、setParamValue）、
+  `src/09界面/CMakeLists.txt`、`src/tests/TestToolFlowUi.cpp`（场景 workspace）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 照 MERLIC 的工具工作区：竖排名称签、上沿参数页签（输入图 / 引用 / 数值步进，双击值就地输入）、下沿结果页签（可拖到放置区）、输入 / 输出触发页签、
+  前序与后续卡片和弧线箭头、放置区、快速信息、处理时间状态栏、图像位；右键「连接自 / 连接至 / 断开」只列候选，写动作全走编辑器带守卫的写入口（数值经 LiveParamsCommand 可撤销）。六处变异核验全红。
+- **关联功能**: Q2b 检测工位工具工作区
+
 ### 05:47 - Q2b-T4 工具流程视图与工具库插入
 - **修改文件**: 新建 `src/09界面/工具流程/ToolFlowView.h/.cpp`；修改 `src/09界面/编辑器/ToolBox.h/.cpp`（toolActivated：双击 / 回车 / 空格；activateTool 用例入口）、
   `src/09界面/编辑器/FlowEditController.h/.cpp`（持有视图、选中双向同步、右键与键盘走带锁的路、工具库插入）、`src/09界面/CMakeLists.txt`、`src/tests/TestToolFlowUi.cpp`（场景 flow）

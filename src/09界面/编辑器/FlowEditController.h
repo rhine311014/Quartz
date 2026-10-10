@@ -88,6 +88,7 @@ class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
 class ToolFlowView;   // 20261011 ZJH Q2b-T4：工具流程视图
+class ToolWorkspace;  // 20261011 ZJH Q2b-T5：工具工作区
 
 // 20260922 ZJH **窗口收敛第③步：本类不再是 QMainWindow**（D1：三窗口收敛为一主窗口）。
 //
@@ -175,6 +176,8 @@ public:
     QWidget* toolBarWidget()  const;
     QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
     ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
+    QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
+    ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
@@ -201,6 +204,7 @@ public:
     bool disconnectParam(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);   // 参数不再读这个源；因此不带数据的边一起删
     bool addTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);      // 加一条只定先后的边
     bool removeTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);   // 删一条不带数据的边
+    bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
     const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
     void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
     const vision::ToolRegistry& toolRegistry() const { return m_registry; }            // 注册表（候选、连线分类要它）
@@ -475,6 +479,10 @@ private:
     // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached
     QTabWidget*      m_pPropsTabs = nullptr;
     ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
+    ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
+    QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
+    QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
+    void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;

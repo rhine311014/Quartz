@@ -71,6 +71,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区：显示模型（纯函数，见 TestToolWorkspaceRows.cpp）
     工具流程/ToolWorkspaceRows.h
     工具流程/ToolWorkspaceRows.cpp
+    # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
+    工具流程/ToolWorkspace.h
+    工具流程/ToolWorkspace.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

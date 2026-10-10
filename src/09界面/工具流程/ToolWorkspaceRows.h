@@ -60,6 +60,7 @@ struct WsCard {
     QString strLabel;                          // 前序：结果名；后续：参数名；基准：「基准」；触发：「触发」/「条件」
     QString strTabKey;                         // 落到 / 出自本工具的哪个页签（参数键 / 结果字段；空 = 基准 / 触发）
     ToolEdgeKind eKind = ToolEdgeKind::Data;   // 连线种类
+    QString strOtherKey;                       // 另一头的键：前序 = 源的字段（整节点 / 点名为空）；后续 = 读它的那个参数键（基准 / 触发为空）
 };
 
 // 20261011 ZJH 整个工作区

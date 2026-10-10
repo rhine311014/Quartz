@@ -1,0 +1,850 @@
+// 20261011 ZJH Q2b-T5 工具工作区（见头文件）
+#include "ToolWorkspace.h"
+#include "EditorKeys.h"     // keys::undo / redo：撤销快捷键
+#include "I18n.h"           // trTool / trToolField：插件给的显示串按界面语言
+#include "NodeRefs.h"       // refsIn：断开菜单列出这个参数读的源
+#include "Theme.h"          // 主题令牌
+#include "ToolCatalog.h"    // 类型显示名、工具说明
+#include "ToolConnect.h"    // 候选（参数侧 / 结果侧 / 触发）
+#include "ToolRegistry.h"
+
+#include <QApplication>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QDoubleValidator>
+#include <QLabel>
+#include <QLineEdit>
+#include <QLocale>
+#include <QMap>
+#include <QMenu>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QShortcut>
+#include <QStyle>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+namespace quartz::ui {
+
+namespace {
+
+constexpr const char* kMimeResult = "application/x-quartz-result";   // 20261011 ZJH 结果页签拖出去的负载：「节点\n字段」
+constexpr int kRowGap = 26;                                          // 20261011 ZJH 卡片行与面板之间的空隙（弧线画在这里）
+
+// 20261011 ZJH 竖排名称签：文字转 90° 画（蓝底白字）
+class WsVertLabel : public QWidget {
+public:
+    explicit WsVertLabel(QWidget* pParent) : QWidget(pParent) { setFixedWidth(26); }
+    void setText(const QString& str) {
+        m_str = str;
+        setToolTip(str);
+        update();
+    }
+    QString text() const { return m_str; }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const ThemeTokens& t = Theme::instance().tokens();
+        QPainterPath path;
+        path.addRoundedRect(QRectF(rect()).adjusted(1, 4, -1, -4), 4.0, 4.0);
+        p.fillPath(path, t.colorPrimary);
+        p.setPen(t.colorOnAccent);
+        p.translate(width() / 2.0, height() / 2.0);
+        p.rotate(90.0);
+        const QFontMetrics fm(font());
+        const QString str = fm.elidedText(m_str, Qt::ElideRight, std::max(10, height() - 16));
+        p.drawText(QRect(-(height() - 16) / 2, -fm.height() / 2, height() - 16, fm.height()), Qt::AlignCenter, str);
+    }
+
+private:
+    QString m_str;   // 20261011 ZJH 文字
+};
+
+// 20261011 ZJH 结果页签的身体：按住拖出去 = 带着「节点.字段」去放置区
+class WsDragFrame : public QFrame {
+public:
+    WsDragFrame(const QString& strNode, const QString& strField, QWidget* pParent) : QFrame(pParent), m_strNode(strNode), m_strField(strField) {}
+
+protected:
+    void mousePressEvent(QMouseEvent* pEvent) override {
+        if (pEvent->button() == Qt::LeftButton) m_ptPress = pEvent->position().toPoint();
+        QFrame::mousePressEvent(pEvent);
+    }
+    void mouseMoveEvent(QMouseEvent* pEvent) override {
+        if (!(pEvent->buttons() & Qt::LeftButton)) return;
+        if ((pEvent->position().toPoint() - m_ptPress).manhattanLength() < QApplication::startDragDistance()) return;
+        auto* pMime = new QMimeData();
+        pMime->setData(QLatin1String(kMimeResult), (m_strNode + QLatin1Char('\n') + m_strField).toUtf8());
+        auto* pDrag = new QDrag(this);
+        pDrag->setMimeData(pMime);
+        pDrag->exec(Qt::LinkAction);
+    }
+
+private:
+    QString m_strNode, m_strField;   // 20261011 ZJH 负载
+    QPoint m_ptPress;                // 20261011 ZJH 按下点
+};
+
+// 20261011 ZJH 放置区：接结果页签拖来的负载
+class WsDropZone : public QFrame {
+public:
+    std::function<void(const QString& strNode, const QString& strField, const QPoint& ptGlobal)> fnDropped;   // 20261011 ZJH 放下了
+    explicit WsDropZone(QWidget* pParent) : QFrame(pParent) { setAcceptDrops(true); }
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* pEvent) override {
+        if (pEvent->mimeData()->hasFormat(QLatin1String(kMimeResult))) {
+            pEvent->acceptProposedAction();
+            setProperty("hot", true);   // 20261011 ZJH 拖进来：变蓝（样式表按属性）
+            style()->unpolish(this);
+            style()->polish(this);
+        }
+    }
+    void dragLeaveEvent(QDragLeaveEvent*) override {
+        setProperty("hot", false);
+        style()->unpolish(this);
+        style()->polish(this);
+    }
+    void dropEvent(QDropEvent* pEvent) override {
+        setProperty("hot", false);
+        style()->unpolish(this);
+        style()->polish(this);
+        const QStringList lst = QString::fromUtf8(pEvent->mimeData()->data(QLatin1String(kMimeResult))).split(QLatin1Char('\n'));
+        if (lst.size() != 2 || !fnDropped) return;
+        pEvent->acceptProposedAction();
+        fnDropped(lst.at(0), lst.at(1), mapToGlobal(pEvent->position().toPoint()));
+    }
+};
+
+// 20261011 ZJH 数值页签的值：双击就地换成输入框，回车 / 失焦提交（不弹窗）
+class WsValueLabel : public QLabel {
+public:
+    std::function<void(double)> fnCommit;   // 20261011 ZJH 提交
+    using QLabel::QLabel;
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent*) override {
+        auto* pEdit = new QLineEdit(text(), parentWidget());
+        pEdit->setGeometry(geometry().adjusted(-4, 0, 4, 0));
+        pEdit->setValidator(new QDoubleValidator(pEdit));
+        pEdit->selectAll();
+        pEdit->show();
+        pEdit->setFocus(Qt::OtherFocusReason);
+        auto fnDo = this->fnCommit;   // 20261011 ZJH 拷一份：提交会让整排页签重摆，本标签随之被删
+        connect(pEdit, &QLineEdit::editingFinished, pEdit, [pEdit, fnDo] {
+            if (pEdit->property("done").toBool()) return;   // 20261011 ZJH 回车之后失焦还会再来一次
+            pEdit->setProperty("done", true);
+            bool bOk = false;
+            const double dValue = QLocale::c().toDouble(pEdit->text().trimmed(), &bOk);
+            pEdit->hide();
+            pEdit->deleteLater();
+            if (bOk && fnDo) fnDo(dValue);
+        });
+    }
+};
+
+// 20261011 ZJH 卡片：双击切到那个工具
+class WsCardFrame : public QFrame {
+public:
+    std::function<void()> fnActivated;   // 20261011 ZJH 双击
+    using QFrame::QFrame;
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent*) override {
+        if (fnActivated) fnActivated();
+    }
+};
+
+// 20261011 ZJH 画一条从 a 到 b 的竖向 S 形弧线，b 端画朝下的小箭头
+void drawArc(QPainter& p, const QPointF& a, const QPointF& b, const QColor& c, bool bDashed) {
+    QPen pen(c, 2.0);
+    if (bDashed) pen.setStyle(Qt::DashLine);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    QPainterPath path(a);
+    const double dMid = (a.y() + b.y()) / 2.0;   // 20261011 ZJH 中段高度
+    path.cubicTo(QPointF(a.x(), dMid), QPointF(b.x(), dMid), b);
+    p.drawPath(path);
+    p.setPen(Qt::NoPen);
+    p.setBrush(c);
+    p.drawPolygon(QPolygonF{b, b + QPointF(-5.0, -8.0), b + QPointF(5.0, -8.0)});
+}
+
+}  // namespace
+
+ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
+    auto* pV = new QVBoxLayout(this);
+    pV->setContentsMargins(10, 8, 10, 6);
+    pV->setSpacing(kRowGap);
+    m_pEmptyHint = new QLabel(tr("在左边的工具流程里点一个工具：它的参数、结果与前后连接在这里"), this);
+    m_pEmptyHint->setWordWrap(true);
+    pV->addWidget(m_pEmptyHint);
+    // 20261011 ZJH 上方卡片行：前序（左）、输入触发（右）
+    m_pPredRow = new QWidget(this);
+    auto* pPredRowL = new QHBoxLayout(m_pPredRow);
+    pPredRowL->setContentsMargins(36, 0, 0, 0);   // 20261011 ZJH 让开名称签
+    m_pPredL = new QHBoxLayout();
+    m_pTrigInL = new QHBoxLayout();
+    pPredRowL->addLayout(m_pPredL);
+    pPredRowL->addStretch(1);
+    pPredRowL->addLayout(m_pTrigInL);
+    pV->addWidget(m_pPredRow);
+    // 20261011 ZJH 面板
+    m_pPanel = new QFrame(this);
+    m_pPanel->setObjectName(QStringLiteral("wsPanel"));
+    auto* pGrid = new QGridLayout(m_pPanel);
+    pGrid->setContentsMargins(4, 4, 6, 4);
+    pGrid->setHorizontalSpacing(6);
+    pGrid->setVerticalSpacing(6);
+
+    auto* pName = new WsVertLabel(m_pPanel);
+    pName->setObjectName(QStringLiteral("wsName"));
+    m_pNameTab = pName;   // 20261011 ZJH 名称签
+    pGrid->addWidget(pName, 0, 0, 3, 1);
+    // 20261011 ZJH 上沿：参数页签 + 「+」 + … + 「⚡ 触发器」 + ×
+    auto* pTop = new QHBoxLayout();
+    m_pParamL = new QHBoxLayout();
+    m_pParamL->setSpacing(4);
+    pTop->addLayout(m_pParamL);
+    m_pBtnAddParam = new QToolButton(m_pPanel);
+    m_pBtnAddParam->setText(QStringLiteral("+"));   // i18n: skip（图标字）
+    m_pBtnAddParam->setToolTip(tr("把其余数值参数加成页签"));
+    pTop->addWidget(m_pBtnAddParam, 0, Qt::AlignTop);
+    pTop->addStretch(1);
+    auto* pTrigIn = new QFrame(m_pPanel);
+    pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));
+    auto* pTrigInL = new QHBoxLayout(pTrigIn);
+    pTrigInL->setContentsMargins(6, 2, 6, 2);
+    auto* pTrigInLabel = new QLabel(tr("⚡ 触发器"), pTrigIn);
+    pTrigInL->addWidget(pTrigInLabel);
+    auto* pTrigInPlus = new QToolButton(pTrigIn);
+    pTrigInPlus->setText(QStringLiteral("+"));   // i18n: skip（图标字）
+    pTrigInPlus->setToolTip(tr("加一条触发连接：那个工具跑完才跑这个"));
+    pTrigInL->addWidget(pTrigInPlus);
+    pTrigIn->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_pTrigInTab = pTrigIn;
+    pTop->addWidget(pTrigIn, 0, Qt::AlignTop);
+    m_pBtnDelete = new QToolButton(m_pPanel);
+    m_pBtnDelete->setText(QStringLiteral("×"));   // i18n: skip（图标字）
+    m_pBtnDelete->setToolTip(tr("删除这个工具"));
+    pTop->addWidget(m_pBtnDelete, 0, Qt::AlignTop);
+    pGrid->addLayout(pTop, 0, 1);
+    // 20261011 ZJH 中间：图像位 + 快速信息
+    auto* pMid = new QHBoxLayout();
+    m_pImageHost = new QWidget(m_pPanel);
+    auto* pImageL = new QVBoxLayout(m_pImageHost);
+    pImageL->setContentsMargins(0, 0, 0, 0);
+    m_pImageHint = new QLabel(tr("（图像）"), m_pImageHost);
+    m_pImageHint->setAlignment(Qt::AlignCenter);
+    m_pImageHint->setMinimumHeight(120);
+    pImageL->addWidget(m_pImageHint, 1);
+    pMid->addWidget(m_pImageHost, 1);
+    auto* pInfoCol = new QVBoxLayout();
+    m_pBtnInfo = new QToolButton(m_pPanel);
+    m_pBtnInfo->setText(QStringLiteral("›"));   // i18n: skip（图标字）
+    m_pBtnInfo->setToolTip(tr("收起 / 展开快速信息"));
+    m_pBtnInfo->setAutoRaise(true);
+    pInfoCol->addWidget(m_pBtnInfo, 0, Qt::AlignLeft | Qt::AlignTop);
+    m_pInfo = new QLabel(m_pPanel);
+    m_pInfo->setWordWrap(true);
+    m_pInfo->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_pInfo->setFixedWidth(170);
+    m_pInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    pInfoCol->addWidget(m_pInfo, 1);
+    pMid->addLayout(pInfoCol);
+    pGrid->addLayout(pMid, 1, 1);
+    // 20261011 ZJH 下沿：结果页签 + 「+」 + … + 输出触发
+    auto* pBottom = new QHBoxLayout();
+    m_pResultL = new QHBoxLayout();
+    m_pResultL->setSpacing(4);
+    pBottom->addLayout(m_pResultL);
+    m_pBtnAddResult = new QToolButton(m_pPanel);
+    m_pBtnAddResult->setText(QStringLiteral("+"));   // i18n: skip（图标字）
+    m_pBtnAddResult->setToolTip(tr("把其余结果加成页签"));
+    pBottom->addWidget(m_pBtnAddResult, 0, Qt::AlignBottom);
+    pBottom->addStretch(1);
+    auto* pTrigOut = new QFrame(m_pPanel);
+    pTrigOut->setObjectName(QStringLiteral("wsTrigOut"));
+    auto* pTrigOutL = new QHBoxLayout(pTrigOut);
+    pTrigOutL->setContentsMargins(6, 2, 6, 2);
+    pTrigOutL->addWidget(new QLabel(tr("默认 触发器 ⚡"), pTrigOut));
+    pTrigOut->setContextMenuPolicy(Qt::CustomContextMenu);
+    pTrigOut->setToolTip(tr("右键：让后面的某个工具等这个工具跑完再跑"));
+    m_pTrigOutTab = pTrigOut;
+    pBottom->addWidget(pTrigOut, 0, Qt::AlignBottom);
+    pGrid->addLayout(pBottom, 2, 1);
+    pGrid->setRowStretch(1, 1);
+    pGrid->setColumnStretch(1, 1);
+    pV->addWidget(m_pPanel, 1);
+    // 20261011 ZJH 下方卡片行：后续（左）、输出触发（右）
+    auto* pSuccRow = new QWidget(this);
+    pSuccRow->setObjectName(QStringLiteral("wsSuccRow"));
+    auto* pSuccRowL = new QHBoxLayout(pSuccRow);
+    pSuccRowL->setContentsMargins(36, 0, 0, 0);
+    m_pSuccL = new QHBoxLayout();
+    m_pTrigOutL = new QHBoxLayout();
+    pSuccRowL->addLayout(m_pSuccL);
+    pSuccRowL->addStretch(1);
+    pSuccRowL->addLayout(m_pTrigOutL);
+    pV->addWidget(pSuccRow);
+    // 20261011 ZJH 最底下：放置区 + 状态栏
+    auto* pFoot = new QHBoxLayout();
+    pFoot->setSpacing(10);
+    auto* pDrop = new WsDropZone(this);
+    pDrop->setObjectName(QStringLiteral("wsDrop"));
+    auto* pDropL = new QHBoxLayout(pDrop);
+    pDropL->setContentsMargins(8, 4, 8, 4);
+    auto* pDropLabel = new QLabel(tr("放在此处以创建连接（把结果页签上的 ▼ 拖进来）"), pDrop);
+    pDropLabel->setAlignment(Qt::AlignCenter);
+    pDropL->addWidget(pDropLabel);
+    pDrop->fnDropped = [this](const QString& strNode, const QString& strField, const QPoint& ptGlobal) {
+        if (strNode != m_model.strNode) return;   // 20261011 ZJH 只认本工具的结果
+        showTargetMenu(strField, ptGlobal);       // 20261011 ZJH 放下 = 弹出候选（工具 ▸ 参数）
+    };
+    m_pDropZone = pDrop;
+    pFoot->addWidget(pDrop, 1);
+    m_pStatus = new QLabel(this);
+    m_pStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    pFoot->addWidget(m_pStatus);
+    pV->addLayout(pFoot);
+    // 20261011 ZJH 主题样式：面板深蓝边框、放置区灰虚线（拖进来变蓝）、触发页签细边框、标黄页签
+    auto fnStyle = [this] {
+        const ThemeTokens& t = Theme::instance().tokens();
+        setStyleSheet(QStringLiteral(
+                          "QFrame#wsPanel{border:2px solid %1;border-radius:4px;background:%2;}"
+                          "QFrame#wsDrop{border:1px dashed %3;border-radius:4px;color:%3;}"
+                          "QFrame#wsDrop[hot=\"true\"]{border:1px dashed %1;background:%4;}"
+                          "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsTabBody{border:1px solid %3;border-radius:4px;background:%2;}"
+                          "QFrame#wsTabBody[unset=\"true\"]{background:%5;}"
+                          "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:4px;border-top-right-radius:4px;}"
+                          "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表）
+                          .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnFill.name(),
+                               t.colorOnAccent.name()));
+    };
+    fnStyle();
+    connect(&Theme::instance(), &Theme::changed, this, fnStyle);
+    // 20261011 ZJH 接线
+    connect(m_pBtnAddParam, &QToolButton::clicked, this, [this] {
+        QMenu menu(this);
+        for (const QString& strKey : m_model.lstMoreParams) menu.addAction(strKey, this, [this, strKey] { addParamTab(strKey); });
+        if (menu.isEmpty()) menu.addAction(tr("（没有别的数值参数）"))->setEnabled(false);
+        menu.exec(m_pBtnAddParam->mapToGlobal(QPoint(0, m_pBtnAddParam->height())));
+    });
+    connect(m_pBtnAddResult, &QToolButton::clicked, this, [this] {
+        QMenu menu(this);
+        for (const QString& strField : m_model.lstMoreResults) menu.addAction(strField, this, [this, strField] { addResultTab(strField); });
+        if (menu.isEmpty()) menu.addAction(tr("（没有别的结果）"))->setEnabled(false);
+        menu.exec(m_pBtnAddResult->mapToGlobal(QPoint(0, m_pBtnAddResult->height())));
+    });
+    connect(pTrigInPlus, &QToolButton::clicked, this, [this, pTrigInPlus] { showTriggerInMenu(pTrigInPlus->mapToGlobal(QPoint(0, pTrigInPlus->height()))); });
+    connect(pTrigIn, &QWidget::customContextMenuRequested, this, [this, pTrigIn](const QPoint& pt) { showTriggerInMenu(pTrigIn->mapToGlobal(pt)); });
+    connect(pTrigOut, &QWidget::customContextMenuRequested, this, [this, pTrigOut](const QPoint& pt) { showTriggerOutMenu(pTrigOut->mapToGlobal(pt)); });
+    connect(m_pBtnDelete, &QToolButton::clicked, this, [this] {
+        if (m_model.bValid) emit deleteRequested(m_model.strNode);
+    });
+    connect(m_pBtnInfo, &QToolButton::clicked, this, [this] {
+        m_bInfoOpen = !m_bInfoOpen;   // 20261011 ZJH 收起 / 展开（所有工具一起）
+        m_pInfo->setVisible(m_bInfoOpen);
+        m_pBtnInfo->setText(m_bInfoOpen ? QStringLiteral("›") : QStringLiteral("‹"));   // i18n: skip（图标字）
+    });
+    // 20261011 ZJH 撤销 / 重做：焦点在工作区里时也认
+    auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {
+        auto* pSc = new QShortcut(seq, this);
+        pSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pSc, &QShortcut::activated, this, [this, bUndo] { emit undoRedoRequested(bUndo); });
+    };
+    fnShortcut(keys::undo(), true);
+    fnShortcut(keys::redo(), false);
+    fnShortcut(keys::redoAlt(), false);
+    rebuild();
+}
+
+void ToolWorkspace::setImageWidget(QWidget* pImage) {
+    if (!pImage || m_pImage == pImage) return;
+    m_pImage = pImage;
+    m_pImageHint->hide();                                 // 20261011 ZJH 有图像了：提示不要
+    m_pImageHost->layout()->addWidget(pImage);            // 20261011 ZJH 换父到图像位（启动时一次）
+    pImage->show();
+}
+
+void ToolWorkspace::setModel(const WsModel& model, const vision::Flow& flowEff, const vision::ToolRegistry* pRegistry) {
+    m_model = model;      // 20261011 ZJH 显示模型
+    m_flow = flowEff;     // 20261011 ZJH 候选按它算
+    m_pRegistry = pRegistry;
+    rebuild();
+}
+
+void ToolWorkspace::setLastRun(const vision::NodeBrief* pBrief) {
+    m_bHaveRun = pBrief != nullptr;
+    if (pBrief) m_brief = *pBrief;
+    refreshInfo();
+}
+
+void ToolWorkspace::clearRow(QHBoxLayout* pRow) {
+    while (QLayoutItem* pItem = pRow->takeAt(0)) {
+        if (QWidget* w = pItem->widget()) {
+            w->hide();
+            w->deleteLater();   // 20261011 ZJH 不当场删：可能正处在它自己的信号里（菜单项触发的重摆）
+        }
+        delete pItem;
+    }
+}
+
+void ToolWorkspace::rebuild() {
+    clearRow(m_pPredL);
+    clearRow(m_pTrigInL);
+    clearRow(m_pParamL);
+    clearRow(m_pResultL);
+    clearRow(m_pSuccL);
+    clearRow(m_pTrigOutL);
+    const bool bValid = m_model.bValid;
+    m_pEmptyHint->setVisible(!bValid);
+    for (QWidget* w : {static_cast<QWidget*>(m_pBtnAddParam), static_cast<QWidget*>(m_pBtnAddResult), m_pTrigInTab, m_pTrigOutTab,
+                       static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) {
+        w->setVisible(bValid);
+    }
+    auto* pName = static_cast<WsVertLabel*>(m_pNameTab);   // 20261011 ZJH 名称签（内部类没有 Q_OBJECT，不能 findChild）
+    if (pName) {
+        const QString strDisplay = bValid ? trTool(ToolCatalog::info(m_model.strType).strDisplay) : QString();
+        pName->setText(bValid ? (strDisplay == m_model.strNode ? strDisplay : strDisplay + QStringLiteral(" · ") + m_model.strNode) : QString());   // i18n: skip（拼名字）
+        pName->setVisible(bValid);
+    }
+    if (bValid) {
+        for (const WsParamTab& t : m_model.vecParams) m_pParamL->addWidget(makeParamTab(t), 0, Qt::AlignTop);
+        for (const WsResultTab& r : m_model.vecResults) m_pResultL->addWidget(makeResultTab(r), 0, Qt::AlignBottom);
+        for (const WsCard& c : m_model.vecPred) m_pPredL->addWidget(makeCard(c, true));
+        for (const WsCard& c : m_model.vecTrigIn) m_pTrigInL->addWidget(makeCard(c, true));
+        for (const WsCard& c : m_model.vecSucc) m_pSuccL->addWidget(makeCard(c, false));
+        for (const WsCard& c : m_model.vecTrigOut) m_pTrigOutL->addWidget(makeCard(c, false));
+        m_pBtnAddParam->setEnabled(!m_model.lstMoreParams.isEmpty());
+        m_pBtnAddResult->setEnabled(!m_model.lstMoreResults.isEmpty());
+        // 20261011 ZJH 输出触发页签：条件节点写「条件 ⚡」
+        if (auto* pLabel = m_pTrigOutTab->findChild<QLabel*>()) pLabel->setText(m_model.bCondition ? tr("条件 ⚡") : tr("默认 触发器 ⚡"));
+    }
+    refreshInfo();
+    update();   // 20261011 ZJH 弧线重画（下一轮布局之后位置才对：再排一次）
+    QMetaObject::invokeMethod(this, qOverload<>(&QWidget::update), Qt::QueuedConnection);
+}
+
+QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
+    auto* pBox = new QWidget(m_pPanel);
+    pBox->setObjectName(QStringLiteral("param:") + t.strKey);   // i18n: skip（对象名）
+    auto* pV = new QVBoxLayout(pBox);
+    pV->setContentsMargins(0, 0, 0, 0);
+    pV->setSpacing(1);
+    auto* pBody = new QFrame(pBox);
+    pBody->setObjectName(QStringLiteral("wsTabBody"));
+    pBody->setProperty("unset", t.bUnset);   // 20261011 ZJH 必填没连上：标黄
+    auto* pH = new QHBoxLayout(pBody);
+    pH->setContentsMargins(6, 2, 6, 2);
+    pH->setSpacing(3);
+    const QString strKey = t.strKey;
+    if (t.eKind == WsTabKind::Image) {
+        pH->addWidget(new QLabel(QStringLiteral("🖼"), pBody));   // i18n: skip（图标字）
+        pBody->setToolTip(t.strValue.isEmpty() ? tr("输入图：没连") : tr("输入图：%1").arg(t.strValue));
+    } else if (t.eKind == WsTabKind::Ref) {
+        const QString strShown = t.strValue.isEmpty() ? tr("（没连）") : t.strValue;
+        auto* pText = new QLabel(QStringLiteral("↳ ") + fontMetrics().elidedText(strShown, Qt::ElideMiddle, 150), pBody);   // i18n: skip（图标字 + 值）
+        pText->setToolTip(strShown);
+        pH->addWidget(pText);
+    } else {
+        // 20261011 ZJH 数值：「↳ ‹ 值 ›」——点 ‹ › 按步长加减，双击值直接输入
+        pH->addWidget(new QLabel(QStringLiteral("↳"), pBody));   // i18n: skip（图标字）
+        auto* pDec = new QToolButton(pBody);
+        pDec->setText(QStringLiteral("‹"));   // i18n: skip（图标字）
+        pDec->setAutoRaise(true);
+        auto* pVal = new WsValueLabel(t.strValue, pBody);
+        pVal->setMinimumWidth(36);
+        pVal->setAlignment(Qt::AlignCenter);
+        pVal->setToolTip(tr("双击输入"));
+        pVal->fnCommit = [this, strKey](double dValue) { editNumber(strKey, dValue); };   // 20261011 ZJH 双击值就地输入（不弹窗）
+        auto* pInc = new QToolButton(pBody);
+        pInc->setText(QStringLiteral("›"));   // i18n: skip（图标字）
+        pInc->setAutoRaise(true);
+        pH->addWidget(pDec);
+        pH->addWidget(pVal);
+        pH->addWidget(pInc);
+        connect(pDec, &QToolButton::clicked, this, [this, strKey] { stepNumber(strKey, -1); });
+        connect(pInc, &QToolButton::clicked, this, [this, strKey] { stepNumber(strKey, 1); });
+        pBody->setToolTip(tr("点 ‹ › 加减；双击值输入"));
+    }
+    pV->addWidget(pBody);
+    auto* pLabel = new QLabel(trTool(t.strLabel), pBox);   // 20261011 ZJH 名字写在页签下面
+    pLabel->setAlignment(Qt::AlignHCenter);
+    QFont f = pLabel->font();
+    f.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));
+    pLabel->setFont(f);
+    pV->addWidget(pLabel);
+    if (t.eKind != WsTabKind::Number) {
+        pBox->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(pBox, &QWidget::customContextMenuRequested, this, [this, pBox, strKey](const QPoint& pt) { showSourceMenu(strKey, pBox->mapToGlobal(pt)); });
+        pBody->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(pBody, &QWidget::customContextMenuRequested, this, [this, pBody, strKey](const QPoint& pt) { showSourceMenu(strKey, pBody->mapToGlobal(pt)); });
+    }
+    return pBox;
+}
+
+QWidget* ToolWorkspace::makeResultTab(const WsResultTab& r) {
+    auto* pBox = new QWidget(m_pPanel);
+    pBox->setObjectName(QStringLiteral("result:") + r.strField);   // i18n: skip（对象名）
+    auto* pV = new QVBoxLayout(pBox);
+    pV->setContentsMargins(0, 0, 0, 0);
+    pV->setSpacing(1);
+    auto* pLabel = new QLabel(trToolField(r.strLabel), pBox);   // 20261011 ZJH 名字写在页签上面
+    pLabel->setAlignment(Qt::AlignHCenter);
+    QFont f = pLabel->font();
+    f.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));
+    pLabel->setFont(f);
+    pV->addWidget(pLabel);
+    auto* pBody = new WsDragFrame(m_model.strNode, r.strField, pBox);
+    pBody->setObjectName(QStringLiteral("wsTabBody"));
+    auto* pH = new QHBoxLayout(pBody);
+    pH->setContentsMargins(6, 2, 6, 2);
+    const QString strShown = r.bImage ? QStringLiteral("🖼") : QStringLiteral("↓ ") + (r.strValue.isEmpty() ? QStringLiteral("—") : r.strValue);   // i18n: skip（图标字 + 值）
+    pH->addWidget(new QLabel(strShown, pBody));
+    pBody->setToolTip(tr("按住拖到底下的放置区，或右键「连接至…」接到后面工具的参数上"));
+    pV->addWidget(pBody);
+    const QString strField = r.strField;
+    pBody->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(pBody, &QWidget::customContextMenuRequested, this, [this, pBody, strField](const QPoint& pt) { showTargetMenu(strField, pBody->mapToGlobal(pt)); });
+    return pBox;
+}
+
+QWidget* ToolWorkspace::makeCard(const WsCard& c, bool bPred) {
+    auto* pCard = new WsCardFrame(this);
+    pCard->setObjectName((bPred ? QStringLiteral("pred:") : QStringLiteral("succ:")) + c.strNode + QLatin1Char(':') + c.strTabKey);   // i18n: skip（对象名）
+    pCard->setProperty("wsTrigger", c.eKind != ToolEdgeKind::Data);
+    auto* pV = new QVBoxLayout(pCard);
+    pV->setContentsMargins(0, 0, 0, 0);
+    pV->setSpacing(0);
+    const QString strTool = trTool(ToolCatalog::info(c.strType).strDisplay);   // 20261011 ZJH 类型显示名
+    const QString strToolLine = strTool == c.strNode ? c.strNode : c.strNode + QStringLiteral(" · ") + strTool;   // i18n: skip（拼名字）
+    auto* pTop = new QFrame(pCard);
+    auto* pBottom = new QFrame(pCard);
+    // 20261011 ZJH 前序：上半蓝底写工具、下半白底写结果名；后续：上下颠倒
+    QFrame* pToolPart = bPred ? pTop : pBottom;
+    QFrame* pTextPart = bPred ? pBottom : pTop;
+    pToolPart->setObjectName(QStringLiteral("wsCardTop"));
+    pTextPart->setObjectName(QStringLiteral("wsCardBottom"));
+    auto* pToolL = new QHBoxLayout(pToolPart);
+    pToolL->setContentsMargins(8, 3, 8, 3);
+    auto* pToolLabel = new QLabel(fontMetrics().elidedText(strToolLine, Qt::ElideRight, 150), pToolPart);
+    pToolLabel->setStyleSheet(QStringLiteral("color:%1;font-weight:bold;").arg(Theme::instance().tokens().colorOnAccent.name()));   // i18n: skip（样式）
+    pToolL->addWidget(pToolLabel);
+    auto* pTextL = new QHBoxLayout(pTextPart);
+    pTextL->setContentsMargins(8, 3, 8, 3);
+    pTextL->addWidget(new QLabel(fontMetrics().elidedText(trToolField(c.strLabel), Qt::ElideRight, 150), pTextPart));
+    pV->addWidget(pTop);
+    pV->addWidget(pBottom);
+    pCard->setToolTip(tr("双击切到「%1」").arg(c.strNode));
+    const QString strNode = c.strNode;
+    pCard->fnActivated = [this, strNode] { activateCard(strNode); };
+    return pCard;
+}
+
+QWidget* ToolWorkspace::tabWidgetFor(const QString& strKey, bool bParam) const {
+    return m_pPanel->findChild<QWidget*>((bParam ? QStringLiteral("param:") : QStringLiteral("result:")) + strKey);   // i18n: skip（对象名）
+}
+
+void ToolWorkspace::paintEvent(QPaintEvent* pEvent) {
+    QWidget::paintEvent(pEvent);
+    if (!m_model.bValid) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const ThemeTokens& t = Theme::instance().tokens();
+    const QRect rcPanel = m_pPanel->geometry();   // 20261011 ZJH 面板（本部件坐标）
+    auto colorOf = [&t](const WsCard& c) { return c.eKind == ToolEdgeKind::Gate ? t.colorWarnText : (c.eKind == ToolEdgeKind::Trigger ? t.colorTextDim : t.colorPrimary); };
+    // 20261011 ZJH 页签的横坐标（本部件坐标）；页签不在（基准 / 触发）落到名称签
+    auto tabX = [&](const QString& strKey, bool bParam) -> double {
+        QWidget* w = strKey.isEmpty() ? nullptr : tabWidgetFor(strKey, bParam);
+        if (!w || !w->isVisible()) return rcPanel.left() + 14.0;
+        return w->mapTo(this, QPoint(w->width() / 2, 0)).x();
+    };
+    for (QWidget* w : findChildren<QWidget*>()) {
+        const QString strName = w->objectName();
+        const bool bPred = strName.startsWith(QStringLiteral("pred:"));   // i18n: skip（对象名）
+        const bool bSucc = strName.startsWith(QStringLiteral("succ:"));   // i18n: skip（对象名）
+        if ((!bPred && !bSucc) || !w->isVisible()) continue;
+        const QString strRest = strName.mid(5);                 // 20261011 ZJH 「节点:页签键」
+        const qsizetype nColon = strRest.lastIndexOf(QLatin1Char(':'));
+        const QString strNode = strRest.left(nColon);
+        const QString strTab = strRest.mid(nColon + 1);
+        // 20261011 ZJH 找对应的卡片数据（线型与颜色）
+        const QVector<WsCard>* pVecs[2] = {bPred ? &m_model.vecPred : &m_model.vecSucc, bPred ? &m_model.vecTrigIn : &m_model.vecTrigOut};
+        const WsCard* pCard = nullptr;
+        for (const QVector<WsCard>* pv : pVecs) {
+            for (const WsCard& c : *pv) {
+                if (c.strNode == strNode && c.strTabKey == strTab) pCard = &c;
+            }
+        }
+        if (!pCard) continue;
+        const bool bTrig = pCard->eKind != ToolEdgeKind::Data;
+        const QRect rcCard(w->mapTo(this, QPoint(0, 0)), w->size());
+        if (bPred) {
+            const double dX = bTrig ? m_pTrigInTab->mapTo(this, QPoint(m_pTrigInTab->width() / 2, 0)).x() : tabX(strTab, true);
+            drawArc(p, QPointF(rcCard.center().x(), rcCard.bottom() + 1.0), QPointF(dX, rcPanel.top() - 1.0), colorOf(*pCard), bTrig);
+        } else {
+            const double dX = bTrig ? m_pTrigOutTab->mapTo(this, QPoint(m_pTrigOutTab->width() / 2, 0)).x() : tabX(strTab, false);
+            drawArc(p, QPointF(dX, rcPanel.bottom() + 1.0), QPointF(rcCard.center().x(), rcCard.top() - 1.0), colorOf(*pCard), bTrig);
+        }
+    }
+}
+
+void ToolWorkspace::showSourceMenu(const QString& strKey, const QPoint& ptGlobal) {
+    if (!m_model.bValid || !m_pRegistry) return;
+    QMenu menu(this);
+    QMenu* pFrom = menu.addMenu(tr("连接自…"));
+    QMap<QString, QMenu*> mapSub;   // 20261011 ZJH 源工具 → 子菜单
+    QStringList lstOrder;           // 20261011 ZJH 源工具的出现顺序（候选已按拓扑序）
+    for (const FieldCand& c : paramSources(m_flow, *m_pRegistry, m_model.strNode, strKey)) {
+        const QString strSrc = c.strNode, strField = c.strField;
+        if (strField.isEmpty()) {
+            pFrom->addAction(strSrc, this, [this, strKey, strSrc] { chooseSource(strKey, strSrc, QString()); });   // 20261011 ZJH 整节点引用：直接选工具
+            continue;
+        }
+        if (!mapSub.contains(strSrc)) {
+            mapSub.insert(strSrc, new QMenu(strSrc, pFrom));
+            lstOrder << strSrc;
+        }
+        mapSub.value(strSrc)->addAction(trToolField(c.strDisplay.isEmpty() ? c.strField : c.strDisplay), this,
+                                        [this, strKey, strSrc, strField] { chooseSource(strKey, strSrc, strField); });
+    }
+    for (const QString& s : lstOrder) pFrom->addMenu(mapSub.value(s));
+    pFrom->setEnabled(!pFrom->isEmpty());
+    // 20261011 ZJH 断开：这个参数此刻读的每个源一项（输入图不给断开）
+    for (const WsParamTab& t : m_model.vecParams) {
+        if (t.strKey != strKey || t.eKind != WsTabKind::Ref || t.strValue.isEmpty()) continue;
+        menu.addSeparator();
+        for (const vision::NodeRefTarget& tg : vision::refsIn(t.format, t.strValue)) {
+            const QString strSrc = tg.strNode;
+            menu.addAction(tr("断开「%1」").arg(strSrc), this, [this, strKey, strSrc] { chooseDisconnect(strKey, strSrc); });
+        }
+    }
+    menu.exec(ptGlobal);
+}
+
+void ToolWorkspace::showTargetMenu(const QString& strField, const QPoint& ptGlobal) {
+    if (!m_model.bValid || !m_pRegistry) return;
+    QMenu menu(this);
+    QMenu* pTo = menu.addMenu(tr("连接至…"));
+    QMap<QString, QMenu*> mapSub;   // 20261011 ZJH 目标工具 → 子菜单
+    QStringList lstOrder;
+    for (const ResultTarget& t : resultTargets(m_flow, *m_pRegistry, m_model.strNode, strField)) {
+        const QString strNode = t.strNode, strKey = t.strKey;
+        if (!mapSub.contains(strNode)) {
+            mapSub.insert(strNode, new QMenu(strNode, pTo));
+            lstOrder << strNode;
+        }
+        mapSub.value(strNode)->addAction(trTool(t.strKeyLabel), this, [this, strField, strNode, strKey] { chooseTarget(strField, strNode, strKey); });
+    }
+    for (const QString& s : lstOrder) pTo->addMenu(mapSub.value(s));
+    pTo->setEnabled(!pTo->isEmpty());
+    // 20261011 ZJH 断开：后面读这个结果的每个参数一项
+    bool bSep = false;
+    for (const WsCard& c : m_model.vecSucc) {
+        if (c.strTabKey != strField || c.strOtherKey.isEmpty()) continue;
+        if (!bSep) { menu.addSeparator(); bSep = true; }
+        const QString strNode = c.strNode, strKey = c.strOtherKey, strSelf = m_model.strNode;
+        menu.addAction(tr("断开「%1」的「%2」").arg(strNode, trTool(c.strLabel)), this, [this, strNode, strKey, strSelf] { emit disconnectRequested(strNode, strKey, strSelf); });
+    }
+    menu.exec(ptGlobal);
+}
+
+void ToolWorkspace::showTriggerInMenu(const QPoint& ptGlobal) {
+    if (!m_model.bValid) return;
+    QMenu menu(this);
+    QMenu* pAdd = menu.addMenu(tr("加触发：等它跑完"));
+    for (const QString& strSrc : triggerSources(m_flow, m_model.strNode)) pAdd->addAction(strSrc, this, [this, strSrc] { addTriggerFrom(strSrc); });
+    pAdd->setEnabled(!pAdd->isEmpty());
+    if (!m_model.vecTrigIn.isEmpty()) menu.addSeparator();
+    for (const WsCard& c : m_model.vecTrigIn) {
+        const QString strSrc = c.strNode;
+        menu.addAction(tr("断开触发「%1」").arg(strSrc), this, [this, strSrc] { removeTriggerFrom(strSrc); });
+    }
+    menu.exec(ptGlobal);
+}
+
+void ToolWorkspace::showTriggerOutMenu(const QPoint& ptGlobal) {
+    if (!m_model.bValid) return;
+    QMenu menu(this);
+    QMenu* pAdd = menu.addMenu(tr("触发：让它等这个跑完"));
+    // 20261011 ZJH 候选 = 把本工具列为触发候选的那些工具（连上不成环、还没直接连着）
+    for (const vision::FlowNode& n : m_flow.nodes) {
+        if (n.strName == m_model.strNode || !triggerSources(m_flow, n.strName).contains(m_model.strNode)) continue;
+        const QString strTarget = n.strName, strSelf = m_model.strNode;
+        pAdd->addAction(strTarget, this, [this, strSelf, strTarget] { emit triggerAddRequested(strSelf, strTarget); });
+    }
+    pAdd->setEnabled(!pAdd->isEmpty());
+    if (!m_model.vecTrigOut.isEmpty()) menu.addSeparator();
+    for (const WsCard& c : m_model.vecTrigOut) {
+        const QString strTarget = c.strNode, strSelf = m_model.strNode;
+        menu.addAction(tr("断开触发「%1」").arg(strTarget), this, [this, strSelf, strTarget] { emit triggerRemoveRequested(strSelf, strTarget); });
+    }
+    menu.exec(ptGlobal);
+}
+
+void ToolWorkspace::refreshInfo() {
+    const ThemeTokens& t = Theme::instance().tokens();
+    if (!m_model.bValid) {
+        m_pInfo->clear();
+        m_pStatus->clear();
+        return;
+    }
+    const ToolInfo info = ToolCatalog::info(m_model.strType);   // 20261011 ZJH 工具说明
+    QStringList lst;
+    lst << QStringLiteral("<b>%1</b>").arg(tr("快速信息").toHtmlEscaped());   // i18n: skip（富文本标签）
+    if (!info.strHint.isEmpty()) lst << info.strHint.toHtmlEscaped();
+    if (!m_model.bEnabled) lst << QStringLiteral("<span style='color:%1'>%2</span>").arg(t.colorWarnText.name(), tr("已停用：这一轮不跑").toHtmlEscaped());   // i18n: skip（富文本）
+    if (m_bHaveRun) {
+        const double dMs = m_brief.nUs / 1000.0;   // 20261011 ZJH 耗时（毫秒）
+        const QString strState = m_brief.status == abi::ToolStatus::Skipped ? tr("跳过")
+                                 : (m_brief.status == abi::ToolStatus::Ok ? (m_brief.bOk ? tr("通过") : tr("不通过")) : tr("出错"));
+        lst << tr("上次：%1 · %2 毫秒").arg(strState, QString::number(dMs, 'f', 2)).toHtmlEscaped();
+        if (!m_brief.strError.isEmpty()) lst << QStringLiteral("<span style='color:%1'>%2</span>").arg(t.colorNgText.name(), m_brief.strError.toHtmlEscaped());   // i18n: skip（富文本）
+        m_pStatus->setText(tr("%1：%2 毫秒").arg(m_model.strNode, QString::number(dMs, 'f', 2)));
+    } else {
+        lst << tr("还没跑过：按顶栏「试跑」").toHtmlEscaped();
+        m_pStatus->setText(m_model.strNode);
+    }
+    m_pInfo->setText(lst.join(QStringLiteral("<br>")));   // i18n: skip（富文本换行）
+}
+
+QStringList ToolWorkspace::paramTabKeys() const {
+    QStringList lst;
+    for (const WsParamTab& t : m_model.vecParams) lst << t.strKey;
+    return lst;
+}
+
+QStringList ToolWorkspace::resultTabFields() const {
+    QStringList lst;
+    for (const WsResultTab& r : m_model.vecResults) lst << r.strField;
+    return lst;
+}
+
+QStringList ToolWorkspace::cardNodes(int nWhich) const {
+    const QVector<WsCard>* pVec = nWhich == 0 ? &m_model.vecPred : (nWhich == 1 ? &m_model.vecSucc : (nWhich == 2 ? &m_model.vecTrigIn : &m_model.vecTrigOut));
+    QStringList lst;
+    for (const WsCard& c : *pVec) lst << c.strNode;
+    return lst;
+}
+
+bool ToolWorkspace::tabUnset(const QString& strKey) const {
+    for (const WsParamTab& t : m_model.vecParams) {
+        if (t.strKey == strKey) return t.bUnset;
+    }
+    return false;
+}
+
+QString ToolWorkspace::statusText() const { return m_pStatus->text(); }
+
+bool ToolWorkspace::chooseSource(const QString& strKey, const QString& strSrc, const QString& strField) {
+    if (!m_model.bValid || !m_pRegistry) return false;
+    for (const FieldCand& c : paramSources(m_flow, *m_pRegistry, m_model.strNode, strKey)) {
+        if (c.strNode == strSrc && c.strField == strField) {
+            emit connectRequested(m_model.strNode, strKey, strSrc, strField);   // 20261011 ZJH 在候选里：交给编辑器
+            return true;
+        }
+    }
+    return false;   // 20261011 ZJH 不在候选里（菜单里本来就没有这一项）
+}
+
+bool ToolWorkspace::chooseTarget(const QString& strField, const QString& strNode, const QString& strKey) {
+    if (!m_model.bValid || !m_pRegistry) return false;
+    for (const ResultTarget& t : resultTargets(m_flow, *m_pRegistry, m_model.strNode, strField)) {
+        if (t.strNode == strNode && t.strKey == strKey) {
+            emit connectRequested(strNode, strKey, m_model.strNode, strField);   // 20261011 ZJH 后面那个工具的参数接到本工具的结果
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ToolWorkspace::dropResult(const QString& strField, const QString& strNode, const QString& strKey) {
+    // 20261011 ZJH 放置区弹出的候选与「连接至…」是同一份：放下之后选一项走同一条路
+    if (!resultTabFields().contains(strField)) return false;   // 20261011 ZJH 只有露着的结果页签拖得出来
+    return chooseTarget(strField, strNode, strKey);
+}
+
+bool ToolWorkspace::chooseDisconnect(const QString& strKey, const QString& strSrc) {
+    for (const WsParamTab& t : m_model.vecParams) {
+        if (t.strKey != strKey || t.eKind != WsTabKind::Ref) continue;
+        for (const vision::NodeRefTarget& tg : vision::refsIn(t.format, t.strValue)) {
+            if (tg.strNode == strSrc) {
+                emit disconnectRequested(m_model.strNode, strKey, strSrc);
+                return true;
+            }
+        }
+    }
+    return false;   // 20261011 ZJH 没连着它 / 输入图（不给断开）
+}
+
+bool ToolWorkspace::stepNumber(const QString& strKey, int nDir) {
+    for (const WsParamTab& t : m_model.vecParams) {
+        if (t.strKey != strKey || t.eKind != WsTabKind::Number) continue;
+        double dNew = t.dValue + nDir * t.dStep;                    // 20261011 ZJH 按步长
+        if (t.bHasRange) dNew = std::clamp(dNew, t.dMin, t.dMax);   // 20261011 ZJH 钳到规格范围
+        if (t.bInt) dNew = std::round(dNew);
+        emit valueEdited(m_model.strNode, strKey, dNew);
+        return true;
+    }
+    return false;
+}
+
+bool ToolWorkspace::editNumber(const QString& strKey, double dValue) {
+    for (const WsParamTab& t : m_model.vecParams) {
+        if (t.strKey != strKey || t.eKind != WsTabKind::Number) continue;
+        emit valueEdited(m_model.strNode, strKey, t.bInt ? std::round(dValue) : dValue);   // 20261011 ZJH 范围由方案钳
+        return true;
+    }
+    return false;
+}
+
+bool ToolWorkspace::addParamTab(const QString& strKey) {
+    if (!m_model.lstMoreParams.contains(strKey)) return false;
+    emit extraParamAdded(m_model.strNode, strKey);
+    return true;
+}
+
+bool ToolWorkspace::addResultTab(const QString& strField) {
+    if (!m_model.lstMoreResults.contains(strField)) return false;
+    emit extraResultAdded(m_model.strNode, strField);
+    return true;
+}
+
+bool ToolWorkspace::addTriggerFrom(const QString& strSrc) {
+    if (!m_model.bValid || !triggerSources(m_flow, m_model.strNode).contains(strSrc)) return false;
+    emit triggerAddRequested(strSrc, m_model.strNode);
+    return true;
+}
+
+bool ToolWorkspace::removeTriggerFrom(const QString& strSrc) {
+    for (const WsCard& c : m_model.vecTrigIn) {
+        if (c.strNode == strSrc) {
+            emit triggerRemoveRequested(strSrc, m_model.strNode);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ToolWorkspace::activateCard(const QString& strNode) {
+    for (int i = 0; i < 4; ++i) {
+        if (cardNodes(i).contains(strNode)) {
+            emit nodeActivated(strNode);
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace quartz::ui

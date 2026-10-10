@@ -29,6 +29,8 @@
 #include "ToolConnect.h"       // 20261011 ZJH Q2b-T3：插入计划、连接候选、引用值改写、断开后边的去留
 #include "ToolFlowGeometry.h"  // 20261011 ZJH Q2b-T3：连线分类（删触发连接只删不带数据的边）
 #include "ToolFlowView.h"      // 20261011 ZJH Q2b-T4：工具流程视图
+#include "ToolWorkspace.h"     // 20261011 ZJH Q2b-T5：工具工作区
+#include "ToolWorkspaceRows.h" // 20261011 ZJH Q2b-T5：工作区显示模型
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
 #include "EditorToolBar.h"
@@ -335,6 +337,33 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pToolBox, &ToolBox::toolActivated, this, [this](const QString& strType, const QString& strDisplay) {
         insertTool(strType, strDisplay, currentNode(), nullptr);
     });
+    // 20261011 ZJH Q2b-T5 工具工作区：只发信号，写一律走上面那几个带守卫的写入口
+    m_pWorkspace = new ToolWorkspace(this);
+    m_pWorkspace->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
+    connect(m_pWorkspace, &ToolWorkspace::connectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField) {
+        connectParam(strNode, strKey, strSrc, strField, nullptr);
+        refreshWorkspace();   // 20261011 ZJH 只改了参数时不经画布的 modelChanged：这里补一次
+    });
+    connect(m_pWorkspace, &ToolWorkspace::disconnectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc) {
+        disconnectParam(strNode, strKey, strSrc, nullptr);
+        refreshWorkspace();
+    });
+    connect(m_pWorkspace, &ToolWorkspace::valueEdited, this, [this](const QString& strNode, const QString& strKey, double dValue) {
+        setParamValue(strNode, strKey, dValue, nullptr);
+    });
+    connect(m_pWorkspace, &ToolWorkspace::triggerAddRequested, this, [this](const QString& strSrc, const QString& strNode) { addTrigger(strSrc, strNode, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::triggerRemoveRequested, this, [this](const QString& strSrc, const QString& strNode) { removeTrigger(strSrc, strNode, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::nodeActivated, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
+    connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pWorkspace, &ToolWorkspace::extraParamAdded, this, [this](const QString& strNode, const QString& strKey) {
+        if (!m_mapWsExtraParams[strNode].contains(strKey)) m_mapWsExtraParams[strNode] << strKey;
+        refreshWorkspace();
+    });
+    connect(m_pWorkspace, &ToolWorkspace::extraResultAdded, this, [this](const QString& strNode, const QString& strField) {
+        if (!m_mapWsExtraResults[strNode].contains(strField)) m_mapWsExtraResults[strNode] << strField;
+        refreshWorkspace();
+    });
+    connect(m_pWorkspace, &ToolWorkspace::undoRedoRequested, this, &FlowEditController::undoRedo);
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -571,6 +600,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
         // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
         scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
+        refreshWorkspace();   // 20261011 ZJH Q2b-T5：面板改了参数，工作区的页签值跟上
     });
     // 20261007 ZJH P2-5a 提交闸：BV 模板级键按插件同一套跨键规则先核（训练角上下限、训练框大小、精定位越界…），不合法不写、点名。
     // 不拦的话值进了方案、工位那边整份拒收只记日志，界面上看着改成了，产线还是旧的
@@ -665,6 +695,7 @@ QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
 QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
 QWidget* FlowEditController::toolFlowWidget() const { return m_pToolFlow; }   // 20261011 ZJH Q2b-T4
+QWidget* FlowEditController::workspaceWidget() const { return m_pWorkspace; }  // 20261011 ZJH Q2b-T5
 
 QString FlowEditController::currentNode() const {
     // 20260923 ZJH 画布的单选就是答案；多选或没选一律返回空串（FlowCanvas::selectedNode 的既有约定）
@@ -729,6 +760,7 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
     // 不知道改的是什么、更不知道改的是哪一份（窗口里没有品种 / 槽的概念；按品种节点的模板级键在那里已只读，评审 M3）
     if (!strKey.isEmpty() && m_pBvEdit->isTemplateKey(strKey) && m_pBvEdit->perProduct(strStation, strNode)) bvMirrorAfterEdit(strStation, strNode);  // 20261007 ZJH 带键的才写回
     refreshParams();
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：别处改了参数，工作区页签值跟上
 }
 
 // ============================================================================
@@ -1869,6 +1901,7 @@ FlowEditController::DraftChoice FlowEditController::askDraft() {
 
 void FlowEditController::onNodeSelected(const QString& strNode) {
     showNodeIfApplied(strNode);
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具
 }
 
 void FlowEditController::showNodeIfApplied(const QString& strNode) {
@@ -1956,6 +1989,39 @@ void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBrie
         m_pToolFlow->setBriefs(m_vecLastBriefs, !m_vecLastBriefs.isEmpty());
         m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
     }
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区同一时机跟上
+}
+
+void FlowEditController::refreshWorkspace() {
+    if (!m_pWorkspace) return;
+    const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
+    const vision::Flow flowEff = m_model.effectiveFlow();
+    // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
+    auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
+    const WsModel model = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue);
+    m_pWorkspace->setModel(model, flowEff, &m_registry);
+    const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
+    for (const vision::NodeBrief& b : m_vecLastBriefs) {
+        if (b.strNode == strNode) pBrief = &b;
+    }
+    m_pWorkspace->setLastRun(pBrief);
+}
+
+bool FlowEditController::setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy) {
+    const vision::FlowNode* pNode = m_model.flow().node(strNode);   // 20261011 ZJH 草稿里的节点
+    if (!pNode) return failEdit(tr("「%1」不在流程里").arg(strNode), pWhy);
+    if (pNode->paramLocked(strKey)) return failEdit(tr("「%1」的参数「%2」锁定").arg(strNode, strKey), pWhy);
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);
+    flushSync();   // 20261011 ZJH 刚插进来还没进方案的节点：先同步
+    LiveParamsCommand* pCmd = makeLiveParamCommand(strNode, strKey, value);
+    m_model.pushCommand(pCmd);   // 20261011 ZJH push 立刻 redo：写方案（校验 / 钳位 / 热更新 / 审计），可撤销
+    if (!pCmd->refusedReason().isEmpty() || !pCmd->failedLines().isEmpty()) {
+        refreshWorkspace();   // 20261011 ZJH 页签回到方案里的值
+        return failEdit(pCmd->refusedReason().isEmpty() ? pCmd->failedLines().join(tr("；")) : pCmd->refusedReason(), pWhy);
+    }
+    scheduleAutoRun(strNode);   // 20261011 ZJH 本地结果态下改参自动重跑（同面板）
+    refreshWorkspace();         // 20261011 ZJH 页签显示钳位后的值
+    return true;
 }
 
 void FlowEditController::scheduleSync() {
