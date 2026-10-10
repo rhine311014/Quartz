@@ -72,6 +72,8 @@ public:
     // 20261011 ZJH 卡槽卡片的状态取「挂载处工位最近一条记录里这个节点」的简报：运行画面手上有各工位最近一条（宿主给这个函数）
     using BriefFn = std::function<bool(const QString& strStation, const QString& strNode, vision::NodeBrief* pOut)>;
     void setBriefFn(BriefFn fn);
+    // 20261011 ZJH 挂卡槽能选的工具只列注册表里真有的（插件没装上的工具挂上去，整个方案就装不起来）；空 = 不筛（宿主没给）
+    void setAvailableTools(const QStringList& lstTypes);
     bool canAddSlot(int nStage) const;                           // 这一列有没有「＋」（只阶段 1 / 4）
     // 按「＋」→ 选工具（位置空 = 缺省位置、nMode < 0 = 缺省挂法）→ 按「挂上」；改动排队经组合根生效。没有「＋」/ 工具不在目录里返回假
     bool addSlot(int nStage, const QString& strToolType, const QString& strPosition = QString(), int nMode = -1);
@@ -136,6 +138,7 @@ private:
     bool m_bFillingProducts = false;               // 20261010 ZJH 程序化填品种下拉（不当成用户选择）
     // 20261011 ZJH Q2a-T11 卡槽区（随滚动区内容一起重建；指针只在两次重建之间有效）
     BriefFn m_fnBrief;                             // 20261011 ZJH 取挂载处工位最近一条记录里某节点的简报
+    QStringList m_lstAvailableTools;               // 20261011 ZJH 注册表里有的工具类型（空 = 不筛）
     QHash<QString, AsmSlotCard*> m_mapSlotCards;   // 20261011 ZJH 卡槽名 → 卡片
     QHash<int, QPushButton*> m_mapSlotAdd;         // 20261011 ZJH 阶段 → 「＋」
     QHash<int, AsmSlotEditor*> m_mapSlotEditor;    // 20261011 ZJH 阶段 → 就地编辑行

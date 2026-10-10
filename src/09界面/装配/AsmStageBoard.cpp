@@ -234,7 +234,8 @@ private:
 // 主界面就地，不弹窗（用户 09-30「后面都用这种模式」）
 class AsmSlotEditor : public QFrame {
 public:
-    AsmSlotEditor(int nStage, const assembly::AssemblyDef& def, std::function<void(int)> fnConfirm, std::function<void()> fnCancel, QWidget* pParent)
+    AsmSlotEditor(int nStage, const assembly::AssemblyDef& def, const QStringList& lstAvailable, std::function<void(int)> fnConfirm,
+                  std::function<void()> fnCancel, QWidget* pParent)
         : QFrame(pParent) {
         setObjectName(QStringLiteral("asmSlotEditor"));
         auto* pLayout = new QVBoxLayout(this);
@@ -247,6 +248,7 @@ public:
             // 20261011 ZJH 只列能当检测用的：测量（含缺陷、深度学习）、读码识别、匹配（有无）；缺省隐藏的不列
             if (ti.bHiddenByDefault) continue;
             if (ti.category != ToolCategory::Measure && ti.category != ToolCategory::Code && ti.category != ToolCategory::Match) continue;
+            if (!lstAvailable.isEmpty() && !lstAvailable.contains(ti.strType)) continue;   // 20261011 ZJH 插件没装上的不列
             m_pTool->addItem(ti.strDisplay, ti.strType);
         }
         pLayout->addWidget(m_pTool);
@@ -682,6 +684,12 @@ void AsmStageBoard::setBriefFn(BriefFn fn) {
     refreshSlotCards();          // 20261011 ZJH 立刻按它摆一次
 }
 
+void AsmStageBoard::setAvailableTools(const QStringList& lstTypes) {
+    if (lstTypes == m_lstAvailableTools) return;   // 20261011 ZJH 没变
+    m_lstAvailableTools = lstTypes;
+    rebuildColumns();   // 20261011 ZJH 编辑行的工具下拉跟上（随列重建）
+}
+
 void AsmStageBoard::buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV) {
     const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
     auto* pTitle = new QLabel(tr("卡槽"), pCol);          // 20261011 ZJH 小标题
@@ -702,7 +710,7 @@ void AsmStageBoard::buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV)
                                  : tr("贴后质检：只在复检时跑"));
     m_mapSlotAdd.insert(nStage, pAdd);
     pColV->addWidget(pAdd);
-    auto* pEditor = new AsmSlotEditor(nStage, m_def, [this](int n) { onSlotAddConfirmed(n); },
+    auto* pEditor = new AsmSlotEditor(nStage, m_def, m_lstAvailableTools, [this](int n) { onSlotAddConfirmed(n); },
                                       [this, nStage] {
                                           if (AsmSlotEditor* p = m_mapSlotEditor.value(nStage)) p->hide();   // 20261011 ZJH 取消：收起
                                       },

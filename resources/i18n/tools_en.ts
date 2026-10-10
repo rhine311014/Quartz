@@ -80,8 +80,16 @@
             <translation>0 = count not judged</translation>
         </message>
         <message>
+            <source>0 = 不求精；每次按当前旋转中心估计让 Mark 绕中心转 ± 求精角，再走 3 步</source>
+            <translation>0 = no refinement; each refinement rotates the Mark by ± the refine angle about the current rotation-center estimate, taking 3 more moves</translation>
+        </message>
+        <message>
             <source>0 = 不缩放，保持裁出来的原尺寸。填了就缩放到这个尺寸（宽高要一起填）</source>
             <translation>0 = no scaling; the cropped size is kept. If set, the output is scaled to this size (fill in width and height together)</translation>
+        </message>
+        <message>
+            <source>0 = 不补</source>
+            <translation>0 = no compensation</translation>
         </message>
         <message>
             <source>0 = 找不到也不判 NG</source>
@@ -244,6 +252,10 @@
             <translation>Image preprocessing of the BV position (CamDisp UsePreProcessParam): one gray-value morphology on the whole image after rotation / mirroring and before locating. Only for 8-bit monochrome images; color and 16-bit images are skipped</translation>
         </message>
         <message>
+            <source>BV 八字模式</source>
+            <translation>BV eight-shape mode</translation>
+        </message>
+        <message>
             <source>BV 的 105 在输出模式 0 下，区域粗定位把粗定位角写进辅助角 0、几何粗定位不写（恒 0，X-73）。打开后几何版也写</source>
             <translation>In output mode 0, BV 105 writes the rough angle into aux angle 0 for pattern rough search but not for geometry rough search (always 0, X-73). When on, the geometry version writes it too</translation>
         </message>
@@ -304,6 +316,18 @@
             <translation>Code 32 (Italian pharma)</translation>
         </message>
         <message>
+            <source>D 取反</source>
+            <translation>Invert D</translation>
+        </message>
+        <message>
+            <source>D 步长</source>
+            <translation>D step</translation>
+        </message>
+        <message>
+            <source>D 轴单位</source>
+            <translation>D axis unit</translation>
+        </message>
+        <message>
             <source>EAN-13 + 附加 2 位</source>
             <translation>EAN-13 Add-On 2</translation>
         </message>
@@ -354,6 +378,10 @@
         <message>
             <source>GS1 DataBar 限定</source>
             <translation>GS1 DataBar Limited</translation>
+        </message>
+        <message>
+            <source>H 自由度</source>
+            <translation>H degrees of freedom</translation>
         </message>
         <message>
             <source>H 色调</source>
@@ -484,6 +512,14 @@
             <translation>Laws texture filter</translation>
         </message>
         <message>
+            <source>Mark 坐标系</source>
+            <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>Mark：绕产品中心转、沿产品角平移；平台：绕旋转中心转、直接平移；混合：转同 Mark、平移同平台；对角只收 2 个点</source>
+            <translation>Mark: rotates about the product center and translates along the product angle; Platform: rotates about the rotation center and translates directly; Mixed: rotates as Mark, translates as Platform; Diagonal accepts only 2 points</translation>
+        </message>
+        <message>
             <source>N 个卡尺沿这条路径均匀排开，每个的量测方向**垂直于路径**——圆弧上就是径向。焊缝/划片道用直线，O 形圈/轴承/瓶口用圆弧</source>
             <translation>N calipers are spaced evenly along this path, each measuring **perpendicular to the path** — radially on an arc. Use a line for weld seams / dicing streets, an arc for O-rings / bearings / bottle mouths</translation>
         </message>
@@ -564,16 +600,44 @@
             <translation>V (value)</translation>
         </message>
         <message>
+            <source>X 取反</source>
+            <translation>Invert X</translation>
+        </message>
+        <message>
             <source>X 方向</source>
             <translation>X direction</translation>
+        </message>
+        <message>
+            <source>X 步长</source>
+            <translation>X step</translation>
+        </message>
+        <message>
+            <source>X 边距</source>
+            <translation>X margin</translation>
+        </message>
+        <message>
+            <source>XY 对调</source>
+            <translation>Swap XY</translation>
         </message>
         <message>
             <source>X（列）</source>
             <translation>X (column)</translation>
         </message>
         <message>
+            <source>Y 取反</source>
+            <translation>Invert Y</translation>
+        </message>
+        <message>
             <source>Y 方向</source>
             <translation>Y direction</translation>
+        </message>
+        <message>
+            <source>Y 步长</source>
+            <translation>Y step</translation>
+        </message>
+        <message>
+            <source>Y 边距</source>
+            <translation>Y margin</translation>
         </message>
         <message>
             <source>Y（行）</source>
@@ -804,6 +868,10 @@
             <translation>Next maximum</translation>
         </message>
         <message>
+            <source>下发次数</source>
+            <translation>Move count</translation>
+        </message>
+        <message>
             <source>下限</source>
             <translation>Lower limit</translation>
         </message>
@@ -952,6 +1020,18 @@
             <translation>Flip along main diagonal</translation>
         </message>
         <message>
+            <source>九宫格每步沿 X 走多远（太小时 H 的角度误差会经旋转中心放大）</source>
+            <translation>How far each step of the 3×3 grid moves along X (if too small, the angle error of H is amplified through the rotation center)</translation>
+        </message>
+        <message>
+            <source>九宫格每步沿 Y 走多远</source>
+            <translation>How far each step of the 3×3 grid moves along Y</translation>
+        </message>
+        <message>
+            <source>九点拟合 H 用的模型；自动 = 点数够就用射影（与 BV 同）</source>
+            <translation>Model used for the nine-point fit of H; Auto = projective when there are enough points (same as BV)</translation>
+        </message>
+        <message>
             <source>书 10.2.3：要提的线宽 w（半径）时 σ ≥ w/√3——宽 4 px 的线 σ 至少 2.3。σ 小了粗线会被拆成两条边，σ 大了细线会糊没。线太宽时书建议先把图缩小</source>
             <translation>Book §10.2.3: for a line of width w (radius), σ ≥ w/√3 — a 4 px wide line needs σ of at least 2.3. Too small a σ splits a thick line into two edges; too large a σ blurs thin lines away. For very wide lines the book suggests downscaling the image first</translation>
         </message>
@@ -982,6 +1062,42 @@
         <message>
             <source>产出哪些结果</source>
             <translation>Results to produce</translation>
+        </message>
+        <message>
+            <source>产品偏差 D</source>
+            <translation>Product deviation D</translation>
+        </message>
+        <message>
+            <source>产品偏差 D（原始）</source>
+            <translation>Product deviation D (raw)</translation>
+        </message>
+        <message>
+            <source>产品偏差 X</source>
+            <translation>Product deviation X</translation>
+        </message>
+        <message>
+            <source>产品偏差 X 的绝对值不超过它算到位（闭环据此收尾）；超限值在工位定义里</source>
+            <translation>Counts as in position when |product deviation X| does not exceed this (the closed loop finishes on this); the travel limits are in the station definition</translation>
+        </message>
+        <message>
+            <source>产品偏差 X（原始）</source>
+            <translation>Product deviation X (raw)</translation>
+        </message>
+        <message>
+            <source>产品偏差 Y</source>
+            <translation>Product deviation Y</translation>
+        </message>
+        <message>
+            <source>产品偏差 Y 的绝对值不超过它算到位</source>
+            <translation>Counts as in position when |product deviation Y| does not exceed this</translation>
+        </message>
+        <message>
+            <source>产品偏差 Y（原始）</source>
+            <translation>Product deviation Y (raw)</translation>
+        </message>
+        <message>
+            <source>产品偏差角的绝对值不超过它算到位</source>
+            <translation>Counts as in position when |product deviation angle| does not exceed this</translation>
         </message>
         <message>
             <source>亮→暗</source>
@@ -1056,12 +1172,20 @@
             <translation>Any point</translation>
         </message>
         <message>
+            <source>仿射（6）</source>
+            <translation>Affine (6)</translation>
+        </message>
+        <message>
             <source>位 j = 模板 j 启用（品种的候补有效位）；区间里没启用的候补跳过，模板 0 不看这一位、恒参与</source>
             <translation>Bit j = template j enabled (the product's candidate-valid flags); disabled candidates in the range are skipped; template 0 ignores this bit and always takes part</translation>
         </message>
         <message>
             <source>位姿（全部）</source>
             <translation>Poses (all)</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
         </message>
         <message>
             <source>位置修正</source>
@@ -1074,6 +1198,10 @@
         <message>
             <source>位置极差</source>
             <translation>Position range</translation>
+        </message>
+        <message>
+            <source>位置端口每次拍照都临时改它（跑完自动恢复）；单独试跑这个工位时用这里存着的值</source>
+            <translation>The position port changes it temporarily for every capture (restored automatically afterwards); a standalone trial run of this station uses the value stored here</translation>
         </message>
         <message>
             <source>低于它的候选直接不报。NCC 的分数就是归一化相关系数：1 = 逐像素一样，0 = 不相关</source>
@@ -1102,6 +1230,10 @@
         <message>
             <source>低（快，常用）</source>
             <translation>Low (fast, common)</translation>
+        </message>
+        <message>
+            <source>作废的目标 Mark</source>
+            <translation>Invalidated target Marks</translation>
         </message>
         <message>
             <source>作用在**灰度**上（不是二值区域）：开运算压掉比掩码小的亮细节、闭运算填掉暗细节，常用来把纹理背景估出来再做差。放在最后，作用在已经干净的图上</source>
@@ -1174,6 +1306,10 @@
         <message>
             <source>偏移量上限</source>
             <translation>Max shift</translation>
+        </message>
+        <message>
+            <source>像素→世界</source>
+            <translation>Pixel→World</translation>
         </message>
         <message>
             <source>像素。结构元选「自定义宽高」且方式是腐蚀 / 膨胀时用（BV CustomCoreWidth）</source>
@@ -1264,6 +1400,10 @@
             <translation>Whole image: the entire image is resized to the model input size (QuartzDeepLearningTool trains on whole images). Rectangle: only the box is fed to the model — the box is drawn in reference-part coordinates and is straightened along with the base, rotation included, before cropping; if the training images were whole images, use Whole image here</translation>
         </message>
         <message>
+            <source>全流程</source>
+            <translation>Full cycle</translation>
+        </message>
+        <message>
             <source>全部</source>
             <translation>All</translation>
         </message>
@@ -1282,6 +1422,10 @@
         <message>
             <source>全部位姿</source>
             <translation>All poses</translation>
+        </message>
+        <message>
+            <source>全部位置一起拍，等最慢的那个；超过就判拍照失败</source>
+            <translation>All positions are captured together and the slowest one is awaited; exceeding this counts as a capture failure</translation>
         </message>
         <message>
             <source>全部分数</source>
@@ -1354,6 +1498,18 @@
         <message>
             <source>全部边对宽度</source>
             <translation>All edge-pair widths</translation>
+        </message>
+        <message>
+            <source>八字方向</source>
+            <translation>Eight-shape direction</translation>
+        </message>
+        <message>
+            <source>八字补偿</source>
+            <translation>Eight-shape compensation</translation>
+        </message>
+        <message>
+            <source>八字角</source>
+            <translation>Eight-shape angle</translation>
         </message>
         <message>
             <source>共生矩阵四特征在这个区域里算（算的是**增强后**的图，mode 关时就是原图）</source>
@@ -1488,6 +1644,10 @@
             <translation>Watershed merge threshold</translation>
         </message>
         <message>
+            <source>分辨率</source>
+            <translation>Resolution</translation>
+        </message>
+        <message>
             <source>分项名</source>
             <translation>Grade item names</translation>
         </message>
@@ -1540,6 +1700,10 @@
             <translation>Column (all)</translation>
         </message>
         <message>
+            <source>刚体最小二乘</source>
+            <translation>Rigid least squares</translation>
+        </message>
+        <message>
             <source>判定</source>
             <translation>Judge</translation>
         </message>
@@ -1566,6 +1730,14 @@
         <message>
             <source>判清晰度时看多大一片邻域。纹理细密的表面用小窗口（5~7）；大面积平坦、只有稀疏特征时放大到 11~15</source>
             <translation>How large a neighborhood to examine when judging sharpness. Use a small window (5-7) for finely textured surfaces; enlarge it to 11-15 for large flat areas with only sparse features.</translation>
+        </message>
+        <message>
+            <source>到位后等待</source>
+            <translation>Settle time</translation>
+        </message>
+        <message>
+            <source>到位超时</source>
+            <translation>In-position timeout</translation>
         </message>
         <message>
             <source>削顶占比</source>
@@ -1622,6 +1794,14 @@
         <message>
             <source>加权（缩小时抗锯齿）</source>
             <translation>Weighted (anti-aliased downscaling)</translation>
+        </message>
+        <message>
+            <source>动作</source>
+            <translation>Action</translation>
+        </message>
+        <message>
+            <source>动作号</source>
+            <translation>Action number</translation>
         </message>
         <message>
             <source>动态阈值</source>
@@ -1972,6 +2152,10 @@
             <translation>Draws every caliper in the overlay after it follows the coarse-locate result (cyan; masked calipers red). Turned on automatically for local trial runs in the editor; off by default in production (the BV run view only draws fit points and fitted lines)</translation>
         </message>
         <message>
+            <source>叠尺寸差</source>
+            <translation>Add size difference</translation>
+        </message>
+        <message>
             <source>只保留最长的几条</source>
             <translation>Keep longest N</translation>
         </message>
@@ -2002,6 +2186,10 @@
         <message>
             <source>只对彩色图起作用（黑白图原样用）：灰度 = ⌊(R+2G+B)/4⌋，或单取一个通道。训练与搜索用同一种</source>
             <translation>Only affects color images (monochrome images are used as is): gray = ⌊(R+2G+B)/4⌋, or a single channel. Training and search use the same choice</translation>
+        </message>
+        <message>
+            <source>只收 2 个点：按两侧 Mark 距离差沿产品角平移（BV 八字）</source>
+            <translation>Accepts only 2 points: translates along the product angle based on the difference in Mark spacing (BV eight-shape)</translation>
         </message>
         <message>
             <source>只收单值</source>
@@ -2090,6 +2278,10 @@
         <message>
             <source>合格类别</source>
             <translation>Pass classes</translation>
+        </message>
+        <message>
+            <source>同一台相机的目标标定照抄对象标定（目标与对象的 Mark 在同一高度时开着；不在同一高度要另标目标）</source>
+            <translation>The target calibration of a camera is copied from its object calibration (keep on when the target and object Marks are at the same height; otherwise calibrate the target separately)</translation>
         </message>
         <message>
             <source>同心度</source>
@@ -2340,6 +2532,10 @@
             <translation>Coordinate sort</translation>
         </message>
         <message>
+            <source>坐标系</source>
+            <translation>Coordinate system</translation>
+        </message>
+        <message>
             <source>垂直度</source>
             <translation>Perpendicularity</translation>
         </message>
@@ -2368,6 +2564,18 @@
             <translation>Base source</translation>
         </message>
         <message>
+            <source>基准轴位 D</source>
+            <translation>Base axis D</translation>
+        </message>
+        <message>
+            <source>基准轴位 X</source>
+            <translation>Base axis X</translation>
+        </message>
+        <message>
+            <source>基准轴位 Y</source>
+            <translation>Base axis Y</translation>
+        </message>
+        <message>
             <source>增强</source>
             <translation>Enhance</translation>
         </message>
@@ -2380,8 +2588,28 @@
             <translation>Enhancement method</translation>
         </message>
         <message>
+            <source>增量 D</source>
+            <translation>Increment D</translation>
+        </message>
+        <message>
+            <source>增量 X</source>
+            <translation>Increment X</translation>
+        </message>
+        <message>
+            <source>增量 Y</source>
+            <translation>Increment Y</translation>
+        </message>
+        <message>
             <source>处理方式</source>
             <translation>Operation</translation>
+        </message>
+        <message>
+            <source>复检</source>
+            <translation>Recheck</translation>
+        </message>
+        <message>
+            <source>复检拍对象的等图超时</source>
+            <translation>Timeout waiting for the object image during recheck</translation>
         </message>
         <message>
             <source>外</source>
@@ -2544,6 +2772,10 @@
             <translation>Byte count</translation>
         </message>
         <message>
+            <source>存标定</source>
+            <translation>Save Calibration</translation>
+        </message>
+        <message>
             <source>完成训练计数</source>
             <translation>Finish training counter</translation>
         </message>
@@ -2576,6 +2808,18 @@
             <translation>Tolerance = max(gray tolerance, factor × the template's edge strength there): it widens automatically on stroke edges (the gray change from a half-pixel shift stays within it) and not on flat areas. Raise it if edges give false alarms; keep it low if missing parts of thin strokes (≤ 3 px) must be caught</translation>
         </message>
         <message>
+            <source>容差 D</source>
+            <translation>Tolerance D</translation>
+        </message>
+        <message>
+            <source>容差 X</source>
+            <translation>Tolerance X</translation>
+        </message>
+        <message>
+            <source>容差 Y</source>
+            <translation>Tolerance Y</translation>
+        </message>
+        <message>
             <source>宽度</source>
             <translation>Width</translation>
         </message>
@@ -2590,6 +2834,10 @@
         <message>
             <source>对位引擎每拍下发：0..4 = 在同一帧上从这个模板起逐个试、首个成功即停（模板 0 恒参与）；−1 = 不走区间，按「候补模板」只用一个；−2 = 待命（这一拍请求的是同一工位的另一个定位节点，本节点不搜）</source>
             <translation>Sent by the alignment engine per shot: 0..4 = try the templates one by one on the same frame starting from this one, stop at the first success (template 0 always takes part); −1 = no range, use only the template chosen by "Candidate template"; −2 = idle (this shot asks for another locating node of the same station; this node does not search)</translation>
+        </message>
+        <message>
+            <source>对位求解</source>
+            <translation>Alignment Solve</translation>
         </message>
         <message>
             <source>对找到的每一个，把跟着本节点位置量的下游（卡尺、找圆……）各跑一遍，每个用自己的位置，结果按个排（#1、#2…）。打开后：判定读逐个结果的规则要选「多值取法」；PLC 写 / 发送结果不能直接读逐个的字段（改读判定）；节拍约乘以个数；编号按分数排，同一位置每件可能换号</source>
@@ -2630,6 +2878,62 @@
         <message>
             <source>对比度（低阈）</source>
             <translation>Contrast (low threshold)</translation>
+        </message>
+        <message>
+            <source>对角</source>
+            <translation>Diagonal</translation>
+        </message>
+        <message>
+            <source>对角 2</source>
+            <translation>Diagonal 2</translation>
+        </message>
+        <message>
+            <source>对角模式</source>
+            <translation>Diagonal mode</translation>
+        </message>
+        <message>
+            <source>对角补偿叠加尺寸差平移</source>
+            <translation>Diagonal compensation also adds a translation from the size difference</translation>
+        </message>
+        <message>
+            <source>对角补偿叠尺寸差时用</source>
+            <translation>Used when diagonal compensation adds the size difference</translation>
+        </message>
+        <message>
+            <source>对角补偿用</source>
+            <translation>Used by diagonal compensation</translation>
+        </message>
+        <message>
+            <source>对角补偿的对角线取法</source>
+            <translation>Which diagonal the diagonal compensation uses</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>Object</translation>
+        </message>
+        <message>
+            <source>对象 X</source>
+            <translation>Object X</translation>
+        </message>
+        <message>
+            <source>对象 Y</source>
+            <translation>Object Y</translation>
+        </message>
+        <message>
+            <source>对象宽</source>
+            <translation>Object width</translation>
+        </message>
+        <message>
+            <source>对象角</source>
+            <translation>Object angle</translation>
+        </message>
+        <message>
+            <source>对象长</source>
+            <translation>Object length</translation>
+        </message>
+        <message>
+            <source>射影（8）</source>
+            <translation>Projective (8)</translation>
         </message>
         <message>
             <source>局部变化越小越高</source>
@@ -2728,6 +3032,10 @@
             <translation>Min difference area</translation>
         </message>
         <message>
+            <source>已存</source>
+            <translation>Saved</translation>
+        </message>
+        <message>
             <source>已攒帧数</source>
             <translation>Frames accumulated</translation>
         </message>
@@ -2766,6 +3074,34 @@
         <message>
             <source>幅值达到它才算一个边缘像素。只影响下面的边缘点数/占比读数与二值输出，不影响 Canny 内部怎么连边</source>
             <translation>A pixel counts as an edge pixel only when its amplitude reaches this value. It only affects the edge point count / ratio readings below and the binary output, not how Canny links edges internally</translation>
+        </message>
+        <message>
+            <source>平台偏差 D</source>
+            <translation>Platform deviation D</translation>
+        </message>
+        <message>
+            <source>平台偏差 D（原始）</source>
+            <translation>Platform deviation D (raw)</translation>
+        </message>
+        <message>
+            <source>平台偏差 X</source>
+            <translation>Platform deviation X</translation>
+        </message>
+        <message>
+            <source>平台偏差 X（原始）</source>
+            <translation>Platform deviation X (raw)</translation>
+        </message>
+        <message>
+            <source>平台偏差 Y</source>
+            <translation>Platform deviation Y</translation>
+        </message>
+        <message>
+            <source>平台偏差 Y（原始）</source>
+            <translation>Platform deviation Y (raw)</translation>
+        </message>
+        <message>
+            <source>平台坐标系</source>
+            <translation>Platform coordinates</translation>
         </message>
         <message>
             <source>平方和开方（准）</source>
@@ -2826,6 +3162,10 @@
         <message>
             <source>开着才有每条线的宽度（maxWidth / widths）。关掉快一点，宽度字段留 NaN</source>
             <translation>Line widths (maxWidth / widths) are only produced when this is on. Turning it off is a little faster, and the width fields are left as NaN</translation>
+        </message>
+        <message>
+            <source>开着时求解前把目标整体平移引擎变量里的目标补偿量（对象最后落在目标 + 补偿量）</source>
+            <translation>When on, the target is shifted as a whole by the target offset from the engine variables before solving (the object ends up at target + offset)</translation>
         </message>
         <message>
             <source>开运算</source>
@@ -3004,6 +3344,10 @@
             <translation>Handwritten digits</translation>
         </message>
         <message>
+            <source>手动</source>
+            <translation>Manual</translation>
+        </message>
+        <message>
             <source>手动（阈值 + 宽高）</source>
             <translation>Manual (threshold + width/height)</translation>
         </message>
@@ -3094,6 +3438,42 @@
         <message>
             <source>拉满量程</source>
             <translation>Stretch to full range</translation>
+        </message>
+        <message>
+            <source>拍对象</source>
+            <translation>Snap object</translation>
+        </message>
+        <message>
+            <source>拍照</source>
+            <translation>Capture</translation>
+        </message>
+        <message>
+            <source>拍照定位</source>
+            <translation>Capture and Locate</translation>
+        </message>
+        <message>
+            <source>拍照超时</source>
+            <translation>Capture timeout</translation>
+        </message>
+        <message>
+            <source>拍照轴位 D</source>
+            <translation>Capture axis D</translation>
+        </message>
+        <message>
+            <source>拍照轴位 X</source>
+            <translation>Capture axis X</translation>
+        </message>
+        <message>
+            <source>拍照轴位 Y</source>
+            <translation>Capture axis Y</translation>
+        </message>
+        <message>
+            <source>拍照阶段</source>
+            <translation>Shot Phase</translation>
+        </message>
+        <message>
+            <source>拍目标</source>
+            <translation>Snap target</translation>
         </message>
         <message>
             <source>拒识段数</source>
@@ -3294,6 +3674,10 @@
         <message>
             <source>摆正（按基准）</source>
             <translation>Align (by base)</translation>
+        </message>
+        <message>
+            <source>收敛</source>
+            <translation>Converged</translation>
         </message>
         <message>
             <source>放大、旋转用双线性即可；**只要有缩小（比例 &lt; 1）**，双线性不做平滑、可能严重混叠（HALCON 文档原话），选加权——否则细线会被采样漏掉。二值图 / 标签图要保持灰度不被插出中间值时选最近邻。四点透视只支持双线性 / 最近邻</source>
@@ -3500,6 +3884,22 @@
             <translation>Min contrast</translation>
         </message>
         <message>
+            <source>最后偏差 D</source>
+            <translation>Final deviation D</translation>
+        </message>
+        <message>
+            <source>最后偏差 X</source>
+            <translation>Final deviation X</translation>
+        </message>
+        <message>
+            <source>最后偏差 Y</source>
+            <translation>Final deviation Y</translation>
+        </message>
+        <message>
+            <source>最多下发次数</source>
+            <translation>Max moves</translation>
+        </message>
+        <message>
             <source>最多同时留几个品种的已训练模型（最近最少用的先淘汰，淘汰的品种再用到时在那一帧里重训一次）。缺省 8：常来回切的几个品种都留着、切换不重训。一个模型约几 MB（随训练框与训练角范围变，BV 样例尺寸实测 3–5 MB），每个定位节点各留一份，位置、品种、候补越多总量成倍涨——按现场常切的品种数调</source>
             <translation>How many products' trained models are kept at once (least recently used first out; an evicted product is retrained once in the frame where it is used again). Default 8: the few products switched back and forth all stay cached, so switching does not retrain. One model takes a few MB (varies with training box and training angle range; 3–5 MB measured at BV sample size), and every locate node keeps its own cache, so the total multiplies with positions, products and candidates — set it to the number of products the line actually switches between</translation>
         </message>
@@ -3582,6 +3982,10 @@
         <message>
             <source>最大模块宽</source>
             <translation>Max module width</translation>
+        </message>
+        <message>
+            <source>最大残差</source>
+            <translation>Max residual</translation>
         </message>
         <message>
             <source>最大突变</source>
@@ -3752,6 +4156,14 @@
             <translation>This node handles geometry that is **set once at installation and never changed afterwards**: rotating back a camera mounted crooked, mirroring back one mounted reversed, downscaling the whole image for speed, stretching an obliquely viewed trapezoid into a rectangle. For geometry that has to follow the part (alignment, annulus unwrapping, crops that follow the base), use "Rectify"</translation>
         </message>
         <message>
+            <source>本轮动作</source>
+            <translation>Current action</translation>
+        </message>
+        <message>
+            <source>机器人</source>
+            <translation>Robot</translation>
+        </message>
+        <message>
             <source>杂波上限</source>
             <translation>Max clutter</translation>
         </message>
@@ -3810,6 +4222,10 @@
         <message>
             <source>条数上限</source>
             <translation>Max line count</translation>
+        </message>
+        <message>
+            <source>来料（拍目标或拍对象）</source>
+            <translation>Incoming (Snap target or Snap object)</translation>
         </message>
         <message>
             <source>来源</source>
@@ -3882,6 +4298,14 @@
         <message>
             <source>标定文件内部一律毫米，这里只决定本节点输出与判定用什么单位</source>
             <translation>The calibration file always uses millimeters internally; this only sets the unit this node outputs and judges in</translation>
+        </message>
+        <message>
+            <source>标定求解</source>
+            <translation>Calibration Solve</translation>
+        </message>
+        <message>
+            <source>标定走位</source>
+            <translation>Calibration Moves</translation>
         </message>
         <message>
             <source>标称比例</source>
@@ -4056,6 +4480,10 @@
             <translation>The horizontal axis is the angle. A full 360° mapped to 720 gives one column per 0.5° — when measuring sizes along the circumference, this ratio sets the angular resolution</translation>
         </message>
         <message>
+            <source>正反转各转多少度（求旋转中心：转得越大越准，但 Mark 不能转出视野）</source>
+            <translation>Degrees to rotate each way (for the rotation center: the larger, the more accurate, but the Mark must not rotate out of view)</translation>
+        </message>
+        <message>
             <source>正向·最强</source>
             <translation>Positive · strongest</translation>
         </message>
@@ -4064,8 +4492,32 @@
             <translation>Sine band-pass frequency</translation>
         </message>
         <message>
+            <source>残差 D</source>
+            <translation>Residual D</translation>
+        </message>
+        <message>
+            <source>残差 X</source>
+            <translation>Residual X</translation>
+        </message>
+        <message>
+            <source>残差 X 的绝对值不超过它算合格</source>
+            <translation>Passes when |residual X| does not exceed this</translation>
+        </message>
+        <message>
+            <source>残差 Y</source>
+            <translation>Residual Y</translation>
+        </message>
+        <message>
+            <source>残差 Y 的绝对值不超过它算合格</source>
+            <translation>Passes when |residual Y| does not exceed this</translation>
+        </message>
+        <message>
             <source>残差绝对值超过它才算缺陷。取值要盖过正常的边缘抖动（完好件上的 fitResidual 是参考）</source>
             <translation>Only residuals whose absolute value exceeds this count as defects. Set it above the normal edge jitter (fitResidual on a good part is the reference)</translation>
+        </message>
+        <message>
+            <source>残差角的绝对值不超过它算合格</source>
+            <translation>Passes when |residual angle| does not exceed this</translation>
         </message>
         <message>
             <source>每个光源与相机光轴的夹角。官方经验值 30~60 度：太小则明暗差异不足、太大则阴影过重。个数必须与输入图一致</source>
@@ -4098,6 +4550,26 @@
         <message>
             <source>每条剖面长度</source>
             <translation>Length per profile</translation>
+        </message>
+        <message>
+            <source>每步下发后等到位的超时</source>
+            <translation>Timeout waiting for in-position after each move</translation>
+        </message>
+        <message>
+            <source>每步到位后等多久再拍（让平台振动停下来）</source>
+            <translation>How long to wait after each move is in position before capturing (lets the stage vibration settle)</translation>
+        </message>
+        <message>
+            <source>每步拍照的等图超时</source>
+            <translation>Timeout waiting for the image at each step</translation>
+        </message>
+        <message>
+            <source>每轮下发后等到位的超时</source>
+            <translation>Timeout waiting for in-position after each round's move</translation>
+        </message>
+        <message>
+            <source>每轮拍对象的等图超时</source>
+            <translation>Timeout waiting for the object image in each round</translation>
         </message>
         <message>
             <source>比值</source>
@@ -4166,6 +4638,30 @@
         <message>
             <source>水平（左右）</source>
             <translation>Horizontal (left-right)</translation>
+        </message>
+        <message>
+            <source>求精时正反转的角度</source>
+            <translation>Angle to rotate each way during refinement</translation>
+        </message>
+        <message>
+            <source>求精次数</source>
+            <translation>Refine count</translation>
+        </message>
+        <message>
+            <source>求精角</source>
+            <translation>Refine angle</translation>
+        </message>
+        <message>
+            <source>求解</source>
+            <translation>Solve</translation>
+        </message>
+        <message>
+            <source>求解分支</source>
+            <translation>Solve branch</translation>
+        </message>
+        <message>
+            <source>求解方法</source>
+            <translation>Solve method</translation>
         </message>
         <message>
             <source>汇总</source>
@@ -4242,6 +4738,10 @@
         <message>
             <source>深度学习异常检测</source>
             <translation>DL Anomaly Detection</translation>
+        </message>
+        <message>
+            <source>混合</source>
+            <translation>Mixed</translation>
         </message>
         <message>
             <source>清掉零星像素，0 = 不做。**在连通域之前**做——先删碎点再数个数，才不会把噪点数进来</source>
@@ -4396,6 +4896,10 @@
             <translation>Point half-width</translation>
         </message>
         <message>
+            <source>点号</source>
+            <translation>Point</translation>
+        </message>
+        <message>
             <source>点数</source>
             <translation>Points</translation>
         </message>
@@ -4452,8 +4956,20 @@
             <translation>Grow min pixels</translation>
         </message>
         <message>
+            <source>用引擎变量补偿表里的第几组（0–24）；补偿量本身随品种存，在检查器里改</source>
+            <translation>Which group of the engine-variable offset table to use (0–24); the offsets themselves are stored per product and edited in the inspector</translation>
+        </message>
+        <message>
             <source>用极性</source>
             <translation>Use polarity</translation>
+        </message>
+        <message>
+            <source>用的位置</source>
+            <translation>Position used</translation>
+        </message>
+        <message>
+            <source>用途</source>
+            <translation>Role</translation>
         </message>
         <message>
             <source>画卡尺框</source>
@@ -4490,6 +5006,46 @@
         <message>
             <source>目标</source>
             <translation>Target</translation>
+        </message>
+        <message>
+            <source>目标 X</source>
+            <translation>Target X</translation>
+        </message>
+        <message>
+            <source>目标 Y</source>
+            <translation>Target Y</translation>
+        </message>
+        <message>
+            <source>目标宽</source>
+            <translation>Target width</translation>
+        </message>
+        <message>
+            <source>目标沿用对象标定</source>
+            <translation>Target reuses object calibration</translation>
+        </message>
+        <message>
+            <source>目标补偿</source>
+            <translation>Target offset</translation>
+        </message>
+        <message>
+            <source>目标角</source>
+            <translation>Target angle</translation>
+        </message>
+        <message>
+            <source>目标轴位 D</source>
+            <translation>Target axis D</translation>
+        </message>
+        <message>
+            <source>目标轴位 X</source>
+            <translation>Target axis X</translation>
+        </message>
+        <message>
+            <source>目标轴位 Y</source>
+            <translation>Target axis Y</translation>
+        </message>
+        <message>
+            <source>目标长</source>
+            <translation>Target length</translation>
         </message>
         <message>
             <source>直径</source>
@@ -4546,6 +5102,10 @@
         <message>
             <source>相似度</source>
             <translation>Min similarity</translation>
+        </message>
+        <message>
+            <source>相似（4）</source>
+            <translation>Similarity (4)</translation>
         </message>
         <message>
             <source>相关性</source>
@@ -4606,6 +5166,10 @@
         <message>
             <source>相对训练域重心，参考图方向，像素</source>
             <translation>Relative to the centroid of the training region, in reference-image orientation, in pixels</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
         </message>
         <message>
             <source>相机装在反射镜后面、或从工件背面拍时，图是左右颠倒的，选「左右翻转」</source>
@@ -4812,6 +5376,10 @@
             <translation>Result key of the first image. Connecting a wire binds it to the upstream automatically (since 09-18)</translation>
         </message>
         <message>
+            <source>第一轮必动；之后每轮拍对象、算偏差，达标（精度在「超限与精度判定」）即收尾；下发到这个次数还没达标判没收敛</source>
+            <translation>The first round always moves; after that each round snaps the object and computes the deviation, finishing once within precision (set in "Limit and Precision Check"); if still not within precision after this many moves, it is judged not converged</translation>
+        </message>
+        <message>
             <source>第二参考点</source>
             <translation>Second reference point</translation>
         </message>
@@ -4842,6 +5410,10 @@
         <message>
             <source>第几个值</source>
             <translation>Value index</translation>
+        </message>
+        <message>
+            <source>等图超时</source>
+            <translation>Image wait timeout</translation>
         </message>
         <message>
             <source>筛选</source>
@@ -4878,6 +5450,22 @@
         <message>
             <source>精度</source>
             <translation>Accuracy</translation>
+        </message>
+        <message>
+            <source>精度 D</source>
+            <translation>Precision D</translation>
+        </message>
+        <message>
+            <source>精度 X</source>
+            <translation>Precision X</translation>
+        </message>
+        <message>
+            <source>精度 Y</source>
+            <translation>Precision Y</translation>
+        </message>
+        <message>
+            <source>精度内</source>
+            <translation>Within precision</translation>
         </message>
         <message>
             <source>精确档把端点各自映到世界再算，畸变多大都不影响；近似档只能在锚点处按局部比例折算，跨越大畸变区会有偏差——上游给的本来就是一个标量（卡尺宽度、斑点面积）时只能用近似档</source>
@@ -5184,6 +5772,14 @@
             <translation>Auto (find text lines)</translation>
         </message>
         <message>
+            <source>自动（按点数）</source>
+            <translation>Auto (by point count)</translation>
+        </message>
+        <message>
+            <source>自动：1 点用单点 + 角度，2–5 点照 BV，6–8 点刚体；刚体：2 点起都用刚体最小二乘</source>
+            <translation>Auto: 1 point uses the single point + angle, 2–5 points as in BV, 6–8 points rigid; Rigid: rigid least squares from 2 points up</translation>
+        </message>
+        <message>
             <source>自动：有 GPU 用 GPU，没有退 CPU（节拍可能慢一个量级，看节点耗时）。TensorRT 优化过的包（精度 fp16 / int8）只能用 GPU</source>
             <translation>Auto: use the GPU if there is one, otherwise fall back to the CPU (the cycle time may be an order of magnitude slower — watch the node time). Packages optimized with TensorRT (precision fp16 / int8) run only on a GPU</translation>
         </message>
@@ -5240,6 +5836,54 @@
             <translation>Row (all)</translation>
         </message>
         <message>
+            <source>补偿</source>
+            <translation>Compensation</translation>
+        </message>
+        <message>
+            <source>补偿后对象 X</source>
+            <translation>Compensated object X</translation>
+        </message>
+        <message>
+            <source>补偿后对象 Y</source>
+            <translation>Compensated object Y</translation>
+        </message>
+        <message>
+            <source>补偿后对象角</source>
+            <translation>Compensated object angle</translation>
+        </message>
+        <message>
+            <source>补偿组</source>
+            <translation>Offset group</translation>
+        </message>
+        <message>
+            <source>补偿量 D</source>
+            <translation>Offset D</translation>
+        </message>
+        <message>
+            <source>补偿量 X</source>
+            <translation>Offset X</translation>
+        </message>
+        <message>
+            <source>补偿量 X 取反（先取反、后对调，同 BV）</source>
+            <translation>Invert offset X (invert first, then swap, as in BV)</translation>
+        </message>
+        <message>
+            <source>补偿量 X、Y 对调</source>
+            <translation>Swap offset X and Y</translation>
+        </message>
+        <message>
+            <source>补偿量 Y</source>
+            <translation>Offset Y</translation>
+        </message>
+        <message>
+            <source>补偿量 Y 取反</source>
+            <translation>Invert offset Y</translation>
+        </message>
+        <message>
+            <source>补偿量角度取反</source>
+            <translation>Invert offset angle</translation>
+        </message>
+        <message>
             <source>补接断点</source>
             <translation>Complete junctions</translation>
         </message>
@@ -5258,6 +5902,10 @@
         <message>
             <source>裁剪缩放</source>
             <translation>Crop &amp; Scale</translation>
+        </message>
+        <message>
+            <source>装配</source>
+            <translation>Assembly</translation>
         </message>
         <message>
             <source>要变换的图的结果键。连线时会自动绑到上游（09-18 起）</source>
@@ -5348,6 +5996,10 @@
             <translation>Interpretation</translation>
         </message>
         <message>
+            <source>触发中枢每次触发都临时改它（跑完自动恢复）；IO 沿直接触发时用这里存着的值</source>
+            <translation>The trigger hub changes it temporarily on every trigger (restored automatically afterwards); a direct IO-edge trigger uses the value stored here</translation>
+        </message>
+        <message>
             <source>计算</source>
             <translation>Calculate</translation>
         </message>
@@ -5422,6 +6074,10 @@
         <message>
             <source>训练计数</source>
             <translation>Training count</translation>
+        </message>
+        <message>
+            <source>评价</source>
+            <translation>Evaluation</translation>
         </message>
         <message>
             <source>识别</source>
@@ -5500,6 +6156,10 @@
             <translation>Greediness</translation>
         </message>
         <message>
+            <source>走位点数</source>
+            <translation>Move points</translation>
+        </message>
+        <message>
             <source>走势</source>
             <translation>Trend</translation>
         </message>
@@ -5518,6 +6178,14 @@
         <message>
             <source>起点行</source>
             <translation>Start row</translation>
+        </message>
+        <message>
+            <source>超限</source>
+            <translation>Out of limits</translation>
+        </message>
+        <message>
+            <source>超限与精度判定</source>
+            <translation>Limit and Precision Check</translation>
         </message>
         <message>
             <source>越平的表面能量越高（书表 9.1：平区 0.184，花区 0.013）。判「表面必须均匀」用它</source>
@@ -5574,6 +6242,10 @@
         <message>
             <source>软件 Gamma</source>
             <translation>Software gamma</translation>
+        </message>
+        <message>
+            <source>软触发</source>
+            <translation>Software trigger</translation>
         </message>
         <message>
             <source>辅助点 0 X</source>
@@ -5844,6 +6516,22 @@
             <translation>Motion direction</translation>
         </message>
         <message>
+            <source>运动输出</source>
+            <translation>Motion Output</translation>
+        </message>
+        <message>
+            <source>运动量 D</source>
+            <translation>Motion D</translation>
+        </message>
+        <message>
+            <source>运动量 X</source>
+            <translation>Motion X</translation>
+        </message>
+        <message>
+            <source>运动量 Y</source>
+            <translation>Motion Y</translation>
+        </message>
+        <message>
             <source>运算</source>
             <translation>Operation</translation>
         </message>
@@ -5882,6 +6570,10 @@
         <message>
             <source>追溯</source>
             <translation>Traceability</translation>
+        </message>
+        <message>
+            <source>逆八字</source>
+            <translation>Reverse eight-shape</translation>
         </message>
         <message>
             <source>选中像素数 ÷ 图幅。印刷偏色、喷涂漏喷、指示灯没亮，都会让这个数掉下来</source>
@@ -6130,6 +6822,10 @@
             <translation>Error no.</translation>
         </message>
         <message>
+            <source>错误码</source>
+            <translation>Error code</translation>
+        </message>
+        <message>
             <source>错误说明</source>
             <translation>Error text</translation>
         </message>
@@ -6178,6 +6874,14 @@
             <translation>Inclusive range end; if smaller than the start, only the start template is tried</translation>
         </message>
         <message>
+            <source>闭环</source>
+            <translation>Closed loop</translation>
+        </message>
+        <message>
+            <source>闭环对位</source>
+            <translation>Closed-Loop Alignment</translation>
+        </message>
+        <message>
             <source>闭运算</source>
             <translation>Closing</translation>
         </message>
@@ -6212,6 +6916,14 @@
         <message>
             <source>阵列里除少数几个外每个卡尺都带角度，取样点落在像素之间，最近邻会抹平亚像素信息；缺省双线性</source>
             <translation>In an array nearly every caliper is rotated, so sampling points fall between pixels and nearest neighbor wipes out subpixel information; bilinear by default</translation>
+        </message>
+        <message>
+            <source>阶段</source>
+            <translation>Phase</translation>
+        </message>
+        <message>
+            <source>阶段号</source>
+            <translation>Phase number</translation>
         </message>
         <message>
             <source>降序</source>
@@ -6260,6 +6972,10 @@
         <message>
             <source>顶点行</source>
             <translation>Corner row</translation>
+        </message>
+        <message>
+            <source>顺八字</source>
+            <translation>Forward eight-shape</translation>
         </message>
         <message>
             <source>须为奇数。取「照明变化的空间尺度」，通常是目标特征的好几倍——取小了会把特征本身当成背景减掉</source>

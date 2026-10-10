@@ -601,6 +601,10 @@ int scenarioSlot() {
     expect(pBoard->slotCards(1).isEmpty() && pBoard->slotCards(4).isEmpty(), "no slots at first");
     expect(pBoard->canAddSlot(1) && pBoard->canAddSlot(4), "plus in stage 1 and 4");
     expect(!pBoard->canAddSlot(2) && !pBoard->canAddSlot(3), "no plus in stage 2 and 3");
+    // 20261011 ZJH 工具下拉只列注册表里有的：只给斑点时挂不了二维码；之后还原成注册表全集
+    pBoard->setAvailableTools({QStringLiteral("Blob")});
+    expect(!pBoard->addSlot(1, QStringLiteral("DataCode")), "a tool missing from the registry is not offered");
+    pBoard->setAvailableTools(pRig->registry.typeNames());
     // 20261011 ZJH ① 阶段 1 挂二维码：缺省位置对象1、缺省影响回复
     expect(pBoard->addSlot(1, QStringLiteral("DataCode")), "add a code reader to stage 1");
     expect(pumpUntil([&] { return pRig->nAppliedSlots == 1; }, 3000), "slot applied through the hook");

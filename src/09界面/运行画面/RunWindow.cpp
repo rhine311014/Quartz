@@ -164,6 +164,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         }
         return false;   // 20261011 ZJH 记录里没有它（卡槽刚挂上、还没跑过）
     });
+    m_pAsmBoard->setAvailableTools(m_registry.typeNames());   // 20261011 ZJH Q2a-T11 挂卡槽只列注册表里有的工具（插件没装上的挂上去方案装不起来）
     // 20261010 ZJH 点卡片 → 编辑器选中这个节点（右栏属性面板随之显示它，改了就生效）。编辑器没接管（无头 / 测试宿主）就只高亮
     connect(m_pAsmBoard, &AsmStageBoard::nodeActivated, this, [this](const QString& strStation, const QString& strNode) {
         if (m_pFlowEditor) m_pFlowEditor->focusNode(strStation, strNode);

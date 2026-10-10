@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 03:48 - Q2a-T12 译文、术语与收尾
+- **修改文件**: `resources/i18n/quartz_en.ts`（Q2a 新增界面串 151 条 + 改 3 条已有译文）、`resources/i18n/tools_en.ts`（装配内置工步显示串 179 条，Q1 M6）、
+  `src/tests/TestI18n.cpp`（显示串导出用例加装配内置工具）、`CONTEXT.md`（记录工位、卡槽挂法、拍照阶段、标定、标定走位、补偿组、检查器、重放、胶囊）、
+  新建 `docs/adr/0008-calib-per-camera-and-role.md`、`src/09界面/装配/AsmStageBoard.h/.cpp` + `RunWindow.cpp`（挂卡槽只列注册表里有的工具）、`src/tests/TestAsmUi.cpp`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 内置工步（动作、拍照定位、计算段、闭环、复检、标定段、拍照阶段）的显示名 / 参数 / 字段进 tools_en.ts，英文界面属性面板不再露中文；Q2a 新增界面串全部译完（两份 .ts 零未完成）。
+  术语表补九个词，ADR 0008 记「标定按相机 × 用途、目标缺省沿用对象」。挂卡槽的工具下拉只列注册表里真有的（插件没装上的工具挂上去整个方案装不起来）。节点健康（演示方案 20 帧）27 节点 PASS。
+
 ### 03:30 - Q2a-T11 卡槽界面与位置表加固
 - **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`（卡槽区：卡片、「＋ 挂卡槽」就地编辑行、改挂法、摘要再点一次）、`AsmBoardRows.h/.cpp`（卡槽卡片文字、
   缺省名 / 挂法 / 位置、挂载处、挂上的提示）、`AsmPositionTable.h/.cpp`（Q1 M10：忙被拒后停手计时重启、删行再点一次确认）、`AssemblyHooks.h`（fnApplySlots）、

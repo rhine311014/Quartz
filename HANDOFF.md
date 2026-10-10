@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-11 00:12
+> 保存时间: 2026-10-11 03:45
+> 触发原因（最新）: 里程碑——Q2a（对位节点库、标定、检查器与阶段卡槽）T1–T11 完成并提交在 `worktree-q2-align-bface`，T12 收尾（译文、术语、ADR 0008、闸门、整分支评审、合并）在做。见第 000000000000000 节。
 > 触发原因（最新）: 用户 10-11 00:07 / 00:10「继续向后开发才Q1你就停了…」「直接从Q2开始开发到Q16不是Q10」→ 新任务：路线 Q2–Q16 连续开发、中途不停不问，Q16 结束才叫用户测。见第 00000000000000 节。
 > 触发原因（最新）: 里程碑——Q1 装配工艺引擎底座（P1–P6 + 整分支评审修正）已按用户 10-11 选择「1. 在本地合并回 main」合入 main（85dd8b1，--no-ff，合并后源码树与跑过三遍全量的分支逐字节相同），**未推送**（main 领先 origin/main 23 个提交）；用户正在用工作树里的 Debug 版验证演示，工作树与分支 `worktree-q1-assembly-engine` 暂留，关掉那个程序后再删。见第 0000000000000 节。
 > 触发原因（最新）: 里程碑——《机器视觉探索》方案定稿（对标凌云光 + MERLIC，路线 Q1–Q16，D1–D15 全部已定；D1 当天按用户改成检测工位也免连线），效果原型第 7 版发布；遗留三处修复已随 PR #21 合进 main（5e8db5d）。见第 000000000000 节。本轮仓库代码未动。
@@ -39,6 +40,17 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000000000000. Q2a 对位节点库、标定、检查器与阶段卡槽——**T1–T11 完成，T12 收尾中**
+
+- 工作树 `E:\DevelopmentTools\Quartz\.claude\worktrees\q2-align-bface`，分支 `worktree-q2-align-bface`（从 main `50e0ad3`）。设计 `docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md`、
+  计划 `docs/superpowers/plans/2026-10-11-q2a-align-node-library.md`；台账 `.superpowers/sdd/2026-10-11-q2a-align-node-library/progress.md`（git 忽略；有「Task N: complete」的不要重做，裁定都在里面）。
+- 提交：T1 `5ddd784` 计算链纯函数 → T2 `a540e82` 补偿变体 → T3 `11dbe40` 五个计算工步 + 参数镜像 → T4 `cdf8e3d` 标定存储 v2（相机 × 用途）→ T5 `d23fbde` / `cada184` φ 与标定三节点 + 动作 6 →
+  T6 `ae154e0` 握手第 0 相等加固 → T7 `95c462f` 胶囊与重放 → T8 `42bda50` / `ac47e63` 检查器 → T9 `76fe619` 拍照阶段 + 影响回复卡槽（错误码 15）→ T10 `19b324f` 只记录卡槽与记录工位 →
+  T11 `d07c341` 阶段板卡槽区、节点结构锁、位置表两处（Q1 M10）。P2 闸门全量 2681/2681。
+- T12 进行中：M6 内置工步显示串进 tools_en.ts（导出用例已加装配内置工具）、quartz_en.ts 新串（共 330 条，子代理在译）、CONTEXT.md 术语、ADR 0008、节点健康（演示方案 27 节点 PASS）；
+  之后全量两遍 → 整分支评审（报告当场存台账目录）→ 一轮修正 → 退出工作树、本地 --no-ff 合进 main（不推送）→ 删工作树与分支 → 开 Q2b（检测工位 MERLIC 式两栏，探索 4.4 节）。
+- 一次性文件在 `.tmp_test/q2/`（构建 / 跑用例脚本 build.py、run_tests.py），Q2a 收尾时删。
 
 ## 00000000000000. 当前任务：路线 Q2–Q16 连续开发（用户 10-11「直接从Q2开始开发到Q16不是Q10」）——**进行中：Q2 开工**
 
