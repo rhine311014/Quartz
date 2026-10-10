@@ -50,6 +50,11 @@ struct Pair {
     std::vector<LinkFrame> vecMasterGot, vecSlaveGot;
     QMutex mutexGot;
 
+    // 20260929 ZJH 析构体先于成员析构跑。成员按声明逆序析构：mutexGot / vecXxxGot 先死、pSlave / pMaster 后死，
+    // 而两条链路线程的 frameSink 正往这两个容器里写。用例中途 REQUIRE 抛出会跳过末尾显式的 stopAll()，
+    // 靠这一条保证线程在回调目标析构之前停掉（与 TestLinkAssembler 的 AlignRig / SpecRig 同款兜底）。stop 幂等
+    ~Pair() { stopAll(); }
+
     void startSlave(int nTickMs = 5) {
         LinkWorker::Config cfg;
         cfg.strName = QStringLiteral("从机侧");

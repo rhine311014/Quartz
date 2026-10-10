@@ -60,6 +60,12 @@ public:
     QUARTZ_FOUNDATION_API WorkerBase* worker() const;
     QThread* thread() { return &m_thread; }   // 20260902 ZJH inline 成员不需要导出宏：调用方内联展开即可跨边界工作
     QUARTZ_FOUNDATION_API bool invoke(std::function<void()> fn);            // 20260902 ZJH 队列投递到工作线程执行；未运行或 stop 已开始返回 false
+    // 20260929 ZJH 仅供用例：stop() 把退出请求投递出去之后调一次，参数是正在停的宿主。
+    // 用来模拟「投递方在 Qt postEvent 尾部被抢占」——那一刻它还要碰工作线程的事件分发器，工作线程不能抢先收尾。
+    // 缺省为空（零开销）。进程级、不护并发：只许在测试主线程里、且没有别的宿主正在停的时候设和清。
+    // 钩子被调时 stop() 正持着 m_ptrMutex（投递闸），钩子里不许调本宿主的 worker() / invoke()——同线程重入会自锁
+    using StopPostedHook = void (*)(WorkerHost* pHost);
+    QUARTZ_FOUNDATION_API static void setStopPostedHookForTest(StopPostedHook pfnHook);
 private:
     // 20260902 ZJH 工作线程的顶层兜底（设计文档 §2 原则 7，终审 C1/I3）：run() 开头装每线程的 terminate 处理器，
     // 再把事件循环整个包进 try——onStopping、invoke 的仿函数、定时器回调都在 exec() 里跑，它们抛出来的异常
@@ -84,6 +90,8 @@ private:
     // invoke/worker 在锁外读它、stop 在另一线程清它，就是数据竞争；而且 isRunning 为真之后 worker 也可能已经被
     // 工作线程 deleteLater 掉，向它 postEvent 等于写已释放内存。锁里只做「查指针 + 投递」——投递是非阻塞的，
     // 不会在锁内等工作线程，所以这把锁与 m_lifeMutex 之间不会形成环
+    // 20260929 ZJH 兼作 stop() 的投递闸：stop 持着它投递退出请求，工作线程执行 quit 前要先过这把锁——
+    // Qt 的 postEvent 入队解锁之后才碰目标线程的事件分发器，工作线程不能在投递方走完之前收尾把分发器删掉
     mutable QMutex    m_ptrMutex;
 };
 

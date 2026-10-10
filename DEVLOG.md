@@ -895,6 +895,25 @@
   **跨线提醒**：本阶段改了 `03相机` 三个文件与 `abi/Frame.h` 的注释（行号引用），设备线也在改这几个文件，合并时可能有纯注释冲突
 - **关联功能**: 规范审查整改 P1（编译告警 / 分层规则 / 注释规范 / PLC 通信）
 
+### 22:04 - 修工作线程停机投递竞态
+- **修改文件**: `src/00工程底座/WorkerHost.h`, `src/00工程底座/WorkerHost.cpp`, `src/tests/TestWorkerHost.cpp`, `src/tests/TestLinkWorker.cpp`
+- **修改类型**: 修改（缺陷修复 + 用例）
+- **修改内容**: 界面线 09-29 18:23 全量（a385fa7 提交前）偶发 `TestLinkWorker ④ CRASHED: SIGSEGV`：804 例 / 19666 断言**全过**之后崩，
+  单跑与小组合都不复现。排查：单跑 ④ 所在文件 3500 次（最高 40 路并发）、挂调试器跑全量 18 轮、「前 807 例 + 同进程连跑 ④ 3000 遍」×12 进程
+  均 0 崩；④ 开始时线程清单里没有前面用例遗留的业务线程。在 16 路满载 CPU 下同样放大跑 8 进程 → 崩 1 次，落在 TestLinkAssembler ㉑
+  （件号源宿主停机），进程内向量化异常处理器抓到的栈（Qt 帧用 Qt6Cored.pdb 符号化）：`QEventDispatcherWin32::wakeUp`
+  (qeventdispatcher_win.cpp:836，读地址 0xFFFF…＝Debug 堆 0xDD 填充) ← `QCoreApplication::postEvent`(qcoreapplication.cpp:1681)
+  ← `WorkerHost::stop` 投递 quit 那一行。**根因**：Qt 的 postEvent 先把事件入队、解锁，之后才调目标线程事件分发器的 wakeUp()；
+  stop() 投递的正是让线程退出的请求，醒着的工作线程能在这个窗口里 quit、走进 `QThreadPrivate::finish()` 删掉分发器，被抢占的投递方回来
+  即读已释放内存。LinkWorker 用同一个 WorkerHost，④ 的崩溃窗口（按断言数反推在 `REQUIRE(bothOnline)` 之后，TestFrameClock 断言数随时序
+  浮动 ±2，定不到具体哪一次）里正好有三次 stop。**修法**：取指针、清空、两次投递都在同一段 `m_ptrMutex` 里做完（与 invoke() 同一纪律），
+  quit lambda 先过这把锁再 quit——投递方没走完 postEvent，工作线程就退不了；onStopping 仍先于 quit、超时强杀路径不变、类布局不变。
+  新增仅供用例的静态钩子 `setStopPostedHookForTest`（缺省空）与用例「stop 投递退出请求的窗口里，工作线程不得抢先收尾」：钩子模拟投递方被抢占
+  200 ms，改前 3/3 红（窗口里线程已进 finish）、改后 3/3 绿。附带（用户 09-29 选）：TestLinkWorker 的 `Pair` 加析构兜底，REQUIRE 中途
+  失败时先停链路线程再析构 frameSink 写的容器与锁（与 AlignRig / SpecRig 同款）。
+  闸门：全目标构建 0 错误 0 警告；全量 3 遍各 1568 例 / 36515 断言全过（2 例按环境跳过）；LinkWorker + WorkerHost 用例 40 路并发 2000 轮 0 失败
+- **关联功能**: 00 工程底座 / 工作线程宿主；05 主从链路线程
+
 ### 21:46 - 检查项加提示标志（P5d-1）
 - **修改文件**: `src/01视觉内核/abi/CheckItem.h`, `src/06检测工具/18计算/CalcTool.cpp`, `src/10应用/存储/RecordStore.cpp`, `src/10应用/存储/RecordExport.cpp`,
   `src/tests/TestCalc.cpp`, `src/tests/TestRecordStore.cpp`, `src/tests/TestRecordExport.cpp`, `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`
