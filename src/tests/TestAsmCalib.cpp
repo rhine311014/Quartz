@@ -267,3 +267,163 @@ TEST_CASE("Q2a-T5 像素→世界: 镜像标定把图里的角度取反再加 φ
     REQUIRE_MESSAGE(asmPixelToWorld(inputWith(c), &w, &strWhy) == AsmErr::None, strWhy.toStdString());
     CHECK(w.vecObj[0].dAngle == doctest::Approx(35.0));
 }
+
+// ============================================================================
+// 20261011 ZJH 标定三节点与动作 6（设计 §4.2、§7）：在虚拟场景 + 仿真平台上按「标定」动作跑主干
+// ============================================================================
+
+namespace {
+
+// 20261011 ZJH 把运行时里全部「相机/用途」的标定作废（模拟没标定过的工位）
+void voidAllCalibs(quartz::test::AsmStepRig& rig) {
+    for (const AsmPosition& p : rig.def.vecPositions) rig.pRt->calib().setCalibFor(p.strCamera, p.eRole, CalibInfo());   // 20261011 ZJH 缺省 bValid = 假
+}
+
+// 20261011 ZJH 两份标定的 H 逐元素差的最大值
+double hDiff(const CalibInfo& a, const CalibInfo& b) {
+    double d = 0.0;   // 20261011 ZJH 最大差
+    for (std::size_t i = 0; i < 9; ++i) d = std::max(d, std::fabs(a.h.arrH[i] - b.h.arrH[i]));
+    return d;
+}
+
+}   // namespace
+
+TEST_CASE("Q2a-T5 标定动作: N = 2 按「标定」走一遍——存进「相机/对象」与「相机/目标」、H 与真标定吻合、12 点各拍一次、目标 Mark 作废、平台回到基准、落盘、追踪有子步") {
+    quartz::test::AsmStepRig rig(2);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});   // 20261011 ZJH 用例不等平台稳定
+    REQUIRE(rig.run(AsmAction::Target).bOk);                                 // 20261011 ZJH 先拍一次目标：标定之后应被作废
+    REQUIRE(rig.pRt->vars().snapshot().mapTargets.value(1).bValid);
+    voidAllCalibs(rig);                                                      // 20261011 ZJH 从没标定起
+    const Axis3 a0 = rig.pStage->axis();                                     // 20261011 ZJH 基准轴位
+    const int nSnaps0 = rig.pPort->snaps();                                  // 20261011 ZJH 端口拍了几次（一次并行拍算一次）
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+        CHECK(t.scalar(strNode + QStringLiteral(".ok")).value(0).toBool());
+    }
+    CHECK(rig.pPort->snaps() - nSnaps0 == 12);   // 20261011 ZJH 12 个走位点各拍一次（两台相机一起拍）
+    const Axis3 aEnd = rig.pStage->axis();       // 20261011 ZJH 走完回到基准
+    CHECK(aEnd.dX == doctest::Approx(a0.dX));
+    CHECK(aEnd.dY == doctest::Approx(a0.dY));
+    CHECK(aEnd.dD == doctest::Approx(a0.dD));
+    for (int p = 1; p <= 2; ++p) {
+        INFO("相机", p);
+        const QString strCam = QStringLiteral("相机%1").arg(p);
+        CalibInfo obj, tar;
+        REQUIRE(rig.pRt->calib().calibFor(strCam, AsmRole::Object, &obj));
+        REQUIRE(rig.pRt->calib().calibFor(strCam, AsmRole::Target, &tar));   // 20261011 ZJH 目标沿用对象（缺省开）
+        CHECK(obj.bValid);
+        CHECK(hDiff(obj, rig.scene.trueCalib(p, a0)) <= 1e-12);
+        CHECK(hDiff(tar, obj) == 0.0);
+        AsmCalibExtra ex;
+        REQUIRE(rig.pRt->calib().extraFor(strCam, AsmRole::Object, &ex));
+        CHECK(ex.strPosition == QStringLiteral("对象%1").arg(p));
+        CHECK(ex.vecAxes.size() == 12);
+        CHECK(ex.nTsMs > 0);
+    }
+    // 20261011 ZJH 目标 Mark 作废（标定换了，旧的目标像点换出来的世界坐标不再可信——同 BV FCLB）
+    const AsmVarsData v = rig.pRt->vars().snapshot();
+    CHECK_FALSE(v.mapTargets.value(1).bValid);
+    CHECK_FALSE(v.mapTargets.value(2).bValid);
+    // 20261011 ZJH 已落盘：另一个实例读回四份
+    AsmCalibStore again(rig.pRt->calib().filePath());
+    QString strWarn;
+    REQUIRE(again.load(&strWarn));
+    CHECK(again.keys().size() == 4);
+    // 20261011 ZJH 结果表：求解出两台相机；追踪：标定走位下挂走位子步
+    CHECK(t.scalar(QStringLiteral("标定求解.camera")) == QVariantList{QStringLiteral("相机1"), QStringLiteral("相机2")});
+    const QVector<AsmTraceEntry> vecTrace = rig.pRt->trace().snapshot();
+    REQUIRE_FALSE(vecTrace.isEmpty());
+    const AsmTraceEntry& e = vecTrace.last();
+    CHECK(e.eAction == AsmAction::Calibrate);
+    int nWalkSubs = 0;   // 20261011 ZJH 走位子步个数
+    for (const AsmTraceNode& n : e.vecNodes) {
+        if (n.strNode == trunk::kCalibWalk) nWalkSubs = static_cast<int>(n.vecSub.size());
+    }
+    CHECK(nWalkSubs >= 12);
+}
+
+TEST_CASE("Q2a-T5 标定动作: 作废标定后全流程报没有标定；按「标定」走一遍之后全流程收敛、复检残差 < 0.005 mm / 0.005°（N = 1 / 2）") {
+    for (int n : {1, 2}) {
+        INFO("N = ", n);
+        quartz::test::AsmStepRig rig(n);
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+        voidAllCalibs(rig);
+        quartz::abi::ResultTable t0;
+        rig.run(AsmAction::Full, &t0);
+        CHECK_FALSE(t0.scalar(QStringLiteral("闭环对位.ok")).value(0).toBool());
+        CHECK(t0.scalar(QStringLiteral("闭环对位.err")).value(0).toInt() == static_cast<int>(AsmErr::NoCalib));
+        REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+        quartz::abi::ResultTable t;
+        rig.run(AsmAction::Full, &t);
+        CHECK(t.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+        CHECK(t.scalar(QStringLiteral("复检.ok")).value(0).toBool());
+        double dMm = 0.0, dDeg = 0.0;   // 20261011 ZJH 场景里的真实残差
+        rig.scene.residual(rig.pStage->axis(), &dMm, &dDeg);
+        CHECK(dMm < 0.005);
+        CHECK(dDeg < 0.005);
+    }
+}
+
+TEST_CASE("Q2a-T5 标定动作: 有相机没有对象位置——标定走位报配置错并点名，平台不动、不拍") {
+    quartz::test::AsmStepRig rig(1);
+    AssemblyDef def = rig.pRt->def();
+    def.vecPositions[0].strCamera = QStringLiteral("相机9");   // 20261011 ZJH 目标1 换到一台只看目标的相机
+    rig.pRt->setDef(def);
+    const Axis3 a0 = rig.pStage->axis();
+    const int nSnaps0 = rig.pPort->snaps();
+    const int nMoves0 = rig.pStage->moveCount();
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pWalk != nullptr);
+    CHECK(pWalk->strErr.contains(QStringLiteral("相机9")));
+    CHECK(t.scalar(QStringLiteral("标定走位.err")).value(0).toInt() == static_cast<int>(AsmErr::Config));
+    CHECK(rig.pPort->snaps() == nSnaps0);
+    CHECK(rig.pStage->moveCount() == nMoves0);
+    CHECK(rig.pStage->axis().dX == a0.dX);
+    CHECK_FALSE(t.scalar(QStringLiteral("存标定.ok")).value(0).toBool());   // 20261011 ZJH 下游跟着不成
+}
+
+TEST_CASE("Q2a-T5 标定动作: 「目标沿用对象」关掉——只写「相机/对象」，目标的标定与目标 Mark 都不动") {
+    quartz::test::AsmStepRig rig(1);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    rig.setParams(trunk::kCalibSave, {{QStringLiteral("targetFollowsObject"), false}});
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    CalibInfo tarBefore;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &tarBefore));
+    rig.pRt->calib().setCalibFor(QStringLiteral("相机1"), AsmRole::Object, CalibInfo());   // 20261011 ZJH 对象那份先作废：看得出标定之后写了新的
+    REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+    CalibInfo obj, tar;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, &obj));
+    CHECK(obj.bValid);
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &tar));
+    CHECK(tar.vBenchPlatform.dX == tarBefore.vBenchPlatform.dX);   // 20261011 ZJH 目标那份原样
+    CHECK(tar.vBenchImage.dX == tarBefore.vBenchImage.dX);
+    CHECK(rig.pRt->vars().snapshot().mapTargets.value(1).bValid);   // 20261011 ZJH 目标 Mark 不作废
+}
+
+TEST_CASE("Q2a-T5 标定动作: 走位中途停止——标定走位记被中止，标定库不动") {
+    quartz::test::AsmStepRig rig(1);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    voidAllCalibs(rig);
+    int nMoved = 0;   // 20261011 ZJH 走了几步
+    rig.pStage->setMovedFn([&](const Axis3&) {
+        if (++nMoved == 3) rig.bStop.store(true);   // 20261011 ZJH 第 3 步到位时按停止
+    });
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    rig.pStage->setMovedFn(nullptr);
+    rig.bStop.store(false);
+    const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pWalk != nullptr);
+    CHECK(pWalk->status == quartz::abi::ToolStatus::Aborted);
+    CHECK(nMoved <= 4);   // 20261011 ZJH 停下了，没有走完 12 步
+    CalibInfo obj;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, &obj));
+    CHECK_FALSE(obj.bValid);   // 20261011 ZJH 还是作废的那份
+}

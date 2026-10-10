@@ -156,14 +156,14 @@ TEST_CASE("Q1-7 中枢: 合法动作经临时参数下发（动作、来源、�
     CHECK(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));   // 20261010 ZJH 放开后能再触发
 }
 
-TEST_CASE("Q1-7 中枢: 动作 0 / 6 回未知命令、不下发") {
+TEST_CASE("Q1-7 中枢: 动作 0 / 7 回未知命令、不下发") {
     HubRig rig;
     quint64 nReq = 0;
     AsmErr eErr = AsmErr::None;
     QString strMsg;
     CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::None, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
     CHECK(eErr == AsmErr::UnknownCommand);
-    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(6), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(7), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261011 ZJH Q2a-T5：6 是标定
     CHECK(eErr == AsmErr::UnknownCommand);
     CHECK(rig.port.requests() == 0);
     CHECK_FALSE(rig.pHub->busy());
@@ -310,6 +310,46 @@ TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中�
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
     CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Busy));
+}
+
+TEST_CASE("Q2a-T5 PLC 握手: 命令 6 = 标定——忙 1、回显 6、临时参数动作 6；三个标定工步都成回 2；标定求解失败回 4 / 14（标定失败，不是 NG）") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();                        // 20261011 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {6});          // 20261011 ZJH 标定
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+    CHECK(io.peek(kB + plcmap::kEcho) == 6);
+    REQUIRE(rig.port.requests() == 1);
+    CHECK(overrideOf(rig.port.lastRequest(), trunk::kAction, QStringLiteral("action")).toInt() == 6);
+    CHECK(rig.port.lastRequest().lstCaptureNodes.contains(trunk::kCalibSolve));   // 20261011 ZJH 回传标定工步的标量
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("标定走位.ok"), v(true)}, {QStringLiteral("标定求解.ok"), v(true)}, {QStringLiteral("存标定.ok"), v(true)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    CHECK(io.peek(kB + plcmap::kErr) == 0);
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
+    // 20261011 ZJH 求不出：第一个判 NG 的是标定求解，错误码 14，状态 4（干不成，不是工艺上的不合格）
+    io.poke(kB + plcmap::kCmd, {6});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("标定走位.ok"), v(true)}, {QStringLiteral("标定求解.ok"), v(false)},
+                                      {QStringLiteral("标定求解.err"), v(static_cast<int>(AsmErr::CalibFailed))}, {QStringLiteral("存标定.ok"), v(false)},
+                                      {QStringLiteral("存标定.err"), v(static_cast<int>(AsmErr::CalibFailed))}},
+                   false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::CalibFailed));
+    // 20261011 ZJH 三个标定工步少跑一个（门被改过）：不回 OK
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {6});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("标定走位.ok"), v(true)}, {QStringLiteral("标定求解.ok"), v(true)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Config));
 }
 
 TEST_CASE("Q1-7 PLC 握手: 读失败这一拍什么都不写；轮询线程起停干净、自己走完一次握手") {

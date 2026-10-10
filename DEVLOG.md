@@ -2,6 +2,20 @@
 
 ## [2026-10-11]
 
+### 01:51 - Q2a-T5b 标定三节点与动作 6
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmToolsCalib.h/.cpp`（标定走位 / 标定求解 / 存标定）；修改 `AsmTypes.h/.cpp`（动作 6 标定）、`AsmTrunk.h/.cpp`（标定段、主干升级）、
+  `AsmToolsAction.cpp`（动作枚举与六段布尔）、`AsmPipeline.h`（本轮上下文带标定）、`AsmStepCore.h/.cpp`（capturePositions：拍指定位置不写引擎变量）、`AsmToolRegistry.cpp`、
+  CMakeLists；`src/09界面/装配/AsmBoardRows.h/.cpp`（第五列「标定」与标定卡片）、`AsmStageBoard.cpp`（动作条加「标定」）；`src/10应用/AssemblyAssembler.h/.cpp`（主干升级入口、
+  演示自动标定只补没有的）、`main.cpp`（装配前升级主干）；`recipes/demo_assembly.json`（按生成器重写）；用例 `TestAsmCalib.cpp`（5 条节点级）、`TestAsmTrigger` / `TestAsmTrunk` /
+  `TestAsmEngine` / `TestAsmDef` / `TestAsmAssembler` / `TestAsmBoardRows` / `TestAsmUi` / `TestAsmDemo`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 主干加标定段（门 + 三个工步，阶段 5，只跑在动作 6；PLC 命令字 6、错误码 14）。标定走位按相机分组、平台走 12 点每步并行拍一次，开求精时逐台相机
+  再走（B 估计用标定求解节点的 H 自由度），每步一个子步、停止随时退出；标定求解逐相机九点 + φ + 求精 + 评价；存标定写「相机/对象」、目标沿用对象时照抄目标并作废
+  这些相机上的目标 Mark、落盘、记审计。方案里旧版本的主干在装配前自动按生成器重生成（参数照留、置脏、记审计），演示方案的自动标定只补没有的「相机/用途」。
+  用例先红后绿：仿真平台标定后 H 与真标定逐元素差 ≤ 1e-12、目标 Mark 作废、作废标定后全流程报没有标定、标定后 N = 1 / 2 收敛、只看目标的相机点名、
+  中途停止标定库不动、PLC 命令 6 回 2 / 回 4·14；装配 146 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 标定
+
 ### 01:34 - Q2a-T5a 标定纯函数与 φ
 - **修改文件**: 新建 `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`src/tests/TestAsmCalib.cpp`；修改 `AsmPipeline.cpp`（镜像标定的角度）、`AsmTypes.h/.cpp`（错误码 14 标定失败）、两处 CMakeLists
 - **修改类型**: 新增

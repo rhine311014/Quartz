@@ -24,6 +24,9 @@ struct AsmCaptureResult {
 
 // 20261010 ZJH 拍一个用途的全部位置：读当前轴位 → 端口并行拍 → 写进引擎变量（失败的点记为无效，旧的有效值不留着被误用）→ 落盘
 bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut);
+// 20261011 ZJH Q2a-T5 一次并行拍指定的几个位置（按给的顺序出结果）：读当前轴位 → 端口拍。不写引擎变量（标定走位拍的不是对位用的 Mark）。
+// 失败时 pOut 里已拍到的逐位置结果照给（没拿到端口 / 轴位时为空）
+bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut);
 
 // 20261011 ZJH Q2a-T3 计算段的参数：补偿 / 求解 / 判定三个节点的参数取自运行时的主干节点参数镜像（缺的键回缺省），
 // 补偿量取自引擎变量（补偿表 + 基础 + 目标补偿），超限取自工位定义

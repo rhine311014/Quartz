@@ -52,6 +52,14 @@ QString AssemblyAssembler::dataDirOf(const QString& strStation) const {
     return m_strRoot + QStringLiteral("/assembly/") + strStation;   // 20261010 ZJH recipes/assembly/<工位>
 }
 
+int AssemblyAssembler::upgradeTrunks(vision::Solution* pSol) {
+    QStringList lstUpgraded;   // 20261011 ZJH 升级了哪些工位
+    const int n = assembly::upgradeAssemblyTrunks(pSol, &lstUpgraded);
+    // 20261011 ZJH 记日志（审计已在升级函数里记）：现场看日志能知道「为什么方案一打开就是改过的」
+    for (const QString& s : lstUpgraded) QZ_LOGI("Assembly", QStringLiteral("装配工位 %1 的主干是旧版本结构，已按生成器重生成（参数照留）").arg(s));   // i18n: skip（日志）
+    return n;
+}
+
 bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
     m_mapScenes.clear();   // 20261010 ZJH 每次装配重来（仿真平台也会回到起始轴位）
     for (const vision::StationDef& st : sol.stations) {
@@ -73,8 +81,10 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
             QStringList lstMigrate;                   // 20261011 ZJH Q2a-T4 旧文件先迁（不迁的话落盘写 v2 时旧条目就丢了）
             calib.migrateLegacy(def, &lstMigrate);
             for (const QString& s : lstMigrate) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(st.strName, s));   // i18n: skip（日志）
-            // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份
+            // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份。
+            // 20261011 ZJH Q2a-T5 只补没有的：有了「标定」动作之后现场可能标过，每次开机都按真几何覆盖会把现场的标定冲掉
             for (const assembly::AsmPosition& p : def.vecPositions) {
+                if (calib.calibFor(p.strCamera, p.eRole, nullptr)) continue;   // 20261011 ZJH 已有：不动
                 align::CalibInfo info;
                 if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalibFor(p.strCamera, p.eRole, info);
             }

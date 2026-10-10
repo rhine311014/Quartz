@@ -68,9 +68,20 @@ qa::AsmTraceEntry fullEntry() {
 
 }   // namespace
 
-TEST_CASE("Q1-13 阶段板四列：来料预检只占卡槽、核心装配引导三段，门画成段标题并写明跑在哪些动作") {
+TEST_CASE("Q1-13 阶段板五列（20261011 ZJH Q2a-T5 加「标定」列）：来料预检只占卡槽、核心装配引导三段，门画成段标题并写明跑在哪些动作") {
     const QVector<AsmBoardColumn> cols = asmBoardColumns(qa::AssemblyDef());
-    REQUIRE(cols.size() == 4);
+    REQUIRE(cols.size() == 5);
+    // 20261011 ZJH 第五列「标定」：门 + 标定走位 / 标定求解 / 存标定，门标题写明只跑在「标定」
+    CHECK(cols[4].nStage == 5);
+    CHECK(cols[4].strTitle.contains(QStringLiteral("标定")));
+    REQUIRE(cols[4].vecItems.size() == 4);
+    CHECK(cols[4].vecItems[0].bGate);
+    CHECK(cols[4].vecItems[0].strTitle.contains(QStringLiteral("标定")));
+    CHECK_FALSE(cols[4].vecItems[0].strTitle.contains(QStringLiteral("全流程")));
+    CHECK(cols[4].vecItems[1].strNode == qa::trunk::kCalibWalk);
+    CHECK(cols[4].vecItems[2].strNode == qa::trunk::kCalibSolve);
+    CHECK(cols[4].vecItems[3].strNode == qa::trunk::kCalibSave);
+    CHECK(cols[4].strSlotNote.isEmpty());
     CHECK(cols[0].nStage == 1);
     CHECK(cols[0].strTitle.contains(QStringLiteral("来料预检")));
     CHECK(cols[0].vecItems.isEmpty());          // 20261010 ZJH Q1 主干没有来料预检的工步
@@ -300,4 +311,34 @@ TEST_CASE("Q1-13 工步追踪：列表一行（动作 / 来源 / 结果 / 耗时
     // 20261010 ZJH 耗时文字
     CHECK(asmUsText(12345) == QStringLiteral("12.3 ms"));
     CHECK(asmUsText(50) == QStringLiteral("0.05 ms"));
+}
+
+TEST_CASE("Q2a-T5 卡片细节：标定走位卡写走了几步；标定求解卡、存标定卡逐条子步一行（相机 / 键 + 说明）；没跑过没有细节") {
+    qa::AsmTraceEntry e;                       // 20261011 ZJH 一次标定
+    e.eAction = qa::AsmAction::Calibrate;
+    qa::AsmTraceNode walk = traceNode(qa::trunk::kCalibWalk, 0, 1500000);
+    for (int k = 1; k <= 12; ++k) walk.vecSub.push_back(traceSub(k, QStringLiteral("走位"), 1000 * k, 900));
+    e.vecNodes.push_back(walk);
+    qa::AsmTraceNode solve = traceNode(qa::trunk::kCalibSolve, 1500000, 800);
+    qa::AsmTraceSub s1 = traceSub(1, QStringLiteral("相机1"), 1500000, 300);
+    s1.strNote = QStringLiteral("分辨率 0.0100 mm/px · φ 0.300° · 最大残差 0.0000 mm · 评价 OK");
+    solve.vecSub.push_back(s1);
+    e.vecNodes.push_back(solve);
+    qa::AsmTraceNode save = traceNode(qa::trunk::kCalibSave, 1500900, 200);
+    qa::AsmTraceSub s2 = traceSub(1, QStringLiteral("相机1/object"), 1500900, 100);
+    s2.strNote = QStringLiteral("已存");
+    save.vecSub.push_back(s2);
+    e.vecNodes.push_back(save);
+    const AsmStatusView view;   // 20261011 ZJH 标定卡不看引擎变量
+    const QStringList lstWalk = asmCardLines(qa::trunk::kCalibWalk, view, &e);
+    REQUIRE(lstWalk.size() == 1);
+    CHECK(lstWalk[0].contains(QStringLiteral("12")));
+    const QStringList lstSolve = asmCardLines(qa::trunk::kCalibSolve, view, &e);
+    REQUIRE(lstSolve.size() == 1);
+    CHECK(lstSolve[0].contains(QStringLiteral("相机1")));
+    CHECK(lstSolve[0].contains(QStringLiteral("评价 OK")));
+    const QStringList lstSave = asmCardLines(qa::trunk::kCalibSave, view, &e);
+    REQUIRE(lstSave.size() == 1);
+    CHECK(lstSave[0].contains(QStringLiteral("相机1/object")));
+    CHECK(asmCardLines(qa::trunk::kCalibSolve, view, nullptr).isEmpty());   // 20261011 ZJH 还没有触发
 }

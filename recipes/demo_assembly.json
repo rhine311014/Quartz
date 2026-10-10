@@ -220,6 +220,26 @@
                     {
                         "from": "门·复检",
                         "to": "复检"
+                    },
+                    {
+                        "from": "动作",
+                        "to": "门·标定"
+                    },
+                    {
+                        "from": "复检",
+                        "to": "门·标定"
+                    },
+                    {
+                        "from": "门·标定",
+                        "to": "标定走位"
+                    },
+                    {
+                        "from": "标定走位",
+                        "to": "标定求解"
+                    },
+                    {
+                        "from": "标定求解",
+                        "to": "存标定"
                     }
                 ],
                 "nodes": [
@@ -440,6 +460,60 @@
                             "y": 1260
                         },
                         "type": "AsmRecheck"
+                    },
+                    {
+                        "asmStage": 5,
+                        "asmTrunk": true,
+                        "lockedParams": [
+                            "*"
+                        ],
+                        "name": "门·标定",
+                        "params": {
+                            "allowNone": true,
+                            "op": "isTrue",
+                            "source": "动作.doCalib"
+                        },
+                        "pos": {
+                            "x": 1100,
+                            "y": 1350
+                        },
+                        "type": "Condition"
+                    },
+                    {
+                        "asmStage": 5,
+                        "asmTrunk": true,
+                        "name": "标定走位",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 1100,
+                            "y": 1440
+                        },
+                        "type": "AsmCalibWalk"
+                    },
+                    {
+                        "asmStage": 5,
+                        "asmTrunk": true,
+                        "name": "标定求解",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 1100,
+                            "y": 1530
+                        },
+                        "type": "AsmCalibSolve"
+                    },
+                    {
+                        "asmStage": 5,
+                        "asmTrunk": true,
+                        "name": "存标定",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 1100,
+                            "y": 1620
+                        },
+                        "type": "AsmCalibSave"
                     }
                 ]
             },

@@ -33,6 +33,8 @@ public:
 
     // 20261010 ZJH 配方根（引擎变量、标定、虚拟场景的相对路径都相对它）；缺省 Paths::recipes()
     void setDataRoot(const QString& strRecipesDir);
+    // 20261011 ZJH Q2a-T5 prepare 之前：旧版本存的装配工位主干（少了新段）按生成器重生成，现场参数照留、方案置脏、记审计与日志。返回升级了几个
+    int upgradeTrunks(vision::Solution* pSol);
     // 20261010 ZJH SolutionAssembler::build 之前：虚拟场景画参考图与首帧（模拟相机打开时要扫到 frame.png、粗定位实例化时要读参考图），按场景补真标定
     bool prepare(const vision::Solution& sol, QString* pErr);
     // 20261010 ZJH SolutionAssembler::build 之后：每个装配工位建运行时与接线；任一工位不合格整体失败并点名

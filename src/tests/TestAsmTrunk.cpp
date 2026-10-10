@@ -141,12 +141,14 @@ TEST_CASE("Q1-14 改拍照位置表记一条审计「拍照位置表」：改前
     CHECK(cap.auditLines(QStringLiteral("拍照位置表")).size() == 2);
 }
 
-TEST_CASE("Q1-2 主干: 引导贴装 15 个节点按顺序、类型对（Q2a-T3 计算段五个工步），全部带主干标记与阶段号") {
+TEST_CASE("Q1-2 主干: 引导贴装 19 个节点按顺序、类型对（Q2a-T3 计算段五个工步、Q2a-T5 标定段三个），全部带主干标记与阶段号") {
     const Flow flow = generateTrunk(defOfPoints(2), nullptr);
     const QStringList lstNames = {trunk::kAction, trunk::kGateTarget, trunk::kCapTarget, trunk::kGateObject, trunk::kCapObject,
-                                  trunk::kGateCompute, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kGateLoop, trunk::kLoop, trunk::kGateRecheck, trunk::kRecheck};
+                                  trunk::kGateCompute, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kGateLoop, trunk::kLoop, trunk::kGateRecheck, trunk::kRecheck,
+                                  trunk::kGateCalib, trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave};   // 20261011 ZJH Q2a-T5 标定段
     const QStringList lstTypes = {kTypeAction, kTypeCondition, kTypeCapture, kTypeCondition, kTypeCapture,
-                                  kTypeCondition, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeCondition, kTypeLoop, kTypeCondition, kTypeRecheck};
+                                  kTypeCondition, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeCondition, kTypeLoop, kTypeCondition, kTypeRecheck,
+                                  kTypeCondition, kTypeCalibWalk, kTypeCalibSolve, kTypeCalibSave};
     REQUIRE(flow.nodes.size() == lstNames.size());
     for (int i = 0; i < lstNames.size(); ++i) {
         INFO("第 ", i, " 个节点：", flow.nodes.at(i).strName.toStdString());
@@ -158,6 +160,7 @@ TEST_CASE("Q1-2 主干: 引导贴装 15 个节点按顺序、类型对（Q2a-T3 
     CHECK(flow.node(trunk::kCapTarget)->extra.value(QStringLiteral("asmStage")).toInt() == 2);
     CHECK(flow.node(trunk::kLoop)->extra.value(QStringLiteral("asmStage")).toInt() == 3);
     CHECK(flow.node(trunk::kRecheck)->extra.value(QStringLiteral("asmStage")).toInt() == 4);
+    CHECK(flow.node(trunk::kCalibWalk)->extra.value(QStringLiteral("asmStage")).toInt() == 5);   // 20261011 ZJH Q2a-T5 标定列
     QString strErr;
     CHECK(Flow::topoOrder(flow, &strErr) == lstNames);   // 20261010 ZJH 拓扑序就是这个顺序（门的第二个前驱只为排顺序）
 }
@@ -172,7 +175,10 @@ TEST_CASE("Q1-2 主干: 连线——每个门的前驱 = {动作, 上一段最�
         QStringLiteral("门·计算→像素转世界"), QStringLiteral("像素转世界→补偿"), QStringLiteral("补偿→对位求解"),
         QStringLiteral("对位求解→超限与精度判定"), QStringLiteral("超限与精度判定→运动输出"),
         QStringLiteral("动作→门·闭环"), QStringLiteral("运动输出→门·闭环"), QStringLiteral("门·闭环→闭环对位"),
-        QStringLiteral("动作→门·复检"), QStringLiteral("闭环对位→门·复检"), QStringLiteral("门·复检→复检")};
+        QStringLiteral("动作→门·复检"), QStringLiteral("闭环对位→门·复检"), QStringLiteral("门·复检→复检"),
+        // 20261011 ZJH Q2a-T5 标定段：门接在复检之后（只排顺序），三个工步串成一条链
+        QStringLiteral("动作→门·标定"), QStringLiteral("复检→门·标定"), QStringLiteral("门·标定→标定走位"),
+        QStringLiteral("标定走位→标定求解"), QStringLiteral("标定求解→存标定")};
     CHECK(edgeSet(flow) == setExpected);
     CHECK(flow.edges.size() == setExpected.size());   // 20261010 ZJH 没有重复边
 }
@@ -183,7 +189,8 @@ TEST_CASE("Q1-2 主干: 门的参数逐个钉住——isTrue、动作.doXxx、al
                                                      {trunk::kGateObject, QStringLiteral("动作.doObject")},
                                                      {trunk::kGateCompute, QStringLiteral("动作.doCompute")},
                                                      {trunk::kGateLoop, QStringLiteral("动作.doLoop")},
-                                                     {trunk::kGateRecheck, QStringLiteral("动作.doRecheck")}};
+                                                     {trunk::kGateRecheck, QStringLiteral("动作.doRecheck")},
+                                                     {trunk::kGateCalib, QStringLiteral("动作.doCalib")}};   // 20261011 ZJH Q2a-T5
     for (const auto& g : lstGates) {
         const FlowNode* pNode = flow.node(g.first);
         REQUIRE(pNode != nullptr);
@@ -197,25 +204,26 @@ TEST_CASE("Q1-2 主干: 门的参数逐个钉住——isTrue、动作.doXxx、al
     CHECK(flow.node(trunk::kCapObject)->params.value(QStringLiteral("role")).toInt() == static_cast<int>(AsmRole::Object));
 }
 
-TEST_CASE("Q1-2 主干: 五段与动作的对应——拍目标段跑于拍目标 / 全流程，复检段跑于复检 / 全流程，动作 0 哪段都不跑") {
+TEST_CASE("Q1-2 主干: 六段与动作的对应——拍目标段跑于拍目标 / 全流程，复检段跑于复检 / 全流程，标定段只跑于标定，动作 0 哪段都不跑") {
     using S = AsmSection;
-    // 20261010 ZJH 期望表：行 = 动作 0..5，列 = 段 拍目标 / 拍对象 / 计算 / 闭环 / 复检
-    const bool arrExpect[6][5] = {{false, false, false, false, false},   // 无
-                                  {true, false, false, false, false},    // 拍目标
-                                  {false, true, false, false, false},    // 拍对象
-                                  {false, false, true, false, false},    // 计算
-                                  {false, false, false, false, true},    // 复检
-                                  {true, false, false, true, true}};     // 全流程
-    const S arrSec[5] = {S::Target, S::Object, S::Compute, S::Loop, S::Recheck};
-    for (int a = 0; a <= 5; ++a) {
-        for (int s = 0; s < 5; ++s) {
+    // 20261010 ZJH 期望表：行 = 动作 0..6，列 = 段 拍目标 / 拍对象 / 计算 / 闭环 / 复检 / 标定（20261011 ZJH Q2a-T5 加标定）
+    const bool arrExpect[7][6] = {{false, false, false, false, false, false},   // 无
+                                  {true, false, false, false, false, false},    // 拍目标
+                                  {false, true, false, false, false, false},    // 拍对象
+                                  {false, false, true, false, false, false},    // 计算
+                                  {false, false, false, false, true, false},    // 复检
+                                  {true, false, false, true, true, false},      // 全流程
+                                  {false, false, false, false, false, true}};   // 标定
+    const S arrSec[6] = {S::Target, S::Object, S::Compute, S::Loop, S::Recheck, S::Calib};
+    for (int a = 0; a <= 6; ++a) {
+        for (int s = 0; s < 6; ++s) {
             INFO("动作 ", a, " 段 ", s);
             CHECK(sectionRuns(arrSec[s], static_cast<AsmAction>(a)) == arrExpect[a][s]);
         }
     }
     // 20261010 ZJH 阶段板据此排卡片：动作是头（阶段 0）、引导工步在阶段 2、闭环在 3、复检在 4（20261011 ZJH Q2a-T3 计算段五个工步）
     const QVector<AsmTrunkStep> vecSteps = trunkSteps(defOfPoints(1));
-    REQUIRE(vecSteps.size() == 15);
+    REQUIRE(vecSteps.size() == 19);
     CHECK(vecSteps.at(0).nStage == 0);
     CHECK(vecSteps.at(2).strNode == trunk::kCapTarget);
     CHECK(vecSteps.at(2).nStage == 2);
@@ -229,6 +237,14 @@ TEST_CASE("Q1-2 主干: 五段与动作的对应——拍目标段跑于拍目�
     CHECK(vecSteps.at(12).nStage == 3);
     CHECK(vecSteps.at(14).nStage == 4);
     CHECK(vecSteps.at(14).vecActions == QVector<AsmAction>{AsmAction::Recheck, AsmAction::Full});
+    // 20261011 ZJH Q2a-T5 标定段：门 + 三个工步，阶段 5（阶段板的「标定」列）、只跑在「标定」
+    CHECK(vecSteps.at(15).strNode == trunk::kGateCalib);
+    CHECK(vecSteps.at(15).bGate);
+    for (int i = 16; i <= 18; ++i) {
+        CHECK(vecSteps.at(i).nStage == 5);
+        CHECK(vecSteps.at(i).vecActions == QVector<AsmAction>{AsmAction::Calibrate});
+    }
+    CHECK(vecSteps.at(0).vecActions.size() == 6);   // 20261011 ZJH 头节点跑在全部六个动作里
 }
 
 TEST_CASE("Q1-2 主干: 结构与点数无关——N = 1 / 2 / 4 生成同一套节点与连线") {
@@ -425,4 +441,54 @@ TEST_CASE("Q1 评审 I2 只换位置行：品种、运动都取方案里现行�
     REQUIRE(got.vecPositions.size() == 2);
     CHECK(got.vecPositions[1].strCamera == QStringLiteral("相机3"));
     CHECK(chg.lstKept.size() == 2);
+}
+
+TEST_CASE("Q2a-T5 主干升级: 方案里装配工位的主干是旧结构（少了标定段）→ 按生成器重生成，现场调过的参数照留，点名、记审计、方案置脏；"
+          "已是新结构的、定义读不出的装配工位与普通工位一个字节不动") {
+    AsmAuditCapture cap;
+    Solution sol = baseSolution();
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), defOfPoints(2), nullptr, &strErr), strErr.toStdString());
+    // 20261011 ZJH 再加一个定义读不出的装配工位（空表：校验不过）——升级不碰它
+    StationDef bad;
+    bad.strName = QStringLiteral("装配坏");
+    storeAssemblyDef(&bad, AssemblyDef());
+    sol.stations.push_back(bad);
+    // 20261011 ZJH 造一份「Q2a-T3 时代」的主干：去掉标定段四个节点与相连的边；现场把补偿组号调成 3
+    StationDef* pAsm = sol.station(QStringLiteral("装配1"));
+    REQUIRE(pAsm != nullptr);
+    const QSet<QString> setCalib = {trunk::kGateCalib, trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave};
+    QVector<FlowNode> vecNodes;
+    for (const FlowNode& n : pAsm->flow.nodes) {
+        if (!setCalib.contains(n.strName)) vecNodes.push_back(n);
+    }
+    pAsm->flow.nodes = vecNodes;
+    QVector<FlowEdge> vecEdges;
+    for (const FlowEdge& e : pAsm->flow.edges) {
+        if (!setCalib.contains(e.strFrom) && !setCalib.contains(e.strTo)) vecEdges.push_back(e);
+    }
+    pAsm->flow.edges = vecEdges;
+    pAsm->flow.node(trunk::kCompensate)->params.set(QStringLiteral("group"), 3);
+    AssemblyDef d;
+    REQUIRE(assemblyDefOf(*pAsm, &d, &strErr));
+    REQUIRE_FALSE(trunkMatches(pAsm->flow, d, &strErr));   // 20261011 ZJH 旧结构：装配器会拒装
+    const QByteArray bytesOther = QJsonDocument(sol.station(QStringLiteral("检测A"))->toJson()).toJson(QJsonDocument::Compact);
+    const QByteArray bytesBad = QJsonDocument(sol.station(QStringLiteral("装配坏"))->toJson()).toJson(QJsonDocument::Compact);
+    sol.clearDirty();
+    QStringList lstUpgraded;
+    CHECK(upgradeAssemblyTrunks(&sol, &lstUpgraded) == 1);
+    CHECK(lstUpgraded == QStringList{QStringLiteral("装配1")});
+    pAsm = sol.station(QStringLiteral("装配1"));
+    CHECK(trunkMatches(pAsm->flow, d, &strErr));
+    CHECK(pAsm->flow.node(trunk::kCompensate)->params.value(QStringLiteral("group")).toInt() == 3);   // 20261011 ZJH 现场的值照留
+    CHECK(sol.isDirty());
+    CHECK(QJsonDocument(sol.station(QStringLiteral("检测A"))->toJson()).toJson(QJsonDocument::Compact) == bytesOther);
+    CHECK(QJsonDocument(sol.station(QStringLiteral("装配坏"))->toJson()).toJson(QJsonDocument::Compact) == bytesBad);
+    CHECK(cap.auditLines(QStringLiteral("主干升级")).size() == 1);
+    // 20261011 ZJH 再升级一次：已是新结构，什么都不做、不置脏
+    sol.clearDirty();
+    lstUpgraded.clear();
+    CHECK(upgradeAssemblyTrunks(&sol, &lstUpgraded) == 0);
+    CHECK(lstUpgraded.isEmpty());
+    CHECK_FALSE(sol.isDirty());
 }

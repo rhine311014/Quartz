@@ -24,15 +24,18 @@ struct AsmBoardItem {
     QString strTitle;     // 显示：门 =「门·拍目标 · 拍目标 / 全流程」；卡片 = 节点名
 };
 
+// 20261011 ZJH Q2a-T5 阶段板的列数：贴装四个阶段 + 「标定」
+inline constexpr int kAsmBoardStages = 5;
+
 // 20261010 ZJH 阶段板的一列（一个阶段）
 struct AsmBoardColumn {
-    int nStage = 0;                  // 阶段号 1–4
+    int nStage = 0;                  // 阶段号 1–5（5 = 标定）
     QString strTitle;                // 「1 来料预检」…
     QString strSlotNote;             // 卡槽占位说明（空 = 这一列没有占位）
     QVector<AsmBoardItem> vecItems;  // 本列的门与卡片（执行顺序）
 };
 
-// 20261010 ZJH 主干按阶段排成四列（头节点「动作」不进列，阶段板把它单独摆在列上方）
+// 20261010 ZJH 主干按阶段排成列（四个贴装阶段 + 20261011 ZJH Q2a-T5「标定」；头节点「动作」不进列，阶段板把它单独摆在列上方）
 QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def);
 // 20261010 ZJH 这个节点是不是主干里的门
 bool asmIsGate(const QString& strNode);

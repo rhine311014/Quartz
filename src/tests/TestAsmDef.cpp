@@ -259,17 +259,20 @@ TEST_CASE("Q1-1 装配定义: 工位 extra 里有 assembly 段才是装配工位
     CHECK(quartz::vision::isAssemblyStation(st2));
 }
 
-TEST_CASE("Q1-1 装配定义: 动作整数只认 1–5，文字齐全") {
+TEST_CASE("Q1-1 装配定义: 动作整数只认 1–6（20261011 ZJH Q2a-T5 加 6 标定），文字齐全") {
     AsmAction e = AsmAction::None;
     CHECK(actionFromInt(5, &e));
     CHECK(e == AsmAction::Full);
+    CHECK(actionFromInt(6, &e));
+    CHECK(e == AsmAction::Calibrate);
     CHECK_FALSE(actionFromInt(0, &e));
-    CHECK_FALSE(actionFromInt(6, &e));
-    for (int n = 1; n <= 5; ++n) {
+    CHECK_FALSE(actionFromInt(7, &e));
+    for (int n = 1; n <= 6; ++n) {
         REQUIRE(actionFromInt(n, &e));
         CHECK_FALSE(actionText(e).isEmpty());
     }
     CHECK_FALSE(errText(AsmErr::Busy).isEmpty());
+    CHECK(errText(AsmErr::CalibFailed) != QString::number(14));   // 20261011 ZJH 错误码 14 有文字
     CHECK_FALSE(sourceText(AsmSource::Plc).isEmpty());
 }
 

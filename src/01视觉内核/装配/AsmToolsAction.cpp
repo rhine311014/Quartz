@@ -19,8 +19,8 @@ abi::FieldDesc field(const char* szName, const QString& strDisplay, int nType) {
     return f;                                   // 20261010 ZJH 返回
 }
 
-// 20261010 ZJH 五段（与主干的五个门一一对应）
-constexpr AsmSection kSections[] = {AsmSection::Target, AsmSection::Object, AsmSection::Compute, AsmSection::Loop, AsmSection::Recheck};
+// 20261010 ZJH 各段（与主干的门一一对应；20261011 ZJH Q2a-T5 加标定段）
+constexpr AsmSection kSections[] = {AsmSection::Target, AsmSection::Object, AsmSection::Compute, AsmSection::Loop, AsmSection::Recheck, AsmSection::Calib};
 
 }   // namespace
 
@@ -39,8 +39,9 @@ const QVector<abi::ParamSpec>& AsmActionTool::paramSpecs() const {
         act.strGroup = QStringLiteral("动作");
         act.type = abi::ParamType::Enum;
         act.varDefault = 0;
-        act.lstEnumText = {QStringLiteral("无"), QStringLiteral("拍目标"), QStringLiteral("拍对象"), QStringLiteral("计算"), QStringLiteral("复检"), QStringLiteral("全流程")};
-        act.lstEnumValue = {0, 1, 2, 3, 4, 5};
+        act.lstEnumText = {QStringLiteral("无"), QStringLiteral("拍目标"), QStringLiteral("拍对象"), QStringLiteral("计算"), QStringLiteral("复检"), QStringLiteral("全流程"),
+                           QStringLiteral("标定")};   // 20261011 ZJH Q2a-T5 动作 6
+        act.lstEnumValue = {0, 1, 2, 3, 4, 5, 6};
         act.strTip = QStringLiteral("触发中枢每次触发都临时改它（跑完自动恢复）；IO 沿直接触发时用这里存着的值");
         abi::ParamSpec src;   // 20261010 ZJH 来源：中枢临时写，界面不显示
         src.strKey = QStringLiteral("source");
@@ -59,7 +60,7 @@ const QVector<abi::ParamSpec>& AsmActionTool::paramSpecs() const {
 QVector<abi::FieldDesc> AsmActionTool::outputFields() const {
     QVector<abi::FieldDesc> vec;   // 20261010 ZJH 输出
     vec << field("action", QStringLiteral("动作号"), QMetaType::Int) << field("actionName", QStringLiteral("动作"), QMetaType::QString);
-    for (AsmSection s : kSections) vec << field(sectionField(s).toLatin1().constData(), sectionField(s), QMetaType::Bool);   // 20261010 ZJH 五段布尔
+    for (AsmSection s : kSections) vec << field(sectionField(s).toLatin1().constData(), sectionField(s), QMetaType::Bool);   // 20261010 ZJH 各段布尔（20261011 ZJH Q2a-T5 六段）
     vec << field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool) << field("err", QStringLiteral("错误码"), QMetaType::Int);
     return vec;   // 20261010 ZJH 返回
 }
@@ -80,7 +81,7 @@ abi::ToolStatus AsmActionTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& t = ctx.table();                              // 20261010 ZJH 结果表
     t.setScalar(ctx.strNode, QStringLiteral("action"), {m_nAction});
     t.setScalar(ctx.strNode, QStringLiteral("actionName"), {actionText(bValid ? eAction : AsmAction::None)});
-    // 20261010 ZJH 五段布尔：没有有效动作时全假（五个门全关，这一轮什么都不做）
+    // 20261010 ZJH 各段布尔：没有有效动作时全假（门全关，这一轮什么都不做）
     for (AsmSection s : kSections) t.setScalar(ctx.strNode, sectionField(s), {bValid && sectionRuns(s, eAction)});
     t.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bValid});
     t.setScalar(ctx.strNode, QStringLiteral("err"), {bValid ? 0 : static_cast<int>(AsmErr::UnknownCommand)});
@@ -93,7 +94,7 @@ abi::ToolStatus AsmActionTool::run(abi::ToolContext& ctx) {
     // 20261010 ZJH 评审 C1：只有装配工位运行器跑的这一轮才记进工步追踪（编辑区试跑不留假记录；后面的工步会拒绝执行）
     if (pRt->isProductionCall(ctx.pRun->nRunSeq, ctx.strNode))
         pRt->noteAction(ctx.pRun->nRunSeq, bValid ? eAction : AsmAction::None, eSource);   // 20261010 ZJH 记一笔
-    if (!bValid) ctx.strError = QCoreApplication::translate("AsmToolsAction", "本轮没有动作（动作号 %1），五段都不跑").arg(m_nAction);   // 20261010 ZJH 说明（不算失败）
+    if (!bValid) ctx.strError = QCoreApplication::translate("AsmToolsAction", "本轮没有动作（动作号 %1），各段都不跑").arg(m_nAction);   // 20261010 ZJH 说明（不算失败）
     return abi::ToolStatus::Ok;   // 20261010 ZJH 头节点本身总是跑成；判不判 NG 看 ok
 }
 

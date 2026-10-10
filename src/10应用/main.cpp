@@ -154,6 +154,8 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     QString strStepErr;
+    // 20261011 ZJH Q2a-T5 旧版本存的装配工位主干先升级（少了新段时装配器会拒装）：同名节点参数照留、方案置脏
+    if (s_pAsmAsm) s_pAsmAsm->upgradeTrunks(&solution);
     // 20261010 ZJH Q1 装配：虚拟场景要在装配器开相机之前画好参考图与首帧（模拟相机打开时扫文件夹、粗定位实例化时读参考图）
     if (s_pAsmAsm && !s_pAsmAsm->prepare(solution, &strStepErr)) {
         QZ_LOGE("main", QStringLiteral("assembly prepare: %1").arg(strStepErr));

@@ -149,11 +149,11 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);   // 20261010 ZJH 动作条 / 提示 / 滚动区
     pLayout->setContentsMargins(6, 6, 6, 6);
     pLayout->setSpacing(6);
-    // 20261010 ZJH 动作条：五个手动动作 + 机器人（灰）+ 品种 + 忙闲 + 最近结果
+    // 20261010 ZJH 动作条：手动动作（20261011 ZJH Q2a-T5 加「标定」）+ 机器人（灰）+ 品种 + 忙闲 + 最近结果
     auto* pBar = new QHBoxLayout();
     pBar->setSpacing(6);
     for (assembly::AsmAction eA : {assembly::AsmAction::Target, assembly::AsmAction::Object, assembly::AsmAction::Compute,
-                                    assembly::AsmAction::Recheck, assembly::AsmAction::Full}) {
+                                    assembly::AsmAction::Recheck, assembly::AsmAction::Full, assembly::AsmAction::Calibrate}) {
         auto* pBtn = new QPushButton(assembly::actionText(eA), this);                 // 20261010 ZJH 按钮字 = 动作名
         pBtn->setToolTip(tr("手动触发「%1」（与 PLC 命令字同一条路：触发中枢 → 装配工位）").arg(assembly::actionText(eA)));
         connect(pBtn, &QPushButton::clicked, this, [this, eA] { onAction(eA); });   // 20261010 ZJH 按下 → 发动作

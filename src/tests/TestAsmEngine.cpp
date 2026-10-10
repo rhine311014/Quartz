@@ -1,8 +1,8 @@
 // 20261010 ZJH Q1-5 装配运行时、工步追踪与动作门控（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.1、§5.8；ADR 0004）的规格用例。
 //
 // 压舱的三条：
-//   ① 一次触发只跑本动作那几段：动作 1–5 各自对照 sectionRuns 表，没走的工步记「不适用（分支）」、不算 NG、不判落空；
-//      动作 0 五个门全关；越界的动作值（6）在参数层就被拒——中枢之外没有路能把一个坏命令变成「全流程」；
+//   ① 一次触发只跑本动作那几段：动作 1–6 各自对照 sectionRuns 表，没走的工步记「不适用（分支）」、不算 NG、不判落空；
+//      动作 0 六个门全关；越界的动作值（7）在参数层就被拒——中枢之外没有路能把一个坏命令变成「全流程」（20261011 ZJH Q2a-T5 加动作 6 标定）；
 //   ② 工步追踪：一次触发一条，节点按执行顺序、真跑的有开始偏移（单调不减）、没跑的没有；最近 50 条，满了丢最旧；
 //   ③ 服务注入：工步按 RunContext::strStation 从运行时目录取本工位的服务，目录里没有这个工位 → 配置错并点名。
 // 拍照 / 计算 / 闭环 / 复检这一段用同名类型的「间谍」替身（真工步在 Q1-9），本文件只看门控与追踪。
@@ -66,7 +66,8 @@ struct EngineRig {
         QString strErr;
         auto pDirCopy = pDir;   // 20261010 ZJH 工厂持一份目录
         REQUIRE(registry.registerTool(QLatin1String(kTypeAction), [pDirCopy] { return std::unique_ptr<ITool>(new AsmActionTool(pDirCopy)); }, &strErr));
-        for (const char* sz : {kTypeCapture, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeLoop, kTypeRecheck}) {
+        for (const char* sz : {kTypeCapture, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeLoop, kTypeRecheck,
+                                kTypeCalibWalk, kTypeCalibSolve, kTypeCalibSave}) {   // 20261011 ZJH Q2a-T5 标定段三个
             const QString strType = QLatin1String(sz);
             REQUIRE(registry.registerTool(strType, [strType] { return std::unique_ptr<ITool>(new StepSpy(strType)); }, &strErr));
         }
@@ -119,10 +120,10 @@ const NodeReport* nodeOf(const RunReport& rep, const QString& strNode) {
 
 }   // namespace
 
-TEST_CASE("Q1-5 动作门控: 动作 1–5 只跑本动作那几段，其余记不适用、不算 NG、不判落空") {
+TEST_CASE("Q1-5 动作门控: 动作 1–6 只跑本动作那几段，其余记不适用、不算 NG、不判落空") {
     EngineRig rig;
     const QVector<AsmTrunkStep> vecSteps = trunkSteps(AssemblyDef());
-    for (int a = 1; a <= 5; ++a) {
+    for (int a = 1; a <= 6; ++a) {
         const RunReport rep = rig.runAction(a, static_cast<quint64>(a));
         INFO("动作 ", a);
         CHECK(rep.bOk);   // 20261010 ZJH 没走的段不算失败
@@ -145,17 +146,18 @@ TEST_CASE("Q1-5 动作门控: 动作 1–5 只跑本动作那几段，其余记�
     }
 }
 
-TEST_CASE("Q1-5 动作门控: 动作 0 五个门全关、工步全不适用；动作值 6 在参数层就被拒") {
+TEST_CASE("Q1-5 动作门控: 动作 0 六个门全关、工步全不适用；动作值 7 在参数层就被拒") {
     EngineRig rig;
     const RunReport rep = rig.runAction(0, 1);
-    for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kLoop, trunk::kRecheck}) {
+    for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kLoop, trunk::kRecheck,
+                                   trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
         const NodeReport* pNr = nodeOf(rep, strStep);
         REQUIRE(pNr != nullptr);
         CHECK(pNr->status == ToolStatus::Skipped);
         CHECK_FALSE(pNr->strErr.contains(QStringLiteral("落空")));
     }
     ParamSet ps;
-    ps.set(QStringLiteral("action"), 6);
+    ps.set(QStringLiteral("action"), 7);   // 20261011 ZJH Q2a-T5：6 是标定，7 才越界
     QString strErr;
     CHECK_FALSE(FlowEngine::applyParams(rig.inst, trunk::kAction, ps, &strErr));
 }
@@ -177,6 +179,7 @@ TEST_CASE("Q1-5 动作节点: 输出本轮动作、名字、五个段布尔；�
     CHECK_FALSE(table.scalar(QStringLiteral("动作.doObject")).value(0).toBool());
     CHECK(table.scalar(QStringLiteral("动作.doLoop")).value(0).toBool());
     CHECK(table.scalar(QStringLiteral("动作.doRecheck")).value(0).toBool());
+    CHECK_FALSE(table.scalar(QStringLiteral("动作.doCalib")).value(0).toBool());   // 20261011 ZJH Q2a-T5 全流程不标定
     CHECK(table.scalar(QStringLiteral("动作.ok")).value(0).toBool());
     ResultTable table0;
     RunContext rc0;
@@ -200,7 +203,7 @@ TEST_CASE("Q1-5 工步追踪: 一次触发一条——动作、来源、件号�
     CHECK(e.eSource == AsmSource::Plc);
     CHECK(e.nPartNo == 1007);
     CHECK(e.strProduct == QStringLiteral("品种1"));
-    REQUIRE(e.vecNodes.size() == 15);   // 20261011 ZJH Q2a-T3 主干 15 个节点（计算段五个工步）
+    REQUIRE(e.vecNodes.size() == 19);   // 20261011 ZJH Q2a-T3 计算段五个工步、Q2a-T5 标定段四个节点：主干 19 个
     CHECK(e.vecNodes.at(0).strNode == trunk::kAction);
     qint64 nLast = -1;   // 20261010 ZJH 上一个真跑节点的开始偏移
     for (const AsmTraceNode& n : e.vecNodes) {

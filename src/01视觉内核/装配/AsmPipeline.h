@@ -4,6 +4,7 @@
 //   闭环对位、复检、重放都调这同一套；computeAssembly 是五步的组合（Q1 的用例与性能闸门照用）。
 // 数据在步与步之间用结构体传：点号升序、目标对象等长；a0（输出基准轴位）显式放在世界点里（Q1 是隐式取「最后一个对象」）。
 #include "AsmCompute.h"   // AsmPointIn、AsmComputeIn、AsmComputeOut、AsmErr
+#include "AsmCalibCore.h" // 20261011 ZJH Q2a-T5 本轮上下文里的标定走位与求解结果
 #include "AlignIterate.h"  // align::AlignPrecision
 #include "AlignSpecialOffset.h"  // align::EightShapeParam
 #include <QString>
@@ -83,6 +84,11 @@ struct AsmRound {
     AsmSolved      solved;            // 求解结果
     bool           bJudged = false;   // 判定算过
     AsmJudged      judged;            // 判定结果（含 P / C / O / A）
+    // 20261011 ZJH Q2a-T5 标定段三个工步之间传的
+    bool                       bCalibWalked = false;   // 标定走位走完
+    AsmCalibWalk               calibWalk;              // 走位记录（各相机的像点与轴位）
+    bool                       bCalibSolved = false;   // 标定求解算完
+    QVector<AsmCalibCamResult> vecCalib;               // 各相机的求解结果
 };
 
 // 20261011 ZJH ① 像素→世界：形状与点号配对、标定有效、定位成功逐点核对（点名第一处），平台只收 XYD

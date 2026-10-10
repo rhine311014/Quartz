@@ -13,6 +13,7 @@ enum class AsmAction : int {
     Compute = 3,   // 20261010 ZJH 计算
     Recheck = 4,   // 20261010 ZJH 复检
     Full = 5,      // 20261010 ZJH 全流程：拍目标 → 闭环对位 → 复检
+    Calibrate = 6, // 20261011 ZJH Q2a-T5 标定：平台走位 → 九点求解 → 存标定（设计 §4、§7）
 };
 
 // 20261010 ZJH 触发来源（工步追踪里记一笔，界面按它显示）
@@ -72,7 +73,7 @@ QString sourceText(AsmSource eSource);
 QString errText(AsmErr eErr);
 QString roleText(AsmRole eRole);
 
-// 20261010 ZJH 整数 → 动作：只认 1–5（0 与越界返回 false、不写输出）
+// 20261010 ZJH 整数 → 动作：只认 1–6（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定）
 bool actionFromInt(int nValue, AsmAction* pOut);
 // 20261010 ZJH 整数 → 来源：0–4（越界返回 false）
 bool sourceFromInt(int nValue, AsmSource* pOut);

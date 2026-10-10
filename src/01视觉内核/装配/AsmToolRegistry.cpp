@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-9 内置工具的注册（ADR 0002）；20261011 ZJH Q2a-T3 原「对位计算」换成计算段五个工步
 #include "AsmToolRegistry.h"
 #include "AsmToolsAction.h"   // 动作
+#include "AsmToolsCalib.h"    // 20261011 ZJH Q2a-T5：标定段三个工步
 #include "AsmToolsCompute.h"  // 20261011 ZJH Q2a-T3：计算段五个工步
 #include "AsmToolsSteps.h"    // 拍照、闭环、复检
 #include "AsmTrunk.h"         // 类型名
@@ -20,6 +21,9 @@ bool registerAssemblyTools(vision::ToolRegistry& registry, std::shared_ptr<AsmRu
         {QLatin1String(kTypeMotionOut), [pDir] { return std::unique_ptr<abi::ITool>(new AsmMotionOutTool(pDir)); }},
         {QLatin1String(kTypeLoop), [pDir] { return std::unique_ptr<abi::ITool>(new AsmClosedLoopTool(pDir)); }},
         {QLatin1String(kTypeRecheck), [pDir] { return std::unique_ptr<abi::ITool>(new AsmRecheckTool(pDir)); }},
+        {QLatin1String(kTypeCalibWalk), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCalibWalkTool(pDir)); }},     // 20261011 ZJH Q2a-T5
+        {QLatin1String(kTypeCalibSolve), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCalibSolveTool(pDir)); }},
+        {QLatin1String(kTypeCalibSave), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCalibSaveTool(pDir)); }},
     };
     for (const auto& item : lst) {
         if (!registry.registerTool(item.first, item.second, pErr)) return false;   // 20261010 ZJH 重名等：原因由注册表给

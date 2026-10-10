@@ -19,6 +19,7 @@ QString stageName(int nStage) {
     case 2: return QCoreApplication::translate("AsmBoardRows", "核心装配引导");         // 20261010 ZJH 阶段 2
     case 3: return QCoreApplication::translate("AsmBoardRows", "机构动作与安全互锁");   // 20261010 ZJH 阶段 3
     case 4: return QCoreApplication::translate("AsmBoardRows", "贴后质检与自补偿");     // 20261010 ZJH 阶段 4
+    case 5: return QCoreApplication::translate("AsmBoardRows", "标定");                 // 20261011 ZJH Q2a-T5 标定段（维护动作，不属于贴装四个阶段）
     default: break;                                                                    // 20261010 ZJH 越界：落到下面
     }
     return QString::number(nStage);   // 20261010 ZJH 越界：原样给数字
@@ -76,9 +77,9 @@ QString markLine(int nPoint, const assembly::AsmMark& m) {
 }  // namespace
 
 QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
-    QVector<AsmBoardColumn> cols;   // 20261010 ZJH 四列
-    // 20261010 ZJH 先建四个空列（阶段 1–4）
-    for (int nStage = 1; nStage <= 4; ++nStage) {
+    QVector<AsmBoardColumn> cols;   // 20261010 ZJH 各列
+    // 20261010 ZJH 先建空列（阶段 1–4；20261011 ZJH Q2a-T5 加阶段 5「标定」）
+    for (int nStage = 1; nStage <= kAsmBoardStages; ++nStage) {
         AsmBoardColumn c;                                                           // 20261010 ZJH 一列
         c.nStage = nStage;                                                          // 20261010 ZJH 阶段号
         c.strTitle = QStringLiteral("%1 %2").arg(nStage).arg(stageName(nStage));   // i18n: skip（序号 + 已译的阶段名）
@@ -86,7 +87,7 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
     }
     // 20261010 ZJH 主干清单按阶段分进各列（头节点阶段 0 不进列）
     for (const assembly::AsmTrunkStep& st : assembly::trunkSteps(def)) {
-        if (st.nStage < 1 || st.nStage > 4) continue;   // 20261010 ZJH 头节点「动作」：阶段板单独摆在列上方
+        if (st.nStage < 1 || st.nStage > kAsmBoardStages) continue;   // 20261010 ZJH 头节点「动作」：阶段板单独摆在列上方
         AsmBoardItem it;                 // 20261010 ZJH 一格
         it.bGate = st.bGate;             // 20261010 ZJH 门 / 卡片
         it.strNode = st.strNode;         // 20261010 ZJH 节点名
@@ -162,6 +163,20 @@ QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, cons
         for (auto it = mapRound.cbegin(); it != mapRound.cend(); ++it) {
             lst << QCoreApplication::translate("AsmBoardRows", "第 %1 轮  %2").arg(it.key()).arg(it.value().join(QStringLiteral(" · ")));
         }
+        return lst;
+    }
+    // 20261011 ZJH Q2a-T5 标定走位：最近一次触发里走了几步（每步一个子步）
+    if (strNode == assembly::trunk::kCalibWalk) {
+        const assembly::AsmTraceNode* pNode = nodeOf(pLast, strNode);   // 20261011 ZJH 这一轮的记录
+        if (!pNode || pNode->vecSub.isEmpty()) return lst;               // 20261011 ZJH 没走
+        lst << QCoreApplication::translate("AsmBoardRows", "走了 %1 步").arg(pNode->vecSub.size());
+        return lst;
+    }
+    // 20261011 ZJH Q2a-T5 标定求解 / 存标定：逐条子步一行（相机或键 + 说明）
+    if (strNode == assembly::trunk::kCalibSolve || strNode == assembly::trunk::kCalibSave) {
+        const assembly::AsmTraceNode* pNode = nodeOf(pLast, strNode);   // 20261011 ZJH 这一轮的记录
+        if (!pNode) return lst;                                          // 20261011 ZJH 没跑
+        for (const assembly::AsmTraceSub& sub : pNode->vecSub) lst << QStringLiteral("%1  %2").arg(sub.strStep, sub.strNote);   // i18n: skip（名字 + 说明）
         return lst;
     }
     // 20261010 ZJH 复检：残差（复检过才有）

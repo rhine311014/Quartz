@@ -210,13 +210,20 @@ TEST_CASE("Q1-11 图像级全流程: N = 1 / 2 / 4（每点一台相机管目标
         REQUIRE_FALSE(vecTrace.isEmpty());
         CHECK(vecTrace.last().eAction == AsmAction::Full);
         CHECK(vecTrace.last().nPartNo == 7);
-        CHECK(vecTrace.last().vecNodes.size() == 15);
+        CHECK(vecTrace.last().vecNodes.size() == 19);   // 20261011 ZJH Q2a-T5 主干 19 个节点
     }
 }
 
 TEST_CASE("Q1-11 组合根: 主干被改过的方案装配期点名拒绝；位置工位不在方案里点名拒绝") {
     ImageRig rig(1);
-    rig.sol.station(QStringLiteral("装配1"))->flow.nodes.removeLast();   // 20261010 ZJH 删掉复检
+    // 20261010 ZJH 删掉复检（20261011 ZJH Q2a-T5：按名字删——标定段接在复检后面，最后一个已不是复检）
+    QVector<quartz::vision::FlowNode>& vecNodes = rig.sol.station(QStringLiteral("装配1"))->flow.nodes;
+    for (qsizetype i = 0; i < vecNodes.size(); ++i) {
+        if (vecNodes.at(i).strName == trunk::kRecheck) {
+            vecNodes.removeAt(i);
+            break;
+        }
+    }
     SolutionAssembler sa(rig.registry);
     AssemblyAssembler asmAsm(rig.pDir);
     asmAsm.setDataRoot(rig.strRoot);

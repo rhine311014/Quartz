@@ -43,7 +43,7 @@ struct StepSpec {
     AsmSection  eSection;  // 所在段（头节点无意义）
 };
 
-// 20261010 ZJH 引导贴装的主干（按执行顺序）：头 → 五段，每段「门 → 工步」
+// 20261010 ZJH 引导贴装的主干（按执行顺序）：头 → 各段（20261011 ZJH Q2a-T5 六段），每段「门 → 工步」
 const QVector<StepSpec>& guidePlaceSpecs() {
     static const QVector<StepSpec> s_vec = {
         {trunk::kAction, kTypeAction, 0, true, false, AsmSection::Target},
@@ -61,6 +61,11 @@ const QVector<StepSpec>& guidePlaceSpecs() {
         {trunk::kLoop, kTypeLoop, 3, false, false, AsmSection::Loop},
         {trunk::kGateRecheck, kTypeCondition, 4, false, true, AsmSection::Recheck},
         {trunk::kRecheck, kTypeRecheck, 4, false, false, AsmSection::Recheck},
+        // 20261011 ZJH Q2a-T5 标定段（动作 6）：阶段 5 = 阶段板的「标定」列（不属于贴装四个阶段：是维护动作）
+        {trunk::kGateCalib, kTypeCondition, 5, false, true, AsmSection::Calib},
+        {trunk::kCalibWalk, kTypeCalibWalk, 5, false, false, AsmSection::Calib},
+        {trunk::kCalibSolve, kTypeCalibSolve, 5, false, false, AsmSection::Calib},
+        {trunk::kCalibSave, kTypeCalibSave, 5, false, false, AsmSection::Calib},
     };
     return s_vec;   // 20261010 ZJH 返回
 }
@@ -115,6 +120,7 @@ bool sectionRuns(AsmSection eSection, AsmAction eAction) {
     case AsmSection::Compute: return eAction == AsmAction::Compute;                                // 20261010 ZJH 计算
     case AsmSection::Loop: return eAction == AsmAction::Full;                                      // 20261010 ZJH 全流程（闭环里自己拍对象、计算、下发）
     case AsmSection::Recheck: return eAction == AsmAction::Recheck || eAction == AsmAction::Full;  // 20261010 ZJH 复检、全流程
+    case AsmSection::Calib: return eAction == AsmAction::Calibrate;                                // 20261011 ZJH Q2a-T5 只跑在标定
     }
     return false;   // 20261010 ZJH 越界值：不跑
 }
@@ -127,8 +133,29 @@ QString sectionField(AsmSection eSection) {
     case AsmSection::Compute: return QStringLiteral("doCompute");
     case AsmSection::Loop: return QStringLiteral("doLoop");
     case AsmSection::Recheck: return QStringLiteral("doRecheck");
+    case AsmSection::Calib: return QStringLiteral("doCalib");   // 20261011 ZJH Q2a-T5 标定段
     }
     return QString();   // 20261010 ZJH 越界值：空
+}
+
+int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded) {
+    if (!pSol) return 0;   // 20261011 ZJH 防御
+    int nUpgraded = 0;     // 20261011 ZJH 升级了几个
+    for (vision::StationDef& st : pSol->stations) {
+        if (!vision::isAssemblyStation(st)) continue;   // 20261011 ZJH 普通工位不碰
+        AssemblyDef def;                                 // 20261011 ZJH 定义
+        // 20261011 ZJH 读不出 / 不合法的装配工位不碰：装配器会点名拒装，重生成只会掩盖原因
+        if (!assemblyDefOf(st, &def, nullptr) || !def.validate(nullptr)) continue;
+        QString strWhy;                                  // 20261011 ZJH 哪里不一致（审计用）
+        if (trunkMatches(st.flow, def, &strWhy)) continue;   // 20261011 ZJH 已是新结构
+        st.flow = generateTrunk(def, &st.flow);          // 20261011 ZJH 按生成器重生成（同名节点的参数、位置照留）
+        ++nUpgraded;
+        if (pUpgraded) *pUpgraded << st.strName;
+        // 20261011 ZJH 记审计：改前是哪里不一致、改后与生成器一致
+        foundation::Audit::record(QStringLiteral("主干升级/%1").arg(st.strName), strWhy, QStringLiteral("按生成器重生成"));   // i18n: skip（审计照旧中文）
+    }
+    if (nUpgraded > 0) pSol->markDirty();   // 20261011 ZJH 方案改过（随方案存盘）
+    return nUpgraded;                        // 20261011 ZJH 交回
 }
 
 QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
@@ -140,8 +167,8 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
         st.strType = QLatin1String(s.szType);      // 20261010 ZJH 类型
         st.nStage = s.nStage;                      // 20261010 ZJH 阶段
         st.bGate = s.bGate;                        // 20261010 ZJH 是不是门
-        // 20261010 ZJH 跑在哪些动作里：头节点全部五个，其余按段查表
-        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Full); ++a) {
+        // 20261010 ZJH 跑在哪些动作里：头节点全部（20261011 ZJH Q2a-T5 六个），其余按段查表
+        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Calibrate); ++a) {
             const AsmAction eA = static_cast<AsmAction>(a);   // 20261010 ZJH 第 a 个动作
             if (s.bHead || sectionRuns(s.eSection, eA)) st.vecActions.push_back(eA);
         }

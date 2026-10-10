@@ -289,10 +289,10 @@ int scenarioBoard() {
     expect(pBoard->station() == kAsm, "board shows the assembly station");
     // 20261010 ZJH 卡片：头节点 + 五个工步；门是段标题（五个）
     const QStringList lstCards = pBoard->cardNodes();
-    expect(lstCards.size() == 10, "ten cards (head + nine steps)");   // 20261011 ZJH Q2a-T3 计算段五个工步
+    expect(lstCards.size() == 13, "thirteen cards (head + twelve steps)");   // 20261011 ZJH Q2a-T3 计算段五个工步、Q2a-T5 标定三个
     expect(lstCards.contains(qa::trunk::kAction) && lstCards.contains(qa::trunk::kAlignSolve) && lstCards.contains(qa::trunk::kLoop), "cards include head, solve and loop");
     expect(!lstCards.contains(qa::trunk::kGateTarget), "gates are not cards");
-    expect(pBoard->gateTitles().size() == 5, "five gate section titles");
+    expect(pBoard->gateTitles().size() == 6, "six gate section titles");   // 20261011 ZJH Q2a-T5 加标定门
     // 20261010 ZJH 点「对位求解」卡片 → 编辑器选中它、属性面板显示它
     expect(pBoard->clickCard(qa::trunk::kAlignSolve), "click solve card");
     pump(150);

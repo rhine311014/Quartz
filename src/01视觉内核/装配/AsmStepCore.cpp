@@ -10,7 +10,6 @@
 namespace quartz::assembly {
 
 bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut) {
-    AsmCaptureResult r;                   // 20261010 ZJH 结果
     const AssemblyDef def = rt.def();     // 20261010 ZJH 定义（拷贝：拍的过程中界面改表也不影响这一轮）
     // 20261010 ZJH 这个用途的位置，按点号升序（与计算的点序一致）
     QVector<AsmPosition> vecPos;
@@ -18,6 +17,31 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomi
         if (p.eRole == eRole) vecPos.push_back(p);
     }
     std::stable_sort(vecPos.begin(), vecPos.end(), [](const AsmPosition& a, const AsmPosition& b) { return a.nPoint < b.nPoint; });
+    if (vecPos.isEmpty()) {
+        AsmCaptureResult r;   // 20261010 ZJH 没有位置：配置错
+        r.eErr = AsmErr::Config;
+        r.strErr = QCoreApplication::translate("AsmStepCore", "拍照位置表里没有%1位置").arg(roleText(eRole));
+        if (pOut) *pOut = r;
+        return false;
+    }
+    // 20261011 ZJH Q2a-T5 拍照本身挪进 capturePositions（标定走位也用它，但不写引擎变量）
+    AsmCaptureResult r;   // 20261010 ZJH 结果
+    const bool bOk = capturePositions(rt, vecPos, nTimeoutMs, bStop, &r);
+    // 20261010 ZJH 进引擎变量：失败的点记为无效（旧的有效值留着会被下一次计算误用）；当前轴位也记下。端口 / 轴位都没拿到（一个都没拍）时不写
+    if (!r.vecMarks.isEmpty()) {
+        rt.vars().update([&](AsmVarsData& d) {
+            QMap<int, AsmMark>& map = (eRole == AsmRole::Target) ? d.mapTargets : d.mapObjects;
+            for (int i = 0; i < r.vecMarks.size(); ++i) map.insert(r.vecPoints.at(i), r.vecMarks.at(i));
+            d.axisCurrent = r.axis;
+        });
+    }
+    // 20261010 ZJH 不在这里落盘：一轮结束时运行时统一落一次（裁定 Q1-h；闭环里每轮拍照不各写一次盘）
+    if (pOut) *pOut = r;   // 20261010 ZJH 交回
+    return bOk;
+}
+
+bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut) {
+    AsmCaptureResult r;   // 20261010 ZJH 结果
     // 20261010 ZJH 统一的失败出口
     auto finish = [&](AsmErr eErr, const QString& strErr) {
         r.eErr = eErr;
@@ -25,9 +49,7 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomi
         if (pOut) *pOut = r;
         return false;
     };
-    if (vecPos.isEmpty()) {
-        return finish(AsmErr::Config, QCoreApplication::translate("AsmStepCore", "拍照位置表里没有%1位置").arg(roleText(eRole)));
-    }
+    if (vecPos.isEmpty()) return finish(AsmErr::Config, QCoreApplication::translate("AsmStepCore", "没有要拍的位置"));
     align::IPositionPort* pPort = rt.positionPort();   // 20261010 ZJH 位置端口（组合根接的）
     if (!pPort) return finish(AsmErr::Config, QCoreApplication::translate("AsmStepCore", "装配工位没有接位置端口（没有经装配器装配）"));
     // 20261010 ZJH 拍照时的轴位：像素 → 平台要用（没有运动输出 = 平台不动，轴位按 0）
@@ -71,13 +93,6 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomi
         r.lstPositions << vecPos.at(i).strName;
         if (!m.bValid) r.lstFailed << vecPos.at(i).strName;
     }
-    // 20261010 ZJH 进引擎变量：失败的点记为无效（旧的有效值留着会被下一次计算误用）；当前轴位也记下
-    rt.vars().update([&](AsmVarsData& d) {
-        QMap<int, AsmMark>& map = (eRole == AsmRole::Target) ? d.mapTargets : d.mapObjects;
-        for (int i = 0; i < r.vecMarks.size(); ++i) map.insert(r.vecPoints.at(i), r.vecMarks.at(i));
-        d.axisCurrent = axis;
-    });
-    // 20261010 ZJH 不在这里落盘：一轮结束时运行时统一落一次（裁定 Q1-h；闭环里每轮拍照不各写一次盘）
     r.bAllOk = bAllSnapped && r.lstFailed.isEmpty();
     if (!r.bAllOk) {
         // 20261010 ZJH 被停止打断记中止；否则是拍照失败（点名没成的位置，端口的原因附后）
