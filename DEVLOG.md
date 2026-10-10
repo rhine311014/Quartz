@@ -2,6 +2,15 @@
 
 ## [2026-10-10]
 
+### 16:08 - 交接更新与环境清理
+- **修改文件**: `HANDOFF.md`、`DEVLOG.md`
+- **修改类型**: 修改（交接）
+- **修改内容**: HANDOFF 顶部新增第 000000000000 节：桌面《机器视觉探索.md》定稿——对标凌云光 VisionAssembly Pro 与 MERLIC 26.03，路线 Q1–Q16 + 并行 BV 兼容模式，决策 D1–D15 全部已定；D1 当天按用户改为检测工位也免连线、照 MERLIC 真实界面（左栏工具流程 + 工具库，右边工具工作区），用户 16:05 认可「可以就按这个方式走」。效果原型更新到第 7 版（https://claude.ai/artifact/SnVLGzxtpdY91NtfuX3akA）。HANDOFF 其余各节原样保留；本轮仓库代码未动。
+- **环境清理**（用户 16:05 同意，不涉及仓库文件）: %TEMP% 下旧 `quartz_tests-*` 目录 2693 个全删（09-11～10-09 的残留，约 123 MB，0 失败；修复已随 PR #21 合入，之后全量零新增）。已合并到 main 的本地分支 26 个全删，名单与删除时的提交号如下（要恢复就 `git branch <名> <提交号>`）：
+  bv-p1-5a 1edd589b、bv-p1-6a da358897、bv-p2 36f5a191、bv-replica ea5440a7、claude/clever-ramanujan-a498e8 b85fe54d、claude/dreamy-babbage-21471a de968153、claude/hopeful-dhawan-ed0e6f 8ddea32a、hc2-clean 499c1b9e、p5-expr-calc d2828e7b、p7-dl-infer 3d5f279d、ui-apply-live 19e87d2d、ui-camera-bind 5e416797、ui-device-live 0bfc8ae0、ui-inline-train a73e44ad、ui-layout-v2 915b1b0c、ui-roi-inline b6276a11、worktree-agent-a68743fc595fde791 52cff604、worktree-agent-aa268a60938e42d6b 52cff604、worktree-code-standard-remediation 80fa0ae9、worktree-host-api cc3ed662、worktree-m4-serial-modbus-rtu 5ce550d6、worktree-m5-t2-calib-wizard 38d5d665、worktree-m6c-defect-stain-compare 1cc943be、worktree-ui-nodes-xxvision 984cb267、worktree-ui-shapematch-clean e34bfe9e、worktree-ui-template-wizard b687e650。
+  其中 `claude/hopeful-dhawan-ed0e6f`、`worktree-ui-template-wizard` 比各自的远端分支多出未推送的提交，`-d` 拒删；核实两者的提交都已在 main 里（`merge-base --is-ancestor`）后用 `-D` 删。远端分支没动。未合并的 `claude/zen-kowalevski-feae77`（09-07 整数缩放吸附，7ba165a1）保留。
+- **关联功能**: 交接、仓库整理
+
 ### 10:41 - 遗留修复移到新分支提交
 - **修改文件**: `src/00工程底座/WorkerHost.h/.cpp`、`src/tests/TestWorkerHost.cpp`、`src/tests/TestLinkWorker.cpp`、`src/07适配层/DisplayWorker.h/.cpp`、`src/tests/TestCameraPluginHost.cpp`、`DEVLOG.md`
 - **修改类型**: 修改（移植三处做完但没提交的修复）
