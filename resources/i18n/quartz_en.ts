@@ -1824,6 +1824,29 @@
         </message>
     </context>
     <context>
+        <name>AsmSceneRenderer</name>
+        <message>
+            <source>虚拟场景的相机「%1」定义不全（名字、文件夹、图幅、像素当量）</source>
+            <translation>Virtual scene camera "%1" is incomplete (name, folder, image size, pixel scale)</translation>
+        </message>
+        <message>
+            <source>虚拟场景的点 %1 用的相机「%2」不在场景里</source>
+            <translation>Virtual scene point %1 uses camera "%2", which is not in the scene</translation>
+        </message>
+        <message>
+            <source>虚拟场景至少要一台相机、一个点</source>
+            <translation>The virtual scene needs at least one camera and one point</translation>
+        </message>
+        <message>
+            <source>虚拟场景写图失败：%1</source>
+            <translation>The virtual scene failed to write an image: %1</translation>
+        </message>
+        <message>
+            <source>虚拟场景换图失败：%1</source>
+            <translation>The virtual scene failed to replace an image: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmSimStage</name>
         <message>
             <source>仿真平台 %1 ms 内没到位</source>
@@ -2141,6 +2164,45 @@
         <message>
             <source>引擎变量文件「%1」读不进来（%2），按空变量起，原文件另存为 .bad</source>
             <translation>Cannot read engine variable file "%1" (%2); starting empty, the original was saved as .bad</translation>
+        </message>
+    </context>
+    <context>
+        <name>AssemblyAssembler</name>
+        <message>
+            <source>装配工位「%1」：%2</source>
+            <translation>Assembly station "%1": %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的虚拟场景：%2</source>
+            <translation>Virtual scene of assembly station "%1": %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」写标定失败：%2</source>
+            <translation>Assembly station "%1" failed to write its calibration: %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的主干与拍照位置表不一致：%2（在装配页改一下拍照位置表即可重生成）</source>
+            <translation>The trunk of assembly station "%1" does not match its position table: %2 (edit the position table on the assembly page to regenerate it)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没有运行器（不在本机执行？）</source>
+            <translation>Assembly station "%1" has no runner (is it not run on this machine?)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的位置工位「%2」不在方案里</source>
+            <translation>Position station "%2" of assembly station "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」要软触发、从相机取图</source>
+            <translation>Position station "%1" must use a software trigger and take images from a camera</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出通道「%2」不在方案里</source>
+            <translation>Motion output channel "%2" of assembly station "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的 PLC 命令字通道「%2」不在方案里</source>
+            <translation>PLC command channel "%2" of assembly station "%1" is not in the solution</translation>
         </message>
     </context>
     <context>
@@ -9630,6 +9692,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
     <context>
         <name>quartz::app::main</name>
         <message>
+            <source>装配工位准备失败：%1</source>
+            <translation>Failed to prepare the assembly stations: %1</translation>
+        </message>
+        <message>
             <source>方案装配失败：%1</source>
             <translation>Recipe assembly failed: %1</translation>
         </message>
@@ -9646,12 +9712,20 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Alignment assembly failed: station "%1" is an alignment position station and is also driven by the master/slave part source</translation>
         </message>
         <message>
+            <source>装配工位装配失败：%1</source>
+            <translation>Failed to set up the assembly stations: %1</translation>
+        </message>
+        <message>
             <source>主从链路启动失败：%1</source>
             <translation>Master/slave link failed to start: %1</translation>
         </message>
         <message>
             <source>工位或相机启动失败：%1</source>
             <translation>Stations or cameras failed to start: %1</translation>
+        </message>
+        <message>
+            <source>装配工位启动失败：%1</source>
+            <translation>Failed to start the assembly stations: %1</translation>
         </message>
         <message>
             <source>对位引擎启动失败：%1</source>
