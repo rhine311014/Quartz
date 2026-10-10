@@ -1717,6 +1717,28 @@
         </message>
     </context>
     <context>
+        <name>AsmRuntime</name>
+        <message>
+            <source>品种号 %1 越界（共 %2 个品种）</source>
+            <translation>Product number %1 is out of range (%2 products)</translation>
+        </message>
+        <message>
+            <source>等帧超时，这一轮没有跑</source>
+            <translation>Timed out waiting for a frame; this cycle did not run</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmToolsAction</name>
+        <message>
+            <source>装配工位「%1」没有运行时（没有经装配器装配）</source>
+            <translation>Assembly station "%1" has no runtime (it was not assembled)</translation>
+        </message>
+        <message>
+            <source>本轮没有动作（动作号 %1），五段都不跑</source>
+            <translation>No action this cycle (action %1); no section runs</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmTrunk</name>
         <message>
             <source>主干缺节点「%1」</source>
@@ -9268,6 +9290,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位 %1：多帧采集的光源通道 %2 超出设备 %3 的通道数 %4</source>
             <translation>Station %1: light channel %2 for multi-frame capture exceeds the %4 channels of device %3</translation>
+        </message>
+        <message>
+            <source>装配工位 %1 只能软触发或 IO 触发（动作由触发中枢下发）</source>
+            <translation>Assembly station %1 must use software or IO trigger (actions come from the trigger hub)</translation>
         </message>
         <message>
             <source>工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发</source>
