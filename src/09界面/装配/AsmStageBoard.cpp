@@ -197,7 +197,7 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
             if (pErr) *pErr = tr("没接上：组合根没给改表入口");
             return false;
         }
-        return m_hooks.fnApplyTable(m_strStation, def, pErr);
+        return m_hooks.fnApplyTable(m_strStation, def.vecPositions, pErr);   // 20261010 ZJH 评审 I2：只交位置行
     });
     pLayout->addWidget(m_pTable);
     m_pPoll = new QTimer(this);                                            // 20261010 ZJH 上屏时取状态

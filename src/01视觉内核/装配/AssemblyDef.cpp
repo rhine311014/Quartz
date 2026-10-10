@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-1 装配工位定义：JSON 读写与规则校验（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）
 #include "AssemblyDef.h"
+#include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
 #include "Station.h"          // vision::StationDef、kAssemblyKey
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
 #include <QJsonArray>         // 品种表、拍照位置表
@@ -411,6 +412,29 @@ bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pE
 void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def) {
     if (!pDef) return;   // 20261010 ZJH 防御：空指针什么都不做
     pDef->extra.insert(QLatin1String(vision::kAssemblyKey), def.toJson());   // 20261010 ZJH 写进 extra（工位因此成为装配工位）
+}
+
+bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;   // 20261010 ZJH 工位
+    if (!pSt) {
+        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "工位「%1」不在方案里").arg(strStation);
+        return false;   // 20261010 ZJH 不在：方案不动
+    }
+    if (!vision::isAssemblyStation(*pSt)) {
+        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "工位「%1」不是装配工位").arg(strStation);
+        return false;   // 20261010 ZJH 普通工位：方案不动
+    }
+    AssemblyDef def;   // 20261010 ZJH 现行定义
+    if (!assemblyDefOf(*pSt, &def, pErr)) return false;   // 20261010 ZJH 读不出：方案不动
+    if (nProduct < 0 || nProduct >= def.lstProducts.size()) {
+        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "品种号 %1 越界（共 %2 个品种）").arg(nProduct + 1).arg(def.lstProducts.size());
+        return false;   // 20261010 ZJH 越界：方案不动
+    }
+    if (def.nProduct == nProduct) return true;   // 20261010 ZJH 本来就是：不置脏
+    def.nProduct = nProduct;                     // 20261010 ZJH 换上
+    storeAssemblyDef(pSt, def);                  // 20261010 ZJH 写回工位 extra
+    pSol->markDirty();                           // 20261010 ZJH 置脏（关程序时提示保存）
+    return true;   // 20261010 ZJH 成功
 }
 
 }   // namespace quartz::assembly

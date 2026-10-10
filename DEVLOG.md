@@ -2,6 +2,22 @@
 
 ## [2026-10-10]
 
+### 23:31 - Q1 整分支评审修正
+- **修改文件**: `src/01视觉内核/Flow.h/.cpp`（节点 extra「lockedParams」与 FlowNode::paramLocked）、`src/01视觉内核/Solution.cpp`（setParam / setParams 拒改锁定参数）、
+  `src/01视觉内核/装配/AsmRuntime.h/.cpp`（生产轮次线程标记、实例编号、品种出口）、`AsmToolsSteps.cpp` / `AsmToolsAction.cpp`（只认运行器跑的轮次）、
+  `AsmTriggerHub.h/.cpp`（完成时核「该跑的工步都跑了」、计算 / 全流程要有轴位、换品种入口）、`AsmPlcPoller.h/.cpp`（起轮询第一拍、拆工位不接新命令、停时补回 4 / 12）、
+  `AsmTrunk.h/.cpp`（主干一律启用、门整体与拍照用途锁定、停用即结构不一致、只换位置行）、`AssemblyDef.h/.cpp`（setAssemblyProduct）、
+  `src/09界面/编辑器/FlowEditController.cpp`（装配工位不在编辑区试跑）、`src/09界面/运行画面/RunWindow.h/.cpp`（装配工位不开模板设置、重铺后留在指定工位）、
+  `src/09界面/装配/AssemblyHooks.h`、`AsmStageBoard.cpp`（改表钩子只交位置行）、`src/10应用/AssemblyAssembler.h/.cpp`（拆工位顺序、品种出口、applyAssemblyTable）、
+  `src/10应用/main.cpp`（换品种走中枢、品种出口写回方案并记审计、改表走 applyAssemblyTable）、`recipes/demo_assembly.json`（按生成器重写：带锁定标记）、
+  `resources/i18n/quartz_en.ts`（14 条）；用例 `src/tests/AsmTestSupport.h`、`TestAsmLoop.cpp`、`TestAsmTrigger.cpp`、`TestAsmTrunk.cpp`、`TestAsmDef.cpp`、`TestAsmAssembler.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 只读评审 2 Critical + 4 Important，一轮修正（18 处先红后绿）。C1 编辑区试跑 / 单跑 / 自动重跑 / 模板设置窗口会拿生产运行时让平台真动：编辑区与模板设置两个入口拦下，
+  工步再核「节点开始」钩子登记的生产轮次（按实例编号认，地址复用照不出）；C2 门被改 / 头节点被停用时中枢照回 OK + 零轴位：中枢核该跑的工步与轴位、门与拍照用途锁定、主干一律启用；
+  I1 停机不回 PLC、遗留命令字重放：起轮询第一拍清状态块或回 4 / 12、拆工位先不接新命令 → 中止 → 等收尾 → 停轮询；I2 换品种被悄悄写回 / PLC 换的不进方案：改表只交位置行、
+  换品种统一走中枢并经品种出口写回方案、记审计；I3 改表后界面跳回第一个工位：重铺后留在装配工位，改表编排进 applyAssemblyTable（main 与用例共用）。I4 共存用例改为裁定。
+- **关联功能**: Q1 装配工艺引擎底座 · 评审修正
+
 ### 22:32 - Q1-15 演示方案与产线停着提示
 - **修改文件**: 新建 `recipes/demo_assembly.json`、`src/tests/TestAsmDemo.cpp`；修改 `src/09界面/装配/AssemblyHooks.h`（状态加 bLineRunning）、`AsmBoardRows.h/.cpp`（asmStateText / asmCanFire）、
   `AsmStageBoard.cpp`（状态词与按钮可用性改用纯函数）、`src/10应用/main.cpp`（状态带产线在不在跑）、`src/tests/TestAsmBoardRows.cpp`、`src/tests/TestAsmUi.cpp`、

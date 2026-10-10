@@ -303,8 +303,9 @@ struct AsmStepRig {
         REQUIRE_MESSAGE(quartz::vision::FlowEngine::applyParams(inst, strNode, ps, &strErr), strErr.toStdString());
     }
 
-    // 20261010 ZJH 跑一轮动作；pTable 给了就把结果表交回
-    quartz::vision::RunReport run(quartz::assembly::AsmAction eAction, quartz::abi::ResultTable* pTable = nullptr) {
+    // 20261010 ZJH 跑一轮动作；pTable 给了就把结果表交回。
+    // bProductionHook = 假：不经运行器的「节点开始」钩子跑（模拟编辑区试跑 / 单跑那条路，评审 C1）
+    quartz::vision::RunReport run(quartz::assembly::AsmAction eAction, quartz::abi::ResultTable* pTable = nullptr, bool bProductionHook = true) {
         setParams(quartz::assembly::trunk::kAction, {{QStringLiteral("action"), static_cast<int>(eAction)}, {QStringLiteral("source"), 1}});
         quartz::abi::ResultTable local;
         quartz::abi::ResultTable& t = pTable ? *pTable : local;
@@ -315,9 +316,9 @@ struct AsmStepRig {
         rc.nRunSeq = ++nSeq;
         auto pRtCopy = pRt;
         const quint64 nThis = rc.nRunSeq;
-        const quartz::vision::RunReport rep = quartz::vision::FlowEngine::run(inst, rc, QString(), QString(), [pRtCopy, nThis](const QString& strNode) {
-            pRtCopy->noteNodeStart(nThis, strNode);
-        });
+        std::function<void(const QString&)> fnStart;   // 20261010 ZJH 节点开始钩子（生产运行器挂的那一个）
+        if (bProductionHook) fnStart = [pRtCopy, nThis](const QString& strNode) { pRtCopy->noteNodeStart(nThis, strNode); };
+        const quartz::vision::RunReport rep = quartz::vision::FlowEngine::run(inst, rc, QString(), QString(), fnStart);
         quartz::vision::RunRecord rec;
         rec.strStation = rc.strStation;
         rec.nRunSeq = nThis;

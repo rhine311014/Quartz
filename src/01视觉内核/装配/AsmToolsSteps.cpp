@@ -124,8 +124,17 @@ void AsmStepTool::load(const QJsonObject& o) {
 
 std::shared_ptr<AsmRuntime> AsmStepTool::runtimeOf(abi::ToolContext& ctx) const {
     std::shared_ptr<AsmRuntime> p = m_pDir ? m_pDir->runtime(ctx.pRun->strStation) : nullptr;   // 20261010 ZJH 按工位名取
-    if (!p) ctx.strError = QCoreApplication::translate("AsmToolsSteps", "装配工位「%1」没有运行时（没有经装配器装配）").arg(ctx.pRun->strStation);
-    return p;
+    if (!p) {
+        ctx.strError = QCoreApplication::translate("AsmToolsSteps", "装配工位「%1」没有运行时（没有经装配器装配）").arg(ctx.pRun->strStation);
+        return nullptr;   // 20261010 ZJH 没经装配器装配
+    }
+    // 20261010 ZJH 评审 C1：只认装配工位运行器跑的这一轮（「节点开始」钩子在本线程登记过本轮本节点）；
+    // 编辑区试跑 / 单跑 / 跑到这里 / 节点设置窗口都不挂钩子——不拍照、不下发、不写引擎变量，报配置错误
+    if (!p->isProductionCall(ctx.pRun->nRunSeq, ctx.strNode)) {
+        ctx.strError = QCoreApplication::translate("AsmToolsSteps", "装配工步只在装配工位的运行器里跑（编辑区试跑 / 单跑不执行）：用阶段板上的动作按钮");
+        return nullptr;   // 20261010 ZJH 不是生产轮次
+    }
+    return p;   // 20261010 ZJH 本工位的服务
 }
 
 abi::ToolStatus AsmStepTool::fail(abi::ToolContext& ctx, AsmErr eErr, const QString& strWhy) {

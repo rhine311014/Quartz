@@ -50,7 +50,7 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份；位置工位的模板按品种号随请求下发）
     if (req.nProduct >= 0 && req.nProduct != m_pRuntime->def().nProduct) {
         QString strErr;   // 20261010 ZJH 换不了的原因
-        if (!m_pRuntime->selectProduct(req.nProduct, &strErr)) {
+        if (!m_pRuntime->selectProduct(req.nProduct, &strErr, req.eSource)) {   // 20261010 ZJH 评审 I2：带上来源（审计记谁换的）
             m_bBusy.store(false);   // 20261010 ZJH 放开
             return fail(AsmErr::ProductOutOfRange, strErr);
         }
@@ -83,6 +83,30 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
 
 bool AsmTriggerHub::busy() const {
     return m_bBusy.load();   // 20261010 ZJH 忙
+}
+
+bool AsmTriggerHub::selectProduct(int nProduct, AsmErr* pErr, QString* pMsg) {
+    // 20261010 ZJH 统一的失败出口
+    auto fail = [pErr, pMsg](AsmErr e, const QString& strMsg) {
+        if (pErr) *pErr = e;
+        if (pMsg) *pMsg = strMsg;
+        return false;
+    };
+    if (!m_pRuntime) return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "触发中枢没有接上装配工位"));
+    // 20261010 ZJH 评审 I2：与 fire 抢同一把忙标志——动作在跑时换品种，这一轮前后两段会用两个品种的模板与引擎变量
+    bool bExpected = false;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
+        return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行动作：跑完再换品种").arg(m_pRuntime->station()));
+    }
+    bool bOk = true;   // 20261010 ZJH 换成没有
+    QString strErr;    // 20261010 ZJH 换不了的原因
+    // 20261010 ZJH 同一个品种：什么都不做（不重载引擎变量、不通知）
+    if (nProduct != m_pRuntime->def().nProduct) bOk = m_pRuntime->selectProduct(nProduct, &strErr, AsmSource::Manual);
+    m_bBusy.store(false);   // 20261010 ZJH 放开
+    if (!bOk) return fail(AsmErr::ProductOutOfRange, strErr);   // 20261010 ZJH 越界
+    if (pErr) *pErr = AsmErr::None;
+    if (pMsg) pMsg->clear();
+    return true;   // 20261010 ZJH 换上了（或本来就是）
 }
 
 void AsmTriggerHub::abort() {
@@ -158,6 +182,33 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         }
         if (eAct == AsmAction::Recheck || eAct == AsmAction::Full) {
             if (tripleOf(reply.scalars, trunk::kRecheck, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
+        }
+        // 20261010 ZJH 评审 C2：工位判 OK、也没有哪步自报 NG 时，再核「本动作该跑的工步都跑了」。门被改过、头节点被停用时
+        // 该跑的工步会被跳过，工位照样判 OK——不核的话 PLC 会拿空结果（全零轴位）去走。主干清单按执行顺序，点名第一个没跑的
+        if (c.bOk) {
+            const AssemblyDef def = m_pRuntime ? m_pRuntime->def() : AssemblyDef();   // 20261010 ZJH 主干清单的入参（Q1 只有一种模板）
+            for (const AsmTrunkStep& st : trunkSteps(def)) {
+                if (st.bGate || st.nStage == 0) continue;               // 20261010 ZJH 门与头节点不出 ok 判定，不核
+                if (!st.vecActions.contains(eAct)) continue;            // 20261010 ZJH 这个动作里本来就不跑
+                if (scalarOf(reply.scalars, st.strNode, "ok").isValid()) continue;   // 20261010 ZJH 跑了
+                c.bOk = false;                                          // 20261010 ZJH 该跑的没跑：结果不可信
+                c.eErr = AsmErr::Config;
+                c.strErr = QCoreApplication::translate("AsmTriggerHub", "本动作该跑的「%1」没跑（门或头节点被改过、停用？）：结果不可信，不回 OK")
+                               .arg(st.strNode);
+                break;   // 20261010 ZJH 点名第一个
+            }
+        }
+        // 20261010 ZJH 计算、全流程必须给出目标轴位；复检、全流程必须给出残差——缺了同样不可信
+        if (c.bOk && (eAct == AsmAction::Compute || eAct == AsmAction::Full) && !c.bHasAxis) {
+            c.bOk = false;
+            c.eErr = AsmErr::Config;
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）")
+                           .arg(eAct == AsmAction::Compute ? trunk::kSolve : trunk::kLoop);
+        }
+        if (c.bOk && (eAct == AsmAction::Recheck || eAct == AsmAction::Full) && !c.bHasDev) {
+            c.bOk = false;
+            c.eErr = AsmErr::Config;
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出残差：不回 OK").arg(trunk::kRecheck);
         }
         if (c.bOk) c.eErr = AsmErr::None;   // 20261010 ZJH 通过：没有错误码
         break;

@@ -134,3 +134,26 @@ TEST_CASE("Q1-9 工步追踪: 闭环节点下挂每轮子步，轮次从 1 连�
     CHECK(nMoves == rig.pStage->moveCount());
     CHECK(vec.at(0).eAction == AsmAction::Full);
 }
+
+TEST_CASE("Q1 评审 C1 装配工步只在装配工位的运行器里跑：不经「节点开始」钩子的一轮（编辑区试跑 / 单跑）拍照、计算、闭环、复检一律配置错，平台不动、引擎变量不写") {
+    AsmStepRig rig(2);
+    const quint64 nRevBefore = rig.pRt->vars().revision();   // 20261010 ZJH 引擎变量的改动计数
+    const int nMovesBefore = rig.pStage->moveCount();         // 20261010 ZJH 平台动过几次
+    ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Full, &t, false);   // 20261010 ZJH 不经生产钩子
+    for (const QString& strNode : {trunk::kCapTarget, trunk::kLoop, trunk::kRecheck}) {
+        INFO(strNode.toStdString());
+        const quartz::vision::NodeReport* pNode = asmNodeOf(rep, strNode);
+        REQUIRE(pNode != nullptr);
+        CHECK(pNode->status == ToolStatus::ConfigError);
+        CHECK(pNode->strErr.contains(QStringLiteral("运行器")));
+    }
+    CHECK(rig.pStage->moveCount() == nMovesBefore);       // 20261010 ZJH 平台没动
+    CHECK(rig.pRt->vars().revision() == nRevBefore);      // 20261010 ZJH 引擎变量一个字没写
+    // 20261010 ZJH 同一个台架经生产钩子跑：照常拍照、闭环、平台动
+    ResultTable t2;
+    const quartz::vision::RunReport rep2 = rig.run(AsmAction::Full, &t2);
+    REQUIRE(asmNodeOf(rep2, trunk::kLoop) != nullptr);
+    CHECK(asmNodeOf(rep2, trunk::kLoop)->status == ToolStatus::Ok);
+    CHECK(rig.pStage->moveCount() > nMovesBefore);
+}

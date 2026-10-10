@@ -12,6 +12,7 @@
 
 namespace quartz::vision {
 struct StationDef;
+class Solution;   // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
 }
 
 namespace quartz::assembly {
@@ -83,5 +84,8 @@ struct AssemblyDef {
 bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pErr);
 // 20261010 ZJH 把装配定义写进工位的 extra（工位因此成为装配工位）
 void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def);
+// 20261010 ZJH 评审 I2：把当前品种写回方案（置脏，随方案存盘）。工位不在、不是装配工位、品种号越界返回 false 且方案不动。
+// 运行时换了品种（界面 / PLC）由组合根在界面线程上调它——否则重装 / 重启之后又回到方案里的旧品种
+bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr);
 
 }   // namespace quartz::assembly

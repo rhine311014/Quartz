@@ -80,5 +80,8 @@ struct AsmTableChange {
 };
 // 20261010 ZJH 改拍照位置表：补位置工位名 → 校验 → 增删位置工位 → 写回定义 → 重生成主干；任何一步失败方案原样不动
 bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& defNew, AsmTableChange* pChange, QString* pErr);
+// 20261010 ZJH 评审 I2：界面改表只交位置行——其余字段（品种、平台、超限、运动、PLC）一律取方案里现行那份，再走 applyPositionTable。
+// 界面手上缓存的定义可能比方案旧（期间换过品种），整份交回去会把品种悄悄写回旧值
+bool applyPositionRows(vision::Solution* pSol, const QString& strAsm, const QVector<AsmPosition>& vecRows, AsmTableChange* pChange, QString* pErr);
 
 }   // namespace quartz::assembly

@@ -1471,6 +1471,12 @@ void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNo
         m_pFooter->showHint(strHint, 3000);
         return;
     }
+    // 20261010 ZJH 评审 C1：装配工位的主干工步没有模板设置窗口——那个窗口会就地试跑（真拍照 / 真下发 / 改引擎变量）。
+    // 参数在右栏属性面板改（改了就生效）；拍照模板走拍照位置表
+    if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && vision::isAssemblyStation(*pDef)) {
+        m_pFooter->showHint(tr("装配主干工步没有模板设置：在右栏属性面板改参数，跑用阶段板上的动作按钮"), 4000);
+        return;   // 20261010 ZJH 不发开窗请求
+    }
     // 权限门照旧：要「改参数」能力（工程师 / 管理员）。操作员点了会弹登录框提权，取消就什么都不做
     if (!PermGuard::instance().require(Capability::EditParams)) return;
     if (!bSetup) {
@@ -1903,10 +1909,16 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     m_pFooter->showHint(tr("工位 %1 流程已更新").arg(strStation), 4000);
 }
 
-void RunWindow::reloadStations() {
+void RunWindow::reloadStations(const QString& strHint, const QString& strKeepStation) {
     // 20261006 ZJH BV 对位 P1-6b：与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
     // 评审 m9：组合根在导入之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是导入不是换型
-    rebuildForNewSolution(tr("BV 导入整批换过了工位：编辑区里那份没生效的草稿已作废，画布已按导入后的方案重读"));
+    rebuildForNewSolution(strHint.isEmpty() ? tr("BV 导入整批换过了工位：编辑区里那份没生效的草稿已作废，画布已按导入后的方案重读") : strHint);
+    // 20261010 ZJH 评审 I3：重铺会把左栏选回第一个工位（setStations 的约定）。调用方要留在某个工位（改拍照位置表 = 留在
+    // 装配工位上，阶段板接着显示）就选回去；工位已不在方案里就算了
+    if (strKeepStation.isEmpty() || !m_solution.station(strKeepStation)) return;
+    if (m_pRail->currentStation() == strKeepStation) return;                                  // 20261010 ZJH 本来就在
+    m_pRail->selectStation(strKeepStation);                                                   // 20261010 ZJH 程序化选中（不回发信号）
+    if (m_pRail->currentStation() == strKeepStation) onStationSelected(strKeepStation);       // 20261010 ZJH 选中了：补一次切工位逻辑
 }
 
 void RunWindow::refreshParams() {

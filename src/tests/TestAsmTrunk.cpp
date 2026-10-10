@@ -7,7 +7,11 @@
 //   ③ 位置工位的增删只动本装配工位拥有的（extra.assemblyOwner），别的工位一个字节不碰；出错时方案原样不动。
 #include <doctest/doctest.h>
 #include "AsmTrunk.h"      // 被测：generateTrunk / trunkMatches / trunkSteps / applyPositionTable
+#include "AsmRuntime.h"    // 20261010 ZJH 评审 C2：AsmRuntimeDirectory（注册内置工具要它）
+#include "AsmToolRegistry.h"   // 20261010 ZJH 评审 C2：注册表要有主干工步的参数规格（setParam 按它校验）
 #include "AssemblyDef.h"   // 装配定义
+#include "PluginHost.h"    // 20261010 ZJH 评审 C2：条件插件（门的参数规格）
+#include <QCoreApplication>
 #include "Logger.h"        // 20261010 ZJH Q1-14：审计行收进内存（改拍照位置表要记审计）
 #include "Solution.h"      // 方案（位置工位增删的作用对象）
 #include <QDir>
@@ -228,7 +232,7 @@ TEST_CASE("Q1-2 主干: 结构与点数无关——N = 1 / 2 / 4 生成同一套
     }
 }
 
-TEST_CASE("Q1-2 主干: 重生成时同名节点的参数、位置、启用状态都保留，结构恢复成生成的样子") {
+TEST_CASE("Q1-2 主干: 重生成时同名节点的参数、位置都保留（启用状态不保留：主干工步一律启用，评审 C2），结构恢复成生成的样子") {
     Flow old = generateTrunk(defOfPoints(2), nullptr);
     old.node(trunk::kLoop)->params.set(QStringLiteral("maxTimes"), 9);   // 20261010 ZJH 现场改过的参数
     old.node(trunk::kRecheck)->dPosX = 777.0;                          // 20261010 ZJH 挪过的位置
@@ -237,7 +241,7 @@ TEST_CASE("Q1-2 主干: 重生成时同名节点的参数、位置、启用状�
     const Flow regen = generateTrunk(defOfPoints(4), &old);
     CHECK(regen.node(trunk::kLoop)->params.value(QStringLiteral("maxTimes")).toInt() == 9);
     CHECK(regen.node(trunk::kRecheck)->dPosX == doctest::Approx(777.0));
-    CHECK_FALSE(regen.node(trunk::kRecheck)->bEnabled);
+    CHECK(regen.node(trunk::kRecheck)->bEnabled);   // 20261010 ZJH 评审 C2：停用的主干工步 = 该跑的不跑、中枢照回 OK，重生成一律启用
     CHECK(edgeSet(regen) == edgeSet(generateTrunk(defOfPoints(4), nullptr)));   // 20261010 ZJH 边恢复
     // 20261010 ZJH 门的参数永远按生成的写（不保留旧值：那是门控的命根子）
     Flow oldGate = generateTrunk(defOfPoints(2), nullptr);
@@ -356,4 +360,62 @@ TEST_CASE("Q1-2 位置工位: 出错时方案原样不动——相机不在方�
     CHECK_FALSE(applyPositionTable(&sol, QStringLiteral("检测A"), defOfPoints(1), nullptr, &strErr));
     CHECK_FALSE(applyPositionTable(&sol, QStringLiteral("没有这个"), defOfPoints(1), nullptr, &strErr));
     CHECK(solBytes(sol) == before);
+}
+
+TEST_CASE("Q1 评审 C2 主干的门整体、拍照的用途锁死：Solution::setParam / setParams 拒改并说锁定；拍照超时照改；存盘读回照样锁") {
+    quartz::vision::ToolRegistry reg;   // 20261010 ZJH 条件插件 + 主干内置工具（setParam 按参数规格校验）
+    quartz::vision::PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
+    QString strErr;
+    REQUIRE(registerAssemblyTools(reg, std::make_shared<AsmRuntimeDirectory>(), &strErr));
+    Solution sol = baseSolution();
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), defOfPoints(1), nullptr, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.setParam(QStringLiteral("装配1"), trunk::kGateCompute, QStringLiteral("op"), QStringLiteral("isFalse"), reg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("锁定")));
+    CHECK_FALSE(sol.setParams(QStringLiteral("装配1"), trunk::kGateLoop, QVariantMap{{QStringLiteral("op"), QStringLiteral("always")}}, reg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("锁定")));
+    CHECK_FALSE(sol.setParam(QStringLiteral("装配1"), trunk::kCapTarget, QStringLiteral("role"), 1, reg, &strErr));
+    CHECK(sol.setParam(QStringLiteral("装配1"), trunk::kCapTarget, QStringLiteral("timeoutMs"), 3000, reg, &strErr));
+    // 20261010 ZJH 门的参数一个字没动
+    CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kGateCompute)->params.value(QStringLiteral("op")).toString() == QStringLiteral("isTrue"));
+    // 20261010 ZJH 锁跟着方案存盘走：存一遍读回来照样锁
+    Solution sol2;
+    REQUIRE(sol2.fromJson(sol.toJson(), &strErr));
+    CHECK_FALSE(sol2.setParam(QStringLiteral("装配1"), trunk::kGateCompute, QStringLiteral("op"), QStringLiteral("isFalse"), reg, &strErr));
+}
+
+TEST_CASE("Q1 评审 C2 主干节点被停用：trunkMatches 点名拒绝（头节点、工步）") {
+    const AssemblyDef d = defOfPoints(1);
+    QString strWhy;
+    Flow f = generateTrunk(d, nullptr);
+    f.node(trunk::kRecheck)->bEnabled = false;
+    CHECK_FALSE(trunkMatches(f, d, &strWhy));
+    CHECK(strWhy.contains(trunk::kRecheck));
+    Flow f2 = generateTrunk(d, nullptr);
+    f2.node(trunk::kAction)->bEnabled = false;
+    CHECK_FALSE(trunkMatches(f2, d, &strWhy));
+    CHECK(strWhy.contains(trunk::kAction));
+}
+
+TEST_CASE("Q1 评审 I2 只换位置行：品种、运动都取方案里现行那份（换过品种之后改表不把品种写回去）") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+    d.nProduct = 1;                          // 20261010 ZJH 方案里当前是品种 B
+    d.motion.eKind = AsmMotionKind::Sim;     // 20261010 ZJH 仿真平台
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    // 20261010 ZJH 界面手上只交位置行（换了一台相机）
+    QVector<AsmPosition> vecRows = defOfPoints(1).vecPositions;
+    vecRows[1].strCamera = QStringLiteral("相机3");
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyPositionRows(&sol, QStringLiteral("装配1"), vecRows, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.nProduct == 1);
+    CHECK(got.lstProducts == QStringList{QStringLiteral("A"), QStringLiteral("B")});
+    CHECK(got.motion.eKind == AsmMotionKind::Sim);
+    REQUIRE(got.vecPositions.size() == 2);
+    CHECK(got.vecPositions[1].strCamera == QStringLiteral("相机3"));
+    CHECK(chg.lstKept.size() == 2);
 }

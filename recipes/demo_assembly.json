@@ -222,6 +222,9 @@
                     {
                         "asmStage": 2,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "*"
+                        ],
                         "name": "门·拍目标",
                         "params": {
                             "allowNone": true,
@@ -237,6 +240,9 @@
                     {
                         "asmStage": 2,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "role"
+                        ],
                         "name": "拍照定位·目标",
                         "params": {
                             "role": 0
@@ -250,6 +256,9 @@
                     {
                         "asmStage": 2,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "*"
+                        ],
                         "name": "门·拍对象",
                         "params": {
                             "allowNone": true,
@@ -265,6 +274,9 @@
                     {
                         "asmStage": 2,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "role"
+                        ],
                         "name": "拍照定位·对象",
                         "params": {
                             "role": 1
@@ -278,6 +290,9 @@
                     {
                         "asmStage": 2,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "*"
+                        ],
                         "name": "门·计算",
                         "params": {
                             "allowNone": true,
@@ -305,6 +320,9 @@
                     {
                         "asmStage": 3,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "*"
+                        ],
                         "name": "门·闭环",
                         "params": {
                             "allowNone": true,
@@ -332,6 +350,9 @@
                     {
                         "asmStage": 4,
                         "asmTrunk": true,
+                        "lockedParams": [
+                            "*"
+                        ],
                         "name": "门·复检",
                         "params": {
                             "allowNone": true,

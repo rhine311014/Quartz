@@ -2016,6 +2016,10 @@
             <translation>Assembly station "%1" has no runtime (it was not assembled)</translation>
         </message>
         <message>
+            <source>装配工步只在装配工位的运行器里跑（编辑区试跑 / 单跑不执行）：用阶段板上的动作按钮</source>
+            <translation>Assembly steps only run in the assembly station's runner (editor trial runs / single-node runs do not execute them): use the action buttons on the stage board</translation>
+        </message>
+        <message>
             <source>平台偏差 %1 超出限位，不下发</source>
             <translation>Platform deviation %1 exceeds the travel limits; not sent</translation>
         </message>
@@ -2067,6 +2071,22 @@
             <translation>The assembly station did not accept the trigger: %1</translation>
         </message>
         <message>
+            <source>装配工位「%1」正在执行动作：跑完再换品种</source>
+            <translation>Assembly station "%1" is executing an action: change the product after it finishes</translation>
+        </message>
+        <message>
+            <source>本动作该跑的「%1」没跑（门或头节点被改过、停用？）：结果不可信，不回 OK</source>
+            <translation>"%1", which this action must run, did not run (was a gate or the head node changed or disabled?): the result is not trustworthy, OK is not reported</translation>
+        </message>
+        <message>
+            <source>「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）</source>
+            <translation>"%1" produced no target axis position: OK is not reported (the PLC must not move with an empty axis position)</translation>
+        </message>
+        <message>
+            <source>「%1」没给出残差：不回 OK</source>
+            <translation>"%1" produced no residual: OK is not reported</translation>
+        </message>
+        <message>
             <source>没有工位运行器</source>
             <translation>No station runner</translation>
         </message>
@@ -2102,12 +2122,16 @@
             <translation>Gate "%1": parameter %2 was modified</translation>
         </message>
         <message>
-            <source>门「%1」被停用了</source>
-            <translation>Gate "%1" is disabled</translation>
+            <source>主干节点「%1」被停用了（主干节点一律启用）</source>
+            <translation>Trunk node "%1" is disabled (trunk nodes are always enabled)</translation>
         </message>
         <message>
             <source>拍照工步「%1」的用途被改过</source>
             <translation>Capture step "%1": role was modified</translation>
+        </message>
+        <message>
+            <source>工位「%1」不在方案里</source>
+            <translation>Station "%1" is not in the solution</translation>
         </message>
         <message>
             <source>没有方案</source>
@@ -2318,6 +2342,14 @@
             <source>装配工位「%1」的 PLC 命令字通道「%2」不在方案里</source>
             <translation>PLC command channel "%2" of assembly station "%1" is not in the solution</translation>
         </message>
+        <message>
+            <source>动作进行中，跑完再改拍照位置表</source>
+            <translation>An action is running; edit the capture position table after it finishes</translation>
+        </message>
+        <message>
+            <source>运行没重装成：%1</source>
+            <translation>The runtime was not rebuilt: %1</translation>
+        </message>
     </context>
     <context>
         <name>AssemblyDef</name>
@@ -2480,6 +2512,14 @@
         <message>
             <source>工位「%1」不是装配工位</source>
             <translation>Station "%1" is not an assembly station</translation>
+        </message>
+        <message>
+            <source>工位「%1」不在方案里</source>
+            <translation>Station "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>品种号 %1 越界（共 %2 个品种）</source>
+            <translation>Product number %1 is out of range (%2 products)</translation>
         </message>
     </context>
     <context>
@@ -8166,6 +8206,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Node %1 has no parameter %2</translation>
         </message>
         <message>
+            <source>节点 %1 的参数 %2 锁定：它是流程结构的一部分，不能改</source>
+            <translation>Parameter %2 of node %1 is locked: it is part of the flow structure and cannot be changed</translation>
+        </message>
+        <message>
             <source>节点不存在：%1</source>
             <translation>Node not found: %1</translation>
         </message>
@@ -9982,16 +10026,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Assembly station "%1" is not assembled (start or rebuild once, then try again)</translation>
         </message>
         <message>
-            <source>动作进行中，跑完再换品种</source>
-            <translation>An action is running; change the product after it finishes</translation>
-        </message>
-        <message>
-            <source>动作进行中，跑完再改拍照位置表</source>
-            <translation>An action is running; edit the capture position table after it finishes</translation>
-        </message>
-        <message>
-            <source>运行没重装成：%1</source>
-            <translation>The runtime was not rebuilt: %1</translation>
+            <source>拍照位置表改了：位置工位已按新表增删，编辑区按新主干重读</source>
+            <translation>Capture position table changed: position stations were added/removed per the new table, and the editor reloaded the new trunk</translation>
         </message>
         <message>
             <source>复制品种 %1 → %2</source>
@@ -15787,6 +15823,10 @@ Rename anyway?</translation>
             <translation>Cancel</translation>
         </message>
         <message>
+            <source>装配工位不在编辑区试跑：用阶段板上的动作按钮跑（拍目标 / 拍对象 / 计算 / 复检 / 全流程）</source>
+            <translation>Assembly stations are not trial-run in the editor: run them with the action buttons on the stage board (Snap target / Snap object / Compute / Recheck / Full cycle)</translation>
+        </message>
+        <message>
             <source>试跑进行中</source>
             <translation>A trial run is in progress</translation>
         </message>
@@ -20062,6 +20102,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点</source>
             <translation>The run screen has no station bar: tick it in "Layout" in setup mode, then click a node</translation>
+        </message>
+        <message>
+            <source>装配主干工步没有模板设置：在右栏属性面板改参数，跑用阶段板上的动作按钮</source>
+            <translation>Assembly trunk steps have no Template Setup: change parameters in the property panel on the right, and run with the action buttons on the stage board</translation>
         </message>
         <message>
             <source>运行态不能%1；先切到「设置」</source>

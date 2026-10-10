@@ -42,8 +42,10 @@ struct AssemblyHooks {
     std::function<QVector<assembly::AsmTraceEntry>(const QString& strStation)> fnTrace;
     // 20261010 ZJH 换当前品种（0 起）。忙时拒绝；成功后组合根把品种写回方案（随方案存）
     std::function<bool(const QString& strStation, int nProduct, QString* pErr)> fnSelectProduct;
-    // 20261010 ZJH 改拍照位置表（Task 14）：重生成主干、增删位置工位、记审计。失败方案原样不动
-    std::function<bool(const QString& strStation, const assembly::AssemblyDef& def, QString* pErr)> fnApplyTable;
+    // 20261010 ZJH 改拍照位置表（Task 14）：重生成主干、增删位置工位、记审计。失败方案原样不动。
+    // 评审 I2：只交位置行——品种、平台、运动等字段由组合根取方案里现行那份（界面手上缓存的定义可能比方案旧）。
+    // 返回真 = 表已进方案（*pErr 非空时是附带告警，例如重装没成）
+    std::function<bool(const QString& strStation, const QVector<assembly::AsmPosition>& vecRows, QString* pErr)> fnApplyTable;
 };
 
 }  // namespace quartz::ui

@@ -25,6 +25,14 @@ bool fail(QString* pErr, const QString& strWhy) {
     if (pErr) *pErr = strWhy;
     return false;
 }
+
+// 20261010 ZJH 评审 I2：把品种出口接到一个运行时上。捕获出口的**拷贝**——运行时可能在 PLC 轮询线程上回调，不读本对象的成员
+void wireProductSink(assembly::AsmRuntime* pRt, const QString& strStation, const AssemblyAssembler::ProductSinkFn& fnSink) {
+    if (!pRt) return;   // 20261010 ZJH 没有运行时
+    pRt->setProductChangedFn([fnSink, strStation](int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource) {
+        if (fnSink) fnSink(strStation, nProduct, strOld, strNew, eSource);   // 20261010 ZJH 带上工位名交出去
+    });
+}
 }   // namespace
 
 AssemblyAssembler::AssemblyAssembler(std::shared_ptr<assembly::AsmRuntimeDirectory> pDir)
@@ -107,6 +115,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         pSlot->pRt->open(&lstWarn);
         m_lstWarn << lstWarn;
         pSlot->pRt->setPositionPort(&m_port);
+        wireProductSink(pSlot->pRt.get(), st.strName, m_fnProductSink);   // 20261010 ZJH 评审 I2：品种换了交组合根
         // 20261010 ZJH ④ 运动输出
         switch (pSlot->def.motion.eKind) {
         case assembly::AsmMotionKind::None:
@@ -171,7 +180,11 @@ void AssemblyAssembler::stop() {
 
 void AssemblyAssembler::beforeTeardown() {
     if (m_vecSlots.empty()) return;   // 20261010 ZJH 没有接线：什么都不做
-    stop();                            // 20261010 ZJH ① 停轮询
+    // 20261010 ZJH 评审 I1：顺序是「不接新命令 → 中止 → 等收尾 → 停轮询」。原来先停轮询：动作被中止的完成没人写回，
+    // PLC 一直看着状态 1 等下去。现在轮询线程在等收尾期间照常把「被中止」写回；没赶上的由 stop 当场补写 4 / 中止
+    for (const auto& p : m_vecSlots) {
+        if (p->pPoller) p->pPoller->quiesce();   // 20261010 ZJH ① 不再接新命令（新来的当场回 4 / 中止）
+    }
     for (const auto& p : m_vecSlots) {
         if (p->pHub) p->pHub->abort();   // 20261010 ZJH ② 中止在跑的动作（工步协作退出）
     }
@@ -182,10 +195,37 @@ void AssemblyAssembler::beforeTeardown() {
         while (p->pHub && p->pHub->busy() && t.elapsed() < kAbortWaitMs) QThread::msleep(5);
         if (p->pHub && p->pHub->busy()) QZ_LOGW("Assembly", QStringLiteral("装配工位 %1 的动作 %2 ms 内没收尾，照拆").arg(p->strStation).arg(kAbortWaitMs));   // i18n: skip（日志）
     }
-    for (const auto& p : m_vecSlots) m_pDir->remove(p->strStation);   // 20261010 ZJH ④ 出目录（之后的工步拿不到服务，报配置错）
-    m_port.close();                                                   // 20261010 ZJH ⑤ 关端口（中止端口里在途的拍照请求）
-    for (auto& p : m_vecSlots) m_vecRetired.push_back(std::move(p));  // 20261010 ZJH ⑥ 接线留到下一代
+    stop();                                                           // 20261010 ZJH ④ 停轮询（还在等完成的当场回 4 / 中止）
+    for (const auto& p : m_vecSlots) m_pDir->remove(p->strStation);   // 20261010 ZJH ⑤ 出目录（之后的工步拿不到服务，报配置错）
+    m_port.close();                                                   // 20261010 ZJH ⑥ 关端口（中止端口里在途的拍照请求）
+    for (auto& p : m_vecSlots) m_vecRetired.push_back(std::move(p));  // 20261010 ZJH ⑦ 接线留到下一代
     m_vecSlots.clear();
+}
+
+void AssemblyAssembler::setProductSink(ProductSinkFn fn) {
+    m_fnProductSink = std::move(fn);                                                            // 20261010 ZJH 之后的装配照接
+    for (const auto& p : m_vecSlots) wireProductSink(p->pRt.get(), p->strStation, m_fnProductSink);   // 20261010 ZJH 已装配的当场接上
+}
+
+bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261010 ZJH 成功时 *pErr 只装告警
+    // 20261010 ZJH ① 动作进行中：拒、方案不动（重装会把它中止；改到一半的表也不该接着跑）
+    if (pHub && pHub->busy()) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "动作进行中，跑完再改拍照位置表"));
+    // 20261010 ZJH ② 只换位置行（品种、平台、运动、PLC 取方案现行那份）：改表、重生成主干、增删位置工位、记审计；失败方案原样
+    assembly::AsmTableChange chg;   // 20261010 ZJH 增删了哪些位置工位（记日志）
+    QString strErr;                 // 20261010 ZJH 失败原因
+    if (!assembly::applyPositionRows(pSol, strStation, vecRows, &chg, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("拍照位置表 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位")   // i18n: skip（日志）
+                            .arg(strStation).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
+    // 20261010 ZJH ③ 全量重装：位置工位增删了，运行器、相机、触发中枢都要换一套。没成表照样留在方案里（返回真），告警交出去
+    if (hooks.fnReassemble) {
+        QString strRe;   // 20261010 ZJH 重装失败原因
+        if (!hooks.fnReassemble(&strRe) && pErr) *pErr = QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+    }
+    // 20261010 ZJH ④ 收尾：运行画面重铺、留在这个装配工位上
+    if (hooks.fnAfter) hooks.fnAfter();
+    return true;   // 20261010 ZJH 表已进方案
 }
 
 AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {

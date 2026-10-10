@@ -4,6 +4,7 @@
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
 #include "Station.h"          // vision::StationDef、isAssemblyStation
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
+#include <QJsonArray>         // 20261010 ZJH 评审 C2：锁定参数清单
 #include <QSet>               // 连线 / 节点集合比对
 
 namespace quartz::assembly {
@@ -155,23 +156,32 @@ vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld) {
         node.strType = QLatin1String(s.szType);        // 20261010 ZJH 类型
         node.dPosX = 220.0 * s.nStage;                 // 20261010 ZJH 按阶段分列
         node.dPosY = 90.0 * nRow++;                    // 20261010 ZJH 按顺序分行
-        // 20261010 ZJH 旧主干里同名同类型的节点：参数、位置、启用状态照搬（现场调过的值不丢）
+        // 20261010 ZJH 旧主干里同名同类型的节点：参数、位置照搬（现场调过的值不丢）
         const vision::FlowNode* pOldNode = pOld ? pOld->node(s.strNode) : nullptr;
         if (pOldNode && pOldNode->strType == node.strType) {
             node.params = pOldNode->params;     // 20261010 ZJH 参数
             node.dPosX = pOldNode->dPosX;       // 20261010 ZJH 位置
             node.dPosY = pOldNode->dPosY;
-            node.bEnabled = pOldNode->bEnabled; // 20261010 ZJH 启用状态
             node.extra = pOldNode->extra;       // 20261010 ZJH 节点 extra（界面记的东西）
         }
+        // 20261010 ZJH 评审 C2：主干节点一律启用，不照搬旧的启用状态——停用的门 = 那一段永远不跑；停用的头节点 / 工步 =
+        // 该跑的不跑、工位照样判 OK（中枢另有一道核对兜底）
+        node.bEnabled = true;
         // 20261010 ZJH 结构参数一律按生成的写：门的三个键、拍照工步的用途
         if (s.bGate) {
             const abi::ParamSet ps = gateParams(s.eSection);   // 20261010 ZJH 门参数
             for (const QString& strKey : ps.keys()) node.params.set(strKey, ps.value(strKey));
-            node.bEnabled = true;   // 20261010 ZJH 门不能停用（停用的条件 = 关门，那一段永远不跑）
         }
         if (node.strType == QLatin1String(kTypeCapture)) {
             node.params.set(QStringLiteral("role"), captureRoleOf(s.eSection));   // 20261010 ZJH 用途
+        }
+        // 20261010 ZJH 评审 C2：结构参数锁定（Solution::setParam / setParams 认这个标记拒改）——门整体锁，拍照工步只锁用途
+        if (s.bGate) {
+            node.extra.insert(QLatin1String(vision::kLockedParamsKey), QJsonArray{QStringLiteral("*")});
+        } else if (node.strType == QLatin1String(kTypeCapture)) {
+            node.extra.insert(QLatin1String(vision::kLockedParamsKey), QJsonArray{QStringLiteral("role")});
+        } else {
+            node.extra.remove(QLatin1String(vision::kLockedParamsKey));   // 20261010 ZJH 其余工步的参数都是现场调的，不锁
         }
         node.extra.insert(kTrunkKey, true);       // 20261010 ZJH 主干标记（锁定）
         node.extra.insert(kStageKey, s.nStage);   // 20261010 ZJH 阶段号
@@ -219,14 +229,24 @@ bool trunkMatches(const vision::Flow& flow, const AssemblyDef& def, QString* pWh
                     return fail(pWhy, QCoreApplication::translate("AsmTrunk", "门「%1」的参数 %2 被改过").arg(e.strName, strKey));
                 }
             }
-            if (!pHave->bEnabled) return fail(pWhy, QCoreApplication::translate("AsmTrunk", "门「%1」被停用了").arg(e.strName));
         }
+        // 20261010 ZJH 评审 C2：主干节点一律启用（门、头节点、工步）——停用的会让该跑的不跑
+        if (!pHave->bEnabled) return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干节点「%1」被停用了（主干节点一律启用）").arg(e.strName));
         if (e.strType == QLatin1String(kTypeCapture)
             && pHave->params.value(QStringLiteral("role")).toInt() != e.params.value(QStringLiteral("role")).toInt()) {
             return fail(pWhy, QCoreApplication::translate("AsmTrunk", "拍照工步「%1」的用途被改过").arg(e.strName));
         }
     }
     return true;   // 20261010 ZJH 结构一致
+}
+
+bool applyPositionRows(vision::Solution* pSol, const QString& strAsm, const QVector<AsmPosition>& vecRows, AsmTableChange* pChange, QString* pErr) {
+    const vision::StationDef* pSt = pSol ? pSol->station(strAsm) : nullptr;   // 20261010 ZJH 装配工位
+    if (!pSt) return fail(pErr, QCoreApplication::translate("AsmTrunk", "工位「%1」不在方案里").arg(strAsm));
+    AssemblyDef def;   // 20261010 ZJH 方案里现行那份（品种、平台、超限、运动、PLC 都以它为准）
+    if (!assemblyDefOf(*pSt, &def, pErr)) return false;   // 20261010 ZJH 不是装配工位 / 读不出
+    def.vecPositions = vecRows;   // 20261010 ZJH 只换位置行
+    return applyPositionTable(pSol, strAsm, def, pChange, pErr);   // 20261010 ZJH 校验 → 增删位置工位 → 写回 → 重生成主干 → 审计
 }
 
 QString positionStationName(const QString& strAsm, const QString& strPosition) {

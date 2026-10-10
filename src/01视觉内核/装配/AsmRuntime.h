@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 #include <atomic>
+#include <functional>   // 20261010 ZJH 评审 I2：品种出口
 #include <memory>
 
 namespace quartz::align {
@@ -34,7 +35,11 @@ public:
     const QString& station() const { return m_strStation; }
     AssemblyDef def() const;                                  // 定义（拷贝）
     void setDef(const AssemblyDef& def);                      // 换定义（超限、平台等非结构改动即时生效；拍照位置表改了要重装，组合根负责）
-    bool selectProduct(int nIndex, QString* pErr);            // 切品种：换一份引擎变量；越界拒绝、不改
+    // 切品种：换一份引擎变量；越界拒绝、不改。真换了就通知品种出口（eSource = 谁换的，审计用）
+    bool selectProduct(int nIndex, QString* pErr, AsmSource eSource = AsmSource::Manual);
+    // 20261010 ZJH 评审 I2：品种出口——真换了品种时调（任意线程；组合根据此把当前品种写回方案、记审计。不许阻塞、不许碰界面）
+    using ProductChangedFn = std::function<void(int nProduct, const QString& strOld, const QString& strNew, AsmSource eSource)>;
+    void setProductChangedFn(ProductChangedFn fn);
     AsmVarsStore& vars() { return m_vars; }
     AsmCalibStore& calib() { return m_calib; }
     AsmTraceRing& trace() { return m_trace; }
@@ -48,6 +53,9 @@ public:
     // 20261010 ZJH 追踪钩子（工位线程上调）
     void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);       // 动作节点调：这一轮是哪个动作、谁触发的
     void noteNodeStart(quint64 nRunSeq, const QString& strNode);                   // 运行器「节点开始」钩子
+    // 20261010 ZJH 评审 C1：这一次调用是不是装配工位的运行器跑的（运行器的「节点开始」钩子刚在本线程上为这个节点、这一轮登记过）。
+    // 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）
+    bool isProductionCall(quint64 nRunSeq, const QString& strNode) const;
     void noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub);  // 复合节点调：一个子步（nStartUs 为绝对 nowUs，成条时换算成偏移）
     void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环；引擎变量这一轮改过就落一次盘（裁定 Q1-h）
     void setPersist(bool bOn);                                                     // 一轮结束落不落盘（缺省落；性能评测关掉，只量框架开销）
@@ -73,6 +81,8 @@ private:
     std::shared_ptr<IAsmMotion>        m_pMotion;      // 运动输出
     QMap<quint64, Pending>             m_mapPending;   // 轮次 → 攒着的追踪（最多留 8 轮，防没收尾的轮次越攒越多）
     std::atomic<bool>                  m_bPersist{true};        // 一轮结束落盘
+    ProductChangedFn                   m_fnProductChanged;      // 20261010 ZJH 评审 I2：品种出口（m_mutex 保护）
+    const quint64                      m_nInstance;             // 20261010 ZJH 评审 C1：实例编号（进程内唯一；线程标记认它不认地址——地址会被下一个对象复用）
     std::atomic<quint64>               m_nSavedRevision{0};     // 上次落盘（或读入）时引擎变量的改动计数
 };
 

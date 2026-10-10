@@ -20,6 +20,15 @@ const QString kFrom   = QStringLiteral("from");
 const QString kTo     = QStringLiteral("to");
 }
 
+bool FlowNode::paramLocked(const QString& strKey) const {
+    const QJsonArray arr = extra.value(QLatin1String(kLockedParamsKey)).toArray();   // 20261010 ZJH 锁定清单（没有 = 空数组）
+    for (const QJsonValue& v : arr) {
+        const QString strLocked = v.toString();                                      // 20261010 ZJH 一项
+        if (strLocked == QLatin1String("*") || strLocked == strKey) return true;      // 20261010 ZJH 整个节点锁 / 这个键锁
+    }
+    return false;   // 20261010 ZJH 没锁
+}
+
 bool Flow::fromJson(const QJsonObject& o, QString* pErr) {
     nodes.clear();
     edges.clear();

@@ -1889,6 +1889,12 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
 
 void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin,
                                   const QString& strHintPrefix) {
+    // 20261010 ZJH 评审 C1：装配工位不在编辑区跑（试跑 / 跑到这里 / 单跑 / 自动重跑同一个入口）。
+    // 装配工步会真拍照、真下发轴位、改引擎变量，编辑区这条路不经动作握手也不进工步追踪——一律交给阶段板的动作按钮
+    if (!m_strStructLock.isEmpty()) {
+        m_pToolBar->setHint(tr("装配工位不在编辑区试跑：用阶段板上的动作按钮跑（拍目标 / 拍对象 / 计算 / 复检 / 全流程）"), true);
+        return;   // 20261010 ZJH 拒绝：什么都不跑
+    }
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;

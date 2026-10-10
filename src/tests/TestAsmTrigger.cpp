@@ -231,6 +231,7 @@ TEST_CASE("Q1-7 PLC 握手: 命令 3 → 忙 1、回显 3、件号 / 品种带�
     HubRig rig;
     AsmMemoryIo io;
     AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();                             // 20261010 ZJH 评审 I1：第一拍看见命令字 0 才进空闲（起轮询时遗留的非 0 不接）
     io.poke(kB + plcmap::kProduct, {2});           // 20261010 ZJH 品种 2（1 起）= 下标 1
     io.poke(kB + plcmap::kPartNo, {77, 0});        // 20261010 ZJH 件号 77
     io.poke(kB + plcmap::kCmd, {3});               // 20261010 ZJH 计算
@@ -275,6 +276,7 @@ TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中�
     HubRig rig;
     AsmMemoryIo io;
     AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();   // 20261010 ZJH 评审 I1：第一拍看见命令字 0 才进空闲
     io.poke(kB + plcmap::kCmd, {9});
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
@@ -312,8 +314,12 @@ TEST_CASE("Q1-7 PLC 握手: 读失败这一拍什么都不写；轮询线程起�
     poller.pollOnce();
     CHECK(io.writeLog().isEmpty());
     io.setFailRead(false);
+    io.poke(kB + plcmap::kCmd, {0});   // 20261010 ZJH 评审 I1：起轮询时命令字是 0（遗留的非 0 不接，见下一条用例）
+    io.poke(kB + plcmap::kStatus, {7});   // 20261010 ZJH 状态块里的旧值：起轮询第一拍要清成 0
     QString strErr;
     REQUIRE(poller.start(&strErr));
+    REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle; }));
+    io.poke(kB + plcmap::kCmd, {1});   // 20261010 ZJH 0 → 1 的沿
     REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy; }));
     rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});
     REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk; }));
@@ -321,4 +327,165 @@ TEST_CASE("Q1-7 PLC 握手: 读失败这一拍什么都不写；轮询线程起�
     REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle; }));
     poller.stop();
     poller.stop();   // 20261010 ZJH 幂等
+}
+
+TEST_CASE("Q1 评审 C2 中枢：本动作该跑的工步没跑（门被改过 / 头节点被停用）回配置错并点名那一步；计算、全流程没有轴位不回 OK") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    // 20261010 ZJH ① 计算：对位计算没跑（结果里没有它的 ok），工位判定照样是 OK
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("动作.ok"), v(true)}}, true);
+    AsmCompletion c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.eErr == AsmErr::Config);
+    CHECK(c.strErr.contains(trunk::kSolve));
+    // 20261010 ZJH ② 全流程：三步都自报 ok，但闭环没给目标轴位
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}, {QStringLiteral("闭环对位.ok"), v(true)},
+                                      {QStringLiteral("复检.ok"), v(true)}, {QStringLiteral("复检.dX"), v(0.0)}, {QStringLiteral("复检.dY"), v(0.0)},
+                                      {QStringLiteral("复检.dD"), v(0.0)}}, true);
+    c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.eErr == AsmErr::Config);
+    // 20261010 ZJH ③ 复检：复检没跑
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Recheck, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {}, true);
+    c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.eErr == AsmErr::Config);
+    CHECK(c.strErr.contains(trunk::kRecheck));
+    // 20261010 ZJH ④ 拍目标：该跑的跑了、ok 真 → OK（不多要别的）
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}}, true);
+    CHECK(rig.pHub->last().bOk);
+}
+
+TEST_CASE("Q1 评审 C2 PLC：计算没跑出目标轴位不回状态 2（回 4 / 配置错），PLC 不会拿全零轴位去走") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();                     // 20261010 ZJH 起轮询第一拍（命令字 0）
+    io.poke(kB + plcmap::kCmd, {3});
+    poller.pollOnce();
+    REQUIRE(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("动作.ok"), v(true)}}, true);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Config));
+}
+
+TEST_CASE("Q1 评审 I1 起轮询时命令字已经非 0（上次停机遗留）：不接这一单、回 4 / 12 并回显；PLC 清命令字后回 0，下一个沿才接") {
+    HubRig rig;
+    AsmMemoryIo io;
+    io.poke(kB + plcmap::kCmd, {5});        // 20261010 ZJH 停机前那一单的命令字还挂着
+    io.poke(kB + plcmap::kStatus, {2});     // 20261010 ZJH 状态块里是上一单的 OK
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();
+    CHECK(rig.port.requests() == 0);
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Aborted));
+    CHECK(io.peek(kB + plcmap::kEcho) == 5);
+    poller.pollOnce();                       // 20261010 ZJH 命令字没清：照样不接
+    CHECK(rig.port.requests() == 0);
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
+    io.poke(kB + plcmap::kCmd, {3});         // 20261010 ZJH 新的沿
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+    CHECK(rig.port.requests() == 1);
+}
+
+TEST_CASE("Q1 评审 I1 起轮询时命令字是 0：状态块清成 0 / 0 / 0（上次留下的状态不让 PLC 误读）") {
+    HubRig rig;
+    AsmMemoryIo io;
+    io.poke(kB + plcmap::kStatus, {2, 9, 4});   // 20261010 ZJH 状态、错误码、回显都是旧值
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
+    CHECK(io.peek(kB + plcmap::kErr) == 0);
+    CHECK(io.peek(kB + plcmap::kEcho) == 0);
+    CHECK(rig.port.requests() == 0);
+}
+
+TEST_CASE("Q1 评审 I1 停轮询时动作在跑：先把被中止回给 PLC（4 / 12）再停；中枢一直不回也照样回；空闲时停什么都不写") {
+    // 20261010 ZJH ① 中枢回了「被中止」
+    {
+        HubRig rig;
+        AsmMemoryIo io;
+        AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+        poller.pollOnce();
+        io.poke(kB + plcmap::kCmd, {5});
+        poller.pollOnce();
+        REQUIRE(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+        rig.port.reply(RunOutcome::Aborted);
+        poller.stop();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+        CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Aborted));
+        CHECK(io.peek(kB + plcmap::kEcho) == 5);
+    }
+    // 20261010 ZJH ② 中枢一直没回（卡住）：停的时候照样回 4 / 12
+    {
+        HubRig rig;
+        AsmMemoryIo io;
+        AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+        poller.pollOnce();
+        io.poke(kB + plcmap::kCmd, {5});
+        poller.pollOnce();
+        REQUIRE(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+        poller.stop();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+        CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Aborted));
+        poller.stop();   // 20261010 ZJH 幂等：不重写
+    }
+    // 20261010 ZJH ③ 空闲时停：什么都不写
+    {
+        HubRig rig;
+        AsmMemoryIo io;
+        AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+        poller.pollOnce();
+        io.clearWriteLog();
+        poller.stop();
+        CHECK(io.writeLog().isEmpty());
+    }
+}
+
+TEST_CASE("Q1 评审 I2 换品种统一走中枢：忙时拒（错误码忙）、越界拒、闲时换上；界面与 PLC 两条路都通知（组合根据此写回方案、记审计）") {
+    HubRig rig;
+    struct Call {
+        int nProduct;
+        QString strOld;
+        QString strNew;
+        AsmSource eSource;
+    };
+    QVector<Call> vecCalls;   // 20261010 ZJH 收到的通知
+    rig.pRt->setProductChangedFn([&vecCalls](int n, const QString& strOld, const QString& strNew, AsmSource eSrc) {
+        vecCalls.push_back(Call{n, strOld, strNew, eSrc});
+    });
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->selectProduct(1, &eErr, &strMsg));   // 20261010 ZJH 界面换品种
+    CHECK(rig.pRt->def().nProduct == 1);
+    REQUIRE(vecCalls.size() == 1);
+    CHECK(vecCalls[0].nProduct == 1);
+    CHECK(vecCalls[0].strOld == QStringLiteral("A"));
+    CHECK(vecCalls[0].strNew == QStringLiteral("B"));
+    CHECK(vecCalls[0].eSource == AsmSource::Manual);
+    REQUIRE(rig.pHub->selectProduct(1, &eErr, &strMsg));   // 20261010 ZJH 同一个品种：不通知
+    CHECK(vecCalls.size() == 1);
+    quint64 nReq = 0;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK_FALSE(rig.pHub->selectProduct(0, &eErr, &strMsg));   // 20261010 ZJH 忙：拒
+    CHECK(eErr == AsmErr::Busy);
+    CHECK(rig.pRt->def().nProduct == 1);
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});
+    CHECK_FALSE(rig.pHub->selectProduct(5, &eErr, &strMsg));   // 20261010 ZJH 越界：拒
+    CHECK(eErr == AsmErr::ProductOutOfRange);
+    CHECK_FALSE(rig.pHub->busy());
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));   // 20261010 ZJH PLC 带品种号
+    REQUIRE(vecCalls.size() == 2);
+    CHECK(vecCalls[1].nProduct == 0);
+    CHECK(vecCalls[1].eSource == AsmSource::Plc);
 }

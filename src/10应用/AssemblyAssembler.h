@@ -15,6 +15,8 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QVector>      // 20261010 ZJH 评审 I3：改表交的位置行
+#include <functional>   // 20261010 ZJH 评审 I2 / I3：品种出口、改表回调
 #include <memory>
 #include <vector>
 
@@ -50,6 +52,10 @@ public:
     std::shared_ptr<assembly::AsmSimStage> simStage(const QString& strStation) const;   // 仿真平台（不是仿真 = 空）
     std::shared_ptr<assembly::AsmSceneRenderer> scene(const QString& strStation) const;  // 虚拟场景（没有 = 空）
     QStringList warnings() const { return m_lstWarn; }
+    // 20261010 ZJH 评审 I2：品种出口——任一装配工位的运行时真换了品种（界面经中枢、PLC 带品种号）时调（在换品种的那条线程上；
+    // main 据此投回界面线程写回方案、记审计）。随时可设：已装配的工位当场接上，之后的装配照接
+    using ProductSinkFn = std::function<void(const QString& strStation, int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource)>;
+    void setProductSink(ProductSinkFn fn);
 
 private:
     // 20261010 ZJH 一个装配工位的全部接线
@@ -76,6 +82,17 @@ private:
     QHash<QString, std::shared_ptr<assembly::AsmSceneRenderer>> m_mapScenes;   // prepare 建的虚拟场景（build 接给仿真平台）
     SolutionAssembler*                              m_pSa = nullptr;   // 挂了钩子的装配器
     QStringList                                     m_lstWarn;    // 告警（读坏的引擎变量 / 标定等）
+    ProductSinkFn                                   m_fnProductSink;   // 20261010 ZJH 评审 I2：品种出口
 };
+
+// 20261010 ZJH 评审 I3：改拍照位置表的组合根那一跳（main 与用例共用一份）：
+// 忙时拒（方案不动）→ 只换位置行（品种等取方案现行那份，applyPositionRows：改表、重生成主干、增删位置工位、记审计）→ 全量重装 → 收尾回调。
+// 返回真 = 表已进方案（*pErr 非空时是附带的告警：重装没成）；返回假 = 没改成、方案原样
+struct AsmTableApplyHooks {
+    std::function<bool(QString* pErr)> fnReassemble;   // 全量重装（停链路 → 停装配器 → 装配；原来在跑的再起）
+    std::function<void()>               fnAfter;        // 重装之后（运行画面重铺、留在这个装配工位上）
+};
+bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
 
 }   // namespace quartz::app

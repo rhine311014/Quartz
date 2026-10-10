@@ -53,6 +53,9 @@ public:
     // 20261010 ZJH 发一个动作：动作非法 → 未知命令；忙 → 忙；品种越界 → 品种号越界；运行器拒绝上膛 → 配置错。成功时 *pReqId 是请求号
     bool fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, QString* pMsg);
     bool busy() const;                      // 有动作在跑
+    // 20261010 ZJH 评审 I2 / M3：换当前品种（界面那条路）。与发动作同一把「忙」：有动作在跑拒（错误码忙）、越界拒（品种号越界）。
+    // 换成了运行时会通知品种出口（组合根写回方案、记审计）
+    bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);
     void abort();                           // 中止在跑的动作（协作退出，回复「被中止」）
 
     using CompletionFn = std::function<void(const AsmCompletion&)>;

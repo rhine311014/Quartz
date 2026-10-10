@@ -90,7 +90,9 @@ abi::ToolStatus AsmActionTool::run(abi::ToolContext& ctx) {
         ctx.strError = QCoreApplication::translate("AsmToolsAction", "装配工位「%1」没有运行时（没有经装配器装配）").arg(ctx.pRun->strStation);
         return abi::ToolStatus::ConfigError;
     }
-    pRt->noteAction(ctx.pRun->nRunSeq, bValid ? eAction : AsmAction::None, eSource);   // 20261010 ZJH 记一笔
+    // 20261010 ZJH 评审 C1：只有装配工位运行器跑的这一轮才记进工步追踪（编辑区试跑不留假记录；后面的工步会拒绝执行）
+    if (pRt->isProductionCall(ctx.pRun->nRunSeq, ctx.strNode))
+        pRt->noteAction(ctx.pRun->nRunSeq, bValid ? eAction : AsmAction::None, eSource);   // 20261010 ZJH 记一笔
     if (!bValid) ctx.strError = QCoreApplication::translate("AsmToolsAction", "本轮没有动作（动作号 %1），五段都不跑").arg(m_nAction);   // 20261010 ZJH 说明（不算失败）
     return abi::ToolStatus::Ok;   // 20261010 ZJH 头节点本身总是跑成；判不判 NG 看 ok
 }

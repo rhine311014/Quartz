@@ -37,7 +37,9 @@ bool AsmPlcPoller::start(QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("AsmPlcPoller", "PLC 命令字轮询已经在跑");
         return false;
     }
-    m_bStop.store(false);   // 20261010 ZJH 复位停止旗
+    m_bStop.store(false);      // 20261010 ZJH 复位停止旗
+    m_bQuiesce.store(false);   // 20261010 ZJH 评审 I1：重新接命令
+    m_phase = Phase::Init;     // 20261010 ZJH 评审 I1：第一拍先看命令字是不是 0（线程还没起，这里独占）
     m_thread = std::thread([this] {
         // 20261010 ZJH 轮询：一拍一状态机，异常不外泄（线程里抛出去是进程崩溃）
         while (!m_bStop.load()) {
@@ -52,6 +54,35 @@ bool AsmPlcPoller::start(QString* pErr) {
 void AsmPlcPoller::stop() {
     m_bStop.store(true);                     // 20261010 ZJH 停止旗
     if (m_thread.joinable()) m_thread.join();   // 20261010 ZJH 等线程退出（幂等：第二次不可 join 就跳过）
+    // 20261010 ZJH 评审 I1：线程已停（或从没起过：用例同步调 pollOnce），这里独占状态机。动作在跑时不能一走了之——
+    // PLC 会一直看着状态 1 等下去：中枢已回了完成就照常写回；还没回（卡住 / 没等到）就回 4 / 中止。写完转 Done，再 stop 不重写
+    if (m_phase != Phase::Busy || !m_pIo) return;   // 20261010 ZJH 空闲 / 已回复：什么都不写
+    AsmCompletion c;      // 20261010 ZJH 中枢的完成
+    bool bHave = false;   // 20261010 ZJH 有没有
+    {
+        QMutexLocker lock(&m_mutex);
+        if (m_bHaveDone && m_done.nReqId == m_nReqId) {
+            c = m_done;
+            bHave = true;
+            m_bHaveDone = false;
+        }
+    }
+    if (bHave) {
+        writeCompletion(c);   // 20261010 ZJH 照常写回
+    } else {
+        QZ_LOGW("Assembly", QStringLiteral("停 PLC 轮询时命令 %1 还没收尾：回 4 / 中止（基址 %2）").arg(m_nEcho).arg(m_nBase));   // i18n: skip（日志）
+        finishWith(plcmap::kStatusError, AsmErr::Aborted, m_nEcho, nullptr);
+    }
+    m_phase = Phase::Done;   // 20261010 ZJH 已回复
+}
+
+void AsmPlcPoller::quiesce() {
+    m_bQuiesce.store(true);   // 20261010 ZJH 评审 I1：轮询线程下一拍起不接新命令
+}
+
+void AsmPlcPoller::writeCompletion(const AsmCompletion& c) {
+    const int nStatus = c.bOk ? plcmap::kStatusOk : (isNgError(c.eErr) ? plcmap::kStatusNg : plcmap::kStatusError);   // 20261010 ZJH 2 / 3 / 4
+    finishWith(nStatus, c.bOk ? AsmErr::None : c.eErr, m_nEcho, &c);
 }
 
 void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmCompletion* pResult) {
@@ -100,9 +131,31 @@ void AsmPlcPoller::pollOnce() {
     if (!m_pIo->readWords(m_nBase + plcmap::kCmd, 10, &w, &e, &strMsg) || w.size() < 10) return;
     const int nCmd = w.at(plcmap::kCmd);   // 20261010 ZJH 命令字
     switch (m_phase) {
+    case Phase::Init:
+        // 20261010 ZJH 评审 I1：起轮询第一拍。命令字非 0 = 上次停机遗留的那一单（不知道它跑没跑完、PLC 还等不等）：
+        // 不接，回 4 / 中止并回显，等 PLC 清 0 再接下一个沿；命令字是 0：状态块清成 0 / 0 / 0（上次留下的状态不让 PLC 误读）
+        if (nCmd != 0) {
+            QZ_LOGW("Assembly", QStringLiteral("起 PLC 轮询时命令字已是 %1（上次遗留）：不接，回 4 / 中止（基址 %2）").arg(nCmd).arg(m_nBase));   // i18n: skip（日志）
+            m_nEcho = nCmd;
+            finishWith(plcmap::kStatusError, AsmErr::Aborted, nCmd, nullptr);
+            m_phase = Phase::Done;
+            return;
+        }
+        if (m_pIo->writeWords(m_nBase + plcmap::kStatus, {0, 0, 0}, &e, &strMsg)) {
+            m_phase = Phase::Idle;   // 20261010 ZJH 清好了：开始接命令
+        } else {
+            QZ_LOGW("Assembly", QStringLiteral("起轮询清状态块失败：%1").arg(strMsg));   // i18n: skip（日志）（下一拍重来）
+        }
+        return;
     case Phase::Idle: {
         if (nCmd == 0) return;   // 20261010 ZJH 没有命令
         m_nEcho = nCmd;          // 20261010 ZJH 要回显的命令字
+        // 20261010 ZJH 评审 I1：拆工位中——不接，当场回 4 / 中止（等收尾的这段时间里 PLC 可能清了命令字又发一个）
+        if (m_bQuiesce.load()) {
+            finishWith(plcmap::kStatusError, AsmErr::Aborted, nCmd, nullptr);
+            m_phase = Phase::Done;
+            return;
+        }
         AsmAction eAction = AsmAction::None;   // 20261010 ZJH 动作
         if (!actionFromInt(nCmd, &eAction)) {
             finishWith(plcmap::kStatusError, AsmErr::UnknownCommand, nCmd, nullptr);   // 20261010 ZJH 未知命令：4 / 2
@@ -142,8 +195,7 @@ void AsmPlcPoller::pollOnce() {
             c = m_done;
             m_bHaveDone = false;
         }
-        const int nStatus = c.bOk ? plcmap::kStatusOk : (isNgError(c.eErr) ? plcmap::kStatusNg : plcmap::kStatusError);   // 20261010 ZJH 2 / 3 / 4
-        finishWith(nStatus, c.bOk ? AsmErr::None : c.eErr, m_nEcho, &c);
+        writeCompletion(c);   // 20261010 ZJH 写回 2 / 3 / 4
         m_phase = Phase::Done;
         return;
     }

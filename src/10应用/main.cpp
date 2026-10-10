@@ -1633,53 +1633,58 @@ int main(int argc, char* argv[]) {
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             return pRt ? pRt->trace().snapshot() : QVector<quartz::assembly::AsmTraceEntry>();
         };
-        // 20261010 ZJH 换品种：忙时拒；运行时换上（先落当前品种的变量、再读新品种的）；写回方案（随方案存）、记审计
-        asmHooks.fnSelectProduct = [&solution](const QString& strSt, int nProduct, QString* pErr) {
-            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;
-            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
-            if (!pHub || !pRt) {
+        // 20261010 ZJH 换品种：经中枢（与动作抢同一把忙标志：忙时拒、越界拒）。写回方案、记审计不在这里——
+        // 由下面的品种出口统一做（评审 I2：PLC 带品种号换的原来既不写回方案也不记审计）
+        asmHooks.fnSelectProduct = [](const QString& strSt, int nProduct, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261010 ZJH 这个工位的中枢
+            if (!pHub) {
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
                 return false;
             }
-            if (pHub->busy()) {
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "动作进行中，跑完再换品种");
-                return false;
-            }
-            const QString strOld = pRt->def().productName();     // 20261010 ZJH 审计用：换之前的品种
-            if (!pRt->selectProduct(nProduct, pErr)) return false;   // 20261010 ZJH 越界等：运行时说原因
-            // 20261010 ZJH 当前品种随方案存（下次开机还是它）
-            quartz::vision::StationDef* pSt = solution.station(strSt);
-            quartz::assembly::AssemblyDef def;
-            if (pSt && quartz::assembly::assemblyDefOf(*pSt, &def, nullptr)) {
-                def.nProduct = nProduct;
-                quartz::assembly::storeAssemblyDef(pSt, def);
-                solution.markDirty();
-            }
-            quartz::foundation::Audit::record(QStringLiteral("装配/%1/品种").arg(strSt), strOld, pRt->def().productName());
-            return true;
+            quartz::assembly::AsmErr eErr = quartz::assembly::AsmErr::None;   // 20261010 ZJH 拒绝时的错误码（原因在 pErr 里）
+            return pHub->selectProduct(nProduct, &eErr, pErr);
         };
+        // 20261010 ZJH 评审 I2：品种出口——界面经中枢换、PLC 带品种号换，都从运行时这一个口出来（可能在 PLC 轮询线程上）。
+        // 投回界面线程（方案只在界面线程上改）：当前品种写回方案（下次开机还是它）、记审计（PLC 换的记在「PLC」头上）
+        if (s_pAsmAsm) {
+            s_pAsmAsm->setProductSink([&solution](const QString& strSt, int nProduct, const QString& strOld, const QString& strNew,
+                                                  quartz::assembly::AsmSource eSource) {
+                QMetaObject::invokeMethod(qApp, [&solution, strSt, nProduct, strOld, strNew, eSource] {
+                    QString strErr;   // 20261010 ZJH 写回失败原因（工位刚被删 / 换了方案：只记日志）
+                    if (!quartz::assembly::setAssemblyProduct(&solution, strSt, nProduct, &strErr)) {
+                        QZ_LOGW("Assembly", QStringLiteral("品种没写回方案（%1）：%2").arg(strSt, strErr));   // i18n: skip（日志）
+                    }
+                    const QString strWhat = QStringLiteral("装配/%1/品种").arg(strSt);   // i18n: skip（审计）
+                    if (eSource == quartz::assembly::AsmSource::Plc) {
+                        const quartz::ui::ScopedAuditActor actor(QStringLiteral("PLC"));   // i18n: skip（审计操作人）
+                        quartz::foundation::Audit::record(strWhat, strOld, strNew);
+                    } else {
+                        quartz::foundation::Audit::record(strWhat, strOld, strNew);   // 20261010 ZJH 界面换的：记当前登录用户
+                    }
+                }, Qt::QueuedConnection);
+            });
+        }
         // 20261010 ZJH Q1-14 改拍照位置表：忙时拒；改表（重生成主干、增删位置工位、记审计——方案原样不动或整份改成）→
         // 结构变了，全量重装（与设备窗口 fnRebuild 同一套：停链路 → 停装配器 → 装配，原来在跑的再起）→ 运行画面重铺。
         // 返回真 = 表已进方案；重装没成时 *pErr 带告警（表照样生效，界面标出来）
-        asmHooks.fnApplyTable = [&](const QString& strSt, const quartz::assembly::AssemblyDef& def, QString* pErr) {
-            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261010 ZJH 这个工位的中枢（没装配上 = 空）
-            if (pHub && pHub->busy()) {
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "动作进行中，跑完再改拍照位置表");
-                return false;
-            }
-            const bool bWasRunning = assembler.started();   // 20261010 ZJH 重装之后起不起按改表之前的运行态
-            quartz::assembly::AsmTableChange chg;           // 20261010 ZJH 增删了哪些位置工位（日志）
-            if (!quartz::assembly::applyPositionTable(&solution, strSt, def, &chg, pErr)) return false;   // 20261010 ZJH 没改成：方案原样
-            QZ_LOGI("main", QStringLiteral("拍照位置表 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位").arg(strSt).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
-            linkAsm.stop();         // 20261010 ZJH 链路先停：重装会把执行器指向的工位整批换掉
-            assembler.stopAll();    // 20261010 ZJH 拆工位钩子先停装配轮询与中枢、关位置端口，再停工位与通道
-            QString strRb;          // 20261010 ZJH 重装失败的原因
-            const bool bRebuilt = bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strRb)
-                                              : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, &strRb);
-            if (bRebuilt) editor.markRuntimeRebuilt();   // 20261010 ZJH 运行已按新方案整个装过：「启动」时不必再装
-            window.reloadStations();                     // 20261010 ZJH 运行画面重铺（新的位置工位上网格、阶段板按新表重排）
-            if (!bRebuilt && pErr) *pErr = QCoreApplication::translate("quartz::app::main", "运行没重装成：%1").arg(strRb);
-            return true;   // 20261010 ZJH 表已进方案
+        // 20261010 ZJH 评审 I2 / I3：编排挪进 applyAssemblyTable（与用例共用一份）；这里只给两段组合根才做得了的事：全量重装、运行画面重铺
+        asmHooks.fnApplyTable = [&](const QString& strSt, const QVector<quartz::assembly::AsmPosition>& vecRows, QString* pErr) {
+            quartz::app::AsmTableApplyHooks tableHooks;
+            // 20261010 ZJH 全量重装：与设备窗口 fnRebuild 同一套（停链路 → 停装配器 → 装配），重装之后起不起按改表之前的运行态
+            tableHooks.fnReassemble = [&](QString* pErrRb) {
+                const bool bWasRunning = assembler.started();
+                linkAsm.stop();         // 20261010 ZJH 链路先停：重装会把执行器指向的工位整批换掉
+                assembler.stopAll();    // 20261010 ZJH 拆工位钩子先中止动作、回 PLC、停轮询、关位置端口，再停工位与通道
+                const bool bRebuilt = bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                                                  : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+                if (bRebuilt) editor.markRuntimeRebuilt();   // 20261010 ZJH 运行已按新方案整个装过：「启动」时不必再装
+                return bRebuilt;
+            };
+            // 20261010 ZJH 运行画面重铺（新的位置工位上网格、阶段板按新表重排），留在这个装配工位上
+            tableHooks.fnAfter = [&window, strSt] {
+                window.reloadStations(QCoreApplication::translate("quartz::app::main", "拍照位置表改了：位置工位已按新表增删，编辑区按新主干重读"), strSt);
+            };
+            return quartz::app::applyAssemblyTable(&solution, strSt, vecRows, s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr, tableHooks, pErr);
         };
         window.setAssemblyHooks(asmHooks);
     }

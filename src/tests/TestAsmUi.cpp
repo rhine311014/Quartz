@@ -46,7 +46,9 @@
 #include <QApplication>
 #include <QJsonObject>
 #include <QMutex>
+#include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -146,6 +148,7 @@ struct AsmUiRig {
     AsmUiRig() {
         // 20261010 ZJH 两点场景、仿真平台、场景端口
         scene.setupPoints(2, 0.3, -0.2, 0.8);
+        def.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};   // 20261010 ZJH 评审 I2：两个品种（改表不把品种写回去）
         pStage = std::make_shared<qa::AsmSimStage>(qa::AsmSimDef());
         pPort = std::make_unique<quartz::test::AsmScenePort>(&scene, pStage);
         for (int p = 1; p <= 2; ++p) {
@@ -172,8 +175,14 @@ struct AsmUiRig {
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
         QString strErr;
         if (!qa::registerAssemblyTools(registry, pDir, &strErr)) { std::printf("FAIL register: %s\n", qPrintable(strErr)); return; }
-        // 20261010 ZJH 方案：三台相机（拍照位置表的相机候选；改表要求相机在方案里）、装配工位 + 一个普通工位
+        // 20261010 ZJH 方案：三台相机（拍照位置表的相机候选；改表要求相机在方案里）、一个普通工位 + 装配工位。
+        // 评审 I3：普通工位排在前面（现场多半是检测工位在前）——改表重铺之后要停在装配工位上，不能跳回第一个
         for (int k = 1; k <= 3; ++k) sol.cameras.insert(QStringLiteral("相机%1").arg(k), QJsonObject());
+        qv::StationDef plain;
+        plain.strName = kPlain;
+        plain.strExecutor = QStringLiteral("local");
+        plain.trigger = qv::TriggerMode::Software;
+        sol.stations.push_back(plain);
         qv::StationDef st;
         st.strName = kAsm;
         st.strExecutor = QStringLiteral("local");
@@ -181,11 +190,6 @@ struct AsmUiRig {
         st.flow = qa::generateTrunk(def, nullptr);
         qa::storeAssemblyDef(&st, def);
         sol.stations.push_back(st);
-        qv::StationDef plain;
-        plain.strName = kPlain;
-        plain.strExecutor = QStringLiteral("local");
-        plain.trigger = qv::TriggerMode::Software;
-        sol.stations.push_back(plain);
         // 20261010 ZJH 装配工位的运行器 + 节拍器 + 中枢（与组合根同一种接法）
         pRunner = std::make_unique<qv::StationRunner>(st, registry);
         pClock = std::make_unique<qv::FrameClock>(kAsm, 10.0, quartz::abi::TriggerSource::Software);
@@ -231,11 +235,12 @@ struct AsmUiRig {
             return strSt == kAsm ? pRtCopy->trace().snapshot() : QVector<qa::AsmTraceEntry>();
         };
         // 20261010 ZJH Q1-14：改表——与组合根同一个改表函数（重生成主干、增删位置工位、记审计），之后运行画面重铺；不重装运行（台架没有装配器）
-        hooks.fnApplyTable = [this](const QString& strSt, const qa::AssemblyDef& d, QString* pErr) {
+        // 20261010 ZJH 评审 I2 / I3：钩子只收位置行（品种等取方案现行那份）；重铺时留在装配工位上
+        hooks.fnApplyTable = [this](const QString& strSt, const QVector<qa::AsmPosition>& vecRows, QString* pErr) {
             qa::AsmTableChange chg;
-            if (!qa::applyPositionTable(&sol, strSt, d, &chg, pErr)) return false;
+            if (!qa::applyPositionRows(&sol, strSt, vecRows, &chg, pErr)) return false;
             ++nApplied;
-            pWin->reloadStations();
+            pWin->reloadStations(QStringLiteral("拍照位置表改了"), strSt);
             return true;
         };
         pWin->setAssemblyHooks(hooks);
@@ -347,6 +352,10 @@ int scenarioLock() {
     auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放
     expect(pRig->bOk, "rig built");
     if (!pRig->bOk) return 1;
+    // 20261010 ZJH 评审 C1：头节点存的动作是「全流程」（给 IO 触发配的）——不拦的话编辑区试跑会整段跑、真动平台
+    QString strSetErr;
+    expect(pRig->sol.setParam(kAsm, qa::trunk::kAction, QStringLiteral("action"), static_cast<int>(qa::AsmAction::Full), pRig->registry, &strSetErr),
+           "stored action set to full");
     pRig->selectStation(kAsm);
     pRig->enterSetup();
     // 20261010 ZJH 流程清单在编辑区交出去的页签容器第三页（setPanelsDetached），不再是编辑器的子部件
@@ -369,6 +378,30 @@ int scenarioLock() {
     auto* pBar = qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget());
     std::printf("info hint=%s\n", qPrintable(pBar ? pBar->hintText() : QString()));
     expect(pBar && pBar->hintText().contains(QStringLiteral("锁定")), "toolbar explains the trunk is locked");
+    // 20261010 ZJH 评审 C1：编辑区试跑 / 单跑装配工位一律拦下（说用阶段板的动作按钮），平台不动
+    const int nMovesBefore = pRig->pStage->moveCount();   // 20261010 ZJH 平台动过几次
+    emit pList->runOnlyNodeRequested(qa::trunk::kLoop);   // 20261010 ZJH 流程清单双击「闭环对位」= 单跑
+    if (pBar) emit pBar->trialRunClicked();               // 20261010 ZJH 顶栏「试跑一帧」
+    pump(1500);
+    std::printf("info trialHint=%s moves=%d\n", qPrintable(pBar ? pBar->hintText() : QString()), pRig->pStage->moveCount());
+    expect(pRig->pStage->moveCount() == nMovesBefore, "trial run / run-only did not move the stage");
+    expect(pBar && pBar->hintText().contains(QStringLiteral("阶段板")), "toolbar points to the stage board for runs");
+    // 20261010 ZJH 评审 C1：主干工步没有模板设置（节点设置窗口里也能试跑）——顶栏「模板设置」拦下，不发开窗请求
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    if (pBoard) pBoard->clickCard(qa::trunk::kSolve);    // 20261010 ZJH 选中一个主干工步（按钮亮起来）
+    pump(150);
+    QSignalSpy spy(pRig->pWin.get(), &RunWindow::nodeSetupRequested);
+    QPushButton* pSetupBtn = nullptr;                      // 20261010 ZJH 顶栏「模板设置」
+    for (QPushButton* p : pRig->pWin->findChildren<QPushButton*>()) {
+        if (p->text() == QStringLiteral("模板设置")) { pSetupBtn = p; break; }
+    }
+    expect(pSetupBtn != nullptr, "node setup button exists");
+    if (pSetupBtn) {
+        pSetupBtn->setEnabled(true);   // 20261010 ZJH 与按钮亮着时用户点一下同一条路
+        pSetupBtn->click();
+    }
+    pump(150);
+    expect(spy.count() == 0, "node setup is not opened for an assembly trunk step");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -386,6 +419,8 @@ int scenarioTable() {
     expect(pTable->canAddRow() && pTable->canRemoveRow(), "add and remove enabled in the middle of 1-16");
     expect(!pTable->followSelectable(0), "follow mount is not selectable");
     expect(pTable->followTip(0).contains(QStringLiteral("Q10")), "follow mount tip names Q10");
+    // 20261010 ZJH 评审 I2：方案里的当前品种在表摆上之后被换成了品种 2（界面 / PLC 换品种，组合根已写回方案）——改表不能把它写回品种 1
+    expect(qa::setAssemblyProduct(&pRig->sol, kAsm, 1, nullptr), "product switched in the solution");
     // 20261010 ZJH 换相机 → 停手应用：方案里的表、主干、审计跟上
     expect(pTable->setCamera(1, QStringLiteral("相机3")), "set camera of row 2");
     expect(pTable->pending(), "edit is pending");
@@ -396,6 +431,12 @@ int scenarioTable() {
     const qv::StationDef* pSt = pRig->sol.station(kAsm);
     expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == 4 && dSol.vecPositions[1].strCamera == QStringLiteral("相机3"),
            "solution table has the new camera");
+    expect(dSol.nProduct == 1, "table edit kept the current product");
+    // 20261010 ZJH 评审 I3：改表重铺之后还停在装配工位上（装配工位不是第一个），阶段板照样在
+    pump(200);
+    std::printf("info afterApply rail=%s board=%s visible=%d\n", qPrintable(pRig->pWin->currentStation()), qPrintable(pBoard->station()), pBoard->isVisible() ? 1 : 0);
+    expect(pRig->pWin->currentStation() == kAsm, "still on the assembly station after the table edit");
+    expect(pBoard->isVisible() && pBoard->station() == kAsm, "stage board still shown after the table edit");
     QString strWhy;
     expect(pSt && qa::trunkMatches(pSt->flow, dSol, &strWhy), "trunk regenerated and matches");
     expect(auditCount(QStringLiteral("拍照位置表")) == 1, "one audit line for the position table");

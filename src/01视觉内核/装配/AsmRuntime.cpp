@@ -4,15 +4,30 @@
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
+#include <atomic>             // 20261010 ZJH 评审 C1：实例编号计数
 
 namespace quartz::assembly {
 
 namespace {
 constexpr int kMaxPending = 8;   // 20261010 ZJH 最多攒 8 轮没收尾的追踪（正常一轮收尾一条；超时、被拒的轮次可能永远收不了尾）
+
+// 20261010 ZJH 评审 C1：生产轮次的线程标记。运行器的「节点开始」钩子在执行线程上调 noteNodeStart，紧接着**同一条线程**跑这个节点——
+// 钩子在这里登记「哪个运行时、哪一轮、哪个节点」，工步开跑时按它认「我是不是装配工位的运行器跑的」。
+// 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子，登记对不上，工步拒绝执行（不拍照、不下发、不写引擎变量）。
+// 按线程记而不是按轮次号查表：本地试跑的轮次号从 1 起，会和运行器的轮次号撞号
+// 运行时按实例编号认（不按地址：前一个运行时释放后，新对象可能落在同一地址上，残留的标记会被误认）；一轮收尾时清掉
+struct ProdMark {
+    quint64 nInstance = 0;   // 20261010 ZJH 登记的运行时实例编号（0 = 没有登记）
+    quint64 nRunSeq = 0;     // 20261010 ZJH 登记的轮次
+    QString strNode;         // 20261010 ZJH 登记的节点
+};
+thread_local ProdMark t_prodMark;            // 20261010 ZJH 每条线程一份
+std::atomic<quint64> s_nNextInstance{0};     // 20261010 ZJH 实例编号计数（从 1 起）
 }
 
 AsmRuntime::AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir)
-    : m_strStation(strStation), m_def(def), m_vars(strDataDir), m_calib(strDataDir + QStringLiteral("/calib.json")) {}
+    : m_strStation(strStation), m_def(def), m_vars(strDataDir), m_calib(strDataDir + QStringLiteral("/calib.json")),
+      m_nInstance(s_nNextInstance.fetch_add(1) + 1) {}
 
 bool AsmRuntime::open(QStringList* pWarnings) {
     QStringList lstWarn;   // 20261010 ZJH 告警
@@ -38,8 +53,20 @@ void AsmRuntime::setDef(const AssemblyDef& def) {
     m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
 }
 
-bool AsmRuntime::selectProduct(int nIndex, QString* pErr) {
+void AsmRuntime::setProductChangedFn(ProductChangedFn fn) {
+    QMutexLocker lock(&m_mutex);          // 20261010 ZJH 锁
+    m_fnProductChanged = std::move(fn);   // 20261010 ZJH 换上
+}
+
+bool AsmRuntime::isProductionCall(quint64 nRunSeq, const QString& strNode) const {
+    // 20261010 ZJH 本线程刚登记的就是本运行时、这一轮、这个节点
+    return t_prodMark.nInstance == m_nInstance && t_prodMark.nRunSeq == nRunSeq && t_prodMark.strNode == strNode;
+}
+
+bool AsmRuntime::selectProduct(int nIndex, QString* pErr, AsmSource eSource) {
     QString strName;   // 20261010 ZJH 新品种名
+    QString strOld;    // 20261010 ZJH 评审 I2：换之前的品种名（通知用）
+    int nOld = -1;     // 20261010 ZJH 换之前的品种号
     {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁里核范围
         if (nIndex < 0 || nIndex >= m_def.lstProducts.size()) {
@@ -47,6 +74,8 @@ bool AsmRuntime::selectProduct(int nIndex, QString* pErr) {
             return false;   // 20261010 ZJH 越界：不改
         }
         strName = m_def.lstProducts.at(nIndex);
+        nOld = m_def.nProduct;
+        strOld = m_def.productName();
     }
     // 20261010 ZJH 换之前把当前品种的变量落一次盘（上一轮落盘失败过的改动不能因为换型丢掉）
     QString strSaveErr;   // 20261010 ZJH 落盘失败原因
@@ -57,9 +86,15 @@ bool AsmRuntime::selectProduct(int nIndex, QString* pErr) {
     m_vars.load(strName, &strWarn);
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 新品种刚读进来：与盘上一致
     if (!strWarn.isEmpty()) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, strWarn));   // i18n: skip（日志）
-    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
-    m_def.nProduct = nIndex;       // 20261010 ZJH 当前品种
-    return true;                   // 20261010 ZJH 成功
+    ProductChangedFn fn;   // 20261010 ZJH 评审 I2：品种出口（锁外调）
+    {
+        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+        m_def.nProduct = nIndex;       // 20261010 ZJH 当前品种
+        fn = m_fnProductChanged;
+    }
+    // 20261010 ZJH 真换了才通知（同一个品种重选不算）：组合根据此写回方案、记审计
+    if (fn && nOld != nIndex) fn(nIndex, strOld, strName, eSource);
+    return true;   // 20261010 ZJH 成功
 }
 
 void AsmRuntime::setPositionPort(align::IPositionPort* pPort) {
@@ -99,6 +134,10 @@ void AsmRuntime::noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSourc
 
 void AsmRuntime::noteNodeStart(quint64 nRunSeq, const QString& strNode) {
     const qint64 nNow = foundation::nowUs();   // 20261010 ZJH 锁外先取时刻（不把等锁算进开始时刻）
+    // 20261010 ZJH 评审 C1：在执行线程上登记生产轮次（紧接着同一线程跑这个节点，工步据此认自己是运行器跑的）
+    t_prodMark.nInstance = m_nInstance;
+    t_prodMark.nRunSeq = nRunSeq;
+    t_prodMark.strNode = strNode;
     QMutexLocker lock(&m_mutex);               // 20261010 ZJH 锁
     Pending& p = pendingOf(nRunSeq);           // 20261010 ZJH 这一轮
     p.mapStartUs.insert(strNode, nNow);        // 20261010 ZJH 记下
@@ -111,6 +150,8 @@ void AsmRuntime::noteSub(quint64 nRunSeq, const QString& strNode, const AsmTrace
 }
 
 void AsmRuntime::finishRun(const vision::RunRecord& rec) {
+    // 20261010 ZJH 评审 C1：这一轮收尾了（运行器在执行线程上调）：本线程登记的生产标记作废，之后同线程上不经钩子的调用认不上
+    if (t_prodMark.nInstance == m_nInstance) t_prodMark = ProdMark();
     Pending p;          // 20261010 ZJH 这一轮攒下的（没有就是缺省：一个节点都没跑，例如等帧超时）
     QString strProduct; // 20261010 ZJH 当前品种
     {
