@@ -2,6 +2,16 @@
 
 ## [2026-10-10]
 
+### 20:45 - Q1-8 装配计算核心
+- **修改文件**: `src/01视觉内核/装配/AsmCompute.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/AsmTestSupport.h`（加像素级虚拟场景）、`src/tests/TestAsmCompute.cpp`、`src/tests/CMakeLists.txt`、设计 §5.2 / Q1-e 订正
+- **修改类型**: 新增
+- **修改内容**: `computeAssembly` 按 AlignEngine FACO 顺序：对象像素 → 平台（各自标定、对象拍照轴位）→ 补偿（Mark 坐标系，N = 2…5，与 AlignEngine 同一个函数）→ 目标像素 → 平台 + 目标轴修正（目标不随平台）
+  → 求解（N = 1 用 Mark 角度走几何法；2…5 `solveAlign` 缺省方式；6…8 刚体最小二乘、角度归一）→ 四个输出量（a0 = 对象拍照轴位）→ 超限判平台偏差 C。失败点名点号 / 位置（无标定、没定位成功、点号对不上、平台不是 XYD）。
+  补偿偏置非零时 N = 1 与 N > 5 报配置错（`applyOffsetCompensation` 补过的点角度清 0、且只收 1v1–5v5——设计原写只限 N > 5，按实现订正）。
+  虚拟场景（测试夹具）：目标 Mark 固定、对象 Mark 随平台走，真标定含相机转角 φ。用例 `TestAsmCompute` 5 例 43 断言全过：N = 1 / 2 / 4 / 6 放偏 (0.3, −0.2, 0.8°) 按算出的 A 摆平台后与目标重合 < 1e-6 mm；
+  目标与对象在不同轴位拍也对。输出量 P 按轴向换算（S-OUT-01），用例里原先按原始角差写的符号已改正。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 计算
+
 ### 20:26 - Q1-7 触发中枢与 PLC 通用映射
 - **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`、`AsmPlcPoller.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrigger.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增
