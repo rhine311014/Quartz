@@ -46,6 +46,7 @@ QString errText(AsmErr eErr) {
     case AsmErr::RecheckOutOfTol: return QCoreApplication::translate("AsmTypes", "复检超差");     // 20261010 ZJH 11
     case AsmErr::Aborted: return QCoreApplication::translate("AsmTypes", "被中止");               // 20261010 ZJH 12
     case AsmErr::Config: return QCoreApplication::translate("AsmTypes", "配置错");                // 20261010 ZJH 13
+    case AsmErr::CalibFailed: return QCoreApplication::translate("AsmTypes", "标定失败");         // 20261011 ZJH 14
     }
     return QString::number(static_cast<int>(eErr));   // 20261010 ZJH 越界整数：原样给数字
 }

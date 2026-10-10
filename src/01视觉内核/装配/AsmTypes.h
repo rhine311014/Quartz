@@ -59,6 +59,7 @@ enum class AsmErr : int {
     RecheckOutOfTol = 11,    // 20261010 ZJH 复检超差（判 NG）
     Aborted = 12,            // 20261010 ZJH 被中止
     Config = 13,             // 20261010 ZJH 配置错（运行时缺失、参数不合法等）
+    CalibFailed = 14,        // 20261011 ZJH Q2a-T5 标定失败（九点求不出、求精失败、H 退化）
 };
 
 // 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）

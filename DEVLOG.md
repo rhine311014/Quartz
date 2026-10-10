@@ -2,6 +2,15 @@
 
 ## [2026-10-11]
 
+### 01:34 - Q2a-T5a 标定纯函数与 φ
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`src/tests/TestAsmCalib.cpp`；修改 `AsmPipeline.cpp`（镜像标定的角度）、`AsmTypes.h/.cpp`（错误码 14 标定失败）、两处 CMakeLists
+- **修改类型**: 新增
+- **修改内容**: 标定的纯函数：φ 取 H 左上 2×2 极分解的旋转角（镜像时报出来，像素 → 世界把图里的角度取反再加 φ）；按拍照位置表分组（每台相机取点号最小的
+  对象位置，只看目标的相机报配置错并点名）；走位 / 求精序列（步长为 0、求精角不可用走之前就拦）；九点求解 + φ + 逐次求精 + 评价 + 九宫格逐点残差。
+  用例先红后绿：φ 三种 H 与退化；虚拟场景无噪声走位求出的 H 与真标定逐元素差 ≤ 1e-12、像素换世界一致；求精两次 B 不变；σ 0.05 px 噪声 20 组最坏 ≤ 0.05 mm
+  （XY 步长 0.5 mm、D 2°）；镜像角度。装配 137 条全绿。
+- **关联功能**: Q2a 装配侧 · 标定
+
 ### 01:18 - Q2a-T4 标定按相机与用途存
 - **修改文件**: `src/01视觉内核/装配/AsmCalibStore.h/.cpp`（version 2）、`AsmRuntime.cpp`（打开时迁移并落盘）、`AsmStepCore.cpp`（计算输入按位置的相机与用途取标定）、
   `src/10应用/AssemblyAssembler.cpp`（自动标定先迁再按新键写）、`src/10应用/评测/AsmBench.cpp`；用例 `src/tests/TestAsmVars.cpp`（6 条新、1 条改）、`AsmTestSupport.h`、`TestAsmUi.cpp`、`TestAsmVsAlignEngine.cpp`

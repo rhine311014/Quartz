@@ -1,0 +1,91 @@
+#pragma once
+// 20261011 ZJH Q2a-T5 装配标定的纯函数（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §4.2、§4.3、
+// 裁定 Q2a-4 / Q2a-5）。走位序列、九点求解、φ、求精、评价都在这里；拍照、动平台归「标定走位」节点（AsmToolsCalib）。
+// 数学全部复用对位库（AlignCalib / AlignHomography），本文件只做装配侧的编排与口径：
+//   · φ = H 左上 2×2 极分解 R·S 的旋转角（BV 九点标定恒 0；装配的单点求解要它）。H 带镜像（行列式 < 0）时报出来，
+//     像素 → 世界那一步把图里的角度取反再加 φ（AsmPipeline::asmPixelToWorld）；
+//   · 逐点残差 = 九宫格 9 个点上 ‖H(Δu_k) − 步长_k‖（mm）——H 拟合得好不好；最大残差是它的最大值；
+//   · 只标「对象」用途（平台带着走的 Mark）：每台有对象位置的相机取它点号最小的对象位置拍；没有对象位置的相机标不了（Q9 / Q10 另有办法）
+#include "AlignCalib.h"      // align::CalibParam / CalibEvaluation / generateCalibMovePositions …
+#include "AlignTypes.h"      // align::Homography / CalibInfo / Axis3 / Vec2 / PlatformParam
+#include "AsmCalibStore.h"   // AsmCalibExtra
+#include "AsmTypes.h"        // AsmErr
+#include "AssemblyDef.h"     // AsmPosition
+#include <QString>
+#include <QVector>
+#include <vector>
+
+namespace quartz::assembly {
+
+// 20261011 ZJH φ 与镜像
+struct AsmPhi {
+    double dDeg = 0.0;       // φ（度）
+    bool   bMirror = false;  // H 带镜像（左上 2×2 行列式 < 0）
+};
+// 20261011 ZJH 由 H 求 φ：左上 2×2 = R·S（极分解，S 对称正定），φ = atan2(R10, R00)。
+// 不镜像：φ = atan2(c − b, a + d)；镜像：R 是反射，φ = atan2(b + c, a − d)。非有限、行列式≈0 返回 false
+bool asmPhiFromH(const align::Homography& h, AsmPhi* pOut);
+// 20261011 ZJH 这份标定的 H 带不带镜像（行列式 < 0；像素 → 世界据此给图里的角度取反）
+bool asmCalibMirrored(const align::CalibInfo& info);
+
+// 20261011 ZJH 标定走位的设置（「标定走位」节点参数）
+struct AsmCalibWalkSettings {
+    double dStepX = 0.2;       // X 步长（mm）
+    double dStepY = 0.2;       // Y 步长（mm）
+    double dStepD = 0.5;       // D 步长（度）
+    double dRefineDeg = 0.5;   // 求精角（度，(0, 180)）
+    int    nRefineTimes = 0;   // 求精次数（0 = 不求精）
+    int    nSettleMs = 100;    // 每步到位后等多久再拍（ms）
+    int    nCaptureMs = 3000;  // 拍照超时（ms）
+    int    nMoveMs = 10000;    // 到位超时（ms）
+};
+// 20261011 ZJH 设置 → 对位库的标定参数（步长、求精角、求精次数）
+align::CalibParam asmCalibParamOf(const AsmCalibWalkSettings& s);
+
+// 20261011 ZJH 一台相机要用哪个对象位置标（点号最小的那个）
+struct AsmCalibTarget {
+    QString     strCamera;   // 相机
+    AsmPosition pos;         // 用来拍的对象位置
+};
+// 20261011 ZJH 按拍照位置表分组：每台相机一项（按相机在表里第一次出现的顺序）。有相机没有对象位置时报配置错并点名；表空也报
+AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QString* pWhy);
+
+// 20261011 ZJH 一台相机的走位记录（「标定走位」写、「标定求解」读）
+struct AsmCalibCamWalk {
+    QString                               strCamera;     // 相机
+    QString                               strPosition;   // 用哪个对象位置拍的
+    std::vector<align::Vec2>              vecImg;        // 12 个走位像点
+    std::vector<align::Axis3>             vecAxes;       // 12 个走位轴位（拍照时读回的）
+    std::vector<std::vector<align::Vec2>> vecRefine;     // 每次求精 3 个像点（+θ、−θ、基准）
+    int                                   nImageW = 0;   // 图宽（评价算视野用；0 = 不知道）
+    int                                   nImageH = 0;   // 图高
+};
+// 20261011 ZJH 一次走位（本轮上下文里交给「标定求解」）
+struct AsmCalibWalk {
+    align::Axis3             axisBase;   // 基准轴位 Q（走位前的当前轴位）
+    AsmCalibWalkSettings     settings;   // 用的设置
+    QVector<AsmCalibCamWalk> vecCams;    // 各相机
+};
+
+// 20261011 ZJH 12 个走位轴位（基准 = 当前轴位；九点 + 正反转 + 回基准）。平台不是 XYD、直线驱动越界等报配置错
+AsmErr asmCalibWalkPlan(const align::Axis3& axisBase, const AsmCalibWalkSettings& s, const align::PlatformParam& plat,
+                        std::vector<align::Axis3>* pOut, QString* pWhy);
+// 20261011 ZJH 一次求精的 3 个轴位（按当前 B 估计让 Mark 绕旋转中心转 ±θr 时留在视野里，最后回基准）
+AsmErr asmCalibRefinePlan(const align::Axis3& axisBase, const align::Vec2& vBench, const AsmCalibWalkSettings& s,
+                          const align::PlatformParam& plat, std::vector<align::Axis3>* pOut, QString* pWhy);
+
+// 20261011 ZJH 一台相机的求解结果
+struct AsmCalibCamResult {
+    QString                strCamera;          // 相机
+    align::CalibInfo       info;               // H / B / m / Q / φ / 有效 / 走位像点 / 求精增量
+    AsmCalibExtra          extra;              // 走位轴位、逐点残差、最大残差、时刻、来源位置
+    align::CalibEvaluation eval;               // 评价表（只提示，不拦）
+    bool                   bEvalOk = false;    // 评价全 OK
+    bool                   bMirror = false;    // H 带镜像
+};
+// 20261011 ZJH 一台相机的九点求解：calibrateNinePoint → φ → 逐次求精 → 评价 → 逐点残差。
+// 只用到前 nRefineUsed 次求精（走位节点的 B 估计也是这样一次次滚出来的；-1 = 全部）。eDof = H 自由度；nTsMs = 标定时刻
+AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBase, const AsmCalibWalkSettings& s, align::HomographyDof eDof,
+                        qint64 nTsMs, AsmCalibCamResult* pOut, QString* pWhy, int nRefineUsed = -1);
+
+}   // namespace quartz::assembly

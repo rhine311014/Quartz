@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2a-T1 计算链五步（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §3）。
 // 逻辑从 Q1 的 computeAssembly 原样切开（顺序照 AlignEngine FACO 的 ③⑤⑥⑪⑫）；computeAssembly 改成这五步的组合
 #include "AsmPipeline.h"
+#include "AsmCalibCore.h"          // 20261011 ZJH Q2a-T5 asmCalibMirrored：镜像标定的角度
 #include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一
 #include "AlignOffset.h"           // align::applyOffsetCompensation
 #include "AlignOutput.h"           // align::computeAlignOutputs、isAxisMoveOverRun
@@ -87,6 +88,14 @@ void compensateFreePoints(const std::vector<align::CoordPos>& vecIn, const align
     if (pOut) *pOut = vecOut;   // 20261011 ZJH 写出
 }
 
+// 20261011 ZJH Q2a-T5 交给像素 → 平台的那一份像点：标定带镜像（H 行列式 < 0）时图里的角度先取反——
+// 对位库按 θ_P = θ_img + φ 换角度，镜像时图里转向与平台相反，应当是 φ − θ_img（设计 §4.3）。只影响单点（N ≥ 2 的角度来自点的几何）
+align::CoordPos imageForCalib(const AsmPointIn& p) {
+    align::CoordPos img = p.img;                            // 20261011 ZJH 拷一份
+    if (asmCalibMirrored(p.calib)) img.dAngle = -img.dAngle;   // 20261011 ZJH 镜像：角度取反
+    return img;                                             // 20261011 ZJH 交回
+}
+
 }   // namespace
 
 AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pDetail) {
@@ -124,7 +133,7 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     // 20261011 ZJH ④ 对象像素 → 平台（各自标定、对象拍照轴位；不看畸变，标定只有 H）
     for (const AsmPointIn& o : in.vecObjects) {
         align::CoordPos pos;   // 20261011 ZJH 平台坐标
-        const align::AlignStatus e = align::imageToPlatform(o.calib, in.plat, align::CalibMarkPatternMode::Traditional, o.img, o.axis, &pos);
+        const align::AlignStatus e = align::imageToPlatform(o.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(o), o.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(o.strPosition, statusText(e)));
         }
@@ -141,7 +150,7 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     for (int i = 0; i < nN; ++i) {
         const AsmPointIn& t = in.vecTargets.at(i);   // 20261011 ZJH 第 i 个目标
         align::CoordPos pos;                          // 20261011 ZJH 平台坐标
-        align::AlignStatus e = align::imageToPlatform(t.calib, in.plat, align::CalibMarkPatternMode::Traditional, t.img, t.axis, &pos);
+        align::AlignStatus e = align::imageToPlatform(t.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(t), t.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(t.strPosition, statusText(e)));
         }

@@ -40,6 +40,9 @@ add_library(quartz_assembly STATIC
     AsmCompute.h
     AsmCompute.cpp
     AsmPipeline.cpp
+    # 20261011 ZJH Q2a-T5 标定纯函数（φ、走位序列、九点求解 + 求精 + 评价、按相机分组）
+    AsmCalibCore.h
+    AsmCalibCore.cpp
     # 20261010 ZJH Q1-9 工步共用的拍照与按引擎变量计算、四个工步（拍照定位 / 对位计算 / 闭环对位 / 复检）、五个内置工具的注册
     AsmStepCore.h
     AsmStepCore.cpp
