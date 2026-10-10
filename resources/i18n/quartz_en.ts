@@ -1702,6 +1702,393 @@
         </message>
     </context>
     <context>
+        <name>AsmCalibStore</name>
+        <message>
+            <source>位置「%1」的标定字段不全或类型不对</source>
+            <translation>Calibration of position "%1" is incomplete or has wrong types</translation>
+        </message>
+        <message>
+            <source>标定文件「%1」读不进来（%2），按没有标定起，原文件另存为 .bad</source>
+            <translation>Cannot read calibration file "%1" (%2); starting without calibration, the original was saved as .bad</translation>
+        </message>
+        <message>
+            <source>位置「%1」的标定有非有限数，拒绝落盘</source>
+            <translation>Calibration of position "%1" has non-finite numbers; not saved</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmTrunk</name>
+        <message>
+            <source>主干缺节点「%1」</source>
+            <translation>Trunk is missing node "%1"</translation>
+        </message>
+        <message>
+            <source>主干节点「%1」的类型是 %2，应当是 %3</source>
+            <translation>Trunk node "%1" has type %2, expected %3</translation>
+        </message>
+        <message>
+            <source>主干多出节点「%1」（主干锁定，不能加节点）</source>
+            <translation>Trunk has an extra node "%1" (the trunk is locked; nodes cannot be added)</translation>
+        </message>
+        <message>
+            <source>主干缺连线「%1」</source>
+            <translation>Trunk is missing link "%1"</translation>
+        </message>
+        <message>
+            <source>主干多出连线「%1」</source>
+            <translation>Trunk has an extra link "%1"</translation>
+        </message>
+        <message>
+            <source>主干连线有重复</source>
+            <translation>Trunk has duplicate links</translation>
+        </message>
+        <message>
+            <source>门「%1」的参数 %2 被改过</source>
+            <translation>Gate "%1": parameter %2 was modified</translation>
+        </message>
+        <message>
+            <source>门「%1」被停用了</source>
+            <translation>Gate "%1" is disabled</translation>
+        </message>
+        <message>
+            <source>拍照工步「%1」的用途被改过</source>
+            <translation>Capture step "%1": role was modified</translation>
+        </message>
+        <message>
+            <source>没有方案</source>
+            <translation>No recipe</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>工位「%1」不是装配工位</source>
+            <translation>Station "%1" is not an assembly station</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」的相机「%2」不在方案里</source>
+            <translation>Photo position "%1": camera "%2" is not in the solution</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」已是方案里的别的工位，不属于装配工位「%2」</source>
+            <translation>Position station "%1" is another station in the solution and does not belong to assembly station "%2"</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmTypes</name>
+        <message>
+            <source>无</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>拍目标</source>
+            <translation>Snap target</translation>
+        </message>
+        <message>
+            <source>拍对象</source>
+            <translation>Snap object</translation>
+        </message>
+        <message>
+            <source>计算</source>
+            <translation>Calculate</translation>
+        </message>
+        <message>
+            <source>复检</source>
+            <translation>Recheck</translation>
+        </message>
+        <message>
+            <source>全流程</source>
+            <translation>Full cycle</translation>
+        </message>
+        <message>
+            <source>软触发</source>
+            <translation>Software trigger</translation>
+        </message>
+        <message>
+            <source>手动</source>
+            <translation>Manual</translation>
+        </message>
+        <message>
+            <source>PLC</source>
+            <translation>PLC</translation>
+        </message>
+        <message>
+            <source>IO</source>
+            <translation>IO</translation>
+        </message>
+        <message>
+            <source>机器人</source>
+            <translation>Robot</translation>
+        </message>
+        <message>
+            <source>无错误</source>
+            <translation>No error</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>未知命令</source>
+            <translation>Unknown command</translation>
+        </message>
+        <message>
+            <source>品种号越界</source>
+            <translation>Product index out of range</translation>
+        </message>
+        <message>
+            <source>拍照失败</source>
+            <translation>Capture failed</translation>
+        </message>
+        <message>
+            <source>没有标定</source>
+            <translation>Not calibrated</translation>
+        </message>
+        <message>
+            <source>缺目标或对象</source>
+            <translation>Missing target or object</translation>
+        </message>
+        <message>
+            <source>计算失败</source>
+            <translation>Computation failed</translation>
+        </message>
+        <message>
+            <source>超限</source>
+            <translation>Out of travel limits</translation>
+        </message>
+        <message>
+            <source>运动超时</source>
+            <translation>Motion timeout</translation>
+        </message>
+        <message>
+            <source>闭环未收敛</source>
+            <translation>Closed loop did not converge</translation>
+        </message>
+        <message>
+            <source>复检超差</source>
+            <translation>Recheck out of tolerance</translation>
+        </message>
+        <message>
+            <source>被中止</source>
+            <translation>Aborted</translation>
+        </message>
+        <message>
+            <source>配置错</source>
+            <translation>Config error</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmVars</name>
+        <message>
+            <source>引擎变量「%1」不是有限数，拒绝落盘</source>
+            <translation>Engine variable "%1" is not a finite number; not saved</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」应当是数</source>
+            <translation>Engine variable "%1" must be a number</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」应当是 true / false</source>
+            <translation>Engine variable "%1" must be true / false</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」应当是对象</source>
+            <translation>Engine variable "%1" must be an object</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」应当是文字</source>
+            <translation>Engine variable "%1" must be text</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」的点号不合法</source>
+            <translation>Engine variable "%1": invalid point number</translation>
+        </message>
+        <message>
+            <source>写不了「%1」：%2</source>
+            <translation>Cannot write "%1": %2</translation>
+        </message>
+        <message>
+            <source>顶层不是对象</source>
+            <translation>Top level is not an object</translation>
+        </message>
+        <message>
+            <source>引擎变量文件「%1」读不进来（%2），按空变量起，原文件另存为 .bad</source>
+            <translation>Cannot read engine variable file "%1" (%2); starting empty, the original was saved as .bad</translation>
+        </message>
+    </context>
+    <context>
+        <name>AssemblyDef</name>
+        <message>
+            <source>装配定义的「%1」应当是%2</source>
+            <translation>Assembly definition field "%1" must be %2</translation>
+        </message>
+        <message>
+            <source>整数</source>
+            <translation>Integer</translation>
+        </message>
+        <message>
+            <source>数</source>
+            <translation>a number</translation>
+        </message>
+        <message>
+            <source>true / false</source>
+            <translation>true / false</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>%1 的用途「%2」不认识（target / object）</source>
+            <translation>%1: unknown role "%2" (target / object)</translation>
+        </message>
+        <message>
+            <source>%1 的安装方式「%2」不认识（fixed / follow）</source>
+            <translation>%1: unknown mount "%2" (fixed / follow)</translation>
+        </message>
+        <message>
+            <source>运动输出方式「%1」不认识（none / sim / plc）</source>
+            <translation>Unknown motion output kind "%1" (none / sim / plc)</translation>
+        </message>
+        <message>
+            <source>文字数组</source>
+            <translation>an array of text</translation>
+        </message>
+        <message>
+            <source>数组</source>
+            <translation>an array</translation>
+        </message>
+        <message>
+            <source>平台类型「%1」不认识（Q1 只支持 XYD，其它构型在 Q4）</source>
+            <translation>Unknown platform type "%1" (Q1 supports XYD only; other kinematics come in Q4)</translation>
+        </message>
+        <message>
+            <source>工艺模板「%1」不认识（Q1 只有引导贴装 guidePlace）</source>
+            <translation>Unknown process template "%1" (Q1 only has guidePlace)</translation>
+        </message>
+        <message>
+            <source>品种表不能为空</source>
+            <translation>The product list must not be empty</translation>
+        </message>
+        <message>
+            <source>第 %1 个品种名为空</source>
+            <translation>Product %1 has an empty name</translation>
+        </message>
+        <message>
+            <source>品种名「%1」重复</source>
+            <translation>Duplicate product name "%1"</translation>
+        </message>
+        <message>
+            <source>当前品种下标 %1 越界（共 %2 个品种）</source>
+            <translation>Current product index %1 is out of range (%2 products)</translation>
+        </message>
+        <message>
+            <source>拍照位置要有 1–16 个（现在 %1 个）</source>
+            <translation>There must be 1–16 photo positions (currently %1)</translation>
+        </message>
+        <message>
+            <source>第 %1 个拍照位置没有名字</source>
+            <translation>Photo position %1 has no name</translation>
+        </message>
+        <message>
+            <source>拍照位置名「%1」重复</source>
+            <translation>Duplicate photo position name "%1"</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」没有选相机</source>
+            <translation>Photo position "%1" has no camera</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」的点号 %2 越界（1–8）</source>
+            <translation>Photo position "%1": point %2 is out of range (1–8)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是随动安装：随动的换算放在 Q10，Q1 只支持固定安装</source>
+            <translation>Photo position "%1" uses a moving mount: moving mounts come in Q10, Q1 supports fixed mounts only</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」没有位置工位名</source>
+            <translation>Photo position "%1" has no position station</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」被两个拍照位置共用</source>
+            <translation>Position station "%1" is shared by two photo positions</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」没有定位节点名</source>
+            <translation>Photo position "%1" has no locating node</translation>
+        </message>
+        <message>
+            <source>点 %1 有 %2 个%3位置（每个点要恰好一个目标位置、一个对象位置）</source>
+            <translation>Point %1 has %2 %3 positions (each point needs exactly one target and one object position)</translation>
+        </message>
+        <message>
+            <source>点 %1 缺%2位置（每个点要恰好一个目标位置、一个对象位置）</source>
+            <translation>Point %1 has no %2 position (each point needs exactly one target and one object position)</translation>
+        </message>
+        <message>
+            <source>平台轴向只能是 1 或 −1（现在 X=%1、Y=%2、D=%3）</source>
+            <translation>Platform axis signs must be 1 or −1 (now X=%1, Y=%2, D=%3)</translation>
+        </message>
+        <message>
+            <source>超限值必须是有限数</source>
+            <translation>Travel limits must be finite numbers</translation>
+        </message>
+        <message>
+            <source>超限的 %1 下限 %2 大于上限 %3</source>
+            <translation>Travel limit %1: minimum %2 is greater than maximum %3</translation>
+        </message>
+        <message>
+            <source>运动输出走 PLC 时要填通道名</source>
+            <translation>PLC motion output needs a channel name</translation>
+        </message>
+        <message>
+            <source>运动输出的基址 %1 不合法</source>
+            <translation>Invalid motion output base address %1</translation>
+        </message>
+        <message>
+            <source>等到位超时 %1 ms 不合法</source>
+            <translation>Invalid in-position timeout %1 ms</translation>
+        </message>
+        <message>
+            <source>仿真平台走到率 %1 不合法（0–1.5）</source>
+            <translation>Invalid simulated stage gain %1 (0–1.5)</translation>
+        </message>
+        <message>
+            <source>仿真平台运动耗时 %1 ms 不合法</source>
+            <translation>Invalid simulated stage move time %1 ms</translation>
+        </message>
+        <message>
+            <source>PLC 命令字触发开着却没填通道名</source>
+            <translation>PLC command trigger is enabled but has no channel name</translation>
+        </message>
+        <message>
+            <source>PLC 命令字触发的基址 %1 不合法</source>
+            <translation>Invalid PLC command trigger base address %1</translation>
+        </message>
+        <message>
+            <source>PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）</source>
+            <translation>Invalid PLC command trigger poll period %1 ms (1–1000)</translation>
+        </message>
+        <message>
+            <source>工位「%1」不是装配工位</source>
+            <translation>Station "%1" is not an assembly station</translation>
+        </message>
+    </context>
+    <context>
         <name>BarCodeParams</name>
         <message>
             <source>element_size_max=%1 小于 element_size_min=%2；请同时调高 elementSizeMax（缺省 8.0）</source>

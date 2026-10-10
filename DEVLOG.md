@@ -2,7 +2,7 @@
 
 ## [2026-10-10]
 
-### 19:45 - Q1-3 引擎变量与标定存取
+### 19:32 - Q1-3 引擎变量与标定存取
 - **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`、`AsmCalibStore.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmVars.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增
 - **修改内容**: 引擎变量 `AsmVarsStore`：按「工位 × 品种」一份 `recipes/assembly/<工位>/<品种>.vars.json`（品种名里的非法文件名字符换下划线），存每个点的目标 / 对象 Mark（像素、角度、分数、拍照轴位、时刻、位置名）、
@@ -11,7 +11,7 @@
   一份字段不全整份当坏（半套标定比没有更危险）。用例 `TestAsmVars` 9 例 103 断言全过。
 - **关联功能**: 01 视觉内核 / 装配工艺引擎
 
-### 19:33 - Q1-2 主干生成与位置工位增删
+### 19:27 - Q1-2 主干生成与位置工位增删
 - **修改文件**: `src/01视觉内核/装配/AsmTrunk.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrunk.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增
 - **修改内容**: 工艺模板「引导贴装」的锁定主干：头节点「动作」+ 五段（拍目标 / 拍对象 / 计算 / 闭环 / 复检），每段一个条件门（`Condition`：isTrue、条件源 `动作.doXxx`、allowNone），
