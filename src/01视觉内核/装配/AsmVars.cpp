@@ -4,6 +4,7 @@
 #include <QDir>               // 建目录
 #include <QFile>              // 读文件、另存坏文件
 #include <QFileInfo>          // 取目录
+#include <QJsonArray>         // 20261011 ZJH Q2a-T2：补偿表
 #include <QJsonDocument>      // JSON 解析与序列化
 #include <QMutexLocker>       // 锁
 #include <QSaveFile>          // 临时文件 + 改名（写一半断电不留半个文件）
@@ -143,12 +144,27 @@ bool getMarks(const QJsonObject& o, const QString& strKey, QMap<int, AsmMark>* p
 
 }   // namespace
 
+align::OffsetEntry AsmVarsData::offsetGroup(int nGroup) const {
+    if (nGroup < 0 || nGroup >= vecOffsetGroups.size()) return align::OffsetEntry{};   // 20261011 ZJH 越界：零补偿
+    return vecOffsetGroups.at(nGroup);                                                  // 20261011 ZJH 这一组
+}
+
 bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
     QJsonObject o = extra;   // 20261010 ZJH 从不认识的键起
-    o.insert(QStringLiteral("version"), 1);   // 20261010 ZJH 格式版本
+    o.insert(QStringLiteral("version"), 2);   // 20261010 ZJH 格式版本（20261011 ZJH Q2a-T2 升 2：补偿表 25 组 + 基础 + 目标）
     if (!putMarks(&o, QStringLiteral("targets"), mapTargets, pErr)) return false;
     if (!putMarks(&o, QStringLiteral("objects"), mapObjects, pErr)) return false;
-    if (!putTriple(&o, QStringLiteral("offset"), offset.dX, offset.dY, offset.dD, QString(), pErr)) return false;
+    // 20261011 ZJH Q2a-T2 补偿表：25 组，每组一个 {x, y, d}；旧的单个 offset 键不再写
+    QJsonArray arrGroups;   // 20261011 ZJH 补偿表
+    for (int i = 0; i < vecOffsetGroups.size(); ++i) {
+        QJsonObject g;   // 20261011 ZJH 一组（借 putTriple 的非有限数检查：先写进临时对象再取出来）
+        const align::OffsetEntry& e = vecOffsetGroups.at(i);
+        if (!putTriple(&g, QStringLiteral("g"), e.dX, e.dY, e.dD, QStringLiteral("offsetGroups[%1]").arg(i), pErr)) return false;
+        arrGroups.append(g.value(QStringLiteral("g")));
+    }
+    o.insert(QStringLiteral("offsetGroups"), arrGroups);
+    if (!putTriple(&o, QStringLiteral("baseOffset"), baseOffset.dX, baseOffset.dY, baseOffset.dD, QString(), pErr)) return false;
+    if (!putTriple(&o, QStringLiteral("targetOffset"), targetOffset.dX, targetOffset.dY, targetOffset.dD, QString(), pErr)) return false;
     QJsonObject oOut;   // 20261010 ZJH 最近一次输出
     oOut.insert(QStringLiteral("has"), bHasOutput);
     if (!putTriple(&oOut, QStringLiteral("axis"), axisOutput.dX, axisOutput.dY, axisOutput.dD, QStringLiteral("output"), pErr)) return false;
@@ -167,13 +183,34 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
     AsmVarsData d;   // 20261010 ZJH 缺省起
     // 20261010 ZJH 认识的键；其余进 extra
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("targets"), QStringLiteral("objects"), QStringLiteral("offset"),
-                                           QStringLiteral("output"), QStringLiteral("residual"), QStringLiteral("axisCurrent")};
+                                           QStringLiteral("output"), QStringLiteral("residual"), QStringLiteral("axisCurrent"),
+                                           QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset")};
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 留着
     }
     if (!getMarks(o, QStringLiteral("targets"), &d.mapTargets, pErr)) return false;
     if (!getMarks(o, QStringLiteral("objects"), &d.mapObjects, pErr)) return false;
-    if (!getTriple(o, QStringLiteral("offset"), QString(), &d.offset.dX, &d.offset.dY, &d.offset.dD, pErr)) return false;
+    // 20261011 ZJH Q2a-T2 补偿表：有 offsetGroups 就按它（不足 25 组补零、超过报错）；只有 Q1 的单个 offset 时当第 0 组
+    if (o.contains(QStringLiteral("offsetGroups"))) {
+        const QJsonValue vGroups = o.value(QStringLiteral("offsetGroups"));   // 20261011 ZJH 原值
+        if (!vGroups.isArray()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「offsetGroups」应当是数组"));
+        const QJsonArray arr = vGroups.toArray();   // 20261011 ZJH 各组
+        if (arr.size() > kAsmOffsetGroups) {
+            return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「offsetGroups」有 %1 组，超过 %2 组").arg(arr.size()).arg(kAsmOffsetGroups));
+        }
+        for (int i = 0; i < arr.size(); ++i) {
+            const QString strPath = QStringLiteral("offsetGroups[%1]").arg(i);   // 20261011 ZJH 路径（报错点名）
+            if (!arr.at(i).isObject()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是对象").arg(strPath));
+            QJsonObject wrap;   // 20261011 ZJH 借 getTriple 的逐键检查
+            wrap.insert(QStringLiteral("g"), arr.at(i));
+            align::OffsetEntry& e = d.vecOffsetGroups[i];
+            if (!getTriple(wrap, QStringLiteral("g"), strPath, &e.dX, &e.dY, &e.dD, pErr)) return false;
+        }
+    } else if (!getTriple(o, QStringLiteral("offset"), QString(), &d.vecOffsetGroups[0].dX, &d.vecOffsetGroups[0].dY, &d.vecOffsetGroups[0].dD, pErr)) {
+        return false;   // 20261011 ZJH Q1 旧格式的单个 offset 读坏
+    }
+    if (!getTriple(o, QStringLiteral("baseOffset"), QString(), &d.baseOffset.dX, &d.baseOffset.dY, &d.baseOffset.dD, pErr)) return false;
+    if (!getTriple(o, QStringLiteral("targetOffset"), QString(), &d.targetOffset.dX, &d.targetOffset.dY, &d.targetOffset.dD, pErr)) return false;
     QJsonObject oOut;   // 20261010 ZJH 最近一次输出
     if (!getObj(o, QStringLiteral("output"), QString(), &oOut, pErr)) return false;
     if (!getBool(oOut, QStringLiteral("has"), QStringLiteral("output"), &d.bHasOutput, pErr)) return false;
@@ -222,6 +259,25 @@ void asmKeepBadFile(const QString& strPath) {
     const QString strBad = strPath + QStringLiteral(".bad");   // 20261010 ZJH 另存名
     QFile::remove(strBad);                                     // 20261010 ZJH 旧的 .bad 让位（只留最近一次坏的）
     QFile::copy(strPath, strBad);                              // 20261010 ZJH 拷一份：原文件留给下一次落盘覆盖
+}
+
+QString asmSafeDirName(const QString& strName) {
+    // 20261011 ZJH Windows 文件名非法字符 → 全角（看上去还是那个字，不像下划线那样丢信息）；s_strBad 与 s_strFull 逐位对应
+    static const QString s_strBad = QStringLiteral("<>:\"/\\|?*");
+    static const QString s_strFull = QStringLiteral("＜＞：＂／＼｜？＊");   // i18n: skip（全角符号）
+    QString str = strName;   // 20261011 ZJH 工作副本
+    for (QChar& c : str) {
+        const qsizetype n = s_strBad.indexOf(c);   // 20261011 ZJH 是不是非法字符
+        if (n >= 0) c = s_strFull.at(n);
+    }
+    // 20261011 ZJH 结尾的点与空格：Windows 建目录时悄悄去掉（「装配.」与「装配」撞进同一个目录）——换成全角点 / 全角空格
+    for (qsizetype i = str.size() - 1; i >= 0; --i) {
+        if (str.at(i) == QLatin1Char('.')) str[i] = QChar(0xFF0E);        // 20261011 ZJH 全角点「．」
+        else if (str.at(i) == QLatin1Char(' ')) str[i] = QChar(0x3000);   // 20261011 ZJH 全角空格
+        else break;                                                       // 20261011 ZJH 碰到别的字就停：中间的点与空格不动
+    }
+    if (str.isEmpty()) str = QStringLiteral("_");   // 20261011 ZJH 空名兜底
+    return str;                                      // 20261011 ZJH 交回
 }
 
 AsmVarsStore::AsmVarsStore(const QString& strDir) : m_strDir(strDir) {}

@@ -45,6 +45,11 @@ add_library(quartz_ui STATIC
     装配/AssemblyHooks.h
     装配/AsmBoardRows.h
     装配/AsmBoardRows.cpp
+    # 20261011 ZJH Q2a-T8 检查器的显示文字（纯函数）与检查器部件
+    装配/AsmInspectorRows.h
+    装配/AsmInspectorRows.cpp
+    装配/AsmInspector.h
+    装配/AsmInspector.cpp
     # 20261010 ZJH Q1-13：阶段板（动作条 + 四列工步卡片，门画成段标题）与工步追踪面板（最近 50 次 + 时间轴），
     # 调机态当前工位是装配工位时换掉编辑器的图像格与画布格（RunWindow::applyPanels）；子进程界面用例见 TestAsmUi.cpp
     装配/AsmStageBoard.h

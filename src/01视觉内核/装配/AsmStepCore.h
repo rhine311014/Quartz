@@ -2,6 +2,7 @@
 // 20261010 ZJH Q1-9 工步共用的两步：拍照（一个用途的全部位置一次并行拍，裁定 Q1-d）与按引擎变量计算。
 // 拍照工步、计算工步、闭环对位（复合节点）、复检都调这两个，保证「单独按计算」和「闭环里的计算」是同一套逻辑
 #include "AsmCompute.h"
+#include "AsmPipeline.h"   // 20261011 ZJH Q2a-T3：五步与设置
 #include "AsmRuntime.h"
 #include <QStringList>
 #include <QVector>
@@ -15,16 +16,39 @@ struct AsmCaptureResult {
     QVector<AsmMark> vecMarks;           // 各位置的 Mark（按点号升序，与 vecPoints / vecPositions 同序）
     QVector<int>     vecPoints;          // 点号
     QStringList      lstPositions;       // 位置名
-    QStringList      lstFailed;          // 没定位成功的位置名
+    QStringList      lstFailed;          // 没定位成功的位置名（20261011 ZJH Q2a-T9 含卡槽判 NG 的位置）
+    QStringList      lstSlotNg;          // 20261011 ZJH Q2a-T9 卡槽判 NG 的说明（「位置 X 的卡槽 Y 判 NG」，按位置顺序）
     align::Axis3     axis;               // 拍照时的轴位
     AsmErr           eErr = AsmErr::None;   // 失败的错误码（拍照失败 / 被中止 / 配置错）
     QString          strErr;             // 原因
 };
 
-// 20261010 ZJH 拍一个用途的全部位置：读当前轴位 → 端口并行拍 → 写进引擎变量（失败的点记为无效，旧的有效值不留着被误用）→ 落盘
-bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut);
+// 20261010 ZJH 拍一个用途的全部位置：读当前轴位 → 端口并行拍 → 写进引擎变量（失败的点记为无效，旧的有效值不留着被误用）→ 落盘。
+// 20261011 ZJH Q2a-T9 eShot = 这一拍的拍照阶段（拍目标 / 拍对象 / 复检），下发给挂了卡槽的位置工位
+bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut);
+// 20261011 ZJH Q2a-T5 一次并行拍指定的几个位置（按给的顺序出结果）：读当前轴位 → 端口拍。不写引擎变量（标定走位拍的不是对位用的 Mark）。
+// 失败时 pOut 里已拍到的逐位置结果照给（没拿到端口 / 轴位时为空）。
+// 20261011 ZJH Q2a-T9 挂了影响回复卡槽的位置：请求带拍照阶段（临时参数）与要核判定的卡槽；卡槽判 NG 的位置记失败，
+// 只有卡槽判 NG（定位都成了）时错误码是「卡槽判 NG」，原因点名「位置 X 的卡槽 Y」
+bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmShot eShot, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut);
 
-// 20261010 ZJH 用引擎变量里的目标 / 对象 Mark 与标定算一次；成功时把输出写回引擎变量并落盘
-AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail);
+// 20261011 ZJH Q2a-T3 计算段的参数：补偿 / 求解 / 判定三个节点的参数取自运行时的主干节点参数镜像（缺的键回缺省），
+// 补偿量取自引擎变量（补偿表 + 基础 + 目标补偿），超限取自工位定义
+struct AsmPipelineSettings {
+    int              nGroup = 0;   // 补偿组号（0–24）
+    AsmCompSettings  comp;         // 补偿
+    AsmSolveSettings solve;        // 求解
+    AsmJudgeSettings judge;        // 判定
+};
+// 20261011 ZJH 取计算段参数：组号越界报配置错并点名
+AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSettings* pOut, QString* pDetail);
+// 20261011 ZJH 由引擎变量里的 Mark 与标定拼像素→世界的输入（按点号升序；缺位置报配置错）
+AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, QString* pDetail);
+// 20261011 ZJH 把计算结果写回引擎变量（最近一次输出 A 与产品偏差 P；落盘在一轮结束时）
+void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out);
+
+// 20261010 ZJH 用引擎变量里的目标 / 对象 Mark 与标定算一次（五步全链，参数见 pipelineSettingsOf）；成功时把输出写回引擎变量。
+// 20261011 ZJH pJudged 可空：闭环要判定结果（精度内 / 超限）
+AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged = nullptr);
 
 }   // namespace quartz::assembly

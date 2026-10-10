@@ -45,6 +45,30 @@ struct AsmMotionDef {
     AsmSimDef     sim;                           // 仿真平台设置
 };
 
+// 20261011 ZJH Q2a-T9 卡槽的挂法（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）
+enum class AsmSlotMode : int {
+    Affect = 0,   // 20261011 ZJH 影响回复：挂进位置工位，判 NG 时这个位置拍照定位失败、动作回 NG 并点名卡槽
+    Record = 1,   // 20261011 ZJH 只记录：挂进这个位置的记录工位，结果只进记录库与 NG 图，不改动作的回复
+};
+
+// 20261011 ZJH Q2a-T9 阶段卡槽：来料预检（阶段 1）/ 贴后质检（阶段 4）挂的一个检测工具（CONTEXT.md「卡槽」）。
+// 卡槽节点的参数存在挂载处（位置工位或记录工位）的流程里，这里只记挂在哪、怎么挂
+struct AsmSlot {
+    QString     strName;                         // 卡槽名 = 挂载处流程里的节点名（装配工位内唯一）
+    int         nStage = 1;                      // 阶段：1 来料预检（拍目标 / 拍对象时跑）/ 4 贴后质检（复检时跑）
+    QString     strPosition;                     // 挂在哪个拍照位置（位置表里的位置名）
+    QString     strToolType;                     // 工具类型（工具目录里的类型名，如 DataCode / Blob）
+    AsmSlotMode eMode = AsmSlotMode::Record;     // 挂法（缺省只记录：不改生产回复的那一边）
+};
+
+// 20261011 ZJH Q2a-T9 位置工位 / 记录工位里的固定节点名（卡槽名不能与它们重名；改名 = 改方案格式）
+namespace slotnode {
+inline const QString kImage = QStringLiteral("图像源");               // i18n: skip（节点名是数据）
+inline const QString kShotPhase = QStringLiteral("拍照阶段");          // i18n: skip
+inline const QString kGateIncoming = QStringLiteral("门·来料预检");    // i18n: skip
+inline const QString kGateRecheck = QStringLiteral("门·贴后质检");     // i18n: skip
+}   // namespace slotnode
+
 // 20261010 ZJH PLC 命令字触发的设置（设计 §5.5）
 struct AsmPlcDef {
     bool    bEnabled = false;   // 开关
@@ -64,6 +88,7 @@ struct AssemblyDef {
     align::AxisMoveLimit   limits;                                     // 超限（mm / 度）
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发
+    QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     QJsonObject            extra;                                      // 顶层不认识的键（原样往返）
 
     // 20261010 ZJH 读：缺键取缺省；类型不对、写法认不出时返回 false 并点名键
@@ -78,6 +103,8 @@ struct AssemblyDef {
     const AsmPosition* position(AsmRole eRole, int nPoint) const;
     // 20261010 ZJH 当前品种名（下标越界时返回空串）
     QString productName() const;
+    // 20261011 ZJH Q2a-T9 按位置名取位置（没有返回 nullptr）
+    const AsmPosition* positionNamed(const QString& strName) const;
 };
 
 // 20261010 ZJH 从工位取装配定义：工位不是装配工位或段读不进来时返回 false

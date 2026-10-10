@@ -3,7 +3,7 @@
 // 压舱的四条：
 //   ① 中枢：只认动作 1–5；同一时刻只跑一个动作（忙拒、回复后才放）；品种号先换再跑、越界拒；回复的四种结局各自映射错误码；
 //      动作与来源经 requestRun 的临时参数下发（跑完自动恢复），件号随请求走；
-//   ② 结果：计算取对位计算的目标轴位与产品偏差，全流程取闭环的目标轴位、复检的残差与闭环次数；第一个判 NG 的工步定错误码；
+//   ② 结果：计算取运动输出的目标轴位与判定的产品偏差（20261011 ZJH Q2a-T3），全流程取闭环的目标轴位、复检的残差与闭环次数；第一个判 NG 的工步定错误码；
 //   ③ PLC 握手：命令字 0 → 非 0 才接；状态 0 → 1 → 2 / 3 / 4；结果字先于状态字写；PLC 清命令字后状态回 0；忙时来的命令回 4 / 忙；
 //   ④ 轮询线程起停干净，读失败不乱写。
 #include <doctest/doctest.h>
@@ -53,6 +53,21 @@ public:
             m_fnPending = nullptr;
             r.nReqId = m_vecReq.isEmpty() ? 0 : m_vecReq.last().nReqId;
         }
+        r.outcome = outcome;
+        r.scalars = scalars;
+        r.rec.bOk = bOk;
+        r.rec.nRunSeq = 42;
+        if (fn) fn(r);
+    }
+    // 20261011 ZJH Q2a-T6 用指定请求号回复（造晚到的上一单 / 错号回复）；回调留着，之后还能正常回复
+    void replyWithId(quint64 nReqId, RunOutcome outcome, const QHash<QString, QVariantList>& scalars = {}, bool bOk = true) {
+        RunReplyFn fn;
+        {
+            QMutexLocker lock(&m_mutex);
+            fn = m_fnPending;   // 20261011 ZJH 拷一份，不取走
+        }
+        RunReply r;
+        r.nReqId = nReqId;
         r.outcome = outcome;
         r.scalars = scalars;
         r.rec.bOk = bOk;
@@ -125,7 +140,8 @@ TEST_CASE("Q1-7 中枢: 合法动作经临时参数下发（动作、来源、�
     CHECK(req.bFire);
     CHECK(overrideOf(req, trunk::kAction, QStringLiteral("action")).toInt() == 3);
     CHECK(overrideOf(req, trunk::kAction, QStringLiteral("source")).toInt() == static_cast<int>(AsmSource::Plc));
-    CHECK(req.lstCaptureNodes.contains(trunk::kSolve));
+    CHECK(req.lstCaptureNodes.contains(trunk::kJudge));       // 20261011 ZJH Q2a-T3：P 在判定
+    CHECK(req.lstCaptureNodes.contains(trunk::kMotionOut));   // 20261011 ZJH Q2a-T3：A 在运动输出
     CHECK(req.lstCaptureNodes.contains(trunk::kLoop));
     CHECK(req.lstCaptureNodes.contains(trunk::kRecheck));
     // 20261010 ZJH 忙：再来一个被拒
@@ -136,9 +152,12 @@ TEST_CASE("Q1-7 中枢: 合法动作经临时参数下发（动作、来源、�
     AsmCompletion got;
     int nCalls = 0;
     rig.pHub->addListener([&](const AsmCompletion& c) { got = c; ++nCalls; });
-    rig.port.reply(RunOutcome::Done, {{QStringLiteral("对位计算.ok"), v(true)}, {QStringLiteral("对位计算.axisX"), v(1.5)},
-                                      {QStringLiteral("对位计算.axisY"), v(-2.0)}, {QStringLiteral("对位计算.axisD"), v(0.25)},
-                                      {QStringLiteral("对位计算.dX"), v(0.1)}, {QStringLiteral("对位计算.dY"), v(0.2)}, {QStringLiteral("对位计算.dD"), v(0.3)}});
+    // 20261011 ZJH Q2a-T3：计算段五个工步都出 ok；A 在运动输出、P 在判定
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("像素转世界.ok"), v(true)}, {QStringLiteral("补偿.ok"), v(true)}, {QStringLiteral("对位求解.ok"), v(true)},
+                                      {QStringLiteral("超限与精度判定.ok"), v(true)}, {QStringLiteral("运动输出.ok"), v(true)},
+                                      {QStringLiteral("运动输出.axisX"), v(1.5)}, {QStringLiteral("运动输出.axisY"), v(-2.0)}, {QStringLiteral("运动输出.axisD"), v(0.25)},
+                                      {QStringLiteral("超限与精度判定.dX"), v(0.1)}, {QStringLiteral("超限与精度判定.dY"), v(0.2)},
+                                      {QStringLiteral("超限与精度判定.dD"), v(0.3)}});
     CHECK_FALSE(rig.pHub->busy());
     CHECK(nCalls == 1);
     CHECK(got.bOk);
@@ -152,17 +171,36 @@ TEST_CASE("Q1-7 中枢: 合法动作经临时参数下发（动作、来源、�
     CHECK(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));   // 20261010 ZJH 放开后能再触发
 }
 
-TEST_CASE("Q1-7 中枢: 动作 0 / 6 回未知命令、不下发") {
+TEST_CASE("Q1-7 中枢: 动作 0 / 7 回未知命令、不下发") {
     HubRig rig;
     quint64 nReq = 0;
     AsmErr eErr = AsmErr::None;
     QString strMsg;
     CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::None, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
     CHECK(eErr == AsmErr::UnknownCommand);
-    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(6), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(7), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261011 ZJH Q2a-T5：6 是标定
     CHECK(eErr == AsmErr::UnknownCommand);
     CHECK(rig.port.requests() == 0);
     CHECK_FALSE(rig.pHub->busy());
+}
+
+TEST_CASE("Q2a-T6 中枢（Q1 M11）：回复的请求号对不上（晚到的上一单 / 别人的）——丢掉，中枢仍忙、监听不收到；对上号的照常收尾") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    int nCalls = 0;   // 20261011 ZJH 监听收到几次
+    rig.pHub->addListener([&nCalls](const AsmCompletion&) { ++nCalls; });
+    rig.port.replyWithId(nReq + 100, RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});   // 20261011 ZJH 错号
+    CHECK(rig.pHub->busy());
+    CHECK(nCalls == 0);
+    CHECK(rig.pHub->last().nReqId == 0);   // 20261011 ZJH 没被当成完成记下
+    rig.port.replyWithId(nReq, RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});   // 20261011 ZJH 对上号
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK(nCalls == 1);
+    CHECK(rig.pHub->last().nReqId == nReq);
+    CHECK(rig.pHub->last().bOk);
 }
 
 TEST_CASE("Q1-7 中枢: 品种号先换再跑；越界回品种号越界、不下发、不忙") {
@@ -244,9 +282,12 @@ TEST_CASE("Q1-7 PLC 握手: 命令 3 → 忙 1、回显 3、件号 / 品种带�
     poller.pollOnce();   // 20261010 ZJH 还没完成：不动
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
     io.clearWriteLog();
-    rig.port.reply(RunOutcome::Done, {{QStringLiteral("对位计算.ok"), v(true)}, {QStringLiteral("对位计算.axisX"), v(1.234)},
-                                      {QStringLiteral("对位计算.axisY"), v(0.0)}, {QStringLiteral("对位计算.axisD"), v(-0.5)},
-                                      {QStringLiteral("对位计算.dX"), v(0.0)}, {QStringLiteral("对位计算.dY"), v(0.0)}, {QStringLiteral("对位计算.dD"), v(0.0)}});
+    // 20261011 ZJH Q2a-T3：计算段五个工步都出 ok；A 在运动输出、P 在判定
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("像素转世界.ok"), v(true)}, {QStringLiteral("补偿.ok"), v(true)}, {QStringLiteral("对位求解.ok"), v(true)},
+                                      {QStringLiteral("超限与精度判定.ok"), v(true)}, {QStringLiteral("运动输出.ok"), v(true)},
+                                      {QStringLiteral("运动输出.axisX"), v(1.234)}, {QStringLiteral("运动输出.axisY"), v(0.0)}, {QStringLiteral("运动输出.axisD"), v(-0.5)},
+                                      {QStringLiteral("超限与精度判定.dX"), v(0.0)}, {QStringLiteral("超限与精度判定.dY"), v(0.0)},
+                                      {QStringLiteral("超限与精度判定.dD"), v(0.0)}});
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
     CHECK(io.peek(kB + plcmap::kErr) == 0);
@@ -287,7 +328,8 @@ TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中�
     // 20261010 ZJH NG：超限
     io.poke(kB + plcmap::kCmd, {3});
     poller.pollOnce();
-    rig.port.reply(RunOutcome::Done, {{QStringLiteral("对位计算.ok"), v(false)}, {QStringLiteral("对位计算.err"), v(static_cast<int>(AsmErr::OverRun))}}, false);
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("超限与精度判定.ok"), v(false)}, {QStringLiteral("超限与精度判定.err"), v(static_cast<int>(AsmErr::OverRun))}},
+                   false);   // 20261011 ZJH Q2a-T3：超限由判定节点报
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusNg);
     CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::OverRun));
@@ -302,6 +344,67 @@ TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中�
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
     CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Busy));
+}
+
+TEST_CASE("Q2a 评审 I4 PLC 握手：卡槽判 NG 回 3 / 15（工件不合格，不是出错）；同拍还有位置没定位上回 4 / 4") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();   // 20261011 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {2});   // 20261011 ZJH 拍对象
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·对象.ok"), v(false)}, {QStringLiteral("拍照定位·对象.err"), v(static_cast<int>(AsmErr::SlotNg))}}, false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusNg);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::SlotNg));
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {2});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·对象.ok"), v(false)}, {QStringLiteral("拍照定位·对象.err"), v(static_cast<int>(AsmErr::CaptureFailed))}}, false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::CaptureFailed));
+}
+
+TEST_CASE("Q2a-T5 PLC 握手: 命令 6 = 标定——忙 1、回显 6、临时参数动作 6；三个标定工步都成回 2；标定求解失败回 4 / 14（标定失败，不是 NG）") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();                        // 20261011 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {6});          // 20261011 ZJH 标定
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+    CHECK(io.peek(kB + plcmap::kEcho) == 6);
+    REQUIRE(rig.port.requests() == 1);
+    CHECK(overrideOf(rig.port.lastRequest(), trunk::kAction, QStringLiteral("action")).toInt() == 6);
+    CHECK(rig.port.lastRequest().lstCaptureNodes.contains(trunk::kCalibSolve));   // 20261011 ZJH 回传标定工步的标量
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("标定走位.ok"), v(true)}, {QStringLiteral("标定求解.ok"), v(true)}, {QStringLiteral("存标定.ok"), v(true)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    CHECK(io.peek(kB + plcmap::kErr) == 0);
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
+    // 20261011 ZJH 求不出：第一个判 NG 的是标定求解，错误码 14，状态 4（干不成，不是工艺上的不合格）
+    io.poke(kB + plcmap::kCmd, {6});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("标定走位.ok"), v(true)}, {QStringLiteral("标定求解.ok"), v(false)},
+                                      {QStringLiteral("标定求解.err"), v(static_cast<int>(AsmErr::CalibFailed))}, {QStringLiteral("存标定.ok"), v(false)},
+                                      {QStringLiteral("存标定.err"), v(static_cast<int>(AsmErr::CalibFailed))}},
+                   false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::CalibFailed));
+    // 20261011 ZJH 三个标定工步少跑一个（门被改过）：不回 OK
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {6});
+    poller.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("标定走位.ok"), v(true)}, {QStringLiteral("标定求解.ok"), v(true)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Config));
 }
 
 TEST_CASE("Q1-7 PLC 握手: 读失败这一拍什么都不写；轮询线程起停干净、自己走完一次握手") {
@@ -334,13 +437,13 @@ TEST_CASE("Q1 评审 C2 中枢：本动作该跑的工步没跑（门被改过 /
     quint64 nReq = 0;
     AsmErr eErr = AsmErr::None;
     QString strMsg;
-    // 20261010 ZJH ① 计算：对位计算没跑（结果里没有它的 ok），工位判定照样是 OK
+    // 20261010 ZJH ① 计算：计算段工步没跑（结果里没有它们的 ok），工位判定照样是 OK
     REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
     rig.port.reply(RunOutcome::Done, {{QStringLiteral("动作.ok"), v(true)}}, true);
     AsmCompletion c = rig.pHub->last();
     CHECK_FALSE(c.bOk);
     CHECK(c.eErr == AsmErr::Config);
-    CHECK(c.strErr.contains(trunk::kSolve));
+    CHECK(c.strErr.contains(trunk::kPixelToWorld));   // 20261011 ZJH Q2a-T3：计算段第一个工步没跑
     // 20261010 ZJH ② 全流程：三步都自报 ok，但闭环没给目标轴位
     REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
     rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}, {QStringLiteral("闭环对位.ok"), v(true)},

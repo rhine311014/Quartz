@@ -1,4 +1,4 @@
-// 20261010 ZJH Q1-9 拍照定位与对位计算两个工步（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.2、裁定 Q1-d）的规格用例。
+// 20261010 ZJH Q1-9 拍照定位与计算段工步（20261011 ZJH Q2a-T3 原「对位计算」拆成五个）（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.2、裁定 Q1-d）的规格用例。
 //
 // 压舱的三条：
 //   ① 一个拍照工步拍同一用途的全部位置：输出逐位置多行（点号、位置、x、y、角度、分数、成败）与拍照轴位，结果进引擎变量；
@@ -65,11 +65,16 @@ TEST_CASE("Q1-9 拍照定位: 一个位置没找到——工步 Failed、错误�
     CHECK_FALSE(v.mapObjects.value(2).bValid);   // 20261010 ZJH 旧的有效值被这次的失败盖掉
     ResultTable t2;
     const auto rep2 = rig.run(AsmAction::Compute, &t2);
-    const auto* pSolve = asmNodeOf(rep2, trunk::kSolve);
-    REQUIRE(pSolve != nullptr);
-    CHECK(pSolve->status == ToolStatus::Failed);
-    CHECK(t2.scalar(QStringLiteral("对位计算.err")).value(0).toInt() == static_cast<int>(AsmErr::MissingMarks));
-    CHECK(pSolve->strErr.contains(QStringLiteral("对象2")));
+    // 20261011 ZJH Q2a-T3：缺点在计算段第一个工步（像素转世界）就点名；下游工步说上游没算成
+    const auto* pP2w = asmNodeOf(rep2, trunk::kPixelToWorld);
+    REQUIRE(pP2w != nullptr);
+    CHECK(pP2w->status == ToolStatus::Failed);
+    CHECK(t2.scalar(QStringLiteral("像素转世界.err")).value(0).toInt() == static_cast<int>(AsmErr::MissingMarks));
+    CHECK(pP2w->strErr.contains(QStringLiteral("对象2")));
+    const auto* pComp = asmNodeOf(rep2, trunk::kCompensate);
+    REQUIRE(pComp != nullptr);
+    CHECK(pComp->status == ToolStatus::Failed);
+    CHECK(pComp->strErr.contains(trunk::kPixelToWorld));
 }
 
 TEST_CASE("Q1-9 拍照定位: 端口整次拍不到（超时）——工步 Failed、拍照失败；超时时长参数生效范围") {
@@ -86,31 +91,37 @@ TEST_CASE("Q1-9 拍照定位: 端口整次拍不到（超时）——工步 Fail
     CHECK(quartz::vision::FlowEngine::applyParams(rig.inst, trunk::kCapTarget, ps, &strErr));
 }
 
-TEST_CASE("Q1-9 对位计算: 拍目标、拍对象、计算分三次触发——计算读引擎变量，出 A / P / C，写回引擎变量") {
+TEST_CASE("Q2a-T3 计算段: 拍目标、拍对象、计算分三次触发——五个工步都跑成，出 A / P / C，写回引擎变量") {
     AsmStepRig rig(2);
     rig.run(AsmAction::Target);
     rig.run(AsmAction::Object);
     ResultTable t;
     const auto rep = rig.run(AsmAction::Compute, &t);
-    const auto* pNr = asmNodeOf(rep, trunk::kSolve);
-    REQUIRE(pNr != nullptr);
-    INFO(pNr->strErr.toStdString());
-    CHECK(pNr->status == ToolStatus::Ok);
-    CHECK(t.scalar(QStringLiteral("对位计算.ok")).value(0).toBool());
-    CHECK_FALSE(t.scalar(QStringLiteral("对位计算.overrun")).value(0).toBool());
-    const quartz::align::Axis3 a{t.scalar(QStringLiteral("对位计算.axisX")).value(0).toDouble(),
-                                 t.scalar(QStringLiteral("对位计算.axisY")).value(0).toDouble(),
-                                 t.scalar(QStringLiteral("对位计算.axisD")).value(0).toDouble()};
+    for (const QString& strNode : {trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut}) {
+        const auto* pNr = asmNodeOf(rep, strNode);
+        REQUIRE(pNr != nullptr);
+        INFO(strNode.toStdString(), "：", pNr->strErr.toStdString());
+        CHECK(pNr->status == ToolStatus::Ok);
+        CHECK(t.scalar(strNode + QStringLiteral(".ok")).value(0).toBool());
+    }
+    CHECK(t.scalar(QStringLiteral("像素转世界.point")).size() == 2);         // 20261011 ZJH 逐点两行
+    CHECK(t.scalar(QStringLiteral("像素转世界.objX")).size() == 2);
+    CHECK(t.scalar(QStringLiteral("补偿.group")).value(0).toInt() == 0);    // 20261011 ZJH 缺省第 0 组
+    CHECK(t.scalar(QStringLiteral("对位求解.n")).value(0).toInt() == 2);
+    CHECK_FALSE(t.scalar(QStringLiteral("超限与精度判定.overrun")).value(0).toBool());
+    CHECK(t.scalar(QStringLiteral("超限与精度判定.dD")).isEmpty() == false);
+    const quartz::align::Axis3 a{t.scalar(QStringLiteral("运动输出.axisX")).value(0).toDouble(),
+                                 t.scalar(QStringLiteral("运动输出.axisY")).value(0).toDouble(),
+                                 t.scalar(QStringLiteral("运动输出.axisD")).value(0).toDouble()};
     double dMm = 0, dDeg = 0;
     rig.scene.residual(a, &dMm, &dDeg);
     CHECK(dMm < 1e-6);   // 20261010 ZJH 把平台摆到 A 就对好
-    CHECK(t.scalar(QStringLiteral("对位计算.dD")).isEmpty() == false);
     const AsmVarsData v = rig.pRt->vars().snapshot();
     CHECK(v.bHasOutput);
     CHECK(v.axisOutput.dX == doctest::Approx(a.dX));
 }
 
-TEST_CASE("Q1-9 对位计算: 超限是判定不是失败——状态 Ok、ok 假、错误码超限") {
+TEST_CASE("Q2a-T3 计算段: 超限是判定不是失败——判定节点状态 Ok、ok 假、错误码超限；运动输出照样算出 A") {
     AsmStepRig rig(2);
     AssemblyDef d = rig.pRt->def();
     rig.run(AsmAction::Target);
@@ -120,10 +131,50 @@ TEST_CASE("Q1-9 对位计算: 超限是判定不是失败——状态 Ok、ok �
     rig.pRt->setDef(d);
     ResultTable t;
     const auto rep = rig.run(AsmAction::Compute, &t);
-    CHECK(asmNodeOf(rep, trunk::kSolve)->status == ToolStatus::Ok);
-    CHECK_FALSE(t.scalar(QStringLiteral("对位计算.ok")).value(0).toBool());
-    CHECK(t.scalar(QStringLiteral("对位计算.overrun")).value(0).toBool());
-    CHECK(t.scalar(QStringLiteral("对位计算.err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+    CHECK(asmNodeOf(rep, trunk::kJudge)->status == ToolStatus::Ok);
+    CHECK_FALSE(t.scalar(QStringLiteral("超限与精度判定.ok")).value(0).toBool());
+    CHECK(t.scalar(QStringLiteral("超限与精度判定.overrun")).value(0).toBool());
+    CHECK(t.scalar(QStringLiteral("超限与精度判定.err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+    CHECK(asmNodeOf(rep, trunk::kMotionOut)->status == ToolStatus::Ok);
+    CHECK(t.scalar(QStringLiteral("运动输出.axisX")).isEmpty() == false);
+}
+
+TEST_CASE("Q2a-T3 计算段参数取自运行时镜像：换补偿组、求解方法即生效；只改工具实例（编辑区那份）不影响生产") {
+    AsmStepRig rig(2);
+    rig.run(AsmAction::Target);
+    rig.run(AsmAction::Object);
+    rig.pRt->vars().update([](AsmVarsData& d) { d.vecOffsetGroups[3] = quartz::align::OffsetEntry{0.05, -0.02, 0.1}; });
+    ResultTable t0;
+    rig.run(AsmAction::Compute, &t0);
+    const double dA0 = t0.scalar(QStringLiteral("运动输出.axisX")).value(0).toDouble();   // 20261011 ZJH 第 0 组（全零）时的 A
+    // 20261011 ZJH ① 只改工具实例：镜像没变 → 结果不变
+    quartz::abi::ParamSet psInst;
+    psInst.set(QStringLiteral("group"), 3);
+    QString strErr;
+    REQUIRE(quartz::vision::FlowEngine::applyParams(rig.inst, trunk::kCompensate, psInst, &strErr));
+    ResultTable t1;
+    rig.run(AsmAction::Compute, &t1);
+    CHECK(t1.scalar(QStringLiteral("补偿.group")).value(0).toInt() == 0);
+    CHECK(t1.scalar(QStringLiteral("运动输出.axisX")).value(0).toDouble() == dA0);
+    // 20261011 ZJH ② 镜像换成第 3 组：用上了（补偿量与 A 都变）
+    rig.setParams(trunk::kCompensate, {{QStringLiteral("group"), 3}});
+    ResultTable t2;
+    rig.run(AsmAction::Compute, &t2);
+    CHECK(t2.scalar(QStringLiteral("补偿.group")).value(0).toInt() == 3);
+    CHECK(t2.scalar(QStringLiteral("补偿.offX")).value(0).toDouble() == doctest::Approx(0.05));
+    CHECK(t2.scalar(QStringLiteral("运动输出.axisX")).value(0).toDouble() != dA0);
+    // 20261011 ZJH ③ 求解方法改刚体：2 点照样对好
+    rig.setParams(trunk::kCompensate, {{QStringLiteral("group"), 0}});
+    rig.setParams(trunk::kAlignSolve, {{QStringLiteral("method"), 1}});
+    ResultTable t3;
+    rig.run(AsmAction::Compute, &t3);
+    const quartz::align::Axis3 a{t3.scalar(QStringLiteral("运动输出.axisX")).value(0).toDouble(),
+                                 t3.scalar(QStringLiteral("运动输出.axisY")).value(0).toDouble(),
+                                 t3.scalar(QStringLiteral("运动输出.axisD")).value(0).toDouble()};
+    double dMm = 0, dDeg = 0;
+    rig.scene.residual(a, &dMm, &dDeg);
+    CHECK(dMm < 1e-6);
+    CHECK(t3.scalar(QStringLiteral("对位求解.branch")).value(0).toInt() == static_cast<int>(quartz::align::SolveBranch::Optimize));
 }
 
 TEST_CASE("Q1-9 引擎变量一轮结束落一次盘（裁定 Q1-h）：拍目标后文件里有目标；关掉落盘（评测用）就不写") {
@@ -142,12 +193,15 @@ TEST_CASE("Q1-9 引擎变量一轮结束落一次盘（裁定 Q1-h）：拍目�
     CHECK_FALSE(QFile::exists(strFile));
 }
 
-TEST_CASE("Q1-9 注册: 五个内置工具都注册上；同一张表再注册一次报重名") {
+TEST_CASE("Q1-9 注册: 内置工具都注册上（Q2a-T3 计算段五个，旧「对位计算」没了）；同一张表再注册一次报重名") {
     quartz::vision::ToolRegistry reg;
     auto pDir = std::make_shared<AsmRuntimeDirectory>();
     QString strErr;
     REQUIRE(registerAssemblyTools(reg, pDir, &strErr));
-    for (const char* sz : {kTypeAction, kTypeCapture, kTypeSolve, kTypeLoop, kTypeRecheck}) CHECK(reg.has(QLatin1String(sz)));
+    for (const char* sz : {kTypeAction, kTypeCapture, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeLoop, kTypeRecheck}) {
+        CHECK(reg.has(QLatin1String(sz)));
+    }
+    CHECK_FALSE(reg.has(QStringLiteral("AsmSolve")));
     CHECK_FALSE(registerAssemblyTools(reg, pDir, &strErr));
     CHECK_FALSE(strErr.isEmpty());
 }

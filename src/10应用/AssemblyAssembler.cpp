@@ -2,7 +2,10 @@
 #include "AssemblyAssembler.h"
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
+#include "AsmSlots.h"             // 20261011 ZJH Q2a-T10 装配前对齐卡槽（记录工位重抄定位参数）
 #include "AsmTrunk.h"             // trunkMatches
+#include "Audit.h"                // 20261011 ZJH Q2a-T10 卡槽对齐记审计
+#include "AsmVars.h"              // 20261011 ZJH Q2a-T6 asmSafeDirName：工位名做目录名
 #include "AssemblyDef.h"          // assemblyDefOf
 #include "CommPool.h"             // comm::CommPool：通道池
 #include "Logger.h"               // QZ_LOG*
@@ -41,6 +44,7 @@ AssemblyAssembler::AssemblyAssembler(std::shared_ptr<assembly::AsmRuntimeDirecto
 AssemblyAssembler::~AssemblyAssembler() {
     beforeTeardown();                                                 // 20261010 ZJH 停轮询、中止、出目录
     if (m_pSa) m_pSa->setExtraTeardownHook(kHookKey, {});            // 20261010 ZJH 摘钩子（装配器比本对象活得久：main 里先声明它）
+    if (m_pSa) m_pSa->setExtraParamListener(kHookKey, {});           // 20261011 ZJH Q2a-T3 摘改参监听
 }
 
 void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
@@ -48,7 +52,39 @@ void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
 }
 
 QString AssemblyAssembler::dataDirOf(const QString& strStation) const {
-    return m_strRoot + QStringLiteral("/assembly/") + strStation;   // 20261010 ZJH recipes/assembly/<工位>
+    // 20261010 ZJH recipes/assembly/<工位>；20261011 ZJH Q2a-T6（Q1 M11）工位名先过滤 Windows 非法字符（换全角）
+    return m_strRoot + QStringLiteral("/assembly/") + assembly::asmSafeDirName(strStation);
+}
+
+int AssemblyAssembler::upgradeTrunks(vision::Solution* pSol) {
+    QStringList lstUpgraded;   // 20261011 ZJH 升级了哪些工位
+    const int n = assembly::upgradeAssemblyTrunks(pSol, &lstUpgraded);
+    // 20261011 ZJH 记日志（审计已在升级函数里记）：现场看日志能知道「为什么方案一打开就是改过的」
+    for (const QString& s : lstUpgraded) QZ_LOGI("Assembly", QStringLiteral("装配工位 %1 的主干是旧版本结构，已按生成器重生成（参数照留）").arg(s));   // i18n: skip（日志）
+    // 20261011 ZJH Q2a-T10 卡槽对齐：记录工位的定位节点重抄位置工位的（位置工位里重训了模板、调了参数都跟过来）、卡槽区与卡槽表对齐。
+    // 有变化才置脏、记审计；对不齐（方案被手改过）只记日志——拍照时端口会点名缺的卡槽节点
+    if (!pSol) return n;
+    QStringList lstAsm;   // 20261011 ZJH 装配工位名（先拷出来：对齐会整表换 stations）
+    for (const vision::StationDef& st : pSol->stations) {
+        if (vision::isAssemblyStation(st)) lstAsm << st.strName;
+    }
+    for (const QString& strAsm : lstAsm) {
+        const vision::StationDef* pSt = pSol->station(strAsm);   // 20261011 ZJH 装配工位
+        assembly::AssemblyDef def;
+        QString strErr;
+        if (!pSt || !assembly::assemblyDefOf(*pSt, &def, &strErr) || !def.validate(&strErr) || def.vecSlots.isEmpty()) continue;   // 20261011 ZJH 读不出 / 不合法 / 没卡槽：不碰
+        assembly::AsmSlotChange chg;   // 20261011 ZJH 改动
+        if (!assembly::syncSlotStations(pSol, strAsm, def, &chg, &strErr)) {
+            QZ_LOGW("Assembly", QStringLiteral("装配工位 %1 的卡槽对不齐：%2").arg(strAsm, strErr));   // i18n: skip（日志）
+            continue;
+        }
+        if (chg.lstMounted.isEmpty() && chg.lstAdded.isEmpty() && chg.lstRemoved.isEmpty()) continue;   // 20261011 ZJH 本来就对齐
+        pSol->markDirty();   // 20261011 ZJH 方案改过
+        const QString strWhat = (chg.lstMounted + chg.lstAdded + chg.lstRemoved).join(QStringLiteral("、"));   // 20261011 ZJH 动过的工位  // i18n: skip（审计与日志）
+        foundation::Audit::record(QStringLiteral("卡槽同步/%1").arg(strAsm), strWhat, QStringLiteral("与卡槽表、位置工位的定位参数对齐"));   // i18n: skip（审计照旧中文）
+        QZ_LOGI("Assembly", QStringLiteral("装配工位 %1 的卡槽已对齐：%2").arg(strAsm, strWhat));   // i18n: skip（日志）
+    }
+    return n;
 }
 
 bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
@@ -69,9 +105,15 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
             assembly::AsmCalibStore calib(dataDirOf(st.strName) + QStringLiteral("/calib.json"));
             QString strWarn;
             calib.load(&strWarn);
+            QStringList lstMigrate;                   // 20261011 ZJH Q2a-T4 旧文件先迁（不迁的话落盘写 v2 时旧条目就丢了）
+            calib.migrateLegacy(def, &lstMigrate);
+            for (const QString& s : lstMigrate) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(st.strName, s));   // i18n: skip（日志）
+            // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份。
+            // 20261011 ZJH Q2a-T5 只补没有的：有了「标定」动作之后现场可能标过，每次开机都按真几何覆盖会把现场的标定冲掉
             for (const assembly::AsmPosition& p : def.vecPositions) {
+                if (calib.calibFor(p.strCamera, p.eRole, nullptr)) continue;   // 20261011 ZJH 已有：不动
                 align::CalibInfo info;
-                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalib(p.strName, info);
+                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalibFor(p.strCamera, p.eRole, info);
             }
             if (!calib.save(&strErr)) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」写标定失败：%2").arg(st.strName, strErr));
         }
@@ -84,8 +126,15 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
     beforeTeardown();         // 20261010 ZJH 上一代的接线先拆（钩子已拆过的话这里什么都不做）
     m_vecRetired.clear();     // 20261010 ZJH 上一代运行器此刻已被装配器换掉：留着防悬空的旧接线可以放了
     m_lstWarn.clear();
+    m_mapWarn.clear();   // 20261011 ZJH Q2a-T8 按工位的告警一起清
     m_pSa = &sa;
     sa.setExtraTeardownHook(kHookKey, [this] { beforeTeardown(); });   // 20261010 ZJH 之后每次重装 / 停机先拆我们
+    // 20261011 ZJH Q2a-T3 方案改参（转给工位之后）：装配工位的主干节点改动同步进运行时的参数镜像（裁定 Q2a-2）
+    sa.setExtraParamListener(kHookKey, [this](const QString& strStation, const QString& strNode, const QVariantMap& values) {
+        Slot* pSlot = slotOf(strStation);   // 20261011 ZJH 只管装配工位
+        if (!pSlot || !pSlot->pRt) return;
+        for (auto it = values.cbegin(); it != values.cend(); ++it) pSlot->pRt->setNodeParam(strNode, it.key(), it.value());
+    });
     std::vector<std::unique_ptr<Slot>> vecNew;   // 20261010 ZJH 这一代（全部成才换上）
     for (const vision::StationDef& st : sol.stations) {
         if (!vision::isAssemblyStation(st)) continue;
@@ -114,7 +163,10 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         QStringList lstWarn;
         pSlot->pRt->open(&lstWarn);
         m_lstWarn << lstWarn;
+        if (!lstWarn.isEmpty()) m_mapWarn.insert(st.strName, lstWarn);   // 20261011 ZJH Q2a-T8 按工位记一份（阶段板显示）
         pSlot->pRt->setPositionPort(&m_port);
+        // 20261011 ZJH Q2a-T3 主干节点参数镜像：整份灌入方案里的参数（之后改参经上面的监听逐键跟上）
+        for (const vision::FlowNode& node : st.flow.nodes) pSlot->pRt->setNodeParams(node.strName, node.params);
         wireProductSink(pSlot->pRt.get(), st.strName, m_fnProductSink);   // 20261010 ZJH 评审 I2：品种换了交组合根
         // 20261010 ZJH ④ 运动输出
         switch (pSlot->def.motion.eKind) {
@@ -218,14 +270,42 @@ bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const
     if (!assembly::applyPositionRows(pSol, strStation, vecRows, &chg, &strErr)) return fail(pErr, strErr);
     QZ_LOGI("Assembly", QStringLiteral("拍照位置表 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位")   // i18n: skip（日志）
                             .arg(strStation).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
+    QStringList lstWarn;   // 20261011 ZJH Q2a 评审 C1：表进了方案但要让人知道的事
+    // 20261011 ZJH Q2a 评审 C1：位置真删了，挂在上面的卡槽跟着去掉——说出来（原来只记审计，界面上看不出检测少了）
+    if (!chg.lstSlotsDropped.isEmpty()) {
+        lstWarn << QCoreApplication::translate("AssemblyAssembler", "删掉的位置上挂着的卡槽跟着去掉了：%1")
+                       .arg(chg.lstSlotsDropped.join(QCoreApplication::translate("AssemblyAssembler", "、")));
+    }
     // 20261010 ZJH ③ 全量重装：位置工位增删了，运行器、相机、触发中枢都要换一套。没成表照样留在方案里（返回真），告警交出去
     if (hooks.fnReassemble) {
         QString strRe;   // 20261010 ZJH 重装失败原因
-        if (!hooks.fnReassemble(&strRe) && pErr) *pErr = QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+        if (!hooks.fnReassemble(&strRe)) lstWarn << QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
     }
+    if (pErr) *pErr = lstWarn.join(QCoreApplication::translate("AssemblyAssembler", "；"));   // 20261011 ZJH 告警交出去（空 = 没有）
     // 20261010 ZJH ④ 收尾：运行画面重铺、留在这个装配工位上
     if (hooks.fnAfter) hooks.fnAfter();
     return true;   // 20261010 ZJH 表已进方案
+}
+
+bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261011 ZJH 成功时 *pErr 只装告警
+    // 20261011 ZJH ① 动作进行中：拒、方案不动（重装会把它中止）
+    if (pHub && pHub->busy()) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "动作进行中，跑完再改卡槽"));
+    // 20261011 ZJH ② 改卡槽表：校验、挂进位置工位 / 记录工位、写回定义、记审计；失败方案原样
+    assembly::AsmSlotChange chg;   // 20261011 ZJH 动了哪些工位（记日志）
+    QString strErr;                // 20261011 ZJH 失败原因
+    if (!assembly::applySlotTable(pSol, strStation, vecSlots, &chg, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("卡槽表 %1：%2 个卡槽；卡槽区变了 %3 个工位、新建记录工位 %4 个、删 %5 个")   // i18n: skip（日志）
+                            .arg(strStation).arg(vecSlots.size()).arg(chg.lstMounted.size()).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()));
+    // 20261011 ZJH ③ 全量重装：位置工位的流程变了、记录工位增删了。没成卡槽表照样留在方案里（返回真），告警交出去
+    if (hooks.fnReassemble) {
+        QString strRe;   // 20261011 ZJH 重装失败原因
+        if (!hooks.fnReassemble(&strRe) && pErr) *pErr = QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+    }
+    // 20261011 ZJH ④ 收尾：运行画面重铺、留在这个装配工位上
+    if (hooks.fnAfter) hooks.fnAfter();
+    return true;   // 20261011 ZJH 卡槽表已进方案
 }
 
 AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {

@@ -1,10 +1,13 @@
 // 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（见头文件）
 #include "AsmBoardRows.h"
+#include "AsmSlots.h"          // 20261011 ZJH Q2a-T11 recordStationName：只记录卡槽的挂载处
 #include "AsmTrunk.h"          // trunkSteps / trunk::k…：主干清单与节点名
+#include "ToolCatalog.h"       // 20261011 ZJH Q2a-T11 工具类别：缺省挂法
 
 #include <QCoreApplication>    // translate：自由函数的翻译入口
 #include <QDateTime>           // 追踪列表的时刻
 #include <QMap>                // 闭环子步按轮归组
+#include <QSet>                // 20261011 ZJH Q2a-T11 卡槽名去重
 #include <algorithm>           // std::max
 
 namespace quartz::ui {
@@ -19,6 +22,7 @@ QString stageName(int nStage) {
     case 2: return QCoreApplication::translate("AsmBoardRows", "核心装配引导");         // 20261010 ZJH 阶段 2
     case 3: return QCoreApplication::translate("AsmBoardRows", "机构动作与安全互锁");   // 20261010 ZJH 阶段 3
     case 4: return QCoreApplication::translate("AsmBoardRows", "贴后质检与自补偿");     // 20261010 ZJH 阶段 4
+    case 5: return QCoreApplication::translate("AsmBoardRows", "标定");                 // 20261011 ZJH Q2a-T5 标定段（维护动作，不属于贴装四个阶段）
     default: break;                                                                    // 20261010 ZJH 越界：落到下面
     }
     return QString::number(nStage);   // 20261010 ZJH 越界：原样给数字
@@ -76,9 +80,9 @@ QString markLine(int nPoint, const assembly::AsmMark& m) {
 }  // namespace
 
 QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
-    QVector<AsmBoardColumn> cols;   // 20261010 ZJH 四列
-    // 20261010 ZJH 先建四个空列（阶段 1–4）
-    for (int nStage = 1; nStage <= 4; ++nStage) {
+    QVector<AsmBoardColumn> cols;   // 20261010 ZJH 各列
+    // 20261010 ZJH 先建空列（阶段 1–4；20261011 ZJH Q2a-T5 加阶段 5「标定」）
+    for (int nStage = 1; nStage <= kAsmBoardStages; ++nStage) {
         AsmBoardColumn c;                                                           // 20261010 ZJH 一列
         c.nStage = nStage;                                                          // 20261010 ZJH 阶段号
         c.strTitle = QStringLiteral("%1 %2").arg(nStage).arg(stageName(nStage));   // i18n: skip（序号 + 已译的阶段名）
@@ -86,7 +90,7 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
     }
     // 20261010 ZJH 主干清单按阶段分进各列（头节点阶段 0 不进列）
     for (const assembly::AsmTrunkStep& st : assembly::trunkSteps(def)) {
-        if (st.nStage < 1 || st.nStage > 4) continue;   // 20261010 ZJH 头节点「动作」：阶段板单独摆在列上方
+        if (st.nStage < 1 || st.nStage > kAsmBoardStages) continue;   // 20261010 ZJH 头节点「动作」：阶段板单独摆在列上方
         AsmBoardItem it;                 // 20261010 ZJH 一格
         it.bGate = st.bGate;             // 20261010 ZJH 门 / 卡片
         it.strNode = st.strNode;         // 20261010 ZJH 节点名
@@ -102,9 +106,23 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
     }
     // 20261010 ZJH 一个工步都没有的列（Q1 主干的来料预检）摆卡槽占位：检测工具放进卡槽在 Q2
     for (AsmBoardColumn& c : cols) {
-        if (c.vecItems.isEmpty()) c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：来料检测工具放这里（Q2 开放）");
+        if (c.vecItems.isEmpty()) c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）");   // 20261011 ZJH Q2a-T11 卡槽已开放
     }
     return cols;   // 20261010 ZJH 交回
+}
+
+AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast, const QStringList& lstLive) {
+    const qsizetype n = lstLive.indexOf(strNode);   // 20261011 ZJH 这一轮开跑了没有
+    if (n < 0) return asmCardState(strNode, pLast);   // 20261011 ZJH 没开跑：照上一轮
+    AsmCardState s;                                   // 20261011 ZJH 本轮的
+    if (n == lstLive.size() - 1) {
+        s.strStatus = QCoreApplication::translate("AsmBoardRows", "进行中");   // 20261011 ZJH 最后一个开跑的：正在跑
+        s.eTone = ResultTone::Warn;
+    } else {
+        s.strStatus = QCoreApplication::translate("AsmBoardRows", "本轮已跑");   // 20261011 ZJH 前面的：跑完了，结论等这一轮收尾
+        s.eTone = ResultTone::Dim;
+    }
+    return s;   // 20261011 ZJH 交回（耗时与原因等这一轮收尾再给）
 }
 
 bool asmIsGate(const QString& strNode) {
@@ -138,12 +156,17 @@ QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, cons
         for (auto it = map.cbegin(); it != map.cend(); ++it) lst << markLine(it.key(), it.value());   // 20261010 ZJH 一个点一行
         return lst;
     }
-    // 20261010 ZJH 对位计算：目标轴位 A 与产品偏差 P（算过才有）
-    if (strNode == assembly::trunk::kSolve) {
-        if (!view.vars.bHasOutput) return lst;   // 20261010 ZJH 没算过
-        const align::Axis3& a = view.vars.axisOutput;    // 20261010 ZJH A
-        const align::Pose& p = view.vars.poseProduct;    // 20261010 ZJH P
+    // 20261011 ZJH Q2a-T3 运动输出：目标轴位 A（算过才有）
+    if (strNode == assembly::trunk::kMotionOut) {
+        if (!view.vars.bHasOutput) return lst;           // 20261011 ZJH 没算过
+        const align::Axis3& a = view.vars.axisOutput;    // 20261011 ZJH A
         lst << QCoreApplication::translate("AsmBoardRows", "目标轴位 A %1").arg(triple(a.dX, a.dY, a.dD));
+        return lst;
+    }
+    // 20261011 ZJH Q2a-T3 超限与精度判定：产品偏差 P（算过才有）
+    if (strNode == assembly::trunk::kJudge) {
+        if (!view.vars.bHasOutput) return lst;           // 20261011 ZJH 没算过
+        const align::Pose& p = view.vars.poseProduct;    // 20261011 ZJH P
         lst << QCoreApplication::translate("AsmBoardRows", "产品偏差 P %1").arg(triple(p.dX, p.dY, p.dDeg));
         return lst;
     }
@@ -157,6 +180,20 @@ QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, cons
         for (auto it = mapRound.cbegin(); it != mapRound.cend(); ++it) {
             lst << QCoreApplication::translate("AsmBoardRows", "第 %1 轮  %2").arg(it.key()).arg(it.value().join(QStringLiteral(" · ")));
         }
+        return lst;
+    }
+    // 20261011 ZJH Q2a-T5 标定走位：最近一次触发里走了几步（每步一个子步）
+    if (strNode == assembly::trunk::kCalibWalk) {
+        const assembly::AsmTraceNode* pNode = nodeOf(pLast, strNode);   // 20261011 ZJH 这一轮的记录
+        if (!pNode || pNode->vecSub.isEmpty()) return lst;               // 20261011 ZJH 没走
+        lst << QCoreApplication::translate("AsmBoardRows", "走了 %1 步").arg(pNode->vecSub.size());
+        return lst;
+    }
+    // 20261011 ZJH Q2a-T5 标定求解 / 存标定：逐条子步一行（相机或键 + 说明）
+    if (strNode == assembly::trunk::kCalibSolve || strNode == assembly::trunk::kCalibSave) {
+        const assembly::AsmTraceNode* pNode = nodeOf(pLast, strNode);   // 20261011 ZJH 这一轮的记录
+        if (!pNode) return lst;                                          // 20261011 ZJH 没跑
+        for (const assembly::AsmTraceSub& sub : pNode->vecSub) lst << QStringLiteral("%1  %2").arg(sub.strStep, sub.strNote);   // i18n: skip（名字 + 说明）
         return lst;
     }
     // 20261010 ZJH 复检：残差（复检过才有）
@@ -294,6 +331,89 @@ QString asmUsText(qint64 nUs) {
     const double dMs = static_cast<double>(nUs) / 1000.0;   // 20261010 ZJH 微秒 → 毫秒
     // 20261010 ZJH ≥ 1 ms 一位小数，不到 1 ms 两位（门、计算这类几十微秒的也看得出来）
     return QStringLiteral("%1 ms").arg(dMs, 0, 'f', dMs >= 1.0 ? 1 : 2);   // i18n: skip（数字 + 单位）
+}
+
+AsmSlotCardView asmSlotCard(const assembly::AsmSlot& slot, const QString& strToolDisplay, const vision::NodeBrief* pBrief) {
+    AsmSlotCardView v;   // 20261011 ZJH 结果
+    v.strTitle = QCoreApplication::translate("AsmBoardRows", "%1 · %2").arg(slot.strName, strToolDisplay.isEmpty() ? slot.strToolType : strToolDisplay);
+    // 20261011 ZJH 一行：位置 · 挂法（只记录的写明挂在记录工位）
+    v.strLine = slot.eMode == assembly::AsmSlotMode::Affect
+                    ? QCoreApplication::translate("AsmBoardRows", "%1 · 影响回复").arg(slot.strPosition)
+                    : QCoreApplication::translate("AsmBoardRows", "%1 · 只记录（记录工位）").arg(slot.strPosition);
+    // 20261011 ZJH 状态：没有记录「—」
+    if (!pBrief) {
+        v.state.strStatus = QStringLiteral("—");   // i18n: skip（占位符）
+        v.state.eTone = ResultTone::Dim;
+        return v;
+    }
+    // 20261011 ZJH 跳过（阶段门关着、或上游不适用）：中性；被引擎判了不合格的跳过按 NG
+    if (pBrief->status == abi::ToolStatus::Skipped) {
+        if (vision::skippedButNg(pBrief->status, pBrief->bOk, pBrief->skipReason)) {
+            v.state.strStatus = QStringLiteral("NG");   // i18n: skip（判定词）
+            v.state.eTone = ResultTone::Ng;
+            v.state.strWhy = pBrief->strError;
+        } else {
+            v.state.strStatus = QCoreApplication::translate("AsmBoardRows", "跳过");
+            v.state.eTone = ResultTone::Dim;
+        }
+        return v;
+    }
+    // 20261011 ZJH 跑成了：看自己的判定
+    if (pBrief->status == abi::ToolStatus::Ok) {
+        v.state.strStatus = pBrief->bOk ? QStringLiteral("OK") : QStringLiteral("NG");   // i18n: skip（判定词）
+        v.state.eTone = pBrief->bOk ? ResultTone::Ok : ResultTone::Ng;
+        if (!pBrief->bOk) v.state.strWhy = pBrief->strError;   // 20261011 ZJH NG 带原因
+        v.state.strTime = asmUsText(pBrief->nUs);              // 20261011 ZJH 耗时
+        return v;
+    }
+    // 20261011 ZJH 没跑成（失败 / 配置错 / 超时……）：失败，带原因
+    v.state.strStatus = QCoreApplication::translate("AsmBoardRows", "失败");
+    v.state.eTone = ResultTone::Ng;
+    v.state.strWhy = pBrief->strError;
+    return v;   // 20261011 ZJH 交回
+}
+
+QString asmSlotHost(const QString& strAsm, const assembly::AssemblyDef& def, const assembly::AsmSlot& slot) {
+    if (slot.eMode == assembly::AsmSlotMode::Record) return assembly::recordStationName(strAsm, slot.strPosition);   // 20261011 ZJH 记录工位
+    const assembly::AsmPosition* pPos = def.positionNamed(slot.strPosition);   // 20261011 ZJH 位置
+    return pPos ? pPos->strStation : assembly::positionStationName(strAsm, slot.strPosition);   // 20261011 ZJH 位置工位（表里没写按规则）
+}
+
+QString asmSlotNewName(const assembly::AssemblyDef& def, const QString& strBase) {
+    // 20261011 ZJH 不能用的名字：已有卡槽、固定节点（图像源、各位置的定位节点、拍照阶段、两个阶段门）
+    QSet<QString> setTaken{assembly::slotnode::kImage, assembly::slotnode::kShotPhase, assembly::slotnode::kGateIncoming, assembly::slotnode::kGateRecheck};
+    for (const assembly::AsmSlot& s : def.vecSlots) setTaken.insert(s.strName);
+    for (const assembly::AsmPosition& p : def.vecPositions) setTaken.insert(p.strMarkNode);
+    if (!setTaken.contains(strBase)) return strBase;   // 20261011 ZJH 没撞：就用它
+    for (int k = 2;; ++k) {
+        const QString str = strBase + QString::number(k);   // 20261011 ZJH 加序号
+        if (!setTaken.contains(str)) return str;
+    }
+}
+
+assembly::AsmSlotMode asmSlotDefaultMode(const QString& strToolType) {
+    // 20261011 ZJH 读码识别类（工具目录的「读码识别」）：读不出来就是这件不能用，缺省影响回复；其余缺省只记录
+    return ToolCatalog::info(strToolType).category == ToolCategory::Code ? assembly::AsmSlotMode::Affect : assembly::AsmSlotMode::Record;
+}
+
+QString asmSlotDefaultPosition(const assembly::AssemblyDef& def) {
+    for (const assembly::AsmPosition& p : def.vecPositions) {
+        if (p.eRole == assembly::AsmRole::Object) return p.strName;   // 20261011 ZJH 第一个对象位置
+    }
+    return def.vecPositions.isEmpty() ? QString() : def.vecPositions.first().strName;   // 20261011 ZJH 没有对象位置：第一个
+}
+
+QString asmSlotMountedHint(const assembly::AssemblyDef& def, const assembly::AsmSlot& slot) {
+    const assembly::AsmPosition* pPos = def.positionNamed(slot.strPosition);   // 20261011 ZJH 位置
+    const QString strMark = pPos ? pPos->strMarkNode : QStringLiteral("Mark");   // i18n: skip（节点名是数据）
+    const QString strImage = assembly::slotnode::kImage + QStringLiteral(".image");   // i18n: skip（结果表键）
+    // 20261011 ZJH 影响回复挂在位置工位；只记录挂在记录工位
+    if (slot.eMode == assembly::AsmSlotMode::Affect) {
+        return QCoreApplication::translate("AsmBoardRows", "已挂到位置「%1」：输入图 = %2，跟随 = %3（影响回复：判 NG 时这个位置拍照定位失败）")
+            .arg(slot.strPosition, strImage, strMark);
+    }
+    return QCoreApplication::translate("AsmBoardRows", "已挂到位置「%1」的记录工位：输入图 = %2，跟随 = %3（只记录：结果进记录库与 NG 图，不改回复）")
+        .arg(slot.strPosition, strImage, strMark);
 }
 
 }  // namespace quartz::ui

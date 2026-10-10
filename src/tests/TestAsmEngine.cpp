@@ -1,8 +1,8 @@
 // 20261010 ZJH Q1-5 装配运行时、工步追踪与动作门控（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.1、§5.8；ADR 0004）的规格用例。
 //
 // 压舱的三条：
-//   ① 一次触发只跑本动作那几段：动作 1–5 各自对照 sectionRuns 表，没走的工步记「不适用（分支）」、不算 NG、不判落空；
-//      动作 0 五个门全关；越界的动作值（6）在参数层就被拒——中枢之外没有路能把一个坏命令变成「全流程」；
+//   ① 一次触发只跑本动作那几段：动作 1–6 各自对照 sectionRuns 表，没走的工步记「不适用（分支）」、不算 NG、不判落空；
+//      动作 0 六个门全关；越界的动作值（7）在参数层就被拒——中枢之外没有路能把一个坏命令变成「全流程」（20261011 ZJH Q2a-T5 加动作 6 标定）；
 //   ② 工步追踪：一次触发一条，节点按执行顺序、真跑的有开始偏移（单调不减）、没跑的没有；最近 50 条，满了丢最旧；
 //   ③ 服务注入：工步按 RunContext::strStation 从运行时目录取本工位的服务，目录里没有这个工位 → 配置错并点名。
 // 拍照 / 计算 / 闭环 / 复检这一段用同名类型的「间谍」替身（真工步在 Q1-9），本文件只看门控与追踪。
@@ -52,7 +52,7 @@ private:
     QString m_strType;   // 20261010 ZJH 冒充的类型名
 };
 
-// 20261010 ZJH 注册表：插件（要条件节点）+ 真动作节点 + 四个工步替身；按目录区分，一个目录一张表
+// 20261010 ZJH 注册表：插件（要条件节点）+ 真动作节点 + 工步替身（20261011 ZJH Q2a-T3 计算段五个）；按目录区分，一个目录一张表
 struct EngineRig {
     std::shared_ptr<AsmRuntimeDirectory> pDir = std::make_shared<AsmRuntimeDirectory>();
     ToolRegistry registry;
@@ -66,7 +66,8 @@ struct EngineRig {
         QString strErr;
         auto pDirCopy = pDir;   // 20261010 ZJH 工厂持一份目录
         REQUIRE(registry.registerTool(QLatin1String(kTypeAction), [pDirCopy] { return std::unique_ptr<ITool>(new AsmActionTool(pDirCopy)); }, &strErr));
-        for (const char* sz : {kTypeCapture, kTypeSolve, kTypeLoop, kTypeRecheck}) {
+        for (const char* sz : {kTypeCapture, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeLoop, kTypeRecheck,
+                                kTypeCalibWalk, kTypeCalibSolve, kTypeCalibSave}) {   // 20261011 ZJH Q2a-T5 标定段三个
             const QString strType = QLatin1String(sz);
             REQUIRE(registry.registerTool(strType, [strType] { return std::unique_ptr<ITool>(new StepSpy(strType)); }, &strErr));
         }
@@ -119,10 +120,10 @@ const NodeReport* nodeOf(const RunReport& rep, const QString& strNode) {
 
 }   // namespace
 
-TEST_CASE("Q1-5 动作门控: 动作 1–5 只跑本动作那几段，其余记不适用、不算 NG、不判落空") {
+TEST_CASE("Q1-5 动作门控: 动作 1–6 只跑本动作那几段，其余记不适用、不算 NG、不判落空") {
     EngineRig rig;
     const QVector<AsmTrunkStep> vecSteps = trunkSteps(AssemblyDef());
-    for (int a = 1; a <= 5; ++a) {
+    for (int a = 1; a <= 6; ++a) {
         const RunReport rep = rig.runAction(a, static_cast<quint64>(a));
         INFO("动作 ", a);
         CHECK(rep.bOk);   // 20261010 ZJH 没走的段不算失败
@@ -145,17 +146,18 @@ TEST_CASE("Q1-5 动作门控: 动作 1–5 只跑本动作那几段，其余记�
     }
 }
 
-TEST_CASE("Q1-5 动作门控: 动作 0 五个门全关、工步全不适用；动作值 6 在参数层就被拒") {
+TEST_CASE("Q1-5 动作门控: 动作 0 六个门全关、工步全不适用；动作值 7 在参数层就被拒") {
     EngineRig rig;
     const RunReport rep = rig.runAction(0, 1);
-    for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kSolve, trunk::kLoop, trunk::kRecheck}) {
+    for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kLoop, trunk::kRecheck,
+                                   trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
         const NodeReport* pNr = nodeOf(rep, strStep);
         REQUIRE(pNr != nullptr);
         CHECK(pNr->status == ToolStatus::Skipped);
         CHECK_FALSE(pNr->strErr.contains(QStringLiteral("落空")));
     }
     ParamSet ps;
-    ps.set(QStringLiteral("action"), 6);
+    ps.set(QStringLiteral("action"), 7);   // 20261011 ZJH Q2a-T5：6 是标定，7 才越界
     QString strErr;
     CHECK_FALSE(FlowEngine::applyParams(rig.inst, trunk::kAction, ps, &strErr));
 }
@@ -177,6 +179,7 @@ TEST_CASE("Q1-5 动作节点: 输出本轮动作、名字、五个段布尔；�
     CHECK_FALSE(table.scalar(QStringLiteral("动作.doObject")).value(0).toBool());
     CHECK(table.scalar(QStringLiteral("动作.doLoop")).value(0).toBool());
     CHECK(table.scalar(QStringLiteral("动作.doRecheck")).value(0).toBool());
+    CHECK_FALSE(table.scalar(QStringLiteral("动作.doCalib")).value(0).toBool());   // 20261011 ZJH Q2a-T5 全流程不标定
     CHECK(table.scalar(QStringLiteral("动作.ok")).value(0).toBool());
     ResultTable table0;
     RunContext rc0;
@@ -187,6 +190,21 @@ TEST_CASE("Q1-5 动作节点: 输出本轮动作、名字、五个段布尔；�
     FlowEngine::run(rig.inst, rc0);
     CHECK_FALSE(table0.scalar(QStringLiteral("动作.ok")).value(0).toBool());
     CHECK(table0.scalar(QStringLiteral("动作.err")).value(0).toInt() == static_cast<int>(AsmErr::UnknownCommand));
+}
+
+TEST_CASE("Q2a-T8 卡片逐段亮起的数据源：一轮还没收尾时 liveNodes 按开跑顺序给出本轮已开跑的节点（同一微秒开跑也不乱序）；收尾后为空") {
+    EngineRig rig;
+    CHECK(rig.pRt->liveNodes().isEmpty());   // 20261011 ZJH 没有在跑的轮次
+    rig.pRt->noteNodeStart(5, trunk::kAction);
+    rig.pRt->noteNodeStart(5, trunk::kGateTarget);
+    rig.pRt->noteNodeStart(5, trunk::kCapTarget);
+    CHECK(rig.pRt->liveNodes() == QStringList{trunk::kAction, trunk::kGateTarget, trunk::kCapTarget});
+    RunRecord rec;   // 20261011 ZJH 一轮收尾
+    rec.strStation = QStringLiteral("装配1");
+    rec.nRunSeq = 5;
+    rec.bHasFrame = true;
+    rig.pRt->finishRun(rec);
+    CHECK(rig.pRt->liveNodes().isEmpty());
 }
 
 TEST_CASE("Q1-5 工步追踪: 一次触发一条——动作、来源、件号、节点按顺序，真跑的有单调开始偏移、没跑的没有") {
@@ -200,7 +218,7 @@ TEST_CASE("Q1-5 工步追踪: 一次触发一条——动作、来源、件号�
     CHECK(e.eSource == AsmSource::Plc);
     CHECK(e.nPartNo == 1007);
     CHECK(e.strProduct == QStringLiteral("品种1"));
-    REQUIRE(e.vecNodes.size() == 11);
+    REQUIRE(e.vecNodes.size() == 19);   // 20261011 ZJH Q2a-T3 计算段五个工步、Q2a-T5 标定段四个节点：主干 19 个
     CHECK(e.vecNodes.at(0).strNode == trunk::kAction);
     qint64 nLast = -1;   // 20261010 ZJH 上一个真跑节点的开始偏移
     for (const AsmTraceNode& n : e.vecNodes) {
@@ -265,13 +283,49 @@ TEST_CASE("Q1-5 运行时: 切品种换一份引擎变量；品种号越界拒�
     QStringList lstWarn;
     REQUIRE(rt.open(&lstWarn));
     CHECK(rt.vars().product() == QStringLiteral("A"));
-    rt.vars().update([](AsmVarsData& d) { d.offset.dX = 1.0; });
+    rt.vars().update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 1.0; });
     QString strErr;
     REQUIRE(rt.vars().save(&strErr));
     REQUIRE(rt.selectProduct(1, &strErr));
     CHECK(rt.vars().product() == QStringLiteral("B"));
     CHECK(rt.def().nProduct == 1);
-    CHECK(rt.vars().snapshot().offset.dX == 0.0);
+    CHECK(rt.vars().snapshot().vecOffsetGroups[0].dX == 0.0);
     CHECK_FALSE(rt.selectProduct(2, &strErr));
     CHECK(rt.def().nProduct == 1);   // 20261010 ZJH 越界不改
+}
+
+TEST_CASE("Q2a-T3 运行时: 主干节点参数镜像整份换 / 一键改 / 没有给空；本轮上下文按轮次存、一轮结束清掉、最多留 8 轮") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    AsmRuntime rt(QStringLiteral("装配1"), AssemblyDef(), tmp.path() + QStringLiteral("/装配1"));
+    // 20261011 ZJH ① 参数镜像
+    CHECK(rt.nodeParams(trunk::kJudge).keys().isEmpty());
+    ParamSet ps;
+    ps.set(QStringLiteral("precX"), 0.1);
+    ps.set(QStringLiteral("precY"), 0.2);
+    rt.setNodeParams(trunk::kJudge, ps);
+    CHECK(rt.nodeParams(trunk::kJudge).value(QStringLiteral("precY")).toDouble() == doctest::Approx(0.2));
+    rt.setNodeParam(trunk::kJudge, QStringLiteral("precY"), 0.3);
+    CHECK(rt.nodeParams(trunk::kJudge).value(QStringLiteral("precX")).toDouble() == doctest::Approx(0.1));   // 20261011 ZJH 一键改不动别的键
+    CHECK(rt.nodeParams(trunk::kJudge).value(QStringLiteral("precY")).toDouble() == doctest::Approx(0.3));
+    rt.setNodeParam(trunk::kCompensate, QStringLiteral("group"), 2);   // 20261011 ZJH 节点没有就建一份
+    CHECK(rt.nodeParams(trunk::kCompensate).value(QStringLiteral("group")).toInt() == 2);
+    // 20261011 ZJH ② 本轮上下文
+    CHECK_FALSE(rt.round(7).bWorld);
+    rt.updateRound(7, [](AsmRound& r) {
+        r.bWorld = true;
+        r.world.vecPoints = {1, 2};
+    });
+    CHECK(rt.round(7).bWorld);
+    CHECK(rt.round(7).world.vecPoints.size() == 2);
+    RunRecord rec;
+    rec.strStation = QStringLiteral("装配1");
+    rec.nRunSeq = 7;
+    rt.finishRun(rec);
+    CHECK_FALSE(rt.round(7).bWorld);   // 20261011 ZJH 一轮结束清掉
+    for (quint64 n = 100; n < 110; ++n) rt.updateRound(n, [](AsmRound& r) { r.bSolved = true; });
+    CHECK_FALSE(rt.round(100).bSolved);   // 20261011 ZJH 只留最近 8 轮：最旧的两轮被丢
+    CHECK_FALSE(rt.round(101).bSolved);
+    CHECK(rt.round(102).bSolved);
+    CHECK(rt.round(109).bSolved);
 }

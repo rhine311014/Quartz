@@ -613,13 +613,19 @@ void FlowCanvas::deleteSelection() {
 
     QVector<NodeItem*> vecNodes;
     QSet<WireItem*>    setWires;
+    QString strLockReason;   // 20261011 ZJH Q2a-T11：选中里有锁着的节点 / 连进锁着节点的线（不删，说原因）
     for (QGraphicsItem* pItem : scene()->selectedItems()) {
         if (NodeItem* pNode = qgraphicsitem_cast<NodeItem*>(pItem)) {
+            const QString strWhy = nodeLockReason(pNode->nodeName());   // 20261011 ZJH 锁着的节点不删
+            if (!strWhy.isEmpty()) { strLockReason = strWhy; continue; }
             vecNodes.push_back(pNode);
         } else if (WireItem* pWire = qgraphicsitem_cast<WireItem*>(pItem)) {
+            const QString strWhy = nodeLockReason(pWire->toNode());     // 20261011 ZJH 连进锁着节点的线是结构，不删
+            if (!strWhy.isEmpty()) { strLockReason = strWhy; continue; }
             setWires.insert(pWire);
         }
     }
+    if (!strLockReason.isEmpty()) emit rejected(strLockReason);   // 20261011 ZJH 说一句（其余照删）
     if (vecNodes.isEmpty() && setWires.isEmpty()) return;   // 什么都没选中：不发 modelChanged，免得白置一次脏
     QSet<QString> setDeletedNames;   // 20260927 ZJH ②：这一批删掉的节点名（删完点名引用者用；图元删掉之后就拿不到名字了）
     for (NodeItem* pNode : vecNodes) setDeletedNames.insert(pNode->nodeName());
@@ -758,6 +764,11 @@ void FlowCanvas::deleteWire(WireItem* pWire) {
         emit rejected(tr("正在编辑 ROI，已锁定，无法删除"));
         return;
     }
+    // 20261011 ZJH Q2a-T11 连进锁着节点的线是结构（门的入边、卡槽的入边、图像源 → 定位），不删
+    if (const QString strWhy = nodeLockReason(pWire->toNode()); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return;
+    }
     disconnectWithRebind(pWire->fromNode(), pWire->toNode());   // 20260914 ZJH M1-T7 经命令断；20260926 ZJH D1-R1 连带改绑下游输入图
     m_vecWires.removeAll(pWire);
     delete pWire;
@@ -770,6 +781,11 @@ void FlowCanvas::promptRename(const QString& strNode) {
     // 节点名把框提交回配方的，编辑中途把名字换掉，提交时要么落到别的节点上、要么静默丢失，正是这把锁要防的事
     if (m_bSelectionLocked) {
         emit rejected(tr("正在编辑 ROI，已锁定，无法重命名"));
+        return;
+    }
+    // 20261011 ZJH Q2a-T11 节点结构锁：改名在弹输入框之前拦（右键、F2、清单都经这里）
+    if (const QString strWhy = nodeLockReason(strNode); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
         return;
     }
     bool bAccepted = false;
@@ -1178,6 +1194,11 @@ void FlowCanvas::finishTempWire(const QPoint& ptView) {
 
     const QString strFrom = pFromPort->nodeItem()->nodeName();
     const QString strTo = pToNode->nodeName();
+    // 20261011 ZJH Q2a 评审（次要 10 升重要）：手拖连线连进锁着的节点同样拒（同 connectWithBind）
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return;
+    }
     QString     strErr;
     QStringList lstCycle;
     if (!m_pModel->connect(strFrom, strTo, &strErr, &lstCycle)) {
@@ -1353,6 +1374,8 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
         // 20260907 ZJH 走和 Delete 键同一条路：先补两个前置检查（锁定、模型在），再复用 removeNodeInternal
         if (m_bSelectionLocked) {
             emit rejected(tr("正在编辑 ROI，已锁定，无法删除"));
+        } else if (const QString strWhy = nodeLockReason(pNode->nodeName()); !strWhy.isEmpty()) {
+            emit rejected(strWhy);   // 20261011 ZJH Q2a-T11 节点结构锁
         } else {
             const QString strDeleted = pNode->nodeName();   // 20260927 ZJH ②：删完点名引用者要用（删之后 pNode 已析构）
             const QHash<QString, QStringList> mapDeleted = deletedRefNames({strDeleted});   // 20260927 ZJH ② 复查 C11：删之前收方案名
@@ -1492,6 +1515,7 @@ void FlowCanvas::alignSelection(NodeAlignMode mode) {
 void FlowCanvas::deleteNode(const QString& strName) {
     if (!m_pModel) return;
     if (m_bSelectionLocked) { emit rejected(tr("正在编辑 ROI，已锁定，无法删除")); return; }
+    if (const QString strWhy = nodeLockReason(strName); !strWhy.isEmpty()) { emit rejected(strWhy); return; }   // 20261011 ZJH Q2a-T11 节点结构锁
     const QHash<QString, QStringList> mapDeleted = deletedRefNames({strName});   // 20260927 ZJH ② 复查 C11：删之前收方案名
     {
         const QSignalBlocker blocker(scene());   // 同 deleteSelection：中途的 selectionChanged 会报一个马上要没的节点
@@ -1512,6 +1536,7 @@ void FlowCanvas::setNodeEnabledInteractive(const QString& strName, bool bEnabled
     if (!m_pModel) return;
     // 20260925 ZJH 锁定期（ROI 编辑中）拒绝：场景在浮层底下被改，框会画到错的位置上（与删除/撤销同一条理由）
     if (m_bSelectionLocked) { emit rejected(tr("正在编辑 ROI，已锁定，无法停用/启用节点")); return; }
+    if (const QString strWhy = nodeLockReason(strName); !strWhy.isEmpty()) { emit rejected(strWhy); return; }   // 20261011 ZJH Q2a-T11 节点结构锁
     const vision::FlowNode* pNode = m_pModel->flow().node(strName);
     if (!pNode) return;                        // 名字不在草稿里（清单与画布刚好不同步的一瞬间）：不凭空造节点
     if (pNode->bEnabled == bEnabled) return;   // 值没变：不记一条空撤销，也不播报
@@ -1533,6 +1558,7 @@ void FlowCanvas::setNodeEnabledInteractive(const QString& strName, bool bEnabled
 bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     if (!m_pModel) return false;
     if (m_bSelectionLocked) { emit rejected(tr("正在编辑 ROI，已锁定，无法调整顺序")); return false; }
+    if (const QString strWhy = nodeLockReason(strName); !strWhy.isEmpty()) { emit rejected(strWhy); return false; }   // 20261011 ZJH Q2a-T11 换位会改它的连线
     ReorderPlan plan;
     QString strErr;
     if (!planSwapInChain(m_pModel->flow(), strName, bUp, &plan, &strErr)) { emit rejected(strErr); return false; }
@@ -1581,6 +1607,11 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
 
 bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
     if (!m_pModel) return false;
+    // 20261011 ZJH Q2a 评审（次要 10 升重要）：连进锁着的节点（卡槽、阶段门、定位节点）多一个前驱——「或」汇合下门就管不住它了
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return false;
+    }
     // 20260927 ZJH P4：与手拖连线（onPortReleased 那段）同一条路：先试连，被拒就提示、草稿不变；连上再「先做后记」进撤销栈，
     // 输入图绑定在连线之后算（imageKeyForUpstream 要沿含这条新边的链上溯），两者一个宏
     QString strErr;

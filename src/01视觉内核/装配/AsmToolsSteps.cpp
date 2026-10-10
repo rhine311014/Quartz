@@ -1,7 +1,8 @@
 // 20261010 ZJH Q1-9 主干的四个工步（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.2–5.4）
 #include "AsmToolsSteps.h"
-#include "AlignIterate.h"     // align::isAlignPrecisionFinished：闭环精度判定（与对位库同一口径）
+#include "AsmReplay.h"        // 20261011 ZJH Q2a-T7 胶囊作用域
 #include "AsmStepCore.h"      // captureRole / computeFromVars
+#include "AsmToolHelpers.h"   // 20261011 ZJH Q2a-T3：共用的字段 / 参数造法
 #include "AsmTrunk.h"         // 类型名
 #include "CheckItem.h"        // abi::kFieldOk
 #include "Clock.h"            // foundation::nowUs：子步时刻
@@ -12,73 +13,9 @@
 
 namespace quartz::assembly {
 
+using namespace toolhelp;   // 20261011 ZJH Q2a-T3：字段 / 参数 / 三元组的造法搬到 AsmToolHelpers.h（计算段工步共用）
+
 namespace {
-
-// 20261010 ZJH 一个标量输出字段
-abi::FieldDesc field(const char* szName, const QString& strDisplay, int nType, const QString& strUnit = QString()) {
-    abi::FieldDesc f;                    // 20261010 ZJH 新字段
-    f.strName = QLatin1String(szName);   // 20261010 ZJH 字段名
-    f.strDisplay = strDisplay;           // 20261010 ZJH 显示名
-    f.nType = nType;                     // 20261010 ZJH 类型
-    f.strUnit = strUnit;                 // 20261010 ZJH 单位
-    return f;
-}
-
-// 20261010 ZJH 一个逐位置的列表字段（同一工步里轴名都是 position：同一下标是同一个位置）
-abi::FieldDesc listField(const char* szName, const QString& strDisplay, int nElemType, const QString& strUnit = QString()) {
-    abi::FieldDesc f = field(szName, strDisplay, QMetaType::QVariantList, strUnit);
-    f.bMultiRow = true;                        // 20261010 ZJH 多行
-    f.nElemType = nElemType;                   // 20261010 ZJH 元素类型
-    f.strAxis = QStringLiteral("position");    // 20261010 ZJH 平行列表的轴名
-    return f;
-}
-
-// 20261010 ZJH 整数参数
-abi::ParamSpec intSpec(const char* szKey, const QString& strLabel, const QString& strGroup, int nDef, int nMin, int nMax, const QString& strSuffix,
-                       const QString& strTip) {
-    abi::ParamSpec s;
-    s.strKey = QLatin1String(szKey);
-    s.strLabel = strLabel;
-    s.tier = abi::ParamTier::Field;
-    s.strGroup = strGroup;
-    s.type = abi::ParamType::Int;
-    s.varDefault = nDef;
-    s.varMin = nMin;
-    s.varMax = nMax;
-    s.strSuffix = strSuffix;
-    s.strTip = strTip;
-    return s;
-}
-
-// 20261010 ZJH 浮点参数
-abi::ParamSpec dblSpec(const char* szKey, const QString& strLabel, const QString& strGroup, double dDef, double dMin, double dMax, int nDecimals,
-                       const QString& strSuffix, const QString& strTip) {
-    abi::ParamSpec s;
-    s.strKey = QLatin1String(szKey);
-    s.strLabel = strLabel;
-    s.tier = abi::ParamTier::Field;
-    s.strGroup = strGroup;
-    s.type = abi::ParamType::Double;
-    s.varDefault = dDef;
-    s.varMin = dMin;
-    s.varMax = dMax;
-    s.nDecimals = nDecimals;
-    s.strSuffix = strSuffix;
-    s.strTip = strTip;
-    return s;
-}
-
-// 20261010 ZJH 三元组写进结果表（x / y / d 三个键）
-void putTriple(abi::ToolContext& ctx, const char* szX, const char* szY, const char* szD, double dX, double dY, double dD) {
-    ctx.table().setScalar(ctx.strNode, QLatin1String(szX), {dX});
-    ctx.table().setScalar(ctx.strNode, QLatin1String(szY), {dY});
-    ctx.table().setScalar(ctx.strNode, QLatin1String(szD), {dD});
-}
-
-// 20261010 ZJH 位姿 → 简短文字（子步备注、原因里用；单位 mm / 度，4 位小数）
-QString poseText(const align::Pose& p) {
-    return QStringLiteral("(%1, %2, %3°)").arg(p.dX, 0, 'f', 4).arg(p.dY, 0, 'f', 4).arg(p.dDeg, 0, 'f', 4);   // i18n: skip（数字格式）
-}
 
 // 20261010 ZJH 拍照结果写进结果表（逐位置多行 + 拍照轴位）
 void putCapture(abi::ToolContext& ctx, const AsmCaptureResult& r) {
@@ -198,59 +135,15 @@ bool AsmCaptureTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 abi::ToolStatus AsmCaptureTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（各位置结果与拍照轴位照结果表抄）；要拍照，不能离线重算
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
     const AsmRole eRole = m_params.value(QStringLiteral("role")).toInt() == 1 ? AsmRole::Object : AsmRole::Target;   // 20261010 ZJH 用途
     AsmCaptureResult r;   // 20261010 ZJH 结果
-    const bool bOk = captureRole(*pRt, eRole, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
+    const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : AsmShot::Target;   // 20261011 ZJH Q2a-T9 拍照阶段跟着用途
+    const bool bOk = captureRole(*pRt, eRole, eShot, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
     putCapture(ctx, r);   // 20261010 ZJH 逐位置多行（失败也写：界面看得见是哪一个没找到）
-    if (!bOk) return fail(ctx, r.eErr, r.strErr);
-    return done(ctx, AsmErr::None, QString());
-}
-
-// ============================ 对位计算 ============================
-
-QString AsmSolveTool::typeName() const { return QLatin1String(kTypeSolve); }
-QString AsmSolveTool::displayName() const { return QStringLiteral("对位计算"); }
-
-const QVector<abi::ParamSpec>& AsmSolveTool::paramSpecs() const {
-    static const QVector<abi::ParamSpec> s_vec;   // 20261010 ZJH 没有参数：补偿偏置在引擎变量（随品种），超限在工位定义
-    return s_vec;
-}
-
-QVector<abi::FieldDesc> AsmSolveTool::outputFields() const {
-    return {field("dX", QStringLiteral("产品偏差 X"), QMetaType::Double, QStringLiteral("mm")), field("dY", QStringLiteral("产品偏差 Y"), QMetaType::Double, QStringLiteral("mm")),
-            field("dD", QStringLiteral("产品偏差 D"), QMetaType::Double, QStringLiteral("°")), field("cX", QStringLiteral("平台偏差 X"), QMetaType::Double, QStringLiteral("mm")),
-            field("cY", QStringLiteral("平台偏差 Y"), QMetaType::Double, QStringLiteral("mm")), field("cD", QStringLiteral("平台偏差 D"), QMetaType::Double, QStringLiteral("°")),
-            field("moveX", QStringLiteral("运动量 X"), QMetaType::Double, QStringLiteral("mm")), field("moveY", QStringLiteral("运动量 Y"), QMetaType::Double, QStringLiteral("mm")),
-            field("moveD", QStringLiteral("运动量 D"), QMetaType::Double, QStringLiteral("°")), field("axisX", QStringLiteral("目标轴位 X"), QMetaType::Double, QStringLiteral("mm")),
-            field("axisY", QStringLiteral("目标轴位 Y"), QMetaType::Double, QStringLiteral("mm")), field("axisD", QStringLiteral("目标轴位 D"), QMetaType::Double, QStringLiteral("°")),
-            field("overrun", QStringLiteral("超限"), QMetaType::Bool), field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool),
-            field("err", QStringLiteral("错误码"), QMetaType::Int)};
-}
-
-bool AsmSolveTool::applyParams(const abi::ParamSet& params, QString* pErr) {
-    abi::ParamSet checked = params;   // 20261010 ZJH 没有参数：校验只为一致
-    if (!abi::ParamSet::validate(paramSpecs(), checked, pErr)) return false;
-    m_params = checked;
-    return true;
-}
-
-abi::ToolStatus AsmSolveTool::run(abi::ToolContext& ctx) {
-    const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
-    if (!pRt) return abi::ToolStatus::ConfigError;
-    AsmComputeOut out;   // 20261010 ZJH 结果
-    QString strWhy;      // 20261010 ZJH 原因
-    const AsmErr e = computeFromVars(*pRt, &out, &strWhy);
-    if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    const align::AlignOutputs& o = out.out;   // 20261010 ZJH P / C / O / A
-    putTriple(ctx, "dX", "dY", "dD", o.poseProduct.dX, o.poseProduct.dY, o.poseProduct.dDeg);
-    putTriple(ctx, "cX", "cY", "cD", o.posePlatformDisplay.dX, o.posePlatformDisplay.dY, o.posePlatformDisplay.dDeg);
-    putTriple(ctx, "moveX", "moveY", "moveD", o.posePlatformMotion.dX, o.posePlatformMotion.dY, o.posePlatformMotion.dDeg);
-    putTriple(ctx, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("overrun"), {out.bOverrun});
-    // 20261010 ZJH 超限：算得出来，但不该下发——判 NG
-    if (out.bOverrun) {
-        return done(ctx, AsmErr::OverRun, QCoreApplication::translate("AsmToolsSteps", "平台偏差 %1 超出限位，不下发").arg(poseText(o.posePlatformDisplay)));
-    }
+    // 20261011 ZJH Q2a 评审 I4：卡槽判 NG 是「干成了、判不合格」（同超限、复检超差：状态 Ok + ok 假），不是失败
+    if (!bOk) return r.eErr == AsmErr::SlotNg ? done(ctx, r.eErr, r.strErr) : fail(ctx, r.eErr, r.strErr);
     return done(ctx, AsmErr::None, QString());
 }
 
@@ -262,10 +155,7 @@ QString AsmClosedLoopTool::displayName() const { return QStringLiteral("闭环�
 const QVector<abi::ParamSpec>& AsmClosedLoopTool::paramSpecs() const {
     static const QVector<abi::ParamSpec> s_vec = {
         intSpec("maxTimes", QStringLiteral("最多下发次数"), QStringLiteral("闭环"), 5, 1, 20, QString(),
-                QStringLiteral("第一轮必动；之后每轮拍对象、算偏差，达标即收尾；下发到这个次数还没达标判没收敛")),
-        dblSpec("precX", QStringLiteral("精度 X"), QStringLiteral("闭环"), 0.005, 0.0001, 1.0, 4, QStringLiteral(" mm"), QStringLiteral("产品偏差 X 的绝对值不超过它算达标")),
-        dblSpec("precY", QStringLiteral("精度 Y"), QStringLiteral("闭环"), 0.005, 0.0001, 1.0, 4, QStringLiteral(" mm"), QStringLiteral("产品偏差 Y 的绝对值不超过它算达标")),
-        dblSpec("precD", QStringLiteral("精度 D"), QStringLiteral("闭环"), 0.005, 0.0001, 1.0, 4, QStringLiteral(" °"), QStringLiteral("产品偏差角的绝对值不超过它算达标")),
+                QStringLiteral("第一轮必动；之后每轮拍对象、算偏差，达标（精度在「超限与精度判定」）即收尾；下发到这个次数还没达标判没收敛")),
         intSpec("captureTimeoutMs", QStringLiteral("拍照超时"), QStringLiteral("闭环"), 3000, 100, 60000, QStringLiteral(" ms"), QStringLiteral("每轮拍对象的等图超时")),
         intSpec("moveTimeoutMs", QStringLiteral("到位超时"), QStringLiteral("闭环"), 10000, 100, 120000, QStringLiteral(" ms"), QStringLiteral("每轮下发后等到位的超时")),
     };
@@ -290,14 +180,12 @@ bool AsmClosedLoopTool::applyParams(const abi::ParamSet& params, QString* pErr) 
 abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（次数、收敛、最后偏差与轴位；每轮摘要在工步追踪的子步里）；要动平台、拍照，不能重放
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要动平台、拍照"));
     IAsmMotion* pMotion = pRt->motion();                      // 20261010 ZJH 运动输出
     if (!pMotion) return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsSteps", "装配工位没有运动输出，闭环对位动不了平台"));
     const int nMaxTimes = m_params.value(QStringLiteral("maxTimes")).toInt();               // 20261010 ZJH 最多下发次数
-    align::AlignPrecision prec;                                                             // 20261010 ZJH 精度（判产品偏差）
-    prec.dX = m_params.value(QStringLiteral("precX")).toDouble();
-    prec.dY = m_params.value(QStringLiteral("precY")).toDouble();
-    prec.dD = m_params.value(QStringLiteral("precD")).toDouble();
-    prec.nMaxTimes = nMaxTimes;
+    // 20261011 ZJH Q2a-T3：精度、超限、补偿、求解方法都取自计算段节点的参数镜像（computeFromVars 里取），与「单独按计算」同一组
     const int nCapMs = m_params.value(QStringLiteral("captureTimeoutMs")).toInt();          // 20261010 ZJH 拍照超时
     const int nMoveMs = m_params.value(QStringLiteral("moveTimeoutMs")).toInt();            // 20261010 ZJH 到位超时
     const std::atomic_bool& bStop = stopFlag(ctx);                                          // 20261010 ZJH 停止旗
@@ -324,10 +212,10 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         // 20261010 ZJH ① 拍对象
         qint64 nT0 = foundation::nowUs();
         AsmCaptureResult cap;
-        const bool bCap = captureRole(*pRt, AsmRole::Object, nCapMs, bStop, &cap);
+        const bool bCap = captureRole(*pRt, AsmRole::Object, AsmShot::Object, nCapMs, bStop, &cap);   // 20261011 ZJH Q2a-T9 闭环里每轮重拍也是「拍对象」
         note(nRound, QCoreApplication::translate("AsmToolsSteps", "拍对象"), nT0, bCap, cap.strErr);
         if (!bCap) {
-            bFailed = true;
+            bFailed = cap.eErr != AsmErr::SlotNg;   // 20261011 ZJH Q2a 评审 I4：卡槽判 NG 是工件不合格（判 NG），不是干不成
             eResult = cap.eErr;
             strWhy = cap.strErr;
             break;
@@ -335,8 +223,9 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         // 20261010 ZJH ② 计算
         nT0 = foundation::nowUs();
         AsmComputeOut out;
+        AsmJudged judged;   // 20261011 ZJH 判定（精度内 / 超限）
         QString strCalc;
-        const AsmErr eCalc = computeFromVars(*pRt, &out, &strCalc);
+        const AsmErr eCalc = computeFromVars(*pRt, &out, &strCalc, &judged);
         note(nRound, QCoreApplication::translate("AsmToolsSteps", "计算"), nT0, eCalc == AsmErr::None,
              eCalc == AsmErr::None ? poseText(out.out.poseProduct) : strCalc);
         if (eCalc != AsmErr::None) {
@@ -348,7 +237,7 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         last = out;
         bHaveLast = true;
         // 20261010 ZJH ③ 第一轮必动（BV 口径）；之后达标即收尾
-        if (k >= 1 && align::isAlignPrecisionFinished(out.out.poseProduct, out.out.posePlatformDisplay, prec)) {
+        if (k >= 1 && judged.bPrecOk) {   // 20261011 ZJH 精度内（判定节点的精度，同 isAlignPrecisionFinished 口径）
             bConverged = true;
             break;
         }
@@ -421,9 +310,14 @@ bool AsmRecheckTool::applyParams(const abi::ParamSet& params, QString* pErr) {
 abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     const std::shared_ptr<AsmRuntime> pRt = runtimeOf(ctx);   // 20261010 ZJH 本工位的服务
     if (!pRt) return abi::ToolStatus::ConfigError;
+    // 20261011 ZJH Q2a-T7 收尾时交胶囊（残差与判定）；要拍照，不能重放
+    AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
     // 20261010 ZJH ① 拍对象
     AsmCaptureResult cap;
-    if (!captureRole(*pRt, AsmRole::Object, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) return fail(ctx, cap.eErr, cap.strErr);
+    // 20261011 ZJH Q2a-T9 复检这一拍的阶段是「复检」：贴后质检的卡槽只在这里跑；20261011 ZJH 评审 I4：卡槽判 NG 回判 NG（不是失败）
+    if (!captureRole(*pRt, AsmRole::Object, AsmShot::Recheck, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) {
+        return cap.eErr == AsmErr::SlotNg ? done(ctx, cap.eErr, cap.strErr) : fail(ctx, cap.eErr, cap.strErr);
+    }
     // 20261010 ZJH ② 计算：产品偏差即残差（对象相对目标还差多少）
     AsmComputeOut out;
     QString strWhy;

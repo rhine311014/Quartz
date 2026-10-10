@@ -1,0 +1,311 @@
+// 20261011 ZJH Q2a-T1 计算链五步（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §3）。
+// 逻辑从 Q1 的 computeAssembly 原样切开（顺序照 AlignEngine FACO 的 ③⑤⑥⑪⑫）；computeAssembly 改成这五步的组合
+#include "AsmPipeline.h"
+#include "AsmCalibCore.h"          // 20261011 ZJH Q2a-T5 asmCalibMirrored：镜像标定的角度
+#include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一
+#include "AlignOffset.h"           // align::applyOffsetCompensation
+#include "AlignOutput.h"           // align::computeAlignOutputs、isAxisMoveOverRun
+#include "AlignPixelToPlatform.h"  // align::imageToPlatform、targetAxisCorrection
+#include "AlignSolve.h"            // align::solveAlign / solveGeometry / solveOptimizePoints
+#include <QCoreApplication>        // QCoreApplication::translate
+#include <cmath>                   // std::fabs
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261011 ZJH 失败出口：写原因、返回错误码
+AsmErr fail(QString* pDetail, AsmErr eErr, const QString& strWhy) {
+    if (pDetail) *pDetail = strWhy;   // 20261011 ZJH 原因
+    return eErr;                      // 20261011 ZJH 错误码
+}
+
+// 20261011 ZJH 对位库状态 → 英文标识（原因里带上，便于对照对位库的用例）
+QString statusText(align::AlignStatus e) {
+    switch (e) {
+    case align::AlignStatus::Ok: return QStringLiteral("Ok");
+    case align::AlignStatus::NotSupported: return QStringLiteral("NotSupported");
+    case align::AlignStatus::InvalidArgument: return QStringLiteral("InvalidArgument");
+    case align::AlignStatus::NotEnoughPoints: return QStringLiteral("NotEnoughPoints");
+    case align::AlignStatus::Singular: return QStringLiteral("Singular");
+    case align::AlignStatus::CalibInvalid: return QStringLiteral("CalibInvalid");
+    case align::AlignStatus::NonFinite: return QStringLiteral("NonFinite");
+    case align::AlignStatus::OutOfRange: return QStringLiteral("OutOfRange");
+    }
+    return QString::number(static_cast<int>(e));   // 20261011 ZJH 越界值：给数字
+}
+
+// 20261011 ZJH 缺省求解方式（与 AlignEngine 缺省品种同）与「不分离」布局：一个点一对目标 / 对象
+align::AlignLayout layoutOf(int nN) {
+    return align::AlignLayout{nN, false};   // 20261011 ZJH N 对、不分离
+}
+
+// 20261011 ZJH 平台输出的上下文：平台 + a0
+align::OutputContext outputContextOf(const AsmWorldPoints& world) {
+    align::OutputContext ctx;    // 20261011 ZJH 上下文（反向开关、贴合轴缺省关）
+    ctx.plat = world.plat;       // 20261011 ZJH 平台
+    ctx.axisBase = world.a0;     // 20261011 ZJH a0 = 对象拍照轴位
+    return ctx;                  // 20261011 ZJH 返回
+}
+
+// 20261011 ZJH 1 / 6…8 个点的补偿（装配自己的口径，设计 §3.2；BV 只定义了 1v1–5v5，且补完清角度）：
+//   产品坐标系：N = 1 原点 = 对象点、角 = 对象 Mark 角；N ≥ 2 原点 = 对象点质心、角 = 点 1 → 点 2 的方向角；
+//   Mark 坐标系（0）：绕产品原点转 dD → 每点平移 R(α + dD)·(dx, dy)（沿转后的产品角）；
+//   平台坐标系（1）：绕平台原点（旋转中心，平台坐标的原点）转 dD → 直接平移 (dx, dy)；
+//   混合（2）：旋转同 Mark 坐标系、平移同平台坐标系；
+//   角度一律加 dD（不清 0：单点求解要用角度）；辅助点随主点做同样的变换
+void compensateFreePoints(const std::vector<align::CoordPos>& vecIn, const align::OffsetEntry& off, align::OffsetCoordType eCoord,
+                          std::vector<align::CoordPos>* pOut) {
+    const std::size_t nCount = vecIn.size();   // 20261011 ZJH 点数
+    align::Vec2 vOrigin{0.0, 0.0};             // 20261011 ZJH 产品原点
+    double dAlpha = 0.0;                       // 20261011 ZJH 产品角（度）
+    if (nCount == 1) {
+        vOrigin = vecIn[0].vPos;               // 20261011 ZJH 单点：点本身
+        dAlpha = vecIn[0].dAngle;              // 20261011 ZJH 单点：Mark 角
+    } else if (nCount >= 2) {
+        for (const align::CoordPos& p : vecIn) vOrigin = vOrigin + p.vPos;   // 20261011 ZJH 质心
+        vOrigin = align::Vec2{vOrigin.dX / static_cast<double>(nCount), vOrigin.dY / static_cast<double>(nCount)};
+        const align::Vec2 v12 = vecIn[1].vPos - vecIn[0].vPos;                // 20261011 ZJH 点 1 → 点 2
+        dAlpha = std::atan2(v12.dY, v12.dX) * 180.0 / 3.14159265358979323846;
+    }
+    const bool bAboutProduct = eCoord != align::OffsetCoordType::PlatformCoord;   // 20261011 ZJH Mark / 混合：绕产品原点转
+    const align::Vec2 vCenter = bAboutProduct ? vOrigin : align::Vec2{0.0, 0.0};  // 20261011 ZJH 旋转中心
+    const align::Vec2 vDxy{off.dX, off.dY};                                        // 20261011 ZJH 平移量
+    // 20261011 ZJH Mark 坐标系沿转后的产品角平移；平台 / 混合直接平移
+    const align::Vec2 vMove = eCoord == align::OffsetCoordType::MarkCoord ? align::rotateDeg(vDxy, dAlpha + off.dD) : vDxy;
+    auto xf = [&](const align::Vec2& p) { return vCenter + align::rotateDeg(p - vCenter, off.dD) + vMove; };   // 20261011 ZJH 一个点的变换
+    std::vector<align::CoordPos> vecOut;   // 20261011 ZJH 结果
+    for (const align::CoordPos& p : vecIn) {
+        align::CoordPos q = p;                       // 20261011 ZJH 拷一份
+        q.vPos = xf(p.vPos);                         // 20261011 ZJH 主点
+        q.dAngle = p.dAngle + off.dD;                // 20261011 ZJH 角度加 dD
+        for (std::size_t k = 0; k < q.arrAux.size(); ++k) {
+            q.arrAux[k] = xf(p.arrAux[k]);           // 20261011 ZJH 辅助点同变换
+            q.arrAuxAngle[k] = p.arrAuxAngle[k] + off.dD;
+        }
+        vecOut.push_back(q);
+    }
+    if (pOut) *pOut = vecOut;   // 20261011 ZJH 写出
+}
+
+// 20261011 ZJH Q2a-T5 交给像素 → 平台的那一份像点：标定带镜像（H 行列式 < 0）时图里的角度先取反——
+// 对位库按 θ_P = θ_img + φ 换角度，镜像时图里转向与平台相反，应当是 φ − θ_img（设计 §4.3）。只影响单点（N ≥ 2 的角度来自点的几何）
+align::CoordPos imageForCalib(const AsmPointIn& p) {
+    align::CoordPos img = p.img;                            // 20261011 ZJH 拷一份
+    if (asmCalibMirrored(p.calib)) img.dAngle = -img.dAngle;   // 20261011 ZJH 镜像：角度取反
+    return img;                                             // 20261011 ZJH 交回
+}
+
+}   // namespace
+
+AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pDetail) {
+    const int nN = static_cast<int>(in.vecObjects.size());   // 20261011 ZJH 点数 N
+    // 20261011 ZJH ① 形状：两侧都有、等长
+    if (nN == 0 || in.vecTargets.size() != in.vecObjects.size()) {
+        return fail(pDetail, AsmErr::MissingMarks, QCoreApplication::translate("AsmCompute", "目标 %1 个、对象 %2 个，对不上（每个点要一个目标、一个对象）")
+                                                       .arg(in.vecTargets.size()).arg(in.vecObjects.size()));
+    }
+    if (nN > kAsmMaxPoints) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "点数 %1 超过 %2").arg(nN).arg(kAsmMaxPoints));
+    }
+    // 20261011 ZJH ② 平台：XYD（其它构型的正逆解在 Q4）
+    if (in.plat.eType != align::PlatformType::XYD) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "平台类型不是 XYD（其它构型在 Q4）"));
+    }
+    // 20261011 ZJH ③ 逐点：点号配对、标定有效、定位成功（按点号顺序报第一处）
+    for (int i = 0; i < nN; ++i) {
+        const AsmPointIn& t = in.vecTargets.at(i);   // 20261011 ZJH 第 i 个点的目标
+        const AsmPointIn& o = in.vecObjects.at(i);   // 20261011 ZJH 第 i 个点的对象
+        if (t.nPoint != o.nPoint) {
+            return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "第 %1 个点的目标点号 %2 与对象点号 %3 对不上").arg(i + 1).arg(t.nPoint).arg(o.nPoint));
+        }
+        for (const AsmPointIn* p : {&t, &o}) {
+            if (!p->calib.bValid) {
+                return fail(pDetail, AsmErr::NoCalib, QCoreApplication::translate("AsmCompute", "拍照位置「%1」（点 %2）没有有效标定").arg(p->strPosition).arg(p->nPoint));
+            }
+            if (!p->bValid) {
+                return fail(pDetail, AsmErr::MissingMarks, QCoreApplication::translate("AsmCompute", "拍照位置「%1」（点 %2）没有定位成功的 Mark").arg(p->strPosition).arg(p->nPoint));
+            }
+        }
+    }
+    AsmWorldPoints w;   // 20261011 ZJH 结果
+    w.plat = in.plat;   // 20261011 ZJH 平台
+    // 20261011 ZJH ④ 对象像素 → 平台（各自标定、对象拍照轴位；不看畸变，标定只有 H）
+    for (const AsmPointIn& o : in.vecObjects) {
+        align::CoordPos pos;   // 20261011 ZJH 平台坐标
+        const align::AlignStatus e = align::imageToPlatform(o.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(o), o.axis, &pos);
+        if (e != align::AlignStatus::Ok) {
+            return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(o.strPosition, statusText(e)));
+        }
+        w.vecObj.push_back(pos);           // 20261011 ZJH 对象点
+        w.vecObjAxis.push_back(o.axis);    // 20261011 ZJH 对象拍照轴位
+        w.vecPoints.push_back(o.nPoint);   // 20261011 ZJH 点号
+        w.lstObjPos << o.strPosition;      // 20261011 ZJH 位置名
+    }
+    // 20261011 ZJH ⑤ 目标像素 → 平台（目标拍照轴位）+ 目标轴修正 T' = T − s⊙(A_obj − A_tar)（目标不随平台）
+    align::TargetAxisRule rule;   // 20261011 ZJH 修正规则
+    rule.eCase = align::AlignCase::NotSeparate;
+    rule.eType = align::PlatformType::XYD;
+    rule.eTargetMove = align::TargetMoveType::NoMove;
+    for (int i = 0; i < nN; ++i) {
+        const AsmPointIn& t = in.vecTargets.at(i);   // 20261011 ZJH 第 i 个目标
+        align::CoordPos pos;                          // 20261011 ZJH 平台坐标
+        align::AlignStatus e = align::imageToPlatform(t.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(t), t.axis, &pos);
+        if (e != align::AlignStatus::Ok) {
+            return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(t.strPosition, statusText(e)));
+        }
+        align::Vec2 vDelta;   // 20261011 ZJH 修正量
+        e = align::targetAxisCorrection(w.vecObjAxis, t.axis, i, nN, in.plat.sign, rule, &vDelta);
+        if (e != align::AlignStatus::Ok) {
+            return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "目标轴修正失败（%1）").arg(statusText(e)));
+        }
+        w.vecTar.push_back(align::applyTargetAxisCorrection(pos, vDelta));   // 20261011 ZJH 修正后的目标点
+        w.lstTarPos << t.strPosition;                                        // 20261011 ZJH 位置名
+    }
+    w.a0 = w.vecObjAxis.back();   // 20261011 ZJH ⑥ a0 = 对象拍照轴位（一次拍全部对象，取最后一个）
+    if (pOut) *pOut = w;          // 20261011 ZJH 写出
+    return AsmErr::None;          // 20261011 ZJH 成功
+}
+
+AsmErr asmCompensate(const AsmWorldPoints& world, const AsmCompSettings& set, AsmCompensated* pOut, QString* pDetail) {
+    const int nN = static_cast<int>(world.vecObj.size());   // 20261011 ZJH 点数 N
+    AsmCompensated c;       // 20261011 ZJH 结果：缺省原样
+    c.vecObj = world.vecObj;
+    c.vecTar = world.vecTar;
+    const align::AlignLayout layout = layoutOf(nN);   // 20261011 ZJH 不分离：N 对
+    const align::AlignSolveParam solve;               // 20261011 ZJH 缺省求解方式（补偿用位姿与 AlignEngine 缺省品种同）
+    // 20261011 ZJH ① 配置核对：坐标系只认 0–4；对角（3 / 4）与八字只在 2 个点上有定义（BV 也只定义了 2v2）
+    const int nCoord = static_cast<int>(set.eCoord);   // 20261011 ZJH 坐标系整数值
+    if (nCoord < 0 || nCoord > static_cast<int>(align::OffsetCoordType::MarkCoordDiagonal2)) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "补偿坐标系 %1 不认识（只认 0–4）").arg(nCoord));
+    }
+    const bool bDiagonal = set.eCoord == align::OffsetCoordType::MarkCoordDiagonal || set.eCoord == align::OffsetCoordType::MarkCoordDiagonal2;
+    if (bDiagonal && nN != 2) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "对角补偿（类型 %1）只支持 2 个点（现在 %2 个点）").arg(nCoord).arg(nN));
+    }
+    if (set.eight.bEnable && nN != 2) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "八字补偿只支持 2 个点（现在 %1 个点）").arg(nN));
+    }
+    // 20261011 ZJH ② 合成补偿量（当前组 + 基础，先逐轴取反、后 XY 对调）；两组都是零就不补（BV isOffsetCompensationNeeded 同口径）
+    const bool bNeeded = align::isOffsetCompensationNeeded(set.cur, set.base);
+    if (bNeeded) c.used = align::composeOffset(set.cur, set.base, align::OffsetEntry{}, false, set.flags);
+    // 20261011 ZJH ③ 对象补偿
+    if (nN >= 2 && nN <= 5) {
+        // 20261011 ZJH 2…5：照 BV（逐位相同；补过的点角度清 0，K-05）
+        align::OffsetCompensationParam ocp;   // 20261011 ZJH BV 的补偿参数
+        ocp.cur = set.cur;
+        ocp.base = set.base;
+        ocp.flags = set.flags;
+        ocp.eCoord = set.eCoord;
+        ocp.size = set.size;
+        ocp.nPositionMode = set.nPositionMode;
+        const align::AlignStatus e = align::applyOffsetCompensation(world.vecObj, layout, solve, ocp, &c.vecObj, nullptr);
+        if (e == align::AlignStatus::Singular && nN >= 4) {
+            // 20261011 ZJH 4 / 5 点的补偿用位姿取两组对边中点连线的交点：点号要按 BV 口径编（Z 字），绕一圈编号时两条连线重合、求不出
+            return fail(pDetail, AsmErr::ComputeFailed,
+                        QCoreApplication::translate("AsmCompute", "补偿失败：%1 个点求不出补偿用的产品位姿——补偿时点号要按 1 左上、2 右上、3 左下、4 右下编（不是绕一圈）").arg(nN));
+        }
+        if (e != align::AlignStatus::Ok) {
+            return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "补偿失败（%1）").arg(statusText(e)));
+        }
+    } else if (bNeeded) {
+        // 20261011 ZJH 1 / 6…8：装配自己的同口径实现（BV 只定义了 1v1–5v5，且清掉角度——单点求解要用角度）
+        compensateFreePoints(world.vecObj, c.used, set.eCoord, &c.vecObj);
+    }
+    // 20261011 ZJH ④ 八字（只 N = 2，接在补偿之后，与 BV Case1 同序）：两侧前两点的平台距离差 → ΔY → 对象沿补偿用产品角平移
+    if (set.eight.bEnable) {
+        double dTarDist = 0.0, dObjDist = 0.0, dDeltaY = 0.0;   // 20261011 ZJH 目标距离、对象距离、ΔY
+        align::AlignStatus e = align::eightShapeMarkDistance(world.vecTar, layout, &dTarDist);
+        if (e == align::AlignStatus::Ok) e = align::eightShapeMarkDistance(c.vecObj, layout, &dObjDist);
+        if (e == align::AlignStatus::Ok) e = align::eightShapeDeltaY(dTarDist, dObjDist, set.eight, &dDeltaY);
+        std::vector<align::CoordPos> vecEight;   // 20261011 ZJH 八字后的对象点
+        if (e == align::AlignStatus::Ok) e = align::applyEightShape(c.vecObj, layout, solve, dDeltaY, &vecEight);
+        if (e != align::AlignStatus::Ok) {
+            return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "八字补偿失败（%1）").arg(statusText(e)));
+        }
+        c.vecObj = vecEight;   // 20261011 ZJH 换上
+    }
+    // 20261011 ZJH ⑤ 目标补偿：目标点（主点与辅助点）在平台坐标系里整体平移 vTarget，角度不动——对象最后落在「目标 + vTarget」。
+    // 不照 BV 的「先减、输出时再按指令口径加回」（K-22）：那是 BV 兼容模式的事，这里只取它的物理含义
+    if (set.bTargetComp) {
+        for (align::CoordPos& t : c.vecTar) {
+            t.vPos = t.vPos + set.vTarget;                         // 20261011 ZJH 主点
+            for (align::Vec2& a : t.arrAux) a = a + set.vTarget;   // 20261011 ZJH 辅助点同步
+        }
+    }
+    if (pOut) *pOut = c;   // 20261011 ZJH 写出
+    return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+AsmErr asmSolve(const AsmWorldPoints& world, const AsmCompensated& comp, const AsmSolveSettings& set, AsmSolved* pOut, QString* pDetail) {
+    const int nN = static_cast<int>(comp.vecObj.size());   // 20261011 ZJH 点数 N
+    if (nN == 0 || comp.vecTar.size() != comp.vecObj.size()) {
+        return fail(pDetail, AsmErr::MissingMarks, QCoreApplication::translate("AsmCompute", "目标 %1 个、对象 %2 个，对不上（每个点要一个目标、一个对象）")
+                                                       .arg(comp.vecTar.size()).arg(comp.vecObj.size()));
+    }
+    // 20261011 ZJH 方法：0 自动（按点数）；1 刚体最小二乘（2 点起都用刚体，不用 BV 的 solveAlign 分支）
+    if (set.nMethod != 0 && set.nMethod != 1) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "求解方法 %1 不认识（0 自动、1 刚体）").arg(set.nMethod));
+    }
+    const bool bRigid = nN >= 6 || (set.nMethod == 1 && nN >= 2);   // 20261011 ZJH 走刚体最小二乘
+    const align::AlignSolveParam solve;   // 20261011 ZJH 缺省求解方式
+    AsmSolved s;                          // 20261011 ZJH 结果
+    s.nPoints = nN;
+    align::AlignStatus eSolve = align::AlignStatus::Ok;
+    if (nN == 1) {
+        // 20261011 ZJH 单点 + 角度：BV 的 1v1 不用角度，这里用（裁定 Q1-e）——几何法，产品偏差角 = 目标角 − 对象角
+        const align::Pose po{comp.vecObj[0].vPos.dX, comp.vecObj[0].vPos.dY, comp.vecObj[0].dAngle};
+        const align::Pose pt{comp.vecTar[0].vPos.dX, comp.vecTar[0].vPos.dY, comp.vecTar[0].dAngle};
+        eSolve = align::solveGeometry(po, pt, solve, align::PlatformType::XYD, false, &s.poseProduct, &s.posePlatform);
+        s.nBranch = static_cast<int>(align::SolveBranch::Geometry);
+    } else if (!bRigid) {
+        // 20261011 ZJH 2…5：与 AlignEngine FACO 同一个函数、同一组缺省方式
+        align::AlignSolveResult res;
+        eSolve = align::solveAlign(comp.vecObj, comp.vecTar, layoutOf(nN), solve, align::PlatformType::XYD, false, &res);
+        s.poseProduct = res.poseProduct;
+        s.posePlatform = res.posePlatform;
+        s.nBranch = static_cast<int>(res.eBranch);
+    } else {
+        // 20261011 ZJH 6…8（或方法选了刚体）：刚体最小二乘（solveAlign 不收 6 点起），角度出来是 (−180, 180]，归一成 [−180, 180)
+        std::vector<align::Vec2> vecO, vecT;
+        for (int i = 0; i < nN; ++i) {
+            vecO.push_back(comp.vecObj[static_cast<std::size_t>(i)].vPos);
+            vecT.push_back(comp.vecTar[static_cast<std::size_t>(i)].vPos);
+        }
+        eSolve = align::solveOptimizePoints(vecO, vecT, align::AlignMoveType::XYD, align::PlatformType::XYD, align::RigidMethod::AverageDistance,
+                                            &s.poseProduct, &s.posePlatform);
+        s.poseProduct.dDeg = align::signedNormDeg(s.poseProduct.dDeg);
+        s.posePlatform.dDeg = align::signedNormDeg(s.posePlatform.dDeg);
+        s.nBranch = static_cast<int>(align::SolveBranch::Optimize);
+    }
+    if (eSolve != align::AlignStatus::Ok) {
+        return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "求解失败（%1）").arg(statusText(eSolve)));
+    }
+    Q_UNUSED(world);       // 20261011 ZJH 世界点里的位置名留给以后的点名（现在求解失败不分点）
+    if (pOut) *pOut = s;   // 20261011 ZJH 写出
+    return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+AsmErr asmJudge(const AsmWorldPoints& world, const AsmSolved& solved, const AsmJudgeSettings& set, AsmJudged* pOut, QString* pDetail) {
+    AsmJudged j;   // 20261011 ZJH 结果
+    const align::AlignStatus eOut = align::computeAlignOutputs(solved.poseProduct, solved.posePlatform, outputContextOf(world), &j.out);
+    if (eOut != align::AlignStatus::Ok) {
+        return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "输出换算失败（%1）").arg(statusText(eOut)));
+    }
+    j.bOverrun = align::isAxisMoveOverRun(j.out.posePlatformDisplay, set.limit);                     // 20261011 ZJH 超限判 C（有符号、严格不等）
+    j.bPrecOk = align::isAlignPrecisionFinished(j.out.poseProduct, j.out.posePlatformDisplay, set.prec);   // 20261011 ZJH 精度内（与闭环同一口径）
+    if (pOut) *pOut = j;   // 20261011 ZJH 写出
+    return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+AsmErr asmMotionOut(const AsmWorldPoints& world, const AsmSolved& solved, align::AlignOutputs* pOut, QString* pDetail) {
+    align::AlignOutputs o;   // 20261011 ZJH P / C / O / A
+    const align::AlignStatus eOut = align::computeAlignOutputs(solved.poseProduct, solved.posePlatform, outputContextOf(world), &o);
+    if (eOut != align::AlignStatus::Ok) {
+        return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "输出换算失败（%1）").arg(statusText(eOut)));
+    }
+    if (pOut) *pOut = o;   // 20261011 ZJH 写出
+    return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+}   // namespace quartz::assembly

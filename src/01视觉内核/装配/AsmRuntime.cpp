@@ -1,10 +1,12 @@
 // 20261010 ZJH Q1-5 装配运行时与运行时目录（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§5.8）
 #include "AsmRuntime.h"
+#include "Audit.h"            // 20261011 ZJH Q2a 评审 I3：改补偿量记审计
 #include "Clock.h"            // foundation::nowUs：节点开始时刻
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
 #include <atomic>             // 20261010 ZJH 评审 C1：实例编号计数
+#include <cmath>              // 20261011 ZJH Q2a 评审 I3：std::isfinite
 
 namespace quartz::assembly {
 
@@ -37,6 +39,15 @@ bool AsmRuntime::open(QStringList* pWarnings) {
     strWarn.clear();
     m_calib.load(&strWarn);                       // 20261010 ZJH 标定
     if (!strWarn.isEmpty()) lstWarn << strWarn;
+    // 20261011 ZJH Q2a-T4 Q1 的旧标定（按位置名）按当前拍照位置表迁成「相机/用途」，迁完立即落盘 version 2（原文件另存 .v1）：
+    // 拖到下一次标定才存的话，这期间位置一改名，下次启动旧条目就按新名字对不上了——Q1 M4 要防的正是这个
+    if (m_calib.legacyCount() > 0) {
+        m_calib.migrateLegacy(def(), &lstWarn);   // 20261011 ZJH 迁（丢掉 / 冲突的告警追加进来）
+        QString strErr;                           // 20261011 ZJH 落盘失败的原因
+        if (!m_calib.save(&strErr)) {
+            lstWarn << QCoreApplication::translate("AsmRuntime", "旧标定迁成新格式后落盘失败（%1）：这次照常用，下次启动再迁一次").arg(strErr);
+        }
+    }
     for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 刚读进来：与盘上一致，不必再写
     if (pWarnings) *pWarnings = lstWarn;   // 20261010 ZJH 交回告警
@@ -141,7 +152,18 @@ void AsmRuntime::noteNodeStart(quint64 nRunSeq, const QString& strNode) {
     QMutexLocker lock(&m_mutex);               // 20261010 ZJH 锁
     Pending& p = pendingOf(nRunSeq);           // 20261010 ZJH 这一轮
     p.mapStartUs.insert(strNode, nNow);        // 20261010 ZJH 记下
+    if (!p.lstStarted.contains(strNode)) p.lstStarted << strNode;   // 20261011 ZJH Q2a-T8 开跑顺序（卡片逐段亮起用）
     if (p.nFirstUs < 0 || nNow < p.nFirstUs) p.nFirstUs = nNow;   // 20261010 ZJH 本轮最早开跑的时刻
+}
+
+QStringList AsmRuntime::liveNodes() const {
+    QMutexLocker lock(&m_mutex);   // 20261011 ZJH 锁
+    // 20261011 ZJH 最新一轮（轮次号最大）里已开跑的节点；一轮收尾（finishRun）时它从攒着的表里取走，自然就空了
+    for (auto it = m_mapPending.cend(); it != m_mapPending.cbegin();) {
+        --it;
+        if (!it.value().lstStarted.isEmpty()) return it.value().lstStarted;
+    }
+    return QStringList();   // 20261011 ZJH 没有在跑的轮次
 }
 
 void AsmRuntime::noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub) {
@@ -157,6 +179,7 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     {
         QMutexLocker lock(&m_mutex);              // 20261010 ZJH 锁
         p = m_mapPending.take(rec.nRunSeq);       // 20261010 ZJH 取走（成条后不再留）
+        m_mapRound.remove(rec.nRunSeq);           // 20261011 ZJH Q2a-T3 本轮上下文用完即清
         strProduct = m_def.productName();
     }
     AsmTraceEntry e;                              // 20261010 ZJH 这一条
@@ -204,6 +227,84 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
 
 void AsmRuntime::setPersist(bool bOn) {
     m_bPersist.store(bOn);   // 20261010 ZJH 落不落盘
+}
+
+void AsmRuntime::setNodeParams(const QString& strNode, const abi::ParamSet& params) {
+    QMutexLocker lock(&m_mutex);              // 20261011 ZJH 锁
+    m_mapNodeParams.insert(strNode, params);  // 20261011 ZJH 整份换
+}
+
+void AsmRuntime::setNodeParam(const QString& strNode, const QString& strKey, const QVariant& value) {
+    QMutexLocker lock(&m_mutex);              // 20261011 ZJH 锁
+    m_mapNodeParams[strNode].set(strKey, value);   // 20261011 ZJH 一键（节点没有就建一份）
+}
+
+abi::ParamSet AsmRuntime::nodeParams(const QString& strNode) const {
+    QMutexLocker lock(&m_mutex);               // 20261011 ZJH 锁
+    return m_mapNodeParams.value(strNode);     // 20261011 ZJH 拷贝（没有 = 空）
+}
+
+AsmRound AsmRuntime::round(quint64 nRunSeq) const {
+    QMutexLocker lock(&m_mutex);          // 20261011 ZJH 锁
+    return m_mapRound.value(nRunSeq);     // 20261011 ZJH 拷贝（没有 = 全空）
+}
+
+void AsmRuntime::updateRound(quint64 nRunSeq, const std::function<void(AsmRound&)>& fn) {
+    QMutexLocker lock(&m_mutex);                                 // 20261011 ZJH 锁
+    // 20261011 ZJH 最多留 8 轮（同追踪的口径）：没收尾的轮次（超时、被拒）不让它越攒越多，先丢最旧的
+    if (!m_mapRound.contains(nRunSeq) && m_mapRound.size() >= kMaxPending) m_mapRound.erase(m_mapRound.begin());
+    if (fn) fn(m_mapRound[nRunSeq]);                             // 20261011 ZJH 改这一轮
+}
+
+void AsmRuntime::noteCapsule(const AsmCapsule& cap) {
+    QMutexLocker lock(&m_mutex);              // 20261011 ZJH 锁
+    m_mapCapsules.insert(cap.strNode, cap);   // 20261011 ZJH 每节点留最近一份（同名覆盖）
+}
+
+bool AsmRuntime::capsule(const QString& strNode, AsmCapsule* pOut) const {
+    QMutexLocker lock(&m_mutex);                          // 20261011 ZJH 锁
+    const auto it = m_mapCapsules.constFind(strNode);     // 20261011 ZJH 找
+    if (it == m_mapCapsules.cend()) return false;         // 20261011 ZJH 没跑过
+    if (pOut) *pOut = it.value();                         // 20261011 ZJH 拷出
+    return true;                                          // 20261011 ZJH 有
+}
+
+bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {
+    // 20261011 ZJH 行：组 0–24 / 基础补偿 / 目标补偿；目标补偿只有 X / Y（平台坐标系平移，角度不用）
+    const bool bGroup = nRow >= 0 && nRow < kAsmOffsetGroups;   // 20261011 ZJH 是不是一个补偿组
+    if (!bGroup && nRow != kAsmOffsetRowBase && nRow != kAsmOffsetRowTarget) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿行 %1 越界（组 0–%2、基础、目标）").arg(nRow).arg(kAsmOffsetGroups - 1);
+        return false;
+    }
+    if (nAxis < 0 || nAxis > 2 || (nRow == kAsmOffsetRowTarget && nAxis == 2)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿轴 %1 不对（X / Y / D；目标补偿只有 X / Y）").arg(nAxis);
+        return false;
+    }
+    if (!std::isfinite(dValue)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿量必须是有限数");
+        return false;
+    }
+    double dOld = 0.0;   // 20261011 ZJH 改前（审计用）
+    m_vars.update([&](AsmVarsData& d) {
+        // 20261011 ZJH 取要改的那一份（组号越界前面已拒；旧文件只有几组时补足到 25 组）
+        if (d.vecOffsetGroups.size() < kAsmOffsetGroups) d.vecOffsetGroups.resize(kAsmOffsetGroups);
+        align::OffsetEntry& e = bGroup ? d.vecOffsetGroups[nRow] : (nRow == kAsmOffsetRowBase ? d.baseOffset : d.targetOffset);
+        double& dRef = nAxis == 0 ? e.dX : (nAxis == 1 ? e.dY : e.dD);   // 20261011 ZJH 那一个轴
+        dOld = dRef;
+        dRef = dValue;
+    });
+    // 20261011 ZJH 记审计（照旧中文）：哪一行哪一轴、改前 → 改后
+    const QString strRow = bGroup ? QStringLiteral("组%1").arg(nRow) : (nRow == kAsmOffsetRowBase ? QStringLiteral("基础补偿") : QStringLiteral("目标补偿"));   // i18n: skip（审计）
+    const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（审计）
+    foundation::Audit::record(QStringLiteral("补偿量 %1/%2/%3.%4").arg(m_strStation, m_vars.product(), strRow, strAxis),   // i18n: skip（审计）
+                              QString::number(dOld, 'g', 12), QString::number(dValue, 'g', 12));
+    // 20261011 ZJH 立即落盘（不等一轮收尾：调机时改了就要留下）；落盘失败改动保留，说明交回
+    QString strSaveErr;
+    if (!m_vars.save(&strSaveErr)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "补偿量已改，但落盘失败（%1）：下一轮收尾再落").arg(strSaveErr);
+        return false;
+    }
+    return true;   // 20261011 ZJH 成功
 }
 
 void AsmRuntimeDirectory::add(std::shared_ptr<AsmRuntime> pRuntime) {

@@ -1,0 +1,429 @@
+// 20261011 ZJH Q2a-T5 装配标定（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §4、§7、裁定 Q2a-4 / Q2a-5）的规格用例。
+//
+// 压舱的几条：
+//   ① φ = H 左上 2×2 极分解的旋转角：纯旋转、各向异性缩放、镜像各一；退化的 H 报不出来；
+//   ② 按拍照位置表分组：每台相机取点号最小的对象位置；没有对象位置的相机报配置错并点名；
+//   ③ 虚拟场景里按走位序列拍出的 12 个像点（不带噪声）→ 求出的 H 与真标定逐位吻合，像素换世界的映射与真标定一致（B 与 m 成对等价）、φ = 相机转角；
+//      求精之后 B 不变；
+//   ④ 定位噪声 σ = 0.05 px（D 步长 2°）：基准 Mark 的世界位置误差 ≤ 0.05 mm；
+//   ⑤ 镜像标定：像素 → 世界把图里的角度取反再加 φ（单点求解的角度靠它）。
+#include <doctest/doctest.h>
+#include "AlignHomography.h" // align::projectH：用标定把像素换世界
+#include "AsmCalibCore.h"    // 被测：标定纯函数
+#include "AsmPipeline.h"     // 被测：像素 → 世界的镜像角度
+#include "AsmTestSupport.h"  // 虚拟场景
+#include <algorithm>         // std::max
+#include <cmath>
+#include <limits>
+
+using namespace quartz::assembly;
+using quartz::align::Axis3;
+using quartz::align::CalibInfo;
+using quartz::align::Homography;
+using quartz::align::Vec2;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;   // 20261011 ZJH π
+
+// 20261011 ZJH 左上 2×2 为 [[a, b], [c, d]]、平移为 0 的 H
+Homography hOf(double a, double b, double c, double d) {
+    Homography h;                            // 20261011 ZJH 结果
+    h.arrH = {a, b, 0.0, c, d, 0.0, 0.0, 0.0, 1.0};
+    return h;
+}
+
+// 20261011 ZJH 一个拍照位置
+AsmPosition posOf(const QString& strName, const QString& strCamera, AsmRole eRole, int nPoint) {
+    AsmPosition p;   // 20261011 ZJH 结果
+    p.strName = strName;
+    p.strCamera = strCamera;
+    p.eRole = eRole;
+    p.nPoint = nPoint;
+    p.strStation = QStringLiteral("装配1·") + strName;
+    return p;
+}
+
+// 20261011 ZJH 用虚拟场景「走一遍」：按走位序列逐个轴位算对象 Mark 的像素（点 p 在相机 p 里），求精按当前 B 估计滚出来
+AsmCalibCamWalk walkInScene(quartz::test::AsmVirtualScene& scene, int nPoint, const Axis3& base, const AsmCalibWalkSettings& s) {
+    const quartz::align::PlatformParam plat;   // 20261011 ZJH XYD、轴向与场景同（+1, −1, −1）
+    AsmCalibCamWalk w;                          // 20261011 ZJH 结果
+    w.strCamera = QStringLiteral("相机%1").arg(nPoint);
+    w.strPosition = QStringLiteral("对象%1").arg(nPoint);
+    w.nImageW = scene.vecCam.at(static_cast<std::size_t>(nPoint - 1)).nWidth;
+    w.nImageH = scene.vecCam.at(static_cast<std::size_t>(nPoint - 1)).nHeight;
+    std::vector<Axis3> vecPlan;   // 20261011 ZJH 12 个走位
+    QString strWhy;
+    REQUIRE_MESSAGE(asmCalibWalkPlan(base, s, plat, &vecPlan, &strWhy) == AsmErr::None, strWhy.toStdString());
+    REQUIRE(vecPlan.size() == 12u);
+    for (const Axis3& a : vecPlan) {
+        double dX = 0.0, dY = 0.0, dDeg = 0.0;   // 20261011 ZJH 像素与角度
+        scene.markPixel(nPoint, nPoint, false, a, &dX, &dY, &dDeg);
+        w.vecImg.push_back(Vec2{dX, dY});
+        w.vecAxes.push_back(a);
+    }
+    // 20261011 ZJH 求精：第 k 次用前 k 次求精之后的 B 估计出 3 个轴位
+    for (int k = 0; k < s.nRefineTimes; ++k) {
+        AsmCalibCamResult cur;   // 20261011 ZJH 到目前为止的解
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &cur, &strWhy, k) == AsmErr::None, strWhy.toStdString());
+        std::vector<Axis3> vecRef;   // 20261011 ZJH 3 个求精轴位
+        REQUIRE_MESSAGE(asmCalibRefinePlan(base, cur.info.vBenchPlatform, s, plat, &vecRef, &strWhy) == AsmErr::None, strWhy.toStdString());
+        REQUIRE(vecRef.size() == 3u);
+        std::vector<Vec2> vecImg;   // 20261011 ZJH 3 个像点
+        for (const Axis3& a : vecRef) {
+            double dX = 0.0, dY = 0.0, dDeg = 0.0;
+            scene.markPixel(nPoint, nPoint, false, a, &dX, &dY, &dDeg);
+            vecImg.push_back(Vec2{dX, dY});
+        }
+        w.vecRefine.push_back(vecImg);
+    }
+    return w;   // 20261011 ZJH 返回
+}
+
+// 20261011 ZJH 一份标定把像素 p 换到世界：rotCenter(Q) + B + H(p − m)（XYD、相机固定；与对位库的运行换算同一个式子，不扣轴位差）
+Vec2 worldOf(const quartz::test::AsmVirtualScene& scene, const CalibInfo& c, const Vec2& p) {
+    Vec2 d;   // 20261011 ZJH H(p − m)
+    REQUIRE(quartz::align::projectH(c.h, p - c.vBenchImage, &d));
+    return scene.rotCenter(c.axisBench) + c.vBenchPlatform + d;
+}
+
+}   // namespace
+
+TEST_CASE("Q2a-T5 φ: 由 H 的极分解求旋转角——纯旋转、各向异性缩放、镜像；退化的 H 报不出来") {
+    AsmPhi phi;   // 20261011 ZJH 结果
+    // 20261011 ZJH 纯旋转 + 等比缩放：H = 0.01·R(30°)
+    const double r30 = 30.0 * kPi / 180.0;
+    REQUIRE(asmPhiFromH(hOf(0.01 * std::cos(r30), -0.01 * std::sin(r30), 0.01 * std::sin(r30), 0.01 * std::cos(r30)), &phi));
+    CHECK(phi.dDeg == doctest::Approx(30.0).epsilon(1e-12));
+    CHECK_FALSE(phi.bMirror);
+    // 20261011 ZJH 各向异性缩放：H = R(−12°)·diag(0.01, 0.012)——极分解的 R 仍是 −12°
+    const double rm12 = -12.0 * kPi / 180.0;
+    const double c = std::cos(rm12), s = std::sin(rm12);
+    REQUIRE(asmPhiFromH(hOf(c * 0.01, -s * 0.012, s * 0.01, c * 0.012), &phi));
+    CHECK(phi.dDeg == doctest::Approx(-12.0).epsilon(1e-12));
+    CHECK_FALSE(phi.bMirror);
+    // 20261011 ZJH 镜像：H = 0.01·R(25°)·diag(1, −1) = 0.01·[[cos, sin], [sin, −cos]]——反射轴角 25°
+    const double r25 = 25.0 * kPi / 180.0;
+    REQUIRE(asmPhiFromH(hOf(0.01 * std::cos(r25), 0.01 * std::sin(r25), 0.01 * std::sin(r25), -0.01 * std::cos(r25)), &phi));
+    CHECK(phi.dDeg == doctest::Approx(25.0).epsilon(1e-12));
+    CHECK(phi.bMirror);
+    CalibInfo mirrored;   // 20261011 ZJH 镜像判定给像素 → 世界用
+    mirrored.h = hOf(0.01 * std::cos(r25), 0.01 * std::sin(r25), 0.01 * std::sin(r25), -0.01 * std::cos(r25));
+    CHECK(asmCalibMirrored(mirrored));
+    CHECK_FALSE(asmCalibMirrored(CalibInfo()));   // 20261011 ZJH 单位阵不镜像
+    // 20261011 ZJH 退化：全零、秩 1、非有限
+    CHECK_FALSE(asmPhiFromH(hOf(0.0, 0.0, 0.0, 0.0), &phi));
+    CHECK_FALSE(asmPhiFromH(hOf(1.0, 2.0, 2.0, 4.0), &phi));
+    CHECK_FALSE(asmPhiFromH(hOf(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0, 1.0), &phi));
+}
+
+TEST_CASE("Q2a-T5 标定分组: 每台相机取点号最小的对象位置（按相机在表里出现的顺序）；没有对象位置的相机报配置错并点名") {
+    AssemblyDef def;
+    def.vecPositions = {posOf(QStringLiteral("目标1"), QStringLiteral("相机A"), AsmRole::Target, 1),
+                        posOf(QStringLiteral("对象2"), QStringLiteral("相机A"), AsmRole::Object, 2),
+                        posOf(QStringLiteral("对象1"), QStringLiteral("相机A"), AsmRole::Object, 1),
+                        posOf(QStringLiteral("目标2"), QStringLiteral("相机B"), AsmRole::Target, 2),
+                        posOf(QStringLiteral("对象3"), QStringLiteral("相机B"), AsmRole::Object, 3)};
+    QVector<AsmCalibTarget> vec;
+    QString strWhy;
+    REQUIRE_MESSAGE(asmCalibTargets(def, &vec, &strWhy) == AsmErr::None, strWhy.toStdString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0].strCamera == QStringLiteral("相机A"));
+    CHECK(vec[0].pos.strName == QStringLiteral("对象1"));   // 20261011 ZJH 点号最小，不是表里先出现的对象2
+    CHECK(vec[1].strCamera == QStringLiteral("相机B"));
+    CHECK(vec[1].pos.strName == QStringLiteral("对象3"));
+    // 20261011 ZJH 相机C 只有目标位置
+    def.vecPositions.push_back(posOf(QStringLiteral("目标4"), QStringLiteral("相机C"), AsmRole::Target, 4));
+    CHECK(asmCalibTargets(def, &vec, &strWhy) == AsmErr::Config);
+    CHECK(strWhy.contains(QStringLiteral("相机C")));
+    // 20261011 ZJH 表空
+    def.vecPositions.clear();
+    CHECK(asmCalibTargets(def, &vec, &strWhy) == AsmErr::Config);
+    CHECK_FALSE(strWhy.isEmpty());
+}
+
+TEST_CASE("Q2a-T5 标定求解: 虚拟场景按走位拍出的 12 个像点（无噪声）→ H 与真标定逐位吻合、像素换世界与真标定一致、φ = 相机转角、残差为零、评价全 OK") {
+    quartz::test::AsmVirtualScene scene;
+    scene.setupPoints(2, 0.3, -0.2, 0.8);
+    const Axis3 base{0.4, -0.3, 0.2};   // 20261011 ZJH 基准轴位（不取 0：Q 要真起作用）
+    AsmCalibWalkSettings s;             // 20261011 ZJH 缺省步长 0.2 / 0.2 / 0.5
+    for (int p = 1; p <= 2; ++p) {
+        INFO("点 ", p);
+        const AsmCalibCamWalk w = walkInScene(scene, p, base, s);
+        AsmCalibCamResult r;
+        QString strWhy;
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 1760000000789, &r, &strWhy) == AsmErr::None, strWhy.toStdString());
+        const CalibInfo truth = scene.trueCalib(p, base);   // 20261011 ZJH 真标定（m = 图心）
+        // 20261011 ZJH 逐元素绝对差 ≤ 1e-12（主元 0.01 量级 → 相对 1e-10；平移与射影项真值为 0，拟合出 1e-15 量级的数值噪声）
+        for (std::size_t i = 0; i < 9; ++i) CHECK(std::fabs(r.info.h.arrH[i] - truth.h.arrH[i]) <= 1e-12);
+        // 20261011 ZJH B 与 m 成对等价：任意像素换出来的世界坐标一致
+        for (const Vec2& px : {Vec2{100.0, 200.0}, Vec2{1224.0, 1024.0}, Vec2{2300.0, 1900.0}}) {
+            const Vec2 got = worldOf(scene, r.info, px), want = worldOf(scene, truth, px);
+            CHECK(got.dX == doctest::Approx(want.dX).epsilon(1e-9).scale(1.0));
+            CHECK(got.dY == doctest::Approx(want.dY).epsilon(1e-9).scale(1.0));
+        }
+        CHECK(r.info.axisBench.dX == base.dX);   // 20261011 ZJH Q = 基准轴位
+        CHECK(r.info.axisBench.dD == base.dD);
+        CHECK(r.info.dImageToPlatformDeg == doctest::Approx(scene.vecCam[static_cast<std::size_t>(p - 1)].dRotDeg).epsilon(1e-9));   // 20261011 ZJH φ
+        CHECK_FALSE(r.bMirror);
+        CHECK(r.info.bValid);
+        CHECK(r.bEvalOk);
+        // 20261011 ZJH 附带：12 个轴位原样、9 个残差为零、来源位置与时刻
+        REQUIRE(r.extra.vecAxes.size() == 12);
+        CHECK(r.extra.vecAxes[1].dX == w.vecAxes[1].dX);
+        REQUIRE(r.extra.vecResidual.size() == 9);
+        CHECK(r.extra.dMaxResidual < 1e-9);
+        CHECK(r.extra.strPosition == QStringLiteral("对象%1").arg(p));
+        CHECK(r.extra.nTsMs == 1760000000789);
+        CHECK(r.strCamera == QStringLiteral("相机%1").arg(p));
+    }
+}
+
+TEST_CASE("Q2a-T5 标定求解: 求精两次（无噪声）——B 不变、求精增量为零；求精角越界在走位前就报配置错") {
+    quartz::test::AsmVirtualScene scene;
+    scene.setupPoints(1, 0.3, -0.2, 0.8);
+    const Axis3 base{0.0, 0.0, 0.0};
+    AsmCalibWalkSettings s;
+    s.nRefineTimes = 2;      // 20261011 ZJH 求精两次
+    s.dRefineDeg = 1.0;      // 20261011 ZJH 求精角 1°
+    const AsmCalibCamWalk w = walkInScene(scene, 1, base, s);
+    REQUIRE(w.vecRefine.size() == 2u);
+    AsmCalibCamResult r0, r2;   // 20261011 ZJH 不求精 / 求精两次
+    QString strWhy;
+    REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &r0, &strWhy, 0) == AsmErr::None, strWhy.toStdString());
+    REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &r2, &strWhy) == AsmErr::None, strWhy.toStdString());
+    CHECK(r2.info.vBenchPlatform.dX == doctest::Approx(r0.info.vBenchPlatform.dX).epsilon(1e-9).scale(1.0));
+    CHECK(r2.info.vBenchPlatform.dY == doctest::Approx(r0.info.vBenchPlatform.dY).epsilon(1e-9).scale(1.0));
+    CHECK(std::hypot(r2.info.vRefineOffset.dX, r2.info.vRefineOffset.dY) < 1e-9);
+    // 20261011 ZJH 求精角 180°：求精分母为零，走位前就拒绝
+    s.dRefineDeg = 180.0;
+    std::vector<Axis3> vecRef;
+    CHECK(asmCalibRefinePlan(base, r0.info.vBenchPlatform, s, quartz::align::PlatformParam(), &vecRef, &strWhy) == AsmErr::Config);
+    CHECK_FALSE(strWhy.isEmpty());
+}
+
+TEST_CASE("Q2a-T5 标定求解: 定位噪声 σ = 0.05 px（XY 步长 0.5 mm、D 步长 2°）——20 组噪声里基准 Mark 的世界位置误差最大也 ≤ 0.05 mm") {
+    // 20261011 ZJH 误差的大头是「H 的角度误差 × Mark 离旋转中心的距离（这里约 36 mm）」再经 (R−I)⁻¹ 放大：
+    // XY 步长 0.2 mm（20 px）时 H 的角度误差约 0.0008 rad，B 会差到 0.07 mm；步长 0.5 mm、转 ±2° 时压到 0.05 mm 以内
+    AsmCalibWalkSettings s;
+    s.dStepX = 0.5;   // 20261011 ZJH XY 步长 0.5 mm（50 px）
+    s.dStepY = 0.5;
+    s.dStepD = 2.0;   // 20261011 ZJH 转 ±2°（0.5° 时 (R−I)⁻¹ 放大 115 倍，2° 时 29 倍）
+    const Axis3 base{0.0, 0.0, 0.0};
+    double dWorst = 0.0;      // 20261011 ZJH 20 组里最大的误差
+    double dWorstRes = 0.0;   // 20261011 ZJH 20 组里最大的拟合残差
+    for (unsigned nSeed = 1; nSeed <= 20; ++nSeed) {
+        quartz::test::AsmVirtualScene scene;
+        scene.setupPoints(2, 0.3, -0.2, 0.8);
+        scene.dNoisePx = 0.05;            // 20261011 ZJH 定位噪声
+        scene.rng.seed(20261011u + nSeed);   // 20261011 ZJH 每组换种子（可复现）
+        for (int p = 1; p <= 2; ++p) {
+            const AsmCalibCamWalk w = walkInScene(scene, p, base, s);
+            AsmCalibCamResult r;
+            QString strWhy;
+            REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &r, &strWhy) == AsmErr::None, strWhy.toStdString());
+            // 20261011 ZJH 基准 Mark（对象 Mark 在基准轴位）的真像素 → 用求出的标定换世界，与真位置比
+            const Vec2 truthWorld = scene.objectWorld(p, base);
+            const Vec2 truthPx = scene.worldToPixel(p, truthWorld);
+            const Vec2 got = worldOf(scene, r.info, truthPx);
+            dWorst = std::max(dWorst, std::hypot(got.dX - truthWorld.dX, got.dY - truthWorld.dY));
+            dWorstRes = std::max(dWorstRes, r.extra.dMaxResidual);
+        }
+    }
+    INFO("最大误差 ", dWorst, " mm，最大拟合残差 ", dWorstRes, " mm");
+    CHECK(dWorst <= 0.05);
+    CHECK(dWorstRes < 0.005);   // 20261011 ZJH H 的拟合残差：0.05 px × 0.01 mm/px 的几倍
+}
+
+TEST_CASE("Q2a-T5 像素→世界: 镜像标定把图里的角度取反再加 φ（单点的角度靠它）；不镜像照旧 θ + φ") {
+    // 20261011 ZJH 一个点：目标与对象在同一台相机里，对象的图里角度 10°
+    auto inputWith = [](const CalibInfo& c) {
+        AsmComputeIn in;   // 20261011 ZJH 输入
+        for (AsmRole eRole : {AsmRole::Target, AsmRole::Object}) {
+            AsmPointIn pt;
+            pt.nPoint = 1;
+            pt.bValid = true;
+            pt.img.vPos = Vec2{1224.0, 1024.0};
+            pt.img.dAngle = eRole == AsmRole::Object ? 10.0 : 0.0;
+            pt.calib = c;
+            pt.strPosition = eRole == AsmRole::Object ? QStringLiteral("对象1") : QStringLiteral("目标1");
+            (eRole == AsmRole::Target ? in.vecTargets : in.vecObjects).push_back(pt);
+        }
+        return in;
+    };
+    const double r25 = 25.0 * kPi / 180.0;
+    CalibInfo c;   // 20261011 ZJH 镜像标定，φ = 25°
+    c.h = hOf(0.01 * std::cos(r25), 0.01 * std::sin(r25), 0.01 * std::sin(r25), -0.01 * std::cos(r25));
+    c.vBenchImage = Vec2{1224.0, 1024.0};
+    c.dImageToPlatformDeg = 25.0;
+    c.bValid = true;
+    AsmWorldPoints w;
+    QString strWhy;
+    REQUIRE_MESSAGE(asmPixelToWorld(inputWith(c), &w, &strWhy) == AsmErr::None, strWhy.toStdString());
+    CHECK(w.vecObj[0].dAngle == doctest::Approx(15.0));   // 20261011 ZJH φ − θ = 25 − 10
+    CHECK(w.vecTar[0].dAngle == doctest::Approx(25.0));   // 20261011 ZJH φ − 0
+    // 20261011 ZJH 不镜像：θ + φ
+    c.h = hOf(0.01 * std::cos(r25), -0.01 * std::sin(r25), 0.01 * std::sin(r25), 0.01 * std::cos(r25));
+    REQUIRE_MESSAGE(asmPixelToWorld(inputWith(c), &w, &strWhy) == AsmErr::None, strWhy.toStdString());
+    CHECK(w.vecObj[0].dAngle == doctest::Approx(35.0));
+}
+
+// ============================================================================
+// 20261011 ZJH 标定三节点与动作 6（设计 §4.2、§7）：在虚拟场景 + 仿真平台上按「标定」动作跑主干
+// ============================================================================
+
+namespace {
+
+// 20261011 ZJH 把运行时里全部「相机/用途」的标定作废（模拟没标定过的工位）
+void voidAllCalibs(quartz::test::AsmStepRig& rig) {
+    for (const AsmPosition& p : rig.def.vecPositions) rig.pRt->calib().setCalibFor(p.strCamera, p.eRole, CalibInfo());   // 20261011 ZJH 缺省 bValid = 假
+}
+
+// 20261011 ZJH 两份标定的 H 逐元素差的最大值
+double hDiff(const CalibInfo& a, const CalibInfo& b) {
+    double d = 0.0;   // 20261011 ZJH 最大差
+    for (std::size_t i = 0; i < 9; ++i) d = std::max(d, std::fabs(a.h.arrH[i] - b.h.arrH[i]));
+    return d;
+}
+
+}   // namespace
+
+TEST_CASE("Q2a-T5 标定动作: N = 2 按「标定」走一遍——存进「相机/对象」与「相机/目标」、H 与真标定吻合、12 点各拍一次、目标 Mark 作废、平台回到基准、落盘、追踪有子步") {
+    quartz::test::AsmStepRig rig(2);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});   // 20261011 ZJH 用例不等平台稳定
+    REQUIRE(rig.run(AsmAction::Target).bOk);                                 // 20261011 ZJH 先拍一次目标：标定之后应被作废
+    REQUIRE(rig.pRt->vars().snapshot().mapTargets.value(1).bValid);
+    voidAllCalibs(rig);                                                      // 20261011 ZJH 从没标定起
+    const Axis3 a0 = rig.pStage->axis();                                     // 20261011 ZJH 基准轴位
+    const int nSnaps0 = rig.pPort->snaps();                                  // 20261011 ZJH 端口拍了几次（一次并行拍算一次）
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+        CHECK(t.scalar(strNode + QStringLiteral(".ok")).value(0).toBool());
+    }
+    CHECK(rig.pPort->snaps() - nSnaps0 == 12);   // 20261011 ZJH 12 个走位点各拍一次（两台相机一起拍）
+    const Axis3 aEnd = rig.pStage->axis();       // 20261011 ZJH 走完回到基准
+    CHECK(aEnd.dX == doctest::Approx(a0.dX));
+    CHECK(aEnd.dY == doctest::Approx(a0.dY));
+    CHECK(aEnd.dD == doctest::Approx(a0.dD));
+    for (int p = 1; p <= 2; ++p) {
+        INFO("相机", p);
+        const QString strCam = QStringLiteral("相机%1").arg(p);
+        CalibInfo obj, tar;
+        REQUIRE(rig.pRt->calib().calibFor(strCam, AsmRole::Object, &obj));
+        REQUIRE(rig.pRt->calib().calibFor(strCam, AsmRole::Target, &tar));   // 20261011 ZJH 目标沿用对象（缺省开）
+        CHECK(obj.bValid);
+        CHECK(hDiff(obj, rig.scene.trueCalib(p, a0)) <= 1e-12);
+        CHECK(hDiff(tar, obj) == 0.0);
+        AsmCalibExtra ex;
+        REQUIRE(rig.pRt->calib().extraFor(strCam, AsmRole::Object, &ex));
+        CHECK(ex.strPosition == QStringLiteral("对象%1").arg(p));
+        CHECK(ex.vecAxes.size() == 12);
+        CHECK(ex.nTsMs > 0);
+    }
+    // 20261011 ZJH 目标 Mark 作废（标定换了，旧的目标像点换出来的世界坐标不再可信——同 BV FCLB）
+    const AsmVarsData v = rig.pRt->vars().snapshot();
+    CHECK_FALSE(v.mapTargets.value(1).bValid);
+    CHECK_FALSE(v.mapTargets.value(2).bValid);
+    // 20261011 ZJH 已落盘：另一个实例读回四份
+    AsmCalibStore again(rig.pRt->calib().filePath());
+    QString strWarn;
+    REQUIRE(again.load(&strWarn));
+    CHECK(again.keys().size() == 4);
+    // 20261011 ZJH 结果表：求解出两台相机；追踪：标定走位下挂走位子步
+    CHECK(t.scalar(QStringLiteral("标定求解.camera")) == QVariantList{QStringLiteral("相机1"), QStringLiteral("相机2")});
+    const QVector<AsmTraceEntry> vecTrace = rig.pRt->trace().snapshot();
+    REQUIRE_FALSE(vecTrace.isEmpty());
+    const AsmTraceEntry& e = vecTrace.last();
+    CHECK(e.eAction == AsmAction::Calibrate);
+    int nWalkSubs = 0;   // 20261011 ZJH 走位子步个数
+    for (const AsmTraceNode& n : e.vecNodes) {
+        if (n.strNode == trunk::kCalibWalk) nWalkSubs = static_cast<int>(n.vecSub.size());
+    }
+    CHECK(nWalkSubs >= 12);
+}
+
+TEST_CASE("Q2a-T5 标定动作: 作废标定后全流程报没有标定；按「标定」走一遍之后全流程收敛、复检残差 < 0.005 mm / 0.005°（N = 1 / 2）") {
+    for (int n : {1, 2}) {
+        INFO("N = ", n);
+        quartz::test::AsmStepRig rig(n);
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+        voidAllCalibs(rig);
+        quartz::abi::ResultTable t0;
+        rig.run(AsmAction::Full, &t0);
+        CHECK_FALSE(t0.scalar(QStringLiteral("闭环对位.ok")).value(0).toBool());
+        CHECK(t0.scalar(QStringLiteral("闭环对位.err")).value(0).toInt() == static_cast<int>(AsmErr::NoCalib));
+        REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+        quartz::abi::ResultTable t;
+        rig.run(AsmAction::Full, &t);
+        CHECK(t.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+        CHECK(t.scalar(QStringLiteral("复检.ok")).value(0).toBool());
+        double dMm = 0.0, dDeg = 0.0;   // 20261011 ZJH 场景里的真实残差
+        rig.scene.residual(rig.pStage->axis(), &dMm, &dDeg);
+        CHECK(dMm < 0.005);
+        CHECK(dDeg < 0.005);
+    }
+}
+
+TEST_CASE("Q2a-T5 标定动作: 有相机没有对象位置——标定走位报配置错并点名，平台不动、不拍") {
+    quartz::test::AsmStepRig rig(1);
+    AssemblyDef def = rig.pRt->def();
+    def.vecPositions[0].strCamera = QStringLiteral("相机9");   // 20261011 ZJH 目标1 换到一台只看目标的相机
+    rig.pRt->setDef(def);
+    const Axis3 a0 = rig.pStage->axis();
+    const int nSnaps0 = rig.pPort->snaps();
+    const int nMoves0 = rig.pStage->moveCount();
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pWalk != nullptr);
+    CHECK(pWalk->strErr.contains(QStringLiteral("相机9")));
+    CHECK(t.scalar(QStringLiteral("标定走位.err")).value(0).toInt() == static_cast<int>(AsmErr::Config));
+    CHECK(rig.pPort->snaps() == nSnaps0);
+    CHECK(rig.pStage->moveCount() == nMoves0);
+    CHECK(rig.pStage->axis().dX == a0.dX);
+    CHECK_FALSE(t.scalar(QStringLiteral("存标定.ok")).value(0).toBool());   // 20261011 ZJH 下游跟着不成
+}
+
+TEST_CASE("Q2a-T5 标定动作: 「目标沿用对象」关掉——只写「相机/对象」，目标的标定与目标 Mark 都不动") {
+    quartz::test::AsmStepRig rig(1);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    rig.setParams(trunk::kCalibSave, {{QStringLiteral("targetFollowsObject"), false}});
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    CalibInfo tarBefore;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &tarBefore));
+    rig.pRt->calib().setCalibFor(QStringLiteral("相机1"), AsmRole::Object, CalibInfo());   // 20261011 ZJH 对象那份先作废：看得出标定之后写了新的
+    REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+    CalibInfo obj, tar;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, &obj));
+    CHECK(obj.bValid);
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &tar));
+    CHECK(tar.vBenchPlatform.dX == tarBefore.vBenchPlatform.dX);   // 20261011 ZJH 目标那份原样
+    CHECK(tar.vBenchImage.dX == tarBefore.vBenchImage.dX);
+    CHECK(rig.pRt->vars().snapshot().mapTargets.value(1).bValid);   // 20261011 ZJH 目标 Mark 不作废
+}
+
+TEST_CASE("Q2a-T5 标定动作: 走位中途停止——标定走位记被中止，标定库不动") {
+    quartz::test::AsmStepRig rig(1);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    voidAllCalibs(rig);
+    int nMoved = 0;   // 20261011 ZJH 走了几步
+    rig.pStage->setMovedFn([&](const Axis3&) {
+        if (++nMoved == 3) rig.bStop.store(true);   // 20261011 ZJH 第 3 步到位时按停止
+    });
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    rig.pStage->setMovedFn(nullptr);
+    rig.bStop.store(false);
+    const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pWalk != nullptr);
+    CHECK(pWalk->status == quartz::abi::ToolStatus::Aborted);
+    CHECK(nMoved <= 4);   // 20261011 ZJH 停下了，没有走完 12 步
+    CalibInfo obj;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, &obj));
+    CHECK_FALSE(obj.bValid);   // 20261011 ZJH 还是作废的那份
+}

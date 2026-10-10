@@ -154,6 +154,8 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     QString strStepErr;
+    // 20261011 ZJH Q2a-T5 旧版本存的装配工位主干先升级（少了新段时装配器会拒装）：同名节点参数照留、方案置脏
+    if (s_pAsmAsm) s_pAsmAsm->upgradeTrunks(&solution);
     // 20261010 ZJH Q1 装配：虚拟场景要在装配器开相机之前画好参考图与首帧（模拟相机打开时扫文件夹、粗定位实例化时读参考图）
     if (s_pAsmAsm && !s_pAsmAsm->prepare(solution, &strStepErr)) {
         QZ_LOGE("main", QStringLiteral("assembly prepare: %1").arg(strStepErr));
@@ -1626,12 +1628,42 @@ int main(int argc, char* argv[]) {
             v.last = pHub->last();
             v.nTraceRev = pRt->trace().revision();
             v.vars = pRt->vars().snapshot();
+            v.lstWarnings = s_pAsmAsm->warningsOf(strSt);   // 20261011 ZJH Q2a-T8 装配告警（Q1 M2：动作条下显示）
+            v.lstLive = pRt->liveNodes();                    // 20261011 ZJH Q2a-T8 本轮已开跑的节点（Q1 M5：卡片逐段亮起）
             return v;
         };
         // 20261010 ZJH 工步追踪快照（最旧在前）
         asmHooks.fnTrace = [](const QString& strSt) {
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             return pRt ? pRt->trace().snapshot() : QVector<quartz::assembly::AsmTraceEntry>();
+        };
+        // 20261011 ZJH Q2a-T8 检查器：胶囊、重放、参数镜像、审计行（现取运行时：换型 / 重装之后是新的）
+        asmHooks.fnCapsule = [](const QString& strSt, const QString& strNode, quartz::assembly::AsmCapsule* pOut) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            return pRt && pRt->capsule(strNode, pOut);
+        };
+        asmHooks.fnReplay = [](const QString& strSt, const QString& strNode) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                quartz::assembly::AsmReplayResult r;   // 20261011 ZJH 没装配上：说清楚
+                r.strWhy = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return r;
+            }
+            return quartz::assembly::asmReplay(*pRt, strNode);   // 20261011 ZJH 只读运行时，不拍照、不动平台
+        };
+        asmHooks.fnNodeParams = [](const QString& strSt, const QString& strNode) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            return pRt ? pRt->nodeParams(strNode) : quartz::abi::ParamSet();
+        };
+        // 20261011 ZJH 审计行：读审计文件尾部（最多 256 KB，够最近几百条）；检查器自己挑这个工位这个节点的
+        asmHooks.fnAudit = [](const QString&, const QString&) {
+            QFile f(Paths::logs() + QStringLiteral("/audit.log"));
+            if (!f.open(QIODevice::ReadOnly)) return QStringList();   // 20261011 ZJH 没有审计文件：没有改动记录
+            constexpr qint64 kTail = 256 * 1024;                       // 20261011 ZJH 只读尾部
+            if (f.size() > kTail) f.seek(f.size() - kTail);
+            QStringList lst = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            if (f.size() > kTail && !lst.isEmpty()) lst.removeFirst();   // 20261011 ZJH 从中间截的第一行不完整
+            return lst;
         };
         // 20261010 ZJH 换品种：经中枢（与动作抢同一把忙标志：忙时拒、越界拒）。写回方案、记审计不在这里——
         // 由下面的品种出口统一做（评审 I2：PLC 带品种号换的原来既不写回方案也不记审计）
@@ -1685,6 +1717,34 @@ int main(int argc, char* argv[]) {
                 window.reloadStations(QCoreApplication::translate("quartz::app::main", "拍照位置表改了：位置工位已按新表增删，编辑区按新主干重读"), strSt);
             };
             return quartz::app::applyAssemblyTable(&solution, strSt, vecRows, s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr, tableHooks, pErr);
+        };
+        // 20261011 ZJH Q2a-T11 改卡槽表（阶段板卡槽区：挂 / 摘 / 改挂法）：同改位置表——编排在 applyAssemblySlots（与用例共用），
+        // 这里给组合根才做得了的两段：全量重装（位置工位流程变了、记录工位增删了）、运行画面重铺
+        asmHooks.fnApplySlots = [&](const QString& strSt, const QVector<quartz::assembly::AsmSlot>& vecSlots, QString* pErr) {
+            quartz::app::AsmTableApplyHooks slotHooks;
+            slotHooks.fnReassemble = [&](QString* pErrRb) {
+                const bool bWasRunning = assembler.started();
+                linkAsm.stop();         // 20261011 ZJH 链路先停（同改位置表）
+                assembler.stopAll();    // 20261011 ZJH 拆工位钩子先中止动作、回 PLC、停轮询、关位置端口
+                const bool bRebuilt = bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                                                  : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+                if (bRebuilt) editor.markRuntimeRebuilt();   // 20261011 ZJH 运行已按新方案整个装过
+                return bRebuilt;
+            };
+            slotHooks.fnAfter = [&window, strSt] {
+                window.reloadStations(QCoreApplication::translate("quartz::app::main", "卡槽改了：位置工位 / 记录工位已按卡槽表挂好，编辑区重读"), strSt);
+            };
+            return quartz::app::applyAssemblySlots(&solution, strSt, vecSlots, s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr, slotHooks, pErr);
+        };
+        // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：检查器补偿节点页改一个补偿量——改当前品种的引擎变量、落盘、记审计都在运行时里做；
+        // 现取运行时（换型 / 重装之后是新的），没装配上就说清楚
+        asmHooks.fnSetOffset = [](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;   // 20261011 ZJH 没装配上：改不了
+            }
+            return pRt->setOffset(nRow, nAxis, dValue, pErr);   // 20261011 ZJH 行 / 轴 / 有限数 / 落盘由运行时判
         };
         window.setAssemblyHooks(asmHooks);
     }

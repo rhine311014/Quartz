@@ -3,6 +3,7 @@
 #include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：bv::transferFromParams / transferredSize（与插件同一个图幅判定）
 #include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
 #include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
+#include "CheckItem.h"             // 20261011 ZJH Q2a-T9 abi::kFieldOk：核卡槽的判定
 #include "Clock.h"                 // foundation::nowUs：单调时钟
 #include "Logger.h"                // QZ_LOG*
 #include "ResultTable.h"           // abi::ResultTable::keyOf：「节点.字段」键
@@ -129,6 +130,7 @@ struct AssemblerPositionPort::Group {
     bool bFailed = false;                                    // 20261006 ZJH 预检 / 上膛 / 触发失败
     align::PosSnapStatus eFail = align::PosSnapStatus::Rejected;   // 20261006 ZJH 失败结局
     QString strFailErr;                                      // 20261006 ZJH 失败原因
+    QVector<QPair<vision::StationRunner*, quint64>> vecSide; // 20261011 ZJH Q2a-T10 顺带上膛了的工位与请求号（相机没戳出去 / 被截断时撤膛）
 };
 
 // ============================================================================
@@ -440,6 +442,20 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             vecFailedIdx << i;
             continue;
         }
+        // 20261011 ZJH Q2a-T9 要核判定的节点（装配的影响回复卡槽）不在：拒（不静默放过——那会让 NG 的工件照样往下装）
+        QString strMissingVerdict;   // 20261011 ZJH 第一个不在的
+        for (const QString& strV : rq.lstVerdictNodes) {
+            if (pRunner->def().flow.node(strV) == nullptr) {
+                strMissingVerdict = strV;
+                break;
+            }
+        }
+        if (!strMissingVerdict.isEmpty()) {
+            fnFail(i, align::PosSnapStatus::Rejected, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的工位「%2」里没有卡槽节点「%3」")
+                                                          .arg(rq.nPosition).arg(rq.strStation, strMissingVerdict));
+            vecFailedIdx << i;
+            continue;
+        }
         // 20261006 ZJH 工位没在跑（BV 3000 相机未在采集）
         if (!pRunner->isRunning()) {
             fnFail(i, align::PosSnapStatus::NotReady, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的工位「%2」没在运行").arg(rq.nPosition).arg(rq.strStation));
@@ -506,6 +522,10 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         // 20261006 ZJH 回传节点取并集
         if (!grp.req.lstCaptureNodes.contains(rq.strMarkNode)) {
             grp.req.lstCaptureNodes << rq.strMarkNode;
+        }
+        // 20261011 ZJH Q2a-T9 要核判定的节点也回传（它们的状态与 ok）
+        for (const QString& strV : rq.lstVerdictNodes) {
+            if (!grp.req.lstCaptureNodes.contains(strV)) grp.req.lstCaptureNodes << strV;
         }
         grp.vecIdx << i;   // 20261006 ZJH 这个位置归这一组
     }
@@ -608,6 +628,49 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         setArmed.insert(nId);         // 20261006 ZJH 等它
         m_nRequests.fetch_add(1);     // 20261006 ZJH 诊断计数
     }
+    // ------------------------------------------------------------------ ③b 顺带上膛（20261011 ZJH Q2a-T10 装配的记录工位）
+    // 主工位上了膛的组才上（主工位没上膛 = 这台相机这一拍不戳）；只上同一台相机的（不同相机戳不到它，等帧超时会记一条假 NG）；
+    // 不等回复、不进在途表（拆工位时工位自己的 stop 会把等帧中的请求回成中止）。回复回调只记没跑成的日志，不捕获端口的任何状态
+    for (Group& grp : vecGroups) {
+        if (!grp.bArmed) continue;   // 20261011 ZJH 主工位没上膛
+        QSet<QString> setDone;       // 20261011 ZJH 同组几个位置给了同一个工位：只上一次
+        for (int i : grp.vecIdx) {
+            for (const align::PosSideRun& side : vecReq[i].vecSideRuns) {
+                if (setDone.contains(side.strStation)) continue;   // 20261011 ZJH 已上过
+                setDone.insert(side.strStation);
+                vision::StationRunner* pSide = pAsm->runner(side.strStation);   // 20261011 ZJH 顺带的工位（读锁保证不在被拆）
+                // 20261011 ZJH 不在 / 没在跑：这一拍不记录（记日志，不影响主请求）
+                if (pSide == nullptr || !pSide->isRunning()) {
+                    QZ_LOGW(kLogTag, QStringLiteral("顺带上膛的工位「%1」不在或没在运行，这一拍不记录").arg(side.strStation));   // i18n: skip（日志）
+                    continue;
+                }
+                // 20261011 ZJH 不是同一台相机：戳这台相机它收不到帧
+                if (grp.strCamera.isEmpty() || triggerCameraOf(pSide) != grp.strCamera) {
+                    QZ_LOGW(kLogTag, QStringLiteral("顺带上膛的工位「%1」与「%2」不是同一台相机，不上膛").arg(side.strStation, grp.strStation));   // i18n: skip（日志）
+                    continue;
+                }
+                vision::RunRequest rr;                           // 20261011 ZJH 它的请求
+                rr.nReqId = m_nNextReqId.fetch_add(1);           // 20261011 ZJH 请求号（全端口唯一）
+                rr.bFire = false;                                // 20261011 ZJH 只上膛：下面按相机统一戳
+                rr.bKeepFrame = false;                           // 20261011 ZJH 回复里不留帧（发布的记录照样带帧，存图不受影响）
+                rr.nTimeoutMs = nTimeoutMs;                      // 20261011 ZJH 等帧上限同主请求
+                for (const align::PosOverride& ov : side.vecOverrides) rr.vecOverrides.push_back(vision::RunOverride{ov.strNode, ov.strKey, ov.value});
+                const QString strSideName = side.strStation;     // 20261011 ZJH 回调里只用这个（按值捕获）
+                vision::RunReplyFn fnSide = [strSideName](const vision::RunReply& r) {
+                    // 20261011 ZJH 没跑成（临时参数应用不上 / 等帧超时）记日志；跑完的结果走发布（入库、NG 图），这里不管
+                    if (r.outcome == vision::RunOutcome::Rejected || r.outcome == vision::RunOutcome::Timeout) {
+                        QZ_LOGW(kLogTag, QStringLiteral("顺带上膛的工位「%1」这一拍没跑成：%2").arg(strSideName, r.strErr));   // i18n: skip（日志）
+                    }
+                };
+                QString strArmErr;   // 20261011 ZJH 上膛失败的原因
+                if (!pSide->requestRun(rr, fnSide, &strArmErr)) {
+                    QZ_LOGW(kLogTag, QStringLiteral("顺带上膛的工位「%1」上膛失败：%2").arg(side.strStation, strArmErr));   // i18n: skip（日志）
+                    continue;
+                }
+                grp.vecSide.push_back(qMakePair(pSide, rr.nReqId));   // 20261011 ZJH 记下（相机没戳出去 / 被截断时撤膛）
+            }
+        }
+    }
     QSet<quint64> setCut;   // 20261006 ZJH 被本端口中止的请求号（结局按中止原因报，不按工位回的 Aborted）
     // ------------------------------------------------------------------ ④ 触发：按相机去重
     QHash<QString, QVector<int>> mapCamGroups;   // 20261006 ZJH 相机 → 组
@@ -629,6 +692,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     const auto fnTriggerFail = [&](int g, align::PosSnapStatus e, const QString& s) {
         Group& grp = vecGroups[g];                   // 20261006 ZJH 这一组
         grp.pRunner->abortRequest(grp.req.nReqId);   // 20261006 ZJH 撤膛（等帧中：当场回 Aborted）
+        for (const auto& side : grp.vecSide) side.first->abortRequest(side.second);   // 20261011 ZJH Q2a-T10 顺带的也撤（帧不会来，免得超时记假 NG）
+        grp.vecSide.clear();
         setCut.insert(grp.req.nReqId);               // 20261006 ZJH 结局不看它回的
         grp.bFailed = true;                          // 20261006 ZJH 失败
         grp.eFail = e;                               // 20261006 ZJH 结局
@@ -749,6 +814,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 grp.pRunner->abortRequest(nId);   // 20261006 ZJH 中止（读锁里，工位对象活着）
                 setCut.insert(nId);               // 20261006 ZJH 结局按截断原因报
                 m_nAborted.fetch_add(1);          // 20261006 ZJH 诊断计数
+                // 20261011 ZJH Q2a-T10 主工位没回 = 帧可能没到：顺带的也撤（等帧中的当场回中止、不发布；已在跑的被中止，记录里标中止）
+                for (const auto& side : grp.vecSide) side.first->abortRequest(side.second);
             }
         }
     }
@@ -915,6 +982,22 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 double dValue = 0.0;   // 20261006 ZJH 临时
                 res.dAngleDeg = fnNum(opts.keys.strAngle, &dValue) ? dValue : 0.0;   // 20261006 ZJH 角度（没给按 0）
                 res.dScore = fnNum(opts.keys.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
+                // 20261011 ZJH Q2a-T9 定位成了：再核要核判定的节点（装配的影响回复卡槽）。跑了且判 NG（状态不是 Ok，或自己的 ok 为假）→
+                // 这个位置按失败报、点名第一个；跳过的（阶段门关着）与没跑到的（不在报告里）不算。主点照留（定位本身是成的）
+                for (const QString& strV : rq.lstVerdictNodes) {
+                    if (!rep.mapStatus.contains(strV)) continue;                      // 20261011 ZJH 没跑到
+                    const abi::ToolStatus eV = rep.mapStatus.value(strV);             // 20261011 ZJH 它的状态
+                    if (eV == abi::ToolStatus::Skipped) continue;                     // 20261011 ZJH 门关着：跳过的不算
+                    const QVariantList lstOk = rep.scalars.value(abi::ResultTable::keyOf(strV, QLatin1String(abi::kFieldOk)));   // 20261011 ZJH 自己的判定
+                    const bool bVerdictOk = eV == abi::ToolStatus::Ok && (lstOk.isEmpty() || lstOk.first().toBool());          // 20261011 ZJH 没写 ok 按过
+                    if (bVerdictOk) continue;
+                    res.bOk = false;                                                   // 20261011 ZJH 这个位置失败
+                    res.strNgNode = strV;                                              // 20261011 ZJH 点名
+                    const QString strNodeErr = rep.mapNodeErr.value(strV);             // 20261011 ZJH 节点自己写的原因
+                    res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "卡槽「%1」判 NG").arg(strV)
+                                 + (strNodeErr.isEmpty() ? QString() : QCoreApplication::translate("quartz::app::AssemblerPositionPort", "：") + strNodeErr);
+                    break;                                                             // 20261011 ZJH 第一个就够
+                }
             } else if (bHasErr && dErrNo != 0.0) {
                 res.strErr = QStringLiteral("Err:%1").arg(static_cast<int>(std::lround(dErrNo)));   // 20261006 ZJH BV 原样的错误文本（S-TL：「Err:%d」）  // i18n: skip
             } else if (!bRan) {

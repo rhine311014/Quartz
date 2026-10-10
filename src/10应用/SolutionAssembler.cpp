@@ -581,6 +581,11 @@ void SolutionAssembler::bindSolution(Solution& solution) {
         QString strErr;
         if (!pRunner->setParam(strNode, strKey, value, &strErr))
             QZ_LOGW("Assembler", QStringLiteral("%1/%2/%3 热更新失败：%4").arg(strStation, strNode, strKey, strErr));
+        // 20261011 ZJH Q2a-T3 再通知额外的改参监听（装配组合根：主干节点参数镜像）
+        const QVariantMap mapOne{{strKey, value}};   // 20261011 ZJH 一组键值
+        for (auto it = m_mapParamListeners.cbegin(); it != m_mapParamListeners.cend(); ++it) {
+            if (it.value()) it.value()(strStation, strNode, mapOne);
+        }
     });
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：批量写（Solution::setParams）同样转给工位，只入队一份整套参数
     solution.setParamsChanged([this](const QString& strStation, const QString& strNode, const QVariantMap& values) {
@@ -589,6 +594,10 @@ void SolutionAssembler::bindSolution(Solution& solution) {
         QString strErr;                                                                  // 20261007 ZJH 原因
         if (!pRunner->setParams(strNode, values, &strErr))                               // 20261007 ZJH 热更新失败：记日志（同逐键）
             QZ_LOGW("Assembler", QStringLiteral("%1/%2（%3 个键）热更新失败：%4").arg(strStation, strNode).arg(values.size()).arg(strErr));
+        // 20261011 ZJH Q2a-T3 再通知额外的改参监听（同逐键）
+        for (auto it = m_mapParamListeners.cbegin(); it != m_mapParamListeners.cend(); ++it) {
+            if (it.value()) it.value()(strStation, strNode, values);
+        }
     });
 }
 

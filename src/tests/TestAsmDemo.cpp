@@ -8,6 +8,7 @@
 //   ① 仓库里的文件与生成器一致——文件由本用例写出（设环境变量 QUARTZ_WRITE_DEMO=1 跑本例即重写），参数改了不靠手抄 JSON；
 //   ② 仓库里的演示方案能装、主干与生成器一致、一轮全流程在虚拟场景 + 仿真平台上收敛（平台真到位、复检残差 < 0.005 mm / 0.005°）。
 #include <doctest/doctest.h>
+#include "AsmCalibStore.h"        // 20261011 ZJH Q2a-T5：自动标定只补没有的
 #include "AsmSceneRenderer.h"     // 模板几何（参考图里 Mark 的外框与中心）
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
@@ -222,4 +223,40 @@ TEST_CASE("Q1-15 演示方案：能装、一轮全流程在虚拟场景 + 仿真
     // 20261010 ZJH 收尾（同组合根的拆工位顺序）
     pAsm->beforeTeardown();
     pSa->stopAll();
+}
+
+TEST_CASE("Q2a-T5 演示方案：自动标定只补没有的「相机/用途」——现场标过的（数据目录里已有）不覆盖") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    DemoRootGuard guard(tmp.path());   // 20261011 ZJH 配方根 = 临时目录/recipes
+    REQUIRE(QDir().mkpath(quartz::foundation::Paths::recipes()));
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.load(repoDemoPath(), &strErr), strErr.toStdString());
+    const QString strCalib = quartz::foundation::Paths::recipes() + QStringLiteral("/assembly/") + kDemoStation + QStringLiteral("/calib.json");
+    // 20261011 ZJH 现场用「标定」动作标过相机1 的对象（B 取一个一眼认得出的值）
+    {
+        AsmCalibStore pre(strCalib);
+        QString strWarn;
+        REQUIRE(pre.load(&strWarn));
+        quartz::align::CalibInfo mine;   // 20261011 ZJH 现场那份
+        mine.h.arrH = {0.01, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 1.0};
+        mine.vBenchPlatform = quartz::align::Vec2{12.345, -6.789};
+        mine.bValid = true;
+        pre.setCalibFor(QStringLiteral("相机1"), AsmRole::Object, mine);
+        REQUIRE_MESSAGE(pre.save(&strErr), strErr.toStdString());
+    }
+    auto pDir = std::make_shared<AsmRuntimeDirectory>();
+    AssemblyAssembler asmAsm(pDir);
+    REQUIRE_MESSAGE(asmAsm.prepare(sol, &strErr), strErr.toStdString());
+    AsmCalibStore after(strCalib);
+    QString strWarn;
+    REQUIRE(after.load(&strWarn));
+    quartz::align::CalibInfo got;
+    REQUIRE(after.calibFor(QStringLiteral("相机1"), AsmRole::Object, &got));
+    CHECK(got.vBenchPlatform.dX == 12.345);   // 20261011 ZJH 现场的不覆盖
+    REQUIRE(after.calibFor(QStringLiteral("相机1"), AsmRole::Target, &got));   // 20261011 ZJH 没有的按真几何补上
+    CHECK(got.bValid);
+    REQUIRE(after.calibFor(QStringLiteral("相机2"), AsmRole::Object, &got));
+    CHECK(got.bValid);
 }

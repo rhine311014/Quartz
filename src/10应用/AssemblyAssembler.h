@@ -33,6 +33,8 @@ public:
 
     // 20261010 ZJH 配方根（引擎变量、标定、虚拟场景的相对路径都相对它）；缺省 Paths::recipes()
     void setDataRoot(const QString& strRecipesDir);
+    // 20261011 ZJH Q2a-T5 prepare 之前：旧版本存的装配工位主干（少了新段）按生成器重生成，现场参数照留、方案置脏、记审计与日志。返回升级了几个
+    int upgradeTrunks(vision::Solution* pSol);
     // 20261010 ZJH SolutionAssembler::build 之前：虚拟场景画参考图与首帧（模拟相机打开时要扫到 frame.png、粗定位实例化时要读参考图），按场景补真标定
     bool prepare(const vision::Solution& sol, QString* pErr);
     // 20261010 ZJH SolutionAssembler::build 之后：每个装配工位建运行时与接线；任一工位不合格整体失败并点名
@@ -52,6 +54,8 @@ public:
     std::shared_ptr<assembly::AsmSimStage> simStage(const QString& strStation) const;   // 仿真平台（不是仿真 = 空）
     std::shared_ptr<assembly::AsmSceneRenderer> scene(const QString& strStation) const;  // 虚拟场景（没有 = 空）
     QStringList warnings() const { return m_lstWarn; }
+    // 20261011 ZJH Q2a-T8 某个装配工位的告警（阶段板动作条下面显示，Q1 M2）
+    QStringList warningsOf(const QString& strStation) const { return m_mapWarn.value(strStation); }
     // 20261010 ZJH 评审 I2：品种出口——任一装配工位的运行时真换了品种（界面经中枢、PLC 带品种号）时调（在换品种的那条线程上；
     // main 据此投回界面线程写回方案、记审计）。随时可设：已装配的工位当场接上，之后的装配照接
     using ProductSinkFn = std::function<void(const QString& strStation, int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource)>;
@@ -82,6 +86,7 @@ private:
     QHash<QString, std::shared_ptr<assembly::AsmSceneRenderer>> m_mapScenes;   // prepare 建的虚拟场景（build 接给仿真平台）
     SolutionAssembler*                              m_pSa = nullptr;   // 挂了钩子的装配器
     QStringList                                     m_lstWarn;    // 告警（读坏的引擎变量 / 标定等）
+    QHash<QString, QStringList>                     m_mapWarn;    // 20261011 ZJH Q2a-T8 工位 → 它的告警
     ProductSinkFn                                   m_fnProductSink;   // 20261010 ZJH 评审 I2：品种出口
 };
 
@@ -93,6 +98,10 @@ struct AsmTableApplyHooks {
     std::function<void()>               fnAfter;        // 重装之后（运行画面重铺、留在这个装配工位上）
 };
 bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
+// 20261011 ZJH Q2a-T11 改卡槽表的组合根那一跳（main 与用例共用一份；同改位置表）：忙时拒（方案不动）→ applySlotTable（改卡槽表、挂进位置工位 /
+// 记录工位、记审计）→ 全量重装（记录工位增删了，运行器要换一套）→ 收尾回调。返回真 = 卡槽表已进方案（*pErr 非空时是附带的告警：重装没成）
+bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots,
                         assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
 
 }   // namespace quartz::app

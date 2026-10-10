@@ -1,9 +1,11 @@
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
 #include "AsmTrunk.h"
+#include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
 #include "Station.h"          // vision::StationDef、isAssemblyStation
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
+#include <QHash>              // 20261011 ZJH Q2a 评审 C1：位置工位 → 新位置名
 #include <QJsonArray>         // 20261010 ZJH 评审 C2：锁定参数清单
 #include <QSet>               // 连线 / 节点集合比对
 
@@ -43,7 +45,7 @@ struct StepSpec {
     AsmSection  eSection;  // 所在段（头节点无意义）
 };
 
-// 20261010 ZJH 引导贴装的主干（按执行顺序）：头 → 五段，每段「门 → 工步」
+// 20261010 ZJH 引导贴装的主干（按执行顺序）：头 → 各段（20261011 ZJH Q2a-T5 六段），每段「门 → 工步」
 const QVector<StepSpec>& guidePlaceSpecs() {
     static const QVector<StepSpec> s_vec = {
         {trunk::kAction, kTypeAction, 0, true, false, AsmSection::Target},
@@ -52,11 +54,20 @@ const QVector<StepSpec>& guidePlaceSpecs() {
         {trunk::kGateObject, kTypeCondition, 2, false, true, AsmSection::Object},
         {trunk::kCapObject, kTypeCapture, 2, false, false, AsmSection::Object},
         {trunk::kGateCompute, kTypeCondition, 2, false, true, AsmSection::Compute},
-        {trunk::kSolve, kTypeSolve, 2, false, false, AsmSection::Compute},
+        {trunk::kPixelToWorld, kTypePixelToWorld, 2, false, false, AsmSection::Compute},   // 20261011 ZJH Q2a-T3 计算段：五个工步串成链
+        {trunk::kCompensate, kTypeCompensate, 2, false, false, AsmSection::Compute},
+        {trunk::kAlignSolve, kTypeAlignSolve, 2, false, false, AsmSection::Compute},
+        {trunk::kJudge, kTypeJudge, 2, false, false, AsmSection::Compute},
+        {trunk::kMotionOut, kTypeMotionOut, 2, false, false, AsmSection::Compute},
         {trunk::kGateLoop, kTypeCondition, 3, false, true, AsmSection::Loop},
         {trunk::kLoop, kTypeLoop, 3, false, false, AsmSection::Loop},
         {trunk::kGateRecheck, kTypeCondition, 4, false, true, AsmSection::Recheck},
         {trunk::kRecheck, kTypeRecheck, 4, false, false, AsmSection::Recheck},
+        // 20261011 ZJH Q2a-T5 标定段（动作 6）：阶段 5 = 阶段板的「标定」列（不属于贴装四个阶段：是维护动作）
+        {trunk::kGateCalib, kTypeCondition, 5, false, true, AsmSection::Calib},
+        {trunk::kCalibWalk, kTypeCalibWalk, 5, false, false, AsmSection::Calib},
+        {trunk::kCalibSolve, kTypeCalibSolve, 5, false, false, AsmSection::Calib},
+        {trunk::kCalibSave, kTypeCalibSave, 5, false, false, AsmSection::Calib},
     };
     return s_vec;   // 20261010 ZJH 返回
 }
@@ -111,6 +122,7 @@ bool sectionRuns(AsmSection eSection, AsmAction eAction) {
     case AsmSection::Compute: return eAction == AsmAction::Compute;                                // 20261010 ZJH 计算
     case AsmSection::Loop: return eAction == AsmAction::Full;                                      // 20261010 ZJH 全流程（闭环里自己拍对象、计算、下发）
     case AsmSection::Recheck: return eAction == AsmAction::Recheck || eAction == AsmAction::Full;  // 20261010 ZJH 复检、全流程
+    case AsmSection::Calib: return eAction == AsmAction::Calibrate;                                // 20261011 ZJH Q2a-T5 只跑在标定
     }
     return false;   // 20261010 ZJH 越界值：不跑
 }
@@ -123,8 +135,29 @@ QString sectionField(AsmSection eSection) {
     case AsmSection::Compute: return QStringLiteral("doCompute");
     case AsmSection::Loop: return QStringLiteral("doLoop");
     case AsmSection::Recheck: return QStringLiteral("doRecheck");
+    case AsmSection::Calib: return QStringLiteral("doCalib");   // 20261011 ZJH Q2a-T5 标定段
     }
     return QString();   // 20261010 ZJH 越界值：空
+}
+
+int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded) {
+    if (!pSol) return 0;   // 20261011 ZJH 防御
+    int nUpgraded = 0;     // 20261011 ZJH 升级了几个
+    for (vision::StationDef& st : pSol->stations) {
+        if (!vision::isAssemblyStation(st)) continue;   // 20261011 ZJH 普通工位不碰
+        AssemblyDef def;                                 // 20261011 ZJH 定义
+        // 20261011 ZJH 读不出 / 不合法的装配工位不碰：装配器会点名拒装，重生成只会掩盖原因
+        if (!assemblyDefOf(st, &def, nullptr) || !def.validate(nullptr)) continue;
+        QString strWhy;                                  // 20261011 ZJH 哪里不一致（审计用）
+        if (trunkMatches(st.flow, def, &strWhy)) continue;   // 20261011 ZJH 已是新结构
+        st.flow = generateTrunk(def, &st.flow);          // 20261011 ZJH 按生成器重生成（同名节点的参数、位置照留）
+        ++nUpgraded;
+        if (pUpgraded) *pUpgraded << st.strName;
+        // 20261011 ZJH 记审计：改前是哪里不一致、改后与生成器一致
+        foundation::Audit::record(QStringLiteral("主干升级/%1").arg(st.strName), strWhy, QStringLiteral("按生成器重生成"));   // i18n: skip（审计照旧中文）
+    }
+    if (nUpgraded > 0) pSol->markDirty();   // 20261011 ZJH 方案改过（随方案存盘）
+    return nUpgraded;                        // 20261011 ZJH 交回
 }
 
 QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
@@ -136,8 +169,8 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
         st.strType = QLatin1String(s.szType);      // 20261010 ZJH 类型
         st.nStage = s.nStage;                      // 20261010 ZJH 阶段
         st.bGate = s.bGate;                        // 20261010 ZJH 是不是门
-        // 20261010 ZJH 跑在哪些动作里：头节点全部五个，其余按段查表
-        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Full); ++a) {
+        // 20261010 ZJH 跑在哪些动作里：头节点全部（20261011 ZJH Q2a-T5 六个），其余按段查表
+        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Calibrate); ++a) {
             const AsmAction eA = static_cast<AsmAction>(a);   // 20261010 ZJH 第 a 个动作
             if (s.bHead || sectionRuns(s.eSection, eA)) st.vecActions.push_back(eA);
         }
@@ -283,6 +316,27 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     for (AsmPosition& p : d.vecPositions) {
         if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);
     }
+    // 20261011 ZJH Q2a-T9 ①b 卡槽跟着位置工位走（评审 C1 修正：原来按位置名认，改名 / 互换名字会把卡槽丢掉或串到别的位置）：
+    // 改表前的「位置名 → 位置工位」与新表的「位置工位 → 位置名」对上——位置改名、互换名字时卡槽改挂新名字（卡槽节点与参数在位置工位里，原样不动）；
+    // 位置工位没了（真删了位置）才去掉，记进改动并作为告警交回界面（不因此拒绝改表）
+    AssemblyDef defOld;                         // 20261011 ZJH 改表前的定义（读不出按空）
+    assemblyDefOf(*pAsm, &defOld, nullptr);
+    QHash<QString, QString> mapStationToName;   // 20261011 ZJH 新表：位置工位 → 位置名
+    for (const AsmPosition& p : d.vecPositions) mapStationToName.insert(p.strStation, p.strName);
+    QStringList lstDropped;   // 20261011 ZJH 去掉的卡槽名
+    for (qsizetype i = d.vecSlots.size() - 1; i >= 0; --i) {
+        AsmSlot& s = d.vecSlots[i];                                   // 20261011 ZJH 这个卡槽
+        const AsmPosition* pOld = defOld.positionNamed(s.strPosition);   // 20261011 ZJH 改表前这个名字是哪个位置
+        QString strNewName;                                           // 20261011 ZJH 它在新表里叫什么
+        if (pOld) strNewName = mapStationToName.value(pOld->strStation);              // 20261011 ZJH 同一个位置工位的新名字
+        else if (d.positionNamed(s.strPosition)) strNewName = s.strPosition;          // 20261011 ZJH 改表前没这个名字（调用方已按新名字给）：新表里有就留
+        if (strNewName.isEmpty()) {
+            lstDropped.prepend(s.strName);   // 20261011 ZJH 位置真删了：记下（保持卡槽表顺序）
+            d.vecSlots.removeAt(i);
+        } else {
+            s.strPosition = strNewName;      // 20261011 ZJH 跟上新名字
+        }
+    }
     // 20261010 ZJH ② 定义本身的规则
     if (!d.validate(pErr)) return false;
     // 20261010 ZJH ③ 方案层面的规则：相机要在方案里、位置工位名不能撞别的工位
@@ -297,10 +351,12 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
             return fail(pErr, QCoreApplication::translate("AsmTrunk", "位置工位「%1」已是方案里的别的工位，不属于装配工位「%2」").arg(p.strStation, strAsm));
         }
     }
-    // 20261010 ZJH 以下不会再失败：开始改方案
+    // 20261010 ZJH 以下开始改方案（20261011 ZJH Q2a-T9：只有最后挂卡槽可能失败——失败就把工位整表还原，方案原样）
     AssemblyDef defBefore;                         // 20261010 ZJH Q1-14：改前的表（审计用；读不进来按空表记）
     assemblyDefOf(*pAsm, &defBefore, nullptr);
+    const QVector<vision::StationDef> vecBackup = pSol->stations;   // 20261011 ZJH Q2a-T9 还原用
     AsmTableChange chg;   // 20261010 ZJH 改动记录
+    chg.lstSlotsDropped = lstDropped;   // 20261011 ZJH Q2a-T9 跟着去掉的卡槽
     QSet<QString> setWanted;   // 20261010 ZJH 新表要的位置工位
     for (const AsmPosition& p : d.vecPositions) setWanted.insert(p.strStation);
     // 20261010 ZJH ④ 删：本装配工位拥有、新表不要的（倒着删，下标不乱）
@@ -327,9 +383,20 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     storeAssemblyDef(pAsmNow, d);                           // 20261010 ZJH 定义
     pAsmNow->flow = generateTrunk(d, &pAsmNow->flow);       // 20261010 ZJH 主干（同名节点参数保留）
     pAsmNow->lstCameras.clear();                            // 20261010 ZJH 装配工位自己不取图
+    // 20261011 ZJH Q2a-T9 ⑦ 卡槽对齐：新建的位置工位挂上、去掉的卡槽摘掉（保留的位置工位卡槽区本来就对齐，不动）
+    QString strSlotErr;   // 20261011 ZJH 挂不上的原因
+    if (!syncSlotStations(pSol, strAsm, d, nullptr, &strSlotErr)) {
+        pSol->stations = vecBackup;   // 20261011 ZJH 还原：方案原样
+        return fail(pErr, strSlotErr);
+    }
     pSol->markDirty();                                      // 20261010 ZJH 方案改过
     // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）
     foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), tableText(defBefore), tableText(d));   // i18n: skip（审计照旧中文）
+    // 20261011 ZJH Q2a-T9 卡槽跟着位置去掉了：另记一条
+    if (!lstDropped.isEmpty()) {
+        foundation::Audit::record(QStringLiteral("卡槽表/%1").arg(strAsm), QStringLiteral("位置删除，去掉卡槽：%1").arg(lstDropped.join(QStringLiteral("、"))),   // i18n: skip（审计照旧中文）
+                                  QStringLiteral("剩 %1 个卡槽").arg(d.vecSlots.size()));   // i18n: skip（审计照旧中文）
+    }
     if (pChange) *pChange = chg;                            // 20261010 ZJH 交回改动
     return true;   // 20261010 ZJH 成功
 }

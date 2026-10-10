@@ -18,6 +18,7 @@
 #include "TrialComm.h"        // 20260930 ZJH P6f：试跑报文超长后缀分审计与上屏两份
 #include <QKeySequence>
 #include "ITool.h"            // 20260930 ZJH P6g：导出插件显示串（平时跳过的那一例）
+#include "AsmToolRegistry.h"  // 20261011 ZJH Q2a-T12（Q1 M6）：装配内置工步的显示串一起导出
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "PropertyModel.h"    // 20260930 ZJH P6g：属性表上屏的标签 / 枚举文字按界面语言，键与枚举值不动
@@ -440,6 +441,10 @@ TEST_CASE("P6g_dump_tool_strings" * doctest::skip()) {
     quartz::vision::ToolRegistry registry;   // 插件装进这里
     quartz::vision::PluginHost host;
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+    // 20261011 ZJH Q2a-T12（Q1 M6）：装配的内置工步（动作、拍照定位、计算段、闭环、复检、标定段、拍照阶段）的显示串同样进 tools_en.ts——
+    // 它们不是插件，原来导不出来，英文界面下属性面板里这些工步的参数名一直是中文
+    QString strRegErr;
+    REQUIRE_MESSAGE(quartz::assembly::registerAssemblyTools(registry, std::make_shared<quartz::assembly::AsmRuntimeDirectory>(), &strRegErr), strRegErr.toStdString());
     QJsonArray arrTools;   // 一个算子一项
     for (const QString& strType : registry.typeNames()) {
         const std::unique_ptr<quartz::abi::ITool> pTool = registry.create(strType);

@@ -7,15 +7,27 @@
 //
 // 场景：
 //   board    调机态选中装配工位：编辑器的图像格与画布格换成阶段板与追踪面板；四列 / 五个门标题 / 六张卡片；
-//            点「对位计算」卡片 → 编辑器选中它、属性面板显示它；按「全流程」→ 忙时动作按钮灰、追踪面板出一条、时间轴条数与追踪一致、
+//            点「对位求解」卡片 → 编辑器选中它、属性面板显示它；按「全流程」→ 忙时动作按钮灰、追踪面板出一条、时间轴条数与追踪一致、
 //            卡片状态与逐行细节、最近结果 OK
 //   switch   调机态在装配工位与普通工位之间来回切：阶段板 / 画布按工位换，切回来照样在
 //   lock     装配工位的主干锁定：流程清单删 / 改名 / 移动 / 停用都不改方案，编辑器顶栏说明原因
 //   table    拍照位置表（Q1-14）：四行、随动不可选并提示 Q10；换相机 → 停手应用（经 fnApplyTable：方案里的表、主干、审计跟上）；
 //            改成不合法（点 1 两个对象）→ 不应用、说原因；改回与方案一致 → 不重复应用；加到 16 行「加一行」灰、删到 1 行「删这一行」灰
+//   inspector（20261011 ZJH Q2a-T8）右栏多一页「检查器」；拍目标 → 拍对象 → 计算之后点「补偿」卡片：检查器跟上、上次输入 / 输出有行；
+//            重放差异为空；改补偿组（组 1 有补偿量）后重放差异点名补偿量、参数表标出改过的键；装配告警显示在动作条下（Q1 M2）；
+//            真鼠标点卡片：节点激活排到鼠标事件处理完之后（Q1 M8，卡片可能在激活里被重建）
+//   slot     （20261011 ZJH Q2a-T11）阶段板卡槽区：阶段 1 / 4 有「＋」、别的列没有；挂二维码（缺省位置对象1、缺省影响回复）→ 方案里位置工位多了节点、
+//            卡片写位置与挂法、提示写明输入图与跟随、审计一条；挂斑点（缺省只记录）→ 记录工位；改挂法 → 进位置工位、记录工位删掉；
+//            位置工位来一条记录（二维码判 NG）→ 卡片写 NG 与原因；中枢忙时摘不掉、说原因；摘要再点一次确认（3 秒不点作废）
+//   tablem10 （20261011 ZJH Q2a-T11，Q1 M10）拍照位置表：中枢忙被拒后改动留着、动作结束后自己生效（停手计时重启）；删行要再点一次确认（按钮变色 3 秒）
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
+#include "AsmInspector.h"        // 20261011 ZJH Q2a-T8 被测：检查器
+#include "AsmReplay.h"           // 20261011 ZJH Q2a-T8 台架的重放钩子
+#include "AsmSlots.h"            // 20261011 ZJH Q2a-T11 台架的改卡槽钩子
+#include "DisplayPack.h"         // 20261011 ZJH Q2a-T11 灌给运行画面的假记录（卡槽卡片的结论）
+#include "RecordView.h"          // 20261011 ZJH Q2a-T11 同上
 #include "AsmPositionTable.h"    // 被测：拍照位置表（Q1-14）
 #include "Logger.h"              // 子进程里收审计行
 #include "AsmRuntime.h"          // 运行时
@@ -29,6 +41,7 @@
 #include "AppMode.h"             // 调机态
 #include "AppSettings.h"         // 设置作用域（子进程写临时目录）
 #include "EditorToolBar.h"       // 编辑器顶栏（锁定的说明）
+#include "FlowCanvas.h"          // 20261011 ZJH Q2a 评审：往锁定节点连线被拒
 #include "FlowEditController.h"  // 真编辑器
 #include "FlowListView.h"        // 流程清单（锁定场景发它的请求信号）
 #include "FrameClock.h"          // 节拍器
@@ -49,6 +62,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QMouseEvent>   // 20261011 ZJH Q2a-T8 真鼠标点卡片
+#include <QTabWidget>    // 20261011 ZJH Q2a-T8 右栏页签
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -143,9 +158,13 @@ struct AsmUiRig {
     std::unique_ptr<FlowEditController> pEditor;                         // 20261010 ZJH 真编辑器
     std::unique_ptr<RunWindow> pWin;                                     // 20261010 ZJH 运行画面
     int nApplied = 0;                                                    // 20261010 ZJH Q1-14：改表钩子真改成的次数
+    QStringList lstWarnShown;                                            // 20261011 ZJH Q2a-T8：fnStatus 交给阶段板的装配告警
+    int nAppliedSlots = 0;                                               // 20261011 ZJH Q2a-T11：改卡槽钩子真改成的次数
+    bool bForceBusy = false;                                             // 20261011 ZJH Q2a-T11：装作中枢忙（改表 / 改卡槽被拒、状态报忙）
     bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
 
-    AsmUiRig() {
+    // 20261011 ZJH Q2a-T11 bPositionStations：方案里按位置表建好四个位置工位（挂卡槽要它们）
+    explicit AsmUiRig(bool bPositionStations = false) {
         // 20261010 ZJH 两点场景、仿真平台、场景端口
         scene.setupPoints(2, 0.3, -0.2, 0.8);
         def.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};   // 20261010 ZJH 评审 I2：两个品种（改表不把品种写回去）
@@ -167,7 +186,7 @@ struct AsmUiRig {
         pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
-        for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalib(pos.strName, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
         pRt->setPositionPort(pPort.get());
         pRt->setMotion(pStage);
         pDir->add(pRt);
@@ -204,6 +223,11 @@ struct AsmUiRig {
         if (!pRunner->start(&strErr)) { std::printf("FAIL runner: %s\n", qPrintable(strErr)); return; }
         pRunPort = std::make_unique<qa::AsmRunnerPort>(pRunner.get());
         pHub = std::make_unique<qa::AsmTriggerHub>(pRt, pRunPort.get());
+        // 20261011 ZJH Q2a-T11 按位置表建位置工位（与组合根改表同一个函数；台架不跑它们）
+        if (bPositionStations) {
+            qa::AsmTableChange chgPos;
+            if (!qa::applyPositionTable(&sol, kAsm, def, &chgPos, &strErr)) { std::printf("FAIL positions: %s\n", qPrintable(strErr)); return; }
+        }
         // 20261010 ZJH 界面：运行画面接管编辑器、接装配钩子
         pWin = std::make_unique<RunWindow>(sol, registry, QVector<qv::PluginRecord>());
         pEditor = std::make_unique<FlowEditController>(sol, registry, QString());
@@ -216,12 +240,14 @@ struct AsmUiRig {
             qa::AsmErr eErr = qa::AsmErr::None;
             return pH->fire(qa::AsmRequest{eA, qa::AsmSource::Manual, -1, 0}, &nReq, &eErr, pErr);
         };
-        hooks.fnStatus = [pH, pRtCopy](const QString& strSt) {
+        hooks.fnStatus = [this, pH, pRtCopy](const QString& strSt) {
             AsmStatusView v;
             if (strSt != kAsm) return v;
+            v.lstWarnings = lstWarnShown;           // 20261011 ZJH Q2a-T8：装配告警（Q1 M2）
+            v.lstLive = pRtCopy->liveNodes();       // 20261011 ZJH Q2a-T8：本轮已开跑的节点（Q1 M5）
             v.bHasRuntime = true;
             v.bLineRunning = true;   // 20261010 ZJH 台架的运行器起着
-            v.bBusy = pH->busy();
+            v.bBusy = pH->busy() || bForceBusy;   // 20261011 ZJH Q2a-T11 可装作忙
             const qa::AssemblyDef d = pRtCopy->def();
             v.lstProducts = d.lstProducts;
             v.nProduct = d.nProduct;
@@ -234,13 +260,53 @@ struct AsmUiRig {
         hooks.fnTrace = [pRtCopy](const QString& strSt) {
             return strSt == kAsm ? pRtCopy->trace().snapshot() : QVector<qa::AsmTraceEntry>();
         };
+        // 20261011 ZJH Q2a-T8 检查器的四个钩子（与组合根同一种取法：胶囊、重放、参数镜像、审计行）
+        hooks.fnCapsule = [pRtCopy](const QString& strSt, const QString& strNode, qa::AsmCapsule* pOut) {
+            return strSt == kAsm && pRtCopy->capsule(strNode, pOut);
+        };
+        hooks.fnReplay = [pRtCopy](const QString& strSt, const QString& strNode) {
+            if (strSt != kAsm) {
+                qa::AsmReplayResult r;
+                r.strWhy = QStringLiteral("no runtime");
+                return r;
+            }
+            return qa::asmReplay(*pRtCopy, strNode);
+        };
+        hooks.fnNodeParams = [pRtCopy](const QString& strSt, const QString& strNode) {
+            return strSt == kAsm ? pRtCopy->nodeParams(strNode) : quartz::abi::ParamSet();
+        };
+        // 20261011 ZJH Q2a 评审 I3：改补偿量（与组合根同一个运行时函数：改引擎变量、落盘、记审计）
+        hooks.fnSetOffset = [pRtCopy](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+            if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
+            return pRtCopy->setOffset(nRow, nAxis, dValue, pErr);
+        };
+        hooks.fnAudit = [](const QString&, const QString&) {
+            quartz::foundation::Logger::instance().flush();   // 20261011 ZJH 等写线程排空
+            return g_pAudit ? g_pAudit->snapshot() : QStringList();
+        };
         // 20261010 ZJH Q1-14：改表——与组合根同一个改表函数（重生成主干、增删位置工位、记审计），之后运行画面重铺；不重装运行（台架没有装配器）
         // 20261010 ZJH 评审 I2 / I3：钩子只收位置行（品种等取方案现行那份）；重铺时留在装配工位上
         hooks.fnApplyTable = [this](const QString& strSt, const QVector<qa::AsmPosition>& vecRows, QString* pErr) {
+            if (bForceBusy) {   // 20261011 ZJH Q2a-T11 与组合根同一句：忙时拒、方案不动
+                if (pErr) *pErr = QStringLiteral("动作进行中，跑完再改拍照位置表");
+                return false;
+            }
             qa::AsmTableChange chg;
             if (!qa::applyPositionRows(&sol, strSt, vecRows, &chg, pErr)) return false;
             ++nApplied;
             pWin->reloadStations(QStringLiteral("拍照位置表改了"), strSt);
+            return true;
+        };
+        // 20261011 ZJH Q2a-T11 改卡槽：与组合根同一个函数（改卡槽表、挂进位置工位 / 记录工位、记审计），之后运行画面重铺；忙时拒
+        hooks.fnApplySlots = [this](const QString& strSt, const QVector<qa::AsmSlot>& vecSlots, QString* pErr) {
+            if (bForceBusy) {
+                if (pErr) *pErr = QStringLiteral("动作进行中，跑完再改卡槽");
+                return false;
+            }
+            qa::AsmSlotChange chg;
+            if (!qa::applySlotTable(&sol, strSt, vecSlots, &chg, pErr)) return false;
+            ++nAppliedSlots;
+            pWin->reloadStations(QStringLiteral("卡槽改了"), strSt);
             return true;
         };
         pWin->setAssemblyHooks(hooks);
@@ -289,18 +355,18 @@ int scenarioBoard() {
     expect(pBoard->station() == kAsm, "board shows the assembly station");
     // 20261010 ZJH 卡片：头节点 + 五个工步；门是段标题（五个）
     const QStringList lstCards = pBoard->cardNodes();
-    expect(lstCards.size() == 6, "six cards (head + five steps)");
-    expect(lstCards.contains(qa::trunk::kAction) && lstCards.contains(qa::trunk::kSolve) && lstCards.contains(qa::trunk::kLoop), "cards include head, solve and loop");
+    expect(lstCards.size() == 13, "thirteen cards (head + twelve steps)");   // 20261011 ZJH Q2a-T3 计算段五个工步、Q2a-T5 标定三个
+    expect(lstCards.contains(qa::trunk::kAction) && lstCards.contains(qa::trunk::kAlignSolve) && lstCards.contains(qa::trunk::kLoop), "cards include head, solve and loop");
     expect(!lstCards.contains(qa::trunk::kGateTarget), "gates are not cards");
-    expect(pBoard->gateTitles().size() == 5, "five gate section titles");
-    // 20261010 ZJH 点「对位计算」卡片 → 编辑器选中它、属性面板显示它
-    expect(pBoard->clickCard(qa::trunk::kSolve), "click solve card");
+    expect(pBoard->gateTitles().size() == 6, "six gate section titles");   // 20261011 ZJH Q2a-T5 加标定门
+    // 20261010 ZJH 点「对位求解」卡片 → 编辑器选中它、属性面板显示它
+    expect(pBoard->clickCard(qa::trunk::kAlignSolve), "click solve card");
     pump(150);
-    expect(pRig->pEditor->currentNode() == qa::trunk::kSolve, "editor selected the clicked node");
+    expect(pRig->pEditor->currentNode() == qa::trunk::kAlignSolve, "editor selected the clicked node");
     // 20261010 ZJH 编辑器那份属性面板住在它交出去的页签容器里（运行窗口自己那份只读的是另一个）
     PropertyPanel* pProps = pRig->pEditor->propsWidget()->findChild<PropertyPanel*>();
-    expect(pProps && pProps->node() == qa::trunk::kSolve && pProps->station() == kAsm, "property panel shows the clicked node");
-    expect(pBoard->selectedNode() == qa::trunk::kSolve, "board highlights the clicked card");
+    expect(pProps && pProps->node() == qa::trunk::kAlignSolve && pProps->station() == kAsm, "property panel shows the clicked node");
+    expect(pBoard->selectedNode() == qa::trunk::kAlignSolve, "board highlights the clicked card");
     // 20261010 ZJH 按「全流程」：发出去之后动作按钮灰（忙），跑完追踪出一条
     pump(300);   // 20261010 ZJH 让阶段板先取一次状态
     expect(pBoard->actionEnabled(qa::AsmAction::Full), "full action enabled when idle");
@@ -323,6 +389,74 @@ int scenarioBoard() {
     expect(pBoard->cardStatus(qa::trunk::kCapObject) != QStringLiteral("OK"), "object capture card not OK in a full cycle (not applicable)");
     expect(pBoard->cardLines(qa::trunk::kCapTarget).size() == 2, "target capture card lists both positions");
     expect(pBoard->cardLines(qa::trunk::kRecheck).size() == 1, "recheck card shows the residual");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH Q2a-T8：按一个动作并等它跑完（追踪多一条）
+bool fireAndWait(AsmUiRig* pRig, AsmStageBoard* pBoard, qa::AsmAction eAction) {
+    if (!pumpUntil([pBoard, eAction] { return pBoard->actionEnabled(eAction); }, 5000)) return false;   // 20261011 ZJH 等按钮可按
+    const int nBefore = static_cast<int>(pRig->pRt->trace().snapshot().size());                         // 20261011 ZJH 按之前几条
+    if (!pBoard->clickAction(eAction)) return false;
+    return pumpUntil([pRig, nBefore] { return !pRig->pHub->busy() && pRig->pRt->trace().snapshot().size() > nBefore; }, 20000);
+}
+
+int scenarioInspector() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->lstWarnShown = QStringList{QStringLiteral("标定文件读不进来（演示告警）")};   // 20261011 ZJH Q1 M2：装配告警
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmInspector* pInsp = pRig->pWin->asmInspector();
+    expect(pBoard != nullptr && pInsp != nullptr, "board and inspector exist");
+    if (!pBoard || !pInsp) return 1;
+    // 20261011 ZJH 右栏页签多一页「检查器」
+    QTabWidget* pTabs = qobject_cast<QTabWidget*>(pRig->pEditor->propsWidget());
+    int nInspTab = -1;
+    for (int i = 0; pTabs && i < pTabs->count(); ++i) {
+        if (pTabs->widget(i) == pInsp) nInspTab = i;
+    }
+    expect(nInspTab >= 0, "props tabs have an inspector page on the assembly station");
+    // 20261011 ZJH Q1 M2：装配告警显示在动作条下
+    pump(400);
+    expect(pBoard->warningText().contains(QStringLiteral("演示告警")), "assembly warnings shown under the action bar");
+    // 20261011 ZJH 拍目标 → 拍对象 → 计算
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Target), "target captured");
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Object), "object captured");
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Compute), "computed");
+    // 20261011 ZJH 点「补偿」卡片 → 检查器跟上
+    expect(pBoard->clickCard(qa::trunk::kCompensate), "click compensate card");
+    pump(300);
+    if (pTabs && nInspTab >= 0) pTabs->setCurrentIndex(nInspTab);
+    pump(200);
+    std::printf("info inspNode=%s in=%d out=%d head=%s\n", qPrintable(pInsp->node()), pInsp->inputRowCount(), pInsp->outputRowCount(), qPrintable(pInsp->headText()));
+    expect(pInsp->node() == qa::trunk::kCompensate, "inspector follows the clicked card");
+    expect(pInsp->inputRowCount() > 0 && pInsp->outputRowCount() > 0, "inspector shows last inputs and outputs");
+    // 20261011 ZJH 参数不变重放：差异为空
+    expect(pInsp->clickReplay(), "replay clicked");
+    expect(pInsp->replayOk() && pInsp->changedKeys().isEmpty(), "replay with unchanged params: no diff");
+    // 20261011 ZJH 改补偿组（组 1 有补偿量）→ 重放差异点名补偿量；参数表标出改过的键
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.vecOffsetGroups[1] = quartz::align::OffsetEntry{0.01, -0.02, 0.05}; });
+    pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("group"), 1);
+    expect(pInsp->clickReplay(), "replay clicked again");
+    std::printf("info changed=%s params=%s\n", qPrintable(pInsp->changedKeys().join(QLatin1Char(','))), qPrintable(pInsp->changedParamKeys().join(QLatin1Char(','))));
+    expect(pInsp->replayOk() && pInsp->changedKeys().contains(QStringLiteral("offX")), "replay after param change shows the diff");
+    expect(pInsp->changedParamKeys().contains(QStringLiteral("group")), "param table marks the changed key");
+    // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：补偿节点页有补偿量表（基础 / 目标 / 25 组），改一格就写进引擎变量、落盘、记审计
+    std::printf("info offsetRows=%d\n", pInsp->offsetRowCount());
+    expect(pInsp->offsetRowCount() == 2 + qa::kAsmOffsetGroups, "compensation page lists base, target and 25 groups");
+    expect(pInsp->setOffsetCell(2 + 4, 0, 0.125), "edit group 4 X");   // 20261011 ZJH 行：0 基础、1 目标、2 起组 0
+    expect(pumpUntil([pRig] { return pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125; }, 2000), "group 4 X written to engine variables");
+    expect(auditCount(QStringLiteral("补偿量")) >= 1, "offset edit audited");
+    expect(!pInsp->setOffsetCell(1, 2, 1.0), "target offset has no angle cell");
+    // 20261011 ZJH Q1 M8：真鼠标点卡片——节点激活排到鼠标事件处理完之后（激活里可能重建卡片，处理函数里不能再碰卡片）
+    QSignalSpy spy(pBoard, &AsmStageBoard::nodeActivated);
+    expect(pBoard->pressCard(qa::trunk::kJudge), "mouse press delivered to the judge card");
+    expect(spy.count() == 0, "card activation is queued, not emitted inside the mouse handler");
+    pump(200);
+    expect(spy.count() == 1, "queued card activation delivered after the handler returned");
+    expect(pInsp->node() == qa::trunk::kJudge, "inspector follows the mouse-clicked card");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -366,12 +500,12 @@ int scenarioLock() {
     // 20261010 ZJH 删 / 改名 / 移动 / 停用：都应被拦下，方案不变
     emit pList->deleteRequested(qa::trunk::kRecheck);
     emit pList->moveUpRequested(qa::trunk::kRecheck);
-    emit pList->enableToggleRequested(qa::trunk::kSolve, false);
+    emit pList->enableToggleRequested(qa::trunk::kAlignSolve, false);
     pump(2200);   // 20261010 ZJH 画布改动停手 1.5 s 才写进方案：多等一会儿
     const qv::StationDef* pSt = pRig->sol.station(kAsm);
     expect(pSt && pSt->flow.nodes.size() == nBefore, "flow node count unchanged after delete request");
     expect(pSt && pSt->flow.node(qa::trunk::kRecheck) != nullptr, "recheck node still in the solution");
-    expect(pSt && pSt->flow.node(qa::trunk::kSolve) && pSt->flow.node(qa::trunk::kSolve)->bEnabled, "solve node still enabled");
+    expect(pSt && pSt->flow.node(qa::trunk::kAlignSolve) && pSt->flow.node(qa::trunk::kAlignSolve)->bEnabled, "solve node still enabled");
     QString strTrunkWhy;
     expect(pSt && qa::trunkMatches(pSt->flow, pRig->def, &strTrunkWhy), "trunk still matches the generator");
     // 20261010 ZJH 编辑器顶栏同样交给了运行窗口：按编辑器交出的那个部件取
@@ -388,7 +522,7 @@ int scenarioLock() {
     expect(pBar && pBar->hintText().contains(QStringLiteral("阶段板")), "toolbar points to the stage board for runs");
     // 20261010 ZJH 评审 C1：主干工步没有模板设置（节点设置窗口里也能试跑）——顶栏「模板设置」拦下，不发开窗请求
     AsmStageBoard* pBoard = pRig->pWin->asmBoard();
-    if (pBoard) pBoard->clickCard(qa::trunk::kSolve);    // 20261010 ZJH 选中一个主干工步（按钮亮起来）
+    if (pBoard) pBoard->clickCard(qa::trunk::kAlignSolve);    // 20261010 ZJH 选中一个主干工步（按钮亮起来）
     pump(150);
     QSignalSpy spy(pRig->pWin.get(), &RunWindow::nodeSetupRequested);
     QPushButton* pSetupBtn = nullptr;                      // 20261010 ZJH 顶栏「模板设置」
@@ -467,6 +601,158 @@ int scenarioTable() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q2a-T11 卡槽区：挂 / 改挂法 / 结论 / 忙时拒 / 摘要确认
+int scenarioSlot() {
+    auto* pRig = new AsmUiRig(true);   // 20261011 ZJH 故意不释放；方案里有位置工位
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    expect(pBoard != nullptr, "stage board exists");
+    if (!pBoard) return 1;
+    expect(pBoard->slotCards(1).isEmpty() && pBoard->slotCards(4).isEmpty(), "no slots at first");
+    expect(pBoard->canAddSlot(1) && pBoard->canAddSlot(4), "plus in stage 1 and 4");
+    expect(!pBoard->canAddSlot(2) && !pBoard->canAddSlot(3), "no plus in stage 2 and 3");
+    // 20261011 ZJH 工具下拉只列注册表里有的：只给斑点时挂不了二维码；之后还原成注册表全集
+    pBoard->setAvailableTools({QStringLiteral("Blob")});
+    expect(!pBoard->addSlot(1, QStringLiteral("DataCode")), "a tool missing from the registry is not offered");
+    pBoard->setAvailableTools(pRig->registry.typeNames());
+    // 20261011 ZJH 评审 I5：贴后质检的位置下拉只列对象位置（复检只拍对象，挂到目标上永远不跑）
+    expect(!pBoard->addSlot(4, QStringLiteral("Blob"), QStringLiteral("目标1")), "stage 4 does not offer target positions");
+    pBoard->setAvailableTools(pRig->registry.typeNames() + QStringList{QStringLiteral("_")});   // 20261011 ZJH 换一份候选：卡槽区重建，收起刚才展开的编辑行
+    // 20261011 ZJH ① 阶段 1 挂二维码：缺省位置对象1、缺省影响回复
+    expect(pBoard->addSlot(1, QStringLiteral("DataCode")), "add a code reader to stage 1");
+    expect(pumpUntil([&] { return pRig->nAppliedSlots == 1; }, 3000), "slot applied through the hook");
+    pump(300);
+    qa::AssemblyDef d;
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &d, nullptr) && d.vecSlots.size() == 1, "one slot in the definition");
+    if (d.vecSlots.size() != 1) return 1;
+    const QString strCode = d.vecSlots.at(0).strName;   // 20261011 ZJH 缺省名 = 工具显示名
+    std::printf("info code slot=%s\n", qPrintable(strCode));
+    expect(d.vecSlots.at(0).strPosition == QStringLiteral("对象1") && d.vecSlots.at(0).eMode == qa::AsmSlotMode::Affect, "default position and mode");
+    const qv::StationDef* pObj1 = pRig->sol.station(kAsm + QStringLiteral("·对象1"));
+    expect(pObj1 && pObj1->flow.node(strCode), "node mounted in the position station");
+    expect(pBoard->slotCards(1) == QStringList{strCode}, "slot card in stage 1");
+    std::printf("info card=%s\n", qPrintable(pBoard->slotCardText(strCode)));
+    expect(pBoard->slotCardText(strCode).contains(QStringLiteral("对象1")) && pBoard->slotCardText(strCode).contains(QStringLiteral("影响回复")), "card shows position and mode");
+    std::printf("info hint=%s\n", qPrintable(pBoard->hintText()));
+    expect(pBoard->hintText().contains(QStringLiteral("图像源.image")) && pBoard->hintText().contains(QStringLiteral("Mark")), "hint names the image and the follow");
+    expect(auditCount(QStringLiteral("卡槽表")) == 1, "one audit line for the slot table");
+    // 20261011 ZJH ② 阶段 4 挂斑点：缺省只记录 → 记录工位
+    expect(pBoard->addSlot(4, QStringLiteral("Blob")), "add a blob to stage 4");
+    expect(pumpUntil([&] { return pRig->nAppliedSlots == 2; }, 3000), "second slot applied");
+    pump(300);
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &d, nullptr) && d.vecSlots.size() == 2, "two slots");
+    if (d.vecSlots.size() != 2) return 1;
+    const QString strBlob = d.vecSlots.at(1).strName;
+    const QString strRec = qa::recordStationName(kAsm, QStringLiteral("对象1"));
+    expect(d.vecSlots.at(1).eMode == qa::AsmSlotMode::Record && pRig->sol.station(strRec) && pRig->sol.station(strRec)->flow.node(strBlob), "record station holds the blob");
+    expect(pBoard->slotCards(4) == QStringList{strBlob} && pBoard->slotCardText(strBlob).contains(QStringLiteral("只记录")), "blob card says record only");
+    // 20261011 ZJH ③ 改挂法：斑点进位置工位，记录工位删掉
+    expect(pBoard->toggleSlotMode(strBlob), "toggle the blob mode");
+    expect(pumpUntil([&] { return pRig->nAppliedSlots == 3; }, 3000), "mode change applied");
+    pump(300);
+    expect(pRig->sol.station(strRec) == nullptr, "record station removed");
+    pObj1 = pRig->sol.station(kAsm + QStringLiteral("·对象1"));
+    expect(pObj1 && pObj1->flow.node(strBlob), "blob now in the position station");
+    expect(pBoard->slotCardText(strBlob).contains(QStringLiteral("影响回复")), "blob card says affect");
+    // 20261011 ZJH ④ 位置工位来一条记录（二维码判 NG）→ 卡片写 NG 与原因
+    RecordView rv;
+    rv.strStation = kAsm + QStringLiteral("·对象1");
+    rv.nRunSeq = 1;
+    auto pPack = std::make_shared<qv::DisplayPack>();
+    qv::NodeBrief b;
+    b.strNode = strCode;
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.strError = QStringLiteral("读不到码");
+    pPack->nodes = {b};
+    rv.pDisplay = pPack;
+    pRig->pWin->onFlushed(rv.strStation, rv, StationCounters());
+    expect(pumpUntil([&] { return pBoard->slotCardStatus(strCode) == QStringLiteral("NG"); }, 2000), "card shows NG");
+    expect(pBoard->slotCardText(strCode).contains(QStringLiteral("读不到码")), "card shows the reason");
+    // 20261011 ZJH ⑤ 摘：一下只是待确认（3 秒不点作废）；忙时两下也摘不掉、说原因；闲时两下摘掉
+    expect(pBoard->pressSlotRemove(strCode) && pBoard->slotRemoveArmed(strCode), "first press arms");
+    pump(3300);
+    expect(!pBoard->slotRemoveArmed(strCode) && pRig->nAppliedSlots == 3, "disarmed after 3 s, nothing removed");
+    pRig->bForceBusy = true;
+    expect(pBoard->removeSlot(strCode), "two presses while busy");
+    pump(300);
+    expect(pBoard->slotCards(1).contains(strCode) && pBoard->hintText().contains(QStringLiteral("动作进行中")), "busy refuses and says why");
+    pRig->bForceBusy = false;
+    expect(pBoard->removeSlot(strCode), "two presses when idle");
+    expect(pumpUntil([&] { return pRig->nAppliedSlots == 4; }, 3000), "removal applied");
+    pump(300);
+    pObj1 = pRig->sol.station(kAsm + QStringLiteral("·对象1"));
+    expect(pBoard->slotCards(1).isEmpty() && pObj1 && !pObj1->flow.node(strCode), "slot removed from board and station");
+    // 20261011 ZJH ⑥ 位置工位里的图像源、定位节点与卡槽区节点加结构锁（设计 §6）：清单删 / 停用都拦下、顶栏说原因，方案不动
+    pRig->selectStation(kAsm + QStringLiteral("·对象1"));
+    FlowListView* pList = pRig->pEditor->propsWidget()->findChild<FlowListView*>();
+    expect(pList != nullptr, "flow list exists on the position station");
+    if (!pList) return 1;
+    const qsizetype nNodes = pObj1 ? pObj1->flow.nodes.size() : 0;   // 20261011 ZJH 删之前的节点数（斑点还挂着：图像源、Mark、拍照阶段、门、斑点）
+    emit pList->deleteRequested(QStringLiteral("图像源"));
+    emit pList->deleteRequested(strBlob);
+    emit pList->enableToggleRequested(QStringLiteral("Mark"), false);
+    pump(2200);   // 20261011 ZJH 画布改动停手 1.5 s 才写进方案：多等一会儿
+    pObj1 = pRig->sol.station(kAsm + QStringLiteral("·对象1"));
+    expect(pObj1 && pObj1->flow.nodes.size() == nNodes && pObj1->flow.node(QStringLiteral("图像源")) && pObj1->flow.node(strBlob), "fixed and slot nodes not deleted");
+    expect(pObj1 && pObj1->flow.node(QStringLiteral("Mark")) && pObj1->flow.node(QStringLiteral("Mark"))->bEnabled, "mark still enabled");
+    auto* pBar = qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget());
+    std::printf("info lockHint=%s\n", qPrintable(pBar ? pBar->hintText() : QString()));
+    expect(pBar && pBar->hintText().contains(QStringLiteral("阶段板")), "toolbar says slots are managed on the stage board");
+    // 20261011 ZJH 评审（次要 10 升重要）：往锁定的卡槽拉一根线也要拒——多一个前驱会让阶段门失效（「或」汇合）
+    auto* pCanvas = qobject_cast<FlowCanvas*>(pRig->pEditor->canvasWidget());
+    expect(pCanvas != nullptr, "canvas exists");
+    if (!pCanvas) return 1;
+    expect(!pCanvas->connectWithBind(QStringLiteral("Mark"), strBlob), "a new wire into a locked slot is refused");
+    pump(2200);
+    pObj1 = pRig->sol.station(kAsm + QStringLiteral("·对象1"));
+    expect(pObj1 && pObj1->flow.predecessors(strBlob).size() == 1, "slot keeps the gate as its only predecessor");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH Q2a-T11（Q1 M10）拍照位置表两处：忙被拒后改动留着、动作结束后自己生效；删行要再点一次确认
+int scenarioTableM10() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    // 20261011 ZJH ① 忙：被拒、改动留着、说「动作进行中」；忙完不用再改，自己生效
+    pRig->bForceBusy = true;
+    expect(pTable->setCamera(1, QStringLiteral("相机3")), "set camera of row 2");
+    expect(!pTable->applyNow(), "apply refused while busy");
+    std::printf("info busy=%s\n", qPrintable(pTable->statusText()));
+    expect(pTable->pending() && pTable->statusText().contains(QStringLiteral("动作进行中")), "edit kept, status says busy");
+    const int nRebuilds = pTable->rebuildCount();   // 20261011 ZJH 评审（次要 9 升重要）：等忙期间不许整表重摆（会关掉正在输入的格子）
+    pump(1200);
+    expect(pRig->nApplied == 0 && pTable->pending(), "still waiting while busy");
+    expect(pTable->rebuildCount() == nRebuilds, "no table rebuild while waiting for the busy action");
+    pRig->bForceBusy = false;
+    expect(pumpUntil([&] { return pRig->nApplied == 1; }, 4000), "applied by itself once idle");
+    pump(300);
+    expect(!pTable->pending(), "nothing pending after the retry");
+    // 20261011 ZJH ② 删行：按一下只是待确认（按钮变字），3 秒不点作废；连按两下才删
+    const int n0 = pTable->rowCount();
+    expect(pTable->pressRemove(3), "first press");
+    std::printf("info armed=%s\n", qPrintable(pTable->removeButtonText()));
+    expect(pTable->rowCount() == n0 && pTable->removeArmed() && pTable->removeButtonText().contains(QStringLiteral("再点一次")), "first press only arms");
+    pump(3300);
+    expect(!pTable->removeArmed() && !pTable->removeButtonText().contains(QStringLiteral("再点一次")), "disarmed after 3 s");
+    expect(pTable->pressRemove(3) && pTable->pressRemove(3), "two presses");
+    expect(pTable->rowCount() == n0 - 1, "second press removes the row");
+    // 20261011 ZJH 按了一行再按另一行：重新待确认，不删
+    expect(pTable->pressRemove(0) && pTable->pressRemove(1), "arm row 1 then press row 2");
+    expect(pTable->rowCount() == n0 - 1 && pTable->removeArmed(), "switching rows re-arms instead of removing");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -528,6 +814,9 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("switch")) nRc = scenarioSwitch();
     else if (strScenario == QStringLiteral("lock")) nRc = scenarioLock();
     else if (strScenario == QStringLiteral("table")) nRc = scenarioTable();
+    else if (strScenario == QStringLiteral("inspector")) nRc = scenarioInspector();   // 20261011 ZJH Q2a-T8
+    else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
+    else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -564,4 +853,28 @@ TEST_CASE("Q1-13 装配工位主干锁定：流程清单删除 / 移动 / 停用
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS lock")));
+}
+
+TEST_CASE("Q2a-T8 检查器：右栏多一页；点卡片后显示上次输入输出；参数不变重放无差异、改补偿组后重放点名差异且参数表标出改过的键；装配告警在动作条下（M2）；真鼠标点卡片排队激活（M8）") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("inspector"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS inspector")));
+}
+
+TEST_CASE("Q2a-T11 阶段板卡槽区：阶段 1 / 4 有「＋」；挂二维码（缺省对象1、影响回复）→ 位置工位多节点、提示写明输入图与跟随、审计；挂斑点（只记录）→ 记录工位；改挂法；位置工位记录里判 NG → 卡片写 NG；忙时摘不掉；摘要再点一次") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("slot"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS slot")));
+}
+
+TEST_CASE("Q2a-T11 拍照位置表（Q1 M10）：中枢忙被拒后改动留着、动作结束后自己生效；删行要再点一次确认（3 秒不点作废、换行重新待确认）") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tablem10"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tablem10")));
 }

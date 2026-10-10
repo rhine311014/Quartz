@@ -21,6 +21,7 @@ namespace quartz::ui {
 namespace {
 
 constexpr int kDebounceMs = 800;   // 20261010 ZJH 停手多久生效（毫秒）：比工位页的 1.5 s 短——这张表一次改一格，改完就想看结果
+constexpr int kArmMs = 3000;       // 20261011 ZJH Q2a-T11（Q1 M10）「删这一行」待确认多久作废（毫秒）
 
 // 20261010 ZJH 两份位置行一样不一样（逐字段比；不比整份定义——品种等字段不归这张表管）
 bool samePositions(const QVector<assembly::AsmPosition>& a, const QVector<assembly::AsmPosition>& b) {
@@ -78,11 +79,8 @@ AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     connect(m_pAdd, &QPushButton::clicked, this, [this] { addRow(); });
     pBtns->addWidget(m_pAdd);
     m_pRemove = new QPushButton(tr("删这一行"), m_pBody);
-    m_pRemove->setToolTip(tr("删选中的那一行（没选中删最后一行；至少留 1 行）"));
-    connect(m_pRemove, &QPushButton::clicked, this, [this] {
-        const int nRow = m_pTable->currentRow();   // 20261010 ZJH 选中的行（没选为 −1）
-        removeRow(nRow >= 0 ? nRow : rowCount() - 1);
-    });
+    m_pRemove->setToolTip(tr("删选中的那一行（没选中删最后一行；至少留 1 行）：点一下待确认，3 秒内再点一次才删"));
+    connect(m_pRemove, &QPushButton::clicked, this, &AsmPositionTable::onRemoveClicked);   // 20261011 ZJH Q2a-T11（Q1 M10）再点一次确认
     pBtns->addWidget(m_pRemove);
     pBtns->addStretch(1);
     pBodyV->addLayout(pBtns);
@@ -94,10 +92,16 @@ AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     m_pDebounce->setSingleShot(true);
     m_pDebounce->setInterval(kDebounceMs);
     connect(m_pDebounce, &QTimer::timeout, this, [this] { applyNow(); });   // 20261010 ZJH 停手 → 校验 → 应用
+    m_pArm = new QTimer(this);             // 20261011 ZJH Q2a-T11 「删这一行」待确认 3 s 自清
+    m_pArm->setSingleShot(true);
+    m_pArm->setInterval(kArmMs);
+    connect(m_pArm, &QTimer::timeout, this, [this] { setRemoveArmed(-1); });   // 20261011 ZJH 作废：按钮复原
     refreshButtons();
 }
 
 void AsmPositionTable::setApplyFn(ApplyFn fn) { m_fnApply = std::move(fn); }   // 20261010 ZJH 换上
+
+void AsmPositionTable::setBusyFn(std::function<bool()> fn) { m_fnBusy = std::move(fn); }   // 20261011 ZJH 换上
 
 void AsmPositionTable::setCameras(const QStringList& lstCameras) {
     if (lstCameras == m_lstCameras) return;   // 20261010 ZJH 没变
@@ -121,6 +125,8 @@ void AsmPositionTable::setDef(const QString& strStation, const assembly::Assembl
 }
 
 void AsmPositionTable::rebuildRows() {
+    setRemoveArmed(-1);  // 20261011 ZJH Q2a-T11 行重摆了：待确认的行号作废（不能让第二下删到换了位置的别的行）
+    ++m_nRebuilds;       // 20261011 ZJH Q2a 评审：计数（用例核等忙期间不重摆）
     m_bFilling = true;   // 20261010 ZJH 下面的程序化改动不当成编辑
     m_pTable->setRowCount(0);
     m_pTable->setRowCount(static_cast<int>(m_vecRows.size()));
@@ -248,10 +254,19 @@ bool AsmPositionTable::applyNow() {
     m_bPending = false;   // 20261010 ZJH 先放下：应用途中宿主按新方案调 setDef 时照新的重摆
     QString strWhy;       // 20261010 ZJH 没改成的原因 / 改成了但附带的告警
     if (!m_fnApply(d, &strWhy)) {
-        // 20261010 ZJH 没改成：方案原样不动，用户的改动留着（应用途中若被重摆过，摆回来）
+        // 20261010 ZJH 没改成：方案原样不动，用户的改动留着
         m_bPending = true;
         m_vecRows = vecWant;
-        rebuildRows();
+        // 20261011 ZJH Q2a-T11（Q1 M10）中枢忙被拒：改动留着、停手定时器重启——动作一结束自己生效，不用再改一格去「碰」它。
+        // 20261011 ZJH Q2a 评审（次要 9 升重要）：忙时不重摆——组合根在改方案之前就拒了、宿主没重铺，表上就是 vecWant；
+        // 每 0.8 s 重摆一次会把正在输入的格子、弹开的下拉一次次关掉（长动作如标定走位可达数十秒）
+        if (m_fnBusy && m_fnBusy()) {
+            setStatus(tr("动作进行中：改动先留着，动作一结束自动生效…"), false);
+            m_pDebounce->start();
+            refreshButtons();
+            return false;
+        }
+        rebuildRows();   // 20261010 ZJH 别的原因没改成：应用途中若被重摆过，摆回来
         setStatus(tr("没改成：%1").arg(strWhy), true);
         return false;
     }
@@ -337,11 +352,54 @@ bool AsmPositionTable::addRow() {
 
 bool AsmPositionTable::removeRow(int nRow) {
     if (!canRemoveRow() || nRow < 0 || nRow >= m_vecRows.size()) return false;   // 20261010 ZJH 只剩 1 行 / 越界
+    return pressRemove(nRow) && pressRemove(nRow);   // 20261011 ZJH Q2a-T11 连按两下（与用户确认删除同一条路）
+}
+
+bool AsmPositionTable::pressRemove(int nRow) {
+    if (!canRemoveRow() || nRow < 0 || nRow >= m_vecRows.size()) return false;   // 20261011 ZJH 只剩 1 行 / 越界
+    m_pTable->selectRow(nRow);   // 20261011 ZJH 选中这一行
+    m_pRemove->click();          // 20261011 ZJH 按「删这一行」（与用户点同一条路）
+    return true;
+}
+
+bool AsmPositionTable::removeArmed() const { return m_nArmedRow >= 0 && m_pArm->isActive(); }   // 20261011 ZJH 正待确认
+
+QString AsmPositionTable::removeButtonText() const { return m_pRemove->text(); }   // 20261011 ZJH 按钮上的字
+
+void AsmPositionTable::onRemoveClicked() {
+    const int nSel = m_pTable->currentRow();                      // 20261011 ZJH 选中的行（没选为 −1）
+    const int nRow = nSel >= 0 ? nSel : rowCount() - 1;           // 20261011 ZJH 没选中：最后一行
+    if (!canRemoveRow() || nRow < 0 || nRow >= m_vecRows.size()) return;   // 20261011 ZJH 只剩 1 行 / 越界
+    // 20261011 ZJH 同一行、3 秒内的第二下：删
+    if (removeArmed() && m_nArmedRow == nRow) {
+        setRemoveArmed(-1);
+        doRemoveRow(nRow);
+        return;
+    }
+    setRemoveArmed(nRow);   // 20261011 ZJH 第一下（或换了一行）：待确认
+}
+
+void AsmPositionTable::setRemoveArmed(int nRow) {
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
+    m_nArmedRow = nRow;
+    if (nRow >= 0 && nRow < m_vecRows.size()) {
+        // 20261011 ZJH 待确认：按钮换字换色，3 秒不点作废（不弹窗，用户 09-30「主界面就地」）
+        m_pRemove->setText(tr("再点一次删除「%1」").arg(m_vecRows.at(nRow).strName));
+        m_pRemove->setStyleSheet(QStringLiteral("color:%1;").arg(t.colorWarnText.name()));   // i18n: skip（样式）
+        m_pArm->start();
+    } else {
+        m_nArmedRow = -1;
+        m_pRemove->setText(tr("删这一行"));
+        m_pRemove->setStyleSheet(QString());
+        m_pArm->stop();
+    }
+}
+
+void AsmPositionTable::doRemoveRow(int nRow) {
     readBack();                       // 20261010 ZJH 先收下界面上的改动
     m_vecRows.removeAt(nRow);
-    rebuildRows();
+    rebuildRows();                    // 20261011 ZJH 按钮的点击回调里重摆：表格本身的项不在栈上（同加一行）
     notePending();
-    return true;
 }
 
 bool AsmPositionTable::setName(int nRow, const QString& strName) {

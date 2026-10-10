@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-7 触发中枢（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.6）
 #include "AsmTriggerHub.h"
 #include "AsmTrunk.h"         // 主干节点名
+#include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
 
@@ -23,6 +24,15 @@ bool tripleOf(const QHash<QString, QVariantList>& map, const QString& strNode, c
     *pY = vY.toDouble();
     *pD = vD.toDouble();
     return true;
+}
+
+// 20261011 ZJH Q2a-T3 主干全部非门工步（按执行顺序）：回复里要带回它们的标量，判 NG 也按这个顺序找第一个
+QStringList resultNodesOf(const AssemblyDef& def) {
+    QStringList lst;   // 20261011 ZJH 结果
+    for (const AsmTrunkStep& st : trunkSteps(def)) {
+        if (!st.bGate) lst << st.strNode;   // 20261011 ZJH 门不出结果
+    }
+    return lst;
 }
 
 }   // namespace
@@ -61,7 +71,7 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     rr.nPartNo = req.nPartNo;                  // 20261010 ZJH 件号随请求（节拍帧不打号）
     rr.vecOverrides = {vision::RunOverride{trunk::kAction, QStringLiteral("action"), static_cast<int>(eAction)},
                        vision::RunOverride{trunk::kAction, QStringLiteral("source"), static_cast<int>(req.eSource)}};
-    rr.lstCaptureNodes = {trunk::kAction, trunk::kCapTarget, trunk::kCapObject, trunk::kSolve, trunk::kLoop, trunk::kRecheck};
+    rr.lstCaptureNodes = resultNodesOf(m_pRuntime->def());   // 20261011 ZJH Q2a-T3：主干全部非门工步（按执行顺序）
     rr.nTimeoutMs = 2000;   // 20261010 ZJH 等节拍帧（节拍器当场出帧，2 s 只防工位卡死）
     rr.bFire = true;        // 20261010 ZJH 上膛即触发
     {
@@ -135,9 +145,17 @@ AsmCompletion AsmTriggerHub::last() const {
 
 void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     AsmCompletion c;   // 20261010 ZJH 这一次的完成
+    quint64 nRunning = 0;   // 20261011 ZJH 在跑的请求号
     {
         QMutexLocker lock(&m_mutex);
+        nRunning = m_nReqRunning;
         c.req = m_reqRunning;   // 20261010 ZJH 原请求
+    }
+    // 20261011 ZJH Q2a-T6（Q1 M11）：只认在跑的那一单——晚到的上一单（中止之后才回来的）、别的请求号一律丢掉：
+    // 不丢的话它会被当成这一单的完成，放开忙、把一个不属于这一单的结果回给 PLC
+    if (nRunning == 0 || reply.nReqId != nRunning) {
+        QZ_LOGW("Assembly", QStringLiteral("触发中枢丢掉一条对不上号的回复：回复 %1，在跑 %2").arg(reply.nReqId).arg(nRunning));   // i18n: skip（日志）
+        return;
     }
     c.nReqId = reply.nReqId;
     c.outcome = reply.outcome;
@@ -146,7 +164,7 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     case vision::RunOutcome::Done: {
         c.bOk = reply.rec.bOk;   // 20261010 ZJH 先按工位的判定
         // 20261010 ZJH 第一个判 NG 的工步（按执行顺序）定错误码与原因
-        const QStringList lstOrder = {trunk::kAction, trunk::kCapTarget, trunk::kCapObject, trunk::kSolve, trunk::kLoop, trunk::kRecheck};
+        const QStringList lstOrder = resultNodesOf(m_pRuntime ? m_pRuntime->def() : AssemblyDef());   // 20261011 ZJH Q2a-T3：按执行顺序
         for (const QString& strNode : lstOrder) {
             const QVariant vOk = scalarOf(reply.scalars, strNode, "ok");   // 20261010 ZJH 这一步的 ok（没跑的没有）
             if (!vOk.isValid() || vOk.toBool()) continue;                   // 20261010 ZJH 没跑或通过
@@ -173,8 +191,9 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         double dX = 0.0, dY = 0.0, dD = 0.0;   // 20261010 ZJH 临时
         const AsmAction eAct = c.req.eAction;   // 20261010 ZJH 动作
         if (eAct == AsmAction::Compute) {
-            if (tripleOf(reply.scalars, trunk::kSolve, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
-            if (tripleOf(reply.scalars, trunk::kSolve, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
+            // 20261011 ZJH Q2a-T3：目标轴位 A 取运动输出，产品偏差 P 取判定（与 Q1 回复给 PLC 的口径相同：P 是换算过轴向的输出版）
+            if (tripleOf(reply.scalars, trunk::kMotionOut, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            if (tripleOf(reply.scalars, trunk::kJudge, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
         }
         if (eAct == AsmAction::Full) {
             if (tripleOf(reply.scalars, trunk::kLoop, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
@@ -203,7 +222,7 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）")
-                           .arg(eAct == AsmAction::Compute ? trunk::kSolve : trunk::kLoop);
+                           .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop);
         }
         if (c.bOk && (eAct == AsmAction::Recheck || eAct == AsmAction::Full) && !c.bHasDev) {
             c.bOk = false;

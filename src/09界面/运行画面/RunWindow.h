@@ -63,6 +63,7 @@ namespace quartz::ui {
 class FlowEditController;
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
+class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
@@ -260,6 +261,7 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     void setAssemblyHooks(AssemblyHooks hooks);
     AsmStageBoard* asmBoard() const { return m_pAsmBoard; }          // 20261010 ZJH 阶段板（用例与截图核对）
     AsmTracePanel* asmTracePanel() const { return m_pAsmTrace; }     // 20261010 ZJH 工步追踪面板（同上）
+    AsmInspector* asmInspector() const;   // 20261011 ZJH Q2a-T8 检查器（同上；QPointer 取裸指针要完整类型，定义在 cpp）
 
 public slots:   // 20261007 ZJH 回到原来的槽段
 
@@ -584,6 +586,9 @@ private:
     AsmStageBoard* m_pAsmBoard = nullptr;      // 20261010 ZJH 阶段板（只在调机态 + 装配工位时摆，占编辑器图像那一格）
     AsmTracePanel* m_pAsmTrace = nullptr;      // 20261010 ZJH 工步追踪面板（同上，占画布那一格）
     AssemblyHooks m_asmHooks;                  // 20261010 ZJH 组合根注入的钩子
+    // 20261011 ZJH Q2a-T8 检查器：装配工位在调机态时加进编辑器右栏的页签容器（addTab 会把它挂到那个容器下面——
+    // 编辑器先于本窗口销毁时它会跟着被删），所以用 QPointer，不赌销毁顺序
+    QPointer<AsmInspector> m_pAsmInspector;
     // ---- 20261007 ZJH BV 对位 P2-5b ----
     void refreshManualPick();                                          // 20261007 ZJH 按队头摆提示条、选中并冻住那一格、接上点选（队头没变只刷倒计时与排队数）
     void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格
@@ -626,6 +631,8 @@ private:
     void placeSetupRightColumn();
     // 20261010 ZJH Q1-13：调机态中央两格按当前工位摆（装配工位 = 阶段板 + 工步追踪；其余 = 预览条 + 画布）。bForce 见实现
     void placeSetupCenter(bool bForce);
+    // 20261011 ZJH Q2a-T8 右栏页签里的「检查器」：装配工位加上（并换到这个工位），普通工位摘掉
+    void syncAsmInspectorTab(bool bAsm, const QString& strStation, const assembly::AssemblyDef& def);
     bool m_bAsmPlaced = false;   // 20261010 ZJH 中央两格此刻摆的是不是阶段板
     QString m_strAsmPlaced;      // 20261010 ZJH 阶段板此刻显示的装配工位（没摆为空）
 };

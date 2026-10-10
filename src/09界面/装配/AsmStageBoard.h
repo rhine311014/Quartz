@@ -2,8 +2,10 @@
 // ============================================================================
 // 20261010 ZJH Q1-13 阶段板（设计 §6）：装配工位在调机态时，编辑器的图像那一格换成它（画布那一格换成工步追踪面板）。
 //
-// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程五个手动按钮、机器人按钮灰（Q9）、当前品种、忙 / 空闲、最近结果；
-// 下面头节点「动作」一张卡片，再下面四列阶段：列里是主干工步卡片（锁定标记、本轮状态与耗时、逐行细节），
+// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定（20261011 ZJH Q2a-T5）手动按钮、机器人按钮灰（Q9）、当前品种、忙 / 空闲、最近结果；
+// 动作条下面一行提示、一行装配告警（20261011 ZJH Q2a-T8，Q1 M2：有才显示）；
+// 下面头节点「动作」一张卡片，再下面各列阶段（四个贴装阶段 + 标定）：列里是主干工步卡片（锁定标记、本轮状态与耗时、逐行细节；
+// 20261011 ZJH Q2a-T8 本轮开跑到哪逐段亮起），
 // 门不画成卡片、画成列内的段标题；没有工步的列（来料预检）只摆卡槽占位（Q2）。
 // 点卡片 = 选中节点：发 nodeActivated，宿主让编辑器选中它，右栏属性面板照旧改参数（改了就生效）。
 // 数据：上屏时每 200 ms 经钩子取一次状态；追踪的改动计数变了才取追踪，同一份快照也喂给工步追踪面板（两处说法一致）。
@@ -15,16 +17,20 @@
 #include <QStringList>  // 卡片与门的名单
 #include <QVector>      // 追踪快照
 #include <QWidget>      // 阶段板
+#include <functional>   // 20261011 ZJH Q2a-T11 取记录简报的函数
 
 class QComboBox;
 class QLabel;
 class QPushButton;
 class QScrollArea;
 class QTimer;
+class QVBoxLayout;   // 20261011 ZJH Q2a-T11 卡槽区摆进列的竖排里
 
 namespace quartz::ui {
 
 class AsmCardFrame;       // 卡片（cpp 里定义）
+class AsmSlotCard;        // 20261011 ZJH Q2a-T11 卡槽卡片（cpp 里定义）
+class AsmSlotEditor;      // 20261011 ZJH Q2a-T11 挂卡槽的就地编辑行（cpp 里定义）
 class AsmPositionTable;   // 拍照位置表（Q1-14，摆在滚动区下面）
 class AsmTracePanel;      // 工步追踪面板
 class ElidedChip;      // 会让路的 chip
@@ -59,6 +65,25 @@ public:
     QStringList cardLines(const QString& strNode) const;         // 卡片上的逐行细节
     QString lastText() const;                                    // 动作条「最近结果」的全文
     QString hintText() const;                                    // 动作条下面那一行提示的全文
+    QString warningText() const;                                 // 20261011 ZJH Q2a-T8 装配告警行的全文（Q1 M2）
+    bool pressCard(const QString& strNode);                      // 20261011 ZJH Q2a-T8 对卡片发一次真鼠标左键按下（Q1 M8：激活排队）；没有这张卡片返回假
+
+    // ---- 20261011 ZJH Q2a-T11 卡槽区（设计 §6）：阶段 1 / 4 两列下面各有一块——卡槽卡片 + 「＋」挂卡槽（就地一行：工具 / 位置 / 挂法 / 挂上）----
+    // 20261011 ZJH 卡槽卡片的状态取「挂载处工位最近一条记录里这个节点」的简报：运行画面手上有各工位最近一条（宿主给这个函数）
+    using BriefFn = std::function<bool(const QString& strStation, const QString& strNode, vision::NodeBrief* pOut)>;
+    void setBriefFn(BriefFn fn);
+    // 20261011 ZJH 挂卡槽能选的工具只列注册表里真有的（插件没装上的工具挂上去，整个方案就装不起来）；空 = 不筛（宿主没给）
+    void setAvailableTools(const QStringList& lstTypes);
+    bool canAddSlot(int nStage) const;                           // 这一列有没有「＋」（只阶段 1 / 4）
+    // 按「＋」→ 选工具（位置空 = 缺省位置、nMode < 0 = 缺省挂法）→ 按「挂上」；改动排队经组合根生效。没有「＋」/ 工具不在目录里返回假
+    bool addSlot(int nStage, const QString& strToolType, const QString& strPosition = QString(), int nMode = -1);
+    QStringList slotCards(int nStage) const;                     // 这一列的卡槽卡片（卡槽表顺序）
+    QString slotCardText(const QString& strSlot) const;          // 卡槽卡片的全文（标题、位置与挂法、状态、原因）
+    QString slotCardStatus(const QString& strSlot) const;        // 卡槽卡片的状态词
+    bool toggleSlotMode(const QString& strSlot);                 // 按卡片上的「改挂法」（影响回复 ⇄ 只记录）
+    bool pressSlotRemove(const QString& strSlot);                // 按一下卡片上的「摘」（第一下待确认、3 秒内再按才摘）
+    bool slotRemoveArmed(const QString& strSlot) const;          // 「摘」正待确认
+    bool removeSlot(const QString& strSlot);                     // 连按两下「摘」
 
 signals:
     // 20261010 ZJH 用户点了一张卡片：宿主让编辑器选中这个节点（属性面板随之显示它）
@@ -76,6 +101,14 @@ private:
     void onProductActivated(int nIndex);           // 20261010 ZJH 用户在品种下拉里选了一项
     void onCardClicked(const QString& strNode);    // 20261010 ZJH 点了卡片
     void setHint(const QString& strText, bool bError);   // 20261010 ZJH 动作条下面一行提示（5 秒后清）
+    // 20261011 ZJH Q2a-T11 卡槽区
+    void buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV);   // 在一列里摆卡槽卡片与「＋」
+    void refreshSlotCards();                       // 按最近的记录简报重写卡槽卡片的状态
+    void requestSlots(const QVector<assembly::AsmSlot>& vecSlots, const QString& strOkHint);   // 排队经组合根改卡槽表（卡片 / 编辑行可能在重排里被删，不在它们的回调里直接改）
+    void applySlots(const QVector<assembly::AsmSlot>& vecSlots, const QString& strOkHint);     // 真去改（排队之后调）
+    void onSlotRemovePressed(const QString& strSlot);   // 按了「摘」：第一下待确认，3 秒内再按才摘
+    void onSlotModeToggled(const QString& strSlot);     // 按了「改挂法」
+    void onSlotAddConfirmed(int nStage);                // 编辑行按了「挂上」
 
     AssemblyHooks m_hooks;                         // 20261010 ZJH 组合根的钩子
     AsmTracePanel* m_pTrace = nullptr;             // 20261010 ZJH 追踪面板（不拥有）
@@ -92,6 +125,7 @@ private:
     QLabel* m_pState = nullptr;                    // 20261010 ZJH 忙 / 空闲 / 没装配
     ElidedChip* m_pLast = nullptr;                 // 20261010 ZJH 最近结果
     ElidedChip* m_pHint = nullptr;                 // 20261010 ZJH 提示行
+    ElidedChip* m_pWarn = nullptr;                 // 20261011 ZJH Q2a-T8 装配告警行（Q1 M2：读坏的引擎变量 / 标定、旧标定迁移等；没有就藏起来）
     QTimer* m_pHintTimer = nullptr;                // 20261010 ZJH 提示 5 秒自清
     QTimer* m_pPoll = nullptr;                     // 20261010 ZJH 上屏时 200 ms 取一次状态
     QScrollArea* m_pScroll = nullptr;              // 20261010 ZJH 头节点 + 四列都放在这个滚动区里（窄了出滚动条，不撑窗口）
@@ -102,6 +136,14 @@ private:
     QStringList m_lstCardOrder;                    // 20261010 ZJH 卡片顺序（cardNodes 用）
     QList<QLabel*> m_lstGates;                     // 20261010 ZJH 门段标题
     bool m_bFillingProducts = false;               // 20261010 ZJH 程序化填品种下拉（不当成用户选择）
+    // 20261011 ZJH Q2a-T11 卡槽区（随滚动区内容一起重建；指针只在两次重建之间有效）
+    BriefFn m_fnBrief;                             // 20261011 ZJH 取挂载处工位最近一条记录里某节点的简报
+    QStringList m_lstAvailableTools;               // 20261011 ZJH 注册表里有的工具类型（空 = 不筛）
+    QHash<QString, AsmSlotCard*> m_mapSlotCards;   // 20261011 ZJH 卡槽名 → 卡片
+    QHash<int, QPushButton*> m_mapSlotAdd;         // 20261011 ZJH 阶段 → 「＋」
+    QHash<int, AsmSlotEditor*> m_mapSlotEditor;    // 20261011 ZJH 阶段 → 就地编辑行
+    QString m_strArmedSlot;                        // 20261011 ZJH 「摘」正待确认的卡槽（空 = 没有）
+    QTimer* m_pSlotArm = nullptr;                  // 20261011 ZJH 待确认 3 秒自清
 };
 
 }  // namespace quartz::ui

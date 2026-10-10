@@ -1,6 +1,6 @@
 #pragma once
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、裁定 Q1-b / Q1-d）。
-// 主干 = 工艺模板「引导贴装」生成、锁定的工步序列：头节点「动作」出五个布尔，每段一个条件门（复用现有条件跳过），
+// 主干 = 工艺模板「引导贴装」生成、锁定的工步序列：头节点「动作」出各段布尔（20261011 ZJH Q2a-T5 六段），每段一个条件门（复用现有条件跳过），
 // 门后是本段的内置工步。一个拍照工步拍同一用途的全部位置，所以主干结构与拍照位置表的个数无关——改表只增删位置工位
 #include "AssemblyDef.h"
 #include "Flow.h"
@@ -23,28 +23,46 @@ inline const QString kCapTarget = QStringLiteral("拍照定位·目标");     //
 inline const QString kGateObject = QStringLiteral("门·拍对象");        // i18n: skip
 inline const QString kCapObject = QStringLiteral("拍照定位·对象");     // i18n: skip
 inline const QString kGateCompute = QStringLiteral("门·计算");         // i18n: skip
-inline const QString kSolve = QStringLiteral("对位计算");              // i18n: skip
+// 20261011 ZJH Q2a-T3 计算段拆成五个工步（原 Q1 的「对位计算」一个节点）；节点名不能含「→」（连线比对用它作分隔）
+inline const QString kPixelToWorld = QStringLiteral("像素转世界");     // i18n: skip
+inline const QString kCompensate = QStringLiteral("补偿");             // i18n: skip
+inline const QString kAlignSolve = QStringLiteral("对位求解");         // i18n: skip
+inline const QString kJudge = QStringLiteral("超限与精度判定");        // i18n: skip
+inline const QString kMotionOut = QStringLiteral("运动输出");          // i18n: skip
 inline const QString kGateLoop = QStringLiteral("门·闭环");            // i18n: skip
 inline const QString kLoop = QStringLiteral("闭环对位");               // i18n: skip
 inline const QString kGateRecheck = QStringLiteral("门·复检");         // i18n: skip
 inline const QString kRecheck = QStringLiteral("复检");                // i18n: skip
+// 20261011 ZJH Q2a-T5 标定段（动作 6）：走位 → 求解 → 存
+inline const QString kGateCalib = QStringLiteral("门·标定");           // i18n: skip
+inline const QString kCalibWalk = QStringLiteral("标定走位");          // i18n: skip
+inline const QString kCalibSolve = QStringLiteral("标定求解");         // i18n: skip
+inline const QString kCalibSave = QStringLiteral("存标定");            // i18n: skip
 }   // namespace trunk
 
 // 20261010 ZJH 主干节点类型（内置工具的注册名 + 条件插件）
 inline constexpr const char* kTypeAction = "AsmAction";
 inline constexpr const char* kTypeCapture = "AsmCapture";
-inline constexpr const char* kTypeSolve = "AsmSolve";
+inline constexpr const char* kTypePixelToWorld = "AsmPixelToWorld";   // 20261011 ZJH Q2a-T3 计算段五个工步
+inline constexpr const char* kTypeCompensate = "AsmCompensate";
+inline constexpr const char* kTypeAlignSolve = "AsmAlignSolve";
+inline constexpr const char* kTypeJudge = "AsmJudge";
+inline constexpr const char* kTypeMotionOut = "AsmMotionOut";
 inline constexpr const char* kTypeLoop = "AsmClosedLoop";
 inline constexpr const char* kTypeRecheck = "AsmRecheck";
+inline constexpr const char* kTypeCalibWalk = "AsmCalibWalk";     // 20261011 ZJH Q2a-T5 标定段三个工步
+inline constexpr const char* kTypeCalibSolve = "AsmCalibSolve";
+inline constexpr const char* kTypeCalibSave = "AsmCalibSave";
 inline constexpr const char* kTypeCondition = "Condition";
 
-// 20261010 ZJH 主干的五段（每段一个门）
+// 20261010 ZJH 主干的段（每段一个门）；20261011 ZJH Q2a-T5 加标定段
 enum class AsmSection : int {
     Target = 0,    // 20261010 ZJH 拍目标段
     Object = 1,    // 20261010 ZJH 拍对象段
     Compute = 2,   // 20261010 ZJH 计算段
     Loop = 3,      // 20261010 ZJH 闭环段
     Recheck = 4,   // 20261010 ZJH 复检段
+    Calib = 5,     // 20261011 ZJH 标定段
 };
 // 20261010 ZJH 这一段在这个动作里跑不跑（动作节点与阶段板共用这一张表）
 bool sectionRuns(AsmSection eSection, AsmAction eAction);
@@ -66,6 +84,9 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def);
 vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld);
 // 20261010 ZJH 结构校验：节点集合、类型、连线、门参数、拍照用途与生成结果一致；不一致返回 false 并点名
 bool trunkMatches(const vision::Flow& flow, const AssemblyDef& def, QString* pWhy);
+// 20261011 ZJH Q2a-T5 主干升级：方案里结构不对的装配工位主干（旧版本存的、少了新段）按生成器重生成——同名节点的参数、位置照留，
+// 记审计、方案置脏；定义读不出 / 不合法的装配工位与普通工位不碰。返回升级了几个，pUpgraded 追加工位名。组合根在装配前调
+int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded);
 
 // 20261010 ZJH 位置工位名：「<装配工位>·<位置名>」
 QString positionStationName(const QString& strAsm, const QString& strPosition);
@@ -77,6 +98,7 @@ struct AsmTableChange {
     QStringList lstAdded;     // 新建的位置工位
     QStringList lstRemoved;   // 删掉的位置工位（只删本装配工位拥有的）
     QStringList lstKept;      // 保留的位置工位（流程原样，相机按新表）
+    QStringList lstSlotsDropped;   // 20261011 ZJH Q2a-T9 位置删掉了、跟着去掉的卡槽名
 };
 // 20261010 ZJH 改拍照位置表：补位置工位名 → 校验 → 增删位置工位 → 写回定义 → 重生成主干；任何一步失败方案原样不动
 bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& defNew, AsmTableChange* pChange, QString* pErr);

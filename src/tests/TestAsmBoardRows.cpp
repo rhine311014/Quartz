@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"   // 被测
+#include "AsmInspectorRows.h"   // 20261011 ZJH Q2a-T8 被测：检查器的显示文字
 #include "AsmTrunk.h"       // trunk::k…：主干节点名
 
 using namespace quartz::ui;
@@ -50,7 +51,9 @@ qa::AsmTraceEntry fullEntry() {
     e.vecNodes.push_back(traceNode(qa::trunk::kGateObject, 12080, 3));
     e.vecNodes.push_back(traceNode(qa::trunk::kCapObject, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));
     e.vecNodes.push_back(traceNode(qa::trunk::kGateCompute, 12090, 3));
-    e.vecNodes.push_back(traceNode(qa::trunk::kSolve, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));
+    for (const QString& strNode : {qa::trunk::kPixelToWorld, qa::trunk::kCompensate, qa::trunk::kAlignSolve, qa::trunk::kJudge, qa::trunk::kMotionOut}) {
+        e.vecNodes.push_back(traceNode(strNode, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));   // 20261011 ZJH Q2a-T3 计算段五个工步
+    }
     e.vecNodes.push_back(traceNode(qa::trunk::kGateLoop, 12095, 3));
     qa::AsmTraceNode loop = traceNode(qa::trunk::kLoop, 12100, 200000);   // 20261010 ZJH 闭环：两轮
     loop.vecSub.push_back(traceSub(1, QStringLiteral("拍对象"), 12100, 12000));
@@ -66,20 +69,33 @@ qa::AsmTraceEntry fullEntry() {
 
 }   // namespace
 
-TEST_CASE("Q1-13 阶段板四列：来料预检只占卡槽、核心装配引导三段，门画成段标题并写明跑在哪些动作") {
+TEST_CASE("Q1-13 阶段板五列（20261011 ZJH Q2a-T5 加「标定」列）：来料预检只占卡槽、核心装配引导三段，门画成段标题并写明跑在哪些动作") {
     const QVector<AsmBoardColumn> cols = asmBoardColumns(qa::AssemblyDef());
-    REQUIRE(cols.size() == 4);
+    REQUIRE(cols.size() == 5);
+    // 20261011 ZJH 第五列「标定」：门 + 标定走位 / 标定求解 / 存标定，门标题写明只跑在「标定」
+    CHECK(cols[4].nStage == 5);
+    CHECK(cols[4].strTitle.contains(QStringLiteral("标定")));
+    REQUIRE(cols[4].vecItems.size() == 4);
+    CHECK(cols[4].vecItems[0].bGate);
+    CHECK(cols[4].vecItems[0].strTitle.contains(QStringLiteral("标定")));
+    CHECK_FALSE(cols[4].vecItems[0].strTitle.contains(QStringLiteral("全流程")));
+    CHECK(cols[4].vecItems[1].strNode == qa::trunk::kCalibWalk);
+    CHECK(cols[4].vecItems[2].strNode == qa::trunk::kCalibSolve);
+    CHECK(cols[4].vecItems[3].strNode == qa::trunk::kCalibSave);
+    CHECK(cols[4].strSlotNote.isEmpty());
     CHECK(cols[0].nStage == 1);
     CHECK(cols[0].strTitle.contains(QStringLiteral("来料预检")));
     CHECK(cols[0].vecItems.isEmpty());          // 20261010 ZJH Q1 主干没有来料预检的工步
     CHECK_FALSE(cols[0].strSlotNote.isEmpty()); // 20261010 ZJH 只摆卡槽占位（Q2）
     CHECK(cols[1].strTitle.contains(QStringLiteral("核心装配引导")));
-    REQUIRE(cols[1].vecItems.size() == 6);
-    const QStringList lstCol2 = {qa::trunk::kGateTarget, qa::trunk::kCapTarget, qa::trunk::kGateObject, qa::trunk::kCapObject, qa::trunk::kGateCompute, qa::trunk::kSolve};
-    for (int i = 0; i < 6; ++i) {
+    // 20261011 ZJH Q2a-T3：计算段五个工步跟在「门·计算」后面
+    const QStringList lstCol2 = {qa::trunk::kGateTarget, qa::trunk::kCapTarget, qa::trunk::kGateObject, qa::trunk::kCapObject, qa::trunk::kGateCompute,
+                                 qa::trunk::kPixelToWorld, qa::trunk::kCompensate, qa::trunk::kAlignSolve, qa::trunk::kJudge, qa::trunk::kMotionOut};
+    REQUIRE(cols[1].vecItems.size() == lstCol2.size());
+    for (int i = 0; i < lstCol2.size(); ++i) {
         INFO("第 " << i << " 项");
         CHECK(cols[1].vecItems[i].strNode == lstCol2[i]);
-        CHECK(cols[1].vecItems[i].bGate == (i % 2 == 0));   // 20261010 ZJH 门在前、工步在后，交替
+        CHECK(cols[1].vecItems[i].bGate == (i == 0 || i == 2 || i == 4));   // 20261011 ZJH 三个门
     }
     // 20261010 ZJH 门的标题写明跑在哪些动作：拍目标段 = 拍目标 / 全流程；闭环段只在全流程
     CHECK(cols[1].vecItems[0].strTitle.contains(QStringLiteral("拍目标")));
@@ -126,12 +142,12 @@ TEST_CASE("Q1-13 卡片状态：跑了 OK、干成了但判不合格 NG 带原�
     CHECK(sLoop.eTone == ResultTone::Ng);
     CHECK(sLoop.strWhy == QStringLiteral("运动超时"));
     // 20261010 ZJH 没有触发过 / 这一轮记录里没有这个节点：「—」
-    CHECK(asmCardState(qa::trunk::kSolve, nullptr).strStatus == QStringLiteral("—"));
+    CHECK(asmCardState(qa::trunk::kAlignSolve, nullptr).strStatus == QStringLiteral("—"));
     qa::AsmTraceEntry eEmpty;
-    CHECK(asmCardState(qa::trunk::kSolve, &eEmpty).strStatus == QStringLiteral("—"));
+    CHECK(asmCardState(qa::trunk::kAlignSolve, &eEmpty).strStatus == QStringLiteral("—"));
 }
 
-TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、计算卡 A / P、闭环卡逐轮子步、复检卡残差、动作卡本轮动作") {
+TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、运动输出卡 A、判定卡 P、闭环卡逐轮子步、复检卡残差、动作卡本轮动作") {
     AsmStatusView v;
     v.bHasRuntime = true;
     qa::AsmMark m1;
@@ -161,12 +177,15 @@ TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、
     v.vars.poseProduct.dX = 0.3;
     v.vars.poseProduct.dY = -0.2;
     v.vars.poseProduct.dDeg = 0.8;
-    const QStringList lstSolve = asmCardLines(qa::trunk::kSolve, v, nullptr);
-    REQUIRE(lstSolve.size() == 2);
-    CHECK(lstSolve[0].contains(QStringLiteral("0.1000")));
-    CHECK(lstSolve[0].contains(QStringLiteral("-0.0500")));
-    CHECK(lstSolve[1].contains(QStringLiteral("0.3000")));
-    CHECK(lstSolve[1].contains(QStringLiteral("0.8000")));
+    // 20261011 ZJH Q2a-T3：A 在运动输出卡、P 在判定卡
+    const QStringList lstOut = asmCardLines(qa::trunk::kMotionOut, v, nullptr);
+    REQUIRE(lstOut.size() == 1);
+    CHECK(lstOut[0].contains(QStringLiteral("0.1000")));
+    CHECK(lstOut[0].contains(QStringLiteral("-0.0500")));
+    const QStringList lstJudge = asmCardLines(qa::trunk::kJudge, v, nullptr);
+    REQUIRE(lstJudge.size() == 1);
+    CHECK(lstJudge[0].contains(QStringLiteral("0.3000")));
+    CHECK(lstJudge[0].contains(QStringLiteral("0.8000")));
     // 20261010 ZJH 闭环：最近一次触发里的子步，一轮一行
     const qa::AsmTraceEntry e = fullEntry();
     const QStringList lstLoop = asmCardLines(qa::trunk::kLoop, v, &e);
@@ -293,4 +312,249 @@ TEST_CASE("Q1-13 工步追踪：列表一行（动作 / 来源 / 结果 / 耗时
     // 20261010 ZJH 耗时文字
     CHECK(asmUsText(12345) == QStringLiteral("12.3 ms"));
     CHECK(asmUsText(50) == QStringLiteral("0.05 ms"));
+}
+
+TEST_CASE("Q2a-T5 卡片细节：标定走位卡写走了几步；标定求解卡、存标定卡逐条子步一行（相机 / 键 + 说明）；没跑过没有细节") {
+    qa::AsmTraceEntry e;                       // 20261011 ZJH 一次标定
+    e.eAction = qa::AsmAction::Calibrate;
+    qa::AsmTraceNode walk = traceNode(qa::trunk::kCalibWalk, 0, 1500000);
+    for (int k = 1; k <= 12; ++k) walk.vecSub.push_back(traceSub(k, QStringLiteral("走位"), 1000 * k, 900));
+    e.vecNodes.push_back(walk);
+    qa::AsmTraceNode solve = traceNode(qa::trunk::kCalibSolve, 1500000, 800);
+    qa::AsmTraceSub s1 = traceSub(1, QStringLiteral("相机1"), 1500000, 300);
+    s1.strNote = QStringLiteral("分辨率 0.0100 mm/px · φ 0.300° · 最大残差 0.0000 mm · 评价 OK");
+    solve.vecSub.push_back(s1);
+    e.vecNodes.push_back(solve);
+    qa::AsmTraceNode save = traceNode(qa::trunk::kCalibSave, 1500900, 200);
+    qa::AsmTraceSub s2 = traceSub(1, QStringLiteral("相机1/object"), 1500900, 100);
+    s2.strNote = QStringLiteral("已存");
+    save.vecSub.push_back(s2);
+    e.vecNodes.push_back(save);
+    const AsmStatusView view;   // 20261011 ZJH 标定卡不看引擎变量
+    const QStringList lstWalk = asmCardLines(qa::trunk::kCalibWalk, view, &e);
+    REQUIRE(lstWalk.size() == 1);
+    CHECK(lstWalk[0].contains(QStringLiteral("12")));
+    const QStringList lstSolve = asmCardLines(qa::trunk::kCalibSolve, view, &e);
+    REQUIRE(lstSolve.size() == 1);
+    CHECK(lstSolve[0].contains(QStringLiteral("相机1")));
+    CHECK(lstSolve[0].contains(QStringLiteral("评价 OK")));
+    const QStringList lstSave = asmCardLines(qa::trunk::kCalibSave, view, &e);
+    REQUIRE(lstSave.size() == 1);
+    CHECK(lstSave[0].contains(QStringLiteral("相机1/object")));
+    CHECK(asmCardLines(qa::trunk::kCalibSolve, view, nullptr).isEmpty());   // 20261011 ZJH 还没有触发
+}
+
+// ============================================================================
+// 20261011 ZJH Q2a-T8 检查器与卡片逐段亮起（设计 §5）
+// ============================================================================
+
+TEST_CASE("Q2a-T8 卡片逐段亮起（Q1 M5）：本轮已开跑的节点里最后一个是「进行中」，前面的是「本轮已跑」；没开跑的照上一轮的结果；一轮收尾后按结果着色") {
+    const qa::AsmTraceEntry e = fullEntry();   // 20261011 ZJH 上一轮：拍目标 OK
+    const QStringList lstLive = {qa::trunk::kAction, qa::trunk::kGateTarget, qa::trunk::kCapTarget};   // 20261011 ZJH 本轮开跑到拍目标
+    const AsmCardState sRun = asmCardState(qa::trunk::kCapTarget, &e, lstLive);
+    CHECK(sRun.strStatus.contains(QStringLiteral("进行中")));
+    CHECK(sRun.eTone == ResultTone::Warn);
+    CHECK(sRun.strWhy.isEmpty());
+    const AsmCardState sDone = asmCardState(qa::trunk::kAction, &e, lstLive);
+    CHECK(sDone.strStatus.contains(QStringLiteral("本轮已跑")));
+    CHECK(sDone.eTone == ResultTone::Dim);
+    const AsmCardState sOld = asmCardState(qa::trunk::kRecheck, &e, lstLive);   // 20261011 ZJH 没开跑：上一轮的 OK
+    CHECK(sOld.strStatus == QStringLiteral("OK"));
+    CHECK(asmCardState(qa::trunk::kCapTarget, &e, QStringList()).strStatus == QStringLiteral("OK"));   // 20261011 ZJH 收尾后：按结果
+}
+
+TEST_CASE("Q2a-T8 检查器: 值文字——浮点四位小数、布尔是 / 否、整数原样、字符串原样、多个值逗号分隔；字段行按键升序，变了的标出来") {
+    CHECK(asmValueText(QVariantList{1.23456}) == QStringLiteral("1.2346"));
+    CHECK(asmValueText(QVariantList{true}) == QStringLiteral("是"));
+    CHECK(asmValueText(QVariantList{false}) == QStringLiteral("否"));
+    CHECK(asmValueText(QVariantList{7}) == QStringLiteral("7"));
+    CHECK(asmValueText(QVariantList{QStringLiteral("mm")}) == QStringLiteral("mm"));
+    CHECK(asmValueText(QVariantList{1.0, -2.5}) == QStringLiteral("1.0000, -2.5000"));
+    CHECK(asmValueText(QVariantList()) == QStringLiteral("—"));
+    qa::AsmFields f;
+    f.insert(QStringLiteral("offX"), {0.01});
+    f.insert(QStringLiteral("group"), {1});
+    const QVector<AsmFieldRow> rows = asmFieldRows(f, QStringList{QStringLiteral("offX")});
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strKey == QStringLiteral("group"));   // 20261011 ZJH 键升序
+    CHECK_FALSE(rows[0].bChanged);
+    CHECK(rows[1].strKey == QStringLiteral("offX"));
+    CHECK(rows[1].strValue == QStringLiteral("0.0100"));
+    CHECK(rows[1].bChanged);
+}
+
+TEST_CASE("Q2a-T8 检查器: 参数行——上次用的值；现在改过的写「旧 → 新」并标出来；现在多出来的键也列") {
+    quartz::abi::ParamSet used, now;
+    used.set(QStringLiteral("group"), 0);
+    used.set(QStringLiteral("coord"), 0);
+    now.set(QStringLiteral("group"), 1);
+    now.set(QStringLiteral("coord"), 0);
+    now.set(QStringLiteral("revX"), true);
+    const QVector<AsmFieldRow> rows = asmParamRows(used, now);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].strKey == QStringLiteral("coord"));
+    CHECK_FALSE(rows[0].bChanged);
+    CHECK(rows[0].strValue == QStringLiteral("0"));
+    CHECK(rows[1].strKey == QStringLiteral("group"));
+    CHECK(rows[1].bChanged);
+    CHECK(rows[1].strValue == QStringLiteral("0 → 1"));
+    CHECK(rows[2].strKey == QStringLiteral("revX"));
+    CHECK(rows[2].bChanged);
+    CHECK(rows[2].strValue.contains(QStringLiteral("是")));
+}
+
+TEST_CASE("Q2a-T8 检查器: 实现说明——主干每个工步都有一句（门、头节点也有）；不认识的节点给通用说明") {
+    for (const qa::AsmTrunkStep& st : qa::trunkSteps(qa::AssemblyDef())) {
+        INFO(st.strNode.toStdString());
+        CHECK(asmNodeDescription(st.strNode).size() >= 8);
+    }
+    CHECK_FALSE(asmNodeDescription(QStringLiteral("某个卡槽工具")).isEmpty());
+    CHECK(asmNodeDescription(qa::trunk::kCompensate) != asmNodeDescription(qa::trunk::kJudge));
+}
+
+TEST_CASE("Q2a-T8 检查器: 最近改动——只认这个工位这个节点的参数审计（「补偿」不吃「补偿组」）、最新在前、最多 N 条，显示时刻 / 人 / 键 / 旧 → 新") {
+    const QStringList lst = {
+        QStringLiteral("2026-10-11 02:30:01.123 [INFO] [audit] [main] 张三 | 参数 装配1/补偿.group | 0 -> 1"),
+        QStringLiteral("2026-10-11 02:30:02.000 [INFO] [audit] [main] 张三 | 参数 装配1/补偿组.x | 0 -> 1"),         // 20261011 ZJH 别的节点
+        QStringLiteral("2026-10-11 02:30:03.000 [INFO] [audit] [main] 李四 | 参数 装配2/补偿.group | 0 -> 2"),         // 20261011 ZJH 别的工位
+        QStringLiteral("2026-10-11 02:30:04.000 [INFO] [audit] [main] 李四 | 参数 装配1/补偿.coord | 0 -> 2"),
+        QStringLiteral("2026-10-11 02:30:05.000 [INFO] [main] [main] 普通日志 参数 装配1/补偿.group"),               // 20261011 ZJH 不是审计行
+        QStringLiteral("2026-10-11 02:30:06.000 [INFO] [audit] [main] 王五 | 参数 装配1/补偿 | 批量 -> 编辑目标切到 品种 2")};
+    const QStringList rows = asmAuditRows(lst, QStringLiteral("装配1"), QStringLiteral("补偿"), 2);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].contains(QStringLiteral("王五")));      // 20261011 ZJH 最新在前
+    CHECK(rows[0].contains(QStringLiteral("02:30:06")));
+    CHECK(rows[1].contains(QStringLiteral("coord")));
+    CHECK(rows[1].contains(QStringLiteral("0 → 2")));
+    const QStringList all = asmAuditRows(lst, QStringLiteral("装配1"), QStringLiteral("补偿"), 10);
+    CHECK(all.size() == 3);
+    for (const QString& s : all) CHECK_FALSE(s.contains(QStringLiteral("补偿组")));
+}
+
+TEST_CASE("Q2a-T8 检查器: 附加内容——判定节点列超限值；拍照定位逐位置一行；其余没有；胶囊抬头写轮次、时刻与结论") {
+    qa::AssemblyDef def;
+    def.limits.dMaxX = 2.0;
+    def.limits.dMinX = -2.0;
+    qa::AsmCapsule cap;
+    cap.strNode = qa::trunk::kJudge;
+    const QStringList lstJudge = asmExtraLines(qa::trunk::kJudge, cap, def);
+    REQUIRE_FALSE(lstJudge.isEmpty());
+    CHECK(lstJudge.join(QLatin1Char('\n')).contains(QStringLiteral("2.0000")));
+    qa::AsmCapsule capCap;
+    capCap.strNode = qa::trunk::kCapTarget;
+    capCap.outputs.insert(QStringLiteral("position"), {QStringLiteral("目标1"), QStringLiteral("目标2")});
+    capCap.outputs.insert(QStringLiteral("x"), {100.5, 200.25});
+    capCap.outputs.insert(QStringLiteral("y"), {50.0, 60.0});
+    capCap.outputs.insert(QStringLiteral("found"), {true, false});
+    const QStringList lstCap = asmExtraLines(qa::trunk::kCapTarget, capCap, def);
+    REQUIRE(lstCap.size() == 2);
+    CHECK(lstCap[0].contains(QStringLiteral("目标1")));
+    CHECK(lstCap[1].contains(QStringLiteral("没找到")));
+    CHECK(asmExtraLines(qa::trunk::kCompensate, cap, def).isEmpty());
+    qa::AsmCapsule head;
+    head.nRunSeq = 12;
+    head.nTsMs = 1760000000000;
+    head.bOk = false;
+    head.strErr = QStringLiteral("上游没算成");
+    ResultTone eTone = ResultTone::Ok;
+    const QString strHead = asmCapsuleHead(head, &eTone);
+    CHECK(strHead.contains(QStringLiteral("12")));
+    CHECK(strHead.contains(QStringLiteral("上游没算成")));
+    CHECK(eTone == ResultTone::Ng);
+}
+
+namespace {
+
+// 20261011 ZJH Q2a-T11 造一个卡槽
+qa::AsmSlot boardSlot(const QString& strName, int nStage, const QString& strPos, const QString& strType, qa::AsmSlotMode eMode) {
+    qa::AsmSlot s;             // 20261011 ZJH 结果
+    s.strName = strName;
+    s.nStage = nStage;
+    s.strPosition = strPos;
+    s.strToolType = strType;
+    s.eMode = eMode;
+    return s;                  // 20261011 ZJH 交回
+}
+
+// 20261011 ZJH Q2a-T11 两点四位置（目标1 / 对象1 / 目标2 / 对象2，位置工位按生成规则起名）
+qa::AssemblyDef boardSlotDef() {
+    qa::AssemblyDef d;
+    for (int p = 1; p <= 2; ++p) {
+        for (bool bTarget : {true, false}) {
+            qa::AsmPosition pos;
+            pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+            pos.strCamera = QStringLiteral("相机%1").arg(p);
+            pos.eRole = bTarget ? qa::AsmRole::Target : qa::AsmRole::Object;
+            pos.nPoint = p;
+            pos.strStation = QStringLiteral("装配1·") + pos.strName;
+            d.vecPositions.push_back(pos);
+        }
+    }
+    return d;
+}
+
+}   // namespace
+
+TEST_CASE("Q2a-T11 卡槽卡片：标题「卡槽名 · 工具」、一行位置与挂法；状态取挂载处工位最近一条记录里这个节点——没有「—」、跳过、OK、NG 带原因、失败") {
+    const qa::AsmSlot s = boardSlot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), qa::AsmSlotMode::Affect);
+    AsmSlotCardView v = asmSlotCard(s, QStringLiteral("二维码"), nullptr);
+    CHECK(v.strTitle == QStringLiteral("读码 · 二维码"));
+    CHECK(v.strLine.contains(QStringLiteral("对象1")));
+    CHECK(v.strLine.contains(QStringLiteral("影响回复")));
+    CHECK(v.state.strStatus == QStringLiteral("—"));
+    CHECK(v.state.eTone == ResultTone::Dim);
+    quartz::vision::NodeBrief b;   // 20261011 ZJH 挂载处工位最近一条记录里的这个节点
+    b.strNode = QStringLiteral("读码");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.strError = QStringLiteral("读不到码");
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("NG"));
+    CHECK(v.state.eTone == ResultTone::Ng);
+    CHECK(v.state.strWhy.contains(QStringLiteral("读不到码")));
+    b.bOk = true;
+    b.strError.clear();
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("OK"));
+    CHECK(v.state.eTone == ResultTone::Ok);
+    b.status = quartz::abi::ToolStatus::Skipped;
+    b.skipReason = quartz::vision::SkipReason::Branch;
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("跳过"));
+    CHECK(v.state.eTone == ResultTone::Dim);
+    b.status = quartz::abi::ToolStatus::Failed;
+    b.bOk = false;
+    b.strError = QStringLiteral("没有输入图");
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("失败"));
+    CHECK(v.state.eTone == ResultTone::Ng);
+    CHECK(v.state.strWhy.contains(QStringLiteral("没有输入图")));
+    const qa::AsmSlot r = boardSlot(QStringLiteral("缺陷"), 4, QStringLiteral("对象2"), QStringLiteral("Blob"), qa::AsmSlotMode::Record);
+    v = asmSlotCard(r, QStringLiteral("斑点"), nullptr);
+    CHECK(v.strLine.contains(QStringLiteral("对象2")));
+    CHECK(v.strLine.contains(QStringLiteral("只记录")));
+}
+
+TEST_CASE("Q2a-T11 新卡槽的缺省：名字 = 工具显示名（撞了卡槽名 / 固定节点名加序号）；挂法读码识别类影响回复、其余只记录；位置 = 第一个对象位置；挂载处工位；挂上的提示写明输入图与跟随") {
+    qa::AssemblyDef d = boardSlotDef();
+    CHECK(asmSlotDefaultPosition(d) == QStringLiteral("对象1"));
+    d.vecSlots = {boardSlot(QStringLiteral("二维码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), qa::AsmSlotMode::Affect)};
+    CHECK(asmSlotNewName(d, QStringLiteral("二维码")) == QStringLiteral("二维码2"));
+    CHECK(asmSlotNewName(d, QStringLiteral("斑点")) == QStringLiteral("斑点"));
+    CHECK(asmSlotNewName(d, QStringLiteral("Mark")) == QStringLiteral("Mark2"));             // 20261011 ZJH 定位节点名
+    CHECK(asmSlotNewName(d, qa::slotnode::kShotPhase) == qa::slotnode::kShotPhase + QStringLiteral("2"));
+    CHECK(asmSlotDefaultMode(QStringLiteral("DataCode")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("BarCode")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("Ocr")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("Blob")) == qa::AsmSlotMode::Record);
+    CHECK(asmSlotDefaultMode(QStringLiteral("Gray")) == qa::AsmSlotMode::Record);
+    const qa::AsmSlot a = boardSlot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), qa::AsmSlotMode::Affect);
+    const qa::AsmSlot r = boardSlot(QStringLiteral("缺陷"), 1, QStringLiteral("对象1"), QStringLiteral("Blob"), qa::AsmSlotMode::Record);
+    CHECK(asmSlotHost(QStringLiteral("装配1"), d, a) == QStringLiteral("装配1·对象1"));
+    CHECK(asmSlotHost(QStringLiteral("装配1"), d, r) == QStringLiteral("装配1·对象1·记录"));
+    const QString strHint = asmSlotMountedHint(d, a);
+    CHECK(strHint.contains(QStringLiteral("对象1")));
+    CHECK(strHint.contains(QStringLiteral("图像源.image")));
+    CHECK(strHint.contains(QStringLiteral("Mark")));
+    CHECK(asmSlotMountedHint(d, r).contains(QStringLiteral("记录工位")));
 }

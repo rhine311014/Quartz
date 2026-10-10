@@ -1,0 +1,169 @@
+// 20261011 ZJH Q2a-T8 检查器的显示文字（见头文件）
+#include "AsmInspectorRows.h"
+#include "AsmTrunk.h"          // trunk::k…：主干节点名
+
+#include <QCoreApplication>    // translate：自由函数的翻译入口
+#include <QDateTime>           // 胶囊时刻
+#include <QSet>
+#include <algorithm>           // std::sort
+
+namespace quartz::ui {
+
+namespace {
+
+// 20261011 ZJH 一个值的文字（嵌套列表递归）
+QString oneValueText(const QVariant& v) {
+    switch (v.typeId()) {
+    case QMetaType::Double:
+    case QMetaType::Float: return QString::number(v.toDouble(), 'f', 4);   // 20261011 ZJH 浮点四位小数（精度门槛 0.005，四位看得出够不够）
+    case QMetaType::Bool:                                                  // 20261011 ZJH 布尔
+        return v.toBool() ? QCoreApplication::translate("AsmInspectorRows", "是") : QCoreApplication::translate("AsmInspectorRows", "否");
+    case QMetaType::QVariantList: return asmValueText(v.toList());        // 20261011 ZJH 嵌套
+    default: break;                                                        // 20261011 ZJH 整数、字符串等：落到下面
+    }
+    return v.toString();   // 20261011 ZJH 原样
+}
+
+}  // namespace
+
+QString asmValueText(const QVariantList& lst) {
+    if (lst.isEmpty()) return QStringLiteral("—");   // i18n: skip（占位符）
+    QStringList parts;   // 20261011 ZJH 逐个
+    for (const QVariant& v : lst) parts << oneValueText(v);
+    return parts.join(QStringLiteral(", "));   // 20261011 ZJH 逗号分隔
+}
+
+QVector<AsmFieldRow> asmFieldRows(const assembly::AsmFields& f, const QStringList& lstChanged) {
+    QVector<AsmFieldRow> vec;   // 20261011 ZJH 结果（QMap 的键天然升序）
+    for (auto it = f.cbegin(); it != f.cend(); ++it) vec.push_back(AsmFieldRow{it.key(), asmValueText(it.value()), lstChanged.contains(it.key())});
+    return vec;
+}
+
+QVector<AsmFieldRow> asmParamRows(const abi::ParamSet& used, const abi::ParamSet& now) {
+    QSet<QString> setKeys;   // 20261011 ZJH 两边的键
+    for (const QString& k : used.keys()) setKeys.insert(k);
+    for (const QString& k : now.keys()) setKeys.insert(k);
+    QStringList lstKeys(setKeys.cbegin(), setKeys.cend());   // 20261011 ZJH 升序
+    std::sort(lstKeys.begin(), lstKeys.end());
+    QVector<AsmFieldRow> vec;   // 20261011 ZJH 结果
+    for (const QString& k : lstKeys) {
+        const bool bUsed = used.contains(k), bNow = now.contains(k);   // 20261011 ZJH 两边有没有
+        const QString strUsed = bUsed ? oneValueText(used.value(k)) : QCoreApplication::translate("AsmInspectorRows", "（没有）");
+        if (bNow && (!bUsed || used.value(k) != now.value(k))) {
+            vec.push_back(AsmFieldRow{k, QStringLiteral("%1 → %2").arg(strUsed, oneValueText(now.value(k))), true});   // i18n: skip（旧 → 新）
+        } else {
+            vec.push_back(AsmFieldRow{k, strUsed, false});   // 20261011 ZJH 没改过（镜像里没有这个键 = 用的就是缺省）
+        }
+    }
+    return vec;
+}
+
+QString asmNodeDescription(const QString& strNode) {
+    using namespace assembly;
+    // 20261011 ZJH 门：一个说法
+    if (strNode.startsWith(QStringLiteral("门·"))) {   // i18n: skip（节点名前缀是数据）
+        return QCoreApplication::translate("AsmInspectorRows", "门：本轮动作是标题里那几个时放行这一段（条件节点，参数随主干生成、锁定）");
+    }
+    if (strNode == trunk::kAction) {
+        return QCoreApplication::translate("AsmInspectorRows", "头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定），由触发中枢临时下发，各段的门按它放行");
+    }
+    if (strNode == trunk::kCapTarget || strNode == trunk::kCapObject) {
+        return QCoreApplication::translate("AsmInspectorRows", "拍同一用途的全部拍照位置：一次请求，每台相机触发一次，各位置工位并行定位；像素、角度、拍照轴位进引擎变量");
+    }
+    if (strNode == trunk::kPixelToWorld) {
+        return QCoreApplication::translate("AsmInspectorRows", "用各拍照位置的标定（按相机 × 用途取）把目标 / 对象 Mark 的像素换成平台坐标；目标做轴修正（目标不随平台），基准轴位取对象拍照轴位");
+    }
+    if (strNode == trunk::kCompensate) {
+        return QCoreApplication::translate("AsmInspectorRows", "按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调");
+    }
+    if (strNode == trunk::kAlignSolve) {
+        return QCoreApplication::translate("AsmInspectorRows", "按点数求产品偏差与平台偏差：1 点用单点 + 角度，2–5 点照 BV，6–8 点用刚体最小二乘（也可以强制刚体）");
+    }
+    if (strNode == trunk::kJudge) {
+        return QCoreApplication::translate("AsmInspectorRows", "把偏差换成输出版的 P、C：C 超出工位定义的超限判 NG、不下发；P、C 都在精度内算到位（闭环据此收尾）");
+    }
+    if (strNode == trunk::kMotionOut) {
+        return QCoreApplication::translate("AsmInspectorRows", "算出要下发的目标轴位 A、运动量 O 与增量（直线驱动时 D 轴单位是 mm），写回引擎变量供 PLC 与界面取");
+    }
+    if (strNode == trunk::kLoop) {
+        return QCoreApplication::translate("AsmInspectorRows", "复合节点：拍对象 → 计算 → 下发 → 等到位，循环到精度内或次数用完；每轮的子步进工步追踪");
+    }
+    if (strNode == trunk::kRecheck) {
+        return QCoreApplication::translate("AsmInspectorRows", "拍对象、算一次：产品偏差即残差，与容差比判 OK / NG");
+    }
+    if (strNode == trunk::kCalibWalk) {
+        return QCoreApplication::translate("AsmInspectorRows", "复合节点：每台相机取点号最小的对象位置，平台走九点 + 正反转 + 回基准共 12 步，每步一次并行拍；开求精时逐台相机再走");
+    }
+    if (strNode == trunk::kCalibSolve) {
+        return QCoreApplication::translate("AsmInspectorRows", "逐台相机九点拟合 H、求旋转中心 B、φ（H 的旋转角）、求精、评价与逐点残差（评价只提示，不拦）");
+    }
+    if (strNode == trunk::kCalibSave) {
+        return QCoreApplication::translate("AsmInspectorRows", "把解写进「相机/对象」；目标沿用对象时照抄「相机/目标」并作废这些相机上的目标 Mark；落盘、记审计");
+    }
+    return QCoreApplication::translate("AsmInspectorRows", "这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看");
+}
+
+QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation, const QString& strNode, int nMax) {
+    const QString strWhole = QStringLiteral("参数 %1/%2").arg(strStation, strNode);   // i18n: skip（审计里的写法）：整批
+    const QString strKeyed = strWhole + QLatin1Char('.');                              // 20261011 ZJH 单键：「参数 工位/节点.键」
+    QStringList lst;   // 20261011 ZJH 结果（最新在前）
+    for (auto it = lstLines.crbegin(); it != lstLines.crend() && lst.size() < nMax; ++it) {
+        const QString& s = *it;   // 20261011 ZJH 一行
+        if (!s.contains(QStringLiteral("[audit]"))) continue;              // 20261011 ZJH 不是审计行
+        const qsizetype n1 = s.indexOf(QStringLiteral(" | "));             // 20261011 ZJH 人 | 改了什么 | 旧 -> 新
+        const qsizetype n2 = n1 < 0 ? -1 : s.indexOf(QStringLiteral(" | "), n1 + 3);
+        if (n1 < 0 || n2 < 0) continue;
+        const QString strWhat = s.mid(n1 + 3, n2 - n1 - 3);               // 20261011 ZJH 改了什么
+        QString strKey;                                                    // 20261011 ZJH 键
+        if (strWhat == strWhole) {
+            strKey = QCoreApplication::translate("AsmInspectorRows", "（整批）");
+        } else if (strWhat.startsWith(strKeyed)) {
+            strKey = strWhat.mid(strKeyed.size());
+        } else {
+            continue;   // 20261011 ZJH 别的工位 / 节点（「补偿组」不会被「补偿」吃进来：要求紧跟「.」或整个相等）
+        }
+        const QString strHead = s.left(n1);                                // 20261011 ZJH 「时刻 [级别] [audit] [线程] 人」
+        const QString strUser = strHead.mid(strHead.lastIndexOf(QStringLiteral("] ")) + 2);
+        const QString strTime = s.mid(5, 14);                              // 20261011 ZJH 「MM-dd HH:mm:ss」
+        QString strChange = s.mid(n2 + 3);                                 // 20261011 ZJH 「旧 -> 新」
+        strChange.replace(QStringLiteral(" -> "), QStringLiteral(" → "));
+        lst << QStringLiteral("%1 %2  %3：%4").arg(strTime, strUser, strKey, strChange);   // i18n: skip（拼接）
+    }
+    return lst;
+}
+
+QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& cap, const assembly::AssemblyDef& def) {
+    QStringList lst;   // 20261011 ZJH 结果
+    if (strNode == assembly::trunk::kJudge) {
+        const align::AxisMoveLimit& l = def.limits;   // 20261011 ZJH 超限（工位定义）
+        lst << QCoreApplication::translate("AsmInspectorRows", "超限（平台偏差 C，带符号）：X %1 ~ %2 mm，Y %3 ~ %4 mm，D %5 ~ %6°")
+                   .arg(l.dMinX, 0, 'f', 4).arg(l.dMaxX, 0, 'f', 4).arg(l.dMinY, 0, 'f', 4).arg(l.dMaxY, 0, 'f', 4).arg(l.dMinD, 0, 'f', 4).arg(l.dMaxD, 0, 'f', 4);
+        return lst;
+    }
+    if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject) {
+        const QVariantList lstPos = cap.outputs.value(QStringLiteral("position"));   // 20261011 ZJH 逐位置
+        const QVariantList lstX = cap.outputs.value(QStringLiteral("x"));
+        const QVariantList lstY = cap.outputs.value(QStringLiteral("y"));
+        const QVariantList lstFound = cap.outputs.value(QStringLiteral("found"));
+        for (int i = 0; i < lstPos.size(); ++i) {
+            if (!lstFound.value(i).toBool()) {
+                lst << QCoreApplication::translate("AsmInspectorRows", "%1  没找到").arg(lstPos.at(i).toString());
+            } else {
+                lst << QCoreApplication::translate("AsmInspectorRows", "%1  (%2, %3)  找到")
+                           .arg(lstPos.at(i).toString(), QString::number(lstX.value(i).toDouble(), 'f', 2), QString::number(lstY.value(i).toDouble(), 'f', 2));
+            }
+        }
+        return lst;
+    }
+    return lst;   // 20261011 ZJH 其余节点没有附加内容
+}
+
+QString asmCapsuleHead(const assembly::AsmCapsule& cap, ResultTone* pTone) {
+    const QString strTime = QDateTime::fromMSecsSinceEpoch(cap.nTsMs).toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
+    QString str = QCoreApplication::translate("AsmInspectorRows", "第 %1 轮 · %2 · %3").arg(cap.nRunSeq).arg(strTime, cap.bOk ? QStringLiteral("OK") : QStringLiteral("NG"));
+    if (!cap.bOk && !cap.strErr.isEmpty()) str += QStringLiteral(" · ") + cap.strErr;   // i18n: skip（拼接原因）
+    if (pTone) *pTone = cap.bOk ? ResultTone::Ok : ResultTone::Ng;
+    return str;
+}
+
+}  // namespace quartz::ui

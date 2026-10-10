@@ -9,6 +9,7 @@
 // 所以 Ok + 有原因 = NG；干不成（Failed / Aborted …）按流程清单的状态词。
 // ============================================================================
 #include "AssemblyHooks.h"   // AsmStatusView、装配库的数据头
+#include "DisplayPack.h"     // 20261011 ZJH Q2a-T11 vision::NodeBrief：卡槽卡片的状态
 #include "FlowListRows.h"    // ResultTone、nodeStatusText：与流程清单同一套词与语气
 
 #include <QString>       // 文字
@@ -24,15 +25,18 @@ struct AsmBoardItem {
     QString strTitle;     // 显示：门 =「门·拍目标 · 拍目标 / 全流程」；卡片 = 节点名
 };
 
+// 20261011 ZJH Q2a-T5 阶段板的列数：贴装四个阶段 + 「标定」
+inline constexpr int kAsmBoardStages = 5;
+
 // 20261010 ZJH 阶段板的一列（一个阶段）
 struct AsmBoardColumn {
-    int nStage = 0;                  // 阶段号 1–4
+    int nStage = 0;                  // 阶段号 1–5（5 = 标定）
     QString strTitle;                // 「1 来料预检」…
     QString strSlotNote;             // 卡槽占位说明（空 = 这一列没有占位）
     QVector<AsmBoardItem> vecItems;  // 本列的门与卡片（执行顺序）
 };
 
-// 20261010 ZJH 主干按阶段排成四列（头节点「动作」不进列，阶段板把它单独摆在列上方）
+// 20261010 ZJH 主干按阶段排成列（四个贴装阶段 + 20261011 ZJH Q2a-T5「标定」；头节点「动作」不进列，阶段板把它单独摆在列上方）
 QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def);
 // 20261010 ZJH 这个节点是不是主干里的门
 bool asmIsGate(const QString& strNode);
@@ -46,6 +50,9 @@ struct AsmCardState {
 };
 // 20261010 ZJH pLast = 最近一次触发（空 = 还没有）
 AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast);
+// 20261011 ZJH Q2a-T8 卡片逐段亮起（Q1 M5）：lstLive = 本轮还没收尾时已开跑的节点（开跑顺序）。最后一个「进行中」、前面的「本轮已跑」；
+// 不在里面的照上一轮（pLast）的结果；lstLive 空 = 没有在跑的轮次，同上一个重载
+AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast, const QStringList& lstLive);
 
 // 20261010 ZJH 卡片里逐行的细节：拍照 = 逐位置 Mark（没找到写明）；计算 = 目标轴位 A 与产品偏差 P；闭环 = 逐轮子步；复检 = 残差；动作 = 本轮动作与来源
 QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, const assembly::AsmTraceEntry* pLast);
@@ -56,6 +63,25 @@ QString asmLastText(const AsmStatusView& view, ResultTone* pTone);
 QString asmStateText(const AsmStatusView& view, bool bHooked, ResultTone* pTone);
 // 20261010 ZJH Q1-15 能不能发动作：装配上了、产线在跑、不忙（按钮的可用性按它）
 bool asmCanFire(const AsmStatusView& view);
+
+// 20261011 ZJH Q2a-T11 卡槽卡片（设计 §6）：标题「卡槽名 · 工具」、一行「位置 · 挂法」，状态取挂载处工位最近一条记录里这个节点的简报
+struct AsmSlotCardView {
+    QString      strTitle;   // 「读码 · 二维码」
+    QString      strLine;    // 「对象1 · 影响回复」/「对象1 · 只记录（记录工位）」
+    AsmCardState state;      // 状态词：没有记录「—」、跳过、OK、NG（带原因）、失败（带原因）
+};
+// 20261011 ZJH pBrief = 挂载处工位最近一条记录里这个节点（空 = 还没有记录 / 记录里没有它）
+AsmSlotCardView asmSlotCard(const assembly::AsmSlot& slot, const QString& strToolDisplay, const vision::NodeBrief* pBrief);
+// 20261011 ZJH 卡槽挂在哪个工位：影响回复 = 那个位置的位置工位；只记录 = 那个位置的记录工位
+QString asmSlotHost(const QString& strAsm, const assembly::AssemblyDef& def, const assembly::AsmSlot& slot);
+// 20261011 ZJH 新卡槽的缺省名：工具显示名；撞了已有卡槽名或位置工位里的固定节点名（图像源、定位节点、拍照阶段、阶段门）就加 2、3……
+QString asmSlotNewName(const assembly::AssemblyDef& def, const QString& strBase);
+// 20261011 ZJH 新卡槽的缺省挂法（设计 §6）：读码识别类（一维码 / 二维码 / OCR）= 影响回复，其余 = 只记录
+assembly::AsmSlotMode asmSlotDefaultMode(const QString& strToolType);
+// 20261011 ZJH 新卡槽的缺省位置（设计 §6）：第一个对象位置；没有对象位置就第一个位置
+QString asmSlotDefaultPosition(const assembly::AssemblyDef& def);
+// 20261011 ZJH 挂上之后的一句提示（设计 §6、探索 §5.3 第 4 条）：挂到哪、输入图是什么、跟随哪个定位节点
+QString asmSlotMountedHint(const assembly::AssemblyDef& def, const assembly::AsmSlot& slot);
 
 // 20261010 ZJH 工步追踪列表的一行
 struct AsmTraceListRow {

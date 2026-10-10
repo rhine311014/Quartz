@@ -58,6 +58,8 @@
 #include "ManualPickBar.h"   // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条
 #include "AsmStageBoard.h"   // 20261010 ZJH Q1-13：装配工位的阶段板
 #include "AsmTracePanel.h"   // 20261010 ZJH Q1-13：工步追踪面板
+#include "AsmInspector.h"    // 20261011 ZJH Q2a-T8：检查器
+#include <QTabWidget>        // 20261011 ZJH Q2a-T8：编辑器右栏的页签容器
 #include <algorithm>
 
 namespace quartz::ui {
@@ -148,6 +150,21 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAsmBoard->setTracePanel(m_pAsmTrace);
     m_pAsmBoard->hide();
     m_pAsmTrace->hide();
+    m_pAsmInspector = new AsmInspector(this);   // 20261011 ZJH Q2a-T8：检查器（装配工位时才进右栏页签）
+    m_pAsmInspector->hide();
+    // 20261011 ZJH Q2a-T11 卡槽卡片的结论：挂载处工位（位置工位 / 记录工位）最近一条记录里这个节点的简报。
+    // m_mapLatest 对每个工位都留最近一条（不管选没选中），过了拓扑闸才进来，节点名一定是现行流程里的
+    m_pAsmBoard->setBriefFn([this](const QString& strStation, const QString& strNode, quartz::vision::NodeBrief* pOut) {
+        const auto it = m_mapLatest.constFind(strStation);   // 20261011 ZJH 这个工位最近一条
+        if (it == m_mapLatest.constEnd() || !it->pDisplay) return false;   // 20261011 ZJH 还没有 / 只带计数
+        for (const quartz::vision::NodeBrief& b : it->pDisplay->nodes) {
+            if (b.strNode != strNode) continue;
+            if (pOut) *pOut = b;   // 20261011 ZJH 交回
+            return true;
+        }
+        return false;   // 20261011 ZJH 记录里没有它（卡槽刚挂上、还没跑过）
+    });
+    m_pAsmBoard->setAvailableTools(m_registry.typeNames());   // 20261011 ZJH Q2a-T11 挂卡槽只列注册表里有的工具（插件没装上的挂上去方案装不起来）
     // 20261010 ZJH 点卡片 → 编辑器选中这个节点（右栏属性面板随之显示它，改了就生效）。编辑器没接管（无头 / 测试宿主）就只高亮
     connect(m_pAsmBoard, &AsmStageBoard::nodeActivated, this, [this](const QString& strStation, const QString& strNode) {
         if (m_pFlowEditor) m_pFlowEditor->focusNode(strStation, strNode);
@@ -938,6 +955,7 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
 void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     m_asmHooks = std::move(hooks);   // 20261010 ZJH 记下
     m_pAsmBoard->setHooks(m_asmHooks);
+    if (m_pAsmInspector) m_pAsmInspector->setHooks(m_asmHooks);   // 20261011 ZJH Q2a-T8：检查器同一份钩子
 }
 
 void RunWindow::setAlignStatusFn(AlignStatusPanel::StatusFn fn) {
@@ -1040,6 +1058,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     connect(pEditor, &FlowEditController::selectedNodeChanged, this, [this](const QString& strNode) {
         if (m_pTopBar) m_pTopBar->setNodeSetupEnabled(!strNode.isEmpty());
         if (m_pAsmBoard) m_pAsmBoard->setSelectedNode(strNode);   // 20261010 ZJH Q1-13：流程清单里选了节点，阶段板的卡片高亮跟上
+        if (m_pAsmInspector) m_pAsmInspector->setNode(strNode);   // 20261011 ZJH Q2a-T8：检查器跟上（卡片点击也走这条：编辑器选中后发这个信号）
     });
     // 20260930 ZJH P1b：编辑区顶栏换了工位 → 左栏（判定块 / 五步 / 步骤面板认的那个工位）跟过来，见头文件
     connect(pEditor, &FlowEditController::stationSwitched, this, &RunWindow::onEditorStationSwitched);
@@ -1562,6 +1581,7 @@ void RunWindow::placeSetupCenter(bool bForce) {
     assembly::AssemblyDef def;                                                           // 20261010 ZJH 装配定义（读坏了按普通工位摆：画布上看得到它的流程）
     const bool bAsm = pDef && vision::isAssemblyStation(*pDef) && assembly::assemblyDefOf(*pDef, &def, nullptr);
     if (bAsm) m_pAsmBoard->setCameraNames(m_solution.cameras.keys());   // 20261010 ZJH Q1-14：拍照位置表的相机候选 = 方案里的相机
+    syncAsmInspectorTab(bAsm, strStation, def);   // 20261011 ZJH Q2a-T8：右栏「检查器」页按工位加 / 摘
     // 20261010 ZJH 不强制、而且摆法没变（同为普通工位，或同一个装配工位）：不动
     if (!bForce && bAsm == m_bAsmPlaced && (!bAsm || strStation == m_strAsmPlaced)) {
         if (bAsm) m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 定义可能改过（拍照位置表）：阶段板跟上
@@ -1582,6 +1602,22 @@ void RunWindow::placeSetupCenter(bool bForce) {
     pBottom->show();
     m_bAsmPlaced = bAsm;                                   // 20261010 ZJH 记下此刻的摆法
     m_strAsmPlaced = bAsm ? strStation : QString();
+}
+
+AsmInspector* RunWindow::asmInspector() const { return m_pAsmInspector.data(); }   // 20261011 ZJH 检查器（编辑器先销毁时为空）
+
+void RunWindow::syncAsmInspectorTab(bool bAsm, const QString& strStation, const assembly::AssemblyDef& def) {
+    auto* pTabs = qobject_cast<QTabWidget*>(m_pFlowProps);   // 20261011 ZJH 编辑器交出来的页签容器（老排法没有：什么都不做）
+    if (!pTabs || !m_pAsmInspector) return;
+    const int nIdx = pTabs->indexOf(m_pAsmInspector);       // 20261011 ZJH 此刻在不在页签里
+    if (bAsm) {
+        if (nIdx < 0) pTabs->addTab(m_pAsmInspector, tr("检查器"));   // 20261011 ZJH 装配工位：加一页
+        m_pAsmInspector->setStation(strStation, def);
+        if (m_pFlowEditor) m_pAsmInspector->setNode(m_pFlowEditor->currentNode());   // 20261011 ZJH 跟上编辑器此刻选中的节点
+    } else if (nIdx >= 0) {
+        pTabs->removeTab(nIdx);       // 20261011 ZJH 普通工位：摘掉（页面本身还在，只是不在页签里）
+        m_pAsmInspector->hide();
+    }
 }
 
 void RunWindow::placeSetupRightColumn() {

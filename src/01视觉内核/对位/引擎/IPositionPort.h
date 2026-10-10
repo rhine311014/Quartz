@@ -20,6 +20,7 @@
 // 也必须 ≤50 ms 一片地看 bStop，置位即返回假；否则一次断线重连持锁数秒，就能让引擎线程等过 WorkerHost 的强杀时限。
 // ============================================================================
 #include <QString>    // 工位名、节点名、错误原文
+#include <QStringList>   // 20261011 ZJH Q2a-T9 要核判定的节点
 #include <QVariant>   // 临时参数值
 #include <QVector>    // 请求与结果列表
 #include <QtGlobal>   // qint64
@@ -37,6 +38,12 @@ struct PosOverride {
     QString strNode;   // 20261005 ZJH 节点名
     QString strKey;    // 20261005 ZJH 参数键
     QVariant value;    // 20261005 ZJH 这一轮用的值
+};
+
+// 20261011 ZJH Q2a-T10 顺带上膛的工位（装配的记录工位）：与这个位置的工位用同一台相机、吃同一帧，端口不等它的结果（结果只进记录库与 NG 图）
+struct PosSideRun {
+    QString strStation;                // 20261011 ZJH 工位名
+    QVector<PosOverride> vecOverrides; // 20261011 ZJH 它这一轮的临时参数（拍照阶段）
 };
 
 // 20261005 ZJH 一个位置的一次「拍照 + 定位」请求
@@ -57,6 +64,12 @@ struct PosRequest {
     // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：当前品种下标（0 起）。端口作为临时参数 product 下发给定位节点（与候补区间同法，
     // 只生效这一轮），节点用该品种的模板集（BV 每个品种 Jobs/NNN/*Models 各有自己的模板，FSPC 切品种即换模板）。−1 = 不指定（节点用顶层模板）
     int nProduct = -1;
+    // 20261011 ZJH Q2a-T9 装配的影响回复卡槽：这一拍还要核哪些节点的判定。定位成功之后逐个看——跑了且判 NG（状态既不是 Ok 也不是跳过，
+    // 或自己的 ok 为假）就把这个位置按失败报、点名该节点（PosResult::strNgNode）；跳过的（阶段门关着）不算。空 = 只看定位节点（BV 对位一律空）
+    QStringList lstVerdictNodes;
+    // 20261011 ZJH Q2a-T10 顺带上膛的工位：这个位置的工位上膛之后、戳相机之前给它们上膛（同一台相机才上；不同相机的记日志跳过），
+    // 不等回复；相机没戳出去 / 这一拍被截断时撤掉它们的膛（免得等帧超时记一条假 NG）。BV 对位一律空
+    QVector<PosSideRun> vecSideRuns;
 };
 
 // 20261006 ZJH P1-7 BV 101 的「训练未成功」错误号（−2 几何 / −12 区域 / −22 固定点，06 §1.13）：定位节点报它 = 这个品种在这个位置
@@ -98,6 +111,7 @@ struct PosResult {
     qint64 nFrameTsUs = 0;                       // 20261005 ZJH 帧采集时刻（主机单调时钟，与 foundation::nowUs 同源）
     QString strErr;                              // 20261005 ZJH 失败原因（已翻译，只供显示与日志）
     int nToolErr = 0;                            // 20261006 ZJH P1-7 定位节点的 BV 错误号（0 = 没有；未训练码见 posToolUntrained）
+    QString strNgNode;                           // 20261011 ZJH Q2a-T9 定位成功、但 lstVerdictNodes 里这个节点判了 NG（空 = 没有；此时 bOk 假、strErr 说明）
 };
 
 // 20261005 ZJH 一次切曝光 / 增益（BV SwitchTo*SearchShutter 或品种级相机参数 SetProductCameraShutter）

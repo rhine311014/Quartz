@@ -81,6 +81,9 @@ public:
     void    renameNodeInteractive(const QString& strName);            // 与右键「重命名」同一条路（弹输入框）
     // 20260925 ZJH B2：改名之前的最后一道关（宿主注入）。返回假 = 不改。宿主拿它点名「其它配方里存着这个节点的参数」
     void    setRenameGuard(std::function<bool(const QString& strOld, const QString& strNew)> fn) { m_fnRenameGuard = std::move(fn); }
+    // 20261011 ZJH Q2a-T11（设计 §6）：节点结构锁（宿主注入）。返回非空 = 这个节点锁着（原因）：删、改名、停用、删连进它的线一律拒并说原因，
+    // 参数照改。装配的位置工位 / 记录工位里，图像源、定位节点、卡槽区节点由装配生成（卡槽在阶段板上增删），防误删
+    void    setNodeLockFn(std::function<QString(const QString& strNode)> fn) { m_fnNodeLock = std::move(fn); }
     // 20260925 ZJH A4：停用/启用一个节点——卡片勾选框、画布右键、流程清单右键**三处共用这一个**。
     // 原先卡片与画布右键各写了一份（命令 + 重画 + 播报），清单再抄第三份就是三处迟早走岔。
     // 锁定期（ROI 编辑中）拒绝并说明；值没变不做事（不记一条空撤销）
@@ -145,6 +148,8 @@ private slots:
 
 private:
     std::function<bool(const QString&, const QString&)> m_fnRenameGuard;   // 20260925 ZJH B2：见 setRenameGuard
+    std::function<QString(const QString&)> m_fnNodeLock;                   // 20261011 ZJH Q2a-T11：见 setNodeLockFn
+    QString nodeLockReason(const QString& strNode) const { return m_fnNodeLock ? m_fnNodeLock(strNode) : QString(); }   // 20261011 ZJH 空 = 没锁
     NodeItem* createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene);
     WireItem* createWireItem(const QString& strFrom, const QString& strTo);
     // 20260907 ZJH 删一个节点的全部后果（模型 + 连线 + 图元 + 缓存）收在一处，供 Delete 键与右键菜单共用。

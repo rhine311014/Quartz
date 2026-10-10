@@ -1,15 +1,22 @@
 // 20261010 ZJH Q1-3 装配工位的标定存取（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.3）
+// 20261011 ZJH Q2a-T4 version 2：键「相机/用途」+ 附带信息；version 1 读进旧条目等迁移（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §4.1）
 #include "AsmCalibStore.h"
+#include "AssemblyDef.h"      // 20261011 ZJH migrateLegacy：按拍照位置表换键
 #include "AsmVars.h"          // asmWriteJsonAtomic / asmReadJsonObject / asmKeepBadFile（与引擎变量共用的落盘工具）
 #include <QCoreApplication>   // QCoreApplication::translate
+#include <QFile>              // 20261011 ZJH 落盘 v2 前把 v1 原文件另存一份
 #include <QJsonArray>         // 数组字段
 #include <QJsonObject>
 #include <QMutexLocker>
+#include <QSet>               // 20261011 ZJH 迁移：定义里有的位置名
 #include <cmath>              // std::isfinite
 
 namespace quartz::assembly {
 
 namespace {
+
+constexpr int kVersion = 2;                                          // 20261011 ZJH 现在写的版本
+constexpr int kImgCount = 2 * align::kCalibMovePointCount;           // 20261011 ZJH 走位像点展平后的个数（12 点 × u、v）
 
 // 20261010 ZJH 报错：写进 pErr
 bool fail(QString* pErr, const QString& strWhy) {
@@ -30,6 +37,22 @@ bool readArray(const QJsonObject& o, const QString& strKey, int nCount, double* 
     return true;   // 20261010 ZJH 成功
 }
 
+// 20261011 ZJH 变长数组 → double 列：元素全是数、长度是 nStride 的倍数，否则返回 false
+bool readList(const QJsonObject& o, const QString& strKey, int nStride, QVector<double>* pOut) {
+    const QJsonValue v = o.value(strKey);           // 20261011 ZJH 原值
+    if (!v.isArray()) return false;                 // 20261011 ZJH 不是数组
+    const QJsonArray arr = v.toArray();             // 20261011 ZJH 数组
+    if (arr.size() % nStride != 0) return false;    // 20261011 ZJH 不成组（轴位三个一组）
+    QVector<double> vec;                            // 20261011 ZJH 结果
+    vec.reserve(arr.size());
+    for (const QJsonValue& e : arr) {
+        if (!e.isDouble()) return false;   // 20261011 ZJH 有非数
+        vec.push_back(e.toDouble());
+    }
+    *pOut = vec;   // 20261011 ZJH 写出
+    return true;   // 20261011 ZJH 成功
+}
+
 // 20261010 ZJH double 列 → JSON 数组；有非有限数返回 false
 bool writeArray(const double* pIn, int nCount, QJsonArray* pOut) {
     QJsonArray arr;   // 20261010 ZJH 结果
@@ -41,7 +64,7 @@ bool writeArray(const double* pIn, int nCount, QJsonArray* pOut) {
     return true;   // 20261010 ZJH 成功
 }
 
-// 20261010 ZJH 一份标定 → JSON（只存像素 → 平台要用的几项）
+// 20261010 ZJH 一份标定 → JSON（只存像素 → 平台要用的几项；v1 的全部、v2 的前六项）
 bool calibToJson(const align::CalibInfo& c, QJsonObject* pOut) {
     QJsonObject o;    // 20261010 ZJH 结果
     QJsonArray arr;   // 20261010 ZJH 临时数组
@@ -81,80 +104,257 @@ bool calibFromJson(const QJsonObject& o, align::CalibInfo* pOut) {
     return true;   // 20261010 ZJH 成功
 }
 
+// 20261011 ZJH v2 的一份 → JSON：v1 六项 + 走位像点 img（12 点 u、v 展平）+ 求精增量 g + 附带（axes 三个一组 / residual / maxResidual / ts / position）。
+// 有非有限数返回 false
+bool entryToJson(const align::CalibInfo& c, const AsmCalibExtra& e, QJsonObject* pOut) {
+    QJsonObject o;   // 20261011 ZJH 结果
+    if (!calibToJson(c, &o)) return false;   // 20261011 ZJH 六项
+    QJsonArray arr;   // 20261011 ZJH 临时数组
+    double arrImg[kImgCount];   // 20261011 ZJH 走位像点展平
+    for (int i = 0; i < align::kCalibMovePointCount; ++i) {
+        arrImg[2 * i] = c.arrObjectImg[static_cast<std::size_t>(i)].dX;
+        arrImg[2 * i + 1] = c.arrObjectImg[static_cast<std::size_t>(i)].dY;
+    }
+    if (!writeArray(arrImg, kImgCount, &arr)) return false;
+    o.insert(QStringLiteral("img"), arr);
+    const double arrG[2] = {c.vRefineOffset.dX, c.vRefineOffset.dY};   // 20261011 ZJH 求精增量
+    if (!writeArray(arrG, 2, &arr)) return false;
+    o.insert(QStringLiteral("g"), arr);
+    QVector<double> vecAxes;   // 20261011 ZJH 走位轴位展平
+    for (const align::Axis3& a : e.vecAxes) vecAxes << a.dX << a.dY << a.dD;
+    if (!writeArray(vecAxes.constData(), static_cast<int>(vecAxes.size()), &arr)) return false;
+    o.insert(QStringLiteral("axes"), arr);
+    if (!writeArray(e.vecResidual.constData(), static_cast<int>(e.vecResidual.size()), &arr)) return false;   // 20261011 ZJH 逐点残差
+    o.insert(QStringLiteral("residual"), arr);
+    if (!std::isfinite(e.dMaxResidual)) return false;   // 20261011 ZJH 最大残差
+    o.insert(QStringLiteral("maxResidual"), e.dMaxResidual);
+    o.insert(QStringLiteral("ts"), static_cast<double>(e.nTsMs));   // 20261011 ZJH 毫秒时间戳远小于 2^53，double 存得下
+    o.insert(QStringLiteral("position"), e.strPosition);            // 20261011 ZJH 来源位置
+    *pOut = o;     // 20261011 ZJH 写出
+    return true;   // 20261011 ZJH 成功
+}
+
+// 20261011 ZJH JSON → v2 的一份（缺项或类型不对返回 false：v2 只由本程序写，缺项就是坏了）
+bool entryFromJson(const QJsonObject& o, align::CalibInfo* pInfo, AsmCalibExtra* pExtra) {
+    align::CalibInfo c;   // 20261011 ZJH 标定
+    if (!calibFromJson(o, &c)) return false;   // 20261011 ZJH 六项
+    double arrImg[kImgCount];   // 20261011 ZJH 走位像点
+    if (!readArray(o, QStringLiteral("img"), kImgCount, arrImg)) return false;
+    for (int i = 0; i < align::kCalibMovePointCount; ++i) c.arrObjectImg[static_cast<std::size_t>(i)] = align::Vec2{arrImg[2 * i], arrImg[2 * i + 1]};
+    double arrG[2] = {0.0, 0.0};   // 20261011 ZJH 求精增量
+    if (!readArray(o, QStringLiteral("g"), 2, arrG)) return false;
+    c.vRefineOffset = align::Vec2{arrG[0], arrG[1]};
+    AsmCalibExtra e;            // 20261011 ZJH 附带
+    QVector<double> vecAxes;    // 20261011 ZJH 走位轴位（三个一组）
+    if (!readList(o, QStringLiteral("axes"), 3, &vecAxes)) return false;
+    for (int i = 0; i + 2 < vecAxes.size(); i += 3) e.vecAxes.push_back(align::Axis3{vecAxes[i], vecAxes[i + 1], vecAxes[i + 2]});
+    if (!readList(o, QStringLiteral("residual"), 1, &e.vecResidual)) return false;
+    if (!o.value(QStringLiteral("maxResidual")).isDouble() || !o.value(QStringLiteral("ts")).isDouble() || !o.value(QStringLiteral("position")).isString()) return false;
+    e.dMaxResidual = o.value(QStringLiteral("maxResidual")).toDouble();
+    e.nTsMs = static_cast<qint64>(o.value(QStringLiteral("ts")).toDouble());
+    e.strPosition = o.value(QStringLiteral("position")).toString();
+    *pInfo = c;     // 20261011 ZJH 写出
+    *pExtra = e;
+    return true;    // 20261011 ZJH 成功
+}
+
+// 20261011 ZJH 键的写法对不对：「相机/object」或「相机/target」，相机名非空（相机名里带「/」也认：用途取最后一段）
+bool keyLooksRight(const QString& strKey) {
+    const qsizetype nSlash = strKey.lastIndexOf(QLatin1Char('/'));   // 20261011 ZJH 最后一个分隔
+    if (nSlash <= 0) return false;                             // 20261011 ZJH 没有分隔或相机名为空
+    const QString strRole = strKey.mid(nSlash + 1);            // 20261011 ZJH 用途段
+    return strRole == QStringLiteral("object") || strRole == QStringLiteral("target");
+}
+
+// 20261011 ZJH 两份标定的六项逐位相同（迁移时判「同一键两份是不是一样」；v1 只有这六项）
+bool sameCore(const align::CalibInfo& a, const align::CalibInfo& b) {
+    return a.h.arrH == b.h.arrH && a.vBenchPlatform.dX == b.vBenchPlatform.dX && a.vBenchPlatform.dY == b.vBenchPlatform.dY
+        && a.vBenchImage.dX == b.vBenchImage.dX && a.vBenchImage.dY == b.vBenchImage.dY && a.axisBench.dX == b.axisBench.dX
+        && a.axisBench.dY == b.axisBench.dY && a.axisBench.dD == b.axisBench.dD && a.dImageToPlatformDeg == b.dImageToPlatformDeg && a.bValid == b.bValid;
+}
+
+// 20261010 ZJH 读坏的告警文字
+QString badText(const QString& strFile, const QString& strWhy) {
+    return QCoreApplication::translate("AsmCalibStore", "标定文件「%1」读不进来（%2），按没有标定起，原文件另存为 .bad").arg(strFile, strWhy);
+}
+
 }   // namespace
 
 AsmCalibStore::AsmCalibStore(const QString& strFile) : m_strFile(strFile) {}
 
 bool AsmCalibStore::load(QString* pWarn) {
-    QMap<QString, align::CalibInfo> map;   // 20261010 ZJH 读到的
-    QString strWarn;                        // 20261010 ZJH 告警
-    QJsonObject o;                          // 20261010 ZJH 文件内容
-    bool bMissing = false;                  // 20261010 ZJH 不存在
-    QString strErr;                         // 20261010 ZJH 原因
+    QMap<QString, Entry> map;         // 20261011 ZJH 读到的 v2 各份
+    QMap<QString, Entry> mapLegacy;   // 20261011 ZJH 读到的 v1 旧条目（位置名 → 一份）
+    bool bV1 = false;                 // 20261011 ZJH 盘上是 v1
+    QString strWarn;                  // 20261010 ZJH 告警
+    QJsonObject o;                    // 20261010 ZJH 文件内容
+    bool bMissing = false;            // 20261010 ZJH 不存在
+    QString strErr;                   // 20261010 ZJH 原因
     if (asmReadJsonObject(m_strFile, &o, &bMissing, &strErr)) {
-        const QJsonObject oPos = o.value(QStringLiteral("positions")).toObject();   // 20261010 ZJH 各位置
-        for (auto it = oPos.constBegin(); it != oPos.constEnd(); ++it) {
-            align::CalibInfo c;   // 20261010 ZJH 这一份
-            // 20261010 ZJH 一份读不进来就整份文件当坏：半套标定比没有标定更危险（对位会在错的坐标系里算）
-            if (!it.value().isObject() || !calibFromJson(it.value().toObject(), &c)) {
-                strErr = QCoreApplication::translate("AsmCalibStore", "位置「%1」的标定字段不全或类型不对").arg(it.key());
-                map.clear();
-                break;
+        const QJsonValue vVer = o.value(QStringLiteral("version"));   // 20261011 ZJH 版本
+        const int nVer = vVer.isDouble() ? vVer.toInt() : 0;          // 20261011 ZJH 不是数当 0（认不得）
+        // 20261010 ZJH 一份读不进来就整份文件当坏：半套标定比没有标定更危险（对位会在错的坐标系里算）
+        if (nVer == 1) {
+            // 20261011 ZJH Q1 的格式：按位置名，进旧条目等 migrateLegacy
+            const QJsonObject oPos = o.value(QStringLiteral("positions")).toObject();   // 20261010 ZJH 各位置
+            for (auto it = oPos.constBegin(); it != oPos.constEnd(); ++it) {
+                Entry e;   // 20261010 ZJH 这一份
+                if (!it.value().isObject() || !calibFromJson(it.value().toObject(), &e.info)) {
+                    strErr = QCoreApplication::translate("AsmCalibStore", "位置「%1」的标定字段不全或类型不对").arg(it.key());
+                    break;
+                }
+                mapLegacy.insert(it.key(), e);   // 20261010 ZJH 收下
             }
-            map.insert(it.key(), c);   // 20261010 ZJH 收下
+            bV1 = true;
+        } else if (nVer == kVersion) {
+            // 20261011 ZJH 现在的格式：按「相机/用途」
+            const QJsonObject oCalibs = o.value(QStringLiteral("calibs")).toObject();   // 20261011 ZJH 各份
+            for (auto it = oCalibs.constBegin(); it != oCalibs.constEnd(); ++it) {
+                Entry e;   // 20261011 ZJH 这一份
+                if (!keyLooksRight(it.key())) {
+                    strErr = QCoreApplication::translate("AsmCalibStore", "键「%1」不是「相机/用途」的写法").arg(it.key());
+                    break;
+                }
+                if (!it.value().isObject() || !entryFromJson(it.value().toObject(), &e.info, &e.extra)) {
+                    strErr = QCoreApplication::translate("AsmCalibStore", "「%1」的标定字段不全或类型不对").arg(it.key());
+                    break;
+                }
+                map.insert(it.key(), e);   // 20261011 ZJH 收下
+            }
+        } else {
+            // 20261011 ZJH 认不得的版本（比本程序新，或者根本没写）：按坏文件处理，另存的 .bad 里原样留着
+            strErr = QCoreApplication::translate("AsmCalibStore", "版本 %1 认不得").arg(vVer.toVariant().toString());
         }
         if (!strErr.isEmpty()) {
-            strWarn = QCoreApplication::translate("AsmCalibStore", "标定文件「%1」读不进来（%2），按没有标定起，原文件另存为 .bad").arg(m_strFile, strErr);
+            map.clear();         // 20261011 ZJH 整份按空
+            mapLegacy.clear();
+            bV1 = false;
+            strWarn = badText(m_strFile, strErr);
             asmKeepBadFile(m_strFile);   // 20261010 ZJH 留证据
         }
     } else if (!bMissing) {
-        strWarn = QCoreApplication::translate("AsmCalibStore", "标定文件「%1」读不进来（%2），按没有标定起，原文件另存为 .bad").arg(m_strFile, strErr);
+        strWarn = badText(m_strFile, strErr);
         asmKeepBadFile(m_strFile);   // 20261010 ZJH 留证据
     }
     {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
         m_map = map;                   // 20261010 ZJH 换上
+        m_mapLegacy = mapLegacy;
+        m_bFileIsV1 = bV1;
     }
     if (pWarn) *pWarn = strWarn;   // 20261010 ZJH 交回告警
     return true;                   // 20261010 ZJH 工位照常能用（没标定的位置在计算时报「没有标定」）
 }
 
 bool AsmCalibStore::save(QString* pErr) {
-    QMap<QString, align::CalibInfo> map;   // 20261010 ZJH 锁里拷一份
+    QMap<QString, Entry> map;   // 20261010 ZJH 锁里拷一份
+    bool bV1 = false;           // 20261011 ZJH 盘上还是 v1
     {
         QMutexLocker lock(&m_mutex);
         map = m_map;
+        bV1 = m_bFileIsV1;
     }
-    QJsonObject oPos;   // 20261010 ZJH 各位置
+    QJsonObject oCalibs;   // 20261011 ZJH 各份
     for (auto it = map.cbegin(); it != map.cend(); ++it) {
         QJsonObject oc;   // 20261010 ZJH 这一份
-        if (!calibToJson(it.value(), &oc)) {
-            return fail(pErr, QCoreApplication::translate("AsmCalibStore", "位置「%1」的标定有非有限数，拒绝落盘").arg(it.key()));
+        if (!entryToJson(it.value().info, it.value().extra, &oc)) {
+            return fail(pErr, QCoreApplication::translate("AsmCalibStore", "「%1」的标定有非有限数，拒绝落盘").arg(it.key()));
         }
-        oPos.insert(it.key(), oc);   // 20261010 ZJH 收下
+        oCalibs.insert(it.key(), oc);   // 20261010 ZJH 收下
     }
     QJsonObject o;   // 20261010 ZJH 文件
-    o.insert(QStringLiteral("version"), 1);
-    o.insert(QStringLiteral("positions"), oPos);
-    return asmWriteJsonAtomic(m_strFile, o, pErr);   // 20261010 ZJH 临时文件 + 改名
+    o.insert(QStringLiteral("version"), kVersion);
+    o.insert(QStringLiteral("calibs"), oCalibs);
+    // 20261011 ZJH 盘上还是 Q1 的 v1：覆盖前另存一份 .v1（迁移丢掉的位置、退回旧版程序都还有原件）
+    if (bV1) {
+        const QString strV1 = m_strFile + QStringLiteral(".v1");   // 20261011 ZJH 另存路径
+        QFile::remove(strV1);                                      // 20261011 ZJH 旧的另存先删（copy 不覆盖）
+        if (!QFile::copy(m_strFile, strV1)) {
+            return fail(pErr, QCoreApplication::translate("AsmCalibStore", "旧标定另存为「%1」失败，没有覆盖原文件").arg(strV1));
+        }
+    }
+    if (!asmWriteJsonAtomic(m_strFile, o, pErr)) return false;   // 20261010 ZJH 临时文件 + 改名
+    if (bV1) {
+        QMutexLocker lock(&m_mutex);   // 20261011 ZJH 盘上已是 v2：以后不再另存
+        m_bFileIsV1 = false;
+    }
+    return true;   // 20261011 ZJH 成功
 }
 
-bool AsmCalibStore::calib(const QString& strPosition, align::CalibInfo* pOut) const {
-    QMutexLocker lock(&m_mutex);              // 20261010 ZJH 锁
-    const auto it = m_map.constFind(strPosition);   // 20261010 ZJH 找
-    if (it == m_map.cend()) return false;     // 20261010 ZJH 没有
-    if (pOut) *pOut = it.value();             // 20261010 ZJH 写出
-    return true;                              // 20261010 ZJH 有
+QString AsmCalibStore::keyOf(const QString& strCamera, AsmRole eRole) {
+    // 20261011 ZJH 用途写法与装配定义的 role 一致（object / target）
+    return strCamera + QLatin1Char('/') + (eRole == AsmRole::Object ? QStringLiteral("object") : QStringLiteral("target"));
 }
 
-void AsmCalibStore::setCalib(const QString& strPosition, const align::CalibInfo& info) {
-    QMutexLocker lock(&m_mutex);     // 20261010 ZJH 锁
-    m_map.insert(strPosition, info); // 20261010 ZJH 写入
+bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut) const {
+    QMutexLocker lock(&m_mutex);                                    // 20261011 ZJH 锁
+    const auto it = m_map.constFind(keyOf(strCamera, eRole));       // 20261011 ZJH 找
+    if (it == m_map.cend()) return false;                           // 20261011 ZJH 没有
+    if (pOut) *pOut = it.value().info;                              // 20261011 ZJH 写出
+    return true;                                                    // 20261011 ZJH 有
 }
 
-QStringList AsmCalibStore::positions() const {
-    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
-    return m_map.keys();           // 20261010 ZJH QMap 的键天然升序
+void AsmCalibStore::setCalibFor(const QString& strCamera, AsmRole eRole, const align::CalibInfo& info, const AsmCalibExtra& extra) {
+    QMutexLocker lock(&m_mutex);                                    // 20261011 ZJH 锁
+    m_map.insert(keyOf(strCamera, eRole), Entry{info, extra});      // 20261011 ZJH 写入（同键覆盖）
+}
+
+bool AsmCalibStore::extraFor(const QString& strCamera, AsmRole eRole, AsmCalibExtra* pOut) const {
+    QMutexLocker lock(&m_mutex);                                    // 20261011 ZJH 锁
+    const auto it = m_map.constFind(keyOf(strCamera, eRole));       // 20261011 ZJH 找
+    if (it == m_map.cend()) return false;                           // 20261011 ZJH 没有这一份
+    if (pOut) *pOut = it.value().extra;                             // 20261011 ZJH 写出（可能是空的：没给附带）
+    return true;                                                    // 20261011 ZJH 有
+}
+
+QStringList AsmCalibStore::keys() const {
+    QMutexLocker lock(&m_mutex);   // 20261011 ZJH 锁
+    return m_map.keys();           // 20261011 ZJH QMap 的键天然升序
+}
+
+int AsmCalibStore::migrateLegacy(const AssemblyDef& def, QStringList* pWarnings) {
+    QStringList lstWarn;   // 20261011 ZJH 告警
+    int nMigrated = 0;     // 20261011 ZJH 迁出几个键
+    {
+        QMutexLocker lock(&m_mutex);   // 20261011 ZJH 锁
+        QMap<QString, QString> mapFrom;   // 20261011 ZJH 键 → 哪个位置给的（判冲突、点名用）
+        QSet<QString> setKnown;           // 20261011 ZJH 定义里有的位置名
+        // 20261011 ZJH 按位置表顺序走：同一键有几份时「第一份」就是表里靠前的位置，结果不随文件里键的顺序变
+        for (const AsmPosition& p : def.vecPositions) {
+            setKnown.insert(p.strName);
+            const auto it = m_mapLegacy.constFind(p.strName);   // 20261011 ZJH 这个位置的旧条目
+            if (it == m_mapLegacy.cend()) continue;             // 20261011 ZJH 旧文件里没有它
+            const QString strKey = keyOf(p.strCamera, p.eRole); // 20261011 ZJH 新键
+            if (mapFrom.contains(strKey)) {
+                // 20261011 ZJH 同一键已由前面的位置给过：一样就算了，不一样告警（留前面那份）
+                if (!sameCore(m_map.value(strKey).info, it.value().info)) {
+                    lstWarn << QCoreApplication::translate("AsmCalibStore", "位置「%1」与「%2」同属「%3」，旧标定却不一样：用位置表里靠前的「%2」那份")
+                                   .arg(p.strName, mapFrom.value(strKey), strKey);
+                }
+                continue;
+            }
+            if (m_map.contains(strKey)) continue;   // 20261011 ZJH 新键已有（新标定）：旧的不覆盖新的
+            Entry e = it.value();                   // 20261011 ZJH 这一份
+            e.extra.strPosition = p.strName;        // 20261011 ZJH 记下来源位置
+            m_map.insert(strKey, e);
+            mapFrom.insert(strKey, p.strName);
+            ++nMigrated;
+        }
+        // 20261011 ZJH 定义里没有的位置：丢掉并点名（v1 原文件在第一次落盘时另存为 .v1）
+        for (auto it = m_mapLegacy.cbegin(); it != m_mapLegacy.cend(); ++it) {
+            if (!setKnown.contains(it.key())) {
+                lstWarn << QCoreApplication::translate("AsmCalibStore", "旧标定里的位置「%1」不在拍照位置表里，没有迁（原文件落盘时另存为 .v1）").arg(it.key());
+            }
+        }
+        m_mapLegacy.clear();   // 20261011 ZJH 迁完清空
+    }
+    if (pWarnings) *pWarnings << lstWarn;   // 20261011 ZJH 追加告警
+    return nMigrated;                       // 20261011 ZJH 迁出几个键
+}
+
+int AsmCalibStore::legacyCount() const {
+    QMutexLocker lock(&m_mutex);          // 20261011 ZJH 锁
+    return static_cast<int>(m_mapLegacy.size());   // 20261011 ZJH 还没迁的旧条目数
 }
 
 }   // namespace quartz::assembly

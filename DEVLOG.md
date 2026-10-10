@@ -2,6 +2,167 @@
 
 ## [2026-10-11]
 
+### 05:02 - Q2a 裁定入库与交接
+- **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2a-rulings.md`；修改 `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 执行台账（git 忽略、收尾删）里的 62 条裁定、整分支评审定级与修正、9 条次要项（8 条延后）、12 个任务的完成行与评审报告原文照抄入库；交接第 000000000000000 节改成「Q2a 全部完成、本地合进 main」，下一步 Q2b。
+- **关联功能**: Q2a 收尾
+
+### 04:51 - Q2a 整分支评审修正
+- **修改文件**: `src/01视觉内核/装配/AsmTrunk.cpp`（改表时卡槽按位置工位跟名字）、`AsmSlots.h/.cpp`（记录工位按「跟的位置工位」认、两步改名；改挂法搬参数）、
+  `AssemblyDef.cpp`（阶段 4 不许挂目标位置）、`AsmStepCore.cpp`（只记录卡槽按这一拍的阶段上膛）、`AsmToolsSteps.cpp` + `AsmPlcPoller.cpp`（卡槽 NG 回 3 / 15）、
+  `AsmRuntime.h/.cpp` + `AsmVars.h`（setOffset：改补偿量、落盘、审计）、`src/09界面/装配/AsmInspector.h/.cpp`（补偿节点页的补偿量表）、`AssemblyHooks.h`（fnSetOffset）、
+  `AsmPositionTable.h/.cpp`（等忙时不整表重摆）、`AsmStageBoard.cpp`（贴后质检只列对象位置）、`src/09界面/编辑器/FlowCanvas.cpp`（连进锁定节点的线拒绝）、
+  `src/10应用/AssemblyAssembler.cpp`（真删位置去掉的卡槽作为告警交回）、`src/10应用/main.cpp`（接 fnSetOffset）、`docs/adr/0008-calib-per-camera-and-role.md`、
+  `resources/i18n/quartz_en.ts`（新译 13 条）、`src/tests/TestAsmSlots.cpp`、`TestAsmDef.cpp`、`TestAsmTrigger.cpp`、`TestAsmVars.cpp`、`TestAsmUi.cpp`；
+  新建 `docs/superpowers/research/2026-10-11-q2b-editor-code-map.md`（Q2b 编辑器代码地图）
+- **修改类型**: 修改
+- **修改内容**: 评审「修完再合」的 1 严重 + 7 重要全部修掉，每条先写用例看它红再修绿：位置改名 / 互换名字时卡槽与记录工位跟着原来的位置工位走（真删位置的卡槽作为告警交回界面）；
+  改挂法时卡槽调好的参数跟过去；检查器选中「补偿」可直接改基础 / 目标 / 25 组补偿量（改了就生效、落盘、记审计）；卡槽判 NG 回 PLC 3 / 15（工件不合格）；
+  贴后质检只能挂对象位置；只记录卡槽按阶段上膛；位置表等忙时不重摆；往锁定卡槽拉线被拒。全量两遍 2712/2712、0 警告、节点健康 PASS。
+- **关联功能**: Q2a 装配侧对位节点库
+
+### 03:48 - Q2a-T12 译文、术语与收尾
+- **修改文件**: `resources/i18n/quartz_en.ts`（Q2a 新增界面串 151 条 + 改 3 条已有译文）、`resources/i18n/tools_en.ts`（装配内置工步显示串 179 条，Q1 M6）、
+  `src/tests/TestI18n.cpp`（显示串导出用例加装配内置工具）、`CONTEXT.md`（记录工位、卡槽挂法、拍照阶段、标定、标定走位、补偿组、检查器、重放、胶囊）、
+  新建 `docs/adr/0008-calib-per-camera-and-role.md`、`src/09界面/装配/AsmStageBoard.h/.cpp` + `RunWindow.cpp`（挂卡槽只列注册表里有的工具）、`src/tests/TestAsmUi.cpp`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 内置工步（动作、拍照定位、计算段、闭环、复检、标定段、拍照阶段）的显示名 / 参数 / 字段进 tools_en.ts，英文界面属性面板不再露中文；Q2a 新增界面串全部译完（两份 .ts 零未完成）。
+  术语表补九个词，ADR 0008 记「标定按相机 × 用途、目标缺省沿用对象」。挂卡槽的工具下拉只列注册表里真有的（插件没装上的工具挂上去整个方案装不起来）。节点健康（演示方案 20 帧）27 节点 PASS。
+
+### 03:30 - Q2a-T11 卡槽界面与位置表加固
+- **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`（卡槽区：卡片、「＋ 挂卡槽」就地编辑行、改挂法、摘要再点一次）、`AsmBoardRows.h/.cpp`（卡槽卡片文字、
+  缺省名 / 挂法 / 位置、挂载处、挂上的提示）、`AsmPositionTable.h/.cpp`（Q1 M10：忙被拒后停手计时重启、删行再点一次确认）、`AssemblyHooks.h`（fnApplySlots）、
+  `src/09界面/运行画面/RunWindow.cpp`（卡槽卡片取挂载处工位最近一条记录）、`src/09界面/编辑器/FlowCanvas.h/.cpp` + `FlowEditController.cpp`（节点结构锁）、
+  `src/01视觉内核/装配/AsmSlots.h/.cpp`（assemblyPartStation）、`src/10应用/AssemblyAssembler.h/.cpp`（applyAssemblySlots）、`main.cpp`（接钩子）；
+  用例 `TestAsmBoardRows`（2 条）、`TestAsmUi`（slot / tablem10 两个场景）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 阶段板阶段 1 / 4 两列下面各一块卡槽区：卡片写「卡槽名 · 工具」「位置 · 挂法」与挂载处工位最近一条记录里的结论（NG 带原因）；「＋」就地展开一行选工具 /
+  位置 / 挂法（缺省：读码识别类影响回复、其余只记录；位置缺省第一个对象位置），挂上后提示写明输入图与跟随；改挂法、摘（再点一次确认）都经组合根（忙时拒 → 改方案 →
+  全量重装）。位置工位 / 记录工位里的图像源、定位节点与卡槽区节点加结构锁（删、改名、停用、删连进它们的线都拒，参数照改）。位置表：中枢忙被拒后改动留着、动作结束自己生效；
+  删行要 3 秒内再点一次。用例都做了变异验证（缺省挂法、忙后重试、删行确认、卡片刷新、结构锁各改坏一处，对应用例变红）。相关 321 条全绿、零警告。
+
+### 03:07 - Q2a-T10 只记录卡槽与记录工位
+- **修改文件**: `src/01视觉内核/装配/AsmSlots.h/.cpp`（记录工位名、归属键、建 / 留 / 删记录工位、重抄定位参数）、`AsmStepCore.cpp`（请求带顺带上膛的记录工位）、
+  `对位/引擎/IPositionPort.h`（PosSideRun、PosRequest.vecSideRuns）、`src/10应用/AssemblerPositionPort.cpp`（同相机顺带上膛、不等结果、触发失败 / 截断时撤膛）、
+  `AssemblyAssembler.cpp`（装配前对齐卡槽、有变化置脏记审计）；用例 `TestAsmSlots`（T10 六条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 只记录的卡槽挂在每个位置一个的记录工位「<装配>·<位置>·记录」（同相机、软触发、图像源 → Mark（抄位置工位的定位参数）→ 拍照阶段 → 门 → 卡槽），
+  端口拍这个位置时顺带给它上膛（同一帧、不等结果），结果只进记录库与 NG 图，动作回复不受影响；标定走位不记录。删位置 / 去掉最后一个只记录卡槽时记录工位跟着删，
+  改相机跟着改；装配前重抄定位参数（位置工位里重训模板后跟过来）。装配与端口相关 218 条全绿、零警告。
+
+### 02:57 - Q2a-T9 拍照阶段与影响回复卡槽
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmSlots.h/.cpp`（挂载 / 摘除 / 按卡槽表对齐位置工位 / 改卡槽表）、`AsmToolsSlot.h/.cpp`（内置节点「拍照阶段」）；
+  修改 `AssemblyDef.h/.cpp`（卡槽表 slots[] 读写与校验、位置按名取）、`AsmTypes.h/.cpp`（拍照阶段枚举、错误码 15「卡槽判 NG」）、`AsmTrunk.h/.cpp`
+  （改位置表时去掉删掉位置上的卡槽、对齐卡槽，挂不上整表还原）、`AsmStepCore.h/.cpp`（请求带拍照阶段与要核的卡槽、卡槽判 NG 的错误码与点名）、
+  `AsmToolsSteps.cpp` / `AsmToolsCalib.cpp`（拍目标 / 拍对象 / 闭环 / 复检 / 标定各传自己的阶段）、`AsmToolRegistry.cpp`、`对位/引擎/IPositionPort.h`
+  （请求加 lstVerdictNodes、结果加 strNgNode）、`src/10应用/AssemblerPositionPort.cpp`（核卡槽判定）、CMake；设计 §7 补错误码 15；
+  用例 新建 `TestAsmSlots.cpp`、`AsmImageRig.h`（图像级场景夹具从 TestAsmAssembler 抽出共用）、`TestAsmDef`（卡槽表 3 条）、`AsmTestSupport.h`（场景端口记请求、模拟卡槽 NG）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 来料预检（阶段 1）/ 贴后质检（阶段 4）可挂检测工具。影响回复的卡槽挂进位置工位：图像源 → Mark → 阶段门 → 卡槽（卡槽唯一入边是门——
+  流程引擎「或」汇合，门不在唯一入边上管不住；门的首前驱是 Mark，卡槽经门继承 Mark 的基准 = 跟随定位位姿），门的条件源是「拍照阶段」节点，端口每次拍照
+  临时下发 0 拍目标 / 1 拍对象 / 2 复检 / 3 标定。卡槽判 NG → 这个位置记无效、拍照工步回「卡槽判 NG」并点名位置与卡槽；摘除后位置工位逐字恢复、重挂逐字不变。
+  装配与端口相关 212 条全绿、零警告。
+- **修改文件**: 新建 `src/09界面/装配/AsmInspector.h/.cpp`；修改 `AssemblyHooks.h`（四个新钩子、告警与本轮开跑节点）、`AsmStageBoard.h/.cpp`（告警行、卡片逐段亮起、
+  点击排队）、`src/09界面/运行画面/RunWindow.h/.cpp`（右栏「检查器」页按工位加 / 摘、选中跟上）、`src/10应用/AssemblyAssembler.h/.cpp`（告警按工位）、`main.cpp`（钩子接线）、
+  `src/09界面/CMakeLists.txt`；用例 `TestAsmUi`（inspector 场景）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 调机态右栏在装配工位时多一页「检查器」：选中的主干工步的抬头、名称与锁定、实现说明、上次用的参数（现在改过的标色）、上次输入 / 输出、
+  附加内容、「用上次输入重放」与差异标色、最近改动（读审计文件尾部挑这个节点）。阶段板：装配告警显示在动作条下（Q1 M2）；卡片按本轮开跑到哪逐段亮起（M5）；
+  卡片点击排到事件处理完之后（M8：激活里重排卡片会让还在栈上的处理函数碰到已删的卡片）——变异验证：改回同步时界面场景变红。装配 164 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 检查器
+
+### 02:19 - Q2a-T8a 检查器文字与卡片逐段亮起
+- **修改文件**: 新建 `src/09界面/装配/AsmInspectorRows.h/.cpp`；修改 `AsmBoardRows.h/.cpp`（卡片按本轮开跑节点着色）、`src/01视觉内核/装配/AsmRuntime.h/.cpp`（liveNodes：
+  本轮开跑顺序）、`src/09界面/CMakeLists.txt`；用例 `TestAsmBoardRows`（6 条）、`TestAsmEngine`（1 条）
+- **修改类型**: 新增
+- **修改内容**: 检查器各段文字的纯函数：值文字（浮点四位、是 / 否）、字段表（变了的标出来）、参数表（上次用的 vs 现在，改过写「旧 → 新」）、
+  每个主干工步的实现说明、最近改动（从审计行挑「参数 工位/节点」，「补偿」不吃「补偿组」，最新在前）、附加内容（判定列超限值、拍照逐位置）、胶囊抬头。
+  卡片逐段亮起（Q1 M5）：运行时记本轮开跑顺序，最后一个「进行中」、前面的「本轮已跑」，收尾后按结果着色。用例先红后绿。
+- **关联功能**: Q2a 装配侧 · 检查器
+
+### 02:11 - Q2a-T7 工步胶囊与重放
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmCapsule.h`、`AsmReplay.h/.cpp`、`src/tests/TestAsmReplay.cpp`；修改 `AsmRuntime.h/.cpp`（胶囊存取）、`AsmToolsCompute.cpp`（字段改由共用函数出、交胶囊）、
+  `AsmToolsSteps.cpp` / `AsmToolsCalib.cpp`（拍照、闭环、复检、标定三节点交胶囊）、两处 CMakeLists
+- **修改类型**: 新增 / 重构
+- **修改内容**: 每个主干工步在生产轮里收尾时交一份胶囊（输入、生效参数、输出、结论、重放上下文），运行时每节点留最近一份；胶囊作用域在 run 的每个出口都交，
+  算不成也交（不能重放，原因「上次没算成」）。计算段五个工步与标定求解能重放：用胶囊里的类型化输入、此刻的参数镜像与补偿表重算，不写引擎变量、不动平台，
+  交回新输出与逐字段差异；拍照、闭环、复检、标定走位、存标定说明不能重放的原因。工步写结果表与重放出字段用同一套函数，比对逐位（double 按位、NaN 同、类型也比）。
+  用例先红后绿：参数不变重放差异为空、改补偿组 / 精度后按新值且与在线逐位相同、不能重放点名、算不成的胶囊；装配 156 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 检查器底座
+
+### 02:00 - Q2a-T6 运动握手第 0 相与加固
+- **修改文件**: `src/01视觉内核/装配/AsmPlcMotion.h/.cpp`（第 0 相）、`AssemblyDef.cpp`（PLC 基址上界）、`AsmTriggerHub.cpp`（回复核请求号）、`AsmVars.h/.cpp`（asmSafeDirName）、
+  `src/10应用/AssemblyAssembler.cpp`（数据目录用过滤后的工位名）；用例 `TestAsmMotion` / `TestAsmDef` / `TestAsmTrigger` / `TestAsmVars` 各 1 条
+- **修改类型**: 修改
+- **修改内容**: 收 Q1 M1 / M11：PLC 运动抬请求前先看到位字，残留 1（上一次没清）先等它回 0，等不到报运动超时并说明「上一次的到位信号没清」、一个字都不写；
+  运动输出与 PLC 命令字的基址上界（基址 + 47 ≤ 65535）各自点名；触发中枢只认在跑那一单的回复，晚到 / 错号的丢掉并记日志；工位名做数据目录前把
+  <>:"/\|?* 换成全角、结尾的点与空格也换（Windows 会悄悄去掉，两个工位会撞进一个目录）。用例先红后绿，装配 150 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 运动与加固
+
+### 01:51 - Q2a-T5b 标定三节点与动作 6
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmToolsCalib.h/.cpp`（标定走位 / 标定求解 / 存标定）；修改 `AsmTypes.h/.cpp`（动作 6 标定）、`AsmTrunk.h/.cpp`（标定段、主干升级）、
+  `AsmToolsAction.cpp`（动作枚举与六段布尔）、`AsmPipeline.h`（本轮上下文带标定）、`AsmStepCore.h/.cpp`（capturePositions：拍指定位置不写引擎变量）、`AsmToolRegistry.cpp`、
+  CMakeLists；`src/09界面/装配/AsmBoardRows.h/.cpp`（第五列「标定」与标定卡片）、`AsmStageBoard.cpp`（动作条加「标定」）；`src/10应用/AssemblyAssembler.h/.cpp`（主干升级入口、
+  演示自动标定只补没有的）、`main.cpp`（装配前升级主干）；`recipes/demo_assembly.json`（按生成器重写）；用例 `TestAsmCalib.cpp`（5 条节点级）、`TestAsmTrigger` / `TestAsmTrunk` /
+  `TestAsmEngine` / `TestAsmDef` / `TestAsmAssembler` / `TestAsmBoardRows` / `TestAsmUi` / `TestAsmDemo`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 主干加标定段（门 + 三个工步，阶段 5，只跑在动作 6；PLC 命令字 6、错误码 14）。标定走位按相机分组、平台走 12 点每步并行拍一次，开求精时逐台相机
+  再走（B 估计用标定求解节点的 H 自由度），每步一个子步、停止随时退出；标定求解逐相机九点 + φ + 求精 + 评价；存标定写「相机/对象」、目标沿用对象时照抄目标并作废
+  这些相机上的目标 Mark、落盘、记审计。方案里旧版本的主干在装配前自动按生成器重生成（参数照留、置脏、记审计），演示方案的自动标定只补没有的「相机/用途」。
+  用例先红后绿：仿真平台标定后 H 与真标定逐元素差 ≤ 1e-12、目标 Mark 作废、作废标定后全流程报没有标定、标定后 N = 1 / 2 收敛、只看目标的相机点名、
+  中途停止标定库不动、PLC 命令 6 回 2 / 回 4·14；装配 146 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 标定
+
+### 01:34 - Q2a-T5a 标定纯函数与 φ
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`src/tests/TestAsmCalib.cpp`；修改 `AsmPipeline.cpp`（镜像标定的角度）、`AsmTypes.h/.cpp`（错误码 14 标定失败）、两处 CMakeLists
+- **修改类型**: 新增
+- **修改内容**: 标定的纯函数：φ 取 H 左上 2×2 极分解的旋转角（镜像时报出来，像素 → 世界把图里的角度取反再加 φ）；按拍照位置表分组（每台相机取点号最小的
+  对象位置，只看目标的相机报配置错并点名）；走位 / 求精序列（步长为 0、求精角不可用走之前就拦）；九点求解 + φ + 逐次求精 + 评价 + 九宫格逐点残差。
+  用例先红后绿：φ 三种 H 与退化；虚拟场景无噪声走位求出的 H 与真标定逐元素差 ≤ 1e-12、像素换世界一致；求精两次 B 不变；σ 0.05 px 噪声 20 组最坏 ≤ 0.05 mm
+  （XY 步长 0.5 mm、D 2°）；镜像角度。装配 137 条全绿。
+- **关联功能**: Q2a 装配侧 · 标定
+
+### 01:18 - Q2a-T4 标定按相机与用途存
+- **修改文件**: `src/01视觉内核/装配/AsmCalibStore.h/.cpp`（version 2）、`AsmRuntime.cpp`（打开时迁移并落盘）、`AsmStepCore.cpp`（计算输入按位置的相机与用途取标定）、
+  `src/10应用/AssemblyAssembler.cpp`（自动标定先迁再按新键写）、`src/10应用/评测/AsmBench.cpp`；用例 `src/tests/TestAsmVars.cpp`（6 条新、1 条改）、`AsmTestSupport.h`、`TestAsmUi.cpp`、`TestAsmVsAlignEngine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 标定键由位置名改成「相机/用途」（一台相机同一用途的几个位置共用一份，位置改名、两个位置互换名字不丢不串，收 Q1 M4）；每份另存走位像点、求精增量、走位轴位、逐点残差、
+  最大残差、时刻、来源位置。读 Q1 的 version 1 先放旧条目，运行时打开时按拍照位置表迁移（同一键几份不一样留位置表里靠前的、不在表里的丢掉，都告警）并立即落盘 version 2，
+  原文件另存 .v1；版本认不得、v2 里有一份字段不全按坏文件（按空起、另存 .bad）。用例先红后绿，装配 131 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 标定
+
+### 01:05 - Q2a-T3 计算段五个工步与参数镜像
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmToolsCompute.h/.cpp`（像素转世界 / 补偿 / 对位求解 / 超限与精度判定 / 运动输出）、`AsmToolHelpers.h`（内置工具共用的字段与参数造法）；
+  修改 `AsmTrunk.h/.cpp`（主干 v2：计算段五个工步）、`AsmToolsSteps.h/.cpp`（删「对位计算」、闭环精度改取判定节点）、`AsmRuntime.h/.cpp`（主干节点参数镜像、本轮上下文）、
+  `AsmStepCore.h/.cpp`（计算段参数取自镜像）、`AsmPipeline.h/.cpp`（本轮上下文结构、刚体求解方法）、`AsmToolRegistry.cpp`、`AsmTriggerHub.cpp`（结果节点清单取主干、A / P 映射）、
+  `src/10应用/SolutionAssembler.h/.cpp`（额外改参监听）、`AssemblyAssembler.cpp`（灌镜像、挂监听）、`src/09界面/装配/AsmBoardRows.cpp`（运动输出卡 A、判定卡 P）、
+  `recipes/demo_assembly.json`（按生成器重写）、设计文档节点表订正；用例 `AsmTestSupport.h`、`TestAsmTools` / `TestAsmLoop` / `TestAsmEngine` / `TestAsmAssembler` / `TestAsmVsAlignEngine` 等 10 个文件
+- **修改类型**: 新增 / 重构
+- **修改内容**: Q1 的「对位计算」拆成计算段五个工步（节点名「像素转世界」等，不含「→」：连线比对用它作分隔），中间结构体经运行时「本轮上下文」传、结果表写给人看的字段；
+  补偿 / 求解 / 判定参数只有一处来源——运行时的主干节点参数镜像（装配时灌入、方案改参经 SolutionAssembler 新加的改参监听逐键跟上），计算段与闭环、复检都从镜像取；
+  精度从闭环挪到判定节点；求解加「刚体最小二乘」方法；FACO 逐位比对改成经主干「计算」动作跑并补比 C.dY（Q1 M7）。用例先红后绿，装配 126 条全绿。
+- **关联功能**: Q2a 装配侧 · 节点库
+
+### 00:46 - Q2a-T2 补偿全变体与补偿表
+- **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`（补偿设置扩全变体）、`AsmVars.h/.cpp`（补偿表 25 组 + 基础补偿 + 目标补偿，文件 version 2）、`AsmStepCore.cpp`；
+  用例 `src/tests/TestAsmPipeline.cpp`（7 条新）、`TestAsmVars.cpp`（2 条新）、`TestAsmCompute.cpp` / `TestAsmEngine.cpp`（跟着新字段与新规格改）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 补偿 = 当前组 + 基础补偿，方向开关照 BV（先取反后对调）；N = 2…5 照 BV applyOffsetCompensation（逐位相同，含 Mark / 平台 / 混合坐标系与对角类型），
+  N = 1 / 6…8 用装配自己的同口径实现（角度保留，单点求解要用；Q1 原是报配置错）；八字只收 N = 2（照 BV）；目标补偿 = 求解前目标整体平移（对象落在目标 + 平移量）。
+  4 / 5 点补偿求不出产品位姿时报错里提示点号要按 BV 口径编（1 左上、2 右上、3 左下、4 右下）。引擎变量的单个补偿偏置改成 25 组补偿表，读 Q1 旧文件当第 0 组。
+  用例先红后绿：N = 1 / 6 按 A 摆平台后对象落在解析位置（< 1e-9）、N = 2…5 与 BV 逐位、方向开关、目标补偿、八字、对角只收 2 点、补偿表往返与旧文件迁移；装配用例 122 条全绿。
+- **关联功能**: Q2a 装配侧 · 节点库
+
+### 00:34 - Q2a-T1 计算链拆成五步
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmPipeline.h/.cpp`、`src/tests/TestAsmPipeline.cpp`、`docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md`、
+  `docs/superpowers/plans/2026-10-11-q2a-align-node-library.md`、`docs/superpowers/research/2026-10-11-q2-survey-*.md`（四份调研原文）；修改 `src/01视觉内核/装配/AsmCompute.cpp`、两处 CMakeLists
+- **修改类型**: 新增 / 重构
+- **修改内容**: Q2 开工（用户 10-11「直接从Q2开始开发到Q16」，拆 Q2a / Q2b / Q2c 三段）。Q2a 设计：对位节点库、标定、检查器与重放、阶段卡槽。
+  T1：Q1 的整块计算 computeAssembly 切成五个纯函数——像素→世界、补偿、对位求解、超限与精度判定、运动输出；a0 显式放进世界点；computeAssembly 改成五步组合。
+  用例 4 条先红后绿（五步组合与原实现逐位相同 N = 1 / 2 / 4 / 6、像素→世界对照对位库、判定、点名失败同码），装配用例 113 条全绿。
+- **关联功能**: Q2a 装配侧 · 节点库
+
 ### 00:04 - Q1 本地合并进 main
 - **修改文件**: 合并分支 `worktree-q1-assembly-engine`（22 个提交）进 `main`，合并提交 `85dd8b1`；`HANDOFF.md`、`DEVLOG.md`（记合并）
 - **修改类型**: 合并
