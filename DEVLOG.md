@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 05:15 - Q2b-T1 工具流程排布与连线
+- **修改文件**: 新建 `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`、`src/tests/TestToolFlowGeometry.cpp`；修改 `src/09界面/CMakeLists.txt`（源文件 + 头文件目录）、`src/tests/CMakeLists.txt`；
+  新建设计 `docs/superpowers/specs/2026-10-11-quartz-q2b-inspection-editor-design.md`、计划 `docs/superpowers/plans/2026-10-11-q2b-inspection-editor.md`
+- **修改类型**: 新增
+- **修改内容**: Q2b（检测工位照 MERLIC 两栏编辑）第一段：工具流程的纯函数——最长路分层 + 重心排序 + 保序回归居中的自动排布（原型那条排成 链 0.5 / 卡尺 0 / 斑点 1 / 判定 0.5）、
+  直角连线（源底边出、通道里横走、目标顶边落下；同通道不同源错开高度；跨行走绕行道；不穿框）、连线分类（条件门 / 数据 / 触发）、搜索、「本轮没执行」判定。9 条用例。
+- **关联功能**: Q2b 检测工位工具流程
+
 ### 05:02 - Q2a 裁定入库与交接
 - **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2a-rulings.md`；修改 `HANDOFF.md`
 - **修改类型**: 新增 / 修改
