@@ -2,6 +2,15 @@
 
 ## [2026-10-10]
 
+### 19:21 - Q1-1 装配工位定义
+- **修改文件**: `src/01视觉内核/装配/`（新建 `CMakeLists.txt`、`AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`）、`src/01视觉内核/CMakeLists.txt`、`src/01视觉内核/Station.h/.cpp`、`src/tests/TestAsmDef.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: Q1 装配工艺引擎底座第一步（设计 `docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md`、计划 `docs/superpowers/plans/2026-10-10-q1-assembly-engine.md`，用户 10-10 授权按顺序全做）。新库 `quartz_assembly`：
+  动作 / 来源 / 用途 / 安装 / 运动方式 / 错误码枚举与文字；装配工位定义 `AssemblyDef`（存工位 extra 的 assembly 段，拍照位置表、品种、XYD 平台、超限、运动输出、PLC 命令字），
+  JSON 缺键取缺省、顶层未知键往返、写法认不出点名报错；`validate` 按设计 §3.1 逐条校验（1–16 个位置、点号 1–8 且每点恰一目标一对象、名字与位置工位唯一、随动拒并说明 Q10、品种、超限、通道），错误点名到位置或点号。
+  内核加 `isAssemblyStation`（帧源判定与装配器共用）。用例 `TestAsmDef` 13 例 103 断言全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
 ### 16:08 - 交接更新与环境清理
 - **修改文件**: `HANDOFF.md`、`DEVLOG.md`
 - **修改类型**: 修改（交接）

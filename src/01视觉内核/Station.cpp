@@ -38,6 +38,11 @@ bool waitsForTrigger(TriggerMode mode) {
     return mode == TriggerMode::Software || mode == TriggerMode::Io;
 }
 
+bool isAssemblyStation(const StationDef& def) {
+    // 20261010 ZJH Q1：装配段必须是对象（写成别的类型的不算，装配器会拒它并点名）
+    return def.extra.value(QLatin1String(kAssemblyKey)).isObject();
+}
+
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
                                            QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs"),

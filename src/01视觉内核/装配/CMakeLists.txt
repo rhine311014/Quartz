@@ -1,0 +1,17 @@
+# 20261010 ZJH Q1 装配工艺引擎底座（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md）。
+# 归模块 01（分层规则：可含 00、01abi、02、03、05，不可含 04）；用到通信通道的实现放组合根 src/10应用。
+# 源文件显式列出（不用 GLOB）：新增文件忘了列会在链接期报未解析符号，而 GLOB 会在别人放进来的临时文件上静默编译
+add_library(quartz_assembly STATIC
+    # 20261010 ZJH Q1-1 公共枚举与文字（动作、来源、用途、安装、运动方式、错误码）
+    AsmTypes.h
+    AsmTypes.cpp
+    # 20261010 ZJH Q1-1 装配工位定义（拍照位置表、平台、超限、运动输出、PLC 命令字）与校验
+    AssemblyDef.h
+    AssemblyDef.cpp
+)
+# 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
+target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# 20261010 ZJH quartz_vision：Flow / StationDef / StationRunner / ToolRegistry；quartz_align：IPositionPort / IBvWordIo；数学库经 quartz_align 传过来
+target_link_libraries(quartz_assembly PUBLIC quartz_vision quartz_align quartz_align_math quartz_abi Qt6::Core)
+# 20261010 ZJH 没有 Q_OBJECT，关掉 AutoMoc 省一趟扫描
+set_target_properties(quartz_assembly PROPERTIES AUTOMOC OFF)

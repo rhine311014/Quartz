@@ -188,3 +188,6 @@ target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)
 # 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库 quartz_align_math（纯 C++20 标准库，不链 Qt / HALCON）
 add_subdirectory(对位)
+# 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（装配工位定义、主干生成、引擎变量、运行时、内置工步、触发中枢、运动输出）。
+# 设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md；链 quartz_vision（流程、工位）与 quartz_align（位置端口、字读写接口）
+add_subdirectory(装配)

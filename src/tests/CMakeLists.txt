@@ -686,6 +686,9 @@ add_executable(quartz_tests
     TestAlignRunAssist.cpp
     TestAlignP25bWiring.cpp
     TestAlignUi.cpp
+    # 20261010 ZJH Q1 装配工艺引擎底座（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md）：
+    # Q1-1 装配工位定义（JSON 往返、拍照位置表校验点名、装配工位识别）
+    TestAsmDef.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -704,6 +707,8 @@ target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doc
 target_link_libraries(quartz_tests PRIVATE quartz_align_math)
 # 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 寄存器协议语义层（头文件目录 协议/ 经 PUBLIC 传过来）
 target_link_libraries(quartz_tests PRIVATE quartz_align)
+# 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（头文件目录 装配/ 经 PUBLIC 传过来）
+target_link_libraries(quartz_tests PRIVATE quartz_assembly)
 # 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来

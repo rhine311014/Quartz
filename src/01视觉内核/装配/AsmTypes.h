@@ -1,0 +1,79 @@
+#pragma once
+// 20261010 ZJH Q1 装配工艺引擎底座：公共枚举与文字（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3、§5）。
+// 整数值写进 PLC 寄存器与方案文件，只能在末尾追加、不能改已有的值
+#include <QString>
+
+namespace quartz::assembly {
+
+// 20261010 ZJH 动作：装配工位一次触发要做的事（CONTEXT.md「动作」）；整数值 = PLC 通用映射的命令字
+enum class AsmAction : int {
+    None = 0,      // 20261010 ZJH 无（头节点的缺省值：普通软触发跑一轮什么都不做）
+    Target = 1,    // 20261010 ZJH 拍目标
+    Object = 2,    // 20261010 ZJH 拍对象
+    Compute = 3,   // 20261010 ZJH 计算
+    Recheck = 4,   // 20261010 ZJH 复检
+    Full = 5,      // 20261010 ZJH 全流程：拍目标 → 闭环对位 → 复检
+};
+
+// 20261010 ZJH 触发来源（工步追踪里记一笔，界面按它显示）
+enum class AsmSource : int {
+    Unknown = 0,   // 20261010 ZJH 不明（头节点存着的缺省值：经软触发 / IO 沿直接跑的一轮）
+    Manual = 1,    // 20261010 ZJH 手动（界面按钮）
+    Plc = 2,       // 20261010 ZJH PLC 命令字
+    Io = 3,        // 20261010 ZJH IO 输入沿
+    Robot = 4,     // 20261010 ZJH 机器人请求（Q9 才接，Q1 只留入口）
+};
+
+// 20261010 ZJH 拍照位置的用途
+enum class AsmRole : int {
+    Target = 0,   // 20261010 ZJH 目标：装配要对准的基准
+    Object = 1,   // 20261010 ZJH 对象：要被搬去对准目标的工件
+};
+
+// 20261010 ZJH 相机安装方式（Q1 只支持固定；随动的换算在 Q10）
+enum class AsmMount : int {
+    Fixed = 0,    // 20261010 ZJH 固定在机架上
+    Follow = 1,   // 20261010 ZJH 跟着运动轴或机械手走
+};
+
+// 20261010 ZJH 运动输出适配器的种类
+enum class AsmMotionKind : int {
+    None = 0,   // 20261010 ZJH 没有：当前轴位恒 0，闭环对位报配置错
+    Sim = 1,    // 20261010 ZJH 仿真平台（内存里的 XYD 轴位）
+    Plc = 2,    // 20261010 ZJH PLC 寄存器（通用映射 B+40..47）
+};
+
+// 20261010 ZJH 装配错误码（设计 §5.6）；整数值 = PLC 通用映射 B+11 的错误码
+enum class AsmErr : int {
+    None = 0,                // 20261010 ZJH 没有错误
+    Busy = 1,                // 20261010 ZJH 忙（上一个动作还没完）
+    UnknownCommand = 2,      // 20261010 ZJH 未知命令
+    ProductOutOfRange = 3,   // 20261010 ZJH 品种号越界
+    CaptureFailed = 4,       // 20261010 ZJH 拍照失败
+    NoCalib = 5,             // 20261010 ZJH 没有标定
+    MissingMarks = 6,        // 20261010 ZJH 缺目标 / 对象
+    ComputeFailed = 7,       // 20261010 ZJH 计算失败
+    OverRun = 8,             // 20261010 ZJH 超限（判 NG）
+    MotionTimeout = 9,       // 20261010 ZJH 运动超时
+    NotConverged = 10,       // 20261010 ZJH 闭环未收敛（判 NG）
+    RecheckOutOfTol = 11,    // 20261010 ZJH 复检超差（判 NG）
+    Aborted = 12,            // 20261010 ZJH 被中止
+    Config = 13,             // 20261010 ZJH 配置错（运行时缺失、参数不合法等）
+};
+
+// 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）
+inline constexpr int kAsmMaxPositions = 16;
+inline constexpr int kAsmMaxPoints = 8;
+
+// 20261010 ZJH 界面文字（已过翻译）
+QString actionText(AsmAction eAction);
+QString sourceText(AsmSource eSource);
+QString errText(AsmErr eErr);
+QString roleText(AsmRole eRole);
+
+// 20261010 ZJH 整数 → 动作：只认 1–5（0 与越界返回 false、不写输出）
+bool actionFromInt(int nValue, AsmAction* pOut);
+// 20261010 ZJH 整数 → 来源：0–4（越界返回 false）
+bool sourceFromInt(int nValue, AsmSource* pOut);
+
+}   // namespace quartz::assembly

@@ -1,0 +1,416 @@
+// 20261010 ZJH Q1-1 装配工位定义：JSON 读写与规则校验（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）
+#include "AssemblyDef.h"
+#include "Station.h"          // vision::StationDef、kAssemblyKey
+#include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
+#include <QJsonArray>         // 品种表、拍照位置表
+#include <QSet>               // 名字唯一性检查
+#include <algorithm>          // std::sort / std::unique
+#include <cmath>              // std::isfinite：超限值必须有限
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261010 ZJH 报错：写进 pErr（调用方可能不要原因，传空指针）
+bool fail(QString* pErr, const QString& strWhy) {
+    if (pErr) *pErr = strWhy;   // 20261010 ZJH 写出原因
+    return false;               // 20261010 ZJH 统一返回失败，调用处一行 return fail(...)
+}
+
+// 20261010 ZJH 类型不对的统一说法：「装配定义的「键」应当是 X」
+QString wrongType(const QString& strKey, const QString& strType) {
+    return QCoreApplication::translate("AssemblyDef", "装配定义的「%1」应当是%2").arg(strKey, strType);   // 20261010 ZJH 点名键与期望类型
+}
+
+// 20261010 ZJH 读整数：缺键保持缺省；不是整数（含 1.5 这类小数）报错
+bool readInt(const QJsonObject& o, const QString& strKey, const QString& strPath, int* pOut, QString* pErr) {
+    if (!o.contains(strKey)) return true;   // 20261010 ZJH 缺键：保持调用方给的缺省值
+    const QJsonValue v = o.value(strKey);   // 20261010 ZJH 原值
+    const double d = v.toDouble();         // 20261010 ZJH 数值（不是数时为 0，下面先判类型）
+    // 20261010 ZJH 不是数、或带小数、或超出 int：都算写错
+    if (!v.isDouble() || d != std::floor(d) || d < -2147483648.0 || d > 2147483647.0) {
+        return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "整数")));
+    }
+    *pOut = static_cast<int>(d);   // 20261010 ZJH 写出
+    return true;                   // 20261010 ZJH 成功
+}
+
+// 20261010 ZJH 读浮点：缺键保持缺省；不是数报错
+bool readDouble(const QJsonObject& o, const QString& strKey, const QString& strPath, double* pOut, QString* pErr) {
+    if (!o.contains(strKey)) return true;   // 20261010 ZJH 缺键：保持缺省
+    const QJsonValue v = o.value(strKey);   // 20261010 ZJH 原值
+    if (!v.isDouble()) return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "数")));   // 20261010 ZJH 不是数
+    *pOut = v.toDouble();   // 20261010 ZJH 写出
+    return true;            // 20261010 ZJH 成功
+}
+
+// 20261010 ZJH 读布尔：缺键保持缺省；不是布尔报错
+bool readBool(const QJsonObject& o, const QString& strKey, const QString& strPath, bool* pOut, QString* pErr) {
+    if (!o.contains(strKey)) return true;   // 20261010 ZJH 缺键：保持缺省
+    const QJsonValue v = o.value(strKey);   // 20261010 ZJH 原值
+    if (!v.isBool()) return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "true / false")));   // 20261010 ZJH 不是布尔
+    *pOut = v.toBool();   // 20261010 ZJH 写出
+    return true;          // 20261010 ZJH 成功
+}
+
+// 20261010 ZJH 读字符串：缺键保持缺省；不是字符串报错
+bool readString(const QJsonObject& o, const QString& strKey, const QString& strPath, QString* pOut, QString* pErr) {
+    if (!o.contains(strKey)) return true;   // 20261010 ZJH 缺键：保持缺省
+    const QJsonValue v = o.value(strKey);   // 20261010 ZJH 原值
+    if (!v.isString()) return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "文字")));   // 20261010 ZJH 不是字符串
+    *pOut = v.toString();   // 20261010 ZJH 写出
+    return true;            // 20261010 ZJH 成功
+}
+
+// 20261010 ZJH 读子对象：缺键给空对象；不是对象报错
+bool readObject(const QJsonObject& o, const QString& strKey, QJsonObject* pOut, QString* pErr) {
+    if (!o.contains(strKey)) { *pOut = QJsonObject(); return true; }   // 20261010 ZJH 缺键：空对象（各字段取缺省）
+    const QJsonValue v = o.value(strKey);   // 20261010 ZJH 原值
+    if (!v.isObject()) return fail(pErr, wrongType(strKey, QCoreApplication::translate("AssemblyDef", "对象")));   // 20261010 ZJH 不是对象
+    *pOut = v.toObject();   // 20261010 ZJH 写出
+    return true;            // 20261010 ZJH 成功
+}
+
+// 20261010 ZJH 用途写法 ↔ 枚举（方案文件里写英文键，界面显示中文）
+QString roleKey(AsmRole e) { return e == AsmRole::Object ? QStringLiteral("object") : QStringLiteral("target"); }
+QString mountKey(AsmMount e) { return e == AsmMount::Follow ? QStringLiteral("follow") : QStringLiteral("fixed"); }
+
+// 20261010 ZJH 运动方式写法
+QString motionKey(AsmMotionKind e) {
+    switch (e) {
+    case AsmMotionKind::None: return QStringLiteral("none");   // 20261010 ZJH 没有
+    case AsmMotionKind::Sim: return QStringLiteral("sim");     // 20261010 ZJH 仿真平台
+    case AsmMotionKind::Plc: return QStringLiteral("plc");     // 20261010 ZJH PLC 寄存器
+    }
+    return QStringLiteral("none");   // 20261010 ZJH 越界值（不会出现）：按没有写
+}
+
+// 20261010 ZJH 读一个拍照位置
+bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* pErr) {
+    const QString strPath = QStringLiteral("positions[%1]").arg(nIndex);   // 20261010 ZJH 报错路径
+    if (!v.isObject()) return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "对象")));   // 20261010 ZJH 不是对象
+    const QJsonObject o = v.toObject();   // 20261010 ZJH 这一行
+    AsmPosition p;                        // 20261010 ZJH 缺省值起
+    if (!readString(o, QStringLiteral("name"), strPath + QStringLiteral(".name"), &p.strName, pErr)) return false;
+    if (!readString(o, QStringLiteral("camera"), strPath + QStringLiteral(".camera"), &p.strCamera, pErr)) return false;
+    QString strRole = roleKey(p.eRole);   // 20261010 ZJH 用途写法（缺省 target）
+    if (!readString(o, QStringLiteral("role"), strPath + QStringLiteral(".role"), &strRole, pErr)) return false;
+    // 20261010 ZJH 用途只认 target / object：写错不猜，点名原文
+    if (strRole == QStringLiteral("target")) p.eRole = AsmRole::Target;
+    else if (strRole == QStringLiteral("object")) p.eRole = AsmRole::Object;
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的用途「%2」不认识（target / object）").arg(strPath, strRole));
+    if (!readInt(o, QStringLiteral("point"), strPath + QStringLiteral(".point"), &p.nPoint, pErr)) return false;
+    QString strMount = mountKey(p.eMount);   // 20261010 ZJH 安装写法（缺省 fixed）
+    if (!readString(o, QStringLiteral("mount"), strPath + QStringLiteral(".mount"), &strMount, pErr)) return false;
+    // 20261010 ZJH 安装只认 fixed / follow（随动能读进来，由 validate 拒并说明 Q10）
+    if (strMount == QStringLiteral("fixed")) p.eMount = AsmMount::Fixed;
+    else if (strMount == QStringLiteral("follow")) p.eMount = AsmMount::Follow;
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的安装方式「%2」不认识（fixed / follow）").arg(strPath, strMount));
+    if (!readString(o, QStringLiteral("station"), strPath + QStringLiteral(".station"), &p.strStation, pErr)) return false;
+    if (!readString(o, QStringLiteral("markNode"), strPath + QStringLiteral(".markNode"), &p.strMarkNode, pErr)) return false;
+    *pOut = p;     // 20261010 ZJH 写出
+    return true;   // 20261010 ZJH 成功
+}
+
+// 20261010 ZJH 写一个拍照位置（键全写：存一次之后逐字稳定）
+QJsonObject writePosition(const AsmPosition& p) {
+    QJsonObject o;                                              // 20261010 ZJH 这一行
+    o.insert(QStringLiteral("name"), p.strName);                // 20261010 ZJH 位置名
+    o.insert(QStringLiteral("camera"), p.strCamera);            // 20261010 ZJH 相机
+    o.insert(QStringLiteral("role"), roleKey(p.eRole));         // 20261010 ZJH 用途
+    o.insert(QStringLiteral("point"), p.nPoint);                // 20261010 ZJH 点号
+    o.insert(QStringLiteral("mount"), mountKey(p.eMount));      // 20261010 ZJH 安装
+    o.insert(QStringLiteral("station"), p.strStation);          // 20261010 ZJH 位置工位
+    o.insert(QStringLiteral("markNode"), p.strMarkNode);        // 20261010 ZJH 定位节点
+    return o;                                                   // 20261010 ZJH 返回
+}
+
+// 20261010 ZJH 读运动输出段（含仿真平台）
+bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
+    AsmMotionDef m;   // 20261010 ZJH 缺省值起
+    QString strKind = motionKey(m.eKind);   // 20261010 ZJH 种类写法（缺省 none）
+    if (!readString(o, QStringLiteral("kind"), QStringLiteral("motion.kind"), &strKind, pErr)) return false;
+    // 20261010 ZJH 种类只认 none / sim / plc
+    if (strKind == QStringLiteral("none")) m.eKind = AsmMotionKind::None;
+    else if (strKind == QStringLiteral("sim")) m.eKind = AsmMotionKind::Sim;
+    else if (strKind == QStringLiteral("plc")) m.eKind = AsmMotionKind::Plc;
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc）").arg(strKind));
+    if (!readString(o, QStringLiteral("channel"), QStringLiteral("motion.channel"), &m.strChannel, pErr)) return false;
+    if (!readInt(o, QStringLiteral("base"), QStringLiteral("motion.base"), &m.nBase, pErr)) return false;
+    if (!readInt(o, QStringLiteral("timeoutMs"), QStringLiteral("motion.timeoutMs"), &m.nTimeoutMs, pErr)) return false;
+    QJsonObject oSim;   // 20261010 ZJH 仿真平台子段
+    if (!readObject(o, QStringLiteral("sim"), &oSim, pErr)) return false;
+    if (!readDouble(oSim, QStringLiteral("gain"), QStringLiteral("motion.sim.gain"), &m.sim.dGain, pErr)) return false;
+    if (!readInt(oSim, QStringLiteral("delayMs"), QStringLiteral("motion.sim.delayMs"), &m.sim.nDelayMs, pErr)) return false;
+    QJsonObject oStart;   // 20261010 ZJH 起始轴位
+    if (!readObject(oSim, QStringLiteral("start"), &oStart, pErr)) return false;
+    if (!readDouble(oStart, QStringLiteral("x"), QStringLiteral("motion.sim.start.x"), &m.sim.axisStart.dX, pErr)) return false;
+    if (!readDouble(oStart, QStringLiteral("y"), QStringLiteral("motion.sim.start.y"), &m.sim.axisStart.dY, pErr)) return false;
+    if (!readDouble(oStart, QStringLiteral("d"), QStringLiteral("motion.sim.start.d"), &m.sim.axisStart.dD, pErr)) return false;
+    if (!readObject(oSim, QStringLiteral("scene"), &m.sim.scene, pErr)) return false;   // 20261010 ZJH 虚拟场景原样存（由渲染器解析）
+    *pOut = m;     // 20261010 ZJH 写出
+    return true;   // 20261010 ZJH 成功
+}
+
+}   // namespace
+
+bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pErr) {
+    AssemblyDef d;   // 20261010 ZJH 缺省值起：缺键一律取缺省
+    // 20261010 ZJH 顶层认识的键；其余原样放进 extra（往返不丢）
+    static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("template"), QStringLiteral("products"),
+                                           QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
+                                           QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc")};
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+        if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
+    }
+    if (!readInt(o, QStringLiteral("version"), QStringLiteral("version"), &d.nVersion, pErr)) return false;
+    if (!readString(o, QStringLiteral("template"), QStringLiteral("template"), &d.strTemplate, pErr)) return false;
+    // 20261010 ZJH 品种表：有就必须是文字数组
+    if (o.contains(QStringLiteral("products"))) {
+        const QJsonValue v = o.value(QStringLiteral("products"));   // 20261010 ZJH 原值
+        if (!v.isArray()) return fail(pErr, wrongType(QStringLiteral("products"), QCoreApplication::translate("AssemblyDef", "文字数组")));
+        d.lstProducts.clear();   // 20261010 ZJH 换成文件里的
+        for (const QJsonValue& e : v.toArray()) {
+            if (!e.isString()) return fail(pErr, wrongType(QStringLiteral("products"), QCoreApplication::translate("AssemblyDef", "文字数组")));
+            d.lstProducts << e.toString();   // 20261010 ZJH 收下品种名
+        }
+    }
+    if (!readInt(o, QStringLiteral("product"), QStringLiteral("product"), &d.nProduct, pErr)) return false;
+    // 20261010 ZJH 拍照位置表：有就必须是对象数组
+    if (o.contains(QStringLiteral("positions"))) {
+        const QJsonValue v = o.value(QStringLiteral("positions"));   // 20261010 ZJH 原值
+        if (!v.isArray()) return fail(pErr, wrongType(QStringLiteral("positions"), QCoreApplication::translate("AssemblyDef", "数组")));
+        const QJsonArray arr = v.toArray();   // 20261010 ZJH 各行
+        for (int i = 0; i < arr.size(); ++i) {
+            AsmPosition p;   // 20261010 ZJH 这一行
+            if (!readPosition(arr.at(i), i, &p, pErr)) return false;
+            d.vecPositions.push_back(p);   // 20261010 ZJH 收下
+        }
+    }
+    // 20261010 ZJH 平台：Q1 只认 XYD；轴向是否 ±1 交给 validate
+    QJsonObject oPlat;   // 20261010 ZJH 平台段
+    if (!readObject(o, QStringLiteral("platform"), &oPlat, pErr)) return false;
+    QString strType = QStringLiteral("XYD");   // 20261010 ZJH 缺省 XYD
+    if (!readString(oPlat, QStringLiteral("type"), QStringLiteral("platform.type"), &strType, pErr)) return false;
+    // 20261010 ZJH 其它构型（UVW 等）在 Q4：读入就拒，免得半套参数进了引擎
+    if (strType != QStringLiteral("XYD")) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台类型「%1」不认识（Q1 只支持 XYD，其它构型在 Q4）").arg(strType));
+    }
+    d.platform.eType = align::PlatformType::XYD;   // 20261010 ZJH XYD
+    if (!readInt(oPlat, QStringLiteral("signX"), QStringLiteral("platform.signX"), &d.platform.sign.nX, pErr)) return false;
+    if (!readInt(oPlat, QStringLiteral("signY"), QStringLiteral("platform.signY"), &d.platform.sign.nY, pErr)) return false;
+    if (!readInt(oPlat, QStringLiteral("signD"), QStringLiteral("platform.signD"), &d.platform.sign.nD, pErr)) return false;
+    // 20261010 ZJH 超限
+    QJsonObject oLim;   // 20261010 ZJH 超限段
+    if (!readObject(o, QStringLiteral("limits"), &oLim, pErr)) return false;
+    if (!readDouble(oLim, QStringLiteral("maxX"), QStringLiteral("limits.maxX"), &d.limits.dMaxX, pErr)) return false;
+    if (!readDouble(oLim, QStringLiteral("maxY"), QStringLiteral("limits.maxY"), &d.limits.dMaxY, pErr)) return false;
+    if (!readDouble(oLim, QStringLiteral("maxD"), QStringLiteral("limits.maxD"), &d.limits.dMaxD, pErr)) return false;
+    if (!readDouble(oLim, QStringLiteral("minX"), QStringLiteral("limits.minX"), &d.limits.dMinX, pErr)) return false;
+    if (!readDouble(oLim, QStringLiteral("minY"), QStringLiteral("limits.minY"), &d.limits.dMinY, pErr)) return false;
+    if (!readDouble(oLim, QStringLiteral("minD"), QStringLiteral("limits.minD"), &d.limits.dMinD, pErr)) return false;
+    // 20261010 ZJH 运动输出
+    QJsonObject oMotion;   // 20261010 ZJH 运动段
+    if (!readObject(o, QStringLiteral("motion"), &oMotion, pErr)) return false;
+    if (!readMotion(oMotion, &d.motion, pErr)) return false;
+    // 20261010 ZJH PLC 命令字触发
+    QJsonObject oPlc;   // 20261010 ZJH PLC 段
+    if (!readObject(o, QStringLiteral("plc"), &oPlc, pErr)) return false;
+    if (!readBool(oPlc, QStringLiteral("enabled"), QStringLiteral("plc.enabled"), &d.plc.bEnabled, pErr)) return false;
+    if (!readString(oPlc, QStringLiteral("channel"), QStringLiteral("plc.channel"), &d.plc.strChannel, pErr)) return false;
+    if (!readInt(oPlc, QStringLiteral("base"), QStringLiteral("plc.base"), &d.plc.nBase, pErr)) return false;
+    if (!readInt(oPlc, QStringLiteral("pollMs"), QStringLiteral("plc.pollMs"), &d.plc.nPollMs, pErr)) return false;
+    *pOut = d;     // 20261010 ZJH 全部读成才写出（失败不改输出）
+    return true;   // 20261010 ZJH 成功
+}
+
+QJsonObject AssemblyDef::toJson() const {
+    QJsonObject o = extra;   // 20261010 ZJH 从不认识的键起，认识的键覆盖
+    o.insert(QStringLiteral("version"), nVersion);                         // 20261010 ZJH 版本
+    o.insert(QStringLiteral("template"), strTemplate);                     // 20261010 ZJH 工艺模板
+    o.insert(QStringLiteral("products"), QJsonArray::fromStringList(lstProducts));   // 20261010 ZJH 品种表
+    o.insert(QStringLiteral("product"), nProduct);                         // 20261010 ZJH 当前品种
+    QJsonArray arrPos;   // 20261010 ZJH 拍照位置表
+    for (const AsmPosition& p : vecPositions) arrPos.append(writePosition(p));   // 20261010 ZJH 逐行写
+    o.insert(QStringLiteral("positions"), arrPos);
+    QJsonObject oPlat;   // 20261010 ZJH 平台
+    oPlat.insert(QStringLiteral("type"), QStringLiteral("XYD"));           // 20261010 ZJH Q1 只有 XYD
+    oPlat.insert(QStringLiteral("signX"), platform.sign.nX);               // 20261010 ZJH 轴向
+    oPlat.insert(QStringLiteral("signY"), platform.sign.nY);
+    oPlat.insert(QStringLiteral("signD"), platform.sign.nD);
+    o.insert(QStringLiteral("platform"), oPlat);
+    QJsonObject oLim;   // 20261010 ZJH 超限
+    oLim.insert(QStringLiteral("maxX"), limits.dMaxX);
+    oLim.insert(QStringLiteral("maxY"), limits.dMaxY);
+    oLim.insert(QStringLiteral("maxD"), limits.dMaxD);
+    oLim.insert(QStringLiteral("minX"), limits.dMinX);
+    oLim.insert(QStringLiteral("minY"), limits.dMinY);
+    oLim.insert(QStringLiteral("minD"), limits.dMinD);
+    o.insert(QStringLiteral("limits"), oLim);
+    QJsonObject oStart;   // 20261010 ZJH 仿真起始轴位
+    oStart.insert(QStringLiteral("x"), motion.sim.axisStart.dX);
+    oStart.insert(QStringLiteral("y"), motion.sim.axisStart.dY);
+    oStart.insert(QStringLiteral("d"), motion.sim.axisStart.dD);
+    QJsonObject oSim;   // 20261010 ZJH 仿真平台
+    oSim.insert(QStringLiteral("gain"), motion.sim.dGain);
+    oSim.insert(QStringLiteral("delayMs"), motion.sim.nDelayMs);
+    oSim.insert(QStringLiteral("start"), oStart);
+    oSim.insert(QStringLiteral("scene"), motion.sim.scene);
+    QJsonObject oMotion;   // 20261010 ZJH 运动输出
+    oMotion.insert(QStringLiteral("kind"), motionKey(motion.eKind));
+    oMotion.insert(QStringLiteral("channel"), motion.strChannel);
+    oMotion.insert(QStringLiteral("base"), motion.nBase);
+    oMotion.insert(QStringLiteral("timeoutMs"), motion.nTimeoutMs);
+    oMotion.insert(QStringLiteral("sim"), oSim);
+    o.insert(QStringLiteral("motion"), oMotion);
+    QJsonObject oPlc;   // 20261010 ZJH PLC 命令字触发
+    oPlc.insert(QStringLiteral("enabled"), plc.bEnabled);
+    oPlc.insert(QStringLiteral("channel"), plc.strChannel);
+    oPlc.insert(QStringLiteral("base"), plc.nBase);
+    oPlc.insert(QStringLiteral("pollMs"), plc.nPollMs);
+    o.insert(QStringLiteral("plc"), oPlc);
+    return o;   // 20261010 ZJH 返回
+}
+
+bool AssemblyDef::validate(QString* pErr) const {
+    // 20261010 ZJH ① 工艺模板：Q1 只有引导贴装
+    if (strTemplate != QStringLiteral("guidePlace")) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "工艺模板「%1」不认识（Q1 只有引导贴装 guidePlace）").arg(strTemplate));
+    }
+    // 20261010 ZJH ② 品种表：非空、名字非空且唯一、当前下标在范围内
+    if (lstProducts.isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "品种表不能为空"));
+    QSet<QString> setProducts;   // 20261010 ZJH 已见过的品种名
+    for (int i = 0; i < lstProducts.size(); ++i) {
+        const QString& strP = lstProducts.at(i);   // 20261010 ZJH 第 i 个品种名
+        if (strP.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "第 %1 个品种名为空").arg(i + 1));
+        if (setProducts.contains(strP)) return fail(pErr, QCoreApplication::translate("AssemblyDef", "品种名「%1」重复").arg(strP));
+        setProducts.insert(strP);   // 20261010 ZJH 记下
+    }
+    if (nProduct < 0 || nProduct >= lstProducts.size()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "当前品种下标 %1 越界（共 %2 个品种）").arg(nProduct).arg(lstProducts.size()));
+    }
+    // 20261010 ZJH ③ 拍照位置个数 1–16（先报个数：17 个时逐行规则往往也会违反，但个数才是根因）
+    if (vecPositions.isEmpty() || vecPositions.size() > kAsmMaxPositions) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置要有 1–16 个（现在 %1 个）").arg(vecPositions.size()));
+    }
+    // 20261010 ZJH ④ 逐行：名字、相机、点号、安装、位置工位、定位节点
+    QSet<QString> setNames;      // 20261010 ZJH 已见过的位置名
+    QSet<QString> setStations;   // 20261010 ZJH 已见过的位置工位名
+    for (int i = 0; i < vecPositions.size(); ++i) {
+        const AsmPosition& p = vecPositions.at(i);   // 20261010 ZJH 第 i 行
+        if (p.strName.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "第 %1 个拍照位置没有名字").arg(i + 1));
+        if (setNames.contains(p.strName)) return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置名「%1」重复").arg(p.strName));
+        setNames.insert(p.strName);   // 20261010 ZJH 记下
+        if (p.strCamera.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」没有选相机").arg(p.strName));
+        if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」的点号 %2 越界（1–8）").arg(p.strName).arg(p.nPoint));
+        }
+        // 20261010 ZJH 随动：拍照时的轴位要参与换算，Q10 才做（用户 10-10「放到 Q10」）
+        if (p.eMount == AsmMount::Follow) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是随动安装：随动的换算放在 Q10，Q1 只支持固定安装").arg(p.strName));
+        }
+        if (p.strStation.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」没有位置工位名").arg(p.strName));
+        if (setStations.contains(p.strStation)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "位置工位「%1」被两个拍照位置共用").arg(p.strStation));
+        }
+        setStations.insert(p.strStation);   // 20261010 ZJH 记下
+        if (p.strMarkNode.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」没有定位节点名").arg(p.strName));
+    }
+    // 20261010 ZJH ⑤ 点号配对：每个用到的点恰好一个目标位置、一个对象位置（按点号升序报，报出来的点号可复现）
+    for (int nPoint : points()) {
+        int nTargets = 0;   // 20261010 ZJH 这一点的目标位置数
+        int nObjects = 0;   // 20261010 ZJH 这一点的对象位置数
+        for (const AsmPosition& p : vecPositions) {
+            if (p.nPoint != nPoint) continue;   // 20261010 ZJH 别的点
+            if (p.eRole == AsmRole::Target) ++nTargets;   // 20261010 ZJH 目标
+            else ++nObjects;                              // 20261010 ZJH 对象
+        }
+        // 20261010 ZJH 多了：点名用途与个数
+        if (nTargets > 1 || nObjects > 1) {
+            const AsmRole eMany = nTargets > 1 ? AsmRole::Target : AsmRole::Object;   // 20261010 ZJH 多出来的是哪种
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "点 %1 有 %2 个%3位置（每个点要恰好一个目标位置、一个对象位置）")
+                                  .arg(nPoint).arg(qMax(nTargets, nObjects)).arg(roleText(eMany)));
+        }
+        // 20261010 ZJH 缺了：点名缺的是目标还是对象
+        if (nTargets == 0 || nObjects == 0) {
+            const AsmRole eMissing = nTargets == 0 ? AsmRole::Target : AsmRole::Object;   // 20261010 ZJH 缺的那种
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "点 %1 缺%2位置（每个点要恰好一个目标位置、一个对象位置）")
+                                  .arg(nPoint).arg(roleText(eMissing)));
+        }
+    }
+    // 20261010 ZJH ⑥ 平台轴向只能 ±1
+    auto unitSign = [](int n) { return n == 1 || n == -1; };   // 20261010 ZJH ±1 判定
+    if (!unitSign(platform.sign.nX) || !unitSign(platform.sign.nY) || !unitSign(platform.sign.nD)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台轴向只能是 1 或 −1（现在 X=%1、Y=%2、D=%3）")
+                              .arg(platform.sign.nX).arg(platform.sign.nY).arg(platform.sign.nD));
+    }
+    // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
+    const double arrLim[6] = {limits.dMaxX, limits.dMaxY, limits.dMaxD, limits.dMinX, limits.dMinY, limits.dMinD};   // 20261010 ZJH 六个值
+    for (double dV : arrLim) {
+        if (!std::isfinite(dV)) return fail(pErr, QCoreApplication::translate("AssemblyDef", "超限值必须是有限数"));
+    }
+    // 20261010 ZJH 三个轴逐个比（轴名给界面，X / Y / D 不译）
+    const struct { const char* szAxis; double dMin; double dMax; } arrAxis[3] = {
+        {"X", limits.dMinX, limits.dMaxX}, {"Y", limits.dMinY, limits.dMaxY}, {"D", limits.dMinD, limits.dMaxD}};
+    for (const auto& a : arrAxis) {
+        if (a.dMin > a.dMax) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "超限的 %1 下限 %2 大于上限 %3").arg(QLatin1String(a.szAxis)).arg(a.dMin).arg(a.dMax));
+        }
+    }
+    // 20261010 ZJH ⑧ 运动输出
+    if (motion.eKind == AsmMotionKind::Plc && motion.strChannel.trimmed().isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走 PLC 时要填通道名"));
+    }
+    if (motion.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 不合法").arg(motion.nBase));
+    if (motion.nTimeoutMs <= 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "等到位超时 %1 ms 不合法").arg(motion.nTimeoutMs));
+    // 20261010 ZJH 走到率 (0, 1.5]：0 永远到不了、太大会来回震荡
+    if (!(motion.sim.dGain > 0.0 && motion.sim.dGain <= 1.5)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "仿真平台走到率 %1 不合法（0–1.5）").arg(motion.sim.dGain));
+    }
+    if (motion.sim.nDelayMs < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "仿真平台运动耗时 %1 ms 不合法").arg(motion.sim.nDelayMs));
+    // 20261010 ZJH ⑨ PLC 命令字触发
+    if (plc.bEnabled && plc.strChannel.trimmed().isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发开着却没填通道名"));
+    }
+    if (plc.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的基址 %1 不合法").arg(plc.nBase));
+    if (plc.nPollMs < 1 || plc.nPollMs > 1000) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
+    }
+    return true;   // 20261010 ZJH 全部规则通过
+}
+
+QVector<int> AssemblyDef::points() const {
+    QVector<int> vec;   // 20261010 ZJH 点号
+    for (const AsmPosition& p : vecPositions) vec.push_back(p.nPoint);   // 20261010 ZJH 收集
+    std::sort(vec.begin(), vec.end());                                   // 20261010 ZJH 升序
+    vec.erase(std::unique(vec.begin(), vec.end()), vec.end());           // 20261010 ZJH 去重
+    return vec;   // 20261010 ZJH 返回
+}
+
+const AsmPosition* AssemblyDef::position(AsmRole eRole, int nPoint) const {
+    // 20261010 ZJH 线性找第一行（最多 16 行）
+    for (const AsmPosition& p : vecPositions) {
+        if (p.eRole == eRole && p.nPoint == nPoint) return &p;   // 20261010 ZJH 找到
+    }
+    return nullptr;   // 20261010 ZJH 没有
+}
+
+QString AssemblyDef::productName() const {
+    return lstProducts.value(nProduct);   // 20261010 ZJH 越界时 QStringList::value 给空串
+}
+
+bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pErr) {
+    const QJsonValue v = def.extra.value(QLatin1String(vision::kAssemblyKey));   // 20261010 ZJH 工位 extra 里的装配段
+    // 20261010 ZJH 没有段（或不是对象）：不是装配工位
+    if (!v.isObject()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "工位「%1」不是装配工位").arg(def.strName));
+    }
+    return AssemblyDef::fromJson(v.toObject(), pOut, pErr);   // 20261010 ZJH 读段
+}
+
+void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def) {
+    if (!pDef) return;   // 20261010 ZJH 防御：空指针什么都不做
+    pDef->extra.insert(QLatin1String(vision::kAssemblyKey), def.toJson());   // 20261010 ZJH 写进 extra（工位因此成为装配工位）
+}
+
+}   // namespace quartz::assembly
