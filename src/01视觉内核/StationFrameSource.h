@@ -14,7 +14,8 @@ namespace quartz::vision {
 enum class FrameSourceKind {
     Camera,   // 相机采集（含模拟相机）：与 U1-e 之前完全一致
     File,     // 单张图片：工位不开相机，节拍由 FrameClock 给
-    Folder    // 图片文件夹回放：同上
+    Folder,   // 图片文件夹回放：同上
+    Tick      // 20261010 ZJH Q1 装配工位（设计 2026-10-10-quartz-q1-assembly-engine-design 裁定 Q1-a）：不取图，节拍器出没有像素的帧，一次触发跑一轮
 };
 
 struct StationFrameSource {

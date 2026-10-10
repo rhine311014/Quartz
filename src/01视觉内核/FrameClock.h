@@ -38,6 +38,9 @@ public:
     quint64 framesProduced() const { return m_nFrames.load(); }
     const QString& station() const { return m_strStation; }
     double fps() const { return m_dFps; }
+    // 20261010 ZJH Q1 装配工位的节拍：帧标签改「装配节拍」、不打件号（件号要用 PLC 命令带来的那个，帧上有号会把它顶掉）。
+    // start 之前调；缺省与原来一样（标签「文件回放」、件号 = 帧号）
+    void setAssemblyTick(bool bOn) { m_bAssemblyTick = bOn; }
 
 private:
     void          loop();         // 节拍线程体：周期出帧，异常不外泄
@@ -55,6 +58,7 @@ private:
     std::atomic<bool>    m_bRunning{false};
     std::atomic<bool>    m_bStop{false};
     std::atomic<quint64> m_nFrames{0};
+    bool                 m_bAssemblyTick = false;   // 20261010 ZJH Q1：装配工位节拍（start 之前设，之后只读）
 };
 
 }

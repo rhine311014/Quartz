@@ -267,17 +267,26 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // startAll() 照样返回 true、进程照样在跑，这个工位却一轮都不跑——现场只看得到"计数永远是 0"，
             // 排查方向还会被引到相机接线上去，正是 spec §2 原则 3 最忌讳的那种失效（同终审 I6 拒绝共用相机
             // 触发模式冲突的同一条道理：装配器是唯一看得见全局的地方，检测成本只是一个 if）
+            // 20261010 ZJH Q1 装配工位（裁定 Q1-a）：一次触发跑一个动作，只能软触发（触发中枢 / 手动）或 IO 触发；
+            // 连续触发会让它按节拍空转、硬触发没有相机可接——都在装配期点名拒绝
+            if (frameSource.kind == FrameSourceKind::Tick && !waitsForTrigger(def.trigger)) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "装配工位 %1 只能软触发或 IO 触发（动作由触发中枢下发）").arg(def.strName);
+                return false;
+            }
             if (def.trigger == TriggerMode::Hardware) {
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发").arg(def.strName);
                 return false;
             }
             // 20260909 ZJH 不建相机、不进 m_mapFanout、不计 nConsumers（见下方消费工位计数处的同款判据）：
             // 这一站压根不是任何相机的消费者。方案 cameras 段里那台相机若没有别的工位消费，就根本不会被建出来
+            // 20261010 ZJH Q1：来源说法多一种「装配节拍」
+            const QString strKind = frameSource.kind == FrameSourceKind::File   ? QStringLiteral("文件")       // i18n: skip（只进日志）
+                                    : frameSource.kind == FrameSourceKind::Tick ? QStringLiteral("装配节拍")   // i18n: skip（只进日志）
+                                                                                : QStringLiteral("文件夹");    // i18n: skip（只进日志）
             QZ_LOGI("Assembler", QStringLiteral("工位 %1 图像源为%2来源，不开相机（%3，内部节拍 %4 fps）")
-                                      .arg(def.strName,
-                                           frameSource.kind == FrameSourceKind::File ? QStringLiteral("文件") : QStringLiteral("文件夹"),
-                                           frameSource.strNode).arg(frameSource.dFps));
+                                      .arg(def.strName, strKind, frameSource.strNode).arg(frameSource.dFps));
             auto pClock = std::make_unique<FrameClock>(def.strName, frameSource.dFps, triggerSourceOf(def.trigger));
+            pClock->setAssemblyTick(frameSource.kind == FrameSourceKind::Tick);   // 20261010 ZJH 装配工位：帧标签「装配节拍」、不打件号
             if (waitsForTrigger(def.trigger)) {   // 20260929 ZJH M9 C6b：Io 同软触发
                 // 20260909 ZJH 软触发工位：触发函数改戳节拍器（相机来源那一支戳的是相机的 softTrigger），
                 // 语义完全对齐——"按一下出一帧"。裸捕获的指针指向本表拥有的对象，生命周期见 .h 里 m_mapClocks

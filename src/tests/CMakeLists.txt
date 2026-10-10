@@ -693,6 +693,8 @@ add_executable(quartz_tests
     TestAsmTrunk.cpp
     # 20261010 ZJH Q1-3 引擎变量（往返、切品种、坏文件不覆盖、非有限数拒落盘、并发快照完整）与标定存取（往返逐位相同）
     TestAsmVars.cpp
+    # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
+    TestAsmRunnerHooks.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

@@ -2,6 +2,16 @@
 
 ## [2026-10-10]
 
+### 19:54 - Q1-4 运行器钩子与装配节拍帧源
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`、`StationFrameSource.h/.cpp`、`FrameClock.h/.cpp`、`src/10应用/SolutionAssembler.cpp`、`src/10应用/存储/PersistService.cpp`、`src/tests/TestAsmRunnerHooks.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工步追踪的两个通用钩子（设计 §5.8、裁定 Q1-i）：`StationRunner::setNodeStartFn`（真跑一个节点之前调、带本轮轮次号，钩子自己兜住异常、不把节点判失败）、
+  `setRunDoneFn`（回复与发布之前调，超时的无帧记录也调）。装配工位（extra 有 assembly 段）的帧源是新类 `FrameSourceKind::Tick`：装配器给它建节拍器，
+  只许软触发 / IO 触发（连续触发装配期点名拒绝），节拍帧标签「装配节拍」、不打件号（件号用请求带来的，帧号不再顶掉它）。
+  落盘出口对没有像素的帧（hoImage 未初始化）按「没有图」定命运。既有 `FrameSourceKind` 用处都是 `!= Camera` 比较，Tick 与文件来源同走「不开相机」一支。
+  用例 `TestAsmRunnerHooks` 7 例 58 断言全过；运行器 / 装配器 / 落盘 / 节拍器 / 帧源既有用例 53 例全过。
+- **关联功能**: 01 视觉内核 / 工位运行器；10 应用 / 装配器、落盘出口
+
 ### 19:32 - Q1-3 引擎变量与标定存取
 - **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`、`AsmCalibStore.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmVars.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增
