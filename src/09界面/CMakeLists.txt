@@ -62,6 +62,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b 检测工位照 MERLIC 两栏编辑：工具流程的几何（自动排布、直角连线、连线分类、搜索——纯函数，见 TestToolFlowGeometry.cpp）
     工具流程/ToolFlowGeometry.h
     工具流程/ToolFlowGeometry.cpp
+    # 20261011 ZJH Q2b-T2 工具工作区的连接逻辑（插入计划、参数侧 / 结果侧候选、引用值改写、断开后边的去留——纯函数，见 TestToolConnect.cpp）
+    工具流程/ToolConnect.h
+    工具流程/ToolConnect.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

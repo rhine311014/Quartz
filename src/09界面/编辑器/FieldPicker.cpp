@@ -94,9 +94,14 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
 
 QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                    const QString& strNode, vision::RefNeed need) {
+    return fieldCandidatesFrom(flow, registry, strNode, need, upstreamNodes(flow, strNode));   // 20261011 ZJH Q2b-T2：候选工具 = 已连上的上游
+}
+
+QVector<FieldCand> fieldCandidatesFrom(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                       const QString& strNode, vision::RefNeed need, const QStringList& lstSources) {
     QVector<FieldCand> vec;
     const vision::InstanceRegions regions = pickerRegions(flow, registry);   // 20260928 ZJH ⑤b
-    for (const QString& strUp : upstreamNodes(flow, strNode)) {
+    for (const QString& strUp : lstSources) {   // 20261011 ZJH Q2b-T2：候选工具由调用方给（原为 upstreamNodes）
         const vision::FlowNode* pNode = flow.node(strUp);
         if (!pNode) continue;
         const auto pTool = registry.create(pNode->strType);   // 临时实例，只为问它有哪些输出

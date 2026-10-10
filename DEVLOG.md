@@ -2,6 +2,13 @@
 
 ## [2026-10-11]
 
+### 05:21 - Q2b-T2 插入计划与连接候选
+- **修改文件**: 新建 `src/09界面/工具流程/ToolConnect.h/.cpp`、`src/tests/TestToolConnect.cpp`；修改 `src/09界面/编辑器/FieldPicker.h/.cpp`（fieldCandidatesFrom：候选工具由调用方给）、两处 CMakeLists
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工具工作区的连接逻辑（纯函数）：插入计划（接在选中的工具后面、没选中接最后，吃图的连上游最近的图）、参数连接器（输入图 / 整节点 / 点名 / 单字段，必填没连上标黄）、
+  参数侧候选（除自己与下游，连上不成环）、结果侧候选（除自己与上游，只列接得住的）、触发候选、引用值改写、断开后边的去留（因断开从数据变触发才删）。7 条用例。
+- **关联功能**: Q2b 检测工位工具工作区
+
 ### 05:15 - Q2b-T1 工具流程排布与连线
 - **修改文件**: 新建 `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`、`src/tests/TestToolFlowGeometry.cpp`；修改 `src/09界面/CMakeLists.txt`（源文件 + 头文件目录）、`src/tests/CMakeLists.txt`；
   新建设计 `docs/superpowers/specs/2026-10-11-quartz-q2b-inspection-editor-design.md`、计划 `docs/superpowers/plans/2026-10-11-q2b-inspection-editor.md`

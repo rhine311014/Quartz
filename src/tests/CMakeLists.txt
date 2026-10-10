@@ -730,6 +730,8 @@ add_executable(quartz_tests
     TestAsmDemo.cpp
     # 20261011 ZJH Q2b-T1 检测工位工具流程的几何（自动排布、直角连线、连线分类、搜索、本轮没执行）
     TestToolFlowGeometry.cpp
+    # 20261011 ZJH Q2b-T2 工具工作区的连接逻辑（插入计划、候选、引用值改写、断开后边的去留）
+    TestToolConnect.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

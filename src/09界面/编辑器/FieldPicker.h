@@ -45,6 +45,9 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
 
 // 20260928 ZJH ⑤a P4：判定规则（只收单值）选字段时，上游另有多值字段的话给选择窗底部的一句话（产品评审第 4 条：多值不在候选里，
 // 不说的话用户找不到「多值取法」）。vecWithLists = 按「一个数或数值列表」收的候选；没有多值字段返回空串
+// 20261011 ZJH Q2b-T2：同上一个（按「这个参数要什么」收），但候选工具由调用方给——工作区的「连接自…」列不在下游的全部工具，不只是已连上的上游
+QVector<FieldCand> fieldCandidatesFrom(const vision::Flow& flow, const vision::ToolRegistry& registry,
+                                       const QString& strNode, vision::RefNeed need, const QStringList& lstSources);
 QString multiValueHint(const QVector<FieldCand>& vecWithLists);
 
 // 20260925 ZJH 这个参数要不要给「选…」、选什么。返回 NodeRefFormat 的整数值；-1 = 不给。
