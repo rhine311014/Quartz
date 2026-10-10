@@ -1,0 +1,85 @@
+#pragma once
+// 20261010 ZJH Q1-3 引擎变量（CONTEXT.md「引擎变量」；设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.2、裁定 Q1-g / Q1-h）。
+// 跨轮保存的数据按「工位 × 品种」各存一份：recipes/assembly/<工位>/<品种>.vars.json。
+// 拍目标存下的 Mark 要等拍对象、计算时才用（一次触发只跑一个动作，ADR 0004），所以不能放在只活一轮的结果表里。
+// 线程：工位线程 update / save，界面线程 snapshot；全部在一把锁里，快照永远是某一次 update 之后的完整状态
+#include "AlignTypes.h"   // align::Axis3、Pose、OffsetEntry
+#include <QJsonObject>
+#include <QMap>
+#include <QMutex>
+#include <QString>
+#include <atomic>
+#include <functional>
+
+namespace quartz::assembly {
+
+// 20261010 ZJH 一个点在一次拍照里的 Mark
+struct AsmMark {
+    bool         bValid = false;   // 这一次定位成功
+    double       dX = 0.0;         // 像素 x（列）
+    double       dY = 0.0;         // 像素 y（行）
+    double       dAngle = 0.0;     // 角度（度，对位库口径）
+    double       dScore = 0.0;     // 分数
+    align::Axis3 axis;             // 拍照时的轴位（像素 → 平台要用）
+    qint64       nTsMs = 0;        // 拍照时刻（墙钟毫秒）
+    QString      strPosition;      // 拍照位置名
+};
+
+// 20261010 ZJH 一个工位 × 品种的引擎变量
+struct AsmVarsData {
+    QMap<int, AsmMark> mapTargets;      // 点号 → 目标 Mark
+    QMap<int, AsmMark> mapObjects;      // 点号 → 对象 Mark
+    align::OffsetEntry offset;          // 补偿偏置（Mark 坐标系，mm / 度）
+    bool               bHasOutput = false;   // 算过输出
+    align::Axis3       axisOutput;      // 最近一次的目标轴位 A
+    align::Pose        poseProduct;     // 最近一次的产品偏差 P
+    bool               bHasResidual = false;   // 复检过
+    align::Pose        poseResidual;    // 最近一次的复检残差
+    align::Axis3       axisCurrent;     // 当前轴位（最近一次读到 / 下发到位的）
+    QJsonObject        extra;           // 不认识的键（往返不丢）
+
+    // 20261010 ZJH 写：非有限数时返回 false 并点名字段（JSON 存不下 NaN，静默变 0 会让下一轮对错位置）
+    bool toJson(QJsonObject* pOut, QString* pErr) const;
+    // 20261010 ZJH 读：字段类型不对返回 false 并点名
+    static bool fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pErr);
+};
+
+// 20261010 ZJH 引擎变量的存取（一个装配工位一个实例，当前品种一份）
+class AsmVarsStore {
+public:
+    // 20261010 ZJH strDir = recipes/assembly/<工位>
+    explicit AsmVarsStore(const QString& strDir);
+
+    // 20261010 ZJH 切到某个品种并读它的文件：不存在 = 空、不告警；读坏了 = 空 + 告警，坏文件另存 .bad。总返回 true（工位照常能用）
+    bool load(const QString& strProduct, QString* pWarn);
+    // 20261010 ZJH 当前品种
+    QString product() const;
+    // 20261010 ZJH 快照（拷贝）
+    AsmVarsData snapshot() const;
+    // 20261010 ZJH 改动计数（界面据此判断要不要刷新）
+    quint64 revision() const;
+    // 20261010 ZJH 在锁里改
+    void update(const std::function<void(AsmVarsData&)>& fn);
+    // 20261010 ZJH 落盘（临时文件 + 改名）；非有限数、写不了盘时返回 false，文件不动
+    bool save(QString* pErr);
+    // 20261010 ZJH 当前品种的文件路径
+    QString filePath() const;
+
+private:
+    QString fileOf(const QString& strProduct) const;   // 品种 → 文件（非法字符换下划线）
+
+    QString               m_strDir;       // recipes/assembly/<工位>
+    mutable QMutex        m_mutex;        // 保护下面两项
+    QString               m_strProduct;   // 当前品种
+    AsmVarsData           m_data;         // 当前品种的变量
+    std::atomic<quint64>  m_nRevision{0}; // 改动计数
+};
+
+// 20261010 ZJH 写临时文件再改名（引擎变量与标定共用）；成功返回 true
+bool asmWriteJsonAtomic(const QString& strPath, const QJsonObject& o, QString* pErr);
+// 20261010 ZJH 读 JSON 对象文件：不存在返回 false 且 *pMissing = true；坏了返回 false 且 pErr 有原因
+bool asmReadJsonObject(const QString& strPath, QJsonObject* pOut, bool* pMissing, QString* pErr);
+// 20261010 ZJH 坏文件另存一份 .bad（覆盖旧 .bad），原文件留给下一次落盘覆盖
+void asmKeepBadFile(const QString& strPath);
+
+}   // namespace quartz::assembly

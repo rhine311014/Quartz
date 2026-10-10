@@ -2,6 +2,15 @@
 
 ## [2026-10-10]
 
+### 19:45 - Q1-3 引擎变量与标定存取
+- **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`、`AsmCalibStore.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmVars.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 引擎变量 `AsmVarsStore`：按「工位 × 品种」一份 `recipes/assembly/<工位>/<品种>.vars.json`（品种名里的非法文件名字符换下划线），存每个点的目标 / 对象 Mark（像素、角度、分数、拍照轴位、时刻、位置名）、
+  补偿偏置、最近输出 A 与产品偏差 P、最近残差、当前轴位；读坏（含字段类型不对）按空起并告警、原文件另存 .bad；非有限数拒绝落盘并点名字段（JSON 存不下 NaN）；
+  一把锁罩 update / snapshot（工位线程写、界面读快照完整），写盘在锁外、临时文件 + 改名。标定 `AsmCalibStore`：按工位一份 calib.json、每个拍照位置一份 H / B / m / Q / φ / 有效，
+  一份字段不全整份当坏（半套标定比没有更危险）。用例 `TestAsmVars` 9 例 103 断言全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
 ### 19:33 - Q1-2 主干生成与位置工位增删
 - **修改文件**: `src/01视觉内核/装配/AsmTrunk.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrunk.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增

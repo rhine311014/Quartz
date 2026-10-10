@@ -11,6 +11,11 @@ add_library(quartz_assembly STATIC
     # 20261010 ZJH Q1-2 主干生成、结构校验与位置工位增删
     AsmTrunk.h
     AsmTrunk.cpp
+    # 20261010 ZJH Q1-3 引擎变量（工位 × 品种落盘）与标定存取（按工位）
+    AsmVars.h
+    AsmVars.cpp
+    AsmCalibStore.h
+    AsmCalibStore.cpp
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

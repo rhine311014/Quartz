@@ -691,6 +691,8 @@ add_executable(quartz_tests
     TestAsmDef.cpp
     # 20261010 ZJH Q1-2 主干生成（节点 / 连线 / 门参数逐个钉住、与点数无关、重生成保参数、结构校验）与位置工位增删（只动本装配工位拥有的、出错原样不动）
     TestAsmTrunk.cpp
+    # 20261010 ZJH Q1-3 引擎变量（往返、切品种、坏文件不覆盖、非有限数拒落盘、并发快照完整）与标定存取（往返逐位相同）
+    TestAsmVars.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
