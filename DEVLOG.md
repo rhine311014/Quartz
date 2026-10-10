@@ -2,6 +2,14 @@
 
 ## [2026-10-10]
 
+### 21:22 - Q1-12 装配引擎性能闸门
+- **修改文件**: 新建 `src/10应用/评测/AsmBench.cpp`、`docs/reference/q1-assembly-bench.md`；修改 `src/10应用/CMakeLists.txt`（新目标 `quartz_asm_bench`，依赖条件门插件，拷 Qt6Core.dll）
+- **修改类型**: 新增
+- **修改内容**: 同一组两点输入，Release 下 ① 直接调 `computeAssembly` 1000 次、② `FlowEngine` 跑主干「计算」1000 次、③ 中枢 → 运行器 → 回复背靠背 200 次、④ 空闲 6–15 ms 后再触发 200 次。
+  结果：框架开销（② − ①）55.2 μs，门槛 1000 μs，闸门通过（两次运行一致）。发现：④ 均值约 2.9 ms、P99 约 5.5 ms，来自 `StationRunner::loopOnce` 软触发空闲时的 `msleep(5)`，是所有软触发工位的老行为（对位引擎同样有），
+  不是节点化造成的；建议改成「等触发信号、最多 5 ms」，Q1 没改（改的是全部工位共用的运行器主循环，在方案之外），报告里写明了怎么复验。
+- **关联功能**: Q1 装配工艺引擎底座 · 验收 3
+
 ### 21:13 - Q1-10 / Q1-11 与 FACO 逐位比对、组合根、虚拟场景与图像级端到端
 - **修改文件**: 新建 `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`、`src/10应用/AssemblyAssembler.h/.cpp`、`src/tests/TestAsmVsAlignEngine.cpp`、`src/tests/TestAsmAssembler.cpp`；
   修改 `src/10应用/SolutionAssembler.h/.cpp`（按键挂的第二组拆工位钩子；模拟相机回放目录按配方根解析相对路径）、`src/10应用/main.cpp`、`src/10应用/HeadlessRunner.cpp`（注册内置工步、装配接线）、

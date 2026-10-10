@@ -147,3 +147,13 @@ add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Sql> $<TARGET_FILE_DIR:quartz>
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/sqldrivers
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QSQLiteDriverPlugin> $<TARGET_FILE_DIR:quartz>/sqldrivers)
+
+# 20261010 ZJH Q1-12 装配引擎性能闸门（设计 §1 验收 3、裁定 Q1-k）：独立小程序，只链装配库（经 PUBLIC 带上 vision / 对位 / abi / QtCore）。
+# 主干里的五个条件门是插件（类型 Condition），程序从 exe 旁的 plugins/tools 加载它——加一条依赖，单编本目标也会先把它编出来。
+# 结论只在 Release 下作数：cmake --build --preset release --target quartz_asm_bench，然后跑 build/Release/quartz_asm_bench.exe
+add_executable(quartz_asm_bench 评测/AsmBench.cpp)
+target_link_libraries(quartz_asm_bench PRIVATE quartz_assembly Qt6::Core)
+add_dependencies(quartz_asm_bench quartz_tool_condition)
+# 20261010 ZJH Qt6Core.dll 拷到 exe 旁（与 quartz_tests 同一个理由：不依赖 PATH 就能跑；Release 版 exe 旁原本没有 Qt 的 DLL）
+add_custom_command(TARGET quartz_asm_bench POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Core> $<TARGET_FILE_DIR:quartz_asm_bench>)
