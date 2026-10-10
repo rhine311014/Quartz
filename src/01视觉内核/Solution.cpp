@@ -264,6 +264,11 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     bool bKnown = false;
     for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == strKey) { bKnown = true; break; }
     if (!bKnown) { if (pErr) *pErr = QCoreApplication::translate("Solution", "节点 %1 没有参数 %2").arg(strNode, strKey); return false; }
+    // 20261010 ZJH Q1 评审 C2：锁定的参数是流程结构的一部分（如装配主干门的条件、拍照工步的用途），拒改、方案不动
+    if (pNode->paramLocked(strKey)) {
+        if (pErr) *pErr = QCoreApplication::translate("Solution", "节点 %1 的参数 %2 锁定：它是流程结构的一部分，不能改").arg(strNode, strKey);
+        return false;
+    }
     const QVariant varOld = pNode->params.value(strKey);   // 20260915 ZJH 审计要"从 A"，改之前先记下
     abi::ParamSet params = pNode->params;
     params.set(strKey, value);
@@ -305,6 +310,11 @@ bool Solution::setParams(const QString& strStation, const QString& strNode, cons
         bool bKnown = false;                                                             // 20261007 ZJH 认不认识
         for (const abi::ParamSpec& s : vecSpecs) if (s.strKey == it.key()) { bKnown = true; break; }   // 20261007 ZJH 查规格
         if (!bKnown) { if (pErr) *pErr = QCoreApplication::translate("Solution", "节点 %1 没有参数 %2").arg(strNode, it.key()); return false; }   // 20261007 ZJH 拒
+        // 20261010 ZJH Q1 评审 C2：同 setParam——有一个锁定的键整批不写
+        if (pNode->paramLocked(it.key())) {
+            if (pErr) *pErr = QCoreApplication::translate("Solution", "节点 %1 的参数 %2 锁定：它是流程结构的一部分，不能改").arg(strNode, it.key());
+            return false;
+        }
     }
     QVariantMap mapOld;                                                                  // 20261007 ZJH 改前的值（逐键审计用）
     abi::ParamSet params = pNode->params;                                                // 20261007 ZJH 在副本上改

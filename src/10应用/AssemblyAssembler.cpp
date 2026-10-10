@@ -1,0 +1,272 @@
+// 20261010 ZJH Q1-11 装配工位的组合根接线（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§7）
+#include "AssemblyAssembler.h"
+#include "AsmCalibStore.h"        // 虚拟场景补真标定
+#include "AsmPlcMotion.h"         // PLC 寄存器运动输出
+#include "AsmTrunk.h"             // trunkMatches
+#include "AssemblyDef.h"          // assemblyDefOf
+#include "CommPool.h"             // comm::CommPool：通道池
+#include "Logger.h"               // QZ_LOG*
+#include "Paths.h"                // foundation::Paths::recipes：缺省配方根
+#include "SolutionAssembler.h"    // 装配器：工位、通道池、钩子
+#include "StationFrameSource.h"   // frameSourceOf：位置工位要相机来源
+#include "StationRunner.h"        // 运行器钩子
+#include <QCoreApplication>       // QCoreApplication::translate：报错在产生处翻译
+#include <QElapsedTimer>          // 拆之前等在跑的动作收尾
+#include <QThread>
+
+namespace quartz::app {
+
+namespace {
+const QString kHookKey = QStringLiteral("assembly");   // 20261010 ZJH 在装配器上挂拆工位钩子的键（与对位引擎那个钩子并存）
+constexpr int kAbortWaitMs = 3000;                     // 20261010 ZJH 拆之前等在跑的动作协作退出的上限
+
+// 20261010 ZJH 报错
+bool fail(QString* pErr, const QString& strWhy) {
+    if (pErr) *pErr = strWhy;
+    return false;
+}
+
+// 20261010 ZJH 评审 I2：把品种出口接到一个运行时上。捕获出口的**拷贝**——运行时可能在 PLC 轮询线程上回调，不读本对象的成员
+void wireProductSink(assembly::AsmRuntime* pRt, const QString& strStation, const AssemblyAssembler::ProductSinkFn& fnSink) {
+    if (!pRt) return;   // 20261010 ZJH 没有运行时
+    pRt->setProductChangedFn([fnSink, strStation](int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource) {
+        if (fnSink) fnSink(strStation, nProduct, strOld, strNew, eSource);   // 20261010 ZJH 带上工位名交出去
+    });
+}
+}   // namespace
+
+AssemblyAssembler::AssemblyAssembler(std::shared_ptr<assembly::AsmRuntimeDirectory> pDir)
+    : m_pDir(std::move(pDir)), m_strRoot(foundation::Paths::recipes()) {}
+
+AssemblyAssembler::~AssemblyAssembler() {
+    beforeTeardown();                                                 // 20261010 ZJH 停轮询、中止、出目录
+    if (m_pSa) m_pSa->setExtraTeardownHook(kHookKey, {});            // 20261010 ZJH 摘钩子（装配器比本对象活得久：main 里先声明它）
+}
+
+void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
+    m_strRoot = strRecipesDir;   // 20261010 ZJH 配方根
+}
+
+QString AssemblyAssembler::dataDirOf(const QString& strStation) const {
+    return m_strRoot + QStringLiteral("/assembly/") + strStation;   // 20261010 ZJH recipes/assembly/<工位>
+}
+
+bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
+    m_mapScenes.clear();   // 20261010 ZJH 每次装配重来（仿真平台也会回到起始轴位）
+    for (const vision::StationDef& st : sol.stations) {
+        if (!vision::isAssemblyStation(st)) continue;   // 20261010 ZJH 只管装配工位
+        assembly::AssemblyDef def;
+        QString strErr;
+        if (!assembly::assemblyDefOf(st, &def, &strErr)) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」：%2").arg(st.strName, strErr));
+        if (def.motion.eKind != assembly::AsmMotionKind::Sim || def.motion.sim.scene.isEmpty()) continue;   // 20261010 ZJH 没有虚拟场景
+        auto pScene = std::make_shared<assembly::AsmSceneRenderer>();
+        if (!assembly::AsmSceneRenderer::fromJson(def.motion.sim.scene, m_strRoot, def.platform.sign, pScene.get(), &strErr)
+            || !pScene->writeReferences(&strErr) || !pScene->renderAt(def.motion.sim.axisStart, &strErr)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的虚拟场景：%2").arg(st.strName, strErr));
+        }
+        // 20261010 ZJH 场景要求自动标定：按真几何写各拍照位置的标定（Q1 没有标定节点，演示靠它）
+        if (def.motion.sim.scene.value(QStringLiteral("autoCalib")).toBool()) {
+            assembly::AsmCalibStore calib(dataDirOf(st.strName) + QStringLiteral("/calib.json"));
+            QString strWarn;
+            calib.load(&strWarn);
+            for (const assembly::AsmPosition& p : def.vecPositions) {
+                align::CalibInfo info;
+                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalib(p.strName, info);
+            }
+            if (!calib.save(&strErr)) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」写标定失败：%2").arg(st.strName, strErr));
+        }
+        m_mapScenes.insert(st.strName, pScene);
+    }
+    return true;
+}
+
+bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa, QString* pErr) {
+    beforeTeardown();         // 20261010 ZJH 上一代的接线先拆（钩子已拆过的话这里什么都不做）
+    m_vecRetired.clear();     // 20261010 ZJH 上一代运行器此刻已被装配器换掉：留着防悬空的旧接线可以放了
+    m_lstWarn.clear();
+    m_pSa = &sa;
+    sa.setExtraTeardownHook(kHookKey, [this] { beforeTeardown(); });   // 20261010 ZJH 之后每次重装 / 停机先拆我们
+    std::vector<std::unique_ptr<Slot>> vecNew;   // 20261010 ZJH 这一代（全部成才换上）
+    for (const vision::StationDef& st : sol.stations) {
+        if (!vision::isAssemblyStation(st)) continue;
+        auto pSlot = std::make_unique<Slot>();
+        pSlot->strStation = st.strName;
+        QString strErr;
+        // 20261010 ZJH ① 定义与主干
+        if (!assembly::assemblyDefOf(st, &pSlot->def, &strErr) || !pSlot->def.validate(&strErr)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」：%2").arg(st.strName, strErr));
+        }
+        if (!assembly::trunkMatches(st.flow, pSlot->def, &strErr)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的主干与拍照位置表不一致：%2（在装配页改一下拍照位置表即可重生成）").arg(st.strName, strErr));
+        }
+        vision::StationRunner* pRunner = sa.runner(st.strName);   // 20261010 ZJH 装配工位的运行器
+        if (!pRunner) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」没有运行器（不在本机执行？）").arg(st.strName));
+        // 20261010 ZJH ② 位置工位：要在本机、软触发、相机来源
+        for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {
+            vision::StationRunner* pPos = sa.runner(p.strStation);
+            if (!pPos) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的位置工位「%2」不在方案里").arg(st.strName, p.strStation));
+            if (!vision::waitsForTrigger(pPos->def().trigger) || vision::frameSourceOf(pPos->def()).kind != vision::FrameSourceKind::Camera) {
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "位置工位「%1」要软触发、从相机取图").arg(p.strStation));
+            }
+        }
+        // 20261010 ZJH ③ 运行时：引擎变量（当前品种）与标定
+        pSlot->pRt = std::make_shared<assembly::AsmRuntime>(st.strName, pSlot->def, dataDirOf(st.strName));
+        QStringList lstWarn;
+        pSlot->pRt->open(&lstWarn);
+        m_lstWarn << lstWarn;
+        pSlot->pRt->setPositionPort(&m_port);
+        wireProductSink(pSlot->pRt.get(), st.strName, m_fnProductSink);   // 20261010 ZJH 评审 I2：品种换了交组合根
+        // 20261010 ZJH ④ 运动输出
+        switch (pSlot->def.motion.eKind) {
+        case assembly::AsmMotionKind::None:
+            break;   // 20261010 ZJH 没有：闭环对位报配置错
+        case assembly::AsmMotionKind::Sim: {
+            pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim);
+            pSlot->pScene = m_mapScenes.value(st.strName);
+            if (pSlot->pScene) {
+                std::shared_ptr<assembly::AsmSceneRenderer> pScene = pSlot->pScene;   // 20261010 ZJH 到位后重画（工位线程上、返回前）
+                pSlot->pSim->setMovedFn([pScene](const align::Axis3& a) {
+                    QString strRenderErr;
+                    if (!pScene->renderAt(a, &strRenderErr)) QZ_LOGW("Assembly", QStringLiteral("虚拟场景重画失败：%1").arg(strRenderErr));   // i18n: skip（日志）
+                });
+            }
+            pSlot->pRt->setMotion(pSlot->pSim);
+            break;
+        }
+        case assembly::AsmMotionKind::Plc: {
+            comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.motion.strChannel);
+            if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出通道「%2」不在方案里").arg(st.strName, pSlot->def.motion.strChannel));
+            pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);
+            pSlot->pMotionIo->bind(pCh);
+            pSlot->pRt->setMotion(std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase));
+            break;
+        }
+        }
+        // 20261010 ZJH ⑤ 触发中枢与 PLC 命令字
+        pSlot->pRunPort = std::make_unique<assembly::AsmRunnerPort>(pRunner);
+        pSlot->pHub = std::make_unique<assembly::AsmTriggerHub>(pSlot->pRt, pSlot->pRunPort.get());
+        if (pSlot->def.plc.bEnabled) {
+            comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.plc.strChannel);
+            if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的 PLC 命令字通道「%2」不在方案里").arg(st.strName, pSlot->def.plc.strChannel));
+            pSlot->pPlcIo = std::make_unique<BvChannelWordIo>(pSlot->def.plc.strChannel);
+            pSlot->pPlcIo->bind(pCh);
+            pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs);
+        }
+        // 20261010 ZJH ⑥ 追踪钩子：节点开始时刻、一轮结束成条
+        std::shared_ptr<assembly::AsmRuntime> pRt = pSlot->pRt;
+        pRunner->setNodeStartFn([pRt](quint64 nSeq, const QString& strNode) { pRt->noteNodeStart(nSeq, strNode); });
+        pRunner->setRunDoneFn([pRt](const vision::RunRecord& rec) { pRt->finishRun(rec); });
+        vecNew.push_back(std::move(pSlot));
+    }
+    // 20261010 ZJH 全部合格：换上、运行时进目录、开端口
+    m_vecSlots = std::move(vecNew);
+    for (const auto& p : m_vecSlots) m_pDir->add(p->pRt);
+    if (!m_vecSlots.empty()) m_port.open(&sa);
+    return true;
+}
+
+bool AssemblyAssembler::start(QString* pErr) {
+    for (const auto& p : m_vecSlots) {
+        if (p->pPoller && !p->pPoller->start(pErr)) return false;   // 20261010 ZJH 起 PLC 命令字轮询
+    }
+    return true;
+}
+
+void AssemblyAssembler::stop() {
+    for (const auto& p : m_vecSlots) {
+        if (p->pPoller) p->pPoller->stop();   // 20261010 ZJH 停轮询（不再接 PLC 命令）
+    }
+}
+
+void AssemblyAssembler::beforeTeardown() {
+    if (m_vecSlots.empty()) return;   // 20261010 ZJH 没有接线：什么都不做
+    // 20261010 ZJH 评审 I1：顺序是「不接新命令 → 中止 → 等收尾 → 停轮询」。原来先停轮询：动作被中止的完成没人写回，
+    // PLC 一直看着状态 1 等下去。现在轮询线程在等收尾期间照常把「被中止」写回；没赶上的由 stop 当场补写 4 / 中止
+    for (const auto& p : m_vecSlots) {
+        if (p->pPoller) p->pPoller->quiesce();   // 20261010 ZJH ① 不再接新命令（新来的当场回 4 / 中止）
+    }
+    for (const auto& p : m_vecSlots) {
+        if (p->pHub) p->pHub->abort();   // 20261010 ZJH ② 中止在跑的动作（工步协作退出）
+    }
+    // 20261010 ZJH ③ 等它们收尾（有上限：卡住就记日志照拆，接线留到下一代才放，不会悬空）
+    QElapsedTimer t;
+    t.start();
+    for (const auto& p : m_vecSlots) {
+        while (p->pHub && p->pHub->busy() && t.elapsed() < kAbortWaitMs) QThread::msleep(5);
+        if (p->pHub && p->pHub->busy()) QZ_LOGW("Assembly", QStringLiteral("装配工位 %1 的动作 %2 ms 内没收尾，照拆").arg(p->strStation).arg(kAbortWaitMs));   // i18n: skip（日志）
+    }
+    stop();                                                           // 20261010 ZJH ④ 停轮询（还在等完成的当场回 4 / 中止）
+    for (const auto& p : m_vecSlots) m_pDir->remove(p->strStation);   // 20261010 ZJH ⑤ 出目录（之后的工步拿不到服务，报配置错）
+    m_port.close();                                                   // 20261010 ZJH ⑥ 关端口（中止端口里在途的拍照请求）
+    for (auto& p : m_vecSlots) m_vecRetired.push_back(std::move(p));  // 20261010 ZJH ⑦ 接线留到下一代
+    m_vecSlots.clear();
+}
+
+void AssemblyAssembler::setProductSink(ProductSinkFn fn) {
+    m_fnProductSink = std::move(fn);                                                            // 20261010 ZJH 之后的装配照接
+    for (const auto& p : m_vecSlots) wireProductSink(p->pRt.get(), p->strStation, m_fnProductSink);   // 20261010 ZJH 已装配的当场接上
+}
+
+bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261010 ZJH 成功时 *pErr 只装告警
+    // 20261010 ZJH ① 动作进行中：拒、方案不动（重装会把它中止；改到一半的表也不该接着跑）
+    if (pHub && pHub->busy()) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "动作进行中，跑完再改拍照位置表"));
+    // 20261010 ZJH ② 只换位置行（品种、平台、运动、PLC 取方案现行那份）：改表、重生成主干、增删位置工位、记审计；失败方案原样
+    assembly::AsmTableChange chg;   // 20261010 ZJH 增删了哪些位置工位（记日志）
+    QString strErr;                 // 20261010 ZJH 失败原因
+    if (!assembly::applyPositionRows(pSol, strStation, vecRows, &chg, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("拍照位置表 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位")   // i18n: skip（日志）
+                            .arg(strStation).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
+    // 20261010 ZJH ③ 全量重装：位置工位增删了，运行器、相机、触发中枢都要换一套。没成表照样留在方案里（返回真），告警交出去
+    if (hooks.fnReassemble) {
+        QString strRe;   // 20261010 ZJH 重装失败原因
+        if (!hooks.fnReassemble(&strRe) && pErr) *pErr = QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+    }
+    // 20261010 ZJH ④ 收尾：运行画面重铺、留在这个装配工位上
+    if (hooks.fnAfter) hooks.fnAfter();
+    return true;   // 20261010 ZJH 表已进方案
+}
+
+AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {
+    for (const auto& p : m_vecSlots) {
+        if (p->strStation == strStation) return p.get();
+    }
+    return nullptr;
+}
+
+QStringList AssemblyAssembler::stations() const {
+    QStringList lst;
+    for (const auto& p : m_vecSlots) lst << p->strStation;
+    return lst;
+}
+
+QStringList AssemblyAssembler::positionStations() const {
+    QStringList lst;
+    for (const auto& p : m_vecSlots) {
+        for (const assembly::AsmPosition& pos : p->def.vecPositions) lst << pos.strStation;
+    }
+    return lst;
+}
+
+assembly::AsmTriggerHub* AssemblyAssembler::hub(const QString& strStation) const {
+    Slot* p = slotOf(strStation);
+    return p ? p->pHub.get() : nullptr;
+}
+
+std::shared_ptr<assembly::AsmRuntime> AssemblyAssembler::runtime(const QString& strStation) const {
+    Slot* p = slotOf(strStation);
+    return p ? p->pRt : nullptr;
+}
+
+std::shared_ptr<assembly::AsmSimStage> AssemblyAssembler::simStage(const QString& strStation) const {
+    Slot* p = slotOf(strStation);
+    return p ? p->pSim : nullptr;
+}
+
+std::shared_ptr<assembly::AsmSceneRenderer> AssemblyAssembler::scene(const QString& strStation) const {
+    Slot* p = slotOf(strStation);
+    return p ? p->pScene : nullptr;
+}
+
+}   // namespace quartz::app

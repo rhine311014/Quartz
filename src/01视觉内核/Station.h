@@ -24,6 +24,14 @@ abi::TriggerSource triggerSourceOf(TriggerMode mode);
 // 装配层据此把相机配成软触发、把工位的触发函数接到相机的 softTrigger。Comm 在装配期就被拒（通信触发还没接上），接上时再放进来
 bool waitsForTrigger(TriggerMode mode);
 
+// 20261010 ZJH Q1 装配工艺引擎底座（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）：
+// 装配工位的定义放在工位 extra 的这个键下（StationDef 把未知键原样往返，不改序列化）。识别放在内核这一层，
+// 因为帧源判定（frameSourceOf）与装配器都要问「这是不是装配工位」，而内核不能反过来依赖装配库
+inline constexpr const char* kAssemblyKey = "assembly";
+struct StationDef;
+// 20261010 ZJH extra 里有 assembly 段（对象）即装配工位
+bool isAssemblyStation(const StationDef& def);
+
 // 20260929 ZJH M9 C6c（设计 §1「C6 细化」）：多帧采集的一步——这一步的相机参数（即时参数；结构 / 触发参数不能逐帧切，解析时拒）
 // 与光源（「设备:通道」→ 亮度 0–1000）。一次触发按步依次改参、设光源、软触发、收一帧，N 帧合成一个帧组跑一次流程
 struct CaptureStep {

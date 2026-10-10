@@ -1,0 +1,301 @@
+// 20261010 ZJH Q1-1 装配工位定义（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）的规格用例。
+//
+// 压舱的三条：
+//   ① JSON 往返：手写方案省掉的键取缺省、存一次逐字不变、顶层不认识的键原样带回（与 StationDef / AlignConfig 同一规矩）；
+//   ② 校验点名：拍照位置表的每一条规则（1–16 个、点号配对、名字与位置工位唯一、相机非空、随动 Q10 才做……）违反时
+//      错误文字里要有那个位置名或点号——现场看到一句「定义不合法」是查不出哪一行的；
+//   ③ 装配工位的识别只认工位 extra 里的 assembly 段，普通工位不受影响。
+#include <doctest/doctest.h>
+#include "AssemblyDef.h"   // 被测：AssemblyDef、AsmPosition、assemblyDefOf / storeAssemblyDef
+#include "AsmTypes.h"      // 被测：动作 / 来源 / 错误码文字
+#include "Station.h"       // isAssemblyStation、kAssemblyKey
+#include "Solution.h"      // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
+#include <QJsonArray>      // 构造用例 JSON
+#include <QJsonDocument>   // 字面量 JSON 解析、字节级比对
+#include <string>          // INFO 里打印 QString（doctest 把 const char* 打成地址）
+
+using namespace quartz::assembly;
+
+namespace {
+
+// 20261010 ZJH 字面量 JSON → 对象（用例里的 JSON 都是手写的合法 JSON）
+QJsonObject obj(const char* szJson) {
+    return QJsonDocument::fromJson(QByteArray(szJson)).object();   // 20261010 ZJH 返回解析结果
+}
+
+// 20261010 ZJH 对象 → 紧凑字节（QJsonObject 键有序：同内容同字节，用来比「存一次逐字不变」）
+QByteArray bytesOf(const QJsonObject& o) {
+    return QJsonDocument(o).toJson(QJsonDocument::Compact);   // 20261010 ZJH 紧凑格式
+}
+
+// 20261010 ZJH 造一个拍照位置（用例里大量用到，省得每处写七个字段）
+AsmPosition pos(const QString& strName, const QString& strCam, AsmRole eRole, int nPoint) {
+    AsmPosition p;                                   // 20261010 ZJH 新位置
+    p.strName = strName;                             // 20261010 ZJH 位置名
+    p.strCamera = strCam;                            // 20261010 ZJH 相机
+    p.eRole = eRole;                                 // 20261010 ZJH 用途
+    p.nPoint = nPoint;                               // 20261010 ZJH 点号
+    p.strStation = QStringLiteral("装配1·") + strName;   // 20261010 ZJH 位置工位名（按生成规则）
+    return p;                                        // 20261010 ZJH 返回
+}
+
+// 20261010 ZJH 两点、两台相机、每台相机管一对目标 / 对象（演示方案同款）的合法定义
+AssemblyDef twoPointDef() {
+    AssemblyDef d;                                                              // 20261010 ZJH 缺省其余字段
+    d.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};        // 20261010 ZJH 两个品种
+    d.vecPositions = {pos(QStringLiteral("位置1"), QStringLiteral("相机1"), AsmRole::Target, 1),
+                      pos(QStringLiteral("位置2"), QStringLiteral("相机2"), AsmRole::Target, 2),
+                      pos(QStringLiteral("位置3"), QStringLiteral("相机1"), AsmRole::Object, 1),
+                      pos(QStringLiteral("位置4"), QStringLiteral("相机2"), AsmRole::Object, 2)};
+    return d;                                                                   // 20261010 ZJH 返回
+}
+
+// 20261010 ZJH 校验并取错误文字（合法时返回空串）
+QString why(const AssemblyDef& d) {
+    QString strErr;                         // 20261010 ZJH 错误文字
+    const bool bOk = d.validate(&strErr);   // 20261010 ZJH 校验
+    return bOk ? QString() : strErr;        // 20261010 ZJH 合法 → 空串
+}
+
+}   // namespace
+
+TEST_CASE("Q1-1 装配定义: 缺键取缺省——模板引导贴装、一个品种、平台 XYD 轴向 (1,−1,−1)、超限 ±5、运动无、PLC 关") {
+    AssemblyDef d;   // 20261010 ZJH 从空对象读
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(QJsonObject(), &d, &strErr));
+    CHECK(d.nVersion == 1);
+    CHECK(d.strTemplate == QStringLiteral("guidePlace"));
+    REQUIRE(d.lstProducts.size() == 1);   // 20261010 ZJH 先判长度再取值（Debug 越界弹框会挂住进程）
+    CHECK(d.lstProducts.at(0) == QStringLiteral("品种1"));
+    CHECK(d.nProduct == 0);
+    CHECK(d.vecPositions.isEmpty());
+    CHECK(d.platform.eType == quartz::align::PlatformType::XYD);
+    CHECK(d.platform.sign.nX == 1);
+    CHECK(d.platform.sign.nY == -1);
+    CHECK(d.platform.sign.nD == -1);
+    CHECK(d.limits.dMaxX == doctest::Approx(5.0));
+    CHECK(d.limits.dMinD == doctest::Approx(-5.0));
+    CHECK(d.motion.eKind == AsmMotionKind::None);
+    CHECK(d.motion.nBase == 100);
+    CHECK(d.motion.nTimeoutMs == 10000);
+    CHECK(d.motion.sim.dGain == doctest::Approx(1.0));
+    CHECK_FALSE(d.plc.bEnabled);
+    CHECK(d.plc.nBase == 100);
+    CHECK(d.plc.nPollMs == 20);
+}
+
+TEST_CASE("Q1-1 装配定义: 完整 JSON 往返逐字不变，顶层未知键原样带回") {
+    const QJsonObject o = obj(R"({
+        "version": 1, "template": "guidePlace", "products": ["A", "B"], "product": 1,
+        "positions": [
+          {"name": "左目标", "camera": "相机1", "role": "target", "point": 1, "mount": "fixed", "station": "装配1·左目标", "markNode": "Mark"},
+          {"name": "左对象", "camera": "相机1", "role": "object", "point": 1, "mount": "fixed", "station": "装配1·左对象", "markNode": "Mark"}
+        ],
+        "platform": {"type": "XYD", "signX": -1, "signY": 1, "signD": 1},
+        "limits": {"maxX": 3, "maxY": 4, "maxD": 2, "minX": -3, "minY": -4, "minD": -2},
+        "motion": {"kind": "sim", "channel": "", "base": 200, "timeoutMs": 5000,
+                   "sim": {"gain": 0.9, "delayMs": 30, "start": {"x": 0.3, "y": -0.2, "d": 0.8}, "scene": {"cameras": []}}},
+        "plc": {"enabled": true, "channel": "PLC1", "base": 300, "pollMs": 10},
+        "future": {"keep": true}
+    })");
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(o, &d, &strErr));
+    INFO("错误：", strErr.toStdString());
+    REQUIRE(d.vecPositions.size() == 2);
+    CHECK(d.vecPositions.at(0).strName == QStringLiteral("左目标"));
+    CHECK(d.vecPositions.at(0).eRole == AsmRole::Target);
+    CHECK(d.vecPositions.at(1).eRole == AsmRole::Object);
+    CHECK(d.vecPositions.at(1).nPoint == 1);
+    CHECK(d.platform.sign.nX == -1);
+    CHECK(d.limits.dMaxY == doctest::Approx(4.0));
+    CHECK(d.motion.eKind == AsmMotionKind::Sim);
+    CHECK(d.motion.sim.dGain == doctest::Approx(0.9));
+    CHECK(d.motion.sim.nDelayMs == 30);
+    CHECK(d.motion.sim.axisStart.dD == doctest::Approx(0.8));
+    CHECK(d.motion.sim.scene.contains(QStringLiteral("cameras")));
+    CHECK(d.plc.bEnabled);
+    CHECK(d.plc.strChannel == QStringLiteral("PLC1"));
+    CHECK(d.nProduct == 1);
+    CHECK(d.productName() == QStringLiteral("B"));
+    CHECK(d.extra.contains(QStringLiteral("future")));
+    // 20261010 ZJH 存回去再读一遍、再存：两次存出的字节相同（老方案存一次逐字不变）
+    const QJsonObject o2 = d.toJson();
+    AssemblyDef d2;
+    REQUIRE(AssemblyDef::fromJson(o2, &d2, &strErr));
+    CHECK(bytesOf(d2.toJson()) == bytesOf(o2));
+    CHECK(o2.value(QStringLiteral("future")).toObject().value(QStringLiteral("keep")).toBool());
+}
+
+TEST_CASE("Q1-1 装配定义: 读入时类型不对点名报错——位置不是数组、用途 / 安装 / 运动方式 / 平台类型认不出") {
+    AssemblyDef d;
+    QString strErr;
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": {}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("positions")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "P", "camera": "C", "role": "side"}]})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("side")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "P", "camera": "C", "role": "target", "mount": "flying"}]})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("flying")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "robot"}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("robot")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW"}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("UVW")));
+}
+
+TEST_CASE("Q1-1 装配定义: 合法的两点四位置（一台相机管两个位置）通过校验，点号升序、按用途与点号取位置") {
+    const AssemblyDef d = twoPointDef();
+    CHECK(why(d).isEmpty());
+    const QVector<int> vecPts = d.points();
+    REQUIRE(vecPts.size() == 2);
+    CHECK(vecPts.at(0) == 1);
+    CHECK(vecPts.at(1) == 2);
+    const AsmPosition* pObj2 = d.position(AsmRole::Object, 2);
+    REQUIRE(pObj2 != nullptr);
+    CHECK(pObj2->strName == QStringLiteral("位置4"));
+    CHECK(d.position(AsmRole::Target, 3) == nullptr);
+}
+
+TEST_CASE("Q1-1 装配定义: 拍照位置 1–16 个——0 个与 17 个都拒绝") {
+    AssemblyDef d;
+    CHECK(why(d).contains(QStringLiteral("1–16")));
+    // 20261010 ZJH 17 个：8 对 + 多一个目标（点号也会超，但先报个数）
+    for (int k = 0; k < 17; ++k) {
+        d.vecPositions.push_back(pos(QStringLiteral("P%1").arg(k + 1), QStringLiteral("C"), (k % 2) ? AsmRole::Object : AsmRole::Target, k / 2 + 1));
+    }
+    CHECK(why(d).contains(QStringLiteral("1–16")));
+}
+
+TEST_CASE("Q1-1 装配定义: 点号配对——缺对象、缺目标、同一点两个目标都点名点号") {
+    AssemblyDef d = twoPointDef();
+    d.vecPositions.removeLast();   // 20261010 ZJH 去掉点 2 的对象
+    QString strWhy = why(d);
+    INFO(strWhy.toStdString());
+    CHECK(strWhy.contains(QStringLiteral("点 2")));
+    CHECK(strWhy.contains(QStringLiteral("对象")));
+    d = twoPointDef();
+    d.vecPositions.removeAt(1);   // 20261010 ZJH 去掉点 2 的目标
+    strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("点 2")));
+    CHECK(strWhy.contains(QStringLiteral("目标")));
+    d = twoPointDef();
+    d.vecPositions[1].nPoint = 1;   // 20261010 ZJH 位置2 改成点 1 的目标：点 1 两个目标、点 2 缺目标
+    strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("点 1")));
+}
+
+TEST_CASE("Q1-1 装配定义: 点号 1–8——0 与 9 都拒绝并点名位置") {
+    AssemblyDef d = twoPointDef();
+    d.vecPositions[0].nPoint = 0;
+    CHECK(why(d).contains(QStringLiteral("位置1")));
+    d = twoPointDef();
+    d.vecPositions[3].nPoint = 9;
+    CHECK(why(d).contains(QStringLiteral("位置4")));
+}
+
+TEST_CASE("Q1-1 装配定义: 位置名重复、位置工位重复、相机空、定位节点空——各自点名") {
+    AssemblyDef d = twoPointDef();
+    d.vecPositions[1].strName = QStringLiteral("位置1");
+    CHECK(why(d).contains(QStringLiteral("位置1")));
+    d = twoPointDef();
+    d.vecPositions[2].strStation = d.vecPositions[0].strStation;
+    CHECK(why(d).contains(d.vecPositions[0].strStation));
+    d = twoPointDef();
+    d.vecPositions[2].strCamera.clear();
+    CHECK(why(d).contains(QStringLiteral("位置3")));
+    d = twoPointDef();
+    d.vecPositions[3].strMarkNode.clear();
+    CHECK(why(d).contains(QStringLiteral("位置4")));
+}
+
+TEST_CASE("Q1-1 装配定义: 随动安装 Q1 拒绝并说明放在 Q10") {
+    AssemblyDef d = twoPointDef();
+    d.vecPositions[2].eMount = AsmMount::Follow;
+    const QString strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("位置3")));
+    CHECK(strWhy.contains(QStringLiteral("Q10")));
+}
+
+TEST_CASE("Q1-1 装配定义: 品种表空、品种名重复、当前品种越界都拒绝") {
+    AssemblyDef d = twoPointDef();
+    d.lstProducts.clear();
+    CHECK_FALSE(why(d).isEmpty());
+    d = twoPointDef();
+    d.lstProducts = {QStringLiteral("A"), QStringLiteral("A")};
+    CHECK(why(d).contains(QStringLiteral("A")));
+    d = twoPointDef();
+    d.nProduct = 2;
+    CHECK_FALSE(why(d).isEmpty());
+}
+
+TEST_CASE("Q1-1 装配定义: 超限下限大于上限、PLC 开着没填通道、运动走 PLC 没填通道都拒绝") {
+    AssemblyDef d = twoPointDef();
+    d.limits.dMinX = 6.0;
+    CHECK_FALSE(why(d).isEmpty());
+    d = twoPointDef();
+    d.plc.bEnabled = true;
+    CHECK_FALSE(why(d).isEmpty());
+    d = twoPointDef();
+    d.motion.eKind = AsmMotionKind::Plc;
+    CHECK_FALSE(why(d).isEmpty());
+    d.motion.strChannel = QStringLiteral("PLC1");
+    CHECK(why(d).isEmpty());
+}
+
+TEST_CASE("Q1-1 装配定义: 工位 extra 里有 assembly 段才是装配工位；存进去再取出来逐字相同") {
+    quartz::vision::StationDef st;   // 20261010 ZJH 普通工位
+    st.strName = QStringLiteral("装配1");
+    CHECK_FALSE(quartz::vision::isAssemblyStation(st));
+    AssemblyDef dOut;
+    QString strErr;
+    CHECK_FALSE(assemblyDefOf(st, &dOut, &strErr));   // 20261010 ZJH 没有段：取不出
+    const AssemblyDef d = twoPointDef();
+    storeAssemblyDef(&st, d);
+    CHECK(quartz::vision::isAssemblyStation(st));
+    REQUIRE(assemblyDefOf(st, &dOut, &strErr));
+    CHECK(bytesOf(dOut.toJson()) == bytesOf(d.toJson()));
+    // 20261010 ZJH 工位整体往返：assembly 段躺在 extra 里原样回来
+    quartz::vision::StationDef st2;
+    REQUIRE(st2.fromJson(st.toJson(), &strErr));
+    CHECK(quartz::vision::isAssemblyStation(st2));
+}
+
+TEST_CASE("Q1-1 装配定义: 动作整数只认 1–5，文字齐全") {
+    AsmAction e = AsmAction::None;
+    CHECK(actionFromInt(5, &e));
+    CHECK(e == AsmAction::Full);
+    CHECK_FALSE(actionFromInt(0, &e));
+    CHECK_FALSE(actionFromInt(6, &e));
+    for (int n = 1; n <= 5; ++n) {
+        REQUIRE(actionFromInt(n, &e));
+        CHECK_FALSE(actionText(e).isEmpty());
+    }
+    CHECK_FALSE(errText(AsmErr::Busy).isEmpty());
+    CHECK_FALSE(sourceText(AsmSource::Plc).isEmpty());
+}
+
+TEST_CASE("Q1 评审 I2 setAssemblyProduct：当前品种写回方案并置脏；越界、不是装配工位、工位不在都拒绝且方案不动") {
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("品种写回"));
+    quartz::vision::StationDef st;   // 20261010 ZJH 装配工位：两个品种
+    st.strName = QStringLiteral("装配1");
+    AssemblyDef d;
+    d.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+    storeAssemblyDef(&st, d);
+    sol.stations.push_back(st);
+    quartz::vision::StationDef plain;   // 20261010 ZJH 普通工位
+    plain.strName = QStringLiteral("检测A");
+    sol.stations.push_back(plain);
+    sol.clearDirty();
+    QString strErr;
+    REQUIRE_MESSAGE(setAssemblyProduct(&sol, QStringLiteral("装配1"), 1, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.nProduct == 1);
+    CHECK(sol.isDirty());
+    sol.clearDirty();
+    CHECK_FALSE(setAssemblyProduct(&sol, QStringLiteral("装配1"), 5, &strErr));       // 20261010 ZJH 越界
+    CHECK_FALSE(setAssemblyProduct(&sol, QStringLiteral("检测A"), 0, &strErr));       // 20261010 ZJH 不是装配工位
+    CHECK_FALSE(setAssemblyProduct(&sol, QStringLiteral("没有这个"), 0, &strErr));    // 20261010 ZJH 工位不在
+    CHECK_FALSE(sol.isDirty());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.nProduct == 1);
+}

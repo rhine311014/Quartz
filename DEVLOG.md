@@ -2,6 +2,170 @@
 
 ## [2026-10-10]
 
+### 23:31 - Q1 整分支评审修正
+- **修改文件**: `src/01视觉内核/Flow.h/.cpp`（节点 extra「lockedParams」与 FlowNode::paramLocked）、`src/01视觉内核/Solution.cpp`（setParam / setParams 拒改锁定参数）、
+  `src/01视觉内核/装配/AsmRuntime.h/.cpp`（生产轮次线程标记、实例编号、品种出口）、`AsmToolsSteps.cpp` / `AsmToolsAction.cpp`（只认运行器跑的轮次）、
+  `AsmTriggerHub.h/.cpp`（完成时核「该跑的工步都跑了」、计算 / 全流程要有轴位、换品种入口）、`AsmPlcPoller.h/.cpp`（起轮询第一拍、拆工位不接新命令、停时补回 4 / 12）、
+  `AsmTrunk.h/.cpp`（主干一律启用、门整体与拍照用途锁定、停用即结构不一致、只换位置行）、`AssemblyDef.h/.cpp`（setAssemblyProduct）、
+  `src/09界面/编辑器/FlowEditController.cpp`（装配工位不在编辑区试跑）、`src/09界面/运行画面/RunWindow.h/.cpp`（装配工位不开模板设置、重铺后留在指定工位）、
+  `src/09界面/装配/AssemblyHooks.h`、`AsmStageBoard.cpp`（改表钩子只交位置行）、`src/10应用/AssemblyAssembler.h/.cpp`（拆工位顺序、品种出口、applyAssemblyTable）、
+  `src/10应用/main.cpp`（换品种走中枢、品种出口写回方案并记审计、改表走 applyAssemblyTable）、`recipes/demo_assembly.json`（按生成器重写：带锁定标记）、
+  `resources/i18n/quartz_en.ts`（14 条）；用例 `src/tests/AsmTestSupport.h`、`TestAsmLoop.cpp`、`TestAsmTrigger.cpp`、`TestAsmTrunk.cpp`、`TestAsmDef.cpp`、`TestAsmAssembler.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 只读评审 2 Critical + 4 Important，一轮修正（18 处先红后绿）。C1 编辑区试跑 / 单跑 / 自动重跑 / 模板设置窗口会拿生产运行时让平台真动：编辑区与模板设置两个入口拦下，
+  工步再核「节点开始」钩子登记的生产轮次（按实例编号认，地址复用照不出）；C2 门被改 / 头节点被停用时中枢照回 OK + 零轴位：中枢核该跑的工步与轴位、门与拍照用途锁定、主干一律启用；
+  I1 停机不回 PLC、遗留命令字重放：起轮询第一拍清状态块或回 4 / 12、拆工位先不接新命令 → 中止 → 等收尾 → 停轮询；I2 换品种被悄悄写回 / PLC 换的不进方案：改表只交位置行、
+  换品种统一走中枢并经品种出口写回方案、记审计；I3 改表后界面跳回第一个工位：重铺后留在装配工位，改表编排进 applyAssemblyTable（main 与用例共用）。I4 共存用例改为裁定。
+- **关联功能**: Q1 装配工艺引擎底座 · 评审修正
+
+### 22:32 - Q1-15 演示方案与产线停着提示
+- **修改文件**: 新建 `recipes/demo_assembly.json`、`src/tests/TestAsmDemo.cpp`；修改 `src/09界面/装配/AssemblyHooks.h`（状态加 bLineRunning）、`AsmBoardRows.h/.cpp`（asmStateText / asmCanFire）、
+  `AsmStageBoard.cpp`（状态词与按钮可用性改用纯函数）、`src/10应用/main.cpp`（状态带产线在不在跑）、`src/tests/TestAsmBoardRows.cpp`、`src/tests/TestAsmUi.cpp`、
+  `src/tests/TestNodeRefCheck.cpp`（注册表补装配内置工具，与 main 一致）、`src/tests/CMakeLists.txt`、`resources/i18n/quartz_en.ts`（4 条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 演示方案「装配演示」：装配工位「演示装配」+ 两台模拟相机 + 四个位置 + 仿真平台（走到率 0.95、每次 300 ms）+ 虚拟场景（起始偏差 0.3 / −0.2 / 0.8°），
+  路径一律相对配方根；文件由生成器用例写出（QUARTZ_WRITE_DEMO=1），平时用例逐字比对。演示一轮全流程：闭环 2 次、真实残差 0.0014 mm / 0.0012°。
+  动作条状态加「产线停着（先按顶栏「启动」）」：装配上了但产线没起时动作发不出去，按钮灰掉并说清楚（截图时发现）。
+  实机截图两张（阶段板 + 全流程追踪、拍照位置表展开）核过；节点健康（演示方案无头 20 帧）19 个节点全过。
+- **关联功能**: Q1 装配工艺引擎底座 · 演示
+
+### 22:21 - Q1-14 拍照位置表编辑
+- **修改文件**: 新建 `src/09界面/装配/AsmPositionTable.h/.cpp`；修改 `src/09界面/装配/AsmStageBoard.h/.cpp`（表摆在滚动区外面、接 fnApplyTable、相机候选）、
+  `src/09界面/运行画面/RunWindow.cpp`（相机候选 = 方案 cameras 段）、`src/01视觉内核/装配/AsmTrunk.cpp`（改表成功记审计「拍照位置表/工位」，改前改后两份表）、
+  `src/10应用/main.cpp`（改表钩子：忙时拒 → 改表 → 全量重装、原来在跑的再起 → 运行画面重铺）、`src/tests/TestAsmTrunk.cpp`、`src/tests/TestAsmUi.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`（23 条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 阶段板下方可折叠的拍照位置表：位置名 / 相机 / 用途 / 点号 / 安装（随动灰、提示 Q10）/ 位置工位（只读，新行按「装配工位·位置名」起名）；
+  增删行 1–16（边界按钮灰；加行时有点号缺目标或对象就补上缺的那个）。改了就生效：停手 0.8 s 校验，合法经钩子改表并重装，不合法标红说原因等接着改，改回与方案一致不重复应用；
+  只改位置行，品种等字段取方案那一份（不写回旧值）；表格回调里不重摆自己。用例：审计 1 例（先红）、子进程界面场景 table（先红）。
+- **关联功能**: Q1 装配工艺引擎底座 · 界面
+
+### 22:07 - Q1-13 阶段板、动作条与工步追踪
+- **修改文件**: 新建 `src/09界面/装配/AssemblyHooks.h`、`AsmBoardRows.h/.cpp`、`AsmStageBoard.h/.cpp`、`AsmTracePanel.h/.cpp`、`src/tests/TestAsmBoardRows.cpp`、`src/tests/TestAsmUi.cpp`；
+  修改 `src/09界面/运行画面/RunWindow.h/.cpp`（调机态中央两格按工位摆：装配工位 = 阶段板 + 工步追踪；装配工位的相机格写「装配节拍」）、
+  `src/09界面/编辑器/FlowEditController.h/.cpp`（focusNode 只选中不重载；装配主干结构锁：加节点 / 删 / 改名 / 移动 / 停用都拦下并说原因）、
+  `src/09界面/编辑器/EditorToolBar.h/.cpp`（hintText 只读访问）、`src/10应用/main.cpp`（装配钩子：手动发动作、状态、追踪、换品种写回方案并记审计）、各 CMakeLists、`src/tests/TestMain.cpp`、`resources/i18n/quartz_en.ts`（44 条）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 阶段板 = 动作条（五个手动动作、机器人灰、品种、忙闲、最近结果）+ 头节点卡片 + 四列阶段（门画成段标题并写明放行哪些动作，工步卡片带锁、状态、耗时、逐行细节，来料预检只摆卡槽占位）；
+  点卡片 → 编辑器选中该节点、右栏属性面板显示它。工步追踪 = 最近 50 次列表 + 选中那次的时间轴（门不上轴，闭环子步缩进）。显示文字抽成纯函数 AsmBoardRows（5 例 113 断言）；
+  子进程界面用例 3 例（真中枢 + 真运行器 + 真主干：调机态换格、点卡片、全流程忙时按钮灰、追踪一条 9 条横条、工位切换、主干锁定），子进程设置写临时目录（运行窗口构造按「启动态」切态会读写用户注册表）。
+- **关联功能**: Q1 装配工艺引擎底座 · 界面
+
+### 21:36 - Q1 P5 收尾：译文与交接
+- **修改文件**: `resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 补 17 条英文译文（虚拟场景 5 条、装配组合根 9 条、main 的装配报错 3 条；未译 0）；交接文档 Q1 节记 P5 进度与下一步。
+  P5 闸门：全目标 Debug 构建 0 错误 0 警告，全量两遍各 2600 例 0 失败（4 例按环境跳过）。
+- **关联功能**: Q1 装配工艺引擎底座
+
+### 21:22 - Q1-12 装配引擎性能闸门
+- **修改文件**: 新建 `src/10应用/评测/AsmBench.cpp`、`docs/reference/q1-assembly-bench.md`；修改 `src/10应用/CMakeLists.txt`（新目标 `quartz_asm_bench`，依赖条件门插件，拷 Qt6Core.dll）
+- **修改类型**: 新增
+- **修改内容**: 同一组两点输入，Release 下 ① 直接调 `computeAssembly` 1000 次、② `FlowEngine` 跑主干「计算」1000 次、③ 中枢 → 运行器 → 回复背靠背 200 次、④ 空闲 6–15 ms 后再触发 200 次。
+  结果：框架开销（② − ①）55.2 μs，门槛 1000 μs，闸门通过（两次运行一致）。发现：④ 均值约 2.9 ms、P99 约 5.5 ms，来自 `StationRunner::loopOnce` 软触发空闲时的 `msleep(5)`，是所有软触发工位的老行为（对位引擎同样有），
+  不是节点化造成的；建议改成「等触发信号、最多 5 ms」，Q1 没改（改的是全部工位共用的运行器主循环，在方案之外），报告里写明了怎么复验。
+- **关联功能**: Q1 装配工艺引擎底座 · 验收 3
+
+### 21:13 - Q1-10 / Q1-11 与 FACO 逐位比对、组合根、虚拟场景与图像级端到端
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`、`src/10应用/AssemblyAssembler.h/.cpp`、`src/tests/TestAsmVsAlignEngine.cpp`、`src/tests/TestAsmAssembler.cpp`；
+  修改 `src/10应用/SolutionAssembler.h/.cpp`（按键挂的第二组拆工位钩子；模拟相机回放目录按配方根解析相对路径）、`src/10应用/main.cpp`、`src/10应用/HeadlessRunner.cpp`（注册内置工步、装配接线）、
+  `src/01视觉内核/装配/AsmRuntime.h/.cpp`（一轮结束才落盘，裁定 Q1-h）、`AsmStepCore.cpp`、`AsmToolsSteps.cpp`（工步不再各自落盘）、各 CMakeLists、`src/tests/TestAsmTools.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① 与 AlignEngine FACO 逐位比对：真引擎跑 FTGT → 平台动 → FOBJ → FACO，取它实际用的像点与轴位喂 `computeAssembly`，N = 2 / 4 的 P / C / O / A 四个量全部 ==。
+  ② 虚拟场景 `AsmSceneRenderer`：目标方框固定、对象方块随平台（套环式 Mark，对好时同心），边上 8 × 8 子采样画 PNG（临时文件放上一级、再换上），参考图各画一张只有目标 / 只有对象的，给出真标定与模板几何。
+  ③ 组合根 `AssemblyAssembler`：prepare（装配器开相机之前画参考图与首帧、按场景补真标定）→ build（校验定义与主干、位置工位要软触发相机来源、运行时、位置端口、仿真平台 + 到位重画 / PLC 运动、触发中枢、PLC 命令字轮询、运行器两个追踪钩子、进目录）→ start（起轮询）；
+  拆工位前停轮询、中止在跑的动作并等收尾、出目录、关端口，接线留到下一代才放（防在跑的工步拿悬空指针）。主程序与无头运行器都接上。
+  ④ 图像级端到端（虚拟场景 → 模拟相机 → 粗定位 → 主干闭环）：N = 1 两轮收敛、真实残差 0.00008 mm / 0.022°；N = 2 一轮、0.0013 mm / 0.0012°；N = 4 一轮、0.0006 mm / 0.0003°；
+  主干被改过的方案装配期点名拒绝；PLC 命令字经 FakePlc（Modbus TCP 真通道）走完一轮全流程。N = 1 只有一颗 60 px 小 Mark 定角，角度判 0.1°（见台账裁定）。
+  ⑤ 引擎变量改成一轮结束落一次盘（设计原定 Q1-h，之前工步里每步都写）；加用例并用变异确认。装配用例与组合根相关既有用例 149 例全过。
+- **关联功能**: 01 视觉内核 / 装配；10 应用 / 组合根
+
+### 20:54 - Q1-9 拍照、计算、闭环与复检工步
+- **修改文件**: `src/01视觉内核/装配/AsmStepCore.h/.cpp`、`AsmToolsSteps.h/.cpp`、`AsmToolRegistry.h/.cpp`（新建）、`AsmRuntime.h/.cpp`（加 setDef）、`src/01视觉内核/装配/CMakeLists.txt`、
+  `src/tests/AsmTestSupport.h`（场景位置端口、工步夹具）、`src/tests/TestAsmTools.cpp`、`src/tests/TestAsmLoop.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 工步共用两步：`captureRole`（读当前轴位 → 一个用途的全部位置一次 `snapAndSearch` 并行拍 → 进引擎变量，没定位成功的点记无效、旧的有效值不留 → 落盘）与
+  `computeFromVars`（按点号拼目标 / 对象 Mark 与各位置标定 → `computeAssembly` → 输出写回引擎变量）。四个内置工步：拍照定位（逐位置多行输出）、对位计算（P / C / O / A、超限判 NG 不下发）、
+  闭环对位（复合节点：拍对象 → 计算 → 第一轮必动、之后达标收尾 → 次数用完判没收敛 → 超限不动 → 下发并等到位；每轮子步进工步追踪；停止旗协作退出记中止）、
+  复检（拍对象 → 产品偏差即残差 → 容差判定）。结论写法：干不成 = Failed + ok 假 + err，干成不合格 = Ok + ok 假 + err。`registerAssemblyTools` 注册五个内置工具。
+  用例 `TestAsmTools` 6 例、`TestAsmLoop` 6 例全过：像素级虚拟场景 + 仿真平台上全流程 N = 1 / 2 / 4（每点一台相机管目标与对象两个位置）放偏 (0.3, −0.2, 0.8°)、噪声 0.05 px，
+  三轮内收敛、复检残差 < 0.005 mm / 0.005°、平台真到位；欠冲收敛、没收敛、超限不动、停止、无运动输出、追踪子步。装配用例合计 78 例全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 主干工步
+
+### 20:45 - Q1-8 装配计算核心
+- **修改文件**: `src/01视觉内核/装配/AsmCompute.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/AsmTestSupport.h`（加像素级虚拟场景）、`src/tests/TestAsmCompute.cpp`、`src/tests/CMakeLists.txt`、设计 §5.2 / Q1-e 订正
+- **修改类型**: 新增
+- **修改内容**: `computeAssembly` 按 AlignEngine FACO 顺序：对象像素 → 平台（各自标定、对象拍照轴位）→ 补偿（Mark 坐标系，N = 2…5，与 AlignEngine 同一个函数）→ 目标像素 → 平台 + 目标轴修正（目标不随平台）
+  → 求解（N = 1 用 Mark 角度走几何法；2…5 `solveAlign` 缺省方式；6…8 刚体最小二乘、角度归一）→ 四个输出量（a0 = 对象拍照轴位）→ 超限判平台偏差 C。失败点名点号 / 位置（无标定、没定位成功、点号对不上、平台不是 XYD）。
+  补偿偏置非零时 N = 1 与 N > 5 报配置错（`applyOffsetCompensation` 补过的点角度清 0、且只收 1v1–5v5——设计原写只限 N > 5，按实现订正）。
+  虚拟场景（测试夹具）：目标 Mark 固定、对象 Mark 随平台走，真标定含相机转角 φ。用例 `TestAsmCompute` 5 例 43 断言全过：N = 1 / 2 / 4 / 6 放偏 (0.3, −0.2, 0.8°) 按算出的 A 摆平台后与目标重合 < 1e-6 mm；
+  目标与对象在不同轴位拍也对。输出量 P 按轴向换算（S-OUT-01），用例里原先按原始角差写的符号已改正。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 计算
+
+### 20:26 - Q1-7 触发中枢与 PLC 通用映射
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`、`AsmPlcPoller.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrigger.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 触发中枢 `AsmTriggerHub`：只认动作 1–5、原子抢占「同一时刻只跑一个」、要换品种先换、动作与来源经 `requestRun` 临时参数下发（件号随请求）、回传主干各工步标量；
+  回复整理成「完成」（计算取对位计算的轴位与产品偏差，全流程取闭环轴位与次数、复检残差；第一个自报 ok = 假的工步定错误码；超时 / 被拒为配置错、中止为被中止），先放开忙再通知监听者；
+  `AsmRunnerPort` 把 StationRunner 包成运行口。PLC 命令字轮询 `AsmPlcPoller`：自己一条线程，空闲时命令字 0 → 非 0 才接（先报忙 1 + 回显），完成后先写结果块 B+20..32、再写错误码与回显、最后写状态 2 / 3 / 4，
+  PLC 清命令字后回 0；未知命令 4 / 2、中枢忙 4 / 1、超限 / 没收敛 / 复检超差判 3；中枢回调只记下完成，写 PLC 都在轮询线程上（回复回调不许写 PLC）。
+  用例 `TestAsmTrigger` 8 例全过；这次没先跑出红灯，补做三处变异（去掉忙检查、状态字提前写、不等清命令字）——第二处原写序断言抓不到，改成「第一次写状态字在结果块之后」后三处全红、还原后全绿。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 触发源
+
+### 20:19 - Q1-6 运动输出适配器
+- **修改文件**: `src/01视觉内核/装配/AsmPlcCodec.h/.cpp`、`AsmSimStage.h/.cpp`、`AsmPlcMotion.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/AsmTestSupport.h`（新建，内存寄存器夹具）、`src/tests/TestAsmMotion.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: PLC 通用映射的地址表（命令字 B+0、状态字 B+10、结果 B+20..32、运动 B+40..47）与数值编解码（× 1000、`std::round` 半数远离零、判 int32 范围在 double 上做、低字在前）；
+  仿真平台 `AsmSimStage`（走到率、耗时、停止旗分片退出、超时、到位后锁外调「已移动」回调供虚拟场景重画）；PLC 运动 `AsmPlcMotion` 四相握手（写目标 → 请求 1 → 等到位 1 → 请求 0 → 等到位清 0，
+  失败也把请求撤回 0；已在停时一个字都不写）。用例 `TestAsmMotion` 6 例全过（「已在停不写」先加断言见红再修）。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎 / 运动输出
+
+### 20:00 - Q1-5 装配运行时、工步追踪与动作门控
+- **修改文件**: `src/01视觉内核/装配/AsmTrace.h/.cpp`、`AsmMotion.h`、`AsmRuntime.h/.cpp`、`AsmToolsAction.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmEngine.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 装配运行时 `AsmRuntime`（一个装配工位一个：定义、当前品种的引擎变量、标定、位置端口、运动输出、追踪环；切品种先落当前品种再换）与运行时目录（工位名 → 运行时，工步按 `RunContext::strStation` 取服务，ADR 0002）；
+  工步追踪：运行器钩子喂节点开始时刻、动作节点报动作与来源、复合节点报子步，一轮结束成条（节点按执行顺序、开始偏移从本轮第一个开跑的节点起算、没跑的为 −1、第一个出错节点作一句话结论），环 50 条满丢最旧；
+  运动输出接口 `IAsmMotion`（下发并等到位、读当前轴位）。主干头节点「动作」：参数 action 是 0–5 枚举（越界在校验层就拒，坏命令不会被钳成全流程），输出五个段布尔给五个门；目录里没有本工位 → 配置错点名。
+  用例 `TestAsmEngine` 8 例 224 断言全过：真条件插件做门，动作 1–5 只跑本动作那几段、其余记不适用不判落空，动作 0 全关。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
+### 19:54 - Q1-4 运行器钩子与装配节拍帧源
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`、`StationFrameSource.h/.cpp`、`FrameClock.h/.cpp`、`src/10应用/SolutionAssembler.cpp`、`src/10应用/存储/PersistService.cpp`、`src/tests/TestAsmRunnerHooks.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工步追踪的两个通用钩子（设计 §5.8、裁定 Q1-i）：`StationRunner::setNodeStartFn`（真跑一个节点之前调、带本轮轮次号，钩子自己兜住异常、不把节点判失败）、
+  `setRunDoneFn`（回复与发布之前调，超时的无帧记录也调）。装配工位（extra 有 assembly 段）的帧源是新类 `FrameSourceKind::Tick`：装配器给它建节拍器，
+  只许软触发 / IO 触发（连续触发装配期点名拒绝），节拍帧标签「装配节拍」、不打件号（件号用请求带来的，帧号不再顶掉它）。
+  落盘出口对没有像素的帧（hoImage 未初始化）按「没有图」定命运。既有 `FrameSourceKind` 用处都是 `!= Camera` 比较，Tick 与文件来源同走「不开相机」一支。
+  用例 `TestAsmRunnerHooks` 7 例 58 断言全过；运行器 / 装配器 / 落盘 / 节拍器 / 帧源既有用例 53 例全过。
+- **关联功能**: 01 视觉内核 / 工位运行器；10 应用 / 装配器、落盘出口
+
+### 19:32 - Q1-3 引擎变量与标定存取
+- **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`、`AsmCalibStore.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmVars.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 引擎变量 `AsmVarsStore`：按「工位 × 品种」一份 `recipes/assembly/<工位>/<品种>.vars.json`（品种名里的非法文件名字符换下划线），存每个点的目标 / 对象 Mark（像素、角度、分数、拍照轴位、时刻、位置名）、
+  补偿偏置、最近输出 A 与产品偏差 P、最近残差、当前轴位；读坏（含字段类型不对）按空起并告警、原文件另存 .bad；非有限数拒绝落盘并点名字段（JSON 存不下 NaN）；
+  一把锁罩 update / snapshot（工位线程写、界面读快照完整），写盘在锁外、临时文件 + 改名。标定 `AsmCalibStore`：按工位一份 calib.json、每个拍照位置一份 H / B / m / Q / φ / 有效，
+  一份字段不全整份当坏（半套标定比没有更危险）。用例 `TestAsmVars` 9 例 103 断言全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
+### 19:27 - Q1-2 主干生成与位置工位增删
+- **修改文件**: `src/01视觉内核/装配/AsmTrunk.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrunk.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 工艺模板「引导贴装」的锁定主干：头节点「动作」+ 五段（拍目标 / 拍对象 / 计算 / 闭环 / 复检），每段一个条件门（`Condition`：isTrue、条件源 `动作.doXxx`、allowNone），
+  门的前驱 = {动作, 上一段最后一个工步}（前者保证门总会求值、后者只排顺序）。主干与拍照位置表个数无关（一个拍照工步拍同一用途的全部位置，裁定 Q1-d）；
+  重生成保留同名节点的参数 / 位置 / 启用，门参数与拍照用途永远按生成的写；`trunkMatches` 点名缺 / 多节点、类型、连线、门参数。
+  `applyPositionTable`：补位置工位名 → 校验 → 删本装配工位拥有（extra.assemblyOwner）且新表不要的 → 新建缺的（软触发、图像源 → 粗定位 Mark）→ 保留的只改相机 → 写回定义与主干；任何一步失败方案原样不动。
+  用例 `TestAsmTrunk` 10 例 171 断言全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
+### 19:21 - Q1-1 装配工位定义
+- **修改文件**: `src/01视觉内核/装配/`（新建 `CMakeLists.txt`、`AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`）、`src/01视觉内核/CMakeLists.txt`、`src/01视觉内核/Station.h/.cpp`、`src/tests/TestAsmDef.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: Q1 装配工艺引擎底座第一步（设计 `docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md`、计划 `docs/superpowers/plans/2026-10-10-q1-assembly-engine.md`，用户 10-10 授权按顺序全做）。新库 `quartz_assembly`：
+  动作 / 来源 / 用途 / 安装 / 运动方式 / 错误码枚举与文字；装配工位定义 `AssemblyDef`（存工位 extra 的 assembly 段，拍照位置表、品种、XYD 平台、超限、运动输出、PLC 命令字），
+  JSON 缺键取缺省、顶层未知键往返、写法认不出点名报错；`validate` 按设计 §3.1 逐条校验（1–16 个位置、点号 1–8 且每点恰一目标一对象、名字与位置工位唯一、随动拒并说明 Q10、品种、超限、通道），错误点名到位置或点号。
+  内核加 `isAssemblyStation`（帧源判定与装配器共用）。用例 `TestAsmDef` 13 例 103 断言全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
 ### 16:08 - 交接更新与环境清理
 - **修改文件**: `HANDOFF.md`、`DEVLOG.md`
 - **修改类型**: 修改（交接）

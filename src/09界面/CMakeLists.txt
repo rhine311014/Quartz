@@ -40,6 +40,20 @@ add_library(quartz_ui STATIC
     对位页/AlignTeachFlow.cpp
     对位页/AlignDisplaySwitch.h
     对位页/AlignDisplaySwitch.cpp
+    # 20261010 ZJH Q1-13 装配工位界面（设计 §6）：钩子与界面层数据（AssemblyHooks，含装配库的数据头）、
+    # 阶段板与工步追踪的显示文字（纯函数，见 TestAsmBoardRows.cpp）
+    装配/AssemblyHooks.h
+    装配/AsmBoardRows.h
+    装配/AsmBoardRows.cpp
+    # 20261010 ZJH Q1-13：阶段板（动作条 + 四列工步卡片，门画成段标题）与工步追踪面板（最近 50 次 + 时间轴），
+    # 调机态当前工位是装配工位时换掉编辑器的图像格与画布格（RunWindow::applyPanels）；子进程界面用例见 TestAsmUi.cpp
+    装配/AsmStageBoard.h
+    装配/AsmStageBoard.cpp
+    装配/AsmTracePanel.h
+    装配/AsmTracePanel.cpp
+    # 20261010 ZJH Q1-14：拍照位置表（阶段板下方可折叠；增删行 1–16、随动灰（Q10）、停手即生效经 fnApplyTable 重生成主干与位置工位）
+    装配/AsmPositionTable.h
+    装配/AsmPositionTable.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
@@ -492,7 +506,7 @@ add_library(quartz_ui STATIC
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_SOURCE_DIR}/src/08权限)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
@@ -500,4 +514,7 @@ target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt
 # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位页要读写对位配置模型与运行数据（AlignConfig / AlignDataStore / BvImportReport）与
 # 标定评价（AlignCalib），这些在 quartz_align / quartz_align_math 里（01视觉内核/对位，09 可以依赖 01）。PUBLIC：AlignHooks.h 在头里就含 BvImportReport.h
 target_link_libraries(quartz_ui PUBLIC quartz_align)
+# 20261010 ZJH Q1-13：装配界面要读装配库的数据（主干清单、追踪、引擎变量、触发中枢的完成；01视觉内核/装配，09 可以依赖 01）。
+# PUBLIC：AssemblyHooks.h 在头里就含 AsmTriggerHub.h / AsmTrace.h
+target_link_libraries(quartz_ui PUBLIC quartz_assembly)
 # 20260929 ZJH P5e-2：规则页要调计算规则的解析。20260930 ZJH 合 main：CalcRules 搬进 abi（quartz_abi.dll），经 quartz_vision 的 PUBLIC 链接拿到

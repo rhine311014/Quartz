@@ -138,6 +138,11 @@ public:
     // 对应的 editor.setSoftTrigger(...) 接线一并删掉
     void setApplyTopology(ApplyTopologyFn fn);
     void openStation(const QString& strStation, const QString& strNode = QString());        // 运行画面「编辑流程」带当前工位/节点打开
+    // 20261010 ZJH Q1-13：选中一个节点（阶段板点卡片）。同一工位只选中、不重载（openStation 在草稿干净时会重载一遍、清掉撤销栈）；
+    // 换了工位走 openStation 的草稿仲裁。属性面板随之显示这个节点
+    void focusNode(const QString& strStation, const QString& strNode);
+    // 20261010 ZJH Q1-13：当前工位的结构锁（装配工位的主干：非空 = 锁着，内容是给人看的原因）
+    QString structureLock() const { return m_strStructLock; }
     // 20260909 ZJH U1-d Task 3：预览条此刻显示的那一帧（可空）。给 Task 6 的节点设置窗口当"初始工作图"用——
     // 从编辑器打开设置窗口时，用户看着的就是这一帧，窗口该拿同一张图开工，而不是自己再去要一帧。只读访问器，
     // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
@@ -353,6 +358,9 @@ private:
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
     // 20261004 ZJH noticeRebuildPending（离开 / 关窗时说一句「运行尚未重建」）删了：运行欠的那次重装由「启动」/ 切回生产态还
     void showNodeIfApplied(const QString& strNode);       // 方案里有的节点给属性面板；刚拖进来的先同步进方案再给
+    // 20261010 ZJH Q1-13：结构改动（加节点 / 删 / 改名 / 移动 / 停用）之前问一句：当前工位锁着就在顶栏说原因并返回真（调用方就地返回）
+    bool refuseIfStructLocked();
+    QString m_strStructLock;                              // 20261010 ZJH Q1-13：当前工位的结构锁原因（空 = 没锁；loadStation 按方案定）
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /
     // 把预览拉高）连同它用的 m_lstMidSizesBeforeRoi 一并删除——那三件事只在"编辑器自己进图上编辑"时才需要，

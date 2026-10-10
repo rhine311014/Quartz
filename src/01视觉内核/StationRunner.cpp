@@ -191,6 +191,9 @@ void StationRunner::setCaptureStepFn(CaptureStepFn fn) { if (m_bPoisoned.load())
 // 20260913 ZJH M4-P4：通信访问注入。与上面两个 setter 同款——中毒后直接返回（那个工位再也不会跑，
 // 换回调没有意义），其余情况锁内改。裸指针只是借用，所有权在装配层的 CommPool
 void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_pComm = pComm; }
+// 20261010 ZJH Q1 装配：工步追踪的两个钩子（与 setPublisher 同款：中毒后直接返回，其余锁内换）
+void StationRunner::setNodeStartFn(NodeStartFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_nodeStartFn = std::move(fn); }
+void StationRunner::setRunDoneFn(RunDoneFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_runDoneFn = std::move(fn); }
 
 bool StationRunner::softTrigger(quint64 nPartNo) {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
@@ -450,7 +453,19 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     rec.nFrameTsUs = pFrame->nTsUs;
     rec.source = pFrame->source;
     rec.bHasFrame = true;
-    rec.report = FlowEngine::run(*m_pFlow, rc);
+    // 20261010 ZJH Q1 装配：节点开始钩子（工步追踪要每个节点的开始时刻）。锁内拷一次，没装就传空函数——FlowEngine 对空函数不调，零开销
+    NodeStartFn fnNodeStart;   // 20261010 ZJH 本轮用的钩子
+    { QMutexLocker hookLock(&m_mutex); fnNodeStart = m_nodeStartFn; }
+    std::function<void(const QString&)> fnEngineStart;   // 20261010 ZJH 交给引擎的那一层：补上本轮轮次号
+    if (fnNodeStart) {
+        const quint64 nSeq = rc.nRunSeq;   // 20261010 ZJH 本轮轮次号（与 RunRecord::nRunSeq 同一个数）
+        // 20261010 ZJH 钩子自己兜住异常：追踪坏了不能把节点判失败（引擎在 try 里调它，漏出去就算这个节点 Failed）
+        fnEngineStart = [&fnNodeStart, nSeq, this](const QString& strNode) {
+            try { fnNodeStart(nSeq, strNode); }
+            catch (...) { QZ_LOGE("StationRunner", QStringLiteral("%1 节点开始钩子抛异常（%2）").arg(m_def.strName, strNode)); }   // i18n: skip（日志）
+        };
+    }
+    rec.report = FlowEngine::run(*m_pFlow, rc, QString(), QString(), fnEngineStart);
     // 20261005 ZJH BV 对位 P1-4A：临时参数只这一轮——跑完立刻用镜像值恢复（结果表里的输出已经落定，恢复不影响它）
     if (!lstOverridden.isEmpty()) restoreOverrides(lstOverridden);   // 20261005 ZJH 按镜像恢复
     // 20260903 ZJH S1 显示包（设计 §5.2）：按拓扑序（report.nodes 的顺序）收各节点的 ok/items/overlay，节点状态与耗时来自报告；
@@ -497,6 +512,8 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     if (m_timeoutThrottle.noteOk(QStringLiteral("timeout:") + m_def.strName, &nRecoverSuppressed)) {
         QZ_LOGI("Station", QStringLiteral("工位 %1 软触发超时已恢复（期间抑制 %2 条）").arg(m_def.strName).arg(nRecoverSuppressed));
     }
+    // 20261010 ZJH Q1 装配：一轮结束钩子排在回复之前——触发中枢收到回复时，工步追踪那一条已经成条（界面按回复去取追踪不会扑空）
+    notifyRunDone(rec);
     // 20261005 ZJH BV 对位 P1-4A：**先回复、再发布**。结果表只活在本函数栈上，回复要趁它还在把指定节点的标量与基准拷出去；
     // 先回复让对位引擎不必排在落盘、界面桥、IO 脉冲后面等。被中止的一轮（abortRequest / stop）回 Aborted，记录照常发布
     if (pReq) {   // 20261005 ZJH 这一轮属于某个请求：回复
@@ -541,6 +558,7 @@ void StationRunner::publishTimeout() {
         QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
                     .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
     }
+    notifyRunDone(rec);   // 20261010 ZJH Q1 装配：超时的无帧记录同样报一轮结束（追踪里要看得见「这一下没拍到」）
     // 20261005 ZJH BV 对位 P1-4A：请求的等帧超时——先回 Timeout、再照常发布这条无帧记录（运行画面 / 统计 / NG 脉冲照旧）
     if (m_optRunning) {   // 20261005 ZJH 这次超时属于某个请求
         const qint64 nWaitedMs = (rec.nDoneTsUs - m_optRunning->nArmTsUs) / 1000;   // 20261005 ZJH 实际等了多久（日志与界面报文用）
@@ -549,6 +567,15 @@ void StationRunner::publishTimeout() {
                      rec, nullptr);   // 20261005 ZJH 回 Timeout（无帧、无结果表）
     }
     publish(rec);
+}
+
+// 20261010 ZJH Q1 装配：一轮结束钩子（工位线程上调；锁内拷、锁外调；抛了只记日志）
+void StationRunner::notifyRunDone(const RunRecord& rec) {
+    RunDoneFn fn;   // 20261010 ZJH 拷出来的钩子
+    { QMutexLocker locker(&m_mutex); fn = m_runDoneFn; }
+    if (!fn) return;   // 20261010 ZJH 没装：什么都不做
+    try { fn(rec); }
+    catch (...) { QZ_LOGE("StationRunner", QStringLiteral("%1 一轮结束钩子抛异常").arg(m_def.strName)); }   // i18n: skip（日志）
 }
 
 void StationRunner::publish(const RunRecord& rec) {

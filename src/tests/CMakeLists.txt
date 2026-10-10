@@ -501,6 +501,8 @@ add_executable(quartz_tests
     # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
+    # 20261010 ZJH Q1-11 装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
     # 20261006 ZJH P1-6b：对位界面钩子的组合根实现（重装 / 导入后重装 / 状态映射 / 起停），同理编进测试目标
@@ -686,6 +688,37 @@ add_executable(quartz_tests
     TestAlignRunAssist.cpp
     TestAlignP25bWiring.cpp
     TestAlignUi.cpp
+    # 20261010 ZJH Q1 装配工艺引擎底座（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md）：
+    # Q1-1 装配工位定义（JSON 往返、拍照位置表校验点名、装配工位识别）
+    TestAsmDef.cpp
+    # 20261010 ZJH Q1-2 主干生成（节点 / 连线 / 门参数逐个钉住、与点数无关、重生成保参数、结构校验）与位置工位增删（只动本装配工位拥有的、出错原样不动）
+    TestAsmTrunk.cpp
+    # 20261010 ZJH Q1-3 引擎变量（往返、切品种、坏文件不覆盖、非有限数拒落盘、并发快照完整）与标定存取（往返逐位相同）
+    TestAsmVars.cpp
+    # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
+    TestAsmRunnerHooks.cpp
+    # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种
+    TestAsmEngine.cpp
+    # 20261010 ZJH Q1-6 运动输出适配器（编解码 × 1000 远离零 / 低字在前 / 超范围拒、仿真平台走到率 / 超时 / 停止、PLC 四相握手 / 超时 / 停止 / 通道故障）
+    TestAsmMotion.cpp
+    # 20261010 ZJH Q1-7 触发中枢（动作校验、忙、品种、结局映射、结果取法、中止）与 PLC 命令字握手（状态 0→1→2/3/4→0、结果先于状态、忙 / 未知命令、轮询线程）
+    TestAsmTrigger.cpp
+    # 20261010 ZJH Q1-8 计算核心（N = 1 / 2 / 4 / 6 按 A 摆平台后与目标重合、目标轴修正、点名的失败、补偿偏置的点数限制、超限判 C）
+    TestAsmCompute.cpp
+    # 20261010 ZJH Q1-9 拍照定位（逐位置多行、部分失败记无效、端口超时）、对位计算（读引擎变量、超限是判定）、注册；
+    # 闭环与复检（全流程 N = 1 / 2 / 4 收敛且复检残差 < 0.005、欠冲、没收敛、超限不动、停止、无运动输出、追踪子步）
+    TestAsmTools.cpp
+    TestAsmLoop.cpp
+    # 20261010 ZJH Q1-10 与 AlignEngine FACO 逐位比对（N = 2 / 4，P / C / O / A 四个量 ==）
+    TestAsmVsAlignEngine.cpp
+    # 20261010 ZJH Q1-11 图像级端到端（虚拟场景 → 模拟相机 → 粗定位 → 主干闭环，N = 1 / 2 / 4）、组合根拒装点名、PLC 命令字经 FakePlc 一轮
+    TestAsmAssembler.cpp
+    # 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（四列与门标题、卡片状态与逐行细节、最近结果、追踪列表与时间轴）
+    TestAsmBoardRows.cpp
+    # 20261010 ZJH Q1-13 装配界面冒烟（子进程 --asm-ui-child：调机态换格、点卡片选中节点、全流程追踪、忙时按钮灰、工位切换、主干锁定）
+    TestAsmUi.cpp
+    # 20261010 ZJH Q1-15 演示方案 recipes/demo_assembly.json（与生成器一致、能装、一轮全流程收敛）
+    TestAsmDemo.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -704,6 +737,8 @@ target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doc
 target_link_libraries(quartz_tests PRIVATE quartz_align_math)
 # 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 寄存器协议语义层（头文件目录 协议/ 经 PUBLIC 传过来）
 target_link_libraries(quartz_tests PRIVATE quartz_align)
+# 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（头文件目录 装配/ 经 PUBLIC 传过来）
+target_link_libraries(quartz_tests PRIVATE quartz_assembly)
 # 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来

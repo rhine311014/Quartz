@@ -1,0 +1,99 @@
+// 20261010 ZJH Q1-6 PLC 寄存器运动输出（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.5、§5.7）
+#include "AsmPlcMotion.h"
+#include "AsmPlcCodec.h"      // 地址表与编解码
+#include <QCoreApplication>   // QCoreApplication::translate
+#include <QDateTime>          // 截止时刻（毫秒）
+#include <QThread>            // 轮询间隔
+
+namespace quartz::assembly {
+
+AsmPlcMotion::AsmPlcMotion(align::IBvWordIo* pIo, int nBase, int nPollMs) : m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs) {}
+
+bool AsmPlcMotion::writeOne(int nOff, quint16 nValue, QString* pErr) {
+    align::BvIoError eErr = align::BvIoError::None;   // 20261010 ZJH 失败分类
+    QString strMsg;                                   // 20261010 ZJH 通道原文
+    if (m_pIo->writeWords(m_nBase + nOff, QVector<quint16>{nValue}, &eErr, &strMsg)) return true;   // 20261010 ZJH 写成
+    if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "写 PLC 地址 %1 失败：%2").arg(m_nBase + nOff).arg(strMsg);
+    return false;
+}
+
+bool AsmPlcMotion::waitInPos(quint16 nWant, qint64 nDeadlineMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) {
+    while (true) {
+        // 20261010 ZJH 停止旗：立刻退（调用方负责把请求字撤回 0）
+        if (pStop && pStop->load()) {
+            if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "运动被中止");
+            return false;
+        }
+        QVector<quint16> vec;                             // 20261010 ZJH 读到的到位字
+        align::BvIoError eErr = align::BvIoError::None;   // 20261010 ZJH 失败分类
+        QString strMsg;                                   // 20261010 ZJH 通道原文
+        if (!m_pIo->readWords(m_nBase + plcmap::kInPos, 1, &vec, &eErr, &strMsg)) {
+            if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "读到位信号失败：%1").arg(strMsg);
+            return false;
+        }
+        if (vec.value(0) == nWant) return true;   // 20261010 ZJH 等到了
+        if (QDateTime::currentMSecsSinceEpoch() >= nDeadlineMs) {
+            if (pbTimeout) *pbTimeout = true;   // 20261010 ZJH 超时
+            if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "等 PLC 到位信号超时（地址 %1 应为 %2）").arg(m_nBase + plcmap::kInPos).arg(nWant);
+            return false;
+        }
+        QThread::msleep(static_cast<unsigned long>(m_nPollMs));   // 20261010 ZJH 隔一会儿再读
+    }
+}
+
+bool AsmPlcMotion::moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) {
+    if (pbTimeout) *pbTimeout = false;   // 20261010 ZJH 先当没超时
+    if (!m_pIo) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "PLC 运动输出没有接通信通道");
+        return false;
+    }
+    // 20261010 ZJH 已经在停：一个字都不写（不给 PLC 发一个马上又撤的运动请求）
+    if (pStop && pStop->load()) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "运动被中止");
+        return false;
+    }
+    const qint64 nDeadlineMs = QDateTime::currentMSecsSinceEpoch() + nTimeoutMs;   // 20261010 ZJH 整个握手共用一个截止
+    // 20261010 ZJH ① 写目标（六个字一帧）
+    QVector<quint16> vecTarget;   // 20261010 ZJH 编码后的目标
+    if (!encodeAxis(target, &vecTarget, pErr)) return false;
+    align::BvIoError eErr = align::BvIoError::None;
+    QString strMsg;
+    if (!m_pIo->writeWords(m_nBase + plcmap::kMoveTarget, vecTarget, &eErr, &strMsg)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "写运动目标失败：%1").arg(strMsg);
+        return false;
+    }
+    // 20261010 ZJH ② 请求 1
+    if (!writeOne(plcmap::kMoveReq, 1, pErr)) return false;
+    // 20261010 ZJH ③ 等到位 1；失败（超时 / 中止 / 读失败）也要把请求撤回 0，不留一个悬着的运动请求
+    QString strWaitErr;   // 20261010 ZJH 等待的失败原因
+    const bool bArrived = waitInPos(1, nDeadlineMs, pStop, pbTimeout, &strWaitErr);
+    QString strResetErr;  // 20261010 ZJH 撤请求的失败原因
+    const bool bReset = writeOne(plcmap::kMoveReq, 0, &strResetErr);   // 20261010 ZJH ④ 请求 0
+    if (!bArrived) {
+        if (pErr) *pErr = strWaitErr;
+        return false;
+    }
+    if (!bReset) {
+        if (pErr) *pErr = strResetErr;
+        return false;
+    }
+    // 20261010 ZJH ⑤ 等到位清 0：握手收尾，下一次下发从干净状态起（给 PLC 同样的截止，至少留 100 ms）
+    return waitInPos(0, qMax(nDeadlineMs, QDateTime::currentMSecsSinceEpoch() + 100), pStop, pbTimeout, pErr);
+}
+
+bool AsmPlcMotion::currentAxis(align::Axis3* pOut, QString* pErr) {
+    if (!m_pIo) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "PLC 运动输出没有接通信通道");
+        return false;
+    }
+    QVector<quint16> vec;                             // 20261010 ZJH 当前轴位六个字
+    align::BvIoError eErr = align::BvIoError::None;
+    QString strMsg;
+    if (!m_pIo->readWords(m_nBase + plcmap::kAxisCur, 6, &vec, &eErr, &strMsg)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "读当前轴位失败：%1").arg(strMsg);
+        return false;
+    }
+    return decodeAxis(vec, 0, pOut);   // 20261010 ZJH 解码
+}
+
+}   // namespace quartz::assembly

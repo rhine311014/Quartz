@@ -1,0 +1,296 @@
+// 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（纯函数 AsmBoardRows，设计 §6）。
+// 钉住四件事：主干按阶段排成四列、门画成段标题且写明跑在哪些动作；卡片状态（OK / 判不合格 NG / 不适用 / 失败 / 没跑）；
+// 卡片逐行细节（拍照逐位置、计算 A / P、闭环逐轮子步、复检残差）；动作条最近结果与追踪列表 / 时间轴（门不上轴、子步跟在复合节点后）。
+#include <doctest/doctest.h>
+
+#include "AsmBoardRows.h"   // 被测
+#include "AsmTrunk.h"       // trunk::k…：主干节点名
+
+using namespace quartz::ui;
+namespace qa = quartz::assembly;
+
+namespace {
+
+// 20261010 ZJH 造一个节点记录
+qa::AsmTraceNode traceNode(const QString& strNode, qint64 nStartUs, qint64 nUs, quartz::abi::ToolStatus status = quartz::abi::ToolStatus::Ok,
+                           const QString& strErr = QString(), quartz::vision::SkipReason skip = quartz::vision::SkipReason::None) {
+    qa::AsmTraceNode n;      // 20261010 ZJH 结果
+    n.strNode = strNode;     // 20261010 ZJH 名字
+    n.nStartUs = nStartUs;   // 20261010 ZJH 开始偏移
+    n.nUs = nUs;             // 20261010 ZJH 耗时
+    n.status = status;       // 20261010 ZJH 状态
+    n.strErr = strErr;       // 20261010 ZJH 原因
+    n.skip = skip;           // 20261010 ZJH 跳过原因
+    return n;                // 20261010 ZJH 交回
+}
+
+// 20261010 ZJH 造一个子步
+qa::AsmTraceSub traceSub(int nRound, const QString& strStep, qint64 nStartUs, qint64 nUs) {
+    qa::AsmTraceSub s;       // 20261010 ZJH 结果
+    s.nRound = nRound;       // 20261010 ZJH 轮
+    s.strStep = strStep;     // 20261010 ZJH 子步名
+    s.nStartUs = nStartUs;   // 20261010 ZJH 开始偏移
+    s.nUs = nUs;             // 20261010 ZJH 耗时
+    return s;                // 20261010 ZJH 交回
+}
+
+// 20261010 ZJH 一次全流程：动作 → 门·拍目标 → 拍目标 → 门·拍对象（不适用之后的对象段）→ 门·计算 → 门·闭环 → 闭环（两轮子步）→ 门·复检 → 复检
+qa::AsmTraceEntry fullEntry() {
+    qa::AsmTraceEntry e;                          // 20261010 ZJH 结果
+    e.nRunSeq = 7;                                // 20261010 ZJH 轮次
+    e.eAction = qa::AsmAction::Full;              // 20261010 ZJH 全流程
+    e.eSource = qa::AsmSource::Manual;            // 20261010 ZJH 手动
+    e.nTotalUs = 225200;                          // 20261010 ZJH 总耗时
+    e.bOk = true;                                 // 20261010 ZJH 判定
+    using quartz::abi::ToolStatus;
+    using quartz::vision::SkipReason;
+    e.vecNodes.push_back(traceNode(qa::trunk::kAction, 0, 50));
+    e.vecNodes.push_back(traceNode(qa::trunk::kGateTarget, 60, 5));
+    e.vecNodes.push_back(traceNode(qa::trunk::kCapTarget, 70, 12000));
+    e.vecNodes.push_back(traceNode(qa::trunk::kGateObject, 12080, 3));
+    e.vecNodes.push_back(traceNode(qa::trunk::kCapObject, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));
+    e.vecNodes.push_back(traceNode(qa::trunk::kGateCompute, 12090, 3));
+    e.vecNodes.push_back(traceNode(qa::trunk::kSolve, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));
+    e.vecNodes.push_back(traceNode(qa::trunk::kGateLoop, 12095, 3));
+    qa::AsmTraceNode loop = traceNode(qa::trunk::kLoop, 12100, 200000);   // 20261010 ZJH 闭环：两轮
+    loop.vecSub.push_back(traceSub(1, QStringLiteral("拍对象"), 12100, 12000));
+    loop.vecSub.push_back(traceSub(1, QStringLiteral("计算"), 24100, 100));
+    loop.vecSub.push_back(traceSub(1, QStringLiteral("下发并等到位"), 24200, 175000));
+    loop.vecSub.push_back(traceSub(2, QStringLiteral("拍对象"), 199200, 12000));
+    loop.vecSub.push_back(traceSub(2, QStringLiteral("计算"), 211200, 100));
+    e.vecNodes.push_back(loop);
+    e.vecNodes.push_back(traceNode(qa::trunk::kGateRecheck, 212150, 3));
+    e.vecNodes.push_back(traceNode(qa::trunk::kRecheck, 212200, 13000));
+    return e;   // 20261010 ZJH 交回
+}
+
+}   // namespace
+
+TEST_CASE("Q1-13 阶段板四列：来料预检只占卡槽、核心装配引导三段，门画成段标题并写明跑在哪些动作") {
+    const QVector<AsmBoardColumn> cols = asmBoardColumns(qa::AssemblyDef());
+    REQUIRE(cols.size() == 4);
+    CHECK(cols[0].nStage == 1);
+    CHECK(cols[0].strTitle.contains(QStringLiteral("来料预检")));
+    CHECK(cols[0].vecItems.isEmpty());          // 20261010 ZJH Q1 主干没有来料预检的工步
+    CHECK_FALSE(cols[0].strSlotNote.isEmpty()); // 20261010 ZJH 只摆卡槽占位（Q2）
+    CHECK(cols[1].strTitle.contains(QStringLiteral("核心装配引导")));
+    REQUIRE(cols[1].vecItems.size() == 6);
+    const QStringList lstCol2 = {qa::trunk::kGateTarget, qa::trunk::kCapTarget, qa::trunk::kGateObject, qa::trunk::kCapObject, qa::trunk::kGateCompute, qa::trunk::kSolve};
+    for (int i = 0; i < 6; ++i) {
+        INFO("第 " << i << " 项");
+        CHECK(cols[1].vecItems[i].strNode == lstCol2[i]);
+        CHECK(cols[1].vecItems[i].bGate == (i % 2 == 0));   // 20261010 ZJH 门在前、工步在后，交替
+    }
+    // 20261010 ZJH 门的标题写明跑在哪些动作：拍目标段 = 拍目标 / 全流程；闭环段只在全流程
+    CHECK(cols[1].vecItems[0].strTitle.contains(QStringLiteral("拍目标")));
+    CHECK(cols[1].vecItems[0].strTitle.contains(QStringLiteral("全流程")));
+    REQUIRE(cols[2].vecItems.size() == 2);
+    CHECK(cols[2].strTitle.contains(QStringLiteral("机构动作")));
+    CHECK(cols[2].vecItems[0].bGate);
+    CHECK(cols[2].vecItems[0].strTitle.contains(QStringLiteral("全流程")));
+    CHECK_FALSE(cols[2].vecItems[0].strTitle.contains(QStringLiteral("计算")));
+    CHECK(cols[2].vecItems[1].strNode == qa::trunk::kLoop);
+    REQUIRE(cols[3].vecItems.size() == 2);
+    CHECK(cols[3].strTitle.contains(QStringLiteral("贴后质检")));
+    CHECK(cols[3].vecItems[1].strNode == qa::trunk::kRecheck);
+    CHECK_FALSE(cols[3].vecItems[1].bGate);
+    CHECK(cols[3].vecItems[1].strTitle == qa::trunk::kRecheck);   // 20261010 ZJH 卡片标题就是节点名
+    // 20261010 ZJH 门的判别：五个门是、工步与头节点不是
+    CHECK(asmIsGate(qa::trunk::kGateLoop));
+    CHECK_FALSE(asmIsGate(qa::trunk::kLoop));
+    CHECK_FALSE(asmIsGate(qa::trunk::kAction));
+}
+
+TEST_CASE("Q1-13 卡片状态：跑了 OK、干成了但判不合格 NG 带原因、不适用、干不成、还没有触发") {
+    qa::AsmTraceEntry e = fullEntry();
+    // 20261010 ZJH 复检判不合格（Ok + 原因）、闭环换成运动超时（Failed）
+    e.vecNodes.last().strErr = QStringLiteral("残差 (0.01, 0, 0) 超出容差");
+    for (qa::AsmTraceNode& n : e.vecNodes) {
+        if (n.strNode == qa::trunk::kLoop) { n.status = quartz::abi::ToolStatus::Failed; n.strErr = QStringLiteral("运动超时"); }
+    }
+    const AsmCardState sTarget = asmCardState(qa::trunk::kCapTarget, &e);
+    CHECK(sTarget.strStatus == QStringLiteral("OK"));
+    CHECK(sTarget.eTone == ResultTone::Ok);
+    CHECK(sTarget.strTime == QStringLiteral("12.0 ms"));
+    CHECK(sTarget.strWhy.isEmpty());
+    const AsmCardState sRecheck = asmCardState(qa::trunk::kRecheck, &e);
+    CHECK(sRecheck.strStatus == QStringLiteral("NG"));
+    CHECK(sRecheck.eTone == ResultTone::Ng);
+    CHECK(sRecheck.strWhy.contains(QStringLiteral("超出容差")));
+    const AsmCardState sObject = asmCardState(qa::trunk::kCapObject, &e);
+    CHECK(sObject.strStatus == QStringLiteral("不适用"));
+    CHECK(sObject.eTone == ResultTone::Dim);
+    CHECK(sObject.strTime.isEmpty());
+    const AsmCardState sLoop = asmCardState(qa::trunk::kLoop, &e);
+    CHECK(sLoop.strStatus == QStringLiteral("失败"));
+    CHECK(sLoop.eTone == ResultTone::Ng);
+    CHECK(sLoop.strWhy == QStringLiteral("运动超时"));
+    // 20261010 ZJH 没有触发过 / 这一轮记录里没有这个节点：「—」
+    CHECK(asmCardState(qa::trunk::kSolve, nullptr).strStatus == QStringLiteral("—"));
+    qa::AsmTraceEntry eEmpty;
+    CHECK(asmCardState(qa::trunk::kSolve, &eEmpty).strStatus == QStringLiteral("—"));
+}
+
+TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、计算卡 A / P、闭环卡逐轮子步、复检卡残差、动作卡本轮动作") {
+    AsmStatusView v;
+    v.bHasRuntime = true;
+    qa::AsmMark m1;
+    m1.bValid = true;
+    m1.dX = 1224.5;
+    m1.dY = 1024.25;
+    m1.dAngle = 0.5;
+    m1.dScore = 0.91;
+    m1.strPosition = QStringLiteral("目标1");
+    qa::AsmMark m2;
+    m2.bValid = false;
+    m2.strPosition = QStringLiteral("目标2");
+    v.vars.mapTargets.insert(1, m1);
+    v.vars.mapTargets.insert(2, m2);
+    const QStringList lstTarget = asmCardLines(qa::trunk::kCapTarget, v, nullptr);
+    REQUIRE(lstTarget.size() == 2);
+    CHECK(lstTarget[0].contains(QStringLiteral("目标1")));
+    CHECK(lstTarget[0].contains(QStringLiteral("1224.50")));
+    CHECK(lstTarget[0].contains(QStringLiteral("1024.25")));
+    CHECK(lstTarget[0].contains(QStringLiteral("0.91")));
+    CHECK(lstTarget[1].contains(QStringLiteral("目标2")));
+    CHECK(lstTarget[1].contains(QStringLiteral("没找到")));
+    CHECK(asmCardLines(qa::trunk::kCapObject, v, nullptr).isEmpty());   // 20261010 ZJH 对象还没拍过：没有行
+    // 20261010 ZJH 计算：A 与 P（mm 四位小数、度四位小数）
+    v.vars.bHasOutput = true;
+    v.vars.axisOutput = quartz::align::Axis3{0.1, -0.05, 0.02};
+    v.vars.poseProduct.dX = 0.3;
+    v.vars.poseProduct.dY = -0.2;
+    v.vars.poseProduct.dDeg = 0.8;
+    const QStringList lstSolve = asmCardLines(qa::trunk::kSolve, v, nullptr);
+    REQUIRE(lstSolve.size() == 2);
+    CHECK(lstSolve[0].contains(QStringLiteral("0.1000")));
+    CHECK(lstSolve[0].contains(QStringLiteral("-0.0500")));
+    CHECK(lstSolve[1].contains(QStringLiteral("0.3000")));
+    CHECK(lstSolve[1].contains(QStringLiteral("0.8000")));
+    // 20261010 ZJH 闭环：最近一次触发里的子步，一轮一行
+    const qa::AsmTraceEntry e = fullEntry();
+    const QStringList lstLoop = asmCardLines(qa::trunk::kLoop, v, &e);
+    REQUIRE(lstLoop.size() == 2);
+    CHECK(lstLoop[0].contains(QStringLiteral("1")));
+    CHECK(lstLoop[0].contains(QStringLiteral("下发并等到位")));
+    CHECK(lstLoop[0].contains(QStringLiteral("175.0 ms")));
+    CHECK_FALSE(lstLoop[1].contains(QStringLiteral("下发并等到位")));   // 20261010 ZJH 第 2 轮达标收尾，没下发
+    // 20261010 ZJH 复检：残差
+    v.vars.bHasResidual = true;
+    v.vars.poseResidual.dX = 0.001;
+    v.vars.poseResidual.dY = -0.002;
+    v.vars.poseResidual.dDeg = 0.003;
+    const QStringList lstRecheck = asmCardLines(qa::trunk::kRecheck, v, nullptr);
+    REQUIRE(lstRecheck.size() == 1);
+    CHECK(lstRecheck[0].contains(QStringLiteral("0.0010")));
+    CHECK(lstRecheck[0].contains(QStringLiteral("-0.0020")));
+    // 20261010 ZJH 动作：本轮动作与来源
+    const QStringList lstAction = asmCardLines(qa::trunk::kAction, v, &e);
+    REQUIRE(lstAction.size() == 1);
+    CHECK(lstAction[0].contains(QStringLiteral("全流程")));
+    CHECK(lstAction[0].contains(QStringLiteral("手动")));
+}
+
+TEST_CASE("Q1-13 动作条最近结果：没装配 / 还没有动作 / 全流程 OK 带闭环次数与残差 / 计算超限 NG 带原因 / 被中止") {
+    AsmStatusView v;
+    ResultTone tone = ResultTone::Ok;
+    CHECK(asmLastText(v, &tone).contains(QStringLiteral("没装配")));
+    CHECK(tone == ResultTone::Warn);
+    v.bHasRuntime = true;
+    CHECK(asmLastText(v, &tone).contains(QStringLiteral("还没有")));
+    CHECK(tone == ResultTone::Dim);
+    v.last.nReqId = 3;
+    v.last.req.eAction = qa::AsmAction::Full;
+    v.last.outcome = quartz::vision::RunOutcome::Done;
+    v.last.bOk = true;
+    v.last.nLoops = 2;
+    v.last.bHasDev = true;
+    v.last.poseDev.dX = 0.001;
+    v.last.poseDev.dY = -0.002;
+    v.last.poseDev.dDeg = 0.003;
+    QString str = asmLastText(v, &tone);
+    CHECK(str.contains(QStringLiteral("全流程")));
+    CHECK(str.contains(QStringLiteral("OK")));
+    CHECK(str.contains(QStringLiteral("2")));
+    CHECK(str.contains(QStringLiteral("0.0010")));
+    CHECK(tone == ResultTone::Ok);
+    v.last.req.eAction = qa::AsmAction::Compute;
+    v.last.bOk = false;
+    v.last.eErr = qa::AsmErr::OverRun;
+    v.last.strErr = QStringLiteral("平台偏差 (9, 0, 0) 超出限位，不下发");
+    v.last.bHasDev = false;
+    str = asmLastText(v, &tone);
+    CHECK(str.contains(QStringLiteral("计算")));
+    CHECK(str.contains(QStringLiteral("NG")));
+    CHECK(str.contains(QStringLiteral("超出限位")));
+    CHECK(tone == ResultTone::Ng);
+    // 20261010 ZJH 干不成（被中止）：不说 NG，说错误码的话
+    v.last.eErr = qa::AsmErr::Aborted;
+    v.last.outcome = quartz::vision::RunOutcome::Aborted;
+    v.last.strErr = QString();
+    str = asmLastText(v, &tone);
+    CHECK(str.contains(QStringLiteral("被中止")));
+    CHECK_FALSE(str.contains(QStringLiteral("NG")));
+    CHECK(tone == ResultTone::Ng);
+}
+
+TEST_CASE("Q1-15 动作条状态：没接上 / 没装配 / 产线停着（先按顶栏启动）/ 忙 / 空闲；只有装配上、产线在跑、不忙才能发动作") {
+    AsmStatusView v;
+    ResultTone tone = ResultTone::Ok;
+    CHECK(asmStateText(v, false, &tone) == QStringLiteral("没接上"));
+    CHECK(tone == ResultTone::Warn);
+    CHECK(asmStateText(v, true, &tone) == QStringLiteral("没装配"));
+    CHECK(tone == ResultTone::Warn);
+    CHECK_FALSE(asmCanFire(v));
+    v.bHasRuntime = true;   // 20261010 ZJH 装配上了，但产线停着
+    CHECK(asmStateText(v, true, &tone).contains(QStringLiteral("产线停着")));
+    CHECK(asmStateText(v, true, &tone).contains(QStringLiteral("启动")));
+    CHECK(tone == ResultTone::Warn);
+    CHECK_FALSE(asmCanFire(v));
+    v.bLineRunning = true;
+    v.bBusy = true;
+    CHECK(asmStateText(v, true, &tone) == QStringLiteral("忙"));
+    CHECK(tone == ResultTone::Warn);
+    CHECK_FALSE(asmCanFire(v));
+    v.bBusy = false;
+    CHECK(asmStateText(v, true, &tone) == QStringLiteral("空闲"));
+    CHECK(tone == ResultTone::Ok);
+    CHECK(asmCanFire(v));
+}
+
+TEST_CASE("Q1-13 工步追踪：列表一行（动作 / 来源 / 结果 / 耗时）；时间轴门不上轴、没跑的不上、子步缩进跟在复合节点后、跨度取最晚结束") {
+    qa::AsmTraceEntry e = fullEntry();
+    const AsmTraceListRow row = asmTraceListRow(e);
+    CHECK(row.strAction == QStringLiteral("全流程"));
+    CHECK(row.strSource == QStringLiteral("手动"));
+    CHECK(row.strResult == QStringLiteral("OK"));
+    CHECK(row.eTone == ResultTone::Ok);
+    CHECK(row.strCost == QStringLiteral("225.2 ms"));
+    qint64 nSpan = 0;
+    const QVector<AsmTimelineBar> bars = asmTimelineBars(e, &nSpan);
+    // 20261010 ZJH 动作、拍照定位·目标、闭环对位 + 5 个子步、复检 = 9 条
+    REQUIRE(bars.size() == 9);
+    CHECK(bars[0].strLabel == qa::trunk::kAction);
+    CHECK(bars[1].strLabel == qa::trunk::kCapTarget);
+    CHECK(bars[2].strLabel == qa::trunk::kLoop);
+    CHECK_FALSE(bars[2].bSub);
+    CHECK(bars[3].bSub);
+    CHECK(bars[3].strLabel.contains(QStringLiteral("拍对象")));
+    CHECK(bars[5].strLabel.contains(QStringLiteral("下发并等到位")));
+    CHECK(bars[5].nUs == 175000);
+    CHECK(bars[7].bSub);
+    CHECK(bars[8].strLabel == qa::trunk::kRecheck);
+    CHECK_FALSE(bars[8].bSub);
+    CHECK(nSpan == 225200);   // 20261010 ZJH 复检 212200 + 13000
+    // 20261010 ZJH 被中止的一轮：结果「被中止」；等帧超时（一个节点都没跑）：「没跑」
+    e.bAborted = true;
+    e.bOk = false;
+    CHECK(asmTraceListRow(e).strResult == QStringLiteral("被中止"));
+    qa::AsmTraceEntry eTimeout;
+    eTimeout.bHasFrame = false;
+    CHECK(asmTraceListRow(eTimeout).strResult == QStringLiteral("没跑"));
+    CHECK(asmTimelineBars(eTimeout, nullptr).isEmpty());
+    // 20261010 ZJH 耗时文字
+    CHECK(asmUsText(12345) == QStringLiteral("12.3 ms"));
+    CHECK(asmUsText(50) == QStringLiteral("0.05 ms"));
+}

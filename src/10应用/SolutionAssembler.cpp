@@ -267,17 +267,26 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // startAll() 照样返回 true、进程照样在跑，这个工位却一轮都不跑——现场只看得到"计数永远是 0"，
             // 排查方向还会被引到相机接线上去，正是 spec §2 原则 3 最忌讳的那种失效（同终审 I6 拒绝共用相机
             // 触发模式冲突的同一条道理：装配器是唯一看得见全局的地方，检测成本只是一个 if）
+            // 20261010 ZJH Q1 装配工位（裁定 Q1-a）：一次触发跑一个动作，只能软触发（触发中枢 / 手动）或 IO 触发；
+            // 连续触发会让它按节拍空转、硬触发没有相机可接——都在装配期点名拒绝
+            if (frameSource.kind == FrameSourceKind::Tick && !waitsForTrigger(def.trigger)) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "装配工位 %1 只能软触发或 IO 触发（动作由触发中枢下发）").arg(def.strName);
+                return false;
+            }
             if (def.trigger == TriggerMode::Hardware) {
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：图像源为文件/文件夹时不支持硬触发，请改连续或软触发").arg(def.strName);
                 return false;
             }
             // 20260909 ZJH 不建相机、不进 m_mapFanout、不计 nConsumers（见下方消费工位计数处的同款判据）：
             // 这一站压根不是任何相机的消费者。方案 cameras 段里那台相机若没有别的工位消费，就根本不会被建出来
+            // 20261010 ZJH Q1：来源说法多一种「装配节拍」
+            const QString strKind = frameSource.kind == FrameSourceKind::File   ? QStringLiteral("文件")       // i18n: skip（只进日志）
+                                    : frameSource.kind == FrameSourceKind::Tick ? QStringLiteral("装配节拍")   // i18n: skip（只进日志）
+                                                                                : QStringLiteral("文件夹");    // i18n: skip（只进日志）
             QZ_LOGI("Assembler", QStringLiteral("工位 %1 图像源为%2来源，不开相机（%3，内部节拍 %4 fps）")
-                                      .arg(def.strName,
-                                           frameSource.kind == FrameSourceKind::File ? QStringLiteral("文件") : QStringLiteral("文件夹"),
-                                           frameSource.strNode).arg(frameSource.dFps));
+                                      .arg(def.strName, strKind, frameSource.strNode).arg(frameSource.dFps));
             auto pClock = std::make_unique<FrameClock>(def.strName, frameSource.dFps, triggerSourceOf(def.trigger));
+            pClock->setAssemblyTick(frameSource.kind == FrameSourceKind::Tick);   // 20261010 ZJH 装配工位：帧标签「装配节拍」、不打件号
             if (waitsForTrigger(def.trigger)) {   // 20260929 ZJH M9 C6b：Io 同软触发
                 // 20260909 ZJH 软触发工位：触发函数改戳节拍器（相机来源那一支戳的是相机的 softTrigger），
                 // 语义完全对齐——"按一下出一帧"。裸捕获的指针指向本表拥有的对象，生命周期见 .h 里 m_mapClocks
@@ -346,7 +355,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 「换成 CameraSpec 的默认值」——两者眼下可能凑巧相等，但那是巧合不是约定，不能依赖
                     SimCameraConfig cfg = camTemplate;
                     cfg.strName = strCam;
-                    if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = camJson.value(QStringLiteral("folder")).toString();
+                    // 20261010 ZJH Q1：回放目录可以写相对配方根的路径（演示方案的虚拟场景就这么写，换机器不用改）；绝对路径原样
+                    if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = abi::resolveRecipePath(camJson.value(QStringLiteral("folder")).toString());
                     if (camJson.contains(QStringLiteral("loop"))) cfg.bLoop = camJson.value(QStringLiteral("loop")).toBool(true);
                     if (camJson.contains(QStringLiteral("fps"))) cfg.dFps = camJson.value(QStringLiteral("fps")).toDouble(cfg.dFps);
                     if (camJson.contains(QStringLiteral("width"))) cfg.nWidth = camJson.value(QStringLiteral("width")).toInt(cfg.nWidth);
@@ -1413,7 +1423,7 @@ bool SolutionAssembler::isPreviewingTimed(const QString& strCamera, int nLockWai
 }
 
 void SolutionAssembler::runBeforeTeardownHook() {
-    if (!m_fnBeforeTeardown) return;   // 20261005 ZJH 没挂（宿主 DLL、无对位的方案）：什么都不做
+    if (!m_fnBeforeTeardown && m_mapExtraTeardown.isEmpty()) return;   // 20261005 ZJH 没挂（宿主 DLL、无对位的方案）：什么都不做
     if (m_bInTeardownHook) {   // 20261005 ZJH 重入闸
         // 20261005 ZJH 钩子里又调了 stopAll / build：再调一次钩子就是无限递归。跳过并记错误——这是组合根的接线错
         QZ_LOGE("Assembler", QStringLiteral("拆工位钩子里重入了 stopAll / build，已跳过这次钩子调用"));   // 20261005 ZJH 记错误
@@ -1421,9 +1431,15 @@ void SolutionAssembler::runBeforeTeardownHook() {
     }
     m_bInTeardownHook = true;   // 20261005 ZJH 进钩子
     // 20261005 ZJH 钩子是组合根的代码：兜住异常，拆工位照常往下走（不拆比拆了更危险——引擎拿着的旧指针会在下一次 build 后悬空）
-    try { m_fnBeforeTeardown(); }   // 20261005 ZJH 调钩子
-    catch (const std::exception& e) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常：%1").arg(QString::fromUtf8(e.what()))); }   // 20261005 ZJH 兜住、记错误
-    catch (...) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常")); }   // 20261005 ZJH 兜住、记错误
+    // 20261010 ZJH Q1 装配：对位那个钩子与按键挂的钩子挨个调，每个各自兜住异常（一个抛了不耽误后面的拆）
+    QList<std::function<void()>> lstFns;   // 20261010 ZJH 要调的钩子（拷一份：钩子里改表不影响这次）
+    if (m_fnBeforeTeardown) lstFns << m_fnBeforeTeardown;
+    for (auto it = m_mapExtraTeardown.cbegin(); it != m_mapExtraTeardown.cend(); ++it) lstFns << it.value();
+    for (const std::function<void()>& fn : lstFns) {
+        try { fn(); }   // 20261005 ZJH 调钩子
+        catch (const std::exception& e) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常：%1").arg(QString::fromUtf8(e.what()))); }   // 20261005 ZJH 兜住、记错误
+        catch (...) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常")); }   // 20261005 ZJH 兜住、记错误
+    }
     m_bInTeardownHook = false;  // 20261005 ZJH 出钩子
 }
 }

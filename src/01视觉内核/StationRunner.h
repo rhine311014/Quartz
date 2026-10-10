@@ -192,6 +192,16 @@ public:
     // 正在跑流程 → 置本轮中止标志（rc.pStop），算子协作退出后由工位线程回 Aborted；已回复过 / 不认识的号 → 什么都不做
     void abortRequest(quint64 nReqId);
 
+    // ---------------- 20261010 ZJH Q1 装配：工步追踪的两个通用钩子（设计 2026-10-10-quartz-q1-assembly-engine-design §5.8，尾部追加） ----------------
+    // 节点开始：FlowEngine 真跑一个节点之前调（停用 / 不适用 / 单跑跳过的不调），带本轮轮次号（RunRecord::nRunSeq 同一个数）。
+    // 一轮结束：回复（requestRun 的回调）与发布之前调，带与发布同一条记录（含超时的无帧记录；临时参数应用不上、不发布的那一轮不调）。
+    // 两个都在工位线程上调：必须线程安全、不得阻塞、不得调本工位的 stop()；抛异常只记日志、不影响这一轮。
+    // 与 setPublisher 同款语义：任意时刻可换、锁内拷贝，中毒后直接返回
+    using NodeStartFn = std::function<void(quint64 nRunSeq, const QString& strNode)>;
+    using RunDoneFn = std::function<void(const RunRecord& rec)>;
+    void setNodeStartFn(NodeStartFn fn);
+    void setRunDoneFn(RunDoneFn fn);
+
 private:
     class Worker;
     friend class Worker;
@@ -201,6 +211,7 @@ private:
     void publishTimeout();                            // 工作线程：软触发超时
     void runCaptureSequence();                        // 20260929 ZJH M9 C6c 工作线程：多帧采集按步改参 → 触发 → 收帧，收齐拼组跑一轮，否则记超时
     void publish(const RunRecord& rec);
+    void notifyRunDone(const RunRecord& rec);         // 20261010 ZJH Q1 装配：一轮结束钩子（回复与发布之前）
 
     StationDef                                 m_def;
     ToolRegistry&                              m_registry;
@@ -216,6 +227,8 @@ private:
     RecordPublisher                            m_publisher;
     TriggerFn                                  m_triggerFn;
     CaptureStepFn                              m_captureStepFn;   // 20260929 ZJH M9 C6c：受 m_mutex 保护（同 m_triggerFn）
+    NodeStartFn                                m_nodeStartFn;     // 20261010 ZJH Q1 装配：节点开始钩子（受 m_mutex 保护，每轮锁内拷一次）
+    RunDoneFn                                  m_runDoneFn;       // 20261010 ZJH Q1 装配：一轮结束钩子（同上）
     StationStats                               m_stats;
     // 20261007 ZJH P2 收口 M2：一份待应用的参数（节点、已校验值集、入队序号）
     struct PendingParams {

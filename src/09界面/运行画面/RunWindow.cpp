@@ -56,11 +56,17 @@
 #include "FooterText.h"   // 20260925 ZJH A8：顶栏相机 chip 按全部相机汇总（cameraChipOf）
 #include <QVBoxLayout>
 #include "ManualPickBar.h"   // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条
+#include "AsmStageBoard.h"   // 20261010 ZJH Q1-13：装配工位的阶段板
+#include "AsmTracePanel.h"   // 20261010 ZJH Q1-13：工步追踪面板
 #include <algorithm>
 
 namespace quartz::ui {
 
 namespace {
+
+// 20261010 ZJH Q1-13：调机态中央列的行数分配（原是 applyPanels 里的两个局部常量；中央两格换阶段板也要按同一份摆，提到文件作用域）
+constexpr int kSetupBarRows = 1;     // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
+constexpr int kSetupImageRows = 4;   // 中央：图像（预览条），顶栏下面；装配工位时摆阶段板
 
 // 20260907 ZJH U1-c Task 3：一条记录 → 格子顶部那块迷你判定块该显示什么（简报口径）。与右栏大判定块
 // （onFlushed/replayStationFromCache 里那两处 setVerdict）**故意不同**：大判定块对 bHasFrame==false 的超时
@@ -135,6 +141,17 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pLogPanel = new LogPanel(this);
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
     m_pAlignPanel = new AlignStatusPanel(this); // 20261005 ZJH BV 对位 P1-6a：对位面板，同样缺省不上屏（数据源由组合根 setAlignStatusFn 注入）
+    // 20261010 ZJH Q1-13：装配工位的阶段板与工步追踪面板。只在调机态 + 当前工位是装配工位时摆（applyPanels），
+    // 平时与其余面板一样摘下藏起；阶段板取到的追踪同一份喂给追踪面板
+    m_pAsmBoard = new AsmStageBoard(this);
+    m_pAsmTrace = new AsmTracePanel(this);
+    m_pAsmBoard->setTracePanel(m_pAsmTrace);
+    m_pAsmBoard->hide();
+    m_pAsmTrace->hide();
+    // 20261010 ZJH 点卡片 → 编辑器选中这个节点（右栏属性面板随之显示它，改了就生效）。编辑器没接管（无头 / 测试宿主）就只高亮
+    connect(m_pAsmBoard, &AsmStageBoard::nodeActivated, this, [this](const QString& strStation, const QString& strNode) {
+        if (m_pFlowEditor) m_pFlowEditor->focusNode(strStation, strNode);
+    });
     connect(m_pSpcPanel, &SpcPanel::popoutRequested, this, [this] {
         // 20260913 ZJH 弹出窗口复用同一个 store，只是另开一个面板实例看大图。
         // 20260913 ZJH 复审修复轮 1：父对象取 this 而不是 nullptr，同时加 Qt::Window 标志：
@@ -918,6 +935,11 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     return nullptr;
 }
 
+void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
+    m_asmHooks = std::move(hooks);   // 20261010 ZJH 记下
+    m_pAsmBoard->setHooks(m_asmHooks);
+}
+
 void RunWindow::setAlignStatusFn(AlignStatusPanel::StatusFn fn) {
     m_pAlignPanel->setSource(std::move(fn));   // 20261005 ZJH BV 对位 P1-6a：面板自己定时取（只在上屏时）
 }
@@ -1017,6 +1039,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     // 他明明点了。按钮与提示互相打脸是最招人烦的一类界面缺陷
     connect(pEditor, &FlowEditController::selectedNodeChanged, this, [this](const QString& strNode) {
         if (m_pTopBar) m_pTopBar->setNodeSetupEnabled(!strNode.isEmpty());
+        if (m_pAsmBoard) m_pAsmBoard->setSelectedNode(strNode);   // 20261010 ZJH Q1-13：流程清单里选了节点，阶段板的卡片高亮跟上
     });
     // 20260930 ZJH P1b：编辑区顶栏换了工位 → 左栏（判定块 / 五步 / 步骤面板认的那个工位）跟过来，见头文件
     connect(pEditor, &FlowEditController::stationSwitched, this, &RunWindow::onEditorStationSwitched);
@@ -1121,7 +1144,8 @@ void RunWindow::applyPanels() {
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
                                       m_pAlignPanel,   // 20261005 ZJH BV 对位 P1-6a：对位面板同样先摘下藏起（缺省不上屏；漏了它会作为子部件浮在窗口左上角）
                                       m_pFlowToolBox, m_pFlowCanvas,
-                                      m_pFlowPreview, m_pFlowBar, m_pFlowProps};   // 20260922 ZJH 窗口收敛：只在调机态摆
+                                      m_pFlowPreview, m_pFlowBar, m_pFlowProps,    // 20260922 ZJH 窗口收敛：只在调机态摆
+                                      m_pAsmBoard, m_pAsmTrace};                    // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
@@ -1160,13 +1184,13 @@ void RunWindow::applyPanels() {
         //
         // 行高：画布 5 行、底带 3 行（共 kLayoutRows=8）。画布是**横向**铺开的（节点一字排开），
         // 矮一点不伤；清单要露出五六行才够用
-        constexpr int kBarRows    = 1;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
+        constexpr int kBarRows    = kSetupBarRows;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）；20261010 ZJH 数值提到文件作用域（placeSetupCenter 同用）
         // 20260930 ZJH 改版后的行数分配。三个数加起来必须是 kLayoutRows（下面 static_assert 把关）；
         // 想调比例（比如左栏 2/4/2、图像 5 行画布 2 行）只改这里
         constexpr int kVerdictRows = 2;   // 左栏：判定块（含第 0 行那 44 px）
         constexpr int kNavRows     = 3;   // 左栏：五步导航
         constexpr int kToolRows    = kLayoutRows - kVerdictRows - kNavRows;   // 左栏：工具目录（余下的行）
-        constexpr int kImageRows   = 4;   // 中央：图像（预览条），顶栏下面
+        constexpr int kImageRows   = kSetupImageRows;   // 中央：图像（预览条），顶栏下面；20261010 ZJH 同上
         constexpr int kCanvasRows  = kLayoutRows - kBarRows - kImageRows;     // 中央：节点画布（余下的行）
         static_assert(kToolRows > 0 && kCanvasRows > 0, "setup layout rows exceed kLayoutRows");   // 分配超出总行数：编译期就拦下
 
@@ -1182,8 +1206,8 @@ void RunWindow::applyPanels() {
             // 预览条**就是实时画面**——平时放记录流，本地试跑时冻结显示这一次的结果，所以不需要再摆一个 m_pGrid。
             // 画布挪到下面：节点横着一字排开，3 行够用；图像是调参时眼睛停得最久的地方，给大的那一块
             m_pPanelGrid->addWidget(m_pFlowBar,     0, 2, kBarRows, 7);
-            m_pPanelGrid->addWidget(m_pFlowPreview, kBarRows, 2, kImageRows, 7);
-            m_pPanelGrid->addWidget(m_pFlowCanvas,  kBarRows + kImageRows, 2, kCanvasRows, 7);
+            // 20261010 ZJH Q1-13：图像格与画布格按当前工位摆——装配工位换成阶段板与工步追踪（设计 §6），其余照旧预览条与画布
+            placeSetupCenter(true);
             // 右栏：**编辑器那份可编辑的属性面板**（页签「参数｜结果｜流程」），通高，见 placeSetupRightColumn。
             // 本窗口自己那份 m_pProps 是只读的（setReadOnly(true)），调机态不摆它——
             // 两份属性面板同屏会让"我改的是哪一份"变成猜谜
@@ -1193,8 +1217,8 @@ void RunWindow::applyPanels() {
             // ② m_pSetupPanels 那一格在第 ③ 步「流程」上至今是一句占位文字
             //   「（这一步的面板在后续切片中接入）」——要接的就是这块编辑区，现在接上了
             // 20260925 ZJH B8：②「取图」④「判定」两步例外——右栏下半摆这一步自己的面板（见 placeSetupRightColumn）
-            for (QWidget* w : {static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas,
-                               m_pFlowPreview, static_cast<QWidget*>(m_pVerdict)}) {
+            // 20261010 ZJH Q1-13：预览条与画布不在这张名单里了——它们（或阶段板与追踪面板）由 placeSetupCenter 摆并显示
+            for (QWidget* w : {static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, static_cast<QWidget*>(m_pVerdict)}) {
                 if (w) w->show();
             }
             placeSetupRightColumn();
@@ -1447,6 +1471,12 @@ void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNo
         m_pFooter->showHint(strHint, 3000);
         return;
     }
+    // 20261010 ZJH 评审 C1：装配工位的主干工步没有模板设置窗口——那个窗口会就地试跑（真拍照 / 真下发 / 改引擎变量）。
+    // 参数在右栏属性面板改（改了就生效）；拍照模板走拍照位置表
+    if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && vision::isAssemblyStation(*pDef)) {
+        m_pFooter->showHint(tr("装配主干工步没有模板设置：在右栏属性面板改参数，跑用阶段板上的动作按钮"), 4000);
+        return;   // 20261010 ZJH 不发开窗请求
+    }
     // 权限门照旧：要「改参数」能力（工程师 / 管理员）。操作员点了会弹登录框提权，取消就什么都不做
     if (!PermGuard::instance().require(Capability::EditParams)) return;
     if (!bSetup) {
@@ -1520,6 +1550,38 @@ void RunWindow::refreshSetupFacts() {
     // 20260914 ZJH 输出字段勾选是 M1-T4 输出页的事，本切片还没有那份数据，留 0——
     // 于是第 ⑤ 步恒为 Todo，提示语说"可以不勾"，不会误导用户以为界面坏了
     m_pNav->setFacts(facts);
+}
+
+// 20261010 ZJH Q1-13：调机态中央两格（图像 / 画布）按当前工位摆。装配工位（方案里的定义说了算）摆阶段板与工步追踪面板，
+// 其余摆编辑器的预览条与画布。bForce = applyPanels 刚把所有部件摘下藏起，必须重摆；否则只在「装不装配 / 哪个装配工位」变了时才动——
+// 预览条里是原生 HALCON 窗口，每次换工位都藏一下再显示会闪
+void RunWindow::placeSetupCenter(bool bForce) {
+    if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261010 ZJH 只管接管了编辑器的调机态
+    const QString strStation = m_pRail ? m_pRail->currentStation() : QString();         // 20261010 ZJH 当前工位（与编辑区同一个来源）
+    const vision::StationDef* pDef = m_solution.station(strStation);                     // 20261010 ZJH 它的定义
+    assembly::AssemblyDef def;                                                           // 20261010 ZJH 装配定义（读坏了按普通工位摆：画布上看得到它的流程）
+    const bool bAsm = pDef && vision::isAssemblyStation(*pDef) && assembly::assemblyDefOf(*pDef, &def, nullptr);
+    if (bAsm) m_pAsmBoard->setCameraNames(m_solution.cameras.keys());   // 20261010 ZJH Q1-14：拍照位置表的相机候选 = 方案里的相机
+    // 20261010 ZJH 不强制、而且摆法没变（同为普通工位，或同一个装配工位）：不动
+    if (!bForce && bAsm == m_bAsmPlaced && (!bAsm || strStation == m_strAsmPlaced)) {
+        if (bAsm) m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 定义可能改过（拍照位置表）：阶段板跟上
+        return;
+    }
+    // 20261010 ZJH 四个部件先统统摘下藏起，再摆该摆的两个（removeWidget 不动父子关系，预览条里的原生窗口不换父）
+    for (QWidget* w : {m_pFlowPreview, m_pFlowCanvas, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace)}) {
+        if (!w) continue;
+        m_pPanelGrid->removeWidget(w);
+        w->hide();
+    }
+    QWidget* pTop = bAsm ? static_cast<QWidget*>(m_pAsmBoard) : m_pFlowPreview;      // 20261010 ZJH 上格（图像那一格，4 行）
+    QWidget* pBottom = bAsm ? static_cast<QWidget*>(m_pAsmTrace) : m_pFlowCanvas;    // 20261010 ZJH 下格（画布那一格，3 行）
+    if (bAsm) m_pAsmBoard->setStation(strStation, def);                              // 20261010 ZJH 阶段板换到这个装配工位
+    m_pPanelGrid->addWidget(pTop, kSetupBarRows, 2, kSetupImageRows, 7);
+    m_pPanelGrid->addWidget(pBottom, kSetupBarRows + kSetupImageRows, 2, kLayoutRows - kSetupBarRows - kSetupImageRows, 7);
+    pTop->show();
+    pBottom->show();
+    m_bAsmPlaced = bAsm;                                   // 20261010 ZJH 记下此刻的摆法
+    m_strAsmPlaced = bAsm ? strStation : QString();
 }
 
 void RunWindow::placeSetupRightColumn() {
@@ -1847,10 +1909,16 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     m_pFooter->showHint(tr("工位 %1 流程已更新").arg(strStation), 4000);
 }
 
-void RunWindow::reloadStations() {
+void RunWindow::reloadStations(const QString& strHint, const QString& strKeepStation) {
     // 20261006 ZJH BV 对位 P1-6b：与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
     // 评审 m9：组合根在导入之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是导入不是换型
-    rebuildForNewSolution(tr("BV 导入整批换过了工位：编辑区里那份没生效的草稿已作废，画布已按导入后的方案重读"));
+    rebuildForNewSolution(strHint.isEmpty() ? tr("BV 导入整批换过了工位：编辑区里那份没生效的草稿已作废，画布已按导入后的方案重读") : strHint);
+    // 20261010 ZJH 评审 I3：重铺会把左栏选回第一个工位（setStations 的约定）。调用方要留在某个工位（改拍照位置表 = 留在
+    // 装配工位上，阶段板接着显示）就选回去；工位已不在方案里就算了
+    if (strKeepStation.isEmpty() || !m_solution.station(strKeepStation)) return;
+    if (m_pRail->currentStation() == strKeepStation) return;                                  // 20261010 ZJH 本来就在
+    m_pRail->selectStation(strKeepStation);                                                   // 20261010 ZJH 程序化选中（不回发信号）
+    if (m_pRail->currentStation() == strKeepStation) onStationSelected(strKeepStation);       // 20261010 ZJH 选中了：补一次切工位逻辑
 }
 
 void RunWindow::refreshParams() {
@@ -2134,6 +2202,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 排在函数开头：下面那些动作（清过滤器、换相机链路）与编辑区无关，谁先谁后都行，
     // 而放开头能保证任何一条提前 return 的支路也不会漏掉
     syncFlowEditorStation();
+    placeSetupCenter(false);   // 20261010 ZJH Q1-13：换到 / 换走装配工位时，中央两格在阶段板与画布之间切换
     // 20260907 ZJH U1-c Task 3（承接 U1-a 评审修复轮 1 I3 的同一条结论，语义从"解冻"升级成"回实时"）：
     // 切工位一律退出单帧模式。单帧是"把**这个**工位的这一帧看仔细"，换了工位就不再是那一帧、也不再是那个
     // 工位，继续留在单帧态只会让新工位的格子凭空冻着不动，而右栏下面几行已经刷成新工位的数据——正是 I3 那次
@@ -2190,9 +2259,11 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // （见该函数里的注释），意思是"这一站有相机，只是还没收到过任何链路事件"，与切工位那一刻的事实相符
         // 20260925 ZJH A8：闲话按工位定（文件回放 / 「相机 —」占位），但**有相机离线时离线优先**——
         // 原先切到相机来源的工位会把 chip 写成「相机 —」，一台正离线的相机就这样从顶栏上消失了
-        const QString strIdle = vision::frameSourceOf(*pStation).kind != vision::FrameSourceKind::Camera
-                                    ? tr("文件回放（不开相机）")
-                                    : QString();
+        // 20261010 ZJH Q1-13：装配工位（节拍帧源 Tick）也不开相机，但它不是文件回放——单说一句，免得人往文件夹方向查
+        const vision::FrameSourceKind eSrc = vision::frameSourceOf(*pStation).kind;   // 20261010 ZJH 这一站的图从哪来
+        const QString strIdle = eSrc == vision::FrameSourceKind::Tick ? tr("装配节拍（不开相机）")
+                                : eSrc != vision::FrameSourceKind::Camera ? tr("文件回放（不开相机）")
+                                                                          : QString();
         const CameraChip chip = cameraChipOf(m_mapCamOffline, strIdle);
         m_pTopBar->setCameraLink(chip.strText, chip.bOk);
     }

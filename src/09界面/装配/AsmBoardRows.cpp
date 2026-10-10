@@ -1,0 +1,299 @@
+// 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（见头文件）
+#include "AsmBoardRows.h"
+#include "AsmTrunk.h"          // trunkSteps / trunk::k…：主干清单与节点名
+
+#include <QCoreApplication>    // translate：自由函数的翻译入口
+#include <QDateTime>           // 追踪列表的时刻
+#include <QMap>                // 闭环子步按轮归组
+#include <algorithm>           // std::max
+
+namespace quartz::ui {
+
+namespace {
+
+// 20261010 ZJH 阶段名（设计 §4 表头）
+QString stageName(int nStage) {
+    // 20261010 ZJH 四个阶段各一句；越界给数字（主干模板以后多出阶段时不至于空白）
+    switch (nStage) {
+    case 1: return QCoreApplication::translate("AsmBoardRows", "来料预检");             // 20261010 ZJH 阶段 1
+    case 2: return QCoreApplication::translate("AsmBoardRows", "核心装配引导");         // 20261010 ZJH 阶段 2
+    case 3: return QCoreApplication::translate("AsmBoardRows", "机构动作与安全互锁");   // 20261010 ZJH 阶段 3
+    case 4: return QCoreApplication::translate("AsmBoardRows", "贴后质检与自补偿");     // 20261010 ZJH 阶段 4
+    default: break;                                                                    // 20261010 ZJH 越界：落到下面
+    }
+    return QString::number(nStage);   // 20261010 ZJH 越界：原样给数字
+}
+
+// 20261010 ZJH 毫米 / 度四位小数（精度门槛是 0.005，四位才看得出够不够）
+QString num4(double d) { return QString::number(d, 'f', 4); }
+
+// 20261010 ZJH 三元组「(x, y, d°)」
+QString triple(double dX, double dY, double dD) {
+    return QStringLiteral("(%1, %2, %3°)").arg(num4(dX), num4(dY), num4(dD));   // i18n: skip（数字与符号）
+}
+
+// 20261010 ZJH 一次触发里某个节点的记录（没有返回空）
+const assembly::AsmTraceNode* nodeOf(const assembly::AsmTraceEntry* pEntry, const QString& strNode) {
+    if (!pEntry) return nullptr;   // 20261010 ZJH 还没有触发
+    // 20261010 ZJH 按名字找
+    for (const assembly::AsmTraceNode& n : pEntry->vecNodes) {
+        if (n.strNode == strNode) return &n;   // 20261010 ZJH 找到
+    }
+    return nullptr;   // 20261010 ZJH 这一轮的记录里没有它
+}
+
+// 20261010 ZJH 一个节点记录的状态词与语气（卡片与时间轴共用一处，免得两边说法不一样）
+void judgeNode(const assembly::AsmTraceNode& n, QString* pText, ResultTone* pTone) {
+    // 20261010 ZJH 干成了：有原因 = 判不合格（AsmStepTool::done 的约定：成功不写说明），没有 = 合格
+    if (n.status == abi::ToolStatus::Ok) {
+        const bool bOk = n.strErr.isEmpty();                              // 20261010 ZJH 合格
+        *pText = bOk ? QStringLiteral("OK") : QStringLiteral("NG");       // 20261010 ZJH 状态词
+        *pTone = bOk ? ResultTone::Ok : ResultTone::Ng;                   // 20261010 ZJH 绿 / 红
+        return;
+    }
+    *pText = nodeStatusText(n.status, true, true, n.skip);   // 20261010 ZJH 其余与流程清单同一套词（不适用 / 失败 / 超时 / 已停止…）
+    // 20261010 ZJH 语气：没跑与被叫停是中性，超时琥珀，其余干不成是红（与流程清单的 flowRowResultTone 同口径）
+    switch (n.status) {
+    case abi::ToolStatus::Ok: *pTone = ResultTone::Ok; break;            // 20261010 ZJH 上面已返回，这里只为枚举写全
+    case abi::ToolStatus::Skipped:                                        // 20261010 ZJH 不适用 / 已停用：没有新结论
+    case abi::ToolStatus::Aborted: *pTone = ResultTone::Dim; break;      // 20261010 ZJH 被叫停不是判废
+    case abi::ToolStatus::Timeout: *pTone = ResultTone::Warn; break;     // 20261010 ZJH 超时：琥珀
+    case abi::ToolStatus::NotFound:                                       // 20261010 ZJH 没找到
+    case abi::ToolStatus::BadInput:                                       // 20261010 ZJH 输入错
+    case abi::ToolStatus::ConfigError:                                    // 20261010 ZJH 配置错
+    case abi::ToolStatus::Failed: *pTone = ResultTone::Ng; break;        // 20261010 ZJH 失败：红
+    }
+}
+
+// 20261010 ZJH 一个拍照位置的一行：「点 1 · 目标1  (1224.50, 1024.25)  0.500°  分 0.91」；没找到写明
+QString markLine(int nPoint, const assembly::AsmMark& m) {
+    const QString strHead = QCoreApplication::translate("AsmBoardRows", "点 %1 · %2").arg(nPoint).arg(m.strPosition);   // 20261010 ZJH 点号与位置名
+    if (!m.bValid) return QCoreApplication::translate("AsmBoardRows", "%1  没找到").arg(strHead);                       // 20261010 ZJH 这一次没定位成功
+    return QCoreApplication::translate("AsmBoardRows", "%1  (%2, %3)  %4°  分 %5")
+        .arg(strHead, QString::number(m.dX, 'f', 2), QString::number(m.dY, 'f', 2), QString::number(m.dAngle, 'f', 3), QString::number(m.dScore, 'f', 2));   // 20261010 ZJH 像素、角度、分数
+}
+
+}  // namespace
+
+QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
+    QVector<AsmBoardColumn> cols;   // 20261010 ZJH 四列
+    // 20261010 ZJH 先建四个空列（阶段 1–4）
+    for (int nStage = 1; nStage <= 4; ++nStage) {
+        AsmBoardColumn c;                                                           // 20261010 ZJH 一列
+        c.nStage = nStage;                                                          // 20261010 ZJH 阶段号
+        c.strTitle = QStringLiteral("%1 %2").arg(nStage).arg(stageName(nStage));   // i18n: skip（序号 + 已译的阶段名）
+        cols.push_back(c);                                                          // 20261010 ZJH 收下
+    }
+    // 20261010 ZJH 主干清单按阶段分进各列（头节点阶段 0 不进列）
+    for (const assembly::AsmTrunkStep& st : assembly::trunkSteps(def)) {
+        if (st.nStage < 1 || st.nStage > 4) continue;   // 20261010 ZJH 头节点「动作」：阶段板单独摆在列上方
+        AsmBoardItem it;                 // 20261010 ZJH 一格
+        it.bGate = st.bGate;             // 20261010 ZJH 门 / 卡片
+        it.strNode = st.strNode;         // 20261010 ZJH 节点名
+        // 20261010 ZJH 门：标题写明它放行哪些动作（「门·拍目标 · 拍目标 / 全流程」）；卡片：就是节点名
+        if (st.bGate) {
+            QStringList lstActions;   // 20261010 ZJH 动作名
+            for (assembly::AsmAction eA : st.vecActions) lstActions << assembly::actionText(eA);   // 20261010 ZJH 逐个
+            it.strTitle = QStringLiteral("%1 · %2").arg(st.strNode, lstActions.join(QStringLiteral(" / ")));   // i18n: skip（节点名 + 已译的动作名）
+        } else {
+            it.strTitle = st.strNode;   // 20261010 ZJH 卡片标题
+        }
+        cols[st.nStage - 1].vecItems.push_back(it);   // 20261010 ZJH 进它那一列
+    }
+    // 20261010 ZJH 一个工步都没有的列（Q1 主干的来料预检）摆卡槽占位：检测工具放进卡槽在 Q2
+    for (AsmBoardColumn& c : cols) {
+        if (c.vecItems.isEmpty()) c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：来料检测工具放这里（Q2 开放）");
+    }
+    return cols;   // 20261010 ZJH 交回
+}
+
+bool asmIsGate(const QString& strNode) {
+    // 20261010 ZJH 按主干清单认（不另抄一份门名单，模板改了这里自动跟上）
+    for (const assembly::AsmTrunkStep& st : assembly::trunkSteps(assembly::AssemblyDef())) {
+        if (st.bGate && st.strNode == strNode) return true;   // 20261010 ZJH 是门
+    }
+    return false;   // 20261010 ZJH 不是
+}
+
+AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast) {
+    AsmCardState s;                                                   // 20261010 ZJH 结果
+    const assembly::AsmTraceNode* pNode = nodeOf(pLast, strNode);    // 20261010 ZJH 这一轮的记录
+    // 20261010 ZJH 还没有触发 / 这一轮里没有它：「—」
+    if (!pNode) {
+        s.strStatus = QStringLiteral("—");   // i18n: skip（占位符）
+        s.eTone = ResultTone::Dim;
+        return s;
+    }
+    judgeNode(*pNode, &s.strStatus, &s.eTone);                                       // 20261010 ZJH 状态词与语气
+    if (pNode->status != abi::ToolStatus::Skipped) s.strTime = asmUsText(pNode->nUs);   // 20261010 ZJH 跑了才有耗时
+    if (s.eTone == ResultTone::Ng || s.eTone == ResultTone::Warn) s.strWhy = pNode->strErr;   // 20261010 ZJH NG / 失败 / 超时带原因
+    return s;   // 20261010 ZJH 交回
+}
+
+QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, const assembly::AsmTraceEntry* pLast) {
+    QStringList lst;   // 20261010 ZJH 逐行
+    // 20261010 ZJH 拍照：同一用途的全部位置逐行（点号升序）
+    if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject) {
+        const QMap<int, assembly::AsmMark>& map = (strNode == assembly::trunk::kCapTarget) ? view.vars.mapTargets : view.vars.mapObjects;   // 20261010 ZJH 目标 / 对象
+        for (auto it = map.cbegin(); it != map.cend(); ++it) lst << markLine(it.key(), it.value());   // 20261010 ZJH 一个点一行
+        return lst;
+    }
+    // 20261010 ZJH 对位计算：目标轴位 A 与产品偏差 P（算过才有）
+    if (strNode == assembly::trunk::kSolve) {
+        if (!view.vars.bHasOutput) return lst;   // 20261010 ZJH 没算过
+        const align::Axis3& a = view.vars.axisOutput;    // 20261010 ZJH A
+        const align::Pose& p = view.vars.poseProduct;    // 20261010 ZJH P
+        lst << QCoreApplication::translate("AsmBoardRows", "目标轴位 A %1").arg(triple(a.dX, a.dY, a.dD));
+        lst << QCoreApplication::translate("AsmBoardRows", "产品偏差 P %1").arg(triple(p.dX, p.dY, p.dDeg));
+        return lst;
+    }
+    // 20261010 ZJH 闭环对位：最近一次触发里的子步，一轮一行（「第 1 轮  拍对象 12.0 ms · 计算 0.10 ms · 下发并等到位 175.0 ms」）
+    if (strNode == assembly::trunk::kLoop) {
+        const assembly::AsmTraceNode* pNode = nodeOf(pLast, strNode);   // 20261010 ZJH 这一轮的记录
+        if (!pNode) return lst;                                          // 20261010 ZJH 没有
+        QMap<int, QStringList> mapRound;                                 // 20261010 ZJH 轮号 → 子步
+        for (const assembly::AsmTraceSub& sub : pNode->vecSub) mapRound[sub.nRound] << QStringLiteral("%1 %2").arg(sub.strStep, asmUsText(sub.nUs));   // i18n: skip（子步名 + 耗时）
+        // 20261010 ZJH 按轮号升序
+        for (auto it = mapRound.cbegin(); it != mapRound.cend(); ++it) {
+            lst << QCoreApplication::translate("AsmBoardRows", "第 %1 轮  %2").arg(it.key()).arg(it.value().join(QStringLiteral(" · ")));
+        }
+        return lst;
+    }
+    // 20261010 ZJH 复检：残差（复检过才有）
+    if (strNode == assembly::trunk::kRecheck) {
+        if (!view.vars.bHasResidual) return lst;          // 20261010 ZJH 没复检过
+        const align::Pose& r = view.vars.poseResidual;   // 20261010 ZJH 残差
+        lst << QCoreApplication::translate("AsmBoardRows", "残差 %1").arg(triple(r.dX, r.dY, r.dDeg));
+        return lst;
+    }
+    // 20261010 ZJH 动作：本轮动作与来源
+    if (strNode == assembly::trunk::kAction) {
+        if (!pLast) return lst;   // 20261010 ZJH 还没有触发
+        lst << QCoreApplication::translate("AsmBoardRows", "本轮：%1（%2）").arg(assembly::actionText(pLast->eAction), assembly::sourceText(pLast->eSource));
+        return lst;
+    }
+    return lst;   // 20261010 ZJH 门与不认识的节点：没有细节
+}
+
+QString asmLastText(const AsmStatusView& view, ResultTone* pTone) {
+    ResultTone eTone = ResultTone::Dim;   // 20261010 ZJH 语气
+    QString str;                          // 20261010 ZJH 一句话
+    if (!view.bHasRuntime) {
+        // 20261010 ZJH 没装配上：动作发不出去，说清楚怎么办
+        eTone = ResultTone::Warn;
+        str = QCoreApplication::translate("AsmBoardRows", "没装配：启动一次或重装之后才能触发");
+    } else if (view.last.nReqId == 0) {
+        // 20261010 ZJH 开机后还没有动作
+        str = QCoreApplication::translate("AsmBoardRows", "开机后还没有动作");
+    } else {
+        const assembly::AsmCompletion& c = view.last;                       // 20261010 ZJH 最近一次完成
+        const QString strAction = assembly::actionText(c.req.eAction);      // 20261010 ZJH 动作名
+        if (c.bOk) {
+            eTone = ResultTone::Ok;                                         // 20261010 ZJH 绿
+            str = QStringLiteral("%1 OK").arg(strAction);                   // i18n: skip（动作名 + OK）
+        } else {
+            eTone = ResultTone::Ng;   // 20261010 ZJH 红
+            // 20261010 ZJH 判不合格（超限 / 没收敛 / 复检超差，PLC 状态 3）说 NG；干不成（PLC 状态 4）只说错误码的话
+            const bool bJudged = c.eErr == assembly::AsmErr::OverRun || c.eErr == assembly::AsmErr::NotConverged || c.eErr == assembly::AsmErr::RecheckOutOfTol;
+            str = bJudged ? QStringLiteral("%1 NG · %2").arg(strAction, assembly::errText(c.eErr))   // i18n: skip（拼接）
+                          : QStringLiteral("%1 · %2").arg(strAction, assembly::errText(c.eErr));      // i18n: skip（拼接）
+            if (!c.strErr.isEmpty()) str += QStringLiteral(" · ") + c.strErr;                          // 20261010 ZJH 原因
+        }
+        if (c.nLoops > 0) str += QStringLiteral(" · ") + QCoreApplication::translate("AsmBoardRows", "闭环 %1 次").arg(c.nLoops);   // 20261010 ZJH 闭环次数
+        // 20261010 ZJH 偏差：计算 = 产品偏差；复检 / 全流程 = 残差
+        if (c.bHasDev) {
+            const QString strName = (c.req.eAction == assembly::AsmAction::Compute) ? QCoreApplication::translate("AsmBoardRows", "产品偏差")
+                                                                                       : QCoreApplication::translate("AsmBoardRows", "残差");
+            str += QStringLiteral(" · %1 %2").arg(strName, triple(c.poseDev.dX, c.poseDev.dY, c.poseDev.dDeg));   // i18n: skip（拼接）
+        }
+    }
+    if (pTone) *pTone = eTone;   // 20261010 ZJH 交回语气
+    return str;                  // 20261010 ZJH 交回文字
+}
+
+QString asmStateText(const AsmStatusView& view, bool bHooked, ResultTone* pTone) {
+    ResultTone eTone = ResultTone::Warn;   // 20261010 ZJH 除了「空闲」都是要人留意的
+    QString str;                           // 20261010 ZJH 状态词
+    // 20261010 ZJH 按先后：没接上 → 没装配 → 产线停着 → 忙 → 空闲
+    if (!bHooked) {
+        str = QCoreApplication::translate("AsmBoardRows", "没接上");                         // 20261010 ZJH 无头 / 测试宿主
+    } else if (!view.bHasRuntime) {
+        str = QCoreApplication::translate("AsmBoardRows", "没装配");                         // 20261010 ZJH 装配失败或还没装
+    } else if (!view.bLineRunning) {
+        str = QCoreApplication::translate("AsmBoardRows", "产线停着（先按顶栏「启动」）");   // 20261010 ZJH 装上了没起：动作发不出去
+    } else if (view.bBusy) {
+        str = QCoreApplication::translate("AsmBoardRows", "忙");                             // 20261010 ZJH 有动作在跑
+    } else {
+        str = QCoreApplication::translate("AsmBoardRows", "空闲");                           // 20261010 ZJH 可以发
+        eTone = ResultTone::Ok;
+    }
+    if (pTone) *pTone = eTone;   // 20261010 ZJH 交回语气
+    return str;                  // 20261010 ZJH 交回
+}
+
+bool asmCanFire(const AsmStatusView& view) {
+    return view.bHasRuntime && view.bLineRunning && !view.bBusy;   // 20261010 ZJH 装配上、产线在跑、不忙
+}
+
+AsmTraceListRow asmTraceListRow(const assembly::AsmTraceEntry& e) {
+    AsmTraceListRow r;   // 20261010 ZJH 结果
+    r.strTime = e.nWallMs > 0 ? QDateTime::fromMSecsSinceEpoch(e.nWallMs).toString(QStringLiteral("HH:mm:ss")) : QStringLiteral("—");   // i18n: skip（时刻格式）
+    r.strAction = assembly::actionText(e.eAction);   // 20261010 ZJH 动作
+    r.strSource = assembly::sourceText(e.eSource);   // 20261010 ZJH 来源
+    // 20261010 ZJH 结果：等帧超时没跑 / 被中止 / OK / NG
+    if (!e.bHasFrame) {
+        r.strResult = QCoreApplication::translate("AsmBoardRows", "没跑");     // 20261010 ZJH 等帧超时，一个节点都没跑
+        r.eTone = ResultTone::Warn;
+    } else if (e.bAborted) {
+        r.strResult = QCoreApplication::translate("AsmBoardRows", "被中止");   // 20261010 ZJH 停工位 / 中枢中止
+        r.eTone = ResultTone::Dim;
+    } else if (e.bOk) {
+        r.strResult = QStringLiteral("OK");                                    // 20261010 ZJH 合格
+        r.eTone = ResultTone::Ok;
+    } else {
+        r.strResult = QStringLiteral("NG");                                    // 20261010 ZJH 不合格 / 干不成
+        r.eTone = ResultTone::Ng;
+    }
+    r.strCost = e.bHasFrame ? asmUsText(e.nTotalUs) : QStringLiteral("—");   // i18n: skip（占位符）
+    return r;   // 20261010 ZJH 交回
+}
+
+QVector<AsmTimelineBar> asmTimelineBars(const assembly::AsmTraceEntry& e, qint64* pSpanUs) {
+    QVector<AsmTimelineBar> vec;   // 20261010 ZJH 结果
+    qint64 nSpan = 0;              // 20261010 ZJH 最晚结束时刻
+    // 20261010 ZJH 按执行顺序：跑了的工步一条，复合节点的子步跟在它后面
+    for (const assembly::AsmTraceNode& n : e.vecNodes) {
+        if (n.nStartUs < 0 || asmIsGate(n.strNode)) continue;   // 20261010 ZJH 没跑的、门：不上轴
+        AsmTimelineBar b;              // 20261010 ZJH 工步这一条
+        b.strLabel = n.strNode;        // 20261010 ZJH 标签
+        b.nStartUs = n.nStartUs;       // 20261010 ZJH 开始偏移
+        b.nUs = n.nUs;                 // 20261010 ZJH 耗时
+        QString strWord;               // 20261010 ZJH 状态词
+        judgeNode(n, &strWord, &b.eTone);
+        b.strNote = n.strErr.isEmpty() ? strWord : QStringLiteral("%1 · %2").arg(strWord, n.strErr);   // i18n: skip（拼接）
+        vec.push_back(b);
+        nSpan = std::max(nSpan, n.nStartUs + n.nUs);   // 20261010 ZJH 更新最晚结束
+        // 20261010 ZJH 子步（闭环对位的每轮拍对象 / 计算 / 下发并等到位）
+        for (const assembly::AsmTraceSub& sub : n.vecSub) {
+            AsmTimelineBar c;                                                                                          // 20261010 ZJH 子步这一条
+            c.strLabel = QCoreApplication::translate("AsmBoardRows", "第 %1 轮 · %2").arg(sub.nRound).arg(sub.strStep);   // 20261010 ZJH 标签
+            c.nStartUs = sub.nStartUs;                                                                                 // 20261010 ZJH 开始偏移
+            c.nUs = sub.nUs;                                                                                           // 20261010 ZJH 耗时
+            c.bSub = true;                                                                                             // 20261010 ZJH 缩进画
+            c.eTone = sub.bOk ? ResultTone::Ok : ResultTone::Ng;                                                       // 20261010 ZJH 子步结论
+            c.strNote = sub.strNote;                                                                                   // 20261010 ZJH 偏差、轴位、失败原因
+            vec.push_back(c);
+            nSpan = std::max(nSpan, sub.nStartUs + sub.nUs);   // 20261010 ZJH 更新最晚结束
+        }
+    }
+    if (pSpanUs) *pSpanUs = nSpan;   // 20261010 ZJH 交回满刻度
+    return vec;                      // 20261010 ZJH 交回
+}
+
+QString asmUsText(qint64 nUs) {
+    const double dMs = static_cast<double>(nUs) / 1000.0;   // 20261010 ZJH 微秒 → 毫秒
+    // 20261010 ZJH ≥ 1 ms 一位小数，不到 1 ms 两位（门、计算这类几十微秒的也看得出来）
+    return QStringLiteral("%1 ms").arg(dMs, 0, 'f', dMs >= 1.0 ? 1 : 2);   // i18n: skip（数字 + 单位）
+}
+
+}  // namespace quartz::ui

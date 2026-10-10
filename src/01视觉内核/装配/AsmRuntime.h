@@ -1,0 +1,103 @@
+#pragma once
+// 20261010 ZJH Q1-5 装配运行时（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、裁定 Q1-c）。
+// 一个装配工位一个运行时：装着这个工位的服务——定义、引擎变量（当前品种）、标定、位置端口、运动输出、工步追踪。
+// 主干工步（进程内内置工具）按 RunContext::strStation 从运行时目录取它，不经插件 ABI（ADR 0002）。
+// 线程：工位线程跑工步、调追踪钩子；界面线程读快照、切品种；组合根在装配期设端口与运动输出（工位启动之前）
+#include "AsmMotion.h"
+#include "AsmCalibStore.h"
+#include "AsmTrace.h"
+#include "AsmVars.h"
+#include "AssemblyDef.h"
+#include "RunRecord.h"         // vision::RunRecord（一轮结束钩子）
+#include <QHash>
+#include <QMap>
+#include <QMutex>
+#include <QString>
+#include <QStringList>
+#include <atomic>
+#include <functional>   // 20261010 ZJH 评审 I2：品种出口
+#include <memory>
+
+namespace quartz::align {
+class IPositionPort;
+}
+
+namespace quartz::assembly {
+
+class AsmRuntime {
+public:
+    // 20261010 ZJH strDataDir = recipes/assembly/<工位>（引擎变量与标定都在这里）
+    AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir);
+
+    // 20261010 ZJH 读引擎变量（当前品种）与标定；读坏的只告警（工位照常能用），总返回 true
+    bool open(QStringList* pWarnings);
+
+    const QString& station() const { return m_strStation; }
+    AssemblyDef def() const;                                  // 定义（拷贝）
+    void setDef(const AssemblyDef& def);                      // 换定义（超限、平台等非结构改动即时生效；拍照位置表改了要重装，组合根负责）
+    // 切品种：换一份引擎变量；越界拒绝、不改。真换了就通知品种出口（eSource = 谁换的，审计用）
+    bool selectProduct(int nIndex, QString* pErr, AsmSource eSource = AsmSource::Manual);
+    // 20261010 ZJH 评审 I2：品种出口——真换了品种时调（任意线程；组合根据此把当前品种写回方案、记审计。不许阻塞、不许碰界面）
+    using ProductChangedFn = std::function<void(int nProduct, const QString& strOld, const QString& strNew, AsmSource eSource)>;
+    void setProductChangedFn(ProductChangedFn fn);
+    AsmVarsStore& vars() { return m_vars; }
+    AsmCalibStore& calib() { return m_calib; }
+    AsmTraceRing& trace() { return m_trace; }
+
+    // 20261010 ZJH 服务：工位启动之前设，之后只读（端口与运动输出的寿命由组合根保证长于运行时的使用）
+    void setPositionPort(align::IPositionPort* pPort);
+    align::IPositionPort* positionPort() const;
+    void setMotion(std::shared_ptr<IAsmMotion> pMotion);
+    IAsmMotion* motion() const;
+
+    // 20261010 ZJH 追踪钩子（工位线程上调）
+    void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);       // 动作节点调：这一轮是哪个动作、谁触发的
+    void noteNodeStart(quint64 nRunSeq, const QString& strNode);                   // 运行器「节点开始」钩子
+    // 20261010 ZJH 评审 C1：这一次调用是不是装配工位的运行器跑的（运行器的「节点开始」钩子刚在本线程上为这个节点、这一轮登记过）。
+    // 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）
+    bool isProductionCall(quint64 nRunSeq, const QString& strNode) const;
+    void noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub);  // 复合节点调：一个子步（nStartUs 为绝对 nowUs，成条时换算成偏移）
+    void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环；引擎变量这一轮改过就落一次盘（裁定 Q1-h）
+    void setPersist(bool bOn);                                                     // 一轮结束落不落盘（缺省落；性能评测关掉，只量框架开销）
+
+private:
+    // 20261010 ZJH 一轮还没结束时攒着的追踪
+    struct Pending {
+        AsmAction                              eAction = AsmAction::None;      // 动作
+        AsmSource                              eSource = AsmSource::Unknown;   // 来源
+        QHash<QString, qint64>                 mapStartUs;                     // 节点 → 开始时刻（绝对 nowUs）
+        QHash<QString, QVector<AsmTraceSub>>   mapSubs;                        // 节点 → 子步（开始为绝对 nowUs）
+        qint64                                 nFirstUs = -1;                  // 本轮第一个开跑节点的时刻
+    };
+    Pending& pendingOf(quint64 nRunSeq);   // 取 / 建（锁内调）
+
+    QString                            m_strStation;   // 工位名
+    mutable QMutex                     m_mutex;        // 保护 m_def、m_mapPending、服务指针
+    AssemblyDef                        m_def;          // 定义
+    AsmVarsStore                       m_vars;         // 引擎变量
+    AsmCalibStore                      m_calib;        // 标定
+    AsmTraceRing                       m_trace;        // 追踪环
+    align::IPositionPort*              m_pPort = nullptr;   // 位置端口（借用）
+    std::shared_ptr<IAsmMotion>        m_pMotion;      // 运动输出
+    QMap<quint64, Pending>             m_mapPending;   // 轮次 → 攒着的追踪（最多留 8 轮，防没收尾的轮次越攒越多）
+    std::atomic<bool>                  m_bPersist{true};        // 一轮结束落盘
+    ProductChangedFn                   m_fnProductChanged;      // 20261010 ZJH 评审 I2：品种出口（m_mutex 保护）
+    const quint64                      m_nInstance;             // 20261010 ZJH 评审 C1：实例编号（进程内唯一；线程标记认它不认地址——地址会被下一个对象复用）
+    std::atomic<quint64>               m_nSavedRevision{0};     // 上次落盘（或读入）时引擎变量的改动计数
+};
+
+// 20261010 ZJH 运行时目录：工位名 → 运行时。组合根装配时加、拆时删；工步按工位名取
+class AsmRuntimeDirectory {
+public:
+    void add(std::shared_ptr<AsmRuntime> pRuntime);
+    void remove(const QString& strStation);
+    std::shared_ptr<AsmRuntime> runtime(const QString& strStation) const;
+    QStringList stations() const;
+    void clear();
+
+private:
+    mutable QMutex                                    m_mutex;   // 保护 m_map
+    QHash<QString, std::shared_ptr<AsmRuntime>>       m_map;     // 工位名 → 运行时
+};
+
+}   // namespace quartz::assembly

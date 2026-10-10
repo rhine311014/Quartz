@@ -287,8 +287,9 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
     // ---- 定这张图的命运（评审 v2 R11：先定、再插行、再交写）----
     // 20260927 ZJH 抽样计数器是原子，decideImage 要普通指针：读出来算、再写回（同一工位同时只有一条线程在跑，读改写不会交错）
     quint64 nCount = pCounter ? pCounter->load() : 0;
-    const vision::ImageDecision d = vision::decideImage(cfg.policyFor(rec.strStation), rec.bOk, rec.bHasFrame && rec.pFrame != nullptr,
-                                                        rec.report.bAborted, &nCount);
+    // 20261010 ZJH Q1 装配工位：节拍帧有帧没像素（hoImage 没初始化）——按「没有图」定命运，不拿空图去写盘（写不了还会算一张失败的图）
+    const bool bHasPixels = rec.bHasFrame && rec.pFrame != nullptr && rec.pFrame->hoImage.IsInitialized();
+    const vision::ImageDecision d = vision::decideImage(cfg.policyFor(rec.strStation), rec.bOk, bHasPixels, rec.report.bAborted, &nCount);
     if (pCounter) pCounter->store(nCount);
     ImageState state = ImageState::None;
     QString strRel;

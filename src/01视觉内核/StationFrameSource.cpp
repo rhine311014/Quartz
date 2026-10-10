@@ -15,6 +15,12 @@ constexpr double kFpsMax = 200.0;
 
 StationFrameSource frameSourceOf(const StationDef& def) {
     StationFrameSource out;   // 缺省即 Camera + 空节点名 + 10 fps，下面只在真找到图像源节点时改写
+    // 20261010 ZJH Q1 装配工位（裁定 Q1-a）：自己不取图（拍照委托给位置工位），帧只是「这一轮开跑」的节拍。
+    // 先于图像源判定：装配工位的流程里本来就不放图像源，放了也不按它取图
+    if (isAssemblyStation(def)) {
+        out.kind = FrameSourceKind::Tick;   // 20261010 ZJH 节拍
+        return out;                         // 20261010 ZJH 不再看节点
+    }
     for (const FlowNode& node : def.flow.nodes) {
         if (node.strType != QStringLiteral("ImageSource")) continue;   // 只认图像源节点，别的类型不参与判定
         out.strNode = node.strName;                                    // 点名是哪个节点决定的来源（日志/界面要说清楚）

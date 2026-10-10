@@ -208,6 +208,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 放中心而不是 (0,0)：画布可能已被用户平移/缩放到别处，加在 (0,0) 会落到视野外，用户以为没加上。
     // 中文名从目录取（与拖放路径 FlowCanvas::dropEvent 同一来源），addNode 内部会把重名自动编号
     connect(m_pToolBar, &EditorToolBar::addToolClicked, this, [this] {
+        if (refuseIfStructLocked()) return;   // 20261010 ZJH Q1-13：装配主干锁定，不加节点（在弹选工具框之前拦）
         QString strType;
         ToolPurpose purpose = ToolPurpose::Presence;
         const ToolPicker::PickResult res = ToolPicker::pickOrWizard(this, &strType, &purpose);
@@ -276,9 +277,16 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 信号一直在发（FlowListView.cpp 双击那段），只有画布那一路接了，双击清单什么都不发生
     connect(m_pFlowList, &FlowListView::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
     // 20260925 ZJH A4：清单右键新增「停用/启用」，与卡片勾选框、画布右键走**同一个**画布方法（命令 + 重画 + 播报）
-    connect(m_pFlowList, &FlowListView::enableToggleRequested, m_pCanvas, &FlowCanvas::setNodeEnabledInteractive);
-    connect(m_pFlowList, &FlowListView::deleteRequested, m_pCanvas, &FlowCanvas::deleteNode);
-    connect(m_pFlowList, &FlowListView::renameRequested, m_pCanvas, &FlowCanvas::renameNodeInteractive);
+    // 20261010 ZJH Q1-13：停用 / 删除 / 改名先过装配主干的锁（锁着只在顶栏说原因，不改模型）
+    connect(m_pFlowList, &FlowListView::enableToggleRequested, this, [this](const QString& strNode, bool bEnable) {
+        if (!refuseIfStructLocked()) m_pCanvas->setNodeEnabledInteractive(strNode, bEnable);
+    });
+    connect(m_pFlowList, &FlowListView::deleteRequested, this, [this](const QString& strNode) {
+        if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode);
+    });
+    connect(m_pFlowList, &FlowListView::renameRequested, this, [this](const QString& strNode) {
+        if (!refuseIfStructLocked()) m_pCanvas->renameNodeInteractive(strNode);
+    });
     // 20260925 ZJH B2（Ruling B2）：改名前点名「其它配方里存着这个节点的参数」，让用户定。
     // 不替他去改那些没加载的配方文件（那是 Ruling 里明确不做的事）
     m_pCanvas->setRenameGuard([this](const QString& strOld, const QString& strNew) {
@@ -295,8 +303,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
                        .arg(lst.size()).arg(strOld, strNames, strNew),
                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     });
-    connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, true); });
-    connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { m_pCanvas->reorderInChain(strNode, false); });
+    connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, true); });     // 20261010 ZJH Q1-13：过锁
+    connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, false); });  // 20261010 ZJH Q1-13：过锁
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -367,7 +375,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         auto* pScRename = new QShortcut(keys::rename(), pHost);
         pScRename->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pScRename, &QShortcut::activated, this, [this, onKeyForNode] {
-            onKeyForNode([this](const QString& s) { m_pCanvas->renameNodeInteractive(s); });
+            onKeyForNode([this](const QString& s) { if (!refuseIfStructLocked()) m_pCanvas->renameNodeInteractive(s); });   // 20261010 ZJH Q1-13：过锁
         });
         auto* pScRunTo = new QShortcut(keys::runTo(), pHost);
         pScRunTo->setContext(Qt::WidgetWithChildrenShortcut);
@@ -386,7 +394,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         auto* pScDel = new QShortcut(keys::remove(), m_pFlowList);
         pScDel->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pScDel, &QShortcut::activated, this, [this, onKeyForNode] {
-            onKeyForNode([this](const QString& s) { m_pCanvas->deleteNode(s); });
+            onKeyForNode([this](const QString& s) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(s); });   // 20261010 ZJH Q1-13：过锁
         });
     }
 
@@ -1307,6 +1315,25 @@ void FlowEditController::openStation(const QString& strStation, const QString& s
     surfaceSelf();
 }
 
+void FlowEditController::focusNode(const QString& strStation, const QString& strNode) {
+    if (strStation.isEmpty() || strNode.isEmpty()) return;   // 20261010 ZJH 没指定：什么都不做
+    // 20261010 ZJH 换了工位：走 openStation 的草稿仲裁（脏了问三选一），它自己会选中节点
+    if (strStation != m_strStation) {
+        openStation(strStation, strNode);
+        return;
+    }
+    // 20261010 ZJH 同一工位：只选中，不重载（openStation 在草稿干净时会重载、清掉撤销栈）。与 openStation 带节点那两句同法：
+    // 属性面板指过去 + 画布（装配工位时藏着）与流程清单同步选中
+    showNodeIfApplied(strNode);
+    m_pCanvas->selectNode(strNode);
+}
+
+bool FlowEditController::refuseIfStructLocked() {
+    if (m_strStructLock.isEmpty()) return false;   // 20261010 ZJH 没锁
+    m_pToolBar->setHint(m_strStructLock, true);    // 20261010 ZJH 锁着：顶栏说原因（不弹框）
+    return true;                                   // 20261010 ZJH 拦下
+}
+
 bool FlowEditController::isLocalStation(const QString& strStation) const {
     // 20260907 ZJH 与构造函数里喂给 setStations 的那份表同一个判据（strExecutor=="local"），不另存一份
     // 副本——方案在运行期理论上可以被换（S3/S4 的从机接管），现问一次永远不会过期
@@ -1446,6 +1473,11 @@ void FlowEditController::loadStation(const QString& strStation) {
     leaveLocalResult();
 
     const vision::StationDef* pDef = m_solution.station(strStation);
+    // 20261010 ZJH Q1-13：装配工位的主干由拍照位置表生成、锁定（设计 §4）——这里的增删 / 改名 / 移动 / 停用一律拦下，只改参数。
+    // 不拦的话改动会写进方案，下次装配核主干与生成器不一致就整工位拒装
+    m_strStructLock = (pDef && vision::isAssemblyStation(*pDef))
+                          ? tr("装配主干是锁定的：结构由拍照位置表生成，这里只能改参数（点阶段板上的卡片）")
+                          : QString();
     if (pDef) {
         m_model.load(pDef->flow, m_registry);
     } else {
@@ -1857,6 +1889,12 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
 
 void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin,
                                   const QString& strHintPrefix) {
+    // 20261010 ZJH 评审 C1：装配工位不在编辑区跑（试跑 / 跑到这里 / 单跑 / 自动重跑同一个入口）。
+    // 装配工步会真拍照、真下发轴位、改引擎变量，编辑区这条路不经动作握手也不进工步追踪——一律交给阶段板的动作按钮
+    if (!m_strStructLock.isEmpty()) {
+        m_pToolBar->setHint(tr("装配工位不在编辑区试跑：用阶段板上的动作按钮跑（拍目标 / 拍对象 / 计算 / 复检 / 全流程）"), true);
+        return;   // 20261010 ZJH 拒绝：什么都不跑
+    }
     // 20260909 ZJH 第一道闸：草稿自身的结构与类型，与 applyTopology 用的是同一个 validate。不过就地拒绝——
     // 一份自己都过不了校验的草稿（成环、名字重复、算子没注册）连 instantiate 都不用试，报的错还更难懂
     QString strErr;

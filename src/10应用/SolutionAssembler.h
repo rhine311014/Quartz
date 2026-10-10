@@ -16,6 +16,7 @@
 #include "Solution.h"
 #include "StationRunner.h"
 #include "ToolRegistry.h"
+#include <QMap>                 // 20261010 ZJH Q1 装配：m_mapExtraTeardown
 #include <QMutex>               // 20260905 ZJH S2-b：m_cameraCtrlMutex/m_statsMutex
 #include <QPair>
 #include <QString>
@@ -191,6 +192,12 @@ public:
     // 放掉手里的 StationRunner*」——每次重装都会整批换掉工位对象，引擎拿着旧指针就是悬空。在调用 stopAll / build 的线程上调；
     // 钩子里不得再调 stopAll / build（重入会被跳过并记错误）。钩子捕获的对象若先于本装配器析构（析构会调 stopAll），必须先挂空函数摘掉
     void setBeforeTeardownHook(std::function<void()> fn) { m_fnBeforeTeardown = std::move(fn); }
+    // 20261010 ZJH Q1 装配：再挂几个拆工位钩子（按键区分，与上面对位引擎那个并存；同键覆盖、空函数 = 摘掉）。
+    // 调用时机与契约同上：先调上面那个，再按键序调这些
+    void setExtraTeardownHook(const QString& strKey, std::function<void()> fn) {
+        if (fn) m_mapExtraTeardown.insert(strKey, std::move(fn));
+        else m_mapExtraTeardown.remove(strKey);
+    }
     // 20261006 ZJH BV 对位评审 F2：装配代次（尾部追加）。每次 build() 开头（拆工位钩子之后、清容器之前）加一，成败都加——
     // 上一代的工位、相机、通道对象此刻起都可能已被析构。借用它们的组合根部件在自己 build 时记下代次，启动前核对，不一致就拒绝
     //（例：重装时装配器 build 成功、后面的主从接线失败，对位接线没跟着重建，手里的通道指针已悬空）。控制线程读
@@ -303,6 +310,7 @@ private:
     // 20261005 ZJH BV 对位 P1-4A：拆工位前的钩子与它的重入闸（都只在控制线程读写，同 m_fnBeforeStart）
     void runBeforeTeardownHook();                    // 20261005 ZJH 调钩子：没挂就什么都不做；钩子里重入 stopAll / build 时跳过
     std::function<void()>                                        m_fnBeforeTeardown;
+    QMap<QString, std::function<void()>>                         m_mapExtraTeardown;   // 20261010 ZJH Q1 装配：按键挂的拆工位钩子（只在控制线程读写）
     bool                                                         m_bInTeardownHook = false;
     quint64                                                      m_nBuildGeneration = 0;   // 20261006 ZJH BV 对位评审 F2：装配代次（build 开头加一，只在控制线程读写）
 };

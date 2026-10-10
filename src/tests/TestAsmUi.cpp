@@ -1,0 +1,567 @@
+// 20261010 ZJH Q1-13 装配界面冒烟用例（正式 doctest；做法照 TestAlignUi：自己这个 exe 带 `--asm-ui-child <场景> <根目录>` 起子进程，
+// 子进程里 QApplication + offscreen + 真部件（运行窗口 + 真编辑器 + 阶段板 + 追踪面板），结论打到标准输出、std::_Exit 退出；
+// 设置写到独立组织名、根目录一律临时目录，不碰用户现场）。
+//
+// 后端是真的：装配运行时 + 触发中枢 + 工位运行器（节拍帧）跑真主干（真条件插件 + 五个内置工步），位置端口用像素级虚拟平台（AsmScenePort），
+// 运动用仿真平台——所以「按全流程」走的是与产线同一条路：中枢 → 运行器 → 主干 → 回复，追踪由运行器的两个钩子记下。
+//
+// 场景：
+//   board    调机态选中装配工位：编辑器的图像格与画布格换成阶段板与追踪面板；四列 / 五个门标题 / 六张卡片；
+//            点「对位计算」卡片 → 编辑器选中它、属性面板显示它；按「全流程」→ 忙时动作按钮灰、追踪面板出一条、时间轴条数与追踪一致、
+//            卡片状态与逐行细节、最近结果 OK
+//   switch   调机态在装配工位与普通工位之间来回切：阶段板 / 画布按工位换，切回来照样在
+//   lock     装配工位的主干锁定：流程清单删 / 改名 / 移动 / 停用都不改方案，编辑器顶栏说明原因
+//   table    拍照位置表（Q1-14）：四行、随动不可选并提示 Q10；换相机 → 停手应用（经 fnApplyTable：方案里的表、主干、审计跟上）；
+//            改成不合法（点 1 两个对象）→ 不应用、说原因；改回与方案一致 → 不重复应用；加到 16 行「加一行」灰、删到 1 行「删这一行」灰
+#include <doctest/doctest.h>
+
+#include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
+#include "AsmPositionTable.h"    // 被测：拍照位置表（Q1-14）
+#include "Logger.h"              // 子进程里收审计行
+#include "AsmRuntime.h"          // 运行时
+#include "AsmSimStage.h"         // 仿真平台
+#include "AsmStageBoard.h"       // 被测：阶段板
+#include "AsmTestSupport.h"      // AsmVirtualScene / AsmScenePort：像素级虚拟平台
+#include "AsmToolRegistry.h"     // 注册五个内置工具
+#include "AsmTracePanel.h"       // 被测：工步追踪面板
+#include "AsmTriggerHub.h"       // 触发中枢
+#include "AsmTrunk.h"            // 主干
+#include "AppMode.h"             // 调机态
+#include "AppSettings.h"         // 设置作用域（子进程写临时目录）
+#include "EditorToolBar.h"       // 编辑器顶栏（锁定的说明）
+#include "FlowEditController.h"  // 真编辑器
+#include "FlowListView.h"        // 流程清单（锁定场景发它的请求信号）
+#include "FrameClock.h"          // 节拍器
+#include "Paths.h"               // 子进程根目录
+#include "PermGuard.h"           // 工程师登录
+#include "PluginHost.h"          // 条件插件
+#include "PropertyPanel.h"       // 属性面板（点卡片后显示的节点）
+#include "RailBar.h"             // 左栏（切工位）
+#include "RunWindow.h"           // 被测：运行画面
+#include "Solution.h"            // 内存方案
+#include "StationRunner.h"       // 工位运行器
+#include "Theme.h"               // 主题设置作用域
+#include "ToolRegistry.h"        // 注册表
+
+#include <QApplication>
+#include <QJsonObject>
+#include <QMutex>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QLabel>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QTemporaryDir>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+
+#ifdef _WIN32
+#include <crtdbg.h>    // 20261010 ZJH Debug CRT 的报告方式（断言不弹框）
+#include <windows.h>   // 20261010 ZJH SetErrorMode：崩溃不弹 WER 对话框
+#endif
+
+using namespace quartz::ui;
+namespace qv = quartz::vision;
+namespace qa = quartz::assembly;
+
+namespace {
+
+int g_nFails = 0;   // 20261010 ZJH 子进程里失败的检查数
+
+// 20261010 ZJH 子进程里的检查：打一行、记失败
+void expect(bool bOk, const char* szWhat) {
+    std::printf("%s %s\n", bOk ? "ok  " : "FAIL", szWhat);
+    std::fflush(stdout);
+    if (!bOk) ++g_nFails;
+}
+
+// 20261010 ZJH 推事件循环（含 deleteLater）
+void pump(int nMs) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+}
+
+// 20261010 ZJH 推事件循环直到条件成立或超时；返回条件最后的值
+bool pumpUntil(const std::function<bool()>& fn, int nTimeoutMs) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nTimeoutMs) {
+        if (fn()) return true;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return fn();
+}
+
+const QString kAsm = QStringLiteral("装配1");      // 20261010 ZJH 装配工位名
+const QString kPlain = QStringLiteral("检测1");    // 20261010 ZJH 普通工位名（切换场景）
+
+// 20261010 ZJH Q1-14：子进程里收审计行（日志单例接一个内存收集器；子进程 _Exit 退出，不复位）——同 TestBvTemplateUi 的 ChildAuditSink
+struct AsmChildAuditSink : quartz::foundation::ILogSink {
+    void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+    QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }   // 20261010 ZJH 拷一份
+    mutable QMutex mutex;   // 20261010 ZJH 护 lines
+    QStringList lines;      // 20261010 ZJH 收到的行
+};
+std::shared_ptr<AsmChildAuditSink> g_pAudit;   // 20261010 ZJH 收集器（子进程入口接上）
+
+// 20261010 ZJH 审计行里含 strKey 的条数
+int auditCount(const QString& strKey) {
+    quartz::foundation::Logger::instance().flush();   // 20261010 ZJH 等写线程排空
+    int n = 0;
+    if (!g_pAudit) return 0;
+    for (const QString& s : g_pAudit->snapshot()) {
+        if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) ++n;
+    }
+    return n;
+}
+
+// 20261010 ZJH 台架：真后端 + 真界面
+struct AsmUiRig {
+    QTemporaryDir tmp;                                                   // 20261010 ZJH 引擎变量与标定的临时根
+    quartz::test::AsmVirtualScene scene;                                 // 20261010 ZJH 世界
+    std::shared_ptr<qa::AsmSimStage> pStage;                             // 20261010 ZJH 仿真平台
+    std::unique_ptr<quartz::test::AsmScenePort> pPort;                   // 20261010 ZJH 场景位置端口
+    std::shared_ptr<qa::AsmRuntimeDirectory> pDir = std::make_shared<qa::AsmRuntimeDirectory>();
+    qv::ToolRegistry registry;                                           // 20261010 ZJH 注册表
+    qv::PluginHost host;                                                 // 20261010 ZJH 条件插件（常驻）
+    qa::AssemblyDef def;                                                 // 20261010 ZJH 装配定义（两点、四个位置）
+    std::shared_ptr<qa::AsmRuntime> pRt;                                 // 20261010 ZJH 运行时
+    qv::Solution sol = qv::Solution::makeEmpty(QStringLiteral("asm-ui"));   // 20261010 ZJH 内存方案
+    std::unique_ptr<qv::StationRunner> pRunner;                          // 20261010 ZJH 装配工位的运行器
+    std::unique_ptr<qv::FrameClock> pClock;                              // 20261010 ZJH 节拍器
+    std::unique_ptr<qa::AsmRunnerPort> pRunPort;                         // 20261010 ZJH 中枢 → 运行器
+    std::unique_ptr<qa::AsmTriggerHub> pHub;                             // 20261010 ZJH 触发中枢
+    std::unique_ptr<FlowEditController> pEditor;                         // 20261010 ZJH 真编辑器
+    std::unique_ptr<RunWindow> pWin;                                     // 20261010 ZJH 运行画面
+    int nApplied = 0;                                                    // 20261010 ZJH Q1-14：改表钩子真改成的次数
+    bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
+
+    AsmUiRig() {
+        // 20261010 ZJH 两点场景、仿真平台、场景端口
+        scene.setupPoints(2, 0.3, -0.2, 0.8);
+        def.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};   // 20261010 ZJH 评审 I2：两个品种（改表不把品种写回去）
+        pStage = std::make_shared<qa::AsmSimStage>(qa::AsmSimDef());
+        pPort = std::make_unique<quartz::test::AsmScenePort>(&scene, pStage);
+        for (int p = 1; p <= 2; ++p) {
+            for (bool bTarget : {true, false}) {
+                qa::AsmPosition pos;
+                pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+                pos.strCamera = QStringLiteral("相机%1").arg(p);
+                pos.eRole = bTarget ? qa::AsmRole::Target : qa::AsmRole::Object;
+                pos.nPoint = p;
+                pos.strStation = kAsm + QStringLiteral("·") + pos.strName;
+                def.vecPositions.push_back(pos);
+                pPort->bind(pos.strStation, p, p, bTarget);
+            }
+        }
+        // 20261010 ZJH 运行时：真标定、位置端口、仿真运动
+        pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, tmp.path() + QStringLiteral("/装配1"));
+        QStringList lstWarn;
+        pRt->open(&lstWarn);
+        for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalib(pos.strName, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        pRt->setPositionPort(pPort.get());
+        pRt->setMotion(pStage);
+        pDir->add(pRt);
+        // 20261010 ZJH 注册表：条件插件 + 五个内置工具
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+        QString strErr;
+        if (!qa::registerAssemblyTools(registry, pDir, &strErr)) { std::printf("FAIL register: %s\n", qPrintable(strErr)); return; }
+        // 20261010 ZJH 方案：三台相机（拍照位置表的相机候选；改表要求相机在方案里）、一个普通工位 + 装配工位。
+        // 评审 I3：普通工位排在前面（现场多半是检测工位在前）——改表重铺之后要停在装配工位上，不能跳回第一个
+        for (int k = 1; k <= 3; ++k) sol.cameras.insert(QStringLiteral("相机%1").arg(k), QJsonObject());
+        qv::StationDef plain;
+        plain.strName = kPlain;
+        plain.strExecutor = QStringLiteral("local");
+        plain.trigger = qv::TriggerMode::Software;
+        sol.stations.push_back(plain);
+        qv::StationDef st;
+        st.strName = kAsm;
+        st.strExecutor = QStringLiteral("local");
+        st.trigger = qv::TriggerMode::Software;
+        st.flow = qa::generateTrunk(def, nullptr);
+        qa::storeAssemblyDef(&st, def);
+        sol.stations.push_back(st);
+        // 20261010 ZJH 装配工位的运行器 + 节拍器 + 中枢（与组合根同一种接法）
+        pRunner = std::make_unique<qv::StationRunner>(st, registry);
+        pClock = std::make_unique<qv::FrameClock>(kAsm, 10.0, quartz::abi::TriggerSource::Software);
+        pClock->setAssemblyTick(true);
+        qv::StationRunner* pR = pRunner.get();
+        if (!pClock->start([pR](const quartz::abi::FramePtr& p) { pR->queue().push(p); }, false, &strErr)) { std::printf("FAIL clock: %s\n", qPrintable(strErr)); return; }
+        qv::FrameClock* pC = pClock.get();
+        pRunner->setTriggerFn([pC] { return pC->tick(); });
+        auto pRtCopy = pRt;
+        pRunner->setNodeStartFn([pRtCopy](quint64 s, const QString& n) { pRtCopy->noteNodeStart(s, n); });
+        pRunner->setRunDoneFn([pRtCopy](const qv::RunRecord& r) { pRtCopy->finishRun(r); });
+        if (!pRunner->start(&strErr)) { std::printf("FAIL runner: %s\n", qPrintable(strErr)); return; }
+        pRunPort = std::make_unique<qa::AsmRunnerPort>(pRunner.get());
+        pHub = std::make_unique<qa::AsmTriggerHub>(pRt, pRunPort.get());
+        // 20261010 ZJH 界面：运行画面接管编辑器、接装配钩子
+        pWin = std::make_unique<RunWindow>(sol, registry, QVector<qv::PluginRecord>());
+        pEditor = std::make_unique<FlowEditController>(sol, registry, QString());
+        pWin->setFlowEditor(pEditor.get());
+        AssemblyHooks hooks;
+        qa::AsmTriggerHub* pH = pHub.get();
+        hooks.fnFire = [pH](const QString& strSt, qa::AsmAction eA, QString* pErr) {
+            if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no hub"); return false; }
+            quint64 nReq = 0;
+            qa::AsmErr eErr = qa::AsmErr::None;
+            return pH->fire(qa::AsmRequest{eA, qa::AsmSource::Manual, -1, 0}, &nReq, &eErr, pErr);
+        };
+        hooks.fnStatus = [pH, pRtCopy](const QString& strSt) {
+            AsmStatusView v;
+            if (strSt != kAsm) return v;
+            v.bHasRuntime = true;
+            v.bLineRunning = true;   // 20261010 ZJH 台架的运行器起着
+            v.bBusy = pH->busy();
+            const qa::AssemblyDef d = pRtCopy->def();
+            v.lstProducts = d.lstProducts;
+            v.nProduct = d.nProduct;
+            v.strProduct = d.productName();
+            v.last = pH->last();
+            v.nTraceRev = pRtCopy->trace().revision();
+            v.vars = pRtCopy->vars().snapshot();
+            return v;
+        };
+        hooks.fnTrace = [pRtCopy](const QString& strSt) {
+            return strSt == kAsm ? pRtCopy->trace().snapshot() : QVector<qa::AsmTraceEntry>();
+        };
+        // 20261010 ZJH Q1-14：改表——与组合根同一个改表函数（重生成主干、增删位置工位、记审计），之后运行画面重铺；不重装运行（台架没有装配器）
+        // 20261010 ZJH 评审 I2 / I3：钩子只收位置行（品种等取方案现行那份）；重铺时留在装配工位上
+        hooks.fnApplyTable = [this](const QString& strSt, const QVector<qa::AsmPosition>& vecRows, QString* pErr) {
+            qa::AsmTableChange chg;
+            if (!qa::applyPositionRows(&sol, strSt, vecRows, &chg, pErr)) return false;
+            ++nApplied;
+            pWin->reloadStations(QStringLiteral("拍照位置表改了"), strSt);
+            return true;
+        };
+        pWin->setAssemblyHooks(hooks);
+        pWin->resize(1600, 900);
+        pWin->show();
+        pump(150);
+        bOk = true;
+    }
+    ~AsmUiRig() {
+        if (pRunner) pRunner->stop();   // 20261010 ZJH 子进程 _Exit 前也先停线程（本台架堆上建、不析构，这里只是保险）
+        if (pClock) pClock->stop();
+    }
+    // 20261010 ZJH 左栏选一个工位（与点网格格子同一条路：程序化选中 + 发选中信号）
+    void selectStation(const QString& strSt) {
+        RailBar* pRail = pWin->findChild<RailBar*>();
+        if (!pRail) return;
+        pRail->selectStation(strSt);
+        emit pRail->stationSelected(strSt);
+        pump(150);
+    }
+    // 20261010 ZJH 进调机态
+    void enterSetup() {
+        AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261010 ZJH 设置已指到临时目录（runAsmUiChild），落盘不碰用户的
+        pump(300);
+    }
+};
+
+int scenarioBoard() {
+    auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmTracePanel* pTrace = pRig->pWin->asmTracePanel();
+    std::printf("info mode=%d winVisible=%d canvasHidden=%d previewHidden=%d rail=%s editorStation=%s\n",
+                static_cast<int>(AppMode::instance().mode()), pRig->pWin->isVisible() ? 1 : 0,
+                pRig->pEditor->canvasWidget()->isHidden() ? 1 : 0, pRig->pEditor->previewWidget()->isHidden() ? 1 : 0,
+                qPrintable(pRig->pWin->currentStation()), qPrintable(pRig->pEditor->currentStation()));
+    expect(pBoard != nullptr && pTrace != nullptr, "board and trace panel exist");
+    if (!pBoard || !pTrace) return 1;
+    expect(pBoard->isVisible(), "board visible for assembly station in setup mode");
+    expect(pTrace->isVisible(), "trace panel visible for assembly station in setup mode");
+    expect(!pRig->pEditor->canvasWidget()->isVisible(), "editor canvas hidden (replaced by trace panel)");
+    expect(!pRig->pEditor->previewWidget()->isVisible(), "editor preview hidden (replaced by board)");
+    expect(pBoard->station() == kAsm, "board shows the assembly station");
+    // 20261010 ZJH 卡片：头节点 + 五个工步；门是段标题（五个）
+    const QStringList lstCards = pBoard->cardNodes();
+    expect(lstCards.size() == 6, "six cards (head + five steps)");
+    expect(lstCards.contains(qa::trunk::kAction) && lstCards.contains(qa::trunk::kSolve) && lstCards.contains(qa::trunk::kLoop), "cards include head, solve and loop");
+    expect(!lstCards.contains(qa::trunk::kGateTarget), "gates are not cards");
+    expect(pBoard->gateTitles().size() == 5, "five gate section titles");
+    // 20261010 ZJH 点「对位计算」卡片 → 编辑器选中它、属性面板显示它
+    expect(pBoard->clickCard(qa::trunk::kSolve), "click solve card");
+    pump(150);
+    expect(pRig->pEditor->currentNode() == qa::trunk::kSolve, "editor selected the clicked node");
+    // 20261010 ZJH 编辑器那份属性面板住在它交出去的页签容器里（运行窗口自己那份只读的是另一个）
+    PropertyPanel* pProps = pRig->pEditor->propsWidget()->findChild<PropertyPanel*>();
+    expect(pProps && pProps->node() == qa::trunk::kSolve && pProps->station() == kAsm, "property panel shows the clicked node");
+    expect(pBoard->selectedNode() == qa::trunk::kSolve, "board highlights the clicked card");
+    // 20261010 ZJH 按「全流程」：发出去之后动作按钮灰（忙），跑完追踪出一条
+    pump(300);   // 20261010 ZJH 让阶段板先取一次状态
+    expect(pBoard->actionEnabled(qa::AsmAction::Full), "full action enabled when idle");
+    expect(pBoard->clickAction(qa::AsmAction::Full), "click full action");
+    expect(!pBoard->actionEnabled(qa::AsmAction::Compute), "action buttons disabled right after firing (busy)");
+    const bool bDone = pumpUntil([pRig, pTrace] { return !pRig->pHub->busy() && pTrace->entryCount() >= 1; }, 20000);
+    expect(bDone, "full cycle finished and trace panel got an entry");
+    pump(400);   // 20261010 ZJH 再取一次状态（按钮恢复、最近结果）
+    expect(pTrace->entryCount() == 1, "exactly one trace entry");
+    const QVector<qa::AsmTraceEntry> vecTrace = pRig->pRt->trace().snapshot();
+    expect(vecTrace.size() == 1 && pTrace->selectedRunSeq() == vecTrace.last().nRunSeq, "newest entry selected");
+    const int nExpectBars = vecTrace.isEmpty() ? -1 : static_cast<int>(asmTimelineBars(vecTrace.last(), nullptr).size());
+    std::printf("info bars=%d expect=%d summary=%s\n", pTrace->timelineBarCount(), nExpectBars, qPrintable(pTrace->summaryText()));
+    expect(pTrace->timelineBarCount() == nExpectBars && nExpectBars >= 4, "timeline bar count matches the trace (steps + loop sub-steps)");
+    expect(pTrace->summaryText().contains(QStringLiteral("全流程")), "summary names the action");
+    expect(pBoard->actionEnabled(qa::AsmAction::Compute), "action buttons enabled again after the cycle");
+    std::printf("info last=%s\n", qPrintable(pBoard->lastText()));
+    expect(pBoard->lastText().contains(QStringLiteral("全流程")) && pBoard->lastText().contains(QStringLiteral("OK")), "last result says full cycle OK");
+    expect(pBoard->cardStatus(qa::trunk::kRecheck) == QStringLiteral("OK"), "recheck card OK");
+    expect(pBoard->cardStatus(qa::trunk::kCapObject) != QStringLiteral("OK"), "object capture card not OK in a full cycle (not applicable)");
+    expect(pBoard->cardLines(qa::trunk::kCapTarget).size() == 2, "target capture card lists both positions");
+    expect(pBoard->cardLines(qa::trunk::kRecheck).size() == 1, "recheck card shows the residual");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+int scenarioSwitch() {
+    auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    expect(pBoard && pBoard->isVisible(), "board visible on assembly station");
+    pRig->selectStation(kPlain);
+    expect(pBoard && !pBoard->isVisible(), "board hidden on plain station");
+    expect(pRig->pEditor->canvasWidget()->isVisible(), "canvas back on plain station");
+    expect(pRig->pEditor->previewWidget()->isVisible(), "preview back on plain station");
+    pRig->selectStation(kAsm);
+    expect(pBoard && pBoard->isVisible(), "board visible again after switching back");
+    expect(!pRig->pEditor->canvasWidget()->isVisible(), "canvas hidden again after switching back");
+    // 20261010 ZJH 回生产态：阶段板下屏
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(300);
+    expect(pBoard && !pBoard->isVisible(), "board hidden in run mode");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+int scenarioLock() {
+    auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    // 20261010 ZJH 评审 C1：头节点存的动作是「全流程」（给 IO 触发配的）——不拦的话编辑区试跑会整段跑、真动平台
+    QString strSetErr;
+    expect(pRig->sol.setParam(kAsm, qa::trunk::kAction, QStringLiteral("action"), static_cast<int>(qa::AsmAction::Full), pRig->registry, &strSetErr),
+           "stored action set to full");
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    // 20261010 ZJH 流程清单在编辑区交出去的页签容器第三页（setPanelsDetached），不再是编辑器的子部件
+    FlowListView* pList = pRig->pEditor->propsWidget()->findChild<FlowListView*>();
+    expect(pList != nullptr, "flow list exists");
+    if (!pList) return 1;
+    const qsizetype nBefore = pRig->sol.station(kAsm)->flow.nodes.size();
+    // 20261010 ZJH 删 / 改名 / 移动 / 停用：都应被拦下，方案不变
+    emit pList->deleteRequested(qa::trunk::kRecheck);
+    emit pList->moveUpRequested(qa::trunk::kRecheck);
+    emit pList->enableToggleRequested(qa::trunk::kSolve, false);
+    pump(2200);   // 20261010 ZJH 画布改动停手 1.5 s 才写进方案：多等一会儿
+    const qv::StationDef* pSt = pRig->sol.station(kAsm);
+    expect(pSt && pSt->flow.nodes.size() == nBefore, "flow node count unchanged after delete request");
+    expect(pSt && pSt->flow.node(qa::trunk::kRecheck) != nullptr, "recheck node still in the solution");
+    expect(pSt && pSt->flow.node(qa::trunk::kSolve) && pSt->flow.node(qa::trunk::kSolve)->bEnabled, "solve node still enabled");
+    QString strTrunkWhy;
+    expect(pSt && qa::trunkMatches(pSt->flow, pRig->def, &strTrunkWhy), "trunk still matches the generator");
+    // 20261010 ZJH 编辑器顶栏同样交给了运行窗口：按编辑器交出的那个部件取
+    auto* pBar = qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget());
+    std::printf("info hint=%s\n", qPrintable(pBar ? pBar->hintText() : QString()));
+    expect(pBar && pBar->hintText().contains(QStringLiteral("锁定")), "toolbar explains the trunk is locked");
+    // 20261010 ZJH 评审 C1：编辑区试跑 / 单跑装配工位一律拦下（说用阶段板的动作按钮），平台不动
+    const int nMovesBefore = pRig->pStage->moveCount();   // 20261010 ZJH 平台动过几次
+    emit pList->runOnlyNodeRequested(qa::trunk::kLoop);   // 20261010 ZJH 流程清单双击「闭环对位」= 单跑
+    if (pBar) emit pBar->trialRunClicked();               // 20261010 ZJH 顶栏「试跑一帧」
+    pump(1500);
+    std::printf("info trialHint=%s moves=%d\n", qPrintable(pBar ? pBar->hintText() : QString()), pRig->pStage->moveCount());
+    expect(pRig->pStage->moveCount() == nMovesBefore, "trial run / run-only did not move the stage");
+    expect(pBar && pBar->hintText().contains(QStringLiteral("阶段板")), "toolbar points to the stage board for runs");
+    // 20261010 ZJH 评审 C1：主干工步没有模板设置（节点设置窗口里也能试跑）——顶栏「模板设置」拦下，不发开窗请求
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    if (pBoard) pBoard->clickCard(qa::trunk::kSolve);    // 20261010 ZJH 选中一个主干工步（按钮亮起来）
+    pump(150);
+    QSignalSpy spy(pRig->pWin.get(), &RunWindow::nodeSetupRequested);
+    QPushButton* pSetupBtn = nullptr;                      // 20261010 ZJH 顶栏「模板设置」
+    for (QPushButton* p : pRig->pWin->findChildren<QPushButton*>()) {
+        if (p->text() == QStringLiteral("模板设置")) { pSetupBtn = p; break; }
+    }
+    expect(pSetupBtn != nullptr, "node setup button exists");
+    if (pSetupBtn) {
+        pSetupBtn->setEnabled(true);   // 20261010 ZJH 与按钮亮着时用户点一下同一条路
+        pSetupBtn->click();
+    }
+    pump(150);
+    expect(spy.count() == 0, "node setup is not opened for an assembly trunk step");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+int scenarioTable() {
+    auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    expect(pTable->rowCount() == 4, "four rows from the definition");
+    expect(pTable->canAddRow() && pTable->canRemoveRow(), "add and remove enabled in the middle of 1-16");
+    expect(!pTable->followSelectable(0), "follow mount is not selectable");
+    expect(pTable->followTip(0).contains(QStringLiteral("Q10")), "follow mount tip names Q10");
+    // 20261010 ZJH 评审 I2：方案里的当前品种在表摆上之后被换成了品种 2（界面 / PLC 换品种，组合根已写回方案）——改表不能把它写回品种 1
+    expect(qa::setAssemblyProduct(&pRig->sol, kAsm, 1, nullptr), "product switched in the solution");
+    // 20261010 ZJH 换相机 → 停手应用：方案里的表、主干、审计跟上
+    expect(pTable->setCamera(1, QStringLiteral("相机3")), "set camera of row 2");
+    expect(pTable->pending(), "edit is pending");
+    expect(pTable->applyNow(), "valid table applied");
+    std::printf("info status=%s\n", qPrintable(pTable->statusText()));
+    expect(pRig->nApplied == 1, "apply hook called once");
+    qa::AssemblyDef dSol;
+    const qv::StationDef* pSt = pRig->sol.station(kAsm);
+    expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == 4 && dSol.vecPositions[1].strCamera == QStringLiteral("相机3"),
+           "solution table has the new camera");
+    expect(dSol.nProduct == 1, "table edit kept the current product");
+    // 20261010 ZJH 评审 I3：改表重铺之后还停在装配工位上（装配工位不是第一个），阶段板照样在
+    pump(200);
+    std::printf("info afterApply rail=%s board=%s visible=%d\n", qPrintable(pRig->pWin->currentStation()), qPrintable(pBoard->station()), pBoard->isVisible() ? 1 : 0);
+    expect(pRig->pWin->currentStation() == kAsm, "still on the assembly station after the table edit");
+    expect(pBoard->isVisible() && pBoard->station() == kAsm, "stage board still shown after the table edit");
+    QString strWhy;
+    expect(pSt && qa::trunkMatches(pSt->flow, dSol, &strWhy), "trunk regenerated and matches");
+    expect(auditCount(QStringLiteral("拍照位置表")) == 1, "one audit line for the position table");
+    expect(!pTable->pending(), "nothing pending after apply");
+    // 20261010 ZJH 改成不合法（点 1 两个对象）：不应用、说原因、方案不动
+    expect(pTable->setRole(0, qa::AsmRole::Object), "set role of row 1 to object");
+    expect(!pTable->applyNow(), "invalid table not applied");
+    std::printf("info invalid=%s\n", qPrintable(pTable->statusText()));
+    expect(!pTable->statusText().isEmpty() && pTable->pending(), "reason shown, edit still pending");
+    expect(pRig->nApplied == 1, "hook not called for an invalid table");
+    // 20261010 ZJH 改回与方案一致：不重复应用
+    expect(pTable->setRole(0, qa::AsmRole::Target), "set role back to target");
+    expect(pTable->applyNow(), "table equal to the solution counts as applied");
+    expect(pRig->nApplied == 1 && !pTable->pending(), "no second apply for an unchanged table");
+    // 20261010 ZJH 边界：加到 16 行「加一行」灰；新行的位置工位按「装配工位·位置名」起名
+    expect(pTable->addRow(), "add a row");
+    std::printf("info newStation=%s\n", qPrintable(pTable->stationOf(4)));
+    expect(pTable->stationOf(4).startsWith(kAsm + QStringLiteral("·")), "new row gets a position station name");
+    while (pTable->rowCount() < 16 && pTable->addRow()) {}
+    expect(pTable->rowCount() == 16, "sixteen rows");
+    expect(!pTable->canAddRow() && !pTable->addRow(), "add disabled at 16 rows");
+    // 20261010 ZJH 删到 1 行「删这一行」灰；1 行不是合法的表，不应用
+    while (pTable->rowCount() > 1 && pTable->removeRow(pTable->rowCount() - 1)) {}
+    expect(pTable->rowCount() == 1, "one row left");
+    expect(!pTable->canRemoveRow() && !pTable->removeRow(0), "remove disabled at 1 row");
+    expect(!pTable->applyNow(), "a single row is not a valid table");
+    expect(pRig->nApplied == 1, "solution untouched by the boundary edits");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261010 ZJH 父进程一侧：起子进程跑一个场景
+int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
+    QTemporaryDir root;
+    if (!root.isValid()) return -100;
+    QProcess proc;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));
+    proc.setProcessEnvironment(env);
+    proc.setProcessChannelMode(QProcess::MergedChannels);
+    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--asm-ui-child"), strScenario, root.path()});
+    if (!proc.waitForStarted(10000)) return -101;
+    if (!proc.waitForFinished(120000)) {
+        proc.kill();
+        proc.waitForFinished(5000);
+        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");
+        return -102;
+    }
+    *pOut = QString::fromLocal8Bit(proc.readAll());
+    if (proc.exitStatus() != QProcess::NormalExit) return -103;
+    return proc.exitCode();
+}
+
+}  // namespace
+
+// 20261010 ZJH 子进程入口（TestMain 见到 --asm-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
+int runAsmUiChild(int argc, char** argv) {
+#ifdef _WIN32
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
+    if (argc < 4) return 90;
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("QuartzAsmUiChildTest"));   // 20261010 ZJH 设置写到别处
+    QCoreApplication::setApplicationName(QStringLiteral("QuartzAsmUiChildTest"));
+    const QString strScenario = QString::fromLocal8Bit(argv[2]);
+    const QString strRoot = QString::fromLocal8Bit(argv[3]);
+    // 20261010 ZJH 设置一律写临时目录：运行窗口构造时按「启动态」切态、场景里切调机态会落盘（AppMode::setMode → app/mode），
+    // 不隔离就读写用户真实的注册表（10-10 实测：用户存的是调机态，构造完就在调机态、编辑区还没接管）
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, strRoot + QStringLiteral("/settings"));
+    AppSettings::setSettingsScope(QStringLiteral("QuartzAsmUiChildTest"), QStringLiteral("QuartzAsmUiChildTest"));
+    Theme::setSettingsScope(QStringLiteral("QuartzAsmUiChildTest"), QStringLiteral("QuartzAsmUiChildTest"));
+    quartz::foundation::Paths::setRoot(strRoot);
+    // 20261010 ZJH Q1-14：日志接内存收集器、写临时目录（改表要记审计）
+    g_pAudit = std::make_shared<AsmChildAuditSink>();
+    quartz::foundation::Logger::instance().addSink(g_pAudit);
+    quartz::foundation::LoggerConfig logCfg;
+    logCfg.strDir = strRoot + QStringLiteral("/logs");
+    quartz::foundation::Logger::instance().start(logCfg);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    int nRc = 91;
+    if (strScenario == QStringLiteral("board")) nRc = scenarioBoard();
+    else if (strScenario == QStringLiteral("switch")) nRc = scenarioSwitch();
+    else if (strScenario == QStringLiteral("lock")) nRc = scenarioLock();
+    else if (strScenario == QStringLiteral("table")) nRc = scenarioTable();
+    else std::printf("FAIL unknown scenario\n");
+    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
+    std::fflush(stdout);
+    std::_Exit(nRc);
+}
+
+TEST_CASE("Q1-13 调机态选中装配工位：图像格与画布格换成阶段板与工步追踪；点卡片选中节点、属性面板显示它；按全流程忙时按钮灰、追踪出一条且时间轴条数对、卡片与最近结果跟上") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("board"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS board")));
+}
+
+TEST_CASE("Q1-13 调机态在装配工位与普通工位之间切换：阶段板与画布按工位换，回生产态阶段板下屏") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("switch"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS switch")));
+}
+
+TEST_CASE("Q1-14 拍照位置表：随动不可选（Q10）；换相机停手即生效（方案的表、主干、审计跟上）；不合法不应用并说原因；改回一致不重复应用；1–16 行边界按钮灰") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("table"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS table")));
+}
+
+TEST_CASE("Q1-13 装配工位主干锁定：流程清单删除 / 移动 / 停用都不改方案，编辑器顶栏说明原因") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("lock"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS lock")));
+}

@@ -130,6 +130,11 @@ abi::FramePtr FrameClock::makeFrame() {
     // Frame.h 对 0 的约定是"未知"，界面（StatusFooter/StationTile 的件号位）就一直显示「件号 —」，
     // 操作员既数不出跑了多少件，也没法在记录里按件号回溯是哪一轮
     p->nPartNo = p->nFrameId;
+    // 20261010 ZJH Q1 装配工位：一帧不是一件——件号由触发方（PLC 命令字 / 手动）随请求带来，帧上留 0（运行器按「帧上没号用请求的」取）
+    if (m_bAssemblyTick) {
+        p->strCamera = QStringLiteral("装配节拍");   // 20261010 ZJH 界面 / 日志上认得出这帧不是取图来的
+        p->nPartNo = 0;                              // 20261010 ZJH 不打号
+    }
     // hoImage 留空、pKeepAlive 留空：像素由流程里的图像源节点自己读盘，节拍帧不占任何池块（设计 §3.3）
     return p;
 }

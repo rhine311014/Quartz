@@ -10,6 +10,11 @@ namespace quartz::vision {
 
 class ToolRegistry;
 
+// 20261010 ZJH Q1 评审 C2：节点 extra 里「锁定的参数」键。值是参数键名数组，"*" = 这个节点的参数全部锁定。
+// 由生成流程的一方写（如装配主干：门的条件整体、拍照工步的用途），Solution::setParam / setParams 认它拒改——
+// 这类参数是流程结构的一部分，改了流程会静默走样（门关死 = 那一段永远不跑）。随方案存盘（extra 原样进节点 JSON）
+inline constexpr const char* kLockedParamsKey = "lockedParams";
+
 // 20260903 ZJH 节点：名字进方案文件也进结果表键；type 是算子类型名；pos 画布后期用，v1 只存不画；extra 保留未知键（前向兼容）
 struct FlowNode {
     QString       strName;
@@ -23,6 +28,9 @@ struct FlowNode {
     // 是流程对这个节点的处置；放 params 会进 ParamSignature、主从两端比参数规格时凭空多一个键
     bool          bEnabled = true;
     QJsonObject   extra;
+
+    // 20261010 ZJH Q1 评审 C2：这个参数是否锁定（extra.lockedParams 含它或含 "*"）
+    bool paramLocked(const QString& strKey) const;
 };
 
 struct FlowEdge {

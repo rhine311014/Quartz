@@ -33,6 +33,9 @@ add_executable(quartz
     AlignAssembler.cpp
     AssemblerPositionPort.h
     AssemblerPositionPort.cpp
+    # 20261010 ZJH Q1 装配工艺引擎底座：装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），照 AlignAssembler 另起一类
+    AssemblyAssembler.h
+    AssemblyAssembler.cpp
     # 20261006 ZJH BetterVision 对位复刻 P1-5b：BV 配置导入的组合根——导入器（01）+ BV 模板 → 节点参数（06/00公共）+ 重训校验（注册表）+
     # 停引擎 / 重新加载运行数据（对位接线），三样只有组合根同时看得见；P1-6b 的界面钩子 fnImport 调它
     AlignImport.h
@@ -101,6 +104,8 @@ target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Co
 # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位引擎库（协议 / 配置 / 导入 / 引擎，头文件目录经 PUBLIC 传过来）。
 # 只链进 quartz 与 quartz_tests；quartz_host 编了 SolutionAssembler.cpp 但不需要对位（装配器只认拆工位钩子这个 std::function）
 target_link_libraries(quartz PRIVATE quartz_align)
+# 20261010 ZJH Q1 装配工艺引擎底座：装配库（内置工步、运行时、触发中枢、运动输出、虚拟场景；头文件目录经 PUBLIC 传过来）
+target_link_libraries(quartz PRIVATE quartz_assembly)
 # 20261006 ZJH P1-5b：AlignImport.cpp 要读 BV 101 模板（06检测工具/00公共/BvRoughModel.h，header-only、只用 QtCore）
 # 20261007 ZJH P2-4b 评审 Minor 6：组合根只许包含这里只用 QtCore 的头（BvRoughModel.h、取图变换的参数与几何 BvImageTransferModel.h）；
 # 唯一例外是 BvTemplateWiring.cpp 包含 BvImageTransfer.h（调机态的变换后工作图跑插件同一条 HALCON 管线）——TestSourceRules 按例外清单钉住
@@ -142,3 +147,13 @@ add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Sql> $<TARGET_FILE_DIR:quartz>
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/sqldrivers
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QSQLiteDriverPlugin> $<TARGET_FILE_DIR:quartz>/sqldrivers)
+
+# 20261010 ZJH Q1-12 装配引擎性能闸门（设计 §1 验收 3、裁定 Q1-k）：独立小程序，只链装配库（经 PUBLIC 带上 vision / 对位 / abi / QtCore）。
+# 主干里的五个条件门是插件（类型 Condition），程序从 exe 旁的 plugins/tools 加载它——加一条依赖，单编本目标也会先把它编出来。
+# 结论只在 Release 下作数：cmake --build --preset release --target quartz_asm_bench，然后跑 build/Release/quartz_asm_bench.exe
+add_executable(quartz_asm_bench 评测/AsmBench.cpp)
+target_link_libraries(quartz_asm_bench PRIVATE quartz_assembly Qt6::Core)
+add_dependencies(quartz_asm_bench quartz_tool_condition)
+# 20261010 ZJH Qt6Core.dll 拷到 exe 旁（与 quartz_tests 同一个理由：不依赖 PATH 就能跑；Release 版 exe 旁原本没有 Qt 的 DLL）
+add_custom_command(TARGET quartz_asm_bench POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Core> $<TARGET_FILE_DIR:quartz_asm_bench>)

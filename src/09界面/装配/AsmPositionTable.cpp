@@ -1,0 +1,403 @@
+// 20261010 ZJH Q1-14 拍照位置表（见头文件）
+#include "AsmPositionTable.h"
+#include "AsmTrunk.h"      // positionStationName：新行的位置工位名
+#include "ElidedChip.h"    // 会让路的 chip：状态行
+#include "Theme.h"         // 主题令牌：错误色
+
+#include <QComboBox>            // 相机 / 用途 / 安装
+#include <QHBoxLayout>          // 按钮行
+#include <QHeaderView>          // 表头
+#include <QPushButton>          // 增删按钮
+#include <QSet>                 // 名字去重
+#include <QSpinBox>             // 点号
+#include <QStandardItemModel>   // 安装下拉：「随动」那一项灰掉
+#include <QTableWidget>         // 表
+#include <QTimer>               // 停手定时器
+#include <QToolButton>          // 折叠头
+#include <QVBoxLayout>          // 竖排
+
+namespace quartz::ui {
+
+namespace {
+
+constexpr int kDebounceMs = 800;   // 20261010 ZJH 停手多久生效（毫秒）：比工位页的 1.5 s 短——这张表一次改一格，改完就想看结果
+
+// 20261010 ZJH 两份位置行一样不一样（逐字段比；不比整份定义——品种等字段不归这张表管）
+bool samePositions(const QVector<assembly::AsmPosition>& a, const QVector<assembly::AsmPosition>& b) {
+    if (a.size() != b.size()) return false;   // 20261010 ZJH 行数不同
+    // 20261010 ZJH 逐行逐字段
+    for (int i = 0; i < a.size(); ++i) {
+        const assembly::AsmPosition& x = a.at(i);
+        const assembly::AsmPosition& y = b.at(i);
+        if (x.strName != y.strName || x.strCamera != y.strCamera || x.eRole != y.eRole || x.nPoint != y.nPoint
+            || x.eMount != y.eMount || x.strStation != y.strStation || x.strMarkNode != y.strMarkNode) {
+            return false;   // 20261010 ZJH 有一处不同
+        }
+    }
+    return true;   // 20261010 ZJH 一样
+}
+
+}  // namespace
+
+AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);   // 20261010 ZJH 折叠头 + 主体
+    pLayout->setContentsMargins(0, 0, 0, 0);
+    pLayout->setSpacing(4);
+    // 20261010 ZJH 折叠头：箭头 + 「拍照位置表 · 4 个位置 · 2 点 · 2 台相机」
+    m_pToggle = new QToolButton(this);
+    m_pToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_pToggle->setAutoRaise(true);
+    m_pToggle->setArrowType(Qt::RightArrow);
+    connect(m_pToggle, &QToolButton::clicked, this, [this] { setExpanded(!expanded()); });   // 20261010 ZJH 点头 = 展开 / 收起
+    pLayout->addWidget(m_pToggle);
+    // 20261010 ZJH 主体：表 + 按钮行 + 状态行（缺省收起）
+    m_pBody = new QWidget(this);
+    auto* pBodyV = new QVBoxLayout(m_pBody);
+    pBodyV->setContentsMargins(0, 0, 0, 0);
+    pBodyV->setSpacing(4);
+    m_pTable = new QTableWidget(0, ColCount, m_pBody);
+    m_pTable->setHorizontalHeaderLabels({tr("位置"), tr("相机"), tr("用途"), tr("点号"), tr("安装"), tr("位置工位")});
+    m_pTable->verticalHeader()->setVisible(false);                                  // 20261010 ZJH 不要行号
+    m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261010 ZJH 列宽固定量一次（别用 ResizeToContents）
+    m_pTable->horizontalHeader()->setStretchLastSection(true);                     // 20261010 ZJH 位置工位列吃剩余
+    m_pTable->setSelectionBehavior(QAbstractItemView::SelectRows);                 // 20261010 ZJH 整行选（删哪一行）
+    m_pTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_pTable->setMinimumHeight(120);
+    m_pTable->setColumnWidth(ColName, 90);
+    m_pTable->setColumnWidth(ColCamera, 110);
+    m_pTable->setColumnWidth(ColRole, 70);
+    m_pTable->setColumnWidth(ColPoint, 60);
+    m_pTable->setColumnWidth(ColMount, 80);
+    connect(m_pTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* pItem) {
+        if (pItem && pItem->column() == ColName) onCellEdited();   // 20261010 ZJH 只有位置名是文字格（其余是下拉 / 数字框）
+    });
+    pBodyV->addWidget(m_pTable, 1);
+    auto* pBtns = new QHBoxLayout();
+    m_pAdd = new QPushButton(tr("加一行"), m_pBody);
+    m_pAdd->setToolTip(tr("加一个拍照位置（最多 16 个）；有点号只配了目标或对象时，新行补上缺的那一个"));
+    connect(m_pAdd, &QPushButton::clicked, this, [this] { addRow(); });
+    pBtns->addWidget(m_pAdd);
+    m_pRemove = new QPushButton(tr("删这一行"), m_pBody);
+    m_pRemove->setToolTip(tr("删选中的那一行（没选中删最后一行；至少留 1 行）"));
+    connect(m_pRemove, &QPushButton::clicked, this, [this] {
+        const int nRow = m_pTable->currentRow();   // 20261010 ZJH 选中的行（没选为 −1）
+        removeRow(nRow >= 0 ? nRow : rowCount() - 1);
+    });
+    pBtns->addWidget(m_pRemove);
+    pBtns->addStretch(1);
+    pBodyV->addLayout(pBtns);
+    m_pStatus = new ElidedChip(m_pBody);   // 20261010 ZJH 状态行（原因可能很长：会让路）
+    pBodyV->addWidget(m_pStatus);
+    pLayout->addWidget(m_pBody);
+    m_pBody->setVisible(false);            // 20261010 ZJH 缺省收起（阶段板是主体）
+    m_pDebounce = new QTimer(this);        // 20261010 ZJH 停手定时器
+    m_pDebounce->setSingleShot(true);
+    m_pDebounce->setInterval(kDebounceMs);
+    connect(m_pDebounce, &QTimer::timeout, this, [this] { applyNow(); });   // 20261010 ZJH 停手 → 校验 → 应用
+    refreshButtons();
+}
+
+void AsmPositionTable::setApplyFn(ApplyFn fn) { m_fnApply = std::move(fn); }   // 20261010 ZJH 换上
+
+void AsmPositionTable::setCameras(const QStringList& lstCameras) {
+    if (lstCameras == m_lstCameras) return;   // 20261010 ZJH 没变
+    m_lstCameras = lstCameras;
+    rebuildRows();   // 20261010 ZJH 相机下拉的候选跟上（行内容按 m_vecRows，不丢改动）
+}
+
+void AsmPositionTable::setDef(const QString& strStation, const assembly::AssemblyDef& def) {
+    const bool bNewStation = (strStation != m_strStation);   // 20261010 ZJH 换了工位
+    m_strStation = strStation;
+    m_defApplied = def;   // 20261010 ZJH 方案里那一份（比对与应用的底子）
+    // 20261010 ZJH 换了工位、或没有在改：按方案重摆；同一工位正在改：不覆盖用户的改动（停手后照常比对、应用）
+    if (bNewStation || !m_bPending) {
+        m_bPending = false;
+        m_pDebounce->stop();
+        m_vecRows = def.vecPositions;
+        rebuildRows();
+        if (bNewStation) setStatus(QString(), false);   // 20261010 ZJH 上一个工位的说法作废
+    }
+    refreshButtons();
+}
+
+void AsmPositionTable::rebuildRows() {
+    m_bFilling = true;   // 20261010 ZJH 下面的程序化改动不当成编辑
+    m_pTable->setRowCount(0);
+    m_pTable->setRowCount(static_cast<int>(m_vecRows.size()));
+    // 20261010 ZJH 逐行摆：位置名（文字格）、相机 / 用途 / 安装（下拉）、点号（数字框）、位置工位（只读）
+    for (int r = 0; r < m_vecRows.size(); ++r) {
+        const assembly::AsmPosition& p = m_vecRows.at(r);   // 20261010 ZJH 这一行
+        m_pTable->setItem(r, ColName, new QTableWidgetItem(p.strName));
+        // 20261010 ZJH 相机：方案里的相机；当前值不在方案里也列出来（标明），不让它悄悄变成别的相机
+        auto* pCam = new QComboBox(m_pTable);
+        for (const QString& strCam : m_lstCameras) pCam->addItem(strCam, strCam);
+        if (!p.strCamera.isEmpty() && !m_lstCameras.contains(p.strCamera)) pCam->addItem(tr("%1（不在方案里）").arg(p.strCamera), p.strCamera);
+        pCam->setCurrentIndex(pCam->findData(p.strCamera));
+        connect(pCam, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
+        m_pTable->setCellWidget(r, ColCamera, pCam);
+        // 20261010 ZJH 用途
+        auto* pRole = new QComboBox(m_pTable);
+        pRole->addItem(tr("目标"), static_cast<int>(assembly::AsmRole::Target));
+        pRole->addItem(tr("对象"), static_cast<int>(assembly::AsmRole::Object));
+        pRole->setCurrentIndex(pRole->findData(static_cast<int>(p.eRole)));
+        connect(pRole, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
+        m_pTable->setCellWidget(r, ColRole, pRole);
+        // 20261010 ZJH 点号 1–8：同点号的目标与对象配成一对
+        auto* pPoint = new QSpinBox(m_pTable);
+        pPoint->setRange(1, assembly::kAsmMaxPoints);
+        pPoint->setValue(p.nPoint);
+        connect(pPoint, &QSpinBox::valueChanged, this, [this] { onCellEdited(); });
+        m_pTable->setCellWidget(r, ColPoint, pPoint);
+        // 20261010 ZJH 安装：固定可选；随动灰掉（Q10），悬停说明
+        auto* pMount = new QComboBox(m_pTable);
+        pMount->addItem(tr("固定"), static_cast<int>(assembly::AsmMount::Fixed));
+        pMount->addItem(tr("随动"), static_cast<int>(assembly::AsmMount::Follow));
+        if (auto* pModel = qobject_cast<QStandardItemModel*>(pMount->model())) {
+            QStandardItem* pFollow = pModel->item(1);   // 20261010 ZJH 「随动」那一项
+            pFollow->setEnabled(false);
+            pFollow->setToolTip(tr("随动安装（相机装在运动轴上）在 Q10 做"));
+        }
+        pMount->setCurrentIndex(pMount->findData(static_cast<int>(p.eMount)));
+        connect(pMount, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
+        m_pTable->setCellWidget(r, ColMount, pMount);
+        // 20261010 ZJH 位置工位：只读
+        auto* pSt = new QTableWidgetItem(p.strStation);
+        pSt->setFlags(pSt->flags() & ~Qt::ItemIsEditable);
+        m_pTable->setItem(r, ColStation, pSt);
+    }
+    m_bFilling = false;
+    refreshButtons();
+}
+
+void AsmPositionTable::onCellEdited() {
+    if (m_bFilling) return;   // 20261010 ZJH 程序化填表：不算
+    readBack();               // 20261010 ZJH 表格 → 行（不重摆表：回调还在栈上）
+    notePending();            // 20261010 ZJH 比对、起定时器
+}
+
+void AsmPositionTable::readBack() {
+    // 20261010 ZJH 逐行读界面上的四个字段；新行的位置工位名跟着位置名走（已有的不变：位置工位里有现场做的模板）
+    for (int r = 0; r < m_vecRows.size() && r < m_pTable->rowCount(); ++r) {
+        assembly::AsmPosition& p = m_vecRows[r];   // 20261010 ZJH 这一行
+        const bool bNew = isNewRow(r);             // 20261010 ZJH 先判（判据看位置工位名，下面可能改它）
+        if (const QTableWidgetItem* pName = m_pTable->item(r, ColName)) p.strName = pName->text().trimmed();
+        if (const auto* pCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColCamera))) p.strCamera = pCam->currentData().toString();
+        if (const auto* pRole = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColRole))) p.eRole = static_cast<assembly::AsmRole>(pRole->currentData().toInt());
+        if (const auto* pPoint = qobject_cast<QSpinBox*>(m_pTable->cellWidget(r, ColPoint))) p.nPoint = pPoint->value();
+        if (const auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColMount))) p.eMount = static_cast<assembly::AsmMount>(pMount->currentData().toInt());
+        // 20261010 ZJH 新行：位置工位名 =「装配工位·位置名」，界面上那一格跟着改（只改文字，不删项）
+        if (bNew) {
+            p.strStation = assembly::positionStationName(m_strStation, p.strName);
+            if (QTableWidgetItem* pSt = m_pTable->item(r, ColStation)) {
+                m_bFilling = true;
+                pSt->setText(p.strStation);
+                m_bFilling = false;
+            }
+        }
+    }
+}
+
+bool AsmPositionTable::isNewRow(int nRow) const {
+    if (nRow < 0 || nRow >= m_vecRows.size()) return false;   // 20261010 ZJH 越界
+    const QString& strSt = m_vecRows.at(nRow).strStation;      // 20261010 ZJH 它的位置工位名
+    if (strSt.isEmpty()) return true;                          // 20261010 ZJH 还没起名
+    // 20261010 ZJH 方案那一份里没有这个位置工位 = 新行
+    for (const assembly::AsmPosition& q : m_defApplied.vecPositions) {
+        if (q.strStation == strSt) return false;
+    }
+    return true;
+}
+
+void AsmPositionTable::notePending() {
+    m_bPending = !samePositions(m_vecRows, m_defApplied.vecPositions);   // 20261010 ZJH 与方案不同才算改动
+    // 20261010 ZJH 有改动：说一句、起停手定时器；改回一样：清掉说法、停定时器
+    if (m_bPending) {
+        setStatus(tr("改动停手后生效…"), false);
+        m_pDebounce->start();
+    } else {
+        setStatus(QString(), false);
+        m_pDebounce->stop();
+    }
+    refreshButtons();
+}
+
+bool AsmPositionTable::applyNow() {
+    m_pDebounce->stop();   // 20261010 ZJH 手动 / 到点都只应用一次
+    readBack();            // 20261010 ZJH 以界面为准（定时器到点前可能又改过）
+    // 20261010 ZJH 与方案一样：没有要生效的
+    if (samePositions(m_vecRows, m_defApplied.vecPositions)) {
+        if (m_bPending) setStatus(tr("与方案里的表一样，没有要生效的改动"), false);
+        m_bPending = false;
+        refreshButtons();
+        return true;
+    }
+    m_bPending = true;
+    assembly::AssemblyDef d = m_defApplied;   // 20261010 ZJH 方案那一份为底（品种、平台、运动……不归这张表管）
+    d.vecPositions = m_vecRows;               // 20261010 ZJH 只换位置行
+    QString strErr;                           // 20261010 ZJH 不合法的原因
+    // 20261010 ZJH 不合法（中间态：配对不全、重名……）：说原因，等接着改
+    if (!d.validate(&strErr)) {
+        setStatus(tr("还不能生效：%1").arg(strErr), true);
+        return false;
+    }
+    if (!m_fnApply) {
+        setStatus(tr("没接上：组合根没给改表入口"), true);
+        return false;
+    }
+    const QVector<assembly::AsmPosition> vecWant = m_vecRows;   // 20261010 ZJH 要生效的这一份
+    m_bPending = false;   // 20261010 ZJH 先放下：应用途中宿主按新方案调 setDef 时照新的重摆
+    QString strWhy;       // 20261010 ZJH 没改成的原因 / 改成了但附带的告警
+    if (!m_fnApply(d, &strWhy)) {
+        // 20261010 ZJH 没改成：方案原样不动，用户的改动留着（应用途中若被重摆过，摆回来）
+        m_bPending = true;
+        m_vecRows = vecWant;
+        rebuildRows();
+        setStatus(tr("没改成：%1").arg(strWhy), true);
+        return false;
+    }
+    m_defApplied.vecPositions = vecWant;   // 20261010 ZJH 方案那一份跟上（宿主若已 setDef 过，结果一样）
+    setStatus(strWhy.isEmpty() ? tr("已生效：主干与位置工位已按新表重生成") : tr("表已生效，但：%1").arg(strWhy), !strWhy.isEmpty());
+    refreshButtons();
+    emit applied();
+    return true;
+}
+
+void AsmPositionTable::refreshButtons() {
+    m_pAdd->setEnabled(canAddRow());          // 20261010 ZJH 最多 16 行
+    m_pRemove->setEnabled(canRemoveRow());    // 20261010 ZJH 至少 1 行
+    // 20261010 ZJH 折叠头的摘要：位置数 · 点数 · 相机数（有没生效的改动时加一句）
+    QSet<int> setPoints;          // 20261010 ZJH 点号
+    QSet<QString> setCams;        // 20261010 ZJH 相机
+    for (const assembly::AsmPosition& p : m_vecRows) {
+        setPoints.insert(p.nPoint);
+        setCams.insert(p.strCamera);
+    }
+    QString str = tr("拍照位置表 · %1 个位置 · %2 点 · %3 台相机").arg(m_vecRows.size()).arg(setPoints.size()).arg(setCams.size());
+    if (m_bPending) str += QStringLiteral(" · ") + tr("有改动未生效");
+    m_pToggle->setText(str);
+}
+
+void AsmPositionTable::setStatus(const QString& strText, bool bError) {
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261010 ZJH 主题
+    m_pStatus->setChipText(strText);
+    m_pStatus->setToolTip(strText);
+    m_pStatus->setStyleSheet(QStringLiteral("color:%1;").arg((bError ? t.colorNgText : t.colorTextDim).name()));   // i18n: skip（样式）
+}
+
+QString AsmPositionTable::newRowName() const {
+    QSet<QString> setNames;   // 20261010 ZJH 已有的位置名
+    for (const assembly::AsmPosition& p : m_vecRows) setNames.insert(p.strName);
+    // 20261010 ZJH 从「位置 n+1」往上找第一个没用过的
+    for (int k = static_cast<int>(m_vecRows.size()) + 1;; ++k) {
+        const QString str = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据：位置工位名由它派生）
+        if (!setNames.contains(str)) return str;
+    }
+}
+
+int AsmPositionTable::rowCount() const { return static_cast<int>(m_vecRows.size()); }   // 20261010 ZJH 行数
+
+bool AsmPositionTable::canAddRow() const { return m_vecRows.size() < assembly::kAsmMaxPositions; }   // 20261010 ZJH 最多 16 行
+
+bool AsmPositionTable::canRemoveRow() const { return m_vecRows.size() > 1; }   // 20261010 ZJH 至少 1 行
+
+bool AsmPositionTable::addRow() {
+    if (!canAddRow()) return false;   // 20261010 ZJH 到 16 行了
+    readBack();                       // 20261010 ZJH 先收下界面上的改动
+    assembly::AsmPosition p;          // 20261010 ZJH 新行
+    p.strName = newRowName();
+    // 20261010 ZJH 相机：跟上一行（一台相机常管相邻几个位置）；没有行就取方案里第一台
+    p.strCamera = !m_vecRows.isEmpty() ? m_vecRows.last().strCamera : m_lstCameras.value(0);
+    // 20261010 ZJH 用途与点号：有点号只配了一个用途时补上缺的那个；否则开一个新点号做目标
+    QHash<int, int> mapRoles;   // 20261010 ZJH 点号 → 已有用途的位掩码（1 目标、2 对象）
+    int nMaxPoint = 0;          // 20261010 ZJH 最大点号
+    for (const assembly::AsmPosition& q : m_vecRows) {
+        mapRoles[q.nPoint] |= (q.eRole == assembly::AsmRole::Target ? 1 : 2);
+        nMaxPoint = std::max(nMaxPoint, q.nPoint);
+    }
+    bool bFilled = false;   // 20261010 ZJH 补上了缺的那一个
+    for (auto it = mapRoles.cbegin(); it != mapRoles.cend(); ++it) {
+        if (it.value() == 1 || it.value() == 2) {
+            p.nPoint = it.key();
+            p.eRole = it.value() == 1 ? assembly::AsmRole::Object : assembly::AsmRole::Target;
+            bFilled = true;
+            break;
+        }
+    }
+    if (!bFilled) {
+        p.nPoint = std::min(nMaxPoint + 1, assembly::kAsmMaxPoints);   // 20261010 ZJH 新点号（到 8 为止）
+        p.eRole = assembly::AsmRole::Target;
+    }
+    p.strStation = assembly::positionStationName(m_strStation, p.strName);   // 20261010 ZJH 位置工位名
+    m_vecRows.push_back(p);
+    rebuildRows();                                                // 20261010 ZJH 按钮的点击回调里重摆：表格本身的项不在栈上
+    m_pTable->selectRow(static_cast<int>(m_vecRows.size()) - 1);   // 20261010 ZJH 选中新行
+    notePending();
+    return true;
+}
+
+bool AsmPositionTable::removeRow(int nRow) {
+    if (!canRemoveRow() || nRow < 0 || nRow >= m_vecRows.size()) return false;   // 20261010 ZJH 只剩 1 行 / 越界
+    readBack();                       // 20261010 ZJH 先收下界面上的改动
+    m_vecRows.removeAt(nRow);
+    rebuildRows();
+    notePending();
+    return true;
+}
+
+bool AsmPositionTable::setName(int nRow, const QString& strName) {
+    QTableWidgetItem* pItem = m_pTable->item(nRow, ColName);   // 20261010 ZJH 位置名那一格
+    if (!pItem) return false;
+    pItem->setText(strName);   // 20261010 ZJH 发 itemChanged → onCellEdited（与用户改字同一条路）
+    return true;
+}
+
+bool AsmPositionTable::setCamera(int nRow, const QString& strCam) {
+    auto* pCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColCamera));   // 20261010 ZJH 相机下拉
+    const int nIdx = pCam ? pCam->findData(strCam) : -1;
+    if (nIdx < 0) return false;   // 20261010 ZJH 没有这一行 / 候选里没有这台相机
+    pCam->setCurrentIndex(nIdx);  // 20261010 ZJH 发 currentIndexChanged → onCellEdited
+    return true;
+}
+
+bool AsmPositionTable::setRole(int nRow, assembly::AsmRole eRole) {
+    auto* pRole = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColRole));   // 20261010 ZJH 用途下拉
+    const int nIdx = pRole ? pRole->findData(static_cast<int>(eRole)) : -1;
+    if (nIdx < 0) return false;
+    pRole->setCurrentIndex(nIdx);
+    return true;
+}
+
+bool AsmPositionTable::setPoint(int nRow, int nPoint) {
+    auto* pPoint = qobject_cast<QSpinBox*>(m_pTable->cellWidget(nRow, ColPoint));   // 20261010 ZJH 点号框
+    if (!pPoint) return false;
+    pPoint->setValue(nPoint);
+    return true;
+}
+
+bool AsmPositionTable::followSelectable(int nRow) const {
+    const auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColMount));   // 20261010 ZJH 安装下拉
+    const auto* pModel = pMount ? qobject_cast<const QStandardItemModel*>(pMount->model()) : nullptr;
+    return pModel && pModel->item(1) && pModel->item(1)->isEnabled();   // 20261010 ZJH 「随动」那一项能不能选
+}
+
+QString AsmPositionTable::followTip(int nRow) const {
+    const auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColMount));
+    const auto* pModel = pMount ? qobject_cast<const QStandardItemModel*>(pMount->model()) : nullptr;
+    return (pModel && pModel->item(1)) ? pModel->item(1)->toolTip() : QString();
+}
+
+QString AsmPositionTable::stationOf(int nRow) const {
+    const QTableWidgetItem* pItem = m_pTable->item(nRow, ColStation);   // 20261010 ZJH 位置工位那一格
+    return pItem ? pItem->text() : QString();
+}
+
+QString AsmPositionTable::statusText() const { return m_pStatus->chipText(); }   // 20261010 ZJH 状态行全文
+
+bool AsmPositionTable::expanded() const { return !m_pBody->isHidden(); }   // 20261010 ZJH 展开着（不看祖先是否可见）
+
+void AsmPositionTable::setExpanded(bool bOn) {
+    m_pBody->setVisible(bOn);                                           // 20261010 ZJH 主体显隐
+    m_pToggle->setArrowType(bOn ? Qt::DownArrow : Qt::RightArrow);     // 20261010 ZJH 箭头跟上
+}
+
+}  // namespace quartz::ui
