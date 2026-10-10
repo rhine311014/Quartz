@@ -101,6 +101,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
     beforeTeardown();         // 20261010 ZJH 上一代的接线先拆（钩子已拆过的话这里什么都不做）
     m_vecRetired.clear();     // 20261010 ZJH 上一代运行器此刻已被装配器换掉：留着防悬空的旧接线可以放了
     m_lstWarn.clear();
+    m_mapWarn.clear();   // 20261011 ZJH Q2a-T8 按工位的告警一起清
     m_pSa = &sa;
     sa.setExtraTeardownHook(kHookKey, [this] { beforeTeardown(); });   // 20261010 ZJH 之后每次重装 / 停机先拆我们
     // 20261011 ZJH Q2a-T3 方案改参（转给工位之后）：装配工位的主干节点改动同步进运行时的参数镜像（裁定 Q2a-2）
@@ -137,6 +138,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         QStringList lstWarn;
         pSlot->pRt->open(&lstWarn);
         m_lstWarn << lstWarn;
+        if (!lstWarn.isEmpty()) m_mapWarn.insert(st.strName, lstWarn);   // 20261011 ZJH Q2a-T8 按工位记一份（阶段板显示）
         pSlot->pRt->setPositionPort(&m_port);
         // 20261011 ZJH Q2a-T3 主干节点参数镜像：整份灌入方案里的参数（之后改参经上面的监听逐键跟上）
         for (const vision::FlowNode& node : st.flow.nodes) pSlot->pRt->setNodeParams(node.strName, node.params);

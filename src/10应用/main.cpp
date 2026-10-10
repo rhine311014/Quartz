@@ -1628,12 +1628,42 @@ int main(int argc, char* argv[]) {
             v.last = pHub->last();
             v.nTraceRev = pRt->trace().revision();
             v.vars = pRt->vars().snapshot();
+            v.lstWarnings = s_pAsmAsm->warningsOf(strSt);   // 20261011 ZJH Q2a-T8 装配告警（Q1 M2：动作条下显示）
+            v.lstLive = pRt->liveNodes();                    // 20261011 ZJH Q2a-T8 本轮已开跑的节点（Q1 M5：卡片逐段亮起）
             return v;
         };
         // 20261010 ZJH 工步追踪快照（最旧在前）
         asmHooks.fnTrace = [](const QString& strSt) {
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             return pRt ? pRt->trace().snapshot() : QVector<quartz::assembly::AsmTraceEntry>();
+        };
+        // 20261011 ZJH Q2a-T8 检查器：胶囊、重放、参数镜像、审计行（现取运行时：换型 / 重装之后是新的）
+        asmHooks.fnCapsule = [](const QString& strSt, const QString& strNode, quartz::assembly::AsmCapsule* pOut) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            return pRt && pRt->capsule(strNode, pOut);
+        };
+        asmHooks.fnReplay = [](const QString& strSt, const QString& strNode) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                quartz::assembly::AsmReplayResult r;   // 20261011 ZJH 没装配上：说清楚
+                r.strWhy = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return r;
+            }
+            return quartz::assembly::asmReplay(*pRt, strNode);   // 20261011 ZJH 只读运行时，不拍照、不动平台
+        };
+        asmHooks.fnNodeParams = [](const QString& strSt, const QString& strNode) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            return pRt ? pRt->nodeParams(strNode) : quartz::abi::ParamSet();
+        };
+        // 20261011 ZJH 审计行：读审计文件尾部（最多 256 KB，够最近几百条）；检查器自己挑这个工位这个节点的
+        asmHooks.fnAudit = [](const QString&, const QString&) {
+            QFile f(Paths::logs() + QStringLiteral("/audit.log"));
+            if (!f.open(QIODevice::ReadOnly)) return QStringList();   // 20261011 ZJH 没有审计文件：没有改动记录
+            constexpr qint64 kTail = 256 * 1024;                       // 20261011 ZJH 只读尾部
+            if (f.size() > kTail) f.seek(f.size() - kTail);
+            QStringList lst = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            if (f.size() > kTail && !lst.isEmpty()) lst.removeFirst();   // 20261011 ZJH 从中间截的第一行不完整
+            return lst;
         };
         // 20261010 ZJH 换品种：经中枢（与动作抢同一把忙标志：忙时拒、越界拒）。写回方案、记审计不在这里——
         // 由下面的品种出口统一做（评审 I2：PLC 带品种号换的原来既不写回方案也不记审计）

@@ -54,6 +54,8 @@ public:
     std::shared_ptr<assembly::AsmSimStage> simStage(const QString& strStation) const;   // 仿真平台（不是仿真 = 空）
     std::shared_ptr<assembly::AsmSceneRenderer> scene(const QString& strStation) const;  // 虚拟场景（没有 = 空）
     QStringList warnings() const { return m_lstWarn; }
+    // 20261011 ZJH Q2a-T8 某个装配工位的告警（阶段板动作条下面显示，Q1 M2）
+    QStringList warningsOf(const QString& strStation) const { return m_mapWarn.value(strStation); }
     // 20261010 ZJH 评审 I2：品种出口——任一装配工位的运行时真换了品种（界面经中枢、PLC 带品种号）时调（在换品种的那条线程上；
     // main 据此投回界面线程写回方案、记审计）。随时可设：已装配的工位当场接上，之后的装配照接
     using ProductSinkFn = std::function<void(const QString& strStation, int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource)>;
@@ -84,6 +86,7 @@ private:
     QHash<QString, std::shared_ptr<assembly::AsmSceneRenderer>> m_mapScenes;   // prepare 建的虚拟场景（build 接给仿真平台）
     SolutionAssembler*                              m_pSa = nullptr;   // 挂了钩子的装配器
     QStringList                                     m_lstWarn;    // 告警（读坏的引擎变量 / 标定等）
+    QHash<QString, QStringList>                     m_mapWarn;    // 20261011 ZJH Q2a-T8 工位 → 它的告警
     ProductSinkFn                                   m_fnProductSink;   // 20261010 ZJH 评审 I2：品种出口
 };
 

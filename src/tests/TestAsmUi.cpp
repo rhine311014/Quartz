@@ -13,9 +13,14 @@
 //   lock     装配工位的主干锁定：流程清单删 / 改名 / 移动 / 停用都不改方案，编辑器顶栏说明原因
 //   table    拍照位置表（Q1-14）：四行、随动不可选并提示 Q10；换相机 → 停手应用（经 fnApplyTable：方案里的表、主干、审计跟上）；
 //            改成不合法（点 1 两个对象）→ 不应用、说原因；改回与方案一致 → 不重复应用；加到 16 行「加一行」灰、删到 1 行「删这一行」灰
+//   inspector（20261011 ZJH Q2a-T8）右栏多一页「检查器」；拍目标 → 拍对象 → 计算之后点「补偿」卡片：检查器跟上、上次输入 / 输出有行；
+//            重放差异为空；改补偿组（组 1 有补偿量）后重放差异点名补偿量、参数表标出改过的键；装配告警显示在动作条下（Q1 M2）；
+//            真鼠标点卡片：节点激活排到鼠标事件处理完之后（Q1 M8，卡片可能在激活里被重建）
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
+#include "AsmInspector.h"        // 20261011 ZJH Q2a-T8 被测：检查器
+#include "AsmReplay.h"           // 20261011 ZJH Q2a-T8 台架的重放钩子
 #include "AsmPositionTable.h"    // 被测：拍照位置表（Q1-14）
 #include "Logger.h"              // 子进程里收审计行
 #include "AsmRuntime.h"          // 运行时
@@ -49,6 +54,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QMouseEvent>   // 20261011 ZJH Q2a-T8 真鼠标点卡片
+#include <QTabWidget>    // 20261011 ZJH Q2a-T8 右栏页签
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -143,6 +150,7 @@ struct AsmUiRig {
     std::unique_ptr<FlowEditController> pEditor;                         // 20261010 ZJH 真编辑器
     std::unique_ptr<RunWindow> pWin;                                     // 20261010 ZJH 运行画面
     int nApplied = 0;                                                    // 20261010 ZJH Q1-14：改表钩子真改成的次数
+    QStringList lstWarnShown;                                            // 20261011 ZJH Q2a-T8：fnStatus 交给阶段板的装配告警
     bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
 
     AsmUiRig() {
@@ -216,9 +224,11 @@ struct AsmUiRig {
             qa::AsmErr eErr = qa::AsmErr::None;
             return pH->fire(qa::AsmRequest{eA, qa::AsmSource::Manual, -1, 0}, &nReq, &eErr, pErr);
         };
-        hooks.fnStatus = [pH, pRtCopy](const QString& strSt) {
+        hooks.fnStatus = [this, pH, pRtCopy](const QString& strSt) {
             AsmStatusView v;
             if (strSt != kAsm) return v;
+            v.lstWarnings = lstWarnShown;           // 20261011 ZJH Q2a-T8：装配告警（Q1 M2）
+            v.lstLive = pRtCopy->liveNodes();       // 20261011 ZJH Q2a-T8：本轮已开跑的节点（Q1 M5）
             v.bHasRuntime = true;
             v.bLineRunning = true;   // 20261010 ZJH 台架的运行器起着
             v.bBusy = pH->busy();
@@ -233,6 +243,25 @@ struct AsmUiRig {
         };
         hooks.fnTrace = [pRtCopy](const QString& strSt) {
             return strSt == kAsm ? pRtCopy->trace().snapshot() : QVector<qa::AsmTraceEntry>();
+        };
+        // 20261011 ZJH Q2a-T8 检查器的四个钩子（与组合根同一种取法：胶囊、重放、参数镜像、审计行）
+        hooks.fnCapsule = [pRtCopy](const QString& strSt, const QString& strNode, qa::AsmCapsule* pOut) {
+            return strSt == kAsm && pRtCopy->capsule(strNode, pOut);
+        };
+        hooks.fnReplay = [pRtCopy](const QString& strSt, const QString& strNode) {
+            if (strSt != kAsm) {
+                qa::AsmReplayResult r;
+                r.strWhy = QStringLiteral("no runtime");
+                return r;
+            }
+            return qa::asmReplay(*pRtCopy, strNode);
+        };
+        hooks.fnNodeParams = [pRtCopy](const QString& strSt, const QString& strNode) {
+            return strSt == kAsm ? pRtCopy->nodeParams(strNode) : quartz::abi::ParamSet();
+        };
+        hooks.fnAudit = [](const QString&, const QString&) {
+            quartz::foundation::Logger::instance().flush();   // 20261011 ZJH 等写线程排空
+            return g_pAudit ? g_pAudit->snapshot() : QStringList();
         };
         // 20261010 ZJH Q1-14：改表——与组合根同一个改表函数（重生成主干、增删位置工位、记审计），之后运行画面重铺；不重装运行（台架没有装配器）
         // 20261010 ZJH 评审 I2 / I3：钩子只收位置行（品种等取方案现行那份）；重铺时留在装配工位上
@@ -323,6 +352,67 @@ int scenarioBoard() {
     expect(pBoard->cardStatus(qa::trunk::kCapObject) != QStringLiteral("OK"), "object capture card not OK in a full cycle (not applicable)");
     expect(pBoard->cardLines(qa::trunk::kCapTarget).size() == 2, "target capture card lists both positions");
     expect(pBoard->cardLines(qa::trunk::kRecheck).size() == 1, "recheck card shows the residual");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH Q2a-T8：按一个动作并等它跑完（追踪多一条）
+bool fireAndWait(AsmUiRig* pRig, AsmStageBoard* pBoard, qa::AsmAction eAction) {
+    if (!pumpUntil([pBoard, eAction] { return pBoard->actionEnabled(eAction); }, 5000)) return false;   // 20261011 ZJH 等按钮可按
+    const int nBefore = static_cast<int>(pRig->pRt->trace().snapshot().size());                         // 20261011 ZJH 按之前几条
+    if (!pBoard->clickAction(eAction)) return false;
+    return pumpUntil([pRig, nBefore] { return !pRig->pHub->busy() && pRig->pRt->trace().snapshot().size() > nBefore; }, 20000);
+}
+
+int scenarioInspector() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->lstWarnShown = QStringList{QStringLiteral("标定文件读不进来（演示告警）")};   // 20261011 ZJH Q1 M2：装配告警
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmInspector* pInsp = pRig->pWin->asmInspector();
+    expect(pBoard != nullptr && pInsp != nullptr, "board and inspector exist");
+    if (!pBoard || !pInsp) return 1;
+    // 20261011 ZJH 右栏页签多一页「检查器」
+    QTabWidget* pTabs = qobject_cast<QTabWidget*>(pRig->pEditor->propsWidget());
+    int nInspTab = -1;
+    for (int i = 0; pTabs && i < pTabs->count(); ++i) {
+        if (pTabs->widget(i) == pInsp) nInspTab = i;
+    }
+    expect(nInspTab >= 0, "props tabs have an inspector page on the assembly station");
+    // 20261011 ZJH Q1 M2：装配告警显示在动作条下
+    pump(400);
+    expect(pBoard->warningText().contains(QStringLiteral("演示告警")), "assembly warnings shown under the action bar");
+    // 20261011 ZJH 拍目标 → 拍对象 → 计算
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Target), "target captured");
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Object), "object captured");
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Compute), "computed");
+    // 20261011 ZJH 点「补偿」卡片 → 检查器跟上
+    expect(pBoard->clickCard(qa::trunk::kCompensate), "click compensate card");
+    pump(300);
+    if (pTabs && nInspTab >= 0) pTabs->setCurrentIndex(nInspTab);
+    pump(200);
+    std::printf("info inspNode=%s in=%d out=%d head=%s\n", qPrintable(pInsp->node()), pInsp->inputRowCount(), pInsp->outputRowCount(), qPrintable(pInsp->headText()));
+    expect(pInsp->node() == qa::trunk::kCompensate, "inspector follows the clicked card");
+    expect(pInsp->inputRowCount() > 0 && pInsp->outputRowCount() > 0, "inspector shows last inputs and outputs");
+    // 20261011 ZJH 参数不变重放：差异为空
+    expect(pInsp->clickReplay(), "replay clicked");
+    expect(pInsp->replayOk() && pInsp->changedKeys().isEmpty(), "replay with unchanged params: no diff");
+    // 20261011 ZJH 改补偿组（组 1 有补偿量）→ 重放差异点名补偿量；参数表标出改过的键
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.vecOffsetGroups[1] = quartz::align::OffsetEntry{0.01, -0.02, 0.05}; });
+    pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("group"), 1);
+    expect(pInsp->clickReplay(), "replay clicked again");
+    std::printf("info changed=%s params=%s\n", qPrintable(pInsp->changedKeys().join(QLatin1Char(','))), qPrintable(pInsp->changedParamKeys().join(QLatin1Char(','))));
+    expect(pInsp->replayOk() && pInsp->changedKeys().contains(QStringLiteral("offX")), "replay after param change shows the diff");
+    expect(pInsp->changedParamKeys().contains(QStringLiteral("group")), "param table marks the changed key");
+    // 20261011 ZJH Q1 M8：真鼠标点卡片——节点激活排到鼠标事件处理完之后（激活里可能重建卡片，处理函数里不能再碰卡片）
+    QSignalSpy spy(pBoard, &AsmStageBoard::nodeActivated);
+    expect(pBoard->pressCard(qa::trunk::kJudge), "mouse press delivered to the judge card");
+    expect(spy.count() == 0, "card activation is queued, not emitted inside the mouse handler");
+    pump(200);
+    expect(spy.count() == 1, "queued card activation delivered after the handler returned");
+    expect(pInsp->node() == qa::trunk::kJudge, "inspector follows the mouse-clicked card");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -528,6 +618,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("switch")) nRc = scenarioSwitch();
     else if (strScenario == QStringLiteral("lock")) nRc = scenarioLock();
     else if (strScenario == QStringLiteral("table")) nRc = scenarioTable();
+    else if (strScenario == QStringLiteral("inspector")) nRc = scenarioInspector();   // 20261011 ZJH Q2a-T8
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -564,4 +655,12 @@ TEST_CASE("Q1-13 装配工位主干锁定：流程清单删除 / 移动 / 停用
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS lock")));
+}
+
+TEST_CASE("Q2a-T8 检查器：右栏多一页；点卡片后显示上次输入输出；参数不变重放无差异、改补偿组后重放点名差异且参数表标出改过的键；装配告警在动作条下（M2）；真鼠标点卡片排队激活（M8）") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("inspector"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS inspector")));
 }

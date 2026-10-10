@@ -180,6 +180,9 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     pLayout->addLayout(pBar);
     m_pHint = new ElidedChip(this);                                        // 20261010 ZJH 提示行（发没发出去、换品种结果）
     pLayout->addWidget(m_pHint);
+    m_pWarn = new ElidedChip(this);                                        // 20261011 ZJH Q2a-T8 装配告警行（Q1 M2）：常驻到告警消失
+    pLayout->addWidget(m_pWarn);
+    m_pWarn->hide();                                                       // 20261011 ZJH 没有告警不占地方
     m_pHintTimer = new QTimer(this);
     m_pHintTimer->setSingleShot(true);
     m_pHintTimer->setInterval(kHintMs);
@@ -253,7 +256,11 @@ void AsmStageBoard::rebuildColumns() {
     auto* pV = new QVBoxLayout(pInner);
     pV->setContentsMargins(0, 0, 0, 0);
     pV->setSpacing(8);
-    auto fnClick = [this](const QString& strNode) { onCardClicked(strNode); };   // 20261010 ZJH 卡片点击
+    // 20261010 ZJH 卡片点击。20261011 ZJH Q2a-T8（Q1 M8）：排到鼠标 / 键盘事件处理完之后再做——激活会让编辑器选中节点，
+    // 宿主可能借机重排卡片（setWidget 删掉旧容器连同这张卡片），卡片的事件处理函数还在栈上，返回时就是释放后使用
+    auto fnClick = [this](const QString& strNode) {
+        QMetaObject::invokeMethod(this, [this, strNode] { onCardClicked(strNode); }, Qt::QueuedConnection);
+    };
     // 20261010 ZJH 头一行：头节点「动作」卡片 + 主干说明
     auto* pHead = new QHBoxLayout();
     pHead->setSpacing(10);
@@ -359,6 +366,12 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     m_pLast->setChipText(strLast);
     m_pLast->setToolTip(strLast);
     m_pLast->setStyleSheet(colorCss(toneColor(m_hooks.fnStatus ? eTone : ResultTone::Warn)));
+    // 20261011 ZJH Q2a-T8 装配告警（Q1 M2）：有就常驻显示，没有就藏起来
+    const QString strWarn = v.lstWarnings.join(QStringLiteral("；"));   // i18n: skip（分隔符）
+    m_pWarn->setChipText(strWarn.isEmpty() ? QString() : tr("装配告警：%1").arg(strWarn));
+    m_pWarn->setToolTip(v.lstWarnings.join(QLatin1Char('\n')));
+    m_pWarn->setStyleSheet(colorCss(toneColor(ResultTone::Warn)));
+    m_pWarn->setVisible(!strWarn.isEmpty());
     refreshCards();   // 20261010 ZJH 卡片跟上
 }
 
@@ -366,7 +379,8 @@ void AsmStageBoard::refreshCards() {
     const assembly::AsmTraceEntry* pLast = m_vecTrace.isEmpty() ? nullptr : &m_vecTrace.last();   // 20261010 ZJH 最近一次触发
     // 20261010 ZJH 每张卡片：状态 + 细节
     for (auto it = m_mapCards.cbegin(); it != m_mapCards.cend(); ++it) {
-        it.value()->setContent(asmCardState(it.key(), pLast), asmCardLines(it.key(), m_view, pLast));
+        // 20261011 ZJH Q2a-T8 本轮已开跑的节点逐段亮起（Q1 M5）：m_view.lstLive 为空时同原来
+        it.value()->setContent(asmCardState(it.key(), pLast, m_view.lstLive), asmCardLines(it.key(), m_view, pLast));
     }
 }
 
@@ -471,5 +485,16 @@ QStringList AsmStageBoard::cardLines(const QString& strNode) const {
 QString AsmStageBoard::lastText() const { return m_pLast->chipText(); }   // 20261010 ZJH 最近结果全文
 
 QString AsmStageBoard::hintText() const { return m_pHint->chipText(); }   // 20261010 ZJH 提示全文
+
+QString AsmStageBoard::warningText() const { return m_pWarn->chipText(); }   // 20261011 ZJH 告警全文
+
+bool AsmStageBoard::pressCard(const QString& strNode) {
+    AsmCardFrame* pCard = m_mapCards.value(strNode);   // 20261011 ZJH 卡片
+    if (!pCard) return false;                          // 20261011 ZJH 没有这张卡片
+    const QPointF pt(4.0, 4.0);                        // 20261011 ZJH 卡片左上角里面一点
+    QMouseEvent ev(QEvent::MouseButtonPress, pt, pCard->mapToGlobal(pt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pCard, &ev);           // 20261011 ZJH 与真鼠标同一条路（同步投递）
+    return true;
+}
 
 }  // namespace quartz::ui

@@ -8,6 +8,8 @@
 // 「这个工位是不是装配工位」不问组合根：看方案里的工位定义（vision::isAssemblyStation）——没装配上的装配工位照样出阶段板，动作条说没装配。
 // ============================================================================
 #include "AssemblyDef.h"     // assembly::AssemblyDef：拍照位置表（Task 14 改表）
+#include "AsmReplay.h"       // 20261011 ZJH Q2a-T8 assembly::AsmCapsule / AsmReplayResult：检查器
+#include "ParamSet.h"        // 20261011 ZJH Q2a-T8 abi::ParamSet：检查器的「现在的参数」
 #include "AsmTrace.h"        // assembly::AsmTraceEntry：工步追踪
 #include "AsmTriggerHub.h"   // assembly::AsmCompletion：最近一次完成
 #include "AsmVars.h"         // assembly::AsmVarsData：引擎变量快照（拍照卡片逐行显示）
@@ -30,6 +32,8 @@ struct AsmStatusView {
     assembly::AsmCompletion last;      // 最近一次完成（nReqId == 0 = 开机后还没有动作）
     quint64 nTraceRev = 0;             // 工步追踪的改动计数（变了才重取追踪）
     assembly::AsmVarsData vars;        // 引擎变量快照（目标 / 对象 Mark、最近输出、残差）
+    QStringList lstWarnings;           // 20261011 ZJH Q2a-T8 装配告警（读坏的引擎变量 / 标定、旧标定迁移等；Q1 M2：显示在动作条下）
+    QStringList lstLive;               // 20261011 ZJH Q2a-T8 本轮还没收尾时已开跑的节点（开跑顺序；Q1 M5：卡片逐段亮起）
 };
 
 // 20261010 ZJH 组合根给装配界面的钩子。任何一个为空：对应功能如实提示「没接上」，不崩
@@ -46,6 +50,14 @@ struct AssemblyHooks {
     // 评审 I2：只交位置行——品种、平台、运动等字段由组合根取方案里现行那份（界面手上缓存的定义可能比方案旧）。
     // 返回真 = 表已进方案（*pErr 非空时是附带告警，例如重装没成）
     std::function<bool(const QString& strStation, const QVector<assembly::AsmPosition>& vecRows, QString* pErr)> fnApplyTable;
+    // 20261011 ZJH Q2a-T8 检查器（设计 §5）：这个节点上次在生产轮里的胶囊（没跑过返回假）
+    std::function<bool(const QString& strStation, const QString& strNode, assembly::AsmCapsule* pOut)> fnCapsule;
+    // 20261011 ZJH Q2a-T8 用上次输入、此刻的参数重放（不拍照、不动平台、不写引擎变量）
+    std::function<assembly::AsmReplayResult(const QString& strStation, const QString& strNode)> fnReplay;
+    // 20261011 ZJH Q2a-T8 这个节点此刻的参数（运行时参数镜像：与上次用的比，标出改过的）
+    std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
+    // 20261011 ZJH Q2a-T8 最近的审计行（原样；检查器自己挑这个工位这个节点的参数改动）
+    std::function<QStringList(const QString& strStation, const QString& strNode)> fnAudit;
 };
 
 }  // namespace quartz::ui
