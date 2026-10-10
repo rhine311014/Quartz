@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 07:53 - Q2b 裁定入库与交接
+- **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2b-rulings.md`；修改 `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 台账里的 27 条裁定、评审定级与 13 条修正记录、11 条延后的次要项、任务完成行与评审报告原文照抄入库；交接加 Q2b 节（全部完成、本地合进 main），下一步 Q2c。
+- **关联功能**: Q2b 收尾
+
 ### 07:53 - Q2b 整分支评审修正
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（flushSync 交回成没成；写入口先同步、先过引用闸、失败去掉重做尾巴并补同步；插入先连好再选中；在线记录只更新结论；门不当触发删；根上跟随基准的不加触发）、
   `FlowCanvas.h/.cpp`（addNodeAt 可不选中、connectPlain 可带撤销时仍被读就不拆）、`FlowCommands.h/.cpp`（ConnectCommand::setKeepOnUndo）、`FlowCanvasModel.h`（只读撤销栈）、
