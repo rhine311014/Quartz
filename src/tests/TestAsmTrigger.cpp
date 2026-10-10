@@ -75,6 +75,8 @@ public:
         if (fn) fn(r);
     }
     int requests() { QMutexLocker lock(&m_mutex); return static_cast<int>(m_vecReq.size()); }
+    // 20261011 ZJH 有没有在途请求（回调还没被取走）。轮询器先写「忙」再把请求交给中枢：用例看到「忙」就回复会抢在请求进端口之前、回复被丢
+    bool hasPending() { QMutexLocker lock(&m_mutex); return static_cast<bool>(m_fnPending); }
     RunRequest lastRequest() { QMutexLocker lock(&m_mutex); return m_vecReq.last(); }
     QVector<quint64> aborted() { QMutexLocker lock(&m_mutex); return m_vecAborted; }
     void setReject(bool b) { QMutexLocker lock(&m_mutex); m_bReject = b; }
@@ -424,6 +426,7 @@ TEST_CASE("Q1-7 PLC 握手: 读失败这一拍什么都不写；轮询线程起�
     REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle; }));
     io.poke(kB + plcmap::kCmd, {1});   // 20261010 ZJH 0 → 1 的沿
     REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy; }));
+    REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));   // 20261011 ZJH 请求真进了端口再回复（「忙」写在交请求之前：只等「忙」会偶发丢回复，10 次约红 1 次）
     rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});
     REQUIRE(waitUntil([&] { return io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk; }));
     io.poke(kB + plcmap::kCmd, {0});
