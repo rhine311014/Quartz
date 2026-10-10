@@ -261,6 +261,25 @@ void asmKeepBadFile(const QString& strPath) {
     QFile::copy(strPath, strBad);                              // 20261010 ZJH 拷一份：原文件留给下一次落盘覆盖
 }
 
+QString asmSafeDirName(const QString& strName) {
+    // 20261011 ZJH Windows 文件名非法字符 → 全角（看上去还是那个字，不像下划线那样丢信息）；s_strBad 与 s_strFull 逐位对应
+    static const QString s_strBad = QStringLiteral("<>:\"/\\|?*");
+    static const QString s_strFull = QStringLiteral("＜＞：＂／＼｜？＊");   // i18n: skip（全角符号）
+    QString str = strName;   // 20261011 ZJH 工作副本
+    for (QChar& c : str) {
+        const qsizetype n = s_strBad.indexOf(c);   // 20261011 ZJH 是不是非法字符
+        if (n >= 0) c = s_strFull.at(n);
+    }
+    // 20261011 ZJH 结尾的点与空格：Windows 建目录时悄悄去掉（「装配.」与「装配」撞进同一个目录）——换成全角点 / 全角空格
+    for (qsizetype i = str.size() - 1; i >= 0; --i) {
+        if (str.at(i) == QLatin1Char('.')) str[i] = QChar(0xFF0E);        // 20261011 ZJH 全角点「．」
+        else if (str.at(i) == QLatin1Char(' ')) str[i] = QChar(0x3000);   // 20261011 ZJH 全角空格
+        else break;                                                       // 20261011 ZJH 碰到别的字就停：中间的点与空格不动
+    }
+    if (str.isEmpty()) str = QStringLiteral("_");   // 20261011 ZJH 空名兜底
+    return str;                                      // 20261011 ZJH 交回
+}
+
 AsmVarsStore::AsmVarsStore(const QString& strDir) : m_strDir(strDir) {}
 
 QString AsmVarsStore::fileOf(const QString& strProduct) const {

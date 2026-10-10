@@ -641,3 +641,11 @@ TEST_CASE("Q2a-T4 标定: 有非有限数（标定本身或附带残差）拒绝
     REQUIRE(f.open(QIODevice::ReadOnly));
     CHECK(f.readAll() == before);   // 20261011 ZJH 文件不动
 }
+
+TEST_CASE("Q2a-T6 工位名做数据目录（Q1 M11）：Windows 非法字符换成全角，结尾的点与空格也换（Windows 会悄悄去掉，两个工位会撞进一个目录）") {
+    CHECK(asmSafeDirName(QStringLiteral("装配1")) == QStringLiteral("装配1"));   // 20261011 ZJH 正常名字原样
+    CHECK(asmSafeDirName(QStringLiteral("a<b>c:d\"e/f\\g|h?i*j")) == QStringLiteral("a＜b＞c：d＂e／f＼g｜h？i＊j"));   // i18n: skip（全角符号）
+    CHECK(asmSafeDirName(QStringLiteral("装配. ")) == QStringLiteral("装配．　"));   // i18n: skip（全角点与全角空格）
+    CHECK(asmSafeDirName(QStringLiteral("a.b c")) == QStringLiteral("a.b c"));       // 20261011 ZJH 中间的点与空格不动
+    CHECK_FALSE(asmSafeDirName(QString()).isEmpty());                                // 20261011 ZJH 空名字也给一个能用的目录名
+}

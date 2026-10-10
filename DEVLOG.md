@@ -2,6 +2,15 @@
 
 ## [2026-10-11]
 
+### 02:00 - Q2a-T6 运动握手第 0 相与加固
+- **修改文件**: `src/01视觉内核/装配/AsmPlcMotion.h/.cpp`（第 0 相）、`AssemblyDef.cpp`（PLC 基址上界）、`AsmTriggerHub.cpp`（回复核请求号）、`AsmVars.h/.cpp`（asmSafeDirName）、
+  `src/10应用/AssemblyAssembler.cpp`（数据目录用过滤后的工位名）；用例 `TestAsmMotion` / `TestAsmDef` / `TestAsmTrigger` / `TestAsmVars` 各 1 条
+- **修改类型**: 修改
+- **修改内容**: 收 Q1 M1 / M11：PLC 运动抬请求前先看到位字，残留 1（上一次没清）先等它回 0，等不到报运动超时并说明「上一次的到位信号没清」、一个字都不写；
+  运动输出与 PLC 命令字的基址上界（基址 + 47 ≤ 65535）各自点名；触发中枢只认在跑那一单的回复，晚到 / 错号的丢掉并记日志；工位名做数据目录前把
+  <>:"/\|?* 换成全角、结尾的点与空格也换（Windows 会悄悄去掉，两个工位会撞进一个目录）。用例先红后绿，装配 150 条全绿、零警告。
+- **关联功能**: Q2a 装配侧 · 运动与加固
+
 ### 01:51 - Q2a-T5b 标定三节点与动作 6
 - **修改文件**: 新建 `src/01视觉内核/装配/AsmToolsCalib.h/.cpp`（标定走位 / 标定求解 / 存标定）；修改 `AsmTypes.h/.cpp`（动作 6 标定）、`AsmTrunk.h/.cpp`（标定段、主干升级）、
   `AsmToolsAction.cpp`（动作枚举与六段布尔）、`AsmPipeline.h`（本轮上下文带标定）、`AsmStepCore.h/.cpp`（capturePositions：拍指定位置不写引擎变量）、`AsmToolRegistry.cpp`、

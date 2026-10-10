@@ -4,12 +4,14 @@
 //   ① PLC 数值：× 1000、四舍五入远离零、32 位低字在前；超出 int32 / 非有限数拒绝（MSVC llround 超范围返回 0 的坑：判范围在 double 上做）；
 //   ② 仿真平台：按走到率走、耗时可设、停止旗随时退、超时报超时、到位后调「已移动」回调（虚拟场景据此重画）；
 //   ③ PLC 运动的四相握手：写目标 → 请求 1 → 等到位 1 → 请求 0 → 等到位 0；超时、停止、通道故障都如实报，请求字最后一定回 0。
+//      20261011 ZJH Q2a-T6 第 0 相：抬请求前到位字残留 1（上一次没清）先等它回 0，等不到报运动超时、一个字都不写。
 #include <doctest/doctest.h>
 #include "AsmPlcCodec.h"     // 被测：编解码与地址表
 #include "AsmPlcMotion.h"    // 被测：PLC 运动
 #include "AsmSimStage.h"     // 被测：仿真平台
 #include "AsmTestSupport.h"  // 内存寄存器
 #include <QElapsedTimer>
+#include <QThread>           // 20261011 ZJH Q2a-T6：扮 PLC 过一会儿清到位
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -160,4 +162,39 @@ TEST_CASE("Q1-6 PLC 运动: 不到位报超时且请求回 0；停止旗报中�
     io.setFailWrite(true);
     CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 1000, nullptr, &bTimeout, &strErr));
     CHECK_FALSE(strErr.isEmpty());
+}
+
+TEST_CASE("Q2a-T6 PLC 运动第 0 相（Q1 M1）：到位信号残留 1——先等它回 0 才写目标、抬请求；一直不回 0 报运动超时并说明「上一次的到位信号没清」，一个字都不写") {
+    AsmMemoryIo io;
+    std::atomic<int> nInPosAtReq{-1};   // 20261011 ZJH 抬请求那一刻到位字是几（第 0 相保证是 0）
+    io.setHook([&nInPosAtReq](AsmMemoryIo& m, int nAddr, const QVector<quint16>& vec) {
+        if (nAddr != kB + plcmap::kMoveReq || vec.isEmpty()) return;   // 20261011 ZJH 只关心请求字
+        if (vec.at(0) == 1) {
+            nInPosAtReq.store(m.peek(kB + plcmap::kInPos));
+            m.poke(kB + plcmap::kAxisCur, m.peek(kB + plcmap::kMoveTarget, 6));   // 20261011 ZJH 走到
+            m.poke(kB + plcmap::kInPos, {1});                                      // 20261011 ZJH 到位
+        } else {
+            m.poke(kB + plcmap::kInPos, {0});   // 20261011 ZJH 请求撤了：到位清 0
+        }
+    });
+    io.poke(kB + plcmap::kInPos, {1});   // 20261011 ZJH 上一次握手的到位信号没清
+    AsmPlcMotion motion(&io, kB, 1);
+    std::thread plc([&io] {
+        QThread::msleep(30);                    // 20261011 ZJH PLC 过一会儿才清
+        io.poke(kB + plcmap::kInPos, {0});
+    });
+    bool bTimeout = false;
+    QString strErr;
+    const bool bOk = motion.moveAbsolute(Axis3{1.0, 2.0, 0.5}, 2000, nullptr, &bTimeout, &strErr);
+    plc.join();
+    REQUIRE_MESSAGE(bOk, strErr.toStdString());
+    CHECK(nInPosAtReq.load() == 0);   // 20261011 ZJH 到位清了才抬请求（否则残留的 1 会被当成这一次的到位）
+    // 20261011 ZJH 一直不清：超时、说明原因、一个字都不写
+    io.setHook(nullptr);
+    io.poke(kB + plcmap::kInPos, {1});
+    io.clearWriteLog();
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 2.0, 0.5}, 60, nullptr, &bTimeout, &strErr));
+    CHECK(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("没清")));
+    CHECK(io.writeLog().isEmpty());
 }

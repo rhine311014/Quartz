@@ -7,6 +7,7 @@
 //   ③ 装配工位的识别只认工位 extra 里的 assembly 段，普通工位不受影响。
 #include <doctest/doctest.h>
 #include "AssemblyDef.h"   // 被测：AssemblyDef、AsmPosition、assemblyDefOf / storeAssemblyDef
+#include "AsmPlcCodec.h"   // 20261011 ZJH Q2a-T6：plcmap::kSpan（基址上界）
 #include "AsmTypes.h"      // 被测：动作 / 来源 / 错误码文字
 #include "Station.h"       // isAssemblyStation、kAssemblyKey
 #include "Solution.h"      // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
@@ -239,6 +240,19 @@ TEST_CASE("Q1-1 装配定义: 超限下限大于上限、PLC 开着没填通道�
     CHECK_FALSE(why(d).isEmpty());
     d.motion.strChannel = QStringLiteral("PLC1");
     CHECK(why(d).isEmpty());
+}
+
+TEST_CASE("Q2a-T6 装配定义（Q1 M11）：PLC 基址上界——映射占的最后一个字（基址 + 47）不能超过 65535，运动输出、PLC 命令字两处各自点名") {
+    AssemblyDef d = twoPointDef();
+    d.motion.nBase = 65535 - (plcmap::kSpan - 1);   // 20261011 ZJH 最后一个字正好落在 65535：合法
+    CHECK(why(d).isEmpty());
+    d.motion.nBase += 1;                            // 20261011 ZJH 多一个字就越界
+    CHECK(why(d).contains(QStringLiteral("运动输出")));
+    d = twoPointDef();
+    d.plc.nBase = 65535 - (plcmap::kSpan - 1);
+    CHECK(why(d).isEmpty());
+    d.plc.nBase += 1;
+    CHECK(why(d).contains(QStringLiteral("PLC 命令字")));
 }
 
 TEST_CASE("Q1-1 装配定义: 工位 extra 里有 assembly 段才是装配工位；存进去再取出来逐字相同") {

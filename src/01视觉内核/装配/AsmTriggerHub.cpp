@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-7 触发中枢（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.6）
 #include "AsmTriggerHub.h"
 #include "AsmTrunk.h"         // 主干节点名
+#include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
 
@@ -144,9 +145,17 @@ AsmCompletion AsmTriggerHub::last() const {
 
 void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     AsmCompletion c;   // 20261010 ZJH 这一次的完成
+    quint64 nRunning = 0;   // 20261011 ZJH 在跑的请求号
     {
         QMutexLocker lock(&m_mutex);
+        nRunning = m_nReqRunning;
         c.req = m_reqRunning;   // 20261010 ZJH 原请求
+    }
+    // 20261011 ZJH Q2a-T6（Q1 M11）：只认在跑的那一单——晚到的上一单（中止之后才回来的）、别的请求号一律丢掉：
+    // 不丢的话它会被当成这一单的完成，放开忙、把一个不属于这一单的结果回给 PLC
+    if (nRunning == 0 || reply.nReqId != nRunning) {
+        QZ_LOGW("Assembly", QStringLiteral("触发中枢丢掉一条对不上号的回复：回复 %1，在跑 %2").arg(reply.nReqId).arg(nRunning));   // i18n: skip（日志）
+        return;
     }
     c.nReqId = reply.nReqId;
     c.outcome = reply.outcome;

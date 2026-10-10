@@ -53,6 +53,21 @@ bool AsmPlcMotion::moveAbsolute(const align::Axis3& target, int nTimeoutMs, cons
         return false;
     }
     const qint64 nDeadlineMs = QDateTime::currentMSecsSinceEpoch() + nTimeoutMs;   // 20261010 ZJH 整个握手共用一个截止
+    // 20261011 ZJH Q2a-T6 ⓪ 第 0 相（Q1 M1）：到位字残留 1（上一次握手 PLC 没清）——先等它回 0，再写目标、抬请求。
+    // 不等的话，抬请求后第一眼读到的「到位 1」是上一次的，平台还没动就当到位了；等不到就一个字都不写
+    {
+        bool bStaleTimeout = false;   // 20261011 ZJH 等清 0 超时
+        QString strStale;             // 20261011 ZJH 等清 0 失败的原因
+        if (!waitInPos(0, nDeadlineMs, pStop, &bStaleTimeout, &strStale)) {
+            if (pbTimeout) *pbTimeout = bStaleTimeout;
+            if (pErr) {
+                *pErr = bStaleTimeout ? QCoreApplication::translate("AsmPlcMotion", "上一次的到位信号没清（地址 %1 一直是 1），不能抬新的运动请求")
+                                            .arg(m_nBase + plcmap::kInPos)
+                                      : strStale;   // 20261011 ZJH 中止 / 读失败：原因照给
+            }
+            return false;
+        }
+    }
     // 20261010 ZJH ① 写目标（六个字一帧）
     QVector<quint16> vecTarget;   // 20261010 ZJH 编码后的目标
     if (!encodeAxis(target, &vecTarget, pErr)) return false;

@@ -3,6 +3,7 @@
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
 #include "AsmTrunk.h"             // trunkMatches
+#include "AsmVars.h"              // 20261011 ZJH Q2a-T6 asmSafeDirName：工位名做目录名
 #include "AssemblyDef.h"          // assemblyDefOf
 #include "CommPool.h"             // comm::CommPool：通道池
 #include "Logger.h"               // QZ_LOG*
@@ -49,7 +50,8 @@ void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
 }
 
 QString AssemblyAssembler::dataDirOf(const QString& strStation) const {
-    return m_strRoot + QStringLiteral("/assembly/") + strStation;   // 20261010 ZJH recipes/assembly/<工位>
+    // 20261010 ZJH recipes/assembly/<工位>；20261011 ZJH Q2a-T6（Q1 M11）工位名先过滤 Windows 非法字符（换全角）
+    return m_strRoot + QStringLiteral("/assembly/") + assembly::asmSafeDirName(strStation);
 }
 
 int AssemblyAssembler::upgradeTrunks(vision::Solution* pSol) {

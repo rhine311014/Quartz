@@ -59,6 +59,21 @@ public:
         r.rec.nRunSeq = 42;
         if (fn) fn(r);
     }
+    // 20261011 ZJH Q2a-T6 用指定请求号回复（造晚到的上一单 / 错号回复）；回调留着，之后还能正常回复
+    void replyWithId(quint64 nReqId, RunOutcome outcome, const QHash<QString, QVariantList>& scalars = {}, bool bOk = true) {
+        RunReplyFn fn;
+        {
+            QMutexLocker lock(&m_mutex);
+            fn = m_fnPending;   // 20261011 ZJH 拷一份，不取走
+        }
+        RunReply r;
+        r.nReqId = nReqId;
+        r.outcome = outcome;
+        r.scalars = scalars;
+        r.rec.bOk = bOk;
+        r.rec.nRunSeq = 42;
+        if (fn) fn(r);
+    }
     int requests() { QMutexLocker lock(&m_mutex); return static_cast<int>(m_vecReq.size()); }
     RunRequest lastRequest() { QMutexLocker lock(&m_mutex); return m_vecReq.last(); }
     QVector<quint64> aborted() { QMutexLocker lock(&m_mutex); return m_vecAborted; }
@@ -167,6 +182,25 @@ TEST_CASE("Q1-7 中枢: 动作 0 / 7 回未知命令、不下发") {
     CHECK(eErr == AsmErr::UnknownCommand);
     CHECK(rig.port.requests() == 0);
     CHECK_FALSE(rig.pHub->busy());
+}
+
+TEST_CASE("Q2a-T6 中枢（Q1 M11）：回复的请求号对不上（晚到的上一单 / 别人的）——丢掉，中枢仍忙、监听不收到；对上号的照常收尾") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    int nCalls = 0;   // 20261011 ZJH 监听收到几次
+    rig.pHub->addListener([&nCalls](const AsmCompletion&) { ++nCalls; });
+    rig.port.replyWithId(nReq + 100, RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});   // 20261011 ZJH 错号
+    CHECK(rig.pHub->busy());
+    CHECK(nCalls == 0);
+    CHECK(rig.pHub->last().nReqId == 0);   // 20261011 ZJH 没被当成完成记下
+    rig.port.replyWithId(nReq, RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});   // 20261011 ZJH 对上号
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK(nCalls == 1);
+    CHECK(rig.pHub->last().nReqId == nReq);
+    CHECK(rig.pHub->last().bOk);
 }
 
 TEST_CASE("Q1-7 中枢: 品种号先换再跑；越界回品种号越界、不下发、不忙") {

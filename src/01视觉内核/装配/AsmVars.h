@@ -91,5 +91,8 @@ bool asmWriteJsonAtomic(const QString& strPath, const QJsonObject& o, QString* p
 bool asmReadJsonObject(const QString& strPath, QJsonObject* pOut, bool* pMissing, QString* pErr);
 // 20261010 ZJH 坏文件另存一份 .bad（覆盖旧 .bad），原文件留给下一次落盘覆盖
 void asmKeepBadFile(const QString& strPath);
+// 20261011 ZJH Q2a-T6 工位名 → 能当目录名的名字（Q1 M11）：Windows 非法字符 <>:"/\|?* 换成全角，结尾的点与空格也换成全角
+//（Windows 会悄悄去掉它们，「装配.」与「装配」就撞进同一个目录）；空名字给「_」
+QString asmSafeDirName(const QString& strName);
 
 }   // namespace quartz::assembly

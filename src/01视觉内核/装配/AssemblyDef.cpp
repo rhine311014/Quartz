@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-1 装配工位定义：JSON 读写与规则校验（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）
 #include "AssemblyDef.h"
+#include "AsmPlcCodec.h"      // 20261011 ZJH Q2a-T6 plcmap::kSpan：基址上界
 #include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
 #include "Station.h"          // vision::StationDef、kAssemblyKey
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
@@ -11,6 +12,9 @@
 namespace quartz::assembly {
 
 namespace {
+
+// 20261011 ZJH Q2a-T6（Q1 M11）PLC 通用映射的基址上界：映射占 kSpan 个字，最后一个字（基址 + kSpan − 1）不能超过 65535
+constexpr int kMaxPlcBase = 65535 - (plcmap::kSpan - 1);
 
 // 20261010 ZJH 报错：写进 pErr（调用方可能不要原因，传空指针）
 bool fail(QString* pErr, const QString& strWhy) {
@@ -363,6 +367,11 @@ bool AssemblyDef::validate(QString* pErr) const {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走 PLC 时要填通道名"));
     }
     if (motion.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 不合法").arg(motion.nBase));
+    // 20261011 ZJH Q2a-T6（Q1 M11）：通用映射占 48 个字，最后一个字（基址 + 47）不能超过 65535——超了写寄存器时地址回绕或被 PLC 拒，现场只看到「写失败」
+    if (motion.nBase > kMaxPlcBase) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 太大：映射占 %2 个字，最后一个字超过 65535（基址最大 %3）")
+                              .arg(motion.nBase).arg(plcmap::kSpan).arg(kMaxPlcBase));
+    }
     if (motion.nTimeoutMs <= 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "等到位超时 %1 ms 不合法").arg(motion.nTimeoutMs));
     // 20261010 ZJH 走到率 (0, 1.5]：0 永远到不了、太大会来回震荡
     if (!(motion.sim.dGain > 0.0 && motion.sim.dGain <= 1.5)) {
@@ -374,6 +383,10 @@ bool AssemblyDef::validate(QString* pErr) const {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发开着却没填通道名"));
     }
     if (plc.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的基址 %1 不合法").arg(plc.nBase));
+    if (plc.nBase > kMaxPlcBase) {   // 20261011 ZJH Q2a-T6（Q1 M11）：同上
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的基址 %1 太大：映射占 %2 个字，最后一个字超过 65535（基址最大 %3）")
+                              .arg(plc.nBase).arg(plcmap::kSpan).arg(kMaxPlcBase));
+    }
     if (plc.nPollMs < 1 || plc.nPollMs > 1000) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
     }
