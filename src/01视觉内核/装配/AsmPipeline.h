@@ -5,6 +5,7 @@
 // 数据在步与步之间用结构体传：点号升序、目标对象等长；a0（输出基准轴位）显式放在世界点里（Q1 是隐式取「最后一个对象」）。
 #include "AsmCompute.h"   // AsmPointIn、AsmComputeIn、AsmComputeOut、AsmErr
 #include "AlignIterate.h"  // align::AlignPrecision
+#include "AlignSpecialOffset.h"  // align::EightShapeParam
 #include <QString>
 #include <QVector>
 #include <vector>
@@ -23,9 +24,19 @@ struct AsmWorldPoints {
     align::PlatformParam         plat;         // 平台
 };
 
-// 20261011 ZJH 补偿设置（Q2a-T2 扩成全变体：组号、方向开关、目标补偿、八字）
+// 20261011 ZJH 补偿设置（Q2a-T2 全变体，设计 §3.2）。补偿量 = 当前组 + 基础补偿，经方向开关（先逐轴取反、后 XY 对调）合成：
+//   N = 2…5 照 BV applyOffsetCompensation（逐位相同，补过的点角度清 0）；N = 1 / 6…8 用装配自己的同口径实现（角度保留，单点求解要用）；
+//   目标补偿 = 求解前目标点在平台坐标系里整体平移 vTarget（对象最后落在「目标 + vTarget」）；八字只收 N = 2（照 BV）
 struct AsmCompSettings {
-    align::OffsetEntry cur;   // 当前补偿组的量（Mark 坐标系；mm / °）
+    align::OffsetEntry          cur;                                         // 当前补偿组的量（mm / °）
+    align::OffsetEntry          base;                                        // 基础补偿（与组号无关，叠加）
+    align::OffsetDirectionFlags flags;                                       // 方向开关：X / Y / D 取反、XY 对调
+    align::OffsetCoordType      eCoord = align::OffsetCoordType::MarkCoord;  // 坐标系：Mark / 平台 / 混合（对角 3 / 4 只收 N = 2）
+    align::ProductSizeInfo      size;                                        // 对角补偿用的产品尺寸（只 N = 2）
+    int                         nPositionMode = 0;                           // 对角模式 0 / 1（只 N = 2）
+    bool                        bTargetComp = false;                         // 目标补偿开关
+    align::Vec2                 vTarget;                                     // 目标补偿：目标点整体平移量（平台坐标系 mm）
+    align::EightShapeParam      eight;                                       // 八字（只 N = 2）
 };
 
 // 20261011 ZJH 补偿的输出

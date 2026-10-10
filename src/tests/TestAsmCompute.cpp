@@ -100,7 +100,7 @@ TEST_CASE("Q1-8 计算: 失败都点名——无标定、标定无效、没定�
     CHECK(computeAssembly(in, &out, &strWhy) == AsmErr::MissingMarks);
 }
 
-TEST_CASE("Q1-8 计算: 平台不是 XYD 拒；补偿偏置只收 N = 2…5（N = 1、6 有偏置报配置错，N = 2 有偏置照算）") {
+TEST_CASE("Q1-8 计算: 平台不是 XYD 拒；补偿偏置 N = 1 / 2 / 6 都照算（Q2a-T2 起单点、多点补偿用装配口径，Q1 原是报配置错）") {
     AsmVirtualScene sc;
     sc.setupPoints(2, 0.3, -0.2, 0.8);
     AsmComputeOut out;
@@ -115,12 +115,12 @@ TEST_CASE("Q1-8 计算: 平台不是 XYD 拒；补偿偏置只收 N = 2…5（N 
     sc1.setupPoints(1, 0.3, -0.2, 0.8);
     in = inputOf(sc1, 1, Axis3{}, Axis3{});
     in.offset = quartz::align::OffsetEntry{0.01, 0.0, 0.0};
-    CHECK(computeAssembly(in, &out, &strWhy) == AsmErr::Config);
+    CHECK(computeAssembly(in, &out, &strWhy) == AsmErr::None);
     AsmVirtualScene sc6;
     sc6.setupPoints(6, 0.3, -0.2, 0.8);
     in = inputOf(sc6, 6, Axis3{}, Axis3{});
     in.offset = quartz::align::OffsetEntry{0.0, 0.0, 0.1};
-    CHECK(computeAssembly(in, &out, &strWhy) == AsmErr::Config);
+    CHECK(computeAssembly(in, &out, &strWhy) == AsmErr::None);
 }
 
 TEST_CASE("Q1-8 计算: 超限判平台偏差 C，上下限各自、严格不等") {

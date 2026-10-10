@@ -10,6 +10,9 @@
 #include "AsmVars.h"         // 被测：引擎变量
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>      // 20261011 ZJH Q2a-T2：核对补偿表的落盘格式
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <atomic>
 #include <cmath>
@@ -56,7 +59,7 @@ TEST_CASE("Q1-3 引擎变量: 文件不存在按空起、不告警；update 改�
     store.update([](AsmVarsData& d) {
         d.mapTargets.insert(1, mark(100.125, 200.5, 0.75));
         d.mapObjects.insert(2, mark(-3.0, 4.0, -1.5));
-        d.offset = quartz::align::OffsetEntry{0.01, -0.02, 0.3};
+        d.vecOffsetGroups[0] = quartz::align::OffsetEntry{0.01, -0.02, 0.3};
         d.bHasOutput = true;
         d.axisOutput = quartz::align::Axis3{10.5, -20.25, 0.0625};
         d.poseProduct = quartz::align::Pose{0.001, 0.002, 0.003};
@@ -85,8 +88,8 @@ TEST_CASE("Q1-3 引擎变量: 文件不存在按空起、不告警；update 改�
     CHECK(d.mapTargets.value(1).bValid);
     REQUIRE(d.mapObjects.contains(2));
     CHECK(d.mapObjects.value(2).dAngle == -1.5);
-    CHECK(d.offset.dY == -0.02);
-    CHECK(d.offset.dD == 0.3);
+    CHECK(d.vecOffsetGroups[0].dY == -0.02);
+    CHECK(d.vecOffsetGroups[0].dD == 0.3);
     CHECK(d.bHasOutput);
     CHECK(d.axisOutput.dY == -20.25);
     CHECK(d.poseProduct.dDeg == 0.003);
@@ -101,14 +104,14 @@ TEST_CASE("Q1-3 引擎变量: 切品种两份互不影响") {
     AsmVarsStore store(dir.path() + QStringLiteral("/装配1"));
     QString strWarn, strErr;
     REQUIRE(store.load(QStringLiteral("A"), &strWarn));
-    store.update([](AsmVarsData& d) { d.offset.dX = 1.0; });
+    store.update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 1.0; });
     REQUIRE(store.save(&strErr));
     REQUIRE(store.load(QStringLiteral("B"), &strWarn));
-    CHECK(store.snapshot().offset.dX == 0.0);   // 20261010 ZJH B 是新品种：空
-    store.update([](AsmVarsData& d) { d.offset.dX = 2.0; });
+    CHECK(store.snapshot().vecOffsetGroups[0].dX == 0.0);   // 20261010 ZJH B 是新品种：空
+    store.update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 2.0; });
     REQUIRE(store.save(&strErr));
     REQUIRE(store.load(QStringLiteral("A"), &strWarn));
-    CHECK(store.snapshot().offset.dX == 1.0);   // 20261010 ZJH 回到 A：A 的值
+    CHECK(store.snapshot().vecOffsetGroups[0].dX == 1.0);   // 20261010 ZJH 回到 A：A 的值
 }
 
 TEST_CASE("Q1-3 引擎变量: 坏文件按空起并告警，原文件另存 .bad，之后落盘写新文件") {
@@ -198,6 +201,61 @@ TEST_CASE("Q1-3 引擎变量: 两线程各 1000 次 update / snapshot，快照�
     reader.join();
     CHECK(nTorn.load() == 0);
     CHECK(store.snapshot().axisCurrent.dX == 1000.0);
+}
+
+TEST_CASE("Q2a-T2 引擎变量: 25 组补偿 + 基础补偿 + 目标补偿往返逐位；文件是 version 2、offsetGroups 25 组；越界组号取零") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    AsmVarsStore store(dir.path() + QStringLiteral("/装配1"));
+    QString strWarn, strErr;
+    REQUIRE(store.load(QStringLiteral("品种1"), &strWarn));
+    REQUIRE(store.snapshot().vecOffsetGroups.size() == kAsmOffsetGroups);   // 20261011 ZJH 新起就是 25 组全零
+    store.update([](AsmVarsData& d) {
+        d.vecOffsetGroups[0] = quartz::align::OffsetEntry{0.01, -0.02, 0.3};
+        d.vecOffsetGroups[24] = quartz::align::OffsetEntry{-0.5, 0.25, -0.125};
+        d.baseOffset = quartz::align::OffsetEntry{0.001, 0.002, 0.003};
+        d.targetOffset = quartz::align::OffsetEntry{0.04, -0.06, 0.0};
+    });
+    REQUIRE_MESSAGE(store.save(&strErr), strErr.toStdString());
+    QFile f(store.filePath());
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    CHECK(o.value(QStringLiteral("version")).toInt() == 2);
+    CHECK(o.value(QStringLiteral("offsetGroups")).toArray().size() == kAsmOffsetGroups);
+    CHECK_FALSE(o.contains(QStringLiteral("offset")));   // 20261011 ZJH 旧键不再写
+    AsmVarsStore again(dir.path() + QStringLiteral("/装配1"));
+    REQUIRE(again.load(QStringLiteral("品种1"), &strWarn));
+    CHECK(strWarn.isEmpty());
+    const AsmVarsData d = again.snapshot();
+    REQUIRE(d.vecOffsetGroups.size() == kAsmOffsetGroups);
+    CHECK(d.vecOffsetGroups[0].dX == 0.01);
+    CHECK(d.vecOffsetGroups[24].dX == -0.5);
+    CHECK(d.vecOffsetGroups[24].dD == -0.125);
+    CHECK(d.vecOffsetGroups[5].dX == 0.0);
+    CHECK(d.baseOffset.dD == 0.003);
+    CHECK(d.targetOffset.dY == -0.06);
+    CHECK(d.offsetGroup(24).dY == 0.25);
+    CHECK(d.offsetGroup(25).dX == 0.0);    // 20261011 ZJH 越界：零补偿
+    CHECK(d.offsetGroup(-1).dX == 0.0);
+}
+
+TEST_CASE("Q2a-T2 引擎变量: 读 Q1 的旧文件（只有一份 offset）→ 当第 0 组，其余 24 组为零、不告警") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strDir = dir.path() + QStringLiteral("/装配1");
+    writeText(strDir + QStringLiteral("/品种1.vars.json"),
+              QByteArray(R"({"version":1,"targets":{},"objects":{},"offset":{"x":0.01,"y":-0.02,"d":0.3},"output":{"has":false},"residual":{"has":false}})"));
+    AsmVarsStore store(strDir);
+    QString strWarn;
+    REQUIRE(store.load(QStringLiteral("品种1"), &strWarn));
+    CHECK(strWarn.isEmpty());
+    const AsmVarsData d = store.snapshot();
+    REQUIRE(d.vecOffsetGroups.size() == kAsmOffsetGroups);
+    CHECK(d.vecOffsetGroups[0].dX == 0.01);
+    CHECK(d.vecOffsetGroups[0].dY == -0.02);
+    CHECK(d.vecOffsetGroups[0].dD == 0.3);
+    CHECK(d.vecOffsetGroups[1].dX == 0.0);
+    CHECK_FALSE(d.extra.contains(QStringLiteral("offset")));   // 20261011 ZJH 旧键认得，不进 extra（下次落盘不写回）
 }
 
 TEST_CASE("Q1-3 标定: 按位置存取、往返逐位相同（H / B / m / Q / φ / 有效）；没有的位置取不到") {

@@ -11,6 +11,9 @@
 #include "AsmTestSupport.h"  // 虚拟场景
 #include "AlignOutput.h"     // align::computeAlignOutputs、isAxisMoveOverRun（直接调对位库作对照）
 #include "AlignPixelToPlatform.h"
+#include "AlignAngle.h"          // align::rotateDeg（补偿解析解）
+#include "AlignOffset.h"         // align::applyOffsetCompensation、composeOffset（BV 补偿对照）
+#include "AlignSpecialOffset.h"  // align::eightShape*（八字对照）
 #include <QString>
 #include <cmath>    // std::fabs
 #include <string>
@@ -243,5 +246,241 @@ TEST_CASE("Q2a-T1 点名的失败与 computeAssembly 同码：点数 / 点号对
         CHECK(eRef == c.eWant);
         CHECK(eGot == c.eWant);
         if (!c.strMention.isEmpty()) CHECK(strGot.contains(c.strMention));
+    }
+}
+
+// ============================================================================
+// 20261011 ZJH Q2a-T2 补偿变体（设计 §3.2）
+// ============================================================================
+
+namespace {
+
+// 20261011 ZJH 把场景前四个点换成 BV 的 4 点编号（Z 字：1 左上、2 右上、3 左下、4 右下）：场景缺省按矩形绕一圈编号，
+// BV 的 4v4 补偿用位姿取「(1,2)、(3,4) 中点连线」与「(1,3)、(2,4) 中点连线」的交点，绕圈编号时两条中点重合、求不出
+void zOrder4(AsmVirtualScene& sc) {
+    std::swap(sc.vecTarget[2], sc.vecTarget[3]);
+    std::swap(sc.vecTargetDeg[2], sc.vecTargetDeg[3]);
+    std::swap(sc.vecObject0[2], sc.vecObject0[3]);
+    std::swap(sc.vecObjectDeg0[2], sc.vecObjectDeg0[3]);
+    std::swap(sc.vecCam[2], sc.vecCam[3]);
+}
+
+// 20261011 ZJH 按给定目标位置重摆场景（对象 = 目标绕 rc0 转 dDeg 再平移，相机对着各自目标、各歪一点）——同 setupPoints 的造法
+void customScene(AsmVirtualScene& sc, const std::vector<quartz::align::Vec2>& vecTargets, double dDx, double dDy, double dDeg) {
+    sc.setupPoints(static_cast<int>(vecTargets.size()), dDx, dDy, dDeg);   // 20261011 ZJH 先按缺省摆（相机参数、角度）
+    for (std::size_t i = 0; i < vecTargets.size(); ++i) {
+        const quartz::align::Vec2 t = vecTargets[i];
+        sc.vecTarget[i] = t;
+        sc.vecObject0[i] = quartz::align::rotateDeg(t - sc.vRc0, dDeg) + sc.vRc0 + quartz::align::Vec2{dDx, dDy};
+        sc.vecCam[i].vCenterWorld = t;
+    }
+}
+
+// 20261011 ZJH 带补偿设置跑五步，得四个输出量
+AsmErr runWith(const AsmComputeIn& in, const AsmCompSettings& cs, quartz::align::AlignOutputs* pOut, QString* pWhy) {
+    AsmWorldPoints w;
+    AsmErr e = asmPixelToWorld(in, &w, pWhy);
+    if (e != AsmErr::None) return e;
+    AsmCompensated c;
+    e = asmCompensate(w, cs, &c, pWhy);
+    if (e != AsmErr::None) return e;
+    AsmSolved s;
+    e = asmSolve(w, c, AsmSolveSettings{}, &s, pWhy);
+    if (e != AsmErr::None) return e;
+    return asmMotionOut(w, s, pOut, pWhy);
+}
+
+// 20261011 ZJH 平台走到 A 后，对象落点的解析期望（设计 §3.2 推导）：
+//   Real_p = Mc + R(−dD)(T_p − Mc) − R(β − dD)·d，Mc = cT − R(β)·d；
+//   cT = 目标点质心，β = 目标坐标系角（N = 1 是目标 Mark 角，N ≥ 6 是目标点 1 → 2 的方向角），d = (dx, dy)、dD 是合成后的补偿量
+quartz::align::Vec2 expectedReal(const AsmVirtualScene& sc, int nPoints, int nP, const quartz::align::OffsetEntry& off) {
+    using quartz::align::Vec2;
+    Vec2 cT{0.0, 0.0};
+    for (int p = 0; p < nPoints; ++p) cT = cT + sc.vecTarget[static_cast<std::size_t>(p)];
+    cT = Vec2{cT.dX / nPoints, cT.dY / nPoints};
+    double dBeta = 0.0;   // 20261011 ZJH 目标坐标系角
+    if (nPoints == 1) {
+        dBeta = sc.vecTargetDeg[0];
+    } else {
+        const Vec2 v = sc.vecTarget[1] - sc.vecTarget[0];
+        dBeta = std::atan2(v.dY, v.dX) * 180.0 / 3.14159265358979323846;
+    }
+    const Vec2 d{off.dX, off.dY};
+    const Vec2 mc = cT - quartz::align::rotateDeg(d, dBeta);
+    const Vec2 t = sc.vecTarget[static_cast<std::size_t>(nP - 1)];
+    return mc + quartz::align::rotateDeg(t - mc, -off.dD) - quartz::align::rotateDeg(d, dBeta - off.dD);
+}
+
+}   // namespace
+
+TEST_CASE("Q2a-T2 N = 2…5 的补偿与 BV applyOffsetCompensation 逐位相同（含方向开关；Mark / 平台 / 混合坐标系）") {
+    for (int n : {2, 3, 4, 5}) {
+        for (auto eCoord : {quartz::align::OffsetCoordType::MarkCoord, quartz::align::OffsetCoordType::PlatformCoord,
+                            quartz::align::OffsetCoordType::MarkPlatformCoord}) {
+            INFO("N = ", n, "，坐标系 ", static_cast<int>(eCoord));
+            AsmVirtualScene sc;
+            sc.setupPoints(n, 0.2, -0.1, 0.4);
+            if (n == 4) zOrder4(sc);   // 20261011 ZJH BV 4 点口径：1 左上、2 右上、3 左下、4 右下（场景缺省是绕一圈编号）
+            if (n == 5) {
+                // 20261011 ZJH BV 5 点口径（缺省方式 0）：1 号是中间的圆，其余四角按 Z 字
+                customScene(sc, {{0, 0}, {-30, -20}, {30, -20}, {-30, 20}, {30, 20}}, 0.2, -0.1, 0.4);
+            }
+            const AsmComputeIn in = inputOf(sc, n, Axis3{}, Axis3{0.1, 0.2, -0.1});
+            AsmWorldPoints w;
+            QString strWhy;
+            REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+            AsmCompSettings cs;
+            cs.cur = quartz::align::OffsetEntry{0.03, -0.02, 0.15};
+            cs.base = quartz::align::OffsetEntry{0.01, 0.005, -0.05};
+            cs.flags.bReverseY = true;
+            cs.flags.bSwapXY = true;
+            cs.eCoord = eCoord;
+            AsmCompensated c;
+            REQUIRE_MESSAGE(asmCompensate(w, cs, &c, &strWhy) == AsmErr::None, strWhy.toStdString());
+            quartz::align::OffsetCompensationParam ocp;   // 20261011 ZJH 直接调 BV 函数作对照
+            ocp.cur = cs.cur;
+            ocp.base = cs.base;
+            ocp.flags = cs.flags;
+            ocp.eCoord = eCoord;
+            std::vector<quartz::align::CoordPos> ref;
+            REQUIRE(quartz::align::applyOffsetCompensation(w.vecObj, quartz::align::AlignLayout{n, false}, quartz::align::AlignSolveParam{}, ocp, &ref,
+                                                           nullptr) == quartz::align::AlignStatus::Ok);
+            REQUIRE(c.vecObj.size() == ref.size());
+            for (std::size_t i = 0; i < ref.size(); ++i) {
+                CHECK(c.vecObj[i].vPos.dX == ref[i].vPos.dX);
+                CHECK(c.vecObj[i].vPos.dY == ref[i].vPos.dY);
+                CHECK(c.vecObj[i].dAngle == ref[i].dAngle);
+            }
+        }
+    }
+}
+
+TEST_CASE("Q2a-T2 N = 1 / 6 带补偿（Mark 坐标系）：按 A 摆平台后，对象落在解析位置（< 1e-9 mm），N = 1 的角度 = 目标角 − dD") {
+    for (int n : {1, 6}) {
+        INFO("N = ", n);
+        AsmVirtualScene sc;
+        sc.setupPoints(n, 0.3, -0.2, 0.8);
+        const AsmComputeIn in = inputOf(sc, n, Axis3{}, Axis3{});
+        AsmCompSettings cs;
+        cs.cur = quartz::align::OffsetEntry{0.05, -0.03, 0.2};
+        quartz::align::AlignOutputs o;
+        QString strWhy;
+        REQUIRE_MESSAGE(runWith(in, cs, &o, &strWhy) == AsmErr::None, strWhy.toStdString());
+        for (int p = 1; p <= n; ++p) {
+            INFO("点 ", p);
+            const quartz::align::Vec2 got = sc.objectWorld(p, o.axisAbsolute);
+            const quartz::align::Vec2 want = expectedReal(sc, n, p, cs.cur);
+            CHECK(std::fabs(got.dX - want.dX) < 1e-9);
+            CHECK(std::fabs(got.dY - want.dY) < 1e-9);
+        }
+        if (n == 1) CHECK(std::fabs(sc.objectDeg(1, o.axisAbsolute) - (sc.vecTargetDeg[0] - cs.cur.dD)) < 1e-9);
+    }
+}
+
+TEST_CASE("Q2a-T2 N = 1 平台坐标系：对象绕平台原点转 dD、再平移 (dx, dy)，角度加 dD（不清 0）") {
+    AsmVirtualScene sc;
+    sc.setupPoints(1, 0.3, -0.2, 0.8);
+    const AsmComputeIn in = inputOf(sc, 1, Axis3{}, Axis3{});
+    AsmWorldPoints w;
+    QString strWhy;
+    REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+    AsmCompSettings cs;
+    cs.cur = quartz::align::OffsetEntry{0.05, -0.03, 0.2};
+    cs.eCoord = quartz::align::OffsetCoordType::PlatformCoord;
+    AsmCompensated c;
+    REQUIRE_MESSAGE(asmCompensate(w, cs, &c, &strWhy) == AsmErr::None, strWhy.toStdString());
+    const quartz::align::Vec2 want = quartz::align::rotateDeg(w.vecObj[0].vPos, cs.cur.dD) + quartz::align::Vec2{cs.cur.dX, cs.cur.dY};
+    CHECK(std::fabs(c.vecObj[0].vPos.dX - want.dX) < 1e-12);
+    CHECK(std::fabs(c.vecObj[0].vPos.dY - want.dY) < 1e-12);
+    CHECK(std::fabs(c.vecObj[0].dAngle - (w.vecObj[0].dAngle + cs.cur.dD)) < 1e-12);
+}
+
+TEST_CASE("Q2a-T2 合成：当前组 + 基础补偿，方向开关照 BV composeOffset（先取反、后对调）；used = 合成后的量") {
+    AsmVirtualScene sc;
+    sc.setupPoints(1, 0.3, -0.2, 0.8);
+    const AsmComputeIn in = inputOf(sc, 1, Axis3{}, Axis3{});
+    AsmWorldPoints w;
+    QString strWhy;
+    REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+    AsmCompSettings cs;
+    cs.cur = quartz::align::OffsetEntry{0.01, 0.0, 0.0};
+    cs.base = quartz::align::OffsetEntry{0.1, 0.2, 0.3};
+    cs.flags.bReverseY = true;
+    cs.flags.bSwapXY = true;
+    AsmCompensated c;
+    REQUIRE(asmCompensate(w, cs, &c, &strWhy) == AsmErr::None);
+    const quartz::align::OffsetEntry ref = quartz::align::composeOffset(cs.cur, cs.base, quartz::align::OffsetEntry{}, false, cs.flags);
+    CHECK(c.used.dX == ref.dX);
+    CHECK(c.used.dY == ref.dY);
+    CHECK(c.used.dD == ref.dD);
+    CHECK(ref.dX == doctest::Approx(-0.2));   // 20261011 ZJH BV 注释里的例子：(−0.2, 0.11, 0.3)
+    CHECK(ref.dY == doctest::Approx(0.11));
+}
+
+TEST_CASE("Q2a-T2 目标补偿：目标整体平移 vTarget——按 A 摆平台后对象落在「目标 + vTarget」") {
+    AsmVirtualScene sc;
+    sc.setupPoints(2, 0.3, -0.2, 0.8);
+    const AsmComputeIn in = inputOf(sc, 2, Axis3{}, Axis3{});
+    AsmCompSettings cs;
+    cs.bTargetComp = true;
+    cs.vTarget = quartz::align::Vec2{0.04, -0.06};
+    quartz::align::AlignOutputs o;
+    QString strWhy;
+    REQUIRE_MESSAGE(runWith(in, cs, &o, &strWhy) == AsmErr::None, strWhy.toStdString());
+    for (int p = 1; p <= 2; ++p) {
+        const quartz::align::Vec2 got = sc.objectWorld(p, o.axisAbsolute);
+        const quartz::align::Vec2 want = sc.vecTarget[static_cast<std::size_t>(p - 1)] + cs.vTarget;
+        CHECK(std::fabs(got.dX - want.dX) < 1e-9);
+        CHECK(std::fabs(got.dY - want.dY) < 1e-9);
+    }
+}
+
+TEST_CASE("Q2a-T2 八字：N = 2 与 BV 两个函数逐位相同；N ≠ 2 开着报配置错") {
+    AsmVirtualScene sc;
+    sc.setupPoints(2, 0.3, -0.2, 0.8);
+    const AsmComputeIn in = inputOf(sc, 2, Axis3{}, Axis3{});
+    AsmWorldPoints w;
+    QString strWhy;
+    REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+    AsmCompSettings cs;
+    cs.eight.bEnable = true;
+    cs.eight.nMode = 0;
+    cs.eight.dAngleDeg = 30.0;
+    AsmCompensated c;
+    REQUIRE_MESSAGE(asmCompensate(w, cs, &c, &strWhy) == AsmErr::None, strWhy.toStdString());
+    const quartz::align::AlignLayout layout{2, false};
+    double dT = 0.0, dO = 0.0, dDy = 0.0;
+    REQUIRE(quartz::align::eightShapeMarkDistance(w.vecTar, layout, &dT) == quartz::align::AlignStatus::Ok);
+    REQUIRE(quartz::align::eightShapeMarkDistance(w.vecObj, layout, &dO) == quartz::align::AlignStatus::Ok);
+    REQUIRE(quartz::align::eightShapeDeltaY(dT, dO, cs.eight, &dDy) == quartz::align::AlignStatus::Ok);
+    std::vector<quartz::align::CoordPos> ref;
+    REQUIRE(quartz::align::applyEightShape(w.vecObj, layout, quartz::align::AlignSolveParam{}, dDy, &ref) == quartz::align::AlignStatus::Ok);
+    REQUIRE(c.vecObj.size() == ref.size());
+    for (std::size_t i = 0; i < ref.size(); ++i) {
+        CHECK(c.vecObj[i].vPos.dX == ref[i].vPos.dX);
+        CHECK(c.vecObj[i].vPos.dY == ref[i].vPos.dY);
+    }
+    AsmVirtualScene sc4;
+    sc4.setupPoints(4, 0.3, -0.2, 0.8);
+    const AsmComputeIn in4 = inputOf(sc4, 4, Axis3{}, Axis3{});
+    REQUIRE(asmPixelToWorld(in4, &w, &strWhy) == AsmErr::None);
+    CHECK(asmCompensate(w, cs, &c, &strWhy) == AsmErr::Config);
+    CHECK(strWhy.contains(QStringLiteral("八字")));
+}
+
+TEST_CASE("Q2a-T2 对角补偿（类型 3 / 4）只收 N = 2：N = 1 / 6 报配置错") {
+    for (int n : {1, 6}) {
+        INFO("N = ", n);
+        AsmVirtualScene sc;
+        sc.setupPoints(n, 0.3, -0.2, 0.8);
+        const AsmComputeIn in = inputOf(sc, n, Axis3{}, Axis3{});
+        AsmWorldPoints w;
+        QString strWhy;
+        REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+        AsmCompSettings cs;
+        cs.cur = quartz::align::OffsetEntry{0.01, 0.0, 0.0};
+        cs.eCoord = quartz::align::OffsetCoordType::MarkCoordDiagonal;
+        AsmCompensated c;
+        CHECK(asmCompensate(w, cs, &c, &strWhy) == AsmErr::Config);
     }
 }

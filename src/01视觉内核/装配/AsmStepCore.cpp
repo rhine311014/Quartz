@@ -94,7 +94,7 @@ AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail) {
     const AsmVarsData v = rt.vars().snapshot();       // 20261010 ZJH 引擎变量（目标与对象 Mark、补偿偏置）
     AsmComputeIn in;                                  // 20261010 ZJH 计算输入
     in.plat = def.platform;
-    in.offset = v.offset;
+    in.offset = v.offsetGroup(0);   // 20261011 ZJH Q2a-T2：补偿表第 0 组（T3 起按补偿节点的组号与基础补偿）
     in.limit = def.limits;
     // 20261010 ZJH 按点号升序拼两侧（一点一对，缺的位置 / 没拍过的点交给计算核心点名）
     for (int nPoint : def.points()) {

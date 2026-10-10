@@ -8,10 +8,14 @@
 #include <QMap>
 #include <QMutex>
 #include <QString>
+#include <QVector>
 #include <atomic>
 #include <functional>
 
 namespace quartz::assembly {
+
+// 20261011 ZJH Q2a-T2 补偿表组数（BV 口径 25 组；补偿节点的参数 group 选其中一组）
+inline constexpr int kAsmOffsetGroups = 25;
 
 // 20261010 ZJH 一个点在一次拍照里的 Mark
 struct AsmMark {
@@ -29,7 +33,10 @@ struct AsmMark {
 struct AsmVarsData {
     QMap<int, AsmMark> mapTargets;      // 点号 → 目标 Mark
     QMap<int, AsmMark> mapObjects;      // 点号 → 对象 Mark
-    align::OffsetEntry offset;          // 补偿偏置（Mark 坐标系，mm / 度）
+    // 20261011 ZJH Q2a-T2：补偿表（下标 = 组号，缺省 25 组全零）、基础补偿、目标补偿（原 Q1 的单个 offset 读进来当第 0 组）
+    QVector<align::OffsetEntry> vecOffsetGroups = QVector<align::OffsetEntry>(kAsmOffsetGroups);   // 补偿表（mm / 度）
+    align::OffsetEntry          baseOffset;     // 基础补偿（与组号无关，叠加）
+    align::OffsetEntry          targetOffset;   // 目标补偿（平台坐标系 dX / dY；dD 不用）
     bool               bHasOutput = false;   // 算过输出
     align::Axis3       axisOutput;      // 最近一次的目标轴位 A
     align::Pose        poseProduct;     // 最近一次的产品偏差 P
@@ -37,6 +44,9 @@ struct AsmVarsData {
     align::Pose        poseResidual;    // 最近一次的复检残差
     align::Axis3       axisCurrent;     // 当前轴位（最近一次读到 / 下发到位的）
     QJsonObject        extra;           // 不认识的键（往返不丢）
+
+    // 20261011 ZJH Q2a-T2 按组号取补偿：越界（含 −1）给零补偿
+    align::OffsetEntry offsetGroup(int nGroup) const;
 
     // 20261010 ZJH 写：非有限数时返回 false 并点名字段（JSON 存不下 NaN，静默变 0 会让下一轮对错位置）
     bool toJson(QJsonObject* pOut, QString* pErr) const;

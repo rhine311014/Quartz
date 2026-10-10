@@ -2,6 +2,16 @@
 
 ## [2026-10-11]
 
+### 00:46 - Q2a-T2 补偿全变体与补偿表
+- **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`（补偿设置扩全变体）、`AsmVars.h/.cpp`（补偿表 25 组 + 基础补偿 + 目标补偿，文件 version 2）、`AsmStepCore.cpp`；
+  用例 `src/tests/TestAsmPipeline.cpp`（7 条新）、`TestAsmVars.cpp`（2 条新）、`TestAsmCompute.cpp` / `TestAsmEngine.cpp`（跟着新字段与新规格改）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 补偿 = 当前组 + 基础补偿，方向开关照 BV（先取反后对调）；N = 2…5 照 BV applyOffsetCompensation（逐位相同，含 Mark / 平台 / 混合坐标系与对角类型），
+  N = 1 / 6…8 用装配自己的同口径实现（角度保留，单点求解要用；Q1 原是报配置错）；八字只收 N = 2（照 BV）；目标补偿 = 求解前目标整体平移（对象落在目标 + 平移量）。
+  4 / 5 点补偿求不出产品位姿时报错里提示点号要按 BV 口径编（1 左上、2 右上、3 左下、4 右下）。引擎变量的单个补偿偏置改成 25 组补偿表，读 Q1 旧文件当第 0 组。
+  用例先红后绿：N = 1 / 6 按 A 摆平台后对象落在解析位置（< 1e-9）、N = 2…5 与 BV 逐位、方向开关、目标补偿、八字、对角只收 2 点、补偿表往返与旧文件迁移；装配用例 122 条全绿。
+- **关联功能**: Q2a 装配侧 · 节点库
+
 ### 00:34 - Q2a-T1 计算链拆成五步
 - **修改文件**: 新建 `src/01视觉内核/装配/AsmPipeline.h/.cpp`、`src/tests/TestAsmPipeline.cpp`、`docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md`、
   `docs/superpowers/plans/2026-10-11-q2a-align-node-library.md`、`docs/superpowers/research/2026-10-11-q2-survey-*.md`（四份调研原文）；修改 `src/01视觉内核/装配/AsmCompute.cpp`、两处 CMakeLists

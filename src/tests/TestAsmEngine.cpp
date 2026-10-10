@@ -265,13 +265,13 @@ TEST_CASE("Q1-5 运行时: 切品种换一份引擎变量；品种号越界拒�
     QStringList lstWarn;
     REQUIRE(rt.open(&lstWarn));
     CHECK(rt.vars().product() == QStringLiteral("A"));
-    rt.vars().update([](AsmVarsData& d) { d.offset.dX = 1.0; });
+    rt.vars().update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 1.0; });
     QString strErr;
     REQUIRE(rt.vars().save(&strErr));
     REQUIRE(rt.selectProduct(1, &strErr));
     CHECK(rt.vars().product() == QStringLiteral("B"));
     CHECK(rt.def().nProduct == 1);
-    CHECK(rt.vars().snapshot().offset.dX == 0.0);
+    CHECK(rt.vars().snapshot().vecOffsetGroups[0].dX == 0.0);
     CHECK_FALSE(rt.selectProduct(2, &strErr));
     CHECK(rt.def().nProduct == 1);   // 20261010 ZJH 越界不改
 }
