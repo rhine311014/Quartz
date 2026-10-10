@@ -41,6 +41,7 @@ AssemblyAssembler::AssemblyAssembler(std::shared_ptr<assembly::AsmRuntimeDirecto
 AssemblyAssembler::~AssemblyAssembler() {
     beforeTeardown();                                                 // 20261010 ZJH 停轮询、中止、出目录
     if (m_pSa) m_pSa->setExtraTeardownHook(kHookKey, {});            // 20261010 ZJH 摘钩子（装配器比本对象活得久：main 里先声明它）
+    if (m_pSa) m_pSa->setExtraParamListener(kHookKey, {});           // 20261011 ZJH Q2a-T3 摘改参监听
 }
 
 void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
@@ -86,6 +87,12 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
     m_lstWarn.clear();
     m_pSa = &sa;
     sa.setExtraTeardownHook(kHookKey, [this] { beforeTeardown(); });   // 20261010 ZJH 之后每次重装 / 停机先拆我们
+    // 20261011 ZJH Q2a-T3 方案改参（转给工位之后）：装配工位的主干节点改动同步进运行时的参数镜像（裁定 Q2a-2）
+    sa.setExtraParamListener(kHookKey, [this](const QString& strStation, const QString& strNode, const QVariantMap& values) {
+        Slot* pSlot = slotOf(strStation);   // 20261011 ZJH 只管装配工位
+        if (!pSlot || !pSlot->pRt) return;
+        for (auto it = values.cbegin(); it != values.cend(); ++it) pSlot->pRt->setNodeParam(strNode, it.key(), it.value());
+    });
     std::vector<std::unique_ptr<Slot>> vecNew;   // 20261010 ZJH 这一代（全部成才换上）
     for (const vision::StationDef& st : sol.stations) {
         if (!vision::isAssemblyStation(st)) continue;
@@ -115,6 +122,8 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         pSlot->pRt->open(&lstWarn);
         m_lstWarn << lstWarn;
         pSlot->pRt->setPositionPort(&m_port);
+        // 20261011 ZJH Q2a-T3 主干节点参数镜像：整份灌入方案里的参数（之后改参经上面的监听逐键跟上）
+        for (const vision::FlowNode& node : st.flow.nodes) pSlot->pRt->setNodeParams(node.strName, node.params);
         wireProductSink(pSlot->pRt.get(), st.strName, m_fnProductSink);   // 20261010 ZJH 评审 I2：品种换了交组合根
         // 20261010 ZJH ④ 运动输出
         switch (pSlot->def.motion.eKind) {

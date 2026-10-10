@@ -198,6 +198,14 @@ public:
         if (fn) m_mapExtraTeardown.insert(strKey, std::move(fn));
         else m_mapExtraTeardown.remove(strKey);
     }
+    // 20261011 ZJH Q2a-T3 额外的改参监听（按键区分，同键覆盖、空函数 = 摘掉）：bindSolution 接的方案改参回调把值转给工位之后，
+    // 再按键序通知它们（逐键改与批量改都转成「一组键值」）。在改参的线程（界面 / 控制线程）上同步调，不许阻塞。
+    // 装配组合根用它把装配工位主干节点的改动同步进运行时的参数镜像；捕获的对象先于本装配器析构时必须先摘掉
+    using ParamListenerFn = std::function<void(const QString& strStation, const QString& strNode, const QVariantMap& values)>;
+    void setExtraParamListener(const QString& strKey, ParamListenerFn fn) {
+        if (fn) m_mapParamListeners.insert(strKey, std::move(fn));
+        else m_mapParamListeners.remove(strKey);
+    }
     // 20261006 ZJH BV 对位评审 F2：装配代次（尾部追加）。每次 build() 开头（拆工位钩子之后、清容器之前）加一，成败都加——
     // 上一代的工位、相机、通道对象此刻起都可能已被析构。借用它们的组合根部件在自己 build 时记下代次，启动前核对，不一致就拒绝
     //（例：重装时装配器 build 成功、后面的主从接线失败，对位接线没跟着重建，手里的通道指针已悬空）。控制线程读
@@ -311,6 +319,7 @@ private:
     void runBeforeTeardownHook();                    // 20261005 ZJH 调钩子：没挂就什么都不做；钩子里重入 stopAll / build 时跳过
     std::function<void()>                                        m_fnBeforeTeardown;
     QMap<QString, std::function<void()>>                         m_mapExtraTeardown;   // 20261010 ZJH Q1 装配：按键挂的拆工位钩子（只在控制线程读写）
+    QMap<QString, ParamListenerFn>                               m_mapParamListeners;  // 20261011 ZJH Q2a-T3：按键挂的改参监听（只在控制线程读写）
     bool                                                         m_bInTeardownHook = false;
     quint64                                                      m_nBuildGeneration = 0;   // 20261006 ZJH BV 对位评审 F2：装配代次（build 开头加一，只在控制线程读写）
 };

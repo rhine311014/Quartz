@@ -7,7 +7,7 @@
 //
 // 场景：
 //   board    调机态选中装配工位：编辑器的图像格与画布格换成阶段板与追踪面板；四列 / 五个门标题 / 六张卡片；
-//            点「对位计算」卡片 → 编辑器选中它、属性面板显示它；按「全流程」→ 忙时动作按钮灰、追踪面板出一条、时间轴条数与追踪一致、
+//            点「对位求解」卡片 → 编辑器选中它、属性面板显示它；按「全流程」→ 忙时动作按钮灰、追踪面板出一条、时间轴条数与追踪一致、
 //            卡片状态与逐行细节、最近结果 OK
 //   switch   调机态在装配工位与普通工位之间来回切：阶段板 / 画布按工位换，切回来照样在
 //   lock     装配工位的主干锁定：流程清单删 / 改名 / 移动 / 停用都不改方案，编辑器顶栏说明原因
@@ -289,18 +289,18 @@ int scenarioBoard() {
     expect(pBoard->station() == kAsm, "board shows the assembly station");
     // 20261010 ZJH 卡片：头节点 + 五个工步；门是段标题（五个）
     const QStringList lstCards = pBoard->cardNodes();
-    expect(lstCards.size() == 6, "six cards (head + five steps)");
-    expect(lstCards.contains(qa::trunk::kAction) && lstCards.contains(qa::trunk::kSolve) && lstCards.contains(qa::trunk::kLoop), "cards include head, solve and loop");
+    expect(lstCards.size() == 10, "ten cards (head + nine steps)");   // 20261011 ZJH Q2a-T3 计算段五个工步
+    expect(lstCards.contains(qa::trunk::kAction) && lstCards.contains(qa::trunk::kAlignSolve) && lstCards.contains(qa::trunk::kLoop), "cards include head, solve and loop");
     expect(!lstCards.contains(qa::trunk::kGateTarget), "gates are not cards");
     expect(pBoard->gateTitles().size() == 5, "five gate section titles");
-    // 20261010 ZJH 点「对位计算」卡片 → 编辑器选中它、属性面板显示它
-    expect(pBoard->clickCard(qa::trunk::kSolve), "click solve card");
+    // 20261010 ZJH 点「对位求解」卡片 → 编辑器选中它、属性面板显示它
+    expect(pBoard->clickCard(qa::trunk::kAlignSolve), "click solve card");
     pump(150);
-    expect(pRig->pEditor->currentNode() == qa::trunk::kSolve, "editor selected the clicked node");
+    expect(pRig->pEditor->currentNode() == qa::trunk::kAlignSolve, "editor selected the clicked node");
     // 20261010 ZJH 编辑器那份属性面板住在它交出去的页签容器里（运行窗口自己那份只读的是另一个）
     PropertyPanel* pProps = pRig->pEditor->propsWidget()->findChild<PropertyPanel*>();
-    expect(pProps && pProps->node() == qa::trunk::kSolve && pProps->station() == kAsm, "property panel shows the clicked node");
-    expect(pBoard->selectedNode() == qa::trunk::kSolve, "board highlights the clicked card");
+    expect(pProps && pProps->node() == qa::trunk::kAlignSolve && pProps->station() == kAsm, "property panel shows the clicked node");
+    expect(pBoard->selectedNode() == qa::trunk::kAlignSolve, "board highlights the clicked card");
     // 20261010 ZJH 按「全流程」：发出去之后动作按钮灰（忙），跑完追踪出一条
     pump(300);   // 20261010 ZJH 让阶段板先取一次状态
     expect(pBoard->actionEnabled(qa::AsmAction::Full), "full action enabled when idle");
@@ -366,12 +366,12 @@ int scenarioLock() {
     // 20261010 ZJH 删 / 改名 / 移动 / 停用：都应被拦下，方案不变
     emit pList->deleteRequested(qa::trunk::kRecheck);
     emit pList->moveUpRequested(qa::trunk::kRecheck);
-    emit pList->enableToggleRequested(qa::trunk::kSolve, false);
+    emit pList->enableToggleRequested(qa::trunk::kAlignSolve, false);
     pump(2200);   // 20261010 ZJH 画布改动停手 1.5 s 才写进方案：多等一会儿
     const qv::StationDef* pSt = pRig->sol.station(kAsm);
     expect(pSt && pSt->flow.nodes.size() == nBefore, "flow node count unchanged after delete request");
     expect(pSt && pSt->flow.node(qa::trunk::kRecheck) != nullptr, "recheck node still in the solution");
-    expect(pSt && pSt->flow.node(qa::trunk::kSolve) && pSt->flow.node(qa::trunk::kSolve)->bEnabled, "solve node still enabled");
+    expect(pSt && pSt->flow.node(qa::trunk::kAlignSolve) && pSt->flow.node(qa::trunk::kAlignSolve)->bEnabled, "solve node still enabled");
     QString strTrunkWhy;
     expect(pSt && qa::trunkMatches(pSt->flow, pRig->def, &strTrunkWhy), "trunk still matches the generator");
     // 20261010 ZJH 编辑器顶栏同样交给了运行窗口：按编辑器交出的那个部件取
@@ -388,7 +388,7 @@ int scenarioLock() {
     expect(pBar && pBar->hintText().contains(QStringLiteral("阶段板")), "toolbar points to the stage board for runs");
     // 20261010 ZJH 评审 C1：主干工步没有模板设置（节点设置窗口里也能试跑）——顶栏「模板设置」拦下，不发开窗请求
     AsmStageBoard* pBoard = pRig->pWin->asmBoard();
-    if (pBoard) pBoard->clickCard(qa::trunk::kSolve);    // 20261010 ZJH 选中一个主干工步（按钮亮起来）
+    if (pBoard) pBoard->clickCard(qa::trunk::kAlignSolve);    // 20261010 ZJH 选中一个主干工步（按钮亮起来）
     pump(150);
     QSignalSpy spy(pRig->pWin.get(), &RunWindow::nodeSetupRequested);
     QPushButton* pSetupBtn = nullptr;                      // 20261010 ZJH 顶栏「模板设置」

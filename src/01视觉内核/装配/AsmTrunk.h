@@ -23,7 +23,12 @@ inline const QString kCapTarget = QStringLiteral("拍照定位·目标");     //
 inline const QString kGateObject = QStringLiteral("门·拍对象");        // i18n: skip
 inline const QString kCapObject = QStringLiteral("拍照定位·对象");     // i18n: skip
 inline const QString kGateCompute = QStringLiteral("门·计算");         // i18n: skip
-inline const QString kSolve = QStringLiteral("对位计算");              // i18n: skip
+// 20261011 ZJH Q2a-T3 计算段拆成五个工步（原 Q1 的「对位计算」一个节点）；节点名不能含「→」（连线比对用它作分隔）
+inline const QString kPixelToWorld = QStringLiteral("像素转世界");     // i18n: skip
+inline const QString kCompensate = QStringLiteral("补偿");             // i18n: skip
+inline const QString kAlignSolve = QStringLiteral("对位求解");         // i18n: skip
+inline const QString kJudge = QStringLiteral("超限与精度判定");        // i18n: skip
+inline const QString kMotionOut = QStringLiteral("运动输出");          // i18n: skip
 inline const QString kGateLoop = QStringLiteral("门·闭环");            // i18n: skip
 inline const QString kLoop = QStringLiteral("闭环对位");               // i18n: skip
 inline const QString kGateRecheck = QStringLiteral("门·复检");         // i18n: skip
@@ -33,7 +38,11 @@ inline const QString kRecheck = QStringLiteral("复检");                // i18n
 // 20261010 ZJH 主干节点类型（内置工具的注册名 + 条件插件）
 inline constexpr const char* kTypeAction = "AsmAction";
 inline constexpr const char* kTypeCapture = "AsmCapture";
-inline constexpr const char* kTypeSolve = "AsmSolve";
+inline constexpr const char* kTypePixelToWorld = "AsmPixelToWorld";   // 20261011 ZJH Q2a-T3 计算段五个工步
+inline constexpr const char* kTypeCompensate = "AsmCompensate";
+inline constexpr const char* kTypeAlignSolve = "AsmAlignSolve";
+inline constexpr const char* kTypeJudge = "AsmJudge";
+inline constexpr const char* kTypeMotionOut = "AsmMotionOut";
 inline constexpr const char* kTypeLoop = "AsmClosedLoop";
 inline constexpr const char* kTypeRecheck = "AsmRecheck";
 inline constexpr const char* kTypeCondition = "Condition";

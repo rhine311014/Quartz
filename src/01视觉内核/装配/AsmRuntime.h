@@ -5,6 +5,8 @@
 // 线程：工位线程跑工步、调追踪钩子；界面线程读快照、切品种；组合根在装配期设端口与运动输出（工位启动之前）
 #include "AsmMotion.h"
 #include "AsmCalibStore.h"
+#include "AsmPipeline.h"      // 20261011 ZJH Q2a-T3：本轮上下文 AsmRound
+#include "ParamSet.h"         // 20261011 ZJH Q2a-T3：主干节点参数镜像
 #include "AsmTrace.h"
 #include "AsmVars.h"
 #include "AssemblyDef.h"
@@ -60,6 +62,16 @@ public:
     void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环；引擎变量这一轮改过就落一次盘（裁定 Q1-h）
     void setPersist(bool bOn);                                                     // 一轮结束落不落盘（缺省落；性能评测关掉，只量框架开销）
 
+    // 20261011 ZJH Q2a-T3 主干节点参数镜像（设计 §3.3、裁定 Q2a-2）：装配器装配时从方案整份灌入、方案改参时逐键跟上；
+    // 计算段工步与闭环、复检一律从这里取补偿 / 求解 / 判定的参数（不读工具实例那份），「单独按计算」与「闭环里的计算」用同一组参数
+    void setNodeParams(const QString& strNode, const abi::ParamSet& params);              // 整份换
+    void setNodeParam(const QString& strNode, const QString& strKey, const QVariant& value);   // 一键
+    abi::ParamSet nodeParams(const QString& strNode) const;                               // 取一份（没有 = 空，取值时回缺省）
+
+    // 20261011 ZJH Q2a-T3 本轮上下文（计算段五个工步之间传结构体）：按轮次存，一轮结束（finishRun）清掉；最多留 8 轮
+    AsmRound round(quint64 nRunSeq) const;                                  // 拷贝（没有 = 全空）
+    void updateRound(quint64 nRunSeq, const std::function<void(AsmRound&)>& fn);   // 改（锁内调 fn，fn 不许回调本对象）
+
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
     struct Pending {
@@ -82,6 +94,8 @@ private:
     QMap<quint64, Pending>             m_mapPending;   // 轮次 → 攒着的追踪（最多留 8 轮，防没收尾的轮次越攒越多）
     std::atomic<bool>                  m_bPersist{true};        // 一轮结束落盘
     ProductChangedFn                   m_fnProductChanged;      // 20261010 ZJH 评审 I2：品种出口（m_mutex 保护）
+    QHash<QString, abi::ParamSet>      m_mapNodeParams;         // 20261011 ZJH Q2a-T3 主干节点参数镜像（m_mutex 保护）
+    QMap<quint64, AsmRound>            m_mapRound;              // 20261011 ZJH Q2a-T3 本轮上下文（m_mutex 保护）
     const quint64                      m_nInstance;             // 20261010 ZJH 评审 C1：实例编号（进程内唯一；线程标记认它不认地址——地址会被下一个对象复用）
     std::atomic<quint64>               m_nSavedRevision{0};     // 上次落盘（或读入）时引擎变量的改动计数
 };

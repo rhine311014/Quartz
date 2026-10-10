@@ -52,7 +52,7 @@ private:
     QString m_strType;   // 20261010 ZJH 冒充的类型名
 };
 
-// 20261010 ZJH 注册表：插件（要条件节点）+ 真动作节点 + 四个工步替身；按目录区分，一个目录一张表
+// 20261010 ZJH 注册表：插件（要条件节点）+ 真动作节点 + 工步替身（20261011 ZJH Q2a-T3 计算段五个）；按目录区分，一个目录一张表
 struct EngineRig {
     std::shared_ptr<AsmRuntimeDirectory> pDir = std::make_shared<AsmRuntimeDirectory>();
     ToolRegistry registry;
@@ -66,7 +66,7 @@ struct EngineRig {
         QString strErr;
         auto pDirCopy = pDir;   // 20261010 ZJH 工厂持一份目录
         REQUIRE(registry.registerTool(QLatin1String(kTypeAction), [pDirCopy] { return std::unique_ptr<ITool>(new AsmActionTool(pDirCopy)); }, &strErr));
-        for (const char* sz : {kTypeCapture, kTypeSolve, kTypeLoop, kTypeRecheck}) {
+        for (const char* sz : {kTypeCapture, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeLoop, kTypeRecheck}) {
             const QString strType = QLatin1String(sz);
             REQUIRE(registry.registerTool(strType, [strType] { return std::unique_ptr<ITool>(new StepSpy(strType)); }, &strErr));
         }
@@ -148,7 +148,7 @@ TEST_CASE("Q1-5 动作门控: 动作 1–5 只跑本动作那几段，其余记�
 TEST_CASE("Q1-5 动作门控: 动作 0 五个门全关、工步全不适用；动作值 6 在参数层就被拒") {
     EngineRig rig;
     const RunReport rep = rig.runAction(0, 1);
-    for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kSolve, trunk::kLoop, trunk::kRecheck}) {
+    for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kLoop, trunk::kRecheck}) {
         const NodeReport* pNr = nodeOf(rep, strStep);
         REQUIRE(pNr != nullptr);
         CHECK(pNr->status == ToolStatus::Skipped);
@@ -200,7 +200,7 @@ TEST_CASE("Q1-5 工步追踪: 一次触发一条——动作、来源、件号�
     CHECK(e.eSource == AsmSource::Plc);
     CHECK(e.nPartNo == 1007);
     CHECK(e.strProduct == QStringLiteral("品种1"));
-    REQUIRE(e.vecNodes.size() == 11);
+    REQUIRE(e.vecNodes.size() == 15);   // 20261011 ZJH Q2a-T3 主干 15 个节点（计算段五个工步）
     CHECK(e.vecNodes.at(0).strNode == trunk::kAction);
     qint64 nLast = -1;   // 20261010 ZJH 上一个真跑节点的开始偏移
     for (const AsmTraceNode& n : e.vecNodes) {
@@ -274,4 +274,40 @@ TEST_CASE("Q1-5 运行时: 切品种换一份引擎变量；品种号越界拒�
     CHECK(rt.vars().snapshot().vecOffsetGroups[0].dX == 0.0);
     CHECK_FALSE(rt.selectProduct(2, &strErr));
     CHECK(rt.def().nProduct == 1);   // 20261010 ZJH 越界不改
+}
+
+TEST_CASE("Q2a-T3 运行时: 主干节点参数镜像整份换 / 一键改 / 没有给空；本轮上下文按轮次存、一轮结束清掉、最多留 8 轮") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    AsmRuntime rt(QStringLiteral("装配1"), AssemblyDef(), tmp.path() + QStringLiteral("/装配1"));
+    // 20261011 ZJH ① 参数镜像
+    CHECK(rt.nodeParams(trunk::kJudge).keys().isEmpty());
+    ParamSet ps;
+    ps.set(QStringLiteral("precX"), 0.1);
+    ps.set(QStringLiteral("precY"), 0.2);
+    rt.setNodeParams(trunk::kJudge, ps);
+    CHECK(rt.nodeParams(trunk::kJudge).value(QStringLiteral("precY")).toDouble() == doctest::Approx(0.2));
+    rt.setNodeParam(trunk::kJudge, QStringLiteral("precY"), 0.3);
+    CHECK(rt.nodeParams(trunk::kJudge).value(QStringLiteral("precX")).toDouble() == doctest::Approx(0.1));   // 20261011 ZJH 一键改不动别的键
+    CHECK(rt.nodeParams(trunk::kJudge).value(QStringLiteral("precY")).toDouble() == doctest::Approx(0.3));
+    rt.setNodeParam(trunk::kCompensate, QStringLiteral("group"), 2);   // 20261011 ZJH 节点没有就建一份
+    CHECK(rt.nodeParams(trunk::kCompensate).value(QStringLiteral("group")).toInt() == 2);
+    // 20261011 ZJH ② 本轮上下文
+    CHECK_FALSE(rt.round(7).bWorld);
+    rt.updateRound(7, [](AsmRound& r) {
+        r.bWorld = true;
+        r.world.vecPoints = {1, 2};
+    });
+    CHECK(rt.round(7).bWorld);
+    CHECK(rt.round(7).world.vecPoints.size() == 2);
+    RunRecord rec;
+    rec.strStation = QStringLiteral("装配1");
+    rec.nRunSeq = 7;
+    rt.finishRun(rec);
+    CHECK_FALSE(rt.round(7).bWorld);   // 20261011 ZJH 一轮结束清掉
+    for (quint64 n = 100; n < 110; ++n) rt.updateRound(n, [](AsmRound& r) { r.bSolved = true; });
+    CHECK_FALSE(rt.round(100).bSolved);   // 20261011 ZJH 只留最近 8 轮：最旧的两轮被丢
+    CHECK_FALSE(rt.round(101).bSolved);
+    CHECK(rt.round(102).bSolved);
+    CHECK(rt.round(109).bSolved);
 }

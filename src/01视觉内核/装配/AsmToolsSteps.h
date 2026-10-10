@@ -1,6 +1,7 @@
 #pragma once
 // 20261010 ZJH Q1-9 主干的四个工步（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、§5.2–5.4）：
-//   拍照定位（AsmCapture）、对位计算（AsmSolve）、闭环对位（AsmClosedLoop，复合节点）、复检（AsmRecheck）。
+//   拍照定位（AsmCapture）、闭环对位（AsmClosedLoop，复合节点）、复检（AsmRecheck）；20261011 ZJH Q2a-T3 原「对位计算」拆成
+//   计算段五个工步，见 AsmToolsCompute.h。
 // 都是进程内内置工具（ADR 0002），按 RunContext::strStation 从运行时目录取本工位的服务。
 // 结论的写法：干不成（拍不到、算不出、动不了）= 状态 Failed + ok 假 + err；干成了但不合格（超限、没收敛、复检超差）= 状态 Ok + ok 假 + err
 #include "AsmRuntime.h"
@@ -33,18 +34,6 @@ protected:
 
 // 20261010 ZJH 拍照定位：一个用途（目标 / 对象）的全部位置一次并行拍
 class AsmCaptureTool : public AsmStepTool {
-public:
-    using AsmStepTool::AsmStepTool;
-    QString typeName() const override;
-    QString displayName() const override;
-    const QVector<abi::ParamSpec>& paramSpecs() const override;
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
-};
-
-// 20261010 ZJH 对位计算：读引擎变量里的目标与对象 → 目标轴位 A、产品偏差 P、超限
-class AsmSolveTool : public AsmStepTool {
 public:
     using AsmStepTool::AsmStepTool;
     QString typeName() const override;

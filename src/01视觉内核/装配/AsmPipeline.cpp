@@ -229,12 +229,16 @@ AsmErr asmCompensate(const AsmWorldPoints& world, const AsmCompSettings& set, As
 }
 
 AsmErr asmSolve(const AsmWorldPoints& world, const AsmCompensated& comp, const AsmSolveSettings& set, AsmSolved* pOut, QString* pDetail) {
-    Q_UNUSED(set);   // 20261011 ZJH Q2a 只有「自动」一种方法（参数留给以后：强制刚体等）
     const int nN = static_cast<int>(comp.vecObj.size());   // 20261011 ZJH 点数 N
     if (nN == 0 || comp.vecTar.size() != comp.vecObj.size()) {
         return fail(pDetail, AsmErr::MissingMarks, QCoreApplication::translate("AsmCompute", "目标 %1 个、对象 %2 个，对不上（每个点要一个目标、一个对象）")
                                                        .arg(comp.vecTar.size()).arg(comp.vecObj.size()));
     }
+    // 20261011 ZJH 方法：0 自动（按点数）；1 刚体最小二乘（2 点起都用刚体，不用 BV 的 solveAlign 分支）
+    if (set.nMethod != 0 && set.nMethod != 1) {
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "求解方法 %1 不认识（0 自动、1 刚体）").arg(set.nMethod));
+    }
+    const bool bRigid = nN >= 6 || (set.nMethod == 1 && nN >= 2);   // 20261011 ZJH 走刚体最小二乘
     const align::AlignSolveParam solve;   // 20261011 ZJH 缺省求解方式
     AsmSolved s;                          // 20261011 ZJH 结果
     s.nPoints = nN;
@@ -245,7 +249,7 @@ AsmErr asmSolve(const AsmWorldPoints& world, const AsmCompensated& comp, const A
         const align::Pose pt{comp.vecTar[0].vPos.dX, comp.vecTar[0].vPos.dY, comp.vecTar[0].dAngle};
         eSolve = align::solveGeometry(po, pt, solve, align::PlatformType::XYD, false, &s.poseProduct, &s.posePlatform);
         s.nBranch = static_cast<int>(align::SolveBranch::Geometry);
-    } else if (nN <= 5) {
+    } else if (!bRigid) {
         // 20261011 ZJH 2…5：与 AlignEngine FACO 同一个函数、同一组缺省方式
         align::AlignSolveResult res;
         eSolve = align::solveAlign(comp.vecObj, comp.vecTar, layoutOf(nN), solve, align::PlatformType::XYD, false, &res);
@@ -253,7 +257,7 @@ AsmErr asmSolve(const AsmWorldPoints& world, const AsmCompensated& comp, const A
         s.posePlatform = res.posePlatform;
         s.nBranch = static_cast<int>(res.eBranch);
     } else {
-        // 20261011 ZJH 6…8：刚体最小二乘（solveAlign 不收），角度出来是 (−180, 180]，归一成 [−180, 180)
+        // 20261011 ZJH 6…8（或方法选了刚体）：刚体最小二乘（solveAlign 不收 6 点起），角度出来是 (−180, 180]，归一成 [−180, 180)
         std::vector<align::Vec2> vecO, vecT;
         for (int i = 0; i < nN; ++i) {
             vecO.push_back(comp.vecObj[static_cast<std::size_t>(i)].vPos);

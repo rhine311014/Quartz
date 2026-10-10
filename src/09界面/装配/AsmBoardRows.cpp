@@ -138,12 +138,17 @@ QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, cons
         for (auto it = map.cbegin(); it != map.cend(); ++it) lst << markLine(it.key(), it.value());   // 20261010 ZJH 一个点一行
         return lst;
     }
-    // 20261010 ZJH 对位计算：目标轴位 A 与产品偏差 P（算过才有）
-    if (strNode == assembly::trunk::kSolve) {
-        if (!view.vars.bHasOutput) return lst;   // 20261010 ZJH 没算过
-        const align::Axis3& a = view.vars.axisOutput;    // 20261010 ZJH A
-        const align::Pose& p = view.vars.poseProduct;    // 20261010 ZJH P
+    // 20261011 ZJH Q2a-T3 运动输出：目标轴位 A（算过才有）
+    if (strNode == assembly::trunk::kMotionOut) {
+        if (!view.vars.bHasOutput) return lst;           // 20261011 ZJH 没算过
+        const align::Axis3& a = view.vars.axisOutput;    // 20261011 ZJH A
         lst << QCoreApplication::translate("AsmBoardRows", "目标轴位 A %1").arg(triple(a.dX, a.dY, a.dD));
+        return lst;
+    }
+    // 20261011 ZJH Q2a-T3 超限与精度判定：产品偏差 P（算过才有）
+    if (strNode == assembly::trunk::kJudge) {
+        if (!view.vars.bHasOutput) return lst;           // 20261011 ZJH 没算过
+        const align::Pose& p = view.vars.poseProduct;    // 20261011 ZJH P
         lst << QCoreApplication::translate("AsmBoardRows", "产品偏差 P %1").arg(triple(p.dX, p.dY, p.dDeg));
         return lst;
     }

@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-9 工步共用的拍照与按引擎变量计算（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.2、裁定 Q1-d）
 #include "AsmStepCore.h"
+#include "AsmTrunk.h"         // 20261011 ZJH Q2a-T3：计算段节点名（参数镜像的键）
 #include "IPositionPort.h"    // align::IPositionPort / PosRequest / PosResult
 #include "Logger.h"           // QZ_LOGW：落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
@@ -89,12 +90,92 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomi
     return true;
 }
 
-AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail) {
+AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSettings* pOut, QString* pDetail) {
+    const abi::ParamSet psComp = rt.nodeParams(trunk::kCompensate);    // 20261011 ZJH 补偿节点的参数（镜像）
+    const abi::ParamSet psSolve = rt.nodeParams(trunk::kAlignSolve);   // 20261011 ZJH 求解节点的参数
+    const abi::ParamSet psJudge = rt.nodeParams(trunk::kJudge);        // 20261011 ZJH 判定节点的参数
+    AsmPipelineSettings s;   // 20261011 ZJH 结果
+    // 20261011 ZJH ① 补偿：组号选补偿表里的一组（越界报配置错），其余开关照节点参数
+    s.nGroup = psComp.value(QStringLiteral("group"), 0).toInt();
+    if (s.nGroup < 0 || s.nGroup >= kAsmOffsetGroups) {
+        if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "补偿组号 %1 越界（0–%2）").arg(s.nGroup).arg(kAsmOffsetGroups - 1);
+        return AsmErr::Config;
+    }
+    s.comp.cur = v.offsetGroup(s.nGroup);                                                           // 20261011 ZJH 当前组的量
+    s.comp.base = v.baseOffset;                                                                     // 20261011 ZJH 基础补偿
+    s.comp.eCoord = static_cast<align::OffsetCoordType>(psComp.value(QStringLiteral("coord"), 0).toInt());   // 20261011 ZJH 坐标系
+    s.comp.flags.bReverseX = psComp.value(QStringLiteral("revX"), false).toBool();                 // 20261011 ZJH 方向开关
+    s.comp.flags.bReverseY = psComp.value(QStringLiteral("revY"), false).toBool();
+    s.comp.flags.bReverseD = psComp.value(QStringLiteral("revD"), false).toBool();
+    s.comp.flags.bSwapXY = psComp.value(QStringLiteral("swapXY"), false).toBool();
+    s.comp.bTargetComp = psComp.value(QStringLiteral("targetComp"), false).toBool();               // 20261011 ZJH 目标补偿开关
+    s.comp.vTarget = align::Vec2{v.targetOffset.dX, v.targetOffset.dY};                            // 20261011 ZJH 目标补偿量（引擎变量）
+    s.comp.eight.bEnable = psComp.value(QStringLiteral("eightOn"), false).toBool();                // 20261011 ZJH 八字
+    s.comp.eight.nMode = psComp.value(QStringLiteral("eightMode"), 0).toInt();
+    s.comp.eight.dAngleDeg = psComp.value(QStringLiteral("eightDeg"), 0.0).toDouble();
+    s.comp.nPositionMode = psComp.value(QStringLiteral("posMode"), 0).toInt();                     // 20261011 ZJH 对角模式
+    s.comp.size.dObjectL1 = psComp.value(QStringLiteral("objL"), 0.0).toDouble();                  // 20261011 ZJH 对角补偿的产品尺寸
+    s.comp.size.dObjectW1 = psComp.value(QStringLiteral("objW"), 0.0).toDouble();
+    s.comp.size.dTargetL2 = psComp.value(QStringLiteral("tarL"), 0.0).toDouble();
+    s.comp.size.dTargetW2 = psComp.value(QStringLiteral("tarW"), 0.0).toDouble();
+    s.comp.size.dF1 = psComp.value(QStringLiteral("marginX"), 0.0).toDouble();
+    s.comp.size.dF2 = psComp.value(QStringLiteral("marginY"), 0.0).toDouble();
+    s.comp.size.bOffsetXYEnable = psComp.value(QStringLiteral("sizeXY"), false).toBool();
+    // 20261011 ZJH ② 求解方法
+    s.solve.nMethod = psSolve.value(QStringLiteral("method"), 0).toInt();
+    // 20261011 ZJH ③ 判定：精度在判定节点，超限在工位定义
+    s.judge.limit = rt.def().limits;
+    s.judge.prec.dX = psJudge.value(QStringLiteral("precX"), 0.005).toDouble();
+    s.judge.prec.dY = psJudge.value(QStringLiteral("precY"), 0.005).toDouble();
+    s.judge.prec.dD = psJudge.value(QStringLiteral("precD"), 0.005).toDouble();
+    if (pOut) *pOut = s;   // 20261011 ZJH 写出
+    return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out) {
+    rt.vars().update([&out](AsmVarsData& d) {
+        d.bHasOutput = true;                 // 20261011 ZJH 算过
+        d.axisOutput = out.axisAbsolute;     // 20261011 ZJH 最近一次 A（PLC 计算回复、界面都取它）
+        d.poseProduct = out.poseProduct;     // 20261011 ZJH 最近一次 P
+    });
+}
+
+AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged) {
+    const AsmVarsData v = rt.vars().snapshot();   // 20261011 ZJH 引擎变量（Mark、补偿表）
+    AsmPipelineSettings set;                      // 20261011 ZJH 计算段参数（镜像）
+    AsmErr e = pipelineSettingsOf(rt, v, &set, pDetail);
+    if (e != AsmErr::None) return e;
+    AsmComputeIn in;                              // 20261011 ZJH 像素→世界的输入
+    e = computeInputOf(rt, v, &in, pDetail);
+    if (e != AsmErr::None) return e;
+    // 20261011 ZJH 五步（与计算段五个工步同一套函数、同一组参数）
+    AsmWorldPoints world;
+    e = asmPixelToWorld(in, &world, pDetail);
+    if (e != AsmErr::None) return e;
+    AsmCompensated comp;
+    e = asmCompensate(world, set.comp, &comp, pDetail);
+    if (e != AsmErr::None) return e;
+    AsmSolved solved;
+    e = asmSolve(world, comp, set.solve, &solved, pDetail);
+    if (e != AsmErr::None) return e;
+    AsmJudged judged;
+    e = asmJudge(world, solved, set.judge, &judged, pDetail);
+    if (e != AsmErr::None) return e;
+    noteComputeOutput(rt, judged.out);   // 20261011 ZJH 写回引擎变量（落盘在一轮结束时）
+    AsmComputeOut out;                   // 20261011 ZJH 交回
+    out.out = judged.out;
+    out.bOverrun = judged.bOverrun;
+    out.nBranch = solved.nBranch;
+    out.nPoints = solved.nPoints;
+    if (pOut) *pOut = out;
+    if (pJudged) *pJudged = judged;
+    return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, QString* pDetail) {
     const AssemblyDef def = rt.def();                 // 20261010 ZJH 定义
-    const AsmVarsData v = rt.vars().snapshot();       // 20261010 ZJH 引擎变量（目标与对象 Mark、补偿偏置）
     AsmComputeIn in;                                  // 20261010 ZJH 计算输入
     in.plat = def.platform;
-    in.offset = v.offsetGroup(0);   // 20261011 ZJH Q2a-T2：补偿表第 0 组（T3 起按补偿节点的组号与基础补偿）
     in.limit = def.limits;
     // 20261010 ZJH 按点号升序拼两侧（一点一对，缺的位置 / 没拍过的点交给计算核心点名）
     for (int nPoint : def.points()) {
@@ -119,17 +200,8 @@ AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail) {
             (eRole == AsmRole::Target ? in.vecTargets : in.vecObjects).push_back(pt);
         }
     }
-    AsmComputeOut out;   // 20261010 ZJH 结果
-    const AsmErr e = computeAssembly(in, &out, pDetail);
-    if (e != AsmErr::None) return e;
-    // 20261010 ZJH 算成了：输出写回引擎变量（界面看最近一次输出；PLC 计算回复也取它）
-    rt.vars().update([&out](AsmVarsData& d) {
-        d.bHasOutput = true;
-        d.axisOutput = out.out.axisAbsolute;
-        d.poseProduct = out.out.poseProduct;
-    });
-    if (pOut) *pOut = out;   // 20261010 ZJH 落盘在一轮结束时（运行时）
-    return AsmErr::None;
+    if (pIn) *pIn = in;    // 20261011 ZJH 写出
+    return AsmErr::None;   // 20261011 ZJH 成功
 }
 
 }   // namespace quartz::assembly

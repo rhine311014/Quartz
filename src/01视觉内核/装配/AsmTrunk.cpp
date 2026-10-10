@@ -52,7 +52,11 @@ const QVector<StepSpec>& guidePlaceSpecs() {
         {trunk::kGateObject, kTypeCondition, 2, false, true, AsmSection::Object},
         {trunk::kCapObject, kTypeCapture, 2, false, false, AsmSection::Object},
         {trunk::kGateCompute, kTypeCondition, 2, false, true, AsmSection::Compute},
-        {trunk::kSolve, kTypeSolve, 2, false, false, AsmSection::Compute},
+        {trunk::kPixelToWorld, kTypePixelToWorld, 2, false, false, AsmSection::Compute},   // 20261011 ZJH Q2a-T3 计算段：五个工步串成链
+        {trunk::kCompensate, kTypeCompensate, 2, false, false, AsmSection::Compute},
+        {trunk::kAlignSolve, kTypeAlignSolve, 2, false, false, AsmSection::Compute},
+        {trunk::kJudge, kTypeJudge, 2, false, false, AsmSection::Compute},
+        {trunk::kMotionOut, kTypeMotionOut, 2, false, false, AsmSection::Compute},
         {trunk::kGateLoop, kTypeCondition, 3, false, true, AsmSection::Loop},
         {trunk::kLoop, kTypeLoop, 3, false, false, AsmSection::Loop},
         {trunk::kGateRecheck, kTypeCondition, 4, false, true, AsmSection::Recheck},

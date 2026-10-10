@@ -75,11 +75,13 @@ computeAssembly(...) = 五步组合（闭环、复检、性能闸门、旧用例
 
 | 节点 | 读 | 参数 | 结果表字段（节点名.字段） |
 |---|---|---|---|
-| 像素→世界 | 引擎变量的目标 / 对象 Mark、标定（相机 × 用途） | 无 | 每点一行：`point`、`objX/objY/objD`、`tarX/tarY/tarD`；`a0X/a0Y/a0D`；`ok/err` |
-| 补偿 | 上游世界点 + 引擎变量补偿组 | `group`、`targetComp`、`eightFigure`、`revX/revY/revD/swapXY` | 每点一行补偿后的对象点；`offX/offY/offD`（实际用的量）；`ok/err` |
-| 对位求解 | 补偿后的点 | `method`（自动 / 刚体） | `dX/dY/dD`（产品偏差 P）、`branch`、`n`；`ok/err` |
-| 超限与精度判定 | 求解结果、a0、平台 | `precX/precY/precD`（缺省 0.005；超限值在工位定义） | `cX/cY/cD`、`overrun`、`precOk`；`ok/err`（超限 = 判 NG，错误码 8） |
-| 运动输出 | 求解结果、a0、平台 | 无（平台在工位定义） | `axisX/axisY/axisD`（A）、`moveX/moveY/moveD`（增量）、`unitD`；写回引擎变量的最近一次输出 |
+| 像素→世界（节点名「像素转世界」：连线比对用「→」作分隔，节点名不能含它） | 引擎变量的目标 / 对象 Mark、标定（相机 × 用途） | 无 | 每点一行：`point`、`objX/objY/objD`、`tarX/tarY/tarD`；`a0X/a0Y/a0D`；`ok/err` |
+| 补偿 | 上游世界点 + 引擎变量补偿组 | `group`、`coord`、`targetComp`；专家档：`revX/revY/revD/swapXY`、`eightOn/eightMode/eightDeg`、对角尺寸 | 每点一行补偿后的对象点；`offX/offY/offD`（实际用的量）、`group`；`ok/err` |
+| 对位求解 | 补偿后的点 | `method`（自动 / 刚体） | `rawX/rawY/rawD`（产品偏差原始量）、`platX/platY/platD`（平台偏差原始量）、`branch`、`n`；`ok/err` |
+| 超限与精度判定 | 求解结果、a0、平台 | `precX/precY/precD`（缺省 0.005；超限值在工位定义） | `dX/dY/dD`（产品偏差 P，换算过轴向的输出版）、`cX/cY/cD`（C）、`overrun`、`precOk`；`ok/err`（超限 = 判 NG，错误码 8） |
+| 运动输出 | 求解结果、a0、平台 | 无（平台在工位定义） | `axisX/axisY/axisD`（A）、`moveX/moveY/moveD`（运动版 O）、`incX/incY/incD`（A − a0）、`unitD`；写回引擎变量的最近一次输出 |
+
+- 中枢「计算」动作：A 取运动输出、P 取判定（与 Q1 回复给 PLC 的口径相同）；回复里带回的节点清单与判 NG 的顺序都从主干清单取（非门工步，按执行顺序）。
 
 - 中间量在**同一次「计算」触发里**沿结果表传（拍目标、拍对象、计算是三次触发，世界坐标必须在计算这次从引擎变量现算，ADR 0004）。
 - **参数只有一处来源**：闭环对位、复检里的那几步要用补偿 / 求解 / 判定的参数——运行时持一份「主干节点参数镜像」，由装配器在装配时从方案灌入、方案改参时跟着更新；

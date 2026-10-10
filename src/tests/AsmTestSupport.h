@@ -292,15 +292,18 @@ struct AsmStepRig {
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
         QString strErr;
         REQUIRE_MESSAGE(quartz::assembly::registerAssemblyTools(registry, pDir, &strErr), strErr.toStdString());
-        REQUIRE_MESSAGE(quartz::vision::FlowEngine::instantiate(quartz::assembly::generateTrunk(def, nullptr), registry, inst, &strErr), strErr.toStdString());
+        const quartz::vision::Flow trunkFlow = quartz::assembly::generateTrunk(def, nullptr);   // 20261011 ZJH 主干
+        for (const quartz::vision::FlowNode& node : trunkFlow.nodes) pRt->setNodeParams(node.strName, node.params);   // 20261011 ZJH Q2a-T3 参数镜像（同装配器）
+        REQUIRE_MESSAGE(quartz::vision::FlowEngine::instantiate(trunkFlow, registry, inst, &strErr), strErr.toStdString());
     }
 
-    // 20261010 ZJH 改一个工步的参数（整套交给它：没给的键回缺省）
+    // 20261010 ZJH 改一个工步的参数（整套交给它：没给的键回缺省）；20261011 ZJH Q2a-T3 运行时的参数镜像一起换（同方案改参经装配器那条路）
     void setParams(const QString& strNode, const QVariantMap& map) {
         quartz::abi::ParamSet ps;
         for (auto it = map.cbegin(); it != map.cend(); ++it) ps.set(it.key(), it.value());
         QString strErr;
         REQUIRE_MESSAGE(quartz::vision::FlowEngine::applyParams(inst, strNode, ps, &strErr), strErr.toStdString());
+        pRt->setNodeParams(strNode, ps);
     }
 
     // 20261010 ZJH 跑一轮动作；pTable 给了就把结果表交回。

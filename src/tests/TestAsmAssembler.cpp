@@ -184,7 +184,7 @@ TEST_CASE("Q1-11 图像级全流程: N = 1 / 2 / 4（每点一台相机管目标
         rig.start();
         if (n == 1) {
             // 20261010 ZJH 单点只有一颗 60 px 小 Mark 定角：角度精度到不了 0.005°，闭环与复检的角度判 0.1°
-            rig.pSa->runner(QStringLiteral("装配1"))->setParams(trunk::kLoop, {{QStringLiteral("precD"), 0.1}}, nullptr);
+            rig.pAsm->runtime(QStringLiteral("装配1"))->setNodeParam(trunk::kJudge, QStringLiteral("precD"), 0.1);   // 20261011 ZJH Q2a-T3：精度在判定节点（镜像）
             rig.pSa->runner(QStringLiteral("装配1"))->setParams(trunk::kRecheck, {{QStringLiteral("tolD"), 0.1}}, nullptr);
             QThread::msleep(50);
         }
@@ -210,7 +210,7 @@ TEST_CASE("Q1-11 图像级全流程: N = 1 / 2 / 4（每点一台相机管目标
         REQUIRE_FALSE(vecTrace.isEmpty());
         CHECK(vecTrace.last().eAction == AsmAction::Full);
         CHECK(vecTrace.last().nPartNo == 7);
-        CHECK(vecTrace.last().vecNodes.size() == 11);
+        CHECK(vecTrace.last().vecNodes.size() == 15);
     }
 }
 
@@ -340,4 +340,28 @@ TEST_CASE("Q1 评审 I3 改拍照位置表的组合根那一跳：忙时拒、�
     CHECK(strApplyErr.contains(QStringLiteral("模拟重装失败")));
     REQUIRE(assemblyDefOf(*rig.sol.station(strSt), &got, &strMsg));
     CHECK(got.vecPositions.first().strName == vecRows.first().strName);
+}
+
+TEST_CASE("Q2a-T3 方案改参经装配器同步进运行时的参数镜像：逐键（setParam）与批量（setParams）都跟上，计算段用新值") {
+    ImageRig rig(2);
+    rig.start();
+    rig.pSa->bindSolution(rig.sol);   // 20261011 ZJH 同 main：方案改参转给工位，再通知装配器的改参监听
+    const QString strSt = QStringLiteral("装配1");
+    const std::shared_ptr<AsmRuntime> pRt = rig.pAsm->runtime(strSt);
+    REQUIRE(pRt != nullptr);
+    QString strErr;
+    REQUIRE_MESSAGE(rig.sol.setParam(strSt, trunk::kJudge, QStringLiteral("precX"), 0.2, rig.registry, &strErr), strErr.toStdString());
+    CHECK(pRt->nodeParams(trunk::kJudge).value(QStringLiteral("precX")).toDouble() == doctest::Approx(0.2));
+    REQUIRE_MESSAGE(rig.sol.setParams(strSt, trunk::kCompensate, QVariantMap{{QStringLiteral("group"), 4}, {QStringLiteral("revX"), true}}, rig.registry, &strErr),
+                    strErr.toStdString());
+    CHECK(pRt->nodeParams(trunk::kCompensate).value(QStringLiteral("group")).toInt() == 4);
+    CHECK(pRt->nodeParams(trunk::kCompensate).value(QStringLiteral("revX")).toBool());
+    // 20261011 ZJH 计算段立即用新组：跑一轮计算，补偿节点报第 4 组
+    rig.fire(AsmAction::Target);
+    rig.fire(AsmAction::Object);
+    const AsmCompletion c = rig.fire(AsmAction::Compute);
+    INFO("错误：", c.strErr.toStdString());
+    CHECK(c.bOk);
+    rig.sol.setParamChanged({});    // 20261011 ZJH 摘回调：rig 析构时装配器先于方案拆
+    rig.sol.setParamsChanged({});
 }

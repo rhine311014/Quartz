@@ -179,14 +179,30 @@
                     },
                     {
                         "from": "门·计算",
-                        "to": "对位计算"
+                        "to": "像素转世界"
+                    },
+                    {
+                        "from": "像素转世界",
+                        "to": "补偿"
+                    },
+                    {
+                        "from": "补偿",
+                        "to": "对位求解"
+                    },
+                    {
+                        "from": "对位求解",
+                        "to": "超限与精度判定"
+                    },
+                    {
+                        "from": "超限与精度判定",
+                        "to": "运动输出"
                     },
                     {
                         "from": "动作",
                         "to": "门·闭环"
                     },
                     {
-                        "from": "对位计算",
+                        "from": "运动输出",
                         "to": "门·闭环"
                     },
                     {
@@ -308,14 +324,62 @@
                     {
                         "asmStage": 2,
                         "asmTrunk": true,
-                        "name": "对位计算",
+                        "name": "像素转世界",
                         "params": {
                         },
                         "pos": {
                             "x": 440,
                             "y": 540
                         },
-                        "type": "AsmSolve"
+                        "type": "AsmPixelToWorld"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "补偿",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 630
+                        },
+                        "type": "AsmCompensate"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "对位求解",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 720
+                        },
+                        "type": "AsmAlignSolve"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "超限与精度判定",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 810
+                        },
+                        "type": "AsmJudge"
+                    },
+                    {
+                        "asmStage": 2,
+                        "asmTrunk": true,
+                        "name": "运动输出",
+                        "params": {
+                        },
+                        "pos": {
+                            "x": 440,
+                            "y": 900
+                        },
+                        "type": "AsmMotionOut"
                     },
                     {
                         "asmStage": 3,
@@ -331,7 +395,7 @@
                         },
                         "pos": {
                             "x": 660,
-                            "y": 630
+                            "y": 990
                         },
                         "type": "Condition"
                     },
@@ -343,7 +407,7 @@
                         },
                         "pos": {
                             "x": 660,
-                            "y": 720
+                            "y": 1080
                         },
                         "type": "AsmClosedLoop"
                     },
@@ -361,7 +425,7 @@
                         },
                         "pos": {
                             "x": 880,
-                            "y": 810
+                            "y": 1170
                         },
                         "type": "Condition"
                     },
@@ -373,7 +437,7 @@
                         },
                         "pos": {
                             "x": 880,
-                            "y": 900
+                            "y": 1260
                         },
                         "type": "AsmRecheck"
                     }

@@ -72,6 +72,19 @@ struct AsmJudged {
     bool                bPrecOk = false;   // 已在精度内（不用再动）
 };
 
+// 20261011 ZJH Q2a-T3 本轮上下文：计算段五个工步之间传的结构体（按轮次存在运行时里，一轮结束清掉）。
+// 不走结果表：结构体里有辅助点、轴位等，装箱拆箱既慢又容易丢精度；结果表里另写给人看的字段
+struct AsmRound {
+    bool           bWorld = false;    // 像素→世界算过
+    AsmWorldPoints world;             // 世界点
+    bool           bComp = false;     // 补偿算过
+    AsmCompensated comp;              // 补偿后的点
+    bool           bSolved = false;   // 求解算过
+    AsmSolved      solved;            // 求解结果
+    bool           bJudged = false;   // 判定算过
+    AsmJudged      judged;            // 判定结果（含 P / C / O / A）
+};
+
 // 20261011 ZJH ① 像素→世界：形状与点号配对、标定有效、定位成功逐点核对（点名第一处），平台只收 XYD
 AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pDetail);
 // 20261011 ZJH ② 补偿：对对象点（与可选的目标点）加补偿量

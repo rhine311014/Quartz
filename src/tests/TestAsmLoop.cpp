@@ -70,6 +70,18 @@ TEST_CASE("Q1-9 闭环: 欠冲（走到率 0.9）照样收敛；次数用完判�
     CHECK(rig2.pStage->moveCount() == 1);
 }
 
+TEST_CASE("Q2a-T3 闭环: 精度取「超限与精度判定」节点的参数（经运行时镜像）——精度放宽到 1 mm / 1°，下发一次就收尾") {
+    AsmStepRig rig(2);
+    rig.pStage->setGain(0.5);   // 20261011 ZJH 走一半：缺省精度 0.005 要走好几次
+    rig.setParams(trunk::kJudge, {{QStringLiteral("precX"), 1.0}, {QStringLiteral("precY"), 1.0}, {QStringLiteral("precD"), 1.0}});
+    ResultTable t;
+    const auto rep = rig.run(AsmAction::Full, &t);
+    INFO(asmNodeOf(rep, trunk::kLoop)->strErr.toStdString());
+    CHECK(t.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+    CHECK(t.scalar(QStringLiteral("闭环对位.loops")).value(0).toInt() == 1);   // 20261011 ZJH 第一轮必动，第二轮就在精度内
+    CHECK(rig.pStage->moveCount() == 1);
+}
+
 TEST_CASE("Q1-9 闭环: 超限——不动平台、判超限（状态 Ok、ok 假、错误码 8）") {
     AsmStepRig rig(2);
     AssemblyDef d = rig.pRt->def();

@@ -44,6 +44,7 @@ add_library(quartz_assembly STATIC
     AsmStepCore.h
     AsmStepCore.cpp
     AsmToolsSteps.h
+    AsmToolsCompute.cpp
     AsmToolsSteps.cpp
     AsmToolRegistry.h
     AsmToolRegistry.cpp

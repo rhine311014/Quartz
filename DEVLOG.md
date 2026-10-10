@@ -2,6 +2,18 @@
 
 ## [2026-10-11]
 
+### 01:05 - Q2a-T3 计算段五个工步与参数镜像
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmToolsCompute.h/.cpp`（像素转世界 / 补偿 / 对位求解 / 超限与精度判定 / 运动输出）、`AsmToolHelpers.h`（内置工具共用的字段与参数造法）；
+  修改 `AsmTrunk.h/.cpp`（主干 v2：计算段五个工步）、`AsmToolsSteps.h/.cpp`（删「对位计算」、闭环精度改取判定节点）、`AsmRuntime.h/.cpp`（主干节点参数镜像、本轮上下文）、
+  `AsmStepCore.h/.cpp`（计算段参数取自镜像）、`AsmPipeline.h/.cpp`（本轮上下文结构、刚体求解方法）、`AsmToolRegistry.cpp`、`AsmTriggerHub.cpp`（结果节点清单取主干、A / P 映射）、
+  `src/10应用/SolutionAssembler.h/.cpp`（额外改参监听）、`AssemblyAssembler.cpp`（灌镜像、挂监听）、`src/09界面/装配/AsmBoardRows.cpp`（运动输出卡 A、判定卡 P）、
+  `recipes/demo_assembly.json`（按生成器重写）、设计文档节点表订正；用例 `AsmTestSupport.h`、`TestAsmTools` / `TestAsmLoop` / `TestAsmEngine` / `TestAsmAssembler` / `TestAsmVsAlignEngine` 等 10 个文件
+- **修改类型**: 新增 / 重构
+- **修改内容**: Q1 的「对位计算」拆成计算段五个工步（节点名「像素转世界」等，不含「→」：连线比对用它作分隔），中间结构体经运行时「本轮上下文」传、结果表写给人看的字段；
+  补偿 / 求解 / 判定参数只有一处来源——运行时的主干节点参数镜像（装配时灌入、方案改参经 SolutionAssembler 新加的改参监听逐键跟上），计算段与闭环、复检都从镜像取；
+  精度从闭环挪到判定节点；求解加「刚体最小二乘」方法；FACO 逐位比对改成经主干「计算」动作跑并补比 C.dY（Q1 M7）。用例先红后绿，装配 126 条全绿。
+- **关联功能**: Q2a 装配侧 · 节点库
+
 ### 00:46 - Q2a-T2 补偿全变体与补偿表
 - **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`（补偿设置扩全变体）、`AsmVars.h/.cpp`（补偿表 25 组 + 基础补偿 + 目标补偿，文件 version 2）、`AsmStepCore.cpp`；
   用例 `src/tests/TestAsmPipeline.cpp`（7 条新）、`TestAsmVars.cpp`（2 条新）、`TestAsmCompute.cpp` / `TestAsmEngine.cpp`（跟着新字段与新规格改）

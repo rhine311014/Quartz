@@ -157,6 +157,7 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     {
         QMutexLocker lock(&m_mutex);              // 20261010 ZJH 锁
         p = m_mapPending.take(rec.nRunSeq);       // 20261010 ZJH 取走（成条后不再留）
+        m_mapRound.remove(rec.nRunSeq);           // 20261011 ZJH Q2a-T3 本轮上下文用完即清
         strProduct = m_def.productName();
     }
     AsmTraceEntry e;                              // 20261010 ZJH 这一条
@@ -204,6 +205,33 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
 
 void AsmRuntime::setPersist(bool bOn) {
     m_bPersist.store(bOn);   // 20261010 ZJH 落不落盘
+}
+
+void AsmRuntime::setNodeParams(const QString& strNode, const abi::ParamSet& params) {
+    QMutexLocker lock(&m_mutex);              // 20261011 ZJH 锁
+    m_mapNodeParams.insert(strNode, params);  // 20261011 ZJH 整份换
+}
+
+void AsmRuntime::setNodeParam(const QString& strNode, const QString& strKey, const QVariant& value) {
+    QMutexLocker lock(&m_mutex);              // 20261011 ZJH 锁
+    m_mapNodeParams[strNode].set(strKey, value);   // 20261011 ZJH 一键（节点没有就建一份）
+}
+
+abi::ParamSet AsmRuntime::nodeParams(const QString& strNode) const {
+    QMutexLocker lock(&m_mutex);               // 20261011 ZJH 锁
+    return m_mapNodeParams.value(strNode);     // 20261011 ZJH 拷贝（没有 = 空）
+}
+
+AsmRound AsmRuntime::round(quint64 nRunSeq) const {
+    QMutexLocker lock(&m_mutex);          // 20261011 ZJH 锁
+    return m_mapRound.value(nRunSeq);     // 20261011 ZJH 拷贝（没有 = 全空）
+}
+
+void AsmRuntime::updateRound(quint64 nRunSeq, const std::function<void(AsmRound&)>& fn) {
+    QMutexLocker lock(&m_mutex);                                 // 20261011 ZJH 锁
+    // 20261011 ZJH 最多留 8 轮（同追踪的口径）：没收尾的轮次（超时、被拒）不让它越攒越多，先丢最旧的
+    if (!m_mapRound.contains(nRunSeq) && m_mapRound.size() >= kMaxPending) m_mapRound.erase(m_mapRound.begin());
+    if (fn) fn(m_mapRound[nRunSeq]);                             // 20261011 ZJH 改这一轮
 }
 
 void AsmRuntimeDirectory::add(std::shared_ptr<AsmRuntime> pRuntime) {

@@ -50,7 +50,9 @@ qa::AsmTraceEntry fullEntry() {
     e.vecNodes.push_back(traceNode(qa::trunk::kGateObject, 12080, 3));
     e.vecNodes.push_back(traceNode(qa::trunk::kCapObject, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));
     e.vecNodes.push_back(traceNode(qa::trunk::kGateCompute, 12090, 3));
-    e.vecNodes.push_back(traceNode(qa::trunk::kSolve, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));
+    for (const QString& strNode : {qa::trunk::kPixelToWorld, qa::trunk::kCompensate, qa::trunk::kAlignSolve, qa::trunk::kJudge, qa::trunk::kMotionOut}) {
+        e.vecNodes.push_back(traceNode(strNode, -1, 0, ToolStatus::Skipped, QString(), SkipReason::Branch));   // 20261011 ZJH Q2a-T3 计算段五个工步
+    }
     e.vecNodes.push_back(traceNode(qa::trunk::kGateLoop, 12095, 3));
     qa::AsmTraceNode loop = traceNode(qa::trunk::kLoop, 12100, 200000);   // 20261010 ZJH 闭环：两轮
     loop.vecSub.push_back(traceSub(1, QStringLiteral("拍对象"), 12100, 12000));
@@ -74,12 +76,14 @@ TEST_CASE("Q1-13 阶段板四列：来料预检只占卡槽、核心装配引导
     CHECK(cols[0].vecItems.isEmpty());          // 20261010 ZJH Q1 主干没有来料预检的工步
     CHECK_FALSE(cols[0].strSlotNote.isEmpty()); // 20261010 ZJH 只摆卡槽占位（Q2）
     CHECK(cols[1].strTitle.contains(QStringLiteral("核心装配引导")));
-    REQUIRE(cols[1].vecItems.size() == 6);
-    const QStringList lstCol2 = {qa::trunk::kGateTarget, qa::trunk::kCapTarget, qa::trunk::kGateObject, qa::trunk::kCapObject, qa::trunk::kGateCompute, qa::trunk::kSolve};
-    for (int i = 0; i < 6; ++i) {
+    // 20261011 ZJH Q2a-T3：计算段五个工步跟在「门·计算」后面
+    const QStringList lstCol2 = {qa::trunk::kGateTarget, qa::trunk::kCapTarget, qa::trunk::kGateObject, qa::trunk::kCapObject, qa::trunk::kGateCompute,
+                                 qa::trunk::kPixelToWorld, qa::trunk::kCompensate, qa::trunk::kAlignSolve, qa::trunk::kJudge, qa::trunk::kMotionOut};
+    REQUIRE(cols[1].vecItems.size() == lstCol2.size());
+    for (int i = 0; i < lstCol2.size(); ++i) {
         INFO("第 " << i << " 项");
         CHECK(cols[1].vecItems[i].strNode == lstCol2[i]);
-        CHECK(cols[1].vecItems[i].bGate == (i % 2 == 0));   // 20261010 ZJH 门在前、工步在后，交替
+        CHECK(cols[1].vecItems[i].bGate == (i == 0 || i == 2 || i == 4));   // 20261011 ZJH 三个门
     }
     // 20261010 ZJH 门的标题写明跑在哪些动作：拍目标段 = 拍目标 / 全流程；闭环段只在全流程
     CHECK(cols[1].vecItems[0].strTitle.contains(QStringLiteral("拍目标")));
@@ -126,12 +130,12 @@ TEST_CASE("Q1-13 卡片状态：跑了 OK、干成了但判不合格 NG 带原�
     CHECK(sLoop.eTone == ResultTone::Ng);
     CHECK(sLoop.strWhy == QStringLiteral("运动超时"));
     // 20261010 ZJH 没有触发过 / 这一轮记录里没有这个节点：「—」
-    CHECK(asmCardState(qa::trunk::kSolve, nullptr).strStatus == QStringLiteral("—"));
+    CHECK(asmCardState(qa::trunk::kAlignSolve, nullptr).strStatus == QStringLiteral("—"));
     qa::AsmTraceEntry eEmpty;
-    CHECK(asmCardState(qa::trunk::kSolve, &eEmpty).strStatus == QStringLiteral("—"));
+    CHECK(asmCardState(qa::trunk::kAlignSolve, &eEmpty).strStatus == QStringLiteral("—"));
 }
 
-TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、计算卡 A / P、闭环卡逐轮子步、复检卡残差、动作卡本轮动作") {
+TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、运动输出卡 A、判定卡 P、闭环卡逐轮子步、复检卡残差、动作卡本轮动作") {
     AsmStatusView v;
     v.bHasRuntime = true;
     qa::AsmMark m1;
@@ -161,12 +165,15 @@ TEST_CASE("Q1-13 卡片细节：拍照卡逐位置一行（没找到写明）、
     v.vars.poseProduct.dX = 0.3;
     v.vars.poseProduct.dY = -0.2;
     v.vars.poseProduct.dDeg = 0.8;
-    const QStringList lstSolve = asmCardLines(qa::trunk::kSolve, v, nullptr);
-    REQUIRE(lstSolve.size() == 2);
-    CHECK(lstSolve[0].contains(QStringLiteral("0.1000")));
-    CHECK(lstSolve[0].contains(QStringLiteral("-0.0500")));
-    CHECK(lstSolve[1].contains(QStringLiteral("0.3000")));
-    CHECK(lstSolve[1].contains(QStringLiteral("0.8000")));
+    // 20261011 ZJH Q2a-T3：A 在运动输出卡、P 在判定卡
+    const QStringList lstOut = asmCardLines(qa::trunk::kMotionOut, v, nullptr);
+    REQUIRE(lstOut.size() == 1);
+    CHECK(lstOut[0].contains(QStringLiteral("0.1000")));
+    CHECK(lstOut[0].contains(QStringLiteral("-0.0500")));
+    const QStringList lstJudge = asmCardLines(qa::trunk::kJudge, v, nullptr);
+    REQUIRE(lstJudge.size() == 1);
+    CHECK(lstJudge[0].contains(QStringLiteral("0.3000")));
+    CHECK(lstJudge[0].contains(QStringLiteral("0.8000")));
     // 20261010 ZJH 闭环：最近一次触发里的子步，一轮一行
     const qa::AsmTraceEntry e = fullEntry();
     const QStringList lstLoop = asmCardLines(qa::trunk::kLoop, v, &e);

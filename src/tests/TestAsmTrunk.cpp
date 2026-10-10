@@ -141,12 +141,12 @@ TEST_CASE("Q1-14 改拍照位置表记一条审计「拍照位置表」：改前
     CHECK(cap.auditLines(QStringLiteral("拍照位置表")).size() == 2);
 }
 
-TEST_CASE("Q1-2 主干: 引导贴装 11 个节点按顺序、类型对，全部带主干标记与阶段号") {
+TEST_CASE("Q1-2 主干: 引导贴装 15 个节点按顺序、类型对（Q2a-T3 计算段五个工步），全部带主干标记与阶段号") {
     const Flow flow = generateTrunk(defOfPoints(2), nullptr);
     const QStringList lstNames = {trunk::kAction, trunk::kGateTarget, trunk::kCapTarget, trunk::kGateObject, trunk::kCapObject,
-                                  trunk::kGateCompute, trunk::kSolve, trunk::kGateLoop, trunk::kLoop, trunk::kGateRecheck, trunk::kRecheck};
+                                  trunk::kGateCompute, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kGateLoop, trunk::kLoop, trunk::kGateRecheck, trunk::kRecheck};
     const QStringList lstTypes = {kTypeAction, kTypeCondition, kTypeCapture, kTypeCondition, kTypeCapture,
-                                  kTypeCondition, kTypeSolve, kTypeCondition, kTypeLoop, kTypeCondition, kTypeRecheck};
+                                  kTypeCondition, kTypePixelToWorld, kTypeCompensate, kTypeAlignSolve, kTypeJudge, kTypeMotionOut, kTypeCondition, kTypeLoop, kTypeCondition, kTypeRecheck};
     REQUIRE(flow.nodes.size() == lstNames.size());
     for (int i = 0; i < lstNames.size(); ++i) {
         INFO("第 ", i, " 个节点：", flow.nodes.at(i).strName.toStdString());
@@ -167,8 +167,11 @@ TEST_CASE("Q1-2 主干: 连线——每个门的前驱 = {动作, 上一段最�
     const QSet<QString> setExpected = {
         QStringLiteral("动作→门·拍目标"), QStringLiteral("门·拍目标→拍照定位·目标"),
         QStringLiteral("动作→门·拍对象"), QStringLiteral("拍照定位·目标→门·拍对象"), QStringLiteral("门·拍对象→拍照定位·对象"),
-        QStringLiteral("动作→门·计算"), QStringLiteral("拍照定位·对象→门·计算"), QStringLiteral("门·计算→对位计算"),
-        QStringLiteral("动作→门·闭环"), QStringLiteral("对位计算→门·闭环"), QStringLiteral("门·闭环→闭环对位"),
+        QStringLiteral("动作→门·计算"), QStringLiteral("拍照定位·对象→门·计算"),
+        // 20261011 ZJH Q2a-T3 计算段五个工步串成一条链
+        QStringLiteral("门·计算→像素转世界"), QStringLiteral("像素转世界→补偿"), QStringLiteral("补偿→对位求解"),
+        QStringLiteral("对位求解→超限与精度判定"), QStringLiteral("超限与精度判定→运动输出"),
+        QStringLiteral("动作→门·闭环"), QStringLiteral("运动输出→门·闭环"), QStringLiteral("门·闭环→闭环对位"),
         QStringLiteral("动作→门·复检"), QStringLiteral("闭环对位→门·复检"), QStringLiteral("门·复检→复检")};
     CHECK(edgeSet(flow) == setExpected);
     CHECK(flow.edges.size() == setExpected.size());   // 20261010 ZJH 没有重复边
@@ -210,18 +213,22 @@ TEST_CASE("Q1-2 主干: 五段与动作的对应——拍目标段跑于拍目�
             CHECK(sectionRuns(arrSec[s], static_cast<AsmAction>(a)) == arrExpect[a][s]);
         }
     }
-    // 20261010 ZJH 阶段板据此排卡片：动作是头（阶段 0）、三个引导工步在阶段 2、闭环在 3、复检在 4
+    // 20261010 ZJH 阶段板据此排卡片：动作是头（阶段 0）、引导工步在阶段 2、闭环在 3、复检在 4（20261011 ZJH Q2a-T3 计算段五个工步）
     const QVector<AsmTrunkStep> vecSteps = trunkSteps(defOfPoints(1));
-    REQUIRE(vecSteps.size() == 11);
+    REQUIRE(vecSteps.size() == 15);
     CHECK(vecSteps.at(0).nStage == 0);
     CHECK(vecSteps.at(2).strNode == trunk::kCapTarget);
     CHECK(vecSteps.at(2).nStage == 2);
     CHECK_FALSE(vecSteps.at(2).bGate);
     CHECK(vecSteps.at(1).bGate);
-    CHECK(vecSteps.at(8).strNode == trunk::kLoop);
-    CHECK(vecSteps.at(8).nStage == 3);
-    CHECK(vecSteps.at(10).nStage == 4);
-    CHECK(vecSteps.at(10).vecActions == QVector<AsmAction>{AsmAction::Recheck, AsmAction::Full});
+    for (int i = 6; i <= 10; ++i) {   // 20261011 ZJH 计算段五个工步：阶段 2、只跑在「计算」
+        CHECK(vecSteps.at(i).nStage == 2);
+        CHECK(vecSteps.at(i).vecActions == QVector<AsmAction>{AsmAction::Compute});
+    }
+    CHECK(vecSteps.at(12).strNode == trunk::kLoop);
+    CHECK(vecSteps.at(12).nStage == 3);
+    CHECK(vecSteps.at(14).nStage == 4);
+    CHECK(vecSteps.at(14).vecActions == QVector<AsmAction>{AsmAction::Recheck, AsmAction::Full});
 }
 
 TEST_CASE("Q1-2 主干: 结构与点数无关——N = 1 / 2 / 4 生成同一套节点与连线") {
@@ -255,9 +262,9 @@ TEST_CASE("Q1-2 主干: 结构校验——生成的通过；少节点、多节�
     QString strWhy;
     CHECK(trunkMatches(generateTrunk(d, nullptr), d, &strWhy));
     Flow f = generateTrunk(d, nullptr);
-    f.nodes.removeAt(6);   // 20261010 ZJH 删掉对位计算
+    f.nodes.removeAt(6);   // 20261010 ZJH 删掉计算段第一个工步（20261011 ZJH Q2a-T3：像素转世界）
     CHECK_FALSE(trunkMatches(f, d, &strWhy));
-    CHECK(strWhy.contains(trunk::kSolve));
+    CHECK(strWhy.contains(trunk::kPixelToWorld));
     f = generateTrunk(d, nullptr);
     FlowNode extraNode;   // 20261010 ZJH 多出一个节点
     extraNode.strName = QStringLiteral("多出来的");
