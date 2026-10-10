@@ -2,6 +2,83 @@
 
 ## [2026-10-11]
 
+### 07:53 - Q2b 裁定入库与交接
+- **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2b-rulings.md`；修改 `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 台账里的 27 条裁定、评审定级与 13 条修正记录、11 条延后的次要项、任务完成行与评审报告原文照抄入库；交接加 Q2b 节（全部完成、本地合进 main），下一步 Q2c。
+- **关联功能**: Q2b 收尾
+
+### 07:53 - Q2b 整分支评审修正
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（flushSync 交回成没成；写入口先同步、先过引用闸、失败去掉重做尾巴并补同步；插入先连好再选中；在线记录只更新结论；门不当触发删；根上跟随基准的不加触发）、
+  `FlowCanvas.h/.cpp`（addNodeAt 可不选中、connectPlain 可带撤销时仍被读就不拆）、`FlowCommands.h/.cpp`（ConnectCommand::setKeepOnUndo）、`FlowCanvasModel.h`（只读撤销栈）、
+  `src/09界面/工具流程/ToolFlowGeometry.cpp`（基准接力）、`ToolConnect.cpp`（触发候选不列条件）、`ToolFlowView.h/.cpp`（刷新只重算命中、F2 / Del 拷名字、同一份流程不重排）、
+  `ToolWorkspace.h/.cpp`（模型没变不重建、行内输入推迟重建、卡片 / 页签行横向滚动、门卡片不给断开）、`ToolWorkspaceRows.h`（模型相等）、`resources/i18n/quartz_en.ts`（8 条）、
+  `src/tests/TestToolFlowUi.cpp`（场景 fixes）、`TestAsmUi.cpp`（扇出量最小尺寸）、`TestToolFlowGeometry.cpp`、`TestToolConnect.cpp`；新建 `docs/superpowers/research/2026-10-11-q2c-code-survey.md`
+- **修改类型**: 修改
+- **修改内容**: 评审「修完再合」的 3 严重 + 8 重要全部先红后绿修掉：搜索不再把选中拽回、产线记录流不再重建工作区（不再半截提交正在输入的数值）、卡片多了横向滚不撑窗口、
+  插入马上画出连线、改接输入图进方案、基准接力的边不被当触发删、条件门不被当触发删、写引用先过体检、撤销不拆仍在读的边、同步不进方案时一律拒写。全量两遍 2739/2739、0 警告、节点健康 PASS。
+- **关联功能**: Q2b 检测工位编辑
+
+### 06:42 - Q2b-T7 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`（Q2b 新串 86 条）、`CONTEXT.md`（工具流程、工具工作区、连接器、触发连接）、`src/09界面/工具流程/ToolWorkspaceRows.cpp`（卡片固定字改成 lupdate 认得的 translate 写法）
+- **修改类型**: 修改
+- **修改内容**: 两份 .ts 零未完成、漏包 0；术语表补四个词。
+- **关联功能**: Q2b 收尾
+
+### 06:42 - 修 PLC 握手用例的回复竞态
+- **修改文件**: `src/tests/TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q1-7「轮询线程自己走完一次握手」用例偶发红（孤立连跑 10 次红 1 次）：轮询器先写「忙」再把请求交给中枢，用例一看到「忙」就回复，可能抢在请求进假端口之前、回复被丢、中枢等满 3 秒。
+  假端口加 hasPending，回复前先等请求真进来。修后连跑 30 次零红。产品代码不动（先报忙再交请求是对的：PLC 越早看到忙越好）。
+- **关联功能**: 装配 PLC 握手用例
+
+### 06:25 - Q2b-T6 调机态检测工位改 MERLIC 两栏
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`（placeSetupLayout：检测工位左 3 列工具流程 + 工具库、中 6 列顶栏 + 工作区、右 3 列紧凑五步 + 判定块 + 页签；装配工位原样；预览条启动时放进工作区）、
+  `src/09界面/设置导航/SetupNavigator.h/.cpp`（紧凑模式）、`src/09界面/编辑器/FlowEditController.h/.cpp`（「图像源」页、参数改动后工具流程重排）、`src/09界面/工具流程/ToolFlowView.cpp`（选中蓝底、滚动区底色）、
+  `src/tests/TestAsmUi.cpp`（切工位场景改新版面、场景 layout2b、截图）、新建 `docs/superpowers/screenshots/2026-10-11-q2b-inspection-setup.png`
+- **修改类型**: 修改
+- **修改内容**: 调机态按工位切版面：检测工位照 MERLIC 两栏（原型第 7 版），装配工位不变；生产 ⇄ 调机来回、检测 ⇄ 装配切换都整套重摆不叠；五处变异核验全红。
+- **关联功能**: Q2b 调机界面
+
+### 06:06 - Q2b-T5 工具工作区
+- **修改文件**: 新建 `src/09界面/工具流程/ToolWorkspace.h/.cpp`；修改 `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`（卡片带另一头的键）、`src/09界面/编辑器/FlowEditController.h/.cpp`（持有工作区、refreshWorkspace、setParamValue）、
+  `src/09界面/CMakeLists.txt`、`src/tests/TestToolFlowUi.cpp`（场景 workspace）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 照 MERLIC 的工具工作区：竖排名称签、上沿参数页签（输入图 / 引用 / 数值步进，双击值就地输入）、下沿结果页签（可拖到放置区）、输入 / 输出触发页签、
+  前序与后续卡片和弧线箭头、放置区、快速信息、处理时间状态栏、图像位；右键「连接自 / 连接至 / 断开」只列候选，写动作全走编辑器带守卫的写入口（数值经 LiveParamsCommand 可撤销）。六处变异核验全红。
+- **关联功能**: Q2b 检测工位工具工作区
+
+### 05:47 - Q2b-T4 工具流程视图与工具库插入
+- **修改文件**: 新建 `src/09界面/工具流程/ToolFlowView.h/.cpp`；修改 `src/09界面/编辑器/ToolBox.h/.cpp`（toolActivated：双击 / 回车 / 空格；activateTool 用例入口）、
+  `src/09界面/编辑器/FlowEditController.h/.cpp`（持有视图、选中双向同步、右键与键盘走带锁的路、工具库插入）、`src/09界面/CMakeLists.txt`、`src/tests/TestToolFlowUi.cpp`（场景 flow）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 照 MERLIC 的工具流程面板：自动排布的方框（类别色点 + 类型名 / 实例名，条件画六边形）、系统画的直角箭头（数据实线、触发灰虚线、条件门橙虚线，选中的入线出线变蓝）、
+  本轮没执行打斜纹、右下状态角标、搜索（↑ ↓ n/m）、缩放条与 1:1、Ctrl+滚轮、右键「插入工具 ▸ 类别 ▸ 工具」等、F2 / Del、撤销快捷键挂在视图上；工具库双击插到选中工具下方，拖到工具上插到它下方。六处变异核验全红。
+- **关联功能**: Q2b 检测工位工具流程
+
+### 05:33 - Q2b-T3 编辑器的插入与连接写入口
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（insertTool / connectParam / disconnectParam / addTrigger / removeTrigger、undoRedo 抽成成员、makeLiveParamCommand）、
+  `src/09界面/编辑器/FlowCanvas.h/.cpp`（connectPlain：只连线不改绑图；disconnectEdge：与右键删线同一条路；nodeLockReasonOf）、新建 `src/tests/TestToolFlowUi.cpp`（子进程场景 edit）、`src/tests/TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工具流程与工具工作区的唯一写入口，一律一步撤销的宏、经现有守卫：插入接在锚点下并自动连图；连接参数时源不在上游先加边（加在末尾不改第一前驱）、
+  先同步拓扑再经 LiveParamsCommand 写方案；断开只删因此不再带数据的边；触发增删（带数据的边不许当触发删）。五处变异核验全部转红。
+- **关联功能**: Q2b 检测工位编辑
+
+### 05:21 - Q2b-T2 插入计划与连接候选
+- **修改文件**: 新建 `src/09界面/工具流程/ToolConnect.h/.cpp`、`src/tests/TestToolConnect.cpp`；修改 `src/09界面/编辑器/FieldPicker.h/.cpp`（fieldCandidatesFrom：候选工具由调用方给）、两处 CMakeLists
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工具工作区的连接逻辑（纯函数）：插入计划（接在选中的工具后面、没选中接最后，吃图的连上游最近的图）、参数连接器（输入图 / 整节点 / 点名 / 单字段，必填没连上标黄）、
+  参数侧候选（除自己与下游，连上不成环）、结果侧候选（除自己与上游，只列接得住的）、触发候选、引用值改写、断开后边的去留（因断开从数据变触发才删）。7 条用例。
+- **关联功能**: Q2b 检测工位工具工作区
+
+### 05:15 - Q2b-T1 工具流程排布与连线
+- **修改文件**: 新建 `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`、`src/tests/TestToolFlowGeometry.cpp`；修改 `src/09界面/CMakeLists.txt`（源文件 + 头文件目录）、`src/tests/CMakeLists.txt`；
+  新建设计 `docs/superpowers/specs/2026-10-11-quartz-q2b-inspection-editor-design.md`、计划 `docs/superpowers/plans/2026-10-11-q2b-inspection-editor.md`
+- **修改类型**: 新增
+- **修改内容**: Q2b（检测工位照 MERLIC 两栏编辑）第一段：工具流程的纯函数——最长路分层 + 重心排序 + 保序回归居中的自动排布（原型那条排成 链 0.5 / 卡尺 0 / 斑点 1 / 判定 0.5）、
+  直角连线（源底边出、通道里横走、目标顶边落下；同通道不同源错开高度；跨行走绕行道；不穿框）、连线分类（条件门 / 数据 / 触发）、搜索、「本轮没执行」判定。9 条用例。
+- **关联功能**: Q2b 检测工位工具流程
+
 ### 05:02 - Q2a 裁定入库与交接
 - **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2a-rulings.md`；修改 `HANDOFF.md`
 - **修改类型**: 新增 / 修改

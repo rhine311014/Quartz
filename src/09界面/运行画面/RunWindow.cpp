@@ -1,4 +1,5 @@
 ﻿#include "RunWindow.h"
+#include "ToolWorkspace.h"   // 20261011 ZJH Q2b：预览条放进工作区的图像位
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
@@ -1042,10 +1043,20 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowProps   = pEditor->propsWidget();
     // 20260922 ZJH 先统统认作 m_pPanelHost 的孩子并藏起来，与其余面板同一条纪律
     // （构造函数里对 m_pGrid/m_pRail 那批也是这么做的）。摆放一律交给 applyPanels
-    for (QWidget* w : {m_pFlowToolBox, m_pFlowCanvas, m_pFlowPreview, m_pFlowBar, m_pFlowProps}) {
+    m_pFlowToolFlow  = pEditor->toolFlowWidget();    // 20261011 ZJH Q2b：工具流程
+    m_pFlowWorkspace = pEditor->workspaceWidget();   // 20261011 ZJH Q2b：工具工作区
+    for (QWidget* w : {m_pFlowToolBox, m_pFlowCanvas, m_pFlowBar, m_pFlowProps, m_pFlowToolFlow, m_pFlowWorkspace}) {
         if (!w) continue;
         w->setParent(m_pPanelHost);
         w->hide();
+    }
+    // 20261011 ZJH Q2b：预览条（原生 HALCON 窗口）放进工作区的图像位——启动时换父这一次，之后跟着工作区一起摆、一起藏，自己再不换父。
+    // 没有工作区（不该发生）时退回老做法：认 m_pPanelHost 作父
+    if (ToolWorkspace* pWs = pEditor->toolWorkspace(); pWs && m_pFlowPreview) {
+        pWs->setImageWidget(m_pFlowPreview);
+    } else if (m_pFlowPreview) {
+        m_pFlowPreview->setParent(m_pPanelHost);
+        m_pFlowPreview->hide();
     }
     // 20260922 ZJH 告诉它别再摆自己那个窗口了——部件都已经不在它里面，show() 只会弹出一个空壳
     pEditor->setPanelsDetached(true);
@@ -1163,7 +1174,8 @@ void RunWindow::applyPanels() {
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
                                       m_pAlignPanel,   // 20261005 ZJH BV 对位 P1-6a：对位面板同样先摘下藏起（缺省不上屏；漏了它会作为子部件浮在窗口左上角）
                                       m_pFlowToolBox, m_pFlowCanvas,
-                                      m_pFlowPreview, m_pFlowBar, m_pFlowProps,    // 20260922 ZJH 窗口收敛：只在调机态摆
+                                      m_pFlowBar, m_pFlowProps,                    // 20260922 ZJH 窗口收敛：只在调机态摆
+                                      m_pFlowToolFlow, m_pFlowWorkspace,           // 20261011 ZJH Q2b：检测工位调机态的两栏（预览条在工作区里，不单独摘）
                                       m_pAsmBoard, m_pAsmTrace};                    // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
     for (QWidget* w : vecAll) {
         if (!w) continue;
@@ -1218,29 +1230,9 @@ void RunWindow::applyPanels() {
             // 左栏：判定块 / 五步导航 / **工具目录**。工位/节点栏（m_pRail）仍然让位（09-22 的理由不变：
             // 流程清单已经把"这个工位有哪些节点、跑得怎么样"说得更全，而左栏只有 2 列宽）。
             // 判定块从右上挪到左上：它与五步挨着，左栏从上到下读就是"现在合不合格 → 调到第几步 → 拿什么工具"
-            m_pPanelGrid->addWidget(m_pVerdict,     0, 0, kVerdictRows, 2);
-            m_pPanelGrid->addWidget(m_pNav,         kVerdictRows, 0, kNavRows, 2);
-            m_pPanelGrid->addWidget(m_pFlowToolBox, kVerdictRows + kNavRows, 0, kToolRows, 2);
-            // 中央：顶栏一行 + **图像** + 画布。
-            // 预览条**就是实时画面**——平时放记录流，本地试跑时冻结显示这一次的结果，所以不需要再摆一个 m_pGrid。
-            // 画布挪到下面：节点横着一字排开，3 行够用；图像是调参时眼睛停得最久的地方，给大的那一块
-            m_pPanelGrid->addWidget(m_pFlowBar,     0, 2, kBarRows, 7);
-            // 20261010 ZJH Q1-13：图像格与画布格按当前工位摆——装配工位换成阶段板与工步追踪（设计 §6），其余照旧预览条与画布
-            placeSetupCenter(true);
-            // 右栏：**编辑器那份可编辑的属性面板**（页签「参数｜结果｜流程」），通高，见 placeSetupRightColumn。
-            // 本窗口自己那份 m_pProps 是只读的（setReadOnly(true)），调机态不摆它——
-            // 两份属性面板同屏会让"我改的是哪一份"变成猜谜
-            // 20260922 ZJH 右栏下半摆**编辑器那份属性面板**，不是本窗口的 m_pSetupPanels。
-            // 两条理由：① 本窗口自己那份 m_pProps 是 setReadOnly(true) 的，而且一条信号都没接
-            //   （ROI 按钮、训练按钮、参数提交三条全是哑口），摆出来点了没反应比不摆更糟；
-            // ② m_pSetupPanels 那一格在第 ③ 步「流程」上至今是一句占位文字
-            //   「（这一步的面板在后续切片中接入）」——要接的就是这块编辑区，现在接上了
-            // 20260925 ZJH B8：②「取图」④「判定」两步例外——右栏下半摆这一步自己的面板（见 placeSetupRightColumn）
-            // 20261010 ZJH Q1-13：预览条与画布不在这张名单里了——它们（或阶段板与追踪面板）由 placeSetupCenter 摆并显示
-            for (QWidget* w : {static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, static_cast<QWidget*>(m_pVerdict)}) {
-                if (w) w->show();
-            }
-            placeSetupRightColumn();
+            // 20261011 ZJH Q2b：整套交给 placeSetupLayout——检测工位 MERLIC 两栏（工具流程 + 工具库 | 工作区 | 五步紧凑条 + 判定块 + 页签），
+            // 装配工位照旧（判定块 / 五步 / 工具目录 | 顶栏 + 阶段板 + 工步追踪 | 页签）
+            placeSetupLayout();
             // 20260922 ZJH 摆好再喊工位——openStation 里会 loadStation + rebuildScene，
             // 那一步要按最终尺寸算布局才不会把画布切掉（第①步的实机截图就是这么发现问题的）
             syncFlowEditorStation();
@@ -1578,30 +1570,85 @@ void RunWindow::placeSetupCenter(bool bForce) {
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261010 ZJH 只管接管了编辑器的调机态
     const QString strStation = m_pRail ? m_pRail->currentStation() : QString();         // 20261010 ZJH 当前工位（与编辑区同一个来源）
     const vision::StationDef* pDef = m_solution.station(strStation);                     // 20261010 ZJH 它的定义
-    assembly::AssemblyDef def;                                                           // 20261010 ZJH 装配定义（读坏了按普通工位摆：画布上看得到它的流程）
+    assembly::AssemblyDef def;                                                           // 20261010 ZJH 装配定义（读坏了按普通工位摆）
     const bool bAsm = pDef && vision::isAssemblyStation(*pDef) && assembly::assemblyDefOf(*pDef, &def, nullptr);
     if (bAsm) m_pAsmBoard->setCameraNames(m_solution.cameras.keys());   // 20261010 ZJH Q1-14：拍照位置表的相机候选 = 方案里的相机
     syncAsmInspectorTab(bAsm, strStation, def);   // 20261011 ZJH Q2a-T8：右栏「检查器」页按工位加 / 摘
-    // 20261010 ZJH 不强制、而且摆法没变（同为普通工位，或同一个装配工位）：不动
-    if (!bForce && bAsm == m_bAsmPlaced && (!bAsm || strStation == m_strAsmPlaced)) {
-        if (bAsm) m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 定义可能改过（拍照位置表）：阶段板跟上
+    // 20261011 ZJH Q2b：检测工位走 MERLIC 两栏（整套另摆）；从装配工位换过来才要重摆。没有工具流程 / 工作区（不该发生）就不动
+    if (!bAsm) {
+        if (!m_bInspectionLayout && m_pFlowToolFlow && m_pFlowWorkspace) placeSetupLayout();
         return;
     }
-    // 20261010 ZJH 四个部件先统统摘下藏起，再摆该摆的两个（removeWidget 不动父子关系，预览条里的原生窗口不换父）
-    for (QWidget* w : {m_pFlowPreview, m_pFlowCanvas, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace)}) {
+    if (m_bInspectionLayout) {   // 20261011 ZJH Q2b：从检测工位换到装配工位：整套重摆（左右两栏也要换回去）
+        placeSetupLayout();
+        return;
+    }
+    // 20261010 ZJH 不强制、而且是同一个装配工位：不动
+    if (!bForce && m_bAsmPlaced && strStation == m_strAsmPlaced) {
+        m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 定义可能改过（拍照位置表）：阶段板跟上
+        return;
+    }
+    // 20261010 ZJH 先摘下藏起，再摆阶段板与工步追踪（removeWidget 不动父子关系）
+    for (QWidget* w : {m_pFlowCanvas, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace)}) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
         w->hide();
     }
-    QWidget* pTop = bAsm ? static_cast<QWidget*>(m_pAsmBoard) : m_pFlowPreview;      // 20261010 ZJH 上格（图像那一格，4 行）
-    QWidget* pBottom = bAsm ? static_cast<QWidget*>(m_pAsmTrace) : m_pFlowCanvas;    // 20261010 ZJH 下格（画布那一格，3 行）
-    if (bAsm) m_pAsmBoard->setStation(strStation, def);                              // 20261010 ZJH 阶段板换到这个装配工位
-    m_pPanelGrid->addWidget(pTop, kSetupBarRows, 2, kSetupImageRows, 7);
-    m_pPanelGrid->addWidget(pBottom, kSetupBarRows + kSetupImageRows, 2, kLayoutRows - kSetupBarRows - kSetupImageRows, 7);
-    pTop->show();
-    pBottom->show();
-    m_bAsmPlaced = bAsm;                                   // 20261010 ZJH 记下此刻的摆法
-    m_strAsmPlaced = bAsm ? strStation : QString();
+    m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 阶段板换到这个装配工位
+    m_pPanelGrid->addWidget(m_pAsmBoard, kSetupBarRows, 2, kSetupImageRows, 7);
+    m_pPanelGrid->addWidget(m_pAsmTrace, kSetupBarRows + kSetupImageRows, 2, kLayoutRows - kSetupBarRows - kSetupImageRows, 7);
+    m_pAsmBoard->show();
+    m_pAsmTrace->show();
+    m_bAsmPlaced = true;                         // 20261010 ZJH 记下此刻的摆法
+    m_strAsmPlaced = strStation;
+}
+
+void RunWindow::placeSetupLayout() {
+    if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261011 ZJH 只管接管了编辑器的调机态
+    const QString strStation = m_pRail ? m_pRail->currentStation() : QString();
+    const vision::StationDef* pDef = m_solution.station(strStation);
+    assembly::AssemblyDef def;
+    const bool bAsm = pDef && vision::isAssemblyStation(*pDef) && assembly::assemblyDefOf(*pDef, &def, nullptr);
+    const bool bInspection = !bAsm && m_pFlowToolFlow && m_pFlowWorkspace;   // 20261011 ZJH 检测工位（或空工位）：MERLIC 两栏
+    // 20261011 ZJH 本函数管的部件先统统摘下藏起，再按类型摆（removeWidget 不动父子关系；预览条在工作区里，跟着工作区走）
+    for (QWidget* w : {static_cast<QWidget*>(m_pVerdict), static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas, m_pFlowToolFlow,
+                       m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace)}) {
+        if (!w) continue;
+        m_pPanelGrid->removeWidget(w);
+        w->hide();
+    }
+    m_bInspectionLayout = bInspection;
+    m_pNav->setCompact(bInspection);   // 20261011 ZJH 检测工位：五步改成右栏顶上一行的紧凑条
+    if (bInspection) {
+        // 20261011 ZJH 用户 10-10 定的 MERLIC 两栏（原型第 7 版）：
+        //   左 3 列：工具流程（0–4 行）/ 工具库（5–7 行）
+        //   中 6 列：编辑器顶栏（0 行）/ 工具工作区（1–7 行，图像在工作区中间）
+        //   右 3 列：五步紧凑条（0 行，44 px）/ 判定块（1–2 行）/ 页签或第 ② ④ 步面板（3–7 行，placeSetupRightColumn 摆）
+        m_pPanelGrid->addWidget(m_pFlowToolFlow, 0, 0, 5, 3);
+        m_pPanelGrid->addWidget(m_pFlowToolBox, 5, 0, kLayoutRows - 5, 3);
+        m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 6);
+        m_pPanelGrid->addWidget(m_pFlowWorkspace, kSetupBarRows, 3, kLayoutRows - kSetupBarRows, 6);
+        m_pPanelGrid->addWidget(m_pNav, 0, 9, 1, 3);
+        m_pPanelGrid->addWidget(m_pVerdict, 1, 9, 2, 3);
+        for (QWidget* w : {m_pFlowToolFlow, m_pFlowToolBox, m_pFlowBar, m_pFlowWorkspace, static_cast<QWidget*>(m_pNav), static_cast<QWidget*>(m_pVerdict)}) w->show();
+        syncAsmInspectorTab(false, strStation, def);   // 20261011 ZJH 检查器页只属于装配工位
+        m_bAsmPlaced = false;
+        m_strAsmPlaced.clear();
+    } else {
+        // 20260930 ZJH 调机界面改版（装配工位沿用）：左 2 列判定块 / 五步 / 工具目录；中 7 列顶栏 + 阶段板 + 工步追踪；右 3 列页签
+        constexpr int kVerdictRows = 2;   // 20260930 ZJH 左栏：判定块（含第 0 行那 44 px）
+        constexpr int kNavRows = 3;       // 20260930 ZJH 左栏：五步导航
+        m_pPanelGrid->addWidget(m_pVerdict, 0, 0, kVerdictRows, 2);
+        m_pPanelGrid->addWidget(m_pNav, kVerdictRows, 0, kNavRows, 2);
+        m_pPanelGrid->addWidget(m_pFlowToolBox, kVerdictRows + kNavRows, 0, kLayoutRows - kVerdictRows - kNavRows, 2);
+        m_pPanelGrid->addWidget(m_pFlowBar, 0, 2, kSetupBarRows, 7);
+        for (QWidget* w : {static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, static_cast<QWidget*>(m_pVerdict)}) {
+            if (w) w->show();
+        }
+        m_bAsmPlaced = false;          // 20261011 ZJH 中央两格强制重摆
+        placeSetupCenter(true);
+    }
+    placeSetupRightColumn();
 }
 
 AsmInspector* RunWindow::asmInspector() const { return m_pAsmInspector.data(); }   // 20261011 ZJH 检查器（编辑器先销毁时为空）
@@ -1634,7 +1681,9 @@ void RunWindow::placeSetupRightColumn() {
     QWidget* pShow = bStepPanel ? static_cast<QWidget*>(m_pSetupPanels) : m_pFlowProps;
     if (!pShow) return;
     // 20260930 ZJH 调机界面改版：判定块挪去了左上，右栏整列（0–7 行）归这一块——原先是 2–7 行（上面 0–1 行是判定块）
-    m_pPanelGrid->addWidget(pShow, 0, 9, kLayoutRows, 3);
+    // 20261011 ZJH Q2b：检测工位右栏上面三行是五步紧凑条与判定块，这一块只占 3–7 行
+    const int nTop = m_bInspectionLayout ? 3 : 0;
+    m_pPanelGrid->addWidget(pShow, nTop, 9, kLayoutRows - nTop, 3);
     pShow->show();
 }
 

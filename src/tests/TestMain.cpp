@@ -51,6 +51,8 @@ int runUiChild(int argc, char** argv);
 int runAlignUiChild(int argc, char** argv);
 // 20261010 ZJH Q1-13：装配界面冒烟子进程入口（TestAsmUi.cpp）。--asm-ui-child <场景> <根目录>：阶段板、工步追踪、主干锁定
 int runAsmUiChild(int argc, char** argv);
+// 20261011 ZJH Q2b：检测工位 MERLIC 两栏编辑的界面子进程入口（TestToolFlowUi.cpp）。--toolflow-ui-child <场景> <根目录>：编辑器写入口、工具流程、工作区、版面
+int runToolFlowUiChild(int argc, char** argv);
 
 // 20260902 ZJH 先起一个不跑事件循环的 QCoreApplication：Paths 要用 applicationDirPath()，
 // WorkerHost 测试要用信号槽队列投递
@@ -59,6 +61,7 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--ui-child") == 0) return runUiChild(argc, argv);   // 20261007 ZJH 界面冒烟子进程（不进 doctest）
     if (argc >= 4 && std::strcmp(argv[1], "--align-ui-child") == 0) return runAlignUiChild(argc, argv);   // 20261007 ZJH P2-5b 对位界面冒烟子进程
     if (argc >= 4 && std::strcmp(argv[1], "--asm-ui-child") == 0) return runAsmUiChild(argc, argv);       // 20261010 ZJH Q1-13 装配界面冒烟子进程
+    if (argc >= 4 && std::strcmp(argv[1], "--toolflow-ui-child") == 0) return runToolFlowUiChild(argc, argv);   // 20261011 ZJH Q2b 检测工位两栏编辑子进程
     QCoreApplication app(argc, argv);
     doctest::Context context(argc, argv);
     const int nFailed = context.run();

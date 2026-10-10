@@ -17,6 +17,9 @@
 #include <QVBoxLayout>
 #include <QVector>
 
+#include <QKeyEvent>   // 20261011 ZJH Q2b-T4：回车 / 空格加工具
+#include <functional>  // 20261011 ZJH Q2b-T4：ToolBoxTree::fnActivate
+
 namespace quartz::ui {
 
 // 20260907 ZJH 真正的 QTreeWidget：只有这个子类需要重写 mimeData()/startDrag()，ToolBox 本体（QWidget）
@@ -24,8 +27,20 @@ namespace quartz::ui {
 class ToolBoxTree : public QTreeWidget {
 public:
     explicit ToolBoxTree(QWidget* pParent = nullptr) : QTreeWidget(pParent) {}
+    std::function<void(QTreeWidgetItem*)> fnActivate;   // 20261011 ZJH Q2b-T4：回车 / 空格在工具项上 = 加进流程（ToolBox 装上）
 
 protected:
+    // 20261011 ZJH Q2b-T4（MERLIC：选中后按 Enter 或空格插到焦点工具下方）：回车 / 空格交给 ToolBox；其余键照旧（方向键走树）
+    void keyPressEvent(QKeyEvent* pEvent) override {
+        const bool bActivateKey = pEvent->key() == Qt::Key_Return || pEvent->key() == Qt::Key_Enter || pEvent->key() == Qt::Key_Space;
+        if (bActivateKey && currentItem() && !currentItem()->data(0, Qt::UserRole).toString().isEmpty() && fnActivate) {
+            fnActivate(currentItem());
+            pEvent->accept();
+            return;
+        }
+        QTreeWidget::keyPressEvent(pEvent);
+    }
+
     // 20260907 ZJH 只对二级（工具）项生效：一级类别项从不 setData(0, Qt::UserRole, ...)，取到的是无效
     // QVariant，toString() 退化成空串——用这一点区分"这是类别项还是工具项"，不需要另外维护一个标志位
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override {
@@ -67,8 +82,32 @@ ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     m_pTree->setDragDropMode(QAbstractItemView::DragOnly);   // 简报：只拖出，不接受拖入（本控件不是拖放目标）
     m_pTree->setIconSize(QSize(12, 12));   // 同 RailBar 的既有约定：与 dotIcon() 画布尺寸一致，不被 Qt 自动缩放糊掉
     pLayout->addWidget(m_pTree, 1);
+    // 20261011 ZJH Q2b-T4：双击 / 回车 / 空格工具项 = 加进流程（插到选中工具下方，由编辑器决定插哪）
+    m_pTree->fnActivate = [this](QTreeWidgetItem* pItem) { activateItem(pItem); };
+    connect(m_pTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* pItem, int) { activateItem(pItem); });
 
     rebuildTree();
+}
+
+void ToolBox::activateItem(QTreeWidgetItem* pItem) {
+    if (!pItem) return;
+    const QString strType = pItem->data(0, Qt::UserRole).toString();   // 20261011 ZJH 类别项没有类型名
+    if (strType.isEmpty()) return;
+    emit toolActivated(strType, ToolCatalog::info(strType).strDisplay);  // 20261011 ZJH 显示名从目录取（同拖放）
+}
+
+bool ToolBox::activateTool(const QString& strType) {
+    // 20261011 ZJH 用例：找到这个工具项，走与双击同一条路
+    for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* pCat = m_pTree->topLevelItem(i);
+        for (int k = 0; k < pCat->childCount(); ++k) {
+            if (pCat->child(k)->data(0, Qt::UserRole).toString() == strType) {
+                activateItem(pCat->child(k));
+                return true;
+            }
+        }
+    }
+    return false;   // 20261011 ZJH 树里没有（藏着或没登记）
 }
 
 void ToolBox::setHiddenTypesShown(bool bShown) {

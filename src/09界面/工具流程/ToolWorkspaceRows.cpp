@@ -1,0 +1,204 @@
+// 20261011 ZJH Q2b-T5 工具工作区的显示模型（见头文件）
+#include "ToolWorkspaceRows.h"
+#include "CheckItem.h"      // abi::kFieldOk：点名列表的卡片写「通过」
+#include "NodeRefCheck.h"   // fieldKindOf：结果页签不列多值
+#include "ToolConnect.h"    // paramConnectors：图像 / 引用页签与体检同一份
+
+#include <QCoreApplication>
+#include <cmath>
+
+namespace quartz::ui {
+
+namespace {
+
+// 20261011 ZJH 某类型某输出字段的显示名（插件原文；没有 = 字段名）
+QString fieldLabel(const vision::ToolRegistry& registry, const QString& strType, const QString& strField) {
+    for (const abi::FieldDesc& fd : registry.outputFields(strType)) {
+        if (fd.strName == strField) return fd.strDisplay.isEmpty() ? strField : fd.strDisplay;
+    }
+    return strField;
+}
+
+// 20261011 ZJH 某类型某参数键的显示名（插件原文；没有 = 键名）
+QString paramLabel(const QVector<abi::ParamSpec>& vecSpecs, const QString& strKey) {
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (s.strKey == strKey) return s.strLabel.isEmpty() ? strKey : s.strLabel;
+    }
+    return strKey;
+}
+
+// 20261011 ZJH 规格缺省补齐后的参数（有效值口径）
+abi::ParamSet filledParams(const vision::FlowNode& node, const QVector<abi::ParamSpec>& vecSpecs) {
+    abi::ParamSet filled = node.params;
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);
+    }
+    return filled;
+}
+
+// 20261011 ZJH 一个数值页签
+WsParamTab numberTab(const abi::ParamSpec& s, const abi::ParamSet& filled, bool bExtra) {
+    WsParamTab t;
+    t.strKey = s.strKey;
+    t.strLabel = s.strLabel.isEmpty() ? s.strKey : s.strLabel;
+    t.eKind = WsTabKind::Number;
+    t.bInt = s.type == abi::ParamType::Int;                         // 20261011 ZJH 整数步长 1
+    t.nDecimals = t.bInt ? 0 : std::max(0, s.nDecimals);
+    t.dValue = filled.value(s.strKey).toDouble();
+    t.dStep = t.bInt ? 1.0 : std::pow(10.0, -t.nDecimals);          // 20261011 ZJH 小数：最后一位加减 1
+    t.bHasRange = s.varMin.isValid() && s.varMax.isValid();
+    t.dMin = s.varMin.toDouble();
+    t.dMax = s.varMax.toDouble();
+    t.strValue = t.bInt ? QString::number(std::llround(t.dValue)) : QString::number(t.dValue, 'f', t.nDecimals);
+    t.bExtra = bExtra;
+    return t;
+}
+
+}  // namespace
+
+WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
+                       const QStringList& lstExtraParams, const QStringList& lstExtraResults,
+                       const std::function<QString(const QString& strKey)>& fnValue) {
+    WsModel m;                                              // 20261011 ZJH 结果（缺省无效）
+    const vision::FlowNode* pNode = flowEff.node(strNode);  // 20261011 ZJH 选中的工具
+    if (!pNode) return m;                                   // 20261011 ZJH 没选 / 不在
+    m.bValid = true;
+    m.strNode = strNode;
+    m.strType = pNode->strType;
+    m.bCondition = pNode->strType == QLatin1String("Condition");   // i18n: skip（类型名）
+    m.bEnabled = pNode->bEnabled;
+    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);
+    const abi::ParamSet filled = filledParams(*pNode, vecSpecs);
+    // 20261011 ZJH ① 图像与引用页签（与体检同一份连接器）
+    for (const ParamConnector& c : paramConnectors(flowEff, registry, strNode)) {
+        WsParamTab t;
+        t.strKey = c.strKey;
+        t.strLabel = c.strLabel;
+        t.eKind = c.bImage ? WsTabKind::Image : WsTabKind::Ref;
+        t.format = c.format;
+        t.strValue = c.strValue;
+        t.bUnset = c.bUnset;
+        m.vecParams.push_back(t);
+    }
+    // 20261011 ZJH ② 数值页签：现场档、整数 / 小数、此刻露着的；前三个 + 「+」加的；其余进候选
+    QStringList lstNumKeys;   // 20261011 ZJH 能做数值页签的键（规格顺序）
+    for (const abi::ParamSpec& s : vecSpecs) {
+        const bool bNum = s.type == abi::ParamType::Int || s.type == abi::ParamType::Double;
+        if (bNum && s.tier == abi::ParamTier::Field && vision::refSlotActive(s, vecSpecs, filled)) lstNumKeys << s.strKey;
+    }
+    QStringList lstShown;   // 20261011 ZJH 已做成页签的
+    auto specOf = [&vecSpecs](const QString& strKey) -> const abi::ParamSpec* {
+        for (const abi::ParamSpec& s : vecSpecs) {
+            if (s.strKey == strKey) return &s;
+        }
+        return nullptr;
+    };
+    for (const QString& strKey : lstNumKeys) {
+        if (lstShown.size() >= kWsBasicNumbers) break;
+        m.vecParams.push_back(numberTab(*specOf(strKey), filled, false));
+        lstShown << strKey;
+    }
+    for (const QString& strKey : lstExtraParams) {
+        if (!lstNumKeys.contains(strKey) || lstShown.contains(strKey)) continue;   // 20261011 ZJH 不是数值参数 / 已经露着
+        m.vecParams.push_back(numberTab(*specOf(strKey), filled, true));
+        lstShown << strKey;
+    }
+    for (const QString& strKey : lstNumKeys) {
+        if (!lstShown.contains(strKey)) m.lstMoreParams << strKey;
+    }
+    // 20261011 ZJH ③ 结果页签：单值与图（多值、叠加、检查项不列）；前四个 + 「+」加的；其余进候选
+    QVector<abi::FieldDesc> vecCand;   // 20261011 ZJH 能做结果页签的字段（声明顺序）
+    for (const abi::FieldDesc& fd : registry.outputFields(pNode->strType)) {
+        if (fd.bMultiRow || vision::fieldKindOf(fd) == vision::FieldKind::List) continue;
+        vecCand.push_back(fd);
+    }
+    QStringList lstShownRes;   // 20261011 ZJH 已做成页签的字段
+    auto resultTab = [&](const abi::FieldDesc& fd, bool bExtra) {
+        WsResultTab r;
+        r.strField = fd.strName;
+        r.strLabel = fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay;
+        r.bImage = vision::fieldKindOf(fd) == vision::FieldKind::Image;
+        r.strValue = (!r.bImage && fnValue) ? fnValue(strNode + QLatin1Char('.') + fd.strName) : QString();
+        r.bExtra = bExtra;
+        return r;
+    };
+    for (const abi::FieldDesc& fd : vecCand) {
+        if (lstShownRes.size() >= kWsBasicResults) break;
+        m.vecResults.push_back(resultTab(fd, false));
+        lstShownRes << fd.strName;
+    }
+    for (const QString& strField : lstExtraResults) {
+        if (lstShownRes.contains(strField)) continue;
+        for (const abi::FieldDesc& fd : vecCand) {
+            if (fd.strName != strField) continue;
+            m.vecResults.push_back(resultTab(fd, true));
+            lstShownRes << strField;
+        }
+    }
+    for (const abi::FieldDesc& fd : vecCand) {
+        if (!lstShownRes.contains(fd.strName)) m.lstMoreResults << fd.strName;
+    }
+    // 20261011 ZJH ④ 前序卡片：它读谁（按槽位顺序），外加跟随基准时的第一个前驱
+    for (const vision::NodeRefHit& hit : vision::referencedTargets(pNode->strType, pNode->params, vecSpecs)) {
+        const vision::FlowNode* pSrc = flowEff.node(hit.target.strNode);
+        if (!pSrc) continue;   // 20261011 ZJH 指着不在的：页签标黄就够了
+        WsCard c;
+        c.strNode = pSrc->strName;
+        c.strType = pSrc->strType;
+        c.strTabKey = hit.strKey;
+        if (hit.format == vision::NodeRefFormat::NameList) c.strLabel = fieldLabel(registry, pSrc->strType, QLatin1String(abi::kFieldOk));   // 20261011 ZJH 点名：读它的「通过」
+        else if (hit.target.strField.isEmpty()) c.strLabel = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "整个工具");                                                            // 20261011 ZJH 整节点引用
+        else c.strLabel = fieldLabel(registry, pSrc->strType, hit.target.strField);
+        c.strOtherKey = hit.target.strField;   // 20261011 ZJH 源的字段
+        m.vecPred.push_back(c);
+    }
+    const QStringList lstPred = flowEff.predecessors(strNode);   // 20261011 ZJH 前驱（边的顺序）
+    if (!lstPred.isEmpty() && vision::followsBase(pNode->strType, pNode->params, &registry)) {
+        if (const vision::FlowNode* pFirst = flowEff.node(lstPred.first())) {
+            m.vecPred.push_back(WsCard{pFirst->strName, pFirst->strType, QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准"), QString(), ToolEdgeKind::Data});   // 20261011 ZJH 基准沿第一个前驱
+        }
+    }
+    // 20261011 ZJH ⑤ 输入触发：不带数据的入边
+    for (const QString& strP : lstPred) {
+        const ToolEdgeKind eKind = toolEdgeKind(flowEff, &registry, strP, strNode);
+        if (eKind == ToolEdgeKind::Data) continue;
+        const vision::FlowNode* pP = flowEff.node(strP);
+        if (!pP) continue;
+        m.vecTrigIn.push_back(WsCard{strP, pP->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
+    }
+    // 20261011 ZJH ⑥ 后续卡片：谁读它（按拓扑序、槽位顺序），外加以它为第一前驱、跟随基准的
+    QString strErr;   // 20261011 ZJH 成环说明（不用）
+    QStringList lstOrder = vision::Flow::topoOrder(flowEff, &strErr);
+    if (lstOrder.size() != flowEff.nodes.size()) {
+        lstOrder.clear();
+        for (const vision::FlowNode& n : flowEff.nodes) lstOrder << n.strName;
+    }
+    for (const QString& strN : lstOrder) {
+        if (strN == strNode) continue;
+        const vision::FlowNode* pN = flowEff.node(strN);
+        if (!pN) continue;
+        const QVector<abi::ParamSpec> vecSpecsN = registry.paramSpecs(pN->strType);
+        for (const vision::NodeRefHit& hit : vision::referencedTargets(pN->strType, pN->params, vecSpecsN)) {
+            if (hit.target.strNode != strNode) continue;
+            QString strTab = hit.target.strField;                                                        // 20261011 ZJH 出自哪个结果页签
+            if (hit.format == vision::NodeRefFormat::NameList) strTab = QLatin1String(abi::kFieldOk);    // 20261011 ZJH 点名读「通过」
+            m.vecSucc.push_back(WsCard{strN, pN->strType, paramLabel(vecSpecsN, hit.strKey), strTab, ToolEdgeKind::Data, hit.strKey});   // 20261011 ZJH 带上读它的参数键（断开用）
+        }
+        const QStringList lstPredN = flowEff.predecessors(strN);
+        if (!lstPredN.isEmpty() && lstPredN.first() == strNode && vision::followsBase(pN->strType, pN->params, &registry)) {
+            m.vecSucc.push_back(WsCard{strN, pN->strType, QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准"), QString(), ToolEdgeKind::Data});
+        }
+    }
+    // 20261011 ZJH ⑦ 输出触发：不带数据的出边（按边的顺序）
+    for (const vision::FlowEdge& e : flowEff.edges) {
+        if (e.strFrom != strNode) continue;
+        const ToolEdgeKind eKind = toolEdgeKind(flowEff, &registry, strNode, e.strTo);
+        if (eKind == ToolEdgeKind::Data) continue;
+        const vision::FlowNode* pS = flowEff.node(e.strTo);
+        if (!pS) continue;
+        m.vecTrigOut.push_back(WsCard{e.strTo, pS->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
+    }
+    return m;   // 20261011 ZJH 返回
+}
+
+}  // namespace quartz::ui

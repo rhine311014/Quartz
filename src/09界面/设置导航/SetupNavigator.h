@@ -30,6 +30,10 @@ public:
     // "用户点了"两件事在槽里分不开，接线方只能加标志位去猜
     void selectStep(SetupStep step);
     SetupStep currentStep() const { return m_current; }
+    // 20261011 ZJH Q2b-T6：紧凑模式（检测工位调机态摆在右栏顶上那一行）——五个小签横排、只写标题、提示进悬停提示、整条高 44 px；
+    // 退出紧凑回到竖排带提示的样子。只改摆法，不改状态与选中
+    void setCompact(bool bCompact);
+    bool compact() const { return m_bCompact; }
 
 signals:
     // 20260914 ZJH 用户**真的点了**某一步时发。程序化的 selectStep() 不发，见上
@@ -55,6 +59,7 @@ private:
     QVector<Chip> m_vecChips;                 // 下标 = SetupStep 的数字值
     SetupFacts    m_facts;
     SetupStep     m_current = SetupStep::Recipe;
+    bool          m_bCompact = false;   // 20261011 ZJH Q2b-T6：紧凑模式
 };
 
 }

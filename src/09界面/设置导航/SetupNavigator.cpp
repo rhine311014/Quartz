@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 
+#include <QBoxLayout>   // 20261011 ZJH Q2b-T6：紧凑模式换方向
 #include <QLabel>
 #include <QMouseEvent>
 #include <QVBoxLayout>
@@ -102,9 +103,34 @@ void SetupNavigator::selectStep(SetupStep step) {
     // "界面在同步自己"与"用户点了"，只能加标志位去猜（RailBar::selectStation 的既有约定）
 }
 
+void SetupNavigator::setCompact(bool bCompact) {
+    if (bCompact == m_bCompact) return;   // 20261011 ZJH 没变
+    m_bCompact = bCompact;
+    // 20261011 ZJH 竖排 ⇄ 横排：同一个盒式布局换方向（不重建 chip：事件过滤器与属性都在 chip 上）
+    if (auto* pBox = qobject_cast<QBoxLayout*>(layout())) {
+        pBox->setDirection(bCompact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        pBox->setContentsMargins(bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV);
+        pBox->setSpacing(bCompact ? 3 : kChipPadV);
+    }
+    for (Chip& chip : m_vecChips) {
+        chip.pHint->setVisible(!bCompact);   // 20261011 ZJH 紧凑：提示进悬停提示（rebuild 里写）
+        if (auto* pChipLayout = chip.pRoot->layout()) pChipLayout->setContentsMargins(bCompact ? 6 : kChipPadH, bCompact ? 2 : kChipPadV, bCompact ? 6 : kChipPadH, bCompact ? 2 : kChipPadV);
+    }
+    if (bCompact) {
+        setMinimumWidth(0);   // 20261011 ZJH 横排不要竖排那条固定宽
+        setFixedHeight(44);   // 20261011 ZJH 与编辑器顶栏同高（网格第 0 行锁在 44 px）
+    } else {
+        setMinimumHeight(0);
+        setMaximumHeight(QWIDGETSIZE_MAX);
+        setMinimumWidth(kNavWidth);
+    }
+    rebuild();
+}
+
 void SetupNavigator::rebuild() {
     for (int i = 0; i < m_vecChips.size() && i < kSetupStepCount; ++i) {
         const auto step = static_cast<SetupStep>(i);
+        m_vecChips[i].pRoot->setToolTip(m_bCompact ? stepHintOf(step, m_facts) : QString());   // 20261011 ZJH Q2b-T6：紧凑时提示进悬停提示
         // 20260914 ZJH 状态与文字每次都**现算**，本类一个字都不缓存——缓存一份就会与 SetupSteps 的
         // 判据脱钩，那正是"手算颜色不订阅主题"那一类缺陷的同款成因
         m_vecChips[i].pTitle->setText(stepTitleOf(step));

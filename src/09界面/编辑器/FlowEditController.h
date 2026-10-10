@@ -64,6 +64,7 @@
 #include <memory>       // 20261007 ZJH P2-5a：m_pBvEdit
 
 class QCloseEvent;
+class QLabel;       // 20261011 ZJH Q2b-T6：「图像源」页
 class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
 class QSplitter;
 class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
@@ -73,6 +74,7 @@ namespace quartz::ui {
 class BvTemplateBar;   // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 模板」条
 class EditorToolBar;
 class FlowCanvas;
+class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
 // 20260909 ZJH U1-d Task 6：Task 4 里本窗口还持着 NodeSetupController / PreviewStripSetupView 两个指针（图上
 // 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
 // 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
@@ -86,6 +88,8 @@ class PreviewStripSetupView;
 class PreviewStrip;
 class PropertyPanel;
 class ToolBox;
+class ToolFlowView;   // 20261011 ZJH Q2b-T4：工具流程视图
+class ToolWorkspace;  // 20261011 ZJH Q2b-T5：工具工作区
 
 // 20260922 ZJH **窗口收敛第③步：本类不再是 QMainWindow**（D1：三窗口收敛为一主窗口）。
 //
@@ -171,6 +175,10 @@ public:
     QWidget* previewWidget()  const;
     QWidget* propsWidget()    const;
     QWidget* toolBarWidget()  const;
+    QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
+    ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
+    QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
+    ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
@@ -189,6 +197,18 @@ public:
     // 调机态里真正的选中在**画布/流程清单**上（两者双向同步），所以由本控制器来回答。
     QString currentStation() const { return m_strStation; }
     QString currentNode() const;
+
+    // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（设计 §3、§4.3）：名字一律是草稿名；每个都是一步撤销的宏、经现有守卫
+    // （结构锁、节点锁、参数锁、权限）；失败返回假 / 空并在 *pWhy 说原因（同时写顶栏提示），草稿与方案原样
+    QString insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy);   // 插到 strAnchor 下方（空 = 最后），自动连图与基准；返回新节点名
+    bool connectParam(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField, QString* pWhy);   // 参数接到 源.字段（不在上游先加边）
+    bool disconnectParam(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);   // 参数不再读这个源；因此不带数据的边一起删
+    bool addTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);      // 加一条只定先后的边
+    bool removeTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);   // 删一条不带数据的边
+    bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
+    const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
+    void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
+    const vision::ToolRegistry& toolRegistry() const { return m_registry; }            // 注册表（候选、连线分类要它）
 
     // 20260925 ZJH A1：**换型前先给草稿一个了断**。返回真 = 可以接着换型。
     // 草稿不脏（或还没载过工位）直接放行；脏了走与切工位完全相同的三选一（askDraft）：
@@ -342,7 +362,10 @@ private:
     // 假 = 结构改动没写进去（校验不过 / 身份不够），原因已在顶栏。原来的 retryRebuild / refreshApplyPending 随按钮一起删了
     bool applyTopology();
     void scheduleSync();                                  // 画布改了：排一次同步（0 ms 单发，同一轮事件里的几次改动合成一次）
-    void flushSync();                                     // 排着的同步当场做掉（换工位 / 换型 / 关窗 / 启动 / 面板要显示新节点之前）
+    bool flushSync();                                     // 排着的同步当场做掉（换工位 / 换型 / 关窗 / 启动 / 面板要显示新节点之前）；20261011 ZJH Q2b 评审 I7：交回成没成（失败 = 草稿没进方案）
+    void dropRedoTail();                                  // 20261011 ZJH Q2b 评审 I6：清掉撤销栈的重做尾巴（失败的宏撤回之后不许被重做出半截）
+    bool refGateRefuses(const vision::Flow& flowCheck, const QString& strNode, const QString& strKey, const QString& strValue, QString* pWhy);   // 20261011 ZJH Q2b 评审 I5：工作区写引用前过体检（同属性面板的引用闸）
+    std::function<bool()> stillReadsFn(const QString& strNode, const QString& strSrc) const;   // 20261011 ZJH Q2b 评审 I6：撤销连接时「方案里 strNode 还读 strSrc 吗」
     // 运行跟上（停全部工位、按方案重装、原来在跑就接着跑）。产线在跑：停手 1.5 s 后自动做；停着：等「启动」
     void scheduleRuntimeFollow();
     void onRuntimeFollowTimer();
@@ -354,6 +377,9 @@ private:
     // 20260926 ZJH D1-A2：画布把参数粘到**已应用**的节点上：逐键直写方案（与属性面板同一口径：热更新、审计），
     // 进画布撤销栈（LiveParamsCommand）。文件 / 目录 / 区域 / 按钮 / 模板类的键不粘（与 B7 推参数同一规则）
     void pasteParamsToLive(const QString& strCur, const abi::ParamSet& params);
+    // 20261011 ZJH Q2b-T3：写一个已应用节点的一个参数的撤销命令（读写每次按草稿名现找方案节点，与粘贴参数同一套；不 push）
+    LiveParamsCommand* makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value);
+    bool failEdit(const QString& strWhy, QString* pWhy);   // 20261011 ZJH Q2b-T3：写顶栏提示（红）、填 *pWhy、返回假
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
     // 20261004 ZJH noticeRebuildPending（离开 / 关窗时说一句「运行尚未重建」）删了：运行欠的那次重装由「启动」/ 切回生产态还
@@ -456,6 +482,13 @@ private:
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
     // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached
     QTabWidget*      m_pPropsTabs = nullptr;
+    ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
+    ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
+    QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
+    QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
+    void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
+    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）
+    void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;

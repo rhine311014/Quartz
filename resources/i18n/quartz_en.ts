@@ -16134,6 +16134,10 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <source>，%1 个节点的输入图跟着换了</source>
             <translation>; the input image of %1 nodes changed with it</translation>
         </message>
+        <message>
+            <source>「%1」与「%2」之间没有连线</source>
+            <translation>There is no connection between "%1" and "%2"</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::FlowCanvasModel</name>
@@ -16391,6 +16395,14 @@ Rename anyway?</translation>
             <translation>Saved the %1 and submitted retraining; </translation>
         </message>
         <message>
+            <source>「%1」不能触发「%2」（已连着、是它的下游、会成环，或它是条件——从条件连出去是门不是触发）</source>
+            <translation>"%1" cannot trigger "%2" (already connected, downstream of it, would create a cycle, or it is a condition — a connection out of a condition is a gate, not a trigger)</translation>
+        </message>
+        <message>
+            <source>「%1」跟随基准而没有前驱：加触发会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面</source>
+            <translation>"%1" follows a base but has no predecessor: adding a trigger would make it follow the base of "%2" — if that is what you want, insert it below "%2" from the tool library</translation>
+        </message>
+        <message>
             <source>工位「%1」画布上有改动没能生效（原因见编辑区顶栏）。</source>
             <translation>Station "%1" has canvas changes that did not take effect (see the reason in the editor's top bar).</translation>
         </message>
@@ -16441,6 +16453,10 @@ Rename anyway?</translation>
         <message>
             <source>「%1」：参数在右侧；重新建模点「训练」，或点图像上方的「ROI」重框模型区</source>
             <translation>"%1": parameters are on the right; to rebuild the model click "Train", or click "ROI" above the image to redraw the model region</translation>
+        </message>
+        <message>
+            <source>图像源</source>
+            <translation>Image Source</translation>
         </message>
         <message>
             <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
@@ -16497,6 +16513,138 @@ Rename anyway?</translation>
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>没有打开工位</source>
+            <translation>No station is open</translation>
+        </message>
+        <message>
+            <source>这台机器没装「%1」</source>
+            <translation>"%1" is not installed on this machine</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI：先完成或取消再加工具</source>
+            <translation>Editing an ROI: finish or cancel it before adding tools</translation>
+        </message>
+        <message>
+            <source>插入工具「%1」</source>
+            <translation>Insert tool "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」没插进去</source>
+            <translation>"%1" was not inserted</translation>
+        </message>
+        <message>
+            <source>已加「%1」（流程原来是空的）</source>
+            <translation>Added "%1" (the flow was empty)</translation>
+        </message>
+        <message>
+            <source>已插入「%1」：接在「%2」后面，基准沿它走</source>
+            <translation>Inserted "%1": below "%2", following its base</translation>
+        </message>
+        <message>
+            <source>已插入「%1」：接在「%2」后面，基准沿它走；输入图 ← %3</source>
+            <translation>Inserted "%1": below "%2", following its base; input image ← %3</translation>
+        </message>
+        <message>
+            <source>「%1」或「%2」不在流程里</source>
+            <translation>"%1" or "%2" is not in the flow</translation>
+        </message>
+        <message>
+            <source>「%1」的参数「%2」锁定，不能改接</source>
+            <translation>Parameter "%2" of "%1" is locked and cannot be reconnected</translation>
+        </message>
+        <message>
+            <source>「%1」没有能在这里连的参数「%2」</source>
+            <translation>"%1" has no parameter "%2" that can be connected here</translation>
+        </message>
+        <message>
+            <source>「%1」要多张输入图：在右栏参数里按顺序选</source>
+            <translation>"%1" needs several input images: pick them in order in the parameter panel on the right</translation>
+        </message>
+        <message>
+            <source>「%1」接不到「%2」的「%3」上（类型不符或会成环）</source>
+            <translation>"%1" cannot connect to "%3" of "%2" (wrong type or it would create a cycle)</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再连接</source>
+            <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before connecting</translation>
+        </message>
+        <message>
+            <source>连接 %1 → %2</source>
+            <translation>Connect %1 → %2</translation>
+        </message>
+        <message>
+            <source>连线没同步进方案，参数没写（看顶栏上一条提示）</source>
+            <translation>The connection was not synced into the solution, so the parameter was not written (see the previous hint in the top bar)</translation>
+        </message>
+        <message>
+            <source>没连上：%1 → %2</source>
+            <translation>Not connected: %1 → %2</translation>
+        </message>
+        <message>
+            <source>已连上：%1 → 「%2」的「%3」</source>
+            <translation>Connected: %1 → "%3" of "%2"</translation>
+        </message>
+        <message>
+            <source>「%1」不在流程里</source>
+            <translation>"%1" is not in the flow</translation>
+        </message>
+        <message>
+            <source>「%1」的参数「%2」锁定，不能断开</source>
+            <translation>Parameter "%2" of "%1" is locked and cannot be disconnected</translation>
+        </message>
+        <message>
+            <source>「%1」没有能在这里断开的参数「%2」</source>
+            <translation>"%1" has no parameter "%2" that can be disconnected here</translation>
+        </message>
+        <message>
+            <source>输入图不能断开（算子没图跑不了）：用「连接自…」改接别的图</source>
+            <translation>An input image cannot be disconnected (the tool cannot run without an image): use "Connect from…" to switch to another image</translation>
+        </message>
+        <message>
+            <source>「%1」的「%2」没有连着「%3」</source>
+            <translation>"%2" of "%1" is not connected to "%3"</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再断开</source>
+            <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before disconnecting</translation>
+        </message>
+        <message>
+            <source>断开 %1 → %2</source>
+            <translation>Disconnect %1 → %2</translation>
+        </message>
+        <message>
+            <source>没断开：%1 → %2</source>
+            <translation>Not disconnected: %1 → %2</translation>
+        </message>
+        <message>
+            <source>已断开「%1」→「%2」的「%3」，连线一起去掉了</source>
+            <translation>Disconnected "%1" → "%3" of "%2"; the connection line was removed too</translation>
+        </message>
+        <message>
+            <source>已断开「%1」→「%2」的「%3」（连线还在：别的参数或基准还用它）</source>
+            <translation>Disconnected "%1" → "%3" of "%2" (the line stays: another parameter or the base still uses it)</translation>
+        </message>
+        <message>
+            <source>已加触发连接：「%1」跑完才跑「%2」</source>
+            <translation>Trigger connection added: "%2" runs after "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」之间没有连线</source>
+            <translation>There is no connection between "%1" and "%2"</translation>
+        </message>
+        <message>
+            <source>「%1」→「%2」带着数据（它读「%1」的结果或沿它跟随基准）：在参数页签上断开</source>
+            <translation>"%1" → "%2" carries data (it reads results of "%1" or follows its base): disconnect it on the parameter tab</translation>
+        </message>
+        <message>
+            <source>「%1」→「%2」是条件门（条件放行才跑「%2」）：拆了它每件都跑——要改在条件工具上改</source>
+            <translation>"%1" → "%2" is a condition gate ("%2" runs only when the condition passes): removing it makes "%2" run on every part — change it on the condition tool</translation>
+        </message>
+        <message>
+            <source>已去掉触发连接 %1 → %2</source>
+            <translation>Trigger connection removed: %1 → %2</translation>
         </message>
         <message>
             <source>工位 %1 不在本机执行，无法编辑</source>
@@ -16569,6 +16717,62 @@ Rename anyway?</translation>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>连续采集</source>
+            <translation>Continuous</translation>
+        </message>
+        <message>
+            <source>硬触发</source>
+            <translation>Hardware trigger</translation>
+        </message>
+        <message>
+            <source>软触发</source>
+            <translation>Software trigger</translation>
+        </message>
+        <message>
+            <source>通讯触发</source>
+            <translation>Communication trigger</translation>
+        </message>
+        <message>
+            <source>IO 触发</source>
+            <translation>IO trigger</translation>
+        </message>
+        <message>
+            <source>工位：%1</source>
+            <translation>Station: %1</translation>
+        </message>
+        <message>
+            <source>相机：%1</source>
+            <translation>Camera: %1</translation>
+        </message>
+        <message>
+            <source>（没绑相机）</source>
+            <translation>(no camera bound)</translation>
+        </message>
+        <message>
+            <source>触发：%1</source>
+            <translation>Trigger: %1</translation>
+        </message>
+        <message>
+            <source>等帧超时：%1 毫秒</source>
+            <translation>Frame timeout: %1 ms</translation>
+        </message>
+        <message>
+            <source>相机、触发与超时在顶栏「设备」里改（改了就生效）</source>
+            <translation>Change camera, trigger and timeout under "Devices" in the top bar (changes take effect immediately)</translation>
+        </message>
+        <message>
+            <source>「%1」的参数「%2」锁定</source>
+            <translation>Parameter "%2" of "%1" is locked</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再改参数</source>
+            <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before changing parameters</translation>
+        </message>
+        <message>
+            <source>这样改会让「%1」的引用出错：%2（要坚持，在右栏参数里改，那里能「仍然写入」）</source>
+            <translation>This change would break a reference of "%1": %2 (to insist, change it in the parameter panel on the right, which offers "Write anyway")</translation>
         </message>
         <message>
             <source>装配工位不在编辑区试跑：用阶段板上的动作按钮跑（拍目标 / 拍对象 / 计算 / 复检 / 全流程）</source>
@@ -23427,6 +23631,93 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ToolFlowView</name>
+        <message>
+            <source>流程是空的：在下面的工具库里双击一个工具，或把它拖到这里</source>
+            <translation>The flow is empty: double-click a tool in the tool library below, or drag it here</translation>
+        </message>
+        <message>
+            <source>条件</source>
+            <translation>Condition</translation>
+        </message>
+        <message>
+            <source>已停用</source>
+            <translation>Disabled</translation>
+        </message>
+        <message>
+            <source> · 已停用</source>
+            <translation> · disabled</translation>
+        </message>
+        <message>
+            <source>工具流程</source>
+            <translation>Tool flow</translation>
+        </message>
+        <message>
+            <source>在工具流程里搜索工具</source>
+            <translation>Search tools in the tool flow</translation>
+        </message>
+        <message>
+            <source>上一个</source>
+            <translation>Previous</translation>
+        </message>
+        <message>
+            <source>下一个</source>
+            <translation>Next</translation>
+        </message>
+        <message>
+            <source>搜索工具</source>
+            <translation>Search tools</translation>
+        </message>
+        <message>
+            <source>关闭搜索</source>
+            <translation>Close search</translation>
+        </message>
+        <message>
+            <source>缩放</source>
+            <translation>scale</translation>
+        </message>
+        <message>
+            <source>缩放复位到 100%</source>
+            <translation>Reset zoom to 100%</translation>
+        </message>
+        <message>
+            <source>插入工具</source>
+            <translation>Insert tool</translation>
+        </message>
+        <message>
+            <source>重命名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>停用</source>
+            <translation>disabled</translation>
+        </message>
+        <message>
+            <source>启用</source>
+            <translation>enabled</translation>
+        </message>
+        <message>
+            <source>上移</source>
+            <translation>Move Up</translation>
+        </message>
+        <message>
+            <source>下移</source>
+            <translation>Move Down</translation>
+        </message>
+        <message>
+            <source>运行到此</source>
+            <translation>Run to Here</translation>
+        </message>
+        <message>
+            <source>只跑这一个</source>
+            <translation>Run only this one</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ToolPicker</name>
         <message>
             <source>添加工具</source>
@@ -23461,6 +23752,180 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没有叫「%1」的工具。试试换个说法，或在左边按目的翻</source>
             <translation>No tool called "%1". Try other words, or browse by purpose on the left</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ToolWorkspace</name>
+        <message>
+            <source>在左边的工具流程里点一个工具：它的参数、结果与前后连接在这里</source>
+            <translation>Click a tool in the tool flow on the left: its parameters, results and connections show up here</translation>
+        </message>
+        <message>
+            <source>把其余数值参数加成页签</source>
+            <translation>Add the remaining numeric parameters as tabs</translation>
+        </message>
+        <message>
+            <source>⚡ 触发器</source>
+            <translation>⚡ Trigger</translation>
+        </message>
+        <message>
+            <source>加一条触发连接：那个工具跑完才跑这个</source>
+            <translation>Add a trigger connection: this tool runs after that one</translation>
+        </message>
+        <message>
+            <source>删除这个工具</source>
+            <translation>Delete this tool</translation>
+        </message>
+        <message>
+            <source>（图像）</source>
+            <translation>(image)</translation>
+        </message>
+        <message>
+            <source>收起 / 展开快速信息</source>
+            <translation>Collapse / expand quick info</translation>
+        </message>
+        <message>
+            <source>把其余结果加成页签</source>
+            <translation>Add the remaining results as tabs</translation>
+        </message>
+        <message>
+            <source>默认 触发器 ⚡</source>
+            <translation>Default trigger ⚡</translation>
+        </message>
+        <message>
+            <source>右键：让后面的某个工具等这个工具跑完再跑</source>
+            <translation>Right-click: make a later tool wait until this one has run</translation>
+        </message>
+        <message>
+            <source>放在此处以创建连接（把结果页签上的 ▼ 拖进来）</source>
+            <translation>Drop here to create a connection (drag the ▼ of a result tab here)</translation>
+        </message>
+        <message>
+            <source>（没有别的数值参数）</source>
+            <translation>(no other numeric parameters)</translation>
+        </message>
+        <message>
+            <source>（没有别的结果）</source>
+            <translation>(no other results)</translation>
+        </message>
+        <message>
+            <source>条件 ⚡</source>
+            <translation>Condition ⚡</translation>
+        </message>
+        <message>
+            <source>输入图：没连</source>
+            <translation>Input image: not connected</translation>
+        </message>
+        <message>
+            <source>输入图：%1</source>
+            <translation>Input image: %1</translation>
+        </message>
+        <message>
+            <source>（没连）</source>
+            <translation>(not connected)</translation>
+        </message>
+        <message>
+            <source>双击输入</source>
+            <translation>Double-click to type</translation>
+        </message>
+        <message>
+            <source>点 ‹ › 加减；双击值输入</source>
+            <translation>Click ‹ › to step; double-click the value to type</translation>
+        </message>
+        <message>
+            <source>按住拖到底下的放置区，或右键「连接至…」接到后面工具的参数上</source>
+            <translation>Drag it to the drop zone below, or right-click "Connect to…" to wire it to a parameter of a later tool</translation>
+        </message>
+        <message>
+            <source>双击切到「%1」</source>
+            <translation>Double-click to switch to "%1"</translation>
+        </message>
+        <message>
+            <source>连接自…</source>
+            <translation>Connect from…</translation>
+        </message>
+        <message>
+            <source>断开「%1」</source>
+            <translation>Disconnect "%1"</translation>
+        </message>
+        <message>
+            <source>连接至…</source>
+            <translation>Connect to…</translation>
+        </message>
+        <message>
+            <source>断开「%1」的「%2」</source>
+            <translation>Disconnect "%2" of "%1"</translation>
+        </message>
+        <message>
+            <source>加触发：等它跑完</source>
+            <translation>Add trigger: wait for it</translation>
+        </message>
+        <message>
+            <source>条件门「%1」：在条件工具上改</source>
+            <translation>Condition gate "%1": change it on the condition tool</translation>
+        </message>
+        <message>
+            <source>断开触发「%1」</source>
+            <translation>Remove trigger "%1"</translation>
+        </message>
+        <message>
+            <source>触发：让它等这个跑完</source>
+            <translation>Trigger: make it wait for this one</translation>
+        </message>
+        <message>
+            <source>快速信息</source>
+            <translation>Quick info</translation>
+        </message>
+        <message>
+            <source>已停用：这一轮不跑</source>
+            <translation>Disabled: skipped in this cycle</translation>
+        </message>
+        <message>
+            <source>跳过</source>
+            <translation>Skip</translation>
+        </message>
+        <message>
+            <source>通过</source>
+            <translation>Pass</translation>
+        </message>
+        <message>
+            <source>不通过</source>
+            <translation>Fail</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>上次：%1 · %2 毫秒</source>
+            <translation>Last: %1 · %2 ms</translation>
+        </message>
+        <message>
+            <source>%1：%2 毫秒</source>
+            <translation>%1: %2 ms</translation>
+        </message>
+        <message>
+            <source>还没跑过：按顶栏「试跑」</source>
+            <translation>Not run yet: press "Trial run" in the top bar</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ToolWorkspaceRows</name>
+        <message>
+            <source>整个工具</source>
+            <translation>Whole tool</translation>
+        </message>
+        <message>
+            <source>基准</source>
+            <translation>reference</translation>
+        </message>
+        <message>
+            <source>条件</source>
+            <translation>Condition</translation>
+        </message>
+        <message>
+            <source>触发</source>
+            <translation>Trigger</translation>
         </message>
     </context>
     <context>

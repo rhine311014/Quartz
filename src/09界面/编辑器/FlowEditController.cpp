@@ -25,6 +25,13 @@
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
 #include "FlowCommands.h"  // 20260916 ZJH M8-T5；20260927 ZJH P4 起骨架连线改走画布 connectWithBind，这里只剩 LiveParamsCommand
+#include "ImageBinding.h"      // 20261011 ZJH Q2b-T3：imageInputIsMultiKey / effectiveImageFrom（工作区改接输入图）
+#include "ToolConnect.h"       // 20261011 ZJH Q2b-T3：插入计划、连接候选、引用值改写、断开后边的去留
+#include "ToolFlowGeometry.h"  // 20261011 ZJH Q2b-T3：连线分类（删触发连接只删不带数据的边）
+#include "ToolFlowView.h"      // 20261011 ZJH Q2b-T4：工具流程视图
+#include "ToolWorkspace.h"     // 20261011 ZJH Q2b-T5：工具工作区
+#include <QLabel>              // 20261011 ZJH Q2b-T6：「图像源」页
+#include "ToolWorkspaceRows.h" // 20261011 ZJH Q2b-T5：工作区显示模型
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
 #include "EditorToolBar.h"
@@ -307,31 +314,69 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pFlowList, &FlowListView::moveUpRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, true); });     // 20261010 ZJH Q1-13：过锁
     connect(m_pFlowList, &FlowListView::moveDownRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, false); });  // 20261010 ZJH Q1-13：过锁
 
+    // 20261011 ZJH Q2b-T4 工具流程视图（检测工位调机态替画布露面；画布藏着，仍是选中来源与业务逻辑的持有者）。
+    // 写动作一律走与流程清单同一条带锁的路；选中双向同步：视图点了 → 画布选中 → nodeSelected → 视图高亮跟上（不回发）
+    m_pToolFlow = new ToolFlowView(this);
+    m_pToolFlow->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
+    m_pToolFlow->setRegistry(&m_registry);
+    m_pToolFlow->setNodeLockFn([this](const QString& strNode) { return m_pCanvas->nodeLockReasonOf(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
+    connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
+    connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
+        insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
+    });
+    connect(m_pToolFlow, &ToolFlowView::renameRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->renameNodeInteractive(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::enableRequested, this, [this](const QString& strNode, bool bEnable) {
+        if (!refuseIfStructLocked()) m_pCanvas->setNodeEnabledInteractive(strNode, bEnable);
+    });
+    connect(m_pToolFlow, &ToolFlowView::moveRequested, this, [this](const QString& strNode, bool bUp) { if (!refuseIfStructLocked()) m_pCanvas->reorderInChain(strNode, bUp); });
+    connect(m_pToolFlow, &ToolFlowView::runToRequested, this, &FlowEditController::onRunToNode);
+    connect(m_pToolFlow, &ToolFlowView::runOnlyRequested, this, &FlowEditController::onRunOnlyNode);
+    connect(m_pToolFlow, &ToolFlowView::undoRedoRequested, this, &FlowEditController::undoRedo);
+    // 20261011 ZJH Q2b-T6：工具流程面板第二个页签「图像源」（照 MERLIC 的图像源配置页；这里只读，改在设备窗口）
+    m_pSourcePage = new QLabel(m_pToolFlow);
+    m_pSourcePage->setWordWrap(true);
+    m_pSourcePage->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_pSourcePage->setMargin(10);
+    m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_pToolFlow->addPage(m_pSourcePage, tr("图像源"));
+    // 20261011 ZJH Q2b-T4 工具库：双击 / 回车 / 空格 = 插到选中工具下方（没选中插到最后）
+    connect(m_pToolBox, &ToolBox::toolActivated, this, [this](const QString& strType, const QString& strDisplay) {
+        insertTool(strType, strDisplay, currentNode(), nullptr);
+    });
+    // 20261011 ZJH Q2b-T5 工具工作区：只发信号，写一律走上面那几个带守卫的写入口
+    m_pWorkspace = new ToolWorkspace(this);
+    m_pWorkspace->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
+    connect(m_pWorkspace, &ToolWorkspace::connectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField) {
+        connectParam(strNode, strKey, strSrc, strField, nullptr);
+        refreshWorkspace();   // 20261011 ZJH 只改了参数时不经画布的 modelChanged：这里补一次
+    });
+    connect(m_pWorkspace, &ToolWorkspace::disconnectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc) {
+        disconnectParam(strNode, strKey, strSrc, nullptr);
+        refreshWorkspace();
+    });
+    connect(m_pWorkspace, &ToolWorkspace::valueEdited, this, [this](const QString& strNode, const QString& strKey, double dValue) {
+        setParamValue(strNode, strKey, dValue, nullptr);
+    });
+    connect(m_pWorkspace, &ToolWorkspace::triggerAddRequested, this, [this](const QString& strSrc, const QString& strNode) { addTrigger(strSrc, strNode, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::triggerRemoveRequested, this, [this](const QString& strSrc, const QString& strNode) { removeTrigger(strSrc, strNode, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::nodeActivated, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
+    connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pWorkspace, &ToolWorkspace::extraParamAdded, this, [this](const QString& strNode, const QString& strKey) {
+        if (!m_mapWsExtraParams[strNode].contains(strKey)) m_mapWsExtraParams[strNode] << strKey;
+        refreshWorkspace();
+    });
+    connect(m_pWorkspace, &ToolWorkspace::extraResultAdded, this, [this](const QString& strNode, const QString& strField) {
+        if (!m_mapWsExtraResults[strNode].contains(strField)) m_mapWsExtraResults[strNode] << strField;
+        refreshWorkspace();
+    });
+    connect(m_pWorkspace, &ToolWorkspace::undoRedoRequested, this, &FlowEditController::undoRedo);
+
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
     // 保存挂窗口级：哪里按都是存这份方案。锁定期（ROI 编辑中）拒绝撤销/重做：场景在浮层底下被换掉，框会画到错的位置上
-    auto undoRedo = [this](bool bUndo) {
-        if (m_pCanvas->selectionLocked()) { m_pToolBar->setHint(tr("正在编辑 ROI，已锁定，无法撤销/重做"), true); return; }
-        QUndoStack* pStack = m_model.undoStack();
-        if (bUndo ? !pStack->canUndo() : !pStack->canRedo()) {
-            m_pToolBar->setHint(bUndo ? tr("没有可撤销的操作") : tr("没有可重做的操作"), false);
-            return;
-        }
-        const QString strText = bUndo ? pStack->undoText() : pStack->redoText();
-        if (bUndo) pStack->undo(); else pStack->redo();
-        m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
-        refreshFlowList();           // 20260914 ZJH M1-T7c
-        scheduleSync();              // 20261004 ZJH 撤销 / 重做同样改了就生效（这条路不经画布的 modelChanged）
-        // 20260927 ZJH D1-R5：粘贴直写方案的重做被核验拦下（上游此刻已不同等）：说出原因，不能说「已重做」。刚重做的命令在 index()-1
-        if (!bUndo && pStack->index() > 0) {
-            const auto* pLive = dynamic_cast<const LiveParamsCommand*>(pStack->command(pStack->index() - 1));
-            if (pLive && !pLive->refusedReason().isEmpty()) {
-                m_pToolBar->setHint(tr("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason()), true);
-                return;
-            }
-        }
-        m_pToolBar->setHint((bUndo ? tr("已撤销：%1") : tr("已重做：%1")).arg(strText), false);
-    };
+    auto undoRedo = [this](bool bUndo) { this->undoRedo(bUndo); };   // 20261011 ZJH Q2b-T3：抽成成员（工具流程与工作区的快捷键、用例同一条路）
     // 20260925 ZJH A4：按键一律从 EditorKeys.h 取（菜单与提示里标的也是那一份），不在这里写字面量
     for (const QKeySequence& seq : {keys::undo()}) {
         auto* pSc = new QShortcut(seq, m_pCanvas);
@@ -563,6 +608,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
         // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
         scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
+        refreshWorkspace();   // 20261011 ZJH Q2b-T5：面板改了参数，工作区的页签值跟上
     });
     // 20261007 ZJH P2-5a 提交闸：BV 模板级键按插件同一套跨键规则先核（训练角上下限、训练框大小、精定位越界…），不合法不写、点名。
     // 不拦的话值进了方案、工位那边整份拒收只记日志，界面上看着改成了，产线还是旧的
@@ -656,6 +702,8 @@ QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }
 // 20260925 ZJH B2：交出页签容器（参数｜结果）。20260930 ZJH 调机界面改版：交出去之后还多一页「流程」（见 setPanelsDetached）
 QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }
+QWidget* FlowEditController::toolFlowWidget() const { return m_pToolFlow; }   // 20261011 ZJH Q2b-T4
+QWidget* FlowEditController::workspaceWidget() const { return m_pWorkspace; }  // 20261011 ZJH Q2b-T5
 
 QString FlowEditController::currentNode() const {
     // 20260923 ZJH 画布的单选就是答案；多选或没选一律返回空串（FlowCanvas::selectedNode 的既有约定）
@@ -720,6 +768,7 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
     // 不知道改的是什么、更不知道改的是哪一份（窗口里没有品种 / 槽的概念；按品种节点的模板级键在那里已只读，评审 M3）
     if (!strKey.isEmpty() && m_pBvEdit->isTemplateKey(strKey) && m_pBvEdit->perProduct(strStation, strNode)) bvMirrorAfterEdit(strStation, strNode);  // 20261007 ZJH 带键的才写回
     refreshParams();
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：别处改了参数，工作区页签值跟上
 }
 
 // ============================================================================
@@ -1243,6 +1292,263 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
     scheduleAutoRun(strCur);   // 本地结果态下改参自动重跑本节点（与面板改参同款）
 }
 
+// ============================================================================
+// 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（设计 §3、§4.3）。名字一律是草稿名；拓扑经画布（图元、锁、成环检查同一条路），
+// 已应用节点的参数经 LiveParamsCommand 直写方案（与面板同一口径：校验、钳位、热更新、审计），二者包进一个宏——一步撤销
+// ============================================================================
+
+// 20261011 ZJH Q2b-T3：撤销 / 重做一步（原为构造函数里的 lambda，挂在画布的快捷键上；画布在检测工位上藏着，工具流程与工作区也挂这一个）
+void FlowEditController::undoRedo(bool bUndo) {
+    if (m_pCanvas->selectionLocked()) { m_pToolBar->setHint(tr("正在编辑 ROI，已锁定，无法撤销/重做"), true); return; }
+    QUndoStack* pStack = m_model.undoStack();
+    if (bUndo ? !pStack->canUndo() : !pStack->canRedo()) {
+        m_pToolBar->setHint(bUndo ? tr("没有可撤销的操作") : tr("没有可重做的操作"), false);
+        return;
+    }
+    const QString strText = bUndo ? pStack->undoText() : pStack->redoText();
+    if (bUndo) pStack->undo(); else pStack->redo();
+    m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
+    refreshFlowList();           // 20260914 ZJH M1-T7c
+    scheduleSync();              // 20261004 ZJH 撤销 / 重做同样改了就生效（这条路不经画布的 modelChanged）
+    // 20260927 ZJH D1-R5：粘贴直写方案的重做被核验拦下（上游此刻已不同等）：说出原因，不能说「已重做」。刚重做的命令在 index()-1
+    if (!bUndo && pStack->index() > 0) {
+        const auto* pLive = dynamic_cast<const LiveParamsCommand*>(pStack->command(pStack->index() - 1));
+        if (pLive && !pLive->refusedReason().isEmpty()) {
+            m_pToolBar->setHint(tr("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason()), true);
+            return;
+        }
+    }
+    m_pToolBar->setHint((bUndo ? tr("已撤销：%1") : tr("已重做：%1")).arg(strText), false);
+}
+
+bool FlowEditController::failEdit(const QString& strWhy, QString* pWhy) {
+    if (pWhy) *pWhy = strWhy;          // 20261011 ZJH 交给调用方（工作区写在自己的提示里）
+    m_pToolBar->setHint(strWhy, true); // 20261011 ZJH 顶栏红字（不弹框）
+    return false;                      // 20261011 ZJH 一律返回假
+}
+
+LiveParamsCommand* FlowEditController::makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value) {
+    // 20261011 ZJH 规格缺省：方案里没写这个键时，「写之前的值」就是它（撤销要写回它，同粘贴参数 D1-R1）
+    QVariant varDefault;
+    if (const vision::FlowNode* pDraft = m_model.flow().node(strCur)) {
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(pDraft->strType)) {
+            if (spec.strKey == strKey) varDefault = spec.varDefault;
+        }
+    }
+    // 20261011 ZJH 读写每次按草稿名现找方案节点：之后改名、应用过，撤销 / 重做仍写对节点（同粘贴参数）
+    auto fnRead = [this, strCur, strKey, varDefault](const QString& strK) -> QVariant {
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
+        const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);
+        if (!pNode) return QVariant();
+        if (pNode->params.contains(strK)) return pNode->params.value(strK);
+        return strK == strKey ? varDefault : QVariant();
+    };
+    auto fnWrite = [this, strCur](const QString& strK, const QVariant& v, QString* pErr) -> bool {
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
+        if (strL.isEmpty()) { if (pErr) *pErr = tr("节点不在方案里"); return false; }
+        if (!m_solution.setParam(m_strStation, strL, strK, v, m_registry, pErr)) return false;   // 20261011 ZJH 校验 / 钳位 / 热更新 / 审计
+        m_pProps->refresh();                       // 20261011 ZJH 面板与另外两个窗口跟上（同粘贴参数）
+        emit paramCommitted(m_strStation, strL, strK);
+        return true;
+    };
+    abi::ParamSet params;           // 20261011 ZJH 只这一个键
+    params.set(strKey, value);
+    auto* pCmd = new LiveParamsCommand(strCur, params, fnRead, fnWrite);
+    // 20261011 ZJH 重做时再核权限（降权之后不许重做出一次改参）
+    pCmd->setGuard([]() -> QString {
+        return PermGuard::instance().can(Capability::EditParams) ? QString() : QCoreApplication::translate("quartz::ui::FlowEditController", "当前身份不能改参数");
+    });
+    return pCmd;   // 20261011 ZJH 调用方 push（push 立刻 redo）
+}
+
+QString FlowEditController::insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy) {
+    if (m_strStation.isEmpty()) { failEdit(tr("没有打开工位"), pWhy); return QString(); }
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return QString(); }   // 20261011 ZJH 装配主干：顶栏已说原因
+    if (!m_registry.has(strType)) { failEdit(tr("这台机器没装「%1」").arg(strDisplay), pWhy); return QString(); }
+    if (m_pCanvas->selectionLocked()) { failEdit(tr("正在编辑 ROI：先完成或取消再加工具"), pWhy); return QString(); }
+    const ToolInsertPlan plan = planToolInsert(m_model.effectiveFlow(), m_registry, strType, strAnchor);   // 20261011 ZJH 接在哪、连哪张图
+    QPointF pt(40.0, 40.0);   // 20261011 ZJH 画布坐标（画布在检测工位上藏着，只给它用）：放锚点下方
+    if (const vision::FlowNode* pA = m_model.flow().node(plan.strAnchor)) pt = QPointF(pA->dPosX, pA->dPosY + 120.0);
+    QUndoStack* pStack = m_model.undoStack();
+    pStack->beginMacro(tr("插入工具「%1」").arg(strDisplay));
+    const QString strName = m_pCanvas->addNodeAt(strType, strDisplay, pt, false);   // 20261011 ZJH 建节点（Q2b 评审 I1：先不选中——选中会同步，把还没连上的半截写进方案）
+    bool bOk = !strName.isEmpty();
+    if (bOk && !plan.strAnchor.isEmpty()) bOk = m_pCanvas->connectWithBind(plan.strAnchor, strName);   // 20261011 ZJH 接上锚点 + 自动连图（基准沿第一个前驱）
+    pStack->endMacro();
+    if (!bOk) {
+        pStack->undo();              // 20261011 ZJH 整宏撤回：不留半截
+        dropRedoTail();              // 20261011 ZJH Q2b 评审 I6：失败的宏不许被重做
+        m_pCanvas->rebuildScene();
+        scheduleSync();
+        failEdit(tr("「%1」没插进去").arg(strDisplay), pWhy);
+        return QString();
+    }
+    m_pCanvas->rebuildScene();       // 20261011 ZJH 连线图元跟上
+    refreshFlowList();               // 20261011 ZJH Q2b 评审 I1：工具流程与工作区按连好的样子画（connectWithBind 不发 modelChanged）
+    m_pCanvas->selectNode(strName);  // 20261011 ZJH 连好再选中（属性面板、工作区跟上）
+    const QString strImg = plan.bTakesImage ? m_model.imageInputOf(strName) : QString();   // 20261011 ZJH 自动连上的图
+    QString strHint;   // 20261011 ZJH 顶栏一句（5.3 节第 4 条：每次自动绑定说一句）
+    if (plan.strAnchor.isEmpty()) strHint = tr("已加「%1」（流程原来是空的）").arg(strName);
+    else if (strImg.isEmpty()) strHint = tr("已插入「%1」：接在「%2」后面，基准沿它走").arg(strName, plan.strAnchor);
+    else strHint = tr("已插入「%1」：接在「%2」后面，基准沿它走；输入图 ← %3").arg(strName, plan.strAnchor, strImg);
+    m_pToolBar->setHint(strHint, false);
+    return strName;   // 20261011 ZJH 新节点名
+}
+
+bool FlowEditController::connectParam(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField, QString* pWhy) {
+    const vision::Flow flowEff = m_model.effectiveFlow();   // 20261011 ZJH 草稿拓扑 + 方案参数（与候选同一份）
+    const vision::FlowNode* pNode = flowEff.node(strNode);
+    if (!pNode || !flowEff.node(strSrc)) return failEdit(tr("「%1」或「%2」不在流程里").arg(strNode, strSrc), pWhy);
+    if (pNode->paramLocked(strKey)) return failEdit(tr("「%1」的参数「%2」锁定，不能改接").arg(strNode, strKey), pWhy);
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);
+    ParamConnector conn;   // 20261011 ZJH 这个参数连接器
+    bool bFound = false;
+    for (const ParamConnector& c : paramConnectors(flowEff, m_registry, strNode)) {
+        if (c.strKey == strKey) { conn = c; bFound = true; }
+    }
+    if (!bFound) return failEdit(tr("「%1」没有能在这里连的参数「%2」").arg(strNode, strKey), pWhy);
+    if (conn.bImage && imageInputIsMultiKey(m_registry, pNode->strType)) {
+        return failEdit(tr("「%1」要多张输入图：在右栏参数里按顺序选").arg(strNode), pWhy);   // 20261011 ZJH 层序有语义，不在这里猜
+    }
+    bool bCand = false;    // 20261011 ZJH 必须是候选（类型对、连上不成环）
+    for (const FieldCand& c : paramSources(flowEff, m_registry, strNode, strKey)) {
+        if (c.strNode == strSrc && c.strField == strField) bCand = true;
+    }
+    const QString strSrcText = strField.isEmpty() ? strSrc : strSrc + QLatin1Char('.') + strField;   // 20261011 ZJH 提示里的「源.字段」
+    if (!bCand) return failEdit(tr("「%1」接不到「%2」的「%3」上（类型不符或会成环）").arg(strSrcText, strNode, conn.strLabel), pWhy);
+    const bool bNeedEdge = !flowEff.ancestorsOf(strNode).contains(strSrc);   // 20261011 ZJH 不在上游：先加边
+    if (bNeedEdge) {
+        if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+        if (const QString strLock = m_pCanvas->nodeLockReasonOf(strNode); !strLock.isEmpty()) return failEdit(strLock, pWhy);
+    }
+    const QString strNew = refValueAfterConnect(conn.format, conn.strValue, strSrc, strField);   // 20261011 ZJH 参数的新值
+    // 20261011 ZJH Q2b 评审 I7：先把排着的草稿同步进方案——新值按草稿名算，草稿没进方案时写进去就是悬空引用
+    if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再连接"), pWhy);
+    // 20261011 ZJH Q2b 评审 I5：引用闸（输入图另走画布那条）——按「方案流程 + 这条要加的边」核新值会不会引入新的引用错误
+    if (!conn.bImage) {
+        const vision::StationDef* pDefNow = m_solution.station(m_strStation);
+        vision::Flow flowCheck = pDefNow ? pDefNow->flow : flowEff;   // 20261011 ZJH 同步成了：方案名 = 草稿名
+        if (bNeedEdge) flowCheck.edges << vision::FlowEdge{strSrc, strNode};
+        if (refGateRefuses(flowCheck, strNode, strKey, strNew, pWhy)) return false;
+    }
+    QUndoStack* pStack = m_model.undoStack();
+    pStack->beginMacro(tr("连接 %1 → %2").arg(strSrcText, strNode));
+    bool bOk = true;
+    QString strErr;   // 20261011 ZJH 失败原因
+    // 20261011 ZJH 边加在末尾（不改它已有的第一个前驱，基准不变）；Q2b 评审 I6：撤销时方案里它还读这个源就不拆（输入图走草稿那条，照旧拆）
+    if (bNeedEdge) bOk = m_pCanvas->connectPlain(strSrc, strNode, conn.bImage ? std::function<bool()>() : stillReadsFn(strNode, strSrc));
+    if (bOk && conn.bImage) {
+        // 20261011 ZJH 输入图：走草稿「待应用」那条（同连线绑图），随拓扑一起同步
+        if (m_model.imageInputOf(strNode) != strNew) {
+            m_model.pushCommand(new SetImageInputCommand(m_model, strNode, strNew, QVariant(effectiveImageFrom(m_registry, *pNode))));
+        }
+    } else if (bOk) {
+        if (!flushSync()) {   // 20261011 ZJH 新边同步进方案：参数写方案时方案里源必须已在它上游
+            bOk = false;
+            strErr = tr("连线没同步进方案，参数没写（看顶栏上一条提示）");
+        } else {
+            LiveParamsCommand* pCmd = makeLiveParamCommand(strNode, strKey, strNew);
+            m_model.pushCommand(pCmd);   // 20261011 ZJH push 立刻 redo：写方案
+            if (!pCmd->refusedReason().isEmpty() || !pCmd->failedLines().isEmpty()) {
+                bOk = false;
+                strErr = pCmd->refusedReason().isEmpty() ? pCmd->failedLines().join(tr("；")) : pCmd->refusedReason();
+            }
+        }
+    }
+    pStack->endMacro();
+    if (!bOk) {
+        pStack->undo();    // 20261011 ZJH 整宏撤回：边与参数都回去
+        dropRedoTail();    // 20261011 ZJH Q2b 评审 I6：失败的宏不许被重做出半截
+        m_pCanvas->rebuildScene();
+        scheduleSync();    // 20261011 ZJH Q2b 评审 I6：宏中途可能已同步过——撤回之后再同步一次，方案与草稿对齐
+        return failEdit(strErr.isEmpty() ? tr("没连上：%1 → %2").arg(strSrcText, strNode) : strErr, pWhy);
+    }
+    if (conn.bImage) scheduleSync();   // 20261011 ZJH Q2b 评审 I2：输入图只改草稿（源已在上游时没有拓扑改动）——排一次同步让它进方案
+    refreshFlowList();                 // 20261011 ZJH 工具流程与工作区跟上（只改参数时不经画布的 modelChanged）
+    m_pCanvas->refreshNodeBadges();   // 20261011 ZJH 「尚未设定」角标跟上
+    m_pToolBar->setHint(tr("已连上：%1 → 「%2」的「%3」").arg(strSrcText, strNode, conn.strLabel), false);
+    return true;
+}
+
+bool FlowEditController::disconnectParam(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy) {
+    const vision::Flow flowEff = m_model.effectiveFlow();   // 20261011 ZJH 断开前
+    const vision::FlowNode* pNode = flowEff.node(strNode);
+    if (!pNode) return failEdit(tr("「%1」不在流程里").arg(strNode), pWhy);
+    if (pNode->paramLocked(strKey)) return failEdit(tr("「%1」的参数「%2」锁定，不能断开").arg(strNode, strKey), pWhy);
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);
+    ParamConnector conn;   // 20261011 ZJH 这个参数连接器
+    bool bFound = false;
+    for (const ParamConnector& c : paramConnectors(flowEff, m_registry, strNode)) {
+        if (c.strKey == strKey) { conn = c; bFound = true; }
+    }
+    if (!bFound) return failEdit(tr("「%1」没有能在这里断开的参数「%2」").arg(strNode, strKey), pWhy);
+    if (conn.bImage) return failEdit(tr("输入图不能断开（算子没图跑不了）：用「连接自…」改接别的图"), pWhy);
+    const QString strNew = refValueAfterDisconnect(conn.format, conn.strValue, strSrc);   // 20261011 ZJH 断开后的值
+    if (strNew == conn.strValue) return failEdit(tr("「%1」的「%2」没有连着「%3」").arg(strNode, conn.strLabel, strSrc), pWhy);
+    vision::Flow flowAfter = flowEff;   // 20261011 ZJH 断开后（判边的去留）
+    flowAfter.node(strNode)->params.set(strKey, strNew);
+    const bool bDrop = edgeDropsAfterDisconnect(flowEff, flowAfter, &m_registry, strSrc, strNode) && m_strStructLock.isEmpty()
+                       && m_pCanvas->nodeLockReasonOf(strNode).isEmpty();   // 20261011 ZJH 锁着的结构不动边
+    if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再断开"), pWhy);   // 20261011 ZJH Q2b 评审 I7
+    {
+        const vision::StationDef* pDefNow = m_solution.station(m_strStation);   // 20261011 ZJH Q2b 评审 I5：断开会不会让引用出错（必填空着、规则只剩一侧……）
+        if (pDefNow && refGateRefuses(pDefNow->flow, strNode, strKey, strNew, pWhy)) return false;
+    }
+    QUndoStack* pStack = m_model.undoStack();
+    pStack->beginMacro(tr("断开 %1 → %2").arg(strSrc, strNode));
+    LiveParamsCommand* pCmd = makeLiveParamCommand(strNode, strKey, strNew);
+    m_model.pushCommand(pCmd);   // 20261011 ZJH 写方案
+    bool bOk = pCmd->refusedReason().isEmpty() && pCmd->failedLines().isEmpty();
+    QString strErr = pCmd->refusedReason().isEmpty() ? pCmd->failedLines().join(tr("；")) : pCmd->refusedReason();
+    if (bOk && bDrop) bOk = m_pCanvas->disconnectEdge(strSrc, strNode);   // 20261011 ZJH 这条边只为这次断开的引用连的：一起删
+    pStack->endMacro();
+    if (!bOk) {
+        pStack->undo();    // 20261011 ZJH 整宏撤回
+        dropRedoTail();    // 20261011 ZJH Q2b 评审 I6
+        m_pCanvas->rebuildScene();
+        scheduleSync();    // 20261011 ZJH Q2b 评审 I6
+        return failEdit(strErr.isEmpty() ? tr("没断开：%1 → %2").arg(strSrc, strNode) : strErr, pWhy);
+    }
+    refreshFlowList();     // 20261011 ZJH 工具流程与工作区跟上
+    m_pCanvas->refreshNodeBadges();
+    m_pToolBar->setHint(bDrop ? tr("已断开「%1」→「%2」的「%3」，连线一起去掉了").arg(strSrc, strNode, conn.strLabel)
+                              : tr("已断开「%1」→「%2」的「%3」（连线还在：别的参数或基准还用它）").arg(strSrc, strNode, conn.strLabel),
+                        false);
+    return true;
+}
+
+bool FlowEditController::addTrigger(const QString& strSrc, const QString& strNode, QString* pWhy) {
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+    if (!triggerSources(m_model.flow(), strNode).contains(strSrc)) {
+        return failEdit(tr("「%1」不能触发「%2」（已连着、是它的下游、会成环，或它是条件——从条件连出去是门不是触发）").arg(strSrc, strNode), pWhy);
+    }
+    // 20261011 ZJH Q2b 评审（未予评判 3）：没有前驱、又跟随基准的工具，加的第一条边就是它的基准来源——悄悄改了量测坐标系，拒
+    if (const vision::FlowNode* pTo = m_model.flow().node(strNode); pTo && m_model.flow().predecessors(strNode).isEmpty()
+        && vision::followsBase(pTo->strType, m_model.effectiveParams(strNode), &m_registry)) {
+        return failEdit(tr("「%1」跟随基准而没有前驱：加触发会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面").arg(strNode, strSrc), pWhy);
+    }
+    if (!m_pCanvas->connectPlain(strSrc, strNode)) return failEdit(tr("没连上：%1 → %2").arg(strSrc, strNode), pWhy);   // 20261011 ZJH 锁 / 成环：画布已说原因
+    m_pToolBar->setHint(tr("已加触发连接：「%1」跑完才跑「%2」").arg(strSrc, strNode), false);
+    return true;
+}
+
+bool FlowEditController::removeTrigger(const QString& strSrc, const QString& strNode, QString* pWhy) {
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+    if (m_model.edgeIndex(strSrc, strNode) < 0) return failEdit(tr("「%1」与「%2」之间没有连线").arg(strSrc, strNode), pWhy);
+    const ToolEdgeKind eKind = toolEdgeKind(m_model.effectiveFlow(), &m_registry, strSrc, strNode);   // 20261011 ZJH 这条边是哪种
+    if (eKind == ToolEdgeKind::Data) {
+        return failEdit(tr("「%1」→「%2」带着数据（它读「%1」的结果或沿它跟随基准）：在参数页签上断开").arg(strSrc, strNode), pWhy);
+    }
+    if (eKind == ToolEdgeKind::Gate) {   // 20261011 ZJH Q2b 评审 I4：拆门 = 「%2」每件都跑；在条件工具上改
+        return failEdit(tr("「%1」→「%2」是条件门（条件放行才跑「%2」）：拆了它每件都跑——要改在条件工具上改").arg(strSrc, strNode), pWhy);
+    }
+    if (!m_pCanvas->disconnectEdge(strSrc, strNode)) return failEdit(tr("没断开：%1 → %2").arg(strSrc, strNode), pWhy);
+    m_pToolBar->setHint(tr("已去掉触发连接 %1 → %2").arg(strSrc, strNode), false);
+    return true;
+}
+
 bool FlowEditController::draftChanged() const {
     if (m_model.dirty()) return true;
     const vision::StationDef* pDef = m_solution.station(m_strStation);
@@ -1500,6 +1806,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     }
     m_pCanvas->rebuildScene();
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
+    refreshSourcePage();          // 20261011 ZJH Q2b-T6：「图像源」页换成这个工位
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
     refreshFlowList();
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
@@ -1633,6 +1940,7 @@ FlowEditController::DraftChoice FlowEditController::askDraft() {
 
 void FlowEditController::onNodeSelected(const QString& strNode) {
     showNodeIfApplied(strNode);
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具
 }
 
 void FlowEditController::showNodeIfApplied(const QString& strNode) {
@@ -1714,6 +2022,72 @@ void FlowEditController::refreshFlowList(const QVector<vision::NodeBrief>* pBrie
     if (pBriefs) m_vecLastBriefs = *pBriefs;
     m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));
     m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());
+    // 20261011 ZJH Q2b-T4：工具流程视图同一时机跟上（流程按有效值画：连线分类要看方案里的参数）
+    if (m_pToolFlow) {
+        m_pToolFlow->setFlow(m_model.effectiveFlow());
+        m_pToolFlow->setBriefs(m_vecLastBriefs, !m_vecLastBriefs.isEmpty());
+        m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
+    }
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区同一时机跟上
+}
+
+void FlowEditController::refreshSourcePage() {
+    if (!m_pSourcePage) return;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261011 ZJH 当前工位
+    if (!pDef) {
+        m_pSourcePage->setText(tr("没有打开工位"));
+        return;
+    }
+    QString strTrigger;   // 20261011 ZJH 触发方式（界面语言）
+    switch (pDef->trigger) {
+    case vision::TriggerMode::Continuous: strTrigger = tr("连续采集"); break;
+    case vision::TriggerMode::Hardware: strTrigger = tr("硬触发"); break;
+    case vision::TriggerMode::Software: strTrigger = tr("软触发"); break;
+    case vision::TriggerMode::Comm: strTrigger = tr("通讯触发"); break;
+    case vision::TriggerMode::Io: strTrigger = tr("IO 触发"); break;
+    }
+    QStringList lst;   // 20261011 ZJH 逐行
+    lst << tr("工位：%1").arg(pDef->strName);
+    lst << tr("相机：%1").arg(pDef->lstCameras.isEmpty() ? tr("（没绑相机）") : pDef->lstCameras.join(tr("、")));
+    lst << tr("触发：%1").arg(strTrigger);
+    lst << tr("等帧超时：%1 毫秒").arg(pDef->nTriggerTimeoutMs);
+    lst << QString();
+    lst << tr("相机、触发与超时在顶栏「设备」里改（改了就生效）");
+    m_pSourcePage->setText(lst.join(QLatin1Char('\n')));
+}
+
+void FlowEditController::refreshWorkspace() {
+    if (!m_pWorkspace) return;
+    const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
+    const vision::Flow flowEff = m_model.effectiveFlow();
+    // 20261011 ZJH 只改了参数（连接 / 断开 / 步进 / 面板改参）不经画布的 modelChanged，可连线种类跟着参数变（读没读源）：工具流程一起重排
+    if (m_pToolFlow) m_pToolFlow->setFlow(flowEff);
+    // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
+    auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
+    const WsModel model = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue);
+    m_pWorkspace->setModel(model, flowEff, &m_registry);
+    const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
+    for (const vision::NodeBrief& b : m_vecLastBriefs) {
+        if (b.strNode == strNode) pBrief = &b;
+    }
+    m_pWorkspace->setLastRun(pBrief);
+}
+
+bool FlowEditController::setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy) {
+    const vision::FlowNode* pNode = m_model.flow().node(strNode);   // 20261011 ZJH 草稿里的节点
+    if (!pNode) return failEdit(tr("「%1」不在流程里").arg(strNode), pWhy);
+    if (pNode->paramLocked(strKey)) return failEdit(tr("「%1」的参数「%2」锁定").arg(strNode, strKey), pWhy);
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);
+    if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再改参数"), pWhy);   // 20261011 ZJH Q2b 评审 I7
+    LiveParamsCommand* pCmd = makeLiveParamCommand(strNode, strKey, value);
+    m_model.pushCommand(pCmd);   // 20261011 ZJH push 立刻 redo：写方案（校验 / 钳位 / 热更新 / 审计），可撤销
+    if (!pCmd->refusedReason().isEmpty() || !pCmd->failedLines().isEmpty()) {
+        refreshWorkspace();   // 20261011 ZJH 页签回到方案里的值
+        return failEdit(pCmd->refusedReason().isEmpty() ? pCmd->failedLines().join(tr("；")) : pCmd->refusedReason(), pWhy);
+    }
+    scheduleAutoRun(strNode);   // 20261011 ZJH 本地结果态下改参自动重跑（同面板）
+    refreshWorkspace();         // 20261011 ZJH 页签显示钳位后的值
+    return true;
 }
 
 void FlowEditController::scheduleSync() {
@@ -1722,10 +2096,42 @@ void FlowEditController::scheduleSync() {
     if (m_pSyncTimer) m_pSyncTimer->start();
 }
 
-void FlowEditController::flushSync() {
+bool FlowEditController::flushSync() {
     // 排着的同步当场做掉：换工位、换型、关窗、启动、属性面板要显示刚拖进来的节点之前，方案必须已经是画布这一份。
     // 没有要同步的时候 applyTopology 第一步就返回，调多少次都无害
-    applyTopology();
+    return applyTopology();   // 20261011 ZJH Q2b 评审 I7：没东西可同步或同步成了 = 真；草稿没能进方案 = 假
+}
+
+void FlowEditController::dropRedoTail() {
+    // 20261011 ZJH 推一条作废的空命令：QUndoStack::push 在顶层先删掉索引之后的全部命令，再因作废把它自己丢掉——重做尾巴就没了
+    auto* pNop = new QUndoCommand();
+    pNop->setObsolete(true);
+    m_model.undoStack()->push(pNop);
+}
+
+bool FlowEditController::refGateRefuses(const vision::Flow& flowCheck, const QString& strNode, const QString& strKey, const QString& strValue, QString* pWhy) {
+    const QVector<vision::RefIssue> vecNew = vision::newRefErrorsForEdit(flowCheck, strNode, strKey, strValue, m_registry);   // 20261011 ZJH 新引入的引用错误
+    if (vecNew.isEmpty()) return false;   // 20261011 ZJH 不引入新错：放行
+    failEdit(tr("这样改会让「%1」的引用出错：%2（要坚持，在右栏参数里改，那里能「仍然写入」）")
+                 .arg(strNode, vision::describeRefIssue(vecNew.first(), flowCheck, m_registry)),
+             pWhy);
+    return true;   // 20261011 ZJH 拦下
+}
+
+std::function<bool()> FlowEditController::stillReadsFn(const QString& strNode, const QString& strSrc) const {
+    // 20261011 ZJH 撤销那一刻现查方案：strNode 的引用参数（按规格补缺省）里还有没有 strSrc
+    return [this, strNode, strSrc]() {
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        if (!p) return false;
+        const QString strL = m_model.liveTargetOf(strNode, p->flow, nullptr);
+        const QString strS = m_model.liveTargetOf(strSrc, p->flow, nullptr);
+        const vision::FlowNode* pN = strL.isEmpty() ? nullptr : p->flow.node(strL);
+        if (!pN || strS.isEmpty()) return false;
+        for (const vision::NodeRefHit& hit : vision::referencedTargets(pN->strType, pN->params, m_registry.paramSpecs(pN->strType))) {
+            if (hit.target.strNode == strS) return true;
+        }
+        return false;
+    };
 }
 
 // 20260919 ZJH 用户 09-19：节点设置窗口撞上「该节点尚未应用到运行」时，要能一键替用户把草稿应用掉，
@@ -2197,7 +2603,20 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 花括号（`{}` 不是有类型的表达式，不能当条件运算符的第三操作数）
     const QVector<vision::NodeBrief> vecNodes = latest.pDisplay ? latest.pDisplay->nodes : QVector<vision::NodeBrief>{};
     m_pCanvas->applyBriefs(vecNodes);
-    refreshFlowList(&vecNodes);   // 20260914 ZJH M1-T7c：产线记录流也刷列表的结果列
+    // 20261011 ZJH Q2b 评审 C2：产线记录流（100 ms 一条）只更新结论——清单结果列、工具流程的角标与斜纹、工作区的状态栏；
+    // 不重排工具流程、不重建工作区（重建会关掉正在敲的行内输入框，把半截数值提交进在跑的产线）
+    m_vecLastBriefs = vecNodes;
+    m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));
+    m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());
+    if (m_pToolFlow) m_pToolFlow->setBriefs(m_vecLastBriefs, !m_vecLastBriefs.isEmpty());
+    if (m_pWorkspace) {
+        const QString strCur = currentNode();
+        const vision::NodeBrief* pBrief = nullptr;
+        for (const vision::NodeBrief& b : m_vecLastBriefs) {
+            if (b.strNode == strCur) pBrief = &b;
+        }
+        m_pWorkspace->setLastRun(pBrief);
+    }
     // 20260907 ZJH 冻结判断在 HalconView::showRecord 内部（冻结时第一句就 return），本类不重复判断——
     // 重复判断就会出现两处"什么算冻结"的定义，迟早分叉。
     // 20260907 ZJH 修复轮 1（I2）：但 ROI 编辑期必须整条跳过，光靠冻结拦不住——PreviewStrip::showRecord

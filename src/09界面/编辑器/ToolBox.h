@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class QLineEdit;
+class QTreeWidgetItem;   // 20261011 ZJH Q2b-T4：activateItem 的形参
 
 namespace quartz::ui {
 
@@ -31,8 +32,15 @@ public:
     // 20260907 ZJH Template 类算子（ToolInfo::bHiddenByDefault）缺省不进工具箱——它是给"录制模板"这类内部
     // 流程用的，摆在正常工具箱里容易被误当成一个可以随手拖进流程的普通算子。bShown 为真时连它一起列出来
     void setHiddenTypesShown(bool bShown);
+    // 20261011 ZJH Q2b-T4 用例：按类型名找到工具项并「双击」它（与用户双击同一条路）；树里没有返回假
+    bool activateTool(const QString& strType);
+
+signals:
+    // 20261011 ZJH Q2b-T4（MERLIC 工具库）：双击 / 回车 / 空格一个工具 = 把它加进流程（编辑器插到选中工具下方，没选中插到最后）
+    void toolActivated(const QString& strType, const QString& strDisplay);
 
 private:
+    void activateItem(QTreeWidgetItem* pItem);   // 20261011 ZJH 工具项 → toolActivated（类别项不发）
     void rebuildTree();                       // 按 ToolCatalog::all() 分组重建一级/二级项；受 m_bShowHidden 影响
     void applyFilter(const QString& strText);  // 搜索框 textChanged：逐项按中文名过滤，类别项在全部子项隐藏时也隐藏
 

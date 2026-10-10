@@ -182,6 +182,7 @@ public:
     // 栈随 load() 清空——换工位/重载草稿之后，旧命令引用的节点名已经不属于这份草稿
     void        pushCommand(QUndoCommand* pCmd) { m_undo.push(pCmd); }
     QUndoStack* undoStack() { return &m_undo; }
+    const QUndoStack* undoStack() const { return &m_undo; }   // 20261011 ZJH Q2b 评审：只读（用例看撤销 / 重做栈）
     // 下面四个是给命令层的**原位还原**接口（FlowCommands.cpp 用；画布不直接调）。
     // 为什么不是"再 addNode/connect 一次"：Flow::predecessors 按 edges 出现顺序给前驱，双输入算子靠它分 A/B，
     // 追加到末尾就把 A/B 换了位；节点顺序也进方案文件，撤销后 JSON 该逐字等于撤销前

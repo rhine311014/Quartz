@@ -1,0 +1,113 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2b-T4 工具流程面板（设计 docs/superpowers/specs/2026-10-11-quartz-q2b-inspection-editor-design.md §2）：
+// 照 MERLIC 的工具流程——顶上页签「工具流程 |（图像源，T6 加）」与右上放大镜搜索；中间按连接自动排布的方框与系统画的直角箭头
+// （数据实线、触发灰虚线、条件门橙虚线；选中工具的入线出线变蓝；本轮没执行的打斜纹；右下角状态角标）；底下缩放条、「100%」读数、「1:1」。
+// 只读视图：用户不摆位置、不拉线。所有写动作只发信号，由编辑器（FlowEditController）经现有守卫执行；排布与连线全来自 ToolFlowGeometry 的纯函数
+// ============================================================================
+#include "DisplayPack.h"        // vision::NodeBrief
+#include "Flow.h"
+#include "ToolFlowGeometry.h"   // 排布、连线、分类、搜索、斜纹
+
+#include <QHash>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <QWidget>
+#include <functional>
+
+class QLabel;
+class QLineEdit;
+class QScrollArea;
+class QSlider;
+class QStackedWidget;
+class QTabBar;
+class QToolButton;
+
+namespace quartz::vision {
+class ToolRegistry;
+}
+
+namespace quartz::ui {
+
+class ToolFlowCanvas;   // 内部画布（只在 .cpp 里定义）
+
+class ToolFlowView : public QWidget {
+    Q_OBJECT
+public:
+    explicit ToolFlowView(QWidget* pParent = nullptr);
+
+    void setRegistry(const vision::ToolRegistry* pRegistry);                    // 注册表（连线分类、插入菜单只列装了的工具）
+    void setFlow(const vision::Flow& flow);                                     // 换流程（每次都重排：便宜）
+    void setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun); // 上次的结果（状态角标、斜纹）；bHaveRun 假 = 还没跑过
+    void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
+    void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉
+    void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（T6：图像源）
+
+    // ---- 20261011 ZJH 用例（与用户操作同一条路）----
+    QStringList shownNodes() const;              // 画着的工具（排布顺序）
+    QString selectedNode() const { return m_strSelected; }
+    QRectF boxOf(const QString& strNode) const;  // 某工具的方框（场景坐标，100% 缩放）
+    bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
+    bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
+    bool clickNode(const QString& strNode);      // 点一个工具（不在 = 假）
+    void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
+    bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
+    bool searchStep(int nDelta);                 // ↑ / ↓：上一个 / 下一个命中（循环）
+    QString searchCountText() const;             // 「n/m」计数
+    double zoom() const { return m_dZoom; }
+    void setZoom(double dZoom);                  // 缩放（钳到 50%–200%）
+    void resetZoom();                            // 「1:1」
+
+signals:
+    void nodeClicked(const QString& strNode);                                                        // 用户点了一个工具（空 = 点了空白）
+    void insertRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 右键插入 / 拖放：插到 strAnchor 下方（空 = 最后）
+    void renameRequested(const QString& strNode);                                                    // F2 / 右键「重命名」
+    void deleteRequested(const QString& strNode);                                                    // Del / 右键「删除」
+    void enableRequested(const QString& strNode, bool bEnabled);                                     // 右键「停用 / 启用」
+    void moveRequested(const QString& strNode, bool bUp);                                            // 右键「上移 / 下移」
+    void runToRequested(const QString& strNode);                                                     // 右键「运行到此」
+    void runOnlyRequested(const QString& strNode);                                                   // 右键「只跑这一个」
+    void undoRedoRequested(bool bUndo);                                                              // Ctrl+Z / Ctrl+Y（画布藏着，快捷键挂这里）
+
+private:
+    friend class ToolFlowCanvas;
+    void relayout();                                   // 重算排布、连线、外接矩形，画布改尺寸并重画
+    void applyZoom();                                  // 缩放变了：画布改尺寸、读数跟上
+    void openFindBar(bool bOpen);                      // 展开 / 收起搜索条
+    void runSearch();                                  // 按搜索框的词重算命中并选第一个
+    void refreshHits();                                // 20261011 ZJH Q2b 评审 C1：流程变了只重算命中、按名字保住当前下标；不选中、不发信号
+    void selectHit();                                  // 选中当前命中并滚到可见
+    void ensureVisible(const QString& strNode);        // 把某工具滚到可见
+    QString nodeAt(const QPointF& ptWidget) const;     // 画布坐标下的工具（没有 = 空）
+    void showContextMenu(const QString& strNode, const QPoint& ptGlobal);   // 右键菜单
+    QString lockOf(const QString& strNode) const { return m_fnLock ? m_fnLock(strNode) : QString(); }
+
+    const vision::ToolRegistry* m_pRegistry = nullptr;      // 注册表（不拥有）
+    vision::Flow m_flow;                                    // 画着的流程
+    ToolFlowLayout m_layout;                                // 排布
+    QVector<RoutedEdge> m_vecEdges;                         // 连线
+    QRectF m_rcBounds;                                      // 外接矩形（场景坐标）
+    ToolFlowMetrics m_metrics;                              // 尺寸
+    QHash<QString, vision::NodeBrief> m_mapBriefs;          // 上次的结果（按节点名）
+    bool m_bHaveRun = false;                                // 跑过没有
+    QString m_strSelected;                                  // 选中的工具
+    std::function<QString(const QString&)> m_fnLock;        // 锁的原因（空 = 没锁）
+    double m_dZoom = 1.0;                                   // 缩放
+    QStringList m_lstHits;                                  // 搜索命中
+    int m_nHit = -1;                                        // 当前命中下标
+
+    QTabBar* m_pTabs = nullptr;            // 顶上页签
+    QToolButton* m_pBtnFind = nullptr;     // 右上放大镜
+    QWidget* m_pFindBar = nullptr;         // 搜索条（↑ ↓ 输入框 n/m ×）
+    QLineEdit* m_pFindEdit = nullptr;      // 搜索框
+    QLabel* m_pFindCount = nullptr;        // 「n/m」
+    QStackedWidget* m_pStack = nullptr;    // 页签内容
+    QScrollArea* m_pScroll = nullptr;      // 工具流程的滚动区
+    ToolFlowCanvas* m_pCanvas = nullptr;   // 工具流程画布
+    QWidget* m_pZoomBar = nullptr;         // 缩放条（只在工具流程页露出）
+    QSlider* m_pZoomSlider = nullptr;      // 缩放滑块（50–200）
+    QLabel* m_pZoomLabel = nullptr;        // 「100%」
+};
+
+}  // namespace quartz::ui

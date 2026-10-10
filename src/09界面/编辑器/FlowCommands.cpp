@@ -87,10 +87,16 @@ ConnectCommand::ConnectCommand(FlowCanvasModel& model, const QString& strFrom, c
 }
 void ConnectCommand::redo() {
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
+    if (m_bKept) { m_bKept = false; return; }   // 20261011 ZJH Q2b 评审 I6：上一次撤销没拆，边还在
     QString strErr;
     if (!m_model.connect(m_strFrom, m_strTo, &strErr)) setObsolete(true);   // 防御：重做被拒就作废，不留一条假命令
 }
 void ConnectCommand::undo() {
+    // 20261011 ZJH Q2b 评审 I6：还有人在读这条边：不拆（拆了下一次同步会写进一个没有连线的引用）
+    if (m_fnKeepOnUndo && m_fnKeepOnUndo()) {
+        m_bKept = true;
+        return;
+    }
     m_model.disconnect(m_strFrom, m_strTo);   // 刚连的边必在末尾，断掉即回到原状（下标不变）
 }
 

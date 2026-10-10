@@ -477,6 +477,10 @@ private:
     QWidget*                       m_pFlowPreview = nullptr;   // 预览条 = 实时画面 + 试跑结果（20260930 ZJH 改版后是中央上半的大图）
     QWidget*                       m_pFlowBar     = nullptr;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
     QWidget*                       m_pFlowProps   = nullptr;   // 编辑器那份**可编辑**的属性面板（本窗口自己那份是只读的）；页签「参数｜结果｜流程」
+    QWidget*                       m_pFlowToolFlow  = nullptr;   // 20261011 ZJH Q2b：工具流程（检测工位调机态左栏上半）
+    QWidget*                       m_pFlowWorkspace = nullptr;   // 20261011 ZJH Q2b：工具工作区（检测工位调机态中间；预览条住在它里面）
+    bool                           m_bInspectionLayout = false;  // 20261011 ZJH Q2b：此刻调机态摆的是检测工位的 MERLIC 两栏
+    void placeSetupLayout();       // 20261011 ZJH Q2b：调机态（接管了编辑器）整套按工位类型摆——检测工位 MERLIC 两栏，装配工位原样
     // 20260922 ZJH 上一次**自动适配画布**时用的工位。与 m_strFlowStation 分开记，
     // 是为了"只在真换过工位时适配"——否则每次登录 / 换态都会把用户自己缩放平移过的视角重置掉
     QString                        m_strFittedStation;

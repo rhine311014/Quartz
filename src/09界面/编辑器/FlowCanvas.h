@@ -68,7 +68,7 @@ public:
     void    selectNode(const QString& strNode);
     // 20260914 ZJH M1-T7：加一个节点到场景坐标 ptScene（拖放与工具栏「添加工具…」共用这一条：建模型节点 + 图元 +
     // 选中 + modelChanged）。返回去重后的节点名；没有模型时返回空串
-    QString addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene);
+    QString addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene, bool bSelect = true);   // 20261011 ZJH Q2b 评审 I1：bSelect 假 = 不选中（插入宏里先连好再选）
     void    selectAll();                                              // Ctrl+A：全选节点（锁定期无效）
     // 20260914 ZJH M1-T7b：节点整体复制/粘贴（含参数，走系统剪贴板 → 跨工位/跨窗口）与多选对齐/分布
     QStringList selectedNodes() const;                                // 当前选中的全部节点名（多选也给全）
@@ -91,7 +91,11 @@ public:
     bool    reorderInChain(const QString& strName, bool bUp);
     // 20260927 ZJH P4：经命令连一根线，并按连线绑定下游输入图（一步宏，与手拖连线同一规则）。不建图元——调用方随后 rebuildScene。
     // 被拒（成环 / 重复）时提示并返回 false，草稿不变
-    bool    connectWithBind(const QString& strFrom, const QString& strTo);         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
+    bool    connectWithBind(const QString& strFrom, const QString& strTo);
+    // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（编辑器拼撤销宏时用）：
+    QString nodeLockReasonOf(const QString& strNode) const { return nodeLockReason(strNode); }   // 节点锁的原因（空 = 没锁）
+    bool    connectPlain(const QString& strFrom, const QString& strTo, std::function<bool()> fnKeepOnUndo = {});   // 只连线、不改绑输入图（触发连接、工作区的引用连接）；锁 / 成环拒绝并发 rejected；fnKeepOnUndo 见 ConnectCommand::setKeepOnUndo
+    bool    disconnectEdge(const QString& strFrom, const QString& strTo);   // 断一条边：与右键删线同一条路（锁、改绑下游输入图），图元重建         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
     bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，
     // 那边没有画布可锁），本接口**当前没有生产调用方**。保留而不删：它表达的是画布自己的一个能力
