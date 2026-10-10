@@ -1,10 +1,13 @@
 // 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（见头文件）
 #include "AsmBoardRows.h"
+#include "AsmSlots.h"          // 20261011 ZJH Q2a-T11 recordStationName：只记录卡槽的挂载处
 #include "AsmTrunk.h"          // trunkSteps / trunk::k…：主干清单与节点名
+#include "ToolCatalog.h"       // 20261011 ZJH Q2a-T11 工具类别：缺省挂法
 
 #include <QCoreApplication>    // translate：自由函数的翻译入口
 #include <QDateTime>           // 追踪列表的时刻
 #include <QMap>                // 闭环子步按轮归组
+#include <QSet>                // 20261011 ZJH Q2a-T11 卡槽名去重
 #include <algorithm>           // std::max
 
 namespace quartz::ui {
@@ -103,7 +106,7 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
     }
     // 20261010 ZJH 一个工步都没有的列（Q1 主干的来料预检）摆卡槽占位：检测工具放进卡槽在 Q2
     for (AsmBoardColumn& c : cols) {
-        if (c.vecItems.isEmpty()) c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：来料检测工具放这里（Q2 开放）");
+        if (c.vecItems.isEmpty()) c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）");   // 20261011 ZJH Q2a-T11 卡槽已开放
     }
     return cols;   // 20261010 ZJH 交回
 }
@@ -328,6 +331,89 @@ QString asmUsText(qint64 nUs) {
     const double dMs = static_cast<double>(nUs) / 1000.0;   // 20261010 ZJH 微秒 → 毫秒
     // 20261010 ZJH ≥ 1 ms 一位小数，不到 1 ms 两位（门、计算这类几十微秒的也看得出来）
     return QStringLiteral("%1 ms").arg(dMs, 0, 'f', dMs >= 1.0 ? 1 : 2);   // i18n: skip（数字 + 单位）
+}
+
+AsmSlotCardView asmSlotCard(const assembly::AsmSlot& slot, const QString& strToolDisplay, const vision::NodeBrief* pBrief) {
+    AsmSlotCardView v;   // 20261011 ZJH 结果
+    v.strTitle = QCoreApplication::translate("AsmBoardRows", "%1 · %2").arg(slot.strName, strToolDisplay.isEmpty() ? slot.strToolType : strToolDisplay);
+    // 20261011 ZJH 一行：位置 · 挂法（只记录的写明挂在记录工位）
+    v.strLine = slot.eMode == assembly::AsmSlotMode::Affect
+                    ? QCoreApplication::translate("AsmBoardRows", "%1 · 影响回复").arg(slot.strPosition)
+                    : QCoreApplication::translate("AsmBoardRows", "%1 · 只记录（记录工位）").arg(slot.strPosition);
+    // 20261011 ZJH 状态：没有记录「—」
+    if (!pBrief) {
+        v.state.strStatus = QStringLiteral("—");   // i18n: skip（占位符）
+        v.state.eTone = ResultTone::Dim;
+        return v;
+    }
+    // 20261011 ZJH 跳过（阶段门关着、或上游不适用）：中性；被引擎判了不合格的跳过按 NG
+    if (pBrief->status == abi::ToolStatus::Skipped) {
+        if (vision::skippedButNg(pBrief->status, pBrief->bOk, pBrief->skipReason)) {
+            v.state.strStatus = QStringLiteral("NG");   // i18n: skip（判定词）
+            v.state.eTone = ResultTone::Ng;
+            v.state.strWhy = pBrief->strError;
+        } else {
+            v.state.strStatus = QCoreApplication::translate("AsmBoardRows", "跳过");
+            v.state.eTone = ResultTone::Dim;
+        }
+        return v;
+    }
+    // 20261011 ZJH 跑成了：看自己的判定
+    if (pBrief->status == abi::ToolStatus::Ok) {
+        v.state.strStatus = pBrief->bOk ? QStringLiteral("OK") : QStringLiteral("NG");   // i18n: skip（判定词）
+        v.state.eTone = pBrief->bOk ? ResultTone::Ok : ResultTone::Ng;
+        if (!pBrief->bOk) v.state.strWhy = pBrief->strError;   // 20261011 ZJH NG 带原因
+        v.state.strTime = asmUsText(pBrief->nUs);              // 20261011 ZJH 耗时
+        return v;
+    }
+    // 20261011 ZJH 没跑成（失败 / 配置错 / 超时……）：失败，带原因
+    v.state.strStatus = QCoreApplication::translate("AsmBoardRows", "失败");
+    v.state.eTone = ResultTone::Ng;
+    v.state.strWhy = pBrief->strError;
+    return v;   // 20261011 ZJH 交回
+}
+
+QString asmSlotHost(const QString& strAsm, const assembly::AssemblyDef& def, const assembly::AsmSlot& slot) {
+    if (slot.eMode == assembly::AsmSlotMode::Record) return assembly::recordStationName(strAsm, slot.strPosition);   // 20261011 ZJH 记录工位
+    const assembly::AsmPosition* pPos = def.positionNamed(slot.strPosition);   // 20261011 ZJH 位置
+    return pPos ? pPos->strStation : assembly::positionStationName(strAsm, slot.strPosition);   // 20261011 ZJH 位置工位（表里没写按规则）
+}
+
+QString asmSlotNewName(const assembly::AssemblyDef& def, const QString& strBase) {
+    // 20261011 ZJH 不能用的名字：已有卡槽、固定节点（图像源、各位置的定位节点、拍照阶段、两个阶段门）
+    QSet<QString> setTaken{assembly::slotnode::kImage, assembly::slotnode::kShotPhase, assembly::slotnode::kGateIncoming, assembly::slotnode::kGateRecheck};
+    for (const assembly::AsmSlot& s : def.vecSlots) setTaken.insert(s.strName);
+    for (const assembly::AsmPosition& p : def.vecPositions) setTaken.insert(p.strMarkNode);
+    if (!setTaken.contains(strBase)) return strBase;   // 20261011 ZJH 没撞：就用它
+    for (int k = 2;; ++k) {
+        const QString str = strBase + QString::number(k);   // 20261011 ZJH 加序号
+        if (!setTaken.contains(str)) return str;
+    }
+}
+
+assembly::AsmSlotMode asmSlotDefaultMode(const QString& strToolType) {
+    // 20261011 ZJH 读码识别类（工具目录的「读码识别」）：读不出来就是这件不能用，缺省影响回复；其余缺省只记录
+    return ToolCatalog::info(strToolType).category == ToolCategory::Code ? assembly::AsmSlotMode::Affect : assembly::AsmSlotMode::Record;
+}
+
+QString asmSlotDefaultPosition(const assembly::AssemblyDef& def) {
+    for (const assembly::AsmPosition& p : def.vecPositions) {
+        if (p.eRole == assembly::AsmRole::Object) return p.strName;   // 20261011 ZJH 第一个对象位置
+    }
+    return def.vecPositions.isEmpty() ? QString() : def.vecPositions.first().strName;   // 20261011 ZJH 没有对象位置：第一个
+}
+
+QString asmSlotMountedHint(const assembly::AssemblyDef& def, const assembly::AsmSlot& slot) {
+    const assembly::AsmPosition* pPos = def.positionNamed(slot.strPosition);   // 20261011 ZJH 位置
+    const QString strMark = pPos ? pPos->strMarkNode : QStringLiteral("Mark");   // i18n: skip（节点名是数据）
+    const QString strImage = assembly::slotnode::kImage + QStringLiteral(".image");   // i18n: skip（结果表键）
+    // 20261011 ZJH 影响回复挂在位置工位；只记录挂在记录工位
+    if (slot.eMode == assembly::AsmSlotMode::Affect) {
+        return QCoreApplication::translate("AsmBoardRows", "已挂到位置「%1」：输入图 = %2，跟随 = %3（影响回复：判 NG 时这个位置拍照定位失败）")
+            .arg(slot.strPosition, strImage, strMark);
+    }
+    return QCoreApplication::translate("AsmBoardRows", "已挂到位置「%1」的记录工位：输入图 = %2，跟随 = %3（只记录：结果进记录库与 NG 图，不改回复）")
+        .arg(slot.strPosition, strImage, strMark);
 }
 
 }  // namespace quartz::ui

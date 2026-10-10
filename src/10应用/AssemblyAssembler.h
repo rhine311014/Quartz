@@ -99,5 +99,9 @@ struct AsmTableApplyHooks {
 };
 bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,
                         assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
+// 20261011 ZJH Q2a-T11 改卡槽表的组合根那一跳（main 与用例共用一份；同改位置表）：忙时拒（方案不动）→ applySlotTable（改卡槽表、挂进位置工位 /
+// 记录工位、记审计）→ 全量重装（记录工位增删了，运行器要换一套）→ 收尾回调。返回真 = 卡槽表已进方案（*pErr 非空时是附带的告警：重装没成）
+bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
 
 }   // namespace quartz::app

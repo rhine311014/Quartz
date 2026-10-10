@@ -1718,6 +1718,24 @@ int main(int argc, char* argv[]) {
             };
             return quartz::app::applyAssemblyTable(&solution, strSt, vecRows, s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr, tableHooks, pErr);
         };
+        // 20261011 ZJH Q2a-T11 改卡槽表（阶段板卡槽区：挂 / 摘 / 改挂法）：同改位置表——编排在 applyAssemblySlots（与用例共用），
+        // 这里给组合根才做得了的两段：全量重装（位置工位流程变了、记录工位增删了）、运行画面重铺
+        asmHooks.fnApplySlots = [&](const QString& strSt, const QVector<quartz::assembly::AsmSlot>& vecSlots, QString* pErr) {
+            quartz::app::AsmTableApplyHooks slotHooks;
+            slotHooks.fnReassemble = [&](QString* pErrRb) {
+                const bool bWasRunning = assembler.started();
+                linkAsm.stop();         // 20261011 ZJH 链路先停（同改位置表）
+                assembler.stopAll();    // 20261011 ZJH 拆工位钩子先中止动作、回 PLC、停轮询、关位置端口
+                const bool bRebuilt = bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                                                  : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+                if (bRebuilt) editor.markRuntimeRebuilt();   // 20261011 ZJH 运行已按新方案整个装过
+                return bRebuilt;
+            };
+            slotHooks.fnAfter = [&window, strSt] {
+                window.reloadStations(QCoreApplication::translate("quartz::app::main", "卡槽改了：位置工位 / 记录工位已按卡槽表挂好，编辑区重读"), strSt);
+            };
+            return quartz::app::applyAssemblySlots(&solution, strSt, vecSlots, s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr, slotHooks, pErr);
+        };
         window.setAssemblyHooks(asmHooks);
     }
     // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处

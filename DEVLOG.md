@@ -2,6 +2,18 @@
 
 ## [2026-10-11]
 
+### 03:30 - Q2a-T11 卡槽界面与位置表加固
+- **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`（卡槽区：卡片、「＋ 挂卡槽」就地编辑行、改挂法、摘要再点一次）、`AsmBoardRows.h/.cpp`（卡槽卡片文字、
+  缺省名 / 挂法 / 位置、挂载处、挂上的提示）、`AsmPositionTable.h/.cpp`（Q1 M10：忙被拒后停手计时重启、删行再点一次确认）、`AssemblyHooks.h`（fnApplySlots）、
+  `src/09界面/运行画面/RunWindow.cpp`（卡槽卡片取挂载处工位最近一条记录）、`src/09界面/编辑器/FlowCanvas.h/.cpp` + `FlowEditController.cpp`（节点结构锁）、
+  `src/01视觉内核/装配/AsmSlots.h/.cpp`（assemblyPartStation）、`src/10应用/AssemblyAssembler.h/.cpp`（applyAssemblySlots）、`main.cpp`（接钩子）；
+  用例 `TestAsmBoardRows`（2 条）、`TestAsmUi`（slot / tablem10 两个场景）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 阶段板阶段 1 / 4 两列下面各一块卡槽区：卡片写「卡槽名 · 工具」「位置 · 挂法」与挂载处工位最近一条记录里的结论（NG 带原因）；「＋」就地展开一行选工具 /
+  位置 / 挂法（缺省：读码识别类影响回复、其余只记录；位置缺省第一个对象位置），挂上后提示写明输入图与跟随；改挂法、摘（再点一次确认）都经组合根（忙时拒 → 改方案 →
+  全量重装）。位置工位 / 记录工位里的图像源、定位节点与卡槽区节点加结构锁（删、改名、停用、删连进它们的线都拒，参数照改）。位置表：中枢忙被拒后改动留着、动作结束自己生效；
+  删行要 3 秒内再点一次。用例都做了变异验证（缺省挂法、忙后重试、删行确认、卡片刷新、结构锁各改坏一处，对应用例变红）。相关 321 条全绿、零警告。
+
 ### 03:07 - Q2a-T10 只记录卡槽与记录工位
 - **修改文件**: `src/01视觉内核/装配/AsmSlots.h/.cpp`（记录工位名、归属键、建 / 留 / 删记录工位、重抄定位参数）、`AsmStepCore.cpp`（请求带顺带上膛的记录工位）、
   `对位/引擎/IPositionPort.h`（PosSideRun、PosRequest.vecSideRuns）、`src/10应用/AssemblerPositionPort.cpp`（同相机顺带上膛、不等结果、触发失败 / 截断时撤膛）、

@@ -6,7 +6,9 @@
 #include "ButtonTone.h"      // 「全流程」用主色实心
 #include "ElidedChip.h"      // 会让路的 chip
 #include "Theme.h"           // 主题令牌：边框、语气色
+#include "ToolCatalog.h"     // 20261011 ZJH Q2a-T11 挂卡槽的工具目录
 
+#include <QCheckBox>         // 20261011 ZJH Q2a-T11 挂法勾选
 #include <QComboBox>         // 品种下拉
 #include <QCoreApplication>  // translate（卡片类没有 Q_OBJECT）
 #include <QFrame>            // 卡片、阶段列
@@ -26,6 +28,7 @@ namespace {
 
 constexpr int kPollMs = 200;          // 20261010 ZJH 上屏时取状态的周期（毫秒）：动作是毫秒到秒级，200 ms 看得出逐段亮起又不费
 constexpr int kHintMs = 5000;         // 20261010 ZJH 提示行自清（毫秒）
+constexpr int kArmMs = 3000;          // 20261011 ZJH Q2a-T11 「摘」待确认多久作废（毫秒；与位置表删行同口径）
 constexpr int kColumnMinW = 230;      // 20261010 ZJH 一列的最小宽（窄了滚动区出横滚动条）
 
 // 20261010 ZJH 语气 → 主题文字色（与流程清单同口径）
@@ -143,6 +146,162 @@ private:
     QLabel* m_pWhy = nullptr;                         // 20261010 ZJH 原因
 };
 
+// ============================ 卡槽卡片（20261011 ZJH Q2a-T11） ============================
+// 20261011 ZJH 一张卡槽卡片：顶行「卡槽名 · 工具 …… 状态」，一行「位置 · 挂法」，原因（NG / 失败时），底下「改挂法」「摘」两个按钮。
+// 两个按钮的回调只把事交给阶段板（阶段板排队去改方案：改完宿主会重排卡片，这张卡片那时就没了）
+class AsmSlotCard : public QFrame {
+public:
+    AsmSlotCard(const QString& strSlot, std::function<void(const QString&)> fnToggle, std::function<void(const QString&)> fnRemove, QWidget* pParent)
+        : QFrame(pParent), m_strSlot(strSlot) {
+        setObjectName(QStringLiteral("asmSlotCard"));   // 20261011 ZJH 样式表按名字选中本卡片
+        auto* pLayout = new QVBoxLayout(this);          // 20261011 ZJH 竖排
+        pLayout->setContentsMargins(8, 6, 8, 6);
+        pLayout->setSpacing(2);
+        auto* pTop = new QHBoxLayout();                 // 20261011 ZJH 顶行：标题 + 状态
+        pTop->setSpacing(6);
+        m_pTitle = new QLabel(this);
+        m_pTitle->setWordWrap(true);                    // 20261011 ZJH 窄了折行（在滚动区里，不撑窗口）
+        QFont f = m_pTitle->font();
+        f.setBold(true);
+        m_pTitle->setFont(f);
+        pTop->addWidget(m_pTitle, 1);
+        m_pStatus = new QLabel(this);
+        pTop->addWidget(m_pStatus);
+        pLayout->addLayout(pTop);
+        m_pLine = new QLabel(this);                     // 20261011 ZJH 位置 · 挂法
+        m_pLine->setWordWrap(true);
+        pLayout->addWidget(m_pLine);
+        m_pWhy = new QLabel(this);                      // 20261011 ZJH 原因
+        m_pWhy->setWordWrap(true);
+        pLayout->addWidget(m_pWhy);
+        auto* pBtns = new QHBoxLayout();                // 20261011 ZJH 按钮行
+        pBtns->addStretch(1);
+        m_pMode = new QPushButton(QCoreApplication::translate("AsmStageBoard", "改挂法"), this);
+        m_pMode->setToolTip(QCoreApplication::translate("AsmStageBoard", "影响回复 ⇄ 只记录：影响回复挂在位置工位、判 NG 时拍照定位失败；只记录挂在记录工位、结果只进记录库与 NG 图"));
+        QObject::connect(m_pMode, &QPushButton::clicked, m_pMode, [fnToggle, strSlot] { if (fnToggle) fnToggle(strSlot); });
+        pBtns->addWidget(m_pMode);
+        m_pRemove = new QPushButton(this);
+        QObject::connect(m_pRemove, &QPushButton::clicked, m_pRemove, [fnRemove, strSlot] { if (fnRemove) fnRemove(strSlot); });
+        pBtns->addWidget(m_pRemove);
+        pLayout->addLayout(pBtns);
+        setArmed(false);   // 20261011 ZJH 「摘」的初始字
+        const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题：虚线边框（与主干卡片区分：卡槽可增删）
+        setStyleSheet(QStringLiteral("#asmSlotCard{border:1px dashed %1;border-radius:6px;background:%2;}").arg(t.colorBorder.name(), t.colorPanel.name()));   // i18n: skip（样式）
+        m_pLine->setStyleSheet(colorCss(t.colorTextDim));
+    }
+
+    // 20261011 ZJH 换内容
+    void setView(const AsmSlotCardView& v) {
+        m_view = v;
+        m_pTitle->setText(v.strTitle);
+        m_pLine->setText(v.strLine);
+        m_pStatus->setText(v.state.strStatus);
+        m_pStatus->setStyleSheet(colorCss(toneColor(v.state.eTone)));
+        m_pWhy->setText(v.state.strWhy);
+        m_pWhy->setVisible(!v.state.strWhy.isEmpty());
+        m_pWhy->setStyleSheet(colorCss(toneColor(v.state.eTone)));
+    }
+    // 20261011 ZJH 「摘」待确认：按钮换字、换琥珀色；不待确认时恢复
+    void setArmed(bool bOn) {
+        m_bArmed = bOn;
+        m_pRemove->setText(bOn ? QCoreApplication::translate("AsmStageBoard", "再点一次摘掉") : QCoreApplication::translate("AsmStageBoard", "摘"));
+        m_pRemove->setToolTip(QCoreApplication::translate("AsmStageBoard", "摘掉这个卡槽（它在挂载处工位里的参数一起删掉）：点一下待确认，3 秒内再点一次才摘"));
+        m_pRemove->setStyleSheet(bOn ? colorCss(toneColor(ResultTone::Warn)) : QString());
+    }
+    bool armed() const { return m_bArmed; }                       // 20261011 ZJH 正待确认
+    QString status() const { return m_view.state.strStatus; }     // 20261011 ZJH 状态词
+    // 20261011 ZJH 全文（用例读）
+    QString text() const {
+        QStringList lst{m_view.strTitle, m_view.strLine, m_view.state.strStatus};
+        if (!m_view.state.strWhy.isEmpty()) lst << m_view.state.strWhy;
+        return lst.join(QLatin1Char('\n'));
+    }
+
+private:
+    QString m_strSlot;                    // 20261011 ZJH 卡槽名
+    AsmSlotCardView m_view;               // 20261011 ZJH 当前内容
+    bool m_bArmed = false;                // 20261011 ZJH 「摘」待确认
+    QLabel* m_pTitle = nullptr;           // 20261011 ZJH 标题
+    QLabel* m_pStatus = nullptr;          // 20261011 ZJH 状态
+    QLabel* m_pLine = nullptr;            // 20261011 ZJH 位置 · 挂法
+    QLabel* m_pWhy = nullptr;             // 20261011 ZJH 原因
+    QPushButton* m_pMode = nullptr;       // 20261011 ZJH 改挂法
+    QPushButton* m_pRemove = nullptr;     // 20261011 ZJH 摘
+};
+
+// ============================ 挂卡槽的就地编辑行（20261011 ZJH Q2a-T11） ============================
+// 20261011 ZJH 「＋」展开的一行：工具（工具目录里能当检测用的：测量 / 读码识别 / 匹配）→ 位置 → 「影响回复」勾选（缺省按工具类别）→「挂上」/「取消」。
+// 主界面就地，不弹窗（用户 09-30「后面都用这种模式」）
+class AsmSlotEditor : public QFrame {
+public:
+    AsmSlotEditor(int nStage, const assembly::AssemblyDef& def, std::function<void(int)> fnConfirm, std::function<void()> fnCancel, QWidget* pParent)
+        : QFrame(pParent) {
+        setObjectName(QStringLiteral("asmSlotEditor"));
+        auto* pLayout = new QVBoxLayout(this);
+        pLayout->setContentsMargins(6, 6, 6, 6);
+        pLayout->setSpacing(4);
+        m_pTool = new QComboBox(this);                   // 20261011 ZJH 工具
+        m_pTool->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261011 ZJH 不按内容撑宽
+        m_pTool->setMinimumContentsLength(8);
+        for (const ToolInfo& ti : ToolCatalog::all()) {
+            // 20261011 ZJH 只列能当检测用的：测量（含缺陷、深度学习）、读码识别、匹配（有无）；缺省隐藏的不列
+            if (ti.bHiddenByDefault) continue;
+            if (ti.category != ToolCategory::Measure && ti.category != ToolCategory::Code && ti.category != ToolCategory::Match) continue;
+            m_pTool->addItem(ti.strDisplay, ti.strType);
+        }
+        pLayout->addWidget(m_pTool);
+        m_pPos = new QComboBox(this);                    // 20261011 ZJH 位置
+        m_pPos->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        m_pPos->setMinimumContentsLength(6);
+        for (const assembly::AsmPosition& p : def.vecPositions) m_pPos->addItem(QStringLiteral("%1（%2）").arg(p.strName, assembly::roleText(p.eRole)), p.strName);   // i18n: skip（数据 + 已译用途）
+        m_pPos->setCurrentIndex(std::max(0, m_pPos->findData(asmSlotDefaultPosition(def))));   // 20261011 ZJH 缺省：第一个对象位置
+        pLayout->addWidget(m_pPos);
+        m_pAffect = new QCheckBox(QCoreApplication::translate("AsmStageBoard", "影响回复（判 NG 时拍照定位失败）"), this);
+        m_pAffect->setToolTip(QCoreApplication::translate("AsmStageBoard", "勾上：挂进位置工位，判 NG 时这个位置拍照定位失败、动作回「卡槽判 NG」；不勾：挂进记录工位，结果只进记录库与 NG 图"));
+        pLayout->addWidget(m_pAffect);
+        // 20261011 ZJH 换工具：挂法回到这个工具的缺省（读码识别类影响回复，其余只记录）
+        QObject::connect(m_pTool, &QComboBox::currentIndexChanged, m_pTool, [this] {
+            m_pAffect->setChecked(asmSlotDefaultMode(m_pTool->currentData().toString()) == assembly::AsmSlotMode::Affect);
+        });
+        m_pAffect->setChecked(asmSlotDefaultMode(m_pTool->currentData().toString()) == assembly::AsmSlotMode::Affect);
+        auto* pBtns = new QHBoxLayout();
+        pBtns->addStretch(1);
+        m_pOk = new QPushButton(QCoreApplication::translate("AsmStageBoard", "挂上"), this);
+        QObject::connect(m_pOk, &QPushButton::clicked, m_pOk, [fnConfirm, nStage] { if (fnConfirm) fnConfirm(nStage); });
+        pBtns->addWidget(m_pOk);
+        auto* pCancel = new QPushButton(QCoreApplication::translate("AsmStageBoard", "取消"), this);
+        QObject::connect(pCancel, &QPushButton::clicked, pCancel, [fnCancel] { if (fnCancel) fnCancel(); });
+        pBtns->addWidget(pCancel);
+        pLayout->addLayout(pBtns);
+        const ThemeTokens& t = Theme::instance().tokens();
+        setStyleSheet(QStringLiteral("#asmSlotEditor{border:1px solid %1;border-radius:6px;}").arg(t.colorAccent.name()));   // i18n: skip（样式）
+    }
+    QString toolType() const { return m_pTool->currentData().toString(); }       // 20261011 ZJH 选的工具
+    QString toolDisplay() const { return m_pTool->currentText(); }               // 20261011 ZJH 它的显示名
+    QString position() const { return m_pPos->currentData().toString(); }        // 20261011 ZJH 选的位置
+    bool affect() const { return m_pAffect->isChecked(); }                       // 20261011 ZJH 影响回复
+    bool setTool(const QString& strType) {                                       // 20261011 ZJH 选工具（不在目录里返回假）
+        const int n = m_pTool->findData(strType);
+        if (n < 0) return false;
+        m_pTool->setCurrentIndex(n);
+        return true;
+    }
+    bool setPosition(const QString& strPos) {                                    // 20261011 ZJH 选位置
+        const int n = m_pPos->findData(strPos);
+        if (n < 0) return false;
+        m_pPos->setCurrentIndex(n);
+        return true;
+    }
+    void setAffect(bool bOn) { m_pAffect->setChecked(bOn); }                     // 20261011 ZJH 挂法
+    void pressOk() { m_pOk->click(); }                                           // 20261011 ZJH 按「挂上」（与用户点同一条路）
+
+private:
+    QComboBox* m_pTool = nullptr;     // 20261011 ZJH 工具
+    QComboBox* m_pPos = nullptr;      // 20261011 ZJH 位置
+    QCheckBox* m_pAffect = nullptr;   // 20261011 ZJH 影响回复
+    QPushButton* m_pOk = nullptr;     // 20261011 ZJH 挂上
+};
+
 // ============================ 阶段板 ============================
 
 AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
@@ -202,10 +361,19 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
         }
         return m_hooks.fnApplyTable(m_strStation, def.vecPositions, pErr);   // 20261010 ZJH 评审 I2：只交位置行
     });
+    // 20261011 ZJH Q2a-T11（Q1 M10）应用被拒时问中枢忙不忙：忙就留着改动、动作结束自己生效
+    m_pTable->setBusyFn([this] { return m_hooks.fnStatus && !m_strStation.isEmpty() && m_hooks.fnStatus(m_strStation).bBusy; });
     pLayout->addWidget(m_pTable);
     m_pPoll = new QTimer(this);                                            // 20261010 ZJH 上屏时取状态
     m_pPoll->setInterval(kPollMs);
     connect(m_pPoll, &QTimer::timeout, this, &AsmStageBoard::refreshNow);
+    m_pSlotArm = new QTimer(this);                                         // 20261011 ZJH Q2a-T11 「摘」待确认 3 秒自清
+    m_pSlotArm->setSingleShot(true);
+    m_pSlotArm->setInterval(kArmMs);
+    connect(m_pSlotArm, &QTimer::timeout, this, [this] {
+        m_strArmedSlot.clear();   // 20261011 ZJH 作废
+        refreshSlotCards();       // 20261011 ZJH 按钮字恢复
+    });
     // 20261010 ZJH 换主题：卡片与列的边框、语气色跟着换（重建一次最省事，卡片内容随后按缓存的状态写回）
     connect(&Theme::instance(), &Theme::changed, this, [this] {
         rebuildColumns();
@@ -251,6 +419,9 @@ void AsmStageBoard::rebuildColumns() {
     m_mapCards.clear();     // 20261010 ZJH 旧卡片随旧容器一起删
     m_lstCardOrder.clear();
     m_lstGates.clear();
+    m_mapSlotCards.clear();    // 20261011 ZJH Q2a-T11 卡槽卡片、「＋」、编辑行同样随旧容器删
+    m_mapSlotAdd.clear();
+    m_mapSlotEditor.clear();
     const ThemeTokens& t = Theme::instance().tokens();   // 20261010 ZJH 主题
     auto* pInner = new QWidget();                        // 20261010 ZJH 新容器（setWidget 会删掉旧的）
     auto* pV = new QVBoxLayout(pInner);
@@ -306,8 +477,13 @@ void AsmStageBoard::rebuildColumns() {
                 pColV->addWidget(pCard);
             }
         }
-        // 20261010 ZJH 卡槽占位（虚线框）
-        if (!col.strSlotNote.isEmpty()) {
+        // 20261010 ZJH 卡槽占位（虚线框）。20261011 ZJH Q2a-T11 阶段 1 / 4 有卡槽区时，没卡槽才摆这句说明
+        const bool bSlotStage = (col.nStage == 1 || col.nStage == 4);   // 20261011 ZJH 能挂卡槽的列
+        bool bHasSlot = false;                                           // 20261011 ZJH 这一列挂了卡槽
+        for (const assembly::AsmSlot& s : m_def.vecSlots) {
+            if (s.nStage == col.nStage) bHasSlot = true;
+        }
+        if (!col.strSlotNote.isEmpty() && !bHasSlot) {
             auto* pSlot = new QLabel(col.strSlotNote, pCol);
             pSlot->setWordWrap(true);
             pSlot->setAlignment(Qt::AlignCenter);
@@ -315,6 +491,7 @@ void AsmStageBoard::rebuildColumns() {
             pSlot->setStyleSheet(QStringLiteral("QLabel{border:1px dashed %1;border-radius:6px;%2}").arg(t.colorBorder.name(), colorCss(t.colorTextDim)));   // i18n: skip（样式）
             pColV->addWidget(pSlot);
         }
+        if (bSlotStage) buildSlotArea(col.nStage, pCol, pColV);   // 20261011 ZJH Q2a-T11 卡槽卡片 + 「＋」
         pColV->addStretch(1);
         pCols->addWidget(pCol, 1);
     }
@@ -382,6 +559,7 @@ void AsmStageBoard::refreshCards() {
         // 20261011 ZJH Q2a-T8 本轮已开跑的节点逐段亮起（Q1 M5）：m_view.lstLive 为空时同原来
         it.value()->setContent(asmCardState(it.key(), pLast, m_view.lstLive), asmCardLines(it.key(), m_view, pLast));
     }
+    refreshSlotCards();   // 20261011 ZJH Q2a-T11 卡槽卡片跟上
 }
 
 void AsmStageBoard::onAction(assembly::AsmAction eAction) {
@@ -495,6 +673,177 @@ bool AsmStageBoard::pressCard(const QString& strNode) {
     QMouseEvent ev(QEvent::MouseButtonPress, pt, pCard->mapToGlobal(pt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(pCard, &ev);           // 20261011 ZJH 与真鼠标同一条路（同步投递）
     return true;
+}
+
+// ============================ 卡槽区（20261011 ZJH Q2a-T11） ============================
+
+void AsmStageBoard::setBriefFn(BriefFn fn) {
+    m_fnBrief = std::move(fn);   // 20261011 ZJH 换上
+    refreshSlotCards();          // 20261011 ZJH 立刻按它摆一次
+}
+
+void AsmStageBoard::buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV) {
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
+    auto* pTitle = new QLabel(tr("卡槽"), pCol);          // 20261011 ZJH 小标题
+    pTitle->setStyleSheet(colorCss(t.colorTextDim));
+    pColV->addWidget(pTitle);
+    // 20261011 ZJH 卡片两个按钮：只交给阶段板（排队改方案）
+    auto fnToggle = [this](const QString& strSlot) { onSlotModeToggled(strSlot); };
+    auto fnRemove = [this](const QString& strSlot) { onSlotRemovePressed(strSlot); };
+    for (const assembly::AsmSlot& s : m_def.vecSlots) {
+        if (s.nStage != nStage) continue;   // 20261011 ZJH 别的阶段
+        auto* pCard = new AsmSlotCard(s.strName, fnToggle, fnRemove, pCol);
+        m_mapSlotCards.insert(s.strName, pCard);
+        pColV->addWidget(pCard);
+    }
+    // 20261011 ZJH 「＋」：展开就地编辑行
+    auto* pAdd = new QPushButton(tr("＋ 挂卡槽"), pCol);
+    pAdd->setToolTip(nStage == 1 ? tr("来料预检：拍目标 / 拍对象时跑（复检、标定走位时不跑）")
+                                 : tr("贴后质检：只在复检时跑"));
+    m_mapSlotAdd.insert(nStage, pAdd);
+    pColV->addWidget(pAdd);
+    auto* pEditor = new AsmSlotEditor(nStage, m_def, [this](int n) { onSlotAddConfirmed(n); },
+                                      [this, nStage] {
+                                          if (AsmSlotEditor* p = m_mapSlotEditor.value(nStage)) p->hide();   // 20261011 ZJH 取消：收起
+                                      },
+                                      pCol);
+    pEditor->hide();   // 20261011 ZJH 缺省收起
+    m_mapSlotEditor.insert(nStage, pEditor);
+    pColV->addWidget(pEditor);
+    connect(pAdd, &QPushButton::clicked, this, [this, nStage] {
+        if (AsmSlotEditor* p = m_mapSlotEditor.value(nStage)) p->setVisible(!p->isVisible());   // 20261011 ZJH 再点一次收起
+    });
+}
+
+void AsmStageBoard::refreshSlotCards() {
+    for (const assembly::AsmSlot& s : m_def.vecSlots) {
+        AsmSlotCard* pCard = m_mapSlotCards.value(s.strName);   // 20261011 ZJH 卡片
+        if (!pCard) continue;
+        vision::NodeBrief b;   // 20261011 ZJH 挂载处工位最近一条记录里这个节点
+        const bool bHas = m_fnBrief && m_fnBrief(asmSlotHost(m_strStation, m_def, s), s.strName, &b);
+        pCard->setView(asmSlotCard(s, ToolCatalog::info(s.strToolType).strDisplay, bHas ? &b : nullptr));
+        pCard->setArmed(s.strName == m_strArmedSlot);   // 20261011 ZJH 「摘」待确认
+    }
+}
+
+void AsmStageBoard::requestSlots(const QVector<assembly::AsmSlot>& vecSlots, const QString& strOkHint) {
+    // 20261011 ZJH 排到事件处理完之后：改方案会让宿主重排卡片（setWidget 删掉旧容器），点按钮的处理函数此刻还在栈上（同 Q1 M8）
+    QMetaObject::invokeMethod(this, [this, vecSlots, strOkHint] { applySlots(vecSlots, strOkHint); }, Qt::QueuedConnection);
+}
+
+void AsmStageBoard::applySlots(const QVector<assembly::AsmSlot>& vecSlots, const QString& strOkHint) {
+    // 20261011 ZJH 没接改卡槽入口：说清楚
+    if (!m_hooks.fnApplySlots) {
+        setHint(tr("没接上：组合根没给改卡槽入口"), true);
+        return;
+    }
+    QString strErr;   // 20261011 ZJH 没改成的原因 / 改成了但附带的告警
+    if (!m_hooks.fnApplySlots(m_strStation, vecSlots, &strErr)) {
+        setHint(tr("卡槽没改成：%1").arg(strErr), true);   // 20261011 ZJH 方案原样（忙时拒、校验不过……）
+        return;
+    }
+    setHint(strErr.isEmpty() ? strOkHint : tr("%1；但：%2").arg(strOkHint, strErr), !strErr.isEmpty());
+}
+
+void AsmStageBoard::onSlotAddConfirmed(int nStage) {
+    AsmSlotEditor* pEditor = m_mapSlotEditor.value(nStage);   // 20261011 ZJH 这一列的编辑行
+    if (!pEditor || pEditor->toolType().isEmpty() || pEditor->position().isEmpty()) {
+        setHint(tr("挂不上：没选工具或位置"), true);
+        return;
+    }
+    assembly::AsmSlot s;                                                    // 20261011 ZJH 新卡槽
+    s.strName = asmSlotNewName(m_def, pEditor->toolDisplay());             // 20261011 ZJH 缺省名 = 工具显示名（撞名加序号）
+    s.nStage = nStage;
+    s.strPosition = pEditor->position();
+    s.strToolType = pEditor->toolType();
+    s.eMode = pEditor->affect() ? assembly::AsmSlotMode::Affect : assembly::AsmSlotMode::Record;
+    QVector<assembly::AsmSlot> vec = m_def.vecSlots;                       // 20261011 ZJH 新的卡槽表
+    vec.push_back(s);
+    pEditor->hide();                                                       // 20261011 ZJH 收起
+    requestSlots(vec, asmSlotMountedHint(m_def, s));                       // 20261011 ZJH 挂上之后的提示（输入图、跟随）
+}
+
+void AsmStageBoard::onSlotModeToggled(const QString& strSlot) {
+    QVector<assembly::AsmSlot> vec = m_def.vecSlots;   // 20261011 ZJH 新的卡槽表
+    for (assembly::AsmSlot& s : vec) {
+        if (s.strName != strSlot) continue;
+        s.eMode = s.eMode == assembly::AsmSlotMode::Affect ? assembly::AsmSlotMode::Record : assembly::AsmSlotMode::Affect;   // 20261011 ZJH 翻过来
+        requestSlots(vec, asmSlotMountedHint(m_def, s));
+        return;
+    }
+}
+
+void AsmStageBoard::onSlotRemovePressed(const QString& strSlot) {
+    // 20261011 ZJH 第一下（或换了一个卡槽）：待确认 3 秒，按钮换字
+    if (m_strArmedSlot != strSlot || !m_pSlotArm->isActive()) {
+        m_strArmedSlot = strSlot;
+        m_pSlotArm->start();
+        refreshSlotCards();
+        setHint(tr("再点一次「摘」才摘掉卡槽「%1」（3 秒内）").arg(strSlot), false);
+        return;
+    }
+    // 20261011 ZJH 3 秒内第二下：摘
+    m_strArmedSlot.clear();
+    m_pSlotArm->stop();
+    QVector<assembly::AsmSlot> vec;   // 20261011 ZJH 去掉它的卡槽表
+    for (const assembly::AsmSlot& s : m_def.vecSlots) {
+        if (s.strName != strSlot) vec.push_back(s);
+    }
+    refreshSlotCards();
+    requestSlots(vec, tr("已摘掉卡槽「%1」").arg(strSlot));
+}
+
+bool AsmStageBoard::canAddSlot(int nStage) const { return m_mapSlotAdd.contains(nStage); }   // 20261011 ZJH 只阶段 1 / 4 有「＋」
+
+bool AsmStageBoard::addSlot(int nStage, const QString& strToolType, const QString& strPosition, int nMode) {
+    QPushButton* pAdd = m_mapSlotAdd.value(nStage);              // 20261011 ZJH 「＋」
+    AsmSlotEditor* pEditor = m_mapSlotEditor.value(nStage);      // 20261011 ZJH 编辑行
+    if (!pAdd || !pEditor) return false;                         // 20261011 ZJH 这一列不能挂
+    if (pEditor->isHidden()) pAdd->click();                      // 20261011 ZJH 按「＋」展开（与用户点同一条路）
+    if (!pEditor->setTool(strToolType)) return false;            // 20261011 ZJH 目录里没有这个工具
+    if (!strPosition.isEmpty() && !pEditor->setPosition(strPosition)) return false;   // 20261011 ZJH 没有这个位置
+    if (nMode >= 0) pEditor->setAffect(nMode == static_cast<int>(assembly::AsmSlotMode::Affect));   // 20261011 ZJH 指定挂法
+    pEditor->pressOk();                                          // 20261011 ZJH 按「挂上」
+    return true;
+}
+
+QStringList AsmStageBoard::slotCards(int nStage) const {
+    QStringList lst;   // 20261011 ZJH 卡槽表顺序
+    for (const assembly::AsmSlot& s : m_def.vecSlots) {
+        if (s.nStage == nStage && m_mapSlotCards.contains(s.strName)) lst << s.strName;
+    }
+    return lst;
+}
+
+QString AsmStageBoard::slotCardText(const QString& strSlot) const {
+    const AsmSlotCard* p = m_mapSlotCards.value(strSlot);   // 20261011 ZJH 卡片
+    return p ? p->text() : QString();
+}
+
+QString AsmStageBoard::slotCardStatus(const QString& strSlot) const {
+    const AsmSlotCard* p = m_mapSlotCards.value(strSlot);   // 20261011 ZJH 卡片
+    return p ? p->status() : QString();
+}
+
+bool AsmStageBoard::toggleSlotMode(const QString& strSlot) {
+    if (!m_mapSlotCards.contains(strSlot)) return false;   // 20261011 ZJH 没有这张卡片
+    onSlotModeToggled(strSlot);                             // 20261011 ZJH 与按卡片上的「改挂法」同一条路
+    return true;
+}
+
+bool AsmStageBoard::pressSlotRemove(const QString& strSlot) {
+    if (!m_mapSlotCards.contains(strSlot)) return false;   // 20261011 ZJH 没有这张卡片
+    onSlotRemovePressed(strSlot);                           // 20261011 ZJH 与按卡片上的「摘」同一条路
+    return true;
+}
+
+bool AsmStageBoard::slotRemoveArmed(const QString& strSlot) const {
+    const AsmSlotCard* p = m_mapSlotCards.value(strSlot);   // 20261011 ZJH 卡片
+    return p && p->armed();
+}
+
+bool AsmStageBoard::removeSlot(const QString& strSlot) {
+    return pressSlotRemove(strSlot) && pressSlotRemove(strSlot);   // 20261011 ZJH 连按两下
 }
 
 }  // namespace quartz::ui

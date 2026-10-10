@@ -323,4 +323,19 @@ bool applySlotTable(vision::Solution* pSol, const QString& strAsm, const QVector
     return true;   // 20261011 ZJH 成功
 }
 
+bool assemblyPartStation(const vision::Solution& sol, const QString& strStation, QStringList* pFixedNodes) {
+    // 20261011 ZJH 逐个装配工位看：位置表里哪个位置的位置工位 / 记录工位是它
+    for (const vision::StationDef& st : sol.stations) {
+        if (!vision::isAssemblyStation(st)) continue;   // 20261011 ZJH 普通工位
+        AssemblyDef def;
+        if (!assemblyDefOf(st, &def, nullptr)) continue;   // 20261011 ZJH 读不出：不认
+        for (const AsmPosition& p : def.vecPositions) {
+            if (p.strStation != strStation && recordStationName(st.strName, p.strName) != strStation) continue;
+            if (pFixedNodes) *pFixedNodes = QStringList{slotnode::kImage, p.strMarkNode};   // 20261011 ZJH 图像源、定位节点
+            return true;   // 20261011 ZJH 是
+        }
+    }
+    return false;   // 20261011 ZJH 不是
+}
+
 }   // namespace quartz::assembly

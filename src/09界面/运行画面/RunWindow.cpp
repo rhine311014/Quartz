@@ -152,6 +152,18 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAsmTrace->hide();
     m_pAsmInspector = new AsmInspector(this);   // 20261011 ZJH Q2a-T8：检查器（装配工位时才进右栏页签）
     m_pAsmInspector->hide();
+    // 20261011 ZJH Q2a-T11 卡槽卡片的结论：挂载处工位（位置工位 / 记录工位）最近一条记录里这个节点的简报。
+    // m_mapLatest 对每个工位都留最近一条（不管选没选中），过了拓扑闸才进来，节点名一定是现行流程里的
+    m_pAsmBoard->setBriefFn([this](const QString& strStation, const QString& strNode, quartz::vision::NodeBrief* pOut) {
+        const auto it = m_mapLatest.constFind(strStation);   // 20261011 ZJH 这个工位最近一条
+        if (it == m_mapLatest.constEnd() || !it->pDisplay) return false;   // 20261011 ZJH 还没有 / 只带计数
+        for (const quartz::vision::NodeBrief& b : it->pDisplay->nodes) {
+            if (b.strNode != strNode) continue;
+            if (pOut) *pOut = b;   // 20261011 ZJH 交回
+            return true;
+        }
+        return false;   // 20261011 ZJH 记录里没有它（卡槽刚挂上、还没跑过）
+    });
     // 20261010 ZJH 点卡片 → 编辑器选中这个节点（右栏属性面板随之显示它，改了就生效）。编辑器没接管（无头 / 测试宿主）就只高亮
     connect(m_pAsmBoard, &AsmStageBoard::nodeActivated, this, [this](const QString& strStation, const QString& strNode) {
         if (m_pFlowEditor) m_pFlowEditor->focusNode(strStation, strNode);

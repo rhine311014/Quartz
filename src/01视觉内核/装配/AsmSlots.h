@@ -55,4 +55,8 @@ bool syncSlotStations(vision::Solution* pSol, const QString& strAsm, const Assem
 // 20261011 ZJH 改卡槽表：取方案现行定义、只换卡槽表 → 校验 → 对齐工位 → 写回定义 → 置脏 → 记审计。任何一步失败方案原样不动
 bool applySlotTable(vision::Solution* pSol, const QString& strAsm, const QVector<AsmSlot>& vecSlots, AsmSlotChange* pChange, QString* pErr);
 
+// 20261011 ZJH Q2a-T11（设计 §6）：这个工位是不是某个装配工位的位置工位 / 记录工位；是的话 pFixedNodes 交回它由装配生成的固定节点
+//（图像源、定位节点）。编辑器据此给这些节点与卡槽区节点加结构锁（删、改名、停用拒绝；参数照改）
+bool assemblyPartStation(const vision::Solution& sol, const QString& strStation, QStringList* pFixedNodes);
+
 }   // namespace quartz::assembly

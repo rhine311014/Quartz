@@ -58,6 +58,9 @@ struct AssemblyHooks {
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
     // 20261011 ZJH Q2a-T8 最近的审计行（原样；检查器自己挑这个工位这个节点的参数改动）
     std::function<QStringList(const QString& strStation, const QString& strNode)> fnAudit;
+    // 20261011 ZJH Q2a-T11 改卡槽表（设计 §6：挂 / 摘 / 改挂法）。与改位置表同一套：忙时拒（方案不动）→ 改卡槽表、挂进位置工位 / 记录工位、记审计 → 全量重装 → 重铺。
+    // 返回真 = 卡槽表已进方案（*pErr 非空时是附带告警，例如重装没成）
+    std::function<bool(const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots, QString* pErr)> fnApplySlots;
 };
 
 }  // namespace quartz::ui

@@ -32,6 +32,8 @@ public:
 
     explicit AsmPositionTable(QWidget* pParent = nullptr);
     void setApplyFn(ApplyFn fn);                       // 20261010 ZJH 阶段板接到组合根的 fnApplyTable
+    // 20261011 ZJH Q2a-T11（Q1 M10）中枢此刻忙不忙：应用被拒时问它——忙就把改动留着、停手定时器重启，动作一结束自己生效
+    void setBusyFn(std::function<bool()> fn);
     void setCameras(const QStringList& lstCameras);    // 20261010 ZJH 相机下拉的候选（方案 cameras 段的名字）
     // 20261010 ZJH 换工位 / 方案里的定义变了：换了工位丢掉没应用的改动；同一工位正在改时只记下方案那一份、不覆盖用户的改动
     void setDef(const QString& strStation, const assembly::AssemblyDef& def);
@@ -41,7 +43,10 @@ public:
     bool canAddRow() const;                            // 「加一行」能不能按（< 16）
     bool canRemoveRow() const;                         // 「删这一行」能不能按（> 1）
     bool addRow();                                     // 按「加一行」
-    bool removeRow(int nRow);                          // 选中第 nRow 行再按「删这一行」
+    bool removeRow(int nRow);                          // 选中第 nRow 行再连按两下「删这一行」（20261011 ZJH Q2a-T11：删要再点一次确认）
+    bool pressRemove(int nRow);                        // 20261011 ZJH Q2a-T11（Q1 M10）选中第 nRow 行按一下「删这一行」：第一下待确认（按钮变字变色 3 s），同一行 3 s 内再按才删
+    bool removeArmed() const;                          // 20261011 ZJH 「删这一行」正待确认
+    QString removeButtonText() const;                  // 20261011 ZJH 「删这一行」按钮上此刻的字
     bool setName(int nRow, const QString& strName);    // 改位置名
     bool setCamera(int nRow, const QString& strCam);   // 选相机
     bool setRole(int nRow, assembly::AsmRole eRole);   // 选用途
@@ -67,6 +72,9 @@ private:
     void setStatus(const QString& strText, bool bError);   // 20261010 ZJH 状态行
     QString newRowName() const;                        // 20261010 ZJH 新行的位置名（不重名）
     bool isNewRow(int nRow) const;                     // 20261010 ZJH 这一行是方案里还没有的（位置工位名按位置名起）
+    void onRemoveClicked();                            // 20261011 ZJH Q2a-T11 按了「删这一行」：待确认 / 删
+    void doRemoveRow(int nRow);                        // 20261011 ZJH Q2a-T11 真删一行
+    void setRemoveArmed(int nRow);                     // 20261011 ZJH Q2a-T11 待确认第 nRow 行（−1 = 不待确认，按钮复原）
 
     QString m_strStation;                         // 20261010 ZJH 当前装配工位
     QVector<assembly::AsmPosition> m_vecRows;     // 20261010 ZJH 表上这一份（含没应用的改动）——只有位置行，别的字段一律取方案那一份
@@ -82,6 +90,9 @@ private:
     QPushButton* m_pRemove = nullptr;      // 20261010 ZJH 删这一行
     ElidedChip* m_pStatus = nullptr;       // 20261010 ZJH 状态行（会让路）
     QTimer* m_pDebounce = nullptr;         // 20261010 ZJH 停手定时器
+    std::function<bool()> m_fnBusy;        // 20261011 ZJH Q2a-T11 中枢忙不忙
+    int m_nArmedRow = -1;                  // 20261011 ZJH Q2a-T11 「删这一行」待确认的行（−1 = 没有）
+    QTimer* m_pArm = nullptr;              // 20261011 ZJH Q2a-T11 待确认 3 s 自清
 };
 
 }  // namespace quartz::ui

@@ -1,4 +1,5 @@
 #include "FlowEditController.h"
+#include "AsmSlots.h"   // 20261011 ZJH Q2a-T11 装配的位置工位 / 记录工位：固定节点与卡槽区节点加结构锁
 #include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
 
 #include "RecipeManager.h"
@@ -1478,6 +1479,18 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_strStructLock = (pDef && vision::isAssemblyStation(*pDef))
                           ? tr("装配主干是锁定的：结构由拍照位置表生成，这里只能改参数（点阶段板上的卡片）")
                           : QString();
+    // 20261011 ZJH Q2a-T11（设计 §6）：装配的位置工位 / 记录工位——图像源、定位节点与卡槽区节点加结构锁（删、改名、停用、删连进它们的线都拒；
+    // 参数照改；卡槽在阶段板上挂 / 摘）。现场自己加的节点不受影响
+    QStringList lstFixed;   // 20261011 ZJH 固定节点（图像源、定位节点）
+    if (pDef && assembly::assemblyPartStation(m_solution, strStation, &lstFixed)) {
+        m_pCanvas->setNodeLockFn([this, lstFixed](const QString& strNode) -> QString {
+            const vision::FlowNode* pNode = m_model.flow().node(strNode);   // 20261011 ZJH 草稿里的这个节点
+            if (!lstFixed.contains(strNode) && !(pNode && assembly::isSlotAreaNode(*pNode))) return QString();   // 20261011 ZJH 现场自己的：不锁
+            return tr("「%1」由装配生成（位置工位的图像源、定位节点与卡槽区）：这里只能改参数，卡槽在阶段板上挂 / 摘").arg(strNode);
+        });
+    } else {
+        m_pCanvas->setNodeLockFn({});   // 20261011 ZJH 普通工位：不锁
+    }
     if (pDef) {
         m_model.load(pDef->flow, m_registry);
     } else {

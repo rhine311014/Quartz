@@ -462,3 +462,99 @@ TEST_CASE("Q2a-T8 检查器: 附加内容——判定节点列超限值；拍照
     CHECK(strHead.contains(QStringLiteral("上游没算成")));
     CHECK(eTone == ResultTone::Ng);
 }
+
+namespace {
+
+// 20261011 ZJH Q2a-T11 造一个卡槽
+qa::AsmSlot boardSlot(const QString& strName, int nStage, const QString& strPos, const QString& strType, qa::AsmSlotMode eMode) {
+    qa::AsmSlot s;             // 20261011 ZJH 结果
+    s.strName = strName;
+    s.nStage = nStage;
+    s.strPosition = strPos;
+    s.strToolType = strType;
+    s.eMode = eMode;
+    return s;                  // 20261011 ZJH 交回
+}
+
+// 20261011 ZJH Q2a-T11 两点四位置（目标1 / 对象1 / 目标2 / 对象2，位置工位按生成规则起名）
+qa::AssemblyDef boardSlotDef() {
+    qa::AssemblyDef d;
+    for (int p = 1; p <= 2; ++p) {
+        for (bool bTarget : {true, false}) {
+            qa::AsmPosition pos;
+            pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+            pos.strCamera = QStringLiteral("相机%1").arg(p);
+            pos.eRole = bTarget ? qa::AsmRole::Target : qa::AsmRole::Object;
+            pos.nPoint = p;
+            pos.strStation = QStringLiteral("装配1·") + pos.strName;
+            d.vecPositions.push_back(pos);
+        }
+    }
+    return d;
+}
+
+}   // namespace
+
+TEST_CASE("Q2a-T11 卡槽卡片：标题「卡槽名 · 工具」、一行位置与挂法；状态取挂载处工位最近一条记录里这个节点——没有「—」、跳过、OK、NG 带原因、失败") {
+    const qa::AsmSlot s = boardSlot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), qa::AsmSlotMode::Affect);
+    AsmSlotCardView v = asmSlotCard(s, QStringLiteral("二维码"), nullptr);
+    CHECK(v.strTitle == QStringLiteral("读码 · 二维码"));
+    CHECK(v.strLine.contains(QStringLiteral("对象1")));
+    CHECK(v.strLine.contains(QStringLiteral("影响回复")));
+    CHECK(v.state.strStatus == QStringLiteral("—"));
+    CHECK(v.state.eTone == ResultTone::Dim);
+    quartz::vision::NodeBrief b;   // 20261011 ZJH 挂载处工位最近一条记录里的这个节点
+    b.strNode = QStringLiteral("读码");
+    b.status = quartz::abi::ToolStatus::Ok;
+    b.bOk = false;
+    b.strError = QStringLiteral("读不到码");
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("NG"));
+    CHECK(v.state.eTone == ResultTone::Ng);
+    CHECK(v.state.strWhy.contains(QStringLiteral("读不到码")));
+    b.bOk = true;
+    b.strError.clear();
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("OK"));
+    CHECK(v.state.eTone == ResultTone::Ok);
+    b.status = quartz::abi::ToolStatus::Skipped;
+    b.skipReason = quartz::vision::SkipReason::Branch;
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("跳过"));
+    CHECK(v.state.eTone == ResultTone::Dim);
+    b.status = quartz::abi::ToolStatus::Failed;
+    b.bOk = false;
+    b.strError = QStringLiteral("没有输入图");
+    v = asmSlotCard(s, QStringLiteral("二维码"), &b);
+    CHECK(v.state.strStatus == QStringLiteral("失败"));
+    CHECK(v.state.eTone == ResultTone::Ng);
+    CHECK(v.state.strWhy.contains(QStringLiteral("没有输入图")));
+    const qa::AsmSlot r = boardSlot(QStringLiteral("缺陷"), 4, QStringLiteral("对象2"), QStringLiteral("Blob"), qa::AsmSlotMode::Record);
+    v = asmSlotCard(r, QStringLiteral("斑点"), nullptr);
+    CHECK(v.strLine.contains(QStringLiteral("对象2")));
+    CHECK(v.strLine.contains(QStringLiteral("只记录")));
+}
+
+TEST_CASE("Q2a-T11 新卡槽的缺省：名字 = 工具显示名（撞了卡槽名 / 固定节点名加序号）；挂法读码识别类影响回复、其余只记录；位置 = 第一个对象位置；挂载处工位；挂上的提示写明输入图与跟随") {
+    qa::AssemblyDef d = boardSlotDef();
+    CHECK(asmSlotDefaultPosition(d) == QStringLiteral("对象1"));
+    d.vecSlots = {boardSlot(QStringLiteral("二维码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), qa::AsmSlotMode::Affect)};
+    CHECK(asmSlotNewName(d, QStringLiteral("二维码")) == QStringLiteral("二维码2"));
+    CHECK(asmSlotNewName(d, QStringLiteral("斑点")) == QStringLiteral("斑点"));
+    CHECK(asmSlotNewName(d, QStringLiteral("Mark")) == QStringLiteral("Mark2"));             // 20261011 ZJH 定位节点名
+    CHECK(asmSlotNewName(d, qa::slotnode::kShotPhase) == qa::slotnode::kShotPhase + QStringLiteral("2"));
+    CHECK(asmSlotDefaultMode(QStringLiteral("DataCode")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("BarCode")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("Ocr")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("Blob")) == qa::AsmSlotMode::Record);
+    CHECK(asmSlotDefaultMode(QStringLiteral("Gray")) == qa::AsmSlotMode::Record);
+    const qa::AsmSlot a = boardSlot(QStringLiteral("读码"), 1, QStringLiteral("对象1"), QStringLiteral("DataCode"), qa::AsmSlotMode::Affect);
+    const qa::AsmSlot r = boardSlot(QStringLiteral("缺陷"), 1, QStringLiteral("对象1"), QStringLiteral("Blob"), qa::AsmSlotMode::Record);
+    CHECK(asmSlotHost(QStringLiteral("装配1"), d, a) == QStringLiteral("装配1·对象1"));
+    CHECK(asmSlotHost(QStringLiteral("装配1"), d, r) == QStringLiteral("装配1·对象1·记录"));
+    const QString strHint = asmSlotMountedHint(d, a);
+    CHECK(strHint.contains(QStringLiteral("对象1")));
+    CHECK(strHint.contains(QStringLiteral("图像源.image")));
+    CHECK(strHint.contains(QStringLiteral("Mark")));
+    CHECK(asmSlotMountedHint(d, r).contains(QStringLiteral("记录工位")));
+}

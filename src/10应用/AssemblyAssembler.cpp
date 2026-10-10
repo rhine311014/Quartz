@@ -280,6 +280,27 @@ bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const
     return true;   // 20261010 ZJH 表已进方案
 }
 
+bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots,
+                        assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261011 ZJH 成功时 *pErr 只装告警
+    // 20261011 ZJH ① 动作进行中：拒、方案不动（重装会把它中止）
+    if (pHub && pHub->busy()) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "动作进行中，跑完再改卡槽"));
+    // 20261011 ZJH ② 改卡槽表：校验、挂进位置工位 / 记录工位、写回定义、记审计；失败方案原样
+    assembly::AsmSlotChange chg;   // 20261011 ZJH 动了哪些工位（记日志）
+    QString strErr;                // 20261011 ZJH 失败原因
+    if (!assembly::applySlotTable(pSol, strStation, vecSlots, &chg, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("卡槽表 %1：%2 个卡槽；卡槽区变了 %3 个工位、新建记录工位 %4 个、删 %5 个")   // i18n: skip（日志）
+                            .arg(strStation).arg(vecSlots.size()).arg(chg.lstMounted.size()).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()));
+    // 20261011 ZJH ③ 全量重装：位置工位的流程变了、记录工位增删了。没成卡槽表照样留在方案里（返回真），告警交出去
+    if (hooks.fnReassemble) {
+        QString strRe;   // 20261011 ZJH 重装失败原因
+        if (!hooks.fnReassemble(&strRe) && pErr) *pErr = QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+    }
+    // 20261011 ZJH ④ 收尾：运行画面重铺、留在这个装配工位上
+    if (hooks.fnAfter) hooks.fnAfter();
+    return true;   // 20261011 ZJH 卡槽表已进方案
+}
+
 AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {
     for (const auto& p : m_vecSlots) {
         if (p->strStation == strStation) return p.get();
