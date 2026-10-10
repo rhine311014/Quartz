@@ -1717,6 +1717,51 @@
         </message>
     </context>
     <context>
+        <name>AsmPlcCodec</name>
+        <message>
+            <source>值 %1 放大 1000 倍后超出 32 位整数，写不进 PLC</source>
+            <translation>Value %1 times 1000 exceeds a 32-bit integer and cannot be written to the PLC</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmPlcMotion</name>
+        <message>
+            <source>写 PLC 地址 %1 失败：%2</source>
+            <translation>Writing PLC address %1 failed: %2</translation>
+        </message>
+        <message>
+            <source>运动被中止</source>
+            <translation>Motion aborted</translation>
+        </message>
+        <message>
+            <source>读到位信号失败：%1</source>
+            <translation>Reading the in-position signal failed: %1</translation>
+        </message>
+        <message>
+            <source>等 PLC 到位信号超时（地址 %1 应为 %2）</source>
+            <translation>Timed out waiting for the PLC in-position signal (address %1 should be %2)</translation>
+        </message>
+        <message>
+            <source>PLC 运动输出没有接通信通道</source>
+            <translation>PLC motion output has no communication channel</translation>
+        </message>
+        <message>
+            <source>写运动目标失败：%1</source>
+            <translation>Writing the motion target failed: %1</translation>
+        </message>
+        <message>
+            <source>读当前轴位失败：%1</source>
+            <translation>Reading the current axis position failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmPlcPoller</name>
+        <message>
+            <source>PLC 命令字轮询已经在跑</source>
+            <translation>PLC command polling is already running</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmRuntime</name>
         <message>
             <source>品种号 %1 越界（共 %2 个品种）</source>
@@ -1728,6 +1773,17 @@
         </message>
     </context>
     <context>
+        <name>AsmSimStage</name>
+        <message>
+            <source>仿真平台 %1 ms 内没到位</source>
+            <translation>Simulated stage did not reach position within %1 ms</translation>
+        </message>
+        <message>
+            <source>运动被中止</source>
+            <translation>Motion aborted</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmToolsAction</name>
         <message>
             <source>装配工位「%1」没有运行时（没有经装配器装配）</source>
@@ -1736,6 +1792,29 @@
         <message>
             <source>本轮没有动作（动作号 %1），五段都不跑</source>
             <translation>No action this cycle (action %1); no section runs</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmTriggerHub</name>
+        <message>
+            <source>未知动作 %1</source>
+            <translation>Unknown action %1</translation>
+        </message>
+        <message>
+            <source>触发中枢没有接上装配工位</source>
+            <translation>The trigger hub is not connected to an assembly station</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」正在执行上一个动作</source>
+            <translation>Assembly station "%1" is still running the previous action</translation>
+        </message>
+        <message>
+            <source>装配工位没接这一下：%1</source>
+            <translation>The assembly station did not accept the trigger: %1</translation>
+        </message>
+        <message>
+            <source>没有工位运行器</source>
+            <translation>No station runner</translation>
         </message>
     </context>
     <context>
