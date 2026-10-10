@@ -49,6 +49,7 @@ public:
     QString selectedNode() const { return m_strSelected; }
     QRectF boxOf(const QString& strNode) const;  // 某工具的方框（场景坐标，100% 缩放）
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
+    bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
     bool clickNode(const QString& strNode);      // 点一个工具（不在 = 假）
     void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
     bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
@@ -75,6 +76,7 @@ private:
     void applyZoom();                                  // 缩放变了：画布改尺寸、读数跟上
     void openFindBar(bool bOpen);                      // 展开 / 收起搜索条
     void runSearch();                                  // 按搜索框的词重算命中并选第一个
+    void refreshHits();                                // 20261011 ZJH Q2b 评审 C1：流程变了只重算命中、按名字保住当前下标；不选中、不发信号
     void selectHit();                                  // 选中当前命中并滚到可见
     void ensureVisible(const QString& strNode);        // 把某工具滚到可见
     QString nodeAt(const QPointF& ptWidget) const;     // 画布坐标下的工具（没有 = 空）

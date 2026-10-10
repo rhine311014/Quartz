@@ -824,6 +824,19 @@ int scenarioLayout2b() {
     fnCheckInspection("back");
     // 20261011 ZJH 预览条一直住在工作区里（只在启动时换父那一次）
     expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "preview never leaves the workspace");
+    // 20261011 ZJH Q2b 评审 C3 / I8：一个图像源下面挂 12 个吃图工具，选中图像源（后续卡片 12 张），窗口最小尺寸仍不超过台架窗口（1600×900）
+    {
+        QString strWhy;
+        const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+        for (int i = 0; i < 12; ++i) pRig->pEditor->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy);
+        pump(300);
+        pRig->pEditor->focusNode(kPlain, strSrc);
+        pump(300);
+        const QSize szMin = pRig->pWin->centralWidget() ? pRig->pWin->centralWidget()->minimumSizeHint() : QSize();
+        std::printf("info fanout minSize=%dx%d\n", szMin.width(), szMin.height());
+        expect(szMin.width() <= 1600 && szMin.height() <= 900, "fan-out selection keeps the window minimum within 1600x900",
+               QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+    }
     // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就存一张调机态截图（选中第一个工具；文档 / 人工看效果用，用例本身不依赖）
     const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
     if (!strShotDir.isEmpty()) {

@@ -924,7 +924,7 @@ void FlowCanvas::dropEvent(QDropEvent* pEvent) {
     pEvent->acceptProposedAction();
 }
 
-QString FlowCanvas::addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene) {
+QString FlowCanvas::addNodeAt(const QString& strType, const QString& strDisplay, const QPointF& ptScene, bool bSelect) {
     if (!m_pModel) return QString();
     // 20260914 ZJH M1-T7：经命令加（push 即执行）；名字从命令读——去重后的真实名字只有模型知道
     auto* pCmd = new AddNodeCommand(*m_pModel, strType, strDisplay, ptScene.x(), ptScene.y());
@@ -933,7 +933,7 @@ QString FlowCanvas::addNodeAt(const QString& strType, const QString& strDisplay,
     NodeItem* pItem = createNodeItem(strName, strType, ptScene);
     // 20260907 ZJH 新节点自动选中：拖进来之后下一步几乎必然是去右边改参数，省用户一次点击。
     // 锁定期不动选中——那正是这把锁的语义，加节点可以，抢走当前选中不行
-    if (!m_bSelectionLocked) {
+    if (!m_bSelectionLocked && bSelect) {   // 20261011 ZJH Q2b 评审 I1：插入宏里不选中（选中会触发同步，把半截状态写进方案）
         {
             const QSignalBlocker blocker(scene());
             scene()->clearSelection();
@@ -1626,7 +1626,7 @@ bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
     return true;
 }
 
-bool FlowCanvas::connectPlain(const QString& strFrom, const QString& strTo) {
+bool FlowCanvas::connectPlain(const QString& strFrom, const QString& strTo, std::function<bool()> fnKeepOnUndo) {
     if (!m_pModel) return false;   // 20261011 ZJH 防御
     // 20261011 ZJH 连进锁着的节点（卡槽、阶段门、定位节点）一律拒（同 connectWithBind）
     if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
@@ -1638,7 +1638,9 @@ bool FlowCanvas::connectPlain(const QString& strFrom, const QString& strTo) {
         emit rejected(strErr);
         return false;
     }
-    m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 20261011 ZJH 已经连上：第一次 redo 跳过（边加在末尾，不改目标已有的第一个前驱）
+    auto* pCmd = new ConnectCommand(*m_pModel, strFrom, strTo, true);   // 20261011 ZJH 已经连上：第一次 redo 跳过（边加在末尾，不改目标已有的第一个前驱）
+    if (fnKeepOnUndo) pCmd->setKeepOnUndo(std::move(fnKeepOnUndo));     // 20261011 ZJH Q2b 评审 I6：撤销时还有人读就不拆
+    m_pModel->pushCommand(pCmd);
     rebuildScene();          // 20261011 ZJH 图元跟上（藏着的画布也要对：它是选中来源）
     emit modelChanged();     // 20261011 ZJH 改了就生效：排同步
     return true;

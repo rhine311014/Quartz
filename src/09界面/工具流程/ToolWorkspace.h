@@ -55,6 +55,11 @@ public:
     bool addTriggerFrom(const QString& strSrc);           // 触发器「+」里选一项
     bool removeTriggerFrom(const QString& strSrc);        // 触发器页签右键「断开」
     bool activateCard(const QString& strNode);            // 双击卡片（不在卡片里 = 假）
+    // 20261011 ZJH Q2b 评审：重建计数与行内输入（与双击值同一条路）
+    int rebuildCount() const { return m_nRebuilds; }      // 页签与卡片整排重建过几次
+    bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）
+    bool numberEditing() const;                           // 行内输入框还开着
+    void cancelNumberEdit();                              // 关掉行内输入框、不提交（Esc）
 
 signals:
     void connectRequested(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField);   // 参数接到 源.字段
@@ -113,6 +118,11 @@ private:
     QFrame* m_pDropZone = nullptr;          // 放置区
     QLabel* m_pStatus = nullptr;            // 状态栏
     QLabel* m_pEmptyHint = nullptr;         // 没选工具时的一句话
+    int m_nRebuilds = 0;                    // 20261011 ZJH Q2b 评审：整排重建次数（用例看）
+    QPointer<QWidget> m_pNumberEdit;        // 20261011 ZJH Q2b 评审：开着的行内输入框
+    bool m_bRebuildPending = false;         // 20261011 ZJH Q2b 评审 C2：行内输入时来了新模型，等输入收尾再重建
+    void finishNumberEditing();             // 20261011 ZJH Q2b 评审 C2：行内输入收尾（提交或关掉）之后补做推迟的重建
+    QWidget* wrapHScroll(QWidget* pContent);   // 20261011 ZJH Q2b 评审 C3：把一排装进只横向滚动的区（最小宽度不随个数涨）
 };
 
 }  // namespace quartz::ui

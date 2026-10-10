@@ -251,3 +251,16 @@ TEST_CASE("Q2b-T2 断开后边的去留：因断开从数据变触发才删；�
     // 20261011 ZJH ⑤ 边本来就不在：不删
     CHECK_FALSE(edgeDropsAfterDisconnect(before, after, &reg(), QStringLiteral("图像源"), QStringLiteral("判定")));
 }
+
+TEST_CASE("Q2b 评审 I3 / I4：断开条件的源不删基准接力的边；触发候选不列条件节点（选条件 = 加门，不是加触发）") {
+    Flow before = demo();
+    before.nodes << mk(QStringLiteral("条件"), QStringLiteral("Condition")) << mk(QStringLiteral("卡尺B"), QStringLiteral("Caliper"));
+    before.node(QStringLiteral("条件"))->params.set(QStringLiteral("source"), QStringLiteral("形状匹配.score"));
+    link(before, QStringLiteral("形状匹配"), QStringLiteral("条件"));
+    link(before, QStringLiteral("条件"), QStringLiteral("卡尺B"));
+    Flow after = before;
+    after.node(QStringLiteral("条件"))->params.set(QStringLiteral("source"), QString());
+    CHECK_FALSE(edgeDropsAfterDisconnect(before, after, &reg(), QStringLiteral("形状匹配"), QStringLiteral("条件")));
+    // 20261011 ZJH 卡尺B 的触发候选里没有条件节点
+    CHECK_FALSE(triggerSources(before, QStringLiteral("斑点")).contains(QStringLiteral("条件")));
+}

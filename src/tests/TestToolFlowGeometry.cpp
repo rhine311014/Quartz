@@ -286,3 +286,26 @@ TEST_CASE("Q2b-T1 本轮没执行：没跑过一律不打斜纹；跑过之后�
     CHECK(toolNotExecuted(QStringLiteral("C"), map, true));          // 20261011 ZJH 跳过
     CHECK(toolNotExecuted(QStringLiteral("D"), map, true));          // 20261011 ZJH 不在结果里（运行到此截掉的）
 }
+
+TEST_CASE("Q2b 评审 I3 基准接力：形状匹配 → 条件 / 预处理 → 卡尺，前一条边带着基准（卡尺跟随基准、中间的不自己发基准）算数据") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"))
+            << mk(QStringLiteral("条件"), QStringLiteral("Condition")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("预处理"), QStringLiteral("Preprocess")) << mk(QStringLiteral("卡尺2"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    f.node(QStringLiteral("条件"))->params.set(QStringLiteral("source"), QStringLiteral("形状匹配.score"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("条件"));
+    link(f, QStringLiteral("条件"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("预处理"));
+    link(f, QStringLiteral("预处理"), QStringLiteral("卡尺2"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
+    // 20261011 ZJH 条件读形状匹配（数据）；把条件的源清掉之后，这条边照样带着基准往下接力（卡尺跟随基准）——仍是数据
+    Flow g = f;
+    g.node(QStringLiteral("条件"))->params.set(QStringLiteral("source"), QString());
+    CHECK(toolEdgeKind(g, &reg(), QStringLiteral("形状匹配"), QStringLiteral("条件")) == ToolEdgeKind::Data);
+    // 20261011 ZJH 预处理不读形状匹配，但它把基准接力给卡尺2——数据
+    CHECK(toolEdgeKind(f, &reg(), QStringLiteral("形状匹配"), QStringLiteral("预处理")) == ToolEdgeKind::Data);
+    // 20261011 ZJH 判定不跟随基准、也没有往下接力的：卡尺 → 判定 若判定不读卡尺仍是触发
+    CHECK(toolEdgeKind(f, &reg(), QStringLiteral("卡尺"), QStringLiteral("判定")) == ToolEdgeKind::Trigger);
+}

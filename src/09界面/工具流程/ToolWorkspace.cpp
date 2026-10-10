@@ -24,6 +24,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QStyle>
 #include <QToolButton>
@@ -126,30 +128,15 @@ protected:
     }
 };
 
-// 20261011 ZJH 数值页签的值：双击就地换成输入框，回车 / 失焦提交（不弹窗）
+// 20261011 ZJH 数值页签的值：双击 = 请工作区就地开输入框（不弹窗）
 class WsValueLabel : public QLabel {
 public:
-    std::function<void(double)> fnCommit;   // 20261011 ZJH 提交
+    std::function<void()> fnEdit;   // 20261011 ZJH 双击
     using QLabel::QLabel;
 
 protected:
     void mouseDoubleClickEvent(QMouseEvent*) override {
-        auto* pEdit = new QLineEdit(text(), parentWidget());
-        pEdit->setGeometry(geometry().adjusted(-4, 0, 4, 0));
-        pEdit->setValidator(new QDoubleValidator(pEdit));
-        pEdit->selectAll();
-        pEdit->show();
-        pEdit->setFocus(Qt::OtherFocusReason);
-        auto fnDo = this->fnCommit;   // 20261011 ZJH 拷一份：提交会让整排页签重摆，本标签随之被删
-        connect(pEdit, &QLineEdit::editingFinished, pEdit, [pEdit, fnDo] {
-            if (pEdit->property("done").toBool()) return;   // 20261011 ZJH 回车之后失焦还会再来一次
-            pEdit->setProperty("done", true);
-            bool bOk = false;
-            const double dValue = QLocale::c().toDouble(pEdit->text().trimmed(), &bOk);
-            pEdit->hide();
-            pEdit->deleteLater();
-            if (bOk && fnDo) fnDo(dValue);
-        });
+        if (fnEdit) fnEdit();
     }
 };
 
@@ -198,7 +185,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pPredRowL->addLayout(m_pPredL);
     pPredRowL->addStretch(1);
     pPredRowL->addLayout(m_pTrigInL);
-    pV->addWidget(m_pPredRow);
+    pV->addWidget(wrapHScroll(m_pPredRow));   // 20261011 ZJH Q2b 评审 C3：卡片多了横向滚，不撑最小宽度
     // 20261011 ZJH 面板
     m_pPanel = new QFrame(this);
     m_pPanel->setObjectName(QStringLiteral("wsPanel"));
@@ -213,14 +200,18 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pGrid->addWidget(pName, 0, 0, 3, 1);
     // 20261011 ZJH 上沿：参数页签 + 「+」 + … + 「⚡ 触发器」 + ×
     auto* pTop = new QHBoxLayout();
+    auto* pParamBox = new QWidget(m_pPanel);   // 20261011 ZJH Q2b 评审 C3：参数页签 + 「+」一起装进横向滚动区
+    auto* pParamBoxL = new QHBoxLayout(pParamBox);
+    pParamBoxL->setContentsMargins(0, 0, 0, 0);
     m_pParamL = new QHBoxLayout();
     m_pParamL->setSpacing(4);
-    pTop->addLayout(m_pParamL);
-    m_pBtnAddParam = new QToolButton(m_pPanel);
+    pParamBoxL->addLayout(m_pParamL);
+    m_pBtnAddParam = new QToolButton(pParamBox);
     m_pBtnAddParam->setText(QStringLiteral("+"));   // i18n: skip（图标字）
     m_pBtnAddParam->setToolTip(tr("把其余数值参数加成页签"));
-    pTop->addWidget(m_pBtnAddParam, 0, Qt::AlignTop);
-    pTop->addStretch(1);
+    pParamBoxL->addWidget(m_pBtnAddParam, 0, Qt::AlignTop);
+    pParamBoxL->addStretch(1);
+    pTop->addWidget(wrapHScroll(pParamBox), 1);
     auto* pTrigIn = new QFrame(m_pPanel);
     pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));
     auto* pTrigInL = new QHBoxLayout(pTrigIn);
@@ -265,14 +256,18 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pGrid->addLayout(pMid, 1, 1);
     // 20261011 ZJH 下沿：结果页签 + 「+」 + … + 输出触发
     auto* pBottom = new QHBoxLayout();
+    auto* pResultBox = new QWidget(m_pPanel);   // 20261011 ZJH Q2b 评审 C3：结果页签 + 「+」一起装进横向滚动区
+    auto* pResultBoxL = new QHBoxLayout(pResultBox);
+    pResultBoxL->setContentsMargins(0, 0, 0, 0);
     m_pResultL = new QHBoxLayout();
     m_pResultL->setSpacing(4);
-    pBottom->addLayout(m_pResultL);
-    m_pBtnAddResult = new QToolButton(m_pPanel);
+    pResultBoxL->addLayout(m_pResultL);
+    m_pBtnAddResult = new QToolButton(pResultBox);
     m_pBtnAddResult->setText(QStringLiteral("+"));   // i18n: skip（图标字）
     m_pBtnAddResult->setToolTip(tr("把其余结果加成页签"));
-    pBottom->addWidget(m_pBtnAddResult, 0, Qt::AlignBottom);
-    pBottom->addStretch(1);
+    pResultBoxL->addWidget(m_pBtnAddResult, 0, Qt::AlignBottom);
+    pResultBoxL->addStretch(1);
+    pBottom->addWidget(wrapHScroll(pResultBox), 1);
     auto* pTrigOut = new QFrame(m_pPanel);
     pTrigOut->setObjectName(QStringLiteral("wsTrigOut"));
     auto* pTrigOutL = new QHBoxLayout(pTrigOut);
@@ -296,7 +291,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pSuccRowL->addLayout(m_pSuccL);
     pSuccRowL->addStretch(1);
     pSuccRowL->addLayout(m_pTrigOutL);
-    pV->addWidget(pSuccRow);
+    pV->addWidget(wrapHScroll(pSuccRow));   // 20261011 ZJH Q2b 评审 C3
     // 20261011 ZJH 最底下：放置区 + 状态栏
     auto* pFoot = new QHBoxLayout();
     pFoot->setSpacing(10);
@@ -315,6 +310,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pFoot->addWidget(pDrop, 1);
     m_pStatus = new QLabel(this);
     m_pStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_pStatus->setMaximumWidth(260);   // 20261011 ZJH Q2b 评审 C3：长实例名不撑宽（文字在 refreshInfo 里省略）
     pFoot->addWidget(m_pStatus);
     pV->addLayout(pFoot);
     // 20261011 ZJH 主题样式：面板深蓝边框、放置区灰虚线（拖进来变蓝）、触发页签细边框、标黄页签
@@ -378,16 +374,41 @@ void ToolWorkspace::setImageWidget(QWidget* pImage) {
 }
 
 void ToolWorkspace::setModel(const WsModel& model, const vision::Flow& flowEff, const vision::ToolRegistry* pRegistry) {
-    m_model = model;      // 20261011 ZJH 显示模型
-    m_flow = flowEff;     // 20261011 ZJH 候选按它算
+    m_flow = flowEff;     // 20261011 ZJH 候选按它算（流程参数可能变了，模型没变也换）
     m_pRegistry = pRegistry;
+    if (model == m_model && m_nRebuilds > 0) return;   // 20261011 ZJH Q2b 评审 C2：模型没变不重建（页签与正在用的控件都留着）
+    m_model = model;      // 20261011 ZJH 显示模型
+    if (numberEditing()) {
+        m_bRebuildPending = true;   // 20261011 ZJH Q2b 评审 C2：正在行内输入——重建会把输入框连同页签删掉、半截提交；等输入收尾再重建
+        return;
+    }
     rebuild();
+}
+
+void ToolWorkspace::finishNumberEditing() {
+    if (!m_bRebuildPending) return;
+    m_bRebuildPending = false;
+    rebuild();   // 20261011 ZJH 补做推迟的重建（按最新的模型）
 }
 
 void ToolWorkspace::setLastRun(const vision::NodeBrief* pBrief) {
     m_bHaveRun = pBrief != nullptr;
     if (pBrief) m_brief = *pBrief;
     refreshInfo();
+}
+
+QWidget* ToolWorkspace::wrapHScroll(QWidget* pContent) {
+    auto* pScroll = new QScrollArea(this);
+    pScroll->setWidget(pContent);
+    pScroll->setWidgetResizable(true);
+    pScroll->setFrameShape(QFrame::NoFrame);
+    pScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    pScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    pScroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);   // 20261011 ZJH 横向不报最小宽（内容多了滚）；高度按内容定
+    pScroll->viewport()->setAutoFillBackground(false);   // 20261011 ZJH 透明：本部件画在行间的弧线不被盖住
+    pContent->setAutoFillBackground(false);
+    pScroll->setProperty("wsHScroll", true);
+    return pScroll;
 }
 
 void ToolWorkspace::clearRow(QHBoxLayout* pRow) {
@@ -401,6 +422,7 @@ void ToolWorkspace::clearRow(QHBoxLayout* pRow) {
 }
 
 void ToolWorkspace::rebuild() {
+    ++m_nRebuilds;   // 20261011 ZJH Q2b 评审：用例数重建次数
     clearRow(m_pPredL);
     clearRow(m_pTrigInL);
     clearRow(m_pParamL);
@@ -432,6 +454,11 @@ void ToolWorkspace::rebuild() {
         if (auto* pLabel = m_pTrigOutTab->findChild<QLabel*>()) pLabel->setText(m_model.bCondition ? tr("条件 ⚡") : tr("默认 触发器 ⚡"));
     }
     refreshInfo();
+    // 20261011 ZJH Q2b 评审 C3：横向滚动区的高度按内容（加一条横向滚动条的高）——它们横向不报最小宽，纵向要撑出内容
+    for (QScrollArea* pScroll : findChildren<QScrollArea*>()) {
+        if (!pScroll->property("wsHScroll").toBool() || !pScroll->widget()) continue;
+        pScroll->setFixedHeight(pScroll->widget()->sizeHint().height() + pScroll->horizontalScrollBar()->sizeHint().height());
+    }
     update();   // 20261011 ZJH 弧线重画（下一轮布局之后位置才对：再排一次）
     QMetaObject::invokeMethod(this, qOverload<>(&QWidget::update), Qt::QueuedConnection);
 }
@@ -467,7 +494,7 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pVal->setMinimumWidth(36);
         pVal->setAlignment(Qt::AlignCenter);
         pVal->setToolTip(tr("双击输入"));
-        pVal->fnCommit = [this, strKey](double dValue) { editNumber(strKey, dValue); };   // 20261011 ZJH 双击值就地输入（不弹窗）
+        pVal->fnEdit = [this, strKey, pVal] { beginNumberEdit(strKey, pVal->text()); };   // 20261011 ZJH 双击值就地输入（不弹窗）
         auto* pInc = new QToolButton(pBody);
         pInc->setText(QStringLiteral("›"));   // i18n: skip（图标字）
         pInc->setAutoRaise(true);
@@ -669,6 +696,11 @@ void ToolWorkspace::showTriggerInMenu(const QPoint& ptGlobal) {
     if (!m_model.vecTrigIn.isEmpty()) menu.addSeparator();
     for (const WsCard& c : m_model.vecTrigIn) {
         const QString strSrc = c.strNode;
+        if (c.eKind == ToolEdgeKind::Gate) {
+            // 20261011 ZJH Q2b 评审 I4：条件门不是触发——拆它等于这个工具每件都跑；在条件工具上改
+            menu.addAction(tr("条件门「%1」：在条件工具上改").arg(strSrc))->setEnabled(false);
+            continue;
+        }
         menu.addAction(tr("断开触发「%1」").arg(strSrc), this, [this, strSrc] { removeTriggerFrom(strSrc); });
     }
     menu.exec(ptGlobal);
@@ -711,10 +743,10 @@ void ToolWorkspace::refreshInfo() {
                                  : (m_brief.status == abi::ToolStatus::Ok ? (m_brief.bOk ? tr("通过") : tr("不通过")) : tr("出错"));
         lst << tr("上次：%1 · %2 毫秒").arg(strState, QString::number(dMs, 'f', 2)).toHtmlEscaped();
         if (!m_brief.strError.isEmpty()) lst << QStringLiteral("<span style='color:%1'>%2</span>").arg(t.colorNgText.name(), m_brief.strError.toHtmlEscaped());   // i18n: skip（富文本）
-        m_pStatus->setText(tr("%1：%2 毫秒").arg(m_model.strNode, QString::number(dMs, 'f', 2)));
+        m_pStatus->setText(m_pStatus->fontMetrics().elidedText(tr("%1：%2 毫秒").arg(m_model.strNode, QString::number(dMs, 'f', 2)), Qt::ElideMiddle, 250));
     } else {
         lst << tr("还没跑过：按顶栏「试跑」").toHtmlEscaped();
-        m_pStatus->setText(m_model.strNode);
+        m_pStatus->setText(m_pStatus->fontMetrics().elidedText(m_model.strNode, Qt::ElideMiddle, 250));
     }
     m_pInfo->setText(lst.join(QStringLiteral("<br>")));   // i18n: skip（富文本换行）
 }
@@ -829,12 +861,50 @@ bool ToolWorkspace::addTriggerFrom(const QString& strSrc) {
 
 bool ToolWorkspace::removeTriggerFrom(const QString& strSrc) {
     for (const WsCard& c : m_model.vecTrigIn) {
-        if (c.strNode == strSrc) {
+        if (c.strNode == strSrc && c.eKind != ToolEdgeKind::Gate) {   // 20261011 ZJH Q2b 评审 I4：门不算触发
             emit triggerRemoveRequested(strSrc, m_model.strNode);
             return true;
         }
     }
     return false;
+}
+
+bool ToolWorkspace::beginNumberEdit(const QString& strKey, const QString& strText) {
+    QWidget* pTab = tabWidgetFor(strKey, true);   // 20261011 ZJH 那个数值页签
+    if (!pTab) return false;
+    bool bNumber = false;
+    for (const WsParamTab& t : m_model.vecParams) bNumber = bNumber || (t.strKey == strKey && t.eKind == WsTabKind::Number);
+    if (!bNumber) return false;
+    cancelNumberEdit();                           // 20261011 ZJH 同时只开一个
+    auto* pEdit = new QLineEdit(strText, pTab);   // 20261011 ZJH 盖在页签身上
+    pEdit->setGeometry(pTab->rect());
+    pEdit->setValidator(new QDoubleValidator(pEdit));
+    pEdit->selectAll();
+    pEdit->show();
+    pEdit->setFocus(Qt::OtherFocusReason);
+    m_pNumberEdit = pEdit;
+    connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strKey] {
+        if (pEdit->property("done").toBool()) return;   // 20261011 ZJH 回车之后失焦还会再来一次
+        pEdit->setProperty("done", true);
+        bool bOk = false;
+        const double dValue = QLocale::c().toDouble(pEdit->text().trimmed(), &bOk);
+        pEdit->hide();
+        pEdit->deleteLater();
+        if (bOk) editNumber(strKey, dValue);
+        finishNumberEditing();   // 20261011 ZJH Q2b 评审 C2：输入收尾，补做推迟的重建
+    });
+    return true;
+}
+
+bool ToolWorkspace::numberEditing() const { return !m_pNumberEdit.isNull() && m_pNumberEdit->isVisible(); }
+
+void ToolWorkspace::cancelNumberEdit() {
+    if (m_pNumberEdit.isNull()) return;
+    m_pNumberEdit->setProperty("done", true);   // 20261011 ZJH 关掉时不提交
+    m_pNumberEdit->hide();
+    m_pNumberEdit->deleteLater();
+    m_pNumberEdit.clear();
+    finishNumberEditing();   // 20261011 ZJH Q2b 评审 C2：输入收尾，补做推迟的重建
 }
 
 bool ToolWorkspace::activateCard(const QString& strNode) {

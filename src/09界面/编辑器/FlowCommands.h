@@ -88,10 +88,15 @@ public:
     ConnectCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, bool bApplied = false, QUndoCommand* pParent = nullptr);
     void redo() override;
     void undo() override;
+    // 20261011 ZJH Q2b 评审 I6：撤销时问一句「这条边还有人在读吗」——还在读（连接之后别处又把参数改成读同一个源）就不拆，
+    // 否则下一次同步会把一个没有连线的引用写进方案。不设 = 照旧一律拆
+    void setKeepOnUndo(std::function<bool()> fn) { m_fnKeepOnUndo = std::move(fn); }
 private:
     FlowCanvasModel& m_model;
     QString m_strFrom, m_strTo;
     bool    m_bSkipFirstRedo;
+    std::function<bool()> m_fnKeepOnUndo;   // 20261011 ZJH Q2b 评审 I6：见 setKeepOnUndo
+    bool    m_bKept = false;                // 20261011 ZJH 上一次撤销没拆（重做时不用再连）
 };
 
 // 20260914 ZJH 断线：redo 记下这条边的下标再删，undo 原位放回

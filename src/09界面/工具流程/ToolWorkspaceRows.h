@@ -80,6 +80,25 @@ struct WsModel {
     QStringList lstMoreResults;       // 「+」还能加的结果字段
 };
 
+// 20261011 ZJH Q2b 评审 C2：逐字段相等（工作区拿它判「模型没变就不重建」）
+inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
+    return a.strKey == b.strKey && a.strLabel == b.strLabel && a.eKind == b.eKind && a.format == b.format && a.strValue == b.strValue && a.bUnset == b.bUnset
+        && a.dValue == b.dValue && a.dStep == b.dStep && a.bHasRange == b.bHasRange && a.dMin == b.dMin && a.dMax == b.dMax && a.nDecimals == b.nDecimals
+        && a.bInt == b.bInt && a.bExtra == b.bExtra;
+}
+inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
+    return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra;
+}
+inline bool operator==(const WsCard& a, const WsCard& b) {
+    return a.strNode == b.strNode && a.strType == b.strType && a.strLabel == b.strLabel && a.strTabKey == b.strTabKey && a.eKind == b.eKind
+        && a.strOtherKey == b.strOtherKey;
+}
+inline bool operator==(const WsModel& a, const WsModel& b) {
+    return a.bValid == b.bValid && a.strNode == b.strNode && a.strType == b.strType && a.bCondition == b.bCondition && a.bEnabled == b.bEnabled
+        && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
+        && a.vecTrigOut == b.vecTrigOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults;
+}
+
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,

@@ -16395,6 +16395,14 @@ Rename anyway?</translation>
             <translation>Saved the %1 and submitted retraining; </translation>
         </message>
         <message>
+            <source>「%1」不能触发「%2」（已连着、是它的下游、会成环，或它是条件——从条件连出去是门不是触发）</source>
+            <translation>"%1" cannot trigger "%2" (already connected, downstream of it, would create a cycle, or it is a condition — a connection out of a condition is a gate, not a trigger)</translation>
+        </message>
+        <message>
+            <source>「%1」跟随基准而没有前驱：加触发会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面</source>
+            <translation>"%1" follows a base but has no predecessor: adding a trigger would make it follow the base of "%2" — if that is what you want, insert it below "%2" from the tool library</translation>
+        </message>
+        <message>
             <source>工位「%1」画布上有改动没能生效（原因见编辑区顶栏）。</source>
             <translation>Station "%1" has canvas changes that did not take effect (see the reason in the editor's top bar).</translation>
         </message>
@@ -16559,6 +16567,10 @@ Rename anyway?</translation>
             <translation>"%1" cannot connect to "%3" of "%2" (wrong type or it would create a cycle)</translation>
         </message>
         <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再连接</source>
+            <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before connecting</translation>
+        </message>
+        <message>
             <source>连接 %1 → %2</source>
             <translation>Connect %1 → %2</translation>
         </message>
@@ -16595,6 +16607,10 @@ Rename anyway?</translation>
             <translation>"%2" of "%1" is not connected to "%3"</translation>
         </message>
         <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再断开</source>
+            <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before disconnecting</translation>
+        </message>
+        <message>
             <source>断开 %1 → %2</source>
             <translation>Disconnect %1 → %2</translation>
         </message>
@@ -16611,10 +16627,6 @@ Rename anyway?</translation>
             <translation>Disconnected "%1" → "%3" of "%2" (the line stays: another parameter or the base still uses it)</translation>
         </message>
         <message>
-            <source>「%1」不能触发「%2」（已连着、是它的下游或会成环）</source>
-            <translation>"%1" cannot trigger "%2" (already connected, downstream of it, or it would create a cycle)</translation>
-        </message>
-        <message>
             <source>已加触发连接：「%1」跑完才跑「%2」</source>
             <translation>Trigger connection added: "%2" runs after "%1"</translation>
         </message>
@@ -16625,6 +16637,10 @@ Rename anyway?</translation>
         <message>
             <source>「%1」→「%2」带着数据（它读「%1」的结果或沿它跟随基准）：在参数页签上断开</source>
             <translation>"%1" → "%2" carries data (it reads results of "%1" or follows its base): disconnect it on the parameter tab</translation>
+        </message>
+        <message>
+            <source>「%1」→「%2」是条件门（条件放行才跑「%2」）：拆了它每件都跑——要改在条件工具上改</source>
+            <translation>"%1" → "%2" is a condition gate ("%2" runs only when the condition passes): removing it makes "%2" run on every part — change it on the condition tool</translation>
         </message>
         <message>
             <source>已去掉触发连接 %1 → %2</source>
@@ -16749,6 +16765,14 @@ Rename anyway?</translation>
         <message>
             <source>「%1」的参数「%2」锁定</source>
             <translation>Parameter "%2" of "%1" is locked</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再改参数</source>
+            <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before changing parameters</translation>
+        </message>
+        <message>
+            <source>这样改会让「%1」的引用出错：%2（要坚持，在右栏参数里改，那里能「仍然写入」）</source>
+            <translation>This change would break a reference of "%1": %2 (to insist, change it in the parameter panel on the right, which offers "Write anyway")</translation>
         </message>
         <message>
             <source>装配工位不在编辑区试跑：用阶段板上的动作按钮跑（拍目标 / 拍对象 / 计算 / 复检 / 全流程）</source>
@@ -23835,6 +23859,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>加触发：等它跑完</source>
             <translation>Add trigger: wait for it</translation>
+        </message>
+        <message>
+            <source>条件门「%1」：在条件工具上改</source>
+            <translation>Condition gate "%1": change it on the condition tool</translation>
         </message>
         <message>
             <source>断开触发「%1」</source>

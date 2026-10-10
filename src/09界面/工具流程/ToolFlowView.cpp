@@ -94,7 +94,7 @@ protected:
         m_pView->showContextMenu(strNode, pEvent->globalPos());
     }
     void keyPressEvent(QKeyEvent* pEvent) override {
-        const QString& strSel = m_pView->m_strSelected;
+        const QString strSel = m_pView->m_strSelected;   // 20261011 ZJH Q2b 评审 C1：拷一份（改名框是模态的，期间刷新会改 m_strSelected）
         if (!strSel.isEmpty() && pEvent->key() == Qt::Key_F2) {
             emit m_pView->renameRequested(strSel);   // 20261011 ZJH F2 改名
             return;
@@ -378,9 +378,10 @@ void ToolFlowView::setRegistry(const vision::ToolRegistry* pRegistry) {
 }
 
 void ToolFlowView::setFlow(const vision::Flow& flow) {
+    if (m_layout.bValid && flow.toJson() == m_flow.toJson()) return;   // 20261011 ZJH Q2b 评审 C2：同一份流程不重排
     m_flow = flow;   // 20261011 ZJH 换流程
     relayout();
-    if (m_pFindBar->isVisible()) runSearch();   // 20261011 ZJH 搜索开着：命中跟上
+    if (m_pFindBar->isVisible()) refreshHits();   // 20261011 ZJH Q2b 评审 C1：搜索开着只重算命中，不把选中拽回第一个
 }
 
 void ToolFlowView::setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun) {
@@ -410,6 +411,13 @@ QStringList ToolFlowView::shownNodes() const { return m_layout.lstOrder; }
 QRectF ToolFlowView::boxOf(const QString& strNode) const { return toolBoxRect(m_layout, strNode, m_metrics); }
 
 bool ToolFlowView::notExecuted(const QString& strNode) const { return toolNotExecuted(strNode, m_mapBriefs, m_bHaveRun); }
+
+bool ToolFlowView::hasEdge(const QString& strFrom, const QString& strTo) const {
+    for (const RoutedEdge& e : m_vecEdges) {
+        if (e.strFrom == strFrom && e.strTo == strTo) return true;   // 20261011 ZJH 画着
+    }
+    return false;
+}
 
 bool ToolFlowView::clickNode(const QString& strNode) {
     if (!m_layout.mapCell.contains(strNode)) return false;   // 20261011 ZJH 不在画面里
@@ -484,6 +492,15 @@ void ToolFlowView::runSearch() {
     } else {
         m_pFindCount->setText(QStringLiteral("0/0"));   // i18n: skip（计数）
     }
+}
+
+void ToolFlowView::refreshHits() {
+    // 20261011 ZJH 当前命中的名字（没有就用选中的）：重算之后按名字找回它的下标
+    const QString strCur = (m_nHit >= 0 && m_nHit < m_lstHits.size()) ? m_lstHits.at(m_nHit) : m_strSelected;
+    m_lstHits = toolFlowSearch(m_layout, m_flow, m_pFindEdit->text(), [](const QString& strType) { return trTool(ToolCatalog::info(strType).strDisplay); });
+    m_nHit = static_cast<int>(m_lstHits.indexOf(strCur));
+    m_pFindCount->setText(m_nHit >= 0 ? QStringLiteral("%1/%2").arg(m_nHit + 1).arg(m_lstHits.size())          // i18n: skip（计数）
+                                      : QStringLiteral("0/%1").arg(m_lstHits.size()));                         // i18n: skip（计数）
 }
 
 void ToolFlowView::selectHit() {

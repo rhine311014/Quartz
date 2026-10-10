@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2b-T1 工具流程的几何（见头文件）
 #include "ToolFlowGeometry.h"
+#include "CheckItem.h"      // abi::kFieldBase：「会发基准」= 输出声明里有 base（与引擎同一口径）
 #include "NodeRefs.h"       // referencedTargets / followsBase：连线分类
 #include "ToolRegistry.h"   // paramSpecs：缺省值口径
 
@@ -61,6 +62,39 @@ QPolygonF simplify(const QPolygonF& poly) {
         out << p;
     }
     return out;   // 20261011 ZJH 返回
+}
+
+// 20261011 ZJH Q2b 评审 I3：这个类型自己发基准吗（输出声明里有 base——引擎认「发基准」用的也是这一条）
+bool emitsBase(const vision::ToolRegistry& registry, const QString& strType) {
+    for (const abi::FieldDesc& fd : registry.outputFields(strType)) {
+        if (fd.strName == QLatin1String(abi::kFieldBase)) return true;
+    }
+    return false;
+}
+
+// 20261011 ZJH Q2b 评审 I3：这个节点要不要从第一个前驱拿基准——自己跟随基准；或自己不发基准、而以它为第一个前驱的后继里有要的（基准沿第一个前驱逐节点接力）
+bool needsBase(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNode, QHash<QString, int>& mapMemo) {
+    const auto it = mapMemo.constFind(strNode);
+    if (it != mapMemo.cend()) return it.value() == 1;   // 20261011 ZJH 算过（2 = 正在算：环上按不要处理）
+    mapMemo.insert(strNode, 2);
+    const vision::FlowNode* pNode = flow.node(strNode);
+    bool bNeed = false;
+    if (pNode) {
+        bNeed = vision::followsBase(pNode->strType, pNode->params, &registry);   // 20261011 ZJH 自己读基准
+        if (!bNeed && !emitsBase(registry, pNode->strType)) {
+            // 20261011 ZJH 自己不发基准：把收到的基准接力给以它为第一个前驱的后继
+            for (const vision::FlowEdge& e : flow.edges) {
+                if (e.strFrom != strNode) continue;
+                const QStringList lstPred = flow.predecessors(e.strTo);
+                if (!lstPred.isEmpty() && lstPred.first() == strNode && needsBase(flow, registry, e.strTo, mapMemo)) {
+                    bNeed = true;
+                    break;
+                }
+            }
+        }
+    }
+    mapMemo.insert(strNode, bNeed ? 1 : 0);
+    return bNeed;
 }
 
 }  // namespace
@@ -171,10 +205,11 @@ ToolEdgeKind toolEdgeKind(const vision::Flow& flow, const vision::ToolRegistry* 
     for (const vision::NodeRefHit& hit : vision::referencedTargets(pTo->strType, pTo->params, vecSpecs)) {
         if (hit.target.strNode == strFrom) return ToolEdgeKind::Data;
     }
-    // 20261011 ZJH 目标跟随基准、源是它的第一个前驱 → 数据（基准沿第一个前驱接力）
-    if (vision::followsBase(pTo->strType, pTo->params, pRegistry)) {
-        const QStringList lstPred = flow.predecessors(strTo);
-        if (!lstPred.isEmpty() && lstPred.first() == strFrom) return ToolEdgeKind::Data;
+    // 20261011 ZJH 源是目标的第一个前驱、目标要基准（自己跟随，或接力给下游要的）→ 数据（Q2b 评审 I3：原来只看一跳）
+    const QStringList lstPred = flow.predecessors(strTo);
+    if (!lstPred.isEmpty() && lstPred.first() == strFrom) {
+        QHash<QString, int> mapMemo;   // 20261011 ZJH 记忆化（DAG 上每个节点只算一次）
+        if (needsBase(flow, *pRegistry, strTo, mapMemo)) return ToolEdgeKind::Data;
     }
     return ToolEdgeKind::Trigger;   // 20261011 ZJH 其余：只定先后
 }

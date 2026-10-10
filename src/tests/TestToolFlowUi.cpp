@@ -6,9 +6,14 @@
 //   edit   Q2b-T3 编辑器的写入口：插入工具（接在锚点下、自动连图、进方案、一步撤销）、连接参数（在上游 / 要先加边）、断开（边的去留）、触发增删
 //   flow   Q2b-T4 工具流程视图：列全工具、选中双向同步不回声、工具库双击插入、拖放、搜索、缩放、斜纹、Del 与撤销快捷键
 //   workspace  Q2b-T5 工具工作区：没选时说一句；页签与卡片跟着选中；连接自 / 连接至 / 放置区 / 断开都写进方案；数值步进；触发增删；双击卡片切换
+//   fixes  Q2b 评审修正轮：两块部件做成可见窗口，搜索选中不被刷新拽回（C1）、记录流不重建工作区 / 行内输入不被半截提交（C2）、插入后马上画出连线（I1）、
+//          改接输入图进方案（I2）、条件门不当触发删 / 根上跟随基准的不加触发（I4）、断开必填被拒（I5）、撤销不拆仍在读的边（I6）、同步不进方案时一律拒写（I7）
 #include <doctest/doctest.h>
 
+#include "FlowCanvas.h"          // 修正轮：在草稿里放一个注册表没有的类型（同步失败）
 #include "FlowCanvasModel.h"     // 草稿
+#include "RecordView.h"          // 修正轮：喂一条在线记录
+#include "ToolConnect.h"         // 修正轮：取候选字段
 #include "FlowEditController.h"  // 被测：编辑器
 #include "Logger.h"              // 子进程日志写临时目录
 #include "Paths.h"               // 子进程根目录
@@ -378,6 +383,163 @@ int scenarioWorkspace(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH 某类型第一个现场档小数参数的键（步进 / 改值用；没有 = 空）
+QString firstFieldDouble(const qv::ToolRegistry& reg, const QString& strType) {
+    for (const quartz::abi::ParamSpec& s : reg.paramSpecs(strType)) {
+        if (s.type == quartz::abi::ParamType::Double && s.tier == quartz::abi::ParamTier::Field) return s.strKey;
+    }
+    return QString();
+}
+
+// 20261011 ZJH 场景 fixes（Q2b 评审修正轮）
+int scenarioFixes(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolFlowView* pView = pEd->toolFlowView();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    if (!pView || !pWs) return 1;
+    // 20261011 ZJH 两块部件做成可见的顶层窗口（编辑器本体藏着；隐藏时搜索条等「可见才做」的逻辑照不出来）
+    QWidget* pFlowW = pEd->toolFlowWidget();
+    pFlowW->setParent(nullptr);
+    pFlowW->resize(420, 640);
+    pFlowW->show();
+    QWidget* pWsW = pEd->workspaceWidget();
+    pWsW->setParent(nullptr);
+    pWsW->resize(900, 640);
+    pWsW->show();
+    pump(100);
+    QString strWhy;
+    // 20261011 ZJH ── I1：插入之后视图马上画出锚点那条边，工作区马上有基准卡片
+    const QString strBlob2 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), QStringLiteral("位置修正"), &strWhy);
+    expect(!strBlob2.isEmpty(), "insert a second blob", strWhy);
+    expect(pView->hasEdge(QStringLiteral("位置修正"), strBlob2), "view shows the anchor edge right after insert");
+    expect(pWs->cardNodes(0).contains(QStringLiteral("位置修正")), "workspace shows the base card right after insert", pWs->cardNodes(0).join(QLatin1Char(',')));
+    pump(100);
+    // 20261011 ZJH ── C1：搜「斑」按 ↓ 到第二个；之后的刷新不把选中拽回第一个
+    expect(pView->search(QStringLiteral("斑")), "search finds the blobs");
+    pump(50);
+    const QString strFirst = pView->selectedNode();   // 20261011 ZJH 第一个命中
+    expect(pView->searchStep(1), "step to the second hit");
+    pump(50);
+    const QString strSecond = pView->selectedNode();
+    std::printf("info search first=%s second=%s editor=%s count=%s\n", qPrintable(strFirst), qPrintable(strSecond), qPrintable(pEd->currentNode()),
+                qPrintable(pView->searchCountText()));
+    expect(!strSecond.isEmpty() && strSecond != strFirst, "stepping really moves to the second hit (not dragged back)", strFirst + QStringLiteral(" / ") + strSecond);
+    expect(pView->searchCountText() == QStringLiteral("2/2"), "search count follows the step (not reset by a refresh)", pView->searchCountText());
+    expect(pEd->currentNode() == strSecond, "editor follows the search hit", pEd->currentNode());
+    const QString strCalKey = firstFieldDouble(pRig->registry, QStringLiteral("Caliper"));
+    expect(!strCalKey.isEmpty(), "caliper has a field double");
+    const qv::FlowNode* pCal0 = pRig->live().node(QStringLiteral("卡尺"));
+    const double dCal0 = pCal0 ? pCal0->params.value(strCalKey).toDouble() : 0.0;
+    pEd->setParamValue(QStringLiteral("卡尺"), strCalKey, dCal0 + 0.5, &strWhy);   // 20261011 ZJH 一次刷新（改参 → 工作区与工具流程重给）
+    pump(100);
+    expect(pView->selectedNode() == strSecond && pEd->currentNode() == strSecond && pView->searchCountText() == QStringLiteral("2/2"),
+           "refresh keeps the search selection and count", pView->selectedNode() + QStringLiteral(" / ") + pEd->currentNode() + QStringLiteral(" / ") + pView->searchCountText());
+    // 20261011 ZJH ── C2：选中卡尺；喂一条在线记录：工作区不重建，状态栏跟上耗时
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    const int nRebuild0 = pWs->rebuildCount();
+    quartz::ui::RecordView rv;
+    rv.strStation = QString::fromLatin1(kSt);
+    rv.nRunSeq = 7;
+    rv.bOk = true;
+    auto pPack = std::make_shared<qv::DisplayPack>();
+    qv::NodeBrief brief;
+    brief.strNode = QStringLiteral("卡尺");
+    brief.status = quartz::abi::ToolStatus::Ok;
+    brief.bOk = true;
+    brief.nUs = 760;
+    pPack->nodes << brief;
+    rv.pDisplay = pPack;
+    pEd->onFlushed(QString::fromLatin1(kSt), rv, quartz::ui::StationCounters());
+    pump(50);
+    expect(pWs->rebuildCount() == nRebuild0, "a flushed record does not rebuild the workspace",
+           QString::number(pWs->rebuildCount()) + QStringLiteral(" vs ") + QString::number(nRebuild0));
+    expect(pWs->statusText().contains(QStringLiteral("0.76")), "status bar shows the record time", pWs->statusText());
+    // 20261011 ZJH 行内输入：在卡尺第一个数值页签上敲「1」还没回车，别处一次刷新不许把它关掉或提交
+    QString strNumTab;
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind == WsTabKind::Number && strNumTab.isEmpty()) strNumTab = t.strKey;
+    }
+    const qv::FlowNode* pCal1 = pRig->live().node(QStringLiteral("卡尺"));
+    const QVariant varBefore = pCal1 ? pCal1->params.value(strNumTab) : QVariant();
+    expect(!strNumTab.isEmpty() && pWs->beginNumberEdit(strNumTab, QStringLiteral("1")), "inline edit started");
+    const QString strBlobKey = firstFieldDouble(pRig->registry, QStringLiteral("Blob"));
+    if (!strBlobKey.isEmpty()) {
+        const qv::FlowNode* pB = pRig->live().node(QStringLiteral("斑点"));
+        pEd->setParamValue(QStringLiteral("斑点"), strBlobKey, (pB ? pB->params.value(strBlobKey).toDouble() : 0.0) + 1.0, &strWhy);   // 20261011 ZJH 别处一次刷新
+    }
+    pump(100);
+    expect(pWs->numberEditing(), "inline editor survives a refresh");
+    const qv::FlowNode* pCal2 = pRig->live().node(QStringLiteral("卡尺"));
+    expect(pCal2 && pCal2->params.value(strNumTab) == varBefore, "half-typed value not committed");
+    pWs->cancelNumberEdit();
+    pump(50);
+    // 20261011 ZJH ── I2：源已在上游时改接输入图，改动进方案
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(pEd->addTrigger(strPre, QStringLiteral("卡尺"), &strWhy), "make preprocess upstream of the caliper", strWhy);
+    pump(100);
+    QString strPreField;   // 20261011 ZJH 预处理出的图
+    for (const FieldCand& c : paramSources(pEd->draftModel().effectiveFlow(), pRig->registry, QStringLiteral("卡尺"), QStringLiteral("imageFrom"))) {
+        if (c.strNode == strPre && strPreField.isEmpty()) strPreField = c.strField;
+    }
+    expect(!strPreField.isEmpty(), "preprocess offers an image");
+    expect(pEd->connectParam(QStringLiteral("卡尺"), QStringLiteral("imageFrom"), strPre, strPreField, &strWhy), "re-connect the image", strWhy);
+    pump(150);
+    expect(pRig->liveParam(QStringLiteral("卡尺"), QStringLiteral("imageFrom")) == strPre + QLatin1Char('.') + strPreField, "image re-connection reaches the solution",
+           pRig->liveParam(QStringLiteral("卡尺"), QStringLiteral("imageFrom")));
+    // 20261011 ZJH ── I4：条件门不能当触发删；根上跟随基准的工具不能加触发（会悄悄成为它的基准来源）
+    const QString strCond = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), QStringLiteral("判定"), &strWhy);
+    const QString strSend = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), strCond, &strWhy);
+    pump(100);
+    expect(!pEd->removeTrigger(strCond, strSend, &strWhy), "a condition gate is not removable as a trigger");
+    expect(pRig->liveEdge(strCond, strSend), "gate edge still there");
+    auto* pCanvas = qobject_cast<FlowCanvas*>(pEd->canvasWidget());
+    const QString strRootCal = pCanvas ? pCanvas->addNodeAt(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QPointF(900.0, 40.0)) : QString();
+    pump(100);
+    expect(!strRootCal.isEmpty() && !pEd->addTrigger(QStringLiteral("形状匹配"), strRootCal, &strWhy), "trigger into a root base-follower refused");
+    // 20261011 ZJH ── I5：断开必填的引用被拒、方案不动
+    expect(!pEd->disconnectParam(QStringLiteral("位置修正"), QStringLiteral("nodeA"), QStringLiteral("形状匹配"), &strWhy), "disconnecting a required ref is refused");
+    expect(pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")) == QStringLiteral("形状匹配"), "required ref unchanged");
+    // 20261011 ZJH ── I6c：连接之后别处把同一个键改成读同一个源的另一个字段，撤销这次连接不拆边
+    QStringList lstBlobFields;
+    for (const FieldCand& c : paramSources(pEd->draftModel().effectiveFlow(), pRig->registry, QStringLiteral("判定"), QStringLiteral("rule2Left"))) {
+        if (c.strNode == strBlob2) lstBlobFields << c.strField;
+    }
+    expect(lstBlobFields.size() >= 2, "blob offers two numeric fields");
+    if (lstBlobFields.size() >= 2) {
+        expect(pEd->connectParam(QStringLiteral("判定"), QStringLiteral("rule2Left"), strBlob2, lstBlobFields.at(0), &strWhy), "connect judge rule2 to blob2", strWhy);
+        pump(150);
+        expect(pRig->liveEdge(strBlob2, QStringLiteral("判定")), "edge added for blob2");
+        QString strErr;
+        QStringList lstFixes;
+        pRig->sol.setParam(QString::fromLatin1(kSt), QStringLiteral("判定"), QStringLiteral("rule2Left"), strBlob2 + QLatin1Char('.') + lstBlobFields.at(1), pRig->registry,
+                           &strErr, &lstFixes);   // 20261011 ZJH 别处（面板）后写：仍读斑点 2
+        pEd->undoRedo(true);
+        pump(150);
+        expect(pRig->liveEdge(strBlob2, QStringLiteral("判定")) && pRig->draftEdge(strBlob2, QStringLiteral("判定")), "undo keeps the edge while the param still reads the source");
+    }
+    // 20261011 ZJH ── I7 / I6a：草稿里放一个注册表没有的类型（同步一律失败）：写入口全拒、撤销栈不留重做
+    if (pCanvas) pCanvas->addNodeAt(QStringLiteral("NoSuchType"), QStringLiteral("坏"), QPointF(1100.0, 40.0));
+    pump(150);
+    const qv::FlowNode* pCal3 = pRig->live().node(QStringLiteral("卡尺"));
+    const double dCal3 = pCal3 ? pCal3->params.value(strCalKey).toDouble() : 0.0;
+    expect(!pEd->setParamValue(QStringLiteral("卡尺"), strCalKey, dCal3 + 1.0, &strWhy), "value write refused while the draft cannot be synced");
+    const qv::FlowNode* pCal4 = pRig->live().node(QStringLiteral("卡尺"));
+    expect(pCal4 && std::abs(pCal4->params.value(strCalKey).toDouble() - dCal3) < 1e-9, "value unchanged in the solution");
+    QString strPreNum;
+    for (const FieldCand& c : paramSources(pEd->draftModel().effectiveFlow(), pRig->registry, QStringLiteral("判定"), QStringLiteral("rule3Left"))) {
+        if (c.strNode == strPre && strPreNum.isEmpty()) strPreNum = c.strField;
+    }
+    if (!strPreNum.isEmpty()) {
+        expect(!pEd->connectParam(QStringLiteral("判定"), QStringLiteral("rule3Left"), strPre, strPreNum, &strWhy), "connect refused while the draft cannot be synced");
+        expect(!pEd->draftModel().undoStack()->canRedo(), "a refused connect leaves no redo entry");
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -433,6 +595,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     if (strScenario == QStringLiteral("edit")) nRc = scenarioEdit(strRoot);
     else if (strScenario == QStringLiteral("flow")) nRc = scenarioFlow(strRoot);   // 20261011 ZJH Q2b-T4
     else if (strScenario == QStringLiteral("workspace")) nRc = scenarioWorkspace(strRoot);   // 20261011 ZJH Q2b-T5
+    else if (strScenario == QStringLiteral("fixes")) nRc = scenarioFixes(strRoot);   // 20261011 ZJH Q2b 评审修正轮
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -456,6 +619,13 @@ TEST_CASE("Q2b-T4 工具流程视图：列全工具、选中双向同步不回�
 TEST_CASE("Q2b-T5 工具工作区：没选时为空；页签与卡片跟着选中；连接自 / 连接至 / 放置区 / 断开都写进方案；数值步进可撤销；触发增删；双击卡片切换") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("workspace"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2b 评审修正轮：搜索选中不被刷新拽回；记录流不重建工作区、行内输入不被半截提交；插入后马上画出连线；改接输入图进方案；条件门不当触发删；断开必填被拒；撤销不拆仍在读的边；同步不进方案时一律拒写") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("fixes"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -193,6 +193,8 @@ QStringList triggerSources(const vision::Flow& flow, const QString& strNode) {
     QStringList lst;                                              // 20261011 ZJH 结果（拓扑序）
     for (const QString& n : orderOf(flow)) {
         if (n == strNode || setDown.contains(n) || lstPred.contains(n)) continue;
+        const vision::FlowNode* p = flow.node(n);
+        if (p && p->strType == QLatin1String("Condition")) continue;   // i18n: skip（类型名）20261011 ZJH Q2b 评审 I4：从条件连出去是门，不是触发
         lst << n;
     }
     return lst;

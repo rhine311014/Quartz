@@ -2,6 +2,17 @@
 
 ## [2026-10-11]
 
+### 07:53 - Q2b 整分支评审修正
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（flushSync 交回成没成；写入口先同步、先过引用闸、失败去掉重做尾巴并补同步；插入先连好再选中；在线记录只更新结论；门不当触发删；根上跟随基准的不加触发）、
+  `FlowCanvas.h/.cpp`（addNodeAt 可不选中、connectPlain 可带撤销时仍被读就不拆）、`FlowCommands.h/.cpp`（ConnectCommand::setKeepOnUndo）、`FlowCanvasModel.h`（只读撤销栈）、
+  `src/09界面/工具流程/ToolFlowGeometry.cpp`（基准接力）、`ToolConnect.cpp`（触发候选不列条件）、`ToolFlowView.h/.cpp`（刷新只重算命中、F2 / Del 拷名字、同一份流程不重排）、
+  `ToolWorkspace.h/.cpp`（模型没变不重建、行内输入推迟重建、卡片 / 页签行横向滚动、门卡片不给断开）、`ToolWorkspaceRows.h`（模型相等）、`resources/i18n/quartz_en.ts`（8 条）、
+  `src/tests/TestToolFlowUi.cpp`（场景 fixes）、`TestAsmUi.cpp`（扇出量最小尺寸）、`TestToolFlowGeometry.cpp`、`TestToolConnect.cpp`；新建 `docs/superpowers/research/2026-10-11-q2c-code-survey.md`
+- **修改类型**: 修改
+- **修改内容**: 评审「修完再合」的 3 严重 + 8 重要全部先红后绿修掉：搜索不再把选中拽回、产线记录流不再重建工作区（不再半截提交正在输入的数值）、卡片多了横向滚不撑窗口、
+  插入马上画出连线、改接输入图进方案、基准接力的边不被当触发删、条件门不被当触发删、写引用先过体检、撤销不拆仍在读的边、同步不进方案时一律拒写。全量两遍 2739/2739、0 警告、节点健康 PASS。
+- **关联功能**: Q2b 检测工位编辑
+
 ### 06:42 - Q2b-T7 译文与术语
 - **修改文件**: `resources/i18n/quartz_en.ts`（Q2b 新串 86 条）、`CONTEXT.md`（工具流程、工具工作区、连接器、触发连接）、`src/09界面/工具流程/ToolWorkspaceRows.cpp`（卡片固定字改成 lupdate 认得的 translate 写法）
 - **修改类型**: 修改

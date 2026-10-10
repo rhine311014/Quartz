@@ -362,7 +362,10 @@ private:
     // 假 = 结构改动没写进去（校验不过 / 身份不够），原因已在顶栏。原来的 retryRebuild / refreshApplyPending 随按钮一起删了
     bool applyTopology();
     void scheduleSync();                                  // 画布改了：排一次同步（0 ms 单发，同一轮事件里的几次改动合成一次）
-    void flushSync();                                     // 排着的同步当场做掉（换工位 / 换型 / 关窗 / 启动 / 面板要显示新节点之前）
+    bool flushSync();                                     // 排着的同步当场做掉（换工位 / 换型 / 关窗 / 启动 / 面板要显示新节点之前）；20261011 ZJH Q2b 评审 I7：交回成没成（失败 = 草稿没进方案）
+    void dropRedoTail();                                  // 20261011 ZJH Q2b 评审 I6：清掉撤销栈的重做尾巴（失败的宏撤回之后不许被重做出半截）
+    bool refGateRefuses(const vision::Flow& flowCheck, const QString& strNode, const QString& strKey, const QString& strValue, QString* pWhy);   // 20261011 ZJH Q2b 评审 I5：工作区写引用前过体检（同属性面板的引用闸）
+    std::function<bool()> stillReadsFn(const QString& strNode, const QString& strSrc) const;   // 20261011 ZJH Q2b 评审 I6：撤销连接时「方案里 strNode 还读 strSrc 吗」
     // 运行跟上（停全部工位、按方案重装、原来在跑就接着跑）。产线在跑：停手 1.5 s 后自动做；停着：等「启动」
     void scheduleRuntimeFollow();
     void onRuntimeFollowTimer();
