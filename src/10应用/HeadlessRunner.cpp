@@ -17,6 +17,8 @@
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，与界面那条路同款
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线，与界面那条路同款
 #include "AlignProductOps.h" // 20261007 ZJH P2 收口 M2：无头的品种动作同步器
+#include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册（与界面那条路同款）
+#include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "SolutionAssembler.h"
 #include "PersistService.h"   // 20260927 ZJH ① 结果落库与按条件存图：无头与界面同一个出口（产线无人值守跑的就是这一路）
 #include "ToolPluginAbi.h"
@@ -130,6 +132,12 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         if (!rec.strReason.isEmpty()) out << " " << rec.strReason;
         out << "\n";
     }
+    // 20261010 ZJH Q1 装配：主干的五个内置工步进程内注册（ADR 0002，与界面那条路同款）；运行时目录与装配组合根共用一份
+    auto pAsmDir = std::make_shared<quartz::assembly::AsmRuntimeDirectory>();
+    {
+        QString strAsmErr;   // 20261010 ZJH 注册失败的原因（重名：插件里有同名类型）
+        if (!quartz::assembly::registerAssemblyTools(registry, pAsmDir, &strAsmErr)) out << "assembly tools: " << strAsmErr << "\n";
+    }
     out << "tools: " << registry.typeNames().join(QLatin1Char(',')) << "\n";
 
     // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表——无头模式同样要跑真机
@@ -176,6 +184,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     SolutionAssembler assembler(registry, &camHost);
     assembler.setIoHost(&ioHost);
     assembler.setPersist(&persist);
+    // 20261010 ZJH Q1 装配：装配工位的组合根接线。声明在装配器之后：返回时它先析构（停轮询、中止动作、摘钩子）
+    quartz::app::AssemblyAssembler asmAsm(pAsmDir);
     // 20260903 ZJH 方案来源：--solution → recipes/default.json → 内建空方案
     Solution solution;
     // 20260922 ZJH **配方层**（用户 09-22）：无头是第三条装载路径（GUI 启动、换型、无头），
@@ -224,6 +234,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     } else {
         out << "persist: inactive (" << persist.status().strInactiveWhy << ")\n";
     }
+    // 20261010 ZJH Q1 装配：虚拟场景在装配器开相机之前画好参考图与首帧
+    if (!asmAsm.prepare(solution, &strErr)) { out << "assembly prepare failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     if (!assembler.build(solution, camTemplate, &strErr)) { out << "assemble failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     // 20260903 ZJH 终审 I4：无头模式没有属性表，这一跳挂上去也不会有人触发；照样调，是为了让两条路径（界面与无头）
     // 的装配步骤逐字一致——以后谁改其中一条，另一条的差异一眼可见，不会出现「只在界面里才接得上的链」
@@ -248,6 +260,9 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     for (const QString& strSt : alignAsm.positionStations()) {
         if (linkAsm.drivesStation(strSt)) { alignAsm.discard(); out << "align failed: station " << strSt << " is also driven by the part source\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }   // 20261006 ZJH 评审 F2：作废已装好的对位（同界面）
     }
+    // 20261010 ZJH Q1 装配：装配工位接线排在对位之后（同界面）
+    if (!asmAsm.build(solution, assembler, &strErr)) { out << "assembly failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
+    if (asmAsm.isActive()) out << "assembly: stations=" << asmAsm.stations().join(QLatin1Char(',')) << "\n";
     if (linkAsm.isActive()) {
         assembler.setPublisher([&tally, &linkAsm](const RunRecord& rec) { tally.add(rec); linkAsm.onRecord(rec); });
     } else {
@@ -257,6 +272,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
     if (!linkAsm.start(&strErr)) { out << "link start failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
+    // 20261010 ZJH Q1 装配：工位起来之后起 PLC 命令字轮询
+    if (!asmAsm.start(&strErr)) { out << "assembly start failed: " << strErr << "\n"; out.flush(); assembler.stopAll(); persist.stop(); shutdownFoundation(); return 4; }
     // 20261006 ZJH BV 对位 P1-4D：引擎最后起（同界面）；起不来整条回滚、退出码 4
     if (!alignAsm.start(&strErr)) {
         out << "align start failed: " << strErr << "\n";

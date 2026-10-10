@@ -424,10 +424,8 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     putTriple(ctx, "dX", "dY", "dD", res.dX, res.dY, res.dDeg);
     pRt->vars().update([&res](AsmVarsData& d) {
         d.bHasResidual = true;   // 20261010 ZJH 复检过
-        d.poseResidual = res;    // 20261010 ZJH 残差
+        d.poseResidual = res;    // 20261010 ZJH 残差（落盘在一轮结束时）
     });
-    QString strSaveErr;
-    pRt->vars().save(&strSaveErr);   // 20261010 ZJH 落盘失败不影响判定（computeFromVars 已记过日志口径）
     // 20261010 ZJH ③ 容差
     const bool bInTol = std::fabs(res.dX) <= m_params.value(QStringLiteral("tolX")).toDouble()
                         && std::fabs(res.dY) <= m_params.value(QStringLiteral("tolY")).toDouble()

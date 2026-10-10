@@ -46,6 +46,9 @@ add_library(quartz_assembly STATIC
     AsmToolsSteps.cpp
     AsmToolRegistry.h
     AsmToolRegistry.cpp
+    # 20261010 ZJH Q1-11 虚拟场景：按平台位姿画各相机的图（目标方框固定、对象方块随平台），模拟相机回放它
+    AsmSceneRenderer.h
+    AsmSceneRenderer.cpp
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

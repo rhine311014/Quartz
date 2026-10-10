@@ -14,6 +14,7 @@
 #include <QMutex>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 #include <memory>
 
 namespace quartz::align {
@@ -48,7 +49,8 @@ public:
     void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);       // 动作节点调：这一轮是哪个动作、谁触发的
     void noteNodeStart(quint64 nRunSeq, const QString& strNode);                   // 运行器「节点开始」钩子
     void noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub);  // 复合节点调：一个子步（nStartUs 为绝对 nowUs，成条时换算成偏移）
-    void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环
+    void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环；引擎变量这一轮改过就落一次盘（裁定 Q1-h）
+    void setPersist(bool bOn);                                                     // 一轮结束落不落盘（缺省落；性能评测关掉，只量框架开销）
 
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
@@ -70,6 +72,8 @@ private:
     align::IPositionPort*              m_pPort = nullptr;   // 位置端口（借用）
     std::shared_ptr<IAsmMotion>        m_pMotion;      // 运动输出
     QMap<quint64, Pending>             m_mapPending;   // 轮次 → 攒着的追踪（最多留 8 轮，防没收尾的轮次越攒越多）
+    std::atomic<bool>                  m_bPersist{true};        // 一轮结束落盘
+    std::atomic<quint64>               m_nSavedRevision{0};     // 上次落盘（或读入）时引擎变量的改动计数
 };
 
 // 20261010 ZJH 运行时目录：工位名 → 运行时。组合根装配时加、拆时删；工步按工位名取

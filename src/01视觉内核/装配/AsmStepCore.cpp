@@ -76,13 +76,12 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, int nTimeoutMs, const std::atomi
         for (int i = 0; i < r.vecMarks.size(); ++i) map.insert(r.vecPoints.at(i), r.vecMarks.at(i));
         d.axisCurrent = axis;
     });
-    QString strSaveErr;   // 20261010 ZJH 落盘失败原因（不影响这一轮：数据在内存里，下一次落盘再试）
-    if (!rt.vars().save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("%1 引擎变量落盘失败：%2").arg(rt.station(), strSaveErr));   // i18n: skip（日志）
+    // 20261010 ZJH 不在这里落盘：一轮结束时运行时统一落一次（裁定 Q1-h；闭环里每轮拍照不各写一次盘）
     r.bAllOk = bAllSnapped && r.lstFailed.isEmpty();
     if (!r.bAllOk) {
         // 20261010 ZJH 被停止打断记中止；否则是拍照失败（点名没成的位置，端口的原因附后）
         const bool bAborted = bStop.load();
-        QString strWhy = QCoreApplication::translate("AsmStepCore", "%1没有定位成功").arg(r.lstFailed.join(QStringLiteral("、")));
+        QString strWhy = QCoreApplication::translate("AsmStepCore", "%1没有定位成功").arg(r.lstFailed.join(QCoreApplication::translate("AsmStepCore", "、")));
         if (!strPortErr.isEmpty()) strWhy += QStringLiteral("（") + strPortErr + QStringLiteral("）");   // i18n: skip（拼接端口原文）
         return finish(bAborted ? AsmErr::Aborted : AsmErr::CaptureFailed, strWhy);
     }
@@ -129,9 +128,7 @@ AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail) {
         d.axisOutput = out.out.axisAbsolute;
         d.poseProduct = out.out.poseProduct;
     });
-    QString strSaveErr;   // 20261010 ZJH 落盘失败只记日志
-    if (!rt.vars().save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("%1 引擎变量落盘失败：%2").arg(rt.station(), strSaveErr));   // i18n: skip（日志）
-    if (pOut) *pOut = out;
+    if (pOut) *pOut = out;   // 20261010 ZJH 落盘在一轮结束时（运行时）
     return AsmErr::None;
 }
 

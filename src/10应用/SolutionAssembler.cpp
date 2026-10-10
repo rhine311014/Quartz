@@ -355,7 +355,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 「换成 CameraSpec 的默认值」——两者眼下可能凑巧相等，但那是巧合不是约定，不能依赖
                     SimCameraConfig cfg = camTemplate;
                     cfg.strName = strCam;
-                    if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = camJson.value(QStringLiteral("folder")).toString();
+                    // 20261010 ZJH Q1：回放目录可以写相对配方根的路径（演示方案的虚拟场景就这么写，换机器不用改）；绝对路径原样
+                    if (camJson.contains(QStringLiteral("folder"))) cfg.strFolder = abi::resolveRecipePath(camJson.value(QStringLiteral("folder")).toString());
                     if (camJson.contains(QStringLiteral("loop"))) cfg.bLoop = camJson.value(QStringLiteral("loop")).toBool(true);
                     if (camJson.contains(QStringLiteral("fps"))) cfg.dFps = camJson.value(QStringLiteral("fps")).toDouble(cfg.dFps);
                     if (camJson.contains(QStringLiteral("width"))) cfg.nWidth = camJson.value(QStringLiteral("width")).toInt(cfg.nWidth);
@@ -1422,7 +1423,7 @@ bool SolutionAssembler::isPreviewingTimed(const QString& strCamera, int nLockWai
 }
 
 void SolutionAssembler::runBeforeTeardownHook() {
-    if (!m_fnBeforeTeardown) return;   // 20261005 ZJH 没挂（宿主 DLL、无对位的方案）：什么都不做
+    if (!m_fnBeforeTeardown && m_mapExtraTeardown.isEmpty()) return;   // 20261005 ZJH 没挂（宿主 DLL、无对位的方案）：什么都不做
     if (m_bInTeardownHook) {   // 20261005 ZJH 重入闸
         // 20261005 ZJH 钩子里又调了 stopAll / build：再调一次钩子就是无限递归。跳过并记错误——这是组合根的接线错
         QZ_LOGE("Assembler", QStringLiteral("拆工位钩子里重入了 stopAll / build，已跳过这次钩子调用"));   // 20261005 ZJH 记错误
@@ -1430,9 +1431,15 @@ void SolutionAssembler::runBeforeTeardownHook() {
     }
     m_bInTeardownHook = true;   // 20261005 ZJH 进钩子
     // 20261005 ZJH 钩子是组合根的代码：兜住异常，拆工位照常往下走（不拆比拆了更危险——引擎拿着的旧指针会在下一次 build 后悬空）
-    try { m_fnBeforeTeardown(); }   // 20261005 ZJH 调钩子
-    catch (const std::exception& e) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常：%1").arg(QString::fromUtf8(e.what()))); }   // 20261005 ZJH 兜住、记错误
-    catch (...) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常")); }   // 20261005 ZJH 兜住、记错误
+    // 20261010 ZJH Q1 装配：对位那个钩子与按键挂的钩子挨个调，每个各自兜住异常（一个抛了不耽误后面的拆）
+    QList<std::function<void()>> lstFns;   // 20261010 ZJH 要调的钩子（拷一份：钩子里改表不影响这次）
+    if (m_fnBeforeTeardown) lstFns << m_fnBeforeTeardown;
+    for (auto it = m_mapExtraTeardown.cbegin(); it != m_mapExtraTeardown.cend(); ++it) lstFns << it.value();
+    for (const std::function<void()>& fn : lstFns) {
+        try { fn(); }   // 20261005 ZJH 调钩子
+        catch (const std::exception& e) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常：%1").arg(QString::fromUtf8(e.what()))); }   // 20261005 ZJH 兜住、记错误
+        catch (...) { QZ_LOGE("Assembler", QStringLiteral("拆工位钩子抛异常")); }   // 20261005 ZJH 兜住、记错误
+    }
     m_bInTeardownHook = false;  // 20261005 ZJH 出钩子
 }
 }

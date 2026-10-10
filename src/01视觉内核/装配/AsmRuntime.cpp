@@ -23,6 +23,7 @@ bool AsmRuntime::open(QStringList* pWarnings) {
     m_calib.load(&strWarn);                       // 20261010 ZJH 标定
     if (!strWarn.isEmpty()) lstWarn << strWarn;
     for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
+    m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 刚读进来：与盘上一致，不必再写
     if (pWarnings) *pWarnings = lstWarn;   // 20261010 ZJH 交回告警
     return true;                           // 20261010 ZJH 读坏也照常能用
 }
@@ -54,6 +55,7 @@ bool AsmRuntime::selectProduct(int nIndex, QString* pErr) {
     }
     QString strWarn;   // 20261010 ZJH 读新品种的告警
     m_vars.load(strName, &strWarn);
+    m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 新品种刚读进来：与盘上一致
     if (!strWarn.isEmpty()) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, strWarn));   // i18n: skip（日志）
     QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
     m_def.nProduct = nIndex;       // 20261010 ZJH 当前品种
@@ -150,6 +152,17 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     }
     if (!rec.bHasFrame) e.strSummary = QCoreApplication::translate("AsmRuntime", "等帧超时，这一轮没有跑");   // 20261010 ZJH 一个节点都没跑
     m_trace.push(e);   // 20261010 ZJH 进环
+    // 20261010 ZJH 引擎变量这一轮改过就落一次盘（裁定 Q1-h：工步里不各写一次；中途失败的动作也落——拍成的点照样记下）
+    const quint64 nRev = m_vars.revision();   // 20261010 ZJH 此刻的改动计数
+    if (m_bPersist.load() && nRev != m_nSavedRevision.load()) {
+        QString strErr;   // 20261010 ZJH 落盘失败只记日志（数据在内存里，下一轮再试）
+        if (m_vars.save(&strErr)) m_nSavedRevision.store(nRev);
+        else QZ_LOGW("Assembly", QStringLiteral("%1 引擎变量落盘失败：%2").arg(m_strStation, strErr));   // i18n: skip（日志）
+    }
+}
+
+void AsmRuntime::setPersist(bool bOn) {
+    m_bPersist.store(bOn);   // 20261010 ZJH 落不落盘
 }
 
 void AsmRuntimeDirectory::add(std::shared_ptr<AsmRuntime> pRuntime) {

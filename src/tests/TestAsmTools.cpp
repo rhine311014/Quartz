@@ -6,6 +6,8 @@
 //   ③ 计算读引擎变量（不读本轮结果表）：拍目标、拍对象、计算分三次触发也能算，输出写回引擎变量。
 #include <doctest/doctest.h>
 #include "AsmTestSupport.h"   // 工步夹具、场景端口
+#include <QFile>
+#include <QFileInfo>
 #include <string>
 
 using namespace quartz::assembly;
@@ -122,6 +124,22 @@ TEST_CASE("Q1-9 对位计算: 超限是判定不是失败——状态 Ok、ok �
     CHECK_FALSE(t.scalar(QStringLiteral("对位计算.ok")).value(0).toBool());
     CHECK(t.scalar(QStringLiteral("对位计算.overrun")).value(0).toBool());
     CHECK(t.scalar(QStringLiteral("对位计算.err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+}
+
+TEST_CASE("Q1-9 引擎变量一轮结束落一次盘（裁定 Q1-h）：拍目标后文件里有目标；关掉落盘（评测用）就不写") {
+    AsmStepRig rig(2);
+    const QString strFile = rig.pRt->vars().filePath();
+    QFile::remove(strFile);
+    rig.run(AsmAction::Target);
+    REQUIRE(QFile::exists(strFile));
+    AsmVarsStore again(QFileInfo(strFile).absolutePath());
+    QString strWarn;
+    REQUIRE(again.load(rig.pRt->def().productName(), &strWarn));
+    CHECK(again.snapshot().mapTargets.value(2).bValid);
+    QFile::remove(strFile);
+    rig.pRt->setPersist(false);
+    rig.run(AsmAction::Object);
+    CHECK_FALSE(QFile::exists(strFile));
 }
 
 TEST_CASE("Q1-9 注册: 五个内置工具都注册上；同一张表再注册一次报重名") {

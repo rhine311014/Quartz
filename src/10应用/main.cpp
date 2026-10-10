@@ -74,6 +74,8 @@
 #include <QMetaObject>   // 20260922 ZJH 从机应用流程要投回主线程
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线（引擎 + 位置端口 + PLC 适配器），组合根是唯一认识它的地方
+#include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
+#include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "AlignBridge.h"     // 20261006 ZJH BV 对位 P1-6b：引擎状态投递主线程的桥（监听在引擎线程上调）
 #include "AlignWiring.h"     // 20261006 ZJH BV 对位 P1-6b：对位界面钩子的组合根实现
 #include "AlignWindow.h"     // 20261006 ZJH BV 对位 P1-6b：对位窗口（栈上单例，照设备窗口）
@@ -141,12 +143,22 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");   // 2026093
 // 同一个退出码 4，不需要靠这个前缀去分辨"是哪一步失败"，纯粹是为了不丢失原有的报文文案，报告里记了这一处等价性
 // 20260914 ZJH HC7：多收一个 LinkAssembler——主从的装配必须排在 SolutionAssembler::build() **之后**
 // （本机工位的运行实例要从它那里取），且排在 setPublisher 之前（那一句要把记录同时扇给主从这条链）
+// 20261010 ZJH Q1 装配：装配工位的组合根接线。main() 里建好后挂到这里，下面两个装配步骤用它——它们是本文件里多处调用的静态函数，
+// 挂一个文件内指针不用改十来个调用点；main() 返回前它与这个指针一起失效（之后不会再装配）
+static quartz::app::AssemblyAssembler* s_pAsmAsm = nullptr;
+
 static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app::LinkAssembler& linkAsm,
                               quartz::app::AlignAssembler& alignAsm,   // 20261006 ZJH BV 对位 P1-4D：与 linkAsm 同法，每次装配都重建
                               quartz::vision::Solution& solution,
                               const quartz::vision::SimCameraConfig& camTemplate, quartz::ui::SignalBridge& bridge,
                               quartz::ui::AlarmBridge& alarmBridge, quartz::ui::LinkBridge* pLinkBridge, QString* pErr) {
     QString strStepErr;
+    // 20261010 ZJH Q1 装配：虚拟场景要在装配器开相机之前画好参考图与首帧（模拟相机打开时扫文件夹、粗定位实例化时读参考图）
+    if (s_pAsmAsm && !s_pAsmAsm->prepare(solution, &strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("assembly prepare: %1").arg(strStepErr));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位准备失败：%1").arg(strStepErr);
+        return false;
+    }
     if (!assembler.build(solution, camTemplate, &strStepErr)) {
         // 20260903 ZJH 终审 I1（原样保留）：装配失败不能只写一行日志就继续。build() 失败时容器已被清空（Ruling 13），窗口会显示
         // 「（空方案）」——用户加载的明明是有工位的方案，看到的却是「没配工位」的字样，唯一线索埋在日志文件里。
@@ -184,6 +196,12 @@ static bool assembleOnly(quartz::app::SolutionAssembler& assembler, quartz::app:
             if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位装配失败：工位「%1」既是对位位置工位、又由主从件号源驱动").arg(strSt);
             return false;
         }
+    }
+    // 20261010 ZJH Q1 装配：装配工位接线排在对位之后（同法：运行器与通信通道要从装配器取）；方案没有装配工位时什么都不建
+    if (s_pAsmAsm && !s_pAsmAsm->build(solution, assembler, &strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("assembly: %1").arg(strStepErr));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位装配失败：%1").arg(strStepErr);
+        return false;
     }
     // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从三个推送出口**在 build 之后、start 之前**挂上桥。
     // 为什么必须在这里而不是 main() 末尾——实测踩过：主机装配完成到「从机A：握手中 → 已上线」只隔几毫秒，
@@ -252,6 +270,14 @@ static bool assembleAndStart(quartz::app::SolutionAssembler& assembler, quartz::
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);
+        return false;
+    }
+    // 20261010 ZJH Q1 装配：工位起来之后起 PLC 命令字轮询（与对位引擎留不留着停无关，排在那个早退之前）
+    if (s_pAsmAsm && !s_pAsmAsm->start(&strStepErr)) {
+        assembler.stopAll();
+        linkAsm.stop();
+        QZ_LOGE("main", QStringLiteral("assembly start: %1").arg(strStepErr));
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位启动失败：%1").arg(strStepErr);
         return false;
     }
     // 20261006 ZJH BV 对位 P1-6b：调用方要求对位留着停（导入前对位就停着）：产线起来即成功
@@ -379,6 +405,12 @@ int main(int argc, char* argv[]) {
     quartz::vision::ToolRegistry registry;
     quartz::vision::PluginHost host;
     host.loadAll(Paths::pluginsTools(), registry);
+    // 20261010 ZJH Q1 装配：主干的五个内置工步进程内注册（ADR 0002：不做插件、不升 ABI）；运行时目录与装配组合根共用一份
+    auto pAsmDir = std::make_shared<quartz::assembly::AsmRuntimeDirectory>();
+    {
+        QString strAsmErr;   // 20261010 ZJH 注册失败的原因（插件里有同名类型）
+        if (!quartz::assembly::registerAssemblyTools(registry, pAsmDir, &strAsmErr)) QZ_LOGE("main", QStringLiteral("装配内置工步注册失败：%1").arg(strAsmErr));
+    }
     // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表；每条 record 写一行日志，
     // 加载成功 Info、失败 Warn 带原因——现场部署相机插件出问题时不用现场加断点，日志文件里就能看到是哪个 DLL、
     // 为什么没生效（CameraPluginHost::loadAll 本身的返回值只是个数，看不出具体是谁失败）
@@ -500,6 +532,9 @@ int main(int argc, char* argv[]) {
     // 20261006 ZJH BV 对位 P1-4D：对位接线。**声明在装配器之后**——逆序析构时它先死：先停引擎、关位置端口、摘掉挂在装配器上的拆工位钩子，
     // 装配器析构时调 stopAll 就不会回调到已死的对象。引擎借用装配器的通道与工位，顺序反了就是悬空
     quartz::app::AlignAssembler alignAsm;
+    // 20261010 ZJH Q1 装配：装配工位的组合根接线。同样声明在装配器之后：逆序析构时它先死（停轮询、中止动作、摘掉它挂的拆工位钩子）
+    quartz::app::AssemblyAssembler asmAsm(pAsmDir);
+    s_pAsmAsm = &asmAsm;
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     quartz::vision::Solution solution;
     const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution

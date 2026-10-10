@@ -2,6 +2,20 @@
 
 ## [2026-10-10]
 
+### 21:13 - Q1-10 / Q1-11 与 FACO 逐位比对、组合根、虚拟场景与图像级端到端
+- **修改文件**: 新建 `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`、`src/10应用/AssemblyAssembler.h/.cpp`、`src/tests/TestAsmVsAlignEngine.cpp`、`src/tests/TestAsmAssembler.cpp`；
+  修改 `src/10应用/SolutionAssembler.h/.cpp`（按键挂的第二组拆工位钩子；模拟相机回放目录按配方根解析相对路径）、`src/10应用/main.cpp`、`src/10应用/HeadlessRunner.cpp`（注册内置工步、装配接线）、
+  `src/01视觉内核/装配/AsmRuntime.h/.cpp`（一轮结束才落盘，裁定 Q1-h）、`AsmStepCore.cpp`、`AsmToolsSteps.cpp`（工步不再各自落盘）、各 CMakeLists、`src/tests/TestAsmTools.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: ① 与 AlignEngine FACO 逐位比对：真引擎跑 FTGT → 平台动 → FOBJ → FACO，取它实际用的像点与轴位喂 `computeAssembly`，N = 2 / 4 的 P / C / O / A 四个量全部 ==。
+  ② 虚拟场景 `AsmSceneRenderer`：目标方框固定、对象方块随平台（套环式 Mark，对好时同心），边上 8 × 8 子采样画 PNG（临时文件放上一级、再换上），参考图各画一张只有目标 / 只有对象的，给出真标定与模板几何。
+  ③ 组合根 `AssemblyAssembler`：prepare（装配器开相机之前画参考图与首帧、按场景补真标定）→ build（校验定义与主干、位置工位要软触发相机来源、运行时、位置端口、仿真平台 + 到位重画 / PLC 运动、触发中枢、PLC 命令字轮询、运行器两个追踪钩子、进目录）→ start（起轮询）；
+  拆工位前停轮询、中止在跑的动作并等收尾、出目录、关端口，接线留到下一代才放（防在跑的工步拿悬空指针）。主程序与无头运行器都接上。
+  ④ 图像级端到端（虚拟场景 → 模拟相机 → 粗定位 → 主干闭环）：N = 1 两轮收敛、真实残差 0.00008 mm / 0.022°；N = 2 一轮、0.0013 mm / 0.0012°；N = 4 一轮、0.0006 mm / 0.0003°；
+  主干被改过的方案装配期点名拒绝；PLC 命令字经 FakePlc（Modbus TCP 真通道）走完一轮全流程。N = 1 只有一颗 60 px 小 Mark 定角，角度判 0.1°（见台账裁定）。
+  ⑤ 引擎变量改成一轮结束落一次盘（设计原定 Q1-h，之前工步里每步都写）；加用例并用变异确认。装配用例与组合根相关既有用例 149 例全过。
+- **关联功能**: 01 视觉内核 / 装配；10 应用 / 组合根
+
 ### 20:54 - Q1-9 拍照、计算、闭环与复检工步
 - **修改文件**: `src/01视觉内核/装配/AsmStepCore.h/.cpp`、`AsmToolsSteps.h/.cpp`、`AsmToolRegistry.h/.cpp`（新建）、`AsmRuntime.h/.cpp`（加 setDef）、`src/01视觉内核/装配/CMakeLists.txt`、
   `src/tests/AsmTestSupport.h`（场景位置端口、工步夹具）、`src/tests/TestAsmTools.cpp`、`src/tests/TestAsmLoop.cpp`、`src/tests/CMakeLists.txt`
