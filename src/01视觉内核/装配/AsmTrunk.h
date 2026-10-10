@@ -1,0 +1,84 @@
+#pragma once
+// 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4、裁定 Q1-b / Q1-d）。
+// 主干 = 工艺模板「引导贴装」生成、锁定的工步序列：头节点「动作」出五个布尔，每段一个条件门（复用现有条件跳过），
+// 门后是本段的内置工步。一个拍照工步拍同一用途的全部位置，所以主干结构与拍照位置表的个数无关——改表只增删位置工位
+#include "AssemblyDef.h"
+#include "Flow.h"
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+namespace quartz::vision {
+class Solution;
+struct StationDef;
+}
+
+namespace quartz::assembly {
+
+// 20261010 ZJH 主干节点名（界面、用例、触发中枢共用；改名 = 改方案格式）
+namespace trunk {
+inline const QString kAction = QStringLiteral("动作");                 // i18n: skip（节点名是数据）
+inline const QString kGateTarget = QStringLiteral("门·拍目标");        // i18n: skip
+inline const QString kCapTarget = QStringLiteral("拍照定位·目标");     // i18n: skip
+inline const QString kGateObject = QStringLiteral("门·拍对象");        // i18n: skip
+inline const QString kCapObject = QStringLiteral("拍照定位·对象");     // i18n: skip
+inline const QString kGateCompute = QStringLiteral("门·计算");         // i18n: skip
+inline const QString kSolve = QStringLiteral("对位计算");              // i18n: skip
+inline const QString kGateLoop = QStringLiteral("门·闭环");            // i18n: skip
+inline const QString kLoop = QStringLiteral("闭环对位");               // i18n: skip
+inline const QString kGateRecheck = QStringLiteral("门·复检");         // i18n: skip
+inline const QString kRecheck = QStringLiteral("复检");                // i18n: skip
+}   // namespace trunk
+
+// 20261010 ZJH 主干节点类型（内置工具的注册名 + 条件插件）
+inline constexpr const char* kTypeAction = "AsmAction";
+inline constexpr const char* kTypeCapture = "AsmCapture";
+inline constexpr const char* kTypeSolve = "AsmSolve";
+inline constexpr const char* kTypeLoop = "AsmClosedLoop";
+inline constexpr const char* kTypeRecheck = "AsmRecheck";
+inline constexpr const char* kTypeCondition = "Condition";
+
+// 20261010 ZJH 主干的五段（每段一个门）
+enum class AsmSection : int {
+    Target = 0,    // 20261010 ZJH 拍目标段
+    Object = 1,    // 20261010 ZJH 拍对象段
+    Compute = 2,   // 20261010 ZJH 计算段
+    Loop = 3,      // 20261010 ZJH 闭环段
+    Recheck = 4,   // 20261010 ZJH 复检段
+};
+// 20261010 ZJH 这一段在这个动作里跑不跑（动作节点与阶段板共用这一张表）
+bool sectionRuns(AsmSection eSection, AsmAction eAction);
+// 20261010 ZJH 动作节点为这一段输出的布尔字段名（doTarget / doObject / doCompute / doLoop / doRecheck）
+QString sectionField(AsmSection eSection);
+
+// 20261010 ZJH 主干清单的一项（阶段板据此排卡片）
+struct AsmTrunkStep {
+    QString            strNode;      // 节点名
+    QString            strType;      // 节点类型
+    int                nStage = 0;   // 阶段：0 = 头节点，1–4 = 来料预检 / 核心装配引导 / 机构动作与安全互锁 / 贴后质检与自补偿
+    bool               bGate = false;   // 是不是门
+    QVector<AsmAction> vecActions;   // 跑在哪些动作里（头节点 = 全部五个）
+};
+// 20261010 ZJH 主干清单（按执行顺序）
+QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def);
+
+// 20261010 ZJH 生成主干：pOld 里同名节点的参数、位置、启用状态保留（门的参数与拍照工步的用途除外：那是结构，永远按生成的写）
+vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld);
+// 20261010 ZJH 结构校验：节点集合、类型、连线、门参数、拍照用途与生成结果一致；不一致返回 false 并点名
+bool trunkMatches(const vision::Flow& flow, const AssemblyDef& def, QString* pWhy);
+
+// 20261010 ZJH 位置工位名：「<装配工位>·<位置名>」
+QString positionStationName(const QString& strAsm, const QString& strPosition);
+// 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
+vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner);
+
+// 20261010 ZJH 改拍照位置表的结果
+struct AsmTableChange {
+    QStringList lstAdded;     // 新建的位置工位
+    QStringList lstRemoved;   // 删掉的位置工位（只删本装配工位拥有的）
+    QStringList lstKept;      // 保留的位置工位（流程原样，相机按新表）
+};
+// 20261010 ZJH 改拍照位置表：补位置工位名 → 校验 → 增删位置工位 → 写回定义 → 重生成主干；任何一步失败方案原样不动
+bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& defNew, AsmTableChange* pChange, QString* pErr);
+
+}   // namespace quartz::assembly

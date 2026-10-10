@@ -8,6 +8,9 @@ add_library(quartz_assembly STATIC
     # 20261010 ZJH Q1-1 装配工位定义（拍照位置表、平台、超限、运动输出、PLC 命令字）与校验
     AssemblyDef.h
     AssemblyDef.cpp
+    # 20261010 ZJH Q1-2 主干生成、结构校验与位置工位增删
+    AsmTrunk.h
+    AsmTrunk.cpp
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

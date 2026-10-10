@@ -689,6 +689,8 @@ add_executable(quartz_tests
     # 20261010 ZJH Q1 装配工艺引擎底座（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md）：
     # Q1-1 装配工位定义（JSON 往返、拍照位置表校验点名、装配工位识别）
     TestAsmDef.cpp
+    # 20261010 ZJH Q1-2 主干生成（节点 / 连线 / 门参数逐个钉住、与点数无关、重生成保参数、结构校验）与位置工位增删（只动本装配工位拥有的、出错原样不动）
+    TestAsmTrunk.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

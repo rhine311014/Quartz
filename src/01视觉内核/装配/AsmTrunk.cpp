@@ -1,0 +1,302 @@
+// 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
+#include "AsmTrunk.h"
+#include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
+#include "Station.h"          // vision::StationDef、isAssemblyStation
+#include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
+#include <QSet>               // 连线 / 节点集合比对
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位）
+const QString kOwnerKey = QStringLiteral("assemblyOwner");
+// 20261010 ZJH 主干节点的标记键（界面据此认出锁定的工步）与阶段号键
+const QString kTrunkKey = QStringLiteral("asmTrunk");
+const QString kStageKey = QStringLiteral("asmStage");
+
+// 20261010 ZJH 报错：写进 pErr
+bool fail(QString* pErr, const QString& strWhy) {
+    if (pErr) *pErr = strWhy;   // 20261010 ZJH 写出原因
+    return false;               // 20261010 ZJH 统一返回失败
+}
+
+// 20261010 ZJH 一个主干工步的生成规格
+struct StepSpec {
+    QString     strNode;   // 节点名
+    const char* szType;    // 类型
+    int         nStage;    // 阶段
+    bool        bHead;     // 头节点（动作）
+    bool        bGate;     // 门
+    AsmSection  eSection;  // 所在段（头节点无意义）
+};
+
+// 20261010 ZJH 引导贴装的主干（按执行顺序）：头 → 五段，每段「门 → 工步」
+const QVector<StepSpec>& guidePlaceSpecs() {
+    static const QVector<StepSpec> s_vec = {
+        {trunk::kAction, kTypeAction, 0, true, false, AsmSection::Target},
+        {trunk::kGateTarget, kTypeCondition, 2, false, true, AsmSection::Target},
+        {trunk::kCapTarget, kTypeCapture, 2, false, false, AsmSection::Target},
+        {trunk::kGateObject, kTypeCondition, 2, false, true, AsmSection::Object},
+        {trunk::kCapObject, kTypeCapture, 2, false, false, AsmSection::Object},
+        {trunk::kGateCompute, kTypeCondition, 2, false, true, AsmSection::Compute},
+        {trunk::kSolve, kTypeSolve, 2, false, false, AsmSection::Compute},
+        {trunk::kGateLoop, kTypeCondition, 3, false, true, AsmSection::Loop},
+        {trunk::kLoop, kTypeLoop, 3, false, false, AsmSection::Loop},
+        {trunk::kGateRecheck, kTypeCondition, 4, false, true, AsmSection::Recheck},
+        {trunk::kRecheck, kTypeRecheck, 4, false, false, AsmSection::Recheck},
+    };
+    return s_vec;   // 20261010 ZJH 返回
+}
+
+// 20261010 ZJH 门的结构参数（op / source / allowNone）：同一条件源只有一个门，allowNone 免得「没放行」被判落空
+abi::ParamSet gateParams(AsmSection eSection) {
+    abi::ParamSet ps;                                                                              // 20261010 ZJH 新参数
+    ps.set(QStringLiteral("op"), QStringLiteral("isTrue"));                                        // 20261010 ZJH 条件源为真才放行
+    ps.set(QStringLiteral("source"), trunk::kAction + QLatin1Char('.') + sectionField(eSection));  // 20261010 ZJH 动作节点的段布尔
+    ps.set(QStringLiteral("allowNone"), true);                                                     // 20261010 ZJH 不放行不算落空
+    return ps;                                                                                     // 20261010 ZJH 返回
+}
+
+// 20261010 ZJH 拍照工步的用途（结构参数：目标段拍目标、对象段拍对象）
+int captureRoleOf(AsmSection eSection) {
+    return static_cast<int>(eSection == AsmSection::Object ? AsmRole::Object : AsmRole::Target);   // 20261010 ZJH 对象段 → 对象，其余 → 目标
+}
+
+// 20261010 ZJH 连线：每个门的前驱 = {动作, 上一段最后一个工步}，门后接本段工步
+QVector<vision::FlowEdge> guidePlaceEdges() {
+    const QVector<StepSpec>& vecSpecs = guidePlaceSpecs();   // 20261010 ZJH 规格表（门总在本段工步的前一项）
+    QVector<vision::FlowEdge> vec;                           // 20261010 ZJH 结果
+    QString strPrevStep;                                     // 20261010 ZJH 上一段最后一个工步（第一段没有）
+    for (int i = 0; i < vecSpecs.size(); ++i) {
+        const StepSpec& s = vecSpecs.at(i);   // 20261010 ZJH 第 i 项
+        if (s.bHead) continue;                // 20261010 ZJH 头节点没有前驱
+        if (s.bGate) {
+            vec.push_back(vision::FlowEdge{trunk::kAction, s.strNode});                            // 20261010 ZJH 动作 → 门（门总会求值）
+            if (!strPrevStep.isEmpty()) vec.push_back(vision::FlowEdge{strPrevStep, s.strNode});   // 20261010 ZJH 上一段 → 门（只排顺序）
+        } else {
+            vec.push_back(vision::FlowEdge{vecSpecs.at(i - 1).strNode, s.strNode});   // 20261010 ZJH 本段的门 → 工步
+            strPrevStep = s.strNode;                                                  // 20261010 ZJH 记下本段最后一个工步
+        }
+    }
+    return vec;   // 20261010 ZJH 返回
+}
+
+// 20261010 ZJH 连线 → 「from→to」集合
+QSet<QString> edgeKeys(const QVector<vision::FlowEdge>& vec) {
+    QSet<QString> set;   // 20261010 ZJH 结果
+    for (const vision::FlowEdge& e : vec) set.insert(e.strFrom + QStringLiteral("→") + e.strTo);   // 20261010 ZJH 逐条
+    return set;          // 20261010 ZJH 返回
+}
+
+}   // namespace
+
+bool sectionRuns(AsmSection eSection, AsmAction eAction) {
+    // 20261010 ZJH 一次触发只跑一个动作（ADR 0004）：全流程 = 拍目标段 + 闭环段 + 复检段
+    switch (eSection) {
+    case AsmSection::Target: return eAction == AsmAction::Target || eAction == AsmAction::Full;     // 20261010 ZJH 拍目标、全流程
+    case AsmSection::Object: return eAction == AsmAction::Object;                                  // 20261010 ZJH 拍对象
+    case AsmSection::Compute: return eAction == AsmAction::Compute;                                // 20261010 ZJH 计算
+    case AsmSection::Loop: return eAction == AsmAction::Full;                                      // 20261010 ZJH 全流程（闭环里自己拍对象、计算、下发）
+    case AsmSection::Recheck: return eAction == AsmAction::Recheck || eAction == AsmAction::Full;  // 20261010 ZJH 复检、全流程
+    }
+    return false;   // 20261010 ZJH 越界值：不跑
+}
+
+QString sectionField(AsmSection eSection) {
+    // 20261010 ZJH 动作节点的输出字段名（门的条件源 = 动作.<它>）
+    switch (eSection) {
+    case AsmSection::Target: return QStringLiteral("doTarget");
+    case AsmSection::Object: return QStringLiteral("doObject");
+    case AsmSection::Compute: return QStringLiteral("doCompute");
+    case AsmSection::Loop: return QStringLiteral("doLoop");
+    case AsmSection::Recheck: return QStringLiteral("doRecheck");
+    }
+    return QString();   // 20261010 ZJH 越界值：空
+}
+
+QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
+    Q_UNUSED(def);   // 20261010 ZJH Q1 只有一种模板，主干与表的个数无关；参数留给以后的模板
+    QVector<AsmTrunkStep> vec;   // 20261010 ZJH 结果
+    for (const StepSpec& s : guidePlaceSpecs()) {
+        AsmTrunkStep st;                           // 20261010 ZJH 一项
+        st.strNode = s.strNode;                    // 20261010 ZJH 节点名
+        st.strType = QLatin1String(s.szType);      // 20261010 ZJH 类型
+        st.nStage = s.nStage;                      // 20261010 ZJH 阶段
+        st.bGate = s.bGate;                        // 20261010 ZJH 是不是门
+        // 20261010 ZJH 跑在哪些动作里：头节点全部五个，其余按段查表
+        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Full); ++a) {
+            const AsmAction eA = static_cast<AsmAction>(a);   // 20261010 ZJH 第 a 个动作
+            if (s.bHead || sectionRuns(s.eSection, eA)) st.vecActions.push_back(eA);
+        }
+        vec.push_back(st);   // 20261010 ZJH 收下
+    }
+    return vec;   // 20261010 ZJH 返回
+}
+
+vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld) {
+    Q_UNUSED(def);   // 20261010 ZJH 同上：结构只由模板定
+    vision::Flow flow;   // 20261010 ZJH 新主干
+    int nRow = 0;        // 20261010 ZJH 画布上的行号（通用画布打开装配工位时不至于叠成一团）
+    for (const StepSpec& s : guidePlaceSpecs()) {
+        vision::FlowNode node;                         // 20261010 ZJH 新节点
+        node.strName = s.strNode;                      // 20261010 ZJH 名字
+        node.strType = QLatin1String(s.szType);        // 20261010 ZJH 类型
+        node.dPosX = 220.0 * s.nStage;                 // 20261010 ZJH 按阶段分列
+        node.dPosY = 90.0 * nRow++;                    // 20261010 ZJH 按顺序分行
+        // 20261010 ZJH 旧主干里同名同类型的节点：参数、位置、启用状态照搬（现场调过的值不丢）
+        const vision::FlowNode* pOldNode = pOld ? pOld->node(s.strNode) : nullptr;
+        if (pOldNode && pOldNode->strType == node.strType) {
+            node.params = pOldNode->params;     // 20261010 ZJH 参数
+            node.dPosX = pOldNode->dPosX;       // 20261010 ZJH 位置
+            node.dPosY = pOldNode->dPosY;
+            node.bEnabled = pOldNode->bEnabled; // 20261010 ZJH 启用状态
+            node.extra = pOldNode->extra;       // 20261010 ZJH 节点 extra（界面记的东西）
+        }
+        // 20261010 ZJH 结构参数一律按生成的写：门的三个键、拍照工步的用途
+        if (s.bGate) {
+            const abi::ParamSet ps = gateParams(s.eSection);   // 20261010 ZJH 门参数
+            for (const QString& strKey : ps.keys()) node.params.set(strKey, ps.value(strKey));
+            node.bEnabled = true;   // 20261010 ZJH 门不能停用（停用的条件 = 关门，那一段永远不跑）
+        }
+        if (node.strType == QLatin1String(kTypeCapture)) {
+            node.params.set(QStringLiteral("role"), captureRoleOf(s.eSection));   // 20261010 ZJH 用途
+        }
+        node.extra.insert(kTrunkKey, true);       // 20261010 ZJH 主干标记（锁定）
+        node.extra.insert(kStageKey, s.nStage);   // 20261010 ZJH 阶段号
+        flow.nodes.push_back(node);               // 20261010 ZJH 收下
+    }
+    flow.edges = guidePlaceEdges();   // 20261010 ZJH 连线按规则生成（旧的一律不要：连线是结构）
+    if (pOld) flow.extra = pOld->extra;   // 20261010 ZJH 流程级 extra 照搬
+    return flow;   // 20261010 ZJH 返回
+}
+
+bool trunkMatches(const vision::Flow& flow, const AssemblyDef& def, QString* pWhy) {
+    const vision::Flow expected = generateTrunk(def, &flow);   // 20261010 ZJH 期望的结构（保留现场参数，只看结构）
+    // 20261010 ZJH ① 缺节点 / 类型不对（按期望顺序报，第一处即根因）
+    for (const vision::FlowNode& e : expected.nodes) {
+        const vision::FlowNode* pHave = flow.node(e.strName);   // 20261010 ZJH 实际的
+        if (!pHave) return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干缺节点「%1」").arg(e.strName));
+        if (pHave->strType != e.strType) {
+            return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干节点「%1」的类型是 %2，应当是 %3").arg(e.strName, pHave->strType, e.strType));
+        }
+    }
+    // 20261010 ZJH ② 多出来的节点（Q1 的主干不能加节点；卡槽在 Q2）
+    for (const vision::FlowNode& h : flow.nodes) {
+        if (!expected.node(h.strName)) {
+            return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干多出节点「%1」（主干锁定，不能加节点）").arg(h.strName));
+        }
+    }
+    // 20261010 ZJH ③ 连线逐条比
+    const QSet<QString> setHave = edgeKeys(flow.edges);       // 20261010 ZJH 实际
+    const QSet<QString> setWant = edgeKeys(expected.edges);   // 20261010 ZJH 期望
+    for (const QString& k : setWant) {
+        if (!setHave.contains(k)) return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干缺连线「%1」").arg(k));
+    }
+    for (const QString& k : setHave) {
+        if (!setWant.contains(k)) return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干多出连线「%1」").arg(k));
+    }
+    if (flow.edges.size() != expected.edges.size()) {
+        return fail(pWhy, QCoreApplication::translate("AsmTrunk", "主干连线有重复"));   // 20261010 ZJH 集合相同但条数不同 = 重复边
+    }
+    // 20261010 ZJH ④ 结构参数：门的三个键、拍照用途
+    for (const vision::FlowNode& e : expected.nodes) {
+        const vision::FlowNode* pHave = flow.node(e.strName);   // 20261010 ZJH 实际的（上面已确认存在）
+        if (e.strType == QLatin1String(kTypeCondition)) {
+            for (const QString& strKey : {QStringLiteral("op"), QStringLiteral("source"), QStringLiteral("allowNone")}) {
+                if (pHave->params.value(strKey) != e.params.value(strKey)) {
+                    return fail(pWhy, QCoreApplication::translate("AsmTrunk", "门「%1」的参数 %2 被改过").arg(e.strName, strKey));
+                }
+            }
+            if (!pHave->bEnabled) return fail(pWhy, QCoreApplication::translate("AsmTrunk", "门「%1」被停用了").arg(e.strName));
+        }
+        if (e.strType == QLatin1String(kTypeCapture)
+            && pHave->params.value(QStringLiteral("role")).toInt() != e.params.value(QStringLiteral("role")).toInt()) {
+            return fail(pWhy, QCoreApplication::translate("AsmTrunk", "拍照工步「%1」的用途被改过").arg(e.strName));
+        }
+    }
+    return true;   // 20261010 ZJH 结构一致
+}
+
+QString positionStationName(const QString& strAsm, const QString& strPosition) {
+    return strAsm + QStringLiteral("·") + strPosition;   // 20261010 ZJH 「装配1·位置1」
+}
+
+vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner) {
+    vision::StationDef st;                                   // 20261010 ZJH 新位置工位
+    st.strName = strName;                                    // 20261010 ZJH 名字
+    st.lstCameras = QStringList{strCamera};                  // 20261010 ZJH 一台相机
+    st.trigger = vision::TriggerMode::Software;              // 20261010 ZJH 软触发：位置端口上膛再触发
+    st.nTriggerTimeoutMs = 1000;                             // 20261010 ZJH 等帧 1 s（拍照工步有自己的总超时）
+    vision::FlowNode src;                                    // 20261010 ZJH 图像源
+    src.strName = QStringLiteral("图像源");                   // i18n: skip（节点名是数据）
+    src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("toGray"), false);         // 20261010 ZJH 不转灰（粗定位自己处理通道）
+    vision::FlowNode mark;                                   // 20261010 ZJH Mark 定位（粗定位，裁定 Q1-f；未训练，现场在位置工位里做模板）
+    mark.strName = QStringLiteral("Mark");
+    mark.strType = QStringLiteral("BvRoughLocate");
+    mark.dPosY = 120.0;                                      // 20261010 ZJH 画布上放在图像源下面
+    st.flow.nodes = {src, mark};                             // 20261010 ZJH 两个节点
+    st.flow.edges = {vision::FlowEdge{src.strName, mark.strName}};   // 20261010 ZJH 图像源 → Mark
+    st.extra.insert(kOwnerKey, strOwner);                    // 20261010 ZJH 归属（改表时只删自己的）
+    return st;   // 20261010 ZJH 返回
+}
+
+bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const AssemblyDef& defNew, AsmTableChange* pChange, QString* pErr) {
+    if (!pSol) return fail(pErr, QCoreApplication::translate("AsmTrunk", "没有方案"));   // 20261010 ZJH 防御
+    const vision::StationDef* pAsm = pSol->station(strAsm);   // 20261010 ZJH 装配工位
+    if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmTrunk", "方案里没有工位「%1」").arg(strAsm));
+    if (!vision::isAssemblyStation(*pAsm)) return fail(pErr, QCoreApplication::translate("AsmTrunk", "工位「%1」不是装配工位").arg(strAsm));
+    // 20261010 ZJH ① 补位置工位名（界面加行时留空，按规则起名）
+    AssemblyDef d = defNew;   // 20261010 ZJH 工作副本
+    for (AsmPosition& p : d.vecPositions) {
+        if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);
+    }
+    // 20261010 ZJH ② 定义本身的规则
+    if (!d.validate(pErr)) return false;
+    // 20261010 ZJH ③ 方案层面的规则：相机要在方案里、位置工位名不能撞别的工位
+    for (const AsmPosition& p : d.vecPositions) {
+        if (!pSol->cameras.contains(p.strCamera)) {
+            return fail(pErr, QCoreApplication::translate("AsmTrunk", "拍照位置「%1」的相机「%2」不在方案里").arg(p.strName, p.strCamera));
+        }
+        const vision::StationDef* pSt = pSol->station(p.strStation);   // 20261010 ZJH 同名工位
+        if (!pSt) continue;   // 20261010 ZJH 不存在：稍后新建
+        // 20261010 ZJH 已存在的必须是本装配工位拥有的位置工位（别的工位、装配工位自己都不行）
+        if (pSt->strName == strAsm || pSt->extra.value(kOwnerKey).toString() != strAsm) {
+            return fail(pErr, QCoreApplication::translate("AsmTrunk", "位置工位「%1」已是方案里的别的工位，不属于装配工位「%2」").arg(p.strStation, strAsm));
+        }
+    }
+    // 20261010 ZJH 以下不会再失败：开始改方案
+    AsmTableChange chg;   // 20261010 ZJH 改动记录
+    QSet<QString> setWanted;   // 20261010 ZJH 新表要的位置工位
+    for (const AsmPosition& p : d.vecPositions) setWanted.insert(p.strStation);
+    // 20261010 ZJH ④ 删：本装配工位拥有、新表不要的（倒着删，下标不乱）
+    for (qsizetype i = pSol->stations.size() - 1; i >= 0; --i) {
+        const vision::StationDef& st = pSol->stations.at(i);   // 20261010 ZJH 第 i 个工位
+        if (st.extra.value(kOwnerKey).toString() == strAsm && !setWanted.contains(st.strName)) {
+            chg.lstRemoved.prepend(st.strName);   // 20261010 ZJH 记下（保持方案里的顺序）
+            pSol->stations.removeAt(i);           // 20261010 ZJH 删
+        }
+    }
+    // 20261010 ZJH ⑤ 增 / 保留：保留的只改相机，流程一个字节不动（现场做的模板都在里面）
+    for (const AsmPosition& p : d.vecPositions) {
+        vision::StationDef* pSt = pSol->station(p.strStation);   // 20261010 ZJH 已有的
+        if (pSt) {
+            pSt->lstCameras = QStringList{p.strCamera};   // 20261010 ZJH 相机按新表
+            chg.lstKept << p.strStation;                  // 20261010 ZJH 记下
+        } else {
+            pSol->stations.push_back(makePositionStation(p.strStation, p.strCamera, strAsm));   // 20261010 ZJH 新建
+            chg.lstAdded << p.strStation;                 // 20261010 ZJH 记下
+        }
+    }
+    // 20261010 ZJH ⑥ 写回装配工位（上面增删改过 stations，指针重取）：定义、主干、不带相机
+    vision::StationDef* pAsmNow = pSol->station(strAsm);   // 20261010 ZJH 重取
+    storeAssemblyDef(pAsmNow, d);                           // 20261010 ZJH 定义
+    pAsmNow->flow = generateTrunk(d, &pAsmNow->flow);       // 20261010 ZJH 主干（同名节点参数保留）
+    pAsmNow->lstCameras.clear();                            // 20261010 ZJH 装配工位自己不取图
+    pSol->markDirty();                                      // 20261010 ZJH 方案改过
+    if (pChange) *pChange = chg;                            // 20261010 ZJH 交回改动
+    return true;   // 20261010 ZJH 成功
+}
+
+}   // namespace quartz::assembly

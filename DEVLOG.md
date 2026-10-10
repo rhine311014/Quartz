@@ -2,6 +2,16 @@
 
 ## [2026-10-10]
 
+### 19:33 - Q1-2 主干生成与位置工位增删
+- **修改文件**: `src/01视觉内核/装配/AsmTrunk.h/.cpp`（新建）、`src/01视觉内核/装配/CMakeLists.txt`、`src/tests/TestAsmTrunk.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 工艺模板「引导贴装」的锁定主干：头节点「动作」+ 五段（拍目标 / 拍对象 / 计算 / 闭环 / 复检），每段一个条件门（`Condition`：isTrue、条件源 `动作.doXxx`、allowNone），
+  门的前驱 = {动作, 上一段最后一个工步}（前者保证门总会求值、后者只排顺序）。主干与拍照位置表个数无关（一个拍照工步拍同一用途的全部位置，裁定 Q1-d）；
+  重生成保留同名节点的参数 / 位置 / 启用，门参数与拍照用途永远按生成的写；`trunkMatches` 点名缺 / 多节点、类型、连线、门参数。
+  `applyPositionTable`：补位置工位名 → 校验 → 删本装配工位拥有（extra.assemblyOwner）且新表不要的 → 新建缺的（软触发、图像源 → 粗定位 Mark）→ 保留的只改相机 → 写回定义与主干；任何一步失败方案原样不动。
+  用例 `TestAsmTrunk` 10 例 171 断言全过。
+- **关联功能**: 01 视觉内核 / 装配工艺引擎
+
 ### 19:21 - Q1-1 装配工位定义
 - **修改文件**: `src/01视觉内核/装配/`（新建 `CMakeLists.txt`、`AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`）、`src/01视觉内核/CMakeLists.txt`、`src/01视觉内核/Station.h/.cpp`、`src/tests/TestAsmDef.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增
