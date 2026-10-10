@@ -1,5 +1,21 @@
 # 开发记录
 
+## [2026-10-10]
+
+### 10:41 - 遗留修复移到新分支提交
+- **修改文件**: `src/00工程底座/WorkerHost.h/.cpp`、`src/tests/TestWorkerHost.cpp`、`src/tests/TestLinkWorker.cpp`、`src/07适配层/DisplayWorker.h/.cpp`、`src/tests/TestCameraPluginHost.cpp`、`DEVLOG.md`
+- **修改类型**: 修改（移植三处做完但没提交的修复）
+- **修改内容**: 用户 10-10「该提交的提交，该删的工作树删掉」，选「移到最新 main 的新分支」并推送合并。三个旧工作树各有一处做完未提交的修复：
+  `bold-cray-60d8f5`（09-29 WorkerHost::stop 投递闸 + 用例，原记录见 09-29 22:04）、`great-banach-1eb83b`（09-29 DisplayWorker 线程安全说明，只有注释，见 09-29 22:49）、
+  `hopeful-dhawan-ed0e6f`（10-05 相机插件用例临时目录，见 10-05 21:10）。从 origin/main `ff7a41b` 开 `fix-carry-over`，三份补丁带上下文三向应用全部干净，
+  改动行与原工作树逐行一致（只差行号）；期间 main 只有 `e5e07b81` 碰过 WorkerHost.cpp（HostThread::run 的异常分支）与 DisplayWorker.cpp（start() 装崩溃守卫），与本次改动不重叠。
+  三条原记录按原日期时间插回。`friendly-jang-f5e7d2` 唯一的提交 `76d66d6`（shot_setup.ps1 不再用 New-Item -Force 清空注册表键）已被 main 09-30 的重做覆盖，工作树与分支删除。
+  闸门：全新工作树 `cmake --preset vs2026` → 全目标构建 0 错误 0 警告 → 全量 **2517 例 / 92247 断言 0 失败**（4 例按环境跳过；比 P2 收尾多出的 1 例就是 WorkerHost 投递窗口用例）
+  → 节点健康 PASS（8 节点）。全量前后 %TEMP% 的 `quartz_tests-*` 目录数 2693 → 2693，本次 0 新增（修前每跑一次全量 +2）。
+  **节点健康注意**：缺省方案 `recipes/aa_corner.json` 的图像源指向 `C:/Users/XL/Desktop/红外同轴光 AA区(1)(1)/21`，该目录现在只剩 `21.rar`，直接跑报「图像源 notOk=20/20」，与代码无关。
+  本次把 21.rar 解到会话临时目录（Windows 自带 tar 解到第 17 个文件报 CRC 错停下，用前 15 张完整图），复制一份方案改指向它，跑出 PASS。要恢复缺省闸门，得把 21.rar 重新解压回原位置。
+- **关联功能**: 00 工程底座 / 工作线程宿主；07 适配层 / 显示出口；测试套件 / 相机插件宿主
+
 ## [2026-10-07]
 
 ### 14:42 - P2 全分支收口修正
