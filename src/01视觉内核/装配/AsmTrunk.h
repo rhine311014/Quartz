@@ -68,6 +68,11 @@ enum class AsmSection : int {
 bool sectionRuns(AsmSection eSection, AsmAction eAction);
 // 20261010 ZJH 动作节点为这一段输出的布尔字段名（doTarget / doObject / doCompute / doLoop / doRecheck）
 QString sectionField(AsmSection eSection);
+// 20261011 ZJH Q2e 可选工段：这一段在这个定义里生成了没有（拍目标 / 拍对象 / 计算 / 标定段总在；闭环、复检按 def.sections）
+bool sectionPresent(const AssemblyDef& def, AsmSection eSection);
+// 20261011 ZJH Q2e：这个动作在这个定义里能不能发——全流程要有闭环段（复检段有就跑、没有也能发）；复检要有复检段；其余总能发。
+// 不能时 *pWhy 说原因（阶段板灰按钮的悬停提示、中枢拒绝的回复都用它）
+bool actionAvailable(const AssemblyDef& def, AsmAction eAction, QString* pWhy);
 
 // 20261010 ZJH 主干清单的一项（阶段板据此排卡片）
 struct AsmTrunkStep {
@@ -88,6 +93,8 @@ bool trunkMatches(const vision::Flow& flow, const AssemblyDef& def, QString* pWh
 // 记审计、方案置脏；定义读不出 / 不合法的装配工位与普通工位不碰。返回升级了几个，pUpgraded 追加工位名。组合根在装配前调
 int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded);
 
+// 20261011 ZJH Q2e-T3 位置工位的归属键（extra 里，值 = 所属装配工位名；记录工位的归属键见 AsmSlots.h kRecordOwnerKey）
+inline constexpr const char* kPositionOwnerKey = "assemblyOwner";
 // 20261010 ZJH 位置工位名：「<装配工位>·<位置名>」
 QString positionStationName(const QString& strAsm, const QString& strPosition);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位

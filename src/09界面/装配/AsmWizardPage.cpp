@@ -1,0 +1,1305 @@
+// 20261011 ZJH Q2e-T6 调机态第三页「新建装配工位」4 步向导（见头文件）
+#include "AsmWizardPage.h"
+
+#include "AsmStageBoard.h"   // 第 2 步那块阶段板
+#include "AsmTrunk.h"        // assembly::positionStationName
+#include "ElidedChip.h"      // 会让路的状态行（原因可能很长：不撑宽窗口）
+#include "Theme.h"           // 主题色令牌
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDateTime>
+#include <QFontMetrics>   // 20261011 ZJH Q2e 评审 B-I1：长工位名中间省略
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QHideEvent>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QShowEvent>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QStandardItemModel>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <algorithm>
+
+namespace quartz::ui {
+
+namespace {
+
+constexpr int kDebounceMs = 800;          // 20261011 ZJH 停手 0.8 s 应用（同拍照位置表）
+constexpr int kPollMs = 200;              // 20261011 ZJH 轮询周期（同阶段板取状态）
+constexpr int kDisarmMs = 3000;           // 20261011 ZJH 删除待确认 3 s 自清
+constexpr qint64 kCalibTimeoutMs = 120000;   // 20261011 ZJH 标定两分钟没回算超时
+constexpr qint64 kTrialTimeoutMs = 30000;    // 20261011 ZJH 一次试跑 30 秒没回算超时
+
+// 20261011 ZJH 每一步一页包进滚动区：页面再长也不把窗口撑高撑宽（无边框全屏被撑出屏幕的老坑）
+QScrollArea* wrapScroll(QWidget* pInner, QWidget* pParent) {
+    auto* p = new QScrollArea(pParent);
+    p->setWidgetResizable(true);        // 20261011 ZJH 内容跟着视口宽
+    p->setFrameShape(QFrame::NoFrame);  // 20261011 ZJH 不要框
+    p->setWidget(pInner);
+    return p;
+}
+
+// 20261011 ZJH 一行说明（折行，不撑宽）
+QLabel* noteLabel(const QString& strText, QWidget* pParent) {
+    auto* p = new QLabel(strText, pParent);
+    p->setWordWrap(true);
+    p->setStyleSheet(QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorTextDim.name()));   // i18n: skip（样式）
+    return p;
+}
+
+// 20261011 ZJH 按状态级别取字色（0 普通 / 1 成功 / 2 警告 / 3 错误）
+QColor levelColor(int nLevel) {
+    const ThemeTokens& t = Theme::instance().tokens();
+    switch (nLevel) {
+    case 1: return t.colorOkText;     // 20261011 ZJH 成功
+    case 2: return t.colorWarnText;   // 20261011 ZJH 警告
+    case 3: return t.colorNgText;     // 20261011 ZJH 错误
+    default: return t.colorTextDim;   // 20261011 ZJH 普通
+    }
+}
+
+// 20261011 ZJH 给会让路的状态行写字并上色（悬停看全文）
+void setChip(ElidedChip* pChip, const QString& strText, int nLevel) {
+    if (!pChip) return;
+    pChip->setChipText(strText);
+    pChip->setToolTip(strText);
+    pChip->setStyleSheet(QStringLiteral("color:%1;").arg(levelColor(nLevel).name()));   // i18n: skip（样式）
+}
+
+// 20261011 ZJH 定义的紧凑字节（阶段板没变不重排的比对口径）
+QByteArray defKey(const QString& strName, const assembly::AssemblyDef& def) {
+    return strName.toUtf8() + '|' + QJsonDocument(def.toJson()).toJson(QJsonDocument::Compact);
+}
+
+}   // namespace
+
+AsmWizardPage::AsmWizardPage(QWidget* pParent) : QWidget(pParent) {
+    buildUi();
+    m_pDebounce = new QTimer(this);   // 20261011 ZJH 停手定时器
+    m_pDebounce->setSingleShot(true);
+    m_pDebounce->setInterval(kDebounceMs);
+    connect(m_pDebounce, &QTimer::timeout, this, &AsmWizardPage::applyDraft);
+    m_pDeleteDisarm = new QTimer(this);   // 20261011 ZJH 删除待确认自清
+    m_pDeleteDisarm->setSingleShot(true);
+    m_pDeleteDisarm->setInterval(kDisarmMs);
+    connect(m_pDeleteDisarm, &QTimer::timeout, this, [this] { setDeleteArmed(false); });
+    m_pPoll = new QTimer(this);   // 20261011 ZJH 轮询（上屏时才跑）
+    m_pPoll->setInterval(kPollMs);
+    connect(m_pPoll, &QTimer::timeout, this, &AsmWizardPage::onPoll);
+}
+
+AsmWizardPage::~AsmWizardPage() = default;
+
+void AsmWizardPage::setHooks(AsmWizardHooks hooks) {
+    m_hooks = std::move(hooks);   // 20261011 ZJH 记下（下次 enter 起用）
+}
+
+// ============================================================================
+// 摆
+// ============================================================================
+
+void AsmWizardPage::buildUi() {
+    auto* pRoot = new QVBoxLayout(this);
+    pRoot->setContentsMargins(12, 10, 12, 10);
+    pRoot->setSpacing(8);
+    // ---- 头：四个步骤签 +「＋ 另建一个」+「回工作台」----
+    auto* pHead = new QHBoxLayout();
+    const QStringList lstSteps = {tr("① 选模板与平台"), tr("② 生成主干"), tr("③ 标定"), tr("④ 一键调优与试跑")};
+    for (int i = 0; i < lstSteps.size(); ++i) {
+        auto* p = new QPushButton(lstSteps.at(i), this);
+        p->setCheckable(true);
+        p->setProperty("stepLabel", lstSteps.at(i));   // 20261011 ZJH 原字（做完的前面加勾）
+        connect(p, &QPushButton::clicked, this, [this, i] { goToStep(i + 1); });
+        m_vecStepBtn << p;
+        pHead->addWidget(p);
+    }
+    pHead->addStretch(1);
+    m_pNewAnother = new QPushButton(tr("＋ 另建一个"), this);
+    m_pNewAnother->setToolTip(tr("开一张空白新建（这个工位留在方案里，以后在工作台改）"));
+    connect(m_pNewAnother, &QPushButton::clicked, this, [this] { enter(true); });
+    pHead->addWidget(m_pNewAnother);
+    m_pLeave = new QPushButton(tr("回工作台"), this);
+    m_pLeave->setToolTip(tr("随时可回：工位已经建了就留在方案里，工作台工位下拉旁的「装配向导」接着做"));
+    connect(m_pLeave, &QPushButton::clicked, this, [this] { pressLeave(); });
+    pHead->addWidget(m_pLeave);
+    pRoot->addLayout(pHead);
+    // ---- 提示行 ----
+    m_pMsg = new ElidedChip(this);
+    pRoot->addWidget(m_pMsg);
+    // ---- 四页 ----
+    m_pPages = new QStackedWidget(this);
+    m_pPages->addWidget(wrapScroll(buildStep1(), m_pPages));
+    m_pPages->addWidget(wrapScroll(buildStep2(), m_pPages));
+    m_pPages->addWidget(wrapScroll(buildStep3(), m_pPages));
+    m_pPages->addWidget(wrapScroll(buildStep4(), m_pPages));
+    pRoot->addWidget(m_pPages, 1);
+    // ---- 底：删除条（建过之后露；页内确认，不弹框）----
+    m_pDeleteBar = new QWidget(this);
+    auto* pDel = new QHBoxLayout(m_pDeleteBar);
+    pDel->setContentsMargins(0, 0, 0, 0);
+    pDel->addStretch(1);
+    m_pDelete = new QPushButton(tr("删除这个工位"), m_pDeleteBar);
+    connect(m_pDelete, &QPushButton::clicked, this, &AsmWizardPage::onDeletePressed);
+    pDel->addWidget(m_pDelete);
+    m_pDeleteBar->setVisible(false);
+    pRoot->addWidget(m_pDeleteBar);
+}
+
+QWidget* AsmWizardPage::buildStep1() {
+    auto* pPage = new QWidget();
+    pPage->setMaximumWidth(1080);   // 20261011 ZJH 表单限宽（整屏铺开太散）；滚动区里靠左
+    auto* pGrid = new QGridLayout(pPage);
+    pGrid->setColumnMinimumWidth(0, 96);
+    pGrid->setColumnStretch(1, 1);
+    int nRow = 0;   // 20261011 ZJH 行号
+    // 20261011 ZJH 一行「标签 | 控件」（照原型 120 px 标签列）
+    auto addRow = [&](const QString& strLabel, QWidget* pField) {
+        auto* pLbl = new QLabel(strLabel, pPage);
+        pLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        pGrid->addWidget(pLbl, nRow, 0);
+        pGrid->addWidget(pField, nRow, 1);
+        ++nRow;
+    };
+    // 20261011 ZJH 一行横排的容器
+    auto hbox = [pPage](QHBoxLayout** ppLay) {
+        auto* w = new QWidget(pPage);
+        auto* l = new QHBoxLayout(w);
+        l->setContentsMargins(0, 0, 0, 0);
+        *ppLay = l;
+        return w;
+    };
+    // ---- 工位名 ----
+    m_pName = new QLineEdit(pPage);
+    m_pName->setMaxLength(40);
+    connect(m_pName, &QLineEdit::textEdited, this, [this](const QString& strText) {
+        if (m_bSyncing) return;
+        m_model.setName(strText);   // 20261011 ZJH 建过之后模型不改名（框也只读）
+        onDraftChanged();
+    });
+    addRow(tr("工位名"), m_pName);
+    // ---- 工艺模板（芯片）----
+    QHBoxLayout* pTplLay = nullptr;
+    QWidget* pTpl = hbox(&pTplLay);
+    for (const assembly::AsmChoice& c : assembly::asmTemplateChoices()) {
+        auto* b = new QPushButton(c.strLabel, pTpl);
+        b->setCheckable(true);
+        b->setProperty("choiceId", c.strId);
+        if (c.strId == QStringLiteral("guide")) {
+            b->setChecked(true);    // 20261011 ZJH 引导对位固定勾上（显示成按下；点了也保持按下）
+            connect(b, &QPushButton::clicked, b, [b] { b->setChecked(true); });
+            b->setToolTip(tr("引导对位是模组装配的底子（拍目标 / 拍对象 / 计算），固定勾上"));
+        } else if (!c.bAvailable) {
+            b->setEnabled(false);   // 20261011 ZJH 后续段才有：灰掉并说出处
+            b->setToolTip(c.strWhyNot);
+        } else if (c.strId == QStringLiteral("recheck")) {
+            b->setToolTip(tr("勾上 = 主干生成复检段（复检：贴完再拍对象、算残差）"));
+            connect(b, &QPushButton::toggled, this, [this](bool bOn) {
+                if (m_bSyncing) return;
+                m_model.setRecheck(bOn);   // 20261011 ZJH 复检段跟着它
+                onDraftChanged();
+            });
+        }
+        pTplLay->addWidget(b);
+        m_vecTplBtn << b;
+    }
+    pTplLay->addStretch(1);
+    addRow(tr("工艺模板"), pTpl);
+    // ---- 运控平台 + 轴向 ----
+    QHBoxLayout* pPlatLay = nullptr;
+    QWidget* pPlat = hbox(&pPlatLay);
+    for (const assembly::AsmChoice& c : assembly::asmPlatformChoices()) {
+        auto* b = new QPushButton(c.strLabel, pPlat);
+        b->setCheckable(true);
+        b->setChecked(c.strId == QStringLiteral("xyd"));   // 20261011 ZJH 现在只有 XYθ 模组
+        if (!c.bAvailable) {
+            b->setEnabled(false);
+            b->setToolTip(c.strWhyNot);
+        } else {
+            connect(b, &QPushButton::clicked, b, [b] { b->setChecked(true); });   // 20261011 ZJH 唯一能选的：点了也保持按下
+        }
+        pPlatLay->addWidget(b);
+        m_vecPlatBtn << b;
+    }
+    pPlatLay->addSpacing(16);
+    pPlatLay->addWidget(new QLabel(tr("轴向"), pPlat));
+    for (int a = 0; a < 3; ++a) {
+        m_pSignBtn[a] = new QPushButton(pPlat);
+        m_pSignBtn[a]->setToolTip(tr("平台这根轴的方向：点一下换 + / −（标定走位与运动输出按它换算）"));
+        connect(m_pSignBtn[a], &QPushButton::clicked, this, [this, a] {
+            const auto& s = m_model.def().platform.sign;                   // 20261011 ZJH 此刻的轴向
+            const int nCur = a == 0 ? s.nX : (a == 1 ? s.nY : s.nD);      // 20261011 ZJH 这根轴
+            m_model.setSign(a, -nCur);                                    // 20261011 ZJH 反过来
+            syncSignButtons();                                            // 20261011 ZJH 只改三颗按钮的字（按钮自己不删）
+            onDraftChanged();
+        });
+        pPlatLay->addWidget(m_pSignBtn[a]);
+    }
+    pPlatLay->addStretch(1);
+    addRow(tr("运控平台"), pPlat);
+    // ---- 拍照位置：滑块 + 表 ----
+    auto* pPos = new QWidget(pPage);
+    auto* pPosV = new QVBoxLayout(pPos);
+    pPosV->setContentsMargins(0, 0, 0, 0);
+    QHBoxLayout* pCountLay = nullptr;
+    QWidget* pCountRow = hbox(&pCountLay);
+    pCountRow->setParent(pPos);
+    m_pCount = new QSlider(Qt::Horizontal, pCountRow);
+    m_pCount->setRange(1, assembly::kAsmMaxPositions);
+    m_pCount->setToolTip(tr("拍照位置数 1–16（两行一个点：目标 + 对象；一台相机可以管几个位置）"));
+    m_pCountLbl = new QLabel(pCountRow);
+    m_pCountLbl->setMinimumWidth(48);
+    connect(m_pCount, &QSlider::valueChanged, this, [this](int n) {
+        if (m_bSyncing) return;
+        m_model.setPositionCount(n);    // 20261011 ZJH 增减从尾部，已填的保留
+        m_pCountLbl->setText(tr("%1 个").arg(m_model.positionCount()));
+        rebuildPositionTable();         // 20261011 ZJH 滑块不在表里：在它的信号里重摆表是安全的
+        onDraftChanged();
+    });
+    pCountLay->addWidget(m_pCount, 1);
+    pCountLay->addWidget(m_pCountLbl);
+    pPosV->addWidget(pCountRow);
+    m_pTable = new QTableWidget(0, 4, pPos);
+    m_pTable->setHorizontalHeaderLabels({tr("位置名"), tr("相机"), tr("用途"), tr("点号")});
+    m_pTable->verticalHeader()->setVisible(false);
+    m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261011 ZJH 不用 ResizeToContents（逐项量内容的老坑）
+    m_pTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);    // 20261011 ZJH 位置名列吃剩下的宽
+    m_pTable->horizontalHeader()->setStretchLastSection(false);
+    m_pTable->setColumnWidth(1, 160);
+    m_pTable->setColumnWidth(2, 100);
+    m_pTable->setColumnWidth(3, 80);
+    m_pTable->setSelectionMode(QAbstractItemView::NoSelection);
+    m_pTable->setMinimumHeight(170);
+    // 20261011 ZJH 位置名改了：只改模型（不在这个信号里重摆表）
+    connect(m_pTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* pItem) {
+        if (m_bSyncing || !pItem || pItem->column() != 0) return;
+        const QString strName = pItem->text().trimmed();   // 20261011 ZJH 新名字
+        editPosition(pItem->row(), [strName](assembly::AsmPosition& p) { p.strName = strName; });
+    });
+    pPosV->addWidget(m_pTable);
+    addRow(tr("拍照位置"), pPos);
+    // ---- 安装方式 ----
+    QHBoxLayout* pMountLay = nullptr;
+    QWidget* pMount = hbox(&pMountLay);
+    for (const assembly::AsmChoice& c : assembly::asmMountChoices()) {
+        auto* b = new QPushButton(c.strLabel, pMount);
+        b->setCheckable(true);
+        b->setChecked(c.strId == QStringLiteral("fixed"));   // 20261011 ZJH 现在只有固定安装
+        if (!c.bAvailable) {
+            b->setEnabled(false);
+            b->setToolTip(c.strWhyNot);
+        } else {
+            connect(b, &QPushButton::clicked, b, [b] { b->setChecked(true); });
+        }
+        pMountLay->addWidget(b);
+        m_vecMountBtn << b;
+    }
+    pMountLay->addStretch(1);
+    addRow(tr("安装方式"), pMount);
+    // ---- 触发来源 + 通道 ----
+    QHBoxLayout* pTrigLay = nullptr;
+    QWidget* pTrig = hbox(&pTrigLay);
+    m_pTrigger = new QComboBox(pTrig);
+    m_pTrigChannel = new QComboBox(pTrig);
+    m_pTrigChannel->setToolTip(tr("PLC 命令字走的通信通道"));
+    auto onTrigger = [this] {
+        if (m_bSyncing) return;
+        const QString strId = m_pTrigger->currentData().toString();   // 20261011 ZJH 选的来源
+        QString strWhy;
+        if (!m_model.setTrigger(strId, m_pTrigChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
+        // 20261011 ZJH 下拉的显示与通道框按模型复位（下拉自己不删，在它的信号里改它的当前项是安全的）
+        const QSignalBlocker blk(m_pTrigger);
+        m_pTrigger->setCurrentIndex(std::max(0, m_pTrigger->findData(m_model.triggerId())));
+        m_pTrigChannel->setVisible(m_model.triggerId() == QStringLiteral("plc"));
+        onDraftChanged();
+    };
+    connect(m_pTrigger, qOverload<int>(&QComboBox::activated), this, onTrigger);
+    connect(m_pTrigChannel, qOverload<int>(&QComboBox::activated), this, [this] {
+        if (m_bSyncing) return;
+        QString strWhy;
+        if (!m_model.setTrigger(QStringLiteral("plc"), m_pTrigChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
+        onDraftChanged();
+    });
+    pTrigLay->addWidget(m_pTrigger);
+    pTrigLay->addWidget(m_pTrigChannel);
+    pTrigLay->addStretch(1);
+    addRow(tr("触发来源"), pTrig);
+    // ---- 运动输出 + 通道 ----
+    QHBoxLayout* pMotLay = nullptr;
+    QWidget* pMot = hbox(&pMotLay);
+    m_pMotion = new QComboBox(pMot);
+    m_pMotionChannel = new QComboBox(pMot);
+    m_pMotionChannel->setToolTip(tr("运动输出写目标轴位的通信通道"));
+    connect(m_pMotion, qOverload<int>(&QComboBox::activated), this, [this] {
+        if (m_bSyncing) return;
+        const QString strId = m_pMotion->currentData().toString();   // 20261011 ZJH 选的输出
+        QString strWhy;
+        if (!m_model.setMotion(strId, m_pMotionChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
+        const QSignalBlocker blk(m_pMotion);
+        m_pMotion->setCurrentIndex(std::max(0, m_pMotion->findData(m_model.motionId())));
+        m_pMotionChannel->setVisible(m_model.motionId() == QStringLiteral("plc"));
+        onDraftChanged();
+    });
+    connect(m_pMotionChannel, qOverload<int>(&QComboBox::activated), this, [this] {
+        if (m_bSyncing) return;
+        QString strWhy;
+        if (!m_model.setMotion(QStringLiteral("plc"), m_pMotionChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
+        onDraftChanged();
+    });
+    pMotLay->addWidget(m_pMotion);
+    pMotLay->addWidget(m_pMotionChannel);
+    pMotLay->addStretch(1);
+    addRow(tr("运动输出"), pMot);
+    // ---- 原因行 + 下一步 ----
+    m_pProblem = new ElidedChip(pPage);
+    pGrid->addWidget(m_pProblem, nRow++, 0, 1, 2);
+    QHBoxLayout* pBtnLay = nullptr;
+    QWidget* pBtns = hbox(&pBtnLay);
+    pBtnLay->addStretch(1);
+    m_pNext1 = new QPushButton(tr("下一步：生成主干"), pBtns);
+    connect(m_pNext1, &QPushButton::clicked, this, &AsmWizardPage::onGenerate);
+    pBtnLay->addWidget(m_pNext1);
+    pGrid->addWidget(pBtns, nRow++, 0, 1, 2);
+    pGrid->setRowStretch(nRow, 1);   // 20261011 ZJH 余下的空白在最下面
+    return pPage;
+}
+
+QWidget* AsmWizardPage::buildStep2() {
+    auto* pPage = new QWidget();
+    auto* pV = new QVBoxLayout(pPage);
+    pV->addWidget(noteLabel(tr("主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。"
+                               "卡槽在阶段 1 / 4 两列下的「＋」里挂，与工作台的阶段板同一套规则。改了就生效。"), pPage));
+    auto* pSecRow = new QWidget(pPage);
+    auto* pSec = new QHBoxLayout(pSecRow);
+    pSec->setContentsMargins(0, 0, 0, 0);
+    m_pLoop = new QCheckBox(tr("闭环对位（可选）"), pSecRow);
+    connect(m_pLoop, &QCheckBox::toggled, this, [this](bool bOn) {
+        if (m_bSyncing) return;
+        m_model.setLoop(bOn);   // 20261011 ZJH 闭环段跟着它
+        onDraftChanged();
+    });
+    m_pRecheck = new QCheckBox(tr("复检"), pSecRow);
+    m_pRecheck->setEnabled(false);   // 20261011 ZJH 复检随第 1 步的「复检」芯片：这里只显示
+    pSec->addWidget(m_pLoop);
+    pSec->addSpacing(16);
+    pSec->addWidget(m_pRecheck);
+    pSec->addStretch(1);
+    pV->addWidget(pSecRow);
+    m_pBoard = new AsmStageBoard(pPage);
+    m_pBoard->setPositionTableVisible(false);   // 20261011 ZJH 位置表在第 1 步改（两处改同一张表会打架）
+    m_pBoard->setMinimumHeight(360);
+    pV->addWidget(m_pBoard, 1);
+    auto* pBtnRow = new QWidget(pPage);
+    auto* pBtns = new QHBoxLayout(pBtnRow);
+    pBtns->setContentsMargins(0, 0, 0, 0);
+    pBtns->addStretch(1);
+    auto* pPrev = new QPushButton(tr("上一步"), pBtnRow);
+    connect(pPrev, &QPushButton::clicked, this, [this] { goToStep(1); });
+    pBtns->addWidget(pPrev);
+    m_pNext2 = new QPushButton(tr("下一步：标定"), pBtnRow);
+    connect(m_pNext2, &QPushButton::clicked, this, [this] { goToStep(3); });
+    pBtns->addWidget(m_pNext2);
+    pV->addWidget(pBtnRow);
+    return pPage;
+}
+
+QWidget* AsmWizardPage::buildStep3() {
+    auto* pPage = new QWidget();
+    pPage->setMaximumWidth(1080);   // 20261011 ZJH 同第 1 步
+    auto* pV = new QVBoxLayout(pPage);
+    pV->addWidget(noteLabel(tr("「全部开始」发动作 6（标定）：平台按标定走位带着对象 Mark 走一遍，管对象的相机一次标完（同一台相机管的目标随对象一起标）；"
+                               "只拍目标的相机要标定板（Q9 / Q10）。标定没做完也能往下走。"), pPage));
+    m_pCalib = new QTableWidget(0, 2, pPage);
+    m_pCalib->setHorizontalHeaderLabels({tr("标定"), tr("状态")});
+    m_pCalib->verticalHeader()->setVisible(false);
+    m_pCalib->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_pCalib->horizontalHeader()->setStretchLastSection(true);
+    m_pCalib->setColumnWidth(0, 200);
+    m_pCalib->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_pCalib->setSelectionMode(QAbstractItemView::NoSelection);
+    m_pCalib->setMinimumHeight(180);
+    pV->addWidget(m_pCalib, 1);
+    auto* pRunRow = new QWidget(pPage);
+    auto* pRun = new QHBoxLayout(pRunRow);
+    pRun->setContentsMargins(0, 0, 0, 0);
+    m_pCalibStart = new QPushButton(tr("全部开始"), pRunRow);
+    connect(m_pCalibStart, &QPushButton::clicked, this, &AsmWizardPage::onCalibStart);
+    pRun->addWidget(m_pCalibStart);
+    m_pCalibWhy = new ElidedChip(pRunRow);
+    pRun->addWidget(m_pCalibWhy, 1);
+    pV->addWidget(pRunRow);
+    auto* pBtnRow = new QWidget(pPage);
+    auto* pBtns = new QHBoxLayout(pBtnRow);
+    pBtns->setContentsMargins(0, 0, 0, 0);
+    pBtns->addStretch(1);
+    auto* pPrev = new QPushButton(tr("上一步"), pBtnRow);
+    connect(pPrev, &QPushButton::clicked, this, [this] { goToStep(2); });
+    pBtns->addWidget(pPrev);
+    m_pNext3 = new QPushButton(tr("下一步：一键调优与试跑"), pBtnRow);
+    connect(m_pNext3, &QPushButton::clicked, this, [this] { goToStep(4); });
+    pBtns->addWidget(m_pNext3);
+    pV->addWidget(pBtnRow);
+    return pPage;
+}
+
+QWidget* AsmWizardPage::buildStep4() {
+    auto* pPage = new QWidget();
+    pPage->setMaximumWidth(1080);   // 20261011 ZJH 同第 1 步
+    auto* pV = new QVBoxLayout(pPage);
+    // ---- 一键调优（Q5）----
+    auto* pTuneRow = new QWidget(pPage);
+    auto* pTune = new QHBoxLayout(pTuneRow);
+    pTune->setContentsMargins(0, 0, 0, 0);
+    m_pAutoTune = new QPushButton(tr("一键调优"), pTuneRow);
+    m_pAutoTuneWhy = noteLabel(QString(), pTuneRow);
+    pTune->addWidget(m_pAutoTune);
+    pTune->addWidget(m_pAutoTuneWhy, 1);
+    pV->addWidget(pTuneRow);
+    // ---- 去训练 Mark ----
+    pV->addWidget(noteLabel(tr("新工位的 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。"), pPage));
+    m_pTrainBox = new QWidget(pPage);
+    m_pTrainLay = new QVBoxLayout(m_pTrainBox);
+    m_pTrainLay->setContentsMargins(0, 0, 0, 0);
+    pV->addWidget(m_pTrainBox);
+    // ---- 试跑 ----
+    auto* pTrialRow = new QWidget(pPage);
+    auto* pTrial = new QHBoxLayout(pTrialRow);
+    pTrial->setContentsMargins(0, 0, 0, 0);
+    pTrial->addWidget(new QLabel(tr("试跑"), pTrialRow));
+    m_pTrialN = new QSpinBox(pTrialRow);
+    m_pTrialN->setRange(1, 50);
+    m_pTrialN->setValue(5);
+    m_pTrialN->setSuffix(tr(" 次"));
+    pTrial->addWidget(m_pTrialN);
+    m_pTrial = new QPushButton(tr("试跑（拍目标 → 拍对象 → 计算，不下发运动）"), pTrialRow);
+    connect(m_pTrial, &QPushButton::clicked, this, &AsmWizardPage::onTrialStart);
+    pTrial->addWidget(m_pTrial);
+    m_pTrialWhy = new ElidedChip(pTrialRow);
+    pTrial->addWidget(m_pTrialWhy, 1);
+    pV->addWidget(pTrialRow);
+    m_pTrialSummary = new QLabel(pPage);
+    m_pTrialSummary->setWordWrap(true);
+    m_pTrialSummary->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    pV->addWidget(m_pTrialSummary);
+    pV->addStretch(1);
+    // ---- 按钮 ----
+    auto* pBtnRow = new QWidget(pPage);
+    auto* pBtns = new QHBoxLayout(pBtnRow);
+    pBtns->setContentsMargins(0, 0, 0, 0);
+    pBtns->addStretch(1);
+    auto* pPrev = new QPushButton(tr("上一步"), pBtnRow);
+    connect(pPrev, &QPushButton::clicked, this, [this] { goToStep(3); });
+    pBtns->addWidget(pPrev);
+    m_pFinish = new QPushButton(tr("完成，出现在工作台"), pBtnRow);
+    connect(m_pFinish, &QPushButton::clicked, this, &AsmWizardPage::onFinish);
+    pBtns->addWidget(m_pFinish);
+    pV->addWidget(pBtnRow);
+    return pPage;
+}
+
+// ============================================================================
+// 进出与同步
+// ============================================================================
+
+void AsmWizardPage::enter(bool bNew) {
+    // 20261011 ZJH 没有权限：页面只读、说一句（入口本来就不露，这是第二道闸）
+    const bool bPermit = !m_hooks.fnPermit || m_hooks.fnPermit();
+    m_pPages->setEnabled(bPermit);
+    m_pDeleteBar->setEnabled(bPermit);
+    if (bNew || !inProgress()) {
+        startNew();   // 20261011 ZJH 空白新建
+        showMessage(bPermit ? tr("新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效") : tr("要「编辑流程」权限才能新建装配工位"),
+                    bPermit ? 0 : 3);
+        return;
+    }
+    reloadFromSolution();   // 20261011 ZJH 接着做：读回方案里那份
+    if (!m_model.created()) return;   // 20261011 ZJH 工位已不在方案里（reloadFromSolution 已开空白并说了）
+    syncAll();
+    showMessage(tr("接着做「%1」（第 %2 步）").arg(m_model.createdName()).arg(m_model.step()), 0);
+}
+
+void AsmWizardPage::startNew() {
+    const QStringList lstSt = m_hooks.fnStations ? m_hooks.fnStations() : QStringList();     // 20261011 ZJH 方案里的工位名
+    const QStringList lstCam = m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList();       // 20261011 ZJH 相机名
+    const QStringList lstCh = m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList();      // 20261011 ZJH 通道名
+    m_model.reset(lstSt, lstCam, lstCh);   // 20261011 ZJH 缺省名、缺省定义、回第 1 步
+    m_bFinished = false;
+    m_bApplyPending = false;
+    m_pDebounce->stop();
+    m_eBusy = Busy::None;   // 20261011 ZJH 不再等哪次完成
+    m_nTrialLeft = 0;
+    m_strBoardKey.clear();
+    m_defApplied = assembly::AssemblyDef();   // 20261011 ZJH 还没建：方案里没有它
+    m_vecTableRows.clear();                   // 20261011 ZJH 表格必须按新草稿重摆
+    m_lstTableCameras.clear();
+    setDeleteArmed(false);
+    syncAll();
+    emit progressChanged();   // 20261011 ZJH 工位下拉旁的入口回「新建」
+}
+
+void AsmWizardPage::solutionChanged() {
+    // 20261011 ZJH 推到下一拍：可能正处在阶段板改卡槽、或本页改设置的回调链里（当场重排会抽走调用方手里的控件）
+    if (m_bReloadQueued) return;
+    m_bReloadQueued = true;
+    QTimer::singleShot(0, this, &AsmWizardPage::doSolutionChanged);
+}
+
+void AsmWizardPage::doSolutionChanged() {
+    m_bReloadQueued = false;
+    if (!m_model.created()) {
+        // 20261011 ZJH 还没建：只换上下文（工位名、相机、通道），草稿不动
+        m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
+                           m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
+        const QSignalBlocker blk(m_pTable);
+        m_bSyncing = true;
+        syncStep1();
+        m_bSyncing = false;
+        syncHeader();
+        return;
+    }
+    reloadFromSolution();
+    if (m_model.created()) syncAll();
+}
+
+void AsmWizardPage::reloadFromSolution() {
+    if (!m_model.created()) return;
+    const QString strName = m_model.createdName();   // 20261011 ZJH 已建的工位
+    assembly::AssemblyDef d;                         // 20261011 ZJH 方案里那份
+    if (!m_hooks.fnDefOf || !m_hooks.fnDefOf(strName, &d)) {
+        startNew();   // 20261011 ZJH 工位没了（别处删了 / 换了方案）：开空白
+        showMessage(tr("工位「%1」已不在方案里：开了一张空白新建").arg(strName), 2);
+        return;
+    }
+    m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
+                       m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
+    m_defApplied = d;                          // 20261011 ZJH Q2e 评审 B-I5：第 2–4 步按方案里这份摆
+    if (!m_bApplyPending) m_model.setDef(d);   // 20261011 ZJH 有没应用的改动时不覆盖用户的草稿（同拍照位置表）
+}
+
+bool AsmWizardPage::inProgress() const { return m_model.created() && !m_bFinished; }
+QString AsmWizardPage::progressName() const { return inProgress() ? m_model.createdName() : QString(); }
+QString AsmWizardPage::stationName() const { return m_model.created() ? m_model.createdName() : m_model.name(); }
+
+void AsmWizardPage::goToStep(int nStep) {
+    if (nStep == m_model.step()) {
+        syncHeader();   // 20261011 ZJH 点了当前那一签：按下态复原
+        return;
+    }
+    if (m_bApplyPending && nStep > m_model.step()) {   // 20261011 ZJH 往后走之前把没应用的改动生效
+        m_pDebounce->stop();
+        applyDraft();
+    }
+    if (!m_model.goTo(nStep)) {
+        QString strWhy;   // 20261011 ZJH 去不了：说原因
+        if (nStep > 1) m_model.canAdvance(nStep - 1, &strWhy);
+        if (strWhy.isEmpty()) strWhy = tr("先把前面的步骤走完");
+        showMessage(strWhy, 2);
+        syncHeader();
+        return;
+    }
+    syncAll();
+}
+
+void AsmWizardPage::syncAll() {
+    m_bSyncing = true;   // 20261011 ZJH 程序化刷控件：不当成用户改动
+    syncHeader();
+    syncStep1();
+    syncStep2();
+    syncStep3();
+    syncStep4();
+    m_bSyncing = false;
+    m_pPages->setCurrentIndex(m_model.step() - 1);   // 20261011 ZJH 当前这一页
+}
+
+void AsmWizardPage::syncHeader() {
+    // 20261011 ZJH 步骤签：当前的按下、做完的打勾、走到过的（与下一步能去的）可点
+    for (int i = 0; i < m_vecStepBtn.size(); ++i) {
+        QPushButton* p = m_vecStepBtn.at(i);
+        const int nStep = i + 1;                                          // 20261011 ZJH 这一签的步号
+        const QString strLabel = p->property("stepLabel").toString();     // 20261011 ZJH 原字
+        p->setText(nStep < m_model.reachedStep() ? QStringLiteral("✓ ") + strLabel : strLabel);   // i18n: skip（勾是符号）
+        const QSignalBlocker blk(p);
+        p->setChecked(nStep == m_model.step());
+        const bool bReach = nStep <= m_model.reachedStep()
+                            || (nStep == m_model.reachedStep() + 1 && m_model.created() && m_model.canAdvance(m_model.reachedStep(), nullptr));
+        p->setEnabled(bReach);
+    }
+    m_pNewAnother->setVisible(m_model.created());   // 20261011 ZJH 建过之后才有「另建一个」
+    m_pDeleteBar->setVisible(m_model.created());    // 20261011 ZJH 建过之后才有删除
+}
+
+void AsmWizardPage::syncStep1() {
+    const bool bCreated = m_model.created();
+    // 20261011 ZJH 工位名（建了只读：名字进了位置工位名与标定目录）
+    if (m_pName->text() != m_model.name()) m_pName->setText(m_model.name());
+    m_pName->setReadOnly(bCreated);
+    m_pName->setToolTip(bCreated ? tr("建好之后不能改名：名字进了位置工位名、标定目录与审计（起错名要删掉重建）") : tr("装配工位名（方案里唯一）"));
+    // 20261011 ZJH 复检芯片
+    for (QPushButton* b : m_vecTplBtn) {
+        if (b->property("choiceId").toString() != QStringLiteral("recheck")) continue;
+        const QSignalBlocker blk(b);
+        b->setChecked(m_model.def().sections.bRecheck);
+    }
+    syncSignButtons();   // 20261011 ZJH 轴向按钮的字
+    // 20261011 ZJH 位置数与表
+    {
+        const QSignalBlocker blk(m_pCount);
+        m_pCount->setValue(m_model.positionCount());
+    }
+    m_pCountLbl->setText(tr("%1 个").arg(m_model.positionCount()));
+    // 20261011 ZJH Q2e 评审 B-I3：表上显示的行（名 / 相机 / 用途 / 点号）与相机候选都没变就不整张重摆——重摆会删掉单元格部件，
+    // 正在输入的位置名、展开着的下拉一起没了（停手生效后的读回、方案重铺、换页都会走到这里）
+    auto sameShown = [](const QVector<assembly::AsmPosition>& a, const QVector<assembly::AsmPosition>& b) {
+        if (a.size() != b.size()) return false;
+        for (qsizetype i = 0; i < a.size(); ++i) {
+            const assembly::AsmPosition& p = a.at(i);
+            const assembly::AsmPosition& q = b.at(i);
+            if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint) return false;
+        }
+        return true;
+    };
+    if (!sameShown(m_vecTableRows, m_model.def().vecPositions) || m_lstTableCameras != m_model.cameras()) rebuildPositionTable();
+    // 20261011 ZJH 触发来源 / 运动输出下拉：目录（按通道有没有）变了才重填，没变只对当前项（重填会收起展开着的下拉）
+    auto fillCombo = [](QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur) {
+        QStringList lstSig;   // 20261011 ZJH 目录的指纹：键、显示名、能不能选
+        for (const assembly::AsmChoice& c : vec) lstSig << c.strId + QLatin1Char('|') + c.strLabel + QLatin1Char('|') + (c.bAvailable ? QLatin1Char('1') : QLatin1Char('0'));
+        const QString strSig = lstSig.join(QLatin1Char('\n'));
+        const QSignalBlocker blk(pCombo);
+        if (pCombo->property("choiceSig").toString() != strSig) {
+            pCombo->clear();
+            for (const assembly::AsmChoice& c : vec) {
+                pCombo->addItem(c.strLabel, c.strId);
+                const int nIdx = pCombo->count() - 1;
+                if (!c.bAvailable) {
+                    if (auto* pModel = qobject_cast<QStandardItemModel*>(pCombo->model())) {
+                        if (QStandardItem* pItem = pModel->item(nIdx)) pItem->setEnabled(false);   // 20261011 ZJH 灰掉
+                    }
+                    pCombo->setItemData(nIdx, c.strWhyNot, Qt::ToolTipRole);   // 20261011 ZJH 悬停说出处
+                }
+            }
+            pCombo->setProperty("choiceSig", strSig);
+        }
+        pCombo->setCurrentIndex(std::max(0, pCombo->findData(strCur)));
+    };
+    fillCombo(m_pTrigger, m_model.triggerChoices(), m_model.triggerId());
+    fillCombo(m_pMotion, m_model.motionChoices(), m_model.motionId());
+    auto fillChannels = [this](QComboBox* pCombo, const QString& strCur) {
+        QStringList lst = m_model.channels();   // 20261011 ZJH 候选：方案里的通道
+        if (!strCur.isEmpty() && !lst.contains(strCur)) lst << strCur;   // 20261011 ZJH 方案里没有了也照实显示
+        const QSignalBlocker blk(pCombo);
+        QStringList lstNow;   // 20261011 ZJH 下拉此刻的项
+        for (int i = 0; i < pCombo->count(); ++i) lstNow << pCombo->itemText(i);
+        if (lstNow != lst) {
+            pCombo->clear();
+            pCombo->addItems(lst);
+        }
+        pCombo->setCurrentIndex(std::max(0, pCombo->findText(strCur)));
+    };
+    fillChannels(m_pTrigChannel, m_model.def().plc.strChannel);
+    fillChannels(m_pMotionChannel, m_model.def().motion.strChannel);
+    m_pTrigChannel->setVisible(m_model.triggerId() == QStringLiteral("plc"));
+    m_pMotionChannel->setVisible(m_model.motionId() == QStringLiteral("plc"));
+    syncStep1Problem();
+}
+
+void AsmWizardPage::syncSignButtons() {
+    const int arrSign[3] = {m_model.def().platform.sign.nX, m_model.def().platform.sign.nY, m_model.def().platform.sign.nD};   // 20261011 ZJH 三根轴的方向
+    const char* arrAxis[3] = {"X", "Y", "D"};                                                                          // 20261011 ZJH 轴名
+    for (int a = 0; a < 3; ++a) {
+        m_pSignBtn[a]->setText(QStringLiteral("%1 %2").arg(QLatin1String(arrAxis[a]), arrSign[a] > 0 ? QStringLiteral("+") : QStringLiteral("−")));   // i18n: skip（轴名与符号）
+    }
+}
+
+void AsmWizardPage::rebuildPositionTable() {
+    // 20261011 ZJH 只在定时器 / 滑块 / 换页里调（不在单元格自己的信号里：重摆会删掉正在发信号的那个下拉）
+    const bool bWasSyncing = m_bSyncing;
+    m_bSyncing = true;
+    const QSignalBlocker blkTable(m_pTable);
+    m_pTable->setRowCount(0);   // 20261011 ZJH 旧的单元格部件一起删
+    const QVector<assembly::AsmPosition>& vec = m_model.def().vecPositions;
+    m_pTable->setRowCount(static_cast<int>(vec.size()));
+    for (int i = 0; i < vec.size(); ++i) {
+        const assembly::AsmPosition& p = vec.at(i);   // 20261011 ZJH 第 i 行
+        m_pTable->setItem(i, 0, new QTableWidgetItem(p.strName));
+        // 20261011 ZJH 相机下拉：方案里的相机（行里的相机已不在方案里也照实显示）
+        auto* pCam = new QComboBox(m_pTable);
+        pCam->addItems(m_model.cameras());
+        if (pCam->findText(p.strCamera) < 0) pCam->addItem(p.strCamera);
+        pCam->setCurrentIndex(std::max(0, pCam->findText(p.strCamera)));
+        connect(pCam, &QComboBox::currentTextChanged, this, [this, i](const QString& strCam) {
+            if (m_bSyncing) return;
+            editPosition(i, [strCam](assembly::AsmPosition& q) { q.strCamera = strCam; });
+        });
+        m_pTable->setCellWidget(i, 1, pCam);
+        // 20261011 ZJH 用途下拉
+        auto* pRole = new QComboBox(m_pTable);
+        pRole->addItem(tr("目标"), static_cast<int>(assembly::AsmRole::Target));
+        pRole->addItem(tr("对象"), static_cast<int>(assembly::AsmRole::Object));
+        pRole->setCurrentIndex(p.eRole == assembly::AsmRole::Target ? 0 : 1);
+        connect(pRole, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i](int nIdx) {
+            if (m_bSyncing) return;
+            editPosition(i, [nIdx](assembly::AsmPosition& q) { q.eRole = nIdx == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object; });
+        });
+        m_pTable->setCellWidget(i, 2, pRole);
+        // 20261011 ZJH 点号
+        auto* pPt = new QSpinBox(m_pTable);
+        pPt->setRange(1, assembly::kAsmMaxPoints);
+        pPt->setValue(p.nPoint);
+        connect(pPt, qOverload<int>(&QSpinBox::valueChanged), this, [this, i](int nPt) {
+            if (m_bSyncing) return;
+            editPosition(i, [nPt](assembly::AsmPosition& q) { q.nPoint = nPt; });
+        });
+        m_pTable->setCellWidget(i, 3, pPt);
+    }
+    m_vecTableRows = vec;                      // 20261011 ZJH Q2e 评审 B-I3：表上这一份（没变就不再整张重摆）
+    m_lstTableCameras = m_model.cameras();
+    m_bSyncing = bWasSyncing;
+}
+
+void AsmWizardPage::editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn) {
+    if (nRow < 0 || nRow >= m_model.positionCount()) return;   // 20261011 ZJH 越界（表正在重摆）
+    assembly::AsmPosition p = m_model.def().vecPositions.at(nRow);   // 20261011 ZJH 这一行
+    fn(p);                                                          // 20261011 ZJH 改
+    m_model.setPosition(nRow, p);                                   // 20261011 ZJH 写回模型（表不重摆）
+    if (nRow < m_vecTableRows.size()) m_vecTableRows[nRow] = p;     // 20261011 ZJH Q2e 评审 B-I3：表上已经是这个样子
+    onDraftChanged();
+}
+
+void AsmWizardPage::syncStep1Problem() {
+    QString strWhy;   // 20261011 ZJH 走不下去的原因
+    const bool bOk = m_model.canAdvance(1, &strWhy);
+    if (bOk) setChip(m_pProblem, m_model.created() ? tr("改了停手 0.8 秒就生效") : tr("可以生成主干"), 0);
+    else setChip(m_pProblem, strWhy, 3);
+    m_pNext1->setEnabled(bOk);
+    m_pNext1->setText(m_model.created() ? tr("下一步：主干与卡槽") : tr("下一步：生成主干"));
+}
+
+void AsmWizardPage::syncStep2() {
+    const QVector<AsmWizardSection> vecSec = m_model.sections();   // 20261011 ZJH 闭环、复检（勾选按草稿：用户刚点的样子）
+    if (vecSec.size() >= 2) {
+        const QSignalBlocker blkLoop(m_pLoop);
+        m_pLoop->setChecked(vecSec.at(0).bOn);
+        m_pLoop->setToolTip(vecSec.at(0).strNote);
+        const QSignalBlocker blkRe(m_pRecheck);
+        m_pRecheck->setChecked(vecSec.at(1).bOn);
+        m_pRecheck->setToolTip(vecSec.at(1).strNote);
+    }
+    m_pLoop->setEnabled(m_model.created());
+    m_pNext2->setEnabled(m_model.created());
+    // 20261011 ZJH 阶段板：建过之后摆这个工位；工位名与定义都没变就不重排卡片。
+    // 20261011 ZJH Q2e 评审 B-I5：按方案里现行那份摆（不是草稿）——草稿没生效前（忙时被拒、不合法）卡片与动作按钮要和运行时对得上
+    if (!m_model.created()) return;
+    const QByteArray key = defKey(m_model.createdName(), m_defApplied);
+    if (QString::fromUtf8(key) == m_strBoardKey) return;
+    m_strBoardKey = QString::fromUtf8(key);
+    m_pBoard->setStation(m_model.createdName(), m_defApplied);
+}
+
+void AsmWizardPage::syncStep3() {
+    // 20261011 ZJH 标定表：每个「相机 / 用途」一行 + 旋转中心 + 手眼标定（灰）。Q2e 评审 B-I5：按方案里那份（标定标的是方案里的位置）
+    const QVector<AsmWizardCalibKey> vecHave =
+        (m_model.created() && m_hooks.fnCalibKeys) ? m_hooks.fnCalibKeys(m_model.createdName()) : QVector<AsmWizardCalibKey>();
+    const QVector<AsmWizardCalibRow> rows = AsmWizardModel::calibRowsOf(m_model.created() ? m_defApplied : m_model.def(), vecHave);
+    const ThemeTokens& t = Theme::instance().tokens();
+    m_pCalib->setRowCount(static_cast<int>(rows.size()));
+    for (int i = 0; i < rows.size(); ++i) {
+        const AsmWizardCalibRow& r = rows.at(i);   // 20261011 ZJH 第 i 行
+        auto* pTitle = new QTableWidgetItem(r.strTitle);
+        auto* pStatus = new QTableWidgetItem(r.strStatus);
+        pStatus->setToolTip(r.strStatus);
+        // 20261011 ZJH 已标定绿、不能这样标的灰、未做照常
+        const QColor c = r.bDone ? t.colorOkText : (r.bCanCalib ? t.colorText : t.colorTextDim);
+        pStatus->setForeground(c);
+        if (!r.bCanCalib) pTitle->setForeground(t.colorTextDim);
+        m_pCalib->setItem(i, 0, pTitle);
+        m_pCalib->setItem(i, 1, pStatus);
+    }
+    m_pNext3->setEnabled(m_model.created());
+    refreshCalibGate();
+}
+
+void AsmWizardPage::syncStep4() {
+    // 20261011 ZJH 一键调优（Q5）
+    const assembly::AsmChoice tune = m_model.autoTuneChoice();
+    m_pAutoTune->setEnabled(tune.bAvailable);
+    m_pAutoTune->setToolTip(tune.strWhyNot);
+    m_pAutoTuneWhy->setText(tune.strWhyNot);
+    // 20261011 ZJH 去训练 Mark：每个位置一颗（位置变了才重摆；旧按钮 deleteLater，不在它们自己的信号里删）
+    const assembly::AssemblyDef& defShown = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：按方案里那份（位置工位名是真的）
+    QStringList lstPos;
+    for (const assembly::AsmPosition& p : defShown.vecPositions) lstPos << p.strName + QLatin1Char('|') + p.strStation;
+    if (lstPos != m_lstTrainPositions) {
+        m_lstTrainPositions = lstPos;
+        for (QPushButton* b : m_pTrainBox->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {
+            m_pTrainLay->removeWidget(b);
+            b->hide();
+            b->deleteLater();
+        }
+        for (const assembly::AsmPosition& p : defShown.vecPositions) {
+            const QString strSt = p.strStation.isEmpty() ? assembly::positionStationName(stationName(), p.strName) : p.strStation;   // 20261011 ZJH 位置工位
+            auto* b = new QPushButton(tr("去训练「%1」的 Mark（%2）").arg(p.strName, strSt), m_pTrainBox);
+            b->setProperty("position", p.strName);
+            const QString strNode = p.strMarkNode;
+            connect(b, &QPushButton::clicked, this, [this, strSt, strNode] { emit templateRequested(strSt, strNode); });
+            m_pTrainLay->addWidget(b);
+        }
+    }
+    for (QPushButton* b : m_pTrainBox->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) b->setEnabled(m_model.created());
+    m_pTrialSummary->setText(asmTrialSummaryText(asmTrialSummary(m_model.trialRuns())));
+    refreshTrialGate();
+}
+
+// ============================================================================
+// 改动与应用
+// ============================================================================
+
+void AsmWizardPage::onDraftChanged() {
+    syncStep1Problem();   // 20261011 ZJH 原因行与「下一步」跟上
+    syncHeader();         // 20261011 ZJH 步骤签能不能点
+    if (!m_model.created()) return;   // 20261011 ZJH 还没建：只是草稿
+    m_bApplyPending = true;           // 20261011 ZJH 建过：停手 0.8 s 写进方案
+    m_pDebounce->start();
+}
+
+void AsmWizardPage::applyDraft() {
+    if (!m_model.created() || !m_bApplyPending) return;
+    QString strWhy;   // 20261011 ZJH 不合法：说原因、等接着改（中间态必然不合法：加了一行目标、它的对象还没配上）
+    if (!m_model.canAdvance(1, &strWhy)) {
+        showMessage(tr("还没生效：%1").arg(strWhy), 3);
+        return;
+    }
+    // 20261011 ZJH Q2e 评审 B-I2：与方案里那份一样（勾掉又勾回、轴向点两下、通道重选同一个）就没有要生效的改动——
+    // 不调钩子（整份重装会让产线停一下、界面整个重铺）
+    assembly::AssemblyDef cur;   // 20261011 ZJH 方案里现行那份
+    if (m_hooks.fnDefOf && m_hooks.fnDefOf(m_model.createdName(), &cur) && assembly::sameAssemblySettings(cur, m_model.def())) {
+        m_bApplyPending = false;
+        showMessage(tr("与方案里的一样：没有要生效的改动"), 0);
+        syncHeader();
+        return;
+    }
+    if (!m_hooks.fnApplyDef) {
+        showMessage(tr("没接上：改装配工位设置"), 3);
+        return;
+    }
+    QString strErr;   // 20261011 ZJH 拒绝原因 / 附带告警
+    if (!m_hooks.fnApplyDef(m_model.createdName(), m_model.def(), &strErr)) {
+        // 20261011 ZJH 动作进行中被拒：改动留着，跑完自己生效（同拍照位置表 Q1 M10）
+        if (m_hooks.fnBusy && m_hooks.fnBusy()) {
+            showMessage(tr("动作进行中：改动留着，跑完自己生效"), 2);
+            m_pDebounce->start();
+            return;
+        }
+        showMessage(tr("没生效：%1").arg(strErr), 3);
+        return;
+    }
+    m_bApplyPending = false;
+    reloadFromSolution();   // 20261011 ZJH 读回（新位置的位置工位名）
+    if (!m_model.created()) return;
+    syncAll();
+    showMessage(strErr.isEmpty() ? tr("已生效") : tr("已生效；%1").arg(strErr), strErr.isEmpty() ? 1 : 2);
+}
+
+void AsmWizardPage::onGenerate() {
+    QString strWhy;   // 20261011 ZJH 第 1 步走不下去的原因
+    if (!m_model.canAdvance(1, &strWhy)) {
+        showMessage(strWhy, 3);
+        syncStep1Problem();
+        return;
+    }
+    if (!m_model.created()) {
+        if (!m_hooks.fnCreate) {
+            showMessage(tr("没接上：新建装配工位"), 3);
+            return;
+        }
+        const QString strName = m_model.name();   // 20261011 ZJH 草稿名
+        QString strErr;
+        if (!m_hooks.fnCreate(strName, m_model.def(), &strErr)) {
+            showMessage(tr("没建成：%1").arg(strErr), 3);
+            return;
+        }
+        m_model.markCreated(strName);   // 20261011 ZJH 已建、名字锁住
+        m_bApplyPending = false;
+        reloadFromSolution();           // 20261011 ZJH 读回带位置工位名的那份
+        if (!m_model.created()) return;
+        emit progressChanged();         // 20261011 ZJH 工位下拉旁的入口改成「装配向导：<名>」
+        showMessage(strErr.isEmpty() ? tr("已建「%1」：主干与位置工位都进了方案").arg(strName) : tr("已建「%1」；%2").arg(strName, strErr),
+                    strErr.isEmpty() ? 1 : 2);
+    } else if (m_bApplyPending) {
+        m_pDebounce->stop();   // 20261011 ZJH 建过：先把没应用的改动生效
+        applyDraft();
+    }
+    goToStep(2);
+}
+
+// ============================================================================
+// 标定与试跑
+// ============================================================================
+
+QString AsmWizardPage::lineBlockedWhy() const {
+    if (!m_model.created()) return tr("先建工位");
+    if (!m_hooks.fnStatus || !m_hooks.fnFire) return tr("没接上：发动作");
+    const AsmStatusView v = m_hooks.fnStatus(m_model.createdName());   // 20261011 ZJH 此刻的状态
+    if (!v.bHasRuntime) return tr("这个工位还没装配上：先按顶栏「启动」（装配并启动产线）");
+    if (!v.bLineRunning) return tr("产线没启动：先按顶栏「启动」");
+    if (v.bBusy) return tr("动作进行中：跑完再发");
+    return QString();   // 20261011 ZJH 能发
+}
+
+void AsmWizardPage::refreshCalibGate() {
+    QString strWhy = lineBlockedWhy();   // 20261011 ZJH 产线发不了的原因
+    const assembly::AssemblyDef& defNow = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：动作 6 按方案里那份走
+    const bool bHasObject = std::any_of(defNow.vecPositions.cbegin(), defNow.vecPositions.cend(),
+                                        [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Object; });
+    if (strWhy.isEmpty() && !bHasObject) strWhy = tr("没有管对象的相机：动作 6 走位看的是对象 Mark——先在第 1 步给相机配一个对象位置");
+    if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
+    m_pCalibStart->setEnabled(strWhy.isEmpty());
+    m_pCalibStart->setToolTip(strWhy.isEmpty() ? tr("一次走完全部管对象的相机") : strWhy);
+    setChip(m_pCalibWhy, strWhy.isEmpty() ? tr("一次走完全部管对象的相机") : strWhy, strWhy.isEmpty() ? 0 : 2);
+}
+
+void AsmWizardPage::refreshTrialGate() {
+    QString strWhy = lineBlockedWhy();   // 20261011 ZJH 产线发不了的原因
+    if (m_eBusy == Busy::Trial) strWhy = tr("试跑中：还剩 %1 次").arg(m_nTrialLeft);
+    else if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
+    m_pTrial->setEnabled(strWhy.isEmpty());
+    m_pTrial->setToolTip(strWhy.isEmpty() ? tr("每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC") : strWhy);
+    setChip(m_pTrialWhy, strWhy, strWhy.isEmpty() ? 0 : 2);
+    QString strFinish;   // 20261011 ZJH 完成不能按的原因
+    const bool bFinish = m_model.canFinish(&strFinish) && m_eBusy == Busy::None;
+    m_pFinish->setEnabled(bFinish);
+    m_pFinish->setToolTip(bFinish ? tr("回工作台并选中这个工位") : strFinish);
+}
+
+void AsmWizardPage::onCalibStart() {
+    refreshCalibGate();
+    if (!m_pCalibStart->isEnabled()) return;   // 20261011 ZJH 门没开（原因已在旁边）
+    QString strErr;
+    quint64 nReq = 0;   // 20261011 ZJH Q2e 评审 B-M5：这一发的请求号（按它认完成）
+    if (!m_hooks.fnFire(m_model.createdName(), assembly::AsmAction::Calibrate, &nReq, &strErr)) {
+        showMessage(tr("标定没发出去：%1").arg(strErr), 3);
+        return;
+    }
+    m_nWaitReq = nReq;       // 20261011 ZJH 等这一发
+    m_eBusy = Busy::Calib;   // 20261011 ZJH 等完成（轮询里收）
+    m_nSentMs = QDateTime::currentMSecsSinceEpoch();
+    showMessage(tr("标定已发出：平台按标定走位带着对象 Mark 走一遍…"), 0);
+    refreshCalibGate();
+    refreshTrialGate();
+}
+
+void AsmWizardPage::onCalibTick() {
+    const AsmStatusView v = m_hooks.fnStatus ? m_hooks.fnStatus(m_model.createdName()) : AsmStatusView();
+    const qint64 nNow = QDateTime::currentMSecsSinceEpoch();
+    // 20261011 ZJH 这一发的完成到了（最近一次完成就是它、不忙了）
+    if (v.last.nReqId == m_nWaitReq && !v.bBusy) {
+        m_eBusy = Busy::None;
+        showMessage(v.last.bOk ? tr("标定完成") : tr("标定没成：%1").arg(v.last.strErr), v.last.bOk ? 1 : 3);
+        syncStep3();
+        refreshTrialGate();
+        return;
+    }
+    if (nNow - m_nSentMs > kCalibTimeoutMs) {   // 20261011 ZJH 超时：不再等，看工步追踪
+        m_eBusy = Busy::None;
+        showMessage(tr("标定两分钟没回：到工作台看工步追踪"), 3);
+        syncStep3();
+        refreshTrialGate();
+    }
+}
+
+void AsmWizardPage::onTrialStart() {
+    refreshTrialGate();
+    if (!m_pTrial->isEnabled()) return;   // 20261011 ZJH 门没开
+    m_model.clearTrial();                 // 20261011 ZJH 重新试跑
+    m_nTrialLeft = m_pTrialN->value();
+    startTrialRun();
+}
+
+void AsmWizardPage::startTrialRun() {
+    // 20261011 ZJH Q2e 评审 B-S1：一次试跑 = 拍目标 → 拍对象 → 计算三发串行（各等各的完成）。原来只发「计算」：计算段只用
+    // 引擎变量里存着的 Mark，新工位从没拍过，必然全败；拍过的也只是对同一组旧 Mark 重算 N 遍，用时与偏差没有意义
+    m_nRunStartMs = QDateTime::currentMSecsSinceEpoch();   // 20261011 ZJH 这一次从拍目标算起
+    m_nTrialPhase = 0;
+    firePhase();
+}
+
+void AsmWizardPage::firePhase() {
+    static const assembly::AsmAction s_arrPhase[3] = {assembly::AsmAction::Target, assembly::AsmAction::Object, assembly::AsmAction::Compute};   // 20261011 ZJH 三发
+    const assembly::AsmAction eA = s_arrPhase[std::clamp(m_nTrialPhase, 0, 2)];   // 20261011 ZJH 这一发
+    QString strErr;
+    quint64 nReq = 0;   // 20261011 ZJH 请求号（按它认完成）
+    if (!m_hooks.fnFire || !m_hooks.fnFire(m_model.createdName(), eA, &nReq, &strErr)) {
+        // 20261011 ZJH Q2e 评审 B-M3：发不出去不算一次试跑（不然一次被拒就能「完成」）——停下、说原因
+        m_nTrialLeft = 0;
+        m_eBusy = Busy::None;
+        syncStep4();
+        showMessage(tr("试跑停了：「%1」没发出去：%2").arg(assembly::actionText(eA), strErr), 3);
+        return;
+    }
+    m_nWaitReq = nReq;       // 20261011 ZJH 等这一发
+    m_eBusy = Busy::Trial;
+    m_nSentMs = QDateTime::currentMSecsSinceEpoch();
+    refreshTrialGate();
+}
+
+void AsmWizardPage::finishTrialRun(const AsmTrialRun& run) {
+    m_model.addTrialRun(run);   // 20261011 ZJH 记一次
+    --m_nTrialLeft;
+    if (m_nTrialLeft > 0) {
+        startTrialRun();        // 20261011 ZJH 下一次
+        syncStep4();
+        return;
+    }
+    m_nTrialLeft = 0;           // 20261011 ZJH 跑完
+    m_eBusy = Busy::None;
+    syncStep4();
+    const AsmTrialSummary s = asmTrialSummary(m_model.trialRuns());
+    showMessage(asmTrialSummaryText(s).section(QLatin1Char('\n'), 0, 0), s.nPassed == s.nRuns ? 1 : 2);   // 20261011 ZJH 提示行只放第一行
+}
+
+
+
+void AsmWizardPage::onTrialTick() {
+    const AsmStatusView v = m_hooks.fnStatus ? m_hooks.fnStatus(m_model.createdName()) : AsmStatusView();
+    const qint64 nNow = QDateTime::currentMSecsSinceEpoch();
+    static const assembly::AsmAction s_arrPhase[3] = {assembly::AsmAction::Target, assembly::AsmAction::Object, assembly::AsmAction::Compute};
+    const assembly::AsmAction eA = s_arrPhase[std::clamp(m_nTrialPhase, 0, 2)];        // 20261011 ZJH 在等的这一发
+    const bool bDone = v.last.nReqId == m_nWaitReq && !v.bBusy;                         // 20261011 ZJH 这一发完成了
+    const bool bTimeout = nNow - m_nSentMs > kTrialTimeoutMs;                            // 20261011 ZJH 超时
+    if (!bDone && !bTimeout) return;   // 20261011 ZJH 接着等
+    AsmTrialRun r;                     // 20261011 ZJH 这一次试跑（失败时提前收）
+    r.dMs = static_cast<double>(nNow - m_nRunStartMs);
+    if (!bDone) {
+        r.strErr = tr("「%1」30 秒没回").arg(assembly::actionText(eA));
+        finishTrialRun(r);
+        return;
+    }
+    if (!v.last.bOk) {   // 20261011 ZJH 这一发没过：这一次试跑不过（原因带上是哪一发）
+        r.strErr = tr("「%1」：%2").arg(assembly::actionText(eA), v.last.strErr);
+        finishTrialRun(r);
+        return;
+    }
+    if (m_nTrialPhase < 2) {   // 20261011 ZJH 拍目标 / 拍对象过了：发下一发
+        ++m_nTrialPhase;
+        firePhase();
+        return;
+    }
+    r.bOk = true;                       // 20261011 ZJH 计算也过了：这一次通过
+    r.bHasDev = v.last.bHasDev;
+    r.dev = v.last.poseDev;
+    finishTrialRun(r);
+}
+
+void AsmWizardPage::onPoll() {
+    if (!m_model.created()) return;
+    // 20261011 ZJH 在等完成就等；否则第 3 / 4 步刷门（产线可能刚启动）
+    switch (m_eBusy) {
+    case Busy::Calib: onCalibTick(); break;
+    case Busy::Trial: onTrialTick(); break;
+    case Busy::None:
+        if (m_model.step() == 3) refreshCalibGate();
+        if (m_model.step() == 4) refreshTrialGate();
+        break;
+    }
+}
+
+void AsmWizardPage::onFinish() {
+    QString strWhy;
+    if (!m_model.canFinish(&strWhy)) {
+        showMessage(strWhy, 2);
+        return;
+    }
+    const QString strName = m_model.createdName();   // 20261011 ZJH 这个工位
+    m_bFinished = true;                              // 20261011 ZJH 不再算进行中（下次进向导开空白）
+    emit progressChanged();
+    showMessage(tr("「%1」已出现在工作台").arg(strName), 1);
+    emit finished(strName);
+}
+
+// ============================================================================
+// 删除
+// ============================================================================
+
+void AsmWizardPage::onDeletePressed() {
+    if (!m_model.created()) return;
+    if (!m_bDeleteArmed) {   // 20261011 ZJH 第一下：待确认
+        setDeleteArmed(true);
+        return;
+    }
+    setDeleteArmed(false);
+    if (!m_hooks.fnRemove) {
+        showMessage(tr("没接上：删除装配工位"), 3);
+        return;
+    }
+    const QString strName = m_model.createdName();   // 20261011 ZJH 要删的工位
+    m_pDebounce->stop();
+    m_bApplyPending = false;
+    QString strErr;
+    if (!m_hooks.fnRemove(strName, &strErr)) {
+        showMessage(tr("没删成：%1").arg(strErr), 3);
+        return;
+    }
+    startNew();   // 20261011 ZJH 回第 1 步空白（工位名重取：删掉的名字又能用了）
+    showMessage(strErr.isEmpty() ? tr("已删「%1」与它的位置工位（标定目录留着）").arg(strName) : tr("已删「%1」；%2").arg(strName, strErr),
+                strErr.isEmpty() ? 1 : 2);
+}
+
+void AsmWizardPage::setDeleteArmed(bool bArmed) {
+    m_bDeleteArmed = bArmed;
+    if (!m_pDelete) return;
+    // 20261011 ZJH Q2e 评审 B-I1：工位名可长到 40 字——按钮上的名字中间省略，全名放悬停里
+    const QString strShort = QFontMetrics(m_pDelete->font()).elidedText(m_model.createdName(), Qt::ElideMiddle, 200);
+    m_pDelete->setText(bArmed ? tr("再按一次：删除「%1」与它的位置工位（标定目录留着）").arg(strShort) : tr("删除这个工位"));
+    m_pDelete->setToolTip(bArmed ? tr("再按一次：删除「%1」与它的位置工位（标定目录留着）").arg(m_model.createdName()) : QString());
+    m_pDelete->setStyleSheet(bArmed ? QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());   // i18n: skip（样式）
+    if (bArmed) m_pDeleteDisarm->start();
+    else if (m_pDeleteDisarm) m_pDeleteDisarm->stop();
+}
+
+void AsmWizardPage::showMessage(const QString& strText, int nLevel) {
+    setChip(m_pMsg, strText, nLevel);
+    emit pageMessage(strText, nLevel);
+}
+
+void AsmWizardPage::showEvent(QShowEvent* pEvent) {
+    QWidget::showEvent(pEvent);
+    m_pPoll->start();   // 20261011 ZJH 上屏：轮询
+}
+
+void AsmWizardPage::hideEvent(QHideEvent* pEvent) {
+    QWidget::hideEvent(pEvent);
+    m_pPoll->stop();    // 20261011 ZJH 下屏：停（在等的完成记着，回来接着等）
+}
+
+// ============================================================================
+// 用例与截图夹具
+// ============================================================================
+
+QPushButton* AsmWizardPage::nextButton() const {
+    switch (m_model.step()) {
+    case 1: return m_pNext1;
+    case 2: return m_pNext2;
+    case 3: return m_pNext3;
+    default: return nullptr;   // 20261011 ZJH 第 4 步没有「下一步」
+    }
+}
+
+QString AsmWizardPage::nameText() const { return m_pName->text(); }
+
+bool AsmWizardPage::setPositionCountUi(int n) {
+    if (!m_pCount->isEnabled()) return false;
+    m_pCount->setValue(n);   // 20261011 ZJH 与拖滑块同一条路
+    return m_model.positionCount() == std::clamp(n, 1, assembly::kAsmMaxPositions);
+}
+
+bool AsmWizardPage::setLoopUi(bool bOn) {
+    if (!m_pLoop->isEnabled()) return false;
+    m_pLoop->setChecked(bOn);   // 20261011 ZJH 与点勾选同一条路
+    return m_model.def().sections.bLoop == bOn;
+}
+
+bool AsmWizardPage::nextEnabled() const {
+    const QPushButton* p = nextButton();
+    return p && p->isEnabled();
+}
+
+bool AsmWizardPage::pressNext() {
+    QPushButton* p = nextButton();
+    if (!p || !p->isEnabled()) return false;
+    p->click();
+    return true;
+}
+
+QString AsmWizardPage::problemText() const { return m_pProblem->chipText(); }
+QString AsmWizardPage::messageText() const { return m_pMsg->chipText(); }
+bool AsmWizardPage::calibStartEnabled() const { return m_pCalibStart->isEnabled(); }
+QString AsmWizardPage::calibStartTip() const { return m_pCalibWhy->chipText(); }
+
+QStringList AsmWizardPage::calibRowTexts() const {
+    QStringList lst;   // 20261011 ZJH 逐行「标题 | 状态」
+    for (int i = 0; i < m_pCalib->rowCount(); ++i) {
+        const QTableWidgetItem* pT = m_pCalib->item(i, 0);
+        const QTableWidgetItem* pS = m_pCalib->item(i, 1);
+        lst << QStringLiteral("%1 | %2").arg(pT ? pT->text() : QString(), pS ? pS->text() : QString());
+    }
+    return lst;
+}
+
+bool AsmWizardPage::autoTuneEnabled() const { return m_pAutoTune->isEnabled(); }
+QString AsmWizardPage::autoTuneTip() const { return m_pAutoTune->toolTip(); }
+bool AsmWizardPage::trialEnabled() const { return m_pTrial->isEnabled(); }
+QString AsmWizardPage::trialTip() const { return m_pTrialWhy->chipText(); }
+bool AsmWizardPage::finishEnabled() const { return m_pFinish->isEnabled(); }
+
+bool AsmWizardPage::pressTrainMark(const QString& strPosition) {
+    for (QPushButton* b : m_pTrainBox->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (b->isHidden() || b->property("position").toString() != strPosition || !b->isEnabled()) continue;   // 20261011 ZJH 跳过等着删的旧按钮
+        b->click();   // 20261011 ZJH 与点按钮同一条路
+        return true;
+    }
+    return false;
+}
+
+bool AsmWizardPage::pressDelete() {
+    if (!m_pDeleteBar->isVisible() || !m_pDelete->isEnabled()) return false;
+    m_pDelete->click();
+    return true;
+}
+
+bool AsmWizardPage::deleteArmed() const { return m_bDeleteArmed; }
+
+bool AsmWizardPage::pressStep(int nStep) {
+    if (nStep < 1 || nStep > m_vecStepBtn.size()) return false;
+    QPushButton* p = m_vecStepBtn.at(nStep - 1);
+    if (!p->isEnabled()) return false;
+    p->click();   // 20261011 ZJH 与点步骤签同一条路
+    return m_model.step() == nStep;
+}
+
+QWidget* AsmWizardPage::positionCellWidget(int nRow, int nCol) const { return m_pTable->cellWidget(nRow, nCol); }
+
+bool AsmWizardPage::setNameUi(const QString& strName) {
+    if (m_pName->isReadOnly()) return false;
+    m_pName->setText(strName);
+    emit m_pName->textEdited(strName);   // 20261011 ZJH 与打字同一条路（程序化 setText 不发 textEdited）
+    return m_model.name() == strName.trimmed();
+}
+
+bool AsmWizardPage::setTrialCountUi(int n) {
+    m_pTrialN->setValue(n);
+    return m_pTrialN->value() == n;
+}
+
+bool AsmWizardPage::pressTrial() {
+    if (!m_pTrial->isEnabled()) return false;
+    m_pTrial->click();
+    return true;
+}
+
+bool AsmWizardPage::pressCalibStart() {
+    if (!m_pCalibStart->isEnabled()) return false;
+    m_pCalibStart->click();
+    return true;
+}
+
+QString AsmWizardPage::trialSummaryText() const { return m_pTrialSummary->text(); }
+
+bool AsmWizardPage::pressLeave() {
+    // 20261011 ZJH 走之前把没应用的改动生效（合法才生效；不合法的留在草稿里，回来接着改）
+    if (m_bApplyPending) {
+        m_pDebounce->stop();
+        applyDraft();
+    }
+    emit leaveRequested();
+    return true;
+}
+
+}  // namespace quartz::ui

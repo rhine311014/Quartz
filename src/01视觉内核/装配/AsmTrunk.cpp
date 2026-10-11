@@ -13,8 +13,8 @@ namespace quartz::assembly {
 
 namespace {
 
-// 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位）
-const QString kOwnerKey = QStringLiteral("assemblyOwner");
+// 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位；20261011 ZJH Q2e-T3 键名挪到头文件 kPositionOwnerKey，新建 / 删除也认它）
+const QString kOwnerKey = QString::fromLatin1(kPositionOwnerKey);
 
 // 20261010 ZJH Q1-14：拍照位置表的一句话（审计用，照旧中文：裁定 P6-g）——「目标1(相机1,目标,点1)；对象1(相机1,对象,点1)」
 QString tableText(const AssemblyDef& def) {
@@ -86,9 +86,25 @@ int captureRoleOf(AsmSection eSection) {
     return static_cast<int>(eSection == AsmSection::Object ? AsmRole::Object : AsmRole::Target);   // 20261010 ZJH 对象段 → 对象，其余 → 目标
 }
 
+}   // namespace
+
+bool sectionPresent(const AssemblyDef& def, AsmSection eSection);   // 20261011 ZJH 下面定义（presentSpecs 先用）
+
+namespace {
+
+// 20261011 ZJH Q2e 可选工段：这个定义要生成的规格（关掉的闭环段 / 复检段整段不要）——连线、主干清单、生成、结构校验都从这一张表算
+QVector<StepSpec> presentSpecs(const AssemblyDef& def) {
+    QVector<StepSpec> vec;   // 20261011 ZJH 结果（顺序同规格表）
+    for (const StepSpec& s : guidePlaceSpecs()) {
+        if (!s.bHead && !sectionPresent(def, s.eSection)) continue;   // 20261011 ZJH 这一段没生成
+        vec.push_back(s);
+    }
+    return vec;
+}
+
 // 20261010 ZJH 连线：每个门的前驱 = {动作, 上一段最后一个工步}，门后接本段工步
-QVector<vision::FlowEdge> guidePlaceEdges() {
-    const QVector<StepSpec>& vecSpecs = guidePlaceSpecs();   // 20261010 ZJH 规格表（门总在本段工步的前一项）
+// 20261011 ZJH Q2e：按要生成的规格表连（关掉一段时，下一段的门接到再前一段的最后一个工步上）
+QVector<vision::FlowEdge> guidePlaceEdges(const QVector<StepSpec>& vecSpecs) {
     QVector<vision::FlowEdge> vec;                           // 20261010 ZJH 结果
     QString strPrevStep;                                     // 20261010 ZJH 上一段最后一个工步（第一段没有）
     for (int i = 0; i < vecSpecs.size(); ++i) {
@@ -140,6 +156,33 @@ QString sectionField(AsmSection eSection) {
     return QString();   // 20261010 ZJH 越界值：空
 }
 
+bool sectionPresent(const AssemblyDef& def, AsmSection eSection) {
+    switch (eSection) {
+    case AsmSection::Loop: return def.sections.bLoop;         // 20261011 ZJH 闭环段：可选
+    case AsmSection::Recheck: return def.sections.bRecheck;   // 20261011 ZJH 复检段：可选
+    case AsmSection::Target:
+    case AsmSection::Object:
+    case AsmSection::Compute:
+    case AsmSection::Calib: return true;                      // 20261011 ZJH 其余段总在
+    }
+    return true;   // 20261011 ZJH 越界值：按在算（不凭空拿掉）
+}
+
+bool actionAvailable(const AssemblyDef& def, AsmAction eAction, QString* pWhy) {
+    // 20261011 ZJH 全流程 = 拍目标 + 闭环 + 复检：没有闭环就没有「全流程」可言；复检段有就跑、没有照样能发
+    if (eAction == AsmAction::Full && !def.sections.bLoop) {
+        if (pWhy) {
+            *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环");
+        }
+        return false;
+    }
+    if (eAction == AsmAction::Recheck && !def.sections.bRecheck) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成复检段：「复检」发不了——在向导第 1 步勾上「复检」");
+        return false;
+    }
+    return true;   // 20261011 ZJH 拍目标 / 拍对象 / 计算 / 标定总能发
+}
+
 int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded) {
     if (!pSol) return 0;   // 20261011 ZJH 防御
     int nUpgraded = 0;     // 20261011 ZJH 升级了几个
@@ -161,9 +204,9 @@ int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded) {
 }
 
 QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
-    Q_UNUSED(def);   // 20261010 ZJH Q1 只有一种模板，主干与表的个数无关；参数留给以后的模板
+    // 20261010 ZJH Q1 只有一种模板，主干与表的个数无关；20261011 ZJH Q2e：按可选工段过滤
     QVector<AsmTrunkStep> vec;   // 20261010 ZJH 结果
-    for (const StepSpec& s : guidePlaceSpecs()) {
+    for (const StepSpec& s : presentSpecs(def)) {
         AsmTrunkStep st;                           // 20261010 ZJH 一项
         st.strNode = s.strNode;                    // 20261010 ZJH 节点名
         st.strType = QLatin1String(s.szType);      // 20261010 ZJH 类型
@@ -180,10 +223,11 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
 }
 
 vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld) {
-    Q_UNUSED(def);   // 20261010 ZJH 同上：结构只由模板定
+    // 20261010 ZJH 结构由模板定；20261011 ZJH Q2e：再按可选工段过滤
+    const QVector<StepSpec> vecSpecs = presentSpecs(def);   // 20261011 ZJH 要生成的规格
     vision::Flow flow;   // 20261010 ZJH 新主干
     int nRow = 0;        // 20261010 ZJH 画布上的行号（通用画布打开装配工位时不至于叠成一团）
-    for (const StepSpec& s : guidePlaceSpecs()) {
+    for (const StepSpec& s : vecSpecs) {
         vision::FlowNode node;                         // 20261010 ZJH 新节点
         node.strName = s.strNode;                      // 20261010 ZJH 名字
         node.strType = QLatin1String(s.szType);        // 20261010 ZJH 类型
@@ -220,7 +264,7 @@ vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld) {
         node.extra.insert(kStageKey, s.nStage);   // 20261010 ZJH 阶段号
         flow.nodes.push_back(node);               // 20261010 ZJH 收下
     }
-    flow.edges = guidePlaceEdges();   // 20261010 ZJH 连线按规则生成（旧的一律不要：连线是结构）
+    flow.edges = guidePlaceEdges(vecSpecs);   // 20261010 ZJH 连线按规则生成（旧的一律不要：连线是结构）
     if (pOld) flow.extra = pOld->extra;   // 20261010 ZJH 流程级 extra 照搬
     return flow;   // 20261010 ZJH 返回
 }
@@ -390,8 +434,13 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
         return fail(pErr, strSlotErr);
     }
     pSol->markDirty();                                      // 20261010 ZJH 方案改过
-    // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）
-    foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), tableText(defBefore), tableText(d));   // i18n: skip（审计照旧中文）
+    // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）。
+    // 20261011 ZJH Q2e-T4 表没变不记（向导回第 1 步只改了运动 / 触发 / 工段也走这里，否则审计里全是改前改后一样的行）
+    const QString strTableBefore = tableText(defBefore);   // 20261011 ZJH 改前
+    const QString strTableAfter = tableText(d);            // 20261011 ZJH 改后
+    if (strTableBefore != strTableAfter) {
+        foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), strTableBefore, strTableAfter);   // i18n: skip（审计照旧中文）
+    }
     // 20261011 ZJH Q2a-T9 卡槽跟着位置去掉了：另记一条
     if (!lstDropped.isEmpty()) {
         foundation::Audit::record(QStringLiteral("卡槽表/%1").arg(strAsm), QStringLiteral("位置删除，去掉卡槽：%1").arg(lstDropped.join(QStringLiteral("、"))),   // i18n: skip（审计照旧中文）

@@ -77,6 +77,12 @@ struct AsmPlcDef {
     int     nPollMs = 20;       // 轮询周期
 };
 
+// 20261011 ZJH Q2e 可选工段（D10，CONTEXT.md「可选工段」）：主干里可以不生成的段；不生成，它对应的动作就不能发
+struct AsmSections {
+    bool bLoop = true;      // 闭环段（门·闭环 + 闭环对位）：不生成 = 「全流程」不可用（PLC 用「计算」自己走位）
+    bool bRecheck = true;   // 复检段（门·复检 + 复检）：不生成 = 「复检」不可用
+};
+
 // 20261010 ZJH 装配工位定义
 struct AssemblyDef {
     int                    nVersion = 1;                               // 格式版本
@@ -89,6 +95,7 @@ struct AssemblyDef {
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
+    AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     QJsonObject            extra;                                      // 顶层不认识的键（原样往返）
 
     // 20261010 ZJH 读：缺键取缺省；类型不对、写法认不出时返回 false 并点名键

@@ -726,6 +726,8 @@ add_executable(quartz_tests
     # 卡槽判 NG 点名、图像级：阶段 1 卡槽 NG → 拍对象回 NG、阶段 4 只在复检时跑）；AsmImageRig.h 是图像级场景夹具（与 TestAsmAssembler 共用）
     TestAsmSlots.cpp
     AsmImageRig.h
+    # 20261011 ZJH Q2e-T3 新建 / 删除装配工位（建出位置工位 + 主干 + 卡槽、失败方案逐字节不变、只删自己拥有的工位）、缺省工位名与定义、向导选项目录
+    TestAsmCreate.cpp
     # 20261010 ZJH Q1-9 拍照定位（逐位置多行、部分失败记无效、端口超时）、对位计算（读引擎变量、超限是判定）、注册；
     # 闭环与复检（全流程 N = 1 / 2 / 4 收敛且复检残差 < 0.005、欠冲、没收敛、超限不动、停止、无运动输出、追踪子步）
     TestAsmTools.cpp
@@ -736,6 +738,8 @@ add_executable(quartz_tests
     TestAsmAssembler.cpp
     # 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（四列与门标题、卡片状态与逐行细节、最近结果、追踪列表与时间轴）
     TestAsmBoardRows.cpp
+    # 20261011 ZJH Q2e-T5 向导模型（缺省、每步能不能往下走与原因、位置数增减保留已填、工步预览与可选工段、标定行、试跑汇总、选项出处）
+    TestAsmWizardModel.cpp
     # 20261010 ZJH Q1-13 装配界面冒烟（子进程 --asm-ui-child：调机态换格、点卡片选中节点、全流程追踪、忙时按钮灰、工位切换、主干锁定）
     TestAsmUi.cpp
     # 20261010 ZJH Q1-15 演示方案 recipes/demo_assembly.json（与生成器一致、能装、一轮全流程收敛）

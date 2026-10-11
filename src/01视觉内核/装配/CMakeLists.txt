@@ -63,6 +63,9 @@ add_library(quartz_assembly STATIC
     AsmToolsSlot.cpp
     AsmToolRegistry.h
     AsmToolRegistry.cpp
+    # 20261011 ZJH Q2e-T3 新建 / 删除装配工位（方案层事务）与向导的选项目录
+    AsmCreate.h
+    AsmCreate.cpp
     # 20261010 ZJH Q1-11 虚拟场景：按平台位姿画各相机的图（目标方框固定、对象方块随平台），模拟相机回放它
     AsmSceneRenderer.h
     AsmSceneRenderer.cpp

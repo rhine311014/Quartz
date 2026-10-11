@@ -2046,6 +2046,133 @@
         </message>
     </context>
     <context>
+        <name>AsmCreate</name>
+        <message>
+            <source>%1在 %2 提供</source>
+            <translation>%1 comes in %2</translation>
+        </message>
+        <message>
+            <source>方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道</source>
+            <translation>The solution has no comm channel yet: add a PLC channel to the solution's comm section first</translation>
+        </message>
+        <message>
+            <source>没有方案</source>
+            <translation>No solution</translation>
+        </message>
+        <message>
+            <source>工位名不能为空</source>
+            <translation>The station name cannot be empty</translation>
+        </message>
+        <message>
+            <source>方案里已有工位「%1」：换个名字</source>
+            <translation>The solution already has a station "%1": choose another name</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>工位「%1」不是装配工位：这里只删装配工位</source>
+            <translation>Station "%1" is not an assembly station: only assembly stations can be deleted here</translation>
+        </message>
+        <message>
+            <source>引导对位</source>
+            <translation>Guided alignment</translation>
+        </message>
+        <message>
+            <source>复检</source>
+            <translation>Recheck</translation>
+        </message>
+        <message>
+            <source>拾取</source>
+            <translation>Pick</translation>
+        </message>
+        <message>
+            <source>拾取模板（机械手引导）</source>
+            <translation>The pick template (robot guidance)</translation>
+        </message>
+        <message>
+            <source>贴装</source>
+            <translation>Place</translation>
+        </message>
+        <message>
+            <source>贴装模板（机械手引导）</source>
+            <translation>The place template (robot guidance)</translation>
+        </message>
+        <message>
+            <source>XYθ 模组</source>
+            <translation>XYθ stage</translation>
+        </message>
+        <message>
+            <source>UVW 模组</source>
+            <translation>UVW stage</translation>
+        </message>
+        <message>
+            <source>机械手</source>
+            <translation>Robot</translation>
+        </message>
+        <message>
+            <source>机械手平台</source>
+            <translation>The robot platform</translation>
+        </message>
+        <message>
+            <source>固定</source>
+            <translation>Fixed</translation>
+        </message>
+        <message>
+            <source>随动</source>
+            <translation>Follow</translation>
+        </message>
+        <message>
+            <source>随动安装</source>
+            <translation>Moving-camera mounting</translation>
+        </message>
+        <message>
+            <source>手动（阶段板按钮）</source>
+            <translation>Manual (stage board buttons)</translation>
+        </message>
+        <message>
+            <source>PLC · 通用映射</source>
+            <translation>PLC · generic mapping</translation>
+        </message>
+        <message>
+            <source>PLC · BV 兼容</source>
+            <translation>PLC · BV compatible</translation>
+        </message>
+        <message>
+            <source>BV 兼容是并行的另一条线（顶栏「对位」），装配工位不走它</source>
+            <translation>BV compatibility is a separate parallel line (top bar "Alignment"); assembly stations do not use it</translation>
+        </message>
+        <message>
+            <source>数字 I/O</source>
+            <translation>Digital I/O</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发</source>
+            <translation>Digital I/O triggering</translation>
+        </message>
+        <message>
+            <source>机器人请求</source>
+            <translation>Robot request</translation>
+        </message>
+        <message>
+            <source>OPC UA</source>
+            <translation>OPC UA</translation>
+        </message>
+        <message>
+            <source>OPC UA 触发</source>
+            <translation>OPC UA triggering</translation>
+        </message>
+        <message>
+            <source>仿真</source>
+            <translation>Simulation</translation>
+        </message>
+        <message>
+            <source>PLC</source>
+            <translation>PLC</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmInspector</name>
         <message>
             <source>项</source>
@@ -2591,6 +2718,14 @@
     <context>
         <name>AsmTrunk</name>
         <message>
+            <source>这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环</source>
+            <translation>This station has no closed-loop section: "Full cycle" cannot be sent. Use "Calculate" and let the PLC move, or add the loop back in wizard step 2</translation>
+        </message>
+        <message>
+            <source>这个工位没生成复检段：「复检」发不了——在向导第 1 步勾上「复检」</source>
+            <translation>This station has no recheck section: "Recheck" cannot be sent. Tick "Recheck" in wizard step 1</translation>
+        </message>
+        <message>
             <source>主干缺节点「%1」</source>
             <translation>Trunk is missing node "%1"</translation>
         </message>
@@ -2766,6 +2901,10 @@
             <translation>Slot judged NG</translation>
         </message>
         <message>
+            <source>工位没生成这一段</source>
+            <translation>The station has no such section</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -2826,6 +2965,153 @@
         </message>
     </context>
     <context>
+        <name>AsmWizardModel</name>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>最大残差 %1 µm</source>
+            <translation>max residual %1 µm</translation>
+        </message>
+        <message>
+            <source>已标定</source>
+            <translation>Calibrated</translation>
+        </message>
+        <message>
+            <source>已标定：%1</source>
+            <translation>Calibrated: %1</translation>
+        </message>
+        <message>
+            <source>，</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>没给原因</source>
+            <translation>no reason given</translation>
+        </message>
+        <message>
+            <source>第 %1 次：%2</source>
+            <translation>Run %1: %2</translation>
+        </message>
+        <message>
+            <source>还没试跑</source>
+            <translation>No trial run yet</translation>
+        </message>
+        <message>
+            <source>试跑 %1 次，通过 %2 次；平均 %3 ms；最大偏差 X %4 mm、Y %5 mm、角度 %6°</source>
+            <translation>Trial %1 runs, %2 passed; average %3 ms; max deviation X %4 mm, Y %5 mm, angle %6°</translation>
+        </message>
+        <message>
+            <source>没有这个触发来源：%1</source>
+            <translation>No such trigger source: %1</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在方案里</source>
+            <translation>Channel "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>没有这个运动输出：%1</source>
+            <translation>No such motion output: %1</translation>
+        </message>
+        <message>
+            <source>一键调优</source>
+            <translation>Auto tune</translation>
+        </message>
+        <message>
+            <source>一键调优在 Q5 提供：自动阈值、对比度估计</source>
+            <translation>Auto tune comes in Q5: automatic thresholds and contrast estimation</translation>
+        </message>
+        <message>
+            <source>方案里还没有相机：先在顶栏「设备」里加相机</source>
+            <translation>The solution has no camera yet: add one under "Devices" in the top bar first</translation>
+        </message>
+        <message>
+            <source>工位名不能为空</source>
+            <translation>The station name cannot be empty</translation>
+        </message>
+        <message>
+            <source>方案里已有工位「%1」：换个名字</source>
+            <translation>The solution already has a station "%1": choose another name</translation>
+        </message>
+        <message>
+            <source>方案里已有工位「%1」：用「%2」建，位置工位名会撞——换个名字</source>
+            <translation>The solution already has station "%1": creating "%2" would clash with its position station names. Choose another name</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」的相机「%2」不在方案里</source>
+            <translation>Photo position "%1": camera "%2" is not in the solution</translation>
+        </message>
+        <message>
+            <source>先按「下一步：生成主干」把工位建出来</source>
+            <translation>Press "Next: generate trunk" to create the station first</translation>
+        </message>
+        <message>
+            <source>已经是最后一步</source>
+            <translation>This is already the last step</translation>
+        </message>
+        <message>
+            <source>闭环对位</source>
+            <translation>Closed-loop alignment</translation>
+        </message>
+        <message>
+            <source>关掉：「全流程」发不了，PLC 用「计算」自己走位</source>
+            <translation>Off: "Full cycle" cannot be sent; the PLC uses "Calculate" and moves by itself</translation>
+        </message>
+        <message>
+            <source>复检</source>
+            <translation>Recheck</translation>
+        </message>
+        <message>
+            <source>在第 1 步勾「复检」</source>
+            <translation>Tick "Recheck" in step 1</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
+        </message>
+        <message>
+            <source>不能这样标：这台相机只拍目标，要用标定板标定（Q9 / Q10 提供）</source>
+            <translation>Cannot be calibrated this way: this camera only sees targets and needs plate calibration (comes in Q9 / Q10)</translation>
+        </message>
+        <message>
+            <source>未做（随对象一起标）</source>
+            <translation>Not done (calibrated together with the object)</translation>
+        </message>
+        <message>
+            <source>未做</source>
+            <translation>Not done</translation>
+        </message>
+        <message>
+            <source>旋转中心</source>
+            <translation>Rotation center</translation>
+        </message>
+        <message>
+            <source>已出（随平台标定）</source>
+            <translation>Available (from the stage calibration)</translation>
+        </message>
+        <message>
+            <source>未做（随平台标定一起出）</source>
+            <translation>Not done (comes with the stage calibration)</translation>
+        </message>
+        <message>
+            <source>手眼标定</source>
+            <translation>Hand-eye calibration</translation>
+        </message>
+        <message>
+            <source>机械手平台才有：Q9 提供</source>
+            <translation>Robot platform only: comes in Q9</translation>
+        </message>
+        <message>
+            <source>先试跑一次（只拍照与计算，不下发运动）</source>
+            <translation>Do a trial run first (capture and calculate only, no motion)</translation>
+        </message>
+    </context>
+    <context>
         <name>AssemblyAssembler</name>
         <message>
             <source>装配工位「%1」：%2</source>
@@ -2866,6 +3152,18 @@
         <message>
             <source>动作进行中，跑完再改拍照位置表</source>
             <translation>An action is running; edit the capture position table after it finishes</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再新建装配工位（新建要整份重装，会把在跑的动作中止）</source>
+            <translation>Assembly station "%1" is running an action: create the new station after it finishes (creating reassembles everything and would abort the running action)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再删装配工位</source>
+            <translation>Assembly station "%1" is running an action: delete the station after it finishes</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再改设置</source>
+            <translation>Assembly station "%1" is running an action: change the settings after it finishes</translation>
         </message>
         <message>
             <source>删掉的位置上挂着的卡槽跟着去掉了：%1</source>
@@ -3073,6 +3371,10 @@
         <message>
             <source>卡槽「%1」挂的拍照位置「%2」不在位置表里</source>
             <translation>Slot "%1" is mounted on photo position "%2", which is not in the position table</translation>
+        </message>
+        <message>
+            <source>卡槽「%1」挂在贴后质检（阶段 4）：这个工位没生成复检段，它永远跑不了——在向导第 1 步勾回「复检」，或先摘掉它</source>
+            <translation>Slot "%1" is in post-placement inspection (stage 4), but this station has no recheck section, so it would never run. Tick "Recheck" again in wizard step 1, or remove the slot first</translation>
         </message>
         <message>
             <source>卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）</source>
@@ -10763,6 +11065,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Slots changed: the position stations / record stations were mounted from the slot table and the editor was reloaded</translation>
         </message>
         <message>
+            <source>新建了装配工位「%1」：主干、位置工位已进方案</source>
+            <translation>Created assembly station "%1": its trunk and position stations are in the solution</translation>
+        </message>
+        <message>
+            <source>删除了装配工位「%1」与它的位置工位（标定目录留着）</source>
+            <translation>Deleted assembly station "%1" and its position stations (the calibration folder is kept)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的设置改了：主干与位置工位已按新设置重排</source>
+            <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
+        </message>
+        <message>
             <source>复制品种 %1 → %2</source>
             <translation>Copy product %1 → %2</translation>
         </message>
@@ -13534,6 +13848,385 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         </message>
     </context>
     <context>
+        <name>quartz::ui::AsmWizardPage</name>
+        <message>
+            <source>① 选模板与平台</source>
+            <translation>① Template and platform</translation>
+        </message>
+        <message>
+            <source>② 生成主干</source>
+            <translation>② Generate trunk</translation>
+        </message>
+        <message>
+            <source>③ 标定</source>
+            <translation>③ Calibration</translation>
+        </message>
+        <message>
+            <source>④ 一键调优与试跑</source>
+            <translation>④ Auto tune and trial run</translation>
+        </message>
+        <message>
+            <source>＋ 另建一个</source>
+            <translation>+ New another</translation>
+        </message>
+        <message>
+            <source>开一张空白新建（这个工位留在方案里，以后在工作台改）</source>
+            <translation>Start a blank new one (this station stays in the solution; edit it on the workbench later)</translation>
+        </message>
+        <message>
+            <source>回工作台</source>
+            <translation>Back to workbench</translation>
+        </message>
+        <message>
+            <source>随时可回：工位已经建了就留在方案里，工作台工位下拉旁的「装配向导」接着做</source>
+            <translation>You can leave any time: a created station stays in the solution; continue with "Assembly wizard" next to the workbench station list</translation>
+        </message>
+        <message>
+            <source>删除这个工位</source>
+            <translation>Delete this station</translation>
+        </message>
+        <message>
+            <source>工位名</source>
+            <translation>Station name</translation>
+        </message>
+        <message>
+            <source>引导对位是模组装配的底子（拍目标 / 拍对象 / 计算），固定勾上</source>
+            <translation>Guided alignment is the base of stage assembly (capture target / capture object / calculate) and is always on</translation>
+        </message>
+        <message>
+            <source>勾上 = 主干生成复检段（复检：贴完再拍对象、算残差）</source>
+            <translation>Ticked = the trunk gets a recheck section (recheck: capture the object again after placing and compute the residual)</translation>
+        </message>
+        <message>
+            <source>工艺模板</source>
+            <translation>Process template</translation>
+        </message>
+        <message>
+            <source>轴向</source>
+            <translation>Axis direction</translation>
+        </message>
+        <message>
+            <source>平台这根轴的方向：点一下换 + / −（标定走位与运动输出按它换算）</source>
+            <translation>Direction of this stage axis: click to switch + / − (calibration moves and motion output use it)</translation>
+        </message>
+        <message>
+            <source>运控平台</source>
+            <translation>Motion platform</translation>
+        </message>
+        <message>
+            <source>拍照位置数 1–16（两行一个点：目标 + 对象；一台相机可以管几个位置）</source>
+            <translation>Capture positions 1–16 (two rows per point: target + object; one camera can serve several positions)</translation>
+        </message>
+        <message>
+            <source>%1 个</source>
+            <translation>%1</translation>
+        </message>
+        <message>
+            <source>位置名</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>用途</source>
+            <translation>Role</translation>
+        </message>
+        <message>
+            <source>点号</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>拍照位置</source>
+            <translation>Capture positions</translation>
+        </message>
+        <message>
+            <source>安装方式</source>
+            <translation>Mounting</translation>
+        </message>
+        <message>
+            <source>PLC 命令字走的通信通道</source>
+            <translation>Comm channel for the PLC command words</translation>
+        </message>
+        <message>
+            <source>触发来源</source>
+            <translation>Trigger source</translation>
+        </message>
+        <message>
+            <source>运动输出写目标轴位的通信通道</source>
+            <translation>Comm channel the motion output writes the target axis positions to</translation>
+        </message>
+        <message>
+            <source>运动输出</source>
+            <translation>Motion output</translation>
+        </message>
+        <message>
+            <source>下一步：生成主干</source>
+            <translation>Next: generate trunk</translation>
+        </message>
+        <message>
+            <source>主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。卡槽在阶段 1 / 4 两列下的「＋」里挂，与工作台的阶段板同一套规则。改了就生效。</source>
+            <translation>The trunk is generated from the process template per step 1 and locked; sections marked "optional" can be left out (then their actions cannot be sent). Slots are added with "+" under stages 1 / 4, with the same rules as the workbench stage board. Changes take effect immediately.</translation>
+        </message>
+        <message>
+            <source>闭环对位（可选）</source>
+            <translation>Closed-loop alignment (optional)</translation>
+        </message>
+        <message>
+            <source>复检</source>
+            <translation>Recheck</translation>
+        </message>
+        <message>
+            <source>上一步</source>
+            <translation>Back</translation>
+        </message>
+        <message>
+            <source>下一步：标定</source>
+            <translation>Next: calibration</translation>
+        </message>
+        <message>
+            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 Mark 走一遍，管对象的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机要标定板（Q9 / Q10）。标定没做完也能往下走。</source>
+            <translation>"Start all" sends action 6 (calibrate): the stage walks the calibration moves carrying the object Mark, calibrating every object camera at once (targets on the same camera are calibrated with it); cameras that only see targets need a calibration plate (Q9 / Q10). You can continue before calibration is done.</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>calibration</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>全部开始</source>
+            <translation>Start all</translation>
+        </message>
+        <message>
+            <source>下一步：一键调优与试跑</source>
+            <translation>Next: auto tune and trial run</translation>
+        </message>
+        <message>
+            <source>一键调优</source>
+            <translation>Auto tune</translation>
+        </message>
+        <message>
+            <source>新工位的 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。</source>
+            <translation>The Marks of a new station are not trained yet, and that is the real work of this step: click a position to jump to the template page, draw the box, train, and it takes effect once the backtest passes.</translation>
+        </message>
+        <message>
+            <source>试跑</source>
+            <translation>Trial Run</translation>
+        </message>
+        <message>
+            <source> 次</source>
+            <translation> runs</translation>
+        </message>
+        <message>
+            <source>试跑（拍目标 → 拍对象 → 计算，不下发运动）</source>
+            <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
+        </message>
+        <message>
+            <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>
+            <translation>Each run sends "Capture target", "Capture object" and "Calculate" in turn and waits for each: capture and calculate only, no stage motion, no PLC writes</translation>
+        </message>
+        <message>
+            <source>试跑停了：「%1」没发出去：%2</source>
+            <translation>Trial stopped: "%1" was not sent: %2</translation>
+        </message>
+        <message>
+            <source>「%1」30 秒没回</source>
+            <translation>"%1" did not reply within 30 s</translation>
+        </message>
+        <message>
+            <source>「%1」：%2</source>
+            <translation>"%1": %2</translation>
+        </message>
+        <message>
+            <source>完成，出现在工作台</source>
+            <translation>Finish and show on the workbench</translation>
+        </message>
+        <message>
+            <source>新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效</source>
+            <translation>New assembly station: fill in step 1 and press "Next: generate trunk" to create it; after that every change takes effect immediately</translation>
+        </message>
+        <message>
+            <source>要「编辑流程」权限才能新建装配工位</source>
+            <translation>Creating an assembly station needs the "Edit Flow" permission</translation>
+        </message>
+        <message>
+            <source>接着做「%1」（第 %2 步）</source>
+            <translation>Continuing "%1" (step %2)</translation>
+        </message>
+        <message>
+            <source>工位「%1」已不在方案里：开了一张空白新建</source>
+            <translation>Station "%1" is no longer in the solution: started a blank new one</translation>
+        </message>
+        <message>
+            <source>先把前面的步骤走完</source>
+            <translation>Finish the earlier steps first</translation>
+        </message>
+        <message>
+            <source>建好之后不能改名：名字进了位置工位名、标定目录与审计（起错名要删掉重建）</source>
+            <translation>Cannot be renamed once created: the name is part of the position station names, the calibration folder and the audit (delete and recreate to fix a wrong name)</translation>
+        </message>
+        <message>
+            <source>装配工位名（方案里唯一）</source>
+            <translation>Assembly station name (unique in the solution)</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>改了停手 0.8 秒就生效</source>
+            <translation>Changes take effect 0.8 s after you stop editing</translation>
+        </message>
+        <message>
+            <source>可以生成主干</source>
+            <translation>Ready to generate the trunk</translation>
+        </message>
+        <message>
+            <source>下一步：主干与卡槽</source>
+            <translation>Next: trunk and slots</translation>
+        </message>
+        <message>
+            <source>去训练「%1」的 Mark（%2）</source>
+            <translation>Train the Mark of "%1" (%2)</translation>
+        </message>
+        <message>
+            <source>还没生效：%1</source>
+            <translation>Not applied yet: %1</translation>
+        </message>
+        <message>
+            <source>与方案里的一样：没有要生效的改动</source>
+            <translation>Same as the solution: nothing to apply</translation>
+        </message>
+        <message>
+            <source>没接上：改装配工位设置</source>
+            <translation>Not connected: change assembly station settings</translation>
+        </message>
+        <message>
+            <source>动作进行中：改动留着，跑完自己生效</source>
+            <translation>An action is running: the change is kept and applies by itself when it finishes</translation>
+        </message>
+        <message>
+            <source>没生效：%1</source>
+            <translation>Not applied: %1</translation>
+        </message>
+        <message>
+            <source>已生效</source>
+            <translation>Applied</translation>
+        </message>
+        <message>
+            <source>已生效；%1</source>
+            <translation>Applied; %1</translation>
+        </message>
+        <message>
+            <source>没接上：新建装配工位</source>
+            <translation>Not connected: create assembly station</translation>
+        </message>
+        <message>
+            <source>没建成：%1</source>
+            <translation>Not created: %1</translation>
+        </message>
+        <message>
+            <source>已建「%1」：主干与位置工位都进了方案</source>
+            <translation>Created "%1": its trunk and position stations are in the solution</translation>
+        </message>
+        <message>
+            <source>已建「%1」；%2</source>
+            <translation>Created "%1"; %2</translation>
+        </message>
+        <message>
+            <source>先建工位</source>
+            <translation>Create the station first</translation>
+        </message>
+        <message>
+            <source>没接上：发动作</source>
+            <translation>Not connected: send actions</translation>
+        </message>
+        <message>
+            <source>这个工位还没装配上：先按顶栏「启动」（装配并启动产线）</source>
+            <translation>This station is not assembled yet: press "Start" in the top bar first (assembles and starts the line)</translation>
+        </message>
+        <message>
+            <source>产线没启动：先按顶栏「启动」</source>
+            <translation>The line is not running: press "Start" in the top bar first</translation>
+        </message>
+        <message>
+            <source>动作进行中：跑完再发</source>
+            <translation>An action is running: send after it finishes</translation>
+        </message>
+        <message>
+            <source>没有管对象的相机：动作 6 走位看的是对象 Mark——先在第 1 步给相机配一个对象位置</source>
+            <translation>No camera sees an object: the action 6 moves track the object Mark. Give a camera an object position in step 1 first</translation>
+        </message>
+        <message>
+            <source>标定进行中…</source>
+            <translation>Calibrating…</translation>
+        </message>
+        <message>
+            <source>一次走完全部管对象的相机</source>
+            <translation>Calibrates every object camera in one go</translation>
+        </message>
+        <message>
+            <source>试跑中：还剩 %1 次</source>
+            <translation>Trial running: %1 left</translation>
+        </message>
+        <message>
+            <source>回工作台并选中这个工位</source>
+            <translation>Back to the workbench with this station selected</translation>
+        </message>
+        <message>
+            <source>标定没发出去：%1</source>
+            <translation>Calibration not sent: %1</translation>
+        </message>
+        <message>
+            <source>标定已发出：平台按标定走位带着对象 Mark 走一遍…</source>
+            <translation>Calibration sent: the stage walks the calibration moves with the object Mark…</translation>
+        </message>
+        <message>
+            <source>标定完成</source>
+            <translation>Calibration done</translation>
+        </message>
+        <message>
+            <source>标定没成：%1</source>
+            <translation>Calibration failed: %1</translation>
+        </message>
+        <message>
+            <source>标定两分钟没回：到工作台看工步追踪</source>
+            <translation>No calibration reply for two minutes: check the step trace on the workbench</translation>
+        </message>
+        <message>
+            <source>「%1」已出现在工作台</source>
+            <translation>"%1" is now on the workbench</translation>
+        </message>
+        <message>
+            <source>没接上：删除装配工位</source>
+            <translation>Not connected: delete assembly station</translation>
+        </message>
+        <message>
+            <source>没删成：%1</source>
+            <translation>Not deleted: %1</translation>
+        </message>
+        <message>
+            <source>已删「%1」与它的位置工位（标定目录留着）</source>
+            <translation>Deleted "%1" and its position stations (the calibration folder is kept)</translation>
+        </message>
+        <message>
+            <source>已删「%1」；%2</source>
+            <translation>Deleted "%1"; %2</translation>
+        </message>
+        <message>
+            <source>再按一次：删除「%1」与它的位置工位（标定目录留着）</source>
+            <translation>Press again to delete "%1" and its position stations (the calibration folder is kept)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::BacktestJudge</name>
         <message>
             <source>模型框太小（短边 %1 px，至少 %2 px）</source>
@@ -15892,6 +16585,14 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>Recipe —</translation>
         </message>
         <message>
+            <source>＋ 新建装配工位</source>
+            <translation>+ New assembly station</translation>
+        </message>
+        <message>
+            <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台</source>
+            <translation>New assembly station: template and platform → generate trunk → calibration → auto tune and trial run; it shows on the workbench after the four steps</translation>
+        </message>
+        <message>
             <source>添加工具…</source>
             <translation>Add Tool…</translation>
         </message>
@@ -15934,6 +16635,14 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         <message>
             <source>真发已开 · %1</source>
             <translation>Live send on · %1</translation>
+        </message>
+        <message>
+            <source>装配向导：%1</source>
+            <translation>Assembly wizard: %1</translation>
+        </message>
+        <message>
+            <source>接着做装配工位「%1」的向导</source>
+            <translation>Continue the wizard for assembly station "%1"</translation>
         </message>
     </context>
     <context>

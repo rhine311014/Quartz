@@ -52,6 +52,12 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
         return fail(AsmErr::UnknownCommand, QCoreApplication::translate("AsmTriggerHub", "未知动作 %1").arg(static_cast<int>(req.eAction)));
     }
     if (!m_pRuntime || !m_pPort) return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "触发中枢没有接上装配工位"));
+    // 20261011 ZJH Q2e-T2 可选工段：这个工位没生成这个动作要跑的段（没有闭环的「全流程」、没有复检段的「复检」）——当场拒，
+    // 不占忙、不下发（下发了也只会在门上空转、回一个莫名其妙的配置错）；手动回原因、PLC 回 4 / 16
+    {
+        QString strWhy;   // 20261011 ZJH 为什么发不了
+        if (!actionAvailable(m_pRuntime->def(), eAction, &strWhy)) return fail(AsmErr::SectionAbsent, strWhy);
+    }
     // 20261010 ZJH ② 同一时刻只跑一个动作：原子抢占
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
@@ -204,8 +210,8 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         }
         // 20261010 ZJH 评审 C2：工位判 OK、也没有哪步自报 NG 时，再核「本动作该跑的工步都跑了」。门被改过、头节点被停用时
         // 该跑的工步会被跳过，工位照样判 OK——不核的话 PLC 会拿空结果（全零轴位）去走。主干清单按执行顺序，点名第一个没跑的
+        const AssemblyDef def = m_pRuntime ? m_pRuntime->def() : AssemblyDef();   // 20261010 ZJH 主干清单的入参（20261011 ZJH Q2e 评审 S1：提到外面，下面判残差也要看可选工段）
         if (c.bOk) {
-            const AssemblyDef def = m_pRuntime ? m_pRuntime->def() : AssemblyDef();   // 20261010 ZJH 主干清单的入参（Q1 只有一种模板）
             for (const AsmTrunkStep& st : trunkSteps(def)) {
                 if (st.bGate || st.nStage == 0) continue;               // 20261010 ZJH 门与头节点不出 ok 判定，不核
                 if (!st.vecActions.contains(eAct)) continue;            // 20261010 ZJH 这个动作里本来就不跑
@@ -224,7 +230,10 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）")
                            .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop);
         }
-        if (c.bOk && (eAct == AsmAction::Recheck || eAct == AsmAction::Full) && !c.bHasDev) {
+        // 20261011 ZJH Q2e 评审 S1：全流程要残差只在生成了复检段时——没生成复检段的全流程照样能发（actionAvailable 的承诺），
+        // 闭环给了轴位就算数、PLC 结果块的残差字写零；原来一律要残差，「有闭环、没复检」的工位每次全流程都回配置错（平台已经走过）
+        const bool bNeedDev = eAct == AsmAction::Recheck || (eAct == AsmAction::Full && def.sections.bRecheck);
+        if (c.bOk && bNeedDev && !c.bHasDev) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出残差：不回 OK").arg(trunk::kRecheck);

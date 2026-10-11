@@ -492,3 +492,93 @@ TEST_CASE("Q2a-T5 主干升级: 方案里装配工位的主干是旧结构（少
     CHECK(lstUpgraded.isEmpty());
     CHECK_FALSE(sol.isDirty());
 }
+
+namespace {
+// 20261011 ZJH Q2e-T1：主干里某个节点的前驱（按连线）
+QStringList predsOf(const Flow& flow, const QString& strNode) {
+    QStringList lst;
+    for (const FlowEdge& e : flow.edges) {
+        if (e.strTo == strNode) lst << e.strFrom;
+    }
+    lst.sort();
+    return lst;
+}
+// 20261011 ZJH Q2e-T1：主干清单里的节点名
+QStringList stepNames(const AssemblyDef& def) {
+    QStringList lst;
+    for (const AsmTrunkStep& st : trunkSteps(def)) lst << st.strNode;
+    return lst;
+}
+}   // namespace
+
+TEST_CASE("Q2e-T1 可选工段缺省都生成：主干与改前一样有闭环段、复检段；全部动作都能发") {
+    const AssemblyDef d = defOfPoints(1);
+    CHECK(d.sections.bLoop);
+    CHECK(d.sections.bRecheck);
+    const QStringList lst = stepNames(d);
+    for (const QString& n : {trunk::kGateLoop, trunk::kLoop, trunk::kGateRecheck, trunk::kRecheck}) CHECK(lst.contains(n));
+    CHECK(sectionPresent(d, AsmSection::Loop));
+    CHECK(sectionPresent(d, AsmSection::Recheck));
+    for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Calibrate); ++a) {
+        CHECK(actionAvailable(d, static_cast<AsmAction>(a), nullptr));
+    }
+}
+
+TEST_CASE("Q2e-T1 关掉闭环段：没有门·闭环与闭环对位，复检门改接计算段最后一步；结构校验认它；全流程不能发（原因提「计算」），其余能发") {
+    AssemblyDef d = defOfPoints(1);
+    d.sections.bLoop = false;
+    const Flow flow = generateTrunk(d, nullptr);
+    CHECK(flow.node(trunk::kGateLoop) == nullptr);
+    CHECK(flow.node(trunk::kLoop) == nullptr);
+    CHECK(predsOf(flow, trunk::kGateRecheck) == QStringList{trunk::kAction, trunk::kMotionOut});
+    QString strWhy;
+    CHECK_MESSAGE(trunkMatches(flow, d, &strWhy), strWhy.toStdString());
+    CHECK_FALSE(stepNames(d).contains(trunk::kLoop));
+    CHECK_FALSE(sectionPresent(d, AsmSection::Loop));
+    CHECK_FALSE(actionAvailable(d, AsmAction::Full, &strWhy));
+    CHECK_MESSAGE(strWhy.contains(QStringLiteral("计算")), strWhy.toStdString());
+    for (const AsmAction a : {AsmAction::Target, AsmAction::Object, AsmAction::Compute, AsmAction::Recheck, AsmAction::Calibrate}) {
+        CHECK(actionAvailable(d, a, nullptr));
+    }
+}
+
+TEST_CASE("Q2e-T1 关掉复检段：没有门·复检与复检，标定门改接闭环对位；复检不能发，全流程照样能发（复检段对全流程是有就跑）") {
+    AssemblyDef d = defOfPoints(1);
+    d.sections.bRecheck = false;
+    const Flow flow = generateTrunk(d, nullptr);
+    CHECK(flow.node(trunk::kGateRecheck) == nullptr);
+    CHECK(flow.node(trunk::kRecheck) == nullptr);
+    CHECK(predsOf(flow, trunk::kGateCalib) == QStringList{trunk::kAction, trunk::kLoop});
+    QString strWhy;
+    CHECK_MESSAGE(trunkMatches(flow, d, &strWhy), strWhy.toStdString());
+    CHECK_FALSE(actionAvailable(d, AsmAction::Recheck, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK(actionAvailable(d, AsmAction::Full, nullptr));
+}
+
+TEST_CASE("Q2e-T1 两段都关：标定门接计算段最后一步；结构校验分得出开关不同的主干（缺节点 / 多节点）") {
+    AssemblyDef d = defOfPoints(1);
+    d.sections.bLoop = false;
+    d.sections.bRecheck = false;
+    const Flow flow = generateTrunk(d, nullptr);
+    CHECK(predsOf(flow, trunk::kGateCalib) == QStringList{trunk::kAction, trunk::kMotionOut});
+    QString strWhy;
+    CHECK(trunkMatches(flow, d, &strWhy));
+    const AssemblyDef dFull = defOfPoints(1);
+    CHECK_FALSE(trunkMatches(flow, dFull, &strWhy));                      // 20261011 ZJH 缺省定义要闭环段：缺节点
+    CHECK_FALSE(trunkMatches(generateTrunk(dFull, nullptr), d, &strWhy));   // 20261011 ZJH 反过来：多出节点
+}
+
+TEST_CASE("Q2e-T1 主干升级不把关掉的段补回来") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.sections.bLoop = false;
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    const QByteArray before = solBytes(sol);
+    QStringList lstUp;
+    CHECK(upgradeAssemblyTrunks(&sol, &lstUp) == 0);
+    CHECK(solBytes(sol) == before);
+    CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kLoop) == nullptr);
+}

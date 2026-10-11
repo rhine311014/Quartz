@@ -59,6 +59,13 @@ add_library(quartz_ui STATIC
     # 20261010 ZJH Q1-14：拍照位置表（阶段板下方可折叠；增删行 1–16、随动灰（Q10）、停手即生效经 fnApplyTable 重生成主干与位置工位）
     装配/AsmPositionTable.h
     装配/AsmPositionTable.cpp
+    # 20261011 ZJH Q2e-T5 新建装配工位向导：组合根钩子与向导模型（纯逻辑：步骤、草稿定义、工步预览、标定行、试跑汇总，见 TestAsmWizardModel.cpp）
+    装配/AsmWizardHooks.h
+    装配/AsmWizardModel.h
+    装配/AsmWizardModel.cpp
+    # 20261011 ZJH Q2e-T6 向导页（调机态第三页：四个步骤签 + 一步一页 + 页内删除；第 2 步嵌一块真阶段板）
+    装配/AsmWizardPage.h
+    装配/AsmWizardPage.cpp
     # 20261011 ZJH Q2b 检测工位照 MERLIC 两栏编辑：工具流程的几何（自动排布、直角连线、连线分类、搜索——纯函数，见 TestToolFlowGeometry.cpp）
     工具流程/ToolFlowGeometry.h
     工具流程/ToolFlowGeometry.cpp

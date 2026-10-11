@@ -1,0 +1,138 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2e-T5 新建装配工位向导的模型（纯逻辑，不碰 QWidget；见 TestAsmWizardModel.cpp；设计 §4）。
+//
+// 管：四步的走法（能不能往下走、原因）、工位名、草稿定义（位置表增减、选项）、第 2 步的工步预览与可选工段、
+// 第 3 步的标定行、第 4 步的试跑汇总。不管：真去建 / 改 / 删（那是钩子，页面调）。
+// 建过之后草稿以方案为准：页面每次改成功后经 fnDefOf 读回来 setDef（带位置工位名——位置改名时靠它认出是同一个位置工位）
+// ============================================================================
+#include "AsmBoardRows.h"     // AsmBoardColumn：工步预览与阶段板同一套列
+#include "AsmCreate.h"        // assembly::AsmChoice、选项目录、缺省定义
+#include "AsmTrunk.h"         // assembly::AsmSection
+#include "AsmWizardHooks.h"   // AsmWizardCalibKey
+#include "AlignTypes.h"       // align::Pose：试跑偏差
+
+#include <QString>       // 文字
+#include <QStringList>   // 工位名、相机名、通道名
+#include <QVector>       // 行
+
+namespace quartz::ui {
+
+// 20261011 ZJH 第 2 步的一个可选工段开关
+struct AsmWizardSection {
+    assembly::AsmSection eSection = assembly::AsmSection::Loop;   // 哪一段
+    QString strLabel;                                             // 「闭环对位」「复检」
+    bool bOn = true;                                              // 生成了没有
+    bool bEditable = true;                                        // 这里能不能点（复检随第 1 步的勾选，这里只显示）
+    QString strNote;                                              // 说明（关掉的后果 / 在哪里改）
+};
+
+// 20261011 ZJH 第 3 步标定表的一行
+struct AsmWizardCalibRow {
+    QString strTitle;        // 「相机1 · 对象」「旋转中心」「手眼标定」
+    QString strStatus;       // 状态文字（已标定带残差与时刻 / 未做 / 不能这样标的原因）
+    bool bDone = false;      // 已标定
+    bool bCanCalib = true;   // 「全部开始」（动作 6）能不能标它
+};
+
+// 20261011 ZJH 第 4 步试跑一次的结果（页面发「计算」、等完成后记）
+struct AsmTrialRun {
+    bool bOk = false;        // 判定
+    double dMs = 0.0;        // 用时（发出到完成，毫秒）
+    bool bHasDev = false;    // 有产品偏差
+    align::Pose dev;         // 产品偏差（X / Y mm、角度 °）
+    QString strErr;          // 不过的原因
+};
+
+// 20261011 ZJH 试跑汇总
+struct AsmTrialSummary {
+    int nRuns = 0;              // 次数
+    int nPassed = 0;            // 通过几次
+    double dAvgMs = 0.0;        // 平均用时
+    double dMaxAbsX = 0.0;      // 最大偏差 X（绝对值，mm）
+    double dMaxAbsY = 0.0;      // 最大偏差 Y（绝对值，mm）
+    double dMaxAbsDeg = 0.0;    // 最大偏差角度（绝对值，°）
+    QStringList lstFailures;    // 不过的：「第 2 次：原因」
+};
+// 20261011 ZJH 汇总与一句话
+AsmTrialSummary asmTrialSummary(const QVector<AsmTrialRun>& vecRuns);
+QString asmTrialSummaryText(const AsmTrialSummary& s);
+
+class AsmWizardModel {
+public:
+    static constexpr int kSteps = 4;   // 四步
+
+    // 20261011 ZJH 开一张空白新建：方案里的工位名（起缺省名、查撞名）、相机名、通道名；回第 1 步
+    void reset(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);
+    // 20261011 ZJH 方案变了：只换工位名、相机名、通道名（草稿、步骤、名字都不动）
+    void setContext(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);
+
+    // ---- 名字 ----
+    QString name() const { return m_strName; }
+    void setName(const QString& strName);   // 去掉首尾空白；建过之后不改（Q2e-R8）
+
+    // ---- 草稿定义 ----
+    const assembly::AssemblyDef& def() const { return m_def; }
+    void setDef(const assembly::AssemblyDef& def);   // 建过之后宿主从方案读回来那份
+    int positionCount() const { return static_cast<int>(m_def.vecPositions.size()); }
+    void setPositionCount(int n);                                     // 夹到 1–16；加的行按点号起名，减的从尾部减，已填的保留
+    void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略）
+    void setRecheck(bool bOn);                                        // 第 1 步「复检」芯片 = 复检段
+    void setLoop(bool bOn);                                           // 第 2 步「闭环对位」开关 = 闭环段
+    void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1
+    bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);   // manual / plc（要方案里有的通道）；其余拒并说出处
+    bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（同上）
+    QString triggerId() const;   // manual / plc
+    QString motionId() const;    // sim / plc（none 读进来的老定义按 sim 显示）
+
+    // ---- 选项目录（带能不能选与出处）----
+    QVector<assembly::AsmChoice> templateChoices() const;
+    QVector<assembly::AsmChoice> platformChoices() const;
+    QVector<assembly::AsmChoice> mountChoices() const;
+    QVector<assembly::AsmChoice> triggerChoices() const;
+    QVector<assembly::AsmChoice> motionChoices() const;
+    assembly::AsmChoice autoTuneChoice() const;   // 第 4 步「一键调优」（Q5）
+    QStringList cameras() const { return m_lstCameras; }
+    QStringList channels() const { return m_lstChannels; }
+
+    // ---- 建了没有 ----
+    bool created() const { return !m_strCreated.isEmpty(); }
+    QString createdName() const { return m_strCreated; }
+    void markCreated(const QString& strName);   // fnCreate 成功后（名字锁住）
+
+    // ---- 步骤 ----
+    int step() const { return m_nStep; }
+    int reachedStep() const { return m_nReached; }
+    bool canAdvance(int nStep, QString* pWhy) const;   // 从第 nStep 步往下走行不行（第 1 步 = 「下一步：生成主干」能不能按）
+    bool goTo(int nStep);                              // 走到过的步骤随时去；下一步要 canAdvance 且（去第 2 步起）已建
+
+    // ---- 第 2 步 ----
+    QVector<AsmBoardColumn> previewColumns() const;    // 生成的工步按阶段排（与阶段板同一套列）
+    QVector<AsmWizardSection> sections() const;        // 可选工段（闭环、复检）
+
+    // ---- 第 3 步 ----
+    QVector<AsmWizardCalibRow> calibRows(const QVector<AsmWizardCalibKey>& vecHave) const;   // 按草稿
+    // 20261011 ZJH Q2e 评审 B-I5：按给定的定义出标定行（页面用方案里那份：草稿没生效前，标定看的是方案）
+    static QVector<AsmWizardCalibRow> calibRowsOf(const assembly::AssemblyDef& def, const QVector<AsmWizardCalibKey>& vecHave);
+
+    // ---- 第 4 步 ----
+    void clearTrial() { m_vecTrial.clear(); }
+    void addTrialRun(const AsmTrialRun& run) { m_vecTrial.push_back(run); }
+    QVector<AsmTrialRun> trialRuns() const { return m_vecTrial; }
+    bool canFinish(QString* pWhy) const;   // 「完成」：试跑过之后才亮
+
+private:
+    assembly::AsmPosition newRow(int nIndex) const;   // 第 nIndex 行（0 起）的缺省
+
+    QStringList m_lstStations;             // 方案里的工位名
+    QStringList m_lstCameras;              // 相机名
+    QStringList m_lstChannels;             // 通道名
+    QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
+    QString m_strCreated;                  // 已建的名字（空 = 还没建）
+    assembly::AssemblyDef m_def;           // 草稿定义
+    int m_nStep = 1;                       // 当前步骤 1–4
+    int m_nReached = 1;                    // 走到过的最远步骤
+    QVector<AsmTrialRun> m_vecTrial;       // 试跑记录
+};
+
+}  // namespace quartz::ui

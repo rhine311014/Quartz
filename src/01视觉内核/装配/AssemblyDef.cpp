@@ -196,11 +196,11 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
 bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pErr) {
     AssemblyDef d;   // 20261010 ZJH 缺省值起：缺键一律取缺省
     // 20261010 ZJH 顶层认识的键；其余原样放进 extra（往返不丢）
-    // 20261011 ZJH Q2a-T9 加 slots（卡槽表）
+    // 20261011 ZJH Q2a-T9 加 slots（卡槽表）；Q2e 加 sections（可选工段）
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("template"), QStringLiteral("products"),
                                            QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
                                            QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
-                                           QStringLiteral("slots")};
+                                           QStringLiteral("slots"), QStringLiteral("sections")};
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -272,6 +272,11 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
             d.vecSlots.push_back(s);   // 20261011 ZJH 收下
         }
     }
+    // 20261011 ZJH Q2e 可选工段：有就必须是对象，loop / recheck 是布尔（缺键 = 生成）
+    QJsonObject oSec;   // 20261011 ZJH 可选工段段
+    if (!readObject(o, QStringLiteral("sections"), &oSec, pErr)) return false;
+    if (!readBool(oSec, QStringLiteral("loop"), QStringLiteral("sections.loop"), &d.sections.bLoop, pErr)) return false;
+    if (!readBool(oSec, QStringLiteral("recheck"), QStringLiteral("sections.recheck"), &d.sections.bRecheck, pErr)) return false;
     *pOut = d;     // 20261010 ZJH 全部读成才写出（失败不改输出）
     return true;   // 20261010 ZJH 成功
 }
@@ -327,6 +332,11 @@ QJsonObject AssemblyDef::toJson() const {
         for (const AsmSlot& s : vecSlots) arrSlots.append(writeSlot(s));   // 20261011 ZJH 逐项写
         o.insert(QStringLiteral("slots"), arrSlots);
     }
+    // 20261011 ZJH Q2e 可选工段：只写关掉的键（两段都生成的老方案存一次不多一个键）
+    QJsonObject oSec;
+    if (!sections.bLoop) oSec.insert(QStringLiteral("loop"), false);
+    if (!sections.bRecheck) oSec.insert(QStringLiteral("recheck"), false);
+    if (!oSec.isEmpty()) o.insert(QStringLiteral("sections"), oSec);
     return o;   // 20261010 ZJH 返回
 }
 
@@ -460,6 +470,12 @@ bool AssemblyDef::validate(QString* pErr) const {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂的拍照位置「%2」不在位置表里").arg(s.strName, s.strPosition));
         }
         // 20261011 ZJH Q2a 评审 I5：贴后质检（阶段 4）只在复检时跑，复检只拍对象位置——挂在目标位置上永远不跑，直接拒并说清
+        // 20261011 ZJH Q2e 评审 I1：贴后质检卡槽只在复检时跑——没生成复检段它就永远不跑、也不报错（以为在做质检，其实没做）。
+        // 向导关复检、阶段板往阶段 4 挂卡槽都过这里：当场拒、点名卡槽、说怎么办
+        if (s.nStage == 4 && !sections.bRecheck) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在贴后质检（阶段 4）：这个工位没生成复检段，它永远跑不了——在向导第 1 步勾回「复检」，或先摘掉它")
+                                  .arg(s.strName));
+        }
         if (s.nStage == 4 && pPos->eRole == AsmRole::Target) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）")
                                   .arg(s.strName, s.strPosition));

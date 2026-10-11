@@ -1,0 +1,56 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2e 新建装配工位向导与组合根之间的钩子（设计 docs/superpowers/specs/2026-10-11-quartz-q2e-asm-wizard-design.md §5）。
+//
+// 分层同 AssemblyHooks：本头只含装配库的数据头，不含组合根（10应用）的任何东西；钩子由组合根（main.cpp）注入。
+// 任何一个为空：向导里对应的功能如实说「没接上」，不崩。线程：全部钩子只在界面线程上调。
+// 新建 / 删除 / 改设置都会整份重装（组合根那一跳：任一装配工位动作进行中拒）；返回真 = 已进方案，*pErr 非空时是附带的告警
+// ============================================================================
+#include "AssemblyDef.h"     // assembly::AssemblyDef、AsmSlot
+#include "AssemblyHooks.h"   // AsmStatusView（标定、试跑看状态）
+#include "AsmTypes.h"        // assembly::AsmRole、AsmAction
+
+#include <QString>       // 工位名
+#include <QStringList>   // 相机名、通道名
+#include <QVector>       // 卡槽表、标定键
+#include <functional>    // std::function：钩子
+
+namespace quartz::ui {
+
+// 20261011 ZJH 组合根读标定库给的一份：有标定的「相机/用途」（recipes/assembly/<工位>/calib.json）
+struct AsmWizardCalibKey {
+    QString strCamera;                                      // 相机名
+    assembly::AsmRole eRole = assembly::AsmRole::Object;    // 用途
+    double dMaxResidualMm = 0.0;                            // 最大残差（mm；0 = 没记，Q1 的旧标定）
+    qint64 nTsMs = 0;                                       // 标定时刻（墙钟毫秒；0 = 没记）
+};
+
+// 20261011 ZJH 组合根给向导的钩子（「去训练 Mark」跳模板制作页不走钩子：页面发信号，运行画面自己接——模板制作页在它手里）
+struct AsmWizardHooks {
+    // 20261011 ZJH 新建（设计 §2.3）：方案里建装配工位 + 位置工位 + 主干 + 卡槽 → 整份重装 → 重铺
+    std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnCreate;
+    // 20261011 ZJH 删除：它与归它的位置 / 记录工位（标定目录留着）→ 整份重装 → 重铺
+    std::function<bool(const QString& strName, QString* pErr)> fnRemove;
+    // 20261011 ZJH 建过之后改设置：位置表、平台轴向、运动、触发、可选工段（其余字段组合根取方案现行那份）→ 整份重装
+    std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnApplyDef;
+    // 20261011 ZJH 改卡槽表（同阶段板）
+    std::function<bool(const QString& strName, const QVector<assembly::AsmSlot>& vecSlots, QString* pErr)> fnApplySlots;
+    // 20261011 ZJH 方案里这个装配工位现行那份定义（带位置工位名；不是装配工位 / 不在返回假）
+    std::function<bool(const QString& strName, assembly::AssemblyDef* pOut)> fnDefOf;
+    // 20261011 ZJH 方案里的工位名（起缺省名、查撞名）、相机名、通信通道名
+    std::function<QStringList()> fnStations;
+    std::function<QStringList()> fnCameras;
+    std::function<QStringList()> fnChannels;
+    // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
+    // 20261011 ZJH Q2e 评审 B-M5：交回请求号——等完成按「最近一次完成的请求号 == 它」认，不靠「请求号变了 + 动作种类」猜
+    std::function<bool(const QString& strStation, assembly::AsmAction eAction, quint64* pReqId, QString* pErr)> fnFire;
+    std::function<AsmStatusView(const QString& strStation)> fnStatus;
+    // 20261011 ZJH 这个装配工位有标定的「相机/用途」
+    std::function<QVector<AsmWizardCalibKey>(const QString& strStation)> fnCalibKeys;
+    // 20261011 ZJH 任一装配工位动作进行中（改设置被拒时据此判断是「忙」——忙就把改动留着、跑完自己生效；别的原因才报错）
+    std::function<bool()> fnBusy;
+    // 20261011 ZJH 当前登录的人有没有「编辑流程」能力（没有：入口不露、页面只读）
+    std::function<bool()> fnPermit;
+};
+
+}  // namespace quartz::ui

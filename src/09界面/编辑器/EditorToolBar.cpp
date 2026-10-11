@@ -1,5 +1,7 @@
 #include "EditorToolBar.h"
 
+#include <QFontMetrics>   // 20261011 ZJH Q2e 评审 B-I1：入口上的长工位名中间省略
+
 #include "Theme.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：快捷键与提示里的按键都从这张表取
 #include "ElidedChip.h"   // 20260927 ZJH ③ P3：「真发已开」芯片（文字会变长，要能省略）
@@ -84,6 +86,13 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 20261007 ZJH P2-5a 复审 Minor 11：悬停提示跟着当前项（省略了也看得到全名）
     connect(m_pStations, &QComboBox::currentTextChanged, this, [this](const QString& strText) { m_pStations->setToolTip(strText); });
     pLayout->addWidget(m_pStations, 0, Qt::AlignVCenter);
+    // 20261011 ZJH Q2e-T6：「＋ 新建装配工位」紧跟工位下拉（新建工位与选工位是一回事的两面）；运行画面按权限与向导进度露 / 藏、改字
+    m_pBtnNewAsm = new QPushButton(tr("＋ 新建装配工位"), this);
+    m_pBtnNewAsm->setObjectName(QStringLiteral("asmWizardEntry"));   // i18n: skip（对象名）
+    m_pBtnNewAsm->setToolTip(tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台"));
+    m_pBtnNewAsm->setVisible(false);
+    connect(m_pBtnNewAsm, &QPushButton::clicked, this, &EditorToolBar::newAssemblyRequested);
+    pLayout->addWidget(m_pBtnNewAsm, 0, Qt::AlignVCenter);
 
     // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
     // 20260930 ZJH 用户 09-30「运行图像 UI 界面会变化，按理说不应该变化」：提示区原先是排在最右的普通 QLabel，
@@ -338,6 +347,17 @@ void EditorToolBar::refreshThemeGlyph() {
 void EditorToolBar::setEmbedded(bool bEmbedded) {
     if (m_pTitle)    m_pTitle->setVisible(!bEmbedded);
     if (m_pBtnTheme) m_pBtnTheme->setVisible(!bEmbedded);
+}
+
+void EditorToolBar::setNewAssemblyEntry(bool bVisible, const QString& strResume) {
+    if (!m_pBtnNewAsm) return;
+    // 20261011 ZJH 有进行中的向导：点了接着做。20261011 ZJH Q2e 评审 B-I1：工位名可长到 40 字，按钮不省略会抬高工具条最小宽、
+    // 把窗口撑出屏幕（无边框全屏的老坑）——名字中间省略到约 10 个字宽，全名放悬停里
+    const QString strShown = QFontMetrics(m_pBtnNewAsm->font()).elidedText(strResume, Qt::ElideMiddle, 160);   // 20261011 ZJH 按钮上显示的名字
+    m_pBtnNewAsm->setText(strResume.isEmpty() ? tr("＋ 新建装配工位") : tr("装配向导：%1").arg(strShown));
+    m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台")
+                                                 : tr("接着做装配工位「%1」的向导").arg(strResume));
+    m_pBtnNewAsm->setVisible(bVisible);
 }
 
 }

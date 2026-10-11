@@ -2,6 +2,66 @@
 
 ## [2026-10-11]
 
+### 18:16 - Q2e 收尾：闸门与裁定入库
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2e-rulings.md`（新）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增
+- **修改内容**: 终闸（e88b27a 之上）：全目标干净重建 0 警告 0 错误、全量两遍 2914/2914、i18n 6382 / 0 / 0、节点健康 8 个节点 PASS。台账裁定（任务中 16 条、评审搁置项 13 条）、评审修正 10 项、延后次要项 11 条与 PLC 新错误码 16 的说明导出到 Q2e 裁定文档；HANDOFF 叠放新一节（下一步 Q3 A 面）
+- **关联功能**: Q2e 新建装配工位向导
+
+### 17:54 - Q2e 整分支评审修正
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.cpp`, `AssemblyDef.cpp`, `AsmCreate.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `AsmWizardModel.h/.cpp`, `AsmWizardHooks.h`, `src/09界面/编辑器/EditorToolBar.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmTrigger` / `TestAsmCreate` / `TestAsmAssembler` / `TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: 两位评审员 2 严重 + 8 重要修掉：有闭环没复检的全流程不再一律要残差；复检段没生成时拒挂贴后质检卡槽；向导通道只列能字读写的（ASCII 不列）；试跑改成每次拍目标 → 拍对象 → 计算三发、按请求号等完成、发不出去不算一次；向导的设置与方案一样就不应用（不重装）；位置表与下拉没变不整张重摆；第 2–4 步按方案里现行那份摆；入口与删除按钮上的长工位名中间省略；补用例缺口（新建挂卡槽失败逐字节不变、去掉卡槽的告警、页面级标定与试跑等待回路、忙时留着自己生效）。译文 6382 / 0 / 0
+- **关联功能**: Q2e 新建装配工位向导
+
+### 17:24 - Q2e-T8 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/09界面/装配/AsmWizardPage.h/.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q2e 新增的 148 条界面文字补英文（术语沿用 trunk / stage board / assembly station / capture position / Full cycle / Calculate / Recheck），i18n 检查 6378 已译 0 未译、漏包 0；术语表加「可选工段」「新建装配工位向导」；向导「回工作台」的悬停说明与注释改成入口的实际位置（工作台工位下拉旁）
+- **关联功能**: Q2e 新建装配工位向导
+
+### 17:30 - Q2e-T7 向导组合根接线
+- **修改文件**: `src/10应用/main.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 组合根给向导接钩子：新建 / 删除 / 改设置走 createAssembly / removeAssembly / applyAssemblyDef（任一装配工位忙时拒 → 方案里改 → 全量重装 → 运行画面重铺并留在新工位上），三处共用一份全量重装；改卡槽、发动作、取状态与阶段板同一个钩子；工位名 / 相机名 / 通信通道名取方案；标定键装配上了取运行时那份、没装配上读 recipes/assembly/<工位>/calib.json；忙不忙问装配器；权限要「编辑流程」。界面台架的向导钩子改走同一个组合根函数；新用例：向导新建的工位整份重装之后能发「计算」并回完成记录（Mark 未训练 → 不过且说原因），原工位照常全流程
+- **关联功能**: Q2e 新建装配工位向导
+
+### 17:12 - Q2e-T6 新建装配工位向导页
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`（新）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmUi.cpp`, `src/tests/TestAsmWizardModel.cpp`, `docs/superpowers/screenshots/2026-10-11-q2e-wizard-step{1,2}.png`
+- **修改类型**: 新增
+- **修改内容**: 调机态第三页「新建装配工位」4 步向导：顶上四个步骤签（做完打勾、走到过的能点回）+「另建一个」「回工作台」；① 工位名、工艺模板芯片、运控平台与轴向、拍照位置滑块 1–16 + 表、安装方式、触发来源、运动输出，「下一步：生成主干」建工位；② 闭环开关 + 嵌一块真阶段板（卡槽「＋」同一套规则，位置表藏起）；③ 标定表 +「全部开始」（没装配 / 没启动 / 忙时灰并说原因）；④ 一键调优灰（Q5）、每个位置「去训练 Mark」跳模板制作页、试跑 N 次与汇总、试跑过才亮「完成」；底部页内两下删除。建过之后改了停手 0.8 秒生效，动作进行中被拒就留着跑完自己生效。入口放编辑器顶栏工位下拉旁（顶栏再加一颗按钮会把窗口最小宽撑过 1600），有进行中的向导时写「装配向导：<名>」接着做；向导页时顶栏两段都不按下；方案重铺后向导读回自己那个工位
+- **关联功能**: Q2e 新建装配工位向导
+
+### 16:43 - Q2e-T5 向导模型与钩子
+- **修改文件**: `src/09界面/装配/AsmWizardHooks.h`（新）, `src/09界面/装配/AsmWizardModel.h/.cpp`（新）, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmWizardModel.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 向导与组合根之间的钩子（新建 / 删除 / 改设置 / 改卡槽 / 读回定义 / 工位与相机与通道名 / 发动作与状态 / 标定键 / 跳模板页 / 权限）；向导模型（纯逻辑）：四步走法（没相机第 1 步走不下去并指「设备」、没建不能去第 2 步、走到过的随时点回、试跑过才能完成）、工位名查空名与撞名（含派生名）且建后锁名、位置数 1–16 增减保留已填行（新行按点号起名、相机按点轮换、改过名不撞）、触发与运动选项（PLC 要方案里有的通道，不可用的拒并说出处）、工步预览与可选工段、标定行（只拍目标的相机要标定板 Q9 / Q10、旋转中心随平台标定、手眼标定 Q9）、试跑汇总；nextAssemblyName 加按工位名列表的重载；删除装配工位的审计写明标定目录留着
+- **关联功能**: Q2e 新建装配工位向导
+
+### 16:32 - Q2e-T4 组合根新建删除改设置
+- **修改文件**: `src/10应用/AssemblyAssembler.h/.cpp`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmCreate.cpp`
+- **修改类型**: 新增
+- **修改内容**: 组合根三个函数 createAssembly / removeAssembly / applyAssemblyDef：任一装配工位动作进行中都拒并点名（整份重装会把在跑的动作中止），方案不动；闲时方案里改 → 全量重装 → 收尾，重装没成照样进方案并告警；装配器加 busyStation。方案层加 applyAssemblySettings：只取向导管的字段（位置表、平台轴向、运动种类与通道、PLC 触发开关与通道、可选工段），品种、超限、基址、卡槽取方案现行那份，设置变了记「装配工位设置」审计；改位置表时表没变不再记「拍照位置表」审计。实测新建的工位 Mark 未训练也装得起来
+- **关联功能**: Q2e 新建装配工位向导
+
+### 16:23 - Q2e-T3 新建删除装配工位
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`（新）, `src/01视觉内核/装配/AsmTrunk.h/.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmCreate.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 方案层的新建 / 删除装配工位：新建放一个软触发、本机、不带相机的装配工位再走改位置表那条路（位置工位、主干、卡槽一次建齐），撞名、相机不在、定义不合法、位置工位名被占、卡槽挂不上都拒且方案逐字节不变；删除只删它自己与归它的位置 / 记录工位，普通工位与别的装配工位不碰；两者各记一条审计。缺省工位名「装配N」跳过已有名字及其派生名；缺省定义按第一台相机两行、有通道走 PLC 否则仿真。向导的五个选项目录（模板、平台、安装、触发、运动），后续段才有的灰掉并写明 Q4 / Q9 / Q10 / Q13 / Q15 或「先配通道」。位置工位归属键挪到头文件 kPositionOwnerKey
+- **关联功能**: Q2e 新建装配工位向导
+
+### 15:58 - Q2e-T2 可选工段：中枢与阶段板
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`, `src/01视觉内核/装配/AsmTriggerHub.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 错误码末尾加「工位没生成这一段」（16）；触发中枢收到这个工位没生成那一段的动作（没有闭环的「全流程」、没有复检段的「复检」）当场拒——不占忙、不下发，手动回原因、PLC 回 4 / 16；阶段板对应的动作按钮一直灰、悬停说原因（指路「计算」）；关掉的段不出卡片
+- **关联功能**: Q2e 新建装配工位向导
+
+### 15:50 - Q2e-T1 可选工段：数据与主干
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.h/.cpp`, `src/tests/TestAsmTrunk.cpp`, `src/tests/TestAsmDef.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 装配定义加可选工段开关（闭环段、复检段，缺省都生成；方案里只在关掉时写 sections 键，老方案逐字节不变）；主干的规格表先按开关过滤，连线、主干清单、生成、结构校验都从这一张表算（关掉一段时下一段的门接到再前一段的最后一步上）；新增「这一段在不在」「这个动作能不能发」：没有闭环段时「全流程」发不了（原因里指路「计算」），没有复检段时「复检」发不了，其余动作总能发；主干升级不把关掉的段补回来
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 15:36 - Q2d 收尾：裁定入库、交接、Q2e 摸底
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2d-rulings.md`（新）, `docs/superpowers/research/2026-10-11-q2e-code-survey.md`（新）, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 新增 / 修改

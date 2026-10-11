@@ -1,0 +1,50 @@
+#pragma once
+// 20261011 ZJH Q2e-T3 新建 / 删除装配工位与向导的选项目录（设计 docs/superpowers/specs/2026-10-11-quartz-q2e-asm-wizard-design.md §2、§1 表）。
+// 新建、删除都是方案层事务：失败时方案一个字节不动，成功记审计。组合根那一跳（忙时拒、整份重装、重铺）在 src/10应用/AssemblyAssembler.cpp。
+// 选项目录与缺省定义只收相机名 / 通道名：本模块不依赖通信层（分层规则），通道由组合根取了交进来
+#include "AssemblyDef.h"   // AssemblyDef
+#include "AsmTrunk.h"      // AsmTableChange
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+namespace quartz::vision {
+class Solution;
+}
+
+namespace quartz::assembly {
+
+// 20261011 ZJH 向导里的一个选项（工艺模板、运控平台、安装方式、触发来源、运动输出）
+struct AsmChoice {
+    QString strId;            // 选项键（guide / recheck / pick / place；xyd / uvw / robot；fixed / follow；manual / plc / bv / io / robot / opcua；sim / plc）
+    QString strLabel;         // 显示名（界面语言）
+    bool bAvailable = true;   // 现在能不能选
+    QString strWhyNot;        // 不能选的原因（哪一段提供 / 缺什么）
+};
+
+// 20261011 ZJH 缺省工位名：「装配1」「装配2」…（不撞方案里任何工位名）
+QString nextAssemblyName(const vision::Solution& sol);
+// 20261011 ZJH Q2e-T5 同上，只给工位名（界面的向导手上没有方案对象）
+QString nextAssemblyName(const QStringList& lstStations);
+// 20261011 ZJH 缺省定义：第一台相机两行（目标1、对象1，点 1）；有通道时运动走 PLC（第一个通道）否则仿真；触发缺省手动（PLC 命令字关）。
+// 没有相机时位置表空（向导第 1 步据此说「先加相机」）
+AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList& lstChannels);
+// 20261011 ZJH 新建：放一个装配工位（软触发、本机、不带相机）→ applyPositionTable（位置工位、主干、卡槽）；失败方案原样、成功记审计
+bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
+// 20261011 ZJH 删除：只认装配工位；连它拥有的位置工位、记录工位一起删（标定目录不动）；pRemoved 收删掉的工位名；成功记审计
+bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStringList* pRemoved, QString* pErr);
+// 20261011 ZJH Q2e-T4 向导改设置：位置表、平台轴向、运动输出（种类 / 通道）、PLC 命令字触发（开关 / 通道）、可选工段取 def 的，
+// 其余（模板、品种表与当前品种、超限、基址与轮询、仿真设置、卡槽）一律取方案现行那份——向导手上那份可能比方案旧（同评审 I2 的教训）。
+// 走 applyPositionTable（位置工位增删、主干重生成、卡槽对齐、位置表变了记「拍照位置表」审计）；设置变了另记一条「装配工位设置/<名>」。失败方案原样
+bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
+// 20261011 ZJH Q2e 评审 B-I2：向导管的那些字段（同 applyAssemblySettings 的合并清单）是不是一样——一样就没有要生效的改动（不重装、产线不停）
+bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b);
+
+// 20261011 ZJH 选项目录（设计 §1 表：后续段才有的灰掉并写明哪一段提供）
+QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板
+QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
+QVector<AsmChoice> asmMountChoices();                          // 安装方式
+QVector<AsmChoice> asmTriggerChoices(bool bHasChannels);       // 触发来源（PLC 要有通道）
+QVector<AsmChoice> asmMotionChoices(bool bHasChannels);        // 运动输出（PLC 要有通道）
+
+}   // namespace quartz::assembly
