@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 15:36 - Q2d 收尾：裁定入库、交接、Q2e 摸底
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2d-rulings.md`（新）, `docs/superpowers/research/2026-10-11-q2e-code-survey.md`（新）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q2d 的全部裁定（28 条）、延后的次要项（15 条）、评审修正记录（13 条）与两份整分支评审报告原文从执行台账抄进文档；交接文件叠一节 Q2d（全部完成、闸门：全目标干净重建 0 警告 0 错误、全量两遍 2876/2876、i18n 6207 / 0 / 0、节点健康 8 节点 PASS）；Q2e（新建装配工位 4 步向导）代码摸底入库
+- **关联功能**: Q2d 收尾、Q2e 准备
+
 ### 15:14 - Q2d 评审修正：工具流程、工作区与群组
 - **修改文件**: `src/09界面/编辑器/FlowReorder.cpp`, `src/09界面/编辑器/FlowCommands.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestFlowReorder.cpp`, `src/tests/TestEdgeBranchCopies.cpp`, `src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改
