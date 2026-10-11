@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 23:36 - Q4-T5 组合根接平台换算与端到端
+- **修改文件**: `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/AsmImageRig.h`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmAssembler.cpp`
+- **修改类型**: 修改
+- **修改内容**: 组合根：UVW / θXY 工位的仿真平台按虚拟起始位姿逆解出实轴起点、运动输出包平台换算（仿真与 PLC 两种）、到位后实轴正解成虚拟位姿再画场景、PLC 运动与命令字轮询按实轴根数（四轴走扩展字）；XYθ 照旧。夹具加可选物理平台。端到端：UVW 三构型 × 两种滑块与 θXY 的标定（H 与真标定吻合、Q 是虚拟基准）与全流程收敛；读数无解时拍照失败点名；图像级 UVW 四轴与 θXY 全流程收敛、真实残差 0.0013 mm；FakePlc 四轴全流程结果块写实轴
+- **关联功能**: Q4 平台运动学（T5）
+
 ### 23:20 - Q4-T4 计算输出与 PLC 回复带实轴
 - **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`, `AsmReplay.h/.cpp`, `AsmToolsCompute.cpp`, `AsmToolsSteps.cpp`, `AsmTriggerHub.h/.cpp`, `AsmPlcPoller.h/.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmTrigger.cpp`
 - **修改类型**: 修改

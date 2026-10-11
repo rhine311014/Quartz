@@ -3,6 +3,7 @@
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置（方案层事务）
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
+#include "AsmStageMotion.h"       // 20261011 ZJH Q4-T5 平台换算（UVW / θXY）
 #include "AsmSlots.h"             // 20261011 ZJH Q2a-T10 装配前对齐卡槽（记录工位重抄定位参数）
 #include "AsmTrunk.h"             // trunkMatches
 #include "Audit.h"                // 20261011 ZJH Q2a-T10 卡槽对齐记审计
@@ -190,23 +191,44 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         // 20261011 ZJH Q2a-T3 主干节点参数镜像：整份灌入方案里的参数（之后改参经上面的监听逐键跟上）
         for (const vision::FlowNode& node : st.flow.nodes) pSlot->pRt->setNodeParams(node.strName, node.params);
         wireProductSink(pSlot->pRt.get(), st.strName, m_fnProductSink);   // 20261010 ZJH 评审 I2：品种换了交组合根
-        // 20261010 ZJH ④ 运动输出
+        // 20261010 ZJH ④ 运动输出。20261011 ZJH Q4-T5：物理平台（UVW / θXY）时实轴驱动外面包一层平台换算——引擎只看虚拟 XYD，
+        // 下发前逆解、读轴后正解（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.2）；XYθ 照旧直接接
+        const align::StageParam stage = pSlot->def.stage;                      // 20261011 ZJH 物理平台
+        const bool bPhys = stage.eKind != align::StageKind::Xyd;               // 20261011 ZJH 要不要换算
+        const int nStageAxes = align::stageAxisCount(stage);                   // 20261011 ZJH 实轴根数（3 / 4）
         switch (pSlot->def.motion.eKind) {
         case assembly::AsmMotionKind::None:
             break;   // 20261010 ZJH 没有：闭环对位报配置错
         case assembly::AsmMotionKind::Sim: {
-            pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim);
+            if (bPhys) {   // 20261011 ZJH 起始位姿（虚拟）逆解成实轴：仿真平台存实轴
+                const align::Axis3& s = pSlot->def.motion.sim.axisStart;
+                align::AxisVec start;
+                const align::AlignStatus e = align::stageInverse(stage, align::Pose{s.dX, s.dY, s.dD}, &start);
+                if (e != align::AlignStatus::Ok) {
+                    return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的仿真平台起始位姿转不到：%2")
+                                          .arg(st.strName, assembly::asmStageInverseError(stage, align::Pose{s.dX, s.dY, s.dD}, e)));
+                }
+                pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim, start);
+            } else {
+                pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim);
+            }
             pSlot->pScene = m_mapScenes.value(st.strName);
             if (pSlot->pScene) {
                 std::shared_ptr<assembly::AsmSceneRenderer> pScene = pSlot->pScene;   // 20261010 ZJH 到位后重画（工位线程上、返回前）
-                pSlot->pSim->setMovedFn([pScene](const align::AxisVec& a) {   // 20261011 ZJH Q4-T3 到位回调交实轴（XYθ 就是 X / Y / D）
+                pSlot->pSim->setMovedFn([pScene, stage](const align::AxisVec& a) {   // 20261011 ZJH Q4-T3 到位回调交实轴（XYθ 就是 X / Y / D）
+                    align::Pose pose;   // 20261011 ZJH Q4-T5 场景按虚拟位姿画：实轴先正解（XYθ 原样）
+                    if (align::stageForward(stage, a, &pose) != align::AlignStatus::Ok) {
+                        QZ_LOGW("Assembly", QStringLiteral("虚拟场景重画失败：实轴正解不出（%1）").arg(assembly::asmAxesText(stage, a)));   // i18n: skip（日志）
+                        return;
+                    }
                     QString strRenderErr;
-                    if (!pScene->renderAt(align::Axis3{a.arrV[0], a.arrV[1], a.arrV[2]}, &strRenderErr)) {
+                    if (!pScene->renderAt(align::Axis3{pose.dX, pose.dY, pose.dDeg}, &strRenderErr)) {
                         QZ_LOGW("Assembly", QStringLiteral("虚拟场景重画失败：%1").arg(strRenderErr));   // i18n: skip（日志）
                     }
                 });
             }
-            pSlot->pRt->setMotion(pSlot->pSim);
+            if (bPhys) pSlot->pRt->setMotion(std::make_shared<assembly::AsmStageMotion>(pSlot->pSim, stage));   // 20261011 ZJH Q4-T5 平台换算
+            else pSlot->pRt->setMotion(pSlot->pSim);
             break;
         }
         case assembly::AsmMotionKind::Plc: {
@@ -214,7 +236,10 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出通道「%2」不在方案里").arg(st.strName, pSlot->def.motion.strChannel));
             pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);
             pSlot->pMotionIo->bind(pCh);
-            pSlot->pRt->setMotion(std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase));
+            // 20261011 ZJH Q4-T5 实轴 3 / 4 根（四轴 UVW 第 4 根走扩展字）；物理平台包平台换算
+            auto pPlc = std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase, 10, nStageAxes);
+            if (bPhys) pSlot->pRt->setMotion(std::make_shared<assembly::AsmStageMotion>(pPlc, stage));
+            else pSlot->pRt->setMotion(pPlc);
             break;
         }
         }
@@ -226,7 +251,8 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的 PLC 命令字通道「%2」不在方案里").arg(st.strName, pSlot->def.plc.strChannel));
             pSlot->pPlcIo = std::make_unique<BvChannelWordIo>(pSlot->def.plc.strChannel);
             pSlot->pPlcIo->bind(pCh);
-            pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs);
+            // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
+            pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs, nStageAxes);
         }
         // 20261010 ZJH ⑥ 追踪钩子：节点开始时刻、一轮结束成条
         std::shared_ptr<assembly::AsmRuntime> pRt = pSlot->pRt;

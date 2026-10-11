@@ -6,6 +6,8 @@
 #include "AlignTypes.h"       // align::Vec2 / Axis3 / CalibInfo / AxisSign
 #include "AsmRuntime.h"       // 工步夹具：运行时
 #include "AsmSimStage.h"      // 仿真平台（场景端口按它的当前轴位出 Mark）
+#include "AsmStageMotion.h"   // 20261011 ZJH Q4-T5 平台换算（UVW / θXY 的步进夹具）
+#include "AlignStage.h"       // 20261011 ZJH Q4-T5 正逆解（实轴 ↔ 虚拟位姿）
 #include "AsmToolRegistry.h"  // 工步夹具：注册五个内置工具
 #include "AsmTrunk.h"         // 工步夹具：生成主干
 #include "FlowEngine.h"       // 工步夹具：跑主干
@@ -190,6 +192,8 @@ public:
     void bind(const QString& strStation, int nCam, int nPoint, bool bTarget) { QMutexLocker l(&m_mutex); m_map.insert(strStation, Bind{nCam, nPoint, bTarget}); }
     void setLost(const QString& strStation, bool bLost) { QMutexLocker l(&m_mutex); m_mapLost.insert(strStation, bLost); }
     void setFailAll(bool b) { QMutexLocker l(&m_mutex); m_bFailAll = b; }
+    // 20261011 ZJH Q4-T5 平台此刻的虚拟位姿从哪来（UVW / θXY：仿真平台存实轴，要先正解）；不设 = 仿真平台的轴位（XYθ）
+    void setPoseFn(std::function<quartz::align::Axis3()> fn) { QMutexLocker l(&m_mutex); m_fnPose = std::move(fn); }
     int snaps() { QMutexLocker l(&m_mutex); return m_nSnaps; }
     // 20261011 ZJH Q2a-T9 某个位置工位里的某个卡槽节点判 NG（请求要核它时，像真端口一样把这个位置按失败报、点名节点）
     void setSlotNg(const QString& strStation, const QString& strNode) { QMutexLocker l(&m_mutex); m_mapSlotNg.insert(strStation, strNode); }
@@ -212,7 +216,7 @@ public:
         QMutexLocker l(&m_mutex);
         pOut->clear();
         m_vecLast = vecReq;   // 20261011 ZJH Q2a-T9 记下这一次的请求
-        const quartz::align::Axis3 a = m_pStage ? m_pStage->axis() : quartz::align::Axis3{};   // 20261010 ZJH 平台此刻的轴位
+        const quartz::align::Axis3 a = m_fnPose ? m_fnPose() : (m_pStage ? m_pStage->axis() : quartz::align::Axis3{});   // 20261010 ZJH 平台此刻的轴位（Q4-T5 虚拟位姿）
         bool bAll = true;
         for (const quartz::align::PosRequest& q : vecReq) {
             quartz::align::PosResult r;
@@ -249,9 +253,20 @@ private:
     QHash<QString, bool> m_mapLost;
     QHash<QString, QString> m_mapSlotNg;                 // 20261011 ZJH Q2a-T9 位置工位 → 判 NG 的卡槽节点
     QVector<quartz::align::PosRequest> m_vecLast;        // 20261011 ZJH Q2a-T9 最近一次的请求
+    std::function<quartz::align::Axis3()> m_fnPose;      // 20261011 ZJH Q4-T5 虚拟位姿（空 = 仿真平台的轴位）
     bool m_bFailAll = false;
     int m_nSnaps = 0;
 };
+
+// 20261011 ZJH Q4-T5 实轴 → 虚拟位姿（XYθ 原样；正解失败给 NaN，比对时必然不过、不会被当成对位成功）
+inline quartz::align::Axis3 virtualPoseOf(const quartz::align::StageParam& stage, const quartz::align::AxisVec& axes) {
+    quartz::align::Pose p;
+    if (quartz::align::stageForward(stage, axes, &p) != quartz::align::AlignStatus::Ok) {
+        const double dNan = std::nan("");
+        return quartz::align::Axis3{dNan, dNan, dNan};
+    }
+    return quartz::align::Axis3{p.dX, p.dY, p.dDeg};
+}
 
 inline void AsmVirtualScene::residual(const quartz::align::Axis3& a, double* pMaxMm, double* pMaxDeg) const {
     double dMm = 0.0, dDeg = 0.0;   // 20261010 ZJH 各点里最大的
@@ -274,15 +289,38 @@ struct AsmStepRig {
     std::shared_ptr<quartz::assembly::AsmRuntimeDirectory> pDir = std::make_shared<quartz::assembly::AsmRuntimeDirectory>();
     quartz::vision::ToolRegistry registry;                                 // 注册表
     quartz::assembly::AssemblyDef def;                                     // 装配定义
+    quartz::align::StageParam stage;                                       // 20261011 ZJH Q4-T5 物理平台（缺省 XYθ）
     std::shared_ptr<quartz::assembly::AsmRuntime> pRt;                     // 运行时
     quartz::vision::FlowInstance inst;                                     // 主干实例
     std::atomic_bool bStop{false};                                         // 本轮停止旗
     quint64 nSeq = 0;                                                      // 轮次号
 
-    explicit AsmStepRig(int nPoints, double dDx = 0.3, double dDy = -0.2, double dDeg = 0.8, bool bMotion = true) {
+    // 20261011 ZJH Q4-T5 平台此刻的虚拟位姿（XYθ：仿真平台轴位；UVW / θXY：实轴正解）
+    quartz::align::Axis3 virtualPose() const {
+        return stage.eKind == quartz::align::StageKind::Xyd ? pStage->axis() : virtualPoseOf(stage, pStage->axes());
+    }
+
+    // 20261011 ZJH Q4-T5 stage = 物理平台（UVW / θXY）：仿真平台存实轴、运行时的运动输出包一层平台换算、场景与端口按虚拟位姿（逻辑轴向 +1）
+    explicit AsmStepRig(int nPoints, double dDx = 0.3, double dDy = -0.2, double dDeg = 0.8, bool bMotion = true,
+                        const quartz::align::StageParam& stageIn = quartz::align::StageParam{}) : stage(stageIn) {
         scene.setupPoints(nPoints, dDx, dDy, dDeg);
-        pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef());
+        const bool bPhys = stage.eKind != quartz::align::StageKind::Xyd;   // 20261011 ZJH Q4-T5 物理平台
+        if (bPhys) {
+            scene.sign = quartz::align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1：虚拟位姿就是平台坐标
+            quartz::align::AxisVec start;                     // 20261011 ZJH 虚拟零位的实轴
+            REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{}, &start) == quartz::align::AlignStatus::Ok);
+            pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef(), start);
+        } else {
+            pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef());
+        }
         pPort = std::make_unique<AsmScenePort>(&scene, pStage);
+        if (bPhys) {
+            const quartz::align::StageParam st = stage;
+            const std::shared_ptr<quartz::assembly::AsmSimStage> pSim = pStage;
+            pPort->setPoseFn([st, pSim] { return virtualPoseOf(st, pSim->axes()); });
+        }
+        def.stage = stage;                                                                   // 20261011 ZJH Q4-T5 物理平台进定义
+        if (bPhys) def.platform.sign = quartz::align::AxisSign{1, 1, 1};                     // 20261011 ZJH 逻辑轴向 +1
         for (int p = 1; p <= nPoints; ++p) {
             for (bool bTarget : {true, false}) {
                 quartz::assembly::AsmPosition pos;
@@ -300,7 +338,10 @@ struct AsmStepRig {
         pRt->open(&lstWarn);
         for (const quartz::assembly::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
         pRt->setPositionPort(pPort.get());
-        if (bMotion) pRt->setMotion(pStage);
+        if (bMotion) {
+            if (bPhys) pRt->setMotion(std::make_shared<quartz::assembly::AsmStageMotion>(pStage, stage));   // 20261011 ZJH Q4-T5 平台换算
+            else pRt->setMotion(pStage);
+        }
         pDir->add(pRt);
         quartz::vision::PluginHost host;
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);

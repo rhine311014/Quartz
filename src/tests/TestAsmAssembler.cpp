@@ -9,6 +9,8 @@
 #include "AsmImageRig.h"          // 20261011 ZJH Q2a-T9 图像级场景夹具（共享）
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 缺省定义（新建装配工位的组合根那一跳）
 #include "AsmPlcCodec.h"          // 地址表
+#include "AsmStageMotion.h"       // 20261011 ZJH Q4-T5 平台换算（运行时的运动输出是不是它）
+#include "AsmTestSupport.h"       // 20261011 ZJH Q4-T5 virtualPoseOf：实轴 → 虚拟位姿
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
 #include "AssemblyAssembler.h"    // 被测：组合根
@@ -398,4 +400,87 @@ TEST_CASE("Q2e 评审 I3 改设置删掉挂着卡槽的位置：卡槽跟着去�
     REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
     CHECK(got.vecSlots.isEmpty());
     CHECK(got.vecPositions.size() == 2);
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T5 物理平台经组合根（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.2、§2.5）
+// ============================================================================
+
+namespace {
+
+// 20261011 ZJH 四轴 UVW（固定滑块、BV 缺省几何）
+quartz::align::StageParam uvw4() {
+    quartz::align::StageParam p;
+    p.eKind = quartz::align::StageKind::Uvw;
+    p.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    return p;
+}
+
+}   // namespace
+
+TEST_CASE("Q4-T5 图像级全流程（组合根）：UVW 四轴与 θXY，N = 2 放偏 (0.2, −0.15, 0.5°)——收敛、真实残差 < 0.005 mm；运动输出是平台换算、仿真平台存实轴、回复带实轴") {
+    quartz::align::StageParam dxy;
+    dxy.eKind = quartz::align::StageKind::Dxy;   // 20261011 ZJH θ 在下、XY 在上（轴向 XYθ 出厂口径）
+    for (const quartz::align::StageParam& stage : {uvw4(), dxy}) {
+        INFO("平台：", stage.eKind == quartz::align::StageKind::Uvw ? "UVW 四轴" : "θXY");
+        ImageRig rig(2, false, 0, 0, stage);
+        rig.start();
+        const auto pRt = rig.pAsm->runtime(QStringLiteral("装配1"));
+        REQUIRE(pRt != nullptr);
+        CHECK(dynamic_cast<AsmStageMotion*>(pRt->motion()) != nullptr);   // 20261011 ZJH 运动输出包了平台换算
+        const auto pStage = rig.pAsm->simStage(QStringLiteral("装配1"));
+        const auto pScene = rig.pAsm->scene(QStringLiteral("装配1"));
+        REQUIRE(pStage != nullptr);
+        REQUIRE(pScene != nullptr);
+        CHECK(pStage->axisCount() == quartz::align::stageAxisCount(stage));   // 20261011 ZJH 仿真平台存实轴
+        const AsmCompletion c = rig.fire(AsmAction::Full);
+        INFO("错误：", c.strErr.toStdString(), " 码 ", static_cast<int>(c.eErr));
+        CHECK(c.bOk);
+        REQUIRE(c.bHasStageAxes);   // 20261011 ZJH 回复带实轴（PLC 写它）
+        REQUIRE(c.bHasAxis);
+        const quartz::align::AxisVec axNow = pStage->axes();
+        REQUIRE(c.stageAxes.nCount == axNow.nCount);
+        // 20261011 ZJH 回复的实轴 = IK(回复的虚拟 A)（闭环最后一次算出的目标；收敛那一轮精度内不再下发，所以与平台实轴只差在精度内）
+        quartz::align::AxisVec want;
+        REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{c.axisOut.dX, c.axisOut.dY, c.axisOut.dD}, &want) == quartz::align::AlignStatus::Ok);
+        for (int i = 0; i < axNow.nCount; ++i) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            CHECK(c.stageAxes.arrV[k] == doctest::Approx(want.arrV[k]).epsilon(1e-9).scale(1.0));
+            CHECK(std::fabs(c.stageAxes.arrV[k] - axNow.arrV[k]) < 0.01);
+        }
+        double dDeg = 0.0;
+        const double dMm = pScene->residualMm(quartz::test::virtualPoseOf(stage, axNow), &dDeg);   // 20261011 ZJH 场景按实轴正解出的虚拟位姿算真实残差
+        MESSAGE("loops=", c.nLoops, " 真实残差 ", dMm, " mm / ", dDeg, "°");
+        CHECK(dMm < 0.005);
+        CHECK(dDeg < 0.005);
+    }
+}
+
+TEST_CASE("Q4-T5 PLC 命令字端到端（FakePlc）：UVW 四轴全流程——结果块 B+20..25 是前三根实轴、第 4 根在 B+50..51") {
+    quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp, 1024);
+    QString strErr;
+    REQUIRE(plc.listen(&strErr));
+    ImageRig rig(2, true, plc.port(), 0, uvw4());
+    plc.poke(100 + plcmap::kStatus, {9});   // 20261011 ZJH 状态块里放个旧值：等它被清成 0 = 轮询器走过第一拍（否则命令字会被当成上次停机遗留、回 4 / 12）
+    rig.start();
+    REQUIRE(waitFor([&] { return plc.peek(100 + plcmap::kStatus, 1).value(0) == plcmap::kStatusIdle; }, 5000));
+    plc.poke(100 + plcmap::kCmd, {5});   // 20261011 ZJH 全流程
+    REQUIRE(waitFor([&] { const int n = plc.peek(100 + plcmap::kStatus, 1).value(0); return n >= plcmap::kStatusOk; }, 60000));   // 20261011 ZJH 等到有结论
+    INFO("状态 ", plc.peek(100 + plcmap::kStatus, 1).value(0), " 错误码 ", plc.peek(100 + plcmap::kErr, 1).value(0),
+         " 中枢：", rig.pAsm->runtime(QStringLiteral("装配1")) ? "有运行时" : "没有运行时");
+    REQUIRE(plc.peek(100 + plcmap::kStatus, 1).value(0) == plcmap::kStatusOk);
+    const quartz::align::AxisVec axNow = rig.pAsm->simStage(QStringLiteral("装配1"))->axes();   // 20261011 ZJH 平台最后的实轴
+    REQUIRE(axNow.nCount == 4);
+    // 20261011 ZJH 结果块是闭环最后一次算出的实轴目标（精度内不再下发）：与平台实轴差在精度内；PLC 以 0.001 mm 量化
+    quartz::align::Axis3 out;
+    REQUIRE(decodeAxis(plc.peek(100 + plcmap::kAxisOut, 6), 0, &out));
+    CHECK(std::fabs(out.dX - axNow.arrV[0]) < 0.01);
+    CHECK(std::fabs(out.dY - axNow.arrV[1]) < 0.01);
+    CHECK(std::fabs(out.dD - axNow.arrV[2]) < 0.01);
+    const double d4 = intToScale(getI32(plc.peek(100 + plcmap::kAxisOut4, 2), 0));   // 20261011 ZJH 第 4 根
+    CHECK(std::fabs(d4 - axNow.arrV[3]) < 0.01);
+    CHECK(std::fabs(d4) > 0.05);   // 20261011 ZJH 放偏 0.5° 走过：第 4 根不是零（写进去了）
+    plc.poke(100 + plcmap::kCmd, {0});
+    REQUIRE(waitFor([&] { return plc.peek(100 + plcmap::kStatus, 1).value(0) == plcmap::kStatusIdle; }, 5000));
+    plc.stop();
 }

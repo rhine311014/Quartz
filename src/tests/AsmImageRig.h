@@ -45,7 +45,9 @@ struct AsmImageRig {
     std::unique_ptr<quartz::app::AssemblyAssembler> pAsm;   // 20261010 ZJH 组合根
 
     // 20261010 ZJH 评审 I1 / I3：nSimDelayMs = 仿真平台每次运动的耗时（造「动作进行中」用）
-    explicit AsmImageRig(int nPoints, bool bPlc = false, quint16 nPlcPort = 0, int nSimDelayMs = 0) {
+    // 20261011 ZJH Q4-T5 stage = 物理平台（UVW / θXY）：定义里带上、逻辑轴向 +1（组合根据此包平台换算、仿真平台存实轴、场景按正解画）
+    explicit AsmImageRig(int nPoints, bool bPlc = false, quint16 nPlcPort = 0, int nSimDelayMs = 0,
+                         const quartz::align::StageParam& stage = quartz::align::StageParam{}) {
         using namespace quartz::assembly;
         REQUIRE(tmp.isValid());
         strRoot = tmp.path() + QStringLiteral("/recipes");
@@ -75,6 +77,8 @@ struct AsmImageRig {
         QJsonObject scene{{QStringLiteral("cameras"), arrCam}, {QStringLiteral("points"), arrPt},
                           {QStringLiteral("partError"), QJsonObject{{QStringLiteral("x"), 0.2}, {QStringLiteral("y"), -0.15}, {QStringLiteral("d"), 0.5}}},
                           {QStringLiteral("refDir"), QStringLiteral("scene/ref")}, {QStringLiteral("autoCalib"), true}};
+        def.stage = stage;                                                                                     // 20261011 ZJH Q4-T5 物理平台
+        if (stage.eKind != quartz::align::StageKind::Xyd) def.platform.sign = quartz::align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1
         def.motion.eKind = AsmMotionKind::Sim;
         def.motion.sim.scene = scene;
         def.motion.sim.nDelayMs = nSimDelayMs;                                   // 20261010 ZJH 评审 I1 / I3：运动耗时

@@ -427,3 +427,103 @@ TEST_CASE("Q2a-T5 标定动作: 走位中途停止——标定走位记被中止
     REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, &obj));
     CHECK_FALSE(obj.bValid);   // 20261011 ZJH 还是作废的那份
 }
+
+// ============================================================================
+// 20261011 ZJH Q4-T5 物理平台的标定与全流程（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.4）：
+// 标定走位在虚拟 XYD 生成、经平台换算逐点逆解成实轴下发；仿真平台存实轴，场景按正解后的虚拟位姿出 Mark
+// ============================================================================
+
+namespace {
+
+// 20261011 ZJH 一种物理平台
+quartz::align::StageParam stageOf(quartz::align::StageKind eKind, quartz::align::UvwLayout eLayout = quartz::align::UvwLayout::X1X2Y,
+                                  quartz::align::UvwSlider eSlider = quartz::align::UvwSlider::Fixed) {
+    quartz::align::StageParam p;
+    p.eKind = eKind;
+    p.uvw = quartz::align::uvwDefaultParam(eLayout);
+    p.uvw.eSlider = eSlider;
+    return p;
+}
+
+}   // namespace
+
+TEST_CASE("Q4-T5 物理平台的标定与全流程（步进夹具，N = 2）：UVW 三构型 × 两种滑块与 θXY——按「标定」走一遍 H 与真标定吻合、平台回到基准；全流程收敛、真实残差 < 0.005 mm / 0.005°") {
+    using quartz::align::StageKind;
+    using quartz::align::UvwLayout;
+    using quartz::align::UvwSlider;
+    struct Case {
+        const char* szName;
+        quartz::align::StageParam stage;
+    };
+    const Case arr[] = {
+        {"UVW X1X2Y 固定滑块", stageOf(StageKind::Uvw, UvwLayout::X1X2Y, UvwSlider::Fixed)},
+        {"UVW X1X2Y 移动滑块", stageOf(StageKind::Uvw, UvwLayout::X1X2Y, UvwSlider::Moving)},
+        {"UVW XY1Y2 固定滑块", stageOf(StageKind::Uvw, UvwLayout::XY1Y2, UvwSlider::Fixed)},
+        {"UVW XY1Y2 移动滑块", stageOf(StageKind::Uvw, UvwLayout::XY1Y2, UvwSlider::Moving)},
+        {"UVW X1X2Y1Y2 固定滑块", stageOf(StageKind::Uvw, UvwLayout::X1X2Y1Y2, UvwSlider::Fixed)},
+        {"UVW X1X2Y1Y2 移动滑块", stageOf(StageKind::Uvw, UvwLayout::X1X2Y1Y2, UvwSlider::Moving)},
+        {"θXY", stageOf(StageKind::Dxy)},
+    };
+    for (const Case& c : arr) {
+        INFO(std::string(c.szName));
+        quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, c.stage);
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});   // 20261011 ZJH 用例不等平台稳定
+        voidAllCalibs(rig);                                                      // 20261011 ZJH 从没标定起
+        const Axis3 a0 = rig.virtualPose();                                      // 20261011 ZJH 基准位姿（虚拟）
+        const quartz::align::AxisVec ax0 = rig.pStage->axes();                   // 20261011 ZJH 基准实轴
+        quartz::abi::ResultTable t;
+        const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+        for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+            const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+            REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+            INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+            CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+        }
+        // 20261011 ZJH 标定的 H 与真标定吻合（走位的虚拟位姿经逆解 → 实轴 → 正解还原，误差在 1e-12 量级）
+        for (int p = 1; p <= 2; ++p) {
+            CalibInfo obj;
+            REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机%1").arg(p), AsmRole::Object, &obj));
+            CHECK(obj.bValid);
+            CHECK(hDiff(obj, rig.scene.trueCalib(p, a0)) <= 1e-9);
+            CHECK(obj.axisBench.dX == doctest::Approx(a0.dX).scale(1.0));   // 20261011 ZJH Q = 虚拟基准位姿（不是实轴）
+            CHECK(obj.axisBench.dD == doctest::Approx(a0.dD).scale(1.0));
+        }
+        // 20261011 ZJH 走完回到基准：实轴逐根回到起点
+        const quartz::align::AxisVec axEnd = rig.pStage->axes();
+        REQUIRE(axEnd.nCount == ax0.nCount);
+        for (int i = 0; i < ax0.nCount; ++i) CHECK(axEnd.arrV[static_cast<std::size_t>(i)] == doctest::Approx(ax0.arrV[static_cast<std::size_t>(i)]).scale(1.0));
+        // 20261011 ZJH 全流程：收敛、复检通过、场景里真实残差（按实轴正解出的虚拟位姿）< 0.005 mm / 0.005°
+        quartz::abi::ResultTable tf;
+        rig.run(AsmAction::Full, &tf);
+        INFO("闭环：", tf.scalar(QStringLiteral("闭环对位.err")).value(0).toInt());
+        CHECK(tf.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+        CHECK(tf.scalar(QStringLiteral("复检.ok")).value(0).toBool());
+        double dMm = 0.0, dDeg = 0.0;
+        rig.scene.residual(rig.virtualPose(), &dMm, &dDeg);
+        CHECK(dMm < 0.005);
+        CHECK(dDeg < 0.005);
+        // 20261011 ZJH 闭环节点的实轴目标 = 平台最后的实轴（走到率 1）
+        const int nAxes = tf.scalar(QStringLiteral("闭环对位.stageAxisCount")).value(0).toInt();
+        CHECK(nAxes == quartz::align::stageAxisCount(c.stage));
+        const quartz::align::AxisVec axNow = rig.pStage->axes();
+        for (int i = 0; i < nAxes && i < axNow.nCount; ++i) {
+            CHECK(tf.scalar(QStringLiteral("闭环对位.stageAxis%1").arg(i + 1)).value(0).toDouble() == doctest::Approx(axNow.arrV[static_cast<std::size_t>(i)]).scale(1.0));
+        }
+    }
+}
+
+TEST_CASE("Q4-T5 物理平台：拍照时实轴读数与机构对不上（正解无解）——拍照失败并点名「正解」，不拿 0 当轴位") {
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stageOf(quartz::align::StageKind::Uvw, quartz::align::UvwLayout::X1X2Y, quartz::align::UvwSlider::Moving));
+    quartz::align::AxisVec bad;   // 20261011 ZJH X1、X2 之差 120 mm：移动滑块缺省几何下无解
+    bad.nCount = 3;
+    bad.arrV = {100.0, -20.0, 0.0, 0.0};
+    rig.pStage->setAxes(bad);
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Target, &t);
+    CHECK_FALSE(rep.bOk);
+    CHECK(t.scalar(QStringLiteral("拍照定位·目标.err")).value(0).toInt() == static_cast<int>(AsmErr::CaptureFailed));
+    const auto* pNode = quartz::test::asmNodeOf(rep, QStringLiteral("拍照定位·目标"));
+    REQUIRE(pNode != nullptr);
+    CHECK(pNode->strErr.contains(QStringLiteral("正解")));
+    CHECK(rig.pPort->snaps() == 0);   // 20261011 ZJH 读轴就失败了：一张都没拍
+}
