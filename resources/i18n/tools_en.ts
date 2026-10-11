@@ -2792,6 +2792,46 @@
             <translation>Locating image height</translation>
         </message>
         <message>
+            <source>实轴 1 增量</source>
+            <translation>Real axis 1 increment</translation>
+        </message>
+        <message>
+            <source>实轴 1 目标</source>
+            <translation>Real axis 1 target</translation>
+        </message>
+        <message>
+            <source>实轴 2 增量</source>
+            <translation>Real axis 2 increment</translation>
+        </message>
+        <message>
+            <source>实轴 2 目标</source>
+            <translation>Real axis 2 target</translation>
+        </message>
+        <message>
+            <source>实轴 3 增量</source>
+            <translation>Real axis 3 increment</translation>
+        </message>
+        <message>
+            <source>实轴 3 目标</source>
+            <translation>Real axis 3 target</translation>
+        </message>
+        <message>
+            <source>实轴 4 增量</source>
+            <translation>Real axis 4 increment</translation>
+        </message>
+        <message>
+            <source>实轴 4 目标</source>
+            <translation>Real axis 4 target</translation>
+        </message>
+        <message>
+            <source>实轴名</source>
+            <translation>Real axis names</translation>
+        </message>
+        <message>
+            <source>实轴根数</source>
+            <translation>Real axis count</translation>
+        </message>
+        <message>
             <source>实际用了几层</source>
             <translation>Layers used</translation>
         </message>
@@ -3494,6 +3534,10 @@
         <message>
             <source>拟合残差</source>
             <translation>Fit residual</translation>
+        </message>
+        <message>
+            <source>拟合残差 RMS</source>
+            <translation>Fit residual RMS</translation>
         </message>
         <message>
             <source>拟合直线</source>

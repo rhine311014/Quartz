@@ -199,3 +199,55 @@ TEST_CASE("实物校验 ③: 带畸变的真标定上正反自洽") {
     // 正反两条路自洽到亚微米：这两个像素点本来就是由 10 mm 反投影来的。实测偏差 7.8e-5 µm
     CHECK(std::fabs(c.dDeviationMm) < 1e-3);
 }
+
+// ============================================================================
+// 20261012 ZJH Q6-T5 精度体检第 5 步（畸变与内参）：单张板图按**已有内参**现解位姿再回算
+// ============================================================================
+// 内参没变时它落在噪声水平；镜头被碰过、调过焦、换过时畸变对不上，读数成倍变大。
+// 用多项式型号：它在这组 HALCON 自带图上的留出误差约 0.017 px（见上面 ② 的实测），单张也应在 0.05 px 以内
+TEST_CASE("Q6-T5 plate reprojection: unchanged intrinsics at noise level, zeroed distortion blows up, errors explained") {
+    const CalibPlateInput all = makeInput(18, QStringLiteral("area_scan_polynomial"));
+    CalibPlateInput train = all;
+    train.vecImages = all.vecImages.mid(0, 12);
+    CalibTable calib;
+    const CalibSolveReport rep = CalibSolver::solvePlate(train, &calib);
+    REQUIRE_MESSAGE(rep.bOk, rep.strError.toStdString());
+    const CalibPlateData plate = calib.plate();
+    const QString strDescr = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+    // ① 没参与解算的第 15 张，内参照用
+    const CalibPlateReprojection r = CalibSolver::plateReprojection(plate, strDescr, all.vecImages[14]);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    INFO("reprojection ", r.dRmsPx, " px (max ", r.dMaxPx, "), ", r.dRmsMm, " mm, ", r.nPoints, " points");
+    CHECK(r.nPoints == 49);          // caltab_100mm 是 7×7 个标记点
+    CHECK(r.dRmsPx < 0.05);
+    CHECK(r.dMaxPx >= r.dRmsPx);
+    CHECK(r.dRmsMm > 0.0);
+    CHECK(std::isfinite(r.dRmsMm));
+    // ② 「镜头换了」：畸变系数清零（多项式型号数值部分第 1–5 位是 K1 K2 K3 P1 P2）
+    CalibPlateData bad = plate;
+    REQUIRE(bad.vecCamPar.size() >= 6);
+    for (int i = 1; i <= 5; ++i) bad.vecCamPar[i] = 0.0;
+    const CalibPlateReprojection rBad = CalibSolver::plateReprojection(bad, strDescr, all.vecImages[14]);
+    REQUIRE_MESSAGE(rBad.bOk, rBad.strError.toStdString());
+    INFO("zeroed distortion ", rBad.dRmsPx, " px");
+    // 实测（第 15 张）：内参照用 0.0154 px（最大 0.032）；畸变清零 0.152 px，约 10 倍——位姿吸收掉了一部分，
+    // 所以判据取「明显变大」的 5 倍，外加越过体检门槛
+    CHECK(rBad.dRmsPx > 5.0 * r.dRmsPx);
+    CHECK(rBad.dRmsPx > 0.08);       // 越过体检门槛（缺省 0.08 px）
+    // ③ 错误路径：每条都说得出原因
+    const CalibPlateData none;       // 没有板标定的内参
+    const CalibPlateReprojection rNone = CalibSolver::plateReprojection(none, strDescr, all.vecImages[14]);
+    CHECK_FALSE(rNone.bOk);
+    CHECK(rNone.strError.contains(QStringLiteral("没有标定板标定的内参")));
+    const CalibPlateReprojection rNoDescr = CalibSolver::plateReprojection(plate, QString(), all.vecImages[14]);
+    CHECK_FALSE(rNoDescr.bOk);
+    CHECK(rNoDescr.strError.contains(QStringLiteral("板描述文件")));
+    HImage small; small.GenImageConst("byte", 100, 100);
+    const CalibPlateReprojection rSmall = CalibSolver::plateReprojection(plate, strDescr, small);
+    CHECK_FALSE(rSmall.bOk);
+    CHECK(rSmall.strError.contains(QStringLiteral("图幅")));
+    HImage flat; flat.GenImageConst("byte", plate.nImageWidth, plate.nImageHeight);
+    const CalibPlateReprojection rFlat = CalibSolver::plateReprojection(plate, strDescr, flat);
+    CHECK_FALSE(rFlat.bOk);
+    CHECK(rFlat.strError.contains(QStringLiteral("没找到标定板")));
+}

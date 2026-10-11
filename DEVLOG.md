@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 07:16 - Q6-T5 拟合 RMS 与单图重投影
+- **修改文件**: `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/01视觉内核/CalibSolver.h/.cpp`, `src/tests/TestFitLine.cpp`, `src/tests/TestFindCircle.cpp`, `src/tests/TestCalibHoldout.cpp`, `resources/i18n/tools_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/plans/2026-10-12-q6-precision-check.md`
+- **修改类型**: 新增 / 重构
+- **修改内容**: 精度体检第 3 步（特征鲁棒性）要的读数：拟合直线、找圆各加输出字段 rms——参与拟合的内点（HALCON used_edges）到拟合线 / 圆心距离、去均值后的均方根（直线至少 3 个内点、圆至少 4 个，否则 NaN）。找圆的圆度口径不变、仍按全部检出点（裁定 Q6-R8：改成内点会让比距离阈值深的缺口从圆度里消失，已有方案的判定会变；推翻设计早先「圆度顺带改用内点」的写法）。第 5 步（畸变与内参）：CalibSolver 加 plateReprojection（工位已有内参 + 一张新板图 → 现解位姿回算的重投影 RMS），与留出法共用从里面抽出来的一段换算，留出法读数抽取前后逐位相同；板描述文件由调用方给全路径（标定只记了文件名），图幅与标定时不同直接说「图幅变了」。tools_en.ts 补 11 条（rms 一条，另 10 条是 Q4 平台运动学漏进的「实轴」字段）。用例 3 条：解析合成边按正弦起伏 A=1 时 rms 实测 0.682 / 0.701（理论 0.707），笔直边 / 正圆 ≈ 0，外点（缺口 / 凸起）不进 rms 而圆度照样看得见凸起（11.7 px）；单图重投影照用内参 0.0154 px、畸变清零 0.152 px。12 处变异全红（首轮「漏开方给方差」两处存活：doctest 的 Approx 容差是 ε×(1+较大值)，0.7 附近放宽到 ±0.26，改成明确上下界后红）；用例里 INFO 惰性求值调带 REQUIRE 的函数在 -s 下让进程崩，已改成先取局部变量
+- **关联功能**: Q6 精度体检第 3 步（特征鲁棒性）、第 5 步（畸变与内参）
+
 ### 07:00 - Q6-T3/T4 诊断运行与借用
 - **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/tests/TestStationRunnerRequest.cpp`, `src/tests/TestAlignAssembler.cpp`, `src/tests/TestAsmTrigger.cpp`
 - **修改类型**: 修改

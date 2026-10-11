@@ -122,6 +122,20 @@ struct CalibHoldoutResult {
     double  dHoldoutMaxMm = 0.0;
 };
 
+// 20261012 ZJH Q6-T5 精度体检第 5 步（畸变与内参）：一张新拍的板图，按工位**已有的内参**现解这一张的位姿再回算。
+// 与留出法同一条换算（共用一段代码），只是「留出集」只有这一张、内参也不重新解。
+// 内参没变时读数落在噪声水平（多项式型号在 HALCON 自带图上约 0.02 px）；镜头被碰过、调过焦、换过镜头时
+// 畸变对不上，读数成倍变大——那就该重标了
+struct CalibPlateReprojection {
+    bool    bOk = false;
+    QString strError;
+    int     nPoints = 0;        // 参与换算的标记点数
+    double  dRmsPx = 0.0;       // 像素重投影 RMS（体检门槛比的就是它）
+    double  dMaxPx = 0.0;       // 像素重投影最大值
+    double  dRmsMm = 0.0;       // 换到世界坐标的误差 RMS（mm）
+    double  dMaxMm = 0.0;       // 世界坐标误差最大值（mm）
+};
+
 // 20260913 ZJH 实物校验：一段**已知**物理长度量出来偏多少。这是现场验收签字用的那个数
 struct CalibLengthCheck {
     bool    bOk = false;
@@ -156,6 +170,14 @@ public:
     // 误差走的是 CalibTable 的 pixelToWorldMm / worldMmToPixel，与生产**同一条代码路径**，
     // 不另写一套「测试专用」的算法（那样测的就不是要交付的东西了）
     static CalibHoldoutResult holdoutValidate(const CalibPlateInput& input, int nTrainPoses);
+
+    // 20261012 ZJH Q6-T5：单张板图按已有内参算重投影（精度体检第 5 步）。
+    // 板描述文件要调用方给全路径（可带 ${HALCONROOT}）：标定只记了文件名（CalibPlateData::strPlateDescr），
+    // 编码棋盘格记的是一句描述——它们都不能直接拿来找板。编码棋盘格不走这里（find_calib_object 只认 HALCON 自家的板）
+    // 参数: plate - 工位现用的板标定（型号 + 内参 + 图幅）；strPlateDescr - 板描述文件（.descr / .cpd）；hoImage - 新拍的一张板图
+    // 返回: 成功 bOk=true 带 RMS；没内参 / 没给板描述文件 / 没图 / 图幅与标定时不同 / 没找到板 / 一个点都换算不了时 bOk=false 并写原因
+    static CalibPlateReprojection plateReprojection(const CalibPlateData& plate, const QString& strPlateDescr,
+                                                    const HalconCpp::HImage& hoImage);
 
     // 20260913 ZJH 实物校验：给一段已知物理长度的两个端点像素坐标，报实测与偏差。
     // 走精确档（两端各自映到世界再求距离），不用局部比例近似

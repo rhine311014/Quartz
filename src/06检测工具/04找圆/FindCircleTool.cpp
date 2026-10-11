@@ -3,6 +3,7 @@
 #include "Overlay.h"
 #include "BaseTransform.h"
 #include <QMetaType>
+#include <algorithm>   // 20261012 ZJH Q6-T5：std::min（内点行列两组取短的那组）
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
@@ -12,6 +13,9 @@ QVector<abi::FieldDesc> FindCircleTool::outputFields() const {
     return {field("row", "圆心行", QMetaType::Double, "px"), field("col", "圆心列", QMetaType::Double, "px"), field("radius", "半径", QMetaType::Double, "px"), field("diameter", "直径", QMetaType::Double, "px"),
             // 20260913 ZJH M6b / A-18 形位公差：圆度（最小包容环带宽度，定义见 FindCircleParams.cpp 的 rd 注释）
             field("roundness", "圆度", QMetaType::Double, "px"),
+            // 20261012 ZJH Q6-T5 精度体检第 3 步（特征鲁棒性）：参与拟合的内点到圆心距离的均方根偏差（去掉均值 = 去掉半径本身），
+            // 量的是「边点围着这个圆抖多少」。圆度仍按全部检出点（口径不变，见下面 run 里的说明）
+            field("rms", "拟合残差 RMS", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
@@ -22,6 +26,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("diameter"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("roundness"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("rms"), {dNaN});   // 20261012 ZJH Q6-T5：拟合失败 / 内点不足时留 NaN
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("FindCircleTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -83,6 +88,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov;
         double dFitRow = dNaN, dFitCol = dNaN, dRadius = dNaN;
         double dRoundness = dNaN;   // 20260913 ZJH A-18：最小包容环带宽度
+        double dRms = dNaN;         // 20261012 ZJH Q6-T5：内点径向距离的均方根偏差
         if (htResult.Length() >= 3) {
             dFitRow = htResult[0].D(); dFitCol = htResult[1].D(); dRadius = htResult[2].D();
             // 20260912 ZJH A2-T4 弧-弦修正：量测框沿切向有半宽 L（= measureLength2），它在圆周上平均到的是
@@ -118,6 +124,31 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
                 else if (dRad > dMaxR) dMaxR = dRad;
             }
             if (nPts >= 3 && !bFirstPt) dRoundness = dMaxR - dMinR;
+            // 20261012 ZJH Q6-T5：拟合残差 RMS 只用**参与拟合的内点**（used_edges，与拟合直线的直线度同一口径）——
+            // 一个外点（灰尘、毛刺）就能把均方根拉到几个像素，读数就不再是「边点的抖动」了。
+            // **圆度不改口径**、仍按上面的全部检出点（Q6 裁定 R8）：圆度是能挂上限的检查项，改成内点后
+            // 比 distanceThreshold 还深的缺口会被当外点剔掉、圆度反而看不见它，已有方案的判定会跟着变
+            HalconCpp::HTuple htFitRow, htFitCol;
+            try {
+                htFitRow = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "row");
+                htFitCol = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "column");
+            } catch (HalconCpp::HException&) {
+                htFitRow = htMRow; htFitCol = htMCol;   // 取不到内点时退回全部点：读数偏大，不让这一路断掉（同拟合直线）
+            }
+            if (htFitRow.Length() == 0 || htFitRow.Length() != htFitCol.Length()) { htFitRow = htMRow; htFitCol = htMCol; }
+            Hlong nResid = 0;       // 已累计的内点数
+            double dMeanR = 0.0;    // 径向距离的滑动均值
+            double dM2 = 0.0;       // 与均值之差的平方和（Welford 二阶量）
+            const Hlong nFitPts = std::min(htFitRow.Length(), htFitCol.Length());
+            for (Hlong i = 0; i < nFitPts; ++i) {
+                const double dRad = std::hypot(htFitRow[i].D() - dFitRow, htFitCol[i].D() - dFitCol);   // 到拟合圆心的距离
+                ++nResid;                                                 // 这一点进均方根
+                const double dDelta = dRad - dMeanR;                      // 与旧均值之差
+                dMeanR += dDelta / static_cast<double>(nResid);           // 更新均值
+                dM2 += dDelta * (dRad - dMeanR);                          // 数值稳定的平方和
+            }
+            // 三点恒共圆、残差恒 0（会被读成「零噪声」），至少四个内点才给数。去均值后与弧弦修正无关（那条只给半径加常数）
+            if (nResid >= 4) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
         }
         const double dDiameter = std::isnan(dRadius) ? dNaN : dRadius * 2.0;
         const bool bDiaOk = abi::CheckItem::inRange(dDiameter, m_params.diameterMin(), m_params.diameterMax());
@@ -151,6 +182,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("radius"), {dRadius});
         table.setScalar(ctx.strNode, QStringLiteral("diameter"), {dDiameter});
         table.setScalar(ctx.strNode, QStringLiteral("roundness"), {dRoundness});
+        table.setScalar(ctx.strNode, QStringLiteral("rms"), {dRms});   // 20261012 ZJH Q6-T5
         abi::CheckItem item;
         item.strName = QStringLiteral("直径"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("diameter"));
         item.dValue = dDiameter; item.dMin = m_params.diameterMin(); item.dMax = m_params.diameterMax(); item.strUnit = QStringLiteral("px"); item.bOk = bDiaOk;

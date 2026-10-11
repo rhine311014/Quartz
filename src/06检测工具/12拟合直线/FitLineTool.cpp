@@ -40,6 +40,9 @@ QVector<abi::FieldDesc> FitLineTool::outputFields() const {
             field("phi", "角度", QMetaType::Double, "deg"), field("length", "长度", QMetaType::Double, "px"),
             // 20260913 ZJH M6b / A-18 形位公差：直线度（最小包容带宽度，定义见 FitLineParams.cpp 的 st 注释）
             field("straightness", "直线度", QMetaType::Double, "px"),
+            // 20261012 ZJH Q6-T5 精度体检第 3 步（特征鲁棒性）：参与拟合的内点到拟合线的法向残差均方根（去掉整体偏移）。
+            // 它量的是「边点围着这条线抖多少」，也就是这条边在这张图上的定位噪声；直线度量的是最外两点的带宽，两者各管各的
+            field("rms", "拟合残差 RMS", QMetaType::Double, "px"),
             // 20260922 ZJH 用户 09-22「找线工具要像康耐视基恩士一样显示找线的曲线图」。
             // 键名与 x 轴口径**与卡尺逐字相同**（CaliperTool.cpp 那三个字段是样板）：
             // 节点设置窗口那段接线是按键名通用写的、不认算子类型，改键名它就认不出来了。
@@ -61,6 +64,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("straightness"), {std::numeric_limits<double>::quiet_NaN()});
+    table.setScalar(ctx.strNode, QStringLiteral("rms"), {dNaN});   // 20261012 ZJH Q6-T5：出图 / 拟合失败 / 内点不足时留 NaN
     table.setScalar(ctx.strNode, QStringLiteral("row1"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("col1"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("row2"), {dNaN});
@@ -91,6 +95,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov{rectOverlay(p.dRow, p.dCol, p.dPhi, p.dLen1, p.dLen2)};
         double dR1 = dNaN, dC1 = dNaN, dR2 = dNaN, dC2 = dNaN, dPhiDeg = dNaN, dLength = dNaN;
         double dStraightness = dNaN;   // 20260913 ZJH A-18：最小包容带宽度
+        double dRms = dNaN;            // 20261012 ZJH Q6-T5：内点法向残差的均方根（去均值）
         if (!bOutside) {
             // 20260905 ZJH HALCON 偏差（HTuple.h 确认）：HTuple 没有三个 const char* 的构造重载，
             // 逐个 Append 拼，与找圆同手法
@@ -255,15 +260,26 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 // 直线度：只用内点
                 double dMinD = 0.0, dMaxD = 0.0;
                 bool bFirst = true;
+                // 20261012 ZJH Q6-T5：残差均方根与直线度同一批内点、同一个带符号距离，Welford 一遍累计（不存点）
+                Hlong nResid = 0;       // 已累计的内点数
+                double dMeanD = 0.0;    // 带符号距离的滑动均值
+                double dM2 = 0.0;       // 与均值之差的平方和（Welford 二阶量）
                 const Hlong nFitPts = htFitRow.Length();
                 for (Hlong i = 0; i < nFitPts && dNorm > 1e-12; ++i) {
                     const double d = ((htFitRow[i].D() - dR1) * dNr + (htFitCol[i].D() - dC1) * dNc) / dNorm;
                     if (bFirst) { dMinD = dMaxD = d; bFirst = false; }
                     else if (d < dMinD) dMinD = d;
                     else if (d > dMaxD) dMaxD = d;
+                    ++nResid;                                                // 20261012 ZJH 这一点进均方根
+                    const double dDelta = d - dMeanD;                        // 与旧均值之差
+                    dMeanD += dDelta / static_cast<double>(nResid);          // 更新均值
+                    dM2 += dDelta * (d - dMeanD);                            // 新旧两个差相乘：数值稳定的平方和
                 }
                 // 一个点连"带"都构不成（宽度恒 0，报出去会被误读成"完美笔直"），至少两个点才给数
                 if (nFitPts >= 2 && !bFirst) dStraightness = dMaxD - dMinD;
+                // 20261012 ZJH Q6-T5：两点恒共线、残差恒 0（报出去会被读成「零噪声」），至少三个内点才给数。
+                // 去掉均值再求均方根：拟合线若因稳健加权没穿过点的重心，那段整体偏移是拟合口径，不是边的抖动
+                if (nResid >= 3) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
                 if (pts.pts.size() >= 2) ov.push_back(pts);
             } else {
                 ctx.strError = QCoreApplication::translate("FitLineTool", "直线拟合失败（minScore=%1）").arg(m_params.minScore());
@@ -292,6 +308,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("phi"), {dPhiDeg});
         table.setScalar(ctx.strNode, QStringLiteral("length"), {dLength});
         table.setScalar(ctx.strNode, QStringLiteral("straightness"), {dStraightness});
+        table.setScalar(ctx.strNode, QStringLiteral("rms"), {dRms});   // 20261012 ZJH Q6-T5
         abi::CheckItem item;
         item.strName = QStringLiteral("角度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("phi"));
         // 20260905 ZJH item.dValue 填角差（偏离参考角多少度），不是绝对角度 dPhiDeg 本身——
