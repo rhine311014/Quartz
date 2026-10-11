@@ -39,6 +39,8 @@ inline QKeySequence undo()      { return QKeySequence(Qt::CTRL | Qt::Key_Z); }
 inline QKeySequence redo()      { return QKeySequence(Qt::CTRL | Qt::Key_Y); }
 inline QKeySequence redoAlt()   { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z); }   // 另一半人的肌肉记忆
 inline QKeySequence selectAll() { return QKeySequence(Qt::CTRL | Qt::Key_A); }
+inline QKeySequence group()     { return QKeySequence(Qt::CTRL | Qt::Key_G); }          // 20261011 ZJH Q2d-T10：组合（工具流程里多选的）
+inline QKeySequence ungroup()   { return QKeySequence(Qt::CTRL | Qt::Key_U); }          // 20261011 ZJH Q2d-T10：取消组合（选中的群组）
 
 // ---- 编辑器顶栏：挂在按钮上，调机态顶栏可见才生效 ----
 inline QKeySequence trialRun()  { return QKeySequence(Qt::Key_F5); }                    // 试跑一帧
@@ -88,6 +90,8 @@ inline QVector<Binding> allBindings() {
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "重做"), redo()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "重做（另一键）"), redoAlt()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "全选"), selectAll()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "组合"), group()},
+        {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "取消组合"), ungroup()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "试跑一帧"), trialRun()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "保存"), save()},
         {Scope::NodeSetup, QCoreApplication::translate("quartz::ui::EditorKeys", "试跑"), setupRunAll()},

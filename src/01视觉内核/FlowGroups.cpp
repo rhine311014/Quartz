@@ -3,6 +3,7 @@
 
 #include "Flow.h"
 #include <QCoreApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSet>
@@ -23,13 +24,34 @@ QJsonArray groupsJson(const QVector<FlowGroup>& vecGroups) {
     return arr;
 }
 
+// 20261011 ZJH Q2d-T10：已有群组当一个点（成员 → 群组名）之后的边——组内的边去掉、组外连成员的边改连群组。
+// 凸要按收起后的样子算：两个各自凸的群组收起来也可能互为上下游（A → B、C → D，组 {A, D} 再组 {B, C}），那样排不出上下
+QVector<FlowEdge> contractedEdges(const Flow& flow, QHash<QString, QString>* pMemberToGroup) {
+    QHash<QString, QString> mapMember;   // 成员 → 群组名（一个节点只认第一个群组）
+    for (const FlowGroup& g : flowGroups(flow)) {
+        for (const QString& m : g.lstMembers) {
+            if (!mapMember.contains(m)) mapMember.insert(m, g.strName);
+        }
+    }
+    QVector<FlowEdge> vec;   // 收起后的边
+    for (const FlowEdge& e : flow.edges) {
+        FlowEdge c = e;
+        c.strFrom = mapMember.value(e.strFrom, e.strFrom);
+        c.strTo = mapMember.value(e.strTo, e.strTo);
+        if (c.strFrom == c.strTo) continue;   // 20261011 ZJH 组内的边
+        vec.push_back(c);
+    }
+    if (pMemberToGroup) *pMemberToGroup = mapMember;
+    return vec;
+}
+
 // 20261011 ZJH 从 seeds 沿边（bDown 真 = 往下游，假 = 往上游）能走到的全部节点（不含 seeds 自己，除非绕回来——有向无环图里绕不回来）
-QSet<QString> reachFrom(const Flow& flow, const QSet<QString>& seeds, bool bDown) {
+QSet<QString> reachFrom(const QVector<FlowEdge>& vecEdges, const QSet<QString>& seeds, bool bDown) {
     QSet<QString> setSeen;            // 走到过的
     QStringList lstTodo(seeds.cbegin(), seeds.cend());   // 待展开
     while (!lstTodo.isEmpty()) {
         const QString strCur = lstTodo.takeLast();
-        for (const FlowEdge& e : flow.edges) {
+        for (const FlowEdge& e : vecEdges) {
             const QString& strFrom = bDown ? e.strFrom : e.strTo;   // 沿这个方向的起点
             const QString& strTo = bDown ? e.strTo : e.strFrom;     // 终点
             if (strFrom != strCur || setSeen.contains(strTo)) continue;
@@ -93,15 +115,19 @@ bool canGroup(const Flow& flow, const QStringList& lstNodes, QString* pWhy) {
             return false;
         }
     }
-    // 20261011 ZJH 凸：组外节点不能既从成员走得到、又走得到成员——那样收成一个点以后它既在组前又在组后，排不出上下
+    // 20261011 ZJH 凸：组外节点不能既从成员走得到、又走得到成员——那样收成一个点以后它既在组前又在组后，排不出上下。
+    // Q2d-T10：按已有群组收起后的图算（已有群组当一个点；选中的都不在群组里，见上）
+    QHash<QString, QString> mapMember;   // 成员 → 群组名
+    const QVector<FlowEdge> vecEdges = contractedEdges(flow, &mapMember);
     const QSet<QString> setMembers(lst.cbegin(), lst.cend());
-    const QSet<QString> setDown = reachFrom(flow, setMembers, true);   // 成员往下能到的
-    const QSet<QString> setUp = reachFrom(flow, setMembers, false);    // 能到成员的
+    const QSet<QString> setDown = reachFrom(vecEdges, setMembers, true);   // 成员往下能到的
+    const QSet<QString> setUp = reachFrom(vecEdges, setMembers, false);    // 能到成员的
     for (const FlowNode& node : flow.nodes) {   // 20261011 ZJH 按流程顺序找第一个夹在中间的（报原因稳定）
-        if (setMembers.contains(node.strName) || !setDown.contains(node.strName) || !setUp.contains(node.strName)) continue;
+        const QString strShown = mapMember.value(node.strName, node.strName);   // 20261011 ZJH 收起后的名字（群组成员 = 群组名）
+        if (setMembers.contains(strShown) || !setDown.contains(strShown) || !setUp.contains(strShown)) continue;
         if (pWhy) {
             *pWhy = QCoreApplication::translate("FlowGroups", "「%1」夹在要组合的工具中间（它的上游和下游都有选中的工具）：组合后排不出上下——把它也选上，或先调整顺序")
-                        .arg(node.strName);
+                        .arg(strShown);
         }
         return false;
     }

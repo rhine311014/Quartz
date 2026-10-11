@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2b-T1 工具流程几何的用例：自动分层排布、直角连线、连线分类、搜索、「本轮没执行」（设计 §2）。
 // 纯函数，QCoreApplication 里跑；参数规格用 build 下真实插件（与 TestNodeRefCheck 同一种装法）
 #include <doctest/doctest.h>
+#include "FlowGroups.h"   // 20261011 ZJH Q2d-T10：群组
 #include "PluginHost.h"
 #include "ToolFlowGeometry.h"
 #include "ToolRegistry.h"
@@ -346,4 +347,39 @@ TEST_CASE("Q2d-T6 默认支从条件框底边左四分之一处出、条件支�
     CHECK(pElse->eKind == ToolEdgeKind::GateElse);
     CHECK(pPass->poly.first().x() == doctest::Approx(rcGate.left() + rcGate.width() * 0.75));
     CHECK(pElse->poly.first().x() == doctest::Approx(rcGate.left() + rcGate.width() * 0.25));
+}
+
+TEST_CASE("Q2d-T10 群组收成一个点：成员换成群组框、组内边不画、组外边连到群组框（种类照原边）；没有群组原样") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("A"), QStringLiteral("Caliper")) << mk(QStringLiteral("B"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("判定"), QStringLiteral("Judge")) << mk(QStringLiteral("X"), QStringLiteral("Blob"));
+    link(f, QStringLiteral("源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("A"));
+    link(f, QStringLiteral("A"), QStringLiteral("B"));
+    link(f, QStringLiteral("B"), QStringLiteral("判定"));
+    link(f, QStringLiteral("源"), QStringLiteral("X"));
+    link(f, QStringLiteral("X"), QStringLiteral("判定"));
+    const CollapsedFlow plain = collapseGroups(f, nullptr);
+    CHECK(plain.flow.toJson() == f.toJson());   // 20261011 ZJH 没有群组：原样
+    setFlowGroups(f, {FlowGroup{QStringLiteral("组合"), {QStringLiteral("A"), QStringLiteral("B")}}});
+    const CollapsedFlow cf = collapseGroups(f, nullptr);
+    CHECK(cf.flow.node(QStringLiteral("组合")) != nullptr);
+    CHECK(cf.flow.node(QStringLiteral("A")) == nullptr);
+    CHECK(cf.flow.node(QStringLiteral("B")) == nullptr);
+    CHECK(cf.mapMemberToGroup.value(QStringLiteral("B")) == QStringLiteral("组合"));
+    const ToolFlowLayout lay = toolFlowLayout(cf.flow);
+    REQUIRE(lay.bValid);
+    const QVector<RoutedEdge> vec = routeToolFlow(cf.flow, nullptr, lay, ToolFlowMetrics(), &cf.mapKind);
+    bool bGateIn = false;    // 20261011 ZJH 门 → 组合：照原边（门 → A）是条件门
+    bool bOut = false;       // 20261011 ZJH 组合 → 判定
+    bool bInner = false;     // 20261011 ZJH A → B 不该画
+    for (const RoutedEdge& e : vec) {
+        if (e.strFrom == QStringLiteral("门") && e.strTo == QStringLiteral("组合")) bGateIn = e.eKind == ToolEdgeKind::Gate;
+        if (e.strFrom == QStringLiteral("组合") && e.strTo == QStringLiteral("判定")) bOut = true;
+        if (e.strFrom == QStringLiteral("A") || e.strTo == QStringLiteral("B")) bInner = true;
+    }
+    CHECK(bGateIn);
+    CHECK(bOut);
+    CHECK_FALSE(bInner);
 }

@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 14:08 - Q2d-T10 群组在工具流程里
+- **修改文件**: `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/EditorKeys.h`, `src/01视觉内核/FlowGroups.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestFlowGroups.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-group.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工具流程把群组收成一个三层叠的方框（组内连线不画、组外连线改连群组框、线的种类照原来那条；收起来会成环的群组照原样画成员）；Ctrl+点多选、Ctrl+G 组合、Ctrl+U 取消组合、F2 改群组名、Del 删群组（连成员一起删，一步撤回）；右键「组合」不能组时灰掉并说原因；群组框的状态取成员里最坏的、全部没执行才打斜纹；搜成员名会选中它所在的群组；点群组框时画布选它的第一个成员。组合 / 取消 / 改名只走版面同步，不停线重建。顺带修掉 T9 的漏洞：凸性改按已有群组收起后的图算（两个各自凸的群组可能互为上下游）
+- **关联功能**: Q2d 群组
+
 ### 13:48 - Q2d-T9 群组的数据与草稿编辑
 - **修改文件**: `src/01视觉内核/FlowGroups.h/.cpp`（新）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/Solution.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/tests/TestFlowGroups.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

@@ -218,6 +218,11 @@ public:
     bool addBranch(const QString& strGate, const QString& strTarget, bool bElse, QString* pWhy);
     // 20261011 ZJH Q2d：断开条件 strGate → strTarget（条件支或默认支）
     bool removeBranch(const QString& strGate, const QString& strTarget, QString* pWhy);
+    // 20261011 ZJH Q2d-T10：群组（工具流程的 Ctrl+G / Ctrl+U、F2、Del 都走这里；一步可撤销）
+    bool groupNodes(const QStringList& lstNodes, QString* pWhy);                          // 组成一个新群组（缺省名「组合」…）
+    bool ungroupGroup(const QString& strGroup, QString* pWhy);                            // 拆开
+    bool renameGroup(const QString& strOld, const QString& strNew, QString* pWhy);         // 改群组名（不撞工具名与别的群组）
+    bool deleteGroup(const QString& strGroup, QString* pWhy);                             // 删群组 = 删全部成员（一个宏）
     bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
     const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
     void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
@@ -402,6 +407,11 @@ private:
     void showNodeIfApplied(const QString& strNode);       // 方案里有的节点给属性面板；刚拖进来的先同步进方案再给
     // 20261010 ZJH Q1-13：结构改动（加节点 / 删 / 改名 / 移动 / 停用）之前问一句：当前工位锁着就在顶栏说原因并返回真（调用方就地返回）
     bool refuseIfStructLocked();
+    // 20261011 ZJH Q2d-T10：群组的几个小帮手（都按修好的群组算：手改坏的群组，显示与编辑都不认）
+    vision::Flow draftGroupsFlow() const;                                   // 草稿流程的拷贝，群组按 sanitizeGroups 修过
+    QStringList groupMembers(const QString& strGroup) const;                // 这个名字是群组就给成员（流程顺序），不是 = 空
+    bool groupCheck(const QStringList& lstNodes, QString* pWhy) const;      // 能不能组（不写提示：右键菜单预查与 groupNodes 共用）
+    void promptRenameGroup(const QString& strGroup);                        // F2 / 右键「重命名」点在群组上：弹框问新名
     QString m_strStructLock;                              // 20261010 ZJH Q1-13：当前工位的结构锁原因（空 = 没锁；loadStation 按方案定）
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /

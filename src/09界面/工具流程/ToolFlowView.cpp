@@ -20,6 +20,7 @@
 #include <QPainterPath>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSet>
 #include <QShortcut>
 #include <QSlider>
 #include <QStackedWidget>
@@ -80,7 +81,13 @@ protected:
         setFocus(Qt::MouseFocusReason);
         if (pEvent->button() != Qt::LeftButton) return;
         const QString strNode = m_pView->nodeAt(pEvent->position());   // 20261011 ZJH 点中的工具（空白 = 空）
+        // 20261011 ZJH Q2d-T10：Ctrl+点 = 加进 / 移出多选（不换单选、不发 nodeClicked）
+        if ((pEvent->modifiers() & Qt::ControlModifier) && !strNode.isEmpty()) {
+            m_pView->toggleMulti(strNode);
+            return;
+        }
         m_pView->m_strSelected = strNode;
+        m_pView->m_lstMulti.clear();   // 20261011 ZJH Q2d-T10：普通点一下清掉多选
         update();
         emit m_pView->nodeClicked(strNode);
     }
@@ -92,14 +99,27 @@ protected:
     }
     void contextMenuEvent(QContextMenuEvent* pEvent) override {
         const QString strNode = m_pView->nodeAt(pEvent->pos());
-        if (!strNode.isEmpty() && strNode != m_pView->m_strSelected) {
+        // 20261011 ZJH Q2d-T10：右键点在多选里——保住多选（菜单要给「组合」）；点在别的工具上才按单选
+        const bool bInMulti = !strNode.isEmpty() && m_pView->m_lstMulti.contains(strNode);
+        if (!bInMulti && !strNode.isEmpty() && (strNode != m_pView->m_strSelected || !m_pView->m_lstMulti.isEmpty())) {
             m_pView->m_strSelected = strNode;   // 20261011 ZJH 右键先选中（同画布）
+            m_pView->m_lstMulti.clear();
             update();
             emit m_pView->nodeClicked(strNode);
         }
         m_pView->showContextMenu(strNode, pEvent->globalPos());
     }
     void keyPressEvent(QKeyEvent* pEvent) override {
+        // 20261011 ZJH Q2d-T10：Ctrl+G 组合多选的、Ctrl+U 拆开选中的群组
+        const QKeySequence seq(pEvent->keyCombination());
+        if (seq == keys::group()) {
+            m_pView->groupSelection();
+            return;
+        }
+        if (seq == keys::ungroup()) {
+            m_pView->ungroupSelected();
+            return;
+        }
         const QString strSel = m_pView->m_strSelected;   // 20261011 ZJH Q2b 评审 C1：拷一份（改名框是模态的，期间刷新会改 m_strSelected）
         if (!strSel.isEmpty() && pEvent->key() == Qt::Key_F2) {
             emit m_pView->renameRequested(strSel);   // 20261011 ZJH F2 改名
@@ -136,6 +156,7 @@ protected:
 
 private:
     void drawBox(QPainter& p, const QString& strNode, const ThemeTokens& t);
+    void drawGroupBox(QPainter& p, const QString& strGroup, const ThemeTokens& t);   // 20261011 ZJH Q2d-T10：群组（三层叠）
     ToolFlowView* m_pView = nullptr;   // 20261011 ZJH 所属视图（父对象）
 };
 
@@ -157,7 +178,8 @@ void ToolFlowCanvas::paintEvent(QPaintEvent*) {
     // 20261011 ZJH 先画线（方框盖在线上面）
     for (const RoutedEdge& e : m_pView->m_vecEdges) {
         if (e.poly.size() < 2) continue;
-        const bool bSel = !strSel.isEmpty() && (e.strFrom == strSel || e.strTo == strSel);   // 20261011 ZJH 选中工具的入线出线
+        // 20261011 ZJH 选中工具的入线出线（Q2d-T10：多选着不标线）
+        const bool bSel = m_pView->m_lstMulti.isEmpty() && !strSel.isEmpty() && (e.strFrom == strSel || e.strTo == strSel);
         const bool bGateLine = e.eKind == ToolEdgeKind::Gate || e.eKind == ToolEdgeKind::GateElse;   // 20261011 ZJH Q2d：条件的两支
         QColor c = bGateLine ? t.colorWarnText : t.colorTextDim;                              // 20261011 ZJH 条件的两支橙、其余灰
         if (bSel) c = t.colorPrimary;                                                         // 20261011 ZJH 选中的变蓝
@@ -187,7 +209,10 @@ void ToolFlowCanvas::paintEvent(QPaintEvent*) {
         }
     }
     // 20261011 ZJH 再画方框
-    for (const QString& strNode : m_pView->m_layout.lstOrder) drawBox(p, strNode, t);
+    for (const QString& strNode : m_pView->m_layout.lstOrder) {
+        if (m_pView->isGroup(strNode)) drawGroupBox(p, strNode, t);   // 20261011 ZJH Q2d-T10：群组框
+        else drawBox(p, strNode, t);
+    }
 }
 
 void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTokens& t) {
@@ -195,7 +220,7 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     if (!pNode) return;
     const QRectF rc = toolBoxRect(m_pView->m_layout, strNode, m_pView->m_metrics);
     const ToolInfo info = ToolCatalog::info(pNode->strType);                      // 20261011 ZJH 类别与显示名
-    const bool bSel = strNode == m_pView->m_strSelected;                           // 20261011 ZJH 选中
+    const bool bSel = m_pView->isHighlighted(strNode);                             // 20261011 ZJH 选中（Q2d-T10：多选着按多选）
     const bool bHatch = toolNotExecuted(strNode, m_pView->m_mapBriefs, m_pView->m_bHaveRun);   // 20261011 ZJH 本轮没执行
     const bool bDim = bHatch || !pNode->bEnabled;                                  // 20261011 ZJH 字发灰
     const QPainterPath path = pNode->strType == QLatin1String("Condition") ? hexagonPath(rc) : [&rc] {   // i18n: skip（类型名）
@@ -260,6 +285,85 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
             const QString strGlyph = nBadge == 1 ? QStringLiteral("✓") : (nBadge == 2 ? QStringLiteral("✕") : QStringLiteral("!"));   // i18n: skip（图标字）
             p.drawText(QRectF(ptC.x() - 6.0, ptC.y() - 6.0, 12.0, 12.0), Qt::AlignCenter, strGlyph);
         }
+    }
+}
+
+// 20261011 ZJH Q2d-T10：群组框——三层叠（后两层往右上错开、都在方框以内：连线的出点落点不被盖住）；
+// 字写群组名与成员数；状态取成员里最坏的；全部成员都没执行才打斜纹、全部停用才发灰
+void ToolFlowCanvas::drawGroupBox(QPainter& p, const QString& strGroup, const ThemeTokens& t) {
+    const QRectF rc = toolBoxRect(m_pView->m_layout, strGroup, m_pView->m_metrics);   // 20261011 ZJH 整格
+    if (rc.isEmpty()) return;
+    const QStringList lstMembers = m_pView->membersOf(strGroup);   // 20261011 ZJH 成员
+    const bool bSel = m_pView->isHighlighted(strGroup);             // 20261011 ZJH 选中
+    const bool bHatch = m_pView->shownNotExecuted(strGroup);        // 20261011 ZJH 全部没执行
+    bool bAllDisabled = !lstMembers.isEmpty();   // 20261011 ZJH 全部停用
+    int nWorst = 0;                              // 20261011 ZJH 最坏的角标（0 无 / 1 过 / 2 不过 / 3 出错——数大的坏）
+    for (const QString& m : lstMembers) {
+        const vision::FlowNode* pN = m_pView->m_flow.node(m);
+        if (!pN || pN->bEnabled) bAllDisabled = false;
+        if (!m_pView->m_bHaveRun) continue;
+        const auto it = m_pView->m_mapBriefs.constFind(m);
+        if (it != m_pView->m_mapBriefs.cend()) nWorst = std::max(nWorst, badgeOf(*it));
+    }
+    constexpr double kStep = 4.0;   // 20261011 ZJH 每层错开的距离（100% 下看得出是一摞）
+    QRectF rcFront;                 // 20261011 ZJH 最前一层
+    for (int k = 2; k >= 0; --k) {   // 20261011 ZJH 从后往前画
+        const QRectF rcK(rc.left() + k * kStep, rc.top() + (2 - k) * kStep, rc.width() - 2.0 * kStep, rc.height() - 2.0 * kStep);
+        QPainterPath path;
+        path.addRoundedRect(rcK, 6.0, 6.0);
+        p.fillPath(path, t.colorPanel);
+        if (k == 0) {
+            rcFront = rcK;
+            if (bSel) {
+                QColor cSel = t.colorPrimary;   // 20261011 ZJH 选中：同工具框的浅蓝底
+                cSel.setAlpha(90);
+                p.fillPath(path, cSel);
+            }
+            if (bHatch) {
+                QColor cHatch = t.colorTextDim;
+                cHatch.setAlpha(110);
+                p.fillPath(path, QBrush(cHatch, Qt::BDiagPattern));
+            }
+        }
+        p.setPen(QPen((bSel && k == 0) ? t.colorPrimary : t.colorBorder, (bSel && k == 0) ? 2.0 : 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(path);
+    }
+    // 20261011 ZJH 左上角小图标：两个错开的小方块（群组）
+    p.setPen(QPen(t.colorTextDim, 1.0));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(QRectF(rcFront.left() + 9.0, rcFront.top() + 11.0, 7.0, 7.0));
+    p.drawRect(QRectF(rcFront.left() + 12.0, rcFront.top() + 8.0, 7.0, 7.0));
+    // 20261011 ZJH 两行字：群组名（粗）/「群组 · n 个工具」
+    QFont fBold = font();
+    fBold.setBold(true);
+    p.setFont(fBold);
+    p.setPen((bHatch || bAllDisabled) ? t.colorTextDim : t.colorText);
+    const QFontMetricsF fmBold(fBold);
+    const QRectF rcLine1(rcFront.left() + 24.0, rcFront.top() + 2.0, rcFront.width() - 30.0, rcFront.height() / 2.0 - 2.0);
+    p.drawText(rcLine1, Qt::AlignLeft | Qt::AlignBottom, fmBold.elidedText(strGroup, Qt::ElideRight, rcLine1.width()));
+    QFont fNorm = font();
+    p.setFont(fNorm);
+    p.setPen(t.colorTextDim);
+    const QFontMetricsF fm(fNorm);
+    const QString strLine2 = bAllDisabled ? ToolFlowView::tr("群组 · %1 个工具 · 已停用").arg(lstMembers.size())
+                                          : ToolFlowView::tr("群组 · %1 个工具").arg(lstMembers.size());
+    const QRectF rcLine2(rcFront.left() + 24.0, rcFront.center().y() + 1.0, rcFront.width() - 40.0, rcFront.height() / 2.0 - 4.0);
+    p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
+    // 20261011 ZJH 右下角：成员里最坏的状态
+    if (nWorst != 0) {
+        const QColor c = nWorst == 1 ? t.colorOkText : (nWorst == 2 ? t.colorNgText : t.colorWarnText);
+        const QPointF ptC(rcFront.right() - 9.0, rcFront.bottom() - 9.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawEllipse(ptC, 6.0, 6.0);
+        p.setPen(t.colorOnAccent);
+        QFont fB = font();
+        fB.setBold(true);
+        fB.setPointSizeF(std::max(6.0, fB.pointSizeF() * 0.8));
+        p.setFont(fB);
+        const QString strGlyph = nWorst == 1 ? QStringLiteral("✓") : (nWorst == 2 ? QStringLiteral("✕") : QStringLiteral("!"));   // i18n: skip（图标字）
+        p.drawText(QRectF(ptC.x() - 6.0, ptC.y() - 6.0, 12.0, 12.0), Qt::AlignCenter, strGlyph);
     }
 }
 
@@ -410,13 +514,17 @@ void ToolFlowView::setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool b
 }
 
 void ToolFlowView::setSelectedNode(const QString& strNode) {
-    if (strNode == m_strSelected) return;   // 20261011 ZJH 没变（不重画）
-    m_strSelected = strNode;
+    const QString strShown = shownNameOf(strNode);   // 20261011 ZJH Q2d-T10：收在群组里的成员 = 它的群组框
+    if (strShown == m_strSelected) return;           // 20261011 ZJH 没变（不重画）
+    m_strSelected = strShown;
+    m_lstMulti.clear();                              // 20261011 ZJH Q2d-T10：别处换了选中，多选作废
     m_pCanvas->update();
-    if (!strNode.isEmpty()) ensureVisible(strNode);   // 20261011 ZJH 别处选中的：滚到看得见
+    if (!strShown.isEmpty()) ensureVisible(strShown);   // 20261011 ZJH 别处选中的：滚到看得见
 }
 
 void ToolFlowView::setNodeLockFn(std::function<QString(const QString& strNode)> fn) { m_fnLock = std::move(fn); }
+
+void ToolFlowView::setGroupCheckFn(std::function<QString(const QStringList& lstNodes)> fn) { m_fnGroupCheck = std::move(fn); }   // 20261011 ZJH Q2d-T10
 
 void ToolFlowView::addPage(QWidget* pPage, const QString& strTitle) {
     if (!pPage) return;
@@ -428,7 +536,7 @@ QStringList ToolFlowView::shownNodes() const { return m_layout.lstOrder; }
 
 QRectF ToolFlowView::boxOf(const QString& strNode) const { return toolBoxRect(m_layout, strNode, m_metrics); }
 
-bool ToolFlowView::notExecuted(const QString& strNode) const { return toolNotExecuted(strNode, m_mapBriefs, m_bHaveRun); }
+bool ToolFlowView::notExecuted(const QString& strNode) const { return shownNotExecuted(strNode); }   // 20261011 ZJH Q2d-T10：群组按成员
 
 bool ToolFlowView::hasEdge(const QString& strFrom, const QString& strTo) const {
     for (const RoutedEdge& e : m_vecEdges) {
@@ -440,9 +548,100 @@ bool ToolFlowView::hasEdge(const QString& strFrom, const QString& strTo) const {
 bool ToolFlowView::clickNode(const QString& strNode) {
     if (!m_layout.mapCell.contains(strNode)) return false;   // 20261011 ZJH 不在画面里
     m_strSelected = strNode;
+    m_lstMulti.clear();          // 20261011 ZJH Q2d-T10：普通点一下清掉多选（同鼠标）
     m_pCanvas->update();
     emit nodeClicked(strNode);   // 20261011 ZJH 与鼠标点同一个信号
     return true;
+}
+
+bool ToolFlowView::ctrlClickNode(const QString& strNode) {
+    if (!m_layout.mapCell.contains(strNode)) return false;   // 20261011 ZJH 不在画面里
+    toggleMulti(strNode);   // 20261011 ZJH 同鼠标 Ctrl+点
+    return true;
+}
+
+QStringList ToolFlowView::multiSelection() const { return m_lstMulti; }
+
+bool ToolFlowView::groupSelection() {
+    if (m_lstMulti.size() < 2) return false;   // 20261011 ZJH 不到两个：不发
+    const QStringList lst = m_lstMulti;         // 20261011 ZJH 拷一份再发：接收方会刷新视图（重排时改 m_lstMulti）
+    emit groupRequested(lst);
+    // 20261011 ZJH 成了 = 这几个此刻都收在同一个群组里（编辑器当场刷新了视图）；不成 = 编辑器顶栏已说原因，多选留着好改
+    const QString strGroup = m_collapsed.mapMemberToGroup.value(lst.first());
+    if (strGroup.isEmpty()) return false;
+    for (const QString& n : lst) {
+        if (m_collapsed.mapMemberToGroup.value(n) != strGroup) return false;
+    }
+    m_lstMulti.clear();
+    m_strSelected = strGroup;   // 20261011 ZJH 新群组框选中
+    m_pCanvas->update();
+    return true;
+}
+
+bool ToolFlowView::ungroupSelected() {
+    const QString strGroup = m_strSelected;   // 20261011 ZJH 拷一份（接收方刷新视图会改 m_strSelected）
+    if (!isGroup(strGroup)) return false;     // 20261011 ZJH 选中的不是群组
+    emit ungroupRequested(strGroup);
+    return !isGroup(strGroup);                // 20261011 ZJH 成了 = 它不再是群组
+}
+
+bool ToolFlowView::isGroup(const QString& strName) const { return !strName.isEmpty() && m_collapsed.mapGroupMembers.contains(strName); }
+
+QString ToolFlowView::groupRefusal() const {
+    if (m_lstMulti.size() < 2) return tr("先 Ctrl+点选至少两个工具再组合");   // 20261011 ZJH 不到两个
+    return m_fnGroupCheck ? m_fnGroupCheck(m_lstMulti) : QString();          // 20261011 ZJH 编辑器的规则（凸、不套组、锁）
+}
+
+QString ToolFlowView::anchorOf(const QString& strShown) const {
+    if (!isGroup(strShown)) return strShown;   // 20261011 ZJH 工具：就是它
+    const QStringList lstMembers = membersOf(strShown);
+    QString strErr;   // 20261011 ZJH 成环时的说明（不用）
+    const QStringList lstTopo = vision::Flow::topoOrder(m_flow, &strErr);
+    for (auto it = lstTopo.crbegin(); it != lstTopo.crend(); ++it) {
+        if (lstMembers.contains(*it)) return *it;   // 20261011 ZJH 拓扑序里最后一个成员：没有别的成员在它下游
+    }
+    return lstMembers.isEmpty() ? QString() : lstMembers.last();
+}
+
+bool ToolFlowView::isHighlighted(const QString& strShown) const {
+    if (!m_lstMulti.isEmpty()) return m_lstMulti.contains(strShown);   // 20261011 ZJH 多选着：只标多选的
+    return !strShown.isEmpty() && strShown == m_strSelected;
+}
+
+void ToolFlowView::toggleMulti(const QString& strShown) {
+    // 20261011 ZJH 第一次 Ctrl+点：先把单选的那个带进来（点一个、再 Ctrl+点别的 = 两个）
+    if (m_lstMulti.isEmpty() && !m_strSelected.isEmpty() && m_strSelected != strShown && m_layout.mapCell.contains(m_strSelected)) m_lstMulti << m_strSelected;
+    if (m_lstMulti.contains(strShown)) m_lstMulti.removeAll(strShown);
+    else m_lstMulti << strShown;
+    m_pCanvas->update();
+}
+
+bool ToolFlowView::shownNotExecuted(const QString& strShown) const {
+    if (!isGroup(strShown)) return toolNotExecuted(strShown, m_mapBriefs, m_bHaveRun);
+    for (const QString& m : membersOf(strShown)) {
+        if (!toolNotExecuted(m, m_mapBriefs, m_bHaveRun)) return false;   // 20261011 ZJH 有一个跑了：不打斜纹
+    }
+    return true;
+}
+
+QStringList ToolFlowView::searchHits() const {
+    const QString strQ = m_pFindEdit->text().trimmed();   // 20261011 ZJH 查询
+    if (strQ.isEmpty()) return {};
+    // 20261011 ZJH 按原流程找（收在群组里的成员也找得到），命中的成员换成它的群组框；群组名本身也算；按画着的顺序、去重
+    ToolFlowLayout layAll;   // 20261011 ZJH toolFlowSearch 只按 lstOrder 走：原流程的全部节点
+    for (const vision::FlowNode& n : m_flow.nodes) layAll.lstOrder << n.strName;
+    QSet<QString> setHit;
+    for (const QString& n : toolFlowSearch(layAll, m_flow, strQ, [](const QString& strType) { return trTool(ToolCatalog::info(strType).strDisplay); })) {
+        setHit.insert(shownNameOf(n));
+    }
+    for (auto it = m_collapsed.mapGroupMembers.cbegin(); it != m_collapsed.mapGroupMembers.cend(); ++it) {
+        if (it.key().contains(strQ, Qt::CaseInsensitive)) setHit.insert(it.key());
+    }
+    QStringList lst;
+    for (const QString& n : m_layout.lstOrder) {
+        if (setHit.contains(n)) lst << n;
+    }
+    return lst;
 }
 
 bool ToolFlowView::doubleClickNode(const QString& strNode) {
@@ -452,7 +651,7 @@ bool ToolFlowView::doubleClickNode(const QString& strNode) {
 }
 
 void ToolFlowView::dropTool(const QString& strType, const QString& strAnchor) {
-    emit insertRequested(strType, ToolCatalog::info(strType).strDisplay, strAnchor);   // 20261011 ZJH 显示名从目录取（同画布的拖放）
+    emit insertRequested(strType, ToolCatalog::info(strType).strDisplay, anchorOf(strAnchor));   // 20261011 ZJH 显示名从目录取（同画布的拖放）；Q2d-T10：落在群组上 = 插到群组之后
 }
 
 bool ToolFlowView::search(const QString& strQuery) {
@@ -482,9 +681,18 @@ void ToolFlowView::setZoom(double dZoom) {
 void ToolFlowView::resetZoom() { setZoom(1.0); }
 
 void ToolFlowView::relayout() {
-    m_layout = toolFlowLayout(m_flow);                                       // 20261011 ZJH 排布
-    m_vecEdges = routeToolFlow(m_flow, m_pRegistry, m_layout, m_metrics);    // 20261011 ZJH 连线
+    m_collapsed = collapseGroups(m_flow, m_pRegistry);                       // 20261011 ZJH Q2d-T10：群组收成一个点
+    m_layout = toolFlowLayout(m_collapsed.flow);                             // 20261011 ZJH 排布
+    m_vecEdges = routeToolFlow(m_collapsed.flow, m_pRegistry, m_layout, m_metrics, &m_collapsed.mapKind);   // 20261011 ZJH 连线
     m_rcBounds = toolFlowBounds(m_layout, m_vecEdges, m_metrics);            // 20261011 ZJH 外接矩形
+    // 20261011 ZJH Q2d-T10：选中与多选换成收起后的名字（成员 → 群组）；不在画面里的去掉，剩不到两个就不算多选
+    m_strSelected = shownNameOf(m_strSelected);
+    QStringList lstMulti;
+    for (const QString& n : m_lstMulti) {
+        const QString strShown = shownNameOf(n);
+        if (m_layout.mapCell.contains(strShown) && !lstMulti.contains(strShown)) lstMulti << strShown;
+    }
+    m_lstMulti = lstMulti.size() >= 2 ? lstMulti : QStringList();
     applyZoom();
 }
 
@@ -508,8 +716,8 @@ void ToolFlowView::openFindBar(bool bOpen) {
 }
 
 void ToolFlowView::runSearch() {
-    // 20261011 ZJH 按排布顺序找（类型显示名按界面语言）
-    m_lstHits = toolFlowSearch(m_layout, m_flow, m_pFindEdit->text(), [](const QString& strType) { return trTool(ToolCatalog::info(strType).strDisplay); });
+    // 20261011 ZJH 按排布顺序找（类型显示名按界面语言；Q2d-T10：成员命中算它的群组）
+    m_lstHits = searchHits();
     m_nHit = m_lstHits.isEmpty() ? -1 : 0;
     if (m_nHit >= 0) {
         selectHit();
@@ -521,7 +729,7 @@ void ToolFlowView::runSearch() {
 void ToolFlowView::refreshHits() {
     // 20261011 ZJH 当前命中的名字（没有就用选中的）：重算之后按名字找回它的下标
     const QString strCur = (m_nHit >= 0 && m_nHit < m_lstHits.size()) ? m_lstHits.at(m_nHit) : m_strSelected;
-    m_lstHits = toolFlowSearch(m_layout, m_flow, m_pFindEdit->text(), [](const QString& strType) { return trTool(ToolCatalog::info(strType).strDisplay); });
+    m_lstHits = searchHits();   // 20261011 ZJH Q2d-T10：成员命中算它的群组
     m_nHit = static_cast<int>(m_lstHits.indexOf(strCur));
     m_pFindCount->setText(m_nHit >= 0 ? QStringLiteral("%1/%2").arg(m_nHit + 1).arg(m_lstHits.size())          // i18n: skip（计数）
                                       : QStringLiteral("0/%1").arg(m_lstHits.size()));                         // i18n: skip（计数）
@@ -588,6 +796,19 @@ int ToolFlowView::edgeKindOf(const QString& strFrom, const QString& strTo) const
 
 void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGlobal) {
     QMenu menu(this);
+    // 20261011 ZJH Q2d-T10：多选着（右键点在多选里或空白处）：最上面「组合」，不能组就灰掉、悬停说原因
+    if (m_lstMulti.size() >= 2 && (strNode.isEmpty() || m_lstMulti.contains(strNode))) {
+        const QString strWhy = groupRefusal();   // 20261011 ZJH 空 = 能组
+        QAction* pGroup = menu.addAction(tr("组合"), this, [this] { groupSelection(); });
+        pGroup->setShortcut(keys::group());
+        pGroup->setEnabled(strWhy.isEmpty());
+        if (!strWhy.isEmpty()) {
+            pGroup->setToolTip(strWhy);
+            menu.setToolTipsVisible(true);
+        }
+        menu.addSeparator();
+    }
+    const QString strAnchor = anchorOf(strNode);   // 20261011 ZJH Q2d-T10：右键在群组上 = 插到群组之后（它最下游的成员下面）
     // 20261011 ZJH 「插入工具 ▸ 类别 ▸ 工具」：只列这台机器装了的、缺省不藏的；插到右键的那个工具下方（空白 = 最后）
     QMenu* pIns = menu.addMenu(tr("插入工具"));
     QMap<int, QMenu*> mapCat;   // 20261011 ZJH 类别 → 子菜单（按类别枚举顺序）
@@ -598,10 +819,29 @@ void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGloba
         if (!pCat) pCat = new QMenu(ToolCatalog::categoryName(info.category), pIns);
         const QString strType = info.strType;
         const QString strDisplay = info.strDisplay;
-        pCat->addAction(trTool(info.strDisplay), this, [this, strType, strDisplay, strNode] { emit insertRequested(strType, strDisplay, strNode); });
+        pCat->addAction(trTool(info.strDisplay), this, [this, strType, strDisplay, strAnchor] { emit insertRequested(strType, strDisplay, strAnchor); });
     }
     for (QMenu* pCat : mapCat) pIns->addMenu(pCat);
     pIns->setEnabled(!mapCat.isEmpty());
+    // 20261011 ZJH Q2d-T10：群组框：取消组合、改群组名、删群组（删全部成员，一步撤回）；有成员锁着就不许删
+    if (isGroup(strNode)) {
+        QString strLock;   // 20261011 ZJH 第一个锁着的成员的原因
+        for (const QString& m : membersOf(strNode)) {
+            if (strLock.isEmpty()) strLock = lockOf(m);
+        }
+        menu.addSeparator();
+        menu.addAction(tr("取消组合"), this, [this, strNode] { emit ungroupRequested(strNode); })->setShortcut(keys::ungroup());
+        menu.addAction(tr("重命名"), this, [this, strNode] { emit renameRequested(strNode); })->setShortcut(keys::rename());
+        QAction* pDelGroup = menu.addAction(tr("删除群组"), this, [this, strNode] { emit deleteRequested(strNode); });
+        pDelGroup->setShortcut(keys::remove());
+        pDelGroup->setEnabled(strLock.isEmpty());
+        if (!strLock.isEmpty()) {
+            pDelGroup->setToolTip(strLock);
+            menu.setToolTipsVisible(true);
+        }
+        menu.exec(ptGlobal);
+        return;
+    }
     if (!strNode.isEmpty()) {
         const vision::FlowNode* pNode = m_flow.node(strNode);
         const bool bLocked = !lockOf(strNode).isEmpty();   // 20261011 ZJH 锁着：结构动作灰掉（参数照改）

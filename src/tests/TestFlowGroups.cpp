@@ -148,3 +148,22 @@ TEST_CASE("Q2d-T9 方案：版面同步把群组一并抄过去（不走 replace
     CHECK(groupOf(sol.station(QStringLiteral("工位1"))->flow, QStringLiteral("X")) == QStringLiteral("组合"));
     CHECK(sol.isDirty());
 }
+
+TEST_CASE("Q2d-T10 凸按收起后的样子算：已有群组当一个点——两个各自凸的群组不能互为上下游（收起来成环）") {
+    // 20261011 ZJH A → B、C → D，再无别的边：{A, D} 凸、{B, C} 单看也凸；可两组都收起来就是 G1 → G2（A → B）且 G2 → G1（C → D）
+    Flow f;
+    f.nodes << gmk(QStringLiteral("A"), QStringLiteral("Caliper")) << gmk(QStringLiteral("B"), QStringLiteral("Caliper"))
+            << gmk(QStringLiteral("C"), QStringLiteral("Caliper")) << gmk(QStringLiteral("D"), QStringLiteral("Caliper"));
+    f.edges << FlowEdge{QStringLiteral("A"), QStringLiteral("B")} << FlowEdge{QStringLiteral("C"), QStringLiteral("D")};
+    REQUIRE(canGroup(f, {QStringLiteral("A"), QStringLiteral("D")}, nullptr));
+    setFlowGroups(f, {FlowGroup{QStringLiteral("组合"), {QStringLiteral("A"), QStringLiteral("D")}}});
+    QString strWhy;
+    CHECK_FALSE(canGroup(f, {QStringLiteral("B"), QStringLiteral("C")}, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("组合")));   // 20261011 ZJH 点名夹在中间的是那个群组
+    // 20261011 ZJH 不相干的两个照样能组（收起后不成环）
+    Flow g;
+    g.nodes = f.nodes;
+    g.edges << FlowEdge{QStringLiteral("A"), QStringLiteral("B")} << FlowEdge{QStringLiteral("B"), QStringLiteral("C")};
+    setFlowGroups(g, {FlowGroup{QStringLiteral("组合"), {QStringLiteral("A"), QStringLiteral("B")}}});
+    CHECK(canGroup(g, {QStringLiteral("C"), QStringLiteral("D")}, nullptr));
+}
