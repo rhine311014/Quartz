@@ -46,6 +46,12 @@ struct FlowEdge {
     bool isElse() const { return strBranch == QLatin1String(kBranchElse); }   // 20261011 ZJH 是不是默认支
 };
 
+// 20261011 ZJH Q2d：拆门图（引擎算输出节点的支配点、体检查汇合读分支）里门的两个出口点——门名 + 0x1f + pass / else。
+// 门的普通出边从「门·条件」出，默认支从「门·默认」出。0x1f 是控制字符，不会出现在节点名里，与真节点不会撞名
+QString gateExitPoint(const QString& strGate, bool bElse);
+// 20261011 ZJH Q2d：拆开一个出口点；strPoint 是真节点名（不是出口点）时返回假、不动输出
+bool parseGateExitPoint(const QString& strPoint, QString* pGate, bool* pbElse);
+
 // 20260903 ZJH DAG 数据模型（spec §5.4）：连线只定执行顺序，数据一律走结果表。validate 检查无环、名字唯一、类型已注册；
 // v1 界面把拓扑序渲染成工具链列表，画布后期读同一模型
 class Flow {

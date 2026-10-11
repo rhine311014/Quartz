@@ -24,6 +24,18 @@ const QString kBranch = QStringLiteral("branch");
 const QLatin1String kConditionTypeName("Condition");
 }
 
+QString gateExitPoint(const QString& strGate, bool bElse) {
+    return strGate + QChar(0x1f) + (bElse ? QStringLiteral("else") : QStringLiteral("pass"));   // 20261011 ZJH 门名 + 分隔 + 哪一支
+}
+
+bool parseGateExitPoint(const QString& strPoint, QString* pGate, bool* pbElse) {
+    const qsizetype nSep = strPoint.indexOf(QChar(0x1f));   // 20261011 ZJH 出口点带分隔符；真节点名没有
+    if (nSep < 0) return false;
+    if (pGate) *pGate = strPoint.left(nSep);
+    if (pbElse) *pbElse = strPoint.mid(nSep + 1) == QLatin1String("else");
+    return true;
+}
+
 bool FlowNode::paramLocked(const QString& strKey) const {
     const QJsonArray arr = extra.value(QLatin1String(kLockedParamsKey)).toArray();   // 20261010 ZJH 锁定清单（没有 = 空数组）
     for (const QJsonValue& v : arr) {

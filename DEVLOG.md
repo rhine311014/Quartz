@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:47 - Q2d-T3 体检认默认支
+- **修改文件**: `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/Flow.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`
+- **修改类型**: 修改
+- **修改内容**: 门的出口点名收进 Flow.h（gateExitPoint / parseGateExitPoint，引擎与体检共用）；编辑期体检的支配集按拆门图逐边算，汇合读分支改看门的出口点——if / else 两支汇合后读其中一支的数据报错（原先漏报、运行时每件配置错），默认支里读同一支不报；连出默认支的门不算孤门（它不放行的件有默认支接住），不再提醒判定 / 发送收不到数据
+- **关联功能**: Q2d 条件的默认支
+
 ### 12:44 - Q2d-T2 引擎认默认支
 - **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/tests/TestCondElse.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 修改 / 新增

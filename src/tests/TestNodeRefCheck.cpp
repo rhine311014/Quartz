@@ -900,6 +900,67 @@ TEST_CASE("④ 体检: 孤门管着 PLC 写 / 发送结果 / 全部判定——�
     CHECK_MESSAGE(find(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) != nullptr, dump(vec).toStdString());
 }
 
+// 20261011 ZJH Q2d-T3：条件 → 预处理A（条件支）/ 预处理B（默认支）→ 两支汇合到读者
+Flow ifElseRead() {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("预处理A"), QStringLiteral("Preprocess")) << mk(QStringLiteral("预处理B"), QStringLiteral("Preprocess"))
+            << mk(QStringLiteral("读者"), QStringLiteral("Preprocess"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("value"), QStringLiteral("a.bmp"));
+    f.node(QStringLiteral("预处理A"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    f.node(QStringLiteral("预处理B"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("预处理A"));
+    f.edges << FlowEdge{QStringLiteral("门"), QStringLiteral("预处理B"), QString::fromLatin1(kBranchElse)};
+    link(f, QStringLiteral("预处理A"), QStringLiteral("读者"));
+    link(f, QStringLiteral("预处理B"), QStringLiteral("读者"));
+    return f;
+}
+
+TEST_CASE("Q2d-T3 体检拆门：if / else 汇合后读条件支的数据报错——门不成立时那一支不走、读不到") {
+    Flow f = ifElseRead();
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理A.image"));
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* p = find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch);
+    REQUIRE_MESSAGE(p != nullptr, dump(vec).toStdString());   // 20261011 ZJH 原先：门支配读者（两支都经过它），不报——运行时却每件配置错
+    CHECK(p->level == RefIssueLevel::Error);
+    CHECK(p->strText.contains(QStringLiteral("「门」")));
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理B.image"));   // 20261011 ZJH 读默认支那头：同样报
+    vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) != nullptr, dump(vec).toStdString());
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));   // 20261011 ZJH 读门之前的：不报
+    vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+}
+
+TEST_CASE("Q2d-T3 体检拆门：默认支里读同一支的数据不报") {
+    Flow f = ifElseRead();
+    f.edges.removeIf([](const FlowEdge& e) { return e.strFrom == QStringLiteral("预处理A") && e.strTo == QStringLiteral("读者"); });   // 20261011 ZJH 读者只从默认支来
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理B.image"));
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch) == 0, dump(vec).toStdString());
+}
+
+TEST_CASE("Q2d-T3 体检：带默认支的门不算孤门——它不放行的件走默认支，条件支上的判定 / 发送不提醒") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("判定"), QStringLiteral("Judge")) << mk(QStringLiteral("发送"), QStringLiteral("SendResult"))
+            << mk(QStringLiteral("兜底判定"), QStringLiteral("Judge"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("op"), QStringLiteral("equals"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("source"), QStringLiteral("图像源.sourceFile"));
+    f.node(QStringLiteral("门"))->params.set(QStringLiteral("value"), QStringLiteral("a.bmp"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("判定"));
+    link(f, QStringLiteral("判定"), QStringLiteral("发送"));
+    f.edges << FlowEdge{QStringLiteral("门"), QStringLiteral("兜底判定"), QString::fromLatin1(kBranchElse)};
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("发送"), QString(), RefIssueCode::GateStarvesOutput) == 0, dump(vec).toStdString());
+    CHECK(countOf(vec, QStringLiteral("判定"), QString(), RefIssueCode::GateStarvesOutput) == 0);
+    CHECK(countOf(vec, QStringLiteral("兜底判定"), QString(), RefIssueCode::GateStarvesOutput) == 0);
+}
+
 TEST_CASE("④ 复查 R1: 「总是执行」的条件从不关门——汇合读它那一支不报（引擎永远不会让那一支不适用）；停用的照报") {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))

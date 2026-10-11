@@ -37,12 +37,6 @@ bool isOutputType(const QString& strType) {
     return strType == QLatin1String("PlcWrite") || strType == QLatin1String("SendResult");
 }
 
-// 20261011 ZJH Q2d：拆门图里门的两个出口点——门名 + 0x1f + pass / else。普通出边从「门·条件」（pass）出，默认支从「门·默认」（else）出。
-// 0x1f 是控制字符，不会出现在节点名里（改名框与方案校验都不收控制字符），不会和真节点撞名
-QString gatePoint(const QString& strGate, bool bElse) {
-    return strGate + QChar(0x1f) + (bElse ? QStringLiteral("else") : QStringLiteral("pass"));
-}
-
 // 20260927 ZJH ④ 条件节点的这种写法看不看条件源（比较类才看；「总是执行」不看、也不进落空分组）
 bool gateUsesSource(const QString& strOp) {
     return strOp == QLatin1String("isTrue") || strOp == QLatin1String("isFalse")
@@ -218,7 +212,7 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
             QSet<QString> setVia = itPred.value();   // 20261011 ZJH Q2d：经这条边来的支配集
             const auto itPredTool = inst.tools.find(strPred);
             if (itPredTool != inst.tools.end() && itPredTool->second && itPredTool->second->typeName() == QLatin1String(kConditionType)) {
-                setVia.insert(gatePoint(strPred, setElseIn.contains(strPred)));   // 20261011 ZJH 前驱是门：这条边走的出口点
+                setVia.insert(gateExitPoint(strPred, setElseIn.contains(strPred)));   // 20261011 ZJH 前驱是门：这条边走的出口点（Flow.h）
             }
             if (bFirst) { setDom = setVia; bFirst = false; }
             else setDom.intersect(setVia);
@@ -232,7 +226,7 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
             if (strD == strName) continue;
             if (setDom.contains(strD)) lstStrict << strD;
             for (const bool bElse : {false, true}) {   // 20261011 ZJH Q2d：门的出口点紧跟在门后面
-                const QString strPoint = gatePoint(strD, bElse);
+                const QString strPoint = gateExitPoint(strD, bElse);
                 if (setDom.contains(strPoint)) lstStrict << strPoint;
             }
         }
@@ -630,15 +624,14 @@ QString FlowRun::deadCauseVia(const QString& strPred, const QString& strNode) co
 }
 
 bool FlowRun::dominatorClosed(const QString& strDom, QString* pCause) const {
-    const qsizetype nSep = strDom.indexOf(QChar(0x1f));   // 20261011 ZJH 门的出口点带分隔符（gatePoint）
-    if (nSep < 0) {
+    QString strGate;      // 20261011 ZJH 出口点所属的门
+    bool bElse = false;   // 20261011 ZJH 是默认支的出口点
+    if (!parseGateExitPoint(strDom, &strGate, &bElse)) {
         // 20261011 ZJH 真节点只在不适用时算关：门本体「关着」关的是它的条件支，由「门·条件」这个点管；if / else 汇合后的输出不受门开关影响
         if (!m_setDead.contains(strDom)) return false;
         *pCause = m_setClosedGate.contains(strDom) ? m_mapGateCause.value(strDom) : m_mapDeadCause.value(strDom);   // 原措辞优先级
         return true;
     }
-    const QString strGate = strDom.left(nSep);                                 // 门名
-    const bool bElse = strDom.mid(nSep + 1) == QLatin1String("else");          // 默认支的出口点
     if (bElse ? !m_setOpenGate.contains(strGate) : !m_setClosedGate.contains(strGate)) return false;
     *pCause = bElse ? QStringLiteral("不适用：条件「%1」成立，默认支不走").arg(strGate) : m_mapGateCause.value(strGate);
     return true;

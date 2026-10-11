@@ -641,14 +641,21 @@ struct Checker {
         QStringList lstOrder;
         for (int i = 0; i < mapOrder.size(); ++i) lstOrder << QString();
         for (auto it = mapOrder.cbegin(); it != mapOrder.cend(); ++it) lstOrder[it.value()] = it.key();   // 下标 → 名字
+        // 20261011 ZJH Q2d：按「拆门图」算（与引擎 FlowInstance::outputDominators 同口径）——经一条边来的支配集 = 前驱的支配集 +
+        //（前驱是条件时）这条边走的出口点（普通出边「门·条件」、默认支「门·默认」）。入边先按终点归拢：要知道每条边是不是默认支
+        QHash<QString, QVector<const FlowEdge*>> mapIn;
+        for (const FlowEdge& e : flow.edges) mapIn[e.strTo].push_back(&e);
         for (const QString& strNode : lstOrder) {
             QSet<QString> set;
             bool bFirst = true;
-            for (const QString& strPred : flow.predecessors(strNode)) {
-                const auto itPred = mapDom.constFind(strPred);
+            for (const FlowEdge* pE : mapIn.value(strNode)) {
+                const auto itPred = mapDom.constFind(pE->strFrom);
                 if (itPred == mapDom.cend()) continue;
-                if (bFirst) { set = itPred.value(); bFirst = false; }
-                else set.intersect(itPred.value());
+                QSet<QString> setVia = itPred.value();   // 20261011 ZJH 经这条边来的支配集
+                const FlowNode* pFrom = flow.node(pE->strFrom);
+                if (pFrom && pFrom->strType == QLatin1String("Condition")) setVia.insert(gateExitPoint(pE->strFrom, pE->isElse()));
+                if (bFirst) { set = setVia; bFirst = false; }
+                else set.intersect(setVia);
             }
             set.insert(strNode);
             mapDom.insert(strNode, set);
@@ -664,6 +671,10 @@ struct Checker {
     // 孤门：会关门（比较类）的条件，且流程里没有同源（条件源去空白后相同）的兄弟条件——它不放行的件没有别的支接住
     bool lonelyGate(const FlowNode& g) const {
         if (!isComparingOp(gateParam(g, QStringLiteral("op")))) return false;   // 「总是执行」不关门
+        // 20261011 ZJH Q2d：连出默认支的门不算孤门——它不放行的件走默认支，有支接住
+        for (const FlowEdge& e : flow.edges) {
+            if (e.strFrom == g.strName && e.isElse()) return false;
+        }
         const QString strSource = gateParam(g, QStringLiteral("source")).trimmed();
         for (const FlowNode& other : flow.nodes) {
             if (other.strName == g.strName || other.strType != QLatin1String("Condition")) continue;
@@ -861,12 +872,19 @@ struct Checker {
                     if (!ancestorsOf(n.strName).contains(t.strNode)) continue;   // 不是上游：已按「跑在后面 / 没连线」报过，不重复
                     const auto itDomD = mapDom.constFind(t.strNode);
                     if (itDomD == mapDom.cend()) continue;
-                    for (const QString& strGate : itDomD.value()) {
-                        if (strGate == t.strNode || setDomN.contains(strGate)) continue;   // 读条件自己的输出 / 本节点也归它管：没问题
+                    for (const QString& strPoint : itDomD.value()) {
+                        // 20261011 ZJH Q2d：看门的出口点（拆门图）。真节点不看：门本体「关」关的是它的某一支，由那一支的出口点管——
+                        // 原来看门本体，if / else 两支汇合后的节点也归门管（两条来路都经过门），读其中一支的数据漏报，运行时每件配置错
+                        QString strGate;      // 出口点所属的门
+                        bool bElse = false;   // 是不是默认支那个出口点
+                        if (!parseGateExitPoint(strPoint, &strGate, &bElse)) continue;
+                        if (strGate == t.strNode || setDomN.contains(strPoint)) continue;   // 读条件自己的输出 / 本节点也归这一支管：没问题
                         const FlowNode* pGate = flow.node(strGate);
                         if (!pGate || pGate->strType != QLatin1String("Condition")) continue;
-                        // 20260928 ZJH ④ 终审复查 R1：启用的「总是执行」从不关门（引擎永远不会让它那一支不适用），不报；停用的每件都关，照报
-                        if (pGate->bEnabled && !isComparingOp(gateParam(*pGate, QStringLiteral("op")))) continue;
+                        // 20260928 ZJH ④ 终审复查 R1：启用的「总是执行」从不关门（引擎永远不会让它那一支不适用），不报；停用的每件都关，照报。
+                        // 20261011 ZJH Q2d：默认支反过来——停用的门每件都走默认支（从不关），不报；启用的「总是执行」默认支永远不走，照报
+                        if (!bElse && pGate->bEnabled && !isComparingOp(gateParam(*pGate, QStringLiteral("op")))) continue;
+                        if (bElse && !pGate->bEnabled) continue;
                         add(n.strName, slot.strKey, RefIssueCode::JoinReadsBranch,
                             QCoreApplication::translate("NodeRefCheck", "「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
                                            "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate),
