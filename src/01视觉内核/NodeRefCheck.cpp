@@ -890,10 +890,13 @@ struct Checker {
                         // 20261011 ZJH Q2d：默认支反过来——停用的门每件都走默认支（从不关），不报；启用的「总是执行」默认支永远不走，照报
                         if (!bElse && pGate->bEnabled && !isComparingOp(gateParam(*pGate, QStringLiteral("op")))) continue;
                         if (bElse && !pGate->bEnabled) continue;
-                        add(n.strName, slot.strKey, RefIssueCode::JoinReadsBranch,
-                            QCoreApplication::translate("NodeRefCheck", "「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
-                                           "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate),
-                            t.strNode, t.strField);
+                        // 20261011 ZJH Q2d 评审 A-M1：默认支那头反过来——门放行时默认支不走，读不到的是「放行时」（原来两头写同一句，说反了）
+                        const QString strText = bElse
+                            ? QCoreApplication::translate("NodeRefCheck", "「%1」在条件「%2」的默认支上，本节点不在这一支（有不经过它的来路）：「%2」放行时读不到——"
+                                                           "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate)
+                            : QCoreApplication::translate("NodeRefCheck", "「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——"
+                                                           "删掉从分支连来的线，或在每支里各放一个").arg(t.strNode, strGate);
+                        add(n.strName, slot.strKey, RefIssueCode::JoinReadsBranch, strText, t.strNode, t.strField);
                         break;   // 一个目标报一次
                     }
                 }

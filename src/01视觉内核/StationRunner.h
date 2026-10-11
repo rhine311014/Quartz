@@ -255,7 +255,8 @@ private:
     std::atomic<qint64>                        m_nWaitDeadlineUs{0};
     std::atomic<quint64>                       m_nRunSeq{0};
     // 20260913 ZJH HC6-T5：本次软触发挂的件号，被随后那一轮取走（exchange 成 0，只用一次）。
-    // 与 m_nWaitDeadlineUs 一样在抢等帧位**之前**写：工作线程只有看到 waiting=true 才会去读它
+    // 与 m_nWaitDeadlineUs 一样在置等帧位**之前**写：工作线程只有看到 waiting=true 才会去读它
+    // （20261011 ZJH Q2d 评审 A-C1：softTrigger 在请求锁里判忙再写——忙的时候一个字节都不写）
     std::atomic<quint64>                       m_nPendingPartNo{0};
     // 20260905 ZJH S2-b Task 3：软触发超时 Warn 节流，键="timeout:"+工位名，窗口 1 s（见 publishTimeout()/runOne()
     // 用法）。LogThrottle 类注释「不加锁」要求单线程独占访问——publishTimeout()/runOne() 都只在工作线程调用

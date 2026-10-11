@@ -1246,3 +1246,19 @@ TEST_CASE("P5e 体检: 计算规则与计算节点同一份解析——名字重
     // 别处写错（缺名字）的那条照样查引用：标量处接多值字段也报
     CHECK_MESSAGE(find(vec, QStringLiteral("计算"), QStringLiteral("rules"), RefIssueCode::KindList) != nullptr, strAll.toStdString());
 }
+
+TEST_CASE("Q2d 评审 A-M1：汇合读默认支那头，说明写「放行时读不到」；读条件支那头写「不放行时读不到」") {
+    Flow f = ifElseRead();
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理B.image"));   // 20261011 ZJH 默认支那头
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* p = find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch);
+    REQUIRE_MESSAGE(p != nullptr, dump(vec).toStdString());
+    CHECK_MESSAGE(p->strText.contains(QStringLiteral("放行时读不到")), p->strText.toStdString());
+    CHECK_MESSAGE(!p->strText.contains(QStringLiteral("不放行时")), p->strText.toStdString());   // 20261011 ZJH 原来写反了
+    CHECK(p->strText.contains(QStringLiteral("默认支")));
+    f.node(QStringLiteral("读者"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理A.image"));   // 20261011 ZJH 条件支那头
+    vec = checkNodeRefs(f, reg());
+    p = find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch);
+    REQUIRE_MESSAGE(p != nullptr, dump(vec).toStdString());
+    CHECK_MESSAGE(p->strText.contains(QStringLiteral("不放行时读不到")), p->strText.toStdString());
+}

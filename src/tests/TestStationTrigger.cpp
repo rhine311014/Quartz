@@ -269,3 +269,109 @@ TEST_CASE("Q2d-T7 试跑只记录「本来要触发谁」，不真触发；接�
     CHECK_FALSE(strErr.isEmpty());
     CHECK(quartz::link::isMasterOnlyTool(QString::fromLatin1(kTriggerStationType)));
 }
+
+TEST_CASE("Q2d 评审 A-C1：目标正在等帧时再触发它——收不下，也不改写它正在等的那一件的件号") {
+    REQUIRE(HalconEngine::init(nullptr));
+    TrigRecords rec;   // 20261011 ZJH 回调写入目标声明在装配器之前
+    SolutionAssembler assembler(trigRegistry(), &trigCamHost());
+    Solution sol = twoStations();
+    sol.station(QStringLiteral("工位B"))->nTriggerTimeoutMs = 300;   // 20261011 ZJH 等帧超时短：用超时那条记录看件号
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(rec.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pB = assembler.runner(QStringLiteral("工位B"));
+    REQUIRE(pB != nullptr);
+    pB->setTriggerFn([] { return true; });   // 20261011 ZJH 相机不出帧：B 真在等第 41 件的帧（忙）
+    REQUIRE(waitFor([&] { return pB->softTrigger(41); }, 3000));
+    CHECK_FALSE(pB->softTrigger(42));          // 20261011 ZJH 忙：不收
+    RunRecord rb;
+    CHECK(waitFor([&] { return rec.has(QStringLiteral("工位B"), 41, &rb); }, 3000));   // 20261011 ZJH 超时那条记的还是第 41 件
+    CHECK_FALSE(rec.has(QStringLiteral("工位B"), 42));                                 // 20261011 ZJH 原来：输家把件号盖成 42
+    assembler.stopAll();
+}
+
+TEST_CASE("Q2d 评审 A-I1：方案原有一个触发问题时，改流程带进的新成环照样拒；只给出问题的触发节点改名不算新问题") {
+    Solution sol = twoStations();
+    sol.station(QStringLiteral("工位A"))->flow.node(QStringLiteral("触发"))->params.set(QStringLiteral("target"), QStringLiteral("没有这个"));   // 20261011 ZJH 原有问题
+    FlowNode t2;   // 20261011 ZJH 工位A 再放一个合法的：触发工位B
+    t2.strName = QStringLiteral("触发2");
+    t2.strType = QString::fromLatin1(kTriggerStationType);
+    t2.params.set(QStringLiteral("target"), QStringLiteral("工位B"));
+    sol.station(QStringLiteral("工位A"))->flow.nodes << t2;
+    REQUIRE(sol.stationTriggerProblem().contains(QStringLiteral("没有这个")));
+    // 20261011 ZJH ① 工位B 加一个指回工位A 的：成环（新问题）——要拒，即使第一条问题还是那个原有的
+    Flow flowB = sol.station(QStringLiteral("工位B"))->flow;
+    FlowNode back;
+    back.strName = QStringLiteral("回触发");
+    back.strType = QString::fromLatin1(kTriggerStationType);
+    back.params.set(QStringLiteral("target"), QStringLiteral("工位A"));
+    flowB.nodes << back;
+    QString strErr;
+    CHECK_FALSE(sol.replaceFlow(QStringLiteral("工位B"), flowB, trigRegistry(), &strErr));
+    CHECK_MESSAGE(strErr.contains(QStringLiteral("成环")), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("工位B"))->flow.nodes.size() == 1);   // 20261011 ZJH 一个字节没动
+    // 20261011 ZJH ② 只给出问题的那个节点改名：问题还是同一个（目标不在），不是这次带进来的——放行
+    Flow flowA = sol.station(QStringLiteral("工位A"))->flow;
+    flowA.node(QStringLiteral("触发"))->strName = QStringLiteral("触发X");
+    for (FlowEdge& e : flowA.edges) {
+        if (e.strFrom == QStringLiteral("触发")) e.strFrom = QStringLiteral("触发X");
+        if (e.strTo == QStringLiteral("触发")) e.strTo = QStringLiteral("触发X");
+    }
+    CHECK_MESSAGE(sol.replaceFlow(QStringLiteral("工位A"), flowA, trigRegistry(), &strErr), strErr.toStdString());
+    // 20261011 ZJH ③ 改目标：改到另一个不在的工位是新问题（目标换了）——拒并点名；改成合法的目标（修好它）放行
+    CHECK_FALSE(sol.setParam(QStringLiteral("工位A"), QStringLiteral("触发X"), QStringLiteral("target"), QStringLiteral("也没有"), trigRegistry(), &strErr));
+    CHECK_MESSAGE(strErr.contains(QStringLiteral("也没有")), strErr.toStdString());
+    CHECK_MESSAGE(sol.setParam(QStringLiteral("工位A"), QStringLiteral("触发X"), QStringLiteral("target"), QStringLiteral("工位B"), trigRegistry(), &strErr),
+                  strErr.toStdString());
+    CHECK(sol.stationTriggerProblem().isEmpty());   // 20261011 ZJH 修好了
+}
+
+TEST_CASE("Q2d 评审 A-I2：触发目标与本工位共用相机——方案检查点名（目标会让相机再拍一张，本工位下一件拿到陈帧）") {
+    Solution sol = twoStations();
+    sol.station(QStringLiteral("工位B"))->lstCameras = {QStringLiteral("CamA")};   // 20261011 ZJH B 也用 CamA
+    const QString strProblem = sol.stationTriggerProblem();
+    CHECK_MESSAGE(strProblem.contains(QStringLiteral("共用相机")), strProblem.toStdString());
+    CHECK(strProblem.contains(QStringLiteral("CamA")));
+    // 20261011 ZJH 改流程时就拒：本来不共用、改目标指到共用相机的工位
+    Solution sol2 = twoStations();
+    sol2.station(QStringLiteral("工位A"))->flow.node(QStringLiteral("触发"))->params.set(QStringLiteral("target"), QString());
+    sol2.station(QStringLiteral("工位B"))->lstCameras = {QStringLiteral("CamA")};
+    REQUIRE(sol2.stationTriggerProblem().isEmpty());
+    QString strErr;
+    CHECK_FALSE(sol2.setParam(QStringLiteral("工位A"), QStringLiteral("触发"), QStringLiteral("target"), QStringLiteral("工位B"), trigRegistry(), &strErr));
+    CHECK_MESSAGE(strErr.contains(QStringLiteral("共用相机")), strErr.toStdString());
+}
+
+TEST_CASE("Q2d 评审 A-M6：触发工位挂在默认支上——条件放行时它不跑、不触发目标") {
+    REQUIRE(HalconEngine::init(nullptr));
+    TrigRecords rec;
+    SolutionAssembler assembler(trigRegistry(), &trigCamHost());
+    Solution sol = twoStations();
+    // 20261011 ZJH 工位A：模板 → 门（总是放行）→（默认支）触发
+    Flow& flowA = sol.station(QStringLiteral("工位A"))->flow;
+    FlowNode gate;
+    gate.strName = QStringLiteral("门");
+    gate.strType = QStringLiteral("Condition");
+    gate.params.set(QStringLiteral("op"), QStringLiteral("always"));
+    flowA.nodes.insert(1, gate);
+    flowA.edges.clear();
+    flowA.edges << FlowEdge{QStringLiteral("模板"), QStringLiteral("门")} << FlowEdge{QStringLiteral("门"), QStringLiteral("触发"), QString::fromLatin1(kBranchElse)};
+    SimCameraConfig camTemplate;
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(rec.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pA = assembler.runner(QStringLiteral("工位A"));
+    REQUIRE(pA != nullptr);
+    REQUIRE(waitFor([&] { return pA->softTrigger(45); }, 3000));
+    RunRecord ra;
+    REQUIRE(waitFor([&] { return rec.has(QStringLiteral("工位A"), 45, &ra); }, 5000));
+    const NodeReport* pTrig = nodeOf(ra, QStringLiteral("触发"));
+    REQUIRE(pTrig != nullptr);
+    CHECK(pTrig->status == quartz::abi::ToolStatus::Skipped);   // 20261011 ZJH 默认支没走：不跑
+    QThread::msleep(400);
+    CHECK_FALSE(rec.has(QStringLiteral("工位B"), 45));          // 20261011 ZJH 目标没被触发
+    assembler.stopAll();
+}

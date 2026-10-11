@@ -256,6 +256,7 @@ const StationDef* Solution::station(const QString& strStation) const {
 namespace {
 // 20261011 ZJH Q2d：触发工位的方案检查（定义在 Solution::stationTriggerProblem 旁边）——改流程 / 改目标的预演在前面先用到
 QString stationTriggerProblemOf(const QVector<StationDef>& stations);
+QString newStationTriggerProblem(const QVector<StationDef>& before, const QVector<StationDef>& after);
 }   // namespace
 
 bool Solution::setParam(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value,
@@ -396,9 +397,9 @@ bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const To
         for (StationDef& d : vecPreview) {
             if (d.strName == strStation) d.flow = flow;
         }
-        const QString strAfter = stationTriggerProblemOf(vecPreview);
-        if (!strAfter.isEmpty() && strAfter != stationTriggerProblemOf(stations)) {
-            if (pErr) *pErr = strAfter;
+        const QString strNew = newStationTriggerProblem(stations, vecPreview);   // 20261011 ZJH Q2d 评审 A-I1：按身份键比新旧
+        if (!strNew.isEmpty()) {
+            if (pErr) *pErr = strNew;
             return false;
         }
     }
@@ -585,16 +586,30 @@ QStringList Solution::ioDeviceNames() const {
 
 namespace {
 
-// 20261011 ZJH Q2d：按一张工位表查「触发工位」——Solution::stationTriggerProblem 与改流程 / 改目标的预演共用。
-// 只看本机工位里启用的触发工位（从机工位不在本机跑；触发工位在主从里只在主站跑；停用的不跑）。返回第一处问题，没有返回空
-QString stationTriggerProblemOf(const QVector<StationDef>& stations) {
+// 20261011 ZJH Q2d 评审 A-I1：一处触发问题——身份键（与文案、节点名无关：给出问题的节点改名不算新问题）+ 给人看的话
+struct TriggerProblem {
+    QString strKey;    // 种类 | 工位 | 目标 …（成环 = 环上工位排序后拼起来）
+    QString strText;   // 说明
+};
+
+// 20261011 ZJH Q2d：按一张工位表查「触发工位」——全部问题（工位顺序、节点顺序，成环排最后）。
+// 只看本机工位里启用的触发工位（从机工位不在本机跑；触发工位在主从里只在主站跑；停用的不跑）
+QVector<TriggerProblem> stationTriggerProblemsOf(const QVector<StationDef>& stations) {
     const auto fnStation = [&stations](const QString& strName) -> const StationDef* {   // 20261011 ZJH 按名字找工位
         for (const StationDef& d : stations) {
             if (d.strName == strName) return &d;
         }
         return nullptr;
     };
-    QMap<QString, QStringList> mapEdges;   // 20261011 ZJH 工位 → 它触发的工位（只记合法的，下面查环用）
+    const QChar chSep(0x1f);   // 20261011 ZJH 键的分隔符
+    QVector<TriggerProblem> vec;   // 20261011 ZJH 结果
+    QSet<QString> setKeys;         // 20261011 ZJH 已收的键（同一工位两个节点同一问题只收一条）
+    auto fnAdd = [&](const QString& strKey, const QString& strText) {
+        if (setKeys.contains(strKey)) return;
+        setKeys.insert(strKey);
+        vec.push_back(TriggerProblem{strKey, strText});
+    };
+    QMap<QString, QStringList> mapEdges;   // 20261011 ZJH 工位 → 它触发的工位（目标是本机的软触发检测工位才记，下面查环用）
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local")) continue;
         for (const FlowNode& n : d.flow.nodes) {
@@ -603,51 +618,121 @@ QString stationTriggerProblemOf(const QVector<StationDef>& stations) {
             // 20261011 ZJH Q2d-T8：没填目标不算方案级错误——刚从工具库插进来的就是空的，算错误就插不进去（应用被拒、草稿一直脏着）。
             // 它不触发任何工位、不进成环判断；跑到它报配置错，编辑期体检挂一条提醒（NodeRefCheck：TriggerTargetEmpty）
             if (strTarget.isEmpty()) continue;
-            if (strTarget == d.strName) return QCoreApplication::translate("Solution", "工位 %1 的「%2」不能触发自己").arg(d.strName, n.strName);
+            if (strTarget == d.strName) {
+                fnAdd(QStringLiteral("self") + chSep + d.strName, QCoreApplication::translate("Solution", "工位 %1 的「%2」不能触发自己").arg(d.strName, n.strName));
+                continue;
+            }
             const StationDef* pTarget = fnStation(strTarget);
-            if (!pTarget) return QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 不在方案里").arg(d.strName, n.strName, strTarget);
+            if (!pTarget) {
+                fnAdd(QStringLiteral("missing") + chSep + d.strName + chSep + strTarget,
+                      QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 不在方案里").arg(d.strName, n.strName, strTarget));
+                continue;
+            }
             if (pTarget->strExecutor != QStringLiteral("local")) {
-                return QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 不在本机（跨机触发还没有做）").arg(d.strName, n.strName, strTarget);
+                fnAdd(QStringLiteral("remote") + chSep + d.strName + chSep + strTarget,
+                      QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 不在本机（跨机触发还没有做）").arg(d.strName, n.strName, strTarget));
+                continue;
             }
             // 20261011 ZJH 装配工位与它的拍照位置由装配工艺（触发中枢）按工步触发，从别处插一脚会搅乱它的节拍
             if (pTarget->extra.contains(QLatin1String(kAssemblyKey)) || pTarget->extra.contains(QStringLiteral("assemblyOwner"))) {
-                return QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 是装配工位或它的拍照位置，由装配工艺触发，不能从别处触发")
-                    .arg(d.strName, n.strName, strTarget);
+                fnAdd(QStringLiteral("assembly") + chSep + d.strName + chSep + strTarget,
+                      QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 是装配工位或它的拍照位置，由装配工艺触发，不能从别处触发")
+                          .arg(d.strName, n.strName, strTarget));
+                continue;
             }
             if (pTarget->trigger != TriggerMode::Software) {
-                return QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 要是软触发（现在是 %4）")
-                    .arg(d.strName, n.strName, strTarget, QLatin1String(triggerModeName(pTarget->trigger)));
+                fnAdd(QStringLiteral("trigger") + chSep + d.strName + chSep + strTarget,
+                      QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 要是软触发（现在是 %4）")
+                          .arg(d.strName, n.strName, strTarget, QLatin1String(triggerModeName(pTarget->trigger))));
+                continue;
+            }
+            // 20261011 ZJH Q2d 评审 A-I2：共用相机——目标一被触发就让这台相机再拍一张，帧扇给两个工位：本工位不等帧时不弹队列，
+            // 下一件拿到的就是这张旧图（从此慢一帧、画面与件号错位）。要在同一张图上再检一遍，把工具放进本工位的流程
+            for (const QString& strCam : d.lstCameras) {
+                if (!pTarget->lstCameras.contains(strCam)) continue;
+                fnAdd(QStringLiteral("camera") + chSep + d.strName + chSep + strTarget + chSep + strCam,
+                      QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 与本工位共用相机 %4——触发它会让这台相机再拍一张，"
+                                                               "本工位下一件会拿到这张旧图；要在同一张图上再检一遍，把工具放进本工位的流程")
+                          .arg(d.strName, n.strName, strTarget, strCam));
+                break;   // 20261011 ZJH 一个目标报一次
             }
             if (!mapEdges[d.strName].contains(strTarget)) mapEdges[d.strName] << strTarget;
         }
     }
-    // 20261011 ZJH 成环：深搜，碰到还在路径上的工位 = 回边，把环上的工位按触发顺序点名
-    QStringList lstPath;    // 当前路径
-    QSet<QString> setDone;  // 查完、确定不在环上的
-    std::function<QString(const QString&)> fnVisit = [&](const QString& strStation) -> QString {
-        const qsizetype nAt = lstPath.indexOf(strStation);
-        if (nAt >= 0) {
-            QStringList lstCycle = lstPath.mid(nAt);   // 环上的一段
-            lstCycle << strStation;                   // 回到起点
-            return lstCycle.join(QStringLiteral(" → "));   // i18n: skip（箭头）
-        }
-        if (setDone.contains(strStation)) return QString();
-        lstPath << strStation;
-        for (const QString& strNext : mapEdges.value(strStation)) {
-            const QString strCycle = fnVisit(strNext);
-            if (!strCycle.isEmpty()) return strCycle;
-        }
-        lstPath.removeLast();
-        setDone.insert(strStation);
-        return QString();
-    };
+    // 20261011 ZJH 成环：按强连通分量各算一处（Q2d 评审 A-I1：原来深搜碰到第一个环就返回——已有一个环时再添一个看不出来）
+    QMap<QString, QSet<QString>> mapReach;   // 20261011 ZJH 工位 → 沿触发能走到的工位
+    QStringList lstNodes;                    // 20261011 ZJH 出现过的工位（有序）
     for (auto it = mapEdges.cbegin(); it != mapEdges.cend(); ++it) {
-        const QString strCycle = fnVisit(it.key());
-        if (!strCycle.isEmpty()) {
-            return QCoreApplication::translate("Solution", "触发工位成环：%1（这几个工位会互相触发、一直跑下去）").arg(strCycle);
+        if (!lstNodes.contains(it.key())) lstNodes << it.key();
+        for (const QString& t : it.value()) {
+            if (!lstNodes.contains(t)) lstNodes << t;
         }
     }
-    return QString();   // 20261011 ZJH 没问题
+    lstNodes.sort();
+    for (const QString& u : lstNodes) {
+        QSet<QString> setSeen;          // 20261011 ZJH 从 u 走到的
+        QStringList lstTodo{u};
+        while (!lstTodo.isEmpty()) {
+            const QString strCur = lstTodo.takeLast();
+            for (const QString& strNext : mapEdges.value(strCur)) {
+                if (setSeen.contains(strNext)) continue;
+                setSeen.insert(strNext);
+                lstTodo << strNext;
+            }
+        }
+        mapReach.insert(u, setSeen);
+    }
+    QSet<QString> setAssigned;   // 20261011 ZJH 已归进某个分量的
+    for (const QString& u : lstNodes) {
+        if (setAssigned.contains(u) || !mapReach.value(u).contains(u)) continue;   // 20261011 ZJH 走不回自己：不在环上
+        QStringList lstComp{u};   // 20261011 ZJH u 所在的强连通分量（互相走得到的）
+        for (const QString& v : lstNodes) {
+            if (v != u && mapReach.value(u).contains(v) && mapReach.value(v).contains(u)) lstComp << v;
+        }
+        for (const QString& v : lstComp) setAssigned.insert(v);
+        // 20261011 ZJH 在分量里从 u 找一条回到 u 的路，按触发顺序点名
+        const QSet<QString> setComp(lstComp.cbegin(), lstComp.cend());
+        QStringList lstPath{u};      // 20261011 ZJH 当前路径
+        QSet<QString> setOnPath{u};  // 20261011 ZJH 路径上的
+        std::function<bool(const QString&)> fnDfs = [&](const QString& strCur) -> bool {
+            for (const QString& strNext : mapEdges.value(strCur)) {
+                if (!setComp.contains(strNext)) continue;
+                if (strNext == u) {
+                    lstPath << strNext;   // 20261011 ZJH 回到起点
+                    return true;
+                }
+                if (setOnPath.contains(strNext)) continue;
+                setOnPath.insert(strNext);
+                lstPath << strNext;
+                if (fnDfs(strNext)) return true;
+                lstPath.removeLast();
+            }
+            return false;
+        };
+        fnDfs(u);
+        QStringList lstSorted = lstComp;   // 20261011 ZJH 键：环上工位排序后拼起来（从哪个工位开始找都一样）
+        lstSorted.sort();
+        fnAdd(QStringLiteral("cycle") + chSep + lstSorted.join(chSep),
+              QCoreApplication::translate("Solution", "触发工位成环：%1（这几个工位会互相触发、一直跑下去）").arg(lstPath.join(QStringLiteral(" → "))));   // i18n: skip（箭头）
+    }
+    return vec;   // 20261011 ZJH 全部问题
+}
+
+// 20261011 ZJH 第一处问题（装配、设备窗口报这一条）；没有返回空
+QString stationTriggerProblemOf(const QVector<StationDef>& stations) {
+    const QVector<TriggerProblem> vec = stationTriggerProblemsOf(stations);
+    return vec.isEmpty() ? QString() : vec.first().strText;
+}
+
+// 20261011 ZJH Q2d 评审 A-I1：这次改动带进来的新问题——改后有、改前没有的身份键；第一处的说明，没有返回空。
+// 原来比「第一条问题的文案」：方案原有一个问题时新成环被放进方案；给出问题的节点改个名，文案变了又把无关的改名拦下
+QString newStationTriggerProblem(const QVector<StationDef>& before, const QVector<StationDef>& after) {
+    QSet<QString> setBefore;   // 20261011 ZJH 改前已有的
+    for (const TriggerProblem& p : stationTriggerProblemsOf(before)) setBefore.insert(p.strKey);
+    for (const TriggerProblem& p : stationTriggerProblemsOf(after)) {
+        if (!setBefore.contains(p.strKey)) return p.strText;   // 20261011 ZJH 新的
+    }
+    return QString();
 }
 
 }   // namespace
@@ -663,9 +748,9 @@ bool Solution::triggerParamsAcceptable(const QString& strStation, const QString&
         if (d.strName != strStation) continue;
         if (FlowNode* p = d.flow.node(strNode)) p->params = params;
     }
-    const QString strAfter = stationTriggerProblemOf(vecPreview);
-    if (strAfter.isEmpty() || strAfter == stationTriggerProblemOf(stations)) return true;   // 20261011 ZJH 没带进新问题
-    if (pErr) *pErr = strAfter;
+    const QString strNew = newStationTriggerProblem(stations, vecPreview);   // 20261011 ZJH Q2d 评审 A-I1：按身份键比新旧
+    if (strNew.isEmpty()) return true;   // 20261011 ZJH 没带进新问题
+    if (pErr) *pErr = strNew;
     return false;
 }
 

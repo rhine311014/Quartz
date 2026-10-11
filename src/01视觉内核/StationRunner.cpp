@@ -201,18 +201,26 @@ bool StationRunner::softTrigger(quint64 nPartNo) {
     if (m_bPoisoned.load() || !m_bRunning.load() || !waitsForTrigger(m_def.trigger)) return false;
     TriggerFn fn;
     { QMutexLocker locker(&m_mutex); fn = m_triggerFn; }
-    // 20260903 ZJH 截止时间必须先于抢位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
-    // 先写后抢就不会出现「抢到位但读到的还是上一轮的旧截止时间」而误发假超时；抢位失败的一方白写了几微秒的截止时间，无害
-    m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);
-    // 20260913 ZJH HC6-T5：件号与截止时间同理，也必须先于抢位写入——工作线程只有看到 waiting=true
-    // 才会去读它。抢位失败的一方白写了一个件号，无害：赢家紧接着会用自己的值覆盖掉
-    m_nPendingPartNo.store(nPartNo);
-    bool bExpected = false;
-    if (!m_bWaitingFrame.compare_exchange_strong(bExpected, true)) return false;   // 20260903 ZJH 原子抢占等帧位：并发调用只有一个赢家，不会双发触发
+    // 20260903 ZJH 截止时间必须先于置等帧位写入（Ruling 7）：工作线程（loopOnce）只有看到 waiting=true 才会去读这个截止时间，
+    // 先写后置就不会出现「等帧位置上了、读到的还是上一轮的旧截止时间」而误发假超时。20260913 ZJH HC6-T5：件号同理。
+    // 20261011 ZJH Q2d 评审 A-C1：判忙、写截止与件号、置等帧位整段放进请求锁（工作线程的认领 / 判超时、requestRun 的上膛都在这把锁里）。
+    // 原来是「先写后抢」：抢位失败的输家已经把件号与截止写进去了——目标正在等第 41 件的帧时再来一次 42 号的触发，第 41 件的记录就记成 42、
+    // 截止也被推后（每件都来触发、相机又不出帧时永远不超时）。原注释说「输家白写、赢家紧接着会覆盖」只对输家先写的交错成立。现在输家什么都不写
+    {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261011 ZJH 请求锁
+        if (m_bWaitingFrame.load()) return false;   // 20261011 ZJH 正在等一帧（上一件 / 已上膛的请求）：忙——不碰它的截止与件号
+        m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);   // 20261011 ZJH 先写截止
+        m_nPendingPartNo.store(nPartNo);   // 20261011 ZJH 再写件号
+        m_bWaitingFrame.store(true);       // 20261011 ZJH 最后置等帧位：并发调用只有一个赢家，不会双发触发
+    }
     // 20260929 ZJH M9 C6c：多帧采集工位——触发只登记「要跑一组」（截止、件号、等帧位上面都写好了），不直接戳相机：
     // 整组的改参 / 触发 / 收帧在工作线程上按步走（runCaptureSequence）
     if (!m_def.vecCaptureSteps.isEmpty()) return true;
-    if (fn && !fn()) { m_bWaitingFrame.store(false); return false; }
+    if (fn && !fn()) {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261011 ZJH Q2d 评审 A-C1：回滚也在请求锁里（与认领 / 判超时互斥）
+        m_bWaitingFrame.store(false);        // 20261011 ZJH 触发没发出去：放掉等帧位
+        return false;
+    }
     return true;
 }
 
