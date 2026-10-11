@@ -1,0 +1,65 @@
+#pragma once
+// ============================================================================
+// 20261012 ZJH Q5 easyTouch 式取样与一键调优（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §1）。
+// 对标 MVTec MERLIC 的 easyTouch / easyTouch+：鼠标停在工具图像的某条边上，就近找出候选（卡尺的单边 / 边对、找圆的圆、
+// 拟合直线的线段），给出 ROI 与参数的建议、图上预览与一句话；单击确认后由界面把建议写进工具参数。
+// 一键调优：ROI 不动，按当前图估对比度 → 阈值、极性、边缘完整性。
+// 本模块纯 HALCON + Qt Core，不碰界面；参数键照插件（Caliper / FindCircle / FitLine）写一份——界面层不能包含检测工具的头文件，
+// 键名的一致性由合同用例（TestTouchContract：装真插件、把建议喂进去跑）钉住。
+// 线程：无状态纯函数，任意线程可调；HALCON 对象都是本次调用的局部量。
+// ============================================================================
+#include "Overlay.h"   // abi::OverlayItem：预览图元
+
+#include <HalconCpp.h>
+#include <QString>
+#include <QVariantMap>
+#include <QVector>
+
+namespace quartz::vision::touch {
+
+// 20261012 ZJH 取样的三类工具（Q5 先做这三类，设计 §0）
+enum class TouchTool : int {
+    None = 0,      // 不支持取样的工具
+    Caliper = 1,   // 卡尺（类型 Caliper）：单边找位 / 边对量宽
+    Circle = 2,    // 找圆（类型 FindCircle）
+    Line = 3,      // 拟合直线（类型 FitLine）
+};
+
+// 20261012 ZJH 工具类型 id → 取样类别（"Caliper" / "FindCircle" / "FitLine"；别的 → None）
+TouchTool touchToolOf(const QString& strType);
+// 20261012 ZJH 反查：取样类别 → 工具类型 id（None → 空串）
+QString touchToolType(TouchTool eTool);
+
+// 20261012 ZJH 取样选项（宿主按视图缩放与工具当前参数给）
+struct TouchOptions {
+    double  dPickRadiusPx = 6.0;     // 光标找边的半径（图像像素；宿主把屏幕约 8 px 按缩放换算过来）
+    double  dSearchHalfPx = 160.0;   // 局部窗口半宽（图像像素；边对找对边、找线 / 找圆的第一遍）
+    QString strCaliperMode;          // 卡尺当前模式：pairs（边对，缺省）/ pos（单边）
+    double  dSigma = 1.0;            // 工具当前的平滑 σ（量测用；建议里夹到 ≤ 0.5 × 量测半长）
+};
+
+// 20261012 ZJH 一次取样 / 一键调优的建议。键名照工具参数（roi 是 ROI 参数的值，params 是其余要改的键）
+struct TouchProposal {
+    bool bOk = false;                       // 找到了 / 算成了
+    TouchTool eTool = TouchTool::None;      // 哪类工具
+    QString strRoiKey;                      // ROI 参数键："measureRoi" / "circleRoi" / "lineRoi"（一键调优不改 ROI 时为空）
+    QVariantMap roi;                        // ROI 的值（rect2：row / col / phi / len1 / len2；circle：row / col / radius）
+    QVariantMap params;                     // 其余要改的键（threshold、transition、sigma、measureLength1、minScore …）
+    QVector<abi::OverlayItem> vecPreview;   // 预览图元（图像坐标，x = 列、y = 行；颜色由视图按状态定）
+    int nPolarity = 0;                      // 1 / −1：选中对象的明暗口径（Ctrl 追加时与上一次比，相反给红色提示）；0 不定
+    double dContrast = 0.0;                 // 估计的边缘对比度（量测幅值，灰度 / 像素）
+    double dCompleteness = 0.0;             // 找圆 / 找线：有边的量测区占比（0–1）
+    QString strSummary;                     // 一句话：「单边 · 暗→亮 · 对比度 56」
+    QString strWhy;                         // 没找到 / 算不成的原因
+};
+
+// 20261012 ZJH 光标处取样。hoImage = 工具读的那张图（多通道取第一通道）；(dRow, dCol) = 光标的图像坐标。
+// 返回: bOk 真时 roi / params / vecPreview / strSummary 有效；假时 strWhy 说原因（光标附近没有边、光标那一侧没有对边……）
+TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, double dRow, double dCol, const TouchOptions& opt);
+
+// 20261012 ZJH 写参数前预检：建议（roi + params）叠在工具当前参数 curParams 上，核跨键约束与取值范围
+// （sigma ≤ 0.5 × 量测半长、阈值 [1, 255]、ROI 尺寸为正有限……）。工位 applyParams 整份拒收时只落一条告警、界面看不出来，所以写之前先核。
+// 返回: 合法为真；不合法为假，pWhy 写原因
+bool touchValidate(TouchTool eTool, const QVariantMap& roi, const QVariantMap& params, const QVariantMap& curParams, QString* pWhy);
+
+}   // namespace quartz::vision::touch

@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 01:56 - Q5-T1 取样算法骨架与卡尺
+- **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestTouchSample.cpp`（新增）, `src/tests/TestTouchContract.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md`（新增）, `docs/superpowers/plans/2026-10-12-q5-easytouch.md`（新增）, `docs/superpowers/research/2026-10-12-q5-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: easyTouch 式取样模块（编进 quartz_vision，纯 HALCON、不碰界面）：卡尺在光标处找边——高斯导数取拾取圆里幅值最大的像素，沿暗→亮方向量出亚像素边点；单边模式量测框放在边上、transition = positive；边对模式照 MERLIC 对边口径，光标在边的哪一侧就往哪一侧找极性相反的下一条边，中间亮 / 暗定 positive / negative；阈值 = 0.5 × 幅值、不低于噪声 × 3；找不到说原因。写参前预检（σ ≤ 0.5 × 量测半长、阈值 1–255、边极性、单边不认「最强」）。合同用例装真卡尺：建议写进去跑，单边边位与边对宽度都与真值差 < 0.1 px
+- **关联功能**: Q5 easyTouch 取样与一键调优（T1）
+
 ### 01:40 - Q4 收尾：裁定文档与交接
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q4-rulings.md`（新增）, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 新增 / 修改

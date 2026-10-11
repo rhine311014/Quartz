@@ -228,6 +228,10 @@ add_executable(quartz_tests
     TestSubpixelAccuracy.cpp
     TestCaliper.cpp
     TestFindCircle.cpp
+    # 20261012 ZJH Q5 easyTouch 取样与一键调优：合成图上的算法用例（光标处候选、极性、阈值、原因）与
+    # 合同用例（装真插件，把建议写进卡尺 / 找圆 / 拟合直线跑，量到的与真值对得上；键名一致性也在这里钉住）
+    TestTouchSample.cpp
+    TestTouchContract.cpp
     # 20260913 ZJH M6b：找椭圆/找矩形/找顶点（A-11）。三条核心判据各自照住一个设计选择——
     # 椭圆的圆度比（平均直径分不开的两个零件，只有它判得出 5% 椭圆度）、
     # 矩形的整体拟合（缺一个角边长几乎不动）、顶点的有向夹角（120° 与 60° 必须分得开，
