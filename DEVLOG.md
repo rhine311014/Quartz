@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:22 - Q2c 收尾：裁定入库与交接
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2c-rulings.md`, `docs/superpowers/research/2026-10-11-q2d-code-survey.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q2c 台账导出成裁定文档（27 条裁定、15 条延后的次要项、修正与闸门记录、两份整分支评审原文）；Q2d 代码摸底入库（条件门引擎规则、边结构副本、跨工位触发入口、工具流程排布、群组落点、新建装配工位可复用件、界面子进程台架）；交接叠一节（Q2c 全部完成，闸门：干净重建 0 警告、全量两遍 2818/2818、i18n 0、节点健康 PASS）
+- **关联功能**: Q2c 收尾；Q2d 准备
+
 ### 12:01 - Q2c 评审修正：界面层与方案锁
 - **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/登录/ProtectionDialogs.h/.cpp`, `src/10应用/main.cpp`, `docs/adr/0009-solution-protection-not-encryption.md`, `resources/i18n/quartz_en.ts`, `src/tests/TestAsmUi.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestSolutionLock.cpp`
 - **修改类型**: 修改
