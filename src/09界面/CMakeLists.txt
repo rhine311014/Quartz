@@ -82,6 +82,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）
     模板制作/TemplateAccess.h
     模板制作/TemplateAccess.cpp
+    # 20261011 ZJH Q2c-T5 候选（带标签的新名 / BV 按内容命名、从不覆盖、丢弃删干净，见 TestTemplateCandidate.cpp）
+    模板制作/TemplateCandidate.h
+    模板制作/TemplateCandidate.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

@@ -745,6 +745,8 @@ add_executable(quartz_tests
     TestTemplateAccess.cpp
     # 20261011 ZJH Q2c-T4 模板版本库
     TestTemplateVersions.cpp
+    # 20261011 ZJH Q2c-T5 候选
+    TestTemplateCandidate.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

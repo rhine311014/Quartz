@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 09:10 - Q2c-T5 模板候选
+- **修改文件**: `src/09界面/模板制作/TemplateCandidate.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateCandidate.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 草稿（模型框 / 掩模 / 原点 / 建模键）+ 训练图 → 候选建模键与新文件：模板类用带标签的新名（v<N>-<时间>）、同名已在报错不覆盖，形状匹配 modelFile 置空、灰度 / 形变给带标签的模型文件；BV 按内容命名、已在沿用；单模板原点换算成相对训练域重心的偏移；丢弃时删这次写的文件与候选主干下派生的模型文件
+- **关联功能**: Q2c 模板制作页（训练 / 回测）
+
 ### 09:05 - Q2c-T4 模板版本库
 - **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestTemplateVersions.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
