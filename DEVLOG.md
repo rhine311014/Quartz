@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:24 - Q2d 设计与计划
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2d-merlic-edit-design.md`, `docs/superpowers/plans/2026-10-11-q2d-merlic-edit.md`
+- **修改类型**: 新增
+- **修改内容**: Q2d「MERLIC 式编辑」设计与 12 个任务的实施计划：条件的「默认」支（引擎按放行 / 关门集合取活、支配点拆门、落空遇默认支不判、格式版本按需写 2）、内置工具「触发工位」（ICommAccess 尾部追加、试跑只记录、装载前拒成环与自触发）、群组（Flow.extra 里的显示单位、凸性、多选 Ctrl+G / Ctrl+U、工作区只露跨边界连接器）；4 步向导拆到 Q2e
+- **关联功能**: 路线 Q2（MERLIC 式编辑：触发器连接器、群组）
+
 ### 12:22 - Q2c 收尾：裁定入库与交接
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2c-rulings.md`, `docs/superpowers/research/2026-10-11-q2d-code-survey.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改
