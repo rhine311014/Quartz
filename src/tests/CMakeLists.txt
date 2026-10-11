@@ -147,6 +147,8 @@ add_executable(quartz_tests
     TestEdgeBranchCopies.cpp
     # 20261011 ZJH Q2d-T7：内置工具「触发工位」（两个真工位、方案检查、试跑只记录）
     TestStationTrigger.cpp
+    # 20261011 ZJH Q2d-T9：群组的数据规则与草稿编辑
+    TestFlowGroups.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
     # 20260927 ZJH ④：应用流程审计的逐项差异

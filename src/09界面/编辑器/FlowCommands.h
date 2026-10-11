@@ -12,6 +12,7 @@
 // 命令只碰模型，不碰场景图元：撤销/重做之后由宿主整体 rebuildScene()（自动布局早就是这么走的），少一条平行代码就
 // 少一处会走样的地方。命令对象归 QUndoStack 所有，画布 push 之后只在同一语句里读一次结果（如新节点名）
 #include "Flow.h"
+#include "FlowGroups.h"   // 20261011 ZJH Q2d：群组命令
 #include "ParamSet.h"
 
 #include <QHash>   // 20260925 ZJH B2：改名命令带参数快照
@@ -52,6 +53,7 @@ public:
     void redo() override;
     void undo() override;
 private:
+    QVector<vision::FlowGroup> m_vecGroupsBefore;   // 20261011 ZJH Q2d：删之前的群组（撤销整份放回）
     FlowCanvasModel& m_model;
     QString                               m_strName;
     vision::FlowNode                      m_node;
@@ -113,6 +115,18 @@ private:
     QString m_strFrom, m_strTo;
     int     m_nIndex = -1;
     vision::FlowEdge m_edge;   // 20261011 ZJH Q2d：删之前的整条边（带分支标记）——撤销原样放回，不能只用两个端点重建（默认支会变回条件支）
+};
+
+// 20261011 ZJH Q2d：整份换群组（组合 / 取消组合 / 改群组名），一步可撤销
+class SetGroupsCommand : public QUndoCommand {
+public:
+    SetGroupsCommand(FlowCanvasModel& model, const QVector<vision::FlowGroup>& vecAfter, const QString& strText, QUndoCommand* pParent = nullptr);
+    void redo() override;
+    void undo() override;
+private:
+    FlowCanvasModel& m_model;
+    QVector<vision::FlowGroup> m_vecAfter;    // 换成的
+    QVector<vision::FlowGroup> m_vecBefore;   // 换之前的（redo 现取）
 };
 
 // 20261011 ZJH Q2d：原位改一条边的分支标记（条件支 ⇄ 默认支），一步可撤销

@@ -7,6 +7,7 @@
 // （画布、工具栏、属性面板都在主线程里对着它读写），运行侧那条链（StationRunner/DisplayThrottle）拿到的是
 // Solution::replaceFlow 之后各自的快照，从不碰这个对象。谁哪天想从工位线程读它，必须先自己加同步
 #include "Flow.h"
+#include "FlowGroups.h"   // 20261011 ZJH Q2d：群组
 #include "ToolRegistry.h"
 #include <QSet>   // 20260925 ZJH P3 复查 R7：m_setBaseNames
 #include <functional>   // 20260926 ZJH P3 复查 R13：改名钩子
@@ -188,6 +189,9 @@ public:
     // 追加到末尾就把 A/B 换了位；节点顺序也进方案文件，撤销后 JSON 该逐字等于撤销前
     int  nodeIndex(const QString& strName) const;                       // 不在返回 -1
     int  edgeIndex(const QString& strFrom, const QString& strTo) const; // 不在返回 -1
+    // 20261011 ZJH Q2d：群组（Flow.extra["groups"]：显示与编辑的单位）。setGroups 整份换、不校验（命令与撤销用；规则由 FlowGroups 的纯函数管）
+    QVector<vision::FlowGroup> groups() const;
+    void setGroups(const QVector<vision::FlowGroup>& vecGroups);
     // 20261011 ZJH Q2d：这条边的分支标记（空 = 普通边或没有这条边；vision::kBranchElse = 条件的默认支）
     QString edgeBranch(const QString& strFrom, const QString& strTo) const;
     // 20261011 ZJH Q2d：改这条边的分支标记。默认支只能从条件节点连出（与 Flow::validate 同一规矩）；

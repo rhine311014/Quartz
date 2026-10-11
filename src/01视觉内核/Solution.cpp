@@ -6,6 +6,7 @@
 #include "Paths.h"
 #include "StationFrameSource.h"   // 20260929 ZJH M9 C4：绑定校验要知道工位的图像来源（文件来源不开相机）
 #include "TriggerStationTool.h"   // 20261011 ZJH Q2d：触发工位的类型名（方案检查）
+#include "FlowGroups.h"           // 20261011 ZJH Q2d：版面同步连群组一起抄
 #include <functional>             // 20261011 ZJH Q2d：查环的递归
 #include <QMap>                   // 20260929 ZJH M9 C4：绑定校验按相机分组
 #include <QSet>                   // 20260929 ZJH M9 C4：绑定相机查重
@@ -423,6 +424,13 @@ bool Solution::replaceLayout(const QString& strStation, const Flow& flow, QStrin
         if (pNode->dPosX == src.dPosX && pNode->dPosY == src.dPosY) continue;   // 没挪：不动
         pNode->dPosX = src.dPosX;   // 只抄坐标：参数、边、启用、extra 一概不碰
         pNode->dPosY = src.dPosY;
+        bChanged = true;
+    }
+    // 20261011 ZJH Q2d：群组跟着版面走——只改群组不算结构变（编辑器的结构比对摘掉了它），同步走这里；它也不参与运行
+    const QJsonValue vGroups = flow.extra.value(QLatin1String(kGroupsKey));
+    if (pDef->flow.extra.value(QLatin1String(kGroupsKey)) != vGroups) {
+        if (vGroups.isUndefined()) pDef->flow.extra.remove(QLatin1String(kGroupsKey));
+        else pDef->flow.extra.insert(QLatin1String(kGroupsKey), vGroups);
         bChanged = true;
     }
     // 置脏让关窗照常存盘；不记审计、不发 flowChanged（坐标不参与运行，见头文件）

@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 13:48 - Q2d-T9 群组的数据与草稿编辑
+- **修改文件**: `src/01视觉内核/FlowGroups.h/.cpp`（新）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/Solution.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/tests/TestFlowGroups.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 群组放在流程的 extra（groups：名字 + 成员），纯函数管规则：至少两个、成员都在、不套组、名字不撞节点与别的群组、凸（两个成员之间的路不经过组外工具，MERLIC「组合会丢连接就不让组」）；读入时修掉坏的；草稿改名 / 删节点时成员名跟着走（剩一个解散），删节点命令拍群组快照、撤销整份放回；节点不能改成群组的名字；新的群组命令一步可撤销；只改群组不算结构变（不停线重建），版面同步把群组一并抄进方案
+- **关联功能**: Q2d 群组
+
 ### 13:41 - Q2d-T8 触发工位的界面
 - **修改文件**: `src/09界面/运行画面/PropertyModel.cpp`, `src/09界面/主题/ToolCatalog.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestPropertyModel.cpp`, `src/tests/TestStationTrigger.cpp`, `src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改

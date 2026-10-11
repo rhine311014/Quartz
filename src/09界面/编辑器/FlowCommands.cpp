@@ -29,6 +29,7 @@ RemoveNodeCommand::RemoveNodeCommand(FlowCanvasModel& model, const QString& strN
     setText(QCoreApplication::translate("quartz::ui::FlowCommands", "删除「%1」").arg(strName));
 }
 void RemoveNodeCommand::redo() {
+    m_vecGroupsBefore = m_model.groups();   // 20261011 ZJH Q2d：删之前的群组（每次 redo 现拍）
     if (!m_bSnapshot) {
         // 20260914 ZJH 快照只拍一次（第一次 redo）：之后 undo/redo 交替，节点内容不会变
         const vision::Flow& flow = m_model.flow();
@@ -59,6 +60,7 @@ void RemoveNodeCommand::redo() {
 }
 void RemoveNodeCommand::undo() {
     m_model.restoreNode(m_node, m_nIndex, m_vecEdges);
+    m_model.setGroups(m_vecGroupsBefore);   // 20261011 ZJH Q2d：群组整份放回（删的时候它从成员里去掉了，剩一个的群组还解散了）
     m_model.restoreLiveMappings(m_mapLiveErased, m_nAppliedGen);   // 20260926 ZJH P3 复查 R11/R13：节点回来了，它「在方案里叫什么」也得回来（同一基线内）
     // 20260926 ZJH D1-A1：同一应用世代、删着的这段时间方案侧没改过它的输入图键，才放回画布的待应用绑定
     if (m_bImagePending && m_model.appliedGen() == m_nGenAtRedo && m_model.imageDropSeq(m_strName) == m_nImageDropSeq)
@@ -119,6 +121,17 @@ void DisconnectCommand::redo() {
 void DisconnectCommand::undo() {
     m_model.restoreEdge(m_edge, m_nIndex);   // 20261011 ZJH Q2d：原样放回（默认支回来还是默认支）
 }
+
+// ---------------------------------------------------------------- 群组（20261011 ZJH Q2d）
+SetGroupsCommand::SetGroupsCommand(FlowCanvasModel& model, const QVector<vision::FlowGroup>& vecAfter, const QString& strText, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_vecAfter(vecAfter) {
+    setText(strText);
+}
+void SetGroupsCommand::redo() {
+    m_vecBefore = m_model.groups();   // 20261011 ZJH 换之前的（每次 redo 现取）
+    m_model.setGroups(m_vecAfter);
+}
+void SetGroupsCommand::undo() { m_model.setGroups(m_vecBefore); }   // 20261011 ZJH 整份放回
 
 // ---------------------------------------------------------------- 改分支标记（20261011 ZJH Q2d）
 SetEdgeBranchCommand::SetEdgeBranchCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, const QString& strBranch, QUndoCommand* pParent)

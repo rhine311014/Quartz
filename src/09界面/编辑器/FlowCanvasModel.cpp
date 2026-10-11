@@ -227,7 +227,12 @@ bool FlowCanvasModel::structureDirty() const {
     // 20260907 ZJH 终审 I2：两侧都过一遍 stripPos 再比——基线那一侧也要抠，否则"基线带坐标、当前不带"必然
     // 恒不相等。语义上 structureDirty() 为真必然 dirty() 也为真（结构变了 JSON 一定变），反之不成立：
     // 只 moveNode 过的草稿 dirty() 真、structureDirty() 假，这正是本函数存在的意义
-    return stripPos(dropDefaultRefKeys(m_flow.toJson(), m_pRegistry)) != stripPos(dropDefaultRefKeys(m_baseline, m_pRegistry));   // 20260927 ZJH ② 复查 C3/C10
+    // 20261011 ZJH Q2d：群组也摘掉——只改群组不算结构变（不停线重建），同步走版面那条路（Solution::replaceLayout 连群组一起抄）
+    QJsonObject cur = stripPos(dropDefaultRefKeys(m_flow.toJson(), m_pRegistry));
+    QJsonObject base = stripPos(dropDefaultRefKeys(m_baseline, m_pRegistry));
+    cur.remove(QLatin1String(vision::kGroupsKey));
+    base.remove(QLatin1String(vision::kGroupsKey));
+    return cur != base;   // 20260927 ZJH ② 复查 C3/C10
 }
 
 void FlowCanvasModel::markApplied() {
@@ -295,12 +300,19 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     for (qsizetype i = m_flow.edges.size() - 1; i >= 0; --i) {
         if (m_flow.edges[i].strFrom == strName || m_flow.edges[i].strTo == strName) m_flow.edges.remove(i);
     }
+    vision::removeFromGroups(m_flow, strName);   // 20261011 ZJH Q2d：从群组成员里去掉（剩不到两个解散；删节点命令拍了群组快照，撤销整份放回）
     return true;
 }
 
 bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs) {
     if (strNew.trimmed().isEmpty()) {   // 20260907 ZJH trimmed()：全是空白字符的"名字"等同于空名，一并拒绝
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "节点名不能为空");
+        return false;
+    }
+    // 20261011 ZJH Q2d：节点名与群组名同一个名字空间（工具流程按名字认方框）
+    for (const vision::FlowGroup& g : vision::flowGroups(m_flow)) {
+        if (g.strName != strNew) continue;
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "「%1」已是一个群组的名字").arg(strNew);
         return false;
     }
     vision::FlowNode* pNode = m_flow.node(strOld);
@@ -347,6 +359,7 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
     // 20260926 ZJH D1-A1：输入图登记跟着名字走（撤销改名也走这里，挪回去）。撤销次数按方案名计，改名不动它（D1-R1）
     if (m_setImagePending.remove(strOld)) m_setImagePending.insert(strNew);
     if (m_fnRenamed) m_fnRenamed(strOld, strNew);   // 20260926 ZJH P3 复查 R13：宿主把按草稿名存的表换前缀
+    vision::renameInGroups(m_flow, strOld, strNew);   // 20261011 ZJH Q2d：群组成员名跟着改（撤销时反向改名同样跟着改回）
     return true;
 }
 
@@ -558,6 +571,10 @@ int FlowCanvasModel::edgeIndex(const QString& strFrom, const QString& strTo) con
     }
     return -1;   // 不在
 }
+
+QVector<vision::FlowGroup> FlowCanvasModel::groups() const { return vision::flowGroups(m_flow); }   // 20261011 ZJH Q2d
+
+void FlowCanvasModel::setGroups(const QVector<vision::FlowGroup>& vecGroups) { vision::setFlowGroups(m_flow, vecGroups); }   // 20261011 ZJH Q2d
 
 QString FlowCanvasModel::edgeBranch(const QString& strFrom, const QString& strTo) const {
     const int nIdx = edgeIndex(strFrom, strTo);                         // 20261011 ZJH 这条边的下标

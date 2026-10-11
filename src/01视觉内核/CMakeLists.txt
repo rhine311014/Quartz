@@ -15,6 +15,9 @@ add_library(quartz_vision STATIC
     TriggerStationTool.cpp
     BuiltinTools.h
     BuiltinTools.cpp
+    # 20261011 ZJH Q2d：群组（Flow.extra 里的显示与编辑单位）
+    FlowGroups.h
+    FlowGroups.cpp
     # 20260929 ZJH 规范审查 P0-6：兜底处把异常说成人话，认得 HALCON 的 HException（它不派生自 std::exception）
     ExceptionText.h
     ExceptionText.cpp
