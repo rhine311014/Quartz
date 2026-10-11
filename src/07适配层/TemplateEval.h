@@ -74,6 +74,7 @@ struct BacktestRequest {
     bool               bHasMask = false;     // 候选有没有掩模
     HalconCpp::HRegion hoMask;               // 候选掩模
     QString            strWhat;              // 找的是什么（「Mark」「工件」）
+    QString            strSampleNote;        // 20261011 ZJH Q2c 评审 F13：样本的来历（交给判据写进说明）
 };
 
 class TemplateBacktestWorker;   // 作业线程上的干活对象（cpp 里定义）

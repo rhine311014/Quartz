@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>      // 20261011 ZJH Q2c 评审 F8：顶层候补
+#include <QJsonDocument>
 #include <algorithm>   // std::max
 
 namespace quartz::ui {
@@ -102,6 +104,7 @@ TemplatePageController::~TemplatePageController() {
     if (m_pJob) m_pJob->stop();
     m_pJob.reset();
     if (m_pending.bActive) discardCandidate(m_pending.build, m_hooks.strRecipesDir);
+    QDir(templateEvalTempDir()).removeRecursively();   // 20261011 ZJH Q2c 评审 F6：离线评估的临时模型（作业已停）
 }
 
 // ---------------------------------------------------------------- 清单与选中
@@ -278,11 +281,14 @@ void TemplatePageController::loadImage() {
         break;
     }
     case TplImageSource::LatestNg: {
-        const QStringList lst = m_hooks.fnRecentImages ? m_hooks.fnRecentImages(pE->strStation, 1, true) : QStringList();
+        const RecentSamples rs = m_hooks.fnRecentImages ? m_hooks.fnRecentImages(pE->strStation, 1, true) : RecentSamples();
+        const QStringList& lst = rs.lstPaths;
         if (!lst.isEmpty()) m_hoImage = readImageFile(lst.first());
         if (m_hoImage.IsInitialized()) {
             m_strImageFile = lst.first();
             m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "最近一张 NG 图 %1").arg(QFileInfo(lst.first()).fileName());
+        } else if (!rs.strProblem.isEmpty()) {   // 20261011 ZJH Q2c 评审 F13：取不到说为什么
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有存下来的 NG 图（%1）").arg(rs.strProblem);
         } else {
             m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有存下来的 NG 图");
         }
@@ -531,9 +537,18 @@ bool TemplatePageController::train() {
     req.candidate = makeTarget(build.model);
     req.hoTrain = m_hoImage;
     req.strTrainLabel = m_strImageLabel;
-    QStringList lstSamples = m_hooks.fnRecentImages ? m_hooks.fnRecentImages(e.strStation, 20, false) : QStringList();
+    const RecentSamples rs = m_hooks.fnRecentImages ? m_hooks.fnRecentImages(e.strStation, 20, false) : RecentSamples();
+    QStringList lstSamples = rs.lstPaths;
     lstSamples.removeAll(m_strImageFile);   // 20261011 ZJH 训练图本身已单独核过
     req.lstSamples = lstSamples;
+    // 20261011 ZJH Q2c 评审 F13：样本的来历写进说明——没取到为什么、有几张不是产线拍的
+    if (!rs.strProblem.isEmpty()) {
+        req.strSampleNote = QCoreApplication::translate("quartz::ui::TemplatePageController", "样本没取到：%1").arg(rs.strProblem);
+    } else if (rs.nReplay > 0) {
+        req.strSampleNote = rs.nReplay >= rs.lstPaths.size()
+                                ? QCoreApplication::translate("quartz::ui::TemplatePageController", "样本全是回放 / 仿真图，不是产线拍的")
+                                : QCoreApplication::translate("quartz::ui::TemplatePageController", "其中 %1 张是回放 / 仿真图").arg(rs.nReplay);
+    }
     req.roi = d.bRoi ? d.roi : displayRoi();
     if (d.bMask) {
         req.bHasMask = true;
@@ -554,6 +569,10 @@ bool TemplatePageController::train() {
     m_pending.entry = e;
     m_pending.build = build;
     m_pending.strTrainLabel = m_strImageLabel;
+    // 20261011 ZJH Q2c 评审 F15：版本说明与审计照旧中文（裁定 P6-g）——训练图的说法另记一份中文（界面那份随语言）
+    m_pending.strTrainNote = m_eSource == TplImageSource::Train      ? (m_nOnline > 0 ? QStringLiteral("训练图 v%1").arg(m_nOnline) : QStringLiteral("训练图"))   // i18n: skip
+                             : m_eSource == TplImageSource::Current ? QStringLiteral("当前帧")                                                                // i18n: skip
+                                                                     : QStringLiteral("最近一张 NG 图 %1").arg(QFileInfo(m_strImageFile).fileName());       // i18n: skip
     m_pending.nVersion = nVersion;
     m_pending.bLegacy = bLegacy;
     m_pending.onlineModel = m_onlineModel;
@@ -628,8 +647,8 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         jsFail.insert(QStringLiteral("reason"), strWhy);
         QString strErr2;
         st.setLastBacktest(p.entry.strStation, p.entry.fileKey(), p.entry.key(), jsFail, &strErr2);
-        foundation::Audit::record(QCoreApplication::translate("quartz::ui::TemplatePageController", "模板 %1").arg(strTitle), QString(),
-                                  QCoreApplication::translate("quartz::ui::TemplatePageController", "重训未生效：%1").arg(strWhy));
+        // 20261011 ZJH Q2c 评审 F15：审计照旧中文（裁定 P6-g）
+        foundation::Audit::record(QStringLiteral("模板 %1").arg(strTitle), QString(), QStringLiteral("重训未生效：%1").arg(strWhy));   // i18n: skip
         if (p.entry.key() == m_strSelected) loadSelection();
         emit message(r.bStopped ? QCoreApplication::translate("quartz::ui::TemplatePageController", "已停止，没有生效") : QCoreApplication::translate("quartz::ui::TemplatePageController", "没有生效：%1").arg(strWhy), 2);
         emit trainFinished(false);
@@ -646,7 +665,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         vision::TemplateVersion leg;
         leg.nTimeMs = nNow;
         leg.strUser = strUser;
-        leg.strNote = QCoreApplication::translate("quartz::ui::TemplatePageController", "原有（启用版本前）");
+        leg.strNote = QStringLiteral("原有（启用版本前）");   // 20261011 ZJH Q2c 评审 F15：版本说明是数据，照旧中文（i18n: skip）
         leg.strKind = QStringLiteral("legacy");
         leg.params = p.onlineModel;
         leg.files = vision::templateFileRefs(modelFiles(p.entry, p.onlineModel), m_hooks.strRecipesDir);
@@ -655,7 +674,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
             return;
         }
     }
-    const QString strAudit = QCoreApplication::translate("quartz::ui::TemplatePageController", "模板 %1 生效 v%2（%3）").arg(strTitle).arg(p.nVersion).arg(r.strSummary);
+    const QString strAudit = QStringLiteral("模板 %1 生效 v%2（%3）").arg(strTitle).arg(p.nVersion).arg(r.strSummary);   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
     if (!writeEntryModel(&m_solution, m_registry, m_hooks.pBv, p.entry, p.build.model, strAudit, &strErr)) {
         fail(strErr);
         return;
@@ -664,7 +683,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     vision::TemplateVersion v;
     v.nTimeMs = nNow;
     v.strUser = strUser;
-    v.strNote = QCoreApplication::translate("quartz::ui::TemplatePageController", "调机重训 · 图：%1").arg(p.strTrainLabel);   // 20261011 ZJH 与中栏「图：…」同一种说法（原来「训练图 = 训练图」读着别扭）
+    v.strNote = QStringLiteral("调机重训 · 图：%1").arg(p.strTrainNote);   // 20261011 ZJH 与中栏「图：…」同一种说法；Q2c 评审 F15：数据照旧中文（i18n: skip）
     v.strKind = QStringLiteral("train");
     v.params = after;
     v.files = vision::templateFileRefs(modelFiles(p.entry, after), m_hooks.strRecipesDir);
@@ -725,7 +744,7 @@ bool TemplatePageController::revertTo(int nVersion) {
     t.strStation = pE->strStation;
     t.strNode = pE->strNode;
     t.strCalibration = pSt ? pSt->strCalibration : QString();
-    t.overrides = evalOverrides(m_solution, m_registry, *pE, pV->params, std::max(0.2, dT / 2.0));
+    t.overrides = evalOverrides(m_solution, m_registry, *pE, withOriginCleared(*pE, pV->params), std::max(0.2, dT / 2.0));   // 20261011 ZJH Q2c 评审 F4
     t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;
     t.strScoresKey = keys.strScores;
     t.dThreshold = dT;
@@ -767,9 +786,9 @@ void TemplatePageController::finishRevert(const EvalOutcome& o) {
         emit revertFinished(false);
         return;
     }
-    QVariantMap model = pr.version.params;
+    QVariantMap model = withOriginCleared(pr.entry, pr.version.params);   // 20261011 ZJH Q2c 评审 F4：那一版没原点 = 撤掉原点
     if (pr.entry.nTemplate >= 0) model.insert(QStringLiteral("on"), true);   // 20261011 ZJH 多模板：撤回的那份启用
-    const QString strAudit = QCoreApplication::translate("quartz::ui::TemplatePageController", "模板 %1 撤回到 v%2").arg(entryTitle(pr.entry)).arg(pr.version.nVersion);
+    const QString strAudit = QStringLiteral("模板 %1 撤回到 v%2").arg(entryTitle(pr.entry)).arg(pr.version.nVersion);   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
     QString strErr;
     if (!writeEntryModel(&m_solution, m_registry, m_hooks.pBv, pr.entry, model, strAudit, &strErr)) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "撤回失败：%1").arg(strErr), 3);
@@ -846,6 +865,40 @@ bool TemplatePageController::copyToProducts() {
     vision::TemplateVersionStore st = store();
     const QString strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();
     QString strErr;
+    // 20261011 ZJH Q2c 评审 F7：整套覆盖之前，目的品种里训练过、又没登记版本的那几槽先各登记一版「原有」——拷完才撤得回去；
+    // 登记不上就不拷（误点一次就是全品种不可撤）
+    {
+        const BvProductSets setsBefore = m_hooks.pBv->productSets(e.strStation, e.strNode);
+        for (int q = 0; q < lstNames.size(); ++q) {
+            if (q == e.nProduct) continue;
+            for (int j = 0; j <= 4; ++j) {
+                if (!bvSlotConfigured(setsBefore, BvSlotRef{q, j})) continue;
+                TemplateEntry eq = e;
+                eq.nProduct = q;
+                eq.nSlot = j;
+                const QVariantMap mNow = readEntryModel(m_solution, m_registry, eq);
+                if (!isTrained(mNow)) continue;
+                QVector<vision::TemplateVersion> vecNow;
+                QJsonObject lastNow;
+                if (!st.load(eq.strStation, eq.fileKey(), &vecNow, &lastNow, &strErr)) {
+                    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "品种 %1 的版本清单打不开，没有拷：%2").arg(lstNames.value(q), strErr), 3);
+                    return false;
+                }
+                if (vision::onlineVersion(vecNow, mNow) > 0) continue;   // 20261011 ZJH 已经登记过
+                vision::TemplateVersion leg;
+                leg.nTimeMs = QDateTime::currentMSecsSinceEpoch();
+                leg.strUser = strUser;
+                leg.strNote = QStringLiteral("原有（拷贝前）");   // i18n: skip（版本说明是数据）
+                leg.strKind = QStringLiteral("legacy");
+                leg.params = mNow;
+                leg.files = vision::templateFileRefs(modelFiles(eq, mNow), m_hooks.strRecipesDir);
+                if (!st.append(eq.strStation, eq.fileKey(), eq.key(), &leg, &strErr)) {
+                    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "品种 %1 原有的模板登记不上，没有拷：%2").arg(lstNames.value(q), strErr), 3);
+                    return false;
+                }
+            }
+        }
+    }
     for (int q = 0; q < lstNames.size(); ++q) {
         if (q == e.nProduct) continue;
         if (!m_hooks.pBv->copyProduct(e.strStation, e.strNode, e.nProduct, q, &strErr)) {   // 20261011 ZJH 整套模板复制（同 PLC 的 FPCP）
@@ -863,11 +916,11 @@ bool TemplatePageController::copyToProducts() {
             vision::TemplateVersion v;
             v.nTimeMs = QDateTime::currentMSecsSinceEpoch();
             v.strUser = strUser;
-            v.strNote = QCoreApplication::translate("quartz::ui::TemplatePageController", "从品种 %1 拷贝").arg(lstNames.value(e.nProduct));
+            v.strNote = QStringLiteral("从品种 %1 拷贝").arg(lstNames.value(e.nProduct));   // 20261011 ZJH Q2c 评审 F15：版本说明照旧中文（i18n: skip）
             v.strKind = QStringLiteral("copy");
             v.params = readEntryModel(m_solution, m_registry, eq);
             v.files = vision::templateFileRefs(modelFiles(eq, v.params), m_hooks.strRecipesDir);
-            st.append(eq.strStation, eq.fileKey(), eq.key(), &v, &strErr);
+            if (!st.append(eq.strStation, eq.fileKey(), eq.key(), &v, &strErr)) emit message(strErr, 3);   // 20261011 ZJH 参数已拷：清单写不了如实报
         }
     }
     refresh();
@@ -893,15 +946,26 @@ bool TemplatePageController::splitByProduct() {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "找不到品种表"), 3);
         return false;
     }
-    // 20261011 ZJH 每个品种一份「现在这套」：分开之后产线按品种取模板，现有品种用的仍是同一套（不会变成未训练）
-    const QJsonObject tpl = QJsonObject::fromVariantMap(m_hooks.pBv->flatTemplate(e.strStation, e.strNode));
+    if (!m_hooks.pBv->hooksReady()) {   // 20261011 ZJH Q2c 评审 F8：钩子没接，缓冲读出来是空的——每个品种会得到一份空模板
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "BV 模板编辑器的钩子没接上，不能按品种分开"), 3);
+        return false;
+    }
+    // 20261011 ZJH 每个品种一份「现在这套」：分开之后产线按品种取模板，现有品种用的仍是同一套（不会变成未训练）。
+    // Q2c 评审 F8：「这套」= 模板 0 + 顶层候补（同 BvTemplateEditor 自己的转换，评审 M4）——只拷模板 0 的话靠候补才找得到的件开始失败
+    QJsonObject oTopSet = QJsonObject::fromVariantMap(m_hooks.pBv->flatTemplate(e.strStation, e.strNode));
+    {
+        const vision::StationDef* pSt = m_solution.station(e.strStation);
+        const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;
+        const QJsonDocument docCand = QJsonDocument::fromJson(pNode ? pNode->params.value(bvKeyCandidates()).toString().toUtf8() : QByteArray());
+        if (docCand.isArray() && !docCand.array().isEmpty()) oTopSet.insert(bvKeyCandidates(), docCand.array());
+    }
     BvProductSets sets;
     QString strErr;
-    for (int k = 0; k < lstNames.size(); ++k) bvSetSlotTemplate(&sets, BvSlotRef{k, 0}, tpl, &strErr);
+    for (int k = 0; k < lstNames.size(); ++k) sets.insert(k, oTopSet);
     const int nCur = std::max(0, std::min(currentProductOf(e.strStation), static_cast<int>(lstNames.size()) - 1));
     if (!m_solution.setParams(e.strStation, e.strNode, QVariantMap{{bvKeyProducts(), bvProductsText(sets)}, {bvKeyEditSlot(), bvSlotText(BvSlotRef{nCur, 0})}},
                               m_registry, &strErr, QString(),
-                              QCoreApplication::translate("quartz::ui::TemplatePageController", "按品种分开（%1 个品种）").arg(lstNames.size()))) {
+                              QStringLiteral("按品种分开（%1 个品种）").arg(lstNames.size()))) {   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
         emit message(strErr, 3);
         return false;
     }
@@ -1010,7 +1074,7 @@ bool TemplatePageController::saveImageToTrainFolder() {
         emit message(QString::fromUtf8(ex.ErrorMessage().Text()), 3);
         return false;
     }
-    foundation::Audit::record(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集 %1").arg(entryTitle(e)), QString(), strFile);
+    foundation::Audit::record(QStringLiteral("训练集 %1").arg(entryTitle(e)), QString(), strFile);   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已存进训练文件夹：%1").arg(QFileInfo(strFile).fileName()), 1);
     return true;
 }
@@ -1058,7 +1122,19 @@ bool TemplatePageController::permitFor(const TemplateEntry& e) {
     return false;
 }
 
-bool TemplatePageController::isTrained(const QVariantMap& model) const { return !model.value(QStringLiteral("refImage")).toString().isEmpty(); }
+bool TemplatePageController::isTrained(const QVariantMap& model) const {
+    if (!model.value(QStringLiteral("refImage")).toString().isEmpty()) return true;   // 20261011 ZJH 有参考图
+    // 20261011 ZJH Q2c 评审 F9：只给模型文件（复用别处训好的模型，ShapeMatchTool 明确支持）也算训练过——文件读得到才算
+    const QString strModel = model.value(QStringLiteral("modelFile")).toString().trimmed();
+    return !strModel.isEmpty() && QFile::exists(absUnder(m_hooks.strRecipesDir, strModel));
+}
+
+QVariantMap TemplatePageController::withOriginCleared(const TemplateEntry& e, QVariantMap model) const {
+    // 20261011 ZJH Q2c 评审 F4：多模板那一份的版本快照里没有 origin 键 = 那一版没设原点（快照只在设过时写）——写入 / 评估时补空表
+    //（写入侧把空表当「撤掉原点」）；不补的话撤回后那一份还留着后来那版的原点，线上也认不出是哪一版
+    if (e.nTemplate >= 0 && !model.contains(QStringLiteral("origin"))) model.insert(QStringLiteral("origin"), QVariantMap());
+    return model;
+}
 
 QString TemplatePageController::entryTitle(const TemplateEntry& e) const {
     QString s = e.strStation + QLatin1Char('/') + e.strNode;   // 20261011 ZJH 工位/节点
@@ -1072,12 +1148,15 @@ QString TemplatePageController::assetPrefix() const { return vision::assetPrefix
 vision::TemplateVersionStore TemplatePageController::store() const { return vision::TemplateVersionStore(m_hooks.strRecipesDir, assetPrefix()); }
 
 QStringList TemplatePageController::modelFiles(const TemplateEntry& e, const QVariantMap& model) const {
-    Q_UNUSED(e);
     QStringList lst;
-    for (const char* sz : {"refImage", "maskFile", "clutterFile", "modelFile"}) {
+    for (const char* sz : {"refImage", "maskFile", "clutterFile"}) {   // 20261011 ZJH 源文件
         const QString s = model.value(QLatin1String(sz)).toString();
         if (!s.isEmpty()) lst << s;
     }
+    // 20261011 ZJH Q2c 评审 F6：模型文件只在形状匹配上算源文件（复用别处训好的模型）；灰度 / 形变匹配的是产线就地重训的产物，
+    // 进了指纹会随重训漂移，以后撤回被误判「被改过」
+    const QString strModel = model.value(QStringLiteral("modelFile")).toString();
+    if (!strModel.isEmpty() && e.strToolType == QLatin1String("ShapeMatch")) lst << strModel;
     return lst;
 }
 

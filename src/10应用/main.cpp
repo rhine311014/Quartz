@@ -751,14 +751,20 @@ int main(int argc, char* argv[]) {
     quartz::ui::TemplatePageHooks tplHooks;
     // 20261011 ZJH 最近的生产图：记录库只读查询（本工位、本配方，新到旧）；落盘出口没起来时给空表（回测只核训练图）
     tplHooks.fnRecentImages = [&persist, &solution](const QString& strStation, int nMax, bool bNgOnly) {
-        QStringList lst;
+        quartz::ui::RecentSamples out;
         const QString strDb = persist.dbPath();
-        if (strDb.isEmpty()) return lst;
-        QString strErr;
-        for (const quartz::app::RecentImage& r : quartz::app::listRecentImages(strDb, persist.status().strDataRoot, strStation, solution.strName, nMax, bNgOnly, &strErr)) {
-            lst << r.strPath;
+        if (strDb.isEmpty()) {   // 20261011 ZJH Q2c 评审 F13：库没开，说出来
+            out.strProblem = QCoreApplication::translate("quartz::app::main", "记录库没开（存储设置里关了写库，或落盘出口没起来）");
+            return out;
         }
-        return lst;
+        QString strErr;
+        const QVector<quartz::app::RecentImage> vec = quartz::app::listRecentImages(strDb, persist.status().strDataRoot, strStation, solution.strName, nMax, bNgOnly, &strErr);
+        for (const quartz::app::RecentImage& r : vec) {
+            out.lstPaths << r.strPath;
+            if (r.strOrigin != QLatin1String("camera")) ++out.nReplay;   // 20261011 ZJH 回放 / 仿真图（不是相机拍的）
+        }
+        if (vec.isEmpty() && !strErr.isEmpty()) out.strProblem = strErr;   // 20261011 ZJH 库打不开
+        return out;
     };
     tplHooks.fnCurrentFrame = [&window](const QString& strStation) { return window.currentFrame(strStation); };   // 20261011 ZJH 工位当前帧
     tplHooks.fnPermitEdit = [] { return quartz::ui::PermGuard::instance().require(quartz::ui::Capability::EditParams); };   // 20261011 ZJH 改参数权限

@@ -206,6 +206,7 @@ bool TemplateBacktestJob::startBacktest(const BacktestRequest& req) {
             in.bHasMask = req.bHasMask;
             in.hoMask = req.hoMask;
             in.strWhat = req.strWhat;
+            in.strSampleNote = req.strSampleNote;   // 20261011 ZJH Q2c 评审 F13
             const int nN = static_cast<int>(req.lstSamples.size());
             const int nTotal = 1 + (req.bHasOnline ? nN : 0) + nN;   // 20261011 ZJH 训练图一次 + 线上一批 + 候选一批
             int nDone = 0;

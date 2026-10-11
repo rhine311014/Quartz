@@ -7,6 +7,11 @@
 #include "ToolRegistry.h"     // 参数规格
 
 #include <QCoreApplication>   // 界面文字翻译
+#include <QCryptographicHash>   // 20261011 ZJH Q2c 评审 F6：临时模型文件按建模参数定名
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <algorithm>          // std::max
 
 namespace quartz::ui {
@@ -56,6 +61,17 @@ TemplateItem flatItemOf(const vision::FlowNode& n, const QVector<abi::ParamSpec>
     flat.strClutterFile = nodeEffective(n, specs, QStringLiteral("clutterFile")).toString();
     return flat;
 }
+// 20261011 ZJH Q2c 评审 F6：离线评估时灰度 / 形变匹配把模型写到哪——进程临时目录下按「条目 + 这套建模参数」定名：
+// 同一套参数同一个文件（一批样本只训一次），绝不指回 recipes（产线那份、旧版本那份都不碰；产线生效后照裁定就地重训）
+QString evalModelFileOf(const TemplateEntry& e, const QVariantMap& model, const QString& strNow) {
+    const QByteArray ba = e.key().toUtf8() + QJsonDocument(QJsonObject::fromVariantMap(model)).toJson(QJsonDocument::Compact);
+    const QString strHash = QString::fromLatin1(QCryptographicHash::hash(ba, QCryptographicHash::Md5).toHex().left(16));
+    QString strExt = QFileInfo(strNow).suffix();   // 20261011 ZJH 沿用原来的后缀（.ncm / .dfm）
+    if (strExt.isEmpty()) strExt = e.strToolType == QLatin1String("NccMatch") ? QStringLiteral("ncm") : QStringLiteral("dfm");
+    const QString strDir = templateEvalTempDir();
+    QDir().mkpath(strDir);
+    return strDir + QLatin1Char('/') + strHash + QLatin1Char('.') + strExt;
+}
 // 20261011 ZJH 一份模板 → 建模快照（与 templateItemModelKeys 一一对应；没设原点不写 origin 键）
 QVariantMap itemModelOf(const TemplateItem& it) {
     QVariantMap m;
@@ -68,6 +84,11 @@ QVariantMap itemModelOf(const TemplateItem& it) {
 }
 
 }   // namespace
+
+QString templateEvalTempDir() {
+    // 20261011 ZJH Q2c 评审 F6：按进程分开（并行跑的用例 / 两个实例互不踩），控制器析构时删
+    return QDir::tempPath() + QStringLiteral("/quartz_tpleval/") + QString::number(QCoreApplication::applicationPid());
+}
 
 QStringList templateItemModelKeys() {
     return {QStringLiteral("refImage"), QStringLiteral("modelRoi"), QStringLiteral("maskFile"), QStringLiteral("clutterFile"), QStringLiteral("origin")};
@@ -216,6 +237,8 @@ QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistr
     if (!pNode) return out;
     const QVector<abi::ParamSpec> specs = registry.paramSpecs(pNode->strType);
     const TrainKeys keys = trainKeysOf(pNode->strType, specs);
+    // 20261011 ZJH Q2c 评审 F6：灰度 / 形变匹配换了建模输入就当场重训、把模型写回 modelFile——离线评估时指到临时目录，产线那份与旧版本那份都不碰
+    const bool bTempModel = e.eKind == TrainKind::Template && e.nTemplate < 0 && e.strToolType != QLatin1String("ShapeMatch") && !keys.strModelFileKey.isEmpty();
     // 20261011 ZJH 查找门限键（HALCON 的查找阈值；判定下限不影响分数，不动它）：BV = acceptScore，其余 = minScore
     const QString strFindKey = e.eKind == TrainKind::BvSlot ? QStringLiteral("acceptScore") : QStringLiteral("minScore");
     if (e.nTemplate >= 0) {
@@ -256,6 +279,7 @@ QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistr
         return out;
     }
     for (auto it = model.cbegin(); it != model.cend(); ++it) out.insert(it.key(), it.value());   // 20261011 ZJH 单份 / BV 不分品种：节点键
+    if (bTempModel) out.insert(keys.strModelFileKey, evalModelFileOf(e, model, model.value(keys.strModelFileKey).toString()));   // 20261011 ZJH Q2c 评审 F6
     if (keys.lstThreshold.contains(strFindKey)) out.insert(strFindKey, dFloor);
     if (e.eKind == TrainKind::BvSlot) {   // 20261011 ZJH BV 不分品种：顶层模板、只试模板 0
         out.insert(QStringLiteral("product"), -1);
@@ -287,7 +311,7 @@ bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
         batch.insert(QStringLiteral("clutterFile"), vec.first().strClutterFile);
     }
     return pSol->setParams(e.strStation, e.strNode, batch, registry, pErr, QString(),
-                           QCoreApplication::translate("quartz::ui::TemplateAccess", "删掉模板「%1」").arg(e.strTemplate));
+                           QStringLiteral("删掉模板「%1」").arg(e.strTemplate));   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
 }
 
 int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr) {
@@ -308,6 +332,15 @@ int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry
         failAccess(pErr, strParse);
         return -1;
     }
+    // 20261011 ZJH Q2c 评审 F9：单份节点指定了模型文件（复用别处训好的模型）——多份模板按各自的参考图建模、用不上它，
+    // 收编后第一份没有参考图要停用，产线就一个启用的模板都没有（每帧报配置错）。拒，说清怎么办
+    const QString strModelFile = nodeEffective(*pNode, specs, QStringLiteral("modelFile")).toString().trimmed();
+    if (vecOld.isEmpty() && !strModelFile.isEmpty()) {
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "这个节点指定了模型文件 %1（复用别处训好的模型），多份模板用不上它："
+                                                                                  "要挂多份模板，先在属性里清掉「模型文件」、训练出自己的参考图")
+                             .arg(strModelFile));
+        return -1;
+    }
     // 20261011 ZJH 用 TemplateList::addTemplate：单份时先把平键收成第一份；新的一份不带参考图。再把新的那份停用——产线不训它、不受影响
     const TemplateItem flat = flatItemOf(*pNode, specs);
     QVector<TemplateItem> vec = addTemplate(vecOld, flat, specDefaultOf(specs, QStringLiteral("modelRoi")).toMap());
@@ -316,7 +349,7 @@ int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry
     // 停用则与「未训练」同一个结局（run 报未训练），不比原来更坏
     if (vecOld.isEmpty() && flat.strRefImage.isEmpty()) vec.first().bOn = false;
     if (!pSol->setParams(strStation, strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),
-                         QCoreApplication::translate("quartz::ui::TemplateAccess", "新增模板「%1」（停用，训练通过时启用）").arg(vec.last().strName))) {
+                         QStringLiteral("新增模板「%1」（停用，训练通过时启用）").arg(vec.last().strName))) {   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
         return -1;
     }
     return static_cast<int>(vec.size()) - 1;   // 20261011 ZJH 新那一份的下标

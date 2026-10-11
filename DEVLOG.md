@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 11:34 - Q2c 评审修正：模板数据正确性
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多模板撤回到没原点的一版时撤掉原点；灰度 / 形变匹配离线评估的模型写到进程临时目录（不再改写产线与旧版本的模型文件），版本指纹只记源文件；拷给其他品种前先登记目的品种原有那份；按品种分开带上顶层候补、钩子没接拒绝；只给模型文件的形状匹配算训练过、不让挂多份模板；记录库没开 / 有回放图时回测说明说清楚；审计与版本说明照旧中文
+- **关联功能**: Q2c 整分支评审修正（F4 F6 F7 F8 F9 F13 F15）
+
 ### 11:24 - Q2c 评审修正：控制器与作业线程
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/07适配层/TemplateEval.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`
 - **修改类型**: 修改

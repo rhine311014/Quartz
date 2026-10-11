@@ -68,7 +68,9 @@ QString explainTrainFailure(const QVariantMap& roi, bool bHasMask, const HalconC
     return QCoreApplication::translate("quartz::ui::BacktestJudge", "训练图上都找不到它自己——模型框可能没框住%1，或框里的边缘太弱").arg(strWhat);
 }
 
-BacktestResult judgeBacktest(const BacktestInputs& in) {
+namespace {
+// 20261011 ZJH 判据本体（样本来历的话由外层 judgeBacktest 接上）
+BacktestResult judgeCore(const BacktestInputs& in) {
     BacktestResult r;
     r.dTrainScore = in.train.dScore;
     if (in.bStopped) {   // 20261011 ZJH 停止：不生效
@@ -144,6 +146,17 @@ BacktestResult judgeBacktest(const BacktestInputs& in) {
                            .arg(r.nOldFound)
                            .arg(num2(r.dMin), num2(r.dMean))
                        + strSkip;
+    }
+    return r;
+}
+}   // namespace
+
+BacktestResult judgeBacktest(const BacktestInputs& in) {
+    BacktestResult r = judgeCore(in);
+    // 20261011 ZJH Q2c 评审 F13：样本的来历照写进说明（记录库没开 / 打不开、有几张回放图）——「没有可回测的生产图」要让人知道为什么
+    if (!r.bStopped && !in.strSampleNote.isEmpty()) {
+        r.strSummary += QCoreApplication::translate("quartz::ui::BacktestJudge", "；%1").arg(in.strSampleNote);
+        if (!r.bPass) r.strReason += QCoreApplication::translate("quartz::ui::BacktestJudge", "；%1").arg(in.strSampleNote);
     }
     return r;
 }

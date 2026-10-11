@@ -53,6 +53,7 @@ struct BacktestInputs {
     HalconCpp::HRegion      hoMask;               // 候选掩模
     QString                 strWhat;              // 找的是什么（Mark / 工件）
     bool                    bStopped = false;     // 被停止了
+    QString                 strSampleNote;        // 20261011 ZJH Q2c 评审 F13：样本的来历（没取到为什么 / 有几张回放图）；说明里照写
 };
 
 // 20261011 ZJH 判据的输出

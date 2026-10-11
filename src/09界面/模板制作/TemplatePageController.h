@@ -45,8 +45,15 @@ enum class TplImageSource { Train, Current, LatestNg };
 // 20261011 ZJH 图上工具 TplTool 在 TrainKinds.h（Q2c-T10 挪过去：训练统一入口的路由判定也要用）
 
 // 20261011 ZJH 组合根注入的服务（任一为空：对应功能如实说做不了，不崩）
+// 20261011 ZJH Q2c 评审 F13：最近的生产图连同来历——回测说明里要说清「样本没取到为什么」「有几张不是产线拍的」
+struct RecentSamples {
+    QStringList lstPaths;     // 绝对路径，新到旧
+    int         nReplay = 0;  // 其中回放 / 仿真图（不是相机拍的）张数
+    QString     strProblem;   // 取不到的原因（记录库没开 / 打不开）；空 = 没问题
+};
+
 struct TemplatePageHooks {
-    std::function<QStringList(const QString& strStation, int nMax, bool bNgOnly)> fnRecentImages;   // 最近的生产图（绝对路径，新到旧）
+    std::function<RecentSamples(const QString& strStation, int nMax, bool bNgOnly)> fnRecentImages;   // 最近的生产图（绝对路径，新到旧；带来历）
     std::function<abi::FramePtr(const QString& strStation)>                       fnCurrentFrame;   // 工位当前帧（没有给空）
     std::function<bool()>                                                         fnPermitEdit;     // 改参数权限（EditParams，可能弹登录提权）
     std::function<QString()>                                                      fnUser;           // 当前用户名（版本里记谁）
@@ -152,7 +159,8 @@ private:
         bool           bActive = false;
         TemplateEntry  entry;            // 训练的是哪条（选中可能已换）
         CandidateBuild build;            // 候选
-        QString        strTrainLabel;    // 训练图来源
+        QString        strTrainLabel;    // 训练图来源（界面那份，随语言）
+        QString        strTrainNote;     // 20261011 ZJH Q2c 评审 F15：训练图来源的中文说法（版本说明用，数据照旧中文）
         int            nVersion = 0;     // 生效后的版本号
         bool           bLegacy = false;  // 生效前先登记原有那份
         QVariantMap    onlineModel;      // 训练前的线上建模键（登记原有用）
@@ -174,7 +182,8 @@ private:
     bool permit();                                    // 权限（没有就提示）
     // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在
     bool permitFor(const TemplateEntry& e);
-    bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空）
+    bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空，或指定的模型文件读得到）
+    QVariantMap withOriginCleared(const TemplateEntry& e, QVariantMap model) const;   // 20261011 ZJH Q2c 评审 F4：多模板快照缺原点补空
     QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
     QString assetPrefix() const;                      // 资产前缀
     vision::TemplateVersionStore store() const;       // 版本库

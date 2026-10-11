@@ -950,7 +950,7 @@ int scenarioTplPage() {
     const QString strKey = kPlain + QLatin1Char('/') + strShape;   // 20261011 ZJH 条目键
     // 20261011 ZJH 控制器 + 页面（钩子同组合根，评估器换假的；没有生产图 → 回测只核训练图）
     TemplatePageHooks h;
-    h.fnRecentImages = [](const QString&, int, bool) { return QStringList(); };
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261011 ZJH 没有生产图
     h.fnCurrentFrame = [](const QString&) {
         auto p = std::make_shared<quartz::abi::Frame>();
         p->hoImage = tplGrayImage(80);
@@ -1130,7 +1130,7 @@ int scenarioTplEntry() {
     expect(pRig->sol.setParam(kPlain, strC, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "C modelRoi", strWhy);
     // 20261011 ZJH 模板制作页（同 tplpage 的钩子，评估器换假的）
     TemplatePageHooks h;
-    h.fnRecentImages = [](const QString&, int, bool) { return QStringList(); };
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261011 ZJH 没有生产图
     h.fnCurrentFrame = [](const QString&) {
         auto p = std::make_shared<quartz::abi::Frame>();
         p->hoImage = tplGrayImage(80);

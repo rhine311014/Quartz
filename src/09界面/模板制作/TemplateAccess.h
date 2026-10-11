@@ -43,6 +43,8 @@ bool writeEntryLive(vision::Solution* pSol, const vision::ToolRegistry& registry
                     const QString& strKey, const QVariant& value, QString* pErr);
 // 20261011 ZJH 多模板那一份在建模快照里用的键（与 TemplateItem 字段一一对应）
 QStringList templateItemModelKeys();
+// 20261011 ZJH Q2c 评审 F6：离线评估写模型的临时目录（按进程分开；控制器析构时删）
+QString templateEvalTempDir();
 // 20261011 ZJH Q2c-T8：评估用的节点参数覆盖——把 model（线上或候选的建模键）放到节点该放的位置，查找门限压到 dFloor（拿得到低分），
 // 并让节点只用这一份：多模板 = 这一份启用、其余停用；BV = 限定品种与槽（product / candStart / candEnd）。交给 prepareEvalFlow 的 overrides
 QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QVariantMap& model, double dFloor);
