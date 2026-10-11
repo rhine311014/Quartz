@@ -1,0 +1,230 @@
+// 20261011 ZJH Q2c-T4：模板版本库。清单格式与「线上版本」的定义见 TemplateVersions.h
+#include "TemplateVersions.h"
+
+#include "PathExpand.h"   // abi::expandEnv（路径里的 ${环境变量}）
+
+#include <QCoreApplication>     // 文字翻译
+#include <QCryptographicHash>   // MD5
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>   // 原子写
+#include <QSet>
+#include <algorithm>   // std::max
+
+namespace quartz::vision {
+
+namespace {
+
+// 20261011 ZJH 文件名片段净化（与界面层 templateFileSafe 同一套：Windows 不许的字符、空白、控制字符换下划线）
+QString safeSegment(const QString& strText) {
+    QString s = strText;
+    for (QChar& c : s) {
+        if (c == QLatin1Char('\\') || c == QLatin1Char('/') || c == QLatin1Char(':') || c == QLatin1Char('*') || c == QLatin1Char('?')
+            || c == QLatin1Char('"') || c == QLatin1Char('<') || c == QLatin1Char('>') || c == QLatin1Char('|') || c.isSpace() || c.unicode() < 0x20) {
+            c = QLatin1Char('_');
+        }
+    }
+    while (s.endsWith(QLatin1Char('.'))) s[s.size() - 1] = QLatin1Char('_');   // 20261011 ZJH 结尾的点 Windows 会吃掉
+    return s.isEmpty() ? QStringLiteral("_") : s;
+}
+// 20261011 ZJH 方案里的文件路径 → 绝对路径（展开 ${环境变量}；相对路径按 recipes 目录）
+QString resolveIn(const QString& strRecipesDir, const QString& strPath) {
+    const QString s = abi::expandEnv(strPath);
+    return QDir::isAbsolutePath(s) ? s : QDir(strRecipesDir).filePath(s);
+}
+// 20261011 ZJH 数值类型
+bool isNumberType(const QVariant& v) {
+    switch (v.metaType().id()) {
+    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:
+    case QMetaType::Double: case QMetaType::Float: case QMetaType::Short: case QMetaType::UShort:
+    case QMetaType::Long: case QMetaType::ULong:
+        return true;
+    default:
+        return false;
+    }
+}
+// 20261011 ZJH 两个值相同：都是数按值比；任一是对象 / 映射逐键递归；其余按文字比
+bool sameValue(const QVariant& a, const QVariant& b) {
+    const bool bMapA = a.metaType().id() == QMetaType::QVariantMap || a.metaType().id() == QMetaType::QJsonObject;
+    const bool bMapB = b.metaType().id() == QMetaType::QVariantMap || b.metaType().id() == QMetaType::QJsonObject;
+    if (bMapA || bMapB) {
+        if (!(bMapA && bMapB)) return false;   // 20261011 ZJH 一边是对象一边不是：不同
+        return sameModelParams(a.toMap(), b.toMap());
+    }
+    if (isNumberType(a) && isNumberType(b)) return a.toDouble() == b.toDouble();   // 20261011 ZJH JSON 往返的 double 逐位还原，不加容差
+    return a.toString() == b.toString();
+}
+
+}   // namespace
+
+QJsonObject TemplateVersion::toJson() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("v"), nVersion);
+    o.insert(QStringLiteral("t"), static_cast<double>(nTimeMs));   // 20261011 ZJH 毫秒时间戳（double 精确表示到 2^53）
+    o.insert(QStringLiteral("user"), strUser);
+    o.insert(QStringLiteral("note"), strNote);
+    o.insert(QStringLiteral("kind"), strKind);
+    o.insert(QStringLiteral("params"), QJsonObject::fromVariantMap(params));
+    QJsonArray arr;
+    for (const TemplateFileRef& f : files) arr.push_back(QJsonObject{{QStringLiteral("path"), f.strPath}, {QStringLiteral("md5"), f.strMd5}});
+    o.insert(QStringLiteral("files"), arr);
+    if (!backtest.isEmpty()) o.insert(QStringLiteral("backtest"), backtest);   // 20261011 ZJH 没回测不写键
+    return o;
+}
+
+bool TemplateVersion::fromJson(const QJsonObject& o, TemplateVersion* pOut, QString* pErr) {
+    TemplateVersion v;
+    v.nVersion = o.value(QStringLiteral("v")).toInt();
+    if (v.nVersion <= 0) {
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单里有一项没有版本号");
+        return false;
+    }
+    v.nTimeMs = static_cast<qint64>(o.value(QStringLiteral("t")).toDouble());
+    v.strUser = o.value(QStringLiteral("user")).toString();
+    v.strNote = o.value(QStringLiteral("note")).toString();
+    v.strKind = o.value(QStringLiteral("kind")).toString();
+    v.params = o.value(QStringLiteral("params")).toObject().toVariantMap();
+    for (const QJsonValue& f : o.value(QStringLiteral("files")).toArray()) {
+        const QJsonObject fo = f.toObject();
+        v.files.push_back(TemplateFileRef{fo.value(QStringLiteral("path")).toString(), fo.value(QStringLiteral("md5")).toString()});
+    }
+    v.backtest = o.value(QStringLiteral("backtest")).toObject();
+    if (pOut) *pOut = v;
+    return true;
+}
+
+TemplateVersionStore::TemplateVersionStore(const QString& strRecipesDir, const QString& strAssetPrefix)
+    : m_strRecipesDir(strRecipesDir), m_strAssetPrefix(strAssetPrefix) {}
+
+QString TemplateVersionStore::manifestPath(const QString& strStation, const QString& strFileKey) const {
+    // 20261011 ZJH <recipes>/<前缀>/<工位>/versions/<文件键>.json（前缀是相对 recipes 的路径，可以有多级）
+    return QDir(m_strRecipesDir).filePath(m_strAssetPrefix + QLatin1Char('/') + safeSegment(strStation) + QStringLiteral("/versions/")
+                                          + safeSegment(strFileKey) + QStringLiteral(".json"));
+}
+
+bool TemplateVersionStore::load(const QString& strStation, const QString& strFileKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest,
+                                QString* pErr) const {
+    if (pOut) pOut->clear();
+    if (pLastBacktest) *pLastBacktest = QJsonObject();
+    const QString strPath = manifestPath(strStation, strFileKey);
+    QFile f(strPath);
+    if (!f.exists()) return true;   // 20261011 ZJH 没有清单 = 还没有版本
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单打不开：%1").arg(strPath);
+        return false;
+    }
+    QJsonParseError pe{};
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        // 20261011 ZJH 坏了不当空表：当空的话下一次追加会把历史整份冲掉
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单坏了（%1）：%2").arg(pe.errorString(), strPath);
+        return false;
+    }
+    const QJsonObject root = doc.object();
+    for (const QJsonValue& v : root.value(QStringLiteral("versions")).toArray()) {
+        TemplateVersion one;
+        if (!TemplateVersion::fromJson(v.toObject(), &one, pErr)) return false;
+        if (pOut) pOut->push_back(one);
+    }
+    if (pLastBacktest) *pLastBacktest = root.value(QStringLiteral("lastBacktest")).toObject();
+    return true;
+}
+
+bool TemplateVersionStore::save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last,
+                                QString* pErr) const {
+    QDir().mkpath(QFileInfo(strPath).absolutePath());   // 20261011 ZJH 建 versions 目录
+    QJsonObject root;
+    root.insert(QStringLiteral("entry"), strEntryKey);
+    QJsonArray arr;
+    for (const TemplateVersion& v : vec) arr.push_back(v.toJson());
+    root.insert(QStringLiteral("versions"), arr);
+    if (!last.isEmpty()) root.insert(QStringLiteral("lastBacktest"), last);
+    QSaveFile f(strPath);   // 20261011 ZJH 原子写：写临时文件、commit 时改名
+    if (!f.open(QIODevice::WriteOnly)) {
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单写不了：%1").arg(strPath);
+        return false;
+    }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!f.commit()) {
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单落盘失败：%1").arg(strPath);
+        return false;
+    }
+    return true;
+}
+
+bool TemplateVersionStore::append(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, TemplateVersion* pV, QString* pErr) {
+    if (!pV) return false;
+    QVector<TemplateVersion> vec;
+    QJsonObject last;
+    if (!load(strStation, strFileKey, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加
+    int nMax = 0;
+    for (const TemplateVersion& v : vec) nMax = std::max(nMax, v.nVersion);
+    pV->nVersion = nMax + 1;   // 20261011 ZJH 号 = 最大号 + 1
+    vec.push_back(*pV);
+    return save(manifestPath(strStation, strFileKey), strEntryKey, vec, last, pErr);
+}
+
+bool TemplateVersionStore::setLastBacktest(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, const QJsonObject& o,
+                                           QString* pErr) {
+    QVector<TemplateVersion> vec;
+    QJsonObject last;
+    if (!load(strStation, strFileKey, &vec, &last, pErr)) return false;
+    return save(manifestPath(strStation, strFileKey), strEntryKey, vec, o, pErr);
+}
+
+bool sameModelParams(const QVariantMap& a, const QVariantMap& b) {
+    if (a.size() != b.size()) return false;   // 20261011 ZJH 键集不同
+    for (auto it = a.cbegin(); it != a.cend(); ++it) {
+        const auto jt = b.constFind(it.key());
+        if (jt == b.cend()) return false;
+        if (!sameValue(it.value(), jt.value())) return false;
+    }
+    return true;
+}
+
+int onlineVersion(const QVector<TemplateVersion>& vec, const QVariantMap& current) {
+    int nBest = 0;   // 20261011 ZJH 相同的里面号最大的
+    for (const TemplateVersion& v : vec) {
+        if (v.nVersion > nBest && sameModelParams(v.params, current)) nBest = v.nVersion;
+    }
+    return nBest;
+}
+
+QString fileMd5(const QString& strAbsPath) {
+    QFile f(strAbsPath);
+    if (!f.open(QIODevice::ReadOnly)) return QString();   // 20261011 ZJH 读不到：空串
+    QCryptographicHash h(QCryptographicHash::Md5);
+    if (!h.addData(&f)) return QString();
+    return QString::fromLatin1(h.result().toHex());
+}
+
+QVector<TemplateFileRef> templateFileRefs(const QStringList& lstRelPaths, const QString& strRecipesDir) {
+    QVector<TemplateFileRef> out;
+    QSet<QString> setSeen;   // 20261011 ZJH 同一路径只记一次
+    for (const QString& p : lstRelPaths) {
+        if (p.isEmpty() || setSeen.contains(p)) continue;
+        setSeen.insert(p);
+        out.push_back(TemplateFileRef{p, fileMd5(resolveIn(strRecipesDir, p))});
+    }
+    return out;
+}
+
+bool verifyVersionFiles(const TemplateVersion& v, const QString& strRecipesDir, QString* pWhy) {
+    for (const TemplateFileRef& f : v.files) {
+        const QString strAbs = resolveIn(strRecipesDir, f.strPath);
+        if (!QFile::exists(strAbs)) {
+            if (pWhy) *pWhy = QCoreApplication::translate("TemplateVersions", "v%1 用到的文件不在了：%2").arg(v.nVersion).arg(f.strPath);
+            return false;
+        }
+        if (!f.strMd5.isEmpty() && fileMd5(strAbs) != f.strMd5) {
+            if (pWhy) *pWhy = QCoreApplication::translate("TemplateVersions", "v%1 用到的文件被改过（内容和生效时不一样）：%2").arg(v.nVersion).arg(f.strPath);
+            return false;
+        }
+    }
+    return true;
+}
+
+}   // namespace quartz::vision

@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 09:05 - Q2c-T4 模板版本库
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestTemplateVersions.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 每条模板条目一份版本清单（<recipes>/<资产前缀>/<工位>/versions/<条目>.json，原子写）：建模键快照、文件指纹、回测摘要、最近一次回测；线上版本按值识别（不另存指针）；清单坏了不当空表、拒绝追加；撤回前核对文件在且指纹对
+- **关联功能**: Q2c 模板版本与撤回
+
 ### 08:58 - Q2c-T3 模板条目读写
 - **修改文件**: `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateAccess.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
