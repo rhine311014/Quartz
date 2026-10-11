@@ -148,13 +148,58 @@ TEST_CASE("Q3-T4 运动输出：XYθ 三行「绝对目标 A · 增量 A − 当
     defSim.motion.eKind = assembly::AsmMotionKind::Sim;
     asmMotionRows(defSim, v, &strNote);
     CHECK(strNote.contains(QStringLiteral("仿真")));
-    // 20261011 ZJH 平台不是 XYθ（UVW）：一行写明出处，不算数
+    // 20261011 ZJH Q4-T7 UVW（X1X2Y 固定滑块）：按实轴列——轴名 X1 / X2 / Y，目标 = IK(A)，增量 = IK(A) − IK(当前)（BV 测试向量与增量例）
     assembly::AssemblyDef defUvw = def;
-    defUvw.platform.eType = align::PlatformType::X1X2Y;
-    rows = asmMotionRows(defUvw, v, &strNote);
+    defUvw.stage.eKind = align::StageKind::Uvw;
+    defUvw.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
+    defUvw.platform.sign = align::AxisSign{1, 1, 1};
+    AsmStatusView vu = v;
+    vu.vars.axisOutput = align::Axis3{1.2, -0.7, 0.3};
+    vu.vars.axisCurrent = align::Axis3{1.1, -0.75, 0.1};
+    rows = asmMotionRows(defUvw, vu, &strNote);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(0).strAxis == QStringLiteral("X1"));
+    CHECK(rows.at(0).strTarget == QStringLiteral("0.8988 mm"));
+    CHECK(rows.at(0).strDelta == QStringLiteral("-0.1005 mm"));
+    CHECK(rows.at(1).strAxis == QStringLiteral("X2"));
+    CHECK(rows.at(1).strTarget == QStringLiteral("1.4957 mm"));
+    CHECK(rows.at(1).strDelta == QStringLiteral("+0.2974 mm"));
+    CHECK(rows.at(2).strAxis == QStringLiteral("Y"));
+    CHECK(rows.at(2).strTarget == QStringLiteral("1.0057 mm"));
+    CHECK(rows.at(2).strDelta == QStringLiteral("+0.1542 mm"));
+    // 20261011 ZJH 四轴：四行，第四根叫 Y2
+    defUvw.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y1Y2);
+    rows = asmMotionRows(defUvw, vu, &strNote);
+    REQUIRE(rows.size() == 4);
+    CHECK(rows.at(3).strAxis == QStringLiteral("Y2"));
+    // 20261011 ZJH 没有当前轴位：只写目标
+    AsmStatusView vuNoCur = vu;
+    vuNoCur.vars.mapTargets.clear();
+    vuNoCur.vars.mapObjects.clear();
+    rows = asmMotionRows(defUvw, vuNoCur, &strNote);
+    REQUIRE(rows.size() == 4);
+    CHECK(rows.at(0).strDelta == QStringLiteral("—"));
+    // 20261011 ZJH 转不到（目标转角超出允许 ±10°）：一行写原因，不算数
+    AsmStatusView vuFar = vu;
+    vuFar.vars.axisOutput.dD = 12.0;
+    rows = asmMotionRows(defUvw, vuFar, &strNote);
     REQUIRE(rows.size() == 1);
-    CHECK(rows.at(0).strTarget.contains(QStringLiteral("Q4")));
-    CHECK(rows.at(0).strTarget.contains(QStringLiteral("Q9")));
+    CHECK(rows.at(0).strTarget.contains(QStringLiteral("允许")));
+    // 20261011 ZJH θXY：X / Y 用 mm、θ 用度；R(−90°)(3, 4) = (4, −3)
+    assembly::AssemblyDef defDxy = def;
+    defDxy.stage.eKind = align::StageKind::Dxy;
+    defDxy.stage.dxySign = align::AxisSign{1, 1, 1};
+    defDxy.platform.sign = align::AxisSign{1, 1, 1};
+    AsmStatusView vd = v;
+    vd.vars.axisOutput = align::Axis3{3.0, 4.0, 90.0};
+    vd.vars.axisCurrent = align::Axis3{0.0, 0.0, 0.0};
+    rows = asmMotionRows(defDxy, vd, &strNote);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(0).strTarget == QStringLiteral("4.0000 mm"));
+    CHECK(rows.at(1).strTarget == QStringLiteral("-3.0000 mm"));
+    CHECK(rows.at(2).strAxis == QStringLiteral("θ"));
+    CHECK(rows.at(2).strTarget == QStringLiteral("90.000°"));
+    CHECK(rows.at(2).strDelta == QStringLiteral("+90.000°"));
 }
 
 TEST_CASE("Q3-T4 残差摘要：件数、门限外件数（|ΔX| 或 |ΔY| 超门限，等于不算）、最大 |Δ| µm；没有写明") {

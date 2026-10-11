@@ -2,6 +2,7 @@
 #include "AsmDashboardRows.h"
 
 #include "AsmSlots.h"   // 20261011 ZJH Q3-T5 assembly::kRecordOwnerKey（记录工位的归属）
+#include "AsmStageMotion.h"   // 20261011 ZJH Q4-T7 asmStageInverseError：转不到的说法
 #include "AsmTrunk.h"   // assembly::actionAvailable（单次触发发哪个动作）、kPositionOwnerKey（位置工位的归属）
 #include "Solution.h"   // 20261011 ZJH Q3-T5 看板跟随要查工位
 #include "Station.h"    // 20261011 ZJH Q3-T5 vision::isAssemblyStation
@@ -24,6 +25,10 @@ QString numText(double dValue, int nDecimals, const QString& strUnit, bool bSign
     return s + strUnit;                                         // 20261011 ZJH 接单位
 }
 
+// 20261011 ZJH Q4-T7 物理平台（UVW / θXY）的运动输出行：轴名 · 实轴目标 IK(A) · 本次增量 IK(A) − IK(当前)。
+// 目标逆解不了（转角超出允许）：一行写原因；当前逆解不了：只写目标
+QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, bool bHasOut, bool bHasCur, QString* pNote);
+
 const QString& dashText() {
     static const QString s = QStringLiteral("—");   // 20261011 ZJH 没有数（i18n: skip：占位符）
     return s;
@@ -40,6 +45,45 @@ QString motionNote(const assembly::AsmMotionDef& motion) {
         return QCoreApplication::translate("AsmDashboardRows", "PLC 寄存器：通道 %1，基址 B = %2").arg(motion.strChannel).arg(motion.nBase);
     }
     return QString();   // 20261011 ZJH 越界值：不说
+}
+
+QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, bool bHasOut, bool bHasCur, QString* pNote) {
+    const align::StageParam& stage = def.stage;   // 20261011 ZJH 物理平台
+    const int nAxes = align::stageAxisCount(stage);   // 20261011 ZJH 实轴根数
+    const align::Axis3& a = v.vars.axisOutput;    // 20261011 ZJH 虚拟目标 A
+    const align::Axis3& c = v.vars.axisCurrent;   // 20261011 ZJH 虚拟当前
+    align::AxisVec target;                        // 20261011 ZJH IK(A)
+    if (bHasOut) {
+        const align::Pose poseA{a.dX, a.dY, a.dD};
+        const align::AlignStatus e = align::stageInverse(stage, poseA, &target);
+        if (e != align::AlignStatus::Ok) {   // 20261011 ZJH 转不到：一行写原因（运动输出节点那时已判 NG、没下发）
+            AsmMotionRow r;
+            r.strAxis = QCoreApplication::translate("AsmDashboardRows", "平台");
+            r.strTarget = assembly::asmStageInverseError(stage, poseA, e);
+            return {r};
+        }
+    }
+    align::AxisVec cur;           // 20261011 ZJH IK(当前)
+    bool bCurOk = bHasOut && bHasCur && align::stageInverse(stage, align::Pose{c.dX, c.dY, c.dD}, &cur) == align::AlignStatus::Ok;
+    const QString strMm = QStringLiteral(" mm");  // i18n: skip（单位）
+    const QString strDeg = QStringLiteral("°");   // i18n: skip（单位）
+    QVector<AsmMotionRow> vecRows;   // 20261011 ZJH 每根实轴一行
+    for (int i = 0; i < nAxes; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        const bool bAngle = align::stageAxisIsAngle(stage, i);   // 20261011 ZJH θXY 的 θ 轴是度
+        const int nDec = bAngle ? 3 : 4;
+        const QString& strUnit = bAngle ? strDeg : strMm;
+        AsmMotionRow r;
+        r.strAxis = QString::fromStdString(align::stageAxisName(stage, i));   // 20261011 ZJH 轴名（数据，不译）
+        r.strTarget = bHasOut ? numText(target.arrV[k], nDec, strUnit, false) : dashText();
+        r.strDelta = bCurOk ? numText(target.arrV[k] - cur.arrV[k], nDec, strUnit, true) : dashText();   // 20261011 ZJH 增量 = IK(A) − IK(当前)
+        vecRows.push_back(r);
+    }
+    if (pNote) {
+        *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "求解在虚拟 XYθ 里做，这里是逆解后的实轴");
+        if (bHasOut && !bHasCur) *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "还没拍过照：没有当前轴位，只写目标");
+    }
+    return vecRows;
 }
 
 }   // namespace
@@ -79,15 +123,17 @@ QVector<AsmValueRow> asmGuidanceRows(const AsmStatusView& v) {
 
 QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, QString* pNote) {
     if (pNote) *pNote = motionNote(def.motion);   // 20261011 ZJH 脚注：目标发到哪
-    if (def.platform.eType != align::PlatformType::XYD) {   // 20261011 ZJH 不是 XYθ：不算数，写出处
+    if (def.platform.eType != align::PlatformType::XYD) {   // 20261011 ZJH 逻辑平台不是 XYD（装配工位读入时恒为 XYD，防御）：不算数
         AsmMotionRow r;
         r.strAxis = QCoreApplication::translate("AsmDashboardRows", "平台");
-        r.strTarget = QCoreApplication::translate("AsmDashboardRows", "这种平台的运动输出：UVW 在 Q4、机械手在 Q9 提供");
+        r.strTarget = QCoreApplication::translate("AsmDashboardRows", "逻辑平台不是 XYθ：不算运动输出（机械手在 Q9 提供）");
         return {r};
     }
     const bool bHasOut = v.vars.bHasOutput;   // 20261011 ZJH 算过目标 A
     // 20261011 ZJH 当前轴位只在拍照时写进引擎变量（没有单独的有效标志）：一个 Mark 都没有 = 没拍过照，当前轴位是缺省 0，不能拿来算增量
     const bool bHasCur = !v.vars.mapTargets.isEmpty() || !v.vars.mapObjects.isEmpty();
+    // 20261011 ZJH Q4-T7 物理平台（UVW / θXY）：按实轴列——目标 = IK(A)、增量 = IK(A) − IK(当前)（两次逆解相减）；引擎变量里是虚拟位姿
+    if (def.stage.eKind != align::StageKind::Xyd) return stageMotionRows(def, v, bHasOut, bHasCur, pNote);
     const bool bLineD = def.platform.eDDrive == align::DDriveType::Line;   // 20261011 ZJH 直线驱动：D 是推杆行程（mm）
     const align::Axis3& a = v.vars.axisOutput;    // 20261011 ZJH 目标轴位 A
     const align::Axis3& c = v.vars.axisCurrent;   // 20261011 ZJH 当前轴位

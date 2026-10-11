@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 23:55 - Q4-T7 看板运动输出按实轴列
+- **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/tests/TestAsmDashboardRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: UVW / θXY 工位的看板运动输出按实轴列：轴名（X1 / X2 / Y …）· 实轴目标 IK(A) · 本次增量 IK(A) − IK(当前)（两次逆解相减），θXY 的 θ 轴用度；目标转不到一行写原因；脚注说明求解在虚拟 XYθ 里做；XYθ 不变
+- **关联功能**: Q4 平台运动学（T7）
+
 ### 23:50 - Q4-T6 向导选 UVW / θXY
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q4-wizard-uvw.png`（新增）
 - **修改类型**: 修改
