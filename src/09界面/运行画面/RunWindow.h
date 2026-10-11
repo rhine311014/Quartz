@@ -252,6 +252,8 @@ public slots:
     // 20260907 ZJH U1-b Task 6：接 FlowEditController::paramCommitted（main.cpp 接线）——编辑器提交了一个参数（走
     // Solution::setParam 既有热更新链）之后调用。「参数」页签是只读镜像，重新从方案读一遍当前正显示的节点即可
     void refreshParams();
+    // 20261012 ZJH Q5-T7 一键调优要各工位最近一帧：记录缓存里那条带的帧（没有 / 只带计数 = 空）
+    abi::FramePtr latestFrame(const QString& strStation) const;
     // 20261006 ZJH BV 对位 P1-6b：方案的工位整批换过（BV 导入生成 / 替换了位置工位，组合根在导入并重装之后调）——
     // 按方案重铺工位网格、左栏与编辑区，旧缓存与计数作废（与换型成功后同一套 rebuildForNewSolution，不另写一份）
     // 20261010 ZJH 评审 I3：strHint = 编辑区丢了草稿时说的话（空 = BV 导入那句）；strKeepStation 非空且还在方案里 = 重铺之后选回它

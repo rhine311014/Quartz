@@ -268,14 +268,16 @@ TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差�
     CHECK(empty.dAvgMs == doctest::Approx(0.0));
 }
 
-TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 一键调优不可用且带出处；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
+TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动不可用且带出处（一键调优 Q5 起可用，见 Q5-T7）；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
     AsmWizardModel m = freshModel();
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组能选了
     CHECK(choiceIn(m.mountChoices(), QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
-    const AsmChoice tune = m.autoTuneChoice();
+    // 20261012 ZJH Q5-T7 翻锚点：一键调优不再写「Q5 提供」——还没建时灰、说先生成主干
+    const AsmChoice tune = m.autoTuneChoice({}, true);
     CHECK_FALSE(tune.bAvailable);
-    CHECK(tune.strWhyNot.contains(QStringLiteral("Q5")));
+    CHECK(tune.strWhyNot.contains(QStringLiteral("主干")));
+    CHECK_FALSE(tune.strWhyNot.contains(QStringLiteral("Q5")));
     CHECK_FALSE(choiceIn(m.triggerChoices(), QStringLiteral("plc")).bAvailable);
     QString strWhy;
     CHECK_FALSE(m.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));   // 20261011 ZJH 方案里没有通道
@@ -450,4 +452,23 @@ TEST_CASE("Q4R-A10 向导：老工位运动输出是「无」（向导下拉里�
     m.setDef(d);
     REQUIRE(m.setPlatform(QStringLiteral("dxy"), &strWhy));
     CHECK(m.def().motion.eKind == AsmMotionKind::Sim);
+}
+
+TEST_CASE("Q5-T7 一键调优选项：没接钩子 / 没建 / 没有可调的工具时灰并说原因；有就亮、提示点名前三个") {
+    AsmWizardModel m = freshModel();
+    CHECK_FALSE(m.autoTuneChoice({QStringLiteral("装配1·目标1 · 卡尺1")}, false).bAvailable);   // 20261012 ZJH 没接钩子
+    CHECK(m.autoTuneChoice({}, false).strWhyNot.contains(QStringLiteral("没接上")));
+    CHECK_FALSE(m.autoTuneChoice({QStringLiteral("装配1·目标1 · 卡尺1")}, true).bAvailable);    // 20261012 ZJH 没建
+    m.markCreated(QStringLiteral("装配1"));
+    const AsmChoice none = m.autoTuneChoice({}, true);   // 20261012 ZJH 建了、没有可调的
+    CHECK_FALSE(none.bAvailable);
+    CHECK(none.strWhyNot.contains(QStringLiteral("卡尺")));
+    const QStringList lst{QStringLiteral("装配1·目标1 · 卡尺1"), QStringLiteral("装配1·目标1 · 找圆1"), QStringLiteral("装配1·对象1 · 卡尺2"),
+                          QStringLiteral("装配1·对象1 · 拟合直线1")};
+    const AsmChoice some = m.autoTuneChoice(lst, true);
+    CHECK(some.bAvailable);
+    CHECK(some.strWhyNot.contains(QStringLiteral("4")));
+    CHECK(some.strWhyNot.contains(QStringLiteral("卡尺1")));
+    CHECK_FALSE(some.strWhyNot.contains(QStringLiteral("拟合直线1")));   // 20261012 ZJH 只点名前三个
+    CHECK(some.strWhyNot.contains(QStringLiteral("…")));
 }

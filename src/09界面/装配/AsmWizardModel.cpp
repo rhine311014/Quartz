@@ -258,12 +258,29 @@ QVector<assembly::AsmChoice> AsmWizardModel::mountChoices() const { return assem
 QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const { return assembly::asmTriggerChoices(!m_lstChannels.isEmpty()); }
 QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const { return assembly::asmMotionChoices(!m_lstChannels.isEmpty()); }
 
-assembly::AsmChoice AsmWizardModel::autoTuneChoice() const {
+assembly::AsmChoice AsmWizardModel::autoTuneChoice(const QStringList& lstTunable, bool bHooked) const {
     assembly::AsmChoice c;                                                    // 20261011 ZJH 一键调优
     c.strId = QStringLiteral("autotune");
     c.strLabel = QCoreApplication::translate("AsmWizardModel", "一键调优");
-    c.bAvailable = false;                                                     // 20261011 ZJH Q5 才有
-    c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "一键调优在 Q5 提供：自动阈值、对比度估计");
+    c.bAvailable = false;                                                     // 20261012 ZJH Q5-T7：下面三种情况灰
+    if (!bHooked) {   // 20261012 ZJH 组合根没给钩子（无界面的启动方式、用例）
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "一键调优没接上：这种启动方式不带运行画面（拿不到各工位最近一帧）");
+        return c;
+    }
+    if (!created()) {   // 20261012 ZJH 还没建：位置工位都还没有
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "先在第 1 步生成主干");
+        return c;
+    }
+    if (lstTunable.isEmpty()) {   // 20261012 ZJH 位置 / 记录工位里一个卡尺、找圆、拟合直线都没有
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 点下面「去训练」）");
+        return c;
+    }
+    c.bAvailable = true;   // 20261012 ZJH 能调
+    const QStringList lstShown = lstTunable.mid(0, 3);   // 20261012 ZJH 点名前三个，多的写「…」
+    c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "调 %1 个工具（%2%3）：按各工位最近一帧估阈值、极性、最小分数，ROI 不动；没拍过的工位跳过")
+                      .arg(lstTunable.size())
+                      .arg(lstShown.join(QCoreApplication::translate("AsmWizardModel", "、")),
+                           lstTunable.size() > lstShown.size() ? QStringLiteral("…") : QString());   // i18n: skip（省略号）
     return c;
 }
 

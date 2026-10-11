@@ -98,7 +98,9 @@ public:
     QVector<assembly::AsmChoice> mountChoices() const;
     QVector<assembly::AsmChoice> triggerChoices() const;
     QVector<assembly::AsmChoice> motionChoices() const;
-    assembly::AsmChoice autoTuneChoice() const;   // 第 4 步「一键调优」（Q5）
+    // 20261012 ZJH Q5-T7 第 4 步「一键调优」（裁定 Q5-R8）：lstTunable = 宿主数出来的能调的工具（「工位 · 工具」）；bHooked = 组合根接了钩子。
+    // 没接 / 没建 / 一个都没有 → 灰并说原因；能用时 strWhyNot 写调哪几个（按钮提示与旁边那行）
+    assembly::AsmChoice autoTuneChoice(const QStringList& lstTunable, bool bHooked) const;
     QStringList cameras() const { return m_lstCameras; }
     QStringList channels() const { return m_lstChannels; }
 

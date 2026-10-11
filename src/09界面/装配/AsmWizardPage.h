@@ -71,6 +71,8 @@ public:
     QStringList calibRowTexts() const;                     // 标定表逐行「标题 | 状态」
     bool autoTuneEnabled() const;                          // 第 4 步「一键调优」
     QString autoTuneTip() const;
+    bool pressAutoTune();                                  // 20261012 ZJH Q5-T7：按「一键调优」（灰着 = 假）
+    QString autoTuneResultText() const;                    // 20261012 ZJH Q5-T7：按完之后的汇总（按钮下面那段）
     bool trialEnabled() const;                             // 第 4 步「试跑」
     QString trialTip() const;
     bool finishEnabled() const;                            // 「完成，出现在工作台」
@@ -130,6 +132,7 @@ private:
     void onGenerate();                       // 第 1 步「下一步」：没建就建、建了就去第 2 步
     void onCalibStart();                     // 第 3 步「全部开始」
     void onTrialStart();                     // 第 4 步「试跑」
+    void onAutoTune();                       // 20261012 ZJH Q5-T7 第 4 步「一键调优」：调钩子、汇总写在按钮下面
     void onTrialTick();                      // 试跑轮询：等完成、记一次、发下一次
     void onCalibTick();                      // 标定轮询：等完成、刷表
     void onFinish();                         // 完成
@@ -202,6 +205,7 @@ private:
     // ---- ④ ----
     QPushButton* m_pAutoTune = nullptr;      // 一键调优（灰）
     QLabel* m_pAutoTuneWhy = nullptr;        // 它的出处
+    QLabel* m_pAutoTuneResult = nullptr;     // 20261012 ZJH Q5-T7：按完之后的汇总（逐个工具一行）
     QWidget* m_pTrainBox = nullptr;          // 「去训练 Mark」按钮们的容器
     QVBoxLayout* m_pTrainLay = nullptr;      // 它的布局
     QStringList m_lstTrainPositions;         // 按钮对应的位置名（重摆按钮时比对，没变不重摆）

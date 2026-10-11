@@ -9,6 +9,7 @@
 #include "AssemblyDef.h"     // assembly::AssemblyDef、AsmSlot
 #include "AssemblyHooks.h"   // AsmStatusView（标定、试跑看状态）
 #include "AsmTypes.h"        // assembly::AsmRole、AsmAction
+#include "AsmAutoTune.h"     // 20261012 ZJH Q5-T7：一键调优的汇总
 
 #include <QString>       // 工位名
 #include <QStringList>   // 相机名、通道名
@@ -49,6 +50,10 @@ struct AsmWizardHooks {
     std::function<QVector<AsmWizardCalibKey>(const QString& strStation)> fnCalibKeys;
     // 20261011 ZJH 任一装配工位动作进行中（改设置被拒时据此判断是「忙」——忙就把改动留着、跑完自己生效；别的原因才报错）
     std::function<bool()> fnBusy;
+    // 20261012 ZJH Q5-T7 一键调优（裁定 Q5-R8）：这个装配工位名下能调的工具，「工位 · 工具」（空 = 没有；第 4 步按它亮 / 灰）
+    std::function<QStringList(const QString& strStation)> fnTunable;
+    // 20261012 ZJH Q5-T7 一键调优：各位置 / 记录工位最近一帧 → 逐个调 → 有变化的写进方案；交回汇总
+    std::function<assembly::AsmAutoTuneReport(const QString& strStation)> fnAutoTune;
     // 20261011 ZJH 当前登录的人有没有「编辑流程」能力（没有：入口不露、页面只读）
     std::function<bool()> fnPermit;
 };

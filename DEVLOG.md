@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 03:20 - Q5-T7 装配向导第 4 步一键调优
+- **修改文件**: `src/01视觉内核/装配/AsmAutoTune.h/.cpp`（新增）, `src/01视觉内核/装配/CMakeLists.txt`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmAutoTune.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 装配库加一键调优核心：装配工位名下的位置工位与记录工位里启用的卡尺 / 找圆 / 拟合直线，按各自工位最近一帧 touchTune（ROI 不动），有变化的经 Solution::setParams 写进方案（整批校验、审计、热更新；一个工具一次），没拍过的工位整个跳过并点名「先拍一次」，汇总一句加逐个工具一行。向导第 4 步「一键调优」从灰（Q5）变可用：钩子数出能调的工具（没接 / 没建 / 一个都没有时灰并说原因，能用时提示点名前三个），按下调钩子、汇总写在按钮下面、页面提示行同步一句。组合根接两个钩子，帧取运行画面记录缓存里各工位最近一条（RunWindow::latestFrame），写了参数后编辑器与运行画面的参数页跟上。翻 Q2e 两处「一键调优灰（Q5）」锚点
+- **关联功能**: Q5 easyTouch 取样与一键调优（T7）
+
 ### 02:55 - Q5-T6 调过的参数高亮
 - **修改文件**: `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改

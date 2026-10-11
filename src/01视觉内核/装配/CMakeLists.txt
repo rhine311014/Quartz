@@ -69,6 +69,9 @@ add_library(quartz_assembly STATIC
     # 20261011 ZJH Q2e-T3 新建 / 删除装配工位（方案层事务）与向导的选项目录
     AsmCreate.h
     AsmCreate.cpp
+    # 20261012 ZJH Q5-T7 装配向导一键调优：位置 / 记录工位里的卡尺、找圆、拟合直线按各工位最近一帧调、写进方案
+    AsmAutoTune.h
+    AsmAutoTune.cpp
     # 20261010 ZJH Q1-11 虚拟场景：按平台位姿画各相机的图（目标方框固定、对象方块随平台），模拟相机回放它
     AsmSceneRenderer.h
     AsmSceneRenderer.cpp

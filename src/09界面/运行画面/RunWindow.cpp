@@ -2305,6 +2305,11 @@ void RunWindow::reloadStations(const QString& strHint, const QString& strKeepSta
     if (m_pRail->currentStation() == strKeepStation) onStationSelected(strKeepStation);       // 20261010 ZJH 选中了：补一次切工位逻辑
 }
 
+abi::FramePtr RunWindow::latestFrame(const QString& strStation) const {
+    const auto it = m_mapLatest.constFind(strStation);   // 20261012 ZJH 这个工位最近一条
+    return it == m_mapLatest.constEnd() ? abi::FramePtr() : it->pFrame;   // 20261012 ZJH 帧可能为空（桥在途超限那一条只带计数）
+}
+
 void RunWindow::refreshParams() {
     // 20260907 ZJH U1-b Task 6：接 FlowEditController::paramCommitted（main.cpp 接线）。「参数」页签是只读镜像，
     // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，

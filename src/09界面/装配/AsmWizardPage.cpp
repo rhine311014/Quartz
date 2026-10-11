@@ -560,9 +560,15 @@ QWidget* AsmWizardPage::buildStep4() {
     pTune->setContentsMargins(0, 0, 0, 0);
     m_pAutoTune = new QPushButton(tr("一键调优"), pTuneRow);
     m_pAutoTuneWhy = noteLabel(QString(), pTuneRow);
+    connect(m_pAutoTune, &QPushButton::clicked, this, &AsmWizardPage::onAutoTune);   // 20261012 ZJH Q5-T7
     pTune->addWidget(m_pAutoTune);
     pTune->addWidget(m_pAutoTuneWhy, 1);
     pV->addWidget(pTuneRow);
+    m_pAutoTuneResult = new QLabel(pPage);   // 20261012 ZJH Q5-T7：按完之后的汇总写在按钮下面
+    m_pAutoTuneResult->setWordWrap(true);
+    m_pAutoTuneResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_pAutoTuneResult->hide();               // 20261012 ZJH 没按过不占地方
+    pV->addWidget(m_pAutoTuneResult);
     // ---- 去训练 Mark ----
     pV->addWidget(noteLabel(tr("新工位的 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。"), pPage));
     m_pTrainBox = new QWidget(pPage);
@@ -974,8 +980,10 @@ void AsmWizardPage::syncStep3() {
 }
 
 void AsmWizardPage::syncStep4() {
-    // 20261011 ZJH 一键调优（Q5）
-    const assembly::AsmChoice tune = m_model.autoTuneChoice();
+    // 20261011 ZJH 一键调优（Q5）；20261012 ZJH Q5-T7：能调的工具由组合根按方案数（没建时不问）
+    const bool bTuneHooked = static_cast<bool>(m_hooks.fnTunable) && static_cast<bool>(m_hooks.fnAutoTune);
+    const QStringList lstTunable = (bTuneHooked && m_model.created()) ? m_hooks.fnTunable(stationName()) : QStringList();
+    const assembly::AsmChoice tune = m_model.autoTuneChoice(lstTunable, bTuneHooked);
     m_pAutoTune->setEnabled(tune.bAvailable);
     m_pAutoTune->setToolTip(tune.strWhyNot);
     m_pAutoTuneWhy->setText(tune.strWhyNot);
@@ -1428,6 +1436,25 @@ QStringList AsmWizardPage::calibRowTexts() const {
 }
 
 bool AsmWizardPage::autoTuneEnabled() const { return m_pAutoTune->isEnabled(); }
+bool AsmWizardPage::pressAutoTune() {
+    if (!m_pAutoTune->isEnabled() || !m_pAutoTune->isVisibleTo(this)) return false;   // 20261012 ZJH 灰着 / 不在第 4 步
+    m_pAutoTune->click();   // 20261012 ZJH 与用户点同一条路
+    return true;
+}
+QString AsmWizardPage::autoTuneResultText() const { return m_pAutoTuneResult->text(); }
+
+void AsmWizardPage::onAutoTune() {
+    if (!m_hooks.fnAutoTune || !m_model.created()) return;   // 20261012 ZJH 没接上 / 没建（按钮本来就灰着，兜底）
+    const assembly::AsmAutoTuneReport r = m_hooks.fnAutoTune(stationName());   // 20261012 ZJH 组合根：各工位最近一帧 → 调 → 写方案
+    QStringList lst;   // 20261012 ZJH 汇总一句 + 逐个工具一行
+    lst << assembly::asmAutoTuneSummary(r);
+    lst << r.lstLines;
+    m_pAutoTuneResult->setText(lst.join(QLatin1Char('\n')));
+    m_pAutoTuneResult->show();
+    // 20261012 ZJH 页面提示行同步一句：有没调成的黄、调了的绿、什么都没动的普通
+    showMessage(tr("一键调优：%1").arg(assembly::asmAutoTuneSummary(r)), r.nFailed > 0 ? 2 : (r.nTuned > 0 ? 1 : 0));
+    syncStep4();   // 20261012 ZJH 能调的工具数可能变了（重算一遍按钮）
+}
 QString AsmWizardPage::autoTuneTip() const { return m_pAutoTune->toolTip(); }
 bool AsmWizardPage::trialEnabled() const { return m_pTrial->isEnabled(); }
 QString AsmWizardPage::trialTip() const { return m_pTrialWhy->chipText(); }

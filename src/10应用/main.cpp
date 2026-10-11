@@ -1909,6 +1909,23 @@ int main(int argc, char* argv[]) {
             return vec;
         };
         wizHooks.fnBusy = [] { return s_pAsmAsm && !s_pAsmAsm->busyStation().isEmpty(); };   // 20261011 ZJH 任一装配工位动作进行中
+        // 20261012 ZJH Q5-T7 一键调优（裁定 Q5-R8）：能调的工具按方案数；调的时候各工位用运行画面记录缓存里的最近一帧（没拍过的跳过）
+        wizHooks.fnTunable = [&solution](const QString& strSt) {
+            QStringList lst;   // 20261012 ZJH 「工位 · 工具」
+            for (const quartz::assembly::AsmTuneTarget& t : quartz::assembly::asmTuneTargets(solution, strSt)) lst << t.strStation + QStringLiteral(" · ") + t.strNode;   // i18n: skip（拼名字）
+            return lst;
+        };
+        wizHooks.fnAutoTune = [&solution, &registry, &window, &editor](const QString& strSt) {
+            const quartz::assembly::AsmAutoTuneReport r = quartz::assembly::asmAutoTune(&solution, registry, strSt, [&window](const QString& strPart) {
+                const quartz::abi::FramePtr pFrame = window.latestFrame(strPart);   // 20261012 ZJH 这个工位最近一帧
+                return pFrame ? pFrame->hoImage : HalconCpp::HImage();
+            });
+            if (r.nTuned > 0) {   // 20261012 ZJH 写了参数：编辑器与运行画面的参数页跟上（setParams 已热更新、记审计）
+                editor.refreshParams();
+                window.refreshParams();
+            }
+            return r;
+        };
         wizHooks.fnPermit = [] { return quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow); };
         auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）
         pWizard->setHooks(wizHooks);

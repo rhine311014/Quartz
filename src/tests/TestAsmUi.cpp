@@ -1517,6 +1517,16 @@ int scenarioWizard() {
     };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
+    // 20261012 ZJH Q5-T7：一键调优的两个钩子（假的：每个装配工位一把卡尺；调一次记一次数、交回一行）
+    auto* pTuneCalls = new int(0);   // 20261012 ZJH 故意不释放（_Exit 收尾）
+    wh.fnTunable = [](const QString& strSt) { return QStringList{strSt + QStringLiteral("·目标1 · 卡尺1")}; };
+    wh.fnAutoTune = [pTuneCalls](const QString& strSt) {
+        ++*pTuneCalls;
+        qa::AsmAutoTuneReport r;
+        r.nTuned = 1;
+        r.lstLines << strSt + QStringLiteral("·目标1 · 卡尺1：阈值 250 → 40");
+        return r;
+    };
     auto* pWiz = new AsmWizardPage();   // 20261011 ZJH 运行画面认它作父
     pWiz->setHooks(wh);
     pRig->pWin->setAsmWizardPage(pWiz);
@@ -1632,11 +1642,17 @@ int scenarioWizard() {
     expect(pWiz->pressCalibStart(), "press calibrate");
     expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("标定完成")); }, 3000), "calibration completion seen", pWiz->messageText());
     expect(pLine->vecFired.size() == 1 && pLine->vecFired.first() == qa::AsmAction::Calibrate, "calibrate sent once", QString::number(pLine->vecFired.size()));
-    // 20261011 ZJH ⑦ 第 4 步：一键调优灰（Q5）；试跑前「完成」灰；「去训练 Mark」跳模板制作页并选中这一条；回工作台再点入口接着第 4 步
+    // 20261011 ZJH ⑦ 第 4 步：一键调优（20261012 ZJH Q5-T7 翻锚点：可用，按了调钩子、汇总写在按钮下面）；试跑前「完成」灰；
+    // 「去训练 Mark」跳模板制作页并选中这一条；回工作台再点入口接着第 4 步
     expect(pWiz->pressNext(), "to step 4");
     pump(300);
     expect(pWiz->step() == 4, "at step 4");
-    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("Q5")), "auto tune greyed (Q5)", pWiz->autoTuneTip());
+    expect(pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("卡尺1")), "auto tune available and names the tools", pWiz->autoTuneTip());
+    expect(pWiz->pressAutoTune(), "press auto tune");
+    pump(100);
+    expect(*pTuneCalls == 1 && pWiz->autoTuneResultText().contains(QStringLiteral("调了 1 个"))
+               && pWiz->autoTuneResultText().contains(QStringLiteral("阈值 250 → 40")),
+           "auto tune hook called once and the summary shown", pWiz->autoTuneResultText());
     expect(!pWiz->finishEnabled(), "finish greyed before a trial");
     expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "press train mark");
     pump(500);
@@ -2339,7 +2355,7 @@ TEST_CASE("Q2e-T2 阶段板：关掉闭环段后「全流程」灰并说原因�
     CHECK(strOut.contains(QStringLiteral("PASS sections")));
 }
 
-TEST_CASE("Q2e-T6 调机态第三页「新建装配工位」（含评审修正：没变不重装、忙时留着自己生效且阶段板按方案摆、表格不重摆、标定与试跑走完等待回路、长名省略）：入口（编辑器顶栏工位下拉旁）只在调机态露、点了进向导页（顶栏两段都不按下）；第 1 步两点四个位置 → 生成（方案里有装配工位、主干与位置工位，入口改成接着做）；第 2 步关闭环停手生效（方案与阶段板跟上、「全流程」灰并说原因）；第 3 步没启动时「全部开始」灰；第 4 步一键调优灰（Q5）、试跑与完成灰、「去训练 Mark」跳模板制作页选中这一条；入口接着第 4 步；页内两下删除；回工作台、窗口不被撑宽") {
+TEST_CASE("Q2e-T6 调机态第三页「新建装配工位」（含评审修正：没变不重装、忙时留着自己生效且阶段板按方案摆、表格不重摆、标定与试跑走完等待回路、长名省略）：入口（编辑器顶栏工位下拉旁）只在调机态露、点了进向导页（顶栏两段都不按下）；第 1 步两点四个位置 → 生成（方案里有装配工位、主干与位置工位，入口改成接着做）；第 2 步关闭环停手生效（方案与阶段板跟上、「全流程」灰并说原因）；第 3 步没启动时「全部开始」灰；第 4 步一键调优可用、按了调钩子出汇总（Q5）、试跑与完成灰、「去训练 Mark」跳模板制作页选中这一条；入口接着第 4 步；页内两下删除；回工作台、窗口不被撑宽") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("wizard"), &strOut);
     INFO(strOut.toStdString());
