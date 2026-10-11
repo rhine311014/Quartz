@@ -264,3 +264,24 @@ TEST_CASE("Q2b 评审 I3 / I4：断开条件的源不删基准接力的边；触
     // 20261011 ZJH 卡尺B 的触发候选里没有条件节点
     CHECK_FALSE(triggerSources(before, QStringLiteral("斑点")).contains(QStringLiteral("条件")));
 }
+
+// 20261011 ZJH Q2d-T5：图像源 → 门 →（条件）甲、门 →（默认）乙；丙孤立
+TEST_CASE("Q2d-T5 条件的分支候选：去掉自己与上游（连上成环）、同一支已直连的；另一支连着的留着（改挂）；不是条件给空") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("甲"), QStringLiteral("Caliper")) << mk(QStringLiteral("乙"), QStringLiteral("Caliper")) << mk(QStringLiteral("丙"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("甲"));
+    f.edges << FlowEdge{QStringLiteral("门"), QStringLiteral("乙"), QString::fromLatin1(kBranchElse)};
+    const QStringList lstPass = gateTargets(f, QStringLiteral("门"), false);
+    CHECK_FALSE(lstPass.contains(QStringLiteral("门")));
+    CHECK_FALSE(lstPass.contains(QStringLiteral("图像源")));   // 20261011 ZJH 上游：连上成环
+    CHECK_FALSE(lstPass.contains(QStringLiteral("甲")));       // 20261011 ZJH 已是条件支
+    CHECK(lstPass.contains(QStringLiteral("乙")));             // 20261011 ZJH 在默认支上：可改挂条件支
+    CHECK(lstPass.contains(QStringLiteral("丙")));
+    const QStringList lstElse = gateTargets(f, QStringLiteral("门"), true);
+    CHECK(lstElse.contains(QStringLiteral("甲")));
+    CHECK_FALSE(lstElse.contains(QStringLiteral("乙")));
+    CHECK(lstElse.contains(QStringLiteral("丙")));
+    CHECK(gateTargets(f, QStringLiteral("甲"), true).isEmpty());   // 20261011 ZJH 甲不是条件
+}

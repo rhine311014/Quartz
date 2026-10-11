@@ -75,7 +75,8 @@ struct WsModel {
     QVector<WsCard> vecPred;          // 前序卡片（数据与基准）
     QVector<WsCard> vecSucc;          // 后续卡片（数据与基准）
     QVector<WsCard> vecTrigIn;        // 输入触发（触发 / 条件门连进来的）
-    QVector<WsCard> vecTrigOut;       // 输出触发（它触发的 / 它门控的）
+    QVector<WsCard> vecTrigOut;       // 输出触发（它触发的 / 它门控的；条件节点 = 「条件」支）
+    QVector<WsCard> vecElseOut;       // 20261011 ZJH Q2d：条件节点的「默认」支（不是条件 = 空）
     QStringList lstMoreParams;        // 「+」还能加的数值参数键
     QStringList lstMoreResults;       // 「+」还能加的结果字段
 };
@@ -96,7 +97,7 @@ inline bool operator==(const WsCard& a, const WsCard& b) {
 inline bool operator==(const WsModel& a, const WsModel& b) {
     return a.bValid == b.bValid && a.strNode == b.strNode && a.strType == b.strType && a.bCondition == b.bCondition && a.bEnabled == b.bEnabled
         && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
-        && a.vecTrigOut == b.vecTrigOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults;
+        && a.vecTrigOut == b.vecTrigOut && a.vecElseOut == b.vecElseOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults;
 }
 
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）

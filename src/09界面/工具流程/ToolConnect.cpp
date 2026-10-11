@@ -200,6 +200,22 @@ QStringList triggerSources(const vision::Flow& flow, const QString& strNode) {
     return lst;
 }
 
+QStringList gateTargets(const vision::Flow& flow, const QString& strGate, bool bElse) {
+    const vision::FlowNode* pGate = flow.node(strGate);                                  // 20261011 ZJH 条件节点
+    if (!pGate || pGate->strType != QLatin1String("Condition")) return {};               // i18n: skip（类型名）不是条件：没有两支
+    const QSet<QString> setUp = flow.ancestorsOf(strGate);                               // 20261011 ZJH 上游：连上会成环
+    QStringList lst;                                                                      // 20261011 ZJH 结果（拓扑序）
+    for (const QString& n : orderOf(flow)) {
+        if (n == strGate || setUp.contains(n)) continue;
+        bool bSameBranch = false;   // 20261011 ZJH 已经在这一支上直连
+        for (const vision::FlowEdge& e : flow.edges) {
+            if (e.strFrom == strGate && e.strTo == n && e.isElse() == bElse) { bSameBranch = true; break; }
+        }
+        if (!bSameBranch) lst << n;
+    }
+    return lst;   // 20261011 ZJH 返回候选
+}
+
 QString refValueAfterConnect(vision::NodeRefFormat format, const QString& strOld, const QString& strSrc, const QString& strField) {
     switch (format) {
     case vision::NodeRefFormat::BareName:

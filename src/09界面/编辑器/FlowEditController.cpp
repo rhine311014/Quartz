@@ -1572,11 +1572,48 @@ bool FlowEditController::removeTrigger(const QString& strSrc, const QString& str
     if (eKind == ToolEdgeKind::Data) {
         return failEdit(tr("「%1」→「%2」带着数据（它读「%1」的结果或沿它跟随基准）：在参数页签上断开").arg(strSrc, strNode), pWhy);
     }
-    if (eKind == ToolEdgeKind::Gate) {   // 20261011 ZJH Q2b 评审 I4：拆门 = 「%2」每件都跑；在条件工具上改
+    if (eKind == ToolEdgeKind::Gate || eKind == ToolEdgeKind::GateElse) {   // 20261011 ZJH Q2b 评审 I4：拆门 = 「%2」每件都跑；在条件工具上改（Q2d：默认支同）
         return failEdit(tr("「%1」→「%2」是条件门（条件放行才跑「%2」）：拆了它每件都跑——要改在条件工具上改").arg(strSrc, strNode), pWhy);
     }
     if (!m_pCanvas->disconnectEdge(strSrc, strNode)) return failEdit(tr("没断开：%1 → %2").arg(strSrc, strNode), pWhy);
     m_pToolBar->setHint(tr("已去掉触发连接 %1 → %2").arg(strSrc, strNode), false);
+    return true;
+}
+
+bool FlowEditController::addBranch(const QString& strGate, const QString& strTarget, bool bElse, QString* pWhy) {
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+    const vision::Flow& flow = m_model.flow();                 // 20261011 ZJH 草稿
+    const vision::FlowNode* pGate = flow.node(strGate);        // 20261011 ZJH 条件节点
+    if (!pGate || pGate->strType != QLatin1String("Condition")) {   // i18n: skip（类型名）
+        return failEdit(tr("「%1」不是条件：只有条件有「条件 / 默认」两支").arg(strGate), pWhy);
+    }
+    if (!gateTargets(flow, strGate, bElse).contains(strTarget)) {
+        return failEdit(bElse ? tr("「%1」的默认支不能连「%2」（已经是默认支、是它的上游会成环，或不在这个流程里）").arg(strGate, strTarget)
+                              : tr("「%1」的条件支不能连「%2」（已经是条件支、是它的上游会成环，或不在这个流程里）").arg(strGate, strTarget),
+                        pWhy);
+    }
+    // 20261011 ZJH 没有前驱、又跟随基准的工具：加的第一条边就是它的基准来源——悄悄改了量测坐标系，拒（同 addTrigger）
+    if (const vision::FlowNode* pTo = flow.node(strTarget); pTo && flow.predecessors(strTarget).isEmpty()
+        && vision::followsBase(pTo->strType, m_model.effectiveParams(strTarget), &m_registry)) {
+        return failEdit(tr("「%1」跟随基准而没有前驱：接到条件下面会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面").arg(strTarget, strGate), pWhy);
+    }
+    const QString strBranch = bElse ? QString::fromLatin1(vision::kBranchElse) : QString();   // 20261011 ZJH 边上的标记
+    if (!m_pCanvas->connectBranch(strGate, strTarget, strBranch)) return failEdit(tr("没连上：%1 → %2").arg(strGate, strTarget), pWhy);   // 20261011 ZJH 画布已说原因
+    m_pToolBar->setHint(bElse ? tr("已连默认支：「%1」不成立或出错时跑「%2」").arg(strGate, strTarget)
+                              : tr("已连条件支：「%1」成立时跑「%2」").arg(strGate, strTarget),
+                        false);
+    return true;
+}
+
+bool FlowEditController::removeBranch(const QString& strGate, const QString& strTarget, QString* pWhy) {
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+    const vision::FlowNode* pGate = m_model.flow().node(strGate);   // 20261011 ZJH 条件节点
+    if (!pGate || pGate->strType != QLatin1String("Condition")) {    // i18n: skip（类型名）
+        return failEdit(tr("「%1」不是条件：这条线不是条件的一支").arg(strGate), pWhy);
+    }
+    if (m_model.edgeIndex(strGate, strTarget) < 0) return failEdit(tr("「%1」与「%2」之间没有连线").arg(strGate, strTarget), pWhy);
+    if (!m_pCanvas->disconnectEdge(strGate, strTarget)) return failEdit(tr("没断开：%1 → %2").arg(strGate, strTarget), pWhy);   // 20261011 ZJH 经命令断（撤销回来原样是哪一支）
+    m_pToolBar->setHint(tr("已断开：「%2」不再归「%1」管").arg(strGate, strTarget), false);
     return true;
 }
 

@@ -45,7 +45,8 @@ ToolFlowLayout toolFlowLayout(const vision::Flow& flow);
 enum class ToolEdgeKind {
     Data,      // 数据：目标的引用参数读源的结果，或目标跟随基准且源是它的第一个前驱（实线）
     Trigger,   // 触发：只定先后（灰色虚线，源端空心小圆点）
-    Gate       // 条件门：源是条件节点，后面的只在条件放行时跑（橙色虚线，源端实心小圆点）
+    Gate,      // 条件门：源是条件节点，后面的只在条件放行时跑（橙色虚线，源端实心小圆点）
+    GateElse   // 20261011 ZJH Q2d：条件的默认支——条件不成立 / 出错 / 停用时跑（虚线，源端空心小圆点标「默认」）
 };
 // 20261011 ZJH 判一条边的种类。pRegistry 为空时取不到参数规格（缺省的输入图、基准跟随都认不出）：除条件门外一律算触发
 ToolEdgeKind toolEdgeKind(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const QString& strFrom, const QString& strTo);

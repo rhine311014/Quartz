@@ -198,7 +198,13 @@ ToolEdgeKind toolEdgeKind(const vision::Flow& flow, const vision::ToolRegistry* 
     const vision::FlowNode* pFrom = flow.node(strFrom);   // 20261011 ZJH 源
     const vision::FlowNode* pTo = flow.node(strTo);       // 20261011 ZJH 目标
     if (!pFrom || !pTo) return ToolEdgeKind::Trigger;     // 20261011 ZJH 防御：端点不在
-    if (pFrom->strType == conditionType()) return ToolEdgeKind::Gate;   // 20261011 ZJH 条件门
+    if (pFrom->strType == conditionType()) {
+        // 20261011 ZJH Q2d：从条件出来的边按边上的标记分——默认支 / 条件支（条件门）
+        for (const vision::FlowEdge& e : flow.edges) {
+            if (e.strFrom == strFrom && e.strTo == strTo && e.isElse()) return ToolEdgeKind::GateElse;
+        }
+        return ToolEdgeKind::Gate;   // 20261011 ZJH 条件门（条件支）
+    }
     if (!pRegistry) return ToolEdgeKind::Trigger;          // 20261011 ZJH 没有规格：缺省认不出
     // 20261011 ZJH 目标的引用参数（按规格补缺省后的有效值）读源 → 数据
     const QVector<abi::ParamSpec> vecSpecs = pRegistry->paramSpecs(pTo->strType);

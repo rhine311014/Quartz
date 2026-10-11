@@ -185,3 +185,24 @@ TEST_CASE("Q2b-T5 工作区触发卡片：只定先后的边进输入 / 输出�
     CHECK_FALSE(buildWorkspace(f, reg(), QStringLiteral("不存在"), {}, {}, lastValue).bValid);
     CHECK_FALSE(buildWorkspace(f, reg(), QString(), {}, {}, lastValue).bValid);
 }
+
+TEST_CASE("Q2d-T5 工作区：条件工具的两支分列（条件 / 默认）；默认支后面的工具输入触发卡片写「默认」") {
+    Flow f = demo();
+    f.nodes << mk(QStringLiteral("条件"), QStringLiteral("Condition")) << mk(QStringLiteral("存图"), QStringLiteral("SendResult"))
+            << mk(QStringLiteral("报警"), QStringLiteral("SendResult"));
+    link(f, QStringLiteral("判定"), QStringLiteral("条件"));
+    link(f, QStringLiteral("条件"), QStringLiteral("存图"));
+    f.edges << FlowEdge{QStringLiteral("条件"), QStringLiteral("报警"), QString::fromLatin1(kBranchElse)};
+    const WsModel mCond = buildWorkspace(f, reg(), QStringLiteral("条件"), {}, {}, lastValue);
+    CHECK(hasCard(mCond.vecTrigOut, QStringLiteral("存图"), QString()));
+    CHECK_FALSE(hasCard(mCond.vecTrigOut, QStringLiteral("报警"), QString()));   // 20261011 ZJH 默认支不混进条件支
+    CHECK(hasCard(mCond.vecElseOut, QStringLiteral("报警"), QString()));
+    CHECK_FALSE(hasCard(mCond.vecElseOut, QStringLiteral("存图"), QString()));
+    const WsModel mAlarm = buildWorkspace(f, reg(), QStringLiteral("报警"), {}, {}, lastValue);
+    bool bElse = false;   // 20261011 ZJH 报警的输入触发卡片：来自条件、种类默认支、标签「默认」
+    for (const WsCard& c : mAlarm.vecTrigIn) {
+        if (c.strNode == QStringLiteral("条件")) bElse = c.eKind == ToolEdgeKind::GateElse && c.strLabel == QStringLiteral("默认");
+    }
+    CHECK(bElse);
+    CHECK(buildWorkspace(f, reg(), QStringLiteral("存图"), {}, {}, lastValue).vecElseOut.isEmpty());   // 20261011 ZJH 不是条件：没有默认支
+}

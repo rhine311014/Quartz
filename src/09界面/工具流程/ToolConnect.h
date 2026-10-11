@@ -56,6 +56,10 @@ QVector<ResultTarget> resultTargets(const vision::Flow& flow, const vision::Tool
 // 20261011 ZJH 触发器「+」的候选：除自己、自己的下游、已经直接连到它的以外的工具。按拓扑序
 QStringList triggerSources(const vision::Flow& flow, const QString& strNode);
 
+// 20261011 ZJH Q2d：条件 strGate 的「条件」支（bElse 假）/「默认」支（bElse 真）能连到谁：除自己、自己的上游（连上成环）、
+// 已在这一支上直连的以外的工具（在另一支上连着的留着——选它 = 原位改挂）。strGate 不是条件给空。按拓扑序
+QStringList gateTargets(const vision::Flow& flow, const QString& strGate, bool bElse);
+
 // 20261011 ZJH 连上之后参数的新值：单个字段 / 输入图写「源.字段」，整节点写「源」，点名列表追加「源」（已有不重复）
 QString refValueAfterConnect(vision::NodeRefFormat format, const QString& strOld, const QString& strSrc, const QString& strField);
 // 20261011 ZJH 断开之后参数的新值：读这个源的单值引用清空，点名列表只去掉这一项；不读这个源的原样

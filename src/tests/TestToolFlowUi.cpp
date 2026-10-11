@@ -540,6 +540,58 @@ int scenarioFixes(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH 场景 branch（Q2d-T5 / T6）：条件的两支——加条件支、加默认支、改挂（一步可撤销）、断开（撤销回来仍是默认支）、拒绝不留半截
+int scenarioBranch(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    QString strWhy;
+    // 20261011 ZJH ① 插一个条件到形状匹配下面
+    const QString strGate = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), QStringLiteral("形状匹配"), &strWhy);
+    pump(100);
+    expect(!strGate.isEmpty(), "insert a condition", strWhy);
+    const auto fnLiveBranch = [pRig](const QString& a, const QString& b) -> QString {   // 20261011 ZJH 方案里这条边的分支（没有边 = "<none>"）
+        for (const qv::FlowEdge& e : pRig->live().edges) {
+            if (e.strFrom == a && e.strTo == b) return e.strBranch;
+        }
+        return QStringLiteral("<none>");
+    };
+    // 20261011 ZJH ② 条件支：条件 → 卡尺
+    expect(pEd->addBranch(strGate, QStringLiteral("卡尺"), false, &strWhy), "add a pass branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")).isEmpty(), "pass branch applied as a plain gate edge", fnLiveBranch(strGate, QStringLiteral("卡尺")));
+    // 20261011 ZJH ③ 默认支：条件 → 斑点
+    expect(pEd->addBranch(strGate, QStringLiteral("斑点"), true, &strWhy), "add a default branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("else"), "default branch applied", fnLiveBranch(strGate, QStringLiteral("斑点")));
+    expect(quartz::ui::toolEdgeKind(pEd->draftModel().effectiveFlow(), &pRig->registry, strGate, QStringLiteral("斑点")) == ToolEdgeKind::GateElse, "drawn kind is GateElse");
+    // 20261011 ZJH ④ 卡尺改挂默认支：一步；撤销回条件支、重做回默认支
+    expect(pEd->addBranch(strGate, QStringLiteral("卡尺"), true, &strWhy), "move a target to the default branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")) == QStringLiteral("else"), "re-branched in place", fnLiveBranch(strGate, QStringLiteral("卡尺")));
+    pEd->undoRedo(true);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")).isEmpty(), "one undo puts it back on the pass branch", fnLiveBranch(strGate, QStringLiteral("卡尺")));
+    pEd->undoRedo(false);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")) == QStringLiteral("else"), "redo moves it again");
+    // 20261011 ZJH ⑤ 断开默认支；撤销回来仍是默认支
+    expect(pEd->removeBranch(strGate, QStringLiteral("斑点"), &strWhy), "remove a default branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("<none>"), "edge removed from the solution");
+    pEd->undoRedo(true);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("else"), "undo brings back a default branch", fnLiveBranch(strGate, QStringLiteral("斑点")));
+    // 20261011 ZJH ⑥ 拒绝：连到上游（成环）、从非条件连、已经是这一支、断开非条件的边
+    const qsizetype nEdges = pRig->live().edges.size();
+    expect(!pEd->addBranch(strGate, QStringLiteral("图像源"), true, &strWhy) && !strWhy.isEmpty(), "upstream target refused");
+    expect(!pEd->addBranch(QStringLiteral("卡尺"), QStringLiteral("判定"), true, &strWhy) && !strWhy.isEmpty(), "non-condition source refused");
+    expect(!pEd->addBranch(strGate, QStringLiteral("卡尺"), true, &strWhy) && !strWhy.isEmpty(), "same branch twice refused");
+    expect(!pEd->removeBranch(QStringLiteral("位置修正"), QStringLiteral("卡尺"), &strWhy) && !strWhy.isEmpty(), "non-condition edge not removable as a branch");
+    expect(pRig->live().edges.size() == nEdges, "refusals change nothing");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -596,6 +648,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("flow")) nRc = scenarioFlow(strRoot);   // 20261011 ZJH Q2b-T4
     else if (strScenario == QStringLiteral("workspace")) nRc = scenarioWorkspace(strRoot);   // 20261011 ZJH Q2b-T5
     else if (strScenario == QStringLiteral("fixes")) nRc = scenarioFixes(strRoot);   // 20261011 ZJH Q2b 评审修正轮
+    else if (strScenario == QStringLiteral("branch")) nRc = scenarioBranch(strRoot);   // 20261011 ZJH Q2d-T5 / T6 条件的两支
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -626,6 +679,13 @@ TEST_CASE("Q2b-T5 工具工作区：没选时为空；页签与卡片跟着选�
 TEST_CASE("Q2b 评审修正轮：搜索选中不被刷新拽回；记录流不重建工作区、行内输入不被半截提交；插入后马上画出连线；改接输入图进方案；条件门不当触发删；断开必填被拒；撤销不拆仍在读的边；同步不进方案时一律拒写") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("fixes"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2d-T5 编辑器：条件的两支——加条件支、加默认支、改挂一步可撤销、断开后撤销回来仍是默认支、拒绝不留半截") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("branch"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

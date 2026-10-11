@@ -95,6 +95,9 @@ public:
     // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（编辑器拼撤销宏时用）：
     QString nodeLockReasonOf(const QString& strNode) const { return nodeLockReason(strNode); }   // 节点锁的原因（空 = 没锁）
     bool    connectPlain(const QString& strFrom, const QString& strTo, std::function<bool()> fnKeepOnUndo = {});   // 只连线、不改绑输入图（触发连接、工作区的引用连接）；锁 / 成环拒绝并发 rejected；fnKeepOnUndo 见 ConnectCommand::setKeepOnUndo
+    // 20261011 ZJH Q2d：从条件连一支到 strTo（strBranch 空 = 条件支，vision::kBranchElse = 默认支）。已连着另一支 = 原位改挂（下标不动、首前驱不变）。
+    // 一步可撤销；连进锁着的节点、成环、已经是这一支都拒（emit rejected 说原因）
+    bool    connectBranch(const QString& strGate, const QString& strTo, const QString& strBranch);
     bool    disconnectEdge(const QString& strFrom, const QString& strTo);   // 断一条边：与右键删线同一条路（锁、改绑下游输入图），图元重建         // 上移/下移：直线段里与前驱/后继换位（FlowReorder 出计划），一步宏；不能换时提示并返回 false
     bool    selectionLocked() const { return m_bSelectionLocked; }   // 宿主判断撤销/重做能不能做
     // 20260909 ZJH U1-d Task 6 修复轮 1（M1）：编辑器不再进入 ROI 编辑（图上交互整段搬去节点设置窗口，

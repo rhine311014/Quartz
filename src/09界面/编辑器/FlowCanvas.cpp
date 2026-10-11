@@ -1646,6 +1646,44 @@ bool FlowCanvas::connectPlain(const QString& strFrom, const QString& strTo, std:
     return true;
 }
 
+bool FlowCanvas::connectBranch(const QString& strGate, const QString& strTo, const QString& strBranch) {
+    if (!m_pModel) return false;   // 20261011 ZJH 防御
+    // 20261011 ZJH 连进锁着的节点（卡槽、阶段门、定位节点）一律拒（同 connectPlain）
+    if (const QString strWhy = nodeLockReason(strTo); !strWhy.isEmpty()) {
+        emit rejected(strWhy);
+        return false;
+    }
+    QString strErr;   // 20261011 ZJH 拒绝原因
+    if (m_pModel->edgeIndex(strGate, strTo) >= 0) {
+        // 20261011 ZJH 已连着另一支：原位改挂（下标不动 = 首前驱不变），一条命令一步撤销
+        if (m_pModel->edgeBranch(strGate, strTo) == strBranch) {
+            emit rejected(tr("「%1」→「%2」已经是这一支").arg(strGate, strTo));
+            return false;
+        }
+        m_pModel->pushCommand(new SetEdgeBranchCommand(*m_pModel, strGate, strTo, strBranch));   // 20261011 ZJH redo 当场改；改不上自己作废
+        if (m_pModel->edgeBranch(strGate, strTo) != strBranch) {
+            emit rejected(tr("没改成：%1 → %2").arg(strGate, strTo));
+            return false;
+        }
+    } else {
+        if (!m_pModel->connect(strGate, strTo, &strErr)) {   // 20261011 ZJH 成环 / 不存在
+            emit rejected(strErr);
+            return false;
+        }
+        if (!strBranch.isEmpty() && !m_pModel->setEdgeBranch(strGate, strTo, strBranch, &strErr)) {
+            m_pModel->disconnect(strGate, strTo);   // 20261011 ZJH 标记打不上（起点不是条件）：整条撤掉，不留半截
+            emit rejected(strErr);
+            return false;
+        }
+        auto* pCmd = new ConnectCommand(*m_pModel, strGate, strTo, true);   // 20261011 ZJH 已经连上：第一次 redo 跳过
+        pCmd->setBranch(strBranch);                                          // 20261011 ZJH 撤销后重做照样连成这一支
+        m_pModel->pushCommand(pCmd);
+    }
+    rebuildScene();        // 20261011 ZJH 图元跟上（藏着的画布也要对：它是选中来源）
+    emit modelChanged();   // 20261011 ZJH 改了就生效：排同步
+    return true;
+}
+
 bool FlowCanvas::disconnectEdge(const QString& strFrom, const QString& strTo) {
     if (!m_pModel) return false;   // 20261011 ZJH 防御
     if (m_pModel->edgeIndex(strFrom, strTo) < 0) {

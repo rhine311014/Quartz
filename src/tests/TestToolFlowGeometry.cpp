@@ -309,3 +309,14 @@ TEST_CASE("Q2b 评审 I3 基准接力：形状匹配 → 条件 / 预处理 → 
     // 20261011 ZJH 判定不跟随基准、也没有往下接力的：卡尺 → 判定 若判定不读卡尺仍是触发
     CHECK(toolEdgeKind(f, &reg(), QStringLiteral("卡尺"), QStringLiteral("判定")) == ToolEdgeKind::Trigger);
 }
+
+TEST_CASE("Q2d-T5 边的种类：条件的默认支是 GateElse，条件支照旧 Gate") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("甲"), QStringLiteral("Caliper")) << mk(QStringLiteral("乙"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("甲"));
+    f.edges << FlowEdge{QStringLiteral("门"), QStringLiteral("乙"), QString::fromLatin1(kBranchElse)};
+    CHECK(toolEdgeKind(f, nullptr, QStringLiteral("门"), QStringLiteral("甲")) == ToolEdgeKind::Gate);
+    CHECK(toolEdgeKind(f, nullptr, QStringLiteral("门"), QStringLiteral("乙")) == ToolEdgeKind::GateElse);
+}

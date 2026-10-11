@@ -164,7 +164,11 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (eKind == ToolEdgeKind::Data) continue;
         const vision::FlowNode* pP = flowEff.node(strP);
         if (!pP) continue;
-        m.vecTrigIn.push_back(WsCard{strP, pP->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
+        // 20261011 ZJH Q2d：从条件连进来的写「条件」/「默认」（MERLIC 卡片写源工具与分支名），其余写「触发」
+        const QString strLabel = eKind == ToolEdgeKind::Gate       ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件")
+                                 : eKind == ToolEdgeKind::GateElse ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "默认")
+                                                                    : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发");
+        m.vecTrigIn.push_back(WsCard{strP, pP->strType, strLabel, QString(), eKind});
     }
     // 20261011 ZJH ⑥ 后续卡片：谁读它（按拓扑序、槽位顺序），外加以它为第一前驱、跟随基准的
     QString strErr;   // 20261011 ZJH 成环说明（不用）
@@ -196,6 +200,10 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (eKind == ToolEdgeKind::Data) continue;
         const vision::FlowNode* pS = flowEff.node(e.strTo);
         if (!pS) continue;
+        if (eKind == ToolEdgeKind::GateElse) {   // 20261011 ZJH Q2d：条件的默认支单列（工作区下沿的「默认」页签）
+            m.vecElseOut.push_back(WsCard{e.strTo, pS->strType, QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "默认"), QString(), eKind});
+            continue;
+        }
         m.vecTrigOut.push_back(WsCard{e.strTo, pS->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
     }
     return m;   // 20261011 ZJH 返回

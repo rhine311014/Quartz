@@ -214,6 +214,10 @@ public:
     bool disconnectParam(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);   // 参数不再读这个源；因此不带数据的边一起删
     bool addTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);      // 加一条只定先后的边
     bool removeTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);   // 删一条不带数据的边
+    // 20261011 ZJH Q2d：条件 strGate 连一支到 strTarget（bElse 真 = 默认支）；已连着另一支 = 原位改挂（一步可撤销）
+    bool addBranch(const QString& strGate, const QString& strTarget, bool bElse, QString* pWhy);
+    // 20261011 ZJH Q2d：断开条件 strGate → strTarget（条件支或默认支）
+    bool removeBranch(const QString& strGate, const QString& strTarget, QString* pWhy);
     bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
     const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
     void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）

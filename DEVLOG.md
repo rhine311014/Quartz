@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 13:01 - Q2d-T5 编辑器能连默认支
+- **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`, `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestToolConnect.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 条件的分支候选（去掉自己与上游、同一支已连的；另一支连着的可改挂）；边的种类加 GateElse（按边上的标记判）；工作区模型两支分列（条件 / 默认），默认支后面工具的输入触发卡片写「默认」；画布 connectBranch（新连或原位改挂，一步可撤销）；编辑器 addBranch / removeBranch，触发菜单不拆默认支
+- **关联功能**: Q2d 条件的默认支
+
 ### 12:53 - Q2d-T4 默认支在各处副本里不丢
 - **修改文件**: `src/01视觉内核/FlowDiff.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/05主从/LinkConfig.cpp`, `src/09界面/编辑器/FlowClipboard.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/tests/TestEdgeBranchCopies.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 修改 / 新增
