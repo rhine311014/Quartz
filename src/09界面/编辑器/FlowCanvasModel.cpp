@@ -258,7 +258,16 @@ QString FlowCanvasModel::addNode(const QString& strType, const QString& strDispl
     QString strName = strDisplay;   // 20260907 ZJH 先假设显示名可以直接当节点名用
     // 20260907 ZJH 去重命名：从 2 开始试 "strDisplay 2"、"strDisplay 3"……直到 m_flow 里找不到同名节点为止；
     // node() 返回空指针即为空位，循环条件本身就是"还占用着"，找到空位就退出、不递增 nSuffix
-    for (int nSuffix = 2; m_flow.node(strName) != nullptr; ++nSuffix) {
+    // 20261011 ZJH Q2d 评审 B-I4：群组名也算占用（工具流程按名字认方框；撞了名，群组会被当坏条目静默解散）——插入与粘贴都走这里
+    const QVector<vision::FlowGroup> vecGroups = vision::flowGroups(m_flow);
+    const auto fnTaken = [this, &vecGroups](const QString& strCand) {
+        if (m_flow.node(strCand) != nullptr) return true;   // 20261011 ZJH 节点占着
+        for (const vision::FlowGroup& g : vecGroups) {
+            if (g.strName == strCand) return true;           // 20261011 ZJH 群组占着
+        }
+        return false;
+    };
+    for (int nSuffix = 2; fnTaken(strName); ++nSuffix) {
         strName = QStringLiteral("%1 %2").arg(strDisplay).arg(nSuffix);
     }
     vision::FlowNode node;   // 20260907 ZJH 待插入的新节点，字段逐个填齐再一次性 push_back

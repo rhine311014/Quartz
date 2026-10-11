@@ -268,7 +268,11 @@ CollapsedFlow collapseGroups(const vision::Flow& flow, const vision::ToolRegistr
     for (const vision::FlowGroup& g : vecGroups) {
         QHash<QString, QString> mapTry = mapMember;
         for (const QString& m : g.lstMembers) mapTry.insert(m, g.strName);
-        if (!contractedAcyclic(flow, mapTry)) continue;
+        if (!contractedAcyclic(flow, mapTry)) {
+            // 20261011 ZJH Q2d 评审 B-I1：收不起来的记下来——视图要给它的成员留「取消组合」的出口（原来没有群组框可点，再也拆不掉）
+            for (const QString& m : g.lstMembers) out.mapBrokenMember.insert(m, g.strName);
+            continue;
+        }
         mapMember = mapTry;
     }
     if (mapMember.isEmpty()) return out;
@@ -308,7 +312,7 @@ CollapsedFlow collapseGroups(const vision::Flow& flow, const vision::ToolRegistr
     }
     out.flow = cf;
     out.mapMemberToGroup = mapMember;
-    return out;   // 20261011 ZJH 返回
+    return out;   // 20261011 ZJH 返回（mapBrokenMember 上面已填）
 }
 
 QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const ToolFlowLayout& layout,

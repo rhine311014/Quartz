@@ -168,6 +168,7 @@ void ReplaceEdgeCommand::redo() {
         setObsolete(true);
         return;
     }
+    m_edgeOld = m_model.flow().edges.at(m_nIndex);   // 20261011 ZJH Q2d 评审 B-C1：旧边按模型里的原样（带分支标记）——调用方只给两端，撤销也不丢默认支
     m_model.disconnect(m_edgeOld.strFrom, m_edgeOld.strTo);
     m_model.restoreEdge(m_edgeNew, m_nIndex);   // 放回同一个下标
 }

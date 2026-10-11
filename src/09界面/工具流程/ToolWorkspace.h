@@ -59,6 +59,7 @@ public:
     bool addBranchTo(const QString& strTarget, bool bElse);   // 「条件 ✓」/「默认 ⚡」页签菜单里选一个目标（不在候选里 = 假）
     bool removeBranchTo(const QString& strTarget);        // 两个分支页签菜单里的「断开」
     bool activateCard(const QString& strNode);            // 双击卡片（不在卡片里 = 假）
+    QString deleteButtonTip() const;                      // 20261011 ZJH Q2d 评审 B-M3：× 的悬停提示（群组要说清删的是群组）
     // 20261011 ZJH Q2b 评审：重建计数与行内输入（与双击值同一条路）
     int rebuildCount() const { return m_nRebuilds; }      // 页签与卡片整排重建过几次
     bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）

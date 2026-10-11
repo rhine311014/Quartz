@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 15:14 - Q2d 评审修正：工具流程、工作区与群组
+- **修改文件**: `src/09界面/编辑器/FlowReorder.cpp`, `src/09界面/编辑器/FlowCommands.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestFlowReorder.cpp`, `src/tests/TestEdgeBranchCopies.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审（界面）修正，每条先写会红的用例：上移 / 下移越过条件的默认支后继时，原来按两端重建边，默认支静默变成条件支、撤销也回不来——换位计划带整条边并让新边继承分支标记，换边命令执行时现取整条旧边；被别处的编辑弄得不凸、收不起来的群组原来再也拆不掉——成员方框外描警告色虚线，右键与 Ctrl+U 给「取消组合」；双击群组框原来把选中整个清空；多选按 Del 原来只删单选的那一个——改成全删、一步撤回（右键「删除选中的 N 个」）；从工具库插入 / 粘贴的新工具名原来不避群组名，撞了群组会被静默解散；默认支那一列的卡片双击原来不切换；群组工作区的 × 提示原来写「删除这个工具」；补群组工作区最小宽度不随页签涨的守卫；这一轮新文字 9 条译文（6207 / 0 / 0）
+- **关联功能**: Q2d 收尾
+
 ### 15:13 - Q2d 评审修正：触发工位与体检
 - **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/tests/TestStationTrigger.cpp`, `src/tests/TestNodeRefCheck.cpp`
 - **修改类型**: 修改

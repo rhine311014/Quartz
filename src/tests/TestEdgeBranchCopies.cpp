@@ -8,6 +8,7 @@
 #include "FlowClipboard.h"
 #include "FlowCommands.h"
 #include "FlowDiff.h"
+#include "FlowReorder.h"   // 20261011 ZJH Q2d 评审 B-C1：换位
 #include "LinkConfig.h"
 #include "LocalFlowRunner.h"
 #include "PluginHost.h"
@@ -121,4 +122,35 @@ TEST_CASE("Q2d-T4 改挂默认支 / 条件支一步可撤销；默认支只能�
     CHECK_FALSE(m.setEdgeBranch(strSrc, strGate, QString::fromLatin1(kBranchElse), &strErr));   // 20261011 ZJH 图像源不是条件
     CHECK(strErr.contains(QStringLiteral("条件")));
     CHECK(m.edgeBranch(strSrc, strGate).isEmpty());
+}
+
+TEST_CASE("Q2d 评审 B-C1：换位越过默认支的后继（画布同一套逐对换边）——换完新边是默认支，撤销回来旧边也还是默认支") {
+    FlowCanvasModel m;
+    QString strSrc, strGate, strA;
+    buildGateDraft(m, &strSrc, &strGate, &strA);   // 20261011 ZJH 图像源 → 条件 →(默认) 甲
+    QString strErr;
+    const QString strB = m.addNode(QStringLiteral("Caliper"), QStringLiteral("乙"), 0, 300);
+    REQUIRE(m.connect(strA, strB, &strErr));      // 20261011 ZJH 条件 →(默认) 甲 → 乙
+    m.undoStack()->clear();
+    quartz::ui::ReorderPlan plan;
+    REQUIRE_MESSAGE(quartz::ui::planSwapInChain(m.flow(), strA, false, &plan, &strErr), strErr.toStdString());   // 20261011 ZJH 甲 下移
+    REQUIRE(plan.vecRemove.size() == plan.vecAdd.size());
+    m.undoStack()->beginMacro(QStringLiteral("换位"));
+    for (qsizetype i = 0; i < plan.vecRemove.size(); ++i) m.pushCommand(new quartz::ui::ReplaceEdgeCommand(m, plan.vecRemove.at(i), plan.vecAdd.at(i)));
+    m.undoStack()->endMacro();
+    CHECK(m.edgeBranch(strGate, strB) == QString::fromLatin1(kBranchElse));   // 20261011 ZJH 原来：条件支（语义反过来）
+    m.undoStack()->undo();
+    CHECK(m.edgeBranch(strGate, strA) == QString::fromLatin1(kBranchElse));   // 20261011 ZJH 撤销回来还是默认支
+}
+
+TEST_CASE("Q2d 评审 B-C1：换边命令按旧边原样放回——调用方只给了两端（裸边）也不丢默认支") {
+    FlowCanvasModel m;
+    QString strSrc, strGate, strA;
+    buildGateDraft(m, &strSrc, &strGate, &strA);   // 20261011 ZJH 条件 →(默认) 甲
+    const QString strB = m.addNode(QStringLiteral("Caliper"), QStringLiteral("乙"), 0, 300);
+    m.undoStack()->clear();
+    m.pushCommand(new quartz::ui::ReplaceEdgeCommand(m, FlowEdge{strGate, strA}, FlowEdge{strGate, strB, QString::fromLatin1(kBranchElse)}));
+    CHECK(m.edgeBranch(strGate, strB) == QString::fromLatin1(kBranchElse));
+    m.undoStack()->undo();
+    CHECK(m.edgeBranch(strGate, strA) == QString::fromLatin1(kBranchElse));   // 20261011 ZJH 执行时现取整条旧边
 }

@@ -64,6 +64,7 @@ public:
     bool ungroupSelected();                       // Ctrl+U：选中的群组拆开（选中的不是群组 = 假）
     bool isGroup(const QString& strName) const;   // 这个方框是不是群组
     QString groupRefusal() const;                 // 当前多选为什么不能组（能组 = 空；与右键菜单灰掉时的原因同一句）
+    bool deleteSelection();                       // 20261011 ZJH Q2d 评审 B-I3：Del（多选着 = 全删；否则删单选的）
     bool doubleClickNode(const QString& strNode);   // 20261011 ZJH Q2c-T10 双击一个工具（同鼠标：先选中再发双击；不在 = 假）
     void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
     bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
@@ -87,6 +88,7 @@ signals:
     void incomingTriggerActivated(const QString& strStation, const QString& strNode);               // 20261011 ZJH Q2d-T8：点了顶上「由…触发」的某个来源
     void groupRequested(const QStringList& lstNodes);                                                // 20261011 ZJH Q2d-T10：Ctrl+G / 右键「组合」（多选的工具）
     void ungroupRequested(const QString& strGroup);                                                  // 20261011 ZJH Q2d-T10：Ctrl+U / 右键「取消组合」
+    void deleteManyRequested(const QStringList& lstNodes);                                           // 20261011 ZJH Q2d 评审 B-I3：多选着按 Del / 右键「删除选中的」
 
 private:
     friend class ToolFlowCanvas;
@@ -108,6 +110,7 @@ private:
     void toggleMulti(const QString& strShown);           // Ctrl+点：加进 / 移出多选（第一次把单选的那个也带进来）
     bool shownNotExecuted(const QString& strShown) const;   // 斜纹：群组要全部成员都没执行
     QStringList searchHits() const;                      // 搜索命中（成员命中算它的群组；按画着的顺序）
+    bool groupExists(const QString& strGroup) const;     // 20261011 ZJH Q2d 评审 B-I1：这个群组还在（收起的或收不起来的）
 
     const vision::ToolRegistry* m_pRegistry = nullptr;      // 注册表（不拥有）
     vision::Flow m_flow;                                    // 流程（原样；画的是收起群组之后的 m_collapsed.flow）

@@ -482,6 +482,9 @@ void ToolWorkspace::rebuild() {
     m_pElseOutTab->setVisible(bValid && m_model.bCondition);   // 20261011 ZJH Q2d：只有条件工具有「默认」页签
     m_pBtnAddParam->setVisible(bValid && !m_model.bGroup);      // 20261011 ZJH Q2d-T11：群组不能加参数（MERLIC 同）
     m_pBtnAddResult->setVisible(bValid && !m_model.bGroup);
+    // 20261011 ZJH Q2d 评审 B-M3：群组上的 × 删的是全部成员——提示说清（原来写「删除这个工具」）
+    m_pBtnDelete->setToolTip(m_model.bGroup ? tr("删除群组「%1」和里面的 %2 个工具（Ctrl+Z 一步撤回）").arg(m_model.strNode).arg(m_model.lstMembers.size())
+                                            : tr("删除这个工具"));
     auto* pName = static_cast<WsVertLabel*>(m_pNameTab);   // 20261011 ZJH 名称签（内部类没有 Q_OBJECT，不能 findChild）
     if (pName) {
         // 20261011 ZJH Q2d-T11：群组写「群组 · 名字」
@@ -1062,8 +1065,10 @@ void ToolWorkspace::cancelNumberEdit() {
     finishNumberEditing();   // 20261011 ZJH Q2b 评审 C2：输入收尾，补做推迟的重建
 }
 
+QString ToolWorkspace::deleteButtonTip() const { return m_pBtnDelete->toolTip(); }   // 20261011 ZJH Q2d 评审 B-M3：用例口
+
 bool ToolWorkspace::activateCard(const QString& strNode) {
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {   // 20261011 ZJH Q2d 评审 B-I5：含 4 = 默认支那一列（原来漏了，双击没反应）
         if (cardNodes(i).contains(strNode)) {
             emit nodeActivated(strNode);
             return true;

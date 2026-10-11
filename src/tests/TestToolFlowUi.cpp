@@ -609,6 +609,12 @@ int scenarioBranch(const QString& strRoot) {
     expect(pWs->cardNodes(4).contains(QStringLiteral("卡尺")) && pWs->cardNodes(4).contains(QStringLiteral("斑点")), "default cards under the default tab",
            pWs->cardNodes(4).join(QLatin1Char(',')));
     expect(!pWs->cardNodes(3).contains(QStringLiteral("卡尺")), "pass tab does not list a default-branch target", pWs->cardNodes(3).join(QLatin1Char(',')));
+    // 20261011 ZJH 评审 B-I5：默认支那一列的卡片双击也切过去（悬停提示写着「双击切到」）
+    expect(pWs->activateCard(QStringLiteral("斑点")), "double-clicking a default-branch card switches to it");
+    pump(100);
+    expect(pEd->currentNode() == QStringLiteral("斑点"), "switched to the default-branch tool", pEd->currentNode());
+    pEd->focusNode(QString::fromLatin1(kSt), strGate);   // 20261011 ZJH 回到条件（下面从它的页签菜单做）
+    pump(100);
     // 20261011 ZJH ⑧ 从页签菜单：判定挂到条件支、再从默认页签断开斑点
     expect(pWs->addBranchTo(QStringLiteral("判定"), false), "add a pass branch from the tab menu");
     pump(150);
@@ -756,6 +762,45 @@ int scenarioGroup(const QString& strRoot) {
     pump(250);
     expect(pRig->live().node(QStringLiteral("卡尺")) != nullptr && pRig->live().node(QStringLiteral("斑点")) != nullptr, "undo brings the members back");
     expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")) == strG2, "undo brings the group back", qv::groupOf(pRig->live(), QStringLiteral("卡尺")));
+    // 20261011 ZJH 评审 B-I2：双击群组框——不清空选中（画布还选着它的成员、视图还选着群组框）
+    expect(pView->doubleClickNode(strG2), "double-click the group box");
+    pump(150);
+    expect(!pEd->currentNode().isEmpty() && pView->selectedNode() == strG2, "double-clicking a group keeps the selection",
+           pEd->currentNode() + QStringLiteral(" / ") + pView->selectedNode());
+    // 20261011 ZJH 评审 B-I3：多选按 Del——选中的都删（一个宏、一步撤回）
+    expect(pEd->ungroupGroup(strG2, &strWhy), "ungroup before the multi-delete", strWhy);
+    pump(150);
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("斑点")), "select two tools again");
+    expect(pView->deleteSelection(), "Del deletes the multi-selection");
+    pump(250);
+    expect(pRig->live().node(QStringLiteral("卡尺")) == nullptr && pRig->live().node(QStringLiteral("斑点")) == nullptr, "both selected tools deleted");
+    pEd->undoRedo(true);
+    pump(250);
+    expect(pRig->live().node(QStringLiteral("卡尺")) != nullptr && pRig->live().node(QStringLiteral("斑点")) != nullptr, "one undo brings both back");
+    // 20261011 ZJH 评审 B-I4：新工具的名字不能撞群组名（撞了，群组会被当坏条目静默解散）
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("斑点")) && pView->groupSelection(), "group for the name clash");
+    pump(150);
+    const QString strG3 = qv::groupOf(pRig->live(), QStringLiteral("卡尺"));
+    expect(pEd->renameGroup(strG3, QStringLiteral("预处理"), &strWhy), "rename the group to a tool's display name", strWhy);
+    pump(150);
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("判定"), &strWhy);
+    pump(250);
+    expect(!strPre.isEmpty() && strPre != QStringLiteral("预处理"), "the new tool gets another name", strPre + QStringLiteral(" / ") + strWhy);
+    expect(pView->isGroup(QStringLiteral("预处理")), "the group survives the insert");
+    // 20261011 ZJH 评审 B-I1：群组被别处的编辑弄得不凸（收不起来、照原样画成员）——选中成员 Ctrl+U 照样能取消组合
+    expect(pEd->ungroupGroup(QStringLiteral("预处理"), &strWhy), "ungroup before the convexity case", strWhy);
+    pump(150);
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("判定")) && pView->groupSelection(), "group caliper + judge");
+    pump(150);
+    const QString strG4 = qv::groupOf(pRig->live(), QStringLiteral("卡尺"));
+    expect(!strG4.isEmpty(), "grouped caliper + judge", strG4);
+    expect(pEd->addTrigger(QStringLiteral("卡尺"), QStringLiteral("斑点"), &strWhy), "a trigger elsewhere makes the group non-convex", strWhy);
+    pump(250);
+    expect(!pView->isGroup(strG4) && pView->shownNodes().contains(QStringLiteral("卡尺")), "the broken group is drawn as its members",
+           pView->shownNodes().join(QLatin1Char(',')));
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ungroupSelected(), "Ctrl+U on a member ungroups the broken group");
+    pump(150);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")).isEmpty(), "the broken group is gone", qv::groupOf(pRig->live(), QStringLiteral("卡尺")));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -840,6 +885,10 @@ int scenarioGroupWs(const QString& strRoot) {
     expect(!pWs->addTriggerFrom(QStringLiteral("卡尺")), "groups cannot add triggers");
     expect(pWs->model().lstMoreParams.isEmpty() && pWs->model().lstMoreResults.isEmpty(), "groups cannot add parameters");
     expect(pWs->statusText() == strGroup, "status shows the group name only", pWs->statusText());
+    // 20261011 ZJH 评审 B-M3：群组工作区的 × 说清是删群组（连里面的工具）
+    expect(pWs->deleteButtonTip().contains(QStringLiteral("群组")), "the delete button says it deletes the group", pWs->deleteButtonTip());
+    // 20261011 ZJH 评审 B-M9：群组页签再多，工作区最小宽度也不涨（无边框全屏主窗不被撑宽）
+    expect(pWs->minimumSizeHint().width() <= 640, "the group workspace does not demand more width", QString::number(pWs->minimumSizeHint().width()));
     // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就存一张群组工作区的截图
     const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
     if (!strShotDir.isEmpty()) {

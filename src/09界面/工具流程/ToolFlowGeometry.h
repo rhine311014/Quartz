@@ -86,6 +86,7 @@ struct CollapsedFlow {
     QHash<QString, QString> mapMemberToGroup;   // 成员 → 群组名
     QHash<QString, ToolEdgeKind> mapKind;       // 收起后的边（「源\x1f目标」）→ 种类（原流程里第一条对应边的种类）
     QHash<QString, QStringList> mapGroupMembers;  // 收起了的群组 → 成员（流程顺序）
+    QHash<QString, QString> mapBrokenMember;      // 20261011 ZJH Q2d 评审 B-I1：收不起来的群组（被别处的编辑弄得不凸）的成员 → 群组名
 };
 // 20261011 ZJH 组内的边不画、组外连到任一成员的边连到群组框（同一对端点只留一条）；没有群组、或收起来成环（手改坏的群组）时原样不收
 CollapsedFlow collapseGroups(const vision::Flow& flow, const vision::ToolRegistry* pRegistry);

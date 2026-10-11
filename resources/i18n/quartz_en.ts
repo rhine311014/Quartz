@@ -7946,6 +7946,10 @@
             <translation>"%1.%2" is text and cannot be judged true or false — use an "equals" comparison</translation>
         </message>
         <message>
+            <source>「%1」在条件「%2」的默认支上，本节点不在这一支（有不经过它的来路）：「%2」放行时读不到——删掉从分支连来的线，或在每支里各放一个</source>
+            <translation>"%1" is on the default branch of condition "%2", but this node is not (it has an input path that bypasses that branch): it cannot be read when "%2" passes — remove the line coming from the branch, or put one in each branch</translation>
+        </message>
+        <message>
             <source>「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——删掉从分支连来的线，或在每支里各放一个</source>
             <translation>"%1" is governed by condition "%2", but this node is not (it has an input path that bypasses "%2"): when "%2" blocks, "%1" cannot be read — delete the wire coming from the branch, or put one in each branch</translation>
         </message>
@@ -8888,6 +8892,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位 %1 的「%2」：目标工位 %3 要是软触发（现在是 %4）</source>
             <translation>"%2" in station %1: target station %3 must use a software trigger (it is %4 now)</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」：目标工位 %3 与本工位共用相机 %4——触发它会让这台相机再拍一张，本工位下一件会拿到这张旧图；要在同一张图上再检一遍，把工具放进本工位的流程</source>
+            <translation>"%2" in station %1: target station %3 shares camera %4 with this station — triggering it makes that camera take another picture, and this station's next part would get that old image; to inspect the same image again, put the tools into this station's flow</translation>
         </message>
         <message>
             <source>触发工位成环：%1（这几个工位会互相触发、一直跑下去）</source>
@@ -16982,6 +16990,22 @@ Rename anyway?</translation>
             <translation>Deleted group "%1" and its %2 tools: Ctrl+Z undoes it in one step</translation>
         </message>
         <message>
+            <source>选中的工具都不在流程里</source>
+            <translation>None of the selected tools is in the flow</translation>
+        </message>
+        <message>
+            <source>删除 %1 个工具</source>
+            <translation>Delete %1 tools</translation>
+        </message>
+        <message>
+            <source>选中的 %1 个工具没删干净：已整个撤回</source>
+            <translation>The %1 selected tools could not all be deleted: the whole deletion was rolled back</translation>
+        </message>
+        <message>
+            <source>已删除 %1 个工具：Ctrl+Z 一步撤回</source>
+            <translation>Deleted %1 tools: Ctrl+Z undoes it in one step</translation>
+        </message>
+        <message>
             <source>重命名群组</source>
             <translation>Rename group</translation>
         </message>
@@ -24924,6 +24948,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Group</translation>
         </message>
         <message>
+            <source>删除选中的 %1 个</source>
+            <translation>Delete the %1 selected</translation>
+        </message>
+        <message>
             <source>插入工具</source>
             <translation>Insert tool</translation>
         </message>
@@ -24938,6 +24966,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>删除群组</source>
             <translation>Delete group</translation>
+        </message>
+        <message>
+            <source>取消组合「%1」（有组外工具夹在成员中间，收不起来）</source>
+            <translation>Ungroup "%1" (a tool outside the group sits between its members, so it cannot be collapsed)</translation>
         </message>
         <message>
             <source>删除</source>
@@ -25066,6 +25098,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>（没有别的结果）</source>
             <translation>(no other results)</translation>
+        </message>
+        <message>
+            <source>删除群组「%1」和里面的 %2 个工具（Ctrl+Z 一步撤回）</source>
+            <translation>Delete group "%1" and its %2 tools (Ctrl+Z undoes it in one step)</translation>
         </message>
         <message>
             <source>群组</source>

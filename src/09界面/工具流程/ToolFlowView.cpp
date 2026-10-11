@@ -121,6 +121,11 @@ protected:
             return;
         }
         const QString strSel = m_pView->m_strSelected;   // 20261011 ZJH Q2b 评审 C1：拷一份（改名框是模态的，期间刷新会改 m_strSelected）
+        if (pEvent->key() == Qt::Key_Delete) {
+            m_pView->deleteSelection();   // 20261011 ZJH Q2d 评审 B-I3：多选着全删，否则删单选的
+            return;
+        }
+        if (!m_pView->m_lstMulti.isEmpty() && pEvent->key() == Qt::Key_F2) return;   // 20261011 ZJH Q2d 评审 B-I3：多选着不改名（改谁说不清）
         if (!strSel.isEmpty() && pEvent->key() == Qt::Key_F2) {
             emit m_pView->renameRequested(strSel);   // 20261011 ZJH F2 改名
             return;
@@ -242,6 +247,12 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     p.setPen(QPen(bSel ? t.colorPrimary : t.colorBorder, bSel ? 2.0 : 1.0));      // 20261011 ZJH 边框（选中蓝边）
     p.setBrush(Qt::NoBrush);
     p.drawPath(path);
+    if (m_pView->m_collapsed.mapBrokenMember.contains(strNode)) {
+        // 20261011 ZJH Q2d 评审 B-I1：收不起来的群组的成员——外面描一圈警告色虚线（右键 / Ctrl+U 可以取消组合）
+        QPen penBroken(t.colorWarnText, 1.2, Qt::DashLine);
+        p.setPen(penBroken);
+        p.drawRoundedRect(rc.adjusted(-3.0, -3.0, 3.0, 3.0), 8.0, 8.0);
+    }
     // 20261011 ZJH 类别色小圆点
     p.setPen(Qt::NoPen);
     p.setBrush(ToolCatalog::categoryColor(info.category, t));
@@ -579,10 +590,33 @@ bool ToolFlowView::groupSelection() {
 }
 
 bool ToolFlowView::ungroupSelected() {
-    const QString strGroup = m_strSelected;   // 20261011 ZJH 拷一份（接收方刷新视图会改 m_strSelected）
-    if (!isGroup(strGroup)) return false;     // 20261011 ZJH 选中的不是群组
+    QString strGroup = m_strSelected;   // 20261011 ZJH 拷一份（接收方刷新视图会改 m_strSelected）
+    // 20261011 ZJH Q2d 评审 B-I1：选中的是收不起来的群组的成员——拆的是那个群组（它没有群组框可选）
+    if (!isGroup(strGroup)) strGroup = m_collapsed.mapBrokenMember.value(m_strSelected);
+    if (strGroup.isEmpty()) return false;   // 20261011 ZJH 不是群组、也不在群组里
     emit ungroupRequested(strGroup);
-    return !isGroup(strGroup);                // 20261011 ZJH 成了 = 它不再是群组
+    return !groupExists(strGroup);          // 20261011 ZJH 成了 = 它不在了
+}
+
+bool ToolFlowView::deleteSelection() {
+    if (m_lstMulti.size() >= 2) {
+        const QStringList lst = m_lstMulti;   // 20261011 ZJH 拷一份再发（接收方会重排、清多选）
+        emit deleteManyRequested(lst);
+        return true;
+    }
+    if (m_strSelected.isEmpty()) return false;   // 20261011 ZJH 没选中：不发
+    const QString strSel = m_strSelected;        // 20261011 ZJH 拷一份
+    emit deleteRequested(strSel);
+    return true;
+}
+
+bool ToolFlowView::groupExists(const QString& strGroup) const {
+    if (strGroup.isEmpty()) return false;
+    if (isGroup(strGroup)) return true;   // 20261011 ZJH 收起的
+    for (auto it = m_collapsed.mapBrokenMember.cbegin(); it != m_collapsed.mapBrokenMember.cend(); ++it) {
+        if (it.value() == strGroup) return true;   // 20261011 ZJH 收不起来的
+    }
+    return false;
 }
 
 bool ToolFlowView::isGroup(const QString& strName) const { return !strName.isEmpty() && m_collapsed.mapGroupMembers.contains(strName); }
@@ -806,7 +840,12 @@ void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGloba
             pGroup->setToolTip(strWhy);
             menu.setToolTipsVisible(true);
         }
-        menu.addSeparator();
+        // 20261011 ZJH Q2d 评审 B-I3：多选着：删的是选中的全部（一步撤回）；改名、停用、上下移只对一个工具有意义，这里不给
+        const QStringList lstSel = m_lstMulti;   // 20261011 ZJH 拷一份
+        QAction* pDelMany = menu.addAction(tr("删除选中的 %1 个").arg(lstSel.size()), this, [this, lstSel] { emit deleteManyRequested(lstSel); });
+        pDelMany->setShortcut(keys::remove());
+        menu.exec(ptGlobal);
+        return;
     }
     const QString strAnchor = anchorOf(strNode);   // 20261011 ZJH Q2d-T10：右键在群组上 = 插到群组之后（它最下游的成员下面）
     // 20261011 ZJH 「插入工具 ▸ 类别 ▸ 工具」：只列这台机器装了的、缺省不藏的；插到右键的那个工具下方（空白 = 最后）
@@ -845,6 +884,12 @@ void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGloba
     if (!strNode.isEmpty()) {
         const vision::FlowNode* pNode = m_flow.node(strNode);
         const bool bLocked = !lockOf(strNode).isEmpty();   // 20261011 ZJH 锁着：结构动作灰掉（参数照改）
+        // 20261011 ZJH Q2d 评审 B-I1：它在一个收不起来的群组里（别处的编辑让组外工具夹到了成员中间）——给出拆掉它的出口
+        if (const QString strBroken = m_collapsed.mapBrokenMember.value(strNode); !strBroken.isEmpty()) {
+            menu.addSeparator();
+            menu.addAction(tr("取消组合「%1」（有组外工具夹在成员中间，收不起来）").arg(strBroken), this, [this, strBroken] { emit ungroupRequested(strBroken); })
+                ->setShortcut(keys::ungroup());
+        }
         menu.addSeparator();
         QAction* pRename = menu.addAction(tr("重命名"), this, [this, strNode] { emit renameRequested(strNode); });
         pRename->setShortcut(keys::rename());

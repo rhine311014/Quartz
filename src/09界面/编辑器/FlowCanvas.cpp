@@ -1587,7 +1587,11 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
         for (qsizetype i = 0; i < plan.vecRemove.size(); ++i) m_pModel->pushCommand(new ReplaceEdgeCommand(*m_pModel, plan.vecRemove[i], plan.vecAdd[i]));
     } else {
         for (const vision::FlowEdge& e : plan.vecRemove) m_pModel->pushCommand(new DisconnectCommand(*m_pModel, e.strFrom, e.strTo));
-        for (const vision::FlowEdge& e : plan.vecAdd) m_pModel->pushCommand(new ConnectCommand(*m_pModel, e.strFrom, e.strTo));
+        for (const vision::FlowEdge& e : plan.vecAdd) {
+            auto* pConn = new ConnectCommand(*m_pModel, e.strFrom, e.strTo);
+            pConn->setBranch(e.strBranch);   // 20261011 ZJH Q2d 评审 B-C1：分支标记照计划（默认支不能变成条件支）
+            m_pModel->pushCommand(pConn);
+        }
     }
     // 改绑与换线同在一个宏里：一次 Ctrl+Z 把线和输入图一起还原
     for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, mapOldEff.value(pr.first)));

@@ -329,7 +329,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         const QString strFocus = groupFocusMember(strNode);
         m_pCanvas->selectNode(strFocus.isEmpty() ? strNode : strFocus);
     });
-    connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, &FlowEditController::onNodeCardActivated);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
+    connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, [this](const QString& strNode) {
+        // 20261011 ZJH Q2d 评审 B-I2：双击群组框不当双击卡片——画布没有这个名字，原来会把选中整个清空（属性面板、工作区一片空白）
+        if (!groupMembers(strNode).isEmpty()) return;
+        onNodeCardActivated(strNode);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
+    });
     // 20261011 ZJH Q2d-T8：点顶上「由…触发」的来源——走用户换工位那条路（草稿三选一、发 stationSwitched 让宿主跟上），换过去了再选中那个节点
     // 20261011 ZJH 按值收：换工位会重算视图里的来源表，引用参数可能指着被换掉的那份
     connect(m_pToolFlow, &ToolFlowView::incomingTriggerActivated, this, [this](QString strStation, QString strNode) {
@@ -357,6 +361,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261011 ZJH Q2d-T10：组合 / 取消组合（不成顶栏说原因）；右键「组合」灰不灰按同一套规则预查
     connect(m_pToolFlow, &ToolFlowView::groupRequested, this, [this](const QStringList& lstNodes) { groupNodes(lstNodes, nullptr); });
     connect(m_pToolFlow, &ToolFlowView::ungroupRequested, this, [this](const QString& strGroup) { ungroupGroup(strGroup, nullptr); });
+    connect(m_pToolFlow, &ToolFlowView::deleteManyRequested, this, [this](const QStringList& lstNodes) { deleteNodes(lstNodes, nullptr); });   // 20261011 ZJH Q2d 评审 B-I3
     m_pToolFlow->setGroupCheckFn([this](const QStringList& lstNodes) {
         QString strWhy;   // 20261011 ZJH 不能组的原因
         return groupCheck(lstNodes, &strWhy) ? QString() : strWhy;
@@ -1797,6 +1802,43 @@ bool FlowEditController::deleteGroup(const QString& strGroup, QString* pWhy) {
         return failEdit(tr("群组「%1」没删干净：已整个撤回").arg(strGroup), pWhy);
     }
     m_pToolBar->setHint(tr("已删除群组「%1」和里面的 %2 个工具：Ctrl+Z 一步撤回").arg(strGroup).arg(lstMembers.size()), false);
+    return true;
+}
+
+bool FlowEditController::deleteNodes(const QStringList& lstNodes, QString* pWhy) {
+    if (refuseIfStructLocked()) {
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    if (m_pCanvas->selectionLocked()) return failEdit(tr("正在编辑 ROI：先完成或取消再删"), pWhy);
+    QStringList lstAll;   // 20261011 ZJH 要删的工具（群组展开成成员、去重）
+    for (const QString& n : lstNodes) {
+        const QStringList lstMembers = groupMembers(n);
+        for (const QString& m : lstMembers.isEmpty() ? QStringList{n} : lstMembers) {
+            if (m_model.flow().node(m) && !lstAll.contains(m)) lstAll << m;
+        }
+    }
+    if (lstAll.isEmpty()) return failEdit(tr("选中的工具都不在流程里"), pWhy);
+    for (const QString& m : lstAll) {   // 20261011 ZJH 先查完锁：不删半截
+        if (const QString strLock = m_pCanvas->nodeLockReasonOf(m); !strLock.isEmpty()) return failEdit(strLock, pWhy);
+    }
+    QUndoStack* pStack = m_model.undoStack();
+    pStack->beginMacro(tr("删除 %1 个工具").arg(lstAll.size()));
+    for (const QString& m : lstAll) m_pCanvas->deleteNode(m);   // 20261011 ZJH 同画布删节点（回绑、悬空引用提示照旧）
+    pStack->endMacro();
+    bool bAllGone = true;   // 20261011 ZJH 都删掉了
+    for (const QString& m : lstAll) {
+        if (m_model.flow().node(m)) bAllGone = false;
+    }
+    if (!bAllGone) {
+        pStack->undo();              // 20261011 ZJH 整宏撤回：不留半截
+        dropRedoTail();              // 20261011 ZJH 失败的宏不许被重做
+        m_pCanvas->rebuildScene();
+        refreshFlowList();
+        scheduleSync();
+        return failEdit(tr("选中的 %1 个工具没删干净：已整个撤回").arg(lstAll.size()), pWhy);
+    }
+    m_pToolBar->setHint(tr("已删除 %1 个工具：Ctrl+Z 一步撤回").arg(lstAll.size()), false);
     return true;
 }
 
