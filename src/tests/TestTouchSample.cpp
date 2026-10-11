@@ -164,3 +164,258 @@ TEST_CASE("Q5-T1 卡尺预检：σ 超过量测半长的一半、阈值越界、
     roiBad.insert(QStringLiteral("len2"), -1.0);
     CHECK_FALSE(touchValidate(TouchTool::Caliper, roiBad, {}, cur, &strWhy));
 }
+
+// ============================================================================
+// 20261012 ZJH Q5-T2 找圆与拟合直线
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 找圆的取样选项
+TouchOptions circleOpt() {
+    TouchOptions o;
+    o.dPickRadiusPx = 6.0;
+    o.dSearchHalfPx = 160.0;
+    o.dSigma = 1.0;
+    return o;
+}
+
+// 20261012 ZJH 一条斜直线台阶边（过点 (dR0, dC0)、方向角 dDeg：沿边方向 (−sin, cos)（行、列）），法向左侧亮。逐像素 4×4 子采样 + PSF
+HalconCpp::HImage renderSlantEdge(int nW, int nH, double dR0, double dC0, double dDeg, double dNoise = 1.5, unsigned nSeed = 13,
+                                  double dLo = 40.0, double dHi = 220.0, double dPsf = 0.8) {
+    constexpr int nSub = 4;
+    const double dA = dDeg * 3.14159265358979323846 / 180.0;
+    const double dNr = -std::cos(dA), dNc = -std::sin(dA);   // 20261012 ZJH 法向（行、列）：沿边方向 (−sin, cos) 左转 90°
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    std::mt19937 rng(nSeed);
+    std::normal_distribution<double> nd(0.0, dNoise > 0.0 ? dNoise : 1.0);
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            double dSum = 0.0;
+            for (int i = 0; i < nSub; ++i) {
+                for (int j = 0; j < nSub; ++j) {
+                    const double dRr = r + (i + 0.5) / nSub - 0.5, dCc = c + (j + 0.5) / nSub - 0.5;
+                    const double dS = (dRr - dR0) * dNr + (dCc - dC0) * dNc;   // 20261012 ZJH 到边的带符号距离（法向为正）
+                    dSum += quartz::testing::stepBlurAt(dS, 0.0, dPsf);
+                }
+            }
+            double dV = dLo + (dHi - dLo) * dSum / (nSub * nSub);
+            if (dNoise > 0.0) dV += nd(rng);
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] =
+                static_cast<unsigned char>(std::clamp<long>(std::lround(dV), 0L, 255L));
+        }
+    }
+    return HalconCpp::HImage("byte", nW, nH, vecBuf.data());
+}
+
+}   // namespace
+
+TEST_CASE("Q5-T2 找圆：光标停在圆周上 → 圆心半径与真值差 < 0.3 px、整圆完整性 > 0.9；暗盘亮底与亮盘暗底的极性相反；缺一角的圆完整性跟着降") {
+    // 20261012 ZJH ① 亮盘暗底：圆心 (150.3, 160.7)、R 60.4
+    const HalconCpp::HImage imgB = quartz::testing::renderDisc(320, 300, 150.3, 160.7, 60.4, 0.8, 1.5, 5);
+    TouchProposal p = touchPropose(imgB, TouchTool::Circle, 150.3, 160.7 + 60.4 + 0.5, circleOpt());   // 20261012 ZJH 光标在右侧圆周上
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.strRoiKey == QStringLiteral("circleRoi"));
+    CHECK(std::fabs(rv(p.roi, "row") - 150.3) < 0.3);
+    CHECK(std::fabs(rv(p.roi, "col") - 160.7) < 0.3);
+    CHECK(std::fabs(rv(p.roi, "radius") - 60.4) < 0.3);
+    CHECK(p.dCompleteness > 0.9);
+    const QString strTrBright = p.params.value(QStringLiteral("transition")).toString();
+    CHECK((strTrBright == QStringLiteral("positive") || strTrBright == QStringLiteral("negative")));
+    CHECK(rv(p.params, "measureLength1") >= 5.0);
+    CHECK(rv(p.params, "minScore") > 0.2);
+    CHECK(rv(p.params, "threshold") >= 5.0);
+    CHECK_FALSE(p.vecPreview.isEmpty());
+    // 20261012 ZJH ② 暗盘亮底：极性与亮盘相反
+    const HalconCpp::HImage imgD = quartz::testing::renderDisc(320, 300, 150.3, 160.7, 60.4, 0.8, 1.5, 6, 220.0, 40.0);
+    p = touchPropose(imgD, TouchTool::Circle, 150.3 - 60.4 - 0.3, 160.7, circleOpt());   // 20261012 ZJH 光标在上方圆周上
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(std::fabs(rv(p.roi, "radius") - 60.4) < 0.3);
+    const QString strTrDark = p.params.value(QStringLiteral("transition")).toString();
+    CHECK((strTrDark == QStringLiteral("positive") || strTrDark == QStringLiteral("negative")));
+    CHECK(strTrDark != strTrBright);
+    CHECK(p.nPolarity == -1);   // 20261012 ZJH 暗盘
+    // 20261012 ZJH ③ 圆被一个方块盖掉右上四分之一：完整性 0.6–0.85，圆照样定得出
+    HalconCpp::HImage imgCut = imgB;
+    HalconCpp::HRegion hoCover;
+    hoCover.GenRectangle1(0.0, 160.7, 150.3, 319.0);
+    imgCut = imgCut.PaintRegion(hoCover, 40.0, "fill");
+    p = touchPropose(imgCut, TouchTool::Circle, 150.3 + 60.4 * 0.7071, 160.7 - 60.4 * 0.7071, circleOpt());   // 20261012 ZJH 光标在左下圆周上
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(std::fabs(rv(p.roi, "radius") - 60.4) < 0.5);
+    CHECK(p.dCompleteness > 0.6);
+    CHECK(p.dCompleteness < 0.85);
+}
+
+TEST_CASE("Q5-T2 找圆：光标停在直线边上（不像圆弧）、附近没有边——说原因") {
+    const HalconCpp::HImage img = quartz::testing::renderStepEdge(200, 200, 100.3, true, 0.8, 1.5, 7);
+    TouchProposal p = touchPropose(img, TouchTool::Circle, 100.0, 100.5, circleOpt());
+    CHECK_FALSE(p.bOk);
+    CHECK(p.strWhy.contains(QStringLiteral("圆弧")));
+    const HalconCpp::HImage flat = quartz::testing::renderStepEdge(200, 200, 1000.0, true, 0.8, 2.0, 5, 128.0, 128.0);
+    p = touchPropose(flat, TouchTool::Circle, 100.0, 100.0, circleOpt());
+    CHECK_FALSE(p.bOk);
+    CHECK(p.strWhy.contains(QStringLiteral("没有边")));
+}
+
+TEST_CASE("Q5-T2 拟合直线：光标停在斜边上 → 线段沿边（角度差 < 0.3°）、过真值线（中心到线距离 < 0.3 px）、长度覆盖可见的边；两段共线接起来；光标停在圆上说原因") {
+    // 20261012 ZJH ① 斜边：过 (150, 160)、方向 20°（沿边 (−sin20°, cos20°)），左侧亮
+    const HalconCpp::HImage img = renderSlantEdge(320, 300, 150.0, 160.0, 20.0);
+    TouchOptions o = circleOpt();
+    TouchProposal p = touchPropose(img, TouchTool::Line, 150.0, 160.0, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.strRoiKey == QStringLiteral("lineRoi"));
+    const double dPhi = rv(p.roi, "phi");
+    const double dDiff = std::fabs(std::remainder(dPhi - 20.0 * 3.14159265358979323846 / 180.0, 3.14159265358979323846));   // 20261012 ZJH 方向差（线不分正反）
+    CHECK(dDiff < 0.3 * 3.14159265358979323846 / 180.0);
+    const double dA = 20.0 * 3.14159265358979323846 / 180.0;
+    const double dNr = -std::cos(dA), dNc = -std::sin(dA);   // 20261012 ZJH 真值线的法向
+    CHECK(std::fabs((rv(p.roi, "row") - 150.0) * dNr + (rv(p.roi, "col") - 160.0) * dNc) < 0.3);
+    CHECK(rv(p.roi, "len1") > 60.0);   // 20261012 ZJH 窗口内可见的边很长
+    CHECK(rv(p.roi, "len2") >= 5.0);
+    const QString strTr = p.params.value(QStringLiteral("transition")).toString();
+    CHECK((strTr == QStringLiteral("positive") || strTr == QStringLiteral("negative")));
+    CHECK(rv(p.params, "minScore") > 0.2);
+    // 20261012 ZJH ② 光标停在圆周上：不像直线
+    const HalconCpp::HImage imgC = quartz::testing::renderDisc(200, 200, 100.0, 100.0, 30.0, 0.8, 1.5, 5);
+    p = touchPropose(imgC, TouchTool::Line, 100.0, 130.4, o);
+    CHECK_FALSE(p.bOk);
+    CHECK(p.strWhy.contains(QStringLiteral("直线")));
+}
+
+TEST_CASE("Q5-T2 找圆 / 拟合直线预检：ROI 尺寸、σ 超过量测半长一半、minScore 越界、边极性不认识——都拒") {
+    QString strWhy;
+    const QVariantMap circle{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("radius"), 40.0}};
+    const QVariantMap cur{{QStringLiteral("sigma"), 1.0}, {QStringLiteral("measureLength1"), 20.0}};
+    CHECK(touchValidate(TouchTool::Circle, circle, {{QStringLiteral("threshold"), 20.0}, {QStringLiteral("transition"), QStringLiteral("negative")}}, cur, &strWhy));
+    CHECK_FALSE(touchValidate(TouchTool::Circle, {{QStringLiteral("row"), 1.0}, {QStringLiteral("col"), 1.0}, {QStringLiteral("radius"), -3.0}}, {}, cur, &strWhy));
+    CHECK_FALSE(touchValidate(TouchTool::Circle, circle, {{QStringLiteral("measureLength1"), 1.5}}, cur, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("σ")));
+    CHECK_FALSE(touchValidate(TouchTool::Circle, circle, {{QStringLiteral("minScore"), 1.5}}, cur, &strWhy));
+    CHECK_FALSE(touchValidate(TouchTool::Circle, circle, {{QStringLiteral("transition"), QStringLiteral("all_strongest")}}, cur, &strWhy));
+    const QVariantMap line{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("phi"), 0.3}, {QStringLiteral("len1"), 60.0}, {QStringLiteral("len2"), 1.5}};
+    CHECK_FALSE(touchValidate(TouchTool::Line, line, {}, {{QStringLiteral("sigma"), 1.0}}, &strWhy));   // 20261012 ZJH σ 1 > 0.5 × 搜索半宽 1.5
+    CHECK(strWhy.contains(QStringLiteral("σ")));
+    QVariantMap lineOk = line;
+    lineOk.insert(QStringLiteral("len2"), 10.0);
+    CHECK(touchValidate(TouchTool::Line, lineOk, {{QStringLiteral("minScore"), 0.6}}, {{QStringLiteral("sigma"), 1.0}}, &strWhy));
+}
+
+TEST_CASE("Q5-T2 找圆·大圆：局部窗口里只看得到一小段弧（R = 280）——第二遍收全圆的弧段精估，圆心半径与真值差 < 0.3 px") {
+    const HalconCpp::HImage img = quartz::testing::renderDisc(700, 680, 340.3, 350.7, 280.4, 0.8, 3.0, 19);
+    TouchOptions o;
+    o.dPickRadiusPx = 6.0;
+    o.dSearchHalfPx = 160.0;   // 20261012 ZJH 第一遍窗口半宽 80：只看得到约 9% 的圆周
+    const TouchProposal p = touchPropose(img, TouchTool::Circle, 340.3, 350.7 + 280.4 + 0.4, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    INFO("row=", rv(p.roi, "row"), " col=", rv(p.roi, "col"), " r=", rv(p.roi, "radius"));
+    CHECK(std::fabs(rv(p.roi, "row") - 340.3) < 0.3);
+    CHECK(std::fabs(rv(p.roi, "col") - 350.7) < 0.3);
+    CHECK(std::fabs(rv(p.roi, "radius") - 280.4) < 0.3);
+}
+
+// ============================================================================
+// 20261012 ZJH Q5-T3 一键调优
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 台阶：40 | 70（弱上升沿 90.2）| 220（强上升沿 100.3）——单边「首条」会先量到弱边
+HalconCpp::HImage staircase() {
+    constexpr int nW = 200, nH = 200, nSub = 16;
+    std::vector<double> vecLut(nW);
+    for (int k = 0; k < nW; ++k) {
+        double dSum = 0.0;
+        for (int i = 0; i < nSub; ++i) {
+            const double dX = k + (i + 0.5) / nSub - 0.5;
+            dSum += 40.0 + 30.0 * quartz::testing::stepBlurAt(dX, 90.2, 0.8) + 150.0 * quartz::testing::stepBlurAt(dX, 100.3, 0.8);
+        }
+        vecLut[static_cast<std::size_t>(k)] = dSum / nSub;
+    }
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW * nH));
+    std::mt19937 rng(23);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            vecBuf[static_cast<std::size_t>(r * nW + c)] = static_cast<unsigned char>(std::clamp<long>(std::lround(vecLut[static_cast<std::size_t>(c)] + nd(rng)), 0L, 255L));
+        }
+    }
+    return HalconCpp::HImage("byte", nW, nH, vecBuf.data());
+}
+
+QVariantMap rect2(double dRow, double dCol, double dPhi, double dLen1, double dLen2) {
+    return {{QStringLiteral("row"), dRow}, {QStringLiteral("col"), dCol}, {QStringLiteral("phi"), dPhi}, {QStringLiteral("len1"), dLen1}, {QStringLiteral("len2"), dLen2}};
+}
+
+}   // namespace
+
+TEST_CASE("Q5-T3 一键调优·卡尺单边：阈值偏高调下来、极性从全部改成暗→亮、阈值压过前面的同极性弱边；调过之后再调说已是合适的值") {
+    const HalconCpp::HImage img = staircase();
+    const QVariantMap roi = rect2(100.0, 95.0, 0.0, 15.0, 5.0);   // 20261012 ZJH 框住弱边 90.2 与强边 100.3
+    QVariantMap cur{{QStringLiteral("measureRoi"), roi}, {QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("threshold"), 200.0},
+                    {QStringLiteral("transition"), QStringLiteral("all")}, {QStringLiteral("sigma"), 1.0}};
+    TouchProposal p = touchTune(img, TouchTool::Caliper, QVariantMap(), cur);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.strRoiKey.isEmpty());   // 20261012 ZJH 一键调优不改 ROI
+    REQUIRE(p.params.contains(QStringLiteral("threshold")));
+    const double dThr = rv(p.params, "threshold");
+    INFO("threshold=", dThr, " contrast=", p.dContrast, " summary=", p.strSummary.toStdString());
+    CHECK(dThr > 12.0);            // 20261012 ZJH 压过弱边（幅值约 9）
+    CHECK(dThr < p.dContrast);     // 20261012 ZJH 强边（幅值约 47）量得到
+    CHECK(p.params.value(QStringLiteral("transition")).toString() == QStringLiteral("positive"));
+    CHECK(p.strSummary.contains(QStringLiteral("→")));
+    // 20261012 ZJH 写进去再调一次：没有要改的
+    for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) cur.insert(it.key(), it.value());
+    const TouchProposal p2 = touchTune(img, TouchTool::Caliper, QVariantMap(), cur);
+    REQUIRE_MESSAGE(p2.bOk, p2.strWhy.toStdString());
+    CHECK(p2.params.isEmpty());
+    CHECK(p2.strSummary.contains(QStringLiteral("已是")));
+}
+
+TEST_CASE("Q5-T3 一键调优·卡尺边对：暗条两边——极性取第一条边的号（亮→暗 = negative）、阈值约对比度一半") {
+    const HalconCpp::HImage img = renderBars(200, 200, {{80.4, 120.7}});
+    const QVariantMap cur{{QStringLiteral("measureRoi"), rect2(100.0, 100.55, 0.0, 28.0, 5.0)}, {QStringLiteral("mode"), QStringLiteral("pairs")},
+                          {QStringLiteral("threshold"), 200.0}, {QStringLiteral("transition"), QStringLiteral("all")}};
+    const TouchProposal p = touchTune(img, TouchTool::Caliper, QVariantMap(), cur);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.params.value(QStringLiteral("transition")).toString() == QStringLiteral("negative"));
+    const double dThr = rv(p.params, "threshold");
+    CHECK(dThr > 0.3 * p.dContrast);
+    CHECK(dThr < 0.7 * p.dContrast);
+}
+
+TEST_CASE("Q5-T3 一键调优·找圆 / 拟合直线：阈值偏高调下来、极性定下来、最小分数按有边的量测框占比定") {
+    // 20261012 ZJH 亮盘：由内向外亮→暗 = negative
+    const HalconCpp::HImage imgDisc = quartz::testing::renderDisc(320, 300, 150.3, 160.7, 60.4, 0.8, 1.5, 5);
+    const QVariantMap curC{{QStringLiteral("circleRoi"), QVariantMap{{QStringLiteral("row"), 150.3}, {QStringLiteral("col"), 160.7}, {QStringLiteral("radius"), 60.4}}},
+                           {QStringLiteral("threshold"), 200.0}, {QStringLiteral("transition"), QStringLiteral("all")}, {QStringLiteral("minScore"), 0.5}};
+    TouchProposal p = touchTune(imgDisc, TouchTool::Circle, QVariantMap(), curC);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.params.value(QStringLiteral("transition")).toString() == QStringLiteral("negative"));
+    CHECK(rv(p.params, "threshold") < 0.7 * p.dContrast);
+    CHECK(rv(p.params, "minScore") == doctest::Approx(0.7).epsilon(0.02));   // 20261012 ZJH 整圆：0.7 × 1
+    CHECK(p.dCompleteness > 0.95);
+    // 20261012 ZJH 斜边（左侧亮）：工具的量测方向在起点→终点的右侧 → 亮→暗 = negative
+    const HalconCpp::HImage imgLine = renderSlantEdge(320, 300, 150.0, 160.0, 20.0);
+    const QVariantMap curL{{QStringLiteral("lineRoi"), rect2(150.0, 160.0, 20.0 * 3.14159265358979323846 / 180.0, 80.0, 10.0)},
+                           {QStringLiteral("threshold"), 250.0}, {QStringLiteral("transition"), QStringLiteral("all")}};
+    p = touchTune(imgLine, TouchTool::Line, QVariantMap(), curL);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.params.value(QStringLiteral("transition")).toString() == QStringLiteral("negative"));
+    CHECK(rv(p.params, "threshold") < 0.7 * p.dContrast);
+}
+
+TEST_CASE("Q5-T3 一键调优：框里量不到边 / 边太弱——不改并说原因；没有图、不支持的工具说原因") {
+    const HalconCpp::HImage flat = quartz::testing::renderStepEdge(200, 200, 1000.0, true, 0.8, 0.0, 5, 128.0, 128.0);   // 20261012 ZJH 平场、不加噪
+    const QVariantMap cur{{QStringLiteral("measureRoi"), rect2(100.0, 100.0, 0.0, 20.0, 5.0)}, {QStringLiteral("mode"), QStringLiteral("pos")}};
+    TouchProposal p = touchTune(flat, TouchTool::Caliper, QVariantMap(), cur);
+    CHECK_FALSE(p.bOk);
+    CHECK((p.strWhy.contains(QStringLiteral("量不到边")) || p.strWhy.contains(QStringLiteral("太弱"))));
+    const HalconCpp::HImage noisy = quartz::testing::renderStepEdge(200, 200, 1000.0, true, 0.8, 4.0, 5, 128.0, 128.0);   // 20261012 ZJH 只有噪声
+    p = touchTune(noisy, TouchTool::Caliper, QVariantMap(), cur);
+    CHECK_FALSE(p.bOk);
+    p = touchTune(HalconCpp::HImage(), TouchTool::Caliper, QVariantMap(), cur);
+    CHECK_FALSE(p.bOk);
+    p = touchTune(flat, TouchTool::None, QVariantMap(), cur);
+    CHECK_FALSE(p.bOk);
+}

@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 02:10 - Q5-T2/T3 找圆、拟合直线取样与一键调优
+- **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestTouchSample.cpp`, `src/tests/TestTouchContract.cpp`
+- **修改类型**: 修改
+- **修改内容**: 找圆取样两遍：光标附近提亚像素边、分段，最近那段要是圆弧，拟合初估圆；再在整圆外接框（大圆缩到 1024 见方）里收半径容差内的弧段合起来精估；沿圆 36 个径向量测框取样定极性、对比度、阈值、完整性（最小分数 = 0.7 × 完整性）。拟合直线：最近那段要是直线，共线的接起来拟合，沿线 20 个垂直量测框取样。一键调优：ROI 不动，照工具当前的量测摆法取样，估阈值、极性、最小分数，单边把阈值抬过前面的同极性竞争边，边对在显著边里配对，只交回真变了的键，边太弱不改。合同用例装真找圆 / 拟合直线 / 卡尺：建议与调优后的参数写进去量得准，并实测给 metrology 的量测方向定号（圆由内向外；直线是起点→终点的右侧——拟合直线插件的幅值曲线按左侧重建，口径相反，另起任务核）
+- **关联功能**: Q5 easyTouch 取样与一键调优（T2、T3）
+
 ### 01:56 - Q5-T1 取样算法骨架与卡尺
 - **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestTouchSample.cpp`（新增）, `src/tests/TestTouchContract.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md`（新增）, `docs/superpowers/plans/2026-10-12-q5-easytouch.md`（新增）, `docs/superpowers/research/2026-10-12-q5-code-survey.md`（新增）
 - **修改类型**: 新增

@@ -57,6 +57,12 @@ struct TouchProposal {
 // 返回: bOk 真时 roi / params / vecPreview / strSummary 有效；假时 strWhy 说原因（光标附近没有边、光标那一侧没有对边……）
 TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, double dRow, double dCol, const TouchOptions& opt);
 
+// 20261012 ZJH 一键调优：ROI 不动（roi 空 = 用 curParams 里的 ROI），按工具当前的量测摆法在 hoImage 上取样，
+// 估对比度 → 阈值、极性、找圆 / 找线的最小分数（裁定 Q5-R7：不动 ROI、σ、量测框尺寸）。
+// 返回: bOk 真时 params 只含真变了的键（空 = 已是合适的值），strSummary 写「阈值 20 → 34 · …」；
+//       假时 strWhy 说原因（框里量不到边、边太弱：对比度不到噪声的 2 倍——这时不改阈值）
+TouchProposal touchTune(const HalconCpp::HImage& hoImage, TouchTool eTool, const QVariantMap& roi, const QVariantMap& curParams);
+
 // 20261012 ZJH 写参数前预检：建议（roi + params）叠在工具当前参数 curParams 上，核跨键约束与取值范围
 // （sigma ≤ 0.5 × 量测半长、阈值 [1, 255]、ROI 尺寸为正有限……）。工位 applyParams 整份拒收时只落一条告警、界面看不出来，所以写之前先核。
 // 返回: 合法为真；不合法为假，pWhy 写原因
