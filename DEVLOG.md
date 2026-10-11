@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 14:40 - Q2d-T12 译文、术语与 ADR 0010
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0010-file-format-version-on-demand.md`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 群组相关 36 条界面文字译成英文（照 MERLIC 英文版叫 Group / Ungroup），全量 6198 条已译、0 未译、漏包中文 0 处；术语表加「默认支」「触发工位」「群组」三个词；ADR 0010 记下文件格式版本按需写（含默认支的方案写 2，其余写 1，配方永远写 1——老程序还能开没用新语义的方案）
+- **关联功能**: Q2d 收尾
+
 ### 14:30 - Q2d-T11 群组在工作区里
 - **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/工具流程/ToolConnect.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolConnect.cpp`, `src/tests/TestToolFlowUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-group-ws.png`（新）
 - **修改类型**: 新增 / 修改

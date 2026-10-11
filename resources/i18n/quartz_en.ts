@@ -6483,6 +6483,29 @@
         </message>
     </context>
     <context>
+        <name>FlowGroups</name>
+        <message>
+            <source>至少选两个工具才能组合</source>
+            <translation>Select at least two tools to group them</translation>
+        </message>
+        <message>
+            <source>「%1」不在这个流程里</source>
+            <translation>"%1" is not in this flow</translation>
+        </message>
+        <message>
+            <source>「%1」已在群组「%2」里：群组不能套群组，要改先取消组合</source>
+            <translation>"%1" is already in group "%2": groups cannot be nested — ungroup it first</translation>
+        </message>
+        <message>
+            <source>「%1」夹在要组合的工具中间（它的上游和下游都有选中的工具）：组合后排不出上下——把它也选上，或先调整顺序</source>
+            <translation>"%1" sits between the tools to be grouped (selected tools are both upstream and downstream of it): the group could not be placed — select it too, or reorder first</translation>
+        </message>
+        <message>
+            <source>组合</source>
+            <translation>Group</translation>
+        </message>
+    </context>
+    <context>
         <name>FrameClock</name>
         <message>
             <source>工位 %1 的节拍器已在运行</source>
@@ -15816,6 +15839,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Select All</translation>
         </message>
         <message>
+            <source>组合</source>
+            <translation>Group</translation>
+        </message>
+        <message>
+            <source>取消组合</source>
+            <translation>Ungroup</translation>
+        </message>
+        <message>
             <source>试跑一帧</source>
             <translation>Trial Run</translation>
         </message>
@@ -16328,6 +16359,10 @@ When tuning, open "Template Setup": pause for half a second after changing a par
         <message>
             <source>节点名不能为空</source>
             <translation>The node name cannot be empty</translation>
+        </message>
+        <message>
+            <source>「%1」已是一个群组的名字</source>
+            <translation>"%1" is already the name of a group</translation>
         </message>
         <message>
             <source>节点 %1 不存在</source>
@@ -16885,6 +16920,74 @@ Rename anyway?</translation>
         <message>
             <source>已断开：「%2」不再归「%1」管</source>
             <translation>Disconnected: "%2" is no longer governed by "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」是群组：群组不能套群组，要改先取消组合</source>
+            <translation>"%1" is a group: groups cannot be nested — ungroup it first</translation>
+        </message>
+        <message>
+            <source>组合「%1」</source>
+            <translation>Group "%1"</translation>
+        </message>
+        <message>
+            <source>已把 %1 个工具组合成「%2」：F2 改名，Ctrl+U 取消组合</source>
+            <translation>Grouped %1 tools into "%2": F2 to rename, Ctrl+U to ungroup</translation>
+        </message>
+        <message>
+            <source>没有叫「%1」的群组</source>
+            <translation>There is no group named "%1"</translation>
+        </message>
+        <message>
+            <source>取消组合「%1」</source>
+            <translation>Ungroup "%1"</translation>
+        </message>
+        <message>
+            <source>已取消组合「%1」</source>
+            <translation>Ungrouped "%1"</translation>
+        </message>
+        <message>
+            <source>群组名不能为空</source>
+            <translation>The group name cannot be empty</translation>
+        </message>
+        <message>
+            <source>「%1」已是一个工具的名字：群组名不能与工具同名</source>
+            <translation>"%1" is already a tool name: a group cannot have the same name as a tool</translation>
+        </message>
+        <message>
+            <source>已有叫「%1」的群组</source>
+            <translation>A group named "%1" already exists</translation>
+        </message>
+        <message>
+            <source>群组改名「%1」→「%2」</source>
+            <translation>Rename group "%1" → "%2"</translation>
+        </message>
+        <message>
+            <source>群组已改名为「%1」</source>
+            <translation>Group renamed to "%1"</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI：先完成或取消再删</source>
+            <translation>Editing an ROI: finish or cancel it before deleting</translation>
+        </message>
+        <message>
+            <source>删除群组「%1」</source>
+            <translation>Delete group "%1"</translation>
+        </message>
+        <message>
+            <source>群组「%1」没删干净：已整个撤回</source>
+            <translation>Group "%1" could not be deleted completely: the whole deletion was rolled back</translation>
+        </message>
+        <message>
+            <source>已删除群组「%1」和里面的 %2 个工具：Ctrl+Z 一步撤回</source>
+            <translation>Deleted group "%1" and its %2 tools: Ctrl+Z undoes it in one step</translation>
+        </message>
+        <message>
+            <source>重命名群组</source>
+            <translation>Rename group</translation>
+        </message>
+        <message>
+            <source>群组名：</source>
+            <translation>Group name:</translation>
         </message>
         <message>
             <source>工位 %1 不在本机执行，无法编辑</source>
@@ -24761,6 +24864,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation> · disabled</translation>
         </message>
         <message>
+            <source>群组 · %1 个工具 · 已停用</source>
+            <translation>Group · %1 tools · disabled</translation>
+        </message>
+        <message>
+            <source>群组 · %1 个工具</source>
+            <translation>Group · %1 tools</translation>
+        </message>
+        <message>
             <source>工具流程</source>
             <translation>Tool flow</translation>
         </message>
@@ -24793,6 +24904,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Reset zoom to 100%</translation>
         </message>
         <message>
+            <source>先 Ctrl+点选至少两个工具再组合</source>
+            <translation>Ctrl+click at least two tools first, then group them</translation>
+        </message>
+        <message>
             <source>「%1」的「%2」</source>
             <translation>"%2" of "%1"</translation>
         </message>
@@ -24805,12 +24920,24 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>, </translation>
         </message>
         <message>
+            <source>组合</source>
+            <translation>Group</translation>
+        </message>
+        <message>
             <source>插入工具</source>
             <translation>Insert tool</translation>
         </message>
         <message>
+            <source>取消组合</source>
+            <translation>Ungroup</translation>
+        </message>
+        <message>
             <source>重命名</source>
             <translation>Rename</translation>
+        </message>
+        <message>
+            <source>删除群组</source>
+            <translation>Delete group</translation>
         </message>
         <message>
             <source>删除</source>
@@ -24941,6 +25068,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(no other results)</translation>
         </message>
         <message>
+            <source>群组</source>
+            <translation>Group</translation>
+        </message>
+        <message>
             <source>条件 ✓</source>
             <translation>Condition ✓</translation>
         </message>
@@ -24989,6 +25120,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Disconnect "%2" of "%1"</translation>
         </message>
         <message>
+            <source>群组不能加触发：要改先取消组合（Ctrl+U）</source>
+            <translation>Groups cannot get triggers: ungroup first to change them (Ctrl+U)</translation>
+        </message>
+        <message>
             <source>加触发：等它跑完</source>
             <translation>Add trigger: wait for it</translation>
         </message>
@@ -25015,6 +25150,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>快速信息</source>
             <translation>Quick info</translation>
+        </message>
+        <message>
+            <source>群组「%1」：%2 个工具（%3）</source>
+            <translation>Group "%1": %2 tools (%3)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>只露连到组外的参数与结果、各成员的常用数值，名字写「工具名.参数名」</source>
+            <translation>Shows only the parameters and results connected outside the group, plus each member's common values, named "tool.parameter"</translation>
+        </message>
+        <message>
+            <source>能改值、能断开 / 改接组外连接、能改名（F2）；不能加触发与参数——要改没露出来的，先取消组合（Ctrl+U）</source>
+            <translation>You can change values, disconnect or reconnect outside connections, and rename (F2); you cannot add triggers or parameters — to change what is not shown, ungroup first (Ctrl+U)</translation>
         </message>
         <message>
             <source>已停用：这一轮不跑</source>
