@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 02:15 - Q5-T4 视图取样模式与预览条按钮
+- **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: HalconView 加取样模式：开着时鼠标停手 60 ms 发悬停坐标、单击（位移 < 3 px）发点选并带 Ctrl，拖动照旧平移；预览层三态（候选强调色、确认 OK 色 0.6 s 自清、极性相反 NG 色），先黑色衬边再本色，画在全部叠加之上；与 ROI 编辑 / 拖框 / 画笔互斥（开它们时先收掉取样）。预览条标题行加「取样」开关与「调优」按钮（QToolButton，避开 Fusion 下 QPushButton 的 80 px 下限），不可用时灰并说原因。子进程场景 touchview
+- **关联功能**: Q5 easyTouch 取样与一键调优（T4）
+
 ### 02:10 - Q5-T2/T3 找圆、拟合直线取样与一键调优
 - **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestTouchSample.cpp`, `src/tests/TestTouchContract.cpp`
 - **修改类型**: 修改

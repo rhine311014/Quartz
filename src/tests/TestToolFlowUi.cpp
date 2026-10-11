@@ -28,6 +28,9 @@
 #include "ToolFlowView.h"        // 被测：工具流程视图
 #include "ToolWorkspace.h"       // 被测：工具工作区
 #include "ToolRegistry.h"        // 注册表
+#include "HalconView.h"          // 20261012 ZJH Q5-T4：视图取样模式
+#include "PreviewStrip.h"        // 20261012 ZJH Q5-T4：「取样」「调优」按钮
+#include "Overlay.h"             // 20261012 ZJH Q5-T4：预览图元
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -898,6 +901,64 @@ int scenarioGroupWs(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261012 ZJH Q5-T4 场景 touchview：视图取样模式（进 / 退、三态预览、确认态自清、与拖框互斥）与预览条「取样」「调优」按钮（不建编辑器）
+int scenarioTouchView(const QString&) {
+    auto* pStrip = new PreviewStrip();   // 20261012 ZJH 故意不释放（_Exit 退出）
+    pStrip->setRoiBarEnabled(true);
+    pStrip->resize(900, 640);
+    pStrip->show();
+    pump(200);
+    HalconView* pView = pStrip->view();
+    expect(pView != nullptr, "strip has a view");
+    if (!pView) return 1;
+    HalconCpp::HImage img;
+    img.GenImageConst("byte", 400, 300);
+    pView->beginStaticImage(img);
+    pView->fitToWindow();
+    pump(100);
+    // 20261012 ZJH 按钮：不可用时两颗都灰、提示写原因；可用时点「取样」发开、点「调优」发一次
+    pStrip->setTouchState(false, false, QStringLiteral("只有卡尺、找圆、拟合直线能取样"));
+    expect(!pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "touch / tune greyed when unavailable");
+    expect(pStrip->touchButtonTip().contains(QStringLiteral("卡尺")), "tip says why", pStrip->touchButtonTip());
+    pStrip->setTouchState(true, false, QString());
+    bool bToggled = false;
+    QObject::connect(pStrip, &PreviewStrip::touchToggled, [&bToggled](bool b) { bToggled = b; });
+    int nTune = 0;
+    QObject::connect(pStrip, &PreviewStrip::tuneClicked, [&nTune] { ++nTune; });
+    pStrip->clickTouchButton();
+    expect(bToggled, "clicking the touch button asks to turn touch on");
+    pStrip->clickTuneButton();
+    expect(nTune == 1, "tune button emits once");
+    pStrip->setTouchState(true, true, QString());
+    expect(pStrip->touchButtonChecked(), "touch button pressed while touch is on");
+    // 20261012 ZJH 视图取样模式
+    expect(pView->beginTouch(), "view enters touch mode");
+    expect(pView->touchActive(), "touch active");
+    quartz::abi::OverlayItem it;
+    it.kind = quartz::abi::OverlayKind::Polyline;
+    it.pts = {QPointF(10.0, 10.0), QPointF(100.0, 100.0)};
+    pView->setTouchPreview({it}, HalconView::TouchShade::Hover);
+    expect(pView->touchPreviewCount() == 1 && pView->touchShade() == HalconView::TouchShade::Hover, "hover preview set");
+    pView->setTouchPreview({it}, HalconView::TouchShade::Confirmed);
+    pump(900);
+    expect(pView->touchPreviewCount() == 0 && pView->touchShade() == HalconView::TouchShade::None, "confirmed preview clears itself");
+    pView->setTouchPreview({it}, HalconView::TouchShade::Conflict);
+    expect(pView->touchShade() == HalconView::TouchShade::Conflict, "conflict shade");
+    pView->setTouchPreview({}, HalconView::TouchShade::Hover);
+    expect(pView->touchShade() == HalconView::TouchShade::None, "empty preview means none");
+    pView->endTouch();
+    expect(!pView->touchActive(), "touch ended");
+    // 20261012 ZJH 互斥：拖框开着时进不了取样；开拖框会收掉取样
+    pView->beginRoiDraw(QStringLiteral("rect1"));
+    expect(!pView->beginTouch(), "touch refused while drawing a box");
+    pView->cancelRoiDraw();
+    expect(pView->beginTouch(), "touch allowed after the box drawing ends");
+    pView->beginRoiDraw(QStringLiteral("rect1"));
+    expect(!pView->touchActive(), "starting a box drawing ends touch");
+    pView->cancelRoiDraw();
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -958,6 +1019,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("trigger")) nRc = scenarioTrigger(strRoot);   // 20261011 ZJH Q2d-T8 触发工位的界面
     else if (strScenario == QStringLiteral("group")) nRc = scenarioGroup(strRoot);   // 20261011 ZJH Q2d-T10 群组在工具流程里
     else if (strScenario == QStringLiteral("groupws")) nRc = scenarioGroupWs(strRoot);   // 20261011 ZJH Q2d-T11 群组在工作区里
+    else if (strScenario == QStringLiteral("touchview")) nRc = scenarioTouchView(strRoot);   // 20261012 ZJH Q5-T4 视图取样模式与按钮
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1018,4 +1080,12 @@ TEST_CASE("Q2d-T11 群组在工作区里：只露跨边界的、名字带成员�
     const int nRc = runToolUiChildProcess(QStringLiteral("groupws"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+TEST_CASE("Q5-T4 视图取样模式与预览条按钮：进 / 退取样、候选 / 确认 / 相反三态预览、确认态自清、与拖框互斥；「取样」「调优」不可用时灰并说原因、可用时点了发信号") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("touchview"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS touchview")));
 }

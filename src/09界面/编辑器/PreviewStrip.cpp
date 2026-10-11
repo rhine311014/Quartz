@@ -162,6 +162,21 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     });
     pToolsLayout->addSpacing(6);
     pToolsLayout->addWidget(m_pBtnRoi, 0, Qt::AlignVCenter);
+    // 20261012 ZJH Q5 easyTouch：「取样」开关（按下 = 鼠标停在边上看建议、单击写进工具）与「调优」（按当前框估阈值 / 极性 / 最小分数）。
+    // 缺省灰着，宿主按选中节点 setTouchState
+    m_pBtnTouch = new QToolButton(m_pRoiTools);
+    m_pBtnTouch->setText(tr("取样"));
+    m_pBtnTouch->setCheckable(true);
+    m_pBtnTouch->setFocusPolicy(Qt::NoFocus);
+    m_pBtnTouch->setEnabled(false);
+    connect(m_pBtnTouch, &QToolButton::clicked, this, [this](bool bChecked) { emit touchToggled(bChecked); });
+    m_pBtnTune = new QToolButton(m_pRoiTools);
+    m_pBtnTune->setText(tr("调优"));
+    m_pBtnTune->setFocusPolicy(Qt::NoFocus);
+    m_pBtnTune->setEnabled(false);
+    connect(m_pBtnTune, &QToolButton::clicked, this, &PreviewStrip::tuneClicked);
+    pToolsLayout->addWidget(m_pBtnTouch, 0, Qt::AlignVCenter);
+    pToolsLayout->addWidget(m_pBtnTune, 0, Qt::AlignVCenter);
     // 完成 / 取消：只在画框 / 调手柄的时候出现。松手就生效（用户 09-30 选 A），所以「完成」只是收起手柄；「取消」退回开始框之前
     m_pBtnRoiAccept = new QPushButton(tr("完成"), m_pRoiTools);
     m_pBtnRoiAccept->setToolTip(tr("收起手柄——改动在每次松手时已经生效"));
@@ -320,6 +335,23 @@ void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
     m_pBtnAccept->setVisible(bVisible);
     m_pBtnCancel->setVisible(bVisible);
 }
+
+void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy) {
+    const QSignalBlocker blk(m_pBtnTouch);   // 20261012 ZJH 摆状态不发信号
+    m_pBtnTouch->setEnabled(bAvailable);
+    m_pBtnTouch->setChecked(bAvailable && bActive);
+    m_pBtnTouch->setToolTip(bAvailable ? tr("取样：鼠标停在边上看建议（浅蓝），单击写进这个工具；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出")
+                                       : strWhy);
+    m_pBtnTune->setEnabled(bAvailable);
+    m_pBtnTune->setToolTip(bAvailable ? tr("一键调优：按当前框估阈值、边极性与最小分数（不动框）") : strWhy);
+}
+
+bool PreviewStrip::touchButtonEnabled() const { return m_pBtnTouch->isEnabled(); }
+bool PreviewStrip::touchButtonChecked() const { return m_pBtnTouch->isChecked(); }
+bool PreviewStrip::tuneButtonEnabled() const { return m_pBtnTune->isEnabled(); }
+QString PreviewStrip::touchButtonTip() const { return m_pBtnTouch->toolTip(); }
+void PreviewStrip::clickTouchButton() { m_pBtnTouch->click(); }
+void PreviewStrip::clickTuneButton() { m_pBtnTune->click(); }
 
 void PreviewStrip::setRoiBarEnabled(bool bEnabled) {
     m_bRoiBarEnabled = bEnabled;   // 记下：此后确定 / 取消由框选工具出（见 setRoiButtonsVisible）

@@ -101,11 +101,23 @@ public:
     void setRoiFields(const QString& strShape, const QVariantMap& roi);
     void clearRoiFields();                              // 收起数值框，像素读数回来
 
+    // 20261012 ZJH Q5 easyTouch：「取样」开关与「调优」按钮（ROI 按钮右边；只有启用了框选工具的那份预览条才露，见 setRoiBarEnabled）。
+    // bAvailable 假 = 两颗都灰、提示写 strWhy（不是卡尺 / 找圆 / 拟合直线、正在框选……）；bActive = 取样开着（按钮按下）
+    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy);
+    bool touchButtonEnabled() const;   // 用例读
+    bool touchButtonChecked() const;   // 用例读
+    bool tuneButtonEnabled() const;    // 用例读
+    QString touchButtonTip() const;    // 用例读
+    void clickTouchButton();           // 用例按（与用户点同一条路）
+    void clickTuneButton();            // 用例按
+
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
     void roiFieldsEdited(const QVariantMap& roi); // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
+    void touchToggled(bool bOn);    // 20261012 ZJH Q5：点了「取样」（真开没开由宿主随后 setTouchState 摆正）
+    void tuneClicked();             // 20261012 ZJH Q5：点了「调优」
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -160,6 +172,8 @@ private:
     QMenu*        m_pRoiMenu       = nullptr;   // ▾ 弹出的那张表（setRoiTools 重建）
     QPushButton*  m_pBtnRoiAccept  = nullptr;   // 「完成」（启用框选工具时代替标题行那颗「确定」）
     QPushButton*  m_pBtnRoiCancel  = nullptr;   // 「取消」
+    QToolButton*  m_pBtnTouch      = nullptr;   // 20261012 ZJH Q5「取样」开关（QToolButton：Fusion 下 QPushButton 有 80 px 下限，标题行放不下）
+    QToolButton*  m_pBtnTune       = nullptr;   // 20261012 ZJH Q5「调优」（一键调优）
     QWidget*      m_pRoiNums       = nullptr;   // 数值框的容器（框的时候顶替像素读数）
     QVector<QLabel*>         m_vecRoiNumLabels;   // 数值框前的短名
     QVector<QDoubleSpinBox*> m_vecRoiNumSpins;    // 数值框
