@@ -98,6 +98,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T9 模板制作页部件（三栏：清单 / 图上编辑 / 参数 + 回测 + 版本；决策都在控制器）
     模板制作/TemplatePage.h
     模板制作/TemplatePage.cpp
+    # 20261011 ZJH Q3-T2 模板状态（A 面「模板状态」面板与装配看板「当前品种的模板」共用：版本 / 最近回测 / 连续定位失败，见 TestTemplateStatus.cpp）
+    模板制作/TemplateStatus.h
+    模板制作/TemplateStatus.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

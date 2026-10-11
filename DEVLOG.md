@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 19:03 - Q3-T2 模板状态纯函数
+- **修改文件**: `src/09界面/模板制作/TemplateStatus.h/.cpp`（新）, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateStatus.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 全方案模板状态行（清单列法同模板制作页；线上版本 vN / 未登记 / 未训练 / 没有模板 / 版本库读不出写明；最近一次回测一句，没过标出、停止不算没过）；连续定位失败计数（只数关注的模板节点，没找到 +1、找到清零、跳过与被停止不动，换关注集丢掉不再关注的）；「训练过没有」的判法提成 isModelTrained，模板制作页控制器改用它
+- **关联功能**: Q3 生产 A 面（模板状态面板、装配看板「当前品种的模板」）
+
 ### 18:58 - Q3-T1 中枢残差环
 - **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/10应用/main.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增

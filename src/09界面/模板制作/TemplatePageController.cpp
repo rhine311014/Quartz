@@ -1194,10 +1194,8 @@ bool TemplatePageController::permitFor(const TemplateEntry& e) {
 }
 
 bool TemplatePageController::isTrained(const QVariantMap& model) const {
-    if (!model.value(QStringLiteral("refImage")).toString().isEmpty()) return true;   // 20261011 ZJH 有参考图
-    // 20261011 ZJH Q2c 评审 F9：只给模型文件（复用别处训好的模型，ShapeMatchTool 明确支持）也算训练过——文件读得到才算
-    const QString strModel = model.value(QStringLiteral("modelFile")).toString().trimmed();
-    return !strModel.isEmpty() && QFile::exists(absUnder(m_hooks.strRecipesDir, strModel));
+    // 20261011 ZJH Q3-T2：判法提到 TemplateAccess（A 面模板状态共用同一口径）；参考图非空，或模型文件读得到
+    return isModelTrained(model, m_hooks.strRecipesDir);
 }
 
 QVariantMap TemplatePageController::withOriginCleared(const TemplateEntry& e, QVariantMap model) const {

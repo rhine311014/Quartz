@@ -1,0 +1,170 @@
+// 20261011 ZJH Q3-T2 模板状态（A 面「模板状态」面板与装配看板「当前品种的模板」共用；设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §1.2）。
+//
+// 为什么非测不可：
+//   · 操作员只看得到这一处模板状态——版本号说错（把未登记说成 v1、把读坏的版本库当空表）会让人以为模板是好的；
+//   · 连续定位失败只数模板节点：把判定 / 测量节点的 NG 也算进来，整列都是红的，等于没有提示。
+#include <doctest/doctest.h>
+
+#include "DisplayPack.h"       // vision::NodeBrief
+#include "PluginHost.h"
+#include "RecipeDoc.h"         // vision::assetPrefixOf
+#include "Solution.h"
+#include "TemplateAccess.h"    // readEntryModel
+#include "TemplateEntries.h"
+#include "TemplateStatus.h"    // 被测
+#include "TemplateVersions.h"
+#include "ToolRegistry.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <algorithm>
+
+using namespace quartz;
+using namespace quartz::vision;
+using namespace quartz::ui;
+
+namespace {
+
+// 20261011 ZJH 真实插件注册表（规格决定哪些节点要训练）
+ToolRegistry& statusReg() {
+    static ToolRegistry s;
+    static bool bLoaded = false;
+    if (!bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        bLoaded = true;
+    }
+    return s;
+}
+
+FlowNode statusNode(const QString& strName, const QString& strType) {
+    FlowNode n;
+    n.strName = strName;
+    n.strType = strType;
+    return n;
+}
+
+// 20261011 ZJH 检测工位「工位1」：图像源 → A（训过）/ B（没训）/ C（训过、版本库坏）/ D（训过、没登记）/ E（训过、回测被停止）/ 斑点（不要训练）
+Solution statusSolution() {
+    Solution sol = Solution::makeEmpty(QStringLiteral("模板状态"));
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    auto trained = [](const QString& strName) {
+        FlowNode n = statusNode(strName, QStringLiteral("ShapeMatch"));
+        n.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/%1.ref.png").arg(strName));
+        return n;
+    };
+    st.flow.nodes << statusNode(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << trained(QStringLiteral("A"))
+                  << statusNode(QStringLiteral("B"), QStringLiteral("ShapeMatch")) << trained(QStringLiteral("C")) << trained(QStringLiteral("D"))
+                  << trained(QStringLiteral("E")) << statusNode(QStringLiteral("斑点"), QStringLiteral("Blob"));
+    for (const char* sz : {"A", "B", "C", "D", "E", "斑点"}) st.flow.edges << FlowEdge{QStringLiteral("图像源"), QString::fromUtf8(sz)};
+    sol.stations.push_back(st);
+    return sol;
+}
+
+// 20261011 ZJH 按节点找一条清单条目 / 一行状态（没有就停：不能对空取值）
+TemplateEntry entryOf(const Solution& sol, const QString& strNode) {
+    const TemplateEntryList lst = templateEntries(sol, statusReg(), -1);
+    const auto it = std::find_if(lst.vecEntries.cbegin(), lst.vecEntries.cend(), [&](const TemplateEntry& e) { return e.strNode == strNode; });
+    REQUIRE_MESSAGE(it != lst.vecEntries.cend(), "清单里没有 " << strNode.toStdString());
+    return *it;
+}
+TemplateStatusRow rowOf(const QVector<TemplateStatusRow>& vec, const QString& strNode) {
+    const auto it = std::find_if(vec.cbegin(), vec.cend(), [&](const TemplateStatusRow& r) { return r.strNode == strNode; });
+    REQUIRE_MESSAGE(it != vec.cend(), "状态行里没有 " << strNode.toStdString());
+    return *it;
+}
+
+NodeBrief brief(const QString& strNode, bool bOk, abi::ToolStatus eStatus = abi::ToolStatus::Ok) {
+    NodeBrief b;
+    b.strNode = strNode;
+    b.bOk = bOk;
+    b.status = eStatus;
+    return b;
+}
+
+}   // namespace
+
+TEST_CASE("Q3-T2 模板状态行：线上版本 vN / 没登记 / 没训练 / 版本库读坏写明；最近回测没过记下并标出；不要训练的节点不列") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const Solution sol = statusSolution();
+    TemplateVersionStore store(tmp.path(), assetPrefixOf(sol));
+    QString strErr;
+    // 20261011 ZJH A：登记一版（快照 = 方案此刻的建模键）→ 线上 v1；最近一次回测没过
+    const TemplateEntry eA = entryOf(sol, QStringLiteral("A"));
+    TemplateVersion v;
+    v.params = readEntryModel(sol, statusReg(), eA);
+    v.strKind = QStringLiteral("train");
+    v.nTimeMs = QDateTime::currentMSecsSinceEpoch();
+    REQUIRE_MESSAGE(store.append(eA.strStation, eA.fileKey(), eA.key(), &v, &strErr), strErr.toStdString());
+    QJsonObject last{{QStringLiteral("pass"), false}, {QStringLiteral("summary"), QStringLiteral("两张退步")},
+                     {QStringLiteral("t"), static_cast<double>(QDateTime(QDate(2026, 10, 11), QTime(16, 40)).toMSecsSinceEpoch())}};
+    REQUIRE_MESSAGE(store.setLastBacktest(eA.strStation, eA.fileKey(), eA.key(), last, &strErr), strErr.toStdString());
+    // 20261011 ZJH C：版本库文件坏了
+    const TemplateEntry eC = entryOf(sol, QStringLiteral("C"));
+    const QString strBad = store.manifestPath(eC.strStation, eC.fileKey());
+    QDir().mkpath(QFileInfo(strBad).absolutePath());
+    QFile f(strBad);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write("{not json");
+    f.close();
+    // 20261011 ZJH E：最近一次回测是人点了停止（同模板制作页 F23：停止不算没过）
+    const TemplateEntry eE = entryOf(sol, QStringLiteral("E"));
+    QJsonObject stopped{{QStringLiteral("pass"), false}, {QStringLiteral("stopped"), true}, {QStringLiteral("summary"), QString()},
+                        {QStringLiteral("t"), static_cast<double>(QDateTime(QDate(2026, 10, 11), QTime(9, 5)).toMSecsSinceEpoch())}};
+    REQUIRE_MESSAGE(store.setLastBacktest(eE.strStation, eE.fileKey(), eE.key(), stopped, &strErr), strErr.toStdString());
+    const QVector<TemplateStatusRow> rows = templateStatusRows(sol, statusReg(), tmp.path(), -1);
+    CHECK(rows.size() == 5);   // 20261011 ZJH A / B / C / D / E；图像源、斑点不要训练
+    const TemplateStatusRow a = rowOf(rows, QStringLiteral("A"));
+    CHECK(a.nOnline == 1);
+    CHECK(a.strVersion == QStringLiteral("v1"));
+    CHECK(a.bBacktestFailed);
+    CHECK(a.strBacktest.contains(QStringLiteral("两张退步")));
+    CHECK(a.strBacktest.contains(QStringLiteral("10-11 16:40")));
+    CHECK_FALSE(a.bProblem);
+    const TemplateStatusRow b = rowOf(rows, QStringLiteral("B"));
+    CHECK(b.strVersion.contains(QStringLiteral("未训练")));
+    CHECK(b.bProblem);
+    const TemplateStatusRow c = rowOf(rows, QStringLiteral("C"));
+    CHECK(c.strVersion.contains(QStringLiteral("读不出")));
+    CHECK(c.bProblem);
+    const TemplateStatusRow d = rowOf(rows, QStringLiteral("D"));
+    CHECK(d.nOnline == 0);
+    CHECK(d.strVersion == QStringLiteral("未登记"));
+    CHECK(d.strBacktest.isEmpty());
+    CHECK_FALSE(d.bProblem);
+    const TemplateStatusRow e = rowOf(rows, QStringLiteral("E"));
+    CHECK_FALSE(e.bBacktestFailed);
+    CHECK(e.strBacktest.contains(QStringLiteral("停止")));
+    CHECK(e.strBacktest.contains(QStringLiteral("10-11 09:05")));
+    for (const TemplateStatusRow& r : rows) CHECK(r.strStation == QStringLiteral("工位1"));
+}
+
+TEST_CASE("Q3-T2 连续定位失败：只数关注的模板节点，3 件到门限，成功清零，跳过不动，换关注集丢掉不再关注的，clear 全清") {
+    TemplateFailTracker t;
+    t.setWatched({TemplateFailTracker::keyOf(QStringLiteral("工位1"), QStringLiteral("A"))});
+    for (int i = 0; i < 3; ++i) t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), false), brief(QStringLiteral("斑点"), false)});
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == TemplateFailTracker::kAlarmStreak);
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("斑点")) == 0);   // 20261011 ZJH 不是模板节点：不数
+    CHECK(t.streak(QStringLiteral("工位2"), QStringLiteral("A")) == 0);      // 20261011 ZJH 别的工位同名节点：不数
+    t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), false, abi::ToolStatus::Skipped)});   // 20261011 ZJH 跳过：不算失败也不算成功
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 3);
+    t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), false, abi::ToolStatus::Aborted)});   // 20261011 ZJH 本轮被停止：同跳过
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 3);
+    t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), true)});
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 0);   // 20261011 ZJH 成功清零
+    t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), false)});
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 1);
+    t.setWatched({TemplateFailTracker::keyOf(QStringLiteral("工位1"), QStringLiteral("B"))});   // 20261011 ZJH A 不再关注：计数丢掉
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 0);
+    t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("B"), false)});
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("B")) == 1);
+    t.clear();
+    CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("B")) == 0);
+}

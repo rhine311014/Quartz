@@ -774,6 +774,8 @@ add_executable(quartz_tests
     TestAsmProductMark.cpp
     # 20261011 ZJH Q2c-T11 方案保护（口令锁）
     TestSolutionLock.cpp
+    # 20261011 ZJH Q3-T2 模板状态（版本 / 最近回测 / 连续定位失败）
+    TestTemplateStatus.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
