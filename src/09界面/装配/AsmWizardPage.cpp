@@ -128,7 +128,7 @@ void AsmWizardPage::buildUi() {
     connect(m_pNewAnother, &QPushButton::clicked, this, [this] { enter(true); });
     pHead->addWidget(m_pNewAnother);
     m_pLeave = new QPushButton(tr("回工作台"), this);
-    m_pLeave->setToolTip(tr("随时可回：工位已经建了就留在方案里，顶栏「装配向导」接着做"));
+    m_pLeave->setToolTip(tr("随时可回：工位已经建了就留在方案里，工作台工位下拉旁的「装配向导」接着做"));
     connect(m_pLeave, &QPushButton::clicked, this, [this] { pressLeave(); });
     pHead->addWidget(m_pLeave);
     pRoot->addLayout(pHead);
@@ -539,7 +539,7 @@ void AsmWizardPage::startNew() {
     m_strBoardKey.clear();
     setDeleteArmed(false);
     syncAll();
-    emit progressChanged();   // 20261011 ZJH 顶栏入口回「新建」
+    emit progressChanged();   // 20261011 ZJH 工位下拉旁的入口回「新建」
 }
 
 void AsmWizardPage::solutionChanged() {
@@ -890,7 +890,7 @@ void AsmWizardPage::onGenerate() {
         m_bApplyPending = false;
         reloadFromSolution();           // 20261011 ZJH 读回带位置工位名的那份
         if (!m_model.created()) return;
-        emit progressChanged();         // 20261011 ZJH 顶栏入口改成「装配向导：<名>」
+        emit progressChanged();         // 20261011 ZJH 工位下拉旁的入口改成「装配向导：<名>」
         showMessage(strErr.isEmpty() ? tr("已建「%1」：主干与位置工位都进了方案").arg(strName) : tr("已建「%1」；%2").arg(strName, strErr),
                     strErr.isEmpty() ? 1 : 2);
     } else if (m_bApplyPending) {

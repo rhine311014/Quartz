@@ -86,7 +86,7 @@ signals:
     void leaveRequested();                                                         // 回工作台
     void finished(const QString& strStation);                                      // 完成：回工作台并选中它
     void templateRequested(const QString& strStation, const QString& strNode);    // 去训练 Mark：跳模板制作页选中这一条
-    void progressChanged();                                                        // 进行中的工位变了（顶栏入口的字跟着变）
+    void progressChanged();                                                        // 进行中的工位变了（编辑器顶栏工位下拉旁那个入口的字跟着变）
     void pageMessage(const QString& strText, int nLevel);                         // 提示（也进底栏；0 普通 / 1 成功 / 2 警告 / 3 错误）
 
 private:

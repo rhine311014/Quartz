@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 17:24 - Q2e-T8 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/09界面/装配/AsmWizardPage.h/.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q2e 新增的 148 条界面文字补英文（术语沿用 trunk / stage board / assembly station / capture position / Full cycle / Calculate / Recheck），i18n 检查 6378 已译 0 未译、漏包 0；术语表加「可选工段」「新建装配工位向导」；向导「回工作台」的悬停说明与注释改成入口的实际位置（工作台工位下拉旁）
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 17:30 - Q2e-T7 向导组合根接线
 - **修改文件**: `src/10应用/main.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增
