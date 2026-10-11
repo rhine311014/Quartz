@@ -4,6 +4,7 @@
 // 读入（fromJson）只管类型与写法认不认得；规则（拍照位置表 1–16、点号配对、随动 Q10……）归 validate，错误文字点名到位置或点号
 #include "AsmTypes.h"
 #include "AlignOutput.h"  // align::AxisMoveLimit（超限上下限）
+#include "AlignStage.h"   // 20261011 ZJH Q4 align::StageParam（运控平台构型：XYθ / UVW / θXY）
 #include "AlignTypes.h"   // align::PlatformParam、Axis3（对位数学库的类型，装配直接复用）
 #include <QJsonObject>
 #include <QString>
@@ -90,7 +91,10 @@ struct AssemblyDef {
     QStringList            lstProducts{QStringLiteral("品种1")};        // 品种表   // i18n: skip（缺省品种名是数据）
     int                    nProduct = 0;                               // 当前品种下标
     QVector<AsmPosition>   vecPositions;                               // 拍照位置表
-    align::PlatformParam   platform;                                   // 平台（Q1 只收 XYD）
+    align::PlatformParam   platform;                                   // 逻辑平台（恒为 XYD：求解、补偿、标定都在虚拟 XYD 空间里做）
+    // 20261011 ZJH Q4 物理平台（运控平台构型，设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.1）：
+    // XYθ 时实轴 = 虚拟轴（逻辑轴向在 platform.sign）；UVW / θXY 时逻辑轴向固定 +1、直接驱动，物理方向在 stage 里，运动输出那一层换算
+    align::StageParam      stage;
     align::AxisMoveLimit   limits;                                     // 超限（mm / 度）
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发

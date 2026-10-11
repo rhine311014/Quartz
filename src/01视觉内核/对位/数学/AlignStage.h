@@ -98,9 +98,27 @@ std::string stageAxisName(const StageParam& param, int nIndex);
 // 20261011 ZJH 第 nIndex 根实轴是不是角度轴（单位度：XYθ 的 D、θXY 的 θ）；UVW 全是直线轴
 bool stageAxisIsAngle(const StageParam& param, int nIndex);
 
-// 20261011 ZJH 参数校验：UVW 连接点有限、σ ∈ {±1}、同类两根轴的连接点定得出转角、允许转角 ∈ (0, 45]、四轴门限 ∈ (0, 10]；
-// θXY 轴向 ∈ {±1}。返回: Ok 或 InvalidArgument；pnBadAxis（可空）写出问题所在的轴下标（与轴无关的问题写 −1）
-AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis = nullptr);
+// 20261011 ZJH 参数不合法的种类（调用方据此写点名的文字；本库不写中文）
+enum class StageParamIssue : int {
+    None = 0,            // 20261011 ZJH 合法
+    Kind = 1,            // 20261011 ZJH 构型（StageKind）不认识
+    Layout = 2,          // 20261011 ZJH UVW 构型不认识
+    Slider = 3,          // 20261011 ZJH UVW 滑块类型不认识
+    MaxDeg = 4,          // 20261011 ZJH 允许转角不在 (0, 45]
+    AgreeMm = 5,         // 20261011 ZJH 四轴门限不在 (0, 10]
+    LinkNotFinite = 6,   // 20261011 ZJH 连接点不是有限数（问题轴）
+    Sigma = 7,           // 20261011 ZJH σ / 轴向不是 ±1（问题轴）
+    PairDegenerate = 8,  // 20261011 ZJH 定转角的那对同类轴连接点重合，定不出转角（问题轴 = 那对的第二根）
+    NotUnique = 9,       // 20261011 ZJH 那对同类轴的几何让转折点落进允许转角，正解不唯一（问题轴 = 那对的第二根）
+};
+
+// 20261011 ZJH 定转角用的那对同类轴的下标（UVW：X1X2Y / X1X2Y1Y2 为 0、1；XY1Y2 为 1、2）；不是 UVW 时都写 −1
+void stageThetaPair(const StageParam& param, int* pnFirst, int* pnSecond);
+
+// 20261011 ZJH 参数校验：UVW 连接点有限、σ ∈ {±1}、同类两根轴的连接点定得出转角且正解在允许转角内唯一、允许转角 ∈ (0, 45]、
+// 四轴门限 ∈ (0, 10]；θXY 轴向 ∈ {±1}。返回: Ok 或 InvalidArgument；pnBadAxis（可空）写问题所在的轴下标（与轴无关写 −1）；
+// peIssue（可空）写问题种类
+AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis = nullptr, StageParamIssue* peIssue = nullptr);
 
 // ---------------------------------------------------------------------------
 // 20261011 ZJH 正逆解与轴增量

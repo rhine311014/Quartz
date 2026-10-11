@@ -301,19 +301,28 @@ bool stageAxisIsAngle(const StageParam& param, int nIndex) {
     return nIndex == 2;                                // 20261011 ZJH XYθ 的 D、θXY 的 θ
 }
 
-AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis) {
-    // 20261011 ZJH 统一的失败出口：写问题轴
-    auto bad = [pnBadAxis](int nAxis) {
+void stageThetaPair(const StageParam& param, int* pnFirst, int* pnSecond) {
+    int nA = -1, nB = -1;   // 20261011 ZJH 不是 UVW：没有这对
+    if (param.eKind == StageKind::Uvw && uvwLayoutKnown(param.uvw.eLayout)) uvwThetaPair(param.uvw.eLayout, &nA, &nB);
+    if (pnFirst) *pnFirst = nA;
+    if (pnSecond) *pnSecond = nB;
+}
+
+AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis, StageParamIssue* peIssue) {
+    // 20261011 ZJH 统一的失败出口：写问题轴与问题种类
+    auto bad = [pnBadAxis, peIssue](int nAxis, StageParamIssue eIssue) {
         if (pnBadAxis) *pnBadAxis = nAxis;
+        if (peIssue) *peIssue = eIssue;
         return AlignStatus::InvalidArgument;
     };
+    if (peIssue) *peIssue = StageParamIssue::None;   // 20261011 ZJH 先当合法
     switch (param.eKind) {
     case StageKind::Xyd:
         return AlignStatus::Ok;   // 20261011 ZJH XYθ 的轴向在逻辑平台参数里（PlatformParam::sign），这里没有要核的
     case StageKind::Dxy: {
         const int arrSign[3] = {param.dxySign.nX, param.dxySign.nY, param.dxySign.nD};   // 20261011 ZJH 三根轴的轴向
         for (int i = 0; i < 3; ++i) {
-            if (arrSign[i] != 1 && arrSign[i] != -1) return bad(i);   // 20261011 ZJH 只收 ±1
+            if (arrSign[i] != 1 && arrSign[i] != -1) return bad(i, StageParamIssue::Sigma);   // 20261011 ZJH 只收 ±1
         }
         return AlignStatus::Ok;
     }
@@ -321,25 +330,25 @@ AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis) {
         break;
     }
     // 20261011 ZJH 枚举 switch 不写 default（漏枚举值由 /w44062 报）；方案里读进来不认得的整数落到这里
-    if (param.eKind != StageKind::Uvw) return bad(-1);
+    if (param.eKind != StageKind::Uvw) return bad(-1, StageParamIssue::Kind);
     const UvwParam& u = param.uvw;   // 20261011 ZJH UVW 参数
-    if (!uvwLayoutKnown(u.eLayout)) return bad(-1);                                          // 20261011 ZJH 构型
-    if (u.eSlider != UvwSlider::Fixed && u.eSlider != UvwSlider::Moving) return bad(-1);     // 20261011 ZJH 滑块
-    if (!(u.dMaxDeg > 0.0 && u.dMaxDeg <= kUvwMaxDegLimit)) return bad(-1);                  // 20261011 ZJH 允许转角 (0, 45]（NaN 也拒）
-    if (!(u.dAgreeMm > 0.0 && u.dAgreeMm <= kUvwAgreeMmLimit)) return bad(-1);               // 20261011 ZJH 四轴门限 (0, 10]
+    if (!uvwLayoutKnown(u.eLayout)) return bad(-1, StageParamIssue::Layout);                                       // 20261011 ZJH 构型
+    if (u.eSlider != UvwSlider::Fixed && u.eSlider != UvwSlider::Moving) return bad(-1, StageParamIssue::Slider);  // 20261011 ZJH 滑块
+    if (!(u.dMaxDeg > 0.0 && u.dMaxDeg <= kUvwMaxDegLimit)) return bad(-1, StageParamIssue::MaxDeg);               // 20261011 ZJH 允许转角 (0, 45]（NaN 也拒）
+    if (!(u.dAgreeMm > 0.0 && u.dAgreeMm <= kUvwAgreeMmLimit)) return bad(-1, StageParamIssue::AgreeMm);           // 20261011 ZJH 四轴门限 (0, 10]
     const int nCount = uvwAxisCount(u.eLayout);   // 20261011 ZJH 轴数
     for (int i = 0; i < nCount; ++i) {
         const UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];
-        if (!finite(a.vLink.dX) || !finite(a.vLink.dY)) return bad(i);   // 20261011 ZJH 连接点有限
-        if (a.nSigma != 1 && a.nSigma != -1) return bad(i);               // 20261011 ZJH σ 只收 ±1
+        if (!finite(a.vLink.dX) || !finite(a.vLink.dY)) return bad(i, StageParamIssue::LinkNotFinite);   // 20261011 ZJH 连接点有限
+        if (a.nSigma != 1 && a.nSigma != -1) return bad(i, StageParamIssue::Sigma);                       // 20261011 ZJH σ 只收 ±1
     }
     int nA = 0, nB = 1;   // 20261011 ZJH 定转角的那对轴
     uvwThetaPair(u.eLayout, &nA, &nB);
     double dP = 0.0, dQ = 0.0;
     pairCoeffs(uvwAxisDir(u.eLayout, nA), u.arrAxis[static_cast<std::size_t>(nA)].vLink, u.arrAxis[static_cast<std::size_t>(nB)].vLink, &dP, &dQ);
-    if (std::hypot(dP, dQ) < kTiny) return bad(nB);   // 20261011 ZJH 两连接点重合：定不出转角
+    if (std::hypot(dP, dQ) < kTiny) return bad(nB, StageParamIssue::PairDegenerate);   // 20261011 ZJH 两连接点重合：定不出转角
     // 20261011 ZJH 正解唯一：转折点要落在允许转角之外（否则同一组读数在允许转角里对应两个转角）
-    if (turningPointDeg(u.eSlider, dP, dQ) <= u.dMaxDeg) return bad(nB);
+    if (turningPointDeg(u.eSlider, dP, dQ) <= u.dMaxDeg) return bad(nB, StageParamIssue::NotUnique);
     return AlignStatus::Ok;   // 20261011 ZJH 合法
 }
 

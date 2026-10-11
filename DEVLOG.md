@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 22:48 - Q4-T2 工位定义收 UVW / θXY
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/tests/TestAsmDef.cpp`
+- **修改类型**: 修改
+- **修改内容**: 装配工位定义新增物理平台 stage：platform.type 收 XYD / UVW / DXY；UVW 读写构型、滑块、各轴连接点与 σ、允许转角、四轴门限（缺键取那个构型的 BV 缺省），θXY 读写物理轴向；UVW / θXY 读入后逻辑平台 XYD、轴向全 +1、直接驱动，validate 核逻辑轴向、直线驱动与物理参数并点名到轴（σ、连接点重合、正解不唯一、允许转角、四轴门限）；数学库参数校验加问题种类输出；XYθ 平台段照旧四个键
+- **关联功能**: Q4 平台运动学（T2）
+
 ### 22:38 - Q4-T1 平台正逆解数学库
 - **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`（新增）, `src/01视觉内核/对位/数学/AlignTypes.h`, `src/01视觉内核/对位/CMakeLists.txt`, `src/01视觉内核/装配/AsmCalibCore.cpp`, `src/01视觉内核/装配/AsmPipeline.cpp`, `src/01视觉内核/对位/引擎/AlignEngineCalib.cpp`, `src/01视觉内核/对位/引擎/AlignEngineAlign.cpp`, `src/01视觉内核/对位/引擎/AlignEngineVirtual.cpp`, `src/tests/TestAlignStage.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

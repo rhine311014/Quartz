@@ -158,7 +158,9 @@ TEST_CASE("Q1-1 装配定义: 读入时类型不对点名报错——位置不�
     CHECK(strErr.contains(QStringLiteral("flying")));
     CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "robot"}})"), &d, &strErr));
     CHECK(strErr.contains(QStringLiteral("robot")));
-    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW"}})"), &d, &strErr));
+    // 20261011 ZJH Q4-T2：UVW / θXY 收下了；缺轴平台（XY 等）照旧拒，并点名认得的三种
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "XY"}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("XY")));
     CHECK(strErr.contains(QStringLiteral("UVW")));
 }
 
@@ -441,4 +443,133 @@ TEST_CASE("Q2e-T1 装配定义：可选工段缺省不写 sections（老方案�
     bad2.insert(QStringLiteral("sections"), QJsonObject{{QStringLiteral("recheck"), QStringLiteral("否")}});
     CHECK_FALSE(AssemblyDef::fromJson(bad2, &back, &strErr));
     CHECK(strErr.contains(QStringLiteral("sections.recheck")));
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T2 运控平台构型：工位定义收 UVW / θXY（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.1）
+// ============================================================================
+
+TEST_CASE("Q4-T2 装配定义：UVW 往返——构型、滑块、各轴连接点与 σ、允许转角、四轴门限逐字带回；读入后逻辑平台 XYD、轴向 +1、直接驱动") {
+    const QJsonObject o = obj(R"({"platform": {"type": "UVW", "layout": "X1X2Y1Y2", "slider": "moving",
+        "axes": [{"x": 60.5, "y": -50, "sigma": 1}, {"x": -60.5, "y": 50, "sigma": -1}, {"x": 50, "y": 60.5, "sigma": 1}, {"x": -50, "y": -60.5, "sigma": 1}],
+        "maxDeg": 5, "agreeMm": 0.02}})");
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(o, &d, &strErr));
+    CHECK(d.stage.eKind == quartz::align::StageKind::Uvw);
+    CHECK(d.stage.uvw.eLayout == quartz::align::UvwLayout::X1X2Y1Y2);
+    CHECK(d.stage.uvw.eSlider == quartz::align::UvwSlider::Moving);
+    CHECK(d.stage.uvw.arrAxis[0].vLink.dX == 60.5);
+    CHECK(d.stage.uvw.arrAxis[1].nSigma == -1);
+    CHECK(d.stage.uvw.arrAxis[3].vLink.dY == -60.5);
+    CHECK(d.stage.uvw.dMaxDeg == 5.0);
+    CHECK(d.stage.uvw.dAgreeMm == 0.02);
+    // 20261011 ZJH 逻辑平台：XYD、轴向全 +1、直接驱动（物理方向全在 σ 里，裁定 Q4-R2）
+    CHECK(d.platform.eType == quartz::align::PlatformType::XYD);
+    CHECK(d.platform.sign.nX == 1);
+    CHECK(d.platform.sign.nY == 1);
+    CHECK(d.platform.sign.nD == 1);
+    CHECK(d.platform.eDDrive == quartz::align::DDriveType::Direct);
+    // 20261011 ZJH 存回去：平台段只有 UVW 的键（不写 signX/Y/D），再读再存逐字节相同
+    const QJsonObject o2 = d.toJson();
+    const QJsonObject oPlat = o2.value(QStringLiteral("platform")).toObject();
+    CHECK(oPlat.value(QStringLiteral("type")).toString() == QStringLiteral("UVW"));
+    CHECK(oPlat.value(QStringLiteral("layout")).toString() == QStringLiteral("X1X2Y1Y2"));
+    CHECK(oPlat.value(QStringLiteral("slider")).toString() == QStringLiteral("moving"));
+    CHECK_FALSE(oPlat.contains(QStringLiteral("signX")));
+    REQUIRE(oPlat.value(QStringLiteral("axes")).toArray().size() == 4);
+    AssemblyDef d2;
+    REQUIRE(AssemblyDef::fromJson(o2, &d2, &strErr));
+    CHECK(bytesOf(d2.toJson()) == bytesOf(o2));
+    // 20261011 ZJH 缺省：只写 type 时取 X1X2Y 固定滑块、BV 缺省连接点、允许转角 10°、四轴门限 0.05
+    AssemblyDef d3;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW"}})"), &d3, &strErr));
+    CHECK(d3.stage.uvw.eLayout == quartz::align::UvwLayout::X1X2Y);
+    CHECK(d3.stage.uvw.eSlider == quartz::align::UvwSlider::Fixed);
+    CHECK(d3.stage.uvw.arrAxis[2].vLink.dX == -57.0);
+    CHECK(d3.stage.uvw.dMaxDeg == 10.0);
+    // 20261011 ZJH 构型给了、连接点没给：取那个构型的 BV 缺省连接点
+    AssemblyDef d5;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "layout": "XY1Y2"}})"), &d5, &strErr));
+    CHECK(d5.stage.uvw.arrAxis[0].vLink.dX == 70.0);
+    CHECK(d5.stage.uvw.arrAxis[1].vLink.dX == -78.5);
+    // 20261011 ZJH 合法的两点四位置 + UVW：校验通过
+    AssemblyDef d4 = twoPointDef();
+    d4.stage = d.stage;
+    d4.platform = d.platform;
+    CHECK(why(d4).isEmpty());
+}
+
+TEST_CASE("Q4-T2 装配定义：θXY 往返——物理轴向读进 stage、逻辑轴向 +1；XYθ 平台段写回只有 type 与三个轴向（老文件逐字节）") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "DXY", "signX": 1, "signY": -1, "signD": 1}})"), &d, &strErr));
+    CHECK(d.stage.eKind == quartz::align::StageKind::Dxy);
+    CHECK(d.stage.dxySign.nX == 1);
+    CHECK(d.stage.dxySign.nY == -1);
+    CHECK(d.stage.dxySign.nD == 1);
+    CHECK(d.platform.sign.nY == 1);   // 20261011 ZJH 逻辑轴向 +1
+    CHECK(d.platform.sign.nD == 1);
+    const QJsonObject oPlat = d.toJson().value(QStringLiteral("platform")).toObject();
+    CHECK(oPlat.value(QStringLiteral("type")).toString() == QStringLiteral("DXY"));
+    CHECK(oPlat.value(QStringLiteral("signY")).toInt() == -1);
+    CHECK(oPlat.value(QStringLiteral("signD")).toInt() == 1);
+    CHECK(oPlat.size() == 4);
+    // 20261011 ZJH XYθ：stage 是 XYθ，平台段照旧四个键
+    AssemblyDef x;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "XYD", "signX": -1, "signY": -1, "signD": 1}})"), &x, &strErr));
+    CHECK(x.stage.eKind == quartz::align::StageKind::Xyd);
+    CHECK(x.platform.sign.nX == -1);
+    const QJsonObject oX = x.toJson().value(QStringLiteral("platform")).toObject();
+    CHECK(oX.size() == 4);
+    CHECK(bytesOf(oX) == bytesOf(obj(R"({"type": "XYD", "signX": -1, "signY": -1, "signD": 1})")));
+}
+
+TEST_CASE("Q4-T2 装配定义：UVW 写法不对点名——构型 / 滑块认不出、axes 不是数组、个数与构型不符、某项不是对象、sigma 不是整数") {
+    AssemblyDef d;
+    QString strErr;
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "layout": "XXYY"}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("XXYY")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "slider": "rolling"}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("rolling")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "axes": {}}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("platform.axes")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "axes": [{"x": 1, "y": 2}, {"x": 3, "y": 4}]}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("platform.axes")));
+    CHECK(strErr.contains(QStringLiteral("3")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "axes": [1, 2, 3]}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("platform.axes")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "UVW", "axes": [{"x": 1, "y": 2, "sigma": "neg"}, {"x": 3, "y": 4}, {"x": 5, "y": 6}]}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("sigma")));
+}
+
+TEST_CASE("Q4-T2 装配定义：UVW / θXY 校验点名——σ 非 ±1 点名轴、允许转角越界、正解不唯一点名轴、逻辑轴向不是 +1、直线驱动、θXY 轴向") {
+    AssemblyDef d = twoPointDef();   // 20261011 ZJH 合法位置表
+    d.stage.eKind = quartz::align::StageKind::Uvw;
+    d.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    REQUIRE(why(d).isEmpty());
+    AssemblyDef e = d;
+    e.stage.uvw.arrAxis[1].nSigma = 0;   // 20261011 ZJH X2 的 σ
+    CHECK(why(e).contains(QStringLiteral("X2")));
+    e = d;
+    e.stage.uvw.dMaxDeg = 50.0;          // 20261011 ZJH 允许转角 (0, 45]
+    CHECK(why(e).contains(QStringLiteral("允许转角")));
+    e = d;
+    e.stage.uvw.arrAxis[0].vLink = quartz::align::Vec2{8.0, 61.0};   // 20261011 ZJH 转折点落进 ±10° 的几何（同 TestAlignStage）
+    e.stage.uvw.arrAxis[1].vLink = quartz::align::Vec2{51.0, 58.0};
+    CHECK(why(e).contains(QStringLiteral("X2")));
+    CHECK(why(e).contains(QStringLiteral("不唯一")));
+    e = d;
+    e.platform.sign = quartz::align::AxisSign{};   // 20261011 ZJH 逻辑轴向 (1,−1,−1)：两层符号会叠错
+    CHECK(why(e).contains(QStringLiteral("+1")));
+    e = d;
+    e.platform.eDDrive = quartz::align::DDriveType::Line;   // 20261011 ZJH 直线驱动只对 XYθ 有意义
+    CHECK(why(e).contains(QStringLiteral("直线驱动")));
+    AssemblyDef t = twoPointDef();
+    t.stage.eKind = quartz::align::StageKind::Dxy;
+    t.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    REQUIRE(why(t).isEmpty());
+    t.stage.dxySign.nY = 0;              // 20261011 ZJH θXY 轴向只收 ±1
+    CHECK(why(t).contains(QStringLiteral("Y 轴")));
 }

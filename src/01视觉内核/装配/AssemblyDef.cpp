@@ -90,6 +90,124 @@ QString motionKey(AsmMotionKind e) {
     return QStringLiteral("none");   // 20261010 ZJH 越界值（不会出现）：按没有写
 }
 
+// 20261011 ZJH Q4 UVW 构型写法（= BV 构型名）
+QString uvwLayoutKey(align::UvwLayout e) {
+    switch (e) {
+    case align::UvwLayout::X1X2Y: return QStringLiteral("X1X2Y");         // 20261011 ZJH 两根 X 一根 Y
+    case align::UvwLayout::XY1Y2: return QStringLiteral("XY1Y2");         // 20261011 ZJH 一根 X 两根 Y
+    case align::UvwLayout::X1X2Y1Y2: return QStringLiteral("X1X2Y1Y2");   // 20261011 ZJH 四轴
+    }
+    return QStringLiteral("X1X2Y");   // 20261011 ZJH 越界值（validate 会拒）：按缺省写
+}
+
+// 20261011 ZJH Q4 UVW 构型写法 → 枚举；认不出返回 false
+bool uvwLayoutFromKey(const QString& strKey, align::UvwLayout* pOut) {
+    for (align::UvwLayout e : {align::UvwLayout::X1X2Y, align::UvwLayout::XY1Y2, align::UvwLayout::X1X2Y1Y2}) {
+        if (strKey == uvwLayoutKey(e)) { *pOut = e; return true; }   // 20261011 ZJH 认得
+    }
+    return false;   // 20261011 ZJH 认不出
+}
+
+// 20261011 ZJH Q4 读 UVW 平台段：缺键取那个构型的 BV 缺省；写法不对点名键
+bool readUvwPlatform(const QJsonObject& oPlat, align::UvwParam* pOut, QString* pErr) {
+    QString strLayout = QStringLiteral("X1X2Y");   // 20261011 ZJH 缺省构型
+    if (!readString(oPlat, QStringLiteral("layout"), QStringLiteral("platform.layout"), &strLayout, pErr)) return false;
+    align::UvwLayout eLayout = align::UvwLayout::X1X2Y;   // 20261011 ZJH 构型
+    if (!uvwLayoutFromKey(strLayout, &eLayout)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "UVW 构型「%1」不认识（认得 X1X2Y、XY1Y2、X1X2Y1Y2）").arg(strLayout));
+    }
+    align::UvwParam u = align::uvwDefaultParam(eLayout);   // 20261011 ZJH 先取这个构型的 BV 缺省（连接点、σ、允许转角、四轴门限）
+    QString strSlider = QStringLiteral("fixed");           // 20261011 ZJH 缺省固定滑块（BV 缺省）
+    if (!readString(oPlat, QStringLiteral("slider"), QStringLiteral("platform.slider"), &strSlider, pErr)) return false;
+    if (strSlider == QStringLiteral("fixed")) {
+        u.eSlider = align::UvwSlider::Fixed;    // 20261011 ZJH 固定滑块
+    } else if (strSlider == QStringLiteral("moving")) {
+        u.eSlider = align::UvwSlider::Moving;   // 20261011 ZJH 移动滑块
+    } else {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "UVW 滑块「%1」不认识（认得 fixed、moving）").arg(strSlider));
+    }
+    if (oPlat.contains(QStringLiteral("axes"))) {   // 20261011 ZJH 各轴：有就必须是对象数组、个数等于构型的轴数
+        const QJsonValue v = oPlat.value(QStringLiteral("axes"));   // 20261011 ZJH 原值
+        if (!v.isArray()) return fail(pErr, wrongType(QStringLiteral("platform.axes"), QCoreApplication::translate("AssemblyDef", "数组")));
+        const QJsonArray arr = v.toArray();   // 20261011 ZJH 各轴
+        align::StageParam probe;              // 20261011 ZJH 只为取轴数
+        probe.eKind = align::StageKind::Uvw;
+        probe.uvw = u;
+        const int nCount = align::stageAxisCount(probe);   // 20261011 ZJH 构型的轴数
+        if (arr.size() != nCount) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "装配定义的「platform.axes」要有 %1 项（构型 %2 有 %1 根轴，现在 %3 项）")
+                                  .arg(nCount).arg(strLayout).arg(arr.size()));
+        }
+        for (int i = 0; i < nCount; ++i) {
+            const QString strPath = QStringLiteral("platform.axes[%1]").arg(i);   // 20261011 ZJH 报错路径
+            if (!arr.at(i).isObject()) return fail(pErr, wrongType(strPath, QCoreApplication::translate("AssemblyDef", "对象")));
+            const QJsonObject oAxis = arr.at(i).toObject();                        // 20261011 ZJH 这根轴
+            align::UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];            // 20261011 ZJH 缺省值在里面
+            if (!readDouble(oAxis, QStringLiteral("x"), strPath + QStringLiteral(".x"), &a.vLink.dX, pErr)) return false;
+            if (!readDouble(oAxis, QStringLiteral("y"), strPath + QStringLiteral(".y"), &a.vLink.dY, pErr)) return false;
+            if (!readInt(oAxis, QStringLiteral("sigma"), strPath + QStringLiteral(".sigma"), &a.nSigma, pErr)) return false;
+        }
+    }
+    if (!readDouble(oPlat, QStringLiteral("maxDeg"), QStringLiteral("platform.maxDeg"), &u.dMaxDeg, pErr)) return false;     // 20261011 ZJH 允许转角
+    if (!readDouble(oPlat, QStringLiteral("agreeMm"), QStringLiteral("platform.agreeMm"), &u.dAgreeMm, pErr)) return false;  // 20261011 ZJH 四轴门限
+    *pOut = u;     // 20261011 ZJH 全部读成才写
+    return true;
+}
+
+// 20261011 ZJH Q4 写 UVW 平台段（全部键都写：连接点是现场量的，不能靠缺省）
+QJsonObject writeUvwPlatform(const align::StageParam& stage) {
+    const align::UvwParam& u = stage.uvw;   // 20261011 ZJH UVW 参数
+    QJsonObject o;
+    o.insert(QStringLiteral("type"), QStringLiteral("UVW"));                    // 20261011 ZJH 平台类型
+    o.insert(QStringLiteral("layout"), uvwLayoutKey(u.eLayout));                // 20261011 ZJH 构型
+    o.insert(QStringLiteral("slider"), u.eSlider == align::UvwSlider::Moving ? QStringLiteral("moving") : QStringLiteral("fixed"));   // 20261011 ZJH 滑块
+    QJsonArray arr;   // 20261011 ZJH 各轴（按构型的轴序）
+    for (int i = 0; i < align::stageAxisCount(stage); ++i) {
+        const align::UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];
+        arr.append(QJsonObject{{QStringLiteral("x"), a.vLink.dX}, {QStringLiteral("y"), a.vLink.dY}, {QStringLiteral("sigma"), a.nSigma}});
+    }
+    o.insert(QStringLiteral("axes"), arr);
+    o.insert(QStringLiteral("maxDeg"), u.dMaxDeg);     // 20261011 ZJH 允许转角
+    o.insert(QStringLiteral("agreeMm"), u.dAgreeMm);   // 20261011 ZJH 四轴门限
+    return o;
+}
+
+// 20261011 ZJH Q4 物理平台参数不合法时的一句话（点名到轴）
+QString stageIssueText(const align::StageParam& stage, int nBad, align::StageParamIssue eIssue) {
+    auto axisName = [&stage](int n) { return QString::fromStdString(align::stageAxisName(stage, n)); };   // 20261011 ZJH 轴名（数据，不翻译）
+    int nFirst = -1, nSecond = -1;   // 20261011 ZJH 定转角的那对轴
+    align::stageThetaPair(stage, &nFirst, &nSecond);
+    switch (eIssue) {
+    case align::StageParamIssue::None:
+    case align::StageParamIssue::Kind:
+        break;   // 20261011 ZJH 落到最后的笼统说法
+    case align::StageParamIssue::Layout:
+        return QCoreApplication::translate("AssemblyDef", "UVW 构型不认识");
+    case align::StageParamIssue::Slider:
+        return QCoreApplication::translate("AssemblyDef", "UVW 滑块类型不认识");
+    case align::StageParamIssue::MaxDeg:
+        return QCoreApplication::translate("AssemblyDef", "UVW 允许转角 %1° 不合法（要在 0–45° 之间）").arg(stage.uvw.dMaxDeg);
+    case align::StageParamIssue::AgreeMm:
+        return QCoreApplication::translate("AssemblyDef", "UVW 四轴读数允许的矛盾 %1 mm 不合法（要在 0–10 mm 之间）").arg(stage.uvw.dAgreeMm);
+    case align::StageParamIssue::LinkNotFinite:
+        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴的连接点必须是有限数").arg(axisName(nBad));
+    case align::StageParamIssue::Sigma:
+        if (stage.eKind == align::StageKind::Dxy) {   // 20261011 ZJH θXY 的物理轴向
+            const int arrSign[3] = {stage.dxySign.nX, stage.dxySign.nY, stage.dxySign.nD};
+            const int nValue = (nBad >= 0 && nBad < 3) ? arrSign[nBad] : 0;
+            return QCoreApplication::translate("AssemblyDef", "θXY 平台 %1 轴的方向只能是 1 或 −1（现在 %2）").arg(axisName(nBad)).arg(nValue);
+        }
+        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴的方向只能是 1 或 −1（现在 %2）")
+            .arg(axisName(nBad)).arg(nBad >= 0 && nBad < align::kStageAxisMax ? stage.uvw.arrAxis[static_cast<std::size_t>(nBad)].nSigma : 0);
+    case align::StageParamIssue::PairDegenerate:
+        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴与 %2 轴的连接点重合，定不出转角").arg(axisName(nFirst), axisName(nSecond));
+    case align::StageParamIssue::NotUnique:
+        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴与 %2 轴的连接点几何让正解在允许转角 ±%3° 内不唯一（同一组读数对应两个转角）：调整连接点或把允许转角收小")
+            .arg(axisName(nFirst), axisName(nSecond)).arg(stage.uvw.dMaxDeg);
+    }
+    return QCoreApplication::translate("AssemblyDef", "运控平台的参数不合法");   // 20261011 ZJH 笼统说法
+}
+
 // 20261010 ZJH 读一个拍照位置
 bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* pErr) {
     const QString strPath = QStringLiteral("positions[%1]").arg(nIndex);   // 20261010 ZJH 报错路径
@@ -228,19 +346,32 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
             d.vecPositions.push_back(p);   // 20261010 ZJH 收下
         }
     }
-    // 20261010 ZJH 平台：Q1 只认 XYD；轴向是否 ±1 交给 validate
+    // 20261010 ZJH 平台：轴向是否 ±1 交给 validate。
+    // 20261011 ZJH Q4：type = XYD（XYθ）/ UVW / DXY（θXY）。逻辑平台恒为 XYD（求解、补偿、标定都在虚拟 XYD 里做）；
+    // UVW / θXY 的逻辑轴向固定 +1，物理方向读进 stage（设计 §2.1，裁定 Q4-R1 / R2）。缺轴 / 分体平台不认（Q4-R6）
     QJsonObject oPlat;   // 20261010 ZJH 平台段
     if (!readObject(o, QStringLiteral("platform"), &oPlat, pErr)) return false;
     QString strType = QStringLiteral("XYD");   // 20261010 ZJH 缺省 XYD
     if (!readString(oPlat, QStringLiteral("type"), QStringLiteral("platform.type"), &strType, pErr)) return false;
-    // 20261010 ZJH 其它构型（UVW 等）在 Q4：读入就拒，免得半套参数进了引擎
-    if (strType != QStringLiteral("XYD")) {
-        return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台类型「%1」不认识（Q1 只支持 XYD，其它构型在 Q4）").arg(strType));
+    d.platform.eType = align::PlatformType::XYD;   // 20261010 ZJH 逻辑平台 XYD
+    if (strType == QStringLiteral("XYD")) {
+        d.stage.eKind = align::StageKind::Xyd;      // 20261011 ZJH XYθ：实轴 = 虚拟轴，轴向在逻辑平台里
+        if (!readInt(oPlat, QStringLiteral("signX"), QStringLiteral("platform.signX"), &d.platform.sign.nX, pErr)) return false;
+        if (!readInt(oPlat, QStringLiteral("signY"), QStringLiteral("platform.signY"), &d.platform.sign.nY, pErr)) return false;
+        if (!readInt(oPlat, QStringLiteral("signD"), QStringLiteral("platform.signD"), &d.platform.sign.nD, pErr)) return false;
+    } else if (strType == QStringLiteral("UVW")) {
+        d.stage.eKind = align::StageKind::Uvw;      // 20261011 ZJH UVW
+        if (!readUvwPlatform(oPlat, &d.stage.uvw, pErr)) return false;
+        d.platform.sign = align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1（物理方向在 σ）
+    } else if (strType == QStringLiteral("DXY")) {
+        d.stage.eKind = align::StageKind::Dxy;      // 20261011 ZJH θXY：signX/Y/D 是物理轴向
+        if (!readInt(oPlat, QStringLiteral("signX"), QStringLiteral("platform.signX"), &d.stage.dxySign.nX, pErr)) return false;
+        if (!readInt(oPlat, QStringLiteral("signY"), QStringLiteral("platform.signY"), &d.stage.dxySign.nY, pErr)) return false;
+        if (!readInt(oPlat, QStringLiteral("signD"), QStringLiteral("platform.signD"), &d.stage.dxySign.nD, pErr)) return false;
+        d.platform.sign = align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1
+    } else {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台类型「%1」不认识（认得 XYD、UVW、DXY）").arg(strType));
     }
-    d.platform.eType = align::PlatformType::XYD;   // 20261010 ZJH XYD
-    if (!readInt(oPlat, QStringLiteral("signX"), QStringLiteral("platform.signX"), &d.platform.sign.nX, pErr)) return false;
-    if (!readInt(oPlat, QStringLiteral("signY"), QStringLiteral("platform.signY"), &d.platform.sign.nY, pErr)) return false;
-    if (!readInt(oPlat, QStringLiteral("signD"), QStringLiteral("platform.signD"), &d.platform.sign.nD, pErr)) return false;
     // 20261010 ZJH 超限
     QJsonObject oLim;   // 20261010 ZJH 超限段
     if (!readObject(o, QStringLiteral("limits"), &oLim, pErr)) return false;
@@ -291,10 +422,23 @@ QJsonObject AssemblyDef::toJson() const {
     for (const AsmPosition& p : vecPositions) arrPos.append(writePosition(p));   // 20261010 ZJH 逐行写
     o.insert(QStringLiteral("positions"), arrPos);
     QJsonObject oPlat;   // 20261010 ZJH 平台
-    oPlat.insert(QStringLiteral("type"), QStringLiteral("XYD"));           // 20261010 ZJH Q1 只有 XYD
-    oPlat.insert(QStringLiteral("signX"), platform.sign.nX);               // 20261010 ZJH 轴向
-    oPlat.insert(QStringLiteral("signY"), platform.sign.nY);
-    oPlat.insert(QStringLiteral("signD"), platform.sign.nD);
+    switch (stage.eKind) {   // 20261011 ZJH Q4 按物理平台写（XYθ 照旧四个键：老文件存一次逐字节不变）
+    case align::StageKind::Xyd:
+        oPlat.insert(QStringLiteral("type"), QStringLiteral("XYD"));           // 20261010 ZJH XYθ
+        oPlat.insert(QStringLiteral("signX"), platform.sign.nX);               // 20261010 ZJH 轴向
+        oPlat.insert(QStringLiteral("signY"), platform.sign.nY);
+        oPlat.insert(QStringLiteral("signD"), platform.sign.nD);
+        break;
+    case align::StageKind::Uvw:
+        oPlat = writeUvwPlatform(stage);                                       // 20261011 ZJH UVW：构型、滑块、各轴、允许转角、四轴门限
+        break;
+    case align::StageKind::Dxy:
+        oPlat.insert(QStringLiteral("type"), QStringLiteral("DXY"));           // 20261011 ZJH θXY
+        oPlat.insert(QStringLiteral("signX"), stage.dxySign.nX);               // 20261011 ZJH 物理轴向
+        oPlat.insert(QStringLiteral("signY"), stage.dxySign.nY);
+        oPlat.insert(QStringLiteral("signD"), stage.dxySign.nD);
+        break;
+    }
     o.insert(QStringLiteral("platform"), oPlat);
     QJsonObject oLim;   // 20261010 ZJH 超限
     oLim.insert(QStringLiteral("maxX"), limits.dMaxX);
@@ -411,6 +555,21 @@ bool AssemblyDef::validate(QString* pErr) const {
     if (!unitSign(platform.sign.nX) || !unitSign(platform.sign.nY) || !unitSign(platform.sign.nD)) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台轴向只能是 1 或 −1（现在 X=%1、Y=%2、D=%3）")
                               .arg(platform.sign.nX).arg(platform.sign.nY).arg(platform.sign.nD));
+    }
+    // 20261011 ZJH Q4 ⑥b 物理平台（UVW / θXY）：逻辑轴向全 +1、直接驱动（物理方向在 stage 里，两层符号叠错是最难查的错，裁定 Q4-R2）；
+    // 物理参数按数学库校验并点名到轴
+    if (stage.eKind != align::StageKind::Xyd) {
+        const QString strKind = stage.eKind == align::StageKind::Uvw ? QStringLiteral("UVW") : QStringLiteral("θXY");   // 20261011 ZJH 构型名（不译）
+        if (platform.sign.nX != 1 || platform.sign.nY != 1 || platform.sign.nD != 1) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）")
+                                  .arg(strKind).arg(platform.sign.nX).arg(platform.sign.nY).arg(platform.sign.nD));
+        }
+        if (platform.eDDrive != align::DDriveType::Direct) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "直线驱动只对 XYθ 平台有意义，%1 平台要用直接驱动").arg(strKind));
+        }
+        int nBad = -1;                                                   // 20261011 ZJH 问题轴
+        align::StageParamIssue eIssue = align::StageParamIssue::None;   // 20261011 ZJH 问题种类
+        if (align::validateStageParam(stage, &nBad, &eIssue) != align::AlignStatus::Ok) return fail(pErr, stageIssueText(stage, nBad, eIssue));
     }
     // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
     const double arrLim[6] = {limits.dMaxX, limits.dMaxY, limits.dMaxD, limits.dMinX, limits.dMinY, limits.dMinD};   // 20261010 ZJH 六个值
