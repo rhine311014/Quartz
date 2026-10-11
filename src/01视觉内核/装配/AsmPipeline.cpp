@@ -31,6 +31,8 @@ QString statusText(align::AlignStatus e) {
     case align::AlignStatus::CalibInvalid: return QStringLiteral("CalibInvalid");
     case align::AlignStatus::NonFinite: return QStringLiteral("NonFinite");
     case align::AlignStatus::OutOfRange: return QStringLiteral("OutOfRange");
+    case align::AlignStatus::NoSolution: return QStringLiteral("NoSolution");       // 20261011 ZJH Q4 平台正解无实根
+    case align::AlignStatus::Inconsistent: return QStringLiteral("Inconsistent");   // 20261011 ZJH Q4 四轴读数矛盾
     }
     return QString::number(static_cast<int>(e));   // 20261011 ZJH 越界值：给数字
 }

@@ -616,6 +616,8 @@ add_executable(quartz_tests
     TestAlignSolve.cpp
     TestAlignOutput.cpp
     TestAlignIterate.cpp
+    # 20261011 ZJH Q4-T1：运控平台构型的正逆解（BV 10 组测试向量、往返、奇点、无实根、增根、四轴矛盾、θXY）
+    TestAlignStage.cpp
     # 20261006 ZJH BetterVision 对位复刻 P2-1：3v3 / 4v4 / 5v5 求解（最优化、权重、自选点）、4v4 / 5v5 重构、
     # 对角 / 八字 / 目标固定 / 分区域补偿、居中基准、scRect 与仿射矩形（S-SOL-04/05/06、S-PIX-09、S-OFS-03/07/08/09、
     # S-ITR-07、S-NUM-09/10）的规格用例

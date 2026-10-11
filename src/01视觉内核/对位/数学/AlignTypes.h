@@ -285,6 +285,8 @@ enum class AlignStatus : int {
     CalibInvalid = 5,     // 20261005 ZJH 标定结果无效（Valid=false）
     NonFinite = 6,        // 20261005 ZJH 出现 NaN / Inf（如直线驱动 asin 定义域外，BV 无防护，本库拒绝——X-05 原则）
     OutOfRange = 7,       // 20261005 ZJH 数值越界（如整数化超出 int32）
+    NoSolution = 8,       // 20261011 ZJH Q4 运控平台正解无实根：实轴读数与机构参数对不上（BV X-06 静默不写输出，本库报错）
+    Inconsistent = 9,     // 20261011 ZJH Q4 四轴 UVW 读数互相矛盾（超过门限；BV 的 Y2 完全不参与、看不出来）
 };
 
 // ---------------------------------------------------------------------------

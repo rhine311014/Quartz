@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 22:38 - Q4-T1 平台正逆解数学库
+- **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`（新增）, `src/01视觉内核/对位/数学/AlignTypes.h`, `src/01视觉内核/对位/CMakeLists.txt`, `src/01视觉内核/装配/AsmCalibCore.cpp`, `src/01视觉内核/装配/AsmPipeline.cpp`, `src/01视觉内核/对位/引擎/AlignEngineCalib.cpp`, `src/01视觉内核/对位/引擎/AlignEngineAlign.cpp`, `src/01视觉内核/对位/引擎/AlignEngineVirtual.cpp`, `src/tests/TestAlignStage.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 运控平台构型的严格正逆解：UVW 三构型（X1X2Y / XY1Y2 / X1X2Y1Y2）× 两种滑块（固定 / 移动），照 BV 方向约定与 π̃；θXY（θ 在下）；XYθ 原样。正解：同类两轴之差定转角（固定滑块数值稳定的一元二次 + 代回原式剔增根），无实根报 NoSolution、超允许转角报 OutOfRange、四轴读数矛盾报 Inconsistent，失败一律不写输出；轴增量两次逆解相减；参数校验含「正解在允许转角内唯一」。BV 10 组测试向量与增量例逐位吻合；AlignStatus 末尾追加两个状态码，五处穷举 switch 补齐
+- **关联功能**: Q4 平台运动学（T1）
+
 ### 22:06 - Q3 收尾：闸门与裁定入库
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q3-rulings.md`, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 新增 / 修改

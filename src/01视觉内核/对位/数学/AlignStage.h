@@ -1,0 +1,123 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q4 运控平台构型的严格正逆解（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §1）。
+//
+// 架构照 BV（02 §2.2.6、§2.8.4）：对位求解、补偿、标定一律在**虚拟 XYD 空间**里做，物理平台只在运动输出那一层换算——
+// 读当前轴位时做正解（实轴 → 位姿），下发时做逆解（位姿 → 实轴）。本文件只做这层换算的数学：
+//   · UVW：三种构型 X1X2Y / XY1Y2 / X1X2Y1Y2 × 两种滑块（固定 = BV 缺省 / 移动），公式、方向约定、轴序与 BV vsUVW 一致；
+//   · θXY：θ 转台在下、XY 在上，(轴平移) = R(−θ)·(x, y)，没有奇点；
+//   · XYθ：原样（实轴就是虚拟轴）。
+// 位姿 Pose 一律是平台坐标（X 右、Y 下、D 顺时针，mm / 度）= BV 标准方向。
+// 已登记的【修】（BV 不这么做，报告里列出，供差异登记表）：
+//   X-05 θ → ±90° 时 tan / sec 发散，BV 照发——本库超出「允许转角」就报 OutOfRange、不写输出；
+//   X-06 正解判别式 < 0 时 BV 直接 return、调用方拿到旧值——本库报 NoSolution、不写输出；平方引入的增根代回原式剔掉；
+//   四轴 BV 正解只用 X1、X2、Y1（Y2 完全不参与，读数矛盾看不出来）——本库 x、y 用四轴最小二乘，再核一致性，差超门限报 Inconsistent。
+// 纯 C++20 标准库（不含 Qt / HALCON）；失败一律返回 AlignStatus 且不写输出。
+// ============================================================================
+#include "AlignTypes.h"   // Vec2、Pose、AxisSign、AlignStatus
+#include <array>          // std::array：最多 4 根实轴
+#include <string>         // std::string：轴名
+
+namespace quartz::align {
+
+// ---------------------------------------------------------------------------
+// 20261011 ZJH 常量
+// ---------------------------------------------------------------------------
+inline constexpr int kStageAxisMax = 4;          // 20261011 ZJH 实轴最多 4 根（X1X2Y1Y2）
+inline constexpr double kPiBv = 3.14159265;      // 20261011 ZJH BV vsUVW 用的截断 π（UVW:134-144、406），正逆一致；只用于 UVW
+inline constexpr double kUvwMaxDegLimit = 45.0;  // 20261011 ZJH 允许转角的上限（再大就贴近 tan / sec 的奇点了）
+inline constexpr double kUvwAgreeMmLimit = 10.0; // 20261011 ZJH 四轴一致性门限的上限（mm）
+
+// ---------------------------------------------------------------------------
+// 20261011 ZJH 类型
+// ---------------------------------------------------------------------------
+
+// 20261011 ZJH 实轴读数 / 指令（mm；θXY 的 θ 轴、XYθ 的 D 轴为度）。nCount = 实际轴数，arrV 前 nCount 个有效
+struct AxisVec {
+    int nCount = 0;                                // 20261011 ZJH 轴数（0 = 空）
+    std::array<double, kStageAxisMax> arrV{};      // 20261011 ZJH 各轴值，轴序见 stageAxisNames
+};
+
+// 20261011 ZJH 运控平台构型（CONTEXT.md「运控平台」）。整数值进方案，只能在末尾追加
+enum class StageKind : int {
+    Xyd = 0,  // 20261011 ZJH XYθ：XY 上叠 θ（实轴 = 虚拟轴）
+    Uvw = 1,  // 20261011 ZJH UVW：三（四）根直线轴经滑块 + 转动副联动台面，没有独立 θ 轴
+    Dxy = 2,  // 20261011 ZJH θXY：θ 转台在下、XY 在上（转台中心固定在机座上）
+};
+
+// 20261011 ZJH UVW 构型。整数值 = BV PlatformType（ATD.h:318-337），导入 BV 中间平台时直接 static_cast
+enum class UvwLayout : int {
+    X1X2Y = 1,      // 20261011 ZJH 两根 X 一根 Y（即 XXY）；轴序 [X1, X2, Y]
+    XY1Y2 = 2,      // 20261011 ZJH 一根 X 两根 Y；轴序 [X, Y1, Y2]（BV PLC 字段顺序）
+    X1X2Y1Y2 = 14,  // 20261011 ZJH 四轴；轴序 [X1, X2, Y1, Y2]
+};
+
+// 20261011 ZJH UVW 滑块类型。整数值 = BV m_nUVWSliderType（未知值 BV 也按固定滑块）
+enum class UvwSlider : int {
+    Fixed = 0,   // 20261011 ZJH 固定滑块：转动副在滑座上（BV 缺省）
+    Moving = 1,  // 20261011 ZJH 移动滑块：转动副在台面上
+};
+
+// 20261011 ZJH UVW 的一根实轴
+struct UvwAxis {
+    Vec2 vLink;       // 20261011 ZJH 连接点（mm，相对旋转中心）——按算法方向解释（Y 向上），BV 口径，不翻转
+    int nSigma = 1;   // 20261011 ZJH 轴方向 σ（±1）：逆解最后乘 σ，正解开头乘 σ
+};
+
+// 20261011 ZJH UVW 参数（缺省 = BV X1X2Y 缺省几何、固定滑块）
+struct UvwParam {
+    UvwLayout eLayout = UvwLayout::X1X2Y;   // 20261011 ZJH 构型
+    UvwSlider eSlider = UvwSlider::Fixed;   // 20261011 ZJH 滑块
+    // 20261011 ZJH 各轴（按构型的轴序，用前 stageAxisCount 个）；缺省 = BV vsUVW.h 的 X1X2Y 缺省连接点
+    std::array<UvwAxis, kStageAxisMax> arrAxis{UvwAxis{Vec2{67.5, -57.0}, 1}, UvwAxis{Vec2{67.5, 57.0}, 1},
+                                               UvwAxis{Vec2{-57.0, 67.5}, 1}, UvwAxis{Vec2{0.0, 0.0}, 1}};
+    double dMaxDeg = 10.0;    // 20261011 ZJH 允许转角（度，奇点防护）：逆解前、正解后都核，(0, 45]
+    double dAgreeMm = 0.05;   // 20261011 ZJH 四轴读数允许的矛盾（mm，只四轴用）：同类两轴推出的平移之差 = 第四根轴实测与由其余三根推出的值之差，(0, 10]
+};
+
+// 20261011 ZJH 运控平台的物理参数（装配工位定义里的 stage）
+struct StageParam {
+    StageKind eKind = StageKind::Xyd;   // 20261011 ZJH 构型
+    UvwParam uvw;                       // 20261011 ZJH UVW 参数（eKind = Uvw 时用）
+    AxisSign dxySign;                   // 20261011 ZJH θXY 的物理轴向（口径同 XYθ：平台量 = s ⊙ 轴量，缺省同 XYθ 出厂 (+1,−1,−1)；eKind = Dxy 时用）
+};
+
+// ---------------------------------------------------------------------------
+// 20261011 ZJH 参数与轴信息
+// ---------------------------------------------------------------------------
+
+// 20261011 ZJH 某构型的 BV 缺省参数（连接点照 vsUVW.h、σ 全 +1、固定滑块、允许转角 10°、四轴门限 0.05 mm）
+UvwParam uvwDefaultParam(UvwLayout eLayout);
+
+// 20261011 ZJH 实轴根数：XYθ / θXY 3；X1X2Y / XY1Y2 3；X1X2Y1Y2 4
+int stageAxisCount(const StageParam& param);
+
+// 20261011 ZJH 第 nIndex 根实轴的名字（数据，不翻译）："X1" "X2" "Y" / "X" "Y1" "Y2" / "X1" "X2" "Y1" "Y2" / "X" "Y" "θ" / "X" "Y" "D"；越界返回空串
+std::string stageAxisName(const StageParam& param, int nIndex);
+
+// 20261011 ZJH 第 nIndex 根实轴是不是角度轴（单位度：XYθ 的 D、θXY 的 θ）；UVW 全是直线轴
+bool stageAxisIsAngle(const StageParam& param, int nIndex);
+
+// 20261011 ZJH 参数校验：UVW 连接点有限、σ ∈ {±1}、同类两根轴的连接点定得出转角、允许转角 ∈ (0, 45]、四轴门限 ∈ (0, 10]；
+// θXY 轴向 ∈ {±1}。返回: Ok 或 InvalidArgument；pnBadAxis（可空）写出问题所在的轴下标（与轴无关的问题写 −1）
+AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis = nullptr);
+
+// ---------------------------------------------------------------------------
+// 20261011 ZJH 正逆解与轴增量
+// ---------------------------------------------------------------------------
+
+// 20261011 ZJH 逆解：虚拟位姿（平台坐标）→ 实轴。
+// 返回: Ok；InvalidArgument（输出空、参数非法、输入非有限）；OutOfRange（UVW |D| 超出允许转角）；NonFinite（算出非有限）。失败不写 *pOut
+AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOut);
+
+// 20261011 ZJH 正解：实轴 → 虚拟位姿（平台坐标）。
+// 返回: Ok；InvalidArgument（输出空、参数非法、轴数不对、读数非有限）；NoSolution（无实根：读数与机构参数对不上）；
+//       OutOfRange（解出的转角超出允许转角）；Inconsistent（四轴读数互相矛盾，超过 dAgreeMm）。失败不写 *pOut
+AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOut);
+
+// 20261011 ZJH 轴增量：IK(P_end) − IK(P_end − Δ)（UVW 非线性，不能对偏差直接逆解；BV CPX:824-847）。
+// 参数: poseEnd - 绝对目标位姿；poseDelta - 这一步的位姿变化（运动版偏差）；pOut - 各轴增量
+// 返回: 同 stageInverse（两次逆解任一失败即失败，不写 *pOut）
+AlignStatus stageIncrement(const StageParam& param, const Pose& poseEnd, const Pose& poseDelta, AxisVec* pOut);
+
+}  // namespace quartz::align

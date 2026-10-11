@@ -32,6 +32,8 @@ QString statusWord(align::AlignStatus e) {
     case align::AlignStatus::CalibInvalid: return QCoreApplication::translate("AsmCalibCore", "标定无效");
     case align::AlignStatus::NonFinite: return QCoreApplication::translate("AsmCalibCore", "出现非有限数");
     case align::AlignStatus::OutOfRange: return QCoreApplication::translate("AsmCalibCore", "数值越界");
+    case align::AlignStatus::NoSolution: return QCoreApplication::translate("AsmCalibCore", "平台正解无解（轴读数与机构参数对不上）");   // 20261011 ZJH Q4
+    case align::AlignStatus::Inconsistent: return QCoreApplication::translate("AsmCalibCore", "四轴读数互相矛盾");                   // 20261011 ZJH Q4
     }
     return QString::number(static_cast<int>(e));   // 20261011 ZJH 越界整数：原样给数字
 }
