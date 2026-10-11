@@ -48,6 +48,7 @@
 #include "AsmTrunk.h"            // 主干
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
+#include "AssemblyAssembler.h"   // 20261011 ZJH Q2e-T7 台架的向导钩子走组合根那一跳（createAssembly / removeAssembly / applyAssemblyDef）
 #include "AppMode.h"             // 调机态
 #include "AppSettings.h"         // 设置作用域（子进程写临时目录）
 #include "EditorToolBar.h"       // 编辑器顶栏（锁定的说明）
@@ -1410,8 +1411,8 @@ int scenarioProtect() {
 }
 
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
-// 20261011 ZJH 场景 wizard（Q2e-T6）：调机态第三页「新建装配工位」4 步向导。台架的向导钩子与组合根同一套方案层函数
-// （createAssemblyStation / removeAssemblyStation / applyAssemblySettings），之后运行画面重铺；不重装运行（台架没有装配器，新工位没有运行时）
+// 20261011 ZJH 场景 wizard（Q2e-T6）：调机态第三页「新建装配工位」4 步向导。20261011 ZJH Q2e-T7：台架的向导钩子走组合根那一跳
+// （createAssembly / removeAssembly / applyAssemblyDef，与 main 同一个函数）；台架没有装配器：不查忙、不重装（新工位没有运行时），收尾照样重铺
 int scenarioWizard() {
     auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出，不走析构）
     expect(pRig->bOk, "rig built");
@@ -1420,22 +1421,19 @@ int scenarioWizard() {
     // 20261011 ZJH 向导钩子
     AsmWizardHooks wh;
     wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
-        qa::AsmTableChange chg;
-        if (!qa::createAssemblyStation(&r->sol, strName, def, &chg, pErr)) return false;
-        r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName);
-        return true;
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
     };
     wh.fnRemove = [r](const QString& strName, QString* pErr) {
-        QStringList lst;
-        if (!qa::removeAssemblyStation(&r->sol, strName, &lst, pErr)) return false;
-        r->pWin->reloadStations(QStringLiteral("删除装配工位"), QString());
-        return true;
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r] { r->pWin->reloadStations(QStringLiteral("删除装配工位"), QString()); };
+        return quartz::app::removeAssembly(&r->sol, strName, nullptr, h, pErr);
     };
     wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
-        qa::AsmTableChange chg;
-        if (!qa::applyAssemblySettings(&r->sol, strName, def, &chg, pErr)) return false;
-        r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName);
-        return true;
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
     };
     wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
         const qv::StationDef* pSt = r->sol.station(strName);

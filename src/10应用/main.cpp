@@ -78,6 +78,9 @@
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
 #include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
+#include "AsmCalibStore.h"     // 20261011 ZJH Q2e-T7 向导第 3 步：没装配上时读盘上的标定库
+#include "AsmVars.h"           // 20261011 ZJH Q2e-T7 asmSafeDirName：工位名做目录名（与装配器同一个口径）
+#include "AsmWizardPage.h"     // 20261011 ZJH Q2e-T7 调机态第三页「新建装配工位」
 #include "AlignBridge.h"     // 20261006 ZJH BV 对位 P1-6b：引擎状态投递主线程的桥（监听在引擎线程上调）
 #include "AlignWiring.h"     // 20261006 ZJH BV 对位 P1-6b：对位界面钩子的组合根实现
 #include "AlignWindow.h"     // 20261006 ZJH BV 对位 P1-6b：对位窗口（栈上单例，照设备窗口）
@@ -1805,6 +1808,98 @@ int main(int argc, char* argv[]) {
             return pRt->setOffset(nRow, nAxis, dValue, pErr);   // 20261011 ZJH 行 / 轴 / 有限数 / 落盘由运行时判
         };
         window.setAssemblyHooks(asmHooks);
+        // 20261011 ZJH Q2e-T7 新建装配工位向导（调机态第三页）。新建 / 删除 / 改设置都走组合根那一跳（与用例共用：任一装配工位忙时拒 →
+        // 方案里改 → 全量重装 → 运行画面重铺），三处共用一份全量重装（与改位置表 / 改卡槽同一套：停链路 → 停装配器 → 装配，原来在跑的再起）。
+        // 本块里的局部 lambda 一律按值捕获进钩子（块结束它就没了）；其余按引用捕获的都是 main 作用域里活到退出的对象
+        const std::function<bool(QString*)> fnReassembleAll = [&](QString* pErrRb) {
+            const bool bWasRunning = assembler.started();
+            linkAsm.stop();         // 20261011 ZJH 链路先停：重装会把执行器指向的工位整批换掉
+            assembler.stopAll();    // 20261011 ZJH 拆工位钩子先中止动作、回 PLC、停轮询、关位置端口，再停工位与通道
+            const bool bRebuilt = bWasRunning ? assembleAndStart(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb)
+                                              : assembleOnly(assembler, linkAsm, alignAsm, solution, camTemplate, bridge, alarmBridge, &linkBridge, pErrRb);
+            if (bRebuilt) editor.markRuntimeRebuilt();   // 20261011 ZJH 运行已按新方案整个装过：「启动」时不必再装
+            return bRebuilt;
+        };
+        quartz::ui::AsmWizardHooks wizHooks;   // 20261011 ZJH 钩子
+        wizHooks.fnCreate = [&window, &solution, fnReassembleAll](const QString& strName, const quartz::assembly::AssemblyDef& def, QString* pErr) {
+            quartz::app::AsmTableApplyHooks h;
+            h.fnReassemble = fnReassembleAll;
+            h.fnAfter = [&window, strName] {   // 20261011 ZJH 重铺，留在新工位上
+                window.reloadStations(QCoreApplication::translate("quartz::app::main", "新建了装配工位「%1」：主干、位置工位已进方案").arg(strName.trimmed()), strName.trimmed());
+            };
+            return quartz::app::createAssembly(&solution, strName, def, s_pAsmAsm, h, pErr);
+        };
+        wizHooks.fnRemove = [&window, &solution, fnReassembleAll](const QString& strName, QString* pErr) {
+            quartz::app::AsmTableApplyHooks h;
+            h.fnReassemble = fnReassembleAll;
+            h.fnAfter = [&window, strName] {
+                window.reloadStations(QCoreApplication::translate("quartz::app::main", "删除了装配工位「%1」与它的位置工位（标定目录留着）").arg(strName), QString());
+            };
+            return quartz::app::removeAssembly(&solution, strName, s_pAsmAsm, h, pErr);
+        };
+        wizHooks.fnApplyDef = [&window, &solution, fnReassembleAll](const QString& strName, const quartz::assembly::AssemblyDef& def, QString* pErr) {
+            quartz::app::AsmTableApplyHooks h;
+            h.fnReassemble = fnReassembleAll;
+            h.fnAfter = [&window, strName] {
+                window.reloadStations(QCoreApplication::translate("quartz::app::main", "装配工位「%1」的设置改了：主干与位置工位已按新设置重排").arg(strName), strName);
+            };
+            return quartz::app::applyAssemblyDef(&solution, strName, def, s_pAsmAsm, h, pErr);
+        };
+        wizHooks.fnApplySlots = asmHooks.fnApplySlots;   // 20261011 ZJH 改卡槽：与阶段板同一个钩子
+        wizHooks.fnDefOf = [&solution](const QString& strName, quartz::assembly::AssemblyDef* pOut) {
+            const quartz::vision::StationDef* pSt = solution.station(strName);   // 20261011 ZJH 方案里的这个工位
+            return pSt && quartz::assembly::assemblyDefOf(*pSt, pOut, nullptr);
+        };
+        wizHooks.fnStations = [&solution] {
+            QStringList lst;   // 20261011 ZJH 方案里的工位名
+            for (const quartz::vision::StationDef& st : solution.stations) lst << st.strName;
+            return lst;
+        };
+        wizHooks.fnCameras = [&solution] { return solution.cameras.keys(); };   // 20261011 ZJH 方案 cameras 段的相机名
+        wizHooks.fnChannels = [&solution] {
+            QStringList lst;   // 20261011 ZJH comm 段的通道名（形状由 04通信/CommConfig 定：{"channels":[{"name":…}]}）
+            for (const QJsonValue& v : solution.comm.value(QStringLiteral("channels")).toArray()) {
+                const QString strName = v.toObject().value(QStringLiteral("name")).toString().trimmed();
+                if (!strName.isEmpty()) lst << strName;
+            }
+            return lst;
+        };
+        wizHooks.fnFire = asmHooks.fnFire;       // 20261011 ZJH 标定、试跑的「计算」：与阶段板同一个钩子
+        wizHooks.fnStatus = asmHooks.fnStatus;   // 20261011 ZJH 状态快照：同上
+        // 20261011 ZJH 有标定的「相机/用途」：装配上了取运行时手里那份（最新）；没装配上读盘（recipes/assembly/<工位>/calib.json）
+        wizHooks.fnCalibKeys = [](const QString& strSt) {
+            QVector<quartz::ui::AsmWizardCalibKey> vec;   // 20261011 ZJH 交回
+            auto fnFill = [&vec](const quartz::assembly::AsmCalibStore& store) {
+                for (const QString& strKey : store.keys()) {
+                    const qsizetype nSlash = strKey.lastIndexOf(QLatin1Char('/'));   // 20261011 ZJH 「相机/用途」
+                    if (nSlash <= 0) continue;
+                    quartz::ui::AsmWizardCalibKey k;
+                    k.strCamera = strKey.left(nSlash);
+                    k.eRole = strKey.mid(nSlash + 1) == QStringLiteral("target") ? quartz::assembly::AsmRole::Target : quartz::assembly::AsmRole::Object;
+                    quartz::assembly::AsmCalibExtra ex;   // 20261011 ZJH 残差与时刻（Q1 的旧标定没有）
+                    if (store.extraFor(k.strCamera, k.eRole, &ex)) {
+                        k.dMaxResidualMm = ex.dMaxResidual;
+                        k.nTsMs = ex.nTsMs;
+                    }
+                    vec << k;
+                }
+            };
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (pRt) {
+                fnFill(pRt->calib());
+                return vec;
+            }
+            quartz::assembly::AsmCalibStore store(quartz::foundation::Paths::recipes() + QStringLiteral("/assembly/") + quartz::assembly::asmSafeDirName(strSt)
+                                                  + QStringLiteral("/calib.json"));
+            store.load(nullptr);   // 20261011 ZJH 不存在 = 空
+            fnFill(store);
+            return vec;
+        };
+        wizHooks.fnBusy = [] { return s_pAsmAsm && !s_pAsmAsm->busyStation().isEmpty(); };   // 20261011 ZJH 任一装配工位动作进行中
+        wizHooks.fnPermit = [] { return quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow); };
+        auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）
+        pWizard->setHooks(wizHooks);
+        window.setAsmWizardPage(pWizard);
     }
     // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处
     window.setAlignTemplateEntriesFn([&solution](const QString& strWs) { return quartz::ui::bvTemplateEntries(solution.align, strWs); });  // 20261007 ZJH 对位面板右键菜单的入口

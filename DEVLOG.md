@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 17:30 - Q2e-T7 向导组合根接线
+- **修改文件**: `src/10应用/main.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 组合根给向导接钩子：新建 / 删除 / 改设置走 createAssembly / removeAssembly / applyAssemblyDef（任一装配工位忙时拒 → 方案里改 → 全量重装 → 运行画面重铺并留在新工位上），三处共用一份全量重装；改卡槽、发动作、取状态与阶段板同一个钩子；工位名 / 相机名 / 通信通道名取方案；标定键装配上了取运行时那份、没装配上读 recipes/assembly/<工位>/calib.json；忙不忙问装配器；权限要「编辑流程」。界面台架的向导钩子改走同一个组合根函数；新用例：向导新建的工位整份重装之后能发「计算」并回完成记录（Mark 未训练 → 不过且说原因），原工位照常全流程
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 17:12 - Q2e-T6 新建装配工位向导页
 - **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`（新）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmUi.cpp`, `src/tests/TestAsmWizardModel.cpp`, `docs/superpowers/screenshots/2026-10-11-q2e-wizard-step{1,2}.png`
 - **修改类型**: 新增

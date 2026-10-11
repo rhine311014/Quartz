@@ -317,3 +317,33 @@ TEST_CASE("Q2e-T4 新建 / 删除 / 改设置的组合根那一跳：任一装�
     CHECK(strErr.contains(QStringLiteral("模拟重装失败")));
     CHECK(rig.sol.station(QStringLiteral("装配3")) != nullptr);
 }
+
+TEST_CASE("Q2e-T7 向导新建的装配工位整份重装之后能发动作：「计算」回完成记录（Mark 还没训练 → 不过并说原因），装配1 照常") {
+    ImageRig rig(2, false, 0, 0);
+    rig.start();
+    quartz::app::AsmTableApplyHooks hooks;
+    hooks.fnReassemble = [&](QString* pErr) {   // 20261011 ZJH 与 main 同一套：停 → 装 → 起
+        rig.pSa->stopAll();
+        return rig.pAsm->prepare(rig.sol, pErr) && rig.pSa->build(rig.sol, quartz::vision::SimCameraConfig(), pErr)
+               && rig.pAsm->build(rig.sol, *rig.pSa, pErr) && rig.pSa->startAll(pErr) && rig.pAsm->start(pErr);
+    };
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::createAssembly(&rig.sol, QStringLiteral("装配2"), defaultAssemblyDef({QStringLiteral("相机1")}, {}), rig.pAsm.get(), hooks, &strErr),
+                    strErr.toStdString());
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());
+    AsmTriggerHub* pHub = rig.pAsm->hub(QStringLiteral("装配2"));
+    REQUIRE(pHub != nullptr);
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE_MESSAGE(pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg), strMsg.toStdString());
+    REQUIRE(waitFor([&] { return pHub->last().nReqId == nReq && !pHub->busy(); }, 60000));
+    const AsmCompletion c = pHub->last();
+    INFO("原因：", c.strErr.toStdString());
+    CHECK(c.req.eAction == AsmAction::Compute);
+    CHECK_FALSE(c.bOk);                 // 20261011 ZJH 新工位的 Mark 都还没训练
+    CHECK_FALSE(c.strErr.isEmpty());    // 20261011 ZJH 说得出原因
+    const AsmCompletion c1 = rig.fire(AsmAction::Full);   // 20261011 ZJH 原来的工位照常
+    INFO("装配1：", c1.strErr.toStdString());
+    CHECK(c1.bOk);
+}
