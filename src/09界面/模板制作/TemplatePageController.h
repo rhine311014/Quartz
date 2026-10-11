@@ -144,6 +144,7 @@ signals:
     void message(const QString& strText, int nLevel);   // 提示（0 普通、1 成功、2 警告、3 错误）
     void trainFinished(bool bPass);                  // 一次训练结束（用例等它）
     void revertFinished(bool bOk);                   // 一次撤回结束
+    void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
 
 private:
     // 20261011 ZJH 一次在途的训练
@@ -155,17 +156,24 @@ private:
         int            nVersion = 0;     // 生效后的版本号
         bool           bLegacy = false;  // 生效前先登记原有那份
         QVariantMap    onlineModel;      // 训练前的线上建模键（登记原有用）
+        int            nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：发起时的方案代号（换了方案回来的结果作废）
+        QString        strUser;          // 20261011 ZJH Q2c 评审 F14：点「训练」的人（版本与审计记他）
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {
         bool                   bActive = false;
         TemplateEntry          entry;
         vision::TemplateVersion version;
+        int                    nGeneration = 0;     // 20261011 ZJH Q2c 评审 F1：发起时的方案代号
+        bool                   bCancelled = false;  // 20261011 ZJH Q2c 评审 F3：点了停止——回来的结果作废
+        QString                strUser;             // 20261011 ZJH Q2c 评审 F14：点「撤回」的人
     };
     void loadSelection();                             // 读选中条目的线上参数、版本、草稿
     void loadImage();                                 // 按来源取图并评估
     void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
     bool permit();                                    // 权限（没有就提示）
+    // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在
+    bool permitFor(const TemplateEntry& e);
     bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空）
     QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
     QString assetPrefix() const;                      // 资产前缀
@@ -200,6 +208,7 @@ private:
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
     int                                  m_nEvalToken = 0;   // 评估请求号（回来的不是最新那次就丢）
+    int                                  m_nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：方案代号（reset 加一；在途回测 / 撤回回来时对不上就作废）
     int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号
     bool                                 m_bEvalPending = false;   // 作业忙时欠着一次评估
     Pending                              m_pending;       // 在途训练

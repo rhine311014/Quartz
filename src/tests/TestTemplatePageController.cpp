@@ -19,7 +19,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QEventLoop>
+#include <QSignalSpy>
 #include <QFile>
 #include <QJsonObject>
 #include <QMutex>
@@ -27,7 +29,10 @@
 #include <QThread>
 #include <QTimer>
 #include <atomic>
+#include <functional>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 
 using namespace quartz;
 using namespace quartz::vision;
@@ -58,6 +63,8 @@ struct FakeScript {
     std::atomic_int  nCalls{0};                    // 被叫了几次
     std::atomic_bool bCandFailOnSamples{false};    // 候选在样本上找不到（退步）
     std::atomic_int  nSleepMs{0};                  // 每次评估睡多久（拉长作业，测忙时拒）
+    std::atomic_bool bThrow{false};                // 20261011 ZJH Q2c 评审 F5：评估时抛异常（插件训练炸了）
+    std::atomic_bool bCandNaNOnSamples{false};     // 20261011 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（BV 找不到时就是 NaN）
 };
 // 20261011 ZJH 目标里候选的参考图：单份看 refImage；多模板看启用的那一份
 QString candidateRefOf(const EvalTarget& t) {
@@ -74,6 +81,7 @@ public:
     EvalOutcome evaluate(const EvalTarget& t, const HImage& img) override {
         ++m_p->nCalls;
         if (m_p->nSleepMs.load() > 0) QThread::msleep(static_cast<unsigned long>(m_p->nSleepMs.load()));
+        if (m_p->bThrow.load()) throw std::runtime_error("plugin training blew up");   // 20261011 ZJH Q2c 评审 F5
         EvalOutcome o;
         o.bRan = true;
         const bool bCand = candidateRefOf(t).contains(QStringLiteral(".v"));   // 20261011 ZJH 候选的参考图带版本标签
@@ -82,6 +90,7 @@ public:
         dMean = img.Intensity(img, &htDev).D();   // 20261011 ZJH 整幅平均灰度：样本 100、训练图 / 当前帧 50
         const bool bSample = dMean > 90.0;
         o.dScore = (bCand && bSample && m_p->bCandFailOnSamples.load()) ? 0.3 : 0.92;
+        if (bCand && bSample && m_p->bCandNaNOnSamples.load()) o.dScore = std::numeric_limits<double>::quiet_NaN();   // 20261011 ZJH Q2c 评审 F12
         o.bFound = o.dScore >= t.dThreshold;
         return o;
     }
@@ -131,6 +140,16 @@ bool waitSignal(TemplatePageController* p, Signal sig, int nMs = 30000) {
     loop.exec();
     return bGot;
 }
+// 20261011 ZJH Q2c 评审：推事件循环直到作业与控制器都空闲（最多 nMs）
+bool waitIdle(TemplatePageController* p, int nMs = 30000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        if (!p->busy() && (!p->job() || !p->job()->busy())) return true;
+    }
+    return false;
+}
 // 20261011 ZJH 检测工位一套：图像源 → 形状匹配（参考图 assets/工位1/形状匹配.ref.png，灰度 50）；两张样本（灰度 100）
 struct CtlRig {
     QTemporaryDir tmp;
@@ -138,6 +157,8 @@ struct CtlRig {
     Solution sol;
     std::shared_ptr<FakeScript> pScript = std::make_shared<FakeScript>();
     bool bPermit = true;
+    QString strUser = QStringLiteral("工程师甲");   // 20261011 ZJH Q2c 评审 F14：此刻的登录人（用例中途可换）
+    std::function<void()> fnInPermit;                // 20261011 ZJH Q2c 评审 F11：权限框开着时发生的事（嵌套事件循环里回测回来重列清单）
     QStringList lstSamples;
     std::unique_ptr<CtlAuditCapture> pAudit;
     std::unique_ptr<TemplatePageController> pCtl;
@@ -175,8 +196,11 @@ struct CtlRig {
             p->hoImage = grayImage(50);
             return p;
         };
-        h.fnPermitEdit = [this]() { return bPermit; };
-        h.fnUser = []() { return QStringLiteral("工程师甲"); };
+        h.fnPermitEdit = [this]() {
+            if (fnInPermit) fnInPermit();   // 20261011 ZJH Q2c 评审 F11
+            return bPermit;
+        };
+        h.fnUser = [this]() { return strUser; };
         const std::shared_ptr<FakeScript> pS = pScript;
         h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
         h.strRecipesDir = strRecipes;
@@ -489,4 +513,168 @@ TEST_CASE("Q2c-T10 控制器：开了取图变换的 BV Mark 只读——训练�
     ctl2.refresh();
     REQUIRE(ctl2.select(ctl2.entries().vecEntries[0].key()));
     CHECK_FALSE(ctl2.transferLocked());
+}
+
+TEST_CASE("Q2c 评审 F1 回测算完、结果还没派发时换型：结果作废——参数不动、不登记版本、不记最近一次回测、候选删光") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QString strBefore = rig.refImage();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    REQUIRE(rig.pCtl->train());
+    QThread::msleep(800);   // 20261011 ZJH 不推事件循环：作业线程跑完、结果排在界面线程的队列里
+    rig.pCtl->reset();      // 20261011 ZJH 换型（组合根在 recipeChanged 里调）——此刻结果还没派发
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyDone.count() == 1);
+    CHECK_FALSE(spyDone.at(0).at(0).toBool());
+    CHECK(rig.refImage() == strBefore);       // 20261011 ZJH 没写进「新配方」
+    CHECK(rig.taggedFiles().isEmpty());       // 20261011 ZJH 候选删光
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    CHECK(rig.pCtl->versionRows().isEmpty());     // 20261011 ZJH 没登记原有那份、没有新版本
+    CHECK(rig.pCtl->lastBacktest().isEmpty());    // 20261011 ZJH 不往新配方的版本库记最近一次回测
+    CHECK(rig.pAudit->auditLines(QStringLiteral("生效")).isEmpty());
+}
+
+TEST_CASE("Q2c 评审 F1 撤回的评估算完、还没派发时换型：撤回作废，参数不动") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->onlineVersion() == 2);
+    const QString strV2 = rig.refImage();
+    QSignalSpy spyRev(rig.pCtl.get(), &TemplatePageController::revertFinished);
+    REQUIRE(rig.pCtl->revertTo(1));
+    QThread::msleep(500);   // 20261011 ZJH 撤回那次评估算完、结果排着
+    rig.pCtl->reset();
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyRev.count() == 1);
+    CHECK_FALSE(spyRev.at(0).at(0).toBool());
+    CHECK(rig.refImage() == strV2);   // 20261011 ZJH 没撤回去
+}
+
+TEST_CASE("Q2c 评审 F3 训练排在评估后面时点停止：当场作废，不跑回测、不生效、候选删光") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QString strBefore = rig.refImage();
+    rig.pScript->nSleepMs = 400;   // 20261011 ZJH 评估慢：训练会排在它后面
+    rig.pCtl->setImageSource(TplImageSource::Current);   // 20261011 ZJH 换图 → 作业开始评估
+    REQUIRE(rig.pCtl->job()->busy());
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    REQUIRE(rig.pCtl->train());   // 20261011 ZJH 排着
+    CHECK(rig.pCtl->busy());
+    rig.pCtl->stop();
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyDone.count() == 1);
+    CHECK_FALSE(spyDone.at(0).at(0).toBool());
+    CHECK(rig.refImage() == strBefore);
+    CHECK(rig.taggedFiles().isEmpty());
+}
+
+TEST_CASE("Q2c 评审 F3 撤回进行中点停止：回来的结果作废，参数不动") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->onlineVersion() == 2);
+    const QString strV2 = rig.refImage();
+    rig.pScript->nSleepMs = 400;
+    QSignalSpy spyRev(rig.pCtl.get(), &TemplatePageController::revertFinished);
+    REQUIRE(rig.pCtl->revertTo(1));
+    rig.pCtl->stop();
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyRev.count() == 1);
+    CHECK_FALSE(spyRev.at(0).at(0).toBool());
+    CHECK(rig.refImage() == strV2);
+}
+
+TEST_CASE("Q2c 评审 F5 评估器抛异常：进程不崩，训练按没生效收尾、说原因，作业空出来") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pScript->bThrow = true;
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyDone.count() == 1);
+    CHECK_FALSE(spyDone.at(0).at(0).toBool());
+    CHECK(rig.taggedFiles().isEmpty());
+    REQUIRE_FALSE(lstMsg.isEmpty());
+    CHECK(lstMsg.last().contains(QStringLiteral("plugin training blew up")));
+    rig.pScript->bThrow = false;   // 20261011 ZJH 作业还能接着用
+    CHECK(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
+TEST_CASE("Q2c 评审 F12 分数是 NaN（BV 找不到）：按 0 分算，失败原因里不出现 nan") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pScript->bCandNaNOnSamples = true;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QString strReason = rig.pCtl->lastBacktest().value(QStringLiteral("reason")).toString();
+    INFO(strReason.toStdString());
+    CHECK_FALSE(rig.pCtl->lastBacktest().value(QStringLiteral("pass")).toBool());
+    CHECK_FALSE(strReason.contains(QStringLiteral("nan"), Qt::CaseInsensitive));
+}
+
+TEST_CASE("Q2c 评审 F10 有版本后又被属性面板改成「未登记」，这时重训：先把当时那份登记成一版，撤回得了") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->onlineVersion() == 2);
+    // 20261011 ZJH 有人在属性面板里直接改了模型框（专家后门）→ 线上「未登记」
+    QString strErr;
+    REQUIRE(rig.sol.setParam(QStringLiteral("工位1"), QStringLiteral("形状匹配"), QStringLiteral("modelRoi"), ctlRoi(8, 8, 50, 50), ctlReg(), &strErr));
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->onlineVersion() == 0);
+    rig.pCtl->onRoiDrawn(ctlRoi(14, 14, 46, 46));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->versionRows().size() == 4);   // 20261011 ZJH v1 原有、v2、v3（属性面板改的那份）、v4
+    REQUIRE(rig.pCtl->revertTo(3));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QVariantMap roi = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("modelRoi")).toMap();
+    CHECK(roi.value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));   // 20261011 ZJH 回到属性面板改的那份
+}
+
+TEST_CASE("Q2c 评审 F11 权限框开着时清单被重列（嵌套事件循环里回测回来）：改查找期参数照样写对那一条，不碰悬空指针") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.fnInPermit = [&rig]() { rig.pCtl->refresh(); };   // 20261011 ZJH 清单重建：旧条目的内存放掉
+    CHECK(rig.pCtl->setLive(QStringLiteral("minScore"), 0.61));
+    CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.61));
+}
+
+TEST_CASE("Q2c 评审 F14 版本与审计记的是点「训练」的人，不是回测结束时的登录人") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pScript->nSleepMs = 150;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    rig.strUser = QStringLiteral("工程师乙");   // 20261011 ZJH 回测期间换了人
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QVector<TplVersionRow> rows = rig.pCtl->versionRows();
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].strUser == QStringLiteral("工程师甲"));
+    CHECK(rows[1].strUser == QStringLiteral("工程师甲"));
 }

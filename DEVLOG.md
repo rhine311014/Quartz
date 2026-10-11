@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 11:24 - Q2c 评审修正：控制器与作业线程
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/07适配层/TemplateEval.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 方案代号——换型（含 BV 导入）后回来的回测 / 撤回结果作废、只删候选（原先会把旧配方的模板写进新配方）；排着时点停止当场作废、撤回在途点停止回来作废；作业线程接住评估器的一切异常（原先插件训练抛异常会带走整个进程）、线程装崩溃守卫；NaN 分数按 0 分；「未登记」时重训先把当时那份登记成一版；弹权限框前拷好条目（框里重列清单不再悬空）；版本与审计记点「训练」的人
+- **关联功能**: Q2c 整分支评审修正（F1 F3 F5 F10 F11 F12 F14）
+
 ### 10:52 - Q2c-T12 译文与术语
 - **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/07适配层/BacktestJudge.cpp`, `src/09界面/模板制作/TemplateCandidate.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/登录/ProtectionDialogs.cpp`
 - **修改类型**: 修改

@@ -1,6 +1,11 @@
 // 20261011 ZJH Q2c-T7：模板制作页的离线评估与回测作业。为什么另起专用执行器、回测按什么顺序跑见 TemplateEval.h
 #include "TemplateEval.h"
 
+#include "CrashGuard.h"      // 20261011 ZJH Q2c 评审 F5：作业线程装崩溃守卫
+#include "ExceptionText.h"   // 20261011 ZJH Q2c 评审 F5：describeCurrentException
+
+#include <cmath>   // std::isnan
+
 #include "Clock.h"          // foundation::nowUs
 #include "HalconEngine.h"   // vision::HalconEngine::setThreadNum（本线程的 HALCON 线程预算）
 #include "Logger.h"         // QZ_LOGW
@@ -93,6 +98,24 @@ public:
 };
 
 namespace {
+// 20261011 ZJH Q2c 评审 F5：评估器里的任何异常都接住、当这一张没跑成。插件训练（实例化 / applyParams）可能抛——候选参数与新图
+// 正是最容易让它抛的输入；不接的话异常穿出作业线程的事件循环，MSVC 下 std::terminate 带走整个进程（产线也在这个进程里），
+// 就算没走到那一步，结果也永远不发、页面卡在「训练中」。同 LocalFlowRunnerWorker::runAndReport 的兜底
+// 20261011 ZJH Q2c 评审 F12：分数是 NaN（BV 找不到时就是 NaN）按 0 分、不过线——不然说明里写「最高只有 nan」
+EvalOutcome safeEvaluate(ITemplateEvaluator* pEval, const EvalTarget& target, const HalconCpp::HImage& hoImage) {
+    EvalOutcome o;
+    try {
+        o = pEval->evaluate(target, hoImage);
+    } catch (...) {
+        o = EvalOutcome();   // 20261011 ZJH 半截结果不要
+        o.strError = QCoreApplication::translate("quartz::ui::TemplateEval", "评估出错：%1").arg(vision::describeCurrentException());
+    }
+    if (std::isnan(o.dScore)) {
+        o.dScore = 0.0;
+        o.bFound = false;
+    }
+    return o;
+}
 // 20261011 ZJH 读一张样本图；失败交回假并写原因
 bool readSample(const QString& strPath, HalconCpp::HImage* pOut, QString* pErr) {
     try {
@@ -113,6 +136,9 @@ TemplateBacktestJob::TemplateBacktestJob(std::unique_ptr<ITemplateEvaluator> pEv
     m_pThread->setObjectName(QStringLiteral("TemplateBacktest"));
     m_pWorker = new TemplateBacktestWorker(std::move(pEvaluator), m_pStop);
     m_pWorker->moveToThread(m_pThread);
+    // 20261011 ZJH Q2c 评审 F5：这条线程跑真算子（离线训练），同 LocalFlowRunner 装崩溃守卫（MSVC 的 set_terminate 按线程生效）：
+    // 出事时有 dump 与遗言。线程一起来（started，直连）就在它自己身上装
+    connect(m_pThread, &QThread::started, m_pWorker, [] { foundation::CrashGuard::installForCurrentThread(); }, Qt::DirectConnection);
     m_pThread->start();
 }
 
@@ -134,7 +160,7 @@ bool TemplateBacktestJob::startEval(const EvalTarget& target, const HalconCpp::H
     QMetaObject::invokeMethod(
         m_pWorker,
         [pWorker, pJob, target, hoImage, nToken]() {
-            const EvalOutcome o = pWorker->m_pEval->evaluate(target, hoImage);   // 20261011 ZJH 作业线程上跑
+            const EvalOutcome o = safeEvaluate(pWorker->m_pEval.get(), target, hoImage);   // 20261011 ZJH 作业线程上跑（异常兜底，Q2c 评审 F5）
             // 20261011 ZJH 结果投回作业对象所在线程（界面线程），在那里清忙、发信号
             QMetaObject::invokeMethod(
                 pJob.data(),
@@ -184,7 +210,7 @@ bool TemplateBacktestJob::startBacktest(const BacktestRequest& req) {
             const int nTotal = 1 + (req.bHasOnline ? nN : 0) + nN;   // 20261011 ZJH 训练图一次 + 线上一批 + 候选一批
             int nDone = 0;
             // 20261011 ZJH ① 候选跑训练图（候选在这一步训出模型、落在候选主干下）
-            in.train = pWorker->m_pEval->evaluate(req.candidate, req.hoTrain);
+            in.train = safeEvaluate(pWorker->m_pEval.get(), req.candidate, req.hoTrain);   // 20261011 ZJH Q2c 评审 F5
             postProgress(++nDone, nTotal);
             if (pStop->load()) {
                 in.bStopped = true;
@@ -212,7 +238,7 @@ bool TemplateBacktestJob::startBacktest(const BacktestRequest& req) {
                     if (!readSample(s.strPath, &img, &strErr)) {
                         s.strError = strErr;   // 20261011 ZJH 读不了：两边都记没跑成（判据里跳过）
                     } else {
-                        const EvalOutcome o = pWorker->m_pEval->evaluate(t, img);
+                        const EvalOutcome o = safeEvaluate(pWorker->m_pEval.get(), t, img);   // 20261011 ZJH Q2c 评审 F5
                         if (nPass == 0) {
                             s.bOldRan = o.bRan;
                             s.bOldFound = o.bFound;

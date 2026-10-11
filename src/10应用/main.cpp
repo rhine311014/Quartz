@@ -1614,6 +1614,7 @@ int main(int argc, char* argv[]) {
     alignWiring.setAfterImportFn([&](bool bRebuilt) {
         if (bRebuilt) editor.markRuntimeRebuilt();   // 20261006 ZJH 运行已按导入后的方案整个装过：「启动」时不必再装一遍
         setup.abandonForNewSolution();               // 20261006 ZJH 节点设置窗口：快照全丢、开着就关（不回滚）
+        tplCtl.reset();                              // 20261011 ZJH Q2c 评审 F1：模板制作页同换型——在途回测 / 撤回作废、草稿清空（工位整批换了）
         editor.resetTrialSend(QStringLiteral("BV 导入"), QCoreApplication::translate("quartz::app::main", "BV 导入"));   // 第一个进审计（i18n: skip）
         // 20261006 ZJH 在途的图集批次作废（同换型：只在真有批次在跑时置标记，否则会吞掉之后用户起的第一批）
         if (batchRunner.busy()) {

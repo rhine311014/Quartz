@@ -1,6 +1,8 @@
 // 20261011 ZJH Q2c-T8：模板制作页控制器。一条条目的生命周期见 TemplatePageController.h
 #include "TemplatePageController.h"
 
+#include "ScopedAuditActor.h"   // 20261011 ZJH Q2c 评审 F14：版本与审计记点「训练」的人
+
 #include "AsmSlots.h"         // assembly::kRecordOwnerKey（记录工位归属）
 #include "AssemblyDef.h"      // assembly::assemblyDefOf（品种表、当前品种）
 #include "Audit.h"            // foundation::Audit
@@ -121,16 +123,23 @@ void TemplatePageController::refresh() {
 }
 
 void TemplatePageController::reset() {
+    // 20261011 ZJH Q2c 评审 F1：方案代号加一。换型时界面线程被「停机 → 读 → 装配 → 起线」占着好几秒，作业线程照跑：
+    // 回测 / 撤回的结果可能在 reset 之后才派发，那时停止标志也救不了（最后一张跑完才收到停止）。回来时代号对不上 = 上一份方案的结果，作废
+    ++m_nGeneration;
+    ++m_nEvalToken;   // 20261011 ZJH 在途的评估（当前图 / 撤回那次）回来一律丢
+    bool bTrainEnded = false;   // 20261011 ZJH 这里就把一次训练收了尾（排着的那种）
     if (m_pQueuedBacktest) {   // 20261011 ZJH 排着还没开跑的回测：直接作废、删候选
         m_pQueuedBacktest.reset();
         discardCandidate(m_pending.build, m_hooks.strRecipesDir);
         m_pending = Pending();
+        bTrainEnded = true;
     }
-    if (m_pQueuedRevert) {     // 20261011 ZJH 排着的撤回：作废
-        m_pQueuedRevert.reset();
-        m_revert = PendingRevert();
-    }
-    if (m_pending.bActive && m_pJob) m_pJob->stop();   // 20261011 ZJH 换方案：在途回测作废（回来时按停止处理）
+    if (m_pending.bActive && m_pJob) m_pJob->stop();   // 20261011 ZJH 在途回测：让它尽快收手；回来时代号对不上，只删候选
+    const bool bRevertEnded = m_revert.bActive;          // 20261011 ZJH 在途 / 排着的撤回：作废（回来的请求号已对不上）
+    m_pQueuedRevert.reset();
+    m_revert = PendingRevert();
+    m_nRevertToken = 0;
+    m_bEvalPending = false;
     m_mapDraft.clear();
     m_strSelected.clear();
     m_hoImage = HalconCpp::HImage();
@@ -138,6 +147,16 @@ void TemplatePageController::reset() {
     m_strImageFile.clear();
     m_lastEval = EvalOutcome();
     refresh();
+    emit solutionReset();   // 20261011 ZJH 页面收掉图上编辑（掩模会话、手柄）
+    emit imageReady();      // 20261011 ZJH 页面清掉旧图（Q2c 评审 B-m10）
+    if (bTrainEnded) {
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "换了方案，这次训练作废"), 2);
+        emit trainFinished(false);
+    }
+    if (bRevertEnded) {
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "换了方案，这次撤回作废"), 2);
+        emit revertFinished(false);
+    }
 }
 
 void TemplatePageController::setProduct(int nProduct) {
@@ -391,11 +410,12 @@ void TemplatePageController::onOriginClicked(double dRow, double dCol) {
     if (!keys.bOrigin) return;
     if (keys.bOriginLive) {
         // 20261011 ZJH BV 参考点是查找期键：单击直接改（参考点 = 自定义，X = 列、Y = 行）
-        if (!permit()) return;
+        const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份（框里可能重列清单）
+        if (!permitFor(e)) return;
         QString strErr;
-        const bool bOk = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, *pE, QStringLiteral("modelPointMode"), QStringLiteral("custom"), &strErr)
-                         && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, *pE, QStringLiteral("modelPointX"), dCol, &strErr)
-                         && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, *pE, QStringLiteral("modelPointY"), dRow, &strErr);
+        const bool bOk = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointMode"), QStringLiteral("custom"), &strErr)
+                         && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointX"), dCol, &strErr)
+                         && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointY"), dRow, &strErr);
         if (!bOk) emit message(strErr, 3);
         loadSelection();
         startEvalCurrent();
@@ -463,12 +483,13 @@ bool TemplatePageController::train() {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "正在回测 / 撤回，等它跑完"), 2);
         return false;
     }
-    if (!permit()) return false;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份（框里可能重列清单，pE 会悬空）
+    if (!permitFor(e)) return false;
+    if (m_strSelected != e.key()) return false;   // 20261011 ZJH 框开着时选中换了：草稿与图都不是这一条了，作罢
     if (!m_hoImage.IsInitialized()) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：先换一张训练图 / 当前帧 / 最近一张 NG 图"), 2);
         return false;
     }
-    const TemplateEntry e = *pE;
     const TemplateDraft d = draft();
     const bool bTrained = isTrained(m_onlineModel);
     if (!bTrained && !d.bRoi) {
@@ -477,8 +498,9 @@ bool TemplatePageController::train() {
     }
     int nMax = 0;   // 20261011 ZJH 已有最大版本号
     for (const vision::TemplateVersion& v : m_vecVersions) nMax = std::max(nMax, v.nVersion);
-    const bool bLegacy = m_vecVersions.isEmpty() && bTrained;   // 20261011 ZJH 第一次经本页生效：原有那份先登记成 v1
-    const int nVersion = bLegacy ? 2 : nMax + 1;
+    // 20261011 ZJH 线上那份没登记（第一次经本页生效，或有版本后又被属性面板改过——Q2c 评审 F10）：先把它登记成一版，撤回得了
+    const bool bLegacy = bTrained && m_nOnline == 0;
+    const int nVersion = bLegacy ? nMax + 2 : nMax + 1;
     const TrainKeys keys = trainKeysOf(e.strToolType, m_registry.paramSpecs(e.strToolType));
     const CandidateImage img{m_hoImage, m_strImageFile, m_strImageLabel};
     CandidateBuild build;
@@ -535,6 +557,8 @@ bool TemplatePageController::train() {
     m_pending.nVersion = nVersion;
     m_pending.bLegacy = bLegacy;
     m_pending.onlineModel = m_onlineModel;
+    m_pending.nGeneration = m_nGeneration;                            // 20261011 ZJH Q2c 评审 F1
+    m_pending.strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();   // 20261011 ZJH Q2c 评审 F14：此刻点训练的人
     m_nProgressDone = 0;
     m_nProgressTotal = 0;
     if (m_pJob->busy()) {
@@ -550,6 +574,28 @@ bool TemplatePageController::train() {
 }
 
 void TemplatePageController::stop() {
+    // 20261011 ZJH Q2c 评审 F3：排着的回测当场作废，按「停止」收尾（删候选、记最近一次回测、审计）。
+    // 不能只置作业的停止标志：它开跑时会把标志清掉，停止就被吞了
+    if (m_pQueuedBacktest) {
+        m_pQueuedBacktest.reset();
+        BacktestInputs in;
+        in.bStopped = true;
+        onBacktestFinished(in);
+        return;
+    }
+    if (m_pQueuedRevert) {   // 20261011 ZJH 排着的撤回：丢掉
+        m_pQueuedRevert.reset();
+        m_revert = PendingRevert();
+        m_nRevertToken = 0;
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "撤回已停止"), 2);
+        emit revertFinished(false);
+        emit changed();
+        return;
+    }
+    if (m_revert.bActive) {   // 20261011 ZJH 在途的撤回：单张评估不看停止标志，等它回来作废
+        m_revert.bCancelled = true;
+        return;
+    }
     if (m_pJob) m_pJob->stop();
 }
 
@@ -557,6 +603,17 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     if (!m_pending.bActive) return;
     const Pending p = m_pending;   // 20261011 ZJH 训练的是哪条（选中可能已换）
     m_pending = Pending();
+    if (p.nGeneration != m_nGeneration) {
+        // 20261011 ZJH Q2c 评审 F1：发起后换了方案——上一份方案的结果，作废：只删候选，不碰新方案的参数与版本库
+        discardCandidate(p.build, m_hooks.strRecipesDir);
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "换了方案，这次训练作废"), 2);
+        emit trainFinished(false);
+        startQueued();
+        emit changed();
+        return;
+    }
+    // 20261011 ZJH Q2c 评审 F14：这一段写的参数与审计记在点「训练」的人头上（回测期间可能换了人）
+    const ScopedAuditActor actor(p.strUser.isEmpty() ? foundation::Audit::user() : p.strUser);
     const BacktestResult r = judgeBacktest(in);
     QJsonObject js = r.toJson();
     js.insert(QStringLiteral("t"), static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
@@ -583,7 +640,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         fail(r.strReason);
         return;
     }
-    const QString strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();
+    const QString strUser = p.strUser;   // 20261011 ZJH Q2c 评审 F14：点「训练」的人
     const qint64 nNow = QDateTime::currentMSecsSinceEpoch();
     if (p.bLegacy) {   // 20261011 ZJH 原有那份先登记成 v1（参数快照 + 文件指纹，不拷文件），撤回得了「我改之前那样」
         vision::TemplateVersion leg;
@@ -639,7 +696,11 @@ bool TemplatePageController::revertTo(int nVersion) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "正在回测 / 撤回，等它跑完"), 2);
         return false;
     }
-    if (!permit()) return false;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
+    if (m_strSelected != e.key()) return false;   // 20261011 ZJH 框开着时选中换了：版本表不是这一条的了
+    pE = current();
+    if (!pE) return false;
     const vision::TemplateVersion* pV = nullptr;
     for (const vision::TemplateVersion& v : m_vecVersions) {
         if (v.nVersion == nVersion) pV = &v;
@@ -671,6 +732,8 @@ bool TemplatePageController::revertTo(int nVersion) {
     m_revert.bActive = true;
     m_revert.entry = *pE;
     m_revert.version = *pV;
+    m_revert.nGeneration = m_nGeneration;                               // 20261011 ZJH Q2c 评审 F1
+    m_revert.strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();   // 20261011 ZJH Q2c 评审 F14
     if (m_pJob->busy()) {   // 20261011 ZJH 作业正在评估当前图：排着，评估一回来就开跑
         m_pQueuedRevert = std::make_unique<EvalTarget>(t);
         m_hoRevertImage = img;
@@ -691,6 +754,14 @@ bool TemplatePageController::revertTo(int nVersion) {
 void TemplatePageController::finishRevert(const EvalOutcome& o) {
     const PendingRevert pr = m_revert;
     m_revert = PendingRevert();
+    if (pr.bCancelled || pr.nGeneration != m_nGeneration) {   // 20261011 ZJH Q2c 评审 F3 / F1：点了停止、或发起后换了方案——不写
+        emit message(pr.bCancelled ? QCoreApplication::translate("quartz::ui::TemplatePageController", "撤回已停止")
+                                   : QCoreApplication::translate("quartz::ui::TemplatePageController", "换了方案，这次撤回作废"),
+                     2);
+        emit revertFinished(false);
+        return;
+    }
+    const ScopedAuditActor actor(pr.strUser.isEmpty() ? foundation::Audit::user() : pr.strUser);   // 20261011 ZJH Q2c 评审 F14
     if (!o.bRan) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "撤回失败：%1").arg(o.strError), 3);
         emit revertFinished(false);
@@ -739,9 +810,10 @@ QVariantMap TemplatePageController::liveParams() const {
 bool TemplatePageController::setLive(const QString& strKey, const QVariant& value) {
     const TemplateEntry* pE = current();
     if (!pE) return false;
-    if (!permit()) return false;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份（框里可能重列清单）
+    if (!permitFor(e)) return false;
     QString strErr;
-    if (!writeEntryLive(&m_solution, m_registry, m_hooks.pBv, *pE, strKey, value, &strErr)) {
+    if (!writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, strKey, value, &strErr)) {
         emit message(strErr, 3);
         return false;
     }
@@ -764,8 +836,8 @@ bool TemplatePageController::copyToProducts() {
         return false;
     }
     if (busy()) return false;
-    if (!permit()) return false;
-    const TemplateEntry e = *pE;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
     const QStringList lstNames = productNamesOf(e.strStation);
     if (lstNames.isEmpty()) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "找不到品种表"), 3);
@@ -814,8 +886,8 @@ bool TemplatePageController::splitByProduct() {
         return false;
     }
     if (busy()) return false;
-    if (!permit()) return false;
-    const TemplateEntry e = *pE;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
     const QStringList lstNames = productNamesOf(e.strStation);
     if (lstNames.isEmpty()) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "找不到品种表"), 3);
@@ -851,9 +923,10 @@ bool TemplatePageController::addTemplate() {
         return false;
     }
     if (busy()) return false;
-    if (!permit()) return false;
-    const QString strStation = pE->strStation;
-    const QString strNode = pE->strNode;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
+    const QString strStation = e.strStation;
+    const QString strNode = e.strNode;
     QString strErr;
     const int nNew = addTemplateItem(&m_solution, m_registry, strStation, strNode, &strErr);
     if (nNew < 0) {
@@ -874,8 +947,8 @@ bool TemplatePageController::removeTemplate() {
         return false;
     }
     if (busy()) return false;
-    if (!permit()) return false;
-    const TemplateEntry e = *pE;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
     QString strErr;
     if (!removeTemplateItem(&m_solution, m_registry, e, &strErr)) {
         emit message(strErr, 2);
@@ -897,12 +970,13 @@ bool TemplatePageController::counterAction(const QString& strCounterKey) {
     if (!pE || pE->eKind != TrainKind::Counter) return false;
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));
     if (!keys.lstCounters.contains(strCounterKey)) return false;
-    if (!permit()) return false;
-    const vision::StationDef* pSt = m_solution.station(pE->strStation);
-    const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
+    const vision::StationDef* pSt = m_solution.station(e.strStation);
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;
     if (!pNode) return false;
     QString strErr;
-    if (!m_solution.setParam(pE->strStation, pE->strNode, strCounterKey, pNode->params.value(strCounterKey).toInt() + 1, m_registry, &strErr)) {
+    if (!m_solution.setParam(e.strStation, e.strNode, strCounterKey, pNode->params.value(strCounterKey).toInt() + 1, m_registry, &strErr)) {
         emit message(strErr, 3);
         return false;
     }
@@ -917,9 +991,11 @@ bool TemplatePageController::saveImageToTrainFolder() {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图可存"), 2);
         return false;
     }
-    if (!permit()) return false;
-    const vision::StationDef* pSt = m_solution.station(pE->strStation);
-    const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;
+    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
+    if (!permitFor(e)) return false;
+    const HalconCpp::HImage hoImage = m_hoImage;   // 20261011 ZJH 框开着时图可能换了：存的是点按钮时那张
+    const vision::StationDef* pSt = m_solution.station(e.strStation);
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;
     const QString strFolder = pNode ? pNode->params.value(QStringLiteral("trainFolder")).toString() : QString();
     if (strFolder.trimmed().isEmpty()) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "先在属性里设「训练文件夹」"), 2);
@@ -929,12 +1005,12 @@ bool TemplatePageController::saveImageToTrainFolder() {
     QDir().mkpath(strDir);
     const QString strFile = QDir(strDir).filePath(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz")) + QStringLiteral(".png"));
     try {
-        m_hoImage.WriteImage("png", 0, strFile.toStdString().c_str());
+        hoImage.WriteImage("png", 0, strFile.toStdString().c_str());
     } catch (HalconCpp::HException& ex) {
         emit message(QString::fromUtf8(ex.ErrorMessage().Text()), 3);
         return false;
     }
-    foundation::Audit::record(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集 %1").arg(entryTitle(*pE)), QString(), strFile);
+    foundation::Audit::record(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集 %1").arg(entryTitle(e)), QString(), strFile);
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已存进训练文件夹：%1").arg(QFileInfo(strFile).fileName()), 1);
     return true;
 }
@@ -969,6 +1045,16 @@ QString TemplatePageController::statusText() const {
 bool TemplatePageController::permit() {
     if (!m_hooks.fnPermitEdit || m_hooks.fnPermitEdit()) return true;
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有改参数的权限"), 2);
+    return false;
+}
+
+bool TemplatePageController::permitFor(const TemplateEntry& e) {
+    if (!permit()) return false;
+    for (const TemplateEntry& x : m_list.vecEntries) {
+        if (x.key() == e.key()) return true;   // 20261011 ZJH 框关了，这一条还在
+    }
+    // 20261011 ZJH 框开着时清单变了（换了型 / 删了模板），这一条没了：作罢，不往别处写
+    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "清单刚变过，这一条已经不在了：重新选一条再做"), 2);
     return false;
 }
 
