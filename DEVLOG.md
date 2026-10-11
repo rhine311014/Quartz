@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 07:36 - Q6-T6 精度体检作业
+- **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`（新增）, `src/tests/TestPrecisionJob.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 体检的执行层。PrecisionRunner 一步在一个对象上怎么测（纯 C++、阻塞、只经钩子碰外界）：不适用的步一个钩子都不碰；第 1 步取帧按金样的 ROI 量指标与金样比；第 2 步装配按位置诊断拍 Mark 的像素、检测按选定特征节点诊断运行，x / y 两个方向的 3σ 取大；第 3 步读工位流程里拟合直线 / 找圆的 rms 与卡尺阵列的 stdDev 取最大（没有这些工具 = 不适用）；第 5 步板标定 + 一张板图算单图重投影（板描述没选时按标定记下的文件名去 HALCON 自带目录找）；第 6 步读上次标定的残差；第 9 步留给手工录入。走位三步固定套路：借中枢（借不到不走）→ 记起始轴位 → 走、拍 → 无论成败（含中止、走位失败）回起点 → 还中枢；第 4 步走开再回来「到位即拍」与停稳再拍之差；第 7 步 ±θ 带 XY 跟随（Mark 留在视野里），按已知转角线性解出真中心相对标定中心的偏移，正反两次取平均并报互核差与估计不确定度；第 8 步先反向退一步预紧，再去 n 步回 n 步，实测 = 命令 + 平台坐标变化，X、Y 两轴各算线性误差与死区。PrecisionCheckJob 自己一条线程按任务表跑，结果、进度、完成都投回界面线程；中止后没跑到的记「没测（已中止）」。用例 10 条：假平台按运行换算口径出平台坐标（真旋转中心与标定中心差 4.47 µm、当量差 1%、间隙 2 µm、到位抖动 2 µm 都按真值量出），首跑全绿，18 处变异全部报红
+- **关联功能**: Q6 精度体检（九步执行）
+
 ### 07:16 - Q6-T5 拟合 RMS 与单图重投影
 - **修改文件**: `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/01视觉内核/CalibSolver.h/.cpp`, `src/tests/TestFitLine.cpp`, `src/tests/TestFindCircle.cpp`, `src/tests/TestCalibHoldout.cpp`, `resources/i18n/tools_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/plans/2026-10-12-q6-precision-check.md`
 - **修改类型**: 新增 / 重构

@@ -1,0 +1,567 @@
+// 20261012 ZJH Q6-T6 精度体检作业：假钩子 + 假平台跑各步。
+// 假平台按运行换算的口径出平台坐标（P = Mark 世界坐标 − 标定认为的旋转中心 − 命令平移），真值全部已知：
+// 真旋转中心与标定中心差多少（第 7 步应量出它）、轴当量误差与反向间隙（第 8 步）、到位那一张多出的抖动（第 4 步）。
+// 另核：走位步借不到中枢不走、中途失败 / 中止也回起点并还中枢；不适用的步一个钩子都不碰；中止在两拍之间生效；作业线程的回调顺序
+#include <doctest/doctest.h>
+#include "CalibSolver.h"
+#include "GoldenSample.h"
+#include "PathExpand.h"
+#include "PrecisionCheckJob.h"
+
+#include <HalconCpp.h>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QPointF>
+#include <QTemporaryDir>
+#include <array>
+#include <cmath>
+
+using namespace quartz::ui;
+using namespace quartz::vision::precision;
+using quartz::align::Axis3;
+using quartz::vision::CalibPlateData;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;   // π（MSVC 缺省不给 M_PI）
+
+// 20261012 ZJH 假平台：Mark 固定在平台上，平台平移（带当量误差与间隙）、绕真中心转；拍照按运行换算口径给平台坐标
+struct FakeStage {
+    QPointF ptCenterTrue{10.0, 5.0};   // 真旋转中心（世界，mm）
+    QPointF ptCalibErr{0.0, 0.0};      // 标定的旋转中心 − 真中心（mm）：第 7 步该量出的偏心就是它
+    QPointF ptMark0{12.0, 6.0};        // Mark 在起点时的世界坐标（mm）
+    double dScaleErr = 0.0;            // 轴当量误差：实走 = 命令 × (1 + 它)
+    double dBacklashMm = 0.0;          // 反向间隙（mm，两根轴一样）
+    double dBacklashYMm = 0.0;         // 只加在 Y 轴上的间隙（mm；核 Y 轴真测了）
+    bool bNoCalib = false;             // 这个位置没标定（拍照给不出平台坐标）
+    double dSettleDriftMm = 0.0;       // 走位后第一张多出来的抖动（x 方向，mm）
+    double dNoiseMm = 0.0;             // 每张的噪声幅度（确定性伪随机，mm）
+    int nFailMoveAt = -1;              // 第几次走位失败（0 起；-1 = 不失败）
+    int nAbortAfterMoves = -1;         // 走了这么多次之后置中止（-1 = 不置）
+    std::atomic_bool* pAbort = nullptr;   // 置中止用
+    // 状态
+    double dCmdX = 0.0, dCmdY = 0.0, dCmdD = 0.0;   // 命令（相对起点、平台系）
+    int nDirX = 0, nDirY = 0;          // 最近一次运动方向（间隙模型）
+    bool bJustMoved = false;           // 走位后还没拍过
+    int nShots = 0;                    // 拍了几张
+    int nMoves = 0;                    // 走了几次（含失败那次）
+    QVector<std::array<double, 3>> vecMoves;   // 成功的命令序列
+
+    // 20261012 ZJH 实际平移：当量误差 + 间隙（沿最近一次运动方向少走半个间隙；换向时差一整个间隙）
+    double actual(double dCmd, int nDir, double dExtraBacklash = 0.0) const {
+        return dCmd * (1.0 + dScaleErr) - nDir * (dBacklashMm + dExtraBacklash) / 2.0;
+    }
+    bool move(double dx, double dy, double dd, QString* pErr) {
+        const int nIdx = nMoves++;
+        if (nAbortAfterMoves >= 0 && nMoves > nAbortAfterMoves && pAbort) pAbort->store(true);
+        if (nIdx == nFailMoveAt) { *pErr = QStringLiteral("fake stage: move %1 failed").arg(nIdx); return false; }
+        if (dx != dCmdX) nDirX = dx > dCmdX ? 1 : -1;
+        if (dy != dCmdY) nDirY = dy > dCmdY ? 1 : -1;
+        dCmdX = dx; dCmdY = dy; dCmdD = dd;
+        bJustMoved = true;
+        vecMoves.push_back({dx, dy, dd});
+        return true;
+    }
+    PrecisionMarkShot shot() {
+        const double dAx = actual(dCmdX, nDirX), dAy = actual(dCmdY, nDirY, dBacklashYMm);   // 实走平移
+        const double dRad = dCmdD * kPi / 180.0;                                // 转角（x→y 为正）
+        const double c = std::cos(dRad), s = std::sin(dRad);
+        const double dRx = ptMark0.x() - ptCenterTrue.x(), dRy = ptMark0.y() - ptCenterTrue.y();
+        const double dWx = ptCenterTrue.x() + dAx + c * dRx - s * dRy;           // Mark 世界坐标
+        const double dWy = ptCenterTrue.y() + dAy + s * dRx + c * dRy;
+        // 运行换算：相对标定认为的旋转中心（起点时的世界位置 + 命令平移）
+        double dPx = dWx - (ptCenterTrue.x() + ptCalibErr.x() + dCmdX);
+        double dPy = dWy - (ptCenterTrue.y() + ptCalibErr.y() + dCmdY);
+        if (bJustMoved) dPx += dSettleDriftMm;
+        bJustMoved = false;
+        const int k = nShots++;
+        dPx += dNoiseMm * std::sin(k * 1.7 + 0.3);
+        dPy += dNoiseMm * std::cos(k * 2.3 + 0.1);
+        PrecisionMarkShot out;
+        out.bPlat = !bNoCalib; out.dPlatX = dPx; out.dPlatY = dPy;
+        out.dPxX = 100.0 + dPx * 100.0; out.dPxY = 200.0 + dPy * 100.0;   // 0.01 mm/px
+        return out;
+    }
+};
+
+// 20261012 ZJH 装配钩子 + 计数
+struct AsmRig {
+    FakeStage stage;
+    int nBorrow = 0, nGiveBack = 0, nSleepMs = 0;
+    bool bBorrowFails = false;
+    PrecisionHooks hooks() {
+        PrecisionHooks h;
+        h.fnContext = [](const PrecisionTarget&) {
+            PrecisionContext c; c.eKind = PrecisionStationKind::Assembly; c.bHasMotion = true; c.bHasCalib = true; return c;
+        };
+        h.fnSnapMark = [this](const PrecisionTarget&, PrecisionMarkShot* p, QString*) { *p = stage.shot(); return true; };
+        h.fnBorrow = [this](const QString&, QString* pErr) {
+            if (bBorrowFails) { *pErr = QStringLiteral("busy: auto-run"); return false; }
+            ++nBorrow; return true;
+        };
+        h.fnGiveBack = [this](const QString&) { ++nGiveBack; };
+        h.fnCurrentAxis = [](const QString&, Axis3* p, QString*) { *p = Axis3{100.0, 50.0, 0.0}; return true; };
+        h.fnMovePlatform = [this](const QString&, const Axis3& a0, double dx, double dy, double dd, QString* pErr) {
+            CHECK(a0.dX == doctest::Approx(100.0));   // 始终相对起始轴位
+            return stage.move(dx, dy, dd, pErr);
+        };
+        h.fnSleep = [this](int nMs, const std::atomic_bool&) { nSleepMs += nMs; };
+        return h;
+    }
+};
+
+PrecisionTarget asmTarget() {
+    PrecisionTarget t;
+    t.strStation = QStringLiteral("Asm1"); t.nPosition = 0; t.strPosStation = QStringLiteral("Pos0");
+    t.strLabel = QStringLiteral("Asm1 / P0");
+    return t;
+}
+
+PrecisionTarget inspTarget() {
+    PrecisionTarget t; t.strStation = QStringLiteral("Insp1"); t.strLabel = QStringLiteral("Insp1");
+    return t;
+}
+
+// 20261012 ZJH 一张有边的图（金样用）：底 40，中间一块 200
+HalconCpp::HImage edgyImage() {
+    HalconCpp::HImage img; img.GenImageConst("byte", 200, 200);
+    img = img.ScaleImage(0.0, 40.0);
+    HalconCpp::HRegion rect; rect.GenRectangle1(60.0, 60.0, 140.0, 140.0);
+    return img.PaintRegion(rect, 200.0, "fill");
+}
+
+// 20261012 ZJH 最后一次成功的走位是不是回到了起点
+bool endsAtStart(const FakeStage& s) {
+    if (s.vecMoves.isEmpty()) return false;
+    const std::array<double, 3>& m = s.vecMoves.last();
+    return m[0] == 0.0 && m[1] == 0.0 && m[2] == 0.0;
+}
+
+}   // namespace
+
+TEST_CASE("Q6-T6 step 4 settle: jump = settle drift, back to start, hub borrowed and returned once") {
+    AsmRig rig;
+    rig.stage.dSettleDriftMm = 0.002;   // 2 µm
+    std::atomic_bool bAbort{false};
+    PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue == doctest::Approx(2.0).epsilon(0.001));
+    CHECK(r.strUnit == QStringLiteral("µm"));
+    CHECK(r.dLimit == doctest::Approx(3.0));
+    REQUIRE(rig.stage.vecMoves.size() >= 2);
+    CHECK(rig.stage.vecMoves[0][0] == doctest::Approx(1.0));   // 先沿 X 走开 1 mm
+    CHECK(endsAtStart(rig.stage));
+    CHECK(rig.nBorrow == 1);
+    CHECK(rig.nGiveBack == 1);
+    CHECK(rig.nSleepMs == 500);                                 // 停稳等 500 ms
+    // 抖动 4 µm 超 3 µm
+    AsmRig rig2;
+    rig2.stage.dSettleDriftMm = 0.004;
+    PrecisionRunner runner2(rig2.hooks(), PrecisionThresholds());
+    r = runner2.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.dValue == doctest::Approx(4.0).epsilon(0.001));
+}
+
+TEST_CASE("Q6-T6 step 7 rotation center: eccentricity = calib center error, follow keeps Mark in place, back to start") {
+    AsmRig rig;
+    rig.stage.ptCalibErr = QPointF(0.004, -0.002);   // |e| = 4.472 µm
+    std::atomic_bool bAbort{false};
+    PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue == doctest::Approx(std::hypot(4.0, 2.0)).epsilon(0.001));
+    CHECK(r.strUnit == QStringLiteral("µm"));
+    // 转了 +3° 与 −3°，且带 XY 跟随（不跟随 Mark 会转出 2 mm 外）
+    bool bPlus = false, bMinus = false;
+    for (const std::array<double, 3>& m : rig.stage.vecMoves) {
+        if (m[2] == doctest::Approx(3.0)) { bPlus = true; CHECK(std::hypot(m[0], m[1]) > 0.01); }
+        if (m[2] == doctest::Approx(-3.0)) bMinus = true;
+    }
+    CHECK(bPlus);
+    CHECK(bMinus);
+    CHECK(endsAtStart(rig.stage));
+    CHECK(rig.nGiveBack == 1);
+    // 偏 6.7 µm 超 5 µm
+    AsmRig rig2;
+    rig2.stage.ptCalibErr = QPointF(0.006, 0.003);
+    PrecisionRunner runner2(rig2.hooks(), PrecisionThresholds());
+    r = runner2.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.dValue == doctest::Approx(std::hypot(6.0, 3.0)).epsilon(0.001));
+}
+
+TEST_CASE("Q6-T6 step 8 linearity: scale error shows as linearity, backlash as dead zone; pre-load then back to start") {
+    AsmRig rig;
+    rig.stage.dScaleErr = 0.01;   // 当量差 1%
+    std::atomic_bool bAbort{false};
+    PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue == doctest::Approx(1.0).epsilon(0.01));   // 线性误差 1%
+    CHECK(r.strUnit == QStringLiteral("%"));
+    REQUIRE(rig.stage.vecMoves.size() >= 2);
+    CHECK(rig.stage.vecMoves[0][0] == doctest::Approx(-0.02));   // 先往负方向退一步（从去程方向逼近起点）
+    CHECK(endsAtStart(rig.stage));
+    // 间隙 2 µm：死区超 1 µm
+    AsmRig rig2;
+    rig2.stage.dBacklashMm = 0.002;
+    PrecisionRunner runner2(rig2.hooks(), PrecisionThresholds());
+    r = runner2.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.dValue == doctest::Approx(0.0).scale(1.0));   // 当量没错：线性误差 ≈ 0
+    CHECK(r.strDetail.contains(QStringLiteral("2.0")));     // 说明里写出死区约 2.0 µm
+    bool bHasDead = false;
+    for (const QString& s : r.lstData) if (s.contains(QStringLiteral("2.0"))) bHasDead = true;
+    CHECK(bHasDead);
+    // 只有 Y 轴有间隙：Y 轴也真走、真算了
+    AsmRig rig3;
+    rig3.stage.dBacklashYMm = 0.002;
+    PrecisionRunner runner3(rig3.hooks(), PrecisionThresholds());
+    r = runner3.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.strDetail.contains(QStringLiteral("Y 2.00")));
+}
+
+TEST_CASE("Q6-T6 motion steps: borrow refused -> no move; mid-way failure / abort still returns to start and gives back") {
+    std::atomic_bool bAbort{false};
+    {
+        AsmRig rig;
+        rig.bBorrowFails = true;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        PrecisionResult r = runner.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("busy: auto-run")));
+        CHECK(rig.stage.nMoves == 0);
+        CHECK(rig.nGiveBack == 0);
+    }
+    {
+        AsmRig rig;
+        rig.stage.nFailMoveAt = 2;   // 第 3 次走位失败
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        PrecisionResult r = runner.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("move 2 failed")));
+        CHECK(endsAtStart(rig.stage));   // 仍回起点
+        CHECK(rig.nGiveBack == 1);
+    }
+    {
+        AsmRig rig;
+        std::atomic_bool bStop{false};
+        rig.stage.pAbort = &bStop;
+        rig.stage.nAbortAfterMoves = 4;   // 走了 4 次之后置中止
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        PrecisionResult r = runner.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bStop);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("中止")));
+        CHECK(rig.stage.nMoves <= 6);    // 中止后最多再走一次回起点
+        CHECK(endsAtStart(rig.stage));
+        CHECK(rig.nGiveBack == 1);
+    }
+}
+
+TEST_CASE("Q6-T6 not applicable touches no hook; missing hooks are named") {
+    std::atomic_bool bAbort{false};
+    AsmRig rig;
+    PrecisionHooks h = rig.hooks();
+    h.fnContext = [](const PrecisionTarget&) {
+        PrecisionContext c; c.eKind = PrecisionStationKind::Assembly; c.bHasMotion = false; c.bHasCalib = true; return c;
+    };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::NotApplicable);
+    CHECK_FALSE(r.strDetail.isEmpty());
+    CHECK(rig.nBorrow == 0);
+    CHECK(rig.stage.nMoves == 0);
+    // 缺拍 Mark 的钩子：说缺什么
+    PrecisionHooks h2 = rig.hooks();
+    h2.fnSnapMark = nullptr;
+    PrecisionRunner runner2(h2, PrecisionThresholds());
+    r = runner2.run(PrecisionStep::StaticRepeat, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("fnSnapMark")));
+    // 位置没标定：走位步说清楚，照样回起点、还中枢
+    AsmRig rigNoCalib;
+    rigNoCalib.stage.bNoCalib = true;
+    PrecisionRunner runner3(rigNoCalib.hooks(), PrecisionThresholds());
+    r = runner3.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("没有标定")));
+    CHECK(endsAtStart(rigNoCalib.stage));
+    CHECK(rigNoCalib.nGiveBack == 1);
+    // 第 9 步：作业不测，留给手工录入
+    r = runner2.run(PrecisionStep::Placement, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Manual);
+}
+
+TEST_CASE("Q6-T6 step 2 repeatability: assembly via Mark pixels, inspection via feature node; abort between shots") {
+    std::atomic_bool bAbort{false};
+    {
+        AsmRig rig;
+        rig.stage.dNoiseMm = 0.0001;   // ±0.01 px → 3σ ≈ 0.02 px
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        PrecisionResult r = runner.run(PrecisionStep::StaticRepeat, asmTarget(), PrecisionParams(), bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Pass);
+        CHECK(r.dValue > 0.005);
+        CHECK(r.dValue < 0.05);
+        CHECK(r.strUnit == QStringLiteral("px"));
+        CHECK(rig.stage.nShots == 50);
+        CHECK(rig.nBorrow == 0);   // 静止重复性不走位、不借中枢
+    }
+    {
+        AsmRig rig;
+        rig.stage.dNoiseMm = 0.0003;   // 3σ ≈ 0.064 px
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        PrecisionResult r = runner.run(PrecisionStep::StaticRepeat, asmTarget(), PrecisionParams(), bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Fail);
+    }
+    // 检测工位：按选的特征节点取 x / y；第 5 次之后置中止
+    PrecisionHooks h;
+    int nRuns = 0;
+    std::atomic_bool bStop{false};
+    QStringList lstAsked;
+    h.fnDiagRun = [&](const QString& strSt, const QStringList& lstNodes, QVariantMap* pScalars, QString*) {
+        CHECK(strSt == QStringLiteral("Insp1"));
+        lstAsked = lstNodes;
+        const int k = nRuns++;
+        pScalars->insert(QStringLiteral("Mark.x"), 50.0 + 0.003 * std::sin(k * 1.3));
+        pScalars->insert(QStringLiteral("Mark.y"), 60.0 + 0.003 * std::cos(k * 0.7));
+        if (nRuns == 5) bStop.store(true);
+        return true;
+    };
+    PrecisionParams p; p.strFeatureNode = QStringLiteral("Mark");
+    PrecisionRunner runner(h, PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::StaticRepeat, inspTarget(), p, bStop);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("中止")));
+    CHECK(nRuns == 5);
+    CHECK(lstAsked == QStringList{QStringLiteral("Mark")});
+    bStop.store(false); nRuns = 0;
+    h.fnDiagRun = [&](const QString&, const QStringList&, QVariantMap* pScalars, QString*) {
+        const int k = nRuns++;
+        pScalars->insert(QStringLiteral("Mark.x"), 50.0 + 0.003 * std::sin(k * 1.3));
+        pScalars->insert(QStringLiteral("Mark.y"), 60.0 + 0.003 * std::cos(k * 0.7));
+        return true;
+    };
+    PrecisionRunner runner2(h, PrecisionThresholds());
+    r = runner2.run(PrecisionStep::StaticRepeat, inspTarget(), p, bStop);
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(nRuns == 50);
+    // 只有 y 方向抖（±0.03 px → 3σ ≈ 0.064）：两个方向都要算
+    nRuns = 0;
+    h.fnDiagRun = [&](const QString&, const QStringList&, QVariantMap* pScalars, QString*) {
+        const int k = nRuns++;
+        pScalars->insert(QStringLiteral("Mark.x"), 50.0);
+        pScalars->insert(QStringLiteral("Mark.y"), 60.0 + 0.03 * std::cos(k * 0.7));
+        return true;
+    };
+    PrecisionRunner runner3(h, PrecisionThresholds());
+    r = runner3.run(PrecisionStep::StaticRepeat, inspTarget(), p, bStop);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    // 没选特征节点
+    r = runner2.run(PrecisionStep::StaticRepeat, inspTarget(), PrecisionParams(), bStop);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("特征节点")));
+}
+
+TEST_CASE("Q6-T6 step 3 feature fit: max of rms / stdDev keys; none -> not applicable") {
+    std::atomic_bool bAbort{false};
+    PrecisionHooks h;
+    QStringList lstAsked;
+    h.fnResidualKeys = [](const QString&) {
+        return QStringList{QStringLiteral("Line.rms"), QStringLiteral("Circle.rms"), QStringLiteral("Calipers.stdDev")};
+    };
+    double dCircle = 0.12;
+    h.fnDiagRun = [&](const QString&, const QStringList& lstNodes, QVariantMap* pScalars, QString*) {
+        lstAsked = lstNodes;
+        pScalars->insert(QStringLiteral("Line.rms"), 0.03);
+        pScalars->insert(QStringLiteral("Circle.rms"), dCircle);
+        pScalars->insert(QStringLiteral("Calipers.stdDev"), 0.05);
+        return true;
+    };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::FeatureFit, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.dValue == doctest::Approx(0.12));
+    CHECK(r.strDetail.contains(QStringLiteral("Circle.rms")));
+    CHECK(lstAsked.size() == 3);
+    dCircle = std::numeric_limits<double>::quiet_NaN();   // 这一帧没拟合出来：跳过、其余照算
+    r = runner.run(PrecisionStep::FeatureFit, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue == doctest::Approx(0.05));
+    h.fnResidualKeys = [](const QString&) { return QStringList(); };
+    PrecisionRunner runner2(h, PrecisionThresholds());
+    r = runner2.run(PrecisionStep::FeatureFit, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::NotApplicable);
+}
+
+TEST_CASE("Q6-T6 step 1 ODS against golden; step 6 calib residual; step 9 manual") {
+    std::atomic_bool bAbort{false};
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const HalconCpp::HImage hoGold = edgyImage();
+    GoldenRecord rec;
+    QString strErr;
+    REQUIRE(measureGolden(hoGold, rec.roi, &rec.metrics, &strErr));
+    HalconCpp::HImage hoNow = hoGold;
+    PrecisionHooks h;
+    QString strGoldenDir;   // 先没有金样
+    h.fnGoldenDir = [&](const QString&) { return strGoldenDir; };
+    h.fnGrab = [&](const QString&, HalconCpp::HImage* p, QString*) { *p = hoNow; return true; };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::Ods, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    strGoldenDir = dir.path();
+    r = runner.run(PrecisionStep::Ods, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("金样")));
+    REQUIRE(saveGolden(dir.path(), rec, hoGold, &strErr));
+    r = runner.run(PrecisionStep::Ods, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue == doctest::Approx(0.0).scale(1.0));
+    CHECK(r.strUnit == QStringLiteral("%"));
+    hoNow = hoGold.MeanImage(7, 7);   // 散焦
+    r = runner.run(PrecisionStep::Ods, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.dValue > 2.0);
+    CHECK_FALSE(r.lstData.isEmpty());
+
+    // 第 6 步
+    PrecisionCalibResidual res;
+    res.dMaxUm = 8.0; res.nPoints = 9; res.strSource = QStringLiteral("nine-point");
+    bool bHasCalib = true;
+    h.fnCalibResidual = [&](const PrecisionTarget&, PrecisionCalibResidual* p, QString* pErr) {
+        if (!bHasCalib) { *pErr = QStringLiteral("no calib yet"); return false; }
+        *p = res; return true;
+    };
+    PrecisionRunner runner6(h, PrecisionThresholds());
+    r = runner6.run(PrecisionStep::HandEye, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue == doctest::Approx(8.0));
+    CHECK(r.strUnit == QStringLiteral("µm"));
+    res.dMaxUm = 12.0;
+    r = runner6.run(PrecisionStep::HandEye, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    bHasCalib = false;
+    r = runner6.run(PrecisionStep::HandEye, asmTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("no calib yet")));
+
+    // 第 9 步手工录入
+    r = precisionManualResult(asmTarget(), 6.0, QStringLiteral("dial gauge"), PrecisionThresholds());
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.eStep == PrecisionStep::Placement);
+    CHECK(r.strDetail.contains(QStringLiteral("dial gauge")));
+    r = precisionManualResult(asmTarget(), 9.0, QString(), PrecisionThresholds());
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+}
+
+TEST_CASE("Q6-T6 step 5 intrinsics: plate calib + one plate image; descr guessed from the recorded file name") {
+    // 板描述文件的猜法
+    CalibPlateData plate;
+    plate.strPlateDescr = QStringLiteral("caltab_100mm.descr");
+    CHECK(guessPlateDescr(plate) == QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr"));
+    plate.strPlateDescr = QStringLiteral("DataMatrix coded board 2 mm");
+    CHECK(guessPlateDescr(plate).isEmpty());
+
+    // 用 HALCON 自带图：多项式型号前 12 张标定，第 15 张当新拍的板图
+    QVector<HalconCpp::HImage> vecImages;
+    const QString strDir = quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib"));
+    for (int i = 1; i <= 15; ++i) {
+        const QString strPath = strDir + QStringLiteral("/calib_distorted_%1.png").arg(i, 2, 10, QLatin1Char('0'));
+        REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
+        HalconCpp::HImage img; img.ReadImage(strPath.toUtf8().constData());
+        vecImages.push_back(img);
+    }
+    quartz::vision::CalibPlateInput in;
+    in.strPlateDescr = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+    in.vecImages = vecImages.mid(0, 12);
+    in.setup.strCameraType = QStringLiteral("area_scan_polynomial");
+    in.setup.dFocusMm = 5.0; in.setup.dPixelSizeUm = 9.3;
+    quartz::vision::CalibTable calib;
+    const quartz::vision::CalibSolveReport rep = quartz::vision::CalibSolver::solvePlate(in, &calib);
+    REQUIRE_MESSAGE(rep.bOk, rep.strError.toStdString());
+    CalibPlateData good = calib.plate();
+    PrecisionHooks h;
+    h.fnPlateCalib = [&](const QString&, CalibPlateData* p, QString*) { *p = good; return true; };
+    h.fnGrab = [&](const QString&, HalconCpp::HImage* p, QString*) { *p = vecImages[14]; return true; };
+    std::atomic_bool bAbort{false};
+    PrecisionRunner runner(h, PrecisionThresholds());
+    PrecisionResult r = runner.run(PrecisionStep::Intrinsics, inspTarget(), PrecisionParams(), bAbort);   // 板描述按记下的文件名猜
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue < 0.05);
+    CHECK(r.strUnit == QStringLiteral("px"));
+    for (int i = 1; i <= 5; ++i) good.vecCamPar[i] = 0.0;   // 畸变清零 → 0.15 px 超 0.08
+    r = runner.run(PrecisionStep::Intrinsics, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    // 编码棋盘格记的是描述：要现场选板描述文件
+    good.strPlateDescr = QStringLiteral("DataMatrix coded board 2 mm");
+    r = runner.run(PrecisionStep::Intrinsics, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("板描述文件")));
+}
+
+TEST_CASE("Q6-T6 job thread: results come back on the UI thread in order; abort marks the rest not run") {
+    PrecisionHooks h;
+    h.fnCalibResidual = [](const PrecisionTarget& t, PrecisionCalibResidual* p, QString*) {
+        p->dMaxUm = t.strLabel == QStringLiteral("B") ? 20.0 : 5.0; return true;
+    };
+    QVector<PrecisionTask> vecTasks;
+    for (const char* sz : {"A", "B", "C"}) {
+        PrecisionTask task; task.eStep = PrecisionStep::HandEye;
+        task.target.strStation = QString::fromLatin1(sz); task.target.strLabel = QString::fromLatin1(sz);
+        vecTasks.push_back(task);
+    }
+    PrecisionCheckJob job;
+    QVector<int> vecProgress, vecIndex;
+    QVector<PrecisionStatus> vecStatus;
+    int nDone = 0;
+    bool bAborted = true;
+    QString strErr;
+    REQUIRE(job.start(h, PrecisionThresholds(), vecTasks,
+                      [&](int i, const PrecisionResult& r) { vecIndex.push_back(i); vecStatus.push_back(r.eStatus); },
+                      [&](int i) { vecProgress.push_back(i); },
+                      [&](bool b) { ++nDone; bAborted = b; }, &strErr));
+    CHECK(job.busy());
+    CHECK_FALSE(job.start(h, PrecisionThresholds(), vecTasks, nullptr, nullptr, nullptr, &strErr));   // 在跑：拒
+    CHECK_FALSE(strErr.isEmpty());
+    QElapsedTimer t; t.start();
+    while (nDone == 0 && t.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    REQUIRE(nDone == 1);
+    CHECK_FALSE(bAborted);
+    CHECK(vecIndex == QVector<int>{0, 1, 2});
+    CHECK(vecProgress == QVector<int>{0, 1, 2});
+    REQUIRE(vecStatus.size() == 3);
+    CHECK(vecStatus[0] == PrecisionStatus::Pass);
+    CHECK(vecStatus[1] == PrecisionStatus::Fail);
+    CHECK_FALSE(job.busy());
+
+    // 中止：第一条一开始就中止，后面两条记「没测（已中止）」
+    std::atomic_bool bGate{false};
+    h.fnCalibResidual = [&](const PrecisionTarget&, PrecisionCalibResidual* p, QString*) {
+        QElapsedTimer w; w.start();
+        while (!bGate.load() && w.elapsed() < 5000) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        p->dMaxUm = 1.0; return true;
+    };
+    vecIndex.clear(); vecStatus.clear(); vecProgress.clear(); nDone = 0;
+    REQUIRE(job.start(h, PrecisionThresholds(), vecTasks,
+                      [&](int i, const PrecisionResult& r) { vecIndex.push_back(i); vecStatus.push_back(r.eStatus); },
+                      [&](int i) { vecProgress.push_back(i); if (i == 0) { job.abort(); bGate.store(true); } },
+                      [&](bool b) { ++nDone; bAborted = b; }, &strErr));
+    t.restart();
+    while (nDone == 0 && t.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    REQUIRE(nDone == 1);
+    CHECK(bAborted);
+    REQUIRE(vecStatus.size() == 3);
+    CHECK(vecStatus[1] == PrecisionStatus::NotRun);
+    CHECK(vecStatus[2] == PrecisionStatus::NotRun);
+}
