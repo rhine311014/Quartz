@@ -35,6 +35,7 @@
 #include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
 #include "AlignDisplaySwitch.h" // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
 #include "AssemblyHooks.h"      // 20261010 ZJH Q1-13：装配界面的钩子（按值持有，setAssemblyHooks 的参数类型）
+#include "TemplateStatus.h"     // 20261011 ZJH Q3-T5：模板状态行与连续定位失败计数（按值持有一份计数器）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
@@ -67,6 +68,8 @@ class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右�
 class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
 class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
+class AsmDashboard;          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
+class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
@@ -280,6 +283,15 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     AsmStageBoard* asmBoard() const { return m_pAsmBoard; }          // 20261010 ZJH 阶段板（用例与截图核对）
     AsmTracePanel* asmTracePanel() const { return m_pAsmTrace; }     // 20261010 ZJH 工步追踪面板（同上）
     AsmInspector* asmInspector() const;   // 20261011 ZJH Q2a-T8 检查器（同上；QPointer 取裸指针要完整类型，定义在 cpp）
+    // ---- 20261011 ZJH Q3-T5 生产 A 面（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2）----
+    AsmDashboard* asmDashboard() const { return m_pAsmDashboard; }               // 20261011 ZJH 装配看板（用例与截图核对）
+    TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
+    QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）
+    // 20261011 ZJH 模板状态行的来源（组合根给：templateStatusRows(方案, 注册表, recipes, -1)；读版本库）。看板「当前品种的模板」与模板状态面板共用
+    void setTemplateStatusFn(std::function<QVector<TemplateStatusRow>()> fn);
+    // 20261011 ZJH 每件记录（桥的 recordReady，不经节流——节流每工位只留最新一条会漏件）：数模板节点的连续定位失败
+    void noteTemplateRecord(const quartz::ui::RecordView& v);
+    int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
 
 public slots:   // 20261007 ZJH 回到原来的槽段
 
@@ -624,6 +636,16 @@ private:
     // 20261011 ZJH Q2a-T8 检查器：装配工位在调机态时加进编辑器右栏的页签容器（addTab 会把它挂到那个容器下面——
     // 编辑器先于本窗口销毁时它会跟着被删），所以用 QPointer，不赌销毁顺序
     QPointer<AsmInspector> m_pAsmInspector;
+    // ---- 20261011 ZJH Q3-T5 生产 A 面 ----
+    AsmDashboard* m_pAsmDashboard = nullptr;           // 20261011 ZJH 装配看板（布局面板 asmBoard；认 m_pPanelHost 作父）
+    TemplateStatusPanel* m_pTplStatus = nullptr;       // 20261011 ZJH 模板状态（布局面板 tplStatus；同上）
+    std::function<QVector<TemplateStatusRow>()> m_fnTplRows;   // 20261011 ZJH 模板状态行的来源（组合根给）
+    TemplateFailTracker m_tplFails;                    // 20261011 ZJH 连续定位失败计数（只数模板条目里的节点）
+    void followDashboardStation();                     // 20261011 ZJH 看板跟左栏选中的工位（装配 / 位置 / 记录 → 它的装配工位）
+    void refreshTemplateWatch();                       // 20261011 ZJH 计数器关注的节点 = 方案的模板条目（不读盘）
+    void notifyTemplatesChanged();                     // 20261011 ZJH 模板改了（训练 / 撤回 / 参数写了 / 换型）：两块面板重算
+    bool solutionHasAssembly() const;                  // 20261011 ZJH 方案里有没有装配工位（出厂布局按它换）
+    void openAsmTraceRun(const QString& strStation, quint64 nRunSeq);   // 20261011 ZJH 看板双击最近触发：切调机态看那一轮的工步
     // ---- 20261007 ZJH BV 对位 P2-5b ----
     void refreshManualPick();                                          // 20261007 ZJH 按队头摆提示条、选中并冻住那一格、接上点选（队头没变只刷倒计时与排队数）
     void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格

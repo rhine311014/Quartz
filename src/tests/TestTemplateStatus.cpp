@@ -157,8 +157,10 @@ TEST_CASE("Q3-T2 连续定位失败：只数关注的模板节点，3 件到门�
     CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 3);
     t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), false, abi::ToolStatus::Aborted)});   // 20261011 ZJH 本轮被停止：同跳过
     CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 3);
-    t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), true)});
+    CHECK(t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), true)}));   // 20261011 ZJH 3 → 0：变了（面板要重涂）
     CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 0);   // 20261011 ZJH 成功清零
+    CHECK_FALSE(t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), true)}));   // 20261011 ZJH 0 → 0：没变（产线一直好时面板不被每件叫醒）
+    CHECK_FALSE(t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("斑点"), false)}));   // 20261011 ZJH 不关注的节点：没变
     t.onNodes(QStringLiteral("工位1"), {brief(QStringLiteral("A"), false)});
     CHECK(t.streak(QStringLiteral("工位1"), QStringLiteral("A")) == 1);
     t.setWatched({TemplateFailTracker::keyOf(QStringLiteral("工位1"), QStringLiteral("B"))});   // 20261011 ZJH A 不再关注：计数丢掉

@@ -7,6 +7,9 @@
 #include <doctest/doctest.h>
 
 #include "AsmDashboardRows.h"   // 被测
+#include "AsmSlots.h"           // assembly::kRecordOwnerKey
+#include "AsmTrunk.h"           // assembly::kPositionOwnerKey
+#include "Solution.h"
 
 #include <QDateTime>
 
@@ -197,4 +200,59 @@ TEST_CASE("Q3-T4 单次触发：有闭环段发「全流程」；没有闭环段
     CHECK(strWhy.contains(QStringLiteral("计算")));
     CHECK(strWhy.contains(QStringLiteral("闭环")));
     CHECK(asmSingleTriggerAction(def, nullptr) == AsmAction::Compute);   // 20261011 ZJH 不要说明也行
+}
+
+// 20261011 ZJH Q3-T5 看板跟随与生产网格（设计 §2.1「跟随工位」、§2.0 第 6 条「生产网格只摆有图的格」）
+namespace {
+
+// 20261011 ZJH 方案：检测工位「检测」、装配工位「装配A」「装配B」、装配A 的位置工位与记录工位
+vision::Solution followSolution() {
+    vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("跟随"));
+    vision::StationDef plain;
+    plain.strName = QStringLiteral("检测");
+    sol.stations.push_back(plain);
+    for (const char* sz : {"装配A", "装配B"}) {
+        vision::StationDef st;
+        st.strName = QString::fromUtf8(sz);
+        assembly::storeAssemblyDef(&st, assembly::AssemblyDef());
+        sol.stations.push_back(st);
+    }
+    vision::StationDef pos;
+    pos.strName = QStringLiteral("装配A·目标1");
+    pos.extra.insert(QLatin1String(assembly::kPositionOwnerKey), QStringLiteral("装配A"));
+    sol.stations.push_back(pos);
+    vision::StationDef rec;
+    rec.strName = QStringLiteral("装配A·目标1·记录");
+    rec.extra.insert(QLatin1String(assembly::kRecordOwnerKey), QStringLiteral("装配A"));
+    sol.stations.push_back(rec);
+    return sol;
+}
+
+}   // namespace
+
+TEST_CASE("Q3-T5 看板跟随的装配工位：选中装配工位看它；位置 / 记录工位看它的装配工位；普通工位看第一个装配工位；方案里没有装配工位为空") {
+    const vision::Solution sol = followSolution();
+    CHECK(asmDashboardStation(sol, QStringLiteral("装配B")) == QStringLiteral("装配B"));
+    CHECK(asmDashboardStation(sol, QStringLiteral("装配A·目标1")) == QStringLiteral("装配A"));
+    CHECK(asmDashboardStation(sol, QStringLiteral("装配A·目标1·记录")) == QStringLiteral("装配A"));
+    CHECK(asmDashboardStation(sol, QStringLiteral("检测")) == QStringLiteral("装配A"));
+    CHECK(asmDashboardStation(sol, QString()) == QStringLiteral("装配A"));
+    CHECK(asmDashboardStation(sol, QStringLiteral("不存在")) == QStringLiteral("装配A"));
+    // 20261011 ZJH 归属指向的装配工位已经没了（方案坏了）：退回第一个装配工位
+    vision::Solution solStale = sol;
+    solStale.stations[3].extra.insert(QLatin1String(assembly::kPositionOwnerKey), QStringLiteral("装配Z"));
+    CHECK(asmDashboardStation(solStale, QStringLiteral("装配A·目标1")) == QStringLiteral("装配A"));
+    // 20261011 ZJH 没有装配工位
+    vision::Solution solPlain = vision::Solution::makeEmpty(QStringLiteral("纯检测"));
+    solPlain.stations.push_back(sol.stations.at(0));
+    CHECK(asmDashboardStation(solPlain, QStringLiteral("检测")).isEmpty());
+}
+
+TEST_CASE("Q3-T5 生产网格只摆有图的格：装配工位（节拍帧）与记录工位（同相机的重复图）不摆；检测工位、位置工位摆") {
+    const vision::Solution sol = followSolution();
+    CHECK(asmGridShowsStation(sol.stations.at(0)));         // 20261011 ZJH 检测
+    CHECK_FALSE(asmGridShowsStation(sol.stations.at(1)));   // 20261011 ZJH 装配A
+    CHECK_FALSE(asmGridShowsStation(sol.stations.at(2)));   // 20261011 ZJH 装配B
+    CHECK(asmGridShowsStation(sol.stations.at(3)));         // 20261011 ZJH 位置工位
+    CHECK_FALSE(asmGridShowsStation(sol.stations.at(4)));   // 20261011 ZJH 记录工位
 }

@@ -48,6 +48,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q3-T4 装配看板的显示文字（判定 / 引导量 / 运动输出 / 残差摘要 / 最近触发 / 单次触发，见 TestAsmDashboardRows.cpp）
     装配/AsmDashboardRows.h
     装配/AsmDashboardRows.cpp
+    # 20261011 ZJH Q3-T5 装配看板部件（内建面板 asmBoard：运行 / 判定 / 引导量 / 运动输出 / 模板 / 残差散点 / 最近触发）
+    装配/AsmDashboard.h
+    装配/AsmDashboard.cpp
     # 20261011 ZJH Q2a-T8 检查器的显示文字（纯函数）与检查器部件
     装配/AsmInspectorRows.h
     装配/AsmInspectorRows.cpp
@@ -104,6 +107,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q3-T2 模板状态（A 面「模板状态」面板与装配看板「当前品种的模板」共用：版本 / 最近回测 / 连续定位失败，见 TestTemplateStatus.cpp）
     模板制作/TemplateStatus.h
     模板制作/TemplateStatus.cpp
+    # 20261011 ZJH Q3-T5 模板状态面板（内建面板 tplStatus）
+    模板制作/TemplateStatusPanel.h
+    模板制作/TemplateStatusPanel.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

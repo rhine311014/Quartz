@@ -98,17 +98,20 @@ void TemplateFailTracker::setWatched(const QSet<QString>& setKeys) {
     }
 }
 
-void TemplateFailTracker::onNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {
+bool TemplateFailTracker::onNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {
+    bool bChanged = false;   // 20261011 ZJH Q3-T5 关注节点的计数有没有变
     for (const vision::NodeBrief& b : vecNodes) {   // 20261011 ZJH 一件记录里的每个节点
         const QString strKey = keyOf(strStation, b.strNode);
         if (!m_setWatched.contains(strKey)) continue;   // 20261011 ZJH 不是模板节点：判定 / 测量的 NG 不数
         if (b.status == abi::ToolStatus::Skipped || b.status == abi::ToolStatus::Aborted) continue;   // 20261011 ZJH 跳过 / 被停止：不算失败也不算成功
         if (b.bOk) {
-            m_mapStreak.remove(strKey);   // 20261011 ZJH 找到了：清零
+            bChanged = m_mapStreak.remove(strKey) || bChanged;   // 20261011 ZJH 找到了：清零（Qt 6 的 remove 交回删没删；原来就是 0 不算变）
         } else {
             m_mapStreak[strKey] += 1;     // 20261011 ZJH 没找到（或出错）：连续件数 +1
+            bChanged = true;
         }
     }
+    return bChanged;   // 20261011 ZJH 交回
 }
 
 int TemplateFailTracker::streak(const QString& strStation, const QString& strNode) const {

@@ -1,7 +1,10 @@
 // 20261011 ZJH Q3-T4 装配看板的显示文字（见头文件）
 #include "AsmDashboardRows.h"
 
-#include "AsmTrunk.h"   // assembly::actionAvailable（单次触发发哪个动作）
+#include "AsmSlots.h"   // 20261011 ZJH Q3-T5 assembly::kRecordOwnerKey（记录工位的归属）
+#include "AsmTrunk.h"   // assembly::actionAvailable（单次触发发哪个动作）、kPositionOwnerKey（位置工位的归属）
+#include "Solution.h"   // 20261011 ZJH Q3-T5 看板跟随要查工位
+#include "Station.h"    // 20261011 ZJH Q3-T5 vision::isAssemblyStation
 
 #include <QCoreApplication>   // 界面文字翻译（lupdate 只认直接写在 translate 里的字面量）
 #include <QStringList>
@@ -156,6 +159,31 @@ assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QSt
     // 20261011 ZJH 没有闭环段：PLC 自己走位，单次触发只重算
     if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "这个工位没生成闭环段：单次触发只发「计算」（用最近拍的目标 / 对象 Mark 重算输出，不拍照、不走位）");
     return assembly::AsmAction::Compute;
+}
+
+QString asmDashboardStation(const vision::Solution& sol, const QString& strSelected) {
+    // 20261011 ZJH 方案里这个名字是不是一个装配工位
+    const auto isAsm = [&sol](const QString& strName) {
+        const vision::StationDef* p = strName.isEmpty() ? nullptr : sol.station(strName);
+        return p && vision::isAssemblyStation(*p);
+    };
+    if (const vision::StationDef* pSel = strSelected.isEmpty() ? nullptr : sol.station(strSelected)) {
+        if (vision::isAssemblyStation(*pSel)) return pSel->strName;   // 20261011 ZJH 选中的就是装配工位
+        // 20261011 ZJH 位置工位 / 记录工位：看它的装配工位（归属还在才认）
+        const QString strOwner = pSel->extra.value(QLatin1String(assembly::kPositionOwnerKey)).toString();
+        if (isAsm(strOwner)) return strOwner;
+        const QString strRecOwner = pSel->extra.value(QLatin1String(assembly::kRecordOwnerKey)).toString();
+        if (isAsm(strRecOwner)) return strRecOwner;
+    }
+    for (const vision::StationDef& st : sol.stations) {   // 20261011 ZJH 其余：方案里第一个装配工位
+        if (vision::isAssemblyStation(st)) return st.strName;
+    }
+    return QString();   // 20261011 ZJH 方案里没有装配工位
+}
+
+bool asmGridShowsStation(const vision::StationDef& st) {
+    if (vision::isAssemblyStation(st)) return false;   // 20261011 ZJH 装配工位：节拍帧、没有图
+    return st.extra.value(QLatin1String(assembly::kRecordOwnerKey)).toString().isEmpty();   // 20261011 ZJH 记录工位：同相机的重复图，不摆
 }
 
 }  // namespace quartz::ui

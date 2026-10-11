@@ -43,7 +43,8 @@ public:
     static constexpr int kAlarmStreak = 3;   // 门限：连续 3 件（同报警中心「连续 NG 3 件」口径）
     static QString keyOf(const QString& strStation, const QString& strNode);
     void setWatched(const QSet<QString>& setKeys);   // 换关注集：不再关注的计数丢掉
-    void onNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes);   // 一件记录的节点简报
+    // 一件记录的节点简报。返回真 = 关注节点的计数变了（20261011 ZJH Q3-T5：宿主据此决定要不要叫面板重涂，产线一直好时不被每件叫醒）
+    bool onNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes);
     int streak(const QString& strStation, const QString& strNode) const;
     void clear();   // 全清（换型）
 

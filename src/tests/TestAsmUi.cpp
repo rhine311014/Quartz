@@ -31,6 +31,7 @@
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
+#include "AsmDashboard.h"        // 20261011 ZJH Q3-T5 被测：装配看板
 #include "AsmInspector.h"        // 20261011 ZJH Q2a-T8 被测：检查器
 #include "AsmReplay.h"           // 20261011 ZJH Q2a-T8 台架的重放钩子
 #include "AsmSlots.h"            // 20261011 ZJH Q2a-T11 台架的改卡槽钩子
@@ -70,6 +71,9 @@
 #include "TemplateEval.h"         // 20261011 ZJH Q2c-T9：评估器接口（台架换假的）
 #include "TemplatePage.h"         // 20261011 ZJH Q2c-T9 被测：调机态第二页「模板制作」
 #include "TemplatePageController.h"   // 20261011 ZJH Q2c-T9：模板制作页控制器
+#include "TemplateStatus.h"         // 20261011 ZJH Q3-T5：模板状态行（台架的来源）
+#include "TemplateStatusPanel.h"    // 20261011 ZJH Q3-T5 被测：模板状态面板
+#include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
 #include "ProtectionDialogs.h"    // 20261011 ZJH Q2c-T11：方案保护的界面闸
@@ -1681,6 +1685,182 @@ int scenarioWizard() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q3-T5 场景 aface（一）（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §4）：方案有装配工位 → 两套画面自动换装配出厂、
+// 看板上屏（模板状态不上屏）；生产网格只有普通工位与位置工位的格（左栏照旧有装配工位）；看板跟随（普通工位 → 第一个装配工位、位置工位 → 它的装配工位）；
+// 金标巡检 / 精度体检灰（Q6）；单次触发 = 全流程，跑完判定 / 引导量 / 运动输出 / 残差 / 最近触发跟上；双击最近触发 → 调机态、左栏装配工位、
+// 工步追踪选中那一轮、记审计；窗口实宽不超过 1600
+int scenarioAFace() {
+    auto* pRig = new AsmUiRig(true);   // 20261011 ZJH 带位置工位；故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pump(300);
+    AsmDashboard* pDash = pRig->pWin->asmDashboard();
+    TemplateStatusPanel* pTpl = pRig->pWin->templateStatusPanel();
+    expect(pDash != nullptr && pTpl != nullptr, "dashboard and template status panel exist");
+    if (!pDash || !pTpl) return 1;
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "starts in production");
+    // 20261011 ZJH 出厂布局按方案换：两套画面都是没改过的检测出厂 → 换成装配出厂（不落盘）
+    const QJsonObject jsAsm = ScreenLayout::defaultAssemblyLayout().toJson();
+    expect(pRig->pWin->layoutSet().layoutFor(Screen::Operator).toJson() == jsAsm, "operator screen swapped to the assembly factory layout");
+    expect(pRig->pWin->layoutSet().layoutFor(Screen::Engineer).toJson() == jsAsm, "engineer screen swapped to the assembly factory layout");
+    expect(pDash->isVisible(), "dashboard on screen");
+    expect(!pTpl->isVisible(), "template status panel not on the assembly factory screen");
+    // 20261011 ZJH 生产网格只摆有图的格
+    const QStringList lstGrid = pRig->pWin->gridStations();
+    std::printf("info grid=%s\n", qPrintable(lstGrid.join(QLatin1Char(','))));
+    expect(!lstGrid.contains(kAsm), "no grid tile for the assembly station", lstGrid.join(QLatin1Char(',')));
+    expect(lstGrid.contains(kPlain) && lstGrid.size() == 5, "grid = plain station + four position stations", lstGrid.join(QLatin1Char(',')));
+    pRig->selectStation(kAsm);
+    expect(pRig->pWin->currentStation() == kAsm, "rail still lists the assembly station");
+    // 20261011 ZJH 看板跟随
+    pRig->selectStation(kPlain);
+    expect(pDash->station() == kAsm, "plain station selected: dashboard shows the first assembly station", pDash->station());
+    pRig->selectStation(kAsm + QStringLiteral("·目标1"));
+    expect(pRig->pWin->currentStation() == kAsm + QStringLiteral("·目标1"), "position station selected");
+    expect(pDash->station() == kAsm, "position station selected: dashboard shows its assembly station", pDash->station());
+    // 20261011 ZJH 运行段：金标巡检 / 精度体检灰（Q6）；单次触发 = 全流程
+    expect(!pDash->goldenEnabled() && pDash->goldenTip().contains(QStringLiteral("Q6")), "golden check greyed (Q6)", pDash->goldenTip());
+    expect(!pDash->diagEnabled() && pDash->diagTip().contains(QStringLiteral("Q6")), "precision diagnosis greyed (Q6)", pDash->diagTip());
+    expect(pumpUntil([pDash] { return pDash->singleTriggerEnabled(); }, 3000), "single trigger enabled when idle");
+    expect(pDash->singleTriggerTip().contains(QStringLiteral("全流程")), "single trigger = full cycle", pDash->singleTriggerTip());
+    expect(pDash->verdictHead().contains(QStringLiteral("还没有触发")), "no trigger yet", pDash->verdictHead());
+    expect(pDash->clickSingleTrigger(), "single trigger clicked");
+    const bool bDone = pumpUntil([pRig] { return !pRig->pHub->busy() && pRig->pRt->trace().snapshot().size() >= 1; }, 20000);
+    expect(bDone, "full cycle finished");
+    pump(500);
+    pDash->refreshNow();
+    pump(100);
+    std::printf("info verdict=%s | %s | %s\n", qPrintable(pDash->verdictHead()), qPrintable(pDash->verdictDetail()), qPrintable(pDash->verdictReason()));
+    expect(pDash->verdictHead() == QStringLiteral("OK"), "verdict OK", pDash->verdictHead());
+    expect(pDash->verdictDetail().contains(QStringLiteral("全流程")), "verdict names the action", pDash->verdictDetail());
+    const QStringList lstGuide = pDash->guidanceTexts();
+    expect(lstGuide.size() == 3 && !lstGuide.join(QLatin1Char('|')).contains(QStringLiteral("—")), "guidance rows filled", lstGuide.join(QLatin1Char('|')));
+    const QStringList lstMotion = pDash->motionTexts();
+    expect(lstMotion.size() == 3 && lstMotion.at(0).contains(QStringLiteral("mm")), "motion rows filled", lstMotion.join(QLatin1Char('|')));
+    expect(pDash->residualPointCount() == 1, "one residual point", QString::number(pDash->residualPointCount()));
+    expect(pDash->residualText().contains(QStringLiteral("最近 1 件")), "residual summary", pDash->residualText());
+    const QVector<qa::AsmTraceEntry> vecTrace = pRig->pRt->trace().snapshot();
+    expect(pDash->recentTexts().size() == 1 && !vecTrace.isEmpty() && pDash->recentRunSeq(0) == vecTrace.last().nRunSeq, "recent trigger row carries its run number",
+           pDash->recentTexts().join(QLatin1Char('|')));
+    // 20261011 ZJH 再发一次：最近触发两行、最新在前；残差两点
+    expect(pumpUntil([pDash] { return pDash->singleTriggerEnabled(); }, 3000), "single trigger enabled again");
+    expect(pDash->clickSingleTrigger(), "single trigger clicked again");
+    const bool bDone2 = pumpUntil([pRig] { return !pRig->pHub->busy() && pRig->pRt->trace().snapshot().size() >= 2; }, 20000);
+    expect(bDone2, "second full cycle finished");
+    pump(500);
+    pDash->refreshNow();
+    pump(100);
+    const QVector<qa::AsmTraceEntry> vecTrace2 = pRig->pRt->trace().snapshot();
+    expect(vecTrace2.size() == 2 && pDash->recentTexts().size() == 2 && pDash->recentRunSeq(0) == vecTrace2.last().nRunSeq
+               && pDash->recentRunSeq(1) == vecTrace2.first().nRunSeq, "two recent rows, newest first", pDash->recentTexts().join(QLatin1Char('|')));
+    expect(pDash->residualPointCount() == 2, "two residual points", QString::number(pDash->residualPointCount()));
+    expect(pRig->pWin->width() <= 1600, "window not widened in production", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261011 ZJH 设了就存截图（文档 / 人工看效果用）
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-11-q3-aface-board.png"));
+    // 20261011 ZJH 双击较早那一行 → 跳 B 面那一轮（追踪面板默认跟最新那一轮，选中的必须是较早那一轮才算跳对）
+    const quint64 nSeq = pDash->recentRunSeq(1);
+    expect(nSeq != 0 && nSeq != pDash->recentRunSeq(0), "the older run differs from the newest");
+    expect(pDash->activateRecent(1), "double-click the older recent trigger");
+    pump(500);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "jumped into setup mode");
+    expect(pRig->pWin->currentStation() == kAsm, "rail on the assembly station", pRig->pWin->currentStation());
+    AsmTracePanel* pTrace = pRig->pWin->asmTracePanel();
+    expect(pTrace && pTrace->isVisible() && pTrace->selectedRunSeq() == nSeq, "trace panel selects that run",
+           pTrace ? QString::number(pTrace->selectedRunSeq()) : QStringLiteral("no panel"));
+    expect(auditCount(QStringLiteral("调机态（看工步追踪）")) == 1, "the jump is audited");
+    expect(pRig->pWin->width() <= 1600, "window not widened in setup", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH Q3-T5 场景 tplstatus 的台架：纯检测方案（一个检测工位：图像源 → 形状匹配「定位」，训过），运行画面 + 模板状态的来源（临时 recipes）
+struct TplStatusRig {
+    qv::ToolRegistry registry;                                                 // 20261011 ZJH 注册表
+    qv::PluginHost host;                                                       // 20261011 ZJH 插件（常驻）
+    qv::Solution sol = qv::Solution::makeEmpty(QStringLiteral("tpl-status"));  // 20261011 ZJH 内存方案
+    std::unique_ptr<RunWindow> pWin;                                           // 20261011 ZJH 运行画面
+    bool bOk = false;                                                          // 20261011 ZJH 台架搭成了
+    TplStatusRig() {
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
+        qv::StationDef st;
+        st.strName = kPlain;
+        st.strExecutor = QStringLiteral("local");
+        st.trigger = qv::TriggerMode::Software;
+        qv::FlowNode src;
+        src.strName = QStringLiteral("图像源");
+        src.strType = QStringLiteral("ImageSource");
+        qv::FlowNode shape;
+        shape.strName = QStringLiteral("定位");
+        shape.strType = QStringLiteral("ShapeMatch");
+        shape.params.set(QStringLiteral("refImage"), QStringLiteral("assets/检测1/定位.ref.png"));
+        st.flow.nodes << src << shape;
+        st.flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("定位")};
+        sol.stations.push_back(st);
+        pWin = std::make_unique<RunWindow>(sol, registry, QVector<qv::PluginRecord>());
+        const QString strRecipes = quartz::foundation::Paths::recipes();
+        qv::Solution* pSol = &sol;
+        qv::ToolRegistry* pReg = &registry;
+        pWin->setTemplateStatusFn([pSol, pReg, strRecipes] { return templateStatusRows(*pSol, *pReg, strRecipes, -1); });
+        pWin->resize(1600, 900);
+        pWin->show();
+        pump(200);
+        bOk = true;
+    }
+};
+
+// 20261011 ZJH 一件记录：「定位」节点找到 / 没找到
+RecordView tplRecord(bool bFound) {
+    RecordView v;
+    v.strStation = kPlain;
+    auto pPack = std::make_shared<qv::DisplayPack>();
+    qv::NodeBrief b;
+    b.strNode = QStringLiteral("定位");
+    b.bOk = bFound;
+    b.status = bFound ? quartz::abi::ToolStatus::Ok : quartz::abi::ToolStatus::NotFound;
+    pPack->nodes << b;
+    pPack->bOk = bFound;
+    v.pDisplay = pPack;
+    v.bOk = bFound;
+    return v;
+}
+
+// 20261011 ZJH Q3-T5 场景 tplstatus（设计 §4）：纯检测方案出厂布局右下是模板状态（看板不上屏）；一行「定位」写未登记；
+// 灌三件「定位」没找到的记录 → 那一行标红、写「连续 3 件没找到」；一件找到 → 红清掉；双击一行发「改模板」意图
+int scenarioTplStatus() {
+    auto* pRig = new TplStatusRig();   // 20261011 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    TemplateStatusPanel* pTpl = pRig->pWin->templateStatusPanel();
+    AsmDashboard* pDash = pRig->pWin->asmDashboard();
+    expect(pTpl != nullptr && pDash != nullptr, "panels exist");
+    if (!pTpl || !pDash) return 1;
+    expect(pRig->pWin->layoutSet().layoutFor(Screen::Operator).toJson() == ScreenLayout::defaultLayout().toJson(), "pure inspection keeps the inspection factory layout");
+    expect(pTpl->isVisible() && !pDash->isVisible(), "template status on screen, dashboard not");
+    expect(pDash->station().isEmpty(), "no assembly station: dashboard follows nothing", pDash->station());
+    pTpl->refreshNow();
+    pump(100);
+    expect(pTpl->rowCount() == 1, "one template row", QString::number(pTpl->rowCount()));
+    if (pTpl->rowCount() != 1) return 1;
+    std::printf("info row=%s\n", qPrintable(pTpl->rowText(0)));
+    expect(pTpl->rowText(0).contains(QStringLiteral("定位")) && pTpl->rowText(0).contains(QStringLiteral("未登记")), "row names the node and its version", pTpl->rowText(0));
+    expect(!pTpl->rowAlarm(0), "not red before failures");
+    for (int i = 0; i < 2; ++i) pRig->pWin->noteTemplateRecord(tplRecord(false));
+    pump(500);
+    expect(!pTpl->rowAlarm(0), "two misses: not yet red");
+    pRig->pWin->noteTemplateRecord(tplRecord(false));
+    pump(500);
+    expect(pTpl->rowAlarm(0) && pTpl->rowText(0).contains(QStringLiteral("连续 3 件没找到")), "three misses: row red and says so", pTpl->rowText(0));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-11-q3-tplstatus.png"));
+    pRig->pWin->noteTemplateRecord(tplRecord(true));
+    pump(500);
+    expect(!pTpl->rowAlarm(0) && !pTpl->rowText(0).contains(QStringLiteral("没找到")), "one hit clears it", pTpl->rowText(0));
+    QSignalSpy spy(pTpl, &TemplateStatusPanel::editRequested);
+    expect(pTpl->activateRow(0), "double-click the row");
+    expect(spy.count() == 1 && spy.at(0).at(0).toString() == kPlain && spy.at(0).at(1).toString() == QStringLiteral("定位"), "edit intent names the station and node");
+    expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -1751,6 +1931,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
     else if (strScenario == QStringLiteral("sections")) nRc = scenarioSections();     // 20261011 ZJH Q2e-T2
     else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
+    else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
+    else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1858,4 +2040,18 @@ TEST_CASE("Q2e-T6 调机态第三页「新建装配工位」（含评审修正�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizard")));
+}
+
+TEST_CASE("Q3-T5 生产 A 面（一）：方案有装配工位自动换装配出厂、看板上屏；网格只摆有图的格；看板跟随；金标巡检灰（Q6）；单次触发后判定 / 引导量 / 运动输出 / 残差 / 最近触发跟上；双击最近触发跳 B 面那一轮并记审计；窗口不撑宽") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("aface"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q3-T5 模板状态面板：纯检测出厂右下是模板状态；连续 3 件没找到整行标红并写明、一件找到清掉；双击发改模板意图") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplstatus"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
 }

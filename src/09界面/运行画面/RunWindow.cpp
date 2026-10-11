@@ -62,6 +62,12 @@
 #include "AsmInspector.h"    // 20261011 ZJH Q2a-T8：检查器
 #include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+#include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
+#include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
+#include "AsmDashboardRows.h"        // 20261011 ZJH Q3-T5：看板跟随的工位、生产网格摆不摆（纯函数）
+#include "AsmSlots.h"                // 20261011 ZJH Q3-T5：assembly::kRecordForKey（记录工位跟的位置工位）
+#include "TemplateEntries.h"         // 20261011 ZJH Q3-T5：连续失败计数关注的节点 = 模板条目
+#include "TemplatePageController.h"  // 20261011 ZJH Q3-T5：模板改了（训练 / 撤回 / 参数写了）→ 两块面板重算
 #include "EditorToolBar.h"   // 20261011 ZJH Q2e-T6：编辑器顶栏的「＋ 新建装配工位」
 #include "ProtectionDialogs.h"   // 20261011 ZJH Q2c-T11：方案保护的界面闸与「保护」三件事
 #include "RecipeDoc.h"           // 20261011 ZJH Q2c-T11：立刻存盘（saveSolutionFile / flowDirOf）
@@ -260,6 +266,16 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 分配，12 格里放着画面与工位栏，宽度会被内容拽歪，用户在编辑器里量出来的比例到了真屏幕上就不算数
     for (int c = 0; c < kLayoutCols; ++c) m_pPanelGrid->setColumnStretch(c, 1);
     for (int r = 0; r < kLayoutRows; ++r) m_pPanelGrid->setRowStretch(r, 1);
+    // 20261011 ZJH Q3-T5：装配看板与模板状态两块内建面板（摆不摆、摆哪按布局）。认 m_pPanelHost 作父、先藏起——漏了会浮在窗口左上角
+    m_pAsmDashboard = new AsmDashboard(m_pPanelHost);
+    m_pAsmDashboard->hide();
+    m_pTplStatus = new TemplateStatusPanel(m_pPanelHost);
+    m_pTplStatus->hide();
+    // 20261011 ZJH 连续定位失败数从本窗口的计数器现取；看板双击最近触发 → 切调机态看那一轮
+    const auto fnStreak = [this](const QString& strStation, const QString& strNode) { return m_tplFails.streak(strStation, strNode); };
+    m_pAsmDashboard->setStreakFn(fnStreak);
+    m_pTplStatus->setStreakFn(fnStreak);
+    connect(m_pAsmDashboard, &AsmDashboard::traceJumpRequested, this, &RunWindow::openAsmTraceRun);
     // 20260914 ZJH 这些部件从此由 m_pPanelGrid 摆放。先统统认作它的孩子，applyPanels 只改格子位置与显隐
     for (QWidget* w : {static_cast<QWidget*>(m_pRail), static_cast<QWidget*>(m_pNav),
                        static_cast<QWidget*>(m_pGrid), static_cast<QWidget*>(m_pVerdict),
@@ -552,9 +568,12 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 与 lstStations 在同一个循环里同步追加，天然保证两表等长、下标对齐（StationGrid::setStations 内部虽然
     // 有"取较短者为界"的防御，但那是给调用方传错时兜底的，不是让调用方偷懒的理由）
     QStringList lstTriggerText;
+    QStringList lstGridStations;   // 20261011 ZJH Q3-T5 生产网格摆的工位（装配工位、记录工位不摆；与 lstTriggerText 同步追加、下标对齐）
     for (const vision::StationDef& station : m_solution.stations) {
         if (station.strExecutor != QStringLiteral("local")) continue;
         lstStations << station.strName;
+        if (!asmGridShowsStation(station)) continue;   // 20261011 ZJH Q3-T5 装配工位（节拍帧、没有图）与记录工位（同相机的重复图）不占格子
+        lstGridStations << station.strName;
         lstTriggerText << triggerModeText(station.trigger);
     }
     // 20260907 ZJH 顺序要紧：网格必须在左栏之前铺好。m_pRail->setStations() 对非空方案会**同步** emit
@@ -567,7 +586,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     m_pGrid->setDisplayFilter({}, QString());
     m_displaySwitch.noteShowAll();
     m_bDisplayDeferred = false;   // 20261007 ZJH P2-5b 评审 m5：暂缓着的切换是旧方案的工位名，作废
-    m_pGrid->setStations(lstStations, lstTriggerText);
+    m_pGrid->setStations(lstGridStations, lstTriggerText);   // 20261011 ZJH Q3-T5 网格只摆有图的格
     m_pRail->setStations(lstStations);
     if (m_pickQueue.hasCurrent()) refreshManualPick();   // 20261007 ZJH 还有在等的：在新格子上重新摆
     // 20261007 ZJH P2-5a 评审 m2：左栏重铺之后统一兑现一次（左栏非空时 setStations 已经同步发过 stationSelected → syncFlowEditorStation，
@@ -577,6 +596,16 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
 
     m_pTopBar->setSolutionName(m_solution.strName, m_strPluginSummary);
     refreshProtectionMarks();   // 20261011 ZJH Q2c-T11：「已保护」与编辑器顶栏方案名
+    // 20261011 ZJH Q3-T5：没被人改过的出厂布局随方案里有没有装配工位换成对应那套（不落盘；人改过的不动）
+    const LayoutSet layoutAdapted = adaptLayoutSetToSolution(m_layoutSet, solutionHasAssembly());
+    if (layoutAdapted.toJson() != m_layoutSet.toJson()) {
+        m_layoutSet = layoutAdapted;
+        applyRoleLayout();
+    }
+    m_tplFails.clear();         // 20261011 ZJH Q3-T5 换型 / 重铺：连续定位失败从头数
+    refreshTemplateWatch();     // 20261011 ZJH Q3-T5 关注的节点按新方案的模板条目
+    followDashboardStation();   // 20261011 ZJH Q3-T5 看板跟上（方案里的装配工位可能变了）
+    notifyTemplatesChanged();   // 20261011 ZJH Q3-T5 两块面板按新方案重算
     if (m_pAsmWizard) {
         if (AsmStageBoard* pBoard = m_pAsmWizard->board()) pBoard->setCameraNames(m_solution.cameras.keys());   // 20261011 ZJH Q2e-T6：相机可能变了
         m_pAsmWizard->solutionChanged();   // 20261011 ZJH Q2e-T6：建过的工位读回方案里那份（工位没了回空白）
@@ -990,12 +1019,15 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel; // 20260915 ZJH M3-T4
     if (strId == QLatin1String(PanelId::kAlign))   return m_pAlignPanel;   // 20261005 ZJH BV 对位 P1-6a
+    if (strId == QLatin1String(PanelId::kAsmBoard))  return m_pAsmDashboard;   // 20261011 ZJH Q3-T5
+    if (strId == QLatin1String(PanelId::kTplStatus)) return m_pTplStatus;      // 20261011 ZJH Q3-T5
     return nullptr;
 }
 
 void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     m_asmHooks = std::move(hooks);   // 20261010 ZJH 记下
     m_pAsmBoard->setHooks(m_asmHooks);
+    if (m_pAsmDashboard) m_pAsmDashboard->setHooks(m_asmHooks);   // 20261011 ZJH Q3-T5：A 面看板同一份
     if (m_pAsmInspector) m_pAsmInspector->setHooks(m_asmHooks);   // 20261011 ZJH Q2a-T8：检查器同一份钩子
     if (m_pAsmWizard && m_pAsmWizard->board()) m_pAsmWizard->board()->setHooks(m_asmHooks);   // 20261011 ZJH Q2e-T6：向导第 2 步那块阶段板同一份
 }
@@ -1136,6 +1168,11 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
     // 20261011 ZJH Q2c 评审 F18：页面的提示也进底栏——页面藏着时（回测在后台跑完）人也看得见「已生效 / 没生效」
     connect(pPage, &TemplatePage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });
     wireTemplateRouting();   // 20261011 ZJH Q2c-T10：编辑器先到的话，这里接上训练统一入口
+    if (TemplatePageController* pCtl = pPage->controller()) {   // 20261011 ZJH Q3-T5：模板改了（训练 / 撤回结束、参数写了）→ 两块面板重算
+        connect(pCtl, &TemplatePageController::trainFinished, this, [this] { notifyTemplatesChanged(); });
+        connect(pCtl, &TemplatePageController::revertFinished, this, [this] { notifyTemplatesChanged(); });
+        connect(pCtl, &TemplatePageController::paramsWritten, this, [this] { notifyTemplatesChanged(); });
+    }
 }
 
 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」。同模板制作页：启动时认 m_pPanelHost 作父、藏起来，之后切页只做 removeWidget + hide / addWidget + show
@@ -1378,7 +1415,8 @@ void RunWindow::applyPanels() {
                                       m_pFlowToolFlow, m_pFlowWorkspace,           // 20261011 ZJH Q2b：检测工位调机态的两栏（预览条在工作区里，不单独摘）
                                       m_pAsmBoard, m_pAsmTrace,                     // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
                                       m_pTemplatePage,                              // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
-                                      m_pAsmWizard};                                // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+                                      m_pAsmWizard,                                 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+                                      m_pAsmDashboard, m_pTplStatus};               // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
@@ -1507,7 +1545,7 @@ void RunWindow::setScreenLayout(const ScreenLayout& layout) {
 }
 
 void RunWindow::setLayoutSet(const LayoutSet& set) {
-    m_layoutSet = set;
+    m_layoutSet = adaptLayoutSetToSolution(set, solutionHasAssembly());   // 20261011 ZJH Q3-T5：没被人改过的出厂布局随方案换（不落盘）
     dropBoundWidgets();   // 20260915 ZJH M8-T3 第三刀：布局换了，控件实例的绑定可能变了，整批重建
     applyRoleLayout();
 }
@@ -2377,6 +2415,11 @@ abi::FramePtr RunWindow::currentFrame(const QString& strStation) const {
     // 工位不在网格里（超过 9 个被截掉、名字对不上）时 view() 返回空指针，这里给一个空 FramePtr——设置窗口
     // 收到空帧会显示「无工作图：换图…或抓当前帧」，比崩掉或凭空造一帧诚实
     ImageViewPort* pView = m_pGrid->view(strStation);
+    if (!pView) {   // 20261011 ZJH Q3-T5：记录工位不占格子——退到它跟的位置工位那一格（同一台相机、同一张图）
+        const vision::StationDef* pDef = m_solution.station(strStation);
+        const QString strFor = pDef ? pDef->extra.value(QLatin1String(assembly::kRecordForKey)).toString() : QString();
+        if (!strFor.isEmpty()) pView = m_pGrid->view(strFor);
+    }
     return pView ? pView->currentFrame() : abi::FramePtr();
 }
 
@@ -2526,6 +2569,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 而放开头能保证任何一条提前 return 的支路也不会漏掉
     syncFlowEditorStation();
     placeSetupCenter(false);   // 20261010 ZJH Q1-13：换到 / 换走装配工位时，中央两格在阶段板与画布之间切换
+    followDashboardStation();  // 20261011 ZJH Q3-T5：A 面看板跟左栏（装配 / 位置 / 记录工位 → 它的装配工位）
     // 20260907 ZJH U1-c Task 3（承接 U1-a 评审修复轮 1 I3 的同一条结论，语义从"解冻"升级成"回实时"）：
     // 切工位一律退出单帧模式。单帧是"把**这个**工位的这一帧看仔细"，换了工位就不再是那一帧、也不再是那个
     // 工位，继续留在单帧态只会让新工位的格子凭空冻着不动，而右栏下面几行已经刷成新工位的数据——正是 I3 那次
@@ -3223,6 +3267,86 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
     }
     pEvent->accept();   // 20260904 ZJH 无论存没存、存没存成功，窗口都真正关闭——这里不是"是否允许关闭"的门禁
     emit closing();     // 20260915 ZJH 让组合根把没有父子关系的编辑器/设置窗口一起关掉，否则进程留在后台
+}
+
+// ---------------------------------------------------------------- 20261011 ZJH Q3-T5 生产 A 面
+
+QStringList RunWindow::gridStations() const {
+    return m_pGrid->stations();   // 20261011 ZJH 网格摆的工位（全部页）
+}
+
+void RunWindow::setTemplateStatusFn(std::function<QVector<TemplateStatusRow>()> fn) {
+    m_fnTplRows = std::move(fn);                     // 20261011 ZJH 记下
+    m_pTplStatus->setRowsFn(m_fnTplRows);            // 20261011 ZJH 模板状态面板
+    m_pAsmDashboard->setTemplateRowsFn(m_fnTplRows); // 20261011 ZJH 看板「当前品种的模板」
+}
+
+void RunWindow::noteTemplateRecord(const quartz::ui::RecordView& v) {
+    if (!v.pDisplay || v.strStation.isEmpty()) return;   // 20261011 ZJH 只带计数不带显示包的记录：没有节点可数
+    if (!m_tplFails.onNodes(v.strStation, v.pDisplay->nodes)) return;   // 20261011 ZJH 关注节点的计数没变：不叫醒面板（产线一直好时一件都不叫）
+    m_pTplStatus->noteStreaksChanged();     // 20261011 ZJH 合并重涂（不读盘）
+    m_pAsmDashboard->noteStreaksChanged();
+}
+
+int RunWindow::templateFailStreak(const QString& strStation, const QString& strNode) const {
+    return m_tplFails.streak(strStation, strNode);   // 20261011 ZJH 连续定位失败件数
+}
+
+void RunWindow::followDashboardStation() {
+    if (!m_pAsmDashboard) return;
+    // 20261011 ZJH 左栏选中的是装配工位看它；位置 / 记录工位看它的装配工位；其余看方案里第一个装配工位；没有 = 空
+    const QString strAsm = asmDashboardStation(m_solution, m_pRail ? m_pRail->currentStation() : QString());
+    assembly::AssemblyDef def;   // 20261011 ZJH 它的定义（读不出按缺省，看板照样摆）
+    if (const vision::StationDef* pDef = strAsm.isEmpty() ? nullptr : m_solution.station(strAsm)) assembly::assemblyDefOf(*pDef, &def, nullptr);
+    m_pAsmDashboard->setStation(strAsm, def);
+}
+
+void RunWindow::refreshTemplateWatch() {
+    QSet<QString> setKeys;   // 20261011 ZJH 关注的节点（工位/节点）：方案里的模板条目（不读盘）
+    for (const TemplateEntry& e : templateEntries(m_solution, m_registry, -1).vecEntries) setKeys.insert(TemplateFailTracker::keyOf(e.strStation, e.strNode));
+    m_tplFails.setWatched(setKeys);
+}
+
+void RunWindow::notifyTemplatesChanged() {
+    refreshTemplateWatch();   // 20261011 ZJH 模板条目可能变了（新增 / 删掉一份模板）
+    // 20261011 ZJH 上着屏的才重算（读版本库）；没上屏的下次上屏自己算
+    if (m_pTplStatus && m_pTplStatus->isVisible()) m_pTplStatus->refreshNow();
+    if (m_pAsmDashboard && m_pAsmDashboard->isVisible()) m_pAsmDashboard->refreshTemplates();
+}
+
+bool RunWindow::solutionHasAssembly() const {
+    return std::any_of(m_solution.stations.cbegin(), m_solution.stations.cend(),
+                       [](const vision::StationDef& st) { return vision::isAssemblyStation(st); });   // 20261011 ZJH 有一个就算
+}
+
+void RunWindow::openAsmTraceRun(const QString& strStation, quint64 nRunSeq) {
+    // 20261011 ZJH 同顶栏进调机：要「进入调机」能力（操作员弹登录框提权）与方案口令；有一道没过就留在生产态
+    const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    if (!bInSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
+        m_pFooter->showHint(tr("看工步追踪要进调机态：需要工程师或管理员登录"), 3000);
+        return;
+    }
+    if (!bInSetup && !requireSolutionUnlock(tr("看工步追踪"))) return;
+    if (m_nSetupPage != 0) setSetupPage(0);   // 20261011 ZJH 工步追踪在工作台上
+    if (!bInSetup) {
+        // 20261011 ZJH 进出调机态一律留痕（写明从看板跳过来的）
+        foundation::Audit::record(QStringLiteral("调机态（看工步追踪）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),   // i18n: skip
+                                  QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));
+        AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261011 ZJH modeChanged → applyAppMode 摆成调机态
+    }
+    if (m_pRail->currentStation() != strStation) {   // 20261011 ZJH 左栏切到这个装配工位（程序化选中不回发信号，自己补一次切工位逻辑）
+        m_pRail->selectStation(strStation);
+        if (m_pRail->currentStation() == strStation) onStationSelected(strStation);
+    }
+    if (m_pAsmBoard) m_pAsmBoard->refreshNow();   // 20261011 ZJH 阶段板取一次：追踪面板拿到最新的追踪
+    if (m_pAsmTrace && m_pAsmTrace->selectRunSeq(nRunSeq)) return;   // 20261011 ZJH 选上了
+    // 20261011 ZJH 还没摆好 / 还没取到：下一拍再试一次（摆放与取状态都在这一拍里排着）
+    QPointer<AsmTracePanel> pTrace = m_pAsmTrace;
+    QPointer<AsmStageBoard> pBoard = m_pAsmBoard;
+    QTimer::singleShot(0, this, [pTrace, pBoard, nRunSeq] {
+        if (pBoard) pBoard->refreshNow();
+        if (pTrace) pTrace->selectRunSeq(nRunSeq);
+    });
 }
 
 }

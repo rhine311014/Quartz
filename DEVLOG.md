@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 19:52 - Q3-T5 看板与模板状态接进运行画面
+- **修改文件**: `src/09界面/装配/AsmDashboard.h/.cpp`（新）, `src/09界面/模板制作/TemplateStatusPanel.h/.cpp`（新）, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmTracePanel.h/.cpp`, `src/09界面/模板制作/TemplateStatus.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestTemplateStatus.cpp`
+- **修改类型**: 新增
+- **修改内容**: 装配看板（运行 / 判定 / 引导量 / 运动输出 / 当前品种的模板 / 残差散点 / 最近触发，双击跳 B 面那一轮）与模板状态面板（连续没找到 3 件整行红）两块内建面板；看板跟左栏；生产网格只摆有图的格（装配工位、记录工位不占格子）；记录工位当前帧退到它跟的位置工位；没改过的出厂布局随方案换；桥的逐件记录喂连续失败计数（计数没变不叫醒面板）
+- **关联功能**: Q3 生产 A 面
+
 ### 19:20 - Q3-T4 装配看板行纯函数
 - **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`（新）, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmDashboardRows.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

@@ -104,6 +104,7 @@
 #include "TemplateEval.h"            // 20261011 ZJH Q2c-T9：模板制作页的离线评估器
 #include "TemplatePage.h"            // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "TemplatePageController.h"  // 20261011 ZJH Q2c-T9：模板制作页控制器
+#include "TemplateStatus.h"          // 20261011 ZJH Q3-T5：模板状态行（A 面模板状态面板与装配看板的来源）
 #include "ProtectionDialogs.h"       // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）
 #include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
@@ -653,6 +654,8 @@ int main(int argc, char* argv[]) {
     // 线速高于 10 件/秒会丢件，而 SPC 图漏件会少报违规（H2 设计 D-1）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady,
                      window.spcStore(), &quartz::ui::SpcStore::onRecord);
+    // 20261011 ZJH Q3-T5：模板节点的连续定位失败也接**桥**（每件都到；节流器每工位只留最新一条，漏一件计数就错）
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &window, &quartz::ui::RunWindow::noteTemplateRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::FlowEditController::onFlushed);
     // 20260909 ZJH U1-d Task 6：同一条 flushed 的第三个落点。设置窗口**只记不画**——把同工位的最近一帧记进
@@ -782,6 +785,8 @@ int main(int argc, char* argv[]) {
         return std::unique_ptr<quartz::ui::ITemplateEvaluator>(std::make_unique<quartz::ui::LocalTemplateEvaluator>(registry));
     };
     tplHooks.strRecipesDir = quartz::foundation::Paths::recipes();
+    // 20261011 ZJH Q3-T5：模板状态行的来源（同模板制作页的列法与版本口径；读版本库）——A 面模板状态面板与看板「当前品种的模板」共用
+    window.setTemplateStatusFn([&solution, &registry] { return quartz::ui::templateStatusRows(solution, registry, quartz::foundation::Paths::recipes(), -1); });
     tplHooks.pBv = &tplBvEditor;
     // 20261011 ZJH Q2c-T10：开了取图变换的 BV 模板在模板页只读（训练图要存变换后的图，工作台「BV 模板」条会）——与编辑器 beginBvWorkImage 同一个判据
     tplHooks.fnBvTransferActive = [&tplBvEditor](const QString& strStation, const QString& strNode) {

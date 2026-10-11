@@ -46,6 +46,7 @@ public:
     int  pageCount() const;
     int  pageOfStation(const QString& strStation) const;   // 不在表里返回 -1
     QStringList currentPageStations() const;
+    QStringList stations() const { return m_lstStations; }   // 20261011 ZJH Q3-T5：全部工位（跨页；用例核生产网格摆了哪些）
     void showRecord(const QString& strStation, const RecordView& v);           // 喂对应格；未知工位静默忽略
     void setVerdict(const QString& strStation, VerdictBlock::Verdict verdict);
     void setPartNo(const QString& strStation, quint64 nPartNo);

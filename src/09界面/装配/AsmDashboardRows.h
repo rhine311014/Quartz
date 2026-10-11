@@ -10,6 +10,11 @@
 #include <QString>
 #include <QVector>
 
+namespace quartz::vision {
+class Solution;      // 20261011 ZJH Q3-T5 看板跟随（只读）
+struct StationDef;   // 20261011 ZJH Q3-T5 生产网格摆不摆
+}
+
 namespace quartz::ui {
 
 // 20261011 ZJH 本节拍判定
@@ -58,5 +63,11 @@ QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTra
 
 // 20261011 ZJH 「单次触发」发哪个动作：有闭环段发全流程，没有发计算（用最近拍的目标 / 对象 Mark 重算）。*pWhy（可空）= 按钮悬停说明
 assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QString* pWhy);
+
+// 20261011 ZJH Q3-T5 看板跟随的装配工位（设计 §2.1）：左栏选中的是装配工位就看它；是位置 / 记录工位就看它的装配工位；
+// 都不是（或归属指向的装配工位已经没了）就看方案里第一个装配工位；方案里没有装配工位交回空串
+QString asmDashboardStation(const vision::Solution& sol, const QString& strSelected);
+// 20261011 ZJH Q3-T5 生产网格摆不摆这个工位（设计第 6 条「只摆有图的格」）：装配工位（节拍帧、没有图）与记录工位（同相机的重复图）不摆；左栏照旧列全部
+bool asmGridShowsStation(const vision::StationDef& st);
 
 }  // namespace quartz::ui
