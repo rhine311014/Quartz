@@ -112,4 +112,14 @@ struct AsmStageOut {
 // 其它失败 → ComputeFailed
 AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, const align::Axis3& a0, AsmStageOut* pOut, QString* pDetail);
 
+// 20261012 ZJH Q4 评审 B-11：闭环对位回复给 PLC 的轴位（虚拟 A 与实轴目标）
+struct AsmLoopReplyAxes {
+    align::Axis3 axis;              // 回复的虚拟轴位
+    AsmStageOut  stage;             // 实轴目标（bHasStage 真时有效）
+    bool         bHasStage = false; // 有实轴目标
+    bool         bFellBack = false; // 收敛在允许转角边上：退回了最后一次下发的目标
+};
+// 参数: axisLast - 最后一次算出的目标 A；bConverged - 闭环收敛了；bHaveSent / axisSent - 下发过没有、最后一次下发的目标
+AsmLoopReplyAxes asmLoopReplyAxes(const align::StageParam& stage, const align::Axis3& axisLast, bool bConverged, bool bHaveSent, const align::Axis3& axisSent);
+
 }   // namespace quartz::assembly

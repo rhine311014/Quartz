@@ -141,10 +141,12 @@ bool AsmPlcMotion::readAxes(align::AxisVec* pOut, QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "PLC 运动输出没有接通信通道");
         return false;
     }
-    QVector<quint16> vec;                             // 20261010 ZJH 当前轴位六个字
+    QVector<quint16> vec;                             // 20261010 ZJH 当前轴位六个字（四轴时一直读到 B+49）
     align::BvIoError eErr = align::BvIoError::None;
     QString strMsg;
-    if (!m_pIo->readWords(m_nBase + plcmap::kAxisCur, 6, &vec, &eErr, &strMsg)) {
+    // 20261012 ZJH Q4 评审 A-11：四轴时 B+4..49 一次读完——分两次读，平台在动或 PLC 刷新跨在两次之间时四根读数不是同一帧
+    const int nWords = m_nAxes == 4 ? plcmap::kAxisCur4 + 2 - plcmap::kAxisCur : 6;
+    if (!m_pIo->readWords(m_nBase + plcmap::kAxisCur, nWords, &vec, &eErr, &strMsg) || vec.size() < nWords) {
         if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "读当前轴位失败：%1").arg(strMsg);
         return false;
     }
@@ -156,14 +158,7 @@ bool AsmPlcMotion::readAxes(align::AxisVec* pOut, QString* pErr) {
     align::AxisVec out;   // 20261011 ZJH Q4-T3 实轴
     out.nCount = m_nAxes;
     out.arrV = {a.dX, a.dY, a.dD, 0.0};
-    if (m_nAxes == 4) {   // 20261011 ZJH 第 4 根：B+48..49
-        QVector<quint16> vec4;   // 20261011 ZJH 两个字
-        if (!m_pIo->readWords(m_nBase + plcmap::kAxisCur4, 2, &vec4, &eErr, &strMsg)) {
-            if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "读第 4 根实轴的当前值失败：%1").arg(strMsg);
-            return false;
-        }
-        out.arrV[3] = intToScale(getI32(vec4, 0));
-    }
+    if (m_nAxes == 4) out.arrV[3] = intToScale(getI32(vec, plcmap::kAxisCur4 - plcmap::kAxisCur));   // 20261011 ZJH 第 4 根：B+48..49（同一次读出来的）
     if (pOut) *pOut = out;
     return true;
 }

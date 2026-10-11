@@ -30,9 +30,11 @@ private:
 
 // 20261011 ZJH 实轴读数的一句话：「X1=0.899 X2=1.496 Y=1.006」（轴名不译，3 位小数）
 QString asmAxesText(const align::StageParam& stage, const align::AxisVec& axes);
-// 20261011 ZJH 逆解失败的一句话（运动输出节点、看板共用）：「UVW 逆解：目标转角 12.000° 超出允许的 ±10.000°（平台转不到）」
-QString asmStageInverseError(const align::StageParam& stage, const align::Pose& pose, align::AlignStatus eStatus);
-// 20261011 ZJH 正解失败的一句话：「UVW 正解无解：X1、X2 的读数之差超出机构几何（X1=100.000 X2=−20.000 Y=0.000）」
-QString asmStageForwardError(const align::StageParam& stage, const align::AxisVec& axes, align::AlignStatus eStatus);
+// 20261011 ZJH 逆解失败的一句话（运动输出节点、看板共用）：「UVW 逆解：目标转角 12.0000° 超出允许的 ±10°（平台转不到）」。
+// 20261012 ZJH Q4 评审 A-5：bStartPose 真 = 这是拍照时的位姿（算增量的起点），说「拍照时」不说「目标」；转角 4 位小数（边上不会出现 10.000 超出 ±10.000）
+QString asmStageInverseError(const align::StageParam& stage, const align::Pose& pose, align::AlignStatus eStatus, bool bStartPose = false);
+// 20261011 ZJH 正解失败的一句话：「UVW 正解无解：X1、X2 的读数之差超出机构几何（X1=100.000 X2=−20.000 Y=0.000）」。
+// 20261012 ZJH Q4 评审 A-5：四轴矛盾时给了诊断就点名矛盾的那两根与差值（「Y1、Y2 差 0.080 mm」）
+QString asmStageForwardError(const align::StageParam& stage, const align::AxisVec& axes, align::AlignStatus eStatus, const align::StageForwardDiag* pDiag = nullptr);
 
 }   // namespace quartz::assembly

@@ -321,8 +321,10 @@ AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, co
     align::AlignStatus e = align::stageInverse(stage, poseEnd, &out.target);   // 20261011 ZJH 实轴目标 IK(A)
     if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseEnd, e));
     align::AxisVec start;   // 20261011 ZJH IK(a0)
-    e = align::stageInverse(stage, poseStart, &start);
-    if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseStart, e));
+    // 20261012 ZJH Q4 评审 A-3：a0 是读回来的位姿（正解留了余量）——起点的逆解带同样余量，平台停在允许转角边上时照算增量；
+    // A-5：起点转不到时说「拍照时」
+    e = align::stageInverse(stage, poseStart, &start, align::kStageReadSlackDeg);
+    if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseStart, e, true));
     out.inc.nCount = out.target.nCount;   // 20261011 ZJH 两次逆解相减（UVW 非线性，不能对偏差直接逆解）
     for (int i = 0; i < out.inc.nCount; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
@@ -330,6 +332,27 @@ AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, co
     }
     if (pOut) *pOut = out;   // 20261011 ZJH 写出
     return AsmErr::None;     // 20261011 ZJH 成功
+}
+
+AsmLoopReplyAxes asmLoopReplyAxes(const align::StageParam& stage, const align::Axis3& axisLast, bool bConverged, bool bHaveSent, const align::Axis3& axisSent) {
+    AsmLoopReplyAxes r;   // 20261012 ZJH 结果
+    r.axis = axisLast;    // 20261012 ZJH 缺省：最后一次算出的 A（与 XYθ 同口径，裁定 Task 5）
+    QString strWhy;       // 20261012 ZJH 逆解失败的原因（这里只看成没成）
+    AsmStageOut st;       // 20261012 ZJH 实轴目标
+    if (asmStageOut(stage, axisLast, axisLast, &st, &strWhy) == AsmErr::None) {   // 20261012 ZJH 转得到：照旧取 A
+        r.stage = st;
+        r.bHasStage = true;
+        return r;
+    }
+    // 20261012 ZJH Q4 评审 B-11：收敛在允许转角边上——最后算出的 A 比当前多出精度内的量、刚好越过允许转角；平台就停在最后一次下发的目标上（转得到），
+    // 回复取它（虚拟与实轴成对），不报「没给出实轴」的配置错。没收敛（还要走却转不到）或没下发过：照旧不写实轴
+    if (bConverged && bHaveSent && asmStageOut(stage, axisSent, axisSent, &st, &strWhy) == AsmErr::None) {
+        r.axis = axisSent;
+        r.stage = st;
+        r.bHasStage = true;
+        r.bFellBack = true;
+    }
+    return r;   // 20261012 ZJH 交回
 }
 
 }   // namespace quartz::assembly

@@ -2191,12 +2191,20 @@
             <translation>No motion output: the target is calculated but not sent (the PLC reads the calculation reply and moves itself)</translation>
         </message>
         <message>
+            <source>仿真平台：目标逆解成实轴，下发到内存里的仿真平台</source>
+            <translation>Simulated stage: the target is converted to physical axes by inverse kinematics and sent to the in-memory simulated stage</translation>
+        </message>
+        <message>
             <source>仿真平台：目标下发到内存里的 XYθ 轴位</source>
             <translation>Simulated stage: the target is sent to the in-memory XYθ axes</translation>
         </message>
         <message>
             <source>PLC 寄存器：通道 %1，基址 B = %2</source>
             <translation>PLC registers: channel %1, base B = %2</translation>
+        </message>
+        <message>
+            <source>第 4 根实轴在扩展字：当前 B+48..49、目标 B+52..53</source>
+            <translation>The 4th physical axis uses the extension words: current B+48..49, target B+52..53</translation>
         </message>
         <message>
             <source>求解在虚拟 XYθ 里做，这里是逆解后的实轴</source>
@@ -2406,10 +2414,6 @@
             <source>当前轴位解不出来</source>
             <translation>The current axis position cannot be solved</translation>
         </message>
-        <message>
-            <source>读第 4 根实轴的当前值失败：%1</source>
-            <translation>Reading the current value of the 4th physical axis failed: %1</translation>
-        </message>
     </context>
     <context>
         <name>AsmPlcPoller</name>
@@ -2615,6 +2619,10 @@
             <translation>Stage conversion has no physical axis drive connected</translation>
         </message>
         <message>
+            <source>%1 逆解：拍照时的平台转角 %2° 超出允许的 ±%3°（算不出本次实轴增量）</source>
+            <translation>%1 inverse kinematics: the stage rotation at capture %2° exceeds the allowed ±%3° (the physical axis increments cannot be computed)</translation>
+        </message>
+        <message>
             <source>%1 逆解：目标转角 %2° 超出允许的 ±%3°（平台转不到）</source>
             <translation>%1 inverse kinematics: target rotation %2° exceeds the allowed ±%3° (the stage cannot turn that far)</translation>
         </message>
@@ -2633,6 +2641,10 @@
         <message>
             <source>%1 正解：平台转角超出允许的 ±%2°（%3）</source>
             <translation>%1 forward kinematics: the stage rotation exceeds the allowed ±%2° (%3)</translation>
+        </message>
+        <message>
+            <source>%1 四轴读数互相矛盾：%2、%3 差 %4 mm，超过门限 %5 mm（%6）</source>
+            <translation>%1 four axis readings contradict each other: %2 and %3 differ by %4 mm, above the threshold %5 mm (%6)</translation>
         </message>
         <message>
             <source>%1 四轴读数互相矛盾，超过 %2 mm（%3）</source>
@@ -2730,6 +2742,14 @@
         <message>
             <source>读当前轴位失败：%1</source>
             <translation>Reading the current axis position failed: %1</translation>
+        </message>
+        <message>
+            <source>标定%1第 %2 点平台转不到：%3（平台没动；把转角步长收小或把允许转角调大）</source>
+            <translation>Calibration %1 point %2 is unreachable for the stage: %3 (the stage did not move; reduce the rotation step or increase the allowed rotation)</translation>
+        </message>
+        <message>
+            <source>求精</source>
+            <translation>refinement</translation>
         </message>
         <message>
             <source>标定走位被中止（平台停在第 %1 步）</source>
@@ -3391,10 +3411,6 @@
             <translation>UVW allowed rotation %1° is invalid (must be between 0 and 45°)</translation>
         </message>
         <message>
-            <source>UVW 四轴读数允许的矛盾 %1 mm 不合法（要在 0–10 mm 之间）</source>
-            <translation>UVW allowed four-axis reading mismatch %1 mm is invalid (must be between 0 and 10 mm)</translation>
-        </message>
-        <message>
             <source>UVW %1 轴的连接点必须是有限数</source>
             <translation>The joint point of UVW axis %1 must be finite</translation>
         </message>
@@ -3405,14 +3421,6 @@
         <message>
             <source>UVW %1 轴的方向只能是 1 或 −1（现在 %2）</source>
             <translation>The direction of UVW axis %1 must be 1 or −1 (now %2)</translation>
-        </message>
-        <message>
-            <source>UVW %1 轴与 %2 轴的连接点重合，定不出转角</source>
-            <translation>The joint points of UVW axes %1 and %2 coincide; the rotation cannot be determined</translation>
-        </message>
-        <message>
-            <source>UVW %1 轴与 %2 轴的连接点几何让正解在允许转角 ±%3° 内不唯一（同一组读数对应两个转角）：调整连接点或把允许转角收小</source>
-            <translation>The joint point geometry of UVW axes %1 and %2 makes forward kinematics non-unique within the allowed rotation ±%3° (one set of readings maps to two rotations): adjust the joint points or reduce the allowed rotation</translation>
         </message>
         <message>
             <source>运控平台的参数不合法</source>
@@ -3441,6 +3449,18 @@
         <message>
             <source>数组</source>
             <translation>an array</translation>
+        </message>
+        <message>
+            <source>UVW 四轴读数允许的矛盾 %1 mm 不合法（要在 %2–%3 mm 之间：再小 PLC 读数的量化就会随机报矛盾）</source>
+            <translation>UVW allowed four-axis reading mismatch %1 mm is invalid (must be between %2 and %3 mm: any smaller and PLC reading quantization randomly reports a mismatch)</translation>
+        </message>
+        <message>
+            <source>UVW %1 轴与 %2 轴的连接点重合或相距不到 %3 mm，定不出转角</source>
+            <translation>The joint points of UVW axes %1 and %2 coincide or are less than %3 mm apart; the rotation cannot be determined</translation>
+        </message>
+        <message>
+            <source>UVW %1 轴与 %2 轴的连接点几何在 %3° 处有转折点，离允许转角 ±%4° 太近（要超过 %5°），正解可能不唯一：平台被推过允许转角时会拿镜像根冒充、转折点附近读数误差被放大——调整连接点或把允许转角收小</source>
+            <translation>The joint point geometry of UVW axes %1 and %2 has a turning point at %3°, too close to the allowed rotation ±%4° (it must exceed %5°), so forward kinematics may not be unique: when the stage is pushed past the allowed rotation a mirror root is taken instead, and reading errors are amplified near the turning point; adjust the joint points or reduce the allowed rotation</translation>
         </message>
         <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY）</source>
@@ -3521,6 +3541,10 @@
         <message>
             <source>直线驱动只对 XYθ 平台有意义，%1 平台要用直接驱动</source>
             <translation>Linear drive only applies to XYθ stages; a %1 stage must use direct drive</translation>
+        </message>
+        <message>
+            <source>%1 平台要有运动输出（仿真或 PLC）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
+            <translation>A %1 stage needs a motion output (simulated or PLC): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
         </message>
         <message>
             <source>超限值必须是有限数</source>
@@ -14441,6 +14465,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>试跑（拍目标 → 拍对象 → 计算，不下发运动）</source>
             <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
+        </message>
+        <message>
+            <source>；运控平台改了：已做的标定是按原来的平台标的，到第 3 步重标</source>
+            <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
         </message>
         <message>
             <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>

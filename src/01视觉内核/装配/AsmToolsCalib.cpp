@@ -2,6 +2,7 @@
 #include "AsmToolsCalib.h"
 #include "AsmCalibCore.h"     // 走位序列、九点求解、按相机分组
 #include "AsmReplay.h"        // 20261011 ZJH Q2a-T7 胶囊作用域、标定求解的字段
+#include "AsmStageMotion.h"   // 20261012 ZJH Q4 评审 A-2：走位点转不到的说法（asmStageInverseError）
 #include "AsmStepCore.h"      // capturePositions：一次并行拍指定的位置
 #include "AsmToolHelpers.h"   // 字段 / 参数造法
 #include "AsmTrunk.h"         // 类型名、节点名
@@ -140,15 +141,33 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     s.nMoveMs = m_params.value(QStringLiteral("moveTimeoutMs")).toInt();
     align::Axis3 base;   // 20261011 ZJH 基准轴位 Q
     if (!pMotion->currentAxis(&base, &strWhy)) {
-        return fail(ctx, AsmErr::MotionTimeout, QCoreApplication::translate("AsmToolsCalib", "读当前轴位失败：%1").arg(strWhy));
+        // 20261012 ZJH Q4 评审 A-2：读基准轴位失败报拍照失败（与拍照路径同口径）——UVW 的正解失败（读数与机构对不上）不是运动超时
+        return fail(ctx, AsmErr::CaptureFailed, QCoreApplication::translate("AsmToolsCalib", "读当前轴位失败：%1").arg(strWhy));
     }
+    // 20261012 ZJH Q4 评审 A-2：物理平台（UVW）先把走位点逐个逆解核一遍——转不到的点在动平台之前点名
+    // （原来走了几步才在下发时发现，平台停在半路、不回基准）。XYθ / θXY 没有允许转角，恒过
+    auto checkReach = [&def](const std::vector<align::Axis3>& vec, const QString& strWhat, QString* pWhy) -> bool {
+        for (std::size_t i = 0; i < vec.size(); ++i) {
+            const align::Pose pose{vec[i].dX, vec[i].dY, vec[i].dD};   // 20261012 ZJH 走位点（虚拟位姿）
+            align::AxisVec ax;                                         // 20261012 ZJH 只为核逆解
+            const align::AlignStatus e = align::stageInverse(def.stage, pose, &ax);
+            if (e == align::AlignStatus::Ok) continue;
+            *pWhy = QCoreApplication::translate("AsmToolsCalib", "标定%1第 %2 点平台转不到：%3（平台没动；把转角步长收小或把允许转角调大）")
+                        .arg(strWhat).arg(static_cast<int>(i) + 1).arg(asmStageInverseError(def.stage, pose, e));
+            return false;
+        }
+        return true;
+    };
     std::vector<align::Axis3> vecPlan;   // 20261011 ZJH 12 个走位
     e = asmCalibWalkPlan(base, s, def.platform, &vecPlan, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
+    if (!checkReach(vecPlan, QCoreApplication::translate("AsmToolsCalib", "走位"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);   // 20261012 ZJH A-2
     if (s.nRefineTimes > 0) {
         std::vector<align::Axis3> vecProbe;   // 20261011 ZJH 只为验求精角
         e = asmCalibRefinePlan(base, align::Vec2{}, s, def.platform, &vecProbe, &strWhy);
         if (e != AsmErr::None) return fail(ctx, e, strWhy);
+        // 20261012 ZJH A-2：求精的转角与这一组相同（平移随 B 估计变，不影响转得到转不到）——走位之前一并核
+        if (!checkReach(vecProbe, QCoreApplication::translate("AsmToolsCalib", "求精"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
     }
     // 20261011 ZJH 求精的 B 估计用「标定求解」节点的 H 自由度（经参数镜像），与求解那一步同一个模型
     const auto eDof = static_cast<align::HomographyDof>(pRt->nodeParams(trunk::kCalibSolve).value(QStringLiteral("dof"), 0).toInt());
@@ -240,6 +259,8 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             std::vector<align::Axis3> vecRef;   // 20261011 ZJH 3 个求精轴位
             e = asmCalibRefinePlan(base, cur.info.vBenchPlatform, s, def.platform, &vecRef, &strWhy);
             if (e != AsmErr::None) return fail(ctx, e, strWhy);
+            // 20261012 ZJH A-2：这一轮的求精点动平台之前再核一遍（防御：转角同上面那组）
+            if (!checkReach(vecRef, QCoreApplication::translate("AsmToolsCalib", "求精"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
             std::vector<align::Vec2> vecImg;    // 20261011 ZJH 3 个像点
             const QString strRefine = QCoreApplication::translate("AsmToolsCalib", "求精 %1").arg(walk.vecCams.at(c).strCamera);
             for (const align::Axis3& a : vecRef) {

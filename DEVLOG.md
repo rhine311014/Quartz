@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 01:33 - Q4 整分支评审修正
+- **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/01视觉内核/装配/AsmStageMotion.h/.cpp`, `AsmPipeline.h/.cpp`, `AsmToolsSteps.cpp`, `AsmToolsCompute.cpp`, `AsmReplay.h/.cpp`, `AsmToolsCalib.cpp`, `AsmTriggerHub.cpp`, `AsmPlcPoller.cpp`, `AsmPlcMotion.cpp`, `AsmSimStage.cpp`, `AssemblyDef.cpp`, `AsmCreate.cpp`, `AsmRuntime.h/.cpp`, `src/09界面/装配/AsmDashboard.cpp`, `AsmDashboardRows.cpp`, `AsmWizardModel.h/.cpp`, `AsmWizardPage.h/.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAlignStage` / `TestAsmMotion` / `TestAsmPipeline` / `TestAsmCalib` / `TestAsmReplay` / `TestAsmTrigger` / `TestAsmDef` / `TestAsmCreate` / `TestAsmWizardModel` / `TestAsmDashboardRows` / `TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: 两位评审（数学与引擎 / 接线与界面）共报重要 6（合并后）、次要 13、存疑 6，修 20 处，全部先红后绿：「计算」转不到照样写回引擎变量（看板出转不到那一行）；UVW / θXY 的 NG 回复没有实轴时结果块写零（不把虚拟位姿当实轴）；看板四轴四行；审计写出各轴连接点与 σ、新建带设置；向导三份平台记忆、读回不清；标定走位先逐点核逆解再动平台；正解与读回位姿留 0.01° 余量；四轴门限下限 0.005 mm；唯一性留余量（转折点超过允许转角 + max(允许转角, 5°)）、连接点相距 ≥ 1 mm；四轴矛盾点名两根与差值；第 4 根编不进同前三根报失败；转不到的胶囊照样重放；UVW / θXY 要有运动输出；四轴 PLC 一次读完；闭环收敛在允许转角边上退回最后下发的目标；数值框回车才生效；平台改了提示重标。新增用例 `Q4R-*` 20 条，12 处变异各自报红；翻 4 处旧锚点
+- **关联功能**: Q4 平台运动学（评审修正）
+
 ### 00:22 - Q4-T8 译文、术语与 ADR
 - **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0011-logical-xyd-stage-conversion-at-motion-output.md`（新增）, `DEVLOG.md`
 - **修改类型**: 新增 / 修改

@@ -182,6 +182,15 @@ AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o,
     return f;
 }
 
+AsmFields asmMotionFieldsVirtual(const AsmWorldPoints& w, const align::AlignOutputs& o) {
+    AsmFields f = asmMotionFields(w, o, AsmStageOut{});   // 20261012 ZJH 先按完整的造
+    const QStringList lstKeys = f.keys();
+    for (const QString& strKey : lstKeys) {
+        if (strKey.startsWith(QStringLiteral("stage"))) f.remove(strKey);   // 20261012 ZJH 实轴字段一个都不留
+    }
+    return f;
+}
+
 AsmFields asmCalibWalkFields(const AsmCalibWalk& walk) {
     AsmFields f;   // 20261011 ZJH 结果
     QVariantList lstCam, lstPos, lstPoints, lstRefines;   // 20261011 ZJH 逐相机
@@ -317,8 +326,12 @@ AsmReplayResult asmReplay(AsmRuntime& rt, const QString& strNode) {
         align::AlignOutputs o;
         e = asmMotionOut(in.world, in.solved, &o, &strWhy);
         AsmStageOut st;   // 20261011 ZJH Q4-T4 实轴（与在线同一口径：工位定义的物理平台）
-        if (e == AsmErr::None) e = asmStageOut(rt.def().stage, o.axisAbsolute, in.world.a0, &st, &strWhy);
-        if (e == AsmErr::None) r.fields = asmMotionFields(in.world, o, st);
+        if (e == AsmErr::None) {
+            const AsmErr eSt = asmStageOut(rt.def().stage, o.axisAbsolute, in.world.a0, &st, &strWhy);
+            if (eSt == AsmErr::None) r.fields = asmMotionFields(in.world, o, st);
+            else if (eSt == AsmErr::OverRun) r.fields = asmMotionFieldsVirtual(in.world, o);   // 20261012 ZJH Q4 评审 A-8：转不到 = 在线判 NG 那一支，照样重放
+            else e = eSt;   // 20261012 ZJH 其它失败：算不成
+        }
     } else if (t == QLatin1String(kTypeCalibSolve)) {
         // 20261011 ZJH 标定求解：H 自由度取参数镜像（同走位节点求精时的口径）
         const auto eDof = static_cast<align::HomographyDof>(rt.nodeParams(strNode).value(QStringLiteral("dof"), cap.params.value(QStringLiteral("dof"), 0)).toInt());

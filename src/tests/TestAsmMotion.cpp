@@ -392,3 +392,51 @@ TEST_CASE("Q4-T3 平台换算：θXY 往返；四轴 UVW 经 PLC 下发写四根
     // 20261011 ZJH PLC 以 0.001 mm 量化：X1 − X2 差 ±0.001 mm、两连接点 y 差 114 mm → 转角误差约 5e-4°
     CHECK(std::fabs(cur.dD - 0.3) < 1e-3);
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（A-5 / A-7 / A-11）
+// ============================================================================
+
+TEST_CASE("Q4R-A5 四轴读数矛盾的报错点名矛盾的那对轴与差值（不只给门限）") {
+    const quartz::align::StageParam stage = uvwStage(quartz::align::UvwLayout::X1X2Y1Y2);
+    quartz::align::AxisVec ax;
+    REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{0.5, -0.3, 0.2}, &ax) == quartz::align::AlignStatus::Ok);
+    REQUIRE(ax.nCount == 4);
+    ax.arrV[3] += 0.08;   // 20261012 ZJH Y2 比由其余三根推出的值大 0.08 mm（门限 0.05）
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, ax);
+    AsmStageMotion m(pSim, stage);
+    Axis3 a;
+    QString strErr;
+    CHECK_FALSE(m.currentAxis(&a, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("Y1")));
+    CHECK(strErr.contains(QStringLiteral("0.080")));
+}
+
+TEST_CASE("Q4R-A7 仿真平台构造时把实轴根数夹进 1–4（越界的起点不会让插值写出 std::array 的边）") {
+    quartz::align::AxisVec bad;
+    bad.nCount = 7;
+    bad.arrV = {1.0, 2.0, 3.0, 4.0};
+    AsmSimStage s(AsmSimDef{}, bad);
+    CHECK(s.axisCount() == 4);
+    quartz::align::AxisVec none;
+    none.nCount = -2;
+    AsmSimStage s0(AsmSimDef{}, none);
+    CHECK(s0.axisCount() == 1);
+}
+
+TEST_CASE("Q4R-A11 四轴 PLC 读当前轴一次读完 B+4..49（同一帧），不分两次读") {
+    AsmMemoryIo io;
+    armPlcMotion4(io);
+    AsmPlcMotion motion(&io, kB, 1, 4);
+    bool bTimeout = false;
+    QString strErr;
+    REQUIRE_MESSAGE(motion.moveAxes(axes({1.5, -2.25, 0.125, 7.5}), 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    const int nReads = io.reads();
+    quartz::align::AxisVec cur;
+    REQUIRE(motion.readAxes(&cur, &strErr));
+    CHECK(io.reads() - nReads == 1);
+    REQUIRE(cur.nCount == 4);
+    CHECK(cur.arrV[1] == doctest::Approx(-2.25));
+    CHECK(cur.arrV[3] == doctest::Approx(7.5));
+}

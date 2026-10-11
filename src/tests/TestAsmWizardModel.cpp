@@ -407,3 +407,47 @@ TEST_CASE("Q4-T6 向导选平台：UVW 写进草稿（逻辑轴向 +1、BV 缺�
     REQUIRE(n.setPlatform(QStringLiteral("xyd"), &strWhy));
     CHECK(n.def().platform.sign.nY == -1);   // 20261011 ZJH 读回的是 UVW、没记过 XYθ 轴向：回 XYθ 出厂口径
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（B-5 / B-6 / A-10）
+// ============================================================================
+
+TEST_CASE("Q4R-B5 向导：建过之后换平台、停手生效读回同一工位、再换回——XYθ 轴向、UVW 参数、θXY 物理轴向都还记得；开新工位才回出厂") {
+    AsmWizardModel m = freshModel();
+    m.markCreated(QStringLiteral("装配2"));   // 20261012 ZJH 已建（读回的是同一工位）
+    m.setSign(1, 1);                          // 20261012 ZJH 现场 Y 轴向朝上：X+ Y+ D−
+    QString strWhy;
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    m.setUvwAxis(0, 60.2, -51.7, -1);         // 20261012 ZJH 现场量的连接点与方向
+    m.setDef(m.def());                        // 20261012 ZJH 停手生效后宿主读回：方案里现在是 UVW
+    REQUIRE(m.setPlatform(QStringLiteral("xyd"), &strWhy));
+    CHECK(m.def().platform.sign.nY == 1);     // 20261012 ZJH 原来读回把记忆清成出厂 (+1, −1, −1)
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));   // 20261012 ZJH UVW 参数的记忆：连接点还是现场量的
+    CHECK(m.def().stage.uvw.arrAxis[0].vLink.dX == 60.2);
+    CHECK(m.def().stage.uvw.arrAxis[0].nSigma == -1);
+    REQUIRE(m.setPlatform(QStringLiteral("dxy"), &strWhy));   // 20261012 ZJH θXY 物理轴向的记忆
+    m.setSign(0, -1);
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    CHECK(m.def().stage.uvw.arrAxis[0].vLink.dX == 60.2);
+    REQUIRE(m.setPlatform(QStringLiteral("dxy"), &strWhy));
+    CHECK(m.def().stage.dxySign.nX == -1);
+    // 20261012 ZJH 开新工位：都回出厂
+    m.reset({QStringLiteral("检测A")}, {QStringLiteral("相机1")}, {});
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    CHECK(m.def().stage.uvw.arrAxis[0].vLink.dX == 67.5);
+    REQUIRE(m.setPlatform(QStringLiteral("xyd"), &strWhy));
+    CHECK(m.def().platform.sign.nY == -1);
+}
+
+TEST_CASE("Q4R-A10 向导：老工位运动输出是「无」（向导下拉里显示仿真）时换成 UVW / θXY——运动输出跟着换成仿真（UVW / θXY 要有运动输出）") {
+    AsmWizardModel m = freshModel();
+    AssemblyDef d = m.def();
+    d.motion.eKind = AsmMotionKind::None;   // 20261012 ZJH 方案里的老工位：没有运动输出
+    m.setDef(d);
+    QString strWhy;
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    CHECK(m.def().motion.eKind == AsmMotionKind::Sim);
+    m.setDef(d);
+    REQUIRE(m.setPlatform(QStringLiteral("dxy"), &strWhy));
+    CHECK(m.def().motion.eKind == AsmMotionKind::Sim);
+}

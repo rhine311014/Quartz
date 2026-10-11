@@ -61,6 +61,10 @@ AssemblyDef AsmRuntime::def() const {
 
 void AsmRuntime::setDef(const AssemblyDef& def) {
     QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+    // 20261012 ZJH Q4 评审 B-13：构型或实轴根数变了——运动输出层的换算与轮询器是装配时定的，不重装两边对不上（中枢要 4 根、PLC 只给 3 根）
+    if (def.stage.eKind != m_def.stage.eKind || align::stageAxisCount(def.stage) != align::stageAxisCount(m_def.stage)) {
+        QZ_LOGW("Assembly", QStringLiteral("装配工位「%1」的运控平台在运行中被换了：要重装才跟上").arg(m_strStation));   // i18n: skip（日志）
+    }
     m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
 }
 

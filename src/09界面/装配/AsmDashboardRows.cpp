@@ -34,15 +34,23 @@ const QString& dashText() {
     return s;
 }
 
-// 20261011 ZJH 运动输出脚注：按种类说清楚目标发到哪
-QString motionNote(const assembly::AsmMotionDef& motion) {
+// 20261011 ZJH 运动输出脚注：按种类说清楚目标发到哪。20261012 ZJH Q4 评审 B-9：带上物理平台——UVW / θXY 的仿真平台存的是实轴；四轴 PLC 提第 4 根的扩展字
+QString motionNote(const assembly::AssemblyDef& def) {
+    const assembly::AsmMotionDef& motion = def.motion;                 // 20261012 ZJH 运动输出
+    const bool bPhys = def.stage.eKind != align::StageKind::Xyd;       // 20261012 ZJH 物理平台（下发的是实轴）
     switch (motion.eKind) {
     case assembly::AsmMotionKind::None:   // 20261011 ZJH 没有运动输出
         return QCoreApplication::translate("AsmDashboardRows", "没有运动输出：目标只算不发（PLC 读计算回复自己走位）");
     case assembly::AsmMotionKind::Sim:    // 20261011 ZJH 仿真平台
+        if (bPhys) return QCoreApplication::translate("AsmDashboardRows", "仿真平台：目标逆解成实轴，下发到内存里的仿真平台");
         return QCoreApplication::translate("AsmDashboardRows", "仿真平台：目标下发到内存里的 XYθ 轴位");
-    case assembly::AsmMotionKind::Plc:    // 20261011 ZJH PLC 寄存器（通用映射）
-        return QCoreApplication::translate("AsmDashboardRows", "PLC 寄存器：通道 %1，基址 B = %2").arg(motion.strChannel).arg(motion.nBase);
+    case assembly::AsmMotionKind::Plc: {  // 20261011 ZJH PLC 寄存器（通用映射）
+        QString str = QCoreApplication::translate("AsmDashboardRows", "PLC 寄存器：通道 %1，基址 B = %2").arg(motion.strChannel).arg(motion.nBase);
+        if (align::stageAxisCount(def.stage) == 4) {   // 20261012 ZJH 四轴：第 4 根在扩展字（0..47 的老布局不动）
+            str += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "第 4 根实轴在扩展字：当前 B+48..49、目标 B+52..53");
+        }
+        return str;
+    }
     }
     return QString();   // 20261011 ZJH 越界值：不说
 }
@@ -64,7 +72,8 @@ QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const As
         }
     }
     align::AxisVec cur;           // 20261011 ZJH IK(当前)
-    bool bCurOk = bHasOut && bHasCur && align::stageInverse(stage, align::Pose{c.dX, c.dY, c.dD}, &cur) == align::AlignStatus::Ok;
+    // 20261012 ZJH Q4 评审 A-3：当前位姿是正解读回来的（正解留了余量）——逆解带同样余量，平台停在允许转角边上时照算增量
+    bool bCurOk = bHasOut && bHasCur && align::stageInverse(stage, align::Pose{c.dX, c.dY, c.dD}, &cur, align::kStageReadSlackDeg) == align::AlignStatus::Ok;
     const QString strMm = QStringLiteral(" mm");  // i18n: skip（单位）
     const QString strDeg = QStringLiteral("°");   // i18n: skip（单位）
     QVector<AsmMotionRow> vecRows;   // 20261011 ZJH 每根实轴一行
@@ -122,7 +131,7 @@ QVector<AsmValueRow> asmGuidanceRows(const AsmStatusView& v) {
 }
 
 QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, QString* pNote) {
-    if (pNote) *pNote = motionNote(def.motion);   // 20261011 ZJH 脚注：目标发到哪
+    if (pNote) *pNote = motionNote(def);   // 20261011 ZJH 脚注：目标发到哪（20261012 ZJH 带物理平台）
     if (def.platform.eType != align::PlatformType::XYD) {   // 20261011 ZJH 逻辑平台不是 XYD（装配工位读入时恒为 XYD，防御）：不算数
         AsmMotionRow r;
         r.strAxis = QCoreApplication::translate("AsmDashboardRows", "平台");

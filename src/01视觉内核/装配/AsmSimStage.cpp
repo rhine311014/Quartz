@@ -5,6 +5,7 @@
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
 #include <QThread>            // 分片睡
+#include <algorithm>          // 20261012 ZJH std::clamp（构造时夹轴数）
 
 namespace quartz::assembly {
 
@@ -22,7 +23,10 @@ align::AxisVec axesOf(const align::Axis3& a) {
 
 AsmSimStage::AsmSimStage(const AsmSimDef& def) : m_axes(axesOf(def.axisStart)), m_dGain(def.dGain), m_nDelayMs(def.nDelayMs) {}
 
-AsmSimStage::AsmSimStage(const AsmSimDef& def, const align::AxisVec& start) : m_axes(start), m_dGain(def.dGain), m_nDelayMs(def.nDelayMs) {}
+AsmSimStage::AsmSimStage(const AsmSimDef& def, const align::AxisVec& start) : m_axes(start), m_dGain(def.dGain), m_nDelayMs(def.nDelayMs) {
+    // 20261012 ZJH Q4 评审 A-7：根数夹进 1–4——越界的起点会让逐轴插值写出 std::array 的边
+    m_axes.nCount = std::clamp(m_axes.nCount, 1, align::kStageAxisMax);
+}
 
 align::Axis3 AsmSimStage::axis() const {
     QMutexLocker lock(&m_mutex);                                    // 20261010 ZJH 锁

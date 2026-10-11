@@ -89,6 +89,7 @@ void AsmPlcPoller::writeCompletion(const AsmCompletion& c) {
 void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmCompletion* pResult) {
     // 20261010 ZJH ① 结果块 B+20..32（没有结果写零：上一次的结果不能残留在寄存器里被当成这一次的）
     QVector<quint16> vecRes(13, 0);   // 20261010 ZJH 6 + 6 + 1
+    QVector<quint16> vec4(2, 0);      // 20261012 ZJH Q4 评审 B-10：第 4 根实轴的两个字（四轴时写 B+50..51）
     if (pResult) {
         QVector<quint16> w;   // 20261010 ZJH 临时
         QString strEnc;       // 20261010 ZJH 编码失败原因
@@ -102,6 +103,16 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
             bEncOk = encodeAxis(pResult->axisOut, &w, &strEnc) && bEncOk;
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);
         }
+        // 20261012 ZJH Q4 评审 B-10：第 4 根与前三根同一口径——编不进 32 位就整块清零、改报计算失败（原来静默写 0 还回 OK）
+        if (bEncOk && m_nStageAxes == 4 && pResult->bHasStageAxes && pResult->stageAxes.nCount == 4) {
+            qint32 n4 = 0;   // 20261012 ZJH × 1000 的整数
+            if (scaleToInt(pResult->stageAxes.arrV[3], &n4)) {
+                putI32(&vec4, 0, n4);
+            } else {
+                bEncOk = false;
+                strEnc = QStringLiteral("第 4 根实轴 %1 编不进 32 位").arg(pResult->stageAxes.arrV[3]);   // i18n: skip（日志）
+            }
+        }
         if (pResult->bHasDev && bEncOk) {
             bEncOk = encodePose(pResult->poseDev, &w, &strEnc) && bEncOk;
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[6 + i] = w.at(i);
@@ -110,6 +121,7 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
         // 20261010 ZJH 编不进 32 位（值大得离谱）：不写半套结果，改报计算失败
         if (!bEncOk) {
             vecRes.fill(0);
+            vec4.fill(0);   // 20261012 ZJH 第 4 根一起清
             nStatus = plcmap::kStatusError;
             eErr = AsmErr::ComputeFailed;
             QZ_LOGW("Assembly", QStringLiteral("结果写不进 PLC：%1").arg(strEnc));   // i18n: skip（日志）
@@ -120,11 +132,7 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
     if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut, vecRes, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写结果失败：%1").arg(strMsg));   // i18n: skip（日志）
     // 20261011 ZJH Q4-T4 四轴 UVW：第 4 根实轴写 B+50..51（在状态字之前；没结果、编不进时写零——上一单的不能留着被当成这一单的）
     if (m_nStageAxes == 4) {
-        QVector<quint16> vec4(2, 0);   // 20261011 ZJH 两个字
-        if (pResult && nStatus != plcmap::kStatusError && pResult->bHasStageAxes && pResult->stageAxes.nCount == 4) {
-            qint32 n4 = 0;   // 20261011 ZJH × 1000 的整数
-            if (scaleToInt(pResult->stageAxes.arrV[3], &n4)) putI32(&vec4, 0, n4);
-        }
+        if (nStatus == plcmap::kStatusError) vec4.fill(0);   // 20261011 ZJH 失败的回复不带第 4 根（同 Q4-T4 口径）
         if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut4, vec4, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写第 4 根实轴失败：%1").arg(strMsg));   // i18n: skip（日志）
     }
     // 20261010 ZJH ② 错误码与回显 B+11..12

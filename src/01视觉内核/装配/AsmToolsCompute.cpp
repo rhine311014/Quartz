@@ -308,22 +308,20 @@ abi::ToolStatus AsmMotionOutTool::run(abi::ToolContext& ctx) {
     const AsmErr e = asmMotionOut(r.world, r.solved, &o, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
     // 20261011 ZJH Q4-T4 实轴：IK(A) 与 IK(A) − IK(a0)。转不到（UVW 转角超出允许）判 NG（同超限，裁定 Q4-R5）：虚拟 A 照样写出（看得见要走到哪），
-    // 实轴字段不写——PLC 看状态 3 就不走；也不写回引擎变量的「最近一次输出」
+    // 实轴字段不写——PLC 看状态 3 就不走（中枢对 UVW / θXY 的结果块写零，评审 B-3）。
+    // 20261012 ZJH Q4 评审 X-1（A-1 / B-2）：照样写回引擎变量的「最近一次输出」——与闭环、与 XYθ 判定超限 NG 同口径；
+    // 不写的话看板、阶段板列的还是上一单的 A 与两单混算的增量，「转不到」那一行出不来
     AsmStageOut st;
     const AsmErr eStage = asmStageOut(pRt->def().stage, o.axisAbsolute, r.world.a0, &st, &strWhy);
     if (eStage != AsmErr::None) {
-        AsmFields fVirtual = asmMotionFields(r.world, o, AsmStageOut{});   // 20261011 ZJH 只要虚拟那几个字段
-        const QStringList lstKeys = fVirtual.keys();
-        for (const QString& strKey : lstKeys) {
-            if (strKey.startsWith(QStringLiteral("stage"))) fVirtual.remove(strKey);   // 20261011 ZJH 实轴字段一个都不留
-        }
-        asmPutFields(ctx, fVirtual);
+        asmPutFields(ctx, asmMotionFieldsVirtual(r.world, o));   // 20261011 ZJH 只要虚拟那几个字段（20261012 ZJH 与重放同一套，评审 A-8）
         capScope.setReplay(r);
+        noteComputeOutput(*pRt, o);   // 20261012 ZJH Q4 评审 X-1：照样写回引擎变量（界面据此出「转不到」一行）
         return eStage == AsmErr::OverRun ? done(ctx, eStage, strWhy) : fail(ctx, eStage, strWhy);
     }
     asmPutFields(ctx, asmMotionFields(r.world, o, st));   // 20261011 ZJH 输出（D 轴单位按驱动方式；实轴目标与增量）
     capScope.setReplay(r);                                  // 20261011 ZJH 重放从求解结果起算
-    noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（PLC 计算回复、界面都取它）
+    noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（界面与落盘取它；PLC 回复取本节点的字段）
     return done(ctx, AsmErr::None, QString());
 }
 

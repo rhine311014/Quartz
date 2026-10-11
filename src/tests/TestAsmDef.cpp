@@ -279,6 +279,7 @@ TEST_CASE("Q2a-T6 装配定义（Q1 M11）：PLC 基址上界——映射占的�
     u.stage.eKind = quartz::align::StageKind::Uvw;
     u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
     u.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    u.motion.eKind = AsmMotionKind::Sim;            // 20261012 ZJH Q4 评审 A-10：UVW 要有运动输出（基址上界照样核）
     u.motion.nBase = 65535 - (plcmap::kSpan4 - 1);   // 20261011 ZJH 最后一个扩展字正好落在 65535：合法
     CHECK(why(u).isEmpty());
     u.motion.nBase += 1;
@@ -512,6 +513,7 @@ TEST_CASE("Q4-T2 装配定义：UVW 往返——构型、滑块、各轴连接�
     AssemblyDef d4 = twoPointDef();
     d4.stage = d.stage;
     d4.platform = d.platform;
+    d4.motion.eKind = AsmMotionKind::Sim;   // 20261012 ZJH Q4 评审 A-10：UVW 要有运动输出
     CHECK(why(d4).isEmpty());
 }
 
@@ -563,6 +565,7 @@ TEST_CASE("Q4-T2 装配定义：UVW / θXY 校验点名——σ 非 ±1 点名�
     d.stage.eKind = quartz::align::StageKind::Uvw;
     d.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
     d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    d.motion.eKind = AsmMotionKind::Sim;   // 20261012 ZJH Q4 评审 A-10：UVW 要有运动输出
     REQUIRE(why(d).isEmpty());
     AssemblyDef e = d;
     e.stage.uvw.arrAxis[1].nSigma = 0;   // 20261011 ZJH X2 的 σ
@@ -584,7 +587,28 @@ TEST_CASE("Q4-T2 装配定义：UVW / θXY 校验点名——σ 非 ±1 点名�
     AssemblyDef t = twoPointDef();
     t.stage.eKind = quartz::align::StageKind::Dxy;
     t.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    t.motion.eKind = AsmMotionKind::Sim;   // 20261012 ZJH Q4 评审 A-10：θXY 要有运动输出
     REQUIRE(why(t).isEmpty());
     t.stage.dxySign.nY = 0;              // 20261011 ZJH θXY 轴向只收 ±1
     CHECK(why(t).contains(QStringLiteral("Y 轴")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（A-10）
+// ============================================================================
+
+TEST_CASE("Q4R-A10 装配定义：UVW / θXY 工位要有运动输出（仿真或 PLC）——没有运动输出时拍照轴位按 0 算，非线性平台的实轴目标只在虚拟零位拍照时才对；XYθ 照旧可以没有") {
+    AssemblyDef d = twoPointDef();   // 20261012 ZJH 合法位置表
+    d.stage.eKind = quartz::align::StageKind::Uvw;
+    d.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    d.motion.eKind = AsmMotionKind::Sim;
+    REQUIRE(why(d).isEmpty());
+    d.motion.eKind = AsmMotionKind::None;
+    CHECK(why(d).contains(QStringLiteral("运动输出")));
+    d.stage.eKind = quartz::align::StageKind::Dxy;
+    d.stage.dxySign = quartz::align::AxisSign{1, 1, 1};
+    CHECK(why(d).contains(QStringLiteral("运动输出")));
+    d.stage.eKind = quartz::align::StageKind::Xyd;
+    CHECK(why(d).isEmpty());
 }

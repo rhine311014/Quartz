@@ -530,3 +530,56 @@ TEST_CASE("Q4-T4 实轴输出：XYθ 实轴 = A、增量 = A − a0；UVW 实轴
     CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 12.0}, Axis3{0.0, 0.0, 0.0}, &bad, &strWhy) == AsmErr::OverRun);
     CHECK(strWhy.contains(QStringLiteral("允许")));
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（A-3 / A-5 / B-11）
+// ============================================================================
+
+TEST_CASE("Q4R-A5 实轴输出的报错：拍照时位姿转不到说「拍照时」不说「目标」；转角显示 4 位小数；读回余量内的拍照位姿照算增量") {
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    uvw.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    AsmStageOut st;
+    QString strWhy;
+    // 20261012 ZJH 起点 10.5° 超出允许 10°（读回余量 0.01° 之外）
+    CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 5.0}, Axis3{0.0, 0.0, 10.5}, &st, &strWhy) == AsmErr::OverRun);
+    INFO(strWhy.toStdString());
+    CHECK(strWhy.contains(QStringLiteral("拍照时")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("目标转角")));
+    // 20261012 ZJH 目标 10.0004°：显示 4 位小数（不会出现「10.000° 超出 ±10.000°」）
+    CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 10.0004}, Axis3{0.0, 0.0, 5.0}, &st, &strWhy) == AsmErr::OverRun);
+    CHECK(strWhy.contains(QStringLiteral("10.0004")));
+    // 20261012 ZJH 起点 10.005°（读回余量内：平台在边上、正解读回来略超）：照算增量
+    REQUIRE_MESSAGE(asmStageOut(uvw, Axis3{0.0, 0.0, 9.0}, Axis3{0.0, 0.0, 10.005}, &st, &strWhy) == AsmErr::None, strWhy.toStdString());
+    CHECK(st.inc.nCount == 3);
+}
+
+TEST_CASE("Q4R-B11 闭环回复的轴位：收敛时最后算出的 A 刚越过允许转角 → 退回最后一次下发的目标（实轴 = 它的逆解）；没收敛、没下发过照旧不写实轴；XYθ 原样") {
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    uvw.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    const Axis3 last{0.1, 0.2, 10.002};   // 20261012 ZJH 收敛那一轮算出的 A（比当前多出精度内的 0.004°）
+    const Axis3 sent{0.1, 0.2, 9.998};    // 20261012 ZJH 最后一次下发的目标（平台就在这里）
+    AsmLoopReplyAxes r = asmLoopReplyAxes(uvw, last, true, true, sent);
+    REQUIRE(r.bHasStage);
+    CHECK(r.bFellBack);
+    CHECK(r.axis.dD == sent.dD);
+    quartz::align::AxisVec ik;
+    REQUIRE(quartz::align::stageInverse(uvw, quartz::align::Pose{sent.dX, sent.dY, sent.dD}, &ik) == quartz::align::AlignStatus::Ok);
+    REQUIRE(r.stage.target.nCount == 3);
+    for (int i = 0; i < 3; ++i) CHECK(r.stage.target.arrV[static_cast<std::size_t>(i)] == ik.arrV[static_cast<std::size_t>(i)]);
+    r = asmLoopReplyAxes(uvw, last, false, true, sent);   // 20261012 ZJH 没收敛：照旧（转不到不写实轴）
+    CHECK_FALSE(r.bHasStage);
+    CHECK_FALSE(r.bFellBack);
+    CHECK(r.axis.dD == last.dD);
+    r = asmLoopReplyAxes(uvw, last, true, false, sent);   // 20261012 ZJH 没下发过：没有可退的
+    CHECK_FALSE(r.bHasStage);
+    r = asmLoopReplyAxes(uvw, Axis3{0.1, 0.2, 3.0}, true, true, sent);   // 20261012 ZJH 转得到：照旧取 A
+    REQUIRE(r.bHasStage);
+    CHECK_FALSE(r.bFellBack);
+    CHECK(r.axis.dD == 3.0);
+    r = asmLoopReplyAxes(quartz::align::StageParam{}, last, true, true, sent);   // 20261012 ZJH XYθ：原样
+    REQUIRE(r.bHasStage);
+    CHECK_FALSE(r.bFellBack);
+    CHECK(r.stage.target.arrV[2] == last.dD);
+}

@@ -149,8 +149,9 @@ bool finite(double d) { return std::isfinite(d); }
 bool poseFinite(const Pose& p) { return finite(p.dX) && finite(p.dY) && finite(p.dDeg); }
 
 // 20261011 ZJH UVW 逆解（参数已校验）
-AlignStatus uvwInverse(const UvwParam& u, const Pose& pose, AxisVec* pOut) {
-    if (std::fabs(pose.dDeg) > u.dMaxDeg + kAngleSlackDeg) return AlignStatus::OutOfRange;   // 20261011 ZJH 奇点防护（X-05【修】）
+AlignStatus uvwInverse(const UvwParam& u, const Pose& pose, AxisVec* pOut, double dSlackDeg) {
+    // 20261011 ZJH 奇点防护（X-05【修】）。20261012 ZJH Q4 评审 A-3：dSlackDeg = 读回来的位姿多收的余量（下发目标为 0）
+    if (std::fabs(pose.dDeg) > u.dMaxDeg + kAngleSlackDeg + dSlackDeg) return AlignStatus::OutOfRange;
     const double dX = pose.dX;                       // 20261011 ZJH 算法方向 x = X0
     const double dY = -pose.dY;                      // 20261011 ZJH y = −Y0（算法方向 Y 向上）
     const double dTh = -pose.dDeg * kPiBv / 180.0;   // 20261011 ZJH θ = −D0·π̃/180（逆时针为正；BV 截断 π）
@@ -167,7 +168,7 @@ AlignStatus uvwInverse(const UvwParam& u, const Pose& pose, AxisVec* pOut) {
 }
 
 // 20261011 ZJH UVW 正解（参数已校验、轴数与有限性已核）
-AlignStatus uvwForward(const UvwParam& u, const AxisVec& axes, Pose* pOut) {
+AlignStatus uvwForward(const UvwParam& u, const AxisVec& axes, Pose* pOut, StageForwardDiag* pDiag) {
     const int nCount = uvwAxisCount(u.eLayout);   // 20261011 ZJH 轴数
     std::array<double, kStageAxisMax> arrU{};     // 20261011 ZJH 乘过 σ 的读数（算法方向）
     for (int i = 0; i < nCount; ++i) {
@@ -185,7 +186,7 @@ AlignStatus uvwForward(const UvwParam& u, const AxisVec& axes, Pose* pOut) {
     double dTh = 0.0;                         // 20261011 ZJH 选中的转角（弧度，算法方向）
     for (double d : vecRoots) {
         const double dDeg = std::fabs(d) * 180.0 / kPiBv;   // 20261011 ZJH |D0|（度）
-        if (dDeg > u.dMaxDeg + kAngleSlackDeg) continue;     // 20261011 ZJH 超出允许转角的不要
+        if (dDeg > u.dMaxDeg + kStageReadSlackDeg) continue;   // 20261011 ZJH 超出允许转角的不要（20261012 ZJH Q4 评审 A-3：读数量化与伺服跟随留余量）
         if (!bHave || std::fabs(d) < std::fabs(dTh)) dTh = d;
         bHave = true;
     }
@@ -201,18 +202,22 @@ AlignStatus uvwForward(const UvwParam& u, const AxisVec& axes, Pose* pOut) {
     // 20261011 ZJH 同类方程之间的分歧（最大 − 最小）：四轴时 = 第四根轴的实测与由其余三根推出的值之差。
     // 不能拿最小二乘之后的残差判——平均会把 Y2 的偏差平分到两根 Y 类轴上，残差只剩一半
     double dMinA = 0.0, dMaxA = 0.0, dMinB = 0.0, dMaxB = 0.0;
+    int arrIdxA[kStageAxisMax] = {-1, -1, -1, -1};   // 20261012 ZJH Q4 评审 A-5：两类轴各自的下标（点名矛盾的那一类）
+    int arrIdxB[kStageAxisMax] = {-1, -1, -1, -1};
     for (int i = 0; i < nCount; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const Vec2& a = u.arrAxis[k].vLink;     // 20261011 ZJH 连接点
         const bool bMoving = (u.eSlider == UvwSlider::Moving);
         if (uvwAxisDir(u.eLayout, i) == AxisDir::X) {
             const double dAi = bMoving ? arrU[k] - (dC - 1.0) * a.dX + dS * a.dY : arrU[k] - dK * a.dX + dT * a.dY;   // 20261011 ZJH A_i
+            arrIdxA[nX] = i;                         // 20261012 ZJH 记下标
             dMinA = (nX == 0) ? dAi : std::min(dMinA, dAi);
             dMaxA = (nX == 0) ? dAi : std::max(dMaxA, dAi);
             dSumA += dAi;
             ++nX;
         } else {
             const double dBj = bMoving ? arrU[k] - dS * a.dX - (dC - 1.0) * a.dY : arrU[k] - dT * a.dX - dK * a.dY;   // 20261011 ZJH B_j
+            arrIdxB[nY] = i;                         // 20261012 ZJH 记下标
             dMinB = (nY == 0) ? dBj : std::min(dMinB, dBj);
             dMaxB = (nY == 0) ? dBj : std::max(dMaxB, dBj);
             dSumB += dBj;
@@ -220,7 +225,15 @@ AlignStatus uvwForward(const UvwParam& u, const AxisVec& axes, Pose* pOut) {
         }
     }
     // 20261011 ZJH 四轴：读数矛盾超门限就不解（三轴时按构造没有分歧：定转角的那对 A 相等、Y 类只有一根）
-    if (nCount == 4 && !(std::max(dMaxA - dMinA, dMaxB - dMinB) <= u.dAgreeMm)) return AlignStatus::Inconsistent;   // 20261011 ZJH NaN 也落这里
+    if (nCount == 4 && !(std::max(dMaxA - dMinA, dMaxB - dMinB) <= u.dAgreeMm)) {   // 20261011 ZJH NaN 也落这里
+        if (pDiag) {   // 20261012 ZJH Q4 评审 A-5：分歧大的那一类点名（四轴时定转角那对的分歧按构造为 0，矛盾落在另一类）
+            const bool bB = (dMaxB - dMinB) >= (dMaxA - dMinA);
+            pDiag->dSpreadMm = bB ? dMaxB - dMinB : dMaxA - dMinA;
+            pDiag->nAxisA = bB ? arrIdxB[0] : arrIdxA[0];
+            pDiag->nAxisB = bB ? arrIdxB[1] : arrIdxA[1];
+        }
+        return AlignStatus::Inconsistent;
+    }
     const double dMeanA = dSumA / nX;   // 20261011 ZJH 构型保证两类轴都至少一根
     const double dMeanB = dSumB / nY;
     double dX = 0.0, dY = 0.0;          // 20261011 ZJH 算法方向的平移
@@ -308,6 +321,16 @@ void stageThetaPair(const StageParam& param, int* pnFirst, int* pnSecond) {
     if (pnSecond) *pnSecond = nB;
 }
 
+double stageTurningPointDeg(const StageParam& param) {
+    if (param.eKind != StageKind::Uvw || !uvwLayoutKnown(param.uvw.eLayout)) return -1.0;   // 20261012 ZJH 不是 UVW：没有这一说
+    const UvwParam& u = param.uvw;
+    int nA = 0, nB = 1;   // 20261012 ZJH 定转角的那对轴
+    uvwThetaPair(u.eLayout, &nA, &nB);
+    double dP = 0.0, dQ = 0.0;
+    pairCoeffs(uvwAxisDir(u.eLayout, nA), u.arrAxis[static_cast<std::size_t>(nA)].vLink, u.arrAxis[static_cast<std::size_t>(nB)].vLink, &dP, &dQ);
+    return turningPointDeg(u.eSlider, dP, dQ);   // 20261012 ZJH |θ*|（度）
+}
+
 AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis, StageParamIssue* peIssue) {
     // 20261011 ZJH 统一的失败出口：写问题轴与问题种类
     auto bad = [pnBadAxis, peIssue](int nAxis, StageParamIssue eIssue) {
@@ -335,7 +358,7 @@ AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis, StagePar
     if (!uvwLayoutKnown(u.eLayout)) return bad(-1, StageParamIssue::Layout);                                       // 20261011 ZJH 构型
     if (u.eSlider != UvwSlider::Fixed && u.eSlider != UvwSlider::Moving) return bad(-1, StageParamIssue::Slider);  // 20261011 ZJH 滑块
     if (!(u.dMaxDeg > 0.0 && u.dMaxDeg <= kUvwMaxDegLimit)) return bad(-1, StageParamIssue::MaxDeg);               // 20261011 ZJH 允许转角 (0, 45]（NaN 也拒）
-    if (!(u.dAgreeMm > 0.0 && u.dAgreeMm <= kUvwAgreeMmLimit)) return bad(-1, StageParamIssue::AgreeMm);           // 20261011 ZJH 四轴门限 (0, 10]
+    if (!(u.dAgreeMm >= kUvwAgreeMmMin && u.dAgreeMm <= kUvwAgreeMmLimit)) return bad(-1, StageParamIssue::AgreeMm);   // 20261011 ZJH 四轴门限（20261012 ZJH Q4 评审 A-4：[0.005, 10]）
     const int nCount = uvwAxisCount(u.eLayout);   // 20261011 ZJH 轴数
     for (int i = 0; i < nCount; ++i) {
         const UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];
@@ -346,9 +369,11 @@ AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis, StagePar
     uvwThetaPair(u.eLayout, &nA, &nB);
     double dP = 0.0, dQ = 0.0;
     pairCoeffs(uvwAxisDir(u.eLayout, nA), u.arrAxis[static_cast<std::size_t>(nA)].vLink, u.arrAxis[static_cast<std::size_t>(nB)].vLink, &dP, &dQ);
-    if (std::hypot(dP, dQ) < kTiny) return bad(nB, StageParamIssue::PairDegenerate);   // 20261011 ZJH 两连接点重合：定不出转角
-    // 20261011 ZJH 正解唯一：转折点要落在允许转角之外（否则同一组读数在允许转角里对应两个转角）
-    if (turningPointDeg(u.eSlider, dP, dQ) <= u.dMaxDeg) return bad(nB, StageParamIssue::NotUnique);
+    // 20261011 ZJH 两连接点重合：定不出转角。20261012 ZJH Q4 评审 A-9：判据从 1e-12 mm 改成工程量 kUvwPairMinMm（再近转角对读数太不敏感）
+    if (!(std::hypot(dP, dQ) >= kUvwPairMinMm)) return bad(nB, StageParamIssue::PairDegenerate);
+    // 20261011 ZJH 正解唯一：转折点要落在允许转角之外（否则同一组读数在允许转角里对应两个转角）。
+    // 20261012 ZJH Q4 评审 A-9：留余量——要超过 允许转角 + max(允许转角, 5°)：平台被推过允许转角、越过转折点时，镜像根不会落回允许转角里冒充
+    if (turningPointDeg(u.eSlider, dP, dQ) <= u.dMaxDeg + std::max(u.dMaxDeg, kUvwUniqueMarginDeg)) return bad(nB, StageParamIssue::NotUnique);
     return AlignStatus::Ok;   // 20261011 ZJH 合法
 }
 
@@ -356,8 +381,9 @@ AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis, StagePar
 // 20261011 ZJH 正逆解与轴增量
 // ---------------------------------------------------------------------------
 
-AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOut) {
+AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOut, double dSlackDeg) {
     if (!pOut || !poseFinite(pose)) return AlignStatus::InvalidArgument;               // 20261011 ZJH 输出空 / 输入非有限
+    if (!(dSlackDeg >= 0.0) || !finite(dSlackDeg)) return AlignStatus::InvalidArgument;   // 20261012 ZJH Q4 评审 A-3：余量非负有限（NaN 也拒）
     if (validateStageParam(param) != AlignStatus::Ok) return AlignStatus::InvalidArgument;   // 20261011 ZJH 参数非法
     switch (param.eKind) {
     case StageKind::Xyd: {                         // 20261011 ZJH XYθ：实轴就是虚拟轴
@@ -377,12 +403,12 @@ AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOu
         return AlignStatus::Ok;
     }
     case StageKind::Uvw:
-        return uvwInverse(param.uvw, pose, pOut);   // 20261011 ZJH UVW
+        return uvwInverse(param.uvw, pose, pOut, dSlackDeg);   // 20261011 ZJH UVW（20261012 ZJH 带余量；θXY / XYθ 没有允许转角，余量不起作用）
     }
     return AlignStatus::InvalidArgument;   // 20261011 ZJH 不认得的构型（validate 已拦，防御）
 }
 
-AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOut) {
+AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOut, StageForwardDiag* pDiag) {
     if (!pOut) return AlignStatus::InvalidArgument;                                          // 20261011 ZJH 输出空
     if (validateStageParam(param) != AlignStatus::Ok) return AlignStatus::InvalidArgument;   // 20261011 ZJH 参数非法
     const int nCount = stageAxisCount(param);                                                // 20261011 ZJH 应有的轴数
@@ -405,7 +431,7 @@ AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOu
         return AlignStatus::Ok;
     }
     case StageKind::Uvw:
-        return uvwForward(param.uvw, axes, pOut);   // 20261011 ZJH UVW
+        return uvwForward(param.uvw, axes, pOut, pDiag);   // 20261011 ZJH UVW（20261012 ZJH 矛盾时写诊断）
     }
     return AlignStatus::InvalidArgument;   // 20261011 ZJH 不认得的构型（防御）
 }

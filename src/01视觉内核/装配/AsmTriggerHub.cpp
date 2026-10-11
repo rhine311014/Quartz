@@ -272,6 +272,12 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出残差：不回 OK").arg(trunk::kRecheck);
         }
+        // 20261012 ZJH Q4 评审 B-3：UVW / θXY 的结果块写的是实轴——没有齐全的实轴（转不到判 NG、配置错、根数不符）时连虚拟 A 也不交给轮询器，
+        // 结果块写零；否则 NG / 失败的回复会把虚拟 (x, y, D) 当 X1 / X2 / Y 写进 B+20..25（同一组字的含义随 NG 的原因变）
+        if (def.stage.eKind != align::StageKind::Xyd && (!c.bHasStageAxes || c.stageAxes.nCount != align::stageAxisCount(def.stage))) {
+            c.bHasStageAxes = false;
+            c.bHasAxis = false;
+        }
         if (c.bOk) c.eErr = AsmErr::None;   // 20261010 ZJH 通过：没有错误码
         break;
     }

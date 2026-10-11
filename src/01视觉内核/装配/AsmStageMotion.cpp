@@ -22,6 +22,16 @@ QString num3(double d) {
     return QString::number(d, 'f', 3).replace(QLatin1Char('-'), QStringLiteral("−"));
 }
 
+// 20261012 ZJH Q4 评审 A-5：转角的显示（4 位小数）——贴着允许转角时 3 位会写成「10.000° 超出 ±10.000°」
+QString deg4(double d) {
+    return QString::number(d, 'f', 4).replace(QLatin1Char('-'), QStringLiteral("−"));
+}
+
+// 20261012 ZJH 允许转角的显示（现场填的数，按原样短写：10 → 「10」、2.5 → 「2.5」）
+QString limitDeg(double d) {
+    return QString::number(d, 'g', 6);
+}
+
 }   // namespace
 
 AsmStageMotion::AsmStageMotion(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage) : m_pDrive(std::move(pDrive)), m_stage(stage) {}
@@ -51,9 +61,10 @@ bool AsmStageMotion::currentAxis(align::Axis3* pOut, QString* pErr) {
     align::AxisVec axes;   // 20261011 ZJH 实轴读数
     if (!m_pDrive->readAxes(&axes, pErr)) return false;
     align::Pose pose;      // 20261011 ZJH 正解出的虚拟位姿
-    const align::AlignStatus e = align::stageForward(m_stage, axes, &pose);
+    align::StageForwardDiag diag;   // 20261012 ZJH Q4 评审 A-5：四轴矛盾时点名矛盾的那两根与差值
+    const align::AlignStatus e = align::stageForward(m_stage, axes, &pose, &diag);
     if (e != align::AlignStatus::Ok) {   // 20261011 ZJH 读数与机构对不上：读轴失败（拍照随之失败）
-        if (pErr) *pErr = asmStageForwardError(m_stage, axes, e);
+        if (pErr) *pErr = asmStageForwardError(m_stage, axes, e, &diag);
         return false;
     }
     if (pOut) *pOut = align::Axis3{pose.dX, pose.dY, pose.dDeg};
@@ -69,12 +80,16 @@ QString asmAxesText(const align::StageParam& stage, const align::AxisVec& axes) 
     return lst.join(QLatin1Char(' '));
 }
 
-QString asmStageInverseError(const align::StageParam& stage, const align::Pose& pose, align::AlignStatus eStatus) {
+QString asmStageInverseError(const align::StageParam& stage, const align::Pose& pose, align::AlignStatus eStatus, bool bStartPose) {
     const QString strKind = kindName(stage);   // 20261011 ZJH 构型名
     switch (eStatus) {
     case align::AlignStatus::OutOfRange:
+        if (bStartPose) {   // 20261012 ZJH Q4 评审 A-5：起点（拍照时的位姿）转不到——算不出本次实轴增量，不是目标的事
+            return QCoreApplication::translate("AsmStageMotion", "%1 逆解：拍照时的平台转角 %2° 超出允许的 ±%3°（算不出本次实轴增量）")
+                .arg(strKind, deg4(pose.dDeg), limitDeg(stage.uvw.dMaxDeg));
+        }
         return QCoreApplication::translate("AsmStageMotion", "%1 逆解：目标转角 %2° 超出允许的 ±%3°（平台转不到）")
-            .arg(strKind, num3(pose.dDeg), num3(stage.uvw.dMaxDeg));
+            .arg(strKind, deg4(pose.dDeg), limitDeg(stage.uvw.dMaxDeg));
     case align::AlignStatus::InvalidArgument:
         return QCoreApplication::translate("AsmStageMotion", "%1 逆解：平台参数不合法或目标位姿不是有限数（%2, %3, %4°）")
             .arg(strKind, num3(pose.dX), num3(pose.dY), num3(pose.dDeg));
@@ -84,7 +99,7 @@ QString asmStageInverseError(const align::StageParam& stage, const align::Pose& 
     return QCoreApplication::translate("AsmStageMotion", "%1 逆解失败（%2, %3, %4°）").arg(strKind, num3(pose.dX), num3(pose.dY), num3(pose.dDeg));
 }
 
-QString asmStageForwardError(const align::StageParam& stage, const align::AxisVec& axes, align::AlignStatus eStatus) {
+QString asmStageForwardError(const align::StageParam& stage, const align::AxisVec& axes, align::AlignStatus eStatus, const align::StageForwardDiag* pDiag) {
     const QString strKind = kindName(stage);           // 20261011 ZJH 构型名
     const QString strAxes = asmAxesText(stage, axes);  // 20261011 ZJH 读数
     int nFirst = -1, nSecond = -1;                     // 20261011 ZJH 定转角的那对轴
@@ -95,8 +110,13 @@ QString asmStageForwardError(const align::StageParam& stage, const align::AxisVe
     case align::AlignStatus::NoSolution:
         return QCoreApplication::translate("AsmStageMotion", "%1 正解无解：%2、%3 的读数之差超出机构几何（%4）").arg(strKind, strA, strB, strAxes);
     case align::AlignStatus::OutOfRange:
-        return QCoreApplication::translate("AsmStageMotion", "%1 正解：平台转角超出允许的 ±%2°（%3）").arg(strKind, num3(stage.uvw.dMaxDeg), strAxes);
+        return QCoreApplication::translate("AsmStageMotion", "%1 正解：平台转角超出允许的 ±%2°（%3）").arg(strKind, limitDeg(stage.uvw.dMaxDeg), strAxes);
     case align::AlignStatus::Inconsistent:
+        if (pDiag && pDiag->nAxisA >= 0 && pDiag->nAxisB >= 0) {   // 20261012 ZJH Q4 评审 A-5：点名矛盾的那两根与差值（分得清是不是量化级别的差）
+            return QCoreApplication::translate("AsmStageMotion", "%1 四轴读数互相矛盾：%2、%3 差 %4 mm，超过门限 %5 mm（%6）")
+                .arg(strKind, QString::fromStdString(align::stageAxisName(stage, pDiag->nAxisA)), QString::fromStdString(align::stageAxisName(stage, pDiag->nAxisB)),
+                     num3(pDiag->dSpreadMm), num3(stage.uvw.dAgreeMm), strAxes);
+        }
         return QCoreApplication::translate("AsmStageMotion", "%1 四轴读数互相矛盾，超过 %2 mm（%3）").arg(strKind, num3(stage.uvw.dAgreeMm), strAxes);
     case align::AlignStatus::InvalidArgument:
         return QCoreApplication::translate("AsmStageMotion", "%1 正解：平台参数不合法、实轴个数不对或读数不是有限数（%2）").arg(strKind, strAxes);

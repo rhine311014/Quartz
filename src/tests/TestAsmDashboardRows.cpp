@@ -301,3 +301,30 @@ TEST_CASE("Q3-T5 生产网格只摆有图的格：装配工位（节拍帧）与
     CHECK(asmGridShowsStation(sol.stations.at(3)));         // 20261011 ZJH 位置工位
     CHECK_FALSE(asmGridShowsStation(sol.stations.at(4)));   // 20261011 ZJH 记录工位
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（B-9）
+// ============================================================================
+
+TEST_CASE("Q4R-B9 看板运动输出脚注：UVW 仿真说「实轴」不说「XYθ 轴位」；四轴 PLC 提第 4 根的扩展字地址") {
+    assembly::AssemblyDef def;
+    def.stage.eKind = align::StageKind::Uvw;
+    def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
+    def.platform.sign = align::AxisSign{1, 1, 1};
+    def.motion.eKind = assembly::AsmMotionKind::Sim;
+    AsmStatusView v;
+    QString strNote;
+    asmMotionRows(def, v, &strNote);
+    INFO(strNote.toStdString());
+    CHECK_FALSE(strNote.contains(QStringLiteral("XYθ 轴位")));
+    CHECK(strNote.contains(QStringLiteral("实轴")));
+    def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y1Y2);
+    def.motion.eKind = assembly::AsmMotionKind::Plc;
+    def.motion.strChannel = QStringLiteral("plc1");
+    def.motion.nBase = 100;
+    asmMotionRows(def, v, &strNote);
+    CHECK(strNote.contains(QStringLiteral("B+48")));
+    def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);   // 20261012 ZJH 三轴 PLC：不提扩展字
+    asmMotionRows(def, v, &strNote);
+    CHECK_FALSE(strNote.contains(QStringLiteral("B+48")));
+}

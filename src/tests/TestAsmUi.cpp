@@ -2086,6 +2086,7 @@ int scenarioWizardUvw() {
     expect(pWiz->pressPlatformUi(QStringLiteral("uvw")), "press UVW");
     pump(200);
     expect(pWiz->uvwBoxVisible(), "UVW box shown");
+    expect(!pWiz->uvwSpinsTrackKeys(), "UVW spin boxes take effect on Enter / focus-out, not on every key");   // 20261012 ZJH Q4 评审 B-7
     expect(pWiz->signButtonText(0).isEmpty(), "sign buttons hidden for UVW");
     expect(pWiz->setUvwLayoutUi(quartz::align::UvwLayout::XY1Y2), "layout XY1Y2");
     pump(100);
@@ -2120,8 +2121,45 @@ int scenarioWizardUvw() {
     pump(1500);   // 20261011 ZJH 停手 0.8 s 生效
     pNew = pRig->sol.station(QStringLiteral("装配2"));
     expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.stage.eKind == quartz::align::StageKind::Dxy, "solution switched to θXY");
+    expect(pWiz->messageText().contains(QStringLiteral("重标")), "platform changed after creation: hint to redo calibration", pWiz->messageText());   // 20261012 ZJH Q4 评审 B-12
     expect(!pWiz->pressPlatformUi(QStringLiteral("robot")), "robot greyed (Q9)");
     expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261012 ZJH Q4 评审 B-1 场景 dash4：看板控件按实轴根数摆运动输出——四轴 UVW 第 4 行（Y2）也列；XYθ 照旧三行
+int scenarioDash4() {
+    qa::AssemblyDef def;   // 20261012 ZJH 四轴 UVW、仿真
+    def.stage.eKind = quartz::align::StageKind::Uvw;
+    def.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    def.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    def.motion.eKind = qa::AsmMotionKind::Sim;
+    AsmStatusView v;   // 20261012 ZJH 算过、拍过照（有 Mark = 当前轴位有效）
+    v.vars.bHasOutput = true;
+    v.vars.axisOutput = quartz::align::Axis3{1.2, -0.7, 0.3};
+    v.vars.axisCurrent = quartz::align::Axis3{1.1, -0.75, 0.1};
+    v.vars.mapTargets.insert(1, qa::AsmMark());
+    AssemblyHooks hooks;   // 20261012 ZJH 只接状态
+    hooks.fnStatus = [v](const QString&) { return v; };
+    auto* pDash = new AsmDashboard();   // 20261012 ZJH 故意不释放（_Exit 退出）
+    pDash->setHooks(hooks);
+    pDash->setStation(QStringLiteral("装配1"), def);
+    pDash->resize(420, 1000);
+    pDash->show();
+    pump(200);
+    pDash->refreshNow();
+    pump(100);
+    const QStringList lst = pDash->motionTexts();
+    expect(lst.size() == 4, "four motion rows for X1X2Y1Y2", lst.join(QLatin1Char('|')));
+    expect(lst.size() == 4 && lst.at(3).startsWith(QStringLiteral("Y2")), "fourth row is Y2", lst.join(QLatin1Char('|')));
+    qa::AssemblyDef dx = def;   // 20261012 ZJH XYθ：三行
+    dx.stage = quartz::align::StageParam{};
+    dx.platform.sign = quartz::align::AxisSign{};
+    pDash->setStation(QStringLiteral("装配1"), dx);
+    pDash->refreshNow();
+    pump(100);
+    const QStringList lst3 = pDash->motionTexts();
+    expect(lst3.size() == 3, "three motion rows for XYθ", lst3.join(QLatin1Char('|')));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2199,6 +2237,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
+    else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2335,4 +2374,12 @@ TEST_CASE("Q4-T6 向导第 1 步选运控平台：点 UVW 参数区露、轴向�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizarduvw")));
+}
+
+TEST_CASE("Q4R-B1 看板控件按实轴根数摆运动输出：四轴 UVW 四行（第 4 行 Y2）、XYθ 三行") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("dash4"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS dash4")));
 }

@@ -527,3 +527,59 @@ TEST_CASE("Q4-T5 物理平台：拍照时实轴读数与机构对不上（正解
     CHECK(pNode->strErr.contains(QStringLiteral("正解")));
     CHECK(rig.pPort->snaps() == 0);   // 20261011 ZJH 读轴就失败了：一张都没拍
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（X-1 = A-1 / B-2；A-2）
+// ============================================================================
+
+TEST_CASE("Q4R-X1 「计算」转不到（UVW 目标转角超出允许）：判 NG（8）且照样写回引擎变量的最近一次输出——看板据此出「转不到」一行，不留上一单的数") {
+    using quartz::align::StageKind;
+    using quartz::align::UvwLayout;
+    using quartz::align::UvwSlider;
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stageOf(StageKind::Uvw, UvwLayout::X1X2Y, UvwSlider::Fixed));
+    rig.def.limits.dMaxD = 20.0;   // 20261012 ZJH 超限放宽到 20°：靠允许转角（10°）兜底（评审 A 的场景）
+    rig.def.limits.dMinD = -20.0;
+    rig.pRt->setDef(rig.def);
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    REQUIRE(rig.run(AsmAction::Compute).bOk);
+    CHECK(std::fabs(rig.pRt->vars().snapshot().axisOutput.dD) < 2.0);   // 20261012 ZJH 第一单正常
+    rig.scene.setupPoints(2, 0.3, -0.2, 12.0);   // 20261012 ZJH 第二单：产品转了 12°
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Compute, &t);
+    CHECK(t.scalar(trunk::kMotionOut + QStringLiteral(".err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+    CHECK(std::fabs(rig.pRt->vars().snapshot().axisOutput.dD) > 10.0);   // 20261012 ZJH 写回了这一单的 A（转 −12°；原来留着上一单的 −0.8° 左右）
+}
+
+TEST_CASE("Q4R-A2 标定走位先把全部走位点逆解核一遍：转不到的点在动平台之前点名（平台一步没动、报配置错）；读基准轴位时正解失败报拍照失败（不是运动超时）") {
+    using quartz::align::StageKind;
+    using quartz::align::UvwLayout;
+    using quartz::align::UvwSlider;
+    quartz::align::StageParam st = stageOf(StageKind::Uvw, UvwLayout::X1X2Y, UvwSlider::Fixed);
+    st.uvw.dMaxDeg = 0.3;   // 20261012 ZJH 走位的转角 ±0.5° 超出允许
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.2, true, st);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}, {QStringLiteral("stepD"), 0.5}});
+    voidAllCalibs(rig);
+    const int nMoves0 = rig.pStage->moveCount();
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    CHECK_FALSE(rep.bOk);
+    CHECK(rig.pStage->moveCount() == nMoves0);   // 20261012 ZJH 平台一步没动（原来走了几步才在下发时发现）
+    CHECK(t.scalar(trunk::kCalibWalk + QStringLiteral(".err")).value(0).toInt() == static_cast<int>(AsmErr::Config));
+    const auto* pNode = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pNode != nullptr);
+    INFO(pNode->strErr.toStdString());
+    CHECK(pNode->strErr.contains(QStringLiteral("走位")));
+    CHECK(pNode->strErr.contains(QStringLiteral("平台没动")));
+    // 20261012 ZJH 读基准轴位就失败（读数与机构对不上）：报拍照失败，不报运动超时
+    quartz::test::AsmStepRig rig2(2, 0.3, -0.2, 0.8, true, stageOf(StageKind::Uvw, UvwLayout::X1X2Y, UvwSlider::Moving));
+    quartz::align::AxisVec bad;   // 20261012 ZJH X1、X2 之差 120 mm：移动滑块缺省几何下无解
+    bad.nCount = 3;
+    bad.arrV = {100.0, -20.0, 0.0, 0.0};
+    rig2.pStage->setAxes(bad);
+    quartz::abi::ResultTable t2;
+    rig2.run(AsmAction::Calibrate, &t2);
+    CHECK(t2.scalar(trunk::kCalibWalk + QStringLiteral(".err")).value(0).toInt() == static_cast<int>(AsmErr::CaptureFailed));
+}

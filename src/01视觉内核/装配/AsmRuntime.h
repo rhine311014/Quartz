@@ -37,7 +37,9 @@ public:
 
     const QString& station() const { return m_strStation; }
     AssemblyDef def() const;                                  // 定义（拷贝）
-    void setDef(const AssemblyDef& def);                      // 换定义（超限、平台等非结构改动即时生效；拍照位置表改了要重装，组合根负责）
+    // 换定义（超限、品种等非结构改动即时生效）。拍照位置表、运控平台（构型 / UVW 参数 / 逻辑轴向）改了要重装，组合根负责——
+    // 20261012 ZJH Q4 评审 B-13：运动输出层的平台换算、实轴根数、轮询器第 4 根都在装配时定；这里换了 stage 只记一条告警
+    void setDef(const AssemblyDef& def);
     // 切品种：换一份引擎变量；越界拒绝、不改。真换了就通知品种出口（eSource = 谁换的，审计用）
     bool selectProduct(int nIndex, QString* pErr, AsmSource eSource = AsmSource::Manual);
     // 20261010 ZJH 评审 I2：品种出口——真换了品种时调（任意线程；组合根据此把当前品种写回方案、记审计。不许阻塞、不许碰界面）

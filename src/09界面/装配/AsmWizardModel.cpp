@@ -82,6 +82,8 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_strCreated.clear();                                                   // 20261011 ZJH 还没建
     m_def = assembly::defaultAssemblyDef(lstCameras, lstChannels);          // 20261011 ZJH 缺省定义
     m_signXyd = m_def.platform.sign;                                        // 20261011 ZJH Q4-T6 记下 XYθ 轴向
+    m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);            // 20261012 ZJH Q4 评审 B-6：开新工位，UVW 记忆回 BV 缺省
+    m_dxyMemo = align::AxisSign{};                                          // 20261012 ZJH θXY 记忆回出厂口径
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -101,8 +103,17 @@ void AsmWizardModel::setName(const QString& strName) {
 
 void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
-    // 20261011 ZJH Q4-T6 XYθ 的轴向：读回的是 XYθ 就记它的；是 UVW / θXY 就没有可记的，回 XYθ 出厂口径
-    m_signXyd = def.stage.eKind == align::StageKind::Xyd ? def.platform.sign : align::AxisSign{};
+    // 20261011 ZJH Q4-T6 记下读回的这种平台的参数。20261012 ZJH Q4 评审 B-5：别的平台的记忆不动——读回的是同一工位
+    // （向导自己停手生效写进方案的那份），原来读回 UVW / θXY 就把 XYθ 轴向清成出厂，换回 XYθ 时 Y 轴向静默反号；开新工位走 reset
+    rememberPlatform();
+}
+
+void AsmWizardModel::rememberPlatform() {
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Xyd: m_signXyd = m_def.platform.sign; break;   // 20261012 ZJH XYθ 的逻辑轴向
+    case align::StageKind::Uvw: m_uvwMemo = m_def.stage.uvw; break;       // 20261012 ZJH UVW 构型、滑块、连接点、σ、允许转角、门限
+    case align::StageKind::Dxy: m_dxyMemo = m_def.stage.dxySign; break;   // 20261012 ZJH θXY 的物理轴向
+    }
 }
 
 void AsmWizardModel::setPositionCount(int n) {
@@ -156,7 +167,11 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
     if (it == vec.cend()) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
     if (!it->bAvailable) return fail(pWhy, it->strWhyNot);   // 20261011 ZJH 不可用：说出处（机械手 Q9）
     if (strId == platformId()) return true;                   // 20261011 ZJH 没变
-    if (m_def.stage.eKind == align::StageKind::Xyd) m_signXyd = m_def.platform.sign;   // 20261011 ZJH 离开 XYθ 前记下轴向
+    // 20261012 ZJH Q4 评审 B-8：只认三种（目录里以后放开的新平台——机械手 Q9——不能落进 θXY 那一支）
+    if (strId != QStringLiteral("xyd") && strId != QStringLiteral("uvw") && strId != QStringLiteral("dxy")) {
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
+    }
+    rememberPlatform();   // 20261011 ZJH 离开前记下这种平台的参数（20261012 ZJH 三种都记，评审 B-6）
     if (strId == QStringLiteral("xyd")) {
         m_def.stage.eKind = align::StageKind::Xyd;
         m_def.platform.sign = m_signXyd;                       // 20261011 ZJH 恢复记下的 XYθ 轴向
@@ -164,13 +179,16 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
     }
     if (strId == QStringLiteral("uvw")) {
         m_def.stage.eKind = align::StageKind::Uvw;
-        m_def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);   // 20261011 ZJH BV 缺省几何（X1X2Y 固定滑块）
+        m_def.stage.uvw = m_uvwMemo;                           // 20261012 ZJH 记下的 UVW 参数（没设过 = BV 缺省几何 X1X2Y 固定滑块）
     } else {
         m_def.stage.eKind = align::StageKind::Dxy;
-        m_def.stage.dxySign = align::AxisSign{};               // 20261011 ZJH θXY 物理轴向：XYθ 出厂口径
+        m_def.stage.dxySign = m_dxyMemo;                       // 20261012 ZJH 记下的 θXY 物理轴向（没设过 = XYθ 出厂口径）
     }
     m_def.platform.sign = align::AxisSign{1, 1, 1};            // 20261011 ZJH 逻辑轴向 +1（物理方向在 stage，裁定 Q4-R2）
     m_def.platform.eDDrive = align::DDriveType::Direct;        // 20261011 ZJH 直线驱动只对 XYθ 有意义
+    // 20261012 ZJH Q4 评审 A-10：UVW / θXY 要有运动输出（定义校验拒「无」）。向导的运动输出下拉里没有「无」（老工位读回的「无」显示成仿真），
+    // 这里跟着换成仿真——界面上看到的就是生效的
+    if (m_def.motion.eKind == assembly::AsmMotionKind::None) m_def.motion.eKind = assembly::AsmMotionKind::Sim;
     return true;
 }
 

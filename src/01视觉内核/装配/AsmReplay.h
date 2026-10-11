@@ -33,6 +33,8 @@ AsmFields asmCompInFields(const AsmWorldPoints& w, const AsmCompensated& c);    
 AsmFields asmSolveFields(const AsmSolved& s);                                                  // 求解的输出：产品位姿原始量、平台位姿、分支、点数
 AsmFields asmJudgeFields(const AsmJudged& j);                                                  // 判定的输出：P、C、超限、精度内
 AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o, const AsmStageOut& st);   // 运动输出：A、O、增量、D 轴单位；20261011 ZJH Q4-T4 实轴目标与增量、轴名、轴数
+// 20261012 ZJH Q4 评审 A-8：转不到时的运动输出字段——只有虚拟 A、O、增量（实轴字段一个都不留）；在线与重放同一套
+AsmFields asmMotionFieldsVirtual(const AsmWorldPoints& w, const align::AlignOutputs& o);
 AsmFields asmStageFields(const AsmStageOut& st, bool bWithInc);   // 20261011 ZJH Q4-T4 实轴字段（运动输出带增量；闭环对位只要目标）
 AsmFields asmCalibWalkFields(const AsmCalibWalk& walk);                                        // 标定求解的输入：各相机、用的位置、点数、求精次数、基准轴位
 AsmFields asmCalibSolveFields(const QVector<AsmCalibCamResult>& vec);                          // 标定求解的输出：逐相机分辨率、φ、残差、B、评价、镜像

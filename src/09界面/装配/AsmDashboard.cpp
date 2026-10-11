@@ -254,7 +254,8 @@ void AsmDashboard::buildUi() {
         pH->setAlignment(c == 0 ? (Qt::AlignLeft | Qt::AlignVCenter) : (Qt::AlignRight | Qt::AlignVCenter));
         m_pMotionGrid->addWidget(pH, 0, c);
     }
-    for (int r = 0; r < 3; ++r) {
+    // 20261012 ZJH Q4 评审 B-1：按实轴最多根数（4，X1X2Y1Y2）建行，用不上的藏着——原来只建 3 行，四轴 UVW 的 Y2 被静默丢掉
+    for (int r = 0; r < align::kStageAxisMax; ++r) {
         for (int c = 0; c < 3; ++c) {
             auto* p = new QLabel(m_pBody);
             p->setAlignment(c == 0 ? (Qt::AlignLeft | Qt::AlignVCenter) : (Qt::AlignRight | Qt::AlignVCenter));
@@ -418,10 +419,10 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
         m_vecGuideName.at(i)->setText(bHas ? vecGuide.at(i).strName : QString());
         m_vecGuideVal.at(i)->setText(bHas ? vecGuide.at(i).strValue : QString());
     }
-    // 20261011 ZJH 运动输出（XYθ 三行；不是 XYθ 只用第一行写出处）
+    // 20261011 ZJH 运动输出（XYθ 三行；UVW / θXY 按实轴根数，四轴四行；转不到只用第一行写原因）
     QString strNote;
     const QVector<AsmMotionRow> vecMotion = asmMotionRows(m_def, v, &strNote);
-    for (int r = 0; r < 3; ++r) {
+    for (int r = 0; r < align::kStageAxisMax; ++r) {
         const bool bHas = r < vecMotion.size();
         QLabel* pAxis = m_vecMotion.at(r * 3);
         QLabel* pTarget = m_vecMotion.at(r * 3 + 1);
@@ -570,7 +571,7 @@ QStringList AsmDashboard::guidanceTexts() const {
 
 QStringList AsmDashboard::motionTexts() const {
     QStringList lst;
-    for (int r = 0; r < 3; ++r) {
+    for (int r = 0; r < align::kStageAxisMax; ++r) {   // 20261012 ZJH Q4 评审 B-1：四行都读
         if (m_vecMotion.at(r * 3)->isHidden()) continue;   // 20261011 ZJH 没用的行
         lst << QStringLiteral("%1 %2 %3").arg(m_vecMotion.at(r * 3)->text(), m_vecMotion.at(r * 3 + 1)->text(), m_vecMotion.at(r * 3 + 2)->text());   // i18n: skip（用例读）
     }

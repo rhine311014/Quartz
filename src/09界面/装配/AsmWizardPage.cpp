@@ -285,6 +285,7 @@ QWidget* AsmWizardPage::buildStep1() {
         m_pUvwMaxDeg->setPrefix(tr("允许转角 ±"));
         m_pUvwMaxDeg->setSuffix(QStringLiteral("°"));   // i18n: skip（单位）
         m_pUvwMaxDeg->setToolTip(tr("平台最多转这么多度：超出就不下发（防 tan / sec 发散的奇点）"));
+        m_pUvwMaxDeg->setKeyboardTracking(false);   // 20261012 ZJH Q4 评审 B-7：回车 / 离焦才算一次改动（边打字边生效会按半截数整份重装）
         connect(m_pUvwMaxDeg, &QDoubleSpinBox::valueChanged, this, [this](double d) {
             if (m_bSyncing) return;
             m_model.setUvwMaxDeg(d);
@@ -307,20 +308,23 @@ QWidget* AsmWizardPage::buildStep1() {
                 p->setRange(-2000.0, 2000.0);
                 p->setDecimals(3);
                 p->setSuffix(QStringLiteral(" mm"));   // i18n: skip（单位）
+                p->setKeyboardTracking(false);         // 20261012 ZJH Q4 评审 B-7：回车 / 离焦才算一次改动
                 return p;
             };
             m_pUvwAxisX[a] = mkSpin();
             m_pUvwAxisY[a] = mkSpin();
             m_pUvwAxisSign[a] = new QPushButton(m_pUvwBox);
             m_pUvwAxisSign[a]->setToolTip(tr("这根轴的方向 σ：点一下换 + / −（轴的正向与算法方向相反时选 −）"));
-            auto push = [this, a]() {   // 20261011 ZJH 一根轴的连接点与方向写进模型
+            // 20261011 ZJH 一根轴的连接点写进模型。20261012 ZJH Q4 评审 B-7：只写改的那一格——另一格框里是显示值（3 位小数、±2000 夹住），
+            // 一并写回会把方案里更精的值改掉
+            auto push = [this, a](bool bX, double dValue) {
                 if (m_bSyncing) return;
-                const int nSigma = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(a)].nSigma;
-                m_model.setUvwAxis(a, m_pUvwAxisX[a]->value(), m_pUvwAxisY[a]->value(), nSigma);
+                const align::UvwAxis& ax = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(a)];   // 20261012 ZJH 模型里现行的这根轴
+                m_model.setUvwAxis(a, bX ? dValue : ax.vLink.dX, bX ? ax.vLink.dY : dValue, ax.nSigma);
                 onDraftChanged();
             };
-            connect(m_pUvwAxisX[a], &QDoubleSpinBox::valueChanged, this, push);
-            connect(m_pUvwAxisY[a], &QDoubleSpinBox::valueChanged, this, push);
+            connect(m_pUvwAxisX[a], &QDoubleSpinBox::valueChanged, this, [push](double d) { push(true, d); });
+            connect(m_pUvwAxisY[a], &QDoubleSpinBox::valueChanged, this, [push](double d) { push(false, d); });
             connect(m_pUvwAxisSign[a], &QPushButton::clicked, this, [this, a] {
                 const align::UvwAxis& ax = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(a)];
                 m_model.setUvwAxis(a, ax.vLink.dX, ax.vLink.dY, -ax.nSigma);   // 20261011 ZJH 反过来
@@ -1022,7 +1026,8 @@ void AsmWizardPage::applyDraft() {
     // 20261011 ZJH Q2e 评审 B-I2：与方案里那份一样（勾掉又勾回、轴向点两下、通道重选同一个）就没有要生效的改动——
     // 不调钩子（整份重装会让产线停一下、界面整个重铺）
     assembly::AssemblyDef cur;   // 20261011 ZJH 方案里现行那份
-    if (m_hooks.fnDefOf && m_hooks.fnDefOf(m_model.createdName(), &cur) && assembly::sameAssemblySettings(cur, m_model.def())) {
+    const bool bHaveCur = m_hooks.fnDefOf && m_hooks.fnDefOf(m_model.createdName(), &cur);   // 20261012 ZJH 读到了没有
+    if (bHaveCur && assembly::sameAssemblySettings(cur, m_model.def())) {
         m_bApplyPending = false;
         showMessage(tr("与方案里的一样：没有要生效的改动"), 0);
         syncHeader();
@@ -1043,11 +1048,17 @@ void AsmWizardPage::applyDraft() {
         showMessage(tr("没生效：%1").arg(strErr), 3);
         return;
     }
+    // 20261012 ZJH Q4 评审 B-12：运控平台（构型、UVW 参数、θXY 轴向、逻辑轴向）改了——已做的标定是按原来的平台走位标的，提示回第 3 步重标
+    const assembly::AssemblyDef next = m_model.def();   // 20261012 ZJH 生效的这份
+    const bool bPlatformChanged = bHaveCur && (!assembly::sameStage(cur.stage, next.stage) || cur.platform.sign.nX != next.platform.sign.nX
+                                               || cur.platform.sign.nY != next.platform.sign.nY || cur.platform.sign.nD != next.platform.sign.nD);
     m_bApplyPending = false;
     reloadFromSolution();   // 20261011 ZJH 读回（新位置的位置工位名）
     if (!m_model.created()) return;
     syncAll();
-    showMessage(strErr.isEmpty() ? tr("已生效") : tr("已生效；%1").arg(strErr), strErr.isEmpty() ? 1 : 2);
+    QString strMsg = strErr.isEmpty() ? tr("已生效") : tr("已生效；%1").arg(strErr);   // 20261012 ZJH 提示行
+    if (bPlatformChanged) strMsg += tr("；运控平台改了：已做的标定是按原来的平台标的，到第 3 步重标");
+    showMessage(strMsg, (strErr.isEmpty() && !bPlatformChanged) ? 1 : 2);
 }
 
 void AsmWizardPage::onGenerate() {
@@ -1366,6 +1377,14 @@ bool AsmWizardPage::setUvwAxisUi(int nAxis, double dX, double dY) {
     m_pUvwAxisY[nAxis]->setValue(dY);
     const align::Vec2 v = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(nAxis)].vLink;
     return v.dX == m_pUvwAxisX[nAxis]->value() && v.dY == m_pUvwAxisY[nAxis]->value();
+}
+
+bool AsmWizardPage::uvwSpinsTrackKeys() const {
+    bool b = m_pUvwMaxDeg && m_pUvwMaxDeg->keyboardTracking();   // 20261012 ZJH 允许转角
+    for (int a = 0; a < align::kStageAxisMax; ++a) {
+        b = b || (m_pUvwAxisX[a] && m_pUvwAxisX[a]->keyboardTracking()) || (m_pUvwAxisY[a] && m_pUvwAxisY[a]->keyboardTracking());   // 20261012 ZJH 连接点
+    }
+    return b;   // 20261012 ZJH 有一个就算
 }
 
 bool AsmWizardPage::uvwBoxVisible() const { return m_pUvwBox->isVisible(); }

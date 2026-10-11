@@ -59,7 +59,18 @@ QString platformText(const AssemblyDef& def) {
     const QString strLayout = u.eLayout == align::UvwLayout::XY1Y2 ? QStringLiteral("XY1Y2")
                               : (u.eLayout == align::UvwLayout::X1X2Y1Y2 ? QStringLiteral("X1X2Y1Y2") : QStringLiteral("X1X2Y"));
     const QString strSlider = u.eSlider == align::UvwSlider::Moving ? QStringLiteral("移动滑块") : QStringLiteral("固定滑块");   // i18n: skip（审计照旧中文）
-    return QStringLiteral("UVW(%1 %2 允许 ±%3°)").arg(strLayout, strSlider).arg(u.dMaxDeg);   // i18n: skip（审计照旧中文）
+    // 20261012 ZJH Q4 评审 B-4：各轴「名(x, y, ±)」与四轴门限都写进去——比较认得出的改动（连接点、σ、门限），审计也要记得下来；
+    // 数按 10 位有效数字写（只改 0.0001 mm 也看得出）
+    auto num = [](double d) { return QString::number(d, 'g', 10); };
+    const int nAxes = align::stageAxisCount(def.stage);   // 20261012 ZJH 实轴根数
+    QStringList lstAxes;                                   // 20261012 ZJH 每根一段
+    for (int i = 0; i < nAxes; ++i) {
+        const align::UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];
+        lstAxes << QStringLiteral("%1(%2, %3, %4)").arg(QString::fromStdString(align::stageAxisName(def.stage, i)), num(a.vLink.dX), num(a.vLink.dY), sign(a.nSigma));   // i18n: skip（审计照旧中文）
+    }
+    QString str = QStringLiteral("UVW(%1 %2 允许 ±%3° %4").arg(strLayout, strSlider, num(u.dMaxDeg), lstAxes.join(QLatin1Char(' ')));   // i18n: skip（审计照旧中文）
+    if (nAxes == 4) str += QStringLiteral(" 四轴门限 %1 mm").arg(num(u.dAgreeMm));   // i18n: skip（审计照旧中文）
+    return str + QLatin1Char(')');
 }
 
 // 20261011 ZJH Q2e-T4 设置的一句话（审计用，照旧中文）：「平台 X+ Y− D−；运动 仿真；触发 手动；闭环段 生成、复检段 生成」
@@ -174,7 +185,8 @@ bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const
     }
     pSol->markDirty();   // 20261011 ZJH 方案改过（applyPositionTable 已置，这里写明）
     // 20261011 ZJH 记审计：新建 = 从无到有，改后写位置表（拍照位置表另有一条，由 applyPositionTable 记）
-    foundation::Audit::record(QStringLiteral("新建装配工位/%1").arg(strAsm), QStringLiteral("无"), positionsText(def));   // i18n: skip（审计照旧中文）
+    // 20261012 ZJH Q4 评审 B-4：改后带上设置一句话（平台的构型、连接点、σ 等初值也留痕）
+    foundation::Audit::record(QStringLiteral("新建装配工位/%1").arg(strAsm), QStringLiteral("无"), positionsText(def) + QStringLiteral("；") + settingsText(def));   // i18n: skip（审计照旧中文）
     if (pChange) *pChange = chg;   // 20261011 ZJH 交回改动
     return true;                   // 20261011 ZJH 成功
 }

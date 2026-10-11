@@ -840,3 +840,55 @@ TEST_CASE("Q4-T4 中枢：XYθ 回复照旧取虚拟 A；全流程取闭环的�
     CHECK(ru.pHub->last().stageAxes.nCount == 3);
     CHECK(ru.pHub->last().stageAxes.arrV[2] == 0.9);
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（B-3 / B-10 = A-6）
+// ============================================================================
+
+TEST_CASE("Q4R-B3 PLC 握手：UVW 的回复不是 OK 又没给实轴（转不到判 NG）——结果块 B+20..25 写零，不把虚拟 (x, y, D) 当 X1 / X2 / Y 写进去") {
+    quartz::align::StageParam st;   // 20261012 ZJH 三轴 UVW
+    st.eKind = quartz::align::StageKind::Uvw;
+    st.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    HubRig rig(AsmSections(), st);
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5, 3);
+    poller.pollOnce();                   // 20261012 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {3});     // 20261012 ZJH 计算
+    poller.pollOnce();
+    REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));
+    QHash<QString, QVariantList> sc = okScalarsQ3(rig.pRt->def(), AsmAction::Compute, 0.0);
+    sc.insert(trunk::kMotionOut + QStringLiteral(".ok"), v(false));                                  // 20261012 ZJH 运动输出判 NG
+    sc.insert(trunk::kMotionOut + QStringLiteral(".err"), v(static_cast<int>(AsmErr::OverRun)));     // 20261012 ZJH 转不到（8）
+    sc.insert(trunk::kMotionOut + QStringLiteral(".axisD"), v(12.0));                                // 20261012 ZJH 只有虚拟 A
+    rig.port.reply(RunOutcome::Done, sc, false);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusNg);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<quint16>(AsmErr::OverRun));
+    const QVector<quint16> w = io.peek(kB + plcmap::kAxisOut, 6);   // 20261012 ZJH 结果块前六个字（X1 / X2 / Y）
+    for (quint16 x : w) CHECK(x == 0);
+}
+
+TEST_CASE("Q4R-B10 PLC 握手：四轴第 4 根编不进 32 位——同前三根一样整块清零、改报 4 / 计算失败（不静默写 0 还回 OK）") {
+    quartz::align::StageParam st;   // 20261012 ZJH 四轴 UVW
+    st.eKind = quartz::align::StageKind::Uvw;
+    st.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    HubRig rig(AsmSections(), st);
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5, 4);
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {3});
+    poller.pollOnce();
+    REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));
+    QHash<QString, QVariantList> sc = okScalarsQ3(rig.pRt->def(), AsmAction::Compute, 0.0);
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxisCount"), v(4));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis1"), v(0.9));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis2"), v(1.49));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis3"), v(0.41));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis4"), v(3.0e6));   // 20261012 ZJH × 1000 超出 32 位
+    rig.port.reply(RunOutcome::Done, sc);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<quint16>(AsmErr::ComputeFailed));
+    for (quint16 x : io.peek(kB + plcmap::kAxisOut, 6)) CHECK(x == 0);
+    CHECK(getI32(io.peek(kB + plcmap::kAxisOut4, 2), 0) == 0);
+}

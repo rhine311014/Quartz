@@ -27,6 +27,16 @@ inline constexpr int kStageAxisMax = 4;          // 20261011 ZJH 实轴最多 4 
 inline constexpr double kPiBv = 3.14159265;      // 20261011 ZJH BV vsUVW 用的截断 π（UVW:134-144、406），正逆一致；只用于 UVW
 inline constexpr double kUvwMaxDegLimit = 45.0;  // 20261011 ZJH 允许转角的上限（再大就贴近 tan / sec 的奇点了）
 inline constexpr double kUvwAgreeMmLimit = 10.0; // 20261011 ZJH 四轴一致性门限的上限（mm）
+// 20261012 ZJH Q4 评审 A-3：读回来的位姿（正解、拍照时位姿算增量的那次逆解）比允许转角多收的余量（度）。
+// PLC 读数 1 µm 量化与伺服跟随误差在缺省几何下约合 5e-4°，留一个数量级；下发的目标照旧严格按允许转角
+inline constexpr double kStageReadSlackDeg = 0.01;
+// 20261012 ZJH Q4 评审 A-4：四轴门限的下限（mm）——PLC 读数 1 µm 量化本身就会造成约 0.001–0.002 mm 的同类分歧，门限再小会随机报矛盾
+inline constexpr double kUvwAgreeMmMin = 0.005;
+// 20261012 ZJH Q4 评审 A-9：正解唯一的工程余量（度）——转折点要超过「允许转角 + max(允许转角, 这个值)」：平台被推过允许转角时
+// 不会在允许转角里拿到镜像根冒充，转折点附近读数误差被放大的那一段也落在允许转角之外
+inline constexpr double kUvwUniqueMarginDeg = 5.0;
+// 20261012 ZJH Q4 评审 A-9：定转角那对同类轴的连接点至少相距（mm）——再近转角对读数太不敏感（1 µm 合 0.06° 量级），按重合拒
+inline constexpr double kUvwPairMinMm = 1.0;
 
 // ---------------------------------------------------------------------------
 // 20261011 ZJH 类型
@@ -105,18 +115,21 @@ enum class StageParamIssue : int {
     Layout = 2,          // 20261011 ZJH UVW 构型不认识
     Slider = 3,          // 20261011 ZJH UVW 滑块类型不认识
     MaxDeg = 4,          // 20261011 ZJH 允许转角不在 (0, 45]
-    AgreeMm = 5,         // 20261011 ZJH 四轴门限不在 (0, 10]
+    AgreeMm = 5,         // 20261011 ZJH 四轴门限不在 [0.005, 10]（20261012 ZJH Q4 评审 A-4 加下限）
     LinkNotFinite = 6,   // 20261011 ZJH 连接点不是有限数（问题轴）
     Sigma = 7,           // 20261011 ZJH σ / 轴向不是 ±1（问题轴）
-    PairDegenerate = 8,  // 20261011 ZJH 定转角的那对同类轴连接点重合，定不出转角（问题轴 = 那对的第二根）
-    NotUnique = 9,       // 20261011 ZJH 那对同类轴的几何让转折点落进允许转角，正解不唯一（问题轴 = 那对的第二根）
+    PairDegenerate = 8,  // 20261011 ZJH 定转角的那对同类轴连接点重合（20261012 ZJH 相距不到 kUvwPairMinMm），定不出转角（问题轴 = 那对的第二根）
+    NotUnique = 9,       // 20261011 ZJH 那对同类轴的转折点离允许转角太近（20261012 ZJH 要超过允许转角 + max(允许转角, 5°)），正解可能不唯一（问题轴 = 那对的第二根）
 };
 
 // 20261011 ZJH 定转角用的那对同类轴的下标（UVW：X1X2Y / X1X2Y1Y2 为 0、1；XY1Y2 为 1、2）；不是 UVW 时都写 −1
 void stageThetaPair(const StageParam& param, int* pnFirst, int* pnSecond);
 
-// 20261011 ZJH 参数校验：UVW 连接点有限、σ ∈ {±1}、同类两根轴的连接点定得出转角且正解在允许转角内唯一、允许转角 ∈ (0, 45]、
-// 四轴门限 ∈ (0, 10]；θXY 轴向 ∈ {±1}。返回: Ok 或 InvalidArgument；pnBadAxis（可空）写问题所在的轴下标（与轴无关写 −1）；
+// 20261012 ZJH Q4 评审 A-9：UVW 定转角那对同类轴的转折点 |θ*|（度；没有转折点返回 +∞；不是 UVW 或构型不认识返回 −1）。点名文字用
+double stageTurningPointDeg(const StageParam& param);
+
+// 20261011 ZJH 参数校验：UVW 连接点有限、σ ∈ {±1}、同类两根轴的连接点定得出转角且正解在允许转角内唯一（留余量，见 kUvwUniqueMarginDeg）、允许转角 ∈ (0, 45]、
+// 四轴门限 ∈ [0.005, 10]；θXY 轴向 ∈ {±1}。返回: Ok 或 InvalidArgument；pnBadAxis（可空）写问题所在的轴下标（与轴无关写 −1）；
 // peIssue（可空）写问题种类
 AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis = nullptr, StageParamIssue* peIssue = nullptr);
 
@@ -126,12 +139,19 @@ AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis = nullptr
 
 // 20261011 ZJH 逆解：虚拟位姿（平台坐标）→ 实轴。
 // 返回: Ok；InvalidArgument（输出空、参数非法、输入非有限）；OutOfRange（UVW |D| 超出允许转角）；NonFinite（算出非有限）。失败不写 *pOut
-AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOut);
+// 20261012 ZJH Q4 评审 A-3：dSlackDeg = 允许转角之外再收的余量（度）。下发目标用 0（严格）；由读数正解来的位姿（拍照时位姿算增量）用 kStageReadSlackDeg
+AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOut, double dSlackDeg = 0.0);
 
 // 20261011 ZJH 正解：实轴 → 虚拟位姿（平台坐标）。
 // 返回: Ok；InvalidArgument（输出空、参数非法、轴数不对、读数非有限）；NoSolution（无实根：读数与机构参数对不上）；
 //       OutOfRange（解出的转角超出允许转角）；Inconsistent（四轴读数互相矛盾，超过 dAgreeMm）。失败不写 *pOut
-AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOut);
+// 20261012 ZJH Q4 评审 A-5：正解失败时的诊断（可空）。Inconsistent 时写出分歧量与矛盾的那一类两根轴（四轴 = 第四根实测与由其余三根推出的值之差）
+struct StageForwardDiag {
+    double dSpreadMm = 0.0;   // 同类方程之间的分歧（mm）
+    int    nAxisA = -1;       // 矛盾那一类的第一根（轴下标）
+    int    nAxisB = -1;       // 第二根
+};
+AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOut, StageForwardDiag* pDiag = nullptr);
 
 // 20261011 ZJH 轴增量：IK(P_end) − IK(P_end − Δ)（UVW 非线性，不能对偏差直接逆解；BV CPX:824-847）。
 // 参数: poseEnd - 绝对目标位姿；poseDelta - 这一步的位姿变化（运动版偏差）；pOut - 各轴增量

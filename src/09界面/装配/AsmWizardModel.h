@@ -137,7 +137,11 @@ private:
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
     QString m_strCreated;                  // 已建的名字（空 = 还没建）
     assembly::AssemblyDef m_def;           // 草稿定义
+    void rememberPlatform();               // 20261012 ZJH Q4 评审 B-5 / B-6：把草稿当前这种平台的参数记进对应的记忆
     align::AxisSign m_signXyd;             // 20261011 ZJH Q4-T6 记下的 XYθ 轴向（换到 UVW / θXY 再换回来时恢复；缺省 XYθ 出厂口径）
+    // 20261012 ZJH Q4 评审 B-6：UVW 参数与 θXY 物理轴向也各留一份记忆（连接点是现场量的、最费工；误点别的平台再点回来不能回 BV 缺省）
+    align::UvwParam m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
+    align::AxisSign m_dxyMemo;             // 20261012 ZJH 缺省 XYθ 出厂口径
     int m_nStep = 1;                       // 当前步骤 1–4
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录

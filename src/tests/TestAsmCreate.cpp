@@ -77,6 +77,15 @@ struct CreateAuditCapture {
         }
         return n;
     }
+    // 20261012 ZJH Q4 评审 B-4：最后一条含 strKey 的审计原文（看改前改后写了什么）
+    QString last(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        QString s;
+        for (const QString& l : pMem->snapshot()) {
+            if (l.contains(QStringLiteral("audit")) && l.contains(strKey)) s = l;
+        }
+        return s;
+    }
     QString strDir;
     std::shared_ptr<MemorySink> pMem;
 };
@@ -506,4 +515,49 @@ TEST_CASE("Q4-T6 向导改设置带物理平台：UVW 构型 / 滑块 / 连接�
     AssemblyDef d2 = got2;
     d2.stage.dxySign.nX = -1;
     CHECK_FALSE(sameAssemblySettings(got2, d2));
+}
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（B-4）
+// ============================================================================
+
+TEST_CASE("Q4R-B4 向导改设置：UVW 只改一根轴的方向 σ、只改一个连接点坐标、只改四轴门限——各记一条「装配工位设置」审计并写出各轴；新建 UVW 工位的审计带平台") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef u = wiz;   // 20261012 ZJH 先改成四轴 UVW
+    u.stage.eKind = quartz::align::StageKind::Uvw;
+    u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    u.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), u, &chg, &strErr), strErr.toStdString());
+    const QString strKey = QStringLiteral("装配工位设置/装配1");
+    const int n0 = audit.count(strKey);
+    // 20261012 ZJH ① 只改 X1 的 σ：原来审计一句话只写构型 / 滑块 / 允许转角，改前改后相同就不记
+    AssemblyDef s1 = u;
+    s1.stage.uvw.arrAxis[0].nSigma = -1;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), s1, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == n0 + 1);
+    INFO(audit.last(strKey).toStdString());
+    CHECK(audit.last(strKey).contains(QStringLiteral("X1(")));
+    // 20261012 ZJH ② 只改 Y1 连接点的 y（差 0.0001 mm 也要认得出）
+    AssemblyDef s2 = s1;
+    s2.stage.uvw.arrAxis[2].vLink.dY += 0.0001;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), s2, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == n0 + 2);
+    // 20261012 ZJH ③ 只改四轴门限
+    AssemblyDef s3 = s2;
+    s3.stage.uvw.dAgreeMm = 0.07;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), s3, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == n0 + 3);
+    CHECK(audit.last(strKey).contains(QStringLiteral("门限")));
+    // 20261012 ZJH ④ 新建 UVW 工位：审计带平台（原来只写位置表）
+    Solution sol2 = createSolution();
+    AssemblyDef dn = defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    dn.stage.eKind = quartz::align::StageKind::Uvw;
+    dn.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    dn.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    REQUIRE_MESSAGE(createAssemblyStation(&sol2, QStringLiteral("装配9"), dn, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.last(QStringLiteral("新建装配工位/装配9")).contains(QStringLiteral("UVW(")));
 }

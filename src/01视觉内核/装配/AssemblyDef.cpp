@@ -185,7 +185,9 @@ QString stageIssueText(const align::StageParam& stage, int nBad, align::StagePar
     case align::StageParamIssue::MaxDeg:
         return QCoreApplication::translate("AssemblyDef", "UVW 允许转角 %1° 不合法（要在 0–45° 之间）").arg(stage.uvw.dMaxDeg);
     case align::StageParamIssue::AgreeMm:
-        return QCoreApplication::translate("AssemblyDef", "UVW 四轴读数允许的矛盾 %1 mm 不合法（要在 0–10 mm 之间）").arg(stage.uvw.dAgreeMm);
+        // 20261012 ZJH Q4 评审 A-4：下限 0.005 mm（PLC 读数 1 µm 量化本身就有 0.001–0.002 mm 的分歧）
+        return QCoreApplication::translate("AssemblyDef", "UVW 四轴读数允许的矛盾 %1 mm 不合法（要在 %2–%3 mm 之间：再小 PLC 读数的量化就会随机报矛盾）")
+            .arg(stage.uvw.dAgreeMm).arg(align::kUvwAgreeMmMin).arg(align::kUvwAgreeMmLimit);
     case align::StageParamIssue::LinkNotFinite:
         return QCoreApplication::translate("AssemblyDef", "UVW %1 轴的连接点必须是有限数").arg(axisName(nBad));
     case align::StageParamIssue::Sigma:
@@ -197,10 +199,19 @@ QString stageIssueText(const align::StageParam& stage, int nBad, align::StagePar
         return QCoreApplication::translate("AssemblyDef", "UVW %1 轴的方向只能是 1 或 −1（现在 %2）")
             .arg(axisName(nBad)).arg(nBad >= 0 && nBad < align::kStageAxisMax ? stage.uvw.arrAxis[static_cast<std::size_t>(nBad)].nSigma : 0);
     case align::StageParamIssue::PairDegenerate:
-        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴与 %2 轴的连接点重合，定不出转角").arg(axisName(nFirst), axisName(nSecond));
-    case align::StageParamIssue::NotUnique:
-        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴与 %2 轴的连接点几何让正解在允许转角 ±%3° 内不唯一（同一组读数对应两个转角）：调整连接点或把允许转角收小")
-            .arg(axisName(nFirst), axisName(nSecond)).arg(stage.uvw.dMaxDeg);
+        // 20261012 ZJH Q4 评审 A-9：相距不到 1 mm 也算重合（转角对读数太不敏感）
+        return QCoreApplication::translate("AssemblyDef", "UVW %1 轴与 %2 轴的连接点重合或相距不到 %3 mm，定不出转角").arg(axisName(nFirst), axisName(nSecond)).arg(align::kUvwPairMinMm);
+    case align::StageParamIssue::NotUnique: {
+        // 20261012 ZJH Q4 评审 A-9：转折点要超过「允许转角 + max(允许转角, 5°)」——写出转折点与要超过的角度
+        const double dNeed = stage.uvw.dMaxDeg + std::max(stage.uvw.dMaxDeg, align::kUvwUniqueMarginDeg);
+        return QCoreApplication::translate("AssemblyDef",
+                                           "UVW %1 轴与 %2 轴的连接点几何在 %3° 处有转折点，离允许转角 ±%4° 太近（要超过 %5°），正解可能不唯一："
+                                           "平台被推过允许转角时会拿镜像根冒充、转折点附近读数误差被放大——调整连接点或把允许转角收小")
+            .arg(axisName(nFirst), axisName(nSecond))
+            .arg(QString::number(align::stageTurningPointDeg(stage), 'f', 2))
+            .arg(stage.uvw.dMaxDeg)
+            .arg(dNeed);
+    }
     }
     return QCoreApplication::translate("AssemblyDef", "运控平台的参数不合法");   // 20261011 ZJH 笼统说法
 }
@@ -567,6 +578,11 @@ bool AssemblyDef::validate(QString* pErr) const {
         int nBad = -1;                                                   // 20261011 ZJH 问题轴
         align::StageParamIssue eIssue = align::StageParamIssue::None;   // 20261011 ZJH 问题种类
         if (align::validateStageParam(stage, &nBad, &eIssue) != align::AlignStatus::Ok) return fail(pErr, stageIssueText(stage, nBad, eIssue));
+        // 20261012 ZJH Q4 评审 A-10：要有运动输出（仿真或 PLC）——没有运动输出时拍照轴位按 0 算，非线性平台的实轴目标 IK(A) 只在虚拟零位拍照时才对，
+        // PLC 若照 XYθ 的习惯拿回复当增量用就成了「对偏差直接逆解」
+        if (motion.eKind == AsmMotionKind::None) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台要有运动输出（仿真或 PLC）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
+        }
     }
     // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
     const double arrLim[6] = {limits.dMaxX, limits.dMaxY, limits.dMaxD, limits.dMinX, limits.dMinY, limits.dMinD};   // 20261010 ZJH 六个值

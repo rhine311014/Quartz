@@ -199,6 +199,8 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     bool bHaveLast = false;       // 20261010 ZJH 算过
     int nMoves = 0;               // 20261010 ZJH 下发次数
     bool bConverged = false;      // 20261010 ZJH 收敛
+    align::Axis3 axisSent;        // 20261012 ZJH Q4 评审 B-11：最后一次下发的目标（收敛在允许转角边上时回复退回它）
+    bool bSent = false;           // 20261012 ZJH 下发过没有
     bool bFailed = false;         // 20261010 ZJH 干不成（区别于不合格）
     AsmErr eResult = AsmErr::None;   // 20261010 ZJH 结论
     QString strWhy;               // 20261010 ZJH 原因
@@ -262,8 +264,10 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         {
             AsmStageOut st;   // 20261011 ZJH 只为核逆解
             QString strStage;
-            if (asmStageOut(def.stage, out.out.axisAbsolute, out.out.axisAbsolute, &st, &strStage) != AsmErr::None) {
-                eResult = AsmErr::OverRun;
+            const AsmErr eSt = asmStageOut(def.stage, out.out.axisAbsolute, out.out.axisAbsolute, &st, &strStage);
+            if (eSt != AsmErr::None) {
+                eResult = eSt;                          // 20261012 ZJH Q4 评审 A-5：照 asmStageOut 的码（转不到 = 超限判 NG；算不成 = 干不成）
+                bFailed = eSt != AsmErr::OverRun;
                 strWhy = strStage;
                 break;
             }
@@ -281,6 +285,8 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
             break;
         }
         ++nMoves;
+        axisSent = out.out.axisAbsolute;   // 20261012 ZJH Q4 评审 B-11：记下这次下发的目标
+        bSent = true;
     }
     // 20261010 ZJH 输出（干不成时也写：界面看得见走了几次、最后偏差多少）
     ctx.table().setScalar(ctx.strNode, QStringLiteral("loops"), {nMoves});
@@ -288,10 +294,11 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     if (bHaveLast) {
         const align::AlignOutputs& o = last.out;
         putTriple(ctx, "dX", "dY", "dD", o.poseProduct.dX, o.poseProduct.dY, o.poseProduct.dDeg);
-        putTriple(ctx, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
-        AsmStageOut st;   // 20261011 ZJH Q4-T4 最后一次的实轴目标（转不到时不写：没有可下发的实轴）
-        QString strStage;
-        if (asmStageOut(def.stage, o.axisAbsolute, o.axisAbsolute, &st, &strStage) == AsmErr::None) asmPutFields(ctx, asmStageFields(st, false));
+        // 20261011 ZJH Q4-T4 最后一次的实轴目标（转不到时不写：没有可下发的实轴）。20261012 ZJH Q4 评审 B-11：收敛在允许转角边上时
+        // 退回最后一次下发的目标（虚拟与实轴成对）
+        const AsmLoopReplyAxes rep = asmLoopReplyAxes(def.stage, o.axisAbsolute, bConverged, bSent, axisSent);
+        putTriple(ctx, "axisX", "axisY", "axisD", rep.axis.dX, rep.axis.dY, rep.axis.dD);
+        if (rep.bHasStage) asmPutFields(ctx, asmStageFields(rep.stage, false));
     }
     if (bFailed) return fail(ctx, eResult, strWhy);
     return done(ctx, eResult, strWhy);

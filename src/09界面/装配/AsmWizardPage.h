@@ -91,6 +91,7 @@ public:
     bool setUvwLayoutUi(align::UvwLayout eLayout);         // 选 UVW 构型下拉
     bool setUvwAxisUi(int nAxis, double dX, double dY);    // 在 UVW 某根轴的连接点框里改数
     bool uvwBoxVisible() const;                            // UVW 参数区露着没有
+    bool uvwSpinsTrackKeys() const;                        // 20261012 ZJH Q4 评审 B-7：UVW 数值框有没有哪个每敲一个键就算一次改动
     QString signButtonText(int nAxis) const;               // 轴向按钮的字（藏着时返回空）
 
 protected:

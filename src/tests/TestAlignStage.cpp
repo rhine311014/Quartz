@@ -179,8 +179,10 @@ TEST_CASE("Q4-T1 正解唯一：同类两轴的连接点几何让转折点落进
         CHECK(validateStageParam(p, &nBad) == AlignStatus::InvalidArgument);
         CHECK(nBad == 1);
         StageParam q = p;
-        q.uvw.dMaxDeg = 3.0;   // 20261011 ZJH 允许转角收到 3°：转折点落在外面 → 唯一，收
-        CHECK(validateStageParam(q) == AlignStatus::Ok);
+        // 20261011 ZJH 允许转角收到 3°：转折点落在外面 → 唯一，收。20261012 ZJH Q4 评审 A-9 翻锚点：唯一性要留余量（转折点要超过
+        // 允许转角 + max(允许转角, 5°)），转折点只有 4° 的几何（同类两连接点的 y 几乎一样）任何允许转角都不收——转角对读数太不敏感
+        q.uvw.dMaxDeg = 3.0;
+        CHECK(validateStageParam(q) == AlignStatus::InvalidArgument);
         AxisVec axes;           // 20261011 ZJH 参数不合法时正逆解都拒
         CHECK(stageInverse(p, Pose{0.0, 0.0, 1.0}, &axes) == AlignStatus::InvalidArgument);
     }
@@ -326,4 +328,139 @@ TEST_CASE("Q4-T1 非法输入：输出空、输入非有限、轴数不对 → I
     nanAxes.arrV = {0.0, std::nan(""), 0.0, 0.0};
     CHECK(stageForward(p, nanAxes, &back) == AlignStatus::InvalidArgument);
     CHECK(stageIncrement(p, Pose{}, Pose{}, nullptr) == AlignStatus::InvalidArgument);
+}
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（评审报告 A：A-3 / A-4 / A-9 与覆盖缺口）
+// ============================================================================
+
+TEST_CASE("Q4R-A3 允许转角边上：下发的目标经 PLC 1 µm 量化读回，正解仍收（读回留 0.01° 余量）；读回来的位姿算增量用的逆解带同样余量，下发目标照旧严格") {
+    const StageParam p = uvwStage(UvwLayout::X1X2Y, UvwSlider::Fixed);   // 20261012 ZJH 允许 ±10°
+    AxisVec ax;
+    REQUIRE(stageInverse(p, Pose{0.045, -2.775, 9.9999}, &ax) == AlignStatus::Ok);   // 20261012 ZJH 贴着允许转角的目标（评审 A 的例子）
+    AxisVec q = ax;   // 20261012 ZJH PLC 写进去再读回来：× 1000 取整
+    for (int i = 0; i < q.nCount; ++i) q.arrV[static_cast<std::size_t>(i)] = std::round(q.arrV[static_cast<std::size_t>(i)] * 1000.0) / 1000.0;
+    Pose back;
+    REQUIRE(stageForward(p, q, &back) == AlignStatus::Ok);   // 20261012 ZJH 原来报 OutOfRange：刚下发的位姿读回来就越界，之后每次读轴都失败
+    CHECK(std::fabs(back.dDeg - 9.9999) < 0.002);
+    // 20261012 ZJH 逆解：下发目标严格（10.005° 拒）；读回来的位姿带余量（10.005° 收、10.02° 照拒）
+    AxisVec tmp;
+    CHECK(stageInverse(p, Pose{0.0, 0.0, 10.005}, &tmp) == AlignStatus::OutOfRange);
+    CHECK(stageInverse(p, Pose{0.0, 0.0, 10.005}, &tmp, kStageReadSlackDeg) == AlignStatus::Ok);
+    CHECK(stageInverse(p, Pose{0.0, 0.0, -10.02}, &tmp, kStageReadSlackDeg) == AlignStatus::OutOfRange);
+    // 20261012 ZJH 正解：真转过余量（10.02°）照报 OutOfRange、不写输出（读数用带大余量的逆解造）
+    AxisVec far;
+    REQUIRE(stageInverse(p, Pose{0.1, 0.2, 10.02}, &far, 1.0) == AlignStatus::Ok);
+    Pose sentinel{7.0, 7.0, 7.0};
+    CHECK(stageForward(p, far, &sentinel) == AlignStatus::OutOfRange);
+    CHECK(sentinel.dX == 7.0);
+}
+
+TEST_CASE("Q4R-A4 四轴门限的下限 0.005 mm：设到 PLC 1 µm 量化的量级会随机报读数矛盾——校验拒，0.005 收") {
+    StageParam p = uvwStage(UvwLayout::X1X2Y1Y2, UvwSlider::Fixed);
+    StageParamIssue e = StageParamIssue::None;
+    p.uvw.dAgreeMm = 0.001;
+    CHECK(validateStageParam(p, nullptr, &e) == AlignStatus::InvalidArgument);
+    CHECK(e == StageParamIssue::AgreeMm);
+    p.uvw.dAgreeMm = 0.004;
+    CHECK(validateStageParam(p) == AlignStatus::InvalidArgument);
+    p.uvw.dAgreeMm = 0.005;
+    CHECK(validateStageParam(p) == AlignStatus::Ok);
+}
+
+TEST_CASE("Q4R-A9 正解唯一要留余量：转折点要超出允许转角 + max(允许转角, 5°)；同类两连接点相差不到 1 mm 算重合；收下的几何被推过允许转角时不在允许转角里拿镜像根冒充") {
+    // 20261012 ZJH X1(50, 10.395)、X2(−50, −10.395) 固定滑块：转折点 12.0°（评审 A 的例子）
+    StageParam p = uvw3(UvwLayout::X1X2Y, UvwSlider::Fixed, {50.0, 10.395}, {-50.0, -10.395}, {-57.0, 67.5});
+    StageParamIssue e = StageParamIssue::None;
+    int nBad = -1;
+    p.uvw.dMaxDeg = 10.0;   // 20261012 ZJH 12 ≤ 10 + 10：拒（原来只要 12 > 10 就收）
+    CHECK(validateStageParam(p, &nBad, &e) == AlignStatus::InvalidArgument);
+    CHECK(e == StageParamIssue::NotUnique);
+    CHECK(nBad == 1);
+    p.uvw.dMaxDeg = 7.0;    // 20261012 ZJH 12 ≤ 7 + 7：拒
+    CHECK(validateStageParam(p) == AlignStatus::InvalidArgument);
+    p.uvw.dMaxDeg = 5.0;    // 20261012 ZJH 12 > 5 + 5：收
+    REQUIRE(validateStageParam(p) == AlignStatus::Ok);
+    // 20261012 ZJH 收下的几何：平台被手动推到 −15°（越过转折点）——正解报 OutOfRange、不写输出（读数用带大余量的逆解造）
+    AxisVec pushed;
+    REQUIRE(stageInverse(p, Pose{1.0, 4.5, -15.0}, &pushed, 20.0) == AlignStatus::Ok);
+    Pose sentinel{7.0, 7.0, 7.0};
+    CHECK(stageForward(p, pushed, &sentinel) == AlignStatus::OutOfRange);
+    CHECK(sentinel.dX == 7.0);
+    // 20261012 ZJH 同类两连接点只差 0.5 mm：转角对读数太不敏感，按重合拒（原来 1e-12 mm 才算重合）
+    const StageParam d = uvw3(UvwLayout::X1X2Y, UvwSlider::Fixed, {67.5, -57.0}, {67.5, -56.5}, {-57.0, 67.5});
+    CHECK(validateStageParam(d, &nBad, &e) == AlignStatus::InvalidArgument);
+    CHECK(e == StageParamIssue::PairDegenerate);
+    // 20261012 ZJH BV 缺省几何照旧都收（三构型 × 两种滑块）
+    for (UvwLayout l : {UvwLayout::X1X2Y, UvwLayout::XY1Y2, UvwLayout::X1X2Y1Y2}) {
+        for (UvwSlider s : {UvwSlider::Fixed, UvwSlider::Moving}) CHECK(validateStageParam(uvwStage(l, s)) == AlignStatus::Ok);
+    }
+}
+
+TEST_CASE("Q4R-A 覆盖：四轴照 BV 公式独立算的期望值；非对称四轴几何往返与读数矛盾；P = ±Q 的固定滑块（退成一次）；θXY 轴向 sX·sY ≠ sD 往返") {
+    // 20261012 ZJH ① 缺省四轴几何 (1.2, −0.7, 0.3)：评审 A 照 BV 公式另写一份算出的四根（固定 / 移动滑块）
+    struct Exp4 { UvwSlider e; double arr[4]; };
+    const Exp4 arrExp[] = {{UvwSlider::Fixed, {0.898806, 1.493864, 0.408754, 1.003812}}, {UvwSlider::Moving, {0.900625, 1.499375, 0.400625, 0.999375}}};
+    for (const Exp4& c : arrExp) {
+        AxisVec ax;
+        REQUIRE(stageInverse(uvwStage(UvwLayout::X1X2Y1Y2, c.e), Pose{1.2, -0.7, 0.3}, &ax) == AlignStatus::Ok);
+        REQUIRE(ax.nCount == 4);
+        for (int i = 0; i < 4; ++i) {
+            INFO("axis=", i);
+            CHECK(std::fabs(ax.arrV[static_cast<std::size_t>(i)] - c.arr[i]) < 1e-6);
+        }
+    }
+    // 20261012 ZJH ② 非对称四轴几何：往返 < 1e-9；Y2 多 0.08 mm 报矛盾、多 0.02 mm 照解
+    for (UvwSlider s : {UvwSlider::Fixed, UvwSlider::Moving}) {
+        INFO("slider=", static_cast<int>(s));
+        StageParam p = uvwStage(UvwLayout::X1X2Y1Y2, s);
+        p.uvw.arrAxis[0].vLink = Vec2{70.0, -50.0};
+        p.uvw.arrAxis[1].vLink = Vec2{-60.0, 65.0};
+        p.uvw.arrAxis[2].vLink = Vec2{50.0, 80.0};
+        p.uvw.arrAxis[3].vLink = Vec2{-75.0, -55.0};
+        REQUIRE(validateStageParam(p) == AlignStatus::Ok);
+        for (const Pose& pose : {Pose{1.2, -0.7, 0.3}, Pose{-2.5, 1.5, -6.0}, Pose{0.4, 3.0, 8.0}}) {
+            AxisVec ax;
+            REQUIRE(stageInverse(p, pose, &ax) == AlignStatus::Ok);
+            Pose back;
+            REQUIRE(stageForward(p, ax, &back) == AlignStatus::Ok);
+            CHECK(std::fabs(back.dX - pose.dX) < 1e-9);
+            CHECK(std::fabs(back.dY - pose.dY) < 1e-9);
+            CHECK(std::fabs(back.dDeg - pose.dDeg) < 1e-9);
+            AxisVec bad = ax;
+            bad.arrV[3] += 0.08;
+            CHECK(stageForward(p, bad, &back) == AlignStatus::Inconsistent);
+            bad = ax;
+            bad.arrV[3] += 0.02;
+            CHECK(stageForward(p, bad, &back) == AlignStatus::Ok);
+        }
+    }
+    // 20261012 ZJH ③ P = ±Q 的固定滑块（P² = Q² 退成一次）：评审 A 给的逆解与往返
+    struct PQ { Vec2 a0; Vec2 a1; double arr[3]; };
+    const PQ arrPq[] = {{Vec2{50.0, 30.0}, Vec2{-50.0, -70.0}, {1.354101240, 0.829126886, 1.005662558}},
+                        {Vec2{50.0, -70.0}, Vec2{-50.0, 30.0}, {0.830497680, 1.352730446, 1.005662558}}};
+    for (const PQ& c : arrPq) {
+        const StageParam p = uvw3(UvwLayout::X1X2Y, UvwSlider::Fixed, c.a0, c.a1, Vec2{-57.0, 67.5});
+        REQUIRE(validateStageParam(p) == AlignStatus::Ok);
+        AxisVec ax;
+        REQUIRE(stageInverse(p, Pose{1.2, -0.7, 0.3}, &ax) == AlignStatus::Ok);
+        REQUIRE(ax.nCount == 3);
+        for (int i = 0; i < 3; ++i) CHECK(std::fabs(ax.arrV[static_cast<std::size_t>(i)] - c.arr[i]) < 1e-8);
+        Pose back;
+        REQUIRE(stageForward(p, ax, &back) == AlignStatus::Ok);
+        CHECK(std::fabs(back.dX - 1.2) < 1e-9);
+        CHECK(std::fabs(back.dY + 0.7) < 1e-9);
+        CHECK(std::fabs(back.dDeg - 0.3) < 1e-9);
+    }
+    // 20261012 ZJH ④ θXY 轴向 (−1, 1, 1)：往返
+    StageParam dxy;
+    dxy.eKind = StageKind::Dxy;
+    dxy.dxySign = AxisSign{-1, 1, 1};
+    AxisVec ax;
+    REQUIRE(stageInverse(dxy, Pose{3.0, 4.0, 30.0}, &ax) == AlignStatus::Ok);
+    Pose back;
+    REQUIRE(stageForward(dxy, ax, &back) == AlignStatus::Ok);
+    CHECK(back.dX == doctest::Approx(3.0));
+    CHECK(back.dY == doctest::Approx(4.0));
+    CHECK(back.dDeg == doctest::Approx(30.0));
 }

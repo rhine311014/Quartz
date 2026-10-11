@@ -179,3 +179,31 @@ TEST_CASE("Q2a-T7 字段比对: 逐位比——差一个 ulp 也算不同；NaN 
     b.insert(QStringLiteral("z"), {3.0});
     CHECK(asmFieldsDiff(a, b) == QStringList{QStringLiteral("y"), QStringLiteral("z")});   // 20261011 ZJH 一边有一边没有也算变了
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（A-8）
+// ============================================================================
+
+TEST_CASE("Q4R-A8 运动输出在线转不到（判 NG）的胶囊照样能重放：重放走同一分支（只写虚拟字段），与在线逐位相同，不报「算不成」") {
+    quartz::align::StageParam st;
+    st.eKind = quartz::align::StageKind::Uvw;
+    st.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    AsmStepRig rig(2, 0.3, -0.2, 12.0, true, st);   // 20261012 ZJH 产品转了 12°：A 超出允许 10°
+    rig.def.limits.dMaxD = 20.0;                    // 20261012 ZJH 超限放宽，靠允许转角兜底
+    rig.def.limits.dMinD = -20.0;
+    rig.pRt->setDef(rig.def);
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Compute, &t);
+    REQUIRE(t.scalar(trunk::kMotionOut + QStringLiteral(".err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+    AsmCapsule cap;
+    REQUIRE(rig.pRt->capsule(trunk::kMotionOut, &cap));
+    CHECK(cap.bReplayable);
+    CHECK_FALSE(cap.outputs.contains(QStringLiteral("stageAxis1")));
+    const AsmReplayResult rr = asmReplay(*rig.pRt, trunk::kMotionOut);
+    REQUIRE_MESSAGE(rr.bOk, rr.strWhy.toStdString());
+    CHECK_FALSE(rr.fields.contains(QStringLiteral("stageAxis1")));
+    INFO("变了：", rr.lstChanged.join(QLatin1Char(',')).toStdString());
+    CHECK(asmFieldsDiff(rr.fields, cap.outputs).isEmpty());
+}
