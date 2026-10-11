@@ -244,3 +244,117 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     CHECK_FALSE(choiceOf(asmMotionChoices(false), QStringLiteral("plc")).bAvailable);
     CHECK(choiceOf(asmMotionChoices(true), QStringLiteral("plc")).bAvailable);
 }
+
+// ———————————————————————————————————————————————————————————————————————————
+// 20261011 ZJH Q2e-T4 向导改设置（applyAssemblySettings）：向导建完工位后回第 1 步改，改动当场写进方案
+// ———————————————————————————————————————————————————————————————————————————
+
+namespace {
+
+// 20261011 ZJH 建一个「装配1」（相机1 两行）并交回向导手上那份定义（建完从方案读回来的）
+AssemblyDef createForSettings(Solution* pSol) {
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(createAssemblyStation(pSol, QStringLiteral("装配1"), defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {}), &chg, &strErr),
+                    strErr.toStdString());
+    AssemblyDef wiz;
+    REQUIRE_MESSAGE(assemblyDefOf(*pSol->station(QStringLiteral("装配1")), &wiz, &strErr), strErr.toStdString());
+    REQUIRE(wiz.vecPositions.size() == 2);   // 20261011 ZJH 下面按下标改行
+    return wiz;
+}
+
+}   // namespace
+
+TEST_CASE("Q2e-T4 向导改设置：位置表、平台轴向、运动种类与通道、PLC 触发开关与通道、可选工段取向导的；品种、超限、基址、卡槽取方案现行那份；位置表变了走改表那条路；设置审计一条") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    // 20261011 ZJH 向导开着的时候，方案里这个工位被别处改了：挂了卡槽、换了品种、改了超限与基址（这些都不归向导管）
+    AsmSlot slot;
+    slot.strName = QStringLiteral("读码");
+    slot.nStage = 1;
+    slot.strPosition = QStringLiteral("对象1");
+    slot.strToolType = QStringLiteral("DataCode");
+    slot.eMode = AsmSlotMode::Record;
+    AsmSlotChange slotChg;
+    REQUIRE_MESSAGE(applySlotTable(&sol, QStringLiteral("装配1"), {slot}, &slotChg, &strErr), strErr.toStdString());
+    AssemblyDef cur;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &cur, &strErr));
+    cur.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};
+    cur.nProduct = 1;
+    cur.limits.dMaxX = 3.0;
+    cur.motion.nBase = 200;
+    storeAssemblyDef(sol.station(QStringLiteral("装配1")), cur);
+    // 20261011 ZJH 向导改：加一对位置（点 2，相机2）、Y 轴向反过来、运动走 PLC、PLC 触发开、关掉闭环段
+    AsmPosition t2;
+    t2.strName = QStringLiteral("目标2");
+    t2.strCamera = QStringLiteral("相机2");
+    t2.eRole = AsmRole::Target;
+    t2.nPoint = 2;
+    AsmPosition o2 = t2;
+    o2.strName = QStringLiteral("对象2");
+    o2.eRole = AsmRole::Object;
+    wiz.vecPositions << t2 << o2;
+    wiz.platform.sign.nY = -wiz.platform.sign.nY;
+    wiz.motion.eKind = AsmMotionKind::Plc;
+    wiz.motion.strChannel = QStringLiteral("PLC1");
+    wiz.plc.bEnabled = true;
+    wiz.plc.strChannel = QStringLiteral("PLC1");
+    wiz.sections.bLoop = false;
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    // 20261011 ZJH 归向导管的：取向导的
+    CHECK(got.vecPositions.size() == 4);
+    CHECK(got.platform.sign.nY == wiz.platform.sign.nY);
+    CHECK(got.motion.eKind == AsmMotionKind::Plc);
+    CHECK(got.motion.strChannel == QStringLiteral("PLC1"));
+    CHECK(got.plc.bEnabled);
+    CHECK(got.plc.strChannel == QStringLiteral("PLC1"));
+    CHECK_FALSE(got.sections.bLoop);
+    // 20261011 ZJH 不归向导管的：方案现行那份（向导手上那份是旧的：一个品种、没有卡槽、缺省超限与基址）
+    CHECK(got.lstProducts.size() == 2);
+    CHECK(got.nProduct == 1);
+    CHECK(got.limits.dMaxX == doctest::Approx(3.0));
+    CHECK(got.motion.nBase == 200);
+    REQUIRE(got.vecSlots.size() == 1);
+    CHECK(got.vecSlots.first().strName == QStringLiteral("读码"));
+    // 20261011 ZJH 位置表变了走改表那条路：新位置工位建了、主干跟上（没有闭环段）
+    CHECK(sol.station(positionStationName(QStringLiteral("装配1"), QStringLiteral("目标2"))) != nullptr);
+    CHECK(chg.lstAdded.size() == 2);
+    CHECK_MESSAGE(trunkMatches(sol.station(QStringLiteral("装配1"))->flow, got, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("装配工位设置/装配1")) == 1);
+}
+
+TEST_CASE("Q2e-T4 设置与位置表都没变（向导原样再交一次）：不记设置审计，也不记「拍照位置表」审计") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    const int nTable = audit.count(QStringLiteral("拍照位置表/装配1"));   // 20261011 ZJH 新建时那一条
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("拍照位置表/装配1")) == nTable);
+    CHECK(audit.count(QStringLiteral("装配工位设置/装配1")) == 0);
+}
+
+TEST_CASE("Q2e-T4 改设置失败方案逐字节不变：不是装配工位、工位不在、PLC 触发开着没填通道、相机不在") {
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    const QByteArray before = solBytes(sol);
+    AsmTableChange chg;
+    QString strErr;
+    CHECK_FALSE(applyAssemblySettings(&sol, QStringLiteral("检测A"), wiz, &chg, &strErr));
+    CHECK_FALSE(applyAssemblySettings(&sol, QStringLiteral("没有这个"), wiz, &chg, &strErr));
+    AssemblyDef bad = wiz;
+    bad.plc.bEnabled = true;
+    bad.plc.strChannel.clear();
+    CHECK_FALSE(applyAssemblySettings(&sol, QStringLiteral("装配1"), bad, &chg, &strErr));
+    AssemblyDef badCam = wiz;
+    badCam.vecPositions[0].strCamera = QStringLiteral("相机9");
+    CHECK_FALSE(applyAssemblySettings(&sol, QStringLiteral("装配1"), badCam, &chg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("相机9")));
+    CHECK(solBytes(sol) == before);
+}

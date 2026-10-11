@@ -434,8 +434,13 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
         return fail(pErr, strSlotErr);
     }
     pSol->markDirty();                                      // 20261010 ZJH 方案改过
-    // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）
-    foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), tableText(defBefore), tableText(d));   // i18n: skip（审计照旧中文）
+    // 20261010 ZJH Q1-14：记审计——改前、改后两份表（设计 §6「改表即重生成主干、增删位置工位并记审计」）。
+    // 20261011 ZJH Q2e-T4 表没变不记（向导回第 1 步只改了运动 / 触发 / 工段也走这里，否则审计里全是改前改后一样的行）
+    const QString strTableBefore = tableText(defBefore);   // 20261011 ZJH 改前
+    const QString strTableAfter = tableText(d);            // 20261011 ZJH 改后
+    if (strTableBefore != strTableAfter) {
+        foundation::Audit::record(QStringLiteral("拍照位置表/%1").arg(strAsm), strTableBefore, strTableAfter);   // i18n: skip（审计照旧中文）
+    }
     // 20261011 ZJH Q2a-T9 卡槽跟着位置去掉了：另记一条
     if (!lstDropped.isEmpty()) {
         foundation::Audit::record(QStringLiteral("卡槽表/%1").arg(strAsm), QStringLiteral("位置删除，去掉卡槽：%1").arg(lstDropped.join(QStringLiteral("、"))),   // i18n: skip（审计照旧中文）

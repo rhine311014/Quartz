@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-11 装配工位的组合根接线（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§7）
 #include "AssemblyAssembler.h"
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
+#include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置（方案层事务）
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
 #include "AsmSlots.h"             // 20261011 ZJH Q2a-T10 装配前对齐卡槽（记录工位重抄定位参数）
 #include "AsmTrunk.h"             // trunkMatches
@@ -35,6 +36,26 @@ void wireProductSink(assembly::AsmRuntime* pRt, const QString& strStation, const
     pRt->setProductChangedFn([fnSink, strStation](int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource) {
         if (fnSink) fnSink(strStation, nProduct, strOld, strNew, eSource);   // 20261010 ZJH 带上工位名交出去
     });
+}
+
+// 20261011 ZJH Q2e-T4 已进方案之后：全量重装（没成记告警）→ 告警交出去 → 收尾回调（运行画面重铺）
+void reassembleAndFinish(const AsmTableApplyHooks& hooks, QStringList lstWarn, QString* pErr) {
+    if (hooks.fnReassemble) {
+        QString strRe;   // 20261011 ZJH 重装失败原因
+        if (!hooks.fnReassemble(&strRe)) lstWarn << QCoreApplication::translate("AssemblyAssembler", "运行没重装成：%1").arg(strRe);
+    }
+    if (pErr) *pErr = lstWarn.join(QCoreApplication::translate("AssemblyAssembler", "；"));   // 20261011 ZJH 告警交出去（空 = 没有）
+    if (hooks.fnAfter) hooks.fnAfter();   // 20261011 ZJH 收尾
+}
+
+// 20261011 ZJH Q2e-T4 位置删了、挂在上面的卡槽跟着去掉：说出来（同改位置表那一跳）
+QStringList droppedSlotWarnings(const assembly::AsmTableChange& chg) {
+    QStringList lst;   // 20261011 ZJH 告警
+    if (!chg.lstSlotsDropped.isEmpty()) {
+        lst << QCoreApplication::translate("AssemblyAssembler", "删掉的位置上挂着的卡槽跟着去掉了：%1")
+                   .arg(chg.lstSlotsDropped.join(QCoreApplication::translate("AssemblyAssembler", "、")));
+    }
+    return lst;   // 20261011 ZJH 交回
 }
 }   // namespace
 
@@ -308,6 +329,60 @@ bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const
     return true;   // 20261011 ZJH 卡槽表已进方案
 }
 
+bool createAssembly(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
+                    const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261011 ZJH 成功时 *pErr 只装告警
+    // 20261011 ZJH ① 任一装配工位动作进行中：拒、方案不动（新建要整份重装，会把在跑的动作都中止）
+    const QString strBusy = pAsm ? pAsm->busyStation() : QString();   // 20261011 ZJH 在忙的工位
+    if (!strBusy.isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」动作进行中：跑完再新建装配工位（新建要整份重装，会把在跑的动作中止）").arg(strBusy));
+    }
+    // 20261011 ZJH ② 方案里建：装配工位 + 位置工位 + 主干 + 卡槽、记审计；失败方案原样
+    assembly::AsmTableChange chg;   // 20261011 ZJH 建了哪些位置工位（记日志）
+    QString strErr;                 // 20261011 ZJH 失败原因
+    if (!assembly::createAssemblyStation(pSol, strName, def, &chg, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("新建装配工位 %1：位置工位 %2 个").arg(strName.trimmed()).arg(chg.lstAdded.size()));   // i18n: skip（日志）
+    // 20261011 ZJH ③ 全量重装 → 收尾（重装没成工位照样留在方案里，告警交出去）
+    reassembleAndFinish(hooks, QStringList(), pErr);
+    return true;   // 20261011 ZJH 已进方案
+}
+
+bool removeAssembly(vision::Solution* pSol, const QString& strName, const AssemblyAssembler* pAsm, const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261011 ZJH 成功时 *pErr 只装告警
+    // 20261011 ZJH ① 任一装配工位动作进行中：拒、方案不动
+    const QString strBusy = pAsm ? pAsm->busyStation() : QString();   // 20261011 ZJH 在忙的工位
+    if (!strBusy.isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」动作进行中：跑完再删装配工位").arg(strBusy));
+    }
+    // 20261011 ZJH ② 方案里删：它自己与归它的位置 / 记录工位、记审计；失败方案原样
+    QStringList lstRemoved;   // 20261011 ZJH 删掉的工位（记日志）
+    QString strErr;           // 20261011 ZJH 失败原因
+    if (!assembly::removeAssemblyStation(pSol, strName, &lstRemoved, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("删除装配工位 %1：共删 %2 个工位").arg(strName).arg(lstRemoved.size()));   // i18n: skip（日志）
+    // 20261011 ZJH ③ 全量重装 → 收尾
+    reassembleAndFinish(hooks, QStringList(), pErr);
+    return true;   // 20261011 ZJH 已进方案
+}
+
+bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
+                      const AsmTableApplyHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261011 ZJH 成功时 *pErr 只装告警
+    // 20261011 ZJH ① 任一装配工位动作进行中：拒、方案不动
+    const QString strBusy = pAsm ? pAsm->busyStation() : QString();   // 20261011 ZJH 在忙的工位
+    if (!strBusy.isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」动作进行中：跑完再改设置").arg(strBusy));
+    }
+    // 20261011 ZJH ② 方案里改：向导管的字段（位置表、轴向、运动、触发、工段）写进去，位置表变了走改表那条路；失败方案原样
+    assembly::AsmTableChange chg;   // 20261011 ZJH 位置工位的增删（记日志）
+    QString strErr;                 // 20261011 ZJH 失败原因
+    if (!assembly::applyAssemblySettings(pSol, strName, def, &chg, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("Assembly", QStringLiteral("装配工位设置 %1：新建 %2 个、删 %3 个、保留 %4 个位置工位")   // i18n: skip（日志）
+                            .arg(strName).arg(chg.lstAdded.size()).arg(chg.lstRemoved.size()).arg(chg.lstKept.size()));
+    // 20261011 ZJH ③ 全量重装 → 收尾（位置删了、卡槽跟着去掉的告警一起交出去）
+    reassembleAndFinish(hooks, droppedSlotWarnings(chg), pErr);
+    return true;   // 20261011 ZJH 已进方案
+}
+
 AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {
     for (const auto& p : m_vecSlots) {
         if (p->strStation == strStation) return p.get();
@@ -327,6 +402,14 @@ QStringList AssemblyAssembler::positionStations() const {
         for (const assembly::AsmPosition& pos : p->def.vecPositions) lst << pos.strStation;
     }
     return lst;
+}
+
+QString AssemblyAssembler::busyStation() const {
+    // 20261011 ZJH 按装配顺序找第一个动作进行中的装配工位
+    for (const auto& p : m_vecSlots) {
+        if (p->pHub && p->pHub->busy()) return p->strStation;   // 20261011 ZJH 在忙：点名它
+    }
+    return QString();   // 20261011 ZJH 都闲着
 }
 
 assembly::AsmTriggerHub* AssemblyAssembler::hub(const QString& strStation) const {

@@ -50,6 +50,7 @@ public:
     QStringList stations() const;                                             // 装配工位名
     QStringList positionStations() const;                                     // 全部装配工位用到的位置工位
     assembly::AsmTriggerHub* hub(const QString& strStation) const;            // 触发中枢（没有 = 空）
+    QString busyStation() const;                                              // 20261011 ZJH Q2e-T4 动作进行中的第一个装配工位（没有 = 空）
     std::shared_ptr<assembly::AsmRuntime> runtime(const QString& strStation) const;
     std::shared_ptr<assembly::AsmSimStage> simStage(const QString& strStation) const;   // 仿真平台（不是仿真 = 空）
     std::shared_ptr<assembly::AsmSceneRenderer> scene(const QString& strStation) const;  // 虚拟场景（没有 = 空）
@@ -103,5 +104,13 @@ bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const
 // 记录工位、记审计）→ 全量重装（记录工位增删了，运行器要换一套）→ 收尾回调。返回真 = 卡槽表已进方案（*pErr 非空时是附带的告警：重装没成）
 bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmSlot>& vecSlots,
                         assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
+// 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置的组合根那一跳（向导用；main 与用例共用一份）：任一装配工位动作进行中拒（全量重装会把在跑的动作都中止；
+// 方案不动、点名在忙的工位）→ 方案里改（AsmCreate：createAssemblyStation / removeAssemblyStation / applyAssemblySettings）→ 全量重装 → 收尾回调。
+// pAsm 为空 = 没在跑（不查忙）。返回真 = 已进方案（*pErr 非空时是附带的告警：重装没成、卡槽跟着位置去掉了）；返回假 = 没改成、方案原样
+bool createAssembly(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
+                    const AsmTableApplyHooks& hooks, QString* pErr);
+bool removeAssembly(vision::Solution* pSol, const QString& strName, const AssemblyAssembler* pAsm, const AsmTableApplyHooks& hooks, QString* pErr);
+bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
+                      const AsmTableApplyHooks& hooks, QString* pErr);
 
 }   // namespace quartz::app

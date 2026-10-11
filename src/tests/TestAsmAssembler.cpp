@@ -7,6 +7,7 @@
 // 另：主干被改过的方案装配期点名拒绝；PLC 命令字经 FakePlc（真 TCP 通道）走完一轮。
 #include <doctest/doctest.h>
 #include "AsmImageRig.h"          // 20261011 ZJH Q2a-T9 图像级场景夹具（共享）
+#include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 缺省定义（新建装配工位的组合根那一跳）
 #include "AsmPlcCodec.h"          // 地址表
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
@@ -239,4 +240,80 @@ TEST_CASE("Q2a-T3 方案改参经装配器同步进运行时的参数镜像：�
     CHECK(c.bOk);
     rig.sol.setParamChanged({});    // 20261011 ZJH 摘回调：rig 析构时装配器先于方案拆
     rig.sol.setParamsChanged({});
+}
+
+TEST_CASE("Q2e-T4 新建 / 删除 / 改设置的组合根那一跳：任一装配工位动作进行中三者都拒（点名）、方案不动、不重装；闲时各重装一次、收尾一次，新建的工位装起来有运行时、删掉的没了；重装没成照样进方案并告警") {
+    ImageRig rig(2, false, 0, 300);   // 20261011 ZJH 两点（单点只有一颗小 Mark 定角，全流程角度达不到缺省精度，同 I3 用例）
+    rig.start();
+    const QString strSt = QStringLiteral("装配1");
+    const QString strNew = QStringLiteral("装配2");
+    int nReassemble = 0;   // 20261011 ZJH 重装了几次
+    int nAfter = 0;        // 20261011 ZJH 收尾回调了几次
+    quartz::app::AsmTableApplyHooks hooks;
+    hooks.fnReassemble = [&](QString*) { ++nReassemble; return true; };
+    hooks.fnAfter = [&] { ++nAfter; };
+    auto solBytes = [&rig] { return QJsonDocument(rig.sol.toJson()).toJson(QJsonDocument::Compact); };
+    // 20261011 ZJH ① 装配1 动作进行中：新建装配2、删装配1、改装配1 的设置都拒（全量重装会把在跑的动作中止），点名在忙的工位
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    quint64 nReq = 0;
+    REQUIRE(rig.pAsm->hub(strSt)->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    const QByteArray before = solBytes();
+    const AssemblyDef defNew = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AssemblyDef defSet;
+    REQUIRE(assemblyDefOf(*rig.sol.station(strSt), &defSet, &strMsg));
+    defSet.sections.bRecheck = false;
+    QString strErr;
+    CHECK_FALSE(quartz::app::createAssembly(&rig.sol, strNew, defNew, rig.pAsm.get(), hooks, &strErr));
+    CHECK(strErr.contains(QStringLiteral("动作进行中")));
+    CHECK(strErr.contains(strSt));
+    CHECK_FALSE(quartz::app::removeAssembly(&rig.sol, strSt, rig.pAsm.get(), hooks, &strErr));
+    CHECK(strErr.contains(QStringLiteral("动作进行中")));
+    CHECK_FALSE(quartz::app::applyAssemblyDef(&rig.sol, strSt, defSet, rig.pAsm.get(), hooks, &strErr));
+    CHECK(strErr.contains(QStringLiteral("动作进行中")));
+    CHECK(nReassemble == 0);
+    CHECK(nAfter == 0);
+    CHECK(solBytes() == before);
+    REQUIRE(waitFor([&] { return !rig.pAsm->hub(strSt)->busy(); }, 60000));
+    // 20261011 ZJH ② 闲时新建：真重装（与 main 同一套：停 → 装 → 起）→ 新工位有运行时（位置工位的 Mark 还没训练也装得起来）
+    hooks.fnReassemble = [&](QString* pErr) {
+        ++nReassemble;
+        rig.pSa->stopAll();   // 20261011 ZJH 装配器的拆工位钩子先拆装配组合根
+        return rig.pAsm->prepare(rig.sol, pErr) && rig.pSa->build(rig.sol, quartz::vision::SimCameraConfig(), pErr)
+               && rig.pAsm->build(rig.sol, *rig.pSa, pErr) && rig.pSa->startAll(pErr) && rig.pAsm->start(pErr);
+    };
+    REQUIRE_MESSAGE(quartz::app::createAssembly(&rig.sol, strNew, defNew, rig.pAsm.get(), hooks, &strErr), strErr.toStdString());
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());
+    CHECK(nReassemble == 1);
+    CHECK(nAfter == 1);
+    CHECK(rig.pAsm->runtime(strNew) != nullptr);
+    CHECK(rig.pAsm->runtime(strSt) != nullptr);
+    // 20261011 ZJH ③ 改设置：关掉装配2 的复检段 → 重装后它的运行时定义跟上
+    AssemblyDef def2;
+    REQUIRE(assemblyDefOf(*rig.sol.station(strNew), &def2, &strMsg));
+    def2.sections.bRecheck = false;
+    REQUIRE_MESSAGE(quartz::app::applyAssemblyDef(&rig.sol, strNew, def2, rig.pAsm.get(), hooks, &strErr), strErr.toStdString());
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());
+    CHECK(nReassemble == 2);
+    CHECK(nAfter == 2);
+    REQUIRE(rig.pAsm->runtime(strNew) != nullptr);
+    CHECK_FALSE(rig.pAsm->runtime(strNew)->def().sections.bRecheck);
+    // 20261011 ZJH ④ 删装配2：重装后它没有运行时、方案里连位置工位一起没了；装配1 照常跑
+    REQUIRE_MESSAGE(quartz::app::removeAssembly(&rig.sol, strNew, rig.pAsm.get(), hooks, &strErr), strErr.toStdString());
+    CHECK(nReassemble == 3);
+    CHECK(nAfter == 3);
+    CHECK(rig.pAsm->runtime(strNew) == nullptr);
+    CHECK(rig.sol.station(strNew) == nullptr);
+    CHECK(rig.sol.station(positionStationName(strNew, QStringLiteral("目标1"))) == nullptr);
+    const AsmCompletion c = rig.fire(AsmAction::Full);
+    INFO("错误：", c.strErr.toStdString());
+    CHECK(c.bOk);
+    // 20261011 ZJH ⑤ 重装没成：照样进方案（返回真），告警说出来
+    hooks.fnReassemble = [](QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("模拟重装失败");
+        return false;
+    };
+    REQUIRE(quartz::app::createAssembly(&rig.sol, QStringLiteral("装配3"), defNew, rig.pAsm.get(), hooks, &strErr));
+    CHECK(strErr.contains(QStringLiteral("模拟重装失败")));
+    CHECK(rig.sol.station(QStringLiteral("装配3")) != nullptr);
 }

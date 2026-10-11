@@ -31,6 +31,10 @@ AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList&
 bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
 // 20261011 ZJH 删除：只认装配工位；连它拥有的位置工位、记录工位一起删（标定目录不动）；pRemoved 收删掉的工位名；成功记审计
 bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStringList* pRemoved, QString* pErr);
+// 20261011 ZJH Q2e-T4 向导改设置：位置表、平台轴向、运动输出（种类 / 通道）、PLC 命令字触发（开关 / 通道）、可选工段取 def 的，
+// 其余（模板、品种表与当前品种、超限、基址与轮询、仿真设置、卡槽）一律取方案现行那份——向导手上那份可能比方案旧（同评审 I2 的教训）。
+// 走 applyPositionTable（位置工位增删、主干重生成、卡槽对齐、位置表变了记「拍照位置表」审计）；设置变了另记一条「装配工位设置/<名>」。失败方案原样
+bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
 
 // 20261011 ZJH 选项目录（设计 §1 表：后续段才有的灰掉并写明哪一段提供）
 QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板

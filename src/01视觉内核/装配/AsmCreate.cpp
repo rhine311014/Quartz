@@ -44,6 +44,22 @@ QString positionsText(const AssemblyDef& def) {
     return lst.join(QStringLiteral("、"));   // i18n: skip（审计照旧中文）
 }
 
+// 20261011 ZJH Q2e-T4 设置的一句话（审计用，照旧中文）：「平台 X+ Y− D−；运动 仿真；触发 手动；闭环段 生成、复检段 生成」
+QString settingsText(const AssemblyDef& def) {
+    auto sign = [](int n) { return n > 0 ? QStringLiteral("+") : QStringLiteral("−"); };   // 20261011 ZJH 轴向写成 + / −
+    QString strMotion;   // 20261011 ZJH 运动输出
+    switch (def.motion.eKind) {
+    case AsmMotionKind::None: strMotion = QStringLiteral("无"); break;                                       // i18n: skip（审计照旧中文）
+    case AsmMotionKind::Sim: strMotion = QStringLiteral("仿真"); break;                                      // i18n: skip（审计照旧中文）
+    case AsmMotionKind::Plc: strMotion = QStringLiteral("PLC(%1)").arg(def.motion.strChannel); break;       // 20261011 ZJH 带通道名
+    }
+    const QString strTrigger = def.plc.bEnabled ? QStringLiteral("PLC(%1)").arg(def.plc.strChannel) : QStringLiteral("手动");   // i18n: skip（审计照旧中文）
+    auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
+    return QStringLiteral("平台 X%1 Y%2 D%3；运动 %4；触发 %5；闭环段 %6、复检段 %7")   // i18n: skip（审计照旧中文）
+        .arg(sign(def.platform.sign.nX), sign(def.platform.sign.nY), sign(def.platform.sign.nD), strMotion, strTrigger,
+             gen(def.sections.bLoop), gen(def.sections.bRecheck));
+}
+
 }   // namespace
 
 QString nextAssemblyName(const vision::Solution& sol) {
@@ -142,6 +158,30 @@ bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStri
     foundation::Audit::record(QStringLiteral("删除装配工位/%1").arg(strName), lstRemoved.join(QStringLiteral("、")), QStringLiteral("已删除"));   // i18n: skip（审计照旧中文）
     if (pRemoved) *pRemoved = lstRemoved;   // 20261011 ZJH 交回删掉的工位名
     return true;                            // 20261011 ZJH 成功
+}
+
+bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr) {
+    if (!pSol) return fail(pErr, QCoreApplication::translate("AsmCreate", "没有方案"));   // 20261011 ZJH 防御
+    const vision::StationDef* pAsm = pSol->station(strName);   // 20261011 ZJH 要改的装配工位
+    if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里没有工位「%1」").arg(strName));
+    AssemblyDef cur;   // 20261011 ZJH 方案现行那份
+    if (!assemblyDefOf(*pAsm, &cur, pErr)) return false;   // 20261011 ZJH 不是装配工位 / 定义读不出（原因 assemblyDefOf 已写）
+    // 20261011 ZJH 合并：只有向导管的字段取向导的，其余照方案现行那份（向导手上那份可能是旧的：期间换过品种、挂过卡槽、改过超限）
+    AssemblyDef merged = cur;                                  // 20261011 ZJH 从现行那份起
+    merged.vecPositions = def.vecPositions;                    // 20261011 ZJH 拍照位置表
+    merged.platform.sign = def.platform.sign;                  // 20261011 ZJH 平台轴向
+    merged.motion.eKind = def.motion.eKind;                    // 20261011 ZJH 运动输出种类
+    merged.motion.strChannel = def.motion.strChannel;          // 20261011 ZJH 运动输出通道
+    merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
+    merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
+    merged.sections = def.sections;                            // 20261011 ZJH 可选工段
+    // 20261011 ZJH 走改表那条路：校验、位置工位增删、写回定义、主干按工段重生成、卡槽对齐；失败方案原样
+    if (!applyPositionTable(pSol, strName, merged, pChange, pErr)) return false;
+    // 20261011 ZJH 设置变了另记一条审计（位置表的改动 applyPositionTable 已记）
+    const QString strBefore = settingsText(cur);      // 20261011 ZJH 改前
+    const QString strAfter = settingsText(merged);    // 20261011 ZJH 改后
+    if (strBefore != strAfter) foundation::Audit::record(QStringLiteral("装配工位设置/%1").arg(strName), strBefore, strAfter);   // i18n: skip（审计照旧中文）
+    return true;   // 20261011 ZJH 成功
 }
 
 QVector<AsmChoice> asmTemplateChoices() {

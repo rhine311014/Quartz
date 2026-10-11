@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 16:32 - Q2e-T4 组合根新建删除改设置
+- **修改文件**: `src/10应用/AssemblyAssembler.h/.cpp`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmCreate.cpp`
+- **修改类型**: 新增
+- **修改内容**: 组合根三个函数 createAssembly / removeAssembly / applyAssemblyDef：任一装配工位动作进行中都拒并点名（整份重装会把在跑的动作中止），方案不动；闲时方案里改 → 全量重装 → 收尾，重装没成照样进方案并告警；装配器加 busyStation。方案层加 applyAssemblySettings：只取向导管的字段（位置表、平台轴向、运动种类与通道、PLC 触发开关与通道、可选工段），品种、超限、基址、卡槽取方案现行那份，设置变了记「装配工位设置」审计；改位置表时表没变不再记「拍照位置表」审计。实测新建的工位 Mark 未训练也装得起来
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 16:23 - Q2e-T3 新建删除装配工位
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`（新）, `src/01视觉内核/装配/AsmTrunk.h/.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmCreate.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
