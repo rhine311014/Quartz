@@ -137,6 +137,12 @@ public:
     // ---- 20261011 ZJH Q2c-T9：页面要的只读口 ----
     bool selectNode(const QString& strStation, const QString& strNode);   // 按节点选中（多模板选平键那份；按品种选当前品种模板 0）
     bool canFocus(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH Q2c 评审 F21：清单里有没有这个节点（按方案现算）
+    // 20261011 ZJH Q3-T6 现场改模板：清单只列这个工位的条目（空 = 全部）。选中的被滤掉就清掉；重列清单
+    void setStationFilter(const QString& strStation);
+    QString stationFilter() const { return m_strStationFilter; }
+    // 20261011 ZJH Q3-T6 现场改模板：图像只用当前帧（选中时也看当前帧、换来源不理）；关掉回到缺省（有训练图看训练图）
+    void setCurrentFrameOnly(bool bOn);
+    bool currentFrameOnly() const { return m_bCurrentFrameOnly; }
     QStringList draftModelKeys() const;              // 20261011 ZJH Q2c 评审 F23：右栏能进草稿的建模键（灰度匹配的角度窗）
     QStringList modelSummaryKeys() const;            // 20261011 ZJH Q2c 评审 F23：右栏「建模参数」列哪些键（文件、框、原点这类另有地方说的不列）
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
@@ -210,6 +216,8 @@ private:
     TemplateEntryList                    m_list;          // 清单
     int                                  m_nProduct = -1; // 品种下拉（−1 = 跟产线）
     QString                              m_strSelected;   // 选中条目的键
+    QString                              m_strStationFilter;   // 20261011 ZJH Q3-T6 只列这个工位（空 = 全部）
+    bool                                 m_bCurrentFrameOnly = false;   // 20261011 ZJH Q3-T6 图像只用当前帧
     QHash<QString, TemplateDraft>        m_mapDraft;      // 草稿（按条目键）
     QHash<QString, int>                  m_mapOnline;     // 各条目线上版本号（清单状态字用）
     QSet<QString>                        m_setBacktestFailed;   // 20261011 ZJH Q2c 评审 F23：最近一次回测没过（不算停止）的条目（清单「回测未过」）

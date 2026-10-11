@@ -5,6 +5,7 @@
 #include <QContextMenuEvent>   // 20260915 ZJH M8-T3 第二刀
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QToolButton>   // 20261011 ZJH Q3-T6「改模板」
 #include <QMenu>               // 20260915 ZJH M8-T3 第二刀
 #include <QLabel>
 #include <QMouseEvent>
@@ -41,6 +42,15 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     m_pLblTitle->setTextFormat(Qt::PlainText);
     pHeaderLay->addWidget(m_pLblTitle, 0, Qt::AlignVCenter);
     pHeaderLay->addStretch(1);   // 20260907 ZJH 简报 Step 1：标题与件号/判定块之间唯一一处弹簧，标题贴左，其余两项贴右
+    // 20261011 ZJH Q3-T6 现场改模板：标题条右侧一颗小按钮（QToolButton：没有 QPushButton 那 80 px 下限，3×3 窄格也放得下）；缺省藏着，宿主按有没有模板条目露
+    m_pBtnTpl = new QToolButton(m_pHeader);
+    m_pBtnTpl->setText(tr("改模板"));
+    m_pBtnTpl->setToolTip(tr("现场改这个工位的模板：用当前帧重训、自动回测，通过才生效（要能改参数的人登录）"));
+    m_pBtnTpl->setFixedHeight(18);   // 20261011 ZJH 顶部条 22 px 高，按钮留上下各 2 px
+    m_pBtnTpl->setCursor(Qt::PointingHandCursor);
+    m_pBtnTpl->hide();
+    connect(m_pBtnTpl, &QToolButton::clicked, this, [this] { emit templateEditRequested(m_strStation); });
+    pHeaderLay->addWidget(m_pBtnTpl, 0, Qt::AlignVCenter);
 
     // 20260929 ZJH 工位格读数：件号左边一块读数胶囊，鼠标停在图上才显示（见 eventFilter）。用会让路的 ElidedChip 而不是 QLabel：
     // 读数长度随内容变，普通 QLabel 的最小宽度就是整段文字宽，3×3 窄格里会把件号 / 判定块挤出格子、甚至把整窗撑出屏幕
@@ -179,6 +189,12 @@ void StationTile::refreshHeaderColors() {
     // 20260907 ZJH 顶部条文字：主标题 colorText，件号是次要信息用 colorTextDim（简报原话"文字 colorText/次要 colorTextDim"）
     m_pLblTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorText.name()));
     m_pLblPartNo->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
+    // 20261011 ZJH Q3-T6「改模板」：顶部条是面板底色，按钮字用正文色、细边框（全局按钮样式在深色顶部条上看不清）
+    if (m_pBtnTpl) {
+        m_pBtnTpl->setStyleSheet(QStringLiteral("QToolButton { color: %1; background: transparent; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; }"
+                                                " QToolButton:hover { border-color: %3; }")
+                                     .arg(t.colorText.name(), t.colorBorder.name(), t.colorSelected.name()));   // i18n: skip（样式表）
+    }
     // 20260929 ZJH 工位格读数：次要文字色 + 等宽字体（与 ViewToolBar 的读数同款）——坐标、灰度数字跳动时不等宽会左右抖
     if (m_pChipReadout) {
         m_pChipReadout->setStyleSheet(QStringLiteral("color: %1; font-family: Consolas, 'Courier New', monospace;")
@@ -210,6 +226,15 @@ void StationTile::refreshVerdictStyle() {
     m_pLblVerdict->setStyleSheet(
         QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px;")
             .arg(colorBg.name(), colorText.name(), t.colorBorder.name()));
+}
+
+// 20261011 ZJH Q3-T6「改模板」
+void StationTile::setTemplateButtonVisible(bool bVisible) {
+    if (m_pBtnTpl) m_pBtnTpl->setVisible(bVisible);   // 20261011 ZJH 宿主按这个工位有没有模板条目定
+}
+
+bool StationTile::templateButtonVisible() const {
+    return m_pBtnTpl && !m_pBtnTpl->isHidden();   // 20261011 ZJH 显式藏没藏（格子不在当前页时也答得对）
 }
 
 }

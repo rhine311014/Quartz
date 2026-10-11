@@ -63,6 +63,7 @@
 #include "PropertyPanel.h"       // 属性面板（点卡片后显示的节点）
 #include "RailBar.h"             // 左栏（切工位）
 #include "RunWindow.h"           // 被测：运行画面
+#include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
@@ -1861,6 +1862,96 @@ int scenarioTplStatus() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q3-T6 场景 aface2（设计 §2.3、§4）：现场改模板——位置工位格有「改模板」、普通工位（没有模板节点）没有；点了 → 模板制作页精简态
+// 盖住左边（第 0–8 列）、右栏看板还在、仍是生产态；清单只有这个工位的条目；图像来源固定当前帧（下拉灰）；工具只留模型框；训练按钮叫「用当前帧重训」；
+// 记审计；「收起」回生产画面；再开、切调机态自动收起（过滤清掉）；窗口实宽不超过 1600
+int scenarioAFace2() {
+    auto* pRig = new AsmUiRig(true);   // 20261011 ZJH 带位置工位；故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    // 20261011 ZJH 模板制作页（钩子同组合根，评估器换假的；当前帧给一张灰图）
+    TemplatePageHooks h;
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261011 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261011 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    pump(300);
+    const QString strPos = kAsm + QStringLiteral("·目标1");   // 20261011 ZJH 位置工位
+    StationGrid* pGrid = pRig->pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return 1;
+    expect(pGrid->templateButtonShown(strPos), "position station tile has the template button");
+    expect(!pGrid->templateButtonShown(kPlain), "plain station without template nodes has no button");
+    // 20261011 ZJH 点「改模板」
+    expect(pGrid->clickTemplateButton(strPos), "click the template button");
+    pump(400);
+    expect(pRig->pWin->inPlaceTemplateStation() == strPos, "in-place template opened for the position station", pRig->pWin->inPlaceTemplateStation());
+    expect(pPage->isVisible() && pPage->productionMode(), "template page visible in production mode");
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "still production");
+    AsmDashboard* pDash = pRig->pWin->asmDashboard();
+    expect(pDash && pDash->isVisible(), "dashboard still on the right");
+    expect(!pGrid->isVisible(), "grid covered by the template page");
+    int nRow = -1, nCol = -1, nRowSpan = 0, nColSpan = 0;   // 20261011 ZJH 页面在面板网格里的位置
+    auto* pLay = qobject_cast<QGridLayout*>(pPage->parentWidget() ? pPage->parentWidget()->layout() : nullptr);
+    if (pLay) {
+        const int nIdx = pLay->indexOf(pPage);
+        if (nIdx >= 0) pLay->getItemPosition(nIdx, &nRow, &nCol, &nRowSpan, &nColSpan);
+    }
+    expect(nRow == 0 && nCol == 0 && nRowSpan == kLayoutRows && nColSpan == 9, "page covers columns 0-8",
+           QStringLiteral("%1,%2 %3x%4").arg(nRow).arg(nCol).arg(nRowSpan).arg(nColSpan));
+    // 20261011 ZJH 清单只有这个工位的条目
+    QStringList lstKeys;
+    QTreeWidget* pTree = pPage->listWidget();
+    for (int i = 0; pTree && i < pTree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* pTop = pTree->topLevelItem(i);
+        for (int k = 0; k < pTop->childCount(); ++k) lstKeys << pTop->child(k)->data(0, Qt::UserRole).toString();
+    }
+    bool bOnlyPos = !lstKeys.isEmpty();
+    for (const QString& k : lstKeys) bOnlyPos = bOnlyPos && k.startsWith(strPos + QLatin1Char('/'));
+    expect(bOnlyPos, "list shows only this station's entries", lstKeys.join(QLatin1Char(',')));
+    // 20261011 ZJH 图像来源固定当前帧；工具只留模型框；训练按钮改字
+    expect(pPage->sourceCombo() && !pPage->sourceCombo()->isEnabled() && pPage->sourceCombo()->currentIndex() == static_cast<int>(TplImageSource::Current),
+           "image source locked to the current frame");
+    expect(pPage->imageShown().contains(QStringLiteral("当前帧")), "image is the current frame", pPage->imageShown());
+    expect(pPage->toolButtonShown(TplTool::Box) && !pPage->toolButtonShown(TplTool::Mask) && !pPage->toolButtonShown(TplTool::Clutter)
+               && !pPage->toolButtonShown(TplTool::Origin), "only the model box tool");
+    expect(pPage->trainButton() && pPage->trainButton()->text().contains(QStringLiteral("用当前帧重训")), "train button says retrain with the current frame",
+           pPage->trainButton() ? pPage->trainButton()->text() : QString());
+    bool bStructural = false;   // 20261011 ZJH 精简态不露结构性操作（按品种分开 / 拷给其他品种，同增删模板回调机页做）
+    for (QPushButton* pB : pPage->findChildren<QPushButton*>()) {
+        bStructural = bStructural || (pB->isVisible() && (pB->text() == QStringLiteral("按品种分开") || pB->text() == QStringLiteral("拷给其他品种")));
+    }
+    expect(!bStructural, "no per-product structural buttons in production mode");
+    expect(auditCount(QStringLiteral("生产态改模板")) == 1, "opening is audited");
+    expect(pRig->pWin->width() <= 1600, "window not widened (in-place)", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-11-q3-aface-inplace.png"));
+    // 20261011 ZJH 「收起」→ 回生产画面
+    expect(pPage->collapseButton() && pPage->collapseButton()->isVisible(), "collapse button shown");
+    if (pPage->collapseButton()) pPage->collapseButton()->click();
+    pump(400);
+    expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && !pPage->isVisible() && !pPage->productionMode() && pGrid->isVisible(), "collapsed back to production");
+    expect(pCtl->stationFilter().isEmpty(), "filter cleared after collapse");
+    // 20261011 ZJH 再开 → 切调机态自动收起
+    expect(pGrid->clickTemplateButton(strPos), "open again");
+    pump(300);
+    expect(pRig->pWin->inPlaceTemplateStation() == strPos, "opened again");
+    pRig->enterSetup();
+    expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && !pPage->productionMode(), "switching to setup collapses it");
+    expect(pCtl->stationFilter().isEmpty(), "filter cleared after switching to setup");
+    expect(pRig->pWin->width() <= 1600, "window not widened (setup)", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -1933,6 +2024,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
+    else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2052,6 +2144,13 @@ TEST_CASE("Q3-T5 生产 A 面（一）：方案有装配工位自动换装配出
 TEST_CASE("Q3-T5 模板状态面板：纯检测出厂右下是模板状态；连续 3 件没找到整行标红并写明、一件找到清掉；双击发改模板意图") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("tplstatus"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q3-T6 现场改模板：位置工位格有「改模板」、没有模板的格没有；点了精简态盖住左边、右栏看板还在、清单只此工位、来源固定当前帧、只留模型框、训练按钮改字、记审计；收起回去；切调机自动收起；窗口不撑宽") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("aface2"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

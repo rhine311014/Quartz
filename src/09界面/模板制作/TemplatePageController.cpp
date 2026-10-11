@@ -111,6 +111,12 @@ TemplatePageController::~TemplatePageController() {
 
 void TemplatePageController::refresh() {
     m_list = templateEntries(m_solution, m_registry, m_nProduct);
+    if (!m_strStationFilter.isEmpty()) {   // 20261011 ZJH Q3-T6 现场改模板：只留这个工位的条目
+        const QString strKeep = m_strStationFilter;
+        m_list.vecEntries.erase(std::remove_if(m_list.vecEntries.begin(), m_list.vecEntries.end(),
+                                               [&strKeep](const TemplateEntry& e) { return e.strStation != strKeep; }),
+                                m_list.vecEntries.end());
+    }
     const vision::TemplateVersionStore st = store();
     m_mapOnline.clear();
     for (const TemplateEntry& e : m_list.vecEntries) {
@@ -200,6 +206,7 @@ bool TemplatePageController::select(const QString& strKey) {
     // 20261011 ZJH 缺省图像来源：有训练图看训练图，没有看当前帧
     const QString strRef = m_onlineModel.value(QStringLiteral("refImage")).toString();
     m_eSource = (!strRef.isEmpty() && QFile::exists(absUnder(m_hooks.strRecipesDir, strRef))) ? TplImageSource::Train : TplImageSource::Current;
+    if (m_bCurrentFrameOnly) m_eSource = TplImageSource::Current;   // 20261011 ZJH Q3-T6 现场改模板：一律当前帧
     loadImage();
     emit changed();
     return true;
@@ -265,7 +272,7 @@ QString TemplatePageController::pillOf(const QString& strKey) const {
 // ---------------------------------------------------------------- 图像
 
 void TemplatePageController::setImageSource(TplImageSource eSource) {
-    m_eSource = eSource;
+    m_eSource = m_bCurrentFrameOnly ? TplImageSource::Current : eSource;   // 20261011 ZJH Q3-T6 现场改模板：换来源不理（固定当前帧）
     loadImage();
     emit changed();
 }
@@ -1125,10 +1132,16 @@ QString TemplatePageController::statusText() const {
     if (transferLocked()) return transferLockText();   // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：只读
     if (pE->bMissing) return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个品种还没有模板");
     const QString strOnline = m_nOnline > 0 ? QStringLiteral("v%1").arg(m_nOnline) : (isTrained(m_onlineModel) ? QCoreApplication::translate("quartz::ui::TemplatePageController", "未登记的那份") : QCoreApplication::translate("quartz::ui::TemplatePageController", "（未训练）"));
+    // 20261011 ZJH Q3-T6：现场改模板（只用当前帧）时按钮叫「用当前帧重训」，状态行跟着说，免得找不到「训练」
+    const QString strTrainWord = m_bCurrentFrameOnly ? QCoreApplication::translate("quartz::ui::TemplatePageController", "用当前帧重训")
+                                                     : QCoreApplication::translate("quartz::ui::TemplatePageController", "训练");
     if (draft().dirty()) {
-        return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「训练」后自动回测，通过才生效。").arg(strOnline);
+        return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。")
+            .arg(strOnline, strTrainWord);
     }
-    if (!isTrained(m_onlineModel)) return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个模板还没训练：在图上拖出模型框，再点「训练」。");
+    if (!isTrained(m_onlineModel)) {
+        return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个模板还没训练：在图上拖出模型框，再点「%1」。").arg(strTrainWord);
+    }
     if (!m_lastBacktest.isEmpty() && !m_lastBacktest.value(QStringLiteral("pass")).toBool()) {
         return QCoreApplication::translate("quartz::ui::TemplatePageController", "上次重训没有生效：%1。线上仍用 %2。")
             .arg(m_lastBacktest.value(QStringLiteral("reason")).toString(), strOnline);
@@ -1151,6 +1164,18 @@ bool TemplatePageController::canFocus(const QString& strStation, const QString& 
         if (e.strStation == strStation && e.strNode == strNode) return true;
     }
     return false;
+}
+
+void TemplatePageController::setStationFilter(const QString& strStation) {
+    if (m_strStationFilter == strStation) return;   // 20261011 ZJH 没变不重列
+    m_strStationFilter = strStation;                 // 20261011 ZJH Q3-T6 现场改模板：只列这个工位（空 = 全部）
+    refresh();                                       // 20261011 ZJH 重列；选中的被滤掉 → refresh 里清掉
+}
+
+void TemplatePageController::setCurrentFrameOnly(bool bOn) {
+    if (m_bCurrentFrameOnly == bOn) return;   // 20261011 ZJH 没变
+    m_bCurrentFrameOnly = bOn;                // 20261011 ZJH Q3-T6 现场改模板：图像只用当前帧
+    if (bOn && current() && m_eSource != TplImageSource::Current) setImageSource(TplImageSource::Current);   // 20261011 ZJH 选着一条：立刻换成当前帧
 }
 
 QStringList TemplatePageController::draftModelKeys() const {

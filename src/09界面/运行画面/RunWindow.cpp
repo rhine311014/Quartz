@@ -78,6 +78,10 @@
 namespace quartz::ui {
 
 namespace {
+constexpr int kInPlaceTemplateCols = 9;   // 20261011 ZJH Q3-T6 现场改模板：模板制作页盖住第 0–8 列（右栏 9–11 列的面板照常）
+}
+
+namespace {
 
 // 20261010 ZJH Q1-13：调机态中央列的行数分配（原是 applyPanels 里的两个局部常量；中央两格换阶段板也要按同一份摆，提到文件作用域）
 constexpr int kSetupBarRows = 1;     // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
@@ -142,6 +146,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 但 enforceModeForRole 触发的 modeChanged 会再 applyPanels 一次，放后面让最后一次摆放以它为准
     connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) {
         if (m_pSolutionGate) m_pSolutionGate->clear();   // 20261011 ZJH Q2c-T11：换人 → 方案口令要重输（下面 enforceModeForRole 据此退回生产态）
+        closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：换人（可能降权）→ 现场改模板收起
         applyRoleLayout();
         enforceModeForRole();
         refreshWizardEntry();   // 20261011 ZJH Q2e-T6：顶栏第三段按新身份露 / 藏
@@ -276,6 +281,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAsmDashboard->setStreakFn(fnStreak);
     m_pTplStatus->setStreakFn(fnStreak);
     connect(m_pAsmDashboard, &AsmDashboard::traceJumpRequested, this, &RunWindow::openAsmTraceRun);
+    // 20261011 ZJH Q3-T6 现场改模板的三个入口：格子「改模板」、模板状态双击一行、看板模板行双击
+    connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strStation) { openInPlaceTemplate(strStation, QString()); });
+    connect(m_pTplStatus, &TemplateStatusPanel::editRequested, this, &RunWindow::openInPlaceTemplate);
+    connect(m_pAsmDashboard, &AsmDashboard::templateEditRequested, this, &RunWindow::openInPlaceTemplate);
     // 20260914 ZJH 这些部件从此由 m_pPanelGrid 摆放。先统统认作它的孩子，applyPanels 只改格子位置与显隐
     for (QWidget* w : {static_cast<QWidget*>(m_pRail), static_cast<QWidget*>(m_pNav),
                        static_cast<QWidget*>(m_pGrid), static_cast<QWidget*>(m_pVerdict),
@@ -535,6 +544,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 }
 
 void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
+    closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：换型 / 重铺 → 现场改模板收起
     // 20260925 ZJH A8：离线名单里**不在新方案里**的相机删掉——它们不会再发恢复事件，留着顶栏就永远红；
     // 仍在新方案里的保留：换型不等于相机恢复了，它的新监视者还会接着报
     for (auto it = m_mapCamOffline.begin(); it != m_mapCamOffline.end();) {
@@ -1167,6 +1177,8 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
     }
     // 20261011 ZJH Q2c 评审 F18：页面的提示也进底栏——页面藏着时（回测在后台跑完）人也看得见「已生效 / 没生效」
     connect(pPage, &TemplatePage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });
+    connect(pPage, &TemplatePage::collapseRequested, this, &RunWindow::closeInPlaceTemplate);   // 20261011 ZJH Q3-T6 精简态「收起」
+    refreshTemplateButtons();   // 20261011 ZJH Q3-T6：有了模板制作页，有模板条目的格子才露「改模板」
     wireTemplateRouting();   // 20261011 ZJH Q2c-T10：编辑器先到的话，这里接上训练统一入口
     if (TemplatePageController* pCtl = pPage->controller()) {   // 20261011 ZJH Q3-T5：模板改了（训练 / 撤回结束、参数写了）→ 两块面板重算
         connect(pCtl, &TemplatePageController::trainFinished, this, [this] { notifyTemplatesChanged(); });
@@ -1505,8 +1517,15 @@ void RunWindow::applyPanels() {
     }
 
     // ---- 生产态：按用户那份布局摆 ----
+    // 20261011 ZJH Q3-T6 现场改模板：模板制作页（精简态）盖住第 0–8 列（网格与左栏所在），第 9 列起的面板照常摆、照常刷新
+    const bool bInPlace = !m_strTplInPlace.isEmpty() && m_pTemplatePage;
+    if (bInPlace) {
+        m_pPanelGrid->addWidget(m_pTemplatePage, 0, 0, kLayoutRows, kInPlaceTemplateCols);
+        m_pTemplatePage->show();
+    }
     for (const PanelPlacement& p : m_screenLayout.panels()) {
         if (!p.bVisible) continue;   // 没勾的不上屏（它仍在布局表里，随时勾得回来）
+        if (bInPlace && p.nCol < kInPlaceTemplateCols) continue;   // 20261011 ZJH Q3-T6 被模板制作页盖住的不摆
         QWidget* w = isInstanceId(p.strId) ? boundWidget(p) : panelWidget(p.strId);
         if (!w) continue;            // 本版不认识的面板：跳过，不因为一条陌生记录就把整屏摆坏
         m_pPanelGrid->addWidget(w, p.nRow, p.nCol, p.nRowSpan, p.nColSpan);
@@ -1674,6 +1693,7 @@ void RunWindow::refreshRecipeCombo() {
 
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
+    if (bSetup) closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：切调机态 → 现场改模板收起（模板制作页回到调机那一页的样子）
     // 20260925 ZJH A5b：进调机态拍快照，回生产态比增量，**只提醒这次新停用的节点**。
     // 长期停着的那几个不提：用户方案常年停 7 个，每次开线都念一遍，第三次起就没人看了。
     // 不弹框、不拦开线——只在底栏说一句；停用本身是合法操作，要防的只是"忘了勾回来"
@@ -3309,6 +3329,7 @@ void RunWindow::refreshTemplateWatch() {
 
 void RunWindow::notifyTemplatesChanged() {
     refreshTemplateWatch();   // 20261011 ZJH 模板条目可能变了（新增 / 删掉一份模板）
+    refreshTemplateButtons(); // 20261011 ZJH Q3-T6 格子上的「改模板」跟着
     // 20261011 ZJH 上着屏的才重算（读版本库）；没上屏的下次上屏自己算
     if (m_pTplStatus && m_pTplStatus->isVisible()) m_pTplStatus->refreshNow();
     if (m_pAsmDashboard && m_pAsmDashboard->isVisible()) m_pAsmDashboard->refreshTemplates();
@@ -3347,6 +3368,49 @@ void RunWindow::openAsmTraceRun(const QString& strStation, quint64 nRunSeq) {
         if (pBoard) pBoard->refreshNow();
         if (pTrace) pTrace->selectRunSeq(nRunSeq);
     });
+}
+
+// ---------------------------------------------------------------- 20261011 ZJH Q3-T6 现场改模板
+
+void RunWindow::refreshTemplateButtons() {
+    QSet<QString> setStations;   // 20261011 ZJH 有模板条目的工位（不读盘）；没有模板制作页时一个都不露（点了也没处去）
+    if (m_pTemplatePage) {
+        for (const TemplateEntry& e : templateEntries(m_solution, m_registry, -1).vecEntries) setStations.insert(e.strStation);
+    }
+    m_pGrid->setTemplateStations(setStations);
+}
+
+void RunWindow::openInPlaceTemplate(const QString& strStation, const QString& strNode) {
+    if (!m_pTemplatePage || strStation.isEmpty()) {   // 20261011 ZJH 没接模板制作页（无头 / 测试宿主）
+        m_pFooter->showHint(tr("这里没有模板制作页，改不了模板"), 3000);
+        return;
+    }
+    if (AppMode::instance().mode() != AppMode::Mode::Run) {   // 20261011 ZJH 调机态：走调机那一页（同工作台的训练统一入口）
+        showTemplatePage(strStation, strNode, static_cast<int>(TplTool::Box));
+        return;
+    }
+    // 20261011 ZJH 改参数权限（操作员点了弹登录框提权）→ 方案口令；有一道没过就什么都不动
+    if (!PermGuard::instance().require(Capability::EditParams)) {
+        m_pFooter->showHint(tr("改模板要能改参数：需要工程师或管理员登录"), 3000);
+        return;
+    }
+    if (!requireSolutionUnlock(tr("生产态改模板"))) return;
+    foundation::Audit::record(QStringLiteral("生产态改模板/%1").arg(strStation), QString(), strNode);   // 20261011 ZJH 留痕（i18n: skip）
+    m_strTplInPlace = strStation;
+    m_pTemplatePage->setProductionMode(true, strStation);   // 20261011 ZJH 精简态：清单只此工位、只留模型框、固定当前帧
+    if (!strNode.isEmpty()) m_pTemplatePage->focusEntry(strStation, strNode, TplTool::Box);   // 20261011 ZJH 双击某一行进来的：选中这一条
+    applyPanels();   // 20261011 ZJH 盖住第 0–8 列
+    QPointer<TemplatePage> pPage = m_pTemplatePage;   // 20261011 ZJH 露面之后再刷（布局落定、预览条有了尺寸）
+    QTimer::singleShot(0, this, [pPage] {
+        if (pPage && pPage->productionMode()) pPage->activate();
+    });
+}
+
+void RunWindow::closeInPlaceTemplate() {
+    if (m_strTplInPlace.isEmpty()) return;   // 20261011 ZJH 没开
+    m_strTplInPlace.clear();
+    if (m_pTemplatePage) m_pTemplatePage->setProductionMode(false, QString());   // 20261011 ZJH 回到调机那一页的样子（过滤清掉）
+    if (AppMode::instance().mode() == AppMode::Mode::Run) applyPanels();         // 20261011 ZJH 生产画面摆回来（调机态由切态那一路摆）
 }
 
 }

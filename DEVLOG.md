@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 20:06 - Q3-T6 现场改模板
+- **修改文件**: `src/09界面/运行画面/StationTile.h/.cpp`, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 格子「改模板」按钮（只在有模板条目的工位露）；生产态过改参数权限与方案口令、记审计后，模板制作页精简态盖住第 0–8 列（清单只此工位、只留模型框、图像固定当前帧、「用当前帧重训」、「收起」），右栏照常；切调机 / 换人 / 换型自动收起
+- **关联功能**: Q3 生产 A 面（现场改模板）
+
 ### 19:52 - Q3-T5 看板与模板状态接进运行画面
 - **修改文件**: `src/09界面/装配/AsmDashboard.h/.cpp`（新）, `src/09界面/模板制作/TemplateStatusPanel.h/.cpp`（新）, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmTracePanel.h/.cpp`, `src/09界面/模板制作/TemplateStatus.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestTemplateStatus.cpp`
 - **修改类型**: 新增

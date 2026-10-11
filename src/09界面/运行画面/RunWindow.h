@@ -292,6 +292,10 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     // 20261011 ZJH 每件记录（桥的 recordReady，不经节流——节流每工位只留最新一条会漏件）：数模板节点的连续定位失败
     void noteTemplateRecord(const quartz::ui::RecordView& v);
     int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
+    // ---- 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产态才接；过改参数权限与方案口令、记审计，模板制作页精简态盖住第 0–8 列 ----
+    void openInPlaceTemplate(const QString& strStation, const QString& strNode);   // 20261011 ZJH strNode 空 = 选这个工位第一条
+    void closeInPlaceTemplate();                                                    // 20261011 ZJH 收起（切调机态、换人、换型时自动）
+    QString inPlaceTemplateStation() const { return m_strTplInPlace; }              // 20261011 ZJH 正在现场改的工位（空 = 没开）
 
 public slots:   // 20261007 ZJH 回到原来的槽段
 
@@ -646,6 +650,8 @@ private:
     void notifyTemplatesChanged();                     // 20261011 ZJH 模板改了（训练 / 撤回 / 参数写了 / 换型）：两块面板重算
     bool solutionHasAssembly() const;                  // 20261011 ZJH 方案里有没有装配工位（出厂布局按它换）
     void openAsmTraceRun(const QString& strStation, quint64 nRunSeq);   // 20261011 ZJH 看板双击最近触发：切调机态看那一轮的工步
+    QString m_strTplInPlace;                           // 20261011 ZJH Q3-T6 正在现场改模板的工位（空 = 没开）
+    void refreshTemplateButtons();                     // 20261011 ZJH Q3-T6 有模板条目的工位格子露「改模板」
     // ---- 20261007 ZJH BV 对位 P2-5b ----
     void refreshManualPick();                                          // 20261007 ZJH 按队头摆提示条、选中并冻住那一格、接上点选（队头没变只刷倒计时与排队数）
     void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格

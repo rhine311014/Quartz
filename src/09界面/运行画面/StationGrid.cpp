@@ -9,6 +9,7 @@
 #include <QHBoxLayout>   // 20260915 ZJH 翻页条
 #include <QLabel>
 #include <QPushButton>
+#include <QToolButton>   // 20261011 ZJH Q3-T6：格子上的「改模板」（用例按它）
 #include <QVBoxLayout>
 #include <QTimer>   // 20260907 ZJH 终审 F1：放大/还原后的重适配要等布局真正重排完才做，靠 singleShot(0) 排到事件循环下一轮，见 applyZoomVisibility 末尾
 #include <algorithm>
@@ -87,6 +88,8 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
         connect(pTile, &StationTile::clicked, this, &StationGrid::tileClicked);
         connect(pTile, &StationTile::doubleClicked, this, &StationGrid::tileDoubleClicked);
         connect(pTile, &StationTile::popOutRequested, this, &StationGrid::tilePopOutRequested);   // 20260915 ZJH M8-T3 第二刀
+        connect(pTile, &StationTile::templateEditRequested, this, &StationGrid::tileTemplateEditRequested);   // 20261011 ZJH Q3-T6
+        pTile->setTemplateButtonVisible(m_setTplStations.contains(strName));   // 20261011 ZJH Q3-T6 格子重建时照集合摆「改模板」
         m_mapTiles.insert(strName, pTile);
         m_lstStations << strName;
         m_lstTrigger << lstTriggerText.at(i);
@@ -311,6 +314,24 @@ void StationGrid::applyEqualStretch() {
     }
     for (int r = 0; r < shape.nRows; ++r) m_pGridLayout->setRowStretch(r, 1);
     for (int c = 0; c < shape.nCols; ++c) m_pGridLayout->setColumnStretch(c, 1);
+}
+
+// 20261011 ZJH Q3-T6「改模板」
+void StationGrid::setTemplateStations(const QSet<QString>& setStations) {
+    m_setTplStations = setStations;   // 20261011 ZJH 记下（格子重建时照它摆）
+    for (auto it = m_mapTiles.cbegin(); it != m_mapTiles.cend(); ++it) it.value()->setTemplateButtonVisible(setStations.contains(it.key()));
+}
+
+bool StationGrid::templateButtonShown(const QString& strStation) const {
+    const StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    return pTile && pTile->templateButtonVisible();   // 20261011 ZJH 没有这一格 = 没有
+}
+
+bool StationGrid::clickTemplateButton(const QString& strStation) {
+    StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    if (!pTile || !pTile->templateButtonVisible()) return false;   // 20261011 ZJH 没有这一格 / 按钮藏着
+    pTile->templateButton()->click();                              // 20261011 ZJH 与用户点同一条路
+    return true;
 }
 
 }

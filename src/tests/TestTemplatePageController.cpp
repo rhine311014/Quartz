@@ -1012,3 +1012,49 @@ TEST_CASE("Q2c 评审 F23 灰度匹配的角度窗是建模输入：进草稿、
     REQUIRE(waitIdle(&ctl));
     CHECK(sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("灰度"))->params.value(QStringLiteral("angleStart")).toDouble() == doctest::Approx(-12.0));
 }
+
+// 20261011 ZJH Q3-T6 现场改模板（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2.3）：模板制作页精简态的清单只露这个工位
+TEST_CASE("Q3-T6 控制器：按工位过滤清单——只列这个工位的条目、选中的被滤掉就清掉、别的工位选不上；清过滤回全部") {
+    CtlRig rig;
+    StationDef st2;
+    st2.strName = QStringLiteral("工位2");
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    FlowNode sm;
+    sm.strName = QStringLiteral("定位2");
+    sm.strType = QStringLiteral("ShapeMatch");
+    st2.flow.nodes << src << sm;
+    st2.flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("定位2")};
+    rig.sol.stations.push_back(st2);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->entries().vecEntries.size() == 2);
+    REQUIRE(rig.pCtl->select(rig.strKey));   // 20261011 ZJH 先选中工位1 那一条
+    rig.pCtl->setStationFilter(QStringLiteral("工位2"));
+    CHECK(rig.pCtl->stationFilter() == QStringLiteral("工位2"));
+    REQUIRE(rig.pCtl->entries().vecEntries.size() == 1);
+    CHECK(rig.pCtl->entries().vecEntries[0].strStation == QStringLiteral("工位2"));
+    CHECK(rig.pCtl->current() == nullptr);                  // 20261011 ZJH 选中的那条被滤掉了
+    CHECK_FALSE(rig.pCtl->select(rig.strKey));              // 20261011 ZJH 别的工位的条目选不上
+    CHECK_FALSE(rig.pCtl->selectNode(QStringLiteral("工位1"), QStringLiteral("形状匹配")));
+    CHECK(rig.pCtl->selectNode(QStringLiteral("工位2"), QStringLiteral("定位2")));
+    rig.pCtl->setStationFilter(QString());
+    CHECK(rig.pCtl->entries().vecEntries.size() == 2);      // 20261011 ZJH 清过滤：回全部
+    CHECK(rig.pCtl->current() != nullptr);                  // 20261011 ZJH 选中的那条还在
+}
+
+TEST_CASE("Q3-T6 控制器：只用当前帧（现场改模板）——选中有训练图的条目也看当前帧、换来源不理；关掉回到缺省（有训练图看训练图）") {
+    CtlRig rig;
+    rig.pCtl->setCurrentFrameOnly(true);
+    CHECK(rig.pCtl->currentFrameOnly());
+    REQUIRE(rig.pCtl->select(rig.strKey));   // 20261011 ZJH 这一条有训练图（缺省会看训练图）
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Current);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("当前帧")));
+    rig.pCtl->setImageSource(TplImageSource::Train);   // 20261011 ZJH 换来源：不理
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Current);
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 42, 42));   // 20261011 ZJH 改框进草稿
+    CHECK(rig.pCtl->statusText().contains(QStringLiteral("用当前帧重训")));   // 20261011 ZJH 状态行与精简态的按钮同一个叫法
+    rig.pCtl->setCurrentFrameOnly(false);
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Train);   // 20261011 ZJH 回到缺省
+}
