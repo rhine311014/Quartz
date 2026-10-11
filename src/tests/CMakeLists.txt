@@ -726,6 +726,8 @@ add_executable(quartz_tests
     # 卡槽判 NG 点名、图像级：阶段 1 卡槽 NG → 拍对象回 NG、阶段 4 只在复检时跑）；AsmImageRig.h 是图像级场景夹具（与 TestAsmAssembler 共用）
     TestAsmSlots.cpp
     AsmImageRig.h
+    # 20261011 ZJH Q2e-T3 新建 / 删除装配工位（建出位置工位 + 主干 + 卡槽、失败方案逐字节不变、只删自己拥有的工位）、缺省工位名与定义、向导选项目录
+    TestAsmCreate.cpp
     # 20261010 ZJH Q1-9 拍照定位（逐位置多行、部分失败记无效、端口超时）、对位计算（读引擎变量、超限是判定）、注册；
     # 闭环与复检（全流程 N = 1 / 2 / 4 收敛且复检残差 < 0.005、欠冲、没收敛、超限不动、停止、无运动输出、追踪子步）
     TestAsmTools.cpp

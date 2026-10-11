@@ -13,8 +13,8 @@ namespace quartz::assembly {
 
 namespace {
 
-// 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位）
-const QString kOwnerKey = QStringLiteral("assemblyOwner");
+// 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位；20261011 ZJH Q2e-T3 键名挪到头文件 kPositionOwnerKey，新建 / 删除也认它）
+const QString kOwnerKey = QString::fromLatin1(kPositionOwnerKey);
 
 // 20261010 ZJH Q1-14：拍照位置表的一句话（审计用，照旧中文：裁定 P6-g）——「目标1(相机1,目标,点1)；对象1(相机1,对象,点1)」
 QString tableText(const AssemblyDef& def) {
