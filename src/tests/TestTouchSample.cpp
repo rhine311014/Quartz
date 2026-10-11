@@ -419,3 +419,26 @@ TEST_CASE("Q5-T3 一键调优：框里量不到边 / 边太弱——不改并说
     p = touchTune(flat, TouchTool::None, QVariantMap(), cur);
     CHECK_FALSE(p.bOk);
 }
+
+TEST_CASE("Q5-T5 取样选项与照抄键：模式与 σ 从工具参数来、不合法取缺省；Ctrl 追加照抄卡尺的模式与 σ、找圆 / 拟合直线只抄 σ") {
+    const TouchOptions o1 = touchOptionsFrom({{QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("sigma"), 2.5}}, 7.0, 150.0);
+    CHECK(o1.strCaliperMode == QStringLiteral("pos"));
+    CHECK(o1.dSigma == doctest::Approx(2.5));
+    CHECK(o1.dPickRadiusPx == doctest::Approx(7.0));
+    CHECK(o1.dSearchHalfPx == doctest::Approx(150.0));
+    const TouchOptions o2 = touchOptionsFrom({{QStringLiteral("sigma"), QStringLiteral("abc")}}, 6.0, 160.0);   // 20261012 ZJH 读不出数
+    CHECK(o2.strCaliperMode.isEmpty());
+    CHECK(o2.dSigma == doctest::Approx(1.0));
+    CHECK(touchOptionsFrom({{QStringLiteral("sigma"), -1.0}}, 6.0, 160.0).dSigma == doctest::Approx(1.0));   // 20261012 ZJH 非正
+    const QVariantMap cur{{QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("sigma"), 2.0}, {QStringLiteral("threshold"), 30.0},
+                          {QStringLiteral("measureRoi"), QVariantMap{}}};
+    const QVariantMap c1 = touchCarryParams(TouchTool::Caliper, cur);
+    CHECK(c1.size() == 2);
+    CHECK(c1.value(QStringLiteral("mode")).toString() == QStringLiteral("pos"));
+    CHECK(c1.value(QStringLiteral("sigma")).toDouble() == doctest::Approx(2.0));
+    const QVariantMap c2 = touchCarryParams(TouchTool::Circle, cur);
+    CHECK(c2.size() == 1);
+    CHECK(c2.contains(QStringLiteral("sigma")));
+    CHECK(touchCarryParams(TouchTool::Line, {{QStringLiteral("mode"), QStringLiteral("pos")}}).isEmpty());   // 20261012 ZJH 没有 σ、模式不归它
+    CHECK(touchCarryParams(TouchTool::None, cur).isEmpty());
+}

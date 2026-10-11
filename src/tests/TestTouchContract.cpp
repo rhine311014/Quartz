@@ -302,3 +302,22 @@ TEST_CASE("Q5-T3 合同：卡尺单边，前面那条同极性边比对比度的
     REQUIRE_MESSAGE(applyAndRun(*pCal, p, base, img, QStringLiteral("卡尺"), &t1, &strErr), strErr.toStdString());
     CHECK(std::fabs(t1.scalar(QStringLiteral("卡尺.edge1Col"))[0].toDouble() - 100.3) < 0.1);   // 20261012 ZJH 调优后：阈值抬过弱边，量到强边
 }
+
+TEST_CASE("Q5-T5 合同：照抄键与取样选项读的键都在三个插件里——卡尺照抄模式与 σ、找圆 / 拟合直线照抄 σ；选项按插件缺省读得出模式与 σ") {
+    for (const char* szType : {"Caliper", "FindCircle", "FitLine"}) {
+        const std::string strType(szType);   // 20261012 ZJH INFO 要 std::string（const char* 会打成地址）
+        INFO(strType);
+        ToolRegistry registry;
+        std::unique_ptr<ITool> pTool = loadTool(registry, QString::fromLatin1(szType));
+        REQUIRE(pTool);
+        QVariantMap mapDef;   // 20261012 ZJH 插件全部键的缺省
+        for (const ParamSpec& s : pTool->paramSpecs()) mapDef.insert(s.strKey, s.varDefault);
+        const TouchTool eTool = touchToolOf(QString::fromLatin1(szType));
+        const QVariantMap mapCarry = touchCarryParams(eTool, mapDef);
+        CHECK(mapCarry.contains(QStringLiteral("sigma")));
+        CHECK(mapCarry.size() == (eTool == TouchTool::Caliper ? 2 : 1));
+        const TouchOptions o = touchOptionsFrom(mapDef, 6.0, 160.0);
+        CHECK(o.dSigma == doctest::Approx(mapDef.value(QStringLiteral("sigma")).toDouble()));
+        if (eTool == TouchTool::Caliper) CHECK(o.strCaliperMode == QStringLiteral("pairs"));
+    }
+}

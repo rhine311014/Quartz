@@ -783,6 +783,26 @@ TouchTool touchToolOf(const QString& strType) {
     return TouchTool::None;                                                   // 20261012 ZJH 别的工具不支持取样
 }
 
+TouchOptions touchOptionsFrom(const QVariantMap& curParams, double dPickRadiusPx, double dSearchHalfPx) {
+    TouchOptions opt;                                          // 20261012 ZJH 缺省：边对、σ 1
+    opt.dPickRadiusPx = dPickRadiusPx;                         // 20261012 ZJH 宿主按缩放换算好的拾取半径
+    opt.dSearchHalfPx = dSearchHalfPx;                         // 20261012 ZJH 宿主给的局部窗口半宽
+    opt.strCaliperMode = curParams.value(kKeyMode).toString(); // 20261012 ZJH 卡尺模式（别的工具没有这个键：空串 = 缺省）
+    bool bOk = false;                                          // 20261012 ZJH σ 读得出数
+    const double dSigma = curParams.value(kKeySigma).toDouble(&bOk);
+    if (bOk && std::isfinite(dSigma) && dSigma > 0.0) opt.dSigma = dSigma;   // 20261012 ZJH 合法才用（量测时还会夹到工具的取值范围）
+    return opt;                                                // 20261012 ZJH 补全后的选项
+}
+
+QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams) {
+    QVariantMap map;                            // 20261012 ZJH 要照抄的键 → 值
+    if (eTool == TouchTool::None) return map;   // 20261012 ZJH 不支持取样的工具：无可照抄
+    if (curParams.contains(kKeySigma)) map.insert(kKeySigma, curParams.value(kKeySigma));   // 20261012 ZJH 三类都按 σ 量
+    // 20261012 ZJH 卡尺另抄模式：单边 / 边对的建议长得不一样，模式不抄过去新卡尺会按缺省（边对）去量单边的框
+    if (eTool == TouchTool::Caliper && curParams.contains(kKeyMode)) map.insert(kKeyMode, curParams.value(kKeyMode));
+    return map;                                 // 20261012 ZJH 照抄清单
+}
+
 QString touchToolType(TouchTool eTool) {
     switch (eTool) {
     case TouchTool::Caliper: return QStringLiteral("Caliper");

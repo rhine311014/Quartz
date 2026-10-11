@@ -113,7 +113,9 @@ public:
     void setTouchPreview(const QVector<abi::OverlayItem>& items, TouchShade eShade);   // 图像坐标；空 = 清掉
     int touchPreviewCount() const { return static_cast<int>(m_vecTouchPreview.size()); }   // 用例读
     TouchShade touchShade() const { return m_eTouchShade; }                                // 用例读
+    const QVector<abi::OverlayItem>& touchPreviewItems() const { return m_vecTouchPreview; }   // 20261012 ZJH Q5-T5 用例读（离屏截图按它画示意）
     HalconCpp::HImage shownImage() const { return displayedImage(); }                       // 取样用：画面上此刻那张（句柄拷贝）
+    HalconCpp::HImage baseImage() const;   // 20261012 ZJH Q5-T5：底图（静态图或当前帧，不看「输入 / 输出」替身；句柄拷贝，可能未初始化）
     bool hasDisplayOverride() const { return m_hoOverride.IsInitialized(); }
 
 signals:

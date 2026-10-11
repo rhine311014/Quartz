@@ -325,6 +325,11 @@ HalconCpp::HImage HalconView::displayedImage() const {
     return m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage();
 }
 
+HalconCpp::HImage HalconView::baseImage() const {
+    if (m_bStatic) return m_hoStatic;   // 20261012 ZJH 静态图（ROI 参考图 / 用例）
+    return m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage();   // 20261012 ZJH 当前帧（没有帧 = 未初始化）
+}
+
 void HalconView::adoptDisplayedSize() {
     scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：切了输入 / 输出（替身换了），前缀与值都要重读
     const HalconCpp::HImage hoShow = displayedImage();

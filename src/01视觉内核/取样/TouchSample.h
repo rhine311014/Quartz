@@ -38,6 +38,12 @@ struct TouchOptions {
     double  dSigma = 1.0;            // 工具当前的平滑 σ（量测用；建议里夹到 ≤ 0.5 × 量测半长）
 };
 
+// 20261012 ZJH Q5-T5 按工具当前参数补全取样选项：卡尺模式、σ（没写 / 不合法取缺省）；拾取半径与窗口半宽由宿主按缩放给
+TouchOptions touchOptionsFrom(const QVariantMap& curParams, double dPickRadiusPx, double dSearchHalfPx);
+// 20261012 ZJH Q5-T5 Ctrl 追加同类工具时新工具要照抄的键 = 喂给取样选项的那几个（卡尺的模式与 σ，找圆 / 拟合直线的 σ）：
+// 建议是按它们算的，照抄过去新工具量出来才与预览一致。curParams 里没有的键不出现
+QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams);
+
 // 20261012 ZJH 一次取样 / 一键调优的建议。键名照工具参数（roi 是 ROI 参数的值，params 是其余要改的键）
 struct TouchProposal {
     bool bOk = false;                       // 找到了 / 算成了

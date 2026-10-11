@@ -51,6 +51,7 @@
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
+#include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
 #include <QVariantMap>   // 20260930 ZJH 大图框选：beginInlineRoiEdit 的 roi 形参（上面那句删除的来由已不成立）
@@ -64,6 +65,7 @@
 #include <memory>       // 20261007 ZJH P2-5a：m_pBvEdit
 
 class QCloseEvent;
+class QShortcut;   // 20261012 ZJH Q5：Esc 退出取样
 class QLabel;       // 20261011 ZJH Q2b-T6：「图像源」页
 class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
 class QSplitter;
@@ -226,6 +228,12 @@ public:
     bool deleteNodes(const QStringList& lstNodes, QString* pWhy);                         // 20261011 ZJH Q2d 评审 B-I3：删多选的（群组展开成成员；一个宏）
     bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
     const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
+    // 20261012 ZJH Q5 easyTouch 取样与一键调优（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §3）。
+    // 预览条「取样」「调优」按钮与用例同一条路；名字一律是草稿名。取样开着时画面冻住，选中跟着走（换到不支持的工具就收掉，裁定 Q5-R10）
+    bool setTouch(bool bOn, QString* pWhy);   // 开 / 关取样；开不了返回假并说原因（顶栏同时写）
+    bool touchActive() const { return m_touch.bActive; }   // 取样开着
+    QString touchNode() const { return m_touch.strNode; }   // 取样此刻写哪个工具（草稿名）
+    bool tuneCurrent(QString* pWhy);          // 一键调优当前选中的工具（取样开着时调取样的那个）；没调成返回假并说原因
     void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
     const vision::ToolRegistry& toolRegistry() const { return m_registry; }            // 注册表（候选、连线分类要它）
 
@@ -301,6 +309,8 @@ signals:
 
 
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
+    // 20261012 ZJH Q5：取样 / 一键调优写成的键（草稿名）。工作区页签与属性面板据此高亮几秒（T6 接）
+    void paramsTuned(const QString& strStation, const QString& strNode, const QStringList& lstKeys);
     // 20261011 ZJH Q2c-T10：请模板制作页打开这个节点的条目、按下 nTool（TplTool 的值：0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     void templatePageRequested(const QString& strStation, const QString& strNode, int nTool);
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
@@ -401,6 +411,8 @@ private:
     void pasteParamsToLive(const QString& strCur, const abi::ParamSet& params);
     // 20261011 ZJH Q2b-T3：写一个已应用节点的一个参数的撤销命令（读写每次按草稿名现找方案节点，与粘贴参数同一套；不 push）
     LiveParamsCommand* makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value);
+    // 20261012 ZJH Q5：多键版（取样 / 一键调优一步写 ROI 与几个参数，一步撤销）；单键版转调它
+    LiveParamsCommand* makeLiveParamsCommand(const QString& strCur, const abi::ParamSet& params);
     bool failEdit(const QString& strWhy, QString* pWhy);   // 20261011 ZJH Q2b-T3：写顶栏提示（红）、填 *pWhy、返回假
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
@@ -550,6 +562,31 @@ private:
         int      nTplIndex = -1;       // 20260930 ZJH 多模板时框的是第几份模板的模型区（每次写完镜像回它）；-1 = 单模板 / 不是模型区
     };
     RoiLive m_roiLive;
+
+    // 20261012 ZJH Q5 easyTouch 取样会话
+    struct TouchSession {
+        bool    bActive = false;     // 取样开着
+        bool    bFroze = false;      // 画面是本流程冻的（收尾解冻；本地结果态本来就冻着的不算）
+        QString strStation;          // 开取样时的工位（换工位就收掉）
+        QString strNode;             // 写哪个工具（草稿名；选中换了跟着换，Ctrl 追加后换成新工具）
+        int     nLastPolarity = 0;   // 本次取样上一次写进去的明暗口径（Ctrl 追加时与它比，相反画红、顶栏点明）；0 = 还没写过
+        double  dLastRow = 0.0;      // 最近一次悬停的光标行（单击落在同一处就用那次的建议）
+        double  dLastCol = 0.0;      // 列
+        vision::touch::TouchProposal last;   // 最近一次悬停的建议（预览里画的就是它）
+    };
+    TouchSession m_touch;
+    QShortcut*   m_pTouchEsc = nullptr;   // 20261012 ZJH Esc 退出取样（只在取样开着时启用，不跟画布等别处的 Esc 抢）
+    QString touchRefusal(const QString& strNode) const;           // 这个工具此刻能不能取样 / 调优：能 = 空串，否则是原因
+    QString touchHint() const;                                    // 取样开着时顶栏挂的那句操作说明
+    HalconCpp::HImage touchImage() const;                         // 找边的那张图：在看「输入」用输入图，否则底图（裁定 Q5-R3）
+    void refreshTouchState();                                     // 按选中摆「取样」「调优」按钮；取样开着时跟着选中走
+    void endTouch(const QString& strHint);                        // 收取样：视图退出、解冻、按钮弹起、顶栏一句（空 = 清掉）
+    void onTouchHover(double dRow, double dCol);                  // 视图停手：现算建议、画预览、顶栏摘要
+    void onTouchClicked(double dRow, double dCol, bool bCtrl);    // 单击：写进当前工具；Ctrl：追加同类工具再写
+    vision::touch::TouchOptions touchOptionsFor(const QString& strNode) const;   // 拾取半径按缩放换算、卡尺模式、σ
+    QVariantMap effectiveParamMap(const QString& strNode) const;  // 工具此刻实际用的参数（方案里写了的，没写的取规格缺省）
+    // 写建议：多键一步撤销（命令名 strCmdName）；成功后本地结果态下重跑、发 paramsTuned。失败顶栏说原因
+    bool writeTouchParams(const QString& strNode, const QString& strCmdName, const abi::ParamSet& params, QStringList* pKeys, QString* pWhy);
     bool beginRoiLive(const QString& strKey, bool bDrawing);   // 记下目标与开始前的值；面板空着 / 键不在节点里返回假
     void startRoiDraw(const QString& strKey);          // 进画框态：冻画面、锁界面、按钮按下、光标变十字
     void commitRoiLive(const QVariantMap& roi);        // 写进参数（走控制器的 commitRoi：参考图核查 + 面板 applyRoi）
