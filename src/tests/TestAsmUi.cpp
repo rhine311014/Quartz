@@ -295,6 +295,7 @@ struct AsmUiRig {
             v.last = pH->last();
             v.nTraceRev = pRtCopy->trace().revision();
             v.vars = pRtCopy->vars().snapshot();
+            v.vecResiduals = pH->residualHistory();   // 20261011 ZJH Q3-T1 残差环（与组合根同一种取法）
             return v;
         };
         hooks.fnTrace = [pRtCopy](const QString& strSt) {

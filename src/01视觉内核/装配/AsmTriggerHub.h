@@ -7,6 +7,7 @@
 #include "StationRunner.h"   // vision::RunRequest / RunReply / RunReplyFn / RunOutcome
 #include <QHash>
 #include <QMutex>
+#include <QVector>   // 20261011 ZJH Q3-T1：残差环
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -62,6 +63,9 @@ public:
     int addListener(CompletionFn fn);       // 返回登记号
     void removeListener(int nId);
     AsmCompletion last() const;             // 最近一次完成
+    // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，最多 kResidualHistory 个；A 面看板的贴合残差散点）
+    static constexpr int kResidualHistory = 50;
+    QVector<align::Pose> residualHistory() const;
     std::shared_ptr<AsmRuntime> runtime() const { return m_pRuntime; }
 
 private:
@@ -75,6 +79,7 @@ private:
     AsmRequest                    m_reqRunning;        // 在跑的请求
     quint64                       m_nReqRunning = 0;   // 在跑的请求号（0 = 没有）
     AsmCompletion                 m_last;              // 最近一次完成
+    QVector<align::Pose>          m_vecResiduals;      // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，至多 kResidualHistory）
     QHash<int, CompletionFn>      m_mapListeners;      // 监听者
     int                           m_nNextListener = 0; // 登记号计数
 };

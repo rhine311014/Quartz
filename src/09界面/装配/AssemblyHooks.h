@@ -34,6 +34,7 @@ struct AsmStatusView {
     assembly::AsmVarsData vars;        // 引擎变量快照（目标 / 对象 Mark、最近输出、残差）
     QStringList lstWarnings;           // 20261011 ZJH Q2a-T8 装配告警（读坏的引擎变量 / 标定、旧标定迁移等；Q1 M2：显示在动作条下）
     QStringList lstLive;               // 20261011 ZJH Q2a-T8 本轮还没收尾时已开跑的节点（开跑顺序；Q1 M5：卡片逐段亮起）
+    QVector<align::Pose> vecResiduals; // 20261011 ZJH Q3-T1 最近成功的复检 / 全流程的残差（最旧在前，至多 50；A 面看板的贴合残差散点）
 };
 
 // 20261010 ZJH 组合根给装配界面的钩子。任何一个为空：对应功能如实提示「没接上」，不崩

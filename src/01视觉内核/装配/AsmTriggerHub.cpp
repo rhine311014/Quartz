@@ -144,6 +144,11 @@ void AsmTriggerHub::removeListener(int nId) {
     m_mapListeners.remove(nId);
 }
 
+QVector<align::Pose> AsmTriggerHub::residualHistory() const {
+    QMutexLocker lock(&m_mutex);   // 20261011 ZJH 锁
+    return m_vecResiduals;         // 20261011 ZJH 拷贝（最旧在前）
+}
+
 AsmCompletion AsmTriggerHub::last() const {
     QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
     return m_last;                 // 20261010 ZJH 拷贝
@@ -257,6 +262,11 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     {
         QMutexLocker lock(&m_mutex);
         m_last = c;              // 20261010 ZJH 最近一次完成
+        // 20261011 ZJH Q3-T1：判定成功、带残差的复检 / 全流程进残差环（A 面看板的贴合残差散点）。判 NG 的残差不可信、计算的偏差是产品偏差，都不进
+        if (c.bOk && c.bHasDev && (c.req.eAction == AsmAction::Recheck || c.req.eAction == AsmAction::Full)) {
+            m_vecResiduals.push_back(c.poseDev);
+            while (m_vecResiduals.size() > kResidualHistory) m_vecResiduals.removeFirst();   // 20261011 ZJH 丢最旧
+        }
         m_nReqRunning = 0;       // 20261010 ZJH 没有在跑的了
         lstFns = m_mapListeners.values();
     }

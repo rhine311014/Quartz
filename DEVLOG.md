@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 18:58 - Q3-T1 中枢残差环
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/10应用/main.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 触发中枢记最近 50 个残差（只收判定成功、带残差的复检 / 全流程；判 NG 与计算不进；超出丢最旧、最旧在前），看板状态多一项残差序列，组合根与界面台架按同一种取法填
+- **关联功能**: Q3 生产 A 面（装配看板的贴合残差散点）
+
 ### 18:16 - Q2e 收尾：闸门与裁定入库
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2e-rulings.md`（新）, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 新增

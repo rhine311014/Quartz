@@ -693,3 +693,67 @@ TEST_CASE("Q2e 评审 S1 中枢：没生成复检段的全流程——闭环给�
     rig2.port.reply(RunOutcome::Done, fullOkScalars(rig2.pRt->def(), true), true);
     CHECK_MESSAGE(rig2.pHub->last().bOk, rig2.pHub->last().strErr.toStdString());
 }
+
+namespace {
+
+// 20261011 ZJH Q3-T1：某个动作该跑的工步都自报 ok 的回复标量；计算带轴位与产品偏差，全流程带闭环轴位，复检 / 全流程带残差（dX = dDev）
+QHash<QString, QVariantList> okScalarsQ3(const AssemblyDef& def, AsmAction eA, double dDev) {
+    QHash<QString, QVariantList> sc;
+    for (const AsmTrunkStep& st : trunkSteps(def)) {
+        if (st.bGate || st.nStage == 0 || !st.vecActions.contains(eA)) continue;   // 20261011 ZJH 门与头节点不出 ok
+        sc.insert(st.strNode + QStringLiteral(".ok"), v(true));
+    }
+    if (eA == AsmAction::Compute) {
+        sc.insert(trunk::kMotionOut + QStringLiteral(".axisX"), v(1.0));
+        sc.insert(trunk::kMotionOut + QStringLiteral(".axisY"), v(2.0));
+        sc.insert(trunk::kMotionOut + QStringLiteral(".axisD"), v(0.5));
+        sc.insert(trunk::kJudge + QStringLiteral(".dX"), v(dDev));
+        sc.insert(trunk::kJudge + QStringLiteral(".dY"), v(-dDev));
+        sc.insert(trunk::kJudge + QStringLiteral(".dD"), v(0.01));
+    }
+    if (eA == AsmAction::Full) {
+        sc.insert(trunk::kLoop + QStringLiteral(".axisX"), v(1.0));
+        sc.insert(trunk::kLoop + QStringLiteral(".axisY"), v(2.0));
+        sc.insert(trunk::kLoop + QStringLiteral(".axisD"), v(0.5));
+        sc.insert(trunk::kLoop + QStringLiteral(".loops"), v(1));
+    }
+    if (eA == AsmAction::Recheck || eA == AsmAction::Full) {
+        sc.insert(trunk::kRecheck + QStringLiteral(".dX"), v(dDev));
+        sc.insert(trunk::kRecheck + QStringLiteral(".dY"), v(-dDev));
+        sc.insert(trunk::kRecheck + QStringLiteral(".dD"), v(0.01));
+    }
+    return sc;
+}
+
+}   // namespace
+
+TEST_CASE("Q3-T1 中枢残差环：成功的复检 / 全流程带残差才追加（判 NG、计算都不追加），超出 50 丢最旧，最旧在前") {
+    HubRig rig;
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    CHECK(rig.pHub->residualHistory().isEmpty());
+    auto fireReply = [&](AsmAction eA, double dDev, bool bOk) {
+        REQUIRE(rig.pHub->fire(AsmRequest{eA, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+        rig.port.reply(RunOutcome::Done, okScalarsQ3(rig.pRt->def(), eA, dDev), bOk);
+    };
+    fireReply(AsmAction::Recheck, 0.001, true);    // 20261011 ZJH ① 复检成功带残差：追加
+    REQUIRE(rig.pHub->last().bOk);
+    QVector<quartz::align::Pose> vec = rig.pHub->residualHistory();
+    REQUIRE(vec.size() == 1);
+    CHECK(vec.first().dX == doctest::Approx(0.001));
+    CHECK(vec.first().dY == doctest::Approx(-0.001));
+    fireReply(AsmAction::Recheck, 0.009, false);   // 20261011 ZJH ② 工位判 NG：不追加（残差不可信）
+    CHECK(rig.pHub->residualHistory().size() == 1);
+    fireReply(AsmAction::Compute, 0.5, true);      // 20261011 ZJH ③ 计算的偏差是产品偏差、不是残差：不追加
+    REQUIRE(rig.pHub->last().bOk);
+    CHECK(rig.pHub->residualHistory().size() == 1);
+    fireReply(AsmAction::Full, 0.002, true);       // 20261011 ZJH ④ 全流程成功带残差：追加
+    REQUIRE(rig.pHub->last().bOk);
+    CHECK(rig.pHub->residualHistory().size() == 2);
+    for (int i = 0; i < 55; ++i) fireReply(AsmAction::Recheck, 100.0 + i, true);   // 20261011 ZJH ⑤ 再来 55 件：一共 57，留最后 50
+    vec = rig.pHub->residualHistory();
+    REQUIRE(vec.size() == AsmTriggerHub::kResidualHistory);
+    CHECK(vec.first().dX == doctest::Approx(105.0));   // 20261011 ZJH 最旧在前：丢掉前 7 个
+    CHECK(vec.last().dX == doctest::Approx(154.0));
+}
