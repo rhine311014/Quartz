@@ -79,6 +79,9 @@ add_library(quartz_ui STATIC
     模板制作/TrainKinds.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
+    # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）
+    模板制作/TemplateAccess.h
+    模板制作/TemplateAccess.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

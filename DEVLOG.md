@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 08:58 - Q2c-T3 模板条目读写
+- **修改文件**: `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateAccess.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 模板条目的建模键 / 查找期键读写与门限：单份 = 节点键一批写；多模板只换第 i 份、平键属于它时同批跟上（防工作台镜像改回）；BV 不分品种写顶层、按品种经 BV 模板编辑器写那一槽（editSlot 记账）；读一律取有效值（缺键按规格缺省）
+- **关联功能**: Q2c 模板制作页
+
 ### 08:45 - Q2c-T2 训练能力表与清单
 - **修改文件**: `src/09界面/模板制作/TrainKinds.h/.cpp`, `src/09界面/模板制作/TemplateEntries.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTrainKinds.cpp`, `src/tests/TestTemplateEntries.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
