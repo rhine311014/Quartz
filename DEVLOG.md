@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 08:45 - Q2c-T2 训练能力表与清单
+- **修改文件**: `src/09界面/模板制作/TrainKinds.h/.cpp`, `src/09界面/模板制作/TemplateEntries.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTrainKinds.cpp`, `src/tests/TestTemplateEntries.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 训练能力表（工具类型 → 模板 / BV 模板 / 训练集 / 交付包，查找期键与建模键逐键对插件规格）；模板制作页清单（检测工位按工具流程顺序、多模板逐份；装配工位按拍照位置表列 Mark 与卡槽，位置 / 记录工位不单独成组；按品种的 Mark 按所选品种列模板 0 与候补、缺品种占一条）
+- **关联功能**: Q2c 模板制作页
+
 ### 08:27 - Q2c-T1 形状匹配换参先读盘
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/09界面/节点设置/TemplateList.h`, `src/09界面/节点设置/TemplateList.cpp`, `src/tests/TestShapeMatchReuse.cpp`, `src/tests/TestTemplateList.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 修改 / 新增
