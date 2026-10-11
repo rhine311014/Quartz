@@ -306,7 +306,7 @@ TEST_CASE("Q2c-T8 控制器：训练不过——参数不动、候选删光、�
     CHECK(last.value(QStringLiteral("reason")).toString().contains(QStringLiteral("旧版本找得到")));
     CHECK(rig.pCtl->versionRows().isEmpty());   // 20261011 ZJH 没生效：不登记任何版本
     CHECK(rig.pCtl->draft().dirty());
-    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("已改未训练"));
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("回测未过"));   // 20261011 ZJH Q2c 评审 F23：规格 §7 的状态字（原来写「已改未训练」）
     CHECK(rig.pAudit->auditLines(QStringLiteral("重训未生效")).size() == 1);
 }
 
@@ -945,4 +945,70 @@ TEST_CASE("Q2c 评审 F15 英文界面下审计与版本说明照旧中文（裁
     REQUIRE(rows.size() == 2);
     CHECK(rows[0].strNote.contains(QStringLiteral("调机重训")));
     CHECK(rows[1].strNote.contains(QStringLiteral("原有")));
+}
+
+TEST_CASE("Q2c 评审 F17 模板页写了参数要喊一声（别的参数视图、BV 条跟上）：改查找期参数、训练生效都发 paramsWritten") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::paramsWritten);
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.62));
+    REQUIRE(spy.count() == 1);
+    CHECK(spy.at(0).at(0).toString() == QStringLiteral("工位1"));
+    CHECK(spy.at(0).at(1).toString() == QStringLiteral("形状匹配"));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(spy.count() >= 2);   // 20261011 ZJH 生效那一批也喊
+    const int nAfterTrain = static_cast<int>(spy.count());   // 20261011 ZJH 撤回之前喊过几次
+    REQUIRE(rig.pCtl->revertTo(1));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::revertFinished));
+    CHECK(spy.count() > nAfterTrain);   // 20261011 ZJH 撤回写回了参考图等参数，也要喊
+}
+
+TEST_CASE("Q2c 评审 F21 模板页能不能接住一个节点：列得出的接得住，列不出的（不认识的节点）接不住") {
+    CtlRig rig;
+    CHECK(rig.pCtl->canFocus(QStringLiteral("工位1"), QStringLiteral("形状匹配")));
+    CHECK_FALSE(rig.pCtl->canFocus(QStringLiteral("工位1"), QStringLiteral("图像源")));     // 20261011 ZJH 不用训练
+    CHECK_FALSE(rig.pCtl->canFocus(QStringLiteral("工位1"), QStringLiteral("不存在")));
+}
+
+TEST_CASE("Q2c 评审 F23 灰度匹配的角度窗是建模输入：进草稿、训练生效才写") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+    CtlAuditCapture audit(tmp.path() + QStringLiteral("/logs"));
+    Solution sol = Solution::makeEmpty(QStringLiteral("灰度草稿"));
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    FlowNode ncc;
+    ncc.strName = QStringLiteral("灰度");
+    ncc.strType = QStringLiteral("NccMatch");
+    ncc.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/灰度.ref.png"));
+    ncc.params.set(QStringLiteral("modelRoi"), ctlRoi(10, 10, 40, 40));
+    st.flow.nodes << src << ncc;
+    st.flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("灰度")};
+    sol.stations.push_back(st);
+    QDir().mkpath(strRecipes + QStringLiteral("/assets/工位1"));
+    grayImage(50).WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/工位1/灰度.ref.png")).toStdString().c_str());
+    const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
+    TemplatePageHooks h;
+    h.fnPermitEdit = []() { return true; };
+    h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+    h.strRecipesDir = strRecipes;
+    TemplatePageController ctl(sol, ctlReg(), h);
+    ctl.refresh();
+    REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
+    REQUIRE(waitIdle(&ctl));
+    const QStringList lstEditable = ctl.draftModelKeys();   // 20261011 ZJH 右栏能进草稿的建模键
+    CHECK(lstEditable.contains(QStringLiteral("angleStart")));
+    ctl.setDraftModelParam(QStringLiteral("angleStart"), -12.0);
+    CHECK(ctl.pillOf(ctl.entries().vecEntries[0].key()) == QStringLiteral("已改未训练"));
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("灰度"))->params.value(QStringLiteral("angleStart")).toDouble() != doctest::Approx(-12.0));
+    REQUIRE(ctl.train());
+    REQUIRE(waitIdle(&ctl));
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("灰度"))->params.value(QStringLiteral("angleStart")).toDouble() == doctest::Approx(-12.0));
 }

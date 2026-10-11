@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:01 - Q2c 评审修正：界面层与方案锁
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/登录/ProtectionDialogs.h/.cpp`, `src/10应用/main.cpp`, `docs/adr/0009-solution-protection-not-encryption.md`, `resources/i18n/quartz_en.ts`, `src/tests/TestAsmUi.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestSolutionLock.cpp`
+- **修改类型**: 修改
+- **修改内容**: 右栏编辑器不再在自己的信号里被同步删掉（值变原地刷、结构变推迟一拍重建，旧控件 deleteLater，没变不写）；删模板要点两次；右栏加「保存在」与建模参数，灰度匹配的角度窗进草稿、训练生效才写；清单状态字「回测未过」；模板页写了参数发 paramsWritten，运行画面 / 编辑器 / 设置窗口跟着重读；页面提示进底栏；BV 模板条入口先切回工作台；模板页接不住的节点照旧在工作台就地做（编辑器问宿主）；配方对比按被比那份的锁核口令；换型重新核锁（reapplySolutionLock）；编辑器顶栏方案名改 ElidedChip，长名不撑宽窗口；ADR 0009 改正换型口径
+- **关联功能**: Q2c 整分支评审修正（F2 F16–F25）
+
 ### 11:34 - Q2c 评审修正：模板数据正确性
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

@@ -170,6 +170,8 @@ bool StatusFooter::eventFilter(QObject* pWatched, QEvent* pEvent) {
     return QWidget::eventFilter(pWatched, pEvent);
 }
 
+QString StatusFooter::hintText() const { return m_pHint ? m_pHint->chipText() : QString(); }
+
 void StatusFooter::showHint(const QString& strText, int nMs) {
     m_pHint->setChipText(strText);   // 20260925 ZJH 不能用 setText：ElidedChip 要记住全文，省略过一次原文就找不回来
     // 20260925 ZJH P3 复查 R9：<= 0 = 常驻，停掉定时器（上一句的倒计时不能把这一句清掉）

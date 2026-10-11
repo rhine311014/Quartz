@@ -19,6 +19,7 @@
 
 #include <HalconCpp.h>
 #include <QHash>
+#include <QSet>
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
@@ -135,6 +136,9 @@ public:
 
     // ---- 20261011 ZJH Q2c-T9：页面要的只读口 ----
     bool selectNode(const QString& strStation, const QString& strNode);   // 按节点选中（多模板选平键那份；按品种选当前品种模板 0）
+    bool canFocus(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH Q2c 评审 F21：清单里有没有这个节点（按方案现算）
+    QStringList draftModelKeys() const;              // 20261011 ZJH Q2c 评审 F23：右栏能进草稿的建模键（灰度匹配的角度窗）
+    QStringList modelSummaryKeys() const;            // 20261011 ZJH Q2c 评审 F23：右栏「建模参数」列哪些键（文件、框、原点这类另有地方说的不列）
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
     bool currentClutterRegion(HalconCpp::HRegion* pOut) const;   // 20261011 ZJH Q2c-T10 该画的负区域：同上
     QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
@@ -152,6 +156,7 @@ signals:
     void trainFinished(bool bPass);                  // 一次训练结束（用例等它）
     void revertFinished(bool bOk);                   // 一次撤回结束
     void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
+    void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
 
 private:
     // 20261011 ZJH 一次在途的训练
@@ -177,6 +182,7 @@ private:
         QString                strUser;             // 20261011 ZJH Q2c 评审 F14：点「撤回」的人
     };
     void loadSelection();                             // 读选中条目的线上参数、版本、草稿
+    void loadSelectionFailedMark();                   // 20261011 ZJH Q2c 评审 F23：选中那条「回测未过」跟上最近一次回测
     void loadImage();                                 // 按来源取图并评估
     void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
     bool permit();                                    // 权限（没有就提示）
@@ -206,6 +212,7 @@ private:
     QString                              m_strSelected;   // 选中条目的键
     QHash<QString, TemplateDraft>        m_mapDraft;      // 草稿（按条目键）
     QHash<QString, int>                  m_mapOnline;     // 各条目线上版本号（清单状态字用）
+    QSet<QString>                        m_setBacktestFailed;   // 20261011 ZJH Q2c 评审 F23：最近一次回测没过（不算停止）的条目（清单「回测未过」）
     QVariantMap                          m_onlineModel;   // 选中条目的线上建模键
     QVector<vision::TemplateVersion>     m_vecVersions;   // 选中条目的版本
     QJsonObject                          m_lastBacktest;  // 选中条目的最近一次回测

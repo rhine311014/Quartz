@@ -122,6 +122,8 @@ public:
     // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令；
     // 换人清掉解锁、换型只留新方案那把锁，锁着时待在调机态的强制回生产态。nullptr = 不问（无头 / 测试宿主）
     void setSolutionGate(SolutionGate* pGate);
+    // 20261011 ZJH Q2c 评审 F24：换型之后重新核锁（只留新方案那把锁；锁着时待在调机态的退回生产态）——换型那条信号里调，用例也直接调
+    void reapplySolutionLock();
     // 20261011 ZJH Q2c-T10：训练统一入口——切到模板制作页、选中这个节点的条目、按下工具（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     void showTemplatePage(const QString& strStation, const QString& strNode, int nTool);
 

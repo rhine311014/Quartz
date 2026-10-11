@@ -190,6 +190,8 @@ public:
     // 20261011 ZJH Q2c-T11：编辑器顶栏的方案名（带「（已保护）」后缀；换型、上锁 / 去锁时宿主重给——原先只在构造时填一次）
     void setSolutionLabel(const QString& strLabel);
     bool templatePageRouting() const { return m_bTplRouting; }
+    // 20261011 ZJH Q2c 评审 F21：哪些节点模板页接得住（宿主给；空 = 都接得住）——接不住的照旧在工作台就地做
+    void setTemplatePageRouter(std::function<bool(const QString& strStation, const QString& strNode)> fnRoutable);
     // 20260922 ZJH 把画布缩放到刚好看全整条流程。编辑器自己把这件事绑在 F 键与工具栏「适配」上
     // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次
     void fitCanvas();
@@ -607,7 +609,9 @@ private:
     // 20261007 ZJH P2-5a 复审 Minor 3：按品种的节点没记过账（不知道缓冲属于哪一份）时，就地框选 / 训练 / 掩模直接拦下并说先在条上选目标。放行返回真
     bool bvInlineAllowed(const QString& strStation, const QString& strNode);
     bool bvTransferOn(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH Q2c-T10 这个 BV 节点开了取图变换（改动图像）
+    bool routesToTemplatePage(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH Q2c 评审 F21：这个节点转不转模板页
     bool m_bTplRouting = false;   // 20261011 ZJH Q2c-T10 训练统一入口开着（宿主接了模板制作页）
+    std::function<bool(const QString&, const QString&)> m_fnTplRoutable;   // 20261011 ZJH Q2c 评审 F21：模板页接不接得住这个节点
     bool settleDraftChoice();   // 20261007 ZJH 复审 M-A：settleDraftBeforeRecipeSwitch 原来的正文（草稿三选一），拆出来好在放行之后再了断欠账
     // 20261007 ZJH R-119：训练 / 框选前把工作图换成节点取图变换之后的图（bShow = 大图也铺它）。不是 BV 节点 / 不改动图像 / 没有图：什么都不做，返回假
     bool beginBvWorkImage(const QString& strStation, const QString& strNode, bool bShow);

@@ -70,6 +70,9 @@
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
 #include "ProtectionDialogs.h"    // 20261011 ZJH Q2c-T11：方案保护的界面闸
+#include "StatusFooter.h"         // 20261011 ZJH Q2c 评审 F18：底栏提示
+#include <QDoubleSpinBox>          // 20261011 ZJH Q2c 评审 F2：右栏数值框
+#include <QKeyEvent>
 #include "Solution.h"            // 内存方案
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
@@ -1019,6 +1022,23 @@ int scenarioTplPage() {
     expect(!pPage->sideTitle().isEmpty() && pPage->sideTitle() == fnEntry()->text(0), "side title is the selected entry", pPage->sideTitle());
     expect(fnEntry()->text(1) == QStringLiteral("未登记") && pPage->versionRowCount() == 0, "trained without versions: unregistered, no version rows");
     expect(pPage->statusShown().contains(QStringLiteral("线上用")), "status says what is online", pPage->statusShown());
+    // 20261011 ZJH Q2c 评审 F2：右栏数值框改值按回车——编辑器不能在自己的信号里被删掉（Qt 发完 editingFinished 还要发 returnPressed）
+    {
+        auto* pSpin = qobject_cast<QDoubleSpinBox*>(pPage->liveEditor(QStringLiteral("minScore")));
+        expect(pSpin != nullptr, "side panel has the minScore editor");
+        if (!pSpin) return 1;
+        pSpin->setFocus();
+        pSpin->setValue(0.61);
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pSpin, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pSpin, &release);
+        pump(300);
+        const double dNow = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("minScore")).toDouble();
+        expect(std::abs(dNow - 0.61) < 1e-6, "Enter in the side panel writes the live param (no crash)", QString::number(dNow));
+        auto* pSpin2 = qobject_cast<QDoubleSpinBox*>(pPage->liveEditor(QStringLiteral("minScore")));
+        expect(pSpin2 && std::abs(pSpin2->value() - 0.61) < 1e-6, "editor shows the written value");
+    }
     // 20261011 ZJH 换「当前帧」：图的来历跟着变；换回训练图
     pPage->sourceCombo()->setCurrentIndex(static_cast<int>(TplImageSource::Current));
     pump(200);
@@ -1053,6 +1073,14 @@ int scenarioTplPage() {
     expect(pCtl->onlineVersion() == 2 && pPage->versionRowCount() == 2, "versions: v1 (legacy) + v2 online", QString::number(pPage->versionRowCount()));
     expect(nRevert == 1 && bOnlineTag, "side shows the online tag and one revert button");
     expect(fnEntry() && fnEntry()->text(1) == QStringLiteral("v2") && !pCtl->draft().dirty(), "list pill v2, draft cleared");
+    // 20261011 ZJH Q2c 评审 F23：右栏键值有「保存在」（参考图所在目录）
+    expect(pPage->sideText().contains(QStringLiteral("保存在")) && pPage->sideText().contains(QStringLiteral("assets/") + kPlain),
+           "side panel says where the template is saved", pPage->sideText());
+    // 20261011 ZJH Q2c 评审 F18：页面的提示也进底栏（页面藏着时人也看得见）
+    {
+        auto* pFooter = pRig->pWin->findChild<StatusFooter*>();
+        expect(pFooter && pFooter->hintText().contains(QStringLiteral("已生效")), "page message reaches the footer", pFooter ? pFooter->hintText() : QString());
+    }
     // 20261011 ZJH 窗口最小尺寸不超过台架窗口（三栏 + 右栏版本区）
     {
         const QSize szMin = pRig->pWin->centralWidget() ? pRig->pWin->centralWidget()->minimumSizeHint() : QSize();
@@ -1201,6 +1229,39 @@ int scenarioTplEntry() {
     pump(300);
     expect(pPage->isVisible() && pCtl->current() && pCtl->current()->strNode == strD && pCtl->current()->eKind == TrainKind::Counter,
            "double-click on untrained variation compare opens its training-set entry");
+    // 20261011 ZJH ⑥ Q2c 评审 F22：多模板「删除模板」要点两下（第一下只提示，3 秒内再点才删）
+    {
+        expect(fnSelect(strC), "C selected again");
+        emit pProps->buttonPressed(QStringLiteral("train"));
+        fnOnPage(strC, TplTool::Box, "C on the template page");
+        auto fnCount = [&]() {
+            return parseTemplates(pRig->sol.station(kPlain)->flow.node(strC)->params.value(keyTemplates()).toString()).size();
+        };
+        const int nBefore = static_cast<int>(fnCount());
+        pPage->removeButton()->click();
+        pump(150);
+        expect(fnCount() == nBefore, "first click only arms the delete", QString::number(fnCount()));
+        pPage->removeButton()->click();
+        pump(300);
+        expect(fnCount() == nBefore - 1, "second click deletes the template", QString::number(fnCount()));
+    }
+    // 20261011 ZJH ⑦ Q2c 评审 F16：停在模板制作页时从对位入口「改模板」→ 先切回工作台（BV 模板条在工作台上）
+    {
+        expect(pPage->isVisible(), "on the template page before the BV entry");
+        pRig->pWin->openBvTemplateEditor(kPlain, strA);
+        pump(300);
+        expect(pRig->pWin->setupPage() == 0 && !pPage->isVisible(), "BV template entry switches back to the workbench");
+    }
+    // 20261011 ZJH ⑧ Q2c 评审 F21：模板页列不出的节点不转过去（这里拿一个说「列不出 B」的判定顶替），照旧在工作台就地做
+    {
+        pRig->pEditor->setTemplatePageRouter([strB](const QString&, const QString& strNode) { return strNode != strB; });
+        expect(fnSelect(strB), "B selected for the unroutable check");
+        pFlow->doubleClickNode(strB);
+        pump(300);
+        expect(!pPage->isVisible(), "an unlisted node stays on the workbench");
+        expect(pPreview->roiToolKeys().contains(QStringLiteral("modelRoi")), "and its model box stays on the workbench roi strip",
+               pPreview->roiToolKeys().join(QLatin1Char(',')));
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -1236,6 +1297,19 @@ int scenarioProtect() {
     pBtnSetup->click();
     pump(300);
     expect(nAsked == 2 && fnMode() == QStringLiteral("setup"), "right password enters setup", QStringLiteral("asked=%1 mode=%2").arg(nAsked).arg(fnMode()));
+    // 20261011 ZJH Q2c 评审 F19：方案名很长又受保护——编辑器顶栏的方案名会让路，窗口不被撑宽
+    {
+        const QString strOldName = pRig->sol.strName;
+        pRig->sol.strName = QString(40, QChar(0x5F88)) + QStringLiteral("长的方案名");   // 20261011 ZJH 「很很很……长的方案名」
+        pRig->pWin->setSolutionGate(pGate);   // 20261011 ZJH 重给方案名与「已保护」
+        pump(300);
+        const QSize szMin = pRig->pWin->centralWidget()->minimumSizeHint();
+        expect(szMin.width() <= 1600 && pRig->pWin->width() <= 1600, "a long protected solution name does not widen the window",
+               QStringLiteral("min %1, window %2").arg(szMin.width()).arg(pRig->pWin->width()));
+        pRig->sol.strName = strOldName;
+        pRig->pWin->setSolutionGate(pGate);
+        pump(100);
+    }
     // 20261011 ZJH 调机态里给检测工位插一个节点（⑥ 生产态开它的模板设置用）
     QString strWhy;
     const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
@@ -1274,6 +1348,22 @@ int scenarioProtect() {
     emit pRail->nodeActivated(kPlain, strSrc);
     pump(200);
     expect(spyNodeSetup.count() == 1, "run-mode node setup opens after the right password", QString::number(spyNodeSetup.count()));
+    // 20261011 ZJH ⑦' Q2c 评审 F24：换型后重新核锁——同一把锁（同一流程）留在调机态；换到另一把锁退回生产态
+    {
+        optNext = QStringLiteral("s3cret");
+        pBtnSetup->click();
+        pump(300);
+        expect(fnMode() == QStringLiteral("setup"), "back in setup before the recipe switch", fnMode());
+        pRig->pWin->reapplySolutionLock();   // 20261011 ZJH 换到同一流程的配方（锁没变）
+        pump(200);
+        expect(fnMode() == QStringLiteral("setup"), "same lock after the switch keeps setup", fnMode());
+        QString strErr2;
+        expect(setProtection(&pRig->sol, QStringLiteral("other-lock"), &strErr2), "another lock", strErr2);   // 20261011 ZJH 换到另一流程（另一把锁）
+        pRig->pWin->reapplySolutionLock();
+        pump(300);
+        expect(fnMode() == QStringLiteral("run"), "a different lock after the switch forces run mode", fnMode());
+        expect(setProtection(&pRig->sol, QStringLiteral("s3cret"), &strErr2), "lock back", strErr2);
+    }
     // 20261011 ZJH ⑦ 审计：方案保护有记录，口令原文一个都没有
     std::printf("info audit protect=%d secret=%d wrong=%d\n", auditCount(QStringLiteral("方案保护")), auditCount(QStringLiteral("s3cret")),
                 auditCount(QStringLiteral("wrong")));

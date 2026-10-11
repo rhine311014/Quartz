@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDoubleSpinBox>
+#include <QFileInfo>     // 20261011 ZJH Q2c 评审 F23：「保存在」取目录
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -24,7 +25,9 @@
 #include <QSpinBox>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QTimer>      // 20261011 ZJH Q2c 评审 F2 / F22：推迟重建、删除确认的 3 秒
 #include <algorithm>   // std::min
+#include <cmath>       // std::abs
 #include <utility>     // std::pair（工具按钮与编号）
 
 namespace quartz::ui {
@@ -51,9 +54,14 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
     buildUi();
     if (!m_pCtl) return;
     connect(m_pCtl, &TemplatePageController::changed, this, [this] {
-        rebuildList();
-        syncCenter();
-        rebuildSide();
+        syncCenter();        // 20261011 ZJH 按钮与状态行：只改属性、不删控件，当场跟上
+        scheduleRefresh();   // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮——这个信号可能正是右栏某个编辑器发的
+    });
+    // 20261011 ZJH Q2c 评审 F1：换了方案——收掉图上编辑（掩模会话、手柄），旧图随后由 imageReady 清掉
+    connect(m_pCtl, &TemplatePageController::solutionReset, this, [this] {
+        endRoiUi();
+        endRegionSession();
+        disarmRemove();
     });
     connect(m_pCtl, &TemplatePageController::imageReady, this, &TemplatePage::showImage);
     connect(m_pCtl, &TemplatePageController::progress, this, [this](int nDone, int nTotal) {
@@ -241,7 +249,19 @@ void TemplatePage::buildUi() {
         applyTool();
     });
     connect(m_pBtnRemove, &QPushButton::clicked, this, [this] {
-        if (!m_pCtl) return;
+        if (!m_pCtl || !m_pCtl->current()) return;
+        // 20261011 ZJH Q2c 评审 F22：删的是线上模板（产线当场少一份），同项目其它就地的破坏性动作——第一下只提示，3 秒内再点才删
+        const QString strKey = m_pCtl->current()->key();
+        if (m_strRemoveArmedKey != strKey) {
+            m_strRemoveArmedKey = strKey;
+            m_pBtnRemove->setText(tr("再点一次删除"));
+            const int nGen = ++m_nRemoveArmGen;
+            QTimer::singleShot(3000, this, [this, nGen] {
+                if (nGen == m_nRemoveArmGen) disarmRemove();   // 20261011 ZJH 只撤自己那一次
+            });
+            return;
+        }
+        disarmRemove();
         endRoiUi();
         endRegionSession();
         m_pCtl->removeTemplate();
@@ -314,6 +334,55 @@ QString TemplatePage::statusShown() const { return m_pStatus->text(); }
 QString TemplatePage::imageShown() const { return m_pImageCaption->chipText(); }
 
 QString TemplatePage::sideTitle() const { return m_pSideTitle ? m_pSideTitle->text() : QString(); }
+
+QWidget* TemplatePage::liveEditor(const QString& strKey) const { return m_mapLiveEditors.value(strKey).data(); }
+
+void TemplatePage::scheduleRefresh() {
+    if (m_bRefreshQueued) return;   // 20261011 ZJH 已排上：这一轮里多次 changed 合并成一次
+    m_bRefreshQueued = true;
+    QTimer::singleShot(0, this, [this] {
+        m_bRefreshQueued = false;
+        rebuildList();
+        rebuildSide();
+    });
+}
+
+void TemplatePage::syncLiveEditors() {
+    if (!m_pCtl) return;
+    const QVariantMap live = m_pCtl->liveParams();
+    const bool bBusy = m_pCtl->busy();
+    for (auto it = m_mapLiveEditors.cbegin(); it != m_mapLiveEditors.cend(); ++it) {
+        QWidget* w = it.value().data();
+        if (!w) continue;
+        w->setEnabled(!bBusy);
+        if (w->hasFocus()) continue;   // 20261011 ZJH 正在敲的不动（不把用户半截的输入冲掉）
+        const QVariant v = live.value(it.key());
+        const QSignalBlocker block(w);   // 20261011 ZJH 程序化刷新不当成用户改
+        if (auto* pD = qobject_cast<QDoubleSpinBox*>(w)) {
+            pD->setValue(v.toDouble());
+        } else if (auto* pI = qobject_cast<QSpinBox*>(w)) {
+            pI->setValue(v.toInt());
+        } else if (auto* pC = qobject_cast<QCheckBox*>(w)) {
+            pC->setChecked(v.toBool());
+        } else if (auto* pCb = qobject_cast<QComboBox*>(w)) {
+            pCb->setCurrentIndex(std::max(0, pCb->findData(v)));
+        }
+    }
+}
+
+void TemplatePage::disarmRemove() {
+    m_strRemoveArmedKey.clear();
+    ++m_nRemoveArmGen;
+    if (m_pBtnRemove) m_pBtnRemove->setText(tr("删除模板"));
+}
+
+QString TemplatePage::sideText() const {
+    QStringList lst;   // 20261011 ZJH 右栏里所有标签的字（按出现顺序）
+    if (m_pSide) {
+        for (const QLabel* p : m_pSide->findChildren<QLabel*>()) lst << p->text();
+    }
+    return lst.join(QLatin1Char('\n'));
+}
 
 // ---------------------------------------------------------------- 刷新
 
@@ -402,14 +471,19 @@ void TemplatePage::rebuildSide() {
     if (pE) {
         lstSig << pE->key() << m_pCtl->pillOf(pE->key()) << QString::number(m_pCtl->onlineVersion()) << QString::number(m_pCtl->versionRows().size())
                << QString::fromUtf8(QJsonDocument(m_pCtl->lastBacktest()).toJson(QJsonDocument::Compact))
-               << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->liveParams()).toJson(QJsonDocument::Compact)) << QString::number(m_pCtl->busy())
+               << m_pCtl->liveParams().keys().join(QLatin1Char(','))   // 20261011 ZJH Q2c 评审 F2：只看结构；值变了原地刷，不重建
+               << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->draft().modelParams).toJson(QJsonDocument::Compact))   // 20261011 ZJH Q2c 评审 F23：草稿里的建模键
+               << QString::number(m_pCtl->busy())
                << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin)
                // 20261011 ZJH Q2c-T10 先改掩模再改负区域时 dirty 不变，右栏那两行也要跟上
                << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
                << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared) << QString::number(m_pCtl->transferLocked());
     }
     const QString strSig = lstSig.join(QLatin1Char('\n'));
-    if (strSig == m_strSideSig && m_pSide) return;
+    if (strSig == m_strSideSig && m_pSide) {
+        syncLiveEditors();   // 20261011 ZJH Q2c 评审 F2：结构没变，只把编辑器刷成新值
+        return;
+    }
     m_strSideSig = strSig;
     m_nVersionRows = 0;
     m_pSide = new QWidget();   // 20261011 ZJH setWidget 会删掉旧的那个
@@ -420,7 +494,9 @@ void TemplatePage::rebuildSide() {
     pLay->addWidget(m_pSideTitle);
     if (!pE) {
         pLay->addStretch(1);
+        QWidget* pOld = m_pSideScroll->takeWidget();   // 20261011 ZJH Q2c 评审 F2：旧的推迟删（不在它自己的信号里删）
         m_pSideScroll->setWidget(m_pSide);
+        if (pOld) pOld->deleteLater();
         return;
     }
     const bool bBusy = m_pCtl->busy();
@@ -429,6 +505,9 @@ void TemplatePage::rebuildSide() {
     pForm->addRow(tr("用在"), valueLabel(tr("%1 / %2").arg(pE->strStation, pE->strNode), m_pSide));
     pForm->addRow(tr("方式"), valueLabel(trainKindText(pE->eKind), m_pSide));
     if (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) {
+        // 20261011 ZJH Q2c 评审 F23（规格 §7 键值）：保存在——参考图所在目录（相对 recipes）
+        const QString strRef = m_pCtl->onlineModel().value(QStringLiteral("refImage")).toString();
+        pForm->addRow(tr("保存在"), valueLabel(strRef.isEmpty() ? tr("—") : QFileInfo(strRef).path(), m_pSide));
         HalconCpp::HRegion hoMask;
         pForm->addRow(tr("掩模"), valueLabel(m_pCtl->draft().bMaskCleared ? tr("已清空（未训练）")
                                                                            : (m_pCtl->currentMaskRegion(&hoMask) ? (m_pCtl->draft().bMask ? tr("已改（未训练）") : tr("有"))
@@ -451,6 +530,7 @@ void TemplatePage::rebuildSide() {
         pLay->addWidget(sectionLabel(tr("参数（改了就生效，记审计）"), m_pSide));
         auto* pParams = new QFormLayout();
         const QVariantMap live = m_pCtl->liveParams();
+        m_mapLiveEditors.clear();
         for (auto it = live.cbegin(); it != live.cend(); ++it) {
             const QString strKey = it.key();
             const abi::ParamSpec s = m_pCtl->specOf(strKey);
@@ -459,13 +539,19 @@ void TemplatePage::rebuildSide() {
                 auto* pCombo = new QComboBox(m_pSide);
                 for (int i = 0; i < s.lstEnumValue.size(); ++i) pCombo->addItem(s.lstEnumText.value(i, s.lstEnumValue.at(i).toString()), s.lstEnumValue.at(i));
                 pCombo->setCurrentIndex(std::max(0, pCombo->findData(it.value())));
-                connect(pCombo, qOverload<int>(&QComboBox::activated), this, [this, strKey, pCombo](int) { m_pCtl->setLive(strKey, pCombo->currentData()); });
+                connect(pCombo, qOverload<int>(&QComboBox::activated), this, [this, strKey, pCombo](int) {
+                    if (m_pCtl->liveParams().value(strKey) == pCombo->currentData()) return;   // 20261011 ZJH Q2c 评审 F2：没变不写
+                    m_pCtl->setLive(strKey, pCombo->currentData());
+                });
                 pEditor = pCombo;
             } else if (s.type == abi::ParamType::Int) {
                 auto* pSpin = new QSpinBox(m_pSide);
                 pSpin->setRange(s.varMin.isValid() ? s.varMin.toInt() : -1000000, s.varMax.isValid() ? s.varMax.toInt() : 1000000);
                 pSpin->setValue(it.value().toInt());
-                connect(pSpin, &QSpinBox::editingFinished, this, [this, strKey, pSpin] { m_pCtl->setLive(strKey, pSpin->value()); });
+                connect(pSpin, &QSpinBox::editingFinished, this, [this, strKey, pSpin] {
+                    if (m_pCtl->liveParams().value(strKey).toInt() == pSpin->value()) return;   // 20261011 ZJH Q2c 评审 F2：没变不写（失焦也会发）
+                    m_pCtl->setLive(strKey, pSpin->value());
+                });
                 pEditor = pSpin;
             } else if (s.type == abi::ParamType::Bool) {
                 auto* pCheck = new QCheckBox(m_pSide);
@@ -478,14 +564,51 @@ void TemplatePage::rebuildSide() {
                 pSpin->setRange(s.varMin.isValid() ? s.varMin.toDouble() : -1.0e6, s.varMax.isValid() ? s.varMax.toDouble() : 1.0e6);
                 pSpin->setValue(it.value().toDouble());
                 if (!s.strSuffix.isEmpty()) pSpin->setSuffix(QLatin1Char(' ') + s.strSuffix);
-                connect(pSpin, &QDoubleSpinBox::editingFinished, this, [this, strKey, pSpin] { m_pCtl->setLive(strKey, pSpin->value()); });
+                connect(pSpin, &QDoubleSpinBox::editingFinished, this, [this, strKey, pSpin] {
+                    if (std::abs(m_pCtl->liveParams().value(strKey).toDouble() - pSpin->value()) < 1e-12) return;   // 20261011 ZJH Q2c 评审 F2：没变不写
+                    m_pCtl->setLive(strKey, pSpin->value());
+                });
                 pEditor = pSpin;
             }
             pEditor->setEnabled(!bBusy);
             pEditor->setToolTip(s.strTip);
+            m_mapLiveEditors.insert(strKey, pEditor);
             pParams->addRow(m_pCtl->specLabel(strKey), pEditor);
         }
         pLay->addLayout(pParams);
+
+        // ---- 20261011 ZJH Q2c 评审 F23（规格 §7）：建模参数——只读摘要；灰度匹配的角度窗是建模输入，在这里改进草稿、训练生效才写 ----
+        const QStringList lstSummary = m_pCtl->modelSummaryKeys();
+        if (!lstSummary.isEmpty()) {
+            pLay->addWidget(sectionLabel(tr("建模参数（改了要训练）"), m_pSide));
+            auto* pModel = new QFormLayout();
+            const QStringList lstDraftable = m_pCtl->draftModelKeys();
+            const QVariantMap online = m_pCtl->onlineModel();
+            const QVariantMap drafted = m_pCtl->draft().modelParams;
+            for (const QString& strKey : lstSummary) {
+                const QVariant v = drafted.contains(strKey) ? drafted.value(strKey) : online.value(strKey);
+                if (lstDraftable.contains(strKey)) {
+                    const abi::ParamSpec s = m_pCtl->specOf(strKey);
+                    auto* pSpin = new QDoubleSpinBox(m_pSide);
+                    pSpin->setDecimals(std::max(0, s.nDecimals));
+                    pSpin->setRange(s.varMin.isValid() ? s.varMin.toDouble() : -1.0e6, s.varMax.isValid() ? s.varMax.toDouble() : 1.0e6);
+                    pSpin->setValue(v.toDouble());
+                    if (!s.strSuffix.isEmpty()) pSpin->setSuffix(QLatin1Char(' ') + s.strSuffix);
+                    pSpin->setEnabled(!bBusy);
+                    pSpin->setToolTip(tr("建模输入：改了进草稿，点「训练」回测通过才生效"));
+                    connect(pSpin, &QDoubleSpinBox::editingFinished, this, [this, strKey, pSpin] {
+                        const QVariantMap d = m_pCtl->draft().modelParams;
+                        const double dNow = d.contains(strKey) ? d.value(strKey).toDouble() : m_pCtl->onlineModel().value(strKey).toDouble();
+                        if (std::abs(dNow - pSpin->value()) < 1e-12) return;   // 20261011 ZJH 没变不进草稿
+                        m_pCtl->setDraftModelParam(strKey, pSpin->value());
+                    });
+                    pModel->addRow(m_pCtl->specLabel(strKey), pSpin);
+                } else {
+                    pModel->addRow(m_pCtl->specLabel(strKey), valueLabel(v.toString(), m_pSide));
+                }
+            }
+            pLay->addLayout(pModel);
+        }
 
         // ---- 最近一次回测 ----
         pLay->addWidget(sectionLabel(tr("回测（最近的生产图）"), m_pSide));
@@ -559,7 +682,9 @@ void TemplatePage::rebuildSide() {
         pLay->addWidget(valueLabel(tr("外部训练；交付包目录在工作台属性里换"), m_pSide));
     }
     pLay->addStretch(1);
+    QWidget* pOld = m_pSideScroll->takeWidget();   // 20261011 ZJH Q2c 评审 F2：旧的推迟删（编辑器 / 按钮可能正在自己的信号里）
     m_pSideScroll->setWidget(m_pSide);
+    if (pOld) pOld->deleteLater();
 }
 
 // ---------------------------------------------------------------- 图与图上编辑

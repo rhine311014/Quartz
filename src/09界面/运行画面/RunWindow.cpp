@@ -681,10 +681,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         // 「本次调机新停用」（假警报，喊多了就没人看了），而新配方里真正刚被勾掉的反倒可能被旧快照盖住
         if (m_bSetupApplied) m_lstDisabledAtSetupEntry = disabledNodesOf(m_solution);
         m_pFooter->showHint(strHint, lstUnset.isEmpty() ? 5000 : 12000);
-        // 20261011 ZJH Q2c-T11：换型后只留新方案那把锁（同一流程的配方同一把锁）；锁着时待在调机态的退回生产态
-        if (m_pSolutionGate) m_pSolutionGate->retainCurrent();
-        enforceModeForRole();
-        refreshProtectionMarks();
+        reapplySolutionLock();   // 20261011 ZJH Q2c-T11 / 评审 F24：换型后只留新方案那把锁；锁着时待在调机态的退回生产态
     });
 
     // 20260922 ZJH **配方管理**（用户 09-22：「主界面加载的流程没办法删除」，
@@ -901,11 +898,15 @@ void RunWindow::showRecipeManager() {
     connect(pBtnDiff, &QPushButton::clicked, &dlg, [&] {
         const QString strPath = selectedPath();
         if (strPath.isEmpty()) return;
-        if (!requireSolutionUnlock(tr("配方对比"))) return;   // 20261011 ZJH Q2c-T11：方案口令
         vision::Solution solDisk;
         QString strErr;
         if (!vision::loadSolutionFile(strPath, vision::flowDirOf(m_strRecipeDir), m_registry, &solDisk, &strErr)) {
             QMessageBox::warning(&dlg, tr("配方对比"), tr("读不了这份配方：%1").arg(strErr));
+            return;
+        }
+        // 20261011 ZJH Q2c-T11 / 评审 F20：配方对比要看被比那份的参数——按它自己的锁核（另一流程可能是另一把锁；正在跑的这份在调机态必然已解开）
+        if (m_pSolutionGate && !m_pSolutionGate->requireOther(&dlg, solDisk, tr("配方对比"))) {
+            if (!m_pSolutionGate->lastError().isEmpty()) m_pFooter->showHint(m_pSolutionGate->lastError(), 4000);
             return;
         }
         // 一次对比里同一个资产文件可能出现好几次（两边各一次、多模板清单里又一次），算一次哈希就够
@@ -1024,6 +1025,7 @@ void RunWindow::openBvTemplateEditor(const QString& strStation, const QString& s
         return;                                                                                     // 20261007 ZJH 不往下做（没切调机态）
     }
     if (!requireSolutionUnlock(tr("改 BV 模板"))) return;   // 20261011 ZJH Q2c-T11：方案口令（没过不切调机态）
+    if (m_nSetupPage != 0) setSetupPage(0);   // 20261011 ZJH Q2c 评审 F16：BV 模板条在工作台上——停在模板制作页时先切回来
     if (!bInSetup) {                                                                                // 20261007 ZJH 还在生产态：这时才切
         // 20261007 ZJH 进出调机态一律留痕（与顶栏「调机」同一口径，写明是从「改模板」进来的）
         foundation::Audit::record(QStringLiteral("调机态（改模板）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),  // 20261007 ZJH 审计：进出调机态一律留痕
@@ -1128,6 +1130,8 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
         m_pTopBar->setSetupPage(m_nSetupPage);
         connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage);
     }
+    // 20261011 ZJH Q2c 评审 F18：页面的提示也进底栏——页面藏着时（回测在后台跑完）人也看得见「已生效 / 没生效」
+    connect(pPage, &TemplatePage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });
     wireTemplateRouting();   // 20261011 ZJH Q2c-T10：编辑器先到的话，这里接上训练统一入口
 }
 
@@ -1136,6 +1140,12 @@ void RunWindow::setSolutionGate(SolutionGate* pGate) {
     if (pGate) connect(pGate, &SolutionGate::lockChanged, this, &RunWindow::refreshProtectionMarks, Qt::UniqueConnection);
     refreshProtectionMarks();
     enforceModeForRole();   // 20261011 ZJH 已经停在调机态（启动恢复）而方案锁着：退回生产态
+}
+
+void RunWindow::reapplySolutionLock() {
+    if (m_pSolutionGate) m_pSolutionGate->retainCurrent();   // 20261011 ZJH 同一流程的配方同一把锁：留着；另一把锁：作废
+    enforceModeForRole();                                     // 20261011 ZJH 锁着时待在调机态的退回生产态
+    refreshProtectionMarks();
 }
 
 bool RunWindow::requireSolutionUnlock(const QString& strWhat) {
@@ -1163,6 +1173,11 @@ bool RunWindow::saveSolutionNow(QString* pErr) {
 void RunWindow::wireTemplateRouting() {
     if (!m_pFlowEditor || !m_pTemplatePage) return;   // 20261011 ZJH 两边都在才接
     m_pFlowEditor->setTemplatePageRouting(true);       // 20261011 ZJH 编辑器的三颗按钮与卡片双击改为转过来
+    // 20261011 ZJH Q2c 评审 F21：只转模板页接得住的节点（按方案现算），接不住的照旧在工作台就地做
+    QPointer<TemplatePage> pPage = m_pTemplatePage;
+    m_pFlowEditor->setTemplatePageRouter([pPage](const QString& strStation, const QString& strNode) {
+        return pPage && pPage->controller() && pPage->controller()->canFocus(strStation, strNode);
+    });
     connect(m_pFlowEditor, &FlowEditController::templatePageRequested, this, &RunWindow::showTemplatePage, Qt::UniqueConnection);
 }
 
@@ -1179,7 +1194,10 @@ void RunWindow::showTemplatePage(const QString& strStation, const QString& strNo
     setSetupPage(1);
     // 20261011 ZJH 工具编号越界按模型框（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     const TplTool eTool = (nTool >= 0 && nTool <= static_cast<int>(TplTool::Clutter)) ? static_cast<TplTool>(nTool) : TplTool::Box;
-    m_pTemplatePage->focusEntry(strStation, strNode, eTool);
+    if (!m_pTemplatePage->focusEntry(strStation, strNode, eTool)) {   // 20261011 ZJH Q2c 评审 F21：兜底——接不住就回工作台说一句
+        setSetupPage(0);
+        m_pFooter->showHint(tr("模板制作页里没有「%1」这一条：在工作台上做").arg(strNode), 4000);
+    }
 }
 
 // 20260930 ZJH 调机界面改版 P1b：见头文件。编辑区此刻已经装好了 strStation，这里只让本窗口其余部分跟上

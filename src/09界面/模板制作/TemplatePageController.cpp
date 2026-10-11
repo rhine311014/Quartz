@@ -118,7 +118,15 @@ void TemplatePageController::refresh() {
         QVector<vision::TemplateVersion> vec;
         QJsonObject last;
         QString strErr;
-        if (st.load(e.strStation, e.fileKey(), &vec, &last, &strErr)) m_mapOnline.insert(e.key(), vision::onlineVersion(vec, readEntryModel(m_solution, m_registry, e)));
+        if (st.load(e.strStation, e.fileKey(), &vec, &last, &strErr)) {
+            m_mapOnline.insert(e.key(), vision::onlineVersion(vec, readEntryModel(m_solution, m_registry, e)));
+            // 20261011 ZJH Q2c 评审 F23：最近一次回测没过（停止不算）——清单状态字「回测未过」
+            if (!last.isEmpty() && !last.value(QStringLiteral("pass")).toBool() && !last.value(QStringLiteral("stopped")).toBool()) {
+                m_setBacktestFailed.insert(e.key());
+            } else {
+                m_setBacktestFailed.remove(e.key());
+            }
+        }
     }
     if (!m_strSelected.isEmpty() && !current()) m_strSelected.clear();   // 20261011 ZJH 选中的那条没了（换了品种 / 删了模板）
     if (!m_strSelected.isEmpty()) loadSelection();
@@ -205,6 +213,16 @@ const TemplateEntry* TemplatePageController::current() const {
     return nullptr;
 }
 
+void TemplatePageController::loadSelectionFailedMark() {
+    // 20261011 ZJH Q2c 评审 F23：选中那条的「回测未过」跟着最近一次回测走
+    if (m_strSelected.isEmpty()) return;
+    if (!m_lastBacktest.isEmpty() && !m_lastBacktest.value(QStringLiteral("pass")).toBool() && !m_lastBacktest.value(QStringLiteral("stopped")).toBool()) {
+        m_setBacktestFailed.insert(m_strSelected);
+    } else {
+        m_setBacktestFailed.remove(m_strSelected);
+    }
+}
+
 void TemplatePageController::loadSelection() {
     const TemplateEntry* pE = current();
     m_onlineModel.clear();
@@ -218,6 +236,7 @@ void TemplatePageController::loadSelection() {
     if (!store().load(pE->strStation, pE->fileKey(), &m_vecVersions, &m_lastBacktest, &strErr)) emit message(strErr, 3);
     m_nOnline = vision::onlineVersion(m_vecVersions, m_onlineModel);
     m_mapOnline.insert(pE->key(), m_nOnline);
+    loadSelectionFailedMark();   // 20261011 ZJH Q2c 评审 F23
 }
 
 QString TemplatePageController::pillOf(const QString& strKey) const {
@@ -232,7 +251,11 @@ QString TemplatePageController::pillOf(const QString& strKey) const {
     if (pE->eKind == TrainKind::Package) return QCoreApplication::translate("quartz::ui::TemplatePageController", "交付包");
     if (pE->bMissing) return QCoreApplication::translate("quartz::ui::TemplatePageController", "没有模板");
     const auto it = m_mapDraft.constFind(strKey);
-    if (it != m_mapDraft.cend() && it->dirty()) return QCoreApplication::translate("quartz::ui::TemplatePageController", "已改未训练");
+    if (it != m_mapDraft.cend() && it->dirty()) {
+        // 20261011 ZJH Q2c 评审 F23（规格 §7）：草稿还在、上次回测没过——「回测未过」
+        if (m_setBacktestFailed.contains(strKey)) return QCoreApplication::translate("quartz::ui::TemplatePageController", "回测未过");
+        return QCoreApplication::translate("quartz::ui::TemplatePageController", "已改未训练");
+    }
     const QVariantMap model = strKey == m_strSelected ? m_onlineModel : readEntryModel(m_solution, m_registry, *pE);
     if (!isTrained(model)) return QCoreApplication::translate("quartz::ui::TemplatePageController", "未训练");
     const int nOnline = m_mapOnline.value(strKey, 0);
@@ -423,6 +446,7 @@ void TemplatePageController::onOriginClicked(double dRow, double dCol) {
                          && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointX"), dCol, &strErr)
                          && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointY"), dRow, &strErr);
         if (!bOk) emit message(strErr, 3);
+        emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17（写成几个键都喊：别处要重读）
         loadSelection();
         startEvalCurrent();
         emit changed();
@@ -679,6 +703,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         fail(strErr);
         return;
     }
+    emit paramsWritten(p.entry.strStation, p.entry.strNode);   // 20261011 ZJH Q2c 评审 F17：别的参数视图、BV 条跟上
     const QVariantMap after = readEntryModel(m_solution, m_registry, p.entry);   // 20261011 ZJH 写进去之后的有效值（快照以它为准）
     vision::TemplateVersion v;
     v.nTimeMs = nNow;
@@ -795,6 +820,7 @@ void TemplatePageController::finishRevert(const EvalOutcome& o) {
         emit revertFinished(false);
         return;
     }
+    emit paramsWritten(pr.entry.strStation, pr.entry.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     loadImage();   // 20261011 ZJH 训练图换了：重取、重评
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已撤回到 v%1，下一件起使用").arg(pr.version.nVersion), 1);
@@ -836,6 +862,7 @@ bool TemplatePageController::setLive(const QString& strKey, const QVariant& valu
         emit message(strErr, 3);
         return false;
     }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     loadSelection();
     startEvalCurrent();   // 20261011 ZJH 门限 / 角度变了：线上结果重评
     emit changed();
@@ -923,6 +950,7 @@ bool TemplatePageController::copyToProducts() {
             if (!st.append(eq.strStation, eq.fileKey(), eq.key(), &v, &strErr)) emit message(strErr, 3);   // 20261011 ZJH 参数已拷：清单写不了如实报
         }
     }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已把品种 %1 的模板拷给其他 %2 个品种").arg(lstNames.value(e.nProduct)).arg(lstNames.size() - 1), 1);
     return true;
@@ -969,6 +997,7 @@ bool TemplatePageController::splitByProduct() {
         emit message(strErr, 3);
         return false;
     }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     for (const TemplateEntry& x : m_list.vecEntries) {   // 20261011 ZJH 选中分开后同一节点的那一槽
         if (x.strStation == e.strStation && x.strNode == e.strNode) {
@@ -997,6 +1026,7 @@ bool TemplatePageController::addTemplate() {
         emit message(strErr, 3);
         return false;
     }
+    emit paramsWritten(strStation, strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     for (const TemplateEntry& x : m_list.vecEntries) {
         if (x.strStation == strStation && x.strNode == strNode && x.nTemplate == nNew) return select(x.key());
@@ -1019,6 +1049,7 @@ bool TemplatePageController::removeTemplate() {
         return false;
     }
     m_mapDraft.remove(e.key());
+    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     for (const TemplateEntry& x : m_list.vecEntries) {   // 20261011 ZJH 选中同一节点剩下的第一份
         if (x.strStation == e.strStation && x.strNode == e.strNode) {
@@ -1044,6 +1075,7 @@ bool TemplatePageController::counterAction(const QString& strCounterKey) {
         emit message(strErr, 3);
         return false;
     }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     emit changed();
     return true;
 }
@@ -1110,6 +1142,45 @@ bool TemplatePageController::permit() {
     if (!m_hooks.fnPermitEdit || m_hooks.fnPermitEdit()) return true;
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有改参数的权限"), 2);
     return false;
+}
+
+bool TemplatePageController::canFocus(const QString& strStation, const QString& strNode) const {
+    // 20261011 ZJH Q2c 评审 F21：按方案现算（刚在工作台插的节点也算上），不用页面上次列的那份
+    const TemplateEntryList lst = templateEntries(m_solution, m_registry, m_nProduct);
+    for (const TemplateEntry& e : lst.vecEntries) {
+        if (e.strStation == strStation && e.strNode == strNode) return true;
+    }
+    return false;
+}
+
+QStringList TemplatePageController::draftModelKeys() const {
+    // 20261011 ZJH Q2c 评审 F23（规格 §7）：灰度匹配的角度窗是建模输入（NccMatchParams::modelBuildInputsDiffer）——在模板页改进草稿
+    const TemplateEntry* pE = current();
+    if (!pE || pE->eKind != TrainKind::Template || pE->strToolType != QLatin1String("NccMatch")) return QStringList();
+    const TrainKeys keys = currentKeys();
+    QStringList lst;
+    for (const char* sz : {"angleStart", "angleExtent"}) {
+        if (keys.lstModel.contains(QLatin1String(sz))) lst << QLatin1String(sz);
+    }
+    return lst;
+}
+
+QStringList TemplatePageController::modelSummaryKeys() const {
+    const TemplateEntry* pE = current();
+    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot) || pE->nTemplate >= 0) return QStringList();
+    const TrainKeys keys = currentKeys();
+    // 20261011 ZJH 文件、框、原点、清单这类别处有专门说法的不列；值是数 / 开关 / 短文字才列（精定位配置那种长 JSON 不往右栏堆）
+    const QStringList lstSkip{keys.strRefKey, keys.strModelFileKey, keys.strRoiKey, keys.strRoiKeyAlt, keys.strMaskKey, keys.strClutterKey,
+                              QStringLiteral("originRow"), QStringLiteral("originCol"), keyTemplates()};
+    QStringList lst;
+    for (const QString& k : keys.lstModel) {
+        if (k.isEmpty() || lstSkip.contains(k)) continue;
+        const QVariant v = m_onlineModel.value(k);
+        const bool bScalar = v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Int || v.typeId() == QMetaType::LongLong || v.typeId() == QMetaType::Bool
+                             || (v.typeId() == QMetaType::QString && v.toString().size() <= 24);
+        if (bScalar) lst << k;
+    }
+    return lst;
 }
 
 bool TemplatePageController::permitFor(const TemplateEntry& e) {

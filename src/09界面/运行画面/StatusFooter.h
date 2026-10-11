@@ -29,6 +29,7 @@ public:
     // 20260925 ZJH P3 复查 R9：nMs <= 0 = 常驻，直到下一句提示替掉它（原先 0 交给单发定时器，下一轮事件就清空，
     // 「常驻」的几处——件号错位、闲置降权的原因——实际一闪而过）
     void showHint(const QString& strText, int nMs);
+    QString hintText() const;   // 20261011 ZJH Q2c 评审 F18：此刻的提示（用例看）
     // 20260925 ZJH P3 复查 R9：当前那句以 strPrefix 开头才清掉（收尾自己那句常驻提示，不误擦别人后写的）
     void clearHintIf(const QString& strPrefix);
     // 20260925 ZJH A8：右端三格健康读数（已运行 / 内存 / 时钟），由宿主每秒喂一次。

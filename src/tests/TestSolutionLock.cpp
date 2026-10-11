@@ -307,3 +307,26 @@ TEST_CASE("Q2c-T11 界面闸换型：换到同一把锁（同一流程）解锁�
     gate.clear();
     CHECK(gate.locked());
 }
+
+TEST_CASE("Q2c 评审 F20 配方对比按被比的那份核锁：另一流程受保护的配方要它自己的口令；正在跑的没保护照样要") {
+    vision::Solution solRunning = vision::Solution::makeEmpty(QStringLiteral("正在跑"));
+    vision::Solution solOther = vision::Solution::makeEmpty(QStringLiteral("别的流程"));
+    QString strErr;
+    REQUIRE(setProtection(&solOther, QStringLiteral("other"), &strErr));
+    SolutionGate gate(solRunning);
+    int nAsked = 0;
+    std::optional<QString> optNext = QStringLiteral("wrong");
+    gate.setPasswordFn([&](QWidget*, const QString&, const QString&) {
+        ++nAsked;
+        return optNext;
+    });
+    CHECK(gate.require(nullptr, QStringLiteral("配方对比")));   // 20261011 ZJH 正在跑的没保护：不问
+    CHECK(nAsked == 0);
+    CHECK_FALSE(gate.requireOther(nullptr, solOther, QStringLiteral("配方对比")));   // 20261011 ZJH 被比的那份受保护：问它的口令，错了拒
+    CHECK(nAsked == 1);
+    optNext = QStringLiteral("other");
+    CHECK(gate.requireOther(nullptr, solOther, QStringLiteral("配方对比")));
+    CHECK(nAsked == 2);
+    CHECK(gate.requireOther(nullptr, solOther, QStringLiteral("配方对比")));   // 20261011 ZJH 本会话记住了
+    CHECK(nAsked == 2);
+}

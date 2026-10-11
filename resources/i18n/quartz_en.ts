@@ -10561,6 +10561,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>line start</translation>
         </message>
         <message>
+            <source>记录库没开（存储设置里关了写库，或落盘出口没起来）</source>
+            <translation>The record database is not open (database writing is off in storage settings, or the persistence service did not start)</translation>
+        </message>
+        <message>
             <source>方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用</source>
             <translation>Recipe not assembled: the rebuild of the last "Apply to Run" failed; fix the cause in the editor and apply again</translation>
         </message>
@@ -13508,6 +13512,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>回测 %1 张：新版本找到 %2 张，旧版本 %3 张，没有退步（最低分 %4，平均 %5）</source>
             <translation>Backtested %1 images: new version found %2, old version %3, no regression (lowest %4, mean %5)</translation>
+        </message>
+        <message>
+            <source>；%1</source>
+            <translation>; %1</translation>
         </message>
     </context>
     <context>
@@ -21244,6 +21252,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>%1 (protected)</translation>
         </message>
         <message>
+            <source>模板制作页里没有「%1」这一条：在工作台上做</source>
+            <translation>"%1" is not on the Templates page: do it on the workbench</translation>
+        </message>
+        <message>
             <source>编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读</source>
             <translation>The unapplied draft in the editor belonged to the recipe before the changeover; it was discarded and the canvas was reloaded from the current recipe</translation>
         </message>
@@ -22526,16 +22538,12 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Node %1 has no template #%2</translation>
         </message>
         <message>
-            <source>删掉模板「%1」</source>
-            <translation>Removed template "%1"</translation>
+            <source>这个节点指定了模型文件 %1（复用别处训好的模型），多份模板用不上它：要挂多份模板，先在属性里清掉「模型文件」、训练出自己的参考图</source>
+            <translation>This node uses the model file %1 (a model trained elsewhere), which multiple templates cannot use: to add multiple templates, first clear "Model file" in the properties and train a reference image of its own</translation>
         </message>
         <message>
             <source>只有形状匹配能挂多份模板</source>
             <translation>Only shape matching can hold several templates</translation>
-        </message>
-        <message>
-            <source>新增模板「%1」（停用，训练通过时启用）</source>
-            <translation>Added template "%1" (disabled; enabled when training passes)</translation>
         </message>
     </context>
     <context>
@@ -22765,6 +22773,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Did not run</translation>
         </message>
         <message>
+            <source>评估出错：%1</source>
+            <translation>Evaluation error: %1</translation>
+        </message>
+        <message>
             <source>读图失败：%1</source>
             <translation>Failed to read the image: %1</translation>
         </message>
@@ -22919,6 +22931,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Stop</translation>
         </message>
         <message>
+            <source>再点一次删除</source>
+            <translation>Click again to delete</translation>
+        </message>
+        <message>
             <source>训练中…</source>
             <translation>Training…</translation>
         </message>
@@ -22951,6 +22967,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Mode</translation>
         </message>
         <message>
+            <source>保存在</source>
+            <translation>Saved in</translation>
+        </message>
+        <message>
             <source>已清空（未训练）</source>
             <translation>Cleared (not trained)</translation>
         </message>
@@ -22977,6 +22997,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>参数（改了就生效，记审计）</source>
             <translation>Parameters (live, audited)</translation>
+        </message>
+        <message>
+            <source>建模参数（改了要训练）</source>
+            <translation>Model parameters (retrain after changing)</translation>
+        </message>
+        <message>
+            <source>建模输入：改了进草稿，点「训练」回测通过才生效</source>
+            <translation>Model input: changes go into the draft and take effect only after "Train" passes the backtest</translation>
         </message>
         <message>
             <source>回测（最近的生产图）</source>
@@ -23102,6 +23130,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>This BV template has image transfer on (rotate / mirror / Bayer / morphology / gamma): training must use the transformed image, so train, draw masks and set the reference point on the workbench "BV templates" bar; here you can only view it, and live search parameters can still be changed</translation>
         </message>
         <message>
+            <source>换了方案，这次训练作废</source>
+            <translation>The solution changed; this training was discarded</translation>
+        </message>
+        <message>
+            <source>换了方案，这次撤回作废</source>
+            <translation>The solution changed; this revert was discarded</translation>
+        </message>
+        <message>
             <source>训练中</source>
             <translation>Training</translation>
         </message>
@@ -23120,6 +23156,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没有模板</source>
             <translation>No template</translation>
+        </message>
+        <message>
+            <source>回测未过</source>
+            <translation>Backtest failed</translation>
         </message>
         <message>
             <source>已改未训练</source>
@@ -23158,6 +23198,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Latest NG image %1</translation>
         </message>
         <message>
+            <source>没有存下来的 NG 图（%1）</source>
+            <translation>No saved NG images (%1)</translation>
+        </message>
+        <message>
             <source>没有存下来的 NG 图</source>
             <translation>No saved NG images</translation>
         </message>
@@ -23194,16 +23238,36 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>This template is not trained yet: drag a model box on the image first</translation>
         </message>
         <message>
+            <source>样本没取到：%1</source>
+            <translation>No samples retrieved: %1</translation>
+        </message>
+        <message>
+            <source>样本全是回放 / 仿真图，不是产线拍的</source>
+            <translation>All samples are replay / simulated images, not taken on the line</translation>
+        </message>
+        <message>
+            <source>其中 %1 张是回放 / 仿真图</source>
+            <translation>%1 of them are replay / simulated images</translation>
+        </message>
+        <message>
             <source>回测作业正忙，等它跑完</source>
             <translation>The backtest job is busy; wait for it to finish</translation>
         </message>
         <message>
-            <source>模板 %1</source>
-            <translation>Template %1</translation>
+            <source>撤回已停止</source>
+            <translation>Revert stopped</translation>
         </message>
         <message>
-            <source>重训未生效：%1</source>
-            <translation>Retraining not applied: %1</translation>
+            <source>品种 %1 的版本清单打不开，没有拷：%2</source>
+            <translation>Cannot open the version list of product %1; nothing copied: %2</translation>
+        </message>
+        <message>
+            <source>品种 %1 原有的模板登记不上，没有拷：%2</source>
+            <translation>Cannot register the existing template of product %1; nothing copied: %2</translation>
+        </message>
+        <message>
+            <source>BV 模板编辑器的钩子没接上，不能按品种分开</source>
+            <translation>The BV template editor hook is not connected; cannot split by product</translation>
         </message>
         <message>
             <source>已停止，没有生效</source>
@@ -23212,18 +23276,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没有生效：%1</source>
             <translation>Not applied: %1</translation>
-        </message>
-        <message>
-            <source>原有（启用版本前）</source>
-            <translation>Original (before versioning)</translation>
-        </message>
-        <message>
-            <source>模板 %1 生效 v%2（%3）</source>
-            <translation>Template %1 live v%2 (%3)</translation>
-        </message>
-        <message>
-            <source>调机重训 · 图：%1</source>
-            <translation>Retrained in setup · image: %1</translation>
         </message>
         <message>
             <source>已生效 v%1：%2</source>
@@ -23242,10 +23294,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Revert failed: %1</translation>
         </message>
         <message>
-            <source>模板 %1 撤回到 v%2</source>
-            <translation>Template %1 reverted to v%2</translation>
-        </message>
-        <message>
             <source>已撤回到 v%1，下一件起使用</source>
             <translation>Reverted to v%1; used from the next part</translation>
         </message>
@@ -23262,20 +23310,12 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Product table not found</translation>
         </message>
         <message>
-            <source>从品种 %1 拷贝</source>
-            <translation>Copied from product %1</translation>
-        </message>
-        <message>
             <source>已把品种 %1 的模板拷给其他 %2 个品种</source>
             <translation>Copied the templates of product %1 to %2 other products</translation>
         </message>
         <message>
             <source>只有不分品种的对位模板能按品种分开</source>
             <translation>Only non-per-product alignment templates can be split by product</translation>
-        </message>
-        <message>
-            <source>按品种分开（%1 个品种）</source>
-            <translation>Split by product (%1 products)</translation>
         </message>
         <message>
             <source>已按品种分开：%1 个品种各一份</source>
@@ -23296,10 +23336,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>先在属性里设「训练文件夹」</source>
             <translation>Set the "training folder" in the properties first</translation>
-        </message>
-        <message>
-            <source>训练集 %1</source>
-            <translation>Training set %1</translation>
         </message>
         <message>
             <source>已存进训练文件夹：%1</source>
@@ -23360,6 +23396,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没有改参数的权限</source>
             <translation>No permission to change parameters</translation>
+        </message>
+        <message>
+            <source>清单刚变过，这一条已经不在了：重新选一条再做</source>
+            <translation>The list just changed and this entry is gone: select one again and retry</translation>
         </message>
         <message>
             <source>·品种 %1·%2</source>

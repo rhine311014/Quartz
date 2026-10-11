@@ -26,22 +26,28 @@ bool SolutionGate::locked() const {
     return isProtected(m_solution) && !m_unlocks.unlocked(protectionId(m_solution));
 }
 
-bool SolutionGate::require(QWidget* pParent, const QString& strWhat) {
+bool SolutionGate::require(QWidget* pParent, const QString& strWhat) { return requireFor(pParent, m_solution, strWhat); }
+
+bool SolutionGate::requireOther(QWidget* pParent, const vision::Solution& other, const QString& strWhat) {
+    return requireFor(pParent, other, strWhat);   // 20261011 ZJH Q2c 评审 F20：配方对比时按被比的那份核（它可能是另一流程、另一把锁）
+}
+
+bool SolutionGate::requireFor(QWidget* pParent, const vision::Solution& sol, const QString& strWhat) {
     m_strLastError.clear();
-    if (!locked()) return true;   // 20261011 ZJH 没保护 / 解过：放行
+    if (!isProtected(sol) || m_unlocks.unlocked(protectionId(sol))) return true;   // 20261011 ZJH 没保护 / 解过：放行
     const QString strTitle = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案受保护");
     const QString strPrompt =
-        QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案「%1」受口令保护。%2要先输入方案口令：").arg(m_solution.strName, strWhat);
+        QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案「%1」受口令保护。%2要先输入方案口令：").arg(sol.strName, strWhat);
     const std::optional<QString> optPassword = m_fnPassword ? m_fnPassword(pParent, strTitle, strPrompt) : askProtectionPassword(pParent, strTitle, strPrompt);
     if (!optPassword) return false;   // 20261011 ZJH 取消：不算错，不记审计
-    const QJsonValue v = m_solution.extra.value(keyProtection());
+    const QJsonValue v = sol.extra.value(keyProtection());
     if (!v.isObject() || !verifyProtection(v.toObject(), *optPassword)) {
         m_strLastError = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案口令不对");
-        foundation::Audit::record(QStringLiteral("方案保护：口令错误"), m_solution.strName, strWhat);   // 20261011 ZJH 不记口令
+        foundation::Audit::record(QStringLiteral("方案保护：口令错误"), sol.strName, strWhat);   // 20261011 ZJH 不记口令
         return false;
     }
-    m_unlocks.markUnlocked(protectionId(m_solution));   // 20261011 ZJH 本会话记住这把锁
-    foundation::Audit::record(QStringLiteral("方案保护：解锁"), m_solution.strName, strWhat);
+    m_unlocks.markUnlocked(protectionId(sol));   // 20261011 ZJH 本会话记住这把锁
+    foundation::Audit::record(QStringLiteral("方案保护：解锁"), sol.strName, strWhat);
     emit lockChanged();
     return true;
 }

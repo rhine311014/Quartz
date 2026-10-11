@@ -806,7 +806,7 @@ void FlowEditController::refreshRoiTools() {
         const QVector<PropertyRow> vecRows = model.rows();
         // 20261011 ZJH Q2c-T10：接了模板制作页时，模板类 / BV 节点的模型框类区域不在这里列（模型框只在模板页画，改了要训练、回测）
         QStringList lstHide;
-        if (m_bTplRouting) {
+        if (routesToTemplatePage(m_pProps->station(), strNode)) {   // 20261011 ZJH Q2c 评审 F21：模板页接不住的节点，模型框照旧在这里框
             const vision::StationDef* pDef = m_solution.station(m_pProps->station());
             const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
             if (pNode) {
@@ -1224,7 +1224,7 @@ void FlowEditController::onNodeCardActivated(const QString& strNode) {
     const bool bTemplate = pNode && needsModeling(m_registry.paramSpecs(pNode->strType));   // 模板类（有参考图要建模）
     const bool bModeled = !effectiveParam(m_solution, m_registry, m_strStation, strTarget, keyRefImage()).toString().isEmpty();
     // 20261011 ZJH Q2c-T10 训练统一入口：接了模板制作页时，没训练的模板类 / BV / 训练集节点双击 → 模板页那一条；训练过的说一句去哪改
-    if (m_bTplRouting && pNode) {
+    if (pNode && routesToTemplatePage(m_strStation, strTarget)) {   // 20261011 ZJH Q2c 评审 F21
         const TrainKind eKind = trainKindOf(pNode->strType, m_registry.paramSpecs(pNode->strType));
         bool bTrained = bModeled;   // 20261011 ZJH 模板类 / BV：有参考图 = 训练过
         if (eKind == TrainKind::Counter) {   // 20261011 ZJH 训练集：完成过训练（计数 > 0）或有模型文件 = 训练过
@@ -2585,6 +2585,16 @@ void FlowEditController::setSolutionLabel(const QString& strLabel) {
     m_pToolBar->setSolutionName(strLabel);   // 20261011 ZJH Q2c-T11
 }
 
+void FlowEditController::setTemplatePageRouter(std::function<bool(const QString&, const QString&)> fnRoutable) {
+    m_fnTplRoutable = std::move(fnRoutable);   // 20261011 ZJH Q2c 评审 F21
+    refreshRoiTools();                         // 20261011 ZJH 框选条按新口径重列
+}
+
+bool FlowEditController::routesToTemplatePage(const QString& strStation, const QString& strNode) const {
+    // 20261011 ZJH Q2c 评审 F21：开着统一入口、且模板页接得住这个节点（宿主的判定；没给 = 都接得住）
+    return m_bTplRouting && (!m_fnTplRoutable || m_fnTplRoutable(strStation, strNode));
+}
+
 void FlowEditController::setTemplatePageRouting(bool bOn) {
     m_bTplRouting = bOn;   // 20261011 ZJH Q2c-T10
     refreshRoiTools();     // 20261011 ZJH 框选条按新口径重列（模型框类区域归模板页）
@@ -2593,7 +2603,7 @@ void FlowEditController::setTemplatePageRouting(bool bOn) {
 void FlowEditController::onPropButton(const QString& strKey) {
     // 20261011 ZJH Q2c-T10 训练统一入口（设计 §8）：接了模板制作页时，模板类 / BV 节点的训练、编辑掩模、编辑负区域交给它——
     // 选中这个节点的条目、按下对应工具；候选、回测、版本都在那边。别的键、别的节点、开了取图变换的 BV 照旧走下面就地做
-    if (m_bTplRouting) {
+    if (routesToTemplatePage(m_pProps->station(), m_pProps->node())) {   // 20261011 ZJH Q2c 评审 F21：模板页接不住的照旧就地做
         const QString strStation = m_pProps->station();
         const QString strNode = m_pProps->node();
         const vision::StationDef* pDef = m_solution.station(strStation);

@@ -780,6 +780,12 @@ int main(int argc, char* argv[]) {
     };
     quartz::ui::TemplatePageController tplCtl(solution, registry, tplHooks);
     window.setTemplatePage(new quartz::ui::TemplatePage(&tplCtl));
+    // 20261011 ZJH Q2c 评审 F17：模板页写了参数 → 运行画面、编辑器（含 BV 模板条按写回目标重摆）、设置窗口重读。键给空：一次改了好几个键，
+    // 也不触发编辑器的 BV 写回（同设置窗口训练那一路）。各接各的（接收方生命期各自独立）
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &window, [&window](const QString&, const QString&) { window.refreshParams(); });
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &editor,
+                     [&editor](const QString& strStation, const QString& strNode) { editor.onExternalParamCommitted(strStation, strNode, QString()); });
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &setup, [&setup](const QString&, const QString&) { setup.refreshParams(); });
     // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）。认的是组合根这一份方案（换型时内容整体换掉，闸跟着看新的）；
     // 进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令。栈对象排在窗口之后：先于窗口析构，窗口持 QPointer
     quartz::ui::SolutionGate solutionGate(solution);

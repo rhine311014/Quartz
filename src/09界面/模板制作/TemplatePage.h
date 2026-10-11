@@ -9,6 +9,7 @@
 #include "RegionEditSession.h"        // 掩模会话（纯状态机）
 #include "TemplatePageController.h"   // TplTool / TplImageSource
 
+#include <QHash>
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -50,6 +51,9 @@ public:
     QPushButton* discardButton() const { return m_pBtnDiscard; }
     QComboBox* sourceCombo() const { return m_pSource; }
     QString sideTitle() const;                       // 右栏标题
+    QWidget* liveEditor(const QString& strKey) const;   // 20261011 ZJH Q2c 评审 F2：右栏某个查找期参数的编辑器（没有空）
+    QString sideText() const;                        // 20261011 ZJH Q2c 评审 F23：右栏全部文字（用例核键值）
+    QPushButton* removeButton() const { return m_pBtnRemove; }   // 20261011 ZJH Q2c 评审 F22
     RegionEditSession::Kind regionSessionKind() const { return m_session.kind(); }   // 20261011 ZJH Q2c-T10 此刻的区域会话（掩模 / 负区域 / 没有）
 
 signals:
@@ -60,6 +64,11 @@ private:
     void rebuildList();          // 清单（按签名，不变不重建）
     void syncCenter();           // 中栏按钮与状态行
     void rebuildSide();          // 右栏（按签名，不变不重建）
+    // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮重建（合并多次 changed），绝不在控件自己的信号里把它删掉；
+    // 只是值变了不重建，原地把编辑器刷成新值（正在敲的那个不动）
+    void scheduleRefresh();
+    void syncLiveEditors();
+    void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
     void applyTool();            // 按当前工具进 / 出图上编辑（模型框手柄、掩模会话）
     void endRoiUi();             // 收起模型框手柄
@@ -100,6 +109,10 @@ private:
     QWidget*      m_pSide = nullptr;       // 右栏内容（按签名重建）
     QLabel*       m_pSideTitle = nullptr;
     int           m_nVersionRows = 0;
+    QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）
+    bool          m_bRefreshQueued = false;   // 20261011 ZJH Q2c 评审 F2：下一轮重建已排上
+    QString       m_strRemoveArmedKey;        // 20261011 ZJH Q2c 评审 F22：「删除模板」按过一下的那一条（空 = 没按过）
+    int           m_nRemoveArmGen = 0;        // 20261011 ZJH 按过一下的代号（3 秒后只撤自己那一次）
     // 状态
     QString       m_strListSig;            // 清单签名
     QString       m_strSideSig;            // 右栏签名
