@@ -1887,6 +1887,14 @@
             <translation>value out of range</translation>
         </message>
         <message>
+            <source>平台正解无解（轴读数与机构参数对不上）</source>
+            <translation>Stage forward kinematics has no solution (axis readings do not match the mechanism parameters)</translation>
+        </message>
+        <message>
+            <source>四轴读数互相矛盾</source>
+            <translation>The four axis readings contradict each other</translation>
+        </message>
+        <message>
             <source>拍照位置表是空的，没有相机可标</source>
             <translation>The capture position table is empty; there is no camera to calibrate</translation>
         </message>
@@ -1985,10 +1993,6 @@
             <translation>Point count %1 exceeds %2</translation>
         </message>
         <message>
-            <source>平台类型不是 XYD（其它构型在 Q4）</source>
-            <translation>Platform type is not XYD (other kinematics come in Q4)</translation>
-        </message>
-        <message>
             <source>第 %1 个点的目标点号 %2 与对象点号 %3 对不上</source>
             <translation>Point %1: target point number %2 does not match object point number %3</translation>
         </message>
@@ -2011,6 +2015,10 @@
         <message>
             <source>目标轴修正失败（%1）</source>
             <translation>Target axis correction failed (%1)</translation>
+        </message>
+        <message>
+            <source>逻辑平台类型不是 XYD（UVW / θXY 在工位定义的物理平台里，运动输出层换算）</source>
+            <translation>The logical stage type is not XYD (UVW / θXY belong to the physical stage in the station definition and are converted at the motion output layer)</translation>
         </message>
         <message>
             <source>补偿坐标系 %1 不认识（只认 0–4）</source>
@@ -2108,6 +2116,10 @@
             <translation>UVW stage</translation>
         </message>
         <message>
+            <source>θXY 模组</source>
+            <translation>θXY stage</translation>
+        </message>
+        <message>
             <source>机械手</source>
             <translation>Robot</translation>
         </message>
@@ -2187,6 +2199,10 @@
             <translation>PLC registers: channel %1, base B = %2</translation>
         </message>
         <message>
+            <source>求解在虚拟 XYθ 里做，这里是逆解后的实轴</source>
+            <translation>Solving is done in the virtual XYθ; these are the physical axes after inverse kinematics</translation>
+        </message>
+        <message>
             <source>还没有触发</source>
             <translation>No trigger yet</translation>
         </message>
@@ -2203,12 +2219,12 @@
             <translation>Stage</translation>
         </message>
         <message>
-            <source>这种平台的运动输出：UVW 在 Q4、机械手在 Q9 提供</source>
-            <translation>Motion output for this stage: UVW comes in Q4, robots in Q9</translation>
-        </message>
-        <message>
             <source>还没拍过照：没有当前轴位，只写目标</source>
             <translation>Nothing captured yet: no current axes, only the target is shown</translation>
+        </message>
+        <message>
+            <source>逻辑平台不是 XYθ：不算运动输出（机械手在 Q9 提供）</source>
+            <translation>The logical stage is not XYθ: no motion output is calculated (robots come in Q9)</translation>
         </message>
         <message>
             <source>还没有复检残差（复检 / 全流程判定成功后逐件记下）</source>
@@ -2355,6 +2371,10 @@
             <translation>Timed out waiting for the PLC in-position signal (address %1 should be %2)</translation>
         </message>
         <message>
+            <source>PLC 运动输出有 %1 根实轴，下发的目标有 %2 根（轴数不对）</source>
+            <translation>PLC motion output has %1 physical axes, but the target sent has %2 (wrong axis count)</translation>
+        </message>
+        <message>
             <source>PLC 运动输出没有接通信通道</source>
             <translation>PLC motion output has no communication channel</translation>
         </message>
@@ -2363,12 +2383,32 @@
             <translation>The previous in-position signal was not cleared (address %1 stays at 1); cannot raise a new motion request</translation>
         </message>
         <message>
+            <source>第 4 根实轴的目标 %1 写不进 PLC（超出 32 位或不是有限数）</source>
+            <translation>The target %1 of the 4th physical axis cannot be written to the PLC (exceeds 32 bits or is not finite)</translation>
+        </message>
+        <message>
             <source>写运动目标失败：%1</source>
             <translation>Writing the motion target failed: %1</translation>
         </message>
         <message>
+            <source>写第 4 根实轴的运动目标失败：%1</source>
+            <translation>Writing the motion target of the 4th physical axis failed: %1</translation>
+        </message>
+        <message>
+            <source>PLC 运动输出有 %1 根实轴，要经平台换算才能读虚拟轴位</source>
+            <translation>PLC motion output has %1 physical axes; the virtual axis positions can only be read through stage conversion</translation>
+        </message>
+        <message>
             <source>读当前轴位失败：%1</source>
             <translation>Reading the current axis position failed: %1</translation>
+        </message>
+        <message>
+            <source>当前轴位解不出来</source>
+            <translation>The current axis position cannot be solved</translation>
+        </message>
+        <message>
+            <source>读第 4 根实轴的当前值失败：%1</source>
+            <translation>Reading the current value of the 4th physical axis failed: %1</translation>
         </message>
     </context>
     <context>
@@ -2458,12 +2498,20 @@
     <context>
         <name>AsmSimStage</name>
         <message>
+            <source>仿真平台有 %1 根实轴，下发的目标有 %2 根（轴数不对）</source>
+            <translation>The simulated stage has %1 physical axes, but the target sent has %2 (wrong axis count)</translation>
+        </message>
+        <message>
             <source>仿真平台 %1 ms 内没到位</source>
             <translation>Simulated stage did not reach position within %1 ms</translation>
         </message>
         <message>
             <source>运动被中止</source>
             <translation>Motion aborted</translation>
+        </message>
+        <message>
+            <source>仿真平台有 %1 根实轴，要经平台换算才能读虚拟轴位</source>
+            <translation>The simulated stage has %1 physical axes; the virtual axis positions can only be read through stage conversion</translation>
         </message>
     </context>
     <context>
@@ -2558,6 +2606,45 @@
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmStageMotion</name>
+        <message>
+            <source>平台换算没有接实轴驱动</source>
+            <translation>Stage conversion has no physical axis drive connected</translation>
+        </message>
+        <message>
+            <source>%1 逆解：目标转角 %2° 超出允许的 ±%3°（平台转不到）</source>
+            <translation>%1 inverse kinematics: target rotation %2° exceeds the allowed ±%3° (the stage cannot turn that far)</translation>
+        </message>
+        <message>
+            <source>%1 逆解：平台参数不合法或目标位姿不是有限数（%2, %3, %4°）</source>
+            <translation>%1 inverse kinematics: invalid stage parameters or a non-finite target pose (%2, %3, %4°)</translation>
+        </message>
+        <message>
+            <source>%1 逆解失败（%2, %3, %4°）</source>
+            <translation>%1 inverse kinematics failed (%2, %3, %4°)</translation>
+        </message>
+        <message>
+            <source>%1 正解无解：%2、%3 的读数之差超出机构几何（%4）</source>
+            <translation>%1 forward kinematics has no solution: the difference between the %2 and %3 readings exceeds the mechanism geometry (%4)</translation>
+        </message>
+        <message>
+            <source>%1 正解：平台转角超出允许的 ±%2°（%3）</source>
+            <translation>%1 forward kinematics: the stage rotation exceeds the allowed ±%2° (%3)</translation>
+        </message>
+        <message>
+            <source>%1 四轴读数互相矛盾，超过 %2 mm（%3）</source>
+            <translation>%1 four axis readings contradict each other by more than %2 mm (%3)</translation>
+        </message>
+        <message>
+            <source>%1 正解：平台参数不合法、实轴个数不对或读数不是有限数（%2）</source>
+            <translation>%1 forward kinematics: invalid stage parameters, wrong physical axis count or non-finite readings (%2)</translation>
+        </message>
+        <message>
+            <source>%1 正解失败（%2）</source>
+            <translation>%1 forward kinematics failed (%2)</translation>
         </message>
     </context>
     <context>
@@ -2760,6 +2847,10 @@
         <message>
             <source>「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）</source>
             <translation>"%1" produced no target axis position: OK is not reported (the PLC must not move with an empty axis position)</translation>
+        </message>
+        <message>
+            <source>「%1」没给出实轴目标（%2 平台要 %3 根）：不回 OK（PLC 不能拿虚拟位姿当实轴去走）</source>
+            <translation>"%1" gave no physical axis targets (a %2 stage needs %3): not replying OK (the PLC must not move a virtual pose as physical axes)</translation>
         </message>
         <message>
             <source>「%1」没给出残差：不回 OK</source>
@@ -3062,6 +3153,10 @@
             <translation>Trial %1 runs, %2 passed; average %3 ms; max deviation X %4 mm, Y %5 mm, angle %6°</translation>
         </message>
         <message>
+            <source>不认识的运控平台「%1」</source>
+            <translation>Unknown motion stage "%1"</translation>
+        </message>
+        <message>
             <source>没有这个触发来源：%1</source>
             <translation>No such trigger source: %1</translation>
         </message>
@@ -3197,6 +3292,10 @@
             <translation>Position station "%1" must use a software trigger and take images from a camera</translation>
         </message>
         <message>
+            <source>装配工位「%1」的仿真平台起始位姿转不到：%2</source>
+            <translation>The simulated stage of assembly station "%1" cannot reach its start pose: %2</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的运动输出通道「%2」不在方案里</source>
             <translation>Motion output channel "%2" of assembly station "%1" is not in the solution</translation>
         </message>
@@ -3268,6 +3367,58 @@
             <translation>object</translation>
         </message>
         <message>
+            <source>UVW 构型「%1」不认识（认得 X1X2Y、XY1Y2、X1X2Y1Y2）</source>
+            <translation>Unknown UVW layout "%1" (known: X1X2Y, XY1Y2, X1X2Y1Y2)</translation>
+        </message>
+        <message>
+            <source>UVW 滑块「%1」不认识（认得 fixed、moving）</source>
+            <translation>Unknown UVW slider "%1" (known: fixed, moving)</translation>
+        </message>
+        <message>
+            <source>装配定义的「platform.axes」要有 %1 项（构型 %2 有 %1 根轴，现在 %3 项）</source>
+            <translation>The assembly definition's "platform.axes" needs %1 entries (layout %2 has %1 axes, now %3 entries)</translation>
+        </message>
+        <message>
+            <source>UVW 构型不认识</source>
+            <translation>Unknown UVW layout</translation>
+        </message>
+        <message>
+            <source>UVW 滑块类型不认识</source>
+            <translation>Unknown UVW slider type</translation>
+        </message>
+        <message>
+            <source>UVW 允许转角 %1° 不合法（要在 0–45° 之间）</source>
+            <translation>UVW allowed rotation %1° is invalid (must be between 0 and 45°)</translation>
+        </message>
+        <message>
+            <source>UVW 四轴读数允许的矛盾 %1 mm 不合法（要在 0–10 mm 之间）</source>
+            <translation>UVW allowed four-axis reading mismatch %1 mm is invalid (must be between 0 and 10 mm)</translation>
+        </message>
+        <message>
+            <source>UVW %1 轴的连接点必须是有限数</source>
+            <translation>The joint point of UVW axis %1 must be finite</translation>
+        </message>
+        <message>
+            <source>θXY 平台 %1 轴的方向只能是 1 或 −1（现在 %2）</source>
+            <translation>The direction of θXY stage axis %1 must be 1 or −1 (now %2)</translation>
+        </message>
+        <message>
+            <source>UVW %1 轴的方向只能是 1 或 −1（现在 %2）</source>
+            <translation>The direction of UVW axis %1 must be 1 or −1 (now %2)</translation>
+        </message>
+        <message>
+            <source>UVW %1 轴与 %2 轴的连接点重合，定不出转角</source>
+            <translation>The joint points of UVW axes %1 and %2 coincide; the rotation cannot be determined</translation>
+        </message>
+        <message>
+            <source>UVW %1 轴与 %2 轴的连接点几何让正解在允许转角 ±%3° 内不唯一（同一组读数对应两个转角）：调整连接点或把允许转角收小</source>
+            <translation>The joint point geometry of UVW axes %1 and %2 makes forward kinematics non-unique within the allowed rotation ±%3° (one set of readings maps to two rotations): adjust the joint points or reduce the allowed rotation</translation>
+        </message>
+        <message>
+            <source>运控平台的参数不合法</source>
+            <translation>Invalid motion stage parameters</translation>
+        </message>
+        <message>
             <source>%1 的用途「%2」不认识（target / object）</source>
             <translation>%1: unknown role "%2" (target / object)</translation>
         </message>
@@ -3292,8 +3443,8 @@
             <translation>an array</translation>
         </message>
         <message>
-            <source>平台类型「%1」不认识（Q1 只支持 XYD，其它构型在 Q4）</source>
-            <translation>Unknown platform type "%1" (Q1 supports XYD only; other kinematics come in Q4)</translation>
+            <source>平台类型「%1」不认识（认得 XYD、UVW、DXY）</source>
+            <translation>Unknown stage type "%1" (known: XYD, UVW, DXY)</translation>
         </message>
         <message>
             <source>工艺模板「%1」不认识（Q1 只有引导贴装 guidePlace）</source>
@@ -3362,6 +3513,14 @@
         <message>
             <source>平台轴向只能是 1 或 −1（现在 X=%1、Y=%2、D=%3）</source>
             <translation>Platform axis signs must be 1 or −1 (now X=%1, Y=%2, D=%3)</translation>
+        </message>
+        <message>
+            <source>%1 平台的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）</source>
+            <translation>The logical axis signs of a %1 stage must all be +1 (physical directions belong to each physical axis; now X=%2, Y=%3, D=%4)</translation>
+        </message>
+        <message>
+            <source>直线驱动只对 XYθ 平台有意义，%1 平台要用直接驱动</source>
+            <translation>Linear drive only applies to XYθ stages; a %1 stage must use direct drive</translation>
         </message>
         <message>
             <source>超限值必须是有限数</source>
@@ -14106,6 +14265,70 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>运控平台</source>
             <translation>Motion platform</translation>
+        </message>
+        <message>
+            <source>UVW 参数</source>
+            <translation>UVW parameters</translation>
+        </message>
+        <message>
+            <source>X1X2Y（两根 X 一根 Y）</source>
+            <translation>X1X2Y (two X, one Y)</translation>
+        </message>
+        <message>
+            <source>XY1Y2（一根 X 两根 Y）</source>
+            <translation>XY1Y2 (one X, two Y)</translation>
+        </message>
+        <message>
+            <source>X1X2Y1Y2（四轴）</source>
+            <translation>X1X2Y1Y2 (four axes)</translation>
+        </message>
+        <message>
+            <source>UVW 构型：换构型时各轴连接点回这个构型的缺省值</source>
+            <translation>UVW layout: changing the layout resets each axis joint point to that layout's default</translation>
+        </message>
+        <message>
+            <source>固定滑块</source>
+            <translation>Fixed slider</translation>
+        </message>
+        <message>
+            <source>移动滑块</source>
+            <translation>Moving slider</translation>
+        </message>
+        <message>
+            <source>固定滑块：转动副在滑座上（常见）；移动滑块：转动副在台面上</source>
+            <translation>Fixed slider: the revolute joint sits on the slide base (common); moving slider: the revolute joint sits on the table</translation>
+        </message>
+        <message>
+            <source>允许转角 ±</source>
+            <translation>Allowed rotation ±</translation>
+        </message>
+        <message>
+            <source>平台最多转这么多度：超出就不下发（防 tan / sec 发散的奇点）</source>
+            <translation>The stage turns at most this many degrees: beyond it nothing is sent (guards against the tan / sec singularity)</translation>
+        </message>
+        <message>
+            <source>轴</source>
+            <translation>Axis</translation>
+        </message>
+        <message>
+            <source>连接点 x</source>
+            <translation>Joint x</translation>
+        </message>
+        <message>
+            <source>连接点 y</source>
+            <translation>Joint y</translation>
+        </message>
+        <message>
+            <source>方向</source>
+            <translation>Direction</translation>
+        </message>
+        <message>
+            <source>这根轴的方向 σ：点一下换 + / −（轴的正向与算法方向相反时选 −）</source>
+            <translation>Direction σ of this axis: click to toggle + / − (choose − when the axis positive direction is opposite to the algorithm)</translation>
+        </message>
+        <message>
+            <source>连接点相对旋转中心、Y 向上（BV 口径）；求解在虚拟 XYθ 里做，下发前逆解成各轴</source>
+            <translation>Joint points are relative to the rotation center, Y up (BV convention); solving is done in the virtual XYθ and converted to each axis by inverse kinematics before sending</translation>
         </message>
         <message>
             <source>拍照位置数 1–16（两行一个点：目标 + 对象；一台相机可以管几个位置）</source>
