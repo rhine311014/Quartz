@@ -1,0 +1,38 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2d：群组（MERLIC「组合 / 取消组合」；设计 docs/superpowers/specs/2026-10-11-quartz-q2d-merlic-edit-design.md §4）。
+//
+// 群组只是**显示与编辑的单位**：工具流程里收成一摞、工作区里当一个工具改。放在 Flow.extra["groups"] = [{name, members[]}]——
+// 跟着流程走、老程序原样往返；引擎、体检、主从指纹、试跑拓扑一概不看它。规则（纯函数，组合前查、读入时修）：
+//   · 成员 ≥ 2、都在流程里、一个节点最多在一个群组里（不套组）；
+//   · 群组名与节点名、别的群组名都不撞（工具流程按名字认方框）；缺省「组合」「组合2」…；
+//   · **凸**：任意两个成员之间的路不经过组外节点——MERLIC「组合会丢连接就不让组」在有向无环图上的说法（否则收成一个点以后，
+//     组外那个节点既在组前又在组后，排不出上下）。
+// ============================================================================
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+namespace quartz::vision {
+
+class Flow;
+
+// 20261011 ZJH Flow.extra 里装群组的键
+inline constexpr const char* kGroupsKey = "groups";
+
+// 20261011 ZJH 一个群组
+struct FlowGroup {
+    QString     strName;      // 群组名（与节点名同一个名字空间）
+    QStringList lstMembers;   // 成员节点名（按组合时的顺序）
+};
+
+QVector<FlowGroup> flowGroups(const Flow& flow);                                   // 读（坏条目跳过；不修）
+void setFlowGroups(Flow& flow, const QVector<FlowGroup>& vecGroups);               // 整份写（空 = 删键：没有群组的流程逐字节不变）
+QString groupOf(const Flow& flow, const QString& strNode);                         // 节点所在的群组名（不在 = 空）
+bool canGroup(const Flow& flow, const QStringList& lstNodes, QString* pWhy);        // 这几个能不能组成一个新群组（不能：*pWhy 说原因）
+QString nextGroupName(const Flow& flow);                                           // 缺省名（「组合」「组合2」…，不撞节点与群组）
+bool sanitizeGroups(Flow& flow);                                                   // 修：成员不在的去掉、重复的留第一个组、剩不到 2 个的解散；改了返回真
+void renameInGroups(Flow& flow, const QString& strOld, const QString& strNew);     // 节点改名：成员名跟着改
+void removeFromGroups(Flow& flow, const QString& strNode);                         // 节点删了：从成员里去掉（剩不到 2 个解散）
+
+}   // namespace quartz::vision

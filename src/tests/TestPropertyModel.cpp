@@ -1,6 +1,8 @@
 // 20260904 ZJH 属性表模型：参数规格 → 行（层/分组/编辑器类型/当前值），依赖键控制可见性，提交走 Solution::setParam 并回显修正
 #include <doctest/doctest.h>
 #include "PropertyModel.h"
+#include "BuiltinTools.h"   // 20261011 ZJH Q2d-T8：内置的触发工位
+#include "ToolCatalog.h"   // 20261011 ZJH Q2d-T8：工具库条目
 #include "PermGuard.h"   // 20260925 ZJH A2：提交要「改参数」能力
 #include "PluginHost.h"
 #include "Solution.h"
@@ -442,4 +444,41 @@ TEST_CASE("PropertyModel A2: 操作员身份提交被拒，方案一个字不变
     // 对照：同一个提交，工程师身份就放行
     EngineerSession eng;
     CHECK(model.commit(s, toolRegistry(), QStringLiteral("minScore"), 0.123, &strErr, &lstFixes));
+}
+
+TEST_CASE("Q2d-T8 触发工位的目标是下拉：列本方案其它工位（不含自己），当前值不在方案里也留着；工具库里有它") {
+    static ToolRegistry s_reg;   // 20261011 ZJH 插件 + 内置流程工具
+    if (!s_reg.has(QStringLiteral("TriggerStation"))) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_reg);
+        QString strErr;
+        REQUIRE_MESSAGE(registerBuiltinFlowTools(s_reg, &strErr), strErr.toStdString());
+    }
+    Solution s = Solution::makeDefault();
+    StationDef st2;
+    st2.strName = QStringLiteral("工位2");
+    s.stations.push_back(st2);
+    StationDef st3;
+    st3.strName = QStringLiteral("工位3");
+    s.stations.push_back(st3);
+    FlowNode trig;
+    trig.strName = QStringLiteral("触发");
+    trig.strType = QStringLiteral("TriggerStation");
+    trig.params.set(QStringLiteral("target"), QStringLiteral("已删的工位"));
+    s.station(QStringLiteral("工位1"))->flow.nodes.push_back(trig);
+    PropertyModel m;
+    m.setNode(s, s_reg, QStringLiteral("工位1"), QStringLiteral("触发"));
+    const PropertyRow* pTarget = nullptr;
+    const QVector<PropertyRow> rows = m.rows();
+    for (const PropertyRow& r : rows) {
+        if (r.strKey == QStringLiteral("target")) pTarget = &r;
+    }
+    REQUIRE(pTarget != nullptr);
+    CHECK(pTarget->type == ParamType::Enum);
+    CHECK(pTarget->lstEnumValue.contains(QStringLiteral("工位2")));
+    CHECK(pTarget->lstEnumValue.contains(QStringLiteral("工位3")));
+    CHECK_FALSE(pTarget->lstEnumValue.contains(QStringLiteral("工位1")));   // 20261011 ZJH 不能触发自己
+    CHECK(pTarget->lstEnumValue.contains(QStringLiteral("已删的工位")));      // 20261011 ZJH 当前值留着（看得见它指着谁）
+    CHECK(pTarget->lstEnumText.size() == pTarget->lstEnumValue.size());
+    CHECK(ToolCatalog::info(QStringLiteral("TriggerStation")).strDisplay == QStringLiteral("触发工位"));
 }

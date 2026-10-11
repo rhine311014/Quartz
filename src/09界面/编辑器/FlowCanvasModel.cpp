@@ -227,7 +227,12 @@ bool FlowCanvasModel::structureDirty() const {
     // 20260907 ZJH 终审 I2：两侧都过一遍 stripPos 再比——基线那一侧也要抠，否则"基线带坐标、当前不带"必然
     // 恒不相等。语义上 structureDirty() 为真必然 dirty() 也为真（结构变了 JSON 一定变），反之不成立：
     // 只 moveNode 过的草稿 dirty() 真、structureDirty() 假，这正是本函数存在的意义
-    return stripPos(dropDefaultRefKeys(m_flow.toJson(), m_pRegistry)) != stripPos(dropDefaultRefKeys(m_baseline, m_pRegistry));   // 20260927 ZJH ② 复查 C3/C10
+    // 20261011 ZJH Q2d：群组也摘掉——只改群组不算结构变（不停线重建），同步走版面那条路（Solution::replaceLayout 连群组一起抄）
+    QJsonObject cur = stripPos(dropDefaultRefKeys(m_flow.toJson(), m_pRegistry));
+    QJsonObject base = stripPos(dropDefaultRefKeys(m_baseline, m_pRegistry));
+    cur.remove(QLatin1String(vision::kGroupsKey));
+    base.remove(QLatin1String(vision::kGroupsKey));
+    return cur != base;   // 20260927 ZJH ② 复查 C3/C10
 }
 
 void FlowCanvasModel::markApplied() {
@@ -253,7 +258,16 @@ QString FlowCanvasModel::addNode(const QString& strType, const QString& strDispl
     QString strName = strDisplay;   // 20260907 ZJH 先假设显示名可以直接当节点名用
     // 20260907 ZJH 去重命名：从 2 开始试 "strDisplay 2"、"strDisplay 3"……直到 m_flow 里找不到同名节点为止；
     // node() 返回空指针即为空位，循环条件本身就是"还占用着"，找到空位就退出、不递增 nSuffix
-    for (int nSuffix = 2; m_flow.node(strName) != nullptr; ++nSuffix) {
+    // 20261011 ZJH Q2d 评审 B-I4：群组名也算占用（工具流程按名字认方框；撞了名，群组会被当坏条目静默解散）——插入与粘贴都走这里
+    const QVector<vision::FlowGroup> vecGroups = vision::flowGroups(m_flow);
+    const auto fnTaken = [this, &vecGroups](const QString& strCand) {
+        if (m_flow.node(strCand) != nullptr) return true;   // 20261011 ZJH 节点占着
+        for (const vision::FlowGroup& g : vecGroups) {
+            if (g.strName == strCand) return true;           // 20261011 ZJH 群组占着
+        }
+        return false;
+    };
+    for (int nSuffix = 2; fnTaken(strName); ++nSuffix) {
         strName = QStringLiteral("%1 %2").arg(strDisplay).arg(nSuffix);
     }
     vision::FlowNode node;   // 20260907 ZJH 待插入的新节点，字段逐个填齐再一次性 push_back
@@ -295,12 +309,19 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
     for (qsizetype i = m_flow.edges.size() - 1; i >= 0; --i) {
         if (m_flow.edges[i].strFrom == strName || m_flow.edges[i].strTo == strName) m_flow.edges.remove(i);
     }
+    vision::removeFromGroups(m_flow, strName);   // 20261011 ZJH Q2d：从群组成员里去掉（剩不到两个解散；删节点命令拍了群组快照，撤销整份放回）
     return true;
 }
 
 bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs) {
     if (strNew.trimmed().isEmpty()) {   // 20260907 ZJH trimmed()：全是空白字符的"名字"等同于空名，一并拒绝
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "节点名不能为空");
+        return false;
+    }
+    // 20261011 ZJH Q2d：节点名与群组名同一个名字空间（工具流程按名字认方框）
+    for (const vision::FlowGroup& g : vision::flowGroups(m_flow)) {
+        if (g.strName != strNew) continue;
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "「%1」已是一个群组的名字").arg(strNew);
         return false;
     }
     vision::FlowNode* pNode = m_flow.node(strOld);
@@ -347,6 +368,7 @@ bool FlowCanvasModel::renameNode(const QString& strOld, const QString& strNew, Q
     // 20260926 ZJH D1-A1：输入图登记跟着名字走（撤销改名也走这里，挪回去）。撤销次数按方案名计，改名不动它（D1-R1）
     if (m_setImagePending.remove(strOld)) m_setImagePending.insert(strNew);
     if (m_fnRenamed) m_fnRenamed(strOld, strNew);   // 20260926 ZJH P3 复查 R13：宿主把按草稿名存的表换前缀
+    vision::renameInGroups(m_flow, strOld, strNew);   // 20261011 ZJH Q2d：群组成员名跟着改（撤销时反向改名同样跟着改回）
     return true;
 }
 
@@ -557,6 +579,37 @@ int FlowCanvasModel::edgeIndex(const QString& strFrom, const QString& strTo) con
         if (m_flow.edges[i].strFrom == strFrom && m_flow.edges[i].strTo == strTo) return i;
     }
     return -1;   // 不在
+}
+
+QVector<vision::FlowGroup> FlowCanvasModel::groups() const { return vision::flowGroups(m_flow); }   // 20261011 ZJH Q2d
+
+void FlowCanvasModel::setGroups(const QVector<vision::FlowGroup>& vecGroups) { vision::setFlowGroups(m_flow, vecGroups); }   // 20261011 ZJH Q2d
+
+QString FlowCanvasModel::edgeBranch(const QString& strFrom, const QString& strTo) const {
+    const int nIdx = edgeIndex(strFrom, strTo);                         // 20261011 ZJH 这条边的下标
+    return nIdx < 0 ? QString() : m_flow.edges.at(nIdx).strBranch;      // 20261011 ZJH 没有这条边：当普通边
+}
+
+bool FlowCanvasModel::setEdgeBranch(const QString& strFrom, const QString& strTo, const QString& strBranch, QString* pErr) {
+    const int nIdx = edgeIndex(strFrom, strTo);   // 20261011 ZJH 这条边的下标
+    if (nIdx < 0) {
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "「%1」→「%2」之间没有连线").arg(strFrom, strTo);
+        return false;
+    }
+    if (!strBranch.isEmpty()) {
+        // 20261011 ZJH 只认默认支一种标记；默认支只能从条件节点连出（别的节点没有「成立 / 不成立」可言）
+        if (strBranch != QLatin1String(vision::kBranchElse)) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "分支「%1」认不出").arg(strBranch);
+            return false;
+        }
+        const vision::FlowNode* pFrom = m_flow.node(strFrom);   // 20261011 ZJH 起点节点
+        if (!pFrom || pFrom->strType != QLatin1String("Condition")) {   // i18n: skip（算子类型名）
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "默认支只能从条件节点连出：「%1」不是条件").arg(strFrom);
+            return false;
+        }
+    }
+    m_flow.edges[nIdx].strBranch = strBranch;   // 20261011 ZJH 原位改标记：边的下标不动（首前驱不变）
+    return true;
 }
 
 bool FlowCanvasModel::restoreNode(const vision::FlowNode& node, int nIndex, const QVector<QPair<vision::FlowEdge, int>>& vecEdges) {

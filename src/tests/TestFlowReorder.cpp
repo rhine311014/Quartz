@@ -101,3 +101,32 @@ TEST_CASE("P4-R4: 换位牵扯到重复连线时拒绝并点名") {
     h.edges.push_back({"Y", "Z"});
     CHECK(planSwapInChain(h, QStringLiteral("B"), true, nullptr, &strErr));
 }
+
+TEST_CASE("Q2d 评审 B-C1：换位越过条件的默认支后继——旧边、新边都带默认支（原来裸边重建，默认支静默变成条件支）") {
+    Flow f;   // 20261011 ZJH 门 →(默认) A → B → Y
+    for (const char* n : {"门", "A", "B", "Y"}) {
+        FlowNode node;
+        node.strName = QString::fromUtf8(n);
+        node.strType = QStringLiteral("T");
+        f.nodes.push_back(node);
+    }
+    f.nodes[0].strType = QStringLiteral("Condition");
+    f.edges = {FlowEdge{QStringLiteral("门"), QStringLiteral("A"), QString::fromLatin1(kBranchElse)}, FlowEdge{QStringLiteral("A"), QStringLiteral("B")},
+               FlowEdge{QStringLiteral("B"), QStringLiteral("Y")}};
+    for (const bool bUp : {false, true}) {   // 20261011 ZJH A 下移、B 上移是同一次换位
+        ReorderPlan plan;
+        QString strErr;
+        REQUIRE_MESSAGE(planSwapInChain(f, bUp ? QStringLiteral("B") : QStringLiteral("A"), bUp, &plan, &strErr), strErr.toStdString());
+        bool bOldElse = false;   // 20261011 ZJH 要删的 门 → A 带着默认支（撤销放回的是它）
+        bool bNewElse = false;   // 20261011 ZJH 新加的 门 → B 继承默认支
+        for (const FlowEdge& e : plan.vecRemove) {
+            if (e.strFrom == QStringLiteral("门") && e.strTo == QStringLiteral("A")) bOldElse = e.isElse();
+        }
+        for (const FlowEdge& e : plan.vecAdd) {
+            if (e.strFrom == QStringLiteral("门") && e.strTo == QStringLiteral("B")) bNewElse = e.isElse();
+            if (e.strFrom != QStringLiteral("门")) CHECK_FALSE(e.isElse());   // 20261011 ZJH 别的边不带
+        }
+        CHECK(bOldElse);
+        CHECK(bNewElse);
+    }
+}

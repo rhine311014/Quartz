@@ -139,6 +139,16 @@ add_executable(quartz_tests
     TestResultTable.cpp
     TestPluginHost.cpp
     TestFlow.cpp
+    # 20261011 ZJH Q2d-T1：条件的默认支（边上的 branch 与格式版本）
+    TestFlowBranch.cpp
+    # 20261011 ZJH Q2d-T2：默认支的引擎语义（放行 / 关门集合、拆门支配点、落空）
+    TestCondElse.cpp
+    # 20261011 ZJH Q2d-T4：默认支在边结构的副本里不丢（审计、试跑拓扑键、主从指纹、剪贴板、撤销）
+    TestEdgeBranchCopies.cpp
+    # 20261011 ZJH Q2d-T7：内置工具「触发工位」（两个真工位、方案检查、试跑只记录）
+    TestStationTrigger.cpp
+    # 20261011 ZJH Q2d-T9：群组的数据规则与草稿编辑
+    TestFlowGroups.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
     # 20260927 ZJH ④：应用流程审计的逐项差异

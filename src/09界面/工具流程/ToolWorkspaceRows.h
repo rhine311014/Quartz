@@ -9,6 +9,7 @@
 #include "ToolFlowGeometry.h"   // ToolEdgeKind
 #include "ToolRegistry.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -42,6 +43,9 @@ struct WsParamTab {
     int nDecimals = 0;                                               // 数值：小数位
     bool bInt = false;                                               // 数值：整数
     bool bExtra = false;                                             // 「+」加出来的
+    QString strOwner;                                                // 20261011 ZJH Q2d-T11：群组里这个页签属于哪个成员（空 = 本工具）
+    // 20261011 ZJH Q2d-T11：页签的标识——普通工具 = 参数键；群组 = 「成员.参数键」（部件按它认页签、发信号时拆回成员与键）
+    QString tabId() const { return strOwner.isEmpty() ? strKey : strOwner + QLatin1Char('.') + strKey; }
 };
 
 // 20261011 ZJH 一个结果页签
@@ -51,6 +55,8 @@ struct WsResultTab {
     bool bImage = false;   // 图（图标页签）
     QString strValue;      // 上次的值（文字；没有 = 空）
     bool bExtra = false;   // 「+」加出来的
+    QString strOwner;      // 20261011 ZJH Q2d-T11：群组里这个结果属于哪个成员（空 = 本工具）
+    QString tabId() const { return strOwner.isEmpty() ? strField : strOwner + QLatin1Char('.') + strField; }   // 20261011 ZJH Q2d-T11：同参数页签
 };
 
 // 20261011 ZJH 一张卡片（前序 / 后续 / 触发）
@@ -61,6 +67,7 @@ struct WsCard {
     QString strTabKey;                         // 落到 / 出自本工具的哪个页签（参数键 / 结果字段；空 = 基准 / 触发）
     ToolEdgeKind eKind = ToolEdgeKind::Data;   // 连线种类
     QString strOtherKey;                       // 另一头的键：前序 = 源的字段（整节点 / 点名为空）；后续 = 读它的那个参数键（基准 / 触发为空）
+    QString strOwner;                          // 20261011 ZJH Q2d-T11：群组里这一头是哪个成员（空 = 本工具；断开后续时用）
 };
 
 // 20261011 ZJH 整个工作区
@@ -75,33 +82,48 @@ struct WsModel {
     QVector<WsCard> vecPred;          // 前序卡片（数据与基准）
     QVector<WsCard> vecSucc;          // 后续卡片（数据与基准）
     QVector<WsCard> vecTrigIn;        // 输入触发（触发 / 条件门连进来的）
-    QVector<WsCard> vecTrigOut;       // 输出触发（它触发的 / 它门控的）
+    QVector<WsCard> vecTrigOut;       // 输出触发（它触发的 / 它门控的；条件节点 = 「条件」支）
+    QVector<WsCard> vecElseOut;       // 20261011 ZJH Q2d：条件节点的「默认」支（不是条件 = 空）
     QStringList lstMoreParams;        // 「+」还能加的数值参数键
     QStringList lstMoreResults;       // 「+」还能加的结果字段
+    bool bGroup = false;              // 20261011 ZJH Q2d-T11：这是一个群组（strNode = 群组名；不能加触发、不能加参数、不显示耗时）
+    QStringList lstMembers;           // 20261011 ZJH Q2d-T11：群组的成员（流程顺序；不是群组 = 空）
 };
 
 // 20261011 ZJH Q2b 评审 C2：逐字段相等（工作区拿它判「模型没变就不重建」）
 inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
     return a.strKey == b.strKey && a.strLabel == b.strLabel && a.eKind == b.eKind && a.format == b.format && a.strValue == b.strValue && a.bUnset == b.bUnset
         && a.dValue == b.dValue && a.dStep == b.dStep && a.bHasRange == b.bHasRange && a.dMin == b.dMin && a.dMax == b.dMax && a.nDecimals == b.nDecimals
-        && a.bInt == b.bInt && a.bExtra == b.bExtra;
+        && a.bInt == b.bInt && a.bExtra == b.bExtra && a.strOwner == b.strOwner;
 }
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
-    return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra;
+    return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra
+        && a.strOwner == b.strOwner;
 }
 inline bool operator==(const WsCard& a, const WsCard& b) {
     return a.strNode == b.strNode && a.strType == b.strType && a.strLabel == b.strLabel && a.strTabKey == b.strTabKey && a.eKind == b.eKind
-        && a.strOtherKey == b.strOtherKey;
+        && a.strOtherKey == b.strOtherKey && a.strOwner == b.strOwner;
 }
 inline bool operator==(const WsModel& a, const WsModel& b) {
     return a.bValid == b.bValid && a.strNode == b.strNode && a.strType == b.strType && a.bCondition == b.bCondition && a.bEnabled == b.bEnabled
         && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
-        && a.vecTrigOut == b.vecTrigOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults;
+        && a.vecTrigOut == b.vecTrigOut && a.vecElseOut == b.vecElseOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults
+        && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers;
 }
 
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
                        const std::function<QString(const QString& strKey)>& fnValue);
+
+// 20261011 ZJH Q2d-T11：群组的工作区模型（MERLIC《创建和配置群组》「群组中的可用参数」：只显示连到群组外的参数与结果，名字写「工具名.参数名」）——
+//   参数：成员的输入图 / 引用里读组外工具的、或标黄的（必填没连 / 连的不在）；外加成员自己工作区露着的常用数值（MERLIC 组合前加成 MVApp 参数的那一类）；
+//         图像页签排最前（MERLIC 图标参数在左），其后引用、数值；
+//   结果：组外工具在读的成员结果，外加组合前在成员上用「+」加过的；
+//   卡片：只连组外的（前序、后续、触发），同一组外工具连到同一页签的只留一张（MERLIC：箭头只表示至少有一条连接）；
+//   「+」候选一律空（群组不能加参数）；strNode = 群组名、bGroup 真；页签与卡片的 strOwner = 成员。mapExtra* 按成员给「+」加过的
+WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strGroup, const QStringList& lstMembers,
+                            const QHash<QString, QStringList>& mapExtraParams, const QHash<QString, QStringList>& mapExtraResults,
+                            const std::function<QString(const QString& strKey)>& fnValue);
 
 }  // namespace quartz::ui

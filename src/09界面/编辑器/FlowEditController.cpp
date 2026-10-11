@@ -1,5 +1,6 @@
 #include "FlowEditController.h"
 #include "AsmSlots.h"   // 20261011 ZJH Q2a-T11 装配的位置工位 / 记录工位：固定节点与卡槽区节点加结构锁
+#include <QInputDialog>   // 20261011 ZJH Q2d-T10：改群组名
 #include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
 
 #include "RecipeManager.h"
@@ -24,6 +25,7 @@
 #include "ToolPicker.h"    // 20260914 ZJH M1-T3：按目的选工具的对话框
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
+#include "FlowGroups.h"    // 20261011 ZJH Q2d-T10：群组规则
 #include "FlowCommands.h"  // 20260916 ZJH M8-T5；20260927 ZJH P4 起骨架连线改走画布 connectWithBind，这里只剩 LiveParamsCommand
 #include "ImageBinding.h"      // 20261011 ZJH Q2b-T3：imageInputIsMultiKey / effectiveImageFrom（工作区改接输入图）
 #include "ToolConnect.h"       // 20261011 ZJH Q2b-T3：插入计划、连接候选、引用值改写、断开后边的去留
@@ -321,14 +323,49 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pToolFlow->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
     m_pToolFlow->setRegistry(&m_registry);
     m_pToolFlow->setNodeLockFn([this](const QString& strNode) { return m_pCanvas->nodeLockReasonOf(strNode); });
-    connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
-    connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, &FlowEditController::onNodeCardActivated);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
+    connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) {
+        // 20261011 ZJH Q2d-T10：点了群组框——画布选它的一个成员（属性面板有东西可看；工具流程按成员认回群组框）。
+        // Q2d-T11：选拓扑序最后一个有图的成员（MERLIC：群组的图形窗口缺省显示最后加的工具的图；预览跟着画布选中走）
+        const QString strFocus = groupFocusMember(strNode);
+        m_pCanvas->selectNode(strFocus.isEmpty() ? strNode : strFocus);
+    });
+    connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, [this](const QString& strNode) {
+        // 20261011 ZJH Q2d 评审 B-I2：双击群组框不当双击卡片——画布没有这个名字，原来会把选中整个清空（属性面板、工作区一片空白）
+        if (!groupMembers(strNode).isEmpty()) return;
+        onNodeCardActivated(strNode);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
+    });
+    // 20261011 ZJH Q2d-T8：点顶上「由…触发」的来源——走用户换工位那条路（草稿三选一、发 stationSwitched 让宿主跟上），换过去了再选中那个节点
+    // 20261011 ZJH 按值收：换工位会重算视图里的来源表，引用参数可能指着被换掉的那份
+    connect(m_pToolFlow, &ToolFlowView::incomingTriggerActivated, this, [this](QString strStation, QString strNode) {
+        onStationChanged(strStation);
+        if (m_strStation != strStation) return;   // 20261011 ZJH 没换成（取消 / 应用失败）：留在原处
+        m_pToolBar->setCurrentStation(strStation);
+        focusNode(strStation, strNode);
+    });
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
     connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
         insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
     });
-    connect(m_pToolFlow, &ToolFlowView::renameRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->renameNodeInteractive(strNode); });
-    connect(m_pToolFlow, &ToolFlowView::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::renameRequested, this, [this](const QString& strNode) {
+        if (refuseIfStructLocked()) return;
+        if (!groupMembers(strNode).isEmpty()) promptRenameGroup(strNode);   // 20261011 ZJH Q2d-T10：群组框：改群组名
+        else m_pCanvas->renameNodeInteractive(strNode);
+    });
+    connect(m_pToolFlow, &ToolFlowView::deleteRequested, this, [this](const QString& strNode) {
+        if (!groupMembers(strNode).isEmpty()) {
+            deleteGroup(strNode, nullptr);   // 20261011 ZJH Q2d-T10：群组框：删群组（它自己过锁、不成顶栏说原因）
+            return;
+        }
+        if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode);
+    });
+    // 20261011 ZJH Q2d-T10：组合 / 取消组合（不成顶栏说原因）；右键「组合」灰不灰按同一套规则预查
+    connect(m_pToolFlow, &ToolFlowView::groupRequested, this, [this](const QStringList& lstNodes) { groupNodes(lstNodes, nullptr); });
+    connect(m_pToolFlow, &ToolFlowView::ungroupRequested, this, [this](const QString& strGroup) { ungroupGroup(strGroup, nullptr); });
+    connect(m_pToolFlow, &ToolFlowView::deleteManyRequested, this, [this](const QStringList& lstNodes) { deleteNodes(lstNodes, nullptr); });   // 20261011 ZJH Q2d 评审 B-I3
+    m_pToolFlow->setGroupCheckFn([this](const QStringList& lstNodes) {
+        QString strWhy;   // 20261011 ZJH 不能组的原因
+        return groupCheck(lstNodes, &strWhy) ? QString() : strWhy;
+    });
     connect(m_pToolFlow, &ToolFlowView::enableRequested, this, [this](const QString& strNode, bool bEnable) {
         if (!refuseIfStructLocked()) m_pCanvas->setNodeEnabledInteractive(strNode, bEnable);
     });
@@ -363,8 +400,18 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     connect(m_pWorkspace, &ToolWorkspace::triggerAddRequested, this, [this](const QString& strSrc, const QString& strNode) { addTrigger(strSrc, strNode, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::triggerRemoveRequested, this, [this](const QString& strSrc, const QString& strNode) { removeTrigger(strSrc, strNode, nullptr); });
+    // 20261011 ZJH Q2d：条件工具两个分支页签的菜单
+    connect(m_pWorkspace, &ToolWorkspace::branchAddRequested, this,
+            [this](const QString& strGate, const QString& strTarget, bool bElse) { addBranch(strGate, strTarget, bElse, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::branchRemoveRequested, this, [this](const QString& strGate, const QString& strTarget) { removeBranch(strGate, strTarget, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::nodeActivated, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
-    connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) {
+        if (!groupMembers(strNode).isEmpty()) {
+            deleteGroup(strNode, nullptr);   // 20261011 ZJH Q2d-T11：工作区上的群组：× = 删群组（它自己过锁）
+            return;
+        }
+        if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode);
+    });
     connect(m_pWorkspace, &ToolWorkspace::extraParamAdded, this, [this](const QString& strNode, const QString& strKey) {
         if (!m_mapWsExtraParams[strNode].contains(strKey)) m_mapWsExtraParams[strNode] << strKey;
         refreshWorkspace();
@@ -1572,12 +1619,252 @@ bool FlowEditController::removeTrigger(const QString& strSrc, const QString& str
     if (eKind == ToolEdgeKind::Data) {
         return failEdit(tr("「%1」→「%2」带着数据（它读「%1」的结果或沿它跟随基准）：在参数页签上断开").arg(strSrc, strNode), pWhy);
     }
-    if (eKind == ToolEdgeKind::Gate) {   // 20261011 ZJH Q2b 评审 I4：拆门 = 「%2」每件都跑；在条件工具上改
+    if (eKind == ToolEdgeKind::Gate || eKind == ToolEdgeKind::GateElse) {   // 20261011 ZJH Q2b 评审 I4：拆门 = 「%2」每件都跑；在条件工具上改（Q2d：默认支同）
         return failEdit(tr("「%1」→「%2」是条件门（条件放行才跑「%2」）：拆了它每件都跑——要改在条件工具上改").arg(strSrc, strNode), pWhy);
     }
     if (!m_pCanvas->disconnectEdge(strSrc, strNode)) return failEdit(tr("没断开：%1 → %2").arg(strSrc, strNode), pWhy);
     m_pToolBar->setHint(tr("已去掉触发连接 %1 → %2").arg(strSrc, strNode), false);
     return true;
+}
+
+bool FlowEditController::addBranch(const QString& strGate, const QString& strTarget, bool bElse, QString* pWhy) {
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+    const vision::Flow& flow = m_model.flow();                 // 20261011 ZJH 草稿
+    const vision::FlowNode* pGate = flow.node(strGate);        // 20261011 ZJH 条件节点
+    if (!pGate || pGate->strType != QLatin1String("Condition")) {   // i18n: skip（类型名）
+        return failEdit(tr("「%1」不是条件：只有条件有「条件 / 默认」两支").arg(strGate), pWhy);
+    }
+    if (!gateTargets(flow, strGate, bElse).contains(strTarget)) {
+        return failEdit(bElse ? tr("「%1」的默认支不能连「%2」（已经是默认支、是它的上游会成环，或不在这个流程里）").arg(strGate, strTarget)
+                              : tr("「%1」的条件支不能连「%2」（已经是条件支、是它的上游会成环，或不在这个流程里）").arg(strGate, strTarget),
+                        pWhy);
+    }
+    // 20261011 ZJH 没有前驱、又跟随基准的工具：加的第一条边就是它的基准来源——悄悄改了量测坐标系，拒（同 addTrigger）
+    if (const vision::FlowNode* pTo = flow.node(strTarget); pTo && flow.predecessors(strTarget).isEmpty()
+        && vision::followsBase(pTo->strType, m_model.effectiveParams(strTarget), &m_registry)) {
+        return failEdit(tr("「%1」跟随基准而没有前驱：接到条件下面会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面").arg(strTarget, strGate), pWhy);
+    }
+    const QString strBranch = bElse ? QString::fromLatin1(vision::kBranchElse) : QString();   // 20261011 ZJH 边上的标记
+    if (!m_pCanvas->connectBranch(strGate, strTarget, strBranch)) return failEdit(tr("没连上：%1 → %2").arg(strGate, strTarget), pWhy);   // 20261011 ZJH 画布已说原因
+    m_pToolBar->setHint(bElse ? tr("已连默认支：「%1」不成立或出错时跑「%2」").arg(strGate, strTarget)
+                              : tr("已连条件支：「%1」成立时跑「%2」").arg(strGate, strTarget),
+                        false);
+    return true;
+}
+
+bool FlowEditController::removeBranch(const QString& strGate, const QString& strTarget, QString* pWhy) {
+    if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return false; }
+    const vision::FlowNode* pGate = m_model.flow().node(strGate);   // 20261011 ZJH 条件节点
+    if (!pGate || pGate->strType != QLatin1String("Condition")) {    // i18n: skip（类型名）
+        return failEdit(tr("「%1」不是条件：这条线不是条件的一支").arg(strGate), pWhy);
+    }
+    if (m_model.edgeIndex(strGate, strTarget) < 0) return failEdit(tr("「%1」与「%2」之间没有连线").arg(strGate, strTarget), pWhy);
+    if (!m_pCanvas->disconnectEdge(strGate, strTarget)) return failEdit(tr("没断开：%1 → %2").arg(strGate, strTarget), pWhy);   // 20261011 ZJH 经命令断（撤销回来原样是哪一支）
+    m_pToolBar->setHint(tr("已断开：「%2」不再归「%1」管").arg(strGate, strTarget), false);
+    return true;
+}
+
+// ============================================================================
+// 20261011 ZJH Q2d-T10：群组（MERLIC「组合 / 取消组合」）。群组只是显示与编辑的单位，放在流程的 extra 里：
+// 组合 / 取消 / 改名只换群组（SetGroupsCommand，一步可撤销），不算结构变——同步走版面那条路，不停线重建；
+// 删群组 = 删全部成员（一个宏，一步撤回：删节点命令拍了群组快照，撤销时成员与群组一起回来）
+// ============================================================================
+
+vision::Flow FlowEditController::draftGroupsFlow() const {
+    vision::Flow flow = m_model.flow();   // 20261011 ZJH 草稿
+    vision::sanitizeGroups(flow);         // 20261011 ZJH 坏群组（手改的文件）修掉：与工具流程的显示同一口径
+    return flow;
+}
+
+QStringList FlowEditController::groupMembers(const QString& strGroup) const {
+    if (strGroup.isEmpty()) return {};
+    for (const vision::FlowGroup& g : vision::flowGroups(draftGroupsFlow())) {
+        if (g.strName == strGroup) return g.lstMembers;   // 20261011 ZJH 是群组：给成员
+    }
+    return {};   // 20261011 ZJH 不是群组
+}
+
+bool FlowEditController::groupCheck(const QStringList& lstNodes, QString* pWhy) const {
+    if (!m_strStructLock.isEmpty()) {   // 20261011 ZJH 装配主干锁着：不动结构的编辑也不做（同其余结构动作）
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    const vision::Flow flow = draftGroupsFlow();
+    const QVector<vision::FlowGroup> vecGroups = vision::flowGroups(flow);
+    for (const QString& n : lstNodes) {
+        for (const vision::FlowGroup& g : vecGroups) {
+            if (g.strName != n) continue;
+            if (pWhy) *pWhy = tr("「%1」是群组：群组不能套群组，要改先取消组合").arg(n);
+            return false;
+        }
+        if (const QString strLock = m_pCanvas->nodeLockReasonOf(n); !strLock.isEmpty()) {   // 20261011 ZJH 锁着的工具不进群组
+            if (pWhy) *pWhy = strLock;
+            return false;
+        }
+    }
+    return vision::canGroup(flow, lstNodes, pWhy);   // 20261011 ZJH 至少两个、都在、不在别的组、凸（按收起后的样子）
+}
+
+bool FlowEditController::groupNodes(const QStringList& lstNodes, QString* pWhy) {
+    if (refuseIfStructLocked()) {
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    QString strWhy;   // 20261011 ZJH 不能组的原因
+    if (!groupCheck(lstNodes, &strWhy)) return failEdit(strWhy, pWhy);
+    const vision::Flow flow = draftGroupsFlow();   // 20261011 ZJH 群组修过的草稿（坏群组顺手清掉）
+    vision::FlowGroup g;
+    g.strName = vision::nextGroupName(flow);       // 20261011 ZJH 「组合」「组合2」…
+    for (const vision::FlowNode& n : flow.nodes) {
+        if (lstNodes.contains(n.strName)) g.lstMembers << n.strName;   // 20261011 ZJH 成员按流程顺序（不按点选顺序：存盘稳定）
+    }
+    QVector<vision::FlowGroup> vecAfter = vision::flowGroups(flow);
+    vecAfter.push_back(g);
+    m_model.pushCommand(new SetGroupsCommand(m_model, vecAfter, tr("组合「%1」").arg(g.strName)));
+    refreshFlowList();   // 20261011 ZJH 工具流程当场收成一个框（视图凭它判组合成没成）
+    m_pCanvas->selectNode(groupFocusMember(g.strName));   // 20261011 ZJH Q2d-T11：选中新群组（画布选它有图的成员；工具流程认回群组框、工作区按群组出）
+    scheduleSync();      // 20261011 ZJH 进方案：只改群组走版面那条路（不停线重建）
+    m_pToolBar->setHint(tr("已把 %1 个工具组合成「%2」：F2 改名，Ctrl+U 取消组合").arg(g.lstMembers.size()).arg(g.strName), false);
+    return true;
+}
+
+bool FlowEditController::ungroupGroup(const QString& strGroup, QString* pWhy) {
+    if (refuseIfStructLocked()) {
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    QVector<vision::FlowGroup> vec = vision::flowGroups(draftGroupsFlow());
+    qsizetype nIdx = -1;   // 20261011 ZJH 要拆的那个
+    for (qsizetype i = 0; i < vec.size(); ++i) {
+        if (vec.at(i).strName == strGroup) nIdx = i;
+    }
+    if (nIdx < 0) return failEdit(tr("没有叫「%1」的群组").arg(strGroup), pWhy);
+    vec.removeAt(nIdx);
+    m_model.pushCommand(new SetGroupsCommand(m_model, vec, tr("取消组合「%1」").arg(strGroup)));
+    refreshFlowList();
+    scheduleSync();
+    m_pToolBar->setHint(tr("已取消组合「%1」").arg(strGroup), false);
+    return true;
+}
+
+bool FlowEditController::renameGroup(const QString& strOld, const QString& strNew, QString* pWhy) {
+    if (refuseIfStructLocked()) {
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    const QString strName = strNew.trimmed();   // 20261011 ZJH 两头空白不算
+    if (strName.isEmpty()) return failEdit(tr("群组名不能为空"), pWhy);
+    QVector<vision::FlowGroup> vec = vision::flowGroups(draftGroupsFlow());
+    qsizetype nIdx = -1;   // 20261011 ZJH 要改的那个
+    for (qsizetype i = 0; i < vec.size(); ++i) {
+        if (vec.at(i).strName == strOld) nIdx = i;
+    }
+    if (nIdx < 0) return failEdit(tr("没有叫「%1」的群组").arg(strOld), pWhy);
+    if (strName == strOld) return true;   // 20261011 ZJH 没变
+    // 20261011 ZJH 工具流程按名字认方框：群组名不能撞工具名，也不能撞别的群组
+    if (m_model.flow().node(strName)) return failEdit(tr("「%1」已是一个工具的名字：群组名不能与工具同名").arg(strName), pWhy);
+    for (const vision::FlowGroup& g : vec) {
+        if (g.strName == strName) return failEdit(tr("已有叫「%1」的群组").arg(strName), pWhy);
+    }
+    vec[nIdx].strName = strName;
+    m_model.pushCommand(new SetGroupsCommand(m_model, vec, tr("群组改名「%1」→「%2」").arg(strOld, strName)));
+    refreshFlowList();
+    scheduleSync();
+    m_pToolBar->setHint(tr("群组已改名为「%1」").arg(strName), false);
+    return true;
+}
+
+bool FlowEditController::deleteGroup(const QString& strGroup, QString* pWhy) {
+    if (refuseIfStructLocked()) {
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    if (m_pCanvas->selectionLocked()) return failEdit(tr("正在编辑 ROI：先完成或取消再删"), pWhy);
+    const QStringList lstMembers = groupMembers(strGroup);   // 20261011 ZJH 要删的工具
+    if (lstMembers.isEmpty()) return failEdit(tr("没有叫「%1」的群组").arg(strGroup), pWhy);
+    for (const QString& m : lstMembers) {   // 20261011 ZJH 先查完锁：不删半截
+        if (const QString strLock = m_pCanvas->nodeLockReasonOf(m); !strLock.isEmpty()) return failEdit(strLock, pWhy);
+    }
+    QUndoStack* pStack = m_model.undoStack();
+    pStack->beginMacro(tr("删除群组「%1」").arg(strGroup));
+    for (const QString& m : lstMembers) m_pCanvas->deleteNode(m);   // 20261011 ZJH 同画布删节点（回绑、悬空引用提示照旧）
+    pStack->endMacro();
+    bool bAllGone = true;   // 20261011 ZJH 成员都删掉了
+    for (const QString& m : lstMembers) {
+        if (m_model.flow().node(m)) bAllGone = false;
+    }
+    if (!bAllGone) {
+        pStack->undo();              // 20261011 ZJH 整宏撤回：不留半截
+        dropRedoTail();              // 20261011 ZJH 失败的宏不许被重做
+        m_pCanvas->rebuildScene();
+        refreshFlowList();
+        scheduleSync();
+        return failEdit(tr("群组「%1」没删干净：已整个撤回").arg(strGroup), pWhy);
+    }
+    m_pToolBar->setHint(tr("已删除群组「%1」和里面的 %2 个工具：Ctrl+Z 一步撤回").arg(strGroup).arg(lstMembers.size()), false);
+    return true;
+}
+
+bool FlowEditController::deleteNodes(const QStringList& lstNodes, QString* pWhy) {
+    if (refuseIfStructLocked()) {
+        if (pWhy) *pWhy = m_strStructLock;
+        return false;
+    }
+    if (m_pCanvas->selectionLocked()) return failEdit(tr("正在编辑 ROI：先完成或取消再删"), pWhy);
+    QStringList lstAll;   // 20261011 ZJH 要删的工具（群组展开成成员、去重）
+    for (const QString& n : lstNodes) {
+        const QStringList lstMembers = groupMembers(n);
+        for (const QString& m : lstMembers.isEmpty() ? QStringList{n} : lstMembers) {
+            if (m_model.flow().node(m) && !lstAll.contains(m)) lstAll << m;
+        }
+    }
+    if (lstAll.isEmpty()) return failEdit(tr("选中的工具都不在流程里"), pWhy);
+    for (const QString& m : lstAll) {   // 20261011 ZJH 先查完锁：不删半截
+        if (const QString strLock = m_pCanvas->nodeLockReasonOf(m); !strLock.isEmpty()) return failEdit(strLock, pWhy);
+    }
+    QUndoStack* pStack = m_model.undoStack();
+    pStack->beginMacro(tr("删除 %1 个工具").arg(lstAll.size()));
+    for (const QString& m : lstAll) m_pCanvas->deleteNode(m);   // 20261011 ZJH 同画布删节点（回绑、悬空引用提示照旧）
+    pStack->endMacro();
+    bool bAllGone = true;   // 20261011 ZJH 都删掉了
+    for (const QString& m : lstAll) {
+        if (m_model.flow().node(m)) bAllGone = false;
+    }
+    if (!bAllGone) {
+        pStack->undo();              // 20261011 ZJH 整宏撤回：不留半截
+        dropRedoTail();              // 20261011 ZJH 失败的宏不许被重做
+        m_pCanvas->rebuildScene();
+        refreshFlowList();
+        scheduleSync();
+        return failEdit(tr("选中的 %1 个工具没删干净：已整个撤回").arg(lstAll.size()), pWhy);
+    }
+    m_pToolBar->setHint(tr("已删除 %1 个工具：Ctrl+Z 一步撤回").arg(lstAll.size()), false);
+    return true;
+}
+
+void FlowEditController::promptRenameGroup(const QString& strGroup) {
+    bool bOk = false;   // 20261011 ZJH 用户按了确定
+    const QString strNew = QInputDialog::getText(m_pToolFlow, tr("重命名群组"), tr("群组名："), QLineEdit::Normal, strGroup, &bOk);
+    if (!bOk) return;                        // 20261011 ZJH 取消
+    renameGroup(strGroup, strNew, nullptr);  // 20261011 ZJH 不成：顶栏说原因
+}
+
+QString FlowEditController::groupFocusMember(const QString& strGroup) const {
+    const QStringList lstMembers = groupMembers(strGroup);   // 20261011 ZJH 成员
+    if (lstMembers.isEmpty()) return QString();              // 20261011 ZJH 不是群组
+    const vision::Flow flowEff = m_model.effectiveFlow();
+    QString strErr;   // 20261011 ZJH 成环说明（不用）
+    const QStringList lstTopo = vision::Flow::topoOrder(flowEff, &strErr);
+    for (auto it = lstTopo.crbegin(); it != lstTopo.crend(); ++it) {   // 20261011 ZJH 从下游往上找第一个有图的成员
+        if (!lstMembers.contains(*it)) continue;
+        const vision::FlowNode* pNode = flowEff.node(*it);
+        if (!pNode) continue;
+        bool bImage = false;   // 20261011 ZJH 吃图或出图
+        for (const ParamConnector& c : paramConnectors(flowEff, m_registry, *it)) bImage = bImage || c.bImage;
+        for (const abi::FieldDesc& fd : m_registry.outputFields(pNode->strType)) bImage = bImage || vision::fieldKindOf(fd) == vision::FieldKind::Image;
+        if (bImage) return *it;
+    }
+    return lstMembers.first();   // 20261011 ZJH 都没有图：第一个成员
 }
 
 bool FlowEditController::draftChanged() const {
@@ -1767,9 +2054,10 @@ void FlowEditController::refreshResultView() {
         if (out.strNode != m_strPreviewNode) continue;
         NodeResultRow row;
         row.strField = tr("通信");
-        row.strDisplay = out.kind == TrialOutput::Kind::SendBytes ? tr("发报文")
-                       : out.kind == TrialOutput::Kind::WriteWords ? tr("写 PLC")
-                                                                   : tr("读 PLC");
+        row.strDisplay = out.kind == TrialOutput::Kind::SendBytes        ? tr("发报文")
+                       : out.kind == TrialOutput::Kind::WriteWords     ? tr("写 PLC")
+                       : out.kind == TrialOutput::Kind::TriggerStation ? tr("触发工位")   // 20261011 ZJH Q2d
+                                                                       : tr("读 PLC");
         row.strType = !out.bOk ? tr("失败") : (out.bLive ? tr("真发") : tr("拦下"));
         row.strValue = describeTrialOutput(out);
         row.bHasValue = true;
@@ -1863,6 +2151,20 @@ void FlowEditController::loadStation(const QString& strStation) {
     // 方案刚载入，节点都已应用，面板照常打开；试跑值表上面已清空，结果页只列字段不带值
     const QString strSelected = m_pCanvas->selectedNode();
     if (!strSelected.isEmpty()) showNodeIfApplied(strSelected);
+    refreshIncomingTriggers();   // 20261011 ZJH Q2d-T8：新工位被谁触发
+}
+
+void FlowEditController::refreshIncomingTriggers() {
+    if (!m_pToolFlow) return;
+    QVector<QPair<QString, QString>> vecFrom;   // 20261011 ZJH 别的工位里、启用的、目标是本工位的触发工位
+    for (const vision::StationDef& d : m_solution.stations) {
+        if (d.strName == m_strStation) continue;
+        for (const vision::FlowNode& n : d.flow.nodes) {
+            if (n.strType != QLatin1String("TriggerStation") || !n.bEnabled) continue;   // i18n: skip（类型名）
+            if (n.params.value(QStringLiteral("target")).toString().trimmed() == m_strStation) vecFrom.push_back({d.strName, n.strName});
+        }
+    }
+    m_pToolFlow->setIncomingTriggers(vecFrom);
 }
 
 void FlowEditController::onStationChanged(const QString& strStation) {
@@ -2095,6 +2397,22 @@ void FlowEditController::refreshWorkspace() {
     if (m_pToolFlow) m_pToolFlow->setFlow(flowEff);
     // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
     auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
+    // 20261011 ZJH Q2d-T11：工具流程里选中的是群组 → 工作区按群组出（只露跨边界的连接器；MERLIC：群组不显示耗时）。
+    // 先把视图的选中对齐画布（画布的选中信号先到这里、后到视图）：画布选中组外的工具时不能还按旧的群组出
+    if (m_pToolFlow) m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
+    const QString strShown = m_pToolFlow ? m_pToolFlow->selectedNode() : QString();
+    if (m_pToolFlow && m_pToolFlow->isGroup(strShown)) {
+        const QStringList lstMembers = groupMembers(strShown);
+        QHash<QString, QStringList> mapExtraP;   // 20261011 ZJH 成员 → 「+」加过的参数
+        QHash<QString, QStringList> mapExtraR;   // 20261011 ZJH 成员 → 「+」加过的结果
+        for (const QString& strM : lstMembers) {
+            mapExtraP.insert(strM, m_mapWsExtraParams.value(strM));
+            mapExtraR.insert(strM, m_mapWsExtraResults.value(strM));
+        }
+        m_pWorkspace->setModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue), flowEff, &m_registry);
+        m_pWorkspace->setLastRun(nullptr);
+        return;
+    }
     const WsModel model = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue);
     m_pWorkspace->setModel(model, flowEff, &m_registry);
     const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果

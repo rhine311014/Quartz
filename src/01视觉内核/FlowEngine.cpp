@@ -167,6 +167,12 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
     inst.flow = flow;
     inst.order = Flow::topoOrder(flow, pErr);
     if (inst.order.size() != flow.nodes.size()) return false;
+    // 20261011 ZJH Q2d：默认支的前驱按边记下（与 preds 同一份快照；validate 已保证默认支只从条件连出）
+    for (const FlowEdge& e : inst.flow.edges) {
+        if (!e.isElse()) continue;          // 普通边：不记
+        inst.elsePreds[e.strTo].insert(e.strFrom);
+        inst.elseGates.insert(e.strFrom);   // 这个门连出过默认支
+    }
     for (const QString& strName : inst.order) {
         FlowNode* pNode = inst.flow.node(strName);
         std::unique_ptr<abi::ITool> pTool = registry.create(pNode->strType);
@@ -192,15 +198,24 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
     }
     // 20260928 ZJH ④-p：支配点按拓扑序一遍算完（有向无环图上一遍即收敛）：Dom(n) = {n} ∪ ⋂ Dom(前驱)，没有前驱的是 {n}。
     // 只给输出节点存（引擎只在它们身上用）
+    // 20261011 ZJH Q2d：按「拆门图」算——每个门多两个出口点：普通出边经「门·条件」、默认支经「门·默认」。经一条边来的支配集 =
+    // 前驱的支配集 + （前驱是门时）这条边走的那个出口点。只挂在默认支上的输出节点因此被「门·默认」支配：门放行时它算关、这一件不写；
+    // 原来只看门本体，门开着时它照跑（默认支上的 PLC 写每件都发）。没有默认支的流程，「门·条件」严格支配门支配的一切，结论与原来逐条相同
     QHash<QString, QSet<QString>> mapDom;
     for (const QString& strName : inst.order) {
         QSet<QString> setDom;
         bool bFirst = true;
+        const QSet<QString> setElseIn = inst.elsePreds.value(strName);   // 20261011 ZJH Q2d：经默认支连来的前驱
         for (const QString& strPred : inst.preds[strName]) {
             const auto itPred = mapDom.constFind(strPred);
             if (itPred == mapDom.cend()) continue;
-            if (bFirst) { setDom = itPred.value(); bFirst = false; }
-            else setDom.intersect(itPred.value());
+            QSet<QString> setVia = itPred.value();   // 20261011 ZJH Q2d：经这条边来的支配集
+            const auto itPredTool = inst.tools.find(strPred);
+            if (itPredTool != inst.tools.end() && itPredTool->second && itPredTool->second->typeName() == QLatin1String(kConditionType)) {
+                setVia.insert(gateExitPoint(strPred, setElseIn.contains(strPred)));   // 20261011 ZJH 前驱是门：这条边走的出口点（Flow.h）
+            }
+            if (bFirst) { setDom = setVia; bFirst = false; }
+            else setDom.intersect(setVia);
         }
         setDom.insert(strName);
         mapDom.insert(strName, setDom);
@@ -208,7 +223,12 @@ bool FlowEngine::instantiate(const Flow& flow, const ToolRegistry& registry, Flo
         if (itTool == inst.tools.end() || !itTool->second || !isOutputType(itTool->second->typeName())) continue;
         QStringList lstStrict;   // 严格支配点，按拓扑序（报原因时取第一个命中的，稳定）
         for (const QString& strD : inst.order) {
-            if (strD != strName && setDom.contains(strD)) lstStrict << strD;
+            if (strD == strName) continue;
+            if (setDom.contains(strD)) lstStrict << strD;
+            for (const bool bElse : {false, true}) {   // 20261011 ZJH Q2d：门的出口点紧跟在门后面
+                const QString strPoint = gateExitPoint(strD, bElse);
+                if (setDom.contains(strPoint)) lstStrict << strPoint;
+            }
         }
         inst.outputDominators.insert(strName, lstStrict);
     }
@@ -246,6 +266,7 @@ private:
     struct GateGroup {
         QString strLastMember;       // 拓扑序最后一个组员（到它才判落空）
         bool    bAllAllowNone = true;// 组员都勾了「落空也算合格」
+        bool    bHasElse = false;    // 20261011 ZJH Q2d：组员里有连出默认支的——默认支就是写明了的「都不对时走这里」，不判落空
         int     nEvaluated = 0;      // 求过值的组员（真跑了的；没轮到的不适用组员不算）
         int     nOpen = 0;           // 放行的
         int     nError = 0;          // 跑出错的（出错本身已让本件 NG，不再补落空）
@@ -331,6 +352,11 @@ private:
 
     // ---- 20260929 ZJH 规范审查 P2-a：processNode 的各段（顺序见 processNode）----
     void resolveNode(NodeCtx& n) const;                        // 前驱、第一个活的前驱、类型、不适用
+    // ---- 20261011 ZJH Q2d：按边取活（默认支与普通边判据不同）----
+    bool isElseEdge(const QString& strPred, const QString& strNode) const;     // strPred → strNode 是不是默认支
+    bool edgeLive(const QString& strPred, const QString& strNode) const;       // 这条边这一件活不活
+    QString deadCauseVia(const QString& strPred, const QString& strNode) const;   // 经这条边不活的原因（给界面）
+    bool dominatorClosed(const QString& strDom, QString* pCause) const;        // 输出节点的这个支配点这一件关没关（真节点 / 门的出口点）
     bool exitDisabledOrOther(NodeCtx& n, NodeOutcome& oc);     // 停用 / 单跑时的别的节点
     bool exitDead(NodeCtx& n, NodeOutcome& oc);                // 不适用（条件没放行的那一支）
     bool exitNoInstance(NodeCtx& n, NodeOutcome& oc);          // 没有可测（逐个检测的源这一件没跑成 / 一个都没找到）
@@ -373,6 +399,7 @@ private:
     QSet<QString> m_setDead;                       // 本件不适用的节点（条件没放行的那一支）
     QHash<QString, QString> m_mapDeadCause;        // 不适用的节点 → 给界面的原因（追到的第一个关着的门）
     QSet<QString> m_setClosedGate;                 // 关着的门：跑了没放行 / 跑出错 / 被停用（R3：停用的门 = 关门）
+    QSet<QString> m_setOpenGate;                   // 20261011 ZJH Q2d：放行的门（跑了、Ok、条件成立）——它的默认支这一件不活
     QHash<QString, QString> m_mapGateCause;        // 关着的门 → 它下游节点的原因
     QHash<QString, abi::ToolStatus> m_mapStatus;   // 已处理节点本轮的状态（跑条件之前查它的条件源，R6）
     QHash<QString, GateGroup> m_mapGroups;   // 条件源 → 组
@@ -463,6 +490,7 @@ void FlowRun::buildGateGroups() {
         if (strSourceKey.isEmpty()) continue;   // 没填条件源：跑起来报配置错，不进分组
         GateGroup& g = m_mapGroups[strSourceKey];
         g.strLastMember = strNodeName;          // 按拓扑序覆盖，留下的就是最后一个
+        if (m_inst.elseGates.contains(strNodeName)) g.bHasElse = true;   // 20261011 ZJH Q2d：组员连出过默认支
         if (!pGateNode->params.value(QStringLiteral("allowNone")).toBool()) g.bAllAllowNone = false;
         m_mapGroupOf.insert(strNodeName, strSourceKey);
     }
@@ -476,7 +504,7 @@ void FlowRun::afterNode(int nIndex, const QString& strNodeName) {
     if (itGroupKey != m_mapGroupOf.cend()) {
         const GateGroup& g = m_mapGroups[itGroupKey.value()];
         if (g.strLastMember == strNodeName && g.nEvaluated >= 1 && g.nOpen == 0 && g.nError == 0
-            && !g.bAllAllowNone && !g.strLastEvaluated.isEmpty() && !anyNgSoFar(m_bAllOk, *m_rc.pTable)) {
+            && !g.bAllAllowNone && !g.bHasElse && !g.strLastEvaluated.isEmpty() && !anyNgSoFar(m_bAllOk, *m_rc.pTable)) {
             m_rc.pTable->setScalar(g.strLastEvaluated, QLatin1String(abi::kFieldOk), {false});
             setReportErr(m_rep, g.strLastEvaluated,
                          QStringLiteral("落空：「%1」读到「%2」，没有对应的分支——这一件一项都没检，判不合格")
@@ -538,7 +566,7 @@ void FlowRun::resolveNode(NodeCtx& n) const {
     // 门直连汇合、连线顺序又是 [关着的门, 走了的支] 时，原先取到关着的门，基准是它从门前继承来的，卡尺在模板原位静默地量
     n.strFirstLive = n.strFirstPred;
     for (const QString& strPred : n.lstPreds) {
-        if (!m_setDead.contains(strPred) && !m_setClosedGate.contains(strPred)) { n.strFirstLive = strPred; break; }
+        if (edgeLive(strPred, strName)) { n.strFirstLive = strPred; break; }   // 20261011 ZJH Q2d：按边判（默认支在门放行时不活）
     }
     // 20260927 ZJH ④：这个节点的算子类型（判定 / 条件要特殊对待）
     const auto itTool = m_inst.tools.find(strName);
@@ -553,24 +581,60 @@ void FlowRun::resolveNode(NodeCtx& n) const {
     } else if (!n.lstPreds.isEmpty()) {
         n.bDead = true;
         for (const QString& strPred : n.lstPreds) {
-            if (m_setDead.contains(strPred) || m_setClosedGate.contains(strPred)) continue;
+            if (!edgeLive(strPred, strName)) continue;   // 20261011 ZJH Q2d：按边判
             n.bDead = false;   // 有一个前驱走了：跑
             break;
         }
-        if (n.bDead) n.strDeadCause = m_setClosedGate.contains(n.strFirstPred) ? m_mapGateCause.value(n.strFirstPred) : m_mapDeadCause.value(n.strFirstPred);
+        if (n.bDead) n.strDeadCause = deadCauseVia(n.strFirstPred, strName);   // 20261011 ZJH Q2d：原因也按边说
         // 20260928 ZJH ④ 终审复查 R1（Ruling ④-p）：输出节点前驱全不适用时，再看有没有**支配它**的节点不适用 / 是关着的门。
         // 没有 = 它汇合在所有分支之后（落空、J3、条件源失败时各支全关）：照跑，本件的 NG 才送得出去、PLC 握手不丢；
         // 有 = 分支里的输出，这一件本就不该写，照旧不适用
         if (n.bDead && isOutputType(n.strType)) {
             n.bDead = false;
             for (const QString& strDom : m_inst.outputDominators.value(strName)) {
-                if (!m_setDead.contains(strDom) && !m_setClosedGate.contains(strDom)) continue;
+                QString strCause;   // 20261011 ZJH Q2d：真节点看不适用，门的出口点看门开关（见 dominatorClosed）
+                if (!dominatorClosed(strDom, &strCause)) continue;
                 n.bDead = true;
-                n.strDeadCause = m_setClosedGate.contains(strDom) ? m_mapGateCause.value(strDom) : m_mapDeadCause.value(strDom);
+                n.strDeadCause = strCause;
                 break;
             }
         }
     }
+}
+
+bool FlowRun::isElseEdge(const QString& strPred, const QString& strNode) const {
+    const auto it = m_inst.elsePreds.constFind(strNode);   // 20261011 ZJH 这个节点经默认支连来的门
+    return it != m_inst.elsePreds.cend() && it->contains(strPred);
+}
+
+bool FlowRun::edgeLive(const QString& strPred, const QString& strNode) const {
+    if (m_setDead.contains(strPred)) return false;                                  // 20261011 ZJH 前驱不适用：它连出去的边都不活
+    if (isElseEdge(strPred, strNode)) return !m_setOpenGate.contains(strPred);       // 20261011 ZJH 默认支：门放行时不活（关着 / 出错 / 停用 / 超时都活）
+    return !m_setClosedGate.contains(strPred);                                      // 20261011 ZJH 普通边：门关着时不活（原判据）
+}
+
+QString FlowRun::deadCauseVia(const QString& strPred, const QString& strNode) const {
+    if (isElseEdge(strPred, strNode)) {
+        // 20261011 ZJH 默认支：门放行 = 这一支不走；否则是门自己不适用（沿用它的原因）
+        if (m_setOpenGate.contains(strPred)) return QStringLiteral("不适用：条件「%1」成立，默认支不走").arg(strPred);
+        return m_mapDeadCause.value(strPred);
+    }
+    // 20261011 ZJH 普通边：原判据原措辞（关着的门优先——停用的门落在没走的支里时两个集合都有它，原来就报「已停用」）
+    return m_setClosedGate.contains(strPred) ? m_mapGateCause.value(strPred) : m_mapDeadCause.value(strPred);
+}
+
+bool FlowRun::dominatorClosed(const QString& strDom, QString* pCause) const {
+    QString strGate;      // 20261011 ZJH 出口点所属的门
+    bool bElse = false;   // 20261011 ZJH 是默认支的出口点
+    if (!parseGateExitPoint(strDom, &strGate, &bElse)) {
+        // 20261011 ZJH 真节点只在不适用时算关：门本体「关着」关的是它的条件支，由「门·条件」这个点管；if / else 汇合后的输出不受门开关影响
+        if (!m_setDead.contains(strDom)) return false;
+        *pCause = m_setClosedGate.contains(strDom) ? m_mapGateCause.value(strDom) : m_mapDeadCause.value(strDom);   // 原措辞优先级
+        return true;
+    }
+    if (bElse ? !m_setOpenGate.contains(strGate) : !m_setClosedGate.contains(strGate)) return false;
+    *pCause = bElse ? QStringLiteral("不适用：条件「%1」成立，默认支不走").arg(strGate) : m_mapGateCause.value(strGate);
+    return true;
 }
 
 bool FlowRun::exitDisabledOrOther(NodeCtx& n, NodeOutcome& oc) {
@@ -855,6 +919,7 @@ void FlowRun::runAndRecord(NodeCtx& n, NodeOutcome& oc) {
         if (nr.status == abi::ToolStatus::Ok) {
             const QVariantList lstBranch = m_rc.pTable ? m_rc.pTable->scalar(abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBranch))) : QVariantList();
             const bool bOpen = !lstBranch.isEmpty() && lstBranch.first().toBool();
+            if (bOpen) m_setOpenGate.insert(strName);   // 20261011 ZJH Q2d：放行——它的默认支这一件不活
             const QVariantList lstText = m_rc.pTable ? m_rc.pTable->scalar(abi::ResultTable::keyOf(strName, QStringLiteral("sourceText"))) : QVariantList();
             const QString strText = lstText.isEmpty() ? QString() : lstText.first().toString();
             if (!bOpen) {
@@ -914,7 +979,7 @@ void FlowRun::inheritOnMain(const QString& strName) {
     if (itPreds == m_inst.preds.end() || itPreds->second.isEmpty()) return;
     QString strFirstLive = itPreds->second.first();
     for (const QString& strPred : itPreds->second) {
-        if (!m_setDead.contains(strPred) && !m_setClosedGate.contains(strPred)) { strFirstLive = strPred; break; }
+        if (edgeLive(strPred, strName)) { strFirstLive = strPred; break; }   // 20261011 ZJH Q2d：按边判
     }
     if (m_mapEffBase.contains(strFirstLive)) m_mapEffBase.insert(strName, m_mapEffBase.value(strFirstLive));
 }

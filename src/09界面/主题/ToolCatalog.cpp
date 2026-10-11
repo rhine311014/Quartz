@@ -129,6 +129,10 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Output}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把结果写到 PLC 寄存器")), {QStringLiteral("PLC"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "寄存器")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "写入"))} },
         { QStringLiteral("SendResult"),  QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "发送结果")), ToolCategory::Comm,     false,
           {ToolPurpose::Output}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把结果按协议发给上位机")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "上位机")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "发送")), QStringLiteral("TCP"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "通信"))} },
+        // 20261011 ZJH Q2d：内置工具「触发工位」（内核自带，不是插件）——与条件同在「逻辑」类：它管的是流程什么时候跑
+        { QStringLiteral("TriggerStation"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "触发工位")), ToolCategory::Logic, false,
+          {ToolPurpose::Logic}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "这一件跑到这里时，按同一件号让本机另一个软触发工位跑一轮")),
+          {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "触发")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "工位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "联动"))} },
         // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分类（DlClassify）
         { QStringLiteral("DlClassify"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习分类")), ToolCategory::Measure, false,
           {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "分类")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },

@@ -58,7 +58,7 @@ bool RecipeDoc::fromJson(const QJsonObject& o, QString* pErr) {
 
 QJsonObject RecipeDoc::toJson() const {
     QJsonObject o = extra;   // 先铺未知键，再用已知键覆盖——顺序与 Solution::toJson 一致
-    o.insert(QStringLiteral("version"), kFileFormatVersion);   // 20260927 ZJH ②-V1：写出的就是本程序的格式
+    o.insert(QStringLiteral("version"), kRecipeFormatVersion);   // 20260927 ZJH ②-V1：写出的就是本程序的格式（20261011 ZJH Q2d：配方格式没变过，写 1）
     o.insert(QStringLiteral("name"), strName);
     o.insert(QStringLiteral("flow"), strFlow);
     // 20260922 ZJH recipeNo 只在**固化过**（非 0）时写出。没固化的不写，免得每份配方文件里

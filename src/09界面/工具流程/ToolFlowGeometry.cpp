@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2b-T1 工具流程的几何（见头文件）
 #include "ToolFlowGeometry.h"
+#include "FlowGroups.h"   // 20261011 ZJH Q2d-T10：群组（收起）
 #include "CheckItem.h"      // abi::kFieldBase：「会发基准」= 输出声明里有 base（与引擎同一口径）
 #include "NodeRefs.h"       // referencedTargets / followsBase：连线分类
 #include "ToolRegistry.h"   // paramSpecs：缺省值口径
@@ -95,6 +96,33 @@ bool needsBase(const vision::Flow& flow, const vision::ToolRegistry& registry, c
     }
     mapMemo.insert(strNode, bNeed ? 1 : 0);
     return bNeed;
+}
+
+// 20261011 ZJH Q2d-T10：成员按 mapMember 换成群组名之后，流程还是不是无环（Kahn：入度为 0 的一层层剥）
+bool contractedAcyclic(const vision::Flow& flow, const QHash<QString, QString>& mapMember) {
+    QHash<QString, int> mapIndeg;               // 收起后的点 → 入度
+    QHash<QString, QSet<QString>> mapSucc;      // 收起后的点 → 后继（去重）
+    for (const vision::FlowNode& n : flow.nodes) mapIndeg.insert(mapMember.value(n.strName, n.strName), 0);
+    for (const vision::FlowEdge& e : flow.edges) {
+        const QString a = mapMember.value(e.strFrom, e.strFrom);
+        const QString b = mapMember.value(e.strTo, e.strTo);
+        if (a == b || !mapIndeg.contains(a) || !mapIndeg.contains(b) || mapSucc.value(a).contains(b)) continue;   // 20261011 ZJH 组内 / 端点不在 / 重复
+        mapSucc[a].insert(b);
+        ++mapIndeg[b];
+    }
+    QStringList lstTodo;   // 20261011 ZJH 入度为 0 的
+    for (auto it = mapIndeg.cbegin(); it != mapIndeg.cend(); ++it) {
+        if (it.value() == 0) lstTodo << it.key();
+    }
+    int nDone = 0;   // 20261011 ZJH 剥掉的点数
+    while (!lstTodo.isEmpty()) {
+        const QString strCur = lstTodo.takeLast();
+        ++nDone;
+        for (const QString& strNext : mapSucc.value(strCur)) {
+            if (--mapIndeg[strNext] == 0) lstTodo << strNext;
+        }
+    }
+    return nDone == mapIndeg.size();   // 20261011 ZJH 全剥完 = 无环
 }
 
 }  // namespace
@@ -198,7 +226,13 @@ ToolEdgeKind toolEdgeKind(const vision::Flow& flow, const vision::ToolRegistry* 
     const vision::FlowNode* pFrom = flow.node(strFrom);   // 20261011 ZJH 源
     const vision::FlowNode* pTo = flow.node(strTo);       // 20261011 ZJH 目标
     if (!pFrom || !pTo) return ToolEdgeKind::Trigger;     // 20261011 ZJH 防御：端点不在
-    if (pFrom->strType == conditionType()) return ToolEdgeKind::Gate;   // 20261011 ZJH 条件门
+    if (pFrom->strType == conditionType()) {
+        // 20261011 ZJH Q2d：从条件出来的边按边上的标记分——默认支 / 条件支（条件门）
+        for (const vision::FlowEdge& e : flow.edges) {
+            if (e.strFrom == strFrom && e.strTo == strTo && e.isElse()) return ToolEdgeKind::GateElse;
+        }
+        return ToolEdgeKind::Gate;   // 20261011 ZJH 条件门（条件支）
+    }
     if (!pRegistry) return ToolEdgeKind::Trigger;          // 20261011 ZJH 没有规格：缺省认不出
     // 20261011 ZJH 目标的引用参数（按规格补缺省后的有效值）读源 → 数据
     const QVector<abi::ParamSpec> vecSpecs = pRegistry->paramSpecs(pTo->strType);
@@ -222,8 +256,67 @@ QRectF toolBoxRect(const ToolFlowLayout& layout, const QString& strNode, const T
     return QRectF(dX, dY, m.dBoxW, m.dBoxH);
 }
 
+CollapsedFlow collapseGroups(const vision::Flow& flow, const vision::ToolRegistry* pRegistry) {
+    CollapsedFlow out;   // 20261011 ZJH 结果（缺省 = 原样不收）
+    out.flow = flow;
+    vision::Flow clean = flow;      // 20261011 ZJH 坏群组（成员不在 / 撞名 / 不到两个，手改的文件）不收：按修好的来
+    vision::sanitizeGroups(clean);
+    const QVector<vision::FlowGroup> vecGroups = vision::flowGroups(clean);
+    if (vecGroups.isEmpty()) return out;   // 20261011 ZJH 没有群组：原样
+    // 20261011 ZJH 一个一个试着收：收进来成环的群组不收（编辑把它弄得不凸了），照原样画它的成员
+    QHash<QString, QString> mapMember;   // 已收的成员 → 群组名
+    for (const vision::FlowGroup& g : vecGroups) {
+        QHash<QString, QString> mapTry = mapMember;
+        for (const QString& m : g.lstMembers) mapTry.insert(m, g.strName);
+        if (!contractedAcyclic(flow, mapTry)) {
+            // 20261011 ZJH Q2d 评审 B-I1：收不起来的记下来——视图要给它的成员留「取消组合」的出口（原来没有群组框可点，再也拆不掉）
+            for (const QString& m : g.lstMembers) out.mapBrokenMember.insert(m, g.strName);
+            continue;
+        }
+        mapMember = mapTry;
+    }
+    if (mapMember.isEmpty()) return out;
+    vision::Flow cf = flow;   // 20261011 ZJH 收起后的流程（extra 照抄，不参与排布）
+    cf.nodes.clear();
+    cf.edges.clear();
+    QSet<QString> setPlaced;   // 20261011 ZJH 已放下的群组
+    for (const vision::FlowNode& n : flow.nodes) {
+        const QString strGroup = mapMember.value(n.strName);
+        if (strGroup.isEmpty()) {
+            cf.nodes.push_back(n);   // 20261011 ZJH 组外：照旧
+            continue;
+        }
+        out.mapGroupMembers[strGroup] << n.strName;
+        if (setPlaced.contains(strGroup)) continue;
+        setPlaced.insert(strGroup);
+        vision::FlowNode g;   // 20261011 ZJH 群组那个点：放在第一个成员的位置（流程顺序决定并列时的次序）
+        g.strName = strGroup;
+        g.strType = QString::fromLatin1(kToolGroupType);
+        g.dPosX = n.dPosX;
+        g.dPosY = n.dPosY;
+        cf.nodes.push_back(g);
+    }
+    QSet<QString> setSeen;   // 20261011 ZJH 已加的（源\x1f目标）：同一对端点只留一条
+    for (const vision::FlowEdge& e : flow.edges) {
+        const QString strFrom = mapMember.value(e.strFrom, e.strFrom);
+        const QString strTo = mapMember.value(e.strTo, e.strTo);
+        if (strFrom == strTo) continue;   // 20261011 ZJH 组内的边不画
+        const QString strKey = strFrom + QChar(0x1f) + strTo;
+        if (setSeen.contains(strKey)) continue;
+        setSeen.insert(strKey);
+        vision::FlowEdge c = e;
+        c.strFrom = strFrom;
+        c.strTo = strTo;
+        cf.edges.push_back(c);
+        out.mapKind.insert(strKey, toolEdgeKind(flow, pRegistry, e.strFrom, e.strTo));   // 20261011 ZJH 种类照原流程里这条边
+    }
+    out.flow = cf;
+    out.mapMemberToGroup = mapMember;
+    return out;   // 20261011 ZJH 返回（mapBrokenMember 上面已填）
+}
+
 QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const ToolFlowLayout& layout,
-                                  const ToolFlowMetrics& m) {
+                                  const ToolFlowMetrics& m, const QHash<QString, ToolEdgeKind>* pKinds) {
     QVector<RoutedEdge> vecOut;   // 20261011 ZJH 结果（按方案里边的顺序）
     if (!layout.bValid) return vecOut;
     // 20261011 ZJH 一条要画的边的中间数据
@@ -246,13 +339,17 @@ QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRe
         w.nEdge = i;
         w.strFrom = e.strFrom;
         w.strTo = e.strTo;
-        w.eKind = toolEdgeKind(flow, pRegistry, e.strFrom, e.strTo);
+        // 20261011 ZJH Q2d：收起群组后的边按原流程里那条边定种类（群组那个点没有参数规格，现判会全成触发）
+        const QString strKindKey = e.strFrom + QChar(0x1f) + e.strTo;
+        w.eKind = (pKinds && pKinds->contains(strKindKey)) ? pKinds->value(strKindKey) : toolEdgeKind(flow, pRegistry, e.strFrom, e.strTo);
         w.nRowFrom = layout.mapCell.value(e.strFrom).nRow;
         w.nRowTo = layout.mapCell.value(e.strTo).nRow;
         if (w.nRowTo <= w.nRowFrom) continue;   // 20261011 ZJH 防御：分层保证不会发生
         const QRectF rcFrom = toolBoxRect(layout, e.strFrom, m);
-        // 20261011 ZJH 出点：数据线在底边中点，触发 / 条件线在底边右侧四分之一处
-        w.ptExit = QPointF(w.eKind == ToolEdgeKind::Data ? rcFrom.center().x() : rcFrom.left() + rcFrom.width() * 0.75, rcFrom.bottom());
+        // 20261011 ZJH 出点：数据线在底边中点，触发 / 条件线在底边右侧四分之一处；
+        // Q2d：默认支在底边左侧四分之一处（MERLIC 的分支触发器在面板左下）——一个条件两支都连着时源端分得开
+        const double dExitFrac = w.eKind == ToolEdgeKind::Data ? 0.5 : (w.eKind == ToolEdgeKind::GateElse ? 0.25 : 0.75);
+        w.ptExit = QPointF(rcFrom.left() + rcFrom.width() * dExitFrac, rcFrom.bottom());
         w.bLong = w.nRowTo > w.nRowFrom + 1;
         vecWork.push_back(w);
     }
@@ -297,7 +394,10 @@ QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRe
     // 20261011 ZJH ③ 通道里的横段：（通道号, 组）→ 区间；组 = 源 + 线型（同源同线型共用一个高度，像一条母线）
     struct Span { int nChannel; QString strGroup; double dX1, dX2; };
     QVector<Span> vecSpans;
-    auto groupOf = [](const Work& w) { return w.strFrom + (w.eKind == ToolEdgeKind::Data ? QStringLiteral("|d") : QStringLiteral("|t")); };
+    // 20261011 ZJH Q2d：默认支自成一组（出点不同，不和条件支 / 触发线合用一条干线）
+    auto groupOf = [](const Work& w) {
+        return w.strFrom + (w.eKind == ToolEdgeKind::Data ? QStringLiteral("|d") : (w.eKind == ToolEdgeKind::GateElse ? QStringLiteral("|e") : QStringLiteral("|t")));
+    };
     auto addSpan = [&](int nChannel, const QString& strGroup, double a, double b) {
         vecSpans.push_back({nChannel, strGroup, std::min(a, b), std::max(a, b)});
     };

@@ -42,6 +42,7 @@ public:
     void setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun); // 上次的结果（状态角标、斜纹）；bHaveRun 假 = 还没跑过
     void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
     void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉
+    void setGroupCheckFn(std::function<QString(const QStringList& lstNodes)> fn);   // 20261011 ZJH Q2d-T10：能不能组（空 = 能；否则原因）——右键「组合」灰掉并说原因
     void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（T6：图像源）
 
     // ---- 20261011 ZJH 用例（与用户操作同一条路）----
@@ -50,7 +51,20 @@ public:
     QRectF boxOf(const QString& strNode) const;  // 某工具的方框（场景坐标，100% 缩放）
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
     bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
+    int edgeKindOf(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2d：画着的这条线是哪种（ToolEdgeKind 的值；没画 = -1）
+    // 20261011 ZJH Q2d-T8：本工位被别的工位的「触发工位」触发（工位, 节点），顶上一行写出来、点了切过去
+    void setIncomingTriggers(const QVector<QPair<QString, QString>>& vecFrom);
+    QString incomingTriggerText() const;              // 顶上那行的字（没有 = 空）
+    bool activateIncomingTrigger(int nIndex);         // 点第 nIndex 个来源（用例口，与点链接同一条路）
     bool clickNode(const QString& strNode);      // 点一个工具（不在 = 假）
+    // 20261011 ZJH Q2d-T10：群组（用例口，与 Ctrl+点 / Ctrl+G / Ctrl+U 同一条路）
+    bool ctrlClickNode(const QString& strNode);   // Ctrl+点：加进 / 移出多选
+    QStringList multiSelection() const;           // 多选的工具（没有多选 = 空）
+    bool groupSelection();                        // Ctrl+G：多选的组成一个群组（不能组 = 假）
+    bool ungroupSelected();                       // Ctrl+U：选中的群组拆开（选中的不是群组 = 假）
+    bool isGroup(const QString& strName) const;   // 这个方框是不是群组
+    QString groupRefusal() const;                 // 当前多选为什么不能组（能组 = 空；与右键菜单灰掉时的原因同一句）
+    bool deleteSelection();                       // 20261011 ZJH Q2d 评审 B-I3：Del（多选着 = 全删；否则删单选的）
     bool doubleClickNode(const QString& strNode);   // 20261011 ZJH Q2c-T10 双击一个工具（同鼠标：先选中再发双击；不在 = 假）
     void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
     bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
@@ -71,6 +85,10 @@ signals:
     void runToRequested(const QString& strNode);                                                     // 右键「运行到此」
     void runOnlyRequested(const QString& strNode);                                                   // 右键「只跑这一个」
     void undoRedoRequested(bool bUndo);                                                              // Ctrl+Z / Ctrl+Y（画布藏着，快捷键挂这里）
+    void incomingTriggerActivated(const QString& strStation, const QString& strNode);               // 20261011 ZJH Q2d-T8：点了顶上「由…触发」的某个来源
+    void groupRequested(const QStringList& lstNodes);                                                // 20261011 ZJH Q2d-T10：Ctrl+G / 右键「组合」（多选的工具）
+    void ungroupRequested(const QString& strGroup);                                                  // 20261011 ZJH Q2d-T10：Ctrl+U / 右键「取消组合」
+    void deleteManyRequested(const QStringList& lstNodes);                                           // 20261011 ZJH Q2d 评审 B-I3：多选着按 Del / 右键「删除选中的」
 
 private:
     friend class ToolFlowCanvas;
@@ -84,9 +102,21 @@ private:
     QString nodeAt(const QPointF& ptWidget) const;     // 画布坐标下的工具（没有 = 空）
     void showContextMenu(const QString& strNode, const QPoint& ptGlobal);   // 右键菜单
     QString lockOf(const QString& strNode) const { return m_fnLock ? m_fnLock(strNode) : QString(); }
+    // ---- 20261011 ZJH Q2d-T10：群组 ----
+    QString shownNameOf(const QString& strNode) const { return m_collapsed.mapMemberToGroup.value(strNode, strNode); }   // 收在群组里的成员 = 它的群组框
+    QStringList membersOf(const QString& strGroup) const { return m_collapsed.mapGroupMembers.value(strGroup); }       // 群组的成员（不是群组 = 空）
+    QString anchorOf(const QString& strShown) const;     // 插入 / 拖放的锚点：群组 = 它最下游的成员（插在群组之后，群组照样凸）
+    bool isHighlighted(const QString& strShown) const;   // 画成选中的：多选着按多选，否则按单选
+    void toggleMulti(const QString& strShown);           // Ctrl+点：加进 / 移出多选（第一次把单选的那个也带进来）
+    bool shownNotExecuted(const QString& strShown) const;   // 斜纹：群组要全部成员都没执行
+    QStringList searchHits() const;                      // 搜索命中（成员命中算它的群组；按画着的顺序）
+    bool groupExists(const QString& strGroup) const;     // 20261011 ZJH Q2d 评审 B-I1：这个群组还在（收起的或收不起来的）
 
     const vision::ToolRegistry* m_pRegistry = nullptr;      // 注册表（不拥有）
-    vision::Flow m_flow;                                    // 画着的流程
+    vision::Flow m_flow;                                    // 流程（原样；画的是收起群组之后的 m_collapsed.flow）
+    CollapsedFlow m_collapsed;                              // 20261011 ZJH Q2d-T10：群组收成一个点之后的流程（排布、连线、命中都按它）
+    QStringList m_lstMulti;                                 // 20261011 ZJH Q2d-T10：多选（Ctrl+点；空 = 没有多选）
+    std::function<QString(const QStringList&)> m_fnGroupCheck;   // 20261011 ZJH Q2d-T10：能不能组（空 = 能）
     ToolFlowLayout m_layout;                                // 排布
     QVector<RoutedEdge> m_vecEdges;                         // 连线
     QRectF m_rcBounds;                                      // 外接矩形（场景坐标）
@@ -99,6 +129,8 @@ private:
     QStringList m_lstHits;                                  // 搜索命中
     int m_nHit = -1;                                        // 当前命中下标
 
+    QVector<QPair<QString, QString>> m_vecIncoming;   // 20261011 ZJH Q2d-T8：触发本工位的（工位, 节点）
+    QLabel* m_pIncoming = nullptr;                    // 20261011 ZJH Q2d-T8：顶上「由…触发」那行（没有来源时藏起来）
     QTabBar* m_pTabs = nullptr;            // 顶上页签
     QToolButton* m_pBtnFind = nullptr;     // 右上放大镜
     QWidget* m_pFindBar = nullptr;         // 搜索条（↑ ↓ 输入框 n/m ×）

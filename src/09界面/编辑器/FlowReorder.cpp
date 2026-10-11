@@ -10,6 +10,13 @@ QStringList successors(const vision::Flow& flow, const QString& strName) {
     for (const vision::FlowEdge& e : flow.edges) if (e.strFrom == strName) lst << e.strTo;   // 按 edges 出现顺序
     return lst;
 }
+// 20261011 ZJH Q2d 评审 B-C1：from → to 那条边的原样（带分支标记）；没有就只有两端
+vision::FlowEdge edgeOf(const vision::Flow& flow, const QString& strFrom, const QString& strTo) {
+    for (const vision::FlowEdge& e : flow.edges) {
+        if (e.strFrom == strFrom && e.strTo == strTo) return e;
+    }
+    return vision::FlowEdge{strFrom, strTo};
+}
 }   // namespace
 
 bool planSwapInChain(const vision::Flow& flow, const QString& strName, bool bUp, ReorderPlan* pPlan, QString* pErr) {
@@ -27,7 +34,8 @@ bool planSwapInChain(const vision::Flow& flow, const QString& strName, bool bUp,
         if (lstSucc.size() > 1) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowReorder", "「%1」有 %2 个后继（分叉处），下移没有唯一含义").arg(strName).arg(lstSucc.size()); return false; }
         strA = strName; strB = lstSucc.first();
     }
-    // 20260927 ZJH ④ 条件跳过：换位牵涉条件节点一律拒绝——条件管的是「连在它后面的」，换位会悄悄改变哪些节点归它管
+    // 20260927 ZJH ④ 条件跳过：换位的两个节点是条件一律拒绝——条件管的是「连在它后面的」，换位会悄悄改变哪些节点归它管
+    // 20261011 ZJH Q2d 评审 B-C1：条件作为 A 的前驱时可以换——P → A 的分支标记（条件支 / 默认支）原样换到 P → B 上（下面的边计划）
     //（把一个测量节点换到条件前面，它就不再随分支跳过）。要改分支的范围，到画布上改连线，那里看得见
     for (const QString& strX : {strA, strB}) {
         const vision::FlowNode* pX = flow.node(strX);
@@ -48,9 +56,10 @@ bool planSwapInChain(const vision::Flow& flow, const QString& strName, bool bUp,
     plan.strOther = bUp ? strA : strB;
     const QStringList lstIn = flow.predecessors(strA);    // P* → A
     const QStringList lstOut = successors(flow, strB);    // B → S*
-    for (const QString& p : lstIn) plan.vecRemove.push_back({p, strA});
-    plan.vecRemove.push_back({strA, strB});
-    for (const QString& s : lstOut) plan.vecRemove.push_back({strB, s});
+    // 20261011 ZJH Q2d 评审 B-C1：删的边带原样（分支标记一起）——撤销放回的就是它。原来只有两端：默认支撤销回来成了条件支
+    for (const QString& p : lstIn) plan.vecRemove.push_back(edgeOf(flow, p, strA));
+    plan.vecRemove.push_back(edgeOf(flow, strA, strB));
+    for (const QString& s : lstOut) plan.vecRemove.push_back(edgeOf(flow, strB, s));
     // 20260927 ZJH P4-R4：换位牵扯到的连线里有重复的——拒绝并点名。只有手写 / 外部导入的配方会有（Flow::fromJson / validate 不去重，
     // 编辑器自己的连线拒收重复）。原位换边遇到重复边怎么做都不对：第二条的新边已在，判作废会留下旧边（多一根线、还可能成了首前驱），
     // 只删不换则撤销时重复边回不全、再重做 / 撤销会把旧边追加到末尾、改掉首前驱。让用户先删掉多余的那根，干净
@@ -61,7 +70,11 @@ bool planSwapInChain(const vision::Flow& flow, const QString& strName, bool bUp,
             return false;
         }
     }
-    for (const QString& p : lstIn) plan.vecAdd.push_back({p, strB});   // P* → B
+    for (const QString& p : lstIn) {   // P* → B：继承 P* → A 的分支标记（原来裸边重建，默认支静默变成条件支——语义反过来）
+        vision::FlowEdge e{p, strB};
+        e.strBranch = edgeOf(flow, p, strA).strBranch;
+        plan.vecAdd.push_back(e);
+    }
     plan.vecAdd.push_back({strB, strA});                                // B → A
     for (const QString& s : lstOut) plan.vecAdd.push_back({strA, s});  // A → S*
     if (pPlan) *pPlan = plan;

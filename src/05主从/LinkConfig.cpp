@@ -267,8 +267,9 @@ bool isMasterOnlyTool(const QString& strToolType) {
     // 20260914 ZJH 三个通信类算子。写死一张表而不是按「名字里带 Plc」猜——
     // 猜法会在将来某个叫 `PlcSimulator` 的算子上误伤，而误伤的表现是「方案推不动」，
     // 没人会想到是名字匹配干的
+    // 20261011 ZJH Q2d：「触发工位」也只在主站跑——它触发的是本机工位，从机上跑会去触发从机自己的工位（跨机触发还没有做）
     static const QStringList s_lst = {QStringLiteral("PlcRead"), QStringLiteral("PlcWrite"),
-                                      QStringLiteral("SendResult")};
+                                      QStringLiteral("SendResult"), QStringLiteral("TriggerStation")};
     return s_lst.contains(strToolType);
 }
 
@@ -307,6 +308,10 @@ quint32 flowFingerprint(const QByteArray& flowJson) {
         QJsonObject keep;
         keep.insert(QStringLiteral("from"), e.value(QStringLiteral("from")));
         keep.insert(QStringLiteral("to"), e.value(QStringLiteral("to")));
+        // 20261011 ZJH Q2d：默认支进指纹——**只在非空时写键**（与 Flow::toJson 同口径），没有默认支的老方案规范串一个字节不变
+        //（⑬ 的金值照旧钉住）。主从一端有默认支、一端没有（或老从机读不懂丢了它）时指纹不同，方案不一致停线闸照常响
+        const QString strBranch = e.value(QStringLiteral("branch")).toString();
+        if (!strBranch.isEmpty()) keep.insert(QStringLiteral("branch"), strBranch);
         arrEdges.push_back(keep);
     }
 

@@ -10,7 +10,9 @@
 //          改接输入图进方案（I2）、条件门不当触发删 / 根上跟随基准的不加触发（I4）、断开必填被拒（I5）、撤销不拆仍在读的边（I6）、同步不进方案时一律拒写（I7）
 #include <doctest/doctest.h>
 
+#include "BuiltinTools.h"        // Q2d-T8：内置的触发工位
 #include "FlowCanvas.h"          // 修正轮：在草稿里放一个注册表没有的类型（同步失败）
+#include "FlowGroups.h"          // Q2d-T10：群组
 #include "FlowCanvasModel.h"     // 草稿
 #include "RecordView.h"          // 修正轮：喂一条在线记录
 #include "ToolConnect.h"         // 修正轮：取候选字段
@@ -33,6 +35,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QKeyEvent>
+#include <QPainter>   // 20261011 ZJH Q2d-T6：拼截图
+#include <QPixmap>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QSignalSpy>
@@ -90,9 +94,11 @@ struct ToolUiRig {
     qv::Solution sol;                              // 20261011 ZJH 内存方案
     std::unique_ptr<FlowEditController> pEditor;   // 20261011 ZJH 编辑器（堆上：_Exit 前不析构）
 
-    bool setUp(const QString& strRoot) {
+    bool setUp(const QString& strRoot, const std::function<void(qv::Solution&)>& fnExtra = {}) {
         qv::PluginHost host;
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);   // 20261011 ZJH 真插件
+        QString strBuiltinErr;                                                                                // 20261011 ZJH Q2d-T8：内置流程工具（与组合根同口径）
+        qv::registerBuiltinFlowTools(registry, &strBuiltinErr);
         qv::StationDef st;                         // 20261011 ZJH 检测工位：图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
         st.strName = QString::fromLatin1(kSt);
         st.strExecutor = QStringLiteral("local");  // 20261011 ZJH 本机执行（编辑器只编本机工位）
@@ -108,6 +114,7 @@ struct ToolUiRig {
         fnLink("卡尺", "判定");
         fnLink("斑点", "判定");
         sol.stations.push_back(st);
+        if (fnExtra) fnExtra(sol);   // 20261011 ZJH Q2d-T8：场景自己加的工位 / 节点（编辑器构造之前）
         PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261011 ZJH 工程师（改结构、改参数）
         pEditor = std::make_unique<FlowEditController>(sol, registry, strRoot + QStringLiteral("/sol.json"));
         pEditor->openStation(QString::fromLatin1(kSt));
@@ -540,6 +547,357 @@ int scenarioFixes(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH 场景 branch（Q2d-T5 / T6）：条件的两支——加条件支、加默认支、改挂（一步可撤销）、断开（撤销回来仍是默认支）、拒绝不留半截
+int scenarioBranch(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    QString strWhy;
+    // 20261011 ZJH ① 插一个条件到形状匹配下面
+    const QString strGate = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), QStringLiteral("形状匹配"), &strWhy);
+    pump(100);
+    expect(!strGate.isEmpty(), "insert a condition", strWhy);
+    const auto fnLiveBranch = [pRig](const QString& a, const QString& b) -> QString {   // 20261011 ZJH 方案里这条边的分支（没有边 = "<none>"）
+        for (const qv::FlowEdge& e : pRig->live().edges) {
+            if (e.strFrom == a && e.strTo == b) return e.strBranch;
+        }
+        return QStringLiteral("<none>");
+    };
+    // 20261011 ZJH ② 条件支：条件 → 卡尺
+    expect(pEd->addBranch(strGate, QStringLiteral("卡尺"), false, &strWhy), "add a pass branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")).isEmpty(), "pass branch applied as a plain gate edge", fnLiveBranch(strGate, QStringLiteral("卡尺")));
+    // 20261011 ZJH ③ 默认支：条件 → 斑点
+    expect(pEd->addBranch(strGate, QStringLiteral("斑点"), true, &strWhy), "add a default branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("else"), "default branch applied", fnLiveBranch(strGate, QStringLiteral("斑点")));
+    expect(quartz::ui::toolEdgeKind(pEd->draftModel().effectiveFlow(), &pRig->registry, strGate, QStringLiteral("斑点")) == ToolEdgeKind::GateElse, "drawn kind is GateElse");
+    // 20261011 ZJH ④ 卡尺改挂默认支：一步；撤销回条件支、重做回默认支
+    expect(pEd->addBranch(strGate, QStringLiteral("卡尺"), true, &strWhy), "move a target to the default branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")) == QStringLiteral("else"), "re-branched in place", fnLiveBranch(strGate, QStringLiteral("卡尺")));
+    pEd->undoRedo(true);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")).isEmpty(), "one undo puts it back on the pass branch", fnLiveBranch(strGate, QStringLiteral("卡尺")));
+    pEd->undoRedo(false);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("卡尺")) == QStringLiteral("else"), "redo moves it again");
+    // 20261011 ZJH ⑤ 断开默认支；撤销回来仍是默认支
+    expect(pEd->removeBranch(strGate, QStringLiteral("斑点"), &strWhy), "remove a default branch", strWhy);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("<none>"), "edge removed from the solution");
+    pEd->undoRedo(true);
+    pump(100);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("else"), "undo brings back a default branch", fnLiveBranch(strGate, QStringLiteral("斑点")));
+    // 20261011 ZJH ⑥ 拒绝：连到上游（成环）、从非条件连、已经是这一支、断开非条件的边
+    const qsizetype nEdges = pRig->live().edges.size();
+    expect(!pEd->addBranch(strGate, QStringLiteral("图像源"), true, &strWhy) && !strWhy.isEmpty(), "upstream target refused");
+    expect(!pEd->addBranch(QStringLiteral("卡尺"), QStringLiteral("判定"), true, &strWhy) && !strWhy.isEmpty(), "non-condition source refused");
+    expect(!pEd->addBranch(strGate, QStringLiteral("卡尺"), true, &strWhy) && !strWhy.isEmpty(), "same branch twice refused");
+    expect(!pEd->removeBranch(QStringLiteral("位置修正"), QStringLiteral("卡尺"), &strWhy) && !strWhy.isEmpty(), "non-condition edge not removable as a branch");
+    expect(pRig->live().edges.size() == nEdges, "refusals change nothing");
+    // 20261011 ZJH ⑦ Q2d-T6 界面：工具流程画出两支（种类分得开）；选中条件，工作区下沿有「条件 ✓」「默认 ⚡」两个页签、卡片各归各的
+    ToolFlowView* pView = pEd->toolFlowView();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    pump(100);
+    expect(pView->edgeKindOf(strGate, QStringLiteral("卡尺")) == static_cast<int>(ToolEdgeKind::GateElse), "flow draws the default branch",
+           QString::number(pView->edgeKindOf(strGate, QStringLiteral("卡尺"))));
+    expect(pView->edgeKindOf(strGate, QStringLiteral("斑点")) == static_cast<int>(ToolEdgeKind::GateElse), "flow draws the restored default branch");
+    pEd->focusNode(QString::fromLatin1(kSt), strGate);
+    pump(100);
+    expect(pWs->elseTabVisible(), "a condition shows the default tab");
+    expect(pWs->cardNodes(4).contains(QStringLiteral("卡尺")) && pWs->cardNodes(4).contains(QStringLiteral("斑点")), "default cards under the default tab",
+           pWs->cardNodes(4).join(QLatin1Char(',')));
+    expect(!pWs->cardNodes(3).contains(QStringLiteral("卡尺")), "pass tab does not list a default-branch target", pWs->cardNodes(3).join(QLatin1Char(',')));
+    // 20261011 ZJH 评审 B-I5：默认支那一列的卡片双击也切过去（悬停提示写着「双击切到」）
+    expect(pWs->activateCard(QStringLiteral("斑点")), "double-clicking a default-branch card switches to it");
+    pump(100);
+    expect(pEd->currentNode() == QStringLiteral("斑点"), "switched to the default-branch tool", pEd->currentNode());
+    pEd->focusNode(QString::fromLatin1(kSt), strGate);   // 20261011 ZJH 回到条件（下面从它的页签菜单做）
+    pump(100);
+    // 20261011 ZJH ⑧ 从页签菜单：判定挂到条件支、再从默认页签断开斑点
+    expect(pWs->addBranchTo(QStringLiteral("判定"), false), "add a pass branch from the tab menu");
+    pump(150);
+    expect(fnLiveBranch(strGate, QStringLiteral("判定")).isEmpty(), "pass branch from the menu applied", fnLiveBranch(strGate, QStringLiteral("判定")));
+    expect(pWs->removeBranchTo(QStringLiteral("斑点")), "remove a default branch from the tab menu");
+    pump(150);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("<none>"), "default branch removed via the menu");
+    expect(!pWs->addBranchTo(QStringLiteral("图像源"), true), "upstream target is not offered");
+    // 20261011 ZJH ⑨ 不是条件：没有默认页签
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(100);
+    expect(!pWs->elseTabVisible(), "a non-condition has no default tab");
+    // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就把工具流程与工作区拼一张图（文档 / 人工看效果用，用例本身不依赖）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        pEd->focusNode(QString::fromLatin1(kSt), strGate);
+        pView->resize(420, 720);
+        pWs->resize(980, 720);
+        pView->show();
+        pWs->show();
+        pump(300);
+        const QPixmap pmFlow = pView->grab();
+        const QPixmap pmWs = pWs->grab();
+        QPixmap pm(pmFlow.width() + pmWs.width(), std::max(pmFlow.height(), pmWs.height()));
+        pm.fill(Qt::white);
+        QPainter painter(&pm);
+        painter.drawPixmap(0, 0, pmFlow);
+        painter.drawPixmap(pmFlow.width(), 0, pmWs);
+        painter.end();
+        pm.save(strShotDir + QStringLiteral("/q2d-else-branch.png"));
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH 场景 trigger（Q2d-T8）：工位 S1 的「触发S2」触发软触发工位 S2——工具库里插得到触发工位；打开 S2，工具流程顶上写着由谁触发，点它切到 S1 那个节点
+int scenarioTrigger(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef s2;   // 20261011 ZJH 被触发的工位：软触发、只有图像源
+        s2.strName = QStringLiteral("S2");
+        s2.strExecutor = QStringLiteral("local");
+        s2.trigger = qv::TriggerMode::Software;
+        s2.flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource"));
+        sol.stations.push_back(s2);
+        qv::StationDef* pS1 = sol.station(QString::fromLatin1(kSt));
+        qv::FlowNode trig = mk(QStringLiteral("触发S2"), QStringLiteral("TriggerStation"));
+        trig.params.set(QStringLiteral("target"), QStringLiteral("S2"));
+        pS1->flow.nodes << trig;
+        pS1->flow.edges << qv::FlowEdge{QStringLiteral("判定"), QStringLiteral("触发S2")};
+    });
+    expect(bUp, "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolFlowView* pView = pEd->toolFlowView();
+    QString strWhy;
+    // 20261011 ZJH ① S1 自己没被谁触发：顶上不写
+    pump(100);
+    expect(pView->incomingTriggerText().isEmpty(), "no banner on an untriggered station", pView->incomingTriggerText());
+    // 20261011 ZJH ② 工具库里有触发工位：插到判定下面
+    const QString strNew = pEd->insertTool(QStringLiteral("TriggerStation"), QStringLiteral("触发工位"), QStringLiteral("判定"), &strWhy);
+    pump(100);
+    expect(!strNew.isEmpty() && pRig->live().node(strNew) != nullptr, "trigger tool inserted from the library", strWhy);
+    // 20261011 ZJH ③ 打开 S2：顶上写「由 S1 的触发S2 触发」，点它切回 S1、选中那个节点（走用户换工位那条路：宿主跟得上）
+    pEd->openStation(QStringLiteral("S2"));
+    pump(150);
+    expect(pEd->currentStation() == QStringLiteral("S2"), "opened S2", pEd->currentStation());
+    expect(pView->incomingTriggerText().contains(QStringLiteral("S1")) && pView->incomingTriggerText().contains(QStringLiteral("触发S2")),
+           "banner names the triggering station and node", pView->incomingTriggerText());
+    QSignalSpy spy(pEd, &FlowEditController::stationSwitched);
+    expect(pView->activateIncomingTrigger(0), "click the banner");
+    pump(200);
+    expect(pEd->currentStation() == QString::fromLatin1(kSt), "jumped to the triggering station", pEd->currentStation());
+    expect(pEd->currentNode() == QStringLiteral("触发S2"), "the trigger node is selected", pEd->currentNode());
+    expect(spy.count() == 1, "the host hears the station switch", QString::number(spy.count()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH 场景 group（Q2d-T10）：Ctrl+点选两个 → Ctrl+G 收成一个群组框（进方案、不重建运行）、撤销 / 重做；不凸的拒；改群组名；
+// Ctrl+U 拆开；删群组 = 删成员、一步撤销回来（群组也回来）
+int scenarioGroup(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolFlowView* pView = pEd->toolFlowView();
+    // 20261011 ZJH 结构同步（整份替换进方案、运行欠一次重建）的次数——只改群组走版面那条路，一次都不该有
+    int nRebuilds = 0;
+    QObject::connect(pEd, &FlowEditController::topologyApplied, pEd, [&nRebuilds](const QString&) { ++nRebuilds; });
+    QString strWhy;
+    pump(100);
+    // 20261011 ZJH ① Ctrl+点选卡尺、斑点 → Ctrl+G
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("斑点")), "ctrl-click two tools");
+    expect(pView->multiSelection().size() == 2, "two tools in the selection", pView->multiSelection().join(QLatin1Char(',')));
+    expect(pView->groupSelection(), "Ctrl+G groups the selection");
+    pump(200);
+    const QString strGroup = qv::groupOf(pRig->live(), QStringLiteral("卡尺"));
+    expect(strGroup == QStringLiteral("组合"), "group written into the solution", strGroup);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("斑点")) == strGroup, "both members in the group");
+    expect(nRebuilds == 0, "grouping does not rebuild the runtime", QString::number(nRebuilds));
+    expect(pView->shownNodes().contains(strGroup) && !pView->shownNodes().contains(QStringLiteral("卡尺")) && !pView->shownNodes().contains(QStringLiteral("斑点")),
+           "the flow shows one group box", pView->shownNodes().join(QLatin1Char(',')));
+    expect(pView->isGroup(strGroup), "the box is a group");
+    expect(pView->hasEdge(QStringLiteral("位置修正"), strGroup) && pView->hasEdge(strGroup, QStringLiteral("判定")), "edges go to the group box");
+    // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就存一张工具流程截图（刚组合完：群组框选中）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        pView->resize(420, 640);
+        pView->show();
+        pump(300);
+        pView->grab().save(strShotDir + QStringLiteral("/q2d-group.png"));
+    }
+    // 20261011 ZJH 搜成员名：命中它的群组框
+    expect(pView->search(QStringLiteral("斑点")) && pView->selectedNode() == strGroup, "search finds a tool inside the group", pView->selectedNode());
+    // 20261011 ZJH ② 撤销 / 重做
+    pEd->undoRedo(true);
+    pump(200);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")).isEmpty(), "undo removes the group from the solution");
+    expect(pView->shownNodes().contains(QStringLiteral("卡尺")), "undo shows the tools again");
+    pEd->undoRedo(false);
+    pump(200);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")) == strGroup, "redo groups again");
+    // 20261011 ZJH ③ 不凸的选择：判定 + 形状匹配（位置修正、群组夹在中间）——拒、方案不动
+    expect(pView->clickNode(QStringLiteral("判定")) && pView->ctrlClickNode(QStringLiteral("形状匹配")), "select a non-convex pair");
+    expect(!pView->groupRefusal().isEmpty(), "the menu greys out grouping and says why", pView->groupRefusal());
+    expect(!pView->groupSelection(), "a non-convex selection is refused");
+    pump(100);
+    expect(qv::flowGroups(pRig->live()).size() == 1, "refusal changes nothing");
+    // 20261011 ZJH ④ 改群组名（不能撞工具名）
+    expect(pEd->renameGroup(strGroup, QStringLiteral("测量"), &strWhy), "rename a group", strWhy);
+    pump(200);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")) == QStringLiteral("测量"), "renamed in the solution");
+    expect(!pEd->renameGroup(QStringLiteral("测量"), QStringLiteral("判定"), &strWhy) && !strWhy.isEmpty(), "a group cannot take a tool's name");
+    // 20261011 ZJH ⑤ 选中群组 → Ctrl+U
+    expect(pView->clickNode(QStringLiteral("测量")), "click the group box");
+    expect(pView->ungroupSelected(), "Ctrl+U ungroups");
+    pump(200);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")).isEmpty() && pView->shownNodes().contains(QStringLiteral("卡尺")), "ungrouped");
+    // 20261011 ZJH ⑥ 再组上 → 删群组（删成员）→ 一步撤销：成员与群组都回来
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("斑点")) && pView->groupSelection(), "group again");
+    pump(200);
+    const QString strG2 = qv::groupOf(pRig->live(), QStringLiteral("卡尺"));
+    expect(!strG2.isEmpty(), "regrouped", strG2);
+    expect(pEd->deleteGroup(strG2, &strWhy), "delete a group", strWhy);
+    pump(250);
+    expect(pRig->live().node(QStringLiteral("卡尺")) == nullptr && pRig->live().node(QStringLiteral("斑点")) == nullptr, "members deleted");
+    pEd->undoRedo(true);
+    pump(250);
+    expect(pRig->live().node(QStringLiteral("卡尺")) != nullptr && pRig->live().node(QStringLiteral("斑点")) != nullptr, "undo brings the members back");
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")) == strG2, "undo brings the group back", qv::groupOf(pRig->live(), QStringLiteral("卡尺")));
+    // 20261011 ZJH 评审 B-I2：双击群组框——不清空选中（画布还选着它的成员、视图还选着群组框）
+    expect(pView->doubleClickNode(strG2), "double-click the group box");
+    pump(150);
+    expect(!pEd->currentNode().isEmpty() && pView->selectedNode() == strG2, "double-clicking a group keeps the selection",
+           pEd->currentNode() + QStringLiteral(" / ") + pView->selectedNode());
+    // 20261011 ZJH 评审 B-I3：多选按 Del——选中的都删（一个宏、一步撤回）
+    expect(pEd->ungroupGroup(strG2, &strWhy), "ungroup before the multi-delete", strWhy);
+    pump(150);
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("斑点")), "select two tools again");
+    expect(pView->deleteSelection(), "Del deletes the multi-selection");
+    pump(250);
+    expect(pRig->live().node(QStringLiteral("卡尺")) == nullptr && pRig->live().node(QStringLiteral("斑点")) == nullptr, "both selected tools deleted");
+    pEd->undoRedo(true);
+    pump(250);
+    expect(pRig->live().node(QStringLiteral("卡尺")) != nullptr && pRig->live().node(QStringLiteral("斑点")) != nullptr, "one undo brings both back");
+    // 20261011 ZJH 评审 B-I4：新工具的名字不能撞群组名（撞了，群组会被当坏条目静默解散）
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("斑点")) && pView->groupSelection(), "group for the name clash");
+    pump(150);
+    const QString strG3 = qv::groupOf(pRig->live(), QStringLiteral("卡尺"));
+    expect(pEd->renameGroup(strG3, QStringLiteral("预处理"), &strWhy), "rename the group to a tool's display name", strWhy);
+    pump(150);
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("判定"), &strWhy);
+    pump(250);
+    expect(!strPre.isEmpty() && strPre != QStringLiteral("预处理"), "the new tool gets another name", strPre + QStringLiteral(" / ") + strWhy);
+    expect(pView->isGroup(QStringLiteral("预处理")), "the group survives the insert");
+    // 20261011 ZJH 评审 B-I1：群组被别处的编辑弄得不凸（收不起来、照原样画成员）——选中成员 Ctrl+U 照样能取消组合
+    expect(pEd->ungroupGroup(QStringLiteral("预处理"), &strWhy), "ungroup before the convexity case", strWhy);
+    pump(150);
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ctrlClickNode(QStringLiteral("判定")) && pView->groupSelection(), "group caliper + judge");
+    pump(150);
+    const QString strG4 = qv::groupOf(pRig->live(), QStringLiteral("卡尺"));
+    expect(!strG4.isEmpty(), "grouped caliper + judge", strG4);
+    expect(pEd->addTrigger(QStringLiteral("卡尺"), QStringLiteral("斑点"), &strWhy), "a trigger elsewhere makes the group non-convex", strWhy);
+    pump(250);
+    expect(!pView->isGroup(strG4) && pView->shownNodes().contains(QStringLiteral("卡尺")), "the broken group is drawn as its members",
+           pView->shownNodes().join(QLatin1Char(',')));
+    expect(pView->clickNode(QStringLiteral("卡尺")) && pView->ungroupSelected(), "Ctrl+U on a member ungroups the broken group");
+    pump(150);
+    expect(qv::groupOf(pRig->live(), QStringLiteral("卡尺")).isEmpty(), "the broken group is gone", qv::groupOf(pRig->live(), QStringLiteral("卡尺")));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261011 ZJH 场景 groupws（Q2d-T11）：判定先点名卡尺与斑点，再组 {斑点, 判定}；点群组框 → 工作区按群组出：
+// 只露跨边界的（判定.useNodes 读组外的卡尺、斑点.imageFrom 读图像源、斑点的常用数值），名字带成员；改值写到成员；
+// 改接 / 断开组外连接；组内的不是候选；不能加触发、没有「+」；状态栏不写耗时；画布选的是有图的成员
+int scenarioGroupWs(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolFlowView* pView = pEd->toolFlowView();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    // 20261011 ZJH 工作区做成可见的顶层窗口（行内输入框「露着才算开着」；弧线落点要按露着的页签算）
+    QWidget* pWsW = pEd->workspaceWidget();
+    pWsW->setParent(nullptr);
+    pWsW->resize(980, 560);
+    pWsW->show();
+    pump(100);
+    // 20261011 ZJH ① 判定点名卡尺、斑点（普通工作区；点名列表的候选字段是 ok，写进参数的是工具名）
+    expect(pView->clickNode(QStringLiteral("判定")), "select the judge");
+    pump(100);
+    expect(pWs->chooseSource(QStringLiteral("useNodes"), QStringLiteral("卡尺"), QStringLiteral("ok")), "judge lists the caliper");
+    pump(200);
+    expect(pWs->chooseSource(QStringLiteral("useNodes"), QStringLiteral("斑点"), QStringLiteral("ok")), "judge lists the blob");
+    pump(200);
+    const QString strUse = pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes"));
+    expect(strUse.contains(QStringLiteral("卡尺")) && strUse.contains(QStringLiteral("斑点")), "both listed", strUse);
+    // 20261011 ZJH ② 组 {斑点, 判定}，点群组框
+    expect(pView->clickNode(QStringLiteral("斑点")) && pView->ctrlClickNode(QStringLiteral("判定")) && pView->groupSelection(), "group blob + judge");
+    pump(200);
+    const QString strGroup = qv::groupOf(pRig->live(), QStringLiteral("判定"));
+    expect(!strGroup.isEmpty(), "grouped", strGroup);
+    expect(pView->clickNode(strGroup), "click the group box");
+    pump(200);
+    expect(pWs->model().bGroup && pWs->model().strNode == strGroup, "the workspace shows the group", pWs->model().strNode);
+    expect(pEd->currentNode() == QStringLiteral("斑点"), "the canvas selects the member that has an image", pEd->currentNode());
+    // 20261011 ZJH 工作区露着时重建：每排横向滚动区要撑得下内容（新页签是排队显示的，量高度时还没露出来就量矮了、页签被裁掉）
+    bool bRowsFit = true;   // 20261011 ZJH 每排都够高
+    QString strRows;        // 20261011 ZJH 每排「视口高 / 内容要的高」
+    for (QScrollArea* pScroll : pWs->findChildren<QScrollArea*>()) {
+        if (!pScroll->property("wsHScroll").toBool() || !pScroll->widget() || pScroll->isHidden()) continue;
+        const int nNeed = pScroll->widget()->sizeHint().height();
+        strRows += QStringLiteral("%1/%2 ").arg(pScroll->viewport()->height()).arg(nNeed);
+        if (pScroll->viewport()->height() < nNeed) bRowsFit = false;
+    }
+    expect(bRowsFit, "workspace rows are tall enough after a visible rebuild", strRows);
+    const QStringList lstKeys = pWs->paramTabKeys();
+    expect(lstKeys.contains(QStringLiteral("判定.useNodes")) && lstKeys.contains(QStringLiteral("斑点.imageFrom")), "boundary connectors exposed with tool names",
+           lstKeys.join(QLatin1Char(',')));
+    expect(!lstKeys.contains(QStringLiteral("useNodes")) && !lstKeys.contains(QStringLiteral("imageFrom")), "no bare keys");
+    // 20261011 ZJH ③ 改值写到成员（斑点的第一个常用数值）
+    QString strNum;   // 20261011 ZJH 那个数值页签的标识
+    QString strNumKey;
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind == WsTabKind::Number && t.strOwner == QStringLiteral("斑点") && strNum.isEmpty()) {
+            strNum = t.tabId();
+            strNumKey = t.strKey;
+        }
+    }
+    expect(!strNum.isEmpty(), "the member's common numbers are exposed");
+    const QString strBefore = pRig->liveParam(QStringLiteral("斑点"), strNumKey);
+    expect(pWs->stepNumber(strNum, 1), "step a member's number", strNum);
+    pump(250);
+    expect(pRig->liveParam(QStringLiteral("斑点"), strNumKey) != strBefore, "the value is written to the member", pRig->liveParam(QStringLiteral("斑点"), strNumKey));
+    // 20261011 ZJH 刚重建过（旧页签只是藏起来等 deleteLater，同名的还在）：行内输入要开在露着的那个页签上
+    expect(pWs->beginNumberEdit(strNum, QStringLiteral("5")) && pWs->numberEditing(), "inline edit opens on the live tab after a rebuild");
+    pWs->cancelNumberEdit();
+    pump(50);
+    // 20261011 ZJH ④ 改接：再点名组外的形状匹配；组内的斑点不是候选
+    expect(pWs->chooseSource(QStringLiteral("判定.useNodes"), QStringLiteral("形状匹配"), QStringLiteral("ok")), "connect another outside tool");
+    pump(250);
+    expect(pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes")).contains(QStringLiteral("形状匹配")), "connected in the solution",
+           pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes")));
+    expect(!pWs->chooseSource(QStringLiteral("判定.useNodes"), QStringLiteral("斑点"), QStringLiteral("ok")), "an inside tool is not a candidate");
+    // 20261011 ZJH ⑤ 断开组外的卡尺：页签还在（还读着组外的形状匹配）
+    expect(pWs->chooseDisconnect(QStringLiteral("判定.useNodes"), QStringLiteral("卡尺")), "disconnect an outside connection");
+    pump(250);
+    expect(!pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes")).contains(QStringLiteral("卡尺")), "disconnected in the solution",
+           pRig->liveParam(QStringLiteral("判定"), QStringLiteral("useNodes")));
+    expect(pWs->paramTabKeys().contains(QStringLiteral("判定.useNodes")), "the tab stays");
+    // 20261011 ZJH ⑥ 不能加触发、没有「+」；状态栏只写群组名（MERLIC：群组不提供处理时间）
+    expect(!pWs->addTriggerFrom(QStringLiteral("卡尺")), "groups cannot add triggers");
+    expect(pWs->model().lstMoreParams.isEmpty() && pWs->model().lstMoreResults.isEmpty(), "groups cannot add parameters");
+    expect(pWs->statusText() == strGroup, "status shows the group name only", pWs->statusText());
+    // 20261011 ZJH 评审 B-M3：群组工作区的 × 说清是删群组（连里面的工具）
+    expect(pWs->deleteButtonTip().contains(QStringLiteral("群组")), "the delete button says it deletes the group", pWs->deleteButtonTip());
+    // 20261011 ZJH 评审 B-M9：群组页签再多，工作区最小宽度也不涨（无边框全屏主窗不被撑宽）
+    expect(pWs->minimumSizeHint().width() <= 640, "the group workspace does not demand more width", QString::number(pWs->minimumSizeHint().width()));
+    // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就存一张群组工作区的截图
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        pump(400);
+        pWsW->grab().save(strShotDir + QStringLiteral("/q2d-group-ws.png"));
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -596,6 +954,10 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("flow")) nRc = scenarioFlow(strRoot);   // 20261011 ZJH Q2b-T4
     else if (strScenario == QStringLiteral("workspace")) nRc = scenarioWorkspace(strRoot);   // 20261011 ZJH Q2b-T5
     else if (strScenario == QStringLiteral("fixes")) nRc = scenarioFixes(strRoot);   // 20261011 ZJH Q2b 评审修正轮
+    else if (strScenario == QStringLiteral("branch")) nRc = scenarioBranch(strRoot);   // 20261011 ZJH Q2d-T5 / T6 条件的两支
+    else if (strScenario == QStringLiteral("trigger")) nRc = scenarioTrigger(strRoot);   // 20261011 ZJH Q2d-T8 触发工位的界面
+    else if (strScenario == QStringLiteral("group")) nRc = scenarioGroup(strRoot);   // 20261011 ZJH Q2d-T10 群组在工具流程里
+    else if (strScenario == QStringLiteral("groupws")) nRc = scenarioGroupWs(strRoot);   // 20261011 ZJH Q2d-T11 群组在工作区里
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -626,6 +988,34 @@ TEST_CASE("Q2b-T5 工具工作区：没选时为空；页签与卡片跟着选�
 TEST_CASE("Q2b 评审修正轮：搜索选中不被刷新拽回；记录流不重建工作区、行内输入不被半截提交；插入后马上画出连线；改接输入图进方案；条件门不当触发删；断开必填被拒；撤销不拆仍在读的边；同步不进方案时一律拒写") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("fixes"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2d-T5 编辑器：条件的两支——加条件支、加默认支、改挂一步可撤销、断开后撤销回来仍是默认支、拒绝不留半截；Q2d-T6 界面：工具流程画两支、工作区两个分支页签") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("branch"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2d-T8 触发工位的界面：工具库插得到；被触发的工位顶上写由谁触发，点了切到那个工位那个节点（宿主跟得上）") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("trigger"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2d-T10 群组：Ctrl+点选 → Ctrl+G 收成一摞（进方案不重建运行）、撤销重做；不凸拒；改名；Ctrl+U；删群组一步撤销回来") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("group"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2d-T11 群组在工作区里：只露跨边界的、名字带成员；改值写到成员；改接 / 断开组外连接；组内不是候选；不能加触发与参数；不写耗时") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("groupws"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -18,6 +18,22 @@ const QString kEnabled = QStringLiteral("enabled");
 const QString kPos    = QStringLiteral("pos");
 const QString kFrom   = QStringLiteral("from");
 const QString kTo     = QStringLiteral("to");
+// 20261011 ZJH Q2d：边上的分支标记（只在非空时写）
+const QString kBranch = QStringLiteral("branch");
+// 20261011 ZJH Q2d：条件节点的算子类型名（默认支只能从它连出）
+const QLatin1String kConditionTypeName("Condition");
+}
+
+QString gateExitPoint(const QString& strGate, bool bElse) {
+    return strGate + QChar(0x1f) + (bElse ? QStringLiteral("else") : QStringLiteral("pass"));   // 20261011 ZJH 门名 + 分隔 + 哪一支
+}
+
+bool parseGateExitPoint(const QString& strPoint, QString* pGate, bool* pbElse) {
+    const qsizetype nSep = strPoint.indexOf(QChar(0x1f));   // 20261011 ZJH 出口点带分隔符；真节点名没有
+    if (nSep < 0) return false;
+    if (pGate) *pGate = strPoint.left(nSep);
+    if (pbElse) *pbElse = strPoint.mid(nSep + 1) == QLatin1String("else");
+    return true;
 }
 
 bool FlowNode::paramLocked(const QString& strKey) const {
@@ -61,7 +77,7 @@ bool Flow::fromJson(const QJsonObject& o, QString* pErr) {
     const QJsonArray arrEdges = o.value(kEdges).toArray();
     for (int i = 0; i < arrEdges.size(); ++i) {
         const QJsonObject oe = arrEdges.at(i).toObject();
-        FlowEdge edge{oe.value(kFrom).toString(), oe.value(kTo).toString()};
+        FlowEdge edge{oe.value(kFrom).toString(), oe.value(kTo).toString(), oe.value(kBranch).toString()};   // 20261011 ZJH Q2d：带上分支标记（老文件没有 = 普通边）
         if (edge.strFrom.isEmpty() || edge.strTo.isEmpty()) {
             if (pErr) *pErr = QCoreApplication::translate("Flow", "edges[%1]: from 与 to 必填").arg(i);
             return false;
@@ -94,6 +110,7 @@ QJsonObject Flow::toJson() const {
         QJsonObject oe;
         oe.insert(kFrom, edge.strFrom);
         oe.insert(kTo, edge.strTo);
+        if (!edge.strBranch.isEmpty()) oe.insert(kBranch, edge.strBranch);   // 20261011 ZJH Q2d：只在非空时写——老方案逐字节不变
         arrEdges.push_back(oe);
     }
     o.insert(kNodes, arrNodes);
@@ -148,6 +165,29 @@ bool Flow::validate(const Flow& flow, const ToolRegistry* pRegistry, QString* pE
             return false;
         }
         if (e.strFrom == e.strTo) { if (pErr) *pErr = QCoreApplication::translate("Flow", "节点 %1 自环").arg(e.strFrom); return false; }
+        // 20261011 ZJH Q2d：分支标记只认空（普通边）与默认支——手改坏的文件在这里拒，不让认不出的标记被当成普通边跑
+        if (!e.strBranch.isEmpty() && !e.isElse()) {
+            if (pErr) *pErr = QCoreApplication::translate("Flow", "连线 %1 -> %2 的分支「%3」认不出").arg(e.strFrom, e.strTo, e.strBranch);
+            return false;
+        }
+        // 20261011 ZJH Q2d：默认支只能从条件节点连出——别的节点没有「成立 / 不成立」可言
+        if (e.isElse()) {
+            const FlowNode* pFrom = flow.node(e.strFrom);   // 起点节点（上面已核过存在）
+            if (!pFrom || pFrom->strType != kConditionTypeName) {
+                if (pErr) *pErr = QCoreApplication::translate("Flow", "默认支只能从条件节点连出：%1 -> %2").arg(e.strFrom, e.strTo);
+                return false;
+            }
+        }
+    }
+    // 20261011 ZJH Q2d：同一对节点既是条件支又是默认支 = 两支都走，条件就白设了（编辑器不会这样连；手改的文件拒）
+    QSet<QString> setElsePairs;   // 默认支的「起点 \x1f 终点」
+    for (const FlowEdge& e : flow.edges) {
+        if (e.isElse()) setElsePairs.insert(e.strFrom + QChar(0x1f) + e.strTo);
+    }
+    for (const FlowEdge& e : flow.edges) {
+        if (e.isElse() || !setElsePairs.contains(e.strFrom + QChar(0x1f) + e.strTo)) continue;
+        if (pErr) *pErr = QCoreApplication::translate("Flow", "「%1」→「%2」既是条件支又是默认支（两支都走，条件就白设了）").arg(e.strFrom, e.strTo);
+        return false;
     }
     QString strTopoErr;
     if (topoOrder(flow, &strTopoErr).size() != flow.nodes.size()) {   // 20260903 ZJH 空流程拓扑序也是空，size 相等即无环

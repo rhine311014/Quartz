@@ -5,6 +5,7 @@
 #include "ToolConnect.h"    // paramConnectors：图像 / 引用页签与体检同一份
 
 #include <QCoreApplication>
+#include <QSet>
 #include <cmath>
 
 namespace quartz::ui {
@@ -164,7 +165,11 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (eKind == ToolEdgeKind::Data) continue;
         const vision::FlowNode* pP = flowEff.node(strP);
         if (!pP) continue;
-        m.vecTrigIn.push_back(WsCard{strP, pP->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
+        // 20261011 ZJH Q2d：从条件连进来的写「条件」/「默认」（MERLIC 卡片写源工具与分支名），其余写「触发」
+        const QString strLabel = eKind == ToolEdgeKind::Gate       ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件")
+                                 : eKind == ToolEdgeKind::GateElse ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "默认")
+                                                                    : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发");
+        m.vecTrigIn.push_back(WsCard{strP, pP->strType, strLabel, QString(), eKind});
     }
     // 20261011 ZJH ⑥ 后续卡片：谁读它（按拓扑序、槽位顺序），外加以它为第一前驱、跟随基准的
     QString strErr;   // 20261011 ZJH 成环说明（不用）
@@ -196,8 +201,113 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (eKind == ToolEdgeKind::Data) continue;
         const vision::FlowNode* pS = flowEff.node(e.strTo);
         if (!pS) continue;
+        if (eKind == ToolEdgeKind::GateElse) {   // 20261011 ZJH Q2d：条件的默认支单列（工作区下沿的「默认」页签）
+            m.vecElseOut.push_back(WsCard{e.strTo, pS->strType, QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "默认"), QString(), eKind});
+            continue;
+        }
         m.vecTrigOut.push_back(WsCard{e.strTo, pS->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
     }
+    return m;   // 20261011 ZJH 返回
+}
+
+WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strGroup, const QStringList& lstMembers,
+                            const QHash<QString, QStringList>& mapExtraParams, const QHash<QString, QStringList>& mapExtraResults,
+                            const std::function<QString(const QString& strKey)>& fnValue) {
+    WsModel m;   // 20261011 ZJH 结果（缺省无效）
+    // 20261011 ZJH 成员按拓扑序走（页签与卡片按流程前后排；MERLIC 图像取最后加的工具）
+    QString strErr;   // 20261011 ZJH 成环说明（不用）
+    QStringList lstOrder = vision::Flow::topoOrder(flowEff, &strErr);
+    if (lstOrder.size() != flowEff.nodes.size()) {
+        lstOrder.clear();
+        for (const vision::FlowNode& n : flowEff.nodes) lstOrder << n.strName;
+    }
+    QStringList lstIn;   // 20261011 ZJH 在流程里的成员（拓扑序）
+    for (const QString& n : lstOrder) {
+        if (lstMembers.contains(n)) lstIn << n;
+    }
+    if (strGroup.isEmpty() || lstIn.size() < 2) return m;   // 20261011 ZJH 不成群组：无效
+    const QSet<QString> setMembers(lstIn.cbegin(), lstIn.cend());
+    m.bValid = true;
+    m.bGroup = true;
+    m.strNode = strGroup;
+    m.strType = QString::fromLatin1(kToolGroupType);
+    m.lstMembers = lstMembers;
+    m.bEnabled = false;   // 20261011 ZJH 有一个成员启用就算启用（下面逐个看）
+    QVector<WsParamTab> vecImage, vecRef, vecNum;   // 20261011 ZJH 按种类分开收：图像 → 引用 → 数值（MERLIC 图标参数在左）
+    QSet<QString> setCard;   // 20261011 ZJH 卡片去重：（列, 工具, 页签, 种类）——同一组外工具连到同一页签只留一张
+    auto addCard = [&setCard](QVector<WsCard>& vec, const QString& strList, const WsCard& c) {
+        const QString strKey = strList + QChar(0x1f) + c.strNode + QChar(0x1f) + c.strTabKey + QChar(0x1f) + QString::number(static_cast<int>(c.eKind));
+        if (setCard.contains(strKey)) return;
+        setCard.insert(strKey);
+        vec.push_back(c);
+    };
+    for (const QString& strM : lstIn) {
+        const vision::FlowNode* pM = flowEff.node(strM);
+        if (!pM) continue;
+        if (pM->bEnabled) m.bEnabled = true;
+        // 20261011 ZJH 成员自己的工作区模型（「+」加过的照带）——下面只挑跨边界的
+        const WsModel mm = buildWorkspace(flowEff, registry, strM, mapExtraParams.value(strM), mapExtraResults.value(strM), fnValue);
+        auto idOf = [&strM](const QString& strKey) { return strKey.isEmpty() ? QString() : strM + QLatin1Char('.') + strKey; };   // 20261011 ZJH 页签标识
+        // 20261011 ZJH ① 参数：图像 / 引用读组外的、或标黄的（必填没连 / 连的不在）；数值照成员自己露着的（常用 + 「+」加的）
+        for (WsParamTab t : mm.vecParams) {
+            t.strOwner = strM;
+            if (t.eKind == WsTabKind::Number) {
+                vecNum.push_back(t);
+                continue;
+            }
+            bool bOutside = false;   // 20261011 ZJH 读组外的工具
+            for (const vision::NodeRefTarget& tg : vision::refsIn(t.format, t.strValue)) bOutside = bOutside || !setMembers.contains(tg.strNode);
+            if (!bOutside && !t.bUnset) continue;   // 20261011 ZJH 组内连组内的、没连的可选：不露
+            (t.eKind == WsTabKind::Image ? vecImage : vecRef).push_back(t);
+        }
+        // 20261011 ZJH ② 结果：组外在读的 + 「+」加过的（同普通工具：多值、叠加不列）
+        QStringList lstReadOut;   // 20261011 ZJH 组外在读的字段
+        for (const WsCard& c : mm.vecSucc) {
+            if (!setMembers.contains(c.strNode) && !c.strTabKey.isEmpty() && !lstReadOut.contains(c.strTabKey)) lstReadOut << c.strTabKey;
+        }
+        const QStringList lstExtraR = mapExtraResults.value(strM);
+        for (const abi::FieldDesc& fd : registry.outputFields(pM->strType)) {
+            if (fd.bMultiRow || vision::fieldKindOf(fd) == vision::FieldKind::List) continue;
+            const bool bOut = lstReadOut.contains(fd.strName);
+            const bool bExtra = lstExtraR.contains(fd.strName);
+            if (!bOut && !bExtra) continue;
+            WsResultTab r;
+            r.strField = fd.strName;
+            r.strLabel = fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay;
+            r.bImage = vision::fieldKindOf(fd) == vision::FieldKind::Image;
+            r.strValue = (!r.bImage && fnValue) ? fnValue(strM + QLatin1Char('.') + fd.strName) : QString();
+            r.bExtra = bExtra && !bOut;
+            r.strOwner = strM;
+            m.vecResults.push_back(r);
+        }
+        // 20261011 ZJH ③ 卡片：只连组外的；页签键换成标识，记下是哪个成员
+        for (WsCard c : mm.vecPred) {
+            if (setMembers.contains(c.strNode)) continue;
+            c.strOwner = strM;
+            c.strTabKey = idOf(c.strTabKey);
+            addCard(m.vecPred, QStringLiteral("p"), c);
+        }
+        for (WsCard c : mm.vecSucc) {
+            if (setMembers.contains(c.strNode)) continue;
+            c.strOwner = strM;
+            c.strTabKey = idOf(c.strTabKey);
+            addCard(m.vecSucc, QStringLiteral("s"), c);
+        }
+        for (WsCard c : mm.vecTrigIn) {
+            if (setMembers.contains(c.strNode)) continue;
+            c.strOwner = strM;
+            addCard(m.vecTrigIn, QStringLiteral("i"), c);
+        }
+        // 20261011 ZJH 输出触发：条件成员的两支也并在这一列（群组没有分支页签；卡片上写着「条件」/「默认」）
+        for (const QVector<WsCard>* pVec : {&mm.vecTrigOut, &mm.vecElseOut}) {
+            for (WsCard c : *pVec) {
+                if (setMembers.contains(c.strNode)) continue;
+                c.strOwner = strM;
+                addCard(m.vecTrigOut, QStringLiteral("o"), c);
+            }
+        }
+    }
+    m.vecParams << vecImage << vecRef << vecNum;
     return m;   // 20261011 ZJH 返回
 }
 

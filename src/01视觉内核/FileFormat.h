@@ -14,7 +14,12 @@ namespace quartz::vision {
 
 // 20260927 ZJH 本程序写出的、也是认得的最高格式版本。**只在 JSON 格式语义变化时手动 +1**
 //（加了一个旧程序会误读、误丢的字段），发版不升
-inline constexpr int kFileFormatVersion = 1;
+// 20261011 ZJH Q2d 升到 2：边上加了 branch（默认支）。旧程序读到会把默认支当成普通门边——语义正好反过来，必须拒开。
+// **写出时按内容要的最低版本写**（requiredFormatVersion）：没有默认支的方案照旧写 1，旧程序照旧能开（ADR 0010）
+inline constexpr int kFileFormatVersion = 2;
+
+// 20261011 ZJH Q2d：配方文件不含边，格式自有版本号以来没变过——一律写 1（旧程序照旧能开新程序存的配方）
+inline constexpr int kRecipeFormatVersion = 1;
 
 // 20260927 ZJH o 的格式版本比本程序新：返回 true 并写好报错。strWhat 说是哪种文件，如「方案 / 流程文件」「配方文件」
 bool formatTooNew(const QJsonObject& o, const QString& strWhat, QString* pErr);
@@ -27,5 +32,9 @@ int fileFormatVersionOf(const QString& strPath);
 // 收进 Solution::save / RecipeDoc::save 本身：原先只守在 saveSolutionFile，「另存为新配方」自己调 Solution::save 写流程文件，
 // 照样把新版本的流程盖成旧格式——而拒绝提示恰好把人引到那条路上
 bool refuseOverwriteNewer(const QString& strPath, QString* pErr);
+
+class Flow;
+// 20261011 ZJH Q2d：这条流程写盘要的最低格式版本——有默认支 2，否则 1。方案 / 流程文件按全部工位取最大写出
+int requiredFormatVersion(const Flow& flow);
 
 }   // namespace quartz::vision

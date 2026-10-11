@@ -29,6 +29,7 @@ RemoveNodeCommand::RemoveNodeCommand(FlowCanvasModel& model, const QString& strN
     setText(QCoreApplication::translate("quartz::ui::FlowCommands", "删除「%1」").arg(strName));
 }
 void RemoveNodeCommand::redo() {
+    m_vecGroupsBefore = m_model.groups();   // 20261011 ZJH Q2d：删之前的群组（每次 redo 现拍）
     if (!m_bSnapshot) {
         // 20260914 ZJH 快照只拍一次（第一次 redo）：之后 undo/redo 交替，节点内容不会变
         const vision::Flow& flow = m_model.flow();
@@ -59,6 +60,7 @@ void RemoveNodeCommand::redo() {
 }
 void RemoveNodeCommand::undo() {
     m_model.restoreNode(m_node, m_nIndex, m_vecEdges);
+    m_model.setGroups(m_vecGroupsBefore);   // 20261011 ZJH Q2d：群组整份放回（删的时候它从成员里去掉了，剩一个的群组还解散了）
     m_model.restoreLiveMappings(m_mapLiveErased, m_nAppliedGen);   // 20260926 ZJH P3 复查 R11/R13：节点回来了，它「在方案里叫什么」也得回来（同一基线内）
     // 20260926 ZJH D1-A1：同一应用世代、删着的这段时间方案侧没改过它的输入图键，才放回画布的待应用绑定
     if (m_bImagePending && m_model.appliedGen() == m_nGenAtRedo && m_model.imageDropSeq(m_strName) == m_nImageDropSeq)
@@ -89,7 +91,12 @@ void ConnectCommand::redo() {
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
     if (m_bKept) { m_bKept = false; return; }   // 20261011 ZJH Q2b 评审 I6：上一次撤销没拆，边还在
     QString strErr;
-    if (!m_model.connect(m_strFrom, m_strTo, &strErr)) setObsolete(true);   // 防御：重做被拒就作废，不留一条假命令
+    if (!m_model.connect(m_strFrom, m_strTo, &strErr)) { setObsolete(true); return; }   // 防御：重做被拒就作废，不留一条假命令
+    // 20261011 ZJH Q2d：带分支标记的连线（粘贴默认支、在条件工具上加默认支）：标记打不上就整条撤掉、作废
+    if (!m_strBranch.isEmpty() && !m_model.setEdgeBranch(m_strFrom, m_strTo, m_strBranch, &strErr)) {
+        m_model.disconnect(m_strFrom, m_strTo);
+        setObsolete(true);
+    }
 }
 void ConnectCommand::undo() {
     // 20261011 ZJH Q2b 评审 I6：还有人在读这条边：不拆（拆了下一次同步会写进一个没有连线的引用）
@@ -108,10 +115,43 @@ DisconnectCommand::DisconnectCommand(FlowCanvasModel& model, const QString& strF
 void DisconnectCommand::redo() {
     if (m_nIndex < 0) m_nIndex = m_model.edgeIndex(m_strFrom, m_strTo);   // 第一次记下标；之后交替时下标不变
     if (m_nIndex < 0) { setObsolete(true); return; }
+    m_edge = m_model.flow().edges.at(m_nIndex);   // 20261011 ZJH Q2d：删之前记下整条边（带分支标记）
     m_model.disconnect(m_strFrom, m_strTo);
 }
 void DisconnectCommand::undo() {
-    m_model.restoreEdge(vision::FlowEdge{m_strFrom, m_strTo}, m_nIndex);
+    m_model.restoreEdge(m_edge, m_nIndex);   // 20261011 ZJH Q2d：原样放回（默认支回来还是默认支）
+}
+
+// ---------------------------------------------------------------- 群组（20261011 ZJH Q2d）
+SetGroupsCommand::SetGroupsCommand(FlowCanvasModel& model, const QVector<vision::FlowGroup>& vecAfter, const QString& strText, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_vecAfter(vecAfter) {
+    setText(strText);
+}
+void SetGroupsCommand::redo() {
+    m_vecBefore = m_model.groups();   // 20261011 ZJH 换之前的（每次 redo 现取）
+    m_model.setGroups(m_vecAfter);
+}
+void SetGroupsCommand::undo() { m_model.setGroups(m_vecBefore); }   // 20261011 ZJH 整份放回
+
+// ---------------------------------------------------------------- 改分支标记（20261011 ZJH Q2d）
+SetEdgeBranchCommand::SetEdgeBranchCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, const QString& strBranch, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strFrom(strFrom), m_strTo(strTo), m_strBranch(strBranch) {
+    // 20261011 ZJH 撤销栈的说明文字（菜单「撤销 …」）
+    setText(strBranch.isEmpty() ? QCoreApplication::translate("quartz::ui::FlowCommands", "%1 → %2 改成条件支").arg(strFrom, strTo)
+                                : QCoreApplication::translate("quartz::ui::FlowCommands", "%1 → %2 改成默认支").arg(strFrom, strTo));
+}
+void SetEdgeBranchCommand::redo() {
+    m_bDone = false;
+    m_strOld = m_model.edgeBranch(m_strFrom, m_strTo);   // 20261011 ZJH 改之前的标记（每次 redo 现取）
+    QString strErr;
+    if (m_model.edgeIndex(m_strFrom, m_strTo) < 0 || !m_model.setEdgeBranch(m_strFrom, m_strTo, m_strBranch, &strErr)) {
+        setObsolete(true);   // 20261011 ZJH 边不在 / 打不上标记：作废，不留假命令
+        return;
+    }
+    m_bDone = true;
+}
+void SetEdgeBranchCommand::undo() {
+    if (m_bDone) m_model.setEdgeBranch(m_strFrom, m_strTo, m_strOld);   // 20261011 ZJH 还原成改之前的标记（下标没动过）
 }
 
 // ---------------------------------------------------------------- 原位换边（20260927 ZJH P4-R2）
@@ -128,6 +168,7 @@ void ReplaceEdgeCommand::redo() {
         setObsolete(true);
         return;
     }
+    m_edgeOld = m_model.flow().edges.at(m_nIndex);   // 20261011 ZJH Q2d 评审 B-C1：旧边按模型里的原样（带分支标记）——调用方只给两端，撤销也不丢默认支
     m_model.disconnect(m_edgeOld.strFrom, m_edgeOld.strTo);
     m_model.restoreEdge(m_edgeNew, m_nIndex);   // 放回同一个下标
 }

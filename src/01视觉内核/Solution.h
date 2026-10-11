@@ -21,7 +21,7 @@ class Solution {
 public:
     using ParamChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;
 
-    // 20260927 ZJH ②-V1：读进来时文件的格式版本（比本程序新的在 fromJson 就被拒绝）；写出一律写本程序的 kFileFormatVersion
+    // 20260927 ZJH ②-V1：读进来时文件的格式版本（比本程序新的在 fromJson 就被拒绝）；写出写内容要的最低版本（20261011 ZJH Q2d：requiredFormatVersion）
     int                 nVersion = 1;
     QString             strName;
     QVector<StationDef> stations;
@@ -103,6 +103,9 @@ public:
     // （文件 / 文件夹来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上），另加一条 build 不拦的：
     // 共用一台相机的工位边沿 / 延时也必须一致（相机只有一份，build 会静默取第一个工位的值）。没问题返回空串，否则返回第一条问题的说明
     QString bindingProblem() const;
+    // 20261011 ZJH Q2d：方案里的「触发工位」合不合法（本机工位里启用的、填了目标的）——触发自己、目标不在 / 不在本机 / 不是软触发 / 是装配工位、
+    // 触发关系成环；第一处问题的说明，没有问题返回空。改流程（replaceFlow）、改目标（setParam）、装配（build）、设备窗口（bindingProblem）都过它
+    QString stationTriggerProblem() const;
     // 20260929 ZJH M9 C4b（设备窗口「发现的相机 → 加入方案」）：往 cameras 段加一台相机（品牌 + 序列号），置脏、记审计。
     // 名字为空 / 已被占用（cameras 段里有、或被某工位引用着）/ 品牌为空都拒绝
     bool    addCamera(const QString& strCamera, const QString& strBrand, const QString& strSerial, QString* pErr);
@@ -119,6 +122,8 @@ public:
     static QString  defaultPath();                        // Paths::recipes() + "/default.json"
 
 private:
+    // 20261011 ZJH Q2d：strStation/strNode 若是触发工位，换上 params 之后会不会带进新的触发问题（会：返回假并说明）
+    bool triggerParamsAcceptable(const QString& strStation, const QString& strNode, const abi::ParamSet& params, QString* pErr) const;
     ParamChangedFn m_paramChanged;
     ParamsChangedFn m_paramsChanged;   // 20261007 ZJH P2-5a 评审 M1：批量写的回调（见 setParams）
     FlowChangedFn  m_flowChanged;

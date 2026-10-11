@@ -32,7 +32,7 @@ namespace quartz::ui {
 
 // 20260927 ZJH 一条经通信出口的调用：拦下的、真发的、没读的，都记一条（空写 / 空发产线不发字节，不记）
 struct TrialOutput {
-    enum class Kind { WriteWords, SendBytes, ReadWords };
+    enum class Kind { WriteWords, SendBytes, ReadWords, TriggerStation };   // 20261011 ZJH Q2d：TriggerStation = 触发工位（试跑只记录、不触发）
     Kind             kind = Kind::WriteWords;   // 哪种调用
     QString          strNode;                   // 哪个节点调的（引擎的「节点开始」回调给）
     QString          strChannel;                // 通道名（算子参数里写的原样）
@@ -44,6 +44,7 @@ struct TrialOutput {
     bool             bOk = true;                // 给算子的返回值：拦下且校验通过、真发成功为真；校验不过、没读、真发失败为假
     QString          strNote;                   // 为什么只拦截（「从站通道：试跑不开监听」「真发已关闭」…）；普通拦截为空
     QString          strError;                  // bOk 为假时交给算子的原因（算子原样写进节点报错）
+    quint64          nPartNo = 0;               // 20261011 ZJH Q2d：触发工位——本来要按哪个件号触发（strChannel 装目标工位名）
 };
 
 // 20260927 ZJH 给人看的文字（结果页、提示、审计共用一套说法）：
@@ -137,6 +138,8 @@ public:
     bool readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) override;
     bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) override;
     bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override;
+    // 20261011 ZJH Q2d：触发工位——试跑**绝不**真触发（真发开关也不放行：触发别的工位不在「试跑真发」的范围里），只记「本来要触发谁」
+    bool triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) override;
 
 private:
     // 这一条通道这一刻能不能走真通道；不能时 pNote 写原因（从站 / 监听型主站 / 真发已关闭 / 不在这次点的范围里），纯拦截模式下为空。

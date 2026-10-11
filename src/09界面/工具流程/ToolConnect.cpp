@@ -200,6 +200,22 @@ QStringList triggerSources(const vision::Flow& flow, const QString& strNode) {
     return lst;
 }
 
+QStringList gateTargets(const vision::Flow& flow, const QString& strGate, bool bElse) {
+    const vision::FlowNode* pGate = flow.node(strGate);                                  // 20261011 ZJH 条件节点
+    if (!pGate || pGate->strType != QLatin1String("Condition")) return {};               // i18n: skip（类型名）不是条件：没有两支
+    const QSet<QString> setUp = flow.ancestorsOf(strGate);                               // 20261011 ZJH 上游：连上会成环
+    QStringList lst;                                                                      // 20261011 ZJH 结果（拓扑序）
+    for (const QString& n : orderOf(flow)) {
+        if (n == strGate || setUp.contains(n)) continue;
+        bool bSameBranch = false;   // 20261011 ZJH 已经在这一支上直连
+        for (const vision::FlowEdge& e : flow.edges) {
+            if (e.strFrom == strGate && e.strTo == n && e.isElse() == bElse) { bSameBranch = true; break; }
+        }
+        if (!bSameBranch) lst << n;
+    }
+    return lst;   // 20261011 ZJH 返回候选
+}
+
 QString refValueAfterConnect(vision::NodeRefFormat format, const QString& strOld, const QString& strSrc, const QString& strField) {
     switch (format) {
     case vision::NodeRefFormat::BareName:
@@ -233,6 +249,32 @@ bool edgeDropsAfterDisconnect(const vision::Flow& flowBefore, const vision::Flow
     // 20261011 ZJH 断开前是数据、断开后成了触发：这条边只是为这次断开的引用连的，一起删
     return toolEdgeKind(flowBefore, pRegistry, strSrc, strNode) == ToolEdgeKind::Data
         && toolEdgeKind(flowAfter, pRegistry, strSrc, strNode) == ToolEdgeKind::Trigger;
+}
+
+QVector<FieldCand> groupParamSources(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstMembers,
+                                     const QString& strMember, const QString& strKey) {
+    const QSet<QString> setMembers(lstMembers.cbegin(), lstMembers.cend());
+    QSet<QString> setDown;   // 20261011 ZJH 群组的下游：接了它就夹在成员中间（群组收不起来）
+    for (const QString& m : lstMembers) setDown.unite(reachOf(flow, m, true));
+    QVector<FieldCand> vec;   // 20261011 ZJH 结果（顺序同 paramSources）
+    for (const FieldCand& c : paramSources(flow, registry, strMember, strKey)) {
+        if (setMembers.contains(c.strNode) || setDown.contains(c.strNode)) continue;   // 20261011 ZJH 组内的、群组下游的不列
+        vec.push_back(c);
+    }
+    return vec;
+}
+
+QVector<ResultTarget> groupResultTargets(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstMembers,
+                                         const QString& strMember, const QString& strField) {
+    const QSet<QString> setMembers(lstMembers.cbegin(), lstMembers.cend());
+    QSet<QString> setUp;   // 20261011 ZJH 群组的上游：让它读成员的结果就夹在成员中间
+    for (const QString& m : lstMembers) setUp.unite(reachOf(flow, m, false));
+    QVector<ResultTarget> vec;   // 20261011 ZJH 结果（顺序同 resultTargets）
+    for (const ResultTarget& t : resultTargets(flow, registry, strMember, strField)) {
+        if (setMembers.contains(t.strNode) || setUp.contains(t.strNode)) continue;   // 20261011 ZJH 组内的、群组上游的不列
+        vec.push_back(t);
+    }
+    return vec;
 }
 
 }  // namespace quartz::ui

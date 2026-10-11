@@ -1,5 +1,6 @@
 // 20260927 ZJH ②-V1：见 FileFormat.h 头注
 #include "FileFormat.h"
+#include "Flow.h"   // 20261011 ZJH Q2d：按边判要的格式版本
 
 #include <QFile>
 #include <QJsonDocument>
@@ -42,6 +43,13 @@ bool refuseOverwriteNewer(const QString& strPath, QString* pErr) {
                     .arg(kFileFormatVersion);
     }
     return true;   // 拒绝
+}
+
+int requiredFormatVersion(const Flow& flow) {
+    for (const FlowEdge& e : flow.edges) {
+        if (e.isElse()) return 2;   // 20261011 ZJH 有默认支：旧程序（只认到 1）必须拒开
+    }
+    return 1;   // 20261011 ZJH 没有默认支：格式与 1 逐字相同，写 1 让旧程序照旧能开
 }
 
 }   // namespace quartz::vision

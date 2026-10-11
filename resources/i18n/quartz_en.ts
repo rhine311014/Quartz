@@ -6415,6 +6415,18 @@
             <translation>Node %1 connects to itself</translation>
         </message>
         <message>
+            <source>连线 %1 -&gt; %2 的分支「%3」认不出</source>
+            <translation>Edge %1 -&gt; %2 has an unrecognized branch "%3"</translation>
+        </message>
+        <message>
+            <source>默认支只能从条件节点连出：%1 -&gt; %2</source>
+            <translation>A default branch can only leave a condition node: %1 -&gt; %2</translation>
+        </message>
+        <message>
+            <source>「%1」→「%2」既是条件支又是默认支（两支都走，条件就白设了）</source>
+            <translation>"%1" → "%2" is both the condition branch and the default branch (both branches would run, so the condition would do nothing)</translation>
+        </message>
+        <message>
             <source>流程成环，环上节点：%1</source>
             <translation>The flow contains a cycle; nodes on the cycle: %1</translation>
         </message>
@@ -6468,6 +6480,29 @@
         <message>
             <source>节点不存在：%1</source>
             <translation>Node does not exist: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>FlowGroups</name>
+        <message>
+            <source>至少选两个工具才能组合</source>
+            <translation>Select at least two tools to group them</translation>
+        </message>
+        <message>
+            <source>「%1」不在这个流程里</source>
+            <translation>"%1" is not in this flow</translation>
+        </message>
+        <message>
+            <source>「%1」已在群组「%2」里：群组不能套群组，要改先取消组合</source>
+            <translation>"%1" is already in group "%2": groups cannot be nested — ungroup it first</translation>
+        </message>
+        <message>
+            <source>「%1」夹在要组合的工具中间（它的上游和下游都有选中的工具）：组合后排不出上下——把它也选上，或先调整顺序</source>
+            <translation>"%1" sits between the tools to be grouped (selected tools are both upstream and downstream of it): the group could not be placed — select it too, or reorder first</translation>
+        </message>
+        <message>
+            <source>组合</source>
+            <translation>Group</translation>
         </message>
     </context>
     <context>
@@ -7707,6 +7742,10 @@
             <translation>"%1" is text, but a number is needed here (at run time, text is always treated as a wiring error)</translation>
         </message>
         <message>
+            <source>没填目标工位：跑到这里报配置错——在「目标工位」里选一个软触发工位</source>
+            <translation>No target station: running this reports a configuration error — choose a software-trigger station in "Target station"</translation>
+        </message>
+        <message>
             <source>（本节点已停用，不影响这一轮）</source>
             <translation> (this node is disabled, so this does not affect this round)</translation>
         </message>
@@ -7905,6 +7944,10 @@
         <message>
             <source>「%1.%2」是文字，判不了真假——用「等于」比较</source>
             <translation>"%1.%2" is text and cannot be judged true or false — use an "equals" comparison</translation>
+        </message>
+        <message>
+            <source>「%1」在条件「%2」的默认支上，本节点不在这一支（有不经过它的来路）：「%2」放行时读不到——删掉从分支连来的线，或在每支里各放一个</source>
+            <translation>"%1" is on the default branch of condition "%2", but this node is not (it has an input path that bypasses that branch): it cannot be read when "%2" passes — remove the line coming from the branch, or put one in each branch</translation>
         </message>
         <message>
             <source>「%1」归条件「%2」管，本节点不归它管（有不经过「%2」的来路）：「%2」不放行时读不到——删掉从分支连来的线，或在每支里各放一个</source>
@@ -8831,6 +8874,34 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The image source can only be camera / file / folder: %1</translation>
         </message>
         <message>
+            <source>工位 %1 的「%2」不能触发自己</source>
+            <translation>"%2" in station %1 cannot trigger its own station</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」：目标工位 %3 不在方案里</source>
+            <translation>"%2" in station %1: target station %3 is not in the solution</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」：目标工位 %3 不在本机（跨机触发还没有做）</source>
+            <translation>"%2" in station %1: target station %3 is not on this machine (cross-machine triggering is not supported yet)</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」：目标工位 %3 是装配工位或它的拍照位置，由装配工艺触发，不能从别处触发</source>
+            <translation>"%2" in station %1: target station %3 is an assembly station or one of its capture positions; it is triggered by the assembly process and cannot be triggered from elsewhere</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」：目标工位 %3 要是软触发（现在是 %4）</source>
+            <translation>"%2" in station %1: target station %3 must use a software trigger (it is %4 now)</translation>
+        </message>
+        <message>
+            <source>工位 %1 的「%2」：目标工位 %3 与本工位共用相机 %4——触发它会让这台相机再拍一张，本工位下一件会拿到这张旧图；要在同一张图上再检一遍，把工具放进本工位的流程</source>
+            <translation>"%2" in station %1: target station %3 shares camera %4 with this station — triggering it makes that camera take another picture, and this station's next part would get that old image; to inspect the same image again, put the tools into this station's flow</translation>
+        </message>
+        <message>
+            <source>触发工位成环：%1（这几个工位会互相触发、一直跑下去）</source>
+            <translation>Station triggers form a cycle: %1 (these stations would keep triggering each other forever)</translation>
+        </message>
+        <message>
             <source>塔灯指的 IO 设备 %1 不在方案的 IO 设备里</source>
             <translation>The IO device %1 for the tower light is not among the recipe's IO devices</translation>
         </message>
@@ -9397,6 +9468,13 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>与标准件有差异：%1 处，总面积 %2、最大 %3</source>
             <translation>Differs from the golden sample: %1 regions, total area %2, largest %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::abi::ICommAccess</name>
+        <message>
+            <source>这个运行环境不支持触发工位</source>
+            <translation>This runtime does not support triggering stations</translation>
         </message>
     </context>
     <context>
@@ -10298,6 +10376,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
     </context>
     <context>
         <name>quartz::app::SolutionAssembler</name>
+        <message>
+            <source>目标工位「%1」不在本机</source>
+            <translation>Target station "%1" is not on this machine</translation>
+        </message>
+        <message>
+            <source>目标工位「%1」没有收下这次触发（它没在跑、上一件还没跑完，或不是软触发）</source>
+            <translation>Target station "%1" did not accept the trigger (it is not running, the previous part is not finished, or it does not use a software trigger)</translation>
+        </message>
         <message>
             <source>相机 %1 不存在</source>
             <translation>Camera %1 does not exist</translation>
@@ -15761,6 +15847,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Select All</translation>
         </message>
         <message>
+            <source>组合</source>
+            <translation>Group</translation>
+        </message>
+        <message>
+            <source>取消组合</source>
+            <translation>Ungroup</translation>
+        </message>
+        <message>
             <source>试跑一帧</source>
             <translation>Trial Run</translation>
         </message>
@@ -16256,6 +16350,14 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>; the input image of %1 nodes changed with it</translation>
         </message>
         <message>
+            <source>「%1」→「%2」已经是这一支</source>
+            <translation>"%1" → "%2" is already on this branch</translation>
+        </message>
+        <message>
+            <source>没改成：%1 → %2</source>
+            <translation>Not changed: %1 → %2</translation>
+        </message>
+        <message>
             <source>「%1」与「%2」之间没有连线</source>
             <translation>There is no connection between "%1" and "%2"</translation>
         </message>
@@ -16265,6 +16367,10 @@ When tuning, open "Template Setup": pause for half a second after changing a par
         <message>
             <source>节点名不能为空</source>
             <translation>The node name cannot be empty</translation>
+        </message>
+        <message>
+            <source>「%1」已是一个群组的名字</source>
+            <translation>"%1" is already the name of a group</translation>
         </message>
         <message>
             <source>节点 %1 不存在</source>
@@ -16285,6 +16391,18 @@ When tuning, open "Template Setup": pause for half a second after changing a par
         <message>
             <source>连线会成环</source>
             <translation>The wire would create a loop</translation>
+        </message>
+        <message>
+            <source>「%1」→「%2」之间没有连线</source>
+            <translation>There is no edge between "%1" and "%2"</translation>
+        </message>
+        <message>
+            <source>分支「%1」认不出</source>
+            <translation>Unrecognized branch "%1"</translation>
+        </message>
+        <message>
+            <source>默认支只能从条件节点连出：「%1」不是条件</source>
+            <translation>A default branch can only leave a condition node: "%1" is not a condition</translation>
         </message>
     </context>
     <context>
@@ -16327,6 +16445,14 @@ When tuning, open "Template Setup": pause for half a second after changing a par
         <message>
             <source>断开 %1 → %2</source>
             <translation>Disconnect %1 → %2</translation>
+        </message>
+        <message>
+            <source>%1 → %2 改成条件支</source>
+            <translation>%1 → %2 changed to the condition branch</translation>
+        </message>
+        <message>
+            <source>%1 → %2 改成默认支</source>
+            <translation>%1 → %2 changed to the default branch</translation>
         </message>
         <message>
             <source>%1 → %2 换成 %3 → %4</source>
@@ -16772,6 +16898,122 @@ Rename anyway?</translation>
             <translation>Trigger connection removed: %1 → %2</translation>
         </message>
         <message>
+            <source>「%1」不是条件：只有条件有「条件 / 默认」两支</source>
+            <translation>"%1" is not a condition: only conditions have the "condition / default" branches</translation>
+        </message>
+        <message>
+            <source>「%1」的默认支不能连「%2」（已经是默认支、是它的上游会成环，或不在这个流程里）</source>
+            <translation>The default branch of "%1" cannot go to "%2" (it is already on the default branch, it is upstream and would form a cycle, or it is not in this flow)</translation>
+        </message>
+        <message>
+            <source>「%1」的条件支不能连「%2」（已经是条件支、是它的上游会成环，或不在这个流程里）</source>
+            <translation>The condition branch of "%1" cannot go to "%2" (it is already on the condition branch, it is upstream and would form a cycle, or it is not in this flow)</translation>
+        </message>
+        <message>
+            <source>「%1」跟随基准而没有前驱：接到条件下面会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面</source>
+            <translation>"%1" follows a base but has no predecessor: hanging it under the condition would make it follow the base of "%2" — if that is intended, insert it below "%2" from the tool library</translation>
+        </message>
+        <message>
+            <source>已连默认支：「%1」不成立或出错时跑「%2」</source>
+            <translation>Default branch added: "%2" runs when "%1" is false or fails</translation>
+        </message>
+        <message>
+            <source>已连条件支：「%1」成立时跑「%2」</source>
+            <translation>Condition branch added: "%2" runs when "%1" is true</translation>
+        </message>
+        <message>
+            <source>「%1」不是条件：这条线不是条件的一支</source>
+            <translation>"%1" is not a condition: this edge is not a condition branch</translation>
+        </message>
+        <message>
+            <source>已断开：「%2」不再归「%1」管</source>
+            <translation>Disconnected: "%2" is no longer governed by "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」是群组：群组不能套群组，要改先取消组合</source>
+            <translation>"%1" is a group: groups cannot be nested — ungroup it first</translation>
+        </message>
+        <message>
+            <source>组合「%1」</source>
+            <translation>Group "%1"</translation>
+        </message>
+        <message>
+            <source>已把 %1 个工具组合成「%2」：F2 改名，Ctrl+U 取消组合</source>
+            <translation>Grouped %1 tools into "%2": F2 to rename, Ctrl+U to ungroup</translation>
+        </message>
+        <message>
+            <source>没有叫「%1」的群组</source>
+            <translation>There is no group named "%1"</translation>
+        </message>
+        <message>
+            <source>取消组合「%1」</source>
+            <translation>Ungroup "%1"</translation>
+        </message>
+        <message>
+            <source>已取消组合「%1」</source>
+            <translation>Ungrouped "%1"</translation>
+        </message>
+        <message>
+            <source>群组名不能为空</source>
+            <translation>The group name cannot be empty</translation>
+        </message>
+        <message>
+            <source>「%1」已是一个工具的名字：群组名不能与工具同名</source>
+            <translation>"%1" is already a tool name: a group cannot have the same name as a tool</translation>
+        </message>
+        <message>
+            <source>已有叫「%1」的群组</source>
+            <translation>A group named "%1" already exists</translation>
+        </message>
+        <message>
+            <source>群组改名「%1」→「%2」</source>
+            <translation>Rename group "%1" → "%2"</translation>
+        </message>
+        <message>
+            <source>群组已改名为「%1」</source>
+            <translation>Group renamed to "%1"</translation>
+        </message>
+        <message>
+            <source>正在编辑 ROI：先完成或取消再删</source>
+            <translation>Editing an ROI: finish or cancel it before deleting</translation>
+        </message>
+        <message>
+            <source>删除群组「%1」</source>
+            <translation>Delete group "%1"</translation>
+        </message>
+        <message>
+            <source>群组「%1」没删干净：已整个撤回</source>
+            <translation>Group "%1" could not be deleted completely: the whole deletion was rolled back</translation>
+        </message>
+        <message>
+            <source>已删除群组「%1」和里面的 %2 个工具：Ctrl+Z 一步撤回</source>
+            <translation>Deleted group "%1" and its %2 tools: Ctrl+Z undoes it in one step</translation>
+        </message>
+        <message>
+            <source>选中的工具都不在流程里</source>
+            <translation>None of the selected tools is in the flow</translation>
+        </message>
+        <message>
+            <source>删除 %1 个工具</source>
+            <translation>Delete %1 tools</translation>
+        </message>
+        <message>
+            <source>选中的 %1 个工具没删干净：已整个撤回</source>
+            <translation>The %1 selected tools could not all be deleted: the whole deletion was rolled back</translation>
+        </message>
+        <message>
+            <source>已删除 %1 个工具：Ctrl+Z 一步撤回</source>
+            <translation>Deleted %1 tools: Ctrl+Z undoes it in one step</translation>
+        </message>
+        <message>
+            <source>重命名群组</source>
+            <translation>Rename group</translation>
+        </message>
+        <message>
+            <source>群组名：</source>
+            <translation>Group name:</translation>
+        </message>
+        <message>
             <source>工位 %1 不在本机执行，无法编辑</source>
             <translation>Station %1 does not run on this machine and cannot be edited</translation>
         </message>
@@ -16794,6 +17036,10 @@ Rename anyway?</translation>
         <message>
             <source>写 PLC</source>
             <translation>Write PLC</translation>
+        </message>
+        <message>
+            <source>触发工位</source>
+            <translation>Trigger station</translation>
         </message>
         <message>
             <source>读 PLC</source>
@@ -20173,6 +20419,10 @@ Reference warning: %1</translation>
         <message>
             <source>%1（当前值，已不在流程里）</source>
             <translation>%1 (current value, no longer in the flow)</translation>
+        </message>
+        <message>
+            <source>%1（当前值，已不在方案里）</source>
+            <translation>%1 (current value, no longer in the solution)</translation>
         </message>
         <message>
             <source>当前身份不能改参数，请重新登录工程师账号</source>
@@ -24411,6 +24661,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Communication</translation>
         </message>
         <message>
+            <source>触发工位</source>
+            <translation>Trigger Station</translation>
+        </message>
+        <message>
+            <source>这一件跑到这里时，按同一件号让本机另一个软触发工位跑一轮</source>
+            <translation>When a part reaches this tool, another software-trigger station on this machine runs once with the same part number</translation>
+        </message>
+        <message>
+            <source>触发</source>
+            <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>联动</source>
+            <translation>chain</translation>
+        </message>
+        <message>
             <source>深度学习分类</source>
             <translation>DL Classification</translation>
         </message>
@@ -24606,12 +24876,24 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Condition</translation>
         </message>
         <message>
+            <source>默认</source>
+            <translation>Default</translation>
+        </message>
+        <message>
             <source>已停用</source>
             <translation>Disabled</translation>
         </message>
         <message>
             <source> · 已停用</source>
             <translation> · disabled</translation>
+        </message>
+        <message>
+            <source>群组 · %1 个工具 · 已停用</source>
+            <translation>Group · %1 tools · disabled</translation>
+        </message>
+        <message>
+            <source>群组 · %1 个工具</source>
+            <translation>Group · %1 tools</translation>
         </message>
         <message>
             <source>工具流程</source>
@@ -24646,12 +24928,48 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Reset zoom to 100%</translation>
         </message>
         <message>
+            <source>先 Ctrl+点选至少两个工具再组合</source>
+            <translation>Ctrl+click at least two tools first, then group them</translation>
+        </message>
+        <message>
+            <source>「%1」的「%2」</source>
+            <translation>"%2" of "%1"</translation>
+        </message>
+        <message>
+            <source>由 %1 触发</source>
+            <translation>Triggered by %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>组合</source>
+            <translation>Group</translation>
+        </message>
+        <message>
+            <source>删除选中的 %1 个</source>
+            <translation>Delete the %1 selected</translation>
+        </message>
+        <message>
             <source>插入工具</source>
             <translation>Insert tool</translation>
         </message>
         <message>
+            <source>取消组合</source>
+            <translation>Ungroup</translation>
+        </message>
+        <message>
             <source>重命名</source>
             <translation>Rename</translation>
+        </message>
+        <message>
+            <source>删除群组</source>
+            <translation>Delete group</translation>
+        </message>
+        <message>
+            <source>取消组合「%1」（有组外工具夹在成员中间，收不起来）</source>
+            <translation>Ungroup "%1" (a tool outside the group sits between its members, so it cannot be collapsed)</translation>
         </message>
         <message>
             <source>删除</source>
@@ -24762,6 +25080,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Right-click: make a later tool wait until this one has run</translation>
         </message>
         <message>
+            <source>默认 ⚡</source>
+            <translation>Default ⚡</translation>
+        </message>
+        <message>
+            <source>右键：条件不成立、没写条件或出错时跑哪个工具</source>
+            <translation>Right-click: which tool runs when the condition is false, not set, or fails</translation>
+        </message>
+        <message>
             <source>放在此处以创建连接（把结果页签上的 ▼ 拖进来）</source>
             <translation>Drop here to create a connection (drag the ▼ of a result tab here)</translation>
         </message>
@@ -24774,8 +25100,16 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(no other results)</translation>
         </message>
         <message>
-            <source>条件 ⚡</source>
-            <translation>Condition ⚡</translation>
+            <source>删除群组「%1」和里面的 %2 个工具（Ctrl+Z 一步撤回）</source>
+            <translation>Delete group "%1" and its %2 tools (Ctrl+Z undoes it in one step)</translation>
+        </message>
+        <message>
+            <source>群组</source>
+            <translation>Group</translation>
+        </message>
+        <message>
+            <source>条件 ✓</source>
+            <translation>Condition ✓</translation>
         </message>
         <message>
             <source>输入图：没连</source>
@@ -24822,6 +25156,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Disconnect "%2" of "%1"</translation>
         </message>
         <message>
+            <source>群组不能加触发：要改先取消组合（Ctrl+U）</source>
+            <translation>Groups cannot get triggers: ungroup first to change them (Ctrl+U)</translation>
+        </message>
+        <message>
             <source>加触发：等它跑完</source>
             <translation>Add trigger: wait for it</translation>
         </message>
@@ -24838,8 +25176,32 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Trigger: make it wait for this one</translation>
         </message>
         <message>
+            <source>不成立或出错时跑…</source>
+            <translation>Run when false or failed…</translation>
+        </message>
+        <message>
+            <source>条件成立时跑…</source>
+            <translation>Run when true…</translation>
+        </message>
+        <message>
             <source>快速信息</source>
             <translation>Quick info</translation>
+        </message>
+        <message>
+            <source>群组「%1」：%2 个工具（%3）</source>
+            <translation>Group "%1": %2 tools (%3)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>只露连到组外的参数与结果、各成员的常用数值，名字写「工具名.参数名」</source>
+            <translation>Shows only the parameters and results connected outside the group, plus each member's common values, named "tool.parameter"</translation>
+        </message>
+        <message>
+            <source>能改值、能断开 / 改接组外连接、能改名（F2）；不能加触发与参数——要改没露出来的，先取消组合（Ctrl+U）</source>
+            <translation>You can change values, disconnect or reconnect outside connections, and rename (F2); you cannot add triggers or parameters — to change what is not shown, ungroup first (Ctrl+U)</translation>
         </message>
         <message>
             <source>已停用：这一轮不跑</source>
@@ -24887,6 +25249,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>条件</source>
             <translation>Condition</translation>
+        </message>
+        <message>
+            <source>默认</source>
+            <translation>Default</translation>
         </message>
         <message>
             <source>触发</source>
@@ -25138,6 +25504,10 @@ Click → back to Live</translation>
             <translation>: %1</translation>
         </message>
         <message>
+            <source>触发工位 %1（件号 %2）</source>
+            <translation>Trigger station %1 (part %2)</translation>
+        </message>
+        <message>
             <source>未确认：%1</source>
             <translation>unconfirmed: %1</translation>
         </message>
@@ -25152,6 +25522,10 @@ Click → back to Live</translation>
         <message>
             <source>已发出</source>
             <translation>sent</translation>
+        </message>
+        <message>
+            <source>拦下，未触发</source>
+            <translation>intercepted, not triggered</translation>
         </message>
         <message>
             <source>拦下，未发送</source>
@@ -25196,6 +25570,10 @@ Click → back to Live</translation>
         <message>
             <source>试跑没有通信校验件（内部错误）</source>
             <translation>The trial run has no communication validator (internal error)</translation>
+        </message>
+        <message>
+            <source>试跑不触发别的工位</source>
+            <translation>trial runs never trigger other stations</translation>
         </message>
         <message>
             <source>试跑不读 PLC：通道 %1 地址 %2 共 %3 个字没有读——要读真值请打开「试跑真发」</source>
@@ -25625,6 +26003,17 @@ Click → back to Live</translation>
         <message>
             <source>按原方案重新启动失败：%1</source>
             <translation>Failed to restart the original recipe: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::vision::TriggerStationTool</name>
+        <message>
+            <source>没填目标工位</source>
+            <translation>No target station</translation>
+        </message>
+        <message>
+            <source>这个运行环境不能触发工位（没有宿主服务）</source>
+            <translation>This runtime cannot trigger stations (no host service)</translation>
         </message>
     </context>
 </TS>

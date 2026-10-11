@@ -45,7 +45,8 @@ ToolFlowLayout toolFlowLayout(const vision::Flow& flow);
 enum class ToolEdgeKind {
     Data,      // 数据：目标的引用参数读源的结果，或目标跟随基准且源是它的第一个前驱（实线）
     Trigger,   // 触发：只定先后（灰色虚线，源端空心小圆点）
-    Gate       // 条件门：源是条件节点，后面的只在条件放行时跑（橙色虚线，源端实心小圆点）
+    Gate,      // 条件门：源是条件节点，后面的只在条件放行时跑（橙色虚线，源端实心小圆点）
+    GateElse   // 20261011 ZJH Q2d：条件的默认支——条件不成立 / 出错 / 停用时跑（虚线，源端空心小圆点标「默认」）
 };
 // 20261011 ZJH 判一条边的种类。pRegistry 为空时取不到参数规格（缺省的输入图、基准跟随都认不出）：除条件门外一律算触发
 ToolEdgeKind toolEdgeKind(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const QString& strFrom, const QString& strTo);
@@ -74,8 +75,21 @@ struct RoutedEdge {
 // 20261011 ZJH 连线（设计 2.2）：数据线出在源框底边中点，触发 / 条件线出在底边右侧四分之一处；目标有多条入线时顶边上按源的横向位置排开落点；
 // 相邻行之间在通道里横走（同一通道里横段区间重叠的不同源各占一个高度，同源共用）；跨多行的走列外侧的绕行道（每条一道）。
 // 保证：每段横或竖、不穿过任何别的方框、同输入同输出
+// 20261011 ZJH Q2d：pKinds 非空时按它取边的种类（键「源\x1f目标」；收起群组后的边种类照原流程里的那条边，见 collapseGroups）
 QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const ToolFlowLayout& layout,
-                                  const ToolFlowMetrics& m);
+                                  const ToolFlowMetrics& m, const QHash<QString, ToolEdgeKind>* pKinds = nullptr);
+
+// 20261011 ZJH Q2d：群组在工具流程里收成一个点（MERLIC：群组显示成一摞，不管里面有几个工具都一样）
+inline constexpr const char* kToolGroupType = "__ToolGroup__";   // 收起后群组那个点的类型名（不是算子，只在视图里用）
+struct CollapsedFlow {
+    vision::Flow flow;                          // 收起后的流程：组外节点照旧，每个群组一个点（放在第一个成员的位置）
+    QHash<QString, QString> mapMemberToGroup;   // 成员 → 群组名
+    QHash<QString, ToolEdgeKind> mapKind;       // 收起后的边（「源\x1f目标」）→ 种类（原流程里第一条对应边的种类）
+    QHash<QString, QStringList> mapGroupMembers;  // 收起了的群组 → 成员（流程顺序）
+    QHash<QString, QString> mapBrokenMember;      // 20261011 ZJH Q2d 评审 B-I1：收不起来的群组（被别处的编辑弄得不凸）的成员 → 群组名
+};
+// 20261011 ZJH 组内的边不画、组外连到任一成员的边连到群组框（同一对端点只留一条）；没有群组、或收起来成环（手改坏的群组）时原样不收
+CollapsedFlow collapseGroups(const vision::Flow& flow, const vision::ToolRegistry* pRegistry);
 
 // 20261011 ZJH 全部方框与连线的外接矩形再加留白（视图的场景大小）
 QRectF toolFlowBounds(const ToolFlowLayout& layout, const QVector<RoutedEdge>& vecEdges, const ToolFlowMetrics& m);

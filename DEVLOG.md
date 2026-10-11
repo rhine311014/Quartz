@@ -2,6 +2,102 @@
 
 ## [2026-10-11]
 
+### 15:36 - Q2d 收尾：裁定入库、交接、Q2e 摸底
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2d-rulings.md`（新）, `docs/superpowers/research/2026-10-11-q2e-code-survey.md`（新）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q2d 的全部裁定（28 条）、延后的次要项（15 条）、评审修正记录（13 条）与两份整分支评审报告原文从执行台账抄进文档；交接文件叠一节 Q2d（全部完成、闸门：全目标干净重建 0 警告 0 错误、全量两遍 2876/2876、i18n 6207 / 0 / 0、节点健康 8 节点 PASS）；Q2e（新建装配工位 4 步向导）代码摸底入库
+- **关联功能**: Q2d 收尾、Q2e 准备
+
+### 15:14 - Q2d 评审修正：工具流程、工作区与群组
+- **修改文件**: `src/09界面/编辑器/FlowReorder.cpp`, `src/09界面/编辑器/FlowCommands.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestFlowReorder.cpp`, `src/tests/TestEdgeBranchCopies.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审（界面）修正，每条先写会红的用例：上移 / 下移越过条件的默认支后继时，原来按两端重建边，默认支静默变成条件支、撤销也回不来——换位计划带整条边并让新边继承分支标记，换边命令执行时现取整条旧边；被别处的编辑弄得不凸、收不起来的群组原来再也拆不掉——成员方框外描警告色虚线，右键与 Ctrl+U 给「取消组合」；双击群组框原来把选中整个清空；多选按 Del 原来只删单选的那一个——改成全删、一步撤回（右键「删除选中的 N 个」）；从工具库插入 / 粘贴的新工具名原来不避群组名，撞了群组会被静默解散；默认支那一列的卡片双击原来不切换；群组工作区的 × 提示原来写「删除这个工具」；补群组工作区最小宽度不随页签涨的守卫；这一轮新文字 9 条译文（6207 / 0 / 0）
+- **关联功能**: Q2d 收尾
+
+### 15:13 - Q2d 评审修正：触发工位与体检
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/NodeRefCheck.cpp`, `src/tests/TestStationTrigger.cpp`, `src/tests/TestNodeRefCheck.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审（引擎 / 数据）修正，每条先写会红的用例：目标工位正在等帧时再来一次软触发，原来输家会把件号和等帧截止盖掉（第 41 件的记录记成 42、每件都来触发时永远不超时）——判忙、写件号、置等帧位整段放进请求锁，忙的时候一个字节都不写；方案的触发检查改成列出全部问题、每条带不含节点名的身份键，改流程 / 改目标时按「改后有、改前没有」拦新问题（原来只比第一条的文字：已有一个问题时新的成环被放进方案，给出问题的节点改个名又被拦）；成环按强连通分量各算一处；新增「触发目标与本工位共用相机」的拒绝（触发会让这台相机再拍一张，本工位下一件拿到旧图）；体检里汇合读默认支那一头的说明原来写反了（应是「放行时读不到」）；补「触发工位挂在默认支上、条件放行时不触发」的用例
+- **关联功能**: Q2d 收尾
+
+### 14:40 - Q2d-T12 译文、术语与 ADR 0010
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0010-file-format-version-on-demand.md`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 群组相关 36 条界面文字译成英文（照 MERLIC 英文版叫 Group / Ungroup），全量 6198 条已译、0 未译、漏包中文 0 处；术语表加「默认支」「触发工位」「群组」三个词；ADR 0010 记下文件格式版本按需写（含默认支的方案写 2，其余写 1，配方永远写 1——老程序还能开没用新语义的方案）
+- **关联功能**: Q2d 收尾
+
+### 14:30 - Q2d-T11 群组在工作区里
+- **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/工具流程/ToolConnect.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolConnect.cpp`, `src/tests/TestToolFlowUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-group-ws.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 选中群组时工作区照 MERLIC 按群组出：只露跨边界的——成员的输入图 / 引用里读组外工具的（或标黄的）、各成员工作区本来露着的常用数值、组外在读或「+」加过的结果，名字写「工具名.参数名」；前序 / 后续 / 触发卡片只连组外、同一处只留一张；能改值（写到成员）、能断开 / 改接组外连接（候选只给组外、且不会让组外工具夹到成员中间），不能加触发与参数，状态栏不写耗时；点群组时画布选拓扑序最后一个有图的成员；工作区上的 × 删群组。顺带修掉 Q2b 两个隐患（群组截图照出来的）：重建后同名旧页签还没删，弧线落到面板左角、行内输入框开在藏着的页签上；工作区露着时重建，新页签是排队显示的，各排高度量矮、页签被裁掉
+- **关联功能**: Q2d 群组
+
+### 14:08 - Q2d-T10 群组在工具流程里
+- **修改文件**: `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/EditorKeys.h`, `src/01视觉内核/FlowGroups.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestFlowGroups.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-group.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工具流程把群组收成一个三层叠的方框（组内连线不画、组外连线改连群组框、线的种类照原来那条；收起来会成环的群组照原样画成员）；Ctrl+点多选、Ctrl+G 组合、Ctrl+U 取消组合、F2 改群组名、Del 删群组（连成员一起删，一步撤回）；右键「组合」不能组时灰掉并说原因；群组框的状态取成员里最坏的、全部没执行才打斜纹；搜成员名会选中它所在的群组；点群组框时画布选它的第一个成员。组合 / 取消 / 改名只走版面同步，不停线重建。顺带修掉 T9 的漏洞：凸性改按已有群组收起后的图算（两个各自凸的群组可能互为上下游）
+- **关联功能**: Q2d 群组
+
+### 13:48 - Q2d-T9 群组的数据与草稿编辑
+- **修改文件**: `src/01视觉内核/FlowGroups.h/.cpp`（新）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/Solution.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/tests/TestFlowGroups.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 群组放在流程的 extra（groups：名字 + 成员），纯函数管规则：至少两个、成员都在、不套组、名字不撞节点与别的群组、凸（两个成员之间的路不经过组外工具，MERLIC「组合会丢连接就不让组」）；读入时修掉坏的；草稿改名 / 删节点时成员名跟着走（剩一个解散），删节点命令拍群组快照、撤销整份放回；节点不能改成群组的名字；新的群组命令一步可撤销；只改群组不算结构变（不停线重建），版面同步把群组一并抄进方案
+- **关联功能**: Q2d 群组
+
+### 13:41 - Q2d-T8 触发工位的界面
+- **修改文件**: `src/09界面/运行画面/PropertyModel.cpp`, `src/09界面/主题/ToolCatalog.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestPropertyModel.cpp`, `src/tests/TestStationTrigger.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 属性表里触发工位的「目标工位」改成下拉（本方案其它工位，首项未指定，当前值不在方案里也留着）；工具库「逻辑」类加触发工位；被触发的工位在工具流程顶上写「由「A」的「X」触发」，点了走用户换工位那条路切过去并选中那个节点；没填目标不再算方案级错误（刚插进来的就是空的，原先应用被拒、草稿一直脏着），改为体检提醒；Q2d 至此的新串全部译成英文
+- **关联功能**: Q2d 跨工位触发
+
+### 13:24 - Q2d-T7 内置工具「触发工位」
+- **修改文件**: `src/01视觉内核/TriggerStationTool.h/.cpp`（新）, `src/01视觉内核/BuiltinTools.h/.cpp`（新）, `src/01视觉内核/abi/ICommAccess.h`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/07适配层/TrialComm.h/.cpp`, `src/05主从/LinkConfig.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestStationTrigger.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新内置工具「触发工位」：跑到它时按本件件号软触发本机另一个工位；通信访问接口尾部追加带缺省实现的 triggerStation（不升插件 ABI）；装配层给每个工位一个通信访问（读写发照转通道池，触发时按名字现查目标、带上调用方这一轮的件号）；试跑只记「本来要触发谁」；方案检查（没填 / 自己 / 不在 / 不在本机 / 装配工位 / 非软触发 / 成环）在改流程、改目标、装配、设备窗口四处拦，只拦这次改动带进来的新问题；主从里只在主站跑；组合根与无头注册内置工具
+- **关联功能**: Q2d 跨工位触发
+
+### 13:08 - Q2d-T6 默认支的界面
+- **修改文件**: `src/09界面/工具流程/ToolFlowGeometry.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolFlowUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-else-branch.png`（新）
+- **修改类型**: 修改 / 新增
+- **修改内容**: 工具流程里默认支从条件框底边左四分之一处出（条件支右四分之一处），自成一组走线，橙色虚线、源端空心圆点标「默认」；工作区里条件工具下沿「条件 ✓」「默认 ⚡」两个分支页签并排，各挂各的后续卡片、各自右键菜单（连到谁 / 断开），弧线连到各自页签；输入触发菜单不拆默认支；编辑器接两个分支信号
+- **关联功能**: Q2d 条件的默认支
+
+### 13:01 - Q2d-T5 编辑器能连默认支
+- **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`, `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestToolConnect.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 条件的分支候选（去掉自己与上游、同一支已连的；另一支连着的可改挂）；边的种类加 GateElse（按边上的标记判）；工作区模型两支分列（条件 / 默认），默认支后面工具的输入触发卡片写「默认」；画布 connectBranch（新连或原位改挂，一步可撤销）；编辑器 addBranch / removeBranch，触发菜单不拆默认支
+- **关联功能**: Q2d 条件的默认支
+
+### 12:53 - Q2d-T4 默认支在各处副本里不丢
+- **修改文件**: `src/01视觉内核/FlowDiff.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/05主从/LinkConfig.cpp`, `src/09界面/编辑器/FlowClipboard.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/tests/TestEdgeBranchCopies.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 审计差异的边键带「（默认）」；试跑拓扑键带默认支标记（改挂默认支要重建实例）；主从流程指纹只在有默认支时带 branch（老方案指纹逐位不变）；剪贴板编码 / 解码 / 粘贴带分支；撤销「断开」原样放回整条边；草稿模型加分支读写（默认支只能从条件连出）与「改分支」撤销命令，连线命令可带分支
+- **关联功能**: Q2d 条件的默认支
+
+### 12:47 - Q2d-T3 体检认默认支
+- **修改文件**: `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/Flow.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`
+- **修改类型**: 修改
+- **修改内容**: 门的出口点名收进 Flow.h（gateExitPoint / parseGateExitPoint，引擎与体检共用）；编辑期体检的支配集按拆门图逐边算，汇合读分支改看门的出口点——if / else 两支汇合后读其中一支的数据报错（原先漏报、运行时每件配置错），默认支里读同一支不报；连出默认支的门不算孤门（它不放行的件有默认支接住），不再提醒判定 / 发送收不到数据
+- **关联功能**: Q2d 条件的默认支
+
+### 12:44 - Q2d-T2 引擎认默认支
+- **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/tests/TestCondElse.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 实例记下每个节点经默认支连来的门；一轮里在关门集合之外再记放行集合；首个活前驱、OR 汇合、不适用原因、区内基准接力统一按边取活（默认支在门放行时不活、普通边在门关着时不活）；输出节点的支配点按「拆门图」算（门·条件 / 门·默认两个出口点），只挂在默认支上的 PLC 写在条件放行时不跑、if / else 汇合后的照跑；同源条件组里有默认支就不判落空；新原因「条件成立，默认支不走」
+- **关联功能**: Q2d 条件的默认支
+
+### 12:33 - Q2d-T1 默认支的数据与格式版本
+- **修改文件**: `src/01视觉内核/Flow.h/.cpp`, `src/01视觉内核/FileFormat.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/tests/TestFlowBranch.cpp`（新）, `src/tests/TestRecipeDoc.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 边加分支标记 strBranch（"else" = 条件的默认支），JSON 键 branch 只在非空时写；校验拒非条件节点连出默认支、认不出的分支名、同一对节点既是条件支又是默认支；文件格式版本升到 2，但写出按内容要的最低版本（有默认支 2，没有 1），配方文件一律写 1——老程序照旧能开不含默认支的新文件
+- **关联功能**: Q2d 条件的默认支
+
+### 12:24 - Q2d 设计与计划
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2d-merlic-edit-design.md`, `docs/superpowers/plans/2026-10-11-q2d-merlic-edit.md`
+- **修改类型**: 新增
+- **修改内容**: Q2d「MERLIC 式编辑」设计与 12 个任务的实施计划：条件的「默认」支（引擎按放行 / 关门集合取活、支配点拆门、落空遇默认支不判、格式版本按需写 2）、内置工具「触发工位」（ICommAccess 尾部追加、试跑只记录、装载前拒成环与自触发）、群组（Flow.extra 里的显示单位、凸性、多选 Ctrl+G / Ctrl+U、工作区只露跨边界连接器）；4 步向导拆到 Q2e
+- **关联功能**: 路线 Q2（MERLIC 式编辑：触发器连接器、群组）
+
 ### 12:22 - Q2c 收尾：裁定入库与交接
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2c-rulings.md`, `docs/superpowers/research/2026-10-11-q2d-code-survey.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改
