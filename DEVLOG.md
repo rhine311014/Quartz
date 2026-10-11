@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 18:16 - Q2e 收尾：闸门与裁定入库
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2e-rulings.md`（新）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增
+- **修改内容**: 终闸（e88b27a 之上）：全目标干净重建 0 警告 0 错误、全量两遍 2914/2914、i18n 6382 / 0 / 0、节点健康 8 个节点 PASS。台账裁定（任务中 16 条、评审搁置项 13 条）、评审修正 10 项、延后次要项 11 条与 PLC 新错误码 16 的说明导出到 Q2e 裁定文档；HANDOFF 叠放新一节（下一步 Q3 A 面）
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 17:54 - Q2e 整分支评审修正
 - **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.cpp`, `AssemblyDef.cpp`, `AsmCreate.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `AsmWizardModel.h/.cpp`, `AsmWizardHooks.h`, `src/09界面/编辑器/EditorToolBar.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmTrigger` / `TestAsmCreate` / `TestAsmAssembler` / `TestAsmUi`
 - **修改类型**: 修改
