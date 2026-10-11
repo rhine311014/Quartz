@@ -64,6 +64,7 @@
 #include "RailBar.h"             // 左栏（切工位）
 #include "RunWindow.h"           // 被测：运行画面
 #include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
+#include "ManualPickBar.h"       // 20261011 ZJH Q3 评审修正 B-1：手动选点提示条露没露
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
@@ -1809,12 +1810,12 @@ struct TplStatusRig {
 };
 
 // 20261011 ZJH 一件记录：「定位」节点找到 / 没找到
-RecordView tplRecord(bool bFound) {
+RecordView tplRecord(bool bFound, const QString& strNode = QStringLiteral("定位")) {
     RecordView v;
     v.strStation = kPlain;
     auto pPack = std::make_shared<qv::DisplayPack>();
     qv::NodeBrief b;
-    b.strNode = QStringLiteral("定位");
+    b.strNode = strNode;
     b.bOk = bFound;
     b.status = bFound ? quartz::abi::ToolStatus::Ok : quartz::abi::ToolStatus::NotFound;
     pPack->nodes << b;
@@ -1858,6 +1859,68 @@ int scenarioTplStatus() {
     QSignalSpy spy(pTpl, &TemplateStatusPanel::editRequested);
     expect(pTpl->activateRow(0), "double-click the row");
     expect(spy.count() == 1 && spy.at(0).at(0).toString() == kPlain && spy.at(0).at(1).toString() == QStringLiteral("定位"), "edit intent names the station and node");
+    pump(300);
+    // 20261011 ZJH Q3 评审修正 R-1：工作台给工位加一个模板节点（改了就生效 → onFlowChanged）→ 它的连续失败也数
+    qv::StationDef* pSt = pRig->sol.station(kPlain);
+    expect(pSt != nullptr, "station found");
+    if (!pSt) return 1;
+    qv::FlowNode n2;
+    n2.strName = QStringLiteral("定位2");
+    n2.strType = QStringLiteral("ShapeMatch");
+    pSt->flow.nodes << n2;
+    pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("定位2")};
+    pRig->pWin->onFlowChanged(kPlain);
+    pump(200);
+    for (int i = 0; i < 3; ++i) pRig->pWin->noteTemplateRecord(tplRecord(false, QStringLiteral("定位2")));
+    expect(pRig->pWin->templateFailStreak(kPlain, QStringLiteral("定位2")) == 3, "a template node added by a flow edit is counted",
+           QString::number(pRig->pWin->templateFailStreak(kPlain, QStringLiteral("定位2"))));
+    // 20261011 ZJH Q3 评审修正 X-1：接上模板制作页；操作员双击红行 → 要改参数权限 → 提权（登录框里登录工程师 → 换人 → 按新身份重摆面板、
+    // 面板行缓存换新）→ 之后照样以这个工位开精简态、审计记对工位（入口的工位名不许是指向面板行缓存的引用）
+    TemplatePageHooks h;
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto pF = std::make_shared<quartz::abi::Frame>();
+        pF->hoImage = tplGrayImage(80);
+        return pF;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261011 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);
+    pRig->pWin->setTemplatePage(pPage);
+    pump(300);
+    StationGrid* pGrid = pRig->pWin->findChild<StationGrid*>();
+    expect(pGrid && pGrid->templateButtonShown(kPlain), "station with template nodes shows the button");
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(300);
+    PermGuard::instance().setElevateFn([](Capability) {
+        PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261011 ZJH 登录框里登录成功：发 userChanged
+        return true;
+    });
+    pTpl->refreshNow();
+    pump(100);
+    expect(pTpl->rowCount() >= 1, "rows present before the double-click", QString::number(pTpl->rowCount()));
+    expect(pTpl->activateRow(0), "operator double-clicks the first row");
+    pump(600);
+    expect(pRig->pWin->inPlaceTemplateStation() == kPlain, "in-place template opened for the right station after logging in", pRig->pWin->inPlaceTemplateStation());
+    expect(auditCount(QStringLiteral("生产态改模板/") + kPlain) == 1, "the opening is audited with the right station");
+    PermGuard::instance().setElevateFn({});
+    pRig->pWin->closeInPlaceTemplate();
+    pump(300);
+    // 20261011 ZJH Q3 评审修正 R-1：删光这个工位的模板节点（onFlowChanged）→ 格子不再露「改模板」
+    pSt = pRig->sol.station(kPlain);
+    if (!pSt) return 1;
+    QVector<qv::FlowNode> vecKeep;
+    for (const qv::FlowNode& n : pSt->flow.nodes) {
+        if (n.strType != QStringLiteral("ShapeMatch")) vecKeep << n;
+    }
+    pSt->flow.nodes = vecKeep;
+    pSt->flow.edges.clear();
+    pRig->pWin->onFlowChanged(kPlain);
+    pump(200);
+    expect(pGrid && !pGrid->templateButtonShown(kPlain), "removing the station's template nodes hides its button");
     expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
     return g_nFails == 0 ? 0 : 1;
 }
@@ -1945,6 +2008,25 @@ int scenarioAFace2() {
     expect(pGrid->clickTemplateButton(strPos), "open again");
     pump(300);
     expect(pRig->pWin->inPlaceTemplateStation() == strPos, "opened again");
+    // 20261011 ZJH Q3 评审修正 B-1：精简态开着时 PLC 来了手动选点请求 → 自动收起、提示条露出来（盖着的话请求会静默超时、这一件按失败）
+    AlignManualPickPrompt prompt;
+    prompt.nId = 7;
+    prompt.strWorkstation = QStringLiteral("WS1");
+    prompt.strStation = strPos;
+    prompt.strNode = QStringLiteral("Mark");
+    prompt.nTimeoutMs = 30000;
+    pRig->pWin->beginManualPick(prompt);
+    pump(300);
+    expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && !pPage->productionMode(), "a manual pick request collapses the in-place template page");
+    expect(pRig->pWin->manualPickBar() && pRig->pWin->manualPickBar()->isVisible(), "the manual pick bar is visible");
+    expect(pGrid->clickTemplateButton(strPos), "click the template button while the pick is pending");
+    pump(300);
+    expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && pRig->pWin->manualPickBar()->isVisible(), "cannot open the template page while a manual pick is pending");
+    pRig->pWin->withdrawManualPick(7);
+    pump(300);
+    expect(pGrid->clickTemplateButton(strPos), "open once more after the pick");
+    pump(300);
+    expect(pRig->pWin->inPlaceTemplateStation() == strPos, "opened once more");
     pRig->enterSetup();
     expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && !pPage->productionMode(), "switching to setup collapses it");
     expect(pCtl->stationFilter().isEmpty(), "filter cleared after switching to setup");

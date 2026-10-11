@@ -124,16 +124,27 @@ bool sameAsFactory(const ScreenLayout& layout, const ScreenLayout& factory) {
     return true;   // 20261011 ZJH 一块不差
 }
 
+// 20261011 ZJH Q3 评审修正 M-3：Q3 之前的检测出厂（统计在右下可见；模板状态、装配看板那时没有，读回时按出厂位置补成隐藏）。
+// 升级前在「界面」里没动过就点了确定的现场，文件读回来就是这一份——它也是「没被人改过的出厂」
+ScreenLayout legacyFactoryLayout() {
+    ScreenLayout layout = ScreenLayout::defaultLayout();
+    layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
+    layout.setVisible(QLatin1String(PanelId::kStats), true);
+    return layout;
+}
+
 }   // namespace
 
 LayoutSet adaptLayoutSetToSolution(const LayoutSet& set, bool bAssembly) {
     const ScreenLayout insp = ScreenLayout::defaultLayout();           // 20261011 ZJH 检测出厂
     const ScreenLayout asmL = ScreenLayout::defaultAssemblyLayout();   // 20261011 ZJH 装配出厂
-    const ScreenLayout& from = bAssembly ? insp : asmL;   // 20261011 ZJH 这一方向要换掉的那套
-    const ScreenLayout& to = bAssembly ? asmL : insp;     // 20261011 ZJH 换成的那套
+    const ScreenLayout legacy = legacyFactoryLayout();                // 20261011 ZJH Q3 评审修正 M-3：Q3 之前的检测出厂
+    const ScreenLayout& to = bAssembly ? asmL : insp;                 // 20261011 ZJH 换成的那套
     LayoutSet out = set;   // 20261011 ZJH 人改过的原样
     for (const Screen s : {Screen::Operator, Screen::Engineer}) {   // 20261011 ZJH 两套画面各自看
-        if (sameAsFactory(set.layoutFor(s), from)) out.setLayout(s, to);
+        const ScreenLayout& cur = set.layoutFor(s);
+        // 20261011 ZJH 三套出厂（检测 / 装配 / Q3 之前的检测）任一套一模一样 = 没被人改过 → 换成方案对应的那套
+        if (sameAsFactory(cur, insp) || sameAsFactory(cur, asmL) || sameAsFactory(cur, legacy)) out.setLayout(s, to);
     }
     return out;
 }

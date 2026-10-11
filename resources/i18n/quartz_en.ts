@@ -22645,6 +22645,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Manual pick withdrawn (alignment engine timed out or stopped): the command replied search failure to the PLC</translation>
         </message>
         <message>
+            <source>来了手动选点请求：现场改模板已收起（没训练的改动留在草稿里）</source>
+            <translation>A manual pick request arrived: the on-site template fix was closed (untrained changes stay in the draft)</translation>
+        </message>
+        <message>
             <source>这一格还没有画面：等待失败那一帧或放弃</source>
             <translation>This tile has no image yet: wait for the failed frame or abandon</translation>
         </message>
@@ -22691,6 +22695,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>这里没有模板制作页，改不了模板</source>
             <translation>There is no template page here; templates cannot be changed</translation>
+        </message>
+        <message>
+            <source>正在等手动选点：先把选点做完，再改模板</source>
+            <translation>A manual pick is pending: finish the pick first, then change the template</translation>
         </message>
         <message>
             <source>改模板要能改参数：需要工程师或管理员登录</source>

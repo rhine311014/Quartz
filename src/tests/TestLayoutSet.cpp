@@ -173,3 +173,32 @@ TEST_CASE("Q3-T3 adaptLayoutSetToSolution：没改过的出厂随方案换（两
     REQUIRE(e.layoutFor(Screen::Operator).toJson() != jsInsp);   // 20261011 ZJH 顺序确实不同（逐字比 JSON 认不出）
     CHECK(adaptLayoutSetToSolution(e, true).layoutFor(Screen::Operator).toJson() == jsAsm);
 }
+
+// 20261011 ZJH Q3 评审修正 M-3：升级前存的「没改过的旧出厂」（统计可见、文件里没有模板状态 / 装配看板）读回后也认作出厂
+TEST_CASE("Q3 review M-3 旧出厂布局文件读回后认作出厂：纯检测换成新检测出厂、有装配工位换成装配出厂；旧出厂上动过一处的不动") {
+    // 20261011 ZJH 旧出厂（Q3 之前）：统计在右下可见；模板状态、装配看板那时还没有——从 JSON 里抠掉，读回时按出厂位置补成隐藏
+    ScreenLayout old = ScreenLayout::defaultLayout();
+    old.setVisible(QLatin1String(PanelId::kTplStatus), false);
+    old.setVisible(QLatin1String(PanelId::kStats), true);
+    QJsonObject js = old.toJson();
+    QJsonArray arrOld;
+    for (const QJsonValue& v : js.value(QStringLiteral("panels")).toArray()) {
+        const QString strId = v.toObject().value(QStringLiteral("id")).toString();
+        if (strId == QLatin1String(PanelId::kTplStatus) || strId == QLatin1String(PanelId::kAsmBoard)) continue;
+        arrOld.push_back(v);
+    }
+    js.insert(QStringLiteral("panels"), arrOld);
+    QString strErr;
+    const LayoutSet set = LayoutSet::fromJson(js, &strErr);   // 20261011 ZJH 单份旧格式：两套都取它
+    REQUIRE(strErr.isEmpty());
+    CHECK(adaptLayoutSetToSolution(set, false).layoutFor(Screen::Operator).toJson() == ScreenLayout::defaultLayout().toJson());
+    CHECK(adaptLayoutSetToSolution(set, false).layoutFor(Screen::Engineer).toJson() == ScreenLayout::defaultLayout().toJson());
+    CHECK(adaptLayoutSetToSolution(set, true).layoutFor(Screen::Operator).toJson() == ScreenLayout::defaultAssemblyLayout().toJson());
+    // 20261011 ZJH 旧出厂上动过一处（判定块缩成 1 行）：人改过，不动
+    ScreenLayout oldMoved = ScreenLayout::fromJson(js, &strErr);
+    REQUIRE(strErr.isEmpty());
+    REQUIRE(oldMoved.place(QLatin1String(PanelId::kVerdict), 9, 0, 3, 1));
+    LayoutSet set2;
+    set2.setLayout(Screen::Operator, oldMoved);
+    CHECK(adaptLayoutSetToSolution(set2, true).layoutFor(Screen::Operator).toJson() == oldMoved.toJson());
+}

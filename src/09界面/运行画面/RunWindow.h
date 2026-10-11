@@ -293,7 +293,8 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     void noteTemplateRecord(const quartz::ui::RecordView& v);
     int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
     // ---- 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产态才接；过改参数权限与方案口令、记审计，模板制作页精简态盖住第 0–8 列 ----
-    void openInPlaceTemplate(const QString& strStation, const QString& strNode);   // 20261011 ZJH strNode 空 = 选这个工位第一条
+    // 20261011 ZJH Q3 评审修正 X-1：按值传——入口信号带的是面板行缓存 / 格子成员里的字符串，过权限时（提权登录 → 换人 → 面板重摆、行缓存换新）引用会悬空
+    void openInPlaceTemplate(QString strStation, QString strNode);   // 20261011 ZJH strNode 空 = 选这个工位第一条
     void closeInPlaceTemplate();                                                    // 20261011 ZJH 收起（切调机态、换人、换型时自动）
     QString inPlaceTemplateStation() const { return m_strTplInPlace; }              // 20261011 ZJH 正在现场改的工位（空 = 没开）
 
@@ -649,7 +650,7 @@ private:
     void refreshTemplateWatch();                       // 20261011 ZJH 计数器关注的节点 = 方案的模板条目（不读盘）
     void notifyTemplatesChanged();                     // 20261011 ZJH 模板改了（训练 / 撤回 / 参数写了 / 换型）：两块面板重算
     bool solutionHasAssembly() const;                  // 20261011 ZJH 方案里有没有装配工位（出厂布局按它换）
-    void openAsmTraceRun(const QString& strStation, quint64 nRunSeq);   // 20261011 ZJH 看板双击最近触发：切调机态看那一轮的工步
+    void openAsmTraceRun(QString strStation, quint64 nRunSeq);   // 20261011 ZJH 看板双击最近触发：切调机态看那一轮的工步（Q3 评审修正 X-1：按值传）
     QString m_strTplInPlace;                           // 20261011 ZJH Q3-T6 正在现场改模板的工位（空 = 没开）
     void refreshTemplateButtons();                     // 20261011 ZJH Q3-T6 有模板条目的工位格子露「改模板」
     // ---- 20261007 ZJH BV 对位 P2-5b ----

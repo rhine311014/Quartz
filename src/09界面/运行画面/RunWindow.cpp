@@ -280,11 +280,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     const auto fnStreak = [this](const QString& strStation, const QString& strNode) { return m_tplFails.streak(strStation, strNode); };
     m_pAsmDashboard->setStreakFn(fnStreak);
     m_pTplStatus->setStreakFn(fnStreak);
-    connect(m_pAsmDashboard, &AsmDashboard::traceJumpRequested, this, &RunWindow::openAsmTraceRun);
+    // 20261011 ZJH Q3 评审修正 X-1 / S-1：入口一律排队连接——参数在发信号那一刻拷进事件，打开动作在双击回调返回之后才做（不在发信号的控件自己的信号里重摆它）
+    connect(m_pAsmDashboard, &AsmDashboard::traceJumpRequested, this, &RunWindow::openAsmTraceRun, Qt::QueuedConnection);
     // 20261011 ZJH Q3-T6 现场改模板的三个入口：格子「改模板」、模板状态双击一行、看板模板行双击
-    connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strStation) { openInPlaceTemplate(strStation, QString()); });
-    connect(m_pTplStatus, &TemplateStatusPanel::editRequested, this, &RunWindow::openInPlaceTemplate);
-    connect(m_pAsmDashboard, &AsmDashboard::templateEditRequested, this, &RunWindow::openInPlaceTemplate);
+    connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strStation) { openInPlaceTemplate(strStation, QString()); }, Qt::QueuedConnection);
+    connect(m_pTplStatus, &TemplateStatusPanel::editRequested, this, &RunWindow::openInPlaceTemplate, Qt::QueuedConnection);
+    connect(m_pAsmDashboard, &AsmDashboard::templateEditRequested, this, &RunWindow::openInPlaceTemplate, Qt::QueuedConnection);
     // 20260914 ZJH 这些部件从此由 m_pPanelGrid 摆放。先统统认作它的孩子，applyPanels 只改格子位置与显隐
     for (QWidget* w : {static_cast<QWidget*>(m_pRail), static_cast<QWidget*>(m_pNav),
                        static_cast<QWidget*>(m_pGrid), static_cast<QWidget*>(m_pVerdict),
@@ -1694,6 +1695,7 @@ void RunWindow::refreshRecipeCombo() {
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
     if (bSetup) closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：切调机态 → 现场改模板收起（模板制作页回到调机那一页的样子）
+    if (!bSetup) notifyTemplatesChanged();   // 20261011 ZJH Q3 评审修正 R-1 保险：回生产态时按方案现算关注集与「改模板」按钮（调机态里改的不一定都经 onFlowChanged）
     // 20260925 ZJH A5b：进调机态拍快照，回生产态比增量，**只提醒这次新停用的节点**。
     // 长期停着的那几个不提：用户方案常年停 7 个，每次开线都念一遍，第三次起就没人看了。
     // 不弹框、不拦开线——只在底栏说一句；停用本身是合法操作，要防的只是"忘了勾回来"
@@ -2288,6 +2290,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
     m_pFooter->showHint(tr("工位 %1 流程已更新").arg(strStation), 4000);
+    notifyTemplatesChanged();   // 20261011 ZJH Q3 评审修正 R-1：模板节点可能加了 / 删了——连续失败的关注集、格子「改模板」、两块面板跟上
 }
 
 void RunWindow::reloadStations(const QString& strHint, const QString& strKeepStation) {
@@ -3099,6 +3102,10 @@ void RunWindow::refreshManualPick() {
         return;
     }
     disarmManualPick();                       // 20261007 ZJH 换了队头：先把上一个的点选与冻结撤掉
+    if (!m_strTplInPlace.isEmpty()) {         // 20261011 ZJH Q3 评审修正 B-1：现场改模板盖着网格——提示条与那一格都在网格里，收起来让人看得见（盖着会静默超时、这一件按失败）
+        closeInPlaceTemplate();
+        m_pFooter->showHint(tr("来了手动选点请求：现场改模板已收起（没训练的改动留在草稿里）"), 6000);
+    }
     m_nPickShownId = p->nId;                  // 20261007 ZJH 记下摆的是哪一次
     const AlignManualPickPrompt prompt = *p;  // 20261007 ZJH 拷一份（下面的动作可能改队列）
     const QString strStation = prompt.strStation;   // 20261007 ZJH 该位置的工位
@@ -3340,7 +3347,7 @@ bool RunWindow::solutionHasAssembly() const {
                        [](const vision::StationDef& st) { return vision::isAssemblyStation(st); });   // 20261011 ZJH 有一个就算
 }
 
-void RunWindow::openAsmTraceRun(const QString& strStation, quint64 nRunSeq) {
+void RunWindow::openAsmTraceRun(QString strStation, quint64 nRunSeq) {
     // 20261011 ZJH 同顶栏进调机：要「进入调机」能力（操作员弹登录框提权）与方案口令；有一道没过就留在生产态
     const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
     if (!bInSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
@@ -3380,13 +3387,17 @@ void RunWindow::refreshTemplateButtons() {
     m_pGrid->setTemplateStations(setStations);
 }
 
-void RunWindow::openInPlaceTemplate(const QString& strStation, const QString& strNode) {
+void RunWindow::openInPlaceTemplate(QString strStation, QString strNode) {
     if (!m_pTemplatePage || strStation.isEmpty()) {   // 20261011 ZJH 没接模板制作页（无头 / 测试宿主）
         m_pFooter->showHint(tr("这里没有模板制作页，改不了模板"), 3000);
         return;
     }
     if (AppMode::instance().mode() != AppMode::Mode::Run) {   // 20261011 ZJH 调机态：走调机那一页（同工作台的训练统一入口）
         showTemplatePage(strStation, strNode, static_cast<int>(TplTool::Box));
+        return;
+    }
+    if (m_pickQueue.hasCurrent()) {   // 20261011 ZJH Q3 评审修正 B-1：手动选点在等人——精简态会把提示条与那一格一起盖住，先处理选点
+        m_pFooter->showHint(tr("正在等手动选点：先把选点做完，再改模板"), 4000);
         return;
     }
     // 20261011 ZJH 改参数权限（操作员点了弹登录框提权）→ 方案口令；有一道没过就什么都不动
