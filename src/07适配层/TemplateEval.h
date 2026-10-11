@@ -1,0 +1,106 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2c-T7：模板制作页的离线评估与回测作业（设计 §6.2–6.3）。
+//
+// 评估 = 在工位现行流程的拷贝上、拿一张图跑到目标节点、取分数。拷贝里做三件事（prepareEvalFlow）：
+//   ① 目标节点换上要试的参数（候选建模键 / 压低的门限 / BV 限定品种与槽 / 画卡尺框）；
+//   ② 全部图像源改成相机来源——文件 / 文件夹来源根本不读传进来的帧（ImageSourceTool）；
+//   ③ 其余一个字不动（上游预处理、定位照样跑，候选看到的输入图与产线同口径）。
+// 执行器是专用的（不用编辑器、图集那两个，它们一跑完会把统计灌给别的面板），在回测作业自己的线程上同步跑；
+// 界面线程只投请求、收信号。ITemplateEvaluator 是接口：控制器用例给假的，产线给 LocalTemplateEvaluator。
+// 回测顺序：先候选跑训练图（候选在这一步训出模型、写在候选主干下）→ 线上版本跑各张样本 → 候选跑各张样本；
+// 判据在 BacktestJudge（纯函数），本类只收集分数。停止在两张之间生效。
+// ============================================================================
+#include "BacktestJudge.h"     // BacktestInputs / BacktestSample / EvalOutcome
+#include "Flow.h"              // vision::Flow
+#include "LocalFlowRunner.h"   // LocalFlowRunner / RecordView
+
+#include <HalconCpp.h>
+#include <QObject>
+#include <QStringList>
+#include <QVariantMap>
+#include <atomic>
+#include <memory>
+
+class QThread;
+
+namespace quartz::vision {
+class ToolRegistry;
+}
+
+namespace quartz::ui {
+
+// 20261011 ZJH 一次评估要跑什么
+struct EvalTarget {
+    vision::Flow flow;            // 工位现行流程（拷贝；prepareEvalFlow 在它上面改）
+    QString      strStation;      // 工位
+    QString      strNode;         // 目标节点（跑到它为止）
+    QString      strCalibration;  // 工位的标定文件（与产线同一份；空 = 没标定）
+    QVariantMap  overrides;       // 目标节点要换上的参数
+    QString      strScoreKey = QStringLiteral("score");   // 单实例分数字段
+    QString      strScoresKey;    // 多实例分数字段（空 = 没有）
+    double       dThreshold = 0.5;   // 判「找到」的门限（分数 ≥ 它）
+};
+
+// 20261011 ZJH 流程拷贝：目标节点换参、全部图像源改相机来源
+vision::Flow prepareEvalFlow(const vision::Flow& flow, const QString& strNode, const QVariantMap& overrides);
+
+// 20261011 ZJH 评估器接口（在调用线程上同步跑）
+class ITemplateEvaluator {
+public:
+    virtual ~ITemplateEvaluator() = default;
+    virtual EvalOutcome evaluate(const EvalTarget& target, const HalconCpp::HImage& hoImage) = 0;
+};
+
+// 20261011 ZJH 产线用的评估器：自带一个本地执行器，runSync 在调用线程（回测作业的线程）上跑；第一次跑时给这条线程设 HALCON 线程预算
+class LocalTemplateEvaluator : public ITemplateEvaluator {
+public:
+    explicit LocalTemplateEvaluator(const vision::ToolRegistry& registry);
+    EvalOutcome evaluate(const EvalTarget& target, const HalconCpp::HImage& hoImage) override;
+
+private:
+    LocalFlowRunner m_runner;   // 专用执行器（实例按拓扑缓存，换参只 applyParams）
+};
+
+// 20261011 ZJH 一次回测的输入
+struct BacktestRequest {
+    bool               bHasOnline = false;   // 有没有线上版本（没有 = 首次训练，不跑线上那一批）
+    EvalTarget         online;               // 线上版本（工位现行参数）
+    EvalTarget         candidate;            // 候选
+    HalconCpp::HImage  hoTrain;              // 训练图
+    QString            strTrainLabel;        // 训练图来源（给人看）
+    QStringList        lstSamples;           // 样本图（绝对路径，新到旧）
+    QVariantMap        roi;                  // 候选模型框（解释失败原因用）
+    bool               bHasMask = false;     // 候选有没有掩模
+    HalconCpp::HRegion hoMask;               // 候选掩模
+    QString            strWhat;              // 找的是什么（「Mark」「工件」）
+    QString            strSampleNote;        // 20261011 ZJH Q2c 评审 F13：样本的来历（交给判据写进说明）
+};
+
+class TemplateBacktestWorker;   // 作业线程上的干活对象（cpp 里定义）
+
+// 20261011 ZJH 回测作业：一条自己的线程，串行跑评估与回测；界面线程只调 start* / stop，结果经信号回到界面线程
+class TemplateBacktestJob : public QObject {
+    Q_OBJECT
+public:
+    explicit TemplateBacktestJob(std::unique_ptr<ITemplateEvaluator> pEvaluator, QObject* pParent = nullptr);
+    ~TemplateBacktestJob() override;   // 20261011 ZJH 先停、再等线程收尾（绝不在线程还活着时删干活对象）
+
+    bool busy() const { return m_bBusy.load(); }   // 20261011 ZJH 有活在跑
+    bool startBacktest(const BacktestRequest& req);   // 20261011 ZJH 忙则拒（假）
+    bool startEval(const EvalTarget& target, const HalconCpp::HImage& hoImage, int nToken);   // 20261011 ZJH 单张评估；nToken 原样带回（界面认是不是最新那次）
+    void stop();   // 20261011 ZJH 请求停止（两张之间生效；回测结果标 bStopped）
+
+signals:
+    void progress(int nDone, int nTotal);                                       // 回测进度（界面线程收）
+    void backtestFinished(const quartz::ui::BacktestInputs& inputs);            // 回测跑完（含被停止）——判据由调用方跑 judgeBacktest
+    void evalFinished(int nToken, const quartz::ui::EvalOutcome& outcome);       // 单张评估跑完
+
+private:
+    QThread*                m_pThread = nullptr;   // 作业线程
+    TemplateBacktestWorker* m_pWorker = nullptr;   // 干活对象（moveToThread 到 m_pThread）
+    std::atomic_bool        m_bBusy{false};        // 有活在跑
+    std::shared_ptr<std::atomic_bool> m_pStop;     // 停止标志（干活对象共用）
+};
+
+}   // namespace quartz::ui

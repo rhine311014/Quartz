@@ -42,6 +42,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 同 PropertyPanel::m_pTitle 已经踩过并修过的同一类坑（PropertyPanel.cpp 构造函数那处的既有注释）
     m_pSolutionChip->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
+    // 20261011 ZJH Q2c-T11：方案受口令保护时，方案名后面挂一枚「已保护」（会让路的 chip，不撑宽顶栏）；缺省藏着
+    m_pProtectChip = new ElidedChip(this);
+    m_pProtectChip->setObjectName(QStringLiteral("chip"));
+    m_pProtectChip->setTextFormat(Qt::PlainText);
+    m_pProtectChip->setVisible(false);
+    pLayout->addWidget(m_pProtectChip, 0, Qt::AlignVCenter);
 
     // 20260914 ZJH M1-T2（D4）：换型下拉。**两态都在**——换型是生产时的动作（PLC 换型号、人工换批），
     // 不是调机才做的事；把它藏进调机态等于逼着操作员为了换个型号先进一次工程师界面。
@@ -223,6 +229,27 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnNodeSetup->setToolTip(tr("为选中的节点打开模板设置：建模、ROI、掩模、判定。产线跑着也能改，改动当场生效，「取消」退回；要「改参数」权限"));
     connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);
     pLayout->addWidget(m_pBtnNodeSetup, 0, Qt::AlignVCenter);
+    // 20261011 ZJH Q2c-T9：调机态子页「工作台 | 模板制作」（原型第 7 版 B 面顶上那排子页签的 Quartz 形态）。
+    // 两颗互斥的可按下按钮，摆在「模板设置」原来的位置：调机态有模板制作页时它取代「模板设置」；缺省隐藏，组合根接了页面才露面
+    m_pBtnPageWork = new QPushButton(tr("工作台"), this);
+    m_pBtnPageWork->setCheckable(true);
+    m_pBtnPageWork->setChecked(true);
+    m_pBtnPageWork->setToolTip(tr("调机工作台：工具流程、工具库、工具工作区"));
+    m_pBtnPageTpl = new QPushButton(tr("模板制作"), this);
+    m_pBtnPageTpl->setCheckable(true);
+    m_pBtnPageTpl->setToolTip(tr("模板制作：全方案要训练的模板一处做——改框、换图、训练后自动回测，通过才生效，留版本可撤回"));
+    connect(m_pBtnPageWork, &QPushButton::clicked, this, [this] {
+        setSetupPage(0);
+        emit setupPageSelected(0);
+    });
+    connect(m_pBtnPageTpl, &QPushButton::clicked, this, [this] {
+        setSetupPage(1);
+        emit setupPageSelected(1);
+    });
+    pLayout->addWidget(m_pBtnPageWork, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pBtnPageTpl, 0, Qt::AlignVCenter);
+    m_pBtnPageWork->setVisible(false);
+    m_pBtnPageTpl->setVisible(false);
 
     // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
     // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
@@ -294,6 +321,20 @@ void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) 
             m_pRecipeCombo->setCurrentIndex(nIdx);
         }
     }
+}
+
+void TopBar::setProtectedMark(bool bProtected, bool bUnlocked) {
+    if (!m_pProtectChip) return;
+    m_pProtectChip->setVisible(bProtected);
+    if (!bProtected) return;
+    m_pProtectChip->setChipText(tr("（已保护）"));
+    // 20261011 ZJH 提示写在 setChipText 之后（ElidedChip 会把全文挂成提示）
+    m_pProtectChip->setToolTip(bUnlocked ? tr("方案受口令保护；本次已输过口令，可以调机、改模板（换人、换到别的锁后要重输）")
+                                         : tr("方案受口令保护：进调机态、改模板、生产态开模板设置、配方对比要先输口令"));
+}
+
+QString TopBar::protectedMarkText() const {
+    return (m_pProtectChip && !m_pProtectChip->isHidden()) ? m_pProtectChip->chipText() : QString();
 }
 
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
@@ -461,6 +502,37 @@ void TopBar::setAppMode(bool bSetup) {
     refreshAppModeStyle();
 }
 
+void TopBar::setSetupPagesAvailable(bool bAvailable) {
+    m_bSetupPagesAvail = bAvailable;
+    syncSetupPageButtons();
+}
+
+void TopBar::setSetupPage(int nPage) {
+    if (!m_pBtnPageWork || !m_pBtnPageTpl) return;
+    const QSignalBlocker blockWork(m_pBtnPageWork);
+    const QSignalBlocker blockTpl(m_pBtnPageTpl);
+    m_pBtnPageWork->setChecked(nPage == 0);
+    m_pBtnPageTpl->setChecked(nPage == 1);
+}
+
+void TopBar::syncSetupPageButtons() {
+    // 20261011 ZJH Q2c-T9：调机态 + 有模板制作页 → 两段露面、「模板设置」藏起（模板制作页取代它）；
+    // 其余情况（生产态、无头 / 测试宿主没接页面）→ 两段藏、「模板设置」照 09-30 的规矩两态都在
+    if (!m_pBtnPageWork || !m_pBtnPageTpl || !m_pBtnNodeSetup) return;   // 20261011 ZJH 构造期还没建好：不动
+    const bool bPages = m_bSetupMode && m_bSetupPagesAvail;
+    // 20261011 ZJH 先藏后露：先露的话「两段 + 模板设置」三颗同时可见的那一下，布局当场按它们算最小宽、把窗口撑宽，
+    // 之后藏掉一颗窗口也不缩回（无边框全屏会被撑出屏幕；界面子进程用例 tplpage 实测 1600 → 1624）
+    if (bPages) {
+        m_pBtnNodeSetup->setVisible(false);
+        m_pBtnPageWork->setVisible(true);
+        m_pBtnPageTpl->setVisible(true);
+    } else {
+        m_pBtnPageWork->setVisible(false);
+        m_pBtnPageTpl->setVisible(false);
+        m_pBtnNodeSetup->setVisible(true);
+    }
+}
+
 void TopBar::setEditEntriesVisible(bool bVisible) {
     // 20260914 ZJH M1-T1：Run 态"一个改参入口都没有"那条硬约束的**第一道**闸（设计 §3.3）。
     // 用 setVisible 而不是 setEnabled：禁用的按钮还看得见、还能被程序化 click()，而这条闸要挡的正是
@@ -475,6 +547,8 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
     m_pBtnDevice->setVisible(bVisible);   // 20260929 ZJH M9 C4b：设备同理（改相机参数是调机行为）
     m_pBtnAlign->setVisible(bVisible);    // 20261005 ZJH BV 对位 P1-6a：对位同理（改对位参数是调机行为）
+    m_bSetupMode = bVisible;              // 20261011 ZJH Q2c-T9：调机态才有「工作台 | 模板制作」
+    syncSetupPageButtons();
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;

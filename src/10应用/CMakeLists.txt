@@ -69,6 +69,9 @@ add_executable(quartz
     存储/PersistService.cpp
     存储/RecordExport.h
     存储/RecordExport.cpp
+    # 20261011 ZJH Q2c-T6 记录库里最近的生产图（模板制作页回测样本、最近一张 NG 图；只读连接）
+    存储/RecentImages.h
+    存储/RecentImages.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp

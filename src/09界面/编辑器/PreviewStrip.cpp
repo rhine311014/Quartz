@@ -346,6 +346,12 @@ QString roiShapeName(const QString& strShape) {
 }
 }   // namespace
 
+QStringList PreviewStrip::roiToolKeys() const {
+    QStringList lst;   // 20261011 ZJH Q2c-T10 用例口：按菜单顺序
+    for (const RoiTool& tool : m_vecRoiTools) lst << tool.strKey;
+    return lst;
+}
+
 void PreviewStrip::setRoiTools(const QVector<RoiTool>& vecTools) {
     m_vecRoiTools = vecTools;
     // ▾ 那张表整张重建：一个节点能框的区域就两三个，重建的代价可以忽略

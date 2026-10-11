@@ -1,0 +1,127 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2c-T9：模板制作页（调机态「工作台 | 模板制作」的第二页；设计 §7，照原型第 7 版 pane-tpl 三栏）。
+//   左：品种下拉（只在有按品种的对位模板时出现）+ 按工位分组的模板清单（右侧状态字）+ 新增 / 删除模板；
+//   中：工具「模型框 | 掩模 | 原点」、图像来源、训练 / 放弃改动 / 停止；自己的一份预览条（不与编辑器那份共用、不换父）；状态行与回测进度；
+//   右：标题与状态、用在 / 掩模 / 原点、查找期参数（改了就生效）、最近一次回测、版本（撤回到这一版）、对位模板与训练集的专用按钮。
+// 决策全在 TemplatePageController；本类只摆、只转发。掩模会话照节点设置那一套（新图形 → 加入 / 擦除 → 完成），完成时只进草稿。
+// ============================================================================
+#include "RegionEditSession.h"        // 掩模会话（纯状态机）
+#include "TemplatePageController.h"   // TplTool / TplImageSource
+
+#include <QHash>
+#include <QPointer>
+#include <QString>
+#include <QWidget>
+
+class QButtonGroup;
+class QComboBox;
+class QFormLayout;
+class QLabel;
+class QProgressBar;
+class QPushButton;
+class QScrollArea;
+class QTreeWidget;
+class QTreeWidgetItem;
+class QVBoxLayout;
+
+namespace quartz::ui {
+
+class ElidedChip;
+class PreviewStrip;
+
+class TemplatePage : public QWidget {
+    Q_OBJECT
+public:
+    explicit TemplatePage(TemplatePageController* pCtl, QWidget* pParent = nullptr);
+    ~TemplatePage() override;
+
+    TemplatePageController* controller() const { return m_pCtl; }
+    void activate();   // 页面露面：重列清单；没选中就选第一条
+    // 20261011 ZJH 统一入口（工作台的「训练 / 编辑掩模」、没建模卡片双击）：选中这个节点的条目（多模板选平键那份），按下对应工具
+    bool focusEntry(const QString& strStation, const QString& strNode, TplTool eTool);
+
+    // ---- 测试口（界面子进程用例读）----
+    QTreeWidget* listWidget() const { return m_pTree; }
+    PreviewStrip* strip() const { return m_pStrip; }
+    QString statusShown() const;                     // 中栏状态行此刻的字
+    QString imageShown() const;                      // 中栏「图：…」此刻的字（看的是哪张图）
+    int versionRowCount() const { return m_nVersionRows; }   // 右栏版本行数
+    QPushButton* trainButton() const { return m_pBtnTrain; }
+    QPushButton* discardButton() const { return m_pBtnDiscard; }
+    QComboBox* sourceCombo() const { return m_pSource; }
+    QString sideTitle() const;                       // 右栏标题
+    QWidget* liveEditor(const QString& strKey) const;   // 20261011 ZJH Q2c 评审 F2：右栏某个查找期参数的编辑器（没有空）
+    QString sideText() const;                        // 20261011 ZJH Q2c 评审 F23：右栏全部文字（用例核键值）
+    QPushButton* removeButton() const { return m_pBtnRemove; }   // 20261011 ZJH Q2c 评审 F22
+    RegionEditSession::Kind regionSessionKind() const { return m_session.kind(); }   // 20261011 ZJH Q2c-T10 此刻的区域会话（掩模 / 负区域 / 没有）
+
+signals:
+    void pageMessage(const QString& strText, int nLevel);   // 提示（宿主转到底栏）
+
+private:
+    void buildUi();
+    void rebuildList();          // 清单（按签名，不变不重建）
+    void syncCenter();           // 中栏按钮与状态行
+    void rebuildSide();          // 右栏（按签名，不变不重建）
+    // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮重建（合并多次 changed），绝不在控件自己的信号里把它删掉；
+    // 只是值变了不重建，原地把编辑器刷成新值（正在敲的那个不动）
+    void scheduleRefresh();
+    void syncLiveEditors();
+    void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
+    void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
+    void applyTool();            // 按当前工具进 / 出图上编辑（模型框手柄、掩模会话）
+    void endRoiUi();             // 收起模型框手柄
+    void beginRegionSession(RegionEditSession::Kind eKind);   // 进区域会话（掩模 / 负区域；20261011 ZJH Q2c-T10 泛化）
+    void endRegionSession();     // 出区域会话（不提交）
+    void refreshRegionOverlay(); // 会话里的累计区域
+    QString roiShapeOf() const;  // 选中条目的模型框形状（rect1 / rect2）
+    // 掩模会话的几颗按钮
+    void onRegionNewShape();
+    void onRegionStroke(RegionEditSession::StrokeMode eMode);
+    void onRegionFinish();
+    void onRoiEdited(const QVariantMap& roi);
+
+    QPointer<TemplatePageController> m_pCtl;   // 控制器（宿主持有）
+    // 左栏
+    QComboBox*    m_pProduct = nullptr;    // 品种下拉
+    QTreeWidget*  m_pTree = nullptr;       // 清单
+    QPushButton*  m_pBtnAdd = nullptr;     // 新增模板
+    QPushButton*  m_pBtnRemove = nullptr;  // 删除模板
+    // 中栏
+    QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
+    QPushButton*  m_pBtnBox = nullptr;
+    QPushButton*  m_pBtnMask = nullptr;
+    QPushButton*  m_pBtnClutter = nullptr; // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
+    QPushButton*  m_pBtnOrigin = nullptr;
+    QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
+    QComboBox*    m_pSource = nullptr;     // 图像来源
+    QPushButton*  m_pBtnTrain = nullptr;
+    QPushButton*  m_pBtnDiscard = nullptr;
+    QPushButton*  m_pBtnStop = nullptr;
+    ElidedChip*   m_pImageCaption = nullptr;   // 看的是哪张图（训练图 vN / 当前帧 / 最近一张 NG 图；会让路，不撑宽中栏）
+    PreviewStrip* m_pStrip = nullptr;      // 自己的预览条（原生 HALCON 窗口，只建一次、不换父）
+    QLabel*       m_pStatus = nullptr;     // 状态行
+    QLabel*       m_pHint = nullptr;       // 提示（控制器的 message）
+    QProgressBar* m_pProgress = nullptr;   // 回测进度
+    // 右栏
+    QScrollArea*  m_pSideScroll = nullptr;
+    QWidget*      m_pSide = nullptr;       // 右栏内容（按签名重建）
+    QLabel*       m_pSideTitle = nullptr;
+    int           m_nVersionRows = 0;
+    QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）
+    bool          m_bRefreshQueued = false;   // 20261011 ZJH Q2c 评审 F2：下一轮重建已排上
+    QString       m_strRemoveArmedKey;        // 20261011 ZJH Q2c 评审 F22：「删除模板」按过一下的那一条（空 = 没按过）
+    int           m_nRemoveArmGen = 0;        // 20261011 ZJH 按过一下的代号（3 秒后只撤自己那一次）
+    // 状态
+    QString       m_strListSig;            // 清单签名
+    QString       m_strSideSig;            // 右栏签名
+    QString       m_strRoiKey;             // 模型框手柄此刻挂在哪条条目上（空 = 没挂）
+    bool          m_bSyncing = false;      // 程序化改控件时不回发
+    RegionEditSession m_session;           // 掩模会话
+    QString       m_strSessionShape;       // 这一笔的形状
+    RegionEditSession::StrokeMode m_eNextStroke = RegionEditSession::StrokeMode::Add;   // 下一笔加还是擦
+    bool          m_bStaticPushed = false; // 会话铺了静态底图
+};
+
+}   // namespace quartz::ui

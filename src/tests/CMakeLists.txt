@@ -519,6 +519,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/DiskJanitor.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/PersistService.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordExport.cpp
+    # 20261011 ZJH Q2c-T6 最近生产图（同理编进测试目标）
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecentImages.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
@@ -736,6 +738,28 @@ add_executable(quartz_tests
     TestToolFlowUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）
     TestToolWorkspaceRows.cpp
+    # 20261011 ZJH Q2c-T1 形状匹配「参考图路径与建模输入同变先读盘」（模板制作页的候选离线建好，生效时产线不重训）
+    TestShapeMatchReuse.cpp
+    # 20261011 ZJH Q2c-T2 训练能力表（逐键对插件规格）与模板制作页清单条目（检测 / 装配 / 按品种）
+    TestTrainKinds.cpp
+    TestTemplateEntries.cpp
+    # 20261011 ZJH Q2c-T3 条目读写
+    TestTemplateAccess.cpp
+    # 20261011 ZJH Q2c-T4 模板版本库
+    TestTemplateVersions.cpp
+    # 20261011 ZJH Q2c-T5 候选
+    TestTemplateCandidate.cpp
+    # 20261011 ZJH Q2c-T6 最近生产图
+    TestRecentImages.cpp
+    # 20261011 ZJH Q2c-T7 回测判据与离线评估 / 回测作业
+    TestBacktestJudge.cpp
+    TestTemplateEval.cpp
+    # 20261011 ZJH Q2c-T8 模板制作页控制器
+    TestTemplatePageController.cpp
+    # 20261011 ZJH Q2c-T9 装配主干按当前品种取 Mark 模板
+    TestAsmProductMark.cpp
+    # 20261011 ZJH Q2c-T11 方案保护（口令锁）
+    TestSolutionLock.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

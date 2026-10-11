@@ -2,6 +2,102 @@
 
 ## [2026-10-11]
 
+### 12:22 - Q2c 收尾：裁定入库与交接
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2c-rulings.md`, `docs/superpowers/research/2026-10-11-q2d-code-survey.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q2c 台账导出成裁定文档（27 条裁定、15 条延后的次要项、修正与闸门记录、两份整分支评审原文）；Q2d 代码摸底入库（条件门引擎规则、边结构副本、跨工位触发入口、工具流程排布、群组落点、新建装配工位可复用件、界面子进程台架）；交接叠一节（Q2c 全部完成，闸门：干净重建 0 警告、全量两遍 2818/2818、i18n 0、节点健康 PASS）
+- **关联功能**: Q2c 收尾；Q2d 准备
+
+### 12:01 - Q2c 评审修正：界面层与方案锁
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/登录/ProtectionDialogs.h/.cpp`, `src/10应用/main.cpp`, `docs/adr/0009-solution-protection-not-encryption.md`, `resources/i18n/quartz_en.ts`, `src/tests/TestAsmUi.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestSolutionLock.cpp`
+- **修改类型**: 修改
+- **修改内容**: 右栏编辑器不再在自己的信号里被同步删掉（值变原地刷、结构变推迟一拍重建，旧控件 deleteLater，没变不写）；删模板要点两次；右栏加「保存在」与建模参数，灰度匹配的角度窗进草稿、训练生效才写；清单状态字「回测未过」；模板页写了参数发 paramsWritten，运行画面 / 编辑器 / 设置窗口跟着重读；页面提示进底栏；BV 模板条入口先切回工作台；模板页接不住的节点照旧在工作台就地做（编辑器问宿主）；配方对比按被比那份的锁核口令；换型重新核锁（reapplySolutionLock）；编辑器顶栏方案名改 ElidedChip，长名不撑宽窗口；ADR 0009 改正换型口径
+- **关联功能**: Q2c 整分支评审修正（F2 F16–F25）
+
+### 11:34 - Q2c 评审修正：模板数据正确性
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多模板撤回到没原点的一版时撤掉原点；灰度 / 形变匹配离线评估的模型写到进程临时目录（不再改写产线与旧版本的模型文件），版本指纹只记源文件；拷给其他品种前先登记目的品种原有那份；按品种分开带上顶层候补、钩子没接拒绝；只给模型文件的形状匹配算训练过、不让挂多份模板；记录库没开 / 有回放图时回测说明说清楚；审计与版本说明照旧中文
+- **关联功能**: Q2c 整分支评审修正（F4 F6 F7 F8 F9 F13 F15）
+
+### 11:24 - Q2c 评审修正：控制器与作业线程
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/07适配层/TemplateEval.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 方案代号——换型（含 BV 导入）后回来的回测 / 撤回结果作废、只删候选（原先会把旧配方的模板写进新配方）；排着时点停止当场作废、撤回在途点停止回来作废；作业线程接住评估器的一切异常（原先插件训练抛异常会带走整个进程）、线程装崩溃守卫；NaN 分数按 0 分；「未登记」时重训先把当时那份登记成一版；弹权限框前拷好条目（框里重列清单不再悬空）；版本与审计记点「训练」的人
+- **关联功能**: Q2c 整分支评审修正（F1 F3 F5 F10 F11 F12 F14）
+
+### 10:52 - Q2c-T12 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/07适配层/BacktestJudge.cpp`, `src/09界面/模板制作/TemplateCandidate.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/登录/ProtectionDialogs.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q2c 新增界面串 206 条译完（.ts 零未译、漏包 0；新旧 .ts 比对一条没丢、已有译文一条没改）；回测说明里列名字的顿号改成可译的分隔；审计动作名标 skip；写掩模 / 负区域共用的报错改成「写区域文件失败」、状态行带上负区域；CONTEXT.md 补模板制作页、模板版本、线上版本、回测、负区域、方案保护
+- **关联功能**: Q2c 收尾
+
+### 10:33 - Q2c-T11 方案保护（口令锁）
+- **修改文件**: `src/08权限/SolutionLock.h/.cpp`（新增）, `src/09界面/登录/ProtectionDialogs.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSolutionLock.cpp`（新增）, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/adr/0009-solution-protection-not-encryption.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 方案口令锁（PBKDF2 + 常量时间比较，存在方案 extra 里、配方格式下随流程文件走）；界面闸（受保护且本会话没解过 → 问口令，换人全清、换型只留新方案那把锁）；四道闸（顶栏「调机」、改 BV 模板、生产态开模板设置、配方对比 / 写入其它配方）与兜底（锁着时待在调机态的退回生产态）；配方管理「保护…」（加密码保护 / 改密码 / 移除保护，立刻存盘、存不上退回、审计不记口令）；顶栏「（已保护）」、编辑器顶栏方案名带后缀并随换型刷新；ADR 0009
+- **关联功能**: Q2c 方案保护
+
+### 10:12 - Q2c-T10 训练统一入口
+- **修改文件**: `src/09界面/模板制作/TrainKinds.h/.cpp`, `src/09界面/模板制作/TemplateCandidate.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTrainKinds.cpp`, `src/tests/TestTemplateCandidate.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工作台属性面板「训练 / 编辑掩模 / 编辑负区域」与没训练卡片的双击（画布与工具流程）一律转到模板制作页那一条、按下对应工具；多模板节点选平键那份；工作台框选条不再列模型框类区域（搜索区照旧）；差分比对没训练双击也转过来。模板制作页加「负区域」工具（草稿、候选带标签新名、清空置空、右栏一行）；路由判定做成能力表里的纯函数（TplTool 挪进能力表）；开了取图变换的 BV 模板照旧在工作台做，模板页对它只读并说明原因
+- **关联功能**: Q2c 模板制作页 / 训练统一入口
+
+### 09:50 - Q2c-T9 模板制作页接入调机态
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`（新增）, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`, `src/tests/TestAsmProductMark.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/screenshots/2026-10-11-q2c-template-page.png`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 模板制作页三栏部件（左：品种下拉 + 按工位分组的模板清单 + 新增 / 删除模板；中：模型框 / 掩模 / 原点、图像来源与「图：…」标签、训练 / 放弃改动 / 停止、自己的预览条、状态与回测进度；右：状态、用在、查找期参数、最近一次回测、版本与撤回、BV 按品种分开 / 拷给其他品种、训练集按钮）；顶栏调机态「工作台 | 模板制作」两段取代「模板设置」（先藏后露，免得三颗同时可见那一下把窗口撑宽）；运行画面子页切换（模板页占满整块、工作台部件摘下藏起，跨生产态保持子页）；组合根接控制器与钩子（记录库最近生产图、当前帧、改参数权限、用户、本地评估器、BV 编辑器，换型重置）；装配主干拍照请求带当前品种；版本说明改成「调机重训 · 图：…」
+- **关联功能**: Q2c 模板制作页
+
+### 09:35 - Q2c-T8 模板制作页控制器
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/模板制作/TrainKinds.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestTemplateAccess.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 模板制作页控制器：清单与状态字、选中、三种图像来源与线上版本评估、草稿（模型框 / 掩模 / 原点，BV 参考点直接改）、训练（候选 → 回测作业 → 判据 → 通过则登记原有 v1、一批写参数、追加版本，不过则删候选、记最近一次回测、审计）、撤回（核指纹、离线先评、写回、不新增版本）、查找期参数、拷给其他品种、按品种分开、多模板增删、训练集计数器；作业忙于评估时训练 / 撤回排队；条目读写层补评估覆盖与多模板增删
+- **关联功能**: Q2c 模板制作页
+
+### 09:14 - Q2c-T7 离线评估与回测
+- **修改文件**: `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestBacktestJudge.cpp`, `src/tests/TestTemplateEval.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 回测判据（训练图必须找得到、不许比线上版本退步；原因按序：框太小 / 掩模盖中心 / 掩模盖满 / 框里没东西）；离线评估（流程拷贝：图像源改相机来源、目标节点换参并启用，专用执行器在调用线程同步跑，取分数）；回测作业（自己一条线程：候选跑训练图 → 线上一批 → 候选一批，进度、停止、忙时拒）
+- **关联功能**: Q2c 回测
+
+### 09:12 - Q2c-T6 最近生产图
+- **修改文件**: `src/10应用/存储/RecentImages.h/.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestRecentImages.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 记录库只读查询最近 N 张生产图（工位 + 配方、没中止、写成了、文件还在；新到旧；可只要 NG），独立只读连接不抢写锁；库不在如实说原因——模板制作页的回测样本与「最近一张 NG 图」
+- **关联功能**: Q2c 回测
+
+### 09:10 - Q2c-T5 模板候选
+- **修改文件**: `src/09界面/模板制作/TemplateCandidate.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateCandidate.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 草稿（模型框 / 掩模 / 原点 / 建模键）+ 训练图 → 候选建模键与新文件：模板类用带标签的新名（v<N>-<时间>）、同名已在报错不覆盖，形状匹配 modelFile 置空、灰度 / 形变给带标签的模型文件；BV 按内容命名、已在沿用；单模板原点换算成相对训练域重心的偏移；丢弃时删这次写的文件与候选主干下派生的模型文件
+- **关联功能**: Q2c 模板制作页（训练 / 回测）
+
+### 09:05 - Q2c-T4 模板版本库
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestTemplateVersions.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 每条模板条目一份版本清单（<recipes>/<资产前缀>/<工位>/versions/<条目>.json，原子写）：建模键快照、文件指纹、回测摘要、最近一次回测；线上版本按值识别（不另存指针）；清单坏了不当空表、拒绝追加；撤回前核对文件在且指纹对
+- **关联功能**: Q2c 模板版本与撤回
+
+### 08:58 - Q2c-T3 模板条目读写
+- **修改文件**: `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateAccess.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 模板条目的建模键 / 查找期键读写与门限：单份 = 节点键一批写；多模板只换第 i 份、平键属于它时同批跟上（防工作台镜像改回）；BV 不分品种写顶层、按品种经 BV 模板编辑器写那一槽（editSlot 记账）；读一律取有效值（缺键按规格缺省）
+- **关联功能**: Q2c 模板制作页
+
+### 08:45 - Q2c-T2 训练能力表与清单
+- **修改文件**: `src/09界面/模板制作/TrainKinds.h/.cpp`, `src/09界面/模板制作/TemplateEntries.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTrainKinds.cpp`, `src/tests/TestTemplateEntries.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 训练能力表（工具类型 → 模板 / BV 模板 / 训练集 / 交付包，查找期键与建模键逐键对插件规格）；模板制作页清单（检测工位按工具流程顺序、多模板逐份；装配工位按拍照位置表列 Mark 与卡槽，位置 / 记录工位不单独成组；按品种的 Mark 按所选品种列模板 0 与候补、缺品种占一条）
+- **关联功能**: Q2c 模板制作页
+
+### 08:27 - Q2c-T1 形状匹配换参先读盘
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/09界面/节点设置/TemplateList.h`, `src/09界面/节点设置/TemplateList.cpp`, `src/tests/TestShapeMatchReuse.cpp`, `src/tests/TestTemplateList.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 单模板形状匹配在参考图路径与建模输入同时变时先试读盘（摘要 + 参考图路径都对才用），模板制作页的候选离线训好后生效不在产线线程重训；界面多模板条目补每份模板的原点（第七个键），写回清单不再丢原点
+- **关联功能**: Q2c 模板制作页（候选 / 生效）
+
 ### 07:53 - Q2b 裁定入库与交接
 - **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2b-rulings.md`；修改 `HANDOFF.md`
 - **修改类型**: 新增 / 修改

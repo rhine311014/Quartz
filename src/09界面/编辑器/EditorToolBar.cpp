@@ -62,7 +62,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pTitle->setObjectName(QStringLiteral("title"));   // 复用 Theme.cpp 的 QLabel#title 规则（字号/加粗），颜色本类再叠一层 colorAccent
     pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
 
-    m_pSolutionChip = new QLabel(tr("方案 —"), this);   // 占位文案，理由见头文件成员注释
+    m_pSolutionChip = new ElidedChip(this);   // 20261011 ZJH Q2c 评审 F19：会让路（方案名长度不可控），占位文案理由见头文件成员注释
+    m_pSolutionChip->setChipText(tr("方案 —"));
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));
     // 20260907 ZJH 同 TopBar 三处 chip 的既有防御（TopBar.cpp 构造函数注释原文）：万一以后接上真实方案名，
     // 字符串来自方案 JSON、不完全可控，强制 PlainText 防止内容恰好含 '<'/'>' 被 Qt::AutoText 启发式误判成 HTML
@@ -253,7 +254,7 @@ void EditorToolBar::setStationEnabled(bool bEnabled) {
 
 void EditorToolBar::setSolutionName(const QString& strName) {
     // 20260907 ZJH 空名字不留空 chip：方案 JSON 的 name 可以缺省，chip 上只印一个「方案」比印一个空框好读
-    m_pSolutionChip->setText(tr("方案 %1").arg(strName.isEmpty() ? tr("未命名") : strName));
+    m_pSolutionChip->setChipText(tr("方案 %1").arg(strName.isEmpty() ? tr("未命名") : strName));   // 20261011 ZJH Q2c 评审 F19：走 setChipText（记全文、窄了省略）
 }
 
 // 20261004 ZJH setApplyPending（「应用到运行」的高亮）随按钮一起删了

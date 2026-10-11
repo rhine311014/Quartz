@@ -13,12 +13,17 @@ namespace quartz::ui {
 namespace {
 // 20260920 ZJH JSON 里的键名。与算子侧 ShapeMatchParams::templateList() 读的那六个**逐字相同**——
 // 这是两份实现之间唯一的契约，TestTemplateList.cpp 有一条用例专门钉它
+// 20261011 ZJH Q2c-T1：契约补成七个（加 origin），见下面 kOrigin
 const QLatin1String kName("name");
 const QLatin1String kOn("on");
 const QLatin1String kRefImage("refImage");
 const QLatin1String kModelRoi("modelRoi");
 const QLatin1String kMaskFile("maskFile");
 const QLatin1String kClutterFile("clutterFile");
+// 20261011 ZJH Q2c-T1：第七个键——这一份的原点十字 {row, col}（算子侧 ShapeMatchParams::templateList 早就认它）
+const QLatin1String kOrigin("origin");
+const QLatin1String kRow("row");
+const QLatin1String kCol("col");
 
 // ROI 的四个角。与 modelRoi 参数同构，所以直接用同名键
 const QLatin1String kR1("r1");
@@ -82,6 +87,13 @@ QVector<TemplateItem> parseTemplates(const QString& strJson, QString* pErr) {
                                   {kC2, r.value(kC2).toDouble()}};
         it.strMaskFile = o.value(kMaskFile).toString();
         it.strClutterFile = o.value(kClutterFile).toString();
+        // 20261011 ZJH Q2c-T1：原点**键在才算设过**（与算子侧同口径）——(0,0) 是参考图左上角，是合法的十字位置
+        if (o.contains(kOrigin)) {
+            const QJsonObject g = o.value(kOrigin).toObject();   // 20261011 ZJH {row, col}
+            it.bHasOrigin = true;
+            it.dOriginRow = g.value(kRow).toDouble();
+            it.dOriginCol = g.value(kCol).toDouble();
+        }
         vec.push_back(it);
     }
     return vec;
@@ -106,6 +118,8 @@ QString serializeTemplates(const QVector<TemplateItem>& vecItems) {
                                         {kC2, it.roiModel.value(kC2).toDouble()}});
         if (!it.strMaskFile.isEmpty()) o.insert(kMaskFile, it.strMaskFile);
         if (!it.strClutterFile.isEmpty()) o.insert(kClutterFile, it.strClutterFile);
+        // 20261011 ZJH Q2c-T1：设过原点才写（没设不写键 = 老行为：原点 = 质心 + 节点级偏移；往返逐字稳定）
+        if (it.bHasOrigin) o.insert(kOrigin, QJsonObject{{kRow, it.dOriginRow}, {kCol, it.dOriginCol}});
         arr.push_back(o);
     }
     // Compact：整串要塞进一个参数值里，缩进与换行只会让属性表里那一格更难看

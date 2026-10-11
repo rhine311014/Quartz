@@ -172,14 +172,22 @@ TEST_CASE("TemplateList 09-20: 键名与算子侧的契约") {
     QVector<TemplateItem> vec{mk(QStringLiteral("甲"), QStringLiteral("a.png"))};
     vec[0].strMaskFile = QStringLiteral("m.hobj");
     vec[0].strClutterFile = QStringLiteral("c.hobj");
+    // 20261011 ZJH Q2c-T1：算子侧早就认每份模板自己的原点十字（ShapeMatchParams::templateList 的 origin:{row,col}），
+    // 契约从六个键变成七个——界面这边以前不认它，写回清单时把它静默丢掉
+    vec[0].bHasOrigin = true;
+    vec[0].dOriginRow = 12.5;
+    vec[0].dOriginCol = 34.0;
     const QJsonDocument doc = QJsonDocument::fromJson(serializeTemplates(vec).toUtf8());
     REQUIRE(doc.isArray());
     REQUIRE(doc.array().size() == 1);
     const QJsonObject o = doc.array().at(0).toObject();
-    for (const char* sz : {"name", "on", "refImage", "modelRoi", "maskFile", "clutterFile"}) {
+    for (const char* sz : {"name", "on", "refImage", "modelRoi", "maskFile", "clutterFile", "origin"}) {
         CAPTURE(sz);
         CHECK(o.contains(QString::fromLatin1(sz)));
     }
+    const QJsonObject g = o.value(QStringLiteral("origin")).toObject();   // 20261011 ZJH 原点两个键与算子侧逐字相同
+    CHECK(g.value(QStringLiteral("row")).toDouble() == 12.5);
+    CHECK(g.value(QStringLiteral("col")).toDouble() == 34.0);
     const QJsonObject r = o.value(QStringLiteral("modelRoi")).toObject();
     for (const char* sz : {"r1", "c1", "r2", "c2"}) {
         CAPTURE(sz);
@@ -391,5 +399,38 @@ TEST_CASE("TemplateList 09-30: 主界面改完镜像回清单——只改那一�
     CHECK_FALSE(mirrorFlatJson(strJson, -1, flat, &strNew));
     CHECK_FALSE(mirrorFlatJson(QStringLiteral("[{"), 0, flat, &strNew));
     CHECK_FALSE(mirrorFlatJson(QString(), 0, flat, &strNew));   // 单模板没有清单可镜像
+}
+
+TEST_CASE("TemplateList Q2c-T1: 每份模板的原点往返逐字稳定，镜像与新增都不丢原点") {
+    // 20261011 ZJH 模板制作页「原点单击设」写的就是这一份的 origin；界面解析丢了它，写回清单时原点被静默抹掉、模型整体平移
+    QVector<TemplateItem> vec{mk(QStringLiteral("模板"), QStringLiteral("a/1.png")), mk(QStringLiteral("模板2"), QStringLiteral("a/2.png"))};
+    vec[1].bHasOrigin = true;
+    vec[1].dOriginRow = 0.0;   // 20261011 ZJH (0,0) 是合法的十字位置（参考图左上角），不能当「没设」
+    vec[1].dOriginCol = 0.0;
+    const QString strOnce = serializeTemplates(vec);
+    QString strErr;
+    const QVector<TemplateItem> vecBack = parseTemplates(strOnce, &strErr);
+    CHECK(strErr.isEmpty());
+    REQUIRE(vecBack.size() == 2);
+    CHECK_FALSE(vecBack[0].bHasOrigin);                      // 20261011 ZJH 没设的不凭空长出来
+    CHECK(vecBack[1].bHasOrigin);                            // 20261011 ZJH (0,0) 也认作设过
+    CHECK(serializeTemplates(vecBack) == strOnce);           // 20261011 ZJH 往返逐字相同
+    CHECK_FALSE(strOnce.left(strOnce.indexOf(QStringLiteral("模板2"))).contains(QStringLiteral("origin")));   // 20261011 ZJH 第一份没写 origin 键
+    // 20261011 ZJH 镜像只动编辑缓冲那四个字段：原点归这一份自己，平键冲不掉它
+    const TemplateItem flat = mk(QString(), QStringLiteral("a/2.新.png"), 9, 9, 99, 99);
+    const QVector<TemplateItem> vecMirror = mirrorFlatInto(vecBack, 1, flat);
+    REQUIRE(vecMirror.size() == 2);
+    CHECK(vecMirror[1].bHasOrigin);
+    QString strNew;
+    REQUIRE(mirrorFlatJson(strOnce, 1, flat, &strNew));
+    const QVector<TemplateItem> vecNew = parseTemplates(strNew);
+    REQUIRE(vecNew.size() == 2);
+    CHECK(vecNew[1].bHasOrigin);
+    CHECK(vecNew[1].strRefImage == QStringLiteral("a/2.新.png"));
+    // 20261011 ZJH 新增一份：原有各份的原点原样保留，新的一份不带原点
+    const QVector<TemplateItem> vecAdd = addTemplate(vecBack, flat, QVariantMap{});
+    REQUIRE(vecAdd.size() == 3);
+    CHECK(vecAdd[1].bHasOrigin);
+    CHECK_FALSE(vecAdd[2].bHasOrigin);
 }
 

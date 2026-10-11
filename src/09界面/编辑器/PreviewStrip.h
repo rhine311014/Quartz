@@ -93,6 +93,7 @@ public:
     void setRoiBarEnabled(bool bEnabled);               // 真 = 标题行出缩放与 ROI 工具（常驻）
     void setRoiTools(const QVector<RoiTool>& vecTools); // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
     void setRoiToolEditing(const QString& strKey);      // 正在框哪个：ROI 按钮按下、完成 / 取消出现；空串 = 没在框
+    QStringList roiToolKeys() const;                    // 20261011 ZJH Q2c-T10 用例：此刻这组可框区域的键
     // 20260930 ZJH 暂时锁住 ROI 按钮（掩模 / 负区域会话占着大图时）。只灰这一颗、提示写原因，缩放那组照常可用、
     // 版面不动（整条收起会让图像区跳一下）。strWhy 在锁住时当按钮提示；解锁传空串
     void setRoiToolsLocked(bool bLocked, const QString& strWhy);

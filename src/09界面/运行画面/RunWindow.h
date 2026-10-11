@@ -64,6 +64,8 @@ class FlowEditController;
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
+class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
+class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
@@ -112,6 +114,18 @@ public:
     // FlowEditController 不再显示自己（setPanelsDetached(true)），但仍是它们的逻辑主人。
     // 传 nullptr = 不接管（无头 / 测试宿主），调机态退回没有编辑区的老排法
     void setFlowEditor(FlowEditController* pEditor);
+    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
+    void setTemplatePage(TemplatePage* pPage);
+    // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作）。切页只换摆法，不换父
+    void setSetupPage(int nPage);
+    int setupPage() const { return m_nSetupPage; }
+    // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令；
+    // 换人清掉解锁、换型只留新方案那把锁，锁着时待在调机态的强制回生产态。nullptr = 不问（无头 / 测试宿主）
+    void setSolutionGate(SolutionGate* pGate);
+    // 20261011 ZJH Q2c 评审 F24：换型之后重新核锁（只留新方案那把锁；锁着时待在调机态的退回生产态）——换型那条信号里调，用例也直接调
+    void reapplySolutionLock();
+    // 20261011 ZJH Q2c-T10：训练统一入口——切到模板制作页、选中这个节点的条目、按下工具（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
+    void showTemplatePage(const QString& strStation, const QString& strNode, int nTool);
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态（相机脱离触发自由出图、期间不做检测）。
     // 本类不认识相机也不认识装配器——由组合根注入一个"进/出预览"的回调，以及帧从哪来的桥。
@@ -468,6 +482,9 @@ private:
     // 之后换态只动布局关系不动父子——设计 §3.4 守的正是这条（预览条里是原生 HALCON 窗口，
     // 反复 reparent 会出事）
     QPointer<FlowEditController>         m_pFlowEditor;              // 逻辑主人（两者都是 main() 的栈对象，用 QPointer）
+    QPointer<SolutionGate>               m_pSolutionGate;            // 20261011 ZJH Q2c-T11 方案保护的界面闸（组合根持有）
+    QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
+    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
     QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
     // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——
@@ -481,6 +498,10 @@ private:
     QWidget*                       m_pFlowWorkspace = nullptr;   // 20261011 ZJH Q2b：工具工作区（检测工位调机态中间；预览条住在它里面）
     bool                           m_bInspectionLayout = false;  // 20261011 ZJH Q2b：此刻调机态摆的是检测工位的 MERLIC 两栏
     void placeSetupLayout();       // 20261011 ZJH Q2b：调机态（接管了编辑器）整套按工位类型摆——检测工位 MERLIC 两栏，装配工位原样
+    void wireTemplateRouting();    // 20261011 ZJH Q2c-T10：编辑器与模板制作页都在时接上训练统一入口（谁后到谁调；重复调不重复接）
+    bool requireSolutionUnlock(const QString& strWhat);   // 20261011 ZJH Q2c-T11：方案锁着就问口令；没过在底栏说原因（取消不说）
+    void refreshProtectionMarks();                         // 20261011 ZJH Q2c-T11：顶栏「已保护」、编辑器顶栏方案名跟上
+    bool saveSolutionNow(QString* pErr);                   // 20261011 ZJH Q2c-T11：当前方案立刻存盘（与关窗存盘同一个落盘入口）
     // 20260922 ZJH 上一次**自动适配画布**时用的工位。与 m_strFlowStation 分开记，
     // 是为了"只在真换过工位时适配"——否则每次登录 / 换态都会把用户自己缩放平移过的视角重置掉
     QString                        m_strFittedStation;

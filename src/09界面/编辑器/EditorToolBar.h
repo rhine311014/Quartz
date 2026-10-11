@@ -116,7 +116,7 @@ private:
     // 20260907 ZJH 终审 m（注释订正）：这段原文还写着"等以后哪个任务确实需要……再补一个 setSolutionName 之类的
     // 公开方法"，但修复轮 1（M3）已经把 setSolutionName 补上了（见上方公开区），FlowEditController 构造时就会调它。
     // 与代码脱节的旧措辞在此订正：本 chip 现在由 setSolutionName 填写，占位文案只在没人调过它时才看得到
-    QLabel*      m_pSolutionChip = nullptr;
+    ElidedChip*  m_pSolutionChip = nullptr;   // 20261011 ZJH Q2c 评审 F19：方案名长度不可控（还带「（已保护）」）——会让路，不撑宽窗口
     QComboBox*   m_pStations     = nullptr;
     // 20260907 ZJH 外部（FlowEditController）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
     // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致

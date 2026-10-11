@@ -1,0 +1,191 @@
+// 20261011 ZJH Q2c-T7：离线评估与回测作业的用例（设计 §6.2）。真形状匹配插件 + 合成图：
+// 流程拷贝的三处改动；线上 / 候选在同一张图上各自的分数、候选只写候选主干（产线那份指纹不变）；候选框在空白处训练图过不了；
+// 回测作业跑完发结果（坏图记错误、判据跳过它）、停止在两张之间生效、忙时拒第二个。
+#include <doctest/doctest.h>
+#include "BacktestJudge.h"
+#include "PluginHost.h"
+#include "TemplateEval.h"
+#include "TemplateVersions.h"   // vision::fileMd5
+#include "ToolRegistry.h"
+
+#include <HalconCpp.h>
+#include <QCoreApplication>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QTimer>
+#include <QUuid>
+
+using namespace quartz;
+using namespace quartz::vision;
+using namespace quartz::ui;
+using namespace HalconCpp;
+
+namespace {
+ToolRegistry& evalReg() {
+    static ToolRegistry s;
+    static bool bLoaded = false;
+    if (!bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        bLoaded = true;
+    }
+    return s;
+}
+struct EvalDir {
+    QString strDir = QDir::tempPath() + QStringLiteral("/quartz_tpleval_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    EvalDir() { QDir().mkpath(strDir); }
+    ~EvalDir() { QDir(strDir).removeRecursively(); }
+    QString path(const char* sz) const { return strDir + QLatin1Char('/') + QString::fromUtf8(sz); }
+};
+// 20261011 ZJH 合成零件（同 TestShapeMatchReuse）
+HImage evalPart() {
+    HImage img;
+    img.GenImageConst("byte", 200, 200);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion rect;
+    rect.GenRectangle1(80.0, 70.0, 119.0, 129.0);
+    HRegion dot;
+    dot.GenCircle(70.0, 140.0, 8.0);
+    img = img.PaintRegion(rect, 220.0, "fill");
+    img = img.PaintRegion(dot, 220.0, "fill");
+    return img;
+}
+QVariantMap evalRoi(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+// 20261011 ZJH 图像源（文件夹来源，故意不读帧）→ 形状匹配（线上参数：参考图 A、模型框 (60,60)-(140,160)）
+Flow evalFlow(const QString& strRefA) {
+    Flow f;
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    FlowNode sm;
+    sm.strName = QStringLiteral("形状匹配");
+    sm.strType = QStringLiteral("ShapeMatch");
+    sm.params.set(QStringLiteral("refImage"), strRefA);
+    sm.params.set(QStringLiteral("modelRoi"), evalRoi(60, 60, 140, 160));
+    sm.params.set(QStringLiteral("minScore"), 0.5);
+    f.nodes << src << sm;
+    f.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配")};
+    return f;
+}
+EvalTarget evalTarget(const Flow& f, const QVariantMap& overrides) {
+    EvalTarget t;
+    t.flow = f;
+    t.strStation = QStringLiteral("工位1");
+    t.strNode = QStringLiteral("形状匹配");
+    t.overrides = overrides;
+    t.strScoresKey = QStringLiteral("scores");
+    t.dThreshold = 0.7;
+    return t;
+}
+// 20261011 ZJH 等回测作业的结果（最多 nMs 毫秒）
+bool waitBacktest(TemplateBacktestJob& job, BacktestInputs* pOut, int nMs) {
+    QEventLoop loop;
+    bool bGot = false;
+    QObject::connect(&job, &TemplateBacktestJob::backtestFinished, &loop, [&](const BacktestInputs& in) {
+        *pOut = in;
+        bGot = true;
+        loop.quit();
+    });
+    QTimer::singleShot(nMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    return bGot;
+}
+}   // namespace
+
+TEST_CASE("Q2c-T7 评估：流程拷贝改图像源为相机、目标节点换参并启用、原流程不动") {
+    Flow f = evalFlow(QStringLiteral("D:/a.png"));
+    f.nodes[1].bEnabled = false;
+    const Flow g = prepareEvalFlow(f, QStringLiteral("形状匹配"), QVariantMap{{QStringLiteral("minScore"), 0.2}});
+    CHECK(g.node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("camera"));
+    CHECK(g.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.2));
+    CHECK(g.node(QStringLiteral("形状匹配"))->bEnabled);
+    CHECK(f.node(QStringLiteral("图像源"))->params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));   // 20261011 ZJH 原流程不动
+    CHECK(f.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.5));
+}
+
+TEST_CASE("Q2c-T7 评估：线上与候选在同一张图上各自的分数；候选只写候选主干；候选框在空白处过不了") {
+    EvalDir d;
+    const QString strA = d.path("形状匹配.ref.png");
+    const QString strB = d.path("形状匹配.v2-x.ref.png");
+    evalPart().WriteImage("png", 0, strA.toStdString().c_str());
+    evalPart().WriteImage("png", 0, strB.toStdString().c_str());
+    const Flow f = evalFlow(strA);
+    LocalTemplateEvaluator ev(evalReg());
+    const EvalOutcome on = ev.evaluate(evalTarget(f, {}), evalPart());
+    INFO(on.strError.toStdString());
+    REQUIRE(on.bRan);
+    CHECK(on.bFound);
+    CHECK(on.dScore > 0.9);
+    REQUIRE(QFile::exists(d.path("形状匹配.ref.gshm")));   // 20261011 ZJH 线上那份模型（产线主干）
+    const QString strLineMd5 = fileMd5(d.path("形状匹配.ref.gshm"));
+    const EvalOutcome cand = ev.evaluate(evalTarget(f, {{QStringLiteral("refImage"), strB}, {QStringLiteral("modelRoi"), evalRoi(60, 60, 140, 170)}}), evalPart());
+    INFO(cand.strError.toStdString());
+    REQUIRE(cand.bRan);
+    CHECK(cand.bFound);
+    CHECK(QFile::exists(d.path("形状匹配.v2-x.ref.gshm")));          // 20261011 ZJH 候选模型落在候选主干下
+    CHECK(fileMd5(d.path("形状匹配.ref.gshm")) == strLineMd5);       // 20261011 ZJH 产线那份一个字节没动
+    // 20261011 ZJH 候选框在左上角空白处：训练图上过不了（训不出模型或找不到）
+    const QString strC = d.path("形状匹配.v3-y.ref.png");
+    evalPart().WriteImage("png", 0, strC.toStdString().c_str());
+    const EvalOutcome blank = ev.evaluate(evalTarget(f, {{QStringLiteral("refImage"), strC}, {QStringLiteral("modelRoi"), evalRoi(2, 2, 30, 30)}}), evalPart());
+    CHECK_FALSE((blank.bRan && blank.bFound));
+}
+
+TEST_CASE("Q2c-T7 回测作业：跑完发结果、坏图记错误被跳过、判据通过；忙时拒第二个；停止在两张之间生效") {
+    EvalDir d;
+    const QString strA = d.path("形状匹配.ref.png");
+    const QString strB = d.path("形状匹配.v2-x.ref.png");
+    evalPart().WriteImage("png", 0, strA.toStdString().c_str());
+    evalPart().WriteImage("png", 0, strB.toStdString().c_str());
+    QStringList lstSamples;
+    for (int i = 0; i < 3; ++i) {
+        const QString s = d.strDir + QStringLiteral("/样本%1.png").arg(i);
+        evalPart().WriteImage("png", 0, s.toStdString().c_str());
+        lstSamples << s;
+    }
+    {
+        QFile bad(d.path("坏.png"));
+        REQUIRE(bad.open(QIODevice::WriteOnly));
+        bad.write("这不是一张图");
+    }
+    lstSamples << d.path("坏.png");
+    const Flow f = evalFlow(strA);
+    BacktestRequest req;
+    req.bHasOnline = true;
+    req.online = evalTarget(f, {});
+    req.candidate = evalTarget(f, {{QStringLiteral("refImage"), strB}, {QStringLiteral("modelRoi"), evalRoi(60, 60, 140, 170)}});
+    req.hoTrain = evalPart();
+    req.strTrainLabel = QStringLiteral("当前帧");
+    req.lstSamples = lstSamples;
+    req.roi = evalRoi(60, 60, 140, 170);
+    req.strWhat = QStringLiteral("工件");
+    TemplateBacktestJob job(std::make_unique<LocalTemplateEvaluator>(evalReg()));
+    int nProgress = 0;
+    QObject::connect(&job, &TemplateBacktestJob::progress, &job, [&nProgress](int, int) { ++nProgress; });
+    REQUIRE(job.startBacktest(req));
+    CHECK(job.busy());
+    CHECK_FALSE(job.startBacktest(req));   // 20261011 ZJH 忙：拒
+    BacktestInputs in;
+    REQUIRE(waitBacktest(job, &in, 120000));
+    CHECK_FALSE(job.busy());
+    CHECK(in.train.bFound);
+    REQUIRE(in.samples.size() == 4);
+    CHECK(in.samples[0].bOldFound);
+    CHECK(in.samples[0].bNewFound);
+    CHECK_FALSE(in.samples[3].strError.isEmpty());   // 20261011 ZJH 坏图：读图失败
+    CHECK_FALSE(in.samples[3].bOldRan);
+    CHECK(nProgress == 1 + 4 + 4);                    // 20261011 ZJH 训练图一次 + 线上一批 + 候选一批
+    const BacktestResult r = judgeBacktest(in);
+    CHECK(r.bPass);
+    CHECK(r.nSkipped == 1);
+    CHECK(r.nNewFound == 3);
+    // 20261011 ZJH 停止：开跑立刻停，训练图之后就收手
+    REQUIRE(job.startBacktest(req));
+    job.stop();
+    BacktestInputs in2;
+    REQUIRE(waitBacktest(job, &in2, 120000));
+    CHECK(in2.bStopped);
+    CHECK(judgeBacktest(in2).bStopped);
+}

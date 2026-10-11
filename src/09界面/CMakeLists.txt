@@ -74,6 +74,23 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
     工具流程/ToolWorkspace.h
     工具流程/ToolWorkspace.cpp
+    # 20261011 ZJH Q2c-T2 模板制作页：训练能力表（工具类型 → 训练方式 + 查找期键 / 建模键，见 TestTrainKinds.cpp）与清单条目（见 TestTemplateEntries.cpp）
+    模板制作/TrainKinds.h
+    模板制作/TrainKinds.cpp
+    模板制作/TemplateEntries.h
+    模板制作/TemplateEntries.cpp
+    # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）
+    模板制作/TemplateAccess.h
+    模板制作/TemplateAccess.cpp
+    # 20261011 ZJH Q2c-T5 候选（带标签的新名 / BV 按内容命名、从不覆盖、丢弃删干净，见 TestTemplateCandidate.cpp）
+    模板制作/TemplateCandidate.h
+    模板制作/TemplateCandidate.cpp
+    # 20261011 ZJH Q2c-T8 模板制作页控制器（选中、草稿、换图评估、训练 → 回测 → 生效 / 丢弃、撤回、拷贝、多模板增删；见 TestTemplatePageController.cpp）
+    模板制作/TemplatePageController.h
+    模板制作/TemplatePageController.cpp
+    # 20261011 ZJH Q2c-T9 模板制作页部件（三栏：清单 / 图上编辑 / 参数 + 回测 + 版本；决策都在控制器）
+    模板制作/TemplatePage.h
+    模板制作/TemplatePage.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
@@ -120,6 +137,11 @@ add_library(quartz_ui STATIC
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
+    # 20261011 ZJH Q2c-T7 模板制作页的回测判据（纯函数，见 TestBacktestJudge.cpp）与离线评估 / 回测作业（专用执行器、自己一条线程，见 TestTemplateEval.cpp）
+    ${QZ_ADAPTER_DIR}/BacktestJudge.h
+    ${QZ_ADAPTER_DIR}/BacktestJudge.cpp
+    ${QZ_ADAPTER_DIR}/TemplateEval.h
+    ${QZ_ADAPTER_DIR}/TemplateEval.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
     # 20260929 ZJH P6a：界面语言（装译文、认得的语言；切换重启生效——见 TestI18n.cpp）
     ${QZ_ADAPTER_DIR}/I18n.h
@@ -500,6 +522,9 @@ add_library(quartz_ui STATIC
     ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.cpp
     ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.h
     ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.cpp
+    # 20261011 ZJH Q2c-T11 方案保护（口令锁：PBKDF2 + 常量时间比较 + 本会话解锁表；纯逻辑，TestSolutionLock.cpp；ADR 0009）
+    ${CMAKE_SOURCE_DIR}/src/08权限/SolutionLock.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/SolutionLock.cpp
     登录/LoginDialog.h
     登录/LoginDialog.cpp
     # 20260925 ZJH B6：弱口令「现在修改」的改口令框
@@ -507,6 +532,9 @@ add_library(quartz_ui STATIC
     登录/ChangePasswordDialog.cpp
     登录/UserManagerDialog.h
     登录/UserManagerDialog.cpp
+    # 20261011 ZJH Q2c-T11 方案保护的界面层：界面闸（受保护且本会话没解过 → 问口令）与配方管理「保护」三件事（TestSolutionLock.cpp）
+    登录/ProtectionDialogs.h
+    登录/ProtectionDialogs.cpp
     # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。
     # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
     运行画面/LogFilter.h
@@ -526,7 +554,7 @@ add_library(quartz_ui STATIC
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_CURRENT_SOURCE_DIR}/工具流程 ${CMAKE_SOURCE_DIR}/src/08权限)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_CURRENT_SOURCE_DIR}/工具流程 ${CMAKE_CURRENT_SOURCE_DIR}/模板制作 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
