@@ -341,6 +341,7 @@ private slots:
     void onLiveToggleRequested(bool bWant);
 
 private:
+    void refreshIncomingTriggers();   // 20261011 ZJH Q2d-T8：本工位被谁的「触发工位」触发——交给工具流程顶上那行
     // 20260907 ZJH 「草稿脏了却要离开当前草稿」时的三选一。工位切换、openStation 换工位、关窗三处都要问同一个
     // 问题、给同一组选项，抽成一个枚举 + 一个函数，三处的文案与按钮顺序不会各写各的分叉
     enum class DraftChoice { Apply, Discard, Cancel };

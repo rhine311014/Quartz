@@ -352,6 +352,11 @@ struct Checker {
 
     void checkNode(const FlowNode& node) {
         const qsizetype nFirst = vecOut.size();   // 本节点的问题从这里开始（持有者停用时统一降级）
+        // 20261011 ZJH Q2d：触发工位没填目标——提醒（不是错误：刚插进来的就是空的，错误会被提交闸拦住、插都插不进去）
+        if (node.strType == QLatin1String("TriggerStation") && node.params.value(QStringLiteral("target")).toString().trimmed().isEmpty()) {   // i18n: skip（类型名）
+            add(node.strName, QStringLiteral("target"), RefIssueCode::TriggerTargetEmpty,
+                QCoreApplication::translate("NodeRefCheck", "没填目标工位：跑到这里报配置错——在「目标工位」里选一个软触发工位"), QString(), QString(), RefIssueLevel::Warning);
+        }
         const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(node.strType);
         for (const NodeRefSlot& slot : refSlotsFor(node.strType)) {
             const abi::ParamSpec* pSpec = specOf(vecSpecs, slot.strKey);

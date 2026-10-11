@@ -592,7 +592,9 @@ QString stationTriggerProblemOf(const QVector<StationDef>& stations) {
         for (const FlowNode& n : d.flow.nodes) {
             if (n.strType != QLatin1String(kTriggerStationType) || !n.bEnabled) continue;
             const QString strTarget = n.params.value(QStringLiteral("target")).toString().trimmed();   // 20261011 ZJH 目标工位名
-            if (strTarget.isEmpty()) return QCoreApplication::translate("Solution", "工位 %1 的「%2」没填目标工位").arg(d.strName, n.strName);
+            // 20261011 ZJH Q2d-T8：没填目标不算方案级错误——刚从工具库插进来的就是空的，算错误就插不进去（应用被拒、草稿一直脏着）。
+            // 它不触发任何工位、不进成环判断；跑到它报配置错，编辑期体检挂一条提醒（NodeRefCheck：TriggerTargetEmpty）
+            if (strTarget.isEmpty()) continue;
             if (strTarget == d.strName) return QCoreApplication::translate("Solution", "工位 %1 的「%2」不能触发自己").arg(d.strName, n.strName);
             const StationDef* pTarget = fnStation(strTarget);
             if (!pTarget) return QCoreApplication::translate("Solution", "工位 %1 的「%2」：目标工位 %3 不在方案里").arg(d.strName, n.strName, strTarget);

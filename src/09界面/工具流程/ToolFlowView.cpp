@@ -309,6 +309,16 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     pFindL->addWidget(pClose);
     m_pFindBar->hide();
     pV->addWidget(m_pFindBar);
+    // 20261011 ZJH Q2d-T8：本工位被别的工位的「触发工位」触发时，顶上一行写出来源（链接，点了切过去）。折行、不报最小宽：
+    // 工位名长度不可控，不能把无边框全屏窗口撑宽
+    m_pIncoming = new QLabel(this);
+    m_pIncoming->setWordWrap(true);
+    m_pIncoming->setTextFormat(Qt::RichText);
+    m_pIncoming->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_pIncoming->setContentsMargins(6, 2, 6, 2);
+    m_pIncoming->hide();
+    connect(m_pIncoming, &QLabel::linkActivated, this, [this](const QString& strHref) { activateIncomingTrigger(strHref.toInt()); });
+    pV->addWidget(m_pIncoming);
     // 20261011 ZJH 中间：页签内容（工具流程 = 滚动区里的画布）
     m_pStack = new QStackedWidget(this);
     m_pScroll = new QScrollArea(m_pStack);
@@ -542,6 +552,31 @@ QString ToolFlowView::nodeAt(const QPointF& ptWidget) const {
         if (toolBoxRect(m_layout, n, m_metrics).contains(ptScene)) return n;
     }
     return QString();
+}
+
+void ToolFlowView::setIncomingTriggers(const QVector<QPair<QString, QString>>& vecFrom) {
+    m_vecIncoming = vecFrom;   // 20261011 ZJH 记下来源（点链接按下标取）
+    QStringList lstLinks;      // 20261011 ZJH 每个来源一个链接，href = 下标
+    for (int i = 0; i < vecFrom.size(); ++i) {
+        const QString strWho = tr("「%1」的「%2」").arg(vecFrom.at(i).first.toHtmlEscaped(), vecFrom.at(i).second.toHtmlEscaped());
+        lstLinks << QStringLiteral("<a href=\"%1\">%2</a>").arg(i).arg(strWho);   // i18n: skip（链接标记）
+    }
+    m_pIncoming->setText(lstLinks.isEmpty() ? QString() : tr("由 %1 触发").arg(lstLinks.join(tr("、"))));
+    m_pIncoming->setVisible(!lstLinks.isEmpty());   // 20261011 ZJH 没有来源：整行藏起来
+}
+
+QString ToolFlowView::incomingTriggerText() const {
+    QStringList lst;   // 20261011 ZJH 纯文字（不带链接标记）
+    for (const auto& pr : m_vecIncoming) lst << tr("「%1」的「%2」").arg(pr.first, pr.second);
+    return lst.isEmpty() ? QString() : tr("由 %1 触发").arg(lst.join(tr("、")));
+}
+
+bool ToolFlowView::activateIncomingTrigger(int nIndex) {
+    if (nIndex < 0 || nIndex >= m_vecIncoming.size()) return false;   // 20261011 ZJH 越界：不发
+    // 20261011 ZJH 先拷一份再发：接收方会换工位、重算来源（setIncomingTriggers 换掉 m_vecIncoming），发引用就悬空了
+    const QPair<QString, QString> pr = m_vecIncoming.at(nIndex);
+    emit incomingTriggerActivated(pr.first, pr.second);
+    return true;
 }
 
 int ToolFlowView::edgeKindOf(const QString& strFrom, const QString& strTo) const {

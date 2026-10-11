@@ -51,6 +51,10 @@ public:
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
     bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
     int edgeKindOf(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2d：画着的这条线是哪种（ToolEdgeKind 的值；没画 = -1）
+    // 20261011 ZJH Q2d-T8：本工位被别的工位的「触发工位」触发（工位, 节点），顶上一行写出来、点了切过去
+    void setIncomingTriggers(const QVector<QPair<QString, QString>>& vecFrom);
+    QString incomingTriggerText() const;              // 顶上那行的字（没有 = 空）
+    bool activateIncomingTrigger(int nIndex);         // 点第 nIndex 个来源（用例口，与点链接同一条路）
     bool clickNode(const QString& strNode);      // 点一个工具（不在 = 假）
     bool doubleClickNode(const QString& strNode);   // 20261011 ZJH Q2c-T10 双击一个工具（同鼠标：先选中再发双击；不在 = 假）
     void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
@@ -72,6 +76,7 @@ signals:
     void runToRequested(const QString& strNode);                                                     // 右键「运行到此」
     void runOnlyRequested(const QString& strNode);                                                   // 右键「只跑这一个」
     void undoRedoRequested(bool bUndo);                                                              // Ctrl+Z / Ctrl+Y（画布藏着，快捷键挂这里）
+    void incomingTriggerActivated(const QString& strStation, const QString& strNode);               // 20261011 ZJH Q2d-T8：点了顶上「由…触发」的某个来源
 
 private:
     friend class ToolFlowCanvas;
@@ -100,6 +105,8 @@ private:
     QStringList m_lstHits;                                  // 搜索命中
     int m_nHit = -1;                                        // 当前命中下标
 
+    QVector<QPair<QString, QString>> m_vecIncoming;   // 20261011 ZJH Q2d-T8：触发本工位的（工位, 节点）
+    QLabel* m_pIncoming = nullptr;                    // 20261011 ZJH Q2d-T8：顶上「由…触发」那行（没有来源时藏起来）
     QTabBar* m_pTabs = nullptr;            // 顶上页签
     QToolButton* m_pBtnFind = nullptr;     // 右上放大镜
     QWidget* m_pFindBar = nullptr;         // 搜索条（↑ ↓ 输入框 n/m ×）

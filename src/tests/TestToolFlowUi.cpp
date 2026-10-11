@@ -10,6 +10,7 @@
 //          改接输入图进方案（I2）、条件门不当触发删 / 根上跟随基准的不加触发（I4）、断开必填被拒（I5）、撤销不拆仍在读的边（I6）、同步不进方案时一律拒写（I7）
 #include <doctest/doctest.h>
 
+#include "BuiltinTools.h"        // Q2d-T8：内置的触发工位
 #include "FlowCanvas.h"          // 修正轮：在草稿里放一个注册表没有的类型（同步失败）
 #include "FlowCanvasModel.h"     // 草稿
 #include "RecordView.h"          // 修正轮：喂一条在线记录
@@ -92,9 +93,11 @@ struct ToolUiRig {
     qv::Solution sol;                              // 20261011 ZJH 内存方案
     std::unique_ptr<FlowEditController> pEditor;   // 20261011 ZJH 编辑器（堆上：_Exit 前不析构）
 
-    bool setUp(const QString& strRoot) {
+    bool setUp(const QString& strRoot, const std::function<void(qv::Solution&)>& fnExtra = {}) {
         qv::PluginHost host;
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);   // 20261011 ZJH 真插件
+        QString strBuiltinErr;                                                                                // 20261011 ZJH Q2d-T8：内置流程工具（与组合根同口径）
+        qv::registerBuiltinFlowTools(registry, &strBuiltinErr);
         qv::StationDef st;                         // 20261011 ZJH 检测工位：图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
         st.strName = QString::fromLatin1(kSt);
         st.strExecutor = QStringLiteral("local");  // 20261011 ZJH 本机执行（编辑器只编本机工位）
@@ -110,6 +113,7 @@ struct ToolUiRig {
         fnLink("卡尺", "判定");
         fnLink("斑点", "判定");
         sol.stations.push_back(st);
+        if (fnExtra) fnExtra(sol);   // 20261011 ZJH Q2d-T8：场景自己加的工位 / 节点（编辑器构造之前）
         PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261011 ZJH 工程师（改结构、改参数）
         pEditor = std::make_unique<FlowEditController>(sol, registry, strRoot + QStringLiteral("/sol.json"));
         pEditor->openStation(QString::fromLatin1(kSt));
@@ -638,6 +642,48 @@ int scenarioBranch(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH 场景 trigger（Q2d-T8）：工位 S1 的「触发S2」触发软触发工位 S2——工具库里插得到触发工位；打开 S2，工具流程顶上写着由谁触发，点它切到 S1 那个节点
+int scenarioTrigger(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261011 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef s2;   // 20261011 ZJH 被触发的工位：软触发、只有图像源
+        s2.strName = QStringLiteral("S2");
+        s2.strExecutor = QStringLiteral("local");
+        s2.trigger = qv::TriggerMode::Software;
+        s2.flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource"));
+        sol.stations.push_back(s2);
+        qv::StationDef* pS1 = sol.station(QString::fromLatin1(kSt));
+        qv::FlowNode trig = mk(QStringLiteral("触发S2"), QStringLiteral("TriggerStation"));
+        trig.params.set(QStringLiteral("target"), QStringLiteral("S2"));
+        pS1->flow.nodes << trig;
+        pS1->flow.edges << qv::FlowEdge{QStringLiteral("判定"), QStringLiteral("触发S2")};
+    });
+    expect(bUp, "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolFlowView* pView = pEd->toolFlowView();
+    QString strWhy;
+    // 20261011 ZJH ① S1 自己没被谁触发：顶上不写
+    pump(100);
+    expect(pView->incomingTriggerText().isEmpty(), "no banner on an untriggered station", pView->incomingTriggerText());
+    // 20261011 ZJH ② 工具库里有触发工位：插到判定下面
+    const QString strNew = pEd->insertTool(QStringLiteral("TriggerStation"), QStringLiteral("触发工位"), QStringLiteral("判定"), &strWhy);
+    pump(100);
+    expect(!strNew.isEmpty() && pRig->live().node(strNew) != nullptr, "trigger tool inserted from the library", strWhy);
+    // 20261011 ZJH ③ 打开 S2：顶上写「由 S1 的触发S2 触发」，点它切回 S1、选中那个节点（走用户换工位那条路：宿主跟得上）
+    pEd->openStation(QStringLiteral("S2"));
+    pump(150);
+    expect(pEd->currentStation() == QStringLiteral("S2"), "opened S2", pEd->currentStation());
+    expect(pView->incomingTriggerText().contains(QStringLiteral("S1")) && pView->incomingTriggerText().contains(QStringLiteral("触发S2")),
+           "banner names the triggering station and node", pView->incomingTriggerText());
+    QSignalSpy spy(pEd, &FlowEditController::stationSwitched);
+    expect(pView->activateIncomingTrigger(0), "click the banner");
+    pump(200);
+    expect(pEd->currentStation() == QString::fromLatin1(kSt), "jumped to the triggering station", pEd->currentStation());
+    expect(pEd->currentNode() == QStringLiteral("触发S2"), "the trigger node is selected", pEd->currentNode());
+    expect(spy.count() == 1, "the host hears the station switch", QString::number(spy.count()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -695,6 +741,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("workspace")) nRc = scenarioWorkspace(strRoot);   // 20261011 ZJH Q2b-T5
     else if (strScenario == QStringLiteral("fixes")) nRc = scenarioFixes(strRoot);   // 20261011 ZJH Q2b 评审修正轮
     else if (strScenario == QStringLiteral("branch")) nRc = scenarioBranch(strRoot);   // 20261011 ZJH Q2d-T5 / T6 条件的两支
+    else if (strScenario == QStringLiteral("trigger")) nRc = scenarioTrigger(strRoot);   // 20261011 ZJH Q2d-T8 触发工位的界面
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -732,6 +779,13 @@ TEST_CASE("Q2b 评审修正轮：搜索选中不被刷新拽回；记录流不�
 TEST_CASE("Q2d-T5 编辑器：条件的两支——加条件支、加默认支、改挂一步可撤销、断开后撤销回来仍是默认支、拒绝不留半截；Q2d-T6 界面：工具流程画两支、工作区两个分支页签") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("branch"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2d-T8 触发工位的界面：工具库插得到；被触发的工位顶上写由谁触发，点了切到那个工位那个节点（宿主跟得上）") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("trigger"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

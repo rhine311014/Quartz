@@ -183,6 +183,27 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
                 row.lstEnumValue << strCur;
             }
         }
+        // 20261011 ZJH Q2d-T8：「触发工位」的目标工位是下拉——候选是本方案里别的工位（不含自己），同输入图键的道理在这里现算、不进规格。
+        // 首项「（未指定）」= 空（刚插进来的就是空的）；当前值不在方案里也列出来并选中（看得见它指着谁，不被悄悄改掉）。
+        // 合不合法（软触发、本机、不成环）提交时由方案检查拦，被拦就回显原因
+        if (pNode->strType == QLatin1String("TriggerStation") && spec.strKey == QLatin1String("target")) {   // i18n: skip（类型名）
+            row.type = abi::ParamType::Enum;
+            row.tier = abi::ParamTier::Field;
+            row.lstEnumText.clear();
+            row.lstEnumValue.clear();
+            row.lstEnumText << QCoreApplication::translate("quartz::ui::PropertyModel", "（未指定）");
+            row.lstEnumValue << QString();
+            for (const vision::StationDef& other : solution.stations) {
+                if (other.strName == m_strStation) continue;   // 20261011 ZJH 不能触发自己
+                row.lstEnumText << other.strName;
+                row.lstEnumValue << other.strName;
+            }
+            const QString strCur = row.varValue.toString().trimmed();   // 20261011 ZJH 当前值
+            if (!strCur.isEmpty() && !row.lstEnumValue.contains(strCur)) {
+                row.lstEnumText << QCoreApplication::translate("quartz::ui::PropertyModel", "%1（当前值，已不在方案里）").arg(strCur);
+                row.lstEnumValue << strCur;
+            }
+        }
         m_vecRows.push_back(row);
     }
 }

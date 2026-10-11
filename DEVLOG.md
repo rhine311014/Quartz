@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 13:41 - Q2d-T8 触发工位的界面
+- **修改文件**: `src/09界面/运行画面/PropertyModel.cpp`, `src/09界面/主题/ToolCatalog.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/NodeRefCheck.h/.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestPropertyModel.cpp`, `src/tests/TestStationTrigger.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 属性表里触发工位的「目标工位」改成下拉（本方案其它工位，首项未指定，当前值不在方案里也留着）；工具库「逻辑」类加触发工位；被触发的工位在工具流程顶上写「由「A」的「X」触发」，点了走用户换工位那条路切过去并选中那个节点；没填目标不再算方案级错误（刚插进来的就是空的，原先应用被拒、草稿一直脏着），改为体检提醒；Q2d 至此的新串全部译成英文
+- **关联功能**: Q2d 跨工位触发
+
 ### 13:24 - Q2d-T7 内置工具「触发工位」
 - **修改文件**: `src/01视觉内核/TriggerStationTool.h/.cpp`（新）, `src/01视觉内核/BuiltinTools.h/.cpp`（新）, `src/01视觉内核/abi/ICommAccess.h`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/07适配层/TrialComm.h/.cpp`, `src/05主从/LinkConfig.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestStationTrigger.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

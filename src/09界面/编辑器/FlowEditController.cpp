@@ -323,6 +323,14 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pToolFlow->setNodeLockFn([this](const QString& strNode) { return m_pCanvas->nodeLockReasonOf(strNode); });
     connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
     connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, &FlowEditController::onNodeCardActivated);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
+    // 20261011 ZJH Q2d-T8：点顶上「由…触发」的来源——走用户换工位那条路（草稿三选一、发 stationSwitched 让宿主跟上），换过去了再选中那个节点
+    // 20261011 ZJH 按值收：换工位会重算视图里的来源表，引用参数可能指着被换掉的那份
+    connect(m_pToolFlow, &ToolFlowView::incomingTriggerActivated, this, [this](QString strStation, QString strNode) {
+        onStationChanged(strStation);
+        if (m_strStation != strStation) return;   // 20261011 ZJH 没换成（取消 / 应用失败）：留在原处
+        m_pToolBar->setCurrentStation(strStation);
+        focusNode(strStation, strNode);
+    });
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
     connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
         insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
@@ -1905,6 +1913,20 @@ void FlowEditController::loadStation(const QString& strStation) {
     // 方案刚载入，节点都已应用，面板照常打开；试跑值表上面已清空，结果页只列字段不带值
     const QString strSelected = m_pCanvas->selectedNode();
     if (!strSelected.isEmpty()) showNodeIfApplied(strSelected);
+    refreshIncomingTriggers();   // 20261011 ZJH Q2d-T8：新工位被谁触发
+}
+
+void FlowEditController::refreshIncomingTriggers() {
+    if (!m_pToolFlow) return;
+    QVector<QPair<QString, QString>> vecFrom;   // 20261011 ZJH 别的工位里、启用的、目标是本工位的触发工位
+    for (const vision::StationDef& d : m_solution.stations) {
+        if (d.strName == m_strStation) continue;
+        for (const vision::FlowNode& n : d.flow.nodes) {
+            if (n.strType != QLatin1String("TriggerStation") || !n.bEnabled) continue;   // i18n: skip（类型名）
+            if (n.params.value(QStringLiteral("target")).toString().trimmed() == m_strStation) vecFrom.push_back({d.strName, n.strName});
+        }
+    }
+    m_pToolFlow->setIncomingTriggers(vecFrom);
 }
 
 void FlowEditController::onStationChanged(const QString& strStation) {

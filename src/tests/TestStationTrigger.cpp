@@ -11,6 +11,7 @@
 #include "CameraPluginHost.h"
 #include "HalconEngine.h"
 #include "LinkConfig.h"
+#include "NodeRefCheck.h"   // 20261011 ZJH Q2d-T8：没填目标的体检提醒
 #include "PluginCamera.h"
 #include "PluginHost.h"
 #include "Solution.h"
@@ -165,13 +166,19 @@ TEST_CASE("Q2d-T7 目标没收下（工位B 没在跑）：工位A 的触发节�
     assembler.stopAll();
 }
 
-TEST_CASE("Q2d-T7 方案检查：没填目标、触发自己、目标不在、目标不是软触发、成环都点名；合法的放行") {
+TEST_CASE("Q2d-T7 方案检查：触发自己、目标不在、目标不是软触发、成环都点名；合法的放行；没填目标不算方案错误（体检提醒）") {
     Solution sol = twoStations();
     CHECK(sol.stationTriggerProblem().isEmpty());
     {
+        // 20261011 ZJH Q2d-T8 裁定：刚从工具库插进来的触发工位目标是空的——算方案错误就插不进去。不触发任何工位，体检挂提醒
         Solution s = sol;
         s.station(QStringLiteral("工位A"))->flow.node(QStringLiteral("触发"))->params.set(QStringLiteral("target"), QString());
-        CHECK(s.stationTriggerProblem().contains(QStringLiteral("没填")));
+        CHECK(s.stationTriggerProblem().isEmpty());
+        bool bWarned = false;
+        for (const RefIssue& issue : checkNodeRefs(s.station(QStringLiteral("工位A"))->flow, trigRegistry())) {
+            if (issue.code == RefIssueCode::TriggerTargetEmpty && issue.strNode == QStringLiteral("触发")) bWarned = issue.level == RefIssueLevel::Warning;
+        }
+        CHECK(bWarned);
     }
     {
         Solution s = sol;
@@ -201,8 +208,8 @@ TEST_CASE("Q2d-T7 方案检查：没填目标、触发自己、目标不在、�
         CHECK(strProblem.contains(QStringLiteral("工位B")));
     }
     {
-        Solution s = sol;   // 20261011 ZJH 停用的触发工位不算（它不跑）
-        s.station(QStringLiteral("工位A"))->flow.node(QStringLiteral("触发"))->params.set(QStringLiteral("target"), QString());
+        Solution s = sol;   // 20261011 ZJH 停用的触发工位不算（它不跑）——指着自己也不拦
+        s.station(QStringLiteral("工位A"))->flow.node(QStringLiteral("触发"))->params.set(QStringLiteral("target"), QStringLiteral("工位A"));
         s.station(QStringLiteral("工位A"))->flow.node(QStringLiteral("触发"))->bEnabled = false;
         CHECK(s.stationTriggerProblem().isEmpty());
     }
