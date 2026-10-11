@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 19:20 - Q3-T4 装配看板行纯函数
+- **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`（新）, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmDashboardRows.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 本节拍判定（没触发写明、OK 带动作 / 来源 / 请求号 / 闭环次数、NG 带错误码与原因）；世界引导量（产品偏差 P）；运动输出（XYθ 三行目标 A 与增量 A − 当前，没拍过照只写目标，直线驱动 D 按 mm，非 XYθ 平台写出处，脚注按运动输出种类）；残差摘要（门限外件数、最大 |Δ|）；最近触发（最新在前、复用 B 面追踪列表那一行）；单次触发发全流程 / 计算
+- **关联功能**: Q3 生产 A 面（装配看板）
+
 ### 19:18 - Q3-T3 两套出厂布局
 - **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`, `src/09界面/布局/LayoutSet.h/.cpp`, `src/09界面/布局/LayoutEditor.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestScreenLayout.cpp`, `src/tests/TestLayoutSet.cpp`
 - **修改类型**: 新增

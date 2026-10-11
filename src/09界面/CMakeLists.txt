@@ -45,6 +45,9 @@ add_library(quartz_ui STATIC
     装配/AssemblyHooks.h
     装配/AsmBoardRows.h
     装配/AsmBoardRows.cpp
+    # 20261011 ZJH Q3-T4 装配看板的显示文字（判定 / 引导量 / 运动输出 / 残差摘要 / 最近触发 / 单次触发，见 TestAsmDashboardRows.cpp）
+    装配/AsmDashboardRows.h
+    装配/AsmDashboardRows.cpp
     # 20261011 ZJH Q2a-T8 检查器的显示文字（纯函数）与检查器部件
     装配/AsmInspectorRows.h
     装配/AsmInspectorRows.cpp

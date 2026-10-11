@@ -1,0 +1,200 @@
+// 20261011 ZJH Q3-T4 装配看板的行（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §1.3）。
+//
+// 为什么非测不可：看板是操作员在生产态唯一看装配的地方——
+//   · 运动输出的增量算反（当前 − 目标）或在没有当前轴位时照算（拿 0 当当前），会让人以为平台要走一大步；
+//   · 残差门限外的计数数错，Q7 的 EWMA 与报警会建在错的数上；
+//   · 最近触发的顺序反了（最旧在前），双击跳到的是另一轮。
+#include <doctest/doctest.h>
+
+#include "AsmDashboardRows.h"   // 被测
+
+#include <QDateTime>
+
+using namespace quartz;
+using namespace quartz::ui;
+using assembly::AsmAction;
+
+namespace {
+
+// 20261011 ZJH 一条追踪（轮次号、动作、结局）
+assembly::AsmTraceEntry traceOf(quint64 nSeq, bool bOk, bool bHasFrame = true, bool bAborted = false) {
+    assembly::AsmTraceEntry e;
+    e.nRunSeq = nSeq;
+    e.eAction = AsmAction::Full;
+    e.eSource = assembly::AsmSource::Manual;
+    e.nWallMs = QDateTime(QDate(2026, 10, 11), QTime(19, 30, static_cast<int>(nSeq))).toMSecsSinceEpoch();
+    e.nTotalUs = 12345;
+    e.bOk = bOk;
+    e.bHasFrame = bHasFrame;
+    e.bAborted = bAborted;
+    return e;
+}
+
+// 20261011 ZJH 引擎变量里有一个目标 Mark（= 拍过照：当前轴位有效）
+void addTargetMark(AsmStatusView* pV) {
+    assembly::AsmMark m;
+    m.bValid = true;
+    pV->vars.mapTargets.insert(1, m);
+}
+
+}   // namespace
+
+TEST_CASE("Q3-T4 本节拍判定：没触发过写明；OK 带动作 / 来源 / 请求号；NG 带原因（判不合格说 NG + 错误码、干不成只说错误码），附运行器原因") {
+    AsmStatusView v;
+    AsmVerdictLines l = asmVerdictLines(v);
+    CHECK_FALSE(l.bHasRun);
+    CHECK(l.strHead.contains(QStringLiteral("还没有触发")));
+    v.last.nReqId = 12;
+    v.last.req.eAction = AsmAction::Full;
+    v.last.req.eSource = assembly::AsmSource::Manual;
+    v.last.bOk = true;
+    v.last.nLoops = 2;
+    l = asmVerdictLines(v);
+    CHECK(l.bHasRun);
+    CHECK(l.bOk);
+    CHECK(l.strHead == QStringLiteral("OK"));
+    CHECK(l.strDetail.contains(QStringLiteral("全流程")));
+    CHECK(l.strDetail.contains(QStringLiteral("手动")));
+    CHECK(l.strDetail.contains(QStringLiteral("#12")));
+    CHECK(l.strDetail.contains(QStringLiteral("闭环 2 次")));
+    CHECK(l.strReason.isEmpty());
+    // 20261011 ZJH 判不合格：复检超差
+    v.last.bOk = false;
+    v.last.eErr = assembly::AsmErr::RecheckOutOfTol;
+    v.last.strErr = QStringLiteral("|ΔX| 0.031 mm 超 0.020");
+    l = asmVerdictLines(v);
+    CHECK(l.strHead == QStringLiteral("NG"));
+    CHECK(l.strReason.contains(assembly::errText(assembly::AsmErr::RecheckOutOfTol)));
+    CHECK(l.strReason.contains(QStringLiteral("0.031")));
+    // 20261011 ZJH 干不成：拍照失败（没有运行器原因时只说错误码）
+    v.last.eErr = assembly::AsmErr::CaptureFailed;
+    v.last.strErr.clear();
+    l = asmVerdictLines(v);
+    CHECK(l.strHead == QStringLiteral("NG"));
+    CHECK(l.strReason == assembly::errText(assembly::AsmErr::CaptureFailed));
+}
+
+TEST_CASE("Q3-T4 世界引导量：产品偏差 P 三行（ΔX / ΔY 4 位 mm、Δθ 3 位 °）；没算过三行都是「—」") {
+    AsmStatusView v;
+    QVector<AsmValueRow> rows = asmGuidanceRows(v);
+    REQUIRE(rows.size() == 3);
+    for (const AsmValueRow& r : rows) CHECK(r.strValue == QStringLiteral("—"));
+    CHECK(rows.at(0).strName.contains(QStringLiteral("ΔX")));
+    CHECK(rows.at(1).strName.contains(QStringLiteral("ΔY")));
+    CHECK(rows.at(2).strName.contains(QStringLiteral("Δθ")));
+    v.vars.bHasOutput = true;
+    v.vars.poseProduct = align::Pose{0.01234, -0.5, 0.1234};
+    rows = asmGuidanceRows(v);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(0).strValue == QStringLiteral("0.0123 mm"));
+    CHECK(rows.at(1).strValue == QStringLiteral("-0.5000 mm"));
+    CHECK(rows.at(2).strValue == QStringLiteral("0.123°"));
+}
+
+TEST_CASE("Q3-T4 运动输出：XYθ 三行「绝对目标 A · 增量 A − 当前」；没有当前轴位只写目标；没算过写「—」；直线驱动 D 按 mm；平台不是 XYθ 一行写出处；脚注按运动输出种类") {
+    assembly::AssemblyDef def;   // 20261011 ZJH 缺省：XYD 直接驱动、没有运动输出
+    AsmStatusView v;
+    QString strNote;
+    // 20261011 ZJH 没算过：目标与增量都是「—」
+    QVector<AsmMotionRow> rows = asmMotionRows(def, v, &strNote);
+    REQUIRE(rows.size() == 3);
+    for (const AsmMotionRow& r : rows) {
+        CHECK(r.strTarget == QStringLiteral("—"));
+        CHECK(r.strDelta == QStringLiteral("—"));
+    }
+    CHECK(strNote.contains(QStringLiteral("没有运动输出")));
+    // 20261011 ZJH 算过、拍过照（当前轴位有效）：增量 = A − 当前，带正负号
+    v.vars.bHasOutput = true;
+    v.vars.axisOutput = align::Axis3{10.0, 20.0, 1.5};
+    v.vars.axisCurrent = align::Axis3{9.0, 21.0, 1.0};
+    addTargetMark(&v);
+    rows = asmMotionRows(def, v, &strNote);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(0).strAxis == QStringLiteral("X"));
+    CHECK(rows.at(0).strTarget == QStringLiteral("10.0000 mm"));
+    CHECK(rows.at(0).strDelta == QStringLiteral("+1.0000 mm"));
+    CHECK(rows.at(1).strTarget == QStringLiteral("20.0000 mm"));
+    CHECK(rows.at(1).strDelta == QStringLiteral("-1.0000 mm"));
+    CHECK(rows.at(2).strAxis == QStringLiteral("θ"));
+    CHECK(rows.at(2).strTarget == QStringLiteral("1.500°"));
+    CHECK(rows.at(2).strDelta == QStringLiteral("+0.500°"));
+    // 20261011 ZJH 没有当前轴位（引擎变量里一个 Mark 都没有：没拍过照，当前轴位是缺省 0）：只写目标
+    AsmStatusView vNoCur = v;
+    vNoCur.vars.mapTargets.clear();
+    vNoCur.vars.mapObjects.clear();
+    rows = asmMotionRows(def, vNoCur, &strNote);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(0).strTarget == QStringLiteral("10.0000 mm"));
+    CHECK(rows.at(0).strDelta == QStringLiteral("—"));
+    // 20261011 ZJH 直线驱动：D 是推杆行程（mm，4 位）
+    assembly::AssemblyDef defLine = def;
+    defLine.platform.eDDrive = align::DDriveType::Line;
+    rows = asmMotionRows(defLine, v, &strNote);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(2).strAxis == QStringLiteral("D"));
+    CHECK(rows.at(2).strTarget == QStringLiteral("1.5000 mm"));
+    CHECK(rows.at(2).strDelta == QStringLiteral("+0.5000 mm"));
+    // 20261011 ZJH 脚注：PLC（带通道）/ 仿真
+    assembly::AssemblyDef defPlc = def;
+    defPlc.motion.eKind = assembly::AsmMotionKind::Plc;
+    defPlc.motion.strChannel = QStringLiteral("plc1");
+    asmMotionRows(defPlc, v, &strNote);
+    CHECK(strNote.contains(QStringLiteral("PLC")));
+    CHECK(strNote.contains(QStringLiteral("plc1")));
+    assembly::AssemblyDef defSim = def;
+    defSim.motion.eKind = assembly::AsmMotionKind::Sim;
+    asmMotionRows(defSim, v, &strNote);
+    CHECK(strNote.contains(QStringLiteral("仿真")));
+    // 20261011 ZJH 平台不是 XYθ（UVW）：一行写明出处，不算数
+    assembly::AssemblyDef defUvw = def;
+    defUvw.platform.eType = align::PlatformType::X1X2Y;
+    rows = asmMotionRows(defUvw, v, &strNote);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows.at(0).strTarget.contains(QStringLiteral("Q4")));
+    CHECK(rows.at(0).strTarget.contains(QStringLiteral("Q9")));
+}
+
+TEST_CASE("Q3-T4 残差摘要：件数、门限外件数（|ΔX| 或 |ΔY| 超门限，等于不算）、最大 |Δ| µm；没有写明") {
+    AsmResidualSummary s = asmResidualSummary({}, 0.020);
+    CHECK(s.nCount == 0);
+    CHECK(s.nOutside == 0);
+    CHECK(s.strText.contains(QStringLiteral("还没有")));
+    const QVector<align::Pose> vec{{0.005, 0.001, 0.0}, {0.025, 0.0, 0.0}, {0.0, -0.030, 0.0}, {0.020, -0.020, 0.0}};
+    s = asmResidualSummary(vec, 0.020);
+    CHECK(s.nCount == 4);
+    CHECK(s.nOutside == 2);   // 20261011 ZJH 0.025 与 −0.030；恰好 0.020 不算
+    CHECK(s.dMaxUm == doctest::Approx(30.0));
+    CHECK(s.strText.contains(QStringLiteral("4")));
+    CHECK(s.strText.contains(QStringLiteral("2")));
+    CHECK(s.strText.contains(QStringLiteral("30.0")));
+}
+
+TEST_CASE("Q3-T4 最近触发：最新在前、至多 nMax 条，带轮次号；结果词与 B 面追踪列表同一份") {
+    QVector<assembly::AsmTraceEntry> vec;
+    for (quint64 i = 1; i <= 10; ++i) vec << traceOf(i, i % 2 == 0);   // 20261011 ZJH 最旧在前（追踪环快照的顺序）
+    vec[7] = traceOf(8, false, false);         // 20261011 ZJH 第 8 轮没跑（等帧超时）
+    vec[8] = traceOf(9, false, true, true);    // 20261011 ZJH 第 9 轮被中止
+    const QVector<AsmRecentTriggerRow> rows = asmRecentTriggerRows(vec, 8);
+    REQUIRE(rows.size() == 8);
+    CHECK(rows.at(0).nRunSeq == 10);
+    CHECK(rows.at(7).nRunSeq == 3);
+    CHECK(rows.at(0).row.strResult == QStringLiteral("OK"));
+    CHECK(rows.at(1).row.strResult == asmTraceListRow(vec.at(8)).strResult);   // 20261011 ZJH 被中止
+    CHECK(rows.at(2).row.strResult == asmTraceListRow(vec.at(7)).strResult);   // 20261011 ZJH 没跑
+    CHECK(rows.at(0).row.strTime == QStringLiteral("19:30:10"));
+    CHECK(asmRecentTriggerRows(vec, 0).isEmpty());
+    CHECK(asmRecentTriggerRows({}, 8).isEmpty());
+    CHECK(asmRecentTriggerRows(vec.mid(0, 3), 8).size() == 3);
+}
+
+TEST_CASE("Q3-T4 单次触发：有闭环段发「全流程」；没有闭环段发「计算」并说明") {
+    assembly::AssemblyDef def;
+    QString strWhy;
+    CHECK(asmSingleTriggerAction(def, &strWhy) == AsmAction::Full);
+    CHECK(strWhy.contains(QStringLiteral("全流程")));
+    def.sections.bLoop = false;
+    CHECK(asmSingleTriggerAction(def, &strWhy) == AsmAction::Compute);
+    CHECK(strWhy.contains(QStringLiteral("计算")));
+    CHECK(strWhy.contains(QStringLiteral("闭环")));
+    CHECK(asmSingleTriggerAction(def, nullptr) == AsmAction::Compute);   // 20261011 ZJH 不要说明也行
+}

@@ -1,0 +1,161 @@
+// 20261011 ZJH Q3-T4 装配看板的显示文字（见头文件）
+#include "AsmDashboardRows.h"
+
+#include "AsmTrunk.h"   // assembly::actionAvailable（单次触发发哪个动作）
+
+#include <QCoreApplication>   // 界面文字翻译（lupdate 只认直接写在 translate 里的字面量）
+#include <QStringList>
+#include <algorithm>   // std::max
+#include <cmath>       // std::abs / std::pow
+
+namespace quartz::ui {
+
+namespace {
+
+// 20261011 ZJH 带单位的数：nDecimals 位小数；四舍五入后是 0 的规整成 0（免得出现「-0.0000」）；bSigned = 正数也带「+」（增量）
+QString numText(double dValue, int nDecimals, const QString& strUnit, bool bSigned) {
+    double d = dValue;                                          // 20261011 ZJH 要显示的值
+    if (std::abs(d) < 0.5 * std::pow(10.0, -nDecimals)) d = 0.0;   // 20261011 ZJH 显示出来是 0：去掉负号
+    QString s = QString::number(d, 'f', nDecimals);             // 20261011 ZJH 定点小数
+    if (bSigned && d >= 0.0) s.prepend(QLatin1Char('+'));       // 20261011 ZJH 增量带正号，一眼分出方向
+    return s + strUnit;                                         // 20261011 ZJH 接单位
+}
+
+const QString& dashText() {
+    static const QString s = QStringLiteral("—");   // 20261011 ZJH 没有数（i18n: skip：占位符）
+    return s;
+}
+
+// 20261011 ZJH 运动输出脚注：按种类说清楚目标发到哪
+QString motionNote(const assembly::AsmMotionDef& motion) {
+    switch (motion.eKind) {
+    case assembly::AsmMotionKind::None:   // 20261011 ZJH 没有运动输出
+        return QCoreApplication::translate("AsmDashboardRows", "没有运动输出：目标只算不发（PLC 读计算回复自己走位）");
+    case assembly::AsmMotionKind::Sim:    // 20261011 ZJH 仿真平台
+        return QCoreApplication::translate("AsmDashboardRows", "仿真平台：目标下发到内存里的 XYθ 轴位");
+    case assembly::AsmMotionKind::Plc:    // 20261011 ZJH PLC 寄存器（通用映射）
+        return QCoreApplication::translate("AsmDashboardRows", "PLC 寄存器：通道 %1，基址 B = %2").arg(motion.strChannel).arg(motion.nBase);
+    }
+    return QString();   // 20261011 ZJH 越界值：不说
+}
+
+}   // namespace
+
+AsmVerdictLines asmVerdictLines(const AsmStatusView& v) {
+    AsmVerdictLines l;                            // 20261011 ZJH 结果
+    const assembly::AsmCompletion& c = v.last;    // 20261011 ZJH 最近一次完成
+    if (c.nReqId == 0) {                          // 20261011 ZJH 开机后还没有动作
+        l.strHead = QCoreApplication::translate("AsmDashboardRows", "还没有触发");
+        return l;
+    }
+    l.bHasRun = true;
+    l.bOk = c.bOk;
+    l.strHead = c.bOk ? QStringLiteral("OK") : QStringLiteral("NG");   // i18n: skip（判定字）
+    QStringList lstParts{assembly::actionText(c.req.eAction), assembly::sourceText(c.req.eSource),
+                         QCoreApplication::translate("AsmDashboardRows", "请求 #%1").arg(c.nReqId)};
+    if (c.nLoops > 0) lstParts << QCoreApplication::translate("AsmDashboardRows", "闭环 %1 次").arg(c.nLoops);   // 20261011 ZJH 闭环次数
+    l.strDetail = lstParts.join(QStringLiteral(" · "));
+    if (!c.bOk) {   // 20261011 ZJH NG 的原因：错误码的话 + 运行器给的原因（同阶段板「最近结果」的口径）
+        l.strReason = assembly::errText(c.eErr);
+        if (!c.strErr.isEmpty()) l.strReason += QStringLiteral(" · ") + c.strErr;
+    }
+    return l;   // 20261011 ZJH 交回
+}
+
+QVector<AsmValueRow> asmGuidanceRows(const AsmStatusView& v) {
+    const bool bHas = v.vars.bHasOutput;              // 20261011 ZJH 算过（A 与 P 同时写）
+    const align::Pose& p = v.vars.poseProduct;        // 20261011 ZJH 最近一次的产品偏差 P
+    const QString strMm = QStringLiteral(" mm");      // i18n: skip（单位）
+    const QString strDeg = QStringLiteral("°");       // i18n: skip（单位）
+    return {
+        {QStringLiteral("ΔX"), bHas ? numText(p.dX, 4, strMm, false) : dashText()},
+        {QStringLiteral("ΔY"), bHas ? numText(p.dY, 4, strMm, false) : dashText()},
+        {QStringLiteral("Δθ"), bHas ? numText(p.dDeg, 3, strDeg, false) : dashText()},
+    };
+}
+
+QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, QString* pNote) {
+    if (pNote) *pNote = motionNote(def.motion);   // 20261011 ZJH 脚注：目标发到哪
+    if (def.platform.eType != align::PlatformType::XYD) {   // 20261011 ZJH 不是 XYθ：不算数，写出处
+        AsmMotionRow r;
+        r.strAxis = QCoreApplication::translate("AsmDashboardRows", "平台");
+        r.strTarget = QCoreApplication::translate("AsmDashboardRows", "这种平台的运动输出：UVW 在 Q4、机械手在 Q9 提供");
+        return {r};
+    }
+    const bool bHasOut = v.vars.bHasOutput;   // 20261011 ZJH 算过目标 A
+    // 20261011 ZJH 当前轴位只在拍照时写进引擎变量（没有单独的有效标志）：一个 Mark 都没有 = 没拍过照，当前轴位是缺省 0，不能拿来算增量
+    const bool bHasCur = !v.vars.mapTargets.isEmpty() || !v.vars.mapObjects.isEmpty();
+    const bool bLineD = def.platform.eDDrive == align::DDriveType::Line;   // 20261011 ZJH 直线驱动：D 是推杆行程（mm）
+    const align::Axis3& a = v.vars.axisOutput;    // 20261011 ZJH 目标轴位 A
+    const align::Axis3& c = v.vars.axisCurrent;   // 20261011 ZJH 当前轴位
+    const QString strMm = QStringLiteral(" mm");  // i18n: skip（单位）
+    const QString strDeg = QStringLiteral("°");   // i18n: skip（单位）
+    struct Axis {
+        QString strName;   // 轴名
+        double dA;         // 目标
+        double dC;         // 当前
+        int nDecimals;     // 小数位
+        QString strUnit;   // 单位
+    };
+    const Axis arrAxes[] = {
+        {QStringLiteral("X"), a.dX, c.dX, 4, strMm},
+        {QStringLiteral("Y"), a.dY, c.dY, 4, strMm},
+        {bLineD ? QStringLiteral("D") : QStringLiteral("θ"), a.dD, c.dD, bLineD ? 4 : 3, bLineD ? strMm : strDeg},
+    };
+    QVector<AsmMotionRow> vecRows;   // 20261011 ZJH 三行
+    for (const Axis& x : arrAxes) {
+        AsmMotionRow r;
+        r.strAxis = x.strName;
+        r.strTarget = bHasOut ? numText(x.dA, x.nDecimals, x.strUnit, false) : dashText();
+        r.strDelta = (bHasOut && bHasCur) ? numText(x.dA - x.dC, x.nDecimals, x.strUnit, true) : dashText();   // 20261011 ZJH 增量 = A − 当前
+        vecRows.push_back(r);
+    }
+    if (pNote && bHasOut && !bHasCur) {   // 20261011 ZJH 只写了目标：说为什么没有增量
+        *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "还没拍过照：没有当前轴位，只写目标");
+    }
+    return vecRows;   // 20261011 ZJH 交回
+}
+
+AsmResidualSummary asmResidualSummary(const QVector<align::Pose>& vecResiduals, double dLimitMm) {
+    AsmResidualSummary s;   // 20261011 ZJH 结果
+    s.nCount = static_cast<int>(vecResiduals.size());
+    for (const align::Pose& p : vecResiduals) {   // 20261011 ZJH 逐件：门限外计数、最大 |Δ|
+        const double dAbsX = std::abs(p.dX);
+        const double dAbsY = std::abs(p.dY);
+        if (dAbsX > dLimitMm || dAbsY > dLimitMm) ++s.nOutside;   // 20261011 ZJH 超门限（等于不算），同散点的方框
+        s.dMaxUm = std::max(s.dMaxUm, std::max(dAbsX, dAbsY) * 1000.0);
+    }
+    if (s.nCount == 0) {   // 20261011 ZJH 没有残差
+        s.strText = QCoreApplication::translate("AsmDashboardRows", "还没有复检残差（复检 / 全流程判定成功后逐件记下）");
+    } else {
+        s.strText = QCoreApplication::translate("AsmDashboardRows", "最近 %1 件 · ±%2 µm 外 %3 件 · 最大 |Δ| %4 µm")
+                        .arg(s.nCount)
+                        .arg(dLimitMm * 1000.0, 0, 'f', 0)
+                        .arg(s.nOutside)
+                        .arg(s.dMaxUm, 0, 'f', 1);
+    }
+    return s;   // 20261011 ZJH 交回
+}
+
+QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTraceEntry>& vecTrace, int nMax) {
+    QVector<AsmRecentTriggerRow> vecRows;   // 20261011 ZJH 最新在前
+    for (qsizetype i = vecTrace.size() - 1; i >= 0 && vecRows.size() < nMax; --i) {   // 20261011 ZJH 从最新那条往前取，至多 nMax 条
+        AsmRecentTriggerRow r;
+        r.nRunSeq = vecTrace.at(i).nRunSeq;          // 20261011 ZJH 轮次号（双击跳 B 面）
+        r.row = asmTraceListRow(vecTrace.at(i));     // 20261011 ZJH 与 B 面追踪列表同一份文字
+        vecRows.push_back(r);
+    }
+    return vecRows;   // 20261011 ZJH 交回
+}
+
+assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QString* pWhy) {
+    if (assembly::actionAvailable(def, assembly::AsmAction::Full, nullptr)) {   // 20261011 ZJH 有闭环段：全流程
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）");
+        return assembly::AsmAction::Full;
+    }
+    // 20261011 ZJH 没有闭环段：PLC 自己走位，单次触发只重算
+    if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "这个工位没生成闭环段：单次触发只发「计算」（用最近拍的目标 / 对象 Mark 重算输出，不拍照、不走位）");
+    return assembly::AsmAction::Compute;
+}
+
+}  // namespace quartz::ui
