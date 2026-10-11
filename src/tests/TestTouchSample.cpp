@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 #include "SyntheticEdge.h"   // renderStepEdge / renderDisc / stepBlurAt
 #include "TouchSample.h"     // 被测
+#include "BaseTransform.h"   // 20261012 ZJH Q5 评审 A-5：ROI 参考系换算对照工具运行时的像素口径
 #include <HalconCpp.h>
 #include <QVariantMap>
 #include <cmath>
@@ -74,7 +75,9 @@ TEST_CASE("Q5-T1 卡尺单边：光标停在边上 → 量测方向垂直于边�
     CHECK(std::fabs(rv(p.roi, "col") - 100.3) < 0.15);
     CHECK(std::fabs(rv(p.roi, "row") - 100.0) <= 6.5);
     CHECK(std::cos(rv(p.roi, "phi")) > 0.995);
-    CHECK(rv(p.roi, "len1") >= 10.0);
+    // 20261012 ZJH Q5 评审 A-2：单边框半长不再跟拾取半径走，罩住边与平滑核就够（max(8, 4σ + 4)），原断言「≥ 10」改为新口径
+    CHECK(rv(p.roi, "len1") >= 8.0);
+    CHECK(rv(p.roi, "len1") <= 20.0);
     CHECK(rv(p.roi, "len2") >= 2.0);
     CHECK(p.params.value(QStringLiteral("transition")).toString() == QStringLiteral("positive"));
     const double dThr = rv(p.params, "threshold");
@@ -360,8 +363,8 @@ TEST_CASE("Q5-T3 一键调优·卡尺单边：阈值偏高调下来、极性从�
     REQUIRE(p.params.contains(QStringLiteral("threshold")));
     const double dThr = rv(p.params, "threshold");
     INFO("threshold=", dThr, " contrast=", p.dContrast, " summary=", p.strSummary.toStdString());
-    CHECK(dThr > 12.0);            // 20261012 ZJH 压过弱边（幅值约 9）
-    CHECK(dThr < p.dContrast);     // 20261012 ZJH 强边（幅值约 47）量得到
+    CHECK(dThr > 30.0);            // 20261012 ZJH 压过弱边（measure_pos 幅值约等于台阶高度 30；Q5 评审 A-11 订正原注释「约 9」）
+    CHECK(dThr < p.dContrast);     // 20261012 ZJH 强边（幅值约 150）量得到
     CHECK(p.params.value(QStringLiteral("transition")).toString() == QStringLiteral("positive"));
     CHECK(p.strSummary.contains(QStringLiteral("→")));
     // 20261012 ZJH 写进去再调一次：没有要改的
@@ -431,9 +434,11 @@ TEST_CASE("Q5-T5 取样选项与照抄键：模式与 σ 从工具参数来、�
     CHECK(o2.dSigma == doctest::Approx(1.0));
     CHECK(touchOptionsFrom({{QStringLiteral("sigma"), -1.0}}, 6.0, 160.0).dSigma == doctest::Approx(1.0));   // 20261012 ZJH 非正
     const QVariantMap cur{{QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("sigma"), 2.0}, {QStringLiteral("threshold"), 30.0},
-                          {QStringLiteral("measureRoi"), QVariantMap{}}};
+                          {QStringLiteral("measureRoi"), QVariantMap{}}, {QStringLiteral("edgeSelect"), QStringLiteral("last")}};
     const QVariantMap c1 = touchCarryParams(TouchTool::Caliper, cur);
-    CHECK(c1.size() == 2);
+    CHECK(c1.size() == 3);   // 20261012 ZJH Q5 评审 A-6：卡尺另抄 edgeSelect（单边选哪条，建议按它算）
+    CHECK(c1.value(QStringLiteral("edgeSelect")).toString() == QStringLiteral("last"));
+    CHECK(touchOptionsFrom(cur, 6.0, 160.0).strEdgeSelect == QStringLiteral("last"));
     CHECK(c1.value(QStringLiteral("mode")).toString() == QStringLiteral("pos"));
     CHECK(c1.value(QStringLiteral("sigma")).toDouble() == doctest::Approx(2.0));
     const QVariantMap c2 = touchCarryParams(TouchTool::Circle, cur);
@@ -441,4 +446,318 @@ TEST_CASE("Q5-T5 取样选项与照抄键：模式与 σ 从工具参数来、�
     CHECK(c2.contains(QStringLiteral("sigma")));
     CHECK(touchCarryParams(TouchTool::Line, {{QStringLiteral("mode"), QStringLiteral("pos")}}).isEmpty());   // 20261012 ZJH 没有 σ、模式不归它
     CHECK(touchCarryParams(TouchTool::None, cur).isEmpty());
+}
+
+// ============================================================================
+// 20261012 ZJH Q5 评审修正（报告 .superpowers/sdd/2026-10-12-q5-easytouch/review-report-A.md）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 竖直台阶剖面：起始灰度 dBase，每个 (列, 跳变) 在该列加一个带 PSF 0.8 的台阶；固定种子加噪
+std::vector<double> stepsLut(int nW, double dBase, const std::vector<std::pair<double, double>>& vecSteps) {
+    constexpr int nSub = 16;
+    std::vector<double> vecLut(static_cast<std::size_t>(nW));
+    for (int k = 0; k < nW; ++k) {
+        double dSum = 0.0;
+        for (int i = 0; i < nSub; ++i) {
+            const double dX = k + (i + 0.5) / nSub - 0.5;
+            double dV = dBase;
+            for (const auto& s : vecSteps) dV += s.second * quartz::testing::stepBlurAt(dX, s.first, 0.8);
+            dSum += dV;
+        }
+        vecLut[static_cast<std::size_t>(k)] = dSum / nSub;
+    }
+    return vecLut;
+}
+HalconCpp::HImage renderSteps(int nW, int nH, double dBase, const std::vector<std::pair<double, double>>& vecSteps, double dNoise = 1.0, unsigned nSeed = 7) {
+    const std::vector<double> vecLut = stepsLut(nW, dBase, vecSteps);
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    std::mt19937 rng(nSeed);
+    std::normal_distribution<double> nd(0.0, dNoise > 0.0 ? dNoise : 1.0);
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            const double dV = vecLut[static_cast<std::size_t>(c)] + (dNoise > 0.0 ? nd(rng) : 0.0);
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] =
+                static_cast<unsigned char>(std::clamp<long>(std::lround(dV), 0L, 255L));
+        }
+    }
+    return HalconCpp::HImage("byte", nW, nH, vecBuf.data());
+}
+// 20261012 ZJH 同上，16 位（uint2）
+HalconCpp::HImage renderStepsU16(int nW, int nH, double dBase, const std::vector<std::pair<double, double>>& vecSteps, double dNoise, unsigned nSeed) {
+    const std::vector<double> vecLut = stepsLut(nW, dBase, vecSteps);
+    std::vector<unsigned short> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    std::mt19937 rng(nSeed);
+    std::normal_distribution<double> nd(0.0, dNoise > 0.0 ? dNoise : 1.0);
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            const double dV = vecLut[static_cast<std::size_t>(c)] + (dNoise > 0.0 ? nd(rng) : 0.0);
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] =
+                static_cast<unsigned short>(std::clamp<long>(std::lround(dV), 0L, 65535L));
+        }
+    }
+    return HalconCpp::HImage("uint2", nW, nH, vecBuf.data());
+}
+// 20261012 ZJH 同上，有符号 16 位（int2，比如图像相减的输出）
+HalconCpp::HImage renderStepsI16(int nW, int nH, double dBase, const std::vector<std::pair<double, double>>& vecSteps) {
+    const std::vector<double> vecLut = stepsLut(nW, dBase, vecSteps);
+    std::vector<short> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] =
+                static_cast<short>(std::clamp<long>(std::lround(vecLut[static_cast<std::size_t>(c)]), -32768L, 32767L));
+        }
+    }
+    return HalconCpp::HImage("int2", nW, nH, vecBuf.data());
+}
+// 20261012 ZJH 一条斜直边：过 (dRow0, dCol0)、方向角 dDeg（同 HALCON φ：从列轴逆时针，行向下）；按固定的物理口径「左亮右暗」——
+// 亮在 (cos φ, sin φ)（行、列）那一侧的反面。两个角度只差一点、跨过 ±90° 时，物理上是同一种边
+HalconCpp::HImage renderSlant(int nW, int nH, double dRow0, double dCol0, double dDeg) {
+    const double dPhi = dDeg * 3.14159265358979323846 / 180.0;
+    const double dNr = std::cos(dPhi), dNc = std::sin(dPhi);   // 20261012 ZJH 法向（行、列）
+    // 20261012 ZJH 法向统一指向 +列 一侧（两条近竖直的线才是同一种「左亮右暗」）
+    const double dSign = dNc >= 0.0 ? 1.0 : -1.0;
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            double dSum = 0.0;
+            for (int i = 0; i < 4; ++i) {
+                for (int j = 0; j < 4; ++j) {
+                    const double dR = r + (i + 0.5) / 4.0 - 0.5, dC = c + (j + 0.5) / 4.0 - 0.5;
+                    const double dD = dSign * ((dR - dRow0) * dNr + (dC - dCol0) * dNc);   // 20261012 ZJH 到线的带符号距离（+列 侧为正）
+                    dSum += 220.0 - 180.0 * quartz::testing::stepBlurAt(dD, 0.0, 0.8);    // 20261012 ZJH 左亮右暗
+                }
+            }
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] = static_cast<unsigned char>(std::lround(dSum / 16.0));
+        }
+    }
+    return HalconCpp::HImage("byte", nW, nH, vecBuf.data());
+}
+// 20261012 ZJH 大亮盘（只在圆周 ±3 px 内超采样，别处直接填色：2000 × 1500 也跑得动）
+HalconCpp::HImage renderBigDisc(int nW, int nH, double dRow0, double dCol0, double dRadius) {
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            const double dD = std::hypot(r - dRow0, c - dCol0);
+            double dV = 0.0;
+            if (dD < dRadius - 3.0) dV = 220.0;
+            else if (dD > dRadius + 3.0) dV = 40.0;
+            else {
+                double dSum = 0.0;
+                for (int i = 0; i < 4; ++i) {
+                    for (int j = 0; j < 4; ++j) {
+                        const double dR = r + (i + 0.5) / 4.0 - 0.5, dC = c + (j + 0.5) / 4.0 - 0.5;
+                        dSum += quartz::testing::stepBlurAt(dRadius, std::hypot(dR - dRow0, dC - dCol0), 0.8);
+                    }
+                }
+                dV = 40.0 + 180.0 * dSum / 16.0;
+            }
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] = static_cast<unsigned char>(std::lround(dV));
+        }
+    }
+    return HalconCpp::HImage("byte", nW, nH, vecBuf.data());
+}
+// 20261012 ZJH 卡尺单边的当前参数
+QVariantMap posParams(const QVariantMap& roi, double dThr, const char* szTr, const char* szSelect = "first") {
+    return {{QStringLiteral("measureRoi"), roi}, {QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("threshold"), dThr},
+            {QStringLiteral("transition"), QString::fromLatin1(szTr)}, {QStringLiteral("sigma"), 1.0}, {QStringLiteral("edgeSelect"), QString::fromLatin1(szSelect)}};
+}
+
+}   // namespace
+
+TEST_CASE("Q5R-A1 阈值不变量：竞争边与目标几乎一样强时调优不写并说分不开；多种噪声与竞争边下，取样与调优写出的阈值一律低于目标幅值") {
+    // 20261012 ZJH 评审原例：20 →(90.2，+100)→ 120 →(100.3，+110)→ 230，单边「首条」：竞争边 0.91 倍，阈值抬不过去又低于目标
+    const HalconCpp::HImage img = renderSteps(200, 200, 20.0, {{90.2, 100.0}, {100.3, 110.0}});
+    const TouchProposal p = touchTune(img, TouchTool::Caliper, QVariantMap(), posParams(rect2(100.0, 95.0, 0.0, 15.0, 5.0), 5.0, "all"));
+    INFO(p.strWhy.toStdString(), " / ", p.strSummary.toStdString());
+    CHECK_FALSE(p.bOk);
+    CHECK(p.strWhy.contains(QStringLiteral("分不开")));
+    // 20261012 ZJH 不变量：竞争边 0.3–0.8 倍、噪声 0–6，单边 / 边对的取样与调优——成功时阈值严格低于对比度（目标幅值）
+    int nChecked = 0;
+    for (const double dRatio : {0.3, 0.55, 0.7, 0.8}) {
+        for (const double dNoise : {0.0, 2.0, 6.0}) {
+            // 20261012 ZJH 两级台阶都留在 255 以内（饱和会把强边削弱，弄混谁是目标）
+            const HalconCpp::HImage im = renderSteps(220, 160, 10.0, {{90.2, 100.0 * dRatio}, {110.3, 100.0}}, dNoise, 11);
+            TouchOptions o = caliperOpt("pos");
+            const TouchProposal a = touchPropose(im, TouchTool::Caliper, 80.0, 110.8, o);
+            if (a.bOk) {
+                ++nChecked;
+                CHECK(rv(a.params, "threshold") < a.dContrast);
+                CHECK(rv(a.params, "threshold") <= 0.8 * a.dContrast + 0.5);   // 20261012 ZJH 封顶：留两成余量给目标
+            }
+            const TouchProposal b = touchTune(im, TouchTool::Caliper, QVariantMap(), posParams(rect2(80.0, 100.0, 0.0, 25.0, 5.0), 5.0, "all"));
+            if (b.bOk && b.params.contains(QStringLiteral("threshold"))) {
+                ++nChecked;
+                CHECK(rv(b.params, "threshold") < b.dContrast);
+                CHECK(rv(b.params, "threshold") <= 0.8 * b.dContrast + 0.5);   // 20261012 ZJH 抬过竞争边也不越过封顶
+            }
+        }
+    }
+    CHECK(nChecked >= 12);   // 20261012 ZJH 大部分组合是能调的（不是全都「分不开」糊弄过去）
+    // 20261012 ZJH 3 × 噪声逼近对比度（对比度 40、像素噪声 4–16）：阈值照样封顶在 0.8 × 对比度，不被噪声顶到目标以上
+    int nNoisy = 0;
+    for (const double dPix : {4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0}) {
+        for (const unsigned nSeed : {3u, 9u}) {
+            const HalconCpp::HImage im = renderSteps(220, 160, 100.0, {{110.3, 40.0}}, dPix, nSeed);
+            const TouchProposal c = touchTune(im, TouchTool::Caliper, QVariantMap(), posParams(rect2(80.0, 110.0, 0.0, 12.0, 5.0), 5.0, "all"));
+            if (c.bOk && c.params.contains(QStringLiteral("threshold"))) {
+                ++nNoisy;
+                INFO("noise=", dPix, " threshold=", rv(c.params, "threshold"), " contrast=", c.dContrast);
+                CHECK(rv(c.params, "threshold") <= 0.8 * c.dContrast + 0.5);
+            }
+        }
+    }
+    CHECK(nNoisy >= 4);   // 20261012 ZJH 至少几组是调得动的（不是全说「边太弱」）
+}
+
+TEST_CASE("Q5R-A1 16 位图噪声大到阈值上限 255 压不住：调优与取样不写并说原因") {
+    const HalconCpp::HImage img = renderStepsU16(200, 160, 1000.0, {{100.3, 20000.0}}, 600.0, 5);
+    const TouchProposal p = touchTune(img, TouchTool::Caliper, QVariantMap(), posParams(rect2(80.0, 100.0, 0.0, 30.0, 5.0), 5.0, "all"));
+    INFO(p.strWhy.toStdString());
+    CHECK_FALSE(p.bOk);
+    CHECK(p.strWhy.contains(QStringLiteral("压不住")));
+}
+
+TEST_CASE("Q5R-A2 单边取样：量测框半长与拾取半径脱钩（放大到看不清时拾取半径到 40，框也不跟着到 84）") {
+    const HalconCpp::HImage img = renderSteps(260, 160, 20.0, {{100.3, 180.0}});
+    TouchOptions o = caliperOpt("pos");
+    o.dPickRadiusPx = 40.0;
+    const TouchProposal p = touchPropose(img, TouchTool::Caliper, 80.0, 101.0, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    CHECK(p.roi.value(QStringLiteral("len1")).toDouble() <= 20.0);
+}
+
+TEST_CASE("Q5R-A3 一键调优尊重当前极性：指定了就只在那个极性里挑、不翻号；_strongest 后缀保留；指定的极性一条都没有时不改并说原因") {
+    // 20261012 ZJH 暗条：左沿 220→100（−120，亮→暗）、右沿 100→240（+140）；单边、transition = negative（要左沿）
+    const HalconCpp::HImage bar = renderSteps(220, 160, 220.0, {{80.4, -120.0}, {120.7, 140.0}});
+    const QVariantMap roi = rect2(80.0, 100.0, 0.0, 35.0, 5.0);
+    const TouchProposal p = touchTune(bar, TouchTool::Caliper, QVariantMap(), posParams(roi, 200.0, "negative"));
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    INFO(p.strSummary.toStdString());
+    CHECK_FALSE(p.params.contains(QStringLiteral("transition")));       // 20261012 ZJH 不翻成 positive
+    CHECK(rv(p.params, "threshold") < 120.0);                             // 20261012 ZJH 按左沿（120）定
+    CHECK(rv(p.params, "threshold") > 40.0);
+    // 20261012 ZJH 指定 positive，框里只有一条亮→暗的边：不改、说原因
+    const HalconCpp::HImage one = renderSteps(220, 160, 220.0, {{100.3, -150.0}});
+    const TouchProposal q = touchTune(one, TouchTool::Caliper, QVariantMap(), posParams(rect2(80.0, 100.0, 0.0, 25.0, 5.0), 200.0, "positive"));
+    CHECK_FALSE(q.bOk);
+    CHECK(q.strWhy.contains(QStringLiteral("暗→亮")));
+    // 20261012 ZJH 边对 negative_strongest：后缀保留（不降成 negative）
+    QVariantMap cur{{QStringLiteral("measureRoi"), roi}, {QStringLiteral("mode"), QStringLiteral("pairs")}, {QStringLiteral("threshold"), 200.0},
+                    {QStringLiteral("transition"), QStringLiteral("negative_strongest")}, {QStringLiteral("sigma"), 1.0}};
+    const TouchProposal r = touchTune(bar, TouchTool::Caliper, QVariantMap(), cur);
+    REQUIRE_MESSAGE(r.bOk, r.strWhy.toStdString());
+    CHECK((!r.params.contains(QStringLiteral("transition")) || r.params.value(QStringLiteral("transition")).toString() == QStringLiteral("negative_strongest")));
+    // 20261012 ZJH 拟合直线：两条反号的平行边在搜索带里，当前 positive（较弱那条）——调优按 positive 那条定阈值、不翻号
+    const HalconCpp::HImage two = renderSteps(220, 220, 60.0, {{100.3, 70.0}, {108.6, -140.0}});
+    const QVariantMap line{{QStringLiteral("row"), 110.0}, {QStringLiteral("col"), 104.0}, {QStringLiteral("phi"), 1.5707963267948966},
+                           {QStringLiteral("len1"), 80.0}, {QStringLiteral("len2"), 14.0}};
+    QVariantMap curL{{QStringLiteral("lineRoi"), line}, {QStringLiteral("threshold"), 200.0}, {QStringLiteral("transition"), QStringLiteral("positive")},
+                     {QStringLiteral("sigma"), 1.0}, {QStringLiteral("minScore"), 0.5}};
+    const TouchProposal s = touchTune(two, TouchTool::Line, QVariantMap(), curL);
+    REQUIRE_MESSAGE(s.bOk, s.strWhy.toStdString());
+    INFO(s.strSummary.toStdString());
+    CHECK_FALSE(s.params.contains(QStringLiteral("transition")));
+    CHECK(rv(s.params, "threshold") < 70.0);
+}
+
+TEST_CASE("Q5R-A7 拟合直线的明暗口径不随 φ 归一跳号：89.7° 与 90.3° 两条同样左亮右暗的边 nPolarity 相同") {
+    const HalconCpp::HImage a = renderSlant(240, 240, 120.0, 120.0, 89.7);
+    const HalconCpp::HImage b = renderSlant(240, 240, 120.0, 120.0, 90.3);
+    const TouchProposal pa = touchPropose(a, TouchTool::Line, 120.0, 120.0, caliperOpt("pos"));
+    const TouchProposal pb = touchPropose(b, TouchTool::Line, 120.0, 120.0, caliperOpt("pos"));
+    REQUIRE_MESSAGE(pa.bOk, pa.strWhy.toStdString());
+    REQUIRE_MESSAGE(pb.bOk, pb.strWhy.toStdString());
+    CHECK(pa.nPolarity != 0);
+    CHECK(pa.nPolarity == pb.nPolarity);
+}
+
+TEST_CASE("Q5R-A8 大圆缩图精估：R = 700 的圆（外接框约 1600 px，缩到 1024 再找）圆心与半径误差 < 0.3 px") {
+    const HalconCpp::HImage img = renderBigDisc(2000, 1500, 750.3, 1000.7, 700.4);
+    TouchOptions o = caliperOpt("pos");
+    o.dSearchHalfPx = 160.0;
+    const TouchProposal p = touchPropose(img, TouchTool::Circle, 750.3, 1000.7 + 700.4, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    INFO("row=", rv(p.roi, "row"), " col=", rv(p.roi, "col"), " r=", rv(p.roi, "radius"));
+    CHECK(std::fabs(rv(p.roi, "row") - 750.3) < 0.3);
+    CHECK(std::fabs(rv(p.roi, "col") - 1000.7) < 0.3);
+    CHECK(std::fabs(rv(p.roi, "radius") - 700.4) < 0.3);
+}
+
+TEST_CASE("Q5R-A9 有符号 16 位（int2）的图：先裁窗口再转类型，取样与调优的结果与 byte 图一致") {
+    const std::vector<std::pair<double, double>> vecSteps{{90.4, -120.0}, {120.7, 140.0}};
+    const HalconCpp::HImage b8 = renderSteps(220, 160, 220.0, vecSteps, 0.0);
+    const HalconCpp::HImage i16 = renderStepsI16(220, 160, 220.0, vecSteps);
+    const TouchProposal pb = touchPropose(b8, TouchTool::Caliper, 80.0, 92.0, caliperOpt("pairs"));
+    const TouchProposal pi = touchPropose(i16, TouchTool::Caliper, 80.0, 92.0, caliperOpt("pairs"));
+    REQUIRE_MESSAGE(pb.bOk, pb.strWhy.toStdString());
+    REQUIRE_MESSAGE(pi.bOk, pi.strWhy.toStdString());
+    CHECK(std::fabs(rv(pb.roi, "col") - rv(pi.roi, "col")) < 0.05);
+    CHECK(std::fabs(rv(pb.roi, "len1") - rv(pi.roi, "len1")) < 0.05);
+}
+
+TEST_CASE("Q5R-A11 两段共线的边接成一条线：中间断开 20 px 的两段，取样出来的线覆盖两段") {
+    // 20261012 ZJH 竖直边在第 100.3 列，行 20–90 与 110–180 有边，中间 90–110 整片暗（没有边）
+    constexpr int nW = 220, nH = 200;
+    const std::vector<double> vecLut = stepsLut(nW, 220.0, {{100.3, -180.0}});
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * nH);
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            const bool bEdgeRow = (r >= 20 && r <= 90) || (r >= 110 && r <= 180);
+            vecBuf[static_cast<std::size_t>(r) * nW + static_cast<std::size_t>(c)] = static_cast<unsigned char>(std::lround(bEdgeRow ? vecLut[static_cast<std::size_t>(c)] : 40.0));
+        }
+    }
+    const HalconCpp::HImage img("byte", nW, nH, vecBuf.data());
+    TouchOptions o = caliperOpt("pos");
+    o.dSearchHalfPx = 160.0;
+    const TouchProposal p = touchPropose(img, TouchTool::Line, 50.0, 100.3, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    INFO("len1=", rv(p.roi, "len1"));
+    CHECK(rv(p.roi, "len1") > 60.0);   // 20261012 ZJH 单段（70 px）只有约 33；接起来（160 px）约 76
+}
+
+TEST_CASE("Q5R-A4 图像源给工具的那张图：彩图转灰度、帧组按帧序号取第 k 帧、整组原样、越界与文件来源说原因") {
+    const HalconCpp::HImage r = renderSteps(64, 48, 200.0, {}, 0.0), g = renderSteps(64, 48, 30.0, {}, 0.0), b = renderSteps(64, 48, 30.0, {}, 0.0);
+    const HalconCpp::HImage rgb = r.Compose3(g, b);
+    QString strWhy;
+    const HalconCpp::HImage gray = touchSourceImage(rgb, 1, QVariantMap{{QStringLiteral("toGray"), true}}, &strWhy);
+    REQUIRE(gray.IsInitialized());
+    CHECK(gray.CountChannels().L() == 1);
+    CHECK(std::fabs(gray.GetGrayval(10, 10)[0].D() - rgb.Rgb1ToGray().GetGrayval(10, 10)[0].D()) < 0.5);
+    const HalconCpp::HImage red = touchSourceImage(rgb, 1, QVariantMap{{QStringLiteral("toGray"), false}}, &strWhy);
+    REQUIRE(red.IsInitialized());
+    CHECK(red.CountChannels().L() == 3);   // 20261012 ZJH 不转灰度：原样（工具自己取第一通道）
+    // 20261012 ZJH 三帧组、帧序号 1 → 第 2 帧（HALCON 通道 2）
+    const HalconCpp::HImage k1 = touchSourceImage(rgb, 3, QVariantMap{{QStringLiteral("frameIndex"), 1}, {QStringLiteral("toGray"), true}}, &strWhy);
+    REQUIRE(k1.IsInitialized());
+    CHECK(k1.CountChannels().L() == 1);
+    CHECK(std::fabs(k1.GetGrayval(10, 10)[0].D() - 30.0) < 0.5);
+    const HalconCpp::HImage whole = touchSourceImage(rgb, 3, QVariantMap{{QStringLiteral("frameIndex"), -1}, {QStringLiteral("toGray"), true}}, &strWhy);
+    REQUIRE(whole.IsInitialized());
+    CHECK(whole.CountChannels().L() == 3);   // 20261012 ZJH 整组：多通道原样、不转灰度
+    CHECK_FALSE(touchSourceImage(rgb, 3, QVariantMap{{QStringLiteral("frameIndex"), 3}}, &strWhy).IsInitialized());
+    CHECK(strWhy.contains(QStringLiteral("帧序号")));
+    CHECK_FALSE(touchSourceImage(r, 1, QVariantMap{{QStringLiteral("frameIndex"), 2}}, &strWhy).IsInitialized());
+    CHECK_FALSE(touchSourceImage(r, 1, QVariantMap{{QStringLiteral("source"), QStringLiteral("file")}}, &strWhy).IsInitialized());
+    CHECK(strWhy.contains(QStringLiteral("文件")));
+}
+
+TEST_CASE("Q5R-A5 ROI 在参考系与这一帧之间换算：卡尺 rect2 / 找圆 / 拟合直线往返一致，平移 + 旋转（同工具运行时的像素口径）") {
+    HalconCpp::HHomMat2D hoBase;
+    hoBase.HomMat2dIdentity();
+    hoBase = hoBase.HomMat2dRotate(10.0 * 3.14159265358979323846 / 180.0, 100.0, 100.0).HomMat2dTranslate(5.0, -3.0);
+    const QVariantMap ref = rect2(120.0, 80.0, 0.3, 20.0, 5.0);
+    const QVariantMap img = touchRoiFromBase(TouchTool::Caliper, ref, hoBase);
+    const quartz::abi::BasePoint pt = quartz::abi::transformBasePoint(hoBase, 120.0, 80.0);
+    CHECK(std::fabs(rv(img, "row") - pt.dRow) < 1e-9);
+    CHECK(std::fabs(rv(img, "col") - pt.dCol) < 1e-9);
+    CHECK(std::fabs(rv(img, "phi") - (0.3 + quartz::abi::rotationOfBase(hoBase))) < 1e-9);
+    const QVariantMap back = touchRoiToBase(TouchTool::Caliper, img, hoBase);
+    for (const char* k : {"row", "col", "phi", "len1", "len2"}) CHECK(std::fabs(rv(back, k) - rv(ref, k)) < 1e-6);
+    const QVariantMap circ{{QStringLiteral("row"), 50.0}, {QStringLiteral("col"), 60.0}, {QStringLiteral("radius"), 30.0}};
+    const QVariantMap circBack = touchRoiToBase(TouchTool::Circle, touchRoiFromBase(TouchTool::Circle, circ, hoBase), hoBase);
+    for (const char* k : {"row", "col", "radius"}) CHECK(std::fabs(rv(circBack, k) - rv(circ, k)) < 1e-6);
+    const QVariantMap lineBack = touchRoiToBase(TouchTool::Line, touchRoiFromBase(TouchTool::Line, ref, hoBase), hoBase);
+    for (const char* k : {"row", "col", "phi", "len1", "len2"}) CHECK(std::fabs(rv(lineBack, k) - rv(ref, k)) < 1e-6);
 }

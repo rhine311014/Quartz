@@ -36,6 +36,7 @@ struct TouchOptions {
     double  dSearchHalfPx = 160.0;   // 局部窗口半宽（图像像素；边对找对边、找线 / 找圆的第一遍）
     QString strCaliperMode;          // 卡尺当前模式：pairs（边对，缺省）/ pos（单边）
     double  dSigma = 1.0;            // 工具当前的平滑 σ（量测用；建议里夹到 ≤ 0.5 × 量测半长）
+    QString strEdgeSelect;           // 20261012 ZJH Q5 评审 A-6：卡尺单边找位选哪条（first / last / strongest；空 = first）
 };
 
 // 20261012 ZJH Q5-T5 按工具当前参数补全取样选项：卡尺模式、σ（没写 / 不合法取缺省）；拾取半径与窗口半宽由宿主按缩放给
@@ -43,6 +44,15 @@ TouchOptions touchOptionsFrom(const QVariantMap& curParams, double dPickRadiusPx
 // 20261012 ZJH Q5-T5 Ctrl 追加同类工具时新工具要照抄的键 = 喂给取样选项的那几个（卡尺的模式与 σ，找圆 / 拟合直线的 σ）：
 // 建议是按它们算的，照抄过去新工具量出来才与预览一致。curParams 里没有的键不出现
 QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams);
+
+// 20261012 ZJH Q5 评审 A-4：图像源节点从这一帧给工具的那张图（同 ImageSourceTool 的相机来源：帧组按帧序号取第 k 帧、−1 = 整组原样；
+// toGray 时多通道转灰度，整组不转）。sourceParams = 图像源节点的参数（没写的按插件缺省：相机、第 0 帧、转灰度）。
+// 帧序号越界、单帧却要第 k 帧、来源是文件 / 文件夹（像素不在这一帧里）时返回未初始化的图，pWhy 写原因
+HalconCpp::HImage touchSourceImage(const HalconCpp::HImage& hoFrame, int nGroupFrames, const QVariantMap& sourceParams, QString* pWhy);
+// 20261012 ZJH Q5 评审 A-5 / B-3：跟随基准的工具，ROI 写在参考系里；hoBase 把参考系变到这一帧（同工具运行时：中心过 transformBasePoint、
+// 方向加基准的旋转、尺寸乘长度缩放）。FromBase = 参考系 → 这一帧（调优前摆量测框）；ToBase = 这一帧 → 参考系（取样写进工具前）
+QVariantMap touchRoiFromBase(TouchTool eTool, const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase);
+QVariantMap touchRoiToBase(TouchTool eTool, const QVariantMap& roiImg, const HalconCpp::HHomMat2D& hoBase);
 
 // 20261012 ZJH 一次取样 / 一键调优的建议。键名照工具参数（roi 是 ROI 参数的值，params 是其余要改的键）
 struct TouchProposal {

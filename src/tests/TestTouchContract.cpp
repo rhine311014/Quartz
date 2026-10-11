@@ -7,10 +7,13 @@
 #include "SyntheticEdge.h"
 #include "ToolRegistry.h"
 #include "TouchSample.h"
+#include "BaseTransform.h"   // 20261012 ZJH Q5 评审 A-5：跟随基准的真卡尺
+#include "Frame.h"           // 20261012 ZJH Q5 评审 A-4：喂给真图像源插件的帧
 #include <HalconCpp.h>
 #include <QCoreApplication>
 #include <QVariantMap>
 #include <cmath>
+#include <limits>   // 20261012 ZJH Q5 评审：结果表缺键时的 NaN
 #include <memory>
 #include <random>
 #include <utility>
@@ -256,6 +259,7 @@ TEST_CASE("Q5-T3 合同：卡尺单边阈值太低时「首条」先量到弱边
     bc.set(QStringLiteral("threshold"), 200.0);
     ResultTable c0;
     applyAndRun(*pCir, TouchProposal(), bc, disc, QStringLiteral("找圆"), &c0, &strErr);
+    REQUIRE_FALSE(c0.scalar(QStringLiteral("找圆.radius")).isEmpty());   // 20261012 ZJH Q5 评审 A-11：先判长度再取值
     CHECK(std::isnan(c0.scalar(QStringLiteral("找圆.radius"))[0].toDouble()));
     QVariantMap curC;
     for (const QString& k : bc.keys()) curC.insert(k, bc.value(k));
@@ -315,9 +319,199 @@ TEST_CASE("Q5-T5 合同：照抄键与取样选项读的键都在三个插件里
         const TouchTool eTool = touchToolOf(QString::fromLatin1(szType));
         const QVariantMap mapCarry = touchCarryParams(eTool, mapDef);
         CHECK(mapCarry.contains(QStringLiteral("sigma")));
-        CHECK(mapCarry.size() == (eTool == TouchTool::Caliper ? 2 : 1));
+        CHECK(mapCarry.size() == (eTool == TouchTool::Caliper ? 3 : 1));   // 20261012 ZJH Q5 评审 A-6：卡尺另抄 edgeSelect
         const TouchOptions o = touchOptionsFrom(mapDef, 6.0, 160.0);
         CHECK(o.dSigma == doctest::Approx(mapDef.value(QStringLiteral("sigma")).toDouble()));
         if (eTool == TouchTool::Caliper) CHECK(o.strCaliperMode == QStringLiteral("pairs"));
     }
+}
+
+// ============================================================================
+// 20261012 ZJH Q5 评审修正（报告 .superpowers/sdd/2026-10-12-q5-easytouch/review-report-A.md）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 竖直台阶剖面（同 TestTouchSample 的 renderSteps；两份用例各自造图）
+HalconCpp::HImage steps(int nW, int nH, double dBase, const std::vector<std::pair<double, double>>& vecSteps, double dNoise = 1.0) {
+    constexpr int nSub = 16;
+    std::vector<double> vecLut(static_cast<std::size_t>(nW));
+    for (int k = 0; k < nW; ++k) {
+        double dSum = 0.0;
+        for (int i = 0; i < nSub; ++i) {
+            const double dX = k + (i + 0.5) / nSub - 0.5;
+            double dV = dBase;
+            for (const auto& s : vecSteps) dV += s.second * quartz::testing::stepBlurAt(dX, s.first, 0.8);
+            dSum += dV;
+        }
+        vecLut[static_cast<std::size_t>(k)] = dSum / nSub;
+    }
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH));
+    std::mt19937 rng(29);
+    std::normal_distribution<double> nd(0.0, dNoise > 0.0 ? dNoise : 1.0);
+    for (int r = 0; r < nH; ++r) {
+        for (int c = 0; c < nW; ++c) {
+            const double dV = vecLut[static_cast<std::size_t>(c)] + (dNoise > 0.0 ? nd(rng) : 0.0);
+            vecBuf[static_cast<std::size_t>(r) * static_cast<std::size_t>(nW) + static_cast<std::size_t>(c)] =
+                static_cast<unsigned char>(std::clamp<long>(std::lround(dV), 0L, 255L));
+        }
+    }
+    return HalconCpp::HImage("byte", nW, nH, vecBuf.data());
+}
+
+// 20261012 ZJH 同 applyAndRun，另给基准（跟随基准的工具按它把参考系的 ROI 变到这一帧）
+bool applyAndRunBase(ITool& tool, const TouchProposal& p, ParamSet base, const HalconCpp::HImage& img, const QString& strNode, ResultTable* pTable,
+                     QString* pErr, const HalconCpp::HHomMat2D& hoBase) {
+    if (!p.strRoiKey.isEmpty()) base.set(p.strRoiKey, p.roi);
+    for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) base.set(it.key(), it.value());
+    if (!tool.applyParams(base, pErr)) return false;
+    pTable->setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc;
+    rc.pTable = pTable;
+    ToolContext ctx(rc);
+    ctx.strNode = strNode;
+    ctx.hoBase = hoBase;
+    return tool.run(ctx) == ToolStatus::Ok;
+}
+
+// 20261012 ZJH 结果表里某标量的第一个值（没有 = NaN；先判长度再取值）
+double firstOf(const ResultTable& t, const char* szKey) {
+    const QVariantList lst = t.scalar(QString::fromUtf8(szKey));
+    return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();
+}
+
+}   // namespace
+
+TEST_CASE("Q5R-A1/A2 合同：单边取样在前面有一条 0.6 倍的同极性边时，写进真卡尺「首条」量到光标那条；边对之间夹一条反号弱边时量到建议的那一对") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, QStringLiteral("Caliper"));
+    REQUIRE(pTool);
+    QString strErr;
+    // 20261012 ZJH ① 20 →(90.2，+80)→ 100 →(100.3，+130)→ 230，光标在强边上
+    const HalconCpp::HImage img = steps(220, 200, 20.0, {{90.2, 80.0}, {100.3, 130.0}});
+    TouchOptions o;
+    o.strCaliperMode = QStringLiteral("pos");
+    o.dPickRadiusPx = 6.0;
+    const TouchProposal p = touchPropose(img, TouchTool::Caliper, 100.0, 100.8, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    ParamSet base;
+    base.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    ResultTable t1;
+    REQUIRE_MESSAGE(applyAndRun(*pTool, p, base, img, QStringLiteral("卡尺"), &t1, &strErr), strErr.toStdString());
+    CHECK(std::fabs(firstOf(t1, "卡尺.edge1Col") - 100.3) < 0.1);
+    // 20261012 ZJH ② 边对：230 →(80，−100)→ 130 →(85，+35)→ 165 →(95，+60)→ 225；光标在 82（暗侧），对边 95，中间 85 那条弱反号边要压过去
+    const HalconCpp::HImage pair = steps(220, 200, 230.0, {{80.0, -100.0}, {85.0, 35.0}, {95.0, 60.0}});
+    o.strCaliperMode = QStringLiteral("pairs");
+    const TouchProposal q = touchPropose(pair, TouchTool::Caliper, 100.0, 82.0, o);
+    REQUIRE_MESSAGE(q.bOk, q.strWhy.toStdString());
+    ParamSet bp;
+    bp.set(QStringLiteral("mode"), QStringLiteral("pairs"));
+    ResultTable t2;
+    REQUIRE_MESSAGE(applyAndRun(*pTool, q, bp, pair, QStringLiteral("卡尺"), &t2, &strErr), strErr.toStdString());
+    INFO("width=", firstOf(t2, "卡尺.value"), " threshold=", q.params.value(QStringLiteral("threshold")).toDouble());
+    CHECK(std::fabs(firstOf(t2, "卡尺.value") - 15.0) < 0.2);
+    // 20261012 ZJH ③ 竞争边就在框里：20 →(95.8，+80)→ 100 →(100.3，+130)→ 230，只差 4.5 px——框收不短，要把阈值抬过 80
+    const HalconCpp::HImage imgNear = steps(220, 200, 20.0, {{95.8, 80.0}, {100.3, 130.0}});
+    o.strCaliperMode = QStringLiteral("pos");
+    const TouchProposal r = touchPropose(imgNear, TouchTool::Caliper, 100.0, 101.0, o);
+    REQUIRE_MESSAGE(r.bOk, r.strWhy.toStdString());
+    ResultTable t3;
+    REQUIRE_MESSAGE(applyAndRun(*pTool, r, base, imgNear, QStringLiteral("卡尺"), &t3, &strErr), strErr.toStdString());
+    INFO("edge=", firstOf(t3, "卡尺.edge1Col"), " threshold=", r.params.value(QStringLiteral("threshold")).toDouble(), " len1=", r.roi.value(QStringLiteral("len1")).toDouble());
+    CHECK(std::fabs(firstOf(t3, "卡尺.edge1Col") - 100.3) < 0.15);
+    // 20261012 ZJH ④ 边对的对边弱（第一条的 0.43 倍）、旁边有 25 级的小起伏：3 × 噪声（75）高过对边（65），阈值要封顶在 0.8 × 65 以内，
+    // 否则真卡尺看不见对边、配不成对。230 →(80，−150)→ 80 →(95，+65)→ 145，之后 105 / 110 / 115 / 120 处 ±25 的起伏
+    const HalconCpp::HImage weak = steps(220, 200, 230.0, {{80.0, -150.0}, {95.0, 65.0}, {105.0, 25.0}, {110.0, -25.0}, {115.0, 25.0}, {120.0, -25.0}});
+    o.strCaliperMode = QStringLiteral("pairs");
+    const TouchProposal w = touchPropose(weak, TouchTool::Caliper, 100.0, 82.0, o);
+    REQUIRE_MESSAGE(w.bOk, w.strWhy.toStdString());
+    CHECK(w.params.value(QStringLiteral("threshold")).toDouble() <= 0.8 * w.dContrast + 0.5);
+    ResultTable t4;
+    REQUIRE_MESSAGE(applyAndRun(*pTool, w, bp, weak, QStringLiteral("卡尺"), &t4, &strErr), strErr.toStdString());
+    INFO("width=", firstOf(t4, "卡尺.value"), " threshold=", w.params.value(QStringLiteral("threshold")).toDouble());
+    CHECK(std::fabs(firstOf(t4, "卡尺.value") - 15.0) < 0.2);
+}
+
+TEST_CASE("Q5R-A6 合同：edgeSelect = last、后面有一条 0.53 倍的同极性边——调优把阈值抬过它，真卡尺「末条」量到最强那条") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, QStringLiteral("Caliper"));
+    REQUIRE(pTool);
+    QString strErr;
+    const HalconCpp::HImage img = steps(220, 200, 20.0, {{90.2, 150.0}, {100.3, 80.0}});
+    const QVariantMap roi{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 95.0}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 15.0},
+                          {QStringLiteral("len2"), 5.0}};
+    ParamSet base;
+    base.set(QStringLiteral("measureRoi"), roi);
+    base.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    base.set(QStringLiteral("edgeSelect"), QStringLiteral("last"));
+    base.set(QStringLiteral("threshold"), 5.0);
+    base.set(QStringLiteral("transition"), QStringLiteral("all"));
+    QVariantMap cur;
+    for (const QString& k : base.keys()) cur.insert(k, base.value(k));
+    const TouchProposal p = touchTune(img, TouchTool::Caliper, QVariantMap(), cur);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    ResultTable t;
+    REQUIRE_MESSAGE(applyAndRun(*pTool, p, base, img, QStringLiteral("卡尺"), &t, &strErr), strErr.toStdString());
+    INFO("threshold=", p.params.value(QStringLiteral("threshold")).toDouble());
+    CHECK(std::fabs(firstOf(t, "卡尺.edge1Col") - 90.2) < 0.1);
+}
+
+TEST_CASE("Q5R-A4 合同：touchSourceImage 与真图像源插件出的图逐像素相同（彩图转灰、帧组第 k 帧）") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pSrc = loadTool(registry, QStringLiteral("ImageSource"));
+    REQUIRE(pSrc);
+    const HalconCpp::HImage r = steps(64, 48, 40.0, {{30.3, 150.0}}, 0.0), g = steps(64, 48, 200.0, {{20.3, -100.0}}, 0.0), b = steps(64, 48, 90.0, {}, 0.0);
+    const HalconCpp::HImage rgb = r.Compose3(g, b);
+    for (const int nGroup : {1, 3}) {
+        auto pFrame = std::make_shared<Frame>();
+        pFrame->hoImage = rgb;
+        pFrame->nGroupFrames = nGroup;
+        ParamSet ps;
+        ps.set(QStringLiteral("toGray"), true);
+        ps.set(QStringLiteral("frameIndex"), nGroup > 1 ? 1 : 0);
+        QString strErr;
+        REQUIRE_MESSAGE(pSrc->applyParams(ps, &strErr), strErr.toStdString());
+        ResultTable t;
+        RunContext rc;
+        rc.pTable = &t;
+        rc.frame = pFrame;
+        ToolContext ctx(rc);
+        ctx.strNode = QStringLiteral("图像源");
+        REQUIRE(pSrc->run(ctx) == ToolStatus::Ok);
+        const HalconCpp::HImage hoTool = t.image(QStringLiteral("图像源.image"));
+        QVariantMap mapSrc;
+        for (const QString& k : ps.keys()) mapSrc.insert(k, ps.value(k));
+        const HalconCpp::HImage hoMine = touchSourceImage(rgb, nGroup, mapSrc, &strErr);
+        REQUIRE(hoMine.IsInitialized());
+        REQUIRE(hoTool.CountChannels().L() == hoMine.CountChannels().L());
+        double dMaxDiff = 0.0;
+        for (Hlong rr = 0; rr < 48; rr += 3) {
+            for (Hlong cc = 0; cc < 64; cc += 3) dMaxDiff = std::max(dMaxDiff, std::fabs(hoTool.GetGrayval(rr, cc)[0].D() - hoMine.GetGrayval(rr, cc)[0].D()));
+        }
+        INFO("group=", nGroup);
+        CHECK(dMaxDiff < 1e-9);
+    }
+}
+
+TEST_CASE("Q5R-A5 合同：跟随基准的真卡尺——在平移旋转过的帧上取样、ROI 换回参考系写进去，带同一基准跑，量到光标那条边") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, QStringLiteral("Caliper"));
+    REQUIRE(pTool);
+    // 20261012 ZJH 这一帧：竖直边在第 100.3 列（暗→亮）；基准把参考系平移 (+7, +12) 并转 8°
+    const HalconCpp::HImage img = steps(240, 220, 30.0, {{100.3, 170.0}});
+    HalconCpp::HHomMat2D hoBase;
+    hoBase.HomMat2dIdentity();
+    // 20261012 ZJH 平移比量测框还长（40 px）：ROI 不换回参考系，工具会到别处量
+    hoBase = hoBase.HomMat2dRotate(8.0 * 3.14159265358979323846 / 180.0, 110.0, 110.0).HomMat2dTranslate(7.0, 40.0);
+    TouchOptions o;
+    o.strCaliperMode = QStringLiteral("pos");
+    TouchProposal p = touchPropose(img, TouchTool::Caliper, 110.0, 101.0, o);
+    REQUIRE_MESSAGE(p.bOk, p.strWhy.toStdString());
+    p.roi = touchRoiToBase(TouchTool::Caliper, p.roi, hoBase);   // 20261012 ZJH 写进工具前换回参考系
+    ParamSet base;
+    base.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    ResultTable t;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAndRunBase(*pTool, p, base, img, QStringLiteral("卡尺"), &t, &strErr, hoBase), strErr.toStdString());
+    CHECK(std::fabs(firstOf(t, "卡尺.edge1Col") - 100.3) < 0.1);
 }
