@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 08:27 - Q2c-T1 形状匹配换参先读盘
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/09界面/节点设置/TemplateList.h`, `src/09界面/节点设置/TemplateList.cpp`, `src/tests/TestShapeMatchReuse.cpp`, `src/tests/TestTemplateList.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 单模板形状匹配在参考图路径与建模输入同时变时先试读盘（摘要 + 参考图路径都对才用），模板制作页的候选离线训好后生效不在产线线程重训；界面多模板条目补每份模板的原点（第七个键），写回清单不再丢原点
+- **关联功能**: Q2c 模板制作页（候选 / 生效）
+
 ### 07:53 - Q2b 裁定入库与交接
 - **修改文件**: 新建 `docs/superpowers/specs/2026-10-11-quartz-q2b-rulings.md`；修改 `HANDOFF.md`
 - **修改类型**: 新增 / 修改

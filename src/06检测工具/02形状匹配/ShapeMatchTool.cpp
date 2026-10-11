@@ -1185,6 +1185,12 @@ bool ShapeMatchTool::applyParams(const abi::ParamSet& params, QString* pErr) {
         // **旧输入**训的，读回来必错。有参考图就当场重训（属性表拖 ROI/改建模参数的默认路径，用户不必再记得点「训练」）；
         // 没有参考图就让模型作废，让 run() 明明白白报 ConfigError —— 宁可停线，也绝不能带着一个「像个数」的系统偏移继续判合格
         m_bHasModel = false;
+        // 20261011 ZJH Q2c-T1：**参考图路径也一起换了**（模板制作页的候选生效、撤回到某一版）——先试读盘。
+        // 候选在离线实例里已按这组建模输入训好、写在它自己的主干名下（参考图是新名字，从不覆盖），
+        // 产线这里再训一遍纯属浪费，20 MP 要卡住工位线程 4–26 秒。loadModel 只在摘要与参考图路径都对得上时才认，
+        // 对不上照旧往下重训——与「只改建模输入、路径不变」那条老路（不读盘、一律重训）互不相干。
+        // 只管单模板：多模板的 trainAll 本来就逐份 tryLoadSlot
+        if (bSourceChanged && m_params.templateList().isEmpty() && loadModel(&strErr)) return true;
         // 20260920 ZJH 同上：多模板时参考图在条目里，节点级 refImage 为空也照样有东西可训
         if (!m_params.templateList().isEmpty() || !m_params.refImage().isEmpty()) {
             if (!trainAll(&strErr)) { if (pErr) *pErr = strErr; return false; }

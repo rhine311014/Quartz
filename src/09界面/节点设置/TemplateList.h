@@ -26,6 +26,11 @@ struct TemplateItem {
     QVariantMap roiModel;         // 模型区 {r1,c1,r2,c2}
     QString     strMaskFile;      // 掩模（可选）
     QString     strClutterFile;   // 负区域（可选）
+    // 20261011 ZJH Q2c-T1：这一份的原点十字（参考图坐标，算子侧 TemplateEntry 的 bHasOrigin / dOriginRow / dOriginCol）。
+    // 键在才算设过——(0,0) 是参考图左上角，是合法位置，不能拿「值为 0」当没设
+    bool        bHasOrigin = false;   // 设过原点
+    double      dOriginRow = 0.0;     // 原点行（像素）
+    double      dOriginCol = 0.0;     // 原点列（像素）
 };
 
 // 20260920 ZJH 键名集中成函数而不是散落的字面量：写错一个字母要在编译期就显形，
