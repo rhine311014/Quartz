@@ -1250,6 +1250,12 @@ void HalconView::setPickMarker(bool bShow, double dRow, double dCol) {
 }
 
 void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
+    // 20261012 ZJH Q5 评审 B-1：取样态下双击什么都不做——第一下已经按单击写过了；适应窗口会改缩放，再转调「按下」会让第二次松手
+    // 按新缩放换算出别处的坐标、再写一次（Ctrl 双击会连加两把工具）
+    if (m_bTouch) {
+        pEvent->accept();
+        return;
+    }
     fitToWindow();
     QWidget::mouseDoubleClickEvent(pEvent);
 }

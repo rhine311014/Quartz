@@ -514,6 +514,7 @@ private:
     // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame::pKeepAlive 注释里的寿命契约）
     QHash<QString, HalconCpp::HImage> m_mapLastImages;
     abi::FramePtr m_pLastImagesKeep;
+    QHash<QString, QVariantList> m_lastInputBases;   // 20261012 ZJH Q5 评审 A-5：试跑时各节点看到的输入基准（草稿名 → 位姿六元组），同上一并扔
     int     m_nViewWanted = 0;         // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）
     QString m_strOutputWanted;         // 想看哪张输出（键 = 节点.字段，不记序号：张数一变序号就错）
     void dropLastImages();             // 退出本地结果态：扔掉图、画面回底图、切换器收起
@@ -564,6 +565,13 @@ private:
     RoiLive m_roiLive;
 
     // 20261012 ZJH Q5 easyTouch 取样会话
+    // 20261012 ZJH Q5 评审 A-4 / A-5：找边用的图与基准
+    struct TouchFrame {
+        HalconCpp::HImage    hoImage;                // 工具真读的那张（试跑的输入图，或从这一帧现做的图像源输出）
+        bool                 bShowOverride = false;  // 与底图不是同一张（几何可能不同）：取样期间画面换成它
+        bool                 bHasBase = false;       // 跟着上游基准走：hoBase 有效
+        HalconCpp::HHomMat2D hoBase;                 // 参考系 → 这一帧（试跑记下的）
+    };
     struct TouchSession {
         bool    bActive = false;     // 取样开着
         bool    bFroze = false;      // 画面是本流程冻的（收尾解冻；本地结果态本来就冻着的不算）
@@ -573,12 +581,16 @@ private:
         double  dLastRow = 0.0;      // 最近一次悬停的光标行（单击落在同一处就用那次的建议）
         double  dLastCol = 0.0;      // 列
         vision::touch::TouchProposal last;   // 最近一次悬停的建议（预览里画的就是它）
+        TouchFrame frame;                    // 20261012 ZJH Q5 评审 A-4 / A-5：当前工具找边用的图与基准
     };
     TouchSession m_touch;
     QShortcut*   m_pTouchEsc = nullptr;   // 20261012 ZJH Esc 退出取样（只在取样开着时启用，不跟画布等别处的 Esc 抢）
     QString touchRefusal(const QString& strNode) const;           // 这个工具此刻能不能取样 / 调优：能 = 空串，否则是原因
     QString touchHint() const;                                    // 取样开着时顶栏挂的那句操作说明
-    HalconCpp::HImage touchImage() const;                         // 找边的那张图：在看「输入」用输入图，否则底图（裁定 Q5-R3）
+    // 20261012 ZJH Q5 评审 A-4 / A-5：工具真读的图与这一帧的基准；拿不到（读派生图又没试跑、跟基准又没记下）返回假并说原因
+    bool touchFrameFor(const QString& strNode, TouchFrame* pOut, QString* pWhy) const;
+    bool baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const;   // 首前驱链上有没有发基准的节点
+    QVariantList recordedBase(const vision::Flow& flow, const QString& strNode) const;    // 试跑记下的输入基准（新工具沿首前驱借）
     void refreshTouchState();                                     // 按选中摆「取样」「调优」按钮；取样开着时跟着选中走
     void endTouch(const QString& strHint);                        // 收取样：视图退出、解冻、按钮弹起、顶栏一句（空 = 清掉）
     void onTouchHover(double dRow, double dCol);                  // 视图停手：现算建议、画预览、顶栏摘要

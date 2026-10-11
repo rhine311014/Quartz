@@ -34,6 +34,8 @@
 #include "EditorToolBar.h"       // 20261012 ZJH Q5-T5：顶栏提示
 #include "Theme.h"               // 20261012 ZJH Q5-T5：截图示意按视图同样的强调色
 #include "PropertyPanel.h"       // 20261012 ZJH Q5-T6：调过的参数高亮
+#include "AppSettings.h"         // 20261012 ZJH Q5 评审：改参不自动重跑（注入的试跑结果不被真跑冲掉）
+#include "BaseTransform.h"       // 20261012 ZJH Q5 评审 A-5：注入的输入基准（位姿六元组）
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -41,6 +43,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QKeyEvent>
+#include <QLabel>       // 20261012 ZJH Q5 评审 B-5：页签与面板里的字色
+#include <QMouseEvent>  // 20261012 ZJH Q5 评审 B-1：双击序列
 #include <QPainter>   // 20261011 ZJH Q2d-T6：拼截图
 #include <QPixmap>
 #include <QScrollArea>
@@ -961,26 +965,59 @@ int scenarioTouchView(const QString&) {
     pView->beginRoiDraw(QStringLiteral("rect1"));
     expect(!pView->touchActive(), "starting a box drawing ends touch");
     pView->cancelRoiDraw();
+    // 20261012 ZJH Q5 评审 B-1：取样态下双击不「适应窗口」、不再转调「按下」（原来第二次松手会按新缩放在别处再写一次，Ctrl 双击连加两把）。
+    // 离屏没有 HALCON 窗口：发不出 touchClicked（换算要窗口），缩放也只有适应窗口改得动——先把预览条放大（视野不跟着变，按新宽度读出的倍率
+    // 就不再是「适应」），双击后倍率不变、按下没被重新记上；退出取样后双击照旧适应窗口
+    pStrip->resize(1300, 900);
+    pump(100);
+    expect(pView->beginTouch(), "touch on for the double-click test");
+    const double dZoom0 = pView->currentZoom();   // 20261012 ZJH 放大预览条之后、双击之前的倍率
+    const QPointF ptLocal(200.0, 150.0);           // 20261012 ZJH 视图里点的位置
+    const QPointF ptGlobal = pView->mapToGlobal(ptLocal);
+    auto fnSend = [pView, ptLocal, ptGlobal](QEvent::Type eType) {   // 20261012 ZJH 直接发给视图（不经系统光标）
+        QMouseEvent ev(eType, ptLocal, ptGlobal, Qt::LeftButton, eType == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(pView, &ev);
+    };
+    fnSend(QEvent::MouseButtonPress);     // 20261012 ZJH Qt 给控件的双击序列：按下 → 松开 → 双击 → 松开
+    fnSend(QEvent::MouseButtonRelease);
+    fnSend(QEvent::MouseButtonDblClick);
+    expect(!pView->dragArmed(), "a double click in touch mode does not re-arm the press");
+    expect(std::fabs(pView->currentZoom() - dZoom0) < 1e-9, "a double click in touch mode keeps the zoom",
+           QString::number(pView->currentZoom()) + QStringLiteral(" / ") + QString::number(dZoom0));
+    fnSend(QEvent::MouseButtonRelease);
+    pView->endTouch();
+    fnSend(QEvent::MouseButtonPress);
+    fnSend(QEvent::MouseButtonRelease);
+    fnSend(QEvent::MouseButtonDblClick);
+    fnSend(QEvent::MouseButtonRelease);
+    expect(std::fabs(pView->currentZoom() - dZoom0) > 1e-6, "outside touch a double click still fits the window", QString::number(pView->currentZoom()));
     return g_nFails == 0 ? 0 : 1;
 }
 
-// 20261012 ZJH Q5 取样场景的合成帧 640 × 480：左半亮底暗条 [150, 190]，右半暗底（400 起）亮条 [480, 520]——两处边对明暗相反
+// 20261012 ZJH Q5 取样场景的合成帧 640 × 480：左半亮底暗条 [150, 190]，右半暗底（400 起）亮条 [480, 520]——两处边对明暗相反。
+// 20261012 ZJH Q5 评审 A-4：nShift = 整幅内容往右挪几列（注入的「预处理输出」要与底图不同的一张）
 constexpr int kTouchW = 640;
 constexpr int kTouchH = 480;
-std::vector<unsigned char> touchFrameBytes() {
+std::vector<unsigned char> touchFrameBytes(int nShift = 0) {
     auto fnStep = [](double dX, double dX0) { return std::clamp((dX - dX0) / 2.0 + 0.5, 0.0, 1.0); };   // 20261012 ZJH 2 px 斜坡
     std::vector<unsigned char> vecBuf(static_cast<std::size_t>(kTouchW) * kTouchH);
     for (int c = 0; c < kTouchW; ++c) {
-        const double dV = 220.0 - 180.0 * (fnStep(c, 150.0) - fnStep(c, 190.0)) - 180.0 * fnStep(c, 400.0) + 180.0 * (fnStep(c, 480.0) - fnStep(c, 520.0));
+        const double dX = static_cast<double>(c - nShift);   // 20261012 ZJH Q5 评审：挪过的帧按原帧的列算
+        const double dV = 220.0 - 180.0 * (fnStep(dX, 150.0) - fnStep(dX, 190.0)) - 180.0 * fnStep(dX, 400.0) + 180.0 * (fnStep(dX, 480.0) - fnStep(dX, 520.0));
         for (int r = 0; r < kTouchH; ++r) vecBuf[static_cast<std::size_t>(r) * kTouchW + c] = static_cast<unsigned char>(std::lround(std::clamp(dV, 0.0, 255.0)));
     }
     return vecBuf;
 }
 
-// 20261012 ZJH 把合成帧当一条在线记录喂给编辑器（预览的正常路径）
-void feedTouchFrame(FlowEditController* pEd, std::vector<unsigned char> vecBuf) {
+// 20261012 ZJH Q5 评审：合成帧做成一帧（HALCON 拷一份像素；在线记录与注入的试跑结果都用它）
+std::shared_ptr<quartz::abi::Frame> touchFrame(std::vector<unsigned char> vecBuf) {
     auto pFrame = std::make_shared<quartz::abi::Frame>();
     pFrame->hoImage = HalconCpp::HImage("byte", kTouchW, kTouchH, vecBuf.data());   // 20261012 ZJH HALCON 拷一份像素
+    return pFrame;   // 20261012 ZJH 交出这一帧
+}
+
+// 20261012 ZJH 把合成帧当一条在线记录喂给编辑器（预览的正常路径）
+void feedTouchFrame(FlowEditController* pEd, const std::shared_ptr<quartz::abi::Frame>& pFrame) {
     quartz::ui::RecordView rv;
     rv.strStation = QString::fromLatin1(kSt);
     rv.nRunSeq = 1;
@@ -1003,16 +1040,70 @@ QVariant effParam(const ToolUiRig* pRig, const QString& strNode, const char* szK
     return QVariant();
 }
 
-// 20261012 ZJH Q5-T5 场景 touch：编辑器取样会话（真编辑器；合成帧走在线记录那条路进预览，不合成鼠标、直接发视图信号）
+// 20261012 ZJH Q5 评审：流程里的节点名（Ctrl 追加前记一份，追加后比出新工具——方案里已有几把卡尺，不能按类型认）
+QStringList nodeNames(const qv::Flow& flow) {
+    QStringList lst;   // 20261012 ZJH 节点名
+    for (const qv::FlowNode& n : flow.nodes) lst << n.strName;
+    return lst;
+}
+
+// 20261012 ZJH Q5 评审：比 lstBefore 多出来的那个节点（没有 = 空串）
+QString addedNode(const qv::Flow& flow, const QStringList& lstBefore) {
+    for (const qv::FlowNode& n : flow.nodes) {
+        if (!lstBefore.contains(n.strName)) return n.strName;   // 20261012 ZJH 新来的
+    }
+    return QString();   // 20261012 ZJH 没多出来
+}
+
+// 20261012 ZJH Q5 评审 A-4 / A-5：经执行器的 finished 注入一轮试跑结果（真跑一轮要训练形状模板）。images：图键 → 图；
+// bases：节点 → 它看到的输入基准（纯平移：x = 行、y = 列）。编辑器只认世代号对得上的结果——场景开头先点过一次没帧的「试跑一帧」
+void injectTrialResult(LocalFlowRunner* pRunner, const std::shared_ptr<quartz::abi::Frame>& pFrame, const QHash<QString, HalconCpp::HImage>& images,
+                       const QHash<QString, QPointF>& bases) {
+    quartz::ui::LocalRunResult r;
+    r.bOk = true;
+    r.view.strStation = QString::fromLatin1(kSt);
+    r.view.nRunSeq = 2;
+    r.view.bOk = true;
+    r.view.bHasFrame = true;
+    r.view.pFrame = pFrame;
+    r.view.pDisplay = std::make_shared<qv::DisplayPack>();   // 20261012 ZJH 显示包不能空（空了编辑器只说「没有可显示的结果」）
+    r.images = images;
+    for (auto it = bases.cbegin(); it != bases.cend(); ++it) {
+        HalconCpp::HHomMat2D hom;
+        hom.HomMat2dIdentity();
+        hom = hom.HomMat2dTranslate(it.value().x(), it.value().y());   // 20261012 ZJH 参考系 → 这一帧：行挪 x、列挪 y
+        r.report.inputBases.insert(it.key(), quartz::abi::homToTuple(hom));
+    }
+    emit pRunner->finished(r);
+}
+
+// 20261012 ZJH Q5 评审：方案里某工具 ROI 的中心列
+double roiCol(const ToolUiRig* pRig, const QString& strNode) {
+    return effParam(pRig, strNode, "measureRoi").toMap().value(QStringLiteral("col")).toDouble();
+}
+
+// 20261012 ZJH Q5-T5 场景 touch：编辑器取样会话（真编辑器；合成帧走在线记录那条路进预览，不合成鼠标、直接发视图信号）。
+// Q5 评审修正：取样钉「工具真读的图 + 这一帧的基准」（A-4 / A-5 / B-2）、几个键整批写一次（B-4）、同值不推命令（B-6）、Ctrl 追加写不进就不插（B-10）
 int scenarioTouch(const QString& strRoot) {
     auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
     expect(pRig->setUp(strRoot), "rig set up");
     FlowEditController* pEd = pRig->pEditor.get();
     auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
     auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
-    expect(pStrip != nullptr && pBar != nullptr, "preview strip and tool bar found");
-    if (!pStrip || !pBar) return 1;
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();   // 20261012 ZJH Q5 评审：试跑结果从它的 finished 注入
+    expect(pStrip != nullptr && pBar != nullptr && pRunner != nullptr, "preview strip, tool bar and runner found");
+    if (!pStrip || !pBar || !pRunner) return 1;
     HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261012 ZJH Q5 评审：改参不自动重跑（真跑一轮会换掉注入的试跑结果；设置写在临时目录）
+    // 20261012 ZJH Q5 评审：还没帧时点一次「试跑一帧」——执行器当场报「相机来源要一帧」、什么都不跑，编辑器记下这一轮的世代号，
+    // 后面注入的试跑结果才认（换工位 / 应用之类会作废它，本场景不做那些）
+    {
+        QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);
+        emit pBar->trialRunClicked();
+        for (int i = 0; i < 100 && spyRun.isEmpty(); ++i) pump(50);   // 20261012 ZJH 最多等 5 s
+        expect(!spyRun.isEmpty(), "the frameless trial run comes back");
+        pump(50);
+    }
     // 20261012 ZJH 预览条做成可见的顶层窗口：大图要露面才有窗口尺寸与缩放（拾取半径按缩放换算）。编辑器本身不露面、这个夹具里
     // 预览条也不在工作区内；第一次显示之前换父，同运行画面收部件
     pStrip->setParent(nullptr);
@@ -1024,18 +1115,29 @@ int scenarioTouch(const QString& strRoot) {
     pump(150);
     const std::vector<unsigned char> vecBuf = touchFrameBytes();   // 20261012 ZJH 合成帧（截图示意也画它）
     constexpr int nW = kTouchW, nH = kTouchH;
-    feedTouchFrame(pEd, vecBuf);
+    const std::shared_ptr<quartz::abi::Frame> pFrame0 = touchFrame(vecBuf);   // 20261012 ZJH Q5 评审：注入的试跑结果也用这一帧
+    feedTouchFrame(pEd, pFrame0);
     pump(150);
     expect(pView->baseImage().IsInitialized(), "the frame is on the preview");
     auto fnEff = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey); };   // 20261012 ZJH 实际用的值
-    const QString strCal = QStringLiteral("卡尺");
     QString strWhy;
+    // 20261012 ZJH Q5 评审 A-5：取样用的卡尺接在图像源下（首前驱链上没有发基准的节点，没试跑也能取样）；原来那把「卡尺」接在位置修正下、跟着基准走
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper under the image source", strCal + QStringLiteral(" ") + strWhy);
     // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
     pump(100);
     expect(!pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "touch greyed on a blob");
     expect(pStrip->touchButtonTip().contains(QStringLiteral("卡尺")), "tip says which tools", pStrip->touchButtonTip());
     expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive(), "touch refused on a blob", strWhy);
+    // 20261012 ZJH ①b Q5 评审 A-5：跟着上游基准走的卡尺（接在位置修正下）没试跑过——这一帧的基准不知道，框换算不了：开不了取样、调不了，说要先试跑
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(100);
+    expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive() && strWhy.contains(QStringLiteral("试跑")), "a base-following caliper needs a trial run first", strWhy);
+    pStrip->clickTuneButton();
+    pump(50);
+    expect(pBar->hintText().contains(QStringLiteral("试跑")), "tuning a base-following caliper also asks for a trial run", pBar->hintText());
     // 20261012 ZJH ② 卡尺：开取样——视图进取样、画面冻住、按钮按下、顶栏挂说明
     pEd->focusNode(QString::fromLatin1(kSt), strCal);
     pump(100);
@@ -1044,6 +1146,7 @@ int scenarioTouch(const QString& strRoot) {
     pump(50);
     expect(pEd->touchActive() && pView->touchActive() && pStrip->frozen() && pStrip->touchButtonChecked(), "touch session is up (view, frozen, button)");
     expect(pBar->hintText().contains(QStringLiteral("Ctrl")), "hint explains the gestures", pBar->hintText());
+    expect(!pView->hasDisplayOverride(), "a caliper on the image source samples on the base image (no stand-in)");
     // 20261012 ZJH ③ 悬停：暗条左边缘内侧 → 边对建议有预览、顶栏有摘要
     const QVariant varRoi0 = fnEff(strCal, "measureRoi");
     const QVariant varTr0 = fnEff(strCal, "transition");
@@ -1053,7 +1156,11 @@ int scenarioTouch(const QString& strRoot) {
     expect(pView->touchPreviewCount() > 0 && pView->touchShade() == HalconView::TouchShade::Hover, "hover shows a preview",
            QString::number(pView->touchPreviewCount()));
     expect(pBar->hintText().contains(QStringLiteral("边对")), "hint carries the summary", pBar->hintText());
-    // 20261012 ZJH ④ 单击：ROI、极性、阈值写进方案（一步命令「取样「卡尺」」），预览转绿
+    // 20261012 ZJH ④ 单击：ROI、极性、阈值写进方案（一步命令「取样「卡尺」」），预览转绿。
+    // Q5 评审 B-4：几个键整批写进方案一次（工位只热更新一次、不会拿半新半旧的参数跑一件）——批量回调 1 次、逐键回调 0 次
+    auto pCounts = std::make_shared<QPair<int, int>>(0, 0);   // 20261012 ZJH first = 批量回调次数，second = 逐键回调次数
+    pRig->sol.setParamsChanged([pCounts](const QString&, const QString&, const QVariantMap&) { ++pCounts->first; });
+    pRig->sol.setParamChanged([pCounts](const QString&, const QString&, const QString&, const QVariant&) { ++pCounts->second; });
     emit pView->touchClicked(240.0, 153.0, false);
     pump(100);
     const QVariantMap roi1 = fnEff(strCal, "measureRoi").toMap();
@@ -1063,27 +1170,34 @@ int scenarioTouch(const QString& strRoot) {
     expect(fnEff(strCal, "threshold") != varThr0, "threshold written", fnEff(strCal, "threshold").toString());
     expect(pView->touchShade() == HalconView::TouchShade::Confirmed, "preview turns confirmed");
     expect(pEd->draftModel().undoStack()->undoText().contains(QStringLiteral("取样")), "one named undo step", pEd->draftModel().undoStack()->undoText());
-    // 20261012 ZJH ⑤ 一步撤销：三样都回去；取样还开着
+    expect(pCounts->first == 1 && pCounts->second == 0, "the sample is written as one batch", QStringLiteral("%1 / %2").arg(pCounts->first).arg(pCounts->second));
+    // 20261012 ZJH ⑤ 一步撤销：三样都回去；取样还开着。Q5 评审 B-4：撤销同样整批
     pEd->undoRedo(true);
     pump(100);
     expect(fnEff(strCal, "measureRoi") == varRoi0 && fnEff(strCal, "transition") == varTr0 && fnEff(strCal, "threshold") == varThr0,
            "one undo restores roi, transition and threshold");
     expect(pEd->touchActive(), "touch stays on across undo");
+    expect(pCounts->first == 2 && pCounts->second == 0, "the undo is one batch too", QStringLiteral("%1 / %2").arg(pCounts->first).arg(pCounts->second));
     // 20261012 ZJH ⑥ 再写一次（Ctrl 的明暗比较要有上一次），然后 Ctrl 单击右半亮条：追加一个卡尺并写进它，中间亮 = 与上一次相反，顶栏点明
     emit pView->touchClicked(240.0, 153.0, false);
     pump(100);
+    // 20261012 ZJH Q5 评审 B-6：同一处再点一下（建议与方案里的值一样）：不推命令（撤销栈不多一步）、顶栏说已是这个值
+    const int nIndexSame = pEd->draftModel().undoStack()->index();
+    emit pView->touchClicked(240.0, 153.0, false);
+    pump(100);
+    expect(pEd->draftModel().undoStack()->index() == nIndexSame, "the same sample again pushes nothing",
+           QStringLiteral("%1 -> %2").arg(nIndexSame).arg(pEd->draftModel().undoStack()->index()));
+    expect(pBar->hintText().contains(QStringLiteral("已是这个值")), "hint says it is already that value", pBar->hintText());
     // 20261012 ZJH 追加照抄量测设置：第一个卡尺的 σ 改成 1.5（新卡尺缺省 1.0），追加出来的要是 1.5
     expect(pEd->setParamValue(strCal, QStringLiteral("sigma"), 1.5, &strWhy), "sigma set on the first caliper", strWhy);
     pump(50);
     const qsizetype nNodes0 = pRig->live().nodes.size();
+    const QStringList lstBefore = nodeNames(pRig->live());   // 20261012 ZJH Q5 评审：方案里已有两把卡尺，追加的按名单比出来
     emit pView->touchHover(240.0, 483.0);
     pump(50);
     emit pView->touchClicked(240.0, 483.0, true);
     pump(200);
-    QString strNew;   // 20261012 ZJH 追加出来的卡尺
-    for (const qv::FlowNode& n : pRig->live().nodes) {
-        if (n.strType == QStringLiteral("Caliper") && n.strName != strCal) strNew = n.strName;
-    }
+    const QString strNew = addedNode(pRig->live(), lstBefore);   // 20261012 ZJH 追加出来的卡尺
     std::printf("info appended=%s hint=%s\n", qPrintable(strNew), qPrintable(pBar->hintText()));
     expect(pRig->live().nodes.size() == nNodes0 + 1 && !strNew.isEmpty(), "ctrl-click appends a caliper", strNew);
     expect(pEd->currentNode() == strNew && pEd->touchNode() == strNew && pEd->touchActive(), "touch follows the appended caliper", pEd->touchNode());
@@ -1108,6 +1222,29 @@ int scenarioTouch(const QString& strRoot) {
     pump(100);
     expect(pRig->live().node(strNew) != nullptr && std::fabs(fnEff(strNew, "measureRoi").toMap().value(QStringLiteral("col")).toDouble() - 500.0) < 1.0,
            "two quick redos bring back the caliper and its sample", QString::number(fnEff(strNew, "measureRoi").toMap().value(QStringLiteral("col")).toDouble()));
+    // 20261012 ZJH ⑧b Q5 评审 B-10：草稿里放一个装不上的节点（同步一律失败）→ Ctrl 单击不插工具（插进去也写不进建议，原来会留一把缺省框的空卡尺），
+    // 取样留在原工具上、顶栏说没加；撤掉坏节点再往下
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(100);
+    if (!pEd->touchActive()) expect(pEd->setTouch(true, &strWhy), "touch on for the append-failure test", strWhy);
+    auto* pCanvas = qobject_cast<FlowCanvas*>(pEd->canvasWidget());
+    expect(pCanvas != nullptr, "canvas found");
+    if (pCanvas) {
+        pCanvas->addNodeAt(QStringLiteral("NoSuchType"), QStringLiteral("坏"), QPointF(1100.0, 40.0), false);   // 20261012 ZJH 不选中：取样不收
+        pump(150);
+        const qsizetype nDraft1 = pEd->draftModel().flow().nodes.size();   // 20261012 ZJH 含坏节点
+        emit pView->touchHover(240.0, 483.0);
+        pump(50);
+        emit pView->touchClicked(240.0, 483.0, true);
+        pump(200);
+        expect(pEd->draftModel().flow().nodes.size() == nDraft1, "a ctrl-click that cannot be written adds no tool",
+               QStringLiteral("%1 -> %2").arg(nDraft1).arg(pEd->draftModel().flow().nodes.size()));
+        expect(pEd->touchActive() && pEd->touchNode() == strCal, "touch stays on the caliper", pEd->touchNode());
+        expect(pBar->hintText().contains(QStringLiteral("没加")), "hint says nothing was added", pBar->hintText());
+        pEd->undoRedo(true);   // 20261012 ZJH 撤掉坏节点（栈顶就是它：失败的追加什么都没推）
+        pump(150);
+        expect(pEd->draftModel().flow().node(QStringLiteral("坏")) == nullptr, "the broken node is undone");
+    }
     // 20261012 ZJH ⑨ 换到不支持的工具：取样收掉、解冻、按钮灰
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
     pump(100);
@@ -1168,15 +1305,126 @@ int scenarioTouch(const QString& strRoot) {
         painter.drawPixmap(0, pmBar.height(), pmStrip);
         painter.end();
         pm.save(strShotDir + QStringLiteral("/q5-touch.png"));
+        pEd->setTouch(false, &strWhy);   // 20261012 ZJH Q5 评审：下面几段从不在取样的状态开始
+        pump(50);
     }
+    // 20261012 ZJH ⑫ Q5 评审 A-4：读派生图（预处理输出）的卡尺——没试跑过开不了取样（画面上的底图不是它读的那张，阈值与极性会量错），说要先试跑
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    const QString strCalPre = strPre.isEmpty() ? QString() : pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strPre, &strWhy);
+    pump(100);
+    expect(!strPre.isEmpty() && !strCalPre.isEmpty(), "a caliper below a preprocess", strPre + QStringLiteral(" / ") + strCalPre + QStringLiteral(" ") + strWhy);
+    const QString strPreKey = strPre + QStringLiteral(".image");   // 20261012 ZJH 预处理的输出图键
+    expect(fnEff(strCalPre, "imageFrom").toString() == strPreKey, "the caliper reads the preprocess output", fnEff(strCalPre, "imageFrom").toString());
+    pEd->focusNode(QString::fromLatin1(kSt), strCalPre);
+    pump(100);
+    expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive() && strWhy.contains(QStringLiteral("试跑")), "a caliper on a derived image needs a trial run first", strWhy);
+    // 20261012 ZJH ⑬ Q5 评审 A-4 / B-2：注入一轮试跑——预处理输出是整幅右挪 30 列的那张、位置修正下的「卡尺」看到的基准是右挪 100 列。
+    // 读预处理输出的卡尺：取样开得了、画面换成它读的那张（替身）、建议按那张算（暗条中心在 200 列，不是底图上的 170）；
+    // Ctrl 追加两把：画面不被换回底图（原来追加换了选中会把「想看哪张」清回底图），第二把仍按那张算
+    const std::vector<unsigned char> vecShift = touchFrameBytes(30);   // 20261012 ZJH 「预处理输出」：暗条 [180, 220]、亮条 [510, 550]
+    const std::shared_ptr<quartz::abi::Frame> pShift = touchFrame(vecShift);
+    QHash<QString, HalconCpp::HImage> mapImages;   // 20261012 ZJH 这一轮各节点写出的图
+    mapImages.insert(QStringLiteral("图像源.image"), pFrame0->hoImage);
+    mapImages.insert(strPreKey, pShift->hoImage);
+    injectTrialResult(pRunner, pFrame0, mapImages, {{QStringLiteral("卡尺"), QPointF(0.0, 100.0)}});
+    pump(150);
+    expect(pEd->setTouch(true, &strWhy), "touch on a caliper reading the preprocess output after a trial run", strWhy);
+    pump(50);
+    expect(pView->hasDisplayOverride(), "the view shows the image the caliper reads");
+    emit pView->touchHover(240.0, 183.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 183.0, false);
+    pump(100);
+    expect(std::fabs(roiCol(pRig, strCalPre) - 200.0) < 1.0, "the sample is taken on the image the caliper reads", QString::number(roiCol(pRig, strCalPre)));
+    const QStringList lstBeforeA = nodeNames(pRig->live());
+    emit pView->touchHover(240.0, 513.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 513.0, true);
+    pump(200);
+    const QString strA = addedNode(pRig->live(), lstBeforeA);   // 20261012 ZJH 第一把追加
+    expect(!strA.isEmpty() && std::fabs(roiCol(pRig, strA) - 530.0) < 1.0, "the first appended caliper is sampled on the read image",
+           strA + QStringLiteral(" ") + QString::number(roiCol(pRig, strA)));
+    expect(pEd->touchNode() == strA && pView->hasDisplayOverride(), "touch follows and the view keeps the read image", pEd->touchNode());
+    const QStringList lstBeforeB = nodeNames(pRig->live());
+    emit pView->touchHover(240.0, 183.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 183.0, true);
+    pump(200);
+    const QString strB = addedNode(pRig->live(), lstBeforeB);   // 20261012 ZJH 第二把追加
+    expect(!strB.isEmpty() && std::fabs(roiCol(pRig, strB) - 200.0) < 1.0 && fnEff(strB, "transition").toString() == QStringLiteral("negative"),
+           "the second appended caliper is still sampled on the read image", strB + QStringLiteral(" ") + QString::number(roiCol(pRig, strB)));
+    // 20261012 ZJH 取样开着换选到读底图的那把卡尺：图跟着换（替身撤掉），按底图取样（亮条在底图的 500 列；挪过的那张上这里没有边）
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(100);
+    expect(pEd->touchActive() && pEd->touchNode() == strCal && !pView->hasDisplayOverride(), "following a caliper on the base image drops the stand-in", pEd->touchNode());
+    emit pView->touchHover(240.0, 483.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 483.0, false);
+    pump(100);
+    expect(std::fabs(roiCol(pRig, strCal) - 500.0) < 1.0, "and samples on the base image", QString::number(roiCol(pRig, strCal)) + QStringLiteral(" ") + pBar->hintText());
+    expect(pEd->setTouch(false, &strWhy), "touch off", strWhy);
+    pump(50);
+    expect(!pView->hasDisplayOverride(), "ending touch drops the stand-in image");
+    // 20261012 ZJH ⑭ Q5 评审 A-5：位置修正下的「卡尺」试跑过了：取样开得了（读底图，不挂替身），框按这一帧的基准换回参考系写
+    // （暗条在这一帧的 170 列、基准右挪 100 列 → 写进去 70 列）；一键调优先把框换到这一帧再量（不换就量在 70 列的平场上，量不到边）
+    const QString strFix = QStringLiteral("卡尺");   // 20261012 ZJH 跟着基准走的那把
+    pEd->focusNode(QString::fromLatin1(kSt), strFix);
+    pump(100);
+    expect(pEd->setTouch(true, &strWhy), "touch on the base-following caliper after a trial run", strWhy);
+    pump(50);
+    expect(!pView->hasDisplayOverride(), "it reads the base image: no stand-in");
+    emit pView->touchHover(240.0, 153.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 153.0, false);
+    pump(100);
+    expect(std::fabs(roiCol(pRig, strFix) - 70.0) < 1.0, "the box is written back in the reference frame", QString::number(roiCol(pRig, strFix)));
+    expect(pEd->setParamValue(strFix, QStringLiteral("threshold"), 250.0, &strWhy), "threshold set high on the base-following caliper", strWhy);
+    pump(50);
+    pStrip->clickTuneButton();
+    pump(100);
+    expect(fnEff(strFix, "threshold").toDouble() < 250.0, "tuning measures the box moved into this frame",
+           fnEff(strFix, "threshold").toString() + QStringLiteral(" ") + pBar->hintText());
+    // 20261012 ZJH ⑭b Ctrl 追加接在它后面的新卡尺不在那一轮试跑里：基准沿首前驱借（前驱自己不发基准，它看到的就是新卡尺会看到的），
+    // 取样跟过去不退出，框同样换回参考系写（亮条在这一帧的 500 列 → 400 列）；再选回「卡尺」
+    const QStringList lstBeforeFix = nodeNames(pRig->live());
+    emit pView->touchHover(240.0, 483.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 483.0, true);
+    pump(200);
+    const QString strFixNew = addedNode(pRig->live(), lstBeforeFix);   // 20261012 ZJH 追加在「卡尺」后面的那把
+    expect(!strFixNew.isEmpty() && pEd->touchActive() && pEd->touchNode() == strFixNew, "touch follows the appended caliper (its base is borrowed)",
+           pEd->touchNode() + QStringLiteral(" ") + pBar->hintText());
+    expect(std::fabs(roiCol(pRig, strFixNew) - 400.0) < 1.0, "the appended caliper's box is in the reference frame too", QString::number(roiCol(pRig, strFixNew)));
+    pEd->focusNode(QString::fromLatin1(kSt), strFix);
+    pump(100);
+    expect(pEd->touchActive() && pEd->touchNode() == strFix, "touch back on the base-following caliper", pEd->touchNode());
+    // 20261012 ZJH ⑮ 取样开着又来一轮试跑：图与基准按新的一轮重取（这次右挪 50 列 → 同一处取样写进 120 列）；
+    // 再来一轮没记这个工具的基准：取样收掉，顶栏说为什么
+    QHash<QString, HalconCpp::HImage> mapBase;   // 20261012 ZJH 只有底图
+    mapBase.insert(QStringLiteral("图像源.image"), pFrame0->hoImage);
+    injectTrialResult(pRunner, pFrame0, mapBase, {{strFix, QPointF(0.0, 50.0)}});
+    pump(150);
+    expect(pEd->touchActive() && pEd->touchNode() == strFix, "touch survives a new trial run", pEd->touchNode());
+    emit pView->touchHover(240.0, 153.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 153.0, false);
+    pump(100);
+    expect(std::fabs(roiCol(pRig, strFix) - 120.0) < 1.0, "the new trial run's base is used", QString::number(roiCol(pRig, strFix)));
+    injectTrialResult(pRunner, pFrame0, mapBase, {});
+    pump(150);
+    expect(!pEd->touchActive() && pBar->hintText().contains(QStringLiteral("取样已退出")), "a trial run without this tool's base ends touch and says why", pBar->hintText());
     return g_nFails == 0 ? 0 : 1;
 }
 
 // 20261012 ZJH Q5-T6 场景 tuned：调过的参数高亮（工作区页签与属性面板 3 秒、期内重建照亮、别的工具不亮、到期清）与「调优」按钮
-// （偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令）
+// （偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令）。
+// Q5 评审 B-5：工作区页签里的字不跟着变色（全局规则原来也命中页签本体，子标签按重建时的父属性上色、到期不还原），属性面板区域行的摘要标签照旧变色
 int scenarioTuned(const QString& strRoot) {
     auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
     expect(pRig->setUp(strRoot), "rig set up");
+    Theme::instance().apply(ThemeKind::Light);   // 20261012 ZJH Q5 评审 B-5：套上全局样式表（字色规则在里面；设置写在临时目录）
+    const QColor colAccent = Theme::instance().tokens().colorAccent;   // 20261012 ZJH 高亮的强调色
     FlowEditController* pEd = pRig->pEditor.get();
     auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
     auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
@@ -1188,16 +1436,44 @@ int scenarioTuned(const QString& strRoot) {
     pStrip->setParent(nullptr);   // 20261012 ZJH 预览条露出来（同 touch 场景）
     pStrip->resize(1100, 760);
     pStrip->show();
+    QWidget* pWsW = pEd->workspaceWidget();   // 20261012 ZJH Q5 评审 B-5：工作区也露出来（页签要真显示、真套样式）
+    pWsW->setParent(nullptr);
+    pWsW->resize(900, 640);
+    pWsW->show();
     pump(150);
-    feedTouchFrame(pEd, touchFrameBytes());
+    feedTouchFrame(pEd, touchFrame(touchFrameBytes()));
     pump(150);
-    const QString strCal = QStringLiteral("卡尺");
     const QString strThr = QStringLiteral("threshold");
     QString strWhy;
-    // 20261012 ZJH 另加一个卡尺（键与「卡尺」相同）：高亮要按节点认，换到它不能亮
-    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("位置修正"), &strWhy);
+    // 20261012 ZJH Q5 评审 A-5：取样用的卡尺接在图像源下（位置修正下那把跟着基准走，没试跑开不了取样）
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
     pump(100);
-    expect(!strCal2.isEmpty() && strCal2 != strCal, "a second caliper", strCal2 + QStringLiteral(" ") + strWhy);
+    // 20261012 ZJH 另加一个卡尺（键与「卡尺」相同）：高亮要按节点认，换到它不能亮
+    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(!strCal.isEmpty() && !strCal2.isEmpty() && strCal2 != strCal, "two calipers under the image source", strCal + QStringLiteral(" / ") + strCal2 + QStringLiteral(" ") + strWhy);
+    // 20261012 ZJH Q5 评审 B-5：阈值页签（露着的那个；重建后旧的藏着等 deleteLater）里有没有字是强调色
+    auto fnWsTextLit = [pWs, colAccent]() {
+        for (QWidget* pTab : pWs->findChildren<QWidget*>(QStringLiteral("param:threshold"))) {
+            if (pTab->isHidden()) continue;   // 20261012 ZJH 旧页签
+            for (QLabel* pLabel : pTab->findChildren<QLabel*>()) {
+                pLabel->ensurePolished();
+                if (pLabel->palette().color(QPalette::WindowText).rgb() == colAccent.rgb()) return true;   // 20261012 ZJH 字被染成强调色
+            }
+        }
+        return false;   // 20261012 ZJH 没有
+    };
+    // 20261012 ZJH Q5 评审 B-5：属性面板里带 tuned 的复合编辑器（区域行）的摘要标签是不是强调色
+    auto fnPanelTextLit = [pProps, colAccent]() {
+        for (QWidget* pEditor : pProps->findChildren<QWidget*>()) {
+            if (!pEditor->property("tuned").toBool()) continue;   // 20261012 ZJH 没亮的编辑器
+            for (QLabel* pLabel : pEditor->findChildren<QLabel*>()) {
+                pLabel->ensurePolished();
+                if (pLabel->palette().color(QPalette::WindowText).rgb() == colAccent.rgb()) return true;   // 20261012 ZJH 摘要标签是强调色
+            }
+        }
+        return false;
+    };
     pEd->focusNode(QString::fromLatin1(kSt), strCal);
     pump(100);
     expect(pWs->paramTabKeys().contains(strThr), "threshold is a workspace tab", pWs->paramTabKeys().join(QLatin1Char(',')));
@@ -1211,6 +1487,7 @@ int scenarioTuned(const QString& strRoot) {
     const QStringList lstLit = pProps->tunedKeys();
     expect(lstLit.contains(QStringLiteral("measureRoi")) && lstLit.contains(strThr) && lstLit.contains(QStringLiteral("transition")), "panel editors lit",
            lstLit.join(QLatin1Char(',')));
+    expect(fnPanelTextLit(), "the panel's region summary label takes the accent colour");
     // 20261012 ZJH ② 期内重建照亮：面板重读；换到另一个卡尺（键相同）不亮、换回来又亮
     pProps->refresh();
     expect(pProps->tunedKeys().contains(strThr), "panel rebuild keeps the mark", pProps->tunedKeys().join(QLatin1Char(',')));
@@ -1222,9 +1499,11 @@ int scenarioTuned(const QString& strRoot) {
     pump(100);
     expect(pWs->tunedTabIds().contains(strThr) && pProps->tunedKeys().contains(strThr), "back within the window: lit again",
            pProps->tunedKeys().join(QLatin1Char(',')) + QStringLiteral(" / ") + pWs->tunedTabIds().join(QLatin1Char(',')));
+    expect(!fnWsTextLit(), "a rebuilt workspace tab keeps its text colour (only the outline lights)");
     // 20261012 ZJH ③ 3 秒到期清
     pump(3300);
     expect(pWs->tunedTabIds().isEmpty() && pProps->tunedKeys().isEmpty(), "marks clear after 3 s");
+    expect(!fnWsTextLit(), "no accent text left on the workspace tab after the marks clear");
     // 20261012 ZJH ④ 一键调优：阈值手调到 250（量不到边）→ 按「调优」→ 调下来、顶栏写改了什么、撤销栈一步、页签亮
     expect(pEd->setParamValue(strCal, strThr, 250.0, &strWhy), "threshold set high", strWhy);
     pump(50);
@@ -1375,7 +1654,7 @@ TEST_CASE("Q2d-T11 群组在工作区里：只露跨边界的、名字带成员�
     CHECK(nRc == 0);
 }
 
-TEST_CASE("Q5-T4 视图取样模式与预览条按钮：进 / 退取样、候选 / 确认 / 相反三态预览、确认态自清、与拖框互斥；「取样」「调优」不可用时灰并说原因、可用时点了发信号") {
+TEST_CASE("Q5-T4 视图取样模式与预览条按钮：进 / 退取样、候选 / 确认 / 相反三态预览、确认态自清、与拖框互斥；「取样」「调优」不可用时灰并说原因、可用时点了发信号；评审 B-1：取样态下双击不适应窗口、不再记按下") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("touchview"), &strOut);
     INFO(strOut.toStdString());
@@ -1383,7 +1662,7 @@ TEST_CASE("Q5-T4 视图取样模式与预览条按钮：进 / 退取样、候选
     CHECK(strOut.contains(QStringLiteral("PASS touchview")));
 }
 
-TEST_CASE("Q5-T5 编辑器取样会话：不支持的工具灰并说原因；卡尺开取样（冻住、按钮按下）→ 悬停有预览与摘要 → 单击写进 ROI / 极性 / 阈值、一步撤销复原 → Ctrl 单击追加同类工具并写进它、明暗相反点明、撤销两步回去、连按两次重做都回来 → 换到不支持的工具 / Esc / 开框选都收尾解冻") {
+TEST_CASE("Q5-T5 编辑器取样会话：不支持的工具灰并说原因；卡尺开取样（冻住、按钮按下）→ 悬停有预览与摘要 → 单击写进 ROI / 极性 / 阈值、一步撤销复原 → Ctrl 单击追加同类工具并写进它、明暗相反点明、撤销两步回去、连按两次重做都回来 → 换到不支持的工具 / Esc / 开框选都收尾解冻；评审修正：跟着基准走的、读派生图的没试跑开不了，试跑后框按这一帧的基准换回参考系写、调优换到这一帧再量、在它读的那张上取样且 Ctrl 追加不换回底图，又一轮试跑重取；几个键整批写一次；同值不推命令；追加写不进就不插") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("touch"), &strOut);
     INFO(strOut.toStdString());
@@ -1391,7 +1670,7 @@ TEST_CASE("Q5-T5 编辑器取样会话：不支持的工具灰并说原因；卡
     CHECK(strOut.contains(QStringLiteral("PASS touch")));
 }
 
-TEST_CASE("Q5-T6 调过的参数高亮与一键调优按钮：取样写进后工作区页签与属性面板编辑器亮、面板重建照亮、别的工具不亮、3 秒后清；「调优」把偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令") {
+TEST_CASE("Q5-T6 调过的参数高亮与一键调优按钮：取样写进后工作区页签与属性面板编辑器亮、面板重建照亮、别的工具不亮、3 秒后清；「调优」把偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令；评审 B-5：工作区页签的字不变色、属性面板区域行的摘要标签照旧变色") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("tuned"), &strOut);
     INFO(strOut.toStdString());

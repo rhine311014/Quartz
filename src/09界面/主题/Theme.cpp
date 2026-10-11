@@ -352,7 +352,9 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  border: 1px solid %6;"
         "  color: %6;"
         "}"
-        "QCheckBox[tuned=\"true\"], QWidget[tuned=\"true\"] QLabel {"
+        // 20261012 ZJH Q5 评审 B-5：区域行摘要标签的规则只管属性面板（树里的编辑器）——工作区页签本体也带 tuned，放开会把页签里的数字
+        // 染上色，而后代选择器只在子控件重新套样式时求值，到期摘了描边、数字还是蓝的
+        "QCheckBox[tuned=\"true\"], QTreeWidget QWidget[tuned=\"true\"] QLabel {"
         "  color: %6;"
         "}"
         "QComboBox::drop-down {"

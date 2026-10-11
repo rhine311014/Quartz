@@ -27,6 +27,8 @@ enum class TouchTool : int {
 
 // 20261012 ZJH 工具类型 id → 取样类别（"Caliper" / "FindCircle" / "FitLine"；别的 → None）
 TouchTool touchToolOf(const QString& strType);
+// 20261012 ZJH Q5 评审 A-5：这类工具的 ROI 参数键（measureRoi / circleRoi / lineRoi；None → 空串）
+QString touchRoiKey(TouchTool eTool);
 // 20261012 ZJH 反查：取样类别 → 工具类型 id（None → 空串）
 QString touchToolType(TouchTool eTool);
 

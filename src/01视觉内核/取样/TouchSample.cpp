@@ -1097,6 +1097,16 @@ QVariantMap touchRoiToBase(TouchTool eTool, const QVariantMap& roiImg, const Hal
     return out;
 }
 
+QString touchRoiKey(TouchTool eTool) {
+    switch (eTool) {
+    case TouchTool::Caliper: return kKeyMeasureRoi;                 // 20261012 ZJH 卡尺的量测矩形
+    case TouchTool::Circle: return QStringLiteral("circleRoi");      // 20261012 ZJH 找圆
+    case TouchTool::Line: return QStringLiteral("lineRoi");          // 20261012 ZJH 拟合直线
+    case TouchTool::None: break;
+    }
+    return QString();   // 20261012 ZJH 不支持
+}
+
 QString touchToolType(TouchTool eTool) {
     switch (eTool) {
     case TouchTool::Caliper: return QStringLiteral("Caliper");

@@ -260,6 +260,10 @@ public:
     LiveParamsCommand(const QString& strNode, const abi::ParamSet& params, ReadFn fnRead, WriteFn fnWrite,
                       QUndoCommand* pParent = nullptr);
     void setGuard(GuardFn fnGuard) { m_fnGuard = std::move(fnGuard); }   // 20260927 ZJH D1-R5：不设 = 不核（用例、将来别的宿主）
+    // 20261012 ZJH Q5 评审 B-4：多键一次写（整批校验、一个不过一个字不写、工位只热更新一次）。设了且一次要写两个键以上时 redo / undo 都走它；
+    // 不设（粘贴参数、单键）照旧逐键多轮写
+    using WriteBatchFn = std::function<bool(const QVariantMap& values, QString* pErr)>;
+    void setBatchWrite(WriteBatchFn fn) { m_fnWriteBatch = std::move(fn); }
     void redo() override;
     void undo() override;
     QStringList writtenKeys() const { return m_lstWritten; }    // 最近一次 redo 写成的键
@@ -272,6 +276,8 @@ private:
     ReadFn                   m_fnRead;
     WriteFn                  m_fnWrite;
     GuardFn                  m_fnGuard;     // 20260927 ZJH D1-R5：每次 redo 先核
+    WriteBatchFn             m_fnWriteBatch;   // 20261012 ZJH Q5 评审 B-4：整批写（可空）
+    bool writeBatch(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pWritten, QStringList* pFailed) const;   // 20261012 ZJH 整批写一次
     QString                  m_strRefused;  // 20260927 ZJH D1-R5：最近一次 redo 被拦的原因
     QHash<QString, QVariant> m_mapBefore;   // 写之前方案里的值
     QHash<QString, QVariant> m_mapStored;   // 写之后方案里实际的值（钳位后）

@@ -358,7 +358,9 @@ void LiveParamsCommand::redo() {
         m_mapBefore.insert(strKey, varNow);
         vecItems.push_back({strKey, m_params.value(strKey)});
     }
-    m_lstWritten = writeRounds(vecItems, &m_lstFailed);
+    // 20261012 ZJH Q5 评审 B-4：多键且给了整批写——一次写进去（中间态不会被工位拿去跑）；否则逐键多轮
+    if (m_fnWriteBatch && vecItems.size() > 1) writeBatch(vecItems, &m_lstWritten, &m_lstFailed);
+    else m_lstWritten = writeRounds(vecItems, &m_lstFailed);
     for (const QString& strKey : m_lstWritten) m_mapStored.insert(strKey, m_fnRead(strKey));   // 钳位后的实际值
 }
 
@@ -371,7 +373,26 @@ void LiveParamsCommand::undo() {
         vecItems.push_back({strKey, varBefore});
     }
     QStringList lstFailed;
+    if (m_fnWriteBatch && vecItems.size() > 1) {   // 20261012 ZJH Q5 评审 B-4：撤销同样整批
+        QStringList lstWritten;
+        writeBatch(vecItems, &lstWritten, &lstFailed);
+        return;
+    }
     writeRounds(vecItems, &lstFailed);   // 还原被拒（极少：规格变了）就留在原值——不能为了撤销去写一个校验不过的值
+}
+
+bool LiveParamsCommand::writeBatch(const QVector<QPair<QString, QVariant>>& vecItems, QStringList* pWritten, QStringList* pFailed) const {
+    QVariantMap map;   // 20261012 ZJH 要写的键 → 值
+    for (const auto& pr : vecItems) map.insert(pr.first, pr.second);
+    QString strErr;    // 20261012 ZJH 整批被拒的原因
+    pWritten->clear();
+    pFailed->clear();
+    if (m_fnWriteBatch(map, &strErr)) {
+        for (const auto& pr : vecItems) *pWritten << pr.first;   // 20261012 ZJH 全写成
+        return true;
+    }
+    for (const auto& pr : vecItems) *pFailed << QCoreApplication::translate("quartz::ui::FlowCommands", "%1：%2").arg(pr.first, strErr);   // 20261012 ZJH 一个都没写
+    return false;
 }
 
 }
