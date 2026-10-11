@@ -13,9 +13,6 @@ namespace quartz::assembly {
 
 namespace {
 
-// 20261011 ZJH Q2a-T6（Q1 M11）PLC 通用映射的基址上界：映射占 kSpan 个字，最后一个字（基址 + kSpan − 1）不能超过 65535
-constexpr int kMaxPlcBase = 65535 - (plcmap::kSpan - 1);
-
 // 20261010 ZJH 报错：写进 pErr（调用方可能不要原因，传空指针）
 bool fail(QString* pErr, const QString& strWhy) {
     if (pErr) *pErr = strWhy;   // 20261010 ZJH 写出原因
@@ -589,10 +586,13 @@ bool AssemblyDef::validate(QString* pErr) const {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走 PLC 时要填通道名"));
     }
     if (motion.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 不合法").arg(motion.nBase));
-    // 20261011 ZJH Q2a-T6（Q1 M11）：通用映射占 48 个字，最后一个字（基址 + 47）不能超过 65535——超了写寄存器时地址回绕或被 PLC 拒，现场只看到「写失败」
-    if (motion.nBase > kMaxPlcBase) {
+    // 20261011 ZJH Q2a-T6（Q1 M11）：通用映射占 48 个字，最后一个字（基址 + 47）不能超过 65535——超了写寄存器时地址回绕或被 PLC 拒，现场只看到「写失败」。
+    // 20261011 ZJH Q4-T3：四轴 UVW 多占扩展字（共 54 个字），上界按 54 算
+    const int nSpan = align::stageAxisCount(stage) == 4 ? plcmap::kSpan4 : plcmap::kSpan;   // 20261011 ZJH 映射占的字数
+    const int nMaxBase = 65535 - (nSpan - 1);                                                // 20261011 ZJH 基址上界
+    if (motion.nBase > nMaxBase) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 太大：映射占 %2 个字，最后一个字超过 65535（基址最大 %3）")
-                              .arg(motion.nBase).arg(plcmap::kSpan).arg(kMaxPlcBase));
+                              .arg(motion.nBase).arg(nSpan).arg(nMaxBase));
     }
     if (motion.nTimeoutMs <= 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "等到位超时 %1 ms 不合法").arg(motion.nTimeoutMs));
     // 20261010 ZJH 走到率 (0, 1.5]：0 永远到不了、太大会来回震荡
@@ -605,9 +605,9 @@ bool AssemblyDef::validate(QString* pErr) const {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发开着却没填通道名"));
     }
     if (plc.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的基址 %1 不合法").arg(plc.nBase));
-    if (plc.nBase > kMaxPlcBase) {   // 20261011 ZJH Q2a-T6（Q1 M11）：同上
+    if (plc.nBase > nMaxBase) {   // 20261011 ZJH Q2a-T6（Q1 M11）：同上；Q4-T3 四轴时「计算 / 全流程」回复还写第 4 根（B+50..51）
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的基址 %1 太大：映射占 %2 个字，最后一个字超过 65535（基址最大 %3）")
-                              .arg(plc.nBase).arg(plcmap::kSpan).arg(kMaxPlcBase));
+                              .arg(plc.nBase).arg(nSpan).arg(nMaxBase));
     }
     if (plc.nPollMs < 1 || plc.nPollMs > 1000) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));

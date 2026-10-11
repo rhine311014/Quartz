@@ -412,7 +412,7 @@ TEST_CASE("Q2a-T5 标定动作: 走位中途停止——标定走位记被中止
     rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
     voidAllCalibs(rig);
     int nMoved = 0;   // 20261011 ZJH 走了几步
-    rig.pStage->setMovedFn([&](const Axis3&) {
+    rig.pStage->setMovedFn([&](const quartz::align::AxisVec&) {   // 20261011 ZJH Q4-T3：到位回调交实轴
         if (++nMoved == 3) rig.bStop.store(true);   // 20261011 ZJH 第 3 步到位时按停止
     });
     quartz::abi::ResultTable t;

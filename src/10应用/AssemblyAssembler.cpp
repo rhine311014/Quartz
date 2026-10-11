@@ -199,9 +199,11 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             pSlot->pScene = m_mapScenes.value(st.strName);
             if (pSlot->pScene) {
                 std::shared_ptr<assembly::AsmSceneRenderer> pScene = pSlot->pScene;   // 20261010 ZJH 到位后重画（工位线程上、返回前）
-                pSlot->pSim->setMovedFn([pScene](const align::Axis3& a) {
+                pSlot->pSim->setMovedFn([pScene](const align::AxisVec& a) {   // 20261011 ZJH Q4-T3 到位回调交实轴（XYθ 就是 X / Y / D）
                     QString strRenderErr;
-                    if (!pScene->renderAt(a, &strRenderErr)) QZ_LOGW("Assembly", QStringLiteral("虚拟场景重画失败：%1").arg(strRenderErr));   // i18n: skip（日志）
+                    if (!pScene->renderAt(align::Axis3{a.arrV[0], a.arrV[1], a.arrV[2]}, &strRenderErr)) {
+                        QZ_LOGW("Assembly", QStringLiteral("虚拟场景重画失败：%1").arg(strRenderErr));   // i18n: skip（日志）
+                    }
                 });
             }
             pSlot->pRt->setMotion(pSlot->pSim);

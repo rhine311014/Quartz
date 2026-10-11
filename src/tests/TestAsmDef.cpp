@@ -274,6 +274,21 @@ TEST_CASE("Q2a-T6 装配定义（Q1 M11）：PLC 基址上界——映射占的�
     CHECK(why(d).isEmpty());
     d.plc.nBase += 1;
     CHECK(why(d).contains(QStringLiteral("PLC 命令字")));
+    // 20261011 ZJH Q4-T3：四轴 UVW 多占扩展字（共 54 个字）——上界按 54 算，三轴 UVW 仍按 48
+    AssemblyDef u = twoPointDef();
+    u.stage.eKind = quartz::align::StageKind::Uvw;
+    u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    u.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    u.motion.nBase = 65535 - (plcmap::kSpan4 - 1);   // 20261011 ZJH 最后一个扩展字正好落在 65535：合法
+    CHECK(why(u).isEmpty());
+    u.motion.nBase += 1;
+    CHECK(why(u).contains(QStringLiteral("54")));
+    u.motion.nBase = 100;
+    u.plc.nBase = 65535 - (plcmap::kSpan4 - 1) + 1;
+    CHECK(why(u).contains(QStringLiteral("PLC 命令字")));
+    u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);   // 20261011 ZJH 三轴：按 48
+    u.plc.nBase = 65535 - (plcmap::kSpan - 1);
+    CHECK(why(u).isEmpty());
 }
 
 TEST_CASE("Q2a-T9 装配定义：卡槽表往返——名字、阶段、位置、工具类型、挂法逐字带回；没有卡槽时不写 slots 键（老方案存一次不多一个键）") {

@@ -31,6 +31,9 @@ add_library(quartz_assembly STATIC
     AsmSimStage.cpp
     AsmPlcMotion.h
     AsmPlcMotion.cpp
+    # 20261011 ZJH Q4-T3 平台换算：UVW / θXY 的实轴驱动外面包一层，下发前逆解、读轴后正解（引擎只看虚拟 XYD）
+    AsmStageMotion.h
+    AsmStageMotion.cpp
     # 20261010 ZJH Q1-7 触发中枢（动作校验、忙、品种、临时参数下发、完成整理）与 PLC 命令字轮询（握手状态机）
     AsmTriggerHub.h
     AsmTriggerHub.cpp

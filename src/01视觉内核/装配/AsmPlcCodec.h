@@ -24,6 +24,11 @@ inline constexpr int kMoveTarget = 40;  // 视觉写：运动下发目标（6 �
 inline constexpr int kMoveReq = 46;     // 视觉写：运动请求
 inline constexpr int kInPos = 47;       // PLC 写：到位
 inline constexpr int kSpan = 48;        // 整个映射占的字数
+// 20261011 ZJH Q4 第 4 根实轴的扩展字（只四轴 UVW X1X2Y1Y2 用；0..47 的老布局不动，裁定 Q4-R8）。前三根实轴照旧占 X / Y / D 的位置
+inline constexpr int kAxisCur4 = 48;     // PLC 写：第 4 根实轴的当前值（2 个字）
+inline constexpr int kAxisOut4 = 50;     // 视觉写：第 4 根实轴的目标（「计算 / 全流程」回复，2 个字）
+inline constexpr int kMoveTarget4 = 52;  // 视觉写：第 4 根实轴的运动下发目标（2 个字）
+inline constexpr int kSpan4 = 54;        // 四轴时映射占的字数
 // 20261010 ZJH 状态字取值
 inline constexpr int kStatusIdle = 0;   // 空闲
 inline constexpr int kStatusBusy = 1;   // 忙

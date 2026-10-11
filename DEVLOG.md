@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 23:05 - Q4-T3 运动输出两层与平台换算
+- **修改文件**: `src/01视觉内核/装配/AsmMotion.h`, `AsmSimStage.h/.cpp`, `AsmPlcMotion.h/.cpp`, `AsmPlcCodec.h`, `AsmStageMotion.h/.cpp`（新增）, `AssemblyDef.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmMotion.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmDef.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 运动输出分两层：实轴驱动 IAsmAxisDrive（仿真平台 1–4 根实轴、走到率在实轴空间逐轴插值、到位回调交实轴；PLC 3 / 4 根，第 4 根走扩展字 B+48..53，老布局 0..47 不动）+ 平台换算 AsmStageMotion（下发前逆解、读轴后正解，失败点名轴与读数，转不到时平台不动）；XYθ 不经换算、数值逐位不变；四轴 UVW 的 PLC 基址上界按 54 个字算。变异时发现只改静态库源文件 MSVC 增量链接可能不换进测试程序，变异脚本改为每次删 .ilk 整链
+- **关联功能**: Q4 平台运动学（T3）
+
 ### 22:48 - Q4-T2 工位定义收 UVW / θXY
 - **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/tests/TestAsmDef.cpp`
 - **修改类型**: 修改

@@ -1,0 +1,109 @@
+// 20261011 ZJH Q4-T3 平台换算（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.2）
+#include "AsmStageMotion.h"
+#include <QCoreApplication>   // QCoreApplication::translate
+#include <QStringList>
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261011 ZJH 构型名（不译）：UVW / θXY / XYθ
+QString kindName(const align::StageParam& stage) {
+    switch (stage.eKind) {
+    case align::StageKind::Uvw: return QStringLiteral("UVW");
+    case align::StageKind::Dxy: return QStringLiteral("θXY");
+    case align::StageKind::Xyd: return QStringLiteral("XYθ");
+    }
+    return QStringLiteral("?");   // 20261011 ZJH 越界值（validate 已拦）
+}
+
+// 20261011 ZJH 一个数的显示（3 位小数，负号用数学减号）
+QString num3(double d) {
+    return QString::number(d, 'f', 3).replace(QLatin1Char('-'), QStringLiteral("−"));
+}
+
+}   // namespace
+
+AsmStageMotion::AsmStageMotion(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage) : m_pDrive(std::move(pDrive)), m_stage(stage) {}
+
+bool AsmStageMotion::moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) {
+    if (pbTimeout) *pbTimeout = false;   // 20261011 ZJH 先当没超时
+    if (!m_pDrive) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmStageMotion", "平台换算没有接实轴驱动");
+        return false;
+    }
+    // 20261011 ZJH 虚拟 XYD 轴位就是平台坐标里的位姿（逻辑轴向 +1，裁定 Q4-R2）→ 逆解成实轴
+    const align::Pose pose{target.dX, target.dY, target.dD};   // 20261011 ZJH 目标位姿
+    align::AxisVec axes;                                         // 20261011 ZJH 实轴目标
+    const align::AlignStatus e = align::stageInverse(m_stage, pose, &axes);
+    if (e != align::AlignStatus::Ok) {   // 20261011 ZJH 转不到：不动平台
+        if (pErr) *pErr = asmStageInverseError(m_stage, pose, e);
+        return false;
+    }
+    return m_pDrive->moveAxes(axes, nTimeoutMs, pStop, pbTimeout, pErr);   // 20261011 ZJH 下发实轴并等到位
+}
+
+bool AsmStageMotion::currentAxis(align::Axis3* pOut, QString* pErr) {
+    if (!m_pDrive) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmStageMotion", "平台换算没有接实轴驱动");
+        return false;
+    }
+    align::AxisVec axes;   // 20261011 ZJH 实轴读数
+    if (!m_pDrive->readAxes(&axes, pErr)) return false;
+    align::Pose pose;      // 20261011 ZJH 正解出的虚拟位姿
+    const align::AlignStatus e = align::stageForward(m_stage, axes, &pose);
+    if (e != align::AlignStatus::Ok) {   // 20261011 ZJH 读数与机构对不上：读轴失败（拍照随之失败）
+        if (pErr) *pErr = asmStageForwardError(m_stage, axes, e);
+        return false;
+    }
+    if (pOut) *pOut = align::Axis3{pose.dX, pose.dY, pose.dDeg};
+    return true;
+}
+
+QString asmAxesText(const align::StageParam& stage, const align::AxisVec& axes) {
+    QStringList lst;   // 20261011 ZJH 每根一段
+    for (int i = 0; i < axes.nCount && i < align::kStageAxisMax; ++i) {
+        const QString strName = QString::fromStdString(align::stageAxisName(stage, i));   // 20261011 ZJH 轴名（数据，不译）
+        lst << QStringLiteral("%1=%2").arg(strName.isEmpty() ? QString::number(i + 1) : strName, num3(axes.arrV[static_cast<std::size_t>(i)]));
+    }
+    return lst.join(QLatin1Char(' '));
+}
+
+QString asmStageInverseError(const align::StageParam& stage, const align::Pose& pose, align::AlignStatus eStatus) {
+    const QString strKind = kindName(stage);   // 20261011 ZJH 构型名
+    switch (eStatus) {
+    case align::AlignStatus::OutOfRange:
+        return QCoreApplication::translate("AsmStageMotion", "%1 逆解：目标转角 %2° 超出允许的 ±%3°（平台转不到）")
+            .arg(strKind, num3(pose.dDeg), num3(stage.uvw.dMaxDeg));
+    case align::AlignStatus::InvalidArgument:
+        return QCoreApplication::translate("AsmStageMotion", "%1 逆解：平台参数不合法或目标位姿不是有限数（%2, %3, %4°）")
+            .arg(strKind, num3(pose.dX), num3(pose.dY), num3(pose.dDeg));
+    default:
+        break;   // 20261011 ZJH 其余（非有限等）落到笼统说法
+    }
+    return QCoreApplication::translate("AsmStageMotion", "%1 逆解失败（%2, %3, %4°）").arg(strKind, num3(pose.dX), num3(pose.dY), num3(pose.dDeg));
+}
+
+QString asmStageForwardError(const align::StageParam& stage, const align::AxisVec& axes, align::AlignStatus eStatus) {
+    const QString strKind = kindName(stage);           // 20261011 ZJH 构型名
+    const QString strAxes = asmAxesText(stage, axes);  // 20261011 ZJH 读数
+    int nFirst = -1, nSecond = -1;                     // 20261011 ZJH 定转角的那对轴
+    align::stageThetaPair(stage, &nFirst, &nSecond);
+    const QString strA = QString::fromStdString(align::stageAxisName(stage, nFirst));    // 20261011 ZJH 那对的第一根
+    const QString strB = QString::fromStdString(align::stageAxisName(stage, nSecond));   // 20261011 ZJH 第二根
+    switch (eStatus) {
+    case align::AlignStatus::NoSolution:
+        return QCoreApplication::translate("AsmStageMotion", "%1 正解无解：%2、%3 的读数之差超出机构几何（%4）").arg(strKind, strA, strB, strAxes);
+    case align::AlignStatus::OutOfRange:
+        return QCoreApplication::translate("AsmStageMotion", "%1 正解：平台转角超出允许的 ±%2°（%3）").arg(strKind, num3(stage.uvw.dMaxDeg), strAxes);
+    case align::AlignStatus::Inconsistent:
+        return QCoreApplication::translate("AsmStageMotion", "%1 四轴读数互相矛盾，超过 %2 mm（%3）").arg(strKind, num3(stage.uvw.dAgreeMm), strAxes);
+    case align::AlignStatus::InvalidArgument:
+        return QCoreApplication::translate("AsmStageMotion", "%1 正解：平台参数不合法、实轴个数不对或读数不是有限数（%2）").arg(strKind, strAxes);
+    default:
+        break;   // 20261011 ZJH 其余落到笼统说法
+    }
+    return QCoreApplication::translate("AsmStageMotion", "%1 正解失败（%2）").arg(strKind, strAxes);
+}
+
+}   // namespace quartz::assembly
