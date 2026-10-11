@@ -519,6 +519,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/DiskJanitor.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/PersistService.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordExport.cpp
+    # 20261011 ZJH Q2c-T6 最近生产图（同理编进测试目标）
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecentImages.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
@@ -747,6 +749,8 @@ add_executable(quartz_tests
     TestTemplateVersions.cpp
     # 20261011 ZJH Q2c-T5 候选
     TestTemplateCandidate.cpp
+    # 20261011 ZJH Q2c-T6 最近生产图
+    TestRecentImages.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 09:12 - Q2c-T6 最近生产图
+- **修改文件**: `src/10应用/存储/RecentImages.h/.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestRecentImages.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 记录库只读查询最近 N 张生产图（工位 + 配方、没中止、写成了、文件还在；新到旧；可只要 NG），独立只读连接不抢写锁；库不在如实说原因——模板制作页的回测样本与「最近一张 NG 图」
+- **关联功能**: Q2c 回测
+
 ### 09:10 - Q2c-T5 模板候选
 - **修改文件**: `src/09界面/模板制作/TemplateCandidate.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateCandidate.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
