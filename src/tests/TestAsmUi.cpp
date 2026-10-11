@@ -46,6 +46,8 @@
 #include "AsmTracePanel.h"       // 被测：工步追踪面板
 #include "AsmTriggerHub.h"       // 触发中枢
 #include "AsmTrunk.h"            // 主干
+#include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
+#include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
 #include "AppMode.h"             // 调机态
 #include "AppSettings.h"         // 设置作用域（子进程写临时目录）
 #include "EditorToolBar.h"       // 编辑器顶栏（锁定的说明）
@@ -1408,6 +1410,173 @@ int scenarioProtect() {
 }
 
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
+// 20261011 ZJH 场景 wizard（Q2e-T6）：调机态第三页「新建装配工位」4 步向导。台架的向导钩子与组合根同一套方案层函数
+// （createAssemblyStation / removeAssemblyStation / applyAssemblySettings），之后运行画面重铺；不重装运行（台架没有装配器，新工位没有运行时）
+int scenarioWizard() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    // 20261011 ZJH 向导钩子
+    AsmWizardHooks wh;
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        qa::AsmTableChange chg;
+        if (!qa::createAssemblyStation(&r->sol, strName, def, &chg, pErr)) return false;
+        r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName);
+        return true;
+    };
+    wh.fnRemove = [r](const QString& strName, QString* pErr) {
+        QStringList lst;
+        if (!qa::removeAssemblyStation(&r->sol, strName, &lst, pErr)) return false;
+        r->pWin->reloadStations(QStringLiteral("删除装配工位"), QString());
+        return true;
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        qa::AsmTableChange chg;
+        if (!qa::applyAssemblySettings(&r->sol, strName, def, &chg, pErr)) return false;
+        r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName);
+        return true;
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };   // 20261011 ZJH 新工位没有运行时（台架不装配）
+    wh.fnFire = [](const QString&, qa::AsmAction, QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("没装配上");
+        return false;
+    };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261011 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    // 20261011 ZJH 模板制作页（第 4 步「去训练 Mark」跳过去；评估器换假的）
+    TemplatePageHooks th;
+    th.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    th.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    th.fnPermitEdit = [] { return true; };
+    th.fnUser = [] { return QStringLiteral("uichild"); };
+    th.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    th.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, th);   // 20261011 ZJH 故意不释放
+    auto* pTpl = new TemplatePage(pCtl);
+    pRig->pWin->setTemplatePage(pTpl);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));   // 20261011 ZJH 编辑器顶栏工位下拉旁
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    // 20261011 ZJH ① 入口只在调机态露
+    expect(!pEntry->isVisible(), "entry hidden in production mode");
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    expect(pEntry->isVisible(), "entry shown in setup mode");
+    expect(pEntry->text().contains(QStringLiteral("新建装配工位")), "entry says new", pEntry->text());
+    pEntry->click();
+    pump(400);
+    expect(pRig->pWin->setupPage() == 2 && pWiz->isVisible(), "wizard page shown",
+           QStringLiteral("page=%1 visible=%2").arg(pRig->pWin->setupPage()).arg(pWiz->isVisible()));
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    expect(pBtnWork && pBtnTpl && !pBtnWork->isChecked() && !pBtnTpl->isChecked(), "top bar segments both unpressed on the wizard page");
+    if (!pBtnWork) return 1;
+    expect(pWiz->step() == 1, "starts at step 1");
+    expect(pWiz->nameText() == QStringLiteral("装配2"), "default name skips the existing one", pWiz->nameText());
+    // 20261011 ZJH ② 第 1 步：两点四个位置（相机按点轮换）→ 生成主干
+    expect(pWiz->setPositionCountUi(4), "position count 4");
+    pump(200);
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261011 ZJH 设了就存截图（文档 / 人工看效果用，用例本身不依赖）
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q2e-wizard-step1.png"));
+    }
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.vecPositions.size() == 4, "def has four positions", strWhy);
+    expect(qa::trunkMatches(pNew->flow, dNew, &strWhy), "trunk generated", strWhy);
+    expect(pRig->sol.station(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象2"))) != nullptr, "position stations created");
+    expect(pWiz->step() == 2, "moved to step 2");
+    expect(pWiz->inProgress() && pWiz->progressName() == QStringLiteral("装配2"), "wizard in progress");
+    expect(pEntry->text().contains(QStringLiteral("装配2")), "entry now resumes 装配2", pEntry->text());
+    AsmStageBoard* pBoard = pWiz->board();
+    expect(pBoard && pBoard->cardNodes().contains(qa::trunk::kLoop), "board shows the loop card",
+           pBoard ? pBoard->cardNodes().join(QLatin1Char(',')) : QString());
+    if (!pBoard) return 1;
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/q2e-wizard-step2.png"));
+    // 20261011 ZJH ③ 第 2 步关闭环：停手 0.8 s 后写进方案、主干没有闭环段；阶段板没有闭环卡片、「全流程」灰并说原因
+    expect(pWiz->setLoopUi(false), "loop off");
+    pump(1500);
+    pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && !dNew.sections.bLoop, "loop section off in the solution");
+    expect(pNew && !pNew->flow.node(qa::trunk::kLoop), "no loop node in the trunk");
+    expect(!pBoard->cardNodes().contains(qa::trunk::kLoop), "no loop card", pBoard->cardNodes().join(QLatin1Char(',')));
+    expect(!pBoard->actionEnabled(qa::AsmAction::Full), "full greyed");
+    expect(pBoard->actionTip(qa::AsmAction::Full).contains(QStringLiteral("闭环")), "full tip says the loop section", pBoard->actionTip(qa::AsmAction::Full));
+    // 20261011 ZJH ④ 第 3 步：产线没装配 / 没启动时「全部开始」灰并说原因；标定行有对象相机「未做」
+    expect(pWiz->pressNext(), "to step 3");
+    pump(300);
+    expect(pWiz->step() == 3, "at step 3");
+    expect(!pWiz->calibStartEnabled(), "calibrate greyed without a running line");
+    expect(pWiz->calibStartTip().contains(QStringLiteral("启动")), "calibrate tip says start the line", pWiz->calibStartTip());
+    const QStringList lstCal = pWiz->calibRowTexts();
+    expect(lstCal.join(QLatin1Char('\n')).contains(QStringLiteral("相机1 · 对象")), "calibration rows listed", lstCal.join(QLatin1Char('\n')));
+    // 20261011 ZJH ⑤ 第 4 步：一键调优灰（Q5）；试跑灰；完成灰；「去训练 Mark」跳模板制作页并选中这一条
+    expect(pWiz->pressNext(), "to step 4");
+    pump(300);
+    expect(pWiz->step() == 4, "at step 4");
+    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("Q5")), "auto tune greyed (Q5)", pWiz->autoTuneTip());
+    expect(!pWiz->trialEnabled(), "trial greyed without a running line", pWiz->trialTip());
+    expect(!pWiz->finishEnabled(), "finish greyed before a trial");
+    expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "press train mark");
+    pump(500);
+    const TemplateEntry* pE = pCtl->current();
+    expect(pRig->pWin->setupPage() == 1 && pTpl->isVisible() && pE && pE->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标1"))
+               && pE->strNode == QStringLiteral("Mark"),
+           "template page focuses the position's Mark",
+           QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE ? pE->strStation : QString(), pE ? pE->strNode : QString()));
+    // 20261011 ZJH ⑥ 回到向导：回工作台，入口写着「装配向导：装配2」，点了接着第 4 步
+    pBtnWork->click();
+    pump(400);
+    expect(pEntry->isVisible() && pEntry->text().contains(QStringLiteral("装配2")), "entry on the workbench resumes 装配2", pEntry->text());
+    pEntry->click();
+    pump(400);
+    expect(pRig->pWin->setupPage() == 2 && pWiz->step() == 4, "entry resumes at step 4", QStringLiteral("page=%1 step=%2").arg(pRig->pWin->setupPage()).arg(pWiz->step()));
+    // 20261011 ZJH ⑦ 删除：第一下待确认，第二下删——工位与它的位置工位都没了，向导回空白第 1 步、入口回「新建」
+    expect(pWiz->pressDelete() && pWiz->deleteArmed(), "delete armed");
+    expect(pRig->sol.station(QStringLiteral("装配2")) != nullptr, "not deleted on the first press");
+    expect(pWiz->pressDelete(), "delete confirmed");
+    pump(400);
+    expect(pRig->sol.station(QStringLiteral("装配2")) == nullptr, "station deleted");
+    bool bLeft = false;   // 20261011 ZJH 还留着它名下的工位
+    for (const qv::StationDef& st : pRig->sol.stations) bLeft = bLeft || st.strName.startsWith(QStringLiteral("装配2·"));
+    expect(!bLeft, "position stations deleted");
+    expect(pWiz->step() == 1 && !pWiz->inProgress() && pWiz->nameText() == QStringLiteral("装配2"), "wizard back to a blank step 1");
+    expect(pEntry->text().contains(QStringLiteral("新建装配工位")), "entry says new again", pEntry->text());
+    // 20261011 ZJH ⑧ 回工作台；窗口实宽没被撑出屏幕（无边框全屏的老坑）
+    expect(pWiz->pressLeave(), "leave");
+    pump(300);
+    expect(pRig->pWin->setupPage() == 0 && !pWiz->isVisible(), "back on the workbench");
+    expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
     if (!root.isValid()) return -100;
@@ -1476,6 +1645,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
     else if (strScenario == QStringLiteral("sections")) nRc = scenarioSections();     // 20261011 ZJH Q2e-T2
+    else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1575,4 +1745,12 @@ TEST_CASE("Q2e-T2 阶段板：关掉闭环段后「全流程」灰并说原因�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS sections")));
+}
+
+TEST_CASE("Q2e-T6 调机态第三页「新建装配工位」：入口（编辑器顶栏工位下拉旁）只在调机态露、点了进向导页（顶栏两段都不按下）；第 1 步两点四个位置 → 生成（方案里有装配工位、主干与位置工位，入口改成接着做）；第 2 步关闭环停手生效（方案与阶段板跟上、「全流程」灰并说原因）；第 3 步没启动时「全部开始」灰；第 4 步一键调优灰（Q5）、试跑与完成灰、「去训练 Mark」跳模板制作页选中这一条；入口接着第 4 步；页内两下删除；回工作台、窗口不被撑宽") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizard"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizard")));
 }

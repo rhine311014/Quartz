@@ -1,0 +1,205 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2e-T6 调机态第三页「新建装配工位」4 步向导（设计 docs/superpowers/specs/2026-10-11-quartz-q2e-asm-wizard-design.md §4）。
+//
+// 照原型第 7 版：顶上四个步骤签（做完的打勾、当前的高亮、走到过的能点回）+「回工作台」；中间一步一页；底部「删除这个工位」（页内确认，不弹框）。
+//   ① 选模板与平台：工位名、工艺模板芯片、运控平台与轴向、拍照位置 1–16（滑块 + 表）、安装方式、触发来源、运动输出；「下一步：生成主干」= 建工位
+//   ② 生成主干：可选工段开关（闭环可点、复检随第 1 步）+ 一块真阶段板（工步按阶段、卡槽「＋」与工作台同一套规则）
+//   ③ 标定：「相机 / 用途」状态表 +「全部开始」（动作 6；产线没启动 / 忙时灰并说原因）
+//   ④ 一键调优与试跑：一键调优灰（Q5）、每个位置「去训练 Mark」、试跑 N 次（只拍照与计算）与汇总、「完成，出现在工作台」（试跑过才亮）
+// 建过之后每一步改了就生效（停手 0.8 s 合一次，经 fnApplyDef 写进方案、整份重装），没有「应用」按钮（用户 10-04）。
+// 逻辑在 AsmWizardModel（纯函数有用例），本类只管摆与接线。控件信号里不重摆自己：表格的单元格回调只改模型，重摆都推到定时器 / 下一拍
+// ============================================================================
+#include "AsmWizardHooks.h"   // AsmWizardHooks
+#include "AsmWizardModel.h"   // AsmWizardModel
+
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <QWidget>
+#include <functional>   // editPosition 的改法
+
+class QButtonGroup;
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QSlider;
+class QSpinBox;
+class QStackedWidget;
+class QTableWidget;
+class QTimer;
+class QVBoxLayout;
+
+namespace quartz::ui {
+
+class AsmStageBoard;
+class ElidedChip;
+
+class AsmWizardPage : public QWidget {
+    Q_OBJECT
+public:
+    explicit AsmWizardPage(QWidget* pParent = nullptr);
+    ~AsmWizardPage() override;
+
+    // 20261011 ZJH 组合根的钩子（为空的功能如实说「没接上」）
+    void setHooks(AsmWizardHooks hooks);
+    // 20261011 ZJH 第 2 步那块阶段板（宿主给它装配钩子、卡槽卡片的简报、可用工具）
+    AsmStageBoard* board() const { return m_pBoard; }
+    // 20261011 ZJH 进向导：bNew = 开一张空白；否则有进行中的就接着（工位已不在方案里也开空白）
+    void enter(bool bNew);
+    // 20261011 ZJH 方案变了（重铺之后宿主调）：建过的工位读回方案里那份，阶段板跟上；工位没了就回空白
+    void solutionChanged();
+    bool inProgress() const;            // 建了、还没完成 / 删除
+    QString progressName() const;       // 进行中的工位名（没有为空）
+    const AsmWizardModel& model() const { return m_model; }
+
+    // ---- 20261011 ZJH 用例与截图夹具（与用户点控件同一条路）----
+    int step() const { return m_model.step(); }
+    QString nameText() const;                              // 工位名框里的字
+    bool setPositionCountUi(int n);                        // 拖位置数滑块
+    bool setLoopUi(bool bOn);                              // 第 2 步「闭环对位」勾选
+    bool nextEnabled() const;                              // 当前步的「下一步」能不能按
+    bool pressNext();                                      // 按当前步的「下一步」（第 1 步 = 生成主干）
+    QString problemText() const;                           // 第 1 步的原因行
+    QString messageText() const;                           // 页面提示行
+    bool calibStartEnabled() const;                        // 第 3 步「全部开始」能不能按
+    QString calibStartTip() const;                         // 它的原因 / 说明
+    QStringList calibRowTexts() const;                     // 标定表逐行「标题 | 状态」
+    bool autoTuneEnabled() const;                          // 第 4 步「一键调优」
+    QString autoTuneTip() const;
+    bool trialEnabled() const;                             // 第 4 步「试跑」
+    QString trialTip() const;
+    bool finishEnabled() const;                            // 「完成，出现在工作台」
+    bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
+    bool pressDelete();                                    // 按「删除这个工位」（第一下待确认、3 秒内再按才删）
+    bool deleteArmed() const;                              // 「删除」正待确认
+    bool pressLeave();                                     // 按「回工作台」
+
+protected:
+    void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
+    void hideEvent(QHideEvent* pEvent) override;   // 20261011 ZJH 下屏：停轮询（在等的完成照旧记着，回来接着等）
+
+signals:
+    void leaveRequested();                                                         // 回工作台
+    void finished(const QString& strStation);                                      // 完成：回工作台并选中它
+    void templateRequested(const QString& strStation, const QString& strNode);    // 去训练 Mark：跳模板制作页选中这一条
+    void progressChanged();                                                        // 进行中的工位变了（顶栏入口的字跟着变）
+    void pageMessage(const QString& strText, int nLevel);                         // 提示（也进底栏；0 普通 / 1 成功 / 2 警告 / 3 错误）
+
+private:
+    void buildUi();
+    QWidget* buildStep1();
+    QWidget* buildStep2();
+    QWidget* buildStep3();
+    QWidget* buildStep4();
+    void startNew();                         // 开一张空白（钩子取工位名、相机、通道）
+    void goToStep(int nStep);                // 换页（模型说能去才去）
+    void syncAll();                          // 按模型把四页的控件都刷一遍（不在控件自己的信号里调）
+    void syncHeader();                       // 步骤签、删除条、「另建一个」
+    void syncStep1();                        // 第 1 步控件（表格只在行数 / 方案那份变了时重摆）
+    void rebuildPositionTable();             // 拍照位置表按模型重摆
+    void syncSignButtons();                  // 三颗轴向按钮的字
+    void syncStep1Problem();                 // 第 1 步原因行与「下一步」
+    void syncStep2();                        // 可选工段勾选与阶段板
+    void syncStep3();                        // 标定表与「全部开始」
+    void syncStep4();                        // 去训练 Mark、试跑、完成
+    void onDraftChanged();                   // 草稿改了：原因行跟上；建过就起停手定时器
+    void applyDraft();                       // 停手定时器到点：合法就经 fnApplyDef 写进方案
+    void reloadFromSolution();               // 建过之后：读回方案里那份（带位置工位名）
+    void onGenerate();                       // 第 1 步「下一步」：没建就建、建了就去第 2 步
+    void onCalibStart();                     // 第 3 步「全部开始」
+    void onTrialStart();                     // 第 4 步「试跑」
+    void onTrialTick();                      // 试跑轮询：等完成、记一次、发下一次
+    void onCalibTick();                      // 标定轮询：等完成、刷表
+    void onFinish();                         // 完成
+    void onDeletePressed();                  // 删除：待确认 / 删
+    void setDeleteArmed(bool bArmed);        // 删除按钮的待确认态
+    void showMessage(const QString& strText, int nLevel);   // 提示行（按级别上色）+ 发信号
+    void editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn);   // 改一行（单元格回调用：只改模型、不重摆）
+    void refreshCalibGate();                 // 「全部开始」的可用与原因
+    void refreshTrialGate();                 // 「试跑」「完成」的可用与原因
+    void fireNextTrial();                    // 发下一次试跑的「计算」
+    void onPoll();                           // 轮询：在等完成就等，否则刷门
+    void doSolutionChanged();                // solutionChanged 推到下一拍之后真去做
+    QPushButton* nextButton() const;         // 当前步的「下一步」（第 4 步没有）
+    QString lineBlockedWhy() const;          // 产线发不了动作的原因（没接上 / 没装配 / 没启动 / 忙；空 = 能发）
+    QString stationName() const;             // 此刻的工位名（建过 = 已建的；否则草稿名）
+
+    AsmWizardHooks m_hooks;                  // 组合根的钩子
+    AsmWizardModel m_model;                  // 模型
+    bool m_bFinished = false;                // 按过「完成」（不再算进行中）
+    bool m_bSyncing = false;                 // 程序化刷控件（不当成用户改动）
+
+    // ---- 头 ----
+    QVector<QPushButton*> m_vecStepBtn;      // 四个步骤签
+    QPushButton* m_pNewAnother = nullptr;    // 「＋ 另建一个」（建过之后露）
+    QPushButton* m_pLeave = nullptr;         // 「回工作台」
+    ElidedChip* m_pMsg = nullptr;            // 提示行（会让路）
+    QStackedWidget* m_pPages = nullptr;      // 四页
+
+    // ---- ① ----
+    QLineEdit* m_pName = nullptr;            // 工位名
+    QVector<QPushButton*> m_vecTplBtn;       // 工艺模板芯片（按目录顺序）
+    QVector<QPushButton*> m_vecPlatBtn;      // 运控平台
+    QPushButton* m_pSignBtn[3] = {nullptr, nullptr, nullptr};   // 平台轴向 X / Y / D
+    QSlider* m_pCount = nullptr;             // 位置数
+    QLabel* m_pCountLbl = nullptr;           // 「4 个」
+    QTableWidget* m_pTable = nullptr;        // 拍照位置表
+    QVector<QPushButton*> m_vecMountBtn;     // 安装方式
+    QComboBox* m_pTrigger = nullptr;         // 触发来源
+    QComboBox* m_pTrigChannel = nullptr;     // 触发通道
+    QComboBox* m_pMotion = nullptr;          // 运动输出
+    QComboBox* m_pMotionChannel = nullptr;   // 运动通道
+    ElidedChip* m_pProblem = nullptr;        // 原因行
+    QPushButton* m_pNext1 = nullptr;         // 下一步：生成主干
+
+    // ---- ② ----
+    QCheckBox* m_pLoop = nullptr;            // 闭环对位（可选）
+    QCheckBox* m_pRecheck = nullptr;         // 复检（只显示）
+    AsmStageBoard* m_pBoard = nullptr;       // 阶段板
+    QPushButton* m_pNext2 = nullptr;         // 下一步：标定
+
+    // ---- ③ ----
+    QTableWidget* m_pCalib = nullptr;        // 标定表
+    QPushButton* m_pCalibStart = nullptr;    // 全部开始
+    ElidedChip* m_pCalibWhy = nullptr;       // 它的原因 / 进度
+    QPushButton* m_pNext3 = nullptr;         // 下一步：一键调优与试跑
+
+    // ---- ④ ----
+    QPushButton* m_pAutoTune = nullptr;      // 一键调优（灰）
+    QLabel* m_pAutoTuneWhy = nullptr;        // 它的出处
+    QWidget* m_pTrainBox = nullptr;          // 「去训练 Mark」按钮们的容器
+    QVBoxLayout* m_pTrainLay = nullptr;      // 它的布局
+    QStringList m_lstTrainPositions;         // 按钮对应的位置名（重摆按钮时比对，没变不重摆）
+    QSpinBox* m_pTrialN = nullptr;           // 试跑次数
+    QPushButton* m_pTrial = nullptr;         // 试跑
+    ElidedChip* m_pTrialWhy = nullptr;       // 试跑不能按的原因 / 进度
+    QLabel* m_pTrialSummary = nullptr;       // 汇总
+    QPushButton* m_pFinish = nullptr;        // 完成，出现在工作台
+
+    // ---- 底 ----
+    QWidget* m_pDeleteBar = nullptr;         // 删除条（建过之后露）
+    QPushButton* m_pDelete = nullptr;        // 删除这个工位
+    bool m_bDeleteArmed = false;             // 正待确认
+
+    // ---- 定时器 ----
+    QTimer* m_pDebounce = nullptr;           // 停手 0.8 s 应用
+    QTimer* m_pDeleteDisarm = nullptr;       // 删除待确认 3 s 自清
+    QTimer* m_pPoll = nullptr;               // 标定 / 试跑轮询（200 ms）
+    bool m_bApplyPending = false;            // 有没应用的改动
+    bool m_bReloadQueued = false;            // solutionChanged 已排到下一拍
+    QString m_strBoardKey;                   // 阶段板上次摆的「工位名 + 定义」（没变不重排卡片）
+    int m_nTableRows = -1;                   // 表格此刻摆了几行（变了才重摆）
+
+    // ---- 标定 / 试跑的进行状态 ----
+    enum class Busy { None, Calib, Trial };
+    Busy m_eBusy = Busy::None;               // 此刻在等哪种完成
+    quint64 m_nLastReq = 0;                  // 发之前最近一次完成的请求号（变了 = 这一次完成了）
+    qint64 m_nSentMs = 0;                    // 这一次发出的时刻（墙钟毫秒）
+    int m_nTrialLeft = 0;                    // 试跑还剩几次
+};
+
+}  // namespace quartz::ui

@@ -54,6 +54,8 @@ public:
     // 20261010 ZJH Q1-14：拍照位置表的相机候选（方案 cameras 段的名字；宿主在换工位时给）
     void setCameraNames(const QStringList& lstCameras);
     AsmPositionTable* positionTable() const { return m_pTable; }   // 20261010 ZJH 拍照位置表（用例与截图核对）
+    // 20261011 ZJH Q2e-T6：拍照位置表露不露（向导第 2 步那块阶段板藏起它：位置表在第 1 步改，两处改同一张表会打架）
+    void setPositionTableVisible(bool bVisible);
 
     // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假

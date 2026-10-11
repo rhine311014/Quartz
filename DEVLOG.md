@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 17:12 - Q2e-T6 新建装配工位向导页
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`（新）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmUi.cpp`, `src/tests/TestAsmWizardModel.cpp`, `docs/superpowers/screenshots/2026-10-11-q2e-wizard-step{1,2}.png`
+- **修改类型**: 新增
+- **修改内容**: 调机态第三页「新建装配工位」4 步向导：顶上四个步骤签（做完打勾、走到过的能点回）+「另建一个」「回工作台」；① 工位名、工艺模板芯片、运控平台与轴向、拍照位置滑块 1–16 + 表、安装方式、触发来源、运动输出，「下一步：生成主干」建工位；② 闭环开关 + 嵌一块真阶段板（卡槽「＋」同一套规则，位置表藏起）；③ 标定表 +「全部开始」（没装配 / 没启动 / 忙时灰并说原因）；④ 一键调优灰（Q5）、每个位置「去训练 Mark」跳模板制作页、试跑 N 次与汇总、试跑过才亮「完成」；底部页内两下删除。建过之后改了停手 0.8 秒生效，动作进行中被拒就留着跑完自己生效。入口放编辑器顶栏工位下拉旁（顶栏再加一颗按钮会把窗口最小宽撑过 1600），有进行中的向导时写「装配向导：<名>」接着做；向导页时顶栏两段都不按下；方案重铺后向导读回自己那个工位
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 16:43 - Q2e-T5 向导模型与钩子
 - **修改文件**: `src/09界面/装配/AsmWizardHooks.h`（新）, `src/09界面/装配/AsmWizardModel.h/.cpp`（新）, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmWizardModel.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

@@ -417,6 +417,10 @@ void AsmStageBoard::setStation(const QString& strStation, const assembly::Assemb
     refreshNow();       // 20261010 ZJH 取一次状态
 }
 
+void AsmStageBoard::setPositionTableVisible(bool bVisible) {
+    if (m_pTable) m_pTable->setVisible(bVisible);   // 20261011 ZJH Q2e-T6：只藏不删（钩子与定时器照旧）
+}
+
 void AsmStageBoard::setCameraNames(const QStringList& lstCameras) {
     m_pTable->setCameras(lstCameras);   // 20261010 ZJH 转给拍照位置表
 }

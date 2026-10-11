@@ -86,6 +86,13 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
 }
 
+void AsmWizardModel::setContext(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels) {
+    m_lstStations = lstStations;   // 20261011 ZJH 方案里的工位名
+    m_lstCameras = lstCameras;     // 20261011 ZJH 相机名
+    m_lstChannels = lstChannels;   // 20261011 ZJH 通道名
+    if (created() && !m_lstStations.contains(m_strCreated)) m_lstStations << m_strCreated;   // 20261011 ZJH 已建的名字算在里面
+}
+
 void AsmWizardModel::setName(const QString& strName) {
     if (created()) return;             // 20261011 ZJH 建过之后不改名（Q2e-R8：名字进了位置工位名、标定目录、审计）
     m_strName = strName.trimmed();     // 20261011 ZJH 去掉首尾空白

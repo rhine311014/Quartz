@@ -64,6 +64,8 @@ public:
 
     // 20261011 ZJH 开一张空白新建：方案里的工位名（起缺省名、查撞名）、相机名、通道名；回第 1 步
     void reset(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);
+    // 20261011 ZJH 方案变了：只换工位名、相机名、通道名（草稿、步骤、名字都不动）
+    void setContext(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);
 
     // ---- 名字 ----
     QString name() const { return m_strName; }

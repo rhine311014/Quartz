@@ -317,3 +317,25 @@ TEST_CASE("Q2e-T5 宿主读回方案里那份定义（带位置工位名）：�
     CHECK(m.step() == 2);
     CHECK(m.name() == QStringLiteral("装配2"));
 }
+
+TEST_CASE("Q2e-T6 换上下文（方案重铺之后）：草稿、步骤、名字不动；相机、通道、工位名换新") {
+    AsmWizardModel m = freshModel();
+    REQUIRE(m.positionCount() == 2);
+    m.setPositionCount(4);
+    m.setContext({QStringLiteral("检测A"), QStringLiteral("装配1"), QStringLiteral("装配9")},
+                 {QStringLiteral("相机1"), QStringLiteral("相机2"), QStringLiteral("相机3")}, {QStringLiteral("PLC1")});
+    CHECK(m.positionCount() == 4);   // 20261011 ZJH 草稿不动
+    CHECK(m.step() == 1);
+    CHECK(m.name() == QStringLiteral("装配2"));
+    CHECK(m.cameras().size() == 3);
+    CHECK(m.channels() == QStringList{QStringLiteral("PLC1")});
+    CHECK(choiceIn(m.triggerChoices(), QStringLiteral("plc")).bAvailable);   // 20261011 ZJH 有通道了
+    m.setName(QStringLiteral("装配9"));
+    QString strWhy;
+    CHECK_FALSE(m.canAdvance(1, &strWhy));   // 20261011 ZJH 新上下文里有「装配9」
+    m.setName(QStringLiteral("装配3"));
+    m.markCreated(QStringLiteral("装配3"));
+    m.setContext({QStringLiteral("检测A")}, {QStringLiteral("相机1")}, {});
+    CHECK(m.created());
+    CHECK(m.name() == QStringLiteral("装配3"));
+}

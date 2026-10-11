@@ -25,7 +25,7 @@ struct AsmWizardCalibKey {
     qint64 nTsMs = 0;                                       // 标定时刻（墙钟毫秒；0 = 没记）
 };
 
-// 20261011 ZJH 组合根给向导的钩子
+// 20261011 ZJH 组合根给向导的钩子（「去训练 Mark」跳模板制作页不走钩子：页面发信号，运行画面自己接——模板制作页在它手里）
 struct AsmWizardHooks {
     // 20261011 ZJH 新建（设计 §2.3）：方案里建装配工位 + 位置工位 + 主干 + 卡槽 → 整份重装 → 重铺
     std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnCreate;
@@ -46,8 +46,8 @@ struct AsmWizardHooks {
     std::function<AsmStatusView(const QString& strStation)> fnStatus;
     // 20261011 ZJH 这个装配工位有标定的「相机/用途」
     std::function<QVector<AsmWizardCalibKey>(const QString& strStation)> fnCalibKeys;
-    // 20261011 ZJH 跳到模板制作页、选中这个位置工位的这个节点（去训练 Mark）
-    std::function<void(const QString& strStation, const QString& strNode)> fnShowTemplate;
+    // 20261011 ZJH 任一装配工位动作进行中（改设置被拒时据此判断是「忙」——忙就把改动留着、跑完自己生效；别的原因才报错）
+    std::function<bool()> fnBusy;
     // 20261011 ZJH 当前登录的人有没有「编辑流程」能力（没有：入口不露、页面只读）
     std::function<bool()> fnPermit;
 };

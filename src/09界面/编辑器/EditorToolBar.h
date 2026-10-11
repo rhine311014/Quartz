@@ -93,6 +93,9 @@ public:
     // 开着：按钮按下 + 红色芯片「真发已开 · 主站 N 条 / 已连 M 条」+ 试跑按钮字样「试跑一帧（真发）」；关着：全部收起。
     // 芯片用 ElidedChip（运行时文字会变长，普通 QLabel 会把全屏主窗口撑出屏幕——项目已踩过两次）
     void setLiveState(bool bOn, const QString& strStatus);
+    // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（调机态的工位清单就是这个下拉——设计 §4.1「左栏工位清单底下」在调机态的落点）。
+    // bVisible = 接了向导页且有「编辑流程」能力；strResume 非空 = 有进行中的向导（字改成「装配向导：<名>」，点了接着做）
+    void setNewAssemblyEntry(bool bVisible, const QString& strResume);
 
 signals:
     void stationChanged(const QString& strStation);
@@ -103,6 +106,7 @@ signals:
     void saveClicked();
     void themeClicked();
     void liveToggleRequested(bool bWant);   // 20260927 ZJH ③ P3：用户点了「试跑真发」：想打开（真）/ 想关闭（假）
+    void newAssemblyRequested();            // 20261011 ZJH Q2e-T6：用户点了「＋ 新建装配工位」/「装配向导：<名>」
 
 private:
     void refreshLiveLook();       // 20260927 ZJH ③ P3：开关与芯片的红色随主题换（令牌取色，不写死）
@@ -121,6 +125,7 @@ private:
     // 20260907 ZJH 外部（FlowEditController）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
     // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致
     bool         m_bStationUserEnabled = true;
+    QPushButton* m_pBtnNewAsm    = nullptr;   // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（缺省藏）
     QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边
     QPushButton* m_pBtnTrial     = nullptr;
     QPushButton* m_pBtnSave      = nullptr;
