@@ -66,6 +66,9 @@ QString describeTrialOutput(const TrialOutput& out) {
         strWhat = QCoreApplication::translate("quartz::ui::TrialComm", "通道 %1 读地址 %2 共 %3 字").arg(out.strChannel).arg(out.nAddress).arg(out.nCount);
         if (out.bLive && out.bOk) strWhat += QCoreApplication::translate("quartz::ui::TrialComm", "：%1").arg(trialWordsText(out.words, 16));   // 真读成功才有读数
         break;
+    case TrialOutput::Kind::TriggerStation:   // 20261011 ZJH Q2d：触发工位（strChannel 装目标工位名）
+        strWhat = QCoreApplication::translate("quartz::ui::TrialComm", "触发工位 %1（件号 %2）").arg(out.strChannel).arg(out.nPartNo);
+        break;
     }
     QString strFate;   // 结局：拦下 / 已发出 / 没读 / 失败
     // 20260929 ZJH ③ 修复（TRIAL-PA-4）：真写 / 真发失败叫「未确认」——通道先写出再等应答，超时的那种报文可能已到 PLC，
@@ -76,6 +79,7 @@ QString describeTrialOutput(const TrialOutput& out) {
                                                                          : QCoreApplication::translate("quartz::ui::TrialComm", "失败：%1").arg(out.strError);
     }
     else if (out.bLive) strFate = out.kind == TrialOutput::Kind::ReadWords ? QCoreApplication::translate("quartz::ui::TrialComm", "已读") : QCoreApplication::translate("quartz::ui::TrialComm", "已发出");
+    else if (out.kind == TrialOutput::Kind::TriggerStation) strFate = QCoreApplication::translate("quartz::ui::TrialComm", "拦下，未触发");   // 20261011 ZJH Q2d
     else strFate = QCoreApplication::translate("quartz::ui::TrialComm", "拦下，未发送");
     if (!out.strNote.isEmpty() && out.bOk) strFate += QCoreApplication::translate("quartz::ui::TrialComm", "——%1").arg(out.strNote);   // 为什么只拦截（失败时原因已在错误里）；20260930 ZJH P6h：破折号随界面语言（英文 " — "）
     return QCoreApplication::translate("quartz::ui::TrialComm", "%1（%2）").arg(strWhat, strFate);
@@ -205,6 +209,18 @@ bool TrialCommAccess::writeWords(const QString& strChannel, int nAddress, const 
         out.strNote = strNote;   // 从站 / 监听型主站 / 真发已关闭：只拦截
     }
     return record(out, pErr);   // 拦下：校验通过即成功
+}
+
+bool TrialCommAccess::triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) {
+    TrialOutput out;   // 这一次调用的记录
+    out.kind = TrialOutput::Kind::TriggerStation;
+    out.strNode = m_strNode;
+    out.strChannel = strStation;   // 20261011 ZJH 目标工位名放在通道名那一格（结果页、清单照原样列）
+    out.nPartNo = nPartNo;
+    out.bLive = false;             // 20261011 ZJH 从不真触发
+    out.bOk = true;                // 20261011 ZJH 给算子的返回值：照「拦下但校验通过」算成功（产线那边才真去问目标收不收）
+    out.strNote = QCoreApplication::translate("quartz::ui::TrialComm", "试跑不触发别的工位");
+    return record(out, pErr);
 }
 
 bool TrialCommAccess::sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) {

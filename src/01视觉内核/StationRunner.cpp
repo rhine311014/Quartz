@@ -450,6 +450,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // m_nPendingPartNo（softTrigger 的既有写法），不能让它的号挂到请求的结果上。上面照样 exchange 一次，把那个号清掉
     const quint64 nTriggerPartNo = pReq ? pReq->req.nPartNo : nPending;   // 20261005 ZJH 这一轮挂的件号
     rec.nPartNo = pFrame->nPartNo != 0 ? pFrame->nPartNo : nTriggerPartNo;   // 20261005 ZJH 帧上有号以帧为准
+    m_nCurrentPartNo.store(rec.nPartNo);   // 20261011 ZJH Q2d：本轮件号（触发工位带给目标工位）
     rec.nFrameTsUs = pFrame->nTsUs;
     rec.source = pFrame->source;
     rec.bHasFrame = true;

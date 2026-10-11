@@ -10,6 +10,11 @@ add_library(quartz_vision STATIC
     Flow.cpp
     FlowEngine.h
     FlowEngine.cpp
+    # 20261011 ZJH Q2d：内核自带的流程工具（触发工位）与注册入口
+    TriggerStationTool.h
+    TriggerStationTool.cpp
+    BuiltinTools.h
+    BuiltinTools.cpp
     # 20260929 ZJH 规范审查 P0-6：兜底处把异常说成人话，认得 HALCON 的 HException（它不派生自 std::exception）
     ExceptionText.h
     ExceptionText.cpp

@@ -17,6 +17,7 @@
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，与界面那条路同款
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线，与界面那条路同款
 #include "AlignProductOps.h" // 20261007 ZJH P2 收口 M2：无头的品种动作同步器
+#include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册（与界面那条路同款）
 #include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "SolutionAssembler.h"
@@ -137,6 +138,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     {
         QString strAsmErr;   // 20261010 ZJH 注册失败的原因（重名：插件里有同名类型）
         if (!quartz::assembly::registerAssemblyTools(registry, pAsmDir, &strAsmErr)) out << "assembly tools: " << strAsmErr << "\n";
+    }
+    {
+        QString strBuiltinErr;   // 20261011 ZJH Q2d：注册失败的原因（插件里有同名类型）
+        if (!quartz::vision::registerBuiltinFlowTools(registry, &strBuiltinErr)) out << "builtin tools: " << strBuiltinErr << "\n";
     }
     out << "tools: " << registry.typeNames().join(QLatin1Char(',')) << "\n";
 

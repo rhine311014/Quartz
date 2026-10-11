@@ -74,6 +74,7 @@
 #include <QMetaObject>   // 20260922 ZJH 从机应用流程要投回主线程
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，组合根是唯一认识它的地方
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线（引擎 + 位置端口 + PLC 适配器），组合根是唯一认识它的地方
+#include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
 #include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
@@ -418,6 +419,10 @@ int main(int argc, char* argv[]) {
     {
         QString strAsmErr;   // 20261010 ZJH 注册失败的原因（插件里有同名类型）
         if (!quartz::assembly::registerAssemblyTools(registry, pAsmDir, &strAsmErr)) QZ_LOGE("main", QStringLiteral("装配内置工步注册失败：%1").arg(strAsmErr));
+    }
+    {
+        QString strBuiltinErr;   // 20261011 ZJH Q2d：注册失败的原因（插件里有同名类型）
+        if (!quartz::vision::registerBuiltinFlowTools(registry, &strBuiltinErr)) QZ_LOGE("main", QStringLiteral("内置流程工具注册失败：%1").arg(strBuiltinErr));
     }
     // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表；每条 record 写一行日志，
     // 加载成功 Info、失败 Warn 带原因——现场部署相机插件出问题时不用现场加断点，日志文件里就能看到是哪个 DLL、

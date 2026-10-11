@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 13:24 - Q2d-T7 内置工具「触发工位」
+- **修改文件**: `src/01视觉内核/TriggerStationTool.h/.cpp`（新）, `src/01视觉内核/BuiltinTools.h/.cpp`（新）, `src/01视觉内核/abi/ICommAccess.h`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/07适配层/TrialComm.h/.cpp`, `src/05主从/LinkConfig.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestStationTrigger.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新内置工具「触发工位」：跑到它时按本件件号软触发本机另一个工位；通信访问接口尾部追加带缺省实现的 triggerStation（不升插件 ABI）；装配层给每个工位一个通信访问（读写发照转通道池，触发时按名字现查目标、带上调用方这一轮的件号）；试跑只记「本来要触发谁」；方案检查（没填 / 自己 / 不在 / 不在本机 / 装配工位 / 非软触发 / 成环）在改流程、改目标、装配、设备窗口四处拦，只拦这次改动带进来的新问题；主从里只在主站跑；组合根与无头注册内置工具
+- **关联功能**: Q2d 跨工位触发
+
 ### 13:08 - Q2d-T6 默认支的界面
 - **修改文件**: `src/09界面/工具流程/ToolFlowGeometry.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolFlowUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-else-branch.png`（新）
 - **修改类型**: 修改 / 新增

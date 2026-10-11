@@ -267,8 +267,9 @@ bool isMasterOnlyTool(const QString& strToolType) {
     // 20260914 ZJH 三个通信类算子。写死一张表而不是按「名字里带 Plc」猜——
     // 猜法会在将来某个叫 `PlcSimulator` 的算子上误伤，而误伤的表现是「方案推不动」，
     // 没人会想到是名字匹配干的
+    // 20261011 ZJH Q2d：「触发工位」也只在主站跑——它触发的是本机工位，从机上跑会去触发从机自己的工位（跨机触发还没有做）
     static const QStringList s_lst = {QStringLiteral("PlcRead"), QStringLiteral("PlcWrite"),
-                                      QStringLiteral("SendResult")};
+                                      QStringLiteral("SendResult"), QStringLiteral("TriggerStation")};
     return s_lst.contains(strToolType);
 }
 

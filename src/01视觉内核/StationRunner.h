@@ -139,6 +139,9 @@ public:
     bool start(QString* pErr);                        // 20260903 ZJH 实例化流程失败返回 false；已在跑返回 false
     foundation::StopResult stop(int nTimeoutMs = 3000);
     bool isRunning() const;
+    // 20261011 ZJH Q2d：正在跑（或刚跑完）的这一轮的件号——帧上有号以帧为准，没有就是软触发挂的号（与 RunRecord::nPartNo 同一个数）。
+    // 「触发工位」按它把件号带给目标工位：RunContext 不带件号（ABI 冻结），帧又是几个工位共享的只读对象，算子自己拿不到软触发挂的号
+    quint64 currentPartNo() const { return m_nCurrentPartNo.load(); }
     FrameQueue& queue() { return *m_pQueue; }
     void setPublisher(RecordPublisher fn);            // 任意时刻可换，锁内拷贝
     void setTriggerFn(TriggerFn fn);
@@ -244,6 +247,7 @@ private:
     QMap<QString, abi::ParamSet>               m_mapParamMirror;    // 20260903 ZJH 每节点当前生效值的镜像：setParam 在调用线程校验用
     // 20260913 ZJH M4-P4：通信访问，由装配层注入。裸指针不持有所有权，见 setCommAccess 的注释
     abi::ICommAccess*                          m_pComm = nullptr;
+    std::atomic<quint64>                       m_nCurrentPartNo{0};   // 20261011 ZJH Q2d：本轮件号（见 currentPartNo）
     std::atomic<bool>                          m_bStop{false};      // 20260903 ZJH 兼作 RunContext::pStop（20261005 ZJH P1-4A 起 rc.pStop 改指 m_bRunAbort，stop() 两个都置）
     std::atomic<bool>                          m_bRunning{false};
     std::atomic<bool>                          m_bPoisoned{false};  // 20260903 ZJH 工作线程被强杀过：m_mutex 可能永远拿不到，见类注释

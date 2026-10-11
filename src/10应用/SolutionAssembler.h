@@ -212,6 +212,8 @@ public:
     quint64 buildGeneration() const { return m_nBuildGeneration; }
 
 private:
+    // 20261011 ZJH Q2d：给工位 pCaller 造一个通信访问（存进 m_vecStationComm，交回裸指针给 setCommAccess）
+    abi::ICommAccess* makeStationComm(const vision::StationRunner* pCaller);
     // 20260903 ZJH Ruling 13：build() 开局清空、失败回滚清空共用一份实现，避免每处失败分支各写一遍三行 clear()；
     // 见 SolutionAssembler.cpp 里 build() 的作用域守卫注释
     void resetContainers();
@@ -274,6 +276,10 @@ private:
     // 顺序反了的话，一个还在收尾的工位线程可能拿着已析构的 ICommAccess* 去读写（与 m_mapClocks
     // 那条「节拍器裸捕获工位队列」是同一类生命周期约束）
     comm::CommPool                                               m_commPool;
+    // 20261011 ZJH Q2d：注入工位的通信访问（每个工位一个：要知道调用方是谁，触发时带上它这一轮的件号）——读写发照转通道池，
+    // 另加「触发工位」（按名字现查本机工位运行器、softTrigger）。**紧跟通道池、在工位容器之前**：成员逆序析构 ⇒ 工位先死、它们随后、
+    // 池最后（它们引用池）；resetContainers 里也排在工位之后清
+    std::vector<std::unique_ptr<abi::ICommAccess>>               m_vecStationComm;
     const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
     const vision::IoPluginHost*                                   m_pIoHost = nullptr;   // 20260929 ZJH M9 C6b：不拥有，可空
     // 20260929 ZJH M9 C6b：IO 设备与塔灯。**声明在工位容器之前**：工位的发布包装裸捕获设备指针、塔灯引用设备，成员逆序析构 ⇒ 工位先死、

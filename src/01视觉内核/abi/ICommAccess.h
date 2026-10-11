@@ -1,5 +1,6 @@
 #pragma once
 #include <QByteArray>
+#include <QCoreApplication>   // 20261011 ZJH Q2d：缺省实现的说明文字
 #include <QString>
 #include <QVector>
 #include <QtGlobal>
@@ -17,6 +18,15 @@ public:
     // vtable 偏移，已编译的算子 DLL 照旧可用。同款先例见 ICalibView.h 的标定线追加。
     // 架构线若判定要升版，改一个常量即可，本线无异议
     virtual bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) = 0;
+    // 20261011 ZJH Q2d：触发**本机**另一个工位按件号 nPartNo 跑一轮（内置工具「触发工位」用）。**尾部追加、带缺省实现**：
+    // 已有的实现（通信池、试跑替身、用例假件）不必改；调用方只有内置工具（与宿主同一次编译），不会有新调用方撞旧宿主——
+    // 同 sendBytes 的规矩，`kAbiVersion` 不动。缺省 = 这个宿主不支持（返回假、写原因）
+    virtual bool triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) {
+        (void)strStation;
+        (void)nPartNo;
+        if (pErr) *pErr = QCoreApplication::translate("quartz::abi::ICommAccess", "这个运行环境不支持触发工位");
+        return false;
+    }
     // 新虚函数只准追加在末尾
 };
 }

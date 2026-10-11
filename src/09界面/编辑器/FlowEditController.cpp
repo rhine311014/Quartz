@@ -1808,9 +1808,10 @@ void FlowEditController::refreshResultView() {
         if (out.strNode != m_strPreviewNode) continue;
         NodeResultRow row;
         row.strField = tr("通信");
-        row.strDisplay = out.kind == TrialOutput::Kind::SendBytes ? tr("发报文")
-                       : out.kind == TrialOutput::Kind::WriteWords ? tr("写 PLC")
-                                                                   : tr("读 PLC");
+        row.strDisplay = out.kind == TrialOutput::Kind::SendBytes        ? tr("发报文")
+                       : out.kind == TrialOutput::Kind::WriteWords     ? tr("写 PLC")
+                       : out.kind == TrialOutput::Kind::TriggerStation ? tr("触发工位")   // 20261011 ZJH Q2d
+                                                                       : tr("读 PLC");
         row.strType = !out.bOk ? tr("失败") : (out.bLive ? tr("真发") : tr("拦下"));
         row.strValue = describeTrialOutput(out);
         row.bHasValue = true;

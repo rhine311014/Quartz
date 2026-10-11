@@ -24,6 +24,32 @@ namespace quartz::app {
 using namespace quartz::vision;
 
 namespace {
+
+// 20261011 ZJH Q2d：注入工位的通信访问。读写发照转通道池（与改动前逐字相同的行为）；「触发工位」交给装配器按名字现查本机工位——
+// 重装配会整批换工位对象，这里不缓存任何工位指针
+class StationCommAccess final : public abi::ICommAccess {
+public:
+    using TriggerFn = std::function<bool(const QString& strStation, quint64 nPartNo, QString* pErr)>;
+    StationCommAccess(abi::ICommAccess& pool, TriggerFn fnTrigger, const StationRunner* pCaller)
+        : m_pool(pool), m_fnTrigger(std::move(fnTrigger)), m_pCaller(pCaller) {}
+    bool readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) override {
+        return m_pool.readWords(strChannel, nAddress, nCount, pOut, pErr);
+    }
+    bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) override {
+        return m_pool.writeWords(strChannel, nAddress, words, pErr);
+    }
+    bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override { return m_pool.sendBytes(strChannel, data, pErr); }
+    bool triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) override {
+        // 20261011 ZJH 件号以调用方这一轮为准（帧上没号时是软触发挂的号，算子从帧上拿不到）；调用方说不出来才用算子给的
+        const quint64 nCallerPartNo = m_pCaller ? m_pCaller->currentPartNo() : 0;
+        return m_fnTrigger(strStation, nCallerPartNo != 0 ? nCallerPartNo : nPartNo, pErr);
+    }
+
+private:
+    abi::ICommAccess& m_pool;            // 通道池（装配器按值持有，寿命比本对象长）
+    TriggerFn m_fnTrigger;               // 触发本机工位
+    const StationRunner* m_pCaller;      // 调用方工位（运行器先于本对象析构，但它析构后不会再调本对象）
+};
 // 20260903 ZJH Ruling 13：build() 里除了「已在跑」那条早退，往下任何一条 return false 都必须让三个容器回到清空
 // 状态再走——某工位有多台相机、前面几台 open() 成功、后面一台失败时，这一站的局部 pRunner（还没 push 进
 // m_vecRunners）在失败分支返回时被析构，但它的裸指针可能已经塞进了前面成功那台相机的 m_mapFanout 条目，
@@ -53,6 +79,24 @@ constexpr qint64 kFpsWindowUs = 10'000'000;
 
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry, const CameraPluginHost* pCamHost)
     : m_registry(registry), m_pCamHost(pCamHost) {}
+
+abi::ICommAccess* SolutionAssembler::makeStationComm(const StationRunner* pCaller) {
+    // 20261011 ZJH Q2d：触发工位——在调用方工位的线程上调（软触发是跨线程安全的原子抢位，不排队）。按名字现查：重装配换了工位对象也查得到新的
+    auto fnTrigger = [this](const QString& strStation, quint64 nPartNo, QString* pErr) {
+        StationRunner* pTarget = runner(strStation);
+        if (!pTarget) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "目标工位「%1」不在本机").arg(strStation);
+            return false;
+        }
+        if (!pTarget->softTrigger(nPartNo)) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "目标工位「%1」没有收下这次触发（它没在跑、上一件还没跑完，或不是软触发）").arg(strStation);
+            return false;
+        }
+        return true;
+    };
+    m_vecStationComm.push_back(std::make_unique<StationCommAccess>(m_commPool, std::move(fnTrigger), pCaller));
+    return m_vecStationComm.back().get();   // 20261011 ZJH 交回裸指针（本装配器持有）
+}
 // 20260929 ZJH M9 C6b：停机之后先关 IO 设备——关会等插件回调线程退出，之后成员析构（工位先死）时不会再有输入沿去摸工位
 SolutionAssembler::~SolutionAssembler() { stopAll(); closeIoDevices(); }
 
@@ -138,6 +182,7 @@ void SolutionAssembler::resetContainers() {
     m_mapPreview.clear();   // 20260929 ZJH M9 C4：相机对象要重建了，预览随之结束
     m_mapCameras.clear();
     m_vecRunners.clear();
+    m_vecStationComm.clear();   // 20261011 ZJH Q2d：排在工位之后——工位持着它们的裸指针
     m_mapFanout.clear();
     m_mapClocks.clear();   // 20260909 ZJH 排在 m_vecRunners.clear() 之后：上一句已经把它们停干净，此刻谁先析构都安全
     m_mapIoTriggers.clear();   // 20260929 ZJH M9 C6b
@@ -146,6 +191,11 @@ void SolutionAssembler::resetContainers() {
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
     if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+    // 20261011 ZJH Q2d：触发工位不合法（成环、目标不对）装配时就拒——成环的工位会互相触发、一直跑下去。拆旧的之前判：拒了什么都不动
+    if (const QString strTrig = solution.stationTriggerProblem(); !strTrig.isEmpty()) {
+        if (pErr) *pErr = strTrig;
+        return false;
+    }
     // 20261005 ZJH BV 对位 P1-4A：下面 resetContainers 会整批析构工位对象——先让对位引擎中止挂起的请求、放掉 StationRunner*
     runBeforeTeardownHook();
     // 20261006 ZJH BV 对位评审 F2：装配代次加一——不论这次成败，上一代的工位、相机、通道对象下面都会被整批析构；
@@ -296,7 +346,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             }
             m_mapClocks[def.strName] = std::move(pClock);
             if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20260927 ZJH ① 文件来源：图进 images_replay、行里 origin=file
-            pRunner->setCommAccess(&m_commPool);   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入
+            pRunner->setCommAccess(makeStationComm(pRunner.get()));   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入（20261011 ZJH Q2d：包了一层，加触发工位）
             m_vecRunners.push_back(std::move(pRunner));
             continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）
         }
@@ -523,7 +573,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 }
             }
         }
-        pRunner->setCommAccess(&m_commPool);   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入
+        pRunner->setCommAccess(makeStationComm(pRunner.get()));   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入（20261011 ZJH Q2d：包了一层，加触发工位）
         m_vecRunners.push_back(std::move(pRunner));
     }
     // 20260903 ZJH 终审 I6：同一台相机被多个工位共用时，触发模式必须一致。TriggerMode 是相机自己仅有一份的属性，
