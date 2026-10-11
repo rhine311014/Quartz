@@ -100,6 +100,7 @@
 #include "TemplateEval.h"            // 20261011 ZJH Q2c-T9：模板制作页的离线评估器
 #include "TemplatePage.h"            // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "TemplatePageController.h"  // 20261011 ZJH Q2c-T9：模板制作页控制器
+#include "ProtectionDialogs.h"       // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）
 #include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
 #include "I18n.h"    // 20260929 ZJH P6a：界面语言（建第一个窗口之前装译文）
@@ -773,6 +774,10 @@ int main(int argc, char* argv[]) {
     };
     quartz::ui::TemplatePageController tplCtl(solution, registry, tplHooks);
     window.setTemplatePage(new quartz::ui::TemplatePage(&tplCtl));
+    // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）。认的是组合根这一份方案（换型时内容整体换掉，闸跟着看新的）；
+    // 进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令。栈对象排在窗口之后：先于窗口析构，窗口持 QPointer
+    quartz::ui::SolutionGate solutionGate(solution);
+    window.setSolutionGate(&solutionGate);
     // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
     // 用户 09-22 追加：「**从机也要用配方切换**」。架构设计 §8.2 的裁定是「主机 = 方案文件唯一真值 /
     // 从机 = 缓存本机工位那一份带版本戳」「换型：主机有、从机无」，所以正解是**主机下发、从机跟随**，

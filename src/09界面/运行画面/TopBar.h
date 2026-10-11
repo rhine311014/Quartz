@@ -30,6 +30,9 @@ public:
     // 没有单独的地方摆一整张插件表，改挂在这颗方案 chip 的 tooltip 上（决议原文）。放进 setSolutionName 而不是
     // 另开一个 setSolutionTooltip：名字和提示是同一次"这是哪份方案"更新一起发生的，没有必要拆成两次调用
     void setSolutionName(const QString& strName, const QString& strTooltip = QString());
+    // 20261011 ZJH Q2c-T11 方案保护：方案名后的「已保护」小标签（会让路）；bUnlocked = 本会话解过锁（提示里说）
+    void setProtectedMark(bool bProtected, bool bUnlocked);
+    QString protectedMarkText() const;   // 用例：此刻露面的小标签文字（藏着交回空）
     void setStation(const QString& strStation, const QString& strTriggerMode);
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
@@ -133,6 +136,7 @@ private:
 
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
     ElidedChip*  m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
+    ElidedChip*  m_pProtectChip = nullptr;   // 20261011 ZJH Q2c-T11「已保护」（方案受口令保护时露面）
     QComboBox*   m_pRecipeCombo  = nullptr;
     QPushButton*    m_pBtnRecipeManage = nullptr;   // 20260922 ZJH 配方管理入口，调机态才可见
     // 20260922 ZJH 方案库里有没有东西。**不能用 m_pRecipeCombo->isVisible() 代替**：

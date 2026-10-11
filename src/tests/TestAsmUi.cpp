@@ -26,6 +26,8 @@
 //   tplentry （20261011 ZJH Q2c-T10）训练统一入口：属性面板「训练 / 编辑掩模 / 编辑负区域」→ 模板制作页那一条、按下模型框 / 掩模 / 负区域；
 //            多模板节点选平键那份；工作台框选条不再列「模型区域」、「搜索区域」照旧；没训练的卡片双击（工具流程）→ 模板页；训练过的不转；
 //            差分比对没训练双击也转过来
+//   protect  （20261011 ZJH Q2c-T11）方案保护：顶栏「（已保护）」；受保护方案点「调机」问口令——错了留在生产态、对了进调机态，本会话不再问；
+//            换人退回生产态、要重输；已停在调机态（启动恢复）而方案锁着 → 接上闸时退回生产态；生产态开模板设置要口令；审计里没有口令原文
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
@@ -67,6 +69,7 @@
 #include "TemplatePageController.h"   // 20261011 ZJH Q2c-T9：模板制作页控制器
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
+#include "ProtectionDialogs.h"    // 20261011 ZJH Q2c-T11：方案保护的界面闸
 #include "Solution.h"            // 内存方案
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
@@ -1201,6 +1204,84 @@ int scenarioTplEntry() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q2c-T11：方案保护（ADR 0009）——口令从注入的函数来（不弹模态框）
+int scenarioProtect() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    QString strErr;
+    expect(setProtection(&pRig->sol, QStringLiteral("s3cret"), &strErr), "solution protected", strErr);
+    auto* pGate = new SolutionGate(pRig->sol);   // 20261011 ZJH 故意不释放
+    int nAsked = 0;                                          // 20261011 ZJH 问了几次口令
+    std::optional<QString> optNext = QStringLiteral("wrong");   // 20261011 ZJH 下一次答什么
+    pGate->setPasswordFn([&](QWidget*, const QString&, const QString&) {
+        ++nAsked;
+        return optNext;
+    });
+    pRig->pWin->setSolutionGate(pGate);
+    pump(150);
+    TopBar* pTop = pRig->pWin->findChild<TopBar*>();
+    QPushButton* pBtnSetup = topButton(pRig->pWin.get(), QStringLiteral("调机"));
+    expect(pTop && pBtnSetup, "top bar and setup button found");
+    if (!pTop || !pBtnSetup) return 1;
+    expect(pTop->protectedMarkText().contains(QStringLiteral("已保护")), "top bar shows the protected mark", pTop->protectedMarkText());
+    auto fnMode = [] { return AppMode::instance().mode() == AppMode::Mode::Setup ? QStringLiteral("setup") : QStringLiteral("run"); };
+    // 20261011 ZJH ① 错口令：留在生产态
+    pBtnSetup->click();
+    pump(300);
+    expect(nAsked == 1 && fnMode() == QStringLiteral("run"), "wrong password keeps run mode", QStringLiteral("asked=%1 mode=%2").arg(nAsked).arg(fnMode()));
+    // 20261011 ZJH ② 对口令：进调机态
+    optNext = QStringLiteral("s3cret");
+    pBtnSetup->click();
+    pump(300);
+    expect(nAsked == 2 && fnMode() == QStringLiteral("setup"), "right password enters setup", QStringLiteral("asked=%1 mode=%2").arg(nAsked).arg(fnMode()));
+    // 20261011 ZJH 调机态里给检测工位插一个节点（⑥ 生产态开它的模板设置用）
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    pump(200);
+    expect(!strSrc.isEmpty(), "node inserted", strWhy);
+    // 20261011 ZJH ③ 回生产再进：本会话不再问
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    pBtnSetup->click();
+    pump(300);
+    expect(nAsked == 2 && fnMode() == QStringLiteral("setup"), "unlocked once per session", QStringLiteral("asked=%1 mode=%2").arg(nAsked).arg(fnMode()));
+    // 20261011 ZJH ④ 换人：退回生产态；再进要重输
+    PermGuard::instance().login(QStringLiteral("uichild2"), Role::Engineer);
+    pump(300);
+    expect(fnMode() == QStringLiteral("run"), "user change forces run mode on a protected solution", fnMode());
+    pBtnSetup->click();
+    pump(300);
+    expect(nAsked == 3 && fnMode() == QStringLiteral("setup"), "asks again after the user change", QStringLiteral("asked=%1 mode=%2").arg(nAsked).arg(fnMode()));
+    // 20261011 ZJH ⑤ 已停在调机态（启动恢复调机态）而方案锁着：接上闸那一刻退回生产态
+    pGate->clear();
+    pRig->pWin->setSolutionGate(pGate);
+    pump(300);
+    expect(fnMode() == QStringLiteral("run"), "attaching the gate while locked in setup falls back to run", fnMode());
+    // 20261011 ZJH ⑥ 生产态开模板设置（左栏双击节点那条路）：要口令——取消不开窗、输对才开
+    RailBar* pRail = pRig->pWin->findChild<RailBar*>();
+    expect(pRail != nullptr, "rail found");
+    if (!pRail) return 1;
+    QSignalSpy spyNodeSetup(pRig->pWin.get(), &RunWindow::nodeSetupRequested);
+    optNext = std::nullopt;
+    const int nBefore = nAsked;
+    emit pRail->nodeActivated(kPlain, strSrc);
+    pump(200);
+    std::printf("info nodesetup asked=%d->%d spy=%d\n", nBefore, nAsked, static_cast<int>(spyNodeSetup.count()));
+    expect(nAsked == nBefore + 1 && spyNodeSetup.count() == 0, "run-mode node setup asks the password; cancel opens nothing");
+    optNext = QStringLiteral("s3cret");
+    emit pRail->nodeActivated(kPlain, strSrc);
+    pump(200);
+    expect(spyNodeSetup.count() == 1, "run-mode node setup opens after the right password", QString::number(spyNodeSetup.count()));
+    // 20261011 ZJH ⑦ 审计：方案保护有记录，口令原文一个都没有
+    std::printf("info audit protect=%d secret=%d wrong=%d\n", auditCount(QStringLiteral("方案保护")), auditCount(QStringLiteral("s3cret")),
+                auditCount(QStringLiteral("wrong")));
+    expect(auditCount(QStringLiteral("方案保护")) >= 3, "protection events audited");
+    expect(auditCount(QStringLiteral("s3cret")) == 0 && auditCount(QStringLiteral("wrong")) == 0, "no password text in the audit");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -1268,6 +1349,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
+    else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1351,4 +1433,12 @@ TEST_CASE("Q2c-T10 训练统一入口：工作台的训练 / 编辑掩模 / 编�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplentry")));
+}
+
+TEST_CASE("Q2c-T11 方案保护：受保护方案点「调机」问口令——错了留在生产态、对了进调机态且本会话不再问；换人退回生产态要重输；锁着停在调机态时接上闸退回；生产态开模板设置要口令；审计不记口令") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("protect"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS protect")));
 }

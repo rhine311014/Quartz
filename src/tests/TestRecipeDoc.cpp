@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include "RecipeDoc.h"
+#include "SolutionLock.h"   // 20261011 ZJH Q2c-T11：保护段随流程文件走
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本
 #include <QFile>
 #include "PluginHost.h"
@@ -701,4 +702,42 @@ TEST_CASE("②-V1: 存盘不覆盖更新版本存的文件——流程、配方�
     const QByteArray baLegacy = bytesOf(strLegacy);
     CHECK_FALSE(saveSolutionFile(legacy, strLegacy, strFlowDir, &strErr));
     CHECK(bytesOf(strLegacy) == baLegacy);
+}
+
+// 20261011 ZJH Q2c-T11（ADR 0009）：配方格式下方案保护段随流程文件走——加了保护存盘再装回来还在；同一流程的另一份配方也锁着（同一把锁）
+TEST_CASE("Q2c-T11 配方格式：保护段写进流程文件，存盘再装回来还在，同一流程的另一份配方同一把锁") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = flowDirOf(dir.path());
+    REQUIRE(QDir().mkpath(strFlowDir));
+    Solution flow = makeFlowDoc();
+    QString strErr;
+    REQUIRE(flow.save(strFlowDir + QStringLiteral("/AA区圆角.flow.json"), &strErr));
+    const QString strPathA = dir.path() + QStringLiteral("/A.recipe.json");
+    const QString strPathB = dir.path() + QStringLiteral("/B.recipe.json");
+    RecipeDoc recipeA = makeRecipe(0.62);
+    recipeA.nRecipeNo = 1;
+    REQUIRE(recipeA.save(strPathA, &strErr));
+    RecipeDoc recipeB = makeRecipe(0.70);
+    recipeB.nRecipeNo = 2;
+    REQUIRE(recipeB.save(strPathB, &strErr));
+    // 20261011 ZJH 装 A → 上锁 → 存回去
+    Solution running;
+    REQUIRE(loadSolutionFile(strPathA, strFlowDir, docRegistry(), &running, &strErr));
+    REQUIRE(quartz::ui::setProtection(&running, QStringLiteral("abcd"), &strErr));
+    REQUIRE_MESSAGE(saveSolutionFile(running, strPathA, strFlowDir, &strErr), strErr.toStdString());
+    // 20261011 ZJH 再装 A：还锁着、口令认
+    Solution backA;
+    REQUIRE(loadSolutionFile(strPathA, strFlowDir, docRegistry(), &backA, &strErr));
+    CHECK(quartz::ui::isProtected(backA));
+    CHECK(quartz::ui::verifyProtection(backA.extra.value(quartz::ui::keyProtection()).toObject(), QStringLiteral("abcd")));
+    // 20261011 ZJH 装同一流程的 B：同一把锁（锁号相同）
+    Solution backB;
+    REQUIRE(loadSolutionFile(strPathB, strFlowDir, docRegistry(), &backB, &strErr));
+    CHECK(quartz::ui::isProtected(backB));
+    CHECK(quartz::ui::protectionId(backB) == quartz::ui::protectionId(backA));
+    // 20261011 ZJH 保护段不在配方文件里（锁在流程上）
+    RecipeDoc docA;
+    REQUIRE(docA.load(strPathA, &strErr));
+    CHECK_FALSE(docA.extra.contains(quartz::ui::keyProtection()));
 }

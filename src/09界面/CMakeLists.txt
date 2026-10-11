@@ -522,6 +522,9 @@ add_library(quartz_ui STATIC
     ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.cpp
     ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.h
     ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.cpp
+    # 20261011 ZJH Q2c-T11 方案保护（口令锁：PBKDF2 + 常量时间比较 + 本会话解锁表；纯逻辑，TestSolutionLock.cpp；ADR 0009）
+    ${CMAKE_SOURCE_DIR}/src/08权限/SolutionLock.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/SolutionLock.cpp
     登录/LoginDialog.h
     登录/LoginDialog.cpp
     # 20260925 ZJH B6：弱口令「现在修改」的改口令框
@@ -529,6 +532,9 @@ add_library(quartz_ui STATIC
     登录/ChangePasswordDialog.cpp
     登录/UserManagerDialog.h
     登录/UserManagerDialog.cpp
+    # 20261011 ZJH Q2c-T11 方案保护的界面层：界面闸（受保护且本会话没解过 → 问口令）与配方管理「保护」三件事（TestSolutionLock.cpp）
+    登录/ProtectionDialogs.h
+    登录/ProtectionDialogs.cpp
     # 20260915 ZJH M3-T5（报警 O-08 / 面板 U-12）：报警面板（台账表 + 确认）与日志面板（RingSink 快照，级别/关键字筛选）。
     # 两块都是缺省不上屏的布局面板；筛选是纯函数（TestLogFilter.cpp）
     运行画面/LogFilter.h

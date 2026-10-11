@@ -2581,6 +2581,10 @@ bool FlowEditController::bvTransferOn(const QString& strStation, const QString& 
     return m_fnBvActive && m_pBvEdit->isBvNode(strStation, strNode) && m_fnBvActive(m_pBvEdit->workImageParams(strStation, strNode));
 }
 
+void FlowEditController::setSolutionLabel(const QString& strLabel) {
+    m_pToolBar->setSolutionName(strLabel);   // 20261011 ZJH Q2c-T11
+}
+
 void FlowEditController::setTemplatePageRouting(bool bOn) {
     m_bTplRouting = bOn;   // 20261011 ZJH Q2c-T10
     refreshRoiTools();     // 20261011 ZJH 框选条按新口径重列（模型框类区域归模板页）

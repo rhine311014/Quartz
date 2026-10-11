@@ -187,6 +187,8 @@ public:
     // 「训练 / 编辑掩模 / 编辑负区域」与没训练卡片的双击转给模板页（发 templatePageRequested），工作台框选条不再列模型框类区域；
     // 没开（无头 / 测试宿主）照旧就地做。BV 开了取图变换的节点照旧就地做（训练图要存变换后的图，模板页暂不支持）
     void setTemplatePageRouting(bool bOn);
+    // 20261011 ZJH Q2c-T11：编辑器顶栏的方案名（带「（已保护）」后缀；换型、上锁 / 去锁时宿主重给——原先只在构造时填一次）
+    void setSolutionLabel(const QString& strLabel);
     bool templatePageRouting() const { return m_bTplRouting; }
     // 20260922 ZJH 把画布缩放到刚好看全整条流程。编辑器自己把这件事绑在 F 键与工具栏「适配」上
     // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次

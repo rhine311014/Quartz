@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 10:33 - Q2c-T11 方案保护（口令锁）
+- **修改文件**: `src/08权限/SolutionLock.h/.cpp`（新增）, `src/09界面/登录/ProtectionDialogs.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSolutionLock.cpp`（新增）, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/adr/0009-solution-protection-not-encryption.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 方案口令锁（PBKDF2 + 常量时间比较，存在方案 extra 里、配方格式下随流程文件走）；界面闸（受保护且本会话没解过 → 问口令，换人全清、换型只留新方案那把锁）；四道闸（顶栏「调机」、改 BV 模板、生产态开模板设置、配方对比 / 写入其它配方）与兜底（锁着时待在调机态的退回生产态）；配方管理「保护…」（加密码保护 / 改密码 / 移除保护，立刻存盘、存不上退回、审计不记口令）；顶栏「（已保护）」、编辑器顶栏方案名带后缀并随换型刷新；ADR 0009
+- **关联功能**: Q2c 方案保护
+
 ### 10:12 - Q2c-T10 训练统一入口
 - **修改文件**: `src/09界面/模板制作/TrainKinds.h/.cpp`, `src/09界面/模板制作/TemplateCandidate.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTrainKinds.cpp`, `src/tests/TestTemplateCandidate.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增 / 修改

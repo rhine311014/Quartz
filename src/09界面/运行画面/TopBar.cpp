@@ -42,6 +42,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 同 PropertyPanel::m_pTitle 已经踩过并修过的同一类坑（PropertyPanel.cpp 构造函数那处的既有注释）
     m_pSolutionChip->setTextFormat(Qt::PlainText);
     pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
+    // 20261011 ZJH Q2c-T11：方案受口令保护时，方案名后面挂一枚「已保护」（会让路的 chip，不撑宽顶栏）；缺省藏着
+    m_pProtectChip = new ElidedChip(this);
+    m_pProtectChip->setObjectName(QStringLiteral("chip"));
+    m_pProtectChip->setTextFormat(Qt::PlainText);
+    m_pProtectChip->setVisible(false);
+    pLayout->addWidget(m_pProtectChip, 0, Qt::AlignVCenter);
 
     // 20260914 ZJH M1-T2（D4）：换型下拉。**两态都在**——换型是生产时的动作（PLC 换型号、人工换批），
     // 不是调机才做的事；把它藏进调机态等于逼着操作员为了换个型号先进一次工程师界面。
@@ -315,6 +321,20 @@ void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) 
             m_pRecipeCombo->setCurrentIndex(nIdx);
         }
     }
+}
+
+void TopBar::setProtectedMark(bool bProtected, bool bUnlocked) {
+    if (!m_pProtectChip) return;
+    m_pProtectChip->setVisible(bProtected);
+    if (!bProtected) return;
+    m_pProtectChip->setChipText(tr("（已保护）"));
+    // 20261011 ZJH 提示写在 setChipText 之后（ElidedChip 会把全文挂成提示）
+    m_pProtectChip->setToolTip(bUnlocked ? tr("方案受口令保护；本次已输过口令，可以调机、改模板（换人、换到别的锁后要重输）")
+                                         : tr("方案受口令保护：进调机态、改模板、生产态开模板设置、配方对比要先输口令"));
+}
+
+QString TopBar::protectedMarkText() const {
+    return (m_pProtectChip && !m_pProtectChip->isHidden()) ? m_pProtectChip->chipText() : QString();
 }
 
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
