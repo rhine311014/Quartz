@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 01:40 - Q4 收尾：裁定文档与交接
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q4-rulings.md`（新增）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q4 全部裁定（开工前 Q4-R1…R10 之外的执行中裁定、整分支评审与修正、「不予评判」逐条、延后的次要项）入库；HANDOFF 叠一节「Q4 全部完成」（叠在 Q3 分支上、还没合进 main，合并顺序 Q3 → Q4）。收尾闸门：全目标干净重建 0 警告 0 错误、全量两遍 2986/2986、i18n 6525 / 0 / 0、节点健康 8 PASS
+- **关联功能**: Q4 平台运动学（收尾）
+
 ### 01:33 - Q4 整分支评审修正
 - **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/01视觉内核/装配/AsmStageMotion.h/.cpp`, `AsmPipeline.h/.cpp`, `AsmToolsSteps.cpp`, `AsmToolsCompute.cpp`, `AsmReplay.h/.cpp`, `AsmToolsCalib.cpp`, `AsmTriggerHub.cpp`, `AsmPlcPoller.cpp`, `AsmPlcMotion.cpp`, `AsmSimStage.cpp`, `AssemblyDef.cpp`, `AsmCreate.cpp`, `AsmRuntime.h/.cpp`, `src/09界面/装配/AsmDashboard.cpp`, `AsmDashboardRows.cpp`, `AsmWizardModel.h/.cpp`, `AsmWizardPage.h/.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAlignStage` / `TestAsmMotion` / `TestAsmPipeline` / `TestAsmCalib` / `TestAsmReplay` / `TestAsmTrigger` / `TestAsmDef` / `TestAsmCreate` / `TestAsmWizardModel` / `TestAsmDashboardRows` / `TestAsmUi`
 - **修改类型**: 修改
