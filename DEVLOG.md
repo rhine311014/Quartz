@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 10:52 - Q2c-T12 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/07适配层/BacktestJudge.cpp`, `src/09界面/模板制作/TemplateCandidate.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/登录/ProtectionDialogs.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q2c 新增界面串 206 条译完（.ts 零未译、漏包 0；新旧 .ts 比对一条没丢、已有译文一条没改）；回测说明里列名字的顿号改成可译的分隔；审计动作名标 skip；写掩模 / 负区域共用的报错改成「写区域文件失败」、状态行带上负区域；CONTEXT.md 补模板制作页、模板版本、线上版本、回测、负区域、方案保护
+- **关联功能**: Q2c 收尾
+
 ### 10:33 - Q2c-T11 方案保护（口令锁）
 - **修改文件**: `src/08权限/SolutionLock.h/.cpp`（新增）, `src/09界面/登录/ProtectionDialogs.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestSolutionLock.cpp`（新增）, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/adr/0009-solution-protection-not-encryption.md`（新增）
 - **修改类型**: 新增 / 修改

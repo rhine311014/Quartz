@@ -95,7 +95,7 @@ bool applyProtectionAction(ProtectionAction eAction, vision::Solution* pSol, con
         if (!strWhy.isEmpty()) return fnFail(strWhy);
         QString strErr;
         if (!setProtection(pSol, *opt1, &strErr)) return fnFail(strErr);
-        strAudit = QStringLiteral("方案保护：加口令");
+        strAudit = QStringLiteral("方案保护：加口令");   // i18n: skip（审计动作名是数据，照旧中文）
         strDone = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案已加口令保护：进调机态、改模板、配方对比要先输口令");
         break;
     }
@@ -115,7 +115,7 @@ bool applyProtectionAction(ProtectionAction eAction, vision::Solution* pSol, con
         if (!strWhy.isEmpty()) return fnFail(strWhy);
         QString strErr;
         if (!setProtection(pSol, *opt1, &strErr)) return fnFail(strErr);   // 20261011 ZJH 新盐：旧的本会话解锁随之作废
-        strAudit = QStringLiteral("方案保护：改口令");
+        strAudit = QStringLiteral("方案保护：改口令");   // i18n: skip（审计动作名）
         strDone = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案口令已改");
         break;
     }
@@ -125,7 +125,7 @@ bool applyProtectionAction(ProtectionAction eAction, vision::Solution* pSol, con
         if (!optOld) return false;
         QString strErr;
         if (!clearProtection(pSol, *optOld, &strErr)) return fnFail(strErr);
-        strAudit = QStringLiteral("方案保护：移除");
+        strAudit = QStringLiteral("方案保护：移除");   // i18n: skip（审计动作名）
         strDone = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案保护已移除");
         break;
     }

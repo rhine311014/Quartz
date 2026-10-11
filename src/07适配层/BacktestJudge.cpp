@@ -116,7 +116,7 @@ BacktestResult judgeBacktest(const BacktestInputs& in) {
     r.dMean = r.nNewFound > 0 ? dSum / r.nNewFound : in.train.dScore;
     if (!r.lstRegressed.isEmpty()) {
         QStringList lstShown = r.lstRegressed.mid(0, kNameShown);
-        QString strNames = lstShown.join(QStringLiteral("、"));
+        QString strNames = lstShown.join(QCoreApplication::translate("quartz::ui::BacktestJudge", "、"));   // 20261011 ZJH 列名字的分隔（英文是逗号）
         if (r.lstRegressed.size() > kNameShown) strNames += QCoreApplication::translate("quartz::ui::BacktestJudge", " 等");
         r.strReason = QCoreApplication::translate("quartz::ui::BacktestJudge", "有 %1 张旧版本找得到、新版本找不到（新版本最高只有 %2 < 门限 %3）：%4")
                           .arg(r.lstRegressed.size())

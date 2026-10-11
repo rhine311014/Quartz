@@ -48,7 +48,7 @@ bool writeRegionFile(const HalconCpp::HRegion& ho, const QString& strAbs, QStrin
         return true;
     } catch (HalconCpp::HException& e) {
         QFile::remove(strAbs);
-        return failCand(pErr, QCoreApplication::translate("quartz::ui::TemplateCandidate", "写掩模失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        return failCand(pErr, QCoreApplication::translate("quartz::ui::TemplateCandidate", "写区域文件失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
     }
 }
 // 20261011 ZJH BV 按内容命名：先写临时文件、按内容摘要起正式名；同名已在且内容相同 = 沿用（*pNew 假）；同名内容不同 = 报错（不覆盖）

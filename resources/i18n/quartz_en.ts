@@ -9192,6 +9192,37 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>TemplateVersions</name>
+        <message>
+            <source>版本清单里有一项没有版本号</source>
+            <translation>An entry in the version list has no version number</translation>
+        </message>
+        <message>
+            <source>版本清单打不开：%1</source>
+            <translation>Cannot open the version list: %1</translation>
+        </message>
+        <message>
+            <source>版本清单坏了（%1）：%2</source>
+            <translation>The version list is corrupt (%1): %2</translation>
+        </message>
+        <message>
+            <source>版本清单写不了：%1</source>
+            <translation>Cannot write the version list: %1</translation>
+        </message>
+        <message>
+            <source>版本清单落盘失败：%1</source>
+            <translation>Failed to save the version list: %1</translation>
+        </message>
+        <message>
+            <source>v%1 用到的文件不在了：%2</source>
+            <translation>A file used by v%1 is missing: %2</translation>
+        </message>
+        <message>
+            <source>v%1 用到的文件被改过（内容和生效时不一样）：%2</source>
+            <translation>A file used by v%1 has been modified (content differs from when it went live): %2</translation>
+        </message>
+    </context>
+    <context>
         <name>ToolHelpers</name>
         <message>
             <source>上游缺字段：%1</source>
@@ -10150,6 +10181,21 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>未知异常</source>
             <translation>unknown exception</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::RecentImages</name>
+        <message>
+            <source>还没有记录库（存储设置里关了写库，或还没跑过）：%1</source>
+            <translation>No record database yet (database writing is off in storage settings, or nothing has run): %1</translation>
+        </message>
+        <message>
+            <source>打不开记录库：%1</source>
+            <translation>Cannot open the record database: %1</translation>
+        </message>
+        <message>
+            <source>查记录库失败：%1</source>
+            <translation>Record database query failed: %1</translation>
         </message>
     </context>
     <context>
@@ -13398,6 +13444,73 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         </message>
     </context>
     <context>
+        <name>quartz::ui::BacktestJudge</name>
+        <message>
+            <source>模型框太小（短边 %1 px，至少 %2 px）</source>
+            <translation>Model box too small (short side %1 px, at least %2 px)</translation>
+        </message>
+        <message>
+            <source>掩模盖住了模板中心</source>
+            <translation>The mask covers the template center</translation>
+        </message>
+        <message>
+            <source>掩模几乎盖满了模型框（盖掉 %1%）</source>
+            <translation>The mask covers almost the whole model box (%1% covered)</translation>
+        </message>
+        <message>
+            <source>训练图上都找不到它自己——模型框可能没框住%1，或框里的边缘太弱</source>
+            <translation>It cannot even find itself on the training image: the model box may not enclose %1, or the edges inside it are too weak</translation>
+        </message>
+        <message>
+            <source>回测被停止，没有生效</source>
+            <translation>Backtest stopped; nothing went live</translation>
+        </message>
+        <message>
+            <source>训练失败</source>
+            <translation>Training failed</translation>
+        </message>
+        <message>
+            <source>训练失败：%1</source>
+            <translation>Training failed: %1</translation>
+        </message>
+        <message>
+            <source>训练图上分数 %1 &lt; 门限 %2：%3</source>
+            <translation>Score on the training image %1 &lt; threshold %2: %3</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source> 等</source>
+            <translation> etc.</translation>
+        </message>
+        <message>
+            <source>有 %1 张旧版本找得到、新版本找不到（新版本最高只有 %2 &lt; 门限 %3）：%4</source>
+            <translation>%1 images found by the old version are missed by the new one (new version best only %2 &lt; threshold %3): %4</translation>
+        </message>
+        <message>
+            <source>（%1 张读不了 / 跑不成，没计入）</source>
+            <translation> (%1 unreadable / failed, not counted)</translation>
+        </message>
+        <message>
+            <source>没有可回测的生产图，只核了训练图（分数 %1）</source>
+            <translation>No production images to backtest; only the training image was checked (score %1)</translation>
+        </message>
+        <message>
+            <source>最近的生产图都读不了 / 跑不成，只核了训练图（分数 %1）</source>
+            <translation>None of the recent production images could be read / run; only the training image was checked (score %1)</translation>
+        </message>
+        <message>
+            <source>首次训练：最近 %1 张里找到 %2 张（最低分 %3，平均 %4）</source>
+            <translation>First training: found in %2 of the last %1 images (lowest %3, mean %4)</translation>
+        </message>
+        <message>
+            <source>回测 %1 张：新版本找到 %2 张，旧版本 %3 张，没有退步（最低分 %4，平均 %5）</source>
+            <translation>Backtested %1 images: new version found %2, old version %3, no regression (lowest %4, mean %5)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::BatchRunner</name>
         <message>
             <source>读图失败：%1</source>
@@ -16461,6 +16574,10 @@ Rename anyway?</translation>
         <message>
             <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
             <translation>Training image and parameters unchanged; not retrained (if this slot failed to train last time, the node retries once with the same input); </translation>
+        </message>
+        <message>
+            <source>「%1」：参数在右侧；重训、改模型框 / 掩模在顶栏「模板制作」页（右侧点「训练」直接过去）</source>
+            <translation>"%1": parameters on the right; retrain or change the model box / mask on the "Templates" page in the top bar (click "Train" on the right to go there)</translation>
         </message>
         <message>
             <source>「%1」：参数在右侧；要框区域点图像上方的「ROI」</source>
@@ -20180,6 +20297,77 @@ If you are sure, click "Write Anyway"</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ProtectionDialogs</name>
+        <message>
+            <source>方案受保护</source>
+            <translation>Solution protected</translation>
+        </message>
+        <message>
+            <source>方案「%1」受口令保护。%2要先输入方案口令：</source>
+            <translation>Solution "%1" is password protected. Enter the solution password to %2:</translation>
+        </message>
+        <message>
+            <source>方案口令不对</source>
+            <translation>Wrong solution password</translation>
+        </message>
+        <message>
+            <source>方案保护</source>
+            <translation>Solution protection</translation>
+        </message>
+        <message>
+            <source>方案已经有口令保护：要换口令点「改密码」</source>
+            <translation>The solution is already password protected: use "Change password" to change it</translation>
+        </message>
+        <message>
+            <source>给方案「%1」设口令（至少 %2 位）：</source>
+            <translation>Set a password for solution "%1" (at least %2 characters):</translation>
+        </message>
+        <message>
+            <source>再输一次：</source>
+            <translation>Enter it again:</translation>
+        </message>
+        <message>
+            <source>方案已加口令保护：进调机态、改模板、配方对比要先输口令</source>
+            <translation>Solution is now password protected: entering setup, editing templates and comparing recipes require the password</translation>
+        </message>
+        <message>
+            <source>方案还没有口令保护：先点「加密码保护」</source>
+            <translation>The solution is not password protected yet: use "Add password protection" first</translation>
+        </message>
+        <message>
+            <source>输入现在的方案口令：</source>
+            <translation>Enter the current solution password:</translation>
+        </message>
+        <message>
+            <source>新口令（至少 %1 位）：</source>
+            <translation>New password (at least %1 characters):</translation>
+        </message>
+        <message>
+            <source>再输一次新口令：</source>
+            <translation>Enter the new password again:</translation>
+        </message>
+        <message>
+            <source>方案口令已改</source>
+            <translation>Solution password changed</translation>
+        </message>
+        <message>
+            <source>方案没有口令保护</source>
+            <translation>The solution is not password protected</translation>
+        </message>
+        <message>
+            <source>输入方案口令以移除保护：</source>
+            <translation>Enter the solution password to remove protection:</translation>
+        </message>
+        <message>
+            <source>方案保护已移除</source>
+            <translation>Solution protection removed</translation>
+        </message>
+        <message>
+            <source>存盘失败，保护没有改：%1</source>
+            <translation>Save failed; protection unchanged: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::RailBar</name>
         <message>
             <source>%1  未跑</source>
@@ -20826,6 +21014,10 @@ Reason: </translation>
             <translation>Manual pick confirmed: column %1 · row %2</translation>
         </message>
         <message>
+            <source>进调机态</source>
+            <translation>enter setup</translation>
+        </message>
+        <message>
             <source>改对位设置</source>
             <translation>change alignment settings</translation>
         </message>
@@ -20884,6 +21076,26 @@ Reason: </translation>
         <message>
             <source>关闭</source>
             <translation>Close</translation>
+        </message>
+        <message>
+            <source>保护…</source>
+            <translation>Protect…</translation>
+        </message>
+        <message>
+            <source>给正在跑的方案加 / 改 / 去口令保护（同一流程的配方共用一把锁）：受保护的方案进调机态、改模板、配方对比要先输口令</source>
+            <translation>Add / change / remove password protection on the running solution (recipes of the same flow share one lock): a protected solution asks for the password before setup, template edits and recipe comparison</translation>
+        </message>
+        <message>
+            <source>加密码保护…</source>
+            <translation>Add password protection…</translation>
+        </message>
+        <message>
+            <source>改密码…</source>
+            <translation>Change password…</translation>
+        </message>
+        <message>
+            <source>移除保护…</source>
+            <translation>Remove protection…</translation>
         </message>
         <message>
             <source>    〔流程 %1〕</source>
@@ -21020,8 +21232,16 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>There is no editor here; templates cannot be edited</translation>
         </message>
         <message>
+            <source>改 BV 模板</source>
+            <translation>edit the BV template</translation>
+        </message>
+        <message>
             <source>报警：%1 — %2</source>
             <translation>Alarm: %1 — %2</translation>
+        </message>
+        <message>
+            <source>%1（已保护）</source>
+            <translation>%1 (protected)</translation>
         </message>
         <message>
             <source>编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读</source>
@@ -21060,8 +21280,16 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Assembly trunk steps have no Template Setup: change parameters in the property panel on the right, and run with the action buttons on the stage board</translation>
         </message>
         <message>
+            <source>生产态打开模板设置</source>
+            <translation>open template settings in production</translation>
+        </message>
+        <message>
             <source>运行态不能%1；先切到「设置」</source>
             <translation>Cannot %1 in run mode; switch to "Setup" first</translation>
+        </message>
+        <message>
+            <source>已退回生产态：方案受口令保护。要继续调机，点「调机」输方案口令</source>
+            <translation>Back in production: the solution is password protected. To continue setup, click "Setup" and enter the solution password</translation>
         </message>
         <message>
             <source>已退回生产态：当前身份没有调机权限。要继续调机，点「调机」登录</source>
@@ -21547,6 +21775,21 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>勾选要送给上位机的字段（可以不勾）</source>
             <translation>Check the fields to send to the host (optional)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SolutionLock</name>
+        <message>
+            <source>两次输入的口令不一致</source>
+            <translation>The two passwords do not match</translation>
+        </message>
+        <message>
+            <source>口令至少 %1 位</source>
+            <translation>The password needs at least %1 characters</translation>
+        </message>
+        <message>
+            <source>口令不对</source>
+            <translation>Wrong password</translation>
         </message>
     </context>
     <context>
@@ -22249,6 +22492,53 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TemplateAccess</name>
+        <message>
+            <source>工位 %1 没有节点 %2</source>
+            <translation>Station %1 has no node %2</translation>
+        </message>
+        <message>
+            <source>节点 %1 没有第 %2 份模板（清单只有 %3 份）</source>
+            <translation>Node %1 has no template #%2 (the list has only %3)</translation>
+        </message>
+        <message>
+            <source>「%1」不是多模板里单份模板的键</source>
+            <translation>"%1" is not a per-template key of a multi-template node</translation>
+        </message>
+        <message>
+            <source>「%1」不是 %2 的建模参数</source>
+            <translation>"%1" is not a model parameter of %2</translation>
+        </message>
+        <message>
+            <source>按品种的 BV 模板要经 BV 模板编辑器写，这里没有接上编辑器</source>
+            <translation>Per-product BV templates must be written through the BV template editor, which is not connected here</translation>
+        </message>
+        <message>
+            <source>「%1」不是改了就生效的查找参数</source>
+            <translation>"%1" is not a live search parameter</translation>
+        </message>
+        <message>
+            <source>至少留一份模板</source>
+            <translation>Keep at least one template</translation>
+        </message>
+        <message>
+            <source>节点 %1 没有第 %2 份模板</source>
+            <translation>Node %1 has no template #%2</translation>
+        </message>
+        <message>
+            <source>删掉模板「%1」</source>
+            <translation>Removed template "%1"</translation>
+        </message>
+        <message>
+            <source>只有形状匹配能挂多份模板</source>
+            <translation>Only shape matching can hold several templates</translation>
+        </message>
+        <message>
+            <source>新增模板「%1」（停用，训练通过时启用）</source>
+            <translation>Added template "%1" (disabled; enabled when training passes)</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TemplateArtifacts</name>
         <message>
             <source>参考图不存在：%1</source>
@@ -22403,6 +22693,83 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TemplateCandidate</name>
+        <message>
+            <source>拷训练图失败：%1 → %2</source>
+            <translation>Failed to copy the training image: %1 → %2</translation>
+        </message>
+        <message>
+            <source>写训练图失败：%1</source>
+            <translation>Failed to write the training image: %1</translation>
+        </message>
+        <message>
+            <source>写区域文件失败：%1</source>
+            <translation>Failed to write the region file: %1</translation>
+        </message>
+        <message>
+            <source>读回刚写的文件失败：%1</source>
+            <translation>Failed to read back the file just written: %1</translation>
+        </message>
+        <message>
+            <source>资产文件 %1 的内容与文件名里的摘要不符（坏文件），先查明再训</source>
+            <translation>The content of asset file %1 does not match the digest in its name (corrupt file); check it before training</translation>
+        </message>
+        <message>
+            <source>改名失败：%1</source>
+            <translation>Rename failed: %1</translation>
+        </message>
+        <message>
+            <source>候选文件已在（不覆盖）：%1</source>
+            <translation>Candidate file already exists (not overwritten): %1</translation>
+        </message>
+        <message>
+            <source>原点算不出来：模型框减掉掩模之后什么都不剩</source>
+            <translation>Cannot compute the origin: nothing is left of the model box after removing the mask</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateEntries</name>
+        <message>
+            <source> · 本品种没有模板</source>
+            <translation> · no template for this product</translation>
+        </message>
+        <message>
+            <source>目标</source>
+            <translation>target</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>%1 · 装配</source>
+            <translation>%1 · assembly</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · 点%3</source>
+            <translation>%1 · %2 · point %3</translation>
+        </message>
+        <message>
+            <source>卡槽 · %1（阶段 %2）</source>
+            <translation>Slot · %1 (stage %2)</translation>
+        </message>
+        <message>
+            <source>品种 %1</source>
+            <translation>Product %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateEval</name>
+        <message>
+            <source>没跑成</source>
+            <translation>Did not run</translation>
+        </message>
+        <message>
+            <source>读图失败：%1</source>
+            <translation>Failed to read the image: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TemplateList</name>
         <message>
             <source>模板列表不是合法的 JSON（%1，位置 %2）</source>
@@ -22443,6 +22810,564 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>这个节点挂了 %1 份模板，认不出现在改的是哪一份——先在「模板设置」里选中要改的那份</source>
             <translation>This node has %1 templates and it cannot tell which one is being edited: select the one to edit in "Template Setup" first</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplatePage</name>
+        <message>
+            <source>模板清单</source>
+            <translation>Templates</translation>
+        </message>
+        <message>
+            <source>按品种的对位模板按这个品种列；缺省跟产线当前品种</source>
+            <translation>Per-product alignment templates are listed for this product; defaults to the line's current product</translation>
+        </message>
+        <message>
+            <source>新增模板</source>
+            <translation>Add template</translation>
+        </message>
+        <message>
+            <source>形状匹配再挂一份模板：先停用、训练通过时启用，产线不受影响</source>
+            <translation>Add another template to shape matching: disabled at first, enabled when training passes; production is not affected</translation>
+        </message>
+        <message>
+            <source>删除模板</source>
+            <translation>Remove template</translation>
+        </message>
+        <message>
+            <source>删掉选中的这一份（至少留一份；它的版本文件留在盘上）</source>
+            <translation>Remove the selected one (at least one stays; its version files stay on disk)</translation>
+        </message>
+        <message>
+            <source>工具</source>
+            <translation>Tools</translation>
+        </message>
+        <message>
+            <source>模型框</source>
+            <translation>Model box</translation>
+        </message>
+        <message>
+            <source>掩模</source>
+            <translation>mask</translation>
+        </message>
+        <message>
+            <source>原点</source>
+            <translation>Origin</translation>
+        </message>
+        <message>
+            <source>负区域</source>
+            <translation>clutter region</translation>
+        </message>
+        <message>
+            <source>画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练</source>
+            <translation>Draw the clutter region (where no edges should appear outside the model; shape matching lowers the score of false matches there): New shape → Add / Erase → Done; changes need training</translation>
+        </message>
+        <message>
+            <source>拖手柄改模型框；改了要训练，回测通过才生效</source>
+            <translation>Drag the handles to change the model box; changes need training and go live only when the backtest passes</translation>
+        </message>
+        <message>
+            <source>画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练</source>
+            <translation>Draw the mask (blocks parts that should not be modeled): New shape → Add / Erase → Done; changes need training</translation>
+        </message>
+        <message>
+            <source>单击设原点：形状匹配要训练；BV 参考点直接生效</source>
+            <translation>Click to set the origin: shape matching needs training; a BV reference point takes effect at once</translation>
+        </message>
+        <message>
+            <source>重新框</source>
+            <translation>Redraw</translation>
+        </message>
+        <message>
+            <source>在图上按住拖出一个新的模型框</source>
+            <translation>Press and drag on the image to draw a new model box</translation>
+        </message>
+        <message>
+            <source>图像</source>
+            <translation>image</translation>
+        </message>
+        <message>
+            <source>训练图</source>
+            <translation>Training image</translation>
+        </message>
+        <message>
+            <source>当前帧</source>
+            <translation>Current frame</translation>
+        </message>
+        <message>
+            <source>最近一张 NG 图</source>
+            <translation>Latest NG image</translation>
+        </message>
+        <message>
+            <source>换一张图看模板在别的图上框得准不准；点「训练」就用这一张当训练图</source>
+            <translation>Switch images to see whether the template fits other images; "Train" uses this image as the training image</translation>
+        </message>
+        <message>
+            <source>训练</source>
+            <translation>Train</translation>
+        </message>
+        <message>
+            <source>用当前这张图训练：自动拿最近的生产图回测，通过才生效、留一个版本；不过线上照旧</source>
+            <translation>Train on this image: it is backtested on recent production images automatically and goes live with a new version only if it passes; otherwise production stays as is</translation>
+        </message>
+        <message>
+            <source>放弃改动</source>
+            <translation>Discard changes</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>训练中…</source>
+            <translation>Training…</translation>
+        </message>
+        <message>
+            <source>图：%1</source>
+            <translation>Image: %1</translation>
+        </message>
+        <message>
+            <source>图：（没有）</source>
+            <translation>Image: (none)</translation>
+        </message>
+        <message>
+            <source>左边选一个模板</source>
+            <translation>Select a template on the left</translation>
+        </message>
+        <message>
+            <source>状态：%1</source>
+            <translation>Status: %1</translation>
+        </message>
+        <message>
+            <source>用在</source>
+            <translation>Used in</translation>
+        </message>
+        <message>
+            <source>%1 / %2</source>
+            <translation>%1 / %2</translation>
+        </message>
+        <message>
+            <source>方式</source>
+            <translation>Mode</translation>
+        </message>
+        <message>
+            <source>已清空（未训练）</source>
+            <translation>Cleared (not trained)</translation>
+        </message>
+        <message>
+            <source>已改（未训练）</source>
+            <translation>Changed (not trained)</translation>
+        </message>
+        <message>
+            <source>有</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>无</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>(%1, %2) px（未训练）</source>
+            <translation>(%1, %2) px (not trained)</translation>
+        </message>
+        <message>
+            <source>—</source>
+            <translation>—</translation>
+        </message>
+        <message>
+            <source>参数（改了就生效，记审计）</source>
+            <translation>Parameters (live, audited)</translation>
+        </message>
+        <message>
+            <source>回测（最近的生产图）</source>
+            <translation>Backtest (recent production images)</translation>
+        </message>
+        <message>
+            <source>还没回测过；训练后会自动回测</source>
+            <translation>Not backtested yet; training backtests automatically</translation>
+        </message>
+        <message>
+            <source>没有生效：%1</source>
+            <translation>Not applied: %1</translation>
+        </message>
+        <message>
+            <source>版本</source>
+            <translation>Versions</translation>
+        </message>
+        <message>
+            <source>还没有版本，训练通过后生成</source>
+            <translation>No versions yet; one is created when training passes</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>线上</source>
+            <translation>Online</translation>
+        </message>
+        <message>
+            <source>撤回到这一版</source>
+            <translation>Revert to this version</translation>
+        </message>
+        <message>
+            <source>按品种分开</source>
+            <translation>Split by product</translation>
+        </message>
+        <message>
+            <source>每个品种各一份现在这套模板；之后产线按当前品种取模板</source>
+            <translation>Give each product its own copy of the current templates; the line then uses the current product's templates</translation>
+        </message>
+        <message>
+            <source>拷给其他品种</source>
+            <translation>Copy to other products</translation>
+        </message>
+        <message>
+            <source>把这个品种的整套模板拷给其他品种（同 PLC 的 FPCP）</source>
+            <translation>Copy this product's whole template set to the other products (same as PLC FPCP)</translation>
+        </message>
+        <message>
+            <source>训练集</source>
+            <translation>Training set</translation>
+        </message>
+        <message>
+            <source>当前图存进训练文件夹</source>
+            <translation>Save current image to the training folder</translation>
+        </message>
+        <message>
+            <source>深度学习交付包</source>
+            <translation>Deep learning package</translation>
+        </message>
+        <message>
+            <source>外部训练；交付包目录在工作台属性里换</source>
+            <translation>Trained externally; change the package folder in the workbench properties</translation>
+        </message>
+        <message>
+            <source>负区域编辑</source>
+            <translation>Clutter region editing</translation>
+        </message>
+        <message>
+            <source>掩模编辑</source>
+            <translation>Mask editing</translation>
+        </message>
+        <message>
+            <source>已载入现在的负区域，可继续加 / 擦；画完点「完成」</source>
+            <translation>Current clutter region loaded; keep adding / erasing, then click "Done"</translation>
+        </message>
+        <message>
+            <source>已载入现在的掩模，可继续加 / 擦；画完点「完成」</source>
+            <translation>Current mask loaded; keep adding / erasing, then click "Done"</translation>
+        </message>
+        <message>
+            <source>选形状 → 新图形 → 拖好 → 加入；画完点「完成」</source>
+            <translation>Pick a shape → New shape → drag → Add; click "Done" when finished</translation>
+        </message>
+        <message>
+            <source>区域运算失败，画面没有更新：%1</source>
+            <translation>Region operation failed; the view was not updated: %1</translation>
+        </message>
+        <message>
+            <source>画笔：擦除</source>
+            <translation>Brush: erase</translation>
+        </message>
+        <message>
+            <source>画笔：加入</source>
+            <translation>Brush: add</translation>
+        </message>
+        <message>
+            <source>先点「新图形」在图上画一笔</source>
+            <translation>First click "New Shape" and draw a stroke on the image</translation>
+        </message>
+        <message>
+            <source>这一笔没能加进去</source>
+            <translation>This stroke could not be added</translation>
+        </message>
+        <message>
+            <source>图形无效：%1</source>
+            <translation>Invalid shape: %1</translation>
+        </message>
+        <message>
+            <source>已画 %1 笔</source>
+            <translation>%1 strokes drawn</translation>
+        </message>
+        <message>
+            <source>区域运算失败：%1</source>
+            <translation>Region operation failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplatePageController</name>
+        <message>
+            <source>这个 BV 模板开了取图变换（旋转 / 镜像 / Bayer / 形态学 / Gamma）：训练图要在变换后的图上做，请在工作台「BV 模板」条上训练、画掩模、设参考点；这里只看，查找期参数照常可改</source>
+            <translation>This BV template has image transfer on (rotate / mirror / Bayer / morphology / gamma): training must use the transformed image, so train, draw masks and set the reference point on the workbench "BV templates" bar; here you can only view it, and live search parameters can still be changed</translation>
+        </message>
+        <message>
+            <source>训练中</source>
+            <translation>Training</translation>
+        </message>
+        <message>
+            <source>撤回中</source>
+            <translation>Reverting</translation>
+        </message>
+        <message>
+            <source>训练集</source>
+            <translation>Training set</translation>
+        </message>
+        <message>
+            <source>交付包</source>
+            <translation>Package</translation>
+        </message>
+        <message>
+            <source>没有模板</source>
+            <translation>No template</translation>
+        </message>
+        <message>
+            <source>已改未训练</source>
+            <translation>Changed, not trained</translation>
+        </message>
+        <message>
+            <source>未训练</source>
+            <translation>Not trained</translation>
+        </message>
+        <message>
+            <source>未登记</source>
+            <translation>Unregistered</translation>
+        </message>
+        <message>
+            <source>训练图 v%1</source>
+            <translation>Training image v%1</translation>
+        </message>
+        <message>
+            <source>训练图</source>
+            <translation>Training image</translation>
+        </message>
+        <message>
+            <source>没有训练图</source>
+            <translation>No training image</translation>
+        </message>
+        <message>
+            <source>当前帧</source>
+            <translation>Current frame</translation>
+        </message>
+        <message>
+            <source>没有当前帧（工位没在跑）</source>
+            <translation>No current frame (station not running)</translation>
+        </message>
+        <message>
+            <source>最近一张 NG 图 %1</source>
+            <translation>Latest NG image %1</translation>
+        </message>
+        <message>
+            <source>没有存下来的 NG 图</source>
+            <translation>No saved NG images</translation>
+        </message>
+        <message>
+            <source>回测没能开始</source>
+            <translation>Backtest could not start</translation>
+        </message>
+        <message>
+            <source>撤回没能开始</source>
+            <translation>Revert could not start</translation>
+        </message>
+        <message>
+            <source>这一条不用训练</source>
+            <translation>This entry needs no training</translation>
+        </message>
+        <message>
+            <source>这个品种还没有模板：先「按品种分开」，或从别的品种拷过来</source>
+            <translation>This product has no template yet: use "Split by product" first, or copy from another product</translation>
+        </message>
+        <message>
+            <source>没有接上评估器，做不了回测</source>
+            <translation>No evaluator connected; cannot backtest</translation>
+        </message>
+        <message>
+            <source>正在回测 / 撤回，等它跑完</source>
+            <translation>A backtest / revert is running; wait for it to finish</translation>
+        </message>
+        <message>
+            <source>没有图：先换一张训练图 / 当前帧 / 最近一张 NG 图</source>
+            <translation>No image: switch to the training image / current frame / latest NG image first</translation>
+        </message>
+        <message>
+            <source>这个模板还没训练：先在图上拖出模型框</source>
+            <translation>This template is not trained yet: drag a model box on the image first</translation>
+        </message>
+        <message>
+            <source>回测作业正忙，等它跑完</source>
+            <translation>The backtest job is busy; wait for it to finish</translation>
+        </message>
+        <message>
+            <source>模板 %1</source>
+            <translation>Template %1</translation>
+        </message>
+        <message>
+            <source>重训未生效：%1</source>
+            <translation>Retraining not applied: %1</translation>
+        </message>
+        <message>
+            <source>已停止，没有生效</source>
+            <translation>Stopped; nothing went live</translation>
+        </message>
+        <message>
+            <source>没有生效：%1</source>
+            <translation>Not applied: %1</translation>
+        </message>
+        <message>
+            <source>原有（启用版本前）</source>
+            <translation>Original (before versioning)</translation>
+        </message>
+        <message>
+            <source>模板 %1 生效 v%2（%3）</source>
+            <translation>Template %1 live v%2 (%3)</translation>
+        </message>
+        <message>
+            <source>调机重训 · 图：%1</source>
+            <translation>Retrained in setup · image: %1</translation>
+        </message>
+        <message>
+            <source>已生效 v%1：%2</source>
+            <translation>Live v%1: %2</translation>
+        </message>
+        <message>
+            <source>没有接上评估器，做不了撤回</source>
+            <translation>No evaluator connected; cannot revert</translation>
+        </message>
+        <message>
+            <source>v%1 的训练图读不出来</source>
+            <translation>Cannot read the training image of v%1</translation>
+        </message>
+        <message>
+            <source>撤回失败：%1</source>
+            <translation>Revert failed: %1</translation>
+        </message>
+        <message>
+            <source>模板 %1 撤回到 v%2</source>
+            <translation>Template %1 reverted to v%2</translation>
+        </message>
+        <message>
+            <source>已撤回到 v%1，下一件起使用</source>
+            <translation>Reverted to v%1; used from the next part</translation>
+        </message>
+        <message>
+            <source>只有按品种的对位模板能拷给其他品种</source>
+            <translation>Only per-product alignment templates can be copied to other products</translation>
+        </message>
+        <message>
+            <source>没有接上 BV 模板编辑器</source>
+            <translation>BV template editor not connected</translation>
+        </message>
+        <message>
+            <source>找不到品种表</source>
+            <translation>Product table not found</translation>
+        </message>
+        <message>
+            <source>从品种 %1 拷贝</source>
+            <translation>Copied from product %1</translation>
+        </message>
+        <message>
+            <source>已把品种 %1 的模板拷给其他 %2 个品种</source>
+            <translation>Copied the templates of product %1 to %2 other products</translation>
+        </message>
+        <message>
+            <source>只有不分品种的对位模板能按品种分开</source>
+            <translation>Only non-per-product alignment templates can be split by product</translation>
+        </message>
+        <message>
+            <source>按品种分开（%1 个品种）</source>
+            <translation>Split by product (%1 products)</translation>
+        </message>
+        <message>
+            <source>已按品种分开：%1 个品种各一份</source>
+            <translation>Split by product: one copy for each of %1 products</translation>
+        </message>
+        <message>
+            <source>只有形状匹配能挂多份模板</source>
+            <translation>Only shape matching can hold several templates</translation>
+        </message>
+        <message>
+            <source>选中的不是多模板里的一份</source>
+            <translation>The selection is not one of several templates</translation>
+        </message>
+        <message>
+            <source>没有图可存</source>
+            <translation>No image to save</translation>
+        </message>
+        <message>
+            <source>先在属性里设「训练文件夹」</source>
+            <translation>Set the "training folder" in the properties first</translation>
+        </message>
+        <message>
+            <source>训练集 %1</source>
+            <translation>Training set %1</translation>
+        </message>
+        <message>
+            <source>已存进训练文件夹：%1</source>
+            <translation>Saved to the training folder: %1</translation>
+        </message>
+        <message>
+            <source>训练中，训练完自动用最近的生产图回测…… %1 / %2</source>
+            <translation>Training; it will be backtested on recent production images when done… %1 / %2</translation>
+        </message>
+        <message>
+            <source>训练中，训练完自动用最近的生产图回测……</source>
+            <translation>Training; it will be backtested on recent production images when done…</translation>
+        </message>
+        <message>
+            <source>撤回中……</source>
+            <translation>Reverting…</translation>
+        </message>
+        <message>
+            <source>左边选一个模板</source>
+            <translation>Select a template on the left</translation>
+        </message>
+        <message>
+            <source>训练集：在下面加图、开始训练、完成训练</source>
+            <translation>Training set: add images, start training and finish training below</translation>
+        </message>
+        <message>
+            <source>深度学习交付包：外部训练，在属性里换交付包目录</source>
+            <translation>Deep learning package: trained externally; change the package folder in the properties</translation>
+        </message>
+        <message>
+            <source>这个品种还没有模板</source>
+            <translation>This product has no template yet</translation>
+        </message>
+        <message>
+            <source>未登记的那份</source>
+            <translation>the unregistered one</translation>
+        </message>
+        <message>
+            <source>（未训练）</source>
+            <translation>(not trained)</translation>
+        </message>
+        <message>
+            <source>模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「训练」后自动回测，通过才生效。</source>
+            <translation>The model box, mask, clutter or origin changed but is not trained; production still uses %1. "Train" backtests automatically and goes live only if it passes.</translation>
+        </message>
+        <message>
+            <source>这个模板还没训练：在图上拖出模型框，再点「训练」。</source>
+            <translation>This template is not trained yet: drag a model box on the image, then click "Train".</translation>
+        </message>
+        <message>
+            <source>上次重训没有生效：%1。线上仍用 %2。</source>
+            <translation>The last retraining did not go live: %1. Production still uses %2.</translation>
+        </message>
+        <message>
+            <source>线上用 %1。在图上拖框改模型区，或换一张图看模板在别的图上框得准不准。</source>
+            <translation>Production uses %1. Drag a box on the image to change the model region, or switch images to see whether the template fits other images.</translation>
+        </message>
+        <message>
+            <source>没有改参数的权限</source>
+            <translation>No permission to change parameters</translation>
+        </message>
+        <message>
+            <source>·品种 %1·%2</source>
+            <translation> · product %1 · %2</translation>
+        </message>
+        <message>
+            <source>工件</source>
+            <translation>Part</translation>
         </message>
     </context>
     <context>
@@ -24015,6 +24940,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Open template setup for the selected node: model, ROI, mask, judging. You can change it while the line runs; changes take effect immediately and "Cancel" rolls them back. Requires the "Change Parameters" permission</translation>
         </message>
         <message>
+            <source>工作台</source>
+            <translation>Workbench</translation>
+        </message>
+        <message>
+            <source>调机工作台：工具流程、工具库、工具工作区</source>
+            <translation>Setup workbench: tool flow, tool library, tool workspace</translation>
+        </message>
+        <message>
+            <source>模板制作</source>
+            <translation>Templates</translation>
+        </message>
+        <message>
+            <source>模板制作：全方案要训练的模板一处做——改框、换图、训练后自动回测，通过才生效，留版本可撤回</source>
+            <translation>Templates: every template of the solution in one place: change boxes, switch images, train; it is backtested automatically and goes live only if it passes, with versions you can revert to</translation>
+        </message>
+        <message>
             <source>操作员</source>
             <translation>Operator</translation>
         </message>
@@ -24045,6 +24986,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>注销</source>
             <translation>Log Out</translation>
+        </message>
+        <message>
+            <source>（已保护）</source>
+            <translation>(protected)</translation>
+        </message>
+        <message>
+            <source>方案受口令保护；本次已输过口令，可以调机、改模板（换人、换到别的锁后要重输）</source>
+            <translation>The solution is password protected; the password was entered this session, so setup and template edits are allowed (re-enter after a user change or a different lock)</translation>
+        </message>
+        <message>
+            <source>方案受口令保护：进调机态、改模板、生产态开模板设置、配方对比要先输口令</source>
+            <translation>The solution is password protected: entering setup, editing templates, opening template settings in production and comparing recipes require the password</translation>
         </message>
         <message>
             <source>实时</source>
@@ -24097,6 +25050,25 @@ Click → back to Live</translation>
 %1</source>
             <translation>Changeover: pick a recipe to switch to
 %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TrainKinds</name>
+        <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+        <message>
+            <source>BV 模板</source>
+            <translation>BV template</translation>
+        </message>
+        <message>
+            <source>训练集</source>
+            <translation>Training set</translation>
+        </message>
+        <message>
+            <source>交付包</source>
+            <translation>Package</translation>
         </message>
     </context>
     <context>

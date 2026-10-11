@@ -954,7 +954,7 @@ QString TemplatePageController::statusText() const {
     if (pE->bMissing) return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个品种还没有模板");
     const QString strOnline = m_nOnline > 0 ? QStringLiteral("v%1").arg(m_nOnline) : (isTrained(m_onlineModel) ? QCoreApplication::translate("quartz::ui::TemplatePageController", "未登记的那份") : QCoreApplication::translate("quartz::ui::TemplatePageController", "（未训练）"));
     if (draft().dirty()) {
-        return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模或原点已改，还没训练；线上仍用 %1。点「训练」后自动回测，通过才生效。").arg(strOnline);
+        return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「训练」后自动回测，通过才生效。").arg(strOnline);
     }
     if (!isTrained(m_onlineModel)) return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个模板还没训练：在图上拖出模型框，再点「训练」。");
     if (!m_lastBacktest.isEmpty() && !m_lastBacktest.value(QStringLiteral("pass")).toBool()) {
