@@ -43,6 +43,8 @@ QString panelTitle(const QString& strId) {
     if (strId == QLatin1String(PanelId::kLog))     return QCoreApplication::translate("quartz::ui::ScreenLayout", "日志");
     if (strId == QLatin1String(PanelId::kHistory)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "历史");
     if (strId == QLatin1String(PanelId::kAlign))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "对位");   // 20261005 ZJH BV 对位 P1-6a
+    if (strId == QLatin1String(PanelId::kAsmBoard))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "装配看板");   // 20261011 ZJH Q3
+    if (strId == QLatin1String(PanelId::kTplStatus)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "模板状态");   // 20261011 ZJH Q3
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
@@ -108,8 +110,10 @@ ScreenLayout ScreenLayout::defaultLayout() {
         {QLatin1String(PanelId::kVerdict), 9, 0, 3, 2, true},
         // 右栏中：检查项，3 列宽、4 行高
         {QLatin1String(PanelId::kChecks),  9, 2, 3, 4, true},
-        // 右栏下：统计，3 列宽、2 行高
-        {QLatin1String(PanelId::kStats),   9, 6, 3, 2, true},
+        // 20261011 ZJH Q3-T3 右栏下：模板状态，3 列宽、2 行高（设计 §2.4：取代统计那一格——操作员最先要知道的是模板还找不找得到）
+        {QLatin1String(PanelId::kTplStatus), 9, 6, 3, 2, true},
+        // 20261011 ZJH Q3-T3：统计改成隐藏，留在原格（勾出来与模板状态同格，自己拖开或换下模板状态）
+        {QLatin1String(PanelId::kStats),   9, 6, 3, 2, false},
         // 20260914 ZJH SPC 与参数缺省**不上屏**（bVisible=false）：它们今天是右栏的页签，
         // 摊平到网格上会把判定块与检查项挤小。现场要就自己在编辑器里勾出来——
         // 这也正是"隐藏而不是删除"这条设计的用处（见 PanelPlacement::bVisible 注释）
@@ -123,8 +127,19 @@ ScreenLayout ScreenLayout::defaultLayout() {
         {QLatin1String(PanelId::kHistory), 9, 4, 3, 4, false},
         // 20261005 ZJH BV 对位 P1-6a：对位面板同样缺省不上屏（没有对位工位的产线用不上）；出厂位置给右栏下 2 行，勾出来时自己拖开
         {QLatin1String(PanelId::kAlign),   9, 6, 3, 2, false},
+        // 20261011 ZJH Q3-T3：装配看板在检测出厂不上屏，出厂位置是整条右栏（装配出厂就是把它亮出来）
+        {QLatin1String(PanelId::kAsmBoard), 9, 0, 3, 8, false},
     };
     return layout;
+}
+
+ScreenLayout ScreenLayout::defaultAssemblyLayout() {
+    // 20261011 ZJH Q3-T3：从检测出厂出发——面板集合、隐藏面板的出厂位置都一样，换来换去不丢面板；
+    // 右栏三块（判定 / 检查项 / 模板状态）与统计藏起来，装配看板亮出来占满右栏
+    ScreenLayout layout = defaultLayout();
+    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) layout.setVisible(QLatin1String(szId), false);
+    layout.setVisible(QLatin1String(PanelId::kAsmBoard), true);
+    return layout;   // 20261011 ZJH 装配出厂
 }
 
 PanelPlacement* ScreenLayout::find(const QString& strId) {

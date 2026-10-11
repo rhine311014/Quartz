@@ -111,4 +111,31 @@ bool LayoutSet::save(const QString& strPath, QString* pErr) const {
     return true;
 }
 
+namespace {
+
+// 20261011 ZJH Q3-T3：一份布局与某套出厂一模一样——面板一样多、每块逐字段相同（位置、尺寸、显隐、种类、绑定）；
+// 面板顺序不论（读回时补齐的面板排在末尾，顺序不同不算人改过）
+bool sameAsFactory(const ScreenLayout& layout, const ScreenLayout& factory) {
+    if (layout.panels().size() != factory.panels().size()) return false;   // 20261011 ZJH 多了控件实例 / 少了面板：改过
+    for (const PanelPlacement& p : factory.panels()) {   // 20261011 ZJH 出厂的每一块都要原样在
+        const PanelPlacement* pMine = layout.find(p.strId);
+        if (!pMine || !(*pMine == p)) return false;   // 20261011 ZJH 没有它 / 挪过 / 改过显隐：改过
+    }
+    return true;   // 20261011 ZJH 一块不差
+}
+
+}   // namespace
+
+LayoutSet adaptLayoutSetToSolution(const LayoutSet& set, bool bAssembly) {
+    const ScreenLayout insp = ScreenLayout::defaultLayout();           // 20261011 ZJH 检测出厂
+    const ScreenLayout asmL = ScreenLayout::defaultAssemblyLayout();   // 20261011 ZJH 装配出厂
+    const ScreenLayout& from = bAssembly ? insp : asmL;   // 20261011 ZJH 这一方向要换掉的那套
+    const ScreenLayout& to = bAssembly ? asmL : insp;     // 20261011 ZJH 换成的那套
+    LayoutSet out = set;   // 20261011 ZJH 人改过的原样
+    for (const Screen s : {Screen::Operator, Screen::Engineer}) {   // 20261011 ZJH 两套画面各自看
+        if (sameAsFactory(set.layoutFor(s), from)) out.setLayout(s, to);
+    }
+    return out;
+}
+
 }

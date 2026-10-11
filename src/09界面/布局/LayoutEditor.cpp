@@ -208,7 +208,8 @@ LayoutEditor::LayoutEditor(const LayoutSet& current, Screen initial, QWidget* pP
     // 20260914 ZJH 这个按钮是整个编辑器的安全网：现场把屏幕拖成一团乱麻时，得有一条回得去的路，
     // 否则唯一的办法是找工程师删配置文件
     connect(pBtnReset, &QPushButton::clicked, this, [this] {
-        m_pCanvas->setLayout(ScreenLayout::defaultLayout());
+        // 20261011 ZJH Q3-T3：按方案类型取那一套出厂（有装配工位 = 装配出厂：看板占满右栏）
+        m_pCanvas->setLayout(m_bAssemblyDefault ? ScreenLayout::defaultAssemblyLayout() : ScreenLayout::defaultLayout());
         rebuildPanelList();
         m_pHint->setText(tr("已恢复出厂布局"));
     });

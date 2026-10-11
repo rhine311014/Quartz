@@ -119,6 +119,7 @@
 #include <QDir>   // 20260916 ZJH M8-T5
 #include <QMessageBox>
 #include <QTextStream>
+#include <algorithm>   // 20261011 ZJH Q3-T3：std::any_of（方案里有没有装配工位）
 #include <cstdio>
 #include <cstring>
 
@@ -2404,6 +2405,9 @@ int main(int argc, char* argv[]) {
             catalog.sources.insert(st.strName, window.knownSources(st.strName));
         }
         dlg.setCatalog(catalog);
+        // 20261011 ZJH Q3-T3：「恢复出厂布局」按方案类型取那一套
+        dlg.setAssemblyDefault(std::any_of(solution.stations.cbegin(), solution.stations.cend(),
+                                           [](const quartz::vision::StationDef& st) { return quartz::vision::isAssemblyStation(st); }));
         if (dlg.exec() != QDialog::Accepted) return;   // 取消：一个字都不改
         const quartz::ui::LayoutSet set = dlg.result();
         window.setLayoutSet(set);

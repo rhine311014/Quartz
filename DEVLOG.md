@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 19:18 - Q3-T3 两套出厂布局
+- **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`, `src/09界面/布局/LayoutSet.h/.cpp`, `src/09界面/布局/LayoutEditor.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestScreenLayout.cpp`, `src/tests/TestLayoutSet.cpp`
+- **修改类型**: 新增
+- **修改内容**: 新内建面板「装配看板」「模板状态」；检测出厂右下改模板状态（统计隐藏同格）；新装配出厂（看板占满右栏）；没被人改过的出厂布局随方案里有没有装配工位换成对应那套（两套画面各自看、不落盘）；编辑器「恢复出厂布局」按方案类型取
+- **关联功能**: Q3 生产 A 面（界面跟着方案变）
+
 ### 19:03 - Q3-T2 模板状态纯函数
 - **修改文件**: `src/09界面/模板制作/TemplateStatus.h/.cpp`（新）, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateStatus.cpp`（新）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

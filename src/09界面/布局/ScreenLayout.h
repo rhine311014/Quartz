@@ -79,6 +79,8 @@ constexpr const char* kAlarm   = "alarm";    // 20260915 ZJH M3-T5：报警面�
 constexpr const char* kLog     = "log";      // 20260915 ZJH M3-T5：日志面板（缺省不上屏）
 constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 NG 墙（缺省不上屏）
 constexpr const char* kAlign   = "align";    // 20261005 ZJH BV 对位 P1-6a：对位面板（每个 BV 工位的最近指令 / 结果 / 偏差 / 轮次 / 通信，缺省不上屏）
+constexpr const char* kAsmBoard  = "asmBoard";   // 20261011 ZJH Q3：装配看板（装配出厂占满右栏；检测出厂不上屏）
+constexpr const char* kTplStatus = "tplStatus";  // 20261011 ZJH Q3：模板状态（检测出厂右下，取代统计那一格）
 // 20260915 ZJH M8-T3 第三刀：可多实例的控件种类（id = 种类#序号）
 constexpr const char* kNumeric   = "numeric";    // 数值：一个检查项的当前值放大显示
 constexpr const char* kIndicator = "indicator";  // 指示灯：工位 / 某项的 OK-NG 大灯
@@ -107,6 +109,9 @@ public:
     // 20260914 ZJH 出厂布局：左边工位栏、中间画面、右边判定 + 检查项。与今天 QSplitter 那一版的比例一致，
     // 这样第一次打开编辑器的人看到的就是他熟悉的屏幕，改动是从"现状"出发而不是从一片空白出发
     static ScreenLayout defaultLayout();
+    // 20261011 ZJH Q3-T3：装配出厂布局——工位栏、画面同检测出厂，右栏整条是装配看板，判定 / 检查项 / 模板状态 / 统计隐藏。
+    // 面板集合与检测出厂一样（换来换去不丢面板）。方案里有装配工位时用它（adaptLayoutSetToSolution / 编辑器「恢复出厂布局」）
+    static ScreenLayout defaultAssemblyLayout();
 
     const QVector<PanelPlacement>& panels() const { return m_vecPanels; }
     // 20260914 ZJH 按 id 找。返回指针而不是下标：调用方拿到就改，不必再回头 operator[] 一次
