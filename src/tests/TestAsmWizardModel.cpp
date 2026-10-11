@@ -1,0 +1,319 @@
+// 20261011 ZJH Q2e-T5 新建装配工位向导的模型（设计 docs/superpowers/specs/2026-10-11-quartz-q2e-asm-wizard-design.md §4）。
+//
+// 为什么非测不可：
+//   · 每一步「能不能往下走」与原因是向导的骨架——没相机时还让点「生成主干」，用户会得到一个建不起来的工位和一句莫名其妙的报错；
+//   · 位置数滑块增减时已填的行必须保留：用户填好相机再拉一下滑块，填的东西没了，比没有向导还糟；
+//   · 标定行要说清哪些相机这样标不了（只拍目标的相机要标定板，Q9 / Q10）——否则用户以为「全部开始」坏了；
+//   · 试跑汇总是向导交给用户的验收数字，算错了就是骗人。
+#include <doctest/doctest.h>
+
+#include "AsmWizardModel.h"   // 被测
+#include "AsmTrunk.h"         // trunk 节点名、positionStationName
+#include <QDateTime>
+#include <algorithm>
+#include <string>
+
+using namespace quartz::assembly;
+using quartz::ui::AsmTrialRun;
+using quartz::ui::AsmTrialSummary;
+using quartz::ui::AsmWizardCalibKey;
+using quartz::ui::AsmWizardCalibRow;
+using quartz::ui::AsmWizardModel;
+
+namespace {
+
+// 20261011 ZJH 一个目录里某个选项（没有就停这条用例：不能对空指针取值）
+AsmChoice choiceIn(const QVector<AsmChoice>& vec, const QString& strId) {
+    const auto it = std::find_if(vec.cbegin(), vec.cend(), [&strId](const AsmChoice& c) { return c.strId == strId; });
+    REQUIRE_MESSAGE(it != vec.cend(), "目录里没有选项 " << strId.toStdString());
+    return *it;
+}
+
+// 20261011 ZJH 预览里一共几项（门 + 卡片）
+int previewItems(const AsmWizardModel& m) {
+    int n = 0;
+    for (const auto& col : m.previewColumns()) n += static_cast<int>(col.vecItems.size());
+    return n;
+}
+
+// 20261011 ZJH 预览里有没有某个节点
+bool previewHas(const AsmWizardModel& m, const QString& strNode) {
+    for (const auto& col : m.previewColumns()) {
+        for (const auto& it : col.vecItems) {
+            if (it.strNode == strNode) return true;
+        }
+    }
+    return false;
+}
+
+// 20261011 ZJH 一行标定（按标题找；没有就停）
+AsmWizardCalibRow calibRowOf(const QVector<AsmWizardCalibRow>& vec, const QString& strTitle) {
+    const auto it = std::find_if(vec.cbegin(), vec.cend(), [&strTitle](const AsmWizardCalibRow& r) { return r.strTitle == strTitle; });
+    REQUIRE_MESSAGE(it != vec.cend(), "标定表里没有行 " << strTitle.toStdString());
+    return *it;
+}
+
+// 20261011 ZJH 一个两台相机、没有通道、方案里已有「装配1」的空白新建
+AsmWizardModel freshModel() {
+    AsmWizardModel m;
+    m.reset({QStringLiteral("检测A"), QStringLiteral("装配1")}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    return m;
+}
+
+}   // namespace
+
+TEST_CASE("Q2e-T5 新建空白：缺省名跳过已有工位、缺省定义第一台相机两行、停在第 1 步；没相机时第 1 步走不下去且原因提「设备」") {
+    AsmWizardModel m = freshModel();
+    CHECK(m.name() == QStringLiteral("装配2"));
+    CHECK(m.step() == 1);
+    CHECK(m.reachedStep() == 1);
+    CHECK_FALSE(m.created());
+    REQUIRE(m.positionCount() == 2);
+    CHECK(m.def().vecPositions.at(0).strName == QStringLiteral("目标1"));
+    CHECK(m.def().vecPositions.at(1).strName == QStringLiteral("对象1"));
+    CHECK(m.def().vecPositions.at(0).strCamera == QStringLiteral("相机1"));
+    CHECK(m.triggerId() == QStringLiteral("manual"));
+    CHECK(m.motionId() == QStringLiteral("sim"));
+    QString strWhy;
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    AsmWizardModel none;
+    none.reset({}, {}, {});
+    CHECK_FALSE(none.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("设备")));
+}
+
+TEST_CASE("Q2e-T5 工位名：空名、撞名（已有工位 / 它的派生名）走不下去并说原因；建过之后不能改名") {
+    AsmWizardModel m;
+    m.reset({QStringLiteral("检测A"), QStringLiteral("装配5·目标1")}, {QStringLiteral("相机1")}, {});
+    QString strWhy;
+    m.setName(QStringLiteral("   "));
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    m.setName(QStringLiteral("检测A"));
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("检测A")));
+    m.setName(QStringLiteral("装配5"));
+    CHECK_FALSE(m.canAdvance(1, &strWhy));   // 20261011 ZJH 「装配5·目标1」已在方案里：建起来位置工位名会撞
+    m.setName(QStringLiteral("  贴片 ") );
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    CHECK(m.name() == QStringLiteral("贴片"));   // 20261011 ZJH 去掉首尾空白
+    m.markCreated(QStringLiteral("贴片"));
+    m.setName(QStringLiteral("别的名字"));
+    CHECK(m.name() == QStringLiteral("贴片"));   // 20261011 ZJH 名字进了位置工位名与标定目录：建了就不改（Q2e-R8）
+}
+
+TEST_CASE("Q2e-T5 位置数夹在 1–16；加行按点号起名（目标2 / 对象2 …、相机按点轮换），减行从尾部减；已填的行保留") {
+    AsmWizardModel m = freshModel();
+    REQUIRE(m.positionCount() == 2);   // 20261011 ZJH 下面按下标取行：先判长度（Debug 下越界弹框挂住进程）
+    AsmPosition p0 = m.def().vecPositions.at(0);
+    p0.strCamera = QStringLiteral("相机2");   // 20261011 ZJH 用户改过第一行的相机
+    m.setPosition(0, p0);
+    m.setPositionCount(4);
+    REQUIRE(m.positionCount() == 4);
+    CHECK(m.def().vecPositions.at(0).strCamera == QStringLiteral("相机2"));   // 20261011 ZJH 已填的保留
+    CHECK(m.def().vecPositions.at(2).strName == QStringLiteral("目标2"));
+    CHECK(m.def().vecPositions.at(2).eRole == AsmRole::Target);
+    CHECK(m.def().vecPositions.at(2).nPoint == 2);
+    CHECK(m.def().vecPositions.at(3).strName == QStringLiteral("对象2"));
+    CHECK(m.def().vecPositions.at(3).eRole == AsmRole::Object);
+    CHECK(m.def().vecPositions.at(3).strCamera == QStringLiteral("相机2"));   // 20261011 ZJH 点 2 → 第二台相机
+    QString strWhy;
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    m.setPositionCount(3);   // 20261011 ZJH 单数：点 2 缺对象位置
+    CHECK(m.positionCount() == 3);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("点 2")));
+    m.setPositionCount(99);
+    CHECK(m.positionCount() == kAsmMaxPositions);
+    m.setPositionCount(0);
+    REQUIRE(m.positionCount() == 1);
+    CHECK(m.def().vecPositions.at(0).strCamera == QStringLiteral("相机2"));   // 20261011 ZJH 一路增减，第一行还是用户填的
+    // 20261011 ZJH 用户把一行改成了「目标2」：再加行时不撞名
+    m.setPositionCount(2);
+    REQUIRE(m.positionCount() == 2);
+    AsmPosition p1 = m.def().vecPositions.at(1);
+    p1.strName = QStringLiteral("目标2");
+    m.setPosition(1, p1);
+    m.setPositionCount(3);
+    REQUIRE(m.positionCount() == 3);
+    CHECK(m.def().vecPositions.at(2).strName != QStringLiteral("目标2"));
+}
+
+TEST_CASE("Q2e-T5 步骤：没建不能去第 2 步；建了之后能来回点走到过的步骤；标定没做也能往下走；试跑过才能完成") {
+    AsmWizardModel m = freshModel();
+    QString strWhy;
+    CHECK_FALSE(m.goTo(2));   // 20261011 ZJH 还没建
+    CHECK(m.step() == 1);
+    m.markCreated(m.name());
+    CHECK(m.created());
+    CHECK(m.createdName() == QStringLiteral("装配2"));
+    CHECK(m.goTo(2));
+    CHECK(m.goTo(3));
+    CHECK(m.canAdvance(3, &strWhy));   // 20261011 ZJH 标定可以先不做
+    CHECK(m.goTo(4));
+    CHECK(m.reachedStep() == 4);
+    CHECK(m.goTo(1));                 // 20261011 ZJH 回去改
+    CHECK(m.step() == 1);
+    CHECK(m.goTo(3));                 // 20261011 ZJH 走到过的可以直接点回去
+    CHECK_FALSE(m.goTo(5));
+    CHECK_FALSE(m.goTo(0));
+    CHECK_FALSE(m.canFinish(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("试跑")));
+    AsmTrialRun r;
+    r.bOk = true;
+    m.addTrialRun(r);
+    CHECK(m.canFinish(&strWhy));
+    m.clearTrial();
+    CHECK_FALSE(m.canFinish(&strWhy));
+}
+
+TEST_CASE("Q2e-T5 工步预览：关闭环少两项、复检随第 1 步勾选；可选工段开关（闭环可点、复检只显示）") {
+    AsmWizardModel m = freshModel();
+    const int nAll = previewItems(m);
+    CHECK(previewHas(m, trunk::kLoop));
+    m.setLoop(false);
+    CHECK(previewItems(m) == nAll - 2);
+    CHECK_FALSE(previewHas(m, trunk::kLoop));
+    CHECK_FALSE(previewHas(m, trunk::kGateLoop));
+    CHECK_FALSE(m.def().sections.bLoop);
+    m.setRecheck(false);
+    CHECK(previewItems(m) == nAll - 4);
+    CHECK_FALSE(previewHas(m, trunk::kRecheck));
+    const auto vecSec = m.sections();
+    REQUIRE(vecSec.size() == 2);
+    CHECK(vecSec.at(0).eSection == AsmSection::Loop);
+    CHECK_FALSE(vecSec.at(0).bOn);
+    CHECK(vecSec.at(0).bEditable);
+    CHECK(vecSec.at(1).eSection == AsmSection::Recheck);
+    CHECK_FALSE(vecSec.at(1).bOn);
+    CHECK_FALSE(vecSec.at(1).bEditable);   // 20261011 ZJH 复检随第 1 步的「复检」芯片
+    m.setLoop(true);
+    m.setRecheck(true);
+    CHECK(previewItems(m) == nAll);
+}
+
+TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残差 µm）/ 未做；同相机的目标随对象；只拍目标的相机标「要标定板（Q9 / Q10）」；旋转中心随平台标定；手眼标定灰（Q9）") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(4);   // 20261011 ZJH 相机1：目标1、对象1；相机2：目标2、对象2
+    REQUIRE(m.positionCount() == 4);
+    AsmPosition p3 = m.def().vecPositions.at(3);
+    p3.strCamera = QStringLiteral("相机1");   // 20261011 ZJH 对象2 也挂到相机1：相机2 只拍目标
+    m.setPosition(3, p3);
+    AsmWizardCalibKey k;
+    k.strCamera = QStringLiteral("相机1");
+    k.eRole = AsmRole::Object;
+    k.dMaxResidualMm = 0.0032;
+    k.nTsMs = QDateTime(QDate(2026, 10, 11), QTime(16, 40)).toMSecsSinceEpoch();
+    const QVector<AsmWizardCalibRow> rows = m.calibRows({k});
+    const AsmWizardCalibRow obj1 = calibRowOf(rows, QStringLiteral("相机1 · 对象"));
+    CHECK(obj1.bDone);
+    CHECK(obj1.bCanCalib);
+    CHECK(obj1.strStatus.contains(QStringLiteral("3.2")));
+    CHECK(obj1.strStatus.contains(QStringLiteral("µm")));
+    const AsmWizardCalibRow tgt1 = calibRowOf(rows, QStringLiteral("相机1 · 目标"));
+    CHECK_FALSE(tgt1.bDone);
+    CHECK(tgt1.bCanCalib);   // 20261011 ZJH 同一台相机管对象：目标随对象一起标
+    const AsmWizardCalibRow tgt2 = calibRowOf(rows, QStringLiteral("相机2 · 目标"));
+    CHECK_FALSE(tgt2.bCanCalib);
+    CHECK(tgt2.strStatus.contains(QStringLiteral("标定板")));
+    CHECK(tgt2.strStatus.contains(QStringLiteral("Q9")));
+    CHECK(tgt2.strStatus.contains(QStringLiteral("Q10")));
+    const AsmWizardCalibRow rot = calibRowOf(rows, QStringLiteral("旋转中心"));
+    CHECK(rot.bDone);   // 20261011 ZJH 管对象的相机都标过了：随平台标定一起出
+    const AsmWizardCalibRow he = calibRowOf(rows, QStringLiteral("手眼标定"));
+    CHECK_FALSE(he.bCanCalib);
+    CHECK(he.strStatus.contains(QStringLiteral("Q9")));
+    // 20261011 ZJH 什么都没标：对象行未做、旋转中心未做
+    const QVector<AsmWizardCalibRow> none = m.calibRows({});
+    CHECK_FALSE(calibRowOf(none, QStringLiteral("相机1 · 对象")).bDone);
+    CHECK_FALSE(calibRowOf(none, QStringLiteral("旋转中心")).bDone);
+}
+
+TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差取绝对值、不过的原因带第几次") {
+    QVector<AsmTrialRun> vec;
+    AsmTrialRun a;
+    a.bOk = true;
+    a.dMs = 100.0;
+    a.bHasDev = true;
+    a.dev.dX = 0.010;
+    a.dev.dY = -0.030;
+    a.dev.dDeg = 0.02;
+    AsmTrialRun b;
+    b.bOk = false;
+    b.dMs = 300.0;
+    b.strErr = QStringLiteral("对象1 没找到 Mark");
+    AsmTrialRun c;
+    c.bOk = true;
+    c.dMs = 200.0;
+    c.bHasDev = true;
+    c.dev.dX = -0.020;
+    c.dev.dY = 0.010;
+    c.dev.dDeg = -0.05;
+    vec << a << b << c;
+    const AsmTrialSummary s = quartz::ui::asmTrialSummary(vec);
+    CHECK(s.nRuns == 3);
+    CHECK(s.nPassed == 2);
+    CHECK(s.dAvgMs == doctest::Approx(200.0));
+    CHECK(s.dMaxAbsX == doctest::Approx(0.020));
+    CHECK(s.dMaxAbsY == doctest::Approx(0.030));
+    CHECK(s.dMaxAbsDeg == doctest::Approx(0.05));
+    REQUIRE(s.lstFailures.size() == 1);
+    CHECK(s.lstFailures.first().contains(QStringLiteral("2")));
+    CHECK(s.lstFailures.first().contains(QStringLiteral("对象1 没找到 Mark")));
+    const QString strText = quartz::ui::asmTrialSummaryText(s);
+    CHECK(strText.contains(QStringLiteral("3")));
+    CHECK(strText.contains(QStringLiteral("2")));
+    const AsmTrialSummary empty = quartz::ui::asmTrialSummary({});
+    CHECK(empty.nRuns == 0);
+    CHECK(empty.dAvgMs == doctest::Approx(0.0));
+}
+
+TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 一键调优不可用且带出处；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
+    AsmWizardModel m = freshModel();
+    CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
+    CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).strWhyNot.contains(QStringLiteral("Q4")));
+    CHECK(choiceIn(m.mountChoices(), QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
+    const AsmChoice tune = m.autoTuneChoice();
+    CHECK_FALSE(tune.bAvailable);
+    CHECK(tune.strWhyNot.contains(QStringLiteral("Q5")));
+    CHECK_FALSE(choiceIn(m.triggerChoices(), QStringLiteral("plc")).bAvailable);
+    QString strWhy;
+    CHECK_FALSE(m.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));   // 20261011 ZJH 方案里没有通道
+    CHECK(strWhy.contains(QStringLiteral("通道")));
+    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QString(), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("Q13")));
+    CHECK(m.triggerId() == QStringLiteral("manual"));
+    // 20261011 ZJH 有通道的方案：PLC 触发与运动都能选，写进草稿；换回手动 / 仿真关掉
+    AsmWizardModel p;
+    p.reset({}, {QStringLiteral("相机1")}, {QStringLiteral("PLC1")});
+    CHECK(p.motionId() == QStringLiteral("plc"));   // 20261011 ZJH 有通道时缺省运动走 PLC
+    CHECK(choiceIn(p.triggerChoices(), QStringLiteral("plc")).bAvailable);
+    REQUIRE(p.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));
+    CHECK(p.def().plc.bEnabled);
+    CHECK(p.def().plc.strChannel == QStringLiteral("PLC1"));
+    CHECK(p.triggerId() == QStringLiteral("plc"));
+    REQUIRE(p.setTrigger(QStringLiteral("manual"), QString(), &strWhy));
+    CHECK_FALSE(p.def().plc.bEnabled);
+    REQUIRE(p.setMotion(QStringLiteral("sim"), QString(), &strWhy));
+    CHECK(p.def().motion.eKind == AsmMotionKind::Sim);
+    CHECK_FALSE(p.setMotion(QStringLiteral("plc"), QStringLiteral("没有这个通道"), &strWhy));   // 20261011 ZJH 通道不在方案里
+    CHECK(p.def().motion.eKind == AsmMotionKind::Sim);
+    REQUIRE(p.setMotion(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));
+    CHECK(p.def().motion.eKind == AsmMotionKind::Plc);
+    CHECK(p.def().motion.strChannel == QStringLiteral("PLC1"));
+}
+
+TEST_CASE("Q2e-T5 宿主读回方案里那份定义（带位置工位名）：草稿换成它，步骤与名字不动") {
+    AsmWizardModel m = freshModel();
+    REQUIRE(m.positionCount() == 2);
+    m.markCreated(m.name());
+    REQUIRE(m.goTo(2));
+    AssemblyDef d = m.def();
+    for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(m.name(), p.strName);
+    d.sections.bLoop = false;
+    m.setDef(d);
+    CHECK(m.def().vecPositions.at(0).strStation == positionStationName(QStringLiteral("装配2"), QStringLiteral("目标1")));
+    CHECK_FALSE(m.def().sections.bLoop);
+    CHECK(m.step() == 2);
+    CHECK(m.name() == QStringLiteral("装配2"));
+}

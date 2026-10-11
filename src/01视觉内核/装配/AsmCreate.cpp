@@ -63,14 +63,20 @@ QString settingsText(const AssemblyDef& def) {
 }   // namespace
 
 QString nextAssemblyName(const vision::Solution& sol) {
+    QStringList lst;   // 20261011 ZJH 方案里的工位名
+    for (const vision::StationDef& st : sol.stations) lst << st.strName;
+    return nextAssemblyName(lst);   // 20261011 ZJH Q2e-T5 规则只写一份
+}
+
+QString nextAssemblyName(const QStringList& lstStations) {
     // 20261011 ZJH 从 1 往上找第一个没被占的：同名工位占，「<名>·」起头的工位也占（位置工位 / 记录工位名由它派生，留着的旧工位会撞）
     for (int n = 1;; ++n) {
         const QString strName = QStringLiteral("装配%1").arg(n);   // i18n: skip（工位名是数据）
         const QString strPrefix = strName + QStringLiteral("·");    // i18n: skip（工位名分隔符是数据）
         bool bTaken = false;   // 20261011 ZJH 这个名字被占了没有
-        for (const vision::StationDef& st : sol.stations) {
+        for (const QString& strSt : lstStations) {
             // 20261011 ZJH 同名，或是它名下派生的名字：占
-            if (st.strName == strName || st.strName.startsWith(strPrefix)) {
+            if (strSt == strName || strSt.startsWith(strPrefix)) {
                 bTaken = true;
                 break;
             }
@@ -155,7 +161,7 @@ bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStri
     }
     pSol->markDirty();   // 20261011 ZJH 方案改过
     // 20261011 ZJH 记审计：删了哪些工位
-    foundation::Audit::record(QStringLiteral("删除装配工位/%1").arg(strName), lstRemoved.join(QStringLiteral("、")), QStringLiteral("已删除"));   // i18n: skip（审计照旧中文）
+    foundation::Audit::record(QStringLiteral("删除装配工位/%1").arg(strName), lstRemoved.join(QStringLiteral("、")), QStringLiteral("已删除（标定目录留着，重建同名工位时读回）"));   // i18n: skip（审计照旧中文；设计 §2.2）
     if (pRemoved) *pRemoved = lstRemoved;   // 20261011 ZJH 交回删掉的工位名
     return true;                            // 20261011 ZJH 成功
 }

@@ -738,6 +738,8 @@ add_executable(quartz_tests
     TestAsmAssembler.cpp
     # 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（四列与门标题、卡片状态与逐行细节、最近结果、追踪列表与时间轴）
     TestAsmBoardRows.cpp
+    # 20261011 ZJH Q2e-T5 向导模型（缺省、每步能不能往下走与原因、位置数增减保留已填、工步预览与可选工段、标定行、试跑汇总、选项出处）
+    TestAsmWizardModel.cpp
     # 20261010 ZJH Q1-13 装配界面冒烟（子进程 --asm-ui-child：调机态换格、点卡片选中节点、全流程追踪、忙时按钮灰、工位切换、主干锁定）
     TestAsmUi.cpp
     # 20261010 ZJH Q1-15 演示方案 recipes/demo_assembly.json（与生成器一致、能装、一轮全流程收敛）

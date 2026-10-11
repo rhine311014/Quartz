@@ -24,6 +24,8 @@ struct AsmChoice {
 
 // 20261011 ZJH 缺省工位名：「装配1」「装配2」…（不撞方案里任何工位名）
 QString nextAssemblyName(const vision::Solution& sol);
+// 20261011 ZJH Q2e-T5 同上，只给工位名（界面的向导手上没有方案对象）
+QString nextAssemblyName(const QStringList& lstStations);
 // 20261011 ZJH 缺省定义：第一台相机两行（目标1、对象1，点 1）；有通道时运动走 PLC（第一个通道）否则仿真；触发缺省手动（PLC 命令字关）。
 // 没有相机时位置表空（向导第 1 步据此说「先加相机」）
 AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList& lstChannels);

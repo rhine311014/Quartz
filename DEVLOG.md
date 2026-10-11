@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 16:43 - Q2e-T5 向导模型与钩子
+- **修改文件**: `src/09界面/装配/AsmWizardHooks.h`（新）, `src/09界面/装配/AsmWizardModel.h/.cpp`（新）, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmWizardModel.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 向导与组合根之间的钩子（新建 / 删除 / 改设置 / 改卡槽 / 读回定义 / 工位与相机与通道名 / 发动作与状态 / 标定键 / 跳模板页 / 权限）；向导模型（纯逻辑）：四步走法（没相机第 1 步走不下去并指「设备」、没建不能去第 2 步、走到过的随时点回、试跑过才能完成）、工位名查空名与撞名（含派生名）且建后锁名、位置数 1–16 增减保留已填行（新行按点号起名、相机按点轮换、改过名不撞）、触发与运动选项（PLC 要方案里有的通道，不可用的拒并说出处）、工步预览与可选工段、标定行（只拍目标的相机要标定板 Q9 / Q10、旋转中心随平台标定、手眼标定 Q9）、试跑汇总；nextAssemblyName 加按工位名列表的重载；删除装配工位的审计写明标定目录留着
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 16:32 - Q2e-T4 组合根新建删除改设置
 - **修改文件**: `src/10应用/AssemblyAssembler.h/.cpp`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmCreate.cpp`
 - **修改类型**: 新增
