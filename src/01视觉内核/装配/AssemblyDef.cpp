@@ -470,6 +470,12 @@ bool AssemblyDef::validate(QString* pErr) const {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂的拍照位置「%2」不在位置表里").arg(s.strName, s.strPosition));
         }
         // 20261011 ZJH Q2a 评审 I5：贴后质检（阶段 4）只在复检时跑，复检只拍对象位置——挂在目标位置上永远不跑，直接拒并说清
+        // 20261011 ZJH Q2e 评审 I1：贴后质检卡槽只在复检时跑——没生成复检段它就永远不跑、也不报错（以为在做质检，其实没做）。
+        // 向导关复检、阶段板往阶段 4 挂卡槽都过这里：当场拒、点名卡槽、说怎么办
+        if (s.nStage == 4 && !sections.bRecheck) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在贴后质检（阶段 4）：这个工位没生成复检段，它永远跑不了——在向导第 1 步勾回「复检」，或先摘掉它")
+                                  .arg(s.strName));
+        }
         if (s.nStage == 4 && pPos->eRole == AsmRole::Target) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）")
                                   .arg(s.strName, s.strPosition));

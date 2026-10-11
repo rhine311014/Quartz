@@ -1,5 +1,7 @@
 #include "EditorToolBar.h"
 
+#include <QFontMetrics>   // 20261011 ZJH Q2e 评审 B-I1：入口上的长工位名中间省略
+
 #include "Theme.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：快捷键与提示里的按键都从这张表取
 #include "ElidedChip.h"   // 20260927 ZJH ③ P3：「真发已开」芯片（文字会变长，要能省略）
@@ -349,8 +351,12 @@ void EditorToolBar::setEmbedded(bool bEmbedded) {
 
 void EditorToolBar::setNewAssemblyEntry(bool bVisible, const QString& strResume) {
     if (!m_pBtnNewAsm) return;
-    // 20261011 ZJH 有进行中的向导：点了接着做
-    m_pBtnNewAsm->setText(strResume.isEmpty() ? tr("＋ 新建装配工位") : tr("装配向导：%1").arg(strResume));
+    // 20261011 ZJH 有进行中的向导：点了接着做。20261011 ZJH Q2e 评审 B-I1：工位名可长到 40 字，按钮不省略会抬高工具条最小宽、
+    // 把窗口撑出屏幕（无边框全屏的老坑）——名字中间省略到约 10 个字宽，全名放悬停里
+    const QString strShown = QFontMetrics(m_pBtnNewAsm->font()).elidedText(strResume, Qt::ElideMiddle, 160);   // 20261011 ZJH 按钮上显示的名字
+    m_pBtnNewAsm->setText(strResume.isEmpty() ? tr("＋ 新建装配工位") : tr("装配向导：%1").arg(strShown));
+    m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台")
+                                                 : tr("接着做装配工位「%1」的向导").arg(strResume));
     m_pBtnNewAsm->setVisible(bVisible);
 }
 

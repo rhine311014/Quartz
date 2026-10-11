@@ -112,5 +112,8 @@ bool createAssembly(vision::Solution* pSol, const QString& strName, const assemb
 bool removeAssembly(vision::Solution* pSol, const QString& strName, const AssemblyAssembler* pAsm, const AsmTableApplyHooks& hooks, QString* pErr);
 bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
                       const AsmTableApplyHooks& hooks, QString* pErr);
+// 20261011 ZJH Q2e 评审 I2：方案 comm 段里能做字读写的通道名（向导「PLC · 通用映射」触发与「PLC」运动输出的候选）。
+// ASCII 模板协议只收发文本、不能读写寄存器，不列；没写协议按缺省 modbusTcp；名字去首尾空白、空名跳过（同 CommConfig）
+QStringList asmWordChannels(const QJsonObject& comm);
 
 }   // namespace quartz::app

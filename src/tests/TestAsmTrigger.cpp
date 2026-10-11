@@ -644,3 +644,52 @@ TEST_CASE("Q2e-T2 PLC 握手：没生成闭环段时命令 5 回 4 / 16（工位
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
 }
+
+namespace {
+
+// 20261011 ZJH Q2e 评审 S1：全流程里该跑的工步都自报 ok、闭环给了轴位与次数的回复标量（bResidual = 复检也给残差）
+QHash<QString, QVariantList> fullOkScalars(const AssemblyDef& def, bool bResidual) {
+    QHash<QString, QVariantList> sc;
+    for (const AsmTrunkStep& st : trunkSteps(def)) {
+        if (st.bGate || st.nStage == 0 || !st.vecActions.contains(AsmAction::Full)) continue;   // 20261011 ZJH 门与头节点不出 ok
+        sc.insert(st.strNode + QStringLiteral(".ok"), v(true));
+    }
+    sc.insert(trunk::kLoop + QStringLiteral(".axisX"), v(1.0));
+    sc.insert(trunk::kLoop + QStringLiteral(".axisY"), v(2.0));
+    sc.insert(trunk::kLoop + QStringLiteral(".axisD"), v(0.5));
+    sc.insert(trunk::kLoop + QStringLiteral(".loops"), v(2));
+    if (bResidual) {
+        sc.insert(trunk::kRecheck + QStringLiteral(".dX"), v(0.001));
+        sc.insert(trunk::kRecheck + QStringLiteral(".dY"), v(0.002));
+        sc.insert(trunk::kRecheck + QStringLiteral(".dD"), v(0.003));
+    }
+    return sc;
+}
+
+}   // namespace
+
+TEST_CASE("Q2e 评审 S1 中枢：没生成复检段的全流程——闭环给了轴位就回 OK（不要残差）；生成了复检段的全流程照旧要残差") {
+    AsmSections sec;
+    sec.bRecheck = false;
+    HubRig rig(sec);
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, fullOkScalars(rig.pRt->def(), false), true);
+    const AsmCompletion c = rig.pHub->last();
+    CHECK_MESSAGE(c.bOk, c.strErr.toStdString());
+    CHECK(c.eErr == AsmErr::None);
+    CHECK(c.bHasAxis);
+    CHECK_FALSE(c.bHasDev);   // 20261011 ZJH 没复检：没有残差（PLC 结果块的残差字写零）
+    CHECK(c.nLoops == 2);
+    // 20261011 ZJH 两段都生成：缺残差照旧不回 OK（Q1 评审 C2 的口径不变）；给了残差就 OK
+    HubRig rig2;
+    REQUIRE(rig2.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig2.port.reply(RunOutcome::Done, fullOkScalars(rig2.pRt->def(), false), true);
+    CHECK_FALSE(rig2.pHub->last().bOk);
+    CHECK(rig2.pHub->last().strErr.contains(trunk::kRecheck));
+    REQUIRE(rig2.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig2.port.reply(RunOutcome::Done, fullOkScalars(rig2.pRt->def(), true), true);
+    CHECK_MESSAGE(rig2.pHub->last().bOk, rig2.pHub->last().strErr.toStdString());
+}

@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 17:54 - Q2e 整分支评审修正
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.cpp`, `AssemblyDef.cpp`, `AsmCreate.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `AsmWizardModel.h/.cpp`, `AsmWizardHooks.h`, `src/09界面/编辑器/EditorToolBar.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmTrigger` / `TestAsmCreate` / `TestAsmAssembler` / `TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: 两位评审员 2 严重 + 8 重要修掉：有闭环没复检的全流程不再一律要残差；复检段没生成时拒挂贴后质检卡槽；向导通道只列能字读写的（ASCII 不列）；试跑改成每次拍目标 → 拍对象 → 计算三发、按请求号等完成、发不出去不算一次；向导的设置与方案一样就不应用（不重装）；位置表与下拉没变不整张重摆；第 2–4 步按方案里现行那份摆；入口与删除按钮上的长工位名中间省略；补用例缺口（新建挂卡槽失败逐字节不变、去掉卡槽的告警、页面级标定与试跑等待回路、忙时留着自己生效）。译文 6382 / 0 / 0
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 17:24 - Q2e-T8 译文与术语
 - **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/09界面/装配/AsmWizardPage.h/.cpp`
 - **修改类型**: 修改

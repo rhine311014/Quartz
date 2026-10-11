@@ -77,6 +77,14 @@ public:
     bool pressDelete();                                    // 按「删除这个工位」（第一下待确认、3 秒内再按才删）
     bool deleteArmed() const;                              // 「删除」正待确认
     bool pressLeave();                                     // 按「回工作台」
+    // 20261011 ZJH Q2e 评审修正的用例口子
+    bool pressStep(int nStep);                             // 点一个步骤签
+    QWidget* positionCellWidget(int nRow, int nCol) const; // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
+    bool setNameUi(const QString& strName);                // 在工位名框里打字
+    bool setTrialCountUi(int n);                           // 改试跑次数
+    bool pressTrial();                                     // 按「试跑」
+    bool pressCalibStart();                                // 按「全部开始」
+    QString trialSummaryText() const;                      // 试跑汇总全文
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
@@ -121,7 +129,9 @@ private:
     void editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn);   // 改一行（单元格回调用：只改模型、不重摆）
     void refreshCalibGate();                 // 「全部开始」的可用与原因
     void refreshTrialGate();                 // 「试跑」「完成」的可用与原因
-    void fireNextTrial();                    // 发下一次试跑的「计算」
+    void startTrialRun();                    // 20261011 ZJH Q2e 评审 B-S1：开始一次试跑（从「拍目标」起）
+    void firePhase();                        // 20261011 ZJH 发这一次试跑当前这一发（拍目标 / 拍对象 / 计算）
+    void finishTrialRun(const AsmTrialRun& run);   // 20261011 ZJH 记下一次试跑，接着下一次或收尾
     void onPoll();                           // 轮询：在等完成就等，否则刷门
     void doSolutionChanged();                // solutionChanged 推到下一拍之后真去做
     QPushButton* nextButton() const;         // 当前步的「下一步」（第 4 步没有）
@@ -192,13 +202,17 @@ private:
     bool m_bApplyPending = false;            // 有没应用的改动
     bool m_bReloadQueued = false;            // solutionChanged 已排到下一拍
     QString m_strBoardKey;                   // 阶段板上次摆的「工位名 + 定义」（没变不重排卡片）
-    int m_nTableRows = -1;                   // 表格此刻摆了几行（变了才重摆）
+    QVector<assembly::AsmPosition> m_vecTableRows;   // 20261011 ZJH Q2e 评审 B-I3：表格此刻显示的行（名 / 相机 / 用途 / 点号没变就不整张重摆）
+    QStringList m_lstTableCameras;                    // 20261011 ZJH 表格此刻相机下拉的候选（变了才重摆）
+    assembly::AssemblyDef m_defApplied;               // 20261011 ZJH Q2e 评审 B-I5：方案里现行那份（第 2–4 步按它摆：草稿没生效前不动阶段板与标定表）
 
     // ---- 标定 / 试跑的进行状态 ----
     enum class Busy { None, Calib, Trial };
     Busy m_eBusy = Busy::None;               // 此刻在等哪种完成
-    quint64 m_nLastReq = 0;                  // 发之前最近一次完成的请求号（变了 = 这一次完成了）
-    qint64 m_nSentMs = 0;                    // 这一次发出的时刻（墙钟毫秒）
+    quint64 m_nWaitReq = 0;                  // 20261011 ZJH Q2e 评审 B-M5：在等的那一发的请求号（最近一次完成的请求号 == 它 = 完成了）
+    qint64 m_nSentMs = 0;                    // 这一发发出的时刻（墙钟毫秒）
+    qint64 m_nRunStartMs = 0;                // 20261011 ZJH 这一次试跑开始的时刻（用时从拍目标算到计算完成）
+    int m_nTrialPhase = 0;                   // 20261011 ZJH 这一次试跑走到第几发：0 拍目标 / 1 拍对象 / 2 计算
     int m_nTrialLeft = 0;                    // 试跑还剩几次
 };
 

@@ -347,3 +347,55 @@ TEST_CASE("Q2e-T7 向导新建的装配工位整份重装之后能发动作：�
     INFO("装配1：", c1.strErr.toStdString());
     CHECK(c1.bOk);
 }
+
+TEST_CASE("Q2e 评审 I2 向导的通道名只列能字读写的：ASCII 模板通道不列（缺省协议 Modbus TCP 照列），名字去首尾空白、空名跳过") {
+    const QJsonObject comm{{QStringLiteral("channels"), QJsonArray{
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("扫码")}, {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("ascii")}}}},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("PLC1")}, {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("mc3e")}}}},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral(" PLC2 ")}},   // 20261011 ZJH 没写协议 = 缺省 modbusTcp
+        QJsonObject{{QStringLiteral("name"), QString()}, {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}}}}}}};
+    CHECK(quartz::app::asmWordChannels(comm) == QStringList{QStringLiteral("PLC1"), QStringLiteral("PLC2")});
+    CHECK(quartz::app::asmWordChannels(QJsonObject()).isEmpty());
+}
+
+TEST_CASE("Q2e 评审 I3 改设置删掉挂着卡槽的位置：卡槽跟着去掉，组合根把它作为告警交出（方案已改、照样重装与收尾）") {
+    Solution sol = Solution::makeEmpty(QStringLiteral("改设置告警"));
+    for (int k = 1; k <= 2; ++k) sol.cameras.insert(QStringLiteral("相机%1").arg(k), QJsonObject());
+    AssemblyDef d = defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    AsmPosition t2;   // 20261011 ZJH 第二个点（相机2）
+    t2.strName = QStringLiteral("目标2");
+    t2.strCamera = QStringLiteral("相机2");
+    t2.eRole = AsmRole::Target;
+    t2.nPoint = 2;
+    AsmPosition o2 = t2;
+    o2.strName = QStringLiteral("对象2");
+    o2.eRole = AsmRole::Object;
+    d.vecPositions << t2 << o2;
+    AsmSlot s;   // 20261011 ZJH 挂在对象2 上
+    s.strName = QStringLiteral("读码");
+    s.nStage = 1;
+    s.strPosition = QStringLiteral("对象2");
+    s.strToolType = QStringLiteral("DataCode");
+    s.eMode = AsmSlotMode::Record;
+    d.vecSlots << s;
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(createAssemblyStation(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    AssemblyDef wiz;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &wiz, &strErr));
+    REQUIRE(wiz.vecPositions.size() == 4);
+    wiz.vecPositions.resize(2);   // 20261011 ZJH 向导把位置数拉回 2：点 2 两行没了
+    int nReassemble = 0;
+    int nAfter = 0;
+    quartz::app::AsmTableApplyHooks hooks;
+    hooks.fnReassemble = [&](QString*) { ++nReassemble; return true; };
+    hooks.fnAfter = [&] { ++nAfter; };
+    REQUIRE_MESSAGE(quartz::app::applyAssemblyDef(&sol, QStringLiteral("装配1"), wiz, nullptr, hooks, &strErr), strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("读码")));   // 20261011 ZJH 告警点名去掉的卡槽
+    CHECK(nReassemble == 1);
+    CHECK(nAfter == 1);
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.vecSlots.isEmpty());
+    CHECK(got.vecPositions.size() == 2);
+}

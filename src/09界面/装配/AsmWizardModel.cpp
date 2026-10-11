@@ -260,7 +260,9 @@ QVector<AsmWizardSection> AsmWizardModel::sections() const {
     return {loop, recheck};   // 20261011 ZJH 交回
 }
 
-QVector<AsmWizardCalibRow> AsmWizardModel::calibRows(const QVector<AsmWizardCalibKey>& vecHave) const {
+QVector<AsmWizardCalibRow> AsmWizardModel::calibRows(const QVector<AsmWizardCalibKey>& vecHave) const { return calibRowsOf(m_def, vecHave); }
+
+QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyDef& def, const QVector<AsmWizardCalibKey>& vecHave) {
     // 20261011 ZJH 某台相机某个用途有没有标定
     auto have = [&vecHave](const QString& strCam, assembly::AsmRole eRole) -> const AsmWizardCalibKey* {
         for (const AsmWizardCalibKey& k : vecHave) {
@@ -269,12 +271,12 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRows(const QVector<AsmWizardCali
         return nullptr;
     };
     // 20261011 ZJH 这台相机有没有这个用途的位置
-    auto hasRole = [this](const QString& strCam, assembly::AsmRole eRole) {
-        return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(),
+    auto hasRole = [&def](const QString& strCam, assembly::AsmRole eRole) {
+        return std::any_of(def.vecPositions.cbegin(), def.vecPositions.cend(),
                            [&](const assembly::AsmPosition& p) { return p.strCamera == strCam && p.eRole == eRole; });
     };
     QStringList lstCams;   // 20261011 ZJH 相机（位置表顺序、去重）
-    for (const assembly::AsmPosition& p : m_def.vecPositions) {
+    for (const assembly::AsmPosition& p : def.vecPositions) {
         if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
     }
     QVector<AsmWizardCalibRow> rows;   // 20261011 ZJH 交回的行

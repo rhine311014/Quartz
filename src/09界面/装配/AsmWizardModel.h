@@ -111,7 +111,9 @@ public:
     QVector<AsmWizardSection> sections() const;        // 可选工段（闭环、复检）
 
     // ---- 第 3 步 ----
-    QVector<AsmWizardCalibRow> calibRows(const QVector<AsmWizardCalibKey>& vecHave) const;
+    QVector<AsmWizardCalibRow> calibRows(const QVector<AsmWizardCalibKey>& vecHave) const;   // 按草稿
+    // 20261011 ZJH Q2e 评审 B-I5：按给定的定义出标定行（页面用方案里那份：草稿没生效前，标定看的是方案）
+    static QVector<AsmWizardCalibRow> calibRowsOf(const assembly::AssemblyDef& def, const QVector<AsmWizardCalibKey>& vecHave);
 
     // ---- 第 4 步 ----
     void clearTrial() { m_vecTrial.clear(); }

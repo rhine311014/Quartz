@@ -3373,6 +3373,10 @@
             <translation>Slot "%1" is mounted on photo position "%2", which is not in the position table</translation>
         </message>
         <message>
+            <source>卡槽「%1」挂在贴后质检（阶段 4）：这个工位没生成复检段，它永远跑不了——在向导第 1 步勾回「复检」，或先摘掉它</source>
+            <translation>Slot "%1" is in post-placement inspection (stage 4), but this station has no recheck section, so it would never run. Tick "Recheck" again in wizard step 1, or remove the slot first</translation>
+        </message>
+        <message>
             <source>卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）</source>
             <translation>Slot "%1" is mounted on target position "%2": post-placement inspection runs only during recheck, and recheck captures only object positions (mount it on an object position)</translation>
         </message>
@@ -14018,8 +14022,24 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation> runs</translation>
         </message>
         <message>
-            <source>试跑（只拍照与计算，不下发运动）</source>
-            <translation>Trial run (capture and calculate only, no motion)</translation>
+            <source>试跑（拍目标 → 拍对象 → 计算，不下发运动）</source>
+            <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
+        </message>
+        <message>
+            <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>
+            <translation>Each run sends "Capture target", "Capture object" and "Calculate" in turn and waits for each: capture and calculate only, no stage motion, no PLC writes</translation>
+        </message>
+        <message>
+            <source>试跑停了：「%1」没发出去：%2</source>
+            <translation>Trial stopped: "%1" was not sent: %2</translation>
+        </message>
+        <message>
+            <source>「%1」30 秒没回</source>
+            <translation>"%1" did not reply within 30 s</translation>
+        </message>
+        <message>
+            <source>「%1」：%2</source>
+            <translation>"%1": %2</translation>
         </message>
         <message>
             <source>完成，出现在工作台</source>
@@ -14080,6 +14100,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>还没生效：%1</source>
             <translation>Not applied yet: %1</translation>
+        </message>
+        <message>
+            <source>与方案里的一样：没有要生效的改动</source>
+            <translation>Same as the solution: nothing to apply</translation>
         </message>
         <message>
             <source>没接上：改装配工位设置</source>
@@ -14154,10 +14178,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Trial running: %1 left</translation>
         </message>
         <message>
-            <source>逐次发「计算」：只拍照与计算，不下发运动</source>
-            <translation>Sends "Calculate" run by run: capture and calculate only, no motion</translation>
-        </message>
-        <message>
             <source>回工作台并选中这个工位</source>
             <translation>Back to the workbench with this station selected</translation>
         </message>
@@ -14180,14 +14200,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>标定两分钟没回：到工作台看工步追踪</source>
             <translation>No calibration reply for two minutes: check the step trace on the workbench</translation>
-        </message>
-        <message>
-            <source>没发出去：%1</source>
-            <translation>Not sent: %1</translation>
-        </message>
-        <message>
-            <source>30 秒没回</source>
-            <translation>No reply for 30 s</translation>
         </message>
         <message>
             <source>「%1」已出现在工作台</source>
@@ -16627,6 +16639,10 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         <message>
             <source>装配向导：%1</source>
             <translation>Assembly wizard: %1</translation>
+        </message>
+        <message>
+            <source>接着做装配工位「%1」的向导</source>
+            <translation>Continue the wizard for assembly station "%1"</translation>
         </message>
     </context>
     <context>

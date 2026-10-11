@@ -358,3 +358,93 @@ TEST_CASE("Q2e-T4 改设置失败方案逐字节不变：不是装配工位、�
     CHECK(strErr.contains(QStringLiteral("相机9")));
     CHECK(solBytes(sol) == before);
 }
+
+TEST_CASE("Q2e 评审 I1 复检段没生成时不能挂贴后质检卡槽：定义校验拒并点名卡槽；向导关复检（已挂阶段 4 卡槽）拒、方案不动；阶段板挂阶段 4 卡槽拒") {
+    AsmSlot s;   // 20261011 ZJH 一个贴后质检卡槽（阶段 4，挂对象位置）
+    s.strName = QStringLiteral("缺陷");
+    s.nStage = 4;
+    s.strPosition = QStringLiteral("对象1");
+    s.strToolType = QStringLiteral("Blob");
+    s.eMode = AsmSlotMode::Record;
+    // 20261011 ZJH ① 定义校验
+    AssemblyDef d = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(QStringLiteral("装配1"), p.strName);
+    d.vecSlots << s;
+    QString strErr;
+    CHECK_MESSAGE(d.validate(&strErr), strErr.toStdString());   // 20261011 ZJH 复检段在：合法
+    d.sections.bRecheck = false;
+    CHECK_FALSE(d.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("缺陷")));
+    CHECK(strErr.contains(QStringLiteral("复检")));
+    // 20261011 ZJH ② 向导关复检：已挂着阶段 4 卡槽 → 拒、方案不动
+    Solution sol = createSolution();
+    AssemblyDef dd = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    dd.vecSlots << s;
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(createAssemblyStation(&sol, QStringLiteral("装配1"), dd, &chg, &strErr), strErr.toStdString());
+    AssemblyDef wiz;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &wiz, &strErr));
+    wiz.sections.bRecheck = false;
+    const QByteArray before = solBytes(sol);
+    CHECK_FALSE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("缺陷")));
+    CHECK(solBytes(sol) == before);
+    // 20261011 ZJH ③ 复检关着的工位：阶段板挂阶段 4 卡槽 → 拒、方案不动
+    Solution sol2 = createSolution();
+    AssemblyDef d3 = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    d3.sections.bRecheck = false;
+    REQUIRE_MESSAGE(createAssemblyStation(&sol2, QStringLiteral("装配1"), d3, &chg, &strErr), strErr.toStdString());
+    const QByteArray before2 = solBytes(sol2);
+    AsmSlotChange sc;
+    CHECK_FALSE(applySlotTable(&sol2, QStringLiteral("装配1"), {s}, &sc, &strErr));
+    CHECK(solBytes(sol2) == before2);
+}
+
+TEST_CASE("Q2e 评审 I3 新建时挂卡槽失败（记录工位名被外来普通工位占着）：方案逐字节不变、没有留下半个装配工位") {
+    Solution sol = createSolution();
+    StationDef squat;   // 20261011 ZJH 外来普通工位，名字正好是要建的记录工位名
+    squat.strName = recordStationName(QStringLiteral("装配1"), QStringLiteral("对象1"));
+    sol.stations.push_back(squat);
+    AssemblyDef d = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AsmSlot s;   // 20261011 ZJH 只记录的卡槽：挂进记录工位
+    s.strName = QStringLiteral("读码");
+    s.nStage = 1;
+    s.strPosition = QStringLiteral("对象1");
+    s.strToolType = QStringLiteral("DataCode");
+    s.eMode = AsmSlotMode::Record;
+    d.vecSlots << s;
+    const QByteArray before = solBytes(sol);
+    AsmTableChange chg;
+    QString strErr;
+    CHECK_FALSE(createAssemblyStation(&sol, QStringLiteral("装配1"), d, &chg, &strErr));
+    CHECK(strErr.contains(squat.strName));
+    CHECK(solBytes(sol) == before);
+    CHECK(sol.station(QStringLiteral("装配1")) == nullptr);
+}
+
+TEST_CASE("Q2e 评审 B-I2 向导管的设置一样就是一样：位置表、轴向、运动种类与通道、PLC 触发开关与通道、可选工段任一不同都算变了；向导不管的字段不同不算") {
+    Solution sol = createSolution();
+    const AssemblyDef a = createForSettings(&sol);
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.lstProducts << QStringLiteral("品种9");   // 20261011 ZJH 向导不管：不算变
+    b.limits.dMaxX = 9.0;
+    b.motion.nBase = 300;
+    CHECK(sameAssemblySettings(a, b));
+    auto changed = [&a](const std::function<void(AssemblyDef&)>& fn) {
+        AssemblyDef c = a;
+        fn(c);
+        return !sameAssemblySettings(a, c);
+    };
+    CHECK(changed([](AssemblyDef& c) { c.vecPositions[0].strCamera = QStringLiteral("相机2"); }));
+    CHECK(changed([](AssemblyDef& c) { c.vecPositions[1].strName = QStringLiteral("对象X"); }));
+    CHECK(changed([](AssemblyDef& c) { c.vecPositions[1].nPoint = 2; }));
+    CHECK(changed([](AssemblyDef& c) { c.vecPositions.removeLast(); }));
+    CHECK(changed([](AssemblyDef& c) { c.platform.sign.nY = -c.platform.sign.nY; }));
+    CHECK(changed([](AssemblyDef& c) { c.motion.eKind = AsmMotionKind::Plc; }));
+    CHECK(changed([](AssemblyDef& c) { c.motion.strChannel = QStringLiteral("PLC1"); }));
+    CHECK(changed([](AssemblyDef& c) { c.plc.bEnabled = !c.plc.bEnabled; }));
+    CHECK(changed([](AssemblyDef& c) { c.plc.strChannel = QStringLiteral("PLC2"); }));
+    CHECK(changed([](AssemblyDef& c) { c.sections.bLoop = false; }));
+    CHECK(changed([](AssemblyDef& c) { c.sections.bRecheck = false; }));
+}

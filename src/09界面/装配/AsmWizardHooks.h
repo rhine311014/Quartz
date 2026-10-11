@@ -41,8 +41,9 @@ struct AsmWizardHooks {
     std::function<QStringList()> fnStations;
     std::function<QStringList()> fnCameras;
     std::function<QStringList()> fnChannels;
-    // 20261011 ZJH 发一个动作（标定、试跑的计算；同阶段板）、取状态（产线在不在跑、忙不忙、最近一次完成）
-    std::function<bool(const QString& strStation, assembly::AsmAction eAction, QString* pErr)> fnFire;
+    // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
+    // 20261011 ZJH Q2e 评审 B-M5：交回请求号——等完成按「最近一次完成的请求号 == 它」认，不靠「请求号变了 + 动作种类」猜
+    std::function<bool(const QString& strStation, assembly::AsmAction eAction, quint64* pReqId, QString* pErr)> fnFire;
     std::function<AsmStatusView(const QString& strStation)> fnStatus;
     // 20261011 ZJH 这个装配工位有标定的「相机/用途」
     std::function<QVector<AsmWizardCalibKey>(const QString& strStation)> fnCalibKeys;

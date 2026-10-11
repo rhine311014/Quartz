@@ -37,6 +37,8 @@ bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStri
 // 其余（模板、品种表与当前品种、超限、基址与轮询、仿真设置、卡槽）一律取方案现行那份——向导手上那份可能比方案旧（同评审 I2 的教训）。
 // 走 applyPositionTable（位置工位增删、主干重生成、卡槽对齐、位置表变了记「拍照位置表」审计）；设置变了另记一条「装配工位设置/<名>」。失败方案原样
 bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
+// 20261011 ZJH Q2e 评审 B-I2：向导管的那些字段（同 applyAssemblySettings 的合并清单）是不是一样——一样就没有要生效的改动（不重装、产线不停）
+bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b);
 
 // 20261011 ZJH 选项目录（设计 §1 表：后续段才有的灰掉并写明哪一段提供）
 QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板

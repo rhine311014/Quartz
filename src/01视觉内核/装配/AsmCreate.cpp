@@ -190,6 +190,24 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     return true;   // 20261011 ZJH 成功
 }
 
+bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
+    // 20261011 ZJH 位置表逐行逐字段（位置工位名也比：它认的是同一个位置工位）
+    if (a.vecPositions.size() != b.vecPositions.size()) return false;
+    for (qsizetype i = 0; i < a.vecPositions.size(); ++i) {
+        const AsmPosition& p = a.vecPositions.at(i);   // 20261011 ZJH 一边
+        const AsmPosition& q = b.vecPositions.at(i);   // 20261011 ZJH 另一边
+        if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint || p.eMount != q.eMount
+            || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode) {
+            return false;
+        }
+    }
+    // 20261011 ZJH 其余向导管的字段（与 applyAssemblySettings 的合并清单一一对应）
+    return a.platform.sign.nX == b.platform.sign.nX && a.platform.sign.nY == b.platform.sign.nY && a.platform.sign.nD == b.platform.sign.nD
+           && a.motion.eKind == b.motion.eKind && a.motion.strChannel == b.motion.strChannel
+           && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
+           && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck;
+}
+
 QVector<AsmChoice> asmTemplateChoices() {
     // 20261011 ZJH 引导对位固定勾上；复检可关（= 不生成复检段）；拾取 / 贴装是机械手引导的模板（Q9）
     return {

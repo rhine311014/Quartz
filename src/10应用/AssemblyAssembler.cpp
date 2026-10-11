@@ -15,6 +15,7 @@
 #include "StationFrameSource.h"   // frameSourceOf：位置工位要相机来源
 #include "StationRunner.h"        // 运行器钩子
 #include <QCoreApplication>       // QCoreApplication::translate：报错在产生处翻译
+#include <QJsonArray>             // 20261011 ZJH Q2e 评审 I2：读 comm 段的通道表
 #include <QElapsedTimer>          // 拆之前等在跑的动作收尾
 #include <QThread>
 
@@ -381,6 +382,20 @@ bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const asse
     // 20261011 ZJH ③ 全量重装 → 收尾（位置删了、卡槽跟着去掉的告警一起交出去）
     reassembleAndFinish(hooks, droppedSlotWarnings(chg), pErr);
     return true;   // 20261011 ZJH 已进方案
+}
+
+QStringList asmWordChannels(const QJsonObject& comm) {
+    QStringList lst;   // 20261011 ZJH 交回
+    // 20261011 ZJH comm 段的形状由 04通信/CommConfig 定（{"channels":[{"name", "protocol":{"type"}}]}）；逐条看协议
+    for (const QJsonValue& v : comm.value(QStringLiteral("channels")).toArray()) {
+        const QJsonObject o = v.toObject();                                     // 20261011 ZJH 一条通道
+        const QString strName = o.value(QStringLiteral("name")).toString().trimmed();   // 20261011 ZJH 通道名（CommConfig 同样去首尾空白）
+        if (strName.isEmpty()) continue;                                        // 20261011 ZJH 空名跳过
+        const QString strType = o.value(QStringLiteral("protocol")).toObject().value(QStringLiteral("type")).toString(QStringLiteral("modbusTcp"));   // 20261011 ZJH 缺省同 CommConfig
+        if (strType == QLatin1String("ascii")) continue;                        // 20261011 ZJH ASCII 模板只收发文本，不能读写寄存器
+        lst << strName;
+    }
+    return lst;
 }
 
 AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {

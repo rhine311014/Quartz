@@ -1856,15 +1856,21 @@ int main(int argc, char* argv[]) {
             return lst;
         };
         wizHooks.fnCameras = [&solution] { return solution.cameras.keys(); };   // 20261011 ZJH 方案 cameras 段的相机名
-        wizHooks.fnChannels = [&solution] {
-            QStringList lst;   // 20261011 ZJH comm 段的通道名（形状由 04通信/CommConfig 定：{"channels":[{"name":…}]}）
-            for (const QJsonValue& v : solution.comm.value(QStringLiteral("channels")).toArray()) {
-                const QString strName = v.toObject().value(QStringLiteral("name")).toString().trimmed();
-                if (!strName.isEmpty()) lst << strName;
+        // 20261011 ZJH 能做字读写的通道名（Q2e 评审 I2：ASCII 模板通道不列——它当不了 PLC 命令字与运动输出的通道）
+        wizHooks.fnChannels = [&solution] { return quartz::app::asmWordChannels(solution.comm); };
+        // 20261011 ZJH 标定、试跑的拍目标 / 拍对象 / 计算（来源 = 手动）：同阶段板的发法，另交回请求号（向导按它认完成）
+        wizHooks.fnFire = [](const QString& strSt, quartz::assembly::AsmAction eAction, quint64* pReqId, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261011 ZJH 这个工位的中枢
+            if (!pHub) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;
             }
-            return lst;
+            quint64 nReq = 0;                                                   // 20261011 ZJH 请求号
+            quartz::assembly::AsmErr eErr = quartz::assembly::AsmErr::None;     // 20261011 ZJH 拒绝时的错误码（原因在 pErr 里）
+            const bool bOk = pHub->fire(quartz::assembly::AsmRequest{eAction, quartz::assembly::AsmSource::Manual, -1, 0}, &nReq, &eErr, pErr);
+            if (pReqId) *pReqId = nReq;
+            return bOk;
         };
-        wizHooks.fnFire = asmHooks.fnFire;       // 20261011 ZJH 标定、试跑的「计算」：与阶段板同一个钩子
         wizHooks.fnStatus = asmHooks.fnStatus;   // 20261011 ZJH 状态快照：同上
         // 20261011 ZJH 有标定的「相机/用途」：装配上了取运行时手里那份（最新）；没装配上读盘（recipes/assembly/<工位>/calib.json）
         wizHooks.fnCalibKeys = [](const QString& strSt) {
