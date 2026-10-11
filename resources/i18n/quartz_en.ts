@@ -1708,6 +1708,14 @@
             <translation>%1: the tool is gone</translation>
         </message>
         <message>
+            <source>%1：这一轮没有它读的图「%2」</source>
+            <translation>%1: this round has no image "%2" that it reads</translation>
+        </message>
+        <message>
+            <source>%1：跟着「%2」的基准走，这一轮没有它的基准（定位没找到？放好零件拍一次再调）</source>
+            <translation>%1: follows the base of "%2", but this round has no base for it (locating failed? place the part, capture once, then tune)</translation>
+        </message>
+        <message>
             <source>%1：没调（%2）</source>
             <translation>%1: not tuned (%2)</translation>
         </message>
@@ -1724,8 +1732,16 @@
             <translation>%1: %2</translation>
         </message>
         <message>
-            <source>%1：没有图，先拍一次（跳过 %2 个）</source>
-            <translation>%1: no image, capture once first (%2 skipped)</translation>
+            <source>%1：%2（跳过 %3 个）</source>
+            <translation>%1: %2 (%3 skipped)</translation>
+        </message>
+        <message>
+            <source>没有图，先拍一次</source>
+            <translation>No image, capture once first</translation>
+        </message>
+        <message>
+            <source>跳过 %1 个（原因见下）</source>
+            <translation>%1 skipped (reasons below)</translation>
         </message>
         <message>
             <source>调了 %1 个</source>
@@ -1734,10 +1750,6 @@
         <message>
             <source>已合适 %1 个</source>
             <translation>%1 already fine</translation>
-        </message>
-        <message>
-            <source>没图跳过 %1 个（先拍一次）</source>
-            <translation>%1 skipped without an image (capture once first)</translation>
         </message>
         <message>
             <source>没调成 %1 个</source>
@@ -2997,6 +3009,29 @@
         <message>
             <source>位置工位「%1」已是方案里的别的工位，不属于装配工位「%2」</source>
             <translation>Position station "%1" is another station in the solution and does not belong to assembly station "%2"</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmTuneJob</name>
+        <message>
+            <source>上一次一键调优还在跑</source>
+            <translation>The previous auto tune is still running</translation>
+        </message>
+        <message>
+            <source>「%1」名下没有能调的卡尺、找圆、拟合直线</source>
+            <translation>No caliper, find circle or fit line to tune under "%1"</translation>
+        </message>
+        <message>
+            <source>工位不在方案里了</source>
+            <translation>The station is no longer in the solution</translation>
+        </message>
+        <message>
+            <source>没有图，先拍一次</source>
+            <translation>No image, capture once first</translation>
+        </message>
+        <message>
+            <source>发起时还没有这个工位，没试跑</source>
+            <translation>This station did not exist when the tune started, not run</translation>
         </message>
     </context>
     <context>
@@ -9934,12 +9969,20 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The edge near the cursor cannot be measured (too blurred or too short)</translation>
         </message>
         <message>
+            <source>光标那条边旁边紧挨着一条同极性的边（只比它弱 %1%），框收不短、阈值也分不开</source>
+            <translation>Right next to the edge at the cursor there is another edge of the same polarity (only %1% weaker); the box cannot be shortened and the threshold cannot separate them</translation>
+        </message>
+        <message>
             <source>单边 · 暗→亮 · 对比度 %1</source>
             <translation>Single edge · dark→light · contrast %1</translation>
         </message>
         <message>
             <source>光标那一侧没有成对的边（要量另一侧，把光标挪到边的另一侧；只量一条边请把卡尺切成单边找位）</source>
             <translation>No paired edge on the cursor side (move the cursor to the other side of the edge to measure that side; for a single edge switch the caliper to single-edge mode)</translation>
+        </message>
+        <message>
+            <source>两条边之间夹着一条反号的弱边（对比度 %1），阈值分不开（把光标挪到另一侧，或改用「最强」边对）</source>
+            <translation>A weak edge of opposite polarity lies between the two edges (contrast %1); the threshold cannot separate them (move the cursor to the other side, or use the "strongest" edge pair)</translation>
         </message>
         <message>
             <source>边对 · 宽 %1 px · 中间亮 · 对比度 %2</source>
@@ -10014,6 +10057,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>All</translation>
         </message>
         <message>
+            <source>（最强）</source>
+            <translation> (strongest)</translation>
+        </message>
+        <message>
             <source>阈值 %1 → %2</source>
             <translation>threshold %1 → %2</translation>
         </message>
@@ -10038,12 +10085,28 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>No edge measured in the box</translation>
         </message>
         <message>
+            <source>框里没有「%1」的边（极性不改）</source>
+            <translation>No "%1" edge in the box (polarity unchanged)</translation>
+        </message>
+        <message>
             <source>边太弱：对比度 %1，噪声 %2（阈值不改）</source>
             <translation>Edge too weak: contrast %1, noise %2 (threshold unchanged)</translation>
         </message>
         <message>
+            <source>框里有一条同极性的边只比目标弱 %1%，阈值分不开（把框收短，或卡尺改选「最强」边）</source>
+            <translation>An edge of the same polarity in the box is only %1% weaker than the target; the threshold cannot separate them (shorten the box, or set the caliper to the "strongest" edge)</translation>
+        </message>
+        <message>
+            <source>框里量不到以「%1」起头的边对（极性不改）</source>
+            <translation>No edge pair starting with "%1" can be measured in the box (polarity unchanged)</translation>
+        </message>
+        <message>
             <source>框里量不到成对的边</source>
             <translation>No edge pair measured in the box</translation>
+        </message>
+        <message>
+            <source>两条边之间夹着一条反号的弱边（对比度 %1），阈值分不开（把框挪开它，或改用「最强」边对）</source>
+            <translation>A weak edge of opposite polarity lies between the two edges (contrast %1); the threshold cannot separate them (move the box off it, or use the "strongest" edge pair)</translation>
         </message>
         <message>
             <source>圆的半径要是正数</source>
@@ -10054,12 +10117,40 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The line box half length / half width must be positive</translation>
         </message>
         <message>
+            <source>图像源从文件 / 文件夹读图，像素不在这一帧里：先试跑一次再取样</source>
+            <translation>The image source reads from a file / folder, so its pixels are not in this frame: run a trial first, then sample</translation>
+        </message>
+        <message>
+            <source>帧序号 %1 超出这一组的 %2 帧（0 起）</source>
+            <translation>Frame index %1 is beyond the %2 frames of this group (0-based)</translation>
+        </message>
+        <message>
+            <source>帧序号 %1 只对多帧采集工位有意义：这一帧是单帧</source>
+            <translation>Frame index %1 only applies to multi-frame stations: this frame is a single frame</translation>
+        </message>
+        <message>
+            <source>取不出图像源的图：%1</source>
+            <translation>Cannot get the image source's image: %1</translation>
+        </message>
+        <message>
             <source>这个工具不支持取样（只有卡尺、找圆、拟合直线）</source>
             <translation>This tool does not support sampling (only caliper, find circle and fit line)</translation>
         </message>
         <message>
             <source>没有图</source>
             <translation>No image</translation>
+        </message>
+        <message>
+            <source>阈值上限 255 压不住噪声（噪声 %1）：先把图降到 8 位或加平滑</source>
+            <translation>The threshold limit 255 cannot suppress the noise (noise %1): convert the image to 8 bit or add smoothing first</translation>
+        </message>
+        <message>
+            <source>边太弱：对比度 %1，阈值最低 1 也量不到</source>
+            <translation>The edge is too weak: contrast %1, not measurable even at the lowest threshold 1</translation>
+        </message>
+        <message>
+            <source>这里的边太多太乱，放大一点再取</source>
+            <translation>Too many cluttered edges here, zoom in a little and sample again</translation>
         </message>
         <message>
             <source>取样算不成：%1</source>
@@ -14721,8 +14812,32 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
         </message>
         <message>
+            <source>一键调优在跑：跑完再标定</source>
+            <translation>Auto tune is running: calibrate after it finishes</translation>
+        </message>
+        <message>
+            <source>一键调优在跑：跑完再试跑</source>
+            <translation>Auto tune is running: run the trial after it finishes</translation>
+        </message>
+        <message>
             <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>
             <translation>Each run sends "Capture target", "Capture object" and "Calculate" in turn and waits for each: capture and calculate only, no stage motion, no PLC writes</translation>
+        </message>
+        <message>
+            <source>一键调优在跑：各工位按最近一帧试跑一轮…</source>
+            <translation>Auto tune is running: each station runs one trial on its latest frame…</translation>
+        </message>
+        <message>
+            <source>试跑中：跑完再调</source>
+            <translation>Trial running: tune after it finishes</translation>
+        </message>
+        <message>
+            <source>标定进行中：完成后再调</source>
+            <translation>Calibration in progress: tune after it finishes</translation>
+        </message>
+        <message>
+            <source>装配工位有动作在跑：跑完再调</source>
+            <translation>An assembly station action is running: tune after it finishes</translation>
         </message>
         <message>
             <source>试跑停了：「%1」没发出去：%2</source>
@@ -14735,6 +14850,14 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>「%1」：%2</source>
             <translation>"%1": %2</translation>
+        </message>
+        <message>
+            <source>一键调优没开始：%1</source>
+            <translation>Auto tune did not start: %1</translation>
+        </message>
+        <message>
+            <source>一键调优：各工位按最近一帧试跑一轮，再逐个调…</source>
+            <translation>Auto tune: each station runs one trial on its latest frame, then the tools are tuned one by one…</translation>
         </message>
         <message>
             <source>一键调优：%1</source>
@@ -18430,6 +18553,10 @@ Rename anyway?</translation>
             <translation>Station %1 does not run on this machine and cannot be edited</translation>
         </message>
         <message>
+            <source>取样图</source>
+            <translation>Sampling image</translation>
+        </message>
+        <message>
             <source>输入</source>
             <translation>Input</translation>
         </message>
@@ -18608,6 +18735,10 @@ Rename anyway?</translation>
         <message>
             <source>（编辑期预览不刷新，画布已上色）</source>
             <translation> (the preview is not refreshed while editing; the canvas is colored)</translation>
+        </message>
+        <message>
+            <source>；取样已退出：%1</source>
+            <translation>; sampling ended: %1</translation>
         </message>
         <message>
             <source>方案保存失败：%1</source>
@@ -18850,8 +18981,20 @@ Turn it on?</translation>
             <translation>Rest the mouse on an edge to see the suggestion (light blue), click to write it into "%1"; Ctrl+click adds another tool of the same kind; Esc or click "Sample" again to exit</translation>
         </message>
         <message>
+            <source>「%1」读的是「%2」：先试跑一次（顶栏「试跑一帧」）再取样 / 调优</source>
+            <translation>"%1" reads "%2": run a trial first (toolbar "Trial Run") before sampling / tuning</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的基准走：先试跑一次（顶栏「试跑一帧」）再取样 / 调优——要用这一帧的基准换算框</source>
+            <translation>"%1" follows the upstream base: run a trial first (toolbar "Trial Run") before sampling / tuning — the box is converted with this frame's base</translation>
+        </message>
+        <message>
             <source>取样已退出：%1</source>
             <translation>Sampling ended: %1</translation>
+        </message>
+        <message>
+            <source>「%1」已是这个值：%2</source>
+            <translation>"%1" already has this value: %2</translation>
         </message>
         <message>
             <source>画面上没有图：等相机来一帧或试跑一次再取样</source>
@@ -18874,6 +19017,18 @@ Turn it on?</translation>
             <translation>%1 — click to write into "%2", Ctrl+click to add another</translation>
         </message>
         <message>
+            <source>没加：%1</source>
+            <translation>Not added: %1</translation>
+        </message>
+        <message>
+            <source>没加：画布上的改动没能写进方案（看顶栏上一条提示），先处理它再取样</source>
+            <translation>Not added: the canvas change could not be written into the solution (see the previous hint), resolve it before sampling</translation>
+        </message>
+        <message>
+            <source>没加上「%1」：%2</source>
+            <translation>Could not add "%1": %2</translation>
+        </message>
+        <message>
             <source>没写进「%1」：%2</source>
             <translation>Not written into "%1": %2</translation>
         </message>
@@ -18892,10 +19047,6 @@ Turn it on?</translation>
         <message>
             <source>（明暗与上一次相反）</source>
             <translation> (polarity opposite to the last one)</translation>
-        </message>
-        <message>
-            <source>画面上没有图：等相机来一帧或试跑一次再调优</source>
-            <translation>No image on screen: wait for a camera frame or run a trial before tuning</translation>
         </message>
         <message>
             <source>没调「%1」：%2</source>
