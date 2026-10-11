@@ -23,6 +23,7 @@
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;   // 20261011 ZJH Q4-T6 UVW 参数
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -85,6 +86,12 @@ public:
     bool pressTrial();                                     // 按「试跑」
     bool pressCalibStart();                                // 按「全部开始」
     QString trialSummaryText() const;                      // 试跑汇总全文
+    // 20261011 ZJH Q4-T6 运控平台的用例口子
+    bool pressPlatformUi(const QString& strId);            // 点某个平台按钮（xyd / uvw / dxy / robot）
+    bool setUvwLayoutUi(align::UvwLayout eLayout);         // 选 UVW 构型下拉
+    bool setUvwAxisUi(int nAxis, double dX, double dY);    // 在 UVW 某根轴的连接点框里改数
+    bool uvwBoxVisible() const;                            // UVW 参数区露着没有
+    QString signButtonText(int nAxis) const;               // 轴向按钮的字（藏着时返回空）
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
@@ -110,6 +117,8 @@ private:
     void syncStep1();                        // 第 1 步控件（表格只在行数 / 方案那份变了时重摆）
     void rebuildPositionTable();             // 拍照位置表按模型重摆
     void syncSignButtons();                  // 三颗轴向按钮的字
+    void syncPlatform();                     // 20261011 ZJH Q4-T6 平台按钮的按下态、轴向按钮的轴名与显隐、UVW 参数区（只改字与值，不重摆）
+    void onPlatformClicked(const QString& strId);   // 20261011 ZJH Q4-T6 点了某个平台按钮
     void syncStep1Problem();                 // 第 1 步原因行与「下一步」
     void syncStep2();                        // 可选工段勾选与阶段板
     void syncStep3();                        // 标定表与「全部开始」
@@ -154,7 +163,18 @@ private:
     QLineEdit* m_pName = nullptr;            // 工位名
     QVector<QPushButton*> m_vecTplBtn;       // 工艺模板芯片（按目录顺序）
     QVector<QPushButton*> m_vecPlatBtn;      // 运控平台
-    QPushButton* m_pSignBtn[3] = {nullptr, nullptr, nullptr};   // 平台轴向 X / Y / D
+    QPushButton* m_pSignBtn[3] = {nullptr, nullptr, nullptr};   // 平台轴向 X / Y / D（20261011 ZJH Q4-T6 θXY 时为物理轴向 X / Y / θ；UVW 时藏起来）
+    QLabel* m_pSignLbl = nullptr;            // 20261011 ZJH Q4-T6 「轴向」两个字（UVW 时一起藏）
+    // ---- 20261011 ZJH Q4-T6 UVW 参数区（只在 UVW 时露）----
+    QLabel* m_pUvwLbl = nullptr;             // 行标签「UVW 参数」
+    QWidget* m_pUvwBox = nullptr;            // 参数区
+    QComboBox* m_pUvwLayout = nullptr;       // 构型
+    QComboBox* m_pUvwSlider = nullptr;       // 滑块
+    QDoubleSpinBox* m_pUvwMaxDeg = nullptr;  // 允许转角
+    QLabel* m_pUvwAxisName[4] = {nullptr, nullptr, nullptr, nullptr};               // 轴名
+    QDoubleSpinBox* m_pUvwAxisX[4] = {nullptr, nullptr, nullptr, nullptr};          // 连接点 x
+    QDoubleSpinBox* m_pUvwAxisY[4] = {nullptr, nullptr, nullptr, nullptr};          // 连接点 y
+    QPushButton* m_pUvwAxisSign[4] = {nullptr, nullptr, nullptr, nullptr};          // 方向 σ
     QSlider* m_pCount = nullptr;             // 位置数
     QLabel* m_pCountLbl = nullptr;           // 「4 个」
     QTableWidget* m_pTable = nullptr;        // 拍照位置表

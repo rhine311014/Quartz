@@ -226,7 +226,8 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     }
     const QVector<AsmChoice> plat = asmPlatformChoices();
     CHECK(choiceOf(plat, QStringLiteral("xyd")).bAvailable);
-    CHECK(choiceOf(plat, QStringLiteral("uvw")).strWhyNot.contains(QStringLiteral("Q4")));
+    CHECK(choiceOf(plat, QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组、θXY 模组能选了
+    CHECK(choiceOf(plat, QStringLiteral("dxy")).bAvailable);
     CHECK(choiceOf(plat, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
     const QVector<AsmChoice> mount = asmMountChoices();
     CHECK(choiceOf(mount, QStringLiteral("fixed")).bAvailable);
@@ -447,4 +448,62 @@ TEST_CASE("Q2e 评审 B-I2 向导管的设置一样就是一样：位置表、�
     CHECK(changed([](AssemblyDef& c) { c.plc.strChannel = QStringLiteral("PLC2"); }));
     CHECK(changed([](AssemblyDef& c) { c.sections.bLoop = false; }));
     CHECK(changed([](AssemblyDef& c) { c.sections.bRecheck = false; }));
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T6 向导改设置带物理平台（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §3）
+// ============================================================================
+
+TEST_CASE("Q4-T6 向导改设置带物理平台：UVW 构型 / 滑块 / 连接点 / σ / 允许转角、θXY 轴向取向导的；比较认得出任一变化；审计一句话写平台构型") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    // 20261011 ZJH 改成 UVW XY1Y2 移动滑块，X 轴 σ 反向、允许转角 5°
+    AssemblyDef u = wiz;
+    u.stage.eKind = quartz::align::StageKind::Uvw;
+    u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::XY1Y2);
+    u.stage.uvw.eSlider = quartz::align::UvwSlider::Moving;
+    u.stage.uvw.arrAxis[0].nSigma = -1;
+    u.stage.uvw.dMaxDeg = 5.0;
+    u.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    CHECK_FALSE(sameAssemblySettings(wiz, u));
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), u, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.stage.eKind == quartz::align::StageKind::Uvw);
+    CHECK(got.stage.uvw.eLayout == quartz::align::UvwLayout::XY1Y2);
+    CHECK(got.stage.uvw.eSlider == quartz::align::UvwSlider::Moving);
+    CHECK(got.stage.uvw.arrAxis[0].nSigma == -1);
+    CHECK(got.stage.uvw.dMaxDeg == 5.0);
+    CHECK(got.platform.sign.nY == 1);
+    CHECK(audit.count(QStringLiteral("UVW(XY1Y2")) == 1);   // 20261011 ZJH 审计写构型
+    CHECK(sameAssemblySettings(got, u));
+    // 20261011 ZJH 比较：物理平台任一字段变了都算变
+    auto changed = [&got](const std::function<void(AssemblyDef&)>& fn) {
+        AssemblyDef c = got;
+        fn(c);
+        return !sameAssemblySettings(got, c);
+    };
+    CHECK(changed([](AssemblyDef& c) { c.stage.eKind = quartz::align::StageKind::Dxy; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.eLayout = quartz::align::UvwLayout::X1X2Y1Y2; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.eSlider = quartz::align::UvwSlider::Fixed; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.arrAxis[2].vLink.dY = 80.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.arrAxis[1].nSigma = -1; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.dMaxDeg = 7.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.dAgreeMm = 0.07; }));
+    // 20261011 ZJH 改成 θXY（物理轴向 θ 反向）
+    AssemblyDef d = got;
+    d.stage.eKind = quartz::align::StageKind::Dxy;
+    d.stage.dxySign = quartz::align::AxisSign{1, -1, 1};
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got2;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got2, &strErr));
+    CHECK(got2.stage.eKind == quartz::align::StageKind::Dxy);
+    CHECK(got2.stage.dxySign.nD == 1);
+    CHECK(audit.count(QStringLiteral("θXY")) >= 1);
+    AssemblyDef d2 = got2;
+    d2.stage.dxySign.nX = -1;
+    CHECK_FALSE(sameAssemblySettings(got2, d2));
 }

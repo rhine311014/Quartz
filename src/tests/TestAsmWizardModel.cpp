@@ -271,7 +271,7 @@ TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差�
 TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 一键调优不可用且带出处；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
     AsmWizardModel m = freshModel();
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
-    CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).strWhyNot.contains(QStringLiteral("Q4")));
+    CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组能选了
     CHECK(choiceIn(m.mountChoices(), QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
     const AsmChoice tune = m.autoTuneChoice();
     CHECK_FALSE(tune.bAvailable);
@@ -338,4 +338,72 @@ TEST_CASE("Q2e-T6 换上下文（方案重铺之后）：草稿、步骤、名�
     m.setContext({QStringLiteral("检测A")}, {QStringLiteral("相机1")}, {});
     CHECK(m.created());
     CHECK(m.name() == QStringLiteral("装配3"));
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T6 向导第 1 步选运控平台（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §3）
+// ============================================================================
+
+TEST_CASE("Q4-T6 向导选平台：UVW 写进草稿（逻辑轴向 +1、BV 缺省连接点）、换构型连接点回缺省、改滑块 / 连接点 / σ / 允许转角；θXY 轴向按钮改物理轴向；换回 XYθ 恢复原来的轴向；机械手拒") {
+    AsmWizardModel m = freshModel();
+    CHECK(m.platformId() == QStringLiteral("xyd"));
+    m.setSign(1, 1);   // 20261011 ZJH XYθ 的 Y 轴向改成 +1（换回来时要恢复）
+    QString strWhy;
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    CHECK(m.platformId() == QStringLiteral("uvw"));
+    CHECK(m.def().stage.eKind == quartz::align::StageKind::Uvw);
+    CHECK(m.def().platform.sign.nX == 1);   // 20261011 ZJH 逻辑轴向 +1（物理方向在 σ）
+    CHECK(m.def().platform.sign.nY == 1);
+    CHECK(m.def().platform.sign.nD == 1);
+    CHECK(m.def().stage.uvw.eLayout == quartz::align::UvwLayout::X1X2Y);
+    CHECK(m.def().stage.uvw.arrAxis[2].vLink.dX == -57.0);   // 20261011 ZJH X1X2Y 的 BV 缺省连接点
+    CHECK(m.canAdvance(1, &strWhy));
+    // 20261011 ZJH 换构型：连接点回那个构型的缺省；滑块与允许转角保留
+    m.setUvwSlider(quartz::align::UvwSlider::Moving);
+    m.setUvwMaxDeg(6.0);
+    m.setUvwLayout(quartz::align::UvwLayout::XY1Y2);
+    CHECK(m.def().stage.uvw.eLayout == quartz::align::UvwLayout::XY1Y2);
+    CHECK(m.def().stage.uvw.arrAxis[0].vLink.dX == 70.0);
+    CHECK(m.def().stage.uvw.eSlider == quartz::align::UvwSlider::Moving);
+    CHECK(m.def().stage.uvw.dMaxDeg == 6.0);
+    m.setUvwAxis(1, -80.0, 79.0, -1);   // 20261011 ZJH Y1 连接点与方向
+    CHECK(m.def().stage.uvw.arrAxis[1].vLink.dX == -80.0);
+    CHECK(m.def().stage.uvw.arrAxis[1].nSigma == -1);
+    CHECK(m.canAdvance(1, &strWhy));
+    // 20261011 ZJH 连接点几何让正解在允许转角内不唯一：第 1 步走不下去，原因点名
+    m.setUvwLayout(quartz::align::UvwLayout::X1X2Y);
+    m.setUvwAxis(0, 8.0, 61.0, 1);
+    m.setUvwAxis(1, 51.0, 58.0, 1);
+    m.setUvwMaxDeg(10.0);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("不唯一")));
+    // 20261011 ZJH θXY：轴向按钮改的是物理轴向，逻辑轴向保持 +1
+    REQUIRE(m.setPlatform(QStringLiteral("dxy"), &strWhy));
+    CHECK(m.def().stage.eKind == quartz::align::StageKind::Dxy);
+    m.setSign(2, 1);
+    CHECK(m.def().stage.dxySign.nD == 1);
+    CHECK(m.def().platform.sign.nD == 1);
+    m.setSign(2, -1);
+    CHECK(m.def().stage.dxySign.nD == -1);
+    CHECK(m.def().platform.sign.nD == 1);
+    CHECK(m.canAdvance(1, &strWhy));
+    // 20261011 ZJH 换回 XYθ：恢复刚才的 XYθ 轴向（Y +1）
+    REQUIRE(m.setPlatform(QStringLiteral("xyd"), &strWhy));
+    CHECK(m.def().stage.eKind == quartz::align::StageKind::Xyd);
+    CHECK(m.def().platform.sign.nY == 1);
+    CHECK(m.def().platform.sign.nD == -1);
+    // 20261011 ZJH 机械手：Q9
+    CHECK_FALSE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("Q9")));
+    CHECK(m.platformId() == QStringLiteral("xyd"));
+    // 20261011 ZJH 宿主读回一份 UVW 定义（建过之后回第 1 步）：平台 id 跟着变
+    AsmWizardModel n = freshModel();
+    AssemblyDef d = n.def();
+    d.stage.eKind = quartz::align::StageKind::Uvw;
+    d.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    n.setDef(d);
+    CHECK(n.platformId() == QStringLiteral("uvw"));
+    REQUIRE(n.setPlatform(QStringLiteral("xyd"), &strWhy));
+    CHECK(n.def().platform.sign.nY == -1);   // 20261011 ZJH 读回的是 UVW、没记过 XYθ 轴向：回 XYθ 出厂口径
 }

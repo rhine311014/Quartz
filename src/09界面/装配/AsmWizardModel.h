@@ -79,7 +79,14 @@ public:
     void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略）
     void setRecheck(bool bOn);                                        // 第 1 步「复检」芯片 = 复检段
     void setLoop(bool bOn);                                           // 第 2 步「闭环对位」开关 = 闭环段
-    void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1
+    void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1（20261011 ZJH Q4-T6 θXY 时改物理轴向，UVW 时不理）
+    // ---- 20261011 ZJH Q4-T6 运控平台（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §3）----
+    QString platformId() const;                                       // xyd / uvw / dxy
+    bool setPlatform(const QString& strId, QString* pWhy);            // 换构型：UVW / θXY 逻辑轴向 +1；换回 XYθ 恢复记下的轴向；不可用的拒并说出处
+    void setUvwLayout(align::UvwLayout eLayout);                      // UVW 构型：连接点回那个构型的 BV 缺省（滑块、允许转角、四轴门限保留）
+    void setUvwSlider(align::UvwSlider eSlider);                      // UVW 滑块
+    void setUvwAxis(int nAxis, double dX, double dY, int nSigma);     // UVW 第 nAxis 根轴的连接点（mm，Y 向上）与方向 σ（越界忽略）
+    void setUvwMaxDeg(double dMaxDeg);                                // UVW 允许转角（度）
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);   // manual / plc（要方案里有的通道）；其余拒并说出处
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（同上）
     QString triggerId() const;   // manual / plc
@@ -130,6 +137,7 @@ private:
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
     QString m_strCreated;                  // 已建的名字（空 = 还没建）
     assembly::AssemblyDef m_def;           // 草稿定义
+    align::AxisSign m_signXyd;             // 20261011 ZJH Q4-T6 记下的 XYθ 轴向（换到 UVW / θXY 再换回来时恢复；缺省 XYθ 出厂口径）
     int m_nStep = 1;                       // 当前步骤 1–4
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录

@@ -81,6 +81,7 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_strName = assembly::nextAssemblyName(lstStations);                    // 20261011 ZJH 缺省名「装配N」
     m_strCreated.clear();                                                   // 20261011 ZJH 还没建
     m_def = assembly::defaultAssemblyDef(lstCameras, lstChannels);          // 20261011 ZJH 缺省定义
+    m_signXyd = m_def.platform.sign;                                        // 20261011 ZJH Q4-T6 记下 XYθ 轴向
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -100,6 +101,8 @@ void AsmWizardModel::setName(const QString& strName) {
 
 void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
+    // 20261011 ZJH Q4-T6 XYθ 的轴向：读回的是 XYθ 就记它的；是 UVW / θXY 就没有可记的，回 XYθ 出厂口径
+    m_signXyd = def.stage.eKind == align::StageKind::Xyd ? def.platform.sign : align::AxisSign{};
 }
 
 void AsmWizardModel::setPositionCount(int n) {
@@ -120,13 +123,80 @@ void AsmWizardModel::setLoop(bool bOn) { m_def.sections.bLoop = bOn; }         /
 
 void AsmWizardModel::setSign(int nAxis, int nSign) {
     const int nS = nSign >= 0 ? 1 : -1;   // 20261011 ZJH 只收 ±1
+    // 20261011 ZJH Q4-T6 改哪一份轴向：XYθ 改逻辑轴向；θXY 改物理轴向（逻辑轴向固定 +1）；UVW 的方向在每根实轴的 σ 里，这里不理
+    align::AxisSign* pSign = nullptr;
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Xyd: pSign = &m_def.platform.sign; break;
+    case align::StageKind::Dxy: pSign = &m_def.stage.dxySign; break;
+    case align::StageKind::Uvw: return;
+    }
+    if (!pSign) return;
     // 20261011 ZJH 按轴写
     switch (nAxis) {
-    case 0: m_def.platform.sign.nX = nS; break;   // 20261011 ZJH X
-    case 1: m_def.platform.sign.nY = nS; break;   // 20261011 ZJH Y
-    case 2: m_def.platform.sign.nD = nS; break;   // 20261011 ZJH D
-    default: break;                               // 20261011 ZJH 别的轴忽略
+    case 0: pSign->nX = nS; break;   // 20261011 ZJH X
+    case 1: pSign->nY = nS; break;   // 20261011 ZJH Y
+    case 2: pSign->nD = nS; break;   // 20261011 ZJH D / θ
+    default: break;                  // 20261011 ZJH 别的轴忽略
     }
+    if (m_def.stage.eKind == align::StageKind::Xyd) m_signXyd = m_def.platform.sign;   // 20261011 ZJH 记下 XYθ 轴向
+}
+
+QString AsmWizardModel::platformId() const {
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Uvw: return QStringLiteral("uvw");
+    case align::StageKind::Dxy: return QStringLiteral("dxy");
+    case align::StageKind::Xyd: break;
+    }
+    return QStringLiteral("xyd");
+}
+
+bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
+    const QVector<assembly::AsmChoice> vec = platformChoices();   // 20261011 ZJH 目录（带能不能选）
+    const auto it = std::find_if(vec.cbegin(), vec.cend(), [&strId](const assembly::AsmChoice& c) { return c.strId == strId; });
+    if (it == vec.cend()) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
+    if (!it->bAvailable) return fail(pWhy, it->strWhyNot);   // 20261011 ZJH 不可用：说出处（机械手 Q9）
+    if (strId == platformId()) return true;                   // 20261011 ZJH 没变
+    if (m_def.stage.eKind == align::StageKind::Xyd) m_signXyd = m_def.platform.sign;   // 20261011 ZJH 离开 XYθ 前记下轴向
+    if (strId == QStringLiteral("xyd")) {
+        m_def.stage.eKind = align::StageKind::Xyd;
+        m_def.platform.sign = m_signXyd;                       // 20261011 ZJH 恢复记下的 XYθ 轴向
+        return true;
+    }
+    if (strId == QStringLiteral("uvw")) {
+        m_def.stage.eKind = align::StageKind::Uvw;
+        m_def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);   // 20261011 ZJH BV 缺省几何（X1X2Y 固定滑块）
+    } else {
+        m_def.stage.eKind = align::StageKind::Dxy;
+        m_def.stage.dxySign = align::AxisSign{};               // 20261011 ZJH θXY 物理轴向：XYθ 出厂口径
+    }
+    m_def.platform.sign = align::AxisSign{1, 1, 1};            // 20261011 ZJH 逻辑轴向 +1（物理方向在 stage，裁定 Q4-R2）
+    m_def.platform.eDDrive = align::DDriveType::Direct;        // 20261011 ZJH 直线驱动只对 XYθ 有意义
+    return true;
+}
+
+void AsmWizardModel::setUvwLayout(align::UvwLayout eLayout) {
+    if (m_def.stage.eKind != align::StageKind::Uvw) return;    // 20261011 ZJH 不是 UVW：不理
+    const align::UvwParam old = m_def.stage.uvw;               // 20261011 ZJH 保留滑块、允许转角、四轴门限
+    m_def.stage.uvw = align::uvwDefaultParam(eLayout);         // 20261011 ZJH 连接点回这个构型的 BV 缺省（轴序与个数都变了）
+    m_def.stage.uvw.eSlider = old.eSlider;
+    m_def.stage.uvw.dMaxDeg = old.dMaxDeg;
+    m_def.stage.uvw.dAgreeMm = old.dAgreeMm;
+}
+
+void AsmWizardModel::setUvwSlider(align::UvwSlider eSlider) {
+    if (m_def.stage.eKind == align::StageKind::Uvw) m_def.stage.uvw.eSlider = eSlider;   // 20261011 ZJH 只 UVW 有
+}
+
+void AsmWizardModel::setUvwAxis(int nAxis, double dX, double dY, int nSigma) {
+    if (m_def.stage.eKind != align::StageKind::Uvw) return;
+    if (nAxis < 0 || nAxis >= align::stageAxisCount(m_def.stage)) return;   // 20261011 ZJH 越界忽略
+    align::UvwAxis& a = m_def.stage.uvw.arrAxis[static_cast<std::size_t>(nAxis)];
+    a.vLink = align::Vec2{dX, dY};                              // 20261011 ZJH 连接点（mm，Y 向上）
+    a.nSigma = nSigma >= 0 ? 1 : -1;                            // 20261011 ZJH 方向只收 ±1
+}
+
+void AsmWizardModel::setUvwMaxDeg(double dMaxDeg) {
+    if (m_def.stage.eKind == align::StageKind::Uvw) m_def.stage.uvw.dMaxDeg = dMaxDeg;   // 20261011 ZJH 合法与否交给第 1 步的校验
 }
 
 bool AsmWizardModel::setTrigger(const QString& strId, const QString& strChannel, QString* pWhy) {

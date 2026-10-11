@@ -38,7 +38,10 @@ bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStri
 // 走 applyPositionTable（位置工位增删、主干重生成、卡槽对齐、位置表变了记「拍照位置表」审计）；设置变了另记一条「装配工位设置/<名>」。失败方案原样
 bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
 // 20261011 ZJH Q2e 评审 B-I2：向导管的那些字段（同 applyAssemblySettings 的合并清单）是不是一样——一样就没有要生效的改动（不重装、产线不停）
+// 20261011 ZJH Q4-T6：物理平台（stage）也归向导管
 bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b);
+// 20261011 ZJH Q4-T6 两份物理平台一样不一样（构型；UVW 构型 / 滑块 / 用到的各轴连接点与 σ / 允许转角 / 四轴门限；θXY 轴向）
+bool sameStage(const align::StageParam& a, const align::StageParam& b);
 
 // 20261011 ZJH 选项目录（设计 §1 表：后续段才有的灰掉并写明哪一段提供）
 QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板

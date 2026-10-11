@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 23:50 - Q4-T6 向导选 UVW / θXY
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q4-wizard-uvw.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: 选项目录放开「UVW 模组」「θXY 模组」；改设置的合并 / 比较带物理平台（构型、UVW 参数、θXY 轴向），审计一句话写构型；向导模型选平台（UVW / θXY 逻辑轴向 +1，换回 XYθ 恢复记下的轴向）、UVW 构型 / 滑块 / 各轴连接点与 σ / 允许转角；向导页第 1 步 UVW 参数区（构型、滑块、允许转角、各轴连接点与方向）、θXY 轴向按钮第三根叫 θ；子进程界面场景与截图
+- **关联功能**: Q4 平台运动学（T6）
+
 ### 23:36 - Q4-T5 组合根接平台换算与端到端
 - **修改文件**: `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/AsmImageRig.h`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmAssembler.cpp`
 - **修改类型**: 修改

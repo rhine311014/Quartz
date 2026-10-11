@@ -44,9 +44,26 @@ QString positionsText(const AssemblyDef& def) {
     return lst.join(QStringLiteral("、"));   // i18n: skip（审计照旧中文）
 }
 
+// 20261011 ZJH Q4-T6 平台的一句话（审计用，照旧中文）：XYθ「X+ Y− D−」；UVW「UVW(X1X2Y 固定滑块 允许 ±10°)」；θXY「θXY X+ Y− θ−」
+QString platformText(const AssemblyDef& def) {
+    auto sign = [](int n) { return n > 0 ? QStringLiteral("+") : QStringLiteral("−"); };   // 20261011 ZJH 轴向写成 + / −
+    switch (def.stage.eKind) {
+    case align::StageKind::Xyd:
+        return QStringLiteral("X%1 Y%2 D%3").arg(sign(def.platform.sign.nX), sign(def.platform.sign.nY), sign(def.platform.sign.nD));   // i18n: skip（审计照旧中文）
+    case align::StageKind::Dxy:
+        return QStringLiteral("θXY X%1 Y%2 θ%3").arg(sign(def.stage.dxySign.nX), sign(def.stage.dxySign.nY), sign(def.stage.dxySign.nD));   // i18n: skip（审计照旧中文）
+    case align::StageKind::Uvw:
+        break;
+    }
+    const align::UvwParam& u = def.stage.uvw;   // 20261011 ZJH UVW
+    const QString strLayout = u.eLayout == align::UvwLayout::XY1Y2 ? QStringLiteral("XY1Y2")
+                              : (u.eLayout == align::UvwLayout::X1X2Y1Y2 ? QStringLiteral("X1X2Y1Y2") : QStringLiteral("X1X2Y"));
+    const QString strSlider = u.eSlider == align::UvwSlider::Moving ? QStringLiteral("移动滑块") : QStringLiteral("固定滑块");   // i18n: skip（审计照旧中文）
+    return QStringLiteral("UVW(%1 %2 允许 ±%3°)").arg(strLayout, strSlider).arg(u.dMaxDeg);   // i18n: skip（审计照旧中文）
+}
+
 // 20261011 ZJH Q2e-T4 设置的一句话（审计用，照旧中文）：「平台 X+ Y− D−；运动 仿真；触发 手动；闭环段 生成、复检段 生成」
 QString settingsText(const AssemblyDef& def) {
-    auto sign = [](int n) { return n > 0 ? QStringLiteral("+") : QStringLiteral("−"); };   // 20261011 ZJH 轴向写成 + / −
     QString strMotion;   // 20261011 ZJH 运动输出
     switch (def.motion.eKind) {
     case AsmMotionKind::None: strMotion = QStringLiteral("无"); break;                                       // i18n: skip（审计照旧中文）
@@ -55,12 +72,32 @@ QString settingsText(const AssemblyDef& def) {
     }
     const QString strTrigger = def.plc.bEnabled ? QStringLiteral("PLC(%1)").arg(def.plc.strChannel) : QStringLiteral("手动");   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
-    return QStringLiteral("平台 X%1 Y%2 D%3；运动 %4；触发 %5；闭环段 %6、复检段 %7")   // i18n: skip（审计照旧中文）
-        .arg(sign(def.platform.sign.nX), sign(def.platform.sign.nY), sign(def.platform.sign.nD), strMotion, strTrigger,
-             gen(def.sections.bLoop), gen(def.sections.bRecheck));
+    return QStringLiteral("平台 %1；运动 %2；触发 %3；闭环段 %4、复检段 %5")   // i18n: skip（审计照旧中文）
+        .arg(platformText(def), strMotion, strTrigger, gen(def.sections.bLoop), gen(def.sections.bRecheck));
 }
 
 }   // namespace
+
+// 20261011 ZJH Q4-T6 两份物理平台一样不一样（向导管的口径：构型、UVW 构型 / 滑块 / 用到的各轴连接点与 σ / 允许转角 / 四轴门限、θXY 轴向）
+bool sameStage(const align::StageParam& a, const align::StageParam& b) {
+    if (a.eKind != b.eKind) return false;
+    switch (a.eKind) {
+    case align::StageKind::Xyd:
+        return true;   // 20261011 ZJH XYθ 的轴向在逻辑平台里（另比）
+    case align::StageKind::Dxy:
+        return a.dxySign.nX == b.dxySign.nX && a.dxySign.nY == b.dxySign.nY && a.dxySign.nD == b.dxySign.nD;
+    case align::StageKind::Uvw:
+        break;
+    }
+    const align::UvwParam& u = a.uvw;
+    const align::UvwParam& v = b.uvw;
+    if (u.eLayout != v.eLayout || u.eSlider != v.eSlider || u.dMaxDeg != v.dMaxDeg || u.dAgreeMm != v.dAgreeMm) return false;
+    for (int i = 0; i < align::stageAxisCount(a); ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        if (u.arrAxis[k].vLink.dX != v.arrAxis[k].vLink.dX || u.arrAxis[k].vLink.dY != v.arrAxis[k].vLink.dY || u.arrAxis[k].nSigma != v.arrAxis[k].nSigma) return false;
+    }
+    return true;
+}
 
 QString nextAssemblyName(const vision::Solution& sol) {
     QStringList lst;   // 20261011 ZJH 方案里的工位名
@@ -175,7 +212,8 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     // 20261011 ZJH 合并：只有向导管的字段取向导的，其余照方案现行那份（向导手上那份可能是旧的：期间换过品种、挂过卡槽、改过超限）
     AssemblyDef merged = cur;                                  // 20261011 ZJH 从现行那份起
     merged.vecPositions = def.vecPositions;                    // 20261011 ZJH 拍照位置表
-    merged.platform.sign = def.platform.sign;                  // 20261011 ZJH 平台轴向
+    merged.platform.sign = def.platform.sign;                  // 20261011 ZJH 平台轴向（逻辑；UVW / θXY 为 +1）
+    merged.stage = def.stage;                                  // 20261011 ZJH Q4-T6 物理平台（构型、UVW 参数、θXY 轴向）
     merged.motion.eKind = def.motion.eKind;                    // 20261011 ZJH 运动输出种类
     merged.motion.strChannel = def.motion.strChannel;          // 20261011 ZJH 运动输出通道
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
@@ -201,6 +239,8 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
             return false;
         }
     }
+    // 20261011 ZJH Q4-T6 物理平台：构型、UVW 全部参数（只比构型用到的轴）、θXY 轴向
+    if (!sameStage(a.stage, b.stage)) return false;
     // 20261011 ZJH 其余向导管的字段（与 applyAssemblySettings 的合并清单一一对应）
     return a.platform.sign.nX == b.platform.sign.nX && a.platform.sign.nY == b.platform.sign.nY && a.platform.sign.nD == b.platform.sign.nD
            && a.motion.eKind == b.motion.eKind && a.motion.strChannel == b.motion.strChannel
@@ -221,11 +261,11 @@ QVector<AsmChoice> asmTemplateChoices() {
 }
 
 QVector<AsmChoice> asmPlatformChoices() {
-    // 20261011 ZJH XYθ 模组现在能用；UVW 模组 Q4、机械手 Q9
+    // 20261011 ZJH XYθ 模组；20261011 ZJH Q4-T6 UVW 模组、θXY 模组（θ 在下）能用了；机械手 Q9
     return {
         choice(QStringLiteral("xyd"), QCoreApplication::translate("AsmCreate", "XYθ 模组"), true, QString()),
-        choice(QStringLiteral("uvw"), QCoreApplication::translate("AsmCreate", "UVW 模组"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "UVW 模组"), QStringLiteral("Q4"))),
+        choice(QStringLiteral("uvw"), QCoreApplication::translate("AsmCreate", "UVW 模组"), true, QString()),
+        choice(QStringLiteral("dxy"), QCoreApplication::translate("AsmCreate", "θXY 模组"), true, QString()),
         choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手"), false,
                laterText(QCoreApplication::translate("AsmCreate", "机械手平台"), QStringLiteral("Q9"))),
     };

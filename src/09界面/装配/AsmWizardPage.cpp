@@ -8,6 +8,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>   // 20261011 ZJH Q4-T6 UVW 连接点、允许转角
 #include <QDateTime>
 #include <QFontMetrics>   // 20261011 ZJH Q2e 评审 B-I1：长工位名中间省略
 #include <QGridLayout>
@@ -220,23 +221,27 @@ QWidget* AsmWizardPage::buildStep1() {
     for (const assembly::AsmChoice& c : assembly::asmPlatformChoices()) {
         auto* b = new QPushButton(c.strLabel, pPlat);
         b->setCheckable(true);
-        b->setChecked(c.strId == QStringLiteral("xyd"));   // 20261011 ZJH 现在只有 XYθ 模组
+        b->setProperty("choiceId", c.strId);                 // 20261011 ZJH Q4-T6 按键找平台
+        b->setChecked(c.strId == QStringLiteral("xyd"));
         if (!c.bAvailable) {
             b->setEnabled(false);
             b->setToolTip(c.strWhyNot);
         } else {
-            connect(b, &QPushButton::clicked, b, [b] { b->setChecked(true); });   // 20261011 ZJH 唯一能选的：点了也保持按下
+            const QString strId = c.strId;
+            connect(b, &QPushButton::clicked, this, [this, strId] { onPlatformClicked(strId); });   // 20261011 ZJH Q4-T6 换平台（按下态在 syncPlatform 里按模型摆）
         }
         pPlatLay->addWidget(b);
         m_vecPlatBtn << b;
     }
     pPlatLay->addSpacing(16);
-    pPlatLay->addWidget(new QLabel(tr("轴向"), pPlat));
+    m_pSignLbl = new QLabel(tr("轴向"), pPlat);
+    pPlatLay->addWidget(m_pSignLbl);
     for (int a = 0; a < 3; ++a) {
         m_pSignBtn[a] = new QPushButton(pPlat);
         m_pSignBtn[a]->setToolTip(tr("平台这根轴的方向：点一下换 + / −（标定走位与运动输出按它换算）"));
         connect(m_pSignBtn[a], &QPushButton::clicked, this, [this, a] {
-            const auto& s = m_model.def().platform.sign;                   // 20261011 ZJH 此刻的轴向
+            const bool bDxy = m_model.platformId() == QStringLiteral("dxy");   // 20261011 ZJH Q4-T6 θXY：物理轴向
+            const auto& s = bDxy ? m_model.def().stage.dxySign : m_model.def().platform.sign;   // 20261011 ZJH 此刻的轴向
             const int nCur = a == 0 ? s.nX : (a == 1 ? s.nY : s.nD);      // 20261011 ZJH 这根轴
             m_model.setSign(a, -nCur);                                    // 20261011 ZJH 反过来
             syncSignButtons();                                            // 20261011 ZJH 只改三颗按钮的字（按钮自己不删）
@@ -246,6 +251,96 @@ QWidget* AsmWizardPage::buildStep1() {
     }
     pPlatLay->addStretch(1);
     addRow(tr("运控平台"), pPlat);
+    // ---- 20261011 ZJH Q4-T6 UVW 参数（只在 UVW 时露）：构型、滑块、允许转角；各轴连接点（mm，相对旋转中心、Y 向上）与方向 ----
+    m_pUvwLbl = new QLabel(tr("UVW 参数"), pPage);
+    m_pUvwLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_pUvwBox = new QWidget(pPage);
+    {
+        auto* pV = new QVBoxLayout(m_pUvwBox);
+        pV->setContentsMargins(0, 0, 0, 0);
+        auto* pTop = new QHBoxLayout();
+        m_pUvwLayout = new QComboBox(m_pUvwBox);
+        m_pUvwLayout->addItem(tr("X1X2Y（两根 X 一根 Y）"), static_cast<int>(align::UvwLayout::X1X2Y));
+        m_pUvwLayout->addItem(tr("XY1Y2（一根 X 两根 Y）"), static_cast<int>(align::UvwLayout::XY1Y2));
+        m_pUvwLayout->addItem(tr("X1X2Y1Y2（四轴）"), static_cast<int>(align::UvwLayout::X1X2Y1Y2));
+        m_pUvwLayout->setToolTip(tr("UVW 构型：换构型时各轴连接点回这个构型的缺省值"));
+        connect(m_pUvwLayout, &QComboBox::currentIndexChanged, this, [this](int) {
+            if (m_bSyncing) return;
+            m_model.setUvwLayout(static_cast<align::UvwLayout>(m_pUvwLayout->currentData().toInt()));
+            syncPlatform();   // 20261011 ZJH 只改字与值、显隐第 4 根（下拉自己不删）
+            onDraftChanged();
+        });
+        m_pUvwSlider = new QComboBox(m_pUvwBox);
+        m_pUvwSlider->addItem(tr("固定滑块"), static_cast<int>(align::UvwSlider::Fixed));
+        m_pUvwSlider->addItem(tr("移动滑块"), static_cast<int>(align::UvwSlider::Moving));
+        m_pUvwSlider->setToolTip(tr("固定滑块：转动副在滑座上（常见）；移动滑块：转动副在台面上"));
+        connect(m_pUvwSlider, &QComboBox::currentIndexChanged, this, [this](int) {
+            if (m_bSyncing) return;
+            m_model.setUvwSlider(static_cast<align::UvwSlider>(m_pUvwSlider->currentData().toInt()));
+            onDraftChanged();
+        });
+        m_pUvwMaxDeg = new QDoubleSpinBox(m_pUvwBox);
+        m_pUvwMaxDeg->setRange(0.1, 45.0);
+        m_pUvwMaxDeg->setDecimals(1);
+        m_pUvwMaxDeg->setPrefix(tr("允许转角 ±"));
+        m_pUvwMaxDeg->setSuffix(QStringLiteral("°"));   // i18n: skip（单位）
+        m_pUvwMaxDeg->setToolTip(tr("平台最多转这么多度：超出就不下发（防 tan / sec 发散的奇点）"));
+        connect(m_pUvwMaxDeg, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            m_model.setUvwMaxDeg(d);
+            onDraftChanged();
+        });
+        pTop->addWidget(m_pUvwLayout);
+        pTop->addWidget(m_pUvwSlider);
+        pTop->addWidget(m_pUvwMaxDeg);
+        pTop->addStretch(1);
+        pV->addLayout(pTop);
+        auto* pAxes = new QGridLayout();
+        pAxes->addWidget(new QLabel(tr("轴"), m_pUvwBox), 0, 0);
+        pAxes->addWidget(new QLabel(tr("连接点 x"), m_pUvwBox), 0, 1);
+        pAxes->addWidget(new QLabel(tr("连接点 y"), m_pUvwBox), 0, 2);
+        pAxes->addWidget(new QLabel(tr("方向"), m_pUvwBox), 0, 3);
+        for (int a = 0; a < align::kStageAxisMax; ++a) {
+            m_pUvwAxisName[a] = new QLabel(m_pUvwBox);
+            auto mkSpin = [this]() {
+                auto* p = new QDoubleSpinBox(m_pUvwBox);
+                p->setRange(-2000.0, 2000.0);
+                p->setDecimals(3);
+                p->setSuffix(QStringLiteral(" mm"));   // i18n: skip（单位）
+                return p;
+            };
+            m_pUvwAxisX[a] = mkSpin();
+            m_pUvwAxisY[a] = mkSpin();
+            m_pUvwAxisSign[a] = new QPushButton(m_pUvwBox);
+            m_pUvwAxisSign[a]->setToolTip(tr("这根轴的方向 σ：点一下换 + / −（轴的正向与算法方向相反时选 −）"));
+            auto push = [this, a]() {   // 20261011 ZJH 一根轴的连接点与方向写进模型
+                if (m_bSyncing) return;
+                const int nSigma = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(a)].nSigma;
+                m_model.setUvwAxis(a, m_pUvwAxisX[a]->value(), m_pUvwAxisY[a]->value(), nSigma);
+                onDraftChanged();
+            };
+            connect(m_pUvwAxisX[a], &QDoubleSpinBox::valueChanged, this, push);
+            connect(m_pUvwAxisY[a], &QDoubleSpinBox::valueChanged, this, push);
+            connect(m_pUvwAxisSign[a], &QPushButton::clicked, this, [this, a] {
+                const align::UvwAxis& ax = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(a)];
+                m_model.setUvwAxis(a, ax.vLink.dX, ax.vLink.dY, -ax.nSigma);   // 20261011 ZJH 反过来
+                syncPlatform();   // 20261011 ZJH 只改按钮的字（按钮自己不删）
+                onDraftChanged();
+            });
+            pAxes->addWidget(m_pUvwAxisName[a], a + 1, 0);
+            pAxes->addWidget(m_pUvwAxisX[a], a + 1, 1);
+            pAxes->addWidget(m_pUvwAxisY[a], a + 1, 2);
+            pAxes->addWidget(m_pUvwAxisSign[a], a + 1, 3);
+        }
+        pAxes->setColumnStretch(4, 1);
+        pV->addLayout(pAxes);
+        auto* pNote = new QLabel(tr("连接点相对旋转中心、Y 向上（BV 口径）；求解在虚拟 XYθ 里做，下发前逆解成各轴"), m_pUvwBox);
+        pNote->setWordWrap(true);
+        pV->addWidget(pNote);
+    }
+    pGrid->addWidget(m_pUvwLbl, nRow, 0);
+    pGrid->addWidget(m_pUvwBox, nRow, 1);
+    ++nRow;
     // ---- 拍照位置：滑块 + 表 ----
     auto* pPos = new QWidget(pPage);
     auto* pPosV = new QVBoxLayout(pPos);
@@ -649,7 +744,7 @@ void AsmWizardPage::syncStep1() {
         const QSignalBlocker blk(b);
         b->setChecked(m_model.def().sections.bRecheck);
     }
-    syncSignButtons();   // 20261011 ZJH 轴向按钮的字
+    syncPlatform();   // 20261011 ZJH Q4-T6 平台按钮、轴向按钮、UVW 参数区
     // 20261011 ZJH 位置数与表
     {
         const QSignalBlocker blk(m_pCount);
@@ -712,11 +807,58 @@ void AsmWizardPage::syncStep1() {
 }
 
 void AsmWizardPage::syncSignButtons() {
-    const int arrSign[3] = {m_model.def().platform.sign.nX, m_model.def().platform.sign.nY, m_model.def().platform.sign.nD};   // 20261011 ZJH 三根轴的方向
-    const char* arrAxis[3] = {"X", "Y", "D"};                                                                          // 20261011 ZJH 轴名
+    // 20261011 ZJH Q4-T6 θXY：物理轴向、第三根叫 θ；XYθ：逻辑轴向 X / Y / D
+    const bool bDxy = m_model.platformId() == QStringLiteral("dxy");
+    const align::AxisSign& s = bDxy ? m_model.def().stage.dxySign : m_model.def().platform.sign;
+    const int arrSign[3] = {s.nX, s.nY, s.nD};                                                     // 20261011 ZJH 三根轴的方向
+    const QString arrAxis[3] = {QStringLiteral("X"), QStringLiteral("Y"), bDxy ? QStringLiteral("θ") : QStringLiteral("D")};   // i18n: skip（轴名）
     for (int a = 0; a < 3; ++a) {
-        m_pSignBtn[a]->setText(QStringLiteral("%1 %2").arg(QLatin1String(arrAxis[a]), arrSign[a] > 0 ? QStringLiteral("+") : QStringLiteral("−")));   // i18n: skip（轴名与符号）
+        m_pSignBtn[a]->setText(QStringLiteral("%1 %2").arg(arrAxis[a], arrSign[a] > 0 ? QStringLiteral("+") : QStringLiteral("−")));   // i18n: skip（轴名与符号）
     }
+}
+
+void AsmWizardPage::syncPlatform() {
+    const bool bWasSyncing = m_bSyncing;
+    m_bSyncing = true;   // 20261011 ZJH 程序化刷值（不当成用户改动）
+    const QString strId = m_model.platformId();   // 20261011 ZJH xyd / uvw / dxy
+    for (QPushButton* b : m_vecPlatBtn) {
+        const QSignalBlocker blk(b);
+        b->setChecked(b->property("choiceId").toString() == strId);   // 20261011 ZJH 按模型摆按下态（单选）
+    }
+    const bool bUvw = strId == QStringLiteral("uvw");
+    m_pSignLbl->setVisible(!bUvw);   // 20261011 ZJH UVW 的方向在每根轴的 σ 里
+    for (QPushButton* b : m_pSignBtn) b->setVisible(!bUvw);
+    syncSignButtons();
+    m_pUvwLbl->setVisible(bUvw);
+    m_pUvwBox->setVisible(bUvw);
+    if (bUvw) {
+        const align::StageParam& st = m_model.def().stage;
+        m_pUvwLayout->setCurrentIndex(std::max(0, m_pUvwLayout->findData(static_cast<int>(st.uvw.eLayout))));
+        m_pUvwSlider->setCurrentIndex(std::max(0, m_pUvwSlider->findData(static_cast<int>(st.uvw.eSlider))));
+        m_pUvwMaxDeg->setValue(st.uvw.dMaxDeg);
+        const int nAxes = align::stageAxisCount(st);   // 20261011 ZJH 3 或 4
+        for (int a = 0; a < align::kStageAxisMax; ++a) {
+            const bool bShow = a < nAxes;
+            m_pUvwAxisName[a]->setVisible(bShow);
+            m_pUvwAxisX[a]->setVisible(bShow);
+            m_pUvwAxisY[a]->setVisible(bShow);
+            m_pUvwAxisSign[a]->setVisible(bShow);
+            if (!bShow) continue;
+            const align::UvwAxis& ax = st.uvw.arrAxis[static_cast<std::size_t>(a)];
+            m_pUvwAxisName[a]->setText(QString::fromStdString(align::stageAxisName(st, a)));   // 20261011 ZJH 轴名（数据，不译）
+            m_pUvwAxisX[a]->setValue(ax.vLink.dX);
+            m_pUvwAxisY[a]->setValue(ax.vLink.dY);
+            m_pUvwAxisSign[a]->setText(ax.nSigma > 0 ? QStringLiteral("+") : QStringLiteral("−"));   // i18n: skip（符号）
+        }
+    }
+    m_bSyncing = bWasSyncing;
+}
+
+void AsmWizardPage::onPlatformClicked(const QString& strId) {
+    QString strWhy;   // 20261011 ZJH 不能换的原因
+    if (!m_model.setPlatform(strId, &strWhy)) showMessage(strWhy, 3);   // 20261011 ZJH 同触发 / 运动拒的级别
+    syncPlatform();   // 20261011 ZJH 按模型摆按下态（拒了也要把刚点下的那颗弹回去）
+    onDraftChanged();
 }
 
 void AsmWizardPage::rebuildPositionTable() {
@@ -1198,6 +1340,39 @@ bool AsmWizardPage::setPositionCountUi(int n) {
     if (!m_pCount->isEnabled()) return false;
     m_pCount->setValue(n);   // 20261011 ZJH 与拖滑块同一条路
     return m_model.positionCount() == std::clamp(n, 1, assembly::kAsmMaxPositions);
+}
+
+bool AsmWizardPage::pressPlatformUi(const QString& strId) {
+    for (QPushButton* b : m_vecPlatBtn) {
+        if (b->property("choiceId").toString() != strId) continue;
+        if (!b->isEnabled()) return false;   // 20261011 ZJH 灰着的点不了
+        b->click();                          // 20261011 ZJH 与用户点同一条路
+        return m_model.platformId() == strId;
+    }
+    return false;
+}
+
+bool AsmWizardPage::setUvwLayoutUi(align::UvwLayout eLayout) {
+    if (!m_pUvwBox->isVisible()) return false;
+    const int nIdx = m_pUvwLayout->findData(static_cast<int>(eLayout));
+    if (nIdx < 0) return false;
+    m_pUvwLayout->setCurrentIndex(nIdx);   // 20261011 ZJH 与选下拉同一条路
+    return m_model.def().stage.uvw.eLayout == eLayout;
+}
+
+bool AsmWizardPage::setUvwAxisUi(int nAxis, double dX, double dY) {
+    if (!m_pUvwBox->isVisible() || nAxis < 0 || nAxis >= align::stageAxisCount(m_model.def().stage)) return false;
+    m_pUvwAxisX[nAxis]->setValue(dX);   // 20261011 ZJH 与在框里改数同一条路
+    m_pUvwAxisY[nAxis]->setValue(dY);
+    const align::Vec2 v = m_model.def().stage.uvw.arrAxis[static_cast<std::size_t>(nAxis)].vLink;
+    return v.dX == m_pUvwAxisX[nAxis]->value() && v.dY == m_pUvwAxisY[nAxis]->value();
+}
+
+bool AsmWizardPage::uvwBoxVisible() const { return m_pUvwBox->isVisible(); }
+
+QString AsmWizardPage::signButtonText(int nAxis) const {
+    if (nAxis < 0 || nAxis >= 3 || !m_pSignBtn[nAxis]->isVisible()) return QString();
+    return m_pSignBtn[nAxis]->text();
 }
 
 bool AsmWizardPage::setLoopUi(bool bOn) {

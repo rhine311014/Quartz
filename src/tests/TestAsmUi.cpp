@@ -2034,6 +2034,97 @@ int scenarioAFace2() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q4-T6 向导第 1 步选运控平台：UVW 参数区露出、轴向按钮藏起；换构型连接点回缺省；改一根轴的连接点；建出来方案里是 UVW；
+// θXY 的轴向按钮第三根叫 θ；窗口不撑宽
+int scenarioWizardUvw() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261011 ZJH 只接第 1 步建工位要用的钩子（同 scenarioWizard 的口径）
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261011 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    // 20261011 ZJH ① 缺省 XYθ：轴向按钮 X / Y / D，UVW 参数区藏着
+    expect(!pWiz->uvwBoxVisible(), "UVW box hidden for XYθ");
+    expect(pWiz->signButtonText(2).startsWith(QStringLiteral("D")), "third sign button is D", pWiz->signButtonText(2));
+    // 20261011 ZJH ② 点「UVW 模组」：参数区露、轴向按钮藏；构型换 XY1Y2（连接点回缺省）；改 Y1 的连接点
+    expect(pWiz->pressPlatformUi(QStringLiteral("uvw")), "press UVW");
+    pump(200);
+    expect(pWiz->uvwBoxVisible(), "UVW box shown");
+    expect(pWiz->signButtonText(0).isEmpty(), "sign buttons hidden for UVW");
+    expect(pWiz->setUvwLayoutUi(quartz::align::UvwLayout::XY1Y2), "layout XY1Y2");
+    pump(100);
+    expect(pWiz->model().def().stage.uvw.arrAxis[0].vLink.dX == 70.0, "links reset to the XY1Y2 defaults");
+    expect(pWiz->setUvwAxisUi(1, -80.0, 79.0), "edit Y1 link");
+    pump(200);
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261011 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q4-wizard-uvw.png"));
+    }
+    // 20261011 ZJH ③ 生成：方案里的定义是 UVW XY1Y2、Y1 连接点是改过的、逻辑轴向 +1
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.stage.eKind == quartz::align::StageKind::Uvw && dNew.stage.uvw.eLayout == quartz::align::UvwLayout::XY1Y2, "solution has UVW XY1Y2");
+    expect(dNew.stage.uvw.arrAxis[1].vLink.dX == -80.0, "edited link saved", QString::number(dNew.stage.uvw.arrAxis[1].vLink.dX));
+    expect(dNew.platform.sign.nY == 1 && dNew.platform.sign.nD == 1, "logical signs +1");
+    // 20261011 ZJH ④ 回第 1 步换 θXY：轴向按钮第三根叫 θ，参数区藏；停手生效后方案里是 θXY
+    expect(pWiz->pressStep(1), "back to step 1");
+    pump(200);
+    expect(pWiz->pressPlatformUi(QStringLiteral("dxy")), "press θXY");
+    pump(200);
+    expect(!pWiz->uvwBoxVisible(), "UVW box hidden for θXY");
+    expect(pWiz->signButtonText(2).startsWith(QStringLiteral("θ")), "third sign button is θ", pWiz->signButtonText(2));
+    pump(1500);   // 20261011 ZJH 停手 0.8 s 生效
+    pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.stage.eKind == quartz::align::StageKind::Dxy, "solution switched to θXY");
+    expect(!pWiz->pressPlatformUi(QStringLiteral("robot")), "robot greyed (Q9)");
+    expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -2107,6 +2198,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
+    else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2235,4 +2327,12 @@ TEST_CASE("Q3-T6 现场改模板：位置工位格有「改模板」、没有模
     const int nRc = runAsmUiChildProcess(QStringLiteral("aface2"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+TEST_CASE("Q4-T6 向导第 1 步选运控平台：点 UVW 参数区露、轴向按钮藏；换构型连接点回缺省、改连接点；生成后方案里是 UVW、逻辑轴向 +1；回第 1 步换 θXY 第三根轴向叫 θ、停手生效；机械手灰；窗口不撑宽") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizarduvw"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizarduvw")));
 }
