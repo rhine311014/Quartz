@@ -33,6 +33,7 @@
 #include "Overlay.h"             // 20261012 ZJH Q5-T4：预览图元
 #include "EditorToolBar.h"       // 20261012 ZJH Q5-T5：顶栏提示
 #include "Theme.h"               // 20261012 ZJH Q5-T5：截图示意按视图同样的强调色
+#include "PropertyPanel.h"       // 20261012 ZJH Q5-T6：调过的参数高亮
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -963,6 +964,45 @@ int scenarioTouchView(const QString&) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261012 ZJH Q5 取样场景的合成帧 640 × 480：左半亮底暗条 [150, 190]，右半暗底（400 起）亮条 [480, 520]——两处边对明暗相反
+constexpr int kTouchW = 640;
+constexpr int kTouchH = 480;
+std::vector<unsigned char> touchFrameBytes() {
+    auto fnStep = [](double dX, double dX0) { return std::clamp((dX - dX0) / 2.0 + 0.5, 0.0, 1.0); };   // 20261012 ZJH 2 px 斜坡
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(kTouchW) * kTouchH);
+    for (int c = 0; c < kTouchW; ++c) {
+        const double dV = 220.0 - 180.0 * (fnStep(c, 150.0) - fnStep(c, 190.0)) - 180.0 * fnStep(c, 400.0) + 180.0 * (fnStep(c, 480.0) - fnStep(c, 520.0));
+        for (int r = 0; r < kTouchH; ++r) vecBuf[static_cast<std::size_t>(r) * kTouchW + c] = static_cast<unsigned char>(std::lround(std::clamp(dV, 0.0, 255.0)));
+    }
+    return vecBuf;
+}
+
+// 20261012 ZJH 把合成帧当一条在线记录喂给编辑器（预览的正常路径）
+void feedTouchFrame(FlowEditController* pEd, std::vector<unsigned char> vecBuf) {
+    auto pFrame = std::make_shared<quartz::abi::Frame>();
+    pFrame->hoImage = HalconCpp::HImage("byte", kTouchW, kTouchH, vecBuf.data());   // 20261012 ZJH HALCON 拷一份像素
+    quartz::ui::RecordView rv;
+    rv.strStation = QString::fromLatin1(kSt);
+    rv.nRunSeq = 1;
+    rv.bOk = true;
+    rv.bHasFrame = true;
+    rv.pFrame = pFrame;
+    rv.pDisplay = std::make_shared<qv::DisplayPack>();
+    pEd->onFlushed(QString::fromLatin1(kSt), rv, quartz::ui::StationCounters());
+}
+
+// 20261012 ZJH 方案里某工具某键此刻实际用的值（没写取规格缺省）
+QVariant effParam(const ToolUiRig* pRig, const QString& strNode, const char* szKey) {
+    const QString strKey = QString::fromLatin1(szKey);
+    const qv::FlowNode* p = pRig->live().node(strNode);
+    if (!p) return QVariant();
+    if (p->params.contains(strKey)) return p->params.value(strKey);
+    for (const quartz::abi::ParamSpec& s : pRig->registry.paramSpecs(p->strType)) {
+        if (s.strKey == strKey) return s.varDefault;
+    }
+    return QVariant();
+}
+
 // 20261012 ZJH Q5-T5 场景 touch：编辑器取样会话（真编辑器；合成帧走在线记录那条路进预览，不合成鼠标、直接发视图信号）
 int scenarioTouch(const QString& strRoot) {
     auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
@@ -982,37 +1022,12 @@ int scenarioTouch(const QString& strRoot) {
     pBar->resize(1100, 44);
     pBar->show();
     pump(150);
-    // 20261012 ZJH 合成帧 640 × 480：左半亮底暗条 [150, 190]，右半暗底（400 起）亮条 [480, 520]——两处边对明暗相反
-    constexpr int nW = 640, nH = 480;
-    auto fnStep = [](double dX, double dX0) { return std::clamp((dX - dX0) / 2.0 + 0.5, 0.0, 1.0); };   // 20261012 ZJH 2 px 斜坡
-    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(nW) * nH);
-    for (int c = 0; c < nW; ++c) {
-        const double dV = 220.0 - 180.0 * (fnStep(c, 150.0) - fnStep(c, 190.0)) - 180.0 * fnStep(c, 400.0) + 180.0 * (fnStep(c, 480.0) - fnStep(c, 520.0));
-        for (int r = 0; r < nH; ++r) vecBuf[static_cast<std::size_t>(r) * nW + c] = static_cast<unsigned char>(std::lround(std::clamp(dV, 0.0, 255.0)));
-    }
-    auto pFrame = std::make_shared<quartz::abi::Frame>();
-    pFrame->hoImage = HalconCpp::HImage("byte", nW, nH, vecBuf.data());
-    quartz::ui::RecordView rv;
-    rv.strStation = QString::fromLatin1(kSt);
-    rv.nRunSeq = 1;
-    rv.bOk = true;
-    rv.bHasFrame = true;
-    rv.pFrame = pFrame;
-    rv.pDisplay = std::make_shared<qv::DisplayPack>();
-    pEd->onFlushed(QString::fromLatin1(kSt), rv, quartz::ui::StationCounters());
+    const std::vector<unsigned char> vecBuf = touchFrameBytes();   // 20261012 ZJH 合成帧（截图示意也画它）
+    constexpr int nW = kTouchW, nH = kTouchH;
+    feedTouchFrame(pEd, vecBuf);
     pump(150);
     expect(pView->baseImage().IsInitialized(), "the frame is on the preview");
-    // 20261012 ZJH 方案里某工具某键此刻实际用的值（没写取规格缺省）
-    auto fnEff = [pRig](const QString& strNode, const char* szKey) -> QVariant {
-        const QString strKey = QString::fromLatin1(szKey);
-        const qv::FlowNode* p = pRig->live().node(strNode);
-        if (!p) return QVariant();
-        if (p->params.contains(strKey)) return p->params.value(strKey);
-        for (const quartz::abi::ParamSpec& s : pRig->registry.paramSpecs(p->strType)) {
-            if (s.strKey == strKey) return s.varDefault;
-        }
-        return QVariant();
-    };
+    auto fnEff = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey); };   // 20261012 ZJH 实际用的值
     const QString strCal = QStringLiteral("卡尺");
     QString strWhy;
     // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了
@@ -1157,6 +1172,84 @@ int scenarioTouch(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261012 ZJH Q5-T6 场景 tuned：调过的参数高亮（工作区页签与属性面板 3 秒、期内重建照亮、别的工具不亮、到期清）与「调优」按钮
+// （偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令）
+int scenarioTuned(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    auto* pProps = pEd->propsWidget()->findChild<PropertyPanel*>();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    expect(pStrip != nullptr && pBar != nullptr && pProps != nullptr && pWs != nullptr, "parts found");
+    if (!pStrip || !pBar || !pProps || !pWs) return 1;
+    HalconView* pView = pStrip->view();
+    pStrip->setParent(nullptr);   // 20261012 ZJH 预览条露出来（同 touch 场景）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    feedTouchFrame(pEd, touchFrameBytes());
+    pump(150);
+    const QString strCal = QStringLiteral("卡尺");
+    const QString strThr = QStringLiteral("threshold");
+    QString strWhy;
+    // 20261012 ZJH 另加一个卡尺（键与「卡尺」相同）：高亮要按节点认，换到它不能亮
+    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("位置修正"), &strWhy);
+    pump(100);
+    expect(!strCal2.isEmpty() && strCal2 != strCal, "a second caliper", strCal2 + QStringLiteral(" ") + strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(100);
+    expect(pWs->paramTabKeys().contains(strThr), "threshold is a workspace tab", pWs->paramTabKeys().join(QLatin1Char(',')));
+    // 20261012 ZJH ① 取样写进 → 工作区页签与面板编辑器亮
+    expect(pEd->setTouch(true, &strWhy), "touch on", strWhy);
+    emit pView->touchHover(240.0, 153.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 153.0, false);
+    pump(100);
+    expect(pWs->tunedTabIds().contains(strThr), "workspace tab lit", pWs->tunedTabIds().join(QLatin1Char(',')));
+    const QStringList lstLit = pProps->tunedKeys();
+    expect(lstLit.contains(QStringLiteral("measureRoi")) && lstLit.contains(strThr) && lstLit.contains(QStringLiteral("transition")), "panel editors lit",
+           lstLit.join(QLatin1Char(',')));
+    // 20261012 ZJH ② 期内重建照亮：面板重读；换到另一个卡尺（键相同）不亮、换回来又亮
+    pProps->refresh();
+    expect(pProps->tunedKeys().contains(strThr), "panel rebuild keeps the mark", pProps->tunedKeys().join(QLatin1Char(',')));
+    pEd->focusNode(QString::fromLatin1(kSt), strCal2);
+    pump(100);
+    expect(pProps->tunedKeys().isEmpty() && pWs->tunedTabIds().isEmpty(), "another caliper is not lit",
+           pProps->tunedKeys().join(QLatin1Char(',')) + QStringLiteral(" / ") + pWs->tunedTabIds().join(QLatin1Char(',')));
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(100);
+    expect(pWs->tunedTabIds().contains(strThr) && pProps->tunedKeys().contains(strThr), "back within the window: lit again",
+           pProps->tunedKeys().join(QLatin1Char(',')) + QStringLiteral(" / ") + pWs->tunedTabIds().join(QLatin1Char(',')));
+    // 20261012 ZJH ③ 3 秒到期清
+    pump(3300);
+    expect(pWs->tunedTabIds().isEmpty() && pProps->tunedKeys().isEmpty(), "marks clear after 3 s");
+    // 20261012 ZJH ④ 一键调优：阈值手调到 250（量不到边）→ 按「调优」→ 调下来、顶栏写改了什么、撤销栈一步、页签亮
+    expect(pEd->setParamValue(strCal, strThr, 250.0, &strWhy), "threshold set high", strWhy);
+    pump(50);
+    expect(pStrip->tuneButtonEnabled(), "tune button available");
+    pStrip->clickTuneButton();
+    pump(100);
+    const double dThr = effParam(pRig, strCal, "threshold").toDouble();
+    expect(dThr < 250.0 && dThr >= 1.0, "tune lowers the threshold", QString::number(dThr));
+    expect(pBar->hintText().contains(QStringLiteral("阈值")), "hint says what changed", pBar->hintText());
+    expect(pEd->draftModel().undoStack()->undoText().contains(QStringLiteral("一键调优")), "one named undo step", pEd->draftModel().undoStack()->undoText());
+    expect(pWs->tunedTabIds().contains(strThr), "tuned tab lit after auto tune", pWs->tunedTabIds().join(QLatin1Char(',')));
+    // 20261012 ZJH ⑤ 一步撤销回到 250；重做回来之后再按 → 已是合适的值，不推命令
+    pEd->undoRedo(true);
+    pump(100);
+    expect(std::fabs(effParam(pRig, strCal, "threshold").toDouble() - 250.0) < 1e-9, "undo restores 250", effParam(pRig, strCal, "threshold").toString());
+    pEd->undoRedo(false);
+    pump(100);
+    const int nIndex = pEd->draftModel().undoStack()->index();
+    pStrip->clickTuneButton();
+    pump(100);
+    expect(pEd->draftModel().undoStack()->index() == nIndex, "already fine: no new undo step");
+    expect(pBar->hintText().contains(QStringLiteral("合适")), "hint says already fine", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -1219,6 +1312,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("groupws")) nRc = scenarioGroupWs(strRoot);   // 20261011 ZJH Q2d-T11 群组在工作区里
     else if (strScenario == QStringLiteral("touchview")) nRc = scenarioTouchView(strRoot);   // 20261012 ZJH Q5-T4 视图取样模式与按钮
     else if (strScenario == QStringLiteral("touch")) nRc = scenarioTouch(strRoot);   // 20261012 ZJH Q5-T5 编辑器取样会话
+    else if (strScenario == QStringLiteral("tuned")) nRc = scenarioTuned(strRoot);   // 20261012 ZJH Q5-T6 调过的参数高亮与「调优」按钮
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1295,4 +1389,12 @@ TEST_CASE("Q5-T5 编辑器取样会话：不支持的工具灰并说原因；卡
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS touch")));
+}
+
+TEST_CASE("Q5-T6 调过的参数高亮与一键调优按钮：取样写进后工作区页签与属性面板编辑器亮、面板重建照亮、别的工具不亮、3 秒后清；「调优」把偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("tuned"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tuned")));
 }

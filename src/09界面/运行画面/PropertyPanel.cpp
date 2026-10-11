@@ -24,6 +24,8 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyle>   // 20261012 ZJH Q5-T6：属性变了重新套样式
+#include <QTimer>   // 20261012 ZJH Q5-T6：高亮到期
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -420,6 +422,52 @@ void PropertyPanel::rebuild() {
         }
     }
     fitNameColumn();   // 20260930 ZJH P6g：换了节点，标签长短跟着变——参数名列重新定宽
+    applyTunedMarks(); // 20261012 ZJH Q5-T6：期内重建照亮刚调过的参数
+}
+
+void PropertyPanel::setTunedKeys(const QString& strStation, const QString& strNode, const QStringList& lstKeys, int nMs) {
+    m_strTunedStation = strStation;                                    // 20261012 ZJH 高亮属于哪个节点
+    m_strTunedNode = strNode;
+    m_setTunedKeys = QSet<QString>(lstKeys.cbegin(), lstKeys.cend());  // 20261012 ZJH 新的一批顶掉上一批
+    m_tunedDeadline = QDeadlineTimer(std::max(0, nMs));                // 20261012 ZJH 到期
+    if (!m_pTunedTimer) {                                              // 20261012 ZJH 懒建到期定时器
+        m_pTunedTimer = new QTimer(this);
+        m_pTunedTimer->setSingleShot(true);
+        connect(m_pTunedTimer, &QTimer::timeout, this, [this] {
+            m_setTunedKeys.clear();   // 20261012 ZJH 到期：表清空、编辑器摘属性
+            applyTunedMarks();
+        });
+    }
+    m_pTunedTimer->start(std::max(0, nMs));
+    applyTunedMarks();   // 20261012 ZJH 此刻的编辑器当场亮
+}
+
+void PropertyPanel::applyTunedMarks() {
+    // 20261012 ZJH 表里的键属于面板此刻显示的节点、还没到期，才亮
+    const bool bLive = !m_setTunedKeys.isEmpty() && !m_tunedDeadline.hasExpired() && m_model.station() == m_strTunedStation
+                       && m_model.node() == m_strTunedNode;
+    for (auto it = m_mapEditors.cbegin(); it != m_mapEditors.cend(); ++it) {
+        QWidget* pEditor = it.value();
+        const bool bOn = bLive && m_setTunedKeys.contains(it.key());   // 20261012 ZJH 这一个该不该亮
+        if (pEditor->property("tuned").toBool() == bOn) continue;      // 20261012 ZJH 没变不重贴
+        pEditor->setProperty("tuned", bOn);
+        // 20261012 ZJH 属性选择器要重新套样式；区域行是复合控件（摘要标签 + 按钮），后代选择器靠子控件也重套
+        QList<QWidget*> lstWidgets = pEditor->findChildren<QWidget*>();   // 20261012 ZJH 先落成具名变量（范围 for 里接临时量会悬空）
+        lstWidgets << pEditor;
+        for (QWidget* w : lstWidgets) {
+            w->style()->unpolish(w);
+            w->style()->polish(w);
+        }
+        pEditor->update();
+    }
+}
+
+QStringList PropertyPanel::tunedKeys() const {
+    QStringList lst;   // 20261012 ZJH 此刻带 tuned 的编辑器
+    for (auto it = m_mapEditors.cbegin(); it != m_mapEditors.cend(); ++it) {
+        if (it.value()->property("tuned").toBool()) lst << it.key();
+    }
+    return lst;
 }
 
 // 20260930 ZJH P6g：参数名列按最长标签定宽。下限 150 = 原先的固定宽（中文标签基本都在这以内，中文界面不变样）；

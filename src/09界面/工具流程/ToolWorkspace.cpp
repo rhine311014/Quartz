@@ -28,6 +28,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStyle>
+#include <QTimer>   // 20261012 ZJH Q5-T6：高亮到期
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -364,10 +365,11 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
                           "QFrame#wsDrop[hot=\"true\"]{border:1px dashed %1;background:%4;}"
                           "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsElseOut,QFrame#wsTabBody{border:1px solid %3;border-radius:4px;background:%2;}"
                           "QFrame#wsTabBody[unset=\"true\"]{background:%5;}"
+                          "QFrame#wsTabBody[tuned=\"true\"]{border:2px solid %7;}"   // 20261012 ZJH Q5-T6：调过的参数（强调色描边）
                           "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:4px;border-top-right-radius:4px;}"
                           "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表）
                           .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnFill.name(),
-                               t.colorOnAccent.name()));
+                               t.colorOnAccent.name(), t.colorAccent.name()));
     };
     fnStyle();
     connect(&Theme::instance(), &Theme::changed, this, fnStyle);
@@ -466,6 +468,7 @@ void ToolWorkspace::clearRow(QHBoxLayout* pRow) {
 
 void ToolWorkspace::rebuild() {
     ++m_nRebuilds;   // 20261011 ZJH Q2b 评审：用例数重建次数
+    m_mapTabBodies.clear();   // 20261012 ZJH Q5-T6：旧页签马上藏起来等删，高亮只贴这一轮新造的
     clearRow(m_pPredL);
     clearRow(m_pTrigInL);
     clearRow(m_pParamL);
@@ -531,6 +534,8 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     auto* pBody = new QFrame(pBox);
     pBody->setObjectName(QStringLiteral("wsTabBody"));
     pBody->setProperty("unset", t.bUnset);   // 20261011 ZJH 必填没连上：标黄
+    pBody->setProperty("tuned", tunedNow(t));   // 20261012 ZJH Q5-T6：取样 / 一键调优刚写过（期内重建照亮）
+    m_mapTabBodies.insert(t.tabId(), pBody);    // 20261012 ZJH Q5-T6：高亮到期 / 新来时按它找本体
     auto* pH = new QHBoxLayout(pBody);
     pH->setContentsMargins(6, 2, 6, 2);
     pH->setSpacing(3);
@@ -895,6 +900,50 @@ void ToolWorkspace::refreshInfo() {
         m_pStatus->setText(m_pStatus->fontMetrics().elidedText(m_model.strNode, Qt::ElideMiddle, 250));
     }
     m_pInfo->setText(lst.join(QStringLiteral("<br>")));   // i18n: skip（富文本换行）
+}
+
+void ToolWorkspace::setTunedKeys(const QString& strNode, const QStringList& lstKeys, int nMs) {
+    m_strTunedNode = strNode;                                          // 20261012 ZJH 高亮属于哪个工具
+    m_setTunedKeys = QSet<QString>(lstKeys.cbegin(), lstKeys.cend());  // 20261012 ZJH 新的一批顶掉上一批
+    m_tunedDeadline = QDeadlineTimer(std::max(0, nMs));                // 20261012 ZJH 到期
+    if (!m_pTunedTimer) {                                              // 20261012 ZJH 懒建到期定时器
+        m_pTunedTimer = new QTimer(this);
+        m_pTunedTimer->setSingleShot(true);
+        connect(m_pTunedTimer, &QTimer::timeout, this, [this] {
+            m_setTunedKeys.clear();   // 20261012 ZJH 到期：表清空、描边摘掉
+            applyTunedMarks();
+        });
+    }
+    m_pTunedTimer->start(std::max(0, nMs));
+    applyTunedMarks();   // 20261012 ZJH 此刻露着的页签当场亮
+}
+
+bool ToolWorkspace::tunedNow(const WsParamTab& t) const {
+    if (m_setTunedKeys.isEmpty() || m_tunedDeadline.hasExpired()) return false;   // 20261012 ZJH 没有 / 过期
+    const QString strOwner = t.strOwner.isEmpty() ? m_model.strNode : t.strOwner;   // 20261012 ZJH 群组里按成员认
+    return strOwner == m_strTunedNode && m_setTunedKeys.contains(t.strKey);
+}
+
+void ToolWorkspace::applyTunedMarks() {
+    for (const WsParamTab& t : m_model.vecParams) {
+        QFrame* pBody = m_mapTabBodies.value(t.tabId());   // 20261012 ZJH 这一轮的本体（还没重建过 / 已删 = 空）
+        if (!pBody) continue;
+        const bool bOn = tunedNow(t);                       // 20261012 ZJH 该不该亮
+        if (pBody->property("tuned").toBool() == bOn) continue;   // 20261012 ZJH 没变不重贴
+        pBody->setProperty("tuned", bOn);
+        pBody->style()->unpolish(pBody);   // 20261012 ZJH 属性选择器要重新套一遍样式才生效
+        pBody->style()->polish(pBody);
+        pBody->update();
+    }
+}
+
+QStringList ToolWorkspace::tunedTabIds() const {
+    QStringList lst;   // 20261012 ZJH 此刻描着边的页签
+    for (const WsParamTab& t : m_model.vecParams) {
+        const QFrame* pBody = m_mapTabBodies.value(t.tabId());
+        if (pBody && pBody->property("tuned").toBool()) lst << t.tabId();
+    }
+    return lst;
 }
 
 QStringList ToolWorkspace::paramTabKeys() const {

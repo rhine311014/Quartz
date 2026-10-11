@@ -11,7 +11,10 @@
 #include "Flow.h"
 #include "ToolWorkspaceRows.h"   // WsModel
 
+#include <QDeadlineTimer>   // 20261012 ZJH Q5-T6：高亮到期
+#include <QHash>            // 20261012 ZJH Q5-T6：页签本体表
 #include <QPointer>
+#include <QSet>             // 20261012 ZJH Q5-T6：高亮的键
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -19,6 +22,7 @@
 class QFrame;
 class QHBoxLayout;
 class QLabel;
+class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
@@ -60,6 +64,10 @@ public:
     bool removeBranchTo(const QString& strTarget);        // 两个分支页签菜单里的「断开」
     bool activateCard(const QString& strNode);            // 双击卡片（不在卡片里 = 假）
     QString deleteButtonTip() const;                      // 20261011 ZJH Q2d 评审 B-M3：× 的悬停提示（群组要说清删的是群组）
+    // 20261012 ZJH Q5-T6（裁定 Q5-R6）：取样 / 一键调优写过的键在页签上强调色描边 nMs 毫秒。按工具名记（群组里按成员认）；
+    // 期内重建照亮、到期清。瞬时状态，不进显示模型（WsModel 的 operator== 不看它，模型没变不重建这条规矩照旧）
+    void setTunedKeys(const QString& strNode, const QStringList& lstKeys, int nMs = 3000);
+    QStringList tunedTabIds() const;                      // 用例读：此刻描着边的页签（tabId）
     // 20261011 ZJH Q2b 评审：重建计数与行内输入（与双击值同一条路）
     int rebuildCount() const { return m_nRebuilds; }      // 页签与卡片整排重建过几次
     bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）
@@ -133,6 +141,14 @@ private:
     bool m_bRebuildPending = false;         // 20261011 ZJH Q2b 评审 C2：行内输入时来了新模型，等输入收尾再重建
     void finishNumberEditing();             // 20261011 ZJH Q2b 评审 C2：行内输入收尾（提交或关掉）之后补做推迟的重建
     QWidget* wrapHScroll(QWidget* pContent);   // 20261011 ZJH Q2b 评审 C3：把一排装进只横向滚动的区（最小宽度不随个数涨）
+    // 20261012 ZJH Q5-T6 调过的参数高亮
+    QString m_strTunedNode;                         // 高亮属于哪个工具（草稿名）
+    QSet<QString> m_setTunedKeys;                   // 高亮的键
+    QDeadlineTimer m_tunedDeadline;                 // 到期
+    QTimer* m_pTunedTimer = nullptr;                // 到期清（单发，懒建）
+    QHash<QString, QPointer<QFrame>> m_mapTabBodies;   // 本轮重建造的参数页签本体（tabId → 本体；旧的藏着等 deleteLater，不在里面）
+    bool tunedNow(const WsParamTab& t) const;       // 这个页签此刻该不该亮
+    void applyTunedMarks();                         // 按高亮表给页签本体贴 / 摘属性 tuned
 };
 
 }  // namespace quartz::ui

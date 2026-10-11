@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 02:55 - Q5-T6 调过的参数高亮
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 取样 / 一键调优写过的键蓝色 3 秒：工作区参数页签强调色描边、属性面板编辑器强调色描边与字（区域行的摘要标签跟着变色）。按「工具」认（属性面板按方案名、工作区按草稿名，群组里按成员），期内重建照亮、换到别的工具不亮、到期摘掉；瞬时状态不进工作区显示模型。编辑器把 paramsTuned 接到两处。「调优」按钮（T5 已接）用例补上：偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令。取样场景的合成帧与取值抽成公用函数
+- **关联功能**: Q5 easyTouch 取样与一键调优（T6）
+
 ### 02:46 - Q5-T5 编辑器取样会话接线
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestTouchSample.cpp`, `src/tests/TestTouchContract.cpp`
 - **修改类型**: 修改

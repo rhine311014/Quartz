@@ -1,6 +1,7 @@
 #pragma once
 #include "PropertyModel.h"
 #include <functional>   // 20260925 ZJH B2：「选…」的提供者
+#include <QDeadlineTimer>   // 20261012 ZJH Q5-T6：高亮到期
 #include <QMap>
 #include <QSet>   // 20260914 ZJH M1-T5：m_setHiddenTiers
 #include <QString>
@@ -11,6 +12,7 @@ class QTreeWidget;
 class QTreeWidgetItem;
 class QLabel;
 class QPushButton;
+class QTimer;   // 20261012 ZJH Q5-T6
 
 namespace quartz::ui {
 
@@ -72,6 +74,10 @@ public:
     // 20260907 ZJH ROI 编辑确定后由外层调回来：把新 ROI 提交进方案（与手改数值同一条通路）；
     // 只读模式下会被 commitFromEditor 的只读短路吞掉（不生效、不发信号），调用方理论上不该在只读面板上调这个
     void applyRoi(const QString& strKey, const QVariantMap& roi);
+    // 20261012 ZJH Q5-T6（裁定 Q5-R6）：取样 / 一键调优写过的键在编辑器上强调色描边与字 nMs 毫秒。按「工位 / 节点」（方案名）记：
+    // 面板显示别的节点时不亮、期内换回来照亮；rebuild 造编辑器时贴属性 tuned（全局样式表认它），到期定时器摘掉
+    void setTunedKeys(const QString& strStation, const QString& strNode, const QStringList& lstKeys, int nMs = 3000);
+    QStringList tunedKeys() const;   // 用例读：此刻带 tuned 的编辑器的键
     QString station() const { return m_model.station(); }
     QString node() const { return m_model.node(); }
 
@@ -137,6 +143,13 @@ private:
     enum class HintKind { None, Rejected, Fixed };
     HintKind                     m_hintKind = HintKind::None;
     QMap<QString, QWidget*>      m_mapEditors;          // 键 → 编辑器，refresh 时按值回写；只读模式下始终为空（没有编辑器可回写）
+    // 20261012 ZJH Q5-T6 调过的参数高亮
+    QString                      m_strTunedStation;     // 高亮属于哪个工位
+    QString                      m_strTunedNode;        // 哪个节点（方案名）
+    QSet<QString>                m_setTunedKeys;        // 高亮的键
+    QDeadlineTimer               m_tunedDeadline;       // 到期
+    QTimer*                      m_pTunedTimer = nullptr;   // 到期摘掉（单发，懒建）
+    void applyTunedMarks();                             // 按高亮表给编辑器贴 / 摘属性 tuned
 };
 
 }

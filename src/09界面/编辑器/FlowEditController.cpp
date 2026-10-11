@@ -659,6 +659,13 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         m_pPreview->view()->setTouchPreview({}, HalconView::TouchShade::None);   // 20261012 ZJH 预览清掉
     });
     connect(m_pPreview->view(), &HalconView::touchClicked, this, &FlowEditController::onTouchClicked);
+    // 20261012 ZJH Q5-T6：取样 / 一键调优写过的键高亮几秒——工作区页签按草稿名、属性面板按方案名
+    connect(this, &FlowEditController::paramsTuned, this, [this](const QString& strStation, const QString& strNode, const QStringList& lstKeys) {
+        if (m_pWorkspace) m_pWorkspace->setTunedKeys(strNode, lstKeys);
+        const vision::StationDef* pDef = m_solution.station(strStation);   // 20261012 ZJH 方案里这个工位
+        const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();   // 20261012 ZJH 草稿名换方案名
+        if (!strLive.isEmpty()) m_pProps->setTunedKeys(strStation, strLive, lstKeys);
+    });
     m_pTouchEsc = new QShortcut(QKeySequence(Qt::Key_Escape), m_pPreview);   // 20261012 ZJH 挂在预览条上：随它进主窗口
     m_pTouchEsc->setObjectName(QStringLiteral("touchEscShortcut"));          // 20261012 ZJH 用例按名字找
     m_pTouchEsc->setContext(Qt::WindowShortcut);                             // 20261012 ZJH 焦点在主窗口哪里都算（大图不拿焦点）
