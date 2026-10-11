@@ -2173,6 +2173,61 @@
         </message>
     </context>
     <context>
+        <name>AsmDashboardRows</name>
+        <message>
+            <source>没有运动输出：目标只算不发（PLC 读计算回复自己走位）</source>
+            <translation>No motion output: the target is calculated but not sent (the PLC reads the calculation reply and moves itself)</translation>
+        </message>
+        <message>
+            <source>仿真平台：目标下发到内存里的 XYθ 轴位</source>
+            <translation>Simulated stage: the target is sent to the in-memory XYθ axes</translation>
+        </message>
+        <message>
+            <source>PLC 寄存器：通道 %1，基址 B = %2</source>
+            <translation>PLC registers: channel %1, base B = %2</translation>
+        </message>
+        <message>
+            <source>还没有触发</source>
+            <translation>No trigger yet</translation>
+        </message>
+        <message>
+            <source>请求 #%1</source>
+            <translation>Request #%1</translation>
+        </message>
+        <message>
+            <source>闭环 %1 次</source>
+            <translation>%1 closed-loop round(s)</translation>
+        </message>
+        <message>
+            <source>平台</source>
+            <translation>Stage</translation>
+        </message>
+        <message>
+            <source>这种平台的运动输出：UVW 在 Q4、机械手在 Q9 提供</source>
+            <translation>Motion output for this stage: UVW comes in Q4, robots in Q9</translation>
+        </message>
+        <message>
+            <source>还没拍过照：没有当前轴位，只写目标</source>
+            <translation>Nothing captured yet: no current axes, only the target is shown</translation>
+        </message>
+        <message>
+            <source>还没有复检残差（复检 / 全流程判定成功后逐件记下）</source>
+            <translation>No recheck residuals yet (recorded per part after a successful recheck / full cycle)</translation>
+        </message>
+        <message>
+            <source>最近 %1 件 · ±%2 µm 外 %3 件 · 最大 |Δ| %4 µm</source>
+            <translation>Last %1 parts · %3 outside ±%2 µm · max |Δ| %4 µm</translation>
+        </message>
+        <message>
+            <source>单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）</source>
+            <translation>Single trigger = "Full cycle": snap target → closed-loop alignment → recheck (same path as PLC command 5)</translation>
+        </message>
+        <message>
+            <source>这个工位没生成闭环段：单次触发只发「计算」（用最近拍的目标 / 对象 Mark 重算输出，不拍照、不走位）</source>
+            <translation>This station has no closed-loop section: a single trigger only sends "Calculate" (recomputes the output from the latest target / object marks, no capture, no motion)</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmInspector</name>
         <message>
             <source>项</source>
@@ -13500,6 +13555,145 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         </message>
     </context>
     <context>
+        <name>quartz::ui::AsmDashboard</name>
+        <message>
+            <source>还没有残差</source>
+            <translation>No residuals yet</translation>
+        </message>
+        <message>
+            <source>方案里没有装配工位：看板没有可看的。新建装配工位在调机态第三页。</source>
+            <translation>The solution has no assembly station, so the board has nothing to show. Create one on the third page in setup mode.</translation>
+        </message>
+        <message>
+            <source>运行</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>单次触发</source>
+            <translation>Single trigger</translation>
+        </message>
+        <message>
+            <source>金标巡检</source>
+            <translation>Golden sample check</translation>
+        </message>
+        <message>
+            <source>Q6 提供：拍金样与标准比对，看系统有没有漂（比对逻辑与精度体检第 1 步「对金样」共用，随 Q6 做）</source>
+            <translation>Comes in Q6: snap the golden sample and compare it with the standard to see whether the system drifted (the comparison is shared with step 1 of the precision check, "golden sample", and ships with Q6)</translation>
+        </message>
+        <message>
+            <source>精度体检</source>
+            <translation>Precision check</translation>
+        </message>
+        <message>
+            <source>Q6 提供：精度体检（对金样 → 重复性 → 标定复核），随 Q6 做</source>
+            <translation>Comes in Q6: precision check (golden sample → repeatability → calibration review)</translation>
+        </message>
+        <message>
+            <source>品种</source>
+            <translation>Product</translation>
+        </message>
+        <message>
+            <source>本节拍判定</source>
+            <translation>Verdict of this cycle</translation>
+        </message>
+        <message>
+            <source>世界引导量（产品偏差 P）</source>
+            <translation>World guidance (product deviation P)</translation>
+        </message>
+        <message>
+            <source>运动输出</source>
+            <translation>Motion output</translation>
+        </message>
+        <message>
+            <source>轴</source>
+            <translation>Axis</translation>
+        </message>
+        <message>
+            <source>绝对目标</source>
+            <translation>Absolute target</translation>
+        </message>
+        <message>
+            <source>本次增量</source>
+            <translation>Increment</translation>
+        </message>
+        <message>
+            <source>当前品种的模板</source>
+            <translation>Templates of the current product</translation>
+        </message>
+        <message>
+            <source>贴合残差（最近 %1 件）</source>
+            <translation>Placement residuals (last %1 parts)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置跟踪在 Q7 提供</source>
+            <translation>EWMA bias tracking comes in Q7</translation>
+        </message>
+        <message>
+            <source>最近触发（双击看工步）</source>
+            <translation>Recent triggers (double-click for the steps)</translation>
+        </message>
+        <message>
+            <source>时刻</source>
+            <translation>Time</translation>
+        </message>
+        <message>
+            <source>动作</source>
+            <translation>Action</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Results</translation>
+        </message>
+        <message>
+            <source>耗时</source>
+            <translation>Time</translation>
+        </message>
+        <message>
+            <source>装配看板</source>
+            <translation>Assembly board</translation>
+        </message>
+        <message>
+            <source>装配看板 · %1</source>
+            <translation>Assembly board · %1</translation>
+        </message>
+        <message>
+            <source>没接上：模板状态的来源还没给</source>
+            <translation>Not connected: the template status source is not set</translation>
+        </message>
+        <message>
+            <source>这个装配工位没有要训练的模板</source>
+            <translation>This assembly station has no templates to train</translation>
+        </message>
+        <message>
+            <source>连续 %1 件没找到</source>
+            <translation>Not found in %1 parts in a row</translation>
+        </message>
+        <message>
+            <source>没接上：发不了动作</source>
+            <translation>Not connected: cannot send actions</translation>
+        </message>
+        <message>
+            <source>没发出去：%1</source>
+            <translation>Not sent: %1</translation>
+        </message>
+        <message>
+            <source>已发「%1」</source>
+            <translation>Sent "%1"</translation>
+        </message>
+        <message>
+            <source>没接上：换不了品种</source>
+            <translation>Not connected: cannot change the product</translation>
+        </message>
+        <message>
+            <source>没换成：%1</source>
+            <translation>Not changed: %1</translation>
+        </message>
+        <message>
+            <source>已换到「%1」</source>
+            <translation>Changed to "%1"</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AsmInspector</name>
         <message>
             <source>补偿量（当前品种；改了就生效）</source>
@@ -22486,6 +22680,26 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <source>方案保存失败：%1</source>
             <translation>Failed to save the recipe: %1</translation>
         </message>
+        <message>
+            <source>看工步追踪要进调机态：需要工程师或管理员登录</source>
+            <translation>Viewing the step trace needs setup mode: an engineer or administrator must log in</translation>
+        </message>
+        <message>
+            <source>看工步追踪</source>
+            <translation>view the step trace</translation>
+        </message>
+        <message>
+            <source>这里没有模板制作页，改不了模板</source>
+            <translation>There is no template page here; templates cannot be changed</translation>
+        </message>
+        <message>
+            <source>改模板要能改参数：需要工程师或管理员登录</source>
+            <translation>Changing templates needs the right to edit parameters: an engineer or administrator must log in</translation>
+        </message>
+        <message>
+            <source>生产态改模板</source>
+            <translation>change a template in production</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::ScreenLayout</name>
@@ -22532,6 +22746,14 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>对位</source>
             <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>装配看板</source>
+            <translation>Assembly board</translation>
+        </message>
+        <message>
+            <source>模板状态</source>
+            <translation>Template status</translation>
         </message>
         <message>
             <source>数值</source>
@@ -22984,6 +23206,14 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
     </context>
     <context>
         <name>quartz::ui::StationTile</name>
+        <message>
+            <source>改模板</source>
+            <translation>Edit template</translation>
+        </message>
+        <message>
+            <source>现场改这个工位的模板：用当前帧重训、自动回测，通过才生效（要能改参数的人登录）</source>
+            <translation>Change this station's template on site: retrain with the current frame, backtest automatically, and go live only if it passes (someone who can edit parameters must log in)</translation>
+        </message>
         <message>
             <source>右键：弹出到独立窗口</source>
             <translation>Right-click: pop out to a separate window</translation>
@@ -23810,6 +24040,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Remove the selected one (at least one stays; its version files stay on disk)</translation>
         </message>
         <message>
+            <source>收起</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>收起模板制作，回到生产画面（没训练的改动留在草稿里）</source>
+            <translation>Close the template page and return to the production screen (untrained changes stay in the draft)</translation>
+        </message>
+        <message>
             <source>工具</source>
             <translation>Tools</translation>
         </message>
@@ -23898,6 +24136,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Training…</translation>
         </message>
         <message>
+            <source>用当前帧重训</source>
+            <translation>Retrain with current frame</translation>
+        </message>
+        <message>
             <source>图：%1</source>
             <translation>Image: %1</translation>
         </message>
@@ -23948,6 +24190,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>(%1, %2) px（未训练）</source>
             <translation>(%1, %2) px (not trained)</translation>
+        </message>
+        <message>
+            <source>现场改模板 · %1</source>
+            <translation>Template fix on site · %1</translation>
+        </message>
+        <message>
+            <source>用当前帧重训：自动拿最近的生产图回测，通过才生效（下一件起用）；不过线上照旧并说原因</source>
+            <translation>Retrain with the current frame: backtests automatically on recent production images and goes live only if it passes (from the next part on); otherwise the online version stays and the reason is shown</translation>
         </message>
         <message>
             <source>—</source>
@@ -24229,6 +24479,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>The BV template editor hook is not connected; cannot split by product</translation>
         </message>
         <message>
+            <source>用当前帧重训</source>
+            <translation>Retrain with current frame</translation>
+        </message>
+        <message>
+            <source>训练</source>
+            <translation>Train</translation>
+        </message>
+        <message>
+            <source>模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。</source>
+            <translation>The model box, mask, clutter region or origin changed and is not trained yet; %1 is still online. After "%2" it is backtested automatically and goes live only if it passes.</translation>
+        </message>
+        <message>
+            <source>这个模板还没训练：在图上拖出模型框，再点「%1」。</source>
+            <translation>This template is not trained yet: drag a model box on the image, then click "%1".</translation>
+        </message>
+        <message>
             <source>已停止，没有生效</source>
             <translation>Stopped; nothing went live</translation>
         </message>
@@ -24337,14 +24603,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(not trained)</translation>
         </message>
         <message>
-            <source>模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「训练」后自动回测，通过才生效。</source>
-            <translation>The model box, mask, clutter or origin changed but is not trained; production still uses %1. "Train" backtests automatically and goes live only if it passes.</translation>
-        </message>
-        <message>
-            <source>这个模板还没训练：在图上拖出模型框，再点「训练」。</source>
-            <translation>This template is not trained yet: drag a model box on the image, then click "Train".</translation>
-        </message>
-        <message>
             <source>上次重训没有生效：%1。线上仍用 %2。</source>
             <translation>The last retraining did not go live: %1. Production still uses %2.</translation>
         </message>
@@ -24390,6 +24648,76 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>第 %1 层：%2 点</source>
             <translation>Level %1: %2 points</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateStatus</name>
+        <message>
+            <source>回测已停止</source>
+            <translation>Backtest stopped</translation>
+        </message>
+        <message>
+            <source>回测通过</source>
+            <translation>Backtest passed</translation>
+        </message>
+        <message>
+            <source>回测未过</source>
+            <translation>Backtest failed</translation>
+        </message>
+        <message>
+            <source>训练集</source>
+            <translation>Training set</translation>
+        </message>
+        <message>
+            <source>交付包</source>
+            <translation>Package</translation>
+        </message>
+        <message>
+            <source>没有模板</source>
+            <translation>No template</translation>
+        </message>
+        <message>
+            <source>未训练</source>
+            <translation>Not trained</translation>
+        </message>
+        <message>
+            <source>版本库读不出：%1</source>
+            <translation>Cannot read the version store: %1</translation>
+        </message>
+        <message>
+            <source>未登记</source>
+            <translation>Unregistered</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateStatusPanel</name>
+        <message>
+            <source>模板状态</source>
+            <translation>Template status</translation>
+        </message>
+        <message>
+            <source>条目</source>
+            <translation>Entry</translation>
+        </message>
+        <message>
+            <source>版本</source>
+            <translation>Versions</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>没接上：模板状态的来源还没给</source>
+            <translation>Not connected: the template status source is not set</translation>
+        </message>
+        <message>
+            <source>方案里没有要训练的模板</source>
+            <translation>The solution has no templates to train</translation>
+        </message>
+        <message>
+            <source>连续 %1 件没找到</source>
+            <translation>Not found in %1 parts in a row</translation>
         </message>
     </context>
     <context>

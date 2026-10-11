@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 20:08 - Q3-T7 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`
+- **修改类型**: 修改
+- **修改内容**: Q3 新增界面文字 62 条英文（看板、模板状态、现场改模板、跳 B 面、出厂布局面板名）；术语表加「装配看板」（新「生产」段）、「现场改模板」「模板状态」（「模板」段）；i18n 已译 6461 / 未译 0 / 漏包 0
+- **关联功能**: Q3 生产 A 面（收尾）
+
 ### 20:06 - Q3-T6 现场改模板
 - **修改文件**: `src/09界面/运行画面/StationTile.h/.cpp`, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增
