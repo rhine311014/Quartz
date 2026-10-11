@@ -277,6 +277,16 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pTrigOut->setToolTip(tr("右键：让后面的某个工具等这个工具跑完再跑"));
     m_pTrigOutTab = pTrigOut;
     pBottom->addWidget(pTrigOut, 0, Qt::AlignBottom);
+    // 20261011 ZJH Q2d：条件工具的「默认」分支页签（MERLIC：条件分支有「条件 / 默认」两个分支触发器）——条件不成立、没写条件或出错时跑
+    auto* pElseOut = new QFrame(m_pPanel);
+    pElseOut->setObjectName(QStringLiteral("wsElseOut"));
+    auto* pElseOutL = new QHBoxLayout(pElseOut);
+    pElseOutL->setContentsMargins(6, 2, 6, 2);
+    pElseOutL->addWidget(new QLabel(tr("默认 ⚡"), pElseOut));
+    pElseOut->setContextMenuPolicy(Qt::CustomContextMenu);
+    pElseOut->setToolTip(tr("右键：条件不成立、没写条件或出错时跑哪个工具"));
+    m_pElseOutTab = pElseOut;
+    pBottom->addWidget(pElseOut, 0, Qt::AlignBottom);
     pGrid->addLayout(pBottom, 2, 1);
     pGrid->setRowStretch(1, 1);
     pGrid->setColumnStretch(1, 1);
@@ -288,9 +298,11 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pSuccRowL->setContentsMargins(36, 0, 0, 0);
     m_pSuccL = new QHBoxLayout();
     m_pTrigOutL = new QHBoxLayout();
+    m_pElseOutL = new QHBoxLayout();   // 20261011 ZJH Q2d：默认支卡片
     pSuccRowL->addLayout(m_pSuccL);
     pSuccRowL->addStretch(1);
     pSuccRowL->addLayout(m_pTrigOutL);
+    pSuccRowL->addLayout(m_pElseOutL);
     pV->addWidget(wrapHScroll(pSuccRow));   // 20261011 ZJH Q2b 评审 C3
     // 20261011 ZJH 最底下：放置区 + 状态栏
     auto* pFoot = new QHBoxLayout();
@@ -320,7 +332,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
                           "QFrame#wsPanel{border:2px solid %1;border-radius:4px;background:%2;}"
                           "QFrame#wsDrop{border:1px dashed %3;border-radius:4px;color:%3;}"
                           "QFrame#wsDrop[hot=\"true\"]{border:1px dashed %1;background:%4;}"
-                          "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsTabBody{border:1px solid %3;border-radius:4px;background:%2;}"
+                          "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsElseOut,QFrame#wsTabBody{border:1px solid %3;border-radius:4px;background:%2;}"
                           "QFrame#wsTabBody[unset=\"true\"]{background:%5;}"
                           "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:4px;border-top-right-radius:4px;}"
                           "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表）
@@ -345,6 +357,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     connect(pTrigInPlus, &QToolButton::clicked, this, [this, pTrigInPlus] { showTriggerInMenu(pTrigInPlus->mapToGlobal(QPoint(0, pTrigInPlus->height()))); });
     connect(pTrigIn, &QWidget::customContextMenuRequested, this, [this, pTrigIn](const QPoint& pt) { showTriggerInMenu(pTrigIn->mapToGlobal(pt)); });
     connect(pTrigOut, &QWidget::customContextMenuRequested, this, [this, pTrigOut](const QPoint& pt) { showTriggerOutMenu(pTrigOut->mapToGlobal(pt)); });
+    connect(pElseOut, &QWidget::customContextMenuRequested, this, [this, pElseOut](const QPoint& pt) { showBranchMenu(true, pElseOut->mapToGlobal(pt)); });   // 20261011 ZJH Q2d
     connect(m_pBtnDelete, &QToolButton::clicked, this, [this] {
         if (m_model.bValid) emit deleteRequested(m_model.strNode);
     });
@@ -429,12 +442,14 @@ void ToolWorkspace::rebuild() {
     clearRow(m_pResultL);
     clearRow(m_pSuccL);
     clearRow(m_pTrigOutL);
+    clearRow(m_pElseOutL);   // 20261011 ZJH Q2d
     const bool bValid = m_model.bValid;
     m_pEmptyHint->setVisible(!bValid);
     for (QWidget* w : {static_cast<QWidget*>(m_pBtnAddParam), static_cast<QWidget*>(m_pBtnAddResult), m_pTrigInTab, m_pTrigOutTab,
                        static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) {
         w->setVisible(bValid);
     }
+    m_pElseOutTab->setVisible(bValid && m_model.bCondition);   // 20261011 ZJH Q2d：只有条件工具有「默认」页签
     auto* pName = static_cast<WsVertLabel*>(m_pNameTab);   // 20261011 ZJH 名称签（内部类没有 Q_OBJECT，不能 findChild）
     if (pName) {
         const QString strDisplay = bValid ? trTool(ToolCatalog::info(m_model.strType).strDisplay) : QString();
@@ -448,10 +463,11 @@ void ToolWorkspace::rebuild() {
         for (const WsCard& c : m_model.vecTrigIn) m_pTrigInL->addWidget(makeCard(c, true));
         for (const WsCard& c : m_model.vecSucc) m_pSuccL->addWidget(makeCard(c, false));
         for (const WsCard& c : m_model.vecTrigOut) m_pTrigOutL->addWidget(makeCard(c, false));
+        for (const WsCard& c : m_model.vecElseOut) m_pElseOutL->addWidget(makeCard(c, false));   // 20261011 ZJH Q2d：默认支的后续
         m_pBtnAddParam->setEnabled(!m_model.lstMoreParams.isEmpty());
         m_pBtnAddResult->setEnabled(!m_model.lstMoreResults.isEmpty());
-        // 20261011 ZJH 输出触发页签：条件节点写「条件 ⚡」
-        if (auto* pLabel = m_pTrigOutTab->findChild<QLabel*>()) pLabel->setText(m_model.bCondition ? tr("条件 ⚡") : tr("默认 触发器 ⚡"));
+        // 20261011 ZJH 输出触发页签：条件节点写「条件 ✓」（Q2d：与「默认 ⚡」并排，MERLIC 的两个分支触发器）
+        if (auto* pLabel = m_pTrigOutTab->findChild<QLabel*>()) pLabel->setText(m_model.bCondition ? tr("条件 ✓") : tr("默认 触发器 ⚡"));
     }
     refreshInfo();
     // 20261011 ZJH Q2b 评审 C3：横向滚动区的高度按内容（加一条横向滚动条的高）——它们横向不报最小宽，纵向要撑出内容
@@ -590,7 +606,10 @@ void ToolWorkspace::paintEvent(QPaintEvent* pEvent) {
     p.setRenderHint(QPainter::Antialiasing, true);
     const ThemeTokens& t = Theme::instance().tokens();
     const QRect rcPanel = m_pPanel->geometry();   // 20261011 ZJH 面板（本部件坐标）
-    auto colorOf = [&t](const WsCard& c) { return c.eKind == ToolEdgeKind::Gate ? t.colorWarnText : (c.eKind == ToolEdgeKind::Trigger ? t.colorTextDim : t.colorPrimary); };
+    auto colorOf = [&t](const WsCard& c) {   // 20261011 ZJH 条件的两支橙（Q2d：默认支同）、触发灰、数据蓝
+        if (c.eKind == ToolEdgeKind::Gate || c.eKind == ToolEdgeKind::GateElse) return t.colorWarnText;
+        return c.eKind == ToolEdgeKind::Trigger ? t.colorTextDim : t.colorPrimary;
+    };
     // 20261011 ZJH 页签的横坐标（本部件坐标）；页签不在（基准 / 触发）落到名称签
     auto tabX = [&](const QString& strKey, bool bParam) -> double {
         QWidget* w = strKey.isEmpty() ? nullptr : tabWidgetFor(strKey, bParam);
@@ -614,6 +633,12 @@ void ToolWorkspace::paintEvent(QPaintEvent* pEvent) {
                 if (c.strNode == strNode && c.strTabKey == strTab) pCard = &c;
             }
         }
+        bool bElseCard = false;   // 20261011 ZJH Q2d：默认支的后续卡片（连到「默认」页签）
+        if (!bPred && !pCard) {
+            for (const WsCard& c : m_model.vecElseOut) {
+                if (c.strNode == strNode && c.strTabKey == strTab) { pCard = &c; bElseCard = true; }
+            }
+        }
         if (!pCard) continue;
         const bool bTrig = pCard->eKind != ToolEdgeKind::Data;
         const QRect rcCard(w->mapTo(this, QPoint(0, 0)), w->size());
@@ -621,7 +646,8 @@ void ToolWorkspace::paintEvent(QPaintEvent* pEvent) {
             const double dX = bTrig ? m_pTrigInTab->mapTo(this, QPoint(m_pTrigInTab->width() / 2, 0)).x() : tabX(strTab, true);
             drawArc(p, QPointF(rcCard.center().x(), rcCard.bottom() + 1.0), QPointF(dX, rcPanel.top() - 1.0), colorOf(*pCard), bTrig);
         } else {
-            const double dX = bTrig ? m_pTrigOutTab->mapTo(this, QPoint(m_pTrigOutTab->width() / 2, 0)).x() : tabX(strTab, false);
+            QWidget* pOutTab = bElseCard ? m_pElseOutTab : m_pTrigOutTab;   // 20261011 ZJH Q2d：默认支连到「默认」页签
+            const double dX = bTrig ? pOutTab->mapTo(this, QPoint(pOutTab->width() / 2, 0)).x() : tabX(strTab, false);
             drawArc(p, QPointF(dX, rcPanel.bottom() + 1.0), QPointF(rcCard.center().x(), rcCard.top() - 1.0), colorOf(*pCard), bTrig);
         }
     }
@@ -696,8 +722,8 @@ void ToolWorkspace::showTriggerInMenu(const QPoint& ptGlobal) {
     if (!m_model.vecTrigIn.isEmpty()) menu.addSeparator();
     for (const WsCard& c : m_model.vecTrigIn) {
         const QString strSrc = c.strNode;
-        if (c.eKind == ToolEdgeKind::Gate) {
-            // 20261011 ZJH Q2b 评审 I4：条件门不是触发——拆它等于这个工具每件都跑；在条件工具上改
+        if (c.eKind == ToolEdgeKind::Gate || c.eKind == ToolEdgeKind::GateElse) {
+            // 20261011 ZJH Q2b 评审 I4：条件门不是触发——拆它等于这个工具每件都跑；在条件工具上改（Q2d：默认支同）
             menu.addAction(tr("条件门「%1」：在条件工具上改").arg(strSrc))->setEnabled(false);
             continue;
         }
@@ -708,6 +734,10 @@ void ToolWorkspace::showTriggerInMenu(const QPoint& ptGlobal) {
 
 void ToolWorkspace::showTriggerOutMenu(const QPoint& ptGlobal) {
     if (!m_model.bValid) return;
+    if (m_model.bCondition) {   // 20261011 ZJH Q2d：条件工具的这个页签是「条件」支
+        showBranchMenu(false, ptGlobal);
+        return;
+    }
     QMenu menu(this);
     QMenu* pAdd = menu.addMenu(tr("触发：让它等这个跑完"));
     // 20261011 ZJH 候选 = 把本工具列为触发候选的那些工具（连上不成环、还没直接连着）
@@ -723,6 +753,45 @@ void ToolWorkspace::showTriggerOutMenu(const QPoint& ptGlobal) {
         menu.addAction(tr("断开触发「%1」").arg(strTarget), this, [this, strSelf, strTarget] { emit triggerRemoveRequested(strSelf, strTarget); });
     }
     menu.exec(ptGlobal);
+}
+
+void ToolWorkspace::showBranchMenu(bool bElse, const QPoint& ptGlobal) {
+    if (!m_model.bValid || !m_model.bCondition) return;
+    QMenu menu(this);
+    const QString strSelf = m_model.strNode;   // 20261011 ZJH 条件工具
+    QMenu* pAdd = menu.addMenu(bElse ? tr("不成立或出错时跑…") : tr("条件成立时跑…"));
+    for (const QString& strTarget : gateTargets(m_flow, strSelf, bElse)) {
+        pAdd->addAction(strTarget, this, [this, strSelf, strTarget, bElse] { emit branchAddRequested(strSelf, strTarget, bElse); });
+    }
+    pAdd->setEnabled(!pAdd->isEmpty());
+    const QVector<WsCard>& vec = bElse ? m_model.vecElseOut : m_model.vecTrigOut;   // 20261011 ZJH 这一支现有的后续
+    if (!vec.isEmpty()) menu.addSeparator();
+    for (const WsCard& c : vec) {
+        const QString strTarget = c.strNode;
+        menu.addAction(tr("断开「%1」").arg(strTarget), this, [this, strSelf, strTarget] { emit branchRemoveRequested(strSelf, strTarget); });
+    }
+    menu.exec(ptGlobal);
+}
+
+bool ToolWorkspace::elseTabVisible() const { return m_pElseOutTab && m_pElseOutTab->isVisibleTo(this); }   // 20261011 ZJH 露着（父窗口显示时就看得见）
+
+bool ToolWorkspace::addBranchTo(const QString& strTarget, bool bElse) {
+    if (!m_model.bValid || !m_model.bCondition) return false;                          // 20261011 ZJH 不是条件：没有分支页签
+    if (!gateTargets(m_flow, m_model.strNode, bElse).contains(strTarget)) return false;   // 20261011 ZJH 不在菜单的候选里
+    emit branchAddRequested(m_model.strNode, strTarget, bElse);
+    return true;
+}
+
+bool ToolWorkspace::removeBranchTo(const QString& strTarget) {
+    if (!m_model.bValid || !m_model.bCondition) return false;
+    for (const QVector<WsCard>* pVec : {&m_model.vecTrigOut, &m_model.vecElseOut}) {   // 20261011 ZJH 两个分支页签的「断开」
+        for (const WsCard& c : *pVec) {
+            if (c.strNode != strTarget) continue;
+            emit branchRemoveRequested(m_model.strNode, strTarget);
+            return true;
+        }
+    }
+    return false;
 }
 
 void ToolWorkspace::refreshInfo() {
@@ -764,7 +833,12 @@ QStringList ToolWorkspace::resultTabFields() const {
 }
 
 QStringList ToolWorkspace::cardNodes(int nWhich) const {
-    const QVector<WsCard>* pVec = nWhich == 0 ? &m_model.vecPred : (nWhich == 1 ? &m_model.vecSucc : (nWhich == 2 ? &m_model.vecTrigIn : &m_model.vecTrigOut));
+    // 20261011 ZJH Q2d：4 = 默认支的后续卡片
+    const QVector<WsCard>* pVec = nWhich == 0   ? &m_model.vecPred
+                                  : nWhich == 1 ? &m_model.vecSucc
+                                  : nWhich == 2 ? &m_model.vecTrigIn
+                                  : nWhich == 4 ? &m_model.vecElseOut
+                                                : &m_model.vecTrigOut;
     QStringList lst;
     for (const WsCard& c : *pVec) lst << c.strNode;
     return lst;
@@ -861,7 +935,7 @@ bool ToolWorkspace::addTriggerFrom(const QString& strSrc) {
 
 bool ToolWorkspace::removeTriggerFrom(const QString& strSrc) {
     for (const WsCard& c : m_model.vecTrigIn) {
-        if (c.strNode == strSrc && c.eKind != ToolEdgeKind::Gate) {   // 20261011 ZJH Q2b 评审 I4：门不算触发
+        if (c.strNode == strSrc && c.eKind != ToolEdgeKind::Gate && c.eKind != ToolEdgeKind::GateElse) {   // 20261011 ZJH Q2b 评审 I4：门不算触发（Q2d：默认支同）
             emit triggerRemoveRequested(strSrc, m_model.strNode);
             return true;
         }

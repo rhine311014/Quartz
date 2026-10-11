@@ -33,6 +33,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QKeyEvent>
+#include <QPainter>   // 20261011 ZJH Q2d-T6：拼截图
+#include <QPixmap>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QSignalSpy>
@@ -589,6 +591,50 @@ int scenarioBranch(const QString& strRoot) {
     expect(!pEd->addBranch(strGate, QStringLiteral("卡尺"), true, &strWhy) && !strWhy.isEmpty(), "same branch twice refused");
     expect(!pEd->removeBranch(QStringLiteral("位置修正"), QStringLiteral("卡尺"), &strWhy) && !strWhy.isEmpty(), "non-condition edge not removable as a branch");
     expect(pRig->live().edges.size() == nEdges, "refusals change nothing");
+    // 20261011 ZJH ⑦ Q2d-T6 界面：工具流程画出两支（种类分得开）；选中条件，工作区下沿有「条件 ✓」「默认 ⚡」两个页签、卡片各归各的
+    ToolFlowView* pView = pEd->toolFlowView();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    pump(100);
+    expect(pView->edgeKindOf(strGate, QStringLiteral("卡尺")) == static_cast<int>(ToolEdgeKind::GateElse), "flow draws the default branch",
+           QString::number(pView->edgeKindOf(strGate, QStringLiteral("卡尺"))));
+    expect(pView->edgeKindOf(strGate, QStringLiteral("斑点")) == static_cast<int>(ToolEdgeKind::GateElse), "flow draws the restored default branch");
+    pEd->focusNode(QString::fromLatin1(kSt), strGate);
+    pump(100);
+    expect(pWs->elseTabVisible(), "a condition shows the default tab");
+    expect(pWs->cardNodes(4).contains(QStringLiteral("卡尺")) && pWs->cardNodes(4).contains(QStringLiteral("斑点")), "default cards under the default tab",
+           pWs->cardNodes(4).join(QLatin1Char(',')));
+    expect(!pWs->cardNodes(3).contains(QStringLiteral("卡尺")), "pass tab does not list a default-branch target", pWs->cardNodes(3).join(QLatin1Char(',')));
+    // 20261011 ZJH ⑧ 从页签菜单：判定挂到条件支、再从默认页签断开斑点
+    expect(pWs->addBranchTo(QStringLiteral("判定"), false), "add a pass branch from the tab menu");
+    pump(150);
+    expect(fnLiveBranch(strGate, QStringLiteral("判定")).isEmpty(), "pass branch from the menu applied", fnLiveBranch(strGate, QStringLiteral("判定")));
+    expect(pWs->removeBranchTo(QStringLiteral("斑点")), "remove a default branch from the tab menu");
+    pump(150);
+    expect(fnLiveBranch(strGate, QStringLiteral("斑点")) == QStringLiteral("<none>"), "default branch removed via the menu");
+    expect(!pWs->addBranchTo(QStringLiteral("图像源"), true), "upstream target is not offered");
+    // 20261011 ZJH ⑨ 不是条件：没有默认页签
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(100);
+    expect(!pWs->elseTabVisible(), "a non-condition has no default tab");
+    // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就把工具流程与工作区拼一张图（文档 / 人工看效果用，用例本身不依赖）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        pEd->focusNode(QString::fromLatin1(kSt), strGate);
+        pView->resize(420, 720);
+        pWs->resize(980, 720);
+        pView->show();
+        pWs->show();
+        pump(300);
+        const QPixmap pmFlow = pView->grab();
+        const QPixmap pmWs = pWs->grab();
+        QPixmap pm(pmFlow.width() + pmWs.width(), std::max(pmFlow.height(), pmWs.height()));
+        pm.fill(Qt::white);
+        QPainter painter(&pm);
+        painter.drawPixmap(0, 0, pmFlow);
+        painter.drawPixmap(pmFlow.width(), 0, pmWs);
+        painter.end();
+        pm.save(strShotDir + QStringLiteral("/q2d-else-branch.png"));
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -683,7 +729,7 @@ TEST_CASE("Q2b 评审修正轮：搜索选中不被刷新拽回；记录流不�
     CHECK(nRc == 0);
 }
 
-TEST_CASE("Q2d-T5 编辑器：条件的两支——加条件支、加默认支、改挂一步可撤销、断开后撤销回来仍是默认支、拒绝不留半截") {
+TEST_CASE("Q2d-T5 编辑器：条件的两支——加条件支、加默认支、改挂一步可撤销、断开后撤销回来仍是默认支、拒绝不留半截；Q2d-T6 界面：工具流程画两支、工作区两个分支页签") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("branch"), &strOut);
     INFO(strOut.toStdString());

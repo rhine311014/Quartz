@@ -363,6 +363,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     connect(m_pWorkspace, &ToolWorkspace::triggerAddRequested, this, [this](const QString& strSrc, const QString& strNode) { addTrigger(strSrc, strNode, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::triggerRemoveRequested, this, [this](const QString& strSrc, const QString& strNode) { removeTrigger(strSrc, strNode, nullptr); });
+    // 20261011 ZJH Q2d：条件工具两个分支页签的菜单
+    connect(m_pWorkspace, &ToolWorkspace::branchAddRequested, this,
+            [this](const QString& strGate, const QString& strTarget, bool bElse) { addBranch(strGate, strTarget, bElse, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::branchRemoveRequested, this, [this](const QString& strGate, const QString& strTarget) { removeBranch(strGate, strTarget, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::nodeActivated, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
     connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
     connect(m_pWorkspace, &ToolWorkspace::extraParamAdded, this, [this](const QString& strNode, const QString& strKey) {

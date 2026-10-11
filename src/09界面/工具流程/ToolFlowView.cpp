@@ -158,7 +158,8 @@ void ToolFlowCanvas::paintEvent(QPaintEvent*) {
     for (const RoutedEdge& e : m_pView->m_vecEdges) {
         if (e.poly.size() < 2) continue;
         const bool bSel = !strSel.isEmpty() && (e.strFrom == strSel || e.strTo == strSel);   // 20261011 ZJH 选中工具的入线出线
-        QColor c = e.eKind == ToolEdgeKind::Gate ? t.colorWarnText : t.colorTextDim;          // 20261011 ZJH 条件门橙、其余灰
+        const bool bGateLine = e.eKind == ToolEdgeKind::Gate || e.eKind == ToolEdgeKind::GateElse;   // 20261011 ZJH Q2d：条件的两支
+        QColor c = bGateLine ? t.colorWarnText : t.colorTextDim;                              // 20261011 ZJH 条件的两支橙、其余灰
         if (bSel) c = t.colorPrimary;                                                         // 20261011 ZJH 选中的变蓝
         QPen pen(c, bSel ? 2.0 : 1.3);
         if (e.eKind != ToolEdgeKind::Data) pen.setStyle(Qt::DashLine);                        // 20261011 ZJH 触发 / 条件门：虚线
@@ -170,17 +171,18 @@ void ToolFlowCanvas::paintEvent(QPaintEvent*) {
         p.setPen(Qt::NoPen);
         p.setBrush(c);
         p.drawPolygon(QPolygonF{ptEnd, ptEnd + QPointF(-4.0, -7.0), ptEnd + QPointF(4.0, -7.0)});
-        // 20261011 ZJH 触发 / 条件门：源端小圆点（条件门实心、触发空心）；条件门旁写「条件」
+        // 20261011 ZJH 触发 / 条件门：源端小圆点（条件门实心、触发空心）；条件门旁写「条件」。
+        // Q2d：默认支空心、旁写「默认」（MERLIC：实心「条件」、空心「默认」）
         if (e.eKind != ToolEdgeKind::Data) {
             p.setPen(QPen(c, 1.3));
             p.setBrush(e.eKind == ToolEdgeKind::Gate ? QBrush(c) : QBrush(t.colorCanvasBg));
             p.drawEllipse(e.poly.first() + QPointF(0.0, 3.0), 3.0, 3.0);
-            if (e.eKind == ToolEdgeKind::Gate) {
+            if (bGateLine) {
                 QFont f = font();
                 f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.85));
                 p.setFont(f);
                 p.setPen(c);
-                p.drawText(e.poly.first() + QPointF(6.0, 14.0), ToolFlowView::tr("条件"));
+                p.drawText(e.poly.first() + QPointF(6.0, 14.0), e.eKind == ToolEdgeKind::Gate ? ToolFlowView::tr("条件") : ToolFlowView::tr("默认"));
             }
         }
     }
@@ -540,6 +542,13 @@ QString ToolFlowView::nodeAt(const QPointF& ptWidget) const {
         if (toolBoxRect(m_layout, n, m_metrics).contains(ptScene)) return n;
     }
     return QString();
+}
+
+int ToolFlowView::edgeKindOf(const QString& strFrom, const QString& strTo) const {
+    for (const RoutedEdge& e : m_vecEdges) {
+        if (e.strFrom == strFrom && e.strTo == strTo) return static_cast<int>(e.eKind);   // 20261011 ZJH 找到：它的种类
+    }
+    return -1;   // 20261011 ZJH 没画这条线
 }
 
 void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGlobal) {

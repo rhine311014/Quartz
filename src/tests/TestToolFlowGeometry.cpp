@@ -320,3 +320,30 @@ TEST_CASE("Q2d-T5 边的种类：条件的默认支是 GateElse，条件支照�
     CHECK(toolEdgeKind(f, nullptr, QStringLiteral("门"), QStringLiteral("甲")) == ToolEdgeKind::Gate);
     CHECK(toolEdgeKind(f, nullptr, QStringLiteral("门"), QStringLiteral("乙")) == ToolEdgeKind::GateElse);
 }
+
+TEST_CASE("Q2d-T6 默认支从条件框底边左四分之一处出、条件支从右四分之一处出——两支的源端分得开") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("门"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("甲"), QStringLiteral("Caliper")) << mk(QStringLiteral("乙"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("门"));
+    link(f, QStringLiteral("门"), QStringLiteral("甲"));
+    f.edges << FlowEdge{QStringLiteral("门"), QStringLiteral("乙"), QString::fromLatin1(kBranchElse)};
+    const ToolFlowMetrics m;
+    const ToolFlowLayout lay = toolFlowLayout(f);
+    REQUIRE(lay.bValid);
+    const QRectF rcGate = toolBoxRect(lay, QStringLiteral("门"), m);
+    const QVector<RoutedEdge> vec = routeToolFlow(f, nullptr, lay, m);
+    const RoutedEdge* pPass = nullptr;
+    const RoutedEdge* pElse = nullptr;
+    for (const RoutedEdge& e : vec) {
+        if (e.strFrom == QStringLiteral("门") && e.strTo == QStringLiteral("甲")) pPass = &e;
+        if (e.strFrom == QStringLiteral("门") && e.strTo == QStringLiteral("乙")) pElse = &e;
+    }
+    REQUIRE(pPass != nullptr);
+    REQUIRE(pElse != nullptr);
+    REQUIRE(pPass->poly.size() >= 2);
+    REQUIRE(pElse->poly.size() >= 2);
+    CHECK(pElse->eKind == ToolEdgeKind::GateElse);
+    CHECK(pPass->poly.first().x() == doctest::Approx(rcGate.left() + rcGate.width() * 0.75));
+    CHECK(pElse->poly.first().x() == doctest::Approx(rcGate.left() + rcGate.width() * 0.25));
+}

@@ -54,6 +54,10 @@ public:
     bool addResultTab(const QString& strField);           // 结果「+」里选一项
     bool addTriggerFrom(const QString& strSrc);           // 触发器「+」里选一项
     bool removeTriggerFrom(const QString& strSrc);        // 触发器页签右键「断开」
+    // 20261011 ZJH Q2d：条件工具下沿的两个分支页签（用例口，与右键菜单同一条路）
+    bool elseTabVisible() const;                          // 「默认 ⚡」页签露着没有（只有条件工具有）
+    bool addBranchTo(const QString& strTarget, bool bElse);   // 「条件 ✓」/「默认 ⚡」页签菜单里选一个目标（不在候选里 = 假）
+    bool removeBranchTo(const QString& strTarget);        // 两个分支页签菜单里的「断开」
     bool activateCard(const QString& strNode);            // 双击卡片（不在卡片里 = 假）
     // 20261011 ZJH Q2b 评审：重建计数与行内输入（与双击值同一条路）
     int rebuildCount() const { return m_nRebuilds; }      // 页签与卡片整排重建过几次
@@ -67,6 +71,8 @@ signals:
     void valueEdited(const QString& strNode, const QString& strKey, double dValue);                                          // 数值改了
     void triggerAddRequested(const QString& strSrc, const QString& strNode);                                                 // 加触发连接
     void triggerRemoveRequested(const QString& strSrc, const QString& strNode);                                              // 去掉触发连接
+    void branchAddRequested(const QString& strGate, const QString& strTarget, bool bElse);                                  // 20261011 ZJH Q2d：条件连一支（bElse = 默认支）
+    void branchRemoveRequested(const QString& strGate, const QString& strTarget);                                           // 20261011 ZJH Q2d：断开条件的一支
     void nodeActivated(const QString& strNode);                                                                              // 双击卡片：切到那个工具
     void deleteRequested(const QString& strNode);                                                                            // × 删除工具
     void extraParamAdded(const QString& strNode, const QString& strKey);                                                     // 「+」加了一个参数页签
@@ -85,7 +91,8 @@ private:
     void showSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 参数页签右键菜单
     void showTargetMenu(const QString& strField, const QPoint& ptGlobal); // 结果页签右键菜单 / 放置区弹出
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
-    void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开
+    void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
+    void showBranchMenu(bool bElse, const QPoint& ptGlobal);              // 20261011 ZJH Q2d：条件工具的分支页签菜单（连到谁 / 断开）
     QWidget* tabWidgetFor(const QString& strKey, bool bParam) const;      // 某个页签部件（箭头端点）
     void refreshInfo();                                                   // 快速信息与状态栏
 
@@ -115,6 +122,8 @@ private:
     QWidget* m_pTrigOutTab = nullptr;       // 「默认 触发器 ⚡」/「条件 ⚡」
     QHBoxLayout* m_pSuccL = nullptr;        // 后续卡片（左）
     QHBoxLayout* m_pTrigOutL = nullptr;     // 输出触发卡片（右）
+    QWidget* m_pElseOutTab = nullptr;       // 20261011 ZJH Q2d：「默认 ⚡」（只有条件工具露）
+    QHBoxLayout* m_pElseOutL = nullptr;     // 20261011 ZJH Q2d：默认支卡片（最右）
     QFrame* m_pDropZone = nullptr;          // 放置区
     QLabel* m_pStatus = nullptr;            // 状态栏
     QLabel* m_pEmptyHint = nullptr;         // 没选工具时的一句话

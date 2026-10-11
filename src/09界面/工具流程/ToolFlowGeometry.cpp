@@ -257,8 +257,10 @@ QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRe
         w.nRowTo = layout.mapCell.value(e.strTo).nRow;
         if (w.nRowTo <= w.nRowFrom) continue;   // 20261011 ZJH 防御：分层保证不会发生
         const QRectF rcFrom = toolBoxRect(layout, e.strFrom, m);
-        // 20261011 ZJH 出点：数据线在底边中点，触发 / 条件线在底边右侧四分之一处
-        w.ptExit = QPointF(w.eKind == ToolEdgeKind::Data ? rcFrom.center().x() : rcFrom.left() + rcFrom.width() * 0.75, rcFrom.bottom());
+        // 20261011 ZJH 出点：数据线在底边中点，触发 / 条件线在底边右侧四分之一处；
+        // Q2d：默认支在底边左侧四分之一处（MERLIC 的分支触发器在面板左下）——一个条件两支都连着时源端分得开
+        const double dExitFrac = w.eKind == ToolEdgeKind::Data ? 0.5 : (w.eKind == ToolEdgeKind::GateElse ? 0.25 : 0.75);
+        w.ptExit = QPointF(rcFrom.left() + rcFrom.width() * dExitFrac, rcFrom.bottom());
         w.bLong = w.nRowTo > w.nRowFrom + 1;
         vecWork.push_back(w);
     }
@@ -303,7 +305,10 @@ QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRe
     // 20261011 ZJH ③ 通道里的横段：（通道号, 组）→ 区间；组 = 源 + 线型（同源同线型共用一个高度，像一条母线）
     struct Span { int nChannel; QString strGroup; double dX1, dX2; };
     QVector<Span> vecSpans;
-    auto groupOf = [](const Work& w) { return w.strFrom + (w.eKind == ToolEdgeKind::Data ? QStringLiteral("|d") : QStringLiteral("|t")); };
+    // 20261011 ZJH Q2d：默认支自成一组（出点不同，不和条件支 / 触发线合用一条干线）
+    auto groupOf = [](const Work& w) {
+        return w.strFrom + (w.eKind == ToolEdgeKind::Data ? QStringLiteral("|d") : (w.eKind == ToolEdgeKind::GateElse ? QStringLiteral("|e") : QStringLiteral("|t")));
+    };
     auto addSpan = [&](int nChannel, const QString& strGroup, double a, double b) {
         vecSpans.push_back({nChannel, strGroup, std::min(a, b), std::max(a, b)});
     };

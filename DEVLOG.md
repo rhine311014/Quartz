@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 13:08 - Q2d-T6 默认支的界面
+- **修改文件**: `src/09界面/工具流程/ToolFlowGeometry.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolFlowUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-else-branch.png`（新）
+- **修改类型**: 修改 / 新增
+- **修改内容**: 工具流程里默认支从条件框底边左四分之一处出（条件支右四分之一处），自成一组走线，橙色虚线、源端空心圆点标「默认」；工作区里条件工具下沿「条件 ✓」「默认 ⚡」两个分支页签并排，各挂各的后续卡片、各自右键菜单（连到谁 / 断开），弧线连到各自页签；输入触发菜单不拆默认支；编辑器接两个分支信号
+- **关联功能**: Q2d 条件的默认支
+
 ### 13:01 - Q2d-T5 编辑器能连默认支
 - **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`, `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/编辑器/FlowCanvas.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestToolConnect.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改
