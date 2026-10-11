@@ -33,7 +33,9 @@ QByteArray encodeFlowNodes(const vision::Flow& flow, const QStringList& lstNames
     QJsonArray arrEdges;
     for (const vision::FlowEdge& e : flow.edges) {
         if (setPicked.contains(e.strFrom) && setPicked.contains(e.strTo)) {   // 只带两端都在选中集里的边
-            arrEdges.push_back(QJsonObject{{QStringLiteral("from"), e.strFrom}, {QStringLiteral("to"), e.strTo}});
+            QJsonObject oe{{QStringLiteral("from"), e.strFrom}, {QStringLiteral("to"), e.strTo}};
+            if (!e.strBranch.isEmpty()) oe.insert(QStringLiteral("branch"), e.strBranch);   // 20261011 ZJH Q2d：默认支带上标记（丢了粘贴出来就是条件支）
+            arrEdges.push_back(oe);
         }
     }
     return QJsonDocument(QJsonObject{{QStringLiteral("nodes"), arrNodes}, {QStringLiteral("edges"), arrEdges}}).toJson(QJsonDocument::Compact);
@@ -61,7 +63,8 @@ bool decodeFlowNodes(const QByteArray& data, QVector<vision::FlowNode>* pNodes, 
     QVector<vision::FlowEdge> vecEdges;
     for (const QJsonValue& v : root.value(QStringLiteral("edges")).toArray()) {
         const QJsonObject o = v.toObject();
-        vision::FlowEdge e{o.value(QStringLiteral("from")).toString(), o.value(QStringLiteral("to")).toString()};
+        vision::FlowEdge e{o.value(QStringLiteral("from")).toString(), o.value(QStringLiteral("to")).toString(),
+                           o.value(QStringLiteral("branch")).toString()};   // 20261011 ZJH Q2d：分支标记（老剪贴板数据没有 = 普通边）
         if (e.strFrom.isEmpty() || e.strTo.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowClipboard", "边缺 from/to"); return false; }
         vecEdges.push_back(e);
     }
@@ -102,7 +105,9 @@ QStringList pasteFlowNodes(FlowCanvasModel& model, const QByteArray& data, doubl
     for (const vision::FlowEdge& e : vecEdges) {
         const QString strFrom = mapName.value(e.strFrom), strTo = mapName.value(e.strTo);
         if (strFrom.isEmpty() || strTo.isEmpty()) continue;   // 边指向剪贴板外的节点（编码时已经过滤，防御）
-        model.pushCommand(new ConnectCommand(model, strFrom, strTo));   // 被拒（理论上不会）会自动作废
+        auto* pConnect = new ConnectCommand(model, strFrom, strTo);   // 被拒（理论上不会）会自动作废
+        pConnect->setBranch(e.strBranch);                              // 20261011 ZJH Q2d：默认支照原样连成默认支
+        model.pushCommand(pConnect);
     }
     model.undoStack()->endMacro();
     return lstNew;

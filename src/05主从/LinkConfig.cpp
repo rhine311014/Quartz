@@ -307,6 +307,10 @@ quint32 flowFingerprint(const QByteArray& flowJson) {
         QJsonObject keep;
         keep.insert(QStringLiteral("from"), e.value(QStringLiteral("from")));
         keep.insert(QStringLiteral("to"), e.value(QStringLiteral("to")));
+        // 20261011 ZJH Q2d：默认支进指纹——**只在非空时写键**（与 Flow::toJson 同口径），没有默认支的老方案规范串一个字节不变
+        //（⑬ 的金值照旧钉住）。主从一端有默认支、一端没有（或老从机读不懂丢了它）时指纹不同，方案不一致停线闸照常响
+        const QString strBranch = e.value(QStringLiteral("branch")).toString();
+        if (!strBranch.isEmpty()) keep.insert(QStringLiteral("branch"), strBranch);
         arrEdges.push_back(keep);
     }
 

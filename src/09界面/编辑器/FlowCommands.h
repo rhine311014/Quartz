@@ -91,9 +91,12 @@ public:
     // 20261011 ZJH Q2b 评审 I6：撤销时问一句「这条边还有人在读吗」——还在读（连接之后别处又把参数改成读同一个源）就不拆，
     // 否则下一次同步会把一个没有连线的引用写进方案。不设 = 照旧一律拆
     void setKeepOnUndo(std::function<bool()> fn) { m_fnKeepOnUndo = std::move(fn); }
+    // 20261011 ZJH Q2d：连上之后这条边的分支标记（空 = 普通边；默认支只能从条件连出）——粘贴默认支、在条件工具上加默认支用
+    void setBranch(const QString& strBranch) { m_strBranch = strBranch; }
 private:
     FlowCanvasModel& m_model;
     QString m_strFrom, m_strTo;
+    QString m_strBranch;                    // 20261011 ZJH Q2d：分支标记
     bool    m_bSkipFirstRedo;
     std::function<bool()> m_fnKeepOnUndo;   // 20261011 ZJH Q2b 评审 I6：见 setKeepOnUndo
     bool    m_bKept = false;                // 20261011 ZJH 上一次撤销没拆（重做时不用再连）
@@ -109,6 +112,21 @@ private:
     FlowCanvasModel& m_model;
     QString m_strFrom, m_strTo;
     int     m_nIndex = -1;
+    vision::FlowEdge m_edge;   // 20261011 ZJH Q2d：删之前的整条边（带分支标记）——撤销原样放回，不能只用两个端点重建（默认支会变回条件支）
+};
+
+// 20261011 ZJH Q2d：原位改一条边的分支标记（条件支 ⇄ 默认支），一步可撤销
+class SetEdgeBranchCommand : public QUndoCommand {
+public:
+    SetEdgeBranchCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, const QString& strBranch, QUndoCommand* pParent = nullptr);
+    void redo() override;
+    void undo() override;
+private:
+    FlowCanvasModel& m_model;
+    QString m_strFrom, m_strTo;
+    QString m_strBranch;      // 改成的标记
+    QString m_strOld;         // 改之前的标记（redo 现取）
+    bool    m_bDone = false;  // 这一次 redo 真改了（undo 才还原）
 };
 
 // 20260927 ZJH P4-R2：原位换一条边（清单上移 / 下移用）：旧边在哪个下标，新边就放在哪个下标。

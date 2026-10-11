@@ -559,6 +559,33 @@ int FlowCanvasModel::edgeIndex(const QString& strFrom, const QString& strTo) con
     return -1;   // 不在
 }
 
+QString FlowCanvasModel::edgeBranch(const QString& strFrom, const QString& strTo) const {
+    const int nIdx = edgeIndex(strFrom, strTo);                         // 20261011 ZJH 这条边的下标
+    return nIdx < 0 ? QString() : m_flow.edges.at(nIdx).strBranch;      // 20261011 ZJH 没有这条边：当普通边
+}
+
+bool FlowCanvasModel::setEdgeBranch(const QString& strFrom, const QString& strTo, const QString& strBranch, QString* pErr) {
+    const int nIdx = edgeIndex(strFrom, strTo);   // 20261011 ZJH 这条边的下标
+    if (nIdx < 0) {
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "「%1」→「%2」之间没有连线").arg(strFrom, strTo);
+        return false;
+    }
+    if (!strBranch.isEmpty()) {
+        // 20261011 ZJH 只认默认支一种标记；默认支只能从条件节点连出（别的节点没有「成立 / 不成立」可言）
+        if (strBranch != QLatin1String(vision::kBranchElse)) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "分支「%1」认不出").arg(strBranch);
+            return false;
+        }
+        const vision::FlowNode* pFrom = m_flow.node(strFrom);   // 20261011 ZJH 起点节点
+        if (!pFrom || pFrom->strType != QLatin1String("Condition")) {   // i18n: skip（算子类型名）
+            if (pErr) *pErr = QCoreApplication::translate("quartz::ui::FlowCanvasModel", "默认支只能从条件节点连出：「%1」不是条件").arg(strFrom);
+            return false;
+        }
+    }
+    m_flow.edges[nIdx].strBranch = strBranch;   // 20261011 ZJH 原位改标记：边的下标不动（首前驱不变）
+    return true;
+}
+
 bool FlowCanvasModel::restoreNode(const vision::FlowNode& node, int nIndex, const QVector<QPair<vision::FlowEdge, int>>& vecEdges) {
     if (m_flow.node(node.strName) != nullptr) return false;   // 名字已被占：不产生两个同名节点，一字不改
     // 20260914 ZJH 下标越界（草稿在删除之后又被别的命令缩短了——正常倒放不会，防御）就追加到末尾

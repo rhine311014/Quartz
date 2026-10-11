@@ -89,7 +89,12 @@ void ConnectCommand::redo() {
     if (m_bSkipFirstRedo) { m_bSkipFirstRedo = false; return; }
     if (m_bKept) { m_bKept = false; return; }   // 20261011 ZJH Q2b 评审 I6：上一次撤销没拆，边还在
     QString strErr;
-    if (!m_model.connect(m_strFrom, m_strTo, &strErr)) setObsolete(true);   // 防御：重做被拒就作废，不留一条假命令
+    if (!m_model.connect(m_strFrom, m_strTo, &strErr)) { setObsolete(true); return; }   // 防御：重做被拒就作废，不留一条假命令
+    // 20261011 ZJH Q2d：带分支标记的连线（粘贴默认支、在条件工具上加默认支）：标记打不上就整条撤掉、作废
+    if (!m_strBranch.isEmpty() && !m_model.setEdgeBranch(m_strFrom, m_strTo, m_strBranch, &strErr)) {
+        m_model.disconnect(m_strFrom, m_strTo);
+        setObsolete(true);
+    }
 }
 void ConnectCommand::undo() {
     // 20261011 ZJH Q2b 评审 I6：还有人在读这条边：不拆（拆了下一次同步会写进一个没有连线的引用）
@@ -108,10 +113,32 @@ DisconnectCommand::DisconnectCommand(FlowCanvasModel& model, const QString& strF
 void DisconnectCommand::redo() {
     if (m_nIndex < 0) m_nIndex = m_model.edgeIndex(m_strFrom, m_strTo);   // 第一次记下标；之后交替时下标不变
     if (m_nIndex < 0) { setObsolete(true); return; }
+    m_edge = m_model.flow().edges.at(m_nIndex);   // 20261011 ZJH Q2d：删之前记下整条边（带分支标记）
     m_model.disconnect(m_strFrom, m_strTo);
 }
 void DisconnectCommand::undo() {
-    m_model.restoreEdge(vision::FlowEdge{m_strFrom, m_strTo}, m_nIndex);
+    m_model.restoreEdge(m_edge, m_nIndex);   // 20261011 ZJH Q2d：原样放回（默认支回来还是默认支）
+}
+
+// ---------------------------------------------------------------- 改分支标记（20261011 ZJH Q2d）
+SetEdgeBranchCommand::SetEdgeBranchCommand(FlowCanvasModel& model, const QString& strFrom, const QString& strTo, const QString& strBranch, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_model(model), m_strFrom(strFrom), m_strTo(strTo), m_strBranch(strBranch) {
+    // 20261011 ZJH 撤销栈的说明文字（菜单「撤销 …」）
+    setText(strBranch.isEmpty() ? QCoreApplication::translate("quartz::ui::FlowCommands", "%1 → %2 改成条件支").arg(strFrom, strTo)
+                                : QCoreApplication::translate("quartz::ui::FlowCommands", "%1 → %2 改成默认支").arg(strFrom, strTo));
+}
+void SetEdgeBranchCommand::redo() {
+    m_bDone = false;
+    m_strOld = m_model.edgeBranch(m_strFrom, m_strTo);   // 20261011 ZJH 改之前的标记（每次 redo 现取）
+    QString strErr;
+    if (m_model.edgeIndex(m_strFrom, m_strTo) < 0 || !m_model.setEdgeBranch(m_strFrom, m_strTo, m_strBranch, &strErr)) {
+        setObsolete(true);   // 20261011 ZJH 边不在 / 打不上标记：作废，不留假命令
+        return;
+    }
+    m_bDone = true;
+}
+void SetEdgeBranchCommand::undo() {
+    if (m_bDone) m_model.setEdgeBranch(m_strFrom, m_strTo, m_strOld);   // 20261011 ZJH 还原成改之前的标记（下标没动过）
 }
 
 // ---------------------------------------------------------------- 原位换边（20260927 ZJH P4-R2）

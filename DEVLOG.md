@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:53 - Q2d-T4 默认支在各处副本里不丢
+- **修改文件**: `src/01视觉内核/FlowDiff.cpp`, `src/07适配层/LocalFlowRunner.cpp`, `src/05主从/LinkConfig.cpp`, `src/09界面/编辑器/FlowClipboard.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/tests/TestEdgeBranchCopies.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 审计差异的边键带「（默认）」；试跑拓扑键带默认支标记（改挂默认支要重建实例）；主从流程指纹只在有默认支时带 branch（老方案指纹逐位不变）；剪贴板编码 / 解码 / 粘贴带分支；撤销「断开」原样放回整条边；草稿模型加分支读写（默认支只能从条件连出）与「改分支」撤销命令，连线命令可带分支
+- **关联功能**: Q2d 条件的默认支
+
 ### 12:47 - Q2d-T3 体检认默认支
 - **修改文件**: `src/01视觉内核/NodeRefCheck.cpp`, `src/01视觉内核/Flow.h/.cpp`, `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestNodeRefCheck.cpp`
 - **修改类型**: 修改

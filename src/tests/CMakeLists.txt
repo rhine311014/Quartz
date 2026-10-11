@@ -143,6 +143,8 @@ add_executable(quartz_tests
     TestFlowBranch.cpp
     # 20261011 ZJH Q2d-T2：默认支的引擎语义（放行 / 关门集合、拆门支配点、落空）
     TestCondElse.cpp
+    # 20261011 ZJH Q2d-T4：默认支在边结构的副本里不丢（审计、试跑拓扑键、主从指纹、剪贴板、撤销）
+    TestEdgeBranchCopies.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
     # 20260927 ZJH ④：应用流程审计的逐项差异

@@ -110,7 +110,8 @@ QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
     // predecessors() 算出来的 first() 就可能不同——这时哪怕节点/连线的"集合"没变，也必须重建 FlowInstance
     // 才能让新的前驱顺序生效；原来对边排序会把这种顺序差异抹平，导致该重建时被误判成"拓扑没变，只 applyParams"，
     // 缓存的 preds 停留在旧顺序上，运行期悄悄用错基准坐标系（见 TestLocalFlowRunner.cpp 的边序回归用例）
-    for (const vision::FlowEdge& e : flow.edges) lstEdges << (e.strFrom + QStringLiteral(">") + e.strTo);
+    // 20261011 ZJH Q2d：默认支带上标记——条件支改挂默认支是拓扑变化，缓存的实例（前驱的默认支表、支配点）必须重建
+    for (const vision::FlowEdge& e : flow.edges) lstEdges << (e.strFrom + QStringLiteral(">") + e.strTo + (e.isElse() ? QStringLiteral("#else") : QString()));
     lstParts += lstEdges;
     return lstParts.join(QLatin1Char(';'));   // 稳定序（节点名字典序 + 边原始序）+ 固定分隔符：同一拓扑任何时候都算出同一个键
 }

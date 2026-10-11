@@ -108,7 +108,8 @@ QString flowAuditText(const Flow& before, const Flow& after, const ToolRegistry*
         if (!strParams.isEmpty()) lstItems << QStringLiteral("「%1」改参 %2").arg(n.strName, strParams);
     }
     // ---- 连线：按多重集比增删；集合相同而顺序不同单独记一条 ----
-    const auto fnEdgeKey = [](const FlowEdge& e) { return e.strFrom + QStringLiteral("→") + e.strTo; };
+    // 20261011 ZJH Q2d：默认支在键里带「（默认）」——条件支改挂默认支记一删一增，审计看得出谁改了分支（审计是数据，照旧中文）
+    const auto fnEdgeKey = [](const FlowEdge& e) { return e.strFrom + QStringLiteral("→") + e.strTo + (e.isElse() ? QStringLiteral("（默认）") : QString()); };
     QHash<QString, int> mapCount;   // 改前每条边的条数（允许重复边）
     for (const FlowEdge& e : before.edges) ++mapCount[fnEdgeKey(e)];
     QStringList lstAdded;
