@@ -7,6 +7,7 @@
 #include "SkipReason.h"   // 20260927 ZJH ④：NodeReport 带跳过原因
 #include "ToolRegistry.h"
 #include <QHash>   // 20260927 ZJH ④：FlowInstance::refs
+#include <QSet>    // 20261011 ZJH Q2d：FlowInstance::elsePreds / elseGates
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -79,6 +80,10 @@ struct FlowInstance {
     // 那是汇合在所有分支之后的输出，本件的 NG 要经它送出去，不能让 PLC 握手丢；被某个关着的门支配 = 分支里的输出，照旧不适用。
     // 支配只看连线，连线不热改，instantiate 算一次即可（applyParams 不用重算）
     QHash<QString, QStringList> outputDominators;
+    // 20261011 ZJH Q2d：经「默认支」连来的前驱——节点 → 门名集合。取活判据按边分（FlowRun::edgeLive）：默认支在门放行时不活，
+    // 普通边在门关着时不活。连线不热改，instantiate 算一次（与 preds 同一份快照）
+    QHash<QString, QSet<QString>> elsePreds;
+    QSet<QString>                 elseGates;   // 20261011 ZJH Q2d：连出过默认支的门（同源条件组里有它就不判落空）
 };
 
 // 20260903 ZJH 全静态无成员，可重入（spec §5.4）。v1 串行；节点间查停止标志与截止时间

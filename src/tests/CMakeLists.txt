@@ -141,6 +141,8 @@ add_executable(quartz_tests
     TestFlow.cpp
     # 20261011 ZJH Q2d-T1：条件的默认支（边上的 branch 与格式版本）
     TestFlowBranch.cpp
+    # 20261011 ZJH Q2d-T2：默认支的引擎语义（放行 / 关门集合、拆门支配点、落空）
+    TestCondElse.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
     # 20260927 ZJH ④：应用流程审计的逐项差异

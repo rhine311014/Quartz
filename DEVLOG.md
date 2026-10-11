@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:44 - Q2d-T2 引擎认默认支
+- **修改文件**: `src/01视觉内核/FlowEngine.h/.cpp`, `src/tests/TestCondElse.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 实例记下每个节点经默认支连来的门；一轮里在关门集合之外再记放行集合；首个活前驱、OR 汇合、不适用原因、区内基准接力统一按边取活（默认支在门放行时不活、普通边在门关着时不活）；输出节点的支配点按「拆门图」算（门·条件 / 门·默认两个出口点），只挂在默认支上的 PLC 写在条件放行时不跑、if / else 汇合后的照跑；同源条件组里有默认支就不判落空；新原因「条件成立，默认支不走」
+- **关联功能**: Q2d 条件的默认支
+
 ### 12:33 - Q2d-T1 默认支的数据与格式版本
 - **修改文件**: `src/01视觉内核/Flow.h/.cpp`, `src/01视觉内核/FileFormat.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/tests/TestFlowBranch.cpp`（新）, `src/tests/TestRecipeDoc.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改
