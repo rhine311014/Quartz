@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 09:50 - Q2c-T9 模板制作页接入调机态
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`（新增）, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`, `src/tests/TestAsmProductMark.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/screenshots/2026-10-11-q2c-template-page.png`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 模板制作页三栏部件（左：品种下拉 + 按工位分组的模板清单 + 新增 / 删除模板；中：模型框 / 掩模 / 原点、图像来源与「图：…」标签、训练 / 放弃改动 / 停止、自己的预览条、状态与回测进度；右：状态、用在、查找期参数、最近一次回测、版本与撤回、BV 按品种分开 / 拷给其他品种、训练集按钮）；顶栏调机态「工作台 | 模板制作」两段取代「模板设置」（先藏后露，免得三颗同时可见那一下把窗口撑宽）；运行画面子页切换（模板页占满整块、工作台部件摘下藏起，跨生产态保持子页）；组合根接控制器与钩子（记录库最近生产图、当前帧、改参数权限、用户、本地评估器、BV 编辑器，换型重置）；装配主干拍照请求带当前品种；版本说明改成「调机重训 · 图：…」
+- **关联功能**: Q2c 模板制作页
+
 ### 09:35 - Q2c-T8 模板制作页控制器
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/模板制作/TrainKinds.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestTemplateAccess.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

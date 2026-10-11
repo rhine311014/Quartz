@@ -73,6 +73,10 @@ public:
     // 而这里的动作一直存在，只是**此刻还没选中节点**、无从知道要设置哪一个。灰着的按钮正好告诉操作员
     // "点一个节点就能用"，藏起来反而让人找不到这个功能。缺省禁用（构造完还没有任何选中）
     void setNodeSetupEnabled(bool bEnabled);
+    // 20261011 ZJH Q2c-T9：调机态子页「工作台 | 模板制作」两段切换。有模板制作页才露面（setSetupPagesAvailable），
+    // 露面时调机态把「模板设置」藏起来（模板制作页取代它）；生产态照旧只有「模板设置」（Q3 换成 A 面就地改）
+    void setSetupPagesAvailable(bool bAvailable);
+    void setSetupPage(int nPage);   // 程序化同步两段的按下态（不发信号）
     // 20260913 ZJH H2 P2：SPC 判异提示。不弹框、不打断——操作员正在看零件，弹框会挡住画面；
     // 一条顶栏文字停留 8 秒后自己消失。判异不影响判定、不停线（用户 09-13 明确）
     void showSpcHint(const QString& strText);
@@ -101,6 +105,7 @@ signals:
     // 当前选中的是谁（那是 RailBar 的事实），只喊一声"有人点了"，由 RunWindow 补上工位/节点再转发出去，
     // 同 editFlowClicked 的既有分层
     void nodeSetupClicked();
+    void setupPageSelected(int nPage);   // 20261011 ZJH Q2c-T9：用户点了「工作台」(0) /「模板制作」(1)
     void themeToggleClicked();
     void exitClicked();       // 20260916 ZJH 用户要求：主窗口去掉系统标题栏、开机全屏，退出改由顶栏这颗按钮发起
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
@@ -158,6 +163,11 @@ private:
     bool         m_bEditFlowEntry = true;
     QPushButton* m_pBtnEditFlow  = nullptr;
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
+    QPushButton* m_pBtnPageWork = nullptr;    // 20261011 ZJH Q2c-T9：调机态子页「工作台」
+    QPushButton* m_pBtnPageTpl  = nullptr;    // 20261011 ZJH Q2c-T9：调机态子页「模板制作」
+    bool         m_bSetupPagesAvail = false;  // 20261011 ZJH Q2c-T9：有模板制作页（组合根接了）
+    bool         m_bSetupMode = false;        // 20261011 ZJH Q2c-T9：此刻是调机态（setEditEntriesVisible 记下）
+    void         syncSetupPageButtons();      // 20261011 ZJH Q2c-T9：两段与「模板设置」的显隐
     QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现
     QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnDevice    = nullptr;   // 20260929 ZJH M9 C4b：「设备」，同上只在调机态出现

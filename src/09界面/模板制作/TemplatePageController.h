@@ -123,6 +123,15 @@ public:
     QString statusText() const;                      // 中栏状态行
     TemplateBacktestJob* job() const { return m_pJob.get(); }   // 用例等结果用
 
+    // ---- 20261011 ZJH Q2c-T9：页面要的只读口 ----
+    bool selectNode(const QString& strStation, const QString& strNode);   // 按节点选中（多模板选平键那份；按品种选当前品种模板 0）
+    bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
+    QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
+    TrainKeys currentKeys() const;                   // 选中条目的键集
+    QString specLabel(const QString& strKey) const;  // 参数的中文名（规格里的）
+    abi::ParamSpec specOf(const QString& strKey) const;   // 参数规格（没有给空规格）
+    QStringList productNames() const;                // 选中条目所在装配的品种表（不在装配里：清单的品种名）
+
 signals:
     void changed();                                  // 任何显示要刷新
     void imageReady();                               // 图或评估结果变了

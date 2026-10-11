@@ -96,6 +96,10 @@
 #include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
 #include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
 #include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
+#include "RecentImages.h"            // 20261011 ZJH Q2c-T9：记录库里最近的生产图（模板制作页的回测样本）
+#include "TemplateEval.h"            // 20261011 ZJH Q2c-T9：模板制作页的离线评估器
+#include "TemplatePage.h"            // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
+#include "TemplatePageController.h"  // 20261011 ZJH Q2c-T9：模板制作页控制器
 #include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
 #include "I18n.h"    // 20260929 ZJH P6a：界面语言（建第一个窗口之前装译文）
@@ -738,6 +742,33 @@ int main(int argc, char* argv[]) {
     // 20260922 ZJH 窗口收敛第②步：把编辑器的部件交给运行画面去摆（B 布局）。
     // **必须排在两者都构造完之后**；它内部会 reparent 一次并 setPanelsDetached(true)
     window.setFlowEditor(&editor);
+    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（设计 docs/superpowers/specs/2026-10-11-quartz-q2c-template-page-design.md §7）。
+    // 控制器在这里建、页面交给窗口去摆（页面认窗口作父、随窗口销毁；控制器是栈对象，先于窗口析构，页面持 QPointer 不悬空）。
+    // BV 模板编辑器无状态（状态在节点参数里），与编辑区同一份钩子
+    quartz::ui::BvTemplateEditor tplBvEditor(solution, registry);
+    tplBvEditor.setHooks(bvHooks);
+    quartz::ui::TemplatePageHooks tplHooks;
+    // 20261011 ZJH 最近的生产图：记录库只读查询（本工位、本配方，新到旧）；落盘出口没起来时给空表（回测只核训练图）
+    tplHooks.fnRecentImages = [&persist, &solution](const QString& strStation, int nMax, bool bNgOnly) {
+        QStringList lst;
+        const QString strDb = persist.dbPath();
+        if (strDb.isEmpty()) return lst;
+        QString strErr;
+        for (const quartz::app::RecentImage& r : quartz::app::listRecentImages(strDb, persist.status().strDataRoot, strStation, solution.strName, nMax, bNgOnly, &strErr)) {
+            lst << r.strPath;
+        }
+        return lst;
+    };
+    tplHooks.fnCurrentFrame = [&window](const QString& strStation) { return window.currentFrame(strStation); };   // 20261011 ZJH 工位当前帧
+    tplHooks.fnPermitEdit = [] { return quartz::ui::PermGuard::instance().require(quartz::ui::Capability::EditParams); };   // 20261011 ZJH 改参数权限
+    tplHooks.fnUser = [] { return quartz::foundation::Audit::user(); };   // 20261011 ZJH 版本里记谁
+    tplHooks.fnMakeEvaluator = [&registry] {   // 20261011 ZJH 专用执行器（不与编辑器、图集那两个共用）
+        return std::unique_ptr<quartz::ui::ITemplateEvaluator>(std::make_unique<quartz::ui::LocalTemplateEvaluator>(registry));
+    };
+    tplHooks.strRecipesDir = quartz::foundation::Paths::recipes();
+    tplHooks.pBv = &tplBvEditor;
+    quartz::ui::TemplatePageController tplCtl(solution, registry, tplHooks);
+    window.setTemplatePage(new quartz::ui::TemplatePage(&tplCtl));
     // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
     // 用户 09-22 追加：「**从机也要用配方切换**」。架构设计 §8.2 的裁定是「主机 = 方案文件唯一真值 /
     // 从机 = 缓存本机工位那一份带版本戳」「换型：主机有、从机无」，所以正解是**主机下发、从机跟随**，
@@ -2193,6 +2224,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &editor, [&editor] { editor.resetTrialSend(QStringLiteral("换型"), QCoreApplication::translate("quartz::app::main", "换型")); });   // 第一个进审计（i18n: skip）
     // 20260929 ZJH M9 C4b：换型后设备窗口开着就按新方案刷新（相机对象已重建，原来的预览也已结束）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &deviceWin, [&deviceWin] { if (deviceWin.isVisible()) deviceWin.refresh(); });
+    // 20261011 ZJH Q2c-T9：换型 → 模板制作页清空草稿、重列清单（在途回测按停止收尾、候选文件删掉）
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &tplCtl, [&tplCtl] { tplCtl.reset(); });
     // 20261006 ZJH BV 对位 P1-6b：换型后对位窗口按新方案重读（align 段与运行数据都可能换了；对位已随换型整个重装）。
     // 评审 m3：走 refreshForNewSolution——攒着的结构改动属于旧配方，作废而不是写进新配方（原来 refresh → reload 第一句就把它写进去了）；
     // 不论开没开都做（没开时也可能攒着：作废它，免得下次开窗时写进新配方）

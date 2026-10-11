@@ -562,7 +562,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     vision::TemplateVersion v;
     v.nTimeMs = nNow;
     v.strUser = strUser;
-    v.strNote = QCoreApplication::translate("quartz::ui::TemplatePageController", "调机重训 · 训练图 = %1").arg(p.strTrainLabel);
+    v.strNote = QCoreApplication::translate("quartz::ui::TemplatePageController", "调机重训 · 图：%1").arg(p.strTrainLabel);   // 20261011 ZJH 与中栏「图：…」同一种说法（原来「训练图 = 训练图」读着别扭）
     v.strKind = QStringLiteral("train");
     v.params = after;
     v.files = vision::templateFileRefs(modelFiles(p.entry, after), m_hooks.strRecipesDir);
@@ -968,6 +968,94 @@ int TemplatePageController::currentProductOf(const QString& strStation) const {
     assembly::AssemblyDef def;
     if (pAsm && assembly::assemblyDefOf(*pAsm, &def, nullptr)) return def.nProduct;
     return std::max(0, m_list.nProduct);
+}
+
+// ---------------------------------------------------------------- 20261011 ZJH Q2c-T9：页面要的只读口
+
+bool TemplatePageController::selectNode(const QString& strStation, const QString& strNode) {
+    refresh();
+    QVector<const TemplateEntry*> vecHits;   // 20261011 ZJH 这个节点的全部条目
+    for (const TemplateEntry& e : m_list.vecEntries) {
+        if (e.strStation == strStation && e.strNode == strNode) vecHits << &e;
+    }
+    if (vecHits.isEmpty()) return false;
+    if (vecHits.size() > 1 && vecHits.first()->nTemplate >= 0) {
+        // 20261011 ZJH 多模板：选平键此刻属于的那一份（工作台上点的「训练」就是对它说的）
+        const vision::StationDef* pSt = m_solution.station(strStation);
+        const vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;
+        if (pNode) {
+            TemplateItem flat;
+            flat.strRefImage = pNode->params.value(QStringLiteral("refImage")).toString();
+            flat.roiModel = pNode->params.value(QStringLiteral("modelRoi")).toMap();
+            flat.strMaskFile = pNode->params.value(QStringLiteral("maskFile")).toString();
+            flat.strClutterFile = pNode->params.value(QStringLiteral("clutterFile")).toString();
+            const InlineTemplateTarget t = inlineTemplateTarget(pNode->params.value(keyTemplates()).toString(), flat);
+            for (const TemplateEntry* p : vecHits) {
+                if (p->nTemplate == t.nIndex) return select(p->key());
+            }
+        }
+    }
+    return select(vecHits.first()->key());   // 20261011 ZJH 单份 / 认不出 / 按品种：第一条（按品种时就是当前品种的模板 0）
+}
+
+bool TemplatePageController::currentMaskRegion(HalconCpp::HRegion* pOut) const {
+    const TemplateDraft& d = draft();
+    if (d.bMaskCleared) return false;   // 20261011 ZJH 草稿清空了掩模
+    if (d.bMask) {
+        if (pOut) *pOut = d.hoMask;
+        return true;
+    }
+    const TemplateEntry* pE = current();
+    if (!pE) return false;
+    const TrainKeys keys = currentKeys();
+    const QString strKey = pE->nTemplate >= 0 ? QStringLiteral("maskFile") : keys.strMaskKey;
+    if (strKey.isEmpty()) return false;
+    const QString strRel = m_onlineModel.value(strKey).toString();
+    if (strRel.isEmpty()) return false;
+    const QString strAbs = absUnder(m_hooks.strRecipesDir, strRel);
+    if (!QFile::exists(strAbs)) return false;
+    try {
+        HalconCpp::HRegion r;
+        r.ReadRegion(strAbs.toStdString().c_str());
+        if (pOut) *pOut = r;
+        return true;
+    } catch (HalconCpp::HException&) {
+        return false;   // 20261011 ZJH 读坏了：当没有
+    }
+}
+
+QString TemplatePageController::currentRoiShape() const {
+    const TemplateEntry* pE = current();
+    if (!pE) return QStringLiteral("rect1");
+    const TrainKeys keys = currentKeys();
+    const bool bGeo = pE->eKind == TrainKind::BvSlot && m_onlineModel.value(QStringLiteral("mode")).toString() == QLatin1String("geometry");
+    const abi::ParamSpec s = specOf(pE->nTemplate >= 0 ? QStringLiteral("modelRoi") : (bGeo ? keys.strRoiKeyAlt : keys.strRoiKey));
+    if (!s.lstEnumText.isEmpty()) return s.lstEnumText.first();   // 20261011 ZJH Roi 规格的形状写在 lstEnumText 里（rect1 / rect2）
+    return displayRoi().contains(QStringLiteral("phi")) ? QStringLiteral("rect2") : QStringLiteral("rect1");
+}
+
+TrainKeys TemplatePageController::currentKeys() const {
+    const TemplateEntry* pE = current();
+    return pE ? trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType)) : TrainKeys();
+}
+
+abi::ParamSpec TemplatePageController::specOf(const QString& strKey) const {
+    const TemplateEntry* pE = current();
+    if (!pE) return abi::ParamSpec();
+    for (const abi::ParamSpec& s : m_registry.paramSpecs(pE->strToolType)) {
+        if (s.strKey == strKey) return s;
+    }
+    return abi::ParamSpec();
+}
+
+QString TemplatePageController::specLabel(const QString& strKey) const {
+    const abi::ParamSpec s = specOf(strKey);
+    return s.strLabel.isEmpty() ? strKey : s.strLabel;
+}
+
+QStringList TemplatePageController::productNames() const {
+    const TemplateEntry* pE = current();
+    return pE ? productNamesOf(pE->strStation) : m_list.lstProducts;
 }
 
 }   // namespace quartz::ui

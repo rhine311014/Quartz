@@ -70,7 +70,9 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         q.nPosition = i;                                  // 20261010 ZJH 请求里的序号（结果同序）
         q.strStation = vecPos.at(i).strStation;           // 20261010 ZJH 位置工位
         q.strMarkNode = vecPos.at(i).strMarkNode;         // 20261010 ZJH 定位节点
-        q.nProduct = -1;                                  // 20261010 ZJH 不按品种切模板（位置工位的品种模板在 Q2）
+        // 20261011 ZJH Q2c-T9：带装配定义里的当前品种（同 BV 对位引擎 AlignEngineSnap 的口径）。端口只给声明了 product 参数的定位节点下发；
+        // 节点没有按品种的模板时用顶层那份（BvRoughLocateTool 只在 hasProductSets 时按品种取）——不分品种的 Mark 收到品种号也无妨
+        q.nProduct = def.nProduct;
         // 20261011 ZJH Q2a-T9 挂了影响回复卡槽的位置（位置工位里才有拍照阶段节点）：临时下发这一拍的阶段，并要端口核这些卡槽的判定
         const QVector<AsmSlot> vecAffect = slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Affect);
         if (!vecAffect.isEmpty()) {

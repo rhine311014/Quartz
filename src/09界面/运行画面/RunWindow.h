@@ -64,6 +64,7 @@ class FlowEditController;
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
+class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
@@ -112,6 +113,13 @@ public:
     // FlowEditController 不再显示自己（setPanelsDetached(true)），但仍是它们的逻辑主人。
     // 传 nullptr = 不接管（无头 / 测试宿主），调机态退回没有编辑区的老排法
     void setFlowEditor(FlowEditController* pEditor);
+    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
+    void setTemplatePage(TemplatePage* pPage);
+    // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作）。切页只换摆法，不换父
+    void setSetupPage(int nPage);
+    int setupPage() const { return m_nSetupPage; }
+    // 20261011 ZJH Q2c-T10：训练统一入口——切到模板制作页、选中这个节点的条目、按下工具（0 模型框 / 1 掩模 / 2 原点）
+    void showTemplatePage(const QString& strStation, const QString& strNode, int nTool);
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态（相机脱离触发自由出图、期间不做检测）。
     // 本类不认识相机也不认识装配器——由组合根注入一个"进/出预览"的回调，以及帧从哪来的桥。
@@ -468,6 +476,8 @@ private:
     // 之后换态只动布局关系不动父子——设计 §3.4 守的正是这条（预览条里是原生 HALCON 窗口，
     // 反复 reparent 会出事）
     QPointer<FlowEditController>         m_pFlowEditor;              // 逻辑主人（两者都是 main() 的栈对象，用 QPointer）
+    QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
+    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
     QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
     // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——

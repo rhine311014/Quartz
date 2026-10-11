@@ -60,6 +60,7 @@
 #include "AsmStageBoard.h"   // 20261010 ZJH Q1-13：装配工位的阶段板
 #include "AsmTracePanel.h"   // 20261010 ZJH Q1-13：工步追踪面板
 #include "AsmInspector.h"    // 20261011 ZJH Q2a-T8：检查器
+#include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include <QTabWidget>        // 20261011 ZJH Q2a-T8：编辑器右栏的页签容器
 #include <algorithm>
 
@@ -1075,6 +1076,34 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     connect(pEditor, &FlowEditController::stationSwitched, this, &RunWindow::onEditorStationSwitched);
 }
 
+// 20261011 ZJH Q2c-T9：模板制作页。与编辑器部件同一条纪律——启动时认 m_pPanelHost 作父、藏起来，只换这一次父
+// （页里的预览条嵌着原生 HALCON 窗口），之后切页只做 removeWidget + hide / addWidget + show
+void RunWindow::setTemplatePage(TemplatePage* pPage) {
+    m_pTemplatePage = pPage;
+    if (!pPage) return;
+    pPage->setParent(m_pPanelHost);
+    pPage->hide();
+    if (m_pTopBar) {
+        m_pTopBar->setSetupPagesAvailable(true);
+        m_pTopBar->setSetupPage(m_nSetupPage);
+        connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage);
+    }
+}
+
+void RunWindow::setSetupPage(int nPage) {
+    const int nNew = (nPage == 1 && m_pTemplatePage) ? 1 : 0;   // 20261011 ZJH 没有模板制作页就只有工作台
+    if (m_pTopBar) m_pTopBar->setSetupPage(nNew);
+    if (nNew == m_nSetupPage) return;
+    m_nSetupPage = nNew;
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) applyPanels();   // 20261011 ZJH 调机态：按新的子页整套重摆
+}
+
+void RunWindow::showTemplatePage(const QString& strStation, const QString& strNode, int nTool) {
+    if (!m_pTemplatePage) return;
+    setSetupPage(1);
+    m_pTemplatePage->focusEntry(strStation, strNode, static_cast<TplTool>(std::max(0, std::min(2, nTool))));
+}
+
 // 20260930 ZJH 调机界面改版 P1b：见头文件。编辑区此刻已经装好了 strStation，这里只让本窗口其余部分跟上
 void RunWindow::onEditorStationSwitched(const QString& strStation) {
     // 编辑区只在调机态露面；生产态不会有人在它的下拉里换工位——真来了也不跟（生产态左栏是操作员自己点的）
@@ -1176,7 +1205,8 @@ void RunWindow::applyPanels() {
                                       m_pFlowToolBox, m_pFlowCanvas,
                                       m_pFlowBar, m_pFlowProps,                    // 20260922 ZJH 窗口收敛：只在调机态摆
                                       m_pFlowToolFlow, m_pFlowWorkspace,           // 20261011 ZJH Q2b：检测工位调机态的两栏（预览条在工作区里，不单独摘）
-                                      m_pAsmBoard, m_pAsmTrace};                    // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
+                                      m_pAsmBoard, m_pAsmTrace,                     // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
+                                      m_pTemplatePage};                             // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
@@ -1568,6 +1598,7 @@ void RunWindow::refreshSetupFacts() {
 // 预览条里是原生 HALCON 窗口，每次换工位都藏一下再显示会闪
 void RunWindow::placeSetupCenter(bool bForce) {
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261010 ZJH 只管接管了编辑器的调机态
+    if (m_nSetupPage == 1 && m_pTemplatePage) return;   // 20261011 ZJH Q2c-T9：模板制作页占着整块：工作台的格子不摆
     const QString strStation = m_pRail ? m_pRail->currentStation() : QString();         // 20261010 ZJH 当前工位（与编辑区同一个来源）
     const vision::StationDef* pDef = m_solution.station(strStation);                     // 20261010 ZJH 它的定义
     assembly::AssemblyDef def;                                                           // 20261010 ZJH 装配定义（读坏了按普通工位摆）
@@ -1605,6 +1636,31 @@ void RunWindow::placeSetupCenter(bool bForce) {
 
 void RunWindow::placeSetupLayout() {
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261011 ZJH 只管接管了编辑器的调机态
+    // 20261011 ZJH Q2c-T9：子页「模板制作」——工作台的部件统统摘下藏起，模板制作页占满整块（12 × kLayoutRows）；
+    // 切回工作台时下面照旧按工位类型摆。都只做 removeWidget / addWidget，不换父（两边的预览条都嵌着原生 HALCON 窗口）
+    if (m_pTemplatePage) {
+        m_pPanelGrid->removeWidget(m_pTemplatePage);
+        m_pTemplatePage->hide();
+    }
+    if (m_nSetupPage == 1 && m_pTemplatePage) {
+        for (QWidget* w : {static_cast<QWidget*>(m_pVerdict), static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas, m_pFlowToolFlow,
+                           m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), m_pFlowProps,
+                           static_cast<QWidget*>(m_pSetupPanels)}) {
+            if (!w) continue;
+            m_pPanelGrid->removeWidget(w);
+            w->hide();
+        }
+        m_pPanelGrid->addWidget(m_pTemplatePage, 0, 0, kLayoutRows, 12);
+        m_pTemplatePage->show();
+        m_bInspectionLayout = false;   // 20261011 ZJH 切回工作台时整套重摆
+        m_bAsmPlaced = false;
+        m_strAsmPlaced.clear();
+        QPointer<TemplatePage> pPage = m_pTemplatePage;   // 20261011 ZJH 露面之后再刷（布局落定、预览条有了尺寸）
+        QTimer::singleShot(0, this, [pPage] {
+            if (pPage) pPage->activate();
+        });
+        return;
+    }
     const QString strStation = m_pRail ? m_pRail->currentStation() : QString();
     const vision::StationDef* pDef = m_solution.station(strStation);
     assembly::AssemblyDef def;
@@ -1670,6 +1726,7 @@ void RunWindow::syncAsmInspectorTab(bool bAsm, const QString& strStation, const 
 void RunWindow::placeSetupRightColumn() {
     // 只管「接管了编辑器的调机态」那一种排法；老排法（无头 / 测试宿主）右栏本来就是 m_pSetupPanels
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;
+    if (m_nSetupPage == 1 && m_pTemplatePage) return;   // 20261011 ZJH Q2c-T9：模板制作页占着整块：右栏不摆
     const SetupStep step = m_pNav->currentStep();
     const bool bStepPanel = (step == SetupStep::Image || step == SetupStep::Judge);
     // 两个都先从布局里摘下来再摆一个回去：同一个部件往同一个布局里 addWidget 两次会多出一个布局项

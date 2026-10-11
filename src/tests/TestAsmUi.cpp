@@ -20,6 +20,9 @@
 //            卡片写位置与挂法、提示写明输入图与跟随、审计一条；挂斑点（缺省只记录）→ 记录工位；改挂法 → 进位置工位、记录工位删掉；
 //            位置工位来一条记录（二维码判 NG）→ 卡片写 NG 与原因；中枢忙时摘不掉、说原因；摘要再点一次确认（3 秒不点作废）
 //   tablem10 （20261011 ZJH Q2a-T11，Q1 M10）拍照位置表：中枢忙被拒后改动留着、动作结束后自己生效（停手计时重启）；删行要再点一次确认（按钮变色 3 秒）
+//   tplpage  （20261011 ZJH Q2c-T9）调机态第二页「模板制作」：顶栏两段取代「模板设置」；整块占满、工作台部件藏起；清单按工位分组；
+//            选条目有图有评估；换「当前帧」图的来历跟着变；拖框进草稿「已改未训练」；训练（假评估器必过）→ v1 原有 + v2 线上、一颗撤回键；
+//            回「工作台」两栏回原位、预览条没离开工作区；生产 ⇄ 调机子页保持；窗口最小尺寸不超过 1600×900
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
@@ -54,12 +57,23 @@
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
+#include "HalconView.h"           // 20261011 ZJH Q2c-T9：模板制作页图上拖框（发它的 roiDrawn，与鼠标拖出新框同一条路）
+#include "PreviewStrip.h"         // 20261011 ZJH Q2c-T9：模板制作页自己的预览条
+#include "TemplateEval.h"         // 20261011 ZJH Q2c-T9：评估器接口（台架换假的）
+#include "TemplatePage.h"         // 20261011 ZJH Q2c-T9 被测：调机态第二页「模板制作」
+#include "TemplatePageController.h"   // 20261011 ZJH Q2c-T9：模板制作页控制器
+#include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "Solution.h"            // 内存方案
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
 #include "ToolRegistry.h"        // 注册表
 
+#include <HalconCpp.h>   // 20261011 ZJH Q2c-T9：参考图与当前帧
 #include <QApplication>
+#include <QComboBox>     // 20261011 ZJH Q2c-T9：图像来源下拉
+#include <QDir>          // 20261011 ZJH Q2c-T9：建资产目录
+#include <QFileInfo>
+#include <QTreeWidget>   // 20261011 ZJH Q2c-T9：模板清单
 #include <QGridLayout>   // 20261011 ZJH Q2b-T6：查部件在网格里的位置
 #include <QJsonObject>
 #include <QMutex>
@@ -866,6 +880,207 @@ int scenarioLayout2b() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q2c-T9：模板制作页的假评估器——不跑流程，线上与候选一律 0.92（回测必过；真评估器的口径由 TestTemplateEval 钉）
+class TplPageFakeEvaluator : public ITemplateEvaluator {
+public:
+    EvalOutcome evaluate(const EvalTarget& t, const HalconCpp::HImage&) override {
+        EvalOutcome o;
+        o.bRan = true;                         // 20261011 ZJH 跑成了
+        o.dScore = 0.92;                       // 20261011 ZJH 固定分
+        o.bFound = o.dScore >= t.dThreshold;   // 20261011 ZJH 与门限比
+        return o;                              // 20261011 ZJH 线上、候选、训练图都一样
+    }
+};
+
+// 20261011 ZJH 一张灰度 nGray 的 640×480 图（参考图 50、当前帧 80）
+HalconCpp::HImage tplGrayImage(int nGray) {
+    HalconCpp::HImage img;
+    img.GenImageConst("byte", 640, 480);
+    return img.ScaleImage(0.0, static_cast<double>(nGray));   // 20261011 ZJH 0 × 原值 + nGray
+}
+
+// 20261011 ZJH 顶栏里按字找按钮（两段切换与老「模板设置」键都是顶栏的私有成员）；没有返回空
+QPushButton* topButton(RunWindow* pWin, const QString& strText) {
+    TopBar* pTop = pWin->findChild<TopBar*>();
+    if (!pTop) return nullptr;   // 20261011 ZJH 没有顶栏
+    for (QPushButton* p : pTop->findChildren<QPushButton*>()) {
+        if (p->text() == strText) return p;   // 20261011 ZJH 字对上
+    }
+    return nullptr;
+}
+
+// 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（设计 §7）——两段切换、整块占满、清单分组、选条目、换来源、拖框进草稿、训练出版本、回工作台
+int scenarioTplPage() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    // 20261011 ZJH 窗口宽度探针：窗口实宽、中央最小宽、顶栏最小宽（窗口一旦被最小尺寸撑开就不会自己缩回，所以各步都看）
+    int nMaxCentralMin = 0;   // 20261011 ZJH 各步里中央最小宽的最大值
+    auto fnWidths = [pRig, &nMaxCentralMin](const char* szWhen) {
+        QWidget* pC = pRig->pWin->centralWidget();
+        TopBar* pTop = pRig->pWin->findChild<TopBar*>();
+        const int nMin = pC ? pC->minimumSizeHint().width() : -1;
+        nMaxCentralMin = std::max(nMaxCentralMin, nMin);
+        std::printf("info width %s win=%d central-min=%d top-min=%d\n", szWhen, pRig->pWin->width(), nMin, pTop ? pTop->minimumSizeHint().width() : -1);
+    };
+    fnWidths("setup");
+    // 20261011 ZJH 检测工位搭「图像源 → 形状匹配」，形状匹配带参考图与模型框（训过、没有版本记录的样子）
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    pump(200);
+    expect(!strShape.isEmpty(), "shape match inserted", strWhy);
+    if (strShape.isEmpty()) return 1;
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261011 ZJH 参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "modelRoi set", strWhy);
+    const QString strKey = kPlain + QLatin1Char('/') + strShape;   // 20261011 ZJH 条目键
+    // 20261011 ZJH 控制器 + 页面（钩子同组合根，评估器换假的；没有生产图 → 回测只核训练图）
+    TemplatePageHooks h;
+    h.fnRecentImages = [](const QString&, int, bool) { return QStringList(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261011 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261011 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    pump(150);
+    fnWidths("page-attached");
+    // 20261011 ZJH 顶栏：调机态两段「工作台 | 模板制作」露面，老「模板设置」键藏起
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    QPushButton* pBtnOld = topButton(pRig->pWin.get(), QStringLiteral("模板设置"));
+    expect(pBtnWork && pBtnTpl && pBtnWork->isVisible() && pBtnTpl->isVisible(), "two page segments shown in setup mode");
+    expect(!pBtnOld || !pBtnOld->isVisible(), "old node-setup key hidden in setup mode");
+    if (!pBtnWork || !pBtnTpl) return 1;
+    expect(pBtnWork->isChecked() && !pBtnTpl->isChecked(), "workbench segment pressed first");
+    // 20261011 ZJH 点「模板制作」：整块占满（0,0 起 8 行 × 12 列）、工作台部件统统摘下藏起
+    pBtnTpl->click();
+    pump(300);
+    auto* pGrid = qobject_cast<QGridLayout*>(pPage->parentWidget() ? pPage->parentWidget()->layout() : nullptr);
+    expect(pGrid != nullptr, "panel grid found");
+    if (!pGrid) return 1;
+    // 20261011 ZJH 某部件在网格里的（行, 列, 跨行, 跨列）；不在 = 全 -1
+    auto fnPos = [pGrid](QWidget* w) {
+        const int nIdx = w ? pGrid->indexOf(w) : -1;
+        int r = -1, c = -1, rs = -1, cs = -1;
+        if (nIdx >= 0) pGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);
+        return QString::number(r) + QLatin1Char(',') + QString::number(c) + QLatin1Char(',') + QString::number(rs) + QLatin1Char(',') + QString::number(cs);
+    };
+    QWidget* pFlow = pRig->pEditor->toolFlowWidget();
+    QWidget* pWs = pRig->pEditor->workspaceWidget();
+    fnWidths("page-shown");
+    expect(fnPos(pPage) == QStringLiteral("0,0,8,12") && pPage->isVisible(), "template page fills the panel grid", fnPos(pPage));
+    expect(!pFlow->isVisible() && !pWs->isVisible() && !pRig->pEditor->propsWidget()->isVisible() && !pRig->pEditor->toolBoxWidget()->isVisible(),
+           "workbench widgets hidden on the template page");
+    expect(fnPos(pFlow) == QStringLiteral("-1,-1,-1,-1") && fnPos(pWs) == QStringLiteral("-1,-1,-1,-1"), "workbench taken out of the grid");
+    expect(pBtnTpl->isChecked() && !pBtnWork->isChecked(), "template segment pressed");
+    expect(pPage->listWidget()->isVisible() && pPage->strip()->isVisible(), "list and image columns shown");
+    // 20261011 ZJH 清单按工位分组：组标题是工位名、下面一条形状匹配（清单按签名重建，条目指针每次重新找）
+    auto fnEntry = [pPage, strKey]() -> QTreeWidgetItem* {
+        QTreeWidget* pTree = pPage->listWidget();
+        for (int i = 0; i < pTree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem* pG = pTree->topLevelItem(i);
+            for (int j = 0; j < pG->childCount(); ++j) {
+                if (pG->child(j)->data(0, Qt::UserRole).toString() == strKey) return pG->child(j);   // 20261011 ZJH 键对上
+            }
+        }
+        return nullptr;
+    };
+    pumpUntil([&] { return fnEntry() != nullptr; }, 3000);
+    QTreeWidgetItem* pEntry = fnEntry();
+    expect(pEntry != nullptr && pEntry->parent() && pEntry->parent()->text(0).contains(kPlain), "entry listed under its station group");
+    if (!pEntry) return 1;
+    // 20261011 ZJH 选中（与鼠标点同一条路：currentItemChanged）→ 中图有图、评估回来；图的来历是训练图
+    pPage->listWidget()->setCurrentItem(pEntry);
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "entry selected: image loaded and evaluated");
+    pump(100);
+    std::printf("info selected caption=%s status=%s title=%s\n", qPrintable(pPage->imageShown()), qPrintable(pPage->statusShown()), qPrintable(pPage->sideTitle()));
+    expect(pPage->imageShown().contains(QStringLiteral("训练图")), "caption says training image", pPage->imageShown());
+    expect(!pPage->sideTitle().isEmpty() && pPage->sideTitle() == fnEntry()->text(0), "side title is the selected entry", pPage->sideTitle());
+    expect(fnEntry()->text(1) == QStringLiteral("未登记") && pPage->versionRowCount() == 0, "trained without versions: unregistered, no version rows");
+    expect(pPage->statusShown().contains(QStringLiteral("线上用")), "status says what is online", pPage->statusShown());
+    // 20261011 ZJH 换「当前帧」：图的来历跟着变；换回训练图
+    pPage->sourceCombo()->setCurrentIndex(static_cast<int>(TplImageSource::Current));
+    pump(200);
+    expect(pCtl->imageSource() == TplImageSource::Current && pPage->imageShown().contains(QStringLiteral("当前帧")), "caption follows the current frame", pPage->imageShown());
+    pPage->sourceCombo()->setCurrentIndex(static_cast<int>(TplImageSource::Train));
+    pump(200);
+    expect(pPage->imageShown().contains(QStringLiteral("训练图")), "back to the training image", pPage->imageShown());
+    // 20261011 ZJH 在图上拖出新框（预览条视图发 roiDrawn，与「重新框」鼠标拖出同一条路）→ 草稿「已改未训练」、放弃改动可点
+    emit pPage->strip()->view()->roiDrawn(QVariantMap{{QStringLiteral("r1"), 120.0}, {QStringLiteral("c1"), 120.0}, {QStringLiteral("r2"), 320.0}, {QStringLiteral("c2"), 420.0}});
+    pump(200);
+    expect(pCtl->draft().dirty() && fnEntry() && fnEntry()->text(1) == QStringLiteral("已改未训练"), "drawn box goes into the draft", fnEntry() ? fnEntry()->text(1) : QString());
+    expect(pPage->discardButton()->isEnabled() && pPage->statusShown().contains(QStringLiteral("还没训练")), "discard enabled, status says not trained", pPage->statusShown());
+    // 20261011 ZJH 训练（假评估器必过）→ v1 原有 + v2 线上、一颗撤回键、草稿清空
+    QSignalSpy spyDone(pCtl, &TemplatePageController::trainFinished);
+    expect(pPage->trainButton()->isEnabled(), "train enabled");
+    pPage->trainButton()->click();
+    fnWidths("training");
+    expect(pumpUntil([&] { return spyDone.count() > 0; }, 30000), "training finished");
+    fnWidths("trained");
+    expect(spyDone.count() == 1 && spyDone.at(0).at(0).toBool(), "training passed the backtest");
+    pump(300);
+    int nRevert = 0;           // 20261011 ZJH 右栏看得见的撤回键数
+    bool bOnlineTag = false;   // 20261011 ZJH 右栏有「线上」字
+    for (QPushButton* p : pPage->findChildren<QPushButton*>()) {
+        if (p->text() == QStringLiteral("撤回到这一版") && p->isVisible()) ++nRevert;
+    }
+    for (QLabel* p : pPage->findChildren<QLabel*>()) {
+        if (p->text() == QStringLiteral("线上") && p->isVisible()) bOnlineTag = true;
+    }
+    std::printf("info after train rows=%d revert=%d online=%d pill=%s\n", pPage->versionRowCount(), nRevert, bOnlineTag ? 1 : 0,
+                qPrintable(fnEntry() ? fnEntry()->text(1) : QString()));
+    expect(pCtl->onlineVersion() == 2 && pPage->versionRowCount() == 2, "versions: v1 (legacy) + v2 online", QString::number(pPage->versionRowCount()));
+    expect(nRevert == 1 && bOnlineTag, "side shows the online tag and one revert button");
+    expect(fnEntry() && fnEntry()->text(1) == QStringLiteral("v2") && !pCtl->draft().dirty(), "list pill v2, draft cleared");
+    // 20261011 ZJH 窗口最小尺寸不超过台架窗口（三栏 + 右栏版本区）
+    {
+        const QSize szMin = pRig->pWin->centralWidget() ? pRig->pWin->centralWidget()->minimumSizeHint() : QSize();
+        expect(szMin.width() <= 1600 && szMin.height() <= 900, "template page keeps the window minimum within 1600x900",
+               QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+    }
+    // 20261011 ZJH 窗口一旦被撑开就不缩回：各步里中央最小宽都不许超过台架窗口，窗口实宽也还是 1600
+    expect(nMaxCentralMin <= 1600 && pRig->pWin->width() <= 1600, "window never pushed wider than the rig (1600)",
+           QStringLiteral("max central min %1, window %2").arg(nMaxCentralMin).arg(pRig->pWin->width()));
+    // 20261011 ZJH 设了 QUARTZ_SHOT_DIR 就存一张模板制作页截图（文档 / 人工看效果用，用例本身不依赖）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        pump(300);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q2c-template-page.png"));
+        std::printf("info shot saved\n");
+    }
+    // 20261011 ZJH 回「工作台」：模板页摘下藏起、两栏回原位、预览条没离开工作区
+    pBtnWork->click();
+    pump(300);
+    expect(!pPage->isVisible() && fnPos(pPage) == QStringLiteral("-1,-1,-1,-1"), "template page hidden and out of the grid", fnPos(pPage));
+    expect(fnPos(pFlow) == QStringLiteral("0,0,5,3") && fnPos(pWs) == QStringLiteral("1,3,7,6"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));
+    expect(pFlow->isVisible() && pWs->isVisible(), "workbench shown again");
+    expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "editor preview never left the workspace");
+    // 20261011 ZJH 再进模板制作 → 生产态：页与两段都藏、「模板设置」回来；回调机态：子页还是模板制作
+    pBtnTpl->click();
+    pump(300);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    expect(!pPage->isVisible() && !pBtnTpl->isVisible() && !pBtnWork->isVisible(), "page and segments hidden in run mode");
+    expect(!pBtnOld || pBtnOld->isVisible(), "old node-setup key back in run mode");
+    pRig->enterSetup();
+    expect(pPage->isVisible() && pBtnTpl->isChecked() && fnPos(pPage) == QStringLiteral("0,0,8,12"), "sub-page kept across a run/setup round trip", fnPos(pPage));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -931,6 +1146,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
     else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
+    else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -998,4 +1214,12 @@ TEST_CASE("Q2b-T6 检测工位调机态照 MERLIC 两栏：工具流程 + 工具
     const int nRc = runAsmUiChildProcess(QStringLiteral("layout2b"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+TEST_CASE("Q2c-T9 调机态第二页「模板制作」：顶栏两段取代「模板设置」；整块占满、工作台藏起；清单分组；选条目有图；换当前帧图跟着变；拖框进草稿；训练出 v2 线上与撤回键；回工作台原样；子页跨生产态保持") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplpage"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplpage")));
 }
