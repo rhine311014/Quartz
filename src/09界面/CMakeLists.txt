@@ -131,6 +131,11 @@ add_library(quartz_ui STATIC
     # 按拓扑键缓存 FlowInstance（改参数不重建、改拓扑重建）、源图回填，供编辑器/节点设置窗口本地试跑复用
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.h
     ${QZ_ADAPTER_DIR}/LocalFlowRunner.cpp
+    # 20261011 ZJH Q2c-T7 模板制作页的回测判据（纯函数，见 TestBacktestJudge.cpp）与离线评估 / 回测作业（专用执行器、自己一条线程，见 TestTemplateEval.cpp）
+    ${QZ_ADAPTER_DIR}/BacktestJudge.h
+    ${QZ_ADAPTER_DIR}/BacktestJudge.cpp
+    ${QZ_ADAPTER_DIR}/TemplateEval.h
+    ${QZ_ADAPTER_DIR}/TemplateEval.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
     # 20260929 ZJH P6a：界面语言（装译文、认得的语言；切换重启生效——见 TestI18n.cpp）
     ${QZ_ADAPTER_DIR}/I18n.h

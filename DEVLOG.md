@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 09:14 - Q2c-T7 离线评估与回测
+- **修改文件**: `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestBacktestJudge.cpp`, `src/tests/TestTemplateEval.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 回测判据（训练图必须找得到、不许比线上版本退步；原因按序：框太小 / 掩模盖中心 / 掩模盖满 / 框里没东西）；离线评估（流程拷贝：图像源改相机来源、目标节点换参并启用，专用执行器在调用线程同步跑，取分数）；回测作业（自己一条线程：候选跑训练图 → 线上一批 → 候选一批，进度、停止、忙时拒）
+- **关联功能**: Q2c 回测
+
 ### 09:12 - Q2c-T6 最近生产图
 - **修改文件**: `src/10应用/存储/RecentImages.h/.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestRecentImages.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
