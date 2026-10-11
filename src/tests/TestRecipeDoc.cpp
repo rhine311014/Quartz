@@ -609,9 +609,9 @@ QByteArray bytesOf(const QString& strPath) {
 }
 }   // namespace
 
-TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更旧照常；写出一律写本程序的版本") {
+TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更旧照常；写出写内容要的最低版本（Q2d：没有默认支写 1）") {
     QJsonObject o = makeFlowDoc().toJson();
-    CHECK(o.value(QStringLiteral("version")).toInt() == kFileFormatVersion);
+    CHECK(o.value(QStringLiteral("version")).toInt() == 1);   // 20261011 ZJH Q2d：没有默认支，写 1（旧程序照旧能开）
     Solution sol;
     QString strErr;
     o.insert(QStringLiteral("version"), kFileFormatVersion + 1);
@@ -622,7 +622,7 @@ TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更�
     CHECK(sol.fromJson(o, &strErr));
     o.insert(QStringLiteral("version"), 0);   // 更旧：照常打开（不照搬 CalibTable 的 != 1）
     CHECK(sol.fromJson(o, &strErr));
-    CHECK(sol.toJson().value(QStringLiteral("version")).toInt() == kFileFormatVersion);   // 写出的是本程序的格式
+    CHECK(sol.toJson().value(QStringLiteral("version")).toInt() == 1);   // 20261011 ZJH Q2d：写内容要的最低版本
     o.remove(QStringLiteral("version"));      // 有版本号之前的文件
     CHECK(sol.fromJson(o, &strErr));
 
@@ -633,7 +633,7 @@ TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更�
     CHECK(strErr.contains(QStringLiteral("配方文件")));
     r.insert(QStringLiteral("version"), 0);
     CHECK(doc.fromJson(r, &strErr));
-    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == kFileFormatVersion);
+    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == kRecipeFormatVersion);   // 20261011 ZJH Q2d：配方一律 1
 }
 
 TEST_CASE("②-V1: 配方或它要的流程是更新版本存的——装不上，报格式版本") {

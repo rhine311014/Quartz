@@ -33,9 +33,17 @@ struct FlowNode {
     bool paramLocked(const QString& strKey) const;
 };
 
+// 20261011 ZJH Q2d：边上的分支标记——「默认」支（MERLIC 条件分支的「默认」分支触发器：条件不成立、没写条件、出错或停用时走）
+inline constexpr const char* kBranchElse = "else";
+
 struct FlowEdge {
     QString strFrom;
     QString strTo;
+    // 20261011 ZJH Q2d：空 = 普通边（从条件节点出来就是「条件」支：条件成立才走）；kBranchElse = 默认支。
+    // JSON 键 branch **只在非空时写**——没有默认支的老方案逐字节不变
+    QString strBranch;
+
+    bool isElse() const { return strBranch == QLatin1String(kBranchElse); }   // 20261011 ZJH 是不是默认支
 };
 
 // 20260903 ZJH DAG 数据模型（spec §5.4）：连线只定执行顺序，数据一律走结果表。validate 检查无环、名字唯一、类型已注册；

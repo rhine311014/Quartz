@@ -186,8 +186,11 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
 
 QJsonObject Solution::toJson() const {
     QJsonObject o = extra;
-    // 20260927 ZJH ②-V1：写出的就是本程序的格式，版本号也写本程序的（旧版文件读进来再存，格式已是本程序的）
-    o.insert(QStringLiteral("version"), kFileFormatVersion);
+    // 20260927 ZJH ②-V1：写出的就是本程序的格式。
+    // 20261011 ZJH Q2d：版本号写**内容要的最低版本**（全部工位取最大）——没有默认支写 1，旧程序照旧能开；有默认支写 2，旧程序拒开
+    int nWriteVersion = 1;   // 要写的格式版本
+    for (const StationDef& def : stations) nWriteVersion = std::max(nWriteVersion, requiredFormatVersion(def.flow));
+    o.insert(QStringLiteral("version"), nWriteVersion);
     o.insert(QStringLiteral("name"), strName);
     QJsonArray arr;
     for (const StationDef& def : stations) arr.push_back(def.toJson());

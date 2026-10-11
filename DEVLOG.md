@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 12:33 - Q2d-T1 默认支的数据与格式版本
+- **修改文件**: `src/01视觉内核/Flow.h/.cpp`, `src/01视觉内核/FileFormat.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/tests/TestFlowBranch.cpp`（新）, `src/tests/TestRecipeDoc.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 边加分支标记 strBranch（"else" = 条件的默认支），JSON 键 branch 只在非空时写；校验拒非条件节点连出默认支、认不出的分支名、同一对节点既是条件支又是默认支；文件格式版本升到 2，但写出按内容要的最低版本（有默认支 2，没有 1），配方文件一律写 1——老程序照旧能开不含默认支的新文件
+- **关联功能**: Q2d 条件的默认支
+
 ### 12:24 - Q2d 设计与计划
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2d-merlic-edit-design.md`, `docs/superpowers/plans/2026-10-11-q2d-merlic-edit.md`
 - **修改类型**: 新增

@@ -139,6 +139,8 @@ add_executable(quartz_tests
     TestResultTable.cpp
     TestPluginHost.cpp
     TestFlow.cpp
+    # 20261011 ZJH Q2d-T1：条件的默认支（边上的 branch 与格式版本）
+    TestFlowBranch.cpp
     TestFlowEngine.cpp
     TestDisplayPack.cpp
     # 20260927 ZJH ④：应用流程审计的逐项差异
